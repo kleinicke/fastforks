@@ -27,6 +27,7 @@ SIGNATURES = (
         "rec_lines_nhwc_f16": "ppi",
         "det_page_f16": "plllii" + "p" * 9 + "ii" + "f" * 6,
         "det_page_f32": "plllii" + "p" * 9 + "ii" + "f" * 6,
+        "det_page_nhwc_f16": "plllii" + "p" * 9 + "ii" + "f" * 6,
         "se_fc_f16": "ppppiiiff",
         "se_scale_f16": "ppppliliii",
         "cat_nhwc_f16": "piiiil" + "pillli" * 4,
@@ -342,28 +343,37 @@ def rec_lines(
     return out
 
 
-def det_page(
+def det_page(  # noqa: PLR0913 - the page, its geometry and normalisation, and the output dtype and layout
     bgr: torch.Tensor,
     size: tuple[int, int],
     mean: tuple[float, ...],
     std: tuple[float, ...],
     dtype: torch.dtype,
+    *,
+    channels_last: bool = False,
 ) -> torch.Tensor:
     """`fastforks.ocr._runner.det_input(bgr).to(dtype)` of a uint8 `[1, 3, H, W]` CUDA page (any strides) in one launch.
 
     OpenCV's linear resize to `size` (bit-equal), then `x * (1 / 255 / std) + (-mean / std)` per channel in float32
-    (two roundings), stored as `dtype` (float16 or float32): `[1, 3, h, w]`.
+    (two roundings), stored as `dtype` (float16 or float32): `[1, 3, h, w]`, channels-last with `channels_last`
+    (float16 only).
     """
+    if channels_last and dtype != torch.float16:
+        msg = f"channels-last detector pages are float16 only, not {dtype}"
+        raise ValueError(msg)
     from fastforks.detection._cv2_resize import _device_taps  # noqa: PLC0415 - the cached OpenCV taps
 
     h, w = size
     src = bgr[0]
     x0, x1, a0, a1 = _device_taps(src.shape[2], w, src.device, rows=False)
     y0, y1, b0, b1 = _device_taps(src.shape[1], h, src.device, rows=True)
-    out = torch.empty(1, 3, h, w, dtype=dtype, device=src.device)
+    if channels_last:
+        out = torch.empty(1, h, w, 3, dtype=dtype, device=src.device).permute(0, 3, 1, 2)
+    else:
+        out = torch.empty(1, 3, h, w, dtype=dtype, device=src.device)
     k = [1.0 / 255.0 / s for s in std]
     c = [-m / s for m, s in zip(mean, std, strict=True)]
-    name = "det_page_f16" if dtype == torch.float16 else "det_page_f32"
+    name = "det_page_nhwc_f16" if channels_last else "det_page_f16" if dtype == torch.float16 else "det_page_f32"
     args = (src, *src.stride(), *src.shape[1:], x0, x1, a0, a1, y0, y1, b0, b1, out, h, w, *k, *c)
     load(src.device).launch(name, *linear(out.numel()), *args)
     return out

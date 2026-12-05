@@ -74,7 +74,8 @@ class Kernels(Portable):
         return ocr_levels.rec_lines(lines, widths, width, self.dtype, channels_last=half)
 
     def _det_input(self, bgr: torch.Tensor) -> torch.Tensor:
-        return v5.det_page(bgr, self.dtype)
+        # float16 pages straight in the channels-last detector's layout (no layout pass before its stem)
+        return v5.det_page(bgr, self.dtype, channels_last=self.det.memory_format == torch.channels_last)
 
     def __init__(self, ctx: Context) -> None:
         """Route the 1x1 convolutions to cuBLAS and capture graphs per input shape."""

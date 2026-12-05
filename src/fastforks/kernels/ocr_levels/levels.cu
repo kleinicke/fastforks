@@ -301,8 +301,9 @@ REC_LINES(rec_lines_nhwc_f16, __half, true)
 
 // The detector input of `fastforks.ocr._runner.det_input` in one launch: a uint8 BGR page [3, H, W] (any strides)
 // resized to h x w with OpenCV's linear resize (identity and the exact 2x shrink as OpenCV; taps from
-// `fastforks.detection._cv2_resize`), then `x * k[c] + b[c]` in float32 with two roundings as PyTorch CUDA, stored as T.
-template <typename T>
+// `fastforks.detection._cv2_resize`), then `x * k[c] + b[c]` in float32 with two roundings as PyTorch CUDA, stored as T,
+// NCHW or NHWC (the channels-last detector's layout: no layout pass before its stem).
+template <typename T, bool NHWC>
 __device__ __forceinline__ void det_page(const unsigned char* __restrict__ src, long long cs, long long ys, long long xs,
                                          int hin, int win, const long long* __restrict__ x0, const long long* __restrict__ x1,
                                          const int* __restrict__ a0, const int* __restrict__ a1,
@@ -311,7 +312,8 @@ __device__ __forceinline__ void det_page(const unsigned char* __restrict__ src, 
                                          int h, int w, float k0, float k1, float k2, float c0, float c1, float c2) {
     const long long n = 3LL * h * w;
     for (long long i = blockIdx.x * (long long)blockDim.x + threadIdx.x; i < n; i += (long long)gridDim.x * blockDim.x) {
-        const int x = (int)(i % w), y = (int)((i / w) % h), c = (int)(i / ((long long)h * w));
+        const int x = NHWC ? (int)((i / 3) % w) : (int)(i % w), y = NHWC ? (int)(i / (3LL * w)) : (int)((i / w) % h),
+                  c = NHWC ? (int)(i % 3) : (int)(i / ((long long)h * w));
         const unsigned char* p = src + c * cs;
         int level;
         if (hin == h && win == w) {
@@ -336,15 +338,16 @@ __device__ __forceinline__ void det_page(const unsigned char* __restrict__ src, 
     }
 }
 
-#define DET_PAGE(name, T)                                                                                               \
+#define DET_PAGE(name, T, NHWC)                                                                                         \
     extern "C" __global__ void __launch_bounds__(256)                                                                   \
         name(const unsigned char* src, long long cs, long long ys, long long xs, int hin, int win, const long long* x0, \
              const long long* x1, const int* a0, const int* a1, const long long* y0, const long long* y1, const int* b0, \
              const int* b1, T* out, int h, int w, float k0, float k1, float k2, float c0, float c1, float c2) {          \
-        det_page<T>(src, cs, ys, xs, hin, win, x0, x1, a0, a1, y0, y1, b0, b1, out, h, w, k0, k1, k2, c0, c1, c2);      \
+        det_page<T, NHWC>(src, cs, ys, xs, hin, win, x0, x1, a0, a1, y0, y1, b0, b1, out, h, w, k0, k1, k2, c0, c1, c2); \
     }
-DET_PAGE(det_page_f16, __half)
-DET_PAGE(det_page_f32, float)
+DET_PAGE(det_page_f16, __half, false)
+DET_PAGE(det_page_f32, float, false)
+DET_PAGE(det_page_nhwc_f16, __half, true)
 
 // Squeeze-excitation gate of a pooled fp16 map x [B, K]: one 1x1 layer y = act(W x + b), W [N, K], per launch; blocks
 // of 8 warps over (N / 8, B), one warp per output row (float32 sums). Every step rounds to fp16 like the separate PyTorch

@@ -429,3 +429,24 @@ Command: `TAG=2026-12-05u bash results/kgap_trt/ocr_host/ab_host.sh ppocrv6-tiny
 
 v6-tiny rec GPU (rec_kernels.py, 4 batches): 5.50 -> 5.25 ms, 240 -> 200 launches. Goldens (--slow v5/v6) pass.
 Raw: results/kgap_trt/ocr_host/ab_2026-12-05u.jsonl.
+
+## O75 detector pages straight to channels-last float16 (2026-12-05)
+
+The v6 detector profile (det_kernels.py, kernels fp16, text_page 1080x1920 -> 1088x1920; tiny GPU 2.71 ms in 126
+launches, small 4.15 ms) showed a `direct_copy` of the page (0.072 ms): `Program.forward`'s channels-last copy of the
+NCHW fp16 page from `ocr_levels.det_page`. `det_page` gains `channels_last` (kernel `det_page_nhwc_f16`, same bits;
+ocr_levels build 4907aef5d90a, toolkit 13.0); the v6 Kernels runner and the v5-mobile fp16 runner (`_ConvBNCL` stem)
+take pages in that layout, so the NCHW page and its copy are gone. Base b2f9db847, RTX 5060 Ti, fp16 kernels.
+
+Command: `TAG=2026-12-05v bash results/kgap_trt/ocr_host/ab_host.sh ppocrv6-tiny@1 ppocrv6-small@1 ppocrv6-medium@1 ppocrv5-mobile@1`
+
+| model | full ms | peak MiB | texts |
+|---|---|---|---|
+| v6-tiny | 21.50 -> 21.41 | 94 -> 82 | equal |
+| v6-small | 36.25 -> 36.37 | 126 -> 114 | equal |
+| v6-medium | 74.16 -> 74.08 | 254 -> 242 | equal |
+| v5-mobile | 39.50 -> 39.45 | 177 = | equal |
+
+Speed within noise (the host-bound full call hides the 0.07 ms copy; ab.py's det_ms runs the generic float32 page, so
+it does not see the change); peak -12 MiB on every v6 size. Fuzz (det_page NHWC = NCHW bits) and goldens pass.
+Raw: results/kgap_trt/ocr_host/ab_2026-12-05v.jsonl.

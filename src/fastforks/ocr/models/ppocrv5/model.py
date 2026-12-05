@@ -75,9 +75,9 @@ def _net(kind: str, program: Path, params: Path, *, server: bool, classes: int =
     return net.eval()
 
 
-def det_page(bgr: torch.Tensor, dtype: torch.dtype) -> torch.Tensor:
+def det_page(bgr: torch.Tensor, dtype: torch.dtype, *, channels_last: bool = False) -> torch.Tensor:
     """`det_input(bgr).to(dtype)` of a uint8 BGR CUDA page in one kernel launch (same bits)."""
-    return ocr_levels.det_page(bgr, det_size(*bgr.shape[-2:]), DET_MEAN, DET_STD, dtype)
+    return ocr_levels.det_page(bgr, det_size(*bgr.shape[-2:]), DET_MEAN, DET_STD, dtype, channels_last=channels_last)
 
 
 class Portable(Runner):
@@ -694,6 +694,7 @@ class Kernels(Portable):
     """
 
     module = Runner.module
+    _det_channels_last = False
 
     def __init__(self, ctx: Context) -> None:
         """Prepare the convolution blocks for inference."""
@@ -717,6 +718,7 @@ class Kernels(Portable):
                 fvm_rep_layers(self.rec)
                 bb = self.det.backbone
                 bb.conv1 = _ConvBNCL(bb.conv1)  # ty: ignore[invalid-assignment] - same call signature
+                self._det_channels_last = True  # pages in the stem's layout (`_det_input`)
                 self.det.neck = _FvmRSEFPN(self.det.neck, bb.layer_list)  # ty: ignore[invalid-assignment]
                 bb.layer_list = torch.nn.ModuleList(torch.nn.Identity() for _ in bb.layer_list)
                 self.det.head = _FvmDBHead(self.det.head)  # ty: ignore[invalid-assignment]
@@ -732,7 +734,7 @@ class Kernels(Portable):
         return ocr_levels.rec_lines(lines, widths, width, self.dtype)  # float16 lines: no cast pass per batch
 
     def _det_input(self, bgr: torch.Tensor) -> torch.Tensor:
-        return det_page(bgr, self.dtype)
+        return det_page(bgr, self.dtype, channels_last=self._det_channels_last)
 
     def _detect(self, x: torch.Tensor) -> torch.Tensor:
         return self.det_graphs(x)

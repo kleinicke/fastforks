@@ -348,6 +348,9 @@ def test_ocr_det_page(dev, seed):
                 for dtype in (torch.float16, torch.float32):
                     got = ocr_levels.det_page(bgr, size, _runner.DET_MEAN, _runner.DET_STD, dtype)
                     assert torch.equal(got, want.to(dtype)), (h, w, size, dtype)
+                got = ocr_levels.det_page(bgr, size, _runner.DET_MEAN, _runner.DET_STD, torch.half, channels_last=True)
+                assert got.is_contiguous(memory_format=torch.channels_last), (h, w, size)
+                assert torch.equal(got, want.half()), (h, w, size)
 
 
 def _cv2_det_input(bgr: torch.Tensor, size: tuple[int, int]) -> torch.Tensor:
