@@ -334,12 +334,15 @@ class Kernels(Runner):
     def __init__(self, ctx: Context) -> None:
         """Build the network and the kernel state."""
         super().__init__(ctx)
-        from fastforks.shared.cnn_kernels import hacc_padded_deconvs, prepare_generic  # noqa: PLC0415 - kernel libraries
+        from fastforks.shared.cnn_kernels import hacc_padded_deconvs, prepare_generic, up_deconv  # noqa: PLC0415 - kernel libraries
 
         self.net = _net(ctx)
         keep = {name: getattr(self.net, name) for name in FP32_MODULES}
         for name in keep:
             setattr(self.net, name, nn.Identity())
+        fe = self.net.feature_extraction
+        for seq in (fe.upconv6, fe.upconv5, fe.upconv4, fe.upconv3):  # nearest 2x + 3x3 conv as one transposed conv
+            seq[0], seq[1][0] = nn.Identity(), up_deconv(seq[1][0])
         if not prepare_generic(self.net, ctx.device):
             msg = "kernels: no conv + BatchNorm run was fused (the module tree changed)"
             raise RuntimeError(msg)
