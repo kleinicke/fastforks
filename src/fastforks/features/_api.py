@@ -220,9 +220,10 @@ class FeaturesModel(core.Model):
 
         Args:
             image: Image (path, PIL, numpy HWC / BHWC, or torch CHW / BCHW; see `fastforks._core.image`).
-            size: `None`: keep the image size, each side rounded to the nearest multiple of `stride`. `int`: scale the
-                shorter side to `size` (aspect ratio kept), then round each side. `(height, width)`: exactly this
-                (multiples of `stride`).
+            size: `None`: keep the image size, each side rounded to the nearest multiple of `stride` (global attention
+                grows with the square of the token count: pass a size for large photos). `int`: scale the shorter side
+                to `size` (aspect ratio kept), then round each side. `(height, width)`: exactly this (multiples of
+                `stride`).
             layers: `hidden_states` entries to compute, HF indexing (0 = embeddings, i = block i, -1 = last block),
                 or `"all"`; default none.
 

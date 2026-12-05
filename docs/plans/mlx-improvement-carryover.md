@@ -257,3 +257,21 @@ Metal conv implementation, not the port; they stay MPS-routed (`apple_mlx.json` 
     shape arithmetic of these networks to go). Rejected: caching `mlx_conv.reflect_pad`'s index arrays (40 pads in one
     compiled function, new sizes: 27.6 -> 25.1 ms; at most about 5 ms on `big-lama`).
   - `_aa_taps` (antialiased resize weights in NumPy) still costs 1-4 ms per new size.
+- Large-input sweep (2026-12-05, M1 Pro 16 GB, uint8 NumPy images, 3000x4000 against 720x1280, warm calls; features,
+  classification, retrieval, detection, depth, segmentation, pose, promptable segmentation, matting, OCR). Fixed
+  (CHANGELOG): Pillow's input resize (NumPy loop / gather per tap), OWLv2's blur, Grounding DINO's input resize. Checked,
+  not changed:
+  - `features` with `size=None` (the default) keeps the image resolution: `siglip2-b16-256` takes 22.5 s at 3000x4000
+    (grid 188x250 = 47000 tokens, 20.5 s of it in the blocks, MLX peak 1759 MiB) against 0.28 s at 720x1280 (3600
+    tokens) and 0.10 s with `size=256`. Global attention is quadratic in the tokens; MLX's fused attention already runs
+    at 3.8-3.9 TFLOP/s (GEMM 4.7), a chunked softmax and matmul by hand was slower (18 against 11 ms at 3600 tokens,
+    205 against 120 at 12288). MPS not measured.
+  - Networks that run at the image's own size by design: `yunet-n` 12 -> 121 ms (MLX peak 101 -> 1194 MiB),
+    `retinaface-mobilenet0.25` 14 -> 142 ms (47 -> 527), `ppocrv6-tiny` 21 -> 843 ms (387 -> 2352; on a noise image,
+    whose 11500 components cost 0.73 s of Python in `ocr._host.components`; a real document was not measured).
+  - Outputs at the image's size: `segformer-b0` labels 34 -> 234 ms (176 ms is the fused resize + argmax of 150
+    classes), `moge-2-vits-normal` 276 -> 652 ms (resize of its maps and the NumPy post-processing at 12 MP).
+  - The other refs: at most about 130 ms more than at 720p, mostly the NumPy float conversion of the image and the
+    resize (process footprint up to about 1 GB higher). DepthFM's Pillow resize stays in NumPy (the resize alone about
+    0.4 s from 3000x4000 to 640x640; its whole call was not measured): changing `depthfm/model.py`, a conversion
+    source, would convert its SD2 weights again.
