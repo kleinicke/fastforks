@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, ClassVar
+from typing import TYPE_CHECKING
 
 import numpy as np
 
@@ -49,7 +49,8 @@ class Gaussians:
     rotations: torch.Tensor
     harmonics: torch.Tensor
     opacities: torch.Tensor
-    _holds_outputs: ClassVar[bool] = True  # converted with the result, from NumPy arrays too (`NumpyOutputs`)
+    # Converted with the result, from NumPy arrays too (`NumpyOutputs`). Unannotated: not in `__dataclass_fields__`.
+    _holds_outputs = True
 
     def __len__(self) -> int:
         """Number of Gaussians `G`."""

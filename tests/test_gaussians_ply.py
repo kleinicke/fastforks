@@ -165,6 +165,7 @@ def test_numpy_runner_gaussians_follow_the_result_container(*, gaussians: bool) 
     )
     torched = result.to("cpu")
     assert isinstance(torched.depth, torch.Tensor)
+    assert "_holds_outputs" not in Gaussians.__dataclass_fields__  # goldens iterate these as outputs
     if not gaussians:
         assert torched.gaussians is None
         return
