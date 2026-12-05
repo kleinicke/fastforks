@@ -38,7 +38,10 @@ GROUPS = 8  # LAS2-H's group-wise volume
 
 def _act(x: mx.array, slope: float | None) -> mx.array:
     """`LeakyReLU(slope)` (0: ReLU), or nothing."""
-    return x if slope is None else mx.maximum(x, slope * x)
+    if slope is None:
+        return x
+    # the slope as an array: a Python float is written into the compiled Metal code (one library per slope)
+    return mx.maximum(x, x * mx.full(x.shape[-2:], slope, x.dtype))
 
 
 def _conv(x: mx.array, c: Conv, *, replicate: bool = False) -> mx.array:
