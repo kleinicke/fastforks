@@ -46,6 +46,12 @@ _FACES = (  # corner cycles and the outward normal of each cube face
 
 @lru_cache(maxsize=1)
 def _table() -> torch.Tensor:
+    """`case_table` as a tensor."""
+    return torch.from_numpy(case_table().copy())
+
+
+@lru_cache(maxsize=1)
+def case_table() -> np.ndarray:
     """`[256, T, 3]` int64 cube-local edge ids of each case's triangles (-1: none), normals toward lower values."""
     cases = []
     for case in range(256):
@@ -58,11 +64,19 @@ def _table() -> torch.Tensor:
             nxt.pop(loop[-1])
             tris += _triangulate(loop)
         cases.append(tris)
-    out = torch.full((256, max(map(len, cases)), 3), -1, dtype=torch.int64)
+    out = np.full((256, max(map(len, cases)), 3), -1, np.int64)
     for case, tris in enumerate(cases):
         if tris:
-            out[case, : len(tris)] = torch.tensor(tris)
+            out[case, : len(tris)] = tris
+    out.setflags(write=False)
     return out
+
+
+def cube_edges() -> tuple[np.ndarray, np.ndarray]:
+    """Of the 12 cube edges (`case_table`'s ids): the lower end `[12, 3]` (offsets from the cube origin), its axis."""
+    corner = np.array(_CORNERS, np.int64)
+    a, b = np.array(_EDGES, np.int64).T
+    return np.minimum(corner[a], corner[b]), np.abs(corner[a] - corner[b]).argmax(axis=1)
 
 
 def _triangulate(loop: list[int]) -> list[tuple[int, int, int]]:
@@ -106,7 +120,7 @@ def _segments(above: list[bool]) -> dict[int, int]:
 
 @dataclass(frozen=True)
 class Mesh(NumpyOutputs):
-    """A triangle mesh, on any device.
+    """A triangle mesh, on any device, or as NumPy arrays (NumPy outputs).
 
     Attributes:
         vertices: `[V, 3]` float32 positions (the units of the field's `spacing`).
@@ -149,6 +163,8 @@ class Mesh(NumpyOutputs):
         Raises:
             InputError: `iterations` below 0 or `strength` outside `(0, 1)`.
         """
+        if isinstance(self.vertices, np.ndarray):  # NumPy outputs: smoothed in torch, returned as arrays
+            return self._converted("torch").smooth(iterations, strength)._converted("numpy")  # noqa: SLF001
         if isinstance(iterations, bool) or not isinstance(iterations, int) or iterations < 0:
             msg = f"iterations must be an int >= 0, got {iterations!r}"
             raise InputError(msg)
@@ -178,6 +194,8 @@ class Mesh(NumpyOutputs):
         Returns:
             A new mesh.
         """
+        if isinstance(self.vertices, np.ndarray):
+            return self._converted("torch").remove_islands(min_faces)._converted("numpy")  # noqa: SLF001
         if self.faces.numel() == 0:
             return self
         part = _components(_edges(self.faces), len(self.vertices))[self.faces[:, 0]]

@@ -26,15 +26,15 @@ import numpy as np
 from fastforks._core.mlx import converted, mx
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared.mlx_vit import blocks, dinov2_table, gelu, patches
+from fastforks.stereo.geometry.mesh_mlx import marching_cubes
+
+from .params import RADIUS
 
 if TYPE_CHECKING:
-    import torch
-
     from fastforks.multiview._runner import Context
 
 LAYOUT = "v1"  # version of `prepare`'s parameter layout (part of the conversion cache's file name)
-RADIUS = 0.87  # upstream renderer radius: the object fits in [-RADIUS, RADIUS]^3
-SIZE, PATCH, DIM, HEADS = 512, 16, 768, 12  # the image encoder
+PATCH, DIM, HEADS = 16, 768, 12  # the image encoder
 VIT_EPS, EPS = 1e-12, 1e-5
 CTX_DIM, BB_DIM, BB_HEADS, BB_DEPTH, GROUPS = 768, 1024, 16, 16, 32  # the backbone
 PLANE, TOKENS, FEATURES = 64, 32, 40  # triplane resolution, token grid, feature channels
@@ -270,30 +270,21 @@ class Engine:
         """Convert (or read the cached) weights for `ctx`."""
         self.p = converted(ctx, LAYOUT, lambda: prepare(ctx.state_dict()), dtype=ctx.dtype, fp32=fp32)
 
-    def triplane(self, image: torch.Tensor) -> mx.array:
-        """`[1, 3, 512, 512]` float32 CPU RGB -> triplanes `[3, 40, 64, 64]` float32."""
-        from fastforks._core.mlx import to_mx  # noqa: PLC0415 - MLX only
-
-        planes = triplane(self.p, to_mx(image.float().contiguous()))
+    def triplane(self, image: mx.array) -> mx.array:
+        """`[1, 3, 512, 512]` float32 RGB in `[0, 1]` -> triplanes `[3, 40, 64, 64]` float32."""
+        planes = triplane(self.p, image)
         mx.eval(planes)
         return planes
 
-    def mesh(self, planes: mx.array, res: int, threshold: float) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    def mesh(self, planes: mx.array, res: int, threshold: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """Upstream `extract_mesh`: vertices, faces, uint8 colours of the `threshold` iso-surface."""
-        import torch  # noqa: PLC0415 - the marching cubes and the result are torch
-
-        from fastforks.stereo.geometry.mesh import marching_cubes  # noqa: PLC0415
-
         density = density_grid(self.p, planes, res)
         mx.eval(density)
-        field = torch.from_numpy(np.array(density))
-        del density
         step = 2 * RADIUS / (res - 1)
-        mesh = marching_cubes(field, threshold, spacing=(step,) * 3, origin=(-RADIUS,) * 3)
-        del field
-        if not len(mesh.vertices):
-            return mesh.vertices, mesh.faces, mesh.vertices.to(torch.uint8)
-        rgb = colours(self.p, planes, mx.array(mesh.vertices.numpy()))
+        vertices, faces = marching_cubes(density, threshold, (step,) * 3, (-RADIUS,) * 3)
+        del density
+        if not len(vertices):
+            return vertices, faces, np.zeros((0, 3), np.uint8)
+        rgb = colours(self.p, planes, mx.array(vertices))
         mx.eval(rgb)
-        rgb = torch.from_numpy(np.array(rgb))
-        return mesh.vertices, mesh.faces, (rgb * 255).round().to(torch.uint8)
+        return vertices, faces, np.rint(np.array(rgb) * np.float32(255)).astype(np.uint8)

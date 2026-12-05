@@ -91,6 +91,7 @@ TORCH_FREE: dict[str, tuple[str, ...]] = {
         "resplat-small-dl3dv@1",
         "resplat-base-re10k@1",
         "anysplat@1",
+        "triposr@1",
     ),
     "features": (
         "dinov2-vitb14@1",
@@ -467,10 +468,10 @@ def _inputs(task: str, want: dict[str, np.ndarray], model: Any) -> list[np.ndarr
     img = want["input"].round().astype(np.uint8) if "input" in want else image()
     if task == "features":
         return [img]
-    if task == "multiview":  # the golden's views (tests/synth.py scene())
+    if task == "multiview":  # image-to-3D: the golden's view; else the golden's views (tests/synth.py scene())
         from synth import scene  # noqa: PLC0415
 
-        return [scene()["images"]]
+        return [img[None] if model._runner.max_views == 1 and "input" in want else scene()["images"]]
     if task == "stereo":  # the golden's pair, as NumPy
         return list(pair(*size(model.variant.io.min_size)))
     if task == "tracking":  # tests/synth.py clip() and the golden's queries

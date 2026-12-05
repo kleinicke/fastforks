@@ -224,3 +224,44 @@ def test_writers(tmp_path):
     for suffix in (".ply", ".stl", ".glb", ".obj"):
         loaded = trimesh.load(tmp_path / f"m{suffix}", force="mesh", process=False)
         assert len(loaded.faces) == f, suffix
+
+
+@pytest.mark.mlx
+@pytest.mark.parametrize(
+    "field",
+    [_sphere(), _torus(), np.random.default_rng(0).standard_normal((9, 7, 11)), np.zeros((4, 5, 6))],
+    ids=["sphere", "torus", "noise", "empty"],
+)
+def test_mlx_marching_cubes_is_bit_exact(field):
+    mx = pytest.importorskip("mlx.core")
+    from fastforks.stereo.geometry import mesh_mlx  # noqa: PLC0415 - imports mlx
+
+    f = field.astype(np.float32)
+    # a constant field: an empty surface; else an integer level (samples exactly on it where the field has them)
+    level = 1.0 if f.max() == f.min() else float(np.round(np.median(f)))
+    spacing, origin = (0.5, 1.25, 2.0), (-1.0, 0.25, 3.0)
+    want = marching_cubes(torch.from_numpy(f), level, spacing=spacing, origin=origin)
+    v, faces = mesh_mlx.marching_cubes(mx.array(f), level, spacing, origin)
+    assert v.dtype == np.float32
+    assert faces.dtype == np.int64
+    np.testing.assert_array_equal(v, want.vertices.numpy())
+    np.testing.assert_array_equal(faces, want.faces.numpy())
+
+
+@pytest.mark.mlx
+def test_mlx_marching_cubes_rejects_non_finite():
+    mx = pytest.importorskip("mlx.core")
+    from fastforks.stereo.geometry import mesh_mlx  # noqa: PLC0415 - imports mlx
+
+    with pytest.raises(InputError, match="NaN / inf"):
+        mesh_mlx.marching_cubes(mx.full((3, 3, 3), float("nan")), 0.0, (1.0, 1.0, 1.0), (0.0, 0.0, 0.0))
+
+
+def test_numpy_mesh_smooth_and_remove_islands():
+    """A mesh of NumPy arrays (torch-free outputs) processes like the torch one and stays NumPy."""
+    mesh = marching_cubes(torch.from_numpy(_sphere(16, 5.0).astype(np.float32)), 0.0)
+    host = Mesh(mesh.vertices.numpy(), mesh.faces.numpy())
+    for got, want in ((host.smooth(3), mesh.smooth(3)), (host.remove_islands(10), mesh.remove_islands(10))):
+        assert isinstance(got.vertices, np.ndarray)
+        np.testing.assert_array_equal(got.vertices, want.vertices.numpy())
+        np.testing.assert_array_equal(got.faces, want.faces.numpy())
