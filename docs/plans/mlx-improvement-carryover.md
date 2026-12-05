@@ -383,3 +383,17 @@ CHANGELOG. The conversion sources changed, so `sam3` reconverts once.
   Not detected: a fork before `import fastforks` ran. Not guarded: MLX entry points that are not models (e.g. matching
   geometry on MLX). Seen, not fastforks': in such a child PyTorch CPU can segfault too (parent only
   `import mlx.core`, child `Conv2d(3, 64, 3)` on 1x3x640x640: signal 11; with only NumPy imported it runs). Use `spawn`.
+
+## Cold-start sweep (2026-12-05)
+
+PyTorch blocked by a `sys.meta_path` finder (block only `torch`; blocking `find_spec` of `torchvision` and others breaks
+`registry.require`), MLX, NumPy outputs, warm conversion caches. The `dfine` case (torch at the top of `model.py`) was
+already gone: `dfine-n-coco` imports neither torch nor PIL. Earlier per-ref sweep: no torch. Task workflows (batches,
+saves, `run_many`, pairs, search, tracking, multiview, OCR, SAM 2.1 point / box) torch-free except:
+
+- Fixed: depth `intrinsics=` imported torch (and `.ply` / `.las` saves of NumPy depth results failed outright).
+- Remaining, each a port of its own, not done: `stereo.from_photos` (torch resize, rectification, `grid_sample`) and
+  calibrated `rig=` stereo calls and `run_many` (rectification maps and remaps in torch, see torch-free.md), SAM 2.1 and
+  SAM 3 video, TotalSegmentator, nnInteractive. `example_inputs()` returns torch tensors on purpose (export helper).
+- A first conversion still needs torch for most families (e.g. `segformer-b0-ade20k` on a cache miss).
+
