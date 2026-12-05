@@ -252,11 +252,21 @@ Metal conv implementation, not the port; they stay MPS-routed (`apple_mlx.json` 
     `monster-mix-all` 176 ms against -3, `loftr-outdoor` once up to +500 ms at a wide size (392x872: 773 against 275
     warm; the next process 284, and other never-seen wide sizes no stall). No custom Metal kernel key is new at those
     sizes (both models), so it is inferred to be MLX's own pipelines in the system's shader cache. Not changed.
-  - `mx.compile` retraces per shape: `nmrf` (28-66 ms; retrace of `__call__` about 22, NumPy shift / self masks about
-    13, `_window_scores` about 8), `big-lama` (18-47 ms over 18 compiled blocks), `ppocrv5-mobile` (37-92 ms at
-    480x640-720p, NumPy host work and the recognizer's trace). Not changed (shapeless compile would need the Python
-    shape arithmetic of these networks to go). Rejected: caching `mlx_conv.reflect_pad`'s index arrays (40 pads in one
-    compiled function, new sizes: 27.6 -> 25.1 ms; at most about 5 ms on `big-lama`).
+  - `mx.compile` retraces per shape (2026-12-05 follow-up; new processes, medians, MLX peak over the sizes):
+    - `nmrf`: fixed for the masks (CHANGELOG): the shifted-window masks are copies of their four window types. 12 new
+      sizes around 480x640, fp16: extra 28 -> 19 ms, MLX peak 1416 -> 1328 MB. The rest is mostly the retrace (about 13 ms)
+      and the `einsum` tracing of `_window_scores` (3-4 ms). Rejected: running it eagerly (warm 215 -> 254 ms).
+      `bridgedepth` has a similar `_shift_mask`; not looked at.
+    - `big-lama` (extra median 27 ms, 14-42 ms, MLX peak 334-675 MB over 7 sizes, fp16): not changed. Rejected: one
+      compiled block shared by the 18 equal blocks, weights as inputs. The trace fell from about 15 to 2 ms, but the
+      blocks' evaluation in the same call got slower: 16 sizes, first call at a new size 283 / 290 -> 277 / 285 ms
+      (noise), 24 sizes, median extra 20 -> 26-34 ms, MLX peak 644 -> 662-678 MB in two of four runs, and a reconversion.
+    - `ppocrv5-mobile` (extra 12-50 ms, median 20, 7 sizes, MLX peak 454-736 MB): not changed. The traces are about 13 ms
+      (detector 3, 2.2-2.5 per recognizer width, 4-5 widths per image), the rest allocation and NumPy; without compile
+      warm calls are slower (368 against 303 ms at 520x696), and shapeless compile does not fit the shape arithmetic in
+      the reshapes and the output shapes of the custom depthwise kernel.
+  - Rejected: caching `mlx_conv.reflect_pad`'s index arrays (40 pads in one compiled function, new sizes: 27.6 ->
+    25.1 ms; at most about 5 ms on `big-lama`).
   - `_aa_taps` (antialiased resize weights in NumPy) still costs 1-4 ms per new size.
 - Large-input sweep (2026-12-05, M1 Pro 16 GB, uint8 NumPy images, 3000x4000 against 720x1280, warm calls; features,
   classification, retrieval, detection, depth, segmentation, pose, promptable segmentation, matting, OCR). Fixed
@@ -284,13 +294,21 @@ Metal conv implementation, not the port; they stay MPS-routed (`apple_mlx.json` 
   `mvsplat` (need `depth_range`). Fixed: Pillow was imported with the OCR and stereo APIs. Checked, not changed:
   - The Winograd weight transform (`kernels/conv_mlx/ops.py` `weights`) was float64 NumPy at the first call: `vgg16`
     12 convolutions 117 ms, `raft-stereo-eth3d` 49 / 90 ms, `codeformer` 44 / 81 ms. Fixed for float16 kernels with an
-    exact Metal kernel (float16 values are multiples of 2^-24, so the integral `kron(G, G)` sums fit int64; the quotient
-    is rounded half to even once, as float64 -> float32 does): now 64 / 57 / 31 ms, of which about 35 ms in `vgg16`
+    exact Metal kernel (float16 values are multiples of 2^-24, so the integral `kron(G, G)` sums fit int64): now
+    64 / 57 / 31 ms, of which about 35 ms in `vgg16`
     is the process's first custom pipeline. Bit for bit equal to the float64 route, signed zeros included; no cache
     layout change (`efficientvit-sam` converts once again, `ops.py` is in its conversion sources). Rejected: 64-bit
     division in Metal (emulated, 4x the rest of the kernel; 32-bit long division steps instead). float32 and bfloat16
     kernels stay in NumPy (their sums do not fit int64). Not measured: the kernel's first compile on an empty shader
     cache.
+  - float16 Winograd weights are rounded once (2026-12-05). The golden `realplksr-nomoswebphoto-x4` failed on MLX in
+    fp16 (p99 0.001820 against 0.0018, mean 0.000450) from 28d6c9b67 (exact float64 GEMM) on; before it 0.001795 /
+    0.000448, a pass with almost no room. The exact value was rounded to float32 and then to float16: a float32 tie
+    could land on the float16 midpoint and go to the farther neighbour (11 of 20.8 M entries of this net; the old
+    float64 einsum's own error happened to avoid them). Both routes now round once (NumPy: float64 -> float16; the
+    Metal kernel: round to odd at 24 bits before the cast): p99 0.001788, mean 0.000446. The p99 stays close to the
+    bound: one-step changes of 11 correctly rounded weights give 0.001788-0.001805 (6 seeds). `efficientvit-sam` converts
+    once again (`ops.py` is in its conversion sources).
   - Source libraries lost from the Metal cache also hit small models, and a sweep that runs each ref twice back to back
     hides it: `parseq-tiny` and `ppocrv5-mobile` first call 0.09 s right after a run of itself, 0.35 s after a process
     that built one new library, 0.57-1.1 s after more of them. Cause found, nothing changed in fastforks: it is the

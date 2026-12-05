@@ -290,7 +290,10 @@ _WEIGHTS_SRC = """
             int drop = (hi ? 64 - int(clz(hi)) : 32 - int(clz(uint(q)))) - 24;
             uint kept = uint(q >> drop);
             ulong rest = q & ((1ul << drop) - 1), half_ = 1ul << (drop - 1);
-            if (rest > half_ || (rest == half_ && (sticky || (kept & 1)))) ++kept;
+            // float16: round to odd here, so that the cast below rounds the exact value once (a float32 tie broken
+            // towards even first can land on the float16 midpoint and go to the farther neighbour)
+            if (HALF) kept |= uint(sticky || rest != 0);
+            else if (rest > half_ || (rest == half_ && (sticky || (kept & 1)))) ++kept;
             r = ldexp(float(kept), drop - up - 24 - TWOS);
             if (s < 0) r = -r;
         }
@@ -332,7 +335,13 @@ def _weights_half(w: mx.array, m: int, dtype: mx.Dtype) -> mx.array:
     a = m + 2
     return _WK[m](
         inputs=[w, runtime_sizes(c, o)],
-        template=[("U", dtype), ("MO", m), ("TWOS", twos), ("ODD", _G_SCALE[m] ** 2 >> twos)],
+        template=[
+            ("U", dtype),
+            ("MO", m),
+            ("TWOS", twos),
+            ("ODD", _G_SCALE[m] ** 2 >> twos),
+            ("HALF", dtype == mx.float16),
+        ],
         grid=(c * o, 1, 1),
         threadgroup=(min(c * o, 256), 1, 1),
         output_shapes=[(a * a, c, o)],
@@ -356,7 +365,9 @@ def weights(w: mx.array, m: int, dtype: mx.Dtype) -> mx.array:
         scale = _G_SCALE[m]
         u = _integer_kron(m) @ g.transpose(1, 2, 3, 0).reshape(kh * kw, c * o) / (scale * scale)
         a = m + 2
-        out = mx.array(u.reshape(a * a, c, o).astype(np.float32)).astype(dtype)
+        # to float16 straight from float64: through float32 a value can be rounded twice, to the farther neighbour
+        via = np.float16 if dtype == mx.float16 else np.float32
+        out = mx.array(u.reshape(a * a, c, o).astype(via)).astype(dtype)
     mx.eval(out)
     return out
 
