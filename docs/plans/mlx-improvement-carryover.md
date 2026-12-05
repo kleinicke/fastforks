@@ -131,9 +131,16 @@ Metal conv implementation, not the port; they stay MPS-routed (`apple_mlx.json` 
     mvsanywhere, mapanything-apache, anysplat, vggt-1b, clipseg, edgetam, efficientvit-sam, mobile-sam, sam-vit-b,
     sam2.1-tiny, sam-hq-vit-b, grounding-dino-tiny, owlv2, nninteractive, matanyone (no duplicate sources). Small and
     left: nlf-l (2 of 22), rtmo-t (1 of 13), s2m2's remaining constant pairs.
-  - Not swept: lingbot-map (weights above 2 GB), depthfm, lotus, marigold, megaflow, seedvr2, stablenormal,
-    vggt-omega; totalsegmentator-v3-total-small-3mm failed in the sweep script (not investigated). CodeFormer's
+  - Not swept then: lingbot-map, depthfm, lotus, marigold, megaflow, seedvr2, stablenormal, vggt-omega (next
+    bullet); totalsegmentator-v3-total-small-3mm failed in the sweep script (not investigated). CodeFormer's
     other-size cost was not measured. CUDA was not run.
+- Second sweep (2026-12-05, M1 Pro, float16): the SD2 networks (marigold, marigold normals, lotus, depthfm,
+  stablenormal) built a group-norm library per channel width and epsilon; fixed in `shared/sd2/mlx_net.py` (never-built
+  first call 7.8-8.3 -> 3.4-4.0 s, CHANGELOG). Nothing worth fixing (no duplicate sources beyond two custom gathers):
+  megaflow (27 libraries), lingbot-depth (7), lingbot-map (26), vggt-1b (24, one more at the second size tried,
+  0.24 s), vggt-omega-1b-512 (21), seedvr2-3b (4 at load, 4 at the first call; 7b not run). None imported torch. Their
+  load times (0.9-3 s) are reading the cached weights from the external disk: 0.1-0.2 s with the file in the page cache
+  (megaflow, vggt-omega, lingbot-map, lingbot-depth, marigold, stablenormal).
 - Open after the 2026-12-04/05 run (new-size delay, cold start; M1 Pro):
   - flowformer-small (fp16): the first size large enough for MLX Winograd costs extra;
     `half_wino_f32=mf.UNFUSED_CASTS` removes it for about 1 % slower warm calls (not enabled). FlowSeek has it since
