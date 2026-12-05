@@ -5,8 +5,15 @@ import torch
 
 from fastforks._core import registry
 from fastforks._core.cards import require_available
+from fastforks._core.patch import override
 from fastforks.multiview._runner import project_harmonics
-from fastforks.multiview.models.mvsplat.model import _poses
+from fastforks.multiview._swin import window_attention
+from fastforks.multiview.models.mvsplat.model import (
+    MultiViewFeatureTransformer,
+    TransformerLayer,
+    _poses,
+    _transformer_forward,
+)
 
 
 def test_onnx_and_tensorrt_are_available() -> None:
@@ -80,3 +87,19 @@ def test_metal_plane_sweep(views: int, dtype: torch.dtype) -> None:
     mps = [t.to("mps") for t in (feat, intrinsics, camera, disp)]
     got = correlation(*mps, dtype=dtype, fused=fused).cpu()
     torch.testing.assert_close(got, want, atol=1e-5, rtol=1e-5)
+
+
+def test_kernels_transformer_matches_upstream() -> None:
+    """Kernels: fused window attention, cross-view keys / values by row index (no per-layer neighbour stacks)."""
+    torch.manual_seed(0)
+    net = MultiViewFeatureTransformer(num_layers=2, d_model=32, nhead=1, ffn_dim_expansion=4).eval()
+    views = [torch.randn(2, 32, 8, 12) for _ in range(3)]
+    with torch.no_grad():
+        want = net(views, attn_num_splits=2)
+        for layer in net.modules():
+            if isinstance(layer, TransformerLayer):
+                override(layer, window_attention, "window_attention")
+        override(net, _transformer_forward)
+        got = net(views, attn_num_splits=2)
+    for a, b in zip(got, want, strict=True):
+        torch.testing.assert_close(a, b, rtol=1e-4, atol=1e-4)

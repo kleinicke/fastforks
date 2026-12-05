@@ -25,20 +25,26 @@ def window_attention(  # noqa: PLR0913 - `single_head_split_window_attention`'s 
     h: int,
     w: int,
     attn_mask: torch.Tensor | None,
+    rows: torch.Tensor | None = None,
 ) -> torch.Tensor:
     """`single_head_split_window_attention` (a `TransformerLayer.window_attention` override): no score tensor.
 
     The windows are the heads. Roll and window split are one gather per tensor; the keys are gathered neighbour-major
     (softmax does not depend on the key order) with the shift mask's columns in the same order (upstream repeats the
-    mask per neighbour over its pixel-major keys: key `p * m + n` gets column `(p * m + n) % L`).
+    mask per neighbour over its pixel-major keys: key `p * m + n` gets column `(p * m + n) % L`). `rows` `[B, m]`:
+    query row `r` attends to the rows `rows[r]` of `k` / `v` `[R, L, C]` (cross attention without stacked copies).
     """
     b, _, c = q.shape
-    m = k.shape[1] if k.dim() == 4 else 1  # noqa: PLR2004 - [B, N-1, L, C] cross-view keys
-    s, n = num_splits, h * w // (num_splits * num_splits)
+    s, n, hw = num_splits, h * w // (num_splits * num_splits), h * w
+    if rows is None:  # k: [B, L, C] or [B, m, L, C]
+        m = k.shape[1] if k.dim() == 4 else 1  # noqa: PLR2004 - [B, N-1, L, C] cross-view keys
+        rows = torch.arange(b * m, device=q.device).view(b, m)
+    m = rows.shape[1]
     pix = window_pixels(h, w, s, with_shift, q.device)
-    keys = (pix.view(s * s, 1, n) + torch.arange(m, device=q.device).view(1, m, 1) * (h * w)).flatten()
-    q = q.reshape(b, h * w, c).index_select(1, pix).view(b, s * s, n, c)
-    k, v = (t.reshape(b, m * h * w, c).index_select(1, keys).view(b, s * s, m * n, c) for t in (k, v))
+    flat = (torch.arange(b, device=q.device).view(b, 1) * hw + pix).flatten()
+    keys = (rows.view(b, 1, m, 1) * hw + pix.view(1, s * s, 1, n)).flatten()
+    q = q.reshape(b * hw, c).index_select(0, flat).view(b, s * s, n, c)
+    k, v = (t.reshape(-1, c).index_select(0, keys).view(b, s * s, m * n, c) for t in (k, v))
     mask = None
     if with_shift and attn_mask is not None:
         dtype = torch.get_autocast_dtype(q.device.type) if torch.is_autocast_enabled(q.device.type) else q.dtype

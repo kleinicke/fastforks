@@ -49,7 +49,11 @@ from fastforks.shared import mlx_wrap
 from fastforks.shared.group_norm import fast_group_norms
 
 from .harmonics import polynomials
-from .net.backbone.multiview_transformer import MultiViewFeatureTransformer, TransformerLayer
+from .net.backbone.multiview_transformer import (
+    MultiViewFeatureTransformer,
+    TransformerLayer,
+    generate_shift_window_attn_mask,
+)
 from .net.backbone.unimatch.backbone import CNNEncoder
 from .net.backbone.unimatch.position import PositionEmbeddingSine
 from .net.backbone.unimatch.utils import merge_splits, split_feature
@@ -481,6 +485,40 @@ def _hacc_convs(module: nn.Module) -> int:
     return n
 
 
+def _cross_attention_ffn(
+    layer: TransformerLayer, source: torch.Tensor, target: torch.Tensor, kw: dict[str, Any]
+) -> torch.Tensor:
+    """Swin cross attention + FFN: query row `r` attends to rows `kw["rows"][r]` of `target` (the block's input)."""
+    k, v = layer.k_proj(target), layer.v_proj(target)  # once per view, not once per view and neighbour
+    message = window_attention(layer, layer.q_proj(source), k, v, with_shift=layer.with_shift, **kw)
+    return source + layer.norm2(layer.mlp(torch.cat([source, layer.norm1(layer.merge(message))], dim=-1)))
+
+
+def _transformer_forward(
+    self: MultiViewFeatureTransformer, multi_view_features: list[torch.Tensor], attn_num_splits: int
+) -> list[torch.Tensor]:
+    """`MultiViewFeatureTransformer.forward` (swin): no `[N * B, N - 1, L, C]` key / value stacks per layer."""
+    b, c, h, w = multi_view_features[0].shape
+    views, hs, ws = len(multi_view_features), h // attn_num_splits, w // attn_num_splits
+    if attn_num_splits != SPLITS:
+        msg = f"MVSplat kernels: {attn_num_splits} attention splits, built for {SPLITS}"
+        raise ValueError(msg)
+    device = multi_view_features[0].device
+    mask = generate_shift_window_attn_mask(
+        input_resolution=(h, w), window_size_h=hs, window_size_w=ws, shift_size_h=hs // 2, shift_size_w=ws // 2,
+        device=device,
+    ).to(multi_view_features[0].dtype)  # fmt: skip
+    x = torch.cat(multi_view_features).flatten(2).transpose(1, 2)  # [N * B, L, C]
+    j, v = torch.arange(views - 1, device=device), torch.arange(views, device=device)
+    others = j.view(1, -1) + (j.view(1, -1) >= v.view(-1, 1))  # upstream `batch_features`: the other views in order
+    rows = (others.view(views, 1, -1) * b + torch.arange(b, device=device).view(1, b, 1)).flatten(0, 1)
+    kw = {"num_splits": SPLITS, "h": h, "w": w, "attn_mask": mask, "rows": rows}
+    for block in self.layers:
+        y = block.self_attn(x, x, height=h, width=w, shifted_window_attn_mask=mask, attn_num_splits=attn_num_splits)
+        x = _cross_attention_ffn(block.cross_attn_ffn, y, x, kw)
+    return list(x.view(views * b, h, w, c).permute(0, 3, 1, 2).chunk(views))
+
+
 class Kernels(_Base):
     """fp16: cuDNN fp16-accumulate convs, fp16-accumulate GEMMs, the swin windows as one fused attention."""
 
@@ -496,6 +534,8 @@ class Kernels(_Base):
         for layer in self.net.modules():
             if isinstance(layer, TransformerLayer):
                 override(layer, window_attention, "window_attention")
+            elif isinstance(layer, MultiViewFeatureTransformer):
+                override(layer, _transformer_forward)
 
     def forward(
         self, images: torch.Tensor, intrinsics: torch.Tensor, cam_to_world: torch.Tensor, depth_range: torch.Tensor
