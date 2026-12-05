@@ -275,3 +275,18 @@ Metal conv implementation, not the port; they stay MPS-routed (`apple_mlx.json` 
     resize (process footprint up to about 1 GB higher). DepthFM's Pillow resize stays in NumPy (the resize alone about
     0.4 s from 3000x4000 to 640x640; its whole call was not measured): changing `depthfm/model.py`, a conversion
     source, would convert its SD2 weights again.
+- Cold start with warm caches (2026-12-05, M1 Pro, fp16, new process, NumPy outputs, about 190 refs: the smallest cached
+  variant per family under 700 MB, each run twice, the second counted): no swept ref imported torch, torchvision,
+  transformers, timm, scipy or diffusers. Import 0.12-0.15 s, load mostly 0.02-0.1 s, first call about 0.05-0.2 s over
+  the warm call; the long totals are warm-dominated (`cellpose-sam` 3.4 s, warm 3.2) except `sam-3d-body` (load 0.9 s,
+  weights on the external disk). Not covered: volume, refs over 700 MB, gated or missing weights, `depthsplat` and
+  `mvsplat` (need `depth_range`). Fixed: Pillow was imported with the OCR and stereo APIs. Checked, not changed:
+  - The Winograd weight transform (`kernels/conv_mlx/ops.py` `weights`, float64 NumPy) runs at the first call: `vgg16`
+    12 convolutions 117 ms, `raft-stereo-eth3d` 49 / 90 ms, `codeformer` 44 / 81 ms. Removing it needs the transformed
+    weights in the conversion cache (a layout change).
+  - Fused `mx.compile` libraries dropped by the OS (see "First-call cost, diagnosis") also hit small models, and a sweep
+    that runs each ref twice back to back hides it: `parseq-tiny` and `ppocrv5-mobile` first call 0.09 s right after a
+    run of itself, 0.57-0.6 s after runs of other models, 0.35-0.37 s (`parseq-tiny`) after a process that only built
+    one new fused library. `mx.disable_compile()` gives 0.095 s there but slower warm calls (`parseq-tiny` 13 -> 17 ms,
+    `ppocrv5-mobile` 10 -> 13 ms), so it was not used. Which of their fused libraries are dropped was not isolated.
+    `yolox-tiny` also slows down after such a process (0.11 -> 0.19 s), not through `mx.compile`.
