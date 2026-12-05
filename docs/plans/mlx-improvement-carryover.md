@@ -356,3 +356,18 @@ unchanged. The per-call MLX peak of the CNN depends on how far the banded convol
   and scales, 192^3); multiplying by the reciprocal differs in most cases and was rejected. It is about 3 ms slower on
   192^3 than torch's.
 
+## Torch-free SAM 3 image prompts (2026-12-05)
+
+`promptable_segmentation/models/sam3/{mlx,params}.py`. Every public output bit for bit the torch-boundary runner's
+(fp32 / fp16: text, exemplar, mixed and empty box sets, uint8 / float / torch CPU / torch MPS inputs, embeddings,
+batches, video with point / box / mask prompts); ROI weights, input resize and mask upsampling also compared directly.
+M1 Pro 16 GB (swap in use, other CPU-heavy processes), new processes interleaved with the old code, medians: see the
+CHANGELOG. The conversion sources changed, so `sam3` reconverts once.
+
+- Position encoding and RoPE tables: NumPy `sin` / `cos`, libm `sinf`, Accelerate `vvsinf`, float64 then rounded, and
+  MLX on CPU or GPU each differ from PyTorch's float32 (Sleef) by 1 ULP in some entries; all rejected. PyTorch computes
+  them once at conversion (`mlx_net.tables`), so a first load and every `load(weights=...)` need PyTorch. Their cache
+  key holds `net/sam3.py`'s hash: an edit there rebuilds them (with PyTorch) once.
+- Not torch-free yet: `video` (frame resize in `model.prepare`, `video.prefetch`, `video_instances`, result tensors).
+- TotalSegmentator and nnInteractive still import torch: their glue (`volume/_nnunet.py`, `_resample.py`, `_post.py`,
+  the model modules; over 200 `torch.` uses) is the network's whole host side and needs a port of its own.

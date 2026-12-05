@@ -225,6 +225,7 @@ TORCH_FREE: dict[str, tuple[str, ...]] = {
         "efficientvit-sam-l0@1",
         "sam2.1-hiera-tiny@1",
         "edgetam@1",
+        "sam3@1",
     ),
     "stereo": (
         "great-igev-kitti@1",
@@ -419,14 +420,18 @@ m = getattr(fastforks, spec["task"]).load(
     spec["ref"], device="mlx", mode=spec["mode"], dtype=spec["dtype"], **spec["options"]
 )
 assert m.backend.device == "mlx" and m.backend.mode == spec["mode"], m.backend
-if "concepts" in spec:  # concept goldens: each text prompt's raw output (as `test_golden.forward`), and a full call
+if "concepts" in spec:  # concept goldens: each prompt's raw output (as `test_golden.forward`), and a full call
+    from fastforks.promptable_segmentation._api import _normalised
+
     fastforks.set_outputs("numpy")
-    r = m(args[0], text=spec["concepts"][0][1], score_threshold=0.0)
+    r = m(args[0], **spec["concepts"][-1][1], score_threshold=0.0)  # the last prompt: text and boxes, if taken
     assert len(r.masks) == len(r.scores) > 0 and isinstance(r.masks, np.ndarray)
     emb, got = m.get_image_embeddings(args[0]), {}
-    for prefix, text in spec["concepts"]:
+    for prefix, p in spec["concepts"]:
+        boxes, labels = m._check_exemplars(p.get("input_boxes"), p.get("input_boxes_labels"), p.get("text"))
+        boxes = _normalised(boxes, emb.image_size)
         with m._session():
-            out = m._runner.segment_concept(m._features(emb), text)
+            out = m._runner.segment_concept(m._features(emb), p.get("text"), boxes, labels)
         got |= {f"{prefix}{k}": out[k] for k in ("scores", "boxes")}
         got[f"{prefix}pred_masks"] = out["pred_masks"][guide[f"{prefix}mask_query"]]
     assert all(isinstance(v, np.ndarray) for v in got.values()), {k: type(v) for k, v in got.items()}
@@ -556,10 +561,10 @@ def test_mlx_without_torch(ref, tmp_path):
                 guide |= {f"kw_{k}": v for k, v in prompt_kwargs(m).items()}
             guide |= _scene_kwargs(task, m)
             prompted: dict[str, Any] = {}
-            if task == "promptable_segmentation" and "text" in m.prompts:  # text-only concept models
-                texts = [(k, p["text"]) for k, p in concepts().items() if "input_boxes" not in p]
-                prompted["concepts"] = texts
-                guide |= {f"kw_{k}mask_query": want[f"{k}mask_query"].astype(np.int64) for k, _ in texts}
+            if task == "promptable_segmentation" and "text" in m.prompts:  # concept models
+                taken = [(k, p) for k, p in concepts().items() if "input_boxes" not in p or "boxes" in m.prompts]
+                prompted["concepts"] = taken
+                guide |= {f"kw_{k}mask_query": want[f"{k}mask_query"].astype(np.int64) for k, _ in taken}
             if task == "promptable_segmentation" and "points" in m.prompts:
                 prompted["prompts"] = prompts()
             if task == "promptable_segmentation" and "reference" in m.prompts:  # in-context: the golden's reference

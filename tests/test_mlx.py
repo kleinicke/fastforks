@@ -2874,8 +2874,10 @@ def test_mlx_sam3_geometry_matches_torch(count):
     for k, v in enc.state_dict().items():
         name = f"geometry_encoder.{k}"
         net.w[name] = mlx_net._bias(name, mlx_net._layout(name, mx.array(v.numpy())))
-    fields = None if ex is None else [mlx_net.to_mx(t) for t in (ex.boxes, ex.labels, ex.pool_y, ex.pool_x)]
-    got = mlx_net.to_torch(net.geometry(mx.array(vision.numpy()), fields))
+    fields = None
+    if ex is not None:
+        fields = [mx.array(t.numpy()) for t in (ex.boxes, ex.labels.int(), ex.pool_y, ex.pool_x)]
+    got = torch.from_numpy(np.array(net.geometry(mx.array(vision.numpy()), fields)))
     torch.testing.assert_close(got, want, atol=2e-4, rtol=2e-4)
 
 

@@ -66,11 +66,10 @@ Not yet, by kind of MLX port (`fastforks.shared.mlx_port`, `mlx_wrap`):
   torch pre/post-processing): Depth Anything 3, Depth Pro, R-CNN detection, DINOv2 / DINOv3 / C-RADIO / TIPSv2
   features (the features task resizes and normalises in torch before the runner, and `dinov2/mlx_net` imports the
   torch `model.py` for its position table: `mlx_vit.dinov2_table` already has the NumPy path), GIMM-VFI with `ds_factor != 1` (runs the graph translation, torch)
-  interpolation, SAM 3 (`mlx_net`, `mlx_tracker`: prompt encoding
-  and mask post-processing in torch), libnet `mlx_features` /
+  interpolation, SAM 3 `video` (`mlx_tracker`: frame resize, video bookkeeping and result tensors), libnet `mlx_features` /
   `mlx_vit_cls` users, volume (`_mlx`). Each needs its pre/post-processing in NumPy or MLX (as `mlx_resize` did for
   DAv2), `arrays = "numpy"` on its MLX runners, a lazy-torch model module, and a ref in `TORCH_FREE`. These are the
-  next step-1 candidates, most-used first: features DINOv2 (shared with many depth ports), SAM 3, Depth Pro / DA3,
+  next step-1 candidates, most-used first: features DINOv2 (shared with many depth ports), Depth Pro / DA3,
   RIFE.
 - **`recorded` hand ports** (DETR, OWLv2, RTMDet, YOLOX, Lineart, FlowSeek, MemFlow, MemFOF, NeuFlow v2, ReCoVEr,
   HRNet, RetinaFace, ViTPose, YuNet, SAM 2, EoMT, libnet `mlx_cnn`): on a cache hit `mlx_port.recorded` still builds the
@@ -305,20 +304,27 @@ in order). It is about as fast as PyTorch's CPU resize up to 1080x1920 and slowe
 20 vs 10 ms at 3000x4000, 110 vs 23 ms at 4501x9001, M1 Pro). Everything computed from weight values goes through `sam2.mlx_net.Later`. `video` runs the MLX
 tracker as before but imports PyTorch (video module skeleton, result tensors); its mask prompts are NumPy now.
 
+## Done 2026-12-05: SAM 3 image prompts
+
+Text and exemplar-box prompts (`sam3/mlx.py`, `params.py`): the processor's uint8 resize is
+`mlx_pil.torch_u8_bilinear`, the exemplar ROI weights are NumPy, the mask upsampling `mlx_resize.bilinear`; all bit for
+bit the torch CPU steps they replace. The position encoding and RoPE tables are still computed by PyTorch, once, and
+kept in the conversion cache. `video` imports PyTorch as before.
+
 ## Remaining task areas (scan 2026-12-02)
 
 A scan with a torch-blocking import finder (the `tests/test_torch_free.py` method) over every task package: the tasks
 with no ref in `TORCH_FREE` are `multiview`, `promptable_segmentation` and `volume`; every other task has array runners
-(`multiview` has four families and `promptable_segmentation` every image path but SAM 3's since 2026-12-04,
-above). Their remaining model modules import torch eagerly, and the
+(`multiview` has four families and `promptable_segmentation` every image path since 2026-12-04 / 05).
+SAM 3 video and the volume tasks are listed below. Their remaining model modules import torch eagerly, and the
 task API itself uses torch tensors as the data model, so each is a task-level port like the depth one (array path in the
 API, lazy torch, array runners), not a per-family one:
 
 | Task | Size of the torch surface | What has to move |
 |---|---|---|
 | multiview (`patchmatchnet`, `mvsanywhere`, `mvsplat`, `depthsplat`, `resplat`, `anysplat`, `mapanything`, `triposr`) | `_api.py` 580 lines (52 torch lines), `_fuse.py`, `_video.py`, `_gaussians.py`, per-family `model.py` | `Scene` result fields as arrays, `unproject` / `extrinsics` / fusion in NumPy, camera checks, `_rig`, per-family `model.py` split (torch module vs `Params` + array runner) |
-| promptable_segmentation (SAM 3, video) | `_runner.py`, `video_instances.py`, the SAM 3 model modules, `sam2/video.py` | SAM 3 concept path, video tracker state |
-| volume (TotalSegmentator, nnInteractive, nnFoundation) | `_nnunet.py` 1327 lines, `_api.py`, `_post.py`, `_resample.py` | nnU-Net planning / sliding window / resampling / post-processing in NumPy (`volume/_mlx.py` already runs the net on MLX) |
+| promptable_segmentation (video) | `_runner.py`, `video_instances.py`, `sam3/video.py`, `sam2/video.py` | video tracker state, result tensors |
+| volume (TotalSegmentator, nnInteractive) | `_nnunet.py` 1327 lines, `_api.py`, `_post.py`, `_resample.py` | nnU-Net planning / sliding window / resampling / post-processing in NumPy (`volume/_mlx.py` already runs the net on MLX) |
 
 The "151 graph modules" count above is stale: 208 files now mention `mlx_graph`, `mlx_wrap.port` or `GRAPH_RUNNERS`
 (cards, kernels and tests included); the hand ports replaced the graph arms in the default MLX route for every family
