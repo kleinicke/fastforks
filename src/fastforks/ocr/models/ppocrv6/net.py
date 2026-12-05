@@ -678,7 +678,8 @@ class Program(nn.Module):
     def nhwc_concats(self) -> int:
         """Run each channel concat of a float16 channels-last program as one `cat_nhwc`; returns how many moved.
 
-        Inputs made only for it by a power-of-two `nearest_interp` are read at the lower resolution instead. PyTorch's
+        Inputs made only for it by a power-of-two `nearest_interp` are read at the lower resolution instead, a 2 x 2
+        SAME max pool (the PP-HGNetV2 stem: 0.37 ms in v6-medium) is taken on the fly. PyTorch's
         cat of channels-last maps is a strided generic copy (PP-OCRv6-small's detector stem 0.8 ms, its neck 0.35 ms
         plus 0.16 ms of upsampling).
         """
@@ -697,7 +698,7 @@ class Program(nn.Module):
                 continue
             srcs, shifts, folded = [], [], [ins[0]]
             for i in parts[1]:
-                shift = self._nearest_shift(made.get(i), uses[i])
+                shift = -1 if self._max_pool2(made.get(i), uses[i]) else self._nearest_shift(made.get(i), uses[i])
                 srcs.append(made[i][1][0] if shift else i)
                 shifts.append(shift)
                 folded += [i] if shift else []
@@ -736,6 +737,14 @@ class Program(nn.Module):
                     break
         self.steps = [new.get(s[3][0], s) for s in self.steps if s[3][0] not in drop]
         return len(new)
+
+    def _max_pool2(self, step: tuple[str, list[int], dict[str, Any]] | None, uses: int) -> bool:
+        """Whether a step is a once-used 2 x 2 stride-1 SAME `fvm_maxpool` (`cat_nhwc` shift -1)."""
+        if step is None or step[0] != "fvm_maxpool" or uses != 1:
+            return False
+        a = step[2]
+        same = a["padding_algorithm"] == "SAME" and not a["ceil_mode"]
+        return same and self.consts.get(step[1][1]) == [2, 2] and list(a["strides"]) == [1, 1]
 
     @staticmethod
     def _nearest_shift(step: tuple[str, list[int], dict[str, Any]] | None, uses: int) -> int:

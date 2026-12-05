@@ -1,8 +1,10 @@
 """OCR kernels: BGR bytes, detector input, depthwise 9x9, fp16 1x1 epilogues, SE blocks, crops, components, lines."""
 
+import math
 from pathlib import Path
 
 import torch
+import torch.nn.functional as F
 
 from fastforks._core.kernels import cubin_library, linear
 from fastforks._core.upload import device_tensor
@@ -145,22 +147,25 @@ def depthwise_nhwc(
 def cat_nhwc(xs: list[torch.Tensor], shifts: list[int]) -> torch.Tensor:
     """`torch.cat` of fp16 maps along channels into a channels-last map, source k nearest-upsampled by `2**shifts[k]`.
 
-    One launch for up to 4 sources whose channel stride is 1 (channels-last, also views such as a cropped pool output)
-    with 8-aligned channels and strides; otherwise PyTorch's upsampling and cat.
+    `shifts[k] == -1` takes source k's 2 x 2 stride-1 SAME max pool instead (the PP-HGNetV2 stem). One launch for up
+    to 4 sources whose channel stride is 1 (channels-last, also views such as a cropped pool output) with 8-aligned
+    channels and strides; otherwise PyTorch's upsampling and cat.
     """
-    b, h, w = xs[0].shape[0], xs[0].shape[2] << shifts[0], xs[0].shape[3] << shifts[0]
+    up = [max(s, 0) for s in shifts]  # -1: 2 x 2 stride-1 SAME max pool (window right / down), same size
+    b, h, w = xs[0].shape[0], xs[0].shape[2] << up[0], xs[0].shape[3] << up[0]
     ok = len(xs) <= 4 and all(  # noqa: PLR2004 - kernel arguments
         x.is_cuda and x.dtype == torch.float16 and x.shape[0] == b and (x.shape[2] << s, x.shape[3] << s) == (h, w)
         and x.stride(1) == 1 and x.shape[1] % 8 == 0 and x.data_ptr() % 16 == 0
         and all(d % 8 == 0 for d in (x.stride(0), x.stride(2), x.stride(3)))
-        for x, s in zip(xs, shifts, strict=True)
+        for x, s in zip(xs, up, strict=True)
     )  # fmt: skip
     if not ok:
-        up = [
-            x.repeat_interleave(1 << s, 2).repeat_interleave(1 << s, 3) if s else x
+        ys = [
+            F.max_pool2d(F.pad(x, (0, 1, 0, 1), value=-math.inf), 2, 1) if s < 0
+            else x.repeat_interleave(1 << s, 2).repeat_interleave(1 << s, 3) if s else x
             for x, s in zip(xs, shifts, strict=True)
-        ]
-        return torch.cat(up, 1).contiguous(memory_format=torch.channels_last)
+        ]  # fmt: skip
+        return torch.cat(ys, 1).contiguous(memory_format=torch.channels_last)
     c = sum(x.shape[1] for x in xs)
     out = torch.empty(b, c, h, w, dtype=xs[0].dtype, device=xs[0].device, memory_format=torch.channels_last)
     args = [

@@ -185,16 +185,25 @@ def test_ocr_depthwise_nhwc(dev, seed):
 
 @pytest.mark.parametrize("seed", SEEDS)
 def test_ocr_cat_nhwc(dev, seed):
-    """The channels-last concat equals `torch.cat` of nearest-upsampled maps bit for bit (cropped views, C % 8 != 0)."""
+    """The channels-last concat equals `torch.cat` of nearest-upsampled (or 2 x 2 SAME max-pooled) maps bit for bit
+    (cropped views, C % 8 != 0)."""
     r, g = _rng(seed, "cat_nhwc"), _gen(seed)
     n, hgt, wid = r.choice((1, 2)), 8 * r.randint(1, 12), 8 * r.randint(1, 12)
     xs, shifts = [], []
     for k in range(r.randint(1, 4)):
-        c, s = r.choice((8, 24, 64, 12 if k == 3 else 16)), r.randint(0, 3)
-        x = _randn(g, n, c, (hgt >> s) + 1, (wid >> s) + 1).to(dev).half().contiguous(memory_format=torch.channels_last)
-        xs.append(x[:, :, : hgt >> s, : wid >> s] if r.random() < 0.5 else x[:, :, 1:, 1:])
+        c, s = r.choice((8, 24, 64, 12 if k == 3 else 16)), r.randint(-1, 3)
+        u = max(s, 0)
+        x = _randn(g, n, c, (hgt >> u) + 1, (wid >> u) + 1).to(dev).half().contiguous(memory_format=torch.channels_last)
+        xs.append(x[:, :, : hgt >> u, : wid >> u] if r.random() < 0.5 else x[:, :, 1:, 1:])
         shifts.append(s)
-    ref = torch.cat([F.interpolate(x, scale_factor=1 << s, mode="nearest") for x, s in zip(xs, shifts, strict=True)], 1)
+    pool = lambda x: F.max_pool2d(F.pad(x, (0, 1, 0, 1), value=-math.inf), 2, 1)  # noqa: E731
+    ref = torch.cat(
+        [
+            pool(x) if s < 0 else F.interpolate(x, scale_factor=1 << s, mode="nearest")
+            for x, s in zip(xs, shifts, strict=True)
+        ],
+        1,
+    )
     got = ocr_levels.cat_nhwc(xs, shifts)
     assert torch.equal(got, ref), (n, hgt, wid, shifts, [x.shape for x in xs])
     assert got.is_contiguous(memory_format=torch.channels_last)

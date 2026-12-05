@@ -137,3 +137,22 @@ Command: `TAG=2026-12-05i bash results/kgap_trt/ocr_host/ab_host.sh ppocrv6-tiny
 
 Exactness: `test_ocr_depthwise_nhwc` (torch.equal vs fvm_conv `dwconv`, K 5/7/9, relu, no bias, padding 0 / K//2,
 odd sizes; plus F.conv2d fp32 tolerance and the unsupported-C fallback), ppocrv6 tests + ocr fuzz tests 50 passed.
+
+## Stem max pool folded into the concat (O64)
+
+`Program.nhwc_concats` also folds a once-used 2 x 2 stride-1 SAME `fvm_maxpool` source (the PP-HGNetV2 stem) into
+`cat_nhwc` as shift -1: the kernel takes the 2 x 2 window max on the fly (fvm_conv's tap order, `__hmax2` from -inf,
+out-of-range taps skipped: bit-equal), so the pool output is never written. New unpublished ocr_levels id 719c4568ed78
+(pip CUDA 13.0). v6-medium det stem before: fvm_maxpool 0.370 + cat 0.743 ms (`det_stem.py`).
+
+Command: `TAG=2026-12-05j bash results/kgap_trt/ocr_host/ab_host.sh ppocrv6-tiny@1 ppocrv6-small@1 ppocrv6-medium@1`
+(before = `git archive a2424769d src`, after = working tree; raw `../ocr_host/ab_2026-12-05j.jsonl`)
+
+| model | full before | full after | det before | det after | rec before | rec after | peak before/after | texts |
+|---|---|---|---|---|---|---|---|---|
+| ppocrv6-tiny | 23.09 | 23.17 | 3.73 | 3.73 | 7.12 | 7.13 | 94 / 94 | identical |
+| ppocrv6-small | 41.21 | 40.76 | 5.22 | 5.08 | 22.45 | 22.10 | 181 / 181 | identical |
+| ppocrv6-medium | 82.19 | 81.28 | 16.40 | 16.07 | 54.08 | 53.44 | 286 / 286 | identical |
+
+Exactness: `test_ocr_cat_nhwc` extended (shift -1 vs `F.max_pool2d` of the -inf right/bottom padded map, torch.equal),
+ppocrv6 tests + ocr fuzz tests 50 passed, texts identical.

@@ -386,7 +386,9 @@ extern "C" __global__ void se_scale_f16(const uint4* __restrict__ x, const __hal
 // Channel concat of up to 4 fp16 maps into a channels-last [B, C, H, W] output, 8 channels per thread (16-byte loads and
 // stores). Source k: c_k channels (% 8, 0 = unused), element strides (n_k, h_k, w_k) with channel stride 1, read at
 // (y >> s_k, x >> s_k) (nearest upsampling by 2^s_k folded in). A pure copy: bit-equal to `torch.cat`. PyTorch's cat of
-// channels-last maps runs a strided generic copy (PP-OCRv6-small detector stem: 0.8 ms for 50 MB).
+// channels-last maps runs a strided generic copy (PP-OCRv6-small detector stem: 0.8 ms for 50 MB). s_k = -1: the 2 x 2
+// stride-1 SAME max pool of source k (window (y..y+1, x..x+1), out-of-range taps skipped, fvm_conv's tap order and
+// __hmax2 from -inf), so the detector stem's pool output is never written.
 extern "C" __global__ void cat_nhwc_f16(uint4* __restrict__ out, int H, int W, int C, int64_t vecs,
                                         const __half* p0, int c0, int64_t n0, int64_t h0, int64_t w0, int s0,
                                         const __half* p1, int c1, int64_t n1, int64_t h1, int64_t w1, int s1,
@@ -399,17 +401,32 @@ extern "C" __global__ void cat_nhwc_f16(uint4* __restrict__ out, int H, int W, i
         const int x = int(px % W), y = int(px / W % H);
         const int64_t b = px / (int64_t(H) * W);
         const __half* p;
+        int s;
+        int64_t hs, ws;
         if (ch < c0) {
-            p = p0 + b * n0 + (y >> s0) * h0 + (x >> s0) * w0;
+            p = p0 + b * n0, s = s0, hs = h0, ws = w0;
         } else if ((ch -= c0) < c1) {
-            p = p1 + b * n1 + (y >> s1) * h1 + (x >> s1) * w1;
+            p = p1 + b * n1, s = s1, hs = h1, ws = w1;
         } else if ((ch -= c1) < c2) {
-            p = p2 + b * n2 + (y >> s2) * h2 + (x >> s2) * w2;
+            p = p2 + b * n2, s = s2, hs = h2, ws = w2;
         } else {
             ch -= c2;
-            p = p3 + b * n3 + (y >> s3) * h3 + (x >> s3) * w3;
+            p = p3 + b * n3, s = s3, hs = h3, ws = w3;
         }
-        out[i] = *reinterpret_cast<const uint4*>(p + ch);
+        if (s >= 0) {
+            out[i] = *reinterpret_cast<const uint4*>(p + (y >> s) * hs + (x >> s) * ws + ch);
+            continue;
+        }
+        __half2 m[4];
+        for (int k = 0; k < 4; ++k) m[k] = __half2(__ushort_as_half(0xfc00), __ushort_as_half(0xfc00));
+        for (int r = y; r < y + 2 && r < H; ++r) {
+            for (int c = x; c < x + 2 && c < W; ++c) {
+                const uint4 v = *reinterpret_cast<const uint4*>(p + r * hs + c * ws + ch);
+                const __half2* hv = reinterpret_cast<const __half2*>(&v);
+                for (int k = 0; k < 4; ++k) m[k] = __hmax2(m[k], hv[k]);
+            }
+        }
+        out[i] = *reinterpret_cast<const uint4*>(m);
     }
 }
 
