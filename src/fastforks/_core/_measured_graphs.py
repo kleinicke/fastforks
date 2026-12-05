@@ -3053,6 +3053,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         (
             (
                 "cudnn_hacc@cudnn92400",
+                "seg_up@3e44e71200cd:sm_120",
                 "style_weights@bfae2c2ef906:sm_120",
             ),
             ("e2cd4703ab14f4d01fd1383a8a8b266f9a5833dacee8e6a79d3bf21a1b6be5ad",),
