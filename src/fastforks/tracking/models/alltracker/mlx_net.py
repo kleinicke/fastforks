@@ -315,21 +315,24 @@ def _tail1d(t: mx.array, x1: mx.array, m: mx.array, ls: mx.array) -> mx.array:
     return y.astype(t.dtype)
 
 
+def _normalized(y: mx.array) -> mx.array:
+    """`y` (float32 NHWC) with zero mean and unit variance over each frame's pixels (eps 1e-5)."""
+    # the mean as MLX computes it (sum times 1 / count), the factor an array: a scalar is written into the fused
+    # kernel's source (one Metal library per encoder level, each about 0.25 s of a first-ever call)
+    inv = mx.full((y.shape[-1],), 1.0 / (y.shape[1] * y.shape[2]), mx.float32)
+    d = y - y.sum((1, 2), keepdims=True) * inv
+    return d * mx.rsqrt(mx.square(d).sum((1, 2), keepdims=True) * inv + 1e-5)
+
+
 @mx.compile
 def _inorm_relu(x: mx.array) -> mx.array:
     """Instance norm (float32 statistics over each frame's pixels) and ReLU."""
-    y = x.astype(mx.float32)
-    m = mx.mean(y, (1, 2), keepdims=True)
-    v = mx.mean(mx.square(y - m), (1, 2), keepdims=True)
-    return mx.maximum((y - m) * mx.rsqrt(v + 1e-5), 0).astype(x.dtype)
+    return mx.maximum(_normalized(x.astype(mx.float32)), 0).astype(x.dtype)
 
 
 @mx.compile
 def _inorm(x: mx.array) -> mx.array:
-    y = x.astype(mx.float32)
-    m = mx.mean(y, (1, 2), keepdims=True)
-    v = mx.mean(mx.square(y - m), (1, 2), keepdims=True)
-    return ((y - m) * mx.rsqrt(v + 1e-5)).astype(x.dtype)
+    return _normalized(x.astype(mx.float32)).astype(x.dtype)
 
 
 @mx.compile
