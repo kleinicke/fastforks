@@ -181,6 +181,36 @@ def test_fvm_conv_bns_keep_the_output(kind: str) -> None:
     torch.testing.assert_close(got.float(), want.float(), rtol=3e-2, atol=3e-2)
 
 
+@pytest.mark.gpu
+@pytest.mark.parametrize("rows", [256, 7])  # one strip; strips starting on odd rows (the shifted upsampling copy)
+def test_fvm_server_neck_and_head_keep_the_output(rows: int, monkeypatch: pytest.MonkeyPatch) -> None:
+    """`_FvmLKPAN` + `_FvmDBHead` on the server detector: the float16 map of the PyTorch neck and head."""
+    if not torch.cuda.is_available():
+        pytest.skip("no CUDA")
+    from fastforks.kernels import fvm_conv  # noqa: PLC0415 - CUDA only
+    from fastforks.ocr.models.ppocrv5.model import _FvmDBHead, _FvmLKPAN  # noqa: PLC0415
+
+    fvm_conv.load(torch.device("cuda"))
+    monkeypatch.setattr(_FvmDBHead, "rows", rows)
+    torch.manual_seed(0)
+    net = Detector(server=True).eval()
+    with torch.no_grad():
+        for m in net.modules():
+            if isinstance(m, torch.nn.BatchNorm2d):
+                m.running_mean.uniform_(-0.2, 0.2)
+                m.running_var.uniform_(0.5, 2.0)
+                m.weight.uniform_(0.5, 1.5)
+                m.bias.uniform_(-0.2, 0.2)
+        net = net.cuda().half().to(memory_format=torch.channels_last)
+        x = torch.randn(1, 3, 96, 160).cuda().half()
+        feats = net.backbone(x)
+        want = net.head(net.neck(feats))
+        net.neck, net.head = _FvmLKPAN(net.neck), _FvmDBHead(net.head)
+        got = net.head(net.neck(feats))
+    assert got.shape == want.shape
+    torch.testing.assert_close(got.float(), want.float(), rtol=2e-2, atol=2e-2)
+
+
 def test_fold_head_bn_keeps_the_output() -> None:
     """The DB head's BatchNorms folded into the (transposed) convs before them: the same function (float32)."""
     torch.manual_seed(0)

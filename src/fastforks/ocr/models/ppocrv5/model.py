@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, cast
 
 import numpy as np
 import torch
+import torch.nn.functional as F
 
 from fastforks._core.checkpoint import load_strict
 from fastforks._core.runner import host
@@ -55,6 +56,9 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from fastforks.ocr._runner import Context
+
+    from .net.heads import DBHead
+    from .net.necks import LKPAN, _IntraCL
 
 REC_BATCH = 6  # fixed: PaddleX OCR pipeline `TextRecognition.batch_size`
 FP16_NECK_SCALE = 256.0  # fixed: a power of two (exact); the server neck's ~1.5e6 peaks -> ~6e3 in float16
@@ -357,6 +361,189 @@ def fvm_rep_layers(net: torch.nn.Module) -> None:
             block.pw_conv = _FvmRep(block.pw_conv)  # ty: ignore[invalid-assignment]
 
 
+def _up(x: torch.Tensor, f: int, out: torch.Tensor | None = None) -> torch.Tensor:
+    """Nearest upsampling by an integer factor as one channels-last copy (exact), into `out` (a channel slice)."""
+    n, c, h, w = x.shape
+    if out is None:
+        out = torch.empty((n, c, h * f, w * f), dtype=x.dtype, device=x.device, memory_format=_CL)
+    src = x.permute(0, 2, 3, 1)[:, :, None, :, None].expand(n, h, f, w, f, c)
+    out.permute(0, 2, 3, 1).view(n, h, f, w, f, c).copy_(src)
+    return out
+
+
+def _cl(conv: torch.nn.Conv2d) -> torch.Tensor:
+    return conv.weight.detach().contiguous(memory_format=_CL)
+
+
+def _bn_scale_shift(bn: torch.nn.Module, like: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    """Float32 per-channel scale and shift of an eval BatchNorm (`Identity`: 1, 0 on `like`'s device)."""
+    if not isinstance(bn, torch.nn.BatchNorm2d):
+        return torch.ones((), device=like.device), torch.zeros((), device=like.device)
+    s = bn.weight.float() * torch.rsqrt(cast("torch.Tensor", bn.running_var).float() + bn.eps)
+    return s, bn.bias.float() - cast("torch.Tensor", bn.running_mean).float() * s
+
+
+class _FvmIntraCL(torch.nn.Module):
+    """An `_IntraCL` block on fvm_conv: each k x k + k x 1 + 1 x k triple summed into one k x k conv.
+
+    The 1-D kernels are the middle column / row of the k x k one (same products); the BatchNorm is folded into `ret`,
+    its ReLU runs in the epilogue.
+    """
+
+    @torch.no_grad()
+    def __init__(self, block: _IntraCL) -> None:
+        super().__init__()
+        self.reduce = (_cl(block.reduce), block.reduce.bias)
+        self.convs = []
+        for k, c, v, q in (
+            (7, block.c7, block.v7, block.q7),
+            (5, block.c5, block.v5, block.q5),
+            (3, block.c3, block.v3, block.q3),
+        ):
+            p = k // 2
+            w = c.weight.float() + F.pad(v.weight.float(), (p, p, 0, 0)) + F.pad(q.weight.float(), (0, 0, p, p))
+            b = c.bias.float() + v.bias.float() + q.bias.float()
+            self.convs.append((w.half().contiguous(memory_format=_CL), b.half(), (p, p)))
+        s, t = _bn_scale_shift(block.bn, block.ret.weight)
+        w = block.ret.weight.float() * s[:, None, None, None]
+        self.ret = (w.half().contiguous(memory_format=_CL), (block.ret.bias.float() * s + t).half())
+
+    def forward(self, x: torch.Tensor, out: torch.Tensor | None = None) -> torch.Tensor:
+        """`x + relu(bn(ret(...)))`, into `out` (a channel slice) if given."""
+        y = conv_ops.conv_fused(x, *self.reduce, None, (0, 0), (1, 1), 0)
+        for w, b, p in self.convs:
+            y = conv_ops.conv_fused(y, w, b, None, p, (1, 1), 0)
+        w, b = self.ret
+        if out is None:
+            out = conv_ops.conv_fused(y, w, b, None, (0, 0), (1, 1), 1)
+        else:
+            conv_ops.conv_fused_into(y, w, b, None, (0, 0), (1, 1), 1, out)
+        return out.add_(x)
+
+
+class _FvmLKPAN(torch.nn.Module):
+    """The server detector's `LKPAN` neck on fvm_conv, channels-last.
+
+    The top-down and bottom-up adds run in the conv epilogues, the upsampling as copies, and the output is built in
+    place of the concatenation.
+    """
+
+    @torch.no_grad()
+    def __init__(self, neck: LKPAN) -> None:
+        super().__init__()
+        self.ins = [_cl(c) for c in neck.ins_conv]
+        self.inp = [_cl(c) for c in neck.inp_conv]
+        self.head = [_cl(c) for c in neck.pan_head_conv]
+        self.lat = [_cl(c) for c in neck.pan_lat_conv]
+        self.incl = torch.nn.ModuleList(_FvmIntraCL(b) for b in neck.incl)
+
+    def forward(self, x: list[torch.Tensor]) -> torch.Tensor:
+        def conv(x: torch.Tensor, w: torch.Tensor, res: torch.Tensor | None = None, stride: int = 1) -> torch.Tensor:
+            p = w.shape[-1] // 2
+            return conv_ops.conv_fused(x, w, None, res, (p, p), (stride, stride), 0)
+
+        c2, c3, c4, c5 = x
+        in5 = conv(c5, self.ins[3])
+        in4 = conv(c4, self.ins[2], _up(in5, 2))
+        in3 = conv(c3, self.ins[1], _up(in4, 2))
+        in2 = conv(c2, self.ins[0], _up(in3, 2))
+        p2, p3, p4, p5 = (conv(t, w) for t, w in zip((in2, in3, in4, in5), self.inp, strict=True))
+        del in2, in3, in4, in5
+        p3 = conv(p2, self.head[0], p3, 2)
+        p4 = conv(p3, self.head[1], p4, 2)
+        p5 = conv(p4, self.head[2], p5, 2)
+        p2, p3, p4, p5 = (conv(t, w) for t, w in zip((p2, p3, p4, p5), self.lat, strict=True))
+        n, q, h, w = p2.shape
+        out = torch.empty((n, 4 * q, h, w), dtype=p2.dtype, device=p2.device, memory_format=_CL)
+        self.incl[0](p2, out[:, 3 * q :])
+        for i, (t, f) in enumerate(((p5, 8), (p4, 4), (p3, 2))):
+            _up(self.incl[3 - i](t), f, out[:, i * q : (i + 1) * q])
+        return out
+
+
+def _shuffle2(g: torch.Tensor, k: int) -> torch.Tensor:
+    """`[N, (i, j, k), h, w]` channels-last (a 2 x 2 stride-2 transposed conv as a GEMM) -> `[N, k, 2h, 2w]`."""
+    n, _, h, w = g.shape
+    out = torch.empty((n, k, 2 * h, 2 * w), dtype=g.dtype, device=g.device, memory_format=_CL)
+    out.permute(0, 2, 3, 1).view(n, h, 2, w, 2, k).copy_(g.permute(0, 2, 3, 1).view(n, h, w, 2, 2, k).transpose(2, 3))
+    return out
+
+
+def _convt_gemm(convt: torch.nn.ConvTranspose2d, bn: torch.nn.Module) -> tuple[torch.Tensor, torch.Tensor]:
+    """A 2 x 2 stride-2 `ConvTranspose2d` (+ eval BatchNorm) as 1 x 1 conv weights `[(i, j, k), C, 1, 1]` and bias."""
+    s, t = _bn_scale_shift(bn, convt.weight)
+    w = convt.weight.float() * s.view(1, -1, 1, 1)  # [C, k, i, j]
+    b = cast("torch.Tensor", convt.bias).float() * s + t
+    c, k = w.shape[:2]
+    return w.permute(2, 3, 1, 0).reshape(4 * k, c, 1, 1).half().contiguous(), b.repeat(4).half()
+
+
+class _FvmDBHead(torch.nn.Module):
+    """The server `DBHead` (with PFHeadLocal) on fvm_conv, channels-last.
+
+    The BatchNorms are folded, the 2 x 2 transposed convs run as GEMMs + pixel-shuffle copies, and the local 3 x 3
+    refinement runs in row strips over one buffer `[shrink, up(f), 0]` (65 -> 72 channels).
+    """
+
+    rows = 256  # fixed: row strip of the local refinement (fp16 1088 x 1920: 5 strips, ~70 MB buffer)
+
+    @torch.no_grad()
+    def __init__(self, head: DBHead) -> None:
+        super().__init__()
+        br = head.binarize
+        s, t = _bn_scale_shift(br.conv_bn1, br.conv1.weight)
+        b1 = br.conv1.bias.float() if br.conv1.bias is not None else torch.zeros((), device=s.device)
+        self.conv1 = (
+            (br.conv1.weight.float() * s.view(-1, 1, 1, 1)).half().contiguous(memory_format=_CL),
+            (b1 * s + t).half(),
+        )
+        self.conv2 = _convt_gemm(br.conv2, br.conv_bn2)
+        w3 = br.conv3.weight.float()  # [q, 1, 2, 2]
+        self.conv3 = (w3.permute(0, 2, 3, 1).reshape(w3.shape[0], 4).half(), cast("torch.Tensor", br.conv3.bias).half())
+        last3 = head.last_3
+        s, t = _bn_scale_shift(last3.bn, last3.conv.weight)
+        w = last3.conv.weight.float() * s.view(-1, 1, 1, 1)
+        w = F.pad(w, (0, 0, 0, 0, 0, (-w.shape[1]) % 8))
+        self.last3 = (w.half().contiguous(memory_format=_CL), t.half())
+        self.last1 = (head.last_1.weight.view(1, -1).t().half(), cast("torch.Tensor", head.last_1.bias).half())
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        h1 = conv_ops.conv_fused(x, *self.conv1, None, (1, 1), (1, 1), 1)
+        g = conv_ops.conv_fused(h1, *self.conv2, None, (0, 0), (1, 1), 1)
+        del h1
+        q = g.shape[1] // 4
+        f = _shuffle2(g, q)
+        del g
+        n, _, h, w = f.shape
+        w3, b3 = self.conv3
+        z = torch.addmm(b3, f.permute(0, 2, 3, 1).reshape(-1, q), w3)
+        shrink = _shuffle2(z.view(n, h, w, 4).permute(0, 3, 1, 2), 1).sigmoid_()  # [n, 1, 2h, 2w]
+        hh, ww = 2 * h, 2 * w
+        wl, bl = self.last3
+        buf = torch.empty(
+            (n, wl.shape[1], min(self.rows + 2, hh), ww), dtype=f.dtype, device=f.device, memory_format=_CL
+        )
+        buf[:, 1 + q :].zero_()  # the channels padded to 8 (zero weights; no NaN from uninitialised memory)
+        cbn = torch.empty_like(shrink)
+        w1, b1 = self.last1
+        for start in range(0, hh, self.rows):
+            end = min(start + self.rows, hh)
+            top, bottom = max(0, start - 1), min(end + 1, hh)
+            rows = bottom - top
+            loc = buf[:, :, :rows]
+            loc[:, :1].copy_(shrink[..., top:bottom, :])
+            # nearest 2x of f over rows top..bottom: f rows top // 2 .. (bottom + 1) // 2, then the odd offset
+            ft, fb = top // 2, (bottom + 1) // 2
+            if top % 2 == 0 and rows % 2 == 0:
+                _up(f[..., ft:fb, :], 2, loc[:, 1 : 1 + q])
+            else:
+                loc[:, 1 : 1 + q].copy_(_up(f[..., ft:fb, :], 2)[..., top - 2 * ft : top - 2 * ft + rows, :])
+            y = conv_ops.conv_fused(loc, wl, bl, None, (1, 1), (1, 1), 1)
+            p = torch.addmm(b1, y.permute(0, 2, 3, 1).reshape(-1, y.shape[1]), w1).view(n, rows, ww)
+            cbn[:, 0, start:end] = p[:, start - top : end - top].sigmoid()
+        return shrink.add_(cbn).mul_(0.5)
+
+
 class Kernels(Portable):
     """Run the convolution blocks with fused CUDA kernels; the mobile networks' affine blocks folded (`fold_affine`).
 
@@ -374,6 +561,8 @@ class Kernels(Portable):
                 fvm_conv.load(ctx.device)
                 fvm_conv_bns(self.det)
                 fvm_conv_bns(self.rec)
+                self.det.neck = _FvmLKPAN(self.det.neck)  # ty: ignore[invalid-assignment] - same call signature
+                self.det.head = _FvmDBHead(self.det.head)  # ty: ignore[invalid-assignment]
             prepare_generic(self.det, ctx.device)
             prepare_generic(self.rec, ctx.device)
         else:
