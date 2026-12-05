@@ -281,7 +281,7 @@ Metal conv implementation, not the port; they stay MPS-routed (`apple_mlx.json` 
     205 against 120 at 12288). MPS not measured.
   - Networks that run at the image's own size by design: `yunet-n` 12 -> 121 ms (MLX peak 101 -> 1194 MiB),
     `retinaface-mobilenet0.25` 14 -> 142 ms (47 -> 527), `ppocrv6-tiny` 21 -> 843 ms (387 -> 2352; on a noise image,
-    whose 11500 components cost 0.73 s of Python in `ocr._host.components`; a real document was not measured).
+    whose 11500 components cost 0.73 s of Python in `ocr._host.components`; fixed, see "OCR components").
   - Outputs at the image's size: `segformer-b0` labels 34 -> 234 ms (176 ms is the fused resize + argmax of 150
     classes), `moge-2-vits-normal` 276 -> 652 ms (resize of its maps and the NumPy post-processing at 12 MP).
   - The other refs: at most about 130 ms more than at 720p, mostly the NumPy float conversion of the image and the
@@ -396,4 +396,16 @@ saves, `run_many`, pairs, search, tracking, multiview, OCR, SAM 2.1 point / box)
   calibrated `rig=` stereo calls and `run_many` (rectification maps and remaps in torch, see torch-free.md), SAM 2.1 and
   SAM 3 video, TotalSegmentator, nnInteractive. `example_inputs()` returns torch tensors on purpose (export helper).
 - A first conversion still needs torch for most families (e.g. `segformer-b0-ade20k` on a cache miss).
+
+## OCR components (2026-12-05)
+
+Rendered text pages (Arial on white / a noisy gradient, 3000x4000, 53-82 lines): `ocr._host.components` cost 67 ms of
+a 0.7-0.9 s call, nearly all in `np.pad` / `np.diff` / two 2-D `np.nonzero` over the whole map; on noise (92000
+components) 4.9 s in Python loops. Now: skip empty rows, one `flatnonzero` of the run boundaries, joins by
+`searchsorted` and min-hooking with pointer jumping, one `reduceat` for all rows: about 2 ms and 0.12 s, same lists
+(checked against the old function on 4000 random masks, snakes and the pages' own maps). Numbers: CHANGELOG.
+
+- Left, on the same pages (3000x4000, 53 lines, instrumented): the recogniser (about 240 ms including its wait), the
+  detector, and `line_crops` (about 76 ms: float64 crop coordinates on the CPU, which Metal lacks, plus the GPU
+  sampling). The torch / CUDA route's labelling (`ocr._runner.components`) was not touched.
 
