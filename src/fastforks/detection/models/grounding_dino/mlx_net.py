@@ -168,24 +168,23 @@ def aa_taps(inp: int, out: int) -> tuple[np.ndarray, np.ndarray, int]:
     """
     s = inp / out
     support, inv = max(s, 1.0), (1.0 / s if s >= 1.0 else 1.0)
-    rows = []
-    for i in range(out):
-        c = s * (i + 0.5)
-        lo, hi = max(int(c - support + 0.5), 0), min(int(c + support + 0.5), inp)
-        wt = np.maximum(0.0, 1.0 - np.abs((np.arange(lo, hi) - c + 0.5) * inv))
-        rows.append((lo, wt / wt.sum()))
-    top = max(float(wt.max()) for _, wt in rows)
+    c = s * (np.arange(out) + 0.5)
+    lo = np.maximum((c - support + 0.5).astype(np.int64), 0)
+    n = np.minimum((c + support + 0.5).astype(np.int64), inp) - lo
+    k = int(n.max())
+    idx = np.repeat(lo[None], k, 0).astype(np.int32)
+    wt = np.zeros((out, k))
+    # the output pixels of one window length together (a loop over the pixels cost 15 ms at a new input size)
+    for m in np.unique(n):
+        rows = np.flatnonzero(n == m)
+        cols = lo[rows, None] + np.arange(m)
+        v = np.maximum(0.0, 1.0 - np.abs((cols - c[rows, None] + 0.5) * inv))
+        wt[rows, :m] = v / v.sum(axis=1, keepdims=True)
+        idx[:m, rows] = cols.T
     bits = 0
-    while bits < WEIGHT_BITS and int(0.5 + top * (1 << (bits + 1))) < (1 << 15):
+    while bits < WEIGHT_BITS and int(0.5 + np.max(wt) * (1 << (bits + 1))) < (1 << 15):
         bits += 1
-    k = max(len(wt) for _, wt in rows)
-    idx, w = np.zeros((k, out), np.int32), np.zeros((k, out), np.int32)
-    for i, (lo, wt) in enumerate(rows):
-        n = len(wt)
-        idx[:n, i] = np.arange(lo, lo + n)
-        idx[n:, i] = lo
-        w[:n, i] = np.floor(0.5 + wt * (1 << bits))
-    return idx, w, bits
+    return idx, np.floor(0.5 + wt.T * (1 << bits)).astype(np.int32), bits
 
 
 def _resize_axis(x: mx.array, taps: tuple[mx.array, mx.array, int], axis: int) -> mx.array:
@@ -199,8 +198,12 @@ def _resize_axis(x: mx.array, taps: tuple[mx.array, mx.array, int], axis: int) -
     return mx.clip(mx.right_shift(acc, bits), 0, 255)
 
 
-def image_sine(h: int, w: int) -> np.ndarray:
-    """`GroundingDinoSinePositionEmbedding` of an all-valid `h x w` map (temperature 20): `[h * w, 256]` float32."""
+def image_sine(h: int, w: int, add: np.ndarray, out: np.ndarray) -> None:
+    """Sine position embedding of an all-valid `h x w` map plus `add`, written into `out`.
+
+    `GroundingDinoSinePositionEmbedding` (temperature 20); `add` `[256]` is the level embedding, `out` `[h * w, 256]`
+    float32.
+    """
     eps, scale = np.float32(1e-6), np.float32(2 * math.pi)
     y = np.arange(1, h + 1, dtype=np.float32) / (np.float32(h) + eps) * scale
     x = np.arange(1, w + 1, dtype=np.float32) / (np.float32(w) + eps) * scale
@@ -211,10 +214,9 @@ def image_sine(h: int, w: int) -> np.ndarray:
         p = v[:, None] / dim_t
         return np.where(np.arange(128) % 2 == 0, np.sin(p), np.cos(p)).astype(np.float32)
 
-    py, px = emb(y), emb(x)
-    return np.concatenate(
-        [np.broadcast_to(py[:, None], (h, w, 128)), np.broadcast_to(px[None], (h, w, 128))], -1
-    ).reshape(h * w, 256)
+    o = out.reshape(h, w, 256)  # one buffer for all levels: concatenating copies of the table cost 5 ms a size
+    o[..., :128] = (emb(y) + add[:128])[:, None]
+    o[..., 128:] = (emb(x) + add[128:])[None]
 
 
 def text_sine_table(n: int) -> np.ndarray:
@@ -543,7 +545,10 @@ class Network:
         """Per input size: level positions, encoder reference points, offset normalisers, proposals."""
         if shapes not in self._tables:
             le = np.array(self.level_embed)
-            pos = np.concatenate([image_sine(h, w) + le[i] for i, (h, w) in enumerate(shapes)])
+            starts = np.cumsum([0, *(h * w for h, w in shapes)])
+            pos = np.empty((int(starts[-1]), 256), np.float32)
+            for i, (h, w) in enumerate(shapes):
+                image_sine(h, w, le[i], pos[starts[i] : starts[i + 1]])
             grids = [
                 np.stack(np.meshgrid((np.arange(w) + 0.5) / w, (np.arange(h) + 0.5) / h), -1).reshape(-1, 2)
                 for h, w in shapes
@@ -556,7 +561,7 @@ class Network:
             with np.errstate(divide="ignore"):
                 prop_logit = np.where(valid, np.log(prop / (1 - prop)), np.inf).astype(np.float32)
             tab = {
-                "pos": mx.array(pos.astype(np.float32)).astype(self.dtype),
+                "pos": mx.array(pos).astype(self.dtype),
                 "ref": mx.array(ref).reshape(1, -1, 1, 1, 1, 2),
                 "norm": mx.array(np.asarray([[w, h] for h, w in shapes], np.float32)).reshape(1, 1, 1, -1, 1, 2),
                 "proposals": mx.array(prop_logit),
