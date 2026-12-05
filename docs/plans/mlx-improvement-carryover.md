@@ -106,3 +106,12 @@ Metal conv implementation, not the port; they stay MPS-routed (`apple_mlx.json` 
   arrays from outside the trace are written into the source (one library per value); shapes and larger captured arrays
   are not. Open: count the distinct libraries per model and find other per-block constants (HGNetV2 and PP-OCRv5 affine
   blocks are done).
+- Follow-up (same day): fixed the concatenation volume (`x >= i` per disparity: 48 libraries in gwcnet-gc; psmnet and
+  cfnet share it), InSPyReNet's size-1 attention gains and thresholds, and BiRefNet's per-level size ratios and mean
+  factor. Never-built first call, float16: gwcnet-gc 11.3 -> 0.6 s, inspyrenet 6.6 -> 1.7 s, birefnet-lite 2.7 -> 1.4 s.
+  To measure, add one random constant per process (module level, not per trace) to the affected expression in both
+  versions. Detector used: `mx.export_function` of every compiled function, counting distinct size-1 constants per
+  primitive; a sweep of one ref per family (image, stereo and flow inputs) showed no other large per-block set: the
+  rest looked like constants of the algorithm (GELU coefficients, fixed scales). s2m2-s has few constants (about 28),
+  so its cold time is the number of distinct fused kernels itself. Not swept: pose, tracking, multiview, prompt-input
+  models.
