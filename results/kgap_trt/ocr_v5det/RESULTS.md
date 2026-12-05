@@ -46,3 +46,30 @@ Head 10.29 -> 5.23 ms; det now below the TRT det engine (25.07 ms). Goldens 4/4,
 Neck pieces after (`neckparts.py`): inp0 9x9 (256 -> 64 at 272 x 480, 346 GFLOP) 4.34 ms = 80 TFLOP/s, inp1 1.23, lat0 1.13,
 incl0 0.80 ms; the neck is compute bound. Not done: composing ins0 (1x1) into inp0 + the up(in3) term as a 5 x 5 phase
 conv (~1 ms estimate): the composed weights of the 1/256-scaled neck would be fp16 subnormals.
+
+## O56 ppocrv5-mobile detector on fvm_conv (2026-12-05, base 949f3d1a0)
+
+GPU RTX 5060 Ti 16 GB, fp16 kernels mode, no new binary. Before = `old/model_949f3d1a0.py`.
+Command: `OLD=model_949f3d1a0.py TAG=2026-12-05c bash results/kgap_trt/ocr_v5det/ab_queue.sh ppocrv5-mobile@1`
+(protocol of `../ocr_v5rec/ab.py`; raw `ab_2026-12-05c.jsonl`); parts: `parts.py`, `mparts.py`, `detprof.py`.
+
+Change (`src/fastforks/ocr/models/ppocrv5/model.py`, mobile fp16 kernels only):
+- `_ConvBNCL`: the 3-channel stem conv with BN folded on cuDNN, channels-last (fvm_conv needs 8-aligned inputs):
+  0.18 vs 0.36 ms.
+- `_FvmRSEFPN`: the backbone's 1 x 1 projections and the bias-free 1 x 1 `ins_conv` composed into one conv; the RSE
+  scale `1 + s` comes from the input channel means (`mean(Wx + b) = W mean(x) + b`) and scales the conv weights per
+  image, top-down add in the epilogue. The four SEs of each kind run as one block-diagonal pair of GEMMs.
+  The 3 x 3 `inp_conv` outputs go unscaled into the concatenation (nearest copies).
+- `_FvmDBHead`: takes the inp SE scales into conv1's input-channel weights per image (exact: zero padding stays zero);
+  without local refinement the shrink logits are one GEMM on conv2's GEMM output with a block-diagonal conv3 over the
+  4 phases, and the sigmoid writes them 4 x 4 shuffled into the output.
+
+| model | side | full ms | det ms | rec ms | peak over resident MiB | first call s | texts md5 |
+|---|---|---|---|---|---|---|---|
+| ppocrv5-mobile | before (949f3d1a0) | 47.39 | 5.86 | 23.88 | 186 | 0.454 | aca7407014 |
+| ppocrv5-mobile | after | 44.72 | 3.13 | 23.82 | 186 | 0.383 | aca7407014 |
+
+Det parts (`parts.py`, median of 9): backbone 2.16 -> 1.71, neck 2.26 -> 1.23, head 1.60 -> 0.47 ms. TRT det engine
+2.68 ms; the rest is mostly CPU launch overhead (det at 1088 x 1920 is above `_DETECTOR_GRAPH_PIXELS`, not graphed)
+and the backbone's act_lab affines (an affine after the activation before a padded dw conv cannot be folded exactly;
+needs an epilogue in a new binary, owner decision). Goldens ppocrv5 7/7, texts identical.

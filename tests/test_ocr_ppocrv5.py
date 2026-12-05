@@ -211,6 +211,37 @@ def test_fvm_server_neck_and_head_keep_the_output(rows: int, monkeypatch: pytest
     torch.testing.assert_close(got.float(), want.float(), rtol=2e-2, atol=2e-2)
 
 
+@pytest.mark.gpu
+def test_fvm_mobile_neck_and_head_keep_the_output() -> None:
+    """`_FvmRSEFPN` (projections folded in, SE scale per image), `_FvmDBHead` without the local refinement, the stem."""
+    if not torch.cuda.is_available():
+        pytest.skip("no CUDA")
+    from fastforks.kernels import fvm_conv  # noqa: PLC0415 - CUDA only
+    from fastforks.ocr.models.ppocrv5.model import _ConvBNCL, _FvmDBHead, _FvmRSEFPN  # noqa: PLC0415
+
+    fvm_conv.load(torch.device("cuda"))
+    torch.manual_seed(0)
+    net = Detector(server=False).eval()
+    with torch.no_grad():
+        for m in net.modules():
+            if isinstance(m, torch.nn.BatchNorm2d):
+                m.running_mean.uniform_(-0.2, 0.2)
+                m.running_var.uniform_(0.5, 2.0)
+                m.weight.uniform_(0.5, 1.5)
+                m.bias.uniform_(-0.2, 0.2)
+        net = net.cuda().half().to(memory_format=torch.channels_last)
+        x = torch.randn(2, 3, 96, 160).cuda().half()  # two images: two SE scales
+        want = net(x)
+        bb = net.backbone
+        bb.conv1 = _ConvBNCL(bb.conv1)
+        net.neck = _FvmRSEFPN(net.neck, bb.layer_list)
+        bb.layer_list = torch.nn.ModuleList(torch.nn.Identity() for _ in bb.layer_list)
+        net.head = _FvmDBHead(net.head)
+        got = net(x)
+    assert got.shape == want.shape
+    torch.testing.assert_close(got.float(), want.float(), rtol=2e-2, atol=2e-2)
+
+
 def test_fold_head_bn_keeps_the_output() -> None:
     """The DB head's BatchNorms folded into the (transposed) convs before them: the same function (float32)."""
     torch.manual_seed(0)

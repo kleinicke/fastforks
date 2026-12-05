@@ -59,7 +59,7 @@ if TYPE_CHECKING:
     from fastforks.ocr._runner import Context
 
     from .net.heads import DBHead
-    from .net.necks import LKPAN, _IntraCL
+    from .net.necks import LKPAN, RSEFPN, _IntraCL
 
 REC_BATCH = 6  # fixed: PaddleX OCR pipeline `TextRecognition.batch_size`
 FP16_NECK_SCALE = 256.0  # fixed: a power of two (exact); the server neck's ~1.5e6 peaks -> ~6e3 in float16
@@ -288,6 +288,26 @@ class _FvmConvBN(torch.nn.Module):
         return conv_ops.conv_fused(x, self.weight, self.bias, None, self.padding, self.stride, self.act)
 
 
+class _ConvBNCL(torch.nn.Module):
+    """A `ConvBN` (cuDNN) with the BatchNorm folded, on a channels-last input: the 3-channel stems fvm_conv cannot run.
+
+    The channels-last copy of the input costs less than cuDNN's NCHW kernel and the BatchNorm pass it saves.
+    """
+
+    @torch.no_grad()
+    def __init__(self, layer: ConvBN) -> None:
+        super().__init__()
+        conv = layer.conv
+        s, t = _bn_scale_shift(layer.bn, conv.weight)
+        self.weight = (conv.weight.float() * s.view(-1, 1, 1, 1)).to(conv.weight.dtype).contiguous(memory_format=_CL)
+        self.bias = t.to(conv.weight.dtype)
+        self.stride, self.padding, self.groups, self.act = conv.stride, conv.padding, conv.groups, layer.act
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        x = x.contiguous(memory_format=_CL)
+        return self.act(F.conv2d(x, self.weight, self.bias, self.stride, self.padding, groups=self.groups))
+
+
 def _fvm_ready(layer: ConvBN) -> bool:
     conv = layer.conv
     c, k, g = conv.in_channels, conv.out_channels, conv.groups
@@ -462,6 +482,82 @@ class _FvmLKPAN(torch.nn.Module):
         return out
 
 
+def _se_affine(ses: list[torch.nn.Module]) -> tuple[torch.Tensor, ...]:
+    """`_SE`s side by side (block diagonal), float32: `1 + clamp(A relu(B m + b) + a, 0, 1)` on channel means `m`."""
+    w1 = torch.block_diag(*[se.conv1.weight.float().flatten(1).T for se in ses])
+    w2 = torch.block_diag(*[se.conv2.weight.float().flatten(1).T * se.slope for se in ses])
+    b1 = torch.cat([se.conv1.bias.float() for se in ses])
+    return w1, b1, w2, torch.cat([se.conv2.bias.float() * se.slope + 0.5 for se in ses])
+
+
+def _se_scale(m: torch.Tensor, se: tuple[torch.Tensor, ...]) -> torch.Tensor:
+    """`1 + se(x) / x` from `x`'s float32 channel means `[N, C]` (an `_RSELayer` is `x * (1 + s)`)."""
+    w1, b1, w2, b2 = se
+    return torch.addmm(b2, torch.addmm(b1, m, w1).relu_(), w2).clamp_(0, 1).add_(1)
+
+
+def _means(xs: list[torch.Tensor]) -> torch.Tensor:
+    return torch.cat([x.mean((2, 3), dtype=torch.float32) for x in xs], 1)
+
+
+class _FvmRSEFPN(torch.nn.Module):
+    """The mobile detector's `RSEFPN` neck (with the backbone's 1 x 1 projections) on fvm_conv, channels-last.
+
+    Each projection and the bias-free 1 x 1 `ins_conv` after it are one conv. An `_RSELayer` is `x * (1 + s)`; after a
+    1 x 1 conv the SE's channel means follow from the input's (`mean(W x + b) = W mean(x) + b`), so `1 + s` scales the
+    conv's weights per image and the top-down add runs in its epilogue. The 3 x 3 `inp_conv` outputs go unscaled into
+    the concatenation; their scales are returned with it for `_FvmDBHead`'s first conv, which takes them into its
+    weights (zero padding stays zero). The four SEs of each kind run as one (block-diagonal matrices).
+    """
+
+    @torch.no_grad()
+    def __init__(self, neck: RSEFPN, proj: torch.nn.ModuleList) -> None:
+        super().__init__()
+        ws, bs = [], []
+        for p, layer in zip(reversed(proj), reversed(neck.ins_conv), strict=True):  # top-down order: c5 first
+            w2 = layer.in_conv.weight.float().flatten(1)  # [k, m]
+            ws.append(w2 @ p.weight.float().flatten(1))
+            bs.append(w2 @ p.bias.float())
+        k = ws[0].shape[0]
+        self.shapes = [w.shape[1] for w in ws]
+        self.mean_w = torch.block_diag(*[w.T for w in ws])  # channel means of the inputs -> of the conv outputs
+        self.w, self.b = torch.cat([w.flatten() for w in ws]), torch.cat(bs)
+        self.rows = torch.cat([torch.arange(k).repeat_interleave(c) + i * k for i, c in enumerate(self.shapes)])
+        self.rows = self.rows.to(self.w.device)
+        self.se_ins = _se_affine([layer.se_block for layer in reversed(neck.ins_conv)])
+        self.inp = [_cl(layer.in_conv) for layer in reversed(neck.inp_conv)]
+        self.se_inp = _se_affine([layer.se_block for layer in reversed(neck.inp_conv)])
+
+    def forward(self, x: list[torch.Tensor]) -> tuple[torch.Tensor, torch.Tensor]:
+        """`[c2, c3, c4, c5]` -> (`cat([up(p5, 8), up(p4, 4), up(p3, 2), p2])` unscaled, its scales `[N, C]`)."""
+        xs = x[::-1]
+        s = _se_scale(torch.addmm(self.b, _means(xs), self.mean_w), self.se_ins)  # [N, 4 k]
+        ws, bs = (self.w * s[:, self.rows]).half(), (self.b * s).half()
+        k = bs.shape[1] // 4
+        ys: list[torch.Tensor] = []  # in5, out4, out3, out2
+        off = 0
+        for j, c in enumerate(xs):
+            res = _up(ys[-1], 2) if ys else None
+            n, ci, h, wd = c.shape
+            y = torch.empty((n, k, h, wd), dtype=c.dtype, device=c.device, memory_format=_CL)
+            for i in range(n):
+                wi, bi = ws[i, off : off + k * ci].view(k, ci, 1, 1), bs[i, j * k : (j + 1) * k]
+                r = None if res is None else res[i : i + 1]
+                conv_ops.conv_fused_into(c[i : i + 1], wi, bi, r, (0, 0), (1, 1), 0, y[i : i + 1])
+            ys.append(y)
+            off += k * ci
+        del res
+        q = self.inp[0].shape[0]
+        out = torch.empty((n, 4 * q, h, wd), dtype=y.dtype, device=y.device, memory_format=_CL)
+        conv = conv_ops.conv_fused
+        ps = [conv(t, wc, None, None, (1, 1), (1, 1), 0) for t, wc in zip(ys[:-1], self.inp[:-1], strict=True)]
+        ps.append(conv_ops.conv_fused_into(ys[-1], self.inp[-1], None, None, (1, 1), (1, 1), 0, out[:, 3 * q :]))
+        s = _se_scale(_means(ps), self.se_inp)
+        for i, p in enumerate(ps[:3]):
+            _up(p, 8 >> i, out[:, i * q : (i + 1) * q])
+        return out, s
+
+
 def _shuffle2(g: torch.Tensor, k: int, out: torch.Tensor | None = None) -> torch.Tensor:
     """`[N, (i, j, k), h, w]` channels-last (a 2 x 2 stride-2 transposed conv as a GEMM) -> `[N, k, 2h, 2w]`."""
     n, _, h, w = g.shape
@@ -481,9 +577,11 @@ def _convt_gemm(convt: torch.nn.ConvTranspose2d, bn: torch.nn.Module) -> tuple[t
 
 
 class _FvmDBHead(torch.nn.Module):
-    """The server `DBHead` (with PFHeadLocal) on fvm_conv, channels-last.
+    """A `DBHead` on fvm_conv, channels-last.
 
-    The BatchNorms are folded and the 2 x 2 stride-2 transposed convs run as GEMMs (+ pixel-shuffle copy for `f`). The
+    The BatchNorms are folded and the 2 x 2 stride-2 transposed convs run as GEMMs (+ pixel-shuffle copy for `f`).
+    Without the local refinement (mobile) `f` is never built: the shrink logits come from `conv2`'s GEMM output in one
+    GEMM with the 4 phases of `conv3` (block diagonal), and the sigmoid writes them shuffled 4 x 4. The server's
     local 3 x 3 refinement over `[shrink, up(f)]` runs at `f`'s resolution: the shrink map stays split in its four
     2 x 2 phases (the conv3 GEMM's output), and each output phase is a 2 x 2 conv over `[f, shrink phases]` (the
     3 x 3 taps that hit the same source pixel summed), so one 2 x 2 conv with 4 x the channels replaces the
@@ -498,13 +596,16 @@ class _FvmDBHead(torch.nn.Module):
         br = head.binarize
         s, t = _bn_scale_shift(br.conv_bn1, br.conv1.weight)
         b1 = br.conv1.bias.float() if br.conv1.bias is not None else torch.zeros((), device=s.device)
-        self.conv1 = (
-            (br.conv1.weight.float() * s.view(-1, 1, 1, 1)).half().contiguous(memory_format=_CL),
-            (b1 * s + t).half(),
-        )
+        self.w1 = (br.conv1.weight.float() * s.view(-1, 1, 1, 1)).contiguous(memory_format=_CL)  # float32
+        self.conv1 = (self.w1.half(), (b1 * s + t).half())
         self.conv2 = _convt_gemm(br.conv2, br.conv_bn2)
         w3 = br.conv3.weight.float()  # [q, 1, 2, 2]
-        self.conv3 = (w3.permute(0, 2, 3, 1).reshape(w3.shape[0], 4).half(), cast("torch.Tensor", br.conv3.bias).half())
+        w3, b3 = w3.permute(0, 2, 3, 1).reshape(w3.shape[0], 4), cast("torch.Tensor", br.conv3.bias).float()
+        self.local = None
+        if not head.local:  # [(i, j, q), (i, j, c, d)]: conv2 phase (i, j), conv3 phase (c, d)
+            self.conv3 = (torch.block_diag(*[w3] * 4).half(), b3.repeat(16).half())
+            return
+        self.conv3 = (w3.half(), b3.half())
         last3 = head.last_3
         s, t = _bn_scale_shift(last3.bn, last3.conv.weight)
         w = last3.conv.weight.float() * s.view(-1, 1, 1, 1)  # [q, 1 + q, 3, 3]: input 0 the shrink map, then up(f)
@@ -521,12 +622,27 @@ class _FvmDBHead(torch.nn.Module):
         w1 = torch.block_diag(*[head.last_1.weight.float().view(-1, 1)] * 4)  # [(phase, q), 4]
         self.last1 = (w1.half(), cast("torch.Tensor", head.last_1.bias).float().repeat(4).half())
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        h1 = conv_ops.conv_fused(x, *self.conv1, None, (1, 1), (1, 1), 1)
+    def forward(self, x: torch.Tensor | tuple[torch.Tensor, torch.Tensor]) -> torch.Tensor:
+        """The probability map; `x` may come with per-image input-channel scales `[N, C]` (`_FvmRSEFPN`)."""
+        if isinstance(x, tuple):
+            x, s = x
+            n, _, h, w = x.shape
+            h1 = torch.empty((n, self.w1.shape[0], h, w), dtype=x.dtype, device=x.device, memory_format=_CL)
+            for i in range(n):
+                wi = (self.w1 * s[i].view(1, -1, 1, 1)).half()
+                conv_ops.conv_fused_into(x[i : i + 1], wi, self.conv1[1], None, (1, 1), (1, 1), 1, h1[i : i + 1])
+        else:
+            h1 = conv_ops.conv_fused(x, *self.conv1, None, (1, 1), (1, 1), 1)
         g = conv_ops.conv_fused(h1, *self.conv2, None, (0, 0), (1, 1), 1)
         del h1
         n, q4, h, w = g.shape
         q = q4 // 4
+        if self.local is None:
+            z = torch.addmm(self.conv3[1], g.permute(0, 2, 3, 1).reshape(-1, q4), self.conv3[0])
+            out = torch.empty((n, 1, 4 * h, 4 * w), dtype=g.dtype, device=g.device)
+            ov = out.view(n, h, 2, 2, w, 2, 2)  # row 4y + 2i + c, column 4x + 2j + d
+            torch.sigmoid(z.view(n, h, w, 2, 2, 2, 2).permute(0, 1, 3, 5, 2, 4, 6), out=ov)
+            return out
         wl, bl = self.local
         buf = torch.empty((n, wl.shape[1], 2 * h, 2 * w), dtype=g.dtype, device=g.device, memory_format=_CL)
         f = _shuffle2(g, q, buf[:, :q])
@@ -582,6 +698,11 @@ class Kernels(Portable):
                 fvm_conv.load(ctx.device)
                 fvm_rep_layers(self.det)
                 fvm_rep_layers(self.rec)
+                bb = self.det.backbone
+                bb.conv1 = _ConvBNCL(bb.conv1)  # ty: ignore[invalid-assignment] - same call signature
+                self.det.neck = _FvmRSEFPN(self.det.neck, bb.layer_list)  # ty: ignore[invalid-assignment]
+                bb.layer_list = torch.nn.ModuleList(torch.nn.Identity() for _ in bb.layer_list)
+                self.det.head = _FvmDBHead(self.det.head)  # ty: ignore[invalid-assignment]
         self.det_graphs = SmallShapeGraphs(super()._detect, pixels=_DETECTOR_GRAPH_PIXELS)
         self.rec_graphs = SmallShapeGraphs(super()._recognise, pixels=2**22)
 
