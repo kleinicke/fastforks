@@ -63,8 +63,11 @@ class GroupNorm:
         stats = [ops.channel_stats(x[i].reshape(h * w, c)) for i in range(n)]
         mean_c = mx.stack([s[0] for s in stats]).reshape(n, g, c // g)
         var_c = mx.stack([s[1] for s in stats]).reshape(n, g, c // g)
-        mean = mean_c.mean(axis=-1, keepdims=True)
-        var = (var_c + mx.square(mean_c - mean)).mean(axis=-1, keepdims=True)
+        # the means as MLX computes them (sum times 1 / count), the factor an array: a scalar is written into the fused
+        # kernel's source (one Metal library per channel width, each about 0.25 s of a first-ever call)
+        inv = mx.full((n, g, 1), 1.0 / (c // g), _F32)
+        mean = mean_c.sum(axis=-1, keepdims=True) * inv
+        var = (var_c + mx.square(mean_c - mean)).sum(axis=-1, keepdims=True) * inv
         scale = (mx.rsqrt(var + self.eps) * self.w.reshape(1, g, c // g)).reshape(n, 1, 1, c)
         shift = (self.b.reshape(1, g, c // g) - mean * scale.reshape(n, g, c // g)).reshape(n, 1, 1, c)
         y = x.astype(_F32) * scale + shift
