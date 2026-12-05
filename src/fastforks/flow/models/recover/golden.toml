@@ -68,8 +68,8 @@ symbols = {"dpt_fused" = {"dpt_bilinear" = "56f30f2585d0318f", "dpt_conv" = "7a6
 gpu = "NVIDIA GeForce RTX 5060 Ti"
 torch = "2.14.1+cu130"
 date = "2026-12-05"
-mean_px = 0.00205
-p99_px = 0.00879
+mean_px = 0.00229
+p99_px = 0.00957
 
 [validated."recover-rn@1".windows]
 kernels = ["cudnn_hacc@cudnn92400", "flow_upsample@5eca8c1a6d3b:sm_120", "recover_motion@22e3acc5bbcd:sm_120"]

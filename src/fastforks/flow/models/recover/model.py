@@ -220,6 +220,30 @@ def _cna_fvm(self: nn.Sequential, x: torch.Tensor) -> torch.Tensor:
     return _fvm_run(self.fvm, x)
 
 
+def _basic_block(self: BasicBlock, x: torch.Tensor) -> torch.Tensor:
+    """Both 3 x 3 convs with their ReLU on fvm_conv; `relu(identity + y)` in the projection's epilogue or one add.
+
+    The block input is a ReLU output (the stem's or the previous block's), so without a projection the final ReLU of
+    `x + y` (both >= 0) changes nothing.
+    """
+    from fastforks._optimize.conv_ops import conv_fused  # noqa: PLC0415 - kernels only
+
+    y = x
+    for conv in (self.conv1, self.conv2):
+        y = conv_fused(y, conv.weight, conv.bias, None, conv.padding, conv.stride, 1)
+    if self.downsample is None:
+        return y.add_(x)
+    ds = cast("nn.Conv2d", self.downsample[0])
+    return conv_fused(x, ds.weight, ds.bias, y, ds.padding, ds.stride, 1)
+
+
+def _fvm_resnet(net: ReCoVEr) -> None:
+    """ResNet blocks on fvm_conv (ReLU and residual in the epilogues: 2.65 -> 1.72 ms a 64-channel 540 x 960 block)."""
+    for m in net.cnet.modules():
+        if isinstance(m, BasicBlock):
+            override(m, _basic_block)
+
+
 def _fvm_mobilenet(net: ReCoVEr) -> int:
     """MobileNetV3 blocks on fvm_conv: activations and the residual in the conv epilogues, fp32-acc depthwise."""
     feats = cast("nn.Sequential", net.cnet.features)
@@ -333,6 +357,8 @@ class Kernels(Portable):
             _fuse_mlps(self.net, ctx.device)
             if ctx.params.arch == "mn":
                 _fvm_mobilenet(self.net)
+            elif ctx.params.arch == "rn":
+                _fvm_resnet(self.net)
             proj = cast("nn.Conv2d", self.net.upsample_weight[2])
             w, b = proj.weight.detach()[:, :, 0, 0], cast("torch.Tensor", proj.bias).detach()
             self.net.register_buffer("mask_weight", (0.25 * w).contiguous(), persistent=False)
