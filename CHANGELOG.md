@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- MLX DRCT: the attention scale is a kernel input, so the layers' growing widths share one kernel: 21 -> 17 Metal libraries and a first-ever call (M1 Pro, drct-x4 fp16, never-built kernels, two runs each) of 4.75/4.73 -> 3.72/3.57 s. Outputs bit-identical (drct-x4, swinir-m-x4-real, hat-s-x4; fp16 and fp32), warm time and MLX peak memory unchanged.
 - MLX U2Net (u2netp): the one-channel side convolutions take their bias as a kernel input instead of a constant in the source: 13 -> 8 Metal libraries and a first-ever call (M1 Pro, fp16, never-built kernels, two runs each) of 2.73/2.70 -> 1.41/1.42 s. Outputs bit-identical (u2netp and IS-Net, fp16 and fp32), warm time and MLX peak memory unchanged.
 - MLX HED: the projections' scaled bias is computed before the trace, not as a constant kernel per block: 9 -> 4 Metal libraries and a first-ever call (M1 Pro, fp16, never-built kernels, two runs each) of 2.30/2.26 -> 1.01/1.01 s. Outputs bit-identical (fp16 and fp32), warm time and MLX peak memory unchanged.
 - MLX MVSplat: the group norm means of the cost volume no longer write their 1/count factor into the kernel source, so the channel widths share kernels: 27 -> 22 Metal libraries and a first-ever call (M1 Pro, fp16, never-built kernels, two runs each) of 5.66/5.68 -> 4.16/4.30 s. Outputs bit-identical (fp16 and fp32), warm time and MLX peak memory unchanged.

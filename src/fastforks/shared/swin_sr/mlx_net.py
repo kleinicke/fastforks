@@ -657,7 +657,9 @@ def _block(  # noqa: C901, PLR0913 - the block's static geometry, its variants' 
     def split(qkv: mx.array, a: dict[str, mx.array]) -> tuple[mx.array, mx.array, mx.array]:
         n_, n, c3 = qkv.shape
         c = c3 // 3
-        q = qkv[..., :c] if "cosine" in a else qkv[..., :c] * scale
+        # the scale as a column over the channels: a Python float is written into the fused kernel's source (DRCT's
+        # growing widths: one Metal library per layer, each about 0.25 s of a first-ever call)
+        q = qkv[..., :c] if "cosine" in a else qkv[..., :c] * mx.full((c,), scale, qkv.dtype)
         q, k, v = (t.reshape(n_, n, heads, c // heads).transpose(0, 2, 1, 3) for t in (q, qkv[..., c : 2 * c],
                                                                                         qkv[..., 2 * c :]))  # fmt: skip
         if "cosine" in a:  # Swin V2: cos(q, k) * logit scale
