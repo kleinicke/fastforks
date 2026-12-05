@@ -38,6 +38,27 @@ def test_cuda_ct_normalization_preserves_rounding(dtype: torch.dtype) -> None:
 
 
 @pytest.mark.gpu
+def test_cuda_zscore_stats_match_cpu_float64() -> None:
+    x = torch.randn(3 * _nnunet._STATS_ELEMENTS // 2 + 7, generator=torch.Generator().manual_seed(3)) * 300 + 40
+    mean, std = _nnunet.zscore_stats(x.cuda())
+    d = x.double()
+    assert mean.item() == d.mean().float().item()
+    assert std == pytest.approx(float(d.std(correction=0)), rel=1e-12)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("stride", [(2, 2, 2), (1, 2, 2)])
+def test_cuda_half_avg_pool_matches_float32_views(stride: tuple[int, int, int]) -> None:
+    x = torch.randn(2, 16, 9, 10, 13, device="cuda", dtype=torch.float16)
+    x = x.contiguous(memory_format=torch.channels_last_3d)
+    pool = _nnunet._AvgPool(stride)
+    expected = pool(x.float()).half()
+    actual = pool(x)
+    assert actual.is_contiguous(memory_format=torch.channels_last_3d)
+    torch.testing.assert_close(actual, expected, atol=1e-3, rtol=1e-3)
+
+
+@pytest.mark.gpu
 def test_cuda_label_merge_maps_and_preserves_background() -> None:
     from fastforks.kernels import vol_norm  # noqa: PLC0415 - CUDA kernel only
 

@@ -302,12 +302,17 @@ class Kernels(Portable):
         net = super()._net(index, plan, channels)
         if isinstance(net, UNet):
             net.decoder.tile_skip = self.ctx.dtype == "float16"
-        for m in net.modules():
-            if isinstance(m, _BasicBlock):
-                m.fuse_residual = self.ctx.dtype == "float16" and m.slope == _RESIDUAL_SLOPE
-            if isinstance(m, _ConvNormAct):
-                override(m, fused_norm_act, "norm_act")
-                if m.conv.bias is not None:
-                    override(m, _biased_conv_norm)
-                    override(m, _biased_conv_norm_, "forward_")
-        return net
+        return fuse_blocks(net, half=self.ctx.dtype == "float16")
+
+
+def fuse_blocks(net: torch.nn.Module, *, half: bool) -> torch.nn.Module:
+    """Install the `vol_norm` paths (bias + InstanceNorm + activation; float16 residual + LeakyReLU) on a network."""
+    for m in net.modules():
+        if isinstance(m, _BasicBlock):
+            m.fuse_residual = half and m.slope == _RESIDUAL_SLOPE
+        if isinstance(m, _ConvNormAct):
+            override(m, fused_norm_act, "norm_act")
+            if m.conv.bias is not None:
+                override(m, _biased_conv_norm)
+                override(m, _biased_conv_norm_, "forward_")
+    return net

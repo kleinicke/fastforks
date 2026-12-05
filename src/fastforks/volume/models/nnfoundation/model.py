@@ -25,14 +25,13 @@ from fastforks._core.checkpoint import load_strict
 from fastforks._core.errors import OptionsError, WeightsError
 from fastforks._core.half import fp16_accumulate
 from fastforks._core.mlx_cast import to_float32, to_run_dtype
-from fastforks._core.patch import override
 from fastforks._core.runner import Forward
 from fastforks._core.tracing import in_onnx_export
 from fastforks.kernels import vol_norm
 from fastforks.shared import mlx_wrap
 from fastforks.shared.host_blocks import StreamedModuleList
-from fastforks.volume._nnunet import Encoder, UNet, _ConvNormAct
-from fastforks.volume._nnunet_runner import _biased_conv_norm, _biased_conv_norm_, fused_norm_act
+from fastforks.volume._nnunet import Encoder, UNet, zscore_stats
+from fastforks.volume._nnunet_runner import fuse_blocks
 from fastforks.volume._runner import EncoderRunner
 
 from .params import Params, res_enc_l
@@ -50,8 +49,8 @@ def normalise(x: torch.Tensor) -> torch.Tensor:
     """`ZScoreNormalization` of nnssl without a mask: `(x - mean) / max(std, 1e-8)` per channel (float64 stats)."""
     out = torch.empty_like(x, dtype=torch.float32)
     for c in range(x.shape[0]):
-        d = x[c].cpu().double()  # MPS has no float64
-        out[c] = (x[c].float() - d.mean().float().to(x.device)) / max(float(d.std(correction=0)), 1e-8)
+        mean, std = zscore_stats(x[c])
+        out[c] = (x[c].float() - mean) / std
     return out
 
 
@@ -314,11 +313,7 @@ class Portable(EncoderRunner):
             for module in net.modules():
                 if isinstance(module, _Attention):
                     module.fused_rotary = True
-                elif isinstance(module, _ConvNormAct):
-                    override(module, fused_norm_act, "norm_act")
-                    if module.conv.bias is not None:
-                        override(module, _biased_conv_norm)
-                        override(module, _biased_conv_norm_, "forward_")
+            fuse_blocks(net, half=self.half)
         if self.ctx.params.stream:
             if isinstance(net, Encoder):
                 net.stages = StreamedModuleList(net.stages, self.ctx.device)  # ty: ignore[invalid-assignment]

@@ -44,6 +44,7 @@ _HEAD_TILE_BYTES = 128 << 20  # FP16 output budget per segmentation projection
 # fixed: `_ConvNormAct.forward_` convolves depth slabs of about this size, for maps of at least four slabs (224^3, 32
 # channels: 20 slices; nnFoundation-CNN at 200^3: 2 % slower, peak 2325 -> 2092 MiB)
 _SLAB_BYTES = 64 << 20
+_STATS_ELEMENTS = 8 << 20  # fixed: float64 z-score statistics over 32 MiB float32 slices (64 MiB float64 copies)
 
 
 class _ConvNormAct(nn.Module):
@@ -176,7 +177,8 @@ class _Stacked(nn.Module):
 class _AvgPool(nn.Module):
     """`nn.AvgPool3d(stride, stride)` as a float32 sum of strided views that keeps `channels_last_3d`.
 
-    avg_pool3d copies such inputs to contiguous and back (192^3, 32 channels: 20 ms vs 7 ms).
+    avg_pool3d copies such inputs to contiguous and back (192^3, 32 channels: 20 ms vs 7 ms). CUDA float16: one mean
+    over a split view of the same layout (224^3, 32 channels: 1.9 ms vs 10.4 ms; the sum order differs, 1 ulp in ~5e6).
     """
 
     def __init__(self, stride: tuple[int, ...]) -> None:
@@ -185,6 +187,11 @@ class _AvgPool(nn.Module):
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         dims = x.shape[2:]
+        if x.is_cuda and x.dtype == torch.float16:
+            v = x[(..., *(slice(0, s * (n // s)) for s, n in zip(self.stride, dims, strict=True)))].movedim(1, -1)
+            split = [k for s, n in zip(self.stride, dims, strict=True) for k in (n // s, s)]
+            v = v.reshape(x.shape[0], *split, x.shape[1])
+            return v.mean(dim=tuple(range(2, 2 * len(dims) + 1, 2))).movedim(-1, 1)
         views = (
             x[(..., *(slice(o, o + s * (n // s), s) for o, s, n in zip(offs, self.stride, dims, strict=True)))]
             for offs in itertools.product(*(range(s) for s in self.stride))
@@ -505,6 +512,21 @@ def _bbox(nz: torch.Tensor) -> tuple[slice, ...]:
     return tuple(slice(*e) if e else slice(0, n) for e, n in zip(nonzero_extent(nz), nz.shape, strict=True))
 
 
+def zscore_stats(v: torch.Tensor) -> tuple[torch.Tensor, float]:
+    """float64 mean (returned as float32 on `v`'s device) and `max(population std, 1e-8)` of `v`.
+
+    CUDA: two passes on the device over 32 MiB slices; else on the CPU (MPS has no float64).
+    """
+    if not v.is_cuda:
+        d = v.cpu().double()
+        return d.mean().float().to(v.device), max(float(d.std(correction=0)), 1e-8)
+    flat, n = v.reshape(-1), v.numel()
+    parts = [flat[i : i + _STATS_ELEMENTS] for i in range(0, n, _STATS_ELEMENTS)]
+    mean = torch.stack([p.sum(dtype=torch.float64) for p in parts]).sum() / n
+    var = torch.stack([(p.double() - mean).square_().sum() for p in parts]).sum() / n
+    return mean.float(), max(float(var.sqrt()), 1e-8)
+
+
 def _normalise(
     x: torch.Tensor,
     norms: Sequence[Norm],
@@ -527,11 +549,11 @@ def _normalise(
             v = v.clamp(n.lower, n.upper).sub_(n.mean).div_(std)
         elif n.scheme == "ZScoreNormalization":
             if n.use_mask and mask is not None:
-                sel = v[mask].cpu().double()  # float64 on the CPU: MPS has none
-                v = torch.where(mask, (v - sel.mean().float()) / max(float(sel.std(correction=0)), 1e-8), v)
+                mean, std = zscore_stats(v[mask])
+                v = torch.where(mask, (v - mean) / std, v)
             else:
-                d = v.cpu().double()
-                v = (v - d.mean().float()) / max(float(d.std(correction=0)), 1e-8)
+                mean, std = zscore_stats(v)
+                v = (v - mean) / std
         elif n.scheme == "RescaleTo01Normalization":
             v = (v - v.min()) / torch.clamp(v.max() - v.min(), min=1e-8)
         elif n.scheme == "RGBTo0_1Normalization":
