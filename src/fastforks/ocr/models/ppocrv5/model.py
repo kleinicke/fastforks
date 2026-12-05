@@ -243,7 +243,7 @@ _CL = torch.channels_last
 class _FvmRep(torch.nn.Module):
     """A folded `_RepLayer` (`fold_affine`) on fvm_conv, float16 channels-last: conv + bias + hardswish in one kernel.
 
-    Depthwise layers run `dwconv` (float32 accumulation, as PyTorch's kernel), the 1 x 1 layers `conv_fused`; an
+    Depthwise layers run `_depthwise` (float32 accumulation, as PyTorch's kernel), the 1 x 1 layers `conv_fused`; an
     `act_lab` that is still there is one `affine_act` pass. 1080p page (22 lines): recogniser 55.7 -> 23.9 ms, detector
     7.1 -> 5.9 ms; texts as before and the recogniser's argmax as close to float32 (3 vs 5 of 7.4k positions differ).
     """
@@ -257,6 +257,7 @@ class _FvmRep(torch.nn.Module):
         self.depthwise = conv.groups == conv.in_channels > 1
         self.stride, self.padding = conv.stride, conv.padding
         self.act = _HARDSWISH if layer.act else 0
+        self.nhwc = _dw_nhwc(conv, self.act)
         w = conv.weight.detach()
         self.weight = w[:, 0].permute(1, 2, 0).contiguous() if self.depthwise else w.contiguous(memory_format=_CL)
         self.bias = conv.bias.detach()
@@ -268,10 +269,25 @@ class _FvmRep(torch.nn.Module):
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         if self.depthwise:
-            y = conv_ops.dwconv(x, self.weight, self.bias, self.stride, self.padding, self.act)
+            y = _depthwise(self, x)
         else:
             y = conv_ops.conv_fused(x, self.weight, self.bias, None, self.padding, self.stride, self.act)
         return y if self.affine is None else conv_ops.affine_act(y, *self.affine, 0)
+
+
+def _dw_nhwc(conv: torch.nn.Conv2d, act: int) -> bool:
+    """Whether a depthwise conv fits `ocr_levels.depthwise_nhwc` (stride 1, 5 / 7 / 9 taps, no act or relu)."""
+    k = conv.kernel_size
+    return conv.groups == conv.in_channels > 1 and conv.stride == (1, 1) and k[0] == k[1] in {5, 7, 9} and act in {0, 1}
+
+
+def _depthwise(layer: _FvmRep | _FvmConvBN, x: torch.Tensor) -> torch.Tensor:
+    """A folded depthwise layer on `ocr_levels.depthwise_nhwc` where it fits, else on fvm_conv's `dwconv`.
+
+    Bit-equal; v5-server's 5 x 5 layers of a rec batch 97 -> 55 us, of the detector 56 -> 38 us.
+    """
+    y = ocr_levels.depthwise_nhwc(x, layer.weight, layer.bias, layer.padding, layer.act) if layer.nhwc else None
+    return y if y is not None else conv_ops.dwconv(x, layer.weight, layer.bias, layer.stride, layer.padding, layer.act)
 
 
 _ACT_CODES = {torch.nn.Identity: 0, torch.nn.ReLU: 1, torch.nn.SiLU: 3}  # fixed: fvm_conv's epilogue codes
@@ -280,7 +296,7 @@ _ACT_CODES = {torch.nn.Identity: 0, torch.nn.ReLU: 1, torch.nn.SiLU: 3}  # fixed
 class _FvmConvBN(torch.nn.Module):
     """A float16 `ConvBN` on fvm_conv, channels-last: BatchNorm folded into the conv, bias + activation in its epilogue.
 
-    Depthwise convs run `dwconv` (float32 accumulation).
+    Depthwise convs run `_depthwise` (float32 accumulation).
     """
 
     @torch.no_grad()
@@ -293,12 +309,13 @@ class _FvmConvBN(torch.nn.Module):
         self.depthwise = conv.groups == conv.in_channels > 1
         self.stride, self.padding = conv.stride, conv.padding
         self.act = _ACT_CODES[type(layer.act)]
+        self.nhwc = _dw_nhwc(conv, self.act)
         self.out_channels = conv.out_channels
         self.weight = w[:, 0].permute(1, 2, 0).contiguous() if self.depthwise else w.contiguous(memory_format=_CL)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         if self.depthwise:
-            return conv_ops.dwconv(x, self.weight, self.bias, self.stride, self.padding, self.act)
+            return _depthwise(self, x)
         return conv_ops.conv_fused(x, self.weight, self.bias, None, self.padding, self.stride, self.act)
 
 
