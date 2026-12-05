@@ -333,6 +333,11 @@ def test_line_matches_the_stepped_line() -> None:
     ends += [
         tuple(tuple(int(v) for v in rng.integers((-50, -20), (w + 50, h + 20))) for _ in range(2)) for _ in range(400)
     ]
+    for _ in range(200):  # a small minor-axis drift (the slice-run path), both axes, both directions
+        (x, y), (dx, dy) = rng.integers((-20, -5), (w + 20, h + 5)), rng.integers((-900, -17), (900, 18))
+        ends.append(
+            ((int(x), int(y)), (int(x + dx), int(y + dy)) if rng.random() < 0.5 else (int(x + dy), int(y + dx)))
+        )
     for p, q in ends:
         got, want = np.zeros((h, w), np.uint8), np.zeros((h, w), np.uint8)
         _db._line(got, p, q)

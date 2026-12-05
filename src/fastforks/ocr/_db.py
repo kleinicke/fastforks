@@ -26,6 +26,7 @@ if TYPE_CHECKING:
 __all__ = ["Rows", "boxes_from_rows", "hull_order", "min_area_rect", "mini_boxes", "offset_round"]
 
 F32 = np.float32
+_RUNS = 16  # `_line`: slice writes up to this many minor-axis steps, an index array above
 Rows = tuple[np.ndarray, np.ndarray, np.ndarray]  # one component: rows y (ascending), leftmost x, rightmost x
 ARC_TOLERANCE = 0.25  # fixed: pyclipper's default (Clipper def_arc_tolerance)
 
@@ -138,31 +139,36 @@ def min_area_rect(  # noqa: PLR0915 - OpenCV rotatingCalipers, step by step
     top = np.where(valid, p[..., 1], -big).argmax(1)
     seq = np.stack([bottom, right, top, left], 1)
     # caliper j's edge vector rotated by -90 deg * j, and its unit base vector, for every hull edge (exact: only
-    # sign flips and swaps of the same float32 values the loop would gather)
+    # sign flips and swaps of the same float32 values the loop would gather); flat, gathered by one index per caliper
     vx, vy = vect[..., 0], vect[..., 1]
     rot = np.stack([vect, np.stack([vy, -vx], -1), -vect, np.stack([-vy, vx], -1)], 2)  # [m, n, 4, 2]
     with np.errstate(invalid="ignore"):  # padding edges: 0 * inf, never gathered
         lx, ly = vx * inv_len, vy * inv_len
     base = np.stack([np.stack([lx, ly], -1), np.stack([ly, -lx], -1), -np.stack([lx, ly], -1)], 2)
     base = np.concatenate([base, np.stack([-ly, lx], -1)[:, :, None]], 2)  # [m, n, 4, 2]
+    rx, ry, bx, by = rot[..., 0].ravel(), rot[..., 1].ravel(), base[..., 0].ravel(), base[..., 1].ravel()
+    flat_x, flat_y = p[..., 0].ravel(), p[..., 1].ravel()
     quad = np.arange(4)[None]
+    row0 = rows[:, None] * n
     minarea = np.full(m, np.finfo(F32).max, F32)
     best = np.zeros((m, 6), F32)  # base_a, base_b, width, height and the left / bottom point indices
     for k in range(n):
         live = k < count
-        rv = rot[rows[:, None], seq, quad]  # [m, 4, 2]
-        main = np.zeros(m, np.int64)
-        for j in (1, 2, 3):
-            cur = rv[rows, main]
-            right_of = rv[:, j, 1] * cur[:, 0] + -rv[:, j, 0] * cur[:, 1] < 0  # firstVecIsRight(rot[j], rot[main])
-            main = np.where(right_of, j, main)
-        pindex = seq[rows, main]
-        base_a, base_b = base[rows, pindex, main].T
-        bumped = pindex + 1
+        g = (row0 + seq) * 4 + quad
+        rvx, rvy = rx[g], ry[g]  # [m, 4]
+        # firstVecIsRight(rot[j], rot[i]) for all pairs, then OpenCV's main-caliper choice over j = 1, 2, 3
+        right = rvy[:, :, None] * rvx[:, None] + -rvx[:, :, None] * rvy[:, None] < 0  # [m, j, i]
+        main = right[:, 1, 0].astype(np.int64)
+        main = np.where(right[rows, 2, main], 2, main)
+        main = np.where(right[rows, 3, main], 3, main)
+        gm = g[rows, main]
+        base_a, base_b = bx[gm], by[gm]
+        bumped = gm // 4 - row0[:, 0] + 1
         seq = np.where(live[:, None] & (quad == main[:, None]), np.where(bumped == count, 0, bumped)[:, None], seq)
-        q = p[rows[:, None], seq]
-        width = (q[:, 1, 0] - q[:, 3, 0]) * base_a + (q[:, 1, 1] - q[:, 3, 1]) * base_b
-        height = -(q[:, 2, 0] - q[:, 0, 0]) * base_b + (q[:, 2, 1] - q[:, 0, 1]) * base_a
+        qi = row0 + seq
+        qx, qy = flat_x[qi], flat_y[qi]
+        width = (qx[:, 1] - qx[:, 3]) * base_a + (qy[:, 1] - qy[:, 3]) * base_b
+        height = -(qx[:, 2] - qx[:, 0]) * base_b + (qy[:, 2] - qy[:, 0]) * base_a
         area = width * height
         take = live & (area <= minarea)
         minarea = np.where(take, area, minarea)
@@ -273,13 +279,24 @@ def _line(mask: np.ndarray, p: tuple[int, int], q: tuple[int, int]) -> None:
     if vert:
         dx, dy = dy, dx
     # OpenCV steps `err = dx - 2 dy`, `err -= 2 dy` and `err += 2 dx` on a diagonal step (`err < 0`); the diagonal
-    # steps before step i are then (2 dy i + dx - 1) // (2 dx) in closed form (one array write, not a loop per pixel)
-    i = np.arange(dx + 1)
-    k = (2 * dy * i + dx - 1) // (2 * dx) if dx else i
-    if vert:
-        mask[y0 + sy * i, x0 + k] = 1
-    else:
-        mask[y0 + sy * k, x0 + i] = 1
+    # steps before step i are then k(i) = (2 dy i + dx - 1) // (2 dx) in closed form
+    if dy > _RUNS:  # steep minor drift: one array write
+        i = np.arange(dx + 1)
+        k = (2 * dy * i + dx - 1) // (2 * dx)
+        if vert:
+            mask[y0 + sy * i, x0 + k] = 1
+        else:
+            mask[y0 + sy * k, x0 + i] = 1
+        return
+    lo = 0  # k(i) == s on the run i = lo..hi: one slice write per run (text box edges: a few runs)
+    for s in range(dy + 1):
+        hi = dx if s == dy else (2 * dx * s + dx + 2 * dy) // (2 * dy) - 1
+        if vert:
+            r0, r1 = sorted((y0 + sy * lo, y0 + sy * hi))
+            mask[r0 : r1 + 1, x0 + s] = 1
+        else:
+            mask[y0 + sy * s, x0 + lo : x0 + hi + 1] = 1
+        lo = hi + 1
 
 
 def _cdiv(a: int, b: int) -> int:
@@ -333,9 +350,8 @@ def box_score(pred: np.ndarray, box: np.ndarray) -> float:
     ymax = max(0, min(math.ceil(box[:, 1].max()), h - 1))
     mask = np.zeros((ymax - ymin + 1, xmax - xmin + 1), np.uint8)
     fill_poly(mask, (box - np.array([xmin, ymin], F32)).astype(np.int32))
-    sel = mask.astype(bool)
-    n = int(sel.sum())
-    return float(pred[ymin : ymax + 1, xmin : xmax + 1][sel].astype(np.float64).sum() / n) if n else 0.0
+    n = np.count_nonzero(mask)
+    return float(pred[ymin : ymax + 1, xmin : xmax + 1][mask.view(bool)].sum(dtype=np.float64) / n) if n else 0.0
 
 
 def _round(v: float) -> int:
