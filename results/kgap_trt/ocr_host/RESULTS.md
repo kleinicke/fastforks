@@ -69,3 +69,37 @@ First call unchanged or lower (0.37-0.51 s). v6-tiny gains less (-0.4 ms): its d
 ## Exactness
 - `tests/test_kernel_fuzz.py::test_ocr_det_page`: `torch.equal` vs `cv2_linear` + normalisation (fp16, fp32) on 64x64 .. 1080x1920,
   flipped and transposed pages, at the det size, half size and identity size. ppocrv5/v6 tests and goldens: 60 passed.
+
+# ppocr host DB boxes: calipers, hull, box_score (O76), 2026-12-05
+
+- Base commit: 71ddbed07 (before = `git archive HEAD src`, after = working tree with the `_db.py` change; committed right after)
+- Command: `TAG=2026-12-05w bash results/kgap_trt/ocr_host/ab_host.sh ppocrv6-tiny@1 ppocrv6-small@1 ppocrv6-medium@1 ppocrv5-mobile@1`
+  (capped unit under `gpulock-low`; raw: `ab_2026-12-05w.jsonl`); same GPU (RTX 5060 Ti), image and protocol as above
+- CPU bench: `o76_dump.py` (kernels fp16 pred maps + components of 3 models x 4 page sizes, 80 MB pickle, not kept) and
+  `o76_bench.py` (old `_db.py` copy vs new, bitwise + medians of 31), in `systemd-run --user --wait -p MemoryMax=8G`; log `o76_bench_2026-12-05.log`
+
+## What changed (`src/fastforks/ocr/_db.py`, shared by all ppocr families, torch + MLX host)
+- `min_area_rect`: the caliper loop only advances the calipers and records each step; widths, heights and areas of all steps are computed in one pass after the loop.
+- `_hull`: monotone chain with the cross product inline (one helper for the lower and upper chain).
+- `box_score`: corner bounds and the truncated polygon from Python floats (exact: float32 `x - xmin` with integer `xmin` is exact), no per-box numpy temporaries.
+
+## End to end (ms, peak MiB over resident)
+
+| model | full before | full after | peak | texts |
+|---|---|---|---|---|
+| ppocrv6-tiny | 21.37 | 20.46 | 82 = | identical |
+| ppocrv6-small | 36.29 | 35.23 | 114 = | identical |
+| ppocrv6-medium | 74.10 | 73.17 | 242 = | identical |
+| ppocrv5-mobile | 39.47 | 38.37 | 177 = | identical |
+
+## Host CPU bench (ms, old -> new, all outputs bit-equal)
+
+| page | boxes_from_rows | min_area_rect (component hulls) | min_area_rect (grown hulls) |
+|---|---|---|---|
+| v6-tiny 1080x1920 | 5.98 -> 5.01 | 0.97 -> 0.72 | 1.03 -> 0.75 |
+| v5-mobile 1080x1920 | 6.80 -> 5.67 | 1.19 -> 0.86 | 1.03 -> 0.76 |
+| v5-mobile 1920x1080 (57 comps) | 10.56 -> 8.91 | 1.57 -> 1.17 | 1.17 -> 0.88 |
+
+## Exactness
+- `o76_bench.py`: boxes_from_rows and min_area_rect bit-equal on all 12 dumped pages, 300 random hull sets, 3000 random `_hull` point sets and 3000 random boxes for `box_score` (partly off the map, fractional and integer corners): bad 0.
+- ppocrv5/v6 tests + slow goldens + OCR kernel fuzz: 103 passed; policy/contract/docs: only the 2 known mlx failures.

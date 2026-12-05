@@ -1,0 +1,13 @@
+ppocrv6-tiny@1 (1080, 1920) 22 equal boxes 5.978 -> 5.014 | mar 0.970 -> 0.722 | grown 1.025 -> 0.753
+ppocrv6-tiny@1 (720, 1280) 22 equal boxes 5.343 -> 4.473 | mar 0.924 -> 0.692 | grown 1.021 -> 0.751
+ppocrv6-tiny@1 (1920, 1080) 25 equal boxes 8.267 -> 6.835 | mar 1.467 -> 1.043 | grown 1.021 -> 0.755
+ppocrv6-tiny@1 (1500, 1100) 22 equal boxes 6.935 -> 5.766 | mar 1.190 -> 0.860 | grown 1.027 -> 0.759
+ppocrv5-mobile@1 (1080, 1920) 22 equal boxes 6.798 -> 5.666 | mar 1.188 -> 0.863 | grown 1.028 -> 0.757
+ppocrv5-mobile@1 (720, 1280) 22 equal boxes 5.545 -> 4.649 | mar 0.976 -> 0.724 | grown 1.024 -> 0.756
+ppocrv5-mobile@1 (1920, 1080) 57 equal boxes 10.564 -> 8.914 | mar 1.567 -> 1.167 | grown 1.169 -> 0.881
+ppocrv5-mobile@1 (1500, 1100) 23 equal boxes 7.399 -> 6.149 | mar 1.299 -> 0.935 | grown 1.029 -> 0.757
+ppocrv6-medium@1 (1080, 1920) 22 equal boxes 6.163 -> 5.182 | mar 0.975 -> 0.721 | grown 1.025 -> 0.756
+ppocrv6-medium@1 (720, 1280) 22 equal boxes 4.994 -> 4.190 | mar 0.756 -> 0.577 | grown 1.021 -> 0.751
+ppocrv6-medium@1 (1920, 1080) 22 equal boxes 7.845 -> 6.510 | mar 1.245 -> 0.898 | grown 1.022 -> 0.753
+ppocrv6-medium@1 (1500, 1100) 22 equal boxes 6.943 -> 5.788 | mar 1.181 -> 0.853 | grown 1.022 -> 0.757
+bad 0

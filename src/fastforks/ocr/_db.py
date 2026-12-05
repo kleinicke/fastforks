@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Iterable, Sequence
 
 __all__ = ["Rows", "boxes_from_rows", "hull_order", "min_area_rect", "mini_boxes", "offset_round"]
 
@@ -31,8 +31,18 @@ Rows = tuple[np.ndarray, np.ndarray, np.ndarray]  # one component: rows y (ascen
 ARC_TOLERANCE = 0.25  # fixed: pyclipper's default (Clipper def_arc_tolerance)
 
 
-def _cross(o: tuple[int, int], a: tuple[int, int], b: tuple[int, int]) -> int:
-    return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+def _chain(pts: Iterable[tuple[int, int]]) -> list[tuple[int, int]]:
+    """Andrew's monotone chain over sorted points: the left turns only (cross product inline, the hot loop)."""
+    out: list[tuple[int, int]] = []
+    for p in pts:
+        px, py = p
+        while len(out) > 1:
+            (ox, oy), (ax, ay) = out[-2], out[-1]
+            if (ax - ox) * (py - oy) - (ay - oy) * (px - ox) > 0:
+                break
+            out.pop()
+        out.append(p)
+    return out
 
 
 def _hull(points: Sequence[tuple[int, int]]) -> list[tuple[int, int]]:
@@ -40,17 +50,7 @@ def _hull(points: Sequence[tuple[int, int]]) -> list[tuple[int, int]]:
     pts = sorted(set(points))
     if len(pts) < 3:
         return pts
-    lower: list[tuple[int, int]] = []
-    for p in pts:
-        while len(lower) >= 2 and _cross(lower[-2], lower[-1], p) <= 0:
-            lower.pop()
-        lower.append(p)
-    upper: list[tuple[int, int]] = []
-    for p in reversed(pts):
-        while len(upper) >= 2 and _cross(upper[-2], upper[-1], p) <= 0:
-            upper.pop()
-        upper.append(p)
-    return lower[:-1] + upper[:-1]
+    return _chain(pts)[:-1] + _chain(reversed(pts))[:-1]
 
 
 def _area2(poly: Sequence[tuple[int, int]]) -> int:
@@ -150,10 +150,9 @@ def min_area_rect(  # noqa: PLR0915 - OpenCV rotatingCalipers, step by step
     flat_x, flat_y = p[..., 0].ravel(), p[..., 1].ravel()
     quad = np.arange(4)[None]
     row0 = rows[:, None] * n
-    minarea = np.full(m, np.finfo(F32).max, F32)
-    best = np.zeros((m, 6), F32)  # base_a, base_b, width, height and the left / bottom point indices
+    steps = np.empty((n, m, 4), np.int64)  # the calipers' points after each step (steps past a hull's size: unused)
+    base = np.empty((2, n, m), F32)  # the main caliper's unit vector of each step
     for k in range(n):
-        live = k < count
         g = (row0 + seq) * 4 + quad
         rvx, rvy = rx[g], ry[g]  # [m, 4]
         # firstVecIsRight(rot[j], rot[i]) for all pairs, then OpenCV's main-caliper choice over j = 1, 2, 3
@@ -162,22 +161,25 @@ def min_area_rect(  # noqa: PLR0915 - OpenCV rotatingCalipers, step by step
         main = np.where(right[rows, 2, main], 2, main)
         main = np.where(right[rows, 3, main], 3, main)
         gm = g[rows, main]
-        base_a, base_b = bx[gm], by[gm]
+        base[0, k], base[1, k] = bx[gm], by[gm]
         bumped = gm // 4 - row0[:, 0] + 1
-        seq = np.where(live[:, None] & (quad == main[:, None]), np.where(bumped == count, 0, bumped)[:, None], seq)
-        qi = row0 + seq
-        qx, qy = flat_x[qi], flat_y[qi]
-        width = (qx[:, 1] - qx[:, 3]) * base_a + (qy[:, 1] - qy[:, 3]) * base_b
-        height = -(qx[:, 2] - qx[:, 0]) * base_b + (qy[:, 2] - qy[:, 0]) * base_a
-        area = width * height
-        take = live & (area <= minarea)
-        minarea = np.where(take, area, minarea)
-        new = np.stack([base_a, base_b, width, height, seq[:, 3].astype(F32), seq[:, 0].astype(F32)], 1)
-        best = np.where(take[:, None], new, best)
-    a1, b1, width, height = best[:, 0], best[:, 1], best[:, 2], best[:, 3]
+        seq = np.where(quad == main[:, None], np.where(bumped == count, 0, bumped)[:, None], seq)
+        steps[k] = seq
+    qi = row0 + steps  # every step's rectangle at once, the same float32 operations as OpenCV's loop
+    qx, qy = flat_x[qi], flat_y[qi]
+    base_a, base_b = base
+    width = (qx[..., 1] - qx[..., 3]) * base_a + (qy[..., 1] - qy[..., 3]) * base_b
+    height = -(qx[..., 2] - qx[..., 0]) * base_b + (qy[..., 2] - qy[..., 0]) * base_a
+    area = width * height
+    # OpenCV keeps a step if `area <= minarea` (from FLT_MAX): the last step with the smallest such area
+    area = np.where((np.arange(n)[:, None] < count) & (area <= np.finfo(F32).max), area, np.inf)
+    last = n - 1 - area[::-1].argmin(0)
+    found = np.isfinite(area[last, rows])
+    a1, b1 = np.where(found, base_a[last, rows], F32(0)), np.where(found, base_b[last, rows], F32(0))
+    width, height = np.where(found, width[last, rows], F32(0)), np.where(found, height[last, rows], F32(0))
     a2, b2 = -b1, a1
-    pl = p[rows, best[:, 4].astype(np.int64)]
-    pb = p[rows, best[:, 5].astype(np.int64)]
+    pl = p[rows, np.where(found, steps[last, rows, 3], 0)]
+    pb = p[rows, np.where(found, steps[last, rows, 0], 0)]
     c1 = a1 * pl[:, 0] + pl[:, 1] * b1
     c2 = a2 * pb[:, 0] + pb[:, 1] * b2
     idet = F32(1) / (a1 * b2 - a2 * b1)
@@ -304,7 +306,7 @@ def _cdiv(a: int, b: int) -> int:
     return q if (a < 0) == (b < 0) else -q
 
 
-def fill_poly(mask: np.ndarray, poly: np.ndarray) -> None:
+def fill_poly(mask: np.ndarray, poly: np.ndarray | Sequence[tuple[int, int]]) -> None:
     """`cv2.fillPoly(mask, [poly], 1)` of one integer polygon.
 
     OpenCV's outline lines (`CollectPolyEdges`) and scanline spans (`FillEdgeCollection`), both clipped to the mask.
@@ -344,12 +346,14 @@ def fill_poly(mask: np.ndarray, poly: np.ndarray) -> None:
 def box_score(pred: np.ndarray, box: np.ndarray) -> float:
     """Upstream `box_score_fast`: mean of `pred` inside the filled, truncated box."""
     h, w = pred.shape
-    xmin = max(0, min(math.floor(box[:, 0].min()), w - 1))
-    xmax = max(0, min(math.ceil(box[:, 0].max()), w - 1))
-    ymin = max(0, min(math.floor(box[:, 1].min()), h - 1))
-    ymax = max(0, min(math.ceil(box[:, 1].max()), h - 1))
+    xs, ys = box[:, 0].tolist(), box[:, 1].tolist()  # float32 values as Python floats, exactly
+    xmin = max(0, min(math.floor(min(xs)), w - 1))
+    xmax = max(0, min(math.ceil(max(xs)), w - 1))
+    ymin = max(0, min(math.floor(min(ys)), h - 1))
+    ymax = max(0, min(math.ceil(max(ys)), h - 1))
     mask = np.zeros((ymax - ymin + 1, xmax - xmin + 1), np.uint8)
-    fill_poly(mask, (box - np.array([xmin, ymin], F32)).astype(np.int32))
+    # upstream's float32 `box - [xmin, ymin]` truncated: exact in float64 too (an integer xmin <= x, or 0)
+    fill_poly(mask, [(int(x - xmin), int(y - ymin)) for x, y in zip(xs, ys, strict=True)])
     n = np.count_nonzero(mask)
     return float(pred[ymin : ymax + 1, xmin : xmax + 1][mask.view(bool)].sum(dtype=np.float64) / n) if n else 0.0
 
