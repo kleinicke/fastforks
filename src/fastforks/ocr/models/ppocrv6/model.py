@@ -8,8 +8,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import torch
+
 from fastforks._core.half import fp16_accumulate
-from fastforks.kernels import ocr_levels
+from fastforks.kernels import fvm_conv, ocr_levels
 from fastforks.ocr import _crop
 from fastforks.ocr._runner import Runner
 from fastforks.ocr.models.ppocrv5 import model as v5
@@ -22,8 +24,6 @@ from .params import Params, dictionary
 if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
-
-    import torch
 
     from fastforks.ocr._runner import Context
 
@@ -58,6 +58,8 @@ class Portable(v5.Portable):
 class Kernels(Portable):
     """`Portable` with the image levels and depthwise 9x9 kernels, 1x1 convs as matmuls and CUDA graphs of the networks.
 
+    In float16 the recogniser's convolutions run on fvm_conv (`Program.fvm_convs`).
+
     The recogniser's GEMMs accumulate in fp16 (2x the GeForce tensor rate; medium -10 ms at 1080x1920, texts equal).
     """
 
@@ -75,6 +77,9 @@ class Kernels(Portable):
             net.pointwise_epilogues()
         self.det.depthwise9_kernel()
         self.rec.channels_last()
+        if self.dtype == torch.float16 and ctx.device.type == "cuda":
+            fvm_conv.load(ctx.device)
+            self.rec.fvm_convs()
         self.det_graphs = SmallShapeGraphs(super()._detect, pixels=_DET_GRAPH_PIXELS)
         self.rec_graphs = SmallShapeGraphs(self._recognise_fp16, pixels=2**22)
 

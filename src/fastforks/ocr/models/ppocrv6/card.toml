@@ -37,7 +37,7 @@ cuda_dtype = "float16"
 mps_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["ocr_levels"]
+kernels = ["ocr_levels", "fvm_conv"]
 
 [[papers]]
 title = "PP-OCRv6: From 1.5M to 34.5M Parameters, Surpassing Billion-Scale VLMs on OCR Tasks"

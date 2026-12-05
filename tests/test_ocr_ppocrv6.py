@@ -69,3 +69,29 @@ def test_pointwise_channels_last_matches_conv(act: str) -> None:
     y = net._OPS["pointwise_act"](x.contiguous(memory_format=torch.channels_last), w, b, res, act=act)
     assert y.is_contiguous(memory_format=torch.channels_last)
     torch.testing.assert_close(y, ref)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("act", ["none", "relu", "gelu", "residual"])
+def test_fvm_ops_match_the_program_ops(act: str) -> None:
+    """`Program.fvm_convs`' fvm_conv ops equal the cuDNN / cuBLAS ones (fp16, channels-last)."""
+    if not torch.cuda.is_available():
+        pytest.skip("CUDA")
+    cl, g = torch.channels_last, torch.Generator().manual_seed(0)
+
+    def rnd(*s: int, scale: float = 1.0) -> torch.Tensor:
+        return (torch.randn(*s, generator=g) * scale).cuda().half()
+
+    x, res = rnd(2, 16, 6, 21).contiguous(memory_format=cl), rnd(2, 32, 6, 21).contiguous(memory_format=cl)
+    w, b = rnd(32, 16, 1, 1, scale=0.25), rnd(1, 32, 1, 1)
+    tol = {"rtol": 2e-2, "atol": 2e-2}
+    r = res if act == "residual" else None
+    torch.testing.assert_close(net._fvm_pointwise(x, w, b, r, act=act), net._pointwise_act(x, w, b, r, act=act), **tol)
+    kw = {"paddings": [1, 1], "dilations": [1, 1], "padding_algorithm": "EXPLICIT"}
+    wd, bd = rnd(16, 1, 3, 3, scale=0.3), rnd(1, 16, 1, 1)
+    ref = net._conv(x, wd, bd, strides=[2, 1], groups=16, **kw)
+    y = net._fvm_depthwise(x, wd[:, 0].permute(1, 2, 0).contiguous(), bd, strides=[2, 1], padding=[1, 1])
+    torch.testing.assert_close(y, ref, **tol)
+    wc = rnd(32, 16, 3, 3, scale=0.1).contiguous(memory_format=cl)
+    ref = net._conv(x, wc, b, strides=[2, 2], groups=1, **kw)
+    torch.testing.assert_close(net._fvm_conv(x, wc, b, strides=[2, 2], padding=[1, 1]), ref, **tol)

@@ -17,6 +17,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
+from fastforks._optimize import conv_ops
 from fastforks.kernels import ocr_levels
 from fastforks.shared.liveness import release_after
 
@@ -73,6 +74,7 @@ def _conv(x, w, bias=None, *, strides, paddings, dilations, groups, padding_algo
 
 _OPS["depthwise_conv2d"] = _conv
 _CONV_OPS = ("conv2d", "depthwise_conv2d")
+_CL = torch.channels_last
 
 
 def _nhwc(x: torch.Tensor) -> bool:
@@ -117,6 +119,35 @@ def _pointwise_act(x, w, bias, residual=None, *, act):
     if residual is not None and not (residual.is_contiguous() and residual.shape == (b, y.shape[1], h, wd)):
         return (y.view(b, -1, h, wd) + bias.reshape(1, -1, 1, 1)) + residual
     return ocr_levels.bias_act(y, bias, act, residual).view(b, -1, h, wd)
+
+
+_FVM_ACTS = {"none": 0, "relu": 1, "gelu": 5}  # fixed: fvm_conv's epilogue codes
+
+
+@_op("fvm_pointwise")
+def _fvm_pointwise(x, w, bias, residual=None, *, act):
+    """`pointwise_act` as one fvm_conv kernel, bias and activation (or residual add) in its epilogue.
+
+    One-pixel maps (the squeeze-excitation convolutions) and broadcast residuals stay on `pointwise_act`.
+    """
+    shape = (x.shape[0], w.shape[0], *x.shape[2:])
+    if not _nhwc(x) or (residual is not None and (residual.shape != shape or not _nhwc(residual))):
+        return _pointwise_act(x, w, bias, residual, act=act)
+    if act == "residual":
+        return conv_ops.conv_fused(x, w, bias.reshape(-1), residual, (0, 0), (1, 1), 0)
+    return conv_ops.conv_fused(x, w, bias.reshape(-1), None, (0, 0), (1, 1), _FVM_ACTS[act])
+
+
+@_op("fvm_conv")
+def _fvm_conv(x, w, bias=None, *, strides, padding):
+    """A k x k convolution (one group) on fvm_conv, channels-last."""
+    return conv_ops.conv_fused(x, w, None if bias is None else bias.reshape(-1), None, padding, strides, 0)
+
+
+@_op("fvm_depthwise")
+def _fvm_depthwise(x, w_rsc, bias=None, *, strides, padding):
+    """A depthwise convolution on fvm_conv (fp32 accumulation), weight `[R, S, C]`, channels-last."""
+    return conv_ops.dwconv(x, w_rsc, None if bias is None else bias.reshape(-1), strides, padding, 0)
 
 
 @_op("depthwise9")
@@ -422,6 +453,46 @@ class Program(nn.Module):
             if t.dim() == 4 and t.shape[2:] != (1, 1):  # noqa: PLR2004 - the convolution weights
                 setattr(self, name, t.contiguous(memory_format=torch.channels_last))
         self.memory_format = torch.channels_last
+
+    def fvm_convs(self) -> int:
+        """Run the convolutions of a float16 CUDA channels-last program on fvm_conv; returns how many moved.
+
+        Run after `channels_last` and `pointwise_epilogues`: biased 1x1 (`pointwise_act`) with the activation or
+        residual in the kernel's epilogue, depthwise (fp32 accumulation; cuDNN's grouped direct kernel took 2.9 of
+        PP-OCRv6-medium's 20 ms per recogniser batch on its stride-(2, 1) layers) and k x k convolutions with
+        channels and filters in multiples of 8. PP-OCRv6-medium's recogniser at 1080x1920 runs 82.7 -> 57.8 ms on an
+        RTX 5060 Ti (results/kgap_trt/ocr_v6).
+        """
+        uses: dict[int, int] = {}
+        for _, ins, _, _ in self.steps:
+            for i in ins:
+                uses[i] = uses.get(i, 0) + 1
+        steps, n = [], 0
+        for name, ins, attrs, outs in self.steps:
+            conv = name in _CONV_OPS or name == "pointwise_act"
+            w = getattr(self, self.bufs[ins[1]]) if conv and ins[1] in self.bufs else None
+            if w is None or w.dtype != torch.float16 or not w.is_cuda or self.memory_format != _CL:
+                steps.append((name, ins, attrs, outs))
+                continue
+            k, c = w.shape[:2]
+            if name == "pointwise_act" and k % 8 == 0 and c % 8 == 0 and attrs["act"] in {*_FVM_ACTS, "residual"}:
+                name = "fvm_pointwise"  # noqa: PLW2901 - the same weight (1x1: contiguous is channels-last)
+                n += 1
+            elif (
+                name in _CONV_OPS
+                and attrs["padding_algorithm"] == "EXPLICIT"
+                and list(attrs["dilations"]) == [1, 1]
+                and k % 8 == 0
+                and ((attrs["groups"] == 1 and c % 8 == 0) or (attrs["groups"] == k and c == 1 and uses[ins[1]] == 1))
+            ):
+                if attrs["groups"] == k:
+                    setattr(self, self.bufs[ins[1]], w[:, 0].permute(1, 2, 0).contiguous())
+                name = "fvm_depthwise" if attrs["groups"] == k else "fvm_conv"  # noqa: PLW2901
+                attrs = {"strides": list(attrs["strides"]), "padding": list(_pad(attrs["paddings"]))}  # noqa: PLW2901
+                n += 1
+            steps.append((name, ins, attrs, outs))
+        self.steps = steps
+        return n
 
     memory_format = torch.contiguous_format
 

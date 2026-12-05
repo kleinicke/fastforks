@@ -16,9 +16,11 @@ from fastforks.ocr import _runner as R
 from fastforks.ocr._api import text_page
 
 warnings.filterwarnings("ignore")
-if os.environ.get("OLD_MODEL"):  # the "before" runner: a saved copy of model.py in place of the package's
-    name = "fastforks.ocr.models.ppocrv5.model"
-    spec = importlib.util.spec_from_file_location(name, os.environ["OLD_MODEL"])
+# the "before" runner: saved copies of modules in place of the package's (OLD_MODS="module=path,..." in import order)
+olds = [f"fastforks.ocr.models.ppocrv5.model={os.environ['OLD_MODEL']}"] if os.environ.get("OLD_MODEL") else []
+for item in olds + [i for i in os.environ.get("OLD_MODS", "").split(",") if i]:
+    name, path = item.split("=")
+    spec = importlib.util.spec_from_file_location(name, path)
     mod = importlib.util.module_from_spec(spec)
     sys.modules[name] = mod
     spec.loader.exec_module(mod)
