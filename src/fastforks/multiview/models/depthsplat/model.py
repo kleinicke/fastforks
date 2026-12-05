@@ -48,7 +48,7 @@ from fastforks.shared.depth_anything_v2 import use_fast_vit
 from .harmonics import degree2
 from .net.dpt_head import DPTHead
 from .net.matching import projected_grid, projected_rays, reference_cost_volume
-from .net.mv_transformer import TransformerLayer, window_attention_weights
+from .net.mv_transformer import TransformerLayer
 from .net.mv_unimatch import MultiViewUniMatch
 from .params import C0, NEAR, NEIGHBOURS, RAW_DIM, SH, SH_DEGREE, Params, network_size
 
@@ -58,7 +58,6 @@ if TYPE_CHECKING:
     from fastforks.multiview._runner import Context
 
 _PORTABLE_WARP_BYTES = 128 * 1024**2  # upper target for one warped-feature tensor across a depth slice
-_WINDOW_SCORE_BYTES = 128 * 1024**2  # largest temporary FP32 softmax band, also the dispatch cutoff
 
 
 class Net(nn.Module):
@@ -409,35 +408,39 @@ def _fused_cost_volume(
     return out
 
 
-def _compact_window_weights(
-    scores: torch.Tensor, mask: torch.Tensor | None, batch: int, neighbors: int
+def _window_attention(  # noqa: PLR0913 - `single_head_split_window_attention`'s arguments
+    _layer: TransformerLayer,
+    q: torch.Tensor,
+    k: torch.Tensor,
+    v: torch.Tensor,
+    *,
+    num_splits: int,
+    with_shift: bool,
+    h: int,
+    w: int,
+    attn_mask: torch.Tensor | None,
 ) -> torch.Tensor:
-    """Reuse owned half scores while keeping FP32 softmax and the original repeated mask order."""
-    if mask is not None:
-        windows, q, k = mask.shape
-        scores.view(batch, windows, q, neighbors, k).add_(mask[None, :, :, None, :])
-    keys = scores.shape[-1]
-    rows = max(1, _WINDOW_SCORE_BYTES // (keys * 4))
-    for part in scores.view(-1, keys).split(rows):
-        # The next matmul under autocast consumes half weights in the original path as well.
-        part.copy_(torch.softmax(part, dim=-1, dtype=torch.float32))
-    return scores
+    """`single_head_split_window_attention` as one fused attention over all windows (no score tensor).
 
-
-def _kernel_window_weights(
-    _layer: TransformerLayer, scores: torch.Tensor, mask: torch.Tensor | None, batch: int, neighbors: int
-) -> torch.Tensor:
-    if (
-        scores.is_cuda
-        and scores.dtype == torch.float16
-        and scores.is_contiguous()
-        and scores.numel() * scores.element_size() > _WINDOW_SCORE_BYTES
-        and torch.is_autocast_enabled("cuda")
-        and torch.get_autocast_dtype("cuda") == torch.float16
-        and not torch.is_grad_enabled()
-    ):
-        return _compact_window_weights(scores, mask, batch, neighbors)
-    return window_attention_weights(scores, mask, batch, neighbors)
+    The windows are the heads; the keys keep upstream's order (pixel-major, then neighbour) and the shift mask its
+    order (repeated per neighbour as upstream's `repeat`, not per key).
+    """
+    b, _, c = q.shape
+    m = k.shape[1] if k.dim() == 4 else 1  # noqa: PLR2004 - [B, N-1, L, C] cross-view keys
+    s, hs, ws = num_splits, h // num_splits, w // num_splits
+    q, k, v = q.view(b, h, w, c), k.view(b, m, h, w, c), v.view(b, m, h, w, c)
+    if with_shift:
+        q = torch.roll(q, (-(hs // 2), -(ws // 2)), (1, 2))
+        k = torch.roll(k, (-(hs // 2), -(ws // 2)), (2, 3))
+        v = torch.roll(v, (-(hs // 2), -(ws // 2)), (2, 3))
+    q = q.view(b, s, hs, s, ws, c).permute(0, 1, 3, 2, 4, 5).reshape(b, s * s, hs * ws, c)
+    k, v = (t.view(b, m, s, hs, s, ws, c).permute(0, 2, 4, 3, 5, 1, 6).reshape(b, s * s, -1, c) for t in (k, v))
+    mask = attn_mask.to(q.dtype).repeat(1, 1, m) if with_shift and attn_mask is not None else None
+    out = F.scaled_dot_product_attention(q, k, v, attn_mask=mask)  # scale 1 / sqrt(C) as upstream
+    out = out.view(b, s, s, hs, ws, c).permute(0, 1, 3, 2, 4, 5).reshape(b, h, w, c)
+    if with_shift:
+        out = torch.roll(out, (hs // 2, ws // 2), (1, 2))
+    return out.view(b, -1, c)
 
 
 class Kernels(_Base):
@@ -454,7 +457,7 @@ class Kernels(_Base):
         use_fast_vit(self.net.depth_predictor.pretrained)
         for layer in self.net.depth_predictor.transformer.modules():
             if isinstance(layer, TransformerLayer):
-                override(layer, _kernel_window_weights, "window_weights")
+                override(layer, _window_attention, "window_attention")
         if _hacc_convs(self.net) == 0:
             msg = "DepthSplat kernels: no conv routed through cudnn_hacc"
             raise RuntimeError(msg)

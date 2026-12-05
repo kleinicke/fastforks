@@ -15,6 +15,10 @@ from fastforks._core.errors import WeightsError
 from fastforks.multiview._gaussians import pop_gaussians
 from fastforks.multiview.models.depthsplat import model
 from fastforks.multiview.models.depthsplat.net.matching import reference_cost_volume
+from fastforks.multiview.models.depthsplat.net.mv_transformer import (
+    generate_shift_window_attn_mask,
+    single_head_split_window_attention,
+)
 
 
 def _rotations(n: int, seed: int = 0) -> torch.Tensor:
@@ -177,24 +181,20 @@ def test_chunked_plane_sweep(monkeypatch: pytest.MonkeyPatch) -> None:
     torch.testing.assert_close(got, want, rtol=0, atol=1e-6)
 
 
-@pytest.mark.parametrize("neighbors", [1, 2, 3])
+@pytest.mark.parametrize("neighbors", [0, 1, 2])
 @pytest.mark.parametrize("shifted", [False, True])
-def test_compact_window_scores_keep_mask_order_and_fp32_softmax(
-    monkeypatch: pytest.MonkeyPatch, neighbors: int, *, shifted: bool
-) -> None:
-    """A final partial band still rounds the same full-row probabilities into the owned half score tensor."""
+def test_fused_window_attention_matches_split_windows(neighbors: int, *, shifted: bool) -> None:
+    """Window order, key order (pixel, then neighbour) and the per-neighbour repeated shift mask; 0: [B, L, C] keys."""
     rng = torch.Generator().manual_seed(12)
-    batch, windows, rows, keys = 2, 4, 7, 5
-    scores = torch.randn(batch * windows, rows, keys * neighbors, generator=rng, dtype=torch.float16)
-    mask = torch.randn(windows, rows, keys, generator=rng) if shifted else None
-    original = scores.clone()
-    if mask is not None:
-        original.add_(mask.repeat(batch, 1, neighbors))
-    expected = torch.softmax(original, dim=-1, dtype=torch.float32).half()
-    monkeypatch.setattr(model, "_WINDOW_SCORE_BYTES", 3 * keys * neighbors * 4)
-    compact = model._compact_window_weights(scores, mask, batch, neighbors)
-    assert compact is scores
-    torch.testing.assert_close(compact, expected, atol=0, rtol=0)
+    b, h, w, c, splits = 2, 8, 12, 16, 2
+    q = torch.randn(b, h * w, c, generator=rng)
+    kv = (b, neighbors, h * w, c) if neighbors else (b, h * w, c)
+    k, v = torch.randn(kv, generator=rng), torch.randn(kv, generator=rng)
+    mask = generate_shift_window_attn_mask((h, w), h // splits, w // splits, h // 4, w // 4, torch.device("cpu"))
+    args = {"num_splits": splits, "with_shift": shifted, "h": h, "w": w, "attn_mask": mask}
+    want = single_head_split_window_attention(q, k, v, **args)
+    got = model._window_attention(None, q, k, v, **args)  # ty: ignore[invalid-argument-type]
+    torch.testing.assert_close(got, want, rtol=1e-5, atol=1e-5)
 
 
 def _arrays(result: object) -> dict[str, torch.Tensor]:
