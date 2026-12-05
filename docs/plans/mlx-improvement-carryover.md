@@ -141,6 +141,6 @@ Metal conv implementation, not the port; they stay MPS-routed (`apple_mlx.json` 
   - raft-stereo (fp16): 20-55 ms on a new or revisited size is MLX buffer re-allocation; a 6000 MB cache limit helps
     but keeps about 2.2 instead of 1.5 GB.
   - big-lama: padded sides / 8 that are powers of two, or sides above 2048 px, still build MLX FFT pipelines.
-  - Torch still imported on MLX: sam3, matanyone, nnfoundation, nninteractive, totalsegmentator. The
-    splat families (mvsplat, depthsplat, resplat, anysplat), triposr and mapanything no longer do (2026-12-05).
+  - Torch still imported on MLX: sam3, nnfoundation, nninteractive, totalsegmentator. The
+    splat families (mvsplat, depthsplat, resplat, anysplat), triposr, mapanything and matanyone no longer do (2026-12-05).
   - CUDA was not run for any of the run's changes.

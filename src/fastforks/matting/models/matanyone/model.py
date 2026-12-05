@@ -20,8 +20,7 @@ from __future__ import annotations
 import contextlib
 import itertools
 import math
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, ClassVar, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import torch
 import torch.nn.functional as F
@@ -44,28 +43,12 @@ from .net.model.big_modules import MaskDecoder
 from .net.model.matanyone import MatAnyone
 from .net.model.modules import MaskUpsampleBlock, SensoryUpdater_fullscale, _recurrent_update
 from .net.model.transformer.positional_encoding import PositionalEncoding
+from .params import Params
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
     from fastforks.matting._runner import Context
-
-
-@dataclass(frozen=True)
-class Params:
-    """Card `[options]` (`process_video` arguments).
-
-    Attributes:
-        warmup: Copies of frame 0 run first (`n_warmup`).
-        dilate: Mask dilation kernel side in pixels (`r_dilate`).
-        erode: Mask erosion kernel side in pixels after the dilation (`r_erode`).
-        cuda_graphs: Replay repeated one-image CUDA kernels forwards.
-    """
-
-    warmup: int
-    dilate: int
-    erode: int
-    cuda_graphs: bool
 
 
 _PE3 = {"add_pe_to_qkv": [True, True, False]}
@@ -680,71 +663,7 @@ def _mlx_runner() -> type[Runner]:
     return Mlx
 
 
-class _MlxPortable(Runner):
-    """Apple MLX: the network, the memory bank and `process_video`'s loop in MLX operations (`mlx_net`), no PyTorch."""
-
-    Params = Params
-    mask = "required"
-    video = True
-    dtypes = ("float32", "float16")
-    module = Runner.module  # the MLX network is not exportable
-    CACHE_MB: ClassVar[dict[str, int]] = {}  # the buffer cache this mode asks for, by variant ('*': all)
-
-    def __init__(self, ctx: Context) -> None:
-        """The MLX network from the conversion cache (the first load converts the checkpoint's weights)."""
-        super().__init__(ctx)
-        from fastforks.shared import mlx_port  # noqa: PLC0415 - imports mlx
-
-        from . import mlx_net  # noqa: PLC0415 - imports mlx
-
-        path = ctx.weights()[0]
-        self.mlx = mlx_port.recorded(
-            ctx,
-            mlx_net.LAYOUT,
-            lambda sd: mlx_net.MlxMatAnyone(sd, ctx.dtype),
-            real=ctx.state_dict,
-            skeleton=lambda: mlx_port.header_skeleton(path),
-            sources=mlx_net.SOURCES,
-        )
-        if mb := self.CACHE_MB.get(ctx.variant.id, self.CACHE_MB.get("*", 0)):  # held while this runner lives
-            from fastforks._core.mlx import request_cache  # noqa: PLC0415 - MLX only
-
-            request_cache(self, mb)
-
-    def _alphas(self, frames: Callable[[int], torch.Tensor], n: int, mask: torch.Tensor) -> Iterator[Any]:
-        """The matte `[H, W]` (MLX, evaluated) of each of `n` frames; `frames(t)` is `[1, 3, H, W]` RGB in `[0, 1]`."""
-        from fastforks._core.mlx import to_mx  # noqa: PLC0415 - imports mlx
-
-        p = self.ctx.params
-        return self.mlx.alphas(
-            lambda t: to_mx(frames(t).float()).transpose(0, 2, 3, 1),
-            n,
-            to_mx(mask.float()),
-            warmup=p.warmup,
-            dilate=p.dilate,
-            erode=p.erode,
-        )
-
-    def __call__(self, image: torch.Tensor, trimap: torch.Tensor | None) -> dict[str, torch.Tensor]:
-        """Alpha `[B, H, W]` of each image as a one-frame video, `trimap` = the mask `[B, 1, H, W]`."""
-        from fastforks._core.mlx import mx, to_torch  # noqa: PLC0415 - imports mlx
-
-        assert trimap is not None  # noqa: S101 - mask = "required": the core passes it
-        out = [next(iter(self._alphas(lambda _t, x=x: x[None], 1, m[0]))) for x, m in zip(image, trimap, strict=True)]
-        return {"alpha": to_torch(mx.stack(out))}
-
-    def track(
-        self, frames: Callable[[int], torch.Tensor], n_frames: int, size: tuple[int, int], mask: torch.Tensor
-    ) -> dict[str, torch.Tensor]:
-        """Alpha `[T, H, W]` float32 on the CPU, each frame copied as it is done."""
-        from fastforks._core.mlx import to_torch  # noqa: PLC0415 - imports mlx
-
-        out = torch.empty((n_frames, *size), dtype=torch.float32)
-        for t, alpha in enumerate(self._alphas(frames, n_frames, mask)):
-            out[t] = to_torch(alpha)
-        return {"alpha": out}
-
-
-RUNNERS = {"portable": Portable, "kernels": Kernels, "portable_mlx": _MlxPortable}
+# MLX: `mlx.RUNNERS` (torch-free)
+RUNNERS = {"portable": Portable, "kernels": Kernels}
 # FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
 GRAPH_RUNNERS = {"portable_mlx": _mlx_runner()}

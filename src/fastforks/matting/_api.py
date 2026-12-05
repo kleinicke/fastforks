@@ -160,12 +160,14 @@ class MattingModel(core.Model):
             raise InputError(msg)
         with self._session(), deferred_ranges():  # one range check for all frames, not one sync per frame
             out = self._runner.track(frame, n, size, m[0, 0])
-        return self._move_result(VideoMattingResult(out["alpha"], self.variant.ref, self.backend, self.options))
+        result = VideoMattingResult(out["alpha"], self.variant.ref, self.backend, self.options)
+        # an array runner's NumPy alpha in the chosen container, as a call's result (`fastforks.set_outputs`)
+        return self._finish(result, arrays.get_outputs()) if self._arrays else self._move_result(result)
 
     def _frame(self, video: Sequence[ImageLike] | np.ndarray | torch.Tensor, t: int) -> torch.Tensor:
         """Frame `t` as a checked `[1, 3, H, W]` batch on the device."""
         v = video[t]
-        if isinstance(v, torch.Tensor):  # a host frame: pinned and async, not a copy that waits for the queued frames
+        if self._device is not arrays.HOST and arrays.is_tensor(v):  # pinned and async: no wait for queued frames
             v = to_device(v, self._device)
         x = to_rgb_batch(cast("ImageLike", v), self._device)
         if x.shape[0] != 1:
@@ -211,7 +213,8 @@ class MattingModel(core.Model):
         and the border as background (0); the mask is its nonzero part.
         """
         (image,) = super().example_inputs(height, width, batch=batch)[:1]
-        guide = _synthetic_guide(self._runner, *image.shape[-2:], self._device)
+        device = torch.device("cpu") if self._device is arrays.HOST else self._device  # as the image's
+        guide = _synthetic_guide(self._runner, *image.shape[-2:], device)
         if guide is None:
             return (image,)
         return image, guide.expand(image.shape[0], -1, -1, -1).contiguous()

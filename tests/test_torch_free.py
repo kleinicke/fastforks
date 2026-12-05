@@ -215,7 +215,7 @@ TORCH_FREE: dict[str, tuple[str, ...]] = {
         "dinov2-s-linear-ade20k@1",
     ),
     "edges": ("anyline@1", "mlsd@1", "hed@1", "lineart@1", "lineart-anime@1", "pidinet@1", "teed@1"),
-    "matting": ("u2net@1", "isnet@1", "ben2@1", "birefnet@1", "inspyrenet@1", "vitmatte-s@1"),
+    "matting": ("u2net@1", "isnet@1", "ben2@1", "birefnet@1", "inspyrenet@1", "vitmatte-s@1", "matanyone@1"),
     "promptable_segmentation": (
         "clipseg@1",
         "insid3-vitl16@1",
@@ -457,6 +457,10 @@ def read(k):
     return v[int(i)] if i and v is not None else v if v is not None else extras.get(k)
 got = {k: read(k) for k in spec["keys"]}
 got = {k: np.asarray(v) for k, v in got.items() if v is not None}
+if "video_alpha" in spec["keys"]:  # video matting: `video` on the golden's clip, from the first-frame mask
+    fastforks.set_outputs("numpy")
+    with np.load(spec["inputs"]) as z:
+        got["video_alpha"] = m.video(z["clip"], mask=guide["mask"]).alpha
 assert all(isinstance(v, np.ndarray) for v in got.values()), {k: type(v) for k, v in got.items()}
 np.savez(spec["outputs"], **got)
 done()
@@ -523,7 +527,7 @@ def _compared(task: str, maps: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
 def test_mlx_without_torch(ref, tmp_path):
     import torch  # noqa: PLC0415 - the parent compares in torch, the child never imports it
 
-    from synth import prompt_kwargs, prompts  # noqa: PLC0415
+    from synth import clip, prompt_kwargs, prompts  # noqa: PLC0415
     from test_golden import API, TASK, _check, concepts, golden, options, outputs  # noqa: PLC0415
 
     if importlib.util.find_spec("mlx") is None:
@@ -557,7 +561,10 @@ def test_mlx_without_torch(ref, tmp_path):
                 guide["kw_reference_masks"] = want["reference_mask"] > 0.5
             if task == "pose" and m.needs_boxes:  # the golden's person boxes
                 guide["kw_boxes"] = np.asarray(want["boxes"], np.float32)
-            np.savez(tmp_path / "in.npz", **{f"arg{i}": a for i, a in enumerate(_inputs(task, want, m))}, **guide)
+            video = {"clip": np.stack(clip())} if "video_alpha" in compare else {}  # video matting goldens
+            np.savez(
+                tmp_path / "in.npz", **{f"arg{i}": a for i, a in enumerate(_inputs(task, want, m))}, **guide, **video
+            )
             spec: dict[str, Any] = {
                 "task": task,
                 "ref": ref,

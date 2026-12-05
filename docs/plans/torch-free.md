@@ -188,7 +188,7 @@ CLIP, SigLIP 2 and Perception Encoder: `libnet/features_mlx.MlxPortable` is the 
 
 ## Done 2026-12-01: matching (LoFTR, XFeat, DeDoDe, LoMa, RoMa v1/v2, FlexGlue) and matting
 
-Matting runs torch-free for every ref but MatAnyone (video: stays on torch by decision). Matching: `loftr`, `xfeat`,
+Matting runs torch-free for every ref but MatAnyone (video; ported 2026-12-05, below). Matching: `loftr`, `xfeat`,
 `dedode`, `loma`, `romav1`, `romav2` and `aliked-flexglue` have array runners (`<family>/mlx.py`, `params.py`
 torch-free, `model.py` keeps the torch runners). FlexGlue joins ALIKED (`shared/aliked/mlx.py`, now reading through
 `mlx_port.tensor`; the package exports `ALIKED` lazily) and the glue in one `mlx_port.recorded` build.
@@ -210,8 +210,6 @@ person batching), the API takes and returns arrays, and `rtmpose` is the pilot (
 - Volume (nnfoundation, nninteractive, totalsegmentator): the task API, resampling, nnU-Net sliding-window engine and
   post-processing (~3,000 lines) are torch and the results are torch tensors. A torch-free path would save ~0.9 s on
   calls that take seconds to minutes: skipped as poor value (2026-12-01).
-- MatAnyone: the still `__call__` is small, but `video` hands a `frames(t)` callable and the memory manager (upstream
-  torch code) through the whole API layer: same design question as tracking (2026-12-01).
 - First converting load: imports torch once (the converters and checkpoint readers use torch tensors). Only a machine
   without torch installed would gain from porting it; the cached warm path is already torch-free.
 - Tracking: `TrackingResult`, the `frames(t)` callable and the queries are torch tensors through the whole API layer
@@ -239,6 +237,8 @@ AnySplat followed (2026-12-05; `params.py`, `mlx.py` on `UnposedRunner`, which t
 TripoSR followed (2026-12-05; `params.py`, `mlx.py`): the antialiased resize is `mlx_resize.antialias_bilinear`, and `stereo/geometry/mesh_mlx.py` is `marching_cubes` for an MLX field (cube cases in a Metal kernel, edge numbering with MLX's GPU sort, faces and interpolation in NumPy; vertices and faces bit for bit, about twice as fast as torch's CPU one on a 256^3 field: 41-42 -> 22 ms; GPU scatter has no int64, hence NumPy after the sort). `Mesh` holds NumPy fields under NumPy outputs (`smooth` / `remove_islands` go through torch). Process start to first NumPy result 2.44-2.45 -> 1.82-1.83 s (float16) and 2.90-2.91 -> 2.27 s (float32); warm 1.47 -> 1.45-1.46 s and 1.86-1.87 -> 1.83-1.85 s, peak +3 MiB; outputs bit for bit. No `triposr@1` golden on this Mac.
 
 MapAnything followed (2026-12-05; `params.py`, `mlx.py` on `UnposedRunner`; `mlx_net` already had no torch): the host steps are the shared resizes plus a NumPy nearest resize of the mask with torch's pixel choice. All outputs bit for bit (float16 and float32; 4 views of 120x160, 2 at the network size 392x518, 3 of 480x640, 1 of 301x203); warm time and MLX peak unchanged. Process start to first NumPy result on the golden input 4.6-5.0 -> 3.4 s (float16, files cached; 7.1 -> 6.2 s when they are read again) and 10.4-10.9 -> 8.5-9.8 s (float32, mostly reading the weights).
+
+MatAnyone followed (2026-12-05; `params.py`, `mlx.py`; the hand-written `mlx_net` already held the memory bank and the loop, so the 2026-12-01 reason to leave it no longer applied): the `frames(t)` callable hands the array runner NumPy frames, and `video` returns its NumPy alpha in the chosen container (torch tensors by default, as before; `matting/_api.py`). `example_inputs` of an array runner with a trimap or mask (also ViTMatte) makes the guide on the CPU instead of failing. Alpha bit for bit (float16 and float32; the golden clip and image and a 12-frame 432x768 clip); warm time and MLX peak unchanged. Process start to the first NumPy result: 1.05-1.08 -> 0.47 s (golden clip, 6 frames of 100x150), 0.99 -> 0.40 s (one image), 2.31 -> 1.75 s float16 and 2.66 -> 2.07 s float32 (12 frames of 432x768).
 
 ## Status 2026-12-01: what is left
 
