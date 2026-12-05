@@ -9,7 +9,7 @@ import torch
 from fastforks._core import registry
 from fastforks.ocr import _crop, _db, _runner
 from fastforks.ocr._api import text_page
-from fastforks.ocr.models.ppocrv5.model import fold_affine, fold_head_bn, fvm_rep_layers
+from fastforks.ocr.models.ppocrv5.model import fold_affine, fold_head_bn, fvm_conv_bns, fvm_rep_layers
 from fastforks.ocr.models.ppocrv5.net import Detector, Recognizer, heads
 from fastforks.ocr.models.ppocrv5.net.heads import DBHead
 from fastforks.ocr.models.ppocrv5.net.layers import LearnableAffineBlock, up
@@ -154,6 +154,31 @@ def test_fvm_rep_layers_keep_the_output(kind: str) -> None:
         got = net(x)
     assert not any(type(m).__name__ == "_RepLayer" for m in net.modules())
     torch.testing.assert_close(got.float(), want.float(), rtol=2e-2, atol=2e-2)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("kind", ["det", "rec"])
+def test_fvm_conv_bns_keep_the_output(kind: str) -> None:
+    """The server networks with their ConvBN layers (and HGNet blocks) on fvm_conv: the float16 PyTorch output."""
+    if not torch.cuda.is_available():
+        pytest.skip("no CUDA")
+    torch.manual_seed(0)
+    net = (Detector(server=True) if kind == "det" else Recognizer(server=True, classes=11)).eval()
+    with torch.no_grad():
+        for m in net.modules():
+            if isinstance(m, torch.nn.BatchNorm2d):
+                m.running_mean.uniform_(-0.2, 0.2)
+                m.running_var.uniform_(0.5, 2.0)
+                m.weight.uniform_(0.5, 1.5)
+                m.bias.uniform_(-0.2, 0.2)
+        net = net.cuda().half().to(memory_format=torch.channels_last)
+        x = (torch.randn(2, 3, 48, 136) if kind == "rec" else torch.randn(1, 3, 96, 160)).cuda().half()
+        want = net(x)
+        n = fvm_conv_bns(net)
+        got = net(x)
+    assert n > 0
+    assert any(type(m).__name__ == "_FvmHGBlock" for m in net.modules())
+    torch.testing.assert_close(got.float(), want.float(), rtol=3e-2, atol=3e-2)
 
 
 def test_fold_head_bn_keeps_the_output() -> None:

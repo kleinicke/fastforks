@@ -30,3 +30,34 @@ Remaining recogniser time (profile, after): dwconv 6.9 ms, conv_fused ~7.5, affi
 softmax 1.4. Next candidates: act-then-affine epilogue (removes the affine_act passes, new-binary candidate), CTC argmax
 without the softmax. The table_i TRT row (2.68 ms) is the detector engine only, not the OCR pipeline
 (`../ocr_trt_gap_2026-12-04.md`), so after/trt is not like-for-like.
+
+# ppocrv5-server kernels: HGNetV2 ConvBN layers + HG blocks on fvm_conv (2026-12-05)
+
+- Same GPU / protocol / input as above. Before: commit afae5cf0c (`old/model_afae5cf0c.py` = `git show afae5cf0c:src/fastforks/ocr/models/ppocrv5/model.py`).
+- Command: `XENV=OLD_MODEL OLD_MODEL=$PWD/old/model_afae5cf0c.py bash env.sh sabbefore results/kgap_trt/ocr_v5rec/ab.py ppocrv5-server@1`
+  and `bash env.sh sabafter results/kgap_trt/ocr_v5rec/ab.py ppocrv5-server@1`. Raw: `ab_server_2026-12-05.jsonl`;
+  accuracy `acc.py` -> `acc_server_2026-12-05.log`; profiles `prof_v5s_0.log` (before), `prof_v5s_1.log` (ConvBN only), `prof_v5s_2.log` (after).
+
+| | before | after |
+|---|---|---|
+| full call (ms) | 182.91 | 125.70 |
+| detector (ms) | 48.99 | 45.67 |
+| recogniser, 22 lines in 4 batches (ms) | 117.27 | 63.15 |
+| peak over resident (MiB) | 382 | 375 |
+| resident (MiB) | 121 | 121 |
+| first call (s) | 0.697 | 0.324 |
+| load (s) | 0.562 | 0.544 |
+| texts md5 | aca7407014 | aca7407014 (identical) |
+
+Change: each fp16 `ConvBN` with C, K % 8 == 0 (164 layers, det + rec) runs as one fvm_conv kernel with the BatchNorm
+folded into weight / bias (fp32 fold) and ReLU / SiLU in the epilogue; depthwise ones on `dwconv` (fp32 accumulation).
+Before: cuDNN conv + `affine_act8` (BN) + clamp (ReLU) per layer; the recogniser's stride-(2,1)/(1,2) depthwise
+downsample convs alone took 30 ms in cuDNN's grouped direct kernel. `_HGBlock` concatenations removed: each layer writes
+into its channel slice of one buffer (`conv_fused_into`, the next layer reads the slice in place); cat 11.5 -> 6.2 ms of
+copies (x and the light layers' outputs). Rec argmax vs fp32 portable 8/7672 (before 7/7654), texts == fp32 both.
+Goldens 4/4 (no record change). Pitfall found: folding with autograd on kept the old fp16 weights alive through
+`grad_fn` (+188 MiB resident); `_FvmConvBN.__init__` runs under `no_grad`.
+
+Remaining det (45.7 ms): cuDNN 9x9 LKPAN convs 11.0 ms (near the fp16 tensor peak for their FLOPs), nearest upsample
+5.7, cat 6.8, cuDNN padding 2.3, ConvTranspose dgrad 2.2, affine_act8 2.2 (IntraCL / head BN), clamp 1.9.
+Remaining rec (63 ms): fvm convs 37, dwconv 8.7, slice copies 6.2, identity adds 2.7, CTC fc GEMM (align1) 1.8, softmax 1.5.

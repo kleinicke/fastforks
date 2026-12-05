@@ -45,9 +45,9 @@ from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.shared.paddle_params import read, state_dict
 
 from .net import build
-from .net.backbones import _LCBlock, _RepLayer
+from .net.backbones import _HGBlock, _LCBlock, _LightConvBN, _RepLayer
 from .net.heads import _DBBranch
-from .net.layers import LearnableAffineBlock, freeze_affine
+from .net.layers import ConvBN, LearnableAffineBlock, freeze_affine
 from .params import Params
 
 if TYPE_CHECKING:
@@ -255,6 +255,100 @@ class _FvmRep(torch.nn.Module):
         return y if self.affine is None else conv_ops.affine_act(y, *self.affine, 0)
 
 
+_ACT_CODES = {torch.nn.Identity: 0, torch.nn.ReLU: 1, torch.nn.SiLU: 3}  # fixed: fvm_conv's epilogue codes
+
+
+class _FvmConvBN(torch.nn.Module):
+    """A float16 `ConvBN` on fvm_conv, channels-last: BatchNorm folded into the conv, bias + activation in its epilogue.
+
+    Depthwise convs run `dwconv` (float32 accumulation).
+    """
+
+    @torch.no_grad()
+    def __init__(self, layer: ConvBN) -> None:
+        super().__init__()
+        conv, bn = layer.conv, layer.bn
+        s = bn.weight.float() * torch.rsqrt(bn.running_var.float() + bn.eps)
+        self.bias = (bn.bias.float() - bn.running_mean.float() * s).half()
+        w = (conv.weight.float() * s[:, None, None, None]).half()
+        self.depthwise = conv.groups == conv.in_channels > 1
+        self.stride, self.padding = conv.stride, conv.padding
+        self.act = _ACT_CODES[type(layer.act)]
+        self.out_channels = conv.out_channels
+        self.weight = w[:, 0].permute(1, 2, 0).contiguous() if self.depthwise else w.contiguous(memory_format=_CL)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        if self.depthwise:
+            return conv_ops.dwconv(x, self.weight, self.bias, self.stride, self.padding, self.act)
+        return conv_ops.conv_fused(x, self.weight, self.bias, None, self.padding, self.stride, self.act)
+
+
+def _fvm_ready(layer: ConvBN) -> bool:
+    conv = layer.conv
+    c, k, g = conv.in_channels, conv.out_channels, conv.groups
+    return (
+        type(layer.act) in _ACT_CODES
+        and conv.bias is None
+        and conv.dilation == (1, 1)
+        and c % 8 == 0
+        and k % 8 == 0
+        and (g == 1 or g == c == k)
+    )
+
+
+class _FvmHGBlock(torch.nn.Module):
+    """A `_HGBlock` on `_FvmConvBN` layers without the concatenation: the same values, written in place.
+
+    Each layer writes its output into its channel slice of one channels-last buffer (`conv_fused_into`; a light
+    layer's output is copied there) and the next layer reads the slice in place.
+    """
+
+    def __init__(self, block: _HGBlock) -> None:
+        super().__init__()
+        self.layers, self.squeeze, self.excitation = block.layers, block.squeeze, block.excitation
+        self.identity = block.identity
+        self.mid = sum(_out_channels(m) for m in block.layers)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        n, c, h, w = x.shape
+        buf = torch.empty((n, c + self.mid, h, w), dtype=x.dtype, device=x.device, memory_format=_CL)
+        buf[:, :c].copy_(x)
+        y, o = x, c
+        for layer in self.layers:
+            k = _out_channels(layer)
+            out = buf[:, o : o + k]
+            if isinstance(layer, _FvmConvBN):
+                conv_ops.conv_fused_into(y, layer.weight, layer.bias, None, layer.padding, layer.stride, layer.act, out)
+            else:
+                out.copy_(layer(y))
+            y, o = out, o + k
+        y = self.excitation(self.squeeze(buf))
+        return y + x if self.identity else y
+
+
+def _out_channels(layer: torch.nn.Module) -> int:
+    return layer.conv2.out_channels if isinstance(layer, _LightConvBN) else layer.out_channels
+
+
+def fvm_conv_bns(net: torch.nn.Module) -> int:
+    """Swap each `ConvBN` of a float16 CUDA net that fvm_conv can run for `_FvmConvBN`, in place; return the count.
+
+    An `_HGBlock` whose convs all moved becomes an `_FvmHGBlock`.
+    """
+    n = 0
+    for parent in list(net.modules()):
+        for name, child in parent.named_children():
+            if isinstance(child, ConvBN) and _fvm_ready(child):
+                setattr(parent, name, _FvmConvBN(child))
+                n += 1
+    for parent in list(net.modules()):
+        for name, child in parent.named_children():
+            convs = [m for m in child.modules() if isinstance(m, (ConvBN, _FvmConvBN))]
+            if isinstance(child, _HGBlock) and all(isinstance(m, _FvmConvBN) for m in convs):
+                setattr(parent, name, _FvmHGBlock(child))
+    return n
+
+
 def fvm_rep_layers(net: torch.nn.Module) -> None:
     """Swap every (folded) `_RepLayer` of a float16 CUDA PP-LCNetV3 for `_FvmRep`, in place."""
     for block in net.modules():
@@ -266,7 +360,8 @@ def fvm_rep_layers(net: torch.nn.Module) -> None:
 class Kernels(Portable):
     """Run the convolution blocks with fused CUDA kernels; the mobile networks' affine blocks folded (`fold_affine`).
 
-    In float16 the mobile networks' rep layers run on fvm_conv (`_FvmRep`).
+    In float16 the mobile networks' rep layers run on fvm_conv (`_FvmRep`), the server networks' ConvBN layers and HGNet
+    blocks too (`_FvmConvBN`, `_FvmHGBlock`; 1080p page: 183 -> 126 ms).
     """
 
     module = Runner.module
@@ -275,6 +370,10 @@ class Kernels(Portable):
         """Prepare the convolution blocks for inference."""
         super().__init__(ctx)
         if ctx.params.server:
+            if self.dtype == torch.float16 and ctx.device.type == "cuda":
+                fvm_conv.load(ctx.device)
+                fvm_conv_bns(self.det)
+                fvm_conv_bns(self.rec)
             prepare_generic(self.det, ctx.device)
             prepare_generic(self.rec, ctx.device)
         else:
