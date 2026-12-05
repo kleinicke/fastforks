@@ -96,7 +96,9 @@ def initial_heat(
 def instance_norm_relu(
     x: torch.Tensor, gamma: torch.Tensor, beta: torch.Tensor, eps: float, *, inplace: bool = False
 ) -> torch.Tensor:
-    """`relu(instance_norm(x))` of a channels-last fp16 map `[N, C, H, W]` (C % 8 == 0, C <= 256), float32 statistics.
+    """`relu(instance_norm(x))` of a channels-last fp16 map `[N, C, H, W]`, float32 statistics.
+
+    C / 8 must divide 256 (C in 8, 16, 32, 64, 128, 256): the statistics pass gives each pixel row 256 / (C / 8) lanes.
 
     `gamma` / `beta` are contiguous float32 `[C]`. `inplace` overwrites `x` (only when the caller owns it).
     """
@@ -106,6 +108,7 @@ def instance_norm_relu(
         x.dtype != torch.float16
         or c % 8
         or c > 256  # noqa: PLR2004 - 256 threads, one uint4 of channels each
+        or 256 % (c // 8)  # 96 channels: 12 lanes, 4 threads past the last full row
         or gamma.shape != (c,)
         or beta.shape != (c,)
         or gamma.dtype != torch.float32
@@ -113,7 +116,7 @@ def instance_norm_relu(
         or not x.is_contiguous(memory_format=torch.channels_last)
         or x.data_ptr() % 16
     ):
-        msg = "Expected a channels-last fp16 map with C % 8 == 0, C <= 256 and float32 gamma / beta [C]"
+        msg = "Expected a channels-last fp16 map with C in 8, 16, ..., 256 and float32 gamma / beta [C]"
         raise ValueError(msg)
     out = x if inplace else torch.empty_like(x)
     if not x.numel():

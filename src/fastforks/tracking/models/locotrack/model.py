@@ -343,7 +343,8 @@ def _norm_relu(norm: torch.nn.InstanceNorm2d, x: torch.Tensor, *, inplace: bool 
 
     `F.instance_norm` copies a channels-last map to NCHW and back (516 copies, 12.9 ms of 72 ms at 480 x 854).
     """
-    if x.dtype == torch.float16 and x.shape[1] % 8 == 0 and x.shape[1] <= 256:  # noqa: PLR2004
+    c = x.shape[1]
+    if x.dtype == torch.float16 and c % 8 == 0 and c <= 256 and 256 % (c // 8) == 0:  # noqa: PLR2004
         return instance_norm_relu(
             x, cast("torch.Tensor", norm.weight), cast("torch.Tensor", norm.bias), norm.eps, inplace=inplace
         )

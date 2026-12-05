@@ -164,3 +164,12 @@ def test_instance_norm_relu_matches_torch(n: int, c: int, hw: tuple[int, int]) -
     inplace = x.clone()
     assert instance_norm_relu(inplace, gamma, beta, 1e-5, inplace=True).data_ptr() == inplace.data_ptr()
     assert torch.equal(inplace, got)
+
+
+@pytest.mark.gpu
+def test_instance_norm_relu_rejects_uneven_lanes() -> None:
+    """96 channels: 12 lanes a pixel, 256 threads are not whole rows (the statistics pass wrote past shared memory)."""
+    x = torch.zeros(1, 96, 4, 4, device="cuda", dtype=torch.float16).contiguous(memory_format=torch.channels_last)
+    ones = torch.ones(96, device="cuda")
+    with pytest.raises(ValueError, match="C in 8"):
+        instance_norm_relu(x, ones, ones, 1e-5)

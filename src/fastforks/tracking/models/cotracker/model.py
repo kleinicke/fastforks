@@ -44,6 +44,7 @@ from fastforks._core.checkpoint import check_fits
 from fastforks._core.half import fp16_accumulate
 from fastforks._core.patch import override
 from fastforks.kernels import cotracker_corr
+from fastforks.kernels.locotrack_sample import instance_norm_relu
 from fastforks.shared import mlx_wrap
 from fastforks.tracking._mlx import port as mlx_port
 from fastforks.tracking._runner import Forward, Runner
@@ -59,7 +60,7 @@ if TYPE_CHECKING:
 
     from fastforks.tracking._runner import Context
 
-    from .net.blocks import AttnBlock
+    from .net.blocks import AttnBlock, BasicEncoder, ResidualBlock
     from .net.cotracker import CrossAttnBlock, EfficientUpdateFormer
 
 SIZE = (384, 512)  # fixed: upstream model_resolution (H, W), the predictor's interp_shape
@@ -485,6 +486,43 @@ def _updateformer(uf: EfficientUpdateFormer, in_pad: int) -> Callable[[torch.Ten
     return forward
 
 
+def _encoder(enc: BasicEncoder) -> Callable[[torch.Tensor], torch.Tensor]:
+    """`BasicEncoder.forward` on channels-last fp16 maps: each InstanceNorm + ReLU one kernel, in place.
+
+    Every convolution but the last feeds an InstanceNorm (no affine), which removes its bias: the biases are skipped.
+    """
+    ones = {c: torch.ones(c, device=enc.conv1.weight.device) for c in (64, 128, 256)}  # not 96: 256 % 12 != 0
+    zeros = {c: torch.zeros(c, device=enc.conv1.weight.device) for c in ones}
+
+    def conv(m: nn.Module, x: torch.Tensor) -> torch.Tensor:
+        m = cast("nn.Conv2d", m)
+        return F.conv2d(x, m.weight, None, m.stride, m.padding)
+
+    def norm_relu(x: torch.Tensor) -> torch.Tensor:
+        c = x.shape[1]
+        if c not in ones:
+            return _inorm(x).relu_()
+        return instance_norm_relu(x, ones[c], zeros[c], 1e-5, inplace=True)
+
+    def block(blk: nn.Module, x: torch.Tensor) -> torch.Tensor:
+        blk = cast("ResidualBlock", blk)
+        y = norm_relu(conv(blk.conv2, norm_relu(conv(blk.conv1, x))))
+        if blk.downsample is not None:
+            x = _inorm(conv(blk.downsample[0], x))
+        return y.add_(x).relu_()
+
+    def forward(x: torch.Tensor) -> torch.Tensor:
+        size = (x.shape[2] // enc.stride, x.shape[3] // enc.stride)
+        x = norm_relu(conv(enc.conv1, x))
+        outs = []
+        for layer in (enc.layer1, enc.layer2, enc.layer3, enc.layer4):
+            x = block(layer[1], block(layer[0], x))
+            outs.append(F.interpolate(x, size, mode="bilinear", align_corners=True))
+        return enc.conv3(norm_relu(conv(enc.conv2, torch.cat(outs, 1))))
+
+    return forward
+
+
 class Kernels(Portable):
     """The fp16 portable pass with the correlation MLP and the update transformer on fused-GEMM kernels."""
 
@@ -496,6 +534,7 @@ class Kernels(Portable):
         from fastforks._optimize.conv_ops import lin  # noqa: PLC0415 - loads the fvm_conv kernels
 
         core = self.core
+        core.net.fnet.forward = _encoder(core.net.fnet)  # ty: ignore[invalid-assignment]  # per-instance override
         core.in_pad = (-core.net.input_dim) % 8  # 1110 -> 1112
         core.temb.clear()
         core.updateformer = _updateformer(core.net.updateformer, core.in_pad)
