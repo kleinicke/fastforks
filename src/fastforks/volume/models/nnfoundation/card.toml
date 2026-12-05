@@ -35,7 +35,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["vol_norm"]  # CNN: in-place InstanceNorm and LeakyReLU; ViT: fused padded rotary and fp16-accumulate GEMMs
+kernels = ["flash_hacc", "vol_norm"]  # CNN: in-place InstanceNorm, LeakyReLU; ViT: padded rotary, fp16-accumulate GEMMs, P V
 
 [[papers]]
 title = "nnFoundation: 3D Foundation Models for Radiology"

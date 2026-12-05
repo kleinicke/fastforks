@@ -27,7 +27,7 @@ from fastforks._core.half import fp16_accumulate
 from fastforks._core.mlx_cast import to_float32, to_run_dtype
 from fastforks._core.runner import Forward
 from fastforks._core.tracing import in_onnx_export
-from fastforks.kernels import vol_norm
+from fastforks.kernels import flash_hacc, vol_norm
 from fastforks.shared import mlx_wrap
 from fastforks.shared.host_blocks import StreamedModuleList
 from fastforks.volume._nnunet import Encoder, UNet, zscore_stats
@@ -138,6 +138,9 @@ class _Attention(nn.Module):
 
         q, k = project(self.q_proj), project(self.k_proj)
         v = self.v_proj(x).view(b, n, h, d).transpose(1, 2)
+        if self.fused_rotary and bounded and d == vol_norm.ROTARY_WIDTH:  # q, k: 72 wide; S fp32, partial P V fp16
+            o = flash_hacc.attention(q, k, F.pad(v, (0, pad)), scale_dim=d)[..., :d]
+            return self.proj(_ln(self.norm, o.transpose(1, 2).reshape(b, n, c)))
         if pad and not bounded:
             q, k, v = (F.pad(t, (0, pad)) for t in (q, k, v))
         elif pad:
@@ -364,7 +367,7 @@ class Portable(EncoderRunner):
 
 
 class Kernels(Portable):
-    """In-place convolution normalization for CNN and fused rotary writes and FP16 GEMMs for ViT."""
+    """In-place convolution normalization for CNN; fused rotary writes, FP16 GEMMs and flash_hacc attention for ViT."""
 
     fused = True
 
