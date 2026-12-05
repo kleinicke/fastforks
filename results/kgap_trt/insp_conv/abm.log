@@ -1,0 +1,14 @@
+## q163 bb493c301+worktree 2026-12-05T01:30:51Z RTX 5060 Ti, 1080x1920 input
+inspyrenet paa_nhwc=0: 52.465 ms  peak 1075 MiB (resident 283)  MAD-GT 17.457e-3
+inspyrenet paa_nhwc=1: 47.012 ms  peak 1077 MiB (resident 284)  MAD-GT 17.457e-3  vs paa_nhwc=0 max 0.0337 mean 0.0173e-3
+inspyrenet paa_nhwc=0: 52.497 ms  peak 1075 MiB (resident 283)  MAD-GT 17.457e-3
+inspyrenet paa_nhwc=1: 47.052 ms  peak 1077 MiB (resident 284)  MAD-GT 17.457e-3  vs paa_nhwc=0 max 0.0337 mean 0.0173e-3
+inspyrenet-fast paa_nhwc=0: 26.660 ms  peak 369 MiB (resident 258)  MAD-GT 18.620e-3
+inspyrenet-fast paa_nhwc=1: 26.928 ms  peak 369 MiB (resident 258)  MAD-GT 18.620e-3  vs paa_nhwc=0 max 0.0000 mean 0.0000e-3
+inspyrenet-fast paa_nhwc=0: 26.916 ms  peak 369 MiB (resident 258)  MAD-GT 18.620e-3
+inspyrenet-fast paa_nhwc=1: 26.973 ms  peak 369 MiB (resident 258)  MAD-GT 18.620e-3  vs paa_nhwc=0 max 0.0000 mean 0.0000e-3
+## q165 bb493c301+worktree 2026-12-05T01:37:02Z RTX 5060 Ti, 1080x1920 input
+inspyrenet paa_nhwc=0: 52.435 ms  peak 1075 MiB (resident 283)  MAD-GT 17.457e-3
+inspyrenet paa_nhwc=1: 47.442 ms  peak 1077 MiB (resident 284)  MAD-GT 17.456e-3  vs paa_nhwc=0 max 0.0254 mean 0.0172e-3
+inspyrenet paa_nhwc=0: 52.448 ms  peak 1075 MiB (resident 283)  MAD-GT 17.457e-3
+inspyrenet paa_nhwc=1: 47.490 ms  peak 1077 MiB (resident 284)  MAD-GT 17.456e-3  vs paa_nhwc=0 max 0.0254 mean 0.0172e-3
