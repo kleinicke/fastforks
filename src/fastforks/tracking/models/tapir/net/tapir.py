@@ -329,10 +329,20 @@ class TAPIR(nn.Module):
         return grids
 
     def track(
-        self, f: Features, queries: torch.Tensor, *, pyramid: list[torch.Tensor] | None = None
+        self,
+        f: Features,
+        queries: torch.Tensor,
+        *,
+        pyramid: list[torch.Tensor] | None = None,
+        initial_chunk: int | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         """Final points `[1, Q, T, 2]` `(x, y)`, occlusion and expected-distance logits `[1, Q, T]` of the queries."""
-        points, occ, expd = self.initial(f.query_lowres, f.lowres, queries)
+        # fastforks: the initialisation `initial_chunk` queries at a time (its per-query maps dominate the peak memory)
+        n = queries.shape[1]
+        k = initial_chunk or n
+        parts = [self.initial(f.query_lowres[:, s : s + k], f.lowres, queries[:, s : s + k]) for s in range(0, n, k)]
+        points, occ, expd = (torch.cat(p, 1) for p in zip(*parts, strict=True))
+        del parts
         queries_ = [f.query_hires, f.query_lowres] + [f.query_lowres] * self.pyramid_level
         if pyramid is None:
             pyramid = self.pyramid(f)

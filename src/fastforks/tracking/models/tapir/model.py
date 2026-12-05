@@ -50,8 +50,12 @@ def track(  # noqa: PLR0913, PLR0917 - the runner call's arguments plus the auto
     size: tuple[int, int],
     queries: torch.Tensor,
     amp: torch.dtype | None,
+    chunks: tuple[int, int | None] = (QUERY_CHUNK, None),
 ) -> dict[str, torch.Tensor]:
-    """`{"tracks": [T, Q, 2], "visibility": [T, Q]}` of frames `frames(t)` `[1, 3, H, W]` in `[0, 1]`."""
+    """`{"tracks": [T, Q, 2], "visibility": [T, Q]}` of frames `frames(t)` `[1, 3, H, W]` in `[0, 1]`.
+
+    `chunks`: queries per tracking pass and per initialisation within it (None: all of the pass).
+    """
     h, w = size
     scale = device_tensor((SIZE / w, SIZE / h), device=queries.device)  # (x, y)
     region = torch.autocast(queries.device.type, amp) if amp is not None else contextlib.nullcontext()
@@ -70,10 +74,10 @@ def track(  # noqa: PLR0913, PLR0917 - the runner call's arguments plus the auto
         del hires, lowres  # the per-chunk copies
         pyramid = net.pyramid(f)
         points, vis = [], []
-        for s in range(0, q.shape[1], QUERY_CHUNK):
-            c = slice(s, s + QUERY_CHUNK)
+        for s in range(0, q.shape[1], chunks[0]):
+            c = slice(s, s + chunks[0])
             fc = f._replace(query_hires=f.query_hires[:, c], query_lowres=f.query_lowres[:, c])
-            p, occ, expd = net.track(fc, q[:, c], pyramid=pyramid)
+            p, occ, expd = net.track(fc, q[:, c], pyramid=pyramid, initial_chunk=chunks[1])
             points.append(p[0])
             vis.append(((1 - occ.float().sigmoid()) * (1 - expd.float().sigmoid()))[0])
     tracks = torch.cat(points).float().transpose(0, 1) / scale - 0.5
@@ -98,7 +102,11 @@ class Portable(Runner):
         self, frames: Callable[[int], torch.Tensor], n: int, size: tuple[int, int], queries: torch.Tensor
     ) -> dict[str, torch.Tensor]:
         """Tracks and visibility of the queries."""
-        return track(self.net, frames, n, size, queries, self.amp)
+        return track(self.net, frames, n, size, queries, self.amp, self.chunks(n))
+
+    def chunks(self, n: int) -> tuple[int, int | None]:  # noqa: ARG002 - the kernels runner's chunks depend on `n`
+        """`track`'s query chunks for `n` frames."""
+        return QUERY_CHUNK, None
 
     def module(self) -> torch.nn.Module:
         """The network with the resizing; `forward(video [T, 3, H, W], queries [Q, 3])`."""
@@ -169,7 +177,8 @@ def _cost_correlate(grid: torch.Tensor, coords: torch.Tensor, q: torch.Tensor) -
 class Kernels(Portable):
     """The fp16 portable pass, fp16 accumulation, the PIPs mixer blocks on depthwise / fused-GEMM kernels.
 
-    The refinement's local correlations come from cost volumes (`_cost_correlate`).
+    The refinement's local correlations come from cost volumes (`_cost_correlate`); the queries are initialised 16 at
+    a time and tracked about 6144 / frames at a time (`chunks`).
     """
 
     def __init__(self, ctx: Context) -> None:
@@ -186,6 +195,14 @@ class Kernels(Portable):
         """Tracks and visibility of the queries."""
         with fp16_accumulate():
             return super().__call__(frames, n, size, queries)
+
+    def chunks(self, n: int) -> tuple[int, int | None]:
+        """64 to 256 tracks a pass (6144 mixer rows: fastest from 24 to 96 frames), initialised 16 at a time.
+
+        RTX 5060 Ti, 480 x 854, 256 queries, against (64, all): 24 frames 101.8 -> 90.5 ms, 48 frames 200.1 -> 190.4 ms
+        (peak 489 -> 379 MiB), 96 frames 405.1 -> 399.5 ms (peak 946 -> 609 MiB).
+        """
+        return max(64, min(256, 6144 // n)), 16
 
     def module(self) -> torch.nn.Module:
         """No exportable module: the mixer runs kernel launches."""
