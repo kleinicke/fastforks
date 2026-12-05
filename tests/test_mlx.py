@@ -8,6 +8,8 @@ import dataclasses
 import functools
 import gc
 import importlib
+import itertools
+import subprocess
 import sys
 import threading
 import tomllib
@@ -395,6 +397,60 @@ def test_a_network_built_under_shared_streams_runs_in_any_thread():
 
         double = loader.submit(build).result()
         assert double(mx.ones(3)).tolist() == [0.0, 1.0, 2.0]
+
+
+def test_the_device_is_warmed_once_per_process_on_a_thread_exit_waits_for(monkeypatch):
+    pytest.importorskip("mlx.core")
+    from fastforks._core import mlx as runtime  # noqa: PLC0415 - needs mlx
+
+    ran = []
+    monkeypatch.setattr(runtime, "_warm_calls", itertools.count())
+    monkeypatch.setattr(runtime, "_first_evaluation", lambda: ran.append(threading.current_thread()))
+    runtime.warm_device()
+    runtime.warm_device()
+    for thread in [t for t in threading.enumerate() if t.name == "fastforks-mlx-warmup"]:
+        thread.join()
+    assert len(ran) == 1
+    assert ran[0] is not threading.current_thread()
+    assert not ran[0].daemon
+
+
+def test_a_failing_device_warmup_changes_nothing(monkeypatch):
+    mx = pytest.importorskip("mlx.core")
+    from fastforks._core import mlx as runtime  # noqa: PLC0415 - needs mlx
+
+    def fail(*_args, **_kwargs):
+        msg = "no"
+        raise RuntimeError(msg)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(runtime, "_warm_calls", itertools.count())
+        patch.setattr(threading.Thread, "start", fail)
+        runtime.warm_device()  # no thread can start
+    with monkeypatch.context() as patch:
+        patch.setattr(runtime, "mx", types.SimpleNamespace(eval=fail, add=fail, array=fail, gpu=None))
+        runtime._first_evaluation()
+    assert (mx.arange(3) * 2).tolist() == [0, 2, 4]
+
+
+def test_a_process_may_fork_and_exit_while_the_device_warms_up():
+    pytest.importorskip("mlx.core")
+    script = """
+import os
+from fastforks._core import mlx as runtime
+runtime.warm_device()
+child = os.fork()  # waits for the warm-up: the child does not inherit its locks
+if child == 0:
+    os._exit(0)
+assert os.waitpid(child, 0)[1] == 0
+assert (runtime.mx.arange(3) * 2).tolist() == [0, 2, 4]
+"""
+    for source in (
+        script,
+        "from fastforks._core import mlx as runtime\nruntime.warm_device()",
+    ):  # the second: exit at once
+        done = subprocess.run([sys.executable, "-c", source], capture_output=True, text=True, timeout=60, check=False)
+        assert done.returncode == 0, done.stderr
 
 
 @pytest.mark.parametrize("cache", ["per_thread_cache", "ThreadDict"])

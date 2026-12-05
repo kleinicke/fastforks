@@ -11,6 +11,7 @@ What lives here:
 - `graph_switch()`: `FASTFORKS_MLX_GRAPH=1` (diagnostics only) builds every hand-written MLX network as the
   exported-graph translation of its PyTorch network instead, as before its hand port (`tools/mlx_core_ab.py`).
 - `setup()`: caps MLX's buffer cache (unbounded by default: 10.7 GB and swap on a 16 GB Mac).
+- `warm_device()`: starts the Metal device on a background thread during the first load of a process.
 - `convert_cached()` / `converted()`: the arrays of a variant in the port's layout and run dtype, converted once and
   cached as safetensors with their provenance (`fastforks._core.mlx_cache`); a hit needs neither torch nor the
   checkpoint.
@@ -102,6 +103,7 @@ __all__ = [
     "tuning",
     "tuning_row",
     "version",
+    "warm_device",
 ]
 
 _MB = 1 << 20
@@ -463,6 +465,33 @@ def setup() -> None:
     Never below what a live model asked for with `request_cache`: a second load keeps the first one's larger cache.
     """
     _apply_cache_limit()
+
+
+_warm_calls = itertools.count()
+
+
+def warm_device() -> None:
+    """Start the Metal device on a background thread, once per process (every MLX load calls it).
+
+    A process's first GPU evaluation takes about 38 ms (M1 Pro) while MLX sets up the device and its kernel library;
+    on a thread, that overlaps the rest of the load. The thread evaluates one addition on a stream of its own, with the
+    GIL released, and never changes the caller's streams. It is not a daemon (interpreter exit waits for it, tens of
+    milliseconds at most) and a `fork` waits for it too. If it cannot start or its evaluation raises, the first call
+    does the work as before. It must not call `mx.clear_streams()`: in MLX 0.32.4 that also breaks the shared streams
+    of other threads ("There is no Stream(gpu, 2) in current thread").
+    """
+    if next(_warm_calls) or not hasattr(mx, "new_thread_unsafe_stream"):  # older MLX: global streams, left alone
+        return
+    with contextlib.suppress(Exception):  # e.g. a load during interpreter shutdown: no new threads
+        _shared_streams()  # made here, so that the two threads do not create streams at the same time
+        thread = threading.Thread(target=_first_evaluation, name="fastforks-mlx-warmup", daemon=False)
+        thread.start()
+        os.register_at_fork(before=thread.join)
+
+
+def _first_evaluation() -> None:
+    with contextlib.suppress(Exception):  # the first call meets the same error and reports it
+        mx.eval(mx.add(mx.array([1.0]), 1.0, stream=mx.gpu))
 
 
 def source_tag(name: str, *files: Path) -> str:

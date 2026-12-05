@@ -1414,6 +1414,7 @@ def _build_mlx(  # noqa: PLR0913 - the resolved arguments of `_load_mlx`
     """Build the family's `RUNNERS["<mode>_mlx"]`; its host device (image preparation, results) is the CPU."""
     runtime = importlib.import_module("fastforks._core.mlx")  # MissingDependencyError without the mlx extra
     runtime.setup()
+    runtime.warm_device()
     try:
         tags = tuple(importlib.import_module(f"fastforks.kernels.{n}").load().tag for n in card.mlx_kernel_libs)
     except KernelUnavailableError as e:
