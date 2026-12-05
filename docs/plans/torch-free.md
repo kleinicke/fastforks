@@ -240,6 +240,11 @@ MapAnything followed (2026-12-05; `params.py`, `mlx.py` on `UnposedRunner`; `mlx
 
 MatAnyone followed (2026-12-05; `params.py`, `mlx.py`; the hand-written `mlx_net` already held the memory bank and the loop, so the 2026-12-01 reason to leave it no longer applied): the `frames(t)` callable hands the array runner NumPy frames, and `video` returns its NumPy alpha in the chosen container (torch tensors by default, as before; `matting/_api.py`). `example_inputs` of an array runner with a trimap or mask (also ViTMatte) makes the guide on the CPU instead of failing. Alpha bit for bit (float16 and float32; the golden clip and image and a 12-frame 432x768 clip); warm time and MLX peak unchanged. Process start to the first NumPy result: 1.05-1.08 -> 0.47 s (golden clip, 6 frames of 100x150), 0.99 -> 0.40 s (one image), 2.31 -> 1.75 s float16 and 2.66 -> 2.07 s float32 (12 frames of 432x768).
 
+## Done 2026-12-05: volume, nnFoundation
+
+`volume/_plan.py` (plans and sliding steps, torch-free) plus `nnfoundation/{params,mlx}.py`; `VolumeEncoder` takes NumPy
+volumes on the host path. nnInteractive and TotalSegmentator still run on the torch volume glue.
+
 ## Status 2026-12-01: what is left
 
 Every task whose API takes images or arrays has torch-free MLX runners in `TORCH_FREE` except: `multiview`, `volume`,

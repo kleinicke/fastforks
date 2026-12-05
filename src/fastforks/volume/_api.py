@@ -12,8 +12,8 @@ from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 
+from fastforks._core import arrays, registry
 from fastforks._core import model as core
-from fastforks._core import registry
 from fastforks._core.api import is_path, task_api
 from fastforks._core.arguments import typo_checked_load, warn_renamed
 from fastforks._core.errors import CardError, InputError, ModelNotFoundError, OptionsError, WeightsError
@@ -133,9 +133,18 @@ class VolumeMask(NumpyOutputs):
 _MIN_HU_RANGE = 255.0  # a CT of a patient spans air to bone, more than 1000 HU; 8-bit images and z-scores are below
 
 
-def _volume(volume: np.ndarray | torch.Tensor, channels: int, ref: str) -> torch.Tensor:
-    """`[C, D, H, W]` of a `[D, H, W]` / `[C, D, H, W]` numpy or torch volume (not yet on the device)."""
-    if not isinstance(volume, (np.ndarray, torch.Tensor)):
+def _not_real(volume: np.ndarray | torch.Tensor) -> bool:
+    if isinstance(volume, np.ndarray):
+        return volume.dtype.kind not in "iuf"
+    return volume.is_complex() or volume.dtype == torch.bool
+
+
+def _volume(volume: np.ndarray | torch.Tensor, channels: int, ref: str, *, host: bool = False) -> Any:  # noqa: ANN401
+    """`[C, D, H, W]` of a `[D, H, W]` / `[C, D, H, W]` numpy or torch volume (not yet on the device).
+
+    A torch tensor, or with `host` (an array runner) a NumPy array.
+    """
+    if not (isinstance(volume, np.ndarray) or arrays.is_tensor(volume)):
         hint = (
             "; read a file with `vol, meta = fastforks.volume.read_nifti(path)` and pass `model(vol, meta=meta)`"
             if isinstance(volume, (str, os.PathLike))
@@ -143,16 +152,29 @@ def _volume(volume: np.ndarray | torch.Tensor, channels: int, ref: str) -> torch
         )
         msg = f"volume must be a numpy array or torch tensor, got {type(volume).__name__}{hint}"
         raise InputError(msg)
-    x = torch.as_tensor(np.ascontiguousarray(volume) if isinstance(volume, np.ndarray) else volume)
-    if x.ndim not in _NDIM or x.is_complex() or x.dtype == torch.bool:
+    if host:
+        x: Any = volume
+    else:
+        x = torch.as_tensor(np.ascontiguousarray(volume) if isinstance(volume, np.ndarray) else volume)
+    if x.ndim not in _NDIM or _not_real(x):
         msg = f"volume must be a real [D, H, W] or [C, D, H, W] array, got {x.dtype} {tuple(x.shape)}"
         raise InputError(msg)
+    if host:
+        x = np.ascontiguousarray(arrays.to_numpy(x))
     if x.ndim == 3:  # noqa: PLR2004
         x = x[None]
     if x.shape[0] != channels:
         msg = f"{ref} takes {channels} channel(s), got {x.shape[0]} ({tuple(x.shape)})"
         raise InputError(msg)
     return x
+
+
+def _float32(x: Any, device: torch.device) -> Any:  # noqa: ANN401 - tensor or array
+    """The volume of `_volume` as float32 on a runner's input device (`arrays.HOST`: a NumPy array)."""
+    if isinstance(x, np.ndarray):
+        with np.errstate(over="ignore"):  # a float64 beyond float32's range: inf, as torch casts it
+            return x.astype(np.float32, copy=False)
+    return x.to(device, torch.float32, non_blocking=x.device.type != "mps")  # off MPS: awaited
 
 
 def _check_intensities(x: torch.Tensor, ref: str) -> None:
@@ -281,6 +303,7 @@ class VolumeEncoder(core.Model):
         Raises:
             InputError: A requested side exceeds the encoder's maximum size.
         """
+        from fastforks._core.bench import input_device  # noqa: PLC0415 - examples only
         from fastforks._core.export import resolve_size  # noqa: PLC0415
 
         height, width = resolve_size(self, height, width)
@@ -297,7 +320,7 @@ class VolumeEncoder(core.Model):
         generator = torch.Generator().manual_seed(0)
         x = torch.randn(batch, self.channels, original_height, original_width, original_width, generator=generator)
         padding = (0, width - original_width, 0, width - original_width, 0, height - original_height)
-        return (torch.nn.functional.pad(x, padding).to(self._device),)
+        return (torch.nn.functional.pad(x, padding).to(input_device(self)),)
 
     def __call__(self, volume: np.ndarray | torch.Tensor) -> VolumeFeatures:
         """Encode a volume (no resampling: pass it at the spacing the model card names).
@@ -312,12 +335,12 @@ class VolumeEncoder(core.Model):
         Raises:
             InputError: Wrong number of dimensions or channels, or a side above `max_size`.
         """
-        x = _volume(volume, self.channels, self.variant.ref)
+        x = _volume(volume, self.channels, self.variant.ref, host=self._device is arrays.HOST)
         if self.max_size is not None and max(x.shape[1:]) > self.max_size:
             msg = f"{self.variant.ref} takes sides up to {self.max_size} voxels, got {tuple(x.shape[1:])}"
             raise InputError(msg)
         with self._session():
-            x = x.to(self._device, torch.float32, non_blocking=x.device.type != "mps")  # off MPS: awaited
+            x = _float32(x, self._device)
             maps = self._runner(x)["features"]
             if len(maps) != len(self.strides):
                 msg = f"{self.variant.ref}: runner returned {len(maps)} feature maps for strides {self.strides}"

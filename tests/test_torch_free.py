@@ -317,6 +317,7 @@ TORCH_FREE: dict[str, tuple[str, ...]] = {
         "swin_base_patch4_window7_224.ms_in22k_ft_in1k@1",
         "vit_base_patch16_224.augreg2_in21k_ft_in1k@1",
     ),
+    "volume": ("nnfoundation-cnn@1", "nnfoundation-vit@1"),
 }
 
 # a meta-path finder that fails every torch import and records it (an `except ImportError` must not hide one)
@@ -446,6 +447,8 @@ r = m(*args, outputs="numpy", **spec["kwargs"], **guide)
 extras = dict(getattr(r, "extras", {}) or {})
 def read(k):
     name, _, i = k.partition(".")  # "hidden_states.1": entry 1 of the tuple
+    if spec["task"] == "volume" and name == "features":  # encoders: "features" is the deepest map
+        return r.features[int(i) if i else -1]
     v = getattr(r, name, None)
     if name == "texts":  # OCR goldens store code points, zero-padded
         out = np.zeros((len(v), max(map(len, v), default=0)), np.float32)
@@ -471,6 +474,8 @@ def _inputs(task: str, want: dict[str, np.ndarray], model: Any) -> list[np.ndarr
     from test_golden import image, pair, size  # noqa: PLC0415 - test_golden imports torch: GPU runs only
 
     img = want["input"].round().astype(np.uint8) if "input" in want else image()
+    if task == "volume":  # the golden's volume, in its own intensities (not 8-bit)
+        img = want["input"]
     if task == "features":
         return [img]
     if task == "multiview":  # image-to-3D: the golden's view; else the golden's views (tests/synth.py scene())
@@ -498,6 +503,7 @@ def _inputs(task: str, want: dict[str, np.ndarray], model: Any) -> list[np.ndarr
         "ocr",
         "calibration",
         "promptable_segmentation",
+        "volume",
     }:
         return [img]
     msg = f"no torch-free golden call for task {task!r} yet"
