@@ -95,8 +95,11 @@ class _Deform:
         mask = (2.0 * mx.sigmoid(om[..., 2 * k :])).reshape(rows * w, k, 1).astype(x.dtype)
         px = mx.arange(w, dtype=mx.float32)[None, :, None] + self.tx  # [1, W, k]
         py = ys[:, None, None] + self.ty  # [rows, 1, k]
-        gx = (px + off[..., 1]) * (2.0 / max(w - 1, 1)) - 1.0
-        gy = (py + off[..., 0]) * (2.0 / max(h - 1, 1)) - 1.0
+        # the size ratios as arrays: a Python float is written into the fused kernel's source (one Metal library per
+        # decoder level, each about 0.25 s of a first-ever call)
+        sx, sy = (mx.full((k,), 2.0 / max(n - 1, 1), mx.float32) for n in (w, h))
+        gx = (px + off[..., 1]) * sx - 1.0
+        gy = (py + off[..., 0]) * sy - 1.0
         grid = mx.stack([gx, gy], axis=-1).reshape(1, rows * w, k, 2)
         s = ops.grid_sample(x, grid, align_corners=True, border=False)[0]  # [rows * W, k, C]
         return mx.maximum(mx.addmm(self.b, (s * mask).reshape(rows * w, k * c), self.w), 0)
@@ -132,7 +135,9 @@ class _Aspp:
 
     def _head(self, x: mx.array) -> tuple[mx.array, ...]:
         """The offset / modulator maps of the branches and the fusion's bias (with the pooling branch)."""
-        v = x.astype(mx.float32).mean(axis=(0, 1, 2))[None]
+        # the mean as MLX computes it (sum times 1 / count), the factor an array so the levels share the kernel
+        count = x.shape[0] * x.shape[1] * x.shape[2]
+        v = x.astype(mx.float32).sum(axis=(0, 1, 2))[None] * mx.full((x.shape[3],), 1.0 / count, mx.float32)
         v = mx.maximum(mx.addmm(self.pool[1], v, self.pool[0]), 0)
         bias = mx.addmm(self.bias, v, self.fuse_pool)[0]
         return (bias, *(b.om(x) for b in self.branches))
