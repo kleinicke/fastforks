@@ -15,13 +15,13 @@ upstream = "https://github.com/huggingface/controlnet_aux@b1aac318b15c4e65a21bc5
 settings = "CPU float32, controlnet_aux hed in float (cv2 resize_image, no 8-bit rounding), resolution 512, coffee.png, torch 2.14.1+cu130"
 
 [validated."hed@1"]
-kernels = ["cudnn_hacc@cudnn92400", "cutlass_conv@988138e042cb:sm_120", "igev@9e0975f1e04d:sm_120"]
-symbols = {"cutlass_conv" = {"fused_conv_rs" = "d627bca7d222a0d6"}, "igev" = {"affine_act" = "add1086a04da85fb", "affine_act8" = "7bf50acc36dfcf73", "in_finish" = "0ca080f5736686b3", "in_stats8" = "1d30bf6d243cfb74"}}
+kernels = ["cv_resample@969307ab22a7:sm_120", "fvm_conv@f1d064e539e1:sm_120"]
+symbols = {"cv_resample" = {"cv_area" = "93e9afa2e2469981", "cv_cubic" = "276a4219ccdf6169", "name" = "e3e109716600954f", "u8_levels" = "e3e109716600954f"}, "fvm_conv" = {"fvm_affine_act" = "236ce4186c55539f", "fvm_avgpool" = "9e12e49937a8576d", "fvm_conv_fused" = "4b723b862e405971", "fvm_dwconv" = "d8fefac172be0b0f", "fvm_input_nhwc8" = "3c1f5ff787e711ed", "fvm_maxpool" = "dc3633065799b8a5", "fvm_stem_c8" = "3cab62da8398977e"}}
 gpu = "NVIDIA GeForce RTX 5060 Ti"
 torch = "2.14.1+cu130"
-date = "2026-12-03"
+date = "2026-12-05"
 mean_px = 6e-05
-p99_px = 0.001
+p99_px = 0.00098
 
 [validated."hed@1".windows]
 kernels = ["cudnn_hacc@cudnn92400", "cutlass_conv@5f1e101619ed:sm_120", "igev@f075827d68c6:sm_120"]
