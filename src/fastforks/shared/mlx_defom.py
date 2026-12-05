@@ -352,7 +352,11 @@ class MlxDefom:
             out = linear_sample(corr[0], x)
         else:
             dx = mx.arange(-RADIUS, RADIUS + 1, dtype=mx.float32)[None]
-            out = mx.concatenate([linear_sample(c, dx + (coords - d) / 2**i) for i, c in enumerate(corr)], axis=1)
+            # the level's divisor as an array: a Python number is written into the compiled Metal code
+            at = coords - d
+            out = mx.concatenate(
+                [linear_sample(c, dx + at / mx.full(at.shape, 2**i, mx.float32)) for i, c in enumerate(corr)], axis=1
+            )
         return out.reshape(1, h, w, -1)
 
     def _iter(

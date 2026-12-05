@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- MLX IGEV family: the lookup's per-level scales are traced inputs, so all pyramid levels share one kernel (IGEV-Stereo 37 -> 34 libraries, never-built first call, float16, M1 Pro: 5.6 -> 4.9 s; IGEV++ 41 -> 38, 6.4 -> 5.7 s; GREAT-IGEV 64 -> 61, 7.6 -> 7.0 s; DEFOM-Stereo's lookup 51 -> 50, within the timing noise). Outputs bit-identical, warm time and peak unchanged.
 - MLX PiDiNet: the four heads' size-1 reduce biases are traced inputs, so the heads share their compiled kernels (17 -> 14 libraries; a first call with never-built kernels, float16, M1 Pro: 3.0 -> 2.3 s; outputs bit-identical, warm time and peak unchanged).
 - MLX CFNet: the cascade stages share their search range kernels (shared fused libraries 46 to 42). Never-built first call, float16, M1 Pro: 9.2-9.4 to 8.2-8.4 s. Outputs bit-identical in float16 and float32; warm time and MLX peak unchanged.
 - MLX EMA-VFI: the flow scales share their downsampling kernels (shared fused libraries 28 to 24). Never-built first call, float16, M1 Pro: 4.7 to 3.8-3.9 s. Outputs bit-identical in float16 and float32; warm time and MLX peak unchanged.

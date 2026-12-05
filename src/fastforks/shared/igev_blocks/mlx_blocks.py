@@ -476,7 +476,8 @@ class GeoLookup:
         dsp = disp.reshape(-1, 1)
         out = []
         for i in range(n):
-            sc = 1.0 / 2**i
+            # an array, not a Python float: a float is written into the compiled Metal code (one library per level)
+            sc = mx.full(dsp.shape, 1.0 / 2**i, mx.float32)
             out.append(linear_sample(geo[i], dsp * sc + dx))
             out.append(linear_sample(corr[i], coords * sc - dsp * sc + dx))
         return mx.concatenate(out, axis=1).reshape(1, h, w, -1)

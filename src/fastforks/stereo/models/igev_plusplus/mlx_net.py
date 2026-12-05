@@ -108,11 +108,13 @@ class MlxIGEVPlusPlus(MlxIgevBase):
         geo, corr, (coords, dx, g1, g2) = lookups[:n], lookups[n : 2 * n], lookups[2 * n :]
         h, w = disp.shape[1:3]
         dsp = disp.reshape(-1, 1)
-        scales = [1.0 / 2**i for i in range(n)]
+        # arrays, not Python floats: a float is written into the compiled Metal code (one library per level)
+        scales = [mx.full(dsp.shape, 1.0 / 2**i, mx.float32) for i in range(n)]
+        half, quarter = (mx.full(dsp.shape, s, mx.float32) for s in (0.5, 0.25))
         outs = [
             mx.concatenate([linear_sample(geo[i], dsp * sc + dx) for i, sc in enumerate(scales)], axis=1),
-            linear_sample(g1, dsp * 0.5 + dx),
-            linear_sample(g2, dsp * 0.25 + dx),
+            linear_sample(g1, dsp * half + dx),
+            linear_sample(g2, dsp * quarter + dx),
             mx.concatenate(
                 [linear_sample(corr[i], coords * sc - dsp * sc + dx) for i, sc in enumerate(scales)], axis=1
             ),
