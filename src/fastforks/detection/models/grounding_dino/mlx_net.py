@@ -3,8 +3,8 @@
 The maths of transformers' `GroundingDinoForObjectDetection` as `model.Portable.image` runs it (two-stage, every pixel
 and token valid), channels last, the run dtype unless noted:
 
-- Pixels (`pixels`): uint8 values, PyTorch's uint8 antialiased bilinear resize bit for bit (int16 fixed-point
-  taps, width then height, each pass rounded); ImageNet mean / std; float32 NHWC.
+- Pixels (`pixels`): uint8 values, PyTorch's uint8 antialiased bilinear resize bit for bit
+  (`shared.mlx_pil.torch_u8_bilinear`); ImageNet mean / std; float32 NHWC.
 - Swin backbone: the input padded to the patch, the patch convolution as one GEMM, the layers on `shared.mlx_swin`
   (transformers' Swin: pad after the LayerNorm, -100 shift mask; a map no wider than the window gets no shift), each
   odd map zero-padded before `PatchMerging`; the stages of the config's `out_indices` normed (2-4; the large
@@ -47,6 +47,7 @@ from fastforks._core.mlx import attention, mx
 from fastforks.kernels.graph_mlx import ops
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared import mlx_port, mlx_swin, mlx_vit
+from fastforks.shared.mlx_pil import torch_u8_bilinear
 from fastforks.shared.swin_sr import mlx_net as swin
 
 if TYPE_CHECKING:
@@ -62,7 +63,6 @@ GROUPS = 32  # fixed: the input projections' GroupNorm groups
 HEADS = 8  # fixed: deformable / decoder attention heads (config `encoder_attention_heads`, `decoder_attention_heads`)
 POINTS = 4  # fixed: sampling points per level
 REF_EPS = 1e-5  # fixed: the decoder's `torch.special.logit(eps=1e-5)`
-WEIGHT_BITS = 22  # fixed: the uint8 resize's fixed-point precision limit (weights below 2^15: int16)
 VALID = (0.01, 0.99)  # fixed: proposals with a coordinate outside are invalid (`generate_encoder_output_proposals`)
 FUSION_ROWS = 8192  # tuning: vision rows per fusion chunk, two in flight (4096: leaner, 4 % slower)
 _SW = "model.backbone.conv_encoder.model."
@@ -156,46 +156,6 @@ def logit(x: mx.array, eps: float) -> mx.array:
     """`torch.special.logit(x, eps)`."""
     x = mx.clip(x, eps, 1 - eps)
     return mx.log(x / (1 - x))
-
-
-def aa_taps(inp: int, out: int) -> tuple[np.ndarray, np.ndarray, int]:
-    """PyTorch's uint8 antialiased bilinear resize along one axis: source indices and int16 fixed-point weights.
-
-    `(idx [K, out] int32, w [K, out] int32, bits)`: output `i` is `(sum_k x[idx[k, i]] * w[k, i] + 2^(bits-1)) >>
-    bits`, clamped to 0..255 (`compute_index_ranges_int16_weights`: the weights of `aa_filter` in double, scaled by
-    the largest power of two (at most 2^22) that keeps the biggest one below 2^15, rounded half up; unused taps
-    weigh 0).
-    """
-    s = inp / out
-    support, inv = max(s, 1.0), (1.0 / s if s >= 1.0 else 1.0)
-    c = s * (np.arange(out) + 0.5)
-    lo = np.maximum((c - support + 0.5).astype(np.int64), 0)
-    n = np.minimum((c + support + 0.5).astype(np.int64), inp) - lo
-    k = int(n.max())
-    idx = np.repeat(lo[None], k, 0).astype(np.int32)
-    wt = np.zeros((out, k))
-    # the output pixels of one window length together (a loop over the pixels cost 15 ms at a new input size)
-    for m in np.unique(n):
-        rows = np.flatnonzero(n == m)
-        cols = lo[rows, None] + np.arange(m)
-        v = np.maximum(0.0, 1.0 - np.abs((cols - c[rows, None] + 0.5) * inv))
-        wt[rows, :m] = v / v.sum(axis=1, keepdims=True)
-        idx[:m, rows] = cols.T
-    bits = 0
-    while bits < WEIGHT_BITS and int(0.5 + np.max(wt) * (1 << (bits + 1))) < (1 << 15):
-        bits += 1
-    return idx, np.floor(0.5 + wt.T * (1 << bits)).astype(np.int32), bits
-
-
-def _resize_axis(x: mx.array, taps: tuple[mx.array, mx.array, int], axis: int) -> mx.array:
-    """One pass of `aa_taps` on int32 uint8 levels along `axis` (exact integer arithmetic)."""
-    idx, w, bits = taps
-    shape = [1] * x.ndim
-    shape[axis] = w.shape[1]
-    acc = mx.full([1] * x.ndim, 1 << (bits - 1), mx.int32) if bits else mx.zeros([1] * x.ndim, mx.int32)
-    for j in range(w.shape[0]):
-        acc = acc + mx.take(x, idx[j], axis=axis) * w[j].reshape(shape)
-    return mx.clip(mx.right_shift(acc, bits), 0, 255)
 
 
 def image_sine(h: int, w: int, add: np.ndarray, out: np.ndarray) -> None:
@@ -465,7 +425,6 @@ class Network:
         self.mean = mx.array(MEAN, f32)
         self.std = mx.array(STD, f32)
         self._tables: dict[tuple[tuple[int, int], ...], dict[str, Any]] = {}
-        self._resize: dict[tuple[int, int], tuple[mx.array, mx.array, int]] = {}
 
     # pre-processing
 
@@ -475,14 +434,8 @@ class Network:
         The resize is torchvision's uint8 path on the CPU (`Portable.pixels`), bit-exact: width first, then height,
         each pass rounded to uint8 levels.
         """
-        x = mx.clip(mx.round(image[0] * 255), 0, 255).astype(mx.int32)
-        for axis, out in ((2, size[1]), (1, size[0])):
-            inp = x.shape[axis]
-            if inp != out:
-                if (inp, out) not in self._resize:
-                    idx, w, bits = aa_taps(inp, out)
-                    self._resize[inp, out] = (mx.array(idx), mx.array(w), bits)
-                x = _resize_axis(x, self._resize[inp, out], axis)
+        x = mx.clip(mx.round(image * 255), 0, 255).astype(mx.uint8)
+        x = torch_u8_bilinear(x, size)[0]
         return ((x.astype(mx.float32).transpose(1, 2, 0) / 255 - self.mean) / self.std)[None]
 
     # text
