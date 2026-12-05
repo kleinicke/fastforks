@@ -12,11 +12,14 @@ import fastforks
 from fastforks._core import registry
 from fastforks._core.bench import BenchSize, bench_inputs
 from fastforks._core.errors import WeightsError
+from fastforks._core.patch import override
 from fastforks.multiview._gaussians import pop_gaussians
 from fastforks.multiview._swin import window_attention
 from fastforks.multiview.models.depthsplat import model
 from fastforks.multiview.models.depthsplat.net.matching import reference_cost_volume
 from fastforks.multiview.models.depthsplat.net.mv_transformer import (
+    MultiViewFeatureTransformer,
+    TransformerLayer,
     generate_shift_window_attn_mask,
     single_head_split_window_attention,
 )
@@ -196,6 +199,24 @@ def test_fused_window_attention_matches_split_windows(neighbors: int, *, shifted
     want = single_head_split_window_attention(q, k, v, **args)
     got = window_attention(None, q, k, v, **args)  # ty: ignore[invalid-argument-type]
     torch.testing.assert_close(got, want, rtol=1e-5, atol=1e-5)
+
+
+@pytest.mark.parametrize("nearest", [False, True])
+def test_kernels_transformer_matches_upstream(*, nearest: bool) -> None:
+    """Kernels: cross-view keys / values by row index of the block input, all other views or `nn_matrix`'s."""
+    torch.manual_seed(0)
+    net = MultiViewFeatureTransformer(num_layers=2, d_model=32, nhead=1, ffn_dim_expansion=4).eval()
+    views = [torch.randn(2, 32, 8, 12) for _ in range(4)]
+    nn_matrix = torch.stack([torch.randperm(4) for _ in range(8)]).view(2, 4, 4)[..., :3] if nearest else None
+    with torch.no_grad():
+        want = net(views, attn_num_splits=2, nn_matrix=nn_matrix)
+        for layer in net.modules():
+            if isinstance(layer, TransformerLayer):
+                override(layer, window_attention, "window_attention")
+        override(net, model._transformer_forward)
+        got = net(views, attn_num_splits=2, nn_matrix=nn_matrix)
+    for a, b in zip(got, want, strict=True):
+        torch.testing.assert_close(a, b, rtol=1e-4, atol=1e-4)
 
 
 def _arrays(result: object) -> dict[str, torch.Tensor]:

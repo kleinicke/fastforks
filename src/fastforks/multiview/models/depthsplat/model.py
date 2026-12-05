@@ -41,7 +41,7 @@ from fastforks._core.upload import device_tensor, to_device
 from fastforks.kernels import depthsplat_corr
 from fastforks.kernels.cudnn_hacc import conv_half_acc
 from fastforks.multiview._runner import Forward, Runner, f64, invert, project_harmonics
-from fastforks.multiview._swin import window_attention
+from fastforks.multiview._swin import swin_transformer, window_attention
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import GraphCache
 from fastforks.shared.depth_anything_v2 import use_fast_vit
@@ -49,7 +49,7 @@ from fastforks.shared.depth_anything_v2 import use_fast_vit
 from .harmonics import degree2
 from .net.dpt_head import DPTHead
 from .net.matching import projected_grid, projected_rays, reference_cost_volume
-from .net.mv_transformer import TransformerLayer
+from .net.mv_transformer import MultiViewFeatureTransformer, TransformerLayer, generate_shift_window_attn_mask
 from .net.mv_unimatch import MultiViewUniMatch
 from .params import C0, NEAR, NEIGHBOURS, RAW_DIM, SH, SH_DEGREE, Params, network_size
 
@@ -409,6 +409,23 @@ def _fused_cost_volume(
     return out
 
 
+def _transformer_forward(
+    self: MultiViewFeatureTransformer,
+    multi_view_features: list[torch.Tensor],
+    attn_num_splits: int,
+    nn_matrix: torch.Tensor | None = None,
+) -> list[torch.Tensor]:
+    """`MultiViewFeatureTransformer.forward` (swin): no `[N * B, m, L, C]` neighbour key / value stacks per layer."""
+    _, _, h, w = multi_view_features[0].shape
+    hs, ws = h // attn_num_splits, w // attn_num_splits
+    mask = generate_shift_window_attn_mask(
+        input_resolution=(h, w), window_size_h=hs, window_size_w=ws, shift_size_h=hs // 2, shift_size_w=ws // 2,
+        device=multi_view_features[0].device,
+    )  # fmt: skip
+    layers = self.layers
+    return swin_transformer(layers, multi_view_features, num_splits=attn_num_splits, mask=mask, nn_matrix=nn_matrix)
+
+
 class Kernels(_Base):
     """fp16: the `fastbb` DINOv2 (flash attention, fp16-accumulate GEMMs), cuDNN fp16-accumulate convs."""
 
@@ -424,6 +441,7 @@ class Kernels(_Base):
         for layer in self.net.depth_predictor.transformer.modules():
             if isinstance(layer, TransformerLayer):
                 override(layer, window_attention, "window_attention")
+        override(self.net.depth_predictor.transformer, _transformer_forward)
         if _hacc_convs(self.net) == 0:
             msg = "DepthSplat kernels: no conv routed through cudnn_hacc"
             raise RuntimeError(msg)
