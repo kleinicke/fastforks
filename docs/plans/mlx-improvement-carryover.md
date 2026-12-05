@@ -115,3 +115,14 @@ Metal conv implementation, not the port; they stay MPS-routed (`apple_mlx.json` 
   rest looked like constants of the algorithm (GELU coefficients, fixed scales). s2m2-s has few constants (about 28),
   so its cold time is the number of distinct fused kernels itself. Not swept: pose, tracking, multiview, prompt-input
   models.
+- Open after the 2026-12-04/05 run (new-size delay, cold start; M1 Pro):
+  - flowseek-t / flowformer-small (fp16): the first size large enough for MLX Winograd costs about 0.25-0.75 s extra;
+    `half_wino_f32=mf.UNFUSED_CASTS` cuts it to under 10 ms but warm is 0.5-2 % slower, flowseek peak about +2 %
+    (rejected before in acd7207b1; the maintainer's call).
+  - raft-stereo (fp16): 20-55 ms on a new or revisited size is MLX buffer re-allocation; a 6000 MB cache limit helps
+    but keeps about 2.2 instead of 1.5 GB.
+  - big-lama: padded sides / 8 that are powers of two, or sides above 2048 px, still build MLX FFT pipelines.
+  - Torch still imported on MLX: sam3, matanyone, anysplat, depthsplat, mapanything, mvsplat, resplat, triposr,
+    nnfoundation, nninteractive, totalsegmentator. The splat ports need a NumPy / MLX antialiased bicubic resize,
+    intrinsics normalisation, bilinear upsampling and the Gaussian decode.
+  - CUDA was not run for any of the run's changes.
