@@ -3,7 +3,7 @@
 The PyTorch modules are never built: `model.safetensors` (float32) is opened lazily (`fastforks.shared.mlx_weights`)
 and the `detector_model.*` tensors are laid out (`read`) and stored in the dtype they run in, layer by layer, in the
 conversion cache (`cached`, `fastforks._core.mlx.convert_cached`); every later load reads that file and not the
-checkpoint. Memory holds the detector once (fp16: 1.6 GB) plus the activations. The tracker's keys are read only by
+checkpoint. The position encoding and RoPE tables are computed by `sam3` in PyTorch once and cached too (`tables`). Memory holds the detector once (fp16: 1.6 GB) plus the activations. The tracker's keys are read only by
 `tracker_neck` (its neck, converted and cached alike on the first `video` call); the tracker heads are `mlx_tracker`.
 
 Precision follows the PyTorch portable path (`model.half_parts`): the trunk, neck, text encoder, DETR encoder, mask
@@ -37,12 +37,11 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import numpy as np
-import torch
 
 from fastforks._core.mlx import convert_cached, mx
 from fastforks.shared.mlx_weights import DTYPES, Weights
 
-from .sam3 import DETR_HEADS, DIM, GRID, HEAD, UNUSED, grid_position_encoding, rope_tables
+from ..params import DETR_HEADS, DIM, GRID, HEAD, UNUSED, WINDOW
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -52,7 +51,7 @@ if TYPE_CHECKING:
 F32 = mx.float32
 PREFIX = "detector_model."  # the image detector's keys
 NECK = "tracker_neck."  # the video tracker's neck (`tracker_neck`)
-PATCH, WINDOW, PRETRAIN = 14, 24, 24  # ViT patch, attention window, stored position grid
+PATCH, PRETRAIN = 14, 24  # ViT patch, stored position grid
 VIT_LAYERS, VIT_HEADS, GLOBAL_LAYERS = 32, 16, (7, 15, 23, 31)
 CLIP_LAYERS, CLIP_HEADS = 24, 16
 GEOMETRY_LAYERS, DETR_LAYERS, QUERIES = 3, 6, 200
@@ -155,6 +154,25 @@ def cached(ctx: Context, prefix: str = PREFIX, skip: Sequence[str] = UNUSED) -> 
     return found.arrays
 
 
+def _tables() -> tuple[dict[str, mx.array], dict[str, object]]:
+    """The neck's position encoding and the RoPE tables, computed by `sam3` in PyTorch."""
+    from .sam3 import grid_position_encoding, rope_tables  # noqa: PLC0415 - imports torch: a first load
+
+    pos = grid_position_encoding(GRID, GRID).flatten(2).transpose(1, 2)
+    out = {"pos": mx.array(pos.contiguous().numpy())}
+    for side, scale in ((WINDOW, 1.0), (GRID, WINDOW / GRID)):
+        cos, sin = rope_tables(side, scale)
+        for n, t in (("cos", cos), ("sin", sin)):
+            out[f"rope{side}.{n}"] = mx.array(t[:, 0::2].contiguous().numpy())  # each angle is stored twice
+    return out, {}
+
+
+def tables(ctx: Context) -> dict[str, mx.array]:
+    """`_tables` (float32) from the conversion cache: NumPy's sin / cos differ from PyTorch's in the last bit."""
+    sources = (Path(__file__), Path(__file__).with_name("sam3.py"))
+    return convert_cached(ctx, "sam3-mlx-tables-v1", _tables, sources=sources).arrays
+
+
 # --- ops ------------------------------------------------------------------------------------------------------------
 
 
@@ -225,8 +243,9 @@ def sdpa(q: mx.array, k: mx.array, v: mx.array, mask: mx.array | str | None = No
 
 
 def _sine_dims(features: int = DIM // 2, temperature: int = 10000) -> mx.array:
-    i = torch.arange(features, dtype=torch.int64).float()
-    return mx.array((temperature ** (2 * torch.div(i, 2, rounding_mode="floor") / features)).numpy())
+    f = np.float32
+    i = np.arange(features, dtype=f)
+    return mx.array(f(temperature) ** (f(2) * np.floor(i / f(2)) / f(features)))  # bit for bit torch's
 
 
 _DIM_T = _sine_dims()
@@ -282,15 +301,13 @@ class Net:
         """Read the detector's weights (`cached`), the RoPE tables and the position encoding."""
         self.ctx, self.dt = ctx, DTYPES[ctx.dtype]
         self.w = cached(ctx)
-        self.ropes = {WINDOW: self._rope(WINDOW, 1.0), 0: self._rope(GRID, WINDOW / GRID)}
-        pos = grid_position_encoding(GRID, GRID).flatten(2).transpose(1, 2)
-        self.pos = mx.array(pos.contiguous().numpy())  # [1, 72 * 72, 256] float32
+        t = tables(ctx)
+        self.ropes = {
+            key: tuple(t[f"rope{side}.{n}"][:, None].astype(self.dt) for n in ("cos", "sin"))
+            for key, side in ((WINDOW, WINDOW), (0, GRID))
+        }
+        self.pos = t["pos"]  # [1, 72 * 72, 256] float32
         self.neck_w: dict[str, mx.array] | None = None  # the tracker neck (`tracker_neck`)
-
-    def _rope(self, side: int, scale: float) -> tuple[mx.array, mx.array]:
-        cos, sin = rope_tables(side, scale)
-        c, s = cos[:, 0::2].contiguous().numpy(), sin[:, 0::2].contiguous().numpy()  # each angle is stored twice
-        return mx.array(c)[:, None].astype(self.dt), mx.array(s)[:, None].astype(self.dt)
 
     def ln(self, x: mx.array, name: str, eps: float = 1e-5) -> mx.array:
         """LayerNorm `name` (float32 statistics; the output in the dtype of `x`)."""
@@ -562,23 +579,3 @@ class Net:
         masks = self.masks(queries, fpn, encoded, prompt).astype(F32)
         scores = mx.sigmoid(logits) * mx.sigmoid(presence)
         return scores[0], cxcywh_to_xyxy(boxes)[0], masks[0]
-
-
-def to_mx(t: torch.Tensor) -> mx.array:
-    """A CPU tensor as an `mx.array` (int64 -> int32)."""
-    t = t.detach().contiguous()
-    if t.dtype == torch.int64:
-        t = t.to(torch.int32)
-    return mx.array(t.numpy())
-
-
-def nhwc_to_torch(a: mx.array) -> torch.Tensor:
-    """An NHWC `mx.array` (evaluated here) as an NCHW CPU tensor of its dtype (channels-last memory)."""
-    mx.eval(a)
-    return torch.from_numpy(np.array(a, copy=False)).permute(0, 3, 1, 2)
-
-
-def to_torch(a: mx.array) -> torch.Tensor:
-    """An `mx.array` (evaluated here) as a CPU tensor of its dtype."""
-    mx.eval(a)
-    return torch.from_numpy(np.array(a))

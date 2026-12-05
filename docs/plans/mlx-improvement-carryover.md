@@ -341,3 +341,33 @@ Metal conv implementation, not the port; they stay MPS-routed (`apple_mlx.json` 
     `ppocrv5-mobile` 10 -> 13 ms). Method: interpose `-[MTLDevice newLibraryWithSource:options:error:]` with
     `DYLD_INSERT_LIBRARIES` and time each call. The earlier `yolox-tiny` 0.11 -> 0.19 s after such a process did not
     show again after one new library (0.093 s).
+
+## Torch-free volume tasks (2026-12-05)
+
+nnFoundation is an array runner (`volume/models/nnfoundation/{mlx,params}.py`; `Plan` and the plans.json reader moved
+to the torch-free `volume/_plan.py`, `VolumeEncoder` has a NumPy path). Features bit for bit on CNN fp32 / fp16 and
+ViT fp16 over NumPy dtypes and several shapes and on torch CPU / MPS inputs. M1 Pro 16 GB, 128^3, new processes
+interleaved with the old code (swap in use, another busy process): start to first NumPy result CNN fp16 1.65 -> 0.96 s
+(quiet runs 1.50-1.54 -> 0.82-0.87), fp32 2.18 -> 1.19 s, ViT fp16 18.6 -> 17.3 s; footprint -160 to -170 MB. Warm
+unchanged. The per-call MLX peak of the CNN depends on how far the banded convolutions have run (fp32 1175 / 1309 /
+1443 MB, fp16 588 / 722 / 856 MB, the same values before and after): compare many calls, not one.
+
+- The input normalisation in NumPy is bit for bit torch's only with a float32 *division* by the std (600 random shapes
+  and scales, 192^3); multiplying by the reciprocal differs in most cases and was rejected. It is about 3 ms slower on
+  192^3 than torch's.
+
+## Torch-free SAM 3 image prompts (2026-12-05)
+
+`promptable_segmentation/models/sam3/{mlx,params}.py`. Every public output bit for bit the torch-boundary runner's
+(fp32 / fp16: text, exemplar, mixed and empty box sets, uint8 / float / torch CPU / torch MPS inputs, embeddings,
+batches, video with point / box / mask prompts); ROI weights, input resize and mask upsampling also compared directly.
+M1 Pro 16 GB (swap in use, other CPU-heavy processes), new processes interleaved with the old code, medians: see the
+CHANGELOG. The conversion sources changed, so `sam3` reconverts once.
+
+- Position encoding and RoPE tables: NumPy `sin` / `cos`, libm `sinf`, Accelerate `vvsinf`, float64 then rounded, and
+  MLX on CPU or GPU each differ from PyTorch's float32 (Sleef) by 1 ULP in some entries; all rejected. PyTorch computes
+  them once at conversion (`mlx_net.tables`), so a first load and every `load(weights=...)` need PyTorch. Their cache
+  key holds `net/sam3.py`'s hash: an edit there rebuilds them (with PyTorch) once.
+- Not torch-free yet: `video` (frame resize in `model.prepare`, `video.prefetch`, `video_instances`, result tensors).
+- TotalSegmentator and nnInteractive still import torch: their glue (`volume/_nnunet.py`, `_resample.py`, `_post.py`,
+  the model modules; over 200 `torch.` uses) is the network's whole host side and needs a port of its own.

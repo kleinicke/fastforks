@@ -35,13 +35,14 @@ from fastforks._core.patch import override
 from fastforks._core.runner import Forward
 from fastforks._core.upload import device_tensor
 from fastforks.shared import mlx_wrap
-from fastforks.volume._nnunet import Norm, Plan, UNet, _ConvNormAct, _network, configuration_of, nonzero_extent
+from fastforks.volume._nnunet import Norm, Plan, UNet, _ConvNormAct, nonzero_extent
 from fastforks.volume._nnunet_runner import (
     CHECKPOINT_GLOBALS,
     _biased_conv_norm,
     _biased_conv_norm_,
     fused_norm_act,
 )
+from fastforks.volume._plan import _network, configuration_of
 from fastforks.volume._runner import InteractiveRunner
 
 if TYPE_CHECKING:

@@ -30,18 +30,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-GRID = 72  # fixed: SAM 3 patch grid (1008 / 14); the processor always resizes to 1008 x 1008
-HEAD = 64  # fixed: ViT head dim (1024 / 16 heads)
-DIM = 256  # fixed: detector width
-DETR_HEADS = 8  # fixed: heads of every 256-wide attention
-UNUSED = (  # checkpoint keys (after `detector_model.`) this port does not load
-    "vision_encoder.neck.fpn_layers.3.",  # the 0.5x FPN level (dropped by Sam3Model.forward)
-    "text_encoder.text_projection.",  # CLIP's own projection (SAM 3 projects the hidden states)
-    "mask_decoder.semantic_projection.",  # semantic segmentation head (not an output here)
-    "mask_decoder.pixel_decoder.conv_layers.2.",  # third upsampling stage: only two run for three levels
-    "mask_decoder.pixel_decoder.norms.2.",
-)
-ROI = 7  # fixed: exemplar-box ROI-align output side (transformers `Sam3GeometryEncoderConfig.roi_size`)
+from ..params import DETR_HEADS, DIM, GRID, HEAD, ROI, UNUSED
 
 
 def inverse_sigmoid(x: torch.Tensor, eps: float = 1e-3) -> torch.Tensor:

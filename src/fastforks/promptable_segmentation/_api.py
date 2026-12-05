@@ -26,7 +26,7 @@ from fastforks._core.upload import device_tensor, to_device
 
 if TYPE_CHECKING:
     import os
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Callable, Mapping, Sequence
 
     import torch
 
@@ -586,8 +586,10 @@ class PromptableSegmentationModel(core.Model):
 
     def _check_exemplars(
         self, boxes: PromptLike | None, labels: PromptLike | None, text: str | None
-    ) -> tuple[torch.Tensor | None, torch.Tensor | None]:
-        """Checked exemplar boxes `[N, 4]` in pixels and labels `[N]` (long) on the CPU; `None` for no boxes.
+    ) -> tuple[Any, Any]:
+        """Checked exemplar boxes `[N, 4]` in pixels and labels `[N]` (int64) on the host; `None` for no boxes.
+
+        CPU tensors, or NumPy arrays for an array runner.
 
         Raises:
             InputError: Not a `boxes` model, bad shape / labels, more than `MAX_EXEMPLARS` boxes, a box with
@@ -598,8 +600,10 @@ class PromptableSegmentationModel(core.Model):
         if "boxes" not in self.prompts:
             msg = f"{self.variant.ref} takes no boxes prompts (takes: {sorted(self.prompts)})"
             raise InputError(msg)
-        b = _numeric("input_boxes", boxes, "float32").cpu()
-        if b.numel() == 0:  # an empty exemplar set (e.g. a detector found nothing)
+        host = self._device is arrays.HOST
+        b = self._numeric("input_boxes", boxes, "float32")
+        b = b if host else b.cpu()
+        if _numel(b) == 0:  # an empty exemplar set (e.g. a detector found nothing)
             b = b.reshape(0, 4)
         elif b.ndim == 1:
             b = b[None]
@@ -610,9 +614,11 @@ class PromptableSegmentationModel(core.Model):
         if n > MAX_EXEMPLARS:
             msg = f"at most {MAX_EXEMPLARS} exemplar boxes per call, got {n}"
             raise InputError(msg)
-        lab = None if labels is None else _exemplar_labels(labels, n)
-        if bad := torch.nonzero((b[:, 2] <= b[:, 0]) | (b[:, 3] <= b[:, 1]))[:, 0].tolist():
-            msg = f"input_boxes need x1 > x0 and y1 > y0; box {bad[0]} is {b[bad[0]].tolist()}"
+        lab = None if labels is None else _exemplar_labels(labels, n, self._numeric)
+        bad = ((b[:, 2] <= b[:, 0]) | (b[:, 3] <= b[:, 1])).tolist()
+        if True in bad:
+            i = bad.index(True)
+            msg = f"input_boxes need x1 > x0 and y1 > y0; box {i} is {b[i].tolist()}"
             raise InputError(msg)
         if n == 0:
             if text is None:
@@ -927,20 +933,22 @@ def _model_class(model: str) -> type[PromptableSegmentationModel]:
     return ConceptSegmentationModel if "text" in prompts else PromptableSegmentationModel
 
 
-def _exemplar_labels(labels: PromptLike, n: int) -> torch.Tensor:
-    """Exemplar labels `[n]` (long, CPU) of `n` boxes.
+def _exemplar_labels(labels: PromptLike, n: int, numeric: Callable[[str, PromptLike, str], Any]) -> Any:  # noqa: ANN401
+    """Exemplar labels `[n]` (int64, on the host) of `n` boxes, converted by `numeric` (`Model._numeric`).
 
     Raises:
         InputError: Not `n` labels, or a label other than 1 / 0.
     """
-    lab = _numeric("input_boxes_labels", labels, "float32").cpu().reshape(-1)
+    lab = numeric("input_boxes_labels", labels, "float32")
+    host = isinstance(lab, np.ndarray)
+    lab = (lab if host else lab.cpu()).reshape(-1)
     if lab.shape[0] != n:
         msg = f"input_boxes_labels has {lab.shape[0]} labels for {n} boxes"
         raise InputError(msg)
     if not bool(((lab == 0) | (lab == 1)).all()):
         msg = "input_boxes_labels must be 1 (positive) or 0 (negative); pass only real boxes (no padding)"
         raise InputError(msg)
-    return lab.long()
+    return lab.astype(np.int64) if host else lab.long()
 
 
 def _upload(t: torch.Tensor, device: torch.device) -> torch.Tensor:
@@ -997,7 +1005,7 @@ def _check_point_labels(value: PromptLike, device: torch.device | None = None) -
         raise InputError(msg)
 
 
-def _normalised(boxes: torch.Tensor | None, size: tuple[int, int]) -> torch.Tensor | None:
+def _normalised(boxes: Any, size: tuple[int, int]) -> Any:  # noqa: ANN401 - tensor or array
     """Exemplar boxes in pixels -> normalised by the image size (as `Sam3Processor`: x / W, y / H).
 
     Raises:
@@ -1010,6 +1018,8 @@ def _normalised(boxes: torch.Tensor | None, size: tuple[int, int]) -> torch.Tens
     if bool((x < -w).any() or (x > 2 * w).any() or (y < -h).any() or (y > 2 * h).any()):
         msg = f"exemplar boxes must lie within one image size of the {w} x {h} image (x in [-W, 2W], y in [-H, 2H])"
         raise InputError(msg)
+    if isinstance(boxes, np.ndarray):
+        return boxes / np.array([w, h, w, h], np.float32)
     return boxes / torch.tensor([w, h, w, h], dtype=torch.float32)
 
 
