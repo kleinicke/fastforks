@@ -297,7 +297,8 @@ Metal conv implementation, not the port; they stay MPS-routed (`apple_mlx.json` 
   +650 MB): not changed; no evaluation point lowered the peak, the output resize is a dense matmul of 23 ms, the rest
   is the float32 conversion (17-23 ms), upload and input resize. The depth task converts uint8 images to float32 because
   its results keep the image for point-cloud colours (also used by multiview and fusion): keeping uint8 would save
-  about 100 MiB of MLX peak and 20 ms on a 1 s UniDepth call, not done. `depthfm-v1` (`long_side=640`, same network
+  about 100 MiB of MLX peak and 20 ms on a 1 s UniDepth call, not done (prototyped 2026-12-06 and
+  rejected, see "Host image conversion" below). `depthfm-v1` (`long_side=640`, same network
   size at 960x1280 and 3000x4000: 4.93 against 5.33 s): fixed, Pillow's resize on the GPU (CHANGELOG; 546 against
   36 ms alone); at its native size a 12 MP image makes this Mac swap, not measured.
 - The float32 conversion of uint8 images stays in NumPy: Accelerate's `vImageConvert_Planar8toPlanarF` multiplies by
@@ -408,4 +409,59 @@ components) 4.9 s in Python loops. Now: skip empty rows, one `flatnonzero` of th
 - Left, on the same pages (3000x4000, 53 lines, instrumented): the recogniser (about 240 ms including its wait), the
   detector, and `line_crops` (about 76 ms: float64 crop coordinates on the CPU, which Metal lacks, plus the GPU
   sampling). The torch / CUDA route's labelling (`ocr._runner.components`) was not touched.
+
+
+## Segmentation labels at large sizes (2026-12-06)
+
+- `mlx_seg` resize-and-argmax: candidate classes per 16 x 16 output tile (numbers: CHANGELOG). Kernel alone on
+  `segformer-b0` logits, M1 Pro, two steps: 3000x4000 170 -> 20 ms, 720x1280 13.3 -> 2.2 ms; one step: 12.3 -> 6.8,
+  1.75 -> 1.08 ms. 32 x 8 tiles were equal on real logits and worse when the output is smaller than the scores. Noise
+  logits (every class a candidate): two steps +7-13 %, one step 150 classes 1.5 -> 2.5 ms. Past 2048 classes every class
+  is walked (threadgroup memory).
+- Rejected: returning the labels through a NumPy view of the int32 output before the int64 conversion (12 MP: 3.3 ->
+  2.4 ms).
+- Left on a 3000x4000 `segformer-b0` call (about 113 ms): the NumPy float32 conversion of the uint8 image and its
+  upload (about 40-50 ms), the network, the kernel (about 20 ms) and the int64 labels.
+
+## MoGe on large images (2026-12-06)
+
+- `mlx_bilinear.resize_pixels` (MoGe's output maps) and `params.finish` in row bands (numbers: CHANGELOG). At 4 and 7
+  channels the kernel was `mlx_bilinear.resize` bit for bit on every MoGe network size tried (resolution levels 0, 5,
+  9, 12 image shapes, M1 Pro); one channel differs (matrix-vector rounding, up to a few ulp), and so did a 200 x 200
+  to 700 x 900 resize at several channels (not a MoGe size). Other callers of `resize` were left alone for that reason.
+- Resize alone, 720 x 960 x 7 maps: 3000x4000 143 -> 5.5 ms, 720x1280 33 -> 1.1 ms.
+- First call with a never-built kernel and new input sizes in the same process: as fast or faster than before.
+- Left on a 3000x4000 call (about 407 ms; 274 ms at 720x1280): the NumPy float32 conversion of the image (about 45 ms),
+  its upload and the dense antialias matrices of the input resize (about 40 ms more than at 720p), and `finish`. A
+  sparse input-resize kernel would round differently from the dense matrices: not done.
+
+## OCR line crops (2026-12-06)
+
+- `_mlx_host.line_crops`: coordinates on a pool of 4 threads from 2^19 crop pixels, one int16 `[3, P]` buffer
+  (numbers: CHANGELOG). 53 full-width lines (6.5 M crop pixels), `line_crops` alone: 66.6 -> 31.5 ms.
+- Rejected, measured: computing the coordinates in row bands in one thread (slower at 1-4 rows, equal at 8-16); the
+  int16 buffer interleaved `[P, 3]` (the strided narrowing writes ate the saved concatenation).
+- Not tried: coordinates in float32 pairs on the GPU with a CPU fallback near the 1/32-pixel rounding boundaries.
+
+## Host image conversion (2026-12-06)
+
+- `_core.image._unit_float`: integer images of 2^21 values or more are converted to float32 in 4 row bands on threads
+  (numbers: CHANGELOG). Alone, 3000x4000 uint8: 15.8 -> 4.9 ms; inside a model call the gain was 32-38 ms.
+- Rejected, measured: one `np.divide` pass in place of `astype` + `/=` (no faster); Accelerate's deinterleave and then
+  the division (slower, with or without threads).
+- Rejected, prototyped: uint8 levels through to the depth runners (`uint8_input`), a table lookup after UniDepth's row
+  gather. Outputs bit-identical, but `unidepth-v2-vitl14` at 3000x4000 had the same MLX peak (1414.7 MiB: the upload
+  is not alive at the peak) and the same warm time within the noise (1057-1075 against 1068-1080 ms). The earlier
+  estimate of 100 MiB no longer holds. It would also have needed uint8 handling in `DepthResult.save`, multiview and
+  fusion.
+
+## Face detectors on large images (2026-12-06)
+
+- `retinaface/mlx.decode`, `yunet/mlx.decode`: per image, only the anchors / cells passing the score threshold
+  (numbers: CHANGELOG). Compared with the full decoding on real and random head maps at 5 sizes: bit-identical.
+- Left at 3000x4000 (about 105 ms): the networks at the image's own size (about 80 ms) and the host input. MLX peak
+  (527 / 803 MiB) is the network's.
+- Survey of the same day (720x1280 -> 3000x4000, warm ms, MLX peak MiB), nothing else changed: `u2netp` 26 -> 69,
+  127 -> 228; `lineart` 87 -> 124; `teed` 15 -> 50, 156 -> 324; `pidinet` 89 -> 126; `mlsd` 40 -> 81; `yolox-tiny`
+  18 -> 51 and `rtmdet-tiny-coco` 24 -> 62, peaks unchanged (all with the threaded host conversion in).
 

@@ -6,7 +6,8 @@ import pytest
 torch = pytest.importorskip("torch")
 
 pytest.importorskip("mlx.core")  # the MLX modules import mlx at module level: skip the file on machines without it
-from fastforks.shared import mlx_resize  # noqa: E402
+from fastforks.depth.models.moge import params as moge_params  # noqa: E402
+from fastforks.shared import mlx_bilinear, mlx_resize  # noqa: E402
 
 SIZES = [
     ((1080, 1920), (322, 322)),
@@ -99,3 +100,30 @@ def test_host_bicubic_in_bands(band: int, monkeypatch: pytest.MonkeyPatch) -> No
         torch.from_numpy(x), (40, 56), mode="bicubic", align_corners=False, antialias=True
     )
     np.testing.assert_array_equal(mlx_resize.antialias_host(x, (40, 56), "bicubic"), want.numpy())
+
+
+@pytest.mark.mlx
+@pytest.mark.parametrize("channels", [4, 7])
+@pytest.mark.parametrize(
+    ("src", "dst"),
+    [((480, 640), (720, 1280)), ((592, 1040), (480, 640)), ((720, 960), (720, 1601)), ((928, 672), (1501, 672))],
+)
+def test_mlx_resize_per_pixel_is_the_matrix_resize(src: tuple[int, int], dst: tuple[int, int], channels: int) -> None:
+    mx = pytest.importorskip("mlx.core")
+    x = mx.array(np.random.default_rng(8).random((2, *src, channels), dtype=np.float32) * 7 - 2)
+    np.testing.assert_array_equal(
+        np.asarray(mlx_bilinear.resize_pixels(x, dst)), np.asarray(mlx_bilinear.resize(x, dst))
+    )
+
+
+@pytest.mark.mlx
+def test_moge_finish_in_bands(monkeypatch: pytest.MonkeyPatch) -> None:
+    maps = np.random.default_rng(9).standard_normal((2, 37, 53, 7)).astype(np.float32)
+    maps[..., 2] += 1  # depths in front of the camera
+    scale = np.array([1.5, 0.5], np.float32)
+    want = moge_params.finish(maps, scale, (37, 53), None, normals=True)
+    monkeypatch.setattr(moge_params, "_BAND", 3 * 53)
+    got = moge_params.finish(maps, scale, (37, 53), None, normals=True)
+    assert set(got) == set(want) == {"depth", "points", "mask", "intrinsics", "normals"}
+    for k in want:
+        np.testing.assert_array_equal(got[k], want[k])

@@ -5,6 +5,7 @@ from __future__ import annotations
 import itertools
 import math
 
+import numpy as np
 import pytest
 import torch
 import torch.nn.functional as F
@@ -12,6 +13,7 @@ import torch.nn.functional as F
 from fastforks import pose
 from fastforks._core.errors import WeightsError
 from fastforks.kernels import cudnn_hacc
+from fastforks.pose.models.retinaface import mlx as host
 from fastforks.pose.models.retinaface import model as rf
 from fastforks.pose.models.retinaface.net import HEAD, _up
 
@@ -76,6 +78,24 @@ def test_nms_drops_boxes_a_kept_one_overlaps():
     boxes = torch.tensor([[0.0, 0.0, 10.0, 10.0], [1.0, 0.0, 11.0, 10.0], [8.0, 0.0, 18.0, 10.0]])
     assert rf.nms(boxes, 0.4).tolist() == [0, 2]
     assert rf.nms(boxes[:0], 0.4).tolist() == []
+
+
+def test_numpy_decoding_of_the_cells_above_a_threshold_is_the_full_decoding_filtered():
+    g = torch.Generator().manual_seed(1)
+    maps = tuple(torch.randn(2, HEAD, 64 // s, 96 // s, generator=g) for s in rf.STEPS)
+    arrays = tuple(m.numpy() for m in maps)
+    want = rf.decode(maps, 64, 96)
+    for i in range(2):
+        every = host.decode(arrays, i, -1.0)
+        for got, full in zip(every, want, strict=True):  # the torch decoding of all of them, to float rounding
+            torch.testing.assert_close(torch.from_numpy(got), full[i], rtol=1e-5, atol=1e-4)
+        threshold = float(np.median(every[0]))
+        keep = every[0] > threshold
+        assert 0 < keep.sum() < len(keep)
+        for got, full in zip(host.decode(arrays, i, threshold), every, strict=True):
+            assert got.dtype == np.float32
+            assert np.array_equal(got, full[keep])
+        assert [len(v) for v in host.decode(arrays, i, 2.0)] == [0, 0, 0]
 
 
 @pytest.mark.gpu

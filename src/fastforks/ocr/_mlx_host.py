@@ -9,6 +9,8 @@ decoding (`_host`). The kernels read every image size from their inputs, so one 
 from __future__ import annotations
 
 import functools
+import os
+from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -24,6 +26,8 @@ if TYPE_CHECKING:
 __all__ = ["Crops", "ctc_best", "det_input", "line_crops", "rec_batches"]
 
 F32 = np.float32
+_THREADS = 4  # threads at most for the crop coordinates of one image
+_THREADED = 1 << 19  # crop pixels of one image from which they share the coordinates (below, a few milliseconds)
 
 _RESIZE = metal_kernel(
     name="ocr_cv2_linear_levels",
@@ -61,12 +65,12 @@ _CUBIC = metal_kernel(
     output_names=["out"],
     source="""
         // one thread per crop pixel: OpenCV's remapBicubic (16 taps, int16 weights summing to 2^15, replicated
-        // border) of 3 planes. `coords[p]`: source pixel x, y and the weight table's row.
+        // border) of 3 planes. `coords` `[3, P]`: source pixel x, y and the weight table's row of every pixel.
         uint p = thread_position_in_grid.x;
         int h = src_shape[1], w = src_shape[2];
-        size_t total = coords_shape[0];
-        int sx = coords[3 * p], sy = coords[3 * p + 1];
-        size_t row = size_t(coords[3 * p + 2]) * 16;
+        size_t total = coords_shape[1];
+        int sx = coords[p], sy = coords[total + p];
+        size_t row = size_t(coords[2 * total + p]) * 16;
         int3 acc = int3(0);
         for (int k1 = 0; k1 < 4; ++k1) {
             size_t line = size_t(clamp(sy + k1 - 1, 0, h - 1)) * w;
@@ -122,11 +126,13 @@ def det_input(bgr: np.ndarray) -> mx.array:
     )[0]
 
 
-def _coords(mat: list[float], h: int, w: int) -> np.ndarray:
-    """`_host._coords` of one `h x w` crop as `[h, w, 3]` int32: source x, source y, weight table row.
+def _coords(mat: list[float], out: np.ndarray) -> None:
+    """`_host._coords` of one crop into `out` `[3, h, w]` int16: source x, source y, weight table row.
 
-    Row and column terms broadcast against each other (the same float64 sums in the same order).
+    Row and column terms broadcast against each other (the same float64 sums in the same order); every value fits
+    int16 (x and y are saturated to it, there are 1024 rows of weights).
     """
+    h, w = out.shape[1:]
     bw = min(_crop.BLOCK * _crop.BLOCK // min(_crop.BLOCK // 2, h), w)
     col = np.arange(w)
     start = (col // bw * bw).astype(np.float64)
@@ -140,7 +146,6 @@ def _coords(mat: list[float], h: int, w: int) -> np.ndarray:
         ok = ww != 0
         ww = np.where(ok, _crop.TAB / np.where(ok, ww, 1), 0)
     lim = float(2**31 - 1)
-    out = np.empty((h, w, 3), np.int32)
     low = []
     for c in (0, 1):
         v = r[3 * c] * start + r[3 * c + 1] * y + r[3 * c + 2]  # per block row start
@@ -149,9 +154,27 @@ def _coords(mat: list[float], h: int, w: int) -> np.ndarray:
         np.clip(v, -lim - 1, lim, out=v)
         i = np.rint(v, out=v).astype(np.int32)
         low.append(i & (_crop.TAB - 1))
-        out[..., c] = np.clip(i >> 5, -(2**15), 2**15 - 1)
-    out[..., 2] = low[1] * _crop.TAB + low[0]
-    return out
+        i >>= 5
+        out[c] = np.clip(i, -(2**15), 2**15 - 1, out=i)
+    out[2] = low[1] * _crop.TAB + low[0]
+
+
+@functools.cache
+def _pool() -> ThreadPoolExecutor:  # one pool for the process (MLX does not survive a fork, so neither must it)
+    return ThreadPoolExecutor(min(_THREADS, os.cpu_count() or 1), thread_name_prefix="fastforks-ocr")
+
+
+def _all_coords(jobs: list[tuple[list[float], np.ndarray]], pixels: int) -> None:
+    """`_coords` of every `(mat, out)`, the crops of a large page on `_pool` (NumPy releases the GIL)."""
+    if pixels >= _THREADED and len(jobs) > 1:
+        try:
+            list(_pool().map(_coords, *zip(*jobs, strict=True)))
+        except RuntimeError:  # interpreter shutdown (an `atexit` handler): no new work for threads
+            pass
+        else:
+            return
+    for mat, out in jobs:
+        _coords(mat, out)
 
 
 class Crops:
@@ -175,19 +198,21 @@ class Crops:
 def line_crops(bgr: np.ndarray, quads: np.ndarray) -> Crops:
     """`_host.line_crops` of `[1, 3, H, W]` uint8: every quad's crop, tall ones rotated, in one GPU buffer."""
     src, sizes = _crop.crop_sources(quads)
-    parts, shapes, offsets, total = [], [], [], 0
-    for mat, (h, w) in zip(_crop.perspectives(src, sizes), sizes, strict=True):
-        c = _coords(mat, h, w)
-        if h * 1.0 / w >= _crop.TALL:
-            c = np.rot90(c, 1, (0, 1))
-        parts.append(c.reshape(-1, 3))
-        shapes.append((c.shape[0], c.shape[1]))
+    shapes, offsets, total = [], [], 0
+    for h, w in sizes:
+        shapes.append((w, h) if h * 1.0 / w >= _crop.TALL else (h, w))
         offsets.append(total)
-        total += c.shape[0] * c.shape[1]
+        total += h * w
     if total == 0:
         return Crops(None, shapes, offsets)
+    coords = np.empty((3, total), np.int16)  # of all crops, each written in place
+    jobs = []
+    for mat, (h, w), shape, at in zip(_crop.perspectives(src, sizes), sizes, shapes, offsets, strict=True):
+        out = coords[:, at : at + h * w].reshape(3, *shape)
+        jobs.append((mat, out if shape == (h, w) else np.rot90(out, -1, (1, 2))))  # written through the view, rotated
+    _all_coords(jobs, total)
     levels = _CUBIC(
-        inputs=[mx.array(bgr[0]), mx.array(np.concatenate(parts)), _table()],
+        inputs=[mx.array(bgr[0]), mx.array(coords), _table()],
         grid=(total, 1, 1),
         threadgroup=(256, 1, 1),
         output_shapes=[(3, total)],
