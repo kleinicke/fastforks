@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- MLX U2Net (u2netp): the one-channel side convolutions take their bias as a kernel input instead of a constant in the source: 13 -> 8 Metal libraries and a first-ever call (M1 Pro, fp16, never-built kernels, two runs each) of 2.73/2.70 -> 1.41/1.42 s. Outputs bit-identical (u2netp and IS-Net, fp16 and fp32), warm time and MLX peak memory unchanged.
 - MLX HED: the projections' scaled bias is computed before the trace, not as a constant kernel per block: 9 -> 4 Metal libraries and a first-ever call (M1 Pro, fp16, never-built kernels, two runs each) of 2.30/2.26 -> 1.01/1.01 s. Outputs bit-identical (fp16 and fp32), warm time and MLX peak memory unchanged.
 - MLX MVSplat: the group norm means of the cost volume no longer write their 1/count factor into the kernel source, so the channel widths share kernels: 27 -> 22 Metal libraries and a first-ever call (M1 Pro, fp16, never-built kernels, two runs each) of 5.66/5.68 -> 4.16/4.30 s. Outputs bit-identical (fp16 and fp32), warm time and MLX peak memory unchanged.
 - MLX LocoTrack starts slightly faster when the system's Metal shader cache misses: its group norm's mean factor is an array (M1 Pro, `locotrack-s`, float16, never-built first call: 36 -> 34 Metal libraries, 7.6-7.8 -> 6.9-7.4 s; outputs bit-identical, warm time and peak memory unchanged).
