@@ -43,3 +43,26 @@ First call 0.52 -> 0.48 s (tiny). Tiny det now 3.95 ms, near the manual-graph 3.
 Exactness: `tests/test_kernel_fuzz.py::test_ocr_se_gate` (C up to 700, R up to 180, batch 1/6) vs fp32-sum + fp16-rounded
 reference, atol 4e-3 (summation order only); ppocrv6 tests + ocr fuzz tests 41 passed; recognised texts identical
 (md5 above). The GPU goldens for ppocr are not available locally (`FASTFORKS_GOLDEN_PATH`), skipped.
+
+## SE scale (O60)
+
+`Program.se_gates` also turns each gate's `multiply` into `se_scale` (`ocr_levels.se_scale_f16`: 8 fp16 per thread,
+channels-last or NCHW, one fp32 rounding = PyTorch's `x * s` bit for bit; other layouts fall back to `x * s`). New
+unpublished ocr_levels id 6056d78bb9ad (pip CUDA 13.0). GPU (`det_kernels.py`, v6-small det): the 13 broadcast multiplies
+~0.24 ms -> 0.133 ms.
+
+Command: `TAG=2026-12-05f bash results/kgap_trt/ocr_host/ab_host.sh ppocrv6-tiny@1 ppocrv6-small@1 ppocrv6-medium@1`
+(before = `git archive c0fb50633 src`, after = working tree; raw `../ocr_host/ab_2026-12-05f.jsonl`)
+
+| model | full before | full after | det before | det after | rec before | rec after | peak before/after | texts |
+|---|---|---|---|---|---|---|---|---|
+| ppocrv6-tiny | 23.51 | 23.53 | 3.93 | 4.03 | 7.18 | 7.11 | 94 / 94 | identical |
+| ppocrv6-small | 43.22 | 42.81 | 6.71 | 6.65 | 22.89 | 22.56 | 181 / 181 | identical |
+| ppocrv6-medium | 84.28 | 83.57 | 18.03 | 17.94 | 54.53 | 53.82 | 286 / 286 | identical |
+
+Tiny (host-bound) unchanged within noise. Exactness: `test_ocr_se_scale` (torch.equal, CL / NCHW / fallback),
+ppocrv6 tests + ocr fuzz tests 44 passed, texts identical.
+
+Next (per-step profile `det_stem.py`, logs in the next section): the stem concat of the strided SAME max-pool view
+and the conv branch runs PyTorch's generic cat (v6-small 0.81 ms, medium 0.73); the neck concat of 4 nearest-upsampled
+maps 0.35 / 0.38 ms plus 0.16 / 0.29 ms upsample copies.

@@ -1,0 +1,49 @@
+ppocrv6-small@1 total 6.672 launches 157
+    1.863   30 void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native:
+    1.735   20 void fused_conv_kernel<Fused<cutlass::gemm::GemmShape<128, 64, 32>, cutlass::gemm::GemmSha
+    0.946   17 void dwconv_tw<2>(__half const*, __half const*, __half const*, __half*, int, int, int, int
+    0.366   11 void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunctor_add<c10::Half>, 
+    0.321   10 void fused_conv_kernel<Fused<cutlass::gemm::GemmShape<64, 128, 32>, cutlass::gemm::GemmSha
+    0.315    1 void at::native::(anonymous namespace)::CatArrayBatchedCopy_alignedK_contig<at::native::(a
+    0.258    3 sm80_xmma_fprop_implicit_gemm_indexed_wo_smem_f16f16_f16f32_f32_nhwckrsc_nhwc_tilesize128x
+    0.199    8 void cutlass::Kernel2<cutlass_80_wmma_tensorop_f16_s161616gemm_f16_32x32_64x1_tn_align8>(c
+    0.165   13 void at::native::reduce_kernel<128, 4, at::native::ReduceOp<c10::Half, at::native::MeanOps
+    0.156    3 void at::native::vectorized_elementwise_kernel<4, at::native::(anonymous namespace)::launc
+    0.133    1 maxpool_nhwc8(__half const*, __half*, int, int, int, int, int, int, int, int, int, int, in
+    0.082    1 void cutlass::Kernel2<cutlass_80_wmma_tensorop_f16_s161616gemm_f16_32x32_32x1_nn_align2>(c
+    0.077    2 void at::native::vectorized_elementwise_kernel<4, at::native::FillFunctor<c10::Half>, std:
+    0.044   26 se_fc_f16
+    0.006    1 void at::native::vectorized_elementwise_kernel<4, at::native::sigmoid_kernel_cuda(at::Tens
+    0.005   10 Memset (Device)
+------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ----------------------------------------------------------------------  
+                          Name    Self CPU %      Self CPU   CPU total %     CPU total  CPU time avg     Self CUDA   Self CUDA %    CUDA total  CUDA time avg    # of Calls                                                            Input Shapes  
+------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ----------------------------------------------------------------------  
+void fused_conv_kernel<Fuse...         0.00%       0.000us         0.00%       0.000us       0.000us       1.735ms        26.01%       1.735ms      86.749us            20                                                                      []  
+void at::native::elementwis...         0.00%       0.000us         0.00%       0.000us       0.000us       1.390ms        20.84%       1.390ms     106.938us            13                                                                      []  
+                     aten::cat         0.64%      36.319us         1.11%      62.939us      31.469us       1.084ms        16.25%       1.084ms     542.171us             2                                                                [[], []]  
+void dwconv_tw<2>(__half co...         0.00%       0.000us         0.00%       0.000us       0.000us     946.007us        14.18%     946.007us      55.647us            17                                                                      []  
+void at::native::vectorized...         0.00%       0.000us         0.00%       0.000us       0.000us     365.948us         5.49%     365.948us      33.268us            11                                                                      []  
+void fused_conv_kernel<Fuse...         0.00%       0.000us         0.00%       0.000us       0.000us     321.309us         4.82%     321.309us      32.131us            10                                                                      []  
+void at::native::(anonymous...         0.00%       0.000us         0.00%       0.000us       0.000us     314.750us         4.72%     314.750us     314.750us             1                                                                      []  
+                     aten::add         0.26%      14.648us         0.43%      24.576us      12.288us     314.365us         4.71%     314.365us     157.182us             2                              [[1, 96, 272, 480], [1, 96, 272, 480], []]  
+void at::native::elementwis...         0.00%       0.000us         0.00%       0.000us       0.000us     237.630us         3.56%     237.630us      18.279us            13                                                                      []  
+void at::native::elementwis...         0.00%       0.000us         0.00%       0.000us       0.000us     235.037us         3.52%     235.037us      58.759us             4                                                                      []  
+                     aten::pad         0.14%       8.096us         1.40%      78.929us      78.929us       0.000us         0.00%     216.926us     216.926us             1                                         [[1, 24, 544, 960], [], [], []]  
+         aten::constant_pad_nd         0.23%      13.154us         1.25%      70.833us      70.833us       0.000us         0.00%     216.926us     216.926us             1                                             [[1, 24, 544, 960], [], []]  
+                  aten::conv2d         0.07%       4.097us         2.47%     139.753us     139.753us       0.000us         0.00%     202.366us     202.366us             1               [[1, 3, 1088, 1920], [24, 3, 3, 3], [24], [], [], [], []]  
+             aten::convolution         0.10%       5.720us         2.40%     135.656us     135.656us       0.000us         0.00%     202.366us     202.366us             1       [[1, 3, 1088, 1920], [24, 3, 3, 3], [24], [], [], [], [], [], []]  
+            aten::_convolution         0.42%      23.825us         2.30%     129.936us     129.936us       0.000us         0.00%     202.366us     202.366us             1  [[1, 3, 1088, 1920], [24, 3, 3, 3], [24], [], [], [], [], [], [], [],   
+void cutlass::Kernel2<cutla...         0.00%       0.000us         0.00%       0.000us       0.000us     199.231us         2.99%     199.231us      24.904us             8                                                                      []  
+                    aten::add_         0.42%      23.774us         0.66%      37.360us      18.680us     185.726us         2.78%     185.726us      92.863us             2                                  [[1, 24, 544, 960], [1, 24, 1, 1], []]  
+void at::native::reduce_ker...         0.00%       0.000us         0.00%       0.000us       0.000us     164.574us         2.47%     164.574us      12.660us            13                                                                      []  
+                   aten::copy_         0.12%       6.893us         0.23%      12.844us      12.844us     159.198us         2.39%     159.198us     159.198us             1                              [[1, 24, 544, 960], [1, 24, 544, 960], []]  
+void at::native::vectorized...         0.00%       0.000us         0.00%       0.000us       0.000us     156.286us         2.34%     156.286us      52.095us             3                                                                      []  
+                  aten::conv2d         0.03%       1.622us         1.21%      68.519us      68.519us       0.000us         0.00%     155.391us     155.391us             1               [[1, 12, 545, 961], [24, 12, 2, 2], [24], [], [], [], []]  
+             aten::convolution         0.04%       2.185us         1.18%      66.897us      66.897us       0.000us         0.00%     155.391us     155.391us             1       [[1, 12, 545, 961], [24, 12, 2, 2], [24], [], [], [], [], [], []]  
+            aten::_convolution         0.13%       7.585us         1.15%      64.712us      64.712us       0.000us         0.00%     155.391us     155.391us             1  [[1, 12, 545, 961], [24, 12, 2, 2], [24], [], [], [], [], [], [], [],   
+                    aten::relu         0.11%       6.282us         0.73%      41.258us      20.629us       0.000us         0.00%     142.814us      71.407us             2                                                     [[1, 24, 544, 960]]  
+               aten::clamp_min         0.39%      21.991us         0.62%      34.976us      17.488us     142.814us         2.14%     142.814us      71.407us             2                                                 [[1, 24, 544, 960], []]  
+------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ----------------------------------------------------------------------  
+Self CPU time total: 5.651ms
+Self CUDA time total: 6.672ms
+

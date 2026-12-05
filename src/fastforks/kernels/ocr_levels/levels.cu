@@ -349,3 +349,25 @@ extern "C" __global__ void __launch_bounds__(256)
     const float t = act ? __half2float(__float2half_rn(__half2float(__float2half_rn(z * slope)) + offset)) : z;
     y[(long long)blockIdx.y * N + n] = __float2half_rn(act ? fminf(fmaxf(t, 0.f), 1.f) : fmaxf(z, 0.f));
 }
+
+// Squeeze-excitation scale y = x * s of an fp16 map x [B, C, H, W] by its gate s [B, C], 8 halves per thread (16-byte
+// loads): channels-last (nhwc 1, C % 8 == 0) or NCHW (H * W % 8 == 0). The fp16 x fp16 product is exact in float32, so one
+// rounding equals PyTorch's `x * s`; its broadcast multiply on channels-last maps is not vectorized (~2x slower).
+extern "C" __global__ void se_scale_f16(const uint4* __restrict__ x, const __half* __restrict__ s, uint4* __restrict__ y,
+                                        int64_t vecs, int C, int64_t HW, int nhwc) {
+    for (int64_t i = int64_t(blockIdx.x) * blockDim.x + threadIdx.x; i < vecs; i += int64_t(blockDim.x) * gridDim.x) {
+        const int64_t e = i * 8, b = e / (HW * C);
+        uint4 v = x[i];
+        __half* h = reinterpret_cast<__half*>(&v);
+        if (nhwc) {
+            const __half* g = s + b * C + e % C;
+#pragma unroll
+            for (int k = 0; k < 8; ++k) h[k] = __float2half_rn(__half2float(h[k]) * __half2float(g[k]));
+        } else {
+            const float g = __half2float(s[e / HW]);
+#pragma unroll
+            for (int k = 0; k < 8; ++k) h[k] = __float2half_rn(__half2float(h[k]) * g);
+        }
+        y[i] = v;
+    }
+}

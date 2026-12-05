@@ -147,6 +147,12 @@ def _se_gate(m, w1, b1, w2, b2, *, slope, offset):
     return ocr_levels.se_gate(m, w1, b1, w2, b2, slope, offset)
 
 
+@_op("se_scale")
+def _se_scale(x, s):
+    """A squeeze-excitation gate's multiply, vectorized on channels-last maps (`ocr_levels`)."""
+    return ocr_levels.se_scale(x, s)
+
+
 @_op("fvm_conv")
 def _fvm_conv(x, w, bias=None, *, strides, padding, act):
     """A k x k convolution (one group) on fvm_conv, channels-last, the activation (code) in its epilogue."""
@@ -621,6 +627,8 @@ class Program(nn.Module):
     def se_gates(self) -> int:
         """Run each fp16 CUDA squeeze-excitation gate (1x1 relu, 1x1, hardsigmoid of a pooled map) as one `se_gate`.
 
+        Its multiply becomes an `se_scale`.
+
         The pooled map's two GEMMs, two bias epilogues and hardsigmoid were ~8 launches per SE block (PP-OCRv6-tiny's
         detector: 13 blocks, launch-bound at 1080x1920); returns how many moved.
         """
@@ -638,7 +646,13 @@ class Program(nn.Module):
                 continue
             steps.append(self.steps[at])
             at += 1
-        self.steps = steps
+        gates = {outs[0] for name, _, _, outs in steps if name == "se_gate"}
+        self.steps = [
+            ("se_scale", sorted(ins, key=gates.__contains__), {}, outs)
+            if name == "multiply" and len(ins) == 2 and len(gates.intersection(ins)) == 1  # noqa: PLR2004 - map, gate
+            else (name, ins, attrs, outs)
+            for name, ins, attrs, outs in steps
+        ]
         return n
 
     def _se_gate(self, window: list[_Step], uses: dict[int, int]) -> bool:

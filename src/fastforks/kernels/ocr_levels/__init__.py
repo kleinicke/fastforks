@@ -1,4 +1,4 @@
-"""OCR kernels: BGR bytes, detector input, depthwise 9x9, fp16 1x1 epilogues, SE gates, crops, components, lines."""
+"""OCR kernels: BGR bytes, detector input, depthwise 9x9, fp16 1x1 epilogues, SE blocks, crops, components, lines."""
 
 from pathlib import Path
 
@@ -20,6 +20,7 @@ SIGNATURES = {
     "det_page_f16": "plllii" + "p" * 9 + "ii" + "f" * 6,
     "det_page_f32": "plllii" + "p" * 9 + "ii" + "f" * 6,
     "se_fc_f16": "ppppiiiff",
+    "se_scale_f16": "ppplili",
 } | {f"bias_{e}": "ppppiii" for e in _EPILOGUES}
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 
@@ -78,6 +79,21 @@ def se_gate(  # noqa: PLR0913, PLR0917 - the pooled map, both layers and the har
     lib.launch("se_fc_f16", ((r + 7) // 8, b, 1), (256, 1, 1), m.contiguous(), w1, b1, h, c, r, 0, 0.0, 0.0)
     lib.launch("se_fc_f16", ((c + 7) // 8, b, 1), (256, 1, 1), h, w2, b2, s, r, c, 1, slope, offset)
     return s
+
+
+def se_scale(x: torch.Tensor, s: torch.Tensor) -> torch.Tensor:
+    """`x * s` of an fp16 map `[B, C, H, W]` and its gate `[B, C, 1, 1]`, bit-equal; PyTorch's where unsupported."""
+    b, c, h, w = x.shape
+    nhwc = x.is_contiguous(memory_format=torch.channels_last) and c % 8 == 0
+    if (
+        not (x.is_cuda and x.dtype == s.dtype == torch.float16 and s.shape == (b, c, 1, 1) and s.is_contiguous())
+        or x.data_ptr() % 16
+        or not (nhwc or (x.is_contiguous() and h * w % 8 == 0))
+    ):
+        return x * s
+    y = torch.empty_like(x)
+    load(x.device).launch("se_scale_f16", *linear(x.numel() // 8), x, s, y, x.numel() // 8, c, h * w, int(nhwc))
+    return y
 
 
 def warp_crops(  # noqa: PLR0913, PLR0917 - the image, the per-crop tables and the output size
