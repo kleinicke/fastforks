@@ -63,7 +63,7 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`vitpose-plus-base`](#vitpose) | yes | 11.9, 9.5x | 344, 0.46x |
 | [`vitpose-plus-huge`](#vitpose) | yes | 62.5, 3.9x | 1406, 0.34x |
 | [`vitpose-plus-large`](#vitpose) | yes | 33.2, 5.0x | 764, 0.36x |
-| [`vitpose-plus-small`](#vitpose) | yes | 6.05, 17.2x | 198, 0.64x |
+| [`vitpose-plus-small`](#vitpose) | yes | 6.04, 17.2x | 224, 0.72x |
 | [`yunet-n`](#yunet) | yes | 2.22, 2.7x | 104, 0.62x |
 | [`yunet-s`](#yunet) | yes | 2.00, 2.8x | 104, 0.7x |
 
@@ -962,7 +962,7 @@ Commercial use: yes.
 |---|---|---|---|---|
 | `vitpose-base-simple` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 145<br>109<br>18.1<br>12.1<br>16.0<br>9.36 (network on person crops only) | 667 / 702<br>828 / 962<br>312 / 342<br>295 / 344<br>590 / 622<br>499 / 550 |
 | `vitpose-base` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 139<br>105<br>17.8<br>12.0<br>16.4<br>8.88 (network on person crops only) | 592 / 602<br>713 / 762<br>299 / 322<br>274 / 364<br>597 / 622<br>473 / 516 |
-| `vitpose-plus-small` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 120<br>104<br>7.83<br>6.05<br>7.54<br>3.39 (network on person crops only) | 298 / 310<br>312 / 376<br>164 / 196<br>145 / 198<br>472 / 496<br>214 / 256 |
+| `vitpose-plus-small` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 120<br>104<br>7.83<br>6.04<br>5.58<br>3.39 (network on person crops only) | 298 / 310<br>312 / 376<br>164 / 196<br>147 / 224<br>180 / 212<br>unknown |
 | `vitpose-plus-base` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 162<br>113<br>17.9<br>11.9<br>16.4<br>8.87 (network on person crops only) | 729 / 742<br>918 / 1002<br>299 / 322<br>274 / 344<br>597 / 622<br>473 / 516 |
 | `vitpose-plus-large` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 331<br>165<br>53.7<br>33.2<br>46.9<br>29.3 (network on person crops only) | 2111 / 2144<br>2873 / 3004<br>1014 / 1062<br>706 / 764<br>1014 / 1062<br>1312 / 1338 |
 | `vitpose-plus-huge` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 610<br>242<br>102<br>62.5<br>92.9<br>58.7 (network on person crops only) | 4100 / 4124<br>5732 / 5846<br>1382 / 1424<br>1351 / 1406<br>1641 / 1682<br>2595 / 2654 |
@@ -994,7 +994,6 @@ Warm inference time and peak reserved GPU memory for the same input with both se
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `vitpose-base-simple` 3000x4000 (4.5 GiB peak allocated, 4.8 reserved); `vitpose-base` 3000x4000 (4.5 GiB peak allocated, 4.8 reserved); `vitpose-plus-small` 3000x4000 (4.4 GiB peak allocated, 4.6 reserved); `vitpose-plus-base` 3000x4000 (4.5 GiB peak allocated, 4.8 reserved); `vitpose-plus-large` 3000x4000 (4.9 GiB peak allocated, 5.2 reserved); `vitpose-plus-huge` 3000x4000 (5.5 GiB peak allocated, 5.7 reserved)
 - `vitpose-base-simple` 1080x1920, first call: portable + torch.compile 12 s (cold Inductor cache), TensorRT fp16 35 s (ONNX + engine).
 - `vitpose-base` 1080x1920, first call: portable + torch.compile 11 s (cold Inductor cache), TensorRT fp16 36 s (ONNX + engine).
-- `vitpose-plus-small` 1080x1920, first call: portable + torch.compile 11 s (cold Inductor cache), TensorRT fp16 38 s (ONNX + engine).
 - `vitpose-plus-base` 1080x1920, first call: portable + torch.compile 11 s (cold Inductor cache), TensorRT fp16 35 s (ONNX + engine).
 - `vitpose-plus-large` 1080x1920, first call: portable + torch.compile 18 s (cold Inductor cache), TensorRT fp16 39 s (ONNX + engine).
 - `vitpose-plus-huge` 1080x1920, first call: portable + torch.compile 21 s (cold Inductor cache), TensorRT fp16 47 s (ONNX + engine).

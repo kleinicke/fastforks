@@ -12,7 +12,7 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 
 | model | commercial | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
 |---|---|---|---|
-| [`clipseg`](#clipseg) | yes | 2.76, 5.6x | 362, 0.9x |
+| [`clipseg`](#clipseg) | yes | 2.83, 5.4x | 412, 1.0x |
 | [`edgetam`](#edgetam) | yes | 6.94, 3.2x | 156, 0.33x |
 | [`efficientvit-sam-l0`](#efficientvit_sam) | yes | 4.55, 5.8x | 236, 1.0x |
 | [`efficientvit-sam-l1`](#efficientvit_sam) | yes | 5.47, 5.5x | 264, 0.95x |
@@ -27,8 +27,8 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`sam-vit-b`](#sam) | yes | 31.9, 3.1x | 380, 0.21x |
 | [`sam-vit-h`](#sam) | yes | 124, 2.5x | 1524, 0.28x |
 | [`sam-vit-l`](#sam) | yes | 70.3, 2.8x | 842, 0.24x |
-| [`sam2.1-hiera-base-plus`](#sam2) | yes | 22.6, 2.1x | 464, 0.53x |
-| [`sam2.1-hiera-large`](#sam2) | yes | 48.6, 1.8x | 768, 0.51x |
+| [`sam2.1-hiera-base-plus`](#sam2) | yes | 22.6, 2.1x | 490, 0.56x |
+| [`sam2.1-hiera-large`](#sam2) | yes | 49.2, 1.8x | 836, 0.55x |
 | [`sam2.1-hiera-small`](#sam2) | yes | 15.6, 2.7x | 386, 0.58x |
 | [`sam2.1-hiera-tiny`](#sam2) | yes | 13.9, 2.7x | 362, 0.57x |
 | [`sam3`](#sam3) | yes | 103, 2.5x | 1922, 0.9x |
@@ -43,7 +43,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `clipseg` | synthetic (1024x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 15.3<br>4.46<br>2.76<br>3.19<br>1.75 (segmentation network on a normalized 352x352 image and precomputed text embedding only) | 346 / 404<br>328 / 356<br>335 / 362<br>348 / 374<br>464 / 480 |
+| `clipseg` | synthetic (1024x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 15.3<br>4.46<br>2.83<br>3.22<br>1.76 (segmentation network on a normalized 352x352 image and precomputed text embedding only) | 346 / 404<br>328 / 356<br>341 / 412<br>353 / 382<br>unknown |
 
 <details><summary>Details</summary>
 
@@ -58,7 +58,6 @@ Commercial use: yes.
 - Outputs: boxes, scores, masks
 - Input size: any H x W >= 1, resized inside to the fixed encoder input 352x352 (the default export size)
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `clipseg` 3000x4000 (0.7 GiB peak allocated, 0.9 reserved)
-- `clipseg` 1024x1024, first call: portable + torch.compile 10 s (cold Inductor cache), TensorRT fp16 40 s (ONNX + engine).
 - `clipseg` original 1024x1024: .half() on 1 modules, fp16 inputs; transformers CLIPSegProcessor (CPU) + CLIPSegForImageSegmentation, text tower per call, masks at logits > 0
 - `clipseg` load / first call: original 3.05 s / 0.021 s, portable 4.93 s / 0.287 s, kernels 4.54 s / 0.236 s
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
@@ -492,8 +491,8 @@ Commercial use: yes.
 |---|---|---|---|---|
 | `sam2.1-hiera-tiny` | synthetic (1024x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 66.3<br>38.0<br>16.6<br>13.9<br>14.2<br>8.56 (image encoder only) | 622 / 676<br>577 / 636<br>304 / 382<br>316 / 362<br>270 / 322<br>414 / 446 |
 | `sam2.1-hiera-small` | synthetic (1024x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 74.8<br>41.8<br>18.8<br>15.6<br>14.9<br>9.93 (image encoder only) | 649 / 698<br>618 / 662<br>318 / 366<br>330 / 386<br>283 / 326<br>429 / 452 |
-| `sam2.1-hiera-base-plus` | synthetic (1024x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 107<br>47.2<br>31.9<br>22.6<br>26.4<br>16.7 (image encoder only) | 830 / 868<br>823 / 870<br>400 / 444<br>420 / 464<br>365 / 404<br>588 / 620 |
-| `sam2.1-hiera-large` | synthetic (1024x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 242<br>86.4<br>68.0<br>48.6<br>59.5<br>38.1 (image encoder only) | 1474 / 1518<br>1656 / 1724<br>730 / 768<br>748 / 768<br>678 / 748<br>1212 / 1232 |
+| `sam2.1-hiera-base-plus` | synthetic (1024x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 107<br>47.2<br>31.9<br>22.6<br>26.4<br>16.7 (image encoder only) | 830 / 868<br>823 / 870<br>400 / 444<br>422 / 490<br>365 / 404<br>588 / 620 |
+| `sam2.1-hiera-large` | synthetic (1024x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 242<br>86.4<br>68.0<br>49.2<br>59.5<br>38.1 (image encoder only) | 1474 / 1518<br>1656 / 1724<br>730 / 768<br>751 / 836<br>678 / 748<br>1212 / 1232 |
 
 <details><summary>Details</summary>
 
@@ -503,7 +502,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/facebookresearch/sam2/blob/main/README.md (License section: model checkpoints and code under Apache 2.0)
 - Training data: SA-1B and the SA-V video dataset (plus internal data) per the paper; SA-V itself is under CC BY 4.0, SA-1B under its research licence
 - Options: `samurai` = False, `cuda_graphs` = True (speed only), `cuda_graphs_encoder` = False (speed only)
-- Kernel libraries: `dpt_fused`, `flash_hacc`
+- Kernel libraries: `dpt_fused`, `flash_hacc`, `sr_norm`, `window_norm`
 - Variants: `sam2.1-hiera-tiny`, `sam2.1-hiera-small`, `sam2.1-hiera-base-plus`, `sam2.1-hiera-large`
 - Outputs: pred_masks, iou_scores
 - Input size: any H x W >= 1, resized inside to the fixed encoder input 1024x1024 (the default export size)
@@ -548,10 +547,10 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `sam2.1-hiera-tiny` | 0.00122 / 0.00428 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `flash_hacc@213b87912db3:sm_120` |
-| `sam2.1-hiera-small` | 0.00539 / 0.01677 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `flash_hacc@213b87912db3:sm_120` |
-| `sam2.1-hiera-base-plus` | 0.00123 / 0.00648 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `flash_hacc@213b87912db3:sm_120` |
-| `sam2.1-hiera-large` | 0.01916 / 0.07994 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `flash_hacc@213b87912db3:sm_120` |
+| `sam2.1-hiera-tiny` | 0.00332 / 0.01532 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `flash_hacc@22094ea725f8:sm_120`, `sr_norm@3049893632b0:sm_120`, `window_norm@acfae19bd347:sm_120` |
+| `sam2.1-hiera-small` | 0.00402 / 0.01282 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `flash_hacc@22094ea725f8:sm_120`, `sr_norm@3049893632b0:sm_120`, `window_norm@acfae19bd347:sm_120` |
+| `sam2.1-hiera-base-plus` | 0.00294 / 0.01464 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `flash_hacc@22094ea725f8:sm_120`, `sr_norm@3049893632b0:sm_120`, `window_norm@acfae19bd347:sm_120` |
+| `sam2.1-hiera-large` | 0.01704 / 0.0619 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `flash_hacc@22094ea725f8:sm_120`, `sr_norm@3049893632b0:sm_120`, `window_norm@acfae19bd347:sm_120` |
 
 ### Limitations
 

@@ -15,9 +15,9 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`anysplat`](#anysplat) | no | 320, 2.3x | 4214, 0.45x |
 | [`depthsplat-small-re10k`](#depthsplat) | yes | 91.4, 1.4x | 844, 0.14x |
 | [`lingbot-map`](#lingbot_map) | yes | 456, 2.2x | 4050, 0.53x |
-| [`mapanything-apache`](#mapanything) | yes | 387, 5.1x | 3512, 0.4x |
+| [`mapanything-apache`](#mapanything) | yes | 388, 5.1x | 3814, 0.44x |
 | [`mvsanywhere`](#mvsanywhere) | no | 35.2, 6.2x | 760, 0.51x |
-| [`mvsplat-re10k`](#mvsplat) | yes | 123, 2.3x | 1056, 0.25x |
+| [`mvsplat-re10k`](#mvsplat) | yes | 123, 2.3x | 1512, 0.36x |
 | [`patchmatchnet`](#patchmatchnet) | yes | 29.5, 7.4x | 772, 0.61x |
 | [`pi3`](#pi3) | no | 511, 2.1x | 2294, 0.38x |
 | [`resplat-base-re10k`](#resplat) | no | 1169, 2.2x | 5546, 0.44x |
@@ -132,7 +132,7 @@ CPU, float32: max |diff| <= 1.6e-05 vs the original. GPU, float16 (the default),
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `depthsplat-small-re10k` | 0.00197 / 0.00898 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `depthsplat_corr@041692f383aa:sm_120`, `fastbb@7d058322634d:sm_120` |
+| `depthsplat-small-re10k` | 0.00197 / 0.00896 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `depthsplat_corr@041692f383aa:sm_120`, `fastbb@7d058322634d:sm_120` |
 
 ### Limitations
 
@@ -209,7 +209,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `mapanything-apache` | synthetic (336x518) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2875<br>1967<br>637<br>387<br>596<br>367 | 8064 / 8672<br>10227 / 10952<br>3252 / 3652<br>3152 / 3512<br>3347 / 3792<br>6220 / 6248 |
+| `mapanything-apache` | synthetic (336x518) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2875<br>1967<br>637<br>388<br>596<br>367 | 8064 / 8672<br>10227 / 10952<br>3252 / 3652<br>3177 / 3814<br>3347 / 3792<br>6220 / 6248 |
 
 <details><summary>Details</summary>
 
@@ -325,7 +325,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `mvsplat-re10k` | synthetic (336x518) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 279<br>182<br>123<br>115<br>106 | 2889 / 4160<br>1134 / 1212<br>925 / 1056<br>2762 / 2810<br>4953 / 4972 |
+| `mvsplat-re10k` | synthetic (336x518) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 279<br>182<br>123<br>115<br>106 | 2889 / 4160<br>1134 / 1212<br>928 / 1512<br>2762 / 2810<br>4953 / 4972 |
 
 <details><summary>Details</summary>
 
@@ -599,7 +599,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/VAST-AI-Research/TripoSR/blob/107cefdc244c39106fa830359024f6a2f1c78871/LICENSE and https://huggingface.co/stabilityai/TripoSR/blob/5b521936b01fbe1890f6f9baed0254ab6351c04a/README.md (license: mit)
 - Training data: Objaverse (Deitke et al. 2023): ~800K 3D objects from Sketchfab, rendered views (Per the report (arXiv 2403.02151): a curated subset of Objaverse rendered with varied lighting; the encoder is initialised from DINO ViT-B/16.)
 - Options: `resolution` = 256 (16 to 1024), `threshold` = 25.0 (>= 0.0)
-- Kernel libraries: `dpt_fused`, `fastbb`, `triposr_ops`
+- Kernel libraries: `dpt_fused`, `fastbb`, `triposr_ops`, `vit_gemm`
 - Variants: `triposr`
 - Outputs: mesh, triplane (in `extras`); kind: `scale_invariant`
 - Input size: any H x W >= 1, resized or padded inside the model
@@ -622,7 +622,7 @@ CPU, float32: max |diff| <= 0.05 vs the original. GPU, float16 (the default), po
 - One object per call, one view: the input should show a single object centred on a plain background (`multiview.object_view`); clutter or a full scene gives poor shapes. No depth maps or cameras are returned.
 - The mesh is in TripoSR's normalised object frame (inside a cube of half-side 0.87) at an unknown scale; it is not aligned to any camera.
 - Background removal is not part of the model: pass an RGBA image or a matting alpha to `multiview.object_view` (upstream uses rembg).
-- Portable: the time goes into the NeRF decoder MLP on the resolution^3 grid (memory-bound GEMMs), so `resolution=512` costs about 6x `256`; `kernels` (CUDA) fuses that MLP into one tensor-core kernel (RTX 5060 Ti: 372 -> 114 ms at 256). Apple MLX runs the marching cubes in PyTorch on the CPU.
+- Portable: the time goes into the NeRF decoder MLP on the resolution^3 grid (memory-bound GEMMs), so `resolution=512` costs about 6x `256`; `kernels` (CUDA) fuses that MLP into one tensor-core kernel (RTX 5060 Ti: 372 -> 114 ms at 256).
 
 </details>
 

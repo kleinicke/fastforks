@@ -170,7 +170,7 @@ Commercial use: yes.
   - `flowseek-t-things`: TartanAir, FlyingChairs (Freiburg), Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa) (TartanAir, FlyingChairs, then FlyingThings3D (part of SceneFlow))
   - `flowseek-t-things-notartan`: FlyingChairs (Freiburg), Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa) (FlyingChairs, then FlyingThings3D (part of SceneFlow))
 - Options: `iters` = 4 (>= 1)
-- Kernel libraries: `cudnn_hacc`, `dpt_fused`, `flowseek_corr`, `flow_upsample`
+- Kernel libraries: `cudnn_hacc`, `dpt_fused`, `flowseek_corr`, `flow_upsample`, `raft_flow`
 - Variants: `flowseek-t`, `flowseek-t-things`, `flowseek-t-things-notartan`
 - Outputs: flow
 - Input size: any H x W >= 128, resized or padded inside the model
@@ -210,9 +210,9 @@ CPU, float32: max |diff| <= 0.001 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `flowseek-t` | 0.00691 / 0.04024 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@48e0065bb7cf:sm_120`, `flow_upsample@5eca8c1a6d3b:sm_120`, `flowseek_corr@a93d9888c1a2:sm_120` |
-| `flowseek-t-things` | 0.0044 / 0.01967 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@48e0065bb7cf:sm_120`, `flow_upsample@5eca8c1a6d3b:sm_120`, `flowseek_corr@a93d9888c1a2:sm_120` |
-| `flowseek-t-things-notartan` | 0.00308 / 0.01398 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@48e0065bb7cf:sm_120`, `flow_upsample@5eca8c1a6d3b:sm_120`, `flowseek_corr@a93d9888c1a2:sm_120` |
+| `flowseek-t` | 0.00691 / 0.04024 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@48e0065bb7cf:sm_120`, `flow_upsample@5eca8c1a6d3b:sm_120`, `flowseek_corr@a93d9888c1a2:sm_120`, `raft_flow@65ccfc926459:sm_120` |
+| `flowseek-t-things` | 0.0044 / 0.01967 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@48e0065bb7cf:sm_120`, `flow_upsample@5eca8c1a6d3b:sm_120`, `flowseek_corr@a93d9888c1a2:sm_120`, `raft_flow@65ccfc926459:sm_120` |
+| `flowseek-t-things-notartan` | 0.00308 / 0.01398 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@48e0065bb7cf:sm_120`, `flow_upsample@5eca8c1a6d3b:sm_120`, `flowseek_corr@a93d9888c1a2:sm_120`, `raft_flow@65ccfc926459:sm_120` |
 
 </details>
 
@@ -259,7 +259,7 @@ Commercial use: yes.
   - `gmflow-scale2-regrefine6-kitti`: FlyingChairs (Freiburg), Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa), KITTI stereo / optical flow 2012 / 2015, not stated by the authors (FlyingChairs, FlyingThings3D, Virtual KITTI 2 (no dataset entry here yet, hence 'unstated'), then KITTI 2012 + 2015 (upstream scripts/gmflow_scale2_regrefine6_train.sh, stages vkitti2 and kitti_mix))
   - `gmflow-scale2-regrefine6-mixdata`: MODEL_ZOO.md: "trained on several mixed public datasets" (not listed)
 - Options: `cuda_graphs` = True (speed only)
-- Kernel libraries: `fastbb`, `flow_upsample`, `gmflow`
+- Kernel libraries: `fastbb`, `flow_upsample`, `gmflow`, `gmflow_match`
 - Variants: `gmflow-scale1-things`, `gmflow-scale1-mixdata`, `gmflow-scale2-things`, `gmflow-scale2-sintel`, `gmflow-scale2-mixdata`, `gmflow-scale2-regrefine6-things`, `gmflow-scale2-regrefine6-sintelft`, `gmflow-scale2-regrefine6-kitti`, `gmflow-scale2-regrefine6-mixdata`
 - Public TensorRT export is unavailable for `gmflow-scale2-things`, `gmflow-scale2-sintel`, `gmflow-scale2-mixdata`, `gmflow-scale2-regrefine6-things`, `gmflow-scale2-regrefine6-sintelft`, `gmflow-scale2-regrefine6-kitti`, `gmflow-scale2-regrefine6-mixdata` (the TensorRT 10 engine build fails (Myelin error on the attention graph)).
 - Outputs: flow
@@ -800,7 +800,7 @@ Commercial use: yes.
 - Licence evidence: <https://github.com/visinf/ReCoVEr/blob/503a27e38bad1080bd29da91df74c5523e11f8d8/LICENSE>
 - Training data: TartanAir, FlyingChairs (Freiburg), Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa), MPI Sintel optical flow, KITTI stereo / optical flow 2012 / 2015, HCI HD1K optical flow benchmark (TartanAir, FlyingChairs, FlyingThings3D (part of SceneFlow), then a mix of FlyingThings3D, Sintel, KITTI 2015 and HD1K (TSKH), as upstream's config/recover_*/Tartan*.json stages)
 - Options: `iters` = 4 (>= 1), `cuda_graphs` = True (speed only)
-- Kernel libraries: `recover_motion`, `flow_upsample`, `cudnn_hacc`, `dpt_fused`
+- Kernel libraries: `recover_motion`, `flow_upsample`, `cudnn_hacc`, `dpt_fused`, `fvm_conv`
 - Variants: `recover-cx`, `recover-rn`, `recover-mn`
 - Outputs: flow
 - Input size: any H x W >= 64, padded to a multiple of 8
@@ -834,9 +834,9 @@ CPU, float32: max |diff| <= 0.0001 vs the original. GPU, float16 (the default), 
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `recover-cx` | 0.00239 / 0.0075 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@48e0065bb7cf:sm_120`, `flow_upsample@5eca8c1a6d3b:sm_120`, `recover_motion@19f53c9206b0:sm_120` |
-| `recover-rn` | 0.00205 / 0.00879 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@48e0065bb7cf:sm_120`, `flow_upsample@5eca8c1a6d3b:sm_120`, `recover_motion@19f53c9206b0:sm_120` |
-| `recover-mn` | 0.0079 / 0.04396 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@48e0065bb7cf:sm_120`, `flow_upsample@5eca8c1a6d3b:sm_120`, `recover_motion@19f53c9206b0:sm_120`, `seg_conv@8eec95783e28:sm_120` |
+| `recover-cx` | 0.00239 / 0.0075 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@48e0065bb7cf:sm_120`, `flow_upsample@5eca8c1a6d3b:sm_120`, `fvm_conv@f1d064e539e1:sm_120`, `recover_motion@19f53c9206b0:sm_120` |
+| `recover-rn` | 0.00229 / 0.00957 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@48e0065bb7cf:sm_120`, `flow_upsample@5eca8c1a6d3b:sm_120`, `fvm_conv@f1d064e539e1:sm_120`, `recover_motion@19f53c9206b0:sm_120` |
+| `recover-mn` | 0.00663 / 0.01959 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@48e0065bb7cf:sm_120`, `flow_upsample@5eca8c1a6d3b:sm_120`, `fvm_conv@f1d064e539e1:sm_120`, `recover_motion@19f53c9206b0:sm_120` |
 
 </details>
 

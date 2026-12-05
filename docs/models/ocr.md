@@ -41,7 +41,7 @@ Commercial use: yes.
 - Licence evidence: <https://github.com/baudm/parseq/blob/1902db043c029a7e03a3818c616c06600af574be/LICENSE>
 - Training data: The README does not say which data the released checkpoints were trained on; the paper's best models use its real-data union (COCO-Text, RCTW17, Uber-Text, ArT, LSVT, MLT19, ReCTS, TextOCR, OpenVINO; Datasets.md).
 - Options: `cuda_graphs` = True (speed only)
-- Kernel libraries: `pil_resample`
+- Kernel libraries: `pil_resample`, `window_norm`
 - Variants: `parseq`, `parseq-tiny`
 - Outputs: boxes, texts, scores
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -74,8 +74,8 @@ CPU, float32: max |diff| <= 0.001 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `parseq` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `pil_resample@a432ef0451fe:sm_120` |
-| `parseq-tiny` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `pil_resample@a432ef0451fe:sm_120` |
+| `parseq` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `pil_resample@a432ef0451fe:sm_120`, `window_norm@acfae19bd347:sm_120` |
+| `parseq-tiny` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `pil_resample@a432ef0451fe:sm_120`, `window_norm@acfae19bd347:sm_120` |
 
 </details>
 
@@ -100,7 +100,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/PaddlePaddle/PaddleOCR/blob/dab3fe35379033fdcb2d0e9572fac0b36c9a9ebf/LICENSE ; https://huggingface.co/PaddlePaddle/PP-OCRv5_server_det
 - Training data: The PP-OCRv5 technical report describes public and synthetic text data plus Baidu's own data; the exact sets are not listed.
 - Options: `box_threshold` = 0.6 (0.0 to 1.0; also `text_det_box_thresh`), `unclip_ratio` = 1.5 (>= 0.1; also `text_det_unclip_ratio`)
-- Kernel libraries: `ocr_levels`, `igev`, `cutlass_conv`, `cudnn_hacc`
+- Kernel libraries: `ocr_levels`, `igev`, `cutlass_conv`, `cudnn_hacc`, `fvm_conv`
 - Variants: `ppocrv5-server`, `ppocrv5-mobile`
 - Outputs: boxes, texts, scores
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -134,8 +134,8 @@ CPU, float32: max |diff| <= 0.001 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `ppocrv5-server` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `ocr_levels@95ced47eaa13:sm_120` |
-| `ppocrv5-mobile` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `ocr_levels@95ced47eaa13:sm_120` |
+| `ppocrv5-server` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `fvm_conv@f1d064e539e1:sm_120`, `igev@9e0975f1e04d:sm_120`, `ocr_levels@95ced47eaa13:sm_120` |
+| `ppocrv5-mobile` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `fvm_conv@f1d064e539e1:sm_120`, `igev@9e0975f1e04d:sm_120`, `ocr_levels@95ced47eaa13:sm_120` |
 
 ### Limitations
 
@@ -166,7 +166,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/PaddlePaddle/PaddleOCR/blob/dab3fe35379033fdcb2d0e9572fac0b36c9a9ebf/LICENSE ; https://huggingface.co/PaddlePaddle/PP-OCRv6_medium_det
 - Training data: PaddleOCR does not list the exact training sets of PP-OCRv6 (public and synthetic text data plus Baidu's own data).
 - Options: `box_threshold` = 0.6 (0.0 to 1.0; also `text_det_box_thresh`), `unclip_ratio` = 1.5 (>= 0.1; also `text_det_unclip_ratio`)
-- Kernel libraries: `ocr_levels`
+- Kernel libraries: `ocr_levels`, `fvm_conv`
 - Variants: `ppocrv6-tiny`, `ppocrv6-small`, `ppocrv6-medium`
 - Outputs: boxes, texts, scores
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -200,9 +200,9 @@ CPU, float32: max |diff| <= 0.001 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `ppocrv6-tiny` | 0.02083 / 1.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `ocr_levels@95ced47eaa13:sm_120` |
-| `ppocrv6-small` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `ocr_levels@95ced47eaa13:sm_120` |
-| `ppocrv6-medium` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `ocr_levels@95ced47eaa13:sm_120` |
+| `ppocrv6-tiny` | 0.02083 / 1.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@f1d064e539e1:sm_120`, `ocr_levels@95ced47eaa13:sm_120` |
+| `ppocrv6-small` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@f1d064e539e1:sm_120`, `ocr_levels@95ced47eaa13:sm_120` |
+| `ppocrv6-medium` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@f1d064e539e1:sm_120`, `ocr_levels@95ced47eaa13:sm_120` |
 
 ### Limitations
 

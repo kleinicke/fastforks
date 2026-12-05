@@ -12,7 +12,7 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 
 | model | commercial | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
 |---|---|---|---|
-| [`anyline`](#anyline) | yes | 13.6 | 282 |
+| [`anyline`](#anyline) | yes | 13.6 | 312 |
 | [`hed`](#hed) | yes | 8.25 | 264 |
 | [`lineart`](#lineart) | no | 15.5 | 284 |
 | [`lineart-anime`](#lineart_anime) | no | 6.50 | 244 |
@@ -31,8 +31,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `anyline` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 585<br>45.2<br>13.6<br>24.6<br>23.7 (full line map only; memory estimated) | 909 / 1002<br>648 / 702<br>249 / 282<br>508 / 548<br>625 / 632 |
-| `anyline` | synthetic (1024x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 299<br>21.0<br>7.02<br>11.6<br>12.9 (full line map only; memory estimated) | 509 / 562<br>362 / 384<br>137 / 162<br>306 / 346<br>528 / 542 |
+| `anyline` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 585<br>45.2<br>13.6<br>24.6<br>23.8 (full line map only; memory estimated) | 909 / 1002<br>648 / 702<br>252 / 312<br>511 / 832<br>unknown |
+| `anyline` | synthetic (1024x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 299<br>21.0<br>7.02<br>11.6<br>12.9 (full line map only; memory estimated) | 509 / 562<br>362 / 384<br>139 / 196<br>306 / 346<br>528 / 542 |
 
 <details><summary>Details</summary>
 
@@ -48,7 +48,6 @@ Commercial use: yes.
 - Outputs: edges
 - Input size: any H x W >= 32, padded to a multiple of 32
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `anyline` 1080x1920 (0.6 GiB peak allocated, 0.7 reserved)
-- `anyline` 1080x1920, first call: portable + torch.compile 33 s (cold Inductor cache), TensorRT fp16 29 s (ONNX + engine).
 - `anyline` 1024x1024, first call: portable + torch.compile 40 s (cold Inductor cache), TensorRT fp16 30 s (ONNX + engine).
 - `anyline` original 1080x1920, original 1024x1024: torch.autocast(float16) around the call; huggingface/controlnet_aux@b1aac318b15c anyline, host OpenCV resize, float post-processing
 - `anyline` portable 1080x1920: Current native CUDA FP16 latency with reused fusion scratch; exact edge maps on two synthetic and three labeled BSDS inputs in each mode.
@@ -102,7 +101,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/huggingface/controlnet_aux/blob/b1aac318b15c4e65a21bc516dc236ad4bf593d46/src/controlnet_aux/hed/__init__.py ; https://huggingface.co/lllyasviel/Annotators
 - Training data: Not stated for these checkpoints (lllyasviel/Annotators, ControlNet 1.1); HED (Xie and Tu) trains on BSDS500; this re-trained model states no data.
 - Options: `short_side` = 512 (>= 64; also `resolution`; also `detect_resolution`), `safe` = False
-- Kernel libraries: `igev`, `cutlass_conv`, `cudnn_hacc`
+- Kernel libraries: `cv_resample`, `fvm_conv`
 - Variants: `hed`
 - Outputs: edges
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -132,7 +131,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `hed` | 6e-05 / 0.001 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120` |
+| `hed` | 6e-05 / 0.00098 | RTX 5060 Ti, torch 2.14.1+cu130 | `cv_resample@969307ab22a7:sm_120`, `fvm_conv@f1d064e539e1:sm_120` |
 
 </details>
 
@@ -223,7 +222,7 @@ Commercial use: **no** (weights: LicenseRef-none).
 - Licence evidence: https://github.com/huggingface/controlnet_aux/blob/b1aac318b15c4e65a21bc516dc236ad4bf593d46/src/controlnet_aux/lineart_anime/LICENSE ; https://huggingface.co/lllyasviel/Annotators
 - Training data: Not stated for these checkpoints (lllyasviel/Annotators, ControlNet 1.1); ControlNet 1.1 describes the anime line art model as trained on anime illustrations and their line drawings.
 - Options: `short_side` = 512 (>= 64; also `resolution`; also `detect_resolution`), `cuda_graphs` = True (speed only)
-- Kernel libraries: `cv_resample`
+- Kernel libraries: `cv_resample`, `vol_norm`, `sr_ops`
 - Variants: `lineart-anime`
 - Outputs: edges
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -253,7 +252,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `lineart-anime` | 6e-05 / 0.00051 | RTX 5060 Ti, torch 2.14.1+cu130 | `cv_resample@969307ab22a7:sm_120` |
+| `lineart-anime` | 6e-05 / 0.00052 | RTX 5060 Ti, torch 2.14.1+cu130 | `cv_resample@969307ab22a7:sm_120`, `sr_ops@bdc1ebcdeb83:sm_120`, `vol_norm@a4dcb5f2cf0e:sm_120` |
 
 </details>
 
@@ -337,7 +336,7 @@ Commercial use: **no** (code: LicenseRef-research-only (noncommercial); weights:
 - Licence evidence: https://github.com/huggingface/controlnet_aux/blob/b1aac318b15c4e65a21bc516dc236ad4bf593d46/src/controlnet_aux/pidi/LICENSE ; https://github.com/hellozhuo/pidinet/blob/master/LICENSE ; https://huggingface.co/lllyasviel/Annotators
 - Training data: Not stated for these checkpoints (lllyasviel/Annotators, ControlNet 1.1). The file name matches the paper's table 5 BSDS500 model.
 - Options: `short_side` = 512 (>= 64; also `resolution`; also `detect_resolution`), `apply_filter` = False, `safe` = False
-- Kernel libraries: `cv_resample`
+- Kernel libraries: `cv_resample`, `fvm_conv`
 - Variants: `pidinet`
 - Outputs: edges
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -367,7 +366,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `pidinet` | 0.00019 / 0.00192 | RTX 5060 Ti, torch 2.10.0+cu130 | `cv_resample@969307ab22a7:sm_120` |
+| `pidinet` | 0.00019 / 0.00189 | RTX 5060 Ti, torch 2.14.1+cu130 | `cv_resample@969307ab22a7:sm_120`, `fvm_conv@f1d064e539e1:sm_120` |
 
 </details>
 

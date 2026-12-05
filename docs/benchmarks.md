@@ -975,15 +975,15 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | marigold-depth-v1-1 | 994x1482 | – | – | 410 | 188 | – | 2.2x | – | 2776 / 2938 | 2426 / 2566 |
 | marigold-normals-lcm-v0-1 | 994x1482 | – | 280 | 272 | 119 | 2.4x | 2.3x | 3441 / 3640 | 2792 / 2960 | 2322 / 2446 |
 | marigold-v2-depth | 994x1482 | – | OOM | 4763 | 3805 | – | 1.3x | – | 1408 / 1838 | 1408 / 1838 |
-| metric3d-vit-large | 994x1482 | – | – | 181 | 125 | – | 1.4x | – | 1188 / 1256 | 1217 / 1292 |
-| midas-dpt-beit-large-512 | 518x770 | 399 | 320 | 75.6 | 63.9 | 5.0x | 1.2x | 2759 / 2858 | 975 / 1418 | 986 / 1436 |
+| metric3d-vit-large | 994x1482 | – | – | 181 | 113 | – | 1.6x | – | 1188 / 1256 | 1164 / 1344 |
+| midas-dpt-beit-large-512 | 518x770 | 399 | 320 | 75.6 | 50.2 | 6.4x | 1.5x | 2759 / 2858 | 975 / 1418 | 962 / 1106 |
 | moge-2-vitb-normal | 994x1482 | – | – | 79.1 | 40.7 | – | 1.9x | – | 681 / 772 | 1093 / 1208 |
 | moge-2-vitl-normal | 518x770 | 500 | 169 | 145 | 73.9 | 2.3x | 2.0x | 2326 / 2418 | 1645 / 1836 | 1481 / 1610 |
 | moge-2-vits-normal | 994x1482 | – | – | 58.1 | 33.3 | – | 1.7x | – | 530 / 612 | 932 / 1048 |
 | moge-3-vitl | 994x1482 | – | – | 328 | 142 | – | 2.3x | – | 1493 / 1684 | 1416 / 1502 |
 | omni-dc | 994x1482 | – | 875 | 558 | 512 | 1.7x | 1.1x | 5966 / 6732 | 3849 / 5044 | 3873 / 4566 |
 | pointdit-b-512 | 994x1482 | – | – | 31.1 | 20.5 | – | 1.5x | – | 446 / 504 | 462 / 630 |
-| pointdit-l-512 | 994x1482 | – | – | 94.6 | 56.2 | – | 1.7x | – | 1297 / 1430 | 1314 / 1508 |
+| pointdit-l-512 | 994x1482 | – | – | 94.6 | 56.4 | – | 1.7x | – | 1297 / 1430 | 1318 / 1608 |
 | prompt-depth-anything-l | 994x1482 | 572 | 381 | 112 | 63.4 | 6.0x | 1.8x | 2544 / 3268 | 1091 / 1390 | 1075 / 1298 |
 | prompt-depth-anything-s | 994x1482 | 81.4 | 74.2 | 17.5 | 12.0 | 6.2x | 1.5x | 592 / 878 | 306 / 408 | 247 / 368 |
 | sapiens2-normal-0.4b | 2048x1536 | – | – | 152 | 81.3 | – | 1.9x | – | 1423 / 1500 | 1391 / 1518 |
@@ -1021,7 +1021,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | distill-any-depth-s | 45.3 | 35.2 | – | – | – | – | 373 / 418 | – | – |
 | marigold-depth-v1-1 | 963 | 439 | – | – | – | – | 3414 / 3580 | – | – |
 | metric3d-vit-large | 629 | 438 | – | – | – | – | 3275 / 3350 | – | – |
-| midas-dpt-beit-large-512 | 386 | 333 | 78.8 | 63.9 | 5.2x | 1.2x | 2759 / 2898 | 992 / 1418 | 1003 / 1436 |
+| midas-dpt-beit-large-512 | 386 | 333 | 78.8 | 50.2 | 6.6x | 1.6x | 2759 / 2898 | 992 / 1418 | 979 / 1100 |
 | moge-2-vitb-normal | 237 | 102 | – | – | – | – | 1469 / 1596 | – | – |
 | moge-2-vitl-normal | 501 | 171 | 140 | 73.4 | 2.3x | 1.9x | 2339 / 2438 | 1130 / 1272 | 1498 / 1610 |
 | moge-2-vits-normal | 162 | 82.6 | – | – | – | – | 1193 / 1268 | – | – |
@@ -1032,7 +1032,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | unik3d-vitl | 134 | 134 | 107 | 62.8 | 2.1x | 1.7x | 3307 / 3570 | 1063 / 1152 | 985 / 1066 |
 | zipdepth-base | 4.44 | 7.35 | 2.99 | – | – | – | 136 / 174 | 98 / 120 | – |
 | zipdepth-base-npu | 4.37 | 7.32 | 3.01 | – | – | – | 137 / 178 | 98 / 120 | – |
-| zoedepth-nk | 408 | 271 | 124 | 69.4 | 3.9x | 1.8x | 2040 / 2146 | 2037 / 2124 | 1710 / 1900 |
+| zoedepth-nk | 408 | 271 | 124 | 69.5 | 3.9x | 1.8x | 2040 / 2146 | 2037 / 2124 | 1722 / 2160 |
 
 ### Depth, COCO val2017 000000003156.jpg (one person) resized to the input size, 2048x1536
 
@@ -1091,7 +1091,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | convnextv2_base.fcmae_ft_in22k_in1k | 224x224 | 10.7 | 14.6 | 10.2 | 2.96 | 3.6x | 3.4x | 542 / 566 | 220 / 234 | 206 / 238 |
 | davit_base.msft_in1k | 224x224 | 13.4 | 20.0 | 11.7 | 2.09 | 6.4x | 5.6x | 537 / 548 | 212 / 224 | 209 / 244 |
 | davit_small.msft_in1k | 224x224 | 13.0 | 18.8 | 12.8 | 1.88 | 6.9x | 6.8x | 319 / 324 | 136 / 150 | 134 / 168 |
-| davit_tiny.msft_in1k | 224x224 | 6.93 | 9.88 | 6.33 | 1.17 | 5.9x | 5.4x | 196 / 204 | 96 / 116 | 93 / 134 |
+| davit_tiny.msft_in1k | 224x224 | 6.93 | 9.88 | 6.33 | 1.26 | 5.5x | 5.0x | 196 / 204 | 96 / 116 | 97 / 172 |
 | deit_base_patch16_224.fb_in1k | 224x224 | 6.39 | 5.46 | 2.89 | 1.66 | 3.3x | 1.7x | 531 / 548 | 203 / 226 | 200 / 248 |
 | densenet121.tv_in1k | 224x224 | 10.7 | 13.6 | 9.68 | 1.29 | 8.3x | 7.5x | 80 / 102 | 53 / 70 | 53 / 92 |
 | dinov2_vitl14_lc | 224x224 | 22.4 | 10.8 | 5.43 | 4.95 | 2.2x | 1.1x | 1782 / 1806 | 623 / 1228 | 623 / 672 |
@@ -1099,10 +1099,10 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | efficientformer_l1.snap_dist_in1k | 224x224 | 4.87 | 6.40 | 3.72 | 0.704 | 6.9x | 5.3x | 104 / 124 | 93 / 104 | 91 / 126 |
 | efficientformer_l3.snap_dist_in1k | 224x224 | 8.39 | 11.0 | 6.37 | 1.21 | 6.9x | 5.3x | 214 / 236 | 161 / 216 | 160 / 218 |
 | efficientformer_l7.snap_dist_in1k | 224x224 | 12.3 | 15.9 | 9.65 | 2.04 | 6.0x | 4.7x | 505 / 522 | 300 / 324 | 298 / 346 |
-| efficientformerv2_l.snap_dist_in1k | 224x224 | 19.9 | 29.0 | 17.1 | 3.05 | 6.5x | 5.6x | 186 / 198 | 93 / 144 | 94 / 188 |
-| efficientformerv2_s0.snap_dist_in1k | 224x224 | 8.16 | 11.8 | 7.62 | 1.20 | 6.8x | 6.4x | 55 / 64 | 44 / 64 | 44 / 66 |
+| efficientformerv2_l.snap_dist_in1k | 224x224 | 19.9 | 29.0 | 17.1 | 1.91 | 10.4x | 9.0x | 186 / 198 | 93 / 144 | 100 / 178 |
+| efficientformerv2_s0.snap_dist_in1k | 224x224 | 8.16 | 11.8 | 7.62 | 0.865 | 9.4x | 8.8x | 55 / 64 | 44 / 64 | 44 / 70 |
 | efficientformerv2_s1.snap_dist_in1k | 224x224 | 10.1 | 14.9 | 8.91 | 1.39 | 7.3x | 6.4x | 70 / 80 | 50 / 88 | 50 / 88 |
-| efficientformerv2_s2.snap_dist_in1k | 224x224 | 15.2 | 21.8 | 13.9 | 2.17 | 7.0x | 6.4x | 108 / 116 | 64 / 104 | 64 / 104 |
+| efficientformerv2_s2.snap_dist_in1k | 224x224 | 15.2 | 21.8 | 13.9 | 1.38 | 11.0x | 10.1x | 108 / 116 | 64 / 104 | 66 / 90 |
 | efficientnet_b0.tv_in1k | 224x224 | 5.64 | 7.91 | 4.98 | 0.769 | 7.3x | 6.5x | 64 / 84 | 48 / 96 | 78 / 118 |
 | efficientnet_b4.tv_in1k | 224x224 | 11.1 | 15.7 | 9.93 | 2.02 | 5.5x | 4.9x | 147 / 174 | 89 / 114 | 90 / 118 |
 | efficientnet_v2_s.tv_in1k | 224x224 | 12.1 | 16.6 | 10.2 | 1.91 | 6.4x | 5.3x | 159 / 176 | 81 / 126 | 81 / 128 |
@@ -1241,7 +1241,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 
 | model | time (ms): original | portable | kernels | kernels speed-up: vs portable | peak memory (MiB, allocated / reserved): original | portable | kernels |
 |---|---|---|---|---|---|---|---|
-| anyline | 585 | 45.2 | 13.6 | 3.3x | 909 / 1002 | 648 / 702 | 249 / 282 |
+| anyline | 585 | 45.2 | 13.6 | 3.3x | 909 / 1002 | 648 / 702 | 252 / 312 |
 | hed | 38.5 | 11.3 | 8.25 | 1.4x | 300 / 324 | 187 / 224 | 193 / 264 |
 | lineart | 29.8 | 18.3 | 15.5 | 1.2x | 221 / 264 | 222 / 284 | 217 / 284 |
 | lineart-anime | 25.2 | 8.36 | 6.50 | 1.3x | 407 / 448 | 241 / 284 | 217 / 244 |
@@ -1254,7 +1254,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 
 | model | time (ms): original fp32 | original | portable | kernels | kernels speed-up: vs original | vs portable | peak memory (MiB, allocated / reserved): original | portable | kernels |
 |---|---|---|---|---|---|---|---|---|---|
-| clipseg | – | 15.3 | 4.46 | 2.76 | 5.6x | 1.6x | 346 / 404 | 328 / 356 | 335 / 362 |
+| clipseg | – | 15.3 | 4.46 | 2.83 | 5.4x | 1.6x | 346 / 404 | 328 / 356 | 341 / 412 |
 | edgetam | 22.0 | 24.7 | 9.33 | 6.94 | 3.2x | 1.3x | 351 / 470 | 126 / 158 | 126 / 156 |
 | efficientvit-sam-l0 | 26.9 | 26.3 | 11.1 | 4.55 | 5.8x | 2.4x | 211 / 232 | 158 / 190 | 164 / 236 |
 | efficientvit-sam-l1 | 30.1 | 29.9 | 14.4 | 5.47 | 5.5x | 2.6x | 260 / 278 | 183 / 234 | 191 / 264 |
@@ -1269,8 +1269,8 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | sam-vit-b | 168 | 98.2 | 46.6 | 31.9 | 3.1x | 1.5x | 1769 / 1802 | 365 / 400 | 359 / 380 |
 | sam-vit-h | 734 | 306 | 211 | 124 | 2.5x | 1.7x | 5295 / 5404 | 1472 / 1504 | 1457 / 1524 |
 | sam-vit-l | 406 | 197 | 113 | 70.3 | 2.8x | 1.6x | 3411 / 3464 | 821 / 882 | 811 / 842 |
-| sam2.1-hiera-base-plus | 107 | 47.2 | 31.9 | 22.6 | 2.1x | 1.4x | 823 / 870 | 400 / 444 | 420 / 464 |
-| sam2.1-hiera-large | 242 | 86.4 | 68.0 | 48.6 | 1.8x | 1.4x | 1656 / 1724 | 730 / 768 | 748 / 768 |
+| sam2.1-hiera-base-plus | 107 | 47.2 | 31.9 | 22.6 | 2.1x | 1.4x | 823 / 870 | 400 / 444 | 422 / 490 |
+| sam2.1-hiera-large | 242 | 86.4 | 68.0 | 49.2 | 1.8x | 1.4x | 1656 / 1724 | 730 / 768 | 751 / 836 |
 | sam2.1-hiera-small | 74.8 | 41.8 | 18.8 | 15.6 | 2.7x | 1.2x | 618 / 662 | 318 / 366 | 330 / 386 |
 | sam2.1-hiera-tiny | 66.3 | 38.0 | 16.6 | 13.9 | 2.7x | 1.2x | 577 / 636 | 304 / 382 | 316 / 362 |
 | sam3 | 695 | 254 | 173 | 103 | 2.5x | 1.7x | 2052 / 2124 | 1822 / 1904 | 1868 / 1922 |
@@ -1415,7 +1415,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | vitpose-plus-base | 162 | 113 | 17.9 | 11.9 | 9.5x | 1.5x | 918 / 1002 | 299 / 322 | 274 / 344 |
 | vitpose-plus-huge | 610 | 242 | 102 | 62.5 | 3.9x | 1.6x | 5732 / 5846 | 1382 / 1424 | 1351 / 1406 |
 | vitpose-plus-large | 331 | 165 | 53.7 | 33.2 | 5.0x | 1.6x | 2873 / 3004 | 1014 / 1062 | 706 / 764 |
-| vitpose-plus-small | 120 | 104 | 7.83 | 6.05 | 17.2x | 1.3x | 312 / 376 | 164 / 196 | 145 / 198 |
+| vitpose-plus-small | 120 | 104 | 7.83 | 6.04 | 17.2x | 1.3x | 312 / 376 | 164 / 196 | 147 / 224 |
 | yunet-n | – | 6.04 | 2.95 | 2.22 | 2.7x | 1.3x | 134 / 168 | 96 / 124 | 84 / 104 |
 | yunet-s | – | 5.55 | 2.67 | 2.00 | 2.8x | 1.3x | 118 / 148 | 96 / 124 | 84 / 104 |
 
@@ -1520,7 +1520,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 
 | model | time (ms): original fp32 | original | portable | kernels | kernels speed-up: vs original | vs portable | peak memory (MiB, allocated / reserved): original | portable | kernels |
 |---|---|---|---|---|---|---|---|---|---|
-| boq-dinov2 | – | 7.44 | 5.73 | 2.84 | 2.6x | 2.0x | 231 / 256 | 231 / 254 | 227 / 256 |
+| boq-dinov2 | – | 7.44 | 5.73 | 2.94 | 2.5x | 2.0x | 231 / 256 | 231 / 254 | 233 / 266 |
 | clip-b16-openai-text | 7.85 | 5.07 | 4.35 | 3.53 | 1.4x | 1.2x | 330 / 380 | 336 / 354 | 328 / 350 |
 | clip-b32-openai-text | 6.61 | 6.28 | 5.70 | 3.49 | 1.8x | 1.6x | 329 / 398 | 340 / 352 | 331 / 350 |
 | clip-l14-openai-text | 26.3 | 8.79 | 7.94 | 6.84 | 1.3x | 1.2x | 860 / 934 | 869 / 894 | 858 / 886 |
@@ -1546,9 +1546,9 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | anysplat | 336x518 | – | 741 | 505 | 320 | 2.3x | 1.6x | 8931 / 9394 | 4032 / 4452 | 4039 / 4214 |
 | depthsplat-small-re10k | 336x518 | – | 126 | 122 | 91.4 | 1.4x | 1.3x | 5694 / 5892 | 764 / 854 | 766 / 844 |
 | lingbot-map | 480x640 | – | 993 | 733 | 456 | 2.2x | 1.6x | 7141 / 7672 | 3910 / 5734 | 3868 / 4050 |
-| mapanything-apache | 336x518 | 2875 | 1967 | 637 | 387 | 5.1x | 1.6x | 10227 / 10952 | 3252 / 3652 | 3152 / 3512 |
+| mapanything-apache | 336x518 | 2875 | 1967 | 637 | 388 | 5.1x | 1.6x | 10227 / 10952 | 3252 / 3652 | 3177 / 3814 |
 | mvsanywhere | 448x672 | 273 | 219 | 93.8 | 35.2 | 6.2x | 2.7x | 1504 / 1576 | 712 / 868 | 702 / 760 |
-| mvsplat-re10k | 336x518 | – | 279 | 182 | 123 | 2.3x | 1.5x | 2889 / 4160 | 1134 / 1212 | 925 / 1056 |
+| mvsplat-re10k | 336x518 | – | 279 | 182 | 123 | 2.3x | 1.5x | 2889 / 4160 | 1134 / 1212 | 928 / 1512 |
 | patchmatchnet | 1536x1024 | 248 | 220 | 201 | 29.5 | 7.4x | 6.8x | 1228 / 1272 | 1039 / 1212 | 648 / 772 |
 | pi3 | 336x518 | – | 1057 | 822 | 511 | 2.1x | 1.6x | 5926 / 6016 | 2209 / 2254 | 2217 / 2294 |
 | resplat-base-re10k | 480x640 | – | 2521 | 6868 | 1169 | 2.2x | 5.9x | 10139 / 12684 | 4336 / 5596 | 4348 / 5546 |
@@ -1637,7 +1637,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | loma-g | 1238 | 433 | 357 | 305 | 1.4x | 1.2x | 2529 / 4076 | 2223 / 3204 | 1518 / 1930 |
 | loma-l | 1088 | 393 | 318 | 270 | 1.5x | 1.2x | 1993 / 3628 | 1685 / 2680 | 1249 / 1732 |
 | loma-r | 1036 | 383 | 308 | 260 | 1.5x | 1.2x | 1853 / 3494 | 1547 / 2546 | 1177 / 1676 |
-| romav1 | – | 386 | 377 | 218 | 1.8x | 1.7x | 3887 / 4094 | 1597 / 1738 | 1597 / 1738 |
+| romav1 | – | 386 | 377 | 201 | 1.9x | 1.9x | 3887 / 4094 | 1597 / 1738 | 1601 / 1738 |
 | romav2 | 1412 | 741 | 550 | 350 | 2.1x | 1.6x | 9881 / 10124 | 1989 / 2476 | 1890 / 2460 |
 | xfeat | – | 8.89 | 8.14 | 6.59 | 1.3x | 1.2x | 128 / 174 | 122 / 154 | 132 / 152 |
 | xfeat-lighterglue | – | 23.6 | 21.5 | 20.0 | 1.2x | 1.1x | 448 / 478 | 444 / 478 | 445 / 478 |
@@ -1651,8 +1651,8 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | bootstapir | 243 | 233 | 191 | 1.3x | 1.2x | 639 / 774 | 499 / 568 | 499 / 568 |
 | cotracker3-offline | 244 | 162 | 154 | 1.6x | 1.0x | 2221 / 2480 | 755 / 882 | 757 / 882 |
 | cotracker3-online | 328 | 184 | 176 | 1.9x | 1.0x | 1659 / 1886 | 755 / 906 | 757 / 888 |
-| locotrack-b | 203 | 168 | 74.2 | 2.7x | 2.3x | 719 / 784 | 535 / 596 | 410 / 474 |
-| locotrack-s | 193 | 143 | 56.4 | 3.4x | 2.5x | 706 / 812 | 523 / 600 | 391 / 480 |
+| locotrack-b | 203 | 168 | 67.1 | 3.0x | 2.5x | 719 / 784 | 535 / 596 | 412 / 628 |
+| locotrack-s | 193 | 143 | 49.8 | 3.9x | 2.9x | 706 / 812 | 523 / 600 | 393 / 604 |
 | tapir | 187 | 182 | 141 | 1.3x | 1.3x | 498 / 574 | 463 / 548 | 463 / 548 |
 | tapnext | 909 | 528 | 381 | 2.4x | 1.4x | 1721 / 1902 | 1220 / 1294 | 1205 / 1254 |
 | tapnext-pp | 1493 | 529 | 382 | 3.9x | 1.4x | 1527 / 1718 | 1028 / 1094 | 1013 / 1074 |
@@ -1843,7 +1843,7 @@ load: from the load call until the model is on the GPU; first call: the whole fi
 | marigold-normals-lcm-v0-1 | 6.02 | 4.11 | 8.22 | 2.86 | 0.62 | 0.47 |
 | marigold-v2-depth | 174.65 (518x770) | 7.80 | 6.20 | 1.76 (518x770) | 5.09 | 3.89 |
 | metric3d-vit-large | 9.96 | 2.39 (518x770) | 0.71 (518x770) | 0.88 | 0.42 (518x770) | 0.50 (518x770) |
-| midas-dpt-beit-large-512 | 5.16 | 2.49 | 0.28† | 1.14 | 0.09 | 0.07 |
+| midas-dpt-beit-large-512 | 5.16 | 2.49 | 1.97 (518x770) | 1.14 | 0.09 | 0.20 (518x770) |
 | moge-2-vitb-normal | 1.26 | 0.49 (518x770) | 1.24 (518x770) | 0.24 | 0.40 (518x770) | 0.28 (518x770) |
 | moge-2-vitl-normal | 7.24 | 0.90 | 0.63† | 0.17 | 0.33 | 0.13 |
 | moge-2-vits-normal | 0.88 | 1.18 (518x770) | 0.21 (518x770) | 1.50 | 0.30 (518x770) | 0.44 (518x770) |
@@ -2491,8 +2491,8 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | marigold-normals-lcm-v0-1 | 994x1482 | 272 ms | 223 ms | 109 ms | 119 ms | 64.5 s | 182 s | 2792 / 2960 | 2348 / 2436 | 2322 / 2446 | 4220 / 4250 |
 | marigold-v2-depth | 994x1482 | 4763 ms | 4599 ms | public API unavailable | 3805 ms | 141 s | – | 1408 / 1838 | 1959 / 2120 | 1408 / 1838 | – |
 | marigold-v2-depth | 480x640 | 1179 ms | – | 1156 ms, bf16 engine (VAE encoder and decoder with eager streamed NF4 transformer) | – | – | 137 s | 717 / 964 | – | – | 2042 / 2198 |
-| metric3d-vit-large | 994x1482 | 181 ms | 149 ms | 91.4 ms | 125 ms | 54.7 s | 96.6 s | 1188 / 1256 | 1126 / 1148 | 1217 / 1292 | 1867 / 1952 |
-| midas-dpt-beit-large-512 | 994x1482 | 78.8 ms | 58.8 ms | 52.2 ms | 63.9 ms | 32.6 s | 53.5 s | 992 / 1418 | 1088 / 1116 | 1003 / 1436 | 1514 / 1592 |
+| metric3d-vit-large | 994x1482 | 181 ms | 149 ms | 91.4 ms | 113 ms | 54.7 s | 96.6 s | 1188 / 1256 | 1126 / 1148 | 1164 / 1344 | 1867 / 1952 |
+| midas-dpt-beit-large-512 | 994x1482 | 78.8 ms | 58.8 ms | 52.2 ms | 50.2 ms | 32.6 s | 53.5 s | 992 / 1418 | 1088 / 1116 | 979 / 1100 | 1514 / 1592 |
 | moge-2-vitb-normal | 994x1482 | 79.1 ms | 60.9 ms | 35.5 ms | 40.7 ms | 133 s | 127 s | 681 / 772 | 972 / 1172 | 1093 / 1208 | 1044 / 1092 |
 | moge-2-vitl-normal | 994x1482 | 140 ms | 124 ms | 75.6 ms | 73.4 ms | 152 s | 173 s | 1130 / 1272 | 1411 / 1634 | 1498 / 1610 | 1882 / 1936 |
 | moge-2-vits-normal | 994x1482 | 58.1 ms | 43.9 ms | 24.5 ms | 33.3 ms | 124 s | 131 s | 530 / 612 | 836 / 992 | 932 / 1048 | 768 / 852 |
@@ -2501,15 +2501,15 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | omni-dc | 994x1482 | 558 ms | 411 ms | public API unavailable | 512 ms | 137 s | – | 3849 / 5044 | 4201 / 5932 | 3873 / 4566 | – |
 | omni-dc | 480x640 | 300 ms | – | fails: unsupported: torch.export stops at the data-dependent conver | – | – | – | 2453 / 3296 | – | – | – |
 | pointdit-b-512 | 994x1482 | 31.1 ms | 23.7 ms | 15.5 ms | 20.5 ms | 33.6 s | 86.5 s | 446 / 504 | 465 / 524 | 462 / 630 | 795 / 898 |
-| pointdit-l-512 | 994x1482 | 94.6 ms | 76.0 ms | 49.1 ms | 56.2 ms | 57.3 s | 150 s | 1297 / 1430 | 1316 / 1430 | 1314 / 1508 | 2474 / 2626 |
+| pointdit-l-512 | 994x1482 | 94.6 ms | 76.0 ms | 49.1 ms | 56.4 ms | 57.3 s | 150 s | 1297 / 1430 | 1316 / 1430 | 1318 / 1608 | 2474 / 2626 |
 | prompt-depth-anything-l | 756x1008 | 125 ms | 117 ms | 75.3 ms | 69.3 ms | 21.2 s | 52.5 s | 1318 / 1488 | 968 / 1148 | 1179 / 1348 | 1649 / 1714 |
 | prompt-depth-anything-l | 994x1482 | 112 ms | 104 ms (single-image call, CUDA tensor input) | 67.9 ms (single-image engine) | 63.4 ms | 23.4 s | 55.6 s | 1091 / 1390 | 950 / 1108 | 1075 / 1298 | 1631 / 1714 |
 | prompt-depth-anything-s | 756x1008 | 18.4 ms | 16.3 ms | 10.5 ms | 11.4 ms | 14.7 s | 46.6 s | 363 / 442 | 260 / 322 | 297 / 384 | 368 / 410 |
 | prompt-depth-anything-s | 994x1482 | 17.5 ms | 14.0 ms (single-image call, CUDA tensor input) | 9.84 ms (single-image engine) | 12.0 ms | 20.4 s | 40.0 s | 306 / 408 | 254 / 302 | 247 / 368 | 336 / 376 |
 | sapiens2-normal-0.4b | 1024x768 | 151 ms | 127 ms | 280 ms | 80.4 ms | 26.0 s | 65.7 s | 1396 / 1460 | 1322 / 1360 | 1364 / 1478 | 2324 / 2360 |
-| sapiens2-normal-0.4b | 2048x1536 | 152 ms | 127 ms | fails: ONNX export: conversion failed | 81.3 ms | 27.4 s | – | 1423 / 1500 | 1349 / 1500 | 1391 / 1518 | – |
+| sapiens2-normal-0.4b | 2048x1536 | 152 ms | 127 ms | 285 ms | 81.3 ms | 27.4 s | 65.8 s | 1423 / 1500 | 1349 / 1500 | 1391 / 1518 | 2421 / 2436 |
 | sapiens2-normal-1b | 1024x768 | 368 ms | 318 ms | 394 ms | 190 ms | 38.2 s | 120 s | 3467 / 3524 | 3394 / 3524 | 3435 / 3506 | 6444 / 6492 |
-| sapiens2-normal-1b | 2048x1536 | 370 ms | 318 ms | fails: ONNX export: conversion failed | 192 ms | 38.7 s | – | 3494 / 3564 | 3421 / 3544 | 3462 / 3546 | – |
+| sapiens2-normal-1b | 2048x1536 | 370 ms | 318 ms | 399 ms | 192 ms | 38.7 s | 124 s | 3494 / 3564 | 3421 / 3544 | 3462 / 3546 | 6541 / 6568 |
 | stablenormal-turbo | 994x1482 | 291 ms | 238 ms | 118 ms | 128 ms | 76.3 s | 198 s | 3316 / 3626 | 3019 / 3106 | 2998 / 3134 | 5587 / 5626 |
 | unidepth-v2-vitl14 | 994x1482 | 99.8 ms | 96.4 ms | 64.3 ms | 63.0 ms | 31.1 s | 119 s | 1208 / 1472 | 1304 / 1392 | 1153 / 1252 | 1815 / 1842 |
 | unik3d-vitl | 994x1482 | 107 ms | 94.4 ms | 58.0 ms | 62.8 ms | 32.8 s | 105 s | 1063 / 1152 | 1258 / 1312 | 985 / 1066 | 1609 / 1678 |
@@ -2523,7 +2523,7 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | video-depth-anything-s | 32x994x1482 | 824 ms | 719 ms (32-frame clip, decoded CPU RGB to CPU depth) | 253 ms (32-frame clip, CUDA tensors in and out) | 629 ms | 62.9 s | 104 s | 1368 / 1666 | 1513 / 1990 | 1259 / 1636 | 1995 / 2370 |
 | zipdepth-base | 994x1482 | 2.99 ms | 1.60 ms | 0.725 ms | 2.33 ms | 9.36 s | 23.9 s | 98 / 120 | 112 / 130 | 87 / 112 | 138 / 182 |
 | zipdepth-base-npu | 994x1482 | 3.01 ms | 1.63 ms | 0.669 ms | 2.35 ms | 9.10 s | 16.1 s | 98 / 120 | 112 / 130 | 80 / 92 | 138 / 182 |
-| zoedepth-nk | 994x1482 | 124 ms | 71.7 ms | 73.3 ms | 69.4 ms | 93.8 s | 138 s | 1843 / 1944 | 1813 / 1880 | 1710 / 1900 | 2246 / 2306 |
+| zoedepth-nk | 994x1482 | 124 ms | 71.7 ms | 73.3 ms | 69.5 ms | 93.8 s | 138 s | 1843 / 1944 | 1813 / 1880 | 1722 / 2160 | 2246 / 2306 |
 | alexnet.tv_in1k | 224x224 | 0.970 ms | 0.824 ms | 0.401 ms | 0.604 ms | 4.33 s | 13.4 s | 151 / 224 | 183 / 204 | 184 / 228 | 278 / 312 |
 | coatnet_0_rw_224.sw_in1k | 224x224 | 6.49 ms | 3.59 ms | 0.849 ms | 1.74 ms | 12.1 s | 38.2 s | 102 / 124 | 120 / 142 | 100 / 144 | 158 / 170 |
 | coatnet_1_rw_224.sw_in1k | 224x224 | 10.7 ms | 5.58 ms | 1.38 ms | 2.89 ms | 16.2 s | 42.0 s | 132 / 158 | 149 / 176 | 130 / 196 | 231 / 250 |
@@ -2550,7 +2550,7 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | convnextv2_base.fcmae_ft_in22k_in1k | 224x224 | 10.2 ms | 3.85 ms | 2.13 ms | 2.96 ms | 14.4 s | 35.1 s | 220 / 234 | 324 / 356 | 206 / 238 | 486 / 518 |
 | davit_base.msft_in1k | 224x224 | 11.7 ms | 5.48 ms | 2.28 ms | 2.09 ms | 21.8 s | 71.1 s | 212 / 224 | 242 / 262 | 209 / 244 | 403 / 422 |
 | davit_small.msft_in1k | 224x224 | 12.8 ms | 5.54 ms | 1.92 ms | 1.88 ms | 21.8 s | 66.4 s | 136 / 150 | 166 / 190 | 134 / 168 | 234 / 254 |
-| davit_tiny.msft_in1k | 224x224 | 6.33 ms | 3.10 ms | 1.03 ms | 1.17 ms | 15.5 s | 53.8 s | 96 / 116 | 125 / 136 | 93 / 134 | 159 / 166 |
+| davit_tiny.msft_in1k | 224x224 | 6.33 ms | 3.10 ms | 1.03 ms | 1.26 ms | 15.5 s | 53.8 s | 96 / 116 | 125 / 136 | 97 / 172 | 159 / 166 |
 | deit_base_patch16_224.fb_in1k | 224x224 | 2.89 ms | 2.09 ms | 1.12 ms | 1.66 ms | 7.27 s | 28.3 s | 203 / 226 | 238 / 266 | 200 / 248 | 394 / 420 |
 | densenet121.tv_in1k | 224x224 | 9.68 ms | 5.49 ms | 0.686 ms | 1.29 ms | 20.4 s | 33.6 s | 53 / 70 | 89 / 112 | 53 / 92 | 85 / 106 |
 | dinov2_vitl14_lc | 224x224 | 5.43 ms | 5.09 ms | 4.22 ms | 4.95 ms | 12.1 s | 38.2 s | 623 / 1228 | 660 / 688 | 623 / 672 | 1233 / 1262 |
@@ -2558,10 +2558,10 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | efficientformer_l1.snap_dist_in1k | 224x224 | 3.72 ms | 1.69 ms | 0.335 ms | 0.704 ms | 9.10 s | 35.4 s | 93 / 104 | 125 / 144 | 91 / 126 | 128 / 142 |
 | efficientformer_l3.snap_dist_in1k | 224x224 | 6.37 ms | 2.57 ms | 0.750 ms | 1.21 ms | 11.8 s | 39.4 s | 161 / 216 | 193 / 216 | 160 / 218 | 227 / 286 |
 | efficientformer_l7.snap_dist_in1k | 224x224 | 9.65 ms | 3.69 ms | 1.40 ms | 2.04 ms | 14.4 s | 40.0 s | 300 / 324 | 332 / 364 | 298 / 346 | 460 / 490 |
-| efficientformerv2_l.snap_dist_in1k | 224x224 | 17.1 ms | 7.32 ms | 1.20 ms | 3.05 ms | 20.7 s | 45.1 s | 93 / 144 | 125 / 184 | 94 / 188 | 161 / 214 |
-| efficientformerv2_s0.snap_dist_in1k | 224x224 | 7.62 ms | 3.34 ms | 0.550 ms | 1.20 ms | 11.3 s | 36.3 s | 44 / 64 | 76 / 104 | 44 / 66 | 78 / 100 |
+| efficientformerv2_l.snap_dist_in1k | 224x224 | 17.1 ms | 7.43 ms | 1.21 ms | 1.91 ms | – | – | 93 / 144 | 132 / 206 | 100 / 178 | unknown |
+| efficientformerv2_s0.snap_dist_in1k | 224x224 | 7.62 ms | 3.27 ms | 0.545 ms | 0.865 ms | – | – | 44 / 64 | 77 / 100 | 44 / 70 | unknown |
 | efficientformerv2_s1.snap_dist_in1k | 224x224 | 8.91 ms | 3.91 ms | 0.632 ms | 1.39 ms | 12.7 s | 41.2 s | 50 / 88 | 82 / 108 | 50 / 88 | 86 / 126 |
-| efficientformerv2_s2.snap_dist_in1k | 224x224 | 13.9 ms | 5.55 ms | 0.919 ms | 2.17 ms | 16.4 s | 38.9 s | 64 / 104 | 96 / 124 | 64 / 104 | 100 / 142 |
+| efficientformerv2_s2.snap_dist_in1k | 224x224 | 13.9 ms | 5.67 ms | 0.924 ms | 1.38 ms | – | – | 64 / 104 | 98 / 120 | 66 / 90 | unknown |
 | efficientnet_b0.tv_in1k | 224x224 | 4.98 ms | 2.88 ms | 0.536 ms | 0.769 ms | 9.12 s | 25.8 s | 48 / 96 | 80 / 96 | 78 / 118 | 81 / 92 |
 | efficientnet_b4.tv_in1k | 224x224 | 9.93 ms | 5.39 ms | 1.63 ms | 2.02 ms | 13.8 s | 34.9 s | 89 / 114 | 124 / 154 | 90 / 118 | 157 / 200 |
 | efficientnet_v2_s.tv_in1k | 224x224 | 10.2 ms | 5.39 ms | 1.35 ms | 1.91 ms | 12.1 s | 32.0 s | 81 / 126 | 116 / 146 | 81 / 128 | 149 / 198 |
@@ -2629,18 +2629,18 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | wd-vit-tagger-v3 | 448x448 | 4.09 ms | 5.33 ms | 3.32 ms | 4.12 ms | 9.55 s | 18.8 s | 248 / 334 | 282 / 302 | 243 / 272 | 421 / 446 |
 | bisenet-face-parsing | 512x512 | 2.41 ms | 1.34 ms | 0.678 ms | 1.59 ms | 5.79 s | 12.9 s | 51 / 72 | 76 / 110 | 61 / 112 | 85 / 110 |
 | bisenet-face-parsing | 1024x2048 | 3.19 ms | 2.09 ms | 1.40 ms (full-resolution logits engine) | 2.38 ms | 7.28 s | 16.2 s | 151 / 202 | 151 / 190 | 162 / 208 | 269 / 332 |
-| deeplabv3-r101-d8-ade20k | 1024x2048 | 48.0 ms | 42.1 ms | 30.6 ms | 20.5 ms | 9.60 s | 25.7 s | 450 / 492 | 450 / 512 | 356 / 414 | 1764 / 1826 |
+| deeplabv3-r101-d8-ade20k | 1024x2048 | 48.0 ms | 42.1 ms | 30.6 ms | 20.5 ms | 9.60 s | 25.8 s | 450 / 492 | 450 / 512 | 356 / 414 | 1764 / 1806 |
 | deeplabv3plus-r101-d8-ade20k | 1024x2048 | 47.1 ms | 44.6 ms | 30.9 ms | 17.9 ms | 10.9 s | 23.3 s | 410 / 452 | 410 / 432 | 355 / 436 | 1683 / 1732 |
 | dinov2-b-linear-ade20k | 1024x2048 | 33.3 ms | 35.8 ms | 49.5 ms | 20.1 ms | 10.8 s | 40.6 s | 765 / 884 | 1455 / 1504 | 771 / 884 | 3367 / 3424 |
 | dinov2-l-linear-ade20k | 1024x2048 | 83.9 ms | 84.5 ms | 82.1 ms | 52.8 ms | 15.5 s | 43.8 s | 1181 / 1244 | 1870 / 1904 | 1189 / 1244 | 4257 / 4318 |
 | dinov2-s-linear-ade20k | 1024x2048 | 18.3 ms | 20.7 ms | 40.3 ms | 11.8 ms | 10.6 s | 36.2 s | 642 / 696 | 1331 / 1376 | 645 / 676 | 3084 / 3130 |
 | eomt-l-dinov2-ade20k | 1024x2048 | 51.2 ms | 49.4 ms | 54.3 ms | 35.1 ms | 16.5 s | 52.9 s | 1357 / 1504 | 1585 / 1624 | 1344 / 1504 | 3475 / 3500 |
 | eomt-l-dinov3-ade20k | 1024x2048 | 55.0 ms | 50.0 ms | 61.9 ms | 38.9 ms | 22.1 s | 57.5 s | 1355 / 1484 | 1584 / 1624 | 1342 / 1484 | 3475 / 3522 |
-| fcn-r101-d8-ade20k | 1024x2048 | 40.7 ms | 35.6 ms | 27.4 ms | 16.5 ms | 8.53 s | 22.2 s | 414 / 472 | 414 / 472 | 288 / 374 | 1656 / 1734 |
-| hrnet-w48-fcn-ade20k | 1024x2048 | 27.3 ms | 23.9 ms | 20.9 ms | 11.2 ms | 35.7 s | 29.6 s | 421 / 470 | 421 / 448 | 265 / 344 | 1662 / 1712 |
+| fcn-r101-d8-ade20k | 1024x2048 | 40.7 ms | 35.6 ms | 27.4 ms | 16.5 ms | 8.53 s | 22.1 s | 414 / 472 | 414 / 472 | 288 / 374 | 1656 / 1714 |
+| hrnet-w48-fcn-ade20k | 1024x2048 | 27.3 ms | 23.9 ms | 20.9 ms | 11.2 ms | 35.7 s | 29.7 s | 421 / 470 | 421 / 448 | 265 / 344 | 1662 / 1692 |
 | mask2former-swinl-ade20k | 1024x2048 | 104 ms | 94.2 ms | 55.6 ms | 60.2 ms | 101 s | 129 s | 1052 / 1218 | 1485 / 1514 | 999 / 1238 | 3051 / 3090 |
 | oneformer-swinl-ade20k | 1024x2048 | 145 ms | 182 ms | 83.3 ms | 106 ms | 85.8 s | 140 s | 1768 / 1994 | 2372 / 2426 | 1768 / 1914 | 4524 / 4576 |
-| pspnet-r101-d8-ade20k | 1024x2048 | 48.7 ms | 41.3 ms | 29.8 ms | 24.9 ms | 11.0 s | 44.1 s | 414 / 472 | 414 / 472 | 335 / 394 | 1859 / 1898 |
+| pspnet-r101-d8-ade20k | 1024x2048 | 48.7 ms | 41.3 ms | 29.8 ms | 24.9 ms | 11.0 s | 45.8 s | 414 / 472 | 414 / 472 | 335 / 394 | 1859 / 1898 |
 | sapiens-seg-0.3b-goliath | 1024x2048 | 132 ms | 118 ms | 156 ms | 90.5 ms | 12.5 s | 52.9 s | 1280 / 1402 | 1373 / 1462 | 1280 / 1402 | 2465 / 2526 |
 | sapiens-seg-1b-goliath | 1024x2048 | 277 ms | 263 ms | 244 ms | 180 ms | 18.8 s | 84.9 s | 2880 / 3024 | 2986 / 3084 | 2880 / 3022 | 5694 / 5742 |
 | sapiens2-seg-0.4b | 1024x768 | 119 ms | 95.0 ms | 291 ms | 59.6 ms | 37.8 s | 47.4 s | 1055 / 1264 | 1044 / 1142 | 986 / 1160 | 1928 / 1958 |
@@ -2648,7 +2648,7 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | sapiens2-seg-1b | 1024x768 | 331 ms | 282 ms | 403 ms | 167 ms | 50.5 s | 122 s | 3084 / 3412 | 3074 / 3148 | 3016 / 3166 | 5974 / 6020 |
 | sapiens2-seg-1b | 2048x1536 | 333 ms | 284 ms | 405 ms | 170 ms | 44.3 s | 130 s | 3111 / 3412 | 3099 / 3186 | 3043 / 3166 | 6278 / 6340 |
 | segformer-b0-ade20k | 1024x2048 | 11.4 ms | 9.27 ms | 5.51 ms | 3.49 ms | 12.3 s | 60.9 s | 339 / 376 | 336 / 356 | 105 / 178 | 1480 / 1522 |
-| segformer-b2-clothes | 512x512 | 8.13 ms | 4.38 ms | 2.68 ms | 3.61 ms | 17.6 s | 63.1 s | 156 / 168 | 182 / 228 | 133 / 170 | 312 / 328 |
+| segformer-b2-clothes | 512x512 | 8.13 ms | 4.38 ms | 2.68 ms | 6.39 ms | 17.6 s | 63.1 s | 156 / 168 | 182 / 228 | 126 / 164 | 312 / 328 |
 | segformer-b2-clothes | 1024x2048 | 8.81 ms | 4.85 ms | 3.33 ms (full-resolution logits engine) | 3.85 ms | 19.6 s | 61.4 s | 205 / 270 | 204 / 228 | 156 / 214 | 459 / 508 |
 | segformer-b5-ade20k | 1024x2048 | 38.9 ms | 31.4 ms | 22.8 ms | 25.4 ms | 33.8 s | 83.9 s | 444 / 490 | 543 / 630 | 294 / 432 | 2069 / 2110 |
 | segformer-b5-face-parsing | 512x512 | 21.9 ms | 14.1 ms | 6.33 ms | 9.21 ms | 34.5 s | 84.7 s | 278 / 292 | 305 / 352 | 257 / 294 | 538 / 552 |
@@ -2672,8 +2672,8 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | u2netp | 1080x1920 | 15.1 ms | 5.73 ms | 1.87 ms | 2.92 ms | – | 26.1 s | 139 / 180 | 129 / 144 | 72 / 124 | 206 / 236 |
 | vitmatte-b | 1080x1920 | 180 ms | 157 ms | 108 ms | 83.9 ms | 32.6 s | 48.8 s | 891 / 1036 | 1166 / 1472 | 722 / 790 | 1233 / 1262 |
 | vitmatte-s | 1080x1920 | 102 ms | 81.9 ms | 54.6 ms | 50.2 ms | 31.5 s | 51.3 s | 1401 / 1524 | 1025 / 1284 | 591 / 664 | 876 / 920 |
-| anyline | 1024x1024 | 21.0 ms | 11.6 ms | 12.9 ms (full line map only; memory estimated) | 7.02 ms | 40.0 s | 29.6 s | 362 / 384 | 306 / 346 | 137 / 162 | 528 / 542 |
-| anyline | 1080x1920 | 45.2 ms | 24.6 ms | 23.7 ms (full line map only; memory estimated) | 13.6 ms | 33.3 s | 29.3 s | 648 / 702 | 508 / 548 | 249 / 282 | 625 / 632 |
+| anyline | 1024x1024 | 21.0 ms | 11.6 ms | 12.9 ms (full line map only; memory estimated) | 7.02 ms | 40.0 s | 29.6 s | 362 / 384 | 306 / 346 | 139 / 196 | 528 / 542 |
+| anyline | 1080x1920 | 45.2 ms | 24.6 ms | 23.8 ms (full line map only; memory estimated) | 13.6 ms | – | – | 648 / 702 | 511 / 832 | 252 / 312 | unknown |
 | hed | 1024x1024 | 6.02 ms | 4.81 ms | 2.57 ms | 4.44 ms | 9.37 s | 11.6 s | 117 / 146 | 137 / 166 | 121 / 146 | 170 / 178 |
 | hed | 1080x1920 | 11.3 ms | 8.25 ms | 4.96 ms | 8.25 ms | 11.7 s | 13.9 s | 187 / 224 | 197 / 224 | 193 / 264 | 259 / 280 |
 | lineart | 1024x1024 | 9.93 ms | 6.49 ms | 4.80 ms | 8.49 ms | 9.92 s | 10.3 s | 129 / 164 | 117 / 164 | 126 / 186 | 150 / 176 |
@@ -2688,7 +2688,7 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | pidinet | 1080x1920 | 13.1 ms | 10.6 ms | 9.04 ms | 12.3 ms | 16.1 s | 22.6 s | 328 / 372 | 216 / 246 | 328 / 392 | 307 / 312 |
 | teed | 1024x1024 | 2.47 ms | 1.10 ms | 0.799 ms | 1.21 ms | 9.06 s | 12.5 s | 68 / 88 | 71 / 104 | 32 / 46 | 106 / 120 |
 | teed | 1080x1920 | 3.95 ms | 1.58 ms | 1.95 ms | 1.26 ms | 13.7 s | 13.7 s | 122 / 146 | 103 / 146 | 59 / 84 | 180 / 186 |
-| clipseg | 1024x1024 | 4.46 ms | 3.19 ms | 1.75 ms (segmentation network on a normalized 352x352 image and precomputed text embedding only) | 2.76 ms | 9.92 s | 39.9 s | 328 / 356 | 348 / 374 | 335 / 362 | 464 / 480 |
+| clipseg | 1024x1024 | 4.46 ms | 3.22 ms | 1.76 ms (segmentation network on a normalized 352x352 image and precomputed text embedding only) | 2.83 ms | – | – | 328 / 356 | 353 / 382 | 341 / 412 | unknown |
 | edgetam | 1024x1024 | 9.33 ms | 6.16 ms | 2.27 ms (image encoder only) | 6.94 ms | 16.9 s | 43.6 s | 126 / 158 | 139 / 162 | 126 / 156 | 165 / 190 |
 | efficientvit-sam-l0 | 1024x1024 | 11.1 ms | 6.44 ms | 5.56 ms, fp32 engine (image encoder only) | 4.55 ms | 25.2 s | 19.9 s | 158 / 190 | 188 / 228 | 164 / 236 | 404 / 428 |
 | efficientvit-sam-l1 | 1024x1024 | 14.4 ms | 11.3 ms | 7.30 ms, fp32 engine (image encoder only) | 5.47 ms | 24.8 s | 22.0 s | 183 / 234 | 212 / 252 | 191 / 264 | 517 / 578 |
@@ -2703,8 +2703,8 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | sam-vit-b | 1024x1024 | 46.6 ms | 40.9 ms | 27.3 ms (image encoder only) | 31.9 ms | 14.5 s | 36.4 s | 365 / 400 | 362 / 400 | 359 / 380 | 545 / 582 |
 | sam-vit-h | 1024x1024 | 211 ms | 188 ms | 124 ms (image encoder only) | 124 ms | 42.6 s | 69.7 s | 1472 / 1504 | 1436 / 1484 | 1457 / 1524 | 2744 / 2784 |
 | sam-vit-l | 1024x1024 | 113 ms | 97.2 ms | 67.5 ms (image encoder only) | 70.3 ms | 32.9 s | 53.4 s | 821 / 882 | 793 / 862 | 811 / 842 | 1453 / 1520 |
-| sam2.1-hiera-base-plus | 1024x1024 | 31.9 ms | 26.4 ms | 16.7 ms (image encoder only) | 22.6 ms | 28.3 s | 43.7 s | 400 / 444 | 365 / 404 | 420 / 464 | 588 / 620 |
-| sam2.1-hiera-large | 1024x1024 | 68.0 ms | 59.5 ms | 38.1 ms (image encoder only) | 48.6 ms | 38.9 s | 55.3 s | 730 / 768 | 678 / 748 | 748 / 768 | 1212 / 1232 |
+| sam2.1-hiera-base-plus | 1024x1024 | 31.9 ms | 26.4 ms | 16.7 ms (image encoder only) | 22.6 ms | 28.3 s | 43.7 s | 400 / 444 | 365 / 404 | 422 / 490 | 588 / 620 |
+| sam2.1-hiera-large | 1024x1024 | 68.0 ms | 59.5 ms | 38.1 ms (image encoder only) | 49.2 ms | 38.9 s | 55.3 s | 730 / 768 | 678 / 748 | 751 / 836 | 1212 / 1232 |
 | sam2.1-hiera-small | 1024x1024 | 18.8 ms | 14.9 ms | 9.93 ms (image encoder only) | 15.6 ms | 24.5 s | 40.2 s | 318 / 366 | 283 / 326 | 330 / 386 | 429 / 452 |
 | sam2.1-hiera-tiny | 1024x1024 | 16.6 ms | 14.2 ms | 8.56 ms (image encoder only) | 13.9 ms | 13.4 s | 34.1 s | 304 / 382 | 270 / 322 | 316 / 362 | 414 / 446 |
 | sam3 | 1024x1024 | 173 ms | 167 ms | 89.5 ms (image encoder only) | 103 ms | 66.6 s | 54.2 s | 1822 / 1904 | 1863 / 1944 | 1868 / 1922 | 2926 / 2944 |
@@ -2836,7 +2836,7 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | vitpose-plus-base | 1080x1920 | 17.9 ms | 16.4 ms | 8.87 ms (network on person crops only) | 11.9 ms | 10.6 s | 35.0 s | 299 / 322 | 597 / 622 | 274 / 344 | 473 / 516 |
 | vitpose-plus-huge | 1080x1920 | 102 ms | 92.9 ms | 58.7 ms (network on person crops only) | 62.5 ms | 21.2 s | 47.3 s | 1382 / 1424 | 1641 / 1682 | 1351 / 1406 | 2595 / 2654 |
 | vitpose-plus-large | 1080x1920 | 53.7 ms | 46.9 ms | 29.3 ms (network on person crops only) | 33.2 ms | 17.9 s | 39.0 s | 1014 / 1062 | 1014 / 1062 | 706 / 764 | 1312 / 1338 |
-| vitpose-plus-small | 1080x1920 | 7.83 ms | 7.54 ms | 3.39 ms (network on person crops only) | 6.05 ms | 10.6 s | 37.5 s | 164 / 196 | 472 / 496 | 145 / 198 | 214 / 256 |
+| vitpose-plus-small | 1080x1920 | 7.83 ms | 5.58 ms | 3.39 ms (network on person crops only) | 6.04 ms | – | – | 164 / 196 | 180 / 212 | 147 / 224 | unknown |
 | yunet-n | 1080x1920 | 2.95 ms | 1.79 ms | 0.794 ms (network only) | 2.22 ms | 8.40 s | 12.1 s | 96 / 124 | 124 / 144 | 84 / 104 | 119 / 150 |
 | yunet-s | 1080x1920 | 2.67 ms | 1.65 ms | 0.680 ms (network only) | 2.00 ms | 7.92 s | 13.4 s | 96 / 124 | 124 / 144 | 84 / 104 | 114 / 146 |
 | c-radio-v3-b | 224x224 | 3.04 ms | 7.33 ms | 1.19 ms | 1.36 ms | 8.29 s | 37.4 s | 217 / 246 | 278 / 306 | 214 / 248 | 427 / 454 |
@@ -2899,7 +2899,7 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | tipsv2-l14 | 224x224 | 6.15 ms | 6.04 ms | 4.28 ms | 4.58 ms | 12.4 s | 47.9 s | 621 / 624 | 659 / 666 | 624 / 648 | 1236 / 1264 |
 | vjepa2-vitg-fpc64-256 | 224x224 | 15.2 ms | 13.7 ms | 9.40 ms | 14.2 ms | 19.3 s | 74.3 s | 2081 / 2228 | 2017 / 2026 | 1969 / 1988 | 3931 / 3950 |
 | vjepa2-vitl-fpc64-256 | 224x224 | 9.63 ms | 4.83 ms | 2.98 ms | 5.13 ms | 12.1 s | 37.1 s | 717 / 746 | 656 / 666 | 617 / 626 | 1228 / 1238 |
-| boq-dinov2 | 480x640 | 5.73 ms | 3.89 ms | 2.73 ms | 2.84 ms | 11.8 s | 46.4 s | 231 / 254 | 269 / 274 | 227 / 256 | 426 / 434 |
+| boq-dinov2 | 480x640 | 5.73 ms | 3.89 ms | 2.73 ms | 2.94 ms | 11.8 s | 46.4 s | 231 / 254 | 269 / 274 | 233 / 266 | 426 / 434 |
 | clip-b16-openai-text | 480x640 | 4.35 ms | 3.07 ms | 1.10 ms | 3.53 ms | 8.72 s | 19.8 s | 336 / 354 | 360 / 370 | 328 / 350 | 526 / 548 |
 | clip-b32-openai-text | 480x640 | 5.70 ms | 3.27 ms | 0.814 ms | 3.49 ms | 8.64 s | 19.4 s | 340 / 352 | 361 / 368 | 331 / 350 | 529 / 548 |
 | clip-l14-openai-text | 480x640 | 7.94 ms | 6.42 ms | 3.99 ms | 6.84 ms | 12.8 s | 33.0 s | 869 / 894 | 896 / 906 | 858 / 886 | 1476 / 1484 |
@@ -2917,9 +2917,9 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | anysplat | 336x518 | 505 ms | 427 ms | 314 ms | 320 ms | 80.3 s | 215 s | 4032 / 4452 | 4137 / 4694 | 4039 / 4214 | 7629 / 7674 |
 | depthsplat-small-re10k | 336x518 | 122 ms | 82.2 ms | 86.4 ms | 91.4 ms | 80.0 s | 224 s | 764 / 854 | 5432 / 5526 | 766 / 844 | 3148 / 3194 |
 | lingbot-map | 480x640 | 733 ms | 657 ms | 489 ms | 456 ms | 71.0 s | 181 s | 3910 / 5734 | 3339 / 3468 | 3868 / 4050 | 6280 / 6338 |
-| mapanything-apache | 336x518 | 637 ms | 596 ms | 367 ms | 387 ms | 46.2 s | 137 s | 3252 / 3652 | 3347 / 3792 | 3152 / 3512 | 6220 / 6248 |
+| mapanything-apache | 336x518 | 637 ms | 596 ms | 367 ms | 388 ms | 46.2 s | 137 s | 3252 / 3652 | 3347 / 3792 | 3177 / 3814 | 6220 / 6248 |
 | mvsanywhere | 448x672 | 93.8 ms | 70.8 ms | 75.4 ms (standalone build) | 35.2 ms | 153 s | 217 s | 712 / 868 | 818 / 860 | 702 / 760 | 1581 / 1658 |
-| mvsplat-re10k | 336x518 | 182 ms | 115 ms | 106 ms | 123 ms | 102 s | 241 s | 1134 / 1212 | 2762 / 2810 | 925 / 1056 | 4953 / 4972 |
+| mvsplat-re10k | 336x518 | 182 ms | 115 ms | 106 ms | 123 ms | 102 s | 241 s | 1134 / 1212 | 2762 / 2810 | 928 / 1512 | 4953 / 4972 |
 | patchmatchnet | 1536x1024 | 201 ms | 175 ms | 51.0 ms | 29.5 ms | 29.4 s | 82.1 s | 1039 / 1212 | 1798 / 1888 | 648 / 772 | 1073 / 1106 |
 | pi3 | 336x518 | 822 ms | 752 ms | public API unavailable | 511 ms | 55.6 s | – | 2209 / 2254 | 2205 / 2334 | 2217 / 2294 | – |
 | pi3 | 8x512x640 | – | – | 735 ms (DINOv2 encoder with eager scene decoding, 8 views) | – | – | 53.8 s | – | – | – | 2586 / 2976 |
@@ -3013,7 +3013,7 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | loma-g | 768x1024 | 357 ms | 331 ms | 366 ms, bf16 engine | 305 ms | 131 s | 171 s | 2223 / 3204 | 3547 / 3890 | 1518 / 1930 | 2298 / 2322 |
 | loma-l | 768x1024 | 318 ms | 298 ms | 336 ms, bf16 engine (standalone build) | 270 ms | 134 s | 157 s | 1685 / 2680 | 3006 / 3194 | 1249 / 1732 | 2042 / 2066 |
 | loma-r | 768x1024 | 308 ms | 287 ms | 326 ms, bf16 engine | 260 ms | 142 s | 175 s | 1547 / 2546 | 2870 / 3256 | 1177 / 1676 | 1986 / 2010 |
-| romav1 | 768x1024 | 377 ms | 247 ms | public API unavailable | 218 ms | 698 s | – | 1597 / 1738 | 1348 / 1476 | 1597 / 1738 | – |
+| romav1 | 768x1024 | 377 ms | 247 ms | public API unavailable | 201 ms | 698 s | – | 1597 / 1738 | 1348 / 1476 | 1601 / 1738 | – |
 | romav2 | 768x1024 | 550 ms | 723 ms | 353 ms | 350 ms | 360 s | 185 s | 1989 / 2476 | 3030 / 3144 | 1890 / 2460 | 6694 / 6740 |
 | xfeat | 768x1024 | 8.14 ms | 5.65 ms | 5.50 ms, fp32 engine (standalone image CNN, eager keypoint selection and matching) | 6.59 ms | 30.8 s | 11.8 s | 122 / 154 | 186 / 212 | 132 / 152 | 268 / 416 |
 | xfeat-lighterglue | 768x1024 | 21.5 ms | 16.2 ms | public API unavailable | 20.0 ms | 39.7 s | – | 444 / 478 | 262 / 278 | 445 / 478 | – |
@@ -3026,9 +3026,9 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | cotracker3-online | 480x854 | 184 ms | 159 ms | public API unavailable | 176 ms | 37.7 s | – | 755 / 906 | 701 / 846 | 757 / 888 | – |
 | cotracker3-online | 8x256x256 | 97.2 ms | – | 50.3 ms, fp32 engine (fixed eight-frame graph with 16 queries) | – | – | 117 s | 936 / 1298 | – | – | 456 / 472 |
 | cotracker3-online | 24x256x256 | 280 ms | – | fails: unsupported: torch.export stops at the data-dependent branch | – | – | – | 2381 / 2694 | – | – | – |
-| locotrack-b | 480x854 | 168 ms | 78.1 ms | 65.8 ms (24 frames with 256 queries) | 74.2 ms | – | 170 s | 535 / 596 | 825 / 860 | 410 / 474 | 849 / 882 |
+| locotrack-b | 480x854 | 168 ms | 78.1 ms | 65.8 ms (24 frames with 256 queries) | 67.1 ms | – | 170 s | 535 / 596 | 830 / 916 | 412 / 628 | 849 / 882 |
 | locotrack-b | 8x480x854 | 27.2 ms | 9.16 ms (fixed 8-frame, 16-query tensor module) | 6.12 ms (fixed 8-frame, 16-query tensor module) | 17.4 ms | 48.8 s | – | 241 / 278 | 262 / 336 | 232 / 290 | 233 / 242 |
-| locotrack-s | 480x854 | 143 ms | 68.6 ms | 49.8 ms (24 frames with 256 queries) | 56.4 ms | – | 159 s | 523 / 600 | 696 / 754 | 391 / 480 | 714 / 762 |
+| locotrack-s | 480x854 | 143 ms | 68.8 ms | 49.8 ms (24 frames with 256 queries) | 49.8 ms | – | 159 s | 523 / 600 | 698 / 760 | 393 / 604 | 714 / 762 |
 | locotrack-s | 8x480x854 | 25.3 ms | 8.84 ms (fixed 8-frame, 16-query tensor module) | 5.66 ms (fixed 8-frame, 16-query tensor module) | 15.5 ms | 46.7 s | 51.4 s | 229 / 280 | 247 / 316 | 220 / 286 | 251 / 256 |
 | tapir | 480x854 | 182 ms | 131 ms | 6.47 ms | 141 ms | 169 s | 55.2 s | 463 / 548 | 630 / 752 | 463 / 548 | 361 / 406 |
 | tapnext | 480x854 | 528 ms | 398 ms | 69.4 ms | 381 ms | 40.5 s | 366 s | 1220 / 1294 | 1164 / 1272 | 1205 / 1254 | 1498 / 1660 |
