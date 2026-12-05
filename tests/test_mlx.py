@@ -604,6 +604,38 @@ def test_mlx_foundationstereo_vit_convolutions_on_large_features():
     np.testing.assert_allclose(np.array(got.astype(mx.float32)), np.array(want), rtol=0, atol=0.01)
 
 
+@pytest.mark.parametrize("m", [2, 4])
+@pytest.mark.parametrize("dtype", ["float32", "float16"])
+def test_winograd_weights_of_float16_kernels_have_the_float64_bits(m, dtype):
+    """`conv_mlx.weights` transforms a float16 kernel on the GPU with integer sums: the host float64 route's bits.
+
+    Every finite float16 pattern (subnormals, signed zeros), all-zero sums and infinities / NaNs.
+    """
+    mx = pytest.importorskip("mlx.core")
+    from fastforks.kernels.conv_mlx import ops  # noqa: PLC0415 - needs mlx
+
+    rng = np.random.default_rng(0)
+    shape = (40, 3, 3, 32)
+    every = rng.integers(0, 1 << 16, shape, dtype=np.uint16)
+    every[(every & 0x7C00) == 0x7C00] &= 0x83FF  # finite only
+    zeros = np.where(rng.random(shape) < 0.5, 0x8000, 0).astype(np.uint16)
+    zeros[:4] = 0x8000
+    zeros[4:8, :, 1] = 0x3C00
+    special = every.copy()
+    special.ravel()[rng.integers(0, special.size, 60)] = rng.choice([0x7C00, 0xFC00, 0x7E00], 60)
+    for bits in (every, zeros, special):
+        w = mx.array(bits).view(mx.float16)
+        # the float32 kernel of the same values takes the host route
+        want = ops.weights(w.astype(mx.float32), m, getattr(mx, dtype))
+        got = ops.weights(w, m, getattr(mx, dtype))
+        a, b = (np.array(v) if dtype == "float32" else np.array(v.view(mx.uint16)) for v in (got, want))
+        if dtype == "float32":
+            a, b = a.view(np.uint32), b.view(np.uint32)
+        nan = np.isnan(np.array(want.astype(mx.float32)))
+        assert np.array_equal(np.isnan(np.array(got.astype(mx.float32))), nan)
+        np.testing.assert_array_equal(a[~nan], b[~nan])
+
+
 @pytest.mark.parametrize("chunk_mb", [128, 4])
 def test_conv_padded_into_winograd_matches_torch(monkeypatch, chunk_mb):
     """A float32 3x3 with 163 -> 168 channels (padded to 192 -> 192: MLX's Winograd), whole and per-sample chunked."""

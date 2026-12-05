@@ -281,9 +281,15 @@ Metal conv implementation, not the port; they stay MPS-routed (`apple_mlx.json` 
   the warm call; the long totals are warm-dominated (`cellpose-sam` 3.4 s, warm 3.2) except `sam-3d-body` (load 0.9 s,
   weights on the external disk). Not covered: volume, refs over 700 MB, gated or missing weights, `depthsplat` and
   `mvsplat` (need `depth_range`). Fixed: Pillow was imported with the OCR and stereo APIs. Checked, not changed:
-  - The Winograd weight transform (`kernels/conv_mlx/ops.py` `weights`, float64 NumPy) runs at the first call: `vgg16`
-    12 convolutions 117 ms, `raft-stereo-eth3d` 49 / 90 ms, `codeformer` 44 / 81 ms. Removing it needs the transformed
-    weights in the conversion cache (a layout change).
+  - The Winograd weight transform (`kernels/conv_mlx/ops.py` `weights`) was float64 NumPy at the first call: `vgg16`
+    12 convolutions 117 ms, `raft-stereo-eth3d` 49 / 90 ms, `codeformer` 44 / 81 ms. Fixed for float16 kernels with an
+    exact Metal kernel (float16 values are multiples of 2^-24, so the integral `kron(G, G)` sums fit int64; the quotient
+    is rounded half to even once, as float64 -> float32 does): now 64 / 57 / 31 ms, of which about 35 ms in `vgg16`
+    is the process's first custom pipeline. Bit for bit equal to the float64 route, signed zeros included; no cache
+    layout change (`efficientvit-sam` converts once again, `ops.py` is in its conversion sources). Rejected: 64-bit
+    division in Metal (emulated, 4x the rest of the kernel; 32-bit long division steps instead). float32 and bfloat16
+    kernels stay in NumPy (their sums do not fit int64). Not measured: the kernel's first compile on an empty shader
+    cache.
   - Fused `mx.compile` libraries dropped by the OS (see "First-call cost, diagnosis") also hit small models, and a sweep
     that runs each ref twice back to back hides it: `parseq-tiny` and `ppocrv5-mobile` first call 0.09 s right after a
     run of itself, 0.57-0.6 s after runs of other models, 0.35-0.37 s (`parseq-tiny`) after a process that only built
