@@ -142,3 +142,34 @@ def test_fvm_convs_keep_the_detector_head_and_stem() -> None:
     assert p.fvm_convs() == 2  # the conv (relu folded in) and the head
     assert [s[0] for s in p.steps] == ["fvm_conv", "fvm_maxpool", "fvm_convt", "conv2d_transpose"]
     torch.testing.assert_close(p(x).float(), ref, rtol=2e-2, atol=2e-2)
+
+
+@pytest.mark.gpu
+def test_fvm_convs_fold_batch_norm_and_gelu() -> None:
+    """`Program.fvm_convs` folds the tiny recogniser stem (conv 3 -> 24, batch norm, exact gelu) into one conv_small."""
+    if not torch.cuda.is_available():
+        pytest.skip("CUDA")
+    g = torch.Generator().manual_seed(0)
+
+    def rnd(*s: int, scale: float = 1.0, shift: float = 0.0) -> torch.Tensor:
+        return (torch.randn(*s, generator=g) * scale + shift).cuda().half()
+
+    p = net.Program.__new__(net.Program)
+    torch.nn.Module.__init__(p)
+    weights = {2: rnd(24, 3, 3, 3, scale=0.3), 3: rnd(24), 4: rnd(24, scale=0.2, shift=1).abs(), 5: rnd(24), 6: rnd(24)}
+    p.bufs, p.consts, p.input_id, p.output_id = {}, {}, 1, 12
+    for i, t in weights.items():
+        p.register_buffer(f"p{i}", t)
+        p.bufs[i] = f"p{i}"
+    conv = {"strides": [2, 2], "paddings": [1, 1], "dilations": [1, 1], "groups": 1, "padding_algorithm": "EXPLICIT"}
+    p.steps = [
+        ("conv2d", [1, 2], conv, [10]),
+        ("batch_norm_", [10, 3, 4, 5, 6], {"epsilon": 1e-5}, [11, 20, 21]),
+        ("gelu", [11], {"approximate": False}, [12]),
+    ]
+    x = rnd(2, 3, 13, 22)
+    ref = p(x).float()
+    p.channels_last()
+    p.fvm_convs()
+    assert [(s[0], s[2]["act"]) for s in p.steps] == [("conv_small", 5)]
+    torch.testing.assert_close(p(x).float(), ref, rtol=2e-2, atol=2e-2)

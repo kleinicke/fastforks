@@ -11,6 +11,7 @@ from fastforks._core.upload import device_tensor
 
 _WAVE = 2048  # bias_act blocks per launch (planes x HW blocks)
 _EPILOGUES = ("none", "relu", "gelu", "residual")
+_SMALL_W = 4096  # conv_small_f16's shared-memory weight (floats)
 SIGNATURES = (
     {
         "bgr_bytes": "ppll",
@@ -25,6 +26,7 @@ SIGNATURES = (
         "se_fc_f16": "ppppiiiff",
         "se_scale_f16": "ppppliliii",
         "cat_nhwc_f16": "piiil" + "pillli" * 4,
+        "conv_small_f16": "pppp" + "i" * 14,
     }
     | {f"dw_nhwc{k}_f16": "ppppiiiiiiiil" for k in (5, 7, 9)}
     | {f"bias_{e}": "ppppiii" for e in _EPILOGUES}
@@ -140,6 +142,42 @@ def depthwise_nhwc(
     total = b * p * ((q + 7) // 8) * (c // 2)
     load(x.device).launch(
         f"dw_nhwc{k}_f16", *linear(total, 128), x, w, bias, y, h, wd, c // 2, p, q, ph, pw, act, total
+    )
+    return y
+
+
+def conv_small(  # noqa: PLR0913 - the conv's operands and geometry
+    x: torch.Tensor,
+    w: torch.Tensor,
+    bias: torch.Tensor | None,
+    *,
+    stride: tuple[int, int],
+    pad: tuple[int, int],
+    out: tuple[int, int],
+    act: int,
+) -> torch.Tensor | None:
+    """A direct convolution of a channels-last fp16 map with few channels (`Co * R * S * Ci <= 4096`, `Co % 4 == 0`).
+
+    `w` is a channels-last `[Co, Ci, R, S]` weight, `pad` the zero rows / columns before (the far side by bounds), `out`
+    the output size, `act` 0 none / 1 relu / 5 exact gelu; fp32 sums from the bias. None if unsupported.
+    """
+    b, ci, h, wd = x.shape
+    co, _, r, s = w.shape
+    wt = w.permute(0, 2, 3, 1)
+    if not (
+        co % 4 == 0 and co * r * s * ci <= _SMALL_W and act in {0, 1, 5} and b * out[0] * out[1] * co < 2**31
+        and x.is_cuda and x.dtype == w.dtype == torch.float16
+        and x.is_contiguous(memory_format=torch.channels_last) and wt.is_contiguous()
+        and (bias is None or (bias.dtype == torch.float16 and bias.is_contiguous()))
+    ):  # fmt: skip
+        return None
+    p, q = out
+    y = torch.empty(b, co, p, q, dtype=x.dtype, device=x.device, memory_format=torch.channels_last)
+    total = b * p * q * (co // 4)
+    blocks = (total + 255) // 256
+    grid = (-(-blocks // -(-blocks // 2048)), 1, 1)  # <= 2048 blocks (each stages the weight), equal work per thread
+    load(x.device).launch(
+        "conv_small_f16", grid, (256, 1, 1), x, wt, bias, y, h, wd, ci, co, r, s, *stride, *pad, p, q, act, total
     )
     return y
 

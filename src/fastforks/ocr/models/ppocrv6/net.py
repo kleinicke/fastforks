@@ -199,21 +199,46 @@ def _explicit_pads(attrs: dict[str, Any], kernel: Sequence[int], *, single: bool
     return [r - 1 - (r - 1) // 2 for r in kernel]
 
 
+@_op("conv_small")
+def _conv_small(x, w, bias=None, *, strides, paddings, padding_algorithm, act, **_):
+    """A convolution with few channels on `ocr_levels.conv_small` (no `F.pad` copy for SAME, relu / gelu epilogue)."""
+    if padding_algorithm == "SAME":  # Paddle: the larger half of an odd total goes after
+        out = [-(-n // st) for n, st in zip(x.shape[2:], strides, strict=True)]
+        pad = [
+            max((o - 1) * st + k - n, 0) // 2
+            for o, st, k, n in zip(out, strides, w.shape[2:], x.shape[2:], strict=True)
+        ]
+    else:
+        pad = list(_pad(paddings))
+        out = [(n + 2 * p - k) // st + 1 for n, p, k, st in zip(x.shape[2:], pad, w.shape[2:], strides, strict=True)]
+    b = None if bias is None else bias.reshape(-1)
+    y = ocr_levels.conv_small(x, w, b, stride=tuple(strides), pad=tuple(pad), out=tuple(out), act=act)
+    if y is not None:
+        return y
+    y = _conv(
+        x, w, bias, strides=strides, paddings=paddings, dilations=[1, 1], groups=1, padding_algorithm=padding_algorithm
+    )
+    if act == 1:
+        return F.relu(y)
+    return F.gelu(y) if act else y
+
+
 def _relu_epilogues(steps: list[_Step], uses: dict[int, int], output_id: int) -> list[_Step]:
-    """Fold each relu into the `fvm_conv` / `fvm_depthwise` that is its input's only producer and consumer."""
+    """Fold each relu (conv_small: also exact gelu) into the convolution that is its input's sole user."""
     out: list[_Step] = []
     for name, ins, attrs, outs in steps:
         prev = out[-1] if out else None
+        act = 1 if name == "relu" else 5 if name == "gelu" and not attrs.get("approximate") else 0
         if (
-            name == "relu"
+            act
             and prev is not None
-            and prev[0] in {"fvm_conv", "fvm_depthwise"}
+            and prev[0] in ({"fvm_conv", "fvm_depthwise", "conv_small"} if act == 1 else {"conv_small"})
             and prev[2]["act"] == 0
             and ins == prev[3]
             and uses[ins[0]] == 1
             and ins[0] != output_id
         ):
-            out[-1] = (prev[0], prev[1], {**prev[2], "act": 1}, outs)
+            out[-1] = (prev[0], prev[1], {**prev[2], "act": act}, outs)
             continue
         out.append((name, ins, attrs, outs))
     return out
@@ -595,6 +620,7 @@ class Program(nn.Module):
         channels and filters in multiples of 8. PP-OCRv6-medium's recogniser at 1080x1920 runs 82.7 -> 57.8 ms on an
         RTX 5060 Ti (results/kgap_trt/ocr_v6).
         """
+        self._fold_batch_norms()
         uses: dict[int, int] = {}
         for _, ins, _, _ in self.steps:
             for i in ins:
@@ -614,6 +640,42 @@ class Program(nn.Module):
         self.steps = _relu_epilogues(steps, uses, self.output_id)
         return n
 
+    def _fold_batch_norms(self) -> None:
+        """Fold each inference batch norm into the convolution before it (its sole user; weight used once) as a bias.
+
+        PP-OCRv6-tiny's recogniser stem (conv 3 -> 24, batch norm, gelu) then runs as one `conv_small`.
+        """
+        uses: dict[int, int] = {}
+        for _, ins, _, _ in self.steps:
+            for i in ins:
+                uses[i] = uses.get(i, 0) + 1
+        steps: list[_Step] = []
+        for name, ins, attrs, outs in self.steps:
+            prev = steps[-1] if steps else None
+            if (
+                name == "batch_norm_"
+                and prev is not None
+                and prev[0] == "conv2d"
+                and ins[0] == prev[3][0]
+                and uses[ins[0]] == 1
+                and uses[prev[1][1]] == 1
+                and all(i in self.bufs for i in [*prev[1][1:], *ins[1:5]])
+            ):
+                w, *b = (getattr(self, self.bufs[i]) for i in prev[1][1:])
+                mean, var, gamma, beta = (getattr(self, self.bufs[i]).float() for i in ins[1:5])
+                scale = gamma * torch.rsqrt(var + attrs["epsilon"])
+                shift = beta + ((b[0].float().reshape(-1) if b else 0) - mean) * scale
+                fmt = _CL if w.is_contiguous(memory_format=_CL) else torch.contiguous_format
+                w = (w.float() * scale[:, None, None, None]).to(w.dtype, memory_format=fmt)
+                setattr(self, self.bufs[prev[1][1]], w)
+                nid = min(-2, *self.bufs) - 1
+                self.register_buffer(f"bn{-nid}", shift.to(w.dtype).reshape(1, -1, 1, 1))
+                self.bufs[nid] = f"bn{-nid}"
+                steps[-1] = ("conv2d", [*prev[1][:2], nid], prev[2], outs[:1])
+                continue
+            steps.append((name, ins, attrs, outs))
+        self.steps = steps
+
     def _fvm_step(
         self, name: str, ins: list[int], attrs: dict[str, Any], outs: list[int], uses: dict[int, int]
     ) -> _Step | None:
@@ -628,6 +690,11 @@ class Program(nn.Module):
             return ("fvm_pointwise", ins, attrs, outs) if ok else None  # the same weight (1x1: contiguous is CL)
         pads = _explicit_pads(attrs, w.shape[2:], single=uses[ins[1]] == 1)
         depthwise = attrs["groups"] == k and c == 1 and uses[ins[1]] == 1
+        if list(attrs["dilations"]) == [1, 1] and attrs["groups"] == 1 and (k % 8 or c % 8) and k % 4 == 0:
+            small = {a: attrs[a] for a in ("strides", "paddings", "padding_algorithm")}
+            ok = w.numel() <= 4096 and w.is_contiguous(memory_format=_CL)  # noqa: PLR2004 - conv_small's limit
+            ok = ok and attrs["padding_algorithm"] in {"SAME", "EXPLICIT"}
+            return ("conv_small", ins, {**small, "act": 0}, outs) if ok else None
         if (
             pads is None
             or list(attrs["dilations"]) != [1, 1]

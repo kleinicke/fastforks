@@ -1,5 +1,5 @@
 """First steps of a v6 kernels detector program (1080x1920 text_page): op, attrs, input/output shapes, channels-last flags
-and GPU ms per step. usage: det_stem.py REF [N]"""
+and GPU ms per step. usage: det_stem.py REF [N] [B,W] (B,W: recogniser on a random Bx3x48xW batch)"""
 import sys
 import warnings
 
@@ -22,8 +22,11 @@ def cl(t):
 
 with torch.inference_mode():
     page = r._det_input(r._levels(img))
+    if len(sys.argv) > 3:
+        b, w = map(int, sys.argv[3].split(","))
+        net, page = r.rec, torch.randn(b, 3, 48, w, device="cuda", dtype=torch.float16)
     for _ in range(3):
-        r.det(page)
+        net(page)
     env = {net.input_id: page.contiguous(memory_format=net.memory_format)}
     for k, v in net.bufs.items():
         env[k] = getattr(net, v)

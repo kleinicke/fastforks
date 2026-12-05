@@ -156,3 +156,31 @@ Command: `TAG=2026-12-05j bash results/kgap_trt/ocr_host/ab_host.sh ppocrv6-tiny
 
 Exactness: `test_ocr_cat_nhwc` extended (shift -1 vs `F.max_pool2d` of the -inf right/bottom padded map, torch.equal),
 ppocrv6 tests + ocr fuzz tests 50 passed, texts identical.
+
+## Stem convs on conv_small (O65)
+
+New `ocr_levels.conv_small_f16`: a direct channels-last convolution for few channels (Co % 4 == 0, Co R S Ci <= 4096,
+`Co % 8` or `Ci % 8` so not fvm_conv's), one thread = one pixel x 4 output channels, the weight staged in shared memory
+as fp32 [R, S, Ci, Co], fp32 sums from the bias, act none / relu / exact gelu, 32-bit indices, the 3x3x3 / 2x2x12 /
+2x2x24 stems fully unrolled with 8-byte input loads. It replaces cuDNN's generic kernels + `F.pad` (SAME) + the separate
+relu of the PP-HGNetV2 stems. `Program.fvm_convs` also folds an inference `batch_norm_` into the conv before it (new
+bias buffer), so the tiny recogniser stem (conv 3 -> 24, batch norm, gelu) is one launch. New unpublished ocr_levels id
+09ad88b79170 (pip CUDA 13.0).
+
+Step times (`det_stem.py`, ms, before -> after): v6-small det stem 3 -> 24 s2 + relu 0.364 -> 0.227, 24 -> 12 2x2 SAME
++ relu 0.388 -> 0.278, 12 -> 24 + relu 0.387 -> 0.280; v6-medium det 3 -> 64 + relu 0.966 -> 0.511; v6-tiny rec stem
+(6 x 3 x 48 x 960) conv + bn + gelu 0.107 -> 0.069. A first version (64-bit index math, scalar loads) was slower than
+cuDNN on the recogniser batches (rec v6-tiny +0.3 ms, ab_2026-12-05k.jsonl); balancing the grid helped the rec stems a
+little, a one-wave grid cap made the large det stems slower (rejected).
+
+Command: `TAG=2026-12-05l bash results/kgap_trt/ocr_host/ab_host.sh ppocrv6-tiny@1 ppocrv6-small@1 ppocrv6-medium@1`
+(before = `git archive 6f9b51b0e src`, after = working tree; raw `../ocr_host/ab_2026-12-05l.jsonl`)
+
+| model | full before | full after | det before | det after | rec before | rec after | peak before/after | texts |
+|---|---|---|---|---|---|---|---|---|
+| ppocrv6-tiny | 23.19 | 23.09 | 3.72 | 3.65 | 7.12 | 7.09 | 94 / 96 | identical |
+| ppocrv6-small | 40.74 | 40.50 | 5.08 | 4.83 | 22.02 | 22.10 | 181 / 181 | identical |
+| ppocrv6-medium | 81.13 | 80.67 | 16.06 | 15.62 | 53.47 | 53.23 | 286 / 286 | identical |
+
+Exactness: new `test_ocr_conv_small` (fp32 F.conv2d reference, stride 1/2, pads, far side by bounds, act 0/1/5) and
+`test_fvm_convs_fold_batch_norm_and_gelu`; ppocrv6 tests + ocr fuzz tests 54 passed, texts identical.

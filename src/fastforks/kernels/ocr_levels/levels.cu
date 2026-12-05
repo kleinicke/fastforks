@@ -490,3 +490,79 @@ __device__ __forceinline__ void dw_nhwc(const __half2* __restrict__ x, const __h
 DW_NHWC(5)
 DW_NHWC(7)
 DW_NHWC(9)
+
+// Direct convolution for few channels (the PP-HGNetV2 stems: 3 -> 16..64 3x3 stride 2, 24 -> 12 and 12 -> 24 2x2 SAME),
+// channels-last fp16 x [B, H, W, Ci], weight [Co, R, S, Ci] (Co * R * S * Ci <= 4096, Co % 4 == 0), bias [Co] or null,
+// zero padding (ph, pw before; the far side by bounds), y [B, P, Q, Co]. One thread = one output pixel x 4 output
+// channels (32-bit indices); the weight sits in shared memory as fp32 [R, S, Ci, Co] (one float4 per tap). fp32 sums
+// from the bias, act 0 none / 1 relu / 5 exact gelu (fvm_conv's codes). cuDNN ran them as generic kernels after an `F.pad` copy (SAME) plus a separate relu (v6-small 1.1 ms).
+__device__ __forceinline__ float gelu(float v) { return 0.5f * v * (1.f + erff(v * 0.70710678118654752f)); }
+
+__device__ __forceinline__ float4 fma4(float v, float4 g, float4 a) {
+    return make_float4(fmaf(v, g.x, a.x), fmaf(v, g.y, a.y), fmaf(v, g.z, a.z), fmaf(v, g.w, a.w));
+}
+
+template <int R_, int S_, int CI>  // 0: the runtime size (the common stems unroll fully)
+__device__ __forceinline__ void conv_small_body(const __half* __restrict__ x, const float* ws,
+                                                const __half* __restrict__ bias, __half* __restrict__ y, int H, int W,
+                                                int ci_, int Co, int r_, int s_, int sh, int sw, int ph, int pw, int P,
+                                                int Q, int act, int total) {
+    const int R = R_ ? R_ : r_, S = S_ ? S_ : s_, Ci = CI ? CI : ci_, c4 = Co >> 2;
+    for (int i = blockIdx.x * blockDim.x + threadIdx.x; i < total; i += blockDim.x * gridDim.x) {
+        const int c = (i % c4) << 2, pix = i / c4, q = pix % Q, p = (pix / Q) % P, b = pix / (P * Q);
+        float4 a = bias == nullptr ? make_float4(0.f, 0.f, 0.f, 0.f)
+                                   : make_float4(__half2float(bias[c]), __half2float(bias[c + 1]),
+                                                 __half2float(bias[c + 2]), __half2float(bias[c + 3]));
+#pragma unroll
+        for (int r = 0; r < R; ++r) {
+            const int h = p * sh - ph + r;
+            if (h < 0 || h >= H) continue;
+#pragma unroll
+            for (int s = 0; s < S; ++s) {
+                const int u = q * sw - pw + s;
+                if (u < 0 || u >= W) continue;
+                const __half* xp = x + (size_t(b * H + h) * W + u) * Ci;
+                const float4* wp = reinterpret_cast<const float4*>(ws + (r * S + s) * Ci * Co + c);
+if constexpr (CI % 4 == 0 && CI > 0) {  // 8-byte input loads (the pixel stride 2 * Ci bytes keeps them aligned)
+#pragma unroll
+                    for (int k = 0; k < CI / 4; ++k) {
+                        const uint2 raw = reinterpret_cast<const uint2*>(xp)[k];
+                        const float2 v01 = __half22float2(*reinterpret_cast<const __half2*>(&raw.x));
+                        const float2 v23 = __half22float2(*reinterpret_cast<const __half2*>(&raw.y));
+                        const float v[4] = {v01.x, v01.y, v23.x, v23.y};
+#pragma unroll
+                        for (int e = 0; e < 4; ++e) a = fma4(v[e], wp[(4 * k + e) * c4], a);
+                    }
+                } else {
+#pragma unroll
+                    for (int ci = 0; ci < Ci; ++ci) a = fma4(__half2float(xp[ci]), wp[ci * c4], a);
+                }
+            }
+        }
+        if (act == 1) a = make_float4(fmaxf(a.x, 0.f), fmaxf(a.y, 0.f), fmaxf(a.z, 0.f), fmaxf(a.w, 0.f));
+        if (act == 5) a = make_float4(gelu(a.x), gelu(a.y), gelu(a.z), gelu(a.w));
+        const __half2 lo = __floats2half2_rn(a.x, a.y), hi = __floats2half2_rn(a.z, a.w);
+        uint2 o;
+        o.x = *reinterpret_cast<const unsigned*>(&lo);
+        o.y = *reinterpret_cast<const unsigned*>(&hi);
+        *reinterpret_cast<uint2*>(y + size_t(pix) * Co + c) = o;
+    }
+}
+
+extern "C" __global__ void __launch_bounds__(256)
+    conv_small_f16(const __half* __restrict__ x, const __half* __restrict__ w, const __half* __restrict__ bias,
+                   __half* __restrict__ y, int H, int W, int Ci, int Co, int R, int S, int sh, int sw, int ph, int pw,
+                   int P, int Q, int act, int total) {
+    __shared__ __align__(16) float ws[4096];
+    const int taps = R * S * Ci;
+    for (int j = threadIdx.x; j < taps * Co; j += blockDim.x) ws[j] = __half2float(w[(j % Co) * taps + j / Co]);
+    __syncthreads();
+    if (R == 3 && S == 3 && Ci == 3)
+        conv_small_body<3, 3, 3>(x, ws, bias, y, H, W, Ci, Co, R, S, sh, sw, ph, pw, P, Q, act, total);
+    else if (R == 2 && S == 2 && Ci == 12)
+        conv_small_body<2, 2, 12>(x, ws, bias, y, H, W, Ci, Co, R, S, sh, sw, ph, pw, P, Q, act, total);
+    else if (R == 2 && S == 2 && Ci == 24)
+        conv_small_body<2, 2, 24>(x, ws, bias, y, H, W, Ci, Co, R, S, sh, sw, ph, pw, P, Q, act, total);
+    else
+        conv_small_body<0, 0, 0>(x, ws, bias, y, H, W, Ci, Co, R, S, sh, sw, ph, pw, P, Q, act, total);
+}

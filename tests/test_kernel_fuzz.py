@@ -184,6 +184,29 @@ def test_ocr_depthwise_nhwc(dev, seed):
 
 
 @pytest.mark.parametrize("seed", SEEDS)
+def test_ocr_conv_small(dev, seed):
+    """The few-channel direct conv matches an fp32 conv (stride 1/2, zero pads before, the far side by bounds, act)."""
+    r, g = _rng(seed, "conv_small"), _gen(seed)
+    ci, co, k = r.choice(((3, 24, 3), (3, 64, 3), (24, 12, 2), (12, 24, 2), (5, 8, 1)))
+    st, pad, act = r.choice((1, 2)), r.randint(0, k - 1), r.choice((0, 1, 5))
+    n, hgt, wid = r.choice((1, 2)), r.randint(k, 41), r.randint(k, 57)
+    p, q = (hgt + pad - k) // st + 1 + r.randint(0, 1), (wid + pad - k) // st + 1 + r.randint(0, 1)  # far pad 0 or more
+    x = _randn(g, n, ci, hgt, wid).to(dev).half().contiguous(memory_format=CL)
+    w = (_randn(g, co, ci, k, k) / k).to(dev).half().contiguous(memory_format=CL)
+    b = None if r.random() < 0.3 else _randn(g, co).to(dev).half()
+    got = ocr_levels.conv_small(x, w, b, stride=(st, st), pad=(pad, pad), out=(p, q), act=act)
+    far = ((q - 1) * st + k - wid - pad, (p - 1) * st + k - hgt - pad)
+    xp = F.pad(x.float(), (pad, max(far[0], 0), pad, max(far[1], 0)))
+    ref = FVM_ACT[act](F.conv2d(xp, w.float(), None if b is None else b.float(), st))[:, :, :p, :q]
+    assert got.is_contiguous(memory_format=CL)
+    torch.testing.assert_close(got.float(), ref, rtol=2e-3, atol=2e-3 * ref.abs().max().item())
+    assert (
+        ocr_levels.conv_small(x, w[:6].contiguous(memory_format=CL), None, stride=(1, 1), pad=(0, 0), out=(1, 1), act=0)
+        is None
+    )
+
+
+@pytest.mark.parametrize("seed", SEEDS)
 def test_ocr_cat_nhwc(dev, seed):
     """The channels-last concat equals `torch.cat` of nearest-upsampled (or 2 x 2 SAME max-pooled) maps bit for bit
     (cropped views, C % 8 != 0)."""
