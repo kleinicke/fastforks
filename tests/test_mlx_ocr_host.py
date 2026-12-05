@@ -35,7 +35,9 @@ def test_det_input_equals_host(height: int, width: int) -> None:
     np.testing.assert_array_equal(got.transpose(0, 3, 1, 2), _host.det_input(bgr))
 
 
-def test_line_crops_rec_batches_and_ctc_equal_host() -> None:
+@pytest.mark.parametrize("threaded", [1 << 30, 0])  # the crop coordinates in this thread, and on the pool
+def test_line_crops_rec_batches_and_ctc_equal_host(threaded: int, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(_mlx_host, "_THREADED", threaded)
     bgr = np.random.default_rng(0).integers(0, 256, (1, 3, 137, 250), dtype=np.uint8)
     want = _host.line_crops(bgr, QUADS)
     got = _mlx_host.line_crops(bgr, QUADS)

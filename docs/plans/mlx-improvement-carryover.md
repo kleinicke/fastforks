@@ -433,3 +433,11 @@ components) 4.9 s in Python loops. Now: skip empty rows, one `flatnonzero` of th
 - Left on a 3000x4000 call (about 407 ms; 274 ms at 720x1280): the NumPy float32 conversion of the image (about 45 ms),
   its upload and the dense antialias matrices of the input resize (about 40 ms more than at 720p), and `finish`. A
   sparse input-resize kernel would round differently from the dense matrices: not done.
+
+## OCR line crops (2026-12-06)
+
+- `_mlx_host.line_crops`: coordinates on a pool of 4 threads from 2^19 crop pixels, one int16 `[3, P]` buffer
+  (numbers: CHANGELOG). 53 full-width lines (6.5 M crop pixels), `line_crops` alone: 66.6 -> 31.5 ms.
+- Rejected, measured: computing the coordinates in row bands in one thread (slower at 1-4 rows, equal at 8-16); the
+  int16 buffer interleaved `[P, 3]` (the strided narrowing writes ate the saved concatenation).
+- Not tried: coordinates in float32 pairs on the GPU with a CPU fallback near the 1/32-pixel rounding boundaries.

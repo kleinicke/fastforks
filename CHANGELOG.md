@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Apple MLX PP-OCRv6: faster calls on large pages, results unchanged: the coordinates of the text-line crops are
+  computed on up to 4 threads for large pages and written into one int16 buffer. M1 Pro, `ppocrv6-tiny`, rendered
+  pages, warm: 3000x4000 (53 full-width lines) 540 -> 502 ms (the crops 82 -> 41), 2480x3508 (45 lines)
+  350 -> 301 ms (75 -> 31); smaller pages and MLX peak memory unchanged, process peak lower (810 -> 620 MB at
+  3000x4000).
 - Apple MLX MoGe is faster on large images: the output maps are resized per pixel in one kernel and post-processed in
   row bands (moge-2-vits-normal, M1 Pro, 3000x4000: 675 -> 407 ms, MLX peak 792 -> 767 MiB, process peak
   2.35 -> 1.95 GB; 720x1280: 282 -> 274 ms), with the same results.
