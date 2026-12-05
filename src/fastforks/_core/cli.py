@@ -35,8 +35,9 @@ as relative symlinks to the blobs, for every file of every card and kernel manif
 also made whenever a file is resolved or downloaded. Nothing outside the cache is touched.
 `cache mlx` lists the MLX conversion cache (`<cache>/mlx/<task>/<family>/`, one file per variant, revision, layout and
 run dtype, with its provenance) and marks the stale files: no provenance (an older format), a variant no longer
-installed, another revision or weight file, or a file superseded by one of newer port code. `--prune` deletes the
-stale ones (`--dry-run`: only says which); nothing outside `<cache>/mlx/` is deleted.
+installed, another revision or weight file, or a file superseded by one of newer port code or a higher layout
+version. `--prune` deletes the stale ones (`--dry-run`: only says which); nothing outside `<cache>/mlx/` is deleted.
+A load that writes a new file already deletes the ones it replaces (`FASTFORKS_MLX_CACHE_KEEP=1` keeps them).
 
 `bench` times one model of any task on synthetic input (the task's `bench_inputs`: an image, a pair for stereo,
 `--views` views for multi-view; median wall time and peak CUDA memory; on Apple MPS the Metal driver's memory after the

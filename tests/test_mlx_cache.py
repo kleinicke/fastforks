@@ -36,6 +36,8 @@ def _models(revision: int = 1, sha: str = SHA) -> dict:
 @pytest.fixture
 def cache(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     monkeypatch.setenv("FASTFORKS_CACHE", str(tmp_path / "cache"))
+    monkeypatch.delenv(mlx_cache.KEEP_ENV, raising=False)
+    monkeypatch.delenv("FASTFORKS_MLX_CACHE_SRC", raising=False)
     return tmp_path / "cache" / "mlx"
 
 
@@ -76,7 +78,7 @@ def test_file_name_and_metadata(cache: Path) -> None:
     src.write_text("x = 1\n")
     convert_cached(_ctx(), "toy-v1", _build(mx, calls), sources=(src,))
     names = sorted(p.name for p in cache.rglob("*.safetensors"))
-    assert len(names) == 3
+    assert len(names) == 2  # the f32 file of the new sources replaced the f32 file without them
     assert any(n.endswith("-f32.safetensors") and "-toy-v1-" in n and "toy-v1-f32" not in n for n in names)
 
 
@@ -208,8 +210,8 @@ def test_prune_removes_only_stale_files_under_the_mlx_dir(cache: Path, tmp_path:
     legacy = _write(d / "legacy.safetensors", None)
     other_rev = _write(d / "rev0.safetensors", _meta(revision="0"))
     gone = _write(d / "gone.safetensors", _meta(variant="toy-gone"))
-    old = _write(d / "old.safetensors", _meta(layout="toy-v2-00000000", layout_name="toy-v2"))
-    new = _write(d / "new.safetensors", _meta(layout="toy-v2-11111111", layout_name="toy-v2", created="2026-02-01"))
+    old = _write(d / "old.safetensors", _meta(layout="net-v2-00000000", layout_name="net-v2"))
+    new = _write(d / "new.safetensors", _meta(layout="net-v2-11111111", layout_name="net-v2", created="2026-02-01"))
     in_flight = _write(d / ".123.456.x.safetensors", None)
     outside = _write(tmp_path / "cache" / "blobs" / "keep.safetensors", None)  # cache, but not its mlx dir
 
@@ -306,6 +308,74 @@ def test_prune_tool_is_a_dry_run_by_default(
     assert mlx_cache_prune.main(["--apply"]) == 0
     assert not legacy.exists()
     assert keep.exists()
+
+
+@pytest.mark.parametrize(
+    ("old", "gone"),
+    [
+        ({"layout": "toy-v2-00000000"}, True),  # older port code
+        ({"layout": "toy-v1", "layout_name": "toy-v1"}, True),  # a lower layout version
+        ({"revision": "0"}, True),
+        ({"weights_sha256": "cd" * 32}, True),  # a weight file the variant no longer has
+        ({"weights_sha256": "ef" * 32}, False),  # another component of the variant
+        ({"layout": "toy-v3", "layout_name": "toy-v3"}, False),  # a newer environment's
+        ({"revision": "3"}, False),
+        ({"dtype": "float32"}, False),
+        ({"variant": "toy-a-r2"}, False),
+        ({"layout": "toy-dino-v1", "layout_name": "toy-dino-v1"}, False),  # another layout
+        ({"format": "other"}, False),
+    ],
+)
+def test_replaces(old: dict[str, str], *, gone: bool) -> None:
+    new = _meta(revision="2", layout="toy-v2-11111111", layout_name="toy-v2")
+    other = new | {"layout": "toy-v2-00000000"} | old
+    assert mlx_cache.replaces(new, other, {SHA, "ef" * 32}) is gone
+
+
+@pytest.mark.parametrize(
+    ("older", "newer"), [("v1", "v2"), ("flex-mlx-9", "flex-mlx-10"), ("a-mlx-v2-detector", "a-mlx-v3-detector")]
+)
+def test_replaces_reads_the_version_of_every_layout_style(older: str, newer: str) -> None:
+    a, b = _meta(layout=older, layout_name=older), _meta(layout=newer, layout_name=newer)
+    assert mlx_cache.replaces(b, a, {SHA})
+    assert not mlx_cache.replaces(a, b, {SHA})
+
+
+def test_writing_a_file_removes_the_ones_it_replaces(cache: Path) -> None:
+    mx = pytest.importorskip("mlx.core")
+    from fastforks._core.mlx import convert_cached  # noqa: PLC0415 - needs MLX
+
+    d = cache / "classification" / "toy"
+    old = _write(d / "toy-a-r1-x-toy-v1-f32.safetensors", _meta(dtype="float32"))
+    f16 = _write(d / "toy-a-r1-x-toy-v1-f16.safetensors", _meta())
+    v3 = _meta(layout="toy-v3", layout_name="toy-v3", dtype="float32")
+    newer = _write(d / "toy-a-r1-x-toy-v3-f32.safetensors", v3)
+    legacy = _write(d / "toy-a-r1-x-legacy-f32.safetensors", None)  # left to `prune`
+    got = convert_cached(_ctx(), "toy-v2", _build(mx, []))
+    assert got.path is not None
+    assert got.path.exists()
+    assert not old.exists()
+    assert all(p.exists() for p in (f16, newer, legacy))
+    assert {e.path for e, _ in mlx_cache.prune(_models(), dry_run=True)} == {legacy, got.path}  # v3 is there
+
+
+@pytest.mark.parametrize("env", [mlx_cache.KEEP_ENV, "FASTFORKS_MLX_CACHE_SRC"])
+def test_replaced_files_stay_when_asked_to(cache: Path, env: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    mx = pytest.importorskip("mlx.core")
+    from fastforks._core.mlx import convert_cached  # noqa: PLC0415 - needs MLX
+
+    old = _write(cache / "classification" / "toy" / "toy-a-r1-x-toy-v1-f32.safetensors", _meta(dtype="float32"))
+    monkeypatch.setenv(env, "1" if env == mlx_cache.KEEP_ENV else "0")
+    convert_cached(_ctx(), "toy-v2", _build(mx, []))
+    assert old.exists()
+
+
+def test_prune_marks_lower_layout_versions(cache: Path) -> None:
+    d = cache / "classification" / "toy"
+    old = _write(d / "old.safetensors", _meta(created="2026-03-01"))
+    new = _write(d / "new.safetensors", _meta(layout="toy-v2", layout_name="toy-v2"))
+    [(entry, why)] = mlx_cache.prune(_models(), dry_run=True)
+    assert (entry.path, why) == (old, f"superseded by {new.name}")
 
 
 class _Toy:

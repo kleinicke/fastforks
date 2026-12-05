@@ -640,7 +640,7 @@ def _read_cached(path: Path, dtype: str) -> Converted | None:
         if meta.get("format") != mlx_cache.FORMAT or meta.get("dtype") != dtype:
             return None
         config = json.loads(meta.get("config", "{}"))
-    except (RuntimeError, ValueError) as e:  # truncated or overwritten: MLX checks the header and offsets here
+    except (OSError, RuntimeError, ValueError) as e:  # truncated, overwritten or just removed
         logging.getLogger(__name__).warning("damaged MLX cache file %s, converting again: %s", path, e)
         return None
     # read now: a lazy load captured by `mx.compile` is traced into the graph, which then holds its own copy of the
@@ -678,7 +678,8 @@ def convert_cached(  # noqa: PLR0913 - the builder, its cache key and its storag
             with in float32 (RoPE angles, an attention's logit scale).
         weights: Index of the weight file `build` reads (its hash is in the file name and metadata).
         sources: Files whose contents define the layout (the port's conversion code): their hash joins the layout
-            tag, so a changed converter never reads an old file; `prune` removes the superseded one.
+            tag, so a changed converter never reads an old file. Writing the new file removes the superseded one
+            (`mlx_cache.remove_replaced`).
 
     Raises:
         ValueError: An array does not fit float16 (see `fp32`).
@@ -732,6 +733,8 @@ def convert_cached(  # noqa: PLR0913 - the builder, its cache key and its storag
     except (OSError, RuntimeError) as e:  # read-only cache, full disk (MLX raises RuntimeError): this load goes on
         logging.getLogger(__name__).warning("could not write the MLX cache file %s, converting every load: %s", path, e)
         return Converted(stored, dict(config), hit=False)
+    if os.environ.get(CACHE_SRC_ENV) != "0":  # a development file without the sources' hash replaces nothing
+        mlx_cache.remove_replaced(path, meta, {w.sha256 for w in ctx.variant.weights})
     return Converted(stored, dict(config), hit=False, path=path)
 
 
