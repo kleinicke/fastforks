@@ -197,8 +197,8 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `inspyrenet` | 3e-05 / 0.00069 | RTX 5060 Ti, torch 2.14.1+cu130 | `image_normalize@592f5511307a:sm_120`, `window_norm@acfae19bd347:sm_120` |
-| `inspyrenet-fast` | 1e-05 / 0.00034 | RTX 5060 Ti, torch 2.14.1+cu130 | `image_normalize@592f5511307a:sm_120`, `window_norm@acfae19bd347:sm_120` |
+| `inspyrenet` | 3e-05 / 0.0007 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@f1d064e539e1:sm_120`, `image_normalize@592f5511307a:sm_120`, `sr_conv@131811dfa1c4:sm_120`, `vit_gemm@e24d9aff88e4:sm_120`, `window_norm@acfae19bd347:sm_120` |
+| `inspyrenet-fast` | 1e-05 / 0.00034 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@f1d064e539e1:sm_120`, `image_normalize@592f5511307a:sm_120`, `sr_conv@131811dfa1c4:sm_120`, `vit_gemm@e24d9aff88e4:sm_120`, `window_norm@acfae19bd347:sm_120` |
 
 ### Limitations
 

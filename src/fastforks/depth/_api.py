@@ -180,6 +180,7 @@ class DepthResult(MapOutputs):
             msg = "a point cloud writes points: key= and bits= are for maps (.tif / .npy / .pfm / .png)"
             raise InputError(msg)
         from fastforks.multiview import unproject  # noqa: PLC0415 - only for a result without `points`
+        from fastforks.multiview._api import _drop  # noqa: PLC0415 - with `unproject`
         from fastforks.stereo.geometry.ply import write_cloud  # noqa: PLC0415 - as `fastforks.save`
 
         points, mask, image = self.points, self.mask, self.__dict__.get("_image")
@@ -200,8 +201,8 @@ class DepthResult(MapOutputs):
             points, mask = points[0], None if mask is None else mask[0]
             image = None if image is None else image[0]
         if mask is not None:
-            points = points.masked_fill(~mask[..., None], float("nan"))
-        colors = None if image is None else image.movedim(-3, -1)
+            points = _drop(points, ~mask)
+        colors = None if image is None else _channels_last(image)
         units = "metres" if self.kind == "metric" else "arbitrary (not metric)"
         write_cloud(str(path), points, colors, max_depth=max_depth, axes=axes, frame="camera", units=units)
 
@@ -419,6 +420,12 @@ class DepthModel(core.Model):
         if use == "unused":
             msg = f"{self.variant.ref} does not use camera intrinsics; call it without them"
             raise InputError(msg)
+        if self._device is arrays.HOST:  # an array runner (MLX): NumPy throughout, no torch
+            return cast("torch.Tensor", _host_intrinsics(k, batch))
+        return self._device_intrinsics(k, batch)
+
+    def _device_intrinsics(self, k: ArrayLike, batch: int) -> torch.Tensor:
+        """`_intrinsics` of given matrices for a torch runner: checked, on the model's device, owned by the result."""
         try:  # where the input lives (numpy / lists: checked on the CPU, no GPU sync); may share the caller's memory
             given = k = torch.as_tensor(k, dtype=torch.float32)
         except (TypeError, ValueError, RuntimeError) as e:
@@ -437,14 +444,40 @@ class DepthModel(core.Model):
         if not bool(cameras.valid(host, "intrinsics")):
             msg = f"intrinsics: {cameras.problem(host, 'intrinsics')}"
             raise InputError(msg)
-        return self._own_matrices(k, given)
-
-    def _own_matrices(self, k: torch.Tensor, given: torch.Tensor) -> torch.Tensor:
-        """The validated matrices on the model's device (NumPy for an array runner such as MLX), owned by the result."""
-        if self._device is arrays.HOST:
-            return cast("torch.Tensor", k.numpy().copy())
         k = k.to(self._device).contiguous()
         return k.clone() if k.data_ptr() == given.data_ptr() else k  # the result owns its matrices (9 floats each)
+
+
+def _host_intrinsics(k: ArrayLike, batch: int) -> np.ndarray:
+    """`DepthModel._intrinsics` for an array runner: the checked NumPy `[batch, 3, 3]` float32, owned by the result."""
+    try:
+        a = arrays.to_numpy(k) if arrays.is_tensor(k) else np.asarray(k)
+        if a.dtype.kind not in "biuf":
+            msg = f"not numbers: dtype {a.dtype}"
+            raise TypeError(msg)  # noqa: TRY301 - one message for every conversion failure
+        with np.errstate(over="ignore"):  # beyond float32: inf, refused below
+            a = a.astype(np.float32, copy=False)
+    except (TypeError, ValueError, RuntimeError) as e:
+        msg = f"intrinsics must be a [3, 3] or [B, 3, 3] array: {e}"
+        raise InputError(msg) from e
+    if a.shape[-2:] != (3, 3) or a.ndim not in {2, 3}:
+        msg = f"intrinsics must be a [3, 3] or [B, 3, 3] array, got shape {a.shape}"
+        raise InputError(msg)
+    a = a.reshape(-1, 3, 3)
+    if a.shape[0] == 1:
+        a = np.broadcast_to(a, (batch, 3, 3))
+    if a.shape[0] != batch:
+        msg = f"intrinsics: expected 1 or {batch} matrices, got shape {a.shape}"
+        raise InputError(msg)
+    if problem := cameras.host_problem(a, "intrinsics"):
+        msg = f"intrinsics: {problem}"
+        raise InputError(msg)
+    return np.array(a, np.float32, order="C")  # a copy
+
+
+def _channels_last(image: Any) -> Any:  # noqa: ANN401 - a tensor, or the array of an array runner
+    """The input `[3, H, W]` as `[H, W, 3]` colours."""
+    return np.moveaxis(image, -3, -1) if isinstance(image, np.ndarray) else image.movedim(-3, -1)
 
 
 def bench_inputs(model: DepthModel, size: BenchSize) -> BenchInputs:

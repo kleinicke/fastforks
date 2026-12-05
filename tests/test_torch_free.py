@@ -382,6 +382,34 @@ def test_mesh_save_without_torch(tmp_path):
     assert (tmp_path / "m.ply").stat().st_size > 0
 
 
+def test_depth_cloud_and_intrinsics_without_torch(tmp_path):
+    """A NumPy depth result saves its point cloud (input colours, mask), and an array runner takes intrinsics."""
+    code = (
+        "import sys\n"
+        "import numpy as np\n"
+        "from fastforks import InputError\n"
+        "from fastforks.depth._api import DepthResult, _host_intrinsics\n"
+        "k = _host_intrinsics([[9.0, 0, 4], [0, 9, 3], [0, 0, 1]], 2)\n"
+        "assert k.shape == (2, 3, 3) and k.dtype == np.float32 and k.flags.writeable and k.flags.c_contiguous\n"
+        "try:\n"
+        "    _host_intrinsics(np.eye(4), 1)\n"
+        "except InputError:\n"
+        "    pass\n"
+        "else:\n"
+        "    raise AssertionError('4 x 4 accepted')\n"
+        "mask = np.ones((6, 8), bool); mask[0] = False\n"
+        "r = DepthResult(depth=np.ones((6, 8), np.float32), inverse_depth=None, points=None, intrinsics=k[0],\n"
+        "                confidence=None,\n"
+        "                mask=mask, normals=None, extras={}, kind='metric', model='m@1', backend=None)\n"
+        "object.__setattr__(r, '_image', np.full((3, 6, 8), 7, np.uint8))\n"
+        "r.save(sys.argv[1])\n"
+        "head = open(sys.argv[1], 'rb').read().split(b'end_header')[0]\n"
+        "assert b'element vertex 40' in head and b'red' in head, head\n"
+        "done()\n"
+    )
+    _ok(_blocked(code, str(tmp_path / "d.ply")))
+
+
 def _refs() -> list[str]:
     return [ref for refs in TORCH_FREE.values() for ref in refs]
 

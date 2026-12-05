@@ -49,51 +49,53 @@ def det_input(bgr: np.ndarray) -> np.ndarray:
 def components(mask: np.ndarray) -> list[_db.Rows]:
     """8-connected components of a `[h, w]` bool map, in OpenCV's label order (raster order of the first pixel).
 
-    Each component as its rows: `(y ascending, leftmost x, rightmost x)`. The horizontal runs of set pixels are
-    merged across adjacent rows where they touch (also diagonally) with a union-find.
+    Each component as its rows: `(y ascending, leftmost x, rightmost x)`.
     """
-    m = np.pad(mask, ((0, 0), (1, 1)))
-    d = np.diff(m.astype(np.int8), axis=1)
-    ry, rs = np.nonzero(d == 1)
-    _, re = np.nonzero(d == -1)  # one past the run's last pixel
-    n = len(ry)
-    if n == 0:
+    rows = np.flatnonzero(mask.any(axis=1))  # a text map: most rows are empty
+    if not len(rows):
         return []
-    parent = list(range(n))
-
-    def find(a: int) -> int:
-        while parent[a] != a:
-            parent[a] = parent[parent[a]]
-            a = parent[a]
-        return a
-
-    ys, xs0, xs1 = ry.tolist(), rs.tolist(), (re - 1).tolist()
-    first = {y: i for i, y in reversed(list(enumerate(ys)))}  # first run of each row
-    for i in range(n):
-        j = first.get(ys[i] + 1)  # the runs of the next row touching run i
-        while j is not None and j < n and ys[j] == ys[i] + 1 and xs0[j] <= xs1[i] + 1:
-            if xs1[j] >= xs0[i] - 1:
-                a, b = find(i), find(j)
-                if a != b:
-                    parent[max(a, b)] = min(a, b)  # the root is the first run in raster order
-            j += 1
-    root = np.array([find(i) for i in range(n)])
-    order = np.lexsort((ry, root))  # components by their first run, rows ascending within
+    m = mask[rows]
+    w = m.shape[1]
+    edge = np.empty((len(rows), w + 1), bool)  # True at a run's first pixel and one past its last
+    edge[:, 0], edge[:, w] = m[:, 0], m[:, -1]
+    np.not_equal(m[:, 1:], m[:, :-1], out=edge[:, 1:w])
+    at = np.flatnonzero(edge)  # in raster order: start, end, start, end, ...
+    r, rs = np.divmod(at[0::2], w + 1)
+    re = at[1::2] - r * (w + 1)
+    ry = rows[r]
+    root = _roots(ry, rs, re, w)
+    order = np.argsort(root, kind="stable")  # components by their first run, rows ascending within
     root, ry, rs, re = root[order], ry[order], rs[order], re[order]
-    starts = np.flatnonzero(np.diff(root, prepend=-1))
-    ends = [*starts[1:], n]
-    out = []
-    for a, b in zip(starts, ends, strict=True):
-        rows, x0, x1 = ry[a:b], rs[a:b], re[a:b] - 1
-        keep = np.flatnonzero(np.diff(rows, prepend=-1))  # one entry per row
-        out.append(
-            (
-                rows[keep],
-                np.minimum.reduceat(x0, keep),
-                np.maximum.reduceat(x1, keep),
-            )
-        )
-    return out
+    new = np.diff(root, prepend=-1) != 0
+    keep = np.flatnonzero(new | (np.diff(ry, prepend=-1) != 0))  # one entry per component and row
+    y, x0, x1 = ry[keep], np.minimum.reduceat(rs, keep), np.maximum.reduceat(re, keep) - 1
+    starts = np.flatnonzero(new[keep]).tolist()
+    return [(y[a:b], x0[a:b], x1[a:b]) for a, b in zip(starts, [*starts[1:], len(keep)], strict=True)]
+
+
+def _roots(ry: np.ndarray, rs: np.ndarray, re: np.ndarray, w: int) -> np.ndarray:
+    """The component of every run of set pixels (raster order, `re` one past the end): the index of its first run.
+
+    Runs of adjacent rows are joined where they touch (also diagonally): all joins at once, each round hooking the
+    larger root of a pair under the smaller and then shortening every path to its root.
+    """
+    n, step = len(ry), w + 2
+    below = (ry + 1) * step
+    # the runs `j` of the next row touching run `i` (`rs[j] <= re[i]` and `re[j] >= rs[i]`) are the range `lo..hi`
+    lo = np.searchsorted(ry * step + re, below + rs, side="left")
+    count = np.maximum(np.searchsorted(ry * step + rs, below + re, side="right") - lo, 0)
+    i = np.repeat(np.arange(n), count)
+    j = np.arange(len(i)) + np.repeat(lo - np.cumsum(count) + count, count)
+    root = np.arange(n)
+    while True:
+        a, b = root[i], root[j]
+        apart = a != b
+        if not apart.any():
+            return root
+        i, j, a, b = i[apart], j[apart], a[apart], b[apart]
+        np.minimum.at(root, np.maximum(a, b), np.minimum(a, b))
+        while not np.array_equal(up := root[root], root):
+            root = up
 
 
 def text_boxes(

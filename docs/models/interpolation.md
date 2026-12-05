@@ -144,7 +144,7 @@ CPU, float32: max |diff| <= 5e-05 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `film` | 0.00024 / 0.00099 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `ema_warp@4974d6834555:sm_120` |
+| `film` | 0.00024 / 0.00099 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `ema_warp@4974d6834555:sm_120`, `sr_conv@131811dfa1c4:sm_120` |
 
 </details>
 

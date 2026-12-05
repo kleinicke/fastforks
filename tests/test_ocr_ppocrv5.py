@@ -7,7 +7,7 @@ import pytest
 import torch
 
 from fastforks._core import registry
-from fastforks.ocr import _crop, _db, _runner
+from fastforks.ocr import _crop, _db, _host, _runner
 from fastforks.ocr._api import text_page
 from fastforks.ocr.models.ppocrv5.model import fold_affine, fold_head_bn, fvm_conv_bns, fvm_rep_layers
 from fastforks.ocr.models.ppocrv5.net import Detector, Recognizer, heads
@@ -63,9 +63,12 @@ def test_components_match_flood_fill_on_random_and_spiral_maps() -> None:
         spiral[y0, x0 : x1 + 1] = spiral[y0 : y1 + 1, x1] = spiral[y1, x0 : x1 + 1] = True
         spiral[y0 + 2 : y1 + 1, x0] = True
         y0, x0, y1, x1 = y0 + 2, x0 + 2, y1 - 2, x1 - 2
-    for mask in [spiral, *(rng.random((24, 40)) < p for p in (0.3, 0.5, 0.6))]:
-        rows = [tuple(map(list, c)) for c in _runner.components(torch.from_numpy(mask))]
-        assert rows == _flood_rows(mask)
+    narrow = [rng.random(shape) < 0.5 for shape in ((1, 30), (30, 1), (1, 1))]
+    for mask in [spiral, *(rng.random((24, 40)) < p for p in (0.0, 0.3, 0.5, 0.6, 1.0)), *narrow]:
+        want = _flood_rows(mask)
+        for got in (_runner.components(torch.from_numpy(mask)), _host.components(mask)):
+            assert [tuple(map(list, c)) for c in got] == want
+    assert _host.components(np.zeros((0, 5), bool)) == _host.components(np.zeros((5, 0), bool)) == []
 
 
 def test_cubic_table_rows_sum_to_one() -> None:

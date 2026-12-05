@@ -220,9 +220,9 @@ Metal conv implementation, not the port; they stay MPS-routed (`apple_mlx.json` 
   - Stress, no crash and no changed output: 20 s each of new warm-up threads in a loop (about 5000-15000 per run)
     beside repeated calls (rtdetrv2-s, span-x4, xfeat, rtmpose-t, dav2-s) and repeated loads (rtdetrv2-s, span-x4,
     xfeat).
-  - Seen on the way, the same with and without the thread, not fixed: calling a loaded MLX model in a forked child
-    segfaults; a first `fastforks.load` inside an `atexit` handler raises "can't register atexit after shutdown"
-    (`concurrent.futures` import in `_core.image`).
+  - Seen on the way, the same with and without the thread: calling a loaded MLX model in a forked child segfaults
+    (since refused with an error, see "Process edges"); a first `fastforks.load` inside an `atexit` handler raised
+    (fixed, see there).
   - Not run: other Mac generations, MLX 0.31, CUDA.
 - TotalSegmentator follow-up (2026-12-05, M1 Pro):
   - `v3-total-small-3mm` runs on MLX (float16 and float32; five volumes of different shapes and spacings). No v3 ref
@@ -281,7 +281,7 @@ Metal conv implementation, not the port; they stay MPS-routed (`apple_mlx.json` 
     205 against 120 at 12288). MPS not measured.
   - Networks that run at the image's own size by design: `yunet-n` 12 -> 121 ms (MLX peak 101 -> 1194 MiB),
     `retinaface-mobilenet0.25` 14 -> 142 ms (47 -> 527), `ppocrv6-tiny` 21 -> 843 ms (387 -> 2352; on a noise image,
-    whose 11500 components cost 0.73 s of Python in `ocr._host.components`; a real document was not measured).
+    whose 11500 components cost 0.73 s of Python in `ocr._host.components`; fixed, see "OCR components").
   - Outputs at the image's size: `segformer-b0` labels 34 -> 234 ms (176 ms is the fused resize + argmax of 150
     classes), `moge-2-vits-normal` 276 -> 652 ms (resize of its maps and the NumPy post-processing at 12 MP).
   - The other refs: at most about 130 ms more than at 720p, mostly the NumPy float conversion of the image and the
@@ -371,3 +371,41 @@ CHANGELOG. The conversion sources changed, so `sam3` reconverts once.
 - Not torch-free yet: `video` (frame resize in `model.prepare`, `video.prefetch`, `video_instances`, result tensors).
 - TotalSegmentator and nnInteractive still import torch: their glue (`volume/_nnunet.py`, `_resample.py`, `_post.py`,
   the model modules; over 200 `torch.` uses) is the network's whole host side and needs a port of its own.
+
+## Process edges (2026-12-05)
+
+- `atexit`: `concurrent.futures.thread` registers a threading exit hook at import, which Python refuses once shutdown
+  began, so `fastforks/__init__.py` imports it (about 0.9 ms under `-X importtime`; every load imported it before).
+  Pools take no `submit` then: `read_images`, `_decoded` and `write_tiff` fall back to the calling thread. Rejected:
+  importing the pool lazily at each use, because torch itself imports `ThreadPoolExecutor`, so torch outputs still failed.
+- `fork`: MLX cannot be made to work in a child of a process that had imported `mlx.core` (raw MLX segfaults the same
+  way, even after only the import), so `_core/forked.py` records it in an at-fork hook and model loads / calls raise.
+  Not detected: a fork before `import fastforks` ran. Not guarded: MLX entry points that are not models (e.g. matching
+  geometry on MLX). Seen, not fastforks': in such a child PyTorch CPU can segfault too (parent only
+  `import mlx.core`, child `Conv2d(3, 64, 3)` on 1x3x640x640: signal 11; with only NumPy imported it runs). Use `spawn`.
+
+## Cold-start sweep (2026-12-05)
+
+PyTorch blocked by a `sys.meta_path` finder (block only `torch`; blocking `find_spec` of `torchvision` and others breaks
+`registry.require`), MLX, NumPy outputs, warm conversion caches. The `dfine` case (torch at the top of `model.py`) was
+already gone: `dfine-n-coco` imports neither torch nor PIL. Earlier per-ref sweep: no torch. Task workflows (batches,
+saves, `run_many`, pairs, search, tracking, multiview, OCR, SAM 2.1 point / box) torch-free except:
+
+- Fixed: depth `intrinsics=` imported torch (and `.ply` / `.las` saves of NumPy depth results failed outright).
+- Remaining, each a port of its own, not done: `stereo.from_photos` (torch resize, rectification, `grid_sample`) and
+  calibrated `rig=` stereo calls and `run_many` (rectification maps and remaps in torch, see torch-free.md), SAM 2.1 and
+  SAM 3 video, TotalSegmentator, nnInteractive. `example_inputs()` returns torch tensors on purpose (export helper).
+- A first conversion still needs torch for most families (e.g. `segformer-b0-ade20k` on a cache miss).
+
+## OCR components (2026-12-05)
+
+Rendered text pages (Arial on white / a noisy gradient, 3000x4000, 53-82 lines): `ocr._host.components` cost 67 ms of
+a 0.7-0.9 s call, nearly all in `np.pad` / `np.diff` / two 2-D `np.nonzero` over the whole map; on noise (92000
+components) 4.9 s in Python loops. Now: skip empty rows, one `flatnonzero` of the run boundaries, joins by
+`searchsorted` and min-hooking with pointer jumping, one `reduceat` for all rows: about 2 ms and 0.12 s, same lists
+(checked against the old function on 4000 random masks, snakes and the pages' own maps). Numbers: CHANGELOG.
+
+- Left, on the same pages (3000x4000, 53 lines, instrumented): the recogniser (about 240 ms including its wait), the
+  detector, and `line_crops` (about 76 ms: float64 crop coordinates on the CPU, which Metal lacks, plus the GPU
+  sampling). The torch / CUDA route's labelling (`ocr._runner.components`) was not touched.
+
