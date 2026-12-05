@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 
 __all__ = ["RUNNERS", "MlxPortable"]
 
-_LAYOUT = "rfdetr-detection-v1"  # the conversion cache's layout tag of `shared.rfdetr.mlx_net` (bump with its arrays)
+_LAYOUT = "rfdetr-detection-v2"  # the conversion cache's layout tag of `shared.rfdetr.mlx_net` (bump with its arrays)
 _MASK_CHUNK = 16  # masks upsampled at a time
 
 
