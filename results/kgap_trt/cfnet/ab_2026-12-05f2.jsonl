@@ -1,0 +1,2 @@
+{"side": "before", "ref": "cfnet-sceneflow", "input": "994x1482", "ms": 160.06, "rounds": [159.959, 160.06, 160.276], "first_call_s": 0.325, "load_s": 1.07, "resident_mib": 82, "peak_over_resident_mib": 1028.9}
+{"side": "after", "ref": "cfnet-sceneflow", "input": "994x1482", "ms": 154.68, "rounds": [154.68, 154.742, 154.666], "first_call_s": 0.354, "load_s": 0.88, "resident_mib": 83, "peak_over_resident_mib": 1029.9}

@@ -13,9 +13,10 @@ copies 4.5, nearest upsampling 4.2, the 3D convs / deconvs the rest.
 | commit | change | ms | first call s | peak over resident MiB | file |
 |---|---|---|---|---|---|
 | 43728c050 | hourglass / hourglassup skip adds and the dres1 / confidence1 residuals in the last conv's BatchNorm epilogue (`cnn_kernels.conv_residual`, as psmnet / cas_gwcnet), Mish after them in place | 165.504 -> 160.069 | 0.327 -> 0.315 | 1028.9 -> 1028.9 | ab_2026-12-05f1.jsonl |
+| 22d1483cb | feature decoder: the four `Upsample(2) + convbn 3x3` stages as one transposed conv each (`cnn_kernels.up_deconv`, as ben2) | 160.060 -> 154.680 | 0.325 -> 0.354 | 1028.9 -> 1029.9 | ab_2026-12-05f2.jsonl |
 
-Not bit-exact (one fp16 rounding of conv + skip instead of two): before vs after mean 1.0e-3 px, p99 5.6e-3 px, max
-7.9 px at a single ambiguous pixel (`ab_2026-12-05f1_exact.log`). Goldens (portable + kernels) pass; test_cfnet_volume,
+Not bit-exact (one fp16 rounding of conv + skip instead of two; deconv tap sums): before vs after mean 1.0e-3 / 1.3e-3 px,
+p99 5.6e-3 / 5.8e-3 px, max 7.9 / 8.3 px at single ambiguous pixels (`ab_2026-12-05f1_exact.log`, `ab_2026-12-05f2_exact.log`). Goldens (portable + kernels) pass; test_cfnet_volume,
 test_stereo_graphs, test_stereo_small_graphs, policy/contract/docs pass except the 2 pre-existing mlx contract failures.
 
 Owner decision: a Mish code in the `igev` lib's affine_act8x epilogue (new binary) would fold the 126 Mish passes
