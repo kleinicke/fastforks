@@ -8,6 +8,8 @@ import numpy as np
 import pytest
 import torch
 
+from fastforks._core import arrays
+from fastforks.multiview._api import MultiViewResult
 from fastforks.multiview._gaussians import Gaussians
 from fastforks.multiview.models.resplat.render import render
 
@@ -139,3 +141,34 @@ def _from_ply_roundtrip(tmp_path, g: Gaussians) -> Gaussians:
 def test_ply_axes_documented() -> None:
     doc = Gaussians.__doc__ or ""
     assert "OpenCV" in doc  # x right, y down, z forward: the COLMAP / 3DGS training convention, viewers flip on import
+
+
+@pytest.mark.parametrize("gaussians", [True, False], ids=["gaussians", "none"])
+def test_numpy_runner_gaussians_follow_the_result_container(*, gaussians: bool) -> None:
+    """An array runner hands out NumPy Gaussians: torch results (and `.to`) turn them into tensors, NumPy keeps them."""
+    n = 5
+    shapes = {"means": (n, 3), "scales": (n, 3), "rotations": (n, 4), "harmonics": (n, 3, 4), "opacities": (n,)}
+    g = Gaussians(**{k: np.zeros(s, np.float32) for k, s in shapes.items()}) if gaussians else None
+    result = MultiViewResult(
+        depth=np.ones((2, 4, 4), np.float32),
+        world_points=None,
+        confidence=None,
+        mask=None,
+        intrinsics=None,
+        cam_to_world=None,
+        extras={},
+        views=(0,),
+        kind="metric",
+        model="x@1",
+        backend="portable",
+        gaussians=g,
+    )
+    torched = result.to("cpu")
+    assert isinstance(torched.depth, torch.Tensor)
+    if not gaussians:
+        assert torched.gaussians is None
+        return
+    assert all(isinstance(getattr(torched.gaussians, k), torch.Tensor) for k in shapes)
+    back = torched.numpy()
+    assert back["depth"].shape == (2, 4, 4)
+    assert isinstance(arrays.convert(torched, "numpy").gaussians.means, np.ndarray)
