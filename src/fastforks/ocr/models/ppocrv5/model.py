@@ -263,31 +263,48 @@ class _FvmRep(torch.nn.Module):
         self.bias = conv.bias.detach()
         a, c = _affine(layer.act_lab) if layer.act_lab is not None else (1.0, 0.0)
         k = conv.out_channels
-        self.affine = None
+        self.affine = self.consts = None
         if (a, c) != (1.0, 0.0):
             self.affine = (w.new_full((k,), a, dtype=torch.float32), w.new_full((k,), c, dtype=torch.float32))
+            self.consts = (a, c)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         if self.depthwise:
-            y = _depthwise(self, x)
-        else:
-            y = conv_ops.conv_fused(x, self.weight, self.bias, None, self.padding, self.stride, self.act)
+            return _depthwise(self, x)
+        y = conv_ops.conv_fused(x, self.weight, self.bias, None, self.padding, self.stride, self.act)
         return y if self.affine is None else conv_ops.affine_act(y, *self.affine, 0)
 
 
 def _dw_nhwc(conv: torch.nn.Conv2d, act: int) -> bool:
-    """Whether a depthwise conv fits `ocr_levels.depthwise_nhwc` (stride 1, 5 / 7 / 9 taps, no act or relu)."""
+    """Whether a depthwise conv fits `ocr_levels.depthwise_nhwc` (`DW_TAPS`: 3 / 5 / 7 / 9 taps, stride 1 or (2, 1))."""
     k = conv.kernel_size
-    return conv.groups == conv.in_channels > 1 and conv.stride == (1, 1) and k[0] == k[1] in {5, 7, 9} and act in {0, 1}
+    return (
+        conv.groups == conv.in_channels > 1
+        and k[0] == k[1]
+        and (k[0], *conv.stride) in ocr_levels.DW_TAPS
+        and act in {0, 1, 4}
+    )
 
 
-def _depthwise(layer: _FvmRep | _FvmConvBN, x: torch.Tensor) -> torch.Tensor:
-    """A folded depthwise layer on `ocr_levels.depthwise_nhwc` where it fits, else on fvm_conv's `dwconv`.
+def _depthwise(layer: _FvmRep | _FvmConvBN, x: torch.Tensor, out: torch.Tensor | None = None) -> torch.Tensor:
+    """A folded depthwise layer (+ its affine) on `ocr_levels.depthwise_nhwc` where it fits, else on fvm_conv.
 
-    Bit-equal; v5-server's 5 x 5 layers of a rec batch 97 -> 55 us, of the detector 56 -> 38 us.
+    Bit-equal; `out` is a channel slice to write into. v5-server's 5 x 5 layers of a rec batch 97 -> 55 us, of the
+    detector 56 -> 38 us.
     """
-    y = ocr_levels.depthwise_nhwc(x, layer.weight, layer.bias, layer.padding, layer.act) if layer.nhwc else None
-    return y if y is not None else conv_ops.dwconv(x, layer.weight, layer.bias, layer.stride, layer.padding, layer.act)
+    consts = getattr(layer, "consts", None)
+    if layer.nhwc:
+        y = ocr_levels.depthwise_nhwc(
+            x, layer.weight, layer.bias, layer.padding, layer.act, stride=layer.stride, affine=consts, out=out
+        )
+        if y is not None:
+            return y
+    y = conv_ops.dwconv(x, layer.weight, layer.bias, layer.stride, layer.padding, layer.act)
+    if consts is not None:
+        y = conv_ops.affine_act(y, *layer.affine, 0)
+    if out is not None:
+        _copy_cl(out, y)
+    return y if out is None else out
 
 
 _ACT_CODES = {torch.nn.Identity: 0, torch.nn.ReLU: 1, torch.nn.SiLU: 3}  # fixed: fvm_conv's epilogue codes
@@ -355,8 +372,8 @@ def _fvm_ready(layer: ConvBN) -> bool:
 class _FvmHGBlock(torch.nn.Module):
     """A `_HGBlock` on `_FvmConvBN` layers without the concatenation: the same values, written in place.
 
-    Each layer writes its output into its channel slice of one channels-last buffer (`conv_fused_into`; a light
-    layer's output is copied there) and the next layer reads the slice in place. With `next_mid` set (the next block of
+    Each layer writes its output into its channel slice of one channels-last buffer (`conv_fused_into`, or a light
+    layer's `_depthwise`) and the next layer reads the slice in place. With `next_mid` set (the next block of
     the stage) the output goes straight into the first channels of the next block's buffer, which then skips its copy.
     """
 
@@ -381,8 +398,8 @@ class _FvmHGBlock(torch.nn.Module):
             out = buf[:, o : o + k]
             if isinstance(layer, _FvmConvBN):
                 conv_ops.conv_fused_into(y, layer.weight, layer.bias, None, layer.padding, layer.stride, layer.act, out)
-            else:
-                _copy_cl(out, layer(y))
+            else:  # a light layer: its depthwise conv writes into the slice
+                _depthwise(layer.conv2, layer.conv1(y), out)
             y, o = out, o + k
         y, e = self.squeeze(buf), self.excitation
         if not self.next_mid:

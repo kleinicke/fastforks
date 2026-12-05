@@ -11,7 +11,14 @@ from fastforks._core.upload import device_tensor
 
 _WAVE = 2048  # bias_act blocks per launch (planes x HW blocks)
 _EPILOGUES = ("none", "relu", "gelu", "residual")
-_DW_ROWS = {5: 3, 7: 2, 9: 2}  # dw_nhwc{K}_f16: output rows per thread (levels.cu DW_NHWC)
+_DW = {  # (K, row stride, column stride): kernel, output rows per thread (levels.cu DW_NHWC)
+    (3, 1, 1): ("dw_nhwc3_f16", 4),
+    (5, 1, 1): ("dw_nhwc5_f16", 2),
+    (5, 2, 1): ("dw_nhwc5s2_f16", 2),
+    (7, 1, 1): ("dw_nhwc7_f16", 2),
+    (9, 1, 1): ("dw_nhwc9_f16", 2),
+}
+DW_TAPS = frozenset(_DW)  # the (K, row stride, column stride) `depthwise_nhwc` runs
 _SMALL_W = 4096  # conv_small_f16's shared-memory weight (floats)
 _SMALL_VECS = {(3, 3, 3): (32, 24, 16, 8), (2, 2, 12): (24, 8), (2, 2, 24): (12, 8)}  # (R, S, Ci): channels / thread
 SIGNATURES = (
@@ -35,7 +42,7 @@ SIGNATURES = (
         "db_head_f16": "pppppp" + "i" * 4,
         "softmax_best_f16": "ppppi",
     }
-    | {f"dw_nhwc{k}_f16": "ppppiiiiiiiil" for k in (5, 7, 9)}
+    | {name: "ppppiiiiiiiiiffil" for name, _ in _DW.values()}
     | {f"bias_{e}": "ppppiii" for e in _EPILOGUES}
 )
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
@@ -128,29 +135,48 @@ def se_scale(x: torch.Tensor, s: torch.Tensor | None, r: torch.Tensor | None = N
     return y
 
 
-def depthwise_nhwc(
-    x: torch.Tensor, w: torch.Tensor, bias: torch.Tensor | None, padding: tuple[int, int], act: int
+def depthwise_nhwc(  # noqa: PLR0913 - the conv's operands, geometry and epilogue
+    x: torch.Tensor,
+    w: torch.Tensor,
+    bias: torch.Tensor | None,
+    padding: tuple[int, int],
+    act: int,
+    *,
+    stride: tuple[int, int] = (1, 1),
+    affine: tuple[float, float] | None = None,
+    out: torch.Tensor | None = None,
 ) -> torch.Tensor | None:
-    """A stride-1 depthwise K x K convolution (K 5, 7 or 9) of a channels-last fp16 map, weight `[K, K, C]`.
+    """A depthwise K x K convolution of a channels-last fp16 map, weight `[K, K, C]`: fvm_conv's `dwconv` bit for bit.
 
-    `act` 0 none / 1 relu; fp32 sums from the bias in row-major tap order (as fvm_conv's `dwconv`). None if unsupported.
+    K 3, 5, 7 or 9 (`DW_TAPS`: stride 1, or (2, 1) at K 5). `act` 0 none / 1 relu / 4 hardswish, then `affine`
+    (a, c): fp16(y * a + c) as fvm_conv's `affine_act`. `out` may be a channel slice of a wider channels-last buffer.
+    None if unsupported.
     """
     b, c, h, wd = x.shape
     k = w.shape[0]
     ph, pw = padding
+    p, q = (h + 2 * ph - k) // stride[0] + 1, (wd + 2 * pw - k) // stride[1] + 1
+    ld = c if out is None else out.stride(3)
     if not (
-        k in _DW_ROWS and w.shape == (k, k, c) and c % 2 == 0 and act in {0, 1} and x.is_cuda
+        (k, *stride) in _DW and w.shape == (k, k, c) and c % 2 == 0 and act in {0, 1, 4} and x.is_cuda
         and x.dtype == w.dtype == torch.float16 and x.is_contiguous(memory_format=torch.channels_last)
         and w.is_contiguous() and (bias is None or (bias.dtype == torch.float16 and bias.is_contiguous()))
+        and (out is None or (
+            out.shape == (b, c, p, q) and out.dtype == x.dtype and out.stride() == (ld * p * q, 1, ld * q, ld)
+            and ld % 2 == 0 and out.storage_offset() % 2 == 0
+        ))
     ):  # fmt: skip
         return None
-    p, q = h + 2 * ph - k + 1, wd + 2 * pw - k + 1
-    y = torch.empty(b, c, p, q, dtype=x.dtype, device=x.device, memory_format=torch.channels_last)
-    total = b * -(-p // _DW_ROWS[k]) * ((q + 7) // 8) * (c // 2)
+    if out is None:
+        out = torch.empty(b, c, p, q, dtype=x.dtype, device=x.device, memory_format=torch.channels_last)
+    name, rows = _DW[k, *stride]
+    total = b * -(-p // rows) * ((q + 7) // 8) * (c // 2)
+    fa, fc = affine or (1.0, 0.0)
     load(x.device).launch(
-        f"dw_nhwc{k}_f16", *linear(total, 128), x, w, bias, y, h, wd, c // 2, p, q, ph, pw, act, total
-    )
-    return y
+        name, *linear(total, 128), x, w, bias, out, h, wd, c // 2, p, q, ph, pw, act, int(affine is not None), fa, fc,
+        ld // 2, total,
+    )  # fmt: skip
+    return out
 
 
 def conv_small(  # noqa: PLR0913 - the conv's operands and geometry

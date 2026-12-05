@@ -450,15 +450,18 @@ extern "C" __global__ void cat_nhwc_f16(uint4* __restrict__ out, int H, int W, i
     }
 }
 
-// Depthwise K x K convolution, stride 1, zero padding (ph, pw), channels-last fp16 x [B, H, W, C] (C % 2 == 0), weights
-// [K, K, C], bias [C] or null, act 0 none / 1 relu, y [B, P, Q, C]. One thread = 2 channels x R rows x 8 consecutive
-// outputs: each input row segment is loaded once for the 8 outputs of all R rows (fvm_conv's dwconv_tw reloads inputs
-// and weights per output pair: PP-OCRv6-medium's 9x9 at 256 x 272 x 480 1.8 ms, one row per thread 1.38, two 0.91).
-// fp32 sums from the bias, taps in row-major order per output (input rows ascending), as fvm_conv's (bit-equal).
-template <int K, int R>
+// Depthwise K x K convolution, row stride SH (1 or 2), column stride 1, zero padding (ph, pw), channels-last fp16
+// x [B, H, W, C] (C % 2 == 0), weights [K, K, C], bias [C] or null, y [B, P, Q, C] with pixel stride 2 * ldy2 (a channel
+// slice of a wider buffer, or ldy2 == C2). One thread = 2 channels x R rows x 8 consecutive outputs: each input row
+// segment is loaded once for the 8 outputs of all R rows (fvm_conv's dwconv_tw reloads inputs and weights per output
+// pair: PP-OCRv6-medium's 9x9 at 256 x 272 x 480 1.8 ms, one row per thread 1.38, two 0.91).
+// fp32 sums from the bias, taps in row-major order per output (input rows ascending), act 0 none / 1 relu / 4 hardswish,
+// rounded to fp16, then with `aff` fp16(y * fa + fc): fvm_conv's dwconv and affine_act bit for bit.
+template <int K, int R, int SH>
 __device__ __forceinline__ void dw_nhwc(const __half2* __restrict__ x, const __half2* __restrict__ w,
                                         const __half2* __restrict__ b, __half2* __restrict__ y, int H, int W, int C2,
-                                        int P, int Q, int ph, int pw, int act, int64_t total) {
+                                        int P, int Q, int ph, int pw, int act, int aff, float fa, float fc, int ldy2,
+                                        int64_t total) {
     constexpr int OW = 8, L = OW + K - 1;
     const int qt = (Q + OW - 1) / OW, pt = (P + R - 1) / R;
     for (int64_t i = int64_t(blockIdx.x) * blockDim.x + threadIdx.x; i < total; i += int64_t(blockDim.x) * gridDim.x) {
@@ -475,8 +478,8 @@ __device__ __forceinline__ void dw_nhwc(const __half2* __restrict__ x, const __h
 #pragma unroll
             for (int o = 0; o < OW; ++o) acc[j][o] = bias;
 #pragma unroll
-        for (int hi = 0; hi < K + R - 1; ++hi) {
-            const int h = p0 - ph + hi;
+        for (int hi = 0; hi < (R - 1) * SH + K; ++hi) {
+            const int h = p0 * SH - ph + hi;
             if (h < 0 || h >= H) continue;
             const __half2* row = x + (n * H + h) * W * C2 + c;
             float2 v[L];
@@ -487,7 +490,7 @@ __device__ __forceinline__ void dw_nhwc(const __half2* __restrict__ x, const __h
             }
 #pragma unroll
             for (int j = 0; j < R; ++j) {
-                const int r = hi - j;  // output row p0 + j's tap row
+                const int r = hi - j * SH;  // output row p0 + j's tap row
                 if (r < 0 || r >= K) continue;
 #pragma unroll
                 for (int s = 0; s < K; ++s) {
@@ -503,26 +506,38 @@ __device__ __forceinline__ void dw_nhwc(const __half2* __restrict__ x, const __h
 #pragma unroll
         for (int j = 0; j < R; ++j) {
             if (p0 + j >= P) break;
-            __half2* out = y + ((n * P + p0 + j) * Q + q0) * C2 + c;
+            __half2* out = y + ((n * P + p0 + j) * Q + q0) * ldy2 + c;
 #pragma unroll
             for (int o = 0; o < OW; ++o) {
                 if (q0 + o >= Q) break;
-                const float2 a = act ? make_float2(fmaxf(acc[j][o].x, 0.f), fmaxf(acc[j][o].y, 0.f)) : acc[j][o];
-                out[int64_t(o) * C2] = __floats2half2_rn(a.x, a.y);
+                float2 a = acc[j][o];
+                if (act == 1) a = make_float2(fmaxf(a.x, 0.f), fmaxf(a.y, 0.f));
+                if (act == 4)
+                    a = make_float2(a.x * fminf(fmaxf(a.x + 3.f, 0.f), 6.f) * (1.f / 6.f),
+                                    a.y * fminf(fmaxf(a.y + 3.f, 0.f), 6.f) * (1.f / 6.f));
+                __half2 h = __floats2half2_rn(a.x, a.y);
+                if (aff) {
+                    const float2 f = __half22float2(h);
+                    h = __floats2half2_rn(f.x * fa + fc, f.y * fa + fc);
+                }
+                out[int64_t(o) * ldy2] = h;
             }
         }
     }
 }
 
-#define DW_NHWC(K, R)                                                                                                   \
-    extern "C" __global__ void __launch_bounds__(128, 4) dw_nhwc##K##_f16(                                              \
-        const __half2* x, const __half2* w, const __half2* b, __half2* y, int H, int W, int C2, int P, int Q, int ph,   \
-        int pw, int act, int64_t total) {                                                                               \
-        dw_nhwc<K, R>(x, w, b, y, H, W, C2, P, Q, ph, pw, act, total);                                                  \
+#define DW_NHWC(NAME, K, R, SH)                                                                                         \
+    extern "C" __global__ void __launch_bounds__(128, 4) NAME(const __half2* x, const __half2* w, const __half2* b,    \
+                                                             __half2* y, int H, int W, int C2, int P, int Q, int ph,   \
+                                                             int pw, int act, int aff, float fa, float fc, int ldy2,   \
+                                                             int64_t total) {                                          \
+        dw_nhwc<K, R, SH>(x, w, b, y, H, W, C2, P, Q, ph, pw, act, aff, fa, fc, ldy2, total);                         \
     }
-DW_NHWC(5, 3)  // rows per thread: 3 / 2 / 2 fastest (1 or 4 rows slower; more rows spill the 4-block register limit)
-DW_NHWC(7, 2)
-DW_NHWC(9, 2)
+DW_NHWC(dw_nhwc3_f16, 3, 4, 1)  // 3 x 3 with stride 2 as fast as dwconv_tw: not instantiated
+DW_NHWC(dw_nhwc5_f16, 5, 2, 1)  // rows per thread: more spill the 4-block register limit (3 rows with the hardswish epilogue)
+DW_NHWC(dw_nhwc5s2_f16, 5, 2, 2)
+DW_NHWC(dw_nhwc7_f16, 7, 2, 1)
+DW_NHWC(dw_nhwc9_f16, 9, 2, 1)
 
 // Direct convolution for few channels (the PP-HGNetV2 stems: 3 -> 16..64 3x3 stride 2, 24 -> 12 and 12 -> 24 2x2 SAME),
 // channels-last fp16 x [B, H, W, Ci], weight [Co, R, S, Ci] (Co * R * S * Ci <= 4096, Co % 4 == 0), bias [Co] or null,

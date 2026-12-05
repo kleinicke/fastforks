@@ -168,18 +168,33 @@ def test_ocr_se_scale(dev, seed):
 
 @pytest.mark.parametrize("seed", SEEDS)
 def test_ocr_depthwise_nhwc(dev, seed):
-    """The stride-1 NHWC depthwise conv equals fvm_conv's `dwconv` bit for bit (K 5/7/9, relu, no bias, odd sizes)."""
+    """The NHWC depthwise conv equals fvm_conv's `dwconv` (+ `affine_act`) bit for bit, also into a channel slice.
+
+    Every `DW_TAPS` kernel (K 3/5/7/9, row stride 2 at K 5), act none / relu / hardswish, bias or not, odd sizes.
+    """
     r, g = _rng(seed, "depthwise_nhwc"), _gen(seed)
-    k, c, act = r.choice((5, 7, 9)), r.choice((8, 24, 96, 256)), r.randint(0, 1)
+    k, sh, sw = r.choice(sorted(ocr_levels.DW_TAPS))
+    c, act, aff = r.choice((8, 24, 96, 256)), r.choice((0, 1, 4)), r.random() < 0.5
     n, hgt, wid, pad = r.choice((1, 2)), r.randint(k, 50), r.randint(k, 70), r.choice((0, k // 2))
     x = _randn(g, n, c, hgt, wid).to(dev).half().contiguous(memory_format=CL)
     w = (_randn(g, k, k, c) / k).to(dev).half()
     b = None if r.random() < 0.3 else _randn(g, c).to(dev).half()
-    got = ocr_levels.depthwise_nhwc(x, w, b, (pad, pad), act)
-    assert torch.equal(got, conv_ops.dwconv(x, w, b, (1, 1), (pad, pad), act)), (n, c, hgt, wid, k, pad, act)
+    fa, fc = (r.uniform(0.5, 2), r.uniform(-1, 1)) if aff else (1.0, 0.0)
+    ref = conv_ops.dwconv(x, w, b, (sh, sw), (pad, pad), act)
+    if aff:
+        ref = conv_ops.affine_act(ref, torch.full((c,), fa, device=dev), torch.full((c,), fc, device=dev), 0)
+    kw = {"stride": (sh, sw), "affine": (fa, fc) if aff else None}
+    got = ocr_levels.depthwise_nhwc(x, w, b, (pad, pad), act, **kw)
+    assert torch.equal(got, ref), (n, c, hgt, wid, k, sh, pad, act, aff)
     assert got.is_contiguous(memory_format=CL)
-    ref = F.conv2d(x.float(), w.float().permute(2, 0, 1).unsqueeze(1), None if b is None else b.float(), 1, pad, 1, c)
-    torch.testing.assert_close(got.float(), FVM_ACT[act](ref), rtol=2e-3, atol=2e-3 * ref.abs().max().item())
+    wide = torch.zeros(n, c + 8, *ref.shape[2:], dtype=x.dtype, device=dev).contiguous(memory_format=CL)
+    assert ocr_levels.depthwise_nhwc(x, w, b, (pad, pad), act, out=wide[:, 8:], **kw) is not None
+    assert torch.equal(wide[:, 8:], ref)
+    assert not wide[:, :8].any()
+    bf = None if b is None else b.float()
+    conv = F.conv2d(x.float(), w.float().permute(2, 0, 1).unsqueeze(1), bf, (sh, sw), pad, 1, c)
+    conv = FVM_ACT[act](conv) * fa + fc
+    torch.testing.assert_close(got.float(), conv, rtol=2e-3, atol=4e-3 * conv.abs().max().item())
     assert ocr_levels.depthwise_nhwc(x[:, :6].contiguous(memory_format=CL), w, b, (pad, pad), act) is None
 
 

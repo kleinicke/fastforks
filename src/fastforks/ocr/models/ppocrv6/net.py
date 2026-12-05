@@ -190,14 +190,11 @@ def _fvm_conv_into(x, buf, w, bias=None, *, strides, padding, act):
 def _fvm_depthwise(x, w_rsc, bias=None, *, strides, padding, act):
     """A depthwise convolution (fp32 accumulation), weight `[R, S, C]`, channels-last.
 
-    Stride-1 5/7/9 kernels run on `ocr_levels` (half2 x 8 outputs per thread, bit-equal), the rest on fvm_conv.
+    `ocr_levels.DW_TAPS` kernels run on `ocr_levels` (half2 x 8 outputs per thread, bit-equal), the rest on fvm_conv.
     """
     bias = None if bias is None else bias.reshape(-1)
-    if list(strides) == [1, 1]:
-        y = ocr_levels.depthwise_nhwc(x, w_rsc, bias, tuple(padding), act)
-        if y is not None:
-            return y
-    return conv_ops.dwconv(x, w_rsc, bias, strides, padding, act)
+    y = ocr_levels.depthwise_nhwc(x, w_rsc, bias, tuple(padding), act, stride=tuple(strides))
+    return y if y is not None else conv_ops.dwconv(x, w_rsc, bias, strides, padding, act)
 
 
 def _explicit_pads(attrs: dict[str, Any], kernel: Sequence[int], *, single: bool) -> list[int] | None:
