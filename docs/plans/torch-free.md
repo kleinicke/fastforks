@@ -234,6 +234,8 @@ DepthSplat followed (2026-12-05) in the same way (`params.py`, `harmonics.py`, `
 
 ReSplat followed (2026-12-05; `params.py`, `harmonics.py`, `mlx.py`): process start to first NumPy result 1.3-1.5 -> 0.82-0.88 s (small) and 2.1-2.7 -> 1.6-1.9 s (base, float32), outputs bit for bit on the golden inputs. The middle-frame cameras and the world rotation run in NumPy float64; against torch's batched matmul only entries that should be zero differ (below 5e-13).
 
+AnySplat followed (2026-12-05; `params.py`, `mlx.py` on `UnposedRunner`, which takes a `keys` function for the checkpoint names): process start to first NumPy result 5.3-5.4 -> 4.3-4.6 s (float32) and 1.74-1.89 -> 1.08-1.11 s (float16, files cached). The voxel fusion (packed integer keys, `np.add.at`, which adds in the order of torch's CPU `index_add_`) and the decode are NumPy: warm calls 10-25 ms slower. Differences come from NumPy's `tan` (focal lengths) and `exp` (fusion weights); in float16 with voxel fusion a changed focal length moves 2 of 150528 points into another voxel (4 of 53065 Gaussians, harmonics up to 0.062). The torch CPU golden `anysplat@1` fails on this Mac on `confidence` and `intrinsics`, with the same numbers before the change.
+
 ## Status 2026-12-01: what is left
 
 Every task whose API takes images or arrays has torch-free MLX runners in `TORCH_FREE` except: `multiview`, `volume`,

@@ -17,7 +17,7 @@ import numpy as np
 from fastforks.multiview._runner import Runner
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Mapping, Sequence
     from types import ModuleType
 
     from fastforks._core.mlx import mx
@@ -42,18 +42,12 @@ def upsample(x: mx.array, size: Sequence[int], *, channels_last: bool = False) -
     return np.ascontiguousarray(np.array(x.transpose(0, 2, 3, 1) if channels_last else x))
 
 
-def cameras(pose: np.ndarray, net_hw: Sequence[int], image_hw: Sequence[int]) -> tuple[np.ndarray, np.ndarray]:
-    """VGGT's pose encodings `[V, 9]` -> `[R | t]` as `[V, 4, 4]` and the pixel intrinsics `[V, 3, 3]` of the images.
-
-    The encoding is translation, rotation quaternion (XYZW), vertical and horizontal field of view of the network
-    image (`net_hw`); the intrinsics are rescaled to the images (`image_hw`), pixel centres at integer coordinates
-    (the encoding puts the principal point at `(W / 2, H / 2)` in corner-origin pixels).
-    """
-    (hn, wn), (h0, w0) = net_hw, image_hw
-    i, j, k, r = (pose[:, n] for n in range(3, 7))
+def quaternion_matrices(q: np.ndarray) -> np.ndarray:
+    """Rotation matrices `[V, 3, 3]` of float32 quaternions `[V, 4]` (`x y z w`), as VGGT's `quat_to_mat`."""
+    i, j, k, r = (q[:, n] for n in range(4))
     two_s = np.float32(2) / (i * i + j * j + k * k + r * r)
     one = np.float32(1)
-    rotation = np.stack(
+    return np.stack(
         (
             one - two_s * (j * j + k * k),
             two_s * (i * j - k * r),
@@ -67,6 +61,17 @@ def cameras(pose: np.ndarray, net_hw: Sequence[int], image_hw: Sequence[int]) ->
         ),
         -1,
     ).reshape(-1, 3, 3)
+
+
+def cameras(pose: np.ndarray, net_hw: Sequence[int], image_hw: Sequence[int]) -> tuple[np.ndarray, np.ndarray]:
+    """VGGT's pose encodings `[V, 9]` -> `[R | t]` as `[V, 4, 4]` and the pixel intrinsics `[V, 3, 3]` of the images.
+
+    The encoding is translation, rotation quaternion (XYZW), vertical and horizontal field of view of the network
+    image (`net_hw`); the intrinsics are rescaled to the images (`image_hw`), pixel centres at integer coordinates
+    (the encoding puts the principal point at `(W / 2, H / 2)` in corner-origin pixels).
+    """
+    (hn, wn), (h0, w0) = net_hw, image_hw
+    rotation = quaternion_matrices(pose[:, 3:7])
     rt = np.tile(np.eye(4, dtype=np.float32), (len(pose), 1, 1))
     rt[:, :3, :3], rt[:, :3, 3] = rotation, pose[:, :3]
     intrinsics = np.zeros((len(pose), 3, 3), np.float32)
@@ -129,8 +134,14 @@ class UnposedRunner(Runner):
     dtypes = ("float32", "float16")
     CACHE_MB: ClassVar[dict[str, int]] = {"*": 128}  # the buffer cache this mode asks for, by variant ('*': all)
 
-    def __init__(self, ctx: Context, mlx_net: ModuleType, network: Callable[..., Any]) -> None:
-        """`network(sd, dtype)` from the conversion cache (the first load converts the checkpoint's weights)."""
+    def __init__(
+        self,
+        ctx: Context,
+        mlx_net: ModuleType,
+        network: Callable[..., Any],
+        keys: Callable[[Mapping[str, Any]], Mapping[str, Any]] = lambda sd: sd,
+    ) -> None:
+        """`network(keys(sd), dtype)` from the conversion cache (the first load converts the checkpoint's weights)."""
         super().__init__(ctx)
         from fastforks.shared import mlx_port  # noqa: PLC0415 - imports mlx
 
@@ -139,8 +150,8 @@ class UnposedRunner(Runner):
             ctx,
             mlx_net.LAYOUT,
             lambda sd: network(sd, ctx.dtype),
-            real=ctx.state_dict,
-            skeleton=lambda: mlx_port.header_skeleton(path),
+            real=lambda: keys(ctx.state_dict()),
+            skeleton=lambda: keys(mlx_port.header_skeleton(path)),
             sources=mlx_net.SOURCES,
         )
         if mb := self.CACHE_MB.get(ctx.variant.id, self.CACHE_MB.get("*", 0)):  # held while this runner lives

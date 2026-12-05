@@ -13,7 +13,7 @@ from fastforks._core import registry
 from fastforks._core.errors import InputError
 from fastforks._core.outputs import NumpyOutputs
 from fastforks.multiview._gaussians import pop_gaussians
-from fastforks.multiview.models.anysplat import model
+from fastforks.multiview.models.anysplat import mlx, model
 
 
 def test_card() -> None:
@@ -52,6 +52,43 @@ def test_voxelize_matches_loop() -> None:
         w = (e / (e.sum() + 1e-6))[:, None]
         torch.testing.assert_close(vp[i], (pts[sel] * w).sum(0), atol=1e-6, rtol=1e-5)
         torch.testing.assert_close(vf[i], (feats[sel] * w).sum(0), atol=1e-6, rtol=1e-5)
+
+
+@pytest.mark.parametrize("size", [0.0, 0.005])
+def test_numpy_host_steps_match_torch(size: float) -> None:
+    """The MLX runner's NumPy cameras, unprojection, voxel fusion and Gaussian decode against `model.py`'s."""
+    g = torch.Generator().manual_seed(1)
+    views, h, w = 2, 14, 28
+    pose = torch.randn(views, 9, generator=g) * 0.1 + torch.tensor([0, 0, 0, 0, 0, 0, 1, 0.8, 1.1])
+    depth = torch.rand(views, h, w, generator=g) * 0.02 + 1
+    ext, k = model.pose_encoding_to_extri_intri(pose[None], (h, w))
+    got_ext, got_k = mlx.cameras(pose.numpy(), (h, w))
+    np.testing.assert_array_equal(got_ext, ext[0].numpy())
+    np.testing.assert_allclose(got_k, k[0].numpy(), rtol=3e-7)  # `tan` differs by one float32 step
+    c2w = mlx.invert(mlx.world_to_camera(got_ext))
+    pts = model.unproject(depth, ext[0], k[0])
+    np.testing.assert_array_equal(mlx.unproject(depth.numpy(), c2w, k[0].numpy()), pts.numpy())
+    raw = torch.randn(views * h * w, model.GS_DIM + 1, generator=g)
+    want = model.gaussians(raw, pts.reshape(-1, 3), size)
+    got = mlx.gaussians(raw.numpy(), pts.reshape(-1, 3).numpy(), size)
+    assert got.keys() == want.keys()
+    for name, value in want.items():
+        assert got[name].dtype == np.float32
+        if size == 0:
+            np.testing.assert_array_equal(got[name], value.numpy(), err_msg=name)
+        else:  # `exp` of the voxel weights differs by one float32 step
+            np.testing.assert_allclose(got[name], value.numpy(), atol=2e-6, err_msg=name)
+
+
+@pytest.mark.parametrize("spread", [50, 2**30])
+def test_numpy_voxel_order(spread: int) -> None:
+    """The voxels in `torch.unique(dim=0)` order, also when their indices do not fit one integer."""
+    points = np.random.default_rng(0).integers(-3, 3, (500, 3)).astype(np.int32)
+    points[0], points[1] = -spread, spread
+    inv, order = mlx.voxels(points)
+    _, want = torch.unique(torch.from_numpy(points), dim=0, return_inverse=True)
+    np.testing.assert_array_equal(inv, want.numpy())
+    assert (np.diff(inv[order]) >= 0).all()
 
 
 def test_gaussians_fields_and_ply(tmp_path) -> None:

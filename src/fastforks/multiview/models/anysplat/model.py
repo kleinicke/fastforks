@@ -13,6 +13,7 @@ The fp16 and kernels paths are VGGT's (`../vggt/model.py`, copied: families do n
 aggregator with fused q/k-norm + RoPE, fp16 channels-last DPT heads with the last 1x1 conv in fp32, camera head fp32;
 kernels: `fastbb` flash attention, fp16-accumulate `dpt_fused` GEMMs (fc1 + GELU, LayerScale residuals fused), cuDNN
 fp16-accumulate convs. Upstream runs the aggregator under bf16 autocast and the heads in fp32.
+MLX: `mlx.py` (torch-free, NumPy host steps).
 """
 
 from __future__ import annotations
@@ -20,8 +21,7 @@ from __future__ import annotations
 import contextlib
 import functools
 import math
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any
 
 import torch
 import torch.nn.functional as F
@@ -42,33 +42,14 @@ from .net.heads.camera_head import CameraHead
 from .net.heads.dpt_head import DPTHead
 from .net.models.aggregator import Aggregator, slice_expand_and_flatten
 from .net.utils.pose_enc import pose_encoding_to_extri_intri
+from .params import GS_DIM, PATCH, SH, SH_DEGREE, Params, network_size
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
-
     from fastforks.multiview._runner import Context
 
-PATCH = 14  # fixed: the ViT patch size
 EMBED = 1024  # fixed: the aggregator width (one checkpoint)
-SH_DEGREE = 4  # fixed: the released config (gaussian_adapter.sh_degree)
-SH = (SH_DEGREE + 1) ** 2  # fixed: SH coefficients per channel
-GS_DIM = 1 + 3 + 4 + 3 * SH  # fixed: per pixel: opacity, scales, rotation (x y z w), SH; the head adds 1 confidence
 RAW = "gaussians/raw"  # `forward`: per-pixel head output [G, GS_DIM + 1] (G = V * hn * wn, view-major)
 POINTS = "gaussians/points"  # `forward`: per-pixel world points [G, 3] at the network size
-
-
-@dataclass(frozen=True)
-class Params:
-    """Load options."""
-
-    long_side: int  # network long side (both sides rounded to multiples of 14)
-    voxel_size: float  # Gaussian fusion voxel edge in scene units (0: one Gaussian per pixel)
-
-
-def network_size(h: int, w: int, long_side: int) -> tuple[int, int]:
-    """Network input size for an `h x w` image: long side `long_side`, both sides multiples of 14."""
-    s = long_side / max(h, w)
-    return (max(PATCH, round(h * s / PATCH) * PATCH), max(PATCH, round(w * s / PATCH) * PATCH))
 
 
 class GSHead(DPTHead):
@@ -626,48 +607,7 @@ class _Upstream(Portable):
         return self.net(x)
 
 
-class _MlxPortable(_Common):
-    """Apple MLX: the network written in MLX operations (`mlx_net`) from the checkpoint's tensors."""
-
-    dtypes = ("float32", "float16")
-    module = Runner.module  # the MLX network is not exportable
-    CACHE_MB: ClassVar[dict[str, int]] = {"*": 128}  # the buffer cache this mode asks for, by variant ('*': all)
-
-    def __init__(self, ctx: Context) -> None:
-        """The MLX network from the conversion cache (the first load converts the checkpoint's weights)."""
-        super().__init__(ctx)
-        from fastforks.shared import mlx_port  # noqa: PLC0415 - imports mlx
-
-        from . import mlx_net  # noqa: PLC0415 - imports mlx
-
-        path = ctx.weights()[0]
-
-        def strip(sd: Mapping[str, Any]) -> dict[str, Any]:
-            return {k.removeprefix("encoder."): v for k, v in sd.items()}
-
-        self.mlx = mlx_port.recorded(
-            ctx,
-            mlx_net.LAYOUT,
-            lambda sd: mlx_net.MlxAnySplat(sd, ctx.dtype),
-            real=lambda: strip(ctx.state_dict()),
-            skeleton=lambda: strip(mlx_port.header_skeleton(path)),
-            sources=mlx_net.SOURCES,
-        )
-        if mb := self.CACHE_MB.get(ctx.variant.id, self.CACHE_MB.get("*", 0)):  # held while this runner lives
-            from fastforks._core.mlx import request_cache  # noqa: PLC0415 - MLX only
-
-            request_cache(self, mb)
-
-    def predict(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
-        """Images `[1, S, 3, hn, wn]` in `[0, 1]` -> upstream's prediction dict (`gs` as `[S, C, H, W]`)."""
-        from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - imports mlx
-
-        out = self.mlx(to_mx(x[0].float()))
-        pred = {k: to_torch(v)[None] for k, v in out.items() if k != "gs"}
-        pred["gs"] = to_torch(out["gs"])[None].permute(0, 1, 4, 2, 3)  # `outputs` permutes it back: a view, no copy
-        return pred
-
-
-RUNNERS = {"portable": Portable, "kernels": Kernels, "portable_mlx": _MlxPortable}
+RUNNERS = {"portable": Portable, "kernels": Kernels}
+# MLX: `mlx.RUNNERS` (torch-free)
 # FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the graph port the hand-written network replaced
 GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(_Upstream)}
