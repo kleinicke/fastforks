@@ -1,0 +1,27 @@
+## q144 fused vs base
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/results/kgap_trt/swin_norm/ab.py", line 38, in setv
+    r.release_graphs()
+    ^^^^^^^^^^^^^^^^
+AttributeError: 'Kernels' object has no attribute 'release_graphs'
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/results/kgap_trt/swin_norm/ab.py", line 38, in setv
+    r.release_graphs()
+    ^^^^^^^^^^^^^^^^
+AttributeError: 'Kernels' object has no attribute 'release_graphs'
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/results/kgap_trt/swin_norm/ab.py", line 50, in <module>
+    agree = dict(max_diff=max(float(x.max()) for x in d), mean_diff=sum(float(x.mean()) for x in d) / len(d), blocks=len(blocks), lib=lib is not None)
+                          ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^
+ValueError: max() iterable argument is empty
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/results/kgap_trt/swin_norm/ab.py", line 50, in <module>
+    agree = dict(max_diff=max(float(x.max()) for x in d), mean_diff=sum(float(x.mean()) for x in d) / len(d), blocks=len(blocks), lib=lib is not None)
+                          ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^
+ValueError: max() iterable argument is empty
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/results/kgap_trt/swin_norm/ab.py", line 50, in <module>
+    agree = dict(max_diff=max(float(x.max()) for x in d), mean_diff=sum(float(x.mean()) for x in d) / len(d), blocks=len(blocks), lib=lib is not None)
+                          ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^
+ValueError: max() iterable argument is empty
+## q145b fused vs base (fixed AB)
+AB {"ref": "birefnet@1", "size": "1024x1024", "res": {"base_ms": [83.163, 83.21], "base_peak_over_resident_mb": [517.4, 517.4], "fused_ms": [81.553, 81.561], "fused_peak_over_resident_mb": [517.4, 517.4]}, "agree": {"max_diff": 7.968810677994043e-08, "mean_diff": 6.471321700729504e-09, "blocks": 24, "lib": true}, "commit": "622c369e2+wt", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}
+AB {"ref": "birefnet-lite@1", "size": "1024x1024", "res": {"base_ms": [36.758, 36.79], "base_peak_over_resident_mb": [439.4, 439.4], "fused_ms": [35.478, 35.475], "fused_peak_over_resident_mb": [439.8, 439.8]}, "agree": {"max_diff": 9.640461939852685e-08, "mean_diff": 3.8068517227429766e-09, "blocks": 12, "lib": true}, "commit": "622c369e2+wt", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}
+AB {"ref": "ben2@1", "size": "1024x1024", "res": {"base_ms": [70.145, 70.136], "base_peak_over_resident_mb": [687.0, 687.0], "fused_ms": [68.156, 68.199], "fused_peak_over_resident_mb": [687.5, 687.5]}, "agree": {"max_diff": 0.060897767543792725, "mean_diff": 0.0011645308695733547, "blocks": 24, "lib": true}, "commit": "622c369e2+wt", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}
+AB {"ref": "inspyrenet-fast@1", "size": "1080x1920", "res": {"base_ms": [11.018, 11.044], "base_peak_over_resident_mb": [10.9, 10.9], "fused_ms": [10.848, 10.848], "fused_peak_over_resident_mb": [10.9, 10.9]}, "agree": {"max_diff": 0.005147606134414673, "mean_diff": 0.0006619473570026457, "blocks": 24, "lib": true}, "commit": "622c369e2+wt", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}
+AB {"ref": "inspyrenet@1", "size": "1024x1024", "res": {"base_ms": [53.445, 53.392], "base_peak_over_resident_mb": [792.8, 792.8], "fused_ms": [52.204, 52.3], "fused_peak_over_resident_mb": [792.8, 792.8]}, "agree": {"max_diff": 0.011985868215560913, "mean_diff": 5.102787326904945e-06, "blocks": 24, "lib": true}, "commit": "622c369e2+wt", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}

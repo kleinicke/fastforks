@@ -39,7 +39,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["image_normalize"]
+kernels = ["image_normalize", "window_norm"]
 
 [[papers]]
 title = "Revisiting Image Pyramid Structure for High Resolution Salient Object Detection"

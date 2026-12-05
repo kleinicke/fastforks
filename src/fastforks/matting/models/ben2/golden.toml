@@ -18,11 +18,11 @@ settings = "CPU float32, BEN2.py + weights PramaLLC/BEN2@e48a20765fb421d19dcdb0b
 cpu_extra = [["alpha", 9e-06]]
 
 [validated."ben2@1"]
-kernels = ["cudnn_hacc@cudnn92400", "cutlass_conv@988138e042cb:sm_120", "igev@9e0975f1e04d:sm_120"]
-symbols = {"cutlass_conv" = {"fused_conv_rs" = "d627bca7d222a0d6"}, "igev" = {"affine_act" = "add1086a04da85fb", "affine_act8" = "7bf50acc36dfcf73", "in_finish" = "0ca080f5736686b3", "in_stats8" = "1d30bf6d243cfb74"}}
+kernels = ["cudnn_hacc@cudnn92400", "cutlass_conv@988138e042cb:sm_120", "igev@9e0975f1e04d:sm_120", "window_norm@acfae19bd347:sm_120"]
+symbols = {"cutlass_conv" = {"fused_conv_rs" = "d627bca7d222a0d6"}, "igev" = {"affine_act" = "add1086a04da85fb", "affine_act8" = "7bf50acc36dfcf73", "in_finish" = "0ca080f5736686b3", "in_stats8" = "1d30bf6d243cfb74"}, "window_norm" = {"window_norm4_v1" = "0a677f987c560202", "window_norm4_v2" = "dea6e3f4a6d68efd", "window_norm4_v4" = "3764629cce747465", "window_norm4_v8" = "075f248eff7500d7", "window_norm8_v1" = "063962a804fcf940", "window_norm8_v2" = "9f1463a088246c0d", "window_norm8_v4" = "d350800cc0bde2ed", "window_norm8_v8" = "5dc29234e439b6dd"}}
 gpu = "NVIDIA GeForce RTX 5060 Ti"
 torch = "2.14.1+cu130"
-date = "2026-12-03"
+date = "2026-12-05"
 mean_px = 1e-05
 p99_px = 0.00015
 

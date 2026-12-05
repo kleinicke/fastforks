@@ -29,7 +29,7 @@ mps_dtypes = ["float32"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["cudnn_hacc", "igev", "cutlass_conv"]
+kernels = ["cudnn_hacc", "igev", "cutlass_conv", "window_norm"]
 
 [options]
 cuda_graphs = { default = false, effect = "speed" }  # opt in to replay for repeated inputs when GPU memory allows

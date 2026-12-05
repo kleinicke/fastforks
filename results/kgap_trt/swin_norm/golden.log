@@ -1,0 +1,73 @@
+## q144 goldens
+tests/test_golden.py::test_gpu[inspyrenet@1-portable] PASSED             [ 75%]
+tests/test_golden.py::test_gpu[inspyrenet@1-kernels] FAILED              [ 83%]
+tests/test_golden.py::test_gpu[rmbg-2.0@1-portable] PASSED               [ 91%]
+tests/test_golden.py::test_gpu[rmbg-2.0@1-kernels] FAILED                [100%]
+=================================== FAILURES ===================================
+>       assert observed <= declared, f"{ref}: launched undeclared kernel libraries: {sorted(observed - declared)}"
+E       AssertionError: ben2@1: launched undeclared kernel libraries: ['window_norm']
+tests/test_golden.py:805: AssertionError
+>       assert observed <= declared, f"{ref}: launched undeclared kernel libraries: {sorted(observed - declared)}"
+E       AssertionError: birefnet-lite@1: launched undeclared kernel libraries: ['window_norm']
+tests/test_golden.py:805: AssertionError
+>       assert observed <= declared, f"{ref}: launched undeclared kernel libraries: {sorted(observed - declared)}"
+E       AssertionError: birefnet@1: launched undeclared kernel libraries: ['window_norm']
+tests/test_golden.py:805: AssertionError
+>       assert observed <= declared, f"{ref}: launched undeclared kernel libraries: {sorted(observed - declared)}"
+E       AssertionError: inspyrenet-fast@1: launched undeclared kernel libraries: ['window_norm']
+tests/test_golden.py:805: AssertionError
+>       assert observed <= declared, f"{ref}: launched undeclared kernel libraries: {sorted(observed - declared)}"
+E       AssertionError: inspyrenet@1: launched undeclared kernel libraries: ['window_norm']
+tests/test_golden.py:805: AssertionError
+>       assert observed <= declared, f"{ref}: launched undeclared kernel libraries: {sorted(observed - declared)}"
+E       AssertionError: rmbg-2.0@1: launched undeclared kernel libraries: ['window_norm']
+tests/test_golden.py:805: AssertionError
+FAILED tests/test_golden.py::test_gpu[ben2@1-kernels] - AssertionError: ben2@...
+FAILED tests/test_golden.py::test_gpu[birefnet-lite@1-kernels] - AssertionErr...
+FAILED tests/test_golden.py::test_gpu[birefnet@1-kernels] - AssertionError: b...
+FAILED tests/test_golden.py::test_gpu[inspyrenet-fast@1-kernels] - AssertionE...
+FAILED tests/test_golden.py::test_gpu[inspyrenet@1-kernels] - AssertionError:...
+FAILED tests/test_golden.py::test_gpu[rmbg-2.0@1-kernels] - AssertionError: r...
+================ 6 failed, 6 passed, 3448 deselected in 11.64s =================
+## q146 goldens check
+tests/test_golden.py::test_gpu[ben2@1-portable] PASSED                   [  8%]
+tests/test_golden.py::test_gpu[ben2@1-kernels] PASSED                    [ 16%]
+tests/test_golden.py::test_gpu[birefnet-lite@1-portable] PASSED          [ 25%]
+tests/test_golden.py::test_gpu[birefnet-lite@1-kernels] PASSED           [ 33%]
+tests/test_golden.py::test_gpu[birefnet@1-portable] PASSED               [ 41%]
+tests/test_golden.py::test_gpu[birefnet@1-kernels] PASSED                [ 50%]
+tests/test_golden.py::test_gpu[inspyrenet-fast@1-portable] PASSED        [ 58%]
+tests/test_golden.py::test_gpu[inspyrenet-fast@1-kernels] PASSED         [ 66%]
+tests/test_golden.py::test_gpu[inspyrenet@1-portable] PASSED             [ 75%]
+tests/test_golden.py::test_gpu[inspyrenet@1-kernels] PASSED              [ 83%]
+tests/test_golden.py::test_gpu[rmbg-2.0@1-portable] PASSED               [ 91%]
+tests/test_golden.py::test_gpu[rmbg-2.0@1-kernels] PASSED                [100%]
+===================== 12 passed, 3448 deselected in 9.19s ======================
+## q146 goldens record
+tests/test_golden.py::test_gpu[ben2@1-portable] PASSED                   [  8%]
+tests/test_golden.py::test_gpu[ben2@1-kernels] PASSED                    [ 16%]
+tests/test_golden.py::test_gpu[birefnet-lite@1-portable] PASSED          [ 25%]
+tests/test_golden.py::test_gpu[birefnet-lite@1-kernels] PASSED           [ 33%]
+tests/test_golden.py::test_gpu[birefnet@1-portable] PASSED               [ 41%]
+tests/test_golden.py::test_gpu[birefnet@1-kernels] PASSED                [ 50%]
+tests/test_golden.py::test_gpu[inspyrenet-fast@1-portable] PASSED        [ 58%]
+tests/test_golden.py::test_gpu[inspyrenet-fast@1-kernels] PASSED         [ 66%]
+tests/test_golden.py::test_gpu[inspyrenet@1-portable] PASSED             [ 75%]
+tests/test_golden.py::test_gpu[inspyrenet@1-kernels] PASSED              [ 83%]
+tests/test_golden.py::test_gpu[rmbg-2.0@1-portable] PASSED               [ 91%]
+tests/test_golden.py::test_gpu[rmbg-2.0@1-kernels] PASSED                [100%]
+===================== 12 passed, 3448 deselected in 9.16s ======================
+## q146 goldens after
+tests/test_golden.py::test_gpu[ben2@1-portable] PASSED                   [  8%]
+tests/test_golden.py::test_gpu[ben2@1-kernels] PASSED                    [ 16%]
+tests/test_golden.py::test_gpu[birefnet-lite@1-portable] PASSED          [ 25%]
+tests/test_golden.py::test_gpu[birefnet-lite@1-kernels] PASSED           [ 33%]
+tests/test_golden.py::test_gpu[birefnet@1-portable] PASSED               [ 41%]
+tests/test_golden.py::test_gpu[birefnet@1-kernels] PASSED                [ 50%]
+tests/test_golden.py::test_gpu[inspyrenet-fast@1-portable] PASSED        [ 58%]
+tests/test_golden.py::test_gpu[inspyrenet-fast@1-kernels] PASSED         [ 66%]
+tests/test_golden.py::test_gpu[inspyrenet@1-portable] PASSED             [ 75%]
+tests/test_golden.py::test_gpu[inspyrenet@1-kernels] PASSED              [ 83%]
+tests/test_golden.py::test_gpu[rmbg-2.0@1-portable] PASSED               [ 91%]
+tests/test_golden.py::test_gpu[rmbg-2.0@1-kernels] PASSED                [100%]
+===================== 12 passed, 3448 deselected in 9.19s ======================

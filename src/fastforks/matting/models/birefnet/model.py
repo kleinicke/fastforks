@@ -21,7 +21,7 @@ from fastforks._core.errors import BackendUnavailableError
 from fastforks._core.half import fp16_accumulate
 from fastforks._core.patch import override
 from fastforks.kernels import deform_conv as deform_kernels
-from fastforks.kernels import vit_gemm
+from fastforks.kernels import vit_gemm, window_norm
 from fastforks.matting._runner import Forward, Runner, scale
 from fastforks.shared import mlx_wrap, swin_v1
 from fastforks.shared.cnn_kernels import CL, Patched, bn_affine
@@ -126,7 +126,8 @@ class Kernels(_Matting):
                 _prepare_aspp(m)
         self.dtype = torch.float16
         self.net = net.to(ctx.device, torch.float16).to(memory_format=CL)
-        swin_v1.fast(self.net.bb, gemm=vit_gemm.load(ctx.device))
+        window_norm.load(ctx.device)
+        swin_v1.fast(self.net.bb, gemm=vit_gemm.load(ctx.device), norm=window_norm)
         for m in self.net.modules():
             if isinstance(m, _ASPPModuleDeformable):
                 m._w, m._s, m._t = (v.to(ctx.device) for v in (m._w, m._s, m._t))  # noqa: SLF001

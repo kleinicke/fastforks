@@ -27,11 +27,11 @@ gpu_mean = 0.00013  # RMBG-2.0 in fp16 is further from fp32 than BiRefNet (9e-05
 gpu_p99 = 0.00055
 
 [validated."birefnet-lite@1"]
-kernels = ["deform_conv@a38662ea1bfc:sm_120", "vit_gemm@e24d9aff88e4:sm_120"]
-symbols = {"deform_conv" = {"deform_conv_fwd" = "3d728397880ef467"}, "vit_gemm" = {"vit_gemm" = "2c99d9a5764f5ee1"}}
+kernels = ["deform_conv@a38662ea1bfc:sm_120", "vit_gemm@e24d9aff88e4:sm_120", "window_norm@acfae19bd347:sm_120"]
+symbols = {"deform_conv" = {"deform_conv_fwd" = "3d728397880ef467"}, "vit_gemm" = {"vit_gemm" = "2c99d9a5764f5ee1"}, "window_norm" = {"window_norm4_v1" = "0a677f987c560202", "window_norm4_v2" = "dea6e3f4a6d68efd", "window_norm4_v4" = "3764629cce747465", "window_norm4_v8" = "075f248eff7500d7", "window_norm8_v1" = "063962a804fcf940", "window_norm8_v2" = "9f1463a088246c0d", "window_norm8_v4" = "d350800cc0bde2ed", "window_norm8_v8" = "5dc29234e439b6dd"}}
 gpu = "NVIDIA GeForce RTX 5060 Ti"
 torch = "2.14.1+cu130"
-date = "2026-12-03"
+date = "2026-12-05"
 mean_px = 0.0
 p99_px = 2e-05
 
@@ -45,11 +45,11 @@ mean_px = 0.0
 p99_px = 1e-05
 
 [validated."birefnet@1"]
-kernels = ["deform_conv@a38662ea1bfc:sm_120", "vit_gemm@e24d9aff88e4:sm_120"]
-symbols = {"deform_conv" = {"deform_conv_fwd" = "3d728397880ef467"}, "vit_gemm" = {"vit_gemm" = "2c99d9a5764f5ee1"}}
+kernels = ["deform_conv@a38662ea1bfc:sm_120", "vit_gemm@e24d9aff88e4:sm_120", "window_norm@acfae19bd347:sm_120"]
+symbols = {"deform_conv" = {"deform_conv_fwd" = "3d728397880ef467"}, "vit_gemm" = {"vit_gemm" = "2c99d9a5764f5ee1"}, "window_norm" = {"window_norm4_v1" = "0a677f987c560202", "window_norm4_v2" = "dea6e3f4a6d68efd", "window_norm4_v4" = "3764629cce747465", "window_norm4_v8" = "075f248eff7500d7", "window_norm8_v1" = "063962a804fcf940", "window_norm8_v2" = "9f1463a088246c0d", "window_norm8_v4" = "d350800cc0bde2ed", "window_norm8_v8" = "5dc29234e439b6dd"}}
 gpu = "NVIDIA GeForce RTX 5060 Ti"
 torch = "2.14.1+cu130"
-date = "2026-12-03"
+date = "2026-12-05"
 mean_px = 0.0
 p99_px = 0.0
 
@@ -63,13 +63,13 @@ mean_px = 0.0
 p99_px = 0.0
 
 [validated."rmbg-2.0@1"]
-kernels = ["deform_conv@a38662ea1bfc:sm_120", "vit_gemm@e24d9aff88e4:sm_120"]
-symbols = {"deform_conv" = {"deform_conv_fwd" = "3d728397880ef467"}, "vit_gemm" = {"vit_gemm" = "2c99d9a5764f5ee1"}}
+kernels = ["deform_conv@a38662ea1bfc:sm_120", "vit_gemm@e24d9aff88e4:sm_120", "window_norm@acfae19bd347:sm_120"]
+symbols = {"deform_conv" = {"deform_conv_fwd" = "3d728397880ef467"}, "vit_gemm" = {"vit_gemm" = "2c99d9a5764f5ee1"}, "window_norm" = {"window_norm4_v1" = "0a677f987c560202", "window_norm4_v2" = "dea6e3f4a6d68efd", "window_norm4_v4" = "3764629cce747465", "window_norm4_v8" = "075f248eff7500d7", "window_norm8_v1" = "063962a804fcf940", "window_norm8_v2" = "9f1463a088246c0d", "window_norm8_v4" = "d350800cc0bde2ed", "window_norm8_v8" = "5dc29234e439b6dd"}}
 gpu = "NVIDIA GeForce RTX 5060 Ti"
 torch = "2.14.1+cu130"
-date = "2026-12-03"
+date = "2026-12-05"
 mean_px = 8e-05
-p99_px = 0.00036
+p99_px = 0.00037
 
 [validated."rmbg-2.0@1".windows]
 kernels = ["deform_conv@a38662ea1bfc:sm_120"]
