@@ -20,5 +20,8 @@ Not bit-exact (one fp16 rounding of conv + skip instead of two; deconv tap sums)
 p99 5.6e-3 / 5.8e-3 px, max 7.9 / 8.3 px at single ambiguous pixels (`ab_2026-12-05f1_exact.log`, `ab_2026-12-05f2_exact.log`); padded volumes (other cuDNN engine): mean 1.2e-3 px, p99 5.5e-3 px, max 3.5 px (`ab_2026-12-05f3_exact.log`). Goldens (portable + kernels) pass; test_cfnet_volume,
 test_stereo_graphs, test_stereo_small_graphs, policy/contract/docs pass except the 2 pre-existing mlx contract failures.
 
+Rejected: cuDNN tuned plans for all convs (`prepare_generic(..., tune=True)`): 142.754 -> 138.362 ms but first call
+0.288 -> 5.411 s (`ab_2026-12-05f4.jsonl`).
+
 Owner decision: a Mish code in the `igev` lib's affine_act8x epilogue (new binary) would fold the 126 Mish passes
 (~15 ms, ~9 %) into the BatchNorm pass that already runs after every cuDNN 3D conv.
