@@ -1,0 +1,10 @@
+== ppocrv5-mobile 16:28:42
+ROW {"ref": "ppocrv5-mobile", "shape": [6, 3, 48, 2688], "kernels_ms": 6.41, "kernels_peak_mb": 185, "onnx_s": 4.7, "build_s": 117.8, "trt_ms": 6.41, "trt_device_mb": 460, "max_abs_diff_vs_kernels": 18.5, "argmax_agree": 1.0}
+== ppocrv5-server 16:30:49
+ROW {"ref": "ppocrv5-server", "shape": [6, 3, 48, 2688], "kernels_ms": 16.16, "kernels_peak_mb": 343, "onnx_s": 5.5, "build_s": 20.5, "trt_ms": 13.44, "trt_device_mb": 620, "max_abs_diff_vs_kernels": 12.125, "argmax_agree": 1.0}
+== ppocrv6-tiny 16:31:19
+ROW {"ref": "ppocrv6-tiny", "shape": [6, 3, 48, 2688], "kernels_ms": 1.5, "kernels_peak_mb": 36, "onnx_s": 3.3, "build_s": 38.3, "trt_ms": 1.39, "trt_device_mb": 196, "max_abs_diff_vs_kernels": 17.1162109375, "argmax_agree": 0.9965278506278992}
+== ppocrv6-small 16:32:04
+ROW {"ref": "ppocrv6-small", "shape": [6, 3, 48, 2688], "kernels_ms": 4.83, "kernels_peak_mb": 81, "onnx_s": 4.1, "build_s": 43.0, "trt_ms": 4.62, "trt_device_mb": 466, "max_abs_diff_vs_kernels": 16.5634765625, "argmax_agree": 1.0}
+== ppocrv6-medium 16:32:54
+ROW {"ref": "ppocrv6-medium", "shape": [6, 3, 48, 2688], "kernels_ms": 12.8, "kernels_peak_mb": 104, "onnx_s": 4.3, "build_s": 42.1, "trt_ms": 13.52, "trt_device_mb": 498, "max_abs_diff_vs_kernels": 12.31396484375, "argmax_agree": 1.0}
