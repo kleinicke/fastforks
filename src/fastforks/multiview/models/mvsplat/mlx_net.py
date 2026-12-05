@@ -94,8 +94,11 @@ def _group_params(groups: int, eps: float) -> Callable[..., tuple[mx.array, mx.a
     def run(mean_c: mx.array, var_c: mx.array, w: mx.array, b: mx.array) -> tuple[mx.array, mx.array]:
         n, c = mean_c.shape
         m = mean_c.reshape(n, groups, c // groups)
-        mean = m.mean(-1, keepdims=True)
-        var = (var_c.reshape(n, groups, c // groups) + mx.square(m - mean)).mean(-1, keepdims=True)
+        # the means as MLX computes them (sum times 1 / count), the factor an array: a scalar is written into the fused
+        # kernel's source (one Metal library per channel width, each about 0.25 s of a first-ever call)
+        inv = mx.full((n, groups, 1), 1.0 / (c // groups), mx.float32)
+        mean = m.sum(-1, keepdims=True) * inv
+        var = (var_c.reshape(n, groups, c // groups) + mx.square(m - mean)).sum(-1, keepdims=True) * inv
         rstd = mx.rsqrt(var + eps)
         scale = mx.broadcast_to(rstd, m.shape).reshape(n, c) * w.astype(mx.float32)
         shift = b.astype(mx.float32) - mx.broadcast_to(mean, m.shape).reshape(n, c) * scale
