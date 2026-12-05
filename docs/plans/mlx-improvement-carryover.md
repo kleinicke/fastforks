@@ -20,7 +20,7 @@ interleaved hand/graph bench (min of N), not `mlx_core_ab.py quick`, which drift
 | 12 | Staged head: `sync` hook in the shared Depth Anything head, `mx.eval` after trunk, each branch and fuse stage, out1, resize | any2full-l | fp16 994x1482 transient 1343 -> 443 MB, ~1.05x | any2full | Depth Anything V2 / Video / BridgeDepth users of the shared head (default `sync` is a no-op, so unchanged); try passing `sync=mx.eval` when not compiled. |
 | 13 | Eval each wide head convolution on its own instead of all queued in one evaluation (im2col transients add up) | raft-stereo | fp32 994x1482 call peak 2982 -> 1958 MB, 0.98x | raft_stereo context heads | Any hand port ending in several wide 3x3 heads under one `mx.eval`. |
 | 14 | Eval a big float32 VGG map per stage and band its full-resolution 3x3 convs (im2col bound 256 MB) | loma (shared dedode) | b128 fp32 768x1024 call peak 2855 -> 1778 MB, 0.89x | dedode `_Vgg` / `_Conv3` (eager only) | DeDoDe, DaD, romav2 users of the shared VGG. |
-| 15 | One compiled iteration is one evaluation and keeps all its transients: compile it in parts and `async_eval` each, waiting only for the part before (`mlx_stereo._queue`); run the context encoder before the volume exists | igev-stereo | 1024x1504 MLX peak fp32 3851 -> 3142, fp16 2114 -> 1616 MB; warm 0 to +0.8 %; same fused kernel libraries (gputrace names); bit-identical | `igev_blocks.mlx_stereo.MlxIgevUpdate` (IGEV-Stereo, GREAT-IGEV: fp32 3859 -> 3224-3301, fp16 2118 -> 1648-1671; 480x640 fp32 +49 MB) | Selective-IGEV (loop holds the peak: fp32 3838, fp16 2121 MB; its selective 1/4 GRU needs its own parts; context first alone does not move the peak). IGEV++: the geometry stage holds it (fp32 4614, fp16 2749 MB) and context first raises the call peak (4867 / 2879), so it needs work inside `_geometry`. MoCha: not measured stage by stage (own loop, already context first). Monster family: not tried. |
+| 15 | One compiled iteration is one evaluation and keeps all its transients: compile it in parts and `async_eval` each, waiting only for the part before (`mlx_stereo._queue`); run the context encoder before the volume exists | igev-stereo | 1024x1504 MLX peak fp32 3851 -> 3142, fp16 2114 -> 1616 MB; warm 0 to +0.8 %; same fused kernel libraries (gputrace names); bit-identical | `igev_blocks.mlx_stereo.MlxIgevUpdate` (IGEV-Stereo, GREAT-IGEV: fp32 3859 -> 3224-3301, fp16 2118 -> 1648-1671; 480x640 fp32 +49 MB) | Selective-IGEV (loop holds the peak): parts tried and not enabled, see "Tried and rejected". IGEV++: the geometry stage held it; the medium / large volume merges now run before the hourglasses and the full volume is dropped after the small range (2026-12-05); its update in parts not enabled (see "Tried and rejected"). MoCha: not measured stage by stage (own loop, already context first). Monster family: not tried. |
 
 ## Checked, no action (in-process interleaved, hand/graph min)
 
@@ -43,6 +43,19 @@ mobile-sam fp32, efficientvit-sam, rtmw-l, raft-stereo, retinaface, loma-b128; a
   (`mx.eval`) between 3 or 4 parts 2.2-3.0 GB, 1.28x and worse; splitting only the first GRU convs off 2.7 GB, 1.12x.
 - Not enabled (trade-off): more evaluation points in the context stage lower the fp32 call peak from 3142 towards the
   loop's 2817 MB, about +30-40 ms (+0.8 %) for each point.
+- Selective-IGEV update in queued parts (row 15; 2026-12-05, M1 Pro, `selective-igev-sceneflow`, 1024x1504 pair,
+  variants interleaved in one process, outputs bit-identical, warm median against the single compiled iteration). Not
+  enabled: no split stayed within 1 % in float32. float32 (peak 4116 MB): 3298-3742 MB at +2.1 to +4.3 % (separate
+  small / gates / hidden parts 3298 at +2.1 and +4.0 %; small GRU evaluated without a wait 3524 at +2.3 and +2.6 %;
+  both gates then both hidden parts 3594 at +2.7 and +4.3 %); the disparity step apart from the coarse GRUs 3123 at
+  +7 %; waiting for the part two back +9 % (3604 MB). float16 (2257 MB): 1864-2001 MB at +0.8 to +2.9 %, 1720 MB at
+  +7 %. 480x640 (12 rounds): float32 1987 -> 1560 MB at 0.99-1.00x, float16 1040 -> 814 MB at +1.6 %. The context
+  encoder first alone is free (0.999x) and leaves the peak, which the loop holds.
+- IGEV++ update in queued parts (`MlxIgevUpdate`, context first), on top of the geometry change (2026-12-05, M1 Pro,
+  `igev-plusplus-sceneflow`, 1024x1504, interleaved): peak float32 4336 -> 3615 MB and float16 2615 -> 2398,
+  separate processes 480x640 1980 -> 1513 and 1198 -> 764; bit-identical, same fused kernel names. Not enabled: warm
+  median +2.4 % float32 and +2.6 % float16 against the original. The code is the subclass change alone: move the
+  selective weights from the constants to the lookups and override `_fine`.
 
 ## Left as measured exceptions (2026-11-30)
 
@@ -138,8 +151,10 @@ Metal conv implementation, not the port; they stay MPS-routed (`apple_mlx.json` 
     sam2.1-tiny, sam-hq-vit-b, grounding-dino-tiny, owlv2, nninteractive, matanyone (no duplicate sources). Small and
     left: nlf-l (2 of 22), rtmo-t (1 of 13), s2m2's remaining constant pairs.
   - Not swept then: lingbot-map, depthfm, lotus, marigold, megaflow, seedvr2, stablenormal, vggt-omega (next
-    bullet); totalsegmentator-v3-total-small-3mm failed in the sweep script (followed up below). CodeFormer's
-    other-size cost was not measured. CUDA was not run.
+    bullet); totalsegmentator-v3-total-small-3mm failed in the sweep script (followed up below). CodeFormer takes
+    only the aligned 512x512 crop, so only the batch size changes shapes: no new-size cost (M1 Pro, first call at
+    another batch size minus warm at it: fp16 B=2 +1, back to 1 -7, B=4 +5 ms; fp32 +3, -1, +7 ms; first call after
+    load 434 vs 192 ms warm fp16, 406 vs 333 fp32). CUDA was not run.
 - Second sweep (2026-12-05, M1 Pro, float16): the SD2 networks (marigold, marigold normals, lotus, depthfm,
   stablenormal) built a group-norm library per channel width and epsilon; fixed in `shared/sd2/mlx_net.py` (never-built
   first call 7.8-8.3 -> 3.4-4.0 s, CHANGELOG). Nothing worth fixing (no duplicate sources beyond two custom gathers):

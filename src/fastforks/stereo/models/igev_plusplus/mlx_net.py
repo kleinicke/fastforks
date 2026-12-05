@@ -63,12 +63,9 @@ class MlxIGEVPlusPlus(MlxIgevBase):
         bias = w.t((shape[0],), lambda: np.zeros(shape[0], np.float32))
         return cast("bl.Conv", (weight, bias, (k, 1, 1), 0))  # a tuple stride: `mx.conv3d` takes either
 
-    def _aggregate(self, i: int, vol: mx.array, feats: list[mx.array]) -> tuple[mx.array, mx.array]:
-        """Range `i` of the full volume through its hourglass: (geometry volume, float32 disparity `[1, H, W, 1]`)."""
+    def _aggregate(self, i: int, v: mx.array, feats: list[mx.array]) -> tuple[mx.array, mx.array]:
+        """Range `i`'s volume (48 bins) through its hourglass: (geometry volume, float32 disparity `[1, H, W, 1]`)."""
         depth, interval = self.ranges[i]
-        v = vol[:, :depth]  # the large range is the whole volume
-        if i:
-            v = bl.conv(v, self.patches[i - 1])  # medium / large: bins merged in pairs / fours
         hg = self.hgs[i]
         v = bl.gate(bl.basic(v, hg["conv0"]), feats[0], hg["feature_att_4"])
         geo = bl.hourglass(v, feats, hg)
@@ -81,13 +78,19 @@ class MlxIGEVPlusPlus(MlxIgevBase):
     ) -> tuple[list[mx.array], mx.array, list[mx.array]]:
         vol = gwc_volume(match_l, match_r, self.depth, GROUPS)
         mx.eval(vol)
+        # the medium / large ranges: bins merged in pairs / fours (the large range is the whole volume). Done before the
+        # hourglasses, so that the full volume and a merge's temporaries are not alive beside the later two of them
+        vols = [vol[:, : self.ranges[0][0]]]
+        for patch, (depth, _) in zip(self.patches, self.ranges[1:], strict=True):
+            vols.append(bl.conv(vol[:, :depth], patch))
+            mx.eval(vols[-1])
+        del vol
         geos, aggs = [], []
-        for agg in self._aggs:  # one range's temporaries at a time
-            g, d = agg(vol, *feats)
+        for agg in self._aggs:  # one range's volume and temporaries at a time
+            g, d = agg(vols.pop(0), *feats)
             mx.eval(g, d)
             geos.append(g)
             aggs.append(d)
-        del vol
         x = mx.concatenate(aggs, axis=-1).astype(self.dtype)
         for m in self.disp_conv:
             x = bl.basic(x, m)
