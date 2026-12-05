@@ -47,6 +47,20 @@ _MIN_SIDE = 29  # fixed: smallest network input side (stage 1: 1/4 grid >= 8, th
 _Hf = Any  # transformers modules: attribute access the type checker cannot follow
 
 
+def _add_ln(x: torch.Tensor, r: torch.Tensor, norm: torch.nn.LayerNorm) -> tuple[torch.Tensor, torch.Tensor]:
+    """Kernels: `s = x + r` (fp16) and `norm(s)` in one `window_norm` pass on fp16 CUDA tokens `[B, N, C]`."""
+    from fastforks.kernels import window_norm  # noqa: PLC0415 - kernels backend only
+
+    c = x.shape[-1]
+    if not (x.is_cuda and x.dtype == r.dtype == torch.float16 and window_norm.supported(c) and x.is_contiguous()):
+        s = x + r
+        return s, norm(s)
+    shape = x.shape
+    affine = (norm.get_buffer("_affine_w"), norm.get_buffer("_affine_b"), norm.eps)
+    s, y = window_norm.add_layer_norm(x.view(1, 1, -1, c), r.contiguous().view(1, 1, -1, c), affine)
+    return s.view(shape), y.view(shape)
+
+
 class _Net(torch.nn.Module):
     """The transformers `SegformerForSemanticSegmentation` modules run as `[B, H, W, C]` tokens with a folded head."""
 
@@ -86,6 +100,16 @@ class _Net(torch.nn.Module):
             # Kernels has no exportable module. Only the packed projections and folded head move to the device.
             del model.decode_head
         self.to(dtype)
+        self._affine_fp32()
+
+    def _affine_fp32(self) -> None:
+        """Kernels: fp32 copies of the block and stage LayerNorm affines for `window_norm` (as torch's LN upcasts)."""
+        if not self.kernels:
+            return
+        for st in self.stages:
+            for m in (*(n for b in st.blocks for n in (b.layernorm_before, b.layernorm_after)), st.layer_norm):
+                m.register_buffer("_affine_w", m.weight.detach().float(), persistent=False)
+                m.register_buffer("_affine_b", m.bias.detach().float(), persistent=False)
 
     def _fold_head(self, h: _Hf) -> None:
         c = h.config.decoder_hidden_size
@@ -129,18 +153,20 @@ class _Net(torch.nn.Module):
         y = F.gelu(y.permute(0, 2, 3, 1).flatten(1, 2))
         return x + F.linear(y, mlp.fc2.weight, mlp.fc2.bias)
 
-    def _block_kernels(self, b: _Hf, x: torch.Tensor, h: int, w: int) -> torch.Tensor:
+    def _block_kernels(
+        self, b: _Hf, x: torch.Tensor, y: torch.Tensor, *, hw: tuple[int, int], norm: torch.nn.LayerNorm
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """`(x', norm(x'))` of the block output `x'` from `x` and `y = layernorm_before(x)`: adds fused with norms."""
+        h, w = hw
         a, mlp = b.attention, b.mlp
         nh, hd = a.num_attention_heads, a.head_dim
-        y = b.layernorm_before(x)
         q = F.linear(y, a.q_proj.weight, a.q_proj.bias).unflatten(-1, (nh, hd)).transpose(1, 2)
         kv = F.linear(self._reduce(a, y, h, w), b._kv_w, b._kv_b).unflatten(-1, (2, nh, hd))  # noqa: SLF001
         o = F.scaled_dot_product_attention(q, kv[:, :, 0].transpose(1, 2), kv[:, :, 1].transpose(1, 2), scale=a.scaling)
-        x = x + F.linear(o.transpose(1, 2).flatten(2), a.o_proj.weight, a.o_proj.bias)
-        y = F.linear(b.layernorm_after(x), mlp.fc1.weight, mlp.fc1.bias)
-        y = y.unflatten(1, (h, w)).permute(0, 3, 1, 2)  # channels-last view
+        x, y = _add_ln(x, F.linear(o.transpose(1, 2).flatten(2), a.o_proj.weight, a.o_proj.bias), b.layernorm_after)
+        y = F.linear(y, mlp.fc1.weight, mlp.fc1.bias).unflatten(1, (h, w)).permute(0, 3, 1, 2)  # channels-last view
         y = fvm.dwconv(y, b._dw, mlp.dwconv.dwconv.bias, [1, 1], [1, 1], _GELU)  # noqa: SLF001
-        return x + F.linear(y.permute(0, 2, 3, 1).flatten(1, 2), mlp.fc2.weight, mlp.fc2.bias)
+        return _add_ln(x, F.linear(y.permute(0, 2, 3, 1).flatten(1, 2), mlp.fc2.weight, mlp.fc2.bias), norm)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """Normalised image `[B, 3, H, W]` -> logits `[B, H/4, W/4, classes]` (model dtype)."""
@@ -152,9 +178,16 @@ class _Net(torch.nn.Module):
             bsz, c, h, w = e.shape
             t = pe.layer_norm(e.permute(0, 2, 3, 1).reshape(bsz, h * w, c))
             del e
-            for b in st.blocks:
-                t = self._block_kernels(b, t, h, w) if self.kernels else self._block(b, t, h, w)
-            t = st.layer_norm(t)
+            if self.kernels:
+                y = st.blocks[0].layernorm_before(t)
+                norms = [*(b.layernorm_before for b in st.blocks[1:]), st.layer_norm]
+                for b, norm in zip(st.blocks, norms, strict=True):
+                    t, y = self._block_kernels(b, t, y, hw=(h, w), norm=norm)
+                t = y
+            else:
+                for b in st.blocks:
+                    t = self._block(b, t, h, w)
+                t = st.layer_norm(t)
             feats.append(t.view(bsz, h, w, c))
             del t
             x = feats[-1].permute(0, 3, 1, 2)  # channels-last view for the next patch embedding
