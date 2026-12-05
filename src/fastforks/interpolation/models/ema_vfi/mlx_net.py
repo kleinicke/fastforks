@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from fastforks._core.mlx import metal_kernel, mx
+from fastforks._core.mlx import fixed_mean, metal_kernel, mx
 from fastforks.kernels.graph_mlx.ops import bilinear_nhwc, depthwise, row_layer_norm
 from fastforks.shared.mlx_vit import gelu
 
@@ -250,7 +250,9 @@ def _flow(fm: mx.array, s: int) -> mx.array:
     _, h, w, _ = fm.shape
     f = fm[..., :_FLOW]
     if s > 1:
-        f = f.reshape(1, h // s, s, w // s, s, _FLOW).mean(axis=(2, 4)) / s
+        # the mean's factor and the scale as arrays: Python numbers would be a kernel per scale
+        f = fixed_mean(f.reshape(1, h // s, s, w // s, s, _FLOW), (2, 4)).reshape(1, h // s, w // s, _FLOW)
+        f = f / mx.full(f.shape, s, f.dtype)
     return mx.contiguous(f)
 
 
