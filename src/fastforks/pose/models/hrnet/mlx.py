@@ -46,6 +46,7 @@ def decode(hm: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 class MlxPortable(HostTopDown):
     """Apple MLX: the network written in MLX operations (float32 or float16 trunk, float32 heatmaps)."""
 
+    uint8_input = True  # the crops read the 8-bit levels: uint8 images need no float32 copy
     dtypes = ("float32", "float16")
     Params = Params
 

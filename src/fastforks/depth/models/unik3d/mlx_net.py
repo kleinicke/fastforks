@@ -36,7 +36,7 @@ from fastforks._core.np_checkpoint import f64
 from fastforks.kernels.graph_mlx import ops
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared import mlx_convcore as cc
-from fastforks.shared.mlx_resample import Taps, lerp, resize_taps
+from fastforks.shared.mlx_resample import Taps, lerp2, net_input, resize_taps
 from fastforks.shared.mlx_resample import rays as pinhole_rays
 from fastforks.shared.mlx_resize import antialias_weights, bicubic_host
 from fastforks.shared.mlx_vit import block, dinov2_params, gelu
@@ -416,9 +416,7 @@ class Engine:
         """
         _, _, h, w = image.shape
         t = _taps((h, w), geometry.paddings, geometry.padded, geometry.net)
-        x = mx.array(image).transpose(0, 2, 3, 1)  # NHWC
-        x = (x - mx.array(np.asarray(mean, np.float32))) / mx.array(np.asarray(std, np.float32))
-        x = lerp(lerp(x, t.rows, 1), t.cols, 2)  # the zero padding and the resize in the taps
+        x = net_input(image, mean, std, t.rows, t.cols)  # NHWC; the zero padding and the resize in the taps
         given = None
         if k_net is not None:
             g = _grid(geometry.net)
@@ -428,7 +426,7 @@ class Engine:
         maps = [r * mx.exp(mx.clip(logr, -8.0, 8.0) + 2.0)[..., None]]
         if logc is not None:
             maps.append(mx.exp(mx.clip(logc, -8.0, 10.0))[..., None])
-        y = lerp(lerp(mx.concatenate(maps, axis=-1), t.back_rows, 1), t.back_cols, 2)
+        y = lerp2(mx.concatenate(maps, axis=-1), t.back_rows, t.back_cols)
         out = {"points": y[..., :3], "depth": y[..., 2]}
         if logc is not None:
             out["confidence"] = y[..., 3]

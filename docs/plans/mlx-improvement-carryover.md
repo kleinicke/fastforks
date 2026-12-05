@@ -256,7 +256,9 @@ Metal conv implementation, not the port; they stay MPS-routed (`apple_mlx.json` 
     - `nmrf`: fixed for the masks (CHANGELOG): the shifted-window masks are copies of their four window types. 12 new
       sizes around 480x640, fp16: extra 28 -> 19 ms, MLX peak 1416 -> 1328 MB. The rest is mostly the retrace (about 13 ms)
       and the `einsum` tracing of `_window_scores` (3-4 ms). Rejected: running it eagerly (warm 215 -> 254 ms).
-      `bridgedepth` has a similar `_shift_mask`; not looked at.
+      `bridgedepth` has a similar `_shift_mask`: not changed. `bridgedepth-sf`, fp16: its host work and upload for
+      both masks at a new size is about 3 ms at 480x640, 7 ms at 720x1280 and 13 ms at 1088x1920 (0.25-0.6% of a call),
+      and `mlx_net.py` is a conversion source.
     - `big-lama` (extra median 27 ms, 14-42 ms, MLX peak 334-675 MB over 7 sizes, fp16): not changed. Rejected: one
       compiled block shared by the 18 equal blocks, weights as inputs. The trace fell from about 15 to 2 ms, but the
       blocks' evaluation in the same call got slower: 16 sizes, first call at a new size 283 / 290 -> 277 / 285 ms
@@ -283,9 +285,23 @@ Metal conv implementation, not the port; they stay MPS-routed (`apple_mlx.json` 
   - Outputs at the image's size: `segformer-b0` labels 34 -> 234 ms (176 ms is the fused resize + argmax of 150
     classes), `moge-2-vits-normal` 276 -> 652 ms (resize of its maps and the NumPy post-processing at 12 MP).
   - The other refs: at most about 130 ms more than at 720p, mostly the NumPy float conversion of the image and the
-    resize (process footprint up to about 1 GB higher). DepthFM's Pillow resize stays in NumPy (the resize alone about
-    0.4 s from 3000x4000 to 640x640; its whole call was not measured): changing `depthfm/model.py`, a conversion
-    source, would convert its SD2 weights again.
+    resize (process footprint up to about 1 GB higher). DepthFM's Pillow resize moved to the GPU in the follow-up
+    below.
+- Large-input follow-up (2026-12-05, the refs left over; 3000x4000 uint8 NumPy). Fixed (CHANGELOG): top-down pose
+  (crops from the uint8 levels), IS-Net (the full-size upload freed before the network), UniDepth V2 / UniK3D (one
+  kernel for the input rows and for the output resize), and the uint8 deinterleave of interleaved RGB images through
+  Accelerate. `metric3d-vit-large` (+67 ms, MLX peak +660 MiB): rejected evaluating the stages of `restore` and the
+  normals (separate processes: peak 2698 -> 2451 MiB but 1493 -> 1508 ms, the sync costs about 23 ms; async variants
+  saved no peak). UniDepth: rejected `lerp2` per map (peak 1535 -> 1902 MiB, the slices copy the maps) and evaluating
+  the input early (higher peak). `lingbot-depth` (at one aspect ratio: +65 ms, MLX peak +100 MiB, process footprint
+  +650 MB): not changed; no evaluation point lowered the peak, the output resize is a dense matmul of 23 ms, the rest
+  is the float32 conversion (17-23 ms), upload and input resize. The depth task converts uint8 images to float32 because
+  its results keep the image for point-cloud colours (also used by multiview and fusion): keeping uint8 would save
+  about 100 MiB of MLX peak and 20 ms on a 1 s UniDepth call, not done. `depthfm-v1` (`long_side=640`, same network
+  size at 960x1280 and 3000x4000: 4.93 against 5.33 s): fixed, Pillow's resize on the GPU (CHANGELOG; 546 against
+  36 ms alone); at its native size a 12 MP image makes this Mac swap, not measured.
+- The float32 conversion of uint8 images stays in NumPy: Accelerate's `vImageConvert_Planar8toPlanarF` multiplies by
+  1/255 and is not bit for bit (378 of the 768 values of a 256-level test).
 - Cold start with warm caches (2026-12-05, M1 Pro, fp16, new process, NumPy outputs, about 190 refs: the smallest cached
   variant per family under 700 MB, each run twice, the second counted): no swept ref imported torch, torchvision,
   transformers, timm, scipy or diffusers. Import 0.12-0.15 s, load mostly 0.02-0.1 s, first call about 0.05-0.2 s over

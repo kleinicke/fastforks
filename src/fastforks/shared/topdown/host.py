@@ -239,7 +239,10 @@ def udp_crop_mlx(image: np.ndarray, centre: np.ndarray, size: np.ndarray, height
 
     ih, iw = image.shape[-2:]
     xs, ys, cubic = _udp_grid(centre, size, height, width)
-    pixels = mx.array(np.round(image[0] * np.float32(255)).reshape(3, -1).astype(np.float32))
+    if image.dtype == np.uint8:  # the levels themselves (`Runner.uint8_input`)
+        pixels = mx.array(image[0]).reshape(3, -1).astype(mx.float32)
+    else:
+        pixels = mx.array(np.round(image[0] * np.float32(255)).reshape(3, -1).astype(np.float32))
     out = np.empty((centre.shape[0], 3, height, width), np.float32)
     for n in (2, 4):
         sel = np.flatnonzero(cubic if n == 4 else ~cubic)  # noqa: PLR2004 - bicubic

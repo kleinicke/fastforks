@@ -381,7 +381,7 @@ class PoseModel(core.Model):
             InputError: Unsupported image, missing, malformed or flipped boxes, or boxes for a model that finds the
                 people itself.
         """
-        x = to_rgb_batch(image, self._device)
+        x = to_rgb_batch(image, self._device, keep_uint8=self._runner.uint8_input)
         batch = is_batch(image)
         per_image = self._boxes(boxes, x.shape[0], batch=batch)
         if self._runner.batch == 1 or x.shape[0] == 1:

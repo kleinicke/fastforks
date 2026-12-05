@@ -375,3 +375,17 @@ def test_float64_arrays_stay_on_the_cpu_for_mps() -> None:
     t = arrays.to_torch(np.zeros((2, 2)), "mps")
     assert t.device.type == "cpu"
     assert str(t.dtype) == "torch.float64"
+
+
+@pytest.mark.parametrize("shape", [(1, 1, 3), (7, 13, 3), (2, 33, 17, 3), (64, 48, 4)])
+def test_host_uint8_images_become_planar_bit_for_bit(shape):
+    a = np.random.default_rng(0).integers(0, 256, shape, np.uint8)
+    views = [a, a[..., ::-1]]  # a flipped channel order is not interleaved RGB: NumPy's copy
+    if a.shape[-3] > 4:
+        views += [a[..., 2:-1, 1:-2, :], a[..., ::2, :, :]]  # padded and skipped rows
+    for v in views:
+        x, _, _ = image_mod._to_rgb_host(v, keep_uint8=True)
+        want = np.moveaxis(v[..., :3] if v.ndim == 4 else v[None, ..., :3], -1, 1)
+        assert x.dtype == np.uint8
+        assert x.flags.c_contiguous
+        np.testing.assert_array_equal(x, want)

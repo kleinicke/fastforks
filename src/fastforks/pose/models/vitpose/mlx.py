@@ -47,12 +47,14 @@ def unbiased_crop_mlx(image: np.ndarray, centre: np.ndarray, size: np.ndarray, h
     y = (centre[:, 1, None] - size[:, 1, None] * 0.5 + ramp * size[:, 1, None]).astype(np.float32)
     inx, iny = (x >= 0) & (x <= iw - 1), (y >= 0) & (y <= ih - 1)
     x, y = x.clip(0, iw - 1).astype(np.float32), y.clip(0, ih - 1).astype(np.float32)
-    return mlx_crop.unbiased(np.ascontiguousarray(image, np.float32), x, y, inx, iny)
+    image = np.ascontiguousarray(image, None if image.dtype == np.uint8 else np.float32)
+    return mlx_crop.unbiased(image, x, y, inx, iny)
 
 
 class MlxPortable(HostTopDown):
     """Apple MLX: the network written in MLX operations (float32 or float16 trunk, float32 heatmaps)."""
 
+    uint8_input = True  # the crops read the 8-bit levels: uint8 images need no float32 copy
     dtypes = ("float32", "float16")
     Params = Params
 

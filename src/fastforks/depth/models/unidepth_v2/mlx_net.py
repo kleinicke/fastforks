@@ -42,7 +42,7 @@ import numpy as np
 from fastforks._core.mlx import attention, metal_kernel, mx, tuning
 from fastforks._core.np_checkpoint import f64
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
-from fastforks.shared.mlx_resample import Taps, inverse, lerp, line_taps, net_intrinsics, rays, resize_taps
+from fastforks.shared.mlx_resample import Taps, inverse, lerp2, line_taps, net_input, net_intrinsics, rays, resize_taps
 from fastforks.shared.mlx_resize import antialias_weights, bicubic_host
 from fastforks.shared.mlx_vit import PATCH, blocks, dinov2_params, gelu
 
@@ -488,9 +488,7 @@ class Engine:
         g = self._geometry((h, w), paddings, padded, net)
         grid = (nh // PATCH, nw // PATCH)
 
-        x = mx.array(image).transpose(0, 2, 3, 1)  # NHWC
-        x = (x - mx.array(np.asarray(mean, np.float32))) / mx.array(np.asarray(std, np.float32))
-        x = lerp(lerp(x, g.rows, 1), g.cols, 2)  # the zero padding and the resize in the taps
+        x = net_input(image, mean, std, g.rows, g.cols)  # NHWC; the zero padding and the resize in the taps
         outs = encode(self.p, self._tokens(x, self._table(*grid)))
         dt = self.dtype
         feats = [_lin(self.p, f"in{i}", o[:, 1:].astype(dt)) for i, o in enumerate(outs)]
@@ -510,7 +508,7 @@ class Engine:
         maps = [r * mx.exp(mx.clip(logd, -8.0, 8.0) + 2.0)]
         if confidence:
             maps.append(mx.exp(mx.clip(head(self.p, "conf", inputs[1], net), -8.0, 8.0)))
-        y = lerp(lerp(mx.concatenate(maps, axis=-1), g.back_rows, 1), g.back_cols, 2)
+        y = lerp2(mx.concatenate(maps, axis=-1), g.back_rows, g.back_cols)
         out = {"points": y[..., :3], "depth": y[..., 2]}
         if confidence:
             out["confidence"] = y[..., 3]
