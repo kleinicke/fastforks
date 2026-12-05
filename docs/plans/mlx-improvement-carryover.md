@@ -113,8 +113,27 @@ Metal conv implementation, not the port; they stay MPS-routed (`apple_mlx.json` 
   versions. Detector used: `mx.export_function` of every compiled function, counting distinct size-1 constants per
   primitive; a sweep of one ref per family (image, stereo and flow inputs) showed no other large per-block set: the
   rest looked like constants of the algorithm (GELU coefficients, fixed scales). s2m2-s has few constants (about 28),
-  so its cold time is the number of distinct fused kernels itself. Not swept: pose, tracking, multiview, prompt-input
-  models.
+  so its cold time is the number of distinct fused kernels itself. Pose, tracking, multiview and prompt-input models: swept in the next bullet.
+- Sweep of the rest (same day, one ref per family, fp16). Never-built first call, float16, M1 Pro, in seconds; all
+  outputs bit-identical in float16 and float32, warm time and MLX peak unchanged unless noted. alltracker-tiny 9.2 ->
+  7.4, cotracker3-online 8.3 -> 4.9, locotrack-s 7.7 -> 7.1, rtmpose-t 4.9 -> 3.9, rtmdet-nano-person 4.0 -> 2.5,
+  mvsplat 5.7 -> 4.2, u2netp 2.7 -> 1.4, hed 2.3 -> 1.0, drct-x4 4.7 -> 3.7, codeformer 9.3 -> 7.4, ben2 7.7 -> 5.0,
+  convnextv2-base 2.2 -> 1.4, focalnet-tiny 2.2 -> 1.4, shvit-s1 3.3 -> 2.4, efficientformer-l1 3.4 -> 2.8, s2m2-s
+  15.0 -> 14.0, cas-gwcnet-c 9.7 -> 8.2, raft-stereo 6.4 -> 5.7, dlnr 4.2 -> 3.5, psmnet 4.2 -> 3.3, ema-vfi-small-t
+  4.7 -> 3.8 (peak +2 MiB), cfnet 9.3 -> 8.3, pidinet 3.0 -> 2.3, igev-stereo 5.6 -> 4.9, igev++ 6.4 -> 5.7,
+  great-igev 7.6 -> 7.0, defom 51 -> 50 libraries (time within noise), monster and monster++ 9.2 -> 8.1,
+  rt-monster++ 13.5 -> 12.2, nmrf 9.0 -> 7.3 (peak within 1.7 MiB), bridgedepth 10.9 -> 9.2 (same), aanet 6.9 -> 5.7
+  (peak +0.3 MiB), las2-s 4.9 -> 4.2.
+  - The recurring sources: `mx.mean` over a level-dependent size (use `_core.mlx.fixed_mean`), a per-level Python
+    scale or offset (use `mx.full(shape, value)` or an index array), a learned one-channel bias (a size-1 array).
+  - Nothing worth fixing: hrnet-w32, mediapipe face and hand, retinaface, rf-detr-keypoint, sam-3d-body,
+    sapiens2-pose, vitpose-plus-small, yunet, tapir, tapnext, depthsplat, resplat, patchmatchnet, triposr, pi3,
+    mvsanywhere, mapanything-apache, anysplat, vggt-1b, clipseg, edgetam, efficientvit-sam, mobile-sam, sam-vit-b,
+    sam2.1-tiny, sam-hq-vit-b, grounding-dino-tiny, owlv2, nninteractive, matanyone (no duplicate sources). Small and
+    left: nlf-l (2 of 22), rtmo-t (1 of 13), s2m2's remaining constant pairs.
+  - Not swept: lingbot-map (weights above 2 GB), depthfm, lotus, marigold, megaflow, seedvr2, stablenormal,
+    vggt-omega; totalsegmentator-v3-total-small-3mm failed in the sweep script (not investigated). CodeFormer's
+    other-size cost was not measured. CUDA was not run.
 - Open after the 2026-12-04/05 run (new-size delay, cold start; M1 Pro):
   - flowformer-small (fp16): the first size large enough for MLX Winograd costs extra;
     `half_wino_f32=mf.UNFUSED_CASTS` removes it for about 1 % slower warm calls (not enabled). FlowSeek has it since
