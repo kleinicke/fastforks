@@ -22,3 +22,4 @@ CLAIM opus-a3abd159 gimm-vfi kernels: RAFT update loop on the RAFT kernels engin
 CLAIM opus-a3abd159 gimm-vfi kernels: RAFT fnet/cnet + latent encoders channels-last on cudnn_hacc (O43, done 5037f7617); next: gimm-vfi re-profile, decoder band halo / remaining full-size convs 2026-12-05
 CLAIM opus-a3abd159 parseq / parseq-tiny decoder: lean AR step (precomputed position/token K/V tables, no mask/MHA overhead) + encoder/decoder residual add + LayerNorm on the published window_norm (the fused LN+residual candidate; no new binary needed) 2026-12-05
 CLAIM opus-a3abd159 swin_v1 shared (birefnet/rmbg-2.0, ben2, inspyrenet): LayerNorm into windows + residual add inside norm2 on the published window_norm (no new binary) 2026-12-05
+CLAIM opus-a3abd159 dfine/deim/rtdetrv4 (shared dfine net) + rtdetrv2: HGNetv2 Lab scale folded into conv weights, residual/CSP adds into conv epilogues, fp32 head GEMMs (published libs) 2026-12-05
