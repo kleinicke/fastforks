@@ -17,6 +17,7 @@ from __future__ import annotations
 import dataclasses
 import itertools
 from bisect import bisect_right
+from functools import cache
 from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
@@ -163,7 +164,7 @@ class MlxPredictor(Predictor):
                 y = net.features(xm[None, a : a + k0, b : b + k1, c : c + k2])[0]
                 mx.eval(y)
                 # the head runs per few planes of the window: its logits are never held for the whole patch
-                sums.add(lambda s, y=y: net.head(y[s]).astype(mx.float32), g, a, slice(b, b + k1), slice(c, c + k2))
+                sums.add(lambda s, y=y: net.head(y[s]), g, a, slice(b, b + k1), slice(c, c + k2))
                 del y
             last = i + 1 == len(steps[0])
             end = d if last else steps[0][i + 1]
@@ -231,12 +232,12 @@ class _Sums:
         self.weight = mx.zeros(size, dtype=mx.float16)
 
     def add(self, part: Callable[[slice], Any], g: Any, a: int, ys: slice, xs: slice) -> None:  # noqa: ANN401 - MLX
-        """Add the window at depth `a`: `part(depths)` its float32 logits, `g` the Gaussian."""
+        """Add the window at depth `a`: `part(depths)` its logits (run dtype), `g` the Gaussian."""
         from fastforks._core.mlx import mx  # noqa: PLC0415 - MLX only
 
         for physical, local in _depth_slices(a, self.depth, self.depth):
             for ring, z in _pieces(physical, local):
-                self.logits[ring, ys, xs] = (self.logits[ring, ys, xs] + part(z) * g[z, ..., None]).astype(mx.float16)
+                self.logits[ring, ys, xs] = _weighted_add()(self.logits[ring, ys, xs], part(z), g[z, ..., None])
                 self.weight[ring, ys, xs] = (self.weight[ring, ys, xs] + g[z]).astype(mx.float16)
                 mx.eval(self.logits, self.weight)
 
@@ -281,6 +282,17 @@ class _Sums:
         if not clear:
             self.logits = self.weight = mx.array(0.0)
         return out, first
+
+
+@cache
+def _weighted_add() -> Callable[..., Any]:
+    """`float16(sums + float32(logits) * weights)` in one fused kernel: no float32 copies of the logits are held.
+
+    Unfused, the float32 logits, their product and sum were 1.5 GB for 64 planes of a 128 x 128 window, 118 heads.
+    """
+    from fastforks._core.mlx import mx  # noqa: PLC0415 - MLX only
+
+    return mx.compile(lambda s, y, g: (s + y.astype(mx.float32) * g).astype(mx.float16))
 
 
 def _is_graph(net: Any) -> bool:  # noqa: ANN401 - an MlxUNet, an MlxModule or a torch module
