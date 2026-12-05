@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- MLX AANet: size-1 biases, the deformable mask's factor, strides and the upsampling and downscaling factors are traced inputs, so levels share compiled kernels (38 -> 33 libraries; never-built first call, float16, M1 Pro: 6.8-6.9 -> 5.7 s; outputs bit-identical in float16 and float32, warm time unchanged, MLX peak at most 0.3 MiB higher).
 - MLX NMRF-Stereo and BridgeDepth: fixed scales (Fourier embedding norms, disparity upsampling, attention scales) are traced inputs and the pooling and correlation means share one kernel (NMRF 43 -> 35 libraries, never-built first call, float16, M1 Pro: 9.0 -> 7.3 s; BridgeDepth 54 -> 47, 10.9 -> 9.2 s; outputs bit-identical, warm time and peak unchanged).
 - MLX Monster, Monster++ and RT-Monster++: the disparity heads' size-1 biases and RT-Monster++'s per-stage bin counts, volume depths and upsampling factors are traced inputs (Monster and Monster++ 51 -> 46 libraries including the shared lookup, never-built first call, float16, M1 Pro: 9.2 -> 8.1 s; RT-Monster++ 73 -> 66, 13.5 -> 12.2 s; outputs bit-identical, warm time and peak unchanged).
 - MLX IGEV family: the lookup's per-level scales are traced inputs, so all pyramid levels share one kernel (IGEV-Stereo 37 -> 34 libraries, never-built first call, float16, M1 Pro: 5.6 -> 4.9 s; IGEV++ 41 -> 38, 6.4 -> 5.7 s; GREAT-IGEV 64 -> 61, 7.6 -> 7.0 s; DEFOM-Stereo's lookup 51 -> 50, within the timing noise). Outputs bit-identical, warm time and peak unchanged.

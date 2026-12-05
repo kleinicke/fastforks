@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from fastforks._core.mlx import mx, runtime_scalar
+from fastforks._core.mlx import fixed_mean, mx, runtime_scalar
 from fastforks.kernels.graph_mlx.ops import bilinear_nhwc, grid_sample, gwc_volume
 from fastforks.shared import mlx_port
 
@@ -138,6 +138,13 @@ class MlxAANet:
         if transposed:
             return lambda x: act(mx.conv_transpose2d(x, weight, stride=stride, padding=padding) + bias)
         groups = int(conv.groups)
+        if groups == 1 and shape[0] == 1:
+            # a size-1 bias is written into the compiled Metal code (one library per head): a column of it is an input
+            def single(x: mx.array) -> mx.array:
+                y = mx.conv2d(x, weight, stride, padding, dilation)
+                return act(y + mx.full(y.shape[-2:], bias.item(), bias.dtype))
+
+            return single
         if groups == 1:
             return lambda x: act(mx.conv2d(x, weight, stride, padding, dilation) + bias)
         # one convolution per group: MLX's grouped convolution is several times slower (the offsets of a deformable
@@ -179,9 +186,11 @@ class MlxAANet:
             om = offsets(x).astype(mx.float32)  # [n, ho, wo, dg * 3 * k]: (dy, dx) per group and tap, then the masks
             ho, wo = om.shape[1], om.shape[2]
             off = om[..., : dg * 2 * k].reshape(n, ho, wo, dg, k, 2)
-            mask = (2.0 * mx.sigmoid(om[..., dg * 2 * k :])).reshape(n, ho * wo, dg, k, 1).astype(x.dtype)
-            py = mx.arange(ho, dtype=mx.float32)[:, None, None] * stride + ty  # [ho, 1, k]
-            px = mx.arange(wo, dtype=mx.float32)[None, :, None] * stride + tx  # [1, wo, k]
+            gate = mx.sigmoid(om[..., dg * 2 * k :])
+            # factors and strides as arrays: Python numbers are written into the compiled Metal code
+            mask = (gate * mx.full(gate.shape, 2.0, mx.float32)).reshape(n, ho * wo, dg, k, 1).astype(x.dtype)
+            py = mx.arange(0, ho * stride, stride, dtype=mx.float32)[:, None, None] + ty  # [ho, 1, k]
+            px = mx.arange(0, wo * stride, stride, dtype=mx.float32)[None, :, None] + tx  # [1, wo, k]
             # align_corners: the grid is in pixels
             sy, sx = (runtime_scalar(2.0 / max(n_ - 1, 1), mx.float32) for n_ in (h, wd))
             y = bias
@@ -299,7 +308,8 @@ class MlxAANet:
             _, height, width, _ = left.shape
             h, w = disp.shape[1], disp.shape[2]
             if w != width:
-                disp = bilinear_nhwc(disp, (height, width), (h / height, w / width), align=False) * (width / w)
+                up = bilinear_nhwc(disp, (height, width), (h / height, w / width), align=False)
+                disp = up * mx.full(up.shape, width / w, up.dtype)
             # the right image warped to the left view: upstream's grid (`2 x / (W - 1) - 1`, sampled without
             # align_corners), border padding
             sx, sy = (runtime_scalar(2.0 / (n - 1), mx.float32) for n in (width, height))
@@ -331,8 +341,9 @@ class MlxAANet:
                 lt, rt = left, right
             else:
                 _, h, w, c = left.shape
-                lt = left.reshape(1, h // f, f, w // f, f, c).mean(axis=(2, 4))
-                rt = right.reshape(1, h // f, f, w // f, f, c).mean(axis=(2, 4))
+                lt, rt = (
+                    fixed_mean(t.reshape(1, h // f, f, w // f, f, c), (2, 4))[:, :, 0, :, 0] for t in (left, right)
+                )
             disp = refine(disp, lt, rt)
         return disp[..., 0]
 
