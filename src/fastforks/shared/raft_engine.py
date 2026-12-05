@@ -87,10 +87,7 @@ class Weights:
     """Inference weights from a torchvision RAFT state dict: KRSC fp16 conv weights, BatchNorm folded into per-channel
     fp32 scale `s` / shift `t`, conv biases as `t` (InstanceNorm layers: dropped, they cancel)."""
 
-    def __init__(
-        self, sd: dict[str, torch.Tensor], device: torch.device, *, large: bool, encoders: bool = True
-    ) -> None:
-        """`encoders=False`: only the update block and the mask predictor (`Engine.refine`)."""
+    def __init__(self, sd: dict[str, torch.Tensor], device: torch.device, *, large: bool) -> None:
         sd = {k: v.float() for k, v in sd.items()}
         self.w: dict[str, torch.Tensor] = {}
         self.s: dict[str, torch.Tensor] = {}
@@ -111,8 +108,7 @@ class Weights:
             elif norm is None:
                 self.t[name] = b.to(dev).contiguous()
 
-        encs = (("feature_encoder", "instance"), ("context_encoder", "batch" if large else None)) if encoders else ()
-        for enc, norm in encs:
+        for enc, norm in (("feature_encoder", "instance"), ("context_encoder", "batch" if large else None)):
             cna(f"{enc}.stem", f"{enc}.convnormrelu", norm)
             for li in (1, 2, 3):
                 for bi in (0, 1):
@@ -191,14 +187,10 @@ class Engine:
         iters: int,
         *,
         large: bool,
-        encoders: bool = True,
     ) -> None:
-        """Convert the weights; `k`, `fused`, `convs` are the loaded `raft_flow`, `cutlass_conv`, `cudnn_hacc`.
-
-        `encoders=False`: `sd` holds only the update block and the mask predictor, for `refine`.
-        """
+        """Convert the weights; `k`, `fused`, `convs` are the loaded `raft_flow`, `cutlass_conv`, `cudnn_hacc`."""
         self.device, self.large, self.iters = device, large, iters
-        self.W = Weights(sd, device, large=large, encoders=encoders)
+        self.W = Weights(sd, device, large=large)
         self.k, self.fused, self.convs = k, fused, convs
         self.fdim = 256 if large else 128  # feature channels
         self.radius = 4 if large else 3
@@ -320,8 +312,8 @@ class Engine:
             self.in_apply(o, so, 2, x)
         return o
 
-    def encoder(self, img: torch.Tensor, enc: str) -> S:
-        """[3, H, W] float32 -> 1/8 feature map before the final 1 x 1 conv."""
+    def encoder(self, img: torch.Tensor, enc: str, taps: list[S] | None = None) -> S:
+        """[3, H, W] float32 -> 1/8 feature map before the final 1 x 1 conv; `taps` collects each layer's output."""
         _, h, w = img.shape
         x = S(self._new(h, w, 3))
         self.k.launch("prep_image", *linear(h * w), img, x.buf, h * w)
@@ -333,6 +325,8 @@ class Engine:
         for li, stride in ((1, 1), (2, 2), (3, 2)):
             x = self.block(x, f"{enc}.layer{li}.0", stride, norm=norm)
             x = self.block(x, f"{enc}.layer{li}.1", 1, norm=norm)
+            if taps is not None:
+                taps.append(x)
         return x
 
     # ---- update loop

@@ -212,15 +212,46 @@ def _raft(
     return raft.upsample_flow(coords1 - coords0, up_mask), feats[1:]
 
 
+def _encode(engine: Engine, images: torch.Tensor, enc: str) -> tuple[torch.Tensor, list[torch.Tensor]]:
+    """RAFT's `enc` encoder on the engine: `[B, 3, H, W]` float32 in [-1, 1] -> float16 `[B, H / 8, W / 8, C]`.
+
+    The context encoder also returns the outputs of `layer2` and `layer3` (the features the decoder takes) as
+    channels-last `[B, C, h, w]` views.
+    """
+    from fastforks.shared.raft_engine import S  # noqa: PLC0415 - imports the kernel libraries
+
+    b, _, h, w = images.shape
+    out = images.new_empty((b, h // 8, w // 8, engine.fdim if enc == "feature_encoder" else engine.hd + engine.cc),
+                           dtype=torch.half)  # fmt: skip
+    taps: list[list[S]] = [[] for _ in range(b)]
+    for i in range(b):
+        engine.conv_act(engine.encoder(images[i].contiguous(), enc, taps[i]), f"{enc}.conv", 0, out=S(out[i]))
+    if enc == "feature_encoder":
+        return out, []
+    feats = [taps[0][j].buf[None] if b == 1 else torch.stack([t[j].buf for t in taps]) for j in (1, 2)]
+    return out, [f.permute(0, 3, 1, 2) for f in feats]
+
+
+def _engine_raft(
+    engine: Engine, image1: torch.Tensor, maps: tuple[torch.Tensor, torch.Tensor], iters: int
+) -> tuple[torch.Tensor, list[torch.Tensor]]:
+    """`_raft` with the context encoder on the engine as well; `maps`: `_encode`'s feature maps of both frames."""
+    ctx, feats = _encode(engine, image1, "context_encoder")
+    return torch.stack([engine.refine(*m, iters) for m in zip(*maps, ctx, strict=True)]), feats
+
+
 RAFT_ENGINE = True  # fixed: the kernels A/B switch (`results/kgap_trt/gimm_raft/ab.py`), not a model parameter
 """Kernels: RAFT's update loop on `fastforks.shared.raft_engine` (cutlass_conv fused GRU / conv epilogues, float16
 accumulation as the RAFT family's kernels) instead of the float16 update block with cuDNN convs."""
+ENGINE_ENCODERS = True  # fixed: the kernels A/B switch (`results/kgap_trt/gimm_fnet/ab.py`), not a model parameter
+"""Kernels: RAFT's feature and context encoders on the engine as well (InstanceNorm / folded BatchNorm kernels on
+float16 NHWC, `cutlass_conv` epilogues) when H and W are multiples of 8."""
 _ENGINE_MIN_CELLS = 16  # fixed: the engine's `MIN_CELLS` (its 4-level pyramid); smaller 1/8 maps take the module path
 _ENGINES: weakref.WeakKeyDictionary[torch.nn.Module, Engine] = weakref.WeakKeyDictionary()
 
 
 def _engine_state(raft: RAFT) -> dict[str, torch.Tensor]:
-    """The update block and the mask head of `raft` under torchvision's RAFT names (`Weights(encoders=False)`)."""
+    """The encoders, the update block and the mask head of `raft` under torchvision's RAFT names (`Weights`)."""
     names = {
         "encoder.convc1": "update_block.motion_encoder.convcorr1.0",
         "encoder.convc2": "update_block.motion_encoder.convcorr2.0",
@@ -236,7 +267,20 @@ def _engine_state(raft: RAFT) -> dict[str, torch.Tensor]:
         for g in "zrq":
             names[f"gru.conv{g}{i}"] = f"update_block.recurrent_block.convgru{i}.conv{g}"
     sd = raft.update_block.state_dict()
-    return {f"{names[k.rsplit('.', 1)[0]]}.{k.rsplit('.', 1)[1]}": v for k, v in sd.items()}
+    out = {f"{names[k.rsplit('.', 1)[0]]}.{k.rsplit('.', 1)[1]}": v for k, v in sd.items()}
+    stem = {"conv1": "convnormrelu.0", "norm1": "convnormrelu.1", "conv2": "conv"}
+    block = {"conv1": "convnormrelu1.0", "norm1": "convnormrelu1.1", "conv2": "convnormrelu2.0",
+             "norm2": "convnormrelu2.1", "downsample": "downsample"}  # fmt: skip
+    for enc, tv in ((raft.fnet, "feature_encoder"), (raft.cnet, "context_encoder")):
+        for k, v in enc.state_dict().items():
+            head, rest = k.split(".", 1)
+            if head in stem:
+                out[f"{tv}.{stem[head]}.{rest}"] = v
+            elif head.startswith("layer"):
+                bi, name, tail = rest.split(".", 2)
+                if name != "norm3":  # the same module as `downsample.1`
+                    out[f"{tv}.{head}.{bi}.{block[name]}.{tail}"] = v
+    return out
 
 
 def _compute_dtype(x: torch.Tensor) -> torch.dtype:
@@ -446,9 +490,17 @@ def _interpolate(  # noqa: PLR0913 - the network, the pair, the time, the params
     b, _, h, w = image1.shape
     raft = net.flow_estimator
     raft_inputs = [(2 * ((255 * image) / 255.0) - 1.0).contiguous() for image in (image1, image2)]
-    fnet0, fnet1 = (feature.float() for feature in raft.fnet(raft_inputs))
-    f01, feats0 = _raft(raft, raft_inputs[0], (fnet0, fnet1), p.iters, make)
-    f10, feats1 = _raft(raft, raft_inputs[1], (fnet1, fnet0), p.iters, make)
+    engine = _ENGINES.get(raft) if ENGINE_ENCODERS else None
+    if engine is not None and h % 8 == 0 and w % 8 == 0 and min(h, w) >= 8 * _ENGINE_MIN_CELLS:
+        m0, m1 = (_encode(engine, x, "feature_encoder")[0] for x in raft_inputs)
+        fnet0, fnet1 = (x.permute(0, 3, 1, 2).float() for x in (m0, m1))
+        f01, feats0 = _engine_raft(engine, raft_inputs[0], (m0, m1), p.iters)
+        f10, feats1 = _engine_raft(engine, raft_inputs[1], (m1, m0), p.iters)
+        del m0, m1
+    else:
+        fnet0, fnet1 = (feature.float() for feature in raft.fnet(raft_inputs))
+        f01, feats0 = _raft(raft, raft_inputs[0], (fnet0, fnet1), p.iters, make)
+        f10, feats1 = _raft(raft, raft_inputs[1], (fnet1, fnet0), p.iters, make)
     del raft_inputs
     release(fnet0)  # MPS: return RAFT's cached volumes before the bidirectional pair is built
     corr_fn = _bidir(make)(net.amt_fproj(fnet0), net.amt_fproj(fnet1))
@@ -780,12 +832,29 @@ def _hacc_conv(conv: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
     return cudnn_hacc.conv_half_acc(x.half(), conv.w16, conv.b16, *geometry, fuse_bias=True)  # ty: ignore[invalid-argument-type]
 
 
+def _hacc_reflect_conv(conv: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
+    """`_hacc_conv` of a reflect-padded conv: the padding by slice copies into a channels-last float16 buffer.
+
+    `F.pad`'s reflection kernel is slow on channels-last tensors; the conv then runs without padding.
+    """
+    p = int(conv.padding[0])
+    x = x.half()
+    b, c, h, w = x.shape
+    o = torch.empty((b, c, h + 2 * p, w + 2 * p), dtype=x.dtype, device=x.device, memory_format=torch.channels_last)
+    o[:, :, p : p + h, p : p + w] = x
+    o[:, :, :p, p : p + w] = x[:, :, 1 : p + 1].flip(2)
+    o[:, :, h + p :, p : p + w] = x[:, :, h - p - 1 : h - 1].flip(2)
+    o[:, :, :, :p] = o[:, :, :, p + 1 : 2 * p + 1].flip(3)
+    o[:, :, :, w + p :] = o[:, :, :, w - 1 : w + p - 1].flip(3)
+    return cudnn_hacc.conv_half_acc(o, conv.w16, conv.b16, (0, 0), conv.stride, conv.dilation, fuse_bias=True)  # ty: ignore[invalid-argument-type]
+
+
 class Kernels(Portable):
     """The portable float16 pass with the correlation windows computed on the fly (`raft_flow`): no volumes.
 
     The full-size decoder's convs (most of the time) run with float16 accumulation, channels-last: `convblock` on
-    `sr_conv` with its PReLU and residual epilogues (`SR_DECODER`), the rest on `cudnn_hacc`, as the convs of RAFT's
-    encoders and the latent encoders. RAFT's update loop runs on the RAFT kernels engine (`RAFT_ENGINE`).
+    `sr_conv` with its PReLU and residual epilogues (`SR_DECODER`), the rest on `cudnn_hacc`, as the convs of the
+    latent encoders. RAFT's encoders and update loop run on the RAFT kernels engine (`RAFT_ENGINE`, `ENGINE_ENCODERS`).
     """
 
     module = Runner.module  # the lookup is a kernel launch, not an exportable operator
@@ -808,12 +877,12 @@ class Kernels(Portable):
             if (
                 isinstance(m, torch.nn.Conv2d)
                 and base_type(m) is torch.nn.Conv2d
-                and m.padding_mode == "zeros"  # the reflect-padded output convs of the latent encoders stay on cuDNN
+                and m.padding_mode in {"zeros", "reflect"}  # reflect: the latent encoders' output convs
                 and m.bias is not None
             ):
                 m.w16 = m.weight.detach().half().contiguous(memory_format=torch.channels_last)
                 m.b16 = m.bias.detach().half()
-                override(m, _hacc_conv)
+                override(m, _hacc_conv if m.padding_mode == "zeros" else _hacc_reflect_conv)
         override(self.net.amt_final_decoder, _kernels_decoder)
         if SR_DECODER:
             _bind_sr(self.net.amt_final_decoder.convblock, ctx.device)
@@ -824,9 +893,7 @@ class Kernels(Portable):
 
             raft, d = self.net.flow_estimator, ctx.device
             sd = _engine_state(raft)
-            _ENGINES[raft] = Engine(
-                sd, d, k, cutlass_conv.load(d), cudnn_hacc.load(d), ctx.params.iters, large=True, encoders=False
-            )
+            _ENGINES[raft] = Engine(sd, d, k, cutlass_conv.load(d), cudnn_hacc.load(d), ctx.params.iters, large=True)
         update = self.net.flow_estimator.update_block  # the module path of small inputs
         update.to(memory_format=torch.channels_last)  # its 2 x 20 steps at 1/8 then skip cuDNN's layout transposes
         update._nhwc = True  # noqa: SLF001 - read by `_raft` and `_update`
