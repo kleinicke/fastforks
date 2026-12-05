@@ -21,7 +21,7 @@ from fastforks.kernels import cudnn_hacc, sr_conv, sr_ops
 from fastforks.restoration._runner import Crop, Forward, Runner
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
-from fastforks.shared.up_deconv import up_deconv_weight
+from fastforks.shared.up_deconv import parity_weight, up_deconv_weight
 
 from .net import RRDBNet
 from .net.rrdbnet_arch import RRDB, ResidualDenseBlock
@@ -33,20 +33,20 @@ if TYPE_CHECKING:
     from fastforks.restoration._runner import Context
 
 
-_TAIL_TILE_BYTES = 64 * 1024**2  # upper target per high-resolution 64-channel feature map
+_TAIL_TILE_BYTES = 56 * 1024**2  # upper target per high-resolution 64-channel feature map
 
 
-_Ups = list[tuple[torch.Tensor, torch.Tensor]]  # transposed-conv weight and bias of each nearest 2x + conv
+_Ups = list[tuple[torch.Tensor, torch.Tensor]]  # parity-conv weight and bias of each nearest 2x + conv
 
 
 def _upsample(m: RRDBNet, feature: torch.Tensor, ups: _Ups | None = None) -> torch.Tensor:
     if ups is None:
         y = m.lrelu(m.conv_up1(F.interpolate(feature, scale_factor=2, mode="nearest")))
         y = m.lrelu(m.conv_up2(F.interpolate(y, scale_factor=2, mode="nearest")))
-    else:  # kernels: each nearest 2x + conv as one fp16-accumulate transposed conv, bias + LeakyReLU in place
+    else:  # kernels: each nearest 2x + conv as one fp16-accumulate 2x2 parity conv, then gather + bias + LeakyReLU
         y = feature
         for w, b in ups:
-            y = sr_ops.bias_activation(cudnn_hacc.deconv_half_acc(y, w, (1, 1), (2, 2)), b)
+            y = sr_ops.deconv_gather(cudnn_hacc.conv_half_acc(y, w, None, (1, 1), (1, 1)), b, leaky=True)
     return m.conv_last(m.lrelu(m.conv_hr(y)))
 
 
@@ -229,10 +229,11 @@ class Kernels(Portable):
         self.fused = _fusable(self.net)
         if self.fused:
             sr_conv.load(ctx.device)
-        # 4 instead of 9 multiply-adds per pixel and no upsampled maps (anime-6b 512^2: 129.7 -> 119.9 ms,
-        # error against float32 unchanged)
+        # 4 instead of 9 multiply-adds per pixel and no upsampled maps (anime-6b 512^2: 129.7 -> 119.9 ms, error against
+        # float32 unchanged); the transposed conv as its 2x2 parity conv + gather (cuDNN's 64-channel transposed convs
+        # run 1.3-1.5x slower)
         self.ups: _Ups = [
-            (up_deconv_weight(c.weight.detach()).contiguous(memory_format=torch.channels_last), c.get_parameter("bias"))
+            (parity_weight(up_deconv_weight(c.weight.detach())), c.get_parameter("bias"))
             for c in (self.net.conv_up1, self.net.conv_up2)
         ]
         for m in self.net.modules():
