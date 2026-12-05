@@ -44,11 +44,12 @@ from fastforks._core.volume_ops import warp_dot
 from fastforks.kernels import mvsplat_corr
 from fastforks.kernels.cudnn_hacc import conv_half_acc
 from fastforks.multiview._runner import Forward, Runner, f64, invert, project_harmonics
+from fastforks.multiview._swin import window_attention
 from fastforks.shared import mlx_wrap
 from fastforks.shared.group_norm import fast_group_norms
 
 from .harmonics import polynomials
-from .net.backbone.multiview_transformer import MultiViewFeatureTransformer
+from .net.backbone.multiview_transformer import MultiViewFeatureTransformer, TransformerLayer
 from .net.backbone.unimatch.backbone import CNNEncoder
 from .net.backbone.unimatch.position import PositionEmbeddingSine
 from .net.backbone.unimatch.utils import merge_splits, split_feature
@@ -481,7 +482,7 @@ def _hacc_convs(module: nn.Module) -> int:
 
 
 class Kernels(_Base):
-    """fp16: cuDNN fp16-accumulate convs and fp16-accumulate GEMMs."""
+    """fp16: cuDNN fp16-accumulate convs, fp16-accumulate GEMMs, the swin windows as one fused attention."""
 
     def __init__(self, ctx: Context) -> None:  # noqa: D107
         super().__init__(ctx)
@@ -492,6 +493,9 @@ class Kernels(_Base):
         if _hacc_convs(self.net) == 0:
             msg = "MVSplat kernels: no conv routed through cudnn_hacc"
             raise RuntimeError(msg)
+        for layer in self.net.modules():
+            if isinstance(layer, TransformerLayer):
+                override(layer, window_attention, "window_attention")
 
     def forward(
         self, images: torch.Tensor, intrinsics: torch.Tensor, cam_to_world: torch.Tensor, depth_range: torch.Tensor

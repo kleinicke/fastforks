@@ -293,6 +293,8 @@ def multi_head_split_window_attention(
 
 
 class TransformerLayer(nn.Module):
+    window_attention = staticmethod(single_head_split_window_attention)  # fastforks: kernels replacement point
+
     def __init__(
         self,
         d_model=256,
@@ -381,7 +383,7 @@ class TransformerLayer(nn.Module):
                     query = query.view(-1, l, c)  # [B*(N-1), L, C]
                     key = key.view(-1, l, c)
                     value = value.view(-1, l, c)
-                    message = single_head_split_window_attention(
+                    message = self.window_attention(
                         query,
                         key,
                         value,
@@ -394,7 +396,7 @@ class TransformerLayer(nn.Module):
                     # [B, L, C]  # add per view attn
                     message = message.view(b, -1, l, c).sum(1)
                 else:
-                    message = single_head_split_window_attention(
+                    message = self.window_attention(
                         query,
                         key,
                         value,
