@@ -9,20 +9,24 @@ from fastforks._core.upload import device_tensor
 
 _WAVE = 2048  # bias_act blocks per launch (planes x HW blocks)
 _EPILOGUES = ("none", "relu", "gelu", "residual")
-SIGNATURES = {
-    "bgr_bytes": "ppll",
-    "dw_nchw_k9": "ppppiii",
-    "warp_crops": "pppppiiii",
-    "cc_runs": "ppii",
-    "cc_merge8": "ppii",
-    "cc_flatten": "pppi",
-    "rec_lines": "ppi",
-    "det_page_f16": "plllii" + "p" * 9 + "ii" + "f" * 6,
-    "det_page_f32": "plllii" + "p" * 9 + "ii" + "f" * 6,
-    "se_fc_f16": "ppppiiiff",
-    "se_scale_f16": "ppppliliii",
-    "cat_nhwc_f16": "piiil" + "pillli" * 4,
-} | {f"bias_{e}": "ppppiii" for e in _EPILOGUES}
+SIGNATURES = (
+    {
+        "bgr_bytes": "ppll",
+        "dw_nchw_k9": "ppppiii",
+        "warp_crops": "pppppiiii",
+        "cc_runs": "ppii",
+        "cc_merge8": "ppii",
+        "cc_flatten": "pppi",
+        "rec_lines": "ppi",
+        "det_page_f16": "plllii" + "p" * 9 + "ii" + "f" * 6,
+        "det_page_f32": "plllii" + "p" * 9 + "ii" + "f" * 6,
+        "se_fc_f16": "ppppiiiff",
+        "se_scale_f16": "ppppliliii",
+        "cat_nhwc_f16": "piiil" + "pillli" * 4,
+    }
+    | {f"dw_nhwc{k}_f16": "ppppiiiiiiiil" for k in (5, 7, 9)}
+    | {f"bias_{e}": "ppppiii" for e in _EPILOGUES}
+)
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 
 
@@ -110,6 +114,31 @@ def se_scale(x: torch.Tensor, s: torch.Tensor | None, r: torch.Tensor | None = N
     y = torch.empty_like(x)
     n = x.numel() // 8
     load(x.device).launch("se_scale_f16", *linear(n), x, s, r, y, n, c, h * w, w, shift, int(nhwc))
+    return y
+
+
+def depthwise_nhwc(
+    x: torch.Tensor, w: torch.Tensor, bias: torch.Tensor | None, padding: tuple[int, int], act: int
+) -> torch.Tensor | None:
+    """A stride-1 depthwise K x K convolution (K 5, 7 or 9) of a channels-last fp16 map, weight `[K, K, C]`.
+
+    `act` 0 none / 1 relu; fp32 sums from the bias in row-major tap order (as fvm_conv's `dwconv`). None if unsupported.
+    """
+    b, c, h, wd = x.shape
+    k = w.shape[0]
+    ph, pw = padding
+    if not (
+        k in {5, 7, 9} and w.shape == (k, k, c) and c % 2 == 0 and act in {0, 1} and x.is_cuda
+        and x.dtype == w.dtype == torch.float16 and x.is_contiguous(memory_format=torch.channels_last)
+        and w.is_contiguous() and (bias is None or (bias.dtype == torch.float16 and bias.is_contiguous()))
+    ):  # fmt: skip
+        return None
+    p, q = h + 2 * ph - k + 1, wd + 2 * pw - k + 1
+    y = torch.empty(b, c, p, q, dtype=x.dtype, device=x.device, memory_format=torch.channels_last)
+    total = b * p * ((q + 7) // 8) * (c // 2)
+    load(x.device).launch(
+        f"dw_nhwc{k}_f16", *linear(total, 128), x, w, bias, y, h, wd, c // 2, p, q, ph, pw, act, total
+    )
     return y
 
 

@@ -412,3 +412,64 @@ extern "C" __global__ void cat_nhwc_f16(uint4* __restrict__ out, int H, int W, i
         out[i] = *reinterpret_cast<const uint4*>(p + ch);
     }
 }
+
+// Depthwise K x K convolution, stride 1, zero padding (ph, pw), channels-last fp16 x [B, H, W, C] (C % 2 == 0), weights
+// [K, K, C], bias [C] or null, act 0 none / 1 relu, y [B, P, Q, C]. One thread = 2 channels x 8 consecutive outputs of
+// one row: each input row segment is loaded once for the 8 outputs (fvm_conv's dwconv_tw reloads inputs and weights per
+// output pair: PP-OCRv6-medium's 9x9 at 256 x 272 x 480 1.8 ms). fp32 sums from the bias, taps in row-major order.
+template <int K>
+__device__ __forceinline__ void dw_nhwc(const __half2* __restrict__ x, const __half2* __restrict__ w,
+                                        const __half2* __restrict__ b, __half2* __restrict__ y, int H, int W, int C2,
+                                        int P, int Q, int ph, int pw, int act, int64_t total) {
+    constexpr int OW = 8, L = OW + K - 1;
+    const int qt = (Q + OW - 1) / OW;
+    for (int64_t i = int64_t(blockIdx.x) * blockDim.x + threadIdx.x; i < total; i += int64_t(blockDim.x) * gridDim.x) {
+        const int c = int(i % C2);
+        int64_t t = i / C2;
+        const int q0 = int(t % qt) * OW;
+        t /= qt;
+        const int p = int(t % P);
+        const int64_t n = t / P;
+        float2 acc[OW];
+        const float2 bias = b ? __half22float2(b[c]) : make_float2(0.f, 0.f);
+#pragma unroll
+        for (int j = 0; j < OW; ++j) acc[j] = bias;
+        for (int r = 0; r < K; ++r) {
+            const int h = p - ph + r;
+            if (h < 0 || h >= H) continue;
+            const __half2* row = x + (n * H + h) * W * C2 + c;
+            float2 v[L];
+#pragma unroll
+            for (int l = 0; l < L; ++l) {
+                const int ww = q0 - pw + l;
+                v[l] = ww >= 0 && ww < W ? __half22float2(row[int64_t(ww) * C2]) : make_float2(0.f, 0.f);
+            }
+#pragma unroll
+            for (int s = 0; s < K; ++s) {
+                const float2 g = __half22float2(w[(r * K + s) * C2 + c]);
+#pragma unroll
+                for (int j = 0; j < OW; ++j) {
+                    acc[j].x += v[j + s].x * g.x;
+                    acc[j].y += v[j + s].y * g.y;
+                }
+            }
+        }
+        __half2* out = y + ((n * P + p) * Q + q0) * C2 + c;
+#pragma unroll
+        for (int j = 0; j < OW; ++j) {
+            if (q0 + j >= Q) break;
+            const float2 a = act ? make_float2(fmaxf(acc[j].x, 0.f), fmaxf(acc[j].y, 0.f)) : acc[j];
+            out[int64_t(j) * C2] = __floats2half2_rn(a.x, a.y);
+        }
+    }
+}
+
+#define DW_NHWC(K)                                                                                                      \
+    extern "C" __global__ void __launch_bounds__(128) dw_nhwc##K##_f16(                                                 \
+        const __half2* x, const __half2* w, const __half2* b, __half2* y, int H, int W, int C2, int P, int Q, int ph,   \
+        int pw, int act, int64_t total) {                                                                               \
+        dw_nhwc<K>(x, w, b, y, H, W, C2, P, Q, ph, pw, act, total);                                                     \
+    }
+DW_NHWC(5)
+DW_NHWC(7)
+DW_NHWC(9)

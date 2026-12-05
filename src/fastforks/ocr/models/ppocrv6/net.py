@@ -173,8 +173,16 @@ def _fvm_conv(x, w, bias=None, *, strides, padding, act):
 
 @_op("fvm_depthwise")
 def _fvm_depthwise(x, w_rsc, bias=None, *, strides, padding, act):
-    """A depthwise convolution on fvm_conv (fp32 accumulation), weight `[R, S, C]`, channels-last."""
-    return conv_ops.dwconv(x, w_rsc, None if bias is None else bias.reshape(-1), strides, padding, act)
+    """A depthwise convolution (fp32 accumulation), weight `[R, S, C]`, channels-last.
+
+    Stride-1 5/7/9 kernels run on `ocr_levels` (half2 x 8 outputs per thread, bit-equal), the rest on fvm_conv.
+    """
+    bias = None if bias is None else bias.reshape(-1)
+    if list(strides) == [1, 1]:
+        y = ocr_levels.depthwise_nhwc(x, w_rsc, bias, tuple(padding), act)
+        if y is not None:
+            return y
+    return conv_ops.dwconv(x, w_rsc, bias, strides, padding, act)
 
 
 def _explicit_pads(attrs: dict[str, Any], kernel: Sequence[int], *, single: bool) -> list[int] | None:

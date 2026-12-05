@@ -108,3 +108,32 @@ Command: `TAG=2026-12-05h bash results/kgap_trt/ocr_host/ab_host.sh ppocrv6-tiny
 
 Exactness: `test_ocr_se_scale` extended (residual, residual at 1/2^k resolution vs F.interpolate nearest + add,
 torch.equal), ppocrv6 tests + ocr fuzz tests 47 passed, texts identical.
+
+## NHWC depthwise (O63)
+
+`fvm_depthwise` steps with stride 1 and a 5/7/9 kernel run on `ocr_levels.dw_nhwc{5,7,9}_f16`: one thread = 2 channels
+(half2) x 8 consecutive outputs of a row, each input row segment loaded once for the 8 outputs (fvm_conv's `dwconv_tw`
+reloads per output pair), fp32 sums from the bias in the same tap order (bit-equal); other shapes stay on fvm_conv.
+New unpublished ocr_levels id 2fb88520411c (pip CUDA 13.0). Microbench (`dw_bench.py`, GPU ms, all `torch.equal`):
+
+| shape | fvm_conv | ocr_levels |
+|---|---|---|
+| C256 272x480 k9 | 1.772 | 1.391 |
+| C256 136x240 k9 | 0.439 | 0.329 |
+| C64 272x480 k9 | 0.448 | 0.307 |
+| C96 272x480 k7 | 0.440 | 0.271 |
+| C96 136x240 k7 relu | 0.116 | 0.071 |
+| C48 37x33 k5 | 0.027 | 0.029 |
+| C24 11x9 k9 relu | 0.035 | 0.029 |
+
+Command: `TAG=2026-12-05i bash results/kgap_trt/ocr_host/ab_host.sh ppocrv6-tiny@1 ppocrv6-small@1 ppocrv6-medium@1`
+(before = `git archive 43b9b12c2 src`, after = working tree; raw `../ocr_host/ab_2026-12-05i.jsonl`)
+
+| model | full before | full after | det before | det after | rec before | rec after | peak before/after | texts |
+|---|---|---|---|---|---|---|---|---|
+| ppocrv6-tiny | 23.26 | 23.20 | 3.81 | 3.74 | 7.12 | 7.10 | 94 / 94 | identical |
+| ppocrv6-small | 41.42 | 41.20 | 5.46 | 5.21 | 22.43 | 22.44 | 181 / 181 | identical |
+| ppocrv6-medium | 82.63 | 82.14 | 17.16 | 16.40 | 53.80 | 53.83 | 286 / 286 | identical |
+
+Exactness: `test_ocr_depthwise_nhwc` (torch.equal vs fvm_conv `dwconv`, K 5/7/9, relu, no bias, padding 0 / K//2,
+odd sizes; plus F.conv2d fp32 tolerance and the unsupported-C fallback), ppocrv6 tests + ocr fuzz tests 50 passed.
