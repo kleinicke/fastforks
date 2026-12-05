@@ -13,6 +13,7 @@ _WAVE = 2048  # bias_act blocks per launch (planes x HW blocks)
 _EPILOGUES = ("none", "relu", "gelu", "residual")
 _DW_ROWS = {5: 3, 7: 2, 9: 2}  # dw_nhwc{K}_f16: output rows per thread (levels.cu DW_NHWC)
 _SMALL_W = 4096  # conv_small_f16's shared-memory weight (floats)
+_SMALL_VECS = {(3, 3, 3): (32, 24, 16, 8), (2, 2, 12): (24, 8), (2, 2, 24): (12, 8)}  # (R, S, Ci): channels / thread
 SIGNATURES = (
     {
         "bgr_bytes": "ppll",
@@ -27,7 +28,7 @@ SIGNATURES = (
         "se_fc_f16": "ppppiiiff",
         "se_scale_f16": "ppppliliii",
         "cat_nhwc_f16": "piiiil" + "pillli" * 4,
-        "conv_small_f16": "pppp" + "i" * 14,
+        "conv_small_f16": "pppp" + "i" * 15,
         "db_head_f16": "pppppp" + "i" * 4,
     }
     | {f"dw_nhwc{k}_f16": "ppppiiiiiiiil" for k in (5, 7, 9)}
@@ -175,11 +176,12 @@ def conv_small(  # noqa: PLR0913 - the conv's operands and geometry
         return None
     p, q = out
     y = torch.empty(b, co, p, q, dtype=x.dtype, device=x.device, memory_format=torch.channels_last)
-    total = b * p * q * (co // 4)
+    vec = next((v for v in _SMALL_VECS.get((r, s, ci), ()) if co % v == 0), 4)
+    total = b * p * q * (co // vec)
     blocks = (total + 255) // 256
     grid = (-(-blocks // -(-blocks // 2048)), 1, 1)  # <= 2048 blocks (each stages the weight), equal work per thread
     load(x.device).launch(
-        "conv_small_f16", grid, (256, 1, 1), x, wt, bias, y, h, wd, ci, co, r, s, *stride, *pad, p, q, act, total
+        "conv_small_f16", grid, (256, 1, 1), x, wt, bias, y, h, wd, ci, co, r, s, *stride, *pad, p, q, act, total, vec
     )
     return y
 

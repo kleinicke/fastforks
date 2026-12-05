@@ -187,7 +187,9 @@ def test_ocr_depthwise_nhwc(dev, seed):
 def test_ocr_conv_small(dev, seed):
     """The few-channel direct conv matches an fp32 conv (stride 1/2, zero pads before, the far side by bounds, act)."""
     r, g = _rng(seed, "conv_small"), _gen(seed)
-    ci, co, k = r.choice(((3, 24, 3), (3, 64, 3), (24, 12, 2), (12, 24, 2), (5, 8, 1)))
+    ci, co, k = r.choice(
+        ((3, 24, 3), (3, 64, 3), (3, 48, 3), (3, 16, 3), (3, 8, 3), (24, 12, 2), (12, 24, 2), (5, 8, 1))
+    )
     st, pad, act = r.choice((1, 2)), r.randint(0, k - 1), r.choice((0, 1, 5))
     n, hgt, wid = r.choice((1, 2)), r.randint(k, 41), r.randint(k, 57)
     p, q = (hgt + pad - k) // st + 1 + r.randint(0, 1), (wid + pad - k) // st + 1 + r.randint(0, 1)  # far pad 0 or more

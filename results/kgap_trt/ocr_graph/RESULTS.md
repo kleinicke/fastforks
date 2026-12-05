@@ -313,3 +313,36 @@ Command: `TAG=2026-12-05q bash results/kgap_trt/ocr_host/ab_host.sh ppocrv6-tiny
 
 Exactness: `test_stem_concat_conv_writes_in_place` (torch.equal with the copy), `test_ocr_cat_nhwc` with extra
 channels; ppocrv5/v6 + ocr fuzz tests 99 passed. GPU RTX 5060 Ti, 2026-12-05.
+
+## conv_small: up to 32 output channels per thread (O71)
+
+`conv_small_f16` ran one thread per pixel x 4 output channels, so the 3 -> 64 stem reloaded each input pixel in 16
+threads. Now the unrolled stems take `vec` channels per thread (3x3x3: 32 / 24 / 16 / 8, 2x2x12: 24 / 8, 2x2x24:
+12 / 8, the largest that divides Co; others 4), channel groups interleaved (group g + j * Co / vec) so a warp's
+shared-memory weight reads and 8-byte stores stay contiguous (a contiguous block per thread was slower: 64 ch 0.64 ms,
+bank conflicts). Same fp32 sum order per channel: bit-equal (`cs_bench.py cmp`, all 7 shapes). New unpublished
+ocr_levels id 105dd2b07a4b.
+
+`cs_bench.py` (GPU ms, median of 3 x 20):
+
+| shape | vec 4 (before) | after (vec) |
+|---|---|---|
+| 1x3x1088x1920 -> 64 s2 (v6-medium det) | 0.463 | 0.303 (32) |
+| 1x3x1088x1920 -> 24 s2 (v6-small det) | 0.185 | 0.114 (24) |
+| 1x3x1088x1920 -> 16 s2 (v6-tiny det) | 0.118 | 0.073 (16) |
+| 1x24x544x960 -> 12 2x2 (v6-small det) | 0.243 | 0.157 (12) |
+| 1x12x544x960 -> 24 2x2 (v6-small det) | 0.244 | 0.147 (24) |
+| 6x3x48x960 -> 48 s2 (v6-small rec) | 0.057 | 0.031 (24) |
+| 6x3x48x960 -> 24 s2 gelu (v6-tiny rec) | 0.033 | 0.022 (24) |
+
+Command: `TAG=2026-12-05r bash results/kgap_trt/ocr_host/ab_host.sh ppocrv6-tiny@1 ppocrv6-small@1 ppocrv6-medium@1`
+(before = commit b25bbc07c; raw `../ocr_host/ab_2026-12-05r.jsonl`)
+
+| model | full before | full after | det before | det after | rec before | rec after | peak before/after | texts |
+|---|---|---|---|---|---|---|---|---|
+| ppocrv6-tiny | 22.98 | 22.88 | 3.48 | 3.49 | 7.05 | 7.00 | 96 / 96 | identical |
+| ppocrv6-small | 39.84 | 39.41 | 4.45 | 4.22 | 21.80 | 21.62 | 181 / 181 | identical |
+| ppocrv6-medium | 77.51 | 77.20 | 12.93 | 12.76 | 53.10 | 52.69 | 254 / 254 | identical |
+
+Exactness: `test_ocr_conv_small` (now also Co 48 / 16 / 8) 40 seeds passed; ppocrv5/v6 + ocr fuzz tests 99 passed.
+GPU RTX 5060 Ti, 2026-12-05.
