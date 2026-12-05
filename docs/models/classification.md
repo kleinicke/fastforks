@@ -38,7 +38,7 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`convnextv2_base`](#convnextv2) | no | 2.96, 3.6x | 238, 0.57x |
 | [`davit_base`](#davit) | yes | 2.09, 6.4x | 244, 0.59x |
 | [`davit_small`](#davit) | yes | 1.88, 6.9x | 168, 0.64x |
-| [`davit_tiny`](#davit) | yes | 1.17, 5.9x | 134, 0.77x |
+| [`davit_tiny`](#davit) | yes | 1.26, 5.5x | 172, 0.99x |
 | [`deit_base_patch16_224`](#deit) | yes | 1.66, 3.3x | 248, 0.64x |
 | [`densenet121`](#densenet) | yes | 1.29, 8.3x | 92, 1.0x |
 | [`dinov2_vitl14_lc`](#dinov2_linear_cls) | yes | 4.95, 2.2x | 672, 0.55x |
@@ -46,10 +46,10 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`efficientformer_l1`](#efficientformer) | yes | 0.704, 6.9x | 126, 1.3x |
 | [`efficientformer_l3`](#efficientformer) | yes | 1.21, 6.9x | 218, 1.3x |
 | [`efficientformer_l7`](#efficientformer) | yes | 2.04, 6.0x | 346, 0.92x |
-| [`efficientformerv2_l`](#efficientformerv2) | yes | 3.05, 6.5x | 188, 1.1x |
-| [`efficientformerv2_s0`](#efficientformerv2) | yes | 1.20, 6.8x | 66, 1.1x |
+| [`efficientformerv2_l`](#efficientformerv2) | yes | 1.91, 10.4x | 178, 1.1x |
+| [`efficientformerv2_s0`](#efficientformerv2) | yes | 0.865, 9.4x | 70, 1.1x |
 | [`efficientformerv2_s1`](#efficientformerv2) | yes | 1.39, 7.3x | 88, 1.2x |
-| [`efficientformerv2_s2`](#efficientformerv2) | yes | 2.17, 7.0x | 104, 0.9x |
+| [`efficientformerv2_s2`](#efficientformerv2) | yes | 1.38, 11.0x | 90, 0.78x |
 | [`efficientnet_b0`](#efficientnet) | yes | 0.769, 7.3x | 118, 1.5x |
 | [`efficientnet_b4`](#efficientnet) | yes | 2.02, 5.5x | 118, 0.68x |
 | [`efficientnet_v2_s`](#efficientnetv2) | yes | 1.91, 6.4x | 128, 0.81x |
@@ -477,7 +477,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `davit_tiny.msft_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 6.93<br>9.88<br>6.33<br>1.17<br>3.10<br>1.03 | 158 / 174<br>196 / 204<br>96 / 116<br>93 / 134<br>125 / 136<br>159 / 166 |
+| `davit_tiny.msft_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 6.93<br>9.88<br>6.33<br>1.26<br>3.10<br>1.03 | 158 / 174<br>196 / 204<br>96 / 116<br>97 / 172<br>125 / 136<br>159 / 166 |
 | `davit_small.msft_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 13.0<br>18.8<br>12.8<br>1.88<br>5.54<br>1.92 | 239 / 262<br>319 / 324<br>136 / 150<br>134 / 168<br>166 / 190<br>234 / 254 |
 | `davit_base.msft_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 13.4<br>20.0<br>11.7<br>2.09<br>5.48<br>2.28 | 390 / 416<br>537 / 548<br>212 / 224<br>209 / 244<br>242 / 262<br>403 / 422 |
 
@@ -497,7 +497,6 @@ Commercial use: yes.
 - `davit_small.msft_in1k` 224x224, first call: portable + torch.compile 22 s (cold Inductor cache), TensorRT fp16 66 s (ONNX + engine).
 - `davit_base.msft_in1k` 224x224, first call: portable + torch.compile 22 s (cold Inductor cache), TensorRT fp16 71 s (ONNX + engine).
 - `davit_tiny.msft_in1k` original 224x224: torch.autocast(float16) around the call
-- `davit_tiny.msft_in1k` kernels 224x224: Existing CUDA kernel mode on one fixed input with five warm calls.
 - `davit_small.msft_in1k` original 224x224: torch.autocast(float16) around the call
 - `davit_small.msft_in1k` kernels 224x224: Existing CUDA kernel mode on one fixed input with five warm calls.
 - `davit_base.msft_in1k` original 224x224: torch.autocast(float16) around the call
@@ -798,10 +797,10 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `efficientformerv2_s0.snap_dist_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 8.16<br>11.8<br>7.62<br>1.20<br>3.34<br>0.550 | 55 / 62<br>55 / 64<br>44 / 64<br>44 / 66<br>76 / 104<br>78 / 100 |
+| `efficientformerv2_s0.snap_dist_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 8.16<br>11.8<br>7.62<br>0.865<br>3.27<br>0.545 | 55 / 62<br>55 / 64<br>44 / 64<br>44 / 70<br>77 / 100<br>unknown |
 | `efficientformerv2_s1.snap_dist_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 10.1<br>14.9<br>8.91<br>1.39<br>3.91<br>0.632 | 65 / 72<br>70 / 80<br>50 / 88<br>50 / 88<br>82 / 108<br>86 / 126 |
-| `efficientformerv2_s2.snap_dist_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 15.2<br>21.8<br>13.9<br>2.17<br>5.55<br>0.919 | 91 / 116<br>108 / 116<br>64 / 104<br>64 / 104<br>96 / 124<br>100 / 142 |
-| `efficientformerv2_l.snap_dist_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 19.9<br>29.0<br>17.1<br>3.05<br>7.32<br>1.20 | 145 / 168<br>186 / 198<br>93 / 144<br>94 / 188<br>125 / 184<br>161 / 214 |
+| `efficientformerv2_s2.snap_dist_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 15.2<br>21.8<br>13.9<br>1.38<br>5.67<br>0.924 | 91 / 116<br>108 / 116<br>64 / 104<br>66 / 90<br>98 / 120<br>unknown |
+| `efficientformerv2_l.snap_dist_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 19.9<br>29.0<br>17.1<br>1.91<br>7.43<br>1.21 | 145 / 168<br>186 / 198<br>93 / 144<br>100 / 178<br>132 / 206<br>unknown |
 
 <details><summary>Details</summary>
 
@@ -815,18 +814,12 @@ Commercial use: yes.
 - Outputs: logits; label_set: `imagenet-1k`
 - Input size: fixed 224x224: the input is resized (short side 235) and centre-cropped to it
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `efficientformerv2_s0.snap_dist_in1k` 224x224 (0.0 GiB peak allocated, 0.1 reserved); `efficientformerv2_s1.snap_dist_in1k` 224x224 (0.0 GiB peak allocated, 0.1 reserved); `efficientformerv2_s2.snap_dist_in1k` 224x224 (0.1 GiB peak allocated, 0.1 reserved); `efficientformerv2_l.snap_dist_in1k` 224x224 (0.1 GiB peak allocated, 0.1 reserved)
-- `efficientformerv2_s0.snap_dist_in1k` 224x224, first call: portable + torch.compile 11 s (cold Inductor cache), TensorRT fp16 36 s (ONNX + engine).
 - `efficientformerv2_s1.snap_dist_in1k` 224x224, first call: portable + torch.compile 13 s (cold Inductor cache), TensorRT fp16 41 s (ONNX + engine).
-- `efficientformerv2_s2.snap_dist_in1k` 224x224, first call: portable + torch.compile 16 s (cold Inductor cache), TensorRT fp16 39 s (ONNX + engine).
-- `efficientformerv2_l.snap_dist_in1k` 224x224, first call: portable + torch.compile 21 s (cold Inductor cache), TensorRT fp16 45 s (ONNX + engine).
 - `efficientformerv2_s0.snap_dist_in1k` original 224x224: torch.autocast(float16) around the call
-- `efficientformerv2_s0.snap_dist_in1k` kernels 224x224: Existing CUDA kernel mode on one fixed input with five warm calls.
 - `efficientformerv2_s1.snap_dist_in1k` original 224x224: torch.autocast(float16) around the call
 - `efficientformerv2_s1.snap_dist_in1k` kernels 224x224: Existing CUDA kernel mode on one fixed input with five warm calls.
 - `efficientformerv2_s2.snap_dist_in1k` original 224x224: torch.autocast(float16) around the call
-- `efficientformerv2_s2.snap_dist_in1k` kernels 224x224: Existing CUDA kernel mode on one fixed input with five warm calls.
 - `efficientformerv2_l.snap_dist_in1k` original 224x224: torch.autocast(float16) around the call
-- `efficientformerv2_l.snap_dist_in1k` kernels 224x224: Existing CUDA kernel mode on one fixed input with five warm calls.
 - `efficientformerv2_s0.snap_dist_in1k` load / first call: original 0.17 s / 1.757 s, portable 1.88 s / 0.502 s, kernels 2.03 s / 0.084 s
 - `efficientformerv2_s1.snap_dist_in1k` load / first call: original 0.19 s / 0.586 s, portable 1.96 s / 0.433 s, kernels 2.14 s / 0.085 s
 - `efficientformerv2_s2.snap_dist_in1k` load / first call: original 0.24 s / 0.861 s, portable 2.68 s / 0.438 s, kernels 2.53 s / 0.087 s

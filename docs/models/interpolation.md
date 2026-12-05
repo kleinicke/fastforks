@@ -116,7 +116,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/dajes/frame-interpolation-pytorch/blob/33bf477ea2c65a2ed1b5f2280ee1f02be06910e8/LICENSE ; https://github.com/dajes/frame-interpolation-pytorch/releases/tag/v1.0.2 ; https://github.com/google-research/frame-interpolation/blob/69f8708f08e62c2edf46a27616a4bfcf083e2076/README.md
 - Training data: Vimeo-90K (septuplets / triplets for frame interpolation) (google-research/frame-interpolation README "Datasets": Vimeo-90K triplets are the training set (film_net-Style.gin).)
 - Options: `cuda_graphs` = True (speed only)
-- Kernel libraries: `cudnn_hacc`, `ema_warp`
+- Kernel libraries: `cudnn_hacc`, `ema_warp`, `sr_conv`
 - Variants: `film`
 - Outputs: frame
 - Input size: any H x W >= 64, padded to a multiple of 64
@@ -170,7 +170,7 @@ Commercial use: **no** (code: LicenseRef-noncommercial (noncommercial); weights:
 - Licence evidence: https://github.com/GSeanCDAT/GIMM-VFI/blob/dbc56449994a3c2e045d46fd46bed570239913f8/LICENSE ; https://github.com/GSeanCDAT/GIMM-VFI/blob/dbc56449994a3c2e045d46fd46bed570239913f8/README.md (weights: https://huggingface.co/GSean/GIMM-VFI)
 - Training data: Vimeo-90K (septuplets / triplets for frame interpolation) (configs/gimmvfi/gimmvfi_r_arb.yaml: Vimeo-90K septuplets with arbitrary-time targets; the RAFT flow estimator starts from the raft-things checkpoint (FlyingChairs + FlyingThings3D).)
 - Options: `cuda_graphs` = True (speed only)
-- Kernel libraries: `raft_flow`, `cudnn_hacc`, `ema_warp`, `gimm_splat`
+- Kernel libraries: `raft_flow`, `cudnn_hacc`, `cutlass_conv`, `ema_warp`, `gimm_splat`, `sr_conv`, `sr_ops`
 - Variants: `gimm-vfi-r`, `gimm-vfi-r-p`
 - Public TensorRT export is unavailable for `gimm-vfi-r` (the full FP32 engine diverges on pixels; the fixed RAFT encoder stage also loses 0.094 dB PSNR on one of 172 DAVIS triplets. TensorRT 11.4 parses the scatter-add splat and builds at 512 x 960, but at 1080 x 1920 the Myelin autotuner asks for a 21.3 GB buffer (Error 9, User allocator error allocating 21309161472-byte buffer) and no implementation is found for the ForeignNode; optimization levels 1 and 3, workspaces of 1 to 4 GiB and no aux streams did not change it).
 - Outputs: frame
@@ -207,8 +207,8 @@ CPU, float32: max |diff| <= 5e-05 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `gimm-vfi-r` | 6e-05 / 0.00046 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `ema_warp@4974d6834555:sm_120`, `gimm_splat@f7d0093919e2:sm_120`, `raft_flow@65ccfc926459:sm_120` |
-| `gimm-vfi-r-p` | 5e-05 / 0.00029 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `ema_warp@4974d6834555:sm_120`, `gimm_splat@f7d0093919e2:sm_120`, `raft_flow@65ccfc926459:sm_120` |
+| `gimm-vfi-r` | 7e-05 / 0.00049 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `ema_warp@4974d6834555:sm_120`, `gimm_splat@f7d0093919e2:sm_120`, `raft_flow@65ccfc926459:sm_120`, `sr_conv@131811dfa1c4:sm_120`, `sr_ops@bdc1ebcdeb83:sm_120` |
+| `gimm-vfi-r-p` | 6e-05 / 0.00034 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `ema_warp@4974d6834555:sm_120`, `gimm_splat@f7d0093919e2:sm_120`, `raft_flow@65ccfc926459:sm_120`, `sr_conv@131811dfa1c4:sm_120`, `sr_ops@bdc1ebcdeb83:sm_120` |
 
 ### Limitations
 

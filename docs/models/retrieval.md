@@ -12,7 +12,7 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 
 | model | commercial | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
 |---|---|---|---|
-| [`boq-dinov2`](#boq) | yes | 2.84, 2.6x | 256, 1.0x |
+| [`boq-dinov2`](#boq) | yes | 2.94, 2.5x | 266, 1.0x |
 | [`clip-b16-openai-text`](#image_text) | yes | 3.53, 1.4x | 350, 0.92x |
 | [`clip-b32-openai-text`](#image_text) | yes | 3.49, 1.8x | 350, 0.88x |
 | [`clip-l14-openai-text`](#image_text) | yes | 6.84, 1.3x | 886, 0.95x |
@@ -34,7 +34,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `boq-dinov2` | synthetic (480x640) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.44<br>5.73<br>2.84<br>3.89<br>2.73 | 231 / 256<br>231 / 254<br>227 / 256<br>269 / 274<br>426 / 434 |
+| `boq-dinov2` | synthetic (480x640) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.44<br>5.73<br>2.94<br>3.89<br>2.73 | 231 / 256<br>231 / 254<br>233 / 266<br>269 / 274<br>426 / 434 |
 
 ### Weight streaming
 

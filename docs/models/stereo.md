@@ -1658,7 +1658,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `rt-monster-plusplus-mix-all` | 0.00068 / 0.00237 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `fastbb@7d058322634d:sm_120`, `igev@9e0975f1e04d:sm_120`, `monster_gwc@24a1ada15c90:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
+| `rt-monster-plusplus-mix-all` | 0.00067 / 0.00243 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `fastbb@7d058322634d:sm_120`, `igev@9e0975f1e04d:sm_120`, `monster_gwc@ae91cf593883:sm_120`, `stereo_ops@899b54f4a755:sm_120` |
 
 ### Limitations
 

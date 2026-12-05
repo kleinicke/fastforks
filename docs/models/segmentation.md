@@ -106,11 +106,11 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `fcn-r101-d8-ade20k` | synthetic (1024x2048) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 94.2<br>47.0<br>40.7<br>16.5<br>35.6<br>27.4 | 1799 / 2074<br>1925 / 2102<br>414 / 472<br>288 / 374<br>414 / 472<br>1656 / 1734 |
+| `fcn-r101-d8-ade20k` | synthetic (1024x2048) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 94.2<br>47.0<br>40.7<br>16.5<br>35.6<br>27.4 | 1799 / 2074<br>1925 / 2102<br>414 / 472<br>288 / 374<br>414 / 472<br>1656 / 1714 |
 | `pspnet-r101-d8-ade20k` | synthetic (1024x2048) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 92.5<br>47.2<br>48.7<br>24.9<br>41.3<br>29.8 | 1797 / 2074<br>1922 / 2222<br>414 / 472<br>335 / 394<br>414 / 472<br>1859 / 1898 |
-| `deeplabv3-r101-d8-ade20k` | synthetic (1024x2048) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 108<br>54.8<br>48.0<br>20.5<br>42.1<br>30.6 | 1870 / 2134<br>2031 / 2162<br>450 / 492<br>356 / 414<br>450 / 512<br>1764 / 1826 |
+| `deeplabv3-r101-d8-ade20k` | synthetic (1024x2048) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 108<br>54.8<br>48.0<br>20.5<br>42.1<br>30.6 | 1870 / 2134<br>2031 / 2162<br>450 / 492<br>356 / 414<br>450 / 512<br>1764 / 1806 |
 | `deeplabv3plus-r101-d8-ade20k` | synthetic (1024x2048) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 104<br>53.4<br>47.1<br>17.9<br>44.6<br>30.9 | 1776 / 2036<br>1891 / 2024<br>410 / 452<br>355 / 436<br>410 / 432<br>1683 / 1732 |
-| `hrnet-w48-fcn-ade20k` | synthetic (1024x2048) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 48.1<br>54.8<br>27.3<br>11.2<br>23.9<br>20.9 | 1789 / 1870<br>1915 / 2010<br>421 / 470<br>265 / 344<br>421 / 448<br>1662 / 1712 |
+| `hrnet-w48-fcn-ade20k` | synthetic (1024x2048) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 48.1<br>54.8<br>27.3<br>11.2<br>23.9<br>20.9 | 1789 / 1870<br>1915 / 2010<br>421 / 470<br>265 / 344<br>421 / 448<br>1662 / 1692 |
 
 <details><summary>Details</summary>
 
@@ -125,7 +125,7 @@ Commercial use: yes.
 - Input size: any H x W >= 1, resized or padded inside the model
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `fcn-r101-d8-ade20k` 3000x4000 (7.2 GiB peak allocated, 7.5 reserved); `pspnet-r101-d8-ade20k` 3000x4000 (7.2 GiB peak allocated, 7.5 reserved); `deeplabv3-r101-d8-ade20k` 3000x4000 (7.3 GiB peak allocated, 7.5 reserved); `deeplabv3plus-r101-d8-ade20k` 3000x4000 (7.2 GiB peak allocated, 7.5 reserved); `hrnet-w48-fcn-ade20k` 3000x4000 (7.2 GiB peak allocated, 7.5 reserved)
 - `fcn-r101-d8-ade20k` 1024x2048, first call: portable + torch.compile 9 s (cold Inductor cache), TensorRT fp16 22 s (ONNX + engine).
-- `pspnet-r101-d8-ade20k` 1024x2048, first call: portable + torch.compile 11 s (cold Inductor cache), TensorRT fp16 44 s (ONNX + engine).
+- `pspnet-r101-d8-ade20k` 1024x2048, first call: portable + torch.compile 11 s (cold Inductor cache), TensorRT fp16 46 s (ONNX + engine).
 - `deeplabv3-r101-d8-ade20k` 1024x2048, first call: portable + torch.compile 10 s (cold Inductor cache), TensorRT fp16 26 s (ONNX + engine).
 - `deeplabv3plus-r101-d8-ade20k` 1024x2048, first call: portable + torch.compile 11 s (cold Inductor cache), TensorRT fp16 23 s (ONNX + engine).
 - `hrnet-w48-fcn-ade20k` 1024x2048, first call: portable + torch.compile 36 s (cold Inductor cache), TensorRT fp16 30 s (ONNX + engine).
@@ -537,7 +537,7 @@ Commercial use: `segformer-b0-ade20k`, `segformer-b5-ade20k`, `segformer-b2-clot
 | `segformer-b0-ade20k` (resize 2048x512) | synthetic (1024x2048) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 17.2<br>17.4<br>11.4<br>3.49<br>9.27<br>5.51 | 1583 / 1638<br>1590 / 1766<br>339 / 376<br>105 / 178<br>336 / 356<br>1480 / 1522 |
 | `segformer-b5-ade20k` (resize 2048x640) | synthetic (1024x2048) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 132<br>72.0<br>38.9<br>25.4<br>31.4<br>22.8 | 2529 / 2538<br>2531 / 2620<br>444 / 490<br>294 / 432<br>543 / 630<br>2069 / 2110 |
 | `segformer-b2-clothes` (resize 512x512) | synthetic (1024x2048) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 20.0<br>14.7<br>8.81<br>3.85<br>4.85<br>3.33 (full-resolution logits engine) | 854 / 940<br>451 / 480<br>205 / 270<br>156 / 214<br>204 / 228<br>459 / 508 |
-| `segformer-b2-clothes` (resize 512x512) | synthetic (512x512) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 18.9<br>14.1<br>8.13<br>3.61<br>4.38<br>2.68 | 829 / 902<br>425 / 488<br>156 / 168<br>133 / 170<br>182 / 228<br>312 / 328 |
+| `segformer-b2-clothes` (resize 512x512) | synthetic (512x512) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 18.9<br>14.1<br>8.13<br>6.39<br>4.38<br>2.68 | 829 / 902<br>425 / 488<br>156 / 168<br>126 / 164<br>182 / 228<br>312 / 328 |
 | `segformer-b5-face-parsing` (resize 512x512) | synthetic (1024x2048) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 39.9<br>37.0<br>23.4<br>9.53<br>13.3<br>7.03 (full-resolution logits engine) | 1072 / 1178<br>561 / 590<br>332 / 398<br>279 / 338<br>331 / 352<br>722 / 766 |
 | `segformer-b5-face-parsing` (resize 512x512) | synthetic (512x512) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 38.8<br>34.2<br>21.9<br>9.21<br>14.1<br>6.33 | 1163 / 1284<br>647 / 758<br>278 / 292<br>257 / 294<br>305 / 352<br>538 / 552 |
 
@@ -551,7 +551,7 @@ Commercial use: `segformer-b0-ade20k`, `segformer-b5-ade20k`, `segformer-b2-clot
 - Training data: ImageNet-1k (ILSVRC 2012 classification), ADE20K (SceneParsing, 150 classes)
   - `segformer-b2-clothes`: ImageNet-1k (ILSVRC 2012 classification), ATR human parsing dataset (18 clothes / body-part classes; SegFormer-B2 clothes: Hugging Face mirror mattmdjaga/human_parsing_dataset)
   - `segformer-b5-face-parsing`: ImageNet-1k (ILSVRC 2012 classification), CelebAMask-HQ (30 000 CelebA-HQ faces, 19 face-part masks)
-- Kernel libraries: `cudnn_hacc`, `fvm_conv`, `fvm_extra`, `fvm_mb`, `fvm_r3`, `seg_up`
+- Kernel libraries: `cudnn_hacc`, `fvm_conv`, `fvm_extra`, `fvm_mb`, `fvm_r3`, `seg_up`, `window_norm`
 - Variants: `segformer-b0-ade20k`, `segformer-b5-ade20k`, `segformer-b2-clothes`, `segformer-b5-face-parsing`
 - Outputs: logits; label_set: `ade20k-150`
 - Input size: any H x W >= 1, resized or padded inside the model

@@ -122,7 +122,7 @@ Commercial use: **no** (code: LicenseRef-noncommercial (noncommercial); weights:
 - Licence evidence: https://github.com/sczhou/CodeFormer/blob/b33cc7d639d6545bfcccc7e0bc6ae51f24e79c2b/LICENSE ; https://github.com/sczhou/CodeFormer/blob/b33cc7d639d6545bfcccc7e0bc6ae51f24e79c2b/README.md (weights: https://github.com/sczhou/CodeFormer/releases/tag/v0.1.0)
 - Training data: Flickr-Faces-HQ (FFHQ, 70k face images) (Paper Sec. 4.1: FFHQ (70 000 faces, resized to 512 x 512) with synthetic degradations (blur, downsampling, noise, JPEG).)
 - Options: `fidelity` = 0.5 (0.0 to 1.0; also `fidelity_weight`), `cuda_graphs` = True (speed only)
-- Kernel libraries: `igev`, `cutlass_conv`, `cudnn_hacc`, `group_silu`
+- Kernel libraries: `igev`, `cutlass_conv`, `cudnn_hacc`, `group_silu`, `fvm_conv`, `sr_ops`
 - Variants: `codeformer`
 - Outputs: image
 - Input size: any H x W >= 512, padded to a multiple of 32
@@ -148,7 +148,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `codeformer` | 0.00198 / 0.02295 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `group_silu@235de3003a5f:sm_120`, `igev@9e0975f1e04d:sm_120` |
+| `codeformer` | 0.00182 / 0.02264 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `fvm_conv@f1d064e539e1:sm_120`, `group_silu@235de3003a5f:sm_120`, `igev@9e0975f1e04d:sm_120`, `sr_ops@bdc1ebcdeb83:sm_120` |
 
 ### Limitations
 
@@ -299,7 +299,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/TencentARC/GFPGAN/blob/7552a7791caad982045a7bbe5634bbf1cd5c8679/LICENSE ; https://github.com/TencentARC/GFPGAN/blob/7552a7791caad982045a7bbe5634bbf1cd5c8679/README.md (weights: https://github.com/TencentARC/GFPGAN/releases/tag/v1.3.0)
 - Training data: Flickr-Faces-HQ (FFHQ, 70k face images) (Paper Sec. 4.1: FFHQ (70 000 faces, resized to 512 x 512) with synthetic degradations (blur, downsampling, noise, JPEG); the StyleGAN2 prior is also trained on FFHQ.)
 - Options: `cuda_graphs` = True (speed only)
-- Kernel libraries: `cudnn_hacc`, `style_weights`
+- Kernel libraries: `cudnn_hacc`, `seg_up`, `style_weights`
 - Variants: `gfpgan-v1.4`
 - Outputs: image
 - Input size: any H x W >= 512, padded to a multiple of 32
@@ -325,7 +325,7 @@ CPU, float32: max |diff| <= 6.3e-06 vs the original. GPU, float16 (the default),
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `gfpgan-v1.4` | 0.00034 / 0.00144 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `style_weights@bfae2c2ef906:sm_120` |
+| `gfpgan-v1.4` | 0.00034 / 0.00139 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `seg_up@3e44e71200cd:sm_120`, `style_weights@bfae2c2ef906:sm_120` |
 
 ### Limitations
 
@@ -572,9 +572,9 @@ CPU, float32: max |diff| <= 1e-05 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `realesrgan-x4plus` | 0.0012 / 0.00752 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `sr_conv@131811dfa1c4:sm_120`, `sr_ops@bdc1ebcdeb83:sm_120` |
-| `realesrgan-x2plus` | 0.00293 / 0.01326 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `sr_conv@131811dfa1c4:sm_120`, `sr_ops@bdc1ebcdeb83:sm_120` |
-| `realesrgan-x4plus-anime-6b` | 0.00109 / 0.00871 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `sr_conv@131811dfa1c4:sm_120`, `sr_ops@bdc1ebcdeb83:sm_120` |
+| `realesrgan-x4plus` | 0.0012 / 0.00754 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `sr_conv@131811dfa1c4:sm_120`, `sr_ops@bdc1ebcdeb83:sm_120` |
+| `realesrgan-x2plus` | 0.00293 / 0.01327 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `sr_conv@131811dfa1c4:sm_120`, `sr_ops@bdc1ebcdeb83:sm_120` |
+| `realesrgan-x4plus-anime-6b` | 0.00109 / 0.00874 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `sr_conv@131811dfa1c4:sm_120`, `sr_ops@bdc1ebcdeb83:sm_120` |
 
 </details>
 

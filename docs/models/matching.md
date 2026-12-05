@@ -25,7 +25,7 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`loma-g`](#loma) | yes | 305, 1.4x | 1930, 0.47x |
 | [`loma-l`](#loma) | yes | 270, 1.5x | 1732, 0.48x |
 | [`loma-r`](#loma) | yes | 260, 1.5x | 1676, 0.48x |
-| [`romav1`](#romav1) | yes | 218, 1.8x | 1738, 0.42x |
+| [`romav1`](#romav1) | yes | 201, 1.9x | 1738, 0.42x |
 | [`romav2`](#romav2) | yes | 350, 2.1x | 2460, 0.24x |
 | [`xfeat`](#xfeat) | yes | 6.59, 1.3x | 152, 0.87x |
 | [`xfeat-lighterglue`](#xfeat) | yes | 20.0, 1.2x | 478, 1.0x |
@@ -253,7 +253,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/zju3dv/LoFTR/blob/df7ca80f917334b94cfbe32cc2901e09a80e70a8/LICENSE ; https://huggingface.co/kornia/loftr/tree/0fb3b456cf176746709c38fa9cf80695a1c82dac
 - Training data: MegaDepth (Internet photo collections with SfM / MVS depth) (loftr-outdoor: MegaDepth. loftr-indoor: ScanNet (ScanNet terms of use: non-commercial research), README training section.)
 - Options: `long_side` = 840 (>= 0)
-- Kernel libraries: `dual_softmax`, `igev`, `cutlass_conv`, `cudnn_hacc`
+- Kernel libraries: `dual_softmax`, `igev`, `cutlass_conv`, `cudnn_hacc`, `fvm_conv`, `sr_norm`
 - Variants: `loftr-outdoor`, `loftr-indoor`
 - Public ONNX / TensorRT export is unavailable for `loftr-outdoor` (torch.export stops at a data-dependent branch (loftr.py:190)).
 - Public TensorRT export is unavailable for `loftr-indoor` (fixed 768 x 1024 TensorRT loses 5.27 AUC@20 points in FP16 and 2.58 AUC@10 points in FP32 on ScanNet).
@@ -288,8 +288,8 @@ CPU, float32: max |diff| <= 3e-05 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `loftr-outdoor` | 0.00211 / 0.01445 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dual_softmax@8f8c56467b1f:sm_120`, `igev@9e0975f1e04d:sm_120` |
-| `loftr-indoor` | 0.00174 / 0.01007 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dual_softmax@8f8c56467b1f:sm_120`, `igev@9e0975f1e04d:sm_120` |
+| `loftr-outdoor` | 0.00215 / 0.01472 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dual_softmax@8f8c56467b1f:sm_120`, `fvm_conv@f1d064e539e1:sm_120`, `igev@9e0975f1e04d:sm_120`, `sr_norm@3049893632b0:sm_120` |
+| `loftr-indoor` | 0.00166 / 0.00956 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dual_softmax@8f8c56467b1f:sm_120`, `fvm_conv@f1d064e539e1:sm_120`, `igev@9e0975f1e04d:sm_120`, `sr_norm@3049893632b0:sm_120` |
 
 ### Limitations
 
@@ -421,7 +421,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `romav1` | synthetic (768x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 386<br>377<br>218<br>247<br>public API unavailable | 3887 / 4094<br>1597 / 1738<br>1597 / 1738<br>1348 / 1476<br>– |
+| `romav1` | synthetic (768x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 386<br>377<br>201<br>247<br>public API unavailable | 3887 / 4094<br>1597 / 1738<br>1601 / 1738<br>1348 / 1476<br>– |
 
 <details><summary>Details</summary>
 
@@ -440,7 +440,7 @@ Commercial use: yes.
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `romav1` 3000x4000 (1.9 GiB peak allocated, 2.2 reserved)
 - `romav1` 768x1024, first call: portable + torch.compile 698 s (cold Inductor cache).
 - `romav1` original 768x1024: the authors' mixed-precision option (float16); upstream RoMa v1 match, one direction; local correlation: upstream's plain-torch path (use_custom_corr off)
-- `romav1` portable 768x1024, kernels 768x1024: The matched portable and kernels runs each save 122 MiB peak allocation. Warp and certainty match bitwise on synthetic input and four MegaDepth stress pairs.
+- `romav1` portable 768x1024: The matched portable and kernels runs each save 122 MiB peak allocation. Warp and certainty match bitwise on synthetic input and four MegaDepth stress pairs.
 - `romav1` load / first call: original 6.28 s / 2.57 s, portable 2.34 s / 0.918 s, kernels 3.17 s / 1.026 s
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
 
