@@ -1,0 +1,50 @@
+"""UniMatch's single-head (shifted) split-window attention as one fused attention (DepthSplat, MVSplat kernels)."""
+
+from __future__ import annotations
+
+import torch
+import torch.nn.functional as F
+
+
+def window_pixels(h: int, w: int, s: int, shift: bool, device: torch.device) -> torch.Tensor:  # noqa: FBT001
+    """Source pixel `y * w + x` of each window position (window-major, then row-major), after the half-window roll."""
+    hs, ws = h // s, w // s
+    y = (torch.arange(h, device=device) + (hs // 2 if shift else 0)) % h
+    x = (torch.arange(w, device=device) + (ws // 2 if shift else 0)) % w
+    return (y.view(s, 1, hs, 1) * w + x.view(1, s, 1, ws)).flatten()
+
+
+def window_attention(  # noqa: PLR0913 - `single_head_split_window_attention`'s arguments
+    _layer: torch.nn.Module,
+    q: torch.Tensor,
+    k: torch.Tensor,
+    v: torch.Tensor,
+    *,
+    num_splits: int,
+    with_shift: bool,
+    h: int,
+    w: int,
+    attn_mask: torch.Tensor | None,
+) -> torch.Tensor:
+    """`single_head_split_window_attention` (a `TransformerLayer.window_attention` override): no score tensor.
+
+    The windows are the heads. Roll and window split are one gather per tensor; the keys are gathered neighbour-major
+    (softmax does not depend on the key order) with the shift mask's columns in the same order (upstream repeats the
+    mask per neighbour over its pixel-major keys: key `p * m + n` gets column `(p * m + n) % L`).
+    """
+    b, _, c = q.shape
+    m = k.shape[1] if k.dim() == 4 else 1  # noqa: PLR2004 - [B, N-1, L, C] cross-view keys
+    s, n = num_splits, h * w // (num_splits * num_splits)
+    pix = window_pixels(h, w, s, with_shift, q.device)
+    keys = (pix.view(s * s, 1, n) + torch.arange(m, device=q.device).view(1, m, 1) * (h * w)).flatten()
+    q = q.reshape(b, h * w, c).index_select(1, pix).view(b, s * s, n, c)
+    k, v = (t.reshape(b, m * h * w, c).index_select(1, keys).view(b, s * s, m * n, c) for t in (k, v))
+    mask = None
+    if with_shift and attn_mask is not None:
+        dtype = torch.get_autocast_dtype(q.device.type) if torch.is_autocast_enabled(q.device.type) else q.dtype
+        cols = (torch.arange(n, device=q.device).view(1, n) * m + torch.arange(m, device=q.device).view(m, 1)) % n
+        mask = attn_mask.to(dtype).index_select(2, cols.flatten())
+    att = F.scaled_dot_product_attention(q, k, v, attn_mask=mask)  # scale 1 / sqrt(C) as upstream
+    out = att.new_empty(b, h * w, c)
+    out[:, pix.view(s * s, n)] = att
+    return out

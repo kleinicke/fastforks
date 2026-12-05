@@ -41,6 +41,7 @@ from fastforks._core.upload import device_tensor, to_device
 from fastforks.kernels import depthsplat_corr
 from fastforks.kernels.cudnn_hacc import conv_half_acc
 from fastforks.multiview._runner import Forward, Runner, f64, invert, project_harmonics
+from fastforks.multiview._swin import window_attention
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import GraphCache
 from fastforks.shared.depth_anything_v2 import use_fast_vit
@@ -408,41 +409,6 @@ def _fused_cost_volume(
     return out
 
 
-def _window_attention(  # noqa: PLR0913 - `single_head_split_window_attention`'s arguments
-    _layer: TransformerLayer,
-    q: torch.Tensor,
-    k: torch.Tensor,
-    v: torch.Tensor,
-    *,
-    num_splits: int,
-    with_shift: bool,
-    h: int,
-    w: int,
-    attn_mask: torch.Tensor | None,
-) -> torch.Tensor:
-    """`single_head_split_window_attention` as one fused attention over all windows (no score tensor).
-
-    The windows are the heads; the keys keep upstream's order (pixel-major, then neighbour) and the shift mask its
-    order (repeated per neighbour as upstream's `repeat`, not per key).
-    """
-    b, _, c = q.shape
-    m = k.shape[1] if k.dim() == 4 else 1  # noqa: PLR2004 - [B, N-1, L, C] cross-view keys
-    s, hs, ws = num_splits, h // num_splits, w // num_splits
-    q, k, v = q.view(b, h, w, c), k.view(b, m, h, w, c), v.view(b, m, h, w, c)
-    if with_shift:
-        q = torch.roll(q, (-(hs // 2), -(ws // 2)), (1, 2))
-        k = torch.roll(k, (-(hs // 2), -(ws // 2)), (2, 3))
-        v = torch.roll(v, (-(hs // 2), -(ws // 2)), (2, 3))
-    q = q.view(b, s, hs, s, ws, c).permute(0, 1, 3, 2, 4, 5).reshape(b, s * s, hs * ws, c)
-    k, v = (t.view(b, m, s, hs, s, ws, c).permute(0, 2, 4, 3, 5, 1, 6).reshape(b, s * s, -1, c) for t in (k, v))
-    mask = attn_mask.to(q.dtype).repeat(1, 1, m) if with_shift and attn_mask is not None else None
-    out = F.scaled_dot_product_attention(q, k, v, attn_mask=mask)  # scale 1 / sqrt(C) as upstream
-    out = out.view(b, s, s, hs, ws, c).permute(0, 1, 3, 2, 4, 5).reshape(b, h, w, c)
-    if with_shift:
-        out = torch.roll(out, (hs // 2, ws // 2), (1, 2))
-    return out.view(b, -1, c)
-
-
 class Kernels(_Base):
     """fp16: the `fastbb` DINOv2 (flash attention, fp16-accumulate GEMMs), cuDNN fp16-accumulate convs."""
 
@@ -457,7 +423,7 @@ class Kernels(_Base):
         use_fast_vit(self.net.depth_predictor.pretrained)
         for layer in self.net.depth_predictor.transformer.modules():
             if isinstance(layer, TransformerLayer):
-                override(layer, _window_attention, "window_attention")
+                override(layer, window_attention, "window_attention")
         if _hacc_convs(self.net) == 0:
             msg = "DepthSplat kernels: no conv routed through cudnn_hacc"
             raise RuntimeError(msg)

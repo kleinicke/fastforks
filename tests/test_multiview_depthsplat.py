@@ -13,6 +13,7 @@ from fastforks._core import registry
 from fastforks._core.bench import BenchSize, bench_inputs
 from fastforks._core.errors import WeightsError
 from fastforks.multiview._gaussians import pop_gaussians
+from fastforks.multiview._swin import window_attention
 from fastforks.multiview.models.depthsplat import model
 from fastforks.multiview.models.depthsplat.net.matching import reference_cost_volume
 from fastforks.multiview.models.depthsplat.net.mv_transformer import (
@@ -193,7 +194,7 @@ def test_fused_window_attention_matches_split_windows(neighbors: int, *, shifted
     mask = generate_shift_window_attn_mask((h, w), h // splits, w // splits, h // 4, w // 4, torch.device("cpu"))
     args = {"num_splits": splits, "with_shift": shifted, "h": h, "w": w, "attn_mask": mask}
     want = single_head_split_window_attention(q, k, v, **args)
-    got = model._window_attention(None, q, k, v, **args)  # ty: ignore[invalid-argument-type]
+    got = window_attention(None, q, k, v, **args)  # ty: ignore[invalid-argument-type]
     torch.testing.assert_close(got, want, rtol=1e-5, atol=1e-5)
 
 
