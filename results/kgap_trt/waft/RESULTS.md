@@ -35,11 +35,15 @@ kernel list unchanged (no re-record). tests/test_flow_waft.py + policy/contract/
 except pre-existing failures unrelated to waft (test_contract mlx contract resolution x2,
 test_testuser_fixes_1::test_flipped_sam_box_raises).
 
-## Rejected (A/B on top of b2f6055b1, bit-exact)
+## Rejected (A/B on top of b2f6055b1; w5, w6 bit-exact)
 
 - w5: refine ViT forward override, output resize through `dpt_fused` bilinear + interpolated pos-embed cached per
   size: 364.11 -> 362.31 ms (-0.5 %), peak 989.7 -> 996.7 MiB (cache grows per input size).
 - w6: resize only: 364.08 -> 363.28 ms (-0.2 %), peak unchanged. Not worth a duplicated forward.
+- w7-w9: `cnn_kernels.fuse_narrow(net)` (64-127 output-channel convs on the CUTLASS fused kernel; batch-1 convs only,
+  i.e. the refinement loop): 1080x1920 364.03 -> 358.47 ms (-1.5 %; min 8 channels: 358.97), but 436x1024
+  54.77 -> 54.99 and 540x960 62.58 -> 62.74 ms (+0.3-0.4 %); peaks unchanged, flow max diff 0.02. Mixed: not kept
+  (a fix must not regress any size).
 
 Remaining (after, 364 ms): flash 156 ms; affine_act8 187x 24.8 ms (cudnn_hacc has no bias/act fusion: a fused
 small-channel epilogue needs a binary change, owner decision); warp_in writes (direct_copy 23x 11.9 ms, fp32 -> fp16
