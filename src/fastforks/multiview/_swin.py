@@ -4,6 +4,12 @@ from __future__ import annotations
 
 import torch
 import torch.nn.functional as F
+from torch.nn.attention import SDPBackend, sdpa_kernel
+
+from fastforks.shared import sdpa
+
+# the shift mask: cuDNN where it supports the call (sm_120, [8, 4, 640, 4480] fp16: 1.29 ms, memory-efficient 3.04 ms)
+_MASKED = (SDPBackend.CUDNN_ATTENTION, SDPBackend.EFFICIENT_ATTENTION, SDPBackend.MATH)
 
 
 def window_pixels(h: int, w: int, s: int, shift: bool, device: torch.device) -> torch.Tensor:  # noqa: FBT001
@@ -45,12 +51,14 @@ def window_attention(  # noqa: PLR0913 - `single_head_split_window_attention`'s 
     keys = (rows.view(b, 1, m, 1) * hw + pix.view(1, s * s, 1, n)).flatten()
     q = q.reshape(b * hw, c).index_select(0, flat).view(b, s * s, n, c)
     k, v = (t.reshape(-1, c).index_select(0, keys).view(b, s * s, m * n, c) for t in (k, v))
-    mask = None
     if with_shift and attn_mask is not None:
         dtype = torch.get_autocast_dtype(q.device.type) if torch.is_autocast_enabled(q.device.type) else q.dtype
         cols = (torch.arange(n, device=q.device).view(1, n) * m + torch.arange(m, device=q.device).view(m, 1)) % n
-        mask = attn_mask.to(dtype).index_select(2, cols.flatten())
-    att = F.scaled_dot_product_attention(q, k, v, attn_mask=mask)  # scale 1 / sqrt(C) as upstream
+        mask = attn_mask.to(dtype).index_select(2, cols.flatten())[None]
+        with sdpa_kernel(list(sdpa.backends() or _MASKED), set_priority=True):
+            att = F.scaled_dot_product_attention(q, k, v, attn_mask=mask)  # scale 1 / sqrt(C) as upstream
+    else:
+        att = F.scaled_dot_product_attention(q, k, v)
     out = att.new_empty(b, h * w, c)
     out[:, pix.view(s * s, n)] = att
     return out
