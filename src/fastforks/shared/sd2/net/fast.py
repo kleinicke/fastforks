@@ -223,9 +223,6 @@ class Fast:
             tile = self.conv(part, conv)
             tile = tile[..., start - lo : end - lo, :]
             del part
-            if skip is not None:
-                skip_part = skip[..., start:end, :]
-                tile.add_(skip_part if shortcut is None else self.conv(skip_part, shortcut))
             if out is None:
                 out = torch.empty(
                     (b, tile.shape[1], height, width),
@@ -233,7 +230,13 @@ class Fast:
                     device=tile.device,
                     memory_format=torch.channels_last,
                 )
-            out[..., start:end, :].copy_(tile)
+            if skip is None:
+                out[..., start:end, :].copy_(tile)
+            else:  # the residual add stores into the band (in place into `skip` without a shortcut)
+                skip_part = skip[..., start:end, :]
+                res = skip_part if shortcut is None else self.conv(skip_part, shortcut)
+                torch.add(tile, res, out=out[..., start:end, :])
+                del res
             del tile
         assert out is not None  # noqa: S101 - the feature map has at least one row
         return out
