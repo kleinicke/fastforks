@@ -160,8 +160,8 @@ def scale_any(x: Any, io: Io) -> Any:  # noqa: ANN401 - a tensor, or a NumPy arr
 def resize_crop_host(x: np.ndarray, io: Io) -> np.ndarray:
     """`resize_crop` of a `[B, C, H, W]` float32 array in NumPy: the same steps as `resize_crop`.
 
-    The antialiased resize is `shared.mlx_resize.antialias_host` (torch's filter; the rounding differs in the last
-    float32 bits).
+    The antialiased resize is `shared.mlx_resize.antialias_host` (torch's filter: bicubic bit for bit, bilinear with
+    other rounding in the last float32 bits).
     """
     from fastforks.shared.mlx_resize import antialias_host  # noqa: PLC0415 - MLX runners only
 
