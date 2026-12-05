@@ -408,3 +408,24 @@ ppocrv5-mobile@1 ppocrv5-server@1` (protocol of ab_host.sh: first call, 3 warm-u
 
 Full-call times are flat within noise; v6 rec -0.1 to -0.3 ms, v5 peak -9 / -10 MiB (the float32 batch). Kept
 (no cost). Raw: results/kgap_trt/ocr_host/ab_2026-12-05t.jsonl.
+
+## O74 recogniser neck: batch norm and hardswish into the convolutions (2026-12-05)
+
+The PP-OCRv6 recogniser neck ran `unsqueeze -> depthwise_conv2d 1x5 -> squeeze -> batch_norm -> hardswish ->
+unsqueeze -> conv2d 1x1 -> squeeze -> batch_norm -> hardswish`, with the conv weights made at run time
+(`assign -> unsqueeze` of a parameter): no pass reached them (cuDNN grouped conv, PyTorch BN + hardswish). General
+`net.Program` changes (all v6 programs): `assign` / `unsqueeze` of constants fold at load; `_sink_squeezes` moves a
+squeeze of a convolution output's H / W axis after its per-channel consumers (batch norm, hardswish); the batch-norm
+fold also takes depthwise and bias-less pointwise convolutions; hardswish rides the fvm epilogue (code 4). The neck
+is now `fvm_depthwise` + `fvm_pointwise`, hardswish in both epilogues. Base fed4dacca, RTX 5060 Ti, fp16 kernels.
+
+Command: `TAG=2026-12-05u bash results/kgap_trt/ocr_host/ab_host.sh ppocrv6-tiny@1 ppocrv6-small@1 ppocrv6-medium@1`
+
+| model | full ms | det ms | rec ms | peak MiB | texts |
+|---|---|---|---|---|---|
+| v6-tiny | 21.61 -> 21.40 | 3.50 -> 3.45 | 6.22 -> 5.56 | 94 = | equal |
+| v6-small | 36.35 -> 36.26 | 4.22 -> 4.21 | 18.41 -> 18.34 | 126 = | equal |
+| v6-medium | 74.16 -> 74.17 | 12.77 = | 49.90 -> 49.76 | 254 = | equal |
+
+v6-tiny rec GPU (rec_kernels.py, 4 batches): 5.50 -> 5.25 ms, 240 -> 200 launches. Goldens (--slow v5/v6) pass.
+Raw: results/kgap_trt/ocr_host/ab_2026-12-05u.jsonl.

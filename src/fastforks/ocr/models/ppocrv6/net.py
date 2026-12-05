@@ -48,6 +48,8 @@ def _attr(a: dict[str, Any]) -> Any:
 
 
 def _ints(v: Any) -> list[int]:
+    if isinstance(v, int):
+        return [v]
     if isinstance(v, torch.Tensor):
         return [int(i) for i in v.reshape(-1).tolist()]
     return [int(i) for i in v]
@@ -124,7 +126,7 @@ def _pointwise_act(x, w, bias, residual=None, *, act):
     return ocr_levels.bias_act(y, bias, act, residual).view(b, -1, h, wd)
 
 
-_FVM_ACTS = {"none": 0, "relu": 1, "gelu": 5}  # fixed: fvm_conv's epilogue codes
+_FVM_ACTS = {"none": 0, "relu": 1, "hardswish": 4, "gelu": 5}  # fixed: fvm_conv's epilogue codes
 
 
 @_op("fvm_pointwise")
@@ -135,6 +137,8 @@ def _fvm_pointwise(x, w, bias, residual=None, *, act):
     """
     shape = (x.shape[0], w.shape[0], *x.shape[2:])
     if not _nhwc(x) or (residual is not None and (residual.shape != shape or not _nhwc(residual))):
+        if act == "hardswish":
+            return F.hardswish(_pointwise_act(x, w, bias, act="none"))
         return _pointwise_act(x, w, bias, residual, act=act)
     if act == "residual":
         return conv_ops.conv_fused(x, w, bias.reshape(-1), residual, (0, 0), (1, 1), 0)
@@ -235,19 +239,20 @@ def _conv_small(x, w, bias=None, *, strides, paddings, padding_algorithm, act, *
 
 
 def _relu_epilogues(steps: list[_Step], uses: dict[int, int], output_id: int) -> list[_Step]:
-    """Fold each relu (conv_small: also exact gelu) into the convolution that is its input's sole user."""
+    """Fold each relu / hardswish (conv_small: relu, exact gelu) into the convolution that is its input's sole user."""
     out: list[_Step] = []
     for name, ins, attrs, outs in steps:
         prev = out[-1] if out else None
-        relu = name == "relu"
-        act = 1 if relu else 5 if name == "gelu" and not attrs.get("approximate") else 0
+        relu, hswish = name == "relu", name == "hardswish"
+        act = 1 if relu else 4 if hswish else 5 if name == "gelu" and not attrs.get("approximate") else 0
         none = 0
-        if prev is not None and prev[0] == "fvm_pointwise" and relu:
-            act, none = "relu", "none"
+        if prev is not None and prev[0] == "fvm_pointwise" and (relu or hswish):
+            act, none = name, "none"
+        fvm = {"fvm_conv", "fvm_depthwise", "fvm_pointwise"}
         if (
             act
             and prev is not None
-            and prev[0] in ({"fvm_conv", "fvm_depthwise", "conv_small", "fvm_pointwise"} if relu else {"conv_small"})
+            and prev[0] in ({*fvm, "conv_small"} if relu else fvm if hswish else {"conv_small"})
             and prev[2]["act"] == none
             and ins == prev[3]
             and uses[ins[0]] == 1
@@ -460,6 +465,11 @@ def _unsqueeze(x, axes):
 _OPS["unsqueeze"] = _unsqueeze
 
 
+_STATIC = {"full", "full_int_array", "reshape", "combine", "concat", "assign", "unsqueeze"}  # of constants: at load
+_FOLD_INTO = {"conv2d", "depthwise_conv2d", "pointwise"}  # the convolutions `_fold_batch_norms` folds into
+_PER_CHANNEL = {"batch_norm_", "hardswish"}  # commute with a squeeze of a spatial axis (`Program._sink_squeezes`)
+
+
 class Program(nn.Module):
     """The operators of a Paddle PIR `inference.json` with the parameters of `inference.pdiparams`."""
 
@@ -502,7 +512,7 @@ class Program(nn.Module):
         rest = []
         for step in self.steps:
             name, ins, attrs, outs = step
-            if all(i in known for i in ins) and name in {"full", "full_int_array", "reshape", "combine", "concat"}:
+            if all(i in known for i in ins) and name in _STATIC:
                 known[outs[0]] = _OPS[name](*[known[i] for i in ins], **_kw(name, attrs))
             else:
                 rest.append(step)
@@ -649,6 +659,7 @@ class Program(nn.Module):
         RTX 5060 Ti (results/kgap_trt/ocr_v6).
         """
         self._merge_parallel_convs()
+        self._sink_squeezes()
         self._fold_batch_norms()
         uses: dict[int, int] = {}
         for _, ins, _, _ in self.steps:
@@ -749,6 +760,39 @@ class Program(nn.Module):
             drop.update(idx[1:])
         self.steps = [s for at, s in enumerate(steps) if at not in drop]
 
+    def _sink_squeezes(self) -> None:
+        """Move each squeeze of a 4D map's spatial axis after the batch norms / hardswish that read it (sole user).
+
+        The convolution before it then takes the batch norm as a bias and the hardswish in its epilogue: PP-OCRv6's
+        recogniser neck (conv 1 x k, squeeze, batch norm, hardswish; twice) as two fvm_conv launches.
+        """
+        uses: dict[int, int] = {}
+        for _, ins, _, _ in self.steps:
+            for i in ins:
+                uses[i] = uses.get(i, 0) + 1
+        steps: list[_Step] = []
+        maps: set[int] = set()  # 4D maps: convolution outputs
+        for name, ins, attrs, outs in self.steps:
+            sq = steps[-1] if steps else None
+            if (
+                name in _PER_CHANNEL
+                and sq is not None
+                and sq[0] == "squeeze"
+                and ins[0] == sq[3][0]
+                and uses[ins[0]] == 1
+                and sq[1][0] in maps
+                and sq[1][1] in self.consts
+                and all(a % 4 in {2, 3} for a in _ints(self.consts[sq[1][1]]))  # not N, C: per channel
+            ):  # x -> squeeze -> s -> op -> o  becomes  x -> op -> s -> squeeze -> o
+                steps[-1] = (name, [sq[1][0], *ins[1:]], attrs, [sq[3][0], *outs[1:]])
+                steps.append((sq[0], [sq[3][0], sq[1][1]], sq[2], outs[:1]))
+                maps.add(sq[3][0])
+                continue
+            if name in _FOLD_INTO or name == "pointwise_act":
+                maps.add(outs[0])
+            steps.append((name, ins, attrs, outs))
+        self.steps = steps
+
     def _fold_batch_norms(self) -> None:
         """Fold each inference batch norm into the convolution before it (its sole user; weight used once) as a bias.
 
@@ -765,7 +809,7 @@ class Program(nn.Module):
             if (
                 name == "batch_norm_"
                 and prev is not None
-                and (prev[0] == "conv2d" or (prev[0] == "pointwise_act" and prev[2]["act"] == "none"))
+                and (prev[0] in _FOLD_INTO or (prev[0] == "pointwise_act" and prev[2]["act"] == "none"))
                 and ins[0] == prev[3][0]
                 and uses[ins[0]] == 1
                 and uses[prev[1][1]] == 1
@@ -781,6 +825,8 @@ class Program(nn.Module):
                 nid = min(-2, *self.bufs) - 1
                 self.register_buffer(f"bn{-nid}", shift.to(w.dtype).reshape(1, -1, 1, 1))
                 self.bufs[nid] = f"bn{-nid}"
+                if prev[0] == "pointwise":  # bias-less: the folded bias in the epilogue
+                    prev = ("pointwise_act", prev[1], {"act": "none"}, prev[3])
                 steps[-1] = (prev[0], [*prev[1][:2], nid], prev[2], outs[:1])
                 continue
             steps.append((name, ins, attrs, outs))
