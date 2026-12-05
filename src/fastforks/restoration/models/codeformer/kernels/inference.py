@@ -7,7 +7,8 @@
   - the pre-activation `ResBlock`s as GroupNorm + SiLU, conv + bias, conv + bias + residual (the skip added in the
     epilogue)
   - the generator's `Upsample` (nearest 2x, 3x3 conv) as one sub-pixel 2x2 conv of the low-res map (the four output
-    phases as 4C output channels; 16 instead of 36 C^2 MACs per input pixel) and one interleaving copy
+    phases as 4C output channels, `shared.up_deconv`; 16 instead of 36 C^2 MACs per input pixel) and one
+    `sr_ops.deconv_gather` pass (interleaving + bias)
   - the 16 x 16 transformer as in portable (one SDPA call per attention); logits head, code lookup and the adaptive
     instance normalisation of the quantised features in float32
 """
@@ -22,10 +23,11 @@ from torch import nn
 
 from fastforks._core.patch import is_base, override
 from fastforks._optimize.conv_ops import conv_fused
-from fastforks.kernels import fvm_conv
+from fastforks.kernels import fvm_conv, sr_ops
 from fastforks.kernels.group_silu import group_silu, group_stats
 from fastforks.shared import cnn_kernels
 from fastforks.shared.cnn_kernels import CL, conv_ep, epilogue
+from fastforks.shared.up_deconv import parity_weight, up_deconv_weight
 
 from ..net.codeformer_arch import calc_mean_std
 from ..net.vqgan_arch import Downsample, ResBlock, Upsample
@@ -56,31 +58,9 @@ def _downsample_forward(self: Downsample, x: torch.Tensor) -> torch.Tensor:
     return _conv(self.conv, F.pad(x, (0, 1, 0, 1)).contiguous(memory_format=CL))
 
 
-# The 3x3 kernel rows on each of the two input rows an output phase reads: a = 0 (even output rows) reads row i - 1 with
-# kernel row 0 and row i with rows 1, 2; a = 1 reads row i with rows 0, 1 and row i + 1 with row 2. Columns likewise.
-_PHASE_TAPS = ((1, 0, 0), (0, 1, 1)), ((1, 1, 0), (0, 0, 1))  # [a][tap][kernel row]
-
-
-def _subpixel_weight(w: torch.Tensor) -> torch.Tensor:
-    """3x3 conv weights [C', C, 3, 3] of a conv after a nearest 2x upsampling -> the 2x2 phase convs [4C', C, 2, 2].
-
-    Output channels phase-major ((a, b) = (0, 0), (0, 1), (1, 0), (1, 1)); taps summed in float32, channels-last fp16.
-    """
-    m = torch.tensor(_PHASE_TAPS, dtype=torch.float32, device=w.device)
-    w4 = torch.einsum("aur,bvs,ocrs->abocuv", m, m, w.float())
-    return w4.reshape(-1, w.shape[1], 2, 2).half().contiguous(memory_format=CL)
-
-
 def _upsample_forward(self: Upsample, x: torch.Tensor) -> torch.Tensor:
-    """`conv3x3(nearest2x(x))`: output pixel (2i + a, 2j + b) is phase (a, b) of the 2x2 conv (padding 1) at (i + a, j + b)."""
-    n, _, h, w = x.shape
-    c = self._b4.shape[0] // 4
-    y = conv_fused(x, self._w4, self._b4, None, (1, 1), (1, 1), 0)  # [n, 4c, h + 1, w + 1] channels-last
-    s = y.stride()
-    phases = y.as_strided((n, h, 2, w, 2, c), (s[0], s[2], s[2] + 2 * c, s[3], s[3] + c, 1))
-    out = torch.empty((n, 2 * h, 2 * w, c), device=x.device, dtype=x.dtype)
-    out.view(n, h, 2, w, 2, c).copy_(phases)
-    return out.permute(0, 3, 1, 2)
+    """`conv3x3(nearest2x(x))` as the parity 2x2 conv of `x` and one gather of its four phases (bias added there)."""
+    return sr_ops.deconv_gather(conv_fused(x, self._wp, None, None, (1, 1), (1, 1), 0), self._bias)
 
 
 def _groupnorm_forward(self: nn.GroupNorm, x: torch.Tensor) -> torch.Tensor:
@@ -106,13 +86,14 @@ def prepare_kernels(net: CodeFormer, device: torch.device) -> None:
         elif isinstance(m, Downsample):
             override(m, _downsample_forward)
         elif isinstance(m, Upsample) and m.conv.in_channels % 8 == 0 and m.conv.out_channels % 8 == 0:
-            m._w4 = _subpixel_weight(m.conv.weight.detach())
-            m._b4 = m.conv.bias.detach().half().repeat(4)
-            m.conv = None  # its weights live on only as `_w4` (-7.7 MB resident)
+            m._wp = parity_weight(up_deconv_weight(m.conv.weight.detach().float())).half().contiguous(memory_format=CL)
+            m._bias = m.conv.bias.detach().half().contiguous()
+            m.conv = None  # its weights live on only as `_wp` (-7.7 MB resident)
             override(m, _upsample_forward)
     override(net.generator.blocks[-2], _groupnorm_forward)
     cnn_kernels.prepare_generic(net, device)
     fvm_conv.load(device)
+    sr_ops.load(device)
     for m in net.modules():
         if (
             is_base(m, nn.Conv2d)

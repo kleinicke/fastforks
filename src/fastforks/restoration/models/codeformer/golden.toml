@@ -15,13 +15,13 @@ upstream = "https://github.com/sczhou/CodeFormer@b33cc7d639d6545bfcccc7e0bc6ae51
 settings = "CPU float32, inference_codeformer.py on an aligned face: [-1, 1], net(x, w=0.5, adain=True)[0], back to [0, 1], clamped, no uint8 rounding; inputs/cropped_faces/0143.png; torch 2.14.1+cu130"
 
 [validated."codeformer@1"]
-kernels = ["cudnn_hacc@cudnn92400", "cutlass_conv@988138e042cb:sm_120", "fvm_conv@f1d064e539e1:sm_120", "group_silu@235de3003a5f:sm_120", "igev@9e0975f1e04d:sm_120"]
-symbols = {"cutlass_conv" = {"fused_conv_rs" = "d627bca7d222a0d6"}, "fvm_conv" = {"fvm_affine_act" = "236ce4186c55539f", "fvm_avgpool" = "9e12e49937a8576d", "fvm_conv_fused" = "4b723b862e405971", "fvm_dwconv" = "d8fefac172be0b0f", "fvm_input_nhwc8" = "3c1f5ff787e711ed", "fvm_maxpool" = "dc3633065799b8a5", "fvm_stem_c8" = "3cab62da8398977e"}, "group_silu" = {"affine_silu_h" = "6b0062bd5ca58f7f", "group_moments" = "4486b5af81ed266e", "normalize_silu" = "4237a4a818e67496", "normalize_silu8" = "0f3eb6df4d192c19", "rows_finish" = "63c4441c2b6a7bdb", "rows_moments" = "3279603417cbcb8f", "tile_moments" = "ea425000ecd6e3f7"}, "igev" = {"affine_act" = "add1086a04da85fb", "affine_act8" = "7bf50acc36dfcf73", "in_finish" = "0ca080f5736686b3", "in_stats8" = "1d30bf6d243cfb74"}}
+kernels = ["cudnn_hacc@cudnn92400", "cutlass_conv@988138e042cb:sm_120", "fvm_conv@f1d064e539e1:sm_120", "group_silu@235de3003a5f:sm_120", "igev@9e0975f1e04d:sm_120", "sr_ops@bdc1ebcdeb83:sm_120"]
+symbols = {"cutlass_conv" = {"fused_conv_rs" = "d627bca7d222a0d6"}, "fvm_conv" = {"fvm_affine_act" = "236ce4186c55539f", "fvm_avgpool" = "9e12e49937a8576d", "fvm_conv_fused" = "4b723b862e405971", "fvm_dwconv" = "d8fefac172be0b0f", "fvm_input_nhwc8" = "3c1f5ff787e711ed", "fvm_maxpool" = "dc3633065799b8a5", "fvm_stem_c8" = "3cab62da8398977e"}, "group_silu" = {"affine_silu_h" = "6b0062bd5ca58f7f", "group_moments" = "4486b5af81ed266e", "normalize_silu" = "4237a4a818e67496", "normalize_silu8" = "0f3eb6df4d192c19", "rows_finish" = "63c4441c2b6a7bdb", "rows_moments" = "3279603417cbcb8f", "tile_moments" = "ea425000ecd6e3f7"}, "igev" = {"affine_act" = "add1086a04da85fb", "affine_act8" = "7bf50acc36dfcf73", "in_finish" = "0ca080f5736686b3", "in_stats8" = "1d30bf6d243cfb74"}, "sr_ops" = {"bias_activation" = "4e51bd02f67a465f", "bias_activation8" = "b7f1cae13de29f88", "bias_activation_store8" = "a557b6a07aba76ee", "deconv_gather8" = "978f3a72d45687b3", "scaled_residual" = "523a27fe7039ff74", "shuffle_residual" = "60b193f935c59eee", "span_gate" = "f291bd3863d48a7c"}}
 gpu = "NVIDIA GeForce RTX 5060 Ti"
 torch = "2.14.1+cu130"
 date = "2026-12-05"
 mean_px = 0.00182
-p99_px = 0.0226
+p99_px = 0.02264
 
 [validated."codeformer@1".windows]
 kernels = ["cudnn_hacc@cudnn92400", "cutlass_conv@5f1e101619ed:sm_120", "group_silu@a8f4e21c9df2:sm_120", "igev@f075827d68c6:sm_120"]
