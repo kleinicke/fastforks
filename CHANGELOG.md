@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- MLX MVSplat stalls less on a view count it has not seen: above two views the plane-sweep kernel takes the count at run time instead of compiling a new one per count (M1 Pro, shader cache missed: 60 to 80 ms on the first call with a new count, now 0 after the first); outputs are bit for bit unchanged, warm speed and peak memory as before.
 - MLX MVSAnywhere stalls less on a number of source views it has not seen: the cost-volume kernel takes the count at run time (one pipeline for 2 to 8 sources, then one per power of two; one source as before) instead of compiling a new one for every count (M1 Pro, shader cache missed: about 0.1 s on the first call with a new count, now 0 within a group); outputs are bit for bit unchanged, warm speed and peak memory as before.
 - MLX ports with a DINOv2 backbone stall less on image sizes they have not seen: the bicubic resize of the position table runs in the Metal kernel instead of NumPy, with torch's numbers (M1 Pro, `moge-2-vitl-normal`: extra time of a new size over a repeated one about 55 ms, now about 10 ms); warm speed, peak memory and outputs are unchanged.
 - MLX OneFormer and Mask2Former stall less on image sizes they have not seen: the sine position tables are built from their row and column halves (M1 Pro, `oneformer-swinl-ade20k`: building them 40 to 80 ms on a new network input size, now under 15 ms); outputs are bit for bit unchanged, warm speed and peak memory the same. Their conversion caches are written once more.

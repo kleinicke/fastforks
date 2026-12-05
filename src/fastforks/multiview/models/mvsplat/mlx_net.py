@@ -479,6 +479,8 @@ class _UNet:
 # --- the network ------------------------------------------------------------------------------------------------------
 
 
+_PAIR = 2  # the view count the plane sweep keeps as a constant (the usual input)
+
 _SWEEP = metal_kernel(
     name="mvsplat_plane_sweep",
     input_names=["f", "a", "t", "depth"],
@@ -491,6 +493,8 @@ _SWEEP = metal_kernel(
         int H = f_shape[1], W = f_shape[2];  // not template values: those compile a kernel per image size
         uint P = H * W;
         if (pix >= P) return;
+        // a template view count compiles a pipeline per count; two views stay constant
+        const uint NV = PAIR ? 2 : f_shape[0];
         float dep = depth[n * D + d];
         const device vec<T, 4>* f4 = (const device vec<T, 4>*)f;
         const device vec<T, 4>* own = f4 + (size_t(n) * P + pix) * (C / 4);
@@ -537,7 +541,7 @@ def _plane_sweep(feat: mx.array, a: mx.array, t: mx.array, depth: mx.array) -> m
     d = depth.shape[1]
     return _SWEEP(
         inputs=[feat, a, t, depth],
-        template=[("T", feat.dtype), ("C", c), ("D", d), ("NV", v)],
+        template=[("T", feat.dtype), ("C", c), ("D", d), ("PAIR", v == _PAIR)],
         grid=(h * w, d, v), threadgroup=(32, 8, 1), output_shapes=[(v, d, h, w)], output_dtypes=[mx.float32],
     )[0]  # fmt: skip
 
