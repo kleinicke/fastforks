@@ -190,6 +190,33 @@ def test_ocr_rec_lines(dev, seed):
 
 
 @pytest.mark.parametrize("seed", SEEDS)
+def test_ocr_det_page(dev, seed):
+    """The detector input in one launch equals `det_input(...).to(dtype)` (resize up / down, identity, 2x, strides)."""
+    r, g = _rng(seed, "det_page"), _gen(seed)
+    sizes = [(64, 64), (128, 96), (1080, 1920), (r.randint(1, 400), r.randint(1, 400))]
+    for h, w in sizes:
+        page = torch.randint(0, 256, (1, 3, h, w), generator=g, dtype=torch.uint8).to(dev)
+        for bgr in (page, page.flip(1), page.transpose(2, 3)):
+            for size in (_runner.det_size(*bgr.shape[-2:]), (bgr.shape[2] // 2, bgr.shape[3] // 2), bgr.shape[2:]):
+                if min(size) < 1:
+                    continue
+                want = _cv2_det_input(bgr, size)
+                for dtype in (torch.float16, torch.float32):
+                    got = ocr_levels.det_page(bgr, size, _runner.DET_MEAN, _runner.DET_STD, dtype)
+                    assert torch.equal(got, want.to(dtype)), (h, w, size, dtype)
+
+
+def _cv2_det_input(bgr: torch.Tensor, size: tuple[int, int]) -> torch.Tensor:
+    """`_runner.det_input` at any output size."""
+    from fastforks.detection._cv2_resize import cv2_linear  # noqa: PLC0415
+
+    x = cv2_linear(bgr, *size).float()
+    for c in range(3):
+        x[:, c].mul_(1.0 / 255.0 / _runner.DET_STD[c]).add_(-_runner.DET_MEAN[c] / _runner.DET_STD[c])
+    return x
+
+
+@pytest.mark.parametrize("seed", SEEDS)
 def test_fvm_conv_fused(dev, seed, record_property):
     """act(conv + bias (+ residual)) on CUTLASS (fp16 accumulate), incl. the 8-channel stem and a channel slice."""
     rng, g, mag = _rng(seed, "conv_fused"), _gen(seed), MAGS[seed % 3]

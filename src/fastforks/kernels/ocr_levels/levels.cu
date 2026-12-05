@@ -283,3 +283,50 @@ extern "C" __global__ void __launch_bounds__(256) rec_lines(const long long* __r
         o[i] = __fmul_rn(__fsub_rn(__fmul_rn((float)(level & 255), 1.f / 255.f), 0.5f), 2.f);
     }
 }
+
+// The detector input of `fastforks.ocr._runner.det_input` in one launch: a uint8 BGR page [3, H, W] (any strides)
+// resized to h x w with OpenCV's linear resize (identity and the exact 2x shrink as OpenCV; taps from
+// `fastforks.detection._cv2_resize`), then `x * k[c] + b[c]` in float32 with two roundings as PyTorch CUDA, stored as T.
+template <typename T>
+__device__ __forceinline__ void det_page(const unsigned char* __restrict__ src, long long cs, long long ys, long long xs,
+                                         int hin, int win, const long long* __restrict__ x0, const long long* __restrict__ x1,
+                                         const int* __restrict__ a0, const int* __restrict__ a1,
+                                         const long long* __restrict__ y0, const long long* __restrict__ y1,
+                                         const int* __restrict__ b0, const int* __restrict__ b1, T* __restrict__ out,
+                                         int h, int w, float k0, float k1, float k2, float c0, float c1, float c2) {
+    const long long n = 3LL * h * w;
+    for (long long i = blockIdx.x * (long long)blockDim.x + threadIdx.x; i < n; i += (long long)gridDim.x * blockDim.x) {
+        const int x = (int)(i % w), y = (int)((i / w) % h), c = (int)(i / ((long long)h * w));
+        const unsigned char* p = src + c * cs;
+        int level;
+        if (hin == h && win == w) {
+            level = p[y * ys + x * xs];
+        } else if (hin == 2 * h && win == 2 * w) {
+            const unsigned char* q = p + 2 * y * ys + 2 * x * xs;
+            level = (q[0] + q[xs] + q[ys] + q[ys + xs] + 2) >> 2;
+        } else {
+            const unsigned char *r0 = p + y0[y] * ys, *r1 = p + y1[y] * ys;
+            const long long l = x0[x] * xs, r = x1[x] * xs;
+            const int t0 = (((r0[l] * a0[x] + r0[r] * a1[x]) >> 4) * b0[y]) >> 16;
+            const int t1 = (((r1[l] * a0[x] + r1[r] * a1[x]) >> 4) * b1[y]) >> 16;
+            level = (t0 + t1 + 2) >> 2;
+        }
+        const float k = c == 0 ? k0 : c == 1 ? k1 : k2, b = c == 0 ? c0 : c == 1 ? c1 : c2;
+        const float v = __fadd_rn(__fmul_rn((float)(level & 255), k), b);
+        if constexpr (sizeof(T) == 2) {
+            out[i] = __float2half_rn(v);
+        } else {
+            out[i] = v;
+        }
+    }
+}
+
+#define DET_PAGE(name, T)                                                                                               \
+    extern "C" __global__ void __launch_bounds__(256)                                                                   \
+        name(const unsigned char* src, long long cs, long long ys, long long xs, int hin, int win, const long long* x0, \
+             const long long* x1, const int* a0, const int* a1, const long long* y0, const long long* y1, const int* b0, \
+             const int* b1, T* out, int h, int w, float k0, float k1, float k2, float c0, float c1, float c2) {          \
+        det_page<T>(src, cs, ys, xs, hin, win, x0, x1, a0, a1, y0, y1, b0, b1, out, h, w, k0, k1, k2, c0, c1, c2);      \
+    }
+DET_PAGE(det_page_f16, __half)
+DET_PAGE(det_page_f32, float)

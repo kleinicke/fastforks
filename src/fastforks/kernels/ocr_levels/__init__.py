@@ -1,4 +1,4 @@
-"""OCR kernels: BGR bytes, depthwise 9x9, 1x1-conv epilogues (NCHW fp16), line crops, components, recogniser input."""
+"""OCR kernels: BGR bytes, detector input, depthwise 9x9, fp16 1x1-conv epilogues, crops, components, rec lines."""
 
 from pathlib import Path
 
@@ -17,6 +17,8 @@ SIGNATURES = {
     "cc_merge8": "ppii",
     "cc_flatten": "pppi",
     "rec_lines": "ppi",
+    "det_page_f16": "plllii" + "p" * 9 + "ii" + "f" * 6,
+    "det_page_f32": "plllii" + "p" * 9 + "ii" + "f" * 6,
 } | {f"bias_{e}": "ppppiii" for e in _EPILOGUES}
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 
@@ -111,4 +113,31 @@ def rec_lines(lines: list[torch.Tensor], widths: list[int], width: int) -> torch
     out = torch.empty(len(lines), 3, 48, width, dtype=torch.float32, device=dev)
     grid = (min(max((3 * 48 * width + 255) // 256, 1), 1024), len(lines), 1)
     load(dev).launch("rec_lines", grid, (256, 1, 1), device_tensor(meta, dtype=torch.int64, device=dev), out, width)
+    return out
+
+
+def det_page(
+    bgr: torch.Tensor,
+    size: tuple[int, int],
+    mean: tuple[float, ...],
+    std: tuple[float, ...],
+    dtype: torch.dtype,
+) -> torch.Tensor:
+    """`fastforks.ocr._runner.det_input(bgr).to(dtype)` of a uint8 `[1, 3, H, W]` CUDA page (any strides) in one launch.
+
+    OpenCV's linear resize to `size` (bit-equal), then `x * (1 / 255 / std) + (-mean / std)` per channel in float32
+    (two roundings), stored as `dtype` (float16 or float32): `[1, 3, h, w]`.
+    """
+    from fastforks.detection._cv2_resize import _device_taps  # noqa: PLC0415 - the cached OpenCV taps
+
+    h, w = size
+    src = bgr[0]
+    x0, x1, a0, a1 = _device_taps(src.shape[2], w, src.device, rows=False)
+    y0, y1, b0, b1 = _device_taps(src.shape[1], h, src.device, rows=True)
+    out = torch.empty(1, 3, h, w, dtype=dtype, device=src.device)
+    k = [1.0 / 255.0 / s for s in std]
+    c = [-m / s for m, s in zip(mean, std, strict=True)]
+    name = "det_page_f16" if dtype == torch.float16 else "det_page_f32"
+    args = (src, *src.stride(), *src.shape[1:], x0, x1, a0, a1, y0, y1, b0, b1, out, h, w, *k, *c)
+    load(src.device).launch(name, *linear(out.numel()), *args)
     return out

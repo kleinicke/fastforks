@@ -36,6 +36,7 @@ from fastforks.ocr._runner import (
     ctc_best,
     ctc_decode_best,
     det_input,
+    det_size,
     levels,
     line_crops,
     rec_batches,
@@ -74,6 +75,11 @@ def _net(kind: str, program: Path, params: Path, *, server: bool, classes: int =
     return net.eval()
 
 
+def det_page(bgr: torch.Tensor, dtype: torch.dtype) -> torch.Tensor:
+    """`det_input(bgr).to(dtype)` of a uint8 BGR CUDA page in one kernel launch (same bits)."""
+    return ocr_levels.det_page(bgr, det_size(*bgr.shape[-2:]), DET_MEAN, DET_STD, dtype)
+
+
 class Portable(Runner):
     """The PP-OCRv5 networks in plain PyTorch, float32 or float16."""
 
@@ -109,7 +115,7 @@ class Portable(Runner):
         """Text lines of a `[1, 3, H, W]` RGB image."""
         p = self.ctx.params
         bgr = self._levels(image)
-        page = det_input(bgr)
+        page = self._det_input(bgr)
         recognise = self._page_recogniser(page)
         pred = self._detect(page)
         del page
@@ -135,6 +141,10 @@ class Portable(Runner):
             "texts": texts,
             "scores": to_device(torch.from_numpy(scores), dev),
         }
+
+    def _det_input(self, bgr: torch.Tensor) -> torch.Tensor:
+        """The detector input `[1, 3, h, w]` of the uint8 BGR page `[1, 3, H, W]` (`det_input`)."""
+        return det_input(bgr)
 
     def _detect(self, x: torch.Tensor) -> torch.Tensor:
         """Detector map `[h, w]` of the normalised input `[1, 3, h, w]`."""
@@ -710,6 +720,9 @@ class Kernels(Portable):
     _crop_quads = staticmethod(_crop.crop_quads_kernel)
     _labels = staticmethod(ocr_levels.min_labels)
     _rec_lines = staticmethod(ocr_levels.rec_lines)
+
+    def _det_input(self, bgr: torch.Tensor) -> torch.Tensor:
+        return det_page(bgr, self.dtype)
 
     def _detect(self, x: torch.Tensor) -> torch.Tensor:
         return self.det_graphs(x)

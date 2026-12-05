@@ -69,6 +69,9 @@ class Kernels(Portable):
     _labels = staticmethod(ocr_levels.min_labels)
     _rec_lines = staticmethod(ocr_levels.rec_lines)
 
+    def _det_input(self, bgr: torch.Tensor) -> torch.Tensor:
+        return v5.det_page(bgr, self.dtype)
+
     def __init__(self, ctx: Context) -> None:
         """Route the 1x1 convolutions to cuBLAS and capture graphs per input shape."""
         super().__init__(ctx)
