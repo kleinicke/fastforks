@@ -1,0 +1,29 @@
+{"ref": "nnfoundation-cnn", "mode": "kernels", "input": "200x200", "ms": 238.939, "rounds": [238.931, 238.939, 239.022], "first_call_s": 0.275, "load_s": 0.88, "resident_mib": 178, "peak_over_resident_mib": 3220.8}
+GPU total 208.46 ms, 426 kernels
+   41.76 ms    18x  sm80_xmma_fprop_implicit_gemm_f16f16_f16f32_f32_nhwckrsc_nhwc_tilesize128x128x64_stage3_warpsize2x2x1_g1_tenso
+   33.96 ms     6x  sm80_xmma_fprop_implicit_gemm_indexed_f16f16_f16f32_f32_nhwckrsc_nhwc_tilesize256x64x32_stage3_warpsize4x1x1_g
+   30.23 ms    13x  sm80_xmma_fprop_implicit_gemm_indexed_wo_smem_f16f16_f16f32_f32_nhwckrsc_nhwc_tilesize128x32x64_stage1_warpsiz
+   18.99 ms    57x  in_apply_h
+   17.11 ms     1x  Memcpy DtoH (Device -> Pageable)
+   11.07 ms    26x  void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunctor_add<c10::Half>, std::array<char*, 3u
+   10.49 ms    35x  void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl<at::native::CUDAFunctor_add<float> >(a
+    9.80 ms    57x  in_stats_h
+    7.50 ms    26x  void at::native::vectorized_elementwise_kernel<4, at::native::(anonymous namespace)::leaky_relu_kernel(at::Ten
+    6.51 ms    10x  void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl<at::native::direct_copy_kernel_cuda(at
+    5.81 ms    23x  sm80_xmma_fprop_implicit_gemm_f16f16_f16f32_f32_nhwckrsc_nhwc_tilesize64x64x64_stage4_warpsize2x2x1_g1_tensor1
+    3.74 ms    37x  Memcpy DtoD (Device -> Device)
+    3.66 ms     1x  sm80_xmma_fprop_implicit_gemm_f16f16_f16f32_f32_nhwckrsc_nhwc_tilesize128x64x32_stage5_warpsize2x2x1_g1_tensor
+    2.58 ms     2x  sm80_xmma_fprop_implicit_gemm_indexed_f16f16_f16f32_f32_nhwckrsc_nhwc_tilesize128x64x64_stage3_warpsize2x2x1_g
+    1.93 ms     1x  sm80_xmma_fprop_implicit_gemm_indexed_wo_smem_f16f16_f16f32_f32_nhwckrsc_nhwc_tilesize128x32x16_stage1_warpsiz
+    1.17 ms     5x  void at::native::vectorized_elementwise_kernel<4, at::native::AUnaryFunctor<float, float, float, at::native::b
+    1.01 ms     6x  void at::native::vectorized_elementwise_kernel<4, at::native::float16_copy_kernel_cuda(at::TensorIteratorBase&
+    0.24 ms     3x  sm80_xmma_fprop_implicit_gemm_f16f16_f16f32_f32_nhwckrsc_nhwc_tilesize256x128x32_stage3_warpsize4x2x1_g1_tenso
+    0.18 ms     1x  void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::native::direct_copy_kernel_
+    0.16 ms     1x  void at::native::vectorized_elementwise_kernel<4, at::native::BUnaryFunctor<float, float, float, at::native::b
+    0.15 ms     1x  sm80_xmma_fprop_implicit_gemm_indexed_f16f16_f16f32_f32_nhwckrsc_nhwc_tilesize64x32x64_stage5_warpsize2x2x1_g1
+    0.15 ms    57x  in_final_h
+    0.14 ms     1x  void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::native::CUDAFunctor_add<flo
+    0.10 ms     1x  void at::native::vectorized_elementwise_kernel<4, at::native::FillFunctor<float>, std::array<char*, 1ul>, fals
+    0.03 ms    35x  Memset (Device)
+    0.00 ms     1x  void at::native::unrolled_elementwise_kernel<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{la
+    0.00 ms     1x  Memcpy HtoD (Pageable -> Device)
