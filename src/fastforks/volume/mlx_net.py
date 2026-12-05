@@ -155,7 +155,11 @@ def _pool(x: mx.array) -> mx.array:
 
 
 def _band_conv(x: mx.array, u: mx.array) -> mx.array:
-    """`conv_ops.conv3d(x, u)` in depth bands whose transforms stay under `_BAND_MB` (halo slices dropped)."""
+    """`conv_ops.conv3d(x, u)` in depth bands whose transforms stay under `_BAND_MB` (halo slices dropped).
+
+    Every second band is submitted (`mx.async_eval`): in one lazy graph all bands' transforms were alive at once
+    (1.8 GB over the inputs in a 112 x 112 x 128 window's last decoder convolution, float16).
+    """
     n, d, h, w, c = x.shape
     per_slice = 36 * n * -(-h // 4) * -(-w // 4) * (3 * c + u.shape[2]) * x.dtype.size
     band = max(2, (_BAND_MB << 20) // per_slice)
@@ -166,6 +170,8 @@ def _band_conv(x: mx.array, u: mx.array) -> mx.array:
         b = min(a + band, d)
         lo, hi = max(a - 1, 0), min(b + 1, d)
         outs.append(conv_ops.conv3d(x[:, lo:hi], u)[:, a - lo : b - lo])
+        if len(outs) % 2 == 0 and b < d:
+            mx.async_eval(outs[-2:])
     return mx.concatenate(outs, axis=1)
 
 
