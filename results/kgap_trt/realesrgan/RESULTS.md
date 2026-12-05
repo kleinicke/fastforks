@@ -37,3 +37,19 @@ realesrgan-x4plus 512 512 realesrgan-x4plus-anime-6b 512 512 realesrgan-x2plus 5
 
 The 256 / 512-channel rows are the SD2 VAE decoder upconv shapes (`shared/sd2/net/fast.py`): within +-5 % of cuDNN
 plus a transient parity buffer the size of the output, so that path stays on the cuDNN transposed conv.
+
+## Generic deconv -> parity rule (rejected, 2026-12-05)
+
+`mb_deconv.py` (commit d8c6bbfde tree, RTX 5060 Ti): stride-2 4x4 transposed conv without bias, cuDNN `deconv_half_acc` vs
+hacc 2x2 parity conv + `sr_ops.deconv_gather`, us (median of 7 x 20 calls):
+
+| C -> K, input | cuDNN deconv | parity + gather |
+|---|---|---|
+| 32 -> 32, 540x960 | 1450 | 1134 |
+| 64 -> 64, 540x960 | 2100 | 2290 |
+| 128 -> 128, 270x480 | 953 | 1487 |
+| 64 -> 32, 540x960 | 2088 | 1227 |
+| 96 -> 96, 256x256 | 701 | 497 |
+
+Geometry-dependent either way; the realesrgan / codeformer gains come from fusing bias + activation into the gather and
+from replacing nearest 2x + 3x3 conv, not from the parity conv itself. No blanket rewrite of ConvTranspose2d.
