@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Apple MLX: faster calls on large integer images in the models that take float images (and so for every model on MLX that converts uint8 or uint16 input), results unchanged: the conversion to float32 on the host runs in row bands on up to 4 threads. M1 Pro, 3000x4000 uint8 NumPy input, warm, new processes interleaved, medians: `zipdepth-base` 69 -> 33 ms, `segformer-b0-ade20k` 123 -> 85, `moge-2-vits-normal` 439 -> 407 (451 -> 412 in a second series), `unidepth-v2-vitl14` 1062 -> 1025 (3 runs); MLX peak memory unchanged; 720x1280 about 1 ms faster or unchanged.
 - Apple MLX PP-OCRv6: faster calls on large pages, results unchanged: the coordinates of the text-line crops are
   computed on up to 4 threads for large pages and written into one int16 buffer. M1 Pro, `ppocrv6-tiny`, rendered
   pages, warm: 3000x4000 (53 full-width lines) 540 -> 502 ms (the crops 82 -> 41), 2480x3508 (45 lines)

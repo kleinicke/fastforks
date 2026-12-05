@@ -297,7 +297,8 @@ Metal conv implementation, not the port; they stay MPS-routed (`apple_mlx.json` 
   +650 MB): not changed; no evaluation point lowered the peak, the output resize is a dense matmul of 23 ms, the rest
   is the float32 conversion (17-23 ms), upload and input resize. The depth task converts uint8 images to float32 because
   its results keep the image for point-cloud colours (also used by multiview and fusion): keeping uint8 would save
-  about 100 MiB of MLX peak and 20 ms on a 1 s UniDepth call, not done. `depthfm-v1` (`long_side=640`, same network
+  about 100 MiB of MLX peak and 20 ms on a 1 s UniDepth call, not done (prototyped 2026-12-06 and
+  rejected, see "Host image conversion" below). `depthfm-v1` (`long_side=640`, same network
   size at 960x1280 and 3000x4000: 4.93 against 5.33 s): fixed, Pillow's resize on the GPU (CHANGELOG; 546 against
   36 ms alone); at its native size a 12 MP image makes this Mac swap, not measured.
 - The float32 conversion of uint8 images stays in NumPy: Accelerate's `vImageConvert_Planar8toPlanarF` multiplies by
@@ -441,3 +442,16 @@ components) 4.9 s in Python loops. Now: skip empty rows, one `flatnonzero` of th
 - Rejected, measured: computing the coordinates in row bands in one thread (slower at 1-4 rows, equal at 8-16); the
   int16 buffer interleaved `[P, 3]` (the strided narrowing writes ate the saved concatenation).
 - Not tried: coordinates in float32 pairs on the GPU with a CPU fallback near the 1/32-pixel rounding boundaries.
+
+## Host image conversion (2026-12-06)
+
+- `_core.image._unit_float`: integer images of 2^21 values or more are converted to float32 in 4 row bands on threads
+  (numbers: CHANGELOG). Alone, 3000x4000 uint8: 15.8 -> 4.9 ms; inside a model call the gain was 32-38 ms.
+- Rejected, measured: one `np.divide` pass in place of `astype` + `/=` (no faster); Accelerate's deinterleave and then
+  the division (slower, with or without threads).
+- Rejected, prototyped: uint8 levels through to the depth runners (`uint8_input`), a table lookup after UniDepth's row
+  gather. Outputs bit-identical, but `unidepth-v2-vitl14` at 3000x4000 had the same MLX peak (1414.7 MiB: the upload
+  is not alive at the peak) and the same warm time within the noise (1057-1075 against 1068-1080 ms). The earlier
+  estimate of 100 MiB no longer holds. It would also have needed uint8 handling in `DepthResult.save`, multiview and
+  fusion.
+

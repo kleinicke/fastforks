@@ -77,6 +77,8 @@ _URL_TIMEOUT_S, _URL_MAX_BYTES = 30, 100 * 2**20
 _FILE = (str, os.PathLike, bytes, bytearray, io.BytesIO)  # inputs `decode_image` reads
 _DECODERS = 8  # threads at most for the files of one call
 _pool: tuple[int, ThreadPoolExecutor] | None = None  # (pid, pool): a forked child starts its own threads
+_CONVERTERS = 4  # row bands of a large integer image converted at once on the host (`_unit_float`)
+_THREADED = 1 << 21  # values from which it is: below, handing out the bands costs what they save
 
 
 def _is_pil(img: object) -> TypeGuard[Image.Image]:
@@ -235,6 +237,15 @@ def read_images(
                 f.cancel()
 
 
+def _threads() -> ThreadPoolExecutor:
+    """The process's threads for image work that releases the GIL: decoding files, converting large images."""
+    global _pool  # noqa: PLW0603 - one pool per process
+    if _pool is None or _pool[0] != os.getpid():
+        workers = min(_DECODERS, os.cpu_count() or 1)
+        _pool = os.getpid(), ThreadPoolExecutor(workers, thread_name_prefix="fastforks-decode")
+    return _pool[1]
+
+
 def _decoded(imgs: Sequence[ImageLike]) -> Sequence[ImageLike]:
     """`imgs` with the files of a pair / view list decoded in parallel (Pillow decodes without the GIL).
 
@@ -243,12 +254,8 @@ def _decoded(imgs: Sequence[ImageLike]) -> Sequence[ImageLike]:
     files = [i for i, img in enumerate(imgs) if isinstance(img, _FILE)]
     if len(files) < 2:  # noqa: PLR2004 - nothing to overlap
         return imgs
-    global _pool  # noqa: PLW0603 - one pool per process
-    if _pool is None or _pool[0] != os.getpid():
-        workers = min(_DECODERS, os.cpu_count() or 1)
-        _pool = os.getpid(), ThreadPoolExecutor(workers, thread_name_prefix="fastforks-decode")
     try:
-        rest = [_pool[1].submit(decode_image, imgs[i]) for i in files[1:]]  # ty: ignore[invalid-argument-type]
+        rest = [_threads().submit(decode_image, imgs[i]) for i in files[1:]]  # ty: ignore[invalid-argument-type]
     except RuntimeError:  # interpreter shutdown (an `atexit` handler): the sequential path decodes
         return imgs
     out = list(imgs)
@@ -661,6 +668,34 @@ def _planar_rgb8(a: np.ndarray) -> np.ndarray | None:
     return out
 
 
+def _unit_float(a: np.ndarray, scale: float) -> np.ndarray:
+    """The integer `[B, C, H, W]` as a contiguous float32 `a / scale`, large ones in row bands on threads.
+
+    The same values either way (each is one float32 division). A 12 MP uint8 photo takes 5 ms instead of 16.
+    """
+    s = np.float32(scale)
+    if a.size >= _THREADED:
+        out = np.empty(a.shape, np.float32)
+        rows = -(-a.shape[2] // _CONVERTERS)
+
+        def band(y: int) -> None:
+            np.divide(a[:, :, y : y + rows], s, out=out[:, :, y : y + rows], dtype=np.float32)
+
+        try:
+            rest = [_threads().submit(band, y) for y in range(rows, a.shape[2], rows)]
+        except RuntimeError:  # interpreter shutdown (an `atexit` handler): converted below
+            pass
+        else:
+            band(0)
+            for f in rest:
+                f.result()
+            return out
+    # planar in one pass: an interleaved float copy would need a second one for the contiguous result
+    out = a.astype(np.float32, order="C")
+    out /= s  # in float32, as the tensor path's `div_`
+    return out
+
+
 def _to_rgb_host(img: ImageLike, *, keep_uint8: bool = False) -> tuple[np.ndarray, int, tuple[float, float] | None]:
     """`_to_rgb` as NumPy (`arrays.HOST`): the same float32 values as the tensor path, computed on the host."""
     a = _as_tensor(img, host=True)
@@ -677,9 +712,7 @@ def _to_rgb_host(img: ImageLike, *, keep_uint8: bool = False) -> tuple[np.ndarra
         if scale is None:
             msg = f"unsupported image dtype {a.dtype} (use uint8, uint16 or float in [0, 1])"
             raise InputError(msg)
-        # planar in one pass: an interleaved float copy would need a second one below (28 against 15 ms at 12 MP)
-        a = a.astype(np.float32, order="C")
-        a /= np.float32(scale)  # in float32, as the tensor path's `div_`
+        a = _unit_float(a, scale)
     if a.shape[1] == 1:
         a = np.broadcast_to(a, (a.shape[0], _RGB, *a.shape[2:]))
     planar = _planar_rgb8(a) if a.dtype == np.uint8 else None

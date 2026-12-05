@@ -77,6 +77,22 @@ def test_byte_order():
     torch.testing.assert_close(to_rgb_batch(big, CPU), to_rgb_batch(big.astype("<u2"), CPU))
 
 
+@pytest.mark.parametrize("dtype", [np.uint8, np.uint16])
+@pytest.mark.parametrize("shape", [(1, 37, 53, 3), (2, 3, 40, 3), (1, 5, 9, 4), (1, 64, 48, 1)])
+def test_host_threaded_conversion(monkeypatch, dtype, shape):
+    """Large integer images are converted in row bands on threads on the host: the values of one pass."""
+    top = np.iinfo(dtype).max
+    img = np.random.default_rng(0).integers(0, top, shape, dtype, endpoint=True)
+    want = np.broadcast_to(
+        img[..., :3].transpose(0, 3, 1, 2).astype(np.float32) / np.float32(top), (shape[0], 3, *shape[1:3])
+    )
+    for threshold in (1 << 62, 1):
+        monkeypatch.setattr(image_mod, "_THREADED", threshold)
+        got = image_mod._to_rgb_host(img)[0]
+        assert (got.dtype, got.flags.c_contiguous) == (np.float32, True)
+        np.testing.assert_array_equal(got, want)
+
+
 def _png16(path, rgb):
     """Write `rgb` (uint16 HWC) as a 16-bit colour PNG (Pillow cannot write one)."""
 
