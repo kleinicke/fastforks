@@ -220,7 +220,13 @@ def read_images(
         try:
             while True:
                 for src in itertools.islice(it, 2 * workers - len(ahead)):
-                    ahead.append(pool.submit(decode_image, src))
+                    try:
+                        ahead.append(pool.submit(decode_image, src))
+                    except RuntimeError:  # interpreter shutdown (an `atexit` handler): no new work for threads
+                        yield from (f.result() for f in ahead)
+                        ahead.clear()
+                        yield from map(decode_image, itertools.chain((src,), it))
+                        return
                 if not ahead:
                     return
                 yield ahead.popleft().result()
@@ -241,7 +247,10 @@ def _decoded(imgs: Sequence[ImageLike]) -> Sequence[ImageLike]:
     if _pool is None or _pool[0] != os.getpid():
         workers = min(_DECODERS, os.cpu_count() or 1)
         _pool = os.getpid(), ThreadPoolExecutor(workers, thread_name_prefix="fastforks-decode")
-    rest = [_pool[1].submit(decode_image, imgs[i]) for i in files[1:]]  # ty: ignore[invalid-argument-type]
+    try:
+        rest = [_pool[1].submit(decode_image, imgs[i]) for i in files[1:]]  # ty: ignore[invalid-argument-type]
+    except RuntimeError:  # interpreter shutdown (an `atexit` handler): the sequential path decodes
+        return imgs
     out = list(imgs)
     try:
         out[files[0]] = decode_image(imgs[files[0]])  # ty: ignore[invalid-argument-type]

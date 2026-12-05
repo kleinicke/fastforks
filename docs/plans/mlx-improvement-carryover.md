@@ -220,9 +220,9 @@ Metal conv implementation, not the port; they stay MPS-routed (`apple_mlx.json` 
   - Stress, no crash and no changed output: 20 s each of new warm-up threads in a loop (about 5000-15000 per run)
     beside repeated calls (rtdetrv2-s, span-x4, xfeat, rtmpose-t, dav2-s) and repeated loads (rtdetrv2-s, span-x4,
     xfeat).
-  - Seen on the way, the same with and without the thread, not fixed: calling a loaded MLX model in a forked child
-    segfaults; a first `fastforks.load` inside an `atexit` handler raises "can't register atexit after shutdown"
-    (`concurrent.futures` import in `_core.image`).
+  - Seen on the way, the same with and without the thread: calling a loaded MLX model in a forked child segfaults
+    (since refused with an error, see "Process edges"); a first `fastforks.load` inside an `atexit` handler raised
+    (fixed, see there).
   - Not run: other Mac generations, MLX 0.31, CUDA.
 - TotalSegmentator follow-up (2026-12-05, M1 Pro):
   - `v3-total-small-3mm` runs on MLX (float16 and float32; five volumes of different shapes and spacings). No v3 ref
@@ -371,3 +371,10 @@ CHANGELOG. The conversion sources changed, so `sam3` reconverts once.
 - Not torch-free yet: `video` (frame resize in `model.prepare`, `video.prefetch`, `video_instances`, result tensors).
 - TotalSegmentator and nnInteractive still import torch: their glue (`volume/_nnunet.py`, `_resample.py`, `_post.py`,
   the model modules; over 200 `torch.` uses) is the network's whole host side and needs a port of its own.
+
+## Process edges (2026-12-05)
+
+- `atexit`: `concurrent.futures.thread` registers a threading exit hook at import, which Python refuses once shutdown
+  began, so `fastforks/__init__.py` imports it (about 0.9 ms under `-X importtime`; every load imported it before).
+  Pools take no `submit` then: `read_images`, `_decoded` and `write_tiff` fall back to the calling thread. Rejected:
+  importing the pool lazily at each use, because torch itself imports `ThreadPoolExecutor`, so torch outputs still failed.

@@ -12,6 +12,7 @@ then need no torch; see `fastforks._core.arrays`).
 
 from __future__ import annotations
 
+import concurrent.futures.thread  # noqa: F401 - registers an exit hook, refused after shutdown: before any `atexit` load
 import importlib
 import importlib.metadata
 from typing import TYPE_CHECKING, Any

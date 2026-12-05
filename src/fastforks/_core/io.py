@@ -138,7 +138,10 @@ def write_tiff(path: str | Path, a: np.ndarray, bits: int | None = None, descrip
     if bits is not None:
         a = _round_mantissa(a, bits)
     h, w = a.shape
-    strips = list(_pool().map(lambda i: _strip(a[i : i + _ROWS]), range(0, h, _ROWS)))
+    try:
+        strips = list(_pool().map(lambda i: _strip(a[i : i + _ROWS]), range(0, h, _ROWS)))
+    except RuntimeError:  # interpreter shutdown (an `atexit` handler): the pool takes no new work
+        strips = [_strip(a[i : i + _ROWS]) for i in range(0, h, _ROWS)]
     n = len(strips)
     text = description.encode("ascii", "replace").ljust(8) + b"\x00" if description else b""  # > 4 bytes: not inline
     pad = b"\x00" * (len(text) % 2)  # the value area is word-aligned
