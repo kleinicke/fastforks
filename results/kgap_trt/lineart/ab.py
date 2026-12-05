@@ -23,7 +23,8 @@ with torch.inference_mode():
     t = time.perf_counter()
     res = m(img)
     y = getattr(res, "edges", None)
-    y = res.alpha if y is None else y
+    y = getattr(res, "alpha", None) if y is None else y
+    y = res.image if y is None else y
     torch.cuda.synchronize()
     first = time.perf_counter() - t
     torch.save(y.cpu(), out)
