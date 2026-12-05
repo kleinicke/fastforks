@@ -105,7 +105,12 @@ class _Attention:
         self.c8 = int(h.query_conv.conv.weight.shape[0])
         self.c = int(h.value_conv.conv.weight.shape[0])
         self.proj = _fused([h.query_conv, h.key_conv, h.value_conv, w.query_conv, w.key_conv, w.value_conv], dtype)
-        self.gamma = [_arr((1,), dtype, lambda a=a: _np(a.gamma)) for a in (h, w)]
+        # repeated over the channels: `mx.compile` writes a captured size-1 array into the fused kernel's source (one
+        # Metal library per gamma, each about 0.25 s of a first-ever call); longer arrays are kernel inputs
+        self.gamma = [
+            mx.contiguous(mx.broadcast_to(_arr((1,), dtype, lambda a=a: _np(a.gamma)), (self.c,))) for a in (h, w)
+        ]
+        mx.eval(self.gamma)
 
     def _one(self, qkv: mx.array, gamma: mx.array) -> mx.array:
         _, h, w, _ = qkv.shape
@@ -223,12 +228,22 @@ class _Sica:
             offset += n
         return parts[0] if len(parts) == 1 else mx.concatenate(parts, axis=-1)
 
-    def _prob(self, smap: mx.array, lmap: mx.array | None, hw: tuple[int, int]) -> mx.array:
-        """The class probabilities `[ctx, h * w]` (float32): foreground, background, confusion (, then of `lmap`)."""
-        p = mx.sigmoid(mlx_rsu.up_like(smap, hw)) - self.thr
-        prob = [mx.clip(p, 0, 1), mx.clip(-p, 0, 1), self.thr - mx.abs(p)]
-        if self.lthr is not None and lmap is not None:
-            lp = mx.sigmoid(mlx_rsu.up_like(lmap, hw)) - self.lthr
+    def _prob(
+        self,
+        smap: mx.array,
+        lmap: mx.array | None,
+        hw: tuple[int, int],
+        thr: mx.array,
+        lthr: mx.array | None,
+    ) -> mx.array:
+        """The class probabilities `[ctx, h * w]` (float32): foreground, background, confusion (, then of `lmap`).
+
+        The thresholds are arguments, not captured: the three modules share the Metal libraries.
+        """
+        p = mx.sigmoid(mlx_rsu.up_like(smap, hw)) - thr
+        prob = [mx.clip(p, 0, 1), mx.clip(-p, 0, 1), thr - mx.abs(p)]
+        if lthr is not None and lmap is not None:
+            lp = mx.sigmoid(mlx_rsu.up_like(lmap, hw)) - lthr
             prob += [mx.clip(lp, 0, 1), mx.clip(-lp, 0, 1)]
         return mx.concatenate(prob, axis=-1).reshape(-1, self.ctx).T
 
@@ -278,7 +293,7 @@ class _Sica:
         if (h * w) % self.c_in:
             msg = f"InSPyReNet's SICA needs a map of a multiple of {self.c_in} positions, got {h} x {w}"
             raise ValueError(msg)
-        prob = self.prob_step(smap, lmap, hw)
+        prob = self.prob_step(smap, lmap, hw, self.thr, self.lthr)
         group = max(1, min(self.c_in, STRIP_BYTES // (4 * h * w)))  # channels per context step
         context = 0.0
         for c0 in range(0, self.c_in, group):
