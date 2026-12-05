@@ -20,6 +20,7 @@ interleaved hand/graph bench (min of N), not `mlx_core_ab.py quick`, which drift
 | 12 | Staged head: `sync` hook in the shared Depth Anything head, `mx.eval` after trunk, each branch and fuse stage, out1, resize | any2full-l | fp16 994x1482 transient 1343 -> 443 MB, ~1.05x | any2full | Depth Anything V2 / Video / BridgeDepth users of the shared head (default `sync` is a no-op, so unchanged); try passing `sync=mx.eval` when not compiled. |
 | 13 | Eval each wide head convolution on its own instead of all queued in one evaluation (im2col transients add up) | raft-stereo | fp32 994x1482 call peak 2982 -> 1958 MB, 0.98x | raft_stereo context heads | Any hand port ending in several wide 3x3 heads under one `mx.eval`. |
 | 14 | Eval a big float32 VGG map per stage and band its full-resolution 3x3 convs (im2col bound 256 MB) | loma (shared dedode) | b128 fp32 768x1024 call peak 2855 -> 1778 MB, 0.89x | dedode `_Vgg` / `_Conv3` (eager only) | DeDoDe, DaD, romav2 users of the shared VGG. |
+| 15 | One compiled iteration is one evaluation and keeps all its transients: compile it in parts and `async_eval` each, waiting only for the part before (`mlx_stereo._queue`); run the context encoder before the volume exists | igev-stereo | 1024x1504 MLX peak fp32 3851 -> 3142, fp16 2114 -> 1616 MB; warm 0 to +0.8 %; same fused kernel libraries (gputrace names); bit-identical | `igev_blocks.mlx_stereo.MlxIgevUpdate` (IGEV-Stereo, GREAT-IGEV: fp32 3859 -> 3224-3301, fp16 2118 -> 1648-1671; 480x640 fp32 +49 MB) | Selective-IGEV (loop holds the peak: fp32 3838, fp16 2121 MB; its selective 1/4 GRU needs its own parts; context first alone does not move the peak). IGEV++: the geometry stage holds it (fp32 4614, fp16 2749 MB) and context first raises the call peak (4867 / 2879), so it needs work inside `_geometry`. MoCha: not measured stage by stage (own loop, already context first). Monster family: not tried. |
 
 ## Checked, no action (in-process interleaved, hand/graph min)
 
@@ -29,20 +30,25 @@ shvit-s4 fp16 1.04: GroupNorm1 in fp32 on tiny maps, noise-level, accepted.
 
 ## Still to do
 
-segformer-b0 fp32 transient 1.29x; heavier-peak group left (igev-stereo,
+segformer-b0 fp32 transient 1.29x; heavier-peak group left (
 mobile-sam fp32, efficientvit-sam, rtmw-l, raft-stereo, retinaface, loma-b128; any2full-l still 443 vs graph 231 MB); siglip2 (features task); defom, da3.
 
 ## Tried and rejected
 
-- igev-stereo fp32 994x1482 (hand 0.90x time, call peak 3845 vs graph 2005 MB): the peak is the compiled GRU iteration
-  (3x3 convs on the 384-channel concat at 1/4 resolution). Stage-by-stage volume eval did not move it; an uncompiled
-  iteration with banded GRU convs gave 2488 MB but 1.38x time. Kept compiled: faster, accepted exception.
+- igev-stereo fp32 994x1482, what holds the peak (2026-12-05, M1 Pro): one evaluation keeps all its transients, and the
+  compiled iteration was one evaluation, so the Winograd temporaries of the 1/4 GRU's two wide 3x3 convs (384 -> 256,
+  384 -> 128 channels), the motion encoder and the disparity head were alive together (3.8 GB); the context encoder,
+  run after the volume and lookups existed, was 3.6 GB. Fixed by row 15 (still above the graph's 2005 MB). Rejected on the way (fp32 peak, warm time):
+  an uncompiled iteration with banded GRU convs 2488 MB, 1.38x; `MLX_MAX_OPS_PER_BUFFER=1` 3.2 GB, 1.16x; waiting
+  (`mx.eval`) between 3 or 4 parts 2.2-3.0 GB, 1.28x and worse; splitting only the first GRU convs off 2.7 GB, 1.12x.
+- Not enabled (trade-off): more evaluation points in the context stage lower the fp32 call peak from 3142 towards the
+  loop's 2817 MB, about +30-40 ms (+0.8 %) for each point.
 
 ## Left as measured exceptions (2026-11-30)
 
 All are within 1.1-1.3x of the graph's peak with the hand port equal or faster in time, or tiny in absolute terms:
 mobile-sam fp32 (348 vs 284 MB; the convolutional stage's 336 MB compiled is the floor), efficientvit-sam fp32
-(0.81x time, peak 2375 MB at 1024^2 after the per-block change), igev-stereo fp32 (above), igev-plusplus fp32
+(0.81x time, peak 2375 MB at 1024^2 after the per-block change), igev-stereo fp32 (above, still over the graph's), igev-plusplus fp32
 (4170 vs 3729 MB, 0.89-0.93x), segformer-b0 (small absolute), defom (1.03 fp16 / 1.07 fp32 time at 994x1482: banded uncompiled iteration), c-fast-foundationstereo.
 Fixed or checked since: loma fp32 (row 14), disk-lightglue fp16 (re-measured 0.40x time, peak 826 vs graph 974 MB: the
 survey row was drift), totalsegmentator-total-3mm (256 MB cache: first call 2.9 -> 0.5 s, warm 492 vs MPS 522 ms; its

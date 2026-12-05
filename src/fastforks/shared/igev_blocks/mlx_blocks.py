@@ -8,7 +8,7 @@ families share:
 - `context`: the context encoder (`MultiBasicEncoder`, batch norms), per level `(net, inp)`;
 - `hourglass`: the 3-D cost aggregation with its image-feature gates (`FeatureAtt`);
 - `GeoLookup`: the combined geometry / all-pairs correlation volume and its 1-D lookups (`FastGeoEncodingVolume`);
-- `gru`: `ConvGRU` with the z / r convolutions as one, `pool2x`, `interp`.
+- `gru`: `ConvGRU` with the z / r convolutions as one (`gru_gates`, `gru_hidden`), `pool2x`, `interp`.
 
 Instance norms take float32 statistics; everything else runs in the activations' dtype.
 """
@@ -42,6 +42,8 @@ __all__ = [
     "feature",
     "gate",
     "gru",
+    "gru_gates",
+    "gru_hidden",
     "hourglass",
     "inorm",
     "interp",
@@ -425,10 +427,19 @@ def interp(x: mx.array, size: tuple[int, int]) -> mx.array:
 
 def gru(h: mx.array, ctx: list[mx.array], x: mx.array, m: tuple[Conv, Conv]) -> mx.array:
     """`ConvGRU(h, cz, cr, cq, *x)` with `x` already concatenated; `ctx[0]` is `[cz | cr]` (one array)."""
-    zr = mx.sigmoid(conv(mx.concatenate([h, x], axis=-1), m[0]) + ctx[0])
+    return gru_hidden(h, gru_gates(h, ctx[0], x, m[0]), ctx[1], x, m[1])
+
+
+def gru_gates(h: mx.array, czr: mx.array, x: mx.array, c: Conv) -> mx.array:
+    """The first half of `gru`: the gates `[z | r]`."""
+    return mx.sigmoid(conv(mx.concatenate([h, x], axis=-1), c) + czr)
+
+
+def gru_hidden(h: mx.array, zr: mx.array, cq: mx.array, x: mx.array, c: Conv) -> mx.array:
+    """The second half of `gru`: the new hidden state from the gates."""
     k = h.shape[-1]
     z, r = zr[..., :k], zr[..., k:]
-    q = mx.tanh(conv(mx.concatenate([r * h, x], axis=-1), m[1]) + ctx[1])
+    q = mx.tanh(conv(mx.concatenate([r * h, x], axis=-1), c) + cq)
     return h + z * (q - h)
 
 

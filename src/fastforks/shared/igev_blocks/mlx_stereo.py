@@ -6,28 +6,46 @@ gate and hourglass, the fp32 initial disparity, the geometry / correlation looku
 
 The run dtype covers what `forward_fast` runs in fp16: the convolutions, the volumes and the GRUs. Float32:
 instance-norm statistics, the softmax and regression of the initial disparity, the geometry volume and its lookups, the
-disparity state and the upsampling. Stages are evaluated one at a time, so only one stage's temporaries are alive; each
-iteration is one compiled function, the next one queued before the previous one is waited on.
+disparity state and the upsampling. Stages are evaluated one at a time, so only one stage's temporaries are alive. An
+iteration is one compiled function (IGEV-Stereo and GREAT-IGEV: several, `MlxIgevUpdate._updates`), the next one queued
+before the previous one is waited on.
 """
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from fastforks._core.mlx import mx
 from fastforks.kernels.graph_mlx.ops import gwc_volume
 
 from . import mlx_blocks as bl
 
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
 __all__ = ["MlxIgevBase", "MlxIgevUpdate"]
 
 GROUPS = 8  # the group-wise correlation's groups (`forward_fast`)
+
+
+def _queue() -> tuple[Callable[..., None], list[mx.array]]:
+    """`push(*arrays)` starts their evaluation and waits for the arrays pushed before; also the last ones pushed."""
+    last: list[mx.array] = []
+
+    def push(*arrays: mx.array) -> None:
+        mx.async_eval(*arrays)
+        if last:
+            mx.eval(*last)
+        last[:] = arrays
+
+    return push, last
 
 
 class MlxIgevBase:
     """`forward_fast` of an IGEV-family `net` (float32 weights) in `dtype` (the name), `iters` updates."""
 
     mask_scale = 1.0  # `mask_feat_4` scale (Selective-IGEV: 0.25)
+    context_first = False  # the context before the features: its temporaries end before the volume and lookups exist
 
     def __init__(self, net: Any, dtype: str, iters: int) -> None:  # noqa: ANN401 - the family's `IGEVStereo`
         """Copy the shared weights of `net` to MLX; `_family(net, w)` copies the rest."""
@@ -66,6 +84,17 @@ class MlxIgevBase:
     def _iteration(self, *state: mx.array) -> tuple[mx.array, ...]:
         """`(*nets, disp, *constants, *lookups)` -> `(*nets, disp)`: one update and the disparity step."""
         raise NotImplementedError
+
+    def _updates(
+        self, nets: list[mx.array], disp: mx.array, constants: list[mx.array], lookups: list[mx.array]
+    ) -> tuple[mx.array, mx.array]:
+        """The `iters` updates: the last 1/4 hidden state and disparity (queued, not waited for)."""
+        state = (*nets, disp)
+        push, _ = _queue()
+        for _i in range(self.iters):
+            state = self._step(*state, *constants, *lookups)
+            push(*state)
+        return state[0], state[-1]
 
     # shared pieces ----------------------------------------------------------------------------------------------------
 
@@ -117,9 +146,16 @@ class MlxIgevBase:
         """`disp_head`, float32."""
         return bl.conv(bl.relu(bl.conv(net0, self.head[0])), self.head[1]).astype(mx.float32)
 
+    def _evaluated_context(self, im: mx.array) -> tuple[list[mx.array], list[mx.array]]:
+        """`_context`, evaluated."""
+        nets, constants = self._context(im)
+        mx.eval(nets, constants)
+        return nets, constants
+
     def __call__(self, left: mx.array, right: mx.array) -> mx.array:
         """Disparity `[1, H, W]` (float32) of a padded float32 pair `[1, 3, H, W]` (multiples of 32)."""
         im1, im2 = ((2 * (x / 255.0) - 1.0).transpose(0, 2, 3, 1).astype(self.dtype) for x in (left, right))
+        context = self._evaluated_context(im1) if self.context_first else None
         # right view first: only its 1/4 matching features are kept
         match_r = self._match(mx.concatenate([bl.feature(im2, self.feature)[0], self._stem4(im2)[1]], axis=-1))
         mx.eval(match_r)
@@ -130,18 +166,9 @@ class MlxIgevBase:
         mx.eval(match_l, stem_2x, feats)
         lookups, disp, extra = self._geometry(match_l, match_r, feats)
         del feats, match_l, match_r
-        nets, constants = self._context(im1)
-        constants = [*constants, *extra]
-        mx.eval(nets, constants)
-        state = (*nets, disp)
-        prev = None
-        for _ in range(self.iters):
-            state = self._step(*state, *constants, *lookups)
-            mx.async_eval(state)
-            if prev is not None:
-                mx.eval(prev)
-            prev = state
-        net0, disp = state[0], state[-1]
+        nets, constants = context or self._evaluated_context(im1)
+        del context
+        net0, disp = self._updates(nets, disp, [*constants, *extra], lookups)
         mask = bl.relu(bl.conv(net0, self.mask))
         if self.mask_scale != 1.0:
             mask = mask * self.mask_scale
@@ -153,7 +180,20 @@ class MlxIgevBase:
 
 
 class MlxIgevUpdate(MlxIgevBase):
-    """IGEV-Stereo's context encoder (`context_zqr_convs`) and 3-level `BasicMultiUpdateBlock` (GREAT-IGEV's too)."""
+    """IGEV-Stereo's context encoder (`context_zqr_convs`) and 3-level `BasicMultiUpdateBlock` (GREAT-IGEV's too).
+
+    `_updates` compiles the update in parts instead of one `_iteration`, so that the temporaries of the 1/4 GRU's two
+    wide convolutions, the motion encoder and the disparity head are not alive together (one command buffer would keep
+    them all).
+    """
+
+    context_first = True
+
+    def __init__(self, net: Any, dtype: str, iters: int) -> None:  # noqa: ANN401 - the family's `IGEVStereo`
+        """As `MlxIgevBase`, and compile the parts of the update."""
+        super().__init__(net, dtype, iters)
+        parts = (self._coarse, self._fine, self._gates, self._hidden, self._next, self._advance)
+        self._parts = tuple(mx.compile(f) for f in parts)
 
     def _family(self, net: Any, w: bl.Weights) -> None:  # noqa: ANN401 - `IGEVStereo`
         self.cnet = w.context(net.cnet, net.context_zqr_convs)
@@ -164,13 +204,57 @@ class MlxIgevUpdate(MlxIgevBase):
         context = bl.context(im, self.cnet)
         return [n for n, _ in context], [c for _, cs in context for c in cs]
 
-    def _iteration(self, *state: mx.array) -> tuple[mx.array, ...]:
-        """One update (`BasicMultiUpdateBlock`, three GRU levels) and the disparity step."""
-        net0, net1, net2, disp = state[:4]
-        ctx, lookups = state[4:10], list(state[10:])
+    # one update (`BasicMultiUpdateBlock`, three GRU levels) and the disparity step, in parts --------------------------
+
+    def _coarse(self, net0: mx.array, net1: mx.array, net2: mx.array, *ctx: mx.array) -> tuple[mx.array, mx.array]:
+        """The 1/16 and 1/8 GRUs: `(net1, net2)`; `ctx` the six constants of the levels."""
         net2 = bl.gru(net2, list(ctx[4:6]), bl.pool2x(net1), self.grus[2])
         x = mx.concatenate([bl.pool2x(net0), bl.interp(net2, net1.shape[1:3])], axis=-1)
-        net1 = bl.gru(net1, list(ctx[2:4]), x, self.grus[1])
-        x = mx.concatenate([self._motion(disp, lookups), bl.interp(net1, net0.shape[1:3])], axis=-1)
-        net0 = bl.gru(net0, list(ctx[0:2]), x, self.grus[0])
-        return net0, net1, net2, disp + self._delta(net0)
+        return bl.gru(net1, list(ctx[2:4]), x, self.grus[1]), net2
+
+    def _fine(self, net0: mx.array, net1: mx.array, disp: mx.array, *lookups: mx.array) -> mx.array:
+        """The 1/4 GRU's input: motion features and the up-sampled 1/8 state."""
+        return mx.concatenate([self._motion(disp, list(lookups)), bl.interp(net1, net0.shape[1:3])], axis=-1)
+
+    def _gates(self, net0: mx.array, x: mx.array, czr: mx.array) -> mx.array:
+        return bl.gru_gates(net0, czr, x, self.grus[0][0])
+
+    def _hidden(self, net0: mx.array, zr: mx.array, x: mx.array, cq: mx.array) -> mx.array:
+        return bl.gru_hidden(net0, zr, cq, x, self.grus[0][1])
+
+    def _advance(self, net0: mx.array, disp: mx.array) -> mx.array:
+        """The disparity step."""
+        return disp + self._delta(net0)
+
+    def _next(
+        self, net0: mx.array, net1: mx.array, net2: mx.array, disp: mx.array, *ctx: mx.array
+    ) -> tuple[mx.array, mx.array, mx.array]:
+        """The disparity step and the next update's coarse GRUs: `(disp, net1, net2)`."""
+        return (self._advance(net0, disp), *self._coarse(net0, net1, net2, *ctx))
+
+    def _updates(
+        self, nets: list[mx.array], disp: mx.array, constants: list[mx.array], lookups: list[mx.array]
+    ) -> tuple[mx.array, mx.array]:
+        """The `iters` updates in compiled parts, each queued before the part before it is waited for."""
+        coarse, fine, gates, hidden, step, advance = self._parts
+        net0, net1, net2 = nets
+        push, last = _queue()
+        if self.iters:
+            net1, net2 = coarse(net0, net1, net2, *constants)
+            push(net1, net2)
+        for i in range(self.iters):
+            x = fine(net0, net1, disp, *lookups)
+            push(x)
+            zr = gates(net0, x, constants[0])
+            push(zr)
+            net0 = hidden(net0, zr, x, constants[1])
+            push(net0)
+            if i + 1 < self.iters:
+                disp, net1, net2 = step(net0, net1, net2, disp, *constants)
+                push(disp, net1, net2)
+            else:
+                disp = advance(net0, disp)
+                push(disp)
+        if last:
+            mx.eval(*last)
+        return net0, disp
