@@ -1,0 +1,8 @@
+ppocrv5-server: fc (18385, 120) torch.float16 -> 18392
+rows 2082: linear 0.513 -> 0.410 ms, linear+softmax_best 0.711 -> 0.602 ms; logits bitwise False, k equal True, p equal False (max diff 0.00134)
+rows 2022: linear 0.500 -> 0.322 ms, linear+softmax_best 0.691 -> 0.511 ms; logits bitwise False, k equal True, p equal False (max diff 4.58e-05)
+rows 1564: linear 0.394 -> 0.313 ms, linear+softmax_best 0.536 -> 0.450 ms; logits bitwise False, k equal True, p equal True (max diff 0)
+ppocrv5-mobile: fc (18385, 120) torch.float16 -> 18392
+rows 2082: linear 0.512 -> 0.410 ms, linear+softmax_best 0.710 -> 0.603 ms; logits bitwise False, k equal True, p equal False (max diff 0.000183)
+rows 2022: linear 0.498 -> 0.322 ms, linear+softmax_best 0.689 -> 0.511 ms; logits bitwise False, k equal True, p equal True (max diff 0)
+rows 1564: linear 0.394 -> 0.313 ms, linear+softmax_best 0.536 -> 0.450 ms; logits bitwise False, k equal True, p equal False (max diff 0.00146)

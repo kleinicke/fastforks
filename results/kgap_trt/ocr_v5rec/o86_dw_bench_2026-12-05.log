@@ -1,0 +1,11 @@
+x (1, 128, 272, 480) w (3, 3, 128) s (2, 2) p (1, 1) act 0 x2: dwconv 118.5 us, +copy 135.3 us, dw_nhwc nan us, bitwise None
+x (1, 512, 136, 240) w (3, 3, 512) s (2, 2) p (1, 1) act 0 x2: dwconv 115.6 us, +copy 127.1 us, dw_nhwc nan us, bitwise None
+x (1, 192, 68, 120) w (5, 5, 192) s (1, 1) p (2, 2) act 1 x36: dwconv 56.3 us, +copy 63.3 us, dw_nhwc 37.9 us, bitwise True
+x (1, 1024, 68, 120) w (3, 3, 1024) s (2, 2) p (1, 1) act 0 x2: dwconv 46.9 us, +copy 55.2 us, dw_nhwc nan us, bitwise None
+x (1, 384, 34, 60) w (5, 5, 384) s (1, 1) p (2, 2) act 1 x12: dwconv 43.4 us, +copy 49.1 us, dw_nhwc 30.4 us, bitwise True
+x (6, 48, 24, 1324) w (3, 3, 48) s (2, 1) p (1, 1) act 0 x1: dwconv 63.1 us, +copy 115.3 us, dw_nhwc nan us, bitwise None
+x (6, 128, 12, 1324) w (3, 3, 128) s (1, 2) p (1, 1) act 0 x1: dwconv 107.2 us, +copy 141.0 us, dw_nhwc nan us, bitwise None
+x (6, 512, 12, 662) w (3, 3, 512) s (2, 1) p (1, 1) act 0 x1: dwconv 202.9 us, +copy 329.5 us, dw_nhwc nan us, bitwise None
+x (6, 192, 6, 662) w (5, 5, 192) s (1, 1) p (2, 2) act 1 x18: dwconv 97.1 us, +copy 110.8 us, dw_nhwc 54.6 us, bitwise True
+x (6, 1024, 6, 662) w (3, 3, 1024) s (2, 1) p (1, 1) act 0 x1: dwconv 200.9 us, +copy 327.1 us, dw_nhwc nan us, bitwise None
+x (6, 384, 3, 662) w (5, 5, 384) s (1, 1) p (2, 2) act 1 x6: dwconv 82.5 us, +copy 96.1 us, dw_nhwc 45.9 us, bitwise True

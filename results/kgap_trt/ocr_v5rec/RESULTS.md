@@ -102,3 +102,31 @@ Change: `_Stem.max_pool` and `PPHGNetV2B4.pool` are swappable functions (portabl
 `conv_ops.maxpool` (the SAME pad as the symmetric pad's output minus the first row / column: the stem's input is >= 0,
 so -inf padding equals the zero padding) and `conv_ops.avgpool` (bitwise as PyTorch). Per rec batch: max pool + pad copy 358 -> 25 us,
 average pool 384 -> 125 us; detector stem max pool 0.82 ms -> ~0.05.
+
+# O85 (rejected) CTC classifier GEMM with N padded to a multiple of 8 (2026-12-05)
+
+- `o85_fc_bench.py` -> `o85_fc_bench_2026-12-05.log` (RTX 5060 Ti, commit d123b1534). The `[M, 120] x [120, 18385]` classifier
+  runs cuBLAS's align1 kernel; padding N to 18392 (zero weights, -inf bias) gets align8: linear 0.51 -> 0.41 / 0.50 -> 0.32 ms
+  per rec batch, linear + softmax_best 0.71 -> 0.60 ms. Logits are not bitwise equal (another GEMM kernel), argmax equal,
+  p differs up to 1.5e-3. Rejected: ~0.5 ms per page is not worth losing bit equality.
+
+# O86 ppocrv5: stride-1 5x5 depthwise layers on ocr_levels.depthwise_nhwc (2026-12-05)
+
+- GPU RTX 5060 Ti, before = d123b1534, after = + this change. Command: `TAG=2026-12-05zh bash results/kgap_trt/ocr_host/ab_host.sh ppocrv5-server@1 ppocrv5-mobile@1`
+  (raw `../ocr_host/ab_2026-12-05zh.jsonl`). Exactness: `o83_dump.py` / `o83_cmp.py`: det map and rec logits bitwise equal.
+  Per-layer bench: `o86_dw_bench.py` -> `o86_dw_bench_2026-12-05.log`. Tests: test_ocr_ppocrv5 + kernel fuzz (ocr/fvm) 86 passed.
+
+| ppocrv5-server | before | after |
+|---|---|---|
+| full call (ms) | 89.86 | 85.90 |
+| detector (ms) | 23.46 | 23.06 |
+| recogniser, 4 batches (ms) | 56.99 | 53.35 |
+| peak over resident (MiB) | 348 | 348 |
+| texts md5 | aca7407014 | aca7407014 |
+
+v5-mobile: 36.14 -> 36.18 ms (no change: its depthwise layers use hardswish, which `depthwise_nhwc` does not cover).
+
+Change: `_FvmConvBN` / `_FvmRep` depthwise layers that fit `ocr_levels.depthwise_nhwc` (stride 1, 5/7/9 taps, act none/relu;
+the v6 graph path already did this) run there instead of fvm_conv's `dwconv_tw`. Per layer: rec `[6, 192, 6, 662]` 97 -> 55 us
+(18 per batch), `[6, 384, 3, 662]` 83 -> 46 us (6 per batch), detector `[1, 192, 68, 120]` 56 -> 38 us (36), `[1, 384, 34, 60]` 43 -> 30 us (12).
+Like-for-like: v5-server Kernels 85.9 ms vs TRT pipeline estimate 88.3 ms (0.97x).

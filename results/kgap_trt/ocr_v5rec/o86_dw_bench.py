@@ -1,0 +1,75 @@
+"""O86: v5-server light-layer depthwise convs: fvm_conv dwconv (+ int64 slice copy) vs ocr_levels.depthwise_nhwc.
+Shapes captured from one rec batch and the det page; bitwise check. usage: o86_dw_bench.py REF"""
+import statistics
+import sys
+import time
+import warnings
+
+import torch
+
+import fastforks
+from fastforks._optimize import conv_ops
+from fastforks.kernels import ocr_levels
+from fastforks.ocr import _runner as R
+from fastforks.ocr._api import text_page
+from fastforks.ocr.models.ppocrv5 import model as M
+
+warnings.filterwarnings("ignore")
+m = fastforks.load(sys.argv[1], mode="kernels", device="cuda")
+r = m._runner
+img = torch.from_numpy(text_page(1080, 1920)).permute(2, 0, 1).cuda()[None].contiguous()
+seen = {}
+
+
+def hook(mod, inp, out):
+    x = inp[0]
+    key = (tuple(x.shape), tuple(mod.weight.shape), tuple(mod.stride), tuple(mod.padding))
+    if key not in seen:
+        seen[key] = [mod, x.clone(memory_format=torch.channels_last), 0]
+    seen[key][2] += 1
+
+
+hs = [mod.register_forward_hook(hook) for net in (r.det, r.rec) for mod in net.modules()
+      if isinstance(mod, M._FvmConvBN) and mod.depthwise]
+
+
+def med(f, n=5, rounds=3, warm=3):
+    for _ in range(warm):
+        f()
+    rs = []
+    for _ in range(rounds):
+        ts = []
+        for _ in range(n):
+            torch.cuda.synchronize()
+            t = time.perf_counter()
+            f()
+            torch.cuda.synchronize()
+            ts.append(time.perf_counter() - t)
+        rs.append(statistics.median(ts))
+    return statistics.median(rs) * 1e6
+
+
+with torch.inference_mode():
+    bgr = r._levels(img)
+    page = R.det_input(bgr)
+    r._detect(page)
+    quads = R.text_boxes(r._detect(page), tuple(bgr.shape[-2:]), box_threshold=r.ctx.params.box_threshold,
+                         unclip_ratio=r.ctx.params.unclip_ratio, max_candidates=r.max_candidates, labels=r._labels)
+    crops = R.line_crops(bgr, quads, r._crop_quads)
+    x0 = next(x for _, x in R.rec_batches(crops, 6, r._rec_lines))
+    rec = r._page_recogniser(page)
+    rec(x0)
+    for h in hs:
+        h.remove()
+    for (xs, ws, st, pd), (mod, x, cnt) in seen.items():
+        y0 = mod(x)
+        y1 = ocr_levels.depthwise_nhwc(x, mod.weight, mod.bias, tuple(pd), mod.act) if st == (1, 1) else None
+        ys = y0.shape
+        buf = torch.empty((ys[0], ys[1] * 3, ys[2], ys[3]), dtype=x.dtype, device=x.device,
+                          memory_format=torch.channels_last)[:, ys[1]:2 * ys[1]]
+        t0 = med(lambda: mod(x))
+        tc = med(lambda: M._copy_cl(buf, mod(x)))
+        t1 = med(lambda: ocr_levels.depthwise_nhwc(x, mod.weight, mod.bias, tuple(pd), mod.act)) if y1 is not None else float("nan")
+        eq = torch.equal(y0, y1) if y1 is not None else None
+        print(f"x {xs} w {ws} s {st} p {pd} act {mod.act} x{cnt}: dwconv {t0:.1f} us, +copy {tc:.1f} us, "
+              f"dw_nhwc {t1:.1f} us, bitwise {eq}", flush=True)
