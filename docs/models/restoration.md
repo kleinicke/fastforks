@@ -833,8 +833,8 @@ CPU, float32: max |diff| <= 1e-05 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `span-x4` | 0.00072 / 0.00298 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `sr_conv@131811dfa1c4:sm_120`, `sr_ops@bdc1ebcdeb83:sm_120` |
-| `span-x2` | 0.00173 / 0.01828 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `sr_conv@131811dfa1c4:sm_120`, `sr_ops@bdc1ebcdeb83:sm_120` |
+| `span-x4` | 0.00072 / 0.003 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `sr_conv@131811dfa1c4:sm_120`, `sr_ops@bdc1ebcdeb83:sm_120` |
+| `span-x2` | 0.00159 / 0.0166 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `sr_conv@131811dfa1c4:sm_120`, `sr_ops@bdc1ebcdeb83:sm_120` |
 
 </details>
 
