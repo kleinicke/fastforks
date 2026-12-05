@@ -1,5 +1,5 @@
 """Per-step listing of a PP-OCRv6 kernels program (rec on one line batch or det on the page): op, shapes, layout, ms.
-usage: steps.py REF [rec|det]"""
+usage: [CL=1] steps.py REF [rec|det]"""
 import sys
 import time
 import warnings
@@ -27,6 +27,10 @@ with torch.inference_mode():
     batches = [x for _, x in R.rec_batches(R.line_crops(bgr, quads, r._crop_quads), 6, r._rec_lines)]
     net = r.rec if which == "rec" else r.det
     x0 = batches[0] if which == "rec" else page
+    if which == "det" and __import__("os").environ.get("CL"):  # the channels-last + fvm_convs prototype (det_cl.py)
+        net.steps = [("depthwise_conv2d" if n == "depthwise9" else n, i, a, o) for n, i, a, o in net.steps]
+        net.channels_last()
+        net.fvm_convs()
     # replay the program with per-step timing (no graphs)
     from fastforks._core.half import fp16_accumulate
     def lay(t):

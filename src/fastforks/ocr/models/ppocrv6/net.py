@@ -22,7 +22,7 @@ from fastforks.kernels import ocr_levels
 from fastforks.shared.liveness import release_after
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable, Mapping, Sequence
     from pathlib import Path
 
     import numpy as np
@@ -51,6 +51,9 @@ def _ints(v: Any) -> list[int]:
     if isinstance(v, torch.Tensor):
         return [int(i) for i in v.reshape(-1).tolist()]
     return [int(i) for i in v]
+
+
+_Step = tuple[str, list[int], dict[str, Any], list[int]]
 
 
 def _pad(padding: list[int]) -> tuple[int, int]:
@@ -139,15 +142,64 @@ def _fvm_pointwise(x, w, bias, residual=None, *, act):
 
 
 @_op("fvm_conv")
-def _fvm_conv(x, w, bias=None, *, strides, padding):
-    """A k x k convolution (one group) on fvm_conv, channels-last."""
-    return conv_ops.conv_fused(x, w, None if bias is None else bias.reshape(-1), None, padding, strides, 0)
+def _fvm_conv(x, w, bias=None, *, strides, padding, act):
+    """A k x k convolution (one group) on fvm_conv, channels-last, the activation (code) in its epilogue."""
+    return conv_ops.conv_fused(x, w, None if bias is None else bias.reshape(-1), None, padding, strides, act)
 
 
 @_op("fvm_depthwise")
-def _fvm_depthwise(x, w_rsc, bias=None, *, strides, padding):
+def _fvm_depthwise(x, w_rsc, bias=None, *, strides, padding, act):
     """A depthwise convolution on fvm_conv (fp32 accumulation), weight `[R, S, C]`, channels-last."""
-    return conv_ops.dwconv(x, w_rsc, None if bias is None else bias.reshape(-1), strides, padding, 0)
+    return conv_ops.dwconv(x, w_rsc, None if bias is None else bias.reshape(-1), strides, padding, act)
+
+
+def _explicit_pads(attrs: dict[str, Any], kernel: Sequence[int], *, single: bool) -> list[int] | None:
+    """A convolution's symmetric padding for fvm_conv, or None.
+
+    A stride-1 SAME padding (Paddle puts the odd extra row / column after: the 2x2 detector stem convs) becomes the
+    larger symmetric padding; the caller gives the (single-use) weight a zero first row / column: the same products and
+    no `F.pad` copy of the input.
+    """
+    if attrs["padding_algorithm"] == "EXPLICIT":
+        return list(_pad(attrs["paddings"]))
+    if attrs["padding_algorithm"] != "SAME" or list(attrs["strides"]) != [1, 1] or not single:
+        return None
+    return [r - 1 - (r - 1) // 2 for r in kernel]
+
+
+def _relu_epilogues(steps: list[_Step], uses: dict[int, int], output_id: int) -> list[_Step]:
+    """Fold each relu into the `fvm_conv` / `fvm_depthwise` that is its input's only producer and consumer."""
+    out: list[_Step] = []
+    for name, ins, attrs, outs in steps:
+        prev = out[-1] if out else None
+        if (
+            name == "relu"
+            and prev is not None
+            and prev[0] in {"fvm_conv", "fvm_depthwise"}
+            and prev[2]["act"] == 0
+            and ins == prev[3]
+            and uses[ins[0]] == 1
+            and ins[0] != output_id
+        ):
+            out[-1] = (prev[0], prev[1], {**prev[2], "act": 1}, outs)
+            continue
+        out.append((name, ins, attrs, outs))
+    return out
+
+
+@_op("fvm_convt")
+def _fvm_convt(x, w, bias, *, kernel, act):
+    """A conv transpose with kernel == stride (`Program._convt_epilogue`) on fvm_conv, channels-last.
+
+    One 1x1 kernel `[NHW, C] x [C, kh kw K]` with the bias and activation in its epilogue, then a pixel-shuffle copy.
+    """
+    n, _, h, wd = x.shape
+    kh, kw = kernel
+    k = w.shape[0] // (kh * kw)
+    y = conv_ops.conv_fused(x, w, bias, None, (0, 0), (1, 1), act).permute(0, 2, 3, 1)
+    out = x.new_empty(n, h * kh, wd * kw, k)
+    out.view(n, h, kh, wd, kw, k).copy_(y.view(n, h, wd, kh, kw, k).permute(0, 1, 3, 2, 4, 5))
+    return out.permute(0, 3, 1, 2)
 
 
 @_op("depthwise9")
@@ -158,6 +210,24 @@ def _depthwise9(x, w, bias=None, **_):
 
 @_op("conv2d_transpose")
 def _convt(x, w, *_, strides, paddings, dilations, groups, **__):
+    kh, kw = w.shape[2:]
+    few = w.shape[1] < 8  # noqa: PLR2004 - more filters: cuDNN's dgrad beats the matmul + copy
+    if (
+        _nhwc(x)
+        and few
+        and groups == 1
+        and list(strides) == [kh, kw]
+        and _pad(paddings) == (0, 0)
+        and list(dilations) == [1, 1]
+    ):
+        # few filters, non-overlapping taps: one [NHW, C] x [C, kh kw K] matmul and a pixel shuffle (cuDNN's NHWC
+        # dgrad took 2.3 ms for PP-OCRv6-medium's 64 -> 1 detector head at 1088x1920)
+        n, c, h, wd = x.shape
+        k = w.shape[1]
+        y = x.permute(0, 2, 3, 1).reshape(-1, c) @ w.permute(0, 2, 3, 1).reshape(c, kh * kw * k)
+        out = x.new_empty(n, h * kh, wd * kw, k)
+        out.view(n, h, kh, wd, kw, k).copy_(y.view(n, h, wd, kh, kw, k).permute(0, 1, 3, 2, 4, 5))
+        return out.permute(0, 3, 1, 2)
     return F.conv_transpose2d(x, w, None, tuple(strides), _pad(paddings), 0, groups, tuple(dilations))
 
 
@@ -187,6 +257,27 @@ def _pool(x, kernel, *, strides, paddings, pooling_type, padding_algorithm, glob
     return F.avg_pool2d(x, k, s, pad, count_include_pad=False)
 
 
+@_op("fvm_maxpool")
+def _fvm_maxpool(x, kernel, *, strides, paddings, padding_algorithm, **attrs):
+    """A stride-1 max pool on fvm_conv, channels-last fp16.
+
+    An asymmetric SAME pad runs as the larger symmetric pad and a slice of the output (`pool2d`'s -inf `F.pad` copy
+    and NHWC pool took 1.8 ms in PP-OCRv6-medium's detector stem).
+    """
+    k = _ints(kernel)
+    if not (_nhwc(x) and x.dtype == torch.float16 and list(strides) == [1, 1] and not attrs["ceil_mode"]):
+        return _pool(x, kernel, strides=strides, paddings=paddings, padding_algorithm=padding_algorithm, **attrs)
+    if padding_algorithm == "SAME":
+        before = [(ks - 1) // 2 for ks in k]
+        pads = [ks - 1 - b for ks, b in zip(k, before, strict=True)]
+    else:
+        before = pads = list(_pad(paddings))
+    h, w = x.shape[2:]
+    y = conv_ops.maxpool(x, k, (1, 1), pads)
+    (th, tw), (bh, bw) = pads, before
+    return y[:, :, th - bh : th - bh + h + bh + th - k[0] + 1, tw - bw : tw - bw + w + bw + tw - k[1] + 1]
+
+
 @_op("mean")
 def _mean(x, axis, *, keepdim):
     return x.mean(_ints(axis), keepdim=keepdim)
@@ -194,6 +285,14 @@ def _mean(x, axis, *, keepdim):
 
 @_op("nearest_interp")
 def _nearest(x, *_, scale, out_h, out_w, **__):
+    n, c, h, w = x.shape
+    oh, ow = (out_h, out_w) if out_h > 0 else (int(h * scale[0]), int(w * scale[1]))
+    sh, sw = oh // h, ow // w
+    if _nhwc(x) and (oh, ow) == (sh * h, sw * w) and not (sh & (sh - 1) or sw & (sw - 1)):
+        # power-of-two factors (exact source indices): one broadcast copy; PyTorch's NHWC nearest kernel took 1.9 ms of
+        # PP-OCRv6-medium's detector at 1088x1920, ~3x its NCHW one
+        y = x.permute(0, 2, 3, 1)[:, :, None, :, None].expand(n, h, sh, w, sw, c).reshape(n, oh, ow, c)
+        return y.permute(0, 3, 1, 2)
     if out_h > 0:
         return F.interpolate(x, size=(out_h, out_w), mode="nearest")
     return F.interpolate(x, scale_factor=tuple(scale), mode="nearest")
@@ -446,7 +545,8 @@ class Program(nn.Module):
         """Run the program channels-last (cuDNN NHWC convolutions, the 1x1 convolutions as plain `[NHW, C]` matmuls).
 
         Run after `pointwise_as_matmul`. PP-OCRv6-medium's recogniser batch (6 x 48 x 2674, fp16, RTX 5060 Ti) runs
-        32.3 -> 22.2 ms; its detector at 1088x1920 runs slower (27.9 -> 77 ms: cuDNN's NHWC depthwise 9x9).
+        32.3 -> 22.2 ms. Its detector at 1088x1920 runs slower on cuDNN alone (27.9 -> 77 ms: NHWC depthwise 9x9);
+        with `fvm_convs` it runs 27.7 -> 18.1 ms.
         """
         for name in self.bufs.values():
             t = getattr(self, name)
@@ -467,32 +567,76 @@ class Program(nn.Module):
         for _, ins, _, _ in self.steps:
             for i in ins:
                 uses[i] = uses.get(i, 0) + 1
-        steps, n = [], 0
-        for name, ins, attrs, outs in self.steps:
-            conv = name in _CONV_OPS or name == "pointwise_act"
-            w = getattr(self, self.bufs[ins[1]]) if conv and ins[1] in self.bufs else None
-            if w is None or w.dtype != torch.float16 or not w.is_cuda or self.memory_format != _CL:
-                steps.append((name, ins, attrs, outs))
+        steps, n, skip = [], 0, 0
+        for at, (name, ins, attrs, outs) in enumerate(self.steps):
+            if skip:
+                skip -= 1
                 continue
-            k, c = w.shape[:2]
-            if name == "pointwise_act" and k % 8 == 0 and c % 8 == 0 and attrs["act"] in {*_FVM_ACTS, "residual"}:
-                name = "fvm_pointwise"  # noqa: PLW2901 - the same weight (1x1: contiguous is channels-last)
-                n += 1
-            elif (
-                name in _CONV_OPS
-                and attrs["padding_algorithm"] == "EXPLICIT"
-                and list(attrs["dilations"]) == [1, 1]
-                and k % 8 == 0
-                and ((attrs["groups"] == 1 and c % 8 == 0) or (attrs["groups"] == k and c == 1 and uses[ins[1]] == 1))
-            ):
-                if attrs["groups"] == k:
-                    setattr(self, self.bufs[ins[1]], w[:, 0].permute(1, 2, 0).contiguous())
-                name = "fvm_depthwise" if attrs["groups"] == k else "fvm_conv"  # noqa: PLW2901
-                attrs = {"strides": list(attrs["strides"]), "padding": list(_pad(attrs["paddings"]))}  # noqa: PLW2901
-                n += 1
-            steps.append((name, ins, attrs, outs))
-        self.steps = steps
+            fused = self._convt_epilogue(at, uses) or self._fvm_step(name, ins, attrs, outs, uses)
+            pool = name == "pool2d" and attrs["pooling_type"] == "max" and not attrs["global_pooling"]
+            if fused is None and pool and not attrs["adaptive"]:
+                steps.append(("fvm_maxpool", ins, attrs, outs))
+                continue
+            steps.append(fused or (name, ins, attrs, outs))
+            n, skip = n + (fused is not None), 2 * (fused is not None and fused[0] == "fvm_convt")
+        self.steps = _relu_epilogues(steps, uses, self.output_id)
         return n
+
+    def _fvm_step(
+        self, name: str, ins: list[int], attrs: dict[str, Any], outs: list[int], uses: dict[int, int]
+    ) -> _Step | None:
+        """A convolution step on fvm_conv (rewriting its weight if needed), or None."""
+        conv = name in _CONV_OPS or name == "pointwise_act"
+        w = getattr(self, self.bufs[ins[1]]) if conv and ins[1] in self.bufs else None
+        if w is None or w.dtype != torch.float16 or not w.is_cuda or self.memory_format != _CL:
+            return None
+        k, c = w.shape[:2]
+        if name == "pointwise_act":
+            ok = k % 8 == 0 and c % 8 == 0 and attrs["act"] in {*_FVM_ACTS, "residual"}
+            return ("fvm_pointwise", ins, attrs, outs) if ok else None  # the same weight (1x1: contiguous is CL)
+        pads = _explicit_pads(attrs, w.shape[2:], single=uses[ins[1]] == 1)
+        depthwise = attrs["groups"] == k and c == 1 and uses[ins[1]] == 1
+        if (
+            pads is None
+            or list(attrs["dilations"]) != [1, 1]
+            or k % 8
+            or not ((attrs["groups"] == 1 and c % 8 == 0) or depthwise)
+        ):
+            return None
+        grow = [p - (r - 1) // 2 for p, r in zip(pads, w.shape[2:], strict=True)]
+        if attrs["padding_algorithm"] == "SAME" and grow != [0, 0]:  # a zero first row / column
+            w = F.pad(w, (grow[1], 0, grow[0], 0)).contiguous(memory_format=_CL)
+            setattr(self, self.bufs[ins[1]], w)
+        if depthwise:
+            setattr(self, self.bufs[ins[1]], w[:, 0].permute(1, 2, 0).contiguous())
+        new = {"strides": list(attrs["strides"]), "padding": pads, "act": 0}
+        return ("fvm_depthwise" if depthwise else "fvm_conv", ins, new, outs)
+
+    def _convt_epilogue(self, at: int, uses: dict[int, int]) -> _Step | None:
+        """Step `at` as an `fvm_convt`, or None.
+
+        If it is a non-overlapping fp16 conv transpose (kernel == stride) followed by its only consumers, a bias add and
+        a relu; rewrites the weight to `[(i, j, k), C, 1, 1]` and the bias to `[(i, j, k)]`.
+        """
+        name, ins, attrs, outs = self.steps[at]
+        if name != "conv2d_transpose" or at + 2 >= len(self.steps) or ins[1] not in self.bufs:
+            return None
+        (add, a_ins, _, a_outs), (relu, r_ins, _, r_outs) = self.steps[at + 1 : at + 3]
+        w = getattr(self, self.bufs[ins[1]])
+        c, k, kh, kw = w.shape
+        b = [i for i in a_ins if i != outs[0]]
+        if not (
+            add == "add" and relu == "relu" and len(b) == 1 and b[0] in self.bufs and r_ins == a_outs
+            and uses[outs[0]] == uses[a_outs[0]] == uses[ins[1]] == uses[b[0]] == 1
+            and w.dtype == torch.float16 and w.is_cuda and c % 8 == 0 and k % 8 == 0
+            and list(attrs["strides"]) == [kh, kw] and _pad(attrs["paddings"]) == (0, 0)
+            and attrs["groups"] == 1 and list(attrs["dilations"]) == [1, 1]
+            and getattr(self, self.bufs[b[0]]).numel() == k
+        ):  # fmt: skip
+            return None
+        setattr(self, self.bufs[ins[1]], w.permute(2, 3, 1, 0).reshape(kh * kw * k, c, 1, 1).contiguous())
+        setattr(self, self.bufs[b[0]], getattr(self, self.bufs[b[0]]).reshape(-1).repeat(kh * kw).contiguous())
+        return ("fvm_convt", [ins[0], ins[1], b[0]], {"kernel": [kh, kw], "act": 1}, r_outs)
 
     memory_format = torch.contiguous_format
 

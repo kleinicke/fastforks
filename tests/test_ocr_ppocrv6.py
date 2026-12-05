@@ -90,8 +90,55 @@ def test_fvm_ops_match_the_program_ops(act: str) -> None:
     kw = {"paddings": [1, 1], "dilations": [1, 1], "padding_algorithm": "EXPLICIT"}
     wd, bd = rnd(16, 1, 3, 3, scale=0.3), rnd(1, 16, 1, 1)
     ref = net._conv(x, wd, bd, strides=[2, 1], groups=16, **kw)
-    y = net._fvm_depthwise(x, wd[:, 0].permute(1, 2, 0).contiguous(), bd, strides=[2, 1], padding=[1, 1])
+    y = net._fvm_depthwise(x, wd[:, 0].permute(1, 2, 0).contiguous(), bd, strides=[2, 1], padding=[1, 1], act=0)
     torch.testing.assert_close(y, ref, **tol)
     wc = rnd(32, 16, 3, 3, scale=0.1).contiguous(memory_format=cl)
     ref = net._conv(x, wc, b, strides=[2, 2], groups=1, **kw)
-    torch.testing.assert_close(net._fvm_conv(x, wc, b, strides=[2, 2], padding=[1, 1]), ref, **tol)
+    torch.testing.assert_close(net._fvm_conv(x, wc, b, strides=[2, 2], padding=[1, 1], act=0), ref, **tol)
+    for size in [(12, 42), (24, 168)]:  # the channels-last nearest copy (power-of-two factors)
+        ref = F.interpolate(x.contiguous(), size=size, mode="nearest")
+        torch.testing.assert_close(net._nearest(x, scale=[], out_h=size[0], out_w=size[1]), ref, rtol=0, atol=0)
+
+
+@pytest.mark.gpu
+def test_fvm_convs_keep_the_detector_head_and_stem() -> None:
+    """`Program.fvm_convs` on a SAME 2x2 conv + relu, a SAME max pool and a conv transpose + bias + relu head."""
+    if not torch.cuda.is_available():
+        pytest.skip("CUDA")
+    g = torch.Generator().manual_seed(0)
+
+    def rnd(*s: int, scale: float = 1.0) -> torch.Tensor:
+        return (torch.randn(*s, generator=g) * scale).cuda().half()
+
+    p = net.Program.__new__(net.Program)
+    torch.nn.Module.__init__(p)
+    weights = {
+        2: rnd(32, 16, 2, 2, scale=0.2),
+        3: rnd(1, 32, 1, 1),
+        4: rnd(32, 16, 2, 2, scale=0.2),
+        5: rnd(1, 16, 1, 1),
+    }
+    weights[6] = rnd(16, 1, 2, 2, scale=0.2)
+    p.bufs, p.consts, p.input_id, p.output_id = {}, {9: [2, 2]}, 1, 17
+    for i, t in weights.items():
+        p.register_buffer(f"p{i}", t)
+        p.bufs[i] = f"p{i}"
+    conv = {"strides": [1, 1], "paddings": [0, 0], "dilations": [1, 1], "groups": 1, "padding_algorithm": "SAME"}
+    pool = {"strides": [1, 1], "paddings": [0, 0], "pooling_type": "max", "padding_algorithm": "SAME"}
+    pool |= {"global_pooling": False, "adaptive": False, "ceil_mode": False}
+    convt = {"strides": [2, 2], "paddings": [0, 0], "dilations": [1, 1], "groups": 1}
+    p.steps = [
+        ("conv2d", [1, 2, 3], conv, [10]),
+        ("relu", [10], {}, [11]),
+        ("pool2d", [11, 9], pool, [12]),
+        ("conv2d_transpose", [12, 4], convt, [13]),
+        ("add", [13, 5], {}, [14]),
+        ("relu", [14], {}, [15]),
+        ("conv2d_transpose", [15, 6], convt, [17]),
+    ]
+    x = rnd(2, 16, 10, 14)
+    ref = p(x).float()
+    p.channels_last()
+    assert p.fvm_convs() == 2  # the conv (relu folded in) and the head
+    assert [s[0] for s in p.steps] == ["fvm_conv", "fvm_maxpool", "fvm_convt", "conv2d_transpose"]
+    torch.testing.assert_close(p(x).float(), ref, rtol=2e-2, atol=2e-2)
