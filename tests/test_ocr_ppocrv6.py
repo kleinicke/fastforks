@@ -173,3 +173,40 @@ def test_fvm_convs_fold_batch_norm_and_gelu() -> None:
     p.fvm_convs()
     assert [(s[0], s[2]["act"]) for s in p.steps] == [("conv_small", 5)]
     torch.testing.assert_close(p(x).float(), ref, rtol=2e-2, atol=2e-2)
+
+
+def test_fvm_convs_merge_parallel_convs() -> None:
+    """`Program.fvm_convs` merges an IntraCL group (k x k + k x 1 + 1 x k of one input, two adds) into one conv."""
+    if not torch.cuda.is_available():
+        pytest.skip("CUDA")
+    g = torch.Generator().manual_seed(0)
+
+    def rnd(*s: int) -> torch.Tensor:
+        return (torch.randn(*s, generator=g) * 0.2).cuda().half()
+
+    p = net.Program.__new__(net.Program)
+    torch.nn.Module.__init__(p)
+    weights = {2: rnd(16, 16, 5, 5), 3: rnd(16), 4: rnd(16, 16, 5, 1), 5: rnd(16), 6: rnd(16, 16, 1, 5), 7: rnd(16)}
+    p.bufs, p.consts, p.input_id, p.output_id = {}, {}, 1, 14
+    for i, t in weights.items():
+        p.register_buffer(f"p{i}", t)
+        p.bufs[i] = f"p{i}"
+
+    def conv(*pads: int) -> dict:
+        return {"strides": [1, 1], "paddings": list(pads), "dilations": [1, 1], "groups": 1} | {
+            "padding_algorithm": "EXPLICIT"
+        }
+
+    p.steps = [
+        ("conv2d", [1, 2, 3], conv(2, 2), [10]),
+        ("conv2d", [1, 4, 5], conv(2, 0), [11]),
+        ("conv2d", [1, 6, 7], conv(0, 2), [12]),
+        ("add", [10, 11], {}, [13]),
+        ("add", [13, 12], {}, [14]),
+    ]
+    x = rnd(2, 16, 13, 22) * 5
+    ref = p(x).float()
+    p.channels_last()
+    p.fvm_convs()
+    assert [s[0] for s in p.steps] == ["fvm_conv"]
+    torch.testing.assert_close(p(x).float(), ref, rtol=2e-2, atol=2e-2)

@@ -228,12 +228,16 @@ def _relu_epilogues(steps: list[_Step], uses: dict[int, int], output_id: int) ->
     out: list[_Step] = []
     for name, ins, attrs, outs in steps:
         prev = out[-1] if out else None
-        act = 1 if name == "relu" else 5 if name == "gelu" and not attrs.get("approximate") else 0
+        relu = name == "relu"
+        act = 1 if relu else 5 if name == "gelu" and not attrs.get("approximate") else 0
+        none = 0
+        if prev is not None and prev[0] == "fvm_pointwise" and relu:
+            act, none = "relu", "none"
         if (
             act
             and prev is not None
-            and prev[0] in ({"fvm_conv", "fvm_depthwise", "conv_small"} if act == 1 else {"conv_small"})
-            and prev[2]["act"] == 0
+            and prev[0] in ({"fvm_conv", "fvm_depthwise", "conv_small", "fvm_pointwise"} if relu else {"conv_small"})
+            and prev[2]["act"] == none
             and ins == prev[3]
             and uses[ins[0]] == 1
             and ins[0] != output_id
@@ -620,6 +624,7 @@ class Program(nn.Module):
         channels and filters in multiples of 8. PP-OCRv6-medium's recogniser at 1080x1920 runs 82.7 -> 57.8 ms on an
         RTX 5060 Ti (results/kgap_trt/ocr_v6).
         """
+        self._merge_parallel_convs()
         self._fold_batch_norms()
         uses: dict[int, int] = {}
         for _, ins, _, _ in self.steps:
@@ -640,10 +645,66 @@ class Program(nn.Module):
         self.steps = _relu_epilogues(steps, uses, self.output_id)
         return n
 
+    def _centred_conv(self, ins: list[int], attrs: dict[str, Any], uses: dict[int, int]) -> bool:
+        """A stride-1 biased convolution with odd kernel sizes and centred zero padding, its weight used once."""
+        w = getattr(self, self.bufs[ins[1]]) if ins[1] in self.bufs and len(ins) == 3 and ins[2] in self.bufs else None  # noqa: PLR2004
+        return (
+            w is not None
+            and uses[ins[1]] == 1
+            and attrs["groups"] == 1
+            and list(attrs["strides"]) == list(attrs["dilations"]) == [1, 1]
+            and attrs["padding_algorithm"] == "EXPLICIT"
+            and list(attrs["paddings"]) == [(k - 1) // 2 for k in w.shape[2:]]
+            and all(k % 2 for k in w.shape[2:])
+        )
+
+    def _merge_parallel_convs(self) -> None:
+        """Sum centred convolutions of one input whose outputs are only added into one convolution.
+
+        PP-OCRv6's detector neck (IntraCL blocks: k x k + k x 1 + 1 x k, then two adds) runs one k x k conv per group.
+        """
+        uses: dict[int, int] = {}
+        for _, ins, _, _ in self.steps:
+            for i in ins:
+                uses[i] = uses.get(i, 0) + 1
+        group: dict[int, tuple[int, list[int]]] = {}  # output id -> (input id, its conv steps)
+        drop: set[int] = set()
+        for at, (name, ins, attrs, outs) in enumerate(self.steps):
+            if name == "conv2d" and self._centred_conv(ins, attrs, uses):
+                group[outs[0]] = (ins[0], [at])
+            elif (
+                name == "add"
+                and len(set(ins)) == 2  # noqa: PLR2004
+                and all(i in group and uses[i] == 1 and i != self.output_id for i in ins)
+                and group[ins[0]][0] == group[ins[1]][0]
+            ):
+                a, b = group.pop(ins[0]), group.pop(ins[1])
+                group[outs[0]] = (a[0], a[1] + b[1])
+                drop.add(at)
+        steps = list(self.steps)
+        for out, (_, idx) in group.items():
+            if len(idx) == 1:
+                continue
+            ws = [getattr(self, self.bufs[steps[i][1][1]]) for i in idx]
+            size = [max(w.shape[d] for w in ws) for d in (2, 3)]
+            merged = ws[0].new_zeros(*ws[0].shape[:2], *size, dtype=torch.float32)
+            for w in ws:
+                oh, ow = ((n - k) // 2 for n, k in zip(size, w.shape[2:], strict=True))
+                merged[:, :, oh : oh + w.shape[2], ow : ow + w.shape[3]] += w.float()
+            bias = sum(getattr(self, self.bufs[steps[i][1][2]]).float() for i in idx)
+            name, ins, attrs, _ = steps[idx[0]]
+            fmt = _CL if ws[0].is_contiguous(memory_format=_CL) else torch.contiguous_format
+            setattr(self, self.bufs[ins[1]], merged.to(ws[0].dtype, memory_format=fmt))
+            setattr(self, self.bufs[ins[2]], bias.to(ws[0].dtype))
+            steps[idx[0]] = (name, ins, {**attrs, "paddings": [(k - 1) // 2 for k in size]}, [out])
+            drop.update(idx[1:])
+        self.steps = [s for at, s in enumerate(steps) if at not in drop]
+
     def _fold_batch_norms(self) -> None:
         """Fold each inference batch norm into the convolution before it (its sole user; weight used once) as a bias.
 
-        PP-OCRv6-tiny's recogniser stem (conv 3 -> 24, batch norm, gelu) then runs as one `conv_small`.
+        PP-OCRv6-tiny's recogniser stem (conv 3 -> 24, batch norm, gelu) then runs as one `conv_small`, the detector
+        neck's 1x1 conv, batch norm, relu as one `fvm_pointwise`.
         """
         uses: dict[int, int] = {}
         for _, ins, _, _ in self.steps:
@@ -655,7 +716,7 @@ class Program(nn.Module):
             if (
                 name == "batch_norm_"
                 and prev is not None
-                and prev[0] == "conv2d"
+                and (prev[0] == "conv2d" or (prev[0] == "pointwise_act" and prev[2]["act"] == "none"))
                 and ins[0] == prev[3][0]
                 and uses[ins[0]] == 1
                 and uses[prev[1][1]] == 1
@@ -671,7 +732,7 @@ class Program(nn.Module):
                 nid = min(-2, *self.bufs) - 1
                 self.register_buffer(f"bn{-nid}", shift.to(w.dtype).reshape(1, -1, 1, 1))
                 self.bufs[nid] = f"bn{-nid}"
-                steps[-1] = ("conv2d", [*prev[1][:2], nid], prev[2], outs[:1])
+                steps[-1] = (prev[0], [*prev[1][:2], nid], prev[2], outs[:1])
                 continue
             steps.append((name, ins, attrs, outs))
         self.steps = steps

@@ -184,3 +184,26 @@ Command: `TAG=2026-12-05l bash results/kgap_trt/ocr_host/ab_host.sh ppocrv6-tiny
 
 Exactness: new `test_ocr_conv_small` (fp32 F.conv2d reference, stride 1/2, pads, far side by bounds, act 0/1/5) and
 `test_fvm_convs_fold_batch_norm_and_gelu`; ppocrv6 tests + ocr fuzz tests 54 passed, texts identical.
+
+## IntraCL convs merged, neck batch norms folded (O66)
+
+Pure graph rewrites, no new kernel. `Program.fvm_convs` now first merges centred stride-1 biased convs of one input
+whose outputs are only summed (PP-OCRv6-medium's detector neck IntraCL blocks: k x k + k x 1 + 1 x k, then two adds,
+k = 7 / 5 / 3, 4 blocks x 3 groups) into one k x k conv (zero-padded weights summed in fp32, biases summed), then folds
+the inference batch norm after a 1x1 `pointwise_act` (act none) into its bias, and the following relu into the
+`fvm_pointwise` epilogue. det v6-medium profile (`det_stem.py ppocrv6-medium@1 1000`, sum of step GPU times) 20.56 ->
+18.18 ms: fvm_conv 43 -> 19 steps (4.82 -> 3.37 ms), add 32 -> 8 (0.83 -> 0.26 ms), batch_norm_ / relu 8 -> 0 steps.
+v6-tiny / v6-small have no such blocks (unchanged).
+
+Command: `TAG=2026-12-05m bash results/kgap_trt/ocr_host/ab_host.sh ppocrv6-tiny@1 ppocrv6-small@1 ppocrv6-medium@1`
+(before = `git archive 41ed0d68e src`, after = working tree; raw `../ocr_host/ab_2026-12-05m.jsonl`)
+
+| model | full before | full after | det before | det after | rec before | rec after | peak before/after | texts |
+|---|---|---|---|---|---|---|---|---|
+| ppocrv6-tiny | 23.14 | 23.31 | 3.72 | 3.72 | 7.08 | 7.09 | 96 / 96 | identical |
+| ppocrv6-small | 40.48 | 40.48 | 4.81 | 4.82 | 22.09 | 22.08 | 181 / 181 | identical |
+| ppocrv6-medium | 80.44 | 80.06 | 15.60 | 14.76 | 53.41 | 53.36 | 286 / 286 | identical |
+
+(tiny full +0.17 ms is noise: same program, det and rec unchanged.) Exactness: new
+`test_fvm_convs_merge_parallel_convs` (5x5 + 5x1 + 1x5 group, two adds -> one fvm_conv, close to the unmerged
+reference); ppocrv6 tests + ocr fuzz tests 74 passed, texts identical. GPU RTX 5060 Ti, 2026-12-05.
