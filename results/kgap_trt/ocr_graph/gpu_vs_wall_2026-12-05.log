@@ -1,0 +1,5 @@
+ppocrv6-tiny@1 {'det_wall': 5.851, 'det_gpu_launches': (3.674, 214), 'rec_wall': 10.446, 'rec_gpu_launches': (7.095, 336), 'det_graph_wall': 3.636, 'det_graph_equal': True, 'graph_pool_reserved_mib': 18}
+ppocrv6-small@1 {'det_wall': 7.51, 'det_gpu_launches': (6.757, 222), 'rec_wall': 23.133, 'rec_gpu_launches': (23.187, 668), 'det_graph_wall': 6.705, 'det_graph_equal': True, 'graph_pool_reserved_mib': -272}
+ppocrv6-medium@1 {'det_wall': 17.98, 'det_gpu_launches': (18.073, 231), 'rec_wall': 54.834, 'rec_gpu_launches': (55.227, 720), 'det_graph_wall': 17.99, 'det_graph_equal': True, 'graph_pool_reserved_mib': 102}
+ppocrv5-mobile@1 {'det_wall': 3.327, 'det_gpu_launches': (3.073, 118), 'rec_wall': 23.991, 'rec_gpu_launches': (24.22, 592), 'det_graph_wall': 3.044, 'det_graph_equal': True, 'graph_pool_reserved_mib': -320}
+ppocrv5-server@1 {'det_wall': 24.504, 'det_gpu_launches': (24.611, 203), 'rec_wall': 62.983, 'rec_gpu_launches': (63.364, 676), 'det_graph_wall': 24.459, 'det_graph_equal': True, 'graph_pool_reserved_mib': 128}

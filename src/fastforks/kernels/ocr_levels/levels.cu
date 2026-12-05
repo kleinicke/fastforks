@@ -330,3 +330,22 @@ __device__ __forceinline__ void det_page(const unsigned char* __restrict__ src, 
     }
 DET_PAGE(det_page_f16, __half)
 DET_PAGE(det_page_f32, float)
+
+// Squeeze-excitation gate of a pooled fp16 map x [B, K]: one 1x1 layer y = act(W x + b), W [N, K], per launch; blocks
+// of 8 warps over (N / 8, B), one warp per output row (float32 sums). Every step rounds to fp16 like the separate PyTorch
+// ops (GEMM output, + bias, x * slope, + offset): se_fc_f16(act 0: relu, 1: hardsigmoid) twice replace ~8 launches.
+extern "C" __global__ void __launch_bounds__(256)
+    se_fc_f16(const __half* __restrict__ x, const __half* __restrict__ w, const __half* __restrict__ b,
+              __half* __restrict__ y, int K, int N, int act, float slope, float offset) {
+    const int lane = threadIdx.x & 31, n = blockIdx.x * 8 + (threadIdx.x >> 5);
+    if (n >= N) return;
+    const __half *xr = x + (long long)blockIdx.y * K, *wr = w + (long long)n * K;
+    float acc = 0.f;
+#pragma unroll 8
+    for (int i = lane; i < K; i += 32) acc = fmaf(__half2float(wr[i]), __half2float(xr[i]), acc);
+    for (int o = 16; o; o >>= 1) acc += __shfl_xor_sync(0xffffffffu, acc, o);
+    if (lane) return;
+    const float z = __half2float(__float2half_rn(__half2float(__float2half_rn(acc)) + __half2float(b[n])));
+    const float t = act ? __half2float(__float2half_rn(__half2float(__float2half_rn(z * slope)) + offset)) : z;
+    y[(long long)blockIdx.y * N + n] = __float2half_rn(act ? fminf(fmaxf(t, 0.f), 1.f) : fmaxf(z, 0.f));
+}

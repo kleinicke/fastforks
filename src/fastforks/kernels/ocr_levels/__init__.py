@@ -1,4 +1,4 @@
-"""OCR kernels: BGR bytes, detector input, depthwise 9x9, fp16 1x1-conv epilogues, crops, components, rec lines."""
+"""OCR kernels: BGR bytes, detector input, depthwise 9x9, fp16 1x1 epilogues, SE gates, crops, components, lines."""
 
 from pathlib import Path
 
@@ -19,6 +19,7 @@ SIGNATURES = {
     "rec_lines": "ppi",
     "det_page_f16": "plllii" + "p" * 9 + "ii" + "f" * 6,
     "det_page_f32": "plllii" + "p" * 9 + "ii" + "f" * 6,
+    "se_fc_f16": "ppppiiiff",
 } | {f"bias_{e}": "ppppiii" for e in _EPILOGUES}
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 
@@ -59,6 +60,24 @@ def bias_act(
     args = (y, bias.reshape(c), y if residual is None else residual, y, c, hw, planes)
     load(y.device).launch(f"bias_{act}", (blocks, min(planes, 65535), 1), (256, 1, 1), *args)
     return y
+
+
+def se_gate(  # noqa: PLR0913, PLR0917 - the pooled map, both layers and the hardsigmoid
+    m: torch.Tensor, w1: torch.Tensor, b1: torch.Tensor, w2: torch.Tensor, b2: torch.Tensor, slope: float, offset: float
+) -> torch.Tensor:
+    """`clamp(z*slope+offset, 0, 1)`, `z = W2 relu(W1 m + b1) + b2`, of a pooled fp16 `[B, C, 1, 1]` map (2 launches).
+
+    The squeeze-excitation gate: 1x1 conv weights `[R, C, 1, 1]` / `[C, R, 1, 1]`, biases of R / C elements. Sums in
+    float32; each step rounds to fp16 as PyTorch's separate ops do.
+    """
+    b, c = m.shape[:2]
+    r = w1.shape[0]
+    h = torch.empty(b, r, dtype=m.dtype, device=m.device)
+    s = torch.empty(b, c, 1, 1, dtype=m.dtype, device=m.device)
+    lib = load(m.device)
+    lib.launch("se_fc_f16", ((r + 7) // 8, b, 1), (256, 1, 1), m.contiguous(), w1, b1, h, c, r, 0, 0.0, 0.0)
+    lib.launch("se_fc_f16", ((c + 7) // 8, b, 1), (256, 1, 1), h, w2, b2, s, r, c, 1, slope, offset)
+    return s
 
 
 def warp_crops(  # noqa: PLR0913, PLR0917 - the image, the per-crop tables and the output size

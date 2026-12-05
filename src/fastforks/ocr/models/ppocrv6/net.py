@@ -141,6 +141,12 @@ def _fvm_pointwise(x, w, bias, residual=None, *, act):
     return conv_ops.conv_fused(x, w, bias.reshape(-1), None, (0, 0), (1, 1), _FVM_ACTS[act])
 
 
+@_op("se_gate")
+def _se_gate(m, w1, b1, w2, b2, *, slope, offset):
+    """A squeeze-excitation gate (`pointwise_act` relu, `pointwise_act`, `hardsigmoid`) in one `ocr_levels` launch."""
+    return ocr_levels.se_gate(m, w1, b1, w2, b2, slope, offset)
+
+
 @_op("fvm_conv")
 def _fvm_conv(x, w, bias=None, *, strides, padding, act):
     """A k x k convolution (one group) on fvm_conv, channels-last, the activation (code) in its epilogue."""
@@ -611,6 +617,45 @@ class Program(nn.Module):
             setattr(self, self.bufs[ins[1]], w[:, 0].permute(1, 2, 0).contiguous())
         new = {"strides": list(attrs["strides"]), "padding": pads, "act": 0}
         return ("fvm_depthwise" if depthwise else "fvm_conv", ins, new, outs)
+
+    def se_gates(self) -> int:
+        """Run each fp16 CUDA squeeze-excitation gate (1x1 relu, 1x1, hardsigmoid of a pooled map) as one `se_gate`.
+
+        The pooled map's two GEMMs, two bias epilogues and hardsigmoid were ~8 launches per SE block (PP-OCRv6-tiny's
+        detector: 13 blocks, launch-bound at 1080x1920); returns how many moved.
+        """
+        uses: dict[int, int] = {}
+        for _, ins, _, _ in self.steps:
+            for i in ins:
+                uses[i] = uses.get(i, 0) + 1
+        steps, n, at = [], 0, 0
+        while at < len(self.steps):
+            window = self.steps[at : at + 3]
+            if len(window) == 3 and self._se_gate(window, uses):  # noqa: PLR2004 - fc relu, fc, hardsigmoid
+                (_, (m, w1, b1), _, _), (_, (_, w2, b2), _, _), (_, _, attrs, outs) = window
+                steps.append(("se_gate", [m, w1, b1, w2, b2], dict(attrs), outs))
+                n, at = n + 1, at + 3
+                continue
+            steps.append(self.steps[at])
+            at += 1
+        self.steps = steps
+        return n
+
+    def _se_gate(self, window: list[_Step], uses: dict[int, int]) -> bool:
+        (f1, i1, a1, o1), (f2, i2, a2, o2), (hs, i3, _, _) = window
+        fc = {"pointwise_act", "fvm_pointwise"}
+        if not (
+            f1 in fc and f2 in fc and hs == "hardsigmoid" and a1["act"] == "relu" and a2["act"] == "none"
+            and len(i1) == len(i2) == len(window) and i2[0] == o1[0] and i3 == o2 and uses[o1[0]] == uses[o2[0]] == 1
+            and all(i in self.bufs for i in (*i1[1:], *i2[1:]))
+        ):  # fmt: skip
+            return False
+        w1, b1, w2, b2 = (getattr(self, self.bufs[i]) for i in (*i1[1:], *i2[1:]))
+        r, c = w1.shape[:2]
+        return (
+            all(t.dtype == torch.float16 and t.is_cuda and t.is_contiguous() for t in (w1, b1, w2, b2))
+            and w1.shape == (r, c, 1, 1) and w2.shape == (c, r, 1, 1) and b1.numel() == r and b2.numel() == c
+        )  # fmt: skip
 
     def _convt_epilogue(self, at: int, uses: dict[int, int]) -> _Step | None:
         """Step `at` as an `fvm_convt`, or None.

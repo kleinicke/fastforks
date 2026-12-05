@@ -134,6 +134,20 @@ def test_ocr_bias_act(dev, seed, act):
 
 
 @pytest.mark.parametrize("seed", SEEDS)
+def test_ocr_se_gate(dev, seed):
+    """The one-launch SE gate equals fp16 1x1 relu, 1x1 and hardsigmoid (fp32 sums, each step rounded; odd C and R)."""
+    r, g = _rng(seed, "se_gate"), _gen(seed)
+    n, c, k = r.choice((1, 6)), r.randint(1, 700), r.randint(1, 180)
+    m, w1, b1 = (_randn(g, *s).to(dev).half() for s in ((n, c, 1, 1), (k, c, 1, 1), (k,)))
+    w2, b2 = _randn(g, c, k, 1, 1).to(dev).half(), _randn(g, c).to(dev).half()
+    h = (m.flatten(1).float() @ w1.flatten(1).float().T).half().add(b1).relu()
+    z = (h.float() @ w2.flatten(1).float().T).half().add(b2)
+    ref = (z * (1 / 6) + 0.5).clamp(0, 1).view(n, c, 1, 1)
+    got = ocr_levels.se_gate(m, w1, b1, w2, b2, 1 / 6, 0.5)
+    torch.testing.assert_close(got, ref, rtol=0, atol=4e-3)
+
+
+@pytest.mark.parametrize("seed", SEEDS)
 def test_ocr_warp_crops(dev, seed):
     """The one-launch text-line crops equal `_crop.crop_quads` (OpenCV warpPerspective cubic) bit for bit.
 

@@ -82,8 +82,9 @@ class Kernels(Portable):
         if self.dtype == torch.float16 and ctx.device.type == "cuda":
             fvm_conv.load(ctx.device)
             self.det.channels_last()  # the depthwise 9x9 on fvm_conv too: medium 27.7 -> 19.4 ms at 1088x1920
-            self.det.fvm_convs()
-            self.rec.fvm_convs()
+            for net in (self.det, self.rec):
+                net.fvm_convs()
+                net.se_gates()
         else:
             self.det.depthwise9_kernel()
         self.det_graphs = SmallShapeGraphs(super()._detect, pixels=_DET_GRAPH_PIXELS)
