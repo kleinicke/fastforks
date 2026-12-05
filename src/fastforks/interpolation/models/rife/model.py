@@ -100,12 +100,15 @@ def _upsampled(x: torch.Tensor, s: int, grid: torch.Tensor | None, size: tuple[i
     )  # border = the resize's edge clamp
 
 
-def _sources(x: torch.Tensor, feat: torch.Tensor) -> torch.Tensor:
-    """Both sides' image + features, side-major, float32."""
-    images = torch.cat((x[:, :3], x[:, 3:6]), 0)
-    src = torch.empty(images.shape[0], 3 + feat.shape[1], *x.shape[2:], device=x.device)
-    src[:, :3].copy_(images)
-    src[:, 3:].copy_(feat)
+def _sources(net: IFNet, x: torch.Tensor) -> torch.Tensor:
+    """Both sides' image + features (`net.encode`, per image as upstream: faster than batched), side-major, float32."""
+    b, _, h, w = x.shape
+    f0 = net.encode(x[:, :3])
+    src = torch.empty(2 * b, 3 + f0.shape[1], h, w, device=x.device)
+    src.view(2, b, *src.shape[1:])[:, :, :3].copy_(x[:, :6].unflatten(1, (2, 3)).transpose(0, 1))
+    src[:b, 3:].copy_(f0)
+    del f0
+    src[b:, 3:].copy_(net.encode(x[:, 3:6]))
     return src
 
 
@@ -139,12 +142,10 @@ def _interpolate(  # noqa: PLR0913 - upstream's forward, one loop over the block
     """
     dtype, dev = x.dtype, x.device
     b, _, h, w = x.shape
-    feat = torch.cat((net.encode(x[:, :3]), net.encode(x[:, 3:6])), 0)  # per image, as upstream (faster than batched)
-    nf = feat.shape[1]
     if torch.compiler.is_exporting():  # no fake tensors in the cache
         cache = None
-    src = _sources(x, feat)  # both sides' image + features, side-major, float32
-    del feat
+    src = _sources(net, x)  # both sides' image + features, side-major, float32
+    nf = src.shape[1] - 3
     flow = tmp = None
     prev = 1
     blocks = [net.block0, net.block1, net.block2, net.block3, net.block4]
@@ -287,8 +288,10 @@ class Kernels(Portable):
         """Build the network (residual scales folded), route the convolutions through `cudnn_hacc`."""
         super().__init__(ctx)
         cudnn_hacc.load(ctx.device)
+        # the 3-channel stem convs stay cuDNN's: `cudnn_hacc` runs them as a generic implicit GEMM (RTX 5060 Ti 1080p:
+        # 0.63 ms for the two, 18.66 -> 18.24 ms per frame)
         for m in self.net.modules():
-            if isinstance(m, torch.nn.Conv2d) and base_type(m) is torch.nn.Conv2d:
+            if isinstance(m, torch.nn.Conv2d) and base_type(m) is torch.nn.Conv2d and m.in_channels >= 8:  # noqa: PLR2004
                 m.weight.data = m.weight.data.contiguous(memory_format=torch.channels_last)
                 override(m, _hacc_conv)
             elif isinstance(m, torch.nn.ConvTranspose2d) and base_type(m) is torch.nn.ConvTranspose2d:
@@ -309,7 +312,8 @@ class Kernels(Portable):
     def __call__(self, image1: torch.Tensor, image2: torch.Tensor, timestep: float) -> dict[str, torch.Tensor]:
         """The frame at `timestep` of a padded batch. One graph handles every timestep of the same shape."""
         b, _, h, w = image1.shape
-        x = torch.empty((b, 6, h, w), dtype=torch.float16, device=image1.device, memory_format=torch.channels_last)
+        # NCHW: the batched cat kernel (channels-last `out` is a strided copy), contiguous image slices for `_sources`
+        x = torch.empty((b, 6, h, w), dtype=torch.float16, device=image1.device)
         torch.cat((image1, image2), dim=1, out=x)
         t = torch.full((x.shape[0], 1, 1, 1), timestep, dtype=x.dtype, device=x.device)
         out = None if self.graphs is None else self.graphs.run((x.device, tuple(x.shape)), x, t)
