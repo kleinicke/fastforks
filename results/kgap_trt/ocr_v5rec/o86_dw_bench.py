@@ -30,7 +30,7 @@ def hook(mod, inp, out):
 
 
 hs = [mod.register_forward_hook(hook) for net in (r.det, r.rec) for mod in net.modules()
-      if isinstance(mod, M._FvmConvBN) and mod.depthwise]
+      if isinstance(mod, (M._FvmConvBN, M._FvmRep)) and mod.depthwise]
 
 
 def med(f, n=5, rounds=3, warm=3):
@@ -63,6 +63,7 @@ with torch.inference_mode():
         h.remove()
     for (xs, ws, st, pd), (mod, x, cnt) in seen.items():
         y0 = mod(x)
+        aff = getattr(mod, "affine", None) is not None
         y1 = ocr_levels.depthwise_nhwc(x, mod.weight, mod.bias, tuple(pd), mod.act) if st == (1, 1) else None
         ys = y0.shape
         buf = torch.empty((ys[0], ys[1] * 3, ys[2], ys[3]), dtype=x.dtype, device=x.device,
@@ -71,5 +72,5 @@ with torch.inference_mode():
         tc = med(lambda: M._copy_cl(buf, mod(x)))
         t1 = med(lambda: ocr_levels.depthwise_nhwc(x, mod.weight, mod.bias, tuple(pd), mod.act)) if y1 is not None else float("nan")
         eq = torch.equal(y0, y1) if y1 is not None else None
-        print(f"x {xs} w {ws} s {st} p {pd} act {mod.act} x{cnt}: dwconv {t0:.1f} us, +copy {tc:.1f} us, "
+        print(f"x {xs} w {ws} s {st} p {pd} act {mod.act} affine {aff} x{cnt}: dwconv {t0:.1f} us, +copy {tc:.1f} us, "
               f"dw_nhwc {t1:.1f} us, bitwise {eq}", flush=True)

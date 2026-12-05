@@ -130,3 +130,31 @@ Change: `_FvmConvBN` / `_FvmRep` depthwise layers that fit `ocr_levels.depthwise
 the v6 graph path already did this) run there instead of fvm_conv's `dwconv_tw`. Per layer: rec `[6, 192, 6, 662]` 97 -> 55 us
 (18 per batch), `[6, 384, 3, 662]` 83 -> 46 us (6 per batch), detector `[1, 192, 68, 120]` 56 -> 38 us (36), `[1, 384, 34, 60]` 43 -> 30 us (12).
 Like-for-like: v5-server Kernels 85.9 ms vs TRT pipeline estimate 88.3 ms (0.97x).
+
+# O87 ocr_levels.depthwise_nhwc: K 3, hardswish, affine, row stride 2, slice output (v5 + v6) (2026-12-05)
+
+- GPU RTX 5060 Ti, before = 0953fd105, after = 32de35814 (ocr_levels build 9f4f297e8d18, pip CUDA 13.0).
+  Command: `TAG=2026-12-05o87b bash results/kgap_trt/ocr_host/ab_host.sh ppocrv6-tiny@1 ppocrv5-mobile@1 ppocrv5-server@1 ppocrv6-small@1 ppocrv6-medium@1`
+  (raw `../ocr_host/ab_2026-12-05o87b.jsonl`). Exactness: `o83_dump.py OUT REF` / `o83_cmp.py` -> `o87_exact_2026-12-05.log`
+  (v5-mobile/server det map + rec logits bitwise equal); per-layer benches bitwise (packed and slice output):
+  `o87_dw_bench.py` -> `o87_dw_bench_{mobile,server}_2026-12-05.log`, `o87_v6_dw.py` -> `o87_v6_dw_{tiny,small}_2026-12-05.log`.
+  Tests: test_ocr_ppocrv5 + kernel fuzz (ocr/fvm) 86 passed, test_ocr_ppocrv6 17 passed, depthwise fuzz 32 seeds passed.
+
+| ref | full ms before -> after | det ms | rec ms (4 batches) | peak over resident MiB | texts md5 |
+|---|---|---|---|---|---|
+| ppocrv5-mobile | 36.14 -> 34.15 | 3.00 -> 3.00 | 22.57 -> 20.46 | 177 -> 177 | equal |
+| ppocrv5-server | 86.09 -> 85.33 | 23.12 -> 23.08 | 53.58 -> 52.77 | 348 -> 348 | equal |
+| ppocrv6-tiny | 18.14 -> 17.97 | 3.38 -> 3.39 | 5.39 -> 5.61 | 82 -> 82 | equal |
+| ppocrv6-small | 32.81 -> 32.24 | 4.22 -> 4.15 | 18.39 -> 17.85 | 114 -> 114 | equal |
+| ppocrv6-medium | 71.02 -> 70.49 | 12.77 -> 12.68 | 49.78 -> 49.11 | 242 -> 242 | equal |
+
+Change: `dw_nhwc<K, R, SH>` takes act none/relu/hardswish, fvm_conv's per-layer `affine_act` constants (fp16(fp16(y) * a + c)),
+row stride 2 (K 5) and an output row stride (writes into a concat-buffer channel slice). Kernels: K 3 (4 rows per thread),
+K 5 (2), K 5 row stride 2 (2), K 7 / 9 (2); all 124-128 registers, no stack (K 5 with 3 rows spilled 24 bytes with the hardswish
+epilogue: 2 rows). v5 `_FvmRep` / HGBlock light layers and v6 `_fvm_depthwise` route through it. Per layer (mobile rec):
+5x5 `[6, 240, 12, 617]` 220 -> 160 us, `[6, 480, 6, 617]` + affine 287 -> 157 us, row stride 2 + affine 167 -> 80 us;
+layer sums v5-mobile 3710 -> 2863 us, v6-tiny 1740 -> 1472, v6-small 3592 -> 2635.
+v6-tiny: the isolated rec batch timing rises 5.39 -> 5.61 ms (launch-bound; `o87_host_dw.py`: depthwise_nhwc 15.3 vs dwconv
+14.2 us host time per call) while the full page drops 18.14 -> 17.97; with the 3x3 layers excluded (`ab_2026-12-05o87c.jsonl`)
+tiny full 18.04 -> 18.13 and small 32.90 -> 32.93 (no gain), so the 3x3 path is kept.
+Rejected: 3x3 stride-2 variants (v5-server 3x3 s21 at 512/1024 channels 200 -> 214 us, det s22 114 -> 134 us).

@@ -41,3 +41,20 @@ Peak memory over resident (Kernels, full call): v6 tiny 82, small 114, medium 24
 
 Result: the like-for-like gap is closed for v6-small/medium and v5-mobile (Kernels faster); v6-tiny is within 1 ms (det 3.28 vs 2.0 is launch-bound);
 v5-server remains 1.09x, all of it in the recogniser batch (16.16 vs 13.44 ms; its detector is level, 24.65 vs 25.07).
+
+## Pipeline row after O83-O87 (2026-12-05, commit 32de35814)
+
+Kernels full / det / rec from `../ocr_host/ab_2026-12-05o87b.jsonl` ("after" side, same protocol and page); TRT det and rec batch
+rows unchanged from above; host = Kernels full - det - rec.
+
+| ref | Kernels full (det / rec / host) | TRT pipeline estimate | Kernels vs TRT | row above |
+|---|---|---|---|---|
+| ppocrv6-tiny | 17.97 (3.39 / 5.61 / 8.97) | 2.0 + 4 x 1.39 + 8.97 = 16.5 | 1.09x | 1.06x |
+| ppocrv6-small | 32.24 (4.15 / 17.85 / 10.24) | 4.5 + 4 x 4.62 + 10.24 = 33.2 | 0.97x | 0.99x |
+| ppocrv6-medium | 70.49 (12.68 / 49.11 / 8.70) | 17.4 + 4 x 13.52 + 8.70 = 80.2 | 0.88x | 0.89x |
+| ppocrv5-mobile | 34.15 (3.00 / 20.46 / 10.69) | 2.68 + 4 x 6.41 + 10.69 = 39.0 | 0.88x | 0.93x |
+| ppocrv5-server | 85.33 (23.08 / 52.77 / 9.48) | 25.07 + 4 x 13.44 + 9.48 = 88.3 | 0.97x | 1.09x |
+
+Peak over resident (Kernels): v6 tiny 82, small 114, medium 242, v5-mobile 177, v5-server 348 MiB (v5-server was 366).
+Result: Kernels is at or below the like-for-like TRT pipeline for every ppocr ref except v6-tiny (1.09x: its detector, 3.39 vs 2.0 ms,
+and its rec batches are launch-bound; host time per launch, not GPU time, sets the gap).
