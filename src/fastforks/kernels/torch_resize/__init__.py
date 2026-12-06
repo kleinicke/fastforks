@@ -40,7 +40,7 @@ SIGNATURES = {
     "bl_cl": "pp" + "i" * 4 + "ff" + "f" * 6,
     "aa_crop": "ppppppp" + "i" * 11 + "f" * 7,
     "aa_rows": "pppp" + "i" * 7,
-    "pil2_cl": "pppppp" + "i" * 8,
+    "pil2_cl": "ppppppp" + "i" * 11,
 }
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 _SUFFIX = {torch.float32: "f", torch.float16: "h"}
@@ -229,11 +229,21 @@ def resize_crop(  # noqa: PLR0913 - the resize, the window and the value map
     return y
 
 
-def pil_cl(x: torch.Tensor, passes: list[tuple[bool, torch.Tensor, torch.Tensor]]) -> torch.Tensor | None:
+def pil_cl(
+    x: torch.Tensor,
+    passes: list[tuple[bool, torch.Tensor, torch.Tensor]],
+    *,
+    affine: torch.Tensor | None = None,
+    minus_bgr: torch.Tensor | None = None,
+    out: torch.Tensor | None = None,
+) -> torch.Tensor | None:
     """`detr_ops.prepare` of `x / 255` in one launch from uint8 levels: Pillow's two passes, `/ 255`, float16 CL.
 
-    `x` `[B, 3, H, W]` contiguous CUDA uint8; `passes` both axes as `pil_resize.pil_passes`. None: not taken
-    (one axis unchanged, other types, over 64 KiB of shared memory).
+    `x` `[B, 3, H, W]` contiguous CUDA uint8; `passes` both axes as `pil_resize.pil_passes`. `affine` (float32
+    `[1 / std, -mean / std]`): `level / 255` in float16, then `* a + b` in float32 (the DETR input). `minus_bgr`
+    (float32 `[3]`): `level - mean` of the channels flipped to BGR (the R-CNN input), into `out[:, :, :OH, :OW]`
+    (float16 channels-last, may be larger: the padded network input). Not checked (internal callers). None: not
+    taken (one axis unchanged, other types, over 64 KiB of shared memory).
     """
     if not (x.is_cuda and x.ndim == 4 and x.dtype == torch.uint8 and x.is_contiguous()):  # noqa: PLR2004
         return None
@@ -248,8 +258,11 @@ def pil_cl(x: torch.Tensor, passes: list[tuple[bool, torch.Tensor, torch.Tensor]
     smem = 256 * (t1 + t2) + (96 * span + 15) // 16 * 16 + 6144  # tables, pass-one values, output tile
     if smem > 64 << 10:
         return None
-    y = torch.empty((b, oh, ow, c), dtype=torch.float16, device=x.device).permute(0, 3, 1, 2)
+    y = out
+    if y is None:
+        y = torch.empty((b, oh, ow, c), dtype=torch.float16, device=x.device).permute(0, 3, 1, 2)
+    mode, aff = (1, affine) if affine is not None else (2, minus_bgr) if minus_bgr is not None else (0, y)
     grid = (-(-ow // 32), -(-oh // 32), b)
-    args = (h, w, oh, ow, t1, t2, int(v1), span)
-    load(x.device).launch("pil2_cl", grid, (_BX, _BY, 1), x, i1, k1, i2, k2, y, *args, smem=smem)
+    args = (h, w, oh, ow, t1, t2, int(v1), span, mode, y.shape[2], y.shape[3])
+    load(x.device).launch("pil2_cl", grid, (_BX, _BY, 1), x, i1, k1, i2, k2, y, aff, *args, smem=smem)
     return y

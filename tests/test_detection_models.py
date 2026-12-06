@@ -77,20 +77,26 @@ def test_stem_max_pool_matches_pytorch(device: str, channels: int, dtype: torch.
 
 @pytest.mark.gpu
 @pytest.mark.parametrize("size", [(480, 640), (1080, 1920), (600, 1333), (800, 1333), (800, 1100)])
-def test_detr_kernels_input_matches_prepare(size: tuple[int, int]) -> None:
-    """DETR kernels input (`detr_ops.prepare` + one normalising launch) = the portable `prepare` cast to float16."""
+@pytest.mark.parametrize("lib", [False, True])
+def test_detr_kernels_input_matches_prepare(size: tuple[int, int], lib: object) -> None:
+    """DETR kernels input (`detr_ops.prepare` + one normalising launch, or `torch_resize` from uint8 in one) = the
+    portable `prepare` cast to float16."""
     _cuda("cuda")
     from types import SimpleNamespace  # noqa: PLC0415
 
-    from fastforks.detection.models.detr.model import Kernels, prepare  # noqa: PLC0415
+    from fastforks.detection.models.detr.model import MEAN, STD, Kernels, prepare  # noqa: PLC0415
+    from fastforks.kernels import torch_resize  # noqa: PLC0415
 
     runner = object.__new__(Kernels)
     runner.ctx = SimpleNamespace(params=SimpleNamespace(min_size=800, max_size=1333))  # ty: ignore[invalid-assignment]
-    runner.dt = torch.float16
+    runner.dt, runner._resize = torch.float16, torch_resize if lib else None
+    std = torch.tensor(STD, device="cuda")
+    runner._affine = torch.cat((1 / std, -torch.tensor(MEAN, device="cuda") / std))
     gen = torch.Generator().manual_seed(size[0])
-    img = (torch.randint(0, 256, (1, 3, *size), generator=gen) / 255).cuda()
+    levels = torch.randint(0, 256, (1, 3, *size), generator=gen, dtype=torch.uint8).cuda()
+    img = levels / 255
     want = prepare(img, runner.ctx.params)
-    got = runner._input(img)
+    got = runner._input(levels if lib else img)
     assert got.shape == want.shape
     if got.dtype == torch.float32:  # not resized on both axes: the portable step
         torch.testing.assert_close(got, want, rtol=0, atol=0)
@@ -102,21 +108,25 @@ def test_detr_kernels_input_matches_prepare(size: tuple[int, int]) -> None:
 
 @pytest.mark.gpu
 @pytest.mark.parametrize("size", [(480, 640), (1080, 1920), (600, 1333), (800, 1333), (799, 1001)])
-def test_rcnn_kernels_input_is_bit_exact(size: tuple[int, int]) -> None:
-    """R-CNN kernels input (`detr_ops.prepare` rounded back to 0..255, BGR minus mean, padded) = portable, exactly."""
+@pytest.mark.parametrize("lib", [False, True])
+def test_rcnn_kernels_input_is_bit_exact(size: tuple[int, int], lib: object) -> None:
+    """R-CNN kernels input (`detr_ops.prepare` rounded back to 0..255, BGR minus mean, padded; or `torch_resize` from
+    uint8 in one launch) = portable, exactly."""
     _cuda("cuda")
     from types import SimpleNamespace  # noqa: PLC0415
 
     from fastforks.detection.models.rcnn.model import Kernels, prepare  # noqa: PLC0415
+    from fastforks.kernels import torch_resize  # noqa: PLC0415
 
     runner = object.__new__(Kernels)
     p = SimpleNamespace(min_size=800, max_size=1333, size_divisibility=32)
     runner.ctx = SimpleNamespace(params=p)  # ty: ignore[invalid-assignment]
-    runner.dt, runner.mf = torch.float16, torch.channels_last
+    runner.dt, runner.mf, runner._resize = torch.float16, torch.channels_last, torch_resize if lib else None
     gen = torch.Generator().manual_seed(size[0])
-    img = (torch.randint(0, 256, (1, 3, *size), generator=gen) / 255).cuda()
+    levels = torch.randint(0, 256, (1, 3, *size), generator=gen, dtype=torch.uint8).cuda()
+    img = levels / 255
     x, want_size = prepare(img, p)  # ty: ignore[invalid-argument-type]
-    got, got_size = runner._network_input(img)
+    got, got_size = runner._network_input(levels if lib else img)
     assert got_size == want_size
     assert got.is_contiguous(memory_format=torch.channels_last)
     torch.testing.assert_close(got, x.to(torch.float16), rtol=0, atol=0)

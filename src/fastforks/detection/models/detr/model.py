@@ -151,9 +151,17 @@ class Kernels(Portable):
             capture_after=cudnn_hacc.capture_after(),
             capture_warmup=cudnn_hacc.BUILD_AFTER > 0,
         )
+        self._resize = None  # `torch_resize` where the card lists it: the input in one launch, from uint8 images
+        if "torch_resize" in ctx.card.kernel_libs_on(ctx.device):
+            from fastforks.kernels import torch_resize  # noqa: PLC0415 - optional kernel library
+
+            self._resize = torch_resize
+            self.uint8_input = True  # ty: ignore[invalid-attribute-access] - this instance: no float32 image copy
+            std = torch.tensor(STD, device=ctx.device, dtype=torch.float32)
+            self._affine = torch.cat((1 / std, -torch.tensor(MEAN, device=ctx.device, dtype=torch.float32) / std))
 
     def _input(self, image: torch.Tensor) -> torch.Tensor:
-        """`prepare` in three launches when both axes are resized to float16; else the portable step.
+        """`prepare` in three launches (one with `torch_resize`) when both axes are resized to float16; else portable.
 
         `detr_ops.prepare` (round, Pillow's two passes, / 255 to float16 channels-last), then one normalising launch
         (float32 math).
@@ -161,6 +169,12 @@ class Kernels(Portable):
         p: Params = self.ctx.params
         size = resized_size(*image.shape[-2:], p.min_size, p.max_size)
         x = None
+        if self.dt == torch.float16 and self._resize is not None:
+            passes = pil_passes(image.shape, size, image.device)
+            x = self._resize.pil_cl(image.contiguous(), passes, affine=self._affine)
+            if x is not None:
+                return x
+        image = image.div(255) if image.dtype == torch.uint8 else image  # as `to_rgb_batch` (float32 division)
         if self.dt == torch.float16:
             x = detr_ops.prepare(image.contiguous(), pil_passes(image.shape, size, image.device))
         if x is None:

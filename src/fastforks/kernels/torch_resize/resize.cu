@@ -470,13 +470,16 @@ extern "C" __global__ void __launch_bounds__(256) aa_rows(const float* __restric
 // Pillow's two fixed-point passes (bilinear / bicubic taps of `pil_resize.pil_passes`) in one launch from uint8 RGB
 // levels: the RT-DETR family input. src: uint8 [B, 3, H, W]. Pass one along y if v1 (taps i1 / w1 per output row), else
 // along x; its sums are clamped to 0..255 as Pillow's intermediate image; pass two along the other axis. Same integer
-// sums as `detr_ops` prepare_pass1 / prepare_pass2. dst: half(level / 255) channels-last [B, OH, OW, 3].
+// sums as `detr_ops` prepare_pass1 / prepare_pass2. dst: channels-last [B, PH, PW, 3] half, written at [:OH, :OW]:
+// mode 0 level / 255; mode 1 fma(half(level / 255), aff[c], aff[3 + c]) (DETR, as ATen addcmul); mode 2 level - aff[c]
+// with the channels flipped to BGR (R-CNN).
 // A block is a 32 x 32 output tile. Shared memory: the tile's tap tables ([tap][position]), the pass-one values at the
 // pass-two source indices the tile reads (`span` bounds their count), the output tile (coalesced stores). Pass one
 // gathers from global memory, a warp along the source row; each thread keeps 4 sums in flight in both passes.
 extern "C" __global__ void __launch_bounds__(256) pil2_cl(const uint8_t* src, const long long* i1, const int* w1,
-                                                          const long long* i2, const int* w2, __half* dst, int h,
-                                                          int w, int oh, int ow, int t1, int t2, int v1, int span) {
+                                                          const long long* i2, const int* w2, __half* dst,
+                                                          const float* aff, int h, int w, int oh, int ow, int t1,
+                                                          int t2, int v1, int span, int mode, int ph, int pw) {
     extern __shared__ int tab[];  // ti1, tw1 [t1][32], ti2, tw2 [t2][32], pass-one values, output tile
     const int tx = threadIdx.x, ty = threadIdx.y, tid = ty * 32 + tx, b = blockIdx.z;
     const int ox0 = blockIdx.x * 32, oy0 = blockIdx.y * 32;
@@ -544,11 +547,18 @@ extern "C" __global__ void __launch_bounds__(256) pil2_cl(const uint8_t* src, co
     for (int i = 0; i < 4; ++i)
 #pragma unroll
         for (int ch = 0; ch < 3; ++ch)
-            tile[((ty + 8 * i) * 32 + tx) * 3 + ch] = __float2half((float)min(255, max(0, acc[i][ch] >> 22)) / 255.f);
+        {
+            const float l = (float)min(255, max(0, acc[i][ch] >> 22));
+            const int c = mode == 2 ? 2 - ch : ch;  // mode 2: BGR
+            float v = l / 255.f;
+            if (mode == 1) v = __fmaf_rn(__half2float(__float2half(v)), __ldg(aff + c), __ldg(aff + 3 + c));  // ATen addcmul
+            if (mode == 2) v = __fsub_rn(l, __ldg(aff + c));
+            tile[((ty + 8 * i) * 32 + tx) * 3 + c] = __float2half(v);
+        }
     __syncthreads();
     const int nx = min(32, ow - ox0) * 3;
     for (int y = ty; y < min(32, oh - oy0); y += 8) {
-        __half* out = dst + (((long long)b * oh + oy0 + y) * ow + ox0) * 3;
+        __half* out = dst + (((long long)b * ph + oy0 + y) * pw + ox0) * 3;
         for (int x = tx; x < nx; x += 32) out[x] = tile[y * 96 + x];
     }
 }

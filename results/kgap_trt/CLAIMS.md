@@ -146,3 +146,5 @@ CLAIM opus-kgap2 classification preprocessing (resize_crop + scale) on torch_res
 DONE opus-kgap2 classification preprocessing on torch_resize 2026-12-06 (LOG 186; 1080p resnet18 -7 %, tiny_vit -17 %, convnext_tiny -19 % gated off, logits bit-equal; card enable needs graph re-pin)
 CLAIM opus-kgap2 RT-DETR family input (uint8 + one-launch Pillow prepare on torch_resize) 2026-12-06
 DONE opus-kgap2 RT-DETR family input (torch_resize pil_cl + uint8 input, gated off; LOG 187) 2026-12-06
+CLAIM opus-kgap2 DETR / R-CNN input epilogues on torch_resize pil_cl 2026-12-06
+DONE opus-kgap2 DETR / R-CNN input epilogues on torch_resize pil_cl (LOG 188; detr-r50 -2.7 %, rcnn -0.6..-1.3 %, peak -44..-62 MiB, gated off, bit-equal) 2026-12-06
