@@ -553,3 +553,7 @@ components) 4.9 s in Python loops. Now: skip empty rows, one `flatnonzero` of th
   256 MB outputs) gives 3833 / 4303 / 4303 MiB but costs +36 / +29 / +24 % warm (3240 -> 4414 / 4177 / 4021 ms; a
   3 GB buffer cache still +19 %), so no edit. Banding the MDTA over pixel rows would change the float32 gram summation
   order of `token_gram`, so it cannot be bit-identical.
+    Second attempt (2026-12-06): channel-banding the FFN hidden map or the qkv/depthwise stage is bit-identical but costs
+    +5-7 % warm with `slice_update`/`concatenate` assembly and only drops the peak below 5 GB with a sync per band (+9 to
+    +52 %); one extra depth-1 `_step` mid-block is already +5 %; folding the residual with `addmm` is faster (-4 %) but
+    not bit-identical and raises the peak. No float32 full-resolution copies exist to remove. Left as is.
