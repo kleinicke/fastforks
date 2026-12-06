@@ -135,3 +135,4 @@ CLAIM opus-kgap2 dfine/deim/rtdetrv4 (+rtdetrv2) encoder: concat-free RepNcspEla
 DONE opus-kgap2 rtdetr encoders concat-free 2026-12-06 (LOG 180; dfine/deim/rtdetrv4 -2 to -3.8 %, rtdetrv2 -1.1 to -1.9 %, bit-exact)
 CLAIM opus-kgap2 dfine-n / deim-n: 21-channel ELAN branches zero-padded to 24 (kernels) 2026-12-06
 DONE opus-kgap2 dfine-n / deim-n channel padding 2026-12-06 (LOG 181; -6 %)
+DONE opus-kgap2 uint8 input one-launch float conversion 2026-12-06 (LOG 182; -0.7 %, bit-equal)

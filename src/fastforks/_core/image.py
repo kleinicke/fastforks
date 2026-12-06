@@ -613,7 +613,9 @@ def _to_rgb(
         if scale is None:
             msg = f"unsupported image dtype {t.dtype} (use uint8, uint16 or float in [0, 1])"
             raise InputError(msg)
-        t = t.to(device, non_blocking=lazy).to(torch.float32).div_(scale)
+        t = t.to(device, non_blocking=lazy)
+        # one launch to float32 (bit-equal to `.float().div_(scale)`: two); MPS keeps the two steps
+        t = torch.div(t, scale).float() if lazy else t.to(torch.float32).div_(scale)
     if t.shape[1] == 1:
         t = t.expand(-1, _RGB, -1, -1)
     return t.contiguous(), c, bounds
