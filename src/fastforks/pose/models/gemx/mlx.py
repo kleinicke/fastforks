@@ -122,6 +122,8 @@ def regressor(ctx: Context, rig: soma_rig.Rig) -> np.ndarray:
 class MlxPortable(MeshRunner):
     """Apple MLX. float16: the backbone's weights and activations; the head and the body model stay float32."""
 
+    takes_intrinsics = True
+
     dtypes = ("float32", "float16")
     arrays = "numpy"
 
@@ -145,7 +147,7 @@ class MlxPortable(MeshRunner):
         self.extra_shapes = host.mesh_shapes(len(rig.shape))
 
     def __call__(  # ty: ignore[invalid-method-override] - an array runner: NumPy in and out
-        self, image: np.ndarray, boxes: np.ndarray | None
+        self, image: np.ndarray, boxes: np.ndarray | None, intrinsics: np.ndarray | None = None
     ) -> dict[str, np.ndarray]:
         """Meshes and keypoints of the people in `boxes`; every score is 1 (the network predicts no confidence)."""
         assert boxes is not None  # noqa: S101 - the task API checks top-down calls
@@ -154,7 +156,7 @@ class MlxPortable(MeshRunner):
         parts: list[dict[str, np.ndarray]] = []
         for s in range(0, len(squares), host.CHUNK):
             chunk = squares[s : s + host.CHUNK]
-            k = host.default_intrinsics(pixels.shape[1], pixels.shape[0], len(chunk))
+            k = host.cameras(pixels.shape[1], pixels.shape[0], len(chunk), intrinsics)
             got = {name: np.array(a) for name, a in self.pose(pixels, chunk, k).items() if name != "token"}
             body = self.body(got["identity"], got["scales"], got["rotations"], np.zeros((len(chunk), 3), np.float32))
             joints = np.array(body["joints"])

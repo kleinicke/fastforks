@@ -447,6 +447,21 @@ class Rig:
         return out
 
 
+def mirrored_camera(intrinsics: np.ndarray, width: int) -> np.ndarray:
+    """`pipeline.mirrored_camera`."""
+    flipped = intrinsics.copy()
+    flipped[0, 1] = -intrinsics[0, 1]
+    flipped[0, 2] = np.float32(width) - intrinsics[0, 2]
+    return flipped
+
+
+def pixels(points: np.ndarray, intrinsics: np.ndarray) -> np.ndarray:
+    """`pipeline.pixels`."""
+    xy = points[..., :2] * intrinsics.diagonal()[:2] + points[..., 2:] * intrinsics[:2, 2]
+    xy[..., 0] += points[..., 1] * intrinsics[0, 1]  # skew
+    return xy / points[..., 2:]
+
+
 def project(  # noqa: PLR0913, PLR0917 - the camera's inputs
     keypoints: np.ndarray,
     camera: np.ndarray,

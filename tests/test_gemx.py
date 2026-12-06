@@ -47,7 +47,7 @@ def test_an_empty_box_still_has_a_crop():
 
 def test_camera_arithmetic_equals_the_heads():
     squares = np.array([[310.5, 200.25, 420.0], [-12.0, 700.0, 33.5]], np.float32)
-    k = host.default_intrinsics(640, 480, 2)
+    k = host.cameras(640, 480, 2)
     camera = np.array([[0.9, 0.1, -0.2], [0.25, -1.5, 0.75]], np.float32)
     t = torch.from_numpy
     np.testing.assert_array_equal(host.cliff_features(squares, k), net.cliff_features(t(squares), t(k)).numpy())

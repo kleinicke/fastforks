@@ -58,6 +58,8 @@ def _backbone(
 class Portable(MeshRunner):
     """Plain PyTorch. float16: the backbone's weights and activations; the decoders and the body model stay float32."""
 
+    takes_intrinsics = True
+
     dtypes = ("float32", "float16")
     compiled_methods = ("_encode",)  # the backbone; the decoders' read-outs pose MHR (float64, CPU) per layer
 
@@ -109,10 +111,12 @@ class Portable(MeshRunner):
         return self.backbone(x)
 
     @host
-    def __call__(self, image: torch.Tensor, boxes: torch.Tensor | None) -> dict[str, torch.Tensor]:
+    def __call__(
+        self, image: torch.Tensor, boxes: torch.Tensor | None, intrinsics: torch.Tensor | None = None
+    ) -> dict[str, torch.Tensor]:
         """Meshes and keypoints of the people in `boxes`; every score is 1 (the network predicts no confidence)."""
         assert boxes is not None  # noqa: S101 - the task API checks top-down calls
-        out = self.estimator(image, boxes.float())
+        out = self.estimator(image, boxes.float(), intrinsics)
         people = boxes.shape[0]
         out["keypoint_scores"] = boxes.new_ones(people, KEYPOINTS, dtype=torch.float32)
         out["scores"] = boxes.new_ones(people, dtype=torch.float32)

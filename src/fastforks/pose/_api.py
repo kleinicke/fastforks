@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, TypeAlias, cast
 
 import numpy as np
 
-from fastforks._core import arrays
+from fastforks._core import arrays, cameras
 from fastforks._core import model as core
 from fastforks._core.api import task_api
 from fastforks._core.bench import BenchInputs, BenchSize, input_device, synthetic_image
@@ -107,6 +107,8 @@ SKELETONS["soma-77"] = _pairs(  # SOMA-X's public joints without the virtual roo
 
 BoxesLike: TypeAlias = "torch.Tensor | np.ndarray | Sequence[Sequence[float]] | Instances"
 """Person boxes `[P, 4]` `(x0, y0, x1, y1)` in input pixels: a tensor, array, nested list, or a detection result."""
+ArrayLike: TypeAlias = "torch.Tensor | np.ndarray | Sequence[Sequence[float]] | Sequence[Sequence[Sequence[float]]]"
+"""Camera intrinsics `[3, 3]` or `[B, 3, 3]` in pixels: a tensor, array or nested list."""
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -160,13 +162,13 @@ class Pose3DResult(PoseResult):
     """`PoseResult` with a 3D position per keypoint.
 
     The 3D positions are in metres with the camera's axes (x right, y down, z forward) around the body's own origin;
-    add `translation` to place them in the camera frame. The camera is a pinhole with focal length `focal` and the
-    principal point in the image centre.
+    add `translation` to place them in the camera frame. The camera is the call's `intrinsics=` (the models that take
+    them), else a pinhole with focal length `focal` and the principal point in the image centre.
 
     Attributes:
         keypoints_3d: `[P, K, 3]` 3D keypoints (`keypoint_names`).
         translation: `[P, 3]` body origin in the camera frame.
-        focal: `[P]` focal length in pixels of the input image.
+        focal: `[P]` focal length (fx) in pixels of the input image.
     """
 
     keypoints_3d: torch.Tensor
@@ -340,7 +342,7 @@ class PoseModel(core.Model):
     """
 
     _list_images = 1
-    _per_input = ("boxes",)
+    _per_input = ("boxes", "intrinsics")
 
     _runner: Runner
     _extra: Mapping[str, tuple[int, ...]]  # per-person shapes of the 3D outputs (`Pose3DRunner`), else empty
@@ -364,7 +366,11 @@ class PoseModel(core.Model):
         return crops if extras is None else (*crops, *extras(crops[0]))
 
     def __call__(
-        self, image: ImageLike, *, boxes: BoxesLike | Sequence[BoxesLike] | None = None
+        self,
+        image: ImageLike,
+        *,
+        boxes: BoxesLike | Sequence[BoxesLike] | None = None,
+        intrinsics: ArrayLike | None = None,
     ) -> PoseResult | list[PoseResult]:
         """Estimate the keypoints of the people in an image.
 
@@ -373,21 +379,30 @@ class PoseModel(core.Model):
             boxes: Top-down models: one box per person, `[P, 4]` `(x0, y0, x1, y1)` in input pixels (a tensor, array,
                 list, or a `fastforks.detection` result); a batch takes a list with one per image. `[]` (no people)
                 gives an empty result.
+            intrinsics: The camera of 3D models that place people in it (SAM 3D Body, GEM-X): `[3, 3]` pixel matrix
+                `[[fx, s, cx], [0, fy, cy], [0, 0, 1]]` (OpenCV), one for all images, or `[B, 3, 3]` one per image of
+                a batch (a list of images takes a list). `None`: the model's default camera (see its card).
 
         Returns:
             One `PoseResult` (the people in box order); a batch (BHWC / BCHW) gives a list with one per image.
 
         Raises:
-            InputError: Unsupported image, missing, malformed or flipped boxes, or boxes for a model that finds the
-                people itself.
+            InputError: Unsupported image, missing, malformed or flipped boxes, boxes for a model that finds the
+                people itself, or invalid intrinsics or intrinsics for a model that takes none.
         """
         x = to_rgb_batch(image, self._device, keep_uint8=self._runner.uint8_input)
         batch = is_batch(image)
         per_image = self._boxes(boxes, x.shape[0], batch=batch)
-        if self._runner.batch == 1 or x.shape[0] == 1:
+        cams = self._intrinsics(intrinsics, x.shape[0])
+        if self._runner.batch == 1 or x.shape[0] == 1 or cams is not None:
             box_input = PoseBoxes(image, boxes) if not batch and arrays.is_tensor(boxes) else None
-            outs = [
-                self._raw(x[i : i + 1], b, graph_input=image if b is None else box_input)
+            outs = [  # the camera is graph data (copied into the captured inputs), not part of the workload
+                self._raw(
+                    x[i : i + 1],
+                    b,
+                    graph_input=image if b is None else box_input,
+                    intrinsics=None if cams is None else cams[i],
+                )
                 for i, b in enumerate(per_image)
             ]
         elif not self.needs_boxes:
@@ -396,6 +411,15 @@ class PoseModel(core.Model):
             outs = self._raw_batch(x, per_image)
         results = [self._result(out, b) for out, b in zip(outs, per_image, strict=True)]
         return results if batch else results[0]
+
+    def _intrinsics(self, k: ArrayLike | None, n: int) -> torch.Tensor | None:
+        """The checked cameras `[n, 3, 3]` of a call (NumPy for an array runner), or `None` for the default."""
+        if k is None:
+            return None
+        if not self._runner.takes_intrinsics:
+            msg = f"{self.variant.ref} does not use camera intrinsics; call it without them"
+            raise InputError(msg)
+        return cameras.intrinsics_input(k, n, self._device)
 
     def _boxes(self, boxes: Any, n: int, *, batch: bool) -> list[torch.Tensor | None]:  # noqa: ANN401
         if not self.needs_boxes:
@@ -433,13 +457,20 @@ class PoseModel(core.Model):
         }
 
     def _raw(
-        self, x: torch.Tensor, boxes: torch.Tensor | None, *, graph_input: object = None
+        self,
+        x: torch.Tensor,
+        boxes: torch.Tensor | None,
+        *,
+        graph_input: object = None,
+        intrinsics: torch.Tensor | None = None,
     ) -> dict[str, torch.Tensor]:
         if boxes is not None and boxes.shape[0] == 0:
             return self._empty(x)
         _check_fractions(x, boxes)
         with self._session(graph_input=graph_input):
-            return self._runner(x, boxes)
+            if intrinsics is None:
+                return self._runner(x, boxes)
+            return self._runner(x, boxes, intrinsics=intrinsics)  # ty: ignore[unknown-argument] - `takes_intrinsics`
 
     def _raw_images(self, x: torch.Tensor) -> list[dict[str, torch.Tensor]]:
         """A one-stage runner on a batch: `batch` images per `estimate_batch` call (`None`: as `batch_pixels` allow)."""

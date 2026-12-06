@@ -81,6 +81,8 @@ class BodyPose:
 class Portable(MeshRunner):
     """Plain PyTorch. float16: the backbone's weights and activations; the head and the body model stay float32."""
 
+    takes_intrinsics = True
+
     dtypes = ("float32", "float16")
     compiled_methods = ("_network",)  # the crops and the SOMA body model (partly NumPy) stay eager
 
@@ -126,9 +128,12 @@ class Portable(MeshRunner):
         return self.pose.network(crops, cliff)
 
     @host_code
-    def __call__(self, image: torch.Tensor, boxes: torch.Tensor | None) -> dict[str, torch.Tensor]:
+    def __call__(
+        self, image: torch.Tensor, boxes: torch.Tensor | None, intrinsics: torch.Tensor | None = None
+    ) -> dict[str, torch.Tensor]:
         """Meshes and keypoints of the people in `boxes`; every score is 1 (the network predicts no confidence)."""
         assert boxes is not None  # noqa: S101 - the task API checks top-down calls
+        given = None if intrinsics is None else intrinsics.cpu().numpy()
         squares = host.square_boxes(boxes.float().cpu().numpy())
         cuda_crops = (
             self.ctx.device.type == "cuda"
@@ -146,7 +151,7 @@ class Portable(MeshRunner):
         parts: list[dict[str, torch.Tensor]] = []
         for s in range(0, len(squares), host.CHUNK):
             chunk = squares[s : s + host.CHUNK]
-            k = host.default_intrinsics(size[1], size[0], len(chunk))
+            k = host.cameras(size[1], size[0], len(chunk), given)
             crops = (
                 cuda.prepare(pixels, chunk, self.ctx.device)
                 if cuda_crops

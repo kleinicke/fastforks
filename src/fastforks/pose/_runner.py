@@ -119,6 +119,8 @@ class Runner(core.Runner):
     batch = 1
     needs_boxes: ClassVar[bool] = True
     """Top-down: the call needs one box per person (one-stage families find the people themselves)."""
+    takes_intrinsics: ClassVar[bool] = False
+    """`__call__` also takes `intrinsics` `[3, 3]` (float32 pixels, on `ctx.device`): the image's camera."""
 
     @abc.abstractmethod
     def __call__(self, image: torch.Tensor, boxes: torch.Tensor | None) -> dict[str, torch.Tensor]:

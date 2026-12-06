@@ -34,12 +34,17 @@ def square_boxes(boxes: np.ndarray) -> np.ndarray:
     return np.concatenate(((b[:, :2] + b[:, 2:]) / np.float32(2), side[:, None]), 1)
 
 
-def default_intrinsics(width: int, height: int, count: int) -> np.ndarray:
-    """Upstream's camera for an uncalibrated image `[count, 3, 3]`: focal = longer side, centre in the middle."""
-    k = np.eye(3, dtype=np.float32)
-    k[0, 0] = k[1, 1] = max(width, height)
-    k[0, 2], k[1, 2] = width / 2, height / 2
-    return np.broadcast_to(k, (count, 3, 3)).copy()
+def cameras(width: int, height: int, count: int, given: np.ndarray | None = None) -> np.ndarray:
+    """The camera `[count, 3, 3]` of every person.
+
+    `given` `[3, 3]` (the call's `intrinsics=`), else upstream's for an uncalibrated image: focal = longer side, centre
+    in the middle.
+    """
+    if given is None:
+        given = np.eye(3, dtype=np.float32)
+        given[0, 0] = given[1, 1] = max(width, height)
+        given[0, 2], given[1, 2] = width / 2, height / 2
+    return np.broadcast_to(np.asarray(given, np.float32), (count, 3, 3)).copy()
 
 
 def _axes(box: np.ndarray) -> tuple[np.ndarray, np.ndarray]:

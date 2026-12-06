@@ -101,6 +101,8 @@ def rays(intrinsics: np.ndarray, where: Region) -> tuple[np.ndarray, np.ndarray]
 class MlxPortable(MeshRunner):
     """Apple MLX. float16: the backbone's weights and activations; the decoders and the body model stay float32."""
 
+    takes_intrinsics = True
+
     dtypes = ("float32", "float16")
     arrays = "numpy"
 
@@ -188,22 +190,29 @@ class MlxPortable(MeshRunner):
         return out
 
     def __call__(  # ty: ignore[invalid-method-override] - an array runner: NumPy in and out
-        self, image: np.ndarray, boxes: np.ndarray | None
+        self, image: np.ndarray, boxes: np.ndarray | None, intrinsics: np.ndarray | None = None
     ) -> dict[str, np.ndarray]:
         """Meshes and keypoints of the people in `boxes`; every score is 1 (the network predicts no confidence)."""
         assert boxes is not None  # noqa: S101 - the task API checks top-down calls
         boxes = boxes.astype(np.float32)
-        out = self.estimate(image, boxes)
+        out = self.estimate(image, boxes, intrinsics)
         people = boxes.shape[0]
         out["keypoint_scores"] = np.ones((people, KEYPOINTS), np.float32)
         out["scores"] = np.ones(people, np.float32)
         return out
 
-    def estimate(self, image: np.ndarray, boxes: np.ndarray) -> dict[str, np.ndarray]:
+    def estimate(
+        self, image: np.ndarray, boxes: np.ndarray, intrinsics: np.ndarray | None = None
+    ) -> dict[str, np.ndarray]:
         """`pipeline.Estimator.__call__`."""
         height, width = image.shape[-2:]
-        focal = math.hypot(height, width)
-        intrinsics = np.array(((focal, 0.0, width / 2), (0.0, focal, height / 2), (0.0, 0.0, 1.0)), np.float32)
+        if intrinsics is None:
+            focal = math.hypot(height, width)
+            intrinsics = np.array(((focal, 0.0, width / 2), (0.0, focal, height / 2), (0.0, 0.0, 1.0)), np.float32)
+            flipped = intrinsics
+        else:
+            intrinsics = np.asarray(intrinsics, np.float32)
+            flipped = host.mirrored_camera(intrinsics, width)
         where = region(boxes, BODY_PADDING)
         features = self.features(image, where)
         first = self.decode(features, where, intrinsics)
@@ -217,9 +226,12 @@ class MlxPortable(MeshRunner):
         left, right = squares[:, 0], squares[:, 1]
         mirrored = np.stack((width - left[:, 2] - 1, left[:, 1], width - left[:, 0] - 1, left[:, 3]), 1)
         hands = []
-        for picture, box in ((np.ascontiguousarray(image[..., ::-1]), mirrored), (image, right)):
+        for picture, box, camera in (
+            (np.ascontiguousarray(image[..., ::-1]), mirrored, flipped),
+            (image, right, intrinsics),
+        ):
             at = region(box, HAND_PADDING)
-            hands.append((at, self.decode(self.features(picture, at), at, intrinsics, hand=True)))
+            hands.append((at, self.decode(self.features(picture, at), at, camera, hand=True)))
         (left_at, lhand), (right_at, rhand) = hands
         self._unmirror(lhand)
         left_centre = np.stack((width - left_at.centre[:, 0] - 1, left_at.centre[:, 1]), 1)
@@ -244,12 +256,10 @@ class MlxPortable(MeshRunner):
         final = self.rigs[False].pose(out, mesh=True)
         translation = out["translation"]
         points = final["keypoints_3d"] + translation[:, None]
-        principal = np.array((width / 2, height / 2), np.float32)
-        pixels = points[..., :2] * np.float32(focal) + points[..., 2:] * principal
         sides = np.stack((left_at.side, right_at.side), 1)[..., None]
         centres = np.stack((left_at.centre, right_at.centre), 1)
         return {
-            "keypoints": pixels / points[..., 2:],
+            "keypoints": host.pixels(points, intrinsics),
             "keypoints_3d": final["keypoints_3d"],
             "vertices": final["vertices"],
             "translation": translation,

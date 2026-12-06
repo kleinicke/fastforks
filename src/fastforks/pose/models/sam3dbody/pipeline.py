@@ -10,9 +10,11 @@
 5. The hand pose, hand scales and shape of the accepted hands replace the body's, the wrists are re-solved against
    the new forearms, and the body model is posed once more.
 
-The camera is a pinhole with focal length `sqrt(H^2 + W^2)` pixels and the principal point in the image centre (the
-reference's default without a field-of-view estimator). The reference's wrist distance of one hand is divided by the
-other hand's crop size; that is reproduced here.
+The camera is the call's `intrinsics` `[3, 3]`; without them a pinhole with focal length `sqrt(H^2 + W^2)` pixels and
+the principal point in the image centre (the reference's default without a field-of-view estimator). As the reference,
+the box condition and the depth use fx, the rays and the projection fx and fy. The mirrored left-hand pass mirrors the
+camera too (cx -> W - cx, skew negated); the reference reuses the unmirrored one, the same for a centred camera. The
+reference's wrist distance of one hand is divided by the other hand's crop size; that is reproduced here.
 """
 
 from __future__ import annotations
@@ -108,6 +110,21 @@ def rays(intrinsics: torch.Tensor, where: Region) -> tuple[torch.Tensor, torch.T
     offset = where.centre - intrinsics[:2, 2]
     condition = torch.cat((offset, where.side[:, None]), 1) / intrinsics[0, 0]
     return torch.stack((x, y), 1), condition
+
+
+def mirrored_camera(intrinsics: torch.Tensor, width: int) -> torch.Tensor:
+    """The camera `[3, 3]` of the mirrored image (x -> W - x): cx -> W - cx, the skew negated."""
+    flipped = intrinsics.clone()
+    flipped[0, 1] = -intrinsics[0, 1]
+    flipped[0, 2] = width - intrinsics[0, 2]
+    return flipped
+
+
+def pixels(points: torch.Tensor, intrinsics: torch.Tensor) -> torch.Tensor:
+    """Pixels `[..., 2]` of camera-frame points `[..., 3]` through the camera `[3, 3]`: `K p / z` as products."""
+    xy = points[..., :2] * intrinsics.diagonal()[:2] + points[..., 2:] * intrinsics[:2, 2]
+    xy[..., 0] += points[..., 1] * intrinsics[0, 1]  # skew
+    return xy / points[..., 2:]
 
 
 class Estimator:
@@ -218,11 +235,20 @@ class Estimator:
         out["hand_box"] = net.bbox_embed(tokens).sigmoid()
         return out
 
-    def __call__(self, image: torch.Tensor, boxes: torch.Tensor) -> dict[str, torch.Tensor]:
-        """Everything about the people in `boxes` `[P, 4]` of one image `[1, 3, H, W]` (RGB in `[0, 1]`)."""
+    def __call__(
+        self, image: torch.Tensor, boxes: torch.Tensor, intrinsics: torch.Tensor | None = None
+    ) -> dict[str, torch.Tensor]:
+        """Everything about the people in `boxes` `[P, 4]` of one image `[1, 3, H, W]` (RGB in `[0, 1]`).
+
+        `intrinsics` `[3, 3]` float32 pixels is the camera; `None`: the default one (module docstring).
+        """
         height, width = image.shape[-2:]
-        focal = math.hypot(height, width)
-        intrinsics = boxes.new_tensor(((focal, 0.0, width / 2), (0.0, focal, height / 2), (0.0, 0.0, 1.0)))
+        if intrinsics is None:
+            focal = math.hypot(height, width)
+            intrinsics = boxes.new_tensor(((focal, 0.0, width / 2), (0.0, focal, height / 2), (0.0, 0.0, 1.0)))
+            flipped = intrinsics  # centred: its own mirror image
+        else:
+            flipped = mirrored_camera(intrinsics, width)
         where = region(boxes, BODY_PADDING)
         embeddings = self.features(image, where)
         first = self.decode(embeddings, where, intrinsics)
@@ -236,9 +262,9 @@ class Estimator:
         left, right = squares.unbind(1)
         mirrored = torch.stack((width - left[:, 2] - 1, left[:, 1], width - left[:, 0] - 1, left[:, 3]), 1)
         hands = []
-        for picture, box in ((image.flip(-1), mirrored), (image, right)):
+        for picture, box, camera in ((image.flip(-1), mirrored, flipped), (image, right, intrinsics)):
             at = region(box, HAND_PADDING)
-            out = self.decode(self.features(picture, at), at, intrinsics, hand=True)
+            out = self.decode(self.features(picture, at), at, camera, hand=True)
             hands.append((at, out))
         (left_at, lhand), (right_at, rhand) = hands
         self._unmirror(lhand)
@@ -264,11 +290,10 @@ class Estimator:
         final = self.rigs[False].pose(out, mesh=True)
         translation = out["translation"]
         points = final["keypoints_3d"] + translation[:, None]
-        pixels = points[..., :2] * focal + points[..., 2:] * points.new_tensor((width / 2, height / 2))
         sides = torch.stack((left_at.side, right_at.side), 1)[..., None]
         centres = torch.stack((left_at.centre, right_at.centre), 1)
         return {
-            "keypoints": pixels / points[..., 2:],
+            "keypoints": pixels(points, intrinsics),
             "keypoints_3d": final["keypoints_3d"],
             "vertices": final["vertices"],
             "translation": translation,
