@@ -1,0 +1,4 @@
+gem-x-body@1 kernels outputs=12 max diff vs HEAD 5.96e-08 (HEAD rerun noise 5.96e-08)
+gem-x-body@1 portable outputs=12 max diff vs HEAD 5.96e-08 (HEAD rerun noise 5.96e-08)
+sam-3d-body-dinov3-h@1 kernels outputs=20 bit-equal to HEAD
+sam-3d-body-dinov3-h@1 portable outputs=20 max diff vs HEAD 5.34e-05 (HEAD rerun noise 6.1e-05)
