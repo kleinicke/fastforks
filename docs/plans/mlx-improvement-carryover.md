@@ -729,3 +729,32 @@ Not run: `xfeat` (portable MLX is float32 only), `rtmpose-m` / `hrnet-w32` (top-
 Fixed: RTMDet (above). Not changed: the antialias resizes of the classifiers (the bilinear rounding and bicubic kernel
 are the bit-exact contract), `cv2_linear_host` (horizontal pass first would save at most 0.6 ms of 10 on yolox-tiny),
 yolox's NHWC copy (0.54 ms, same peak trade-off as RTMDet's).
+
+### Round two: detectors, pose, OCR, depth, segmentation with real inputs (2026-12-06)
+
+Same method; inputs are the goldens' real photos (400x600 street scene with 6-9 objects, 512x512 person / face, 132x551
+text image with 12 lines), uint8 NumPy, fp16, new process, warm best of 10, cProfile of 10 calls. "net wait" is the
+time inside explicit `mx.eval` calls (the OCR, depth and top-down refs wait inside `np.array` instead). Host = warm -
+net wait, a rough upper bound (graph building included).
+
+| ref | warm ms | net wait ms | host ms (share) | where the host time goes |
+| --- | --- | --- | --- | --- |
+| yolox-s (before) | 20.8 | 9.6 | 11.2 (54 %) | `cv2_linear_host` 5.5, sigmoid of all 8400 x 80 1.4 + float32 copies, NHWC copy 1.3 |
+| yolox-s (after) | 16.4-16.6 | 9.9 | 6.6 (40 %) | `cv2_linear_host` 3.5, NHWC copy 1.3, decode of the kept cells only |
+| dfine-n-coco | 11.1 | 7.1 | 4.0 (36 %) | graph building 1.9, stable `argsort` of all 300 x 80 logits 1.6 |
+| rf-detr-n-coco | 17.6 | 13.7 | 3.9 (22 %) | `argsort` of 300 x 91 logits 1.8, backbone graph building 1.1 |
+| rf-detr-seg-n-coco | 24.2 | 19.4 | 4.8 (20 %) | mask `upsample` 1.5, `argsort` 0.5 |
+| lw-detr-tiny-coco | 18.9 | 14.0 | 4.9 (26 %) | `np.array` copies 1.0, graph building 0.6, `argsort` 0.5, `clip` 0.5 |
+| rtmo-t | 11.2 | 6.7 | 4.5 (40 %) | `letterbox` 1.6 (cv2 resize), contiguity copies 0.9 |
+| rtmpose-t (1 person box) | 3.0 | 2.5 | 0.5 (17 %) | nothing above 0.1 ms |
+| retinaface-mobilenet0.25 (1 face) | 3.8 | 2.4 | 1.4 (37 %) | graph building 0.8, `astype` 0.3, decode 0.2 |
+| ppocrv5-mobile (12 lines) | 36.5 -> 34.7 | in `np.array`: 19.4 | 17.1 -> 15.3 (47 %) | `crop_quads` 5.1, rec `argmax` 3.7, `cv2_linear_host` 3.4 -> 2.0, `min_area_rect` 1.0 |
+| zipdepth-base | 9.3 | in `np.array`: 8.5 | 0.8 (9 %) | nothing |
+| segnext-mscan-t-ade20k | 22.5 | 19.5 | 3.0 (13 %) | graph building 2.9 |
+
+Fixed (both host-only, bit-identical, CHANGELOG): YOLOX's decode on the kept cells only (as RTMDet) and
+`cv2_linear_host` (horizontal pass once per source row either vertical tap reads; `np.take` for the row gathers).
+Not changed, below 25 % avoidable: the RT-DETR-family top-k (stable `np.argsort` on all queries x classes, 1.6-1.8 ms
+= 10-14 % of dfine-n / rf-detr-n; an `argpartition` plus a tie-exact sort would be bit-identical but only pays on the
+smallest nets), OCR `crop_quads` (5 ms = 14 %, per-line warps), RTMO letterbox. Not run: `xfeat` (float32 only),
+`mediapipe-face-landmarker` (no face golden input to use).
