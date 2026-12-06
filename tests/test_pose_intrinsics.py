@@ -6,6 +6,7 @@ Weight-free except the `model` tests, which run the real models with a known cam
 from __future__ import annotations
 
 import contextlib
+import importlib.util
 from types import SimpleNamespace
 
 import numpy as np
@@ -232,3 +233,74 @@ def test_models_place_people_in_the_given_camera(ref, mode):
     points = (got.keypoints_3d + got.translation[:, None]) @ k.T
     torch.testing.assert_close(got.keypoints, points[..., :2] / points[..., 2:], rtol=1e-4, atol=0.05)
     assert not torch.allclose(got.keypoints, default.keypoints)
+
+
+def _lens(f: float) -> np.ndarray:
+    """The CUDA test's other camera: wider in x than y, principal point moved."""
+    h, w = IMAGE.shape[:2]
+    return np.array(((1.5 * f, 0.0, w / 2 + 20), (0.0, 1.4 * f, h / 2 - 10), (0.0, 0.0, 1.0)), np.float32)
+
+
+@pytest.mark.model
+@pytest.mark.mlx
+@pytest.mark.slow
+@pytest.mark.parametrize("ref", ["sam-3d-body-dinov3-h@1", "gem-x-body@1"])
+def test_mlx_models_place_people_in_the_given_camera(ref):
+    """As the CUDA test, on MLX with NumPy arrays: the default camera changes nothing, another one moves people."""
+    if importlib.util.find_spec("mlx") is None:
+        pytest.skip("no mlx")
+    from fastforks import pose  # noqa: PLC0415
+
+    m = pose.load(ref, device="mlx", dtype="float16")
+    h, w = IMAGE.shape[:2]
+    names = ("keypoints", "keypoints_3d", "translation", "focal")
+
+    def run(**kw: object) -> dict[str, np.ndarray]:
+        out = m(IMAGE, boxes=BOX, outputs="numpy", **kw)
+        return {n: np.asarray(getattr(out, n)) for n in names}
+
+    default = run()
+    f = float(default["focal"][0])
+    same = run(intrinsics=[[f, 0.0, w / 2], [0.0, f, h / 2], [0.0, 0.0, 1.0]])
+    again = run()  # the vertices of GEM-X vary by 1 ulp between runs (atomic scatter-add), the checked outputs do not
+    exact = all(np.array_equal(again[n], default[n]) for n in names)
+    tol = {"rtol": 0, "atol": 0} if exact else {"rtol": 1e-5, "atol": 1e-4}
+    for name in names:
+        np.testing.assert_allclose(same[name], default[name], err_msg=name, **tol)
+    k = _lens(f)
+    got = run(intrinsics=k)
+    np.testing.assert_array_equal(got["focal"], k[0, 0][None])
+    points = (got["keypoints_3d"] + got["translation"][:, None]) @ k.T
+    np.testing.assert_allclose(got["keypoints"], points[..., :2] / points[..., 2:], rtol=1e-4, atol=0.05)
+    assert not np.allclose(got["keypoints"], default["keypoints"])
+
+
+# the child: intrinsics as a list, a tuple and an array with NumPy outputs, in a process that cannot import torch
+TORCH_FREE_CHILD = """
+import numpy as np
+import fastforks
+from fastforks import pose
+IMAGE = np.random.default_rng(0).integers(0, 256, (240, 320, 3), np.uint8)
+BOX = np.array([[60.0, 20.0, 230.0, 235.0]], np.float32)
+m = pose.load(sys.argv[1], device="mlx", dtype="float16")
+k = [[400.0, 0.0, 170.0], [0.0, 380.0, 110.0], [0.0, 0.0, 1.0]]
+for given in (k, tuple(map(tuple, k)), np.array(k, np.float32)):
+    r = m(IMAGE, boxes=BOX, intrinsics=given, outputs="numpy")
+    assert isinstance(r.keypoints, np.ndarray) and float(r.focal[0]) == 400.0, r.focal
+done()
+"""
+
+
+@pytest.mark.model
+@pytest.mark.mlx
+@pytest.mark.slow
+@pytest.mark.parametrize("ref", ["sam-3d-body-dinov3-h@1", "gem-x-body@1"])
+def test_mlx_intrinsics_without_torch(ref):
+    """Camera intrinsics as a list, a tuple or a NumPy array import no torch (a warm MLX conversion cache)."""
+    if importlib.util.find_spec("mlx") is None:
+        pytest.skip("no mlx")
+    from fastforks import pose  # noqa: PLC0415
+    from test_torch_free import _blocked, _ok  # noqa: PLC0415
+
+    pose.load(ref, device="mlx", dtype="float16")  # warms the conversion cache
+    _ok(_blocked("import sys\n" + TORCH_FREE_CHILD, ref))
