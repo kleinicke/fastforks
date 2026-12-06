@@ -909,6 +909,50 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         ),
         _TORCH_214_NATIVE,
     ),
+    # rtmpose-m@1 1080x1920. Deltas: 3.588 -> 3.002 ms (peak alloc 147 -> 111 MiB), bit-identical.
+    # Rows in the maintainers' log: kgap_trt/LOG.md (149)
+    (
+        "rtmpose-m@1",
+        "kernels",
+        "float16",
+        "pose-boxes",
+        (("f32-chw-contiguous", (3, 1080, 1920)), ("f32-p4-cuda-contiguous", (15, 4))),
+    ): _profiles(
+        (
+            (
+                "cudnn_hacc@cudnn92400",
+                "fvm_conv@f1d064e539e1:sm_120",
+                "fvm_extra@3208ce525a91:sm_120",
+                "fvm_mb@720dd3f29bf7:sm_120",
+                "fvm_r3@f54eb890e23c:sm_120",
+                "pose_warp@1589e39c4cb2:sm_120",
+            ),
+            ("e48f03d0cfe1285ee8b6d3457ac3ce33a4594a92b080053ab1ec4a7e300975f2",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # rtmpose-m-halpe26@1 1080x1920. Deltas: 3.592 -> 3.017 ms (peak alloc 148 -> 111 MiB), bit-identical.
+    # Rows in the maintainers' log: kgap_trt/LOG.md (149)
+    (
+        "rtmpose-m-halpe26@1",
+        "kernels",
+        "float16",
+        "pose-boxes",
+        (("f32-chw-contiguous", (3, 1080, 1920)), ("f32-p4-cuda-contiguous", (15, 4))),
+    ): _profiles(
+        (
+            (
+                "cudnn_hacc@cudnn92400",
+                "fvm_conv@f1d064e539e1:sm_120",
+                "fvm_extra@3208ce525a91:sm_120",
+                "fvm_mb@720dd3f29bf7:sm_120",
+                "fvm_r3@f54eb890e23c:sm_120",
+                "pose_warp@1589e39c4cb2:sm_120",
+            ),
+            ("4d3e73ddd31222b7b0db36caeda396af1d7630c3b5a60451bdfa99a79e8dbb90",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
     # rtmpose-s-halpe26@1 1080x1920. Deltas: -1.022 ms (3.036 -> 2.014; res 166 -> 210 MB).
     # Rows in the maintainers' log: kgap/ga_batch.jsonl
     (
