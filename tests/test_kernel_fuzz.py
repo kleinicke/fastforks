@@ -22,7 +22,18 @@ import torch.nn.functional as F
 
 from fastforks._core.half import cublas_gemms
 from fastforks._optimize import conv_ops
-from fastforks.kernels import affine_silu, cudnn_hacc, dw_conv, fastbb, nf4, ocr_levels, seg_up, sr_norm, vol_norm
+from fastforks.kernels import (
+    affine_silu,
+    cudnn_hacc,
+    dw_conv,
+    fastbb,
+    nf4,
+    ocr_levels,
+    seg_up,
+    sr_norm,
+    torch_resize,
+    vol_norm,
+)
 from fastforks.ocr import _crop, _runner
 from fastforks.shared import cnn_kernels
 from fastforks.stereo.models.las2 import kernels as las2_kernels
@@ -227,6 +238,44 @@ def test_dw_conv(dev, seed):
         dw_conv.dwconv(x, w, b, (st, st), (pad, pad), act, shift, out=out[:, 4:])
         assert torch.equal(out[:, 4:].view(torch.int16), ref.view(torch.int16))
         assert not out[:, :4].any()
+
+
+def _same(a: torch.Tensor, b: torch.Tensor) -> bool:
+    """Same dtype, shape, strides and bits (float32 / float16)."""
+    i = torch.int32 if a.dtype == torch.float32 else torch.int16
+    return a.dtype == b.dtype and a.stride() == b.stride() and torch.equal(a.view(i), b.view(i))
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_torch_resize(dev, seed):
+    """torch_resize equals F.interpolate (bilinear, antialiased bilinear) bit for bit, float32 and float16, up and down
+    (odd sizes, 1-pixel sides, same size); the min-max normalised resize and u2net's input (`norm_cl`) as in torch."""
+    r, g, mag = _rng(seed, "torch_resize"), _gen(seed), MAGS[seed % 3]
+    tiny = 1e-8
+    for _ in range(6):
+        n, c = r.choice((1, 2)), r.randint(1, 3)
+        ih, iw = r.randint(1, 600), r.randint(1, 600)
+        oh, ow = r.choice((ih, r.randint(max(1, ih // 29), 600))), r.randint(max(1, iw // 29), 600)  # aa: < 31x
+        for dt in (torch.float32, torch.float16):
+            x = _randn(g, n, c, ih, iw, mag=mag, offset=-0.5 * mag).to(dev, dt)
+            ref = F.interpolate(x, (oh, ow), mode="bilinear", align_corners=False)
+            assert _same(torch_resize.bilinear(x, (oh, ow)), ref), (n, c, ih, iw, oh, ow, dt)
+            assert torch_resize.antialias_supported(x, (oh, ow))
+            ref = F.interpolate(x, (oh, ow), mode="bilinear", align_corners=False, antialias=True)
+            assert _same(torch_resize.antialias(x, (oh, ow)), ref), ("aa", n, c, ih, iw, oh, ow, dt)
+            xf = x.float()
+            lo, hi = xf.amin((1, 2, 3), keepdim=True), xf.amax((1, 2, 3), keepdim=True)
+            ref = F.interpolate((xf - lo) / (hi - lo).clamp_min(tiny), (oh, ow), mode="bilinear", align_corners=False)
+            got = torch_resize.bilinear(x, (oh, ow), norm=torch_resize.minmax(x, tiny))
+            assert _same(got, ref), ("norm", n, c, ih, iw, oh, ow, dt)
+    mean, std = (0.485, 0.456, 0.406), (0.229, 0.224, 0.225)
+    img = _randn(g, 2, 3, r.randint(320, 900), r.randint(320, 900)).abs().to(dev)
+    part = torch.empty((2, torch_resize.blocks((320, 320))), device=dev)
+    got = torch_resize.norm_cl(torch_resize.antialias(img, (320, 320), part), part, tiny, mean, std)
+    x = F.interpolate(img, (320, 320), mode="bilinear", align_corners=False, antialias=True)
+    x = x / x.amax((1, 2, 3), keepdim=True).clamp_min(tiny)
+    m, sd = (torch.tensor(v, device=dev).view(1, 3, 1, 1) for v in (mean, std))
+    assert _same(got, ((x - m) / sd).half().contiguous(memory_format=CL))
 
 
 @pytest.mark.parametrize("seed", SEEDS)

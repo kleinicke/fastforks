@@ -8,7 +8,9 @@ ImageNet normalisation, the fused sigmoid map `d0`, min-max normalised (`normPRE
 `portable`: upstream's modules in plain PyTorch, fp32 or fp16; in fp16 each BatchNorm is folded into its conv (some
 unnormalised conv outputs exceed the float16 range, e.g. 87 548 in `stage2d`). `kernels`: fp16 channels-last; each
 conv -> BatchNorm -> ReLU block (`REBNCONV`) is one cuDNN fp16-accumulate conv (`cudnn_hacc`), the BatchNorm folded
-into it, with the bias and the ReLU in an fp32 epilogue (`shared.cnn_kernels`).
+into it, with the bias and the ReLU in an fp32 epilogue (`shared.cnn_kernels`); where the card lists `torch_resize`,
+the pre- and post-processing resizes run there (same bits: the antialiased resize with the maximum, the normalised
+fp16 channels-last input in one more pass; the min-max with the resize back).
 """
 
 from __future__ import annotations
@@ -19,6 +21,7 @@ import torch
 import torch.nn.functional as F
 
 from fastforks._core.patch import override
+from fastforks._core.preprocess import mean_std
 from fastforks._optimize.cnn import replace_maxpool
 from fastforks.kernels import cudnn_hacc
 from fastforks.matting._decoder import fold_residual_adds, fuse_resize_cat, tracer
@@ -147,6 +150,11 @@ class Kernels(_Matting):
                 fuse_narrow(net.get_submodule(str(node.target)))
         self.dtype = torch.float16
         self.net = net
+        self.resize = None  # `torch_resize` where the card lists it and the network input is mean / std normalised
+        if "torch_resize" in ctx.card.kernel_libs_on(ctx.device) and (norm := mean_std(ctx.io)) is not None:
+            from fastforks.kernels import torch_resize  # noqa: PLC0415 - optional kernel library
+
+            self.resize, self.norm = torch_resize, norm
         self.graphs = SmallShapeGraphs(
             self.net,
             pixels=self.net_pixels,
@@ -162,6 +170,16 @@ class Kernels(_Matting):
 
     def _net(self, x: torch.Tensor) -> torch.Tensor:
         return self.graphs(x.contiguous(memory_format=CL))
+
+    def __call__(self, image: torch.Tensor, trimap: torch.Tensor | None) -> dict[str, torch.Tensor]:
+        """`_Matting.__call__`, its resizes on `torch_resize` (same bits) where the card lists it."""
+        tr, s = self.resize, self.ctx.params.size
+        rgb = image.dtype == torch.float32 and image.shape[1] == 3  # noqa: PLR2004 - norm_cl: float32 RGB
+        if tr is None or not (rgb and tr.antialias_supported(image, (s, s))):
+            return super().__call__(image, trimap)
+        part = torch.empty((len(image), tr.blocks((s, s))), device=image.device)
+        y = self._nets(tr.norm_cl(tr.antialias(image, (s, s), part), part, _TINY, *self.norm))
+        return {"alpha": tr.bilinear(y, image.shape[-2:], norm=tr.minmax(y, _TINY))[:, 0]}
 
 
 class _OneImage(Portable):

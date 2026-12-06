@@ -1,0 +1,132 @@
+"""PyTorch-exact bilinear and antialiased bilinear resizes of NCHW planes (`resize.cu`): bit-equal to `F.interpolate`.
+
+ATen's CUDA kernels are far from bandwidth bound on image-sized planes (RTX 5060 Ti: the 320 x 320 -> 1080 x 1920 fp32
+bilinear upsample 140 us for an 8 MB write, the antialiased 1080 x 1920 x 3 -> 320 x 320 downsample 125 us for a
+25 MB read). These kernels do the same float32 operations in the same order: `bilinear` (align_corners=False),
+`antialias` (bilinear filter, align_corners=False), `minmax` + `bilinear(norm=...)` (resize a min-max normalised map
+without writing it), and `antialias(..., part=...)` + `norm_cl` (u2net's network input).
+"""
+
+from __future__ import annotations
+
+import math
+from pathlib import Path
+
+import numpy as np
+import torch
+
+from fastforks._core.kernels import cubin_library
+
+_BL = "ppp" + "i" * 6 + "ff"
+_AA = "ppppppp" + "i" * 8
+SIGNATURES = {
+    "bl_f": _BL,
+    "bl_h": _BL,
+    "bl_norm_h": _BL,
+    "bl_norm_f": _BL,
+    "minmax_h": "pplf",
+    "minmax_f": "pplf",
+    "aa_table": "ppiifii",
+    "aa_f": _AA,
+    "aa_h": _AA,
+    "norm_cl": "pppiif" + "f" * 6,
+}
+load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
+_SUFFIX = {torch.float32: "f", torch.float16: "h"}
+_MAX_TAPS = 64  # antialias span per output index (downscale <= 31.5); larger: F.interpolate
+_BX, _BY = 32, 8
+_tables: dict[tuple, tuple[torch.Tensor, torch.Tensor, int]] = {}
+
+
+def supported(x: torch.Tensor) -> bool:
+    """Whether the resizes take `x`: contiguous CUDA NCHW float32 / float16 (fp16 bilinear output: `bilinear`)."""
+    return x.is_cuda and x.ndim == 4 and x.dtype in _SUFFIX and x.is_contiguous() and x.numel() > 0  # noqa: PLR2004
+
+
+def _scale(n_in: int, n_out: int) -> float:
+    """ATen's `(float) in / out` (a float32 division, not a rounded float64 one)."""
+    return float(np.float32(n_in) / np.float32(n_out))
+
+
+def _grid(oh: int, ow: int, planes: int = 1) -> tuple[tuple[int, int, int], tuple[int, int, int]]:
+    return (-(-ow // _BX), -(-oh // _BY), planes), (_BX, _BY, 1)
+
+
+def bilinear(x: torch.Tensor, size: tuple[int, int], norm: torch.Tensor | None = None) -> torch.Tensor:
+    """`F.interpolate(x, size, mode="bilinear", align_corners=False)` of a `supported` x (same bits).
+
+    With `norm` (`minmax` of x), the resize of `(x.float() - lo) / den` per image, as float32.
+    """
+    b, c, ih, iw = x.shape
+    oh, ow = size
+    dtype = torch.float32 if norm is not None else x.dtype
+    y = torch.empty((b, c, oh, ow), dtype=dtype, device=x.device)
+    kernel = f"bl_norm_{_SUFFIX[x.dtype]}" if norm is not None else f"bl_{_SUFFIX[x.dtype]}"
+    planes = b * c
+    grid, block = _grid(oh, ow, min(planes, 4))
+    load(x.device).launch(kernel, grid, block, x, y, norm, planes, c, ih, iw, oh, ow, _scale(ih, oh), _scale(iw, ow))
+    return y
+
+
+def minmax(x: torch.Tensor, tiny: float) -> torch.Tensor:
+    """`[B, 2]` float32: per image (dim 0) of a contiguous x the min and `max(max - min, tiny)` (NaN propagates)."""
+    out = torch.empty((x.shape[0], 2), dtype=torch.float32, device=x.device)
+    load(x.device).launch(f"minmax_{_SUFFIX[x.dtype]}", (x.shape[0], 1, 1), (1024, 1, 1), x, out, x[0].numel(), tiny)
+    return out
+
+
+def _table(n_in: int, n_out: int, dtype: torch.dtype, device: torch.device) -> tuple[torch.Tensor, torch.Tensor, int]:
+    """Normalised antialias weights `[n_out, taps]` and spans `[n_out, 2]` (xmin, xsize) of one axis."""
+    key = (n_in, n_out, dtype, device)
+    if (hit := _tables.get(key)) is not None:
+        return hit
+    scale = _scale(n_in, n_out)
+    taps = math.ceil(max(scale, 1.0)) * 2 + 1
+    w = torch.empty((n_out, taps), dtype=torch.float32, device=device)
+    span = torch.empty((n_out, 2), dtype=torch.int32, device=device)
+    half = int(dtype == torch.float16)
+    load(device).launch("aa_table", (-(-n_out // 128), 1, 1), (128, 1, 1), w, span, n_in, n_out, scale, taps, half)
+    if not torch.cuda.is_current_stream_capturing():  # a captured table lives in the graph's pool: not kept
+        _tables[key] = (w, span, taps)
+    return w, span, taps
+
+
+def antialias_supported(x: torch.Tensor, size: tuple[int, int]) -> bool:
+    """Whether `antialias` takes this resize."""
+    taps = (math.ceil(max(i / o, 1.0)) * 2 + 1 for i, o in zip(x.shape[2:], size, strict=True))
+    return supported(x) and all(t <= _MAX_TAPS for t in taps)
+
+
+def antialias(x: torch.Tensor, size: tuple[int, int], part: torch.Tensor | None = None) -> torch.Tensor:
+    """`F.interpolate(x, size, mode="bilinear", align_corners=False, antialias=True)` (same bits).
+
+    `part` (`[B, blocks(size)]` float32): also each block's maximum of every image, for `norm_cl`.
+    """
+    b, c, ih, iw = x.shape
+    oh, ow = size
+    wy, sy, ny = _table(ih, oh, x.dtype, x.device)
+    wx, sx, nx = _table(iw, ow, x.dtype, x.device)
+    y = torch.empty((b, c, oh, ow), dtype=x.dtype, device=x.device)
+    grid, block = _grid(oh, ow)
+    load(x.device).launch(
+        f"aa_{_SUFFIX[x.dtype]}", grid, block, x, y, wx, sx, wy, sy, part, b, c, ih, iw, oh, ow, nx, ny
+    )
+    return y
+
+
+def blocks(size: tuple[int, int]) -> int:
+    """Blocks of an `antialias` launch to `size` (`part` entries per image)."""
+    grid, _ = _grid(*size)
+    return grid[0] * grid[1]
+
+
+def norm_cl(
+    x: torch.Tensor, part: torch.Tensor, tiny: float, mean: tuple[float, ...], std: tuple[float, ...]
+) -> torch.Tensor:
+    """fp16 channels-last `((x / max(x).clamp_min(tiny)) - mean) / std` of float32 RGB NCHW `x` (`antialias` part)."""
+    b, c, h, w = x.shape
+    y = torch.empty((b, c, h, w), dtype=torch.float16, device=x.device, memory_format=torch.channels_last)
+    load(x.device).launch(
+        "norm_cl", (-(-h * w // 256), b, 1), (256, 1, 1), x, part, y, h * w, part.shape[1], tiny, *mean, *std
+    )
+    return y
