@@ -513,3 +513,34 @@ components) 4.9 s in Python loops. Now: skip empty rows, one `flatnonzero` of th
   loads and first-call kernel compiles; the call itself is unchanged.
 - No conversion cache layout change (no converter or port source edited).
 
+
+## Large-input survey, second set (2026-12-06)
+
+- M1 Pro 16 GB, MLX device, fp16 default, uint8 NumPy noise-gradient images, one new process per ref and size; first
+  call, warm (best of 2), MLX peak since load (MiB), process max RSS (MiB). Swap stayed at 2.2 GB, disk at 20 GiB free.
+  1024x1536 / 2048x3072 / 4000x6000:
+
+| ref | first (s) | warm (ms) | MLX peak | max RSS |
+|---|---|---|---|---|
+| depth-anything-v2-s | 0.64 / 0.64 / 0.69 | 68 / 80 / 131 | 571 / 661 / 999 | 486 / 972 / 2052 |
+| zipdepth-base | 1.42 / 0.60 / 0.62 | 12 / 18 / 53 | 168 / 294 / 767 | 473 / 1007 / 2819 |
+| birefnet-lite | 0.92 / 0.96 / 1.01 | 370 / 373 / 398 | 556 / 576 / 614 | 541 / 1055 / 2464 |
+| ben2 | 1.78 / 1.44 / 1.55 | 795 / 813 / 898 | 1636 / 1646 / 1744 | 563 / 1085 / 2282 |
+| inspyrenet-fast | 0.82 / 0.75 / 0.76 | 99 / 111 / 161 | 396 / 485 / 548 | 632 / 1128 / 2491 |
+| segformer-b5-ade20k | 0.32 / 0.72 / 0.77 | 158 / 174 / 234 | 347 / 361 / 528 | 1022 / 1019 / 2399 |
+| nafnet-gopro, one pass | 2.18 / skipped / skipped | 1531 | 3229 | 615 |
+| restormer-deblur, one pass | 4.69 / skipped / skipped | 3276 | 5857 | 324 |
+| nafnet-gopro, `tile=512` | 2.13 / 6.75 / 25.6 | 1535 / 6108 / 24998 | 811 / 850 / 990 | 636 / 1378 / 3227 |
+| restormer-deblur, `tile=512` | 4.37 / 15.7 / not run | 3804 / 15116 / - | 1162 / 1245 / - | 568 / 1314 / - |
+
+- Everything that resizes to a fixed network size (depth, matting, segformer) is flat to sublinear in pixels; the extra
+  is the host image and output resize (max RSS about 2.0-2.8 GB at 24 MP, a few hundred ms at most). zipdepth-base
+  has the steepest MLX peak (168 -> 767 MiB, 24 MP output maps), still small. No swap, no outliers there.
+- Outliers: the full-resolution restorers in one pass. nafnet-gopro 3229 MiB and restormer-deblur 5857 MiB at only
+  1.6 MP (about 2 and 3.7 KB per pixel, against 6 MB of input and output): 2048x3072 would need about 13 and 23 GB, so
+  both were not run beyond the medium size. `tile=512` is the existing mitigation: peak flat at 0.8-1.2 GB, time linear
+  in pixels (nafnet 1.53 -> 6.1 -> 25.0 s, restormer 3.8 -> 15.1 s), at the cost of the overlap compute
+  (restormer 3.28 s one pass against 3.80 s tiled at 1.6 MP). Not changed: an automatic tile above some area would
+  change the output (blend instead of one pass), so it cannot be bit-identical; the one-pass OOM message already names
+  `tile=512`, but on MLX nothing raises before the machine swaps. Open: whether MLX one-pass restoration above about
+  2 MP should raise (or tile, as an opt-out default) instead of allocating.
