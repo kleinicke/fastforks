@@ -90,7 +90,7 @@ class _CudaInput(torch.Tensor):
         return True
 
 
-def test_matting_graph_key_requires_both_measured_operands() -> None:
+def test_guided_graph_key_requires_both_measured_operands() -> None:
     device = torch.device("cuda:0")
     image = torch.empty((1, 3, 16, 32)).as_subclass(_CudaInput)
     trimap = torch.empty((1, 1, 16, 32)).as_subclass(_CudaInput)
@@ -103,7 +103,7 @@ def test_matting_graph_key_requires_both_measured_operands() -> None:
             card=SimpleNamespace(task="matting"),
         ),
     )
-    call = linux_graph_defaults.MattingTrimap
+    call = linux_graph_defaults.ImageGuide
     assert linux_graph_defaults._workload_key(model, call(image, trimap), device) == (
         "vitmatte-s@1",
         "kernels",
@@ -114,6 +114,17 @@ def test_matting_graph_key_requires_both_measured_operands() -> None:
     assert linux_graph_defaults._workload_key(model, call(image, offset), device) is None
     assert linux_graph_defaults._workload_key(model, call(image, trimap[..., :-1]), device) is None
     assert linux_graph_defaults._workload_key(model, call(image, torch.empty((1, 1, 16, 32))), device) is None
+    prompt = torch.empty((2, 4)).as_subclass(_CudaInput)
+    depth = cast("Model", SimpleNamespace(**{**vars(model), "card": SimpleNamespace(task="depth")}))
+    assert linux_graph_defaults._workload_key(depth, call(image, prompt), device)[3:] == (
+        "depth-prompt",
+        (("f32-bchw-contiguous", (1, 3, 16, 32)), ("f32-hw-cuda-contiguous", (2, 4))),
+    )
+    assert linux_graph_defaults._workload_key(depth, call(image, prompt[None]), device) is None
+    restoration = cast("Model", SimpleNamespace(**{**vars(model), "card": SimpleNamespace(task="restoration")}))
+    assert linux_graph_defaults._workload_key(restoration, call(image, trimap), device)[3] == "restoration-mask"
+    classify = cast("Model", SimpleNamespace(**{**vars(model), "card": SimpleNamespace(task="classification")}))
+    assert linux_graph_defaults._workload_key(classify, call(image, trimap), device) is None
 
 
 @pytest.mark.parametrize("frame_count", [2, 8])

@@ -14,7 +14,7 @@ from fastforks._core.bench import BenchInputs, BenchSize, input_device, syntheti
 from fastforks._core.errors import InputError
 from fastforks._core.image import ImageLike, deferred_ranges, to_rgb_batch, unbatch
 from fastforks._core.lazy import lazy
-from fastforks._core.linux_graph_defaults import MattingTrimap
+from fastforks._core.linux_graph_defaults import ImageGuide
 from fastforks._core.model import Backend
 from fastforks._core.outputs import MapOutputs, NumpyOutputs
 from fastforks._core.upload import to_device
@@ -114,7 +114,7 @@ class MattingModel(core.Model):
             out = self._runner(chunk, tri)
             return self._check_outputs(out, {"alpha": (chunk.shape[0], *chunk.shape[-2:])})
 
-        graph_input = None if mask is not None else image if trimap is None else MattingTrimap(image, trimap)
+        graph_input = None if mask is not None else image if trimap is None else ImageGuide(image, trimap)
         maps = unbatch(self._batched(run, x, t, graph_input=graph_input), image)
         return MattingResult(maps["alpha"], self.variant.ref, self.backend, self.options)
 

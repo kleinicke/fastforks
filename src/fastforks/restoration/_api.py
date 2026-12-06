@@ -21,6 +21,7 @@ from fastforks._core.errors import InputError, OptionsError, WeightsError
 from fastforks._core.image import ImageLike, to_rgb_batch, unbatch
 from fastforks._core.io import IMAGE_SUFFIXES, write_rgb
 from fastforks._core.lazy import lazy
+from fastforks._core.linux_graph_defaults import ImageGuide
 from fastforks._core.model import Backend
 from fastforks._core.outputs import NumpyOutputs, save_images
 from fastforks._core.preprocess import scale_host
@@ -156,7 +157,7 @@ class RestorationModel(core.Model):
                 self._batched(
                     functools.partial(self._run, tile=tile),
                     x,
-                    graph_input=image if mask is None and tile is None else None,
+                    graph_input=None if tile is not None else image if mask is None else ImageGuide(image, mask),
                 ),
                 image,
             )

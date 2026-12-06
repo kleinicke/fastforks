@@ -3352,4 +3352,29 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         ),
         _TORCH_214_NATIVE,
     ),
+    # any2full-s@1 994x1482 + 1/8 depth prompt. Deltas: 9.739 -> 8.07 ms (1.21x), peak alloc 182 -> 167 MiB.
+    (
+        "any2full-s@1",
+        "kernels",
+        "float16",
+        "depth-prompt",
+        (("f32-bchw-contiguous", (1, 3, 994, 1482)), ("f32-hw-cuda-contiguous", (124, 185))),
+    ): _profiles(
+        (
+            ("dpt_fused@48e0065bb7cf:sm_120", "fastbb@7d058322634d:sm_120"),
+            ("c797e3b93a1b520033cb7d11a9d6a313326dc48c1ead0c4b417ac6570c95a03b",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # big-lama@1 512x512 + mask. Deltas: 28.719 -> 19.725 ms (1.46x), peak alloc 254 -> 137 MiB.
+    (
+        "big-lama@1",
+        "kernels",
+        "float16",
+        "restoration-mask",
+        (("f32-bchw-contiguous", (1, 3, 512, 512)), ("f32-b1hw-cuda-contiguous", (1, 1, 512, 512))),
+    ): _profiles(
+        (("cudnn_hacc@cudnn92400",), ("fccb7adffd53ec0974ee5503c3731c2c2f1e7e07856fd9228cdcc0b46fd5d423",)),
+        _TORCH_214_NATIVE,
+    ),
 }

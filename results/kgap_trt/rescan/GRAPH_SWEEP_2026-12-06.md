@@ -73,3 +73,27 @@ efficientvit-sam-xl1 15.46 -> 15.46, dinov2-s-linear-ade20k 11.82 -> 11.90, reti
 anyline 1024 7.06 -> 7.04, realesr-general-x4v3 512 11.73 -> 11.71, segnext-mscan-b 12.77 -> 11.56 (1.10x),
 segnext-mscan-l 21.70 -> 19.46 (1.12x), hrnet-w48 13.19 -> 13.09, hrnet-w32-384 16.02 -> 15.93, hrnet-w48-384
 27.85 -> 27.66.
+
+## Batches 6-7: guided requests (image + mask / depth prompt)
+
+Forced graph vs eager (`force_ab.py`, `graph_sweep_2026-12-06.jsonl`, commit 39b9937a1), all bit-identical. Under
+the 1.15x bar: vjepa2-vitl 224 5.00 -> 4.99, clip-h14-dfn5b 8.56 -> 8.28, siglip2-g16-256 11.02 -> 10.78,
+wd-vit-large-tagger-v3 448 12.78 -> 12.63, rtmdet-x 7.91 -> 7.71, sam2.1-hiera-base-plus 17.16 -> 17.21,
+sea-raft-s-spring 1080p 14.49 -> 14.57, dinov2-b-linear-ade20k 19.95 -> 19.92, prompt-depth-anything-s 11.27 -> 11.27,
+any2full-b 994x1482 17.12 -> 16.78, recover-mn 22.59 -> 22.57, ema-vfi-small-t 47.49 -> 47.79, nafnet-sidd 22.09 ->
+22.08, hitnet-eth3d 23.30 -> 23.25, owlv2-b16 23.80 -> 23.78, moge-2-vits-normal 28.47 -> 28.49, sam-vit-b 31.86 ->
+31.85.
+
+The two winners, any2full-s (depth prompt) and big-lama (inpainting mask), never asked for graphs: requests with a
+second map passed `graph_input=None`. The matting trimap key became a general `ImageGuide(image, guide)` key with the
+routes `matting-trimap` (unchanged), `restoration-mask` (`[1, 1, H, W]` mask) and `depth-prompt` (2-D prompt of any
+size). `guide_parity.py` (scratch) captured with guide A and replayed with a new image and guide B: the replay equals
+eager on B, bit for bit, for both refs.
+
+Pinned (real admission, before = HEAD 39b9937a1, after = working tree, `guided_graph_2026-12-06.jsonl`; graph vs
+eager bit-identical):
+
+| ref | input | before ms | after ms | speedup | peak alloc MiB | reserved MiB |
+|---|---|---|---|---|---|---|
+| any2full-s (+ 124x185 prompt) | 994x1482 | 9.611 | 8.073 | 1.19x | 181.3 -> 154.1 | 250 -> 308 |
+| big-lama (+ mask) | 512x512 | 28.418 | 19.695 | 1.44x | 255.1 -> 156.7 | 312 -> 320 |

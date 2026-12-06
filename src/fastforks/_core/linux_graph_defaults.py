@@ -20,11 +20,13 @@ if TYPE_CHECKING:
 else:
     torch = lazy("torch")  # only CUDA admission touches it; a torch-free import must not load it
 
+_HW = 2
 _CHW = 3
 _BCHW = 4
 _RGB = 3
 _BOX_COORDINATES = 4
 _PAIR_TASKS = {"flow", "interpolation", "stereo"}
+_GUIDE_ROUTES = {"matting": "matting-trimap", "restoration": "restoration-mask", "depth": "depth-prompt"}
 _MEASURED_VRAM_CLASS = 15 << 30  # visible capacity of the measured 16 GiB board is slightly lower than 16 GiB
 
 
@@ -49,11 +51,11 @@ class PoseBoxes(NamedTuple):
     boxes: object
 
 
-class MattingTrimap(NamedTuple):
-    """Original image and trimap of a guided matting request."""
+class ImageGuide(NamedTuple):
+    """Original image and float guide map of a request: matting trimap, inpainting mask or depth prompt."""
 
     image: object
-    trimap: object
+    guide: object
 
 
 @functools.cache
@@ -225,21 +227,17 @@ def _pose_inputs(call: PoseBoxes, device: torch.device) -> tuple[TensorSignature
     return ("f32-chw-contiguous", tuple(image.shape)), ("f32-p4-cuda-contiguous", tuple(boxes.shape))
 
 
-def _matting_inputs(call: MattingTrimap, device: torch.device) -> tuple[TensorSignature, TensorSignature] | None:
-    image, trimap = call
+def _guided_inputs(call: ImageGuide, device: torch.device) -> tuple[TensorSignature, TensorSignature] | None:
+    """The image and its guide: a `[1, 1, H, W]` map of the image size or a 2-D map of any size (depth prompt)."""
+    image, guide = call
     rgb = _image_tensor(image, device)
-    if rgb is None or rgb[0] != "f32-bchw-contiguous":
+    if rgb is None or rgb[0] != "f32-bchw-contiguous" or not isinstance(guide, torch.Tensor):
         return None
-    if (
-        not isinstance(trimap, torch.Tensor)
-        or trimap.device != device
-        or trimap.dtype != torch.float32
-        or trimap.shape != (1, 1, *rgb[1][-2:])
-        or not trimap.is_contiguous()
-        or trimap.storage_offset() != 0
-    ):
+    if guide.device != device or guide.dtype != torch.float32 or not guide.is_contiguous() or guide.storage_offset():
         return None
-    return rgb, ("f32-b1hw-cuda-contiguous", tuple(trimap.shape))
+    if guide.shape == (1, 1, *rgb[1][-2:]):
+        return rgb, ("f32-b1hw-cuda-contiguous", tuple(guide.shape))
+    return (rgb, ("f32-hw-cuda-contiguous", tuple(guide.shape))) if guide.dim() == _HW else None
 
 
 def _pose_key(head: tuple[str, str, str], call: PoseBoxes | torch.Tensor, device: torch.device) -> MeasuredKey | None:
@@ -280,9 +278,9 @@ def _workload_key(model: Model, call: object, device: torch.device) -> MeasuredK
     if isinstance(call, VideoQueries) and task == "tracking":
         args = _tracking_inputs(call, device)
         return None if args is None else (ref, mode, dtype, "tracking-video-queries", args)
-    if isinstance(call, MattingTrimap) and task == "matting":
-        args = _matting_inputs(call, device)
-        return None if args is None else (ref, mode, dtype, "matting-trimap", args)
+    if isinstance(call, ImageGuide) and task in _GUIDE_ROUTES:
+        args = _guided_inputs(call, device)
+        return None if args is None else (ref, mode, dtype, _GUIDE_ROUTES[task], args)
     if isinstance(call, TextBatch | PromptDecode | ConceptDecode) or (
         task == "pose" and isinstance(call, PoseBoxes | torch.Tensor)
     ):
