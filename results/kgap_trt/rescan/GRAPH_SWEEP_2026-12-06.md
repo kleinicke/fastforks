@@ -130,3 +130,31 @@ gap left. segformer-b2-clothes 512x512 had a pin only at 1024x2048:
 | **segformer-b2-clothes** | 512x512 | **7.394** | **2.852** (2.59x; compile 4.38) | 128.2 -> 103.0 | 166 -> 190 | yes | pinned (kernels, 512x512) |
 
 First call 0.081 -> 0.080 s. Raw rows: `graph_sweep_2026-12-06.jsonl` (batch `segformer-b2-clothes-512`).
+
+## Batch 6: rescan of the remaining kernels/compile rows (base 3006512e5)
+
+`tools/kernel_gaps.py` rows re-measured with `force_ab.py` (eager kernels unless noted, current tree, RTX 5060 Ti):
+
+| ref | input | kernels ms | compile ms |
+|---|---|---|---|
+| mobile-sam | 1024 | 7.005 (graph admitted) | 6.22 |
+| retinaface-mobilenet0.25 | 1080p | 1.922 | 2.16 |
+| yunet-n | 1080p | 1.529 | 1.79 |
+| memfof-sintel | 375x1242 | 195.3 | 258 |
+| drct-x4 | 512 | 603.1 | 618 |
+| gimm-vfi-r-p | 1080p | 849.4 | 1498 |
+| gmflow-scale2-regrefine6-kitti | 1080p | 839.2 | 1116 |
+| lvface-s | 480x640 | 1.155 | 2.22 |
+| lvface-l | 480x640 | 2.578 | 4.28 |
+| lineart | 1080p | 9.909 | 10.86 |
+| lineart-anime | 1080p | 4.712 | 4.92 |
+| locotrack-b | 480x854 | 67.0 | 82.6 |
+| rtmo-m | 1080p | 4.275 | 4.99 |
+| rtmw-x-384 | 1080p | 35.64 | 35.82 |
+| rtmpose-t-face6 | 1080p | 2.222 | 2.23 |
+| rtmw-m | 1080p | 5.594 | 6.23 |
+| rtmo-l | 1080p | 5.811 | 7.07 |
+| totalsegmentator-total-3mm | 200x200 | 27.69 | 52.7 |
+
+Only mobile-sam 1024 stays above compile (1.13x); the compile-gap list is otherwise exhausted. Next: the TRT gaps
+(waft-stereo, LOG 161).
