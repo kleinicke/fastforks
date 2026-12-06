@@ -107,8 +107,12 @@ def test_native_correlation_batch_and_pyramid() -> None:
 
 @pytest.mark.gpu
 @pytest.mark.slow
-def test_fvm_conv_relu_convs_match_cudnn_hacc(weights: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Card listing `fvm_conv`: the ResNet blocks and `merge_head` run conv + bias + ReLU in one launch."""
+@pytest.mark.parametrize("extra", [("fvm_conv",), ("fvm_conv", "cutlass_conv")])
+def test_fvm_conv_relu_convs_match_cudnn_hacc(
+    weights: Path, monkeypatch: pytest.MonkeyPatch, extra: tuple[str, ...]
+) -> None:
+    """Card listing `fvm_conv`: the ResNet blocks and `merge_head` run conv + bias + ReLU in one launch; with
+    `cutlass_conv` also the block tails (residual + ReLU)."""
     if not torch.cuda.is_available():
         pytest.skip("no CUDA")
     from fastforks.flow.models.flowseek import model as fs  # noqa: PLC0415
@@ -117,11 +121,13 @@ def test_fvm_conv_relu_convs_match_cudnn_hacc(weights: Path, monkeypatch: pytest
     a, b = (t.cuda() for t in _pair(131, 150, batch=2))  # odd size; fnet runs both images as one batch of 4
     want = flow.load("flowseek-t", weights=weights, mode="kernels", device="cuda", iters=2)(a, b).flow
     libs = ModelCard.kernel_libs_on
-    monkeypatch.setattr(ModelCard, "kernel_libs_on", lambda card, device: (*libs(card, device), "fvm_conv"))
+    monkeypatch.setattr(ModelCard, "kernel_libs_on", lambda card, device: (*libs(card, device), *extra))
     model = flow.load("flowseek-t", weights=weights, mode="kernels", device="cuda", iters=2)
     net = model._runner.net
     fused = [dict(getattr(type(m), "_fastforks_methods", ())).get("forward") for m in net.modules()]
     assert fused.count(fs._fvm_block) == sum(isinstance(m, BasicBlock) for m in net.modules())
     assert fs._fvm_merge_head in fused
+    tails = [m.conv2.__dict__.get("_bias32") is not None for m in net.modules() if isinstance(m, BasicBlock)]
+    assert all(tails) == ("cutlass_conv" in extra)
     got = model(a, b).flow
     assert (got - want).abs().max() < 0.01 * want.abs().mean()  # fp16 accumulation in both; the summation order differs

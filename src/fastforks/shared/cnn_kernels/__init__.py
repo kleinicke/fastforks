@@ -321,10 +321,12 @@ def conv_fused(  # noqa: PLR0913, PLR0917 - conv module, input, epilogue terms a
     `out` / `out2`: `(buffer, channel offset)` destinations inside wider channels-last fp16 buffers (`out2`: a second
     copy with the same shape); the offset is a multiple of 8 and the output's channels fit behind it.
 
+    A batch runs as one launch per image (the kernel convolves one image).
+
     Raises:
         RuntimeError: `out` / `out2` / `res` do not fit the output, or `res` is combined with `out`.
     """
-    _, _, h, w = x.shape
+    n, _, h, w = x.shape
     bad = m.__dict__.get("_fuse_bad")
     if bad is not None and (h, w) in bad:
         return None
@@ -332,33 +334,36 @@ def conv_fused(  # noqa: PLR0913, PLR0917 - conv module, input, epilogue terms a
     (kh, kw), (ph, pw), (st, _) = m.kernel_size, m.padding, m.stride
     ho, wo = (h + 2 * ph - kh) // st + 1, (w + 2 * pw - kw) // st + 1
     if out is None:
-        y = torch.empty((1, k, ho, wo), device=x.device, dtype=x.dtype, memory_format=CL)
+        y = torch.empty((n, k, ho, wo), device=x.device, dtype=x.dtype, memory_format=CL)
         yp, ys = y.data_ptr(), k
     else:
         y, c0 = out
-        _check_dest(out, k, (ho, wo), "out")
+        _check_dest(out, n, k, (ho, wo), "out")
         if res is not None:  # the kernel reads the residual at the output's row stride
             msg = "conv_fused: `res` with `out` is not supported"
             raise RuntimeError(msg)
         yp, ys = y.data_ptr() + 2 * c0, y.shape[1]
     y2p = None
     if out2 is not None:
-        _check_dest(out2, k, (ho, wo), "out2")
+        _check_dest(out2, n, k, (ho, wo), "out2")
         if out2[0].shape != y.shape:
             msg = f"conv_fused: out2 {tuple(out2[0].shape)} must have the shape of out {tuple(y.shape)}"
             raise RuntimeError(msg)
         y2p = out2[0].data_ptr() + 2 * out2[1]
-    if res is not None and (res.shape != (1, k, ho, wo) or _rows(res) is None or res.data_ptr() % 16):
-        msg = f"conv_fused: res must be a dense channels-last fp16 (1, {k}, {ho}, {wo}) tensor, got {tuple(res.shape)}"
+    if res is not None and (res.shape != (n, k, ho, wo) or _rows(res) is None or res.data_ptr() % 16):
+        msg = f"conv_fused: res must be dense channels-last fp16 ({n}, {k}, {ho}, {wo}) tensor, got {tuple(res.shape)}"
         raise RuntimeError(msg)
     sp, tp = 0 if s is None else s.data_ptr(), 0 if t is None else t.data_ptr()
     rp = 0 if res is None else res.data_ptr()
-    e = ConvEpiArgs(2, act, rp, ys, yp, ys, None, ys, y2p, None, sp, tp)
     wave = k < FUSE_MIN_CHANNELS or getattr(m, "_wave", False)
     cfg = narrow_cfg(ho * wo, k, x.device) if wave else fused_cfg(ho * wo)
-    if not cutlass(cfg, x, m.weight, (h, w), e, padding=(ph, pw), stride=st):
-        m.__dict__.setdefault("_fuse_bad", set()).add((h, w))  # this input size runs on cuDNN from now on
-        return None
+    step = 2 * ho * wo * ys  # bytes per image of `y` / `out2` (fp16); `res` has the row stride of `y`
+    for i in range(n):
+        o = i * step
+        e = ConvEpiArgs(2, act, rp and rp + o, ys, yp + o, ys, None, ys, y2p and y2p + o, None, sp, tp)
+        if not cutlass(cfg, x[i : i + 1], m.weight, (h, w), e, padding=(ph, pw), stride=st):
+            m.__dict__.setdefault("_fuse_bad", set()).add((h, w))  # this input size runs on cuDNN from now on
+            return None
     return y
 
 
@@ -367,18 +372,18 @@ def fuse_ok(m: Patched, h: int, w: int) -> bool:
     return getattr(m, "_fuse", False) and (h, w) not in m.__dict__.get("_fuse_bad", ())
 
 
-def _check_dest(dest: tuple[torch.Tensor, int], k: int, hw: tuple[int, int], name: str) -> None:
-    """`dest = (y, c0)` can take a `k`-channel output of size `hw` at channel offset `c0` (16-byte stores)."""
+def _check_dest(dest: tuple[torch.Tensor, int], n: int, k: int, hw: tuple[int, int], name: str) -> None:
+    """`dest = (y, c0)` can take `n` `k`-channel outputs of size `hw` at channel offset `c0` (16-byte stores)."""
     (y, c0), (ho, wo) = dest, hw
     if not (
         y.dim() == 4  # noqa: PLR2004 - NCHW
         and y.dtype == torch.float16
         and y.is_contiguous(memory_format=CL)
         and tuple(y.shape[2:]) == (ho, wo)
-        and y.shape[0] == 1
+        and y.shape[0] == n
         and y.data_ptr() % 16 == 0
     ):
-        msg = f"conv_fused: {name} must be a channels-last fp16 (1, C, {ho}, {wo}) buffer, got {tuple(y.shape)}"
+        msg = f"conv_fused: {name} must be a channels-last fp16 ({n}, C, {ho}, {wo}) buffer, got {tuple(y.shape)}"
         raise RuntimeError(msg)
     if c0 < 0 or c0 % 8 or c0 + k > y.shape[1]:
         msg = f"conv_fused: {name} channel offset {c0} must be a multiple of 8 with {c0} + {k} <= {y.shape[1]}"

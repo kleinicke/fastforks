@@ -162,3 +162,5 @@ CLAIM opus-kgap2 rife IFBlock convs (conv + bias (+ residual) + LeakyReLU 0.2) o
 DONE opus-kgap2 rife IFBlock convs on hitnet_conv (gated, LOG 195) 2026-12-06
 CLAIM opus-kgap2 flowseek-t BasicBlock + merge_head conv + bias + ReLU on fvm_conv (gated by the card) 2026-12-06
 DONE opus-kgap2 flowseek-t BasicBlock + merge_head convs on fvm_conv (gated, LOG 196) 2026-12-06
+CLAIM opus-kgap2 flowseek-t BasicBlock tail relu(res + relu(conv)) on cutlass_conv act 3 (cnn_kernels.conv_fused batched, gated) 2026-12-06
+DONE opus-kgap2 flowseek-t BasicBlock tail on cutlass_conv act 3 + batched cnn_kernels.conv_fused (gated, LOG 197) 2026-12-06

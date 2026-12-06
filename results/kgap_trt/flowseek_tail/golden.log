@@ -1,0 +1,63 @@
+## goldens SEGON=1 410432088 2026-12-06 23:35:32
+PARITY flowseek-t-things-notartan@1 portable seg=1 mean 0.002271 p99 0.010465 (bound 0.0077 0.041)
+PASSED
+PARITY flowseek-t-things-notartan@1 kernels seg=1 mean 0.0030665 p99 0.013933 (bound 0.0077 0.041)
+PASSED
+PARITY flowseek-t-things@1 portable seg=1 mean 0.004295 p99 0.017364 (bound 0.0077 0.041)
+PASSED
+PARITY flowseek-t-things@1 kernels seg=1 mean 0.0044375 p99 0.019511 (bound 0.0077 0.041)
+PASSED
+PARITY flowseek-t@1 portable seg=1 mean 0.0051217 p99 0.027398 (bound 0.0077 0.041)
+PASSED
+PARITY flowseek-t@1 kernels seg=1 mean 0.0068685 p99 0.039302 (bound 0.0077 0.041)
+PASSED
+====================== 6 passed, 3455 deselected in 5.00s ======================
+## goldens SEGON=2 410432088 2026-12-06 23:35:39
+PARITY flowseek-t-things-notartan@1 portable seg=2 mean 0.002271 p99 0.010465 (bound 0.0077 0.041)
+PASSED
+PARITY flowseek-t-things-notartan@1 kernels seg=2 mean 0.0031123 p99 0.013906 (bound 0.0077 0.041)
+PASSED
+PARITY flowseek-t-things@1 portable seg=2 mean 0.004295 p99 0.017364 (bound 0.0077 0.041)
+PASSED
+PARITY flowseek-t-things@1 kernels seg=2 mean 0.0044278 p99 0.019629 (bound 0.0077 0.041)
+PASSED
+PARITY flowseek-t@1 portable seg=2 mean 0.0051217 p99 0.027398 (bound 0.0077 0.041)
+PASSED
+PARITY flowseek-t@1 kernels seg=2 mean 0.0069333 p99 0.039851 (bound 0.0077 0.041)
+PASSED
+====================== 6 passed, 3455 deselected in 4.01s ======================
+## test_flow_flowseek + test_kernel_bounds
+tests/test_flow_flowseek.py::test_card_variants PASSED                   [  3%]
+tests/test_flow_flowseek.py::test_motion_bases PASSED                    [  7%]
+tests/test_flow_flowseek.py::test_net_shape PASSED                       [ 10%]
+tests/test_flow_flowseek.py::test_odd_size_and_export PASSED             [ 14%]
+tests/test_flow_flowseek.py::test_native_correlation_batch_and_pyramid PASSED [ 17%]
+tests/test_flow_flowseek.py::test_fvm_conv_relu_convs_match_cudnn_hacc[extra0] PASSED [ 21%]
+tests/test_flow_flowseek.py::test_fvm_conv_relu_convs_match_cudnn_hacc[extra1] PASSED [ 25%]
+tests/test_kernel_bounds.py::test_cudnn_conv_into_validates_destination[shape0-dtype0-cpu] PASSED [ 28%]
+tests/test_kernel_bounds.py::test_cudnn_conv_into_validates_destination[shape1-dtype1-cpu] PASSED [ 32%]
+tests/test_kernel_bounds.py::test_cudnn_conv_into_validates_destination[shape2-dtype2-meta] PASSED [ 35%]
+tests/test_kernel_bounds.py::test_msda_checks_level_indices_before_loading_the_kernel PASSED [ 39%]
+tests/test_kernel_bounds.py::test_kernel_boundaries_reject_unsupported_dtypes PASSED [ 42%]
+tests/test_kernel_bounds.py::test_romav1_kernel_rejects_unsupported_radius_and_skips_empty_batches PASSED [ 46%]
+tests/test_kernel_bounds.py::test_image_kernels_check_the_tensor_device_before_dispatch PASSED [ 50%]
+tests/test_kernel_bounds.py::test_conv_fused_rejects_bad_channel_offset[256-4-multiple of 8] PASSED [ 53%]
+tests/test_kernel_bounds.py::test_conv_fused_rejects_bad_channel_offset[256-136-136 \\+ 128 <= 256] PASSED [ 57%]
+tests/test_kernel_bounds.py::test_conv_fused_rejects_bad_channel_offset[256--8-multiple of 8] PASSED [ 60%]
+tests/test_kernel_bounds.py::test_conv_fused_rejects_bad_channel_offset[120-0-0 \\+ 128 <= 120] PASSED [ 64%]
+tests/test_kernel_bounds.py::test_conv_fused_rejects_misfit_buffers PASSED [ 67%]
+tests/test_kernel_bounds.py::test_conv_fused_fallback_is_per_shape PASSED [ 71%]
+tests/test_kernel_bounds.py::test_conv_fused_runs_a_batch_one_launch_per_image PASSED [ 75%]
+tests/test_kernel_bounds.py::test_conv_fused_batch_matches_single_images[64-1] PASSED [ 78%]
+tests/test_kernel_bounds.py::test_conv_fused_batch_matches_single_images[128-2] PASSED [ 82%]
+tests/test_kernel_bounds.py::test_fs_cutlass_return_codes PASSED         [ 85%]
+tests/test_kernel_bounds.py::test_attn_d384_large_qk_matches_fp32[1.0] PASSED [ 89%]
+tests/test_kernel_bounds.py::test_attn_d384_large_qk_matches_fp32[40.0] PASSED [ 92%]
+tests/test_kernel_bounds.py::test_instance_norm_normalises_each_sample[cpu] PASSED [ 96%]
+tests/test_kernel_bounds.py::test_instance_norm_normalises_each_sample[cuda] PASSED [100%]
+============================= 28 passed in 25.74s ==============================
+## test_igevpp_kernels batch_equals_singles (cnn_kernels.conv_fused at batch 1)
+tests/test_igevpp_kernels.py::test_kernels_batch_equals_singles[igev-plusplus-sceneflow@1] PASSED [ 50%]
+tests/test_igevpp_kernels.py::test_kernels_batch_equals_singles[great-igev-sceneflow@1] PASSED [100%]
+======================= 2 passed, 2 deselected in 2.62s ========================
+done

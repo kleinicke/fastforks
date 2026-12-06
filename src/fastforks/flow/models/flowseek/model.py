@@ -13,7 +13,7 @@ from fastforks._core.half import half_weights
 from fastforks._core.patch import override
 from fastforks.flow._runner import Forward, Runner
 from fastforks.kernels import cudnn_hacc, dpt_fused, flow_upsample, flowseek_corr, raft_flow
-from fastforks.shared import mlx_wrap
+from fastforks.shared import cnn_kernels, mlx_wrap
 from fastforks.shared.cnn_kernels import fold_bn
 
 from .net import BasicBlock, ConvNextBlock, FlowSeek, ResNetFPN
@@ -137,19 +137,38 @@ def _fvm_block(block: BasicBlock, x: torch.Tensor) -> torch.Tensor:
     """`_basic_block` with both 3 x 3 convs + bias + ReLU on fvm_conv (bit-equal to cudnn_hacc at 1080p).
 
     The block input is a ReLU output (the stem's or the previous block's), so without a projection `relu(x + y)`
-    (both >= 0) is the plain fp16 sum.
+    (both >= 0) is the plain fp16 sum. With cutlass_conv (`conv2._bias32` set) the tail `relu(r + relu(conv2 + b))`
+    is one launch per image (its act 3: the same fp16 roundings).
     """
     x = x if x.dtype == torch.float16 else x.half()
-    y = _fvm_relu(block.conv2, _fvm_relu(block.conv1, x))
-    if block.downsample is None:
-        return y.add_(x)
-    return raft_flow.bias_res_relu_(y, None, block.downsample(x))  # the 1 x 1 projection stays fp32-accumulate
+    y = _fvm_relu(block.conv1, x)
+    r = x if block.downsample is None else block.downsample(x)  # the 1 x 1 projection stays fp32-accumulate
+    conv2 = block.conv2
+    b32 = conv2.__dict__.get("_bias32")
+    if b32 is not None:
+        o = cnn_kernels.conv_fused(conv2, y, None, b32, 3, res=r.contiguous(memory_format=torch.channels_last))
+        if o is not None:
+            return o
+    y = _fvm_relu(conv2, y)
+    return y.add_(x) if block.downsample is None else raft_flow.bias_res_relu_(y, None, r)
 
 
 def _fvm_merge_head(head: torch.nn.Sequential, x: torch.Tensor) -> torch.Tensor:
     """`merge_head` with its first two conv + bias + ReLU on fvm_conv; the last conv (no ReLU) stays cudnn_hacc."""
     x = x if x.dtype == torch.float16 else x.half()
     return head[4](_fvm_relu(head[2], _fvm_relu(head[0], x)))
+
+
+def _use_fvm(net: torch.nn.Module, device: torch.device, *, cutlass: bool) -> None:
+    """Run the ResNet blocks and `merge_head` on fvm_conv; with `cutlass`, each block tail on cutlass_conv."""
+    if cutlass:
+        cnn_kernels.load(device)
+    for m in net.modules():
+        if isinstance(m, BasicBlock):
+            override(m, _fvm_block)
+            if cutlass:
+                m.conv2._bias32 = cast("torch.Tensor", m.conv2.bias).detach().float()  # noqa: SLF001 - read by _fvm_block
+    override(cast("torch.nn.Module", net.merge_head), _fvm_merge_head)
 
 
 def _fold_batchnorms(net: torch.nn.Module) -> None:
@@ -182,11 +201,9 @@ class Kernels(Portable):
         for m in self.net.modules():
             if isinstance(m, torch.nn.Conv2d) and m.kernel_size == (3, 3):
                 override(m, _hacc_conv)
-        if "fvm_conv" in ctx.card.kernel_libs_on(ctx.device):  # conv + bias + ReLU in one launch
-            for m in self.net.modules():
-                if isinstance(m, BasicBlock):
-                    override(m, _fvm_block)
-            override(self.net.merge_head, _fvm_merge_head)
+        libs = ctx.card.kernel_libs_on(ctx.device)
+        if "fvm_conv" in libs:  # conv + bias + ReLU in one launch
+            _use_fvm(self.net, ctx.device, cutlass="cutlass_conv" in libs)
         self.k = flowseek_corr.load(ctx.device)
         _FUSED[:] = [dpt_fused.load(ctx.device)]
         for block in self.net.update_block.refine:

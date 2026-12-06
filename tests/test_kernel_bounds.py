@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import pytest
 import torch
 from torch import nn
+from torch.nn import functional as F
 
 from fastforks._core import kernels
 from fastforks.kernels import (
@@ -158,6 +159,63 @@ def test_conv_fused_fallback_is_per_shape(fake_cutlass):
     assert cnn_kernels.conv_fused(m, _x(16, 8), None, None, 0) is not None  # another size keeps the kernel
     assert cnn_kernels.conv_fused(m, _x(8, 8), None, None, 0) is None  # the rejected size is not retried
     assert fake_cutlass["ran"] == [(16, 8)]
+
+
+def test_conv_fused_runs_a_batch_one_launch_per_image(monkeypatch):
+    """N images: N launches on `x[i]`, each writing image i of `y` / `out2` and reading image i of `res`."""
+    calls = []
+
+    def run(_cfg, x, _w, _hw, e, **_):
+        calls.append((x, e.c, e.z, e.rh))
+        return True
+
+    monkeypatch.setattr(cnn_kernels, "cutlass", run)
+    monkeypatch.setattr(cnn_kernels, "fused_cfg", lambda p: 0)  # noqa: ARG005
+    m, x = _conv(), torch.zeros((3, 16, 8, 8), dtype=torch.half).contiguous(memory_format=CL)
+    res = torch.zeros((3, 128, 8, 8), dtype=torch.half).contiguous(memory_format=CL)
+    y = cnn_kernels.conv_fused(m, x, None, None, 3, res=res)
+    assert y.shape == (3, 128, 8, 8)
+    assert [(c[0].data_ptr(), c[1], c[2]) for c in calls] == [
+        (x[i].data_ptr(), res[i].data_ptr(), y[i].data_ptr()) for i in range(3)
+    ]
+    calls.clear()
+    buf, buf2 = (torch.zeros((3, 256, 8, 8), dtype=torch.half).contiguous(memory_format=CL) for _ in range(2))
+    assert cnn_kernels.conv_fused(m, x, None, None, 0, out=(buf, 8), out2=(buf2, 8)) is buf
+    assert [(c[2], c[3]) for c in calls] == [(buf[i, 8].data_ptr(), buf2[i, 8].data_ptr()) for i in range(3)]
+    with pytest.raises(RuntimeError, match=r"\(3, C, 8, 8\)"):
+        cnn_kernels.conv_fused(m, x, None, None, 0, out=(buf[:1], 8))
+    with pytest.raises(RuntimeError, match=r"res must be"):
+        cnn_kernels.conv_fused(m, x, None, None, 3, res=res[:1])
+
+
+@pytest.mark.gpu
+@pytest.mark.slow
+@pytest.mark.parametrize(("k", "stride"), [(64, 1), (128, 2)])
+def test_conv_fused_batch_matches_single_images(k, stride):
+    """A batch through cutlass_conv equals the images one at a time (act 1 and the residual tail act 3)."""
+    if not torch.cuda.is_available():
+        pytest.skip("needs CUDA")
+    dev = torch.device("cuda")
+    cnn_kernels.load(dev)
+    g = torch.Generator(device=dev).manual_seed(0)
+    m = nn.Conv2d(32, k, 3, stride, 1).to(dev)
+    m.weight.data = (torch.randn(m.weight.shape, device=dev, generator=g) / 17).half().contiguous(memory_format=CL)
+    t = torch.randn(k, device=dev, generator=g) * 0.1
+    x = torch.randn((2, 32, 37, 50), device=dev, generator=g).relu().half().contiguous(memory_format=CL)
+    ho, wo = (37 - 1) // stride + 1, (50 - 1) // stride + 1
+    res = torch.randn((2, k, ho, wo), device=dev, generator=g).half().contiguous(memory_format=CL)
+    for act, r in ((1, None), (3, res)):
+        got = cnn_kernels.conv_fused(m, x, None, t, act, res=r)
+        one = [
+            cnn_kernels.conv_fused(m, x[i : i + 1], None, t, act, res=None if r is None else r[i : i + 1])
+            for i in (0, 1)
+        ]
+        assert got is not None
+        assert all(o is not None for o in one)
+        assert torch.equal(got, torch.cat(one))
+        ref = F.conv2d(x.float(), m.weight.float(), t, stride, 1).relu()
+        ref = ref if r is None else (ref + r.float()).relu()
+        assert (got.float() - ref).abs().max() < 2e-2 * ref.abs().max()
 
 
 def test_fs_cutlass_return_codes():
