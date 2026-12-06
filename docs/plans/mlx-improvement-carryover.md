@@ -247,6 +247,23 @@ Metal conv implementation, not the port; they stay MPS-routed (`apple_mlx.json` 
     0.5 s (alone 154 MB footprint against 41 MB without it), other imports 0.12 s, load 0.1-0.2 s, first call 0.05-0.15 s
     over warm with the kernels cached. Torch stays: `volume._nnunet`, `volume._mlx` and the TotalSegmentator model
     module are written on it, so removing it is a port of the volume glue, not a contained change.
+- Memory over long varying-size runs (2026-12-06, M1 Pro, MLX 0.32.4, one process per ref, 200 calls (raft-small 750)
+  cycling 12-15 sizes of 96x128..432x576, random uint8 input; RSS / active / cache / peak MB at call 25 -> 200):
+  no leak, no code change.
+  - rtdetrv2-s-coco 410 -> 409 / 40.1 -> 40.1 / 128.2 -> 129.4 / 160 -> 161 (cache limit 128 MB);
+    depth-anything-v2-s 350 -> 353 / 48.4 -> 48.8 / 130 -> 131 / 485;
+    segformer-b0-ade20k 295 -> 299 / 6.8 / 128 -> 130 / 51 -> 56;
+    xfeat 324 -> 327 / 2.7 / 128 / 181 -> 228 (one new size at call 150, none after);
+    span-x4 411 -> 405 / 4.4 / 513 / 125 -> 136 (limit 512);
+    igev-stereo-sceneflow 369 -> 322 / 24.3 / 505 -> 516 / 546 (limit 512);
+    tapnext (4 frames) 666 -> 620 / 381 / 262 -> 262 / 1684 (limit 256).
+  - Active memory is flat for all seven (at most +0.4 MB over 175 calls: depth-anything-v2-s). Cache memory stays at
+    or under the model's `cache_mb` limit. Only `raft-small` creeps: RSS 365 -> 399 (call 200) -> 411 (call 750),
+    cache 301 -> 343 of its 1024 MB limit, active 2.2 flat, peak 54: decelerating allocator growth inside the limit
+    (by 750 calls +0.03 MB per call), not a held array; not changed.
+  - Python caches after the runs: all shape-keyed ones are `lru_cache` with a bound (`pil_taps` 16, `antialias_weights`
+    64, span `_steps` 4); sizes seen: `pil_taps` 16, `antialias_weights` 22 (tapnext). `mx.compile` retraces per
+    shape are held by MLX itself (not counted; RSS stayed flat for the compiled refs). Not run: other families, CUDA.
 - New-input-size sweep (2026-12-05, M1 Pro 16 GB; first call at a new size minus a warm call at it, kernel libraries
   cached). Surveys of about 100-200 refs (one variant per family, weights up to 2.6 GB); most extras are 50 ms or less.
   Fixed: antialiased bicubic in NumPy (`antialias_host`) and `grounding-dino` host tables (CHANGELOG). What is left:
