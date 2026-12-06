@@ -1,0 +1,38 @@
+NVIDIA GeForce RTX 5060 Ti
+== cas-gwcnet-gc-sceneflow 544x960: 12 dilated calls
+(1, 128, 136, 240) w(128, 128, 3, 3) p(2, 2) s(1, 1) d(2, 2) g1 x12: torch+ep 246.2 seg_conv 127.8 us; rel max err 5.2e-04 3.7e-03
+total cas-gwcnet-gc-sceneflow: torch+ep 2953.9 seg_conv 1533.2 us
+== mlsd 1080x1920: 1 dilated calls
+(1, 64, 256, 448) w(64, 64, 3, 3) p(5, 5) s(1, 1) d(5, 5) g1 x1: torch+ep 231.4 seg_conv 125.5 us; rel max err 6.6e-04 2.2e-03
+total mlsd: torch+ep 231.4 seg_conv 125.5 us
+== uvdoc 512x512: 31 dilated calls
+(1, 32, 178, 122) w(32, 32, 5, 5) p(6, 6) s(1, 1) d(3, 3) g1 x4: torch+ep 36.2 seg_conv 30.6 us; rel max err 5.5e-04 2.6e-03
+(1, 64, 89, 61) w(64, 64, 5, 5) p(6, 6) s(1, 1) d(3, 3) g1 x6: torch+ep 44.4 seg_conv 24.5 us; rel max err 4.9e-04 3.7e-03
+(1, 128, 45, 31) w(128, 128, 5, 5) p(6, 6) s(1, 1) d(3, 3) g1 x10: torch+ep 39.9 seg_conv 24.9 us; rel max err 4.5e-04 3.6e-03
+(1, 128, 45, 31) w(128, 128, 3, 3) p(2, 2) s(1, 1) d(2, 2) g1 x2: torch+ep 17.7 seg_conv 11.1 us; rel max err 5.0e-04 2.0e-03
+(1, 128, 45, 31) w(128, 128, 3, 3) p(12, 12) s(1, 1) d(12, 12) g1 x2: torch+ep 17.0 seg_conv 10.9 us; rel max err 5.2e-04 2.3e-03
+(1, 128, 45, 31) w(128, 128, 3, 3) p(5, 5) s(1, 1) d(5, 5) g1 x1: torch+ep 17.4 seg_conv 11.1 us; rel max err 5.3e-04 2.2e-03
+(1, 128, 45, 31) w(128, 128, 3, 3) p(8, 8) s(1, 1) d(8, 8) g1 x1: torch+ep 17.2 seg_conv 11.1 us; rel max err 5.8e-04 2.3e-03
+(1, 128, 45, 31) w(128, 128, 3, 3) p(3, 3) s(1, 1) d(3, 3) g1 x1: torch+ep 17.6 seg_conv 11.2 us; rel max err 6.4e-04 2.6e-03
+(1, 128, 45, 31) w(128, 128, 3, 3) p(7, 7) s(1, 1) d(7, 7) g1 x1: torch+ep 17.3 seg_conv 11.1 us; rel max err 4.6e-04 2.2e-03
+(1, 128, 45, 31) w(128, 128, 3, 3) p(4, 4) s(1, 1) d(4, 4) g1 x1: torch+ep 17.5 seg_conv 11.1 us; rel max err 5.0e-04 2.4e-03
+(1, 128, 45, 31) w(128, 128, 3, 3) p(18, 18) s(1, 1) d(18, 18) g1 x1: torch+ep 16.7 seg_conv 10.9 us; rel max err 5.5e-04 1.7e-03
+(1, 128, 45, 31) w(128, 128, 3, 3) p(6, 6) s(1, 1) d(6, 6) g1 x1: torch+ep 17.2 seg_conv 11.1 us; rel max err 3.4e-04 1.7e-03
+total uvdoc: torch+ep 999.7 seg_conv 639.9 us
+== las2-s 544x960: 0 dilated calls
+total las2-s: torch+ep 0.0 seg_conv 0.0 us
+== aanet-sceneflow 544x960: 33 dilated calls
+(1, 32, 576, 960) w(32, 32, 3, 3) p(2, 2) s(1, 1) d(2, 2) g1 x2: torch+ep 440.8 seg_conv 313.6 us; rel max err 6.5e-04 1.6e-03
+(1, 32, 576, 960) w(32, 32, 3, 3) p(4, 4) s(1, 1) d(4, 4) g1 x2: torch+ep 444.8 seg_conv 317.7 us; rel max err 5.7e-04 1.5e-03
+(1, 32, 576, 960) w(32, 32, 3, 3) p(8, 8) s(1, 1) d(8, 8) g1 x2: torch+ep 443.8 seg_conv 315.8 us; rel max err 5.0e-04 1.4e-03
+(1, 64, 192, 320) w(54, 64, 3, 3) p(2, 2) s(1, 1) d(2, 2) g1 x3: torch+ep 198.2 seg_conv 198.2 us; rel max err 5.8e-04 nan
+(1, 32, 288, 480) w(32, 32, 3, 3) p(2, 2) s(1, 1) d(2, 2) g1 x2: torch+ep 81.1 seg_conv 80.4 us; rel max err 5.3e-04 1.8e-03
+(1, 32, 288, 480) w(32, 32, 3, 3) p(4, 4) s(1, 1) d(4, 4) g1 x2: torch+ep 81.4 seg_conv 80.8 us; rel max err 5.5e-04 1.7e-03
+(1, 32, 288, 480) w(32, 32, 3, 3) p(8, 8) s(1, 1) d(8, 8) g1 x2: torch+ep 81.6 seg_conv 80.8 us; rel max err 6.0e-04 1.4e-03
+(1, 128, 48, 80) w(54, 128, 3, 3) p(2, 2) s(1, 1) d(2, 2) g1 x10: torch+ep 30.7 seg_conv 30.7 us; rel max err 4.8e-04 nan
+(1, 128, 96, 160) w(54, 128, 3, 3) p(2, 2) s(2, 2) d(2, 2) g1 x2: torch+ep 30.0 seg_conv 30.0 us; rel max err 4.3e-04 nan
+(1, 32, 96, 160) w(54, 32, 3, 3) p(2, 2) s(1, 1) d(2, 2) g1 x3: torch+ep 39.1 seg_conv 39.1 us; rel max err 5.5e-04 nan
+(1, 16, 48, 80) w(54, 16, 3, 3) p(2, 2) s(1, 1) d(2, 2) g1 x3: torch+ep 11.4 seg_conv 11.4 us; rel max err 4.2e-04 nan
+total aanet-sceneflow: torch+ep 4260.1 seg_conv 3491.6 us
+== ben2 1080x1920: 0 dilated calls
+total ben2: torch+ep 0.0 seg_conv 0.0 us

@@ -145,7 +145,7 @@ class Kernels(_Matting):
         for m in net.modules():
             if isinstance(m, REBNCONV):
                 override(m, _rebnconv)
-        prepare_generic(net, ctx.device)
+        prepare_generic(net, ctx.device, dilated="seg_conv" in ctx.card.kernel_libs_on(ctx.device))
         for node in net.graph.nodes:  # RSU tails (64 channels) on CUTLASS: the residual add in its epilogue
             if node.op == "call_module" and len(node.args) == 2:  # noqa: PLR2004 - conv input, residual
                 fuse_narrow(net.get_submodule(str(node.target)))

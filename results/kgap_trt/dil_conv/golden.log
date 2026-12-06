@@ -1,0 +1,67 @@
+## goldens SEGON= 60da414f1 2026-12-06 22:18:26
+PARITY isnet-general-use@1 kernels seg=False mean 6.589e-05 p99 0.00033116 (bound 0.02 0.25)
+PASSED
+PARITY isnet@1 kernels seg=False mean 0.00016661 p99 0.0039114 (bound 0.02 0.25)
+PASSED
+PARITY u2net-human-seg@1 kernels seg=False mean 0.000343 p99 0.0058459 (bound 0.02 0.25)
+PASSED
+PARITY u2net@1 kernels seg=False mean 0.00022458 p99 0.0071358 (bound 0.02 0.25)
+PASSED
+PARITY u2netp@1 kernels seg=False mean 0.00072574 p99 0.020447 (bound 0.02 0.25)
+PASSED
+====================== 5 passed, 3456 deselected in 4.75s ======================
+PARITY cas-gwcnet-c-sceneflow@1 kernels seg=False mean 0.0037187 p99 0.027681 (bound 0.05 0.5)
+PASSED
+PARITY cas-gwcnet-gc-sceneflow@1 kernels seg=False mean 0.0045236 p99 0.059318 (bound 0.05 0.5)
+PASSED
+PARITY gwcnet-g-sceneflow@1 kernels seg=False mean 0.003841 p99 0.012897 (bound 0.05 0.5)
+PASSED
+PARITY gwcnet-gc-sceneflow@1 kernels seg=False mean 0.0049964 p99 0.017843 (bound 0.05 0.5)
+PASSED
+PARITY psmnet-sceneflow@1 kernels seg=False mean 0.0039914 p99 0.014054 (bound 0.05 0.5)
+PASSED
+====================== 5 passed, 3456 deselected in 3.65s ======================
+PARITY aanet-plus-sceneflow@1 kernels seg=False mean 0.0029829 p99 0.021229 (bound 0.02 0.25)
+PASSED
+PARITY aanet-sceneflow@1 kernels seg=False mean 0.0042112 p99 0.047733 (bound 0.02 0.25)
+PASSED
+====================== 2 passed, 3459 deselected in 2.05s ======================
+PARITY mlsd@1 kernels seg=False mean 2.8971e-08 p99 0 (bound 0.02 0.25)
+PASSED
+PARITY uvdoc@1 kernels seg=False mean 0.0018417 p99 0.012683 (bound 0.009 0.06)
+PASSED
+====================== 2 passed, 3459 deselected in 2.17s ======================
+## goldens SEGON=1 60da414f1 2026-12-06 22:18:46
+PARITY isnet-general-use@1 kernels seg=True mean 6.3526e-05 p99 0.00032946 (bound 0.02 0.25)
+PASSED
+PARITY isnet@1 kernels seg=True mean 0.00014068 p99 0.0031716 (bound 0.02 0.25)
+PASSED
+PARITY u2net-human-seg@1 kernels seg=True mean 0.00091161 p99 0.014765 (bound 0.02 0.25)
+PASSED
+PARITY u2net@1 kernels seg=True mean 0.0002268 p99 0.0073174 (bound 0.02 0.25)
+PASSED
+PARITY u2netp@1 kernels seg=True mean 0.00072939 p99 0.020544 (bound 0.02 0.25)
+PASSED
+====================== 5 passed, 3456 deselected in 3.29s ======================
+PARITY cas-gwcnet-c-sceneflow@1 kernels seg=True mean 0.0035715 p99 0.028428 (bound 0.05 0.5)
+PASSED
+PARITY cas-gwcnet-gc-sceneflow@1 kernels seg=True mean 0.0049681 p99 0.075767 (bound 0.05 0.5)
+PASSED
+PARITY gwcnet-g-sceneflow@1 kernels seg=True mean 0.0037819 p99 0.012703 (bound 0.05 0.5)
+PASSED
+PARITY gwcnet-gc-sceneflow@1 kernels seg=True mean 0.0049262 p99 0.017064 (bound 0.05 0.5)
+PASSED
+PARITY psmnet-sceneflow@1 kernels seg=True mean 0.004138 p99 0.014458 (bound 0.05 0.5)
+PASSED
+====================== 5 passed, 3456 deselected in 2.58s ======================
+PARITY aanet-plus-sceneflow@1 kernels seg=True mean 0.0029829 p99 0.021229 (bound 0.02 0.25)
+PASSED
+PARITY aanet-sceneflow@1 kernels seg=True mean 0.0041731 p99 0.046814 (bound 0.02 0.25)
+PASSED
+====================== 2 passed, 3459 deselected in 2.04s ======================
+PARITY mlsd@1 kernels seg=True mean 2.8971e-08 p99 0 (bound 0.02 0.25)
+PASSED
+PARITY uvdoc@1 kernels seg=True mean 0.0017565 p99 0.012631 (bound 0.009 0.06)
+PASSED
+====================== 2 passed, 3459 deselected in 2.09s ======================
+done

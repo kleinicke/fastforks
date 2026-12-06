@@ -1308,3 +1308,37 @@ def test_dpt_resize_rows(dev, shape, size):
         stop = min(start + 5, size[0])
         stripe = dpt_resize.rows(image, size, (start, stop))
         torch.testing.assert_close(stripe, full[:, start:stop], rtol=0, atol=0)
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_conv_dilated(dev, seed):
+    """cnn_kernels.conv_ep of a dilated conv on seg_conv (`prepare_generic(dilated=True)`) matches the fp32 conv with
+    the affine + ReLU / residual epilogue within the fp16-accumulation bound: 8-128 channels, 3x3 / 5x5 / 3x5 kernels,
+    unequal dilation, padding and stride; a misaligned input takes the cuDNN fallback."""
+    r, g = _rng(seed, "conv_dilated"), _gen(seed)
+    for _ in range(6):
+        c, k, n = 8 * r.randint(1, 16), 8 * r.randint(1, 16), r.choice((1, 2))
+        ks = r.choice(((3, 3), (5, 5), (3, 5)))
+        dil = (r.randint(2, 6), r.randint(1, 6))
+        pad = tuple(r.randint(0, d * (q // 2)) for d, q in zip(dil, ks, strict=True))
+        stride = (r.choice((1, 2)), r.choice((1, 2)))
+        conv = torch.nn.Conv2d(c, k, ks, stride, pad, dil, bias=r.random() < 0.5)
+        model = torch.nn.Sequential(conv).to(dev).eval()
+        cnn_kernels.prepare_generic(model, dev, dilated=True)
+        assert conv._seg
+        h, w = r.randint(max(ks) * max(dil), 90), r.randint(max(ks) * max(dil), 90)
+        x = _randn(g, n, c, h, w).to(dev, torch.float16).contiguous(memory_format=CL)
+        s, t = (torch.rand(k, generator=g) + 0.5).to(dev), _randn(g, k).to(dev)
+        ref = F.conv2d(x.float(), conv.weight.float(), None, stride, pad, dil)
+        ref = ref * s.view(1, -1, 1, 1) + t.view(1, -1, 1, 1)
+        res = _randn(g, *ref.shape).to(dev, torch.float16).contiguous(memory_format=CL)
+        flat = torch.empty(x.numel() + 1, device=dev, dtype=torch.float16)
+        moved = flat[1:].view(n, h, w, c).permute(0, 3, 1, 2).copy_(x)  # 2-byte aligned: the cuDNN fallback
+        tol = 2e-2 * (1 + ref.abs()) + 5e-4 * (c * ks[0] * ks[1]) ** 0.5
+        cases = ((x, 1, None, ref.relu()), (x, 0, res, ref + res.float()), (moved, 1, None, ref.relu()))
+        for a, act, rr, want in cases:
+            if a is x and n == 1:
+                assert cnn_kernels.conv_dilated(conv, a, s, t, act, rr) is not None
+            got = cnn_kernels.conv_ep(conv, a, s, t, act, r=rr)
+            assert got.shape == want.shape
+            assert bool(((got.float() - want).abs() <= tol).all()), (n, c, k, ks, dil, pad, stride, h, w, act)

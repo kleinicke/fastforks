@@ -124,7 +124,7 @@ class Kernels(_Matting):
         for m in net.modules():
             if isinstance(m, REBNCONV):
                 override(m, _rebnconv)
-        prepare_generic(net, ctx.device)
+        prepare_generic(net, ctx.device, dilated="seg_conv" in ctx.card.kernel_libs_on(ctx.device))
         # 64-channel convs on CUTLASS too: no separate epilogue / residual pass (1080p 9.90 -> 8.92 ms, RTX 5060 Ti)
         fuse_narrow(net)
         self.dtype = torch.float16

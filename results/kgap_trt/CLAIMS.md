@@ -154,3 +154,5 @@ CLAIM opus-kgap2 u2net/isnet resize+cat per-pixel pack kernel (new gated lib res
 DONE opus-kgap2 resize_cat_px u2net/isnet resize+cat (LOG 190; u2net -6.4 %, u2netp -7.0 %, isnet -6.5 %, bit-equal, gated off) 2026-12-06
 CLAIM opus-kgap2 D-FINE/DEIM/RT-DETRv4 HGNetv2 dense ReLU convs on fvm_conv by shape rule (K>=48, C*taps>=384) 2026-12-06
 DONE opus-kgap2 D-FINE/DEIM/RT-DETRv4 dense ReLU convs on fvm_conv by shape rule (LOG 191; x -10.8 %, l -5 %, m -2 %, mAP within noise, goldens pass) 2026-12-06
+CLAIM opus-kgap2 cnn_kernels dilated convs on the pinned seg_conv CUTLASS kernel (dilation + affine/ReLU/residual epilogue), gated by card listing seg_conv (isnet/u2net/psmnet/gwcnet/cas-gwcnet...) 2026-12-06
+DONE opus-kgap2 cnn_kernels dilated convs on seg_conv, gated (LOG 192; isnet -3.6 %, u2net -3.2 %, psmnet/gwcnet/cas-gwcnet -2.2 %, mlsd -2.3 %; aanet/uvdoc not wired; goldens pass) 2026-12-06

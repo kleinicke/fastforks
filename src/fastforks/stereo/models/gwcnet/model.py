@@ -132,7 +132,7 @@ class Kernels(Runner):
         from fastforks.shared.cnn_kernels import hacc_padded_deconvs, prepare_generic  # noqa: PLC0415 - kernel libraries
 
         self.net = _net(ctx)
-        prepare_generic(self.net, ctx.device)
+        prepare_generic(self.net, ctx.device, dilated="seg_conv" in ctx.card.kernel_libs_on(ctx.device))
         hacc_padded_deconvs(self.net)  # the hourglasses' upsampling convs
         self._graphs = SmallShapeGraphs(
             self._disparity,

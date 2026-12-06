@@ -174,7 +174,7 @@ class Kernels(Runner):
         from fastforks.shared.cnn_kernels import hacc_padded_deconvs, prepare_generic  # noqa: PLC0415 - kernel libraries
 
         self.net = _net(ctx, fold=False)  # prepare_generic fuses each conv + BatchNorm run into the epilogue itself
-        if not prepare_generic(self.net, ctx.device):
+        if not prepare_generic(self.net, ctx.device, dilated="seg_conv" in ctx.card.kernel_libs_on(ctx.device)):
             msg = "kernels: no conv + BatchNorm run was fused (the module tree changed)"
             raise RuntimeError(msg)
         hacc_padded_deconvs(self.net)  # the hourglasses' upsampling convs

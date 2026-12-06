@@ -200,7 +200,7 @@ class Kernels(Portable):
     def __init__(self, ctx: Context) -> None:
         """Prepare the convolution blocks for inference."""
         super().__init__(ctx)
-        prepare_generic(self.net, ctx.device)
+        prepare_generic(self.net, ctx.device, dilated="seg_conv" in ctx.card.kernel_libs_on(ctx.device))
         forward = super()._detect_lines
         self.graphs = SmallShapeGraphs(forward, pixels=GRAPH_PIXELS, enabled=ctx.params.cuda_graphs)
 

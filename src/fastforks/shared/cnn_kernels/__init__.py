@@ -25,9 +25,9 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from fastforks._core.kernels import linear
+from fastforks._core.kernels import cuda_device, linear
 from fastforks._core.patch import base_type, is_base, override
-from fastforks.kernels import cudnn_hacc, cutlass_conv
+from fastforks.kernels import cudnn_hacc, cutlass_conv, seg_conv
 from fastforks.kernels import igev as igev_kernels
 from fastforks.kernels.cudnn_hacc import conv_half_acc, deconv_half_acc
 from fastforks.kernels.cutlass_conv import ConvEpiArgs, narrow_cfg
@@ -51,6 +51,7 @@ _LEAKY_SLOPE = 0.01  # the only LeakyReLU slope the kernels implement
 _KERNELS: dict[int | None, CubinModule] = {}  # device index -> igev kernels (filled by load)
 _CUTLASS: dict[int | None, cutlass_conv.FusedConvs] = {}  # device index -> cutlass_conv library
 _HACC: dict[int | None, cudnn_hacc.CudnnHalfConv] = {}  # device index -> cudnn_hacc instance
+_SEG: dict[int | None, seg_conv.SegConv] = {}  # device index -> seg_conv library (dilated convs; prepare_generic)
 
 
 def load(device: torch.device) -> None:
@@ -170,6 +171,10 @@ def conv_ep(  # noqa: PLR0913 - conv module, input and the epilogue terms
         y = conv_fused(m, x, s, t, _CUTLASS_ACT[act])
         if y is not None:
             return y if y.shape[1] == m.out_channels or keep_pad else y[:, : m.out_channels]
+    if getattr(m, "_seg", False) and act in {ACT["none"], ACT["relu"]}:
+        y = conv_dilated(m, x, s, t, act, r)
+        if y is not None:
+            return y
     y = conv_raw(m, x)
     if s is not None or t is not None or act or r is not None:
         y = epilogue(y, s, t, act, r)
@@ -254,6 +259,32 @@ def conv_raw(m: Patched, x: torch.Tensor) -> torch.Tensor:
         )
     f = F.conv2d if x.dim() == 4 else F.conv3d  # noqa: PLR2004
     return f(x, m.weight, None, m.stride, m.padding, m.dilation, m.groups).contiguous(memory_format=mf)
+
+
+def conv_dilated(  # noqa: PLR0913, PLR0917 - conv module, input and the epilogue terms
+    m: Patched,
+    x: torch.Tensor,
+    s: torch.Tensor | None,
+    t: torch.Tensor | None,
+    act: int,
+    r: torch.Tensor | None,
+) -> torch.Tensor | None:
+    """`act(conv(x) * s + t + r)` of a dilated conv (`_seg`) as one `seg_conv` CUTLASS kernel (fp16 accumulation).
+
+    Only for `act` none / relu, a dense 16-byte aligned channels-last fp16 `x` (and `r` of the output's shape); else
+    None and the caller runs the conv + epilogue.
+    """
+    if x.dim() != 4 or _rows(x) is None or x.data_ptr() % 16:  # noqa: PLR2004 - 2-D convs
+        return None
+    n, _, h, w = x.shape
+    k = m.weight.shape[0]
+    (kh, kw), (ph, pw), (sh, sw), (dh, dw) = m.kernel_size, m.padding, m.stride, m.dilation
+    ho, wo = (h + 2 * ph - dh * (kh - 1) - 1) // sh + 1, (w + 2 * pw - dw * (kw - 1) - 1) // sw + 1
+    if r is not None and (r.shape != (n, k, ho, wo) or _rows(r) is None or r.data_ptr() % 16):
+        return None
+    y = torch.empty((n, k, ho, wo), device=x.device, dtype=x.dtype, memory_format=CL)
+    geo = {"padding": (ph, pw), "stride": (sh, sw), "dilation": (dh, dw), "act": act}
+    return y if _SEG[x.device.index].conv(x, m.weight, y, s, t, r, **geo) else None
 
 
 def cutlass(  # noqa: PLR0913, PLR0917 - the kernel's argument list
@@ -594,6 +625,18 @@ def _fuse_rule(m: Patched, min_channels: int = FUSE_MIN_CHANNELS) -> bool:
     )
 
 
+def _seg_rule(m: Patched) -> bool:
+    return (
+        is_base(m, nn.Conv2d)
+        and m.groups == 1
+        and tuple(m.dilation) != (1, 1)
+        and m.out_channels % 8 == 0
+        and m.in_channels % 8 == 0
+        and isinstance(m.padding, tuple)
+        and m.padding_mode == "zeros"
+    )
+
+
 def prepare_convs(model: Patched, *, fuse: bool = True, tune: bool = False) -> None:
     """Cast `model` to fp16 and route every conv through `conv_ep`.
 
@@ -824,11 +867,14 @@ def up_deconv(conv: nn.Conv2d) -> nn.ConvTranspose2d:
     return d
 
 
-def prepare_generic(model: Patched, device: torch.device, *, fuse: bool = True, tune: bool = False) -> int:
+def prepare_generic(
+    model: Patched, device: torch.device, *, fuse: bool = True, tune: bool = False, dilated: bool = False
+) -> int:
     """Kernels path for a plain CNN on `device` (fp32, eval): fused conv-BN-act runs, norm kernels, fp16 convs.
 
     The model code must then feed fp16 channels-last inputs and keep softmax / regression in fp32 itself. Returns the
-    number of fused `Sequential` runs.
+    number of fused `Sequential` runs. `dilated` (the card lists `seg_conv`): dilated 2-D convs with 8-aligned channels
+    run with their epilogue as one `seg_conv` CUTLASS kernel (`conv_dilated`) instead of cuDNN + a separate pass.
 
     Raises:
         KernelUnavailableError: See `load`.
@@ -838,4 +884,9 @@ def prepare_generic(model: Patched, device: torch.device, *, fuse: bool = True, 
     n = fuse_sequentials(model)
     patch_norms(model)
     prepare_convs(model, fuse=fuse, tune=tune)
+    if dilated:
+        _SEG[cuda_device(device).index] = seg_conv.load(device)
+        for m in model.modules():
+            if _seg_rule(m):
+                m._seg = True  # noqa: SLF001
     return n
