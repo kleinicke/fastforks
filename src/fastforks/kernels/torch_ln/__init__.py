@@ -12,8 +12,10 @@ from typing import cast
 
 import torch
 import torch.nn.functional as F
+from torch import nn
 
 from fastforks._core.kernels import cubin_library
+from fastforks._core.patch import override
 
 SIGNATURES = {f"torch_ln_j{j}_k{k}": "pppplif" for k in range(1, 9) for j in range(5)}
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
@@ -51,8 +53,46 @@ def layer_norm(x: torch.Tensor, weight: torch.Tensor, bias: torch.Tensor, eps: f
     return y
 
 
+def reference(x: torch.Tensor, weight: torch.Tensor | None, bias: torch.Tensor | None, eps: float) -> torch.Tensor:
+    """`F.layer_norm` over the last dim: what `norm` computes, for families whose card does not list this library."""
+    return F.layer_norm(x, x.shape[-1:], weight, bias, eps)
+
+
 def norm(x: torch.Tensor, weight: torch.Tensor | None, bias: torch.Tensor | None, eps: float) -> torch.Tensor:
     """`F.layer_norm` over the last dim: this kernel when `supported`, else PyTorch's (same bits either way)."""
     if supported(x, weight, bias):
         return layer_norm(x, cast("torch.Tensor", weight), cast("torch.Tensor", bias), eps)
-    return F.layer_norm(x, x.shape[-1:], weight, bias, eps)
+    return reference(x, weight, bias, eps)
+
+
+def _forward(mod: nn.LayerNorm, x: torch.Tensor) -> torch.Tensor:
+    """`nn.LayerNorm.forward` over the last dim through `norm`."""
+    return norm(x, mod.weight, mod.bias, mod.eps)
+
+
+def patch(root: object) -> int:
+    """Route every plain last-dim `nn.LayerNorm` reachable from `root` through `norm` (same bits); their count.
+
+    Walks modules, dicts, lists, tuples and the attributes of fastforks objects (a runner keeps its networks in any
+    attribute). Subclasses and modules whose forward is already overridden keep their own forward.
+    """
+    seen: set[int] = set()
+    todo, count = [root], 0
+    while todo:
+        obj = todo.pop()
+        if id(obj) in seen or isinstance(obj, (torch.Tensor, type)):
+            continue
+        seen.add(id(obj))
+        if isinstance(obj, nn.Module):
+            for mod in obj.modules():
+                seen.add(id(mod))
+                if type(mod) is nn.LayerNorm and len(mod.normalized_shape) == 1:
+                    override(mod, _forward)
+                    count += 1
+        elif isinstance(obj, dict):
+            todo.extend(obj.values())
+        elif isinstance(obj, (list, tuple)):
+            todo.extend(obj)
+        elif type(obj).__module__.startswith("fastforks.") and hasattr(obj, "__dict__"):
+            todo.extend(vars(obj).values())
+    return count

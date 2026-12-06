@@ -125,3 +125,5 @@ CLAIM opus-kgap2 sam3 1024 kernels (DETR rpb bias dtype, pixel decoder fp16-acc 
 DONE opus-kgap2 sam3 1024 kernels rpb + pixel decoder convs 2026-12-06 (LOG 174, 175; hdim-32 flash for the DETR encoder open, see sam3_gemm/README.md)
 CLAIM opus-kgap2 torch_ln: gated fp16 LayerNorm bit-equal to F.layer_norm (sam3 FastEncoder + general) 2026-12-06
 DONE opus-kgap2 torch_ln gated fp16 LayerNorm 2026-12-06 (LOG 176; sam3 -1.6 ms bit-equal once published)
+CLAIM opus-kgap2 torch_ln general: every kernels-mode fp16 nn.LayerNorm via the card lib list (gated off until published) 2026-12-06
+DONE opus-kgap2 torch_ln general gate 2026-12-06 (LOG 177; card lib list, 7 families -0.7..-1.9 % bit-equal once published)

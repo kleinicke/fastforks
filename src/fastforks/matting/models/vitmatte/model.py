@@ -27,7 +27,7 @@ import torch.nn.functional as F
 
 from fastforks._core.mlx_cast import to_run_dtype
 from fastforks._core.mps import fence
-from fastforks.kernels import cudnn_hacc, flash_hacc
+from fastforks.kernels import cudnn_hacc, flash_hacc, torch_ln
 from fastforks.kernels.dpt_fused import ACT_GELU
 from fastforks.kernels.dpt_fused import load as load_dpt_fused
 from fastforks.matting._runner import Forward, Runner, scale
@@ -317,6 +317,7 @@ class Kernels(_Matting):
         dev = ctx.device
         net = _cpu_net(ctx)
         self.k: DptFused = load_dpt_fused(dev)
+        self.ln = torch_ln.norm if "torch_ln" in ctx.card.kernel_libs_on(dev) else torch_ln.reference
         load_cnn(dev)
         emb = net.backbone.embeddings
         conv = emb.projection
@@ -370,7 +371,7 @@ class Kernels(_Matting):
     def _layer(self, b: _FusedLayer, x: torch.Tensor, rel: Rel) -> torch.Tensor:
         k = self.k
         bs, th, tw, c = x.shape
-        y = F.layer_norm(x, (c,), *b.n1[:2], b.n1[2])
+        y = self.ln(x, *b.n1)
         if b.ws:
             y, pad_hw = _partition(y, b.ws)
             o = k.gemm(self._attention(b, y, rel), *b.proj).view(-1, b.ws, b.ws, c)
@@ -380,15 +381,15 @@ class Kernels(_Matting):
         else:
             rows = k.gemm(self._attention(b, y, rel), *b.proj, res=x.view(-1, c))
         del y
-        hid = k.gemm(F.layer_norm(rows, (c,), *b.n2[:2], b.n2[2]), *b.fc1, act=ACT_GELU)
+        hid = k.gemm(self.ln(rows, *b.n2), *b.fc1, act=ACT_GELU)
         rows = k.gemm(hid, *b.fc2, res=rows, out=rows)
         del hid
         if b.res is not None:
             w1, w2, w3, (n1, n2, n3) = b.res
-            y = F.gelu(F.layer_norm(k.gemm(rows, w1), (w1.shape[0],), *n1[:2], n1[2]))
+            y = F.gelu(self.ln(k.gemm(rows, w1), *n1))
             y = k.conv(y.view(bs, th, tw, -1).contiguous(), w2, padding=1)
-            y = F.gelu(F.layer_norm(y, (w2.shape[0],), *n2[:2], n2[2])).view(-1, w2.shape[0])
-            y = F.layer_norm(k.gemm(y, w3), (c,), *n3[:2], n3[2])
+            y = F.gelu(self.ln(y, *n2)).view(-1, w2.shape[0])
+            y = self.ln(k.gemm(y, w3), *n3)
             rows = rows.add_(y)
         return rows.view(bs, th, tw, c)
 

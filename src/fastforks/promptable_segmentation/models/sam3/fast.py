@@ -53,28 +53,21 @@ def _bias(conv: torch.nn.Conv2d | torch.nn.ConvTranspose2d) -> torch.Tensor:
     return conv.bias.detach()
 
 
-TORCH_LN = False
-"""fp16 LayerNorms (trunk, and every `nn.LayerNorm` of the heads by `layer_norm_forward`) in `torch_ln` (one read of
-the row, same bits as `F.layer_norm`): [5184, 1024] 37 -> 12 us. Off until the `torch_ln` binary is published
-(results/kgap_trt/torch_ln)."""
-
-
-def _layer_norm(x: torch.Tensor, weight: torch.Tensor, bias: torch.Tensor, eps: float) -> torch.Tensor:
-    return torch_ln.norm(x, weight, bias, eps) if TORCH_LN else F.layer_norm(x, x.shape[-1:], weight, bias, eps)
-
-
-def layer_norm_forward(mod: torch.nn.LayerNorm, x: torch.Tensor) -> torch.Tensor:
-    """`nn.LayerNorm.forward` (over the last dim) through `_layer_norm`."""
-    return _layer_norm(x, mod.weight, mod.bias, mod.eps)
-
-
 class FastEncoder:
     """`VisionEncoder` (trunk + neck) in fp16 with fp16 accumulation, for the 1008 x 1008 input only."""
 
     def __init__(
-        self, enc: VisionEncoder, device: torch.device, *, stream: bool = False, consume: bool = False
+        self,
+        enc: VisionEncoder,
+        device: torch.device,
+        *,
+        stream: bool = False,
+        consume: bool = False,
+        fast_ln: bool = False,
     ) -> None:
         """Convert the CPU float32 encoder to fp16 (packed q / k / v, channels-last convs) on `device`.
+
+        `fast_ln`: the LayerNorms in `torch_ln` (one read of the row, same bits): [5184, 1024] 37 -> 12 us.
 
         Raises:
             BackendUnavailableError: An unexpected structure (head size, window grid), or a kernel library is unusable.
@@ -89,6 +82,7 @@ class FastEncoder:
         fastbb.load(device)
         cudnn_hacc.load(device)
         self.device, self.dim, self.heads, self.window = device, dim, heads, window
+        self.ln = torch_ln.norm if fast_ln else torch_ln.reference
         self.fused = DptFused(device)
         self.vit = vit_gemm.load(device)
         self.flash = fastbb.Flash64("hh")
@@ -168,7 +162,7 @@ class FastEncoder:
         """One layer on `[B, N, C]` fp16 (windows: `B` = 9, `N` = 576; global: `B` = 1, `N` = 5184)."""
         b, n, c = x.shape
         window, eps1, eps2 = layout
-        y = _layer_norm(x, p["ln1_w"], p["ln1_b"], eps1)
+        y = self.ln(x, p["ln1_w"], p["ln1_b"], eps1)
         rope = (self.ropes[window], n, 0, HEAD**-0.5)
         qkv = self.vit.gemm(y, p["qkv_w"], p["qkv_b"], rope=rope).view(b, n, 3, self.heads, HEAD)
         del y
@@ -176,7 +170,7 @@ class FastEncoder:
         del qkv
         x = self.fused.gemm(o, p["o_w"], p["o_b"], res=x, out=x)
         del o
-        y = _layer_norm(x, p["ln2_w"], p["ln2_b"], eps2).view(b * n, c)
+        y = self.ln(x, p["ln2_w"], p["ln2_b"], eps2).view(b * n, c)
         hid = self.fused.gemm(y, p["fc1_w"], p["fc1_b"], act=self.fused.gelu)
         return self.fused.gemm(hid.view(b, n, -1), p["fc2_w"], p["fc2_b"], res=x, out=x)
 
@@ -192,7 +186,7 @@ class FastEncoder:
             x = F.linear(patches, self.patch).view(1, GRID, GRID, -1)
         h = w = GRID
         c = x.shape[-1]
-        x = _layer_norm(x + self.pos, *self.ln_pre)
+        x = self.ln(x + self.pos, *self.ln_pre)
         s, k = self.window, GRID // self.window
 
         def part(z: torch.Tensor) -> torch.Tensor:  # [1, 72, 72, C] -> [9, 576, C]

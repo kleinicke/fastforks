@@ -459,20 +459,19 @@ class Kernels(_Sam3):
         from fastforks.kernels import cudnn_hacc, fastbb  # noqa: PLC0415 - optional kernel libraries
         from fastforks.kernels.sam3_resize import normalized_rgb  # noqa: PLC0415
 
-        from . import fast  # noqa: PLC0415
         from .fast import FastEncoder, fp16_accumulate, pixel_decode  # noqa: PLC0415 - needs the kernel libraries
 
         fastbb.load(ctx.device)  # BackendUnavailableError before the 3.4 GB checkpoint is read
         cudnn_hacc.load(ctx.device)
         net = load_net(ctx)
         self.encoder = FastEncoder(
-            net.vision_encoder, ctx.device, stream=ctx.params.stream, consume=_mapped_detector(ctx)
+            net.vision_encoder,
+            ctx.device,
+            stream=ctx.params.stream,
+            consume=_mapped_detector(ctx),
+            fast_ln="torch_ln" in ctx.card.kernel_libs_on(ctx.device),  # the other LayerNorms: `_build`
         )
         override(net.mask_decoder.pixel_decoder, pixel_decode)
-        if fast.TORCH_LN:
-            for mod in net.modules():
-                if isinstance(mod, torch.nn.LayerNorm) and len(mod.normalized_shape) == 1:
-                    override(mod, fast.layer_norm_forward)
         self.prepare = normalized_rgb
         self.fp16_accumulate = fp16_accumulate
         # one graph per token bucket, with / without boxes

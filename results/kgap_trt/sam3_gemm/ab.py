@@ -1,8 +1,9 @@
 """SAM 3 whole call (bench input H x W) of the src on PYTHONPATH (`SRC=` in env.sh: a before worktree): first call,
 3 warm-ups, peak over resident, median of 3 rounds x median of 5; outputs to NPZ, max |diff| to REF.npz if given.
 `PIXEL_HACC=1|2` (env; exploratory rows on d82e5ecfd+dirty only, the final code always runs 2): sets `fast.PIXEL_HACC`
-(pixel decoder convs with fp16 accumulation; 2: bias fused). `TORCH_LN=1` (env): sets `fast.TORCH_LN` (encoder
-LayerNorms in the unpublished `torch_ln` library).
+(pixel decoder convs with fp16 accumulation; 2: bias fused). `TORCH_LN=1` (env): the card as if it listed the
+unpublished `torch_ln` library (trunk LayerNorms, and every other `nn.LayerNorm` by `_build`; LOG 176 rows: the older
+`fast.TORCH_LN` switch, same kernels).
 usage: ab.py OUT.jsonl TAG MODE H W NPZ [REF.npz]"""
 import dataclasses
 import json
@@ -27,9 +28,10 @@ commit = subprocess.run(["git", "-C", root, "rev-parse", "--short=9", "HEAD"], c
 dirty = bool(subprocess.run(["git", "-C", root, "status", "--porcelain", "src"], capture_output=True, text=True).stdout.strip())
 variant = int(os.environ.get("PIXEL_HACC", "0"))
 torch_ln = int(os.environ.get("TORCH_LN", "0"))
-if torch_ln:
-    from fastforks.promptable_segmentation.models.sam3 import fast
-    fast.TORCH_LN = True
+if torch_ln:  # the card as if it listed `torch_ln` (the gate of the trunk and of `_build`'s LayerNorm hook)
+    from fastforks._core.cards import ModelCard
+    _libs = ModelCard.kernel_libs_on
+    ModelCard.kernel_libs_on = lambda self, device: (*_libs(self, device), "torch_ln")
 t = time.perf_counter()
 m = fastforks.load("sam3", mode=mode, device="cuda", **({"dtype": torch.float16} if mode == "portable" else {}))
 torch.cuda.synchronize()

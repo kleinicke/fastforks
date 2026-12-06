@@ -1788,6 +1788,8 @@ def _build(  # noqa: PLR0913 - the resolved arguments of `load_model`
     runner = _construct(rcls, ctx)
     if mode == "kernels" and device.type == "cuda":
         claim_kernels_device(device)
+        if "torch_ln" in card.kernel_libs_on(device):  # every plain fp16 LayerNorm in one read of the row, same bits
+            importlib.import_module("fastforks.kernels.torch_ln").patch(runner)
     adapt_to_device(runner, mode, device)
     if device.type == "cuda":
         if os.environ.get("FASTFORKS_ARENA") == "1":  # experimental, off by default (not verified on every family)
