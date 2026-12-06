@@ -994,3 +994,36 @@ Trial: cut the 20 ms of MLX graph building in `tapir` / `locotrack-b`. Setup as 
   without losing the per-group memory cap) and the per-iteration grid sampling. `locotrack-b`'s profile shows
   `frame_features` 56 ms per call (mostly the blocking evals), `track` 11, `encode` 5; no repeated pure-graph block
   outside the stepped ones. Not tried: compiling across the `mx.eval` steps (the peak would rise, see rows 15 / "parts").
+
+## Round eleven: restoration, segmentation, promptable, flow, stereo, classification, retrieval, edges (2026-12-07)
+
+Method as round nine (MLX fp16 portable, `set_outputs("numpy")`, uint8 NumPy input from the RAFT golden's 384x512 photo
+(restoration 128x192 and 768x1024, stereo 256x384 with the golden pair, SAM-family one centre point), fresh process,
+warm best of 7, `time.thread_time()` for the main-thread CPU, cProfile of 5 calls, then the same call at a size 16 px
+smaller for the new-size delay). About 110 variants measured.
+
+| family | warm ms | main-thread CPU (share) | verdict |
+| --- | --- | --- | --- |
+| flow (raft-small / large, sea-raft-s, gmflow, memflow, memfof, flowseek-t, neuflow-v2, recover-mn, flowformer, megaflow) | 35 to 5836 | 3 to 19 ms (1 to 12 %) | graph building; `waft-a1` 53-58 ms (15-17 %) is `cspnext.run` / `mlx_vit.__call__`, blocking evals |
+| stereo (22 nets) | 12 to 1200 | 1.6 to 45 ms (3 to 28 %) | the 20-28 % ones (`fast-acvnet`, `aanet`, `rt-monster-plusplus`, `hitnet`) are 3 to 10 ms of graph building / `mx.eval` waits |
+| segmentation (13) | 12 to 1214 | 1 to 21 ms (1 to 19 %) | graph building; segformer / bisenet new size +13 / +18 ms, see below |
+| restoration (12 SR / deblur nets, 128x192) | 12 to 551 | 2 to 93 ms (4 to 19 %) | `swin_sr` `run` (hat-s 93 ms, drct 48) is kernel encoding, not host work; at 768x1024 `np.clip` of the x4 output is 25 ms of 596 (4 %) |
+| promptable (sam-vit-b, sam2.1 small / base+, edgetam, sam-hq-vit-b, mobile-sam, clipseg) | 27 to 370 | 2.5 to 16 ms (4 to 22 %) | `embed` / `predict` evals; MobileSAM as round three |
+| classification (17), retrieval (megaloc, boq), edges (6) | 3 to 74 | 1.1 to 6 ms | floor of 1.5-2 ms (`antialias_host`, `np.array`); share only high because warm is 3-5 ms |
+
+Not run: `big-lama` (needs a mask), `gfpgan` / `codeformer` (512 px minimum, face inputs), `psmnet` (241 px minimum),
+`efficientvit-sam` (float32 only, no float16 run), `insid3` (reference-image API), `seedvr2`, the features family.
+
+Found and fixed (host-only, bit-identical): the new-size delay of the models that call `shared.mlx_aa._aa_matrix`. It
+ran one Python iteration per output row (`arange`, filter, two `w.sum()`), 2.5 to 6.8 ms per axis, 5-7 ms of an 18 ms
+first call at a new size for `bisenet-face-parsing` (the profile: `_aa_matrix` 5 ms, 2048 `sum` calls). Now the rows
+of equal window length (two or three groups per call) are one 2-D block, the same elementwise weights and the same
+last-axis sums; 3856 cases `np.array_equal` against the old function (230 size pairs, align_corners, scales, bilinear and
+bicubic), 0.2 to 2.1 ms per axis, bisenet new size 18.7 -> 14.6 ms, warm and MLX peak unchanged. The copies in
+`sam2/mlx_video.py` and `sam3/net/mlx_tracker.py` (`aa_matrix`, bilinear only, per-size once) were left alone: a second
+family would have to import the shared function and list it in `uses`, for a one-time 2-3 ms.
+
+No first-call or new-size delay above 15 ms remains in these families beyond the Metal pipeline warm-up (30 to 90 ms of
+CPU on the very first call, repeating in no later call); the 1-6 s first calls (`s2m2-s`, `raft-stereo`, `megaflow`) are
+cold weight reads, not host work (`megaflow` 5.8 s warm is GPU).
+
