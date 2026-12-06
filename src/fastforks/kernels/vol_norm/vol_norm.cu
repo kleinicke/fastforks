@@ -419,3 +419,72 @@ extern "C" __global__ void vol_rotary_padded66_h(const __half2* __restrict__ x, 
             : __float2half2_rn(0.f);
     }
 }
+
+// ViT pre-norm block step on the float32 residual stream: x += gamma * branch (fp16 branch / gamma, one fp32 fma as
+// PyTorch's addcmul_), then y = layer_norm(x) * w + b stored fp16 (fp32 statistics, two passes over registers).
+// x: [rows, C] fp32, C % 4 == 0, C <= 4 * 32 * 16 (`per_lane`); one warp per row; branch may be null (norm only).
+// y may alias branch: each thread stores y only at the vectors it has already read from branch.
+extern "C" __global__ void vol_residual_ln_h(float4* __restrict__ x, const uint2* branch,
+        const uint2* __restrict__ gamma, const uint2* __restrict__ weight, const uint2* __restrict__ bias,
+        uint2* y, int channels, int64_t rows, float eps) {
+    constexpr int lanes = 32, per_lane = 16;
+    const int lane = threadIdx.x % lanes;
+    const int64_t row = int64_t(blockIdx.x) * (blockDim.x / lanes) + threadIdx.x / lanes;
+    if (row >= rows)
+        return;
+    const int vectors = channels / 4;
+    float4* xr = x + row * vectors;
+    float4 v[per_lane];
+    float sum = 0.f;
+#pragma unroll
+    for (int k = 0; k < per_lane; ++k) {
+        const int i = lane + k * lanes;
+        if (i < vectors) {
+            v[k] = xr[i];
+            if (branch) {
+                const uint2 bu = branch[row * vectors + i], gu = gamma[i];
+                const float2 b0 = __half22float2(*reinterpret_cast<const __half2*>(&bu.x));
+                const float2 b1 = __half22float2(*reinterpret_cast<const __half2*>(&bu.y));
+                const float2 g0 = __half22float2(*reinterpret_cast<const __half2*>(&gu.x));
+                const float2 g1 = __half22float2(*reinterpret_cast<const __half2*>(&gu.y));
+                v[k].x = __fmaf_rn(g0.x, b0.x, v[k].x);
+                v[k].y = __fmaf_rn(g0.y, b0.y, v[k].y);
+                v[k].z = __fmaf_rn(g1.x, b1.x, v[k].z);
+                v[k].w = __fmaf_rn(g1.y, b1.y, v[k].w);
+                xr[i] = v[k];
+            }
+            sum += (v[k].x + v[k].y) + (v[k].z + v[k].w);
+        }
+    }
+#pragma unroll
+    for (int o = lanes / 2; o; o /= 2) sum += __shfl_xor_sync(0xffffffffu, sum, o);
+    const float mean = sum / channels;
+    float sq = 0.f;
+#pragma unroll
+    for (int k = 0; k < per_lane; ++k) {
+        if (lane + k * lanes < vectors) {
+            const float a = v[k].x - mean, b = v[k].y - mean, c = v[k].z - mean, d = v[k].w - mean;
+            sq += (a * a + b * b) + (c * c + d * d);
+        }
+    }
+#pragma unroll
+    for (int o = lanes / 2; o; o /= 2) sq += __shfl_xor_sync(0xffffffffu, sq, o);
+    const float rstd = rsqrtf(sq / channels + eps);
+#pragma unroll
+    for (int k = 0; k < per_lane; ++k) {
+        const int i = lane + k * lanes;
+        if (i < vectors) {
+            const uint2 wu = weight[i], bu = bias[i];
+            const float2 w0 = __half22float2(*reinterpret_cast<const __half2*>(&wu.x));
+            const float2 w1 = __half22float2(*reinterpret_cast<const __half2*>(&wu.y));
+            const float2 c0 = __half22float2(*reinterpret_cast<const __half2*>(&bu.x));
+            const float2 c1 = __half22float2(*reinterpret_cast<const __half2*>(&bu.y));
+            const __half2 h0 = __floats2half2_rn((v[k].x - mean) * rstd * w0.x + c0.x, (v[k].y - mean) * rstd * w0.y + c0.y);
+            const __half2 h1 = __floats2half2_rn((v[k].z - mean) * rstd * w1.x + c1.x, (v[k].w - mean) * rstd * w1.y + c1.y);
+            uint2 out;
+            out.x = *reinterpret_cast<const unsigned*>(&h0);
+            out.y = *reinterpret_cast<const unsigned*>(&h1);
+            y[row * vectors + i] = out;
+        }
+    }
+}

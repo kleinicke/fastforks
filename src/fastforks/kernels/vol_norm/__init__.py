@@ -34,6 +34,7 @@ SIGNATURES = {
     "vol_accum_h": "pppiiiillli",
     "vol_resize_labels_h": "pppiiiiiiiiiilllfff",
     "vol_rotary_padded66_h": "ppppiilll",
+    "vol_residual_ln_h": "ppppppilf",
 }
 _ROWS = 256  # threads per stats block
 _GAUSSIAN_BLOCKS = 512  # fixed: bound the number of block minima
@@ -44,6 +45,7 @@ _ROTARY_PADDED = 72
 _ROTARY_WARPS = 8
 _WARP_SIZE = 32
 _CUDA_GRID_YZ_MAX = 65535
+_LN_MAX = 2048  # 4 floats x 32 lanes x 16 vectors per lane (vol_residual_ln_h)
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 
 
@@ -78,6 +80,42 @@ def rotary_padded66(x: torch.Tensor, sin: torch.Tensor, cos: torch.Tensor) -> to
         block = (_ROTARY_WARPS * _WARP_SIZE, 1, 1)
         load(x.device).launch("vol_rotary_padded66_h", grid, block, x, sin, cos, out, tokens, heads, *pair_strides)
     return out
+
+
+def residual_layer_norm_(
+    x: torch.Tensor, branch: torch.Tensor | None, gamma: torch.Tensor | None, norm: torch.nn.LayerNorm
+) -> torch.Tensor:
+    """`x.addcmul_(gamma, branch)` on the FP32 residual rows, then `layer_norm(x)` as FP16, in one pass.
+
+    The FP16 result is written over `branch` when one is given (no extra activation), else into a new tensor.
+
+    `x`: contiguous CUDA FP32 `[..., C]`, `C % 4 == 0`, `C <= _LN_MAX`; `branch`: FP16 like `x` or None (norm only);
+    `gamma` and the norm's affine parameters: FP16 `[C]`.
+    """
+    c = x.shape[-1] if x.ndim else 0
+    halves = [t for t in (branch, gamma, norm.weight, norm.bias) if t is not None]
+    if (
+        x.dtype != torch.float32
+        or not x.is_cuda
+        or not x.is_contiguous()
+        or c % 4
+        or not 0 < c <= _LN_MAX
+        or (branch is None) != (gamma is None)
+        or norm.weight is None
+        or norm.bias is None
+        or (branch is not None and branch.shape != x.shape)
+        or any(t.dtype != torch.float16 or t.device != x.device or not t.is_contiguous() for t in halves)
+        or any(t.shape != (c,) for t in halves if t is not branch)
+    ):
+        msg = "residual_layer_norm_ needs a contiguous CUDA FP32 [..., C % 4 == 0] residual and FP16 branch / affines"
+        raise ValueError(msg)
+    y = torch.empty(x.shape, dtype=torch.float16, device=x.device) if branch is None else branch
+    rows = x.numel() // c
+    if rows:
+        grid = ((rows + _ROTARY_WARPS - 1) // _ROTARY_WARPS, 1, 1)
+        args = (x, 0 if branch is None else branch, 0 if gamma is None else gamma, norm.weight, norm.bias, y)
+        load(x.device).launch("vol_residual_ln_h", grid, (_ROTARY_WARPS * _WARP_SIZE, 1, 1), *args, c, rows, norm.eps)
+    return y
 
 
 def normalize_ct_(

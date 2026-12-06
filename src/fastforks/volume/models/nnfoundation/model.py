@@ -193,9 +193,13 @@ class _Block(nn.Module):
         self.norm2 = nn.LayerNorm(dim)
         self.mlp = _Mlp(dim, hidden)
         self.gamma_2 = nn.Parameter(torch.ones(dim))
+        self.fused_norm = False
 
     def forward(self, x: torch.Tensor, sin: torch.Tensor, cos: torch.Tensor, *, owned: bool = False) -> torch.Tensor:
         """`x`: the float32 residual stream (as under autocast); the branches run in the weights' dtype."""
+        if owned and self.fused_norm:  # kernels: the attention residual add and norm2 in one pass
+            a = self.attn(vol_norm.residual_layer_norm_(x, None, None, self.norm1), sin, cos)
+            return x.addcmul_(self.gamma_2, self.mlp(vol_norm.residual_layer_norm_(x, a, self.gamma_1, self.norm2)))
         if owned:
             x.addcmul_(self.gamma_1, self.attn(_ln(self.norm1, x), sin, cos))
             return x.addcmul_(self.gamma_2, self.mlp(_ln(self.norm2, x)))
@@ -249,6 +253,7 @@ class Primus(nn.Module):
         sin, cos = to_float32(cast("torch.Tensor", self.rope_sin)), to_float32(cast("torch.Tensor", self.rope_cos))
         if self.inplace_residual and x.dtype == torch.float16 and _eager_cuda(t):
             # The position addition creates the private residual; each branch returns a separate projection.
+            t = t.contiguous()
             for blk in self.eva.blocks:
                 t = blk(t, sin, cos, owned=True)
         else:
@@ -332,6 +337,8 @@ class Portable(EncoderRunner):
                     module.fused_rotary = True
                 elif isinstance(module, _Mlp) and self.half and self.ctx.device.type == "cuda":
                     module.pack_swiglu(vit_gemm.load(self.ctx.device))
+                elif isinstance(module, _Block) and self.half and self.ctx.device.type == "cuda":
+                    module.fused_norm = True
             fuse_blocks(net, half=self.half)
         if self.ctx.params.stream:
             if isinstance(net, Encoder):
