@@ -831,3 +831,23 @@ size) is the larger cost; FlexGlue's `async_eval` wait is the ConvNeXt on the GP
 `cotracker` / `alltracker` at 512x512 beyond alltracker-tiny (the same blocked-thread shape), `mediapipe-hand-landmarker`
 with a hand in the frame (no hand golden image; the crop is covered by the random-crop comparison).
 
+### Round five: the small items round three and four left (2026-12-06)
+
+Each item is checked against the old code in the same process (`np.array_equal` on every output, the golden input plus
+random / flipped images), warm best of 15, MLX peak from `mx.get_peak_memory()` after a reset.
+
+| item | before -> after warm ms | MLX peak | bit-identity | verdict |
+| --- | --- | --- | --- | --- |
+| `lightglue.mlx._blur_matrix` cached by `(n, f)` (`resize_long`, 2000x1500 -> 1024) | 10.0 -> 6.3 | 64-89 -> 91 MB (the cache keeps about 25 MB resident; the peak of one call is the same within noise) | equal to the uncached resize on 4 sizes | done |
+| RPN stable `argsort` (Mask R-CNN fp16 / fp32; Faster R-CNN fp16 / fp32) | 153.4 -> 140.9 / 178.4 -> 160.0; 150.5 -> 137.1 / 175.9 -> 157.8 | 406 / 811 and 401 / 800 MB unchanged | boxes, scores, labels, masks equal on 5 images; `top_k_stable` equal to the stable argsort on 3000 random arrays (ties, signed zeros, NaN, inf) | done |
+| RT-DETR family top-k (`dfine-n-coco` fp16 / fp32) | 11.1 -> 9.3 / 13.1 -> 11.8 | 63 / 113 MB unchanged | outputs equal on 5 images | done |
+| RF-DETR top-k (`rf-detr-n-coco` fp16 / fp32; LW-DETR shares the change, not timed) | 17.9 -> 15.9 / 19.3 -> 18.2 | 101 / 164 MB unchanged | outputs equal on 5 images | done |
+| PP-OCR `crop_quads` (`ppocrv5-mobile`, `ppocrv5-server`) | 36.2 -> 33.0, 110.0 -> 107.2 (the crops alone 6.4 -> 3.2) | 123 / 250 MB unchanged | crops equal as bytes, golden page + 300 random pages (and chunk 1000); detections and texts equal | done |
+
+The top-k is `detection._nms_host.top_k_stable`: `np.partition` for the k-th largest value, then a stable sort of only
+the candidates at or above it, so equal scores keep the ascending-index order of the full stable sort (a NaN in the
+input falls back to the full sort). The device-side `mx.argsort` of the RT-DETR / RF-DETR two-stage selection
+(`_rtdetr_mlx._select`, `rfdetr/mlx_net.py`) is a GPU sort and untouched. `crop_quads` packs each pixel into one
+uint32 when the image is not much larger than the crops' taps (otherwise the old per-tap gather, batched over all crops),
+and the 16 taps are one gather plus an int32 `einsum`: the sums are exact integers, so the order does not matter.
+
