@@ -507,12 +507,27 @@ def test_concept_decode_key_is_image_size_and_promptable_only() -> None:
 
 
 def test_kernels_profiles_pin_the_card_kernel_libraries() -> None:
-    """Each measured kernels-mode profile names exactly the card's CUDA kernel libraries.
+    """Each measured kernels-mode profile names exactly the card's CUDA kernel libraries, at their shipped build ids.
 
-    A card that gains or drops a library loads another kernel set, which no longer matches the pinned tuple, and the
-    model silently loses its CUDA graphs (segformer, parseq, vitmatte, inspyrenet-fast, mobile-sam on 2026-12-06).
+    A card that gains or drops a library, or a rebuilt library, loads another kernel set, which no longer matches the
+    pinned tuple, and the model silently loses its CUDA graphs (igev rebuild 2026-12-04; segformer, parseq, vitmatte,
+    inspyrenet-fast, mobile-sam 2026-12-06).
     """
+    import tomllib  # noqa: PLC0415
+    from pathlib import Path  # noqa: PLC0415
+
+    from fastforks import kernels  # noqa: PLC0415
     from fastforks._core import registry  # noqa: PLC0415
+
+    def build_id(name: str) -> str:
+        with (Path(kernels.__file__).parent / name / "manifest.toml").open("rb") as f:
+            return tomllib.load(f)["build_id"]
+
+    pinned = {t for profiles in linux_graph_defaults.APPROVED.values() for p in profiles for t in p[-2]}
+    rebuilt = sorted(
+        t for t in pinned if ":" in t and t.split(":")[0] != f"{t.split('@')[0]}@{build_id(t.split('@')[0])}"
+    )
+    assert not rebuilt, rebuilt
 
     libs = {mid: set(card.kernel_libs) for task in registry.TASKS for mid, (card, _) in registry.cards(task).items()}
     stale = [
