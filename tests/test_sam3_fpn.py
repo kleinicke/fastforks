@@ -1,10 +1,13 @@
 """SAM 3 mask pyramid kernels match the fp16 stages used by the image detector."""
 
+import copy
+from functools import partial
+
 import pytest
 import torch
 import torch.nn.functional as F
 
-from fastforks.kernels import sam3_fpn
+from fastforks.kernels import cudnn_hacc, sam3_fpn
 from fastforks.promptable_segmentation.models.sam3 import model as sam3_model
 from fastforks.promptable_segmentation.models.sam3.fast import pixel_decode
 from fastforks.promptable_segmentation.models.sam3.net.sam3 import PixelDecoder
@@ -52,10 +55,19 @@ def test_two_stage_decoder_matches_upstream() -> None:
         torch.randn(2, 256, h, w, device="cuda", dtype=torch.float16).contiguous(memory_format=torch.channels_last)
         for h, w in ((20, 36), (10, 18), (5, 9))
     ]
+    for conv in model.conv_layers:  # `Kernels`' layout
+        conv.weight.data = conv.weight.data.contiguous(memory_format=torch.channels_last)
     with torch.inference_mode():
-        expected = model(feats)
         got = pixel_decode(model, feats)
+        reference = copy.deepcopy(model).float()([f.float() for f in feats])
+        for conv in model.conv_layers:  # upstream's stages on the same fp16-accumulating convolutions: bit-equal
+            conv.forward = partial(
+                cudnn_hacc.conv_half_acc, w=conv.weight, b=conv.bias, padding=(1, 1), stride=(1, 1), fuse_bias=True
+            )
+        expected = model(feats)
     torch.testing.assert_close(got, expected, rtol=0, atol=0)
+    # fp16 accumulation: 0.033 here (cuDNN float32-accumulating: 0.0096); the sam3 golden is unchanged
+    assert (got.float() - reference).abs().max() < 0.05
 
 
 @pytest.mark.parametrize(

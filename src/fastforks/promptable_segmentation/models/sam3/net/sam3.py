@@ -617,8 +617,13 @@ class DetrDecoder(nn.Module):
         self.box_rpb_embed_y = DecoderMLP((2, DIM, DETR_HEADS))
 
     def rpb(self, ref: torch.Tensor, h: int, w: int) -> torch.Tensor:
-        """Box relative-position bias `[B, heads, 1 + Q, h * w]` (zero row for the presence token; log mode)."""
+        """Box relative-position bias `[B, heads, 1 + Q, h * w]` (zero row for the presence token; log mode).
+
+        In the image cross-attention's dtype: the float32 sums are rounded on store, as its `bias.to(dt)` would, without
+        a float32 bias and its copy (float16 at 1024: 50 -> 17 MB a layer, -0.6 ms a call).
+        """
         b, q, _ = ref.shape
+        dt = self.layers[0].vision_cross_attn.q_proj.weight.dtype
         xyxy = cxcywh_to_xyxy(ref)
         ch = torch.arange(0, h, device=ref.device, dtype=ref.dtype) / h
         cw = torch.arange(0, w, device=ref.device, dtype=ref.dtype) / w
@@ -631,7 +636,7 @@ class DetrDecoder(nn.Module):
 
         ey = self.box_rpb_embed_y(log(dy)).permute(0, 3, 1, 2)  # [B, heads, Q, h]
         ex = self.box_rpb_embed_x(log(dx)).permute(0, 3, 1, 2)
-        m = torch.zeros(b, ey.shape[1], 1 + q, h * w, device=ref.device, dtype=ref.dtype)  # dense: SDPA's fused kernels
+        m = torch.zeros(b, ey.shape[1], 1 + q, h * w, device=ref.device, dtype=dt)  # dense: SDPA's fused kernels
         torch.add(ey[..., None], ex[..., None, :], out=m[:, :, 1:].unflatten(-1, (h, w)))
         return m
 
