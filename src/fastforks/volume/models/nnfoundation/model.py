@@ -27,7 +27,7 @@ from fastforks._core.half import fp16_accumulate
 from fastforks._core.mlx_cast import to_float32, to_run_dtype
 from fastforks._core.runner import Forward
 from fastforks._core.tracing import in_onnx_export
-from fastforks.kernels import flash_hacc, vol_norm
+from fastforks.kernels import flash_hacc, vit_gemm, vol_norm
 from fastforks.shared import mlx_wrap
 from fastforks.shared.host_blocks import StreamedModuleList
 from fastforks.volume._nnunet import Encoder, UNet, zscore_stats
@@ -160,9 +160,21 @@ class _Mlp(nn.Module):
         self.fc1_x = nn.Linear(dim, hidden)
         self.norm = nn.LayerNorm(hidden)
         self.fc2 = nn.Linear(hidden, dim)
+        self.swiglu: vit_gemm.VitGemm | None = None
+
+    def pack_swiglu(self, lib: vit_gemm.VitGemm) -> None:
+        """Kernels: one gate / up GEMM whose epilogue writes `silu(gate) * up`; replaces `fc1_g` / `fc1_x`."""
+        for part in ("weight", "bias"):
+            t = torch.cat((getattr(self.fc1_g, part), getattr(self.fc1_x, part))).detach()  # no graph to fc1_*
+            self.register_buffer(f"gate_up_{part}", vit_gemm.swiglu_rows(t), persistent=False)
+        del self.fc1_g, self.fc1_x
+        self.swiglu = lib
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        if x.dtype == torch.float16 and _eager_cuda(x):
+        if self.swiglu is not None:
+            w, bias = cast("torch.Tensor", self.gate_up_weight), cast("torch.Tensor", self.gate_up_bias)
+            gate = self.swiglu.gemm(x, w, bias, swiglu=True)
+        elif x.dtype == torch.float16 and _eager_cuda(x):
             gate = F.silu(self.fc1_g(x), inplace=True)
             gate.mul_(self.fc1_x(x))
         else:
@@ -318,6 +330,8 @@ class Portable(EncoderRunner):
             for module in net.modules():
                 if isinstance(module, _Attention):
                     module.fused_rotary = True
+                elif isinstance(module, _Mlp) and self.half and self.ctx.device.type == "cuda":
+                    module.pack_swiglu(vit_gemm.load(self.ctx.device))
             fuse_blocks(net, half=self.half)
         if self.ctx.params.stream:
             if isinstance(net, Encoder):
@@ -369,7 +383,7 @@ class Portable(EncoderRunner):
 
 
 class Kernels(Portable):
-    """In-place convolution normalization for CNN; fused rotary writes, FP16 GEMMs and flash_hacc attention for ViT."""
+    """In-place convolution normalization for CNN; fused rotary, FP16 GEMMs (SwiGLU epilogue), flash attention (ViT)."""
 
     fused = True
 
