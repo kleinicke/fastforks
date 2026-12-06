@@ -18,6 +18,7 @@ from fastforks._core.half import fp32_accumulate
 from fastforks._core.patch import override
 from fastforks.detection import _rtdetr_runner as base
 from fastforks.detection._convs import DepthwiseConvs
+from fastforks.detection._rtdetr import ConvBn
 from fastforks.kernels import cudnn_hacc, detr_ops
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import GraphCache
@@ -74,7 +75,15 @@ class Kernels(base.Kernels, Portable):
     def __init__(self, ctx: Context) -> None:
         """Use wider accumulation at the Nano checkpoint's sensitive encoder projection."""
         super().__init__(ctx)
+        dw = None
+        if "dw_conv" in ctx.card.kernel_libs_on(ctx.device):  # unrolled depthwise convs, same bits
+            from fastforks.kernels import dw_conv  # noqa: PLC0415 - optional kernel library
+
+            dw = dw_conv
+            dw.load(ctx.device)
         for m in self.net.modules():
+            if dw is not None and isinstance(m, ConvBn) and isinstance(m.cv, DepthwiseConvs):
+                m.cv.dw = dw
             if isinstance(m, DeformableAttention):
                 m.use_kernel(detr_ops)
             if self.fold_lab and isinstance(m, HgConv) and m.lab is not None:

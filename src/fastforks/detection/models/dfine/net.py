@@ -87,10 +87,15 @@ class HgConv(ConvBn):
         super().__init__(cin, cout, k, stride, "relu", groups)
         self.lab = Lab() if lab else None
 
-    def forward(self, x: torch.Tensor, res: torch.Tensor | None = None) -> torch.Tensor:
-        """`lab(relu(conv(x)))`."""
+    def forward(
+        self, x: torch.Tensor, res: torch.Tensor | None = None, out: torch.Tensor | None = None
+    ) -> torch.Tensor:
+        """`lab(relu(conv(x)))`, written into `out` (a channel slice) if given (kernels runner, folded `lab`)."""
+        lab = self.lab
+        if res is None and (lab is None or lab.shift is not None):
+            return self.cv.conv_relu_shift(self.conv, x, None if lab is None else lab.shift, out)
         y = super().forward(x, res)
-        return y if self.lab is None else self.lab(y)
+        return y if lab is None else lab(y)
 
 
 class Light(nn.Module):
@@ -102,9 +107,9 @@ class Light(nn.Module):
         self.conv1 = ConvBn(cin, cout, 1)
         self.conv2 = HgConv(cout, cout, k, groups=cout, lab=lab)
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        """`conv2(conv1(x))`."""
-        return self.conv2(self.conv1(x))
+    def forward(self, x: torch.Tensor, out: torch.Tensor | None = None) -> torch.Tensor:
+        """`conv2(conv1(x))` (into `out` if given)."""
+        return self.conv2(self.conv1(x), out=out)
 
 
 class HgBlock(nn.Module):
@@ -116,6 +121,7 @@ class HgBlock(nn.Module):
         cin = [a.stem[1], *a.out][i] if j == 0 else a.out[i]
         mid, cout, k, lab = a.mid[i], a.out[i], KERNELS[i], a.lab
         self.residual = j > 0
+        self.light = LIGHT[i]
         self.layers = nn.ModuleList(
             Light(cin if n == 0 else mid, mid, k, lab=lab)
             if LIGHT[i]
@@ -128,6 +134,18 @@ class HgBlock(nn.Module):
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """Run the block."""
+        cv = self.aggregation[0].cv
+        if self.light and cv.dw_into:  # the layers write their slices of the concatenation in place
+            n, cin, h, w = x.shape
+            buf = buffer_cl(n, self.aggregation[0].conv.in_channels, h, w, x)
+            cv.copy(buf[:, :cin], x)
+            y, o = x, cin
+            for layer in self.layers:
+                c = layer.conv2.conv.out_channels
+                y = layer(y, buf[:, o : o + c])
+                o += c
+            y = self.aggregation(buf)
+            return y + x if self.residual else y
         outs = [x]
         y = x
         for layer in self.layers:

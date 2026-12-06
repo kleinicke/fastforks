@@ -22,7 +22,7 @@ import torch.nn.functional as F
 
 from fastforks._core.half import cublas_gemms
 from fastforks._optimize import conv_ops
-from fastforks.kernels import affine_silu, cudnn_hacc, fastbb, nf4, ocr_levels, seg_up, sr_norm, vol_norm
+from fastforks.kernels import affine_silu, cudnn_hacc, dw_conv, fastbb, nf4, ocr_levels, seg_up, sr_norm, vol_norm
 from fastforks.ocr import _crop, _runner
 from fastforks.shared import cnn_kernels
 from fastforks.stereo.models.las2 import kernels as las2_kernels
@@ -196,6 +196,37 @@ def test_ocr_depthwise_nhwc(dev, seed):
     conv = FVM_ACT[act](conv) * fa + fc
     torch.testing.assert_close(got.float(), conv, rtol=2e-3, atol=4e-3 * conv.abs().max().item())
     assert ocr_levels.depthwise_nhwc(x[:, :6].contiguous(memory_format=CL), w, b, (pad, pad), act) is None
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_dw_conv(dev, seed):
+    """dw_conv equals fvm_conv's `dwconv` (+ an fp16 `add_` of the shift) bit for bit: every K / stride / vec / tw,
+    act none / relu / silu, odd sizes, channel-slice input and output."""
+    r, g, mag = _rng(seed, "dw_conv"), _gen(seed), MAGS[seed % 3]
+    k, st = r.choice(dw_conv._KS), r.choice(dw_conv._STRIDES)
+    c, act, pad = 2 * r.randint(1, 140), r.choice((0, 1, 3)), r.choice((0, k // 2))
+    n, hgt, wid = r.choice((1, 2)), r.randint(k, 45), r.randint(k, 60)
+    wide = _randn(g, n, c + 6, hgt, wid, mag=mag).to(dev).half().contiguous(memory_format=CL)
+    w = (_randn(g, k, k, c) / k).to(dev).half()
+    b = None if r.random() < 0.3 else _randn(g, c, mag=mag).to(dev).half()
+    shift = r.choice((None, r.uniform(-1, 1)))
+    for x in (wide[:, :c].contiguous(memory_format=CL), wide[:, 6:]):
+        assert dw_conv.supported(x, w, (st, st), (pad, pad))
+        c8 = -(-c // 8) * 8  # fvm_conv needs C % 8 == 0: zero channels added, then dropped
+        xp = F.pad(x, (0, 0, 0, 0, 0, c8 - c)).contiguous(memory_format=CL)
+        bp = None if b is None else F.pad(b, (0, c8 - c))
+        ref = conv_ops.dwconv(xp, F.pad(w, (0, c8 - c)), bp, (st, st), (pad, pad), act)[:, :c]
+        if shift is not None:
+            ref = ref.add_(shift)
+        ld = dw_conv._pixel_ld(x)
+        for vec in (v for v in dw_conv._VECS if c % v == ld % v == x.storage_offset() % v == 0):
+            for tw in dw_conv._TWS:
+                got = dw_conv.dwconv(x, w, b, (st, st), (pad, pad), act, shift, vec=vec, tw=tw)
+                assert torch.equal(got.view(torch.int16), ref.view(torch.int16)), (n, c, hgt, wid, k, st, vec, tw)
+        out = torch.zeros(n, c + 4, *ref.shape[2:], dtype=x.dtype, device=dev).contiguous(memory_format=CL)
+        dw_conv.dwconv(x, w, b, (st, st), (pad, pad), act, shift, out=out[:, 4:])
+        assert torch.equal(out[:, 4:].view(torch.int16), ref.view(torch.int16))
+        assert not out[:, :4].any()
 
 
 @pytest.mark.parametrize("seed", SEEDS)

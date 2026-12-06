@@ -8,6 +8,8 @@ import torch
 import torch.nn.functional as F
 
 if TYPE_CHECKING:
+    from types import ModuleType
+
     from torch import nn
 
     from fastforks.kernels import cudnn_hacc
@@ -49,6 +51,7 @@ class Convs:
     """
 
     slices = False
+    dw_into = False  # depthwise convs write channel slices (`conv_relu_shift`'s `out`) without a copy
 
     def act_conv(self, c: nn.Conv2d, x: torch.Tensor, act: str | None) -> torch.Tensor:
         """`act(c(x))`, `act` as `ConvBn`'s."""
@@ -80,6 +83,18 @@ class Convs:
     def conv_silu(self, c: nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
         """`silu(c(x))`."""
         return F.silu(self.conv(c, x))
+
+    def conv_relu_shift(
+        self, c: nn.Conv2d, x: torch.Tensor, shift: float | None, out: torch.Tensor | None = None
+    ) -> torch.Tensor:
+        """`relu(c(x)) + shift` (a separate fp16 add; None: no add), written into `out` if given."""
+        y = self.conv_relu(c, x)
+        if shift is not None:
+            y = y.add_(shift)
+        if out is None:
+            return y
+        self.copy(out, y)
+        return out
 
     def conv_add(self, c: nn.Conv2d, x: torch.Tensor, res: torch.Tensor) -> torch.Tensor:
         """`c(x) + res`."""
@@ -229,6 +244,7 @@ class DepthwiseConvs(FusedConvs):
     """
 
     dense_fvm = False
+    dw: ModuleType | None = None  # the `dw_conv` library where the card lists it (set by the runner): same bits, faster
     dense_fvm_no_relu = True  # dense convs without ReLU (plain, SiLU, + residual) through fvm_conv: one launch each
 
     @property
@@ -253,8 +269,13 @@ class DepthwiseConvs(FusedConvs):
         y = self._dense(c, x, res, 0)
         return super().conv_add(c, x, res) if y is None else y
 
-    def _dw(self, c: nn.Conv2d, x: torch.Tensor, act: int) -> torch.Tensor | None:
-        """`act(c(x))` through the kernel (`act`: `conv_ops` code), or None if `c` is not such a depthwise conv."""
+    def _dw(
+        self, c: nn.Conv2d, x: torch.Tensor, act: int, shift: float | None = None, out: torch.Tensor | None = None
+    ) -> torch.Tensor | None:
+        """`act(c(x)) [+ shift]` through a kernel (`act`: `conv_ops` code), or None if `c` is no such depthwise conv.
+
+        `shift` and `out` only with `dw`.
+        """
         from fastforks._optimize.conv_ops import (  # noqa: PLC0415 - lazy: only on the kernels path
             dwconv,
         )
@@ -265,7 +286,23 @@ class DepthwiseConvs(FusedConvs):
         if w is None:  # the weight as the kernel reads it: [R, S, C]
             w = c.weight.detach()[:, 0].permute(1, 2, 0).contiguous()
             c.register_buffer("w_rsc", w, persistent=False)
+        if self.dw is not None and self.dw.supported(x, w, c.stride, _padding(c)):
+            return self.dw.dwconv(x, w, c.bias, c.stride, _padding(c), act, shift, out)
+        if shift is not None or out is not None:
+            return None
         return dwconv(x, w, c.bias, c.stride, _padding(c), act)
+
+    @property
+    def dw_into(self) -> bool:
+        """Whether the depthwise convs run on `dw_conv` (which writes channel slices and adds the shift)."""
+        return self.dw is not None
+
+    def conv_relu_shift(
+        self, c: nn.Conv2d, x: torch.Tensor, shift: float | None, out: torch.Tensor | None = None
+    ) -> torch.Tensor:
+        """`relu(c(x)) + shift` (a separate fp16 add; None: no add), written into `out` if given; one call on `dw`."""
+        y = self._dw(c, x, 1, shift, out) if self.dw is not None else None
+        return super().conv_relu_shift(c, x, shift, out) if y is None else y
 
     def conv(self, c: nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
         """`c(x)`."""

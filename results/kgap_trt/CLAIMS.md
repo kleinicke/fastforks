@@ -136,3 +136,5 @@ DONE opus-kgap2 rtdetr encoders concat-free 2026-12-06 (LOG 180; dfine/deim/rtde
 CLAIM opus-kgap2 dfine-n / deim-n: 21-channel ELAN branches zero-padded to 24 (kernels) 2026-12-06
 DONE opus-kgap2 dfine-n / deim-n channel padding 2026-12-06 (LOG 181; -6 %)
 DONE opus-kgap2 uint8 input one-launch float conversion 2026-12-06 (LOG 182; -0.7 %, bit-equal)
+CLAIM opus-kgap2 dfine-n / deim-n HGNetv2 backbone (cat, Lab, dwconv) 2026-12-06
+DONE opus-kgap2 dfine-n / deim-n HGNetv2 backbone dw_conv 2026-12-06 (LOG 183; -4 to -6 % gated off, bit-equal; card enable needs graph re-approval)

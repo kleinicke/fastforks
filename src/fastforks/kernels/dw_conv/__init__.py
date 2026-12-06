@@ -1,0 +1,117 @@
+"""Depthwise convolution over channels-last fp16 with the taps unrolled: same bits as `conv_ops.dwconv` (fvm_conv).
+
+fvm_conv's `dwconv_tw` loops the taps at run time and is latency bound on small maps (D-FINE-N's 5 x 5 convs on 40 x 40
+and 20 x 20: ~9.5 us each). Here every R x S tap is unrolled (R = S in 3, 5, 7; stride 1 or 2), so the loads of all
+taps are in flight together, and a thread covers 2, 4 or 8 channels (more threads on small maps). `out` writes into a
+channel slice of a wider channels-last tensor; `shift` adds a scalar after the activation as a separate fp16 add would.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import torch
+
+from fastforks._core.kernels import cubin_library
+
+_KS, _STRIDES, _VECS, _TWS = (3, 5, 7), (1, 2), (2, 4, 8), (1, 2)
+SIGNATURES = {
+    f"dw_k{k}_s{s}_v{v}_t{t}": "ppppiiiiiiiiiiifi" for k in _KS for s in _STRIDES for v in _VECS for t in _TWS
+}
+load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
+
+
+def _pixel_ld(t: torch.Tensor) -> int:
+    """Pixel stride of a channels-last `[N, C, H, W]` view with evenly spaced pixels (e.g. a channel slice), else 0.
+
+    Size-1 dims may carry any stride (PyTorch keeps NCHW strides on 1x1 maps) and are skipped (`conv_ops._pixel_ld`).
+    """
+    n, c, h, w = t.shape
+    s0, s1, s2, s3 = t.stride()
+    ld = s3 if w > 1 else s2 if h > 1 else s0 if n > 1 else -(-c // 8) * 8
+    ok = ld >= c and (c == 1 or s1 == 1) and (h == 1 or s2 == w * ld) and (n == 1 or s0 == h * w * ld)
+    return ld if ok else 0
+
+
+def supported(x: torch.Tensor, weight: torch.Tensor, stride: tuple[int, int], padding: tuple[int, int]) -> bool:
+    """Whether `dwconv` takes this depthwise conv (`weight` `[R, S, C]`)."""
+    r, s, c = weight.shape
+    return (
+        x.is_cuda
+        and x.dtype == torch.float16
+        and x.ndim == 4  # noqa: PLR2004
+        and x.shape[1] == c
+        and c % 2 == 0
+        and x.data_ptr() % 4 == 0
+        and (ld := _pixel_ld(x)) > 0
+        and ld % 2 == 0
+        and r == s
+        and r in _KS
+        and stride[0] == stride[1]
+        and stride[0] in _STRIDES
+        and padding[0] == padding[1]
+        and weight.is_contiguous()
+        and weight.dtype == x.dtype
+    )
+
+
+def dwconv(  # noqa: PLR0913, PLR0917 - a convolution's arguments
+    x: torch.Tensor,
+    weight: torch.Tensor,
+    bias: torch.Tensor | None,
+    stride: tuple[int, int],
+    padding: tuple[int, int],
+    act: int = 0,
+    shift: float | None = None,
+    out: torch.Tensor | None = None,
+    vec: int | None = None,
+    tw: int | None = None,
+) -> torch.Tensor:
+    """`act(conv(x)) [+ shift]` for a `supported` depthwise conv: channels-last fp16 `[N, C, P, Q]` (or `out`)."""
+    r, _, c = weight.shape
+    n, _, h, w = x.shape
+    st, pad = stride[0], padding[0]
+    p, q = (h + 2 * pad - r) // st + 1, (w + 2 * pad - r) // st + 1
+    if out is None:
+        out = torch.empty((n, c, p, q), dtype=x.dtype, device=x.device, memory_format=torch.channels_last)
+    ldx, ldy = _pixel_ld(x), _pixel_ld(out)
+    if not (ldx and ldy and out.shape == (n, c, p, q) and out.dtype == x.dtype):
+        msg = f"dw_conv: x and out ({(n, c, p, q)}) must be channels-last fp16 (channel slices allowed)"
+        raise ValueError(msg)
+    ptrs = (x.data_ptr() // 2, out.data_ptr() // 2, c, ldx, ldy)  # in fp16 elements
+    fits = [v for v in _VECS if all(a % v == 0 for a in ptrs)]
+    if vec is None:  # RTX 5060 Ti (36 SMs), D-FINE's maps (results/kgap_trt/dfine_bb): ~8k threads, else narrower
+        elems = n * p * q * c
+        vec = max(fits, default=0)
+        while vec > 2 and elems // vec < 8192:  # noqa: PLR2004
+            vec //= 2
+        tw = tw or (2 if vec == 8 and elems // 16 >= 12288 else 1)  # noqa: PLR2004 - 2 columns once that keeps ~12k
+    if vec not in fits or x.data_ptr() % 2 or out.data_ptr() % 2:
+        msg = "dw_conv: x / out pointers, channels and pixel strides must be multiples of 2 fp16 elements"
+        raise ValueError(msg)
+    tw = tw or 1
+    threads = n * p * (-(-q // tw)) * (c // vec)
+    if threads:
+        load(x.device).launch(
+            f"dw_k{r}_s{st}_v{vec}_t{tw}",
+            (-(-threads // 128), 1, 1),
+            (128, 1, 1),
+            x,
+            weight,
+            bias,
+            out,
+            n,
+            h,
+            w,
+            c // vec,
+            p,
+            q,
+            pad,
+            pad,
+            ldx,
+            ldy,
+            act,
+            0.0 if shift is None else shift,
+            int(shift is not None),
+        )
+    return out
