@@ -11,7 +11,7 @@ import numpy as np
 
 from fastforks._core import arrays
 from fastforks._core.errors import InputError
-from fastforks._core.image import to_rgb_pair
+from fastforks._core.image import interleaved, to_rgb_pair
 from fastforks._core.lazy import lazy
 from fastforks._core.outputs import short_repr
 from fastforks.stereo.calibrated import StereoResult, plain_result, views_to_numpy
@@ -191,7 +191,7 @@ def _without_torch(net: StereoModel, match: MatchingModel) -> bool:
 def _call(model: object, first: Any, second: Any, **options: Any) -> Any:  # noqa: ANN401 - either model, tensors or arrays
     """`model(first, second)` of two `[3, H, W]` images with results in their container (NumPy takes `HWC`)."""
     if isinstance(first, np.ndarray):
-        first, second = (np.ascontiguousarray(np.moveaxis(x, 0, -1)) for x in (first, second))
+        first, second = interleaved(first), interleaved(second)
         return model(first, second, outputs="numpy", **options)  # ty: ignore[call-non-callable]
     return model(first, second, outputs="torch", **options)  # ty: ignore[call-non-callable]
 
