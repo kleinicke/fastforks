@@ -9,7 +9,10 @@ licence_notes = [
   "The image backbone runs on fastforks' DINOv3 module with the weights of this checkpoint.",
 ]
 limitations = [
-  "No mask prompt and no camera intrinsics input: the focal length is sqrt(H^2 + W^2) pixels and the principal point the image centre.",
+  "No mask prompt.",
+  "Without `intrinsics=` the camera has a focal length of sqrt(H^2 + W^2) pixels and the principal point in the image centre (Meta's default).",
+  "With `intrinsics=`, the crop condition and the body's depth use fx, the rays fx and fy, the projection the whole matrix; the network was trained on square pixels.",
+  "With `intrinsics=` the left-hand pass on the mirrored image uses the mirrored camera; Meta's code reuses the unmirrored one (the same for a centred camera).",
   "The network predicts no confidence: keypoint_scores and scores are 1.",
   "Compared with Meta's code on a Mac (float32, one person with the hands in view): keypoints within 0.02 px on MPS and MLX; float16 mean 0.06 px, max 0.3 px.",
   "Hands outside the image are unstable in the network itself: moving the person box by half a pixel moves their keypoints by tens of pixels, and float16 differs from float32 by as much.",

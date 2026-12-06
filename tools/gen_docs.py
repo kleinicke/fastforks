@@ -1728,7 +1728,12 @@ TASK_IO = {
         "Input: one RGB image. Output: the text lines in reading order: a quad `[N, 4, 2]` per line, its text and a "
         "confidence `[N]` (text detector + recogniser; recognisers alone read the whole image as one line)."
     ),
-    "pose": "Input: one RGB image and a box per person. Output: keypoints with confidence scores for every person.",
+    "pose": (
+        "Input: one RGB image and a box per person. Output: keypoints with confidence scores for every person. "
+        "The body mesh models `sam-3d-body-dinov3-h` and `gem-x-body` place people in a camera: "
+        "`model(image, boxes=..., intrinsics=K)` (K `[3, 3]` in pixels of the input, or `[B, 3, 3]` one per image); "
+        "without `intrinsics=` they assume a default camera (see their cards)."
+    ),
     "volume": (
         "Input: a CT volume `[D, H, W]` in Hounsfield units and its voxel spacing in mm (`volume.read_nifti` reads "
         "both from a NIfTI file). Output: a class index per voxel `[D, H, W]` on the input grid (0 = background). "

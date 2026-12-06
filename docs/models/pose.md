@@ -4,7 +4,7 @@
 
 54 pose models. Each section says what the model is, whether it may be used commercially and how fast it is; licences and checks are under Details.
 
-Input: one RGB image and a box per person. Output: keypoints with confidence scores for every person.
+Input: one RGB image and a box per person. Output: keypoints with confidence scores for every person. The body mesh models `sam-3d-body-dinov3-h` and `gem-x-body` place people in a camera: `model(image, boxes=..., intrinsics=K)` (K `[3, 3]` in pixels of the input, or `[B, 3, 3]` one per image); without `intrinsics=` they assume a default camera (see their cards).
 
 Measured on RTX 5060 Ti, torch 2.14.1+cu130; `fastforks bench MODEL --size HxW` measures yours. The summary uses one input, 1080x1920: kernels time with its speed-up over the faster original run, and kernels peak reserved memory with its ratio to the smaller original one. Where measured (one variant per family), a variant's table also lists portable under `torch.compile` and the fp16 TensorRT engine of portable ([export](../export.md); memory: the engine's device memory + torch's peak). – = not measured; no kernels = the family has no kernels backend (reason under its table). Reserved memory is the allocator's cache: kernels (CUDA graphs, cuDNN workspaces) can reserve a few percent to some tens of percent more than portable at the same allocated peak.
 
@@ -375,7 +375,7 @@ CPU, float32: max |diff| <= 0.004 vs the original. GPU, portable float32 and ker
 ### Limitations
 
 - Body Pose only (one image at a time): GEM-X's video motion model and its separate hand model are not ported.
-- No camera intrinsics input: the focal length is the image's longer side in pixels and the principal point the image centre.
+- Without `intrinsics=` the focal length is the image's longer side in pixels and the principal point the image centre (upstream's default). With `intrinsics=`, the crop condition and the body's depth use fx, the projection the whole matrix; the network was trained on square pixels.
 - The network predicts no confidence: keypoint_scores and scores are 1.
 - The finger joints come from the body crop; expect them to be rough on small hands.
 - The first load fits the body model's joint regressors on the CPU (a few seconds).
@@ -875,7 +875,10 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, portable float32 and ker
 
 ### Limitations
 
-- No mask prompt and no camera intrinsics input: the focal length is sqrt(H^2 + W^2) pixels and the principal point the image centre.
+- No mask prompt.
+- Without `intrinsics=` the camera has a focal length of sqrt(H^2 + W^2) pixels and the principal point in the image centre (Meta's default).
+- With `intrinsics=`, the crop condition and the body's depth use fx, the rays fx and fy, the projection the whole matrix; the network was trained on square pixels.
+- With `intrinsics=` the left-hand pass on the mirrored image uses the mirrored camera; Meta's code reuses the unmirrored one (the same for a centred camera).
 - The network predicts no confidence: keypoint_scores and scores are 1.
 - Compared with Meta's code on a Mac (float32, one person with the hands in view): keypoints within 0.02 px on MPS and MLX; float16 mean 0.06 px, max 0.3 px.
 - Hands outside the image are unstable in the network itself: moving the person box by half a pixel moves their keypoints by tens of pixels, and float16 differs from float32 by as much.
