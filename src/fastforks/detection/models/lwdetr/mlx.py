@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from fastforks.detection._nms_host import top_k_stable
 from fastforks.detection._runner import Runner
 
 from .params import Params, class_map
@@ -99,7 +100,7 @@ class MlxPortable(Runner):
         for lg, bx in zip(logits, boxes, strict=True):
             classes = lg.shape[-1]
             prob = (1 / (1 + np.exp(-lg.reshape(-1)))).astype(np.float32)
-            order = np.argsort(-prob, kind="stable")[: min(p.num_select, prob.size)]
+            order = top_k_stable(prob, p.num_select)
             query, labels, scores = order // classes, self.ids[order % classes], prob[order]
             c = bx[query]
             xyxy = np.concatenate([c[:, :2] - c[:, 2:] / 2, c[:, :2] + c[:, 2:] / 2], 1) * scale

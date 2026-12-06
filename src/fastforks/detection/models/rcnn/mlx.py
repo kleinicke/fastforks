@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from fastforks.detection._nms_host import batched_nms
+from fastforks.detection._nms_host import batched_nms, top_k_stable
 from fastforks.detection._runner import Runner
 
 from .params import (
@@ -189,7 +189,7 @@ class MlxPortable(Runner):
         p: Params = self.ctx.params
         boxes, scores, lvls = [], [], []
         for i, (obj, dl, hw) in enumerate(maps):
-            idx = np.argsort(-obj, kind="stable")[: min(p.pre_nms_topk, obj.size)]
+            idx = top_k_stable(obj, p.pre_nms_topk)
             anchors = grid_anchors(self.cells[i], hw, 2 ** (i + 2))
             boxes.append(apply_deltas(dl[idx], anchors[idx], RPN_WEIGHTS))
             scores.append(obj[idx])

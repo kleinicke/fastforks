@@ -9,6 +9,7 @@ assignment are the only host reads.
 
 from __future__ import annotations
 
+import functools
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -208,6 +209,13 @@ class MlxLightGlue:
         return np.stack([inds[0][valid], inds[1][m0[valid]]], axis=-1), best[valid]
 
 
+@functools.lru_cache(maxsize=4)
+def _blur_matrix_mx(n: int, f: float, *, transpose: bool) -> mx.array:
+    """`_blur_matrix` as an MLX array (cached by size and factor: the Python build loop is slow at 2000x1500)."""
+    m = _blur_matrix(n, f)
+    return mx.array(m.T if transpose else m)
+
+
 def _blur_matrix(n: int, f: float) -> np.ndarray:
     """Kornia's antialiasing Gaussian (reflect borders) along one axis of `n` samples, as an `[n, n]` matrix."""
     sigma = max((f - 1.0) / 2.0, 0.001)
@@ -237,7 +245,7 @@ def resize_long(image: mx.array, long_side: int) -> mx.array:
     size = (long_side, int(long_side * ratio)) if ratio < 1.0 else (int(long_side / ratio), long_side)
     factors = (h / size[0], w / size[1])
     if max(factors) > 1:
-        image = mx.matmul(image, mx.array(_blur_matrix(w, factors[1]).T))
-        image = mx.matmul(mx.array(_blur_matrix(h, factors[0])), image)
+        image = mx.matmul(image, _blur_matrix_mx(w, factors[1], transpose=True))
+        image = mx.matmul(_blur_matrix_mx(h, factors[0], transpose=False), image)
     x = bilinear_nhwc(image.transpose(0, 2, 3, 1), size, (h / size[0], w / size[1]), align=False)
     return x.transpose(0, 3, 1, 2)

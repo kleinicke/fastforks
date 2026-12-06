@@ -141,22 +141,46 @@ def _coords(mat: list[float], h: int, w: int) -> tuple[np.ndarray, np.ndarray, n
     return pix[0], pix[1], alpha
 
 
+PACK = 4  # channels per packed pixel (bytes of a uint32)
+TAPS = 16  # bicubic taps per output pixel
+CHUNK = 1 << 16  # output pixels per block of gathered taps
+
+
 def crop_quads(image: np.ndarray, src: np.ndarray, sizes: list[tuple[int, int]]) -> list[np.ndarray]:
     """`_crop.crop_quads` for a `[3, H, W]` uint8 NumPy image: `[3, h, w]` uint8 crops."""
     hgt, wid = image.shape[-2:]
-    flat = image.reshape(image.shape[0], -1)
+    chans = image.shape[0]
     table = _crop._cubic_table().T.astype(np.int32)  # noqa: SLF001 - the shared OpenCV weight table
-    out = []
-    for mat, (h, w) in zip(_crop.perspectives(src, sizes), sizes, strict=True):
-        sx, sy, alpha = _coords(mat, h, w)
-        tab = table[:, alpha]
-        acc = np.zeros((image.shape[0], sx.shape[0]), np.int32)
-        cols = [np.clip(sx + (k2 - 1), 0, wid - 1) for k2 in range(4)]  # BORDER_REPLICATE
+    pixels = sum(h * w for h, w in sizes)
+    packed = None
+    if chans <= PACK and hgt * wid <= TAPS * pixels:  # one pixel per uint32: a tap gathers every channel at once
+        packed = np.zeros((hgt, wid, PACK), np.uint8)
+        packed[..., :chans] = image.transpose(1, 2, 0)
+        packed = packed.reshape(-1).view(np.uint32)
+    flat = image.reshape(chans, -1)
+    coords = [_coords(mat, h, w) for mat, (h, w) in zip(_crop.perspectives(src, sizes), sizes, strict=True)]
+    sx, sy, alpha = (np.concatenate(c) for c in zip(*coords, strict=True))  # every crop's pixels in one pass
+    tab = table[:, alpha]
+    if packed is not None:
+        acc = np.empty((chans, sx.shape[0]), np.int32)
+        for lo in range(0, sx.shape[0], CHUNK):  # bounds the [16, n, 4] int32 tap block
+            part = slice(lo, lo + CHUNK)
+            cols = np.stack([np.clip(sx[part] + (k - 1), 0, wid - 1) for k in range(4)])  # BORDER_REPLICATE
+            rows = np.stack([np.clip(sy[part] + (k - 1), 0, hgt - 1) * wid for k in range(4)])
+            taps = packed[(rows[:, None] + cols[None]).reshape(TAPS, -1)].view(np.uint8).reshape(TAPS, -1, PACK)
+            acc[:, part] = np.einsum("kn,knc->cn", tab[:, part], taps.astype(np.int32))[:chans]
+    else:
+        cols = [np.clip(sx + (k2 - 1), 0, wid - 1) for k2 in range(4)]
+        acc = np.zeros((chans, sx.shape[0]), np.int32)
         for k1 in range(4):
             rows = np.clip(sy + (k1 - 1), 0, hgt - 1) * wid
             for k2 in range(4):
                 acc += flat[:, rows + cols[k2]].astype(np.int32) * tab[k1 * 4 + k2]
-        out.append(np.clip((acc + _crop.SCALE // 2) >> 15, 0, 255).astype(np.uint8).reshape(-1, h, w))
+    pix = np.clip((acc + _crop.SCALE // 2) >> 15, 0, 255).astype(np.uint8)
+    out, at = [], 0
+    for h, w in sizes:
+        out.append(pix[:, at : at + h * w].reshape(-1, h, w))
+        at += h * w
     return out
 
 

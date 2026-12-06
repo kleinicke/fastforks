@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from fastforks.detection._nms_host import top_k_stable
 from fastforks.detection._runner import Runner
 
 if TYPE_CHECKING:
@@ -104,7 +105,7 @@ class MlxPortable(Runner):
         h, w = images.shape[-2:]
         logits, boxes = self.mlx.run(prepare(images, p.size))  # float32 `[B, Q, classes]`, `[B, Q, 4]`
         flat = logits.reshape(logits.shape[0], -1)
-        idx = np.argsort(-flat, axis=1, kind="stable")[:, : p.num_queries]  # top-k, best first (sigmoid is monotonic)
+        idx = np.stack([top_k_stable(row, p.num_queries) for row in flat])  # top-k, best first (sigmoid is monotonic)
         top = np.take_along_axis(flat, idx, axis=1)
         scores = np.float32(1) / (np.float32(1) + np.exp(-top, dtype=np.float32))
         labels, query = idx % p.num_classes, idx // p.num_classes
