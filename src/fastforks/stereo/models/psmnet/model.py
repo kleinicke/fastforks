@@ -113,7 +113,9 @@ def forward(net: PSMNet, left: torch.Tensor, right: torch.Tensor, *, fused: bool
     cost0 = net.dres0(volume)
     del volume
     if fused:
-        return upsample_softmax_regress(_forward_kernels(net, cost0), net.maxdisp, left.shape[2], left.shape[3])
+        return upsample_softmax_regress(
+            _forward_kernels(net, cost0), net.maxdisp, left.shape[2], left.shape[3], fused=True
+        )
     cost0 = fence(net.dres1(cost0) + cost0)  # fastforks (MPS): the freed volume is reusable only once the GPU is done
     out1, pre1, post1 = net.dres2(cost0, None, None)
     out1 = out1 + cost0

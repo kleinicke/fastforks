@@ -231,7 +231,7 @@ def forward(net: GwcNet | PSMNet, left: torch.Tensor, right: torch.Tensor, *, fu
                 cost = hourglass(cost)
         logits = agg.classif3(cost)
         del cost
-        pred = upsample_softmax_regress(logits, full, h, w)
+        pred = upsample_softmax_regress(logits, full, h, w, fused=fused)
         del logits, full
     return pred
 

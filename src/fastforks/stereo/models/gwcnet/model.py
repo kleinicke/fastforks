@@ -95,7 +95,7 @@ def forward(net: GwcNet, left: torch.Tensor, right: torch.Tensor, *, fused: bool
             cost0 = hourglass(cost0)
     logits = net.classif3(cost0)
     del cost0
-    return upsample_softmax_regress(logits, net.maxdisp, left.shape[2], left.shape[3])
+    return upsample_softmax_regress(logits, net.maxdisp, left.shape[2], left.shape[3], fused=fused)
 
 
 class Portable(Runner):
