@@ -247,6 +247,23 @@ Metal conv implementation, not the port; they stay MPS-routed (`apple_mlx.json` 
     0.5 s (alone 154 MB footprint against 41 MB without it), other imports 0.12 s, load 0.1-0.2 s, first call 0.05-0.15 s
     over warm with the kernels cached. Torch stays: `volume._nnunet`, `volume._mlx` and the TotalSegmentator model
     module are written on it, so removing it is a port of the volume glue, not a contained change.
+- Memory over long varying-size runs (2026-12-06, M1 Pro, MLX 0.32.4, one process per ref, 200 calls (raft-small 750)
+  cycling 12-15 sizes of 96x128..432x576, random uint8 input; RSS / active / cache / peak MB at call 25 -> 200):
+  no leak, no code change.
+  - rtdetrv2-s-coco 410 -> 409 / 40.1 -> 40.1 / 128.2 -> 129.4 / 160 -> 161 (cache limit 128 MB);
+    depth-anything-v2-s 350 -> 353 / 48.4 -> 48.8 / 130 -> 131 / 485;
+    segformer-b0-ade20k 295 -> 299 / 6.8 / 128 -> 130 / 51 -> 56;
+    xfeat 324 -> 327 / 2.7 / 128 / 181 -> 228 (one new size at call 150, none after);
+    span-x4 411 -> 405 / 4.4 / 513 / 125 -> 136 (limit 512);
+    igev-stereo-sceneflow 369 -> 322 / 24.3 / 505 -> 516 / 546 (limit 512);
+    tapnext (4 frames) 666 -> 620 / 381 / 262 -> 262 / 1684 (limit 256).
+  - Active memory is flat for all seven (at most +0.4 MB over 175 calls: depth-anything-v2-s). Cache memory stays at
+    or under the model's `cache_mb` limit. Only `raft-small` creeps: RSS 365 -> 399 (call 200) -> 411 (call 750),
+    cache 301 -> 343 of its 1024 MB limit, active 2.2 flat, peak 54: decelerating allocator growth inside the limit
+    (by 750 calls +0.03 MB per call), not a held array; not changed.
+  - Python caches after the runs: all shape-keyed ones are `lru_cache` with a bound (`pil_taps` 16, `antialias_weights`
+    64, span `_steps` 4); sizes seen: `pil_taps` 16, `antialias_weights` 22 (tapnext). `mx.compile` retraces per
+    shape are held by MLX itself (not counted; RSS stayed flat for the compiled refs). Not run: other families, CUDA.
 - New-input-size sweep (2026-12-05, M1 Pro 16 GB; first call at a new size minus a warm call at it, kernel libraries
   cached). Surveys of about 100-200 refs (one variant per family, weights up to 2.6 GB); most extras are 50 ms or less.
   Fixed: antialiased bicubic in NumPy (`antialias_host`) and `grounding-dino` host tables (CHANGELOG). What is left:
@@ -626,3 +643,40 @@ components) 4.9 s in Python loops. Now: skip empty rows, one `flatnonzero` of th
   23500 -> 22980-23100; dat-light-x4 4213 -> 3148 / 6350-6540 -> 6070-6130. Tried and not enough: scheduling depth
   constants alone (MAP_DEPTH 0, BAND_DEPTH 1) no change; DAT mixer/FFN split only no change; DAT spatial split only
   3856 MiB at +1.9 % warm. The DAT floor now is about 2.9 GB of persistent maps.
+
+## Batch of 4 against 4 serial calls (2026-12-06)
+
+Survey, nothing edited: is `model(batch of 4)` ever slower per image than 4 serial B=1 calls, or heavier than about
+4x in peak memory? M1 Pro, `device="mlx"`, float16 (xfeat: float32, the only dtype), one fresh process per ref, a
+`[4, 3, H, W]` tensor of the shifted synthetic bench image against four `[1, 3, H, W]` calls, best of 3 after 2
+warm-ups, `mx.get_peak_memory()` per call (the largest over the timed calls). Batched/serial is the time ratio (below
+1 is a gain from batching); memory is batched peak over serial peak (4.0 would be linear).
+
+| Ref (task) | Size | 4 serial (ms) | Batch 4 (ms) | Time ratio | Peak B=1 / B=4 (MiB) | Memory ratio |
+| --- | --- | --- | --- | --- | --- | --- |
+| depth-anything-v2-s (depth) | 266x350 | 234.3 | 209.3 | 0.89 | 482 / 1094 | 2.27 |
+| moge-2-vits-normal (depth) | 252x336 | 1017.5 | 989.6 | 0.97 | 1887 / 2789 | 1.48 |
+| dfine-n-coco (detection) | 480x640 | 43.6 | 11.8 | 0.27 | 61 / 60 | 0.99 |
+| rf-detr-n-coco (detection) | 384x384 | 70.2 | 18.0 | 0.26 | 96 / 96 | 1.00 |
+| resnet50.tv2_in1k (classification) | 224x224 | 25.8 | 15.8 | 0.61 | 76 / 156 | 2.05 |
+| convnext_tiny.fb_in1k (classification) | 224x224 | 26.7 | 17.1 | 0.64 | 74 / 131 | 1.77 |
+| dinov2-vits14 (features) | 224x224 | 26.5 | 18.0 | 0.68 | 56 / 88 | 1.56 |
+| segformer-b0-ade20k (segmentation) | 480x640 | 53.5 | 55.1 | 1.03 | 51 / 175 | 3.43 |
+| nafnet-gopro (restoration) | 256x256 | 183.9 | 182.2 | 0.99 | 344 / 344 | 1.00 |
+| restormer-deblur (restoration) | 256x256 | 587.3 | 587.3 | 1.00 | 373 / 373 | 1.00 |
+| rtmpose-t (pose) | 256x192 | 10.3 | 4.0 | 0.38 | 26 / 26 | 1.00 |
+| vitpose-plus-small (pose) | 256x192 | 31.6 | 7.5 | 0.24 | 57 / 55 | 0.97 |
+| yunet-n (face detection) | 480x640 | 11.4 | 2.9 | 0.25 | 33 / 33 | 1.00 |
+| raft-small (flow, pair) | 256x320 | 136.9 | 135.5 | 0.99 | 19 / 19 | 1.00 |
+| sea-raft-s (flow, pair) | 256x320 | 156.1 | 155.9 | 1.00 | 100 / 100 | 1.00 |
+
+- No ref is more than 10 % slower per image batched (worst: segformer-b0, +3 %, noise level) and no peak is above
+  4x B=1 (worst: segformer-b0 at 3.4x, a 175 MiB peak). Nothing to fix; nothing edited.
+- Time ratio 1.00 with the memory ratio 1.00 (NAFNet, Restormer, RAFT-small, SEA-RAFT-S) means the batch runs as one
+  image at a time (peak is one image's); that costs nothing against serial calls, a batched kernel would only be a
+  gain, not a fix.
+- The 0.25 to 0.27 ratios of the detectors and pose models are not an effect of batching alone: their time depends on
+  the number of detections (host-side decoding), and the single-image bench frame differs from the shifted copies. A
+  random `[4, 3, 480, 640]` D-FINE-n call measured 34 ms batched against 12.4 ms for one image (8.5 against 12.4 ms
+  per image).
+- Not measured: xfeat and the LightGlue matchers (the matcher takes image pairs, no float16), models above 640x480.
