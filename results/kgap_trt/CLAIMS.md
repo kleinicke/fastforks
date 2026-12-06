@@ -172,3 +172,6 @@ CLAIM opus-kgap2 flowseek-t kernels: dwconv7 + LayerNorm for 768 channels (raft_
 DONE opus-kgap2 flowseek-t kernels: dwconv7 + LayerNorm for 768 channels, landed in dw_conv (dw7_ln_c768, gated), not raft_flow (LOG 200) 2026-12-07
 CLAIM opus-kgap2 hrnet small-channel 3x3 residual convs (halo-tile direct conv, N=32 MMA tiles, gated new binary) 2026-12-07
 DONE opus-kgap2 hrnet small-channel 3x3 convs: halo_conv (gated, C = K = 32 / 48, bits of conv_fused / gconv2), -8..-14 % (LOG 201) 2026-12-07
+CLAIM opus-kgap2 halo_conv scan of the fx-optimized families (LOG 202) 2026-12-07
+DONE opus-kgap2 halo_conv scan: 1-4 nodes per family, at most -1.4 % and mixed (rtmw-m +1.7 %), no gate outside HRNet (LOG 202) 2026-12-07
+CLAIM opus-kgap2 waft-stereo resconv residual adds + batch-2 encoder convs (LOG 203) 2026-12-07
