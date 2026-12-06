@@ -11,6 +11,8 @@ from typing import TYPE_CHECKING
 import numpy as np
 import torch
 
+from fastforks.kernels import soma_fit
+
 from . import host
 from .soma_fit import _PLANE, _STEEP, Fitter, Identity, rigid
 from .soma_rig import CM, inverse
@@ -19,6 +21,7 @@ if TYPE_CHECKING:
     from .soma_rig import Rig
 
 _TAB = host._TAB  # noqa: SLF001 - the same fixed-point grid as the NumPy crop
+FAST_FIT = False  # kernels mode: the joint rotations on `soma_fit` (unpublished binary: off until it is published)
 
 
 def prepare(image: torch.Tensor, squares: np.ndarray, device: torch.device) -> torch.Tensor:
@@ -47,7 +50,7 @@ def prepare(image: torch.Tensor, squares: np.ndarray, device: torch.device) -> t
 
 def _best_rotation(target: torch.Tensor, origin: torch.Tensor, count: torch.Tensor) -> torch.Tensor:
     """`soma_fit.best_rotation` for `[M, N, 3]` float64 pairs, of which a row's first `count` `[M]` are real."""
-    # a batched [3, N] @ [N, 3] float64 GEMM runs one thread block per row (N is thousands): a parallel reduction is faster
+    # a batched [3, N] @ [N, 3] float64 GEMM runs one block per row (N is thousands): a parallel reduction is faster
     h = (target[:, :, :, None] * origin[:, :, None, :]).sum(1)
     if target.shape[1] > 1:
         normals = [torch.linalg.cross(v[:, 0], v[:, 1]) for v in (target, origin)]
@@ -93,6 +96,7 @@ class GpuFitter(Fitter):
         """Move the rig's constant arrays to `device` and pad the joints' vertex and child lists."""
         super().__init__(rig)
         self.device = device
+        self.fast = False  # the `soma_fit` kernels (set by the kernels runner)
 
         def put(a: np.ndarray, dtype: torch.dtype = torch.float32) -> torch.Tensor:
             return torch.as_tensor(np.ascontiguousarray(a), dtype=dtype, device=device)
@@ -131,17 +135,21 @@ class GpuFitter(Fitter):
         """The inner joints' rotations `[B, M, 3, 3]` (float64) that fit meshes `[B, V, 3]` and joint positions."""
         batch, count = len(mesh), len(self.inner)
         centre = position[:, self.inner_t]  # [B, M, 3]
-        target = (mesh[:, self.near_idx] - centre[:, :, None]).double() * self.near_mask[None, :, :, None]
         origin = self.shape_near - self.bind_near[:, None] * self.near_mask[..., None]
-        first = _best_rotation(
-            target.reshape(batch * count, -1, 3),
-            origin.expand(batch, -1, -1, -1).reshape(batch * count, -1, 3),
-            self.near_count.expand(batch, -1).reshape(-1),
-        ).reshape(batch, count, 3, 3)
+        first = soma_fit.first(mesh, centre, self.near_idx, origin, self.near_count) if self.fast else None
+        if first is None:
+            target = (mesh[:, self.near_idx] - centre[:, :, None]).double() * self.near_mask[None, :, :, None]
+            first = _best_rotation(
+                target.reshape(batch * count, -1, 3),
+                origin.expand(batch, -1, -1, -1).reshape(batch * count, -1, 3),
+                self.near_count.expand(batch, -1).reshape(-1),
+            ).reshape(batch, count, 3, 3)
         goal = (position[:, self.kids] - centre[:, :, None]).double() * self.kid_mask[None, :, :, None]
         start = torch.einsum("mkc,bmdc->bmkd", self.offset, first)
         start, goal = (v.reshape(batch * count, *v.shape[2:]) for v in (start, goal))
-        second = _best_rotation(goal, start, self.kid_count.expand(batch, -1).reshape(-1))
+        second = soma_fit.rotation(goal, start, self.kid_count) if self.fast else None
+        if second is None:
+            second = _best_rotation(goal, start, self.kid_count.expand(batch, -1).reshape(-1))
         one = _between(start[:, 0], goal[:, 0])
         second = torch.where(self.single.expand(batch, -1).reshape(-1)[:, None, None], one, second)
         return second.reshape(batch, count, 3, 3) @ first @ self.bind_rot

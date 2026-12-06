@@ -166,6 +166,12 @@ class Portable(MeshRunner):
 class Kernels(Portable):
     """The backbone on DINOv3's `Kernels` (fastbb flash attention, fused fp16-accumulate GEMMs, RoPE, CUDA graphs)."""
 
+    def __init__(self, ctx: Context) -> None:
+        """`Portable`, with the SOMA fit's rotations on the `soma_fit` kernels when `cuda.FAST_FIT` is on."""
+        super().__init__(ctx)
+        if isinstance(self.body.fit, cuda.GpuFitter):
+            self.body.fit.fast = cuda.FAST_FIT
+
     def _kernels(self, ctx: Context) -> Context:
         """The context itself: `BodyPose` swaps in DINOv3's parameters."""
         return ctx
