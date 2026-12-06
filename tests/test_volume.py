@@ -94,6 +94,26 @@ def test_cuda_decoder_transpose_bands_match_full_map(stride: tuple[int, int, int
     torch.testing.assert_close(actual, want, atol=0, rtol=0)
 
 
+@pytest.mark.gpu
+@pytest.mark.parametrize("stride", [(2, 2, 2), (1, 2, 2)])
+def test_cuda_tap_upsample_matches_transposed_conv(monkeypatch: pytest.MonkeyPatch, stride: tuple) -> None:
+    """The 1x1-conv tap scatter equals the transposed convolution (with and without bias), also into a channel slice."""
+    monkeypatch.setattr(_nnunet, "_TAPS_UP_ELEMENTS", 0)
+    kwargs = {"device": "cuda", "dtype": torch.float16, "memory_format": torch.channels_last_3d}
+    up = torch.nn.ConvTranspose3d(24, 16, stride, stride, bias=stride[0] == 2).eval().to(**kwargs)
+    gen = torch.Generator("cuda").manual_seed(5)
+    x = torch.randn(2, 24, 5, 6, 7, device="cuda", dtype=torch.float16, generator=gen)
+    x = x.contiguous(memory_format=torch.channels_last_3d)
+    with torch.inference_mode():
+        want = up(x)
+        out = torch.zeros(2, 40, *want.shape[2:], device="cuda", dtype=torch.float16)
+        out = out.contiguous(memory_format=torch.channels_last_3d)
+        torch.testing.assert_close(_nnunet._upsample(up, x), want, atol=2e-3, rtol=1e-3)
+        _nnunet._upsample(up, x, out[:, :16])
+    torch.testing.assert_close(out[:, :16], want, atol=2e-3, rtol=1e-3)
+    assert not out[:, 16:].any()
+
+
 def test_encoder_example_inputs_are_3d_volumes() -> None:
     """The export input has the encoder's channels and all three spatial dimensions."""
     from types import SimpleNamespace  # noqa: PLC0415

@@ -40,6 +40,7 @@ _MAX_RESAMPLED_VOXELS = 10**9  # 4 GB as float32: above it a wrong spacing is fa
 _DECODER_TILE_BYTES = 144 << 20  # FP16 concatenated input to the first decoder convolution
 _LARGE_DECODER_TILE_BYTES = 320 << 20  # fixed: larger bands amortize transposition at two-window resolution
 _BAND_TRANSPOSE_BYTES = 2 * _LARGE_DECODER_TILE_BYTES  # whole upsampled map size that benefits from banding
+_TAPS_UP_ELEMENTS = 1 << 21  # fixed: below it the cuDNN transpose is as fast or faster (8^3 x 320: 0.072 vs 0.082 ms)
 _HEAD_TILE_BYTES = 128 << 20  # FP16 output budget per segmentation projection
 # fixed: `_ConvNormAct.forward_` convolves depth slabs of about this size, for maps of at least four slabs (224^3, 32
 # channels: 20 slices; nnFoundation-CNN at 200^3: 2 % slower, peak 2325 -> 2092 MiB)
@@ -346,7 +347,7 @@ class _Decoder(nn.Module):
                 if skip.numel() * skip.element_size() >= _BAND_TRANSPOSE_BYTES:
                     x = _decode_into_skip(stage, x, skip, depth, up=cast("nn.ConvTranspose3d", up))
                 else:
-                    x = _decode_into_skip(stage, up(x), skip, depth)
+                    x = _decode_into_skip(stage, _upsample(up, x), skip, depth)
                 del skip
             else:
                 x = stage(_cat_consuming(up, x, pending.pop()))
@@ -398,7 +399,7 @@ def _decode_into_skip(
             stride = up.stride[0]
             start_plane, stop_plane = lo // stride, (hi + stride - 1) // stride
             offset = start_plane * stride
-            upsampled = up(source[:, :, start_plane:stop_plane])[:, :, lo - offset : hi - offset]
+            upsampled = _upsample(up, source[:, :, start_plane:stop_plane])[:, :, lo - offset : hi - offset]
         joined = torch.cat((upsampled, skip[:, :, lo:hi]), dim=1).contiguous(memory_format=torch.channels_last_3d)
         del upsampled
         if start > 0 and stop < depth:
@@ -433,7 +434,55 @@ def _cat_consuming(up: nn.Module, x: torch.Tensor, skip: torch.Tensor) -> torch.
     out = torch.empty((skip.shape[0], 2 * c, *skip.shape[2:]), dtype=skip.dtype, device=skip.device, memory_format=fmt)
     out[:, c:].copy_(skip)
     del skip
-    out[:, :c].copy_(up(x))  # the transposed conv makes the skip's channel count
+    _upsample(up, x, out[:, :c])  # the transposed conv makes the skip's channel count
+    return out
+
+
+def _upsample(up: nn.ConvTranspose3d, x: torch.Tensor, out: torch.Tensor | None = None) -> torch.Tensor:
+    """`up(x)`, written into `out` when given.
+
+    Inference on CUDA float16 with kernel = stride (no overlapping taps): a 1x1 convolution to `taps * cout` channels,
+    its bias added while scattering the taps into place. cuDNN runs the transpose as a strided dgrad plus a separate
+    bias pass (64^3 x 64 -> 128^3 x 32 into a concat slice: 2.96 -> 1.35 ms). A GEMM is as fast but allocates the
+    cuBLAS workspace (+32 MiB peak in these cuDNN-only networks).
+    """
+    s = up.stride
+    if (
+        not x.is_cuda
+        or x.dtype != torch.float16
+        or torch.is_grad_enabled()
+        or torch.compiler.is_compiling()
+        or torch.jit.is_tracing()
+        or in_onnx_export()
+        or exporting_for_mlx()
+        or up.kernel_size != s
+        or any(up.padding)
+        or any(up.output_padding)
+        or any(d != 1 for d in up.dilation)
+        or up.groups != 1
+        or x.numel() < _TAPS_UP_ELEMENTS
+    ):
+        y = up(x)
+        return y if out is None else out.copy_(y)
+    n, cin, d, h, w = x.shape
+    cout = up.out_channels
+    # [cin, cout, sd, sh, sw] -> one output channel per (sd, sh, sw, cout)
+    weight = up.weight.permute(2, 3, 4, 1, 0).reshape(-1, cin, 1, 1, 1)
+    taps = F.conv3d(x, weight.contiguous(memory_format=torch.channels_last_3d))
+    taps = taps.permute(0, 2, 3, 4, 1).reshape(n, d, h, w, *s, cout)
+    if out is None:
+        out = torch.empty(
+            (n, cout, d * s[0], h * s[1], w * s[2]),
+            dtype=x.dtype,
+            device=x.device,
+            memory_format=torch.channels_last_3d,
+        )
+    view = out.permute(0, 2, 3, 4, 1).unflatten(1, (d, s[0])).unflatten(3, (h, s[1])).unflatten(5, (w, s[2]))
+    view = view.permute(0, 1, 3, 5, 2, 4, 6, 7)
+    if up.bias is None:
+        view.copy_(taps)
+    else:
+        torch.add(taps, up.bias, out=view)
     return out
 
 
