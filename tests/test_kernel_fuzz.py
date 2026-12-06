@@ -29,7 +29,9 @@ from fastforks.kernels import (
     cudnn_hacc,
     dw_conv,
     fastbb,
+    group_silu,
     nf4,
+    norm_act,
     ocr_levels,
     seg_up,
     sr_norm,
@@ -247,6 +249,32 @@ def _same(a: torch.Tensor, b: torch.Tensor) -> bool:
     """Same dtype, shape, strides and bits (float32 / float16)."""
     i = torch.int32 if a.dtype == torch.float32 else torch.int16
     return a.dtype == b.dtype and a.stride() == b.stride() and torch.equal(a.view(i), b.view(i))
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_norm_act(dev, seed):
+    """norm_act.group_silu equals group_silu.group_silu bit for bit, in and out of place: GroupNorm and one group per
+    channel, batch 1-2, 8-2048 channels, a map over L2, the fallbacks (channels % 8, misaligned) and NCHW (raises)."""
+    r, g, mag = _rng(seed, "norm_act"), _gen(seed), MAGS[seed % 3]
+    cases = [(r.choice((1, 2)), 8 * r.randint(1, 256), r.randint(1, 90), r.randint(1, 90)) for _ in range(6)]
+    cases += [(1, 512, 180, 184), (1, 12, 9, 7)]
+    for n, c, h, w in cases:
+        groups = r.choice([d for d in (1, 2, 8, 32, c // 8, c) if d and c % d == 0])
+        norm = torch.nn.GroupNorm(groups, c).to(dev, torch.float16)
+        norm.weight.data, norm.bias.data = (_randn(g, c).to(dev, torch.float16) for _ in range(2))
+        x = _randn(g, n, c, h, w + 1, mag=mag, offset=0.3).to(dev, torch.float16)
+        views = [x[..., :w].contiguous(memory_format=CL)]
+        with pytest.raises(ValueError, match="channels-last"):  # as group_silu
+            norm_act.group_silu(norm, x[..., :w].contiguous(), inplace=False)
+        flat = torch.empty(n * c * h * w + 1, device=dev, dtype=torch.float16)
+        views.append(flat[1:].view(n, h, w, c).permute(0, 3, 1, 2).copy_(views[0]))  # 2-byte aligned
+        for v in views:
+            ref = group_silu.group_silu(norm, v, inplace=False)
+            assert _same(norm_act.group_silu(norm, v, inplace=False), ref), (n, c, h, w, groups, v.stride())
+            y, ref = v.clone(memory_format=CL), v.clone(memory_format=CL)  # the clones are aligned
+            group_silu.group_silu(norm, ref, inplace=True)
+            assert norm_act.group_silu(norm, y, inplace=True) is y
+            assert _same(y, ref), ("inplace", n, c, h, w, groups, v.stride())
 
 
 @pytest.mark.parametrize("seed", SEEDS)

@@ -23,7 +23,7 @@ from torch import nn
 
 from fastforks._core.patch import is_base, override
 from fastforks._optimize.conv_ops import conv_fused
-from fastforks.kernels import fvm_conv, sr_ops
+from fastforks.kernels import fvm_conv, norm_act, sr_ops
 from fastforks.kernels.group_silu import group_silu, group_stats
 from fastforks.shared import cnn_kernels
 from fastforks.shared.cnn_kernels import CL, conv_ep, epilogue
@@ -50,8 +50,9 @@ def _fvm_forward(self: nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
 def _resblock_forward(self: ResBlock, x_in: torch.Tensor) -> torch.Tensor:
     """GroupNorm -> SiLU -> conv -> GroupNorm -> SiLU -> conv, + skip (1 x 1 conv or identity), the sum in the epilogue."""
     skip = x_in if self.in_channels == self.out_channels else _conv(self.conv_out, x_in)
-    x = _conv(self.conv1, group_silu(self.norm1, x_in, inplace=False))
-    return _conv(self.conv2, group_silu(self.norm2, x, inplace=True), skip.contiguous(memory_format=CL))
+    gsilu = norm_act.group_silu if self._fast_norm else group_silu
+    x = _conv(self.conv1, gsilu(self.norm1, x_in, inplace=False))
+    return _conv(self.conv2, gsilu(self.norm2, x, inplace=True), skip.contiguous(memory_format=CL))
 
 
 def _downsample_forward(self: Downsample, x: torch.Tensor) -> torch.Tensor:
@@ -74,14 +75,15 @@ def _groupnorm_forward(self: nn.GroupNorm, x: torch.Tensor) -> torch.Tensor:
     return epilogue(x, s.contiguous(), (self.bias.float() - mean * s).contiguous())
 
 
-def prepare_kernels(net: CodeFormer, device: torch.device) -> None:
-    """Switch `net` (fp32, eval, on `device`) to the kernels path in place.
+def prepare_kernels(net: CodeFormer, device: torch.device, *, fast_norm: bool = False) -> None:
+    """Switch `net` (fp32, eval, on `device`) to the kernels path in place (`fast_norm`: norm_act's GroupNorm + SiLU).
 
     Raises:
         KernelUnavailableError: A kernel library is unusable on `device`.
     """
     for m in net.modules():
         if isinstance(m, ResBlock):
+            m._fast_norm = fast_norm
             override(m, _resblock_forward)
         elif isinstance(m, Downsample):
             override(m, _downsample_forward)
@@ -94,6 +96,8 @@ def prepare_kernels(net: CodeFormer, device: torch.device) -> None:
     cnn_kernels.prepare_generic(net, device)
     fvm_conv.load(device)
     sr_ops.load(device)
+    if fast_norm:
+        norm_act.load(device)
     for m in net.modules():
         if (
             is_base(m, nn.Conv2d)

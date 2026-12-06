@@ -24,7 +24,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from fastforks._core.patch import is_base, override
-from fastforks.kernels import dpt_fused, stereo_warp
+from fastforks.kernels import dpt_fused, norm_act, stereo_warp
 from fastforks.kernels.group_silu import group_silu
 from fastforks.shared import cnn_kernels
 from fastforks.shared.cnn_kernels import ACT, CL, conv_ep
@@ -37,6 +37,8 @@ from ..net.block import resconv
 from ..net.utils import Padder
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from ..net.dav2 import DAv2Encoder
     from ..net.dpt import ProjFeats, UpsampleFeats
     from ..net.waft import WAFT
@@ -58,7 +60,9 @@ def _unit_norm(x: torch.Tensor, eps: float) -> nn.GroupNorm:
     return norm
 
 
-def _in_act(x: torch.Tensor, eps: float, act: int, *, inplace: bool) -> torch.Tensor:
+def _in_act(
+    x: torch.Tensor, eps: float, act: int, *, inplace: bool, gsilu: Callable[..., torch.Tensor] = group_silu
+) -> torch.Tensor:
     """InstanceNorm2d (no affine) + activation: tile statistics + one SiLU write (out of place unless `inplace`)."""
     if (
         act == ACT["silu"]
@@ -67,7 +71,7 @@ def _in_act(x: torch.Tensor, eps: float, act: int, *, inplace: bool) -> torch.Te
         and x.is_contiguous(memory_format=CL)
         and x.data_ptr() % 16 == 0
     ):
-        return group_silu(_unit_norm(x, eps), x, inplace=inplace)
+        return gsilu(_unit_norm(x, eps), x, inplace=inplace)
     y = x if inplace else x.clone(memory_format=CL)
     for i in range(y.shape[0]):  # the epilogue's scale / shift are per channel, so one launch per sample
         cnn_kernels.instance_norm(y[i : i + 1], eps, act)
@@ -78,8 +82,9 @@ def _resconv_forward(self: nn.Module, x: torch.Tensor) -> torch.Tensor:
     """IN -> SiLU -> conv -> IN -> SiLU -> conv, + skip."""
     n0, _, c0, n1, _, c1 = self.conv
     skip = x if isinstance(self.skip_conv, nn.Identity) else conv_ep(self.skip_conv, x)
-    y = conv_ep(c0, _in_act(x, n0.eps, ACT["silu"], inplace=False))
-    y = _in_act(y, n1.eps, ACT["silu"], inplace=True)
+    gsilu = norm_act.group_silu if self._fast_norm else group_silu
+    y = conv_ep(c0, _in_act(x, n0.eps, ACT["silu"], inplace=False, gsilu=gsilu))
+    y = _in_act(y, n1.eps, ACT["silu"], inplace=True, gsilu=gsilu)
     return conv_ep(c1, y, r=skip.contiguous(memory_format=CL))
 
 
@@ -135,14 +140,16 @@ def _stream_dpt(model: DAv2Encoder, imgs: torch.Tensor) -> tuple[torch.Tensor, t
     return pair[:, 0], pair[:, 1], hidden
 
 
-def prepare_kernels(model: WAFT, device: torch.device) -> None:
-    """Switch `model` (fp32, eval, on `device`) to the kernels path in place.
+def prepare_kernels(model: WAFT, device: torch.device, *, fast_norm: bool = False) -> None:
+    """Switch `model` (fp32, eval, on `device`) to the kernels path in place (`fast_norm`: norm_act's IN + SiLU).
 
     Raises:
         KernelUnavailableError: A kernel library is unusable on `device`.
     """
     model.eval()
     stereo_warp.load(device)
+    if fast_norm:
+        norm_act.load(device)
     _merge_lora(model)
     fused = dpt_fused.load(device)
     use_fast_vit(model.encoder.encoder, fused=fused)  # fp16 DINOv2 with the fastbb flash kernel
@@ -151,6 +158,7 @@ def prepare_kernels(model: WAFT, device: torch.device) -> None:
         if isinstance(m, resconv):
             if not (isinstance(m.conv[1], nn.SiLU) and is_base(m.conv[0], nn.InstanceNorm2d) and not m.conv[0].affine):
                 raise ValueError(_NO_AFFINE)
+            m._fast_norm = fast_norm
             override(m, _resconv_forward)
         elif isinstance(m, Mlp) and isinstance(m.fc1, nn.Conv2d):
             override(m, _mlp_conv_forward)
