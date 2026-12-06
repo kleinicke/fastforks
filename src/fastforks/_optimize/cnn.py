@@ -919,6 +919,57 @@ def to_conv_tc(gm: fx.GraphModule) -> int:
     return n
 
 
+def to_halo3(gm: fx.GraphModule) -> int:
+    """3x3 stride-1 convs with C = K in (32, 48)  ==>  ops.halo3 / halo3_into (halo_conv kernel).
+
+    halo_conv is a gated library: models whose card lists it call this after `optimize`. Same bits: conv_fused nodes
+    keep CUTLASS's order, conv_tc nodes gconv2's (or CUTLASS's where `conv_tc` itself picks it).
+    """
+    g = gm.graph
+    kinds = {
+        ops.conv_fused: (0, False),
+        ops.conv_fused_into: (0, True),
+        ops.conv_tc: (1, False),
+        ops.conv_tc_into: (1, True),
+    }
+    n = 0
+    for node in list(g.nodes):
+        if node.op != "call_function" or node.target not in kinds or node.kwargs:
+            continue
+        tc, into = kinds[node.target]
+        a = node.args
+        if tc:  # x, w, bias, stride, pad, act[, out | cfg]
+            x, wn, bias, stride, pad, act = a[:6]
+            res, extra = None, a[6:]
+        else:  # x, w, bias, res, pad, stride, act[, out | cfg]
+            x, wn, bias, res, pad, stride, act = a[:7]
+            extra = a[7:]
+        if not into and extra and extra[0] != -1:  # a pinned tile config: keep it
+            continue
+        w = attr(gm, wn)
+        if (
+            w is None
+            or w.shape[0] not in {32, 48}
+            or tuple(w.shape) != (w.shape[0], w.shape[0], 3, 3)
+            or w.dtype != torch.float16
+            or not w.is_contiguous(memory_format=torch.channels_last)
+            or tuple(stride) != (1, 1)
+            or tuple(pad) != (1, 1)
+        ):
+            continue
+        with g.inserting_before(node):
+            if into:
+                new = g.call_function(ops.halo3_into, (x, wn, bias, res, act, tc, extra[0]))
+            else:
+                new = g.call_function(ops.halo3, (x, wn, bias, res, act, tc))
+        node.replace_all_uses_with(new)
+        g.erase_node(node)
+        n += 1
+    g.lint()
+    recompile(gm)
+    return n
+
+
 def to_pw(gm: fx.GraphModule) -> int:
     """Narrow 1x1 stride-1 fused convs  ==>  ops.pw / pw_into.
 

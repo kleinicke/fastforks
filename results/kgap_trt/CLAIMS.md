@@ -170,3 +170,5 @@ CLAIM opus-kgap2 flowseek-t kernels: fp16 motion features (no fp32 768-channel c
 DONE opus-kgap2 flowseek-t kernels: fp16 refine-block input buffer (LOG 199) 2026-12-06
 CLAIM opus-kgap2 flowseek-t kernels: dwconv7 + LayerNorm for 768 channels (raft_flow dwconv7_ln_768, gated) 2026-12-06
 DONE opus-kgap2 flowseek-t kernels: dwconv7 + LayerNorm for 768 channels, landed in dw_conv (dw7_ln_c768, gated), not raft_flow (LOG 200) 2026-12-07
+CLAIM opus-kgap2 hrnet small-channel 3x3 residual convs (halo-tile direct conv, N=32 MMA tiles, gated new binary) 2026-12-07
+DONE opus-kgap2 hrnet small-channel 3x3 convs: halo_conv (gated, C = K = 32 / 48, bits of conv_fused / gconv2), -8..-14 % (LOG 201) 2026-12-07

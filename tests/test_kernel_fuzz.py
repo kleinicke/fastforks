@@ -23,13 +23,14 @@ import torch.nn.functional as F
 from fastforks._core.cards import Io
 from fastforks._core.half import cublas_gemms
 from fastforks._core.preprocess import resize_crop, resize_crop_scale_kernel, scale
-from fastforks._optimize import conv_ops
+from fastforks._optimize import conv_ops, ops
 from fastforks.kernels import (
     affine_silu,
     cudnn_hacc,
     dw_conv,
     fastbb,
     group_silu,
+    halo_conv,
     nf4,
     norm_act,
     ocr_levels,
@@ -266,6 +267,35 @@ def test_dw7_layer_norm(dev, seed):
     if hgt > 1 and wid > 1:
         with pytest.raises(ValueError, match="channels-last"):
             dw_conv.dw7_layer_norm(wide[:, :c].contiguous(), w, b, lw, lb, 1e-6)
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_halo_conv(dev, seed):
+    """halo_conv's 3 x 3 convs have the bits of `conv_fused` (order 0, residual, every act) and `gconv2` (order 1):
+    C = K in 32 / 48, odd sizes off the 16 x 24 tile, channel-slice input and output."""
+    r, g, mag = _rng(seed, "halo_conv"), _gen(seed), MAGS[seed % 3]
+    c, n, hgt, wid = r.choice((32, 48)), r.choice((1, 2)), r.randint(1, 37), r.randint(2, 53)
+    wide = _half_cl(_randn(g, n, c + 8, hgt, wid, mag=mag), dev)
+    wt = _half_cl(_randn(g, c, c, 3, 3) / math.sqrt(9 * c), dev)
+    b = _randn(g, c, mag=mag).to(dev).half() if r.random() < 0.8 else None
+    res = _half_cl(_randn(g, n, c, hgt, wid, mag=mag), dev)
+    for x in (wide[:, :c].contiguous(memory_format=CL), wide[:, 8:]):
+        assert halo_conv.supported(x, wt, (1, 1), (1, 1))
+        for act in (r.randrange(7), 1):
+            for rr in (None, res):
+                ref = conv_ops.conv_fused(x, wt, b, rr, [1, 1], [1, 1], act)
+                assert torch.equal(halo_conv.conv3(x, wt, b, rr, act, 0).view(torch.int16), ref.view(torch.int16))
+            a1 = min(act, 4)  # gconv2's acts
+            ref = ops.gconv2(x, wt, b, (1, 1), (1, 1), 1, a1)
+            assert torch.equal(halo_conv.conv3(x, wt, b, None, a1, 1).view(torch.int16), ref.view(torch.int16))
+        out = torch.zeros(n, c + 16, hgt, wid, dtype=x.dtype, device=dev).contiguous(memory_format=CL)
+        halo_conv.conv3(x, wt, b, res, 1, 0, out=out[:, 8 : 8 + c])
+        ref = conv_ops.conv_fused(x, wt, b, res, [1, 1], [1, 1], 1)
+        assert torch.equal(out[:, 8 : 8 + c].view(torch.int16), ref.view(torch.int16))
+        assert not out[:, :8].any()
+        assert not out[:, 8 + c :].any()
+    with pytest.raises(ValueError, match="residual"):
+        halo_conv.conv3(x, wt, b, res, 1, 1)
 
 
 def _same(a: torch.Tensor, b: torch.Tensor) -> bool:

@@ -165,6 +165,30 @@ def conv_tc_into(
     return gconv2(x, w, bias, stride, pad, 1, act, -1, out)
 
 
+def halo3(
+    x: torch.Tensor, w: torch.Tensor, bias: torch.Tensor | None, res: torch.Tensor | None, act: int, tc: int
+) -> torch.Tensor:
+    """3x3 stride-1 conv, C = K in (32, 48), on halo_conv (gated): the bits of `conv_fused`, `tc` 1: of `conv_tc`."""
+    from fastforks.kernels import halo_conv  # noqa: PLC0415 - a gated library: loaded by the models that opt in
+
+    return halo_conv.conv3(x, w, bias, res, act, 1 if tc and not _tc_narrow(x, w, (1, 1)) else 0)
+
+
+def halo3_into(
+    x: torch.Tensor,
+    w: torch.Tensor,
+    bias: torch.Tensor | None,
+    res: torch.Tensor | None,
+    act: int,
+    tc: int,
+    out: torch.Tensor,
+) -> torch.Tensor:
+    """`halo3` written into the channel slice `out`; returns `out`."""
+    from fastforks.kernels import halo_conv  # noqa: PLC0415
+
+    return halo_conv.conv3(x, w, bias, res, act, 1 if tc and not _tc_narrow(x, w, (1, 1)) else 0, out=out)
+
+
 def _tc_narrow(x: torch.Tensor, w: torch.Tensor, stride: Sequence[int]) -> bool:
     """gconv2 on 16-channel N tiles (K % 32 != 0, K > 16) with enough work for the CUTLASS conv to win."""
     k = w.shape[0]
