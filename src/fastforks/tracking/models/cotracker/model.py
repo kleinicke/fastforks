@@ -43,7 +43,7 @@ from torch import nn
 from fastforks._core.checkpoint import check_fits
 from fastforks._core.half import fp16_accumulate
 from fastforks._core.patch import override
-from fastforks.kernels import cotracker_corr
+from fastforks.kernels import cotracker_corr, cotracker_window
 from fastforks.kernels.locotrack_sample import instance_norm_relu
 from fastforks.shared import mlx_wrap
 from fastforks.tracking._mlx import port as mlx_port
@@ -69,6 +69,8 @@ SUPPORT_GRID = 6  # fixed: the offline predictor's support grid (6 x 6 frame-0 q
 THRESHOLD = {False: 0.9, True: 0.6}  # fixed: upstream predictors' visibility thresholds (offline, online)
 FRAME_CHUNK = 16  # fixed: memory chunking of the feature CNN, not an architecture value
 GELU, GELU_TANH = 5, 6  # fixed: fused-epilogue activation codes (fastforks._optimize.conv_ops)
+FAST_WINDOW = False  # fixed: implementation switch, not an architecture constant
+"""Kernels: the correlation windows from `cotracker_window` (16-byte loads, same values). Off until it is published."""
 
 
 def load_weights(ctx: Context) -> dict[str, torch.Tensor]:
@@ -358,7 +360,8 @@ class _KernelCore(Core):
     correlation_rows = 8192  # bound the gathered windows and correlation MLP buffers on long clips
 
     def _window(self, feat: torch.Tensor, frame: torch.Tensor, c: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-        return cotracker_corr.window(feat, frame, c)
+        fast = cotracker_window.window(feat, frame, c) if FAST_WINDOW else None
+        return cotracker_corr.window(feat, frame, c) if fast is None else fast
 
     def _lerp(self, g: torch.Tensor, fr: torch.Tensor, out: torch.Tensor | None = None) -> torch.Tensor:
         return cotracker_corr.interpolate(g, fr, out)
