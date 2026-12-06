@@ -26,8 +26,48 @@ def upsample2x(x: torch.Tensor) -> torch.Tensor:
     return F.interpolate(x, scale_factor=2.0, mode="nearest")
 
 
+def upsample2x_into(x: torch.Tensor, out: torch.Tensor) -> None:
+    """`out.copy_(upsample2x(x))` for a channels-last `x` and `out` a channel slice of a channels-last buffer."""
+    n, c, h, w = x.shape
+    dst = out.permute(0, 2, 3, 1).view(n, h, 2, w, 2, c)
+    dst.copy_(x.permute(0, 2, 3, 1)[:, :, None, :, None])
+
+
+def buffer_cl(n: int, c: int, h: int, w: int, like: torch.Tensor) -> torch.Tensor:
+    """An empty channels-last `[n, c, h, w]` tensor of `like`'s dtype and device (a block input built in place)."""
+    return torch.empty((n, c, h, w), dtype=like.dtype, device=like.device, memory_format=torch.channels_last)
+
+
+_ACTS = {None: 0, "relu": 1, "silu": 3}  # fixed: `fvm_conv`'s epilogue codes of a `ConvBn` activation
+
+
 class Convs:
-    """How the convolutions run: portable = PyTorch conv (+ bias, + residual, + ReLU)."""
+    """How the convolutions run: portable = PyTorch conv (+ bias, + residual, + ReLU).
+
+    `slices`: the kernels write a conv's output into a channel slice of a wider buffer (`into`, `pair`), so the
+    blocks skip their concatenations.
+    """
+
+    slices = False
+
+    def act_conv(self, c: nn.Conv2d, x: torch.Tensor, act: str | None) -> torch.Tensor:
+        """`act(c(x))`, `act` as `ConvBn`'s."""
+        if act == "relu":
+            return self.conv_relu(c, x)
+        return self.conv_silu(c, x) if act == "silu" else self.conv(c, x)
+
+    def into(self, c: nn.Conv2d, x: torch.Tensor, act: str | None, out: torch.Tensor) -> torch.Tensor:
+        """`out.copy_(act(c(x)))`; returns `out`."""
+        out.copy_(self.act_conv(c, x, act))
+        return out
+
+    def pair(self, c1: nn.Conv2d, c2: nn.Conv2d, x: torch.Tensor, act: str | None) -> torch.Tensor:
+        """`cat([act(c1(x)), act(c2(x))], 1)`."""
+        return torch.cat([self.act_conv(c1, x, act), self.act_conv(c2, x, act)], dim=1)
+
+    def copy(self, out: torch.Tensor, src: torch.Tensor) -> None:
+        """`out.copy_(src)`."""
+        out.copy_(src)
 
     def conv(self, c: nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
         """`c(x)`."""
@@ -79,6 +119,46 @@ class FusedConvs(Convs):
     """
 
     dense_fvm = True
+
+    @property
+    def slices(self) -> bool:
+        """Whether the dense convs without ReLU run on `fvm_conv` (which writes channel slices)."""
+        return self.dense_fvm
+
+    def _fvm_runs(self, c: nn.Conv2d, act: str | None) -> bool:  # noqa: ARG002 - `DepthwiseConvs` reads it
+        """Whether `act(c(x))` runs on `fvm_conv` (as the per-act methods choose)."""
+        return self.dense_fvm and _fvm_ok(c)
+
+    def into(self, c: nn.Conv2d, x: torch.Tensor, act: str | None, out: torch.Tensor) -> torch.Tensor:
+        """`out.copy_(act(c(x)))`, written in place by `fvm_conv` where it runs `c`."""
+        from fastforks._optimize.conv_ops import conv_fused_into  # noqa: PLC0415 - lazy: only on the kernels path
+
+        if not self._fvm_runs(c, act):
+            return super().into(c, x, act, out)
+        return conv_fused_into(x, c.weight, c.bias, None, _padding(c), c.stride, _ACTS[act], out)
+
+    def pair(self, c1: nn.Conv2d, c2: nn.Conv2d, x: torch.Tensor, act: str | None) -> torch.Tensor:
+        """`cat([act(c1(x)), act(c2(x))], 1)` as one `fvm_conv` GEMM (bit-equal: output channels are independent)."""
+        b1, b2 = c1.bias, c2.bias
+        same = (c1.kernel_size, c1.stride, c1.padding) == (c2.kernel_size, c2.stride, c2.padding)
+        if not (same and b1 is not None and b2 is not None and self._fvm_runs(c1, act) and self._fvm_runs(c2, act)):
+            return super().pair(c1, c2, x, act)
+        w, b = getattr(c1, "w_pair", None), getattr(c1, "b_pair", None)
+        if w is None or b is None:  # both weights as one, kept on `c1`; the convs keep views of it (no second copy)
+            with torch.inference_mode(mode=False), torch.no_grad():
+                w = torch.cat([c1.weight, c2.weight]).contiguous(memory_format=torch.channels_last)
+                b = torch.cat([b1, b2])
+                k = c1.out_channels
+                c1.weight.data, c2.weight.data, b1.data, b2.data = w[:k], w[k:], b[:k], b[k:]
+            c1.register_buffer("w_pair", w, persistent=False)
+            c1.register_buffer("b_pair", b, persistent=False)
+        return self._fvm(x, w, b, None, _padding(c1), c1.stride, _ACTS[act])
+
+    def copy(self, out: torch.Tensor, src: torch.Tensor) -> None:
+        """`out.copy_(src)` as int64 words (`out` a channel slice of a channels-last buffer)."""
+        from fastforks._optimize.conv_ops import copy_into  # noqa: PLC0415 - lazy: only on the kernels path
+
+        copy_into(out, src)
 
     def __init__(self, hacc: cudnn_hacc.CudnnHalfConv, device: torch.device) -> None:
         """Use `hacc` for the convs without a ReLU that `fvm_conv` does not run; load `fvm_conv` now.
@@ -150,6 +230,14 @@ class DepthwiseConvs(FusedConvs):
 
     dense_fvm = False
     dense_fvm_no_relu = True  # dense convs without ReLU (plain, SiLU, + residual) through fvm_conv: one launch each
+
+    @property
+    def slices(self) -> bool:
+        """Whether the dense convs without ReLU run on `fvm_conv`."""
+        return self.dense_fvm or self.dense_fvm_no_relu
+
+    def _fvm_runs(self, c: nn.Conv2d, act: str | None) -> bool:
+        return _fvm_ok(c) and (self.dense_fvm or (self.dense_fvm_no_relu and act != "relu"))
 
     def _dense(self, c: nn.Conv2d, x: torch.Tensor, res: torch.Tensor | None, act: int) -> torch.Tensor | None:
         """`act(c(x) + res)` through fvm_conv when `dense_fvm_no_relu` and `c` qualifies, else None.

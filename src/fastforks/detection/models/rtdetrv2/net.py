@@ -8,7 +8,7 @@ precomputes them for 640 x 640).
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import torch
 import torch.nn.functional as F
@@ -17,7 +17,7 @@ from torch import nn
 from fastforks._core.errors import CheckpointMismatchError
 from fastforks._core.mlx_cast import to_float32, to_run_dtype
 from fastforks.detection._attention import Attention, deformable_sample
-from fastforks.detection._convs import upsample2x
+from fastforks.detection._convs import buffer_cl, upsample2x, upsample2x_into
 from fastforks.detection._fold import fold_bn_into, merge_repvgg
 from fastforks.detection._rtdetr import (
     AifiLayer,
@@ -33,6 +33,7 @@ from fastforks.detection._rtdetr_consts import BN_EPS, HEADS, LN_EPS
 if TYPE_CHECKING:
     from types import ModuleType
 
+    from fastforks.detection._convs import Convs
     from fastforks.detection._runner import Context
 
     from .arch import Arch
@@ -150,13 +151,12 @@ class HybridEncoder(nn.Module):
 
     def forward(self, feats: list[torch.Tensor]) -> list[torch.Tensor]:
         """Backbone features (strides 8, 16, 32) -> three `enc_dim` maps."""
+        projs = cast("list[ConvBn]", list(self.input_proj))
+        cv = projs[0].cv
+        if cv.slices and projs[0].conv.out_channels % 8 == 0:  # 16-byte aligned slices
+            return self._in_place(feats, projs, cv)
         proj = [p(f) for p, f in zip(self.input_proj, feats, strict=True)]
-        b, d, h, w = proj[2].shape
-        pos = sincos_position(h, w, d, proj[2].device).to(proj[2].dtype)
-        mem = proj[2].flatten(2).transpose(1, 2)
-        for layer in self.encoder[0].layers:  # ty: ignore[not-iterable]
-            mem = layer(mem, pos)  # ty: ignore[call-non-callable]
-        proj[2] = mem.transpose(1, 2).reshape(b, d, h, w)
+        proj[2] = self._aifi(proj[2])
         inner = [proj[2]]
         for idx in (2, 1):
             high = self.lateral_convs[2 - idx](inner[0])
@@ -167,6 +167,38 @@ class HybridEncoder(nn.Module):
         for i in range(2):
             down = self.downsample_convs[i](outs[-1])
             outs.append(self.pan_blocks[i](torch.cat([down, inner[i + 1]], dim=1)))
+        return outs
+
+    def _aifi(self, x: torch.Tensor) -> torch.Tensor:
+        """The AIFI layer on the projected stride-32 map."""
+        b, d, h, w = x.shape
+        pos = sincos_position(h, w, d, x.device).to(x.dtype)
+        mem = x.flatten(2).transpose(1, 2)
+        for layer in self.encoder[0].layers:  # ty: ignore[not-iterable]
+            mem = layer(mem, pos)  # ty: ignore[call-non-callable]
+        return mem.transpose(1, 2).reshape(b, d, h, w)
+
+    def _in_place(self, feats: list[torch.Tensor], projs: list[ConvBn], cv: Convs) -> list[torch.Tensor]:
+        """`forward` with every FPN / PAN block input built in place (the same values).
+
+        The convs write their maps into the halves of the block inputs (projections and lateral / downsample convs);
+        only the upsampled maps are copied. The level-0/1 projections run just before their FPN block (less memory).
+        """
+        top, pans = self._aifi(projs[2](feats[2])), []
+        lats = cast("list[ConvBn]", list(self.lateral_convs))
+        for lat, p, f, blk in zip(lats, projs[1::-1], feats[1::-1], self.fpn_blocks, strict=True):
+            n, d, h, w = top.shape
+            pans.insert(0, buffer_cl(n, 2 * d, h, w, top))
+            top = cv.into(lat.conv, top, lat.act, pans[0][:, d:])
+            fpn = buffer_cl(n, 2 * d, *f.shape[2:], f)  # allocated when used: the projection runs here
+            cv.into(p.conv, f, p.act, fpn[:, d:])
+            upsample2x_into(top, fpn[:, :d])
+            top = blk(fpn)
+        outs = [top]
+        downs = cast("list[ConvBn]", list(self.downsample_convs))
+        for down, pan, blk in zip(downs, pans, self.pan_blocks, strict=True):
+            cv.into(down.conv, outs[-1], down.act, pan[:, : pan.shape[1] // 2])
+            outs.append(blk(pan))
         return outs
 
 

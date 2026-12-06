@@ -72,8 +72,14 @@ class CspRep(nn.Module):
         self.conv3 = ConvBn(hidden, cout, 1, 1, "silu") if hidden != cout else None
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        """`conv3(bottlenecks(conv1(x)) + conv2(x))`."""
-        y = self.bottlenecks(self.conv1(x)) + self.conv2(x)
+        """`conv3(bottlenecks(conv1(x)) + conv2(x))` (kernels: `conv1` and `conv2` as one GEMM)."""
+        c1, c2, cv = self.conv1.conv, self.conv2.conv, self.conv1.cv
+        if cv.slices:
+            y12 = cv.pair(c1, c2, x, "silu")
+            h = c1.out_channels
+            y = self.bottlenecks(y12[:, :h]) + y12[:, h:]
+        else:
+            y = self.bottlenecks(self.conv1(x)) + self.conv2(x)
         return y if self.conv3 is None else self.conv3(y)
 
 

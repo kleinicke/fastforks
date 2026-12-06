@@ -252,6 +252,14 @@ def conv_fused_into(
     return _conv_impl(x, w, bias, res, padding, stride, act, -1, out)
 
 
+def copy_into(out: torch.Tensor, src: torch.Tensor) -> None:
+    """`out.copy_(src)` into a channel slice of a channels-last fp16 buffer, as int64 words (22 -> 10 us at 192 ch)."""
+    if src.is_contiguous(memory_format=_CL) and src.shape[1] % 4 == 0 and out.storage_offset() % 4 == 0:
+        out.permute(0, 2, 3, 1).view(torch.int64).copy_(src.permute(0, 2, 3, 1).view(torch.int64))
+    else:
+        out.copy_(src)
+
+
 def affine_act(x: torch.Tensor, scale: torch.Tensor, shift: torch.Tensor, act: int) -> torch.Tensor:
     """act(x * scale[c] + shift[c]) (fp32 scale / shift); x may be a channel slice; packed output."""
     n, c, h, w = x.shape

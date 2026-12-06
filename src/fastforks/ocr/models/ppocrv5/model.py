@@ -303,7 +303,7 @@ def _depthwise(layer: _FvmRep | _FvmConvBN, x: torch.Tensor, out: torch.Tensor |
     if consts is not None:
         y = conv_ops.affine_act(y, *layer.affine, 0)
     if out is not None:
-        _copy_cl(out, y)
+        conv_ops.copy_into(out, y)
     return y if out is None else out
 
 
@@ -391,7 +391,7 @@ class _FvmHGBlock(torch.nn.Module):
             buf = x.as_strided((n, wide, h, w), x.stride())
         else:
             buf = torch.empty((n, wide, h, w), dtype=x.dtype, device=x.device, memory_format=_CL)
-            _copy_cl(buf[:, :c], x)
+            conv_ops.copy_into(buf[:, :c], x)
         y, o = x, c
         for layer in self.layers:
             k = _out_channels(layer)
@@ -409,14 +409,6 @@ class _FvmHGBlock(torch.nn.Module):
         out = torch.empty((n, k + self.next_mid, h, w), dtype=x.dtype, device=x.device, memory_format=_CL)[:, :k]
         conv_ops.conv_fused_into(y, e.weight, e.bias, None, e.padding, e.stride, e.act, out)
         return out.add_(x) if self.identity else out
-
-
-def _copy_cl(out: torch.Tensor, src: torch.Tensor) -> None:
-    """`out.copy_(src)` into a channel slice of a channels-last fp16 buffer, as int64 words (22 -> 10 us at 192 ch)."""
-    if src.is_contiguous(memory_format=_CL) and src.shape[1] % 4 == 0 and out.storage_offset() % 4 == 0:
-        out.permute(0, 2, 3, 1).view(torch.int64).copy_(src.permute(0, 2, 3, 1).view(torch.int64))
-    else:
-        out.copy_(src)
 
 
 def _fvm_same_max_pool2(x: torch.Tensor) -> torch.Tensor:

@@ -132,3 +132,4 @@ DONE opus-kgap2 sam3 DETR encoder flash32 2026-12-06 (LOG 178; sam3 1024 -1.3 % 
 CLAIM opus-kgap2 rtdetr runner (rtdetrv2 / dfine / deim / rtdetrv4): postprocess query selection inside the CUDA graph (bit-identical) 2026-12-06
 DONE opus-kgap2 rtdetr runner postprocess-in-graph 2026-12-06 (LOG 179; rejected: no gain, also dense ReLU fvm slower)
 CLAIM opus-kgap2 dfine/deim/rtdetrv4 (+rtdetrv2) encoder: concat-free RepNcspElan4 / FPN (conv_fused_into slices, CspRep conv1+conv2 one GEMM), bit-exact 2026-12-06
+DONE opus-kgap2 rtdetr encoders concat-free 2026-12-06 (LOG 180; dfine/deim/rtdetrv4 -2 to -3.8 %, rtdetrv2 -1.1 to -1.9 %, bit-exact)

@@ -9,7 +9,7 @@ are computed from the feature sizes.
 from __future__ import annotations
 
 import re
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import torch
 import torch.nn.functional as F
@@ -18,7 +18,7 @@ from torch import nn
 from fastforks._core.errors import CheckpointMismatchError
 from fastforks._core.mlx_cast import to_float32, to_run_dtype
 from fastforks.detection._attention import Attention, sample_maps
-from fastforks.detection._convs import upsample2x
+from fastforks.detection._convs import buffer_cl, upsample2x, upsample2x_into
 from fastforks.detection._fold import fold_bn_into, merge_repvgg
 from fastforks.detection._rtdetr import (
     AifiLayer,
@@ -213,7 +213,15 @@ class RepNcspElan4(nn.Module):
         self.conv4 = ConvBn(2 * d + 2 * c, d, 1, 1, "silu")
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        """`[B, 2d, H, W]` -> `[B, d, H, W]`."""
+        """`[B, 2d, H, W]` -> `[B, d, H, W]` (kernels: the steps write their channels of `conv4`'s input in place)."""
+        cv, d2, c = self.conv1.cv, self.conv1.conv.out_channels, self.conv2.conv.out_channels
+        if cv.slices and c % 8 == 0:  # 16-byte aligned slices
+            n, _, h, w = x.shape
+            buf = buffer_cl(n, d2 + 2 * c, h, w, x)
+            cv.into(self.conv1.conv, x, "silu", buf[:, :d2])
+            c_ = cv.into(self.conv2.conv, self.csp_rep1(buf[:, d2 // 2 : d2]), "silu", buf[:, d2 : d2 + c])
+            cv.into(self.conv3.conv, self.csp_rep2(c_), "silu", buf[:, d2 + c :])
+            return self.conv4(buf)
         a, b = self.conv1(x).chunk(2, dim=1)
         c = self.conv2(self.csp_rep1(b))
         e = self.conv3(self.csp_rep2(c))
@@ -254,6 +262,8 @@ class HybridEncoder(nn.Module):
         pos = sincos_position(h, w, d, feats[-1].device).to(feats[-1].dtype)
         mem = self.aifi(feats[-1].flatten(2).transpose(1, 2), pos)
         feats[-1] = mem.transpose(1, 2).reshape(b, d, h, w)
+        if cast("ConvBn", self.lateral_convs[0]).cv.slices and d % 8 == 0:  # 16-byte aligned slices
+            return self._in_place(feats)
         inner = [feats[-1]]
         for i, (lat, blk) in enumerate(zip(self.lateral_convs, self.fpn_blocks, strict=True)):
             top = lat(inner[0])
@@ -263,6 +273,30 @@ class HybridEncoder(nn.Module):
         outs = [inner[0]]
         for i, (down, blk) in enumerate(zip(self.downsample_convs, self.pan_blocks, strict=True)):
             outs.append(blk(torch.cat([down(outs[-1]), inner[i + 1]], dim=1)))
+        return outs
+
+    def _in_place(self, feats: list[torch.Tensor]) -> list[torch.Tensor]:
+        """`forward`'s FPN / PAN with the block inputs built in place (the same values).
+
+        Each lateral conv writes its map into the second half of its PAN block's input, the upsampled map and the
+        backbone map are copied into the FPN block's input.
+        """
+        top, pans = feats[-1], []
+        lats = cast("list[ConvBn]", list(self.lateral_convs))
+        cv = lats[0].cv
+        for i, (lat, blk) in enumerate(zip(lats, self.fpn_blocks, strict=True)):
+            n, d, h, w = top.shape
+            pan = buffer_cl(n, 2 * d, h, w, top)
+            top = cv.into(lat.conv, top, lat.act, pan[:, d:])
+            fpn = buffer_cl(n, 2 * d, 2 * h, 2 * w, top)
+            upsample2x_into(top, fpn[:, :d])
+            cv.copy(fpn[:, d:], feats[len(feats) - 2 - i])
+            top = blk(fpn)
+            pans.insert(0, pan)
+        outs = [top]
+        for pan, down, blk in zip(pans, self.downsample_convs, self.pan_blocks, strict=True):
+            cv.copy(pan[:, : pan.shape[1] // 2], down(outs[-1]))
+            outs.append(blk(pan))
         return outs
 
 
