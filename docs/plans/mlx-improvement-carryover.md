@@ -187,7 +187,14 @@ Metal conv implementation, not the port; they stay MPS-routed (`apple_mlx.json` 
   (megaflow, vggt-omega, lingbot-map, lingbot-depth, marigold, stablenormal).
 - Open after the 2026-12-04/05 run (new-size delay, cold start; M1 Pro):
   - flowformer-small (fp16): the first size large enough for MLX Winograd costs extra;
-    `half_wino_f32=mf.UNFUSED_CASTS` removes it for about 1 % slower warm calls (not enabled). FlowSeek has it since
+    `half_wino_f32=mf.UNFUSED_CASTS` removes it for about 1 % slower warm calls (not enabled). Re-measured 2026-12-06
+    (new process per sequence, uint8 NumPy pair, fp16, 20 or so sizes from 128x192 to 1000x1000, M1 Pro loaded by other
+    jobs): first call at a new size over its warm best is 0-86 ms (typically 5-40; first call of a process 60-190, the
+    Metal device and kernel loads), no size-dependent stall left. One single 480x640 first call took 1349 against 636 ms
+    warm in the very first run of the session and never again (3 repeats 641-724, a lone 480x640 process 735 / 659):
+    a one-time system shader-cache miss. `UNFUSED_CASTS` gave outputs `np.array_equal` at 320x448 to 1080x1440, warm
+    within noise, but nothing left to remove; one run of it showed MLX peak 1222 against 1032 MiB at 1080x1440 (a
+    repeat 1032). Not enabled; no change. FlowSeek has it since
     2026-12-05 (maintainer's choice): peak +2 % at 720x960, +7 % at 1080x1440; unfusing only one side saves little.
   - raft-stereo (fp16): 20-55 ms on a new or revisited size is MLX buffer re-allocation; a 6000 MB cache limit helps
     but keeps about 2.2 instead of 1.5 GB.
