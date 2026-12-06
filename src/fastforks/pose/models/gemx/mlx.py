@@ -34,6 +34,7 @@ PERIODS = "rope_periods"  # the checkpoint's RoPE periods (float32)
 LAYOUT = "gemx-v1"
 CORRECTIVES_LAYOUT = "soma-correctives-v1"
 REGRESSOR_LAYOUT = "soma-regressor-v1"
+RIG_LAYOUT = "soma-rig-v1"
 _HEAD = "soma_head."
 
 
@@ -106,6 +107,23 @@ class BodyPose:
         return out
 
 
+def load_rig(ctx: Context) -> soma_rig.Rig:
+    """`soma_rig.load` of SOMA's three files from the conversion cache (parsing the USD text took 0.2 s of a load)."""
+    files = ctx.weights()[2:5]
+
+    def build() -> tuple[dict[str, mx.array], dict[str, str]]:
+        made = soma_rig.load(*files)
+        twist = {f"twist.{k}": v for k, v in made.twist._asdict().items()}
+        fields = {k: v for k, v in made._asdict().items() if k != "twist"} | twist
+        return {k: mx.array(v) for k, v in fields.items()}, {}
+
+    others = "-".join(f.sha256[:8] for f in ctx.variant.weights[3:5])
+    stored = convert_cached(ctx, f"{RIG_LAYOUT}-{others}", build, weights=2, sources=(Path(soma_rig.__file__),)).arrays
+    fields = {k: np.array(v) for k, v in stored.items()}
+    twist = {k.removeprefix("twist."): fields.pop(k) for k in [k for k in fields if k.startswith("twist.")]}
+    return soma_rig.Rig(**fields, twist=soma_rig.Twist(**twist))
+
+
 def regressor(ctx: Context, rig: soma_rig.Rig) -> np.ndarray:
     """`soma_fit.Fitter`'s joint regressor from the conversion cache: its solves take about 1 s of every load."""
     others = "-".join(f.sha256[:8] for f in ctx.variant.weights[3:5])  # the rig's other two files
@@ -137,7 +155,7 @@ class MlxPortable(MeshRunner):
         layout = f"{LAYOUT}-s{STREAM_SCALE:g}" if ctx.dtype == "float16" else LAYOUT
         net = convert_cached(ctx, layout, build, dtype=ctx.dtype, fp32=lambda name: not name.startswith(VIT)).arrays
         self.pose = BodyPose(net, ctx.dtype)
-        rig = soma_rig.load(*ctx.weights()[2:5])
+        rig = load_rig(ctx)
 
         def correctives() -> dict[str, mx.array]:
             return mlx_soma.correctives_arrays(ctx.state_dict(1, strip=""))  # converting imports torch

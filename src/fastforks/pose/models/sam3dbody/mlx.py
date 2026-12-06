@@ -49,8 +49,9 @@ from .params import (
 if TYPE_CHECKING:
     from fastforks.pose._runner import Context
 
-MHR_LAYOUT = "mhr-v1"
+MHR_LAYOUT = "mhr-v2"  # v2: the pose correctives' output layer as `host._BlockLayer.tables()` (17 MB, not 660)
 _MHR = ("character_torch.", "face_expressions_model.shape_vectors", "pose_correctives_model.")
+_MHR_DENSE = "pose_correctives_model.pose_dirs_predictor.2.weight"
 _PREVIOUS = ("pose_raw", "shape", "scale", "hand", "face", "camera")
 
 
@@ -119,7 +120,12 @@ class MlxPortable(MeshRunner):
             from fastforks._core.mlx import mx  # noqa: PLC0415
 
             sd = ctx.state_dict(1, strip="")  # converting imports torch
-            return {k: mx.array(np.ascontiguousarray(v.numpy())) for k, v in sd.items() if k.startswith(_MHR)}
+            dense = _MHR_DENSE
+            out = {
+                k: mx.array(np.ascontiguousarray(v.numpy())) for k, v in sd.items() if k.startswith(_MHR) and k != dense
+            }
+            tables = host._BlockLayer(sd[dense].numpy()).tables()  # noqa: SLF001 - the same layer, prepared once
+            return out | {host.POSE_DIRS + k: mx.array(v) for k, v in tables.items()}
 
         body_model = converted(ctx, MHR_LAYOUT, build, weights=1)
         # views of the MLX buffers (unified memory), not copies; the 660 MB pose correctives keep their nonzero blocks

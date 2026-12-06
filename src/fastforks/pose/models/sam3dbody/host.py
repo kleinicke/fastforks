@@ -228,6 +228,7 @@ def _euler_quat(angles: np.ndarray) -> np.ndarray:
 
 
 _BLOCK = 24  # `mhr._BLOCK`
+POSE_DIRS = "pose_dirs_blocks."  # `_BlockLayer.tables()` in a `MHR` state
 
 
 class _DenseLayer:
@@ -250,16 +251,47 @@ class _BlockLayer:
     """
 
     def __init__(self, weight: np.ndarray) -> None:
-        self.groups = weight.shape[1] // _BLOCK
-        cube = weight.reshape(-1, 3, self.groups, _BLOCK)
+        groups = weight.shape[1] // _BLOCK
+        cube = weight.reshape(-1, 3, groups, _BLOCK)
         used = (cube != 0).any((1, 3))  # [V, G]
-        self.group, self.vertex = np.nonzero(used.T)  # sorted by group
-        blocks = cube[self.vertex, :, self.group]  # [P, 3, _BLOCK]
-        self.weights = [b.reshape(-1, _BLOCK).T.copy() for b in np.split(blocks, np.cumsum(used.sum(0))[:-1])]
+        group, vertex = np.nonzero(used.T)  # sorted by group
+        blocks = cube[vertex, :, group]  # [P, 3, _BLOCK]
+        self._set(
+            groups,
+            used.shape[0],
+            group,
+            vertex,
+            [b.reshape(-1, _BLOCK).T for b in np.split(blocks, np.cumsum(used.sum(0))[:-1])],
+        )
+
+    def _set(
+        self, groups: int, vertices: int, group: np.ndarray, vertex: np.ndarray, weights: list[np.ndarray]
+    ) -> None:
+        self.groups, self.group, self.vertex = groups, group, vertex
+        self.weights = [w.copy() for w in weights]
         self.order = np.argsort(self.vertex, kind="stable")  # the blocks in vertex order
-        lengths = used.sum(1)
+        lengths = np.bincount(vertex, minlength=vertices)
         self.starts = np.minimum(np.cumsum(lengths) - lengths, len(self.vertex) - 1)
         self.empty = lengths == 0
+
+    def tables(self) -> dict[str, np.ndarray]:
+        """The layer as arrays, for the conversion cache (`from_tables`): the 660 MB weight is not needed again."""
+        return {
+            "shape": np.array((self.groups, self.empty.size), np.int64),
+            "group": self.group.astype(np.int64),
+            "vertex": self.vertex.astype(np.int64),
+            "weights": np.concatenate(self.weights, 1),
+        }
+
+    @classmethod
+    def from_tables(cls, tables: Mapping[str, np.ndarray]) -> _BlockLayer:
+        """The layer `tables` of `tables()` describe, without the dense weight."""
+        groups, vertices = (int(v) for v in tables["shape"])
+        group, vertex = tables["group"], tables["vertex"]
+        cuts = np.cumsum(3 * np.bincount(group, minlength=groups))[:-1]
+        out = cls.__new__(cls)
+        out._set(groups, vertices, group, vertex, np.split(tables["weights"], cuts, 1))  # noqa: SLF001
+        return out
 
     def __call__(self, hidden: np.ndarray) -> np.ndarray:
         b = hidden.shape[0]
@@ -300,9 +332,19 @@ class MHR:
         self.faces = sd["character_torch.mesh.faces"].astype(np.int64)
         layers = "pose_correctives_model.pose_dirs_predictor."
         rows, cols = sd[layers + "0.sparse_indices"]
-        dense = sd[layers + "2.weight"]
-        self.pose_dirs: _DenseLayer | _BlockLayer = _BlockLayer(dense)
-        sparse = np.zeros((dense.shape[1], (joints - ROOT_JOINTS) * 6), np.float32)
+        tables = (
+            {k: sd[POSE_DIRS + k] for k in ("shape", "group", "vertex", "weights")}
+            if POSE_DIRS + "shape" in sd
+            else None
+        )
+        if tables is None:
+            dense = sd[layers + "2.weight"]
+            self.pose_dirs: _DenseLayer | _BlockLayer = _BlockLayer(dense)
+            hidden = dense.shape[1]
+        else:  # the conversion cache stores the blocks, not the dense weight
+            self.pose_dirs = _BlockLayer.from_tables(tables)
+            hidden = self.pose_dirs.groups * _BLOCK
+        sparse = np.zeros((hidden, (joints - ROOT_JOINTS) * 6), np.float32)
         sparse[rows, cols] = sd[layers + "0.sparse_weight"]
         self.sparse = sparse
         self.inverse_bind = sd[skin + "inverse_bind_pose"]

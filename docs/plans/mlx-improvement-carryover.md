@@ -851,3 +851,73 @@ input falls back to the full sort). The device-side `mx.argsort` of the RT-DETR 
 uint32 when the image is not much larger than the crops' taps (otherwise the old per-tap gather, batched over all crops),
 and the 16 taps are one gather plus an int32 `einsum`: the sums are exact integers, so the order does not matter.
 
+
+## Round six: SAM 3D Body backbone on MLX (2026-12-06)
+
+`sam-3d-body-dinov3-h@1`, MLX fp16 portable, golden photo with its one box, warm cache, M1 Pro: warm call 1657 ms best
+(1712 median of 5), MLX peak 2328 MB; deviation from the golden: vertices max 0.00056 (mean 7e-5), keypoints_3d max
+0.00051 (mean 1e-4). About three B=1 backbone passes (about 1.43 s of the 1.66 s). The run stopped on the swap guard
+(swap grew to 3.9 GB of 5.1 GB) before any change; findings below are measurements only, no code changed.
+
+| part of one backbone block (B=1, 1029 tokens, 14.76 ms) | ms | verdict |
+| --- | --- | --- |
+| qkv / proj / w12 / w3 GEMMs | 2.5 / 1.0 / 6.5 / 3.5 | 3.3-4.2 TFLOPS fp16, near the M1 Pro peak |
+| RoPE kernel + `mx.fast.scaled_dot_product_attention` | 1.8 | fused already (about 3 TFLOPS) |
+| LayerNorm (each) / SwiGLU kernel | 0.23 / 0.42 | residuals, casts, norms, SwiGLU together under 9 % of a block |
+| per-pass overhead outside the 32 blocks | about 7 ms | below bar |
+
+- Nothing in attention, norms, LayerScale (folded into the weights) or the fused RoPE / SwiGLU kernels reaches the 10 %
+  bar. A GEMM epilogue with the residual add is not available through `mx.addmm`.
+- Crop batching: B=3 costs 454 ms per crop against 478 ms at B=1 (about 5 % per crop). The two hand crops are two
+  sequential `Pipeline.features` calls; one B=2 call would save at most about 25-50 ms of 1657 (1.5-3 %), needs a
+  restructure (both hand crops before the first hand decode) and its bit-identity is unchecked. At 15 boxes the chunks
+  are `CHUNK=8` (`params.py`); larger chunks gain at most the same 5 % per crop and raise the peak. Not done.
+
+
+## Round seven: cold start and new-size delay of the body models (2026-12-06)
+
+`sam-3d-body-dinov3-h@1`, `gem-x-body@1`, `nlf-l@1`: MLX, fp16, warm conversion cache, `set_outputs("numpy")`, torch not
+imported, golden photo (512x512 uint8, its one box), fresh process per row, M1 Pro. "New size" is the same photo cut to
+512x448 after a warm call; "2 boxes" a second, shifted box on the same image (GEM-X, NLF; not run for SAM 3D Body, whose
+three passes per person would pass the 4 GB footprint). Loads are with the conversion files in the page cache; read cold
+they cost 0.3-2.7 s more (the file reads, which are the floor).
+
+| model | load before -> after (s) | first call (s) | warm (s) | new size first call | 2 boxes first / warm | MLX peak (MB) / max RSS (MB) | verdict |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| sam-3d-body-dinov3-h | 0.71-0.83 (1.18 once) -> 0.24 | 1.68-1.72 -> 1.64-1.65 (warm 1.57) | 1.570 -> 1.569 | 1.57 (no delay) | - | 2207-2220 -> 2208-2225 / 2900 -> 2290 | done |
+| gem-x-body | 0.42 -> 0.23 | 0.225 -> 0.216-0.235 (warm 0.151) | 0.151 -> 0.151 | 0.151 (no delay) | 0.278 / 0.259 (+19 ms over warm of B=2) | 1854-1863 -> 1854 / 2091 -> 2033 | done |
+| nlf-l | 0.096 (0.42 page-cold) | 0.113-0.148 (warm 0.040) | 0.040 | 0.041 (no delay) | 0.073 / 0.067 | 382 / 366 | below bar |
+
+What the load was made of (cProfile, warm page cache):
+
+- SAM 3D Body, 0.70 s: reading the two cache files 0.34 s, of which 0.28 s the 694 MB MHR file (the 660 MB dense
+  pose-corrective output layer, almost all zeros), and `host._BlockLayer.__init__` 0.22 s (a `!= 0` scan of those 660 MB
+  and the block gather). Now the conversion cache stores the layer as its blocks (`_BlockLayer.tables()`, 49 MB file,
+  layout `mhr-v2`) and `from_tables` rebuilds it; the dense weight is never read again. Load 0.24 s (0.13 s weights read,
+  0.06 s imports, the rest the two sparse rigs), max RSS 2.9 -> 2.3 GB.
+- GEM-X, 0.45 s: the SOMA rig 0.20 s (`soma_rig.read_template` 0.11 s of regex / `np.array` over the USD text, the
+  rest `build`), the three cache reads 0.10 s, imports 0.08 s, `Fitter` / `Body` 0.03 s. The rig now comes from the
+  conversion cache (`soma-rig-v1`, tagged with the hash of `soma_rig.py` and of SOMA's template and twist files, 15
+  arrays plus the twist's 10; dtype and bytes round trip equal). The earlier "about 4 s" of rig preparation is the
+  regressor solves cached in `0bb263a8a`; what was left was this 0.2 s.
+- NLF-L: only the 236 MB read (0.1 s warm); nothing host-side.
+
+Bit-identity (old code against new, fresh processes, `fastforks.set_outputs("numpy")`): SAM 3D Body, all 25 result arrays of
+the golden call and of the 512x448 call equal as bytes in 3 runs; GEM-X: the rebuilt `Rig` equals `soma_rig.load`'s in
+every field (dtype, shape, bytes) and 16 of 17 result arrays are equal as bytes in every run. `vertices` is not
+reproducible even by the unmodified code: two runs of the old code differ at 0.07 % of the values by one ulp (max 6e-8
+m), because the final `.at[].add` scatter of `mlx_soma.correctives` is an atomic add; the new code differs from the old
+by the same amount as the old from itself. Warm times and MLX peaks unchanged (table).
+
+Not changed (below the bar, or not host work):
+
+| item | what it is | verdict |
+| --- | --- | --- |
+| first call 1.65 -> 1.57 s warm (SAM), 0.22 -> 0.15 (GEM-X), 0.13 -> 0.04 (NLF) | the first backbone / EfficientNet evaluation: Metal pipeline states for each kernel shape, 5 % (SAM), 33 % (GEM-X), 70 % (NLF) of the first call; MLX does not store them across processes, and a warm-up forward moves the cost into `load` (nothing to overlap it with once the weights are read) | below bar |
+| new image size | the crops are a fixed 256 / 512 px, the image only reaches the GPU crop (GEM-X) or the host crop (SAM, NLF): no delay (0 to 2 ms) | none to fix |
+| new box count (GEM-X B=2, NLF B=2) | a new batch shape: +19 ms (GEM-X), +6 ms (NLF) over the warm call | below bar |
+| SAM 3D Body remaining load | 0.24 s: weights 0.13 s (file read), imports 0.06 s | floor |
+
+The superseded conversion file `sam-3d-body-dinov3-h-r1-352e271a6c42-mhr-v1-f32.safetensors` (694 MB) is still in
+`$FASTFORKS_CACHE/mlx/pose/sam3dbody/` (`FASTFORKS_MLX_CACHE_KEEP=1` was set); the first load with the new code converted
+`mhr-v2` (6.4 s once, needs torch) and the GEM-X rig file. A user's cache needs this one-time reconversion.
