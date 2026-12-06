@@ -1,0 +1,53 @@
+## GPU goldens SEGON= 3d9156403 2026-12-06 23:49:14
+PARITY flowseek-t-things-notartan@1 portable seg= mean 0.0022 p99 0.010282 (bound 0.0077 0.041)
+PASSED
+PARITY flowseek-t-things-notartan@1 kernels seg= mean 0.0029931 p99 0.013324 (bound 0.0077 0.041)
+PASSED
+PARITY flowseek-t-things@1 portable seg= mean 0.0042078 p99 0.016207 (bound 0.0077 0.041)
+PASSED
+PARITY flowseek-t-things@1 kernels seg= mean 0.0044701 p99 0.020845 (bound 0.0077 0.041)
+PASSED
+PARITY flowseek-t@1 portable seg= mean 0.0048715 p99 0.026031 (bound 0.0077 0.041)
+PASSED
+PARITY flowseek-t@1 kernels seg= mean 0.0071346 p99 0.040329 (bound 0.0077 0.041)
+PASSED
+====================== 6 passed, 3455 deselected in 3.76s ======================
+## GPU goldens SEGON=fvm_conv,cutlass_conv,fastbb 3d9156403 2026-12-06 23:49:20
+PARITY flowseek-t-things-notartan@1 portable seg=fvm_conv,cutlass_conv,fastbb mean 0.0022 p99 0.010282 (bound 0.0077 0.041)
+PASSED
+PARITY flowseek-t-things-notartan@1 kernels seg=fvm_conv,cutlass_conv,fastbb mean 0.002982 p99 0.01371 (bound 0.0077 0.041)
+PASSED
+PARITY flowseek-t-things@1 portable seg=fvm_conv,cutlass_conv,fastbb mean 0.0042078 p99 0.016207 (bound 0.0077 0.041)
+PASSED
+PARITY flowseek-t-things@1 kernels seg=fvm_conv,cutlass_conv,fastbb mean 0.0045729 p99 0.020409 (bound 0.0077 0.041)
+PASSED
+PARITY flowseek-t@1 portable seg=fvm_conv,cutlass_conv,fastbb mean 0.0048715 p99 0.026031 (bound 0.0077 0.041)
+PASSED
+PARITY flowseek-t@1 kernels seg=fvm_conv,cutlass_conv,fastbb mean 0.0068084 p99 0.037992 (bound 0.0077 0.041)
+PASSED
+====================== 6 passed, 3455 deselected in 3.20s ======================
+## test_flow_flowseek (GPU) SEGON=
+tests/test_flow_flowseek.py::test_card_variants PASSED                   [ 12%]
+tests/test_flow_flowseek.py::test_motion_bases PASSED                    [ 25%]
+tests/test_flow_flowseek.py::test_net_shape PASSED                       [ 37%]
+tests/test_flow_flowseek.py::test_odd_size_and_export PASSED             [ 50%]
+tests/test_flow_flowseek.py::test_native_correlation_batch_and_pyramid PASSED [ 62%]
+tests/test_flow_flowseek.py::test_fvm_conv_relu_convs_match_cudnn_hacc[extra0] PASSED [ 75%]
+tests/test_flow_flowseek.py::test_fvm_conv_relu_convs_match_cudnn_hacc[extra1] PASSED [ 87%]
+tests/test_flow_flowseek.py::test_fastbb_runs_depth_anything_on_fast_vit PASSED [100%]
+============================== 8 passed in 22.27s ==============================
+## test_flow_flowseek (GPU) SEGON=fvm_conv,cutlass_conv,fastbb
+tests/test_flow_flowseek.py::test_card_variants PASSED                   [ 12%]
+tests/test_flow_flowseek.py::test_motion_bases PASSED                    [ 25%]
+tests/test_flow_flowseek.py::test_net_shape PASSED                       [ 37%]
+tests/test_flow_flowseek.py::test_odd_size_and_export PASSED             [ 50%]
+tests/test_flow_flowseek.py::test_native_correlation_batch_and_pyramid PASSED [ 62%]
+tests/test_flow_flowseek.py::test_fvm_conv_relu_convs_match_cudnn_hacc[extra0] FAILED [ 75%]
+tests/test_flow_flowseek.py::test_fvm_conv_relu_convs_match_cudnn_hacc[extra1] PASSED [ 87%]
+tests/test_flow_flowseek.py::test_fastbb_runs_depth_anything_on_fast_vit PASSED [100%]
+=================================== FAILURES ===================================
+E       AssertionError: assert True == ('cutlass_conv' in ('fvm_conv',))
+tests/test_flow_flowseek.py:131: AssertionError
+FAILED tests/test_flow_flowseek.py::test_fvm_conv_relu_convs_match_cudnn_hacc[extra0]
+========================= 1 failed, 7 passed in 22.24s =========================
+done

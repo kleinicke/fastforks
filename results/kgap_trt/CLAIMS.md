@@ -166,3 +166,6 @@ CLAIM opus-kgap2 flowseek-t BasicBlock tail relu(res + relu(conv)) on cutlass_co
 DONE opus-kgap2 flowseek-t BasicBlock tail on cutlass_conv act 3 + batched cnn_kernels.conv_fused (gated, LOG 197) 2026-12-06
 CLAIM opus-kgap2 flowseek-t DAv2 ViT-S on FastViT (fastbb flash attention, fp16-accumulate GEMMs) / SDPA in kernels mode 2026-12-06
 DONE opus-kgap2 flowseek-t DAv2 ViT-S SDPA (both modes) + FastViT gated on fastbb (LOG 198) 2026-12-06
+CLAIM opus-kgap2 flowseek-t kernels: fp16 motion features (no fp32 768-channel cat + cast per refine block); then dwconv7_ln for 768 channels 2026-12-06
+DONE opus-kgap2 flowseek-t kernels: fp16 refine-block input buffer (LOG 199) 2026-12-06
+CLAIM opus-kgap2 flowseek-t kernels: dwconv7 + LayerNorm for 768 channels (raft_flow dwconv7_ln_768, gated) 2026-12-06

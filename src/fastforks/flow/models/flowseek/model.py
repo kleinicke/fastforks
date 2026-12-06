@@ -17,7 +17,7 @@ from fastforks.shared import cnn_kernels, mlx_wrap
 from fastforks.shared.cnn_kernels import fold_bn
 from fastforks.shared.depth_anything_v2 import sdpa_attention, use_fast_vit
 
-from .net import BasicBlock, ConvNextBlock, FlowSeek, ResNetFPN
+from .net import BasicBlock, BasicUpdateBlock, ConvNextBlock, FlowSeek, ResNetFPN
 from .params import Params
 
 if TYPE_CHECKING:
@@ -109,6 +109,27 @@ def _refine_fused(block: ConvNextBlock, image: torch.Tensor) -> torch.Tensor:
         res = x.permute(0, 2, 3, 1).reshape(-1, c)
         out = f.gemm(hid, block.pwconv2.weight, block.pwconv2.bias, scale=gamma, res=res)
         return block.final(out.view(b, h, w, c).permute(0, 3, 1, 2))
+
+
+def _update_half(
+    block: BasicUpdateBlock, net: torch.Tensor, inp: torch.Tensor, corr: torch.Tensor, flow: torch.Tensor
+) -> torch.Tensor:
+    """`BasicUpdateBlock.forward` with [hidden | context | motion] in one fp16 channels-last buffer.
+
+    Under autocast `cat` promotes to the fp32 flow channels, so upstream builds each 768-channel refine input in fp32
+    and the block casts it back; every consumer rounds it to fp16 first, so the result is the same.
+    """
+    b, d, h, w = net.shape
+    ci = inp.shape[1]
+    motion = block.encoder(flow.half(), corr)  # convf1 casts the flow to fp16 under autocast anyway
+    x = net.new_empty((b, h, w, d + ci + motion.shape[1]), dtype=torch.float16).permute(0, 3, 1, 2)
+    x[:, d : d + ci] = inp
+    x[:, d + ci :] = motion
+    del motion
+    for blk in block.refine:
+        x[:, :d] = net
+        net = blk(x)
+    return net
 
 
 def _hacc_conv(conv: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
@@ -219,6 +240,7 @@ class Kernels(Portable):
                     block.gamma.detach().float().contiguous(),
                 )
                 override(block, _refine_fused)
+        override(self.net.update_block, _update_half)
 
     def __call__(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
         """Flow of a batch, with on-demand correlation."""
