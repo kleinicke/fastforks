@@ -544,3 +544,12 @@ components) 4.9 s in Python loops. Now: skip empty rows, one `flatnonzero` of th
   change the output (blend instead of one pass), so it cannot be bit-identical; the one-pass OOM message already names
   `tile=512`, but on MLX nothing raises before the machine swaps. Open: whether MLX one-pass restoration above about
   2 MP should raise (or tile, as an opt-out default) instead of allocating.
+- Follow-up (2026-12-06, one-pass peaks, M1 Pro, fp16, 1024x1536, outputs compared with `assert_array_equal` on 2 inputs
+  and on a 700x900 `tile=512` + one-pass pair): nafnet-gopro 3229 -> 2293 MiB, warm unchanged (1509-1522 vs 1506-1524 ms,
+  best of 5 interleaved x3), bit-identical. The TLC box means (float32 cumsums, ~10 full-size maps live) run in channel
+  bands (`_local_scores`, 96 MB). Banding with an extra sync after the gated map and the scores reached 1981-2059 MiB
+  but cost +2.4 % warm: not kept. restormer-deblur stays 5857 MiB: stepwise (synchronised) probes peak at only 3833 MiB;
+  the 5857 is two steps overlapping in the depth-1 `_step` pipeline. Making large steps wait for themselves (>= 64 / 128 /
+  256 MB outputs) gives 3833 / 4303 / 4303 MiB but costs +36 / +29 / +24 % warm (3240 -> 4414 / 4177 / 4021 ms; a
+  3 GB buffer cache still +19 %), so no edit. Banding the MDTA over pixel rows would change the float32 gram summation
+  order of `token_gram`, so it cannot be bit-identical.
