@@ -2910,6 +2910,26 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         ),
         _TORCH_214_NATIVE,
     ),
+    # segformer-b2-clothes@1 512x512. Deltas: 7.441 -> 2.812 ms (graphs 2.65x, bit-identical).
+    # Rows in the maintainers' log: kgap_trt/LOG.md (160)
+    ("segformer-b2-clothes@1", "kernels", "float16", "f32-bchw-contiguous", (512, 512)): _profiles(
+        (
+            (
+                "cudnn_hacc@cudnn92400",
+                "fvm_conv@f1d064e539e1:sm_120",
+                "fvm_extra@3208ce525a91:sm_120",
+                "fvm_mb@720dd3f29bf7:sm_120",
+                "fvm_r3@f54eb890e23c:sm_120",
+                "seg_up@3e44e71200cd:sm_120",
+                "window_norm@acfae19bd347:sm_120",
+            ),
+            (
+                "4b5127ca00fe61187b6cc6c232c9e19326ed228683f8f5c221790be9cc196a6e",
+                "8f86fd90c567afd4370b3cc3a7e81ed767a632b2832a738331af660acc0c4c68",
+            ),
+        ),
+        _TORCH_214_NATIVE,
+    ),
     # c-radio-v4-so400m@1 224x224. Deltas: 6.541 -> 4.245 ms (graphs 1.54x, bit-identical).
     # Rows in the maintainers' log: kgap_trt/LOG.md (Item 11)
     ("c-radio-v4-so400m@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(

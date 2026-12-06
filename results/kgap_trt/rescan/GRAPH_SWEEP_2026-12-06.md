@@ -117,3 +117,16 @@ compile for locotrack-s 480x854 (49.9 vs 74.1 ms), locotrack-b (67.2 vs 82.6), r
 rtmw-x-384 (35.6 vs 35.8), gmflow-scale2-regrefine6-kitti 1080p (841 vs 1116), memfof-sintel (195 vs 258),
 rt-monster-plusplus-mix-all (48 vs 77). Real gaps left: fast-acvnet-plus-sceneflow 994x1482 45.2 vs compile 42.0 ms
 (1.08x), cotracker3-offline 480x854 148.4 vs 134.9 ms (1.10x).
+
+## Batch 5: rescan of stale kernels/compile rows (base 37b5c2d98)
+
+`tools/kernel_gaps.py` rows re-measured with `force_ab.py` (eager kernels, current tree): lvface-t 480x640 0.740 ms
+(stale 3.38, compile 2.05), lvface-b 1.762 (stale 5.93, compile 3.79), zipdepth-base 994x1482 1.248 (stale 2.33,
+compile 1.60), locotrack-s 480x854 49.85 (stale 150.6, compile 74.1), uvdoc 512 1.313 (stale 2.83, compile 1.98): no
+gap left. segformer-b2-clothes 512x512 had a pin only at 1024x2048:
+
+| ref | input | eager ms | graph ms (real admission) | peak alloc MiB | reserved MiB | identical | action |
+|---|---|---|---|---|---|---|---|
+| **segformer-b2-clothes** | 512x512 | **7.394** | **2.852** (2.59x; compile 4.38) | 128.2 -> 103.0 | 166 -> 190 | yes | pinned (kernels, 512x512) |
+
+First call 0.081 -> 0.080 s. Raw rows: `graph_sweep_2026-12-06.jsonl` (batch `segformer-b2-clothes-512`).
