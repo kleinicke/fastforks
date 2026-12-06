@@ -340,6 +340,17 @@ Metal conv implementation, not the port; they stay MPS-routed (`apple_mlx.json` 
     Metal kernel: round to odd at 24 bits before the cast): p99 0.001788, mean 0.000446. The p99 stays close to the
     bound: one-step changes of 11 correctly rounded weights give 0.001788-0.001805 (6 seeds). `efficientvit-sam` converts
     once again (`ops.py` is in its conversion sources).
+  - realplksr golden margin, analysed (2026-12-06), nothing changed: the margin is thin in fp16 only. MLX fp32 (portable
+    and kernels) is at mean 0.000000 / p99 0.000001 of the golden (cpu_atol 1.4e-06 scale); fp16 is mean 0.000446 of
+    0.00047 (5 % room) and p99 0.001788 of 0.0018 (0.7 % room), both modes. The tolerance is the fp16 GPU bound, so the
+    error is fp16 rounding spread over the 12 blocks, not one op. Attribution by monkeypatched variants (fp16 weights,
+    golden fp32): output / residual add of the tail in fp32 0.000437 / 0.001775; the whole tail conv in fp32 with fp32
+    weights 0.000431 / 0.001753; the whole residual stream kept in float32 between blocks (fp16 only inside the convs)
+    0.000438 / 0.001775. Each is about 2 % of the error, so no single stage (pixel shuffle is a reshape, GroupNorm
+    statistics and scale are already float32, the 17 x 17 row GEMMs accumulate in the GEMM's float32) carries it; the
+    rest is the rounding of fp16 activations between convs, which any fp16 port has. The variants that help cost an
+    fp32 stream (double the activation bytes) or an fp32 tail conv at 4x16 output channels for 2 % of the margin, and
+    still sit 2.5 % under the p99 bound, so none was kept. Tolerances untouched.
   - Source libraries lost from the Metal cache also hit small models, and a sweep that runs each ref twice back to back
     hides it: `parseq-tiny` and `ppocrv5-mobile` first call 0.09 s right after a run of itself, 0.35 s after a process
     that built one new library, 0.57-1.1 s after more of them. Cause found, nothing changed in fastforks: it is the
