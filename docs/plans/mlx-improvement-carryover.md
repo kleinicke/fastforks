@@ -195,7 +195,7 @@ Metal conv implementation, not the port; they stay MPS-routed (`apple_mlx.json` 
     (`_by_matrices`). Larger images (above about 2300 px high, 3840 px wide or 4.7 MP) still build MLX FFT
     pipelines: there the matrices cost warm time (features 256 x 384 +2 %, 500 x 75 +7 %). The decoder (ConvT
     upsampling) holds the peak memory, not the Fourier units.
-  - Torch still imported on MLX: sam3, nnfoundation, nninteractive, totalsegmentator. The
+  - Torch still imported on MLX: nninteractive only (nnfoundation 2026-12-05 and totalsegmentator v2 refs 2026-12-06 no longer do). The
     splat families (mvsplat, depthsplat, resplat, anysplat), triposr, mapanything and matanyone no longer do (2026-12-05).
   - CUDA was not run for any of the run's changes.
 - Cold start outside Metal compilation (2026-12-05, M1 Pro, new process, warm conversion and shader caches, compiled
@@ -269,7 +269,14 @@ Metal conv implementation, not the port; they stay MPS-routed (`apple_mlx.json` 
       the reshapes and the output shapes of the custom depthwise kernel.
   - Rejected: caching `mlx_conv.reflect_pad`'s index arrays (40 pads in one compiled function, new sizes: 27.6 ->
     25.1 ms; at most about 5 ms on `big-lama`).
-  - `_aa_taps` (antialiased resize weights in NumPy) still costs 1-4 ms per new size.
+  - `_aa_taps` (antialiased resize taps): fixed 2026-12-06 (CHANGELOG). It built a dense `[out, in]` matrix per axis
+    (0.6 to 9 ms at a new size); `_window_taps` now writes the taps from the filter windows, byte-identical to
+    `_taps(antialias_weights(...))` (476 axis-size pairs plus `test_window_taps_are_the_dense_matrix_taps`): 0.2-0.5 ms.
+  - Re-measured 2026-12-06 (M1 Pro, loaded by other jobs, so the extras are only indicative): the new-size delay of
+    `raft-stereo-eth3d`, `sea-raft-s`, `nafnet-gopro` and `nmrf-sceneflow` is not Python work. A cProfile of a new
+    size minus the same size warm shows the extra only inside the evaluations (raft-stereo `_iteration` / `_trunk`,
+    sea-raft `run`, nafnet `_step`) and, for nmrf, about 9 ms of `mx.compile` retrace in its `__call__`: buffer
+    allocation and retrace, with no table to move to NumPy or cache. Not changed (no safe cut found).
 - Large-input sweep (2026-12-05, M1 Pro 16 GB, uint8 NumPy images, 3000x4000 against 720x1280, warm calls; features,
   classification, retrieval, detection, depth, segmentation, pose, promptable segmentation, matting, OCR). Fixed
   (CHANGELOG): Pillow's input resize (NumPy loop / gather per tap), OWLv2's blur, Grounding DINO's input resize. Checked,
@@ -370,7 +377,7 @@ CHANGELOG. The conversion sources changed, so `sam3` reconverts once.
   them once at conversion (`mlx_net.tables`), so a first load and every `load(weights=...)` need PyTorch. Their cache
   key holds `net/sam3.py`'s hash: an edit there rebuilds them (with PyTorch) once.
 - Not torch-free yet: `video` (frame resize in `model.prepare`, `video.prefetch`, `video_instances`, result tensors).
-- TotalSegmentator and nnInteractive still import torch: their glue (`volume/_nnunet.py`, `_resample.py`, `_post.py`,
+- nnInteractive still imports torch (TotalSegmentator v2 refs do not since 2026-12-06, see below): its glue (`volume/_nnunet.py`, `_resample.py`, `_post.py`,
   the model modules; over 200 `torch.` uses) is the network's whole host side and needs a port of its own.
 
 ## Process edges (2026-12-05)
@@ -396,10 +403,11 @@ saves, `run_many`, pairs, search, tracking, multiview, OCR, SAM 2.1 point / box)
 - Done 2026-12-06: calibrated `rig=` stereo calls and `run_many` (`stereo/geometry/{xp,host,remap_mlx}.py`; one camera
   math for torch and NumPy through `xp.ops`; see torch-free.md).
 - Done 2026-12-06: `stereo.from_photos` with NumPy outputs, MLX models and a sparse matcher (see torch-free.md). Open:
-  a 1080p calibrated pair is about 25 ms (9%) slower warm than with torch tensors (`_call` copies CHW to HWC for each of
-  the two models, NumPy clip and depth); dense matchers still need torch (`MatchingResult.matches`).
-- Remaining, each a port of its own, not done: SAM 2.1
-  and SAM 3 video, TotalSegmentator, nnInteractive. `example_inputs()` returns torch tensors on purpose (export helper).
+  a 1080p calibrated pair was about 25 ms (9%) slower warm than with torch tensors (`_call` copies CHW to HWC for each of
+  the two models, NumPy clip and depth). The copies now run in row bands on threads (`image.interleaved`: 12.4 -> 2.3 ms
+  per call; las2-s@1 + aliked-lightglue, calibrated 279.6 -> 270.9 ms); the rest of the gap is not re-measured against
+  torch. Dense matchers still need torch (`MatchingResult.matches`).
+- Remaining, a port of its own, not done: nnInteractive. TotalSegmentator (2026-12-06): v2 refs torch-free, bit for bit (total-3mm fp16, new process 2.9 -> 2.3 s, RSS 430 -> 206 MB); v3 cubic, 839 safetensors, user weights, multi-fold, mirror still on torch. `example_inputs()` returns torch tensors on purpose (export helper).
 - A first conversion still needs torch for most families (e.g. `segformer-b0-ade20k` on a cache miss).
 
 ## OCR components (2026-12-05)
@@ -468,4 +476,40 @@ components) 4.9 s in Python loops. Now: skip empty rows, one `flatnonzero` of th
 - Survey of the same day (720x1280 -> 3000x4000, warm ms, MLX peak MiB), nothing else changed: `u2netp` 26 -> 69,
   127 -> 228; `lineart` 87 -> 124; `teed` 15 -> 50, 156 -> 324; `pidinet` 89 -> 126; `mlsd` 40 -> 81; `yolox-tiny`
   18 -> 51 and `rtmdet-tiny-coco` 24 -> 62, peaks unchanged (all with the threaded host conversion in).
+
+## Torch-free SAM 2.1 video (2026-12-06)
+
+- What imported torch on a warm cache: `sam2/mlx.py` `track` (`torch.from_numpy` of the tracker's arrays), `prefetch`
+  from `sam2/video.py` (now `sam2/lookahead.py`), and for SAMURAI `shared/box_kalman` (`isinstance` against the lazy
+  torch; now `arrays.is_tensor`). The tracker (`mlx_video.py`) and the video modules' skeleton were torch-free already.
+- Test: `test_torch_free.py::test_sam2_video_without_torch` (with torch against import blocked, bit-equal); the SAM 2.1
+  video and SAMURAI goldens run in `test_mlx_without_torch` too.
+- The public API tracks forward from frame-0 prompts only; there is no reverse or later-frame refinement to port.
+- Cold start numbers: CHANGELOG. Warm speed (12 frames 480x640, new processes interleaved with the old source) and
+  MLX peak unchanged: about 242 ms per frame for one object, 620-655 ms for four, 664 / 1461-1469 MiB. Single
+  runs on a busy machine varied by up to 30 %.
+- Still torch: a first conversion. (`restoration.remove` and SAM 3 `video` followed on 2026-12-06.)
+
+## Torch-free `restoration.remove` (2026-12-06)
+
+- Done: `restoration/remove_host.py` (NumPy) when the flow model and LaMa are MLX array runners; details in
+  torch-free.md. `masks`, `boxes` and `text` prompts torch-free. M1 Pro, 12 frames 240x320, `masks=`, new process,
+  median of 3: 2.94-3.18 -> 1.69-1.85 s, max RSS 641-643 -> 427-435 MB. Outputs identical to the old path on CPU
+  tensors; against MPS tensors 0.2 % of the uint8 values differ by 1 (the old path's MPS arithmetic).
+- Open: `pose.track_poses` / `anonymize` still torch; the torch path of `remove_objects` leaks a global
+  `set_outputs("numpy")` into its flow call (it fails with `.dim()`) when MLX is not used.
+
+## Torch-free `segment_instances` (2026-12-06)
+
+- What imported torch with MLX models and NumPy outputs: `as_frames` / `Clip` (`isinstance` against the lazy torch), the
+  detector input (`Clip` was made for `det.device`, not the array runner's `HOST`), `ByteTracker` (`.detach().cpu()`, tensor
+  results), `FrameTracks.both` / `clip_boxes` / `query` and the label-map code in `video_instances.py`. With NumPy outputs the
+  old code failed on `.detach` of a NumPy detection.
+- Now NumPy inside, tensors at the end for torch outputs; `ByteTracker.outputs` (default: `get_outputs()`) picks the
+  container. `pose.track_poses` and `pose.anonymize` ask for torch tracks as before (`track_clip(outputs="torch")`).
+- Test: `test_torch_free.py::test_segment_instances_without_torch` (list and batch frames, hold 0 and 5, bit-equal to a
+  process with torch, tensors checked there too). Output equal to the torch route on a 8-frame 240x320 clip (18 arrays).
+- Cold start (new process, load + call, median of 5): 4.38 -> 3.73 s, max RSS 853 -> 702 MB. Dominated by the two model
+  loads and first-call kernel compiles; the call itself is unchanged.
+- No conversion cache layout change (no converter or port source edited).
 

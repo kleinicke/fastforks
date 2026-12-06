@@ -52,7 +52,7 @@ class Clip:
     def __init__(self, frames: Sequence[ImageLike] | np.ndarray | torch.Tensor, device: torch.device) -> None:
         """`frames` as `DepthModel.video` takes them (not empty)."""
         self.frames, self.device = frames, device
-        self.batch = isinstance(frames, np.ndarray | torch.Tensor)
+        self.batch = isinstance(frames, np.ndarray) or arrays.is_tensor(frames)
         self.first = self._convert([0])
         self.shape = (len(frames), *self.first.shape[1:])
 
@@ -69,7 +69,7 @@ class Clip:
             frames = cast("np.ndarray | torch.Tensor", self.frames)
             run = ids == list(range(ids[0], ids[0] + len(ids)))  # a window's new frames: a view, no gather copy
             x = frames[ids[0] : ids[0] + len(ids)] if run else frames[ids]
-            if isinstance(x, torch.Tensor):  # pinned and async: the GPU keeps working on the previous window
+            if arrays.is_tensor(x):  # pinned and async: the GPU keeps working on the previous window
                 x = x.numpy() if self.device is arrays.HOST else to_device(x, self.device)
             return to_rgb_batch(x, self.device)
         parts = to_rgb_batches([self.frames[i] for i in ids], self.device)

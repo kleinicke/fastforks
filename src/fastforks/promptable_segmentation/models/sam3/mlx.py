@@ -6,8 +6,8 @@ resize (torch's CPU antialiased bilinear of the uint8 levels, `shared.mlx_pil.to
 the exemplar boxes' ROI weights (NumPy, `roi_weights`) and the mask upsampling (`shared.mlx_resize`) give the torch
 CPU results bit for bit. The features are the neck levels in the run dtype (NCHW views of NHWC memory); a prompt on
 them reads the MLX arrays they view (`_level`), not a copy. `video` runs the tracker on MLX as well
-(`net.mlx_tracker`: its heads float32, the memory modules in the run dtype); it imports PyTorch for the frames'
-resize (`model.prepare`, in the loader's thread) and returns torch tensors.
+(`net.mlx_tracker`: its heads float32, the memory modules in the run dtype); the frames are resized by `pixels` and the
+results are NumPy arrays: it imports no PyTorch either.
 """
 
 from __future__ import annotations
@@ -225,15 +225,12 @@ class MlxPortable(Runner):
         labels: np.ndarray | None,
         boxes: np.ndarray | None,
         masks: np.ndarray | None,
-    ) -> dict[str, torch.Tensor]:
-        """`model._Sam3.track` on MLX (`net.mlx_tracker`): PyTorch resizes the frames; results as torch tensors."""
-        import torch  # noqa: PLC0415 - the frames' resize and the video results
-
+    ) -> dict[str, np.ndarray]:
+        """`model._Sam3.track` on MLX (`net.mlx_tracker`): the frames' resize is `pixels`; NumPy in and out."""
         from fastforks._core.mlx import mx  # noqa: PLC0415 - imports mlx
+        from fastforks.shared.frame_prefetch import prefetch  # noqa: PLC0415 - no PyTorch
 
-        from .model import prepare  # noqa: PLC0415 - imports torch
         from .net import mlx_tracker  # noqa: PLC0415 - imports mlx
-        from .video import prefetch  # noqa: PLC0415 - imports torch
 
         if self._mlx_video is None:
             self._mlx_video = mlx_tracker.Tracker(mlx_tracker.cached(self.ctx), self.mnet.dt, self.mnet.pos)
@@ -255,18 +252,13 @@ class MlxPortable(Runner):
             coords, labs = np.concatenate(cs, 1), np.concatenate(ls, 1).astype(np.int32)
             p = coords.shape[0]
 
-        def feats(x: torch.Tensor) -> tuple[object, object, object]:
-            l0, l1, l2 = self.mnet.tracker_neck(self.mnet.trunk(mx.array(x.contiguous().numpy())))
+        def feats(frame: np.ndarray) -> tuple[object, object, object]:
+            l0, l1, l2 = self.mnet.tracker_neck(self.mnet.trunk(self.pixels(frame)))
             return l2.astype(mx.float32), tracker.feat_s0(l0), tracker.feat_s1(l1)
 
-        def load(t: int) -> torch.Tensor:
-            frame = torch.from_numpy(np.require(frames(t), requirements=["C", "W"]))
-            return prepare(frame, self.ctx, exact=True)
-
-        # the uint8 resize of a frame runs in the loader's thread, while the GPU works on the frame before
-        loaded = prefetch(load, n_frames)
-        out = tracker.track((feats(x) for x in loaded), n_frames, size, p, coords=coords, labels=labs, mask=mask)
-        return {k: torch.from_numpy(v) for k, v in out.items()}
+        # the frames are loaded in a worker thread while the GPU works on the frame before
+        loaded = prefetch(lambda t: np.require(frames(t), requirements=["C", "W"]), n_frames)
+        return tracker.track((feats(x) for x in loaded), n_frames, size, p, coords=coords, labels=labs, mask=mask)
 
     def module(self) -> torch.nn.Module:
         """No PyTorch module.

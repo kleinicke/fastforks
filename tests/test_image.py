@@ -15,7 +15,7 @@ from PIL import Image
 import fastforks
 from fastforks import InputError
 from fastforks._core import image as image_mod
-from fastforks._core.image import to_rgb_batch, unbatch
+from fastforks._core.image import interleaved, to_rgb_batch, unbatch
 from fastforks._core.upload import device_tensor
 from fastforks.stereo import pipeline
 
@@ -405,3 +405,14 @@ def test_host_uint8_images_become_planar_bit_for_bit(shape):
         assert x.dtype == np.uint8
         assert x.flags.c_contiguous
         np.testing.assert_array_equal(x, want)
+
+
+@pytest.mark.parametrize("size", [(5, 7), (900, 801)])  # below and above the threaded copy's threshold
+@pytest.mark.parametrize("dtype", [np.float32, np.uint8])
+def test_interleaved(size: tuple[int, int], dtype: type) -> None:
+    planar = np.random.default_rng(0).integers(0, 255, (3, *size)).astype(dtype)
+    out = interleaved(planar)
+    assert out.flags.c_contiguous
+    assert out.dtype == dtype
+    np.testing.assert_array_equal(out, np.moveaxis(planar, 0, -1))
+    assert np.shares_memory(interleaved(np.moveaxis(out, -1, 0)), out)  # interleaved memory: no copy

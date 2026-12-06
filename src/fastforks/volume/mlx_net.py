@@ -39,7 +39,6 @@ from functools import cache
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
-import torch
 
 from fastforks._core.errors import WeightsError
 from fastforks._core.mlx import mx, to_mx
@@ -49,6 +48,8 @@ from fastforks.shared.mlx_port import tap
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping
+
+    import torch
 
     from fastforks.volume._nnunet import Plan
 
@@ -313,6 +314,8 @@ class MlxUNet:
 
     def __call__(self, x: torch.Tensor) -> torch.Tensor:
         """`UNet.forward` on torch tensors: float32 logits `[B, heads, *patch]` of `[B, C, *patch]`."""
+        import torch  # noqa: PLC0415 - the torch `Predictor` path only: a host run never calls this
+
         y = self.logits(to_mx(x.float().permute(0, 2, 3, 4, 1).contiguous())).astype(mx.float32)
         return torch.from_numpy(np.array(y)).permute(0, 4, 1, 2, 3).to(x.device)
 

@@ -696,6 +696,31 @@ def _unit_float(a: np.ndarray, scale: float) -> np.ndarray:
     return out
 
 
+def interleaved(a: np.ndarray) -> np.ndarray:
+    """A `[C, H, W]` NumPy image as a contiguous `[H, W, C]`, large ones copied in row bands on threads.
+
+    No copy if its memory is interleaved already. A planar float 1080p image takes 1.5 ms instead of 7.
+    """
+    view = np.moveaxis(a, 0, -1)
+    if view.flags.c_contiguous or a.size < _THREADED:
+        return np.ascontiguousarray(view)
+    out = np.empty(view.shape, a.dtype)
+    rows = -(-a.shape[1] // _CONVERTERS)
+
+    def band(y: int) -> None:
+        for c, plane in enumerate(a):  # plane by plane: NumPy's own transposed copy is far slower
+            out[y : y + rows, :, c] = plane[y : y + rows]
+
+    try:
+        rest = [_threads().submit(band, y) for y in range(rows, a.shape[1], rows)]
+    except RuntimeError:  # interpreter shutdown (an `atexit` handler)
+        return np.ascontiguousarray(view)
+    band(0)
+    for f in rest:
+        f.result()
+    return out
+
+
 def _to_rgb_host(img: ImageLike, *, keep_uint8: bool = False) -> tuple[np.ndarray, int, tuple[float, float] | None]:
     """`_to_rgb` as NumPy (`arrays.HOST`): the same float32 values as the tensor path, computed on the host."""
     a = _as_tensor(img, host=True)

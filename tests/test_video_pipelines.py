@@ -152,16 +152,16 @@ def test_segment_instances_ids_masks_and_held_tracks() -> None:
 def test_segment_instances_labels_widen_for_large_ids() -> None:
     from fastforks.promptable_segmentation.video_instances import _fit, _paint  # noqa: PLC0415 - the helpers
 
-    labels = torch.zeros(2, 4, 4, dtype=torch.uint8)
+    labels = np.zeros((2, 4, 4), dtype=np.uint8)
     labels[0, 0, 0] = 255
     assert _fit(labels, 255) is labels
-    for top, dtype in ((256, torch.int16), (40000, torch.int32), (2**40, torch.int64)):
+    for top, dtype in ((256, np.int16), (40000, np.int32), (2**40, np.int64)):
         wide = _fit(labels, top)
         assert wide.dtype == dtype
-        assert torch.equal(wide.long(), labels.long())  # the values stay
-        masks = torch.zeros(1, 4, 4, dtype=torch.bool)
+        assert np.array_equal(wide.astype(np.int64), labels.astype(np.int64))  # the values stay
+        masks = np.zeros((1, 4, 4), dtype=bool)
         masks[0, 1] = True
-        wide[1] = _paint(masks, torch.tensor([top]), torch.tensor([[0.0, 0.0, 4.0, 2.0]]), wide.dtype)
+        wide[1] = _paint(masks, np.array([top]), np.array([[0.0, 0.0, 4.0, 2.0]]), wide.dtype)
         assert int(wide[1, 1, 0]) == top
 
 

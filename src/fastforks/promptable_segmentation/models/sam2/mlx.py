@@ -3,8 +3,8 @@
 The image encoder is `mlx_net`, the prompt side `mlx_heads`, the video tracker `mlx_video`. The input is upstream
 `SAM2Transforms` (antialiased bilinear resize to the square: `shared.mlx_resize`, bit for bit PyTorch's on the CPU,
 then mean / std), the prompts are prepared in NumPy, the masks resized bilinearly on MLX. The weights come from the
-conversion cache; `model` (PyTorch) is imported only for a first load, which converts the checkpoint, or if the cached
-structure does not suffice. `video` still imports PyTorch (the video modules' skeleton, the result tensors).
+conversion cache; `model` and `video` (PyTorch) are imported only for a first load, which converts the checkpoint, or if
+the cached structure does not suffice. Video tracking is NumPy in and out as well.
 """
 
 from __future__ import annotations
@@ -22,8 +22,6 @@ from .params import LOGIT_CLAMP, PATCH_STRIDE, STRIDE, Params
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-
-    import torch
 
     from fastforks._core.mlx import mx
     from fastforks.promptable_segmentation._runner import Context
@@ -211,14 +209,12 @@ class MlxPortable(SamArrays):
         labels: np.ndarray | None,
         boxes: np.ndarray | None,
         masks: np.ndarray | None,
-    ) -> dict[str, torch.Tensor]:
-        """`SAM2VideoPredictor`, the whole loop on MLX (`mlx_video.MlxTracker.track`); results as torch tensors."""
-        import torch  # noqa: PLC0415 - video results are torch tensors
-
+    ) -> dict[str, np.ndarray]:
+        """`SAM2VideoPredictor`, the whole loop on MLX (`mlx_video.MlxTracker.track`)."""
         from fastforks._core.mlx import mx  # noqa: PLC0415 - imports mlx
+        from fastforks.shared.frame_prefetch import prefetch  # noqa: PLC0415 - only video needs it
 
         from .mlx_video import frame  # noqa: PLC0415 - imports mlx
-        from .video import prefetch  # noqa: PLC0415 - imports torch
 
         tracker, ctx = self._mlx_tracker(), self.ctx
         s, io = ctx.params.image_size, ctx.io
@@ -236,8 +232,7 @@ class MlxPortable(SamArrays):
         mean, std = (IMAGENET_MEAN, IMAGENET_STD) if io.input == "imagenet" else (io.mean, io.std)
         feed = prefetch(lambda t: frame(np.asarray(frames(t), np.float32), s, mean, std), n_frames)
         kf = ctx.params.kf_score_weight if ctx.params.samurai else None
-        out = tracker.track(feed, n_frames, size, p, coords=coords, labels=labs, mask=mask, kf_weight=kf)
-        return {k: torch.from_numpy(v) for k, v in out.items()}
+        return tracker.track(feed, n_frames, size, p, coords=coords, labels=labs, mask=mask, kf_weight=kf)
 
 
 RUNNERS = {"portable_mlx": MlxPortable}

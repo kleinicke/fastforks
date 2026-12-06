@@ -15,7 +15,7 @@ from fastforks.volume import _resample
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
-__all__ = ["Norm", "Plan", "configuration_of", "read_plan", "sliding_steps"]
+__all__ = ["MAX_RESAMPLED_VOXELS", "Norm", "Plan", "configuration_of", "depth_slices", "read_plan", "sliding_steps"]
 
 _DNA = "dynamic_network_architectures.architectures.unet."
 _ARCHS = {_DNA + "PlainConvUNet": "plain", _DNA + "ResidualEncoderUNet": "resenc"}
@@ -27,6 +27,7 @@ _NORMS = (
     "RGBTo0_1Normalization",
 )
 _2D = 2
+MAX_RESAMPLED_VOXELS = 10**9  # 4 GB as float32: above it a wrong spacing is far likelier than a real scan
 
 
 @dataclass(frozen=True)
@@ -253,3 +254,13 @@ def sliding_steps(size: Sequence[int], patch: Sequence[int], step: float) -> lis
         actual = (i - k) / (n - 1) if n > 1 else 99999999999
         out.append([round(actual * j) for j in range(n)])
     return out
+
+
+def depth_slices(start: int, length: int, capacity: int) -> tuple[tuple[slice, slice], ...]:
+    """Pair each physical ring-buffer span with its corresponding span in the incoming window."""
+    at = start % capacity
+    lead = min(length, capacity - at)
+    first = (slice(at, at + lead), slice(0, lead))
+    if lead == length:
+        return (first,)
+    return first, (slice(0, length - lead), slice(lead, length))

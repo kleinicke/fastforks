@@ -91,7 +91,7 @@ class VolumeResult(NumpyOutputs):
             write_nifti(path, self.labels, self.meta)
             return
         check_suffix(path, (".nii.gz", ".nii", ".npy"), type(self).__name__)
-        atomic_write(path, lambda tmp: np.save(tmp, self.labels.detach().cpu().numpy()))
+        atomic_write(path, lambda tmp: np.save(tmp, arrays.to_numpy(self.labels)))
 
 
 @dataclass(frozen=True)
@@ -177,11 +177,16 @@ def _float32(x: Any, device: torch.device) -> Any:  # noqa: ANN401 - tensor or a
     return x.to(device, torch.float32, non_blocking=x.device.type != "mps")  # off MPS: awaited
 
 
-def _check_intensities(x: torch.Tensor, ref: str) -> None:
+def _check_intensities(x: Any, ref: str) -> None:  # noqa: ANN401 - tensor or array
     """NaN / inf are an error; a value range that cannot be Hounsfield units (CT) is logged once per call."""
-    lo, hi = (float(v) for v in torch.stack(torch.aminmax(x)).tolist())  # one host sync, not one per value
+    if isinstance(x, np.ndarray):
+        lo, hi = float(x.min()), float(x.max())  # NaN propagates through both
+        bad = int((~np.isfinite(x)).sum()) if not (math.isfinite(lo) and math.isfinite(hi)) else 0
+    else:
+        lo, hi = (float(v) for v in torch.stack(torch.aminmax(x)).tolist())  # one host sync, not one per value
+        bad = int((~torch.isfinite(x)).sum()) if not (math.isfinite(lo) and math.isfinite(hi)) else 0
     if not (math.isfinite(lo) and math.isfinite(hi)):
-        msg = f"the volume has NaN or infinite voxels ({int((~torch.isfinite(x)).sum())}): fill or mask them first"
+        msg = f"the volume has NaN or infinite voxels ({bad}): fill or mask them first"
         raise InputError(msg)
     if "totalsegmentator" in ref and hi - lo <= _MIN_HU_RANGE:
         logging.getLogger("fastforks.volume").warning(
@@ -244,7 +249,8 @@ class VolumeModel(core.Model):
             InputError: Wrong number of dimensions or channels, neither or both of `spacing` and `meta`, a spacing that
                 is not three positive numbers, or a volume not on the grid of `meta`.
         """
-        x = _volume(volume, self.channels, self.variant.ref)
+        host = self._device is arrays.HOST
+        x = _volume(volume, self.channels, self.variant.ref, host=host)
         if (spacing is None) == (meta is None):
             msg = "give the voxel size as spacing=(d, h, w) in mm or meta= (from read_nifti), one of the two"
             raise InputError(msg)
@@ -258,7 +264,7 @@ class VolumeModel(core.Model):
             msg = f"spacing must be three positive voxel sizes in mm (D, H, W), got {spacing!r}"
             raise InputError(msg)
         with self._session():
-            x = x.to(self._device, torch.float32, non_blocking=x.device.type != "mps")  # off MPS: awaited
+            x = _float32(x, self._device)
             _check_intensities(x, self.variant.ref)
             out = self._runner(x, sp)
             labels = self._check_outputs(out, {"labels": tuple(x.shape[1:])}, cast=False)["labels"]

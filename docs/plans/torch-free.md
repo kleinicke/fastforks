@@ -58,7 +58,7 @@ Torch-free (warm cache, NumPy or torch outputs):
 | Promptable segmentation: CLIPSeg (`promptable_segmentation/models/clipseg`) | `clipseg` | portable | `mlx.py` array runner, `params.py`; the processor's uint8 antialiased resize is `mlx_pil.torch_u8_bilinear`; `_api.py` has the NumPy path for text prompts (embeddings stay tensors with torch outputs) |
 | Promptable segmentation: InsID3 (`promptable_segmentation/models/insid3`) | `insid3-vitl16` | portable | `mlx.py` array runner, `params.py`; `match.py` is the matching and clustering in NumPy, in the summation order of PyTorch's CPU kernels; `_api.py` has the NumPy path for reference images and masks |
 | Promptable segmentation: SAM, SAM-HQ, MobileSAM, EfficientViT-SAM (`promptable_segmentation/models/{sam,sam_hq,mobile_sam,efficientvit_sam}`) | `sam-vit-b`, `sam-hq-vit-b`, `mobile-sam`, `efficientvit-sam-l0` | portable | `mlx.py` array runners on `_sam_mlx.SamArrays`, `params.py`; point / box / mask prompts; preprocessing and prompt scaling in NumPy; `mlx_sam_heads.Twins` finds the encoder maps again by their NumPy memory |
-| Promptable segmentation: SAM 2.1, EdgeTAM (`promptable_segmentation/models/{sam2,edgetam}`) | `sam2.1-hiera-tiny`, `edgetam` | portable | `mlx.py` array runners, `params.py`; point / box / mask prompts; antialiased input resize in `mlx_resize.antialias_bilinear`; weight-derived arrays (folded neck, position map, padded attention) cached through `sam2.mlx_net.Later`; `video` still imports torch |
+| Promptable segmentation: SAM 2.1, EdgeTAM (`promptable_segmentation/models/{sam2,edgetam}`) | `sam2.1-hiera-tiny`, `edgetam` | portable | `mlx.py` array runners, `params.py`; point / box / mask prompts; antialiased input resize in `mlx_resize.antialias_bilinear`; weight-derived arrays (folded neck, position map, padded attention) cached through `sam2.mlx_net.Later`; `sam2` `video` (and SAMURAI) too (2026-12-06; EdgeTAM has none on MLX); `segment_instances` too (2026-12-06, below) |
 
 Not yet, by kind of MLX port (`fastforks.shared.mlx_port`, `mlx_wrap`):
 
@@ -66,7 +66,7 @@ Not yet, by kind of MLX port (`fastforks.shared.mlx_port`, `mlx_wrap`):
   torch pre/post-processing): Depth Anything 3, Depth Pro, R-CNN detection, DINOv2 / DINOv3 / C-RADIO / TIPSv2
   features (the features task resizes and normalises in torch before the runner, and `dinov2/mlx_net` imports the
   torch `model.py` for its position table: `mlx_vit.dinov2_table` already has the NumPy path), GIMM-VFI with `ds_factor != 1` (runs the graph translation, torch)
-  interpolation, SAM 3 `video` (`mlx_tracker`: frame resize, video bookkeeping and result tensors), libnet `mlx_features` /
+  interpolation, libnet `mlx_features` /
   `mlx_vit_cls` users, volume (`_mlx`). Each needs its pre/post-processing in NumPy or MLX (as `mlx_resize` did for
   DAv2), `arrays = "numpy"` on its MLX runners, a lazy-torch model module, and a ref in `TORCH_FREE`. These are the
   next step-1 candidates, most-used first: features DINOv2 (shared with many depth ports), Depth Pro / DA3,
@@ -205,7 +205,7 @@ person batching), the API takes and returns arrays, and `rtmpose` is the pilot (
 
 ## Left on torch, and why (surveyed 2026-12-01)
 
-- Dense matching `matches` / `verify` (RoMa, LoMa, DeDoDe-style warps): the warp sampling (torch Generator Gumbel top-k, `cdist` density) and the estimators take and return torch tensors by design; the plain `__call__` of every matcher is torch-free (2026-12-02).
+- Dense matching `matches` / `verify` (RoMa, LoMa, DeDoDe-style warps): the warp sampling (torch Generator Gumbel top-k, `cdist` density) and the estimators take and return torch tensors by design; the plain `__call__` of every matcher is torch-free (2026-12-02). Re-checked 2026-12-06: not bit-reproducible in NumPy: float32 `log(-log(u))` differs in the last bit for 1.8% of values (changes the top-k picks), and `cdist` density goes through torch sgemm plus its own reduction order (18,672 of 20,000 densities differed in a rough emulation). Only `balanced=False` or a different (non-identical) sampler would be torch-free: a maintainer decision.
 - Volume (nnfoundation, nninteractive, totalsegmentator): the task API, resampling, nnU-Net sliding-window engine and
   post-processing (~3,000 lines) are torch and the results are torch tensors. A torch-free path would save ~0.9 s on
   calls that take seconds to minutes: skipped as poor value (2026-12-01).
@@ -261,7 +261,18 @@ read-back is the one tested against torch for the disparity).
 ## Done 2026-12-05: volume, nnFoundation
 
 `volume/_plan.py` (plans and sliding steps, torch-free) plus `nnfoundation/{params,mlx}.py`; `VolumeEncoder` takes NumPy
-volumes on the host path. nnInteractive and TotalSegmentator still run on the torch volume glue.
+volumes on the host path. nnInteractive still runs on the torch volume glue: judged infeasible bit-exact on 2026-12-06 (torch float32 mean/std depends on thread count; adaptive_avg_pool3d "area" differs by one ulp for 3-wide windows; trilinear is reproducible with fma index math).
+
+## Done 2026-12-06: volume, TotalSegmentator (v2 grid)
+
+`volume/_host.py` (gaussian, nonzero box, CT normalise, pad, `fma`, `zoom_linear`, `zoom_nearest` in NumPy, checked by
+`tests/test_volume_host.py`), `volume/_host_mlx.py` (windowed accumulation on an `MlxUNet`; `MlxPredictor` now calls it),
+`_nnunet_params.py`, `totalsegmentator/{params,mlx}.py`. `RunnerFallback` (`_core/runner.py`) lets an array runner decline a
+load; `_build_mlx` then builds `MLX_FALLBACK["portable_mlx"]` (the torch `mlx_port(Portable)`). Covered: the catalogue v2
+refs (spacing > 0, `input_resampling == "plans"`), fold 0, CT norms. Falls back: v3 (cubic: LAPACK and sgemm round
+differently in NumPy), 839 safetensors, user weights, folds > 1, mirroring, embedded, non-CT norms, regions, spacing not
+equal to the plan's. Test: `test_totalsegmentator_without_torch` (blocked child vs torch process with `_covered` forced
+False, bit for bit). Still torch: the `FASTFORKS_MLX_GRAPH` switch, a first conversion.
 
 ## Status 2026-12-01: what is left
 
@@ -313,27 +324,73 @@ NumPy arrays for an array runner (`ImageEmbeddings.features` are then NumPy with
 outputs; torch-saved embeddings still work). Outputs are bit for bit those of the torch-boundary runners. Cold start to
 the first mask (M1 Pro): about 1.7 to 1.05 s (`sam-vit-b` float32), 1.2 to 0.65 s (`mobile-sam`), 1.9 to 0.8 s
 (`efficientvit-sam-xl0`). Wording of two `InputError`s for non-numeric prompts (string, complex) differs with NumPy
-outputs. SAM 2.1 and EdgeTAM followed (below); left: SAM 3 and video tracking.
+outputs. SAM 2.1 and EdgeTAM followed (below), then SAM 3 image prompts, SAM 2.1 video and SAM 3 video (below).
 
 ## Done 2026-12-04: promptable segmentation, SAM 2.1 and EdgeTAM
 
 Image prompts as for the SAM v1 families (`sam2/mlx.py`, `edgetam/mlx.py`). The encoder input is upstream's
 antialiased bilinear resize, reproduced bit for bit on MLX (`mlx_resize.antialias_bilinear`; PyTorch sums the weights
 in order). It is about as fast as PyTorch's CPU resize up to 1080x1920 and slower on large images (input stage about
-20 vs 10 ms at 3000x4000, 110 vs 23 ms at 4501x9001, M1 Pro). Everything computed from weight values goes through `sam2.mlx_net.Later`. `video` runs the MLX
-tracker as before but imports PyTorch (video module skeleton, result tensors); its mask prompts are NumPy now.
+20 vs 10 ms at 3000x4000, 110 vs 23 ms at 4501x9001, M1 Pro). Everything computed from weight values goes through `sam2.mlx_net.Later`. `video` imported
+PyTorch until 2026-12-06 (below).
+
+## Done 2026-12-06: SAM 2.1 video tracking
+
+`video` of SAM 2.1 (and SAMURAI) runs without torch from a warm conversion cache: the MLX runner returns the tracker's
+NumPy arrays, frame look-ahead moved to `sam2/lookahead.py`, and `shared/box_kalman` tells NumPy from torch through
+`arrays.is_tensor` (an `isinstance` against the lazy torch imported it). The video modules' skeleton was already torch-free
+on a cache hit. Outputs bit for bit those with torch. A first conversion still needs torch. `restoration.remove` and SAM 3 `video` followed (below).
+
+## Done 2026-12-06: SAM 3 video tracking
+
+`video` of SAM 3 runs without torch from a warm conversion cache. The MLX tracker (`net/mlx_tracker`, its neck and
+trunk in `mlx_net`) already was MLX; what imported torch was the runner's `track`: the frames' resize
+(`model.prepare` on torch in the loader thread), `video.prefetch` and the result tensors. Now each frame goes through
+`pixels` (`mlx_pil.torch_u8_bilinear` plus the mean / std lookup, the same as the image path, on the GPU in the main
+thread; the loader thread only reads the frame, `sam2/lookahead.prefetch`) and `track` returns the tracker's NumPy
+arrays. Bit for bit those with torch (`test_sam3_video_without_torch`: point, box and mask prompts, two objects, a clip
+longer than the memory bank). M1 Pro, `sam3`, new process, load and a 4-frame 100x150 box video, 3 runs: 7.0 s ->
+6.4-8.5 s (dominated by the ViT-L trunk), max RSS 2170 -> 1945 MB. No converter or cache layout change. Still torch: a
+first conversion (the position encoding / RoPE tables), `restoration.remove` aside.
+
+## Done 2026-12-06: restoration.remove
+
+`restoration.remove_objects` runs torch-free when the flow model and LaMa are array runners (MLX from warm caches): every
+model in the chain already was one (SAM 2.1 video, `segment_instances` with Grounding DINO for `text=`, SEA-RAFT, LaMa);
+the glue was torch. `restoration/remove_host.py` is `remove.py` step for step in NumPy (dilation, the flow chains, the
+forward-backward check, `grid_sample` / `avg_pool2d` / nearest-resize emulations, composition, keyframe LaMa, the last
+pass); `remove_objects` takes it when `flow_model._arrays` and `lama._arrays` hold, prompts are NumPy
+(`_masks_host`, `set_outputs("numpy")` around the segmenter), and `RemovedVideo` holds NumPy arrays under NumPy outputs
+(tensors via `arrays.to_torch` for torch outputs). The torch path stays for every other backend. Each primitive matches
+torch CPU bit for bit (`grid_sample` align_corners: positions unnormalised as `(g+1)*((size-1)/2)`, the four taps summed
+`((nw+ne)+sw)+se`; ceil-mode `avg_pool2d` divided by the clipped window area); the chains work only on the pixels that
+still need a source, and `sample` gathers from a flat index. Against the old path with its tensors on CPU: frames, mask,
+inpainted and keyframes identical (`masks` and `mask0` prompts; `box` differs by one mask pixel, which is the torch
+segmenter on CPU against MLX SAM, not this code). Against the old path as it ran (tensors on MPS): 0.2 % of the
+uint8 values differ by 1, none outside the mask: MPS elementwise arithmetic is not bit-exact with the CPU's.
+Test: `test_remove_objects_without_torch`.
+
+## Done 2026-12-06: segment_instances
+
+`segment_instances` runs torch-free with MLX detector and segmenter from warm caches under `set_outputs("numpy")`. The loop is
+NumPy (`video_instances.py`: label map, `_fit`, `_paint`, `_seen`; the masks come back through `arrays.to_numpy`), and tensors
+are built at the end for `outputs="torch"`. `detection/_tracks.py`: `ByteTracker` reads NumPy or torch detections without
+importing torch and builds `ObjectTracks` as arrays or tensors (`bt.outputs`, else `get_outputs()`); `detection/_video.py`:
+`clip_boxes`, `FrameTracks.both`, class filtering and `query` (NumPy class ids) work on either; frames of an array
+runner reach the detector as a BHWC batch (`input_device`). `depth._api.Clip` and `as_frames` no longer test against the lazy
+torch. Values equal the torch route (label maps, boxes and ids bit for bit). `pose.track_poses` / `anonymize` keep their torch tracks.
 
 ## Done 2026-12-05: SAM 3 image prompts
 
 Text and exemplar-box prompts (`sam3/mlx.py`, `params.py`): the processor's uint8 resize is
 `mlx_pil.torch_u8_bilinear`, the exemplar ROI weights are NumPy, the mask upsampling `mlx_resize.bilinear`; all bit for
 bit the torch CPU steps they replace. The position encoding and RoPE tables are still computed by PyTorch, once, and
-kept in the conversion cache. `video` imports PyTorch as before.
+kept in the conversion cache. `video` followed on 2026-12-06 (below).
 
 ## Remaining task areas (scan 2026-12-02)
 
 A scan with a torch-blocking import finder (the `tests/test_torch_free.py` method) over every task package: the tasks
-with no ref in `TORCH_FREE` are `multiview`, `promptable_segmentation` and `volume`; every other task has array runners
+with no ref in `TORCH_FREE` are `multiview`, `promptable_segmentation` and `volume` (SAM 3 `video` is done); every other task has array runners
 (`multiview` has four families and `promptable_segmentation` every image path since 2026-12-04 / 05).
 SAM 3 video and the volume tasks are listed below. Their remaining model modules import torch eagerly, and the
 task API itself uses torch tensors as the data model, so each is a task-level port like the depth one (array path in the
@@ -342,8 +399,7 @@ API, lazy torch, array runners), not a per-family one:
 | Task | Size of the torch surface | What has to move |
 |---|---|---|
 | multiview (`patchmatchnet`, `mvsanywhere`, `mvsplat`, `depthsplat`, `resplat`, `anysplat`, `mapanything`, `triposr`) | `_api.py` 580 lines (52 torch lines), `_fuse.py`, `_video.py`, `_gaussians.py`, per-family `model.py` | `Scene` result fields as arrays, `unproject` / `extrinsics` / fusion in NumPy, camera checks, `_rig`, per-family `model.py` split (torch module vs `Params` + array runner) |
-| promptable_segmentation (video) | `_runner.py`, `video_instances.py`, `sam3/video.py`, `sam2/video.py` | video tracker state, result tensors |
-| volume (TotalSegmentator, nnInteractive) | `_nnunet.py` 1327 lines, `_api.py`, `_post.py`, `_resample.py` | nnU-Net planning / sliding window / resampling / post-processing in NumPy (`volume/_mlx.py` already runs the net on MLX) |
+| volume (nnInteractive; TotalSegmentator v2 done 2026-12-06) | `_nnunet.py` 1327 lines, `_api.py`, `_post.py`, `_resample.py` | nnU-Net planning / sliding window / resampling / post-processing in NumPy (`volume/_mlx.py` already runs the net on MLX) |
 
 The "151 graph modules" count above is stale: 208 files now mention `mlx_graph`, `mlx_wrap.port` or `GRAPH_RUNNERS`
 (cards, kernels and tests included); the hand ports replaced the graph arms in the default MLX route for every family

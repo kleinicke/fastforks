@@ -25,7 +25,8 @@ import torch
 
 from fastforks.shared import mlx_wrap
 from fastforks.volume import _resample
-from fastforks.volume._nnunet import Predictor, _depth_slices, _labels_dtype, gaussian, sliding_steps
+from fastforks.volume._nnunet import Predictor, _labels_dtype, gaussian
+from fastforks.volume._plan import depth_slices, sliding_steps
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Sequence
@@ -39,7 +40,7 @@ _SUMMED = 64  # logit depth planes weighted and added at once (bounds the float3
 
 
 def _pieces(physical: slice, local: slice) -> Iterator[tuple[slice, slice]]:
-    """`(physical, local)` of `_depth_slices` in pieces of at most `_SUMMED` planes."""
+    """`(physical, local)` of `depth_slices` in pieces of at most `_SUMMED` planes."""
     for i in range(0, local.stop - local.start, _SUMMED):
         n = min(_SUMMED, local.stop - local.start - i)
         yield slice(physical.start + i, physical.start + i + n), slice(local.start + i, local.start + i + n)
@@ -67,7 +68,7 @@ class MlxPredictor(Predictor):
         rounded. The sums are `[patch depth, H, W, heads]`, so a window's logits are added without a transpose and the
         argmax reads the heads contiguously; one window per network call (two only raise the peak).
         """
-        from fastforks._core.mlx import mx, to_mx  # noqa: PLC0415 - MLX only
+        from fastforks.volume._host_mlx import accumulate  # noqa: PLC0415 - MLX only
         from fastforks.volume.mlx_net import MlxUNet  # noqa: PLC0415 - MLX only
 
         if full or not self._one_plain_net():
@@ -75,33 +76,7 @@ class MlxPredictor(Predictor):
         net = self.nets[0]
         if not isinstance(net, MlxUNet):
             return self._accumulate_graph(x, net) if _is_graph(net) else super()._accumulate(x, full=full)
-        p = self.plan
-        k0, k1, k2 = p.patch_size
-        self._gauss = gaussian(p.patch_size, x.device)
-        g = to_mx(self._gauss)[..., None]
-        steps = sliding_steps(x.shape[1:], p.patch_size, self.step)
-        d, h, w = x.shape[1:]
-        dtype = _labels_dtype(p.n_labels)
-        xm = mx.contiguous(to_mx(x).transpose(1, 2, 3, 0).astype(net.dtype))  # [D, H, W, C]
-        acc = mx.zeros((k0, h, w, p.n_outputs), dtype=mx.float16)
-        labels = torch.empty((d, h, w), dtype=dtype)
-        for i, a in enumerate(steps[0]):
-            for b in steps[1]:
-                for c in steps[2]:
-                    ys, xs = slice(b, b + k1), slice(c, c + k2)
-                    y = net.logits(xm[None, a : a + k0, ys, xs])[0] * g  # [*patch, heads]
-                    for physical, local in _depth_slices(a, k0, k0):
-                        acc[physical, ys, xs] = (acc[physical, ys, xs] + y[local]).astype(mx.float16)
-                    mx.eval(acc)
-                    del y
-            end = steps[0][i + 1] if i + 1 < len(steps[0]) else d
-            for physical, local in _depth_slices(a, end - a, k0):
-                idx = mx.argmax(acc[physical], axis=-1).astype(mx.uint8 if dtype == torch.uint8 else mx.int16)
-                if i + 1 < len(steps[0]):
-                    acc[physical] = mx.zeros((1,), dtype=mx.float16)
-                mx.eval(idx, acc)
-                labels[a + local.start : a + local.stop] = torch.from_numpy(np.array(idx))
-        return labels
+        return torch.from_numpy(accumulate(net, self.plan, self.step, x.cpu().numpy()))
 
     def _one_plain_net(self) -> bool:
         """One fold network called as `net(x)` (kernels runners replace `forward`), no mirroring, argmax labels."""
@@ -207,12 +182,12 @@ class MlxPredictor(Predictor):
                 y = net.raw(batch.to(dtype=self.dtype or batch.dtype)) * g  # [B, heads, *patch] float32
                 for n, (a0, b, c) in enumerate(chunk):
                     ys, xs = slice(b, b + k1), slice(c, c + k2)
-                    for physical, local in _depth_slices(a0, k0, k0):
+                    for physical, local in depth_slices(a0, k0, k0):
                         acc[:, physical, ys, xs] = (acc[:, physical, ys, xs] + y[n, :, local]).astype(mx.float16)
                 mx.eval(acc)
                 del y
             end = steps[0][i + 1] if i + 1 < len(steps[0]) else d
-            for physical, local in _depth_slices(a, end - a, k0):
+            for physical, local in depth_slices(a, end - a, k0):
                 idx = mx.argmax(acc[:, physical], axis=0).astype(mx.uint8 if dtype == torch.uint8 else mx.int16)
                 if i + 1 < len(steps[0]):
                     acc[:, physical] = mx.zeros((1,), dtype=mx.float16)
@@ -235,7 +210,7 @@ class _Sums:
         """Add the window at depth `a`: `part(depths)` its logits (run dtype), `g` the Gaussian."""
         from fastforks._core.mlx import mx  # noqa: PLC0415 - MLX only
 
-        for physical, local in _depth_slices(a, self.depth, self.depth):
+        for physical, local in depth_slices(a, self.depth, self.depth):
             for ring, z in _pieces(physical, local):
                 self.logits[ring, ys, xs] = _weighted_add()(self.logits[ring, ys, xs], part(z), g[z, ..., None])
                 self.weight[ring, ys, xs] = (self.weight[ring, ys, xs] + g[z]).astype(mx.float16)
@@ -267,7 +242,7 @@ class _Sums:
             out = mx.zeros(size, dtype=mx.float16)
             if previous is not None:
                 out[:1] = previous
-        for physical, local in _depth_slices(a, end - a, self.depth):
+        for physical, local in depth_slices(a, end - a, self.depth):
             for ring, z in _pieces(physical, local):
                 z0, z1 = max(a + z.start, zk.start), min(a + z.stop, zk.stop)
                 if z0 < z1:

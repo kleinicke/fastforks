@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import copy
 import json
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
 
@@ -32,6 +32,7 @@ from fastforks.volume._nnunet import (
     conv3d,
     read_plan,
 )
+from fastforks.volume._nnunet_params import _FILES, Params, weight_names
 from fastforks.volume._runner import Runner
 
 if TYPE_CHECKING:
@@ -39,9 +40,8 @@ if TYPE_CHECKING:
 
     from fastforks.volume._runner import Context
 
-__all__ = ["CHECKPOINT_GLOBALS", "Kernels", "Params", "Portable", "fused_norm_act", "weight_names"]
+__all__ = ["CHECKPOINT_GLOBALS", "Kernels", "Params", "Portable", "fused_norm_act", "network_state", "weight_names"]
 
-_FILES = ("plans.json", "dataset.json")
 _RESIDUAL_SLOPE = 0.01  # LeakyReLU slope of the validated float16 residual plans
 _HACC_CHANNELS = 8  # fixed: the 1 -> 32 channel input conv at 128^3 runs 1.8 ms in torch, 3.0 ms on cudnn_hacc
 # besides the tensors: training state (numpy scalars and arrays in `logging` / `_best_ema`, the device in `init_args`)
@@ -52,41 +52,6 @@ CHECKPOINT_GLOBALS = {
     ("_codecs", "encode"): latin1_encode,
     ("torch", "device"): Inert,
 }
-
-
-@dataclass(frozen=True)
-class Params:
-    """Card `[params]` + variant `params`.
-
-    Attributes:
-        parts: nnU-Net model folders (`<dataset>/<trainer>__<plans>__<configuration>`), merged in this order;
-            `embedded`: the checkpoint files.
-        folds: Folds to ensemble (`fold_<k>/<checkpoint>` in every part; ignored when `embedded`).
-        step: Sliding-window step (fraction of the patch).
-        mirror: Test-time mirroring along the axes the checkpoints allow.
-        configuration: The plans configuration, or empty: the part name's last `__` field (nnU-Net's layout).
-        checkpoint: Checkpoint file name in every fold folder.
-        stream: Keep fold networks on the CPU between parts and stage one part per volume on CUDA.
-        embedded: The parts are bare checkpoints; plans, dataset json and configuration come from their `init_args`.
-    """
-
-    parts: tuple[str, ...]
-    folds: tuple[int, ...] = (0,)
-    step: float = 0.5
-    mirror: bool = True
-    configuration: str = ""
-    checkpoint: str = "checkpoint_final.pth"
-    embedded: bool = False
-    stream: bool = False
-
-
-def weight_names(
-    parts: Sequence[str], folds: Sequence[int], checkpoint: str = "checkpoint_final.pth", *, embedded: bool = False
-) -> list[str]:
-    """The weight file names of a variant, in the order the runner reads them."""
-    if embedded:
-        return list(parts)
-    return [f"{p}/{f}" for p in parts for f in (*_FILES, *(f"fold_{k}/{checkpoint}" for k in folds))]
 
 
 def _json(path: Path) -> dict[str, Any]:
@@ -113,6 +78,16 @@ def _mirror_axes(path: Path, plan: Plan) -> tuple[int, ...]:
         ckpt = restricted_load(path, CHECKPOINT_GLOBALS)
         axes = ckpt.get("inference_allowed_mirroring_axes") or () if isinstance(ckpt, dict) else ()
     return tuple(int(a) + (3 - plan.dims) for a in axes)
+
+
+def network_state(ctx: Context, index: int) -> dict[str, torch.Tensor]:
+    """The network tensors of weight file `index`: nnU-Net's pickled checkpoint or its safetensors export."""
+    if ctx.params.checkpoint.lower().endswith(".safetensors"):
+        sd = ctx.state_dict(index, strip="")
+        # nnU-Net 2.9 stores training state separately from the flat network tensors.
+        sd.pop("__nnunet_checkpoint_state__", None)
+        return sd
+    return ctx.state_dict(index, key="network_weights", strip="", extra=CHECKPOINT_GLOBALS)
 
 
 class Portable(Runner):
@@ -192,13 +167,8 @@ class Portable(Runner):
         return net
 
     def _network_state(self, index: int) -> dict[str, torch.Tensor]:
-        """The network tensors of weight file `index`: nnU-Net's pickled checkpoint or its safetensors export."""
-        if self.ctx.params.checkpoint.lower().endswith(".safetensors"):
-            sd = self.ctx.state_dict(index, strip="")
-            # nnU-Net 2.9 stores training state separately from the flat network tensors.
-            sd.pop("__nnunet_checkpoint_state__", None)
-            return sd
-        return self.ctx.state_dict(index, key="network_weights", strip="", extra=CHECKPOINT_GLOBALS)
+        """The network tensors of weight file `index` (`network_state`)."""
+        return network_state(self.ctx, index)
 
     def _dtype_of(self) -> torch.dtype:
         return torch.float16 if self.ctx.dtype == "float16" else torch.float32

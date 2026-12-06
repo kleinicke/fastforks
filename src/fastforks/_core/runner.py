@@ -180,6 +180,14 @@ def host(fn: Any) -> Any:  # noqa: ANN401 - any function
     return fn
 
 
+class RunnerFallback(Exception):  # noqa: N818 - a signal, not an error
+    """An array runner (`mlx.py`) says its constructor cannot serve this load: use `MLX_FALLBACK[<mode>_mlx]`.
+
+    For a torch-free MLX runner that covers the catalogue's own variants only; a load it does not fit (a user's
+    `weights=`, another checkpoint format) goes to the family's PyTorch-glue runner. Raised before any weight is read.
+    """
+
+
 class Runner(abc.ABC):  # noqa: B024 - abstract `__call__` is declared by each task's Runner
     """One backend of a model family (task-agnostic part).
 
