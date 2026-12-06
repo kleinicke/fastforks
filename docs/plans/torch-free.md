@@ -248,6 +248,16 @@ corners, zeros, no FP contraction). Bit for bit with torch for the polynomial, U
 angle-based fisheye models differ by about 1 ulp in float32 `atan2` / `sin` / `cos`. `Result.to` / `outputs="torch"`
 convert at the end (torch is imported then).
 
+## Done 2026-12-06: `stereo.from_photos`
+
+With NumPy outputs, MLX array runners, a sparse matcher and MLX verification (`photos._without_torch`) the images are
+`HOST` arrays: `mlx_resize.antialias_bilinear` downscales, `geometry/homography.{warp_host,warp_and_cover_host,
+grid_of_host}` warp through `remap_mlx` (`align_corners=False`; taps outside the image are not read), `matching.verify`
+runs on `mlx_pose`. Bit for bit with the torch path on finite grids (a pixel exactly on a homography's line at infinity
+may be 0 instead of NaN). Every other combination keeps the torch path and converts at the end (`photos._finish`).
+Not checked end to end: the confidence of an uncalibrated call (only `s2m2` returns one, no weights on this machine; the
+read-back is the one tested against torch for the disparity).
+
 ## Done 2026-12-05: volume, nnFoundation
 
 `volume/_plan.py` (plans and sliding steps, torch-free) plus `nnfoundation/{params,mlx}.py`; `VolumeEncoder` takes NumPy

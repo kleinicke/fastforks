@@ -37,6 +37,7 @@ else:
 __all__ = [
     "depth",
     "image_nhwc",
+    "in_bands",
     "maps_valid",
     "point_cloud",
     "prepare",
@@ -57,7 +58,7 @@ def torch_free(*values: object) -> bool:
     )
 
 
-def _in_bands(rows: int, work: Callable[[int, int], None]) -> None:
+def in_bands(rows: int, work: Callable[[int, int], None]) -> None:
     """`work(first, past_last)` over bands of `rows` rows, on the image threads (NumPy releases the GIL)."""
 
     def band(v0: int) -> None:
@@ -120,7 +121,7 @@ def _build_grid(rect: Rectification) -> tuple[np.ndarray, np.ndarray]:
             grid[v0:v1][~ok] = -2.0
             ok_out[v0:v1] = ok
 
-        _in_bands(nh, work)
+        in_bands(nh, work)
 
     for i, (cam, rot) in enumerate(zip((rect.rig.left, rect.rig.right), (rect.R1, rect.R2), strict=True)):
         side(cam, rot, out[i], valid[i])
@@ -197,7 +198,7 @@ def _bilinear(x: np.ndarray, grid: np.ndarray) -> np.ndarray:
                 acc = term if acc is None else acc + term
             out[i, v0:v1] = acc
 
-        _in_bands(h, work)
+        in_bands(h, work)
     return out
 
 
@@ -377,7 +378,7 @@ def _build_unrectify(rect: Rectification, side: int) -> tuple[np.ndarray, np.nda
     coarse = np.where(ok[..., None], uv, math.nan).astype(np.float32)
     grid = np.empty((h, w, 2), np.float32)
     factor = np.empty((h, w), np.float32)
-    _in_bands(h, lambda v0, v1: _unrectify_rows(rect, coarse, v0, v1, grid[v0:v1], factor[v0:v1], side))
+    in_bands(h, lambda v0, v1: _unrectify_rows(rect, coarse, v0, v1, grid[v0:v1], factor[v0:v1], side))
     return grid, factor
 
 
@@ -410,5 +411,5 @@ def unrectify(rect: Rectification, d: np.ndarray, *, euclidean: bool, side: int)
         index = np.where(inside, iy.astype(np.int64) * nw + ix.astype(np.int64), 0)
         out[:, v0:v1] = np.where(inside, x[:, index], np.float32(0)) * factor[v0:v1]
 
-    _in_bands(h, work)
+    in_bands(h, work)
     return out.reshape(*d.shape[:-2], h, w)

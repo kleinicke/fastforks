@@ -339,6 +339,63 @@ def done():
 """
 
 
+# `from_photos` uncalibrated (downscaled, then swapped) and calibrated; `ref` is also run with torch
+PHOTOS = """
+import sys
+import numpy as np
+import fastforks
+rng = np.random.default_rng(0)
+def texture():
+    return np.repeat(np.repeat(rng.integers(0, 256, (66, 130, 3)), 6, 0), 6, 1).astype(np.uint8)
+back, front = texture(), texture()
+h, w = 384, 640
+a, b = back[:h, 40 : 40 + w].copy(), back[:h, 48 : 48 + w].copy()
+a[40:230, 256:544], b[40:230, 228:516] = front[40:230, 256:544], front[40:230, 256:544]
+b = np.roll(b, 3, axis=0)
+k = np.array([[0.9 * w, 0, w / 2 - 0.5], [0, 0.9 * w, h / 2 - 0.5], [0, 0, 1]])
+fastforks.set_outputs("numpy")
+net = fastforks.stereo.load("las2-s@1", device="mlx")
+match = fastforks.matching.load("aliked-lightglue", device="mlx")
+got = {}
+cases = (("small", (a, b), {"max_size": 480}), ("swapped", (b, a), {}), ("calib", (a, b), {"k1": k}))
+for name, pair, options in cases:
+    r = fastforks.stereo.from_photos(*pair, model=net, matcher=match, **options)
+    maps = {"image": r.image, "disparity": r.stereo.disparity, "points1": r.matches.points1}
+    maps |= {"scores": r.matches.scores, "inliers": r.matches.inliers, "ratio": r.matches.inlier_ratio}
+    if r.rig is None:
+        maps |= {"H1": r.H1, "H2": r.H2, "left": r.rectified[0], "right": r.rectified[1]}
+    else:
+        maps |= {"depth": r.stereo.depth(), "points": r.stereo.points().points}
+    assert all(isinstance(v, (np.ndarray, np.floating)) for v in maps.values()), {n: type(v) for n, v in maps.items()}
+    got.update({f"{name}.{n}": v for n, v in maps.items()} | {f"{name}.flipped": r.flipped})
+np.savez(sys.argv[1], **got)
+"""
+
+
+@pytest.mark.model
+@pytest.mark.mlx
+def test_from_photos_without_torch(tmp_path, monkeypatch):
+    """`stereo.from_photos` imports no torch on MLX, and gives the same bits as in a process with torch."""
+    if importlib.util.find_spec("mlx") is None:
+        pytest.skip("no mlx")
+    monkeypatch.setenv("FASTFORKS_MLX", "1")  # conftest turns off the MLX verification that `auto` runs
+    src = Path(__file__).parents[1] / "src"
+    env = os.environ | {"PYTHONPATH": os.pathsep.join([str(src), os.environ.get("PYTHONPATH", "")])}
+    with_torch = subprocess.run(  # also warms the conversion cache
+        [sys.executable, "-c", "import torch\n" + PHOTOS, str(tmp_path / "torch.npz")],
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+    )
+    _ok(with_torch)
+    _ok(_blocked(PHOTOS + "done()\n", str(tmp_path / "free.npz")))
+    with np.load(tmp_path / "torch.npz") as want, np.load(tmp_path / "free.npz") as got:
+        assert sorted(want.files) == sorted(got.files)
+        for k in want.files:
+            np.testing.assert_array_equal(got[k], want[k], err_msg=k)
+
+
 def _blocked(code: str, *args: str) -> subprocess.CompletedProcess[str]:
     src = Path(__file__).parents[1] / "src"
     env = os.environ | {"PYTHONPATH": os.pathsep.join([str(src), os.environ.get("PYTHONPATH", "")])}

@@ -15,7 +15,7 @@ from fastforks.matching import FundamentalMatrix, RelativePose, VerifiedMatches
 from fastforks.stereo import from_photos
 from fastforks.stereo.calibrated import plain_result
 from fastforks.stereo.geometry import camera, rectify_uncalibrated, warp_homography
-from fastforks.stereo.photos import _rig
+from fastforks.stereo.photos import _rig, _sample, _sample_host, _visible, _visible_host
 
 H, W, FOCAL = 96, 128, 110.0
 K = np.array([[FOCAL, 0, (W - 1) / 2], [0, FOCAL, (H - 1) / 2], [0, 0, 1]])
@@ -132,6 +132,36 @@ def test_warp_homography_bad_shapes() -> None:
         warp_homography(torch.zeros(3, 8, 8), torch.eye(3).expand(2, 3, 3), (8, 8))
 
 
+@pytest.mark.mlx
+def test_host_warp_and_sample_match_torch() -> None:
+    """The NumPy warp, coverage test and read-back of the torch-free path give the bits of the torch ones."""
+    pytest.importorskip("mlx.core")
+    from fastforks.stereo.geometry.homography import warp_and_cover_host, warp_host  # noqa: PLC0415
+
+    gen = torch.Generator().manual_seed(1)
+    image = torch.rand(3, 37, 53, generator=gen) * 2 - 0.5
+    h = torch.tensor([[0.9, 0.1, 2.0], [-0.05, 1.1, -1.5], [1e-3, -2e-3, 1.0]], dtype=torch.float64)
+    for size in ((41, 47), (1, 1)):  # MLX binds the buffers of a tiny grid differently
+        want = warp_homography(image, h, size)
+        cover = warp_homography(torch.ones_like(image[:1]), h, size)
+        np.testing.assert_array_equal(warp_host(image.numpy(), h.numpy(), size), want.numpy())
+        got, seen = warp_and_cover_host(image.numpy(), h.numpy(), size)
+        np.testing.assert_array_equal(got, want.numpy())
+        np.testing.assert_array_equal(seen, cover.numpy())
+    batch = torch.stack((image, image.flip(0)))
+    homs = torch.stack((h, torch.eye(3, dtype=h.dtype)))
+    np.testing.assert_array_equal(
+        warp_host(batch.numpy(), homs.numpy(), (20, 30)), warp_homography(batch, homs, (20, 30)).numpy()
+    )
+    d = torch.rand(37, 53, generator=gen) * 30 - 5
+    d[::5, ::3] = torch.nan
+    cover = warp_homography(torch.ones(1, 37, 53), h, (37, 53))
+    np.testing.assert_array_equal(_visible_host(d.numpy(), cover.numpy()), _visible(d, cover).numpy())
+    np.testing.assert_array_equal(
+        _sample_host(d.numpy(), h.numpy(), (44, 31)), _sample(d, h, (44, 31)).numpy()
+    )  # the disparity and the confidence are read back this way
+
+
 def verified(p1: torch.Tensor, p2: torch.Tensor, geometry: object) -> VerifiedMatches:
     n = len(p1)
     return VerifiedMatches(p1, p2, torch.ones(n), torch.ones(n, dtype=torch.bool), geometry)
@@ -165,7 +195,7 @@ class FakeMatcher:
     def __init__(self, v: VerifiedMatches) -> None:
         self.v = v
 
-    def __call__(self, a: torch.Tensor, b: torch.Tensor) -> SimpleNamespace:
+    def __call__(self, a: torch.Tensor, b: torch.Tensor, **_: object) -> SimpleNamespace:
         self.shapes = (a.shape, b.shape)
         return SimpleNamespace(verify=lambda *_: self.v)
 
