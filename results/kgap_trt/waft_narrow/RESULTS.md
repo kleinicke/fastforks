@@ -25,3 +25,12 @@ Goldens (`tests/test_golden.py -k "waft and kernels" --slow`): 10 passed; mean /
 0.00434 / 0.01851), -kitti 0.00567 / 0.02475, -sintel 0.00341 / 0.01295.
 
 Raw rows: `ab_2026-12-06.jsonl`.
+
+## Mlp fc1 GELU in the CUTLASS epilogue (follow-up commit)
+
+Epilogue census after the change above (`ep_census.py`, 994x1482): 130 separate passes left; 17 were the
+`Mlp(use_conv=True)` fc1 GELU at 48 x 504 x 744 (fused only with `_wave`). Setting `fc1._wave` on the fused fc1
+convs: waft-stereo-s 994x1482 197.23 -> **195.63 ms**, 1080p 293.38 -> **290.71**, waft-stereo-b 994x1482 273.32 ->
+**269.09**; peak / reserved unchanged. Goldens: waft-stereo-s mean / p99 0.00136 / 0.0039, -b 0.0013 / 0.00407
+(bounds 0.02 / 0.25), 4 passed. Left: 58 residual adds (`_resconv` c1 + skip: the CUTLASS epilogue has only the
+ReLU residual mode, ~7 ms at 504 x 744) and the batch-2 encoder convs (`conv_fused` is batch 1 only).
