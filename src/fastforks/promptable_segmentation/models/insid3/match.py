@@ -15,8 +15,6 @@ from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 
-from fastforks.shared.mlx_resize import linear_taps
-
 HALF = np.float32(0.5)  # fixed: upstream's threshold of resized binary masks
 EPS = np.float32(1e-12)  # fixed: `F.normalize`'s floor
 LANES = 4  # fixed: float32 lanes of a NEON vector (torch's CPU reductions)
@@ -203,6 +201,8 @@ def _nearest(mask: np.ndarray, size: tuple[int, int]) -> np.ndarray:
 
 def _bilinear(mask: np.ndarray, size: tuple[int, int]) -> np.ndarray:
     """Bilinear (`align_corners=False`) resize of a float32 `[H, W]` binary mask by a whole factor (weights 1/2)."""
+    from fastforks.shared.mlx_resize import linear_taps  # noqa: PLC0415  (imports MLX: the Apple path only)
+
     (i, wi), (j, wj) = (linear_taps(n, o) for n, o in zip(mask.shape, size, strict=True))
     top, bottom = (mask[r][:, j[0]] * wj[0] + mask[r][:, j[1]] * wj[1] for r in i)
     return top * wi[0][:, None] + bottom * wi[1][:, None]
