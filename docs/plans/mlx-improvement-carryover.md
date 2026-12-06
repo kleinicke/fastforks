@@ -643,3 +643,40 @@ components) 4.9 s in Python loops. Now: skip empty rows, one `flatnonzero` of th
   23500 -> 22980-23100; dat-light-x4 4213 -> 3148 / 6350-6540 -> 6070-6130. Tried and not enough: scheduling depth
   constants alone (MAP_DEPTH 0, BAND_DEPTH 1) no change; DAT mixer/FFN split only no change; DAT spatial split only
   3856 MiB at +1.9 % warm. The DAT floor now is about 2.9 GB of persistent maps.
+
+## Batch of 4 against 4 serial calls (2026-12-06)
+
+Survey, nothing edited: is `model(batch of 4)` ever slower per image than 4 serial B=1 calls, or heavier than about
+4x in peak memory? M1 Pro, `device="mlx"`, float16 (xfeat: float32, the only dtype), one fresh process per ref, a
+`[4, 3, H, W]` tensor of the shifted synthetic bench image against four `[1, 3, H, W]` calls, best of 3 after 2
+warm-ups, `mx.get_peak_memory()` per call (the largest over the timed calls). Batched/serial is the time ratio (below
+1 is a gain from batching); memory is batched peak over serial peak (4.0 would be linear).
+
+| Ref (task) | Size | 4 serial (ms) | Batch 4 (ms) | Time ratio | Peak B=1 / B=4 (MiB) | Memory ratio |
+| --- | --- | --- | --- | --- | --- | --- |
+| depth-anything-v2-s (depth) | 266x350 | 234.3 | 209.3 | 0.89 | 482 / 1094 | 2.27 |
+| moge-2-vits-normal (depth) | 252x336 | 1017.5 | 989.6 | 0.97 | 1887 / 2789 | 1.48 |
+| dfine-n-coco (detection) | 480x640 | 43.6 | 11.8 | 0.27 | 61 / 60 | 0.99 |
+| rf-detr-n-coco (detection) | 384x384 | 70.2 | 18.0 | 0.26 | 96 / 96 | 1.00 |
+| resnet50.tv2_in1k (classification) | 224x224 | 25.8 | 15.8 | 0.61 | 76 / 156 | 2.05 |
+| convnext_tiny.fb_in1k (classification) | 224x224 | 26.7 | 17.1 | 0.64 | 74 / 131 | 1.77 |
+| dinov2-vits14 (features) | 224x224 | 26.5 | 18.0 | 0.68 | 56 / 88 | 1.56 |
+| segformer-b0-ade20k (segmentation) | 480x640 | 53.5 | 55.1 | 1.03 | 51 / 175 | 3.43 |
+| nafnet-gopro (restoration) | 256x256 | 183.9 | 182.2 | 0.99 | 344 / 344 | 1.00 |
+| restormer-deblur (restoration) | 256x256 | 587.3 | 587.3 | 1.00 | 373 / 373 | 1.00 |
+| rtmpose-t (pose) | 256x192 | 10.3 | 4.0 | 0.38 | 26 / 26 | 1.00 |
+| vitpose-plus-small (pose) | 256x192 | 31.6 | 7.5 | 0.24 | 57 / 55 | 0.97 |
+| yunet-n (face detection) | 480x640 | 11.4 | 2.9 | 0.25 | 33 / 33 | 1.00 |
+| raft-small (flow, pair) | 256x320 | 136.9 | 135.5 | 0.99 | 19 / 19 | 1.00 |
+| sea-raft-s (flow, pair) | 256x320 | 156.1 | 155.9 | 1.00 | 100 / 100 | 1.00 |
+
+- No ref is more than 10 % slower per image batched (worst: segformer-b0, +3 %, noise level) and no peak is above
+  4x B=1 (worst: segformer-b0 at 3.4x, a 175 MiB peak). Nothing to fix; nothing edited.
+- Time ratio 1.00 with the memory ratio 1.00 (NAFNet, Restormer, RAFT-small, SEA-RAFT-S) means the batch runs as one
+  image at a time (peak is one image's); that costs nothing against serial calls, a batched kernel would only be a
+  gain, not a fix.
+- The 0.25 to 0.27 ratios of the detectors and pose models are not an effect of batching alone: their time depends on
+  the number of detections (host-side decoding), and the single-image bench frame differs from the shifted copies. A
+  random `[4, 3, 480, 640]` D-FINE-n call measured 34 ms batched against 12.4 ms for one image (8.5 against 12.4 ms
+  per image).
+- Not measured: xfeat and the LightGlue matchers (the matcher takes image pairs, no float16), models above 640x480.
