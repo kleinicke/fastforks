@@ -97,3 +97,23 @@ eager bit-identical):
 |---|---|---|---|---|---|---|
 | any2full-s (+ 124x185 prompt) | 994x1482 | 9.611 | 8.073 | 1.19x | 181.3 -> 154.1 | 250 -> 308 |
 | big-lama (+ mask) | 512x512 | 28.418 | 19.695 | 1.44x | 255.1 -> 156.7 | 312 -> 320 |
+
+## Batches 8-10: pose, segmentation, restoration, flow, tracking, matching, stereo
+
+Forced graph vs eager (`force_ab.py`, `graph_sweep_2026-12-06.jsonl`, commit 5d2ca843f). No ref reaches the 1.15x
+bar; none pinned. Eager -> graph ms: vitpose-plus-small 1080p 5.51 -> 5.49, vitpose-base 11.32 -> 11.32,
+sam2.1-hiera-tiny 9.67 -> 9.73, sam2.1-hiera-small 11.04 -> 11.04, birefnet-lite 35.49 -> 35.59,
+eomt-l-dinov2-ade20k 512 15.95 -> 16.00, dat-light-x4 256 19.11 -> 19.12, swinir-m-x2 256 109.5 -> 109.6,
+restormer-sidd 512 97.3 -> 97.5, neuflow-v2 436x1024 11.00 -> 10.83, gmflow-scale1-things 20.83 -> 20.78,
+flowformer-small-things 127.0 -> 127.0, memflow 87.2 -> 87.1, alltracker-tiny 384x512 224.0 -> 223.9, tapir 256
+89.5 -> 89.5, locotrack-s 256 48.9 -> 48.8, aliked-lightglue 768x1024 23.74 -> 21.83 (1.09x, below the bar),
+disk-lightglue 44.80 -> 44.81, gem-x-body 1080p 129.4 -> 129.6 (graph output NOT identical: not eligible),
+rtmpose-m-face6 4.04 -> 4.02, rtmpose-m-ap10k 3.78 -> 3.75, fast-acvnet-plus-sceneflow 994x1482 45.17 -> 45.25,
+memfof-sintel 375x1242 195.4 -> 195.2, rt-monster-plusplus-mix-all 994x1482 48.25 -> 48.20, cotracker3-offline
+480x854 148.37 -> 148.34.
+
+Stale gap rows rechecked (real admission, `rescan2_2026-12-06.jsonl`, side `now`): kernels is now at or below
+compile for locotrack-s 480x854 (49.9 vs 74.1 ms), locotrack-b (67.2 vs 82.6), rtmpose-t-face6 1080p (2.21 vs 2.23),
+rtmw-x-384 (35.6 vs 35.8), gmflow-scale2-regrefine6-kitti 1080p (841 vs 1116), memfof-sintel (195 vs 258),
+rt-monster-plusplus-mix-all (48 vs 77). Real gaps left: fast-acvnet-plus-sceneflow 994x1482 45.2 vs compile 42.0 ms
+(1.08x), cotracker3-offline 480x854 148.4 vs 134.9 ms (1.10x).
