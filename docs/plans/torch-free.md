@@ -66,7 +66,7 @@ Not yet, by kind of MLX port (`fastforks.shared.mlx_port`, `mlx_wrap`):
   torch pre/post-processing): Depth Anything 3, Depth Pro, R-CNN detection, DINOv2 / DINOv3 / C-RADIO / TIPSv2
   features (the features task resizes and normalises in torch before the runner, and `dinov2/mlx_net` imports the
   torch `model.py` for its position table: `mlx_vit.dinov2_table` already has the NumPy path), GIMM-VFI with `ds_factor != 1` (runs the graph translation, torch)
-  interpolation, SAM 3 `video` (`mlx_tracker`: frame resize, video bookkeeping and result tensors), libnet `mlx_features` /
+  interpolation, libnet `mlx_features` /
   `mlx_vit_cls` users, volume (`_mlx`). Each needs its pre/post-processing in NumPy or MLX (as `mlx_resize` did for
   DAv2), `arrays = "numpy"` on its MLX runners, a lazy-torch model module, and a ref in `TORCH_FREE`. These are the
   next step-1 candidates, most-used first: features DINOv2 (shared with many depth ports), Depth Pro / DA3,
@@ -313,7 +313,7 @@ NumPy arrays for an array runner (`ImageEmbeddings.features` are then NumPy with
 outputs; torch-saved embeddings still work). Outputs are bit for bit those of the torch-boundary runners. Cold start to
 the first mask (M1 Pro): about 1.7 to 1.05 s (`sam-vit-b` float32), 1.2 to 0.65 s (`mobile-sam`), 1.9 to 0.8 s
 (`efficientvit-sam-xl0`). Wording of two `InputError`s for non-numeric prompts (string, complex) differs with NumPy
-outputs. SAM 2.1 and EdgeTAM followed (below), then SAM 3 image prompts and SAM 2.1 video; left: SAM 3 video.
+outputs. SAM 2.1 and EdgeTAM followed (below), then SAM 3 image prompts, SAM 2.1 video and SAM 3 video (below).
 
 ## Done 2026-12-04: promptable segmentation, SAM 2.1 and EdgeTAM
 
@@ -328,8 +328,19 @@ PyTorch until 2026-12-06 (below).
 `video` of SAM 2.1 (and SAMURAI) runs without torch from a warm conversion cache: the MLX runner returns the tracker's
 NumPy arrays, frame look-ahead moved to `sam2/lookahead.py`, and `shared/box_kalman` tells NumPy from torch through
 `arrays.is_tensor` (an `isinstance` against the lazy torch imported it). The video modules' skeleton was already torch-free
-on a cache hit. Outputs bit for bit those with torch. A first conversion still needs torch. Still torch: SAM 3
-`video` (`restoration.remove` followed, below).
+on a cache hit. Outputs bit for bit those with torch. A first conversion still needs torch. `restoration.remove` and SAM 3 `video` followed (below).
+
+## Done 2026-12-06: SAM 3 video tracking
+
+`video` of SAM 3 runs without torch from a warm conversion cache. The MLX tracker (`net/mlx_tracker`, its neck and
+trunk in `mlx_net`) already was MLX; what imported torch was the runner's `track`: the frames' resize
+(`model.prepare` on torch in the loader thread), `video.prefetch` and the result tensors. Now each frame goes through
+`pixels` (`mlx_pil.torch_u8_bilinear` plus the mean / std lookup, the same as the image path, on the GPU in the main
+thread; the loader thread only reads the frame, `sam2/lookahead.prefetch`) and `track` returns the tracker's NumPy
+arrays. Bit for bit those with torch (`test_sam3_video_without_torch`: point, box and mask prompts, two objects, a clip
+longer than the memory bank). M1 Pro, `sam3`, new process, load and a 4-frame 100x150 box video, 3 runs: 7.0 s ->
+6.4-8.5 s (dominated by the ViT-L trunk), max RSS 2170 -> 1945 MB. No converter or cache layout change. Still torch: a
+first conversion (the position encoding / RoPE tables), `restoration.remove` aside.
 
 ## Done 2026-12-06: restoration.remove
 
@@ -363,12 +374,12 @@ torch. Values equal the torch route (label maps, boxes and ids bit for bit). `po
 Text and exemplar-box prompts (`sam3/mlx.py`, `params.py`): the processor's uint8 resize is
 `mlx_pil.torch_u8_bilinear`, the exemplar ROI weights are NumPy, the mask upsampling `mlx_resize.bilinear`; all bit for
 bit the torch CPU steps they replace. The position encoding and RoPE tables are still computed by PyTorch, once, and
-kept in the conversion cache. `video` imports PyTorch as before.
+kept in the conversion cache. `video` followed on 2026-12-06 (below).
 
 ## Remaining task areas (scan 2026-12-02)
 
 A scan with a torch-blocking import finder (the `tests/test_torch_free.py` method) over every task package: the tasks
-with no ref in `TORCH_FREE` are `multiview`, `promptable_segmentation` and `volume`; every other task has array runners
+with no ref in `TORCH_FREE` are `multiview`, `promptable_segmentation` and `volume` (SAM 3 `video` is done); every other task has array runners
 (`multiview` has four families and `promptable_segmentation` every image path since 2026-12-04 / 05).
 SAM 3 video and the volume tasks are listed below. Their remaining model modules import torch eagerly, and the
 task API itself uses torch tensors as the data model, so each is a task-level port like the depth one (array path in the
@@ -377,7 +388,6 @@ API, lazy torch, array runners), not a per-family one:
 | Task | Size of the torch surface | What has to move |
 |---|---|---|
 | multiview (`patchmatchnet`, `mvsanywhere`, `mvsplat`, `depthsplat`, `resplat`, `anysplat`, `mapanything`, `triposr`) | `_api.py` 580 lines (52 torch lines), `_fuse.py`, `_video.py`, `_gaussians.py`, per-family `model.py` | `Scene` result fields as arrays, `unproject` / `extrinsics` / fusion in NumPy, camera checks, `_rig`, per-family `model.py` split (torch module vs `Params` + array runner) |
-| promptable_segmentation (video) | `sam3/video.py` (SAM 2.1 `video` and `segment_instances` done 2026-12-06) | video tracker state, result tensors |
 | volume (TotalSegmentator, nnInteractive) | `_nnunet.py` 1327 lines, `_api.py`, `_post.py`, `_resample.py` | nnU-Net planning / sliding window / resampling / post-processing in NumPy (`volume/_mlx.py` already runs the net on MLX) |
 
 The "151 graph modules" count above is stale: 208 files now mention `mlx_graph`, `mlx_wrap.port` or `GRAPH_RUNNERS`

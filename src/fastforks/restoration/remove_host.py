@@ -104,14 +104,14 @@ def _pool2(x: np.ndarray) -> np.ndarray:
 
 def _bilinear(x: np.ndarray, size: tuple[int, int]) -> np.ndarray:
     """`F.interpolate(x, size, mode="bilinear", align_corners=False)` of a float32 `[N, C, h, w]` array."""
-    import mlx.core as mx  # noqa: PLC0415 - MLX only for the runs that have it
+    from fastforks._core.mlx import mx  # noqa: PLC0415 - imports mlx
 
     return np.array(mlx_resize.bilinear(mx.array(x), size))
 
 
 def _antialiased(x: np.ndarray, size: tuple[int, int]) -> np.ndarray:
     """`F.interpolate(x, size, mode="bilinear", antialias=True, align_corners=False)` of a float32 `[N, C, h, w]`."""
-    import mlx.core as mx  # noqa: PLC0415
+    from fastforks._core.mlx import mx  # noqa: PLC0415 - imports mlx
 
     return np.array(mlx_resize.antialias_bilinear(mx.array(x), size))
 

@@ -195,7 +195,7 @@ Metal conv implementation, not the port; they stay MPS-routed (`apple_mlx.json` 
     (`_by_matrices`). Larger images (above about 2300 px high, 3840 px wide or 4.7 MP) still build MLX FFT
     pipelines: there the matrices cost warm time (features 256 x 384 +2 %, 500 x 75 +7 %). The decoder (ConvT
     upsampling) holds the peak memory, not the Fourier units.
-  - Torch still imported on MLX: sam3, nnfoundation, nninteractive, totalsegmentator. The
+  - Torch still imported on MLX: nnfoundation, nninteractive, totalsegmentator. The
     splat families (mvsplat, depthsplat, resplat, anysplat), triposr, mapanything and matanyone no longer do (2026-12-05).
   - CUDA was not run for any of the run's changes.
 - Cold start outside Metal compilation (2026-12-05, M1 Pro, new process, warm conversion and shader caches, compiled
@@ -400,8 +400,7 @@ saves, `run_many`, pairs, search, tracking, multiview, OCR, SAM 2.1 point / box)
   the two models, NumPy clip and depth). The copies now run in row bands on threads (`image.interleaved`: 12.4 -> 2.3 ms
   per call; las2-s@1 + aliked-lightglue, calibrated 279.6 -> 270.9 ms); the rest of the gap is not re-measured against
   torch. Dense matchers still need torch (`MatchingResult.matches`).
-- Remaining, each a port of its own, not done: SAM 3 video (SAM 2.1 video: done
-  2026-12-06, below), TotalSegmentator, nnInteractive. `example_inputs()` returns torch tensors on purpose (export helper).
+- Remaining, each a port of its own, not done: TotalSegmentator, nnInteractive. `example_inputs()` returns torch tensors on purpose (export helper).
 - A first conversion still needs torch for most families (e.g. `segformer-b0-ade20k` on a cache miss).
 
 ## OCR components (2026-12-05)
@@ -482,7 +481,7 @@ components) 4.9 s in Python loops. Now: skip empty rows, one `flatnonzero` of th
 - Cold start numbers: CHANGELOG. Warm speed (12 frames 480x640, new processes interleaved with the old source) and
   MLX peak unchanged: about 242 ms per frame for one object, 620-655 ms for four, 664 / 1461-1469 MiB. Single
   runs on a busy machine varied by up to 30 %.
-- Still torch: a first conversion, SAM 3 `video`. (`restoration.remove` followed on 2026-12-06, below.)
+- Still torch: a first conversion. (`restoration.remove` and SAM 3 `video` followed on 2026-12-06.)
 
 ## Torch-free `restoration.remove` (2026-12-06)
 

@@ -830,6 +830,58 @@ def test_sam2_video_without_torch(tmp_path):
         assert want["long.masks"][-1].any()
 
 
+# SAM 3 video tracking: point, box and mask prompts, two objects, a clip longer than the memory bank; also run with
+# torch (the frame resize, the tracker and its results are the same arrays)
+VIDEO3 = """
+import sys
+import numpy as np
+sys.path.insert(0, sys.argv[2])
+import fastforks
+from synth import clip, clip_prompts
+fastforks.set_outputs("numpy")
+m, got = fastforks.promptable_segmentation.load("sam3", device="mlx"), {}
+def keep(k, r):
+    for name in ("masks", "pred_masks", "object_score_logits"):
+        v = getattr(r, name)
+        assert isinstance(v, np.ndarray), type(v)
+        got[f"{k}.{name}"] = v
+for prefix, p in clip_prompts().items():
+    keep(prefix, m.video(clip(3), **p))
+mask = clip_prompts()["video_mask_"]["input_masks"]
+keep("masks", m.video(clip(3), input_masks=np.stack([mask, np.roll(mask, 60, 1)]) > 0))
+keep("long", m.video(clip(9), input_boxes=[[30, 25, 70, 65], [90, 50, 130, 90]]))
+np.savez(sys.argv[1], **got)
+"""
+
+
+@pytest.mark.model
+@pytest.mark.mlx
+def test_sam3_video_without_torch(tmp_path):
+    """SAM 3 `video` imports no torch on MLX, and gives the same bits as in a process with torch."""
+    if importlib.util.find_spec("mlx") is None:
+        pytest.skip("no mlx")
+    src, tests = Path(__file__).parents[1] / "src", str(Path(__file__).parent)
+    env = os.environ | {"PYTHONPATH": os.pathsep.join([str(src), os.environ.get("PYTHONPATH", "")])}
+    with_torch = subprocess.run(  # also warms the conversion caches
+        [sys.executable, "-c", "import torch\n" + VIDEO3, str(tmp_path / "torch.npz"), tests],
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+    )
+    if "gated" in with_torch.stderr or "not available" in with_torch.stderr:
+        pytest.skip("sam3: gated weights not available locally")
+    _ok(with_torch)
+    _ok(_blocked(VIDEO3 + "done()\n", str(tmp_path / "free.npz"), tests))
+    with np.load(tmp_path / "torch.npz") as want, np.load(tmp_path / "free.npz") as got:
+        assert sorted(want.files) == sorted(got.files)
+        for k in want.files:
+            assert got[k].dtype == want[k].dtype, k
+            np.testing.assert_array_equal(got[k], want[k], err_msg=k)
+        assert want["video_box_.masks"].any()
+        assert want["long.masks"][-1].any()
+
+
 # `segment_instances` (Grounding DINO -> ByteTrack -> SAM 2.1 boxes): frames as a list and as a batch, a held track
 # (hold) and a low threshold; also run with torch (where torch tensors are checked too)
 INSTANCES = """

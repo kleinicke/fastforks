@@ -27,7 +27,7 @@ from fastforks.shared.cuda_graphs import GraphCache
 
 from .fast import Neck, neck, pos_embed, prepare, trunk
 from .fused import FusedEncoder
-from .lookahead import prefetch
+from fastforks.shared.frame_prefetch import prefetch
 from .net.hieradet import Hiera
 from .net.image_encoder import FpnNeck, ImageEncoder
 from .net.mask_decoder import MaskDecoder
