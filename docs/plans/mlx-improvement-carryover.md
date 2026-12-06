@@ -195,7 +195,7 @@ Metal conv implementation, not the port; they stay MPS-routed (`apple_mlx.json` 
     (`_by_matrices`). Larger images (above about 2300 px high, 3840 px wide or 4.7 MP) still build MLX FFT
     pipelines: there the matrices cost warm time (features 256 x 384 +2 %, 500 x 75 +7 %). The decoder (ConvT
     upsampling) holds the peak memory, not the Fourier units.
-  - Torch still imported on MLX: nnfoundation, nninteractive, totalsegmentator. The
+  - Torch still imported on MLX: nninteractive only (nnfoundation 2026-12-05 and totalsegmentator v2 refs 2026-12-06 no longer do). The
     splat families (mvsplat, depthsplat, resplat, anysplat), triposr, mapanything and matanyone no longer do (2026-12-05).
   - CUDA was not run for any of the run's changes.
 - Cold start outside Metal compilation (2026-12-05, M1 Pro, new process, warm conversion and shader caches, compiled
