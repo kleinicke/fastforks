@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import math
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
+
+import numpy as np
 
 from fastforks._core.errors import InputError
 from fastforks._core.lazy import lazy
@@ -116,8 +118,8 @@ class OneEuroFilter:
 
     def reset(self) -> None:
         """Forget the state: the next call starts a new signal."""
-        self._x: torch.Tensor | None = None
-        self._dx: torch.Tensor | None = None
+        self._x: Any = None  # a tensor (`HostOneEuroFilter`: an array)
+        self._dx: Any = None
         self._t: float | None = None
 
     def __call__(self, x: torch.Tensor, timestamp: float | None = None) -> torch.Tensor:
@@ -148,7 +150,7 @@ class OneEuroFilter:
             raise InputError(msg)
         v = v.to(self._x)
         dx = (v - self._x) / dt
-        self._dx = self._dx + _alpha(self.d_cutoff, dt) * (dx - self._dx)  # ty: ignore[unsupported-operator]
+        self._dx = self._dx + _alpha(self.d_cutoff, dt) * (dx - self._dx)
         cutoff = self.min_cutoff + self.beta * self._dx.abs()
         self._x = self._x + _alpha(cutoff, dt) * (v - self._x)
         self._t = t
@@ -159,3 +161,35 @@ def _alpha(cutoff: float | torch.Tensor, dt: float) -> float | torch.Tensor:
     """Smoothing factor of a first-order low-pass filter at `cutoff` Hz for the step `dt` s."""
     tau = 1 / (2 * math.pi * cutoff)
     return 1 / (1 + tau / dt)
+
+
+class HostOneEuroFilter(OneEuroFilter):
+    """`OneEuroFilter` of float32 NumPy arrays (no torch): the same float32 operations, so the same bits.
+
+    Used by the pipelines of the array runners (`track_poses`); not part of the public API.
+    """
+
+    def __call__(self, x: np.ndarray, timestamp: float | None = None) -> np.ndarray:  # ty: ignore[invalid-method-override]
+        """Filter the next float32 sample (see `OneEuroFilter.__call__`)."""
+        f = np.float32
+        v = np.asarray(x, dtype=f)
+        if self._x is None or self._dx is None:
+            self._x, self._dx, self._t = v, np.zeros_like(v), 0.0 if timestamp is None else timestamp
+            return v
+        if v.shape != self._x.shape:
+            msg = f"x changed shape from {self._x.shape} to {v.shape}; call reset() for a new signal"
+            raise InputError(msg)
+        prev = self._t if self._t is not None else 0.0
+        t = prev + 1 / self.rate if timestamp is None else timestamp
+        dt = t - prev
+        if dt <= 0:
+            msg = f"timestamps must increase, got {t} after {prev}"
+            raise InputError(msg)
+        dx = (v - self._x) / f(dt)
+        self._dx = self._dx + f(_alpha(self.d_cutoff, dt)) * (dx - self._dx)
+        cutoff = f(self.min_cutoff) + f(self.beta) * np.abs(self._dx)
+        tau = f(1) / (f(2 * math.pi) * cutoff)
+        alpha = f(1) / (f(1) + tau / f(dt))
+        self._x = self._x + alpha * (v - self._x)
+        self._t = t
+        return self._x

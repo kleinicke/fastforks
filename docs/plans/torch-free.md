@@ -370,6 +370,27 @@ segmenter on CPU against MLX SAM, not this code). Against the old path as it ran
 uint8 values differ by 1, none outside the mask: MPS elementwise arithmetic is not bit-exact with the CPU's.
 Test: `test_remove_objects_without_torch`.
 
+## Done 2026-12-06: track_poses and anonymize
+
+Both run torch-free with array runners (`input_device(model) is arrays.HOST`) and are NumPy end to end; torch models keep
+the torch path (`_cover_frame_torch`, `_cover`). `Clip` gets `input_device(model)`, `track_clip(outputs="numpy")`,
+`detection._video.model_input` hands a model its frames (a tensor, a BHWC array, or a tensor from an array). Results
+are arrays under `set_outputs("numpy")`, tensors (`arrays.to_torch`) otherwise.
+
+- `shared/torch_cpu_np.py`: PyTorch's CPU kernels in NumPy, bit for bit, tested against torch on random shapes
+  (`tests/test_torch_cpu_np.py`): `area_resize` (adaptive average pool: window sums row-major, `/ kh / kw`; a `(1, 1)`
+  output is a mean, reduced in torch's cascade order: contiguous rows coalesce, a strided column takes the scalar row sum),
+  `bilinear_resize` (`align_corners=False`; exact float32 fused multiply-add `fma32`; separable form for `H + W > 128`,
+  four-corner channels-last form with 4-channel lanes summed apart for `H + W <= 128`), `nearest_resize` (`floor(dst *
+  float32(in / out))`), `dilate` (max-pool with -inf padding). A different torch build (SIMD width, contraction) could
+  change the last bit of the bilinear and mean kernels.
+- `tracking.filters.HostOneEuroFilter` (not in `__all__`): the One-Euro filter on float32 arrays with the same
+  operations as the tensor version (scalars as float32, `1 / x` reciprocals), 40 seeds x 60 steps equal bit for bit.
+- Checks: old module vs new on stub models (images, masks, faces; blur and pixelate, video hold, people masks and boxes,
+  border faces, large faces on a smaller copy) and `track_poses` (ids, boxes, keypoints, scores, OpenPose JSON, to_list),
+  all bit for bit; `tests/test_torch_free.py::test_pose_video_without_torch` runs both in a torch-blocked process and in
+  one with torch (stand-in models).
+
 ## Done 2026-12-06: segment_instances
 
 `segment_instances` runs torch-free with MLX detector and segmenter from warm caches under `set_outputs("numpy")`. The loop is
@@ -378,7 +399,7 @@ are built at the end for `outputs="torch"`. `detection/_tracks.py`: `ByteTracker
 importing torch and builds `ObjectTracks` as arrays or tensors (`bt.outputs`, else `get_outputs()`); `detection/_video.py`:
 `clip_boxes`, `FrameTracks.both`, class filtering and `query` (NumPy class ids) work on either; frames of an array
 runner reach the detector as a BHWC batch (`input_device`). `depth._api.Clip` and `as_frames` no longer test against the lazy
-torch. Values equal the torch route (label maps, boxes and ids bit for bit). `pose.track_poses` / `anonymize` keep their torch tracks.
+torch. Values equal the torch route (label maps, boxes and ids bit for bit). `pose.track_poses` / `anonymize` followed on 2026-12-06 (below).
 
 ## Done 2026-12-05: SAM 3 image prompts
 

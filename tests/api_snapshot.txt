@@ -411,7 +411,7 @@ def fastforks.pose.anonymize(images: 'ImageLike | Sequence[ImageLike] | np.ndarr
 def fastforks.pose.list_models(filter: 'str | Sequence[str]' = '*', *, exclude_filters: 'str | Sequence[str]' = (), commercial: 'Commercial | None' = None, tier: 'Tier | None' = None, family: 'str | None' = None, runnable: 'bool | None' = None) -> 'list[str]'
 def fastforks.pose.load(model: 'str', *, mode: 'ModeArg' = 'auto', device: 'str | torch.device | None' = None, dtype: 'Dtype | torch.dtype | None' = None, weights: 'str | os.PathLike[str] | None' = None, **options: 'object') -> fastforks.pose._api.PoseModel
 def fastforks.pose.model_card(model: 'str') -> 'ModelCard'
-def fastforks.pose.openpose_people(keypoints: 'torch.Tensor', scores: 'torch.Tensor', names: 'Sequence[str]', *, threshold: 'float' = 0.0) -> 'list[dict[str, Any]]'
+def fastforks.pose.openpose_people(keypoints: 'torch.Tensor | np.ndarray', scores: 'torch.Tensor | np.ndarray', names: 'Sequence[str]', *, threshold: 'float' = 0.0) -> 'list[dict[str, Any]]'
 def fastforks.pose.track_poses(frames: 'Sequence[ImageLike] | np.ndarray | torch.Tensor | str | Path', *, detector: 'str | DetectionModel' = 'rtmdet-m-person', model: 'str | PoseModel' = 'rtmpose-m', score_threshold: 'float' = 0.5, min_cutoff: 'float | None' = 1.0, beta: 'float' = 5.0, fps: 'float' = 30.0, mode: "Literal['auto', 'portable', 'kernels']" = 'auto', device: 'str | torch.device | None' = None, **tracker: 'float') -> 'PoseVideo'
 def fastforks.pose.video.PoseVideo.openpose(self, t: 'int', *, threshold: 'float' = 0.0) -> 'dict[str, Any]'
 def fastforks.pose.video.PoseVideo.save_openpose(self, folder: 'str | Path', *, threshold: 'float' = 0.0) -> 'list[Path]'
@@ -932,14 +932,14 @@ field fastforks.pose._api.SOMAPoseResult.local_rotations: torch.Tensor
 field fastforks.pose._api.SOMAPoseResult.scale_params: torch.Tensor
 field fastforks.pose._api.SOMAPoseResult.shape_params: torch.Tensor
 field fastforks.pose._api.UncertainPose3DResult.keypoint_uncertainties: torch.Tensor
-field fastforks.pose.anonymize.Anonymized.faces: tuple[torch.Tensor, ...]
-field fastforks.pose.anonymize.Anonymized.images: torch.Tensor
-field fastforks.pose.anonymize.Anonymized.mask: torch.Tensor
-field fastforks.pose.video.PoseVideo.boxes: tuple[torch.Tensor, ...]
-field fastforks.pose.video.PoseVideo.ids: tuple[torch.Tensor, ...]
+field fastforks.pose.anonymize.Anonymized.faces: tuple[torch.Tensor | np.ndarray, ...]
+field fastforks.pose.anonymize.Anonymized.images: torch.Tensor | np.ndarray
+field fastforks.pose.anonymize.Anonymized.mask: torch.Tensor | np.ndarray
+field fastforks.pose.video.PoseVideo.boxes: tuple[torch.Tensor | np.ndarray, ...]
+field fastforks.pose.video.PoseVideo.ids: tuple[torch.Tensor | np.ndarray, ...]
 field fastforks.pose.video.PoseVideo.keypoint_names: tuple[str, ...]
-field fastforks.pose.video.PoseVideo.keypoint_scores: tuple[torch.Tensor, ...]
-field fastforks.pose.video.PoseVideo.keypoints: tuple[torch.Tensor, ...]
+field fastforks.pose.video.PoseVideo.keypoint_scores: tuple[torch.Tensor | np.ndarray, ...]
+field fastforks.pose.video.PoseVideo.keypoints: tuple[torch.Tensor | np.ndarray, ...]
 field fastforks.pose.video.PoseVideo.size: tuple[int, int]
 field fastforks.pose.video.PoseVideo.skeleton: tuple[tuple[int, int], ...]
 field fastforks.promptable_segmentation._api.ImageEmbeddings.backend: Backend

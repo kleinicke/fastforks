@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from fastforks._core import arrays
 from fastforks._core.arrays import Outputs, is_tensor
 from fastforks._core.errors import InputError
 from fastforks._core.lazy import lazy
@@ -42,6 +43,15 @@ class FrameTracks:
 def input_device(model: Any) -> Any:  # noqa: ANN401 - a loaded model, or a stand-in with a `device`
     """Where `model`'s runner takes its inputs (`arrays.HOST` for an array runner): the device of a `Clip`."""
     return getattr(model, "_device", None) or model.device
+
+
+def model_input(model: Any, x: Any) -> Any:  # noqa: ANN401 - `[B, 3, H, W]` frames, a tensor or an array
+    """The frames `x` as `model` takes them: a tensor on its device, or (an array runner) a `[B, H, W, 3]` array."""
+    if is_tensor(x):
+        return x.to(model.device)
+    if input_device(model) is arrays.HOST:
+        return np.ascontiguousarray(x.transpose(0, 2, 3, 1))
+    return arrays.to_torch(x).to(model.device)
 
 
 def names_list(text: str | Sequence[str] | None) -> list[str] | None:

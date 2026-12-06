@@ -496,7 +496,7 @@ components) 4.9 s in Python loops. Now: skip empty rows, one `flatnonzero` of th
   torch-free.md. `masks`, `boxes` and `text` prompts torch-free. M1 Pro, 12 frames 240x320, `masks=`, new process,
   median of 3: 2.94-3.18 -> 1.69-1.85 s, max RSS 641-643 -> 427-435 MB. Outputs identical to the old path on CPU
   tensors; against MPS tensors 0.2 % of the uint8 values differ by 1 (the old path's MPS arithmetic).
-- Open: `pose.track_poses` / `anonymize` still torch; the torch path of `remove_objects` leaks a global
+- Done 2026-12-06 (below): `pose.track_poses` / `anonymize` torch-free. Open: the torch path of `remove_objects` leaks a global
   `set_outputs("numpy")` into its flow call (it fails with `.dim()`) when MLX is not used.
 
 ## Torch-free `segment_instances` (2026-12-06)
@@ -506,7 +506,7 @@ components) 4.9 s in Python loops. Now: skip empty rows, one `flatnonzero` of th
   results), `FrameTracks.both` / `clip_boxes` / `query` and the label-map code in `video_instances.py`. With NumPy outputs the
   old code failed on `.detach` of a NumPy detection.
 - Now NumPy inside, tensors at the end for torch outputs; `ByteTracker.outputs` (default: `get_outputs()`) picks the
-  container. `pose.track_poses` and `pose.anonymize` ask for torch tracks as before (`track_clip(outputs="torch")`).
+  container. `pose.track_poses` and `pose.anonymize` followed (`track_clip(outputs="numpy")` with array runners; see torch-free.md).
 - Test: `test_torch_free.py::test_segment_instances_without_torch` (list and batch frames, hold 0 and 5, bit-equal to a
   process with torch, tensors checked there too). Output equal to the torch route on a 8-frame 240x320 clip (18 arrays).
 - Cold start (new process, load + call, median of 5): 4.38 -> 3.73 s, max RSS 853 -> 702 MB. Dominated by the two model
