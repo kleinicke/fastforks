@@ -15,6 +15,7 @@ from fastforks.flow._runner import Forward, Runner
 from fastforks.kernels import cudnn_hacc, dpt_fused, flow_upsample, flowseek_corr, raft_flow
 from fastforks.shared import cnn_kernels, mlx_wrap
 from fastforks.shared.cnn_kernels import fold_bn
+from fastforks.shared.depth_anything_v2 import sdpa_attention, use_fast_vit
 
 from .net import BasicBlock, ConvNextBlock, FlowSeek, ResNetFPN
 from .params import Params
@@ -44,6 +45,8 @@ class Portable(Runner):
         sd = {k: v for k, v in ctx.state_dict().items() if ".downsample.1." not in k}
         check_fits(self.net.state_dict(), sd, f"{ctx.variant.ref} checkpoint")
         self.net.load_state_dict(sd)
+        # fused attention, upstream's maths (1080x1920 kernels 146.4 -> 135.6 ms; results/kgap_trt/flowseek_vit)
+        sdpa_attention(self.net.dav2)
         self.net.fp16 = ctx.dtype == "float16"
         self.net.eval().to(ctx.device)
         if ctx.device.type == "cuda" and self.net.fp16:
@@ -206,6 +209,8 @@ class Kernels(Portable):
             _use_fvm(self.net, ctx.device, cutlass="cutlass_conv" in libs)
         self.k = flowseek_corr.load(ctx.device)
         _FUSED[:] = [dpt_fused.load(ctx.device)]
+        if "fastbb" in libs:  # the fp16 ViT: flash attention, fp16-accumulate and fused-epilogue GEMMs
+            use_fast_vit(self.net.dav2.pretrained, fused=_FUSED[0])
         for block in self.net.update_block.refine:
             if block.pwconv1.in_features % 8 == 0 and block.pwconv1.out_features % 8 == 0:
                 block._fused = (  # noqa: SLF001
