@@ -56,3 +56,36 @@ u2net.pth returns a different file (721fec9f...) into the isolated test cache.
 
 Remaining u2net gap: RSU residual adds (relu then add) cannot join the cudnn_hacc epilogue; the gated fvm_conv relu+add
 epilogue would cover them (owner decision).
+
+## 2026-12-06: RSU residual adds in the CUTLASS epilogue (commit 4f4577a3b)
+
+RTX 5060 Ti, kernels mode, `TAG=2026-12-06res_final D=$PWD/results/kgap_trt/isnet bash results/kgap_trt/lineart/ab.sh
+isnet 1080 1920 ...` (before = 13b2ae53d src, after = 4f4577a3b; first call, 3 warm-ups, peak reset, median of 3x5).
+Raw rows: ab_2026-12-06res_final.jsonl, exactness ab_2026-12-06res_final_exact.log; exploration rows res1 (fold only),
+res_tail (64-channel RSU tails on CUTLASS), res_all (all 64-channel convs on CUTLASS).
+
+Change: an fx pass (`matting._decoder.fold_residual_adds`) turns each RSU tail `rebnconv1d(x) + rebnconvin(...)` into
+`rebnconv1d(x, r)`; `cnn_kernels.conv_relu_add` runs it as one CUTLASS kernel (epilogue act 3: fp16 ReLU + fp16 add,
+bit-equal to conv + add; the final ReLU is the identity as both terms are ReLU outputs). Alone (>= 128-channel tails
+only) it is bit-exact but small (isnet 9.90 -> 9.82, u2net 4.53 -> 4.50). The 64-channel tails need the narrow CUTLASS
+kernel (`fuse_narrow`) as well: u2net / u2netp mark only the RSU tails (tails 4.42 / 2.50 ms vs all narrow 4.45 / 2.52),
+isnet every 64-channel conv (all 8.92 vs tails 9.11).
+
+| ref | input | before ms | after ms | peak over resident MiB | max abs alpha diff |
+|---|---|---|---|---|---|
+| isnet | 1080x1920 | 9.918 | 8.912 | 135.9 / 135.9 | 1.8e-3 |
+| isnet | 1024x1024 | 9.700 | 8.680 | 132.0 / 132.0 | 2.4e-3 |
+| isnet | 480x640 | 9.756 | 8.736 | 129.2 / 129.2 | 1.0e-2 |
+| isnet-general-use | 1080x1920 | 9.925 | 8.916 | 135.9 / 135.9 | 9.0e-3 |
+| u2netp | 1080x1920 | 2.568 | 2.491 | 18.2 / 18.2 | 7.4e-2 |
+| u2net | 1080x1920 | 4.531 | 4.423 | 18.2 / 18.2 | 4.1e-2 |
+| u2net-human-seg | 1080x1920 | 4.533 | 4.423 | 18.2 / 18.2 | 9.0e-3 |
+| u2netp | 512x768 | 2.455 | 2.373 | 6.5 / 6.5 | 6.0e-2 |
+| u2net | 512x768 | 4.423 | 4.302 | 6.5 / 6.5 | 2.9e-2 |
+
+First call unchanged (0.07-0.12 s). Not bit-exact for the narrow convs (CUTLASS fp32 accumulation instead of cuDNN fp16
+accumulation); error vs the portable fp32 output at 1080x1920 (all-narrow variant, ~/.cache/ff_r5_tmp/scripts/vs32.py):
+u2netp mean 5.45e-3 -> 5.64e-3, u2net 3.87e-3 -> 3.76e-3, isnet 3.5e-6 -> 2.8e-6 (max 8.9e-4 -> 1.4e-3); same range.
+GPU goldens isnet, isnet-general-use, u2net, u2netp, u2net-human-seg pass (portable + kernels, `FF_TEST_DEFAULT_CACHES=1`),
+test_matting_isnet / test_matting_u2net pass, graph-on vs eager identical (scratch/graph_parity.py: u2netp / u2net
+graph-admitted, isnet eager). TRT 1080x1920: isnet 6.70, u2net 3.07, u2netp 1.87 ms.
