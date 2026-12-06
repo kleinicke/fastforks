@@ -921,3 +921,31 @@ Not changed (below the bar, or not host work):
 The superseded conversion file `sam-3d-body-dinov3-h-r1-352e271a6c42-mhr-v1-f32.safetensors` (694 MB) is still in
 `$FASTFORKS_CACHE/mlx/pose/sam3dbody/` (`FASTFORKS_MLX_CACHE_KEEP=1` was set); the first load with the new code converted
 `mhr-v2` (6.4 s once, needs torch) and the GEM-X rig file. A user's cache needs this one-time reconversion.
+
+## Round eight: load-time survey of every cached MLX model (2026-12-06)
+
+Method: every variant with a current conversion cache file under `$FASTFORKS_CACHE/mlx` (553 listed, 313 measured), one
+fresh process each, `fastforks.set_outputs("numpy")`, fp16 where the model has it, warm page cache, the second of two
+process runs taken; the load wall time includes the `mlx` import (about 0.04 s). A guard on `convert_cached` made a
+cache miss a skip, so nothing was converted or downloaded. 240 variants were skipped (cache file of the current source
+hash missing: rtmpose-v1 25, rtdetr-v4 17, rfdetr-detection-v2 9, grounding-dino-v1 8, cnn-repvit-v1 7, fastacv-v1 6,
+selective_igev-v1 6, others) or have a chosen-dtype file over 2.2 GB (siglip2-g16-384, anysplat, vggt, pi3,
+lingbot-map, mapanything, sam3 detector, sapiens2, gem-x f32). No source was changed in this round.
+
+Almost all measured models sit at the floor: 0.02 to 0.10 s, of which 0.04 s is the `mlx` import and the rest the lazy
+file read. Outliers (load minus file read, file read at about 2 GB/s):
+
+| model | load | file | what the time is | verdict |
+| --- | --- | --- | --- | --- |
+| totalsegmentator-v3-total-small | 0.81 s | 133 MB | `import torch` 0.45 s (top-level in `model.py`), 5 fold reads 0.22 s, Winograd weights 0.19 s | torch is needed at call time (cubic resample, `F.interpolate`): a lazy import only moves the cost to the first call |
+| nninteractive | 0.74 s | 205 MB | same: top-level torch, Winograd weights | same |
+| totalsegmentator-v3-total / -3mm / -6mm / -small-3mm | 0.61 to 0.79 s | 27 to 312 MB | same as v3-total-small | same |
+| siglip2-b16-256-text / l16-256-text | 0.55 / 0.59 s | 0.75 / 1.76 GB | `Tokenizer.from_file` about 0.5 s (262k-entry vocabulary, Rust, holds the GIL) | a background thread gave no overlap (tried, reverted); bit-identical but no win |
+| totalsegmentator-total (v2, torch-free) | 0.25 s | 0.16 s read | 5 nets: `weights3d` / `weights` 0.21 s of 0.26 s `_net` time (180 calls, one `mx.eval` each, host float64 or GPU transform) | candidate: transform once at conversion (store Winograd-domain weights) or batch the evals; touches `kernels/conv_mlx/ops.py`, which forces reconversion of every model using it, so not done offline here |
+| lineart | 0.12 s | small | `mlx_net.__init__` 0.10 s, `mlx` import 0.045 s | first-load overhead, below bar |
+| densenet121.tv_in1k | 0.12 s | small | `libnet/mlx_cnn` classic conv prep 0.09 s | below bar |
+| aanet-sceneflow | 0.09 to 0.16 s | small | mlx import 0.046 s, thaw 0.014 s | noise |
+
+Fixed: none (no outlier is both avoidable and cheap to verify offline). Best next step: store the Winograd-domain
+weights of the 3D nets in the conversion cache (saves about 0.2 s on the totalsegmentator and nnInteractive loads, at 4x
+the file size for those layers), and make the v3 torch import lazy only if a path without torch is ever added.
