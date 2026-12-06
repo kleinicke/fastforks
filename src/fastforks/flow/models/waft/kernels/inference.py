@@ -125,6 +125,7 @@ def prepare_kernels(net: ViTWarpV8, device: torch.device) -> None:
     out_conv.bias = nn.Parameter(F.pad(out_conv.bias.data, (0, extra)), requires_grad=False)
     out_conv.out_channels += extra
     cnn_kernels.prepare_generic(net, device)
+    cnn_kernels.fuse_narrow(net, 48)  # 64 / 96-channel convs: bias / residual in the CUTLASS epilogue (1080p -1.5 %)
 
 
 def _upsample(net: ViTWarpV8, flow: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
