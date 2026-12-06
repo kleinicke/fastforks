@@ -1,0 +1,3 @@
+tests/test_golden.py::test_cpu_portable[fast-acvnet-generalization@1] PASSED [ 12%]
+tests/test_golden.py::test_cpu_portable[fast-acvnet-plus-generalization@1] PASSED [ 50%]
+================ 2 passed, 6 skipped, 3453 deselected in 2.41s =================

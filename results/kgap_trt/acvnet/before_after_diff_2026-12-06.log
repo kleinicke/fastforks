@@ -1,0 +1,4 @@
+fast-acvnet-plus-sceneflow kernels 994x1482 before vs after: mean |diff| 0.00030 px, p99 0.0013, max 0.079, >1px 0.0000 %
+fast-acvnet-plus-sceneflow portable 994x1482 before vs after: mean |diff| 0.00021 px, p99 0.0009, max 1.585, >1px 0.0001 %
+fast-acvnet-sceneflow kernels 994x1482 before vs after: mean |diff| 0.00046 px, p99 0.0076, max 4.728, >1px 0.0005 %
+fast-acvnet-sceneflow portable 994x1482 before vs after: mean |diff| 0.00024 px, p99 0.0012, max 0.967, >1px 0.0000 %
