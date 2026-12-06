@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import cast
+
 import numpy as np
 import pytest
 import torch
@@ -238,7 +240,7 @@ def test_fvm_mobile_neck_and_head_keep_the_output() -> None:
         bb = net.backbone
         bb.conv1 = _ConvBNCL(bb.conv1)
         net.neck = _FvmRSEFPN(net.neck, bb.layer_list)
-        bb.layer_list = torch.nn.ModuleList(torch.nn.Identity() for _ in bb.layer_list)
+        bb.layer_list = torch.nn.ModuleList(torch.nn.Identity() for _ in cast("torch.nn.ModuleList", bb.layer_list))
         net.head = _FvmDBHead(net.head)
         got = net(x)
     assert got.shape == want.shape

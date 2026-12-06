@@ -83,6 +83,8 @@ class VerifiedMatches:
     @property
     def inlier_ratio(self) -> torch.Tensor:
         """Fraction of the matches that are inliers: `[]` (`[P]` for batches)."""
+        if isinstance(self.inliers, np.ndarray):
+            return self.inliers.mean(-1, dtype=np.float32)  # ty: ignore[invalid-return-type] - NumPy results
         return self.inliers.float().mean(-1)
 
 
