@@ -522,7 +522,7 @@ def make_view(  # noqa: PLR0913
     maps: Mapping[str, Any],
     geometry: Geometry | None,
     *,
-    image: torch.Tensor | None = None,
+    image: Map | None = None,
     device: torch.device | None = None,
     depth: Map | None = None,
 ) -> StereoView:
@@ -775,7 +775,7 @@ def views_to_numpy(result: StereoResult) -> StereoResult:
         host = {k: None if m is None else arrays.to_numpy(m) for k, m in maps.items()}
         image = v.__dict__.get("_image")
         image = None if image is None else arrays.to_numpy(image)
-        return make_view(v.name, host, v.rectification, image=image, device=v.__dict__.get("_device"))  # ty: ignore[invalid-argument-type]
+        return make_view(v.name, host, v.rectification, image=image, device=v.__dict__.get("_device"))
 
     return dataclasses.replace(result, _by_view={n: one(v) for n, v in by_view.items()})
 
@@ -783,7 +783,7 @@ def views_to_numpy(result: StereoResult) -> StereoResult:
 def build_result(
     model: StereoModel,
     geometry: Geometry | None,
-    images: tuple[torch.Tensor, torch.Tensor],
+    images: tuple[Map, Map],
     maps: dict[str, dict[str, Any]],
     views: Views,
 ) -> StereoResult:
