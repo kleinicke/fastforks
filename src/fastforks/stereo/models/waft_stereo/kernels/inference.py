@@ -168,7 +168,7 @@ def prepare_kernels(model: WAFT, device: torch.device) -> None:
     cnn_kernels.fuse_narrow(model, 48)
     for m in model.modules():
         if isinstance(m, Mlp) and getattr(m.fc1, "_fuse", False):
-            m.fc1._wave = True  # noqa: SLF001 - the CUTLASS epilogue's GELU
+            m.fc1._wave = True  # the CUTLASS epilogue's GELU
     use_flash_attention(model, fused=fused)  # the iterative ViT (DINOv2's blocks are not timm `Attention`s)
     # `WAFT.normalize_image`'s constants, on the device once: its `new_tensor` is a host copy per call
     model._image_mean = torch.tensor([0.485, 0.456, 0.406], device=device).view(1, 3, 1, 1)
