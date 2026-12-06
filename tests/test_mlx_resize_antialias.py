@@ -127,3 +127,17 @@ def test_moge_finish_in_bands(monkeypatch: pytest.MonkeyPatch) -> None:
     assert set(got) == set(want) == {"depth", "points", "mask", "intrinsics", "normals"}
     for k in want:
         np.testing.assert_array_equal(got[k], want[k])
+
+
+@pytest.mark.mlx
+@pytest.mark.parametrize("mode", ["bilinear", "bicubic"])
+@pytest.mark.parametrize(
+    ("n_in", "n_out"),
+    [(1, 1), (7, 3), (16, 5), (100, 64), (480, 518), (1281, 224), (1920, 1022), (3000, 1024), (48, 60)],
+)
+def test_window_taps_are_the_dense_matrix_taps(n_in: int, n_out: int, mode: str) -> None:
+    """The taps built from the windows are byte for byte those found in the dense weight matrix."""
+    want_idx, want_wt = mlx_resize._taps(mlx_resize.antialias_weights(n_in, n_out, mode, in_order=mode == "bilinear"))
+    idx, wt = mlx_resize._window_taps(n_in, n_out, mode, in_order=mode == "bilinear")
+    np.testing.assert_array_equal(idx, want_idx)
+    assert wt.tobytes() == np.ascontiguousarray(want_wt, np.float32).tobytes()

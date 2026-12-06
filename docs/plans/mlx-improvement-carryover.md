@@ -269,7 +269,14 @@ Metal conv implementation, not the port; they stay MPS-routed (`apple_mlx.json` 
       the reshapes and the output shapes of the custom depthwise kernel.
   - Rejected: caching `mlx_conv.reflect_pad`'s index arrays (40 pads in one compiled function, new sizes: 27.6 ->
     25.1 ms; at most about 5 ms on `big-lama`).
-  - `_aa_taps` (antialiased resize weights in NumPy) still costs 1-4 ms per new size.
+  - `_aa_taps` (antialiased resize taps): fixed 2026-12-06 (CHANGELOG). It built a dense `[out, in]` matrix per axis
+    (0.6 to 9 ms at a new size); `_window_taps` now writes the taps from the filter windows, byte-identical to
+    `_taps(antialias_weights(...))` (476 axis-size pairs plus `test_window_taps_are_the_dense_matrix_taps`): 0.2-0.5 ms.
+  - Re-measured 2026-12-06 (M1 Pro, loaded by other jobs, so the extras are only indicative): the new-size delay of
+    `raft-stereo-eth3d`, `sea-raft-s`, `nafnet-gopro` and `nmrf-sceneflow` is not Python work. A cProfile of a new
+    size minus the same size warm shows the extra only inside the evaluations (raft-stereo `_iteration` / `_trunk`,
+    sea-raft `run`, nafnet `_step`) and, for nmrf, about 9 ms of `mx.compile` retrace in its `__call__`: buffer
+    allocation and retrace, with no table to move to NumPy or cache. Not changed (no safe cut found).
 - Large-input sweep (2026-12-05, M1 Pro 16 GB, uint8 NumPy images, 3000x4000 against 720x1280, warm calls; features,
   classification, retrieval, detection, depth, segmentation, pose, promptable segmentation, matting, OCR). Fixed
   (CHANGELOG): Pillow's input resize (NumPy loop / gather per tap), OWLv2's blur, Grounding DINO's input resize. Checked,

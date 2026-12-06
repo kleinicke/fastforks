@@ -35,7 +35,7 @@ import numpy as np
 from fastforks._core.mlx import metal_kernel, mx, tuning
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Iterator, Sequence
 
 _A = np.float32(-0.75)  # torch's bicubic coefficient
 _F32 = np.float32
@@ -218,23 +218,15 @@ def _sum_in_order(k: np.ndarray) -> np.ndarray:
     return total
 
 
-@lru_cache(maxsize=64)
-def antialias_weights(
-    n_in: int, n_out: int, mode: Literal["bilinear", "bicubic"], *, in_order: bool = False
-) -> np.ndarray:
-    """`[n_out, n_in]` float32 matrix of torch's antialiased interpolation (`align_corners=False`) along one axis.
-
-    As `aa_interpolate` of torch's CPU kernels: support 1 (bilinear) or 2 (bicubic, a = -0.5) output pixels scaled by
-    `n_in / n_out` when downscaling, window centred on `scale * (i + 0.5)`, weights normalised to sum 1.
-    `in_order`: the bilinear weights are summed one by one, as torch (the bicubic ones always are); NumPy's pairwise
-    sum differs in the last bit for windows of 8 taps and more.
-    """
+def _aa_windows(
+    n_in: int, n_out: int, mode: Literal["bilinear", "bicubic"], *, in_order: bool
+) -> Iterator[tuple[np.ndarray, np.ndarray, np.ndarray]]:
+    """`antialias_weights` by window length: (output rows, source columns, weights) of each."""
     f = np.float32  # torch computes the window and the weights in float32
     scale = f(n_in / n_out) if n_in != n_out else f(1)
     half = f(1 if mode == "bilinear" else 2)
     support = half * scale if scale >= 1 else half
     inv = f(1) / scale if scale >= 1 else f(1)
-    w = np.zeros((n_out, n_in), np.float32)
     center = scale * (np.arange(n_out, dtype=f) + f(0.5))
     # torch's `0.5` is a double literal: the window ends and each filter argument are rounded to float32 only once
     lo = np.maximum((np.float64(center - support) + 0.5).astype(np.int64), 0)
@@ -254,9 +246,49 @@ def antialias_weights(
             k2 = _fma(_fma(_fma(a, t, -f(5) * a), t, f(8) * a), t, -f(4) * a)
             k = np.where(t < f(1), k1, np.where(t < f(2), k2, f(0))).astype(np.float32)
             total = _sum_in_order(k)
-        w[rows[:, None], cols] = k / total[:, None]
+        yield rows, cols, k / total[:, None]
+
+
+@lru_cache(maxsize=64)
+def antialias_weights(
+    n_in: int, n_out: int, mode: Literal["bilinear", "bicubic"], *, in_order: bool = False
+) -> np.ndarray:
+    """`[n_out, n_in]` float32 matrix of torch's antialiased interpolation (`align_corners=False`) along one axis.
+
+    As `aa_interpolate` of torch's CPU kernels: support 1 (bilinear) or 2 (bicubic, a = -0.5) output pixels scaled by
+    `n_in / n_out` when downscaling, window centred on `scale * (i + 0.5)`, weights normalised to sum 1.
+    `in_order`: the bilinear weights are summed one by one, as torch (the bicubic ones always are); NumPy's pairwise
+    sum differs in the last bit for windows of 8 taps and more.
+    """
+    w = np.zeros((n_out, n_in), np.float32)
+    for rows, cols, values in _aa_windows(n_in, n_out, mode, in_order=in_order):
+        w[rows[:, None], cols] = values
     w.flags.writeable = False
     return w
+
+
+def _window_taps(
+    n_in: int, n_out: int, mode: Literal["bilinear", "bicubic"], *, in_order: bool
+) -> tuple[np.ndarray, np.ndarray]:
+    """`_taps(antialias_weights(...))` without the dense matrix (which cost milliseconds at a large new size)."""
+    groups = list(_aa_windows(n_in, n_out, mode, in_order=in_order))
+    first = np.zeros(n_out, np.int64)  # the first and one past the last non-zero source column of each output
+    last = np.full(n_out, n_in, np.int64)
+    for rows, cols, values in groups:
+        nz = values != 0
+        first[rows] = cols[np.arange(len(rows)), nz.argmax(1)]
+        last[rows] = cols[np.arange(len(rows)), values.shape[1] - 1 - nz[:, ::-1].argmax(1)] + 1
+    k = int(np.max(last - first))
+    steps = first[:, None] + np.arange(k)
+    idx = np.minimum(steps, n_in - 1)
+    wt = np.zeros((n_out, k), np.float32)
+    edge = np.zeros(n_out, np.float32)  # the weight of the last source column: a padded tap past it is `0 * edge`
+    for rows, cols, values in groups:
+        pos = np.minimum(steps[rows] - cols[:, :1], values.shape[1] - 1)
+        wt[rows] = np.take_along_axis(values, pos, 1)
+        edge[rows] = np.where(cols[:, -1] == n_in - 1, values[:, -1], np.float32(0))
+    pad = np.where(steps >= n_in, edge[:, None] * np.float32(0), np.float32(0))  # the sign of the zero, as `_taps`
+    return idx, np.where(steps < last[:, None], wt, pad).astype(np.float32)
 
 
 def _taps(w: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -316,7 +348,7 @@ _AA_PASS = metal_kernel(
 @lru_cache(maxsize=64)
 def _aa_taps(n_in: int, n_out: int, mode: Literal["bilinear", "bicubic"]) -> tuple[np.ndarray, np.ndarray]:
     """The taps of one antialiased axis, kept: finding them in the weight matrix cost milliseconds per call."""
-    idx, wt = _taps(antialias_weights(n_in, n_out, mode, in_order=mode == "bilinear"))
+    idx, wt = _window_taps(n_in, n_out, mode, in_order=mode == "bilinear")
     return idx.astype(np.uint32), np.ascontiguousarray(wt, np.float32)
 
 
