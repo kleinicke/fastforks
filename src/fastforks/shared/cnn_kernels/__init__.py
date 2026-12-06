@@ -27,7 +27,7 @@ from torch import nn
 
 from fastforks._core.kernels import cuda_device, linear
 from fastforks._core.patch import base_type, is_base, override
-from fastforks.kernels import cudnn_hacc, cutlass_conv, seg_conv
+from fastforks.kernels import cudnn_hacc, cutlass_conv, halo_conv, seg_conv
 from fastforks.kernels import igev as igev_kernels
 from fastforks.kernels.cudnn_hacc import conv_half_acc, deconv_half_acc
 from fastforks.kernels.cutlass_conv import ConvEpiArgs, narrow_cfg
@@ -47,6 +47,7 @@ BATCH_NORMS = (nn.BatchNorm2d, nn.BatchNorm3d)
 FUSE_MIN_CHANNELS = 128
 _CUTLASS_ACT = {ACT["none"]: 0, ACT["relu"]: 1, ACT["gelu"]: 4}  # ACT -> the cutlass_conv epilogue's act code
 _ACT_MODULES = {nn.ReLU: ACT["relu"], nn.ReLU6: ACT["relu6"], nn.Sigmoid: ACT["sigmoid"], nn.Tanh: ACT["tanh"]}
+_HALO_ACT = {ACT["none"]: 0, ACT["relu"]: 1}  # ACT -> halo_conv's act code
 _LEAKY_SLOPE = 0.01  # the only LeakyReLU slope the kernels implement
 _KERNELS: dict[int | None, CubinModule] = {}  # device index -> igev kernels (filled by load)
 _CUTLASS: dict[int | None, cutlass_conv.FusedConvs] = {}  # device index -> cutlass_conv library
@@ -167,6 +168,14 @@ def conv_ep(  # noqa: PLR0913 - conv module, input and the epilogue terms
     """
     if t is None and s is None:
         t = m._bias32  # noqa: SLF001 - set by prepare_convs
+    if (
+        getattr(m, "_halo", False)
+        and s is None
+        and act in _HALO_ACT
+        and halo_conv.supported(x, m.weight, m.stride, m.padding)
+        and (r is None or r.shape == (x.shape[0], m.out_channels, *x.shape[2:]))
+    ):
+        return halo_conv.conv3(x, m.weight, t, r, _HALO_ACT[act], 0)
     if _fusable(m, x, act, r):
         y = conv_fused(m, x, s, t, _CUTLASS_ACT[act])
         if y is not None:
@@ -676,6 +685,31 @@ def fuse_narrow(model: Patched, min_channels: int = 64) -> int:
             and _fuse_rule(m, min_channels)
         ):
             m._fuse = True  # noqa: SLF001
+            n += 1
+    return n
+
+
+def use_halo(model: Patched, device: torch.device) -> int:
+    """Route the prepared 3x3 stride-1 convs with C = K = 32 / 48 through `halo_conv` (`conv_ep` without BN affine).
+
+    A gated library: call only when the card lists `halo_conv` (after `prepare_convs`); returns how many. Any batch, a
+    residual in the epilogue; without residual the bits of the CUTLASS narrow kernel (`conv_fused`), else those of a
+    float32 epilogue over an fp16-accumulated conv (no longer cuDNN's sum order).
+    """
+    halo_conv.load(device)
+    n = 0
+    for m in model.modules():
+        if (
+            base_type(m) is nn.Conv2d
+            and m.padding_mode == "zeros"
+            and m.groups == 1
+            and tuple(m.dilation) == (1, 1)
+            and (m.in_channels, m.out_channels) in halo_conv.SHAPES
+            and m.weight.shape[2:] == (3, 3)
+            and tuple(m.stride) == (1, 1)
+            and tuple(m.padding) == (1, 1)
+        ):
+            m._halo = True  # noqa: SLF001
             n += 1
     return n
 

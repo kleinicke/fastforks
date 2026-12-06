@@ -140,8 +140,10 @@ def _stream_dpt(model: DAv2Encoder, imgs: torch.Tensor) -> tuple[torch.Tensor, t
     return pair[:, 0], pair[:, 1], hidden
 
 
-def prepare_kernels(model: WAFT, device: torch.device, *, fast_norm: bool = False) -> None:
-    """Switch `model` (fp32, eval, on `device`) to the kernels path in place (`fast_norm`: norm_act's IN + SiLU).
+def prepare_kernels(model: WAFT, device: torch.device, *, fast_norm: bool = False, halo: bool = False) -> None:
+    """Switch `model` (fp32, eval, on `device`) to the kernels path in place.
+
+    `fast_norm`: norm_act's IN + SiLU; `halo`: the 48-channel 3x3 convs on halo_conv (gated).
 
     Raises:
         KernelUnavailableError: A kernel library is unusable on `device`.
@@ -174,6 +176,8 @@ def prepare_kernels(model: WAFT, device: torch.device, *, fast_norm: bool = Fals
     # The 48 / 96-channel convs (ResNet stages, refinement): CUTLASS narrow tiles with the bias in the epilogue instead
     # of cuDNN + a separate affine pass (994 x 1482: 204 -> 197 ms, same peak); the Mlp's fc1 also takes its GELU.
     cnn_kernels.fuse_narrow(model, 48)
+    if halo:  # 48-channel 3x3 convs, residual + batch 2 included (kgap_trt/waft_res)
+        cnn_kernels.use_halo(model, device)
     for m in model.modules():
         if isinstance(m, Mlp) and getattr(m.fc1, "_fuse", False):
             m.fc1._wave = True  # the CUTLASS epilogue's GELU

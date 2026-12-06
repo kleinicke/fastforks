@@ -2,7 +2,8 @@
 // accumulation on mma.sync m16n8k16. The implicit-GEMM convs (fvm_conv's CUTLASS conv_fused, fvm_r3's gconv2) re-read
 // the input once per tap and keep 64 .. 128 output channels per tile: on HRNet's 32-channel branch that is half the
 // MMA width wasted and ~2x the memory bound. Here a persistent CTA keeps all weights in shared memory, stages one
-// 16 x 8 output tile plus its 1-pixel halo once (double-buffered, cp.async) and runs all 9 taps from it.
+// 16 x 24 output tile plus its 1-pixel halo once (cp.async; the next tile loads while the epilogue runs) and runs all
+// 9 taps from it.
 //
 // Same bits as the conv it replaces (the MMA chain of every output is the same instruction sequence):
 //   ORD 0: fvm_conv conv_fused (CUTLASS fprop, optimized iterator): 32-channel blocks outermost, then taps r, s, then
@@ -11,7 +12,8 @@
 //   (C <= 32: both orders are the same.)
 //
 //   y = act(conv(x, w) + bias[k] (+ res[n, p, q, k]))   x [N, H, W, ldx] (channel slice of a wider map allowed),
-//   w [K, 3, 3, C], res [N, H, W, K] packed, y [N, H, W, ldy]
+//   w [K, 3, 3, C], res [N, H, W, K] packed, y [N, H, W, ldy]; bias fp16, or fp32 with fb = 1 (ORD 0 only: then the
+//   epilogue is cutlass_conv's mode-2 affine, float(acc) + bias (+ res), rounded once)
 #include <cuda_fp16.h>
 
 __device__ __forceinline__ float act_cutlass(float v, int act) {  // fvm_conv act_f
@@ -60,7 +62,7 @@ __device__ __forceinline__ int swz(int row, int half) { return (half ^ ((row >> 
 // WY x WX warps, each 4 x 8 output pixels: output tile TH x TW = 4 WY x 8 WX.
 template <int C, int K, int ORD, int WY, int WX>
 __device__ __forceinline__ void halo3(const __half* __restrict__ x, int ldx, const __half* __restrict__ w,
-                                      const __half* __restrict__ bias, const __half* __restrict__ res,
+                                      const void* __restrict__ bias, int fb, const __half* __restrict__ res,
                                       __half* __restrict__ y, int ldy, int N, int H, int W, int act) {
     constexpr int PL = C / 16, NJ = K / 8, NT = 32 * WY * WX, TH = 4 * WY, TW = 8 * WX, HWD = TW + 2;
     constexpr int NPIX = (TH + 2) * HWD;
@@ -98,6 +100,23 @@ __device__ __forceinline__ void halo3(const __half* __restrict__ x, int ldx, con
     }
     const int g = lane >> 2, t4 = lane & 3;
     for (; tile < ntiles; tile += gridDim.x) {
+        const int bx = tile % txn, by = (tile / txn) % tyn, n = tile / txn / tyn;
+        // C = 48 (1 CTA / SM): the residual is read into registers before the MMAs, so its latency hides behind them.
+        // C = 32 keeps 2 CTAs / SM (80 registers); there the other CTA hides it and the 24 extra registers would not fit.
+        constexpr bool PRE = ORD == 0 && C > 32;
+        unsigned rr[2][2][NJ];
+        if (PRE && res) {
+#pragma unroll
+            for (int i = 0; i < 2; ++i)
+#pragma unroll
+                for (int h = 0; h < 2; ++h) {
+                    int m = i * 16 + g + h * 8, oy = by * TH + wy * 4 + m / 8, ox = bx * TW + wx * 8 + m % 8;
+                    bool ok = oy < H && ox < W;
+                    const __half* rp = res + (((long long)n * H + (ok ? oy : 0)) * W + (ok ? ox : 0)) * K + t4 * 2;
+#pragma unroll
+                    for (int j = 0; j < NJ; ++j) rr[i][h][j] = *reinterpret_cast<const unsigned*>(rp + j * 8);
+                }
+        }
         cp_wait<0>();
         __syncthreads();
         unsigned acc[2][NJ][2];
@@ -133,8 +152,10 @@ __device__ __forceinline__ void halo3(const __half* __restrict__ x, int ldx, con
                         }
                     }
                 }
+        __syncthreads();  // every warp is done with the tile: refill it while the epilogue runs from registers
+        if (tile + gridDim.x < ntiles) load(tile + gridDim.x);
+        cp_commit();
         {
-            int bx = tile % txn, t = tile / txn, by = t % tyn, n = t / tyn;
 #pragma unroll
             for (int i = 0; i < 2; ++i)
 #pragma unroll
@@ -148,32 +169,38 @@ __device__ __forceinline__ void halo3(const __half* __restrict__ x, int ldx, con
                         int col = j * 8 + t4 * 2;
                         __half2 a = u2h(acc[i][j][h]), v;
                         if (ORD == 1) {  // gconv2
-                            __half2 hb = bias ? *reinterpret_cast<const __half2*>(bias + col) : __float2half2_rn(0.f);
+                            __half2 hb = bias ? reinterpret_cast<const __half2*>(bias)[col / 2] : __float2half2_rn(0.f);
                             v = __hadd2(a, hb);
                             if (act == 1) v = __hmax2(v, __float2half2_rn(0.f));
                             else if (act) { float2 f = __half22float2(v); v = __floats2half2_rn(act_r3(f.x, act), act_r3(f.y, act)); }
                         } else {  // conv_fused
                             float2 f = __half22float2(a);
-                            if (bias) { float2 b = __half22float2(*reinterpret_cast<const __half2*>(bias + col)); f.x += b.x; f.y += b.y; }
-                            if (res) { float2 rr = __half22float2(*reinterpret_cast<const __half2*>(res + pix * K + col)); f.x += rr.x; f.y += rr.y; }
+                            if (bias) {
+                                float2 b = fb ? reinterpret_cast<const float2*>(bias)[col / 2]
+                                              : __half22float2(reinterpret_cast<const __half2*>(bias)[col / 2]);
+                                f.x += b.x;
+                                f.y += b.y;
+                            }
+                            if (res) {
+                                float2 r2 = __half22float2(PRE ? u2h(rr[i][h][j]) : *reinterpret_cast<const __half2*>(res + pix * K + col));
+                                f.x += r2.x;
+                                f.y += r2.y;
+                            }
                             v = __halves2half2(__float2half(act_cutlass(f.x, act)), __float2half(act_cutlass(f.y, act)));
                         }
                         *reinterpret_cast<__half2*>(y + pix * ldy + col) = v;
                     }
                 }
         }
-        __syncthreads();  // every warp is done with the tile before it is refilled
-        if (tile + gridDim.x < ntiles) load(tile + gridDim.x);
-        cp_commit();
     }
     cp_wait<0>();
 }
 
 #define HALO3(C, K, ORD, WY, WX)                                                                                           \
     extern "C" __global__ void __launch_bounds__(32 * WY * WX) halo3_c##C##_k##K##_o##ORD##_w##WY##x##WX(             \
-        const __half* x, int ldx, const __half* w, const __half* bias, const __half* res, __half* y, int ldy, int N,     \
-        int H, int W, int act) {                                                                                           \
-        halo3<C, K, ORD, WY, WX>(x, ldx, w, bias, res, y, ldy, N, H, W, act);                                              \
+        const __half* x, int ldx, const __half* w, const void* bias, int fb, const __half* res, __half* y, int ldy,       \
+        int N, int H, int W, int act) {                                                                                    \
+        halo3<C, K, ORD, WY, WX>(x, ldx, w, bias, fb, res, y, ldy, N, H, W, act);                                          \
     }
 // 4 x 3 warps (16 x 24 pixels) was the fastest of 8x1, 4x2, 4x3, 6x2 on HRNet's shapes (results/kgap_trt/hrnet_halo)
 HALO3(32, 32, 0, 4, 3)

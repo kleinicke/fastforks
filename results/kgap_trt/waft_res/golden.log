@@ -1,0 +1,94 @@
+## 203b50782 + uncommitted halo_conv@f1e146548a57 2026-12-07 00:39:52
+SEGON=
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 3461 items / 3456 deselected / 5 selected
+
+tests/test_golden.py::test_gpu[waft-a1-kitti@1-kernels] SKIPPED (gol...)
+tests/test_golden.py::test_gpu[waft-a1-sintel@1-kernels] SKIPPED (go...)
+tests/test_golden.py::test_gpu[waft-a1@1-kernels] SKIPPED (golden wa...)
+tests/test_golden.py::test_gpu[waft-stereo-b@1-kernels] SKIPPED (gol...)
+tests/test_golden.py::test_gpu[waft-stereo-s@1-kernels] SKIPPED (gol...)
+
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_golden.py:479: golden waft-a1-kitti@1.npz not available (set FASTFORKS_GOLDEN_PATH)
+SKIPPED [1] tests/test_golden.py:479: golden waft-a1-sintel@1.npz not available (set FASTFORKS_GOLDEN_PATH)
+SKIPPED [1] tests/test_golden.py:479: golden waft-a1@1.npz not available (set FASTFORKS_GOLDEN_PATH)
+SKIPPED [1] tests/test_golden.py:479: golden waft-stereo-b@1.npz not available (set FASTFORKS_GOLDEN_PATH)
+SKIPPED [1] tests/test_golden.py:479: golden waft-stereo-s@1.npz not available (set FASTFORKS_GOLDEN_PATH)
+===================== 5 skipped, 3456 deselected in 0.86s ======================
+SEGON=halo_conv
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 3461 items / 3456 deselected / 5 selected
+
+tests/test_golden.py::test_gpu[waft-a1-kitti@1-kernels] SKIPPED (gol...)
+tests/test_golden.py::test_gpu[waft-a1-sintel@1-kernels] SKIPPED (go...)
+tests/test_golden.py::test_gpu[waft-a1@1-kernels] SKIPPED (golden wa...)
+tests/test_golden.py::test_gpu[waft-stereo-b@1-kernels] SKIPPED (gol...)
+tests/test_golden.py::test_gpu[waft-stereo-s@1-kernels] SKIPPED (gol...)
+
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_golden.py:479: golden waft-a1-kitti@1.npz not available (set FASTFORKS_GOLDEN_PATH)
+SKIPPED [1] tests/test_golden.py:479: golden waft-a1-sintel@1.npz not available (set FASTFORKS_GOLDEN_PATH)
+SKIPPED [1] tests/test_golden.py:479: golden waft-a1@1.npz not available (set FASTFORKS_GOLDEN_PATH)
+SKIPPED [1] tests/test_golden.py:479: golden waft-stereo-b@1.npz not available (set FASTFORKS_GOLDEN_PATH)
+SKIPPED [1] tests/test_golden.py:479: golden waft-stereo-s@1.npz not available (set FASTFORKS_GOLDEN_PATH)
+===================== 5 skipped, 3456 deselected in 0.86s ======================
+done
+## 203b50782 + uncommitted halo_conv@f1e146548a57 2026-12-07 00:40:03
+SEGON=
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 3461 items / 3459 deselected / 2 selected
+
+tests/test_golden.py::test_gpu[waft-stereo-b@1-kernels] 
+ERRORS waft-stereo-b@1 kernels seg= disparity mean 0.0013018 p99 0.0040665 (bound 0.02 0.25)
+
+ERRORS waft-stereo-b@1 kernels seg= disparity mean 0.0013018 p99 0.0040665 (bound 0.02 0.25)
+
+PARITY waft-stereo-b@1 kernels seg= mean 0.0013018 p99 0.0040665 (bound 0.02 0.25)
+PASSED
+tests/test_golden.py::test_gpu[waft-stereo-s@1-kernels] 
+ERRORS waft-stereo-s@1 kernels seg= disparity mean 0.0013628 p99 0.0039024 (bound 0.02 0.25)
+
+ERRORS waft-stereo-s@1 kernels seg= disparity mean 0.0013628 p99 0.0039024 (bound 0.02 0.25)
+
+PARITY waft-stereo-s@1 kernels seg= mean 0.0013628 p99 0.0039024 (bound 0.02 0.25)
+PASSED
+
+====================== 2 passed, 3459 deselected in 6.75s ======================
+SEGON=halo_conv
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 3461 items / 3459 deselected / 2 selected
+
+tests/test_golden.py::test_gpu[waft-stereo-b@1-kernels] 
+ERRORS waft-stereo-b@1 kernels seg=halo_conv disparity mean 0.001383 p99 0.0044318 (bound 0.02 0.25)
+
+ERRORS waft-stereo-b@1 kernels seg=halo_conv disparity mean 0.001383 p99 0.0044318 (bound 0.02 0.25)
+
+PARITY waft-stereo-b@1 kernels seg=halo_conv mean 0.001383 p99 0.0044318 (bound 0.02 0.25)
+PASSED
+tests/test_golden.py::test_gpu[waft-stereo-s@1-kernels] 
+ERRORS waft-stereo-s@1 kernels seg=halo_conv disparity mean 0.0012887 p99 0.0036031 (bound 0.02 0.25)
+
+ERRORS waft-stereo-s@1 kernels seg=halo_conv disparity mean 0.0012887 p99 0.0036031 (bound 0.02 0.25)
+
+PARITY waft-stereo-s@1 kernels seg=halo_conv mean 0.0012887 p99 0.0036031 (bound 0.02 0.25)
+PASSED
+
+====================== 2 passed, 3459 deselected in 3.76s ======================
+done

@@ -15,10 +15,10 @@ import torch
 
 from fastforks._core.kernels import cubin_library
 
-_SHAPES = ((32, 32), (48, 48))  # (C, K) instances
+SHAPES = ((32, 32), (48, 48))  # (C, K) instances
 _TILES = ((4, 3),)  # warps (WY, WX): output tile 4 WY x 8 WX
 _KERNELS = [f"halo3_c{c}_k{c}_o{o}_w{wy}x{wx}" for c in (32, 48) for o in (0, 1) for wy, wx in _TILES]
-SIGNATURES = dict.fromkeys(_KERNELS, "pippppiiiii")
+SIGNATURES = dict.fromkeys(_KERNELS, "pippippiiiii")
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 
 
@@ -41,7 +41,7 @@ def supported(x: torch.Tensor, w: torch.Tensor, stride: tuple[int, int], padding
     """Whether `conv3` takes this conv (weight `[K, C, 3, 3]` channels-last fp16)."""
     k, c, r, s = w.shape
     return (
-        (c, k) in _SHAPES
+        (c, k) in SHAPES
         and (r, s) == (3, 3)
         and tuple(stride) == (1, 1)
         and tuple(padding) == (1, 1)
@@ -68,7 +68,8 @@ def conv3(  # noqa: PLR0913, PLR0917 - a fused convolution's arguments
 ) -> torch.Tensor:
     """`act(conv(x, w) + bias (+ res))` for a `supported` conv: channels-last fp16 `[N, K, H, W]` (or into `out`).
 
-    `order` 0: the bits of `conv_fused` (residual allowed), 1: those of `gconv2` (no residual).
+    `order` 0: the bits of `conv_fused` (residual allowed), 1: those of `gconv2` (no residual). A float32 `bias`
+    (order 0 only) makes the epilogue that of cutlass_conv's affine mode (`cnn_kernels.conv_fused`).
     """
     k, c = w.shape[:2]
     n, _, h, wd = x.shape
@@ -81,8 +82,12 @@ def conv3(  # noqa: PLR0913, PLR0917 - a fused convolution's arguments
     if res is not None:
         res = res.contiguous(memory_format=torch.channels_last)
     bad_res = res is not None and (order or res.shape != out.shape)
-    if not (ldy and ldy % 2 == 0 and out.shape == (n, k, h, wd)) or bad_res:
-        msg = "halo_conv: out must be channels-last [N, K, H, W]; a residual needs order 0 and the output's shape"
+    fb = int(bias is not None and bias.dtype == torch.float32)
+    if not (ldy and ldy % 2 == 0 and out.shape == (n, k, h, wd)) or bad_res or (fb and order):
+        msg = (
+            "halo_conv: out must be channels-last [N, K, H, W]; a residual or a float32 bias needs order 0 (a residual"
+            " also the output's shape)"
+        )
         raise ValueError(msg)
     th, tw = 4 * warps[0], 8 * warps[1]
     tiles = n * -(-h // th) * -(-wd // tw)
@@ -93,6 +98,6 @@ def conv3(  # noqa: PLR0913, PLR0917 - a fused convolution's arguments
     smem = wbytes + xbytes
     grid = ctas or min(tiles, sms * max(1, min(4, per_sm // (smem + 1024))))
     name = f"halo3_c{c}_k{k}_o{order}_w{warps[0]}x{warps[1]}"
-    args = (x, ldx, w, bias, res, out, ldy, n, h, wd, act)
+    args = (x, ldx, w, bias, fb, res, out, ldy, n, h, wd, act)
     load(x.device).launch(name, (grid, 1, 1), (32 * warps[0] * warps[1], 1, 1), *args, smem=smem)
     return out

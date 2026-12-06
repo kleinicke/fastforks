@@ -148,7 +148,8 @@ class Kernels(Runner):
         from .kernels.inference import forward_kernels, prepare_kernels  # noqa: PLC0415 - needs the kernel libraries
 
         self.net = _net(ctx)
-        prepare_kernels(self.net, ctx.device, fast_norm="norm_act" in ctx.card.kernel_libs_on(ctx.device))  # same bits
+        libs = ctx.card.kernel_libs_on(ctx.device)
+        prepare_kernels(self.net, ctx.device, fast_norm="norm_act" in libs, halo="halo_conv" in libs)
         self._forward = forward_kernels
         self._graphs = SmallShapeGraphs(
             self._run,

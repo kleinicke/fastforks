@@ -298,6 +298,30 @@ def test_halo_conv(dev, seed):
         halo_conv.conv3(x, wt, b, res, 1, 1)
 
 
+@pytest.mark.parametrize("seed", SEEDS)
+def test_halo_conv_ep(dev, seed):
+    """`cnn_kernels.use_halo`: `conv_ep` runs halo_conv with the float32 bias. Without residual the bits of the CUTLASS
+    narrow kernel (`cnn_kernels.conv_fused`); with a residual (batch 2) close to the float32 conv."""
+    r, g, mag = _rng(seed, "halo_conv_ep"), _gen(seed), MAGS[seed % 3]
+    c, hgt, wid = r.choice((32, 48)), r.randint(1, 37), r.randint(2, 53)
+    conv = torch.nn.Conv2d(c, c, 3, padding=1)
+    with torch.no_grad():
+        conv.weight.copy_(_randn(g, c, c, 3, 3) / math.sqrt(9 * c))
+        conv.bias.copy_(_randn(g, c, mag=mag))
+    model = torch.nn.Sequential(conv).to(dev)
+    cnn_kernels.prepare_generic(model, dev)
+    cnn_kernels.fuse_narrow(model, 32)
+    assert cnn_kernels.use_halo(model, dev) == 1
+    x = _half_cl(_randn(g, 1, c, hgt, wid, mag=mag), dev)
+    for act in (cnn_kernels.ACT["none"], cnn_kernels.ACT["relu"]):
+        ref = cnn_kernels.conv_fused(conv, x, None, conv._bias32, act)
+        assert torch.equal(cnn_kernels.conv_ep(conv, x, act=act).view(torch.int16), ref.view(torch.int16))
+    x, res = (_half_cl(_randn(g, 2, c, hgt, wid, mag=mag), dev) for _ in range(2))
+    ref = F.conv2d(x.float(), conv.weight.float(), conv._bias32, padding=1) + res.float()
+    got = cnn_kernels.conv_ep(conv, x, r=res).float()
+    torch.testing.assert_close(got, ref, rtol=5e-3, atol=5e-3 * ref.abs().max().item())
+
+
 def _same(a: torch.Tensor, b: torch.Tensor) -> bool:
     """Same dtype, shape, strides and bits (float32 / float16)."""
     i = torch.int32 if a.dtype == torch.float32 else torch.int16
