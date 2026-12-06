@@ -828,3 +828,60 @@ def test_sam2_video_without_torch(tmp_path):
             np.testing.assert_array_equal(got[k], want[k], err_msg=k)
         assert want["samurai.masks"].any()
         assert want["long.masks"][-1].any()
+
+
+# `segment_instances` (Grounding DINO -> ByteTrack -> SAM 2.1 boxes): frames as a list and as a batch, a held track
+# (hold) and a low threshold; also run with torch (where torch tensors are checked too)
+INSTANCES = """
+import sys
+import numpy as np
+sys.path.insert(0, sys.argv[2])
+import fastforks
+from fastforks import promptable_segmentation as ps
+from synth import clip
+fastforks.set_outputs("numpy")
+frames, got = clip(8, 240, 320), {}
+def keep(k, r):
+    assert isinstance(r.labels, np.ndarray) and isinstance(r.ids, np.ndarray), type(r.labels)
+    got[f"{k}.labels"], got[f"{k}.ids"] = r.labels, r.ids
+    for t, (tr, h) in enumerate(zip(r.tracks, r.held, strict=True)):
+        assert isinstance(tr.boxes, np.ndarray) and isinstance(h, np.ndarray)
+        for name, v in {"ids": tr.ids, "boxes": tr.boxes, "scores": tr.scores, "held": h, "labels": tr.labels}.items():
+            got[f"{k}.{name}{t}"] = v
+    got[f"{k}.rows"] = np.array(str(r.to_list()))
+keep("list", ps.segment_instances(frames, "orange circle, ball", device="mlx", score_threshold=0.2))
+keep("batch", ps.segment_instances(np.stack(frames), "orange circle", device="mlx", score_threshold=0.2, hold=0))
+assert got["list.labels"].any() and got["batch.labels"].any()
+if "torch" in sys.modules:  # the default container: the same values as tensors
+    import torch
+    fastforks.set_outputs("torch")
+    r = ps.segment_instances(frames, "orange circle, ball", device="mlx", score_threshold=0.2)
+    assert isinstance(r.labels, torch.Tensor) and isinstance(r.tracks[0].boxes, torch.Tensor)
+    np.testing.assert_array_equal(r.labels.numpy(), got["list.labels"])
+    np.testing.assert_array_equal(r.tracks[3].boxes.numpy(), got["list.boxes3"])
+np.savez(sys.argv[1], **got)
+"""
+
+
+@pytest.mark.model
+@pytest.mark.mlx
+def test_segment_instances_without_torch(tmp_path):
+    """`segment_instances` on MLX models imports no torch, and gives the same values as in a process with torch."""
+    if importlib.util.find_spec("mlx") is None:
+        pytest.skip("no mlx")
+    src, tests = Path(__file__).parents[1] / "src", str(Path(__file__).parent)
+    env = os.environ | {"PYTHONPATH": os.pathsep.join([str(src), os.environ.get("PYTHONPATH", "")])}
+    with_torch = subprocess.run(  # also warms the conversion caches
+        [sys.executable, "-c", "import torch\n" + INSTANCES, str(tmp_path / "torch.npz"), tests],
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+    )
+    _ok(with_torch)
+    _ok(_blocked(INSTANCES + "done()\n", str(tmp_path / "free.npz"), tests))
+    with np.load(tmp_path / "torch.npz") as want, np.load(tmp_path / "free.npz") as got:
+        assert sorted(want.files) == sorted(got.files)
+        for k in want.files:
+            assert got[k].dtype == want[k].dtype, k
+            np.testing.assert_array_equal(got[k], want[k], err_msg=k)

@@ -16,7 +16,7 @@ import warnings
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 import numpy as np
 
@@ -208,7 +208,7 @@ def _face_boxes(
     seen = bt.update(np.concatenate([boxes.numpy(), scores[:, None].numpy()], 1))
     for t in bt.tracked:  # a face seen once is held when missed (ByteTrack drops a new track missed next frame)
         t.activated = True
-    extra = torch.cat([seen.boxes, bt.lost_tracks(hold).boxes])
+    extra = torch.cat([cast("torch.Tensor", seen.boxes), cast("torch.Tensor", bt.lost_tracks(hold).boxes)])
     if len(extra) and len(sure):
         extra = extra[torch.from_numpy(box_iou(extra.double().numpy(), sure.double().numpy()).max(1) < _DUPLICATE)]
     return torch.cat([sure, extra])
@@ -264,14 +264,14 @@ def _cover_people(  # noqa: PLR0913
     frame: torch.Tensor,
     alpha: torch.Tensor,
     det: Any,  # noqa: ANN401 - a DetectionResult
-    keep: torch.Tensor | None,
+    keep: np.ndarray | None,
     *,
     method: str,
     blocks: int,
 ) -> None:
     """Cover every "person" of a detection result: its mask (or box) dilated, cut to its box."""
     if keep is not None:
-        det = det[torch.isin(det.labels, keep.to(det.labels.device))]
+        det = det[torch.isin(det.labels, torch.as_tensor(keep, device=det.labels.device))]
     size = (frame.shape[-2], frame.shape[-1])
     boxes = det.boxes.float().to(frame.device)
     for k in range(len(det)):

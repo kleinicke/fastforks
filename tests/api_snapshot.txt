@@ -428,7 +428,7 @@ def fastforks.promptable_segmentation.list_models(filter: 'str | Sequence[str]' 
 def fastforks.promptable_segmentation.load(model: 'str', *, mode: 'ModeArg' = 'auto', device: 'str | torch.device | None' = None, dtype: 'Dtype | torch.dtype | None' = None, weights: 'str | os.PathLike[str] | None' = None, **options: 'object') -> 'PromptableSegmentationModel'
 def fastforks.promptable_segmentation.model_card(model: 'str') -> 'ModelCard'
 def fastforks.promptable_segmentation.segment_instances(frames: 'Sequence[ImageLike] | np.ndarray | torch.Tensor | str | Path', text: 'str | Sequence[str]', *, detector: 'str | DetectionModel' = 'grounding-dino-tiny', segmenter: 'str | PromptableSegmentationModel' = 'sam2.1-hiera-tiny', score_threshold: 'float' = 0.3, hold: 'int' = 5, mode: "Literal['auto', 'portable', 'kernels']" = 'auto', device: 'str | torch.device | None' = None, progress: 'Callable[[int, int], None] | None' = None, **tracker: 'float') -> 'VideoInstances'
-def fastforks.promptable_segmentation.video_instances.VideoInstances.mask(self, track_id: 'int') -> 'torch.Tensor'
+def fastforks.promptable_segmentation.video_instances.VideoInstances.mask(self, track_id: 'int') -> 'torch.Tensor | np.ndarray'
 def fastforks.promptable_segmentation.video_instances.VideoInstances.to_list(self) -> 'list[list[dict[str, Any]]]'
 def fastforks.read_images(sources: 'Iterable[str | os.PathLike[str] | bytes | bytearray | io.BytesIO]', *, workers: 'int' = 4) -> 'Iterator[np.ndarray]'
 def fastforks.restoration._api.RestorationModel.__call__(self, image: 'ImageLike', *, mask: 'ImageLike | None' = None, tile: 'int | None' = None) -> 'RestorationResult'
@@ -704,10 +704,10 @@ field fastforks.depth.measure.Measurement.plane: Plane | None
 field fastforks.depth.measure.Measurement.points: torch.Tensor
 field fastforks.depth.measure.Measurement.volume: float | None
 field fastforks.depth.measure.Measurement.width: float | None
-field fastforks.detection._tracks.ObjectTracks.boxes: torch.Tensor
-field fastforks.detection._tracks.ObjectTracks.ids: torch.Tensor
-field fastforks.detection._tracks.ObjectTracks.labels: torch.Tensor | None
-field fastforks.detection._tracks.ObjectTracks.scores: torch.Tensor
+field fastforks.detection._tracks.ObjectTracks.boxes: torch.Tensor | np.ndarray
+field fastforks.detection._tracks.ObjectTracks.ids: torch.Tensor | np.ndarray
+field fastforks.detection._tracks.ObjectTracks.labels: torch.Tensor | np.ndarray | None
+field fastforks.detection._tracks.ObjectTracks.scores: torch.Tensor | np.ndarray
 field fastforks.edges._api.EdgesResult.backend: Backend
 field fastforks.edges._api.EdgesResult.edges: torch.Tensor
 field fastforks.edges._api.EdgesResult.lines: torch.Tensor | list[torch.Tensor] | None
@@ -965,9 +965,9 @@ field fastforks.promptable_segmentation._api.VideoSegmentationResult.object_scor
 field fastforks.promptable_segmentation._api.VideoSegmentationResult.options: Mapping[str, Any]
 field fastforks.promptable_segmentation._api.VideoSegmentationResult.pred_masks: torch.Tensor
 field fastforks.promptable_segmentation.video_instances.VideoInstances.class_names: tuple[str, ...]
-field fastforks.promptable_segmentation.video_instances.VideoInstances.held: tuple[torch.Tensor, ...]
-field fastforks.promptable_segmentation.video_instances.VideoInstances.ids: torch.Tensor
-field fastforks.promptable_segmentation.video_instances.VideoInstances.labels: torch.Tensor
+field fastforks.promptable_segmentation.video_instances.VideoInstances.held: tuple[torch.Tensor | np.ndarray, ...]
+field fastforks.promptable_segmentation.video_instances.VideoInstances.ids: torch.Tensor | np.ndarray
+field fastforks.promptable_segmentation.video_instances.VideoInstances.labels: torch.Tensor | np.ndarray
 field fastforks.promptable_segmentation.video_instances.VideoInstances.tracks: tuple[ObjectTracks, ...]
 field fastforks.restoration._api.RestorationResult.backend: Backend
 field fastforks.restoration._api.RestorationResult.image: torch.Tensor

@@ -482,6 +482,19 @@ components) 4.9 s in Python loops. Now: skip empty rows, one `flatnonzero` of th
 - Cold start numbers: CHANGELOG. Warm speed (12 frames 480x640, new processes interleaved with the old source) and
   MLX peak unchanged: about 242 ms per frame for one object, 620-655 ms for four, 664 / 1461-1469 MiB. Single
   runs on a busy machine varied by up to 30 %.
-- Still torch: a first conversion, `segment_instances` (`video_instances.py`), `restoration.remove` (hands `video`
-  tensors), SAM 3 `video`.
+- Still torch: a first conversion, `restoration.remove` (hands `video` tensors), SAM 3 `video`.
+
+## Torch-free `segment_instances` (2026-12-06)
+
+- What imported torch with MLX models and NumPy outputs: `as_frames` / `Clip` (`isinstance` against the lazy torch), the
+  detector input (`Clip` was made for `det.device`, not the array runner's `HOST`), `ByteTracker` (`.detach().cpu()`, tensor
+  results), `FrameTracks.both` / `clip_boxes` / `query` and the label-map code in `video_instances.py`. With NumPy outputs the
+  old code failed on `.detach` of a NumPy detection.
+- Now NumPy inside, tensors at the end for torch outputs; `ByteTracker.outputs` (default: `get_outputs()`) picks the
+  container. `pose.track_poses` and `pose.anonymize` ask for torch tracks as before (`track_clip(outputs="torch")`).
+- Test: `test_torch_free.py::test_segment_instances_without_torch` (list and batch frames, hold 0 and 5, bit-equal to a
+  process with torch, tensors checked there too). Output equal to the torch route on a 8-frame 240x320 clip (18 arrays).
+- Cold start (new process, load + call, median of 5): 4.38 -> 3.73 s, max RSS 853 -> 702 MB. Dominated by the two model
+  loads and first-call kernel compiles; the call itself is unchanged.
+- No conversion cache layout change (no converter or port source edited).
 
