@@ -978,3 +978,19 @@ repeat at a new size; the interpolators show 0 to 15 ms at a new size. A first c
 was the cold file read of the weights, not host work (the second process was 100 ms / 760 ms).
 Not run: models needing a second input of real data (`prompt-depth-anything`, `any2full`, `omni-dc`, `lingbot-depth-dc`:
 depth prompts), `depth-pro`, `da3-giant` (memory), `alltracker` / `cotracker` (round four).
+
+## Round ten: `mx.compile` of the tracker blocks (2026-12-07, no change)
+
+Trial: cut the 20 ms of MLX graph building in `tapir` / `locotrack-b`. Setup as round nine (fp16 portable, 8 frames
+256x256, 3 queries, fresh process, 9 warm calls, `time.thread_time()`). Baseline `tapir`: warm min 110-119 ms, CPU
+19.4 ms, MLX peak 461 MB; `locotrack-b`: 80 ms, CPU 21 ms, peak 454 MB.
+
+- `tapir` mixer block as one `mx.compile`d function with the weights as inputs (the 12 equal blocks share one trace;
+  `_tconv` and `_gelu` were already compiled, the `mx.eval` between blocks kept so the peak holds): outputs
+  `np.array_equal`, peak 461 MB unchanged, but warm and CPU did not move (3 interleaved pairs, min 112.0 / 111.8 /
+  110.9 against 114.2 / 110.5 / 109.9 ms; CPU 19.4 against 19.4 ms). Reverted.
+- Why nothing is left: the elementwise pieces of both nets are already compiled; the CPU that remains is the per-sample
+  `channel_stats` / conv / pad dispatch of the stepped backbone `_block` (`mx.eval` inside, so it cannot be compiled
+  without losing the per-group memory cap) and the per-iteration grid sampling. `locotrack-b`'s profile shows
+  `frame_features` 56 ms per call (mostly the blocking evals), `track` 11, `encode` 5; no repeated pure-graph block
+  outside the stepped ones. Not tried: compiling across the `mx.eval` steps (the peak would rise, see rows 15 / "parts").
