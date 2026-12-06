@@ -51,7 +51,7 @@ from fastforks._core.image import late_ranges
 from fastforks._core.kernels import begin_call, checked, cuda_device
 from fastforks._core.lazy import after_import, lazy
 from fastforks._core.outputs import NumpyOutputs
-from fastforks._core.runner import Context, Runner
+from fastforks._core.runner import Context, Runner, RunnerFallback
 from fastforks._core.sizes import SizeRange, size_range
 from fastforks._core.tasks import spec
 from fastforks.shared import sdpa
@@ -1432,20 +1432,26 @@ def _build_mlx(  # noqa: PLR0913 - the resolved arguments of `_load_mlx`
     rcls = registry.import_mlx(card).RUNNERS[f"{mode}_mlx"]
     if runtime.graph_switch():  # diagnostics: the exported-graph runner the hand-written network replaced
         rcls = getattr(registry.import_model(card), "GRAPH_RUNNERS", {}).get(f"{mode}_mlx", rcls)
-    array_runner = getattr(rcls, "arrays", "torch") == "numpy"
-    device = cast("torch.device", arrays.HOST) if array_runner else torch.device("cpu")
-    ctx = Context(
-        card, variant, mode, device, dtype, make_params(rcls.Params, card, variant, options), tags, weights, state
-    )
-    if array_runner:  # hand-written on NumPy arrays: no exported graphs, so no plan cache (and no torch)
-        with runtime.shared_streams():
-            runner = _construct(rcls, ctx)
-    else:
+
+    def construct(rcls: type[Runner]) -> Runner:
+        array_runner = getattr(rcls, "arrays", "torch") == "numpy"
+        device = cast("torch.device", arrays.HOST) if array_runner else torch.device("cpu")
+        ctx = Context(
+            card, variant, mode, device, dtype, make_params(rcls.Params, card, variant, options), tags, weights, state
+        )
+        if array_runner:  # hand-written on NumPy arrays: no exported graphs, so no plan cache (and no torch)
+            with runtime.shared_streams():
+                return _construct(rcls, ctx)
         from fastforks.shared import mlx_plan_cache  # noqa: PLC0415 - MLX loads only
 
         # the runner's MLX modules get on-disk plan cache keys of this load (FASTFORKS_MLX_PLAN_CACHE; off by default)
         with mlx_plan_cache.scope(repr((variant.ref, mode, dtype, ctx.params, weights))), runtime.shared_streams():
-            runner = _construct(rcls, ctx)
+            return _construct(rcls, ctx)
+
+    try:
+        runner = construct(rcls)
+    except RunnerFallback:  # the torch-free runner does not cover this load: the family's PyTorch-glue port
+        runner = construct(registry.import_model(card).MLX_FALLBACK[f"{mode}_mlx"])
     if dtype != "float32" and os.environ.get(runtime.AUDIT_ENV) == "1":
         runtime.dtype_audit(runner, f"{variant.ref} {mode} {dtype}")
     backend = Backend(

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `volume` TotalSegmentator on MLX (`totalsegmentator-total`, `-total-3mm`, `-total-6mm`: the v2 nnU-Net grid, fold 0, no mirroring) no longer imports PyTorch from a warm conversion cache with `fastforks.set_outputs("numpy")`: bounding box, CT normalisation, padding, the sliding window with the float16 importance map, the label merge and both resamplings are NumPy (`volume/_host.py`, `_host_mlx.py`, `totalsegmentator/mlx.py`); `VolumeModel` calls take and return NumPy arrays on that path. Labels are bit for bit those of the torch glue (the trilinear resample emulates PyTorch's fused multiply-add exactly). The v3 refs (cubic resample, which NumPy cannot reproduce bit for bit), the 839 safetensors refs, `load(weights=...)`, several folds, mirroring and embedded weights fall back to the torch glue as before. M1 Pro, `totalsegmentator-total-3mm`, float16, new process, load and four small CT volumes, median of 3: 2.9 -> 2.3 s (load 1.03 -> 0.37 s), max RSS 430 -> 206 MB. nnInteractive still imports torch. Cache layout tag unchanged.
 - Apple MLX antialiased resizes (`shared.mlx_resize`: the input resize of the models that use torch's antialiased
   bicubic / bilinear, such as the multiview and splat families, SAM 2, SeedVR2, `features`): a new input size builds
   its resize taps straight from the filter windows instead of from a dense `[out, in]` weight matrix, bit for bit the

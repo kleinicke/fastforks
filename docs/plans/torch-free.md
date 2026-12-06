@@ -261,7 +261,18 @@ read-back is the one tested against torch for the disparity).
 ## Done 2026-12-05: volume, nnFoundation
 
 `volume/_plan.py` (plans and sliding steps, torch-free) plus `nnfoundation/{params,mlx}.py`; `VolumeEncoder` takes NumPy
-volumes on the host path. nnInteractive and TotalSegmentator still run on the torch volume glue.
+volumes on the host path. nnInteractive still runs on the torch volume glue.
+
+## Done 2026-12-06: volume, TotalSegmentator (v2 grid)
+
+`volume/_host.py` (gaussian, nonzero box, CT normalise, pad, `fma`, `zoom_linear`, `zoom_nearest` in NumPy, checked by
+`tests/test_volume_host.py`), `volume/_host_mlx.py` (windowed accumulation on an `MlxUNet`; `MlxPredictor` now calls it),
+`_nnunet_params.py`, `totalsegmentator/{params,mlx}.py`. `RunnerFallback` (`_core/runner.py`) lets an array runner decline a
+load; `_build_mlx` then builds `MLX_FALLBACK["portable_mlx"]` (the torch `mlx_port(Portable)`). Covered: the catalogue v2
+refs (spacing > 0, `input_resampling == "plans"`), fold 0, CT norms. Falls back: v3 (cubic: LAPACK and sgemm round
+differently in NumPy), 839 safetensors, user weights, folds > 1, mirroring, embedded, non-CT norms, regions, spacing not
+equal to the plan's. Test: `test_totalsegmentator_without_torch` (blocked child vs torch process with `_covered` forced
+False, bit for bit). Still torch: the `FASTFORKS_MLX_GRAPH` switch, a first conversion.
 
 ## Status 2026-12-01: what is left
 
@@ -388,7 +399,7 @@ API, lazy torch, array runners), not a per-family one:
 | Task | Size of the torch surface | What has to move |
 |---|---|---|
 | multiview (`patchmatchnet`, `mvsanywhere`, `mvsplat`, `depthsplat`, `resplat`, `anysplat`, `mapanything`, `triposr`) | `_api.py` 580 lines (52 torch lines), `_fuse.py`, `_video.py`, `_gaussians.py`, per-family `model.py` | `Scene` result fields as arrays, `unproject` / `extrinsics` / fusion in NumPy, camera checks, `_rig`, per-family `model.py` split (torch module vs `Params` + array runner) |
-| volume (TotalSegmentator, nnInteractive) | `_nnunet.py` 1327 lines, `_api.py`, `_post.py`, `_resample.py` | nnU-Net planning / sliding window / resampling / post-processing in NumPy (`volume/_mlx.py` already runs the net on MLX) |
+| volume (nnInteractive; TotalSegmentator v2 done 2026-12-06) | `_nnunet.py` 1327 lines, `_api.py`, `_post.py`, `_resample.py` | nnU-Net planning / sliding window / resampling / post-processing in NumPy (`volume/_mlx.py` already runs the net on MLX) |
 
 The "151 graph modules" count above is stale: 208 files now mention `mlx_graph`, `mlx_wrap.port` or `GRAPH_RUNNERS`
 (cards, kernels and tests included); the hand ports replaced the graph arms in the default MLX route for every family

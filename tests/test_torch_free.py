@@ -396,6 +396,67 @@ def test_from_photos_without_torch(tmp_path, monkeypatch):
             np.testing.assert_array_equal(got[k], want[k], err_msg=k)
 
 
+SEGMENT = """
+import sys
+import numpy as np
+import fastforks
+fastforks.set_outputs("numpy")
+rng = np.random.default_rng(0)
+
+
+def ct(shape, pad=0):
+    x = rng.standard_normal(shape).astype(np.float32)
+    for ax in range(3):
+        x = np.apply_along_axis(lambda v: np.convolve(v, np.ones(5, np.float32) / 5, "same"), ax, x)
+    x = np.maximum((x / x.std() * 350 - 200).astype(np.float32), -1000)
+    if pad:
+        x[:pad] = 0
+        x[:, :pad] = 0
+    return x
+
+
+m = fastforks.volume.load("totalsegmentator-total-3mm", device="mlx", dtype="float16")
+runner = m._runner
+assert runner.arrays == sys.argv[2], runner.arrays
+got = {}
+cases = [
+    ("a", ct((24, 40, 36)), (1.5, 1.5, 1.5)),
+    ("b", ct((20, 32, 44), 3), (3.0, 1.0, 1.0)),
+    ("c", ct((12, 16, 20)), (4.0, 4.0, 4.0)),
+]
+for name, v, sp in cases:
+    got[name] = np.asarray(m(v, spacing=sp).labels)
+np.savez(sys.argv[1], **got)
+"""
+
+
+@pytest.mark.model
+@pytest.mark.mlx
+def test_totalsegmentator_without_torch(tmp_path, monkeypatch):
+    """TotalSegmentator (v2 grid) on MLX imports no torch and gives the labels of the torch glue, bit for bit."""
+    if importlib.util.find_spec("mlx") is None:
+        pytest.skip("no mlx")
+    monkeypatch.setenv("FASTFORKS_MLX", "1")
+    src = Path(__file__).parents[1] / "src"
+    env = os.environ | {"PYTHONPATH": os.pathsep.join([str(src), os.environ.get("PYTHONPATH", "")])}
+    force = (  # the host path declines every plan: the run falls back to the torch glue
+        "import torch\nimport fastforks.volume.models.totalsegmentator.mlx as host\nhost._covered = lambda *a: False\n"
+    )
+    with_torch = subprocess.run(
+        [sys.executable, "-c", force + SEGMENT, str(tmp_path / "torch.npz"), "torch"],
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+    )
+    _ok(with_torch)
+    _ok(_blocked(SEGMENT + "done()\n", str(tmp_path / "free.npz"), "numpy"))
+    with np.load(tmp_path / "torch.npz") as want, np.load(tmp_path / "free.npz") as got:
+        assert sorted(want.files) == sorted(got.files)
+        for k in want.files:
+            np.testing.assert_array_equal(got[k], want[k], err_msg=k)
+
+
 def _blocked(code: str, *args: str) -> subprocess.CompletedProcess[str]:
     src = Path(__file__).parents[1] / "src"
     env = os.environ | {"PYTHONPATH": os.pathsep.join([str(src), os.environ.get("PYTHONPATH", "")])}

@@ -29,14 +29,13 @@ from fastforks._core.errors import InputError
 from fastforks._core.tracing import exporting_for_mlx, in_onnx_export
 from fastforks._core.upload import to_device
 from fastforks.volume import _resample
-from fastforks.volume._plan import _2D, Norm, Plan, read_plan, sliding_steps
+from fastforks.volume._plan import _2D, MAX_RESAMPLED_VOXELS, Norm, Plan, depth_slices, read_plan, sliding_steps
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping, Sequence
 
 __all__ = ["Encoder", "Norm", "Plan", "Predictor", "UNet", "gaussian", "read_plan", "sliding_steps"]
 
-_MAX_RESAMPLED_VOXELS = 10**9  # 4 GB as float32: above it a wrong spacing is far likelier than a real scan
 _DECODER_TILE_BYTES = 144 << 20  # FP16 concatenated input to the first decoder convolution
 _LARGE_DECODER_TILE_BYTES = 320 << 20  # fixed: larger bands amortize transposition at two-window resolution
 _BAND_TRANSPOSE_BYTES = 2 * _LARGE_DECODER_TILE_BYTES  # whole upsampled map size that benefits from banding
@@ -628,16 +627,6 @@ def _labels_dtype(n: int) -> torch.dtype:
     return torch.uint8 if n <= 256 else torch.int16  # noqa: PLR2004
 
 
-def _depth_slices(start: int, length: int, capacity: int) -> tuple[tuple[slice, slice], ...]:
-    """Pair each physical ring-buffer span with its corresponding span in the incoming window."""
-    at = start % capacity
-    lead = min(length, capacity - at)
-    first = (slice(at, at + lead), slice(0, lead))
-    if lead == length:
-        return (first,)
-    return first, (slice(0, length - lead), slice(lead, length))
-
-
 @dataclass
 class Predictor:
     """nnU-Net v2's `predict_single_npy_array` for one configuration and a list of fold networks.
@@ -705,7 +694,7 @@ class Predictor:
         target = self.target_spacing(sp)
         new = _resample.new_shape(shape, sp, target)
         voxels = math.prod(new) * x.shape[0]
-        if min(new) < 1 or voxels > _MAX_RESAMPLED_VOXELS:
+        if min(new) < 1 or voxels > MAX_RESAMPLED_VOXELS:
             msg = (
                 f"resampling the {tuple(volume.shape[1:])} volume from {tuple(spacing)} mm to the model's "
                 f"{tuple(self.target_spacing(sp))} mm gives {tuple(new)} voxels"
@@ -954,7 +943,7 @@ class Predictor:
         for i, a in enumerate(steps[0]):
             self._sweep(x, acc, n, [(a, b, c) for b in steps[1] for c in steps[2]], self.nets)
             end = steps[0][i + 1] if i + 1 < len(steps[0]) else d
-            for physical, local in _depth_slices(a, end - a, k0):
+            for physical, local in depth_slices(a, end - a, k0):
                 done = acc[:, :, physical]
                 values = self._average(done, n[physical]) if n is not None else done[0]
                 yield a + local.start, values
@@ -1009,7 +998,7 @@ class Predictor:
         acc: torch.Tensor, norm: torch.Tensor | None, start: int, length: int
     ) -> Iterator[tuple[int, torch.Tensor]]:
         """Yield completed scores, then reset the corresponding ring slots for reuse."""
-        for physical, local in _depth_slices(start, length, acc.shape[2]):
+        for physical, local in depth_slices(start, length, acc.shape[2]):
             values = acc[0, :, physical]
             if norm is not None:
                 values.div_(norm[physical])
@@ -1109,7 +1098,7 @@ class Predictor:
                 y.mul_(self._gauss)  # keep the product rounded before adding to the FP16 maps
             for i, (a, b, c) in enumerate(chunk):
                 ys, xs = slice(b, b + k1), slice(c, c + k2)
-                for physical, local in _depth_slices(a, k0, acc.shape[2]):
+                for physical, local in depth_slices(a, k0, acc.shape[2]):
                     if fuse and weighted_add is not None:
                         weighted_add(acc[0, :, physical, ys, xs], y[0, i, :, local], self._gauss[local])
                     else:
@@ -1187,7 +1176,7 @@ class Predictor:
         fused = scores is None or scores.permute(1, 2, 3, 0).is_contiguous()
         if not fused:
             scores.mul_(self._gauss[k : k + depth])
-        for physical, local in _depth_slices(a + k, depth, acc.shape[2]):
+        for physical, local in depth_slices(a + k, depth, acc.shape[2]):
             target = acc[0, :, physical, ys, xs]
             weights = self._gauss[k + local.start : k + local.stop]
             if scores is None:
