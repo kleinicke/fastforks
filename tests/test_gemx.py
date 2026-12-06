@@ -56,6 +56,22 @@ def test_camera_arithmetic_equals_the_heads():
     )
 
 
+def test_folded_head_equals_the_plain_head():
+    torch.manual_seed(0)
+    head = net.BodyHead()
+    with torch.no_grad():
+        for p in head.parameters():
+            p.normal_(0, 0.03)
+    context, cliff = torch.randn(2, 6, net.CONTEXT), torch.randn(2, net.CLIFF)
+    with torch.inference_mode():
+        want = head(context, cliff)
+        for layer in head.layers:
+            layer.folded = True
+        got = head(context, cliff)
+    for name, value in want._asdict().items():
+        torch.testing.assert_close(getattr(got, name), value, atol=1e-5, rtol=1e-5, msg=name)
+
+
 def test_mlx_head_equals_the_torch_head():
     mx = pytest.importorskip("mlx.core")
     from fastforks.pose.models.gemx import mlx_net  # noqa: PLC0415 - needs MLX

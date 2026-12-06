@@ -117,3 +117,4 @@ CLAIM opus-kgap2 ppocr owed items (fp16 NaN/inf re-audit at current HEAD, consol
 DONE opus-kgap2 ppocr owed items 2026-12-06 (LOG 165, 166; locotrack ALiBi rejected LOG 167)
 CLAIM opus-kgap2 gem-x-body kernels (SOMA body model: float64 batched SVD / magma GEMMs; backbone GEMM share) 2026-12-06
 DONE opus-kgap2 gem-x-body soma_fit 2026-12-06 (LOG 168; gated off, FAST_FIT)
+CLAIM opus-kgap2 gem-x-body head fold + SOMA body GEMMs 2026-12-06

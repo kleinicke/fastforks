@@ -2,6 +2,7 @@
 usage: stages.py MODE H W"""
 import collections
 import json
+import os
 import statistics
 import sys
 import time
@@ -17,6 +18,7 @@ warnings.filterwarnings("ignore")
 mode, h, w = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
 m = fastforks.load("gem-x-body", mode=mode, device="cuda")
 r = m._runner
+m._runner.body.fit.fast = os.environ.get("FIT") == "1"  # soma_fit gate
 acc = collections.defaultdict(list)
 
 

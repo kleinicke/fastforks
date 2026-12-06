@@ -32,6 +32,7 @@ if TYPE_CHECKING:
 ARCH = "vith16plus"
 _STREAM_SCALE = 8.0  # fixed: the fp16 residual stream of ViT-H+ runs past 65504 without it (as `features` DINOv3)
 _HEAD = "soma_head."
+FOLD_HEAD = True  # kernels mode: the head's cross-attention projections folded (`net._Layer._folded`)
 
 
 class BodyPose:
@@ -167,10 +168,12 @@ class Kernels(Portable):
     """The backbone on DINOv3's `Kernels` (fastbb flash attention, fused fp16-accumulate GEMMs, RoPE, CUDA graphs)."""
 
     def __init__(self, ctx: Context) -> None:
-        """`Portable`, with the SOMA fit's rotations on the `soma_fit` kernels when `cuda.FAST_FIT` is on."""
+        """`Portable`, with the folded head (`FOLD_HEAD`) and the SOMA fit's rotations (`cuda.FAST_FIT`)."""
         super().__init__(ctx)
         if isinstance(self.body.fit, cuda.GpuFitter):
             self.body.fit.fast = cuda.FAST_FIT
+        for layer in self.pose.head.layers:
+            layer.folded = FOLD_HEAD
 
     def _kernels(self, ctx: Context) -> Context:
         """The context itself: `BodyPose` swaps in DINOv3's parameters."""

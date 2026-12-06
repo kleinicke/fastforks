@@ -56,8 +56,11 @@ class _Layer(nn.Module):
         self.q = nn.Linear(DIM, inner, bias=False)
         self.cross_out = nn.Linear(inner, DIM)
         self.up, self.down = nn.Linear(DIM, DIM), nn.Linear(DIM, DIM)
+        self.folded = False  # kernels mode: `_folded` for the one query
 
     def forward(self, x: torch.Tensor, context: torch.Tensor) -> torch.Tensor:
+        if self.folded:
+            return self._folded(x, context)
         b = x.shape[0]
         qkv = self.qkv(self.self_norm(x)).view(b, -1, 3, HEADS, HEAD_DIM).permute(2, 0, 3, 1, 4)
         y = F.scaled_dot_product_attention(qkv[0], qkv[1], qkv[2])
@@ -66,6 +69,22 @@ class _Layer(nn.Module):
         q = self.q(self.cross_norm(x)).view(b, -1, HEADS, HEAD_DIM).transpose(1, 2)
         y = F.scaled_dot_product_attention(q, kv[0], kv[1])
         x = x + self.cross_out(y.transpose(1, 2).flatten(2))
+        return x + self.down(F.gelu(self.up(self.mlp_norm(x))))
+
+    def _folded(self, x: torch.Tensor, context: torch.Tensor) -> torch.Tensor:
+        """`forward` for one query token `[B, 1, DIM]`, float32 up to summation order.
+
+        Self-attention over one token is its value. In the cross-attention, the key projection is applied to the
+        query (scores = context W_k^T q) and the value projection after the weighted sum (W_v (context^T p)), so the
+        `[B, N, 2 * 512]` keys and values are never formed: ~60x fewer FLOPs for N = 256.
+        """
+        b, inner = x.shape[0], HEADS * HEAD_DIM
+        x = x + self.self_out(F.linear(self.self_norm(x), self.qkv.weight[2 * inner :]))
+        wk, wv = self.kv.weight.view(2, HEADS, HEAD_DIM, CONTEXT).unbind(0)
+        q = self.q(self.cross_norm(x)).view(b, HEADS, HEAD_DIM) * HEAD_DIM**-0.5  # exact: a power of two
+        p = torch.softmax(torch.einsum("bhd,hdc->bhc", q, wk) @ context.transpose(1, 2), -1)  # [B, 8, N]
+        y = torch.einsum("bhc,hdc->bhd", p @ context, wv).reshape(b, 1, inner)
+        x = x + self.cross_out(y)
         return x + self.down(F.gelu(self.up(self.mlp_norm(x))))
 
 

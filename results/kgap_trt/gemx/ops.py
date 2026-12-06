@@ -1,4 +1,5 @@
 """gem-x-body: aten ops by input shape (device time) of one call after warm-up. usage: ops.py MODE H W [TOPN]"""
+import os
 import sys
 import warnings
 
@@ -12,6 +13,7 @@ warnings.filterwarnings("ignore")
 mode, h, w = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
 topn = int(sys.argv[4]) if len(sys.argv) > 4 else 45
 m = fastforks.load("gem-x-body", mode=mode, device="cuda")
+m._runner.body.fit.fast = os.environ.get("FIT") == "1"  # soma_fit gate
 
 
 class S:
