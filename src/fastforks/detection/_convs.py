@@ -122,6 +122,16 @@ def _fvm_ok(c: nn.Conv2d) -> bool:
     return c.groups == 1 and c.dilation == (1, 1) and c.in_channels % 8 == 0 and c.out_channels % 8 == 0
 
 
+def _relu_fvm(c: nn.Conv2d) -> bool:
+    """Whether `fvm_conv` beats cuDNN's fused conv + bias + ReLU on `c` (an `_fvm_ok` conv).
+
+    True from 48 output channels and 384 inputs per output (channels x taps). Measured per call on the RTX 5060 Ti over
+    the D-FINE-N..X backbone shapes at 800 x 1344 (results/kgap_trt/dfine_relu): the narrower convs run up to 1.18x
+    slower on fvm_conv, the wider ones take 0.44-1.0x the time.
+    """
+    return c.out_channels >= 48 and c.in_channels * c.kernel_size[0] * c.kernel_size[1] >= 384  # noqa: PLR2004
+
+
 class FusedConvs(Convs):
     """Kernels: dense 8-aligned convs by `fvm_conv` (fused bias / residual / ReLU), the others by cuDNN / `cudnn_hacc`.
 
@@ -239,8 +249,9 @@ class DepthwiseConvs(FusedConvs):
     """`FusedConvs` with the depthwise convolutions (channels % 8 == 0) through the fvm_conv kernel.
 
     cuDNN runs a grouped fp16 convolution with its direct kernel, well behind ours (fp32 accumulation both; D-FINE:
-    -8 to -32 % per call). The dense HGNetv2 convs stay on cuDNN: through fvm_conv D-FINE-N went 2.10 -> 2.30 ms and
-    RT-DETRv4-S 3.10 -> 3.21 ms (800 x 1344, CUDA graph).
+    -8 to -32 % per call). The dense convs without ReLU run on fvm_conv, the dense ReLU convs only where `_relu_fvm`
+    holds: all of them on fvm_conv made D-FINE-N 2.10 -> 2.30 ms and RT-DETRv4-S 3.10 -> 3.21 ms (800 x 1344, CUDA
+    graph), since cuDNN's fused conv + bias + ReLU wins on the narrow ones.
     """
 
     dense_fvm = False
@@ -253,7 +264,7 @@ class DepthwiseConvs(FusedConvs):
         return self.dense_fvm or self.dense_fvm_no_relu
 
     def _fvm_runs(self, c: nn.Conv2d, act: str | None) -> bool:
-        return _fvm_ok(c) and (self.dense_fvm or (self.dense_fvm_no_relu and act != "relu"))
+        return _fvm_ok(c) and (self.dense_fvm or (self.dense_fvm_no_relu and (act != "relu" or _relu_fvm(c))))
 
     def _dense(self, c: nn.Conv2d, x: torch.Tensor, res: torch.Tensor | None, act: int) -> torch.Tensor | None:
         """`act(c(x) + res)` through fvm_conv when `dense_fvm_no_relu` and `c` qualifies, else None.
@@ -314,6 +325,8 @@ class DepthwiseConvs(FusedConvs):
     def conv_relu(self, c: nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
         """`relu(c(x))`."""
         y = self._dw(c, x, 1)
+        if y is None and self._fvm_runs(c, "relu"):
+            y = self._fvm(x, c.weight, c.bias, None, _padding(c), c.stride, 1)
         return super().conv_relu(c, x) if y is None else y
 
     def conv_silu(self, c: nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
