@@ -793,3 +793,41 @@ here), `alltracker` / `locotrack` / `cotracker` (the same GPU-bound shape as tap
 golden input), `lightglue` / `aliked` keypoint and mutual-NN host steps (only `loftr` and `dedode` were measured, both
 GPU bound).
 
+### Round four: matchers, trackers, MediaPipe (2026-12-06)
+
+Same method and inputs as round three (goldens' real 384x512 pairs; the trackers' golden queries on `tests/synth.clip()`
+100x150 x 6 frames, and 8 frames of 512x512 where noted; uint8 NumPy, new process, warm best of 7-10). cProfile alone
+overstates the host share here: an `np.asarray` of an MLX array and a blocking `mx.async_eval` are GPU waits that
+cProfile books to the NumPy call or the caller. So each row also gives the main-thread CPU time of one call
+(`time.thread_time()`), which counts only work the Python thread did (graph building and kernel encoding included, the
+GPU wait not), and the share is that over the warm time.
+
+| ref | warm ms | main-thread CPU ms (share) | NumPy / Python part | verdict |
+| --- | --- | --- | --- | --- |
+| mediapipe-face-landmarker (1 face, fp32) (before) | 12.7 | 8.9 (70 %) | `warp` 7.2 (letterbox + landmark crop: four 3-plane fancy gathers per crop), tflite wait 5 | fixed |
+| mediapipe-face-landmarker (after) | 9.9 | - | `warp` about 4.4 (see CHANGELOG) | -22 % |
+| mediapipe-hand-landmarker (no hand in the photo) | 6.8 -> 6.0 | - | the letterbox `warp` 1.4 -> 1.1 | fixed with the above |
+| aliked-lightglue (fp16) | 117 | 21 (18 %) | maps / keypoints / describe 4.5 (4 %), rest is graph building inside `mx.eval` | below bar |
+| aliked-lightglue (2000x1500 pair) | 162 | 40 (25 %) | `_blur_matrix` Python loops 2 x 1.2 ms per image, rest graph building | below bar (4 %) |
+| disk-lightglue (fp16) | 300 | 15 (5 %) | nothing above 1 ms | below bar |
+| aliked-flexglue (fp16) | 730 | 39 (5 %) | `mx.async_eval` of the ConvNeXt blocks 61 ms per image (queue back-pressure, GPU) | below bar |
+| xfeat (fp32) | 9.9 | 3.7 (37 %) | graph building 1.6, keypoint ranking (`flatnonzero`, partition, `argsort`) 0.5, `sample_bicubic` weights 0.4, mutual NN 0.2 | below bar (about 1 ms NumPy) |
+| xfeat (2000x1500 pair, long side 1600) | 82 | 16 (19 %) | `resize_long`'s `_blur_matrix` 6 ms (7 %), the rest GPU | below bar |
+| xfeat-lighterglue (fp32) | 66 | 13 (20 %) | graph building of the 9 layers, `_dense_maps` 1.6 | below bar |
+| alltracker-tiny (fp16, 6 frames) | 3110 | 108 (3 %) | the thread is blocked in `mx.async_eval` / `mx.eval` | GPU bound |
+| alltracker-tiny (8 frames 512x512) | 3955 | - | as above (profile: 76 % "host" is that blocking) | GPU bound |
+| locotrack-s | 60 | 4.3 (7 %) | nothing | GPU bound |
+| cotracker3-online / -offline | 224 / 199 | 8 / 5 (4 / 3 %) | nothing | GPU bound |
+
+Fixed (host-only, bit-identical, CHANGELOG): the MediaPipe `warp` (`mediapipe_face/host.py`, shared by face and hand):
+row gathers from a window of just the pixels the crop reads, one weight per value, same operations and order; 608
+random crops equal as bytes, model outputs equal as bytes, face 12.7 -> 9.9 ms warm, MLX peak unchanged.
+Not changed (below the 10 % bar of avoidable NumPy work): `shared.lightglue.mlx._blur_matrix` rebuilds its antialias
+matrix in a Python double loop on every call (n x n dense matrix, 1.2 ms for 1500, 5.9 ms for 4000 samples; 3-7 % of a
+call at 2000x1500, nothing at 384x512 because no downscale happens): an `lru_cache` on `(n, f)` would be a free
+bit-identical win if wanted, but the dense n x n matmul (not bit-reproducible by a 3-tap sum without a check per
+size) is the larger cost; FlexGlue's `async_eval` wait is the ConvNeXt on the GPU; XFeat's remaining NumPy is under
+1 ms. Not run: `yolo-seg` and `rtmdet-ins` (no such model in this repository, no weights cached), `locotrack` /
+`cotracker` / `alltracker` at 512x512 beyond alltracker-tiny (the same blocked-thread shape), `mediapipe-hand-landmarker`
+with a hand in the frame (no hand golden image; the crop is covered by the random-crop comparison).
+
