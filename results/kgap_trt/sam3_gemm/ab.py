@@ -1,7 +1,8 @@
 """SAM 3 whole call (bench input H x W) of the src on PYTHONPATH (`SRC=` in env.sh: a before worktree): first call,
 3 warm-ups, peak over resident, median of 3 rounds x median of 5; outputs to NPZ, max |diff| to REF.npz if given.
 `PIXEL_HACC=1|2` (env; exploratory rows on d82e5ecfd+dirty only, the final code always runs 2): sets `fast.PIXEL_HACC`
-(pixel decoder convs with fp16 accumulation; 2: bias fused).
+(pixel decoder convs with fp16 accumulation; 2: bias fused). `TORCH_LN=1` (env): sets `fast.TORCH_LN` (encoder
+LayerNorms in the unpublished `torch_ln` library).
 usage: ab.py OUT.jsonl TAG MODE H W NPZ [REF.npz]"""
 import dataclasses
 import json
@@ -25,6 +26,10 @@ root = fastforks.__file__.rsplit("/src/", 1)[0]
 commit = subprocess.run(["git", "-C", root, "rev-parse", "--short=9", "HEAD"], capture_output=True, text=True).stdout.strip()
 dirty = bool(subprocess.run(["git", "-C", root, "status", "--porcelain", "src"], capture_output=True, text=True).stdout.strip())
 variant = int(os.environ.get("PIXEL_HACC", "0"))
+torch_ln = int(os.environ.get("TORCH_LN", "0"))
+if torch_ln:
+    from fastforks.promptable_segmentation.models.sam3 import fast
+    fast.TORCH_LN = True
 t = time.perf_counter()
 m = fastforks.load("sam3", mode=mode, device="cuda", **({"dtype": torch.float16} if mode == "portable" else {}))
 torch.cuda.synchronize()
@@ -93,7 +98,7 @@ with torch.inference_mode():
     del raw["on"]
     saved.update(raw)
 np.savez(npz, **saved)
-row = {"tag": tag, "mode": mode, "input": f"{h}x{w}", "pixel_hacc": variant, "ms": ms, "first_call_s": first_s,
+row = {"tag": tag, "mode": mode, "input": f"{h}x{w}", "pixel_hacc": variant, "torch_ln": torch_ln, "ms": ms, "first_call_s": first_s,
        "load_s": load_s, "resident_mib": round(resident / 2**20, 1), "peak_over_resident_mib": peak,
        "shapes": {k: list(v.shape) for k, v in saved.items()}}
 if "raw_pred_masks" in saved:
@@ -104,6 +109,6 @@ if ref is not None:
 print(json.dumps(row), flush=True)
 meta = {"commit": commit + ("+dirty" if dirty else ""), "gpu": torch.cuda.get_device_name(), "torch": torch.__version__,
         "date": time.strftime("%Y-%m-%d %H:%M"),
-        "command": f"[SRC=..] [PIXEL_HACC=..] bash results/kgap_trt/ocr_v5rec/env.sh s3ab results/kgap_trt/sam3_gemm/ab.py {' '.join(sys.argv[1:])}"}
+        "command": f"[SRC=..] [PIXEL_HACC=..] [TORCH_LN=1] bash results/kgap_trt/ocr_v5rec/env.sh s3ab results/kgap_trt/sam3_gemm/ab.py {' '.join(sys.argv[1:])}"}
 with open(out_path, "a") as f:
     f.write(json.dumps({**meta, **row}) + "\n")

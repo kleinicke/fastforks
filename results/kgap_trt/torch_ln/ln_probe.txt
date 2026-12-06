@@ -1,0 +1,9 @@
+bit-equality mismatches: 0
+5184x1024 torch 37.3 us (graph 37.7) | torch_ln 12.3 us (graph 12.1) | copy 11.1 us (graph 10.9)
+5184x256 torch 21.5 us (graph 21.4) | torch_ln 12.0 us (graph 4.6) | copy 4.8 us (graph 3.2)
+4096x768 torch 27.0 us (graph 26.6) | torch_ln 12.1 us (graph 8.5) | copy 7.1 us (graph 6.9)
+16384x384 torch 73.7 us (graph 74.5) | torch_ln 18.3 us (graph 18.0) | copy 13.7 us (graph 13.4)
+1369x1024 torch 11.4 us (graph 11.1) | torch_ln 12.0 us (graph 4.9) | copy 6.9 us (graph 4.7)
+4096x1280 torch 32.3 us (graph 32.4) | torch_ln 12.9 us (graph 12.5) | copy 11.4 us (graph 11.1)
+2048x1536 torch 18.1 us (graph 17.8) | torch_ln 12.3 us (graph 9.2) | copy 7.1 us (graph 6.9)
+65536x256 torch 294.5 us (graph 292.9) | torch_ln 172.7 us (graph 173.4) | copy 172.8 us (graph 173.0)

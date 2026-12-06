@@ -21,7 +21,7 @@ import torch.nn.functional as F
 
 from fastforks._core.errors import BackendUnavailableError
 from fastforks._core.half import fp16_accumulate, fp32_accumulate
-from fastforks.kernels import cudnn_hacc, fastbb, sam3_fpn, sam3_tracker, vit_gemm
+from fastforks.kernels import cudnn_hacc, fastbb, sam3_fpn, sam3_tracker, torch_ln, vit_gemm
 from fastforks.kernels.dpt_fused import DptFused
 from fastforks.shared.host_blocks import HostBlocks
 
@@ -51,6 +51,21 @@ def _bias(conv: torch.nn.Conv2d | torch.nn.ConvTranspose2d) -> torch.Tensor:
         msg = "SAM 3 kernels encoder expects biased neck convolutions"
         raise BackendUnavailableError(msg)
     return conv.bias.detach()
+
+
+TORCH_LN = False
+"""fp16 LayerNorms (trunk, and every `nn.LayerNorm` of the heads by `layer_norm_forward`) in `torch_ln` (one read of
+the row, same bits as `F.layer_norm`): [5184, 1024] 37 -> 12 us. Off until the `torch_ln` binary is published
+(results/kgap_trt/torch_ln)."""
+
+
+def _layer_norm(x: torch.Tensor, weight: torch.Tensor, bias: torch.Tensor, eps: float) -> torch.Tensor:
+    return torch_ln.norm(x, weight, bias, eps) if TORCH_LN else F.layer_norm(x, x.shape[-1:], weight, bias, eps)
+
+
+def layer_norm_forward(mod: torch.nn.LayerNorm, x: torch.Tensor) -> torch.Tensor:
+    """`nn.LayerNorm.forward` (over the last dim) through `_layer_norm`."""
+    return _layer_norm(x, mod.weight, mod.bias, mod.eps)
 
 
 class FastEncoder:
@@ -153,7 +168,7 @@ class FastEncoder:
         """One layer on `[B, N, C]` fp16 (windows: `B` = 9, `N` = 576; global: `B` = 1, `N` = 5184)."""
         b, n, c = x.shape
         window, eps1, eps2 = layout
-        y = F.layer_norm(x, (c,), p["ln1_w"], p["ln1_b"], eps1)
+        y = _layer_norm(x, p["ln1_w"], p["ln1_b"], eps1)
         rope = (self.ropes[window], n, 0, HEAD**-0.5)
         qkv = self.vit.gemm(y, p["qkv_w"], p["qkv_b"], rope=rope).view(b, n, 3, self.heads, HEAD)
         del y
@@ -161,7 +176,7 @@ class FastEncoder:
         del qkv
         x = self.fused.gemm(o, p["o_w"], p["o_b"], res=x, out=x)
         del o
-        y = F.layer_norm(x, (c,), p["ln2_w"], p["ln2_b"], eps2).view(b * n, c)
+        y = _layer_norm(x, p["ln2_w"], p["ln2_b"], eps2).view(b * n, c)
         hid = self.fused.gemm(y, p["fc1_w"], p["fc1_b"], act=self.fused.gelu)
         return self.fused.gemm(hid.view(b, n, -1), p["fc2_w"], p["fc2_b"], res=x, out=x)
 
@@ -177,7 +192,7 @@ class FastEncoder:
             x = F.linear(patches, self.patch).view(1, GRID, GRID, -1)
         h = w = GRID
         c = x.shape[-1]
-        x = F.layer_norm(x + self.pos, (c,), *self.ln_pre)
+        x = _layer_norm(x + self.pos, *self.ln_pre)
         s, k = self.window, GRID // self.window
 
         def part(z: torch.Tensor) -> torch.Tensor:  # [1, 72, 72, C] -> [9, 576, C]

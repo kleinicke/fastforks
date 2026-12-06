@@ -1,0 +1,3 @@
+# Licence and provenance of this kernel library; copied into manifest.toml (not part of the build id).
+licence = "Apache-2.0 AND BSD-3-Clause"
+derived_from = "fastforks; the reduction order follows PyTorch aten/src/ATen/native/cuda/layer_norm_kernel.cu (vectorized kernel) as sr_norm's width-180 / 240 kernels"

@@ -32,7 +32,7 @@ if TYPE_CHECKING:
 ARCH = "vith16plus"
 _STREAM_SCALE = 8.0  # fixed: the fp16 residual stream of ViT-H+ runs past 65504 without it (as `features` DINOv3)
 _HEAD = "soma_head."
-FOLD_HEAD = True  # kernels mode: the head's cross-attention projections folded (`net._Layer._folded`)
+FOLD_HEAD = True  # fixed: kernels-mode switch, head cross-attention projections folded (`net._Layer._folded`)
 
 
 class BodyPose:

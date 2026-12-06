@@ -123,3 +123,5 @@ CLAIM opus-kgap2 sam-3d-body MHR correctives sparse blocks + decoder grid_sample
 DONE opus-kgap2 sam-3d-body MHR correctives blocks + decoder keypoint samples 2026-12-06 (LOG 171-173; ln_pe_2 cache / pass-4 reuse not done, see sam3d_dec/README.md)
 CLAIM opus-kgap2 sam3 1024 kernels (DETR rpb bias dtype, pixel decoder fp16-acc convs) 2026-12-06
 DONE opus-kgap2 sam3 1024 kernels rpb + pixel decoder convs 2026-12-06 (LOG 174, 175; hdim-32 flash for the DETR encoder open, see sam3_gemm/README.md)
+CLAIM opus-kgap2 torch_ln: gated fp16 LayerNorm bit-equal to F.layer_norm (sam3 FastEncoder + general) 2026-12-06
+DONE opus-kgap2 torch_ln gated fp16 LayerNorm 2026-12-06 (LOG 176; sam3 -1.6 ms bit-equal once published)

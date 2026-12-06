@@ -10,6 +10,7 @@ Table i: kernels 101.8 ms, TRT 89.6 ms. Here (bench input, `ab.py` protocol) ker
 | box-RPB MLPs, fp32 small-N addmm | 1.5 | an fp16 GEMM there changes outputs; open |
 | DETR rpb float32 bias + `.to(fp16)` copy | ~1.2 | **done (LOG 174)**: built in fp16, bit-equal, -0.6 ms |
 | text encoder at M=3 | ~1.2 | bandwidth-bound |
+| fp16 LayerNorms (133 a call, 3.2 ms) | ~2.4 | **gated off (LOG 176)**: `torch_ln` bit-equal, -1.6 ms once published (`../torch_ln/NOTES.md`) |
 
 ## A/B (`ab.jsonl`; first call, 3 warm-ups, peak over resident, median of 3 rounds x median of 5)
 
@@ -31,3 +32,10 @@ pred_masks mean / p99: before 0.1341 / 0.7645, after 0.1347 / 0.7642; scores, bo
 identical. `golden.sh` (capped unit) passes sam3@1 portable + kernels.
 
 Command: `[SRC=~/.cache/ff_r5_tmp/before_s3d/src] [PIXEL_HACC=n XENV=PIXEL_HACC] bash results/kgap_trt/ocr_v5rec/env.sh s3ab results/kgap_trt/sam3_gemm/ab.py results/kgap_trt/sam3_gemm/ab.jsonl TAG MODE 1024 1024 OUT.npz [REF.npz]`.
+
+## DETR encoder attention probe (`attn_probe.py`, real q / k / v of the 6 layers, [1, 8, 5184, 32])
+
+SDPA (fp32-accumulating flash, hdim 32) 0.70 ms a layer; flash_hacc with d zero-padded to 64: fp32 scores 1.10, fp16
+scores 0.89, one tile 0.94. Padding loses; a native hdim-32 fp16-accumulate flash is still the open item (est. 0.3-0.4
+ms a layer). Kernel profile at 1024 (`kprof.py`): 94.6 ms GPU, fused_gemm 44.4, vit_gemm 12.6, flash64 10.9, PyTorch
+flash hdim 32 4.3, fp16 layer_norm 3.2 (133 calls), fmha_cutlassF 1.7.
