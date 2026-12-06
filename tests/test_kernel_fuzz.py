@@ -20,7 +20,9 @@ import pytest
 import torch
 import torch.nn.functional as F
 
+from fastforks._core.cards import Io
 from fastforks._core.half import cublas_gemms
+from fastforks._core.preprocess import resize_crop, resize_crop_scale_kernel, scale
 from fastforks._optimize import conv_ops
 from fastforks.kernels import (
     affine_silu,
@@ -250,7 +252,8 @@ def _same(a: torch.Tensor, b: torch.Tensor) -> bool:
 def test_torch_resize(dev, seed):
     """torch_resize equals F.interpolate (bilinear, antialiased bilinear) bit for bit, float32 and float16, up and down
     (odd sizes, 1-pixel sides, same size); the resize of a min-max normalised map, the min-max of a resized map and
-    u2net's / isnet's network inputs (`norm_cl`, `bilinear_cl`) as in torch."""
+    u2net's / isnet's network inputs (`norm_cl`, `bilinear_cl`) and the classification input (`resize_crop`) as in
+    torch."""
     r, g, mag = _rng(seed, "torch_resize"), _gen(seed), MAGS[seed % 3]
     tiny = 1e-8
     for _ in range(6):
@@ -284,6 +287,17 @@ def test_torch_resize(dev, seed):
     oh, ow = r.randint(1, 1100), r.randint(1, 1100)  # isnet's input
     x = F.interpolate(img, (oh, ow), mode="bilinear", align_corners=False)
     assert _same(torch_resize.bilinear_cl(img, (oh, ow), mean, std), ((x - m) / sd).half().contiguous(memory_format=CL))
+    for _ in range(3):  # classification input: antialiased bilinear / bicubic resize, centre crop, value map
+        crop = r.choice((0, 224, 299, 384))
+        io = Io(
+            input=r.choice(("imagenet", "0-255", "0-1")),
+            resize=r.choice((crop, crop + 11, crop + 32)) or r.randint(100, 400),
+            crop=crop,
+            interpolation=r.choice(("bilinear", "bicubic")),
+        )
+        x = (_randn(g, r.choice((1, 2)), 3, r.randint(60, 1400), r.randint(60, 1400)) * 0.3 + 0.5).to(dev)
+        got = resize_crop_scale_kernel(x, io, torch_resize)
+        assert got is None or _same(got, scale(resize_crop(x, io), io).contiguous()), (io, x.shape)
 
 
 @pytest.mark.parametrize("seed", SEEDS)

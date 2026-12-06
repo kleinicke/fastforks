@@ -28,7 +28,7 @@ SIGNATURES = {
     "bl_norm_f": _BL,
     "minmax_h": "pplf",
     "minmax_f": "pplf",
-    "aa_table": "ppiifii",
+    "aa_table": "ppiifiii",
     "aa_f": _AA,
     "aa_h": _AA,
     "norm_cl": "pppiif" + "f" * 6,
@@ -37,9 +37,12 @@ SIGNATURES = {
     "bl_mmnorm_h": "pppif" + "i" * 4 + "ff",
     "bl_mmnorm_f": "pppif" + "i" * 4 + "ff",
     "bl_cl": "pp" + "i" * 4 + "ff" + "f" * 6,
+    "aa_crop": "ppppppp" + "i" * 11 + "f" * 7,
+    "aa_rows": "pppp" + "i" * 7,
 }
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 _SUFFIX = {torch.float32: "f", torch.float16: "h"}
+_SEPARATE = 64  # `resize_crop`: taps per pixel above which the x pass is shared by the window's rows
 _MAX_TAPS = 64  # antialias span per output index (downscale <= 31.5); larger: F.interpolate
 _BX, _BY = 32, 8
 _ROW = (256, 1, 1)  # bilinear kernels: one row of threads per block, output rows strided over the blocks
@@ -122,17 +125,26 @@ def minmax(x: torch.Tensor, tiny: float) -> torch.Tensor:
     return out
 
 
-def _table(n_in: int, n_out: int, dtype: torch.dtype, device: torch.device) -> tuple[torch.Tensor, torch.Tensor, int]:
+def _taps(scale: float, *, cubic: bool) -> int:
+    """ATen's `ceilf(support) * 2 + 1` (support: `interp_size / 2 * max(scale, 1)`)."""
+    return math.ceil((2.0 if cubic else 1.0) * max(scale, 1.0)) * 2 + 1
+
+
+def _table(
+    n_in: int, n_out: int, dtype: torch.dtype, device: torch.device, *, cubic: bool = False
+) -> tuple[torch.Tensor, torch.Tensor, int]:
     """Normalised antialias weights `[n_out, taps]` and spans `[n_out, 2]` (xmin, xsize) of one axis."""
-    key = (n_in, n_out, dtype, device)
+    key = (n_in, n_out, dtype, device, cubic)
     if (hit := _tables.get(key)) is not None:
         return hit
     scale = _scale(n_in, n_out)
-    taps = math.ceil(max(scale, 1.0)) * 2 + 1
+    taps = _taps(scale, cubic=cubic)
     w = torch.empty((n_out, taps), dtype=torch.float32, device=device)
     span = torch.empty((n_out, 2), dtype=torch.int32, device=device)
     half = int(dtype == torch.float16)
-    load(device).launch("aa_table", (-(-n_out // 128), 1, 1), (128, 1, 1), w, span, n_in, n_out, scale, taps, half)
+    load(device).launch(
+        "aa_table", (-(-n_out // 128), 1, 1), (128, 1, 1), w, span, n_in, n_out, scale, taps, half, int(cubic)
+    )
     if not torch.cuda.is_current_stream_capturing():  # a captured table lives in the graph's pool: not kept
         _tables[key] = (w, span, taps)
     return w, span, taps
@@ -140,7 +152,7 @@ def _table(n_in: int, n_out: int, dtype: torch.dtype, device: torch.device) -> t
 
 def antialias_supported(x: torch.Tensor, size: tuple[int, int]) -> bool:
     """Whether `antialias` takes this resize."""
-    taps = (math.ceil(max(i / o, 1.0)) * 2 + 1 for i, o in zip(x.shape[2:], size, strict=True))
+    taps = (_taps(_scale(i, o), cubic=False) for i, o in zip(x.shape[2:], size, strict=True))
     return supported(x) and all(t <= _MAX_TAPS for t in taps)
 
 
@@ -176,4 +188,40 @@ def norm_cl(
     load(x.device).launch(
         "norm_cl", (-(-h * w // 256), b, 1), (256, 1, 1), x, part, y, h * w, part.shape[1], tiny, *mean, *std
     )
+    return y
+
+
+def resize_crop(  # noqa: PLR0913 - the resize, the window and the value map
+    x: torch.Tensor,
+    size: tuple[int, int],
+    box: tuple[int, int, int, int],
+    *,
+    cubic: bool,
+    mul: float | None = None,
+    norm: tuple[tuple[float, ...], tuple[float, ...]] | None = None,
+) -> torch.Tensor | None:
+    """A window of an antialiased resize, mapped: the classification input (same bits as torch).
+
+    The `box` (top, left, h, w) window of `F.interpolate(x, size, mode, antialias=True)` (bicubic: `.clamp(0, 1)`),
+    then `* mul` or `(v - mean) / std` (`norm`); float32 RGB NCHW in and out. None: not taken.
+    """
+    b, c, ih, iw = x.shape
+    top, left, oh, ow = box
+    taps = [_taps(_scale(i, o), cubic=cubic) for i, o in ((ih, size[0]), (iw, size[1]))]
+    if not (supported(x) and x.dtype == torch.float32 and c == 3 and max(taps) <= _MAX_TAPS):  # noqa: PLR2004 - RGB
+        return None
+    wy, sy, ny = _table(ih, size[0], x.dtype, x.device, cubic=cubic)
+    wx, sx, nx = _table(iw, size[1], x.dtype, x.device, cubic=cubic)
+    y = torch.empty((b, 3, oh, ow), dtype=torch.float32, device=x.device)
+    mean, std = norm or ((0.0,) * 3, (1.0,) * 3)
+    flags = int(cubic) | (2 if mul is not None else 0) | (4 if norm is not None else 0)
+    lib, t, r0, rows = load(x.device), None, 0, 0
+    if nx * ny > _SEPARATE:  # the x pass once per input row of the window's y spans, then the y pass
+        rh, sup = _scale(ih, size[0]), (taps[0] - 1) / 2
+        r0 = max(int(rh * (top + 0.5) - sup) - 2, 0)
+        rows = min(int(rh * (top + oh - 0.5) + sup) + 3, ih) - r0
+        t = torch.empty((b * 3, rows, ow), dtype=torch.float32, device=x.device)
+        lib.launch("aa_rows", *_grid(rows, ow, b * 3), x, t, wx, sx, ih, iw, ow, left, nx, r0, rows)
+    args = (wx, sx, wy, sy, ih, iw, oh, ow, top, left, nx, ny, r0, rows, flags, mul or 1.0, *mean, *std)
+    lib.launch("aa_crop", *_grid(oh, ow, b * 3), x, t, y, *args)
     return y

@@ -120,12 +120,7 @@ def resize_crop(x: torch.Tensor, io: Io) -> torch.Tensor:
             x = F.pad(x, (left, side - w - left, top, side - h - top), value=io.pad_square)
     if io.resize:
         h, w = x.shape[-2:]
-        if io.stretch:
-            size = (io.resize, io.resize)
-        else:  # torchvision truncates the long side: 427 x 640 -> 256 x 383
-            size = (
-                (io.resize, max(1, int(w * io.resize / h))) if h <= w else (max(1, int(h * io.resize / w)), io.resize)
-            )
+        size = _resize_size(h, w, io)
         if size != (h, w):
             antialias = io.interpolation != "nearest"
             x = F.interpolate(x, size=size, mode=io.interpolation, antialias=antialias, align_corners=None)
@@ -140,6 +135,34 @@ def resize_crop(x: torch.Tensor, io: Io) -> torch.Tensor:
         top, left = round((h - io.crop) / 2), round((w - io.crop) / 2)
         x = x[..., top : top + io.crop, left : left + io.crop]
     return x
+
+
+def _resize_size(h: int, w: int, io: Io) -> tuple[int, int]:
+    """The size `resize_crop` resizes an h x w image to."""
+    if io.stretch:
+        return io.resize, io.resize
+    # torchvision truncates the long side: 427 x 640 -> 256 x 383
+    return (io.resize, max(1, int(w * io.resize / h))) if h <= w else (max(1, int(h * io.resize / w)), io.resize)
+
+
+def resize_crop_scale_kernel(x: torch.Tensor, io: Io, lib: Any) -> torch.Tensor | None:  # noqa: ANN401 - kernel module
+    """`scale(resize_crop(x, io), io)` with `torch_resize.resize_crop` (`lib`), same bits.
+
+    Only the crop window is resized, then scaled, in one or two launches. None where it does not apply (no antialiased
+    resize, padding, a crop larger than the resize, an unsupported input).
+    """
+    h, w = x.shape[-2:]
+    if io.pad_square is not None or not io.resize or io.interpolation not in ("bilinear", "bicubic"):
+        return None
+    size = _resize_size(h, w, io)
+    crop = io.crop or 0
+    if size == (h, w) or min(size) < crop:
+        return None
+    oh, ow = (crop, crop) if crop else size
+    box = (round((size[0] - oh) / 2), round((size[1] - ow) / 2), oh, ow)
+    mul = 255.0 if io.input == "0-255" else None
+    norm = None if mul else mean_std(io)
+    return lib.resize_crop(x, size, box, cubic=io.interpolation == "bicubic", mul=mul, norm=norm)
 
 
 def scale_host(x: np.ndarray, io: Io) -> np.ndarray:

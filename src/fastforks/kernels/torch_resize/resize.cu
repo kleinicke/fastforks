@@ -275,16 +275,26 @@ extern "C" __global__ void __launch_bounds__(256) bl_cl(const float* __restrict_
 
 // ---------------------------------------------------------------------------------------------------- antialias
 
+// ATen's `BicubicFilterFunctor` (a = -0.5), written as ATen writes it so nvcc contracts it the same way
+__device__ __forceinline__ float cubic(float x) {
+    const float a = -0.5f;
+    if (x < 0) x = -x;
+    if (x < 1) return ((a + 2) * x - (a + 3)) * x * x + 1;
+    if (x < 2) return (((x - 5) * x + 8) * x - 4) * a;
+    return 0;
+}
+
 // span (xmin, xsize) and normalised weights of output index i: ATen's `_compute_weights_span` / `_compute_weights`
-// with the bilinear (triangle) filter. ATen's `center = scale * (i + 0.5)` (a double product, exact, rounded to float:
+// with the bilinear (triangle, `filt` 0) or bicubic (`filt` 1) filter. ATen's `center = scale * (i + 0.5)` (a double product, exact, rounded to float:
 // compiled as a float multiply) is contracted into `center -+ support` and `xmin - center` (one fma each), the `+ 0.5`
 // is added in double, and the fp16 weights are stored as half and divided by the half-rounded total (c10
 // `Half /= float`).
 extern "C" __global__ void aa_table(float* __restrict__ w, int2* __restrict__ span, int in, int out, float scale,
-                                    int interp, int half) {
+                                    int interp, int half, int filt) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= out) return;
-    float support = scale >= 1.0f ? scale : 1.0f;  // (2 * 0.5) * scale in double: exact
+    float k = filt ? 2.0f : 1.0f;                     // interp_size * 0.5
+    float support = scale >= 1.0f ? k * scale : k;  // (interp_size * 0.5) * scale in double: exact
     float ip = __fadd_rn((float)i, 0.5f);
     int xmin = max((int)((double)__fmaf_rn(scale, ip, -support) + 0.5), 0);
     int xsize = min((int)((double)__fmaf_rn(scale, ip, support) + 0.5), in) - xmin;
@@ -294,8 +304,13 @@ extern "C" __global__ void aa_table(float* __restrict__ w, int2* __restrict__ sp
     float total = 0.f;
     for (int j = 0; j < xsize; ++j) {
         float t = __fmul_rn(__fadd_rn(__fadd_rn((float)j, xmc), 0.5f), invscale);
-        t = t < 0.f ? -t : t;
-        float f = t < 1.f ? __fsub_rn(1.f, t) : 0.f;
+        float f;
+        if (filt) {
+            f = cubic(t);
+        } else {
+            t = t < 0.f ? -t : t;
+            f = t < 1.f ? __fsub_rn(1.f, t) : 0.f;
+        }
         wt[j] = half ? rnd<__half>(f) : f;
         total = __fadd_rn(total, f);
     }
@@ -390,4 +405,64 @@ extern "C" __global__ void __launch_bounds__(256) norm_cl(const float* __restric
     o[0] = __float2half_rn(__fdiv_rn(__fsub_rn(__fdiv_rn(q[0], m), m0), s0));
     o[1] = __float2half_rn(__fdiv_rn(__fsub_rn(__fdiv_rn(q[hw], m), m1), s1));
     o[2] = __float2half_rn(__fdiv_rn(__fsub_rn(__fdiv_rn(q[2 * hw], m), m2), s2));
+}
+
+// classification input (`resize_crop` + `scale`): the [top, top + oh) x [left, left + ow) window of the antialiased
+// resize (tables of the full resize) of float32 RGB NCHW x, clamped to [0, 1] (flags & 1, torch.clamp: NaN kept),
+// then times `mul` (flags & 2) or (v - mean[c]) / std[c] (flags & 4); float32 NCHW [B, 3, oh, ow], planes over z.
+// With `t` (`aa_rows`: the x pass of input rows [r0, r0 + R) at the window's columns), only the y pass is left.
+extern "C" __global__ void __launch_bounds__(256) aa_crop(const float* __restrict__ x, const float* __restrict__ t,
+                                                          float* __restrict__ y, const float* __restrict__ wx,
+                                                          const int2* __restrict__ sx, const float* __restrict__ wy,
+                                                          const int2* __restrict__ sy, int ih, int iw, int oh, int ow,
+                                                          int top, int left, int nx, int ny, int r0, int R, int flags,
+                                                          float mul, float m0, float m1, float m2, float s0, float s1,
+                                                          float s2) {
+    int ox = blockIdx.x * blockDim.x + threadIdx.x, oy = blockIdx.y * blockDim.y + threadIdx.y;
+    if (ox >= ow || oy >= oh) return;
+    int2 ys = sy[oy + top];
+    const float* wyp = wy + (long long)(oy + top) * ny;
+    long long p = blockIdx.z;
+    float acc = 0.f;
+    if (t) {
+        const float* q = t + (p * R + ys.x - r0) * ow + ox;
+        for (int r = 0; r < ys.y; ++r) {
+            float h = q[(long long)r * ow];
+            acc = r == 0 ? __fmul_rn(h, wyp[0]) : __fmaf_rn(h, wyp[r], acc);
+        }
+    } else {
+        int2 xs = sx[ox + left];
+        const float* wxp = wx + (long long)(ox + left) * nx;
+        const float* src = x + p * ih * iw + (long long)ys.x * iw + xs.x;
+        for (int r = 0; r < ys.y; ++r) {
+            const float* q = src + (long long)r * iw;
+            float h = __fmul_rn(__ldg(q), wxp[0]);
+            for (int j = 1; j < xs.y; ++j) h = __fmaf_rn(__ldg(q + j), wxp[j], h);
+            acc = r == 0 ? __fmul_rn(h, wyp[0]) : __fmaf_rn(h, wyp[r], acc);
+        }
+    }
+    int c = (int)(p % 3);
+    if ((flags & 1) && acc == acc) acc = fminf(fmaxf(acc, 0.f), 1.f);
+    if (flags & 2) acc = __fmul_rn(acc, mul);
+    if (flags & 4) {
+        float m = c == 0 ? m0 : c == 1 ? m1 : m2, sd = c == 0 ? s0 : c == 1 ? s1 : s2;
+        acc = __fdiv_rn(__fsub_rn(acc, m), sd);
+    }
+    y[p * oh * ow + (long long)oy * ow + ox] = acc;
+}
+
+// the x pass of `aa_crop`: t[p, r, ox] = the span sum of input row r0 + r at output column left + ox (as ATen's row
+// sums: first product, then fmas in tap order)
+extern "C" __global__ void __launch_bounds__(256) aa_rows(const float* __restrict__ x, float* __restrict__ t,
+                                                          const float* __restrict__ wx, const int2* __restrict__ sx,
+                                                          int ih, int iw, int ow, int left, int nx, int r0, int R) {
+    int ox = blockIdx.x * blockDim.x + threadIdx.x, r = blockIdx.y * blockDim.y + threadIdx.y;
+    if (ox >= ow || r >= R) return;
+    long long p = blockIdx.z;
+    int2 xs = sx[ox + left];
+    const float* wxp = wx + (long long)(ox + left) * nx;
+    const float* q = x + (p * ih + r0 + r) * iw + xs.x;
+    float h = __fmul_rn(__ldg(q), wxp[0]);
+    for (int j = 1; j < xs.y; ++j) h = __fmaf_rn(__ldg(q + j), wxp[j], h);
+    t[(p * R + r) * ow + ox] = h;
 }
