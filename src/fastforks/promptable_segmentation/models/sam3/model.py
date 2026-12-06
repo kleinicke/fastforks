@@ -472,6 +472,15 @@ class Kernels(_Sam3):
             fast_ln="torch_ln" in ctx.card.kernel_libs_on(ctx.device),  # the other LayerNorms: `_build`
         )
         override(net.mask_decoder.pixel_decoder, pixel_decode)
+        if "flash32" in ctx.card.kernel_libs_on(ctx.device):
+            from fastforks.kernels import flash32  # noqa: PLC0415 - optional kernel library
+
+            from .fast import detr_self_attention  # noqa: PLC0415
+
+            flash32.load(ctx.device)
+            for layer in net.detr_encoder.layers:
+                layer.self_attn.flash = flash32.Flash32("hh")
+                override(layer.self_attn, detr_self_attention)
         self.prepare = normalized_rgb
         self.fp16_accumulate = fp16_accumulate
         # one graph per token bucket, with / without boxes

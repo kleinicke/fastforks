@@ -118,27 +118,44 @@ def _is_function(item: str) -> bool:
 _DEFINE = re.compile(r"^[ \t]*#[ \t]*define[ \t]+(\w+)\(([^)]*)\)((?:\\\n|[^\n])*)", re.MULTILINE)
 
 
+def _substitute(body: str, params: list[str], args: list[str]) -> str:
+    for param, arg in zip(params, args, strict=True):
+        body = re.sub(rf"\s*##\s*{re.escape(param)}\b|\b{re.escape(param)}\b\s*##\s*", arg, body)
+        body = re.sub(rf"(?<![\w#]){re.escape(param)}(?!\w)", arg, body)
+    return re.sub(r"\s*##\s*", "", body)  # a paste between two parameters (`flash##D##_r##R`)
+
+
 def expand_export_macros(text: str) -> str:
     """The `extern "C"` functions that function-like macros generate, as plain source (one per invocation).
 
-    A macro such as `#define LN_K(V) extern "C" ... ln_v##V(...) { ... }` followed by `LN_K(1)` on a line of its own
-    defines the export `ln_v1`. Each such invocation is expanded (parameters substituted, `##` pasted); everything
-    else is left out. Returns "" when the source has no such macro.
+    A macro such as `#define LN_K(V) extern "C" ... ln_v##V(...) { ... }` followed by `LN_K(1)` defines the export
+    `ln_v1`. Each invocation on a line of invocations only (`K(1) K(2)`) is expanded (parameters substituted, `##`
+    pasted, macros the body invokes expanded in turn); expansions without `extern "C"` and everything else are left
+    out. Returns "" when the source has no such macro.
     """
     text = strip_comments(text)
+    macros = {
+        m.group(1): ([p.strip() for p in m.group(2).split(",")], " ".join(m.group(3).replace("\\\n", " ").split()))
+        for m in _DEFINE.finditer(text)
+    }
+    if not macros:
+        return ""
+    names = "|".join(map(re.escape, macros))
+    call = re.compile(rf"\b({names})\(([^()\n]*)\)")
+
+    def expand(m: re.Match[str], depth: int = 0) -> str:
+        params, body = macros[m.group(1)]
+        args = [a.strip() for a in m.group(2).split(",")]
+        if len(args) != len(params) or depth > 8:  # noqa: PLR2004 - a guard against self-reference
+            return m.group(0)
+        return call.sub(lambda inner: export(inner, depth + 1), _substitute(body, params, args))
+
+    def export(m: re.Match[str], depth: int = 0) -> str:  # an invocation generating exports, else left as it is
+        return e if 'extern "C"' in (e := expand(m, depth)) else m.group(0)
+
     out: list[str] = []
-    for m in _DEFINE.finditer(text):
-        name, params, body = m.group(1), [p.strip() for p in m.group(2).split(",")], m.group(3)
-        if 'extern "C"' not in body:
-            continue
-        body = " ".join(body.replace("\\\n", " ").split())
-        for call in re.finditer(rf"^[ \t]*{name}\(([^)\n]*)\)[ \t]*$", text, re.MULTILINE):
-            args = [a.strip() for a in call.group(1).split(",")]
-            expanded = body
-            for param, arg in zip(params, args, strict=True):
-                expanded = re.sub(rf"\s*##\s*{re.escape(param)}\b|\b{re.escape(param)}\b\s*##\s*", arg, expanded)
-                expanded = re.sub(rf"(?<![\w#]){re.escape(param)}(?!\w)", arg, expanded)
-            out.append(expanded)
+    for line in re.finditer(rf"^[ \t]*(?:(?:{names})\([^()\n]*\)[ \t]*)+$", text, re.MULTILINE):
+        out += [e for m in call.finditer(line.group(0)) if (e := export(m)) != m.group(0)]
     return "\n".join(out)
 
 

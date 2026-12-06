@@ -30,7 +30,9 @@ from .net.sam3 import GRID, HEAD, rope_tables
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-    from .net.sam3 import FpnLayer, PixelDecoder, VisionEncoder, ViTLayer
+    from fastforks.kernels.flash32 import Flash32
+
+    from .net.sam3 import Attention, FpnLayer, PixelDecoder, VisionEncoder, ViTLayer
     from .net.tracker import RoPEAttention
 
 
@@ -249,6 +251,20 @@ def pixel_decode(decoder: PixelDecoder, feats: list[torch.Tensor]) -> torch.Tens
         shift = norm.bias.float() - (m.float()[..., None] * scale.view(b, g, -1)).view(b, c)
         sam3_fpn.affine_relu_(x, scale.half(), shift.half())
     return x
+
+
+def detr_self_attention(self: Attention, q: torch.Tensor, k: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
+    """`Attention.forward` without a bias on `flash32` (`self.flash`: head dim 32, fp16 scores and accumulation).
+
+    The DETR encoder's self-attention over the 72 x 72 tokens; the kernel reads the `[B, N, heads, 32]` views.
+    """
+    out_dtype, dt = q.dtype, self.q_proj.weight.dtype
+    q, k, v = q.to(dt), k.to(dt), v.to(dt)
+    b, n, c = q.shape
+    d = c // self.heads
+    qh, kh, vh = (p(t).view(b, n, self.heads, d) for p, t in ((self.q_proj, q), (self.k_proj, k), (self.v_proj, v)))
+    o = cast("Flash32", self.flash)(qh, kh, vh, d**-0.5)
+    return self.o_proj(o.view(b, n, c)).to(out_dtype)
 
 
 def tracker_attention(  # noqa: PLR0913, PLR0917 - the upstream attention signature

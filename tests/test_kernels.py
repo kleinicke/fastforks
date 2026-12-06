@@ -17,6 +17,7 @@ import torch
 import build_kernels
 from fastforks import KernelUnavailableError
 from fastforks._core import kernels
+from fastforks._core.kernel_symbols import expand_export_macros
 from fastforks._core.kernels import read_manifest, select_target
 from fastforks._core.licences import licence_class
 
@@ -113,7 +114,7 @@ def _expand(src: str) -> str:
             lambda m, body=body, names=names: m[1] + (_instantiate(body, names, m[2]) or m[0]),
             src,
         )
-    out = [src]
+    out = [src, expand_export_macros(src)]  # nested macros and several invocations a line (`K(1) K(2)`)
     for name, names, body in macros:
         uses = re.findall(rf"^{name}\(([^)]*)\)\s*$", src, re.MULTILINE)
         out += filter(None, (_instantiate(body, names, a) for a in uses))
@@ -273,6 +274,23 @@ def test_macro_generated_exports_are_hashed():
     assert exports([_SRC_MACRO]) == ["kern_v1", "kern_v2"]
     h = symbol_hashes([_SRC_MACRO], ["kern_v1", "kern_v2"], "env")
     assert h["kern_v1"] != h["kern_v2"]
+
+
+_SRC_NESTED = """
+#define K_(D, T, V) extern "C" __global__ void __launch_bounds__(64) k##D##_##T(int* o) { o[0] = V; }
+#define ALL_(D) K_(D, a, 1) K_(D, b, 2)
+ALL_(8) ALL_(9)
+K_(7, c, 3)
+"""
+
+
+def test_nested_and_same_line_macro_exports():
+    """Several invocations a line and macros invoking export macros (flash80's `FLASH80_ALL`) give every export."""
+    from fastforks._core.kernel_symbols import exports, symbol_hashes  # noqa: PLC0415
+
+    names = ["k7_c", "k8_a", "k8_b", "k9_a", "k9_b"]
+    assert exports([_SRC_NESTED]) == names
+    assert len(set(symbol_hashes([_SRC_NESTED], names, "env").values())) == len(names)
 
 
 _SRC = """

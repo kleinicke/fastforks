@@ -39,3 +39,19 @@ SDPA (fp32-accumulating flash, hdim 32) 0.70 ms a layer; flash_hacc with d zero-
 scores 0.89, one tile 0.94. Padding loses; a native hdim-32 fp16-accumulate flash is still the open item (est. 0.3-0.4
 ms a layer). Kernel profile at 1024 (`kprof.py`): 94.6 ms GPU, fused_gemm 44.4, vit_gemm 12.6, flash64 10.9, PyTorch
 flash hdim 32 4.3, fp16 layer_norm 3.2 (133 calls), fmha_cutlassF 1.7.
+
+## flash32: native hdim-32 fp16-accumulate flash for the DETR encoder (LOG 178; gated off until published)
+
+New binary `flash32` (`src/fastforks/kernels/flash32`, the fastbb flash64 schedule at head dim 32: 64 query rows a
+CTA, 80 B padded smem rows, variants hh / fh / ff with the `Flash64` overflow fallback). Gate: the card's kernels lib
+list (`"flash32" in kernel_libs_on`), then `Kernels.__init__` overrides the 6 encoder self-attentions with
+`fast.detr_self_attention`. Probe (`../flash32/probe.py`, `probe_final.jsonl`; real q / k / v [1, 8, 5184, 32]):
+SDPA 0.678-0.694 ms a layer, hh 0.413-0.418, fh 0.459-0.465, ff 0.620-0.622; max |diff| to fp32 SDPA hh
+0.00032-0.0069 (SDPA fp16 0.00027-0.0023), mean 2.0e-5-1.9e-4 (SDPA 1.8e-5-1.4e-4). Dropped on the way
+(`probe_v1.jsonl`, `probe.jsonl`): 128 / 256-row CTAs (slower; 256 spills), fp16 softmax (`hx`, -3 % for 2x mean
+error). Whole call (`ab.jsonl` tags `f32_*`, 1024, kernels): off 98.56 / 98.29 ms, on 97.21 / 97.20 ms, peak 226.5
+MiB both, resident 1668.7 both; raw outputs vs off: scores 0.00035, boxes 0.026, mask logits 5.06 (max). Golden
+(`golden_err.jsonl` tags `f32_off` / `f32_on`): pred_masks mean / p99 0.1347 / 0.7642 -> 0.1348 / 0.7640, scores p99
+0.6213 -> 0.6125, boxes p99 0.2718 -> 0.2841, box_scores p99 2.1843 -> 2.2546 (bound 6.8), all far inside the bounds.
+Commands: `[FLASH32=1 XENV=FLASH32] bash results/kgap_trt/ocr_v5rec/env.sh s3ab results/kgap_trt/sam3_gemm/ab.py
+results/kgap_trt/sam3_gemm/ab.jsonl TAG kernels 1024 1024 OUT.npz [REF.npz]`; golden_err.py with `FLASH32=1`.

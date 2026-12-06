@@ -24,3 +24,15 @@ sm_120 = { name = "flash80-d925274bb7ea-sm_120.fatbin", sha256 = "e7c16f298cb54e
 compute_80 = { name = "flash80-d925274bb7ea-compute_80.fatbin", sha256 = "ea1b6f99ab8c372fe02cbf5a26466d079800eb9d2f9fade7ce069f40ecc83d9b", size = 54128 }
 
 [symbols]
+flash72_r1_ff = "8ce2328cf73efeb5"
+flash72_r1_fh = "6e50b4748ee75f2b"
+flash72_r1_hh = "5a4f91efc5e48f05"
+flash72_r2_ff = "c92107963bc24be6"
+flash72_r2_fh = "e73314f8336d5787"
+flash72_r2_hh = "15dd870dc573be52"
+flash80_r1_ff = "c14c9f1cb567ec8a"
+flash80_r1_fh = "bfa360083bde3294"
+flash80_r1_hh = "c383362c69898647"
+flash80_r2_ff = "864c2da59f973c14"
+flash80_r2_fh = "f8e00d47390760aa"
+flash80_r2_hh = "6e9f9562404882ec"

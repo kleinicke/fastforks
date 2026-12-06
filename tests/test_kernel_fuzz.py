@@ -610,6 +610,26 @@ def test_fastbb_flash64(dev, seed, variant, record_property):
         _cmp(record_property, f"fastbb flash64_{variant}", got, ref, 2e-2, mag=mag, shape=[b, n, h, rm])
 
 
+@pytest.mark.parametrize("variant", ["hh", "fh", "ff"])
+@pytest.mark.parametrize("seed", SEEDS)
+def test_flash32(dev, seed, variant, record_property):
+    """flash32 (head dim 32, gated off) on strided `[B, N, heads, 32]` views of a packed qkv, tokens off the 64 tile."""
+    from fastforks._core.errors import KernelUnavailableError  # noqa: PLC0415
+    from fastforks.kernels import flash32  # noqa: PLC0415 - unpublished library
+
+    try:
+        flash32.load(dev)
+    except KernelUnavailableError:
+        pytest.skip("flash32 binary not built")
+    rng, g = _rng(seed, f"flash32_{variant}"), _gen(seed)
+    mag = (1.0, 0.05, 6.0)[seed % 3]  # q k^T logits ~ mag^2 * 5.7: up to ~200 before the scale (softmax saturates)
+    b, n, h = rng.choice((1, 2)), rng.choice((1, rng.randint(2, 63), rng.randint(65, 400))), rng.randint(1, 9)
+    qkv = _randn(g, b, n, 3, h, 32, mag=mag).to(dev).half()
+    got = flash32.Flash32(variant, probe=0)(qkv[:, :, 0], qkv[:, :, 1], qkv[:, :, 2], 32**-0.5)
+    ref = F.scaled_dot_product_attention(*qkv.float().permute(2, 0, 3, 1, 4)).transpose(1, 2)
+    _cmp(record_property, f"flash32_{variant}", got, ref, 2e-2, mag=mag, shape=[b, n, h])
+
+
 # --- stereo_ops, seg_up, cnn_kernels (igev) -------------------------------------------------------------------------
 
 
