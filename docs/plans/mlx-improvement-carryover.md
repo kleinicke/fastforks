@@ -680,3 +680,27 @@ warm-ups, `mx.get_peak_memory()` per call (the largest over the timed calls). Ba
   random `[4, 3, 480, 640]` D-FINE-n call measured 34 ms batched against 12.4 ms for one image (8.5 against 12.4 ms
   per image).
 - Not measured: xfeat and the LightGlue matchers (the matcher takes image pairs, no float16), models above 640x480.
+
+
+### Why the four run one image at a time, and why it stays (2026-12-06)
+
+Cause, not deliberate: `Runner.batch` defaults to 1 (`_core/runner.py`), and none of the four MLX runners
+(`nafnet/mlx.py`, `restormer/mlx.py`, `flow/models/raft/mlx.py`, `flow/models/sea_raft/mlx.py`; `MlxFlow.batch = 1`
+says "one pair per call") sets `batch = None`, so `Model._batched` splits a batch into B calls. No comment or doc gives
+a memory reason. Checked by calling the network directly with a `[4, 3, H, W]` array (random input, M1 Pro, best of 3
+after 2 warm-ups, `mx.get_peak_memory()`), 4 serial calls against one batched call:
+
+| Net | dtype | 4 serial (ms) | Batch 4 (ms) | Time ratio | Peak 1 / 4 (MiB) | Equal to per-sample |
+| --- | --- | --- | --- | --- | --- | --- |
+| nafnet-gopro 256x256 | float16 | 188.4 | 168.1 | 0.89 | 301 / 566 | no (max 38.0 on noise) |
+| nafnet-gopro 256x256 | float32 | 223.5 | 248.4 | 1.11 | 444 / 1001 | no (max 0.031) |
+| restormer-deblur 256x256 | float16 | 604.7 | 561.4 | 0.93 | 347 / 1107 | no (max 0.0044) |
+| raft-small, sea-raft-s | float16 | - | - | - | - | the nets raise: batch 1 hard-wired |
+
+- NAFNet and Restormer take a batch, but a batched call is not `np.array_equal` to the per-sample one (the batched
+  GEMM / conv kernels reduce differently), the float16 NAFNet gain is 11 % and the float32 one is a loss, Restormer's
+  is 7 % at 3.2x the B=1 peak. The bar (bit-equal, >= 10 % in every dtype, peak <= 4x) is not met; `batch = 1` stays.
+- RAFT and SEA-RAFT build their coordinate grids, correlation lookup, `reshape(1, ...)` and the flow upsampling for
+  one pair (`flow[0]`, `mx.zeros((1, h, w, 2))`), so a batch fails with a concatenate shape error; batching them would
+  be a rewrite of the lookup, with no gain expected (launch-bound kernels are already large at 256x320).
+- Nothing edited in `src`.
