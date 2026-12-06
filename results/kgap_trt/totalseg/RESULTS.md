@@ -109,3 +109,43 @@ head is gated to <= 40 classes (large class counts are compute bound without ten
 Tests: new test_fused_head_accumulation_matches_head_then_accumulate (19 and 32 classes, rows longer than one chunk,
 strided window) and tests/test_volume.py pass; goldens of totalsegmentator / nninteractive / nnfoundation pass (two
 chunks); policy/contract/docs: only the known unrelated failures.
+
+# Step 3: nnU-Net 3x3x3 convs on cudnn_hacc (fp16 accumulation, tuned plans) (2026-12-06)
+
+Base 5c53c835b + working tree, branch dev/v0.4.1, RTX 5060 Ti 16 GB (sm_120), torch cu130, fp16 kernels mode.
+Command: `D=results/kgap_trt/totalseg PY=results/kgap_trt/volume/ab.py TAG=hacc_final results/kgap_trt/lineart/ab.sh
+<ref> 200 200 ...` (each side in a capped unit under gpulock-low; first call, 3 warm-ups, peak reset, median of 3 rounds
+x median of 5).
+
+## Change
+
+- The segmentation nets' kernels runners (TotalSegmentator, nnInteractive: `fuse_blocks(..., half_acc=True)`) mark
+  3x3x3 convs with >= 8 input channels `half_acc`; in fp16 inference they run through `cudnn_hacc.conv_half_acc(..., tune=True)` (fp16 accumulation; the 1 -> 32 input conv stays in torch).
+- Tuning a deep 3D conv: timed on a 16-slice depth slab (`TUNE_DEPTH`), the full geometry gets the slab winner's
+  engine + knobs. New: the slab winner is cached by geometry without depth / depth padding, so a model's depth slabs
+  (same conv at several depths, inner padding) are timed once; slab candidates are timed with one run each (runs take
+  ms; `hacc_rank_probe.log`: warm-up ~= t1 ~= t2).
+- Knob A/B (`hacc_knobs.jsonl`, ms (first call s)): depth/reps 16/2: nninteractive 115.0 (1.68), nnfoundation-cnn 119.8
+  (0.92), totalseg 970.5 (1.52); 16/1: 115.4 (1.18), 120.4 (0.69), 974.1 (1.38); 8/1: 115.8 (0.67), 121.0 (0.54),
+  983.3 (1.33). Kept 16 slices (8 costs ~1 % steady), one run per slab candidate (2D tuning keeps TUNE_REPS = 2).
+  Tuning time per geometry: `hacc_tunetime*.log`.
+
+## A/B (`ab_hacc_final.jsonl`, `ab_hacc_final_exact.log`)
+
+| model | before ms | after ms | first call s | peak over resident MB |
+|---|---|---|---|---|
+| totalsegmentator-total | 1279.7 | 977.4 | 1.346 -> 1.422 | 894 = |
+| totalsegmentator-v3-total | 1279.1 | 977.7 | 1.345 -> 1.415 | 894 = |
+| totalsegmentator-total-3mm | 33.59 | 27.67 | 0.155 -> 0.417 | 875.1 = |
+| nninteractive | 156.4 | 115.8 | 0.324 -> 1.213 | 1803.4 = |
+| (nnfoundation-cnn, not shipped) | 167.6 | 120.5 | 0.277 -> 0.728 | 3221.7 = |
+
+Outputs: labels differ only at a few boundary voxels (p99 0; mean label diff 1.2e-3 total, 6.2e-3 v3, 0.062 3mm,
+3.8e-7 nninteractive); nnfoundation-cnn features max 1.2e-2, p99 7.3e-4. Accuracy (`hacc_dice.log`, 8 TotalSegmentator
+cases): dice vs fp32-accumulate run 0.99981; vs ground truth 0.94294 (tuned) vs 0.94295 (before).
+nnfoundation-cnn stays on torch convs: its outputs are the features, and fp16 accumulation doubles their golden error
+(`nnf_golden_rows.py`, relative mean vs bound: features.1 0.0112 -> 0.0203 (< 0.020), features.2 0.0244 -> 0.0643
+(< 0.053), features.3 0.0259 -> 0.0580 (< 0.059); portable fp16 0.0131 / 0.0350 / 0.0392). The segmentation nets'
+goldens pass (labels) and TotalSegmentator's dice is unchanged.
+First-call cost: plan tuning (once per geometry and process; the killed worker's version paid 1.54 / 2.11 / 1.29 s on
+totalseg / nninteractive / nnfoundation-cnn).
