@@ -70,6 +70,66 @@ extern "C" __global__ void vol_accum_h(__half* __restrict__ out, const __half* _
     }
 }
 
+// The 1x1x1 segmentation head (32 input channels) fused into vol_accum_h, with the same roundings as the cuDNN head,
+// its separate bias add and vol_accum_h: logit = fp16(fp32 dot) + bias (fp16), out += fp16(logit * gaussian).
+// features: [D, H, W, 32] fp16, 16-byte aligned; weight: fp32 [C, 32]; out: [C, D, H, W] with x stride C, so one
+// (z, y) row of the tile is contiguous. One block per row: the logits of up to HEAD_ROW voxels are staged in shared
+// memory (stride `pitch` halves, odd for an even C against bank conflicts) and added to the row in order.
+constexpr int HEAD_CIN = 32;
+constexpr int HEAD_ROW = 128;
+
+extern "C" __global__ void __launch_bounds__(HEAD_ROW) vol_head_accum_h(
+    __half* __restrict__ out, const uint4* __restrict__ features, const float* __restrict__ weight,
+    const __half* __restrict__ bias, const __half* __restrict__ gaussian, int channels, int pitch, int h, int w,
+    int64_t oz, int64_t oy) {
+    extern __shared__ float smem[];
+    float* wsh = smem;
+    __half* stage = reinterpret_cast<__half*>(smem + channels * HEAD_CIN);
+    for (int i = threadIdx.x; i < channels * HEAD_CIN; i += blockDim.x) wsh[i] = weight[i];
+    const int row = blockIdx.x;
+    __half* dst = out + (row / h) * oz + (row % h) * oy;
+    for (int x0 = 0; x0 < w; x0 += HEAD_ROW) {
+        const int n = min(HEAD_ROW, w - x0);
+        __syncthreads();  // weights loaded, previous stage consumed
+        if ((int)threadIdx.x < n) {
+            const int64_t voxel = (int64_t)row * w + x0 + threadIdx.x;
+            float f[HEAD_CIN];
+#pragma unroll
+            for (int v = 0; v < HEAD_CIN / 8; ++v) {
+                H8 p;
+                p.u = features[voxel * (HEAD_CIN / 8) + v];
+#pragma unroll
+                for (int j = 0; j < 4; ++j) {
+                    const float2 t = __half22float2(p.h[j]);
+                    f[8 * v + 2 * j] = t.x;
+                    f[8 * v + 2 * j + 1] = t.y;
+                }
+            }
+            const __half g = gaussian[voxel];
+            __half* s = stage + threadIdx.x * pitch;
+            for (int c = 0; c < channels; ++c) {
+                const float4* wc = reinterpret_cast<const float4*>(wsh + c * HEAD_CIN);
+                float sum = 0.f;
+#pragma unroll
+                for (int v = 0; v < HEAD_CIN / 4; ++v) {
+                    const float4 q = wc[v];
+                    sum = fmaf(f[4 * v], q.x, sum);
+                    sum = fmaf(f[4 * v + 1], q.y, sum);
+                    sum = fmaf(f[4 * v + 2], q.z, sum);
+                    sum = fmaf(f[4 * v + 3], q.w, sum);
+                }
+                s[c] = __hmul_rn(__hadd_rn(__float2half_rn(sum), bias[c]), g);
+            }
+        }
+        __syncthreads();
+        __half* d = dst + (int64_t)x0 * channels;
+        for (int i = threadIdx.x; i < n * channels; i += blockDim.x) {
+            const int voxel = i / channels;
+            d[i] = __hadd_rn(d[i], stage[voxel * pitch + i - voxel * channels]);
+        }
+    }
+}
+
 // The same half-pixel coordinates and order of operations as PyTorch's CUDA trilinear upsampling.
 struct SamplingAxis {
     int base, next;

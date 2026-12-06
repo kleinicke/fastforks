@@ -334,6 +334,29 @@ def test_fused_window_accumulation_preserves_rounding(channels: int) -> None:
 
 
 @pytest.mark.gpu
+@pytest.mark.parametrize("classes", [19, 32])
+def test_fused_head_accumulation_matches_head_then_accumulate(classes: int) -> None:
+    """vol_head_accum_h = cuDNN 1x1 head + bias, then accumulate_ (rows longer than one staged chunk, a window)."""
+    from fastforks.kernels import vol_norm  # noqa: PLC0415 - CUDA kernel only
+
+    if not torch.cuda.is_available():
+        pytest.skip("no CUDA device")
+    torch.manual_seed(3)
+    mem = {"dtype": torch.float16, "device": "cuda"}
+    head = torch.nn.Conv3d(vol_norm.HEAD_CIN, classes, 1).to(**mem, memory_format=torch.channels_last_3d).eval()
+    assert vol_norm.head_supported(head)
+    features = torch.randn(3, 5, 131, vol_norm.HEAD_CIN, **mem).permute(3, 0, 1, 2)
+    out = torch.randn(4, 7, 140, classes, **mem).permute(3, 0, 1, 2)
+    weight = torch.rand(3, 5, 131, **mem)
+    window = (slice(None), slice(1, 4), slice(2, 7), slice(5, 136))
+    with torch.inference_mode():
+        reference = out.clone()
+        vol_norm.accumulate_(reference[window], head(features[None])[0], weight)
+        vol_norm.head_accumulate_(out[window], features, head.weight.reshape(classes, -1).float(), head.bias, weight)
+    torch.testing.assert_close(out, reference, atol=4e-3, rtol=2e-3)
+
+
+@pytest.mark.gpu
 def test_fused_volume_labels_match_trilinear_across_slabs() -> None:
     from fastforks.kernels import vol_norm  # noqa: PLC0415 - CUDA kernel only
 

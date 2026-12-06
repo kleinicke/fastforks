@@ -996,7 +996,7 @@ class Predictor:
                 stop = min(k + tile, k0)
                 for chunk, features in batches:
                     for j, position in enumerate(chunk):
-                        self._merge_head_tile(acc, n, head(features[j : j + 1, :, k:stop])[0], position, k)
+                        self._merge_head_tile(acc, n, head, features[j : j + 1, :, k:stop], position, k)
                     del features
                 ready = min(a + stop, end) - (a + k)
                 if ready <= 0:
@@ -1056,7 +1056,7 @@ class Predictor:
                             last = min(stop, position[0] + patch_depth)
                             if at < last:
                                 cut = features[j : j + 1, :, at - offset : last - offset]
-                                self._merge_head_tile(acc, norm, head(cut)[0], position, at - position[0])
+                                self._merge_head_tile(acc, norm, head, cut, position, at - position[0])
                                 del cut
                         del features
                     del batches
@@ -1087,7 +1087,13 @@ class Predictor:
         Depth indices wrap at the capacity of `acc` and `n` for slab prediction.
         """
         k0, k1, k2 = self.plan.patch_size
-        if tiling := self._head_tiling(x, nets):
+        tiling = self._head_tiling(x, nets)
+        if tiling is None and (net := self._head_net(x, nets)):
+            from fastforks.kernels.vol_norm import head_supported  # noqa: PLC0415 - kernels mode only
+
+            # the whole window as one tile: the head is fused into the accumulation (no logits)
+            tiling = (net, k0) if head_supported(net.decoder.seg_layers[-1]) else None
+        if tiling:
             self._sweep_tiled_head(x, acc, n, starts, tiling)
             return
         weighted_add = None
@@ -1112,9 +1118,8 @@ class Predictor:
                         n[physical, ys, xs] += self._gauss[local]
             del y  # free this batch of window logits before running the next network forward
 
-    def _head_tiling(self, x: torch.Tensor, nets: Sequence[nn.Module]) -> tuple[UNet, int] | None:
-        k0, k1, k2 = self.plan.patch_size
-        plane_bytes = 2 * self.plan.n_outputs * k1 * k2
+    def _head_net(self, x: torch.Tensor, nets: Sequence[nn.Module]) -> UNet | None:
+        """The one network whose segmentation head can run per window depth tile (kernels mode)."""
         if (
             self.cuda_kernels
             and x.is_cuda
@@ -1123,10 +1128,16 @@ class Predictor:
             and not self.mirror_axes
             and len(nets) == 1
             and isinstance(nets[0], UNet)
-            and k0 > 1
-            and plane_bytes * k0 > 4 * _HEAD_TILE_BYTES
+            and self.plan.patch_size[0] > 1
         ):
-            return nets[0], math.ceil(_HEAD_TILE_BYTES / plane_bytes)
+            return nets[0]
+        return None
+
+    def _head_tiling(self, x: torch.Tensor, nets: Sequence[nn.Module]) -> tuple[UNet, int] | None:
+        k0, k1, k2 = self.plan.patch_size
+        plane_bytes = 2 * self.plan.n_outputs * k1 * k2
+        if (net := self._head_net(x, nets)) and plane_bytes * k0 > 4 * _HEAD_TILE_BYTES:
+            return net, math.ceil(_HEAD_TILE_BYTES / plane_bytes)
         return None
 
     def _decoded_windows(
@@ -1151,25 +1162,38 @@ class Predictor:
         for chunk, features in self._decoded_windows(x, starts, net):
             for i, position in enumerate(chunk):
                 for k in range(0, kd, depth):
-                    self._merge_head_tile(acc, n, head(features[i : i + 1, :, k : k + depth])[0], position, k)
+                    self._merge_head_tile(acc, n, head, features[i : i + 1, :, k : k + depth], position, k)
             del features
 
-    def _merge_head_tile(
-        self, acc: torch.Tensor, n: torch.Tensor | None, scores: torch.Tensor, position: tuple[int, int, int], k: int
+    def _merge_head_tile(  # noqa: PLR0913, PLR0917 - the head runs here, fused into the accumulation where it can
+        self,
+        acc: torch.Tensor,
+        n: torch.Tensor | None,
+        head: nn.Conv3d,
+        features: torch.Tensor,
+        position: tuple[int, int, int],
+        k: int,
     ) -> None:
-        from fastforks.kernels.vol_norm import accumulate_  # noqa: PLC0415 - kernels mode only
+        from fastforks.kernels import vol_norm  # noqa: PLC0415 - kernels mode only
 
         a, b, c = position
-        depth, height, width = scores.shape[1:]
+        depth, height, width = features.shape[2:]
         ys, xs = slice(b, b + height), slice(c, c + width)
-        fused = scores.permute(1, 2, 3, 0).is_contiguous()
+        scores = weight = None
+        if vol_norm.head_supported(head) and features[0].permute(1, 2, 3, 0).is_contiguous():
+            weight = head.weight.reshape(head.out_channels, -1).float()  # [C, 32]: tiny, converted per tile
+        else:
+            scores = head(features)[0]
+        fused = scores is None or scores.permute(1, 2, 3, 0).is_contiguous()
         if not fused:
             scores.mul_(self._gauss[k : k + depth])
         for physical, local in _depth_slices(a + k, depth, acc.shape[2]):
             target = acc[0, :, physical, ys, xs]
             weights = self._gauss[k + local.start : k + local.stop]
-            if fused:
-                accumulate_(target, scores[:, local], weights)
+            if scores is None:
+                vol_norm.head_accumulate_(target, features[0, :, local], weight, head.bias, weights)
+            elif fused:
+                vol_norm.accumulate_(target, scores[:, local], weights)
             else:
                 target.add_(scores[:, local])
             if n is not None:
