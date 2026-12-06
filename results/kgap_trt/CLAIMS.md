@@ -158,3 +158,5 @@ CLAIM opus-kgap2 cnn_kernels dilated convs on the pinned seg_conv CUTLASS kernel
 DONE opus-kgap2 cnn_kernels dilated convs on seg_conv, gated (LOG 192; isnet -3.6 %, u2net -3.2 %, psmnet/gwcnet/cas-gwcnet -2.2 %, mlsd -2.3 %; aanet/uvdoc not wired; goldens pass) 2026-12-06
 CLAIM opus-kgap2 aanet StereoDRNet refinement BasicBlocks (conv+BN+LeakyReLU0.2 (+residual)) on the published hitnet_conv (dilation, leaky epilogue), gated by card listing hitnet_conv 2026-12-06
 DONE opus-kgap2 aanet StereoDRNet blocks on hitnet_conv, gated (-22 %), + hitnet_conv dilated tile rule live (bit-equal; hitnet-middlebury -7.5 %) (LOG 193) 2026-12-06
+CLAIM opus-kgap2 rife IFBlock convs (conv + bias (+ residual) + LeakyReLU 0.2) on the published hitnet_conv, gated by card listing hitnet_conv 2026-12-06
+DONE opus-kgap2 rife IFBlock convs on hitnet_conv (gated, LOG 195) 2026-12-06

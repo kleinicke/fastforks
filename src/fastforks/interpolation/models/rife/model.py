@@ -13,7 +13,7 @@ warped by one `grid_sample`, and the flow is accumulated in float32.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import torch
 import torch.nn.functional as F
@@ -23,7 +23,7 @@ from fastforks._core.half import fp16_accumulate
 from fastforks._core.patch import base_type, override
 from fastforks._core.sampling import grid_sample
 from fastforks.interpolation._runner import Forward, Runner
-from fastforks.kernels import cudnn_hacc
+from fastforks.kernels import cudnn_hacc, hitnet_conv
 from fastforks.shared.cuda_graphs import GraphCache
 
 from .net import IFNet
@@ -264,6 +264,62 @@ def _res_conv(m: ResConv, x: torch.Tensor) -> torch.Tensor:
     return m.relu(m.conv(x) + x)  # beta folded into the conv
 
 
+_HC_MIN_CHANNELS = 32  # fixed: `hitnet_conv` is slower than cuDNN below (RTX 5060 Ti: 16 channels 2x, 24 1.05x)
+
+
+def _hc(conv: torch.nn.Conv2d, x: torch.Tensor, res: torch.Tensor | None) -> torch.Tensor:
+    """`leaky_relu(conv(x) (+ res), 0.2)` of a 3x3 padding-1 conv in one `hitnet_conv` launch (fp16, channels-last)."""
+    n, _, h, w = x.shape
+    sh, sw = cast("tuple[int, int]", conv.stride)
+    y = torch.empty(
+        n, conv.out_channels, (h - 1) // sh + 1, (w - 1) // sw + 1,
+        device=x.device, dtype=torch.float16, memory_format=torch.channels_last,
+    )  # fmt: skip
+    bias = cast("torch.Tensor", conv.bias)
+    hitnet_conv.load(x.device).conv(x, conv.weight, bias, res, y, (1, 1), (sh, sw), (1, 1), hitnet_conv.ACT_LEAKY)
+    return y
+
+
+def _hc_leaky(m: torch.nn.Sequential, x: torch.Tensor) -> torch.Tensor:
+    return _hc(cast("torch.nn.Conv2d", m[0]), x, None)
+
+
+def _hc_res(m: ResConv, x: torch.Tensor) -> torch.Tensor:
+    return _hc(m.conv, x, x)  # beta folded into the conv
+
+
+def _hc_fits(conv: torch.nn.Module) -> bool:
+    return (
+        isinstance(conv, torch.nn.Conv2d)
+        and conv.groups == 1
+        and conv.kernel_size == (3, 3)
+        and conv.padding == (1, 1)
+        and conv.dilation == (1, 1)
+        and conv.bias is not None
+        and conv.in_channels >= _HC_MIN_CHANNELS
+        and conv.in_channels % 8 == 0
+        and conv.out_channels % 8 == 0
+    )
+
+
+def _leaky_convs(net: torch.nn.Module) -> None:
+    """IFBlock convs + LeakyReLU(0.2) (+ the ResConvs' residual) on `hitnet_conv`, fp16 channels-last weights.
+
+    One launch each instead of a cuDNN conv, an add and a `leaky_relu_` (rife-4.25: 44 of the 50 IFBlock convs).
+    """
+    for m in net.modules():
+        if isinstance(m, ResConv) and _hc_fits(m.conv):
+            override(m, _hc_res)
+        elif (
+            isinstance(m, torch.nn.Sequential)
+            and len(m) == 2  # noqa: PLR2004 - upstream `conv()`: Conv2d, LeakyReLU
+            and isinstance(m[1], torch.nn.LeakyReLU)
+            and m[1].negative_slope == 0.2  # noqa: PLR2004 - the kernel's slope
+            and _hc_fits(m[0])
+        ):
+            override(m, _hc_leaky)
+
+
 def _fold_res_convs(net: torch.nn.Module) -> None:
     """Fold each `ResConv`'s `beta` into its conv's weight and bias (`conv(x) * beta` -> `conv'(x)`)."""
     for m in net.modules():
@@ -297,6 +353,9 @@ class Kernels(Portable):
             elif isinstance(m, torch.nn.ConvTranspose2d) and base_type(m) is torch.nn.ConvTranspose2d:
                 m.weight.data = m.weight.data.contiguous(memory_format=torch.channels_last)
                 override(m, _hacc_deconv)
+        if "hitnet_conv" in ctx.card.kernel_libs_on(ctx.device) and ctx.dtype == "float16":
+            hitnet_conv.load(ctx.device)
+            _leaky_convs(self.net)
         self._grids = None  # a captured graph holds its own grids
         after = cudnn_hacc.capture_after()
         self.graphs = (
