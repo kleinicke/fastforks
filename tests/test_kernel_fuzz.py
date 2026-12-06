@@ -33,6 +33,8 @@ from fastforks.kernels import (
     nf4,
     norm_act,
     ocr_levels,
+    resize_cat,
+    resize_cat_px,
     seg_up,
     sr_norm,
     torch_resize,
@@ -275,6 +277,27 @@ def test_norm_act(dev, seed):
             group_silu.group_silu(norm, ref, inplace=True)
             assert norm_act.group_silu(norm, y, inplace=True) is y
             assert _same(y, ref), ("inplace", n, c, h, w, groups, v.stride())
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_resize_cat_px(dev, seed):
+    """resize_cat_px.resize_cat equals resize_cat.resize_cat bit for bit: batch 1-2, 8-512 channels on either side, up
+    and down by any ratio (1-pixel sides), U-Net 2x steps, and the fallbacks (channels % 8, misaligned, NCHW)."""
+    r, g, mag = _rng(seed, "resize_cat_px"), _gen(seed), MAGS[seed % 3]
+    cases = [
+        (r.choice((1, 2)), 8 * r.randint(1, 64), 8 * r.randint(1, 64), *(r.randint(1, 120) for _ in range(4)))
+        for _ in range(6)
+    ]
+    cases += [(1, 64, 64, 80, 80, 160, 160), (1, 16, 16, 17, 9, 33, 18), (2, 12, 6, 7, 5, 13, 11)]
+    for n, c, k, h, w, oh, ow in cases:
+        x = _randn(g, n, c, h, w, mag=mag, offset=0.3).to(dev, torch.float16).contiguous(memory_format=CL)
+        skip = _randn(g, n, k, oh, ow, mag=mag).to(dev, torch.float16).contiguous(memory_format=CL)
+        flat = torch.empty(n * k * oh * ow + 2, device=dev, dtype=torch.float16)
+        moved = flat[2:].view(n, oh, ow, k).permute(0, 3, 1, 2).copy_(skip)  # 4-byte aligned (resize_cat needs 4)
+        for a, b in ((x, skip), (x, moved), (x.contiguous(), skip)):
+            got = resize_cat_px.resize_cat(a, b)
+            assert got.is_contiguous(memory_format=CL)
+            assert _same(got, resize_cat.resize_cat(a, b)), (n, c, k, h, w, oh, ow, b.stride())
 
 
 @pytest.mark.parametrize("seed", SEEDS)

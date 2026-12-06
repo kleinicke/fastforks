@@ -7,6 +7,7 @@ import operator
 import torch
 import torch.nn.functional as F
 
+from fastforks.kernels import resize_cat_px
 from fastforks.kernels.resize_cat import resize_cat
 
 
@@ -60,13 +61,17 @@ def _resized_for(up: object, skip: object) -> bool:
     )
 
 
-def fuse_resize_cat(graph: torch.fx.Graph) -> None:
-    """Replace `cat([interpolate(x, skip.shape[2:]), skip], 1)` by `resize_cat(x, skip)`."""
+def fuse_resize_cat(graph: torch.fx.Graph, *, per_pixel: bool = False) -> None:
+    """Replace `cat([interpolate(x, skip.shape[2:]), skip], 1)` by `resize_cat(x, skip)`.
+
+    `per_pixel`: by `resize_cat_px.resize_cat` (same bits; the card lists `resize_cat_px`).
+    """
+    fused = resize_cat_px.resize_cat if per_pixel else resize_cat
     for node in graph.nodes:
         if node.target == torch.cat:
             operands = node.args[0]
             if isinstance(operands, (tuple, list)) and len(operands) == 2:  # noqa: PLR2004 - resized map, skip
                 up, skip = operands
                 if isinstance(up, torch.fx.Node) and _resized_for(up, skip):
-                    node.target = resize_cat
+                    node.target = fused
                     node.args = (up.args[0], skip)

@@ -113,7 +113,7 @@ def _rebnconv(m: REBNCONV, x: torch.Tensor, r: torch.Tensor | None = None) -> to
     return conv_ep(m.conv_s1, x, act=ACT["relu"]) if r is None else conv_relu_add(m.conv_s1, x, r)
 
 
-def _alpha_only(net: torch.nn.Module) -> torch.fx.GraphModule:
+def _alpha_only(net: torch.nn.Module, *, per_pixel: bool = False) -> torch.fx.GraphModule:
     """Fuse resize followed by concatenation, discard the six auxiliary side-map sigmoids, max pools on `fvm_conv`.
 
     Each RSU block's residual add runs in the epilogue of its last conv.
@@ -122,7 +122,7 @@ def _alpha_only(net: torch.nn.Module) -> torch.fx.GraphModule:
     for node in graph.nodes:
         if node.op == "output":
             node.args = (node.args[0][0],)  # U2NET and U2NETP return seven maps
-    fuse_resize_cat(graph)
+    fuse_resize_cat(graph, per_pixel=per_pixel)
     fold_residual_adds(net, graph, REBNCONV)
     traced = torch.fx.GraphModule(net, graph)
     replace_maxpool(traced)
@@ -140,7 +140,8 @@ class Kernels(_Matting):
     def __init__(self, ctx: Context) -> None:
         """Build the network, fold each BatchNorm into its conv and the ReLU into the conv's epilogue."""
         super().__init__(ctx)
-        net = _alpha_only(_cpu_net(ctx, fold=True)).to(ctx.device)
+        per_pixel = "resize_cat_px" in ctx.card.kernel_libs_on(ctx.device)  # same bits
+        net = _alpha_only(_cpu_net(ctx, fold=True), per_pixel=per_pixel).to(ctx.device)
         for m in net.modules():
             if isinstance(m, REBNCONV):
                 override(m, _rebnconv)

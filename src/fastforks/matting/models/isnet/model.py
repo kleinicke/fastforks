@@ -87,7 +87,7 @@ class Portable(_Matting):
             self.net.to(memory_format=torch.channels_last)
 
 
-def _d1_only(net: torch.nn.Module) -> torch.fx.GraphModule:
+def _d1_only(net: torch.nn.Module, *, per_pixel: bool = False) -> torch.fx.GraphModule:
     """Fuse resize + concatenation, drop the five auxiliary side maps (only `d1` is read), max pools on `fvm_conv`.
 
     Each RSU block's residual add runs in the epilogue of its last conv.
@@ -96,7 +96,7 @@ def _d1_only(net: torch.nn.Module) -> torch.fx.GraphModule:
     for node in graph.nodes:
         if node.op == "output":
             node.args = (((node.args[0][0][0],),),)  # ([d1..d6], [features]) -> ([d1],)
-    fuse_resize_cat(graph)
+    fuse_resize_cat(graph, per_pixel=per_pixel)
     fold_residual_adds(net, graph, REBNCONV)
     traced = torch.fx.GraphModule(net, graph)
     replace_maxpool(traced)
@@ -119,7 +119,8 @@ class Kernels(_Matting):
     def __init__(self, ctx: Context) -> None:
         """Build the network, fold each BatchNorm into its conv and the ReLU into the conv's epilogue."""
         super().__init__(ctx)
-        net = _d1_only(_cpu_net(ctx, fold=True)).to(ctx.device)
+        per_pixel = "resize_cat_px" in ctx.card.kernel_libs_on(ctx.device)  # same bits
+        net = _d1_only(_cpu_net(ctx, fold=True), per_pixel=per_pixel).to(ctx.device)
         for m in net.modules():
             if isinstance(m, REBNCONV):
                 override(m, _rebnconv)

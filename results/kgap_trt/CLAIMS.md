@@ -150,3 +150,5 @@ CLAIM opus-kgap2 DETR / R-CNN input epilogues on torch_resize pil_cl 2026-12-06
 DONE opus-kgap2 DETR / R-CNN input epilogues on torch_resize pil_cl (LOG 188; detr-r50 -2.7 %, rcnn -0.6..-1.3 %, peak -44..-62 MiB, gated off, bit-equal) 2026-12-06
 CLAIM opus-kgap2 GroupNorm+SiLU apply / stats speedup (new gated lib norm_act; codeformer, sd2 VAEs) 2026-12-06
 DONE opus-kgap2 GroupNorm+SiLU apply on new gated lib norm_act (LOG 189; codeformer -3.8 %, waft-stereo-s -1.4 %, bit-equal; affine_silu_cl dropped, no sd2 gain) 2026-12-06
+CLAIM opus-kgap2 u2net/isnet resize+cat per-pixel pack kernel (new gated lib resize_cat_px; pinned resize_cat untouched) 2026-12-06
+DONE opus-kgap2 resize_cat_px u2net/isnet resize+cat (LOG 190; u2net -6.4 %, u2netp -7.0 %, isnet -6.5 %, bit-equal, gated off) 2026-12-06
