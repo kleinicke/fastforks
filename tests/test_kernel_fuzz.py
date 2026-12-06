@@ -247,6 +247,27 @@ def test_dw_conv(dev, seed):
         assert not out[:, :4].any()
 
 
+@pytest.mark.parametrize("seed", SEEDS)
+def test_dw7_layer_norm(dev, seed):
+    """dw_conv's 7 x 7 depthwise conv + LayerNorm (768 channels) equals `dwconv` then an fp32 LayerNorm within fp16
+    rounding: batch 1 / 2, odd sizes down to 1 x 1, channel-slice input; NCHW input is refused."""
+    r, g, mag = _rng(seed, "dw7_ln"), _gen(seed), MAGS[seed % 3]
+    c, n, hgt, wid = 768, r.choice((1, 2)), r.randint(1, 30), r.randint(1, 41)
+    wide = _randn(g, n, c + 8, hgt, wid, mag=mag).to(dev).half().contiguous(memory_format=CL)
+    w = (_randn(g, 7, 7, c) / 7).to(dev).half()
+    b, lw, lb = (_randn(g, c, mag=m).to(dev).half() for m in (mag, 1.0, 1.0))
+    for x in (wide[:, :c].contiguous(memory_format=CL), wide[:, 8:]):
+        conv = dw_conv.dwconv(x, w, b, (1, 1), (3, 3)).permute(0, 2, 3, 1).float()
+        ref = F.layer_norm(conv, (c,), lw.float(), lb.float(), 1e-6)
+        got = dw_conv.dw7_layer_norm(x, w, b, lw, lb, 1e-6)
+        assert got.shape == (n, hgt, wid, c)
+        assert got.is_contiguous()
+        torch.testing.assert_close(got.float(), ref, rtol=2e-3, atol=2e-3 * ref.abs().max().item())
+    if hgt > 1 and wid > 1:
+        with pytest.raises(ValueError, match="channels-last"):
+            dw_conv.dw7_layer_norm(wide[:, :c].contiguous(), w, b, lw, lb, 1e-6)
+
+
 def _same(a: torch.Tensor, b: torch.Tensor) -> bool:
     """Same dtype, shape, strides and bits (float32 / float16)."""
     i = torch.int32 if a.dtype == torch.float32 else torch.int16

@@ -12,7 +12,7 @@ from fastforks._core.checkpoint import check_fits
 from fastforks._core.half import half_weights
 from fastforks._core.patch import override
 from fastforks.flow._runner import Forward, Runner
-from fastforks.kernels import cudnn_hacc, dpt_fused, flow_upsample, flowseek_corr, raft_flow
+from fastforks.kernels import cudnn_hacc, dpt_fused, dw_conv, flow_upsample, flowseek_corr, raft_flow
 from fastforks.shared import cnn_kernels, mlx_wrap
 from fastforks.shared.cnn_kernels import fold_bn
 from fastforks.shared.depth_anything_v2 import sdpa_attention, use_fast_vit
@@ -96,15 +96,20 @@ def _refine_fused(block: ConvNextBlock, image: torch.Tensor) -> torch.Tensor:
     """`ConvNextBlock.forward` in fp16 end to end: LayerNorm, GELU MLP, layer scale and residual in GEMM epilogues.
 
     Autocast runs the LayerNorm in fp32 and casts its output, the MLP input and the residual sum back; here the tensors
-    stay fp16 and the hidden layer is one GEMM + GELU.
+    stay fp16 and the hidden layer is one GEMM + GELU. With `w_rsc` (dw_conv) the depthwise conv and the LayerNorm
+    are one launch.
     """
     f = _FUSED[0]
-    ln_w, ln_b, gamma = block._fused  # noqa: SLF001 - fp16 LayerNorm parameters and fp32 layer scale
+    ln_w, ln_b, gamma, w_rsc = block._fused  # noqa: SLF001 - fp16 LayerNorm parameters, fp32 layer scale, [7, 7, C]
     x = image if image.dtype == torch.float16 else image.half()
     x = x.contiguous(memory_format=torch.channels_last)
     b, c, h, w = x.shape
     with torch.autocast("cuda", enabled=False):
-        y = F.layer_norm(block.dwconv(x).permute(0, 2, 3, 1), (c,), ln_w, ln_b, block.norm.eps)
+        if w_rsc is None:
+            y = F.layer_norm(block.dwconv(x).permute(0, 2, 3, 1), (c,), ln_w, ln_b, block.norm.eps)
+        else:
+            bias = cast("torch.Tensor", block.dwconv.bias)  # checked in Kernels
+            y = dw_conv.dw7_layer_norm(x, w_rsc, bias, ln_w, ln_b, block.norm.eps)
         hid = f.gemm(y.reshape(-1, c), block.pwconv1.weight, block.pwconv1.bias, act=f.gelu)
         res = x.permute(0, 2, 3, 1).reshape(-1, c)
         out = f.gemm(hid, block.pwconv2.weight, block.pwconv2.bias, scale=gamma, res=res)
@@ -232,12 +237,17 @@ class Kernels(Portable):
         _FUSED[:] = [dpt_fused.load(ctx.device)]
         if "fastbb" in libs:  # the fp16 ViT: flash attention, fp16-accumulate and fused-epilogue GEMMs
             use_fast_vit(self.net.dav2.pretrained, fused=_FUSED[0])
+        if "dw_conv" in libs:  # 7 x 7 depthwise conv + LayerNorm in one launch (results/kgap_trt/flowseek_dwln)
+            dw_conv.load(ctx.device)
         for block in self.net.update_block.refine:
             if block.pwconv1.in_features % 8 == 0 and block.pwconv1.out_features % 8 == 0:
+                dw = block.dwconv.weight.detach()
+                fits = "dw_conv" in libs and dw.shape == (768, 1, 7, 7) and block.dwconv.bias is not None
                 block._fused = (  # noqa: SLF001
                     block.norm.weight.detach().half(),
                     block.norm.bias.detach().half(),
                     block.gamma.detach().float().contiguous(),
+                    dw[:, 0].permute(1, 2, 0).half().contiguous() if fits else None,
                 )
                 override(block, _refine_fused)
         override(self.net.update_block, _update_half)

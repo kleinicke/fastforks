@@ -105,3 +105,110 @@ DW_RS(5, 1)
 DW_RS(5, 2)
 DW_RS(7, 1)
 DW_RS(7, 2)
+
+// ConvNeXt block front: 7 x 7 depthwise conv (stride 1, zero padding 3) of C channels + bias, rounded to fp16 (the
+// conv's bits: the dw_k7_s1 tap order from the bias), then LayerNorm over the C channels in fp32 (two-pass; weight g,
+// bias be, eps) -> packed fp16 y [N, H, W, C]. x [N, H, W, *] with pixel stride ldx, w [7, 7, C], b / g / be [C], all
+// fp16. Block (C / 8, LN_ROWS), grid (segments / LN_ROWS, N): one thread = 8 channels of LN_TX consecutive pixels of
+// one row, so each input vector is loaded once per tap row (the schedule of raft_flow's dwconv7_ln_384).
+template <int C, int LN_TX, int LN_ROWS>
+__device__ __forceinline__ void dw7_ln(const __half* __restrict__ x, int ldx, const __half* __restrict__ w,
+                                       const __half* __restrict__ b, const __half* __restrict__ g,
+                                       const __half* __restrict__ be, float eps, __half* __restrict__ y, int H, int W) {
+    constexpr int CV = C / 8;
+    __shared__ float red[LN_ROWS][LN_TX][CV];
+    __shared__ float stat[LN_ROWS][LN_TX];
+    const int cv = threadIdx.x, ty = threadIdx.y, c0 = cv * 8;
+    const int spr = (W + LN_TX - 1) / LN_TX;
+    const long long seg = (long long)blockIdx.x * LN_ROWS + ty;
+    const bool live = seg < (long long)H * spr;
+    const int row = live ? (int)(seg / spr) : 0, x0 = live ? (int)(seg % spr) * LN_TX : 0;
+    x += (long long)blockIdx.y * H * W * ldx;
+    y += (long long)blockIdx.y * H * W * C;
+    float acc[LN_TX][8];
+    {
+        float bb[8];
+        to_float<8>(__ldg(reinterpret_cast<const uint4*>(b + c0)), bb);
+#pragma unroll
+        for (int o = 0; o < LN_TX; ++o)
+#pragma unroll
+            for (int k = 0; k < 8; ++k) acc[o][k] = bb[k];
+    }
+    if (live) {
+#pragma unroll 1
+        for (int ky = 0; ky < 7; ++ky) {
+            const int iy = row + ky - 3;
+            if (iy < 0 || iy >= H) continue;
+            uint4 wh[7];  // fp16, widened at use: 80 registers, 2 blocks per SM (fp32 weights: 152, 1 block)
+#pragma unroll
+            for (int kx = 0; kx < 7; ++kx) wh[kx] = __ldg(reinterpret_cast<const uint4*>(w + (ky * 7 + kx) * C + c0));
+#pragma unroll
+            for (int ix = 0; ix < LN_TX + 6; ++ix) {
+                const int gx = x0 + ix - 3;
+                if (gx < 0 || gx >= W) continue;
+                float f[8];
+                to_float<8>(__ldg(reinterpret_cast<const uint4*>(x + ((long long)iy * W + gx) * ldx + c0)), f);
+#pragma unroll
+                for (int kx = 0; kx < 7; ++kx) {
+                    const int o = ix - kx;
+                    if (o < 0 || o >= LN_TX) continue;
+                    float wr[8];
+                    to_float<8>(wh[kx], wr);
+#pragma unroll
+                    for (int k = 0; k < 8; ++k) acc[o][k] = __fmaf_rn(f[k], wr[k], acc[o][k]);
+                }
+            }
+        }
+    }
+#pragma unroll
+    for (int o = 0; o < LN_TX; ++o) {
+        float s = 0.f;
+#pragma unroll
+        for (int k = 0; k < 8; ++k) {
+            acc[o][k] = __half2float(__float2half(acc[o][k]));
+            s += acc[o][k];
+        }
+        red[ty][o][cv] = s;
+    }
+    __syncthreads();
+    if (cv < LN_TX) {
+        float s = 0.f;
+        for (int i = 0; i < CV; ++i) s += red[ty][cv][i];
+        stat[ty][cv] = s / (float)C;
+    }
+    __syncthreads();
+    float mean[LN_TX];
+#pragma unroll
+    for (int o = 0; o < LN_TX; ++o) {
+        mean[o] = stat[ty][o];
+        float s = 0.f;
+#pragma unroll
+        for (int k = 0; k < 8; ++k) s += (acc[o][k] - mean[o]) * (acc[o][k] - mean[o]);
+        red[ty][o][cv] = s;
+    }
+    __syncthreads();
+    if (cv < LN_TX) {
+        float s = 0.f;
+        for (int i = 0; i < CV; ++i) s += red[ty][cv][i];
+        stat[ty][cv] = rsqrtf(s / (float)C + eps);
+    }
+    __syncthreads();
+    if (!live) return;
+    float gg[8], bb[8];
+    to_float<8>(__ldg(reinterpret_cast<const uint4*>(g + c0)), gg);
+    to_float<8>(__ldg(reinterpret_cast<const uint4*>(be + c0)), bb);
+#pragma unroll
+    for (int o = 0; o < LN_TX; ++o) {
+        if (x0 + o >= W) break;
+        const float r = stat[ty][o];
+        __align__(16) __half v[8];
+#pragma unroll
+        for (int k = 0; k < 8; ++k) v[k] = __float2half((acc[o][k] - mean[o]) * r * gg[k] + bb[k]);
+        *reinterpret_cast<uint4*>(y + ((long long)row * W + x0 + o) * C + c0) = *reinterpret_cast<const uint4*>(v);
+    }
+}
+extern "C" __global__ void __launch_bounds__(768 / 8 * 4, 2) dw7_ln_c768(
+    const __half* x, int ldx, const __half* w, const __half* b, const __half* g, const __half* be, float eps, __half* y,
+    int H, int W) {
+    dw7_ln<768, 4, 4>(x, ldx, w, b, g, be, eps, y, H, W);  // LN_TX 4, LN_ROWS 4: _LN_TX / _LN_ROWS in __init__.py
+}

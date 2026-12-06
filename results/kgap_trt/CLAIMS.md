@@ -169,3 +169,4 @@ DONE opus-kgap2 flowseek-t DAv2 ViT-S SDPA (both modes) + FastViT gated on fastb
 CLAIM opus-kgap2 flowseek-t kernels: fp16 motion features (no fp32 768-channel cat + cast per refine block); then dwconv7_ln for 768 channels 2026-12-06
 DONE opus-kgap2 flowseek-t kernels: fp16 refine-block input buffer (LOG 199) 2026-12-06
 CLAIM opus-kgap2 flowseek-t kernels: dwconv7 + LayerNorm for 768 channels (raft_flow dwconv7_ln_768, gated) 2026-12-06
+DONE opus-kgap2 flowseek-t kernels: dwconv7 + LayerNorm for 768 channels, landed in dw_conv (dw7_ln_c768, gated), not raft_flow (LOG 200) 2026-12-07

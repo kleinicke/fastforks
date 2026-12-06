@@ -4,6 +4,7 @@ fvm_conv's `dwconv_tw` loops the taps at run time and is latency bound on small 
 and 20 x 20: ~9.5 us each). Here every R x S tap is unrolled (R = S in 3, 5, 7; stride 1 or 2), so the loads of all
 taps are in flight together, and a thread covers 2, 4 or 8 channels (more threads on small maps). `out` writes into a
 channel slice of a wider channels-last tensor; `shift` adds a scalar after the activation as a separate fp16 add would.
+`dw7_layer_norm`: ConvNeXt's 7 x 7 depthwise conv + LayerNorm in one launch (768 channels).
 """
 
 from __future__ import annotations
@@ -15,9 +16,10 @@ import torch
 from fastforks._core.kernels import cubin_library
 
 _KS, _STRIDES, _VECS, _TWS = (3, 5, 7), (1, 2), (2, 4, 8), (1, 2)
+_LN_TX, _LN_ROWS = 4, 4  # fixed: LN_TX / LN_ROWS in dw_conv.cu
 SIGNATURES = {
     f"dw_k{k}_s{s}_v{v}_t{t}": "ppppiiiiiiiiiiifi" for k in _KS for s in _STRIDES for v in _VECS for t in _TWS
-}
+} | {"dw7_ln_c768": "pippppfpii"}
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 
 
@@ -115,3 +117,44 @@ def dwconv(  # noqa: PLR0913, PLR0917 - a convolution's arguments
             int(shift is not None),
         )
     return out
+
+
+def dw7_layer_norm(  # noqa: PLR0913, PLR0917 - the conv's and the norm's parameters
+    x: torch.Tensor,
+    weight: torch.Tensor,
+    bias: torch.Tensor,
+    ln_weight: torch.Tensor,
+    ln_bias: torch.Tensor,
+    eps: float,
+) -> torch.Tensor:
+    """`layer_norm(conv(x))` over channels for a 7 x 7 depthwise conv (stride 1, padding 3) of 768 channels.
+
+    One launch: the conv (the bits of `dwconv`), rounded to fp16, then the LayerNorm in fp32. `x`: channels-last fp16
+    `[N, 768, H, W]` (a channel slice of a wider tensor is fine); `weight` `[7, 7, 768]`, the rest `[768]`, fp16.
+    Returns packed fp16 `[N, H, W, 768]`.
+    """
+    n, c, h, w = x.shape
+    ld = _pixel_ld(x)
+    params = (bias, ln_weight, ln_bias)
+    if not (
+        c == 768  # noqa: PLR2004 - the one instance
+        and x.is_cuda
+        and x.dtype == torch.float16
+        and ld > 0
+        and ld % 8 == 0
+        and x.data_ptr() % 16 == 0
+        and weight.shape == (7, 7, c)
+        and all(t.dtype == torch.float16 and t.is_contiguous() for t in (weight, *params))
+        and all(t.shape == (c,) for t in params)
+        and n <= 65535  # noqa: PLR2004 - grid y
+    ):
+        msg = "dw7_layer_norm: channels-last fp16 x [N, 768, H, W] (16-byte pixels), fp16 weight [7, 7, 768]"
+        raise ValueError(msg)
+    y = torch.empty((n, h, w, c), dtype=x.dtype, device=x.device)
+    segs = h * -(-w // _LN_TX)
+    if n and segs:
+        load(x.device).launch(
+            "dw7_ln_c768", (-(-segs // _LN_ROWS), n, 1), (c // 8, _LN_ROWS, 1), x, ld, weight, bias, ln_weight, ln_bias,
+            float(eps), y, h, w,
+        )  # fmt: skip
+    return y

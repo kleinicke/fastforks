@@ -29,5 +29,16 @@ def pytest_collection_modifyitems(items):
             return err
 
         mod.gpu_parity = parity
+        if hasattr(mod, "gpu_errors"):  # the rows the assertions check, printed before them
+            real_e = mod.gpu_errors
+
+            def errors(ref, mode, *a, real_e=real_e, **kw):
+                q = real_e(ref, mode, *a, **kw)
+                for k, (mean, p99, bm, bp) in q["rows"].items():
+                    print(f"\nERRORS {ref} {mode} seg={os.environ.get('SEGON', '0')} {k} mean {mean:.5g} p99 {p99:.5g} "
+                          f"(bound {bm} {bp})", flush=True)
+                return q
+
+            mod.gpu_errors = errors
         if os.environ.get("SEGON"):
             mod._declared_launches = lambda *a: None
