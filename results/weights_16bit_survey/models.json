@@ -1,0 +1,1701 @@
+[
+{
+"family": "calibration",
+"model": "anycalib",
+"risk": [
+"The fixed 480 x 640 FP16 TensorRT plan matched portable vertical field of view within 0.553 degrees across 2,000 resized LaMAR images. AUC@5 was 13.05% with TensorRT and 13.02% portable under that fixed-size protocol."
+],
+"runtime": "float16",
+"n": 1
+},
+{
+"family": "calibration",
+"model": "geocalib",
+"risk": [
+"The standalone FP32 TensorRT benchmark accelerates the 416 x 320 field predictor and uses the usual PyTorch camera optimizer. On 97 portrait LaMAR images the largest angle difference was 0.000048 degrees."
+],
+"runtime": "float16",
+"n": 1
+},
+{
+"family": "classification",
+"model": "alexnet",
+"risk": [],
+"runtime": "float16",
+"n": 1
+},
+{
+"family": "classification",
+"model": "coatnet",
+"risk": [],
+"runtime": "float16",
+"n": 10
+},
+{
+"family": "classification",
+"model": "convnext",
+"risk": [],
+"runtime": "float16",
+"n": 12
+},
+{
+"family": "classification",
+"model": "convnextv2",
+"risk": [],
+"runtime": "float16",
+"n": 1
+},
+{
+"family": "classification",
+"model": "davit",
+"risk": [],
+"runtime": "float16",
+"n": 3
+},
+{
+"family": "classification",
+"model": "deit",
+"risk": [],
+"runtime": "float16",
+"n": 1
+},
+{
+"family": "classification",
+"model": "densenet",
+"risk": [],
+"runtime": "float16",
+"n": 1
+},
+{
+"family": "classification",
+"model": "dinov2_linear_cls",
+"risk": [],
+"runtime": "float16",
+"n": 2
+},
+{
+"family": "classification",
+"model": "document_figure",
+"risk": [],
+"runtime": "float16",
+"n": 1
+},
+{
+"family": "classification",
+"model": "efficientformer",
+"risk": [],
+"runtime": "float16",
+"n": 3
+},
+{
+"family": "classification",
+"model": "efficientformerv2",
+"risk": [],
+"runtime": "float16",
+"n": 4
+},
+{
+"family": "classification",
+"model": "efficientnet",
+"risk": [],
+"runtime": "float16",
+"n": 2
+},
+{
+"family": "classification",
+"model": "efficientnetv2",
+"risk": [],
+"runtime": "float16",
+"n": 1
+},
+{
+"family": "classification",
+"model": "efficientvit",
+"risk": [
+"Portable float16 at batch 1 is launch-bound: timm's linear attention casts q, k, v to float32 and back in every LiteMLA block (needed for a stable division), so 224x224 runs 12-13 ms against 10.7 ms for the float32 original and 14.7 ms for the fp16-autocast original; the kernels mode runs 1.1 ms."
+],
+"runtime": "float16",
+"n": 1
+},
+{
+"family": "classification",
+"model": "eva02",
+"risk": [],
+"runtime": "float16",
+"n": 1
+},
+{
+"family": "classification",
+"model": "fastvit",
+"risk": [],
+"runtime": "float16",
+"n": 3
+},
+{
+"family": "classification",
+"model": "focalnet",
+"risk": [],
+"runtime": "float16",
+"n": 6
+},
+{
+"family": "classification",
+"model": "hgnetv2",
+"risk": [],
+"runtime": "float16",
+"n": 7
+},
+{
+"family": "classification",
+"model": "inception_v3",
+"risk": [],
+"runtime": "float16",
+"n": 1
+},
+{
+"family": "classification",
+"model": "mobilenetv1",
+"risk": [],
+"runtime": "float16",
+"n": 1
+},
+{
+"family": "classification",
+"model": "mobilenetv2",
+"risk": [],
+"runtime": "float16",
+"n": 1
+},
+{
+"family": "classification",
+"model": "mobilenetv3",
+"risk": [],
+"runtime": "float16",
+"n": 1
+},
+{
+"family": "classification",
+"model": "mobilenetv4",
+"risk": [],
+"runtime": "float16",
+"n": 1
+},
+{
+"family": "classification",
+"model": "nsfw_vit",
+"risk": [],
+"runtime": "float16",
+"n": 1
+},
+{
+"family": "classification",
+"model": "pplcnet",
+"risk": [],
+"runtime": "float16",
+"n": 2
+},
+{
+"family": "classification",
+"model": "regnet",
+"risk": [],
+"runtime": "float16",
+"n": 1
+},
+{
+"family": "classification",
+"model": "repvit",
+"risk": [],
+"runtime": "float16",
+"n": 10
+},
+{
+"family": "classification",
+"model": "resnet",
+"risk": [],
+"runtime": "float16",
+"n": 3
+},
+{
+"family": "classification",
+"model": "shufflenetv2",
+"risk": [
+"At 224 x 224 portable runs 5.0 ms / 39 MB (fp32 original 4.8 ms / 45 MB, fp16 original 6.5 ms / 47 MB); kernels run 0.80 ms but peak 55 MB allocated / 76 MB reserved (original 47 / 45 MB) from cuDNN workspaces of the small convolutions."
+],
+"runtime": "float16",
+"n": 1
+},
+{
+"family": "classification",
+"model": "shvit",
+"risk": [],
+"runtime": "float16",
+"n": 4
+},
+{
+"family": "classification",
+"model": "siglip",
+"risk": [],
+"runtime": "float16",
+"n": 1
+},
+{
+"family": "classification",
+"model": "squeezenet",
+"risk": [],
+"runtime": "float16",
+"n": 1
+},
+{
+"family": "classification",
+"model": "starnet",
+"risk": [],
+"runtime": "float16",
+"n": 4
+},
+{
+"family": "classification",
+"model": "swin",
+"risk": [],
+"runtime": "float16",
+"n": 1
+},
+{
+"family": "classification",
+"model": "tinyvit",
+"risk": [],
+"runtime": "float16",
+"n": 5
+},
+{
+"family": "classification",
+"model": "vgg",
+"risk": [],
+"runtime": "float16",
+"n": 1
+},
+{
+"family": "classification",
+"model": "vit",
+"risk": [],
+"runtime": "float16",
+"n": 1
+},
+{
+"family": "classification",
+"model": "wd_tagger",
+"risk": [
+"Kernels allocate as much as portable (673 vs 669 MB) but reserve 806 vs 684 MB (graph / kernel workspace blocks); both are below the float32 original (1299 / 1324 MB)."
+],
+"runtime": "float16",
+"n": 4
+},
+{
+"family": "depth",
+"model": "any2full",
+"risk": [],
+"runtime": "float16",
+"n": 3
+},
+{
+"family": "depth",
+"model": "depth_anything_3",
+"risk": [],
+"runtime": "float16",
+"n": 5
+},
+{
+"family": "depth",
+"model": "depth_anything_v2",
+"risk": [],
+"runtime": "float16",
+"n": 12
+},
+{
+"family": "depth",
+"model": "depth_pro",
+"risk": [],
+"runtime": "float16",
+"n": 1
+},
+{
+"family": "depth",
+"model": "depthfm",
+"risk": [],
+"runtime": "float16",
+"n": 2
+},
+{
+"family": "depth",
+"model": "lingbot_depth",
+"risk": [],
+"runtime": "float16",
+"n": 2
+},
+{
+"family": "depth",
+"model": "lotus",
+"risk": [],
+"runtime": "float16",
+"n": 6
+},
+{
+"family": "depth",
+"model": "marigold",
+"risk": [],
+"runtime": "float16",
+"n": 3
+},
+{
+"family": "depth",
+"model": "marigold_normals",
+"risk": [],
+"runtime": "float16",
+"n": 3
+},
+{
+"family": "depth",
+"model": "marigold_v2",
+"risk": [
+"The first-ten iBims-1 and NYUv2 comparisons use the same seeded posterior noise for both implementations. The original uses the authors' NF4 weights with BF16 autocast.",
+"On the 16 GB reference GPU with expandable allocator segments, the original BF16 stack fits the 518 x 770 speed input and runs out of memory at 994 x 1482.",
+"A traced or exported module reuses the noise of its traced shape; CPU inference is possible but slow (bf16 GEMMs of a 20 B model).",
+"Apple MLX (`device=\"mlx\"`, bf16 only): the NF4 blocks are read lazily from the weight file one at a time, 51.3 s per 994 x 1482 call at a 2.3 GB peak footprint on a 16 GB M1 Pro (MPS cannot run this model).",
+"At 480 x 640, the standalone BF16 TensorRT VAE plans took 1.16 s versus 1.18 s for paired portable inference. Estimated peak allocated device memory was 2042 versus 717 MiB. The streamed NF4 transformer ran in PyTorch for both measurements."
+],
+"runtime": "bfloat16",
+"n": 1
+},
+{
+"family": "depth",
+"model": "metric3d",
+"risk": [],
+"runtime": "float16",
+"n": 1
+},
+{
+"family": "depth",
+"model": "midas",
+"risk": [],
+"runtime": "float16",
+"n": 1
+},
+{
+"family": "depth",
+"model": "moge",
+"risk": [
+"MoGe-3 compiles the dense network and leaves sparse voxel refinement eager. Its 100-image iBims-1 comparison used the default CUDA float16 mode.",
+"In paired portable FP16 runs at 994 x 1482, reusing the resize buffer reduced peak allocation by 421 MiB on each MoGe-2 checkpoint and by 121 MiB on MoGe-3 with normals enabled. The checked outputs were bitwise identical."
+],
+"runtime": "float16",
+"n": 4
+},
+{
+"family": "depth",
+"model": "omni_dc",
+"risk": [],
+"runtime": "float16",
+"n": 1
+},
+{
+"family": "depth",
+"model": "pointdit",
+"risk": [],
+"runtime": "float16",
+"n": 4
+},
+{
+"family": "depth",
+"model": "prompt_depth_anything",
+"risk": [],
+"runtime": "float16",
+"n": 2
+},
+{
+"family": "depth",
+"model": "sapiens2_normal",
+"risk": [
+"fp16 CUDA kernels (shared with Sapiens2 segmentation). Apple MLX: a hand-written network (shared Sapiens2 backbone, channels-last head); the resize, padding and normalisation stay on torch."
+],
+"runtime": "float16",
+"n": 2
+},
+{
+"family": "depth",
+"model": "stablenormal",
+"risk": [
+"Portable FP16 with long_side=1280 on a 994 \u00d7 1482 image uses 4,440 MiB allocated and 4,900 MiB reserved, compared with 4,705/5,440 MiB before. Warm time was 882 vs 862 ms. Normals matched bitwise on two synthetic inputs and three labeled iBims images."
+],
+"runtime": "float16",
+"n": 4
+},
+{
+"family": "depth",
+"model": "unidepth_v2",
+"risk": [],
+"runtime": "float16",
+"n": 1
+},
+{
+"family": "depth",
+"model": "unik3d",
+"risk": [],
+"runtime": "float16",
+"n": 1
+},
+{
+"family": "depth",
+"model": "video_depth_anything",
+"risk": [
+"The whole video's depth is kept on the device as float32 (L x H x W); split very long videos.",
+"Video Depth Anything Small at 40 frames of 480 \u00d7 640 in FP16 uses 1,231 MiB portable and 1,297 MiB kernels on an RTX 5060 Ti, with warm medians of 458.1 and 375.8 ms. Depth matches bitwise on this clip and three labeled TUM clips within each mode."
+],
+"runtime": "float16",
+"n": 2
+},
+{
+"family": "depth",
+"model": "zipdepth",
+"risk": [],
+"runtime": "float16",
+"n": 2
+},
+{
+"family": "depth",
+"model": "zoedepth",
+"risk": [],
+"runtime": "float16",
+"n": 1
+},
+{
+"family": "detection",
+"model": "cellpose_sam",
+"risk": [
+"On Apple MLX the tile network runs hand-written in float16 or float32; the tiling, flow following and masks run in PyTorch on the CPU."
+],
+"runtime": "float16",
+"n": 1
+},
+{
+"family": "detection",
+"model": "detr",
+"risk": [],
+"runtime": "float16",
+"n": 2
+},
+{
+"family": "detection",
+"model": "dfine",
+"risk": [],
+"runtime": "float16",
+"n": 14
+},
+{
+"family": "detection",
+"model": "grounding_dino",
+"risk": [],
+"runtime": "float16",
+"n": 24
+},
+{
+"family": "detection",
+"model": "lwdetr",
+"risk": [],
+"runtime": "float16",
+"n": 10
+},
+{
+"family": "detection",
+"model": "owlv2",
+"risk": [],
+"runtime": "float16",
+"n": 8
+},
+{
+"family": "detection",
+"model": "rcnn",
+"risk": [],
+"runtime": "float16",
+"n": 2
+},
+{
+"family": "detection",
+"model": "rfdetr",
+"risk": [],
+"runtime": "float16",
+"n": 10
+},
+{
+"family": "detection",
+"model": "rtdetrv2",
+"risk": [],
+"runtime": "float16",
+"n": 5
+},
+{
+"family": "detection",
+"model": "rtmdet",
+"risk": [],
+"runtime": "float16",
+"n": 7
+},
+{
+"family": "detection",
+"model": "yolox",
+"risk": [],
+"runtime": "float16",
+"n": 5
+},
+{
+"family": "edges",
+"model": "anyline",
+"risk": [],
+"runtime": "float16",
+"n": 1
+},
+{
+"family": "edges",
+"model": "hed",
+"risk": [],
+"runtime": "float16",
+"n": 1
+},
+{
+"family": "edges",
+"model": "lineart",
+"risk": [],
+"runtime": "float16",
+"n": 2
+},
+{
+"family": "edges",
+"model": "lineart_anime",
+"risk": [],
+"runtime": "float16",
+"n": 1
+},
+{
+"family": "edges",
+"model": "mlsd",
+"risk": [
+"A standalone FP32 TensorRT CNN that preserves backbone preactivation outputs matches portable FP32 on all 102 YorkUrban images. The measured path uses PyTorch preprocessing and line decoding."
+],
+"runtime": "float16",
+"n": 1
+},
+{
+"family": "edges",
+"model": "pidinet",
+"risk": [],
+"runtime": "float16",
+"n": 1
+},
+{
+"family": "edges",
+"model": "teed",
+"risk": [],
+"runtime": "float16",
+"n": 1
+},
+{
+"family": "features",
+"model": "c_radio",
+"risk": [
+"`fp32_accumulate = true` puts every GEMM on cuBLAS with fp32 accumulation (the portable precision; slower on GeForce)."
+],
+"runtime": "float16",
+"n": 6
+},
+{
+"family": "features",
+"model": "clip",
+"risk": [
+"`fp32_accumulate = true` puts every GEMM on cuBLAS with fp32 accumulation (the portable precision; slower on GeForce).",
+"fp16 error against the fp32 original is higher than for the other ViTs on L/14 DataComp (mean 2.8 % portable, 4.8 % kernels): one residual channel sits near 120, where fp16 steps are 0.06, about 10 % of the median activation. No overflow; float32 portable gives 0.3 %.",
+"DFN weights: the relative error (mean 1.3-3.9 % portable, 3.9-6.5 % kernels) is measured against a median |output| of only 0.015-0.021 (other weights: 0.5-0.6) with values up to 0.7; `fp32_accumulate = true` lowers kernels to about 1.5 %."
+],
+"runtime": "float16",
+"n": 10
+},
+{
+"family": "features",
+"model": "convnext_features",
+"risk": [],
+"runtime": "float16",
+"n": 4
+},
+{
+"family": "features",
+"model": "dinov2",
+"risk": [],
+"runtime": "float16",
+"n": 8
+},
+{
+"family": "features",
+"model": "dinov3",
+"risk": [],
+"runtime": "float16",
+"n": 4
+},
+{
+"family": "features",
+"model": "dinov3_convnext",
+"risk": [],
+"runtime": "float16",
+"n": 4
+},
+{
+"family": "features",
+"model": "perception_encoder",
+"risk": [
+"`fp32_accumulate = true` puts every GEMM on cuBLAS with fp32 accumulation (the portable precision; slower on GeForce)."
+],
+"runtime": "float16",
+"n": 10
+},
+{
+"family": "features",
+"model": "siglip2",
+"risk": [
+"`fp32_accumulate = true` puts every GEMM on cuBLAS with fp32 accumulation (the portable precision; slower on GeForce)."
+],
+"runtime": "float16",
+"n": 10
+},
+{
+"family": "features",
+"model": "tipsv2",
+"risk": [],
+"runtime": "float16",
+"n": 2
+},
+{
+"family": "features",
+"model": "vjepa2",
+"risk": [
+"Apple MLX (`device=\"mlx\"`) is hand-written, float32 or fp16, with no custom kernels; `mode=\"kernels\"` is CUDA fp16 only (head dim 64) and has no exportable `module()`."
+],
+"runtime": "float16",
+"n": 2
+},
+{
+"family": "flow",
+"model": "flowformer",
+"risk": [
+"Default CUDA inference uses the validated float32 precision. The optional float16 portable path requires separate accuracy validation.",
+"Full-frame cost memory grows quadratically with input area. The measured Small Chairs checkpoint uses less than 9 GiB of reserved CUDA memory at 1080p float32 in both native modes on the RTX 5060 Ti."
+],
+"runtime": "float32",
+"n": 3
+},
+{
+"family": "flow",
+"model": "flowseek",
+"risk": [],
+"runtime": "float16",
+"n": 3
+},
+{
+"family": "flow",
+"model": "gmflow",
+"risk": [],
+"runtime": "float16",
+"n": 9
+},
+{
+"family": "flow",
+"model": "megaflow",
+"risk": [],
+"runtime": "float16",
+"n": 1
+},
+{
+"family": "flow",
+"model": "memflow",
+"risk": [
+"At 384 x 1248, the first MemFlow-KITTI FP16 TensorRT plan gave 4.672 px EPE versus 0.413 px portable on ten pairs. A separate plan with export-only gather sampling matched portable across all 200 KITTI pairs.",
+"The standard checkpoint's standalone 384 x 1248 FP16 TensorRT plan showed a maximum mean absolute flow difference of 2.58 px on an individual KITTI pair and a maximum per-pair EPE change of 3.45 px across 200 pairs."
+],
+"runtime": "float16",
+"n": 3
+},
+{
+"family": "flow",
+"model": "memfof",
+"risk": [
+"At fixed 384 x 1248, the TensorRT ResNet encoders took about 1.33 s versus 1.53 s for paired portable FP32 on the KITTI and Sintel checkpoints. The rest of the flow pipeline ran in PyTorch. The first ten KITTI pairs had at most 0.00002 px of endpoint-error change for either checkpoint."
+],
+"runtime": "float16",
+"n": 4
+},
+{
+"family": "flow",
+"model": "neuflow_v2",
+"risk": [
+"Portable at 375 x 1242 runs 15.1 ms vs 12.2 ms for the authors' fp16 lookup (24 % slower, launch-bound; at 1080 x 1920 it is faster, 71.4 vs 75.8 ms): lookup, matching and upsampling stay float32 on purpose (lower KITTI EPE); fp16 lookup or channels_last did not help."
+],
+"runtime": "float16",
+"n": 3
+},
+{
+"family": "flow",
+"model": "raft",
+"risk": [],
+"runtime": "float16",
+"n": 4
+},
+{
+"family": "flow",
+"model": "recover",
+"risk": [],
+"runtime": "float16",
+"n": 3
+},
+{
+"family": "flow",
+"model": "sea_raft",
+"risk": [],
+"runtime": "float16",
+"n": 7
+},
+{
+"family": "flow",
+"model": "waft",
+"risk": [],
+"runtime": "float16",
+"n": 3
+},
+{
+"family": "interpolation",
+"model": "ema_vfi",
+"risk": [],
+"runtime": "float16",
+"n": 4
+},
+{
+"family": "interpolation",
+"model": "film",
+"risk": [],
+"runtime": "float16",
+"n": 1
+},
+{
+"family": "interpolation",
+"model": "gimm_vfi",
+"risk": [
+"At 480 x 854 the standalone GIMM-VFI-R FP32 TensorRT engine returned different frames from portable FP32. Mean normalized absolute pixel error was 0.07687. The same ONNX file run in ONNX Runtime measured 0.000029.",
+"At 480 x 854 the FP32 GIMM-VFI-R-P TensorRT encoders took 1190 ms versus 1231 ms for paired portable FP32. Estimated peak allocated memory was 3592 MiB versus 3282 MiB. The speed table also includes the faster FP16 modes.",
+"The GIMM-VFI-R feature encoder alone passed the 16-triplet check. End-to-end FP32 latency was 1210 ms versus 1230 ms for paired portable FP32, with a PSNR change of at most 0.0395 dB on the checked triplets."
+],
+"runtime": "float16",
+"n": 2
+},
+{
+"family": "interpolation",
+"model": "rife",
+"risk": [],
+"runtime": "float16",
+"n": 3
+},
+{
+"family": "matching",
+"model": "dedode",
+"risk": [
+"Images are resized to a `size` x `size` square (default 784, as upstream) whatever their aspect ratio; the dual softmax holds a `max_keypoints`^2 matrix (10000 keypoints: 400 MB per float32 copy)."
+],
+"runtime": "float16",
+"n": 5
+},
+{
+"family": "matching",
+"model": "flexglue",
+"risk": [],
+"runtime": "float16",
+"n": 2
+},
+{
+"family": "matching",
+"model": "lightglue",
+"risk": [
+"ALIKED-LightGlue has a fixed 768 x 1024 standalone FP32 TensorRT encoder measurement with TF32 disabled. Keypoint selection and LightGlue run in PyTorch. On 300 MegaDepth pairs, AUC@5 was 51.32 versus 49.75 portable FP32, with a worst paired pose error increase of 21.25 degrees."
+],
+"runtime": "float32",
+"n": 4
+},
+{
+"family": "matching",
+"model": "loftr",
+"risk": [
+"LoFTR Indoor FP32 ONNX Runtime matched all features within 0.00014 px on seven ScanNet pairs at 768 x 1024. Whole-graph TensorRT trials lost 5.27 AUC@20 points in FP16 and 2.58 AUC@10 points in FP32 on a separate 50-pair check.",
+"The standalone ResNetFPN TensorRT plans took about 199 ms versus 273 ms for paired portable FP32 at 768 x 1024. The matching stages stayed in PyTorch. Each variant passed a 12-pair check that included its six worst whole-graph cases."
+],
+"runtime": "float16",
+"n": 2
+},
+{
+"family": "matching",
+"model": "loma",
+"risk": [
+"The standalone B and L BF16 TensorRT engines at 768 x 1024 were compared on ten shifted photos. Minimum match precision within 2 px was 96.62% for B and 95.46% for L.",
+"For LoMa-B at 768 x 1024 BF16, export ONNX and build TensorRT in a fresh process. On the first 50 calibrated MegaDepth pairs, AUC@5 was 64.16 portable, 62.97 with the separately built plan, and 54.30 with the bundled TensorRT export."
+],
+"runtime": "bfloat16",
+"n": 6
+},
+{
+"family": "matching",
+"model": "romav1",
+"risk": [
+"The fixed FP32 DINOv2 TensorRT stage raised AUC@5 from 61.60 to 64.93 on 300 MegaDepth pairs. On one pair the pose error went from 13.67 degrees to the 90-degree failure value, even with TF32 disabled.",
+"A separate FP32 TensorRT stage for the fine VGG encoder also introduced a pose failure on a MegaDepth pair solved by portable, with TF32 disabled.",
+"Restricting the FP32 engine to the fine VGG stride-8 convolutions introduced zero new pose failures on 300 MegaDepth pairs. AUC@5/10/20 changed from 63.97/77.89/87.40 to 64.00/77.92/87.29, and one pair's pose error rose from 2.58 to 22.71 degrees."
+],
+"runtime": "float16",
+"n": 2
+},
+{
+"family": "matching",
+"model": "romav2",
+"risk": [
+"On Apple MPS, use float32. On the RoMa reference pair, FP16 autocast in the upstream mixed-precision regions produced non-finite warp and certainty. BF16 there exceeded the warp-error tolerance on the M1 Pro."
+],
+"runtime": "bfloat16",
+"n": 1
+},
+{
+"family": "matching",
+"model": "xfeat",
+"risk": [
+"On CUDA, kernels uses IEEE FP32 convolutions (wide 3 x 3 ones as im2col + FP32 GEMM). Portable follows PyTorch's cuDNN precision setting. On 32 checked MegaDepth pairs, kernels kept 99.999 % of the keypoints and 99.7-100 % of the matches of portable at IEEE FP32."
+],
+"runtime": "float32",
+"n": 3
+},
+{
+"family": "matting",
+"model": "ben2",
+"risk": [],
+"runtime": "float16",
+"n": 1
+},
+{
+"family": "matting",
+"model": "birefnet",
+"risk": [],
+"runtime": "float16",
+"n": 3
+},
+{
+"family": "matting",
+"model": "inspyrenet",
+"risk": [],
+"runtime": "float16",
+"n": 2
+},
+{
+"family": "matting",
+"model": "isnet",
+"risk": [],
+"runtime": "float16",
+"n": 2
+},
+{
+"family": "matting",
+"model": "matanyone",
+"risk": [],
+"runtime": "float16",
+"n": 1
+},
+{
+"family": "matting",
+"model": "u2net",
+"risk": [],
+"runtime": "float16",
+"n": 3
+},
+{
+"family": "matting",
+"model": "vitmatte",
+"risk": [],
+"runtime": "float16",
+"n": 2
+},
+{
+"family": "multiview",
+"model": "anysplat",
+"risk": [],
+"runtime": "float16",
+"n": 1
+},
+{
+"family": "multiview",
+"model": "depthsplat",
+"risk": [],
+"runtime": "float16",
+"n": 1
+},
+{
+"family": "multiview",
+"model": "lingbot_map",
+"risk": [
+"With streamed weights, the portable FP32 benchmark on 24 synthetic 320 x 448 input views takes 10.61 s and peaks at 9,128 MiB allocated and 9,572 MiB reserved on the RTX 5060 Ti."
+],
+"runtime": "float16",
+"n": 1
+},
+{
+"family": "multiview",
+"model": "mapanything",
+"risk": [],
+"runtime": "float16",
+"n": 1
+},
+{
+"family": "multiview",
+"model": "mvsanywhere",
+"risk": [
+"At eight views and 448 x 672, FP16 TensorRT took 75.91 ms on a calibrated DTU input versus 94.10 ms portable. Across five scans, mean depth MAE was 7.68 mm TensorRT and 7.69 mm portable. The FP32 engine remains available through a separate ONNX export and build."
+],
+"runtime": "float16",
+"n": 1
+},
+{
+"family": "multiview",
+"model": "mvsplat",
+"risk": [],
+"runtime": "float16",
+"n": 1
+},
+{
+"family": "multiview",
+"model": "patchmatchnet",
+"risk": [],
+"runtime": "float16",
+"n": 1
+},
+{
+"family": "multiview",
+"model": "pi3",
+"risk": [
+"With CUDA float16, stream=True keeps the 36 frame and global attention blocks in pinned host RAM. The image encoder, prediction heads and activations stay on the GPU. Export requires stream=False.",
+"The standalone FP16 TensorRT encoder for eight 512 x 640 views took 735 ms end to end with eager decoding. On five DTU scans, relative L2 change was at most 0.49% for world points and 0.038% for the camera matrices."
+],
+"runtime": "float16",
+"n": 1
+},
+{
+"family": "multiview",
+"model": "resplat",
+"risk": [
+"Portable runs upstream's two CUDA extensions (kNN, gsplat rasteriser) as PyTorch ops: 2.8x (base) / 3.5x (small) slower than the bf16 original at 480x640. Slow: kNN topk ~28 %, compositing cumprod/pow ~30 % of GPU time. Kernels: 2.0x / 1.4x faster.",
+"Apple MLX: hand-written network (UniMatch, DINOv2, cost volume, depth and Gaussian heads) and refinement with Metal kernels, no torch graph. 8 views on an M1 Pro: base 256x256 fp16 11.2 s / 5.3 GB, fp32 19.3 s / 9.5 GB; small 256x448 fp16 1.7 s / 1.5 GB, fp32 2.2 s / 2.5 GB."
+],
+"runtime": "float16",
+"n": 2
+},
+{
+"family": "multiview",
+"model": "triposr",
+"risk": [],
+"runtime": "float16",
+"n": 1
+},
+{
+"family": "multiview",
+"model": "vggt",
+"risk": [],
+"runtime": "float16",
+"n": 1
+},
+{
+"family": "multiview",
+"model": "vggt_omega",
+"risk": [],
+"runtime": "float16",
+"n": 1
+},
+{
+"family": "ocr",
+"model": "parseq",
+"risk": [],
+"runtime": "float16",
+"n": 2
+},
+{
+"family": "ocr",
+"model": "ppocrv5",
+"risk": [],
+"runtime": "float16",
+"n": 10
+},
+{
+"family": "ocr",
+"model": "ppocrv6",
+"risk": [],
+"runtime": "float16",
+"n": 15
+},
+{
+"family": "pose",
+"model": "gemx",
+"risk": [
+"Compared with NVIDIA's code on a Mac (two crops of one image): the backbone and head within 2e-5 in float32 and within 1.5e-3 in float16; the SOMA joints and vertices within 4e-6 m of py-soma-x."
+],
+"runtime": "float32",
+"n": 5
+},
+{
+"family": "pose",
+"model": "hrnet",
+"risk": [],
+"runtime": "float16",
+"n": 4
+},
+{
+"family": "pose",
+"model": "mediapipe_face",
+"risk": [],
+"runtime": "float16",
+"n": 1
+},
+{
+"family": "pose",
+"model": "mediapipe_hand",
+"risk": [],
+"runtime": "float16",
+"n": 1
+},
+{
+"family": "pose",
+"model": "nlf",
+"risk": [
+"Compared with upstream's code on a Mac (one crop of one image, network in float32).",
+"On CUDA, float16 deviates from float32 by at most 0.33 px (2D) and 0.8 mm (3D) on the golden input; the card default stays float32."
+],
+"runtime": "float32",
+"n": 4
+},
+{
+"family": "pose",
+"model": "retinaface",
+"risk": [],
+"runtime": "float16",
+"n": 2
+},
+{
+"family": "pose",
+"model": "rfdetr_keypoint",
+"risk": [
+"Float16 and float32 may retain different people near the score threshold; raw query ordering can differ across export engines."
+],
+"runtime": "float16",
+"n": 1
+},
+{
+"family": "pose",
+"model": "rtmo",
+"risk": [
+"Float16 and float32 can retain different people near the score threshold."
+],
+"runtime": "float16",
+"n": 4
+},
+{
+"family": "pose",
+"model": "rtmpose",
+"risk": [],
+"runtime": "float16",
+"n": 28
+},
+{
+"family": "pose",
+"model": "sam3dbody",
+"risk": [
+"Compared with Meta's code on a Mac (float32, one person with the hands in view): keypoints within 0.02 px on MPS and MLX; float16 mean 0.06 px, max 0.3 px.",
+"Hands outside the image are unstable in the network itself: moving the person box by half a pixel moves their keypoints by tens of pixels, and float16 differs from float32 by as much.",
+"CUDA, RTX 5060 Ti, float16 `kernels` against portable float32 on one person: keypoints mean 0.11 px, max 0.5 px; vertices mean 0.00014, max 0.0012; body pose mean 0.0003."
+],
+"runtime": "float32",
+"n": 2
+},
+{
+"family": "pose",
+"model": "sapiens2_pose",
+"risk": [
+"Large crops (1024 x 768) and 308 heatmaps per person: about 1 GB of activations per batch of 8 people in fp16.",
+"fp16 CUDA kernels (shared with Sapiens2 segmentation). Apple MLX: a hand-written network (shared Sapiens2 backbone, channels-last head); the crop gathers and the heatmap blur on the GPU too."
+],
+"runtime": "float16",
+"n": 2
+},
+{
+"family": "pose",
+"model": "vitpose",
+"risk": [],
+"runtime": "float16",
+"n": 6
+},
+{
+"family": "pose",
+"model": "yunet",
+"risk": [],
+"runtime": "float16",
+"n": 2
+},
+{
+"family": "promptable_segmentation",
+"model": "clipseg",
+"risk": [],
+"runtime": "float16",
+"n": 4
+},
+{
+"family": "promptable_segmentation",
+"model": "edgetam",
+"risk": [],
+"runtime": "float16",
+"n": 1
+},
+{
+"family": "promptable_segmentation",
+"model": "efficientvit_sam",
+"risk": [],
+"runtime": "float16",
+"n": 5
+},
+{
+"family": "promptable_segmentation",
+"model": "insid3",
+"risk": [],
+"runtime": "float16",
+"n": 1
+},
+{
+"family": "promptable_segmentation",
+"model": "mobile_sam",
+"risk": [],
+"runtime": "float16",
+"n": 1
+},
+{
+"family": "promptable_segmentation",
+"model": "sam",
+"risk": [],
+"runtime": "float16",
+"n": 3
+},
+{
+"family": "promptable_segmentation",
+"model": "sam2",
+"risk": [],
+"runtime": "float16",
+"n": 4
+},
+{
+"family": "promptable_segmentation",
+"model": "sam3",
+"risk": [],
+"runtime": "float16",
+"n": 3
+},
+{
+"family": "promptable_segmentation",
+"model": "sam_hq",
+"risk": [],
+"runtime": "float16",
+"n": 3
+},
+{
+"family": "restoration",
+"model": "codeformer",
+"risk": [],
+"runtime": "float16",
+"n": 1
+},
+{
+"family": "restoration",
+"model": "compact",
+"risk": [],
+"runtime": "float16",
+"n": 1
+},
+{
+"family": "restoration",
+"model": "dat",
+"risk": [],
+"runtime": "float16",
+"n": 3
+},
+{
+"family": "restoration",
+"model": "drct",
+"risk": [],
+"runtime": "float16",
+"n": 2
+},
+{
+"family": "restoration",
+"model": "gfpgan",
+"risk": [],
+"runtime": "float16",
+"n": 1
+},
+{
+"family": "restoration",
+"model": "hat",
+"risk": [],
+"runtime": "float16",
+"n": 3
+},
+{
+"family": "restoration",
+"model": "lama",
+"risk": [],
+"runtime": "float16",
+"n": 1
+},
+{
+"family": "restoration",
+"model": "nafnet",
+"risk": [],
+"runtime": "float16",
+"n": 2
+},
+{
+"family": "restoration",
+"model": "realesrgan",
+"risk": [],
+"runtime": "float16",
+"n": 3
+},
+{
+"family": "restoration",
+"model": "realplksr",
+"risk": [],
+"runtime": "float16",
+"n": 1
+},
+{
+"family": "restoration",
+"model": "restormer",
+"risk": [],
+"runtime": "float16",
+"n": 3
+},
+{
+"family": "restoration",
+"model": "seedvr2",
+"risk": [
+"The 7 B model's weights are 16.5 GB in bf16: it runs with the default `stream=True` (blocks in ~16.5 GB of page-locked host RAM; load fails with an error when less is free) or `quant=\"nf4\"` (~4.6 GB resident); with `stream=false` and no quant it runs out of GPU memory.",
+"MLX: `stream=True` keeps the transformer blocks that fit in a quarter of unified memory and reads the rest from the weight file per call. 7 B bf16 on a 16 GB M1 Pro: ~6.5 GB peak, ~25 s per 512 x 512 call (disk-bound).",
+"The 7 B TensorRT measurement uses fixed BF16 VAE encoder and decoder plans with the streamed transformer in PyTorch. On the same 25 DIV2K crops at 512 x 512, the largest paired RGB PSNR change was 0.0710 dB. Latency was 2.696 s versus 2.712 s for portable.",
+"`quant=\"nf4\"` changes the generated detail: 23-27 dB PSNR against the bf16 output (3 B, 4 clips; 7 B: 26-31 dB, 2 clips), about as far as another `seed` (18-24 dB), with ~3.5x smaller transformer blocks."
+],
+"runtime": "bfloat16",
+"n": 4
+},
+{
+"family": "restoration",
+"model": "span",
+"risk": [],
+"runtime": "float16",
+"n": 2
+},
+{
+"family": "restoration",
+"model": "swin2sr",
+"risk": [],
+"runtime": "float16",
+"n": 3
+},
+{
+"family": "restoration",
+"model": "swinir",
+"risk": [],
+"runtime": "float16",
+"n": 4
+},
+{
+"family": "restoration",
+"model": "uvdoc",
+"risk": [],
+"runtime": "float16",
+"n": 1
+},
+{
+"family": "retrieval",
+"model": "boq",
+"risk": [],
+"runtime": "float16",
+"n": 1
+},
+{
+"family": "retrieval",
+"model": "image_text",
+"risk": [
+"The kernels backend (CUDA, fp16) speeds up the image tower only (fused fp16-accumulate GEMMs, a CUDA graph per batch size); `encode_text` runs the portable text tower. An Apple MLX port of both towers runs with `device=\"mlx\"` (fp32, fp16)."
+],
+"runtime": "float16",
+"n": 18
+},
+{
+"family": "retrieval",
+"model": "lvface",
+"risk": [
+"The kernels backend (CUDA, fp16) accumulates the token GEMMs in fp16 and replays the network from a CUDA graph per batch size, captured on its second call; the first call of a new batch size runs eagerly (`cuda_graphs=false`: always eager, no graph pool)."
+],
+"runtime": "float16",
+"n": 4
+},
+{
+"family": "retrieval",
+"model": "megaloc",
+"risk": [],
+"runtime": "float16",
+"n": 1
+},
+{
+"family": "segmentation",
+"model": "bisenet",
+"risk": [],
+"runtime": "float16",
+"n": 1
+},
+{
+"family": "segmentation",
+"model": "dinov2_linear",
+"risk": [],
+"runtime": "float16",
+"n": 6
+},
+{
+"family": "segmentation",
+"model": "eomt",
+"risk": [],
+"runtime": "float16",
+"n": 4
+},
+{
+"family": "segmentation",
+"model": "mask2former",
+"risk": [],
+"runtime": "float16",
+"n": 2
+},
+{
+"family": "segmentation",
+"model": "mmseg",
+"risk": [],
+"runtime": "float16",
+"n": 5
+},
+{
+"family": "segmentation",
+"model": "oneformer",
+"risk": [],
+"runtime": "float16",
+"n": 2
+},
+{
+"family": "segmentation",
+"model": "sapiens",
+"risk": [
+"On a four-image 1024 \u00d7 2048 Sapiens 1B FP16 batch, releasing finished encoder tensors saves 54 MiB allocated in both CUDA modes. All checked labels and logits match bitwise, including three labeled COCO images."
+],
+"runtime": "float16",
+"n": 2
+},
+{
+"family": "segmentation",
+"model": "sapiens2",
+"risk": [
+"Portable backend, Apple MLX (hand-written network) and fp16 CUDA kernels."
+],
+"runtime": "float16",
+"n": 2
+},
+{
+"family": "segmentation",
+"model": "segformer",
+"risk": [],
+"runtime": "float16",
+"n": 8
+},
+{
+"family": "segmentation",
+"model": "segnext",
+"risk": [],
+"runtime": "float16",
+"n": 4
+},
+{
+"family": "stereo",
+"model": "aanet",
+"risk": [],
+"runtime": "float16",
+"n": 2
+},
+{
+"family": "stereo",
+"model": "bridgedepth",
+"risk": [
+"At fixed 375 x 1242, the FP32 standalone monocular TensorRT branch took 284 ms on both checkpoints versus 324 to 325 ms for paired portable FP32. The stereo branch stayed in PyTorch. The largest individual NOC endpoint-error change was 0.0023 px across the two 15-pair Middlebury checks."
+],
+"runtime": "float16",
+"n": 2
+},
+{
+"family": "stereo",
+"model": "c_foundationstereo",
+"risk": [],
+"runtime": "float16",
+"n": 3
+},
+{
+"family": "stereo",
+"model": "cas_gwcnet",
+"risk": [],
+"runtime": "float16",
+"n": 2
+},
+{
+"family": "stereo",
+"model": "cfnet",
+"risk": [],
+"runtime": "float16",
+"n": 1
+},
+{
+"family": "stereo",
+"model": "crestereo",
+"risk": [
+"CUDA output (float16, kernels, float32 with PyTorch's default TF32 convolutions) differs from the CPU by ~0.1-0.2 px mean / 3 px p99 at 720x1280, 0.03 px with full float32: rounding amplified by 2 x 20 GRU iterations. Portable and kernels reach the same ETH3D / Middlebury accuracy."
+],
+"runtime": "float16",
+"n": 1
+},
+{
+"family": "stereo",
+"model": "defom_stereo",
+"risk": [],
+"runtime": "bfloat16",
+"n": 1
+},
+{
+"family": "stereo",
+"model": "dlnr",
+"risk": [],
+"runtime": "float16",
+"n": 2
+},
+{
+"family": "stereo",
+"model": "fast_acvnet",
+"risk": [],
+"runtime": "float16",
+"n": 8
+},
+{
+"family": "stereo",
+"model": "foundationstereo",
+"risk": [],
+"runtime": "float16",
+"n": 2
+},
+{
+"family": "stereo",
+"model": "great_igev",
+"risk": [
+"The fixed 375 x 1242 FP32 TensorRT measurement uses the MobileNetV2 feature pyramid with eager stereo inference. Across all 15 Middlebury trainingH center crops, the largest change in non-occluded disparity EPE was 0.00098 px. Latency was 3.697 s versus 3.704 s for portable."
+],
+"runtime": "float16",
+"n": 4
+},
+{
+"family": "stereo",
+"model": "gwcnet",
+"risk": [],
+"runtime": "float16",
+"n": 2
+},
+{
+"family": "stereo",
+"model": "hitnet",
+"risk": [
+"CUDA output (float16, kernels, float32 with PyTorch's default TF32 convolutions) differs from the CPU by ~0.2 px mean / 4 px p99 at 720x1280: the argmin flips on near-equal tile costs. Full float32 (`torch.backends.cudnn.allow_tf32 = False`) matches the CPU to 0.00002 px."
+],
+"runtime": "float16",
+"n": 2
+},
+{
+"family": "stereo",
+"model": "igev_plusplus",
+"risk": [
+"CUDA output (float16, kernels, float32 with PyTorch's default TF32 convolutions) differs from the CPU by ~0.06 px mean / 1.2 px p99 at 720x1280, 0.005 px with full float32: rounding amplified by 32 GRU iterations. Portable and kernels reach the same ETH3D / Middlebury accuracy."
+],
+"runtime": "float16",
+"n": 5
+},
+{
+"family": "stereo",
+"model": "igev_stereo",
+"risk": [],
+"runtime": "float16",
+"n": 5
+},
+{
+"family": "stereo",
+"model": "las2",
+"risk": [],
+"runtime": "float16",
+"n": 4
+},
+{
+"family": "stereo",
+"model": "mocha_stereo",
+"risk": [],
+"runtime": "float16",
+"n": 2
+},
+{
+"family": "stereo",
+"model": "monster",
+"risk": [],
+"runtime": "float16",
+"n": 2
+},
+{
+"family": "stereo",
+"model": "monster_plusplus",
+"risk": [],
+"runtime": "float16",
+"n": 1
+},
+{
+"family": "stereo",
+"model": "nmrf",
+"risk": [],
+"runtime": "float16",
+"n": 1
+},
+{
+"family": "stereo",
+"model": "psmnet",
+"risk": [],
+"runtime": "float16",
+"n": 1
+},
+{
+"family": "stereo",
+"model": "raft_stereo",
+"risk": [],
+"runtime": "float16",
+"n": 3
+},
+{
+"family": "stereo",
+"model": "rt_monster_plusplus",
+"risk": [],
+"runtime": "float16",
+"n": 1
+},
+{
+"family": "stereo",
+"model": "s2m2",
+"risk": [],
+"runtime": "float16",
+"n": 4
+},
+{
+"family": "stereo",
+"model": "selective_igev",
+"risk": [],
+"runtime": "float16",
+"n": 7
+},
+{
+"family": "stereo",
+"model": "waft_stereo",
+"risk": [
+"On the 994 x 1482 FP16 profile, portable WAFT-B groups the attention heads to save about 2 GiB of peak allocation at comparable latency. Kernels runs about three times faster than portable and uses under half its peak allocation.",
+"WAFT-Stereo-B kernels runs its ViT attention with fp16 accumulation: single attention outputs differ from fp32 by up to 34 % (relative), but end-to-end ETH3D / Middlebury-H accuracy matches the fp32 original (EPE 0.163 / 0.728).",
+"The standalone FP32 TensorRT engine at 384 x 1248 matched portable FP32 at 2.904% D1 over 200 KITTI pairs. Median time was 1,208 ms with TensorRT and 381 ms portable. The default FP16 TensorRT exporter remains gated."
+],
+"runtime": "float16",
+"n": 2
+},
+{
+"family": "tracking",
+"model": "alltracker",
+"risk": [
+"Offline: the features of every frame are kept in memory (about 2.5 MB per frame in float16 at 384 x 512); each query frame costs a forward pass (and a backward pass from frame 0 if it is not the first)."
+],
+"runtime": "float16",
+"n": 2
+},
+{
+"family": "tracking",
+"model": "cotracker",
+"risk": [
+"cotracker3-offline holds the features of every frame (about 4 MB per frame in float16); cotracker3-online processes 16-frame windows and only keeps the tracks."
+],
+"runtime": "float16",
+"n": 2
+},
+{
+"family": "tracking",
+"model": "locotrack",
+"risk": [
+"Offline: the whole video is encoded before tracking (features of every frame in memory, about 7 MB per frame in float32); for live video use an online tracker (TAPNext, Track-On2)."
+],
+"runtime": "float16",
+"n": 2
+},
+{
+"family": "tracking",
+"model": "tapir",
+"risk": [],
+"runtime": "float16",
+"n": 2
+},
+{
+"family": "tracking",
+"model": "tapnext",
+"risk": [],
+"runtime": "float16",
+"n": 2
+},
+{
+"family": "tracking",
+"model": "track_on",
+"risk": [
+"At 480 x 854 portable / kernels peak 1423 / 1368 MB, above the float32 original (1236 MB) but 2.4x / 2.6x faster (1194 / 1109 vs 2861 ms); the original under fp16 autocast needs 1403 MB, like portable.",
+"Track-On2 peaks 1423 MB, 20 MB (1.4 %) above the fp16 original (1403 MB), and runs 15 % faster. The 1236 MB original variant is the fp32 one, which is 2.4x slower."
+],
+"runtime": "float16",
+"n": 4
+},
+{
+"family": "volume",
+"model": "nnfoundation",
+"risk": [
+"A standalone fixed 192\u00b3 FP32 TensorRT ViT engine matched portable FP32 encoder features on eight CT crops. The standalone run took 7.02 s per crop with an estimated 8,452 MiB peak, versus 9.46 s and 2,864 MiB for portable FP32."
+],
+"runtime": "float16",
+"n": 2
+},
+{
+"family": "volume",
+"model": "nninteractive",
+"risk": [],
+"runtime": "float16",
+"n": 2
+},
+{
+"family": "volume",
+"model": "totalsegmentator",
+"risk": [],
+"runtime": "float16",
+"n": 63
+}
+]
