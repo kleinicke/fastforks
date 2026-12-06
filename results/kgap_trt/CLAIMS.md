@@ -142,3 +142,5 @@ CLAIM opus-kgap2 u2net family pre/post resizes: PyTorch-exact bilinear / antiali
 DONE opus-kgap2 u2net family pre/post resizes torch_resize 2026-12-06 (LOG 184; u2netp -7.2 %, u2net -4.0 % gated off, bit-equal; card enable needs graph re-approval; isnet open)
 CLAIM opus-kgap2 isnet pre/post on torch_resize 2026-12-06
 DONE opus-kgap2 isnet pre/post on torch_resize 2026-12-06 (LOG 185; isnet -2.5 / -3.0 %, peak -18 MiB gated off, bit-equal; row-strided bl also u2net post -6 us; card enable needs graph re-approval)
+CLAIM opus-kgap2 classification preprocessing (resize_crop + scale) on torch_resize 2026-12-06
+DONE opus-kgap2 classification preprocessing on torch_resize 2026-12-06 (LOG 186; 1080p resnet18 -7 %, tiny_vit -17 %, convnext_tiny -19 % gated off, logits bit-equal; card enable needs graph re-pin)
