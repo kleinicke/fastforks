@@ -114,8 +114,10 @@ def warp(  # noqa: PLR0913, PLR0917
     Bilinear (`F.grid_sample`, align_corners): outside the image the nearest edge pixel (`"border"`) or zero
     (`"zeros"`).
     """
-    img = image[0].astype(np.float32)
-    h, w = img.shape[-2:]
+    img = np.asarray(image[0], np.float32)
+    ch, h, w = img.shape
+    if not len(side):
+        return np.zeros((0, ch, out, out), np.float32)
     t = np.arange(out, dtype=np.float32) / out - 0.5
     dy, dx = np.meshgrid(t, t, indexing="ij")
     dx, dy = dx[None] * side[:, None, None], dy[None] * side[:, None, None]
@@ -126,15 +128,30 @@ def warp(  # noqa: PLR0913, PLR0917
         x, y = np.clip(x, 0, w - 1), np.clip(y, 0, h - 1)
     x0, y0 = np.floor(x).astype(np.int64), np.floor(y).astype(np.int64)
     fx, fy = (x - x0).astype(np.float32), (y - y0).astype(np.float32)
-
-    def tap(yy: np.ndarray, xx: np.ndarray) -> np.ndarray:
-        ok = (xx >= 0) & (xx < w) & (yy >= 0) & (yy < h)
-        v = img[:, np.clip(yy, 0, h - 1), np.clip(xx, 0, w - 1)]
-        return v * ok[None]
-
-    top = tap(y0, x0) * (1 - fx) + tap(y0, x0 + 1) * fx
-    bottom = tap(y0 + 1, x0) * (1 - fx) + tap(y0 + 1, x0 + 1) * fx
-    return (top * (1 - fy) + bottom * fy).transpose(1, 0, 2, 3).astype(np.float32)
+    # The pixels the taps read, as a window `[rh, rw, C]` of the image with one row per pixel (zero outside the image:
+    # a tap there is zero), so each tap is one row gather; a pixel read by no tap is never copied.
+    lo_x, hi_x = int(np.clip(x0.min(), -1, w)), int(np.clip(x0.max() + 1, -1, w))
+    lo_y, hi_y = int(np.clip(y0.min(), -1, h)), int(np.clip(y0.max() + 1, -1, h))
+    rw = hi_x - lo_x + 1
+    win = np.zeros((hi_y - lo_y + 1, rw, ch), np.float32)
+    ax0, ax1, ay0, ay1 = max(lo_x, 0), min(hi_x + 1, w), max(lo_y, 0), min(hi_y + 1, h)
+    if ax0 < ax1 and ay0 < ay1:
+        win[ay0 - lo_y : ay1 - lo_y, ax0 - lo_x : ax1 - lo_x] = img[:, ay0:ay1, ax0:ax1].transpose(1, 2, 0)
+    rows = win.reshape(-1, ch)
+    xl, xh = np.clip(x0, lo_x, hi_x) - lo_x, np.clip(x0 + 1, lo_x, hi_x) - lo_x
+    yl, yh = (np.clip(y0, lo_y, hi_y) - lo_y) * rw, (np.clip(y0 + 1, lo_y, hi_y) - lo_y) * rw
+    # one weight per value (channels last), so the products run over long inner loops; same operations and order
+    omx, omy, fx, fy = (np.repeat(v[..., None], ch, axis=-1) for v in (1 - fx, 1 - fy, fx, fy))
+    top = np.take(rows, yl + xl, axis=0)
+    top *= omx
+    top += np.take(rows, yl + xh, axis=0) * fx
+    bottom = np.take(rows, yh + xl, axis=0)
+    bottom *= omx
+    bottom += np.take(rows, yh + xh, axis=0) * fx
+    top *= omy
+    bottom *= fy
+    top += bottom
+    return np.ascontiguousarray(top.transpose(0, 3, 1, 2))
 
 
 def letterbox(image: np.ndarray, size: int) -> np.ndarray:
