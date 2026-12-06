@@ -587,3 +587,11 @@ components) 4.9 s in Python loops. Now: skip empty rows, one `flatnonzero` of th
   warm times (6 to 24 s) make an eval-checkpoint trial expensive to prove under 2 %. Nothing edited, no CHANGELOG entry.
   Open if wanted: a `_step`-style checkpoint between the DAT/SwinIR residual groups (one block in flight) measured
   against the 2 % warm limit.
+- Done (2026-12-06), bit-identical, warm not slower: the floor was whole-map conv tails and one-step DAT blocks, not the
+  groups. Group and body tails run in row bands with a halo (`banded`, 64 MB bands, a separate `_JOIN` step; fusing the
+  concat into the add left the peak unchanged), the block input is donated through a one-element list, and DAT blocks
+  are split into steps (spatial `attend(step=True)` chunks, channel qkv / q,k / attention / branches / output / FFN).
+  Peaks (MiB) / warm (ms, best of 3): swinir-m-x2 3588 -> 2998 / 19460 -> 19220-19330; swin2sr-x2 4006 -> 2982 /
+  23500 -> 22980-23100; dat-light-x4 4213 -> 3148 / 6350-6540 -> 6070-6130. Tried and not enough: scheduling depth
+  constants alone (MAP_DEPTH 0, BAND_DEPTH 1) no change; DAT mixer/FFN split only no change; DAT spatial split only
+  3856 MiB at +1.9 % warm. The DAT floor now is about 2.9 GB of persistent maps.

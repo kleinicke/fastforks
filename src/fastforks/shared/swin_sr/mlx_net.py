@@ -391,11 +391,13 @@ def attend(  # noqa: PLR0913 - the attention's operands and geometry
     heads: int,
     row: int,
     cosine: mx.array | None = None,
+    step: bool = False,
 ) -> mx.array:
     """`softmax(q k^T + bias (+ mask)) v` of `[B * nW, N, C]` windows (q already scaled), heads split and merged.
 
     `mask`: a shifted-window mask (`border_mask`); `cosine`: Swin V2's logit scale (q and k normalised first); `row`:
-    windows per window row (the chunks are whole rows: `SCORE_CHUNK_BYTES`).
+    windows per window row (the chunks are whole rows: `SCORE_CHUNK_BYTES`); `step`: each chunk and the merge a step
+    (`stepped`, so not inside a compiled function).
     """
     b_, n, c = q.shape
     m = k.shape[1]
@@ -406,8 +408,13 @@ def attend(  # noqa: PLR0913 - the attention's operands and geometry
     if cosine is not None:  # Swin V2: cos(q, k) * logit scale
         q = (_normalize(q) * cosine).astype(v.dtype)
         k = _normalize(k).astype(v.dtype)
-    outs = [mlx_core.attention(q[a:e], k[a:e], v[a:e], scale=1.0, mask=bias[None]) for a, e in
-            _chunks(b_, row, heads * n * m * 4)]  # fmt: skip
+    chunks = _chunks(b_, row, heads * n * m * 4)
+    if step:  # each chunk its own step: the chunks' scores are not all held until one command buffer completes
+        outs = [_CHUNK(q[a:e], k[a:e], v[a:e], bias) for a, e in chunks]
+        if mask is None:
+            return _MERGE(outs, c)
+        return _MERGE_BORDER(outs, q, k, v, bias, *mask, c)
+    outs = [mlx_core.attention(q[a:e], k[a:e], v[a:e], scale=1.0, mask=bias[None]) for a, e in chunks]
     o = outs[0] if len(outs) == 1 else mx.concatenate(outs, axis=0)
     if mask is not None:  # the windows across regions again, with their masks
         index, border = mask
@@ -467,6 +474,32 @@ def steps(f: Callable[..., Any], *args: Any) -> Any:
         _PENDING.clear()
 
 
+_CHUNK = stepped(lambda q, k, v, bias: mlx_core.attention(q, k, v, scale=1.0, mask=bias[None]))
+
+
+def _merge(outs: list[mx.array], c: int) -> mx.array:
+    o = outs[0] if len(outs) == 1 else mx.concatenate(outs, axis=0)
+    return o.transpose(0, 2, 1, 3).reshape(o.shape[0], o.shape[2], c)
+
+
+def _merge_border(  # noqa: PLR0913, PLR0917 - the chunks, the heads and the border windows' masks
+    outs: list[mx.array],
+    q: mx.array,
+    k: mx.array,
+    v: mx.array,
+    bias: mx.array,
+    index: mx.array,
+    border: mx.array,
+    c: int,
+) -> mx.array:
+    o = outs[0] if len(outs) == 1 else mx.concatenate(outs, axis=0)
+    o[index] = mlx_core.attention(q[index], k[index], v[index], scale=1.0, mask=bias + border)
+    return o.transpose(0, 2, 1, 3).reshape(o.shape[0], o.shape[2], c)
+
+
+_MERGE, _MERGE_BORDER = stepped(_merge), stepped(_merge_border)
+
+
 # --- reconstruction --------------------------------------------------------------------------------------------------
 
 TAIL_BAND_BYTES = 128 << 20
@@ -493,6 +526,37 @@ def bands(  # noqa: PLR0913 - the tail, its input and its geometry
         lo, hi = max(0, start - halo), min(h, end + halo)
         out.append(run(x[:, lo:hi])[:, (start - lo) * scale : (end - lo) * scale])
     return mx.concatenate(out, axis=1)
+
+
+MAP_BAND_BYTES = 64 << 20
+"""Largest map of one row band of a whole-map conv step (`banded`: a residual group's conv, the body's norm and conv):
+the conv's transients are a few of its band's maps, where the whole map's (SwinIR-M x2 at 1024 x 1536 float16, 573 MB
+a map) held the network's peak with the maps the step's callers keep."""
+
+
+_JOIN = stepped(lambda parts: mx.concatenate(parts, axis=1))
+
+
+def banded(run: Callable[[mx.array], mx.array], box: list[mx.array], *, halo: int) -> mx.array:
+    """`run(x)` of per-pixel ops and 3 x 3 convs (`halo` of them) in row bands of at most `MAP_BAND_BYTES`.
+
+    `x` is the only element of `box`, the caller's last reference: it is freed once the bands have read it.
+
+    The bands are joined in a step of their own: lazily, the join ran with the step that reads it, its bands, the join
+    and that step's result alive together.
+    """
+    x = box.pop()
+    b, h, w, c = x.shape
+    rows = max(1, MAP_BAND_BYTES // (b * w * c * x.dtype.size))
+    if rows >= h:
+        return run(x)
+    out = []
+    for start in range(0, h, rows):
+        end = min(start + rows, h)
+        lo, hi = max(0, start - halo), min(h, end + halo)
+        out.append(run(x[:, lo:hi])[:, start - lo : end - lo])
+    del x
+    return _JOIN(out)
 
 
 def reconstruct(net: Any, dtype: mx.Dtype) -> Callable[[mx.array], mx.array]:
@@ -687,12 +751,14 @@ def _block(  # noqa: C901, PLR0913 - the block's static geometry, its variants' 
         y = xw + y if cab is None else xw + y + gather(cab, order)
         return y + mlp_(ln(y, p["n2_w"], p["n2_b"], eps[1]), p)
 
-    def back(outs: list[mx.array], inverse: mx.array, size: tuple[int, int, int]) -> mx.array:
-        o = outs[0] if len(outs) == 1 else mx.concatenate(outs, axis=0)
+    def join(outs: list[mx.array]) -> mx.array:
+        return mx.concatenate(outs, axis=0)
+
+    def back(o: mx.array, inverse: mx.array, size: tuple[int, int, int]) -> mx.array:
         c = o.shape[-1]
         return mx.take(o.reshape(-1, c), inverse, axis=0).reshape(*size, c)
 
-    prep_, back_ = stepped(prep), stepped(back, depth=MAP_DEPTH)
+    prep_, join_, back_ = stepped(prep), stepped(join, depth=MAP_DEPTH), stepped(back, depth=MAP_DEPTH)
     bands_ = {
         (c, m): stepped(functools.partial(_band_args, band, cab=c, border=m), depth=BAND_DEPTH)
         for c in (False, True)
@@ -700,8 +766,17 @@ def _block(  # noqa: C901, PLR0913 - the block's static geometry, its variants' 
     }
 
     def f(  # noqa: PLR0913 - the input, its geometry, the arrays, the mask, the input's order and the output's
-        x: mx.array, size: tuple[int, int, int], p: dict[str, Any], mask: Border | None, src: int | None, *, keep: bool
+        x: mx.array | list[mx.array],
+        size: tuple[int, int, int],
+        p: dict[str, Any],
+        mask: Border | None,
+        src: int | None,
+        *,
+        keep: bool,
     ) -> mx.array:
+        donated = isinstance(x, list)  # the input in a list the caller gave up: freed once the bands have read it
+        if isinstance(x, list):
+            x = x.pop()
         b, h, w = size
         order = _gather_index(size, window, src, shift)
         cab = prep_(x, p) if conv_scale else None
@@ -713,9 +788,14 @@ def _block(  # noqa: C901, PLR0913 - the block's static geometry, its variants' 
                 [x, order[lo * n : hi * n], p] + ([cab] if cab is not None else []) + (list(border) if border else [])
             )
             outs.append(bands_[cab is not None, border is not None](*args))
+            del args
+        if donated:
+            del x
         if keep:  # the tokens in this block's window order, joined in the next step
             return mx.concatenate(outs, axis=0).reshape(-1, outs[0].shape[-1]) if len(outs) > 1 else outs[0]
-        return back_(outs, _window_order(size, window, shift)[1], size)
+        o = outs[0] if len(outs) == 1 else join_(outs)
+        del outs  # the bands' tokens are freed once joined
+        return back_(o, _window_order(size, window, shift)[1], size)
 
     return f
 
@@ -798,8 +878,12 @@ class Block:
         """The block's output map."""
         return self.chain(x, tuple(x.shape[:3]), None, keep=False)
 
-    def chain(self, x: mx.array, size: tuple[int, int, int], src: int | None, *, keep: bool) -> mx.array:
+    def chain(
+        self, x: mx.array | list[mx.array], size: tuple[int, int, int], src: int | None, *, keep: bool
+    ) -> mx.array:
         """The block on a `size` map, or on the tokens of a previous block (`src`: its shift).
+
+        `x` as a one-element list: the caller's last reference, which the block drops once its bands have read it.
 
         `keep`: the output tokens left in this block's window order (`Group`: a next block without a `CAB` gathers
         from them directly).
@@ -893,12 +977,15 @@ class Group:
                 msg = f"Swin SR MLX: unsupported layer {class_name(c)} in a group's conv"
                 raise NotImplementedError(msg)
 
-        def tail(y: mx.array, x: mx.array) -> mx.array:
-            for op in ops:
-                y = op(y)
-            return y + (x * scale if scale != 1.0 else x)
+        halo = sum(is_a(c, "Conv2d") and c.kernel_size[0] > 1 for c in mods)
+        run = stepped(_chain(ops))
+        add = stepped(lambda y, x: y + (x * scale if scale != 1.0 else x), depth=TAIL_DEPTH)
 
-        self.tail = stepped(tail, depth=TAIL_DEPTH)
+        def tail(y: list[mx.array], x: mx.array) -> mx.array:
+            """The group's output from the blocks' `y` (a one-element list: its last reference, freed once read)."""
+            return add(banded(run, y, halo=halo), x)
+
+        self.tail = tail
 
     def __call__(self, x: mx.array) -> mx.array:
         """The group's output."""
@@ -908,9 +995,16 @@ class Group:
                 y, src = b(y), None
                 continue
             keep = isinstance(nxt, Block) and not nxt.p.get("cab") and nxt.window == b.window
-            y = b.chain(y, size, src, keep=keep)
+            if y is x:
+                y = b.chain(y, size, src, keep=keep)
+            else:  # the previous block's output, this block its last reader: freed after the block's bands
+                box = [y]
+                del y
+                y = b.chain(box, size, src, keep=keep)
             src = b.shift if keep else None
-        return self.tail(y, x)
+        box = [y]
+        del y
+        return self.tail(box, x)
 
 
 class Network:
@@ -941,8 +1035,9 @@ class Network:
 
         self.head = stepped(head)
         norm = layer_norm(net.norm, dtype, eps_scale=norm_eps_scale)
-        after, _ = seq(net.conv_after_body, dtype)
-        self.body_tail = stepped(lambda y, f: after(norm(y)) + f)
+        after, halo = seq(net.conv_after_body, dtype)
+        run, add = stepped(lambda y: after(norm(y))), stepped(lambda y, f: y + f, depth=TAIL_DEPTH)
+        self.body_tail = lambda box, f: add(banded(run, box, halo=halo), f)
         self.tail = reconstruct(net, dtype)
 
     def forward(self, x: mx.array) -> mx.array:
@@ -950,7 +1045,9 @@ class Network:
         f, y = self.head(x.transpose(0, 2, 3, 1), self.mean)
         for g in self.groups:
             y = g(y)
-        y = self.body_tail(y, f)
+        box = [y]
+        del y
+        y = self.body_tail(box, f)
         out = self.tail(y).transpose(0, 3, 1, 2)
         return out.astype(mx.float32) / self.img_range + self.mean.reshape(-1, 1, 1)
 
