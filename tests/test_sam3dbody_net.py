@@ -5,10 +5,11 @@ from __future__ import annotations
 
 import copy
 
+import numpy as np
 import pytest
 import torch
 
-from fastforks.pose.models.sam3dbody import mhr, net
+from fastforks.pose.models.sam3dbody import host, mhr, net
 
 
 @pytest.mark.parametrize("tokens", [1, 64])
@@ -40,3 +41,6 @@ def test_block_correctives_equal_the_dense_layer(batch):
     torch.testing.assert_close(blocks(hidden), dense(hidden))
     keep = torch.tensor([5, 0, 99, 149])
     torch.testing.assert_close(blocks.subset(keep).weight, dense.subset(keep).weight, rtol=0, atol=0)
+    numpy = host._BlockLayer(weight.numpy())  # the MLX runner's
+    np.testing.assert_allclose(numpy(hidden.numpy()), dense(hidden).reshape(batch, -1).numpy(), rtol=1e-5, atol=1e-5)
+    np.testing.assert_array_equal(numpy.subset(keep.numpy()).weight, dense.subset(keep).weight.numpy())

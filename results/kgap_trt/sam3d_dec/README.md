@@ -35,3 +35,23 @@ used block. `ops.py` / `ops.log`: the dense GEMV is 1.57 ms per full-mesh call, 
 Diffs vs before:
 - kernels: vertices <= 3.6e-7, keypoints_3d <= 3e-8, everything else bit-identical.
 - portable: keypoints <= 2.3e-4 px, vertices 7.8e-7 (golden bound: mean 0.15 / p99 0.6 px).
+
+## The MLX runner's NumPy body model (`host._BlockLayer`; `host_probe.py`, `host_ab.py`)
+
+The same blocks in NumPy: one GEMM per hidden block over the vertices that read it, then `np.add.reduceat` per
+vertex. On the CPU here (OMP 4, real weights, random parameters):
+
+| | before | after |
+|---|---|---|
+| full-mesh call, 1 person | 26.67 ms | 5.47 ms |
+| full-mesh call, 3 people | 53.07 ms | 12.16 ms |
+| correctives alone, 1 person | 22.69 ms | 2.06 ms |
+| correctives alone, 3 people | 47.07 ms | 5.94 ms |
+| build | 0.005 s | 0.25 s |
+| layer memory | 633 MiB (views of the MLX buffers) | 17 MiB |
+
+- The 1404-vertex subset stays dense and is bit-identical.
+- Max diffs: correctives <= 1.9e-6, vertices <= 1.5e-5 cm.
+- The synthetic probe at 1 / 2 / 8 people: dense 23.8 / 45.2 / 43.9 ms, per-block GEMMs 2.0 / 4.3 / 12.1 ms,
+  per-pair matmul 4.1 / 10.6 / 24.4 ms.
+- Not run on a Mac (no MLX here): the MLX path goes through the same NumPy code.

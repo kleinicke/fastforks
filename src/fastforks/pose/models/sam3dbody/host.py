@@ -227,11 +227,64 @@ def _euler_quat(angles: np.ndarray) -> np.ndarray:
     )
 
 
+_BLOCK = 24  # `mhr._BLOCK`
+
+
+class _DenseLayer:
+    """`mhr._DenseLayer` in NumPy: `hidden [B, H] @ weight.T` -> `[B, 3 V]`."""
+
+    def __init__(self, weight: np.ndarray) -> None:
+        self.weight = weight
+
+    def __call__(self, hidden: np.ndarray) -> np.ndarray:
+        return hidden @ self.weight.T
+
+    def subset(self, keep: np.ndarray) -> _DenseLayer:
+        return _DenseLayer(self.weight.reshape(-1, 3, self.weight.shape[1])[keep].reshape(3 * keep.size, -1))
+
+
+class _BlockLayer:
+    """`mhr._BlockLayer` in NumPy: one GEMM per hidden block over the vertices that read it, then each vertex's sum.
+
+    The full mesh: 17 MiB instead of 633 MiB, about 10x faster on the CPU.
+    """
+
+    def __init__(self, weight: np.ndarray) -> None:
+        self.groups = weight.shape[1] // _BLOCK
+        cube = weight.reshape(-1, 3, self.groups, _BLOCK)
+        used = (cube != 0).any((1, 3))  # [V, G]
+        self.group, self.vertex = np.nonzero(used.T)  # sorted by group
+        blocks = cube[self.vertex, :, self.group]  # [P, 3, _BLOCK]
+        self.weights = [b.reshape(-1, _BLOCK).T.copy() for b in np.split(blocks, np.cumsum(used.sum(0))[:-1])]
+        self.order = np.argsort(self.vertex, kind="stable")  # the blocks in vertex order
+        lengths = used.sum(1)
+        self.starts = np.minimum(np.cumsum(lengths) - lengths, len(self.vertex) - 1)
+        self.empty = lengths == 0
+
+    def __call__(self, hidden: np.ndarray) -> np.ndarray:
+        b = hidden.shape[0]
+        x = hidden.reshape(b, self.groups, _BLOCK)
+        y = np.concatenate([x[:, g] @ w for g, w in enumerate(self.weights)], 1).reshape(b, -1, 3)[:, self.order]
+        out = np.add.reduceat(y, self.starts, axis=1)
+        out[:, self.empty] = 0
+        return out.reshape(b, -1)
+
+    def subset(self, keep: np.ndarray) -> _DenseLayer:
+        """The dense layer of the vertices `keep` alone."""
+        index = np.full(self.empty.size, -1)
+        index[keep] = np.arange(keep.size)
+        blocks = np.concatenate([w.T.reshape(-1, 3, _BLOCK) for w in self.weights])
+        sel = index[self.vertex] >= 0
+        out = np.zeros((keep.size, 3, self.groups, _BLOCK), blocks.dtype)
+        out[index[self.vertex[sel]], :, self.group[sel]] = blocks[sel]
+        return _DenseLayer(out.reshape(3 * keep.size, -1))
+
+
 class MHR:
     """`mhr.MHR` on NumPy arrays (the archive's tensors, by their names)."""
 
     def __init__(self, sd: Mapping[str, np.ndarray]) -> None:
-        """Build the tables; blend shapes and correctives are stored flat (`[n, 3 V]`, `[3 V, hidden]`)."""
+        """Build the tables; blend shapes are stored flat (`[n, 3 V]`), the correctives' output layer as blocks."""
         skel = "character_torch.skeleton."
         skin = "character_torch.linear_blend_skinning."
         self.parameter_transform = sd["character_torch.parameter_transform.parameter_transform"]
@@ -247,8 +300,9 @@ class MHR:
         self.faces = sd["character_torch.mesh.faces"].astype(np.int64)
         layers = "pose_correctives_model.pose_dirs_predictor."
         rows, cols = sd[layers + "0.sparse_indices"]
-        self.dense = sd[layers + "2.weight"]
-        sparse = np.zeros((self.dense.shape[1], (joints - ROOT_JOINTS) * 6), np.float32)
+        dense = sd[layers + "2.weight"]
+        self.pose_dirs: _DenseLayer | _BlockLayer = _BlockLayer(dense)
+        sparse = np.zeros((dense.shape[1], (joints - ROOT_JOINTS) * 6), np.float32)
         sparse[rows, cols] = sd[layers + "0.sparse_weight"]
         self.sparse = sparse
         self.inverse_bind = sd[skin + "inverse_bind_pose"]
@@ -267,7 +321,7 @@ class MHR:
         out.base_shape = self.base_shape[keep]
         out.identity = self.identity.reshape(self.identity.shape[0], -1, 3)[:, keep].reshape(-1, 3 * n)
         out.expression = self.expression.reshape(self.expression.shape[0], -1, 3)[:, keep].reshape(-1, 3 * n)
-        out.dense = self.dense.reshape(-1, 3, self.dense.shape[1])[keep].reshape(3 * n, -1)
+        out.pose_dirs = self.pose_dirs.subset(keep)
         out.weights = self.weights[keep]
         out.faces = self.faces[:0]
         return out
@@ -295,7 +349,7 @@ class MHR:
             -1,
         )
         hidden = np.maximum(six.reshape(joints.shape[0], -1) @ self.sparse.T, 0)
-        return hidden @ self.dense.T
+        return self.pose_dirs(hidden)
 
     def skin(self, state: np.ndarray, vertices: np.ndarray) -> np.ndarray:
         """Linear blend skinning of unposed `vertices` `[B, V, 3]` with global states `[B, J, 8]`."""
