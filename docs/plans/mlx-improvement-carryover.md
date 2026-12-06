@@ -482,7 +482,16 @@ components) 4.9 s in Python loops. Now: skip empty rows, one `flatnonzero` of th
 - Cold start numbers: CHANGELOG. Warm speed (12 frames 480x640, new processes interleaved with the old source) and
   MLX peak unchanged: about 242 ms per frame for one object, 620-655 ms for four, 664 / 1461-1469 MiB. Single
   runs on a busy machine varied by up to 30 %.
-- Still torch: a first conversion, `restoration.remove` (hands `video` tensors), SAM 3 `video`.
+- Still torch: a first conversion, SAM 3 `video`. (`restoration.remove` followed on 2026-12-06, below.)
+
+## Torch-free `restoration.remove` (2026-12-06)
+
+- Done: `restoration/remove_host.py` (NumPy) when the flow model and LaMa are MLX array runners; details in
+  torch-free.md. `masks`, `boxes` and `text` prompts torch-free. M1 Pro, 12 frames 240x320, `masks=`, new process,
+  median of 3: 2.94-3.18 -> 1.69-1.85 s, max RSS 641-643 -> 427-435 MB. Outputs identical to the old path on CPU
+  tensors; against MPS tensors 0.2 % of the uint8 values differ by 1 (the old path's MPS arithmetic).
+- Open: `pose.track_poses` / `anonymize` still torch; the torch path of `remove_objects` leaks a global
+  `set_outputs("numpy")` into its flow call (it fails with `.dim()`) when MLX is not used.
 
 ## Torch-free `segment_instances` (2026-12-06)
 

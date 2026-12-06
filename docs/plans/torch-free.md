@@ -328,8 +328,25 @@ PyTorch until 2026-12-06 (below).
 `video` of SAM 2.1 (and SAMURAI) runs without torch from a warm conversion cache: the MLX runner returns the tracker's
 NumPy arrays, frame look-ahead moved to `sam2/lookahead.py`, and `shared/box_kalman` tells NumPy from torch through
 `arrays.is_tensor` (an `isinstance` against the lazy torch imported it). The video modules' skeleton was already torch-free
-on a cache hit. Outputs bit for bit those with torch. A first conversion still needs torch. Still torch:
-`restoration.remove` (hands `video` tensors) and SAM 3 `video`.
+on a cache hit. Outputs bit for bit those with torch. A first conversion still needs torch. Still torch: SAM 3
+`video` (`restoration.remove` followed, below).
+
+## Done 2026-12-06: restoration.remove
+
+`restoration.remove_objects` runs torch-free when the flow model and LaMa are array runners (MLX from warm caches): every
+model in the chain already was one (SAM 2.1 video, `segment_instances` with Grounding DINO for `text=`, SEA-RAFT, LaMa);
+the glue was torch. `restoration/remove_host.py` is `remove.py` step for step in NumPy (dilation, the flow chains, the
+forward-backward check, `grid_sample` / `avg_pool2d` / nearest-resize emulations, composition, keyframe LaMa, the last
+pass); `remove_objects` takes it when `flow_model._arrays` and `lama._arrays` hold, prompts are NumPy
+(`_masks_host`, `set_outputs("numpy")` around the segmenter), and `RemovedVideo` holds NumPy arrays under NumPy outputs
+(tensors via `arrays.to_torch` for torch outputs). The torch path stays for every other backend. Each primitive matches
+torch CPU bit for bit (`grid_sample` align_corners: positions unnormalised as `(g+1)*((size-1)/2)`, the four taps summed
+`((nw+ne)+sw)+se`; ceil-mode `avg_pool2d` divided by the clipped window area); the chains work only on the pixels that
+still need a source, and `sample` gathers from a flat index. Against the old path with its tensors on CPU: frames, mask,
+inpainted and keyframes identical (`masks` and `mask0` prompts; `box` differs by one mask pixel, which is the torch
+segmenter on CPU against MLX SAM, not this code). Against the old path as it ran (tensors on MPS): 0.2 % of the
+uint8 values differ by 1, none outside the mask: MPS elementwise arithmetic is not bit-exact with the CPU's.
+Test: `test_remove_objects_without_torch`.
 
 ## Done 2026-12-06: segment_instances
 

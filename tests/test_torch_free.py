@@ -885,3 +885,63 @@ def test_segment_instances_without_torch(tmp_path):
         for k in want.files:
             assert got[k].dtype == want[k].dtype, k
             np.testing.assert_array_equal(got[k], want[k], err_msg=k)
+
+
+# `restoration.remove_objects` (SAM 2.1 video -> SEA-RAFT flow chains -> LaMa): a textured clip that pans under a
+# moving red block, given as masks and as a box; also run with torch (where the tensor outputs are checked too)
+REMOVE = """
+import sys
+import numpy as np
+import fastforks
+from fastforks import restoration
+fastforks.set_outputs("numpy")
+t, h, w = 8, 144, 192
+rng = np.random.default_rng(0)
+coarse = rng.random((h // 8 + 1, (w + 4 * t) // 8 + 1, 3))
+tex = (np.kron(coarse, np.ones((8, 8, 1)))[:h, : w + 4 * t] * 200 + rng.random((h, w + 4 * t, 3)) * 55).astype(np.uint8)
+frames = [tex[:, 4 * (t - i) : 4 * (t - i) + w].copy() for i in range(t)]
+masks = np.zeros((t, h, w), bool)
+for i in range(t):
+    masks[i, 50:90, 70 + 4 * i : 110 + 4 * i] = True
+    frames[i][masks[i]] = (250, 30, 30)
+got = {}
+for k, prompt in {"masks": dict(masks=masks), "box": dict(boxes=[[70, 50, 110, 90]])}.items():
+    r = restoration.remove_objects(frames, dilate=3, mode="auto", device="mlx", **prompt)
+    for name in ("frames", "mask", "inpainted"):
+        assert isinstance(getattr(r, name), np.ndarray), (name, type(getattr(r, name)))
+        got[f"{k}.{name}"] = getattr(r, name)
+    got[f"{k}.keys"] = np.array(r.keyframes)
+    assert got[f"{k}.mask"].any() and got[f"{k}.inpainted"].any()
+if "torch" in sys.modules:  # the default container: the same values as tensors
+    import torch
+    fastforks.set_outputs("torch")
+    r = restoration.remove_objects(frames, dilate=3, mode="auto", device="mlx", masks=masks)
+    assert isinstance(r.frames, torch.Tensor) and isinstance(r.mask, torch.Tensor)
+    np.testing.assert_array_equal(r.frames.numpy(), got["masks.frames"])
+    np.testing.assert_array_equal(r.mask.numpy(), got["masks.mask"])
+np.savez(sys.argv[1], **got)
+"""
+
+
+@pytest.mark.model
+@pytest.mark.mlx
+def test_remove_objects_without_torch(tmp_path):
+    """`remove_objects` on MLX models imports no torch, and gives the same values as in a process with torch."""
+    if importlib.util.find_spec("mlx") is None:
+        pytest.skip("no mlx")
+    src = Path(__file__).parents[1] / "src"
+    env = os.environ | {"PYTHONPATH": os.pathsep.join([str(src), os.environ.get("PYTHONPATH", "")])}
+    with_torch = subprocess.run(  # also warms the conversion caches
+        [sys.executable, "-c", "import torch\n" + REMOVE, str(tmp_path / "torch.npz")],
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+    )
+    _ok(with_torch)
+    _ok(_blocked(REMOVE + "done()\n", str(tmp_path / "free.npz")))
+    with np.load(tmp_path / "torch.npz") as want, np.load(tmp_path / "free.npz") as got:
+        assert sorted(want.files) == sorted(got.files)
+        for k in want.files:
+            assert got[k].dtype == want[k].dtype, k
+            np.testing.assert_array_equal(got[k], want[k], err_msg=k)

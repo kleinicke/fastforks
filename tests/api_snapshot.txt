@@ -1007,10 +1007,10 @@ field fastforks.restoration.plate.CleanPlate.reference: int
 field fastforks.restoration.plate.CleanPlate.seconds: dict[str, float]
 field fastforks.restoration.plate.CleanPlate.uncertain: torch.Tensor
 field fastforks.restoration.plate.CleanPlate.used: torch.Tensor
-field fastforks.restoration.remove.RemovedVideo.frames: torch.Tensor
-field fastforks.restoration.remove.RemovedVideo.inpainted: torch.Tensor
+field fastforks.restoration.remove.RemovedVideo.frames: torch.Tensor | np.ndarray
+field fastforks.restoration.remove.RemovedVideo.inpainted: torch.Tensor | np.ndarray
 field fastforks.restoration.remove.RemovedVideo.keyframes: tuple[int, ...]
-field fastforks.restoration.remove.RemovedVideo.mask: torch.Tensor
+field fastforks.restoration.remove.RemovedVideo.mask: torch.Tensor | np.ndarray
 field fastforks.retrieval._api.RetrievalResult.backend: Backend
 field fastforks.retrieval._api.RetrievalResult.descriptor: torch.Tensor
 field fastforks.retrieval._api.RetrievalResult.model: str
