@@ -557,3 +557,33 @@ components) 4.9 s in Python loops. Now: skip empty rows, one `flatnonzero` of th
     +5-7 % warm with `slice_update`/`concatenate` assembly and only drops the peak below 5 GB with a sync per band (+9 to
     +52 %); one extra depth-1 `_step` mid-block is already +5 %; folding the residual with `addmm` is faster (-4 %) but
     not bit-identical and raises the peak. No float32 full-resolution copies exist to remove. Left as is.
+
+## One-pass peak survey, refs not covered before (2026-12-06)
+
+- M1 Pro 16 GB, MLX device, fp16, uint8 NumPy noise-gradient input 1024x1536, one new process per ref, first call then
+  warm (best of 2); MLX peak since load (`mx.get_peak_memory`, includes the output the call returns as float32 NumPy
+  after `np.asarray`), process max RSS. 512x768 runs first, peak extrapolated by area (x4) before the full size; hat-s-x4
+  (3075 MiB at 512x768, about 12 GB extrapolated, 9.3 s warm there) was skipped. Swap 2.1 GB and disk 22 GiB free
+  throughout. Peak / (1024*1536) in KB per pixel:
+
+| ref | output | first (s) | warm (ms) | MLX peak (MiB) | KB/pixel | max RSS (MiB) |
+|---|---|---|---|---|---|---|
+| span-x2 | 2048x3072 | 0.99 | 440 | 2326 | 1.51 | 757 |
+| realesr-general-x4v3 | 4096x6144 | 1.30 | 737 | 2439 | 1.59 | 1625 |
+| nafnet-sidd | 1024x1536 | 1.83 | 1289 | 2840 | 1.85 | 734 |
+| realplksr-nomoswebphoto-x4 | 4096x6144 | 9.64 | 9101 | 3271 | 2.13 | 1645 |
+| swinir-m-x2 | 2048x3072 | 20.4 | 19697 | 3588 | 2.34 | 842 |
+| swin2sr-x2 | 2048x3072 | 24.3 | 23515 | 4006 | 2.61 | 848 |
+| dat-light-x4 | 4096x6144 | 6.68 | 6050 | 4216 | 2.75 | 1609 |
+| restormer-sidd | 1024x1536 | 4.05 | 3222 | 5857 | 3.81 | 399 |
+
+- restormer-derain has the same architecture and the same 512x768 peak as restormer-sidd (1616 MiB, 4.21 KB/pixel), so
+  it was not run at full size; both are the known Restormer one-pass peak (5857 MiB, same as restormer-deblur, see the
+  follow-up above; tried twice, left). nafnet-sidd has no TLC, 2840 MiB, 1.85 KB/pixel, below the flag.
+- Outliers above about 2 KB/pixel: restormer-sidd (known, 3.81), dat-light-x4 (2.75), swin2sr-x2 (2.61), swinir-m-x2
+  (2.34), realplksr (2.13). The x4 refs return a 302 MB float32 output (plus the input and host copies), the x2 swin
+  refs 75 MB, so the model-side share is lower than the figure; none shows the 3.7 KB/pixel lazy-graph shape of
+  Restormer, the windowed-attention peaks scale evenly with area (swinir 1044 -> 3588 MiB for 4x area is 3.4x), and the
+  warm times (6 to 24 s) make an eval-checkpoint trial expensive to prove under 2 %. Nothing edited, no CHANGELOG entry.
+  Open if wanted: a `_step`-style checkpoint between the DAT/SwinIR residual groups (one block in flight) measured
+  against the 2 % warm limit.
