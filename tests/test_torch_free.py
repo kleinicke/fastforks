@@ -530,6 +530,22 @@ if "prompts" in spec:  # point / box goldens: one embedding, each prompt (as `te
         r = m(emb, **p)
         got |= {f"{prefix}pred_masks": r.pred_masks, f"{prefix}iou_scores": r.iou_scores}
     assert all(isinstance(v, np.ndarray) for v in [*emb.features.values(), *got.values(), r.masks])
+    if "video" in spec:  # SAM 2.1's video goldens: `video` on the synth clip per prompt, then SAMURAI
+        sys.path.insert(0, spec["video"])
+        from synth import clip, clip_prompts
+
+        def track(model, prefix, frames, p):
+            r = model.video(frames, **p)
+            got.update({f"{prefix}{k}": getattr(r, k) for k in ("pred_masks", "object_score_logits")})
+
+        for prefix, p in clip_prompts().items():
+            track(m, prefix, clip(), p)
+        if "samurai" in spec:
+            sm = fastforks.promptable_segmentation.load(
+                spec["ref"], device="mlx", mode=spec["mode"], dtype=spec["dtype"], samurai=True
+            )
+            track(sm, "samurai_box_", clip(spec["samurai"]), clip_prompts()["video_box_"])
+    assert all(isinstance(v, np.ndarray) for v in got.values()), {k: type(v) for k, v in got.items()}
     np.savez(spec["outputs"], **got)
     done()
     sys.exit()
@@ -610,11 +626,34 @@ def _scene_kwargs(task: str, model: Any) -> dict[str, np.ndarray]:
     return {f"kw_{k}": scene()[k] for k in SCENE_INPUTS if getattr(model._runner, k) == "required"}
 
 
-def _compared(task: str, maps: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
-    """The golden maps the torch-free child computes: not SAM 2.1's video ones (`video` still imports torch)."""
+def _prompted(
+    task: str, model: Any, want: dict[str, np.ndarray], compare: dict[str, np.ndarray]
+) -> tuple[dict[str, Any], dict[str, np.ndarray]]:
+    """The prompts of a promptable golden for the child: its `spec` entries and its `kw_` arrays.
+
+    Also warms the `video` conversion cache of a model with video goldens (SAM 2.1).
+    """
+    from synth import clip, clip_prompts, concepts, prompts  # noqa: PLC0415
+
+    spec: dict[str, Any] = {}
+    guide: dict[str, np.ndarray] = {}
     if task != "promptable_segmentation":
-        return maps
-    return {k: v for k, v in maps.items() if not k.startswith(("video_", "samurai_"))}
+        return spec, guide
+    if "text" in model.prompts:  # concept models
+        taken = [(k, p) for k, p in concepts().items() if "input_boxes" not in p or "boxes" in model.prompts]
+        spec["concepts"] = taken
+        guide |= {f"kw_{k}mask_query": want[f"{k}mask_query"].astype(np.int64) for k, _ in taken}
+    if "points" in model.prompts:
+        spec["prompts"] = prompts()
+        if "video_pred_masks" in compare:  # `video` has its own conversion
+            model.video(clip(2), **clip_prompts()["video_box_"])
+            spec["video"] = str(Path(__file__).parent)
+        if "samurai_box_object_score_logits" in compare:
+            spec["samurai"] = len(want["samurai_box_object_score_logits"])
+    if "reference" in model.prompts:  # in-context: the golden's reference
+        guide["kw_reference_images"] = want["reference"].round().astype(np.uint8)
+        guide["kw_reference_masks"] = want["reference_mask"] > 0.5
+    return spec, guide
 
 
 @pytest.mark.model
@@ -623,8 +662,8 @@ def _compared(task: str, maps: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
 def test_mlx_without_torch(ref, tmp_path):
     import torch  # noqa: PLC0415 - the parent compares in torch, the child never imports it
 
-    from synth import clip, prompt_kwargs, prompts  # noqa: PLC0415
-    from test_golden import API, TASK, _check, concepts, golden, options, outputs  # noqa: PLC0415
+    from synth import clip, prompt_kwargs  # noqa: PLC0415
+    from test_golden import API, TASK, _check, golden, options, outputs  # noqa: PLC0415
 
     if importlib.util.find_spec("mlx") is None:
         pytest.skip("no mlx")
@@ -632,7 +671,7 @@ def test_mlx_without_torch(ref, tmp_path):
     card = API[task].model_card(ref)
     want = golden(ref)
     opts = options(ref, want)
-    compare = _compared(task, outputs(ref, want))
+    compare = outputs(ref, want)
     keys = sorted(compare)
     for mode in ("portable", "kernels"):
         for dtype in card.mlx_dtypes(mode):
@@ -645,16 +684,8 @@ def test_mlx_without_torch(ref, tmp_path):
             if task == "depth":  # the depth prompt of a prompted model, as the golden test builds it
                 guide |= {f"kw_{k}": v for k, v in prompt_kwargs(m).items()}
             guide |= _scene_kwargs(task, m)
-            prompted: dict[str, Any] = {}
-            if task == "promptable_segmentation" and "text" in m.prompts:  # concept models
-                taken = [(k, p) for k, p in concepts().items() if "input_boxes" not in p or "boxes" in m.prompts]
-                prompted["concepts"] = taken
-                guide |= {f"kw_{k}mask_query": want[f"{k}mask_query"].astype(np.int64) for k, _ in taken}
-            if task == "promptable_segmentation" and "points" in m.prompts:
-                prompted["prompts"] = prompts()
-            if task == "promptable_segmentation" and "reference" in m.prompts:  # in-context: the golden's reference
-                guide["kw_reference_images"] = want["reference"].round().astype(np.uint8)
-                guide["kw_reference_masks"] = want["reference_mask"] > 0.5
+            prompted, prompt_guide = _prompted(task, m, want, compare)
+            guide |= prompt_guide
             if task == "pose" and m.needs_boxes:  # the golden's person boxes
                 guide["kw_boxes"] = np.asarray(want["boxes"], np.float32)
             video = {"clip": np.stack(clip())} if "video_alpha" in compare else {}  # video matting goldens
@@ -736,3 +767,64 @@ def test_calibrated_stereo_without_torch(tmp_path):
         assert sorted(want.files) == sorted(got.files)
         for k in want.files:
             np.testing.assert_array_equal(got[k], want[k], err_msg=k)
+
+
+# SAM 2.1 video tracking: every prompt kind, several objects, clips longer than the memory bank and the 16 object
+# pointers, SAMURAI past its stable window, both MLX dtypes; also run with torch (the public API tracks forward from
+# frame-0 prompts only)
+VIDEO = """
+import sys
+import numpy as np
+import PIL.Image
+sys.path.insert(0, sys.argv[2])
+import fastforks
+from synth import clip, clip_prompts
+fastforks.set_outputs("numpy")
+ref = "sam2.1-hiera-tiny@1"
+load = fastforks.promptable_segmentation.load
+m, got = load(ref, device="mlx"), {}
+def keep(k, r):
+    for name in ("masks", "pred_masks", "object_score_logits"):
+        v = getattr(r, name)
+        assert isinstance(v, np.ndarray), type(v)
+        got[f"{k}.{name}"] = v
+for prefix, p in clip_prompts().items():
+    keep(prefix, m.video(clip(), **p))
+mask = clip_prompts()["video_mask_"]["input_masks"]
+boxes = [[30, 25, 70, 65], [90, 50, 130, 90], [5, 5, 30, 30]]
+keep("masks", m.video(clip(10), input_masks=np.stack([mask, np.roll(mask, 60, 1)]) > 0))
+points = np.array([[[50, 45], [90, 60]], [[110, 70], [0, 0]]], np.float32)
+keep("points", m.video(clip(10), input_points=points, input_labels=[[1, 0], [1, -1]]))
+keep("box_point", m.video(np.stack(clip(8)), input_boxes=boxes[0], input_points=[[50, 45]], input_labels=[1]))
+keep("long", m.video([PIL.Image.fromarray(f) for f in clip(19)], input_boxes=boxes[:2]))
+keep("samurai", load(ref, device="mlx", samurai=True).video(clip(20), input_boxes=boxes))
+for dtype in m.card.mlx_dtypes("portable"):
+    keep(dtype, load(ref, device="mlx", dtype=dtype).video(clip(4), input_boxes=boxes[0]))
+np.savez(sys.argv[1], **got)
+"""
+
+
+@pytest.mark.model
+@pytest.mark.mlx
+def test_sam2_video_without_torch(tmp_path):
+    """SAM 2.1 `video` (and SAMURAI) imports no torch on MLX, and gives the same bits as in a process with torch."""
+    if importlib.util.find_spec("mlx") is None:
+        pytest.skip("no mlx")
+    src, tests = Path(__file__).parents[1] / "src", str(Path(__file__).parent)
+    env = os.environ | {"PYTHONPATH": os.pathsep.join([str(src), os.environ.get("PYTHONPATH", "")])}
+    with_torch = subprocess.run(  # also warms the conversion caches
+        [sys.executable, "-c", "import torch\n" + VIDEO, str(tmp_path / "torch.npz"), tests],
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+    )
+    _ok(with_torch)
+    _ok(_blocked(VIDEO + "done()\n", str(tmp_path / "free.npz"), tests))
+    with np.load(tmp_path / "torch.npz") as want, np.load(tmp_path / "free.npz") as got:
+        assert sorted(want.files) == sorted(got.files)
+        for k in want.files:
+            assert got[k].dtype == want[k].dtype, k
+            np.testing.assert_array_equal(got[k], want[k], err_msg=k)
+        assert want["samurai.masks"].any()
+        assert want["long.masks"][-1].any()

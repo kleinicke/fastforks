@@ -400,8 +400,8 @@ saves, `run_many`, pairs, search, tracking, multiview, OCR, SAM 2.1 point / box)
   the two models, NumPy clip and depth). The copies now run in row bands on threads (`image.interleaved`: 12.4 -> 2.3 ms
   per call; las2-s@1 + aliked-lightglue, calibrated 279.6 -> 270.9 ms); the rest of the gap is not re-measured against
   torch. Dense matchers still need torch (`MatchingResult.matches`).
-- Remaining, each a port of its own, not done: SAM 2.1
-  and SAM 3 video, TotalSegmentator, nnInteractive. `example_inputs()` returns torch tensors on purpose (export helper).
+- Remaining, each a port of its own, not done: SAM 3 video (SAM 2.1 video: done
+  2026-12-06, below), TotalSegmentator, nnInteractive. `example_inputs()` returns torch tensors on purpose (export helper).
 - A first conversion still needs torch for most families (e.g. `segformer-b0-ade20k` on a cache miss).
 
 ## OCR components (2026-12-05)
@@ -470,4 +470,18 @@ components) 4.9 s in Python loops. Now: skip empty rows, one `flatnonzero` of th
 - Survey of the same day (720x1280 -> 3000x4000, warm ms, MLX peak MiB), nothing else changed: `u2netp` 26 -> 69,
   127 -> 228; `lineart` 87 -> 124; `teed` 15 -> 50, 156 -> 324; `pidinet` 89 -> 126; `mlsd` 40 -> 81; `yolox-tiny`
   18 -> 51 and `rtmdet-tiny-coco` 24 -> 62, peaks unchanged (all with the threaded host conversion in).
+
+## Torch-free SAM 2.1 video (2026-12-06)
+
+- What imported torch on a warm cache: `sam2/mlx.py` `track` (`torch.from_numpy` of the tracker's arrays), `prefetch`
+  from `sam2/video.py` (now `sam2/lookahead.py`), and for SAMURAI `shared/box_kalman` (`isinstance` against the lazy
+  torch; now `arrays.is_tensor`). The tracker (`mlx_video.py`) and the video modules' skeleton were torch-free already.
+- Test: `test_torch_free.py::test_sam2_video_without_torch` (with torch against import blocked, bit-equal); the SAM 2.1
+  video and SAMURAI goldens run in `test_mlx_without_torch` too.
+- The public API tracks forward from frame-0 prompts only; there is no reverse or later-frame refinement to port.
+- Cold start numbers: CHANGELOG. Warm speed (12 frames 480x640, new processes interleaved with the old source) and
+  MLX peak unchanged: about 242 ms per frame for one object, 620-655 ms for four, 664 / 1461-1469 MiB. Single
+  runs on a busy machine varied by up to 30 %.
+- Still torch: a first conversion, `segment_instances` (`video_instances.py`), `restoration.remove` (hands `video`
+  tensors), SAM 3 `video`.
 

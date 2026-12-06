@@ -152,7 +152,7 @@ class Motion:
 
     def __init__(self, objects: int, weight: float) -> None:
         """`objects` tracks with motion weight `weight` (`kf_score_weight`)."""
-        from fastforks.shared import box_kalman  # noqa: PLC0415 - only SAMURAI needs it (it imports PyTorch)
+        from fastforks.shared import box_kalman  # noqa: PLC0415 - only SAMURAI needs it
 
         self.kalman: Any = box_kalman
         self.weight = weight
