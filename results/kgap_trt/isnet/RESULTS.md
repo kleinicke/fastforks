@@ -89,3 +89,6 @@ u2netp mean 5.45e-3 -> 5.64e-3, u2net 3.87e-3 -> 3.76e-3, isnet 3.5e-6 -> 2.8e-6
 GPU goldens isnet, isnet-general-use, u2net, u2netp, u2net-human-seg pass (portable + kernels, `FF_TEST_DEFAULT_CACHES=1`),
 test_matting_isnet / test_matting_u2net pass, graph-on vs eager identical (scratch/graph_parity.py: u2netp / u2net
 graph-admitted, isnet eager). TRT 1080x1920: isnet 6.70, u2net 3.07, u2netp 1.87 ms.
+
+Rejected 2026-12-06: narrow CUTLASS also for the 32- / 16-channel isnet convs (`fuse_narrow(net, 32 / 16)`, before =
+ec5332303): 1080x1920 8.904 -> 9.205 / 9.479 ms (the 128x64 tile wastes half its columns). Rows ab_2026-12-06n32/n16.
