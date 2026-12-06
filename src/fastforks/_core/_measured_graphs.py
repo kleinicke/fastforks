@@ -169,14 +169,14 @@ _RTMPOSE_T: _Resources = (
 )
 _EFFICIENTFORMERV2_L: _Resources = (_FVM_KERNELS, ("a92de90055b116562f85322e596494829e54d86c56471652e3c07ed39957c92a",))
 _SEGFORMER_B5_FACE: _Resources = (
-    (*_FVM_KERNELS, "seg_up@3e44e71200cd:sm_120"),
+    (*_FVM_KERNELS, "seg_up@3e44e71200cd:sm_120", "window_norm@acfae19bd347:sm_120"),
     (
         "01d82e818569beda6aec804642e34ce187bed43326337d52ce370ff015964d68",
         "c2bec795a8c243db71bd95be538fd62559003566466c71237e45c99b920f4b62",
     ),
 )
 
-_VITMATTE_KERNELS = tuple(sorted((*_IGEV_KERNELS, "dpt_fused@48e0065bb7cf:sm_120")))
+_VITMATTE_KERNELS = tuple(sorted((*_IGEV_KERNELS, "dpt_fused@48e0065bb7cf:sm_120", "flash_hacc@22094ea725f8:sm_120")))
 _VITMATTE_BASE: _Resources = (_VITMATTE_KERNELS, ("b2521bcc4b719fb24611c39605b6642162fd7502e69b3cc846506ca921757b41",))
 _VITMATTE_SMALL: _Resources = (_VITMATTE_KERNELS, ("bda9289db1bb6762d978b42d1c62ae3f34daf7497171a347a1d09657efd788cb",))
 
@@ -1334,7 +1334,13 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
     # BAAB receipt SHA-256 7be1f9e10a4cfcfee79698ba03c24b4e46c66c8ab9ceb1d02cbb00516ea92bfa.
     ("inspyrenet-fast@1", "kernels", "float16", "f32-bchw-contiguous", (1080, 1920)): _profiles(
         (
-            ("image_normalize@592f5511307a:sm_120",),
+            (
+                "fvm_conv@f1d064e539e1:sm_120",
+                "image_normalize@592f5511307a:sm_120",
+                "sr_conv@131811dfa1c4:sm_120",
+                "vit_gemm@e24d9aff88e4:sm_120",
+                "window_norm@acfae19bd347:sm_120",
+            ),
             ("e61ed7e85763dd83a796e1d650ea78604fff524121750858c54a6b560ac58c82",),
         ),
         _TORCH_214_NATIVE,
@@ -1494,6 +1500,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
                 "fvm_mb@720dd3f29bf7:sm_120",
                 "fvm_r3@f54eb890e23c:sm_120",
                 "seg_up@3e44e71200cd:sm_120",
+                "window_norm@acfae19bd347:sm_120",
             ),
             (
                 "01d82e818569beda6aec804642e34ce187bed43326337d52ce370ff015964d68",
@@ -1513,6 +1520,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
                 "fvm_mb@720dd3f29bf7:sm_120",
                 "fvm_r3@f54eb890e23c:sm_120",
                 "seg_up@3e44e71200cd:sm_120",
+                "window_norm@acfae19bd347:sm_120",
             ),
             (
                 "01d82e818569beda6aec804642e34ce187bed43326337d52ce370ff015964d68",
@@ -2024,13 +2032,19 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
     # parseq@1 32x128. Deltas: -8.194 ms (12.802 -> 4.608; res 90 -> 156 MB).
     # Rows in the maintainers' log: kgap/ga_batch4.jsonl
     ("parseq@1", "kernels", "float16", "u8-chw-rgb-interleaved", (32, 128)): _profiles(
-        (("pil_resample@a432ef0451fe:sm_120",), ("bb5792a68e367476abca029cbf8699abc805f3d3dc7e57aae45c8ec4f7b7cd00",)),
+        (
+            ("pil_resample@a432ef0451fe:sm_120", "window_norm@acfae19bd347:sm_120"),
+            ("bb5792a68e367476abca029cbf8699abc805f3d3dc7e57aae45c8ec4f7b7cd00",),
+        ),
         _TORCH_214_NATIVE,
     ),
     # parseq-tiny@1 32x128. Deltas: -8.647 ms (11.692 -> 3.045; res 46 -> 88 MB).
     # Rows in the maintainers' log: kgap/ga_batch4.jsonl
     ("parseq-tiny@1", "kernels", "float16", "u8-chw-rgb-interleaved", (32, 128)): _profiles(
-        (("pil_resample@a432ef0451fe:sm_120",), ("e7a21b543c98e67414a584c93b1dbb71c26e9463ae4aaa391d54e833660a4711",)),
+        (
+            ("pil_resample@a432ef0451fe:sm_120", "window_norm@acfae19bd347:sm_120"),
+            ("e7a21b543c98e67414a584c93b1dbb71c26e9463ae4aaa391d54e833660a4711",),
+        ),
         _TORCH_214_NATIVE,
     ),
     # megaloc@1 480x640. Deltas: -1.536 ms (4.928 -> 3.392; res 512 -> 846 MB).
@@ -2207,7 +2221,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         "prompt-decode",
         (("f32-pn2-cuda-contiguous", (1, 1, 2)), ("torch.int64-pn-cuda-contiguous", (1, 1))),
     ): _profiles(
-        (_FVM_KERNELS, ("6dbb90523a35330fedd7f1d3dfc66f995213d81b29a5ca8108dbcdd4e37d6c2f",)), _TORCH_214_NATIVE
+        (_FVM_BINARIES, ("6dbb90523a35330fedd7f1d3dfc66f995213d81b29a5ca8108dbcdd4e37d6c2f",)), _TORCH_214_NATIVE
     ),
     # zipdepth-base-npu@1 518x770. Deltas: -1.198 ms (2.286 -> 1.088).
     # Rows in the maintainers' log: kgap/ga_batch13.jsonl
@@ -2825,6 +2839,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
                 "fvm_mb@720dd3f29bf7:sm_120",
                 "fvm_r3@f54eb890e23c:sm_120",
                 "seg_up@3e44e71200cd:sm_120",
+                "window_norm@acfae19bd347:sm_120",
             ),
             (
                 "4b5127ca00fe61187b6cc6c232c9e19326ed228683f8f5c221790be9cc196a6e",

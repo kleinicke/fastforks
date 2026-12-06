@@ -504,3 +504,22 @@ def test_concept_decode_key_is_image_size_and_promptable_only() -> None:
         linux_graph_defaults._workload_key(cast("Model", model), linux_graph_defaults.ConceptDecode((64, 96)), device)
         is None
     )
+
+
+def test_kernels_profiles_pin_the_card_kernel_libraries() -> None:
+    """Each measured kernels-mode profile names exactly the card's CUDA kernel libraries.
+
+    A card that gains or drops a library loads another kernel set, which no longer matches the pinned tuple, and the
+    model silently loses its CUDA graphs (segformer, parseq, vitmatte, inspyrenet-fast, mobile-sam on 2026-12-06).
+    """
+    from fastforks._core import registry  # noqa: PLC0415
+
+    libs = {mid: set(card.kernel_libs) for task in registry.TASKS for mid, (card, _) in registry.cards(task).items()}
+    stale = [
+        (key[0], key[3:], sorted({k.split("@")[0] for k in profile[-2]} ^ libs[key[0].split("@")[0]]))
+        for key, profiles in linux_graph_defaults.APPROVED.items()
+        if key[1] == "kernels"
+        for profile in profiles
+        if {k.split("@")[0] for k in profile[-2]} != libs[key[0].split("@")[0]]
+    ]
+    assert not stale, stale
