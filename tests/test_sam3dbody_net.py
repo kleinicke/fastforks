@@ -45,6 +45,9 @@ def test_block_correctives_equal_the_dense_layer(batch):
     numpy = host._BlockLayer(weight.numpy())  # the MLX runner's
     np.testing.assert_allclose(numpy(hidden.numpy()), dense(hidden).reshape(batch, -1).numpy(), rtol=1e-5, atol=1e-5)
     np.testing.assert_array_equal(numpy.subset(keep.numpy()).weight, dense.subset(keep).weight.numpy())
+    stored = host._BlockLayer.from_tables(numpy.tables())  # the conversion cache's form: no dense weight
+    assert np.array_equal(stored(hidden.numpy()), numpy(hidden.numpy()))
+    np.testing.assert_array_equal(stored.subset(keep.numpy()).weight, numpy.subset(keep.numpy()).weight)
 
 
 @pytest.mark.parametrize("batch", [1, 2])
