@@ -28,5 +28,36 @@ gate on (`win_golden.py`: gate on, card launch-declaration check skipped since t
 cotracker3-offline / -online kernels 4 passed. `tests/test_cotracker_window.py`: equal to `cotracker_corr.window`
 (8 / 128 channels, clamped borders, negative frame indices), declines 12 channels; 3 passed in 0.7 s.
 
-Next: the correlation `matmul` (magma, 14.0 ms) and `interpolate` (9.2 ms) still read the gathered windows back;
-a fused gather + GEMM + interpolate kernel would skip the 115 MB window round trip per call but is not bit-exact.
+## Fused correlation: `correlate` (gated off, `FUSED_CORRELATION`)
+
+Same binary, rebuilt as `cotracker_window@19c4673f25d4`. `correlate` runs window gather + support GEMM +
+interpolation per track point in one block (4 warps; grid points x frame chunks): the 8 x 8 x 128 window goes to
+shared memory, the 64 x 49 correlation runs on `mma.sync m16n8k16` (fp16 in, fp32 accumulate), is rounded to fp16
+like the matmul output, then the `interpolate` lerp writes the MLP row. The 134 MB gathered windows and 51 MB
+correlations per 8192-row chunk are never written. Not bit-equal: the torch matmul (magma) itself matches the
+f64-exact product rounded to fp16 on only 99.85 % of the values; the fused rows equal the three-step rows on 99.96 %,
+max |diff| 0.0156 (1 fp16 ulp at |value| ~ 16). `_correlate` is now a `Core` method (the three steps);
+`_KernelCore` takes the fused pass when the gate is on, else falls back.
+
+Microbench (`corr_fused.py`, 128 channels): 136 points x 60 frames, level 0 120x214 1.604 -> 0.422 ms, level 3
+0.329 ms (was 1.310); 341 x 24 frames 1.607 -> 0.442 ms.
+
+| ref | input | window gate only ms | + fused ms | peak alloc MiB | reserved MiB | first call s |
+|---|---|---:|---:|---|---|---|
+| cotracker3-offline | 480x854 | 131.250 | 106.271 | 665.8 -> 665.8 | 1124 -> 968 | 0.360 -> 0.336 |
+| cotracker3-online | 480x854 | 150.360 | 121.747 | 665.7 -> 665.7 | 968 -> 968 | 0.357 -> 0.347 |
+
+(`FC={0,1} XENV=FC bash results/kgap_trt/ocr_v5rec/env.sh U fc_ab.py REF:480x854`; both gates vs none: offline
+147.90 -> 106.27 ms, -28 %, compile reference 134.9.) Peak is set elsewhere (unchanged).
+
+GPU goldens with both gates (`fc_golden_q.py`, prints the error rows; bound mean 0.0027 / p99 0.014 px):
+
+| ref | window only mean / p99 | + fused mean / p99 |
+|---|---|---|
+| cotracker3-offline | 0.00146 / 0.00792 | 0.00150 / 0.00673 |
+| cotracker3-online | 0.00172 / 0.01147 | 0.00154 / 0.01228 |
+
+Pass with both gates (4 passed); the online p99 moves 0.0115 -> 0.0123 of 0.014 (fp16 rounding noise; offline p99
+and online mean improve). Gates off: portable + kernels goldens 4 passed (the `_correlate` refactor).
+`tests/test_cotracker_window.py::test_correlate_matches_three_steps` (rtol 2e-3, atol 2e-2, >= 99 % equal): 4 passed
+in 1.2 s.

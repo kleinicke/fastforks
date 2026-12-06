@@ -36,3 +36,24 @@ def test_window_declines_unaligned_channels() -> None:
     frames = torch.zeros(1, 2, dtype=torch.int64, device="cuda")
     feat, coords = _inputs(12, frames)
     assert cotracker_window.window(feat, frames, coords) is None
+
+
+@pytest.mark.gpu
+def test_correlate_matches_three_steps() -> None:
+    """Gather + support GEMM + interpolation in one pass: up to fp16 rounding of the GEMM sums."""
+    try:
+        cotracker_window.load(torch.device("cuda"))
+    except KernelUnavailableError:
+        pytest.skip("cotracker_window binary not built")
+    frames = torch.tensor([[0, 1, 2, -1], [3, 3, 0, -4], [2, 1, 0, 3]], device="cuda")
+    feat, coords = _inputs(128, frames)
+    n, s = frames.shape
+    support = cotracker_corr.support(feat, frames[:, 0], coords[:, 0])
+    got = torch.full((n * s, 2408), 7.0, device="cuda", dtype=torch.half)  # 2401 used + padding left alone
+    want = got.clone()
+    assert cotracker_window.correlate(feat, frames, coords, support, got)
+    g, fraction = cotracker_corr.window(feat, frames, coords)
+    cw = torch.matmul(g.view(n, s * 64, -1), support).view(n, s, 8, 8, 49)
+    cotracker_corr.interpolate(cw, fraction, out=want[:, :2401].view(n, s, 7, 7, 49))
+    torch.testing.assert_close(got, want, rtol=2e-3, atol=2e-2)
+    assert (got == want).float().mean() > 0.99  # most sums round alike

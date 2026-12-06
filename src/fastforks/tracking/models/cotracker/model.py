@@ -71,6 +71,9 @@ FRAME_CHUNK = 16  # fixed: memory chunking of the feature CNN, not an architectu
 GELU, GELU_TANH = 5, 6  # fixed: fused-epilogue activation codes (fastforks._optimize.conv_ops)
 FAST_WINDOW = False  # fixed: implementation switch, not an architecture constant
 """Kernels: the correlation windows from `cotracker_window` (16-byte loads, same values). Off until it is published."""
+FUSED_CORRELATION = False  # fixed: implementation switch, not an architecture constant
+"""Kernels: window, support GEMM and interpolation in one `cotracker_window.correlate` pass (not bit-equal: the fp32
+tensor-core sums round to fp16 in another order). Off until it is published."""
 
 
 def load_weights(ctx: Context) -> dict[str, torch.Tensor]:
@@ -211,13 +214,20 @@ class Core:
             b = min(n, a + step)
             buf = torch.zeros((b - a) * s, rr * rr + self.k_pad, device=cn.device, dtype=self.dt)
             for i, f in enumerate(levels):
-                g, fr = self._window(f, frame[a:b], cn[a:b] / 2**i)  # [n, S, 8, 8, D]
-                cw = torch.matmul(g.view(b - a, s * 64, -1), sup[i][a:b]).view(b - a, s, 8, 8, rr)
-                self._lerp(cw, fr, out=buf[:, : rr * rr].view(b - a, s, 7, 7, rr))
+                self._correlate(f, frame[a:b], cn[a:b] / 2**i, sup[i][a:b], buf)
                 e = self.mlp(buf)
                 embs[a:b, :, i * e.shape[-1] : (i + 1) * e.shape[-1]] = e.view(b - a, s, -1)
-                del g, cw, e  # release this level before allocating the next window
+                del e
         return embs
+
+    def _correlate(
+        self, f: torch.Tensor, frame: torch.Tensor, c: torch.Tensor, sup: torch.Tensor, buf: torch.Tensor
+    ) -> None:
+        """Write the windows' correlations with the support `sup` `[n, D, 49]`, interpolated, into the rows `buf`."""
+        (n, s), rr = frame.shape, sup.shape[-1]
+        g, fr = self._window(f, frame, c)  # [n, S, 8, 8, D]
+        cw = torch.matmul(g.view(n, s * 64, -1), sup).view(n, s, 8, 8, rr)
+        self._lerp(cw, fr, out=buf[:, : rr * rr].view(n, s, 7, 7, rr))
 
     def refine(  # noqa: PLR0913 - the window state (levels, support, coords, vis, conf)
         self,
@@ -365,6 +375,12 @@ class _KernelCore(Core):
 
     def _lerp(self, g: torch.Tensor, fr: torch.Tensor, out: torch.Tensor | None = None) -> torch.Tensor:
         return cotracker_corr.interpolate(g, fr, out)
+
+    def _correlate(
+        self, f: torch.Tensor, frame: torch.Tensor, c: torch.Tensor, sup: torch.Tensor, buf: torch.Tensor
+    ) -> None:
+        if not (FUSED_CORRELATION and cotracker_window.correlate(f, frame, c, sup, buf)):
+            super()._correlate(f, frame, c, sup, buf)
 
     def support(self, levels: list[torch.Tensor], qf: torch.Tensor, qxy: torch.Tensor) -> list[torch.Tensor]:
         return [cotracker_corr.support(f, qf, qxy / 2**i) for i, f in enumerate(levels)]
