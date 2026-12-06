@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import torch
 import torch.nn.functional as F
@@ -124,6 +124,34 @@ def _basic_block(block: BasicBlock, x: torch.Tensor) -> torch.Tensor:
     return raft_flow.bias_res_relu_(y, None, x)  # relu(y + x): the fp16 sum of `relu(x + y)`
 
 
+def _fvm_relu(conv: torch.nn.Module, x: torch.Tensor) -> torch.Tensor:
+    """`relu(conv(x))` (3 x 3, fp16) in one fvm_conv launch: the bias and the ReLU in the epilogue."""
+    from fastforks._optimize.conv_ops import conv_fused  # noqa: PLC0415 - kernels only
+
+    conv = cast("torch.nn.Conv2d", conv)
+    padding = cast("tuple[int, int]", conv.padding)
+    return conv_fused(x, conv.weight, conv.bias, None, padding, conv.stride, 1)
+
+
+def _fvm_block(block: BasicBlock, x: torch.Tensor) -> torch.Tensor:
+    """`_basic_block` with both 3 x 3 convs + bias + ReLU on fvm_conv (bit-equal to cudnn_hacc at 1080p).
+
+    The block input is a ReLU output (the stem's or the previous block's), so without a projection `relu(x + y)`
+    (both >= 0) is the plain fp16 sum.
+    """
+    x = x if x.dtype == torch.float16 else x.half()
+    y = _fvm_relu(block.conv2, _fvm_relu(block.conv1, x))
+    if block.downsample is None:
+        return y.add_(x)
+    return raft_flow.bias_res_relu_(y, None, block.downsample(x))  # the 1 x 1 projection stays fp32-accumulate
+
+
+def _fvm_merge_head(head: torch.nn.Sequential, x: torch.Tensor) -> torch.Tensor:
+    """`merge_head` with its first two conv + bias + ReLU on fvm_conv; the last conv (no ReLU) stays cudnn_hacc."""
+    x = x if x.dtype == torch.float16 else x.half()
+    return head[4](_fvm_relu(head[2], _fvm_relu(head[0], x)))
+
+
 def _fold_batchnorms(net: torch.nn.Module) -> None:
     """Fold each ResNet BatchNorm of the motion-basis encoder into the convolution before it (the `bn` is then gone)."""
     for m in net.modules():
@@ -154,6 +182,11 @@ class Kernels(Portable):
         for m in self.net.modules():
             if isinstance(m, torch.nn.Conv2d) and m.kernel_size == (3, 3):
                 override(m, _hacc_conv)
+        if "fvm_conv" in ctx.card.kernel_libs_on(ctx.device):  # conv + bias + ReLU in one launch
+            for m in self.net.modules():
+                if isinstance(m, BasicBlock):
+                    override(m, _fvm_block)
+            override(self.net.merge_head, _fvm_merge_head)
         self.k = flowseek_corr.load(ctx.device)
         _FUSED[:] = [dpt_fused.load(ctx.device)]
         for block in self.net.update_block.refine:

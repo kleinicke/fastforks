@@ -1,0 +1,70 @@
+## goldens SEGON= e2d80f2e4 2026-12-06 23:25:52
+PARITY flowseek-t-things-notartan@1 portable seg=False mean 0.002271 p99 0.010465 (bound 0.0077 0.041)
+PASSED
+PARITY flowseek-t-things-notartan@1 kernels seg=False mean 0.0030843 p99 0.013977 (bound 0.0077 0.041)
+PASSED
+PARITY flowseek-t-things@1 portable seg=False mean 0.004295 p99 0.017364 (bound 0.0077 0.041)
+PASSED
+PARITY flowseek-t-things@1 kernels seg=False mean 0.0044016 p99 0.019672 (bound 0.0077 0.041)
+PASSED
+PARITY flowseek-t@1 portable seg=False mean 0.0051217 p99 0.027398 (bound 0.0077 0.041)
+PASSED
+PARITY flowseek-t@1 kernels seg=False mean 0.0069142 p99 0.040236 (bound 0.0077 0.041)
+PASSED
+====================== 6 passed, 3455 deselected in 3.80s ======================
+## goldens SEGON=1 e2d80f2e4 2026-12-06 23:25:57
+PARITY flowseek-t-things-notartan@1 portable seg=True mean 0.002271 p99 0.010465 (bound 0.0077 0.041)
+PASSED
+PARITY flowseek-t-things-notartan@1 kernels seg=True mean 0.0030665 p99 0.013933 (bound 0.0077 0.041)
+PASSED
+PARITY flowseek-t-things@1 portable seg=True mean 0.004295 p99 0.017364 (bound 0.0077 0.041)
+PASSED
+PARITY flowseek-t-things@1 kernels seg=True mean 0.0044375 p99 0.019511 (bound 0.0077 0.041)
+PASSED
+PARITY flowseek-t@1 portable seg=True mean 0.0051217 p99 0.027398 (bound 0.0077 0.041)
+PASSED
+PARITY flowseek-t@1 kernels seg=True mean 0.0068685 p99 0.039302 (bound 0.0077 0.041)
+PASSED
+====================== 6 passed, 3455 deselected in 3.22s ======================
+## test_flow_flowseek SEGON=
+tests/test_flow_flowseek.py::test_card_variants PASSED                   [ 16%]
+tests/test_flow_flowseek.py::test_motion_bases PASSED                    [ 33%]
+tests/test_flow_flowseek.py::test_net_shape PASSED                       [ 50%]
+tests/test_flow_flowseek.py::test_odd_size_and_export PASSED             [ 66%]
+tests/test_flow_flowseek.py::test_native_correlation_batch_and_pyramid PASSED [ 83%]
+tests/test_flow_flowseek.py::test_fvm_conv_relu_convs_match_cudnn_hacc FAILED [100%]
+=================================== FAILURES ===================================
+E       AssertionError: Tensor-likes are not equal!
+tests/test_flow_flowseek.py:130: AssertionError
+FAILED tests/test_flow_flowseek.py::test_fvm_conv_relu_convs_match_cudnn_hacc
+========================= 1 failed, 5 passed in 24.45s =========================
+## test_flow_flowseek SEGON=1
+tests/test_flow_flowseek.py::test_card_variants PASSED                   [ 16%]
+tests/test_flow_flowseek.py::test_motion_bases PASSED                    [ 33%]
+tests/test_flow_flowseek.py::test_net_shape PASSED                       [ 50%]
+tests/test_flow_flowseek.py::test_odd_size_and_export PASSED             [ 66%]
+tests/test_flow_flowseek.py::test_native_correlation_batch_and_pyramid PASSED [ 83%]
+tests/test_flow_flowseek.py::test_fvm_conv_relu_convs_match_cudnn_hacc FAILED [100%]
+=================================== FAILURES ===================================
+E       AssertionError: Tensor-likes are not equal!
+tests/test_flow_flowseek.py:130: AssertionError
+FAILED tests/test_flow_flowseek.py::test_fvm_conv_relu_convs_match_cudnn_hacc
+========================= 1 failed, 5 passed in 24.32s =========================
+done
+## test_flow_flowseek SEGON=
+tests/test_flow_flowseek.py::test_card_variants PASSED                   [ 16%]
+tests/test_flow_flowseek.py::test_motion_bases PASSED                    [ 33%]
+tests/test_flow_flowseek.py::test_net_shape PASSED                       [ 50%]
+tests/test_flow_flowseek.py::test_odd_size_and_export PASSED             [ 66%]
+tests/test_flow_flowseek.py::test_native_correlation_batch_and_pyramid PASSED [ 83%]
+tests/test_flow_flowseek.py::test_fvm_conv_relu_convs_match_cudnn_hacc PASSED [100%]
+============================== 6 passed in 22.61s ==============================
+## test_flow_flowseek SEGON=1
+tests/test_flow_flowseek.py::test_card_variants PASSED                   [ 16%]
+tests/test_flow_flowseek.py::test_motion_bases PASSED                    [ 33%]
+tests/test_flow_flowseek.py::test_net_shape PASSED                       [ 50%]
+tests/test_flow_flowseek.py::test_odd_size_and_export PASSED             [ 66%]
+tests/test_flow_flowseek.py::test_native_correlation_batch_and_pyramid PASSED [ 83%]
+tests/test_flow_flowseek.py::test_fvm_conv_relu_convs_match_cudnn_hacc PASSED [100%]
+============================== 6 passed in 24.23s ==============================
+done

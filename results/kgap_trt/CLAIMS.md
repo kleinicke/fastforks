@@ -160,3 +160,5 @@ CLAIM opus-kgap2 aanet StereoDRNet refinement BasicBlocks (conv+BN+LeakyReLU0.2 
 DONE opus-kgap2 aanet StereoDRNet blocks on hitnet_conv, gated (-22 %), + hitnet_conv dilated tile rule live (bit-equal; hitnet-middlebury -7.5 %) (LOG 193) 2026-12-06
 CLAIM opus-kgap2 rife IFBlock convs (conv + bias (+ residual) + LeakyReLU 0.2) on the published hitnet_conv, gated by card listing hitnet_conv 2026-12-06
 DONE opus-kgap2 rife IFBlock convs on hitnet_conv (gated, LOG 195) 2026-12-06
+CLAIM opus-kgap2 flowseek-t BasicBlock + merge_head conv + bias + ReLU on fvm_conv (gated by the card) 2026-12-06
+DONE opus-kgap2 flowseek-t BasicBlock + merge_head convs on fvm_conv (gated, LOG 196) 2026-12-06
