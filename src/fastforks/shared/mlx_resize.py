@@ -33,6 +33,7 @@ from typing import TYPE_CHECKING, Literal
 import numpy as np
 
 from fastforks._core.mlx import metal_kernel, mx, tuning
+from fastforks.shared.torch_cpu_np import linear_taps
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
@@ -77,16 +78,6 @@ def linear_taps_aligned(n_in: int, n_out: int) -> tuple[np.ndarray, np.ndarray]:
     """Bilinear (`align_corners=True`) taps of one axis: source indices `[2, n_out]` and their float32 weights."""
     s = _F32(n_in - 1) / _F32(n_out - 1) if n_out > 1 else _F32(0)
     real = s * np.arange(n_out, dtype=np.float32)
-    i0 = np.minimum(np.floor(real).astype(np.int64), n_in - 1)
-    l1 = (real - i0).astype(np.float32)
-    return np.stack([i0, np.minimum(i0 + 1, n_in - 1)]), np.stack([_F32(1) - l1, l1])
-
-
-def linear_taps(n_in: int, n_out: int) -> tuple[np.ndarray, np.ndarray]:
-    """Bilinear (`align_corners=False`) taps of one axis: source indices `[2, n_out]` and their float32 weights."""
-    s = _F32(n_in) / _F32(n_out)
-    real = _fma(np.full(n_out, s), np.arange(n_out, dtype=np.float32) + _F32(0.5), _F32(-0.5))
-    real = np.maximum(real, _F32(0))
     i0 = np.minimum(np.floor(real).astype(np.int64), n_in - 1)
     l1 = (real - i0).astype(np.float32)
     return np.stack([i0, np.minimum(i0 + 1, n_in - 1)]), np.stack([_F32(1) - l1, l1])

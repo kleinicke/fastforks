@@ -12,9 +12,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from fastforks.shared.mlx_resize import linear_taps
-
-__all__ = ["area_resize", "bilinear_resize", "dilate", "fma32", "nearest_resize"]
+__all__ = ["area_resize", "bilinear_resize", "dilate", "fma32", "linear_taps", "nearest_resize"]
 
 _F = np.float32
 _SMALL = 128  # torch's bilinear: outputs with OH + OW <= 128 run its channels-last kernel (fused four-corner form)
@@ -33,6 +31,15 @@ def fma32(a: np.ndarray | np.float32, b: np.ndarray | np.float32, c: np.ndarray 
     odd = (err != 0) & ((bits & 1) == 0)  # round to odd: a float64 midpoint of two float32 would round twice
     step = np.where((err > 0) == (s > 0), 1, -1)
     return np.where(odd, bits + step, bits).view(np.float64).astype(_F)
+
+
+def linear_taps(n_in: int, n_out: int) -> tuple[np.ndarray, np.ndarray]:
+    """Bilinear (`align_corners=False`) taps of one axis: source indices `[2, n_out]` and their float32 weights."""
+    s = np.float64(_F(n_in) / _F(n_out))
+    real = np.maximum((s * (np.arange(n_out, dtype=_F) + _F(0.5)) - 0.5).astype(_F), _F(0))  # float64: product exact
+    i0 = np.minimum(np.floor(real).astype(np.int64), n_in - 1)
+    l1 = (real - i0).astype(_F)
+    return np.stack([i0, np.minimum(i0 + 1, n_in - 1)]), np.stack([_F(1) - l1, l1])
 
 
 def _window_taps(n_in: int, n_out: int) -> tuple[np.ndarray, np.ndarray]:
