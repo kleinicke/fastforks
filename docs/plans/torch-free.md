@@ -261,7 +261,7 @@ read-back is the one tested against torch for the disparity).
 ## Done 2026-12-05: volume, nnFoundation
 
 `volume/_plan.py` (plans and sliding steps, torch-free) plus `nnfoundation/{params,mlx}.py`; `VolumeEncoder` takes NumPy
-volumes on the host path. nnInteractive still runs on the torch volume glue.
+volumes on the host path. nnInteractive still runs on the torch volume glue: judged infeasible bit-exact on 2026-12-06 (torch float32 mean/std depends on thread count; adaptive_avg_pool3d "area" differs by one ulp for 3-wide windows; trilinear is reproducible with fma index math).
 
 ## Done 2026-12-06: volume, TotalSegmentator (v2 grid)
 
