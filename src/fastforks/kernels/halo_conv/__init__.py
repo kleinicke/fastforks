@@ -4,6 +4,8 @@ A persistent CTA keeps the weights in shared memory and stages each 16 x 8 outpu
 is not re-read per tap and the MMA tile is as wide as K (the implicit-GEMM convs use 64 .. 128-channel tiles). Every
 output has the MMA chain of the conv it replaces: `order=0` conv_fused (32-channel blocks, then taps; float epilogue
 with an optional residual), `order=1` gconv2 (taps, then 16-channel blocks; half2 bias add, no residual).
+`pre` (C = 48, order 0) applies InstanceNorm + SiLU to the input tile in shared memory first, with the bits of
+`group_silu.group_silu` (unit weight, zero bias), so the normalized map is never written out.
 """
 
 from __future__ import annotations
@@ -16,9 +18,11 @@ import torch
 from fastforks._core.kernels import cubin_library
 
 SHAPES = ((32, 32), (48, 48))  # (C, K) instances
+PRE_CHANNELS = 48  # the one `pre` (InstanceNorm + SiLU) instance
 _TILES = ((4, 3),)  # warps (WY, WX): output tile 4 WY x 8 WX
 _KERNELS = [f"halo3_c{c}_k{c}_o{o}_w{wy}x{wx}" for c in (32, 48) for o in (0, 1) for wy, wx in _TILES]
-SIGNATURES = dict.fromkeys(_KERNELS, "pippippiiiii")
+_KERNELS.append("halo3_c48_k48_o0_w4x3_n")  # + InstanceNorm + SiLU on the input
+SIGNATURES = dict.fromkeys(_KERNELS, "pippippiiiiip")
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 
 
@@ -65,11 +69,14 @@ def conv3(  # noqa: PLR0913, PLR0917 - a fused convolution's arguments
     out: torch.Tensor | None = None,
     ctas: int | None = None,
     warps: tuple[int, int] = (4, 3),
+    pre: torch.Tensor | None = None,
 ) -> torch.Tensor:
     """`act(conv(x, w) + bias (+ res))` for a `supported` conv: channels-last fp16 `[N, K, H, W]` (or into `out`).
 
     `order` 0: the bits of `conv_fused` (residual allowed), 1: those of `gconv2` (no residual). A float32 `bias`
-    (order 0 only) makes the epilogue that of cutlass_conv's affine mode (`cnn_kernels.conv_fused`).
+    (order 0 only) makes the epilogue that of cutlass_conv's affine mode (`cnn_kernels.conv_fused`). `pre`, float32
+    `[N * C, 2]` (mean, rstd) from `group_silu.group_stats(x, C, eps)`, convolves `silu((x - mean) * rstd)` instead
+    of `x` (C = 48, order 0, default warps).
     """
     k, c = w.shape[:2]
     n, _, h, wd = x.shape
@@ -83,10 +90,17 @@ def conv3(  # noqa: PLR0913, PLR0917 - a fused convolution's arguments
         res = res.contiguous(memory_format=torch.channels_last)
     bad_res = res is not None and (order or res.shape != out.shape)
     fb = int(bias is not None and bias.dtype == torch.float32)
-    if not (ldy and ldy % 2 == 0 and out.shape == (n, k, h, wd)) or bad_res or (fb and order):
+    bad_pre = pre is not None and (
+        order
+        or (c, warps) != (PRE_CHANNELS, (4, 3))
+        or pre.dtype != torch.float32
+        or pre.shape != (n * c, 2)
+        or not pre.is_contiguous()
+    )
+    if not (ldy and ldy % 2 == 0 and out.shape == (n, k, h, wd)) or bad_res or (fb and order) or bad_pre:
         msg = (
             "halo_conv: out must be channels-last [N, K, H, W]; a residual or a float32 bias needs order 0 (a residual"
-            " also the output's shape)"
+            " also the output's shape); pre needs C = 48, order 0, warps (4, 3) and float32 [N * C, 2] statistics"
         )
         raise ValueError(msg)
     th, tw = 4 * warps[0], 8 * warps[1]
@@ -97,7 +111,7 @@ def conv3(  # noqa: PLR0913, PLR0917 - a fused convolution's arguments
     wbytes, xbytes = c // 16 * 9 * k * 32, c // 16 * (th + 2) * (tw + 2) * 32
     smem = wbytes + xbytes
     grid = ctas or min(tiles, sms * max(1, min(4, per_sm // (smem + 1024))))
-    name = f"halo3_c{c}_k{k}_o{order}_w{warps[0]}x{warps[1]}"
-    args = (x, ldx, w, bias, fb, res, out, ldy, n, h, wd, act)
+    name = f"halo3_c{c}_k{k}_o{order}_w{warps[0]}x{warps[1]}" + ("_n" if pre is not None else "")
+    args = (x, ldx, w, bias, fb, res, out, ldy, n, h, wd, act, pre)
     load(x.device).launch(name, (grid, 1, 1), (32 * warps[0] * warps[1], 1, 1), *args, smem=smem)
     return out

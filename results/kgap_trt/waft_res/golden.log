@@ -92,3 +92,37 @@ PASSED
 
 ====================== 2 passed, 3459 deselected in 3.76s ======================
 done
+## 5f82a1a84 + uncommitted halo_conv@acd4e07328f4 IN+SiLU prologue 2026-12-07 00:51:39
+tests/test_kernel_fuzz.py::test_halo_conv[0] PASSED                      [  3%]
+tests/test_kernel_fuzz.py::test_halo_conv[1] PASSED                      [  7%]
+tests/test_kernel_fuzz.py::test_halo_conv[2] PASSED                      [ 11%]
+tests/test_kernel_fuzz.py::test_halo_conv[3] PASSED                      [ 14%]
+tests/test_kernel_fuzz.py::test_halo_conv[4] PASSED                      [ 18%]
+tests/test_kernel_fuzz.py::test_halo_conv[5] PASSED                      [ 22%]
+tests/test_kernel_fuzz.py::test_halo_conv[6] PASSED                      [ 25%]
+tests/test_kernel_fuzz.py::test_halo_conv[7] PASSED                      [ 29%]
+tests/test_kernel_fuzz.py::test_halo_conv[8] PASSED                      [ 33%]
+tests/test_kernel_fuzz.py::test_halo_conv_ep[0] PASSED                   [ 37%]
+tests/test_kernel_fuzz.py::test_halo_conv_ep[1] PASSED                   [ 40%]
+tests/test_kernel_fuzz.py::test_halo_conv_ep[2] PASSED                   [ 44%]
+tests/test_kernel_fuzz.py::test_halo_conv_ep[3] PASSED                   [ 48%]
+tests/test_kernel_fuzz.py::test_halo_conv_ep[4] PASSED                   [ 51%]
+tests/test_kernel_fuzz.py::test_halo_conv_ep[5] PASSED                   [ 55%]
+tests/test_kernel_fuzz.py::test_halo_conv_ep[6] PASSED                   [ 59%]
+tests/test_kernel_fuzz.py::test_halo_conv_ep[7] PASSED                   [ 62%]
+tests/test_kernel_fuzz.py::test_halo_conv_ep[8] PASSED                   [ 66%]
+tests/test_kernel_fuzz.py::test_halo_conv_pre[0] PASSED                  [ 70%]
+tests/test_kernel_fuzz.py::test_halo_conv_pre[1] PASSED                  [ 74%]
+tests/test_kernel_fuzz.py::test_halo_conv_pre[2] PASSED                  [ 77%]
+tests/test_kernel_fuzz.py::test_halo_conv_pre[3] PASSED                  [ 81%]
+tests/test_kernel_fuzz.py::test_halo_conv_pre[4] PASSED                  [ 85%]
+tests/test_kernel_fuzz.py::test_halo_conv_pre[5] PASSED                  [ 88%]
+tests/test_kernel_fuzz.py::test_halo_conv_pre[6] PASSED                  [ 92%]
+tests/test_kernel_fuzz.py::test_halo_conv_pre[7] PASSED                  [ 96%]
+tests/test_kernel_fuzz.py::test_halo_conv_pre[8] PASSED                  [100%]
+====================== 27 passed, 434 deselected in 1.17s ======================
+SEGON=halo_conv
+PARITY waft-stereo-b@1 kernels seg=halo_conv mean 0.001383 p99 0.0044318 (bound 0.02 0.25)
+PARITY waft-stereo-s@1 kernels seg=halo_conv mean 0.0012887 p99 0.0036031 (bound 0.02 0.25)
+====================== 2 passed, 3459 deselected in 3.78s ======================
+done

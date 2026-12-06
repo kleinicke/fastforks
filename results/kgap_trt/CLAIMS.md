@@ -176,3 +176,5 @@ CLAIM opus-kgap2 halo_conv scan of the fx-optimized families (LOG 202) 2026-12-0
 DONE opus-kgap2 halo_conv scan: 1-4 nodes per family, at most -1.4 % and mixed (rtmw-m +1.7 %), no gate outside HRNet (LOG 202) 2026-12-07
 CLAIM opus-kgap2 waft-stereo resconv residual adds + batch-2 encoder convs (LOG 203) 2026-12-07
 DONE opus-kgap2 waft-stereo 48-channel 3x3 convs on halo_conv (fp32 bias, residual, batch 2): -s -9.0 %, -b -4.9 %, goldens in bound (LOG 203) 2026-12-07
+CLAIM opus-kgap2 waft-stereo IN + SiLU fused into the halo_conv prologue (LOG 204) 2026-12-07
+DONE opus-kgap2 waft-stereo IN + SiLU in the halo_conv prologue (bits of group_silu + conv3): -s -3.9 %, -b -2.1 %, bit-equal to LOG 203 (LOG 204) 2026-12-07

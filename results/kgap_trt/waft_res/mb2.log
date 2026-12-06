@@ -1,0 +1,18 @@
+## 5f82a1a84 + uncommitted halo_conv@18ef4e45d25c 2026-12-07 00:46:58 NVIDIA GeForce RTX 5060 Ti
+1x48x504x744 nores EQ=True stats=70.5 normalize=273.0 conv=294.0 two_pass=562.2 fused=495.9
+1x48x504x744 res EQ=True stats=70.7 normalize=272.9 conv=344.0 two_pass=608.6 fused=556.4
+2x48x504x744 nores EQ=True stats=178.9 normalize=546.5 conv=577.2 two_pass=1111.9 fused=969.9
+2x48x504x744 res EQ=True stats=178.8 normalize=546.5 conv=671.3 two_pass=1205.2 fused=1079.0
+1x48x252x372 res EQ=True stats=23.7 normalize=47.4 conv=93.8 two_pass=161.1 fused=131.8
+1x48x126x186 res EQ=True stats=24.1 normalize=46.6 conv=27.6 two_pass=73.2 fused=48.7
+2x48x37x53 res EQ=True stats=24.2 normalize=47.0 conv=21.0 two_pass=73.3 fused=48.6
+3x48x17x25 nores EQ=True stats=24.4 normalize=47.3 conv=20.0 two_pass=72.5 fused=47.7
+## 5f82a1a84 + uncommitted halo_conv@acd4e07328f4 2026-12-07 00:48:32 NVIDIA GeForce RTX 5060 Ti
+1x48x504x744 nores EQ=True stats=70.4 normalize=272.6 conv=293.6 two_pass=562.1 fused=459.8
+1x48x504x744 res EQ=True stats=70.8 normalize=272.8 conv=345.8 two_pass=609.6 fused=511.7
+2x48x504x744 nores EQ=True stats=178.8 normalize=546.5 conv=580.4 two_pass=1112.9 fused=893.7
+2x48x504x744 res EQ=True stats=178.7 normalize=546.3 conv=671.3 two_pass=1208.2 fused=994.1
+1x48x252x372 res EQ=True stats=23.5 normalize=46.9 conv=94.9 two_pass=161.6 fused=122.7
+1x48x126x186 res EQ=True stats=23.4 normalize=46.2 conv=27.5 two_pass=72.7 fused=47.9
+2x48x37x53 res EQ=True stats=23.8 normalize=46.1 conv=20.6 two_pass=72.7 fused=47.3
+3x48x17x25 nores EQ=True stats=23.9 normalize=45.9 conv=20.0 two_pass=70.6 fused=46.6

@@ -14,6 +14,10 @@
 //   y = act(conv(x, w) + bias[k] (+ res[n, p, q, k]))   x [N, H, W, ldx] (channel slice of a wider map allowed),
 //   w [K, 3, 3, C], res [N, H, W, K] packed, y [N, H, W, ldy]; bias fp16, or fp32 with fb = 1 (ORD 0 only: then the
 //   epilogue is cutlass_conv's mode-2 affine, float(acc) + bias (+ res), rounded once)
+//
+// NRM instances first replace every in-image input value of channel c by group_silu's normalize_silu8 with unit
+// weight and zero bias, half(v / (1 + expf(-v))) for v = (x - mean[n, c]) * rstd[n, c] (stats float2 [N * C]); the
+// zero padding stays zero. That is InstanceNorm + SiLU applied to x before the conv, without writing it out.
 #include <cuda_fp16.h>
 
 __device__ __forceinline__ float act_cutlass(float v, int act) {  // fvm_conv act_f
@@ -53,6 +57,17 @@ __device__ __forceinline__ void mma16816(unsigned* d, const unsigned* a, unsigne
                  : "+r"(d[0]), "+r"(d[1]) : "r"(a[0]), "r"(a[1]), "r"(a[2]), "r"(a[3]), "r"(b0), "r"(b1));
 }
 __device__ __forceinline__ __half2 u2h(unsigned u) { return *reinterpret_cast<__half2*>(&u); }
+// The fast path of nvcc's IEEE n / d (sm_80 .. sm_120: MUFU.RCP, one Newton step, a correction FMA), without its
+// FCHK branch to the slow path: correctly rounded for normal n, d whose quotient and intermediates stay normal (the
+// caller checks a safe range and falls back to n / d), so the 8 divisions of a pack interleave instead of running
+// one after the other between branches.
+__device__ __forceinline__ float div_fast(float n, float d) {
+    float r;
+    asm("rcp.approx.ftz.f32 %0, %1;" : "=f"(r) : "f"(d));
+    r = __fmaf_rn(r, __fmaf_rn(-d, r, 1.f), r);
+    float q = __fmaf_rn(n, r, 0.f);
+    return __fmaf_rn(r, __fmaf_rn(-d, q, n), q);
+}
 
 
 // Shared memory: weights [C / 16][9][K][16] then the halo tile [C / 16][NPIX][16]; 32-byte rows, the two 16-byte
@@ -60,13 +75,15 @@ __device__ __forceinline__ __half2 u2h(unsigned u) { return *reinterpret_cast<__
 __device__ __forceinline__ int swz(int row, int half) { return (half ^ ((row >> 2) & 1)) * 8; }
 
 // WY x WX warps, each 4 x 8 output pixels: output tile TH x TW = 4 WY x 8 WX.
-template <int C, int K, int ORD, int WY, int WX>
+template <int C, int K, int ORD, int WY, int WX, bool NRM>
 __device__ __forceinline__ void halo3(const __half* __restrict__ x, int ldx, const __half* __restrict__ w,
                                       const void* __restrict__ bias, int fb, const __half* __restrict__ res,
-                                      __half* __restrict__ y, int ldy, int N, int H, int W, int act) {
+                                      __half* __restrict__ y, int ldy, int N, int H, int W, int act,
+                                      const float2* __restrict__ stats) {
     constexpr int PL = C / 16, NJ = K / 8, NT = 32 * WY * WX, TH = 4 * WY, TW = 8 * WX, HWD = TW + 2;
     constexpr int NPIX = (TH + 2) * HWD;
     static_assert(C % 16 == 0 && K % 16 == 0, "16-channel planes, pairs of n8 tiles");
+    static_assert(NT % (PL * 2) == 0, "every thread loads (and normalizes) the same 8 channels of each pixel");
     extern __shared__ __align__(16) unsigned char smem[];
     __half* Ws = reinterpret_cast<__half*>(smem);
     __half* Xs = Ws + PL * 9 * K * 16;
@@ -117,7 +134,42 @@ __device__ __forceinline__ void halo3(const __half* __restrict__ x, int ldx, con
                     for (int j = 0; j < NJ; ++j) rr[i][h][j] = *reinterpret_cast<const unsigned*>(rp + j * 8);
                 }
         }
+        float mu[8], rs[8];
+        if (NRM) {
+#pragma unroll
+            for (int j = 0; j < 8; ++j) {
+                float2 st = stats[n * C + (tid % (PL * 2)) * 8 + j];
+                mu[j] = st.x;
+                rs[j] = st.y;
+            }
+        }
         cp_wait<0>();
+        if (NRM) {  // the units this thread copied (load's mapping), so no barrier before
+            const int q = tid % (PL * 2), x0 = bx * TW - 1, y0 = by * TH - 1;
+            for (int hp = tid / (PL * 2); hp < NPIX; hp += NT / (PL * 2)) {
+                int iy = y0 + hp / HWD, ix = x0 + hp % HWD;
+                if ((unsigned)iy >= (unsigned)H || (unsigned)ix >= (unsigned)W) continue;
+                uint4* p = reinterpret_cast<uint4*>(Xs + ((q >> 1) * NPIX + hp) * 16 + swz(hp, q & 1));
+                uint4 v = *p;
+                __half* e = reinterpret_cast<__half*>(&v);
+                float u[8], d[8], q[8];
+                bool ok = true;
+#pragma unroll
+                for (int j = 0; j < 8; ++j) {  // normalize_silu8, weight 1, bias 0
+                    u[j] = fmaf((__half2float(e[j]) - mu[j]) * rs[j], 1.f, 0.f);
+                    d[j] = 1.f + expf(-u[j]);
+                    q[j] = div_fast(u[j], d[j]);
+                    ok &= fabsf(u[j]) >= 0x1p-30f && d[j] < 0x1p60f;
+                }
+                if (!ok) {  // u = 0 or tiny, or d huge: IEEE division (u / d below), as normalize_silu8 does
+#pragma unroll
+                    for (int j = 0; j < 8; ++j) q[j] = u[j] / d[j];
+                }
+#pragma unroll
+                for (int j = 0; j < 8; ++j) e[j] = __float2half_rn(q[j]);
+                *p = v;
+            }
+        }
         __syncthreads();
         unsigned acc[2][NJ][2];
 #pragma unroll
@@ -196,14 +248,15 @@ __device__ __forceinline__ void halo3(const __half* __restrict__ x, int ldx, con
     cp_wait<0>();
 }
 
-#define HALO3(C, K, ORD, WY, WX)                                                                                           \
-    extern "C" __global__ void __launch_bounds__(32 * WY * WX) halo3_c##C##_k##K##_o##ORD##_w##WY##x##WX(             \
+#define HALO3(C, K, ORD, WY, WX, NRM, SFX)                                                                                 \
+    extern "C" __global__ void __launch_bounds__(32 * WY * WX) halo3_c##C##_k##K##_o##ORD##_w##WY##x##WX##SFX(        \
         const __half* x, int ldx, const __half* w, const void* bias, int fb, const __half* res, __half* y, int ldy,       \
-        int N, int H, int W, int act) {                                                                                    \
-        halo3<C, K, ORD, WY, WX>(x, ldx, w, bias, fb, res, y, ldy, N, H, W, act);                                          \
+        int N, int H, int W, int act, const float2* stats) {                                                               \
+        halo3<C, K, ORD, WY, WX, NRM>(x, ldx, w, bias, fb, res, y, ldy, N, H, W, act, stats);                              \
     }
 // 4 x 3 warps (16 x 24 pixels) was the fastest of 8x1, 4x2, 4x3, 6x2 on HRNet's shapes (results/kgap_trt/hrnet_halo)
-HALO3(32, 32, 0, 4, 3)
-HALO3(32, 32, 1, 4, 3)
-HALO3(48, 48, 0, 4, 3)
-HALO3(48, 48, 1, 4, 3)
+HALO3(32, 32, 0, 4, 3, false, )
+HALO3(32, 32, 1, 4, 3, false, )
+HALO3(48, 48, 0, 4, 3, false, )
+HALO3(48, 48, 1, 4, 3, false, )
+HALO3(48, 48, 0, 4, 3, true, _n)  // WAFT-Stereo resconv: IN + SiLU -> conv

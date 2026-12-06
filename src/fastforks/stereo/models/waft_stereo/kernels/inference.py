@@ -24,8 +24,8 @@ import torch.nn.functional as F
 from torch import nn
 
 from fastforks._core.patch import is_base, override
-from fastforks.kernels import dpt_fused, norm_act, stereo_warp
-from fastforks.kernels.group_silu import group_silu
+from fastforks.kernels import dpt_fused, halo_conv, norm_act, stereo_warp
+from fastforks.kernels.group_silu import group_silu, group_stats
 from fastforks.shared import cnn_kernels
 from fastforks.shared.cnn_kernels import ACT, CL, conv_ep
 from fastforks.shared.depth_anything_v2 import use_fast_vit
@@ -78,14 +78,37 @@ def _in_act(
     return y
 
 
+def _in_act_conv(
+    conv: nn.Conv2d,
+    x: torch.Tensor,
+    eps: float,
+    gsilu: Callable[..., torch.Tensor],
+    *,
+    inplace: bool,
+    r: torch.Tensor | None = None,
+) -> torch.Tensor:
+    """`conv_ep(conv, _in_act(x, eps, SiLU), r=r)`; a halo_conv conv applies group_silu's IN + SiLU to its input tiles
+    instead (`halo_conv.conv3(pre=)`, the same bits), so the normalized map is not written out."""
+    if (
+        gsilu is group_silu
+        and getattr(conv, "_halo", False)
+        and x.shape[1] == halo_conv.PRE_CHANNELS
+        and x.is_contiguous(memory_format=CL)
+        and x.data_ptr() % 16 == 0
+        and halo_conv.supported(x, conv.weight, conv.stride, conv.padding)
+        and (r is None or r.shape == (x.shape[0], conv.out_channels, *x.shape[2:]))
+    ):
+        return halo_conv.conv3(x, conv.weight, conv._bias32, r, 0, 0, pre=group_stats(x, x.shape[1], eps))
+    return conv_ep(conv, _in_act(x, eps, ACT["silu"], inplace=inplace, gsilu=gsilu), r=r)
+
+
 def _resconv_forward(self: nn.Module, x: torch.Tensor) -> torch.Tensor:
     """IN -> SiLU -> conv -> IN -> SiLU -> conv, + skip."""
     n0, _, c0, n1, _, c1 = self.conv
     skip = x if isinstance(self.skip_conv, nn.Identity) else conv_ep(self.skip_conv, x)
     gsilu = norm_act.group_silu if self._fast_norm else group_silu
-    y = conv_ep(c0, _in_act(x, n0.eps, ACT["silu"], inplace=False, gsilu=gsilu))
-    y = _in_act(y, n1.eps, ACT["silu"], inplace=True, gsilu=gsilu)
-    return conv_ep(c1, y, r=skip.contiguous(memory_format=CL))
+    y = _in_act_conv(c0, x, n0.eps, gsilu, inplace=False)
+    return _in_act_conv(c1, y, n1.eps, gsilu, inplace=True, r=skip.contiguous(memory_format=CL))
 
 
 def _mlp_conv_forward(self: nn.Module, x: torch.Tensor) -> torch.Tensor:

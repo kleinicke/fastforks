@@ -322,6 +322,30 @@ def test_halo_conv_ep(dev, seed):
     torch.testing.assert_close(got, ref, rtol=5e-3, atol=5e-3 * ref.abs().max().item())
 
 
+@pytest.mark.parametrize("seed", SEEDS)
+def test_halo_conv_pre(dev, seed):
+    """`halo_conv.conv3(pre=stats)` (InstanceNorm + SiLU on the input tiles) has the bits of group_silu's pass, then
+    conv3: batch 1-2, residual or not, odd sizes; a constant channel (x = mean: the u = 0 division path) and one with an
+    outlier (u < -41: the 1 + exp(-u) > 2^60 path)."""
+    r, g, mag = _rng(seed, "halo_conv_pre"), _gen(seed), MAGS[seed % 3]
+    c, eps = halo_conv.PRE_CHANNELS, 1e-5
+    norm = torch.nn.GroupNorm(c, c, eps).to(dev, torch.float16)
+    norm.weight.data.fill_(1)
+    norm.bias.data.zero_()
+    wt = _half_cl(_randn(g, c, c, 3, 3) / math.sqrt(9 * c), dev)
+    b = _randn(g, c, mag=mag).to(dev)
+    for n, hgt, wid in ((1, r.randint(1, 45), r.randint(2, 60)), (2, 41, r.randint(50, 60))):  # 41 x 50: u < -45
+        x = _randn(g, n, c, hgt, wid, mag=mag, offset=0.3)
+        x[:, 0] = 0.5
+        x[:, 1] = 0.0
+        x[:, 1, 0, 0] = -1000.0
+        x = _half_cl(x, dev)
+        res = _half_cl(_randn(g, n, c, hgt, wid, mag=mag), dev) if n == 2 else None
+        ref = halo_conv.conv3(group_silu.group_silu(norm, x, inplace=False), wt, b, res, 0, 0)
+        got = halo_conv.conv3(x, wt, b, res, 0, 0, pre=group_silu.group_stats(x, c, eps))
+        assert torch.equal(got.view(torch.int16), ref.view(torch.int16)), (n, hgt, wid)
+
+
 def _same(a: torch.Tensor, b: torch.Tensor) -> bool:
     """Same dtype, shape, strides and bits (float32 / float16)."""
     i = torch.int32 if a.dtype == torch.float32 else torch.int16
