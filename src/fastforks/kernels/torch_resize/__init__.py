@@ -5,7 +5,8 @@ bilinear upsample 140 us for an 8 MB write, the antialiased 1080 x 1920 x 3 -> 3
 25 MB read). These kernels do the same float32 operations in the same order: `bilinear` (align_corners=False),
 `antialias` (bilinear filter, align_corners=False), `minmax` + `bilinear(norm=...)` (resize a min-max normalised map
 without writing it), `antialias(..., part=...)` + `norm_cl` (u2net's network input), `bilinear_minmax` (min-max of a
-resized map) and `bilinear_cl` (isnet's network input).
+resized map), `bilinear_cl` (isnet's network input), `resize_crop` (the classification input) and `pil_cl` (Pillow's
+two passes in one launch: the RT-DETR family input).
 """
 
 from __future__ import annotations
@@ -39,6 +40,7 @@ SIGNATURES = {
     "bl_cl": "pp" + "i" * 4 + "ff" + "f" * 6,
     "aa_crop": "ppppppp" + "i" * 11 + "f" * 7,
     "aa_rows": "pppp" + "i" * 7,
+    "pil2_cl": "pppppp" + "i" * 8,
 }
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 _SUFFIX = {torch.float32: "f", torch.float16: "h"}
@@ -224,4 +226,30 @@ def resize_crop(  # noqa: PLR0913 - the resize, the window and the value map
         lib.launch("aa_rows", *_grid(rows, ow, b * 3), x, t, wx, sx, ih, iw, ow, left, nx, r0, rows)
     args = (wx, sx, wy, sy, ih, iw, oh, ow, top, left, nx, ny, r0, rows, flags, mul or 1.0, *mean, *std)
     lib.launch("aa_crop", *_grid(oh, ow, b * 3), x, t, y, *args)
+    return y
+
+
+def pil_cl(x: torch.Tensor, passes: list[tuple[bool, torch.Tensor, torch.Tensor]]) -> torch.Tensor | None:
+    """`detr_ops.prepare` of `x / 255` in one launch from uint8 levels: Pillow's two passes, `/ 255`, float16 CL.
+
+    `x` `[B, 3, H, W]` contiguous CUDA uint8; `passes` both axes as `pil_resize.pil_passes`. None: not taken
+    (one axis unchanged, other types, over 64 KiB of shared memory).
+    """
+    if not (x.is_cuda and x.ndim == 4 and x.dtype == torch.uint8 and x.is_contiguous()):  # noqa: PLR2004
+        return None
+    if len(passes) != 2 or not x.numel() or x.shape[1] != 3:  # noqa: PLR2004 - one pass per axis, RGB
+        return None
+    b, c, h, w = x.shape
+    (v1, i1, k1), (_, i2, k2) = passes
+    oh, ow = (i1.shape[0], i2.shape[0]) if v1 else (i2.shape[0], i1.shape[0])
+    t1, t2 = i1.shape[1], i2.shape[1]
+    # pass-two source indices one 32 x 32 tile reads: 31 steps of the scale, plus the taps and rounding
+    span = int(31 * (w / ow if v1 else h / oh)) + t2 + 2
+    smem = 256 * (t1 + t2) + (96 * span + 15) // 16 * 16 + 6144  # tables, pass-one values, output tile
+    if smem > 64 << 10:
+        return None
+    y = torch.empty((b, oh, ow, c), dtype=torch.float16, device=x.device).permute(0, 3, 1, 2)
+    grid = (-(-ow // 32), -(-oh // 32), b)
+    args = (h, w, oh, ow, t1, t2, int(v1), span)
+    load(x.device).launch("pil2_cl", grid, (_BX, _BY, 1), x, i1, k1, i2, k2, y, *args, smem=smem)
     return y

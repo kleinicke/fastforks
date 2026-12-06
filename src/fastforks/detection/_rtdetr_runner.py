@@ -34,8 +34,8 @@ _SEEN = 64  # fixed: shapes counted towards a capture (GraphCache's default boun
 
 
 def prepare(image: torch.Tensor, size: int) -> torch.Tensor:
-    """`[B, 3, H, W]` RGB in `[0, 1]` -> `[B, 3, size, size]` (PIL bilinear on the uint8 image)."""
-    x = image.mul(255).round_()
+    """`[B, 3, H, W]` RGB in `[0, 1]` or uint8 levels -> `[B, 3, size, size]` (PIL bilinear on the uint8 image)."""
+    x = image.float() if image.dtype == torch.uint8 else image.mul(255).round_()
     if tuple(image.shape[-2:]) != (size, size):
         x = pil_bilinear(x, (size, size))
     return x / 255
@@ -153,11 +153,20 @@ class Kernels(Portable):
             else None
         )
         self._seen: dict[tuple, int] = {}  # calls per shape until its capture
+        self._resize = None  # `torch_resize` where the card lists it: `prepare` in one launch, from uint8 images
+        if "torch_resize" in ctx.card.kernel_libs_on(ctx.device):
+            from fastforks.kernels import torch_resize  # noqa: PLC0415 - optional kernel library
+
+            self._resize = torch_resize
+            self.uint8_input = True  # ty: ignore[invalid-attribute-access] - this instance: no float32 image copy
 
     def _input(self, images: torch.Tensor, size: int) -> torch.Tensor:
-        """`prepare` in two launches (bit-exact) when both axes are resized to float16; else the portable step."""
+        """`prepare` in one or two launches (bit-exact) if both axes are resized to float16; else the portable step."""
         passes = pil_passes(images.shape, (size, size), images.device)
-        x = self.detr_ops.prepare(images, passes) if self.dt == torch.float16 else None
+        x = None
+        if self.dt == torch.float16:
+            x = self._resize.pil_cl(images, passes) if self._resize is not None else None
+            x = self.detr_ops.prepare(images, passes) if x is None else x
         return super()._input(images, size) if x is None else x
 
     def _eager(self, x: torch.Tensor) -> torch.Tensor:

@@ -38,6 +38,7 @@ from fastforks.kernels import (
 )
 from fastforks.ocr import _crop, _runner
 from fastforks.shared import cnn_kernels
+from fastforks.shared.pil_resize import pil_bicubic, pil_bilinear, pil_passes
 from fastforks.stereo.models.las2 import kernels as las2_kernels
 
 pytestmark = pytest.mark.gpu
@@ -252,8 +253,8 @@ def _same(a: torch.Tensor, b: torch.Tensor) -> bool:
 def test_torch_resize(dev, seed):
     """torch_resize equals F.interpolate (bilinear, antialiased bilinear) bit for bit, float32 and float16, up and down
     (odd sizes, 1-pixel sides, same size); the resize of a min-max normalised map, the min-max of a resized map and
-    u2net's / isnet's network inputs (`norm_cl`, `bilinear_cl`) and the classification input (`resize_crop`) as in
-    torch."""
+    u2net's / isnet's network inputs (`norm_cl`, `bilinear_cl`), the classification input (`resize_crop`) and the
+    RT-DETR input (`pil_cl`) as in torch."""
     r, g, mag = _rng(seed, "torch_resize"), _gen(seed), MAGS[seed % 3]
     tiny = 1e-8
     for _ in range(6):
@@ -298,6 +299,14 @@ def test_torch_resize(dev, seed):
         x = (_randn(g, r.choice((1, 2)), 3, r.randint(60, 1400), r.randint(60, 1400)) * 0.3 + 0.5).to(dev)
         got = resize_crop_scale_kernel(x, io, torch_resize)
         assert got is None or _same(got, scale(resize_crop(x, io), io).contiguous()), (io, x.shape)
+    for cubic in (False, True):  # RT-DETR input: Pillow's two passes from uint8 levels, / 255, float16 channels-last
+        iw = r.randint(8, 900)
+        ih = r.choice((r.randint(8, 900), 3 * iw + 50))  # the second: vertical pass first
+        oh, ow = r.randint(32, 700), r.randint(32, 700)
+        x = torch.randint(0, 256, (r.choice((1, 2)), 3, ih, iw), generator=g, dtype=torch.uint8).to(dev)
+        got = torch_resize.pil_cl(x, pil_passes(x.shape, (oh, ow), dev, cubic=cubic))
+        ref = (pil_bicubic if cubic else pil_bilinear)(x, (oh, ow)).div(255).half().contiguous(memory_format=CL)
+        assert got is None or _same(got, ref), (cubic, x.shape, oh, ow)
 
 
 @pytest.mark.parametrize("seed", SEEDS)

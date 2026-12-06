@@ -466,3 +466,89 @@ extern "C" __global__ void __launch_bounds__(256) aa_rows(const float* __restric
     for (int j = 1; j < xs.y; ++j) h = __fmaf_rn(__ldg(q + j), wxp[j], h);
     t[(p * R + r) * ow + ox] = h;
 }
+
+// Pillow's two fixed-point passes (bilinear / bicubic taps of `pil_resize.pil_passes`) in one launch from uint8 RGB
+// levels: the RT-DETR family input. src: uint8 [B, 3, H, W]. Pass one along y if v1 (taps i1 / w1 per output row), else
+// along x; its sums are clamped to 0..255 as Pillow's intermediate image; pass two along the other axis. Same integer
+// sums as `detr_ops` prepare_pass1 / prepare_pass2. dst: half(level / 255) channels-last [B, OH, OW, 3].
+// A block is a 32 x 32 output tile. Shared memory: the tile's tap tables ([tap][position]), the pass-one values at the
+// pass-two source indices the tile reads (`span` bounds their count), the output tile (coalesced stores). Pass one
+// gathers from global memory, a warp along the source row; each thread keeps 4 sums in flight in both passes.
+extern "C" __global__ void __launch_bounds__(256) pil2_cl(const uint8_t* src, const long long* i1, const int* w1,
+                                                          const long long* i2, const int* w2, __half* dst, int h,
+                                                          int w, int oh, int ow, int t1, int t2, int v1, int span) {
+    extern __shared__ int tab[];  // ti1, tw1 [t1][32], ti2, tw2 [t2][32], pass-one values, output tile
+    const int tx = threadIdx.x, ty = threadIdx.y, tid = ty * 32 + tx, b = blockIdx.z;
+    const int ox0 = blockIdx.x * 32, oy0 = blockIdx.y * 32;
+    const int o1 = v1 ? oy0 : ox0, m1 = min(32, (v1 ? oh : ow) - o1);
+    const int o2 = v1 ? ox0 : oy0, m2 = min(32, (v1 ? ow : oh) - o2);
+    int *ti1 = tab, *tw1 = ti1 + 32 * t1, *ti2 = tw1 + 32 * t1, *tw2 = ti2 + 32 * t2;
+    uint8_t* mid = (uint8_t*)(tw2 + 32 * t2);  // v1: [3][p][s], else [3][s][p] (p: pass-one position in the tile)
+    __half* tile = (__half*)(mid + ((96 * span + 15) & ~15));  // [32][32 * 3]
+    const int lo2 = (int)i2[(long long)o2 * t2], r2 = (int)i2[(long long)(o2 + m2) * t2 - 1] - lo2 + 1;
+    for (int k = tid; k < m1 * t1; k += 256) {
+        ti1[k % t1 * 32 + k / t1] = (int)i1[(long long)o1 * t1 + k];
+        tw1[k % t1 * 32 + k / t1] = w1[(long long)o1 * t1 + k];
+    }
+    for (int k = tid; k < m2 * t2; k += 256) {
+        ti2[k % t2 * 32 + k / t2] = (int)i2[(long long)o2 * t2 + k] - lo2;
+        tw2[k % t2 * 32 + k / t2] = w2[(long long)o2 * t2 + k];
+    }
+    __syncthreads();
+    const long long hw = (long long)h * w;
+    const uint8_t* plane = src + b * 3 * hw;
+    // pass one: v1 a warp per position (lanes along the source row), else a warp per source row (lanes: positions)
+    const int na = v1 ? m1 : r2, nb = v1 ? r2 : m1;
+    for (int a0 = ty; a0 < na; a0 += 32) {
+        for (int bb = tx; bb < nb; bb += 32) {
+            int m[4][3];
+#pragma unroll
+            for (int u = 0; u < 4; ++u) m[u][0] = m[u][1] = m[u][2] = 1 << 21;
+#pragma unroll 2
+            for (int j = 0; j < t1; ++j) {
+#pragma unroll
+                for (int u = 0; u < 4; ++u) {  // rows past the end repeat the last one: straight-line loads
+                    const int a = min(a0 + 8 * u, na - 1), p = v1 ? a : bb, s = v1 ? bb : a;
+                    const int q = ti1[j * 32 + p], wt = tw1[j * 32 + p];
+                    const uint8_t* at = plane + (v1 ? (long long)q * w + lo2 + s : (long long)(lo2 + s) * w + q);
+                    m[u][0] += (int)__ldg(at) * wt;
+                    m[u][1] += (int)__ldg(at + hw) * wt;
+                    m[u][2] += (int)__ldg(at + 2 * hw) * wt;
+                }
+            }
+#pragma unroll
+            for (int u = 0; u < 4; ++u) {
+                const int a = a0 + 8 * u, p = v1 ? a : bb, s = v1 ? bb : a;
+                if (a >= na) break;
+#pragma unroll
+                for (int ch = 0; ch < 3; ++ch)
+                    mid[v1 ? (ch * 32 + p) * r2 + s : (ch * r2 + s) * 32 + p] = (uint8_t)min(255, max(0, m[u][ch] >> 22));
+            }
+        }
+    }
+    __syncthreads();
+    // pass two: thread (tx, ty) the outputs (tx, ty + 8 i) of the tile
+    int acc[4][3];
+#pragma unroll
+    for (int i = 0; i < 4; ++i) acc[i][0] = acc[i][1] = acc[i][2] = 1 << 21;
+    for (int k = 0; k < t2; ++k) {
+#pragma unroll
+        for (int i = 0; i < 4; ++i) {  // positions past the edge repeat the last one (not stored)
+            const int p = min(v1 ? ty + 8 * i : tx, m1 - 1), q = min(v1 ? tx : ty + 8 * i, m2 - 1);
+            const int s = ti2[k * 32 + q], wt = tw2[k * 32 + q];
+#pragma unroll
+            for (int ch = 0; ch < 3; ++ch) acc[i][ch] += (int)mid[v1 ? (ch * 32 + p) * r2 + s : (ch * r2 + s) * 32 + p] * wt;
+        }
+    }
+#pragma unroll
+    for (int i = 0; i < 4; ++i)
+#pragma unroll
+        for (int ch = 0; ch < 3; ++ch)
+            tile[((ty + 8 * i) * 32 + tx) * 3 + ch] = __float2half((float)min(255, max(0, acc[i][ch] >> 22)) / 255.f);
+    __syncthreads();
+    const int nx = min(32, ow - ox0) * 3;
+    for (int y = ty; y < min(32, oh - oy0); y += 8) {
+        __half* out = dst + (((long long)b * oh + oy0 + y) * ow + ox0) * 3;
+        for (int x = tx; x < nx; x += 32) out[x] = tile[y * 96 + x];
+    }
+}
