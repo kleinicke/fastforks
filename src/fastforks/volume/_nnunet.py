@@ -48,6 +48,22 @@ _SLAB_BYTES = 64 << 20
 _STATS_ELEMENTS = 8 << 20  # fixed: float64 z-score statistics over 32 MiB float32 slices (64 MiB float64 copies)
 
 
+def conv3d(
+    conv: nn.Conv3d, x: torch.Tensor, bias: torch.Tensor | None, padding: Sequence[int] | None = None
+) -> torch.Tensor:
+    """`conv`'s convolution of `x` with `bias` (`padding` replaces its own), as `F.conv3d`.
+
+    A convolution the kernels runners mark `half_acc` (`fuse_blocks`) runs on `cudnn_hacc` in float16 inference: fp16
+    accumulation, tuned plans (the first heuristic plan is up to 2.4x slower on some nnU-Net 3x3x3 geometries).
+    """
+    pad = conv.padding if padding is None else padding
+    if getattr(conv, "half_acc", False) and x.is_cuda and x.dtype == torch.float16 and not torch.is_grad_enabled():
+        from fastforks.kernels import cudnn_hacc  # noqa: PLC0415 - kernels only
+
+        return cudnn_hacc.conv_half_acc(x, conv.weight, bias, pad, conv.stride, conv.dilation, tune=True)  # ty: ignore[invalid-argument-type]
+    return F.conv3d(x, conv.weight, bias, conv.stride, pad, conv.dilation, conv.groups)
+
+
 class _ConvNormAct(nn.Module):
     """`ConvDropoutNormReLU` without dropout: conv, InstanceNorm (affine), LeakyReLU (slope 1: none)."""
 
@@ -74,7 +90,7 @@ class _ConvNormAct(nn.Module):
         if conv.bias is not None and exporting_for_mlx():
             # The instance norm removes any per-channel constant: on MLX the bias is one more pass over the map.
             return self.norm_act(F.conv3d(x, conv.weight, None, conv.stride, conv.padding, conv.dilation, conv.groups))
-        return self.norm_act(conv(x))
+        return self.norm_act(conv3d(conv, x, conv.bias))
 
     def norm_act(self, y: torch.Tensor) -> torch.Tensor:
         """`leaky_relu(norm(y))` as one scale / shift per channel: `InstanceNorm3d` on `channels_last_3d` is slow."""
@@ -138,17 +154,17 @@ def _conv_slabs_(conv: nn.Conv3d, y: torch.Tensor, bias: torch.Tensor | None, de
     A slab reads one slice beyond either end. Its output overwrites the slices no later slab reads; its last slice,
     which the next slab still reads, is written once that slab has run. Peak: `y` and about two slabs, not two maps.
     """
-    d, w, pad = y.shape[2], conv.weight, tuple(int(p) for p in conv.padding)  # `slab_depth`: no string padding
+    d, pad = y.shape[2], tuple(int(p) for p in conv.padding)  # `slab_depth`: no string padding, stride 1
     inner = (0, *pad[1:])
     held: torch.Tensor | None = None
     for a in range(0, d, depth):
         b = min(a + depth, d)
         if a == 0:  # the volume's ends: zero padding, the slice past the slab dropped
-            out = F.conv3d(y[:, :, : b + 1], w, bias, 1, pad)[:, :, :b]
+            out = conv3d(conv, y[:, :, : b + 1], bias)[:, :, :b]
         elif b == d:
-            out = F.conv3d(y[:, :, a - 1 :], w, bias, 1, pad)[:, :, 1:]
+            out = conv3d(conv, y[:, :, a - 1 :], bias)[:, :, 1:]
         else:
-            out = F.conv3d(y[:, :, a - 1 : b + 1], w, bias, 1, inner)
+            out = conv3d(conv, y[:, :, a - 1 : b + 1], bias, inner)
         if held is not None:
             y[:, :, a - 1].copy_(held)
         y[:, :, a : b - 1].copy_(out[:, :, :-1])
@@ -238,10 +254,7 @@ class _BasicBlock(nn.Module):
             residual_epilogue = vol_norm.residual_act_
             if vol_norm.residual_supported(y, res):
                 conv = self.conv2.conv
-                if depth:
-                    y = _conv_slabs_(conv, y, None, depth)
-                else:
-                    y = F.conv3d(y, conv.weight, None, conv.stride, conv.padding, conv.dilation, conv.groups)
+                y = _conv_slabs_(conv, y, None, depth) if depth else conv3d(conv, y, None)
                 if vol_norm.residual_supported(y, res):
                     norm = self.conv2.norm
                     return vol_norm.norm_act_(
@@ -403,9 +416,9 @@ def _decode_into_skip(
         joined = torch.cat((upsampled, skip[:, :, lo:hi]), dim=1).contiguous(memory_format=torch.channels_last_3d)
         del upsampled
         if start > 0 and stop < depth:
-            part = F.conv3d(joined, conv.weight, None, padding=inner)
+            part = conv3d(conv, joined, None, inner)
         else:
-            part = F.conv3d(joined, conv.weight, None, padding=padding)[:, :, start - lo : stop - lo]
+            part = conv3d(conv, joined, None)[:, :, start - lo : stop - lo]
         if held is not None:
             skip[:, :, start - 1].copy_(held)
         if stop < depth:
@@ -1169,7 +1182,7 @@ class Predictor:
         self,
         acc: torch.Tensor,
         n: torch.Tensor | None,
-        head: nn.Conv3d,
+        head: nn.Module,
         features: torch.Tensor,
         position: tuple[int, int, int],
         k: int,
@@ -1179,19 +1192,24 @@ class Predictor:
         a, b, c = position
         depth, height, width = features.shape[2:]
         ys, xs = slice(b, b + height), slice(c, c + width)
-        scores = weight = None
-        if vol_norm.head_supported(head) and features[0].permute(1, 2, 3, 0).is_contiguous():
-            weight = head.weight.reshape(head.out_channels, -1).float()  # [C, 32]: tiny, converted per tile
+        scores = fused_head = None
+        if (
+            isinstance(head, nn.Conv3d)  # narrows for ty; head_supported checks it
+            and head.bias is not None
+            and vol_norm.head_supported(head)
+            and features[0].permute(1, 2, 3, 0).is_contiguous()
+        ):
+            fused_head = (head.weight.reshape(head.out_channels, -1).float(), head.bias)  # [C, 32]: tiny, per tile
         else:
             scores = head(features)[0]
         fused = scores is None or scores.permute(1, 2, 3, 0).is_contiguous()
-        if not fused:
+        if scores is not None and not fused:
             scores.mul_(self._gauss[k : k + depth])
         for physical, local in _depth_slices(a + k, depth, acc.shape[2]):
             target = acc[0, :, physical, ys, xs]
             weights = self._gauss[k + local.start : k + local.stop]
             if scores is None:
-                vol_norm.head_accumulate_(target, features[0, :, local], weight, head.bias, weights)
+                vol_norm.head_accumulate_(target, features[0, :, local], *fused_head, weights)  # ty: ignore[not-iterable]
             elif fused:
                 vol_norm.accumulate_(target, scores[:, local], weights)
             else:

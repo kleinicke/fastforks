@@ -487,14 +487,17 @@ class Kernels(Portable):
     """Portable + conv bias, InstanceNorm and LeakyReLU as one in-place kernel (`vol_norm`) on the fp16 feature maps."""
 
     def __init__(self, ctx: Context) -> None:
-        """Load `vol_norm` first, then the network."""
-        from fastforks.kernels import vol_norm  # noqa: PLC0415 - kernels only
+        """Load `vol_norm` (float16: and `cudnn_hacc`) first, then the network."""
+        from fastforks.kernels import cudnn_hacc, vol_norm  # noqa: PLC0415 - kernels only
 
         vol_norm.load(ctx.device)
+        if ctx.dtype == "float16":
+            cudnn_hacc.load(ctx.device)
         super().__init__(ctx)
 
     def _build(self, net: UNet) -> UNet:
-        fuse_blocks(net, half=self.ctx.dtype == "float16")
+        half = self.ctx.dtype == "float16"
+        fuse_blocks(net, half=half, half_acc=half)
         return net
 
 

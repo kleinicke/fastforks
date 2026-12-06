@@ -212,10 +212,11 @@ def accumulate_(out: torch.Tensor, logits: torch.Tensor, gaussian: torch.Tensor)
     )
 
 
-def head_supported(head: torch.nn.Conv3d) -> bool:
-    """Whether `head_accumulate_` runs this 1x1x1 head faster than cuDNN (few classes: memory-bound)."""
+def head_supported(head: torch.nn.Module) -> bool:
+    """Whether `head_accumulate_` runs this 1x1x1 convolution head faster than cuDNN (few classes: memory-bound)."""
     return (
-        head.in_channels == HEAD_CIN
+        isinstance(head, torch.nn.Conv3d)
+        and head.in_channels == HEAD_CIN
         and head.out_channels <= _HEAD_CLASSES
         and head.kernel_size == (1, 1, 1)
         and head.groups == 1
