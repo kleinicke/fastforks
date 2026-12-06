@@ -50,14 +50,21 @@ def _sigmoid(x: np.ndarray) -> np.ndarray:
     return (1 / (1 + np.exp(-x))).astype(np.float32)
 
 
-def decode(maps: tuple[np.ndarray, ...], grid: np.ndarray, strides: np.ndarray) -> tuple[np.ndarray, ...]:
-    """float32 boxes `[B, N, 4]` (x0, y0, x1, y1; not clamped), objectness and class probabilities of NHWC head maps."""
+def heads(maps: tuple[np.ndarray, ...]) -> tuple[np.ndarray, np.ndarray]:
+    """Box distances plus objectness logit `[B, N, 5]` and class logits `[B, N, classes]` of NHWC head maps."""
     b = maps[0].shape[0]
-    box = np.concatenate([m.astype(np.float32).reshape(b, -1, m.shape[-1]) for m in maps[0::2]], 1)
-    cls = np.concatenate([m.astype(np.float32).reshape(b, -1, m.shape[-1]) for m in maps[1::2]], 1)
+    return (
+        np.concatenate([m.reshape(b, -1, m.shape[-1]) for m in maps[0::2]], 1),
+        np.concatenate([m.reshape(b, -1, m.shape[-1]) for m in maps[1::2]], 1),
+    )
+
+
+def boxes_of(box: np.ndarray, grid: np.ndarray, strides: np.ndarray) -> np.ndarray:
+    """float32 boxes `[n, 4]` (x0, y0, x1, y1; not clamped) of `n` cells' head rows `[n, 5]`, positions, strides."""
+    box = box.astype(np.float32)
     s = strides[:, None]
     centre, half = (box[..., :2] + grid) * s, np.exp(box[..., 2:4]) * s / 2
-    return np.concatenate((centre - half, centre + half), -1), _sigmoid(box[..., 4]), _sigmoid(cls)
+    return np.concatenate((centre - half, centre + half), -1)
 
 
 class MlxPortable(Runner):
@@ -110,13 +117,23 @@ class MlxPortable(Runner):
         csp.options(self.graph, gemm1x1=False)
         maps = self.mlx(mx.array(np.ascontiguousarray(x.transpose(0, 2, 3, 1))))
         mx.eval(*maps)
-        boxes, obj, cls = decode(tuple(np.array(m, copy=False) for m in maps), *self.grid)
-        label, conf = cls.argmax(-1), cls.max(-1)
-        score = obj * conf
+        box, logits = heads(tuple(np.array(m, copy=False) for m in maps))
+        grid, strides = self.grid
+        thr = float(score_threshold)
+        # objectness and class probability are both at most 1, so a score reaches the threshold only if each does:
+        # the cells whose objectness logit is just below `floor` stay out, the exact test on the float32 sigmoids
+        # follows for the rest (the same scores as the sigmoid of every logit)
+        floor = np.float32(np.log(thr / (1 - thr)) - 1e-3) if 0 < thr < 1 else None
         out = []
-        for i in range(len(boxes)):
-            keep = np.flatnonzero(score[i] >= score_threshold)
-            b, s, lb = boxes[i][keep] / np.float32(r), score[i][keep], label[i][keep].astype(np.int64)
+        for i in range(len(box)):
+            obj = box[i][:, 4].astype(np.float32)
+            cand = np.flatnonzero(obj >= floor) if floor is not None else np.arange(len(obj))
+            cls = _sigmoid(logits[i][cand].astype(np.float32))
+            label, conf = cls.argmax(-1), cls.max(-1)
+            score = _sigmoid(obj[cand]) * conf
+            keep = score >= score_threshold
+            cell, s, lb = cand[keep], score[keep], label[keep].astype(np.int64)
+            b = boxes_of(box[i][cell], grid[cell], strides[cell]) / np.float32(r)
             if len(b):
                 keep = batched_nms(b, s, lb, p.nms_iou)[: p.max_detections]
                 b, s, lb = b[keep], s[keep], lb[keep]

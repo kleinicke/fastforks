@@ -53,15 +53,27 @@ def cv2_linear_host(x: np.ndarray, h: int, w: int, scale: float = 1.0) -> np.nda
         )
         return ((v + 2) >> 2).astype(np.uint8)
     x0, x1, a0, a1 = taps(win, w, rows=False)
-    y0, y1, b0, b1 = taps(hin, h, rows=True)
-    out = []
-    for y, b in ((y0, b0), (y1, b1)):
-        rows = x[..., y, :]
-        r = levels(rows[..., x0]) * a0
-        r += levels(rows[..., x1]) * a1
-        r >>= 4
-        r *= b[:, None]
-        r >>= 16
-        out.append(r)
-    r = out[0] + out[1] + 2
-    return (r >> 2).astype(np.uint8)
+    _, _, b0, b1 = taps(hin, h, rows=True)
+    used, at0, at1 = _rows(hin, h)
+    # the horizontal pass once per source row either vertical tap reads (an upscale reads each row about twice)
+    src = x[..., used, :]
+    r = levels(src[..., x0]) * a0
+    r += levels(src[..., x1]) * a1
+    r >>= 4
+    out = np.take(r, at0, axis=-2)  # `take` is 4x faster than fancy indexing on this axis
+    out *= b0[:, None]
+    out >>= 16
+    low = np.take(r, at1, axis=-2)
+    low *= b1[:, None]
+    low >>= 16
+    out += low
+    out += 2
+    return (out >> 2).astype(np.uint8)
+
+
+@functools.lru_cache(maxsize=64)
+def _rows(n_in: int, n_out: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """The source rows either vertical tap reads (sorted) and where each output row's two taps are among them."""
+    y0, y1, _, _ = taps(n_in, n_out, rows=True)
+    used, inverse = np.unique(np.concatenate((y0, y1)), return_inverse=True)
+    return used, inverse[: len(y0)], inverse[len(y0) :]
