@@ -406,7 +406,14 @@ CHANGELOG. The conversion sources changed, so `sam3` reconverts once.
   importing the pool lazily at each use, because torch itself imports `ThreadPoolExecutor`, so torch outputs still failed.
 - `fork`: MLX cannot be made to work in a child of a process that had imported `mlx.core` (raw MLX segfaults the same
   way, even after only the import), so `_core/forked.py` records it in an at-fork hook and model loads / calls raise.
-  Not detected: a fork before `import fastforks` ran. Not guarded: MLX entry points that are not models (e.g. matching
+  Not detected: a fork before `import fastforks` ran (analysis 2026-12-06: the missed case is parent `import mlx.core`,
+  `fork()`, child then `import fastforks`; the hook is not registered in the child, so `mlx_lost` stays False and MLX
+  segfaults as in raw MLX. No cheap reliable detection: at `import fastforks` time `"mlx.core" in sys.modules` is true
+  both for an inherited import and for a child that imported it itself after the fork (which works), and for a plain
+  user script; MLX records no pid; `multiprocessing.parent_process()` only covers multiprocessing children, not
+  `os.fork` or DataLoader-less pools, and still cannot tell inherited from fresh imports. Any heuristic would raise
+  false errors on working setups, so nothing was changed. Recommendation: keep it a documented limit (import fastforks
+  before forking, or use `spawn`); revisit only if MLX exposes a fork-safe marker). Not guarded: MLX entry points that are not models (e.g. matching
   geometry on MLX). Seen, not fastforks': in such a child PyTorch CPU can segfault too (parent only
   `import mlx.core`, child `Conv2d(3, 64, 3)` on 1x3x640x640: signal 11; with only NumPy imported it runs). Use `spawn`.
 
