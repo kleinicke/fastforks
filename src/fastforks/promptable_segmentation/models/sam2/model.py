@@ -24,10 +24,10 @@ from fastforks.kernels.dpt_fused import load as load_dpt_fused
 from fastforks.promptable_segmentation._runner import Forward, Runner
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import GraphCache
+from fastforks.shared.frame_prefetch import prefetch
 
 from .fast import Neck, neck, pos_embed, prepare, trunk
 from .fused import FusedEncoder
-from fastforks.shared.frame_prefetch import prefetch
 from .net.hieradet import Hiera
 from .net.image_encoder import FpnNeck, ImageEncoder
 from .net.mask_decoder import MaskDecoder

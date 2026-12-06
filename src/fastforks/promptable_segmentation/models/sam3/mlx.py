@@ -228,8 +228,8 @@ class MlxPortable(Runner):
     ) -> dict[str, np.ndarray]:
         """`model._Sam3.track` on MLX (`net.mlx_tracker`): the frames' resize is `pixels`; NumPy in and out."""
         from fastforks._core.mlx import mx  # noqa: PLC0415 - imports mlx
-
         from fastforks.shared.frame_prefetch import prefetch  # noqa: PLC0415 - no PyTorch
+
         from .net import mlx_tracker  # noqa: PLC0415 - imports mlx
 
         if self._mlx_video is None:

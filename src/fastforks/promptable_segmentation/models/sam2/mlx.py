@@ -212,8 +212,8 @@ class MlxPortable(SamArrays):
     ) -> dict[str, np.ndarray]:
         """`SAM2VideoPredictor`, the whole loop on MLX (`mlx_video.MlxTracker.track`)."""
         from fastforks._core.mlx import mx  # noqa: PLC0415 - imports mlx
-
         from fastforks.shared.frame_prefetch import prefetch  # noqa: PLC0415 - only video needs it
+
         from .mlx_video import frame  # noqa: PLC0415 - imports mlx
 
         tracker, ctx = self._mlx_tracker(), self.ctx
