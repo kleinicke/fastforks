@@ -45,3 +45,31 @@ All below their compile rows now: lvface-t 0.735 ms (row 3.38, compile 2.05), lv
 rtmpose-t-face6 2.211, rtmpose-s 1.848, dwpose-s 2.079, zipdepth-base 1.242 (994x1482), uvdoc 1.308 (512),
 rtmo-m 4.27, rtmpose-m-384 5.99, retinaface-mobilenet0.25 1.919, yunet-n 1.532, clip-b16-openai-text 1.843,
 seedvr2-3b 1348 ms (row 2296, compile 1941).
+
+## Batches 3-5: classification, segmentation, promptable segmentation, detection, depth, restoration, pose
+
+Pinned (real admission before = HEAD bce56abe1, after = working tree, `graph_pins3_2026-12-06.jsonl`; graph vs eager
+bit-identical in every row):
+
+| ref | input | before ms | after ms | speedup | peak alloc MiB | reserved MiB |
+|---|---|---|---|---|---|---|
+| segformer-b0-ade20k | 1024x2048 | 5.151 | 2.932 | 1.76x | 115.7 -> 121.1 | 142 -> 164 |
+| segformer-b0-ade20k | 512x512 | 4.241 | 1.334 | 3.18x | 62.2 -> 77.1 | 98 -> 112 |
+| segformer-b5-ade20k | 512x512 | 23.447 | 11.082 | 2.12x | 286.4 -> 260.7 | 354 -> 410 |
+| segnext-mscan-t-ade20k | 1024x2048 | 9.496 | 5.814 | 1.63x | 126.7 -> 106.9 | 158 -> 184 |
+| segnext-mscan-t-ade20k | 512x512 | 8.552 | 3.201 | 2.67x | 69.2 -> 70.5 | 114 -> 126 |
+| efficientvit-sam-l0 (encode + decode) | 1024x1024 | 7.217 | 4.521 | 1.60x | 172.4 -> 173.3 | 202 -> 278 |
+| efficientvit-sam-l1 (encode + decode) | 1024x1024 | 8.249 | 5.237 | 1.58x | 200.4 -> 211.4 | 218 -> 272 |
+| efficientvit-sam-l2 (encode + decode) | 1024x1024 | 9.280 | 6.083 | 1.53x | 227.3 -> 235.0 | 254 -> 352 |
+| hrnet-w32 (15 boxes) | 1080x1920 | 9.545 | 8.436 | 1.13x | 193.9 -> 113.1 | 264 -> 256 |
+
+hrnet-w32 is under the 1.15x bar but faster with lower peak and reserved memory, so it is pinned too.
+
+Not pinned (forced graph vs eager, `graph_sweep_2026-12-06.jsonl`): shufflenet_v2 224 0.945 -> 0.862, vgg16 224
+1.52 -> 1.49, tiny_vit_21m_512 3.28 -> 3.15, wd-vit-tagger-v3 448 4.18 -> 4.11, tipsv2-l14 224 5.21 -> 4.62 (1.13x),
+distill-any-depth-s 994x1482 4.71 -> 4.65, detr-r50-coco 800x1344 6.88 -> 6.06 (1.14x), yolox-x 7.20 -> 7.01,
+convnext_large 224 4.93 -> 4.84, segformer-b5-ade20k 1024x2048 25.41 -> 23.63, efficientvit-sam-xl0 9.86 -> 9.92,
+efficientvit-sam-xl1 15.46 -> 15.46, dinov2-s-linear-ade20k 11.82 -> 11.90, retinaface-resnet50 11.07 -> 11.13,
+anyline 1024 7.06 -> 7.04, realesr-general-x4v3 512 11.73 -> 11.71, segnext-mscan-b 12.77 -> 11.56 (1.10x),
+segnext-mscan-l 21.70 -> 19.46 (1.12x), hrnet-w48 13.19 -> 13.09, hrnet-w32-384 16.02 -> 15.93, hrnet-w48-384
+27.85 -> 27.66.

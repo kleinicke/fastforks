@@ -3248,4 +3248,108 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         ),
         _TORCH_214_NATIVE,
     ),
+    # Host-bound kernels refs (graph sweep 2026-12-06, graph vs eager bit-identical, deltas with real admission).
+    # Rows in the maintainers' log: kgap_trt/LOG.md (150), kgap_trt/rescan/GRAPH_SWEEP_2026-12-06.md
+    # segformer-b0-ade20k@1 1024x2048. Deltas: 5.151 -> 2.932 ms.
+    ("segformer-b0-ade20k@1", "kernels", "float16", "f32-bchw-contiguous", (1024, 2048)): _profiles(
+        (
+            (*_FVM_KERNELS, "seg_up@3e44e71200cd:sm_120", "window_norm@acfae19bd347:sm_120"),
+            (
+                "209caa9091e4632f7c8883c11170cd08ad29af68b23c09590aa4a5befb1a2a7f",
+                "6ae39addd01de6b1b8bde2cf677d43a5cd733424b8d186de3f95d1c51fee23f9",
+            ),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # segformer-b0-ade20k@1 512x512. Deltas: 4.241 -> 1.334 ms.
+    ("segformer-b0-ade20k@1", "kernels", "float16", "f32-bchw-contiguous", (512, 512)): _profiles(
+        (
+            (*_FVM_KERNELS, "seg_up@3e44e71200cd:sm_120", "window_norm@acfae19bd347:sm_120"),
+            (
+                "209caa9091e4632f7c8883c11170cd08ad29af68b23c09590aa4a5befb1a2a7f",
+                "6ae39addd01de6b1b8bde2cf677d43a5cd733424b8d186de3f95d1c51fee23f9",
+            ),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # segformer-b5-ade20k@1 512x512. Deltas: 23.447 -> 11.082 ms.
+    ("segformer-b5-ade20k@1", "kernels", "float16", "f32-bchw-contiguous", (512, 512)): _profiles(
+        (
+            (*_FVM_KERNELS, "seg_up@3e44e71200cd:sm_120", "window_norm@acfae19bd347:sm_120"),
+            (
+                "083fbb6bc7ce4a2fc54bdb08686943cc5a72d14b32e81187b6ae12a58092bc13",
+                "a3dbf2d7a9912203078f304d88df8cfee9fd752ca2d2413f82036bdb02c5e7df",
+            ),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # segnext-mscan-t-ade20k@1 1024x2048. Deltas: 9.496 -> 5.814 ms.
+    ("segnext-mscan-t-ade20k@1", "kernels", "float16", "f32-bchw-contiguous", (1024, 2048)): _profiles(
+        (
+            (*_FVM_BINARIES, "seg_conv@8eec95783e28:sm_120", "seg_up@3e44e71200cd:sm_120"),
+            ("226138b438730509f8e1af8df54e2499f53f21cbab0ed2b0098fd1c44dbb347e",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # segnext-mscan-t-ade20k@1 512x512. Deltas: 8.552 -> 3.201 ms.
+    ("segnext-mscan-t-ade20k@1", "kernels", "float16", "f32-bchw-contiguous", (512, 512)): _profiles(
+        (
+            (*_FVM_BINARIES, "seg_conv@8eec95783e28:sm_120", "seg_up@3e44e71200cd:sm_120"),
+            ("226138b438730509f8e1af8df54e2499f53f21cbab0ed2b0098fd1c44dbb347e",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # efficientvit-sam-l0@1 1024x1024. Deltas: 7.217 -> 4.521 ms (image encode + prompt decode).
+    ("efficientvit-sam-l0@1", "kernels", "float16", "f32-bchw-contiguous", (1024, 1024)): _profiles(
+        (_FVM_BINARIES, ("c4f994b01a16d48bcf2fbbb089448cfbf58fae5811edfa8113c953b8b8cc64b8",)), _TORCH_214_NATIVE
+    ),
+    (
+        "efficientvit-sam-l0@1",
+        "kernels",
+        "float16",
+        "prompt-decode",
+        (("f32-pn2-cuda-contiguous", (1, 1, 2)), ("torch.int64-pn-cuda-contiguous", (1, 1))),
+    ): _profiles(
+        (_FVM_BINARIES, ("c4f994b01a16d48bcf2fbbb089448cfbf58fae5811edfa8113c953b8b8cc64b8",)), _TORCH_214_NATIVE
+    ),
+    # efficientvit-sam-l1@1 1024x1024. Deltas: 8.249 -> 5.237 ms (image encode + prompt decode).
+    ("efficientvit-sam-l1@1", "kernels", "float16", "f32-bchw-contiguous", (1024, 1024)): _profiles(
+        (_FVM_BINARIES, ("fa151df2b9b96896accd505470755cdd293a4c50cdabac95478f3fbd86d9152b",)), _TORCH_214_NATIVE
+    ),
+    (
+        "efficientvit-sam-l1@1",
+        "kernels",
+        "float16",
+        "prompt-decode",
+        (("f32-pn2-cuda-contiguous", (1, 1, 2)), ("torch.int64-pn-cuda-contiguous", (1, 1))),
+    ): _profiles(
+        (_FVM_BINARIES, ("fa151df2b9b96896accd505470755cdd293a4c50cdabac95478f3fbd86d9152b",)), _TORCH_214_NATIVE
+    ),
+    # efficientvit-sam-l2@1 1024x1024. Deltas: 9.280 -> 6.083 ms (image encode + prompt decode).
+    ("efficientvit-sam-l2@1", "kernels", "float16", "f32-bchw-contiguous", (1024, 1024)): _profiles(
+        (_FVM_BINARIES, ("d4bfd842224cbb99de09acc3325e81ac5b7e8725c8fbdab152305e5d934bfe4a",)), _TORCH_214_NATIVE
+    ),
+    (
+        "efficientvit-sam-l2@1",
+        "kernels",
+        "float16",
+        "prompt-decode",
+        (("f32-pn2-cuda-contiguous", (1, 1, 2)), ("torch.int64-pn-cuda-contiguous", (1, 1))),
+    ): _profiles(
+        (_FVM_BINARIES, ("d4bfd842224cbb99de09acc3325e81ac5b7e8725c8fbdab152305e5d934bfe4a",)), _TORCH_214_NATIVE
+    ),
+    # hrnet-w32@1 1080x1920 (15 boxes). Deltas: 9.545 -> 8.436 ms (1.13x), peak alloc 194 -> 113 MiB, less reserved.
+    (
+        "hrnet-w32@1",
+        "kernels",
+        "float16",
+        "pose-boxes",
+        (("f32-chw-contiguous", (3, 1080, 1920)), ("f32-p4-cuda-contiguous", (15, 4))),
+    ): _profiles(
+        (
+            (*_FVM_KERNELS, "pose_warp@1589e39c4cb2:sm_120"),
+            ("81c58e403a1ba13a741eb02ba790b5b78bff2a45a9390feebf875f43b8502c8f",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
 }
