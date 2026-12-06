@@ -425,6 +425,12 @@ saves, `run_many`, pairs, search, tracking, multiview, OCR, SAM 2.1 point / box)
   the two models, NumPy clip and depth). The copies now run in row bands on threads (`image.interleaved`: 12.4 -> 2.3 ms
   per call; las2-s@1 + aliked-lightglue, calibrated 279.6 -> 270.9 ms); the rest of the gap is not re-measured against
   torch. Dense matchers still need torch (`MatchingResult.matches`).
+  Profiled 2026-12-06 (new process, M1 Pro, synthetic 1080p calibrated pair, las2-s@1 + aliked-lightglue, `max_size`
+  1280, warm best of 3, 267-274 ms): matcher 141-144, stereo model 98, `_downscale` (two antialias resizes + copy back)
+  12-16, `to_rgb_pair` 2-3, `interleaved` 2.4, `_rig` 0.1; the remaining ~10 ms is `verify` and the clip. The
+  copy/convert stages left are about 17-21 ms in all (6-8%), nearly all the resize. Tried: both photos as one batch
+  in one `antialias_bilinear` (outputs bit-identical; isolated 12.2 -> 6.0 ms) but in the full call the stage stayed
+  13.2 ms and peak RSS rose 583 -> 691 MB, so not kept. No change made.
 - Remaining, a port of its own, not done: nnInteractive. TotalSegmentator (2026-12-06): v2 refs torch-free, bit for bit (total-3mm fp16, new process 2.9 -> 2.3 s, RSS 430 -> 206 MB); v3 cubic, 839 safetensors, user weights, multi-fold, mirror still on torch. `example_inputs()` returns torch tensors on purpose (export helper).
 - A first conversion still needs torch for most families (e.g. `segformer-b0-ade20k` on a cache miss).
 
