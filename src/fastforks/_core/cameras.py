@@ -7,10 +7,12 @@ both on NumPy arrays, without torch.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from fastforks._core import arrays
+from fastforks._core.errors import InputError
 from fastforks._core.lazy import lazy
 
 if TYPE_CHECKING:
@@ -89,3 +91,59 @@ def host_problem(a: np.ndarray, name: str) -> str | None:
         off = np.abs(r @ np.swapaxes(r, -1, -2) - np.eye(3, dtype=a.dtype))
         ok = (off <= ROTATION_TOLERANCE).all() and (np.linalg.det(r) > 0).all()
     return None if ok else _ROTATION
+
+
+def intrinsics_input(k: Any, batch: int, device: Any) -> Any:  # noqa: ANN401 - array-like in, tensor / array out
+    """A call's `intrinsics=` (`[3, 3]`, one for all images, or `[batch, 3, 3]`) as checked float32 `[batch, 3, 3]`.
+
+    On `device` (a torch device; `arrays.HOST`: a NumPy array, without torch), owned by the result (never the
+    caller's memory). Raises `InputError` on another shape or count, or invalid matrices.
+    """
+    if device is arrays.HOST:
+        return _host_intrinsics(k, batch)
+    try:  # where the input lives (numpy / lists: checked on the CPU, no GPU sync); may share the caller's memory
+        given = k = torch.as_tensor(k, dtype=torch.float32)
+    except (TypeError, ValueError, RuntimeError) as e:
+        msg = f"intrinsics must be a [3, 3] or [B, 3, 3] array: {e}"
+        raise InputError(msg) from e
+    if tuple(k.shape[-2:]) != (3, 3) or k.ndim not in {2, 3}:
+        msg = f"intrinsics must be a [3, 3] or [B, 3, 3] array, got shape {tuple(k.shape)}"
+        raise InputError(msg)
+    k = k.reshape(-1, 3, 3)
+    if k.shape[0] == 1:
+        k = k.expand(batch, 3, 3)
+    if k.shape[0] != batch:
+        msg = f"intrinsics: expected 1 or {batch} matrices, got shape {tuple(k.shape)}"
+        raise InputError(msg)
+    host = k if k.device.type == "cpu" else k.cpu()  # one copy instead of ~10 tiny kernels and a sync on the device
+    if not bool(valid(host, "intrinsics")):
+        msg = f"intrinsics: {problem(host, 'intrinsics')}"
+        raise InputError(msg)
+    k = k.to(device).contiguous()
+    return k.clone() if k.data_ptr() == given.data_ptr() else k  # the result owns its matrices (9 floats each)
+
+
+def _host_intrinsics(k: Any, batch: int) -> np.ndarray:  # noqa: ANN401 - array-like
+    try:
+        a = arrays.to_numpy(k) if arrays.is_tensor(k) else np.asarray(k)
+        if a.dtype.kind not in "biuf":
+            msg = f"not numbers: dtype {a.dtype}"
+            raise TypeError(msg)  # noqa: TRY301 - one message for every conversion failure
+        with np.errstate(over="ignore"):  # beyond float32: inf, refused below
+            a = a.astype(np.float32, copy=False)
+    except (TypeError, ValueError, RuntimeError) as e:
+        msg = f"intrinsics must be a [3, 3] or [B, 3, 3] array: {e}"
+        raise InputError(msg) from e
+    if a.shape[-2:] != (3, 3) or a.ndim not in {2, 3}:
+        msg = f"intrinsics must be a [3, 3] or [B, 3, 3] array, got shape {a.shape}"
+        raise InputError(msg)
+    a = a.reshape(-1, 3, 3)
+    if a.shape[0] == 1:
+        a = np.broadcast_to(a, (batch, 3, 3))
+    if a.shape[0] != batch:
+        msg = f"intrinsics: expected 1 or {batch} matrices, got shape {a.shape}"
+        raise InputError(msg)
+    if problem := host_problem(a, "intrinsics"):
+        msg = f"intrinsics: {problem}"
+        raise InputError(msg)
+    return np.array(a, np.float32, order="C")  # a copy
