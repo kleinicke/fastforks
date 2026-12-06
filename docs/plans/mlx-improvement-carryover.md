@@ -758,3 +758,38 @@ Not changed, below 25 % avoidable: the RT-DETR-family top-k (stable `np.argsort`
 = 10-14 % of dfine-n / rf-detr-n; an `argpartition` plus a tie-exact sort would be bit-identical but only pays on the
 smallest nets), OCR `crop_quads` (5 ms = 14 %, per-line warps), RTMO letterbox. Not run: `xfeat` (float32 only),
 `mediapipe-face-landmarker` (no face golden input to use).
+
+### Round three: instance segmentation, promptable, trackers, matchers, depth, classifiers, OCR (2026-12-06)
+
+Same method and inputs (goldens' real 400x600 / 512x512 photos, uint8 NumPy, fp16, new process, warm best of 10,
+cProfile of 10 calls with `mx.eval` wrapped). Host = warm - net wait (graph building included). Trackers got 8 frames of
+the 512x512 photo shifted by 2 px and 6 queries.
+
+| ref | warm ms | net wait ms | host ms (share) | where the host time goes |
+| --- | --- | --- | --- | --- |
+| mask-rcnn-r50-fpn-3x-coco (before) | 216.1 | 82.2 | 133.9 (62 %) | greedy NMS 82 (n x n overlap matrices, 5 RPN levels x 1000 boxes), `np.array` 24, stable `argsort` of the RPN objectness 14 |
+| mask-rcnn-r50-fpn-3x-coco (after) | 151.9 | 82.4 | 69.5 (46 %) | NMS 21-26, `np.array` 24, `argsort` 14 (see CHANGELOG) |
+| mobile-sam (1 point) | 60.4 | 46.0 | 14.4 (24 %) | PIL bilinear to 1024 4.7 (bit-exact contract), `encoder_input` 2.5, output copies 4 |
+| sam2.1-hiera-tiny (1 box) | 113.3 | 107.0 | 6.3 (6 %) | nothing above 1.5 |
+| tapnext (8 frames 512x512) | 940 | in `__call__` | < 5 % | GPU bound |
+| depth-anything-v2-s | 65.4 | 64.2 | 1.2 (2 %) | nothing |
+| hed | 58.7 | 60.5 (profile) | ~0 | nothing |
+| isnet-general-use | 97.2 | 83.2 | 14 (14 %) | spread, nothing above 1.5 |
+| megaloc | 34.1 | 32.5 | 1.6 (5 %) | nothing |
+| resnet18.tv_in1k | 4.5 | 3.3 (in `np.array`) | 1.2 (27 %) | `antialias_host` 0.7 (bit-exact filter, as round one) |
+| wd-vit-tagger-v3 | 46.0 | 39.3 | 6.7 (15 %) | output copies, `antialias_host` 0.2 |
+| parseq-tiny (80x600 line crop) | 8.1 | 7.8 | 0.4 (5 %) | nothing |
+| parseq-tiny (whole 871x1774 page, unrealistic) | 19.7 | 9.6 | 10 (50 %) | PIL bicubic 6.3, planar -> HWC copy 4.8 |
+| loftr-indoor | 446 | 226 + 149 in `np.array` | small | GPU bound |
+| dedode-v2-b | 1247 | 1244 | 0.3 % | GPU bound |
+
+Fixed (host-only, bit-identical, CHANGELOG): the shared greedy NMS (`pose/_host.nms`, behind `detection._nms_host`):
+each kept box against the boxes still alive, not an n x n matrix: the 10 NMS calls of a Mask R-CNN call 82.6 -> 25.8 ms,
+warm 216 -> 152 ms. The one-stage detectors and face / pose runners keep few boxes per class and are unaffected.
+Not changed: the RPN's stable `np.argsort(-obj)[:1000]` per level (14 ms = 9 % of Mask R-CNN; `argpartition` plus a
+tie-exact sort would be bit-identical, below the 20 % bar), MobileNet-SAM's PIL resize (the contract), the classifiers'
+`antialias_host`, parseq's page-size input. Not run: `xfeat` (float32 only), `efficientvit-sam` (no cached weights
+here), `alltracker` / `locotrack` / `cotracker` (the same GPU-bound shape as tapnext at 512x512), `mediapipe-*` (no
+golden input), `lightglue` / `aliked` keypoint and mutual-NN host steps (only `loftr` and `dedode` were measured, both
+GPU bound).
+
