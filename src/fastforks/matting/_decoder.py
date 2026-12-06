@@ -20,6 +20,29 @@ def tracer(leaf: type[torch.nn.Module]) -> torch.fx.Tracer:
     return _Tracer()
 
 
+def fold_residual_adds(net: torch.nn.Module, graph: torch.fx.Graph, leaf: type[torch.nn.Module]) -> None:
+    """Replace `leaf_a(x) + leaf_b(...)` (the RSU block tail) by `leaf_a(x, leaf_b(...))`: `leaf_a` adds the residual.
+
+    For leaves whose output is a ReLU's (non-negative), run by `cnn_kernels.conv_relu_add` with a second argument.
+    """
+    order = {node: i for i, node in enumerate(graph.nodes)}
+
+    def is_leaf(node: object) -> bool:
+        return (
+            isinstance(node, torch.fx.Node)
+            and node.op == "call_module"
+            and isinstance(net.get_submodule(str(node.target)), leaf)
+        )
+
+    for node in list(graph.nodes):
+        if node.target is operator.add and len(node.args) == 2 and not node.kwargs:  # noqa: PLR2004 - two operands
+            a, r = node.args
+            if is_leaf(a) and is_leaf(r) and len(a.users) == 1 and len(a.args) == 1 and order[r] < order[a]:
+                a.args = (a.args[0], r)
+                node.replace_all_uses_with(a)
+                graph.erase_node(node)
+
+
 def _resized_for(up: object, skip: object) -> bool:
     if not isinstance(up, torch.fx.Node) or up.target is not F.interpolate:
         return False

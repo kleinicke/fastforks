@@ -21,10 +21,10 @@ import torch.nn.functional as F
 from fastforks._core.patch import override
 from fastforks._optimize.cnn import replace_maxpool
 from fastforks.kernels import cudnn_hacc
-from fastforks.matting._decoder import fuse_resize_cat, tracer
+from fastforks.matting._decoder import fold_residual_adds, fuse_resize_cat, tracer
 from fastforks.matting._runner import Forward, Runner, scale
 from fastforks.shared import mlx_wrap
-from fastforks.shared.cnn_kernels import ACT, CL, conv_ep, fold_bn, prepare_generic
+from fastforks.shared.cnn_kernels import ACT, CL, conv_ep, conv_relu_add, fold_bn, fuse_narrow, prepare_generic
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 
 from .net import U2NET, U2NETP
@@ -105,18 +105,22 @@ class Portable(_Matting):
         self.net.to(ctx.device, self.dtype)
 
 
-def _rebnconv(m: REBNCONV, x: torch.Tensor) -> torch.Tensor:
-    """`relu(bn(conv(x)))` as one conv (the BatchNorm folded in) with an fp32 bias + ReLU epilogue."""
-    return conv_ep(m.conv_s1, x, act=ACT["relu"])
+def _rebnconv(m: REBNCONV, x: torch.Tensor, r: torch.Tensor | None = None) -> torch.Tensor:
+    """`relu(bn(conv(x))) [+ r]` as one conv (the BatchNorm folded in) with an fp32 bias + ReLU (+ r) epilogue."""
+    return conv_ep(m.conv_s1, x, act=ACT["relu"]) if r is None else conv_relu_add(m.conv_s1, x, r)
 
 
 def _alpha_only(net: torch.nn.Module) -> torch.fx.GraphModule:
-    """Fuse resize followed by concatenation, discard the six auxiliary side-map sigmoids, max pools on `fvm_conv`."""
+    """Fuse resize followed by concatenation, discard the six auxiliary side-map sigmoids, max pools on `fvm_conv`.
+
+    Each RSU block's residual add runs in the epilogue of its last conv.
+    """
     graph = tracer(REBNCONV).trace(net)
     for node in graph.nodes:
         if node.op == "output":
             node.args = (node.args[0][0],)  # U2NET and U2NETP return seven maps
     fuse_resize_cat(graph)
+    fold_residual_adds(net, graph, REBNCONV)
     traced = torch.fx.GraphModule(net, graph)
     replace_maxpool(traced)
     graph.eliminate_dead_code()
@@ -138,6 +142,9 @@ class Kernels(_Matting):
             if isinstance(m, REBNCONV):
                 override(m, _rebnconv)
         prepare_generic(net, ctx.device)
+        for node in net.graph.nodes:  # RSU tails (64 channels) on CUTLASS: the residual add in its epilogue
+            if node.op == "call_module" and len(node.args) == 2:  # noqa: PLR2004 - conv input, residual
+                fuse_narrow(net.get_submodule(str(node.target)))
         self.dtype = torch.float16
         self.net = net
         self.graphs = SmallShapeGraphs(

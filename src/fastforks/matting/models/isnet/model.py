@@ -19,10 +19,10 @@ import torch.nn.functional as F
 
 from fastforks._core.patch import override
 from fastforks._optimize.cnn import replace_maxpool
-from fastforks.matting._decoder import fuse_resize_cat, tracer
+from fastforks.matting._decoder import fold_residual_adds, fuse_resize_cat, tracer
 from fastforks.matting._runner import Forward, Runner, scale
 from fastforks.shared import mlx_wrap
-from fastforks.shared.cnn_kernels import ACT, CL, conv_ep, fold_bn, prepare_generic
+from fastforks.shared.cnn_kernels import ACT, CL, conv_ep, conv_relu_add, fold_bn, fuse_narrow, prepare_generic
 
 from .net import ISNetDIS
 from .net.isnet import REBNCONV
@@ -86,12 +86,16 @@ class Portable(_Matting):
 
 
 def _d1_only(net: torch.nn.Module) -> torch.fx.GraphModule:
-    """Fuse resize + concatenation, drop the five auxiliary side maps (only `d1` is read), max pools on `fvm_conv`."""
+    """Fuse resize + concatenation, drop the five auxiliary side maps (only `d1` is read), max pools on `fvm_conv`.
+
+    Each RSU block's residual add runs in the epilogue of its last conv.
+    """
     graph = tracer(REBNCONV).trace(net)
     for node in graph.nodes:
         if node.op == "output":
             node.args = (((node.args[0][0][0],),),)  # ([d1..d6], [features]) -> ([d1],)
     fuse_resize_cat(graph)
+    fold_residual_adds(net, graph, REBNCONV)
     traced = torch.fx.GraphModule(net, graph)
     replace_maxpool(traced)
     graph.eliminate_dead_code()
@@ -100,9 +104,9 @@ def _d1_only(net: torch.nn.Module) -> torch.fx.GraphModule:
     return traced
 
 
-def _rebnconv(m: REBNCONV, x: torch.Tensor) -> torch.Tensor:
-    """`relu(bn(conv(x)))` as one conv (the BatchNorm folded in) with an fp32 bias + ReLU epilogue."""
-    return conv_ep(m.conv_s1, x, act=ACT["relu"])
+def _rebnconv(m: REBNCONV, x: torch.Tensor, r: torch.Tensor | None = None) -> torch.Tensor:
+    """`relu(bn(conv(x))) [+ r]` as one conv (the BatchNorm folded in) with an fp32 bias + ReLU (+ r) epilogue."""
+    return conv_ep(m.conv_s1, x, act=ACT["relu"]) if r is None else conv_relu_add(m.conv_s1, x, r)
 
 
 class Kernels(_Matting):
@@ -118,6 +122,8 @@ class Kernels(_Matting):
             if isinstance(m, REBNCONV):
                 override(m, _rebnconv)
         prepare_generic(net, ctx.device)
+        # 64-channel convs on CUTLASS too: no separate epilogue / residual pass (1080p 9.90 -> 8.92 ms, RTX 5060 Ti)
+        fuse_narrow(net)
         self.dtype = torch.float16
         self.net = net
 

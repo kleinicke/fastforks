@@ -178,6 +178,20 @@ def conv_ep(  # noqa: PLR0913 - conv module, input and the epilogue terms
     return y
 
 
+def conv_relu_add(m: Patched, x: torch.Tensor, r: torch.Tensor) -> torch.Tensor:
+    """`relu(conv(x) + bias) + r` for a prepared conv module and a non-negative `r` (e.g. another ReLU's output).
+
+    One CUTLASS kernel for a conv marked for it: its residual epilogue rounds the ReLU to fp16 and adds `r` in fp16,
+    the result of `conv_ep(m, x, act=ACT["relu"]) + r` (its final ReLU is the identity for `r >= 0`); other convs run
+    exactly that.
+    """
+    if _fusable(m, x, ACT["relu"], None) and r.shape[1] == m.weight.shape[0] and _rows(r) and r.data_ptr() % 16 == 0:
+        y = conv_fused(m, x, None, m._bias32, 3, res=r)  # noqa: SLF001 - set by prepare_convs
+        if y is not None:
+            return y
+    return conv_ep(m, x, act=ACT["relu"]) + r
+
+
 def conv_ep_into(  # noqa: PLR0913 - conv module, input, destination and the epilogue terms
     m: Patched,
     x: torch.Tensor,
