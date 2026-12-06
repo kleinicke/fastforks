@@ -29,6 +29,64 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
 _LN2 = math.log(2.0)
+_BLOCK = 24  # the pose correctives' hidden units come in blocks of 24, of which a vertex reads a few (3.4 of 125)
+_CHUNK = 64  # vertices per small GEMM of `_BlockLayer`
+
+
+class _DenseLayer:
+    """`hidden [B, H] @ weight.T` as offsets `[B, V, 3]` of a layer `weight` `[3 V, H]`."""
+
+    def __init__(self, weight: torch.Tensor) -> None:
+        self.weight = weight
+
+    def __call__(self, hidden: torch.Tensor) -> torch.Tensor:
+        return (hidden @ self.weight.T).reshape(hidden.shape[0], -1, 3)
+
+    def subset(self, keep: torch.Tensor) -> _DenseLayer:
+        return _DenseLayer(self.weight.reshape(-1, 3, self.weight.shape[1])[keep].reshape(-1, self.weight.shape[1]))
+
+
+class _BlockLayer:
+    """`_DenseLayer` that holds only the nonzero (vertex, `_BLOCK` hidden units) blocks of `weight` (any weights).
+
+    The blocks are grouped by hidden block and cut into chunks of `_CHUNK` vertices: one batched GEMM of all chunks,
+    then a segment sum of each vertex's blocks (deterministic: no atomics). SAM 3D Body's full-mesh layer: 18 MiB and
+    0.2 ms instead of 633 MiB and 1.6 ms.
+    """
+
+    def __init__(self, weight: torch.Tensor, device: torch.device, dtype: torch.dtype) -> None:
+        weight = weight.to(device, dtype)
+        self.groups = weight.shape[1] // _BLOCK
+        cube = weight.reshape(-1, 3, self.groups, _BLOCK)
+        used = cube.ne(0).any(3).any(1)  # [V, G]
+        group, vertex = used.T.nonzero(as_tuple=True)  # sorted by group
+        per = used.sum(0)
+        chunks = (per + _CHUNK - 1) // _CHUNK
+        rank = torch.arange(len(group), device=device) - (per.cumsum(0) - per)[group]
+        row = (chunks.cumsum(0) - chunks)[group] * _CHUNK + rank  # each block's row in the chunks `[N * _CHUNK]`
+        blocks = weight.new_zeros(int(chunks.sum()) * _CHUNK, 3, _BLOCK)
+        blocks[row] = cube[vertex, :, group]
+        self.weight = blocks.view(-1, _CHUNK * 3, _BLOCK)
+        self.chunk_group = torch.repeat_interleave(torch.arange(self.groups, device=device), chunks)
+        order = torch.argsort(vertex, stable=True)
+        self.rows = row[order]  # the blocks in vertex order
+        self.lengths = used.sum(1)
+        self.vertex, self.group = vertex[order], group[order]
+
+    def __call__(self, hidden: torch.Tensor) -> torch.Tensor:
+        b = hidden.shape[0]
+        x = hidden.reshape(b, self.groups, _BLOCK)[:, self.chunk_group].permute(1, 2, 0)  # [N, _BLOCK, B]
+        y = torch.bmm(self.weight, x).view(-1, 3, b)[self.rows]  # [blocks, 3, B]
+        return torch.segment_reduce(y, "sum", lengths=self.lengths, axis=0).permute(2, 0, 1)
+
+    def subset(self, keep: torch.Tensor) -> _DenseLayer:
+        """The dense layer of the vertices `keep` alone (a few hundred: a GEMM is faster)."""
+        index = torch.full(self.lengths.shape, -1, dtype=torch.long, device=keep.device)
+        index[keep] = torch.arange(keep.numel(), device=keep.device)
+        sel = (index[self.vertex] >= 0).nonzero()[:, 0]
+        out = self.weight.new_zeros(keep.numel(), 3, self.groups, _BLOCK)
+        out[index[self.vertex[sel]], :, self.group[sel]] = self.weight.view(-1, 3, _BLOCK)[self.rows[sel]]
+        return _DenseLayer(out.reshape(keep.numel() * 3, -1))
 
 
 def _quat_mul(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
@@ -102,8 +160,9 @@ class MHR:
         # pose correctives: a sparse layer without bias (dense here: 3000 x 750), ReLU, a dense layer without bias
         layers = "pose_correctives_model.pose_dirs_predictor."
         rows, cols = sd[layers + "0.sparse_indices"].long()
-        self.dense = get(layers + "2.weight")
-        hidden, inputs = self.dense.shape[1], (len(parents) - ROOT_JOINTS) * 6
+        dense = sd[layers + "2.weight"]
+        self.pose_dirs: _DenseLayer | _BlockLayer = _BlockLayer(dense, device, dtype)
+        hidden, inputs = dense.shape[1], (len(parents) - ROOT_JOINTS) * 6
         sparse = torch.zeros(hidden, inputs, dtype=torch.float32)
         sparse[rows, cols] = sd[layers + "0.sparse_weight"].float()
         self.sparse = sparse.to(device, dtype)
@@ -119,8 +178,7 @@ class MHR:
         out.base_shape = self.base_shape[keep]
         out.identity = self.identity[:, keep]
         out.expression = self.expression[:, keep]
-        hidden = self.dense.shape[1]
-        out.dense = self.dense.reshape(-1, 3, hidden)[keep].reshape(-1, hidden)
+        out.pose_dirs = self.pose_dirs.subset(keep)
         index = torch.full((self.base_shape.shape[0],), -1, dtype=torch.long, device=keep.device)
         index[keep] = torch.arange(keep.numel(), device=keep.device)
         entries = (index[self.skin_vertex] >= 0).nonzero()[:, 0]
@@ -158,7 +216,7 @@ class MHR:
             -1,
         )
         hidden = F.relu(six.flatten(1) @ self.sparse.T)
-        return (hidden @ self.dense.T).reshape(joints.shape[0], -1, 3)
+        return self.pose_dirs(hidden)
 
     def skin(self, state: torch.Tensor, vertices: torch.Tensor) -> torch.Tensor:
         """Linear blend skinning of unposed `vertices` `[B, V, 3]` with global states `[B, J, 8]`."""

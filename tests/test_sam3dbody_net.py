@@ -1,4 +1,5 @@
-"""Weight-free: SAM 3D Body's float16 key / value projections (the kernels runner's cross-attention) match float32."""
+"""Weight-free: SAM 3D Body's float16 key / value projections (the kernels runner's cross-attention) match float32;
+the block-sparse pose correctives match the dense layer."""
 
 from __future__ import annotations
 
@@ -7,7 +8,7 @@ import copy
 import pytest
 import torch
 
-from fastforks.pose.models.sam3dbody import net
+from fastforks.pose.models.sam3dbody import mhr, net
 
 
 @pytest.mark.parametrize("tokens", [1, 64])
@@ -24,3 +25,18 @@ def test_half_context_attention_matches_float32(tokens):
     assert half.q_proj.weight.dtype == half.proj.weight.dtype == torch.float32
     assert got.dtype == torch.float32
     torch.testing.assert_close(got, want, atol=2e-3, rtol=1e-2)
+
+
+@pytest.mark.parametrize("batch", [1, 3])
+def test_block_correctives_equal_the_dense_layer(batch):
+    torch.manual_seed(0)
+    vertices, groups = 150, 7
+    used = torch.rand(vertices, groups) < 0.3
+    used[:100, 2] = True  # a block of more than one chunk of vertices
+    used[5] = False  # a vertex without correctives
+    weight = (torch.randn(vertices, 3, groups, mhr._BLOCK) * used[:, None, :, None]).reshape(vertices * 3, -1)
+    hidden = torch.randn(batch, weight.shape[1]).relu()
+    blocks, dense = mhr._BlockLayer(weight, torch.device("cpu"), torch.float32), mhr._DenseLayer(weight)
+    torch.testing.assert_close(blocks(hidden), dense(hidden))
+    keep = torch.tensor([5, 0, 99, 149])
+    torch.testing.assert_close(blocks.subset(keep).weight, dense.subset(keep).weight, rtol=0, atol=0)
