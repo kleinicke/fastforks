@@ -24,6 +24,20 @@ _TAB = host._TAB  # noqa: SLF001 - the same fixed-point grid as the NumPy crop
 FAST_FIT = False  # kernels mode: the joint rotations on `soma_fit` (unpublished binary: off until it is published)
 
 
+def shared_matmul(w: torch.Tensor, x: torch.Tensor) -> torch.Tensor:
+    """`w @ x` for one matrix `w` `[V, K]` and a batch `x` `[B, K, C]`, as one GEMM over `[K, B * C]`.
+
+    The broadcast batched product runs a GEMM per item, each re-reading `w`.
+    """
+    b, k, c = x.shape
+    return (w @ x.transpose(0, 1).reshape(k, b * c)).view(-1, b, c).transpose(0, 1).contiguous()
+
+
+def affine(maps: torch.Tensor, points: torch.Tensor) -> torch.Tensor:
+    """Affine maps `[B, V, 3, 4]` applied to points `[B, V, 3]`, elementwise (a `[3, 3] @ [3, 1]` bmm is slow)."""
+    return (maps[..., :3] * points[..., None, :]).sum(-1) + maps[..., 3]
+
+
 def prepare(image: torch.Tensor, squares: np.ndarray, device: torch.device) -> torch.Tensor:
     """Normalised crops `[B, 3, SIZE, SIZE]` float32 on `device` of a uint8 RGB image `[H, W, 3]` (any device)."""
     height, width = image.shape[:2]
@@ -156,7 +170,7 @@ class GpuFitter(Fitter):
 
     def skeleton_device(self, mesh: torch.Tensor) -> np.ndarray:
         """The public joints' world transforms `[B, 78, 4, 4]` (NumPy) that fit meshes `[B, V, 3]`."""
-        position = self.regressor_t @ mesh
+        position = shared_matmul(self.regressor_t, mesh)
         rotation = np.repeat(self.bind[None, :, :3, :3], len(mesh), 0)
         rotation[:, self.inner] = self.rotations(mesh, position).cpu().numpy()
         for j in range(1, len(self.children)):
@@ -170,7 +184,7 @@ class GpuFitter(Fitter):
         shape = (self.mean_t + (coefficients @ self.basis_t).reshape(len(coefficients), -1, 3)) * float(CM)
         public, world = self.settle(self.skeleton_device(shape))
         transforms = torch.from_numpy((world @ inverse(public)).astype(np.float32)).to(self.device)
-        blended = (self.weights_t @ transforms[:, :, :3].reshape(len(shape), -1, 12)).reshape(len(shape), -1, 3, 4)
-        rest = (blended[..., :3] @ shape[..., None])[..., 0] + blended[..., 3]
+        blended = shared_matmul(self.weights_t, transforms[:, :, :3].reshape(len(shape), -1, 12))
+        rest = affine(blended.view(len(shape), -1, 3, 4), shape)
         world[:, 0] = np.eye(4)
         return Identity(rest, self.expand(world).astype(np.float32))  # type: ignore[arg-type]

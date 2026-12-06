@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 import torch
 
-from .cuda import GpuFitter
+from .cuda import GpuFitter, affine, shared_matmul
 from .soma_correctives import IN
 from .soma_fit import Fitter
 from .soma_pose import pose
@@ -34,8 +34,8 @@ def correctives(p: Mapping[str, torch.Tensor], rotations: torch.Tensor, vertices
     x = p["bindpose"].transpose(1, 2) @ rotations - torch.eye(3, device=rotations.device)
     z = (x[..., :2].reshape(batch, joints * IN) @ p["w1"]).clamp_min(0)
     pairs = z.reshape(batch, joints, -1)[:, p["pair_joint"]]
-    offsets = (pairs[:, :, None] @ p["blocks"])[:, :, 0]
-    return offsets.new_zeros(batch, vertices, 3).index_add_(1, p["pair_vertex"], offsets)
+    offsets = torch.bmm(pairs.transpose(0, 1), p["blocks"])  # [P, B, 3]: no per-person copy of the blocks
+    return offsets.new_zeros(vertices, batch, 3).index_add_(0, p["pair_vertex"], offsets).transpose(0, 1)
 
 
 class Body:
@@ -69,6 +69,6 @@ class Body:
         rest = person.rest if isinstance(person.rest, torch.Tensor) else put(person.rest)
         shaped = rest + correctives(self.correctives, put(posed.rotations), rest.shape[1])
         transforms = put(posed.world @ inverse(person.bind))
-        blended = (self.weights @ transforms[:, :, :3].reshape(len(rest), -1, 12)).reshape(len(rest), -1, 3, 4)
-        vertices = (blended[..., :3] @ shaped[..., None])[..., 0] + blended[..., 3]
+        blended = shared_matmul(self.weights, transforms[:, :, :3].reshape(len(rest), -1, 12))
+        vertices = affine(blended.view(len(rest), -1, 3, 4), shaped)
         return {"joints": put(posed.joints), "vertices": vertices}
