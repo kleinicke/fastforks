@@ -15,6 +15,7 @@ boolean option named like a stored output (MoGe `normals`) is on.
 
 from __future__ import annotations
 
+import ast
 import contextlib
 import datetime as dt
 import gc
@@ -890,16 +891,51 @@ def _manifest(lib: str) -> kernels.KernelManifest | None:
     return kernels.read_manifest(path) if path.is_file() else None  # None: cuDNN libraries (tagged by version)
 
 
+def _wrapper_symbols(lib: str, symbols: set[str], text: str) -> set[str]:
+    """The `symbols` that `lib`'s Python wrappers named in `text` launch: each top-level function or class of the
+    wrapper module named there adds the symbol names it quotes and those of the module functions it calls; one that
+    launches a name it neither quotes nor picks from quoted names (an f-string) counts as all of `symbols`."""
+    path = Path(kernels.__file__).parents[1] / "kernels" / lib / "__init__.py"
+    if not path.is_file():
+        return set(symbols)
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    defs = {d.name: d for d in tree.body if isinstance(d, ast.FunctionDef | ast.ClassDef)}
+    own, calls = {}, {}
+    for name, d in defs.items():
+        nodes = list(ast.walk(d))
+        computed = any(
+            isinstance(n, ast.Call)
+            and isinstance(n.func, ast.Attribute)
+            and n.func.attr == "launch"
+            and not (n.args and isinstance(n.args[0], ast.Constant))
+            for n in nodes
+        )
+        quoted = {n.value for n in nodes if isinstance(n, ast.Constant) and n.value in symbols}
+        formatted = any(isinstance(n, ast.JoinedStr) for n in nodes)
+        own[name] = set(symbols) if computed and (formatted or not quoted) else quoted
+        calls[name] = {n.id for n in nodes if isinstance(n, ast.Name) and n.id in defs}
+    todo, seen, used = [n for n in defs if re.search(rf"\b{n}\b", text)], set(), set()
+    while todo:
+        name = todo.pop()
+        if name not in seen:
+            seen.add(name)
+            used |= own[name]
+            todo += calls[name]
+    return used
+
+
 def _used_symbols(ref: str) -> dict[str, dict[str, str]]:
     """`{lib: {symbol: hash}}` of the kernel functions the family's code names (quoted) in its own files and in the
-    `shared` modules it uses (a library the scan cannot see into, e.g. launched by a wrapper, counts as fully used);
-    the launches seen while recording are checked to be inside this set."""
+    `shared` modules it uses; for a library it names none of, the functions its wrappers named in those files and in
+    the task's own modules launch (none found: the whole library). The launches seen while recording are checked to
+    be inside this set."""
     card = API[TASK[ref]].model_card(ref)
     src = Path(kernels.__file__).parents[1]
     files = list((src / TASK[ref] / "models" / FAMILY[ref]).rglob("*.py"))
     for name in card.uses:
         mod = src / "shared" / name
         files += list(mod.rglob("*.py")) if mod.is_dir() else [mod.with_suffix(".py")]
+    text = "\n".join(f.read_text(encoding="utf-8") for f in [*files, *(src / TASK[ref]).glob("*.py")] if f.is_file())
     quoted = set(
         re.findall(r"""["'](\w+)["']""", "\n".join(f.read_text(encoding="utf-8") for f in files if f.is_file()))
     )
@@ -907,7 +943,9 @@ def _used_symbols(ref: str) -> dict[str, dict[str, str]]:
     for lib in card.kernel_libs:
         m = _manifest(lib)
         if m is not None:
-            names = {n for n in m.symbols if n in quoted} or set(m.symbols)  # not named in the family: all of them
+            names = (
+                {n for n in m.symbols if n in quoted} or _wrapper_symbols(lib, set(m.symbols), text) or set(m.symbols)
+            )
             used[lib] = {n: m.symbols[n] for n in names}
     return used
 
@@ -961,6 +999,13 @@ def test_kernels_validated(ref):
         if None not in problems:
             _skip_unrecordable_on_windows(ref, card)
         assert None in problems, "; ".join(p for p in problems if p)
+
+
+def test_wrapper_symbols():
+    """A library called through its Python wrappers: only the functions those wrappers launch count as used."""
+    symbols = set(_manifest("vol_norm").symbols)
+    assert _wrapper_symbols("vol_norm", symbols, "vol_norm.normalize_ct_(out, x)") == {"vol_ct_norm_f", "vol_ct_norm_h"}
+    assert _wrapper_symbols("vol_norm", symbols, "no wrapper named") == set()
 
 
 def _skip_unrecordable_on_windows(ref: str, card: Any) -> None:
