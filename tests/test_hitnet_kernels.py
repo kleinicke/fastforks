@@ -1,4 +1,5 @@
-"""The HITNet feature-head kernels (`img_conv3`, `deconv2x2`, `cat_cl`) against PyTorch (GPU; odd sizes, batch 2)."""
+"""The HITNet feature-head kernels (`img_conv3`, `deconv2x2`, `cat_cl`) against PyTorch (GPU; odd sizes, batch 2), and
+`hitnet_conv`'s tile choice for dilated convs."""
 
 from __future__ import annotations
 
@@ -6,6 +7,8 @@ import pytest
 import torch
 import torch.nn.functional as F
 
+from fastforks._core.kernels import current_stream
+from fastforks.kernels import hitnet_conv
 from fastforks.stereo.models.hitnet import kernels as hitnet_kernels
 from fastforks.stereo.models.hitnet.net.hitnet import HITNet
 
@@ -49,3 +52,39 @@ def test_cat_cl(dev):
     got = hitnet_kernels._cat_cl(hitnet_kernels.hitnet.load(dev), parts)
     assert got.is_contiguous(memory_format=torch.channels_last)
     torch.testing.assert_close(got, torch.cat([p.half() for p in parts], 1))
+
+
+@pytest.mark.parametrize(
+    ("c", "k", "hw", "cfg"),
+    [
+        (32, 32, (96, 120), 13),
+        (32, 32, (9, 13), 2),
+        (64, 64, (80, 120), 9),
+        (128, 128, (70, 70), 8),
+        (64, 96, (40, 40), 7),
+    ],
+)
+def test_conv_dilated_tiles(dev, c, k, hw, cfg):
+    """Dilated convs run on the optimized-iterator tiles: bit-equal to the library's own (analytic) pick."""
+    lib = hitnet_conv.load(dev)
+    if lib._sms != 36:  # the cfg column assumes the 36-SM test GPU; equality is checked on any GPU
+        cfg = None
+    torch.manual_seed(0)
+    cl = torch.channels_last
+    x = torch.randn(2, c, *hw, device=dev).half().contiguous(memory_format=cl)
+    w = (torch.randn(k, c, 3, 3, device=dev) / (9 * c) ** 0.5).half().contiguous(memory_format=cl)
+    b = torch.randn(k, device=dev).half()
+    for pad, dil in (((2, 2), (2, 2)), ((4, 1), (4, 1)), ((0, 3), (3, 3))):
+        shape = (2, k, hw[0] + 2 * pad[0] - 2 * dil[0], hw[1] + 2 * pad[1] - 2 * dil[1])
+        res = torch.randn(shape, device=dev).half().contiguous(memory_format=cl)
+        got, want = (torch.full(shape, float("nan"), device=dev).half().contiguous(memory_format=cl) for _ in range(2))
+        lib.conv(x, w, b, res, got, pad, (1, 1), dil, hitnet_conv.ACT_LEAKY)
+        rc = lib.lib.hitnet_conv(
+            -1, x.data_ptr(), w.data_ptr(), 2, *hw, c, k, 3, 3, *pad, 1, 1, *dil, b.data_ptr(), res.data_ptr(),
+            want.data_ptr(), hitnet_conv.ACT_LEAKY, current_stream(),
+        )  # fmt: skip
+        assert rc == 0
+        assert torch.equal(got, want)
+        assert not got.isnan().any()
+        if cfg is not None and pad == (2, 2):
+            assert lib._cfg(shape[0] * shape[2] * shape[3], k) == cfg

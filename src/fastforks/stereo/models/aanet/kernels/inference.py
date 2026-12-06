@@ -14,6 +14,9 @@ the AANet specifics:
   conv's BatchNorm + ReLU in the `deform_conv` kernel)
 - the probability volume / disparity regression runs in float32, and so does the refinement's image warp (an fp16
   sampling grid cannot address pixels beyond x = 1024); upstream's fork fed fp16 there
+- `leaky_blocks` (the card lists `hitnet_conv`): the StereoDRNet refinement's full-resolution dilated residual blocks
+  run each conv + BatchNorm + LeakyReLU(0.2) (+ the residual add) as one `hitnet_conv` launch, the BatchNorm folded
+  into fp16 weights and bias, instead of a conv and up to three element-wise passes
 """
 
 from typing import Any
@@ -25,12 +28,15 @@ from torch import nn
 from fastforks._core.errors import BackendUnavailableError
 from fastforks._core.patch import is_base, override
 from fastforks.kernels import deform_conv as deform_kernels
+from fastforks.kernels import hitnet_conv
 from fastforks.shared import cnn_kernels
 from fastforks.shared.cnn_kernels import CL
 
+from ...hitnet.kernels import FusedConv
 from ..net.aanet import AANet
 from ..net.deform import DeformConv2d, DeformSimpleBottleneck, SimpleBottleneck
 from ..net.estimation import DisparityEstimation
+from ..net.feature import BasicBlock
 from ..net.refinement import HourglassRefinement, StereoDRNetRefinement
 from ..net.warp import normalize_coords
 
@@ -110,6 +116,32 @@ def _bottleneck_forward(self: cnn_kernels.Patched, x: torch.Tensor) -> torch.Ten
     out = self.conv2(out) if self._a2 is None else cnn_kernels.conv_ep(self.conv2, out, *self._a2, relu)
     identity = x if self.downsample is None else self.downsample(x)
     return cnn_kernels.conv_ep(self.conv3, out, *self._a3, relu, r=identity)
+
+
+def _prepare_leaky_block(m: cnn_kernels.Patched, lib: hitnet_conv.HitnetConv) -> None:
+    """Fold the BatchNorms of a LeakyReLU(0.2) residual block into two `hitnet_conv` convs (call while fp32)."""
+    cnn_kernels.fold_bn(m.conv1, m.bn1)
+    cnn_kernels.fold_bn(m.conv2, m.bn2)
+    m._c1, m._c2 = FusedConv(m.conv1, lib), FusedConv(m.conv2, lib)
+    override(m, _leaky_block_forward)
+
+
+def _leaky_block_forward(self: cnn_kernels.Patched, x: torch.Tensor) -> torch.Tensor:
+    """`lrelu(bn2(conv2(lrelu(bn1(conv1(x))))) + x)` in two launches."""
+    return self._c2(self._c1(x), res=x)
+
+
+def _leaky_block_ok(m: nn.Module) -> bool:
+    """A stride-1 `BasicBlock` with LeakyReLU(0.2), no downsample and 8 | channels: what `hitnet_conv` takes."""
+    return (
+        isinstance(m, BasicBlock)
+        and m.downsample is None
+        and isinstance(m.relu, nn.LeakyReLU)
+        and m.relu.negative_slope == 0.2
+        and m.conv1.stride == (1, 1)
+        and m.conv1.in_channels % 8 == 0
+        and m.conv1.out_channels % 8 == 0
+    )
 
 
 def _estimation_forward(self: DisparityEstimation, cost_volume: torch.Tensor) -> torch.Tensor:
@@ -198,14 +230,21 @@ def _hourglass_forward(
     return F.relu(disp + self.final_conv(x).float()).squeeze(1)
 
 
-def prepare_kernels(net: AANet, device: torch.device) -> None:
-    """Turn a float32 eval `net` on `device` into the kernels network.
+def prepare_kernels(net: AANet, device: torch.device, *, leaky_blocks: bool = False) -> None:
+    """Turn a float32 eval `net` on `device` into the kernels network (`leaky_blocks`: see the module docstring).
 
     Raises:
         KernelUnavailableError: A kernel library has no usable binary (no silent fallback).
         BackendUnavailableError: A deformable convolution does not fit the `deform_conv` kernel.
     """
     deform_kernels.load(device)
+    if leaky_blocks:
+        lib = hitnet_conv.load(device)
+        for m in net.modules():
+            if isinstance(m, StereoDRNetRefinement):
+                for b in m.dilated_blocks:
+                    if _leaky_block_ok(b):
+                        _prepare_leaky_block(b, lib)
     for m in net.modules():
         if isinstance(m, DeformConv2d):
             if m.offset_conv.groups > 1:

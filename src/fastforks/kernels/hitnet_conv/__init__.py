@@ -32,6 +32,7 @@ class HitnetConv:
             KernelUnavailableError: No usable binary for this GPU / driver.
         """
         self.lib, self.tag = shared_library(Path(__file__).with_name("manifest.toml"), device)
+        self._sms = torch.cuda.get_device_properties(device).multi_processor_count
         self.lib.hitnet_conv.argtypes = [
             ctypes.c_int,
             ctypes.c_void_p,
@@ -91,13 +92,28 @@ class HitnetConv:
                 res_i = None if res is None else res[i : i + 1]
                 self.conv(x[i : i + 1], w, bias, res_i, y[i : i + 1], padding, stride, dilation, act)
             return
+        cfg = self._cfg(n * y.shape[2] * y.shape[3], k) if max(dilation) > 1 else -1
         rc = self.lib.hitnet_conv(
-            -1, x.data_ptr(), w.data_ptr(), n, h, wd, c, k, r, s, *padding, *stride, *dilation,
+            cfg, x.data_ptr(), w.data_ptr(), n, h, wd, c, k, r, s, *padding, *stride, *dilation,
             bias.data_ptr(), 0 if res is None else res.data_ptr(), y.data_ptr(), act, current_stream(),
         )  # fmt: skip
         if rc:
             msg = f"hitnet_conv: {tuple(x.shape)} * {tuple(w.shape)} (dilation {dilation}) failed with code {rc}"
             raise RuntimeError(msg)
+
+    def _cfg(self, m: int, k: int) -> int:
+        """The library's fixed tile rule (`pick`) without its switch to the analytic iterator for dilated convs.
+
+        The optimized iterator handles dilation too, bit-equal and 1.2-2x faster (results/kgap_trt/aanet_leaky).
+        """
+
+        def tiles(tm: int, tn: int) -> int:
+            return -(-m // tm) * -(-k // tn)
+
+        for tn, cfg in ((32, 13), (64, 9)):  # 128 x tn tiles
+            if k <= tn:
+                return cfg if tiles(128, tn) >= self._sms else 2
+        return 8 if tiles(128, 128) >= self._sms else (7 if tiles(64, 128) >= self._sms else 2)
 
 
 @functools.cache
