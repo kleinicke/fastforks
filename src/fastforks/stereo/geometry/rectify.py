@@ -45,6 +45,8 @@ from fastforks.stereo.geometry.rig import (
 )
 
 if TYPE_CHECKING:
+    from types import ModuleType
+
     import torch
     import torch.nn.functional as F
 
@@ -105,28 +107,26 @@ def bouguet(rot: np.ndarray, t: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.
     return r1, r2, r2 @ t
 
 
-def _clamped_projection(rays: torch.Tensor, tan_max: float) -> torch.Tensor:
+def _clamped_projection(rays: np.ndarray, tan_max: float) -> np.ndarray:
     """`(x / z, y / z)` with both clamped to `[-tan_max, tan_max]`; rays behind the plane go to the clamp."""
-    x, y, z = rays.unbind(-1)
+    x, y, z = rays[..., 0], rays[..., 1], rays[..., 2]
     front = z > 0
-    zs = torch.where(front, z, 1.0)
-    u = torch.where(front, (x / zs).clamp(-tan_max, tan_max), torch.sign(x) * tan_max)
-    v = torch.where(front, (y / zs).clamp(-tan_max, tan_max), torch.sign(y) * tan_max)
-    return torch.stack([u, v], -1)
+    zs = np.where(front, z, 1.0)
+    u = np.where(front, np.clip(x / zs, -tan_max, tan_max), np.sign(x) * tan_max)
+    v = np.where(front, np.clip(y / zs, -tan_max, tan_max), np.sign(y) * tan_max)
+    return np.stack([u, v], -1)
 
 
-def _border_rays(cam: Camera, n: int) -> tuple[torch.Tensor, torch.Tensor]:
+def _border_rays(cam: Camera, n: int) -> tuple[np.ndarray, np.ndarray]:
     """Unit rays `[n, n, 3]` and valid mask of an `n x n` grid spanning the image (corners included)."""
     h, w = cam.size
-    xs = torch.linspace(0, w - 1, n, dtype=torch.float64)
-    ys = torch.linspace(0, h - 1, n, dtype=torch.float64)
-    grid = torch.stack(torch.meshgrid(xs, ys, indexing="xy"), -1)
+    grid = np.stack(np.meshgrid(np.linspace(0, w - 1, n), np.linspace(0, h - 1, n), indexing="xy"), -1)
     rays, valid = cam.unproject(grid)
     return rays, valid
 
 
 def _rectangles(
-    rays: torch.Tensor, valid: torch.Tensor, tan_max: float, fc: float, cc0: np.ndarray
+    rays: np.ndarray, valid: np.ndarray, tan_max: float, fc: float, cc0: np.ndarray
 ) -> tuple[tuple[float, ...], tuple[float, ...]]:
     """Inner and outer rectangles `(x, y, w, h)` of the border samples in rectified pixels (`cv::getRectangles`).
 
@@ -136,29 +136,28 @@ def _rectangles(
     under the rectifying rotation).
     """
     front = rays[..., 2] > 0
-    free = front[..., None] & ((rays[..., :2] / torch.where(front, rays[..., 2], 1.0)[..., None]).abs() <= tan_max)
-    pts = _clamped_projection(rays, tan_max) * fc + torch.from_numpy(cc0)
+    free = front[..., None] & (np.abs(rays[..., :2] / np.where(front, rays[..., 2], 1.0)[..., None]) <= tan_max)
+    pts = _clamped_projection(rays, tan_max) * fc + cc0
     lo, hi = (cc0 - tan_max * fc).tolist(), (cc0 + tan_max * fc).tolist()
     x, y = pts[..., 0], pts[..., 1]
     rows, cols = valid.any(1), valid.any(0)
-    first_x = valid.int().argmax(1)
-    last_x = valid.shape[1] - 1 - valid.flip(1).int().argmax(1)
-    first_y = valid.int().argmax(0)
-    last_y = valid.shape[0] - 1 - valid.flip(0).int().argmax(0)
-    ar_r, ar_c = torch.arange(valid.shape[0]), torch.arange(valid.shape[1])
+    first_x = valid.argmax(1)
+    last_x = valid.shape[1] - 1 - valid[:, ::-1].argmax(1)
+    first_y = valid.argmax(0)
+    last_y = valid.shape[0] - 1 - valid[::-1].argmax(0)
+    ar_r, ar_c = np.arange(valid.shape[0]), np.arange(valid.shape[1])
 
-    def edge(idx: tuple[torch.Tensor, torch.Tensor], axis: int, keep: torch.Tensor, bound: float) -> torch.Tensor:
-        return torch.where(free[idx[0], idx[1], axis], pts[idx[0], idx[1], axis], bound)[keep]
+    def edge(idx: tuple[np.ndarray, np.ndarray], axis: int, keep: np.ndarray, bound: float) -> np.ndarray:
+        return np.where(free[idx[0], idx[1], axis], pts[idx[0], idx[1], axis], bound)[keep]
 
     ix0 = float(edge((ar_r, first_x), 0, rows, lo[0]).max())
     ix1 = float(edge((ar_r, last_x), 0, rows, hi[0]).min())
     iy0 = float(edge((first_y, ar_c), 1, cols, lo[1]).max())
     iy1 = float(edge((last_y, ar_c), 1, cols, hi[1]).min())
-    inf = torch.tensor(math.inf, dtype=x.dtype)
-    ox0 = float(torch.where(valid, x, inf).min())
-    ox1 = float(torch.where(valid, x, -inf).max())
-    oy0 = float(torch.where(valid, y, inf).min())
-    oy1 = float(torch.where(valid, y, -inf).max())
+    ox0 = float(np.where(valid, x, math.inf).min())
+    ox1 = float(np.where(valid, x, -math.inf).max())
+    oy0 = float(np.where(valid, y, math.inf).min())
+    oy1 = float(np.where(valid, y, -math.inf).max())
     return (ix0, iy0, ix1 - ix0, iy1 - iy0), (ox0, oy0, ox1 - ox0, oy1 - oy0)
 
 
@@ -197,7 +196,7 @@ def _check_arguments(
     return rig.left.size if size is None else hw_size(size, rig.left.size)
 
 
-def _rotated_border(cam: Camera, rot: np.ndarray) -> tuple[torch.Tensor, torch.Tensor]:
+def _rotated_border(cam: Camera, rot: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """Border sample rays of a camera in its rectified frame, and their valid mask."""
     pinhole = type(cam).model_id in ("pinhole", "pinhole-opencv")
     rays, valid = _border_rays(cam, _GRID if pinhole else _GRID_WIDE)
@@ -206,10 +205,11 @@ def _rotated_border(cam: Camera, rot: np.ndarray) -> tuple[torch.Tensor, torch.T
     if not bool(valid.any()):
         msg = f"the {type(cam).model_id} camera has no valid pixels (check its intrinsics and distortion)"
         raise InputError(msg)
-    return torch.where(valid[..., None], rays, 0.0) @ torch.from_numpy(rot).T, valid
+    rays = np.where(valid[..., None], rays, 0.0)
+    return (rays.reshape(-1, 3) @ rot.T).reshape(rays.shape), valid  # one 2-D product, as torch's matmul rounds
 
 
-def _centre(rays: torch.Tensor, valid: torch.Tensor, fc: float, tan_max: float, size: tuple[int, int]) -> np.ndarray:
+def _centre(rays: np.ndarray, valid: np.ndarray, fc: float, tan_max: float, size: tuple[int, int]) -> np.ndarray:
     """Principal point that puts the mean of the four rectified image corners on the image centre (OpenCV).
 
     Corners outside a fisheye's image circle (or past a lens model's distortion fold) are replaced by all valid
@@ -217,10 +217,10 @@ def _centre(rays: torch.Tensor, valid: torch.Tensor, fc: float, tan_max: float, 
     """
     corners = rays[[0, 0, -1, -1], [0, -1, 0, -1]]
     if not bool(valid[[0, 0, -1, -1], [0, -1, 0, -1]].all()):
-        ring = torch.ones_like(valid)
+        ring = np.ones_like(valid)
         ring[1:-1, 1:-1] = False
         corners = rays[ring & valid] if bool((ring & valid).any()) else rays[valid]
-    mean = (_clamped_projection(corners, tan_max) * fc).mean(0).numpy()
+    mean = (_clamped_projection(corners, tan_max) * fc).mean(0)
     return (np.array(size) - 1) / 2 - mean
 
 
@@ -407,6 +407,13 @@ def _rectify(
 
 
 _NHWC = {2: ((1,), (1,)), 3: ((1,), ()), 4: ((), ())}  # numpy image rank -> padding to [N, H, W, C]
+
+
+def _host() -> ModuleType:
+    """The NumPy versions of the methods below (`host.py`, which imports this module)."""
+    from fastforks.stereo.geometry import host  # noqa: PLC0415 - it imports this module
+
+    return host
 
 
 def _device(device: str | torch.device) -> torch.device:
@@ -648,6 +655,9 @@ class Rectification:
             `(left, right)` or `(left, right, valid_left, valid_right)`: same kind, layout and dtype as the inputs
             (integer images are rounded); numpy in, numpy out; tensors stay on `device`.
         """
+        host = _host()
+        if device is None and host.torch_free(left, right):
+            return host.remap(self, left, right, return_valid=return_valid)
         x_left, restore_left = _image_nchw(left, "left")
         x_right, restore_right = _image_nchw(right, "right")
         for name, x, cam in (("left", x_left, self.rig.left), ("right", x_right, self.rig.right)):
@@ -686,6 +696,9 @@ class Rectification:
             Depth of the same shape and kind, NaN where the disparity is not positive or the rectified pixel has no
             source pixel (the black border with `alpha > 0`, outside a fisheye's image circle).
         """
+        host = _host()
+        if host.torch_free(disparity):
+            return host.depth(self, disparity, euclidean=euclidean, side=side_of(view))
         d, numpy = as_tensor(disparity, "disparity")
         z = self.rectified.depth(d, euclidean=euclidean)
         valid = self._valid(_device(z.device))[side_of(view)]
@@ -710,6 +723,9 @@ class Rectification:
         if frame not in ("rectified", "camera"):
             msg = f"frame must be 'rectified' or 'camera', got {frame!r}"
             raise InputError(msg)
+        host = _host()
+        if host.torch_free(disparity):
+            return PointCloud(*host.point_cloud(self, disparity, colors=colors, frame=frame, side=side_of(view)))
         points, valid, numpy = self.rectified._points(disparity)  # noqa: SLF001
         side = side_of(view)
         valid = valid & self._valid(_device(valid.device))[side]
@@ -834,6 +850,9 @@ class Rectification:
             `[..., h, w]` depth along the original camera's optical axis at the original pixels, NaN where
             unknown; same kind as `depth`.
         """
+        host = _host()
+        if device is None and host.torch_free(depth):
+            return host.unrectify(self, depth, euclidean=euclidean, side=side_of(view))
         d, numpy = as_tensor(depth, "depth")
         _check_size(d, self.size, "depth")
         side = side_of(view)

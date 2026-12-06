@@ -185,18 +185,37 @@ def _rescale_size(rig: StereoRig, image_size: tuple[int, int]) -> tuple[int, int
     return image_size
 
 
+def _kind(model: StereoModel, host: bool) -> dict[str, Any]:  # noqa: FBT001
+    """The `outputs=` of the model calls inside a calibrated call: the container of the images they get."""
+    if host:
+        return {"outputs": "numpy"}
+    if model._device is arrays.HOST or arrays.get_outputs() == "numpy":  # noqa: SLF001
+        return {"outputs": "torch"}
+    return {}
+
+
+def _mirror(x: Map) -> Map:
+    """`x` with its last axis but one (`[B, H, W, C]` images) or last axis (maps) reversed, as a contiguous copy."""
+    if not isinstance(x, np.ndarray):
+        return x.flip(-1)
+    return np.ascontiguousarray(x[:, :, ::-1] if x.ndim == 4 else x[..., ::-1])  # noqa: PLR2004
+
+
 def run_views(
-    model: StereoModel, left: torch.Tensor, right: torch.Tensor, geometry: Geometry | None, views: Views
-) -> tuple[torch.Tensor, torch.Tensor, dict[str, dict[str, Any]]]:
+    model: StereoModel, left: Map, right: Map, geometry: Geometry | None, views: Views
+) -> tuple[Map, Map, dict[str, dict[str, Any]]]:
     """Rectify (if needed) and run the model once per view, one after the other.
 
-    `left` and `right` are `[B, C, H, W]` tensors on the model's device. The left view is `model(left, right)`; the
-    right view is `model(flip(right), flip(left))` with every map flipped back, which is the left-view problem of
-    the mirrored pair. Returns the (rectified) images and `{view: {"disparity", "confidence", **extras}}` of
-    `[B, H, W]` maps.
+    `left` and `right` are `[B, C, H, W]` tensors on the model's device, or NumPy arrays (an array runner without
+    torch loaded: everything then stays NumPy). The left view is `model(left, right)`; the right view is
+    `model(flip(right), flip(left))` with every map flipped back, which is the left-view problem of the mirrored pair.
+    Returns the (rectified) images and `{view: {"disparity", "confidence", **extras}}` of `[B, H, W]` maps.
     """
+    host = isinstance(left, np.ndarray)
+    if host:  # the layout of NumPy images in `Rectification.remap` and in a model call
+        left, right = np.moveaxis(left, 1, -1), np.moveaxis(cast("np.ndarray", right), 1, -1)
     if isinstance(geometry, Rectification):
-        left, right = geometry.remap(left, right)
+        left, right = geometry.remap(left, right)  # ty: ignore[invalid-argument-type]
     maps: dict[str, dict[str, Any]] = {}
     for i, view in enumerate(view_names(views)):
         # the mirrored pair of "both" has the pixel values just checked by the left run
@@ -204,12 +223,14 @@ def run_views(
             checked_ranges() if i else contextlib.nullcontext(),
             Model._without_graph_admission(model),  # noqa: SLF001 - allow callable models with the same device contract
         ):
-            kw: dict[str, Any] = {"outputs": "torch"} if model._device is arrays.HOST else {}  # noqa: SLF001 - an array runner
-            res = model(left, right, **kw) if view == "left" else model(right.flip(-1), left.flip(-1), **kw)
+            kw = _kind(model, host)
+            res = model(left, right, **kw) if view == "left" else model(_mirror(right), _mirror(left), **kw)
         out: dict[str, Any] = {"disparity": res.disparity, "confidence": res.confidence, **res.extras}
         if view == "right":
-            out = {k: None if v is None else v.flip(-1) for k, v in out.items()}
+            out = {k: None if v is None else _mirror(v) for k, v in out.items()}
         maps[view] = out
+    if host:
+        left, right = np.moveaxis(cast("np.ndarray", left), -1, 1), np.moveaxis(cast("np.ndarray", right), -1, 1)
     return left, right, maps
 
 
@@ -306,7 +327,7 @@ class StereoView(MapOutputs):
         hit = cache.get(euclidean)
         if hit is not None and hit[1] == _version(self.disparity) and hit[2] == _version(hit[0]):
             return hit[0]
-        z = depth_of(self.rectification, self._disparity_tensor(), self.name, euclidean=euclidean)
+        z = depth_of(self.rectification, self._disparity_input(), self.name, euclidean=euclidean)  # ty: ignore[invalid-argument-type]
         if isinstance(self.disparity, np.ndarray):  # run_many result: computed where the model runs, numpy out
             z = _array(cast("torch.Tensor", z))
         cache[euclidean] = (z, _version(self.disparity), _version(z))
@@ -331,7 +352,7 @@ class StereoView(MapOutputs):
         """`dataclasses.replace` with the maps moved and the non-field state (image, device, source, depth cache)."""
         new = self._moved(lambda t: t if isinstance(t, np.ndarray) else t.to(device))  # numpy maps stay arrays
         image = self.__dict__.get("_image")
-        object.__setattr__(new, "_image", None if image is None else image.to(device))
+        object.__setattr__(new, "_image", image if image is None or isinstance(image, np.ndarray) else image.to(device))
         object.__setattr__(new, "_device", device)
         if "_source" in self.__dict__:  # numpy maps: the tensor of the same memory stays on the host
             object.__setattr__(new, "_source", self.__dict__["_source"])
@@ -345,10 +366,22 @@ class StereoView(MapOutputs):
             object.__setattr__(new, "_depths", depths)
         return new
 
-    def _disparity_tensor(self) -> torch.Tensor:
-        """The disparity as a tensor where the model runs (numpy maps: a tensor of the same memory, no copy)."""
+    def _disparity_input(self) -> Map:
+        """The disparity as `depth()` computes on it: where the model runs (NumPy maps without torch loaded: as is)."""
         d = self.disparity
-        return d if isinstance(d, torch.Tensor) else self.__dict__["_source"].to(self.__dict__["_device"])
+        if not isinstance(d, np.ndarray) or arrays.torch_module() is None:
+            return d
+        device = self.__dict__["_device"]
+        source = self._source_tensor()
+        return source if device is arrays.HOST else source.to(device)
+
+    def _source_tensor(self) -> torch.Tensor:
+        """A CPU tensor of a NumPy disparity (the same memory where `make_view` had it writable)."""
+        source = self.__dict__.get("_source")
+        if source is None:  # an array runner's view: made on first use, once something imported torch
+            source = arrays.to_torch(cast("np.ndarray", self.disparity))
+            object.__setattr__(self, "_source", source)
+        return source
 
     def valid(self, *, grid: Grid = "original") -> Map:
         """Bool mask of the pixels with a value, on one of the two grids (see the class docstring).
@@ -393,16 +426,18 @@ class StereoView(MapOutputs):
             msg = f"frame must be 'camera' or 'rectified', got {frame!r}"
             raise InputError(msg)
         image = self.__dict__.get("_image")
-        rgb = None if not colors or image is None else image.movedim(-3, -1)
+        rgb = None
+        if colors and image is not None:
+            rgb = np.moveaxis(image, -3, -1) if isinstance(image, np.ndarray) else image.movedim(-3, -1)
         geometry = self.rectification
         d = self.disparity
-        if isinstance(d, np.ndarray):  # the tensor of the read-only map, on the CPU (no copy); numpy out
-            d = self.__dict__["_source"]
+        if isinstance(d, np.ndarray) and arrays.torch_module() is not None:
+            d = self._source_tensor()  # the tensor of the read-only map, on the CPU; numpy out
         if isinstance(geometry, Rectification):
             cloud = geometry.point_cloud(d, colors=rgb, frame=frame, view=self.name)  # ty: ignore[invalid-argument-type]
         else:
             cloud = geometry.point_cloud(d, colors=rgb, view=self.name)  # ty: ignore[invalid-argument-type]
-        if isinstance(self.disparity, np.ndarray):
+        if isinstance(self.disparity, np.ndarray) and not isinstance(cloud.points, np.ndarray):
             cloud = PointCloud(cloud.points.numpy(), cloud.valid.numpy(), cloud.colors)  # ty: ignore[unresolved-attribute]
         return cloud
 
@@ -498,7 +533,7 @@ def make_view(  # noqa: PLR0913
     rest = {k: v for k, v in maps.items() if k not in ("disparity", "confidence")}
     view = StereoView(name, maps["disparity"], maps.get("confidence"), rest, geometry)
     object.__setattr__(view, "_image", image)  # not fields: numpy() and repr skip them
-    host = device is arrays.HOST  # an array runner's plain call: NumPy maps, no calibration, so no tensor view of them
+    host = device is arrays.HOST  # an array runner's NumPy maps: a tensor of them is made only if torch is asked for
     object.__setattr__(view, "_device", device or torch.device("cpu"))
     if isinstance(source, np.ndarray) and not host:
         object.__setattr__(view, "_source", torch.from_numpy(source if source.flags.writeable else source.copy()))
@@ -704,10 +739,10 @@ def plain_result(  # noqa: PLR0913, PLR0917 - the maps, then what every result n
 
 
 def host_views_to_torch(result: StereoResult, device: torch.device | None = None) -> StereoResult:
-    """`result` with the NumPy maps of an array runner's plain call (`HOST` views) as tensors on `device` (CPU if None).
+    """`result` with the NumPy maps of an array runner's call (`HOST` views) as tensors on `device` (CPU if None).
 
     The MLX port computes on arrays; a call that asked for torch outputs (the default with torch installed) gets
-    tensors like every other task, calibrated or `run_many` views are left as they are.
+    tensors like every other task, `run_many` views are left as they are.
     """
     by_view = result.__dict__.get("_by_view")
     if not by_view or not any(v.__dict__.get("_device") is arrays.HOST for v in by_view.values()):
@@ -719,7 +754,28 @@ def host_views_to_torch(result: StereoResult, device: torch.device | None = None
             return v
         maps = {"disparity": v.disparity, "confidence": v.confidence, **v.extras}
         tensors = {k: None if m is None else arrays.to_torch(m, target) for k, m in maps.items()}  # ty: ignore[invalid-argument-type]
-        return make_view(v.name, tensors, v.rectification, image=v.__dict__.get("_image"), device=target)
+        image = v.__dict__.get("_image")
+        if isinstance(image, np.ndarray):  # the rectified image of a calibrated call
+            image = arrays.to_torch(image, target)
+        return make_view(v.name, tensors, v.rectification, image=image, device=target)
+
+    return dataclasses.replace(result, _by_view={n: one(v) for n, v in by_view.items()})
+
+
+def views_to_numpy(result: StereoResult) -> StereoResult:
+    """`result` with tensor maps and images as NumPy arrays (`outputs="numpy"`; `depth()` still runs where it did)."""
+    by_view = result.__dict__.get("_by_view")
+    if not by_view or not any(arrays.is_tensor(v.disparity) for v in by_view.values()):
+        return result
+
+    def one(v: StereoView) -> StereoView:
+        if not arrays.is_tensor(v.disparity):
+            return v
+        maps = {"disparity": v.disparity, "confidence": v.confidence, **v.extras}
+        host = {k: None if m is None else arrays.to_numpy(m) for k, m in maps.items()}
+        image = v.__dict__.get("_image")
+        image = None if image is None else arrays.to_numpy(image)
+        return make_view(v.name, host, v.rectification, image=image, device=v.__dict__.get("_device"))  # ty: ignore[invalid-argument-type]
 
     return dataclasses.replace(result, _by_view={n: one(v) for n, v in by_view.items()})
 
@@ -736,7 +792,7 @@ def build_result(
         model.variant.ref, model.backend, model.options, views, geometry, calibrated=geometry is not None
     )
     device = model._device  # noqa: SLF001 - where the model's maps are
-    if device is arrays.HOST:  # an array runner: the calibrated maps are CPU tensors
+    if device is arrays.HOST and arrays.is_tensor(images[0]):  # an array runner with torch loaded: CPU tensors
         device = torch.device("cpu")
     by_view = {v: make_view(v, m, geometry, image=images[side_of(v)], device=device) for v, m in maps.items()}
     object.__setattr__(result, "_by_view", by_view)

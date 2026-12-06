@@ -42,6 +42,7 @@ from typing import TYPE_CHECKING, Any, Generic, Literal, TypeAlias, TypeVar, cas
 
 import numpy as np
 
+from fastforks._core import arrays
 from fastforks._core.errors import FastforksError, InputError
 from fastforks._core.lazy import lazy
 
@@ -271,7 +272,12 @@ class Copies:
         self._pinned_ok = True
 
     def upload(self, t: torch.Tensor) -> torch.Tensor:
-        """`t` on the device, same shape, dtype and strides (a fixed device slot when it comes from the host)."""
+        """`t` on the device, same shape, dtype and strides (a fixed device slot when it comes from the host).
+
+        A NumPy array (an array runner without torch loaded) stays as it is.
+        """
+        if isinstance(t, np.ndarray):
+            return t
         if t.device == self.device or not self.overlap or self.direct:
             # off MPS the copy is waited for: the host tensor of an unawaited one is read before its values arrive
             return t.to(self.device, non_blocking=t.device.type != "mps")
@@ -303,6 +309,8 @@ class Copies:
     def download(self, t: torch.Tensor) -> _Host:
         """Start copying `t` (computed on the default stream) to the host; read it after the item's event."""
         self._queued()
+        if isinstance(t, np.ndarray):
+            return _Host(t, None)
         if t.device.type == "cpu":
             return _Host(t.numpy(), None)
         if not self.overlap or self.direct or not self._pinned_ok:
@@ -502,8 +510,10 @@ class _Engine:
         guard = torch.cuda.device(self.device) if self.device.type == "cuda" else contextlib.nullcontext()
         enabled, dtype = self.autocast
         amp = torch.autocast(self.device.type, dtype) if enabled else contextlib.nullcontext()
+        # NumPy arrays only (`arrays.HOST`): no torch to set up, and none to import
+        inference = contextlib.nullcontext() if self.device is arrays.HOST else torch.inference_mode()
         try:
-            with guard, amp, torch.inference_mode():
+            with guard, amp, inference:
                 self.copies = Copies(
                     self.device,
                     overlap=self.overlap,

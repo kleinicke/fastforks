@@ -625,3 +625,57 @@ def test_mlx_without_torch(ref, tmp_path):
             if task == "segmentation" and m._runner.probabilities:  # the golden holds the probabilities
                 got["logits"] = got["logits"].exp()
             _check(ref, mode, compare, got, f"{mode} {dtype} without torch: ")
+
+
+# calibrated stereo (a rig with lens distortion, both views) as one call and as `run_many`; `ref` is also run with torch
+CALIBRATED = """
+import sys
+import numpy as np
+import fastforks
+from fastforks.stereo.geometry import StereoRig, camera
+h, w = 192, 320
+rng = np.random.default_rng(0)
+tex = np.repeat(np.repeat(rng.integers(0, 256, (h // 8, w // 8 + 4, 3)), 8, 0), 8, 1).astype(np.uint8)
+left, right = tex[:, 16 : 16 + w].copy(), tex[:, 28 : 28 + w].copy()
+cams = [camera("pinhole-opencv", w, h, f * w, f * w, w / 2, h / 2, -0.12, 0.03, 0.001, -0.001) for f in (0.9, 0.91)]
+rig = StereoRig(*cams, np.eye(3), np.array([-0.12, 0.002, 0.001]))
+fastforks.set_outputs("numpy")
+m = fastforks.stereo.load("las2-s@1", device="mlx")
+got = {}
+def keep(k, r):
+    for name in ("left", "right"):
+        v = getattr(r, name)
+        cloud = v.points()
+        maps = dict(v.numpy(), points=cloud.points, valid=cloud.valid)
+        got.update({f"{k}.{name}.{n}": x for n, x in maps.items()})
+keep("call", m(left, right, rig=rig, views="both"))
+for i, r in enumerate(m.run_many([left, right], [right, left], rig=rig, views="both")):
+    keep(f"many{i}", r)
+plain = next(iter(m.run_many([left], [right])))
+got["plain"] = plain.disparity
+assert all(isinstance(v, np.ndarray) for v in got.values()), {k: type(v) for k, v in got.items()}
+np.savez(sys.argv[1], **got)
+"""
+
+
+@pytest.mark.model
+@pytest.mark.mlx
+def test_calibrated_stereo_without_torch(tmp_path):
+    """`rig=` calls and `run_many` import no torch on MLX, and give the same bits as in a process with torch."""
+    if importlib.util.find_spec("mlx") is None:
+        pytest.skip("no mlx")
+    src = Path(__file__).parents[1] / "src"
+    env = os.environ | {"PYTHONPATH": os.pathsep.join([str(src), os.environ.get("PYTHONPATH", "")])}
+    with_torch = subprocess.run(  # also warms the conversion cache
+        [sys.executable, "-c", "import torch\n" + CALIBRATED, str(tmp_path / "torch.npz")],
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+    )
+    _ok(with_torch)
+    _ok(_blocked(CALIBRATED + "done()\n", str(tmp_path / "free.npz")))
+    with np.load(tmp_path / "torch.npz") as want, np.load(tmp_path / "free.npz") as got:
+        assert sorted(want.files) == sorted(got.files)
+        for k in want.files:
+            np.testing.assert_array_equal(got[k], want[k], err_msg=k)

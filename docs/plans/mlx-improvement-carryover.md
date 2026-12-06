@@ -393,9 +393,10 @@ already gone: `dfine-n-coco` imports neither torch nor PIL. Earlier per-ref swee
 saves, `run_many`, pairs, search, tracking, multiview, OCR, SAM 2.1 point / box) torch-free except:
 
 - Fixed: depth `intrinsics=` imported torch (and `.ply` / `.las` saves of NumPy depth results failed outright).
-- Remaining, each a port of its own, not done: `stereo.from_photos` (torch resize, rectification, `grid_sample`) and
-  calibrated `rig=` stereo calls and `run_many` (rectification maps and remaps in torch, see torch-free.md), SAM 2.1 and
-  SAM 3 video, TotalSegmentator, nnInteractive. `example_inputs()` returns torch tensors on purpose (export helper).
+- Done 2026-12-06: calibrated `rig=` stereo calls and `run_many` (`stereo/geometry/{xp,host,remap_mlx}.py`; one camera
+  math for torch and NumPy through `xp.ops`; see torch-free.md).
+- Remaining, each a port of its own, not done: `stereo.from_photos` (torch resize, homographies, `grid_sample`), SAM 2.1
+  and SAM 3 video, TotalSegmentator, nnInteractive. `example_inputs()` returns torch tensors on purpose (export helper).
 - A first conversion still needs torch for most families (e.g. `segformer-b0-ade20k` on a cache miss).
 
 ## OCR components (2026-12-05)

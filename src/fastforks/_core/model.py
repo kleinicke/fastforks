@@ -560,6 +560,10 @@ class Model:
     def _finish(self, result: _Result, kind: arrays.Outputs) -> _Result:
         """A call's result in the container `kind`: NumPy arrays, or torch tensors on `device`."""
         if kind == "numpy":
+            if self.card.task == "stereo":  # its result keeps the maps in views, which `convert` does not see
+                from fastforks.stereo.calibrated import views_to_numpy  # noqa: PLC0415 - stereo only
+
+                result = cast("_Result", views_to_numpy(result))  # ty: ignore[invalid-argument-type]
             return cast("_Result", arrays.convert(result, "numpy"))
         if self.__dict__.get("_arrays"):  # an array runner's result as tensors, on MPS where it stands in for it
             device = getattr(self, "_result_device", None)

@@ -275,11 +275,11 @@ def test_later_pairs_decode_after_the_first(monkeypatch):
     log: list[tuple[str, int]] = []
     host = sp._host
 
-    def read(img, what, index):
+    def read(img, what, index, **kw):
         log.append(("start", index))
         if index == 0:
             time.sleep(0.05)
-        out = host(img, what, index)
+        out = host(img, what, index, **kw)
         log.append(("end", index))
         return out
 
