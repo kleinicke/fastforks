@@ -347,7 +347,7 @@ class _Decoder(nn.Module):
                 if skip.numel() * skip.element_size() >= _BAND_TRANSPOSE_BYTES:
                     x = _decode_into_skip(stage, x, skip, depth, up=cast("nn.ConvTranspose3d", up))
                 else:
-                    x = _decode_into_skip(stage, _upsample(up, x), skip, depth)
+                    x = _decode_into_skip(stage, _upsample(cast("nn.ConvTranspose3d", up), x), skip, depth)
                 del skip
             else:
                 x = stage(_cat_consuming(up, x, pending.pop()))
@@ -434,7 +434,7 @@ def _cat_consuming(up: nn.Module, x: torch.Tensor, skip: torch.Tensor) -> torch.
     out = torch.empty((skip.shape[0], 2 * c, *skip.shape[2:]), dtype=skip.dtype, device=skip.device, memory_format=fmt)
     out[:, c:].copy_(skip)
     del skip
-    _upsample(up, x, out[:, :c])  # the transposed conv makes the skip's channel count
+    _upsample(cast("nn.ConvTranspose3d", up), x, out[:, :c])  # the transposed conv makes the skip's channel count
     return out
 
 
