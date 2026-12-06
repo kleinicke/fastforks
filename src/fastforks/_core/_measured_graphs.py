@@ -140,7 +140,10 @@ _LAS2_S: _Resources = (
     ("dda5ad5495710466f7e5c5a2dff395223893ef68a17d57d88e7ea7dfbb9d08e1",),
 )
 _LAS2_M: _Resources = (_LAS2_S[0], ("c41b61efce9b36e6b8b38b580421cd20cc9e84a47f0f45361767281938f69696",))
-_GWCNET_GC: _Resources = (_IGEV_KERNELS, ("95c9647f4896af1c9a3f2bb2e9989a569dde57c31b5a1b7830379b1d3434d13a",))
+_GWCNET_GC: _Resources = (
+    ("cfnet_volume@705cd0d85dc1:sm_120", *_IGEV_KERNELS),
+    ("95c9647f4896af1c9a3f2bb2e9989a569dde57c31b5a1b7830379b1d3434d13a",),
+)
 _BISENET_FACE_PARSING: _Resources = (
     _IGEV_KERNELS,
     ("468e13ca13a9b43cc0881a9f99083a430e9c0a38abd935431d1c28ee94b26567",),

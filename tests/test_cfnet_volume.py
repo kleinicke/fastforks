@@ -1,5 +1,7 @@
 """Direct CUDA cost-volume checks at strip boundaries and non-integral disparities."""
 
+from types import SimpleNamespace
+
 import pytest
 import torch
 
@@ -8,6 +10,7 @@ from fastforks.stereo.models.cas_gwcnet.model import VOL_SCALE, cost_volume
 from fastforks.stereo.models.cfnet import model as cfnet_model
 from fastforks.stereo.models.cfnet.model import _cuda_coarse, _cuda_stage, _volume, stage_volume
 from fastforks.stereo.models.cfnet.net.cfnet import cfnet
+from fastforks.stereo.models.gwcnet import model as gwcnet_model
 
 
 def _features() -> dict[str, torch.Tensor]:
@@ -34,6 +37,17 @@ def test_cfnet_volumes() -> None:
     assert got.shape[1] == -(-c // 8) * 8
     torch.testing.assert_close(got[:, :c], expected)
     assert not got[:, c:].any()
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("concat", [1, 0])
+def test_gwcnet_fused_volume_matches_disparity_loop(concat: int) -> None:
+    net = SimpleNamespace(num_groups=4, maxdisp=64, use_concat_volume=bool(concat))  # 16 disparities > width 11
+    left, right = (
+        {"gwc_feature": f["gw4"], "concat_feature": f["concat_feature4"]} for f in (_features(), _features())
+    )
+    got = gwcnet_model.cost_volume(net, left, right, fused=True)
+    torch.testing.assert_close(got, gwcnet_model.cost_volume(net, left, right), rtol=2e-3, atol=2e-3)
 
 
 @pytest.mark.gpu
