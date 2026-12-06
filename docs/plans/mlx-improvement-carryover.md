@@ -851,3 +851,24 @@ input falls back to the full sort). The device-side `mx.argsort` of the RT-DETR 
 uint32 when the image is not much larger than the crops' taps (otherwise the old per-tap gather, batched over all crops),
 and the 16 taps are one gather plus an int32 `einsum`: the sums are exact integers, so the order does not matter.
 
+
+## Round six: SAM 3D Body backbone on MLX (2026-12-06)
+
+`sam-3d-body-dinov3-h@1`, MLX fp16 portable, golden photo with its one box, warm cache, M1 Pro: warm call 1657 ms best
+(1712 median of 5), MLX peak 2328 MB; deviation from the golden: vertices max 0.00056 (mean 7e-5), keypoints_3d max
+0.00051 (mean 1e-4). About three B=1 backbone passes (about 1.43 s of the 1.66 s). The run stopped on the swap guard
+(swap grew to 3.9 GB of 5.1 GB) before any change; findings below are measurements only, no code changed.
+
+| part of one backbone block (B=1, 1029 tokens, 14.76 ms) | ms | verdict |
+| --- | --- | --- |
+| qkv / proj / w12 / w3 GEMMs | 2.5 / 1.0 / 6.5 / 3.5 | 3.3-4.2 TFLOPS fp16, near the M1 Pro peak |
+| RoPE kernel + `mx.fast.scaled_dot_product_attention` | 1.8 | fused already (about 3 TFLOPS) |
+| LayerNorm (each) / SwiGLU kernel | 0.23 / 0.42 | residuals, casts, norms, SwiGLU together under 9 % of a block |
+| per-pass overhead outside the 32 blocks | about 7 ms | below bar |
+
+- Nothing in attention, norms, LayerScale (folded into the weights) or the fused RoPE / SwiGLU kernels reaches the 10 %
+  bar. A GEMM epilogue with the residual add is not available through `mx.addmm`.
+- Crop batching: B=3 costs 454 ms per crop against 478 ms at B=1 (about 5 % per crop). The two hand crops are two
+  sequential `Pipeline.features` calls; one B=2 call would save at most about 25-50 ms of 1657 (1.5-3 %), needs a
+  restructure (both hand crops before the first hand decode) and its bit-identity is unchecked. At 15 boxes the chunks
+  are `CHUNK=8` (`params.py`); larger chunks gain at most the same 5 % per crop and raise the peak. Not done.
