@@ -949,3 +949,32 @@ file read. Outliers (load minus file read, file read at about 2 GB/s):
 Fixed: none (no outlier is both avoidable and cheap to verify offline). Best next step: store the Winograd-domain
 weights of the 3D nets in the conversion cache (saves about 0.2 s on the totalsegmentator and nnInteractive loads, at 4x
 the file size for those layers), and make the v3 torch import lazy only if a path without torch is ever added.
+
+## Round nine: interpolation, matting, depth, tracking host share (2026-12-06)
+
+No source changed: nothing found. Method as round four: MLX fp16 portable, `set_outputs("numpy")`, uint8 NumPy input
+(400x600 gradient plus noise; trackers: `tests/synth.clip` 8 frames 256x256, 3 queries; ViTMatte a disk trimap,
+MatAnyone a disk mask), fresh process, warm best of 5-7, main-thread CPU from `time.thread_time()` (graph building and
+kernel encoding included, GPU wait excluded), cProfile of 5 calls.
+
+| ref | warm ms | main-thread CPU ms (share) | where the CPU goes |
+| --- | --- | --- | --- |
+| rife-4.26 | 14 | about 1.6 (11 %) | `np.pad`, `astype` 0.2 each; nothing above 0.3 |
+| ema-vfi-small / film / gimm-vfi-r | 60 / 386 / 1117 | under 3 % | GPU bound |
+| u2netp / isnet-general-use / inspyrenet-fast | 23 / 114 / 98 | 2.7 (12 %) / 6.5 (6 %) / 12 (12 %) | graph building of the stepped blocks |
+| birefnet-lite / ben2 / vitmatte-s / matanyone | 264 / 817 / 51 / 476 | 25 (10 %) / 39 (5 %) / 4.4 (9 %) / 57 (12 %) | graph building, stepped `mx.eval` waits |
+| depth-anything-v2-l, distill-any-depth-s, da3mono-large, midas-beit-l-512, metric3d-vit-l, zoedepth-nk, unidepth-v2, video-depth-anything-s, moge-2-vitb, pointdit-b, lotus, marigold-normals, depthfm | 74 to 3211 | 2 to 7 % | GPU bound; `zipdepth-base` 9.2 ms, 1.3 CPU (14 %) |
+| tapir / bootstapir / locotrack-b / track-on2 / tapnext-pp | 110 / 171 / 78 / 706 / 1045 | 19 / 13 / 28 / 10 / 4 % | graph building (21 / 22 / 22 / 70 / 43 ms); the eval-bound `_block` / `frame_features` hold the rest |
+
+No NumPy / cv2 hot spot in any of these: the top `tottime` entries are the blocking `mx.eval` calls (stepped,
+memory-bounded pipelines; they were chosen to cap the peak). The remaining CPU is MLX graph building, which only
+`mx.compile` of the block functions could cut (risk to peak memory and bit-identity, not a host-array fix; tapir /
+locotrack-b at 20 ms of 78-110 ms would be the first candidates).
+
+First call and new input size (400x600 first, then 360x640 and 432x640 / 380x500 / 720x1280 for the interpolators):
+no per-size delay in any of them. The first call costs 50 to 100 ms over warm in the depth models (Metal pipeline
+states, plus positional tables 6-48 ms from `dinov2_table` / `bicubic_host`, rebuilt once and then reused) and does not
+repeat at a new size; the interpolators show 0 to 15 ms at a new size. A first call of 1 to 3 s (ema-vfi-small, track-on-r)
+was the cold file read of the weights, not host work (the second process was 100 ms / 760 ms).
+Not run: models needing a second input of real data (`prompt-depth-anything`, `any2full`, `omni-dc`, `lingbot-depth-dc`:
+depth prompts), `depth-pro`, `da3-giant` (memory), `alltracker` / `cotracker` (round four).
