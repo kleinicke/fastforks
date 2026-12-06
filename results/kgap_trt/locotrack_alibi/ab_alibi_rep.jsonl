@@ -1,0 +1,2 @@
+{"side": "before", "ref": "locotrack-b", "input": "480x854", "ms": 67.321, "rounds": [67.338, 67.321, 67.309], "first_call_s": 0.337, "load_s": 0.58, "resident_mib": 161, "peak_over_resident_mib": 251.4}
+{"side": "after", "ref": "locotrack-b", "input": "480x854", "ms": 67.321, "rounds": [67.32, 67.327, 67.321], "first_call_s": 0.339, "load_s": 0.44, "resident_mib": 161, "peak_over_resident_mib": 251.4}

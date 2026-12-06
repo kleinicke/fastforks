@@ -25,7 +25,8 @@ with torch.inference_mode():
     y = getattr(res, "edges", None)
     y = getattr(res, "alpha", None) if y is None else y
     y = getattr(res, "labels", None) if y is None else y
-    y = res.image if y is None else y
+    for attr in ("depth", "normals", "image"):
+        y = getattr(res, attr, None) if y is None else y
     torch.cuda.synchronize()
     first = time.perf_counter() - t
     torch.save(y.cpu(), out)

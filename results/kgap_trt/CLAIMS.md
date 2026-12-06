@@ -2,18 +2,31 @@
 
 CLAIM opus-a3abd159 ppocrv5/ppocrv6 (TRT-gap analysis + fixes, ocr pipeline) 2026-12-04
 CLAIM sonnet romav1,vitmatte-s (C%8 pad scan, other families) 2026-12-04
+CLAIM sonnet measurement-completeness (no_trt refs, export failures), pad scan beyond romav1/vitmatte 2026-12-04
 CLAIM opus-a3abd159 sam-3d-body, cellpose-sam, faster/mask-rcnn, uvdoc (TRT-gap analysis: pipeline vs kernel gap) 2026-12-04
+CLAIM sonnet fp16-overflow-audit (all families except ppocr), sizes merge, upstream rows 2026-12-04
 CLAIM opus-a3abd159 memfof, metric3d-vit-large, rt-monster-plusplus (TRT-gap profile + kernel fixes) 2026-12-04
+CLAIM sonnet rtmo/rtmw/rtmpose/dwpose, yolox, rtmdet, lvface/retinaface/yunet, parseq, zipdepth, codeformer, recover, ben2, lotus/marigold/stablenormal, megaloc, las2, moge (TRT-gap analysis, graph admission, python-level fixes) 2026-12-04
+CLAIM sonnet u2net/u2netp/isnet/hed/inspyrenet (TRT-gap analysis; rerun slower than before) 2026-12-04
+sonnet las2/moge direct_copy source, retinaface/isnet TRT+compile rows, matting decoders (u2net/modnet/rmbg/birefnet), detection+pose unused-outputs/BGR-fold  2026-12-04 (21:15Z)
+sonnet compile+TRT rows for deeplabv3/deeplabv3plus/fcn/pspnet/hrnet-w48-fcn, mlsd, teed, las2-s/l/h, xfeat-lighterglue  2026-12-04 (measurement-completeness)
 CLAIM opus-a3abd159 detr/rcnn/rtdetrv2 input step + ResNet stem pool (detection, kernels) 2026-12-04
 CLAIM opus-a3abd159 swin2sr, hat (swin_sr shared: TRT/compile-gap profile + kernel fixes) 2026-12-04
 CLAIM opus-a3abd159 fvm_conv tile rule (shared conv_ops, bit-exact) + rtdetr/dfine SiLU epilogue 2026-12-04
+sonnet compile rows lotus-normal-g/d, marigold-depth-v1-1, marigold-v2-depth, moge-2-vits-normal; TRT retry seg refs (workspace); moge _pad python alternative  2026-12-04
+sonnet las2-h/xfeat TRT cause, 3 more families TRT-gap profile  2026-12-04
+sonnet u2netp(u2net re-profile), sapiens2-pose-0.4b TRT-gap profile  2026-12-04
+CLAIM 2026-12-04T20:57:49Z sonnet: TRT failures B (pspnet/fcn/deeplab/hrnet later-step OOM, las2-h Error 9, xfeat-lighterglue export_onnx), export_onnx coverage census
 CLAIM opus-a3abd159 new kernel: fused residual add + LayerNorm with window gather/scatter (sr_norm `sr_addnorm*`; sam2 Hiera blocks, post-norm decoders) 2026-12-04
 CLAIM opus-a3abd159 new kernel lib `pad_conv` (dpt_fused conv/GEMM/bilinear with replicate-padded outputs: MoGe ConvStack `_pad` copies removed) + moge kernels wiring 2026-12-04
 CLAIM opus-a3abd159 rtmo neck (input_proj + CSPRep FPN/PAN) and head conv stacks on the fused cnn kernels via `optimize` (pose, kernels mode) 2026-12-04
 CLAIM opus-a3abd159 rtmw-x-384 fp32-accumulate fused conv (pad_conv cfg 6/7 with bias + SiLU/hardswish epilogue, stride 2; replaces cuDNN conv + affine_act in _precise_conv) 2026-12-04
 CLAIM opus-a3abd159 memfof fp32-accumulate convs + bias/residual/ReLU on pad_conv's precise fused conv (shared.precise_conv; replaces cuDNN conv + raft_flow.bias_res_relu_, gated off until pad_conv is published) 2026-12-04
+CLAIM sonnet-trt TensorRT build causes + tooling: gimm-vfi-r / gmflow / memfof / raft-large / flowformer Myelin builds (builder-config variants only), sapiens2-normal export clamp fix, las2-h reproducer; scratch/ scripts -> tools/trt_debug 2026-12-04
 CLAIM opus-a3abd159 rtmpose/dwpose/rtmw SimCC head 7x7 convs (out channels 17/26/106/133 zero-padded to x8, channels-last weights; the head-conv candidate of the coordinator list) 2026-12-04
+CLAIM sonnet-trt 2026-12-04: gmflow/memfof TRT builder variants (unit trtq, gpulock-low)
 CLAIM opus-a3abd159 rtmo neck/head portable fp16 convs: channels-last weights + odd output channels (1/4/17/vec) zero-padded to x8 via shared/padded_conv (cuDNN layout transforms) 2026-12-04
+CLAIM sonnet-trt 2026-12-04: raft-large/flowformer/memflow/gmflow-scale2 TRT variants (trtq2, trtq3)
 CLAIM opus-a3abd159 shared ops.conv_tc routing: gconv2 K%32==16 (48/80..) KxK convs to CUTLASS conv_fused above a work threshold (hrnet-w48*, *-t cspnext pose nets) 2026-12-04
 CLAIM opus-a3abd159 flowseek-t: fp16 merge-head resize + BasicBlock residual add+ReLU in one pass (raft_flow.bias_res_relu_) (1080p 170 vs TRT 168 ms) 2026-12-05
 CLAIM opus-a3abd159 gmflow/unimatch global matching: fused fp32 flash-style match+expectation kernel (new lib gmflow_match, gated) 2026-12-05
@@ -26,3 +39,80 @@ CLAIM opus-a3abd159 dfine/deim/rtdetrv4 (shared dfine net) + rtdetrv2: HGNetv2 L
 CLAIM opus-a3abd159 inspyrenet context (PAA_e) + decoder (PAA_d): channels-last convs with fused bias / residual, 1x1 convs as one GEMM, no layout transposes (fused NHWC conv+add candidate) 2026-12-05
 CLAIM opus-a3abd159 las2 FasterNet PartialConv3 / FasterNet blocks: no split copy / cat (strided-input / in-place channel-slice partial conv), profile-led las2 kernels work 2026-12-05
 CLAIM opus ppocrv5/v6 continued (kernels: v5 recogniser + detector gap, like-for-like TRT pipeline row) 2026-12-05
+CLAIM opus lineart / lineart-coarse / lineart-anime (edges kernels: profile-led, instance-norm/reflection-pad/copy overheads) 2026-12-05
+CLAIM opus pidinet (edges kernels: fvm_conv network) 2026-12-05 done 1f421003f
+CLAIM opus hed (edges kernels: profile-led) 2026-12-05 -- done ba69c2619 (8.14 -> 5.15 ms)
+CLAIM opus isnet + u2net family (max pools on fvm_conv) 2026-12-05 -- done 2c01c5900, 6ed032998 (isnet 10.56 -> 9.90, u2netp 2.88 -> 2.58, u2net 4.96 -> 4.53 ms)
+- CLAIM opus gfpgan-v1.4 kernels 2026-12-05 -- done 78ff3ba47, c145bd8ea (13.90 -> 11.42 ms, bit-exact)
+- CLAIM opus waft-a1 kernels (DPT ResidualConvUnit / BasicBlock epilogue fusion) 2026-12-05 -- done b2f6055b1 (389.0 -> 364.7 ms, peak -21 %)
+- CLAIM opus ema-vfi family kernels (channels-last cats / pixel shuffle / U-Net stack copies) 2026-12-05 -- done 2acbebd90 (small 48.60 -> 47.44 ms; cat layouts rejected)
+- CLAIM opus rife-4.25 / 4.26 / 4.25-lite kernels (copy + elementwise overheads) 2026-12-05 -- done 259a4209a (1080p 19.56 -> 18.24, lite 15.87 -> 14.53)
+CLAIM opus-kgap hrnet-w32 kernels (tile cfg for K<128 convs at bench batch) 2026-12-05 -- done, no code change (results/kgap_trt/hrnet)
+CLAIM opus-kgap tapir/bootstapir kernels (copies, layout transforms, mixer reduce) 2026-12-05 -- DONE 9e0291307 (tapir 132.7->90.5, bootstapir 184.2->121.1 ms)
+CLAIM opus-kgap cotracker3-offline kernels (compile gap 154 vs 135 ms) 2026-12-05 DONE (7675c6332, d082888fe)
+CLAIM opus-kgap depthsplat-small-re10k kernels (compile gap 91.4 vs 82.2 ms) 2026-12-05 DONE (82.9 -> 65.1 ms, a59a52dd7)
+CLAIM opus-kgap mvsplat-re10k kernels (fused window attention as in depthsplat 47140a05b) 2026-12-05 DONE (122.3 -> 96.5 ms, a59a52dd7)
+CLAIM opus-kgap xfeat kernels (1080p? 768x1024 6.59 vs compile 5.65 / TRT 5.50 ms) 2026-12-05 -- skipped: keypoint_nms build id not downloadable (owner decision), FP32 by design
+CLAIM opus-kgap vitpose-plus-small / vitpose-base kernels (TRT gap 5.99 vs 3.39 ms) 2026-12-05 DONE (decode 5.98 -> 5.52)
+CLAIM opus-kgap segformer-b5-face-parsing / cfnet-sceneflow kernels (profile, TRT gap 9.53 vs 7.03 / 225 vs 171 ms) 2026-12-05 DONE (segformer 189afd3c1, cfnet 43728c050, 22d1483cb, 3c4656e78)
+CLAIM opus-kgap mlsd kernels (compile gap 6.76 vs 5.19, TRT 3.09 ms) 2026-12-05 REJECTED (cv_resample -1 %, graph-key loss; owner decision: APPROVED graphs at larger sizes)
+CLAIM opus-kgap recover-mn / recover family kernels (MobileNetV3 encoder: activation / SE / residual epilogues on fvm_conv; 1080p 28.1 vs TRT 21.2 ms) 2026-12-05 DONE (LOG 124, 22.7 ms)
+CLAIM opus-kgap recover-rn / recover-cx kernels (ResNetFPN relu / residual epilogues; 1080p rn 35.9 vs TRT 28.9, cx 54.5 vs 47.5) 2026-12-05 DONE (LOG 125 rn 35.8 -> 30.8 ms a78fb0727; LOG 126 cx 54.4 -> 52.2 ms d99fe05aa)
+CLAIM opus-kgap codeformer kernels (graph 22.0 vs TRT 16.3 ms at 512: profile-led, fuse blocks / transformer) 2026-12-05 DONE (LOG 127: 21.94 -> 17.97 ms, c558fd1ef 3df96429c; rest: GroupNorm passes need a conv-epilogue stats kernel)
+- CLAIM 2026-12-05 kernel worker (opus, wt-v031-clean): realesrgan kernels upsampling (64-ch transposed conv as parity conv + sr_ops.deconv_gather) DONE (LOG 129)
+- CLAIM 2026-12-05 kernel worker (opus, wt-v031-clean): loftr-indoor/outdoor kernels (85.9 ms at 768x1024 vs compile ~71; transformer still portable) DONE (LOG 131, 0eb826862: 61.2 ms)
+- CLAIM 2026-12-05 kernel worker (opus, wt-v031-clean): compact realesr-general-x4v3 tail (last conv on sr_conv) + restoration output cast+clamp in one pass (all restoration models); span-x4 adds/copies DONE (LOG 132, 257fddcff: 12.73 ms; span-x4 9.19 ms)
+- CLAIM 2026-12-05 kernel worker (opus, wt-v031-clean): sr_conv tile rule (cfg 4 for 33-64 out ch) DONE (LOG 133, 4ab62f591: span-x4 7.88 ms < TRT 8.28); span tail DONE (LOG 134, 5b5d4a5b1: span-x4 7.57 ms, 217.5 MiB)
+- CLAIM 2026-12-05 kernel worker (opus, wt-v031-clean): SD2 family kernels (marigold-depth 186.7 vs TRT 171.8, lotus, marigold-normals, stablenormal; shared sd2 UNet/VAE, profile-led) DONE (LOG 135: band residual 189c34986, -0.4 ms; tuned plans rejected on accuracy)
+- CLAIM 2026-12-06 kernel worker (opus, wt-v031-clean): volume nnU-Net kernels for nnfoundation-cnn (212 vs compile 170) and nninteractive (193 vs 162): fused residual epilogue in all families, normalise stats on GPU DONE (LOG 136, f6248d855: 167.9 / 164.0 ms)
+- CLAIM 2026-12-06 kernel worker (opus, wt-v031-clean): omni-dc kernels (500.8 vs compile 410.9 ms at 994x1482, profile-led)
+- DONE 2026-12-06 kernel worker: omni-dc (c621eaad7, LOG 137): kernels 500.8 -> 319.7 ms (compile 410.9), portable 558.4 -> 394.6 ms, peak 3779 -> 2640 MB
+- CLAIM 2026-12-06 kernel worker (opus, wt-v031-clean): nnfoundation-vit kernels (1532 vs compile 1440 ms at 192^3)
+- DONE 2026-12-06 kernel worker: nnfoundation-vit attention on flash_hacc (475500809, LOG 138): 1532.3 -> 1134.3 ms, peak unchanged; next: its LayerNorm / copy / elementwise tail (~290 ms)
+- DONE 2026-12-06 kernel worker: nnfoundation-vit fp16 LayerNorm (0564d971a) + vit_gemm SwiGLU (ee838df13), LOG 139: 1134.3 -> 1010.6 ms, peak 1481 -> 1418 MB, bit-identical
+- CLAIM 2026-12-06 kernel worker (opus, wt-v031-clean): nnfoundation-vit fp32 residual add + LayerNorm -> fp16 in one pass (new vol_norm kernel, local-only build id)
+- DONE 2026-12-06 kernel worker: nnfoundation-vit residual add + LayerNorm (aa4d8f8ef, LOG 140): 1010.6 -> 938.7 ms, peak 1418 MB unchanged; vol_norm b91bfc94b895 local-only; attention now 67 % of the call
+- CLAIM 2026-12-06 kernel worker (opus, wt-v031-clean): totalsegmentator-total (1.5 mm) kernels vs compile gap (profile-led)
+- DONE 2026-12-06 kernel worker (opus, wt-v031-clean): totalseg step 1, decoder transposed convs as 1x1 conv + scatter (75c067829, LOG 141): kernels 1429 -> 1340 ms (compile 1503, TRT 1582), nninteractive 164 -> 156; claim stays open for the remaining totalseg profile
+- DONE 2026-12-06 kernel worker (opus, wt-v031-clean): totalseg step 2, seg head fused into the window accumulation (1e3ba8217, LOG 142): kernels 1340 -> 1280 ms, labels identical; claim stays open for the remaining totalseg profile
+- CLAIM 2026-12-06 kernel worker (opus, wt-v031-clean): totalseg step 3, nnU-Net 3x3x3 convs on cudnn_hacc (fp16 accumulation, tuned plans with depth-slab tuning)
+- DONE 2026-12-06 kernel worker (opus, wt-v031-clean): totalseg step 3, 3x3x3 convs on cudnn_hacc (a14620305, LOG 143): totalseg-total 1280 -> 977 ms, nninteractive 156 -> 116, peak unchanged; nnfoundation-cnn excluded; totalseg claim closed
+- CLAIM 2026-12-06 kernel worker (opus, wt-v031-clean): isnet + u2net family RSU residual adds into the CUTLASS conv epilogue (act 3, published cutlass_conv; no new binary)
+- DONE 2026-12-06 kernel worker (opus, wt-v031-clean): isnet / u2net RSU residual adds in the CUTLASS epilogue + narrow CUTLASS (4f4577a3b, LOG 144): isnet 9.92 -> 8.91 ms, u2net 4.53 -> 4.42, u2netp 2.57 -> 2.49; peak unchanged
+- CLAIM 2026-12-06 kernel worker (opus, wt-v031-clean): flowformer-small kernels (326 vs compile 250 ms at 375x1242, profile-led)
+- DONE 2026-12-06 kernel worker (opus, wt-v031-clean): flowformer-small: no gap (kernels now 138.4 ms at 375x1242, stale row 326; compile row 250 from 2026-11-11), nothing changed
+- CLAIM 2026-12-06 kernel worker (opus, wt-v031-clean): dedode-v2-b + siglip2 text towers re-profile (stale rows 189 vs compile 164 / 7.1 vs 5.3 ms)
+DONE dedode-v2-b/g (+loma) 2026-12-06: fuse_narrow 32 159.41 -> 150.40 ms (06d5e7ca7); fused depthwise 5x5 kernel left as new-binary candidate
+CLAIM siglip2 text towers (siglip2-*-text) 2026-12-06
+DONE siglip2 text towers 2026-12-06: no gap (l16 3.78 vs compile 5.31, b16 1.87 vs 3.23)
+CLAIM stale CUDA-graph pins (segformer-b2-clothes/b5, parseq, vitmatte, inspyrenet-fast, mobile-sam) + pin-vs-card test 2026-12-06 (opus kgap worker)
+DONE stale CUDA-graph pins 2026-12-06 (f18e1e0f3 + build-id test)
+CLAIM rf-detr-keypoint-preview CUDA-graph admission 1080x1920 (+ rf-detr graph sweep) 2026-12-06 (opus kgap worker)
+DONE rf-detr-keypoint-preview graph pin 2026-12-06 (df9e59803: 16.68 -> 8.29 ms); graph sweep of teed/lineart/hed/isnet/span/pidinet: no gain
+CLAIM rtmpose-m / rtmpose-m-halpe26 CUDA-graph admission 1080x1920 (15 boxes) 2026-12-06 (opus kgap worker)
+DONE rtmpose-m / rtmpose-m-halpe26 graph pins 2026-12-06 (LOG 149); other top-down pose refs < 1.07x
+CLAIM CUDA-graph pins segformer-b0/b5-ade20k, segnext-mscan-t, efficientvit-sam-l0/l1/l2, hrnet-w32 2026-12-06 (opus kgap worker)
+DONE graph pins segformer-b0/b5-ade20k, segnext-mscan-t, efficientvit-sam-l0/l1/l2, hrnet-w32 2026-12-06 (LOG 150)
+CLAIM any2full-s 994x1482 + big-lama 512x512 CUDA-graph admission 2026-12-06 (opus kgap worker)
+DONE any2full-s 994x1482 + big-lama 512x512 graph pins (guided ImageGuide route) 5d2ca843f 2026-12-06
+CLAIM fast-acvnet-plus kernels (45.2 vs compile 42.0 ms at 994x1482, profile-led) 2026-12-06 (opus kgap worker)
+DONE fast-acvnet-plus kernels: correlation volume bmm, 45.5 -> 38.5 ms (compile 42.0), commit 1813d7f39 2026-12-06 (opus kgap worker)
+CLAIM gwcnet/psmnet/cas-gwcnet cost volume (per-disparity loop -> batched; profile-led) 2026-12-06 (opus kgap worker)
+DONE gwcnet cost volume via published cfnet_volume: gwcnet-gc 544x960 67.3 -> 61.0 ms, commit 74bfe08ff 2026-12-06 (opus kgap worker)
+DONE psmnet/gwcnet/cas-gwcnet test tail: new gated-off stereo_regress binary (gates on: psmnet 66.9 -> 56.7, gwcnet-gc 60.9 -> 50.5 ms), commit 06a358d17 2026-12-06 (opus kgap worker)
+CLAIM psmnet kernels dgrad fp32-output convs (13.7 ms at 544x960, profile-led) 2026-12-06 (opus kgap worker)
+DONE psmnet kernels deconvs on cudnn_hacc: 544x960 67.0 -> 58.9 ms, commit 4bc630d75 2026-12-06 (opus kgap worker)
+CLAIM cas-gwcnet kernels (cascade volume: new gated cascade_volume binary) 2026-12-06 (opus kgap worker)
+DONE cas-gwcnet kernels (cascade volume: gated cascade_volume binary, 08904b5ce; gc 544x960 69.0 -> 62.4 ms with the gate on) 2026-12-06 (opus kgap worker)
+CLAIM cotracker3 kernels (correlation window gather: new gated cotracker_window binary) 2026-12-06 (opus kgap worker)
+DONE cotracker3 kernels 2026-12-06: cotracker_window gather8 (0728c6a2d) + fused correlate (37b5c2d98), both gated off; offline 147.90 -> 106.27 ms, online 169.36 -> 121.75 ms (opus kgap worker)
+CLAIM segformer-b2-clothes 512x512 CUDA-graph pin (7.44 eager vs 2.81 forced graph; compile 4.38) 2026-12-06 (opus kgap worker)
+DONE segformer-b2-clothes 512x512 graph pin 2026-12-06 (LOG 160, 3006512e5)
+CLAIM waft-stereo (narrow CUTLASS fused convs, affine_act8) 2026-12-06
+DONE waft-stereo + waft-a1 narrow fused convs 2026-12-06 (5d6376dbd)
+DONE waft-stereo Mlp fc1 GELU in the CUTLASS epilogue 2026-12-06 (a23912122, 45a1046c1; 994x1482 197.2 -> 195.6 ms)
+CLAIM mobile-sam 1024 kernels GPU time (encoder TinyViT / decoder passes) 2026-12-06 (opus kgap worker)
+DONE kernels-gap mobile-sam 2026-12-06 (fused norms rejected; aligned SDPA bias kept for tinyvit 7d05265a4)
+CLAIM opus-kgap2 ppocr owed items (fp16 NaN/inf re-audit at current HEAD, consolidated TRT-gap write-up) 2026-12-06
+DONE opus-kgap2 ppocr owed items 2026-12-06 (LOG 165, 166; locotrack ALiBi rejected LOG 167)
+CLAIM opus-kgap2 gem-x-body kernels (SOMA body model: float64 batched SVD / magma GEMMs; backbone GEMM share) 2026-12-06
