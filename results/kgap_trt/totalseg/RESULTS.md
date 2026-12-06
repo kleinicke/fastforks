@@ -57,3 +57,55 @@ Tests: goldens of totalsegmentator / nninteractive / nnfoundation / nnunet famil
 (+ new test_cuda_tap_upsample_matches_transposed_conv), test_volume_post, test_nninteractive_compile pass;
 policy/contract/docs: only failures unrelated to volume (2 known contract failures; test_flipped_sam_box_raises and
 test_fork_warning_once fail with AttributeError in promptable_segmentation / _core stubs).
+
+# Step 2: segmentation head fused into the window accumulation (2026-12-06)
+
+Code commit 1e3ba8217 (merged as 29d3449aa; before = e63bed4fc). vol_norm build e93b43fce2f2 (local only, pip CUDA 13.0;
+published a4dcb5f2cf0e unchanged).
+
+## Profile after step 1 (`op_prof_step1.log`, 1340 ms)
+
+3x3x3 convs still dominate (cuDNN ~41 TFLOP/s); in_apply_h 115.6 + in_stats_h 66.8 ms; tap scatter add 38 ms;
+copy_ [1,32,128^3] 30 ms; the four seg heads (1x1 conv 32 -> 19..27 classes at 128^3) ~24 ms + cuDNN padding 22.6 ms
++ bias add + vol_accum_h 37 ms; argmax ~20 ms. **This step: the head.**
+
+## Change
+
+New kernel `vol_head_accum_h` (vol_norm.cu): one block per (z, y) row, 128 voxels per chunk; each thread reads its
+voxel's 32 fp16 features (4 x uint4), computes every class as an fp32 dot (weights in shared memory), rounds like cuDNN
+(fp32 sum -> fp16, + fp16 bias -> fp16), multiplies by the fp16 Gaussian and stages the scores in shared memory; a
+coalesced pass then adds them into the channels-last fp16 sums. No logits tensor, no bias pass, no cuDNN padding copy.
+`_nnunet._sweep` routes a single-net, mirror-free, channels-last kernels run with a supported head through the
+tiled-head path with the whole window as one tile; `_merge_head_tile` uses the fused kernel when `head_supported`
+(32 inputs, <= 40 classes, 1x1x1, bias).
+
+Probe (`head_probe.py`/`.log`, ms per window; about 4.7e-5 of the scores differ by one fp16 ulp, fp32 sum order):
+
+| window | classes | cuDNN head + accumulate | fused |
+|---|---|---|---|
+| 128^3 | 27 | 3.086 | 1.108 |
+| 128^3 | 19 | 2.364 | 0.841 |
+| 112^2 x 128 | 40 | 2.274 | 1.420 |
+| 112^2 x 128 | 64 | 3.478 | 3.775 |
+| 112^2 x 128 | 118 | 6.287 | 9.577 |
+
+Ungated (`ab_head_ungated*`): totalseg 1338.0 -> 1277.5 but totalseg-3mm (118 classes) 33.57 -> 36.88, so the fused
+head is gated to <= 40 classes (large class counts are compute bound without tensor cores; open idea: an MMA version).
+
+## A/B (before = HEAD archive, after = working tree; `ab_head*.jsonl`, labels identical, max diff 0)
+
+| model | before ms | after ms | first call s | peak over resident MB |
+|---|---|---|---|---|
+| totalsegmentator-total | 1339.9 | 1280.0 | 1.457 -> 1.347 | 894 = |
+| totalsegmentator-v3-total | 1336.8 | 1280.5 | 1.452 -> 1.346 | 894 = |
+| totalsegmentator-total-3mm | 33.59 | 33.58 | 0.157 -> 0.158 | 875.1 = |
+
+## speed_check after (`after_head_sc.jsonl`)
+
+| model | mode | before ms (`after_sc.jsonl`) | after ms | first call s | peak alloc / reserved MB | compile / TRT ms |
+|---|---|---|---|---|---|---|
+| totalsegmentator-total | kernels | 1341.5 | 1282.1 | 1.455 -> 1.35 | 1182 / 1304 | 1503.5 / 1582.2 |
+
+Tests: new test_fused_head_accumulation_matches_head_then_accumulate (19 and 32 classes, rows longer than one chunk,
+strided window) and tests/test_volume.py pass; goldens of totalsegmentator / nninteractive / nnfoundation pass (two
+chunks); policy/contract/docs: only the known unrelated failures.
