@@ -2201,6 +2201,21 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         ),
         _TORCH_214_NATIVE,
     ),
+    # rf-detr-keypoint-preview@1 1080x1920. Deltas: 16.681 -> 8.292 ms (host-bound, ~1000 launches), bit-identical.
+    # Rows in the maintainers' log: kgap_trt/LOG.md (148)
+    (
+        "rf-detr-keypoint-preview@1",
+        "kernels",
+        "float16",
+        "pose-image",
+        (("f32-chw-contiguous", (3, 1080, 1920)),),
+    ): _profiles(
+        (
+            ("fastbb@7d058322634d:sm_120", "rfdetr_input@fc544cee4666:sm_120"),
+            ("2b70ddf51d2b9e026b340030c7d9bd2cdca2532d081ec16fce8d1695b0ce6d98",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
     # edgetam@1 1024x1024. Deltas: -0.720 ms (7.602 -> 6.882; res 152 -> 272 MB).
     # Rows in the maintainers' log: kgap/ga_edgetam.jsonl
     (
