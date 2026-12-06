@@ -94,6 +94,8 @@ def _rotate_padded(x: torch.Tensor, sin: torch.Tensor, cos: torch.Tensor, pad: i
 def _ln(norm: nn.LayerNorm, x: torch.Tensor) -> torch.Tensor:
     """LayerNorm in float32 (as under the original's autocast), returned in the weights' dtype."""
     w, b = norm.weight, norm.bias
+    if x.dtype == w.dtype == torch.float16 and _eager_cuda(x):  # fp32 statistics inside: equals the fp32 path
+        return F.layer_norm(x, norm.normalized_shape, w, b, norm.eps)
     wf, bf = to_float32(w), to_float32(b)
     if w.dtype != torch.float16 or x.numel() <= _NORM_ELEMENTS or not _eager_cuda(x):
         return to_run_dtype(F.layer_norm(to_float32(x), norm.normalized_shape, wf, bf, norm.eps), w.dtype)
