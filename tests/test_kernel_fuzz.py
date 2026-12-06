@@ -249,7 +249,8 @@ def _same(a: torch.Tensor, b: torch.Tensor) -> bool:
 @pytest.mark.parametrize("seed", SEEDS)
 def test_torch_resize(dev, seed):
     """torch_resize equals F.interpolate (bilinear, antialiased bilinear) bit for bit, float32 and float16, up and down
-    (odd sizes, 1-pixel sides, same size); the min-max normalised resize and u2net's input (`norm_cl`) as in torch."""
+    (odd sizes, 1-pixel sides, same size); the resize of a min-max normalised map, the min-max of a resized map and
+    u2net's / isnet's network inputs (`norm_cl`, `bilinear_cl`) as in torch."""
     r, g, mag = _rng(seed, "torch_resize"), _gen(seed), MAGS[seed % 3]
     tiny = 1e-8
     for _ in range(6):
@@ -268,6 +269,10 @@ def test_torch_resize(dev, seed):
             ref = F.interpolate((xf - lo) / (hi - lo).clamp_min(tiny), (oh, ow), mode="bilinear", align_corners=False)
             got = torch_resize.bilinear(x, (oh, ow), norm=torch_resize.minmax(x, tiny))
             assert _same(got, ref), ("norm", n, c, ih, iw, oh, ow, dt)
+            y = F.interpolate(x[:, :1].float(), (oh, ow), mode="bilinear", align_corners=False)
+            lo, hi = y.amin((1, 2, 3), keepdim=True), y.amax((1, 2, 3), keepdim=True)
+            got = torch_resize.bilinear_minmax(x[:, :1].contiguous(), (oh, ow), tiny)
+            assert _same(got, (y - lo) / (hi - lo).clamp_min(tiny)), ("minmax after", n, ih, iw, oh, ow, dt)
     mean, std = (0.485, 0.456, 0.406), (0.229, 0.224, 0.225)
     img = _randn(g, 2, 3, r.randint(320, 900), r.randint(320, 900)).abs().to(dev)
     part = torch.empty((2, torch_resize.blocks((320, 320))), device=dev)
@@ -276,6 +281,9 @@ def test_torch_resize(dev, seed):
     x = x / x.amax((1, 2, 3), keepdim=True).clamp_min(tiny)
     m, sd = (torch.tensor(v, device=dev).view(1, 3, 1, 1) for v in (mean, std))
     assert _same(got, ((x - m) / sd).half().contiguous(memory_format=CL))
+    oh, ow = r.randint(1, 1100), r.randint(1, 1100)  # isnet's input
+    x = F.interpolate(img, (oh, ow), mode="bilinear", align_corners=False)
+    assert _same(torch_resize.bilinear_cl(img, (oh, ow), mean, std), ((x - m) / sd).half().contiguous(memory_format=CL))
 
 
 @pytest.mark.parametrize("seed", SEEDS)

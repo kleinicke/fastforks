@@ -7,7 +7,8 @@ the first side output `d1` (sigmoid), resized back to the image size (bilinear) 
 `portable`: upstream's modules in plain PyTorch, fp32 or fp16; in fp16 each BatchNorm is folded into its conv (as in
 U²-Net, unnormalised conv outputs can exceed the float16 range). `kernels`: fp16 channels-last; each conv ->
 BatchNorm -> ReLU block (`REBNCONV`) is one cuDNN fp16-accumulate conv (`cudnn_hacc`), the BatchNorm folded into it,
-with the bias and the ReLU in an fp32 epilogue (`shared.cnn_kernels`).
+with the bias and the ReLU in an fp32 epilogue (`shared.cnn_kernels`); where the card lists `torch_resize`, the input
+resize, normalisation and layout change are one kernel and the resize back with its min-max two (same bits).
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ import torch
 import torch.nn.functional as F
 
 from fastforks._core.patch import override
+from fastforks._core.preprocess import mean_std
 from fastforks._optimize.cnn import replace_maxpool
 from fastforks.matting._decoder import fold_residual_adds, fuse_resize_cat, tracer
 from fastforks.matting._runner import Forward, Runner, scale
@@ -126,9 +128,22 @@ class Kernels(_Matting):
         fuse_narrow(net)
         self.dtype = torch.float16
         self.net = net
+        self.resize = self.norm = None
+        if "torch_resize" in ctx.card.kernel_libs_on(ctx.device) and (norm := mean_std(ctx.io)) is not None:
+            from fastforks.kernels import torch_resize  # noqa: PLC0415 - optional kernel library
+
+            self.resize, self.norm = torch_resize, norm
 
     def _net(self, x: torch.Tensor) -> torch.Tensor:
         return self.net(x.contiguous(memory_format=CL))[0][0]
+
+    def __call__(self, image: torch.Tensor, trimap: torch.Tensor | None) -> dict[str, torch.Tensor]:
+        """`_Matting.__call__`; with `torch_resize` the resizes, normalisations and layout changes as 3 kernels."""
+        tr, s = self.resize, self.ctx.params.size
+        if tr is None or not (image.dtype == torch.float32 and image.shape[1] == 3 and tr.supported(image)):  # noqa: PLR2004 - RGB
+            return super().__call__(image, trimap)
+        y = self._net(tr.bilinear_cl(image, (s, s), *self.norm))
+        return {"alpha": tr.bilinear_minmax(y, image.shape[-2:], _TINY)[:, 0]}
 
 
 RUNNERS = {

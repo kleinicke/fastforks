@@ -46,38 +46,45 @@ __device__ __forceinline__ void taps(int o, int in, float r, int& i0, int& i1, f
     l0 = __fsub_rn(1.f, l1);
 }
 
+// rows strided over gridDim.x blocks of one row of threads (persistent: an image-sized grid of small tiles is bound by
+// block launches, 1024² -> 1080 x 1920 62 -> 20 us), planes over gridDim.y
 template <typename TI, typename TO, bool NORM>
 __device__ __forceinline__ void bl_impl(const TI* __restrict__ x, TO* __restrict__ y, const float* __restrict__ lo_den,
                                         int planes, int C, int ih, int iw, int oh, int ow, float rh, float rw) {
-    int ox = blockIdx.x * blockDim.x + threadIdx.x, oy = blockIdx.y * blockDim.y + threadIdx.y;
-    if (ox >= ow || oy >= oh) return;
-    long long in_plane = (long long)ih * iw, out_plane = (long long)oh * ow, o = (long long)oy * ow + ox;
-    if (ih == oh && iw == ow) {  // ATen: a plain copy
-        for (int p = blockIdx.z; p < planes; p += gridDim.z) {
-            float v = ld(x + p * in_plane + o);
-            if (NORM) v = __fdiv_rn(__fsub_rn(v, lo_den[2 * (p / C)]), lo_den[2 * (p / C) + 1]);
-            y[p * out_plane + o] = cvt<TO>(v);
+    long long in_plane = (long long)ih * iw, out_plane = (long long)oh * ow;
+    bool copy = ih == oh && iw == ow;  // ATen: a plain copy
+    for (int oy = blockIdx.x; oy < oh; oy += gridDim.x) {
+        int h0 = oy, h1 = oy;
+        float a0 = 1.f, a1 = 0.f;
+        if (!copy) taps(oy, ih, rh, h0, h1, a0, a1);
+        long long r0 = (long long)h0 * iw, r1 = (long long)h1 * iw;
+        for (int ox = threadIdx.x; ox < ow; ox += blockDim.x) {
+            int w0 = ox, w1 = ox;
+            float b0 = 1.f, b1 = 0.f;
+            if (!copy) taps(ox, iw, rw, w0, w1, b0, b1);
+            long long o = (long long)oy * ow + ox;
+            for (int p = blockIdx.y; p < planes; p += gridDim.y) {
+                const TI* q = x + p * in_plane;
+                float lo = 0.f, den = 1.f;
+                if (NORM) lo = lo_den[2 * (p / C)], den = lo_den[2 * (p / C) + 1];
+                if (copy) {
+                    float v = ld(q + o);
+                    if (NORM) v = __fdiv_rn(__fsub_rn(v, lo), den);
+                    y[p * out_plane + o] = cvt<TO>(v);
+                    continue;
+                }
+                float v00 = ld(q + r0 + w0), v01 = ld(q + r0 + w1), v10 = ld(q + r1 + w0), v11 = ld(q + r1 + w1);
+                if (NORM) {
+                    v00 = __fdiv_rn(__fsub_rn(v00, lo), den);
+                    v01 = __fdiv_rn(__fsub_rn(v01, lo), den);
+                    v10 = __fdiv_rn(__fsub_rn(v10, lo), den);
+                    v11 = __fdiv_rn(__fsub_rn(v11, lo), den);
+                }
+                float row0 = __fmaf_rn(b0, v00, __fmul_rn(b1, v01));
+                float row1 = __fmaf_rn(b0, v10, __fmul_rn(b1, v11));
+                y[p * out_plane + o] = cvt<TO>(__fmaf_rn(a0, row0, __fmul_rn(a1, row1)));
+            }
         }
-        return;
-    }
-    int h0, h1, w0, w1;
-    float a0, a1, b0, b1;
-    taps(oy, ih, rh, h0, h1, a0, a1);
-    taps(ox, iw, rw, w0, w1, b0, b1);
-    long long r0 = (long long)h0 * iw, r1 = (long long)h1 * iw;
-    for (int p = blockIdx.z; p < planes; p += gridDim.z) {
-        const TI* q = x + p * in_plane;
-        float v00 = ld(q + r0 + w0), v01 = ld(q + r0 + w1), v10 = ld(q + r1 + w0), v11 = ld(q + r1 + w1);
-        if (NORM) {
-            float lo = lo_den[2 * (p / C)], den = lo_den[2 * (p / C) + 1];
-            v00 = __fdiv_rn(__fsub_rn(v00, lo), den);
-            v01 = __fdiv_rn(__fsub_rn(v01, lo), den);
-            v10 = __fdiv_rn(__fsub_rn(v10, lo), den);
-            v11 = __fdiv_rn(__fsub_rn(v11, lo), den);
-        }
-        float row0 = __fmaf_rn(b0, v00, __fmul_rn(b1, v01));
-        float row1 = __fmaf_rn(b0, v10, __fmul_rn(b1, v11));
-        y[p * out_plane + o] = cvt<TO>(__fmaf_rn(a0, row0, __fmul_rn(a1, row1)));
     }
 }
 
@@ -164,6 +171,106 @@ extern "C" __global__ void __launch_bounds__(1024) minmax_h(const __half* x, flo
 }
 extern "C" __global__ void __launch_bounds__(1024) minmax_f(const float* x, float* lo_den, long long n, float tiny) {
     minmax_impl(x, lo_den, n, tiny);
+}
+
+// float32 bilinear output (oy, ox) of one plane q (ih x iw), as `bl_f` of q converted to float
+template <typename TI>
+__device__ __forceinline__ float bl_at(const TI* __restrict__ q, int ih, int iw, int oh, int ow, float rh, float rw,
+                                       int oy, int ox) {
+    if (ih == oh && iw == ow) return ld(q + (long long)oy * iw + ox);
+    int h0, h1, w0, w1;
+    float a0, a1, b0, b1;
+    taps(oy, ih, rh, h0, h1, a0, a1);
+    taps(ox, iw, rw, w0, w1, b0, b1);
+    const TI *r0 = q + (long long)h0 * iw, *r1 = q + (long long)h1 * iw;
+    float row0 = __fmaf_rn(b0, ld(r0 + w0), __fmul_rn(b1, ld(r0 + w1)));
+    float row1 = __fmaf_rn(b0, ld(r1 + w0), __fmul_rn(b1, ld(r1 + w1)));
+    return __fmaf_rn(a0, row0, __fmul_rn(a1, row1));
+}
+
+// min / max over the whole block, in every thread
+__device__ __forceinline__ void block_minmax(float& lo, float& hi) {
+    __shared__ float slo[32], shi[32];
+    for (int o = 16; o; o >>= 1) {
+        lo = nmin(lo, __shfl_xor_sync(0xffffffffu, lo, o));
+        hi = nmax(hi, __shfl_xor_sync(0xffffffffu, hi, o));
+    }
+    int t = threadIdx.y * blockDim.x + threadIdx.x, warps = (blockDim.x * blockDim.y) >> 5;
+    if ((t & 31) == 0) slo[t >> 5] = lo, shi[t >> 5] = hi;
+    __syncthreads();
+    lo = slo[0], hi = shi[0];
+    for (int i = 1; i < warps; ++i) lo = nmin(lo, slo[i]), hi = nmax(hi, shi[i]);
+}
+
+// min-max of a resized single-channel map without writing it (isnet: resize to the image size, then min-max):
+// `blmm_*` (grid gridDim.x x B, rows strided over the blocks) writes each block's min / max of the resized image b to
+// part[b, block, 2]; `bl_mmnorm_*` (same grid shape) reduces those G partials and writes
+// (v - lo) / max(hi - lo, tiny) of each resized value v, as torch's `(y - y.amin()) / (y.amax() - y.amin()).clamp_min()`
+template <typename TI>
+__device__ __forceinline__ void blmm_impl(const TI* __restrict__ x, float* __restrict__ part, int ih, int iw, int oh,
+                                          int ow, float rh, float rw) {
+    const TI* q = x + (long long)blockIdx.y * ih * iw;
+    float lo = __int_as_float(0x7f800000), hi = -lo;
+    for (int oy = blockIdx.x; oy < oh; oy += gridDim.x)
+        for (int ox = threadIdx.x; ox < ow; ox += blockDim.x) {
+            float v = bl_at(q, ih, iw, oh, ow, rh, rw, oy, ox);
+            lo = nmin(lo, v);
+            hi = nmax(hi, v);
+        }
+    block_minmax(lo, hi);
+    if (threadIdx.x == 0) {
+        float* pp = part + 2 * ((long long)blockIdx.y * gridDim.x + blockIdx.x);
+        pp[0] = lo, pp[1] = hi;
+    }
+}
+
+template <typename TI>
+__device__ __forceinline__ void bl_mmnorm_impl(const TI* __restrict__ x, const float* __restrict__ part,
+                                               float* __restrict__ y, int G, float tiny, int ih, int iw, int oh,
+                                               int ow, float rh, float rw) {
+    int b = blockIdx.y;
+    const float* pp = part + 2LL * b * G;
+    float lo = __int_as_float(0x7f800000), hi = -lo;
+    for (int i = threadIdx.x; i < G; i += blockDim.x) lo = nmin(lo, pp[2 * i]), hi = nmax(hi, pp[2 * i + 1]);
+    block_minmax(lo, hi);
+    float d = __fsub_rn(hi, lo);
+    d = d < tiny ? tiny : d;  // clamp_min: NaN stays NaN
+    const TI* q = x + (long long)b * ih * iw;
+    float* o = y + (long long)b * oh * ow;
+    for (int oy = blockIdx.x; oy < oh; oy += gridDim.x)
+        for (int ox = threadIdx.x; ox < ow; ox += blockDim.x)
+            o[(long long)oy * ow + ox] = __fdiv_rn(__fsub_rn(bl_at(q, ih, iw, oh, ow, rh, rw, oy, ox), lo), d);
+}
+
+#define BLMM_ARGS(TI) const TI *x, float *part, int ih, int iw, int oh, int ow, float rh, float rw
+#define BLMN_ARGS(TI) \
+    const TI *x, const float *part, float *y, int G, float tiny, int ih, int iw, int oh, int ow, float rh, float rw
+extern "C" __global__ void __launch_bounds__(256) blmm_h(BLMM_ARGS(__half)) {
+    blmm_impl(x, part, ih, iw, oh, ow, rh, rw);
+}
+extern "C" __global__ void __launch_bounds__(256) blmm_f(BLMM_ARGS(float)) {
+    blmm_impl(x, part, ih, iw, oh, ow, rh, rw);
+}
+extern "C" __global__ void __launch_bounds__(256) bl_mmnorm_h(BLMN_ARGS(__half)) {
+    bl_mmnorm_impl(x, part, y, G, tiny, ih, iw, oh, ow, rh, rw);
+}
+extern "C" __global__ void __launch_bounds__(256) bl_mmnorm_f(BLMN_ARGS(float)) {
+    bl_mmnorm_impl(x, part, y, G, tiny, ih, iw, oh, ow, rh, rw);
+}
+
+// isnet input: fp16 channels-last [B, oh, ow, 3] of (bilinear(x) - mean[c]) / std[c] (x float32 NCHW RGB; 32 x 8
+// tiles, z = image: for this downscale faster than row-strided blocks, 1080 x 1920 -> 1024² 27.7 vs 33 us)
+extern "C" __global__ void __launch_bounds__(256) bl_cl(const float* __restrict__ x, __half* __restrict__ y, int ih,
+                                                        int iw, int oh, int ow, float rh, float rw, float m0, float m1,
+                                                        float m2, float s0, float s1, float s2) {
+    int ox = blockIdx.x * blockDim.x + threadIdx.x, oy = blockIdx.y * blockDim.y + threadIdx.y;
+    if (ox >= ow || oy >= oh) return;
+    long long plane = (long long)ih * iw;
+    const float* q = x + 3 * plane * blockIdx.z;
+    __half* o = y + ((long long)blockIdx.z * oh * ow + (long long)oy * ow + ox) * 3;
+    o[0] = __float2half_rn(__fdiv_rn(__fsub_rn(bl_at(q, ih, iw, oh, ow, rh, rw, oy, ox), m0), s0));
+    o[1] = __float2half_rn(__fdiv_rn(__fsub_rn(bl_at(q + plane, ih, iw, oh, ow, rh, rw, oy, ox), m1), s1));
+    o[2] = __float2half_rn(__fdiv_rn(__fsub_rn(bl_at(q + 2 * plane, ih, iw, oh, ow, rh, rw, oy, ox), m2), s2));
 }
 
 // ---------------------------------------------------------------------------------------------------- antialias

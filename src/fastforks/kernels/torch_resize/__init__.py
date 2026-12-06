@@ -4,11 +4,13 @@ ATen's CUDA kernels are far from bandwidth bound on image-sized planes (RTX 5060
 bilinear upsample 140 us for an 8 MB write, the antialiased 1080 x 1920 x 3 -> 320 x 320 downsample 125 us for a
 25 MB read). These kernels do the same float32 operations in the same order: `bilinear` (align_corners=False),
 `antialias` (bilinear filter, align_corners=False), `minmax` + `bilinear(norm=...)` (resize a min-max normalised map
-without writing it), and `antialias(..., part=...)` + `norm_cl` (u2net's network input).
+without writing it), `antialias(..., part=...)` + `norm_cl` (u2net's network input), `bilinear_minmax` (min-max of a
+resized map) and `bilinear_cl` (isnet's network input).
 """
 
 from __future__ import annotations
 
+import functools
 import math
 from pathlib import Path
 
@@ -30,11 +32,17 @@ SIGNATURES = {
     "aa_f": _AA,
     "aa_h": _AA,
     "norm_cl": "pppiif" + "f" * 6,
+    "blmm_h": "pp" + "i" * 4 + "ff",
+    "blmm_f": "pp" + "i" * 4 + "ff",
+    "bl_mmnorm_h": "pppif" + "i" * 4 + "ff",
+    "bl_mmnorm_f": "pppif" + "i" * 4 + "ff",
+    "bl_cl": "pp" + "i" * 4 + "ff" + "f" * 6,
 }
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 _SUFFIX = {torch.float32: "f", torch.float16: "h"}
 _MAX_TAPS = 64  # antialias span per output index (downscale <= 31.5); larger: F.interpolate
 _BX, _BY = 32, 8
+_ROW = (256, 1, 1)  # bilinear kernels: one row of threads per block, output rows strided over the blocks
 _tables: dict[tuple, tuple[torch.Tensor, torch.Tensor, int]] = {}
 
 
@@ -46,6 +54,16 @@ def supported(x: torch.Tensor) -> bool:
 def _scale(n_in: int, n_out: int) -> float:
     """ATen's `(float) in / out` (a float32 division, not a rounded float64 one)."""
     return float(np.float32(n_in) / np.float32(n_out))
+
+
+@functools.cache
+def _sms(device: torch.device) -> int:
+    return torch.cuda.get_device_properties(device).multi_processor_count
+
+
+def _rows(oh: int, device: torch.device) -> int:
+    """Blocks of a row-strided bilinear launch (16 per SM; 1024² -> 1080 x 1920 fp32: 20 us, 32 x 8 tiles 62 us)."""
+    return min(oh, 16 * _sms(device))
 
 
 def _grid(oh: int, ow: int, planes: int = 1) -> tuple[tuple[int, int, int], tuple[int, int, int]]:
@@ -63,8 +81,37 @@ def bilinear(x: torch.Tensor, size: tuple[int, int], norm: torch.Tensor | None =
     y = torch.empty((b, c, oh, ow), dtype=dtype, device=x.device)
     kernel = f"bl_norm_{_SUFFIX[x.dtype]}" if norm is not None else f"bl_{_SUFFIX[x.dtype]}"
     planes = b * c
-    grid, block = _grid(oh, ow, min(planes, 4))
-    load(x.device).launch(kernel, grid, block, x, y, norm, planes, c, ih, iw, oh, ow, _scale(ih, oh), _scale(iw, ow))
+    grid = (_rows(oh, x.device), min(planes, 4), 1)
+    load(x.device).launch(kernel, grid, _ROW, x, y, norm, planes, c, ih, iw, oh, ow, _scale(ih, oh), _scale(iw, ow))
+    return y
+
+
+def bilinear_minmax(x: torch.Tensor, size: tuple[int, int], tiny: float) -> torch.Tensor:
+    """float32 `(y - lo) / (hi - lo).clamp_min(tiny)` of `y = bilinear(x.float(), size)`, lo / hi per image.
+
+    x is `[B, 1, h, w]`. Two passes over the small input: the per-block min / max of y (not written), then y normalised.
+    """
+    b, _, ih, iw = x.shape
+    oh, ow = size
+    g, g2 = min(oh, 4 * _sms(x.device)), _rows(oh, x.device)
+    part = torch.empty((b, g, 2), dtype=torch.float32, device=x.device)
+    y = torch.empty((b, 1, oh, ow), dtype=torch.float32, device=x.device)
+    lib, sfx, rh, rw = load(x.device), _SUFFIX[x.dtype], _scale(ih, oh), _scale(iw, ow)
+    lib.launch(f"blmm_{sfx}", (g, b, 1), _ROW, x, part, ih, iw, oh, ow, rh, rw)
+    lib.launch(f"bl_mmnorm_{sfx}", (g2, b, 1), _ROW, x, part, y, g, tiny, ih, iw, oh, ow, rh, rw)
+    return y
+
+
+def bilinear_cl(
+    x: torch.Tensor, size: tuple[int, int], mean: tuple[float, ...], std: tuple[float, ...]
+) -> torch.Tensor:
+    """fp16 channels-last `((bilinear(x, size) - mean) / std)` of float32 RGB NCHW `x` (same bits as torch)."""
+    b, _, ih, iw = x.shape
+    oh, ow = size
+    y = torch.empty((b, 3, oh, ow), dtype=torch.float16, device=x.device, memory_format=torch.channels_last)
+    rh, rw = _scale(ih, oh), _scale(iw, ow)
+    grid, block = _grid(oh, ow, b)
+    load(x.device).launch("bl_cl", grid, block, x, y, ih, iw, oh, ow, rh, rw, *mean, *std)
     return y
 
 
