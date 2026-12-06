@@ -704,3 +704,28 @@ after 2 warm-ups, `mx.get_peak_memory()`), 4 serial calls against one batched ca
   one pair (`flow[0]`, `mx.zeros((1, h, w, 2))`), so a batch fails with a concatenate shape error; batching them would
   be a rewrite of the lookup, with no gain expected (launch-bound kernels are already large at 256x320).
 - Nothing edited in `src`.
+## Host share of small MLX calls (2026-12-06)
+
+M1 Pro, fp16, uint8 NumPy 480x640 (smooth gradient plus noise, so detectors find nothing at their default threshold and
+OCR finds no text: the post-processing share is a floor), new process each, warm best of 10 / cProfile of 10 calls
+with `mx.eval` wrapped. "net wait" is the time inside `mx.eval` (GPU wait; the stepped networks overlap their graph
+building with it); "host" is the rest of the call: input conversion and resize, graph building and uploads, decoding.
+
+| ref | warm ms | net wait ms | host ms (share) | where the host time goes |
+| --- | --- | --- | --- | --- |
+| yolox-tiny | 10.3 | 4.5 | 5.8 (56 %) | `cv2_linear_host` 2.6 (int32 gathers), graph building 1.0, `ascontiguousarray` 0.54, decode 0.75 |
+| rtmdet-tiny-coco (before) | 18.3 | 11.6 | 6.7 (37 %) | nonzero 1.5 + sigmoid 1.35 over 8400 x 80, contiguity copy 1.3, decode 0.6, graph building 1.1 |
+| rtmdet-tiny-coco (after) | 16.0 | 11.6 | 4.4 (28 %) | sigmoid + nonzero 0.9 -> see CHANGELOG |
+| yunet-n | 3.2 | 1.8 | 1.4 (44 %) | uint8 -> float32 input 0.4, graph building 0.5, decode 0.2 |
+| retinaface-mobilenet0.25 | 3.9 | 2.6 | 1.3 (33 %) | input 0.4, graph building 0.9, decode 0.24 |
+| mobilenetv4_conv_medium | 4.8 | 1.7 | 3.1 (65 %) | bicubic `antialias_host` 1.3 (GPU kernel plus its sync, bit-exact torch filter), input 0.4, `np.array` copies |
+| pplcnet-doc-ori | 3.2 | 0.6 | 2.6 (81 %) | bilinear `antialias_host` 0.9 (two float32 matmuls), input 0.4 |
+| u2netp | 22.6 | 20.5 | 2.1 (9 %) | input 0.4, graph building 1.5 |
+| segformer-b0-ade20k | 13.7 | 11.3 | 2.4 (18 %) | input 0.4, graph building 1.4, fused resize + argmax 1.7 |
+| teed | 6.9 | 6.0 | 0.9 (13 %) | network launch only |
+| ppocrv5-mobile (noise, no text) | 7.0 | 0 (inside `np.array`) | most of it is waiting in `np.array` | `det_input` 0.5, `line_crops` 0.3, boxes 0.2 |
+
+Not run: `xfeat` (portable MLX is float32 only), `rtmpose-m` / `hrnet-w32` (top-down: need person boxes).
+Fixed: RTMDet (above). Not changed: the antialias resizes of the classifiers (the bilinear rounding and bicubic kernel
+are the bit-exact contract), `cv2_linear_host` (horizontal pass first would save at most 0.6 ms of 10 on yolox-tiny),
+yolox's NHWC copy (0.54 ms, same peak trade-off as RTMDet's).
