@@ -120,3 +120,6 @@ DONE opus-kgap2 gem-x-body soma_fit 2026-12-06 (LOG 168; gated off, FAST_FIT)
 CLAIM opus-kgap2 gem-x-body head fold + SOMA body GEMMs 2026-12-06
 DONE opus-kgap2 gem-x-body head fold + SOMA body GEMMs 2026-12-06 (LOG 169, 170)
 CLAIM opus-kgap2 sam-3d-body MHR correctives sparse blocks + decoder grid_sample / pass-4 reuse 2026-12-06
+DONE opus-kgap2 sam-3d-body MHR correctives blocks + decoder keypoint samples 2026-12-06 (LOG 171-173; ln_pe_2 cache / pass-4 reuse not done, see sam3d_dec/README.md)
+CLAIM opus-kgap2 sam3 1024 kernels (DETR rpb bias dtype, pixel decoder fp16-acc convs) 2026-12-06
+DONE opus-kgap2 sam3 1024 kernels rpb + pixel decoder convs 2026-12-06 (LOG 174, 175; hdim-32 flash for the DETR encoder open, see sam3_gemm/README.md)
