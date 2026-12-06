@@ -55,3 +55,36 @@ vertex. On the CPU here (OMP 4, real weights, random parameters):
 - The synthetic probe at 1 / 2 / 8 people: dense 23.8 / 45.2 / 43.9 ms, per-block GEMMs 2.0 / 4.3 / 12.1 ms,
   per-pair matmul 4.1 / 10.6 / 24.4 ms.
 - Not run on a Mac (no MLX here): the MLX path goes through the same NumPy code.
+
+## Decoder keypoint samples: channels as the batch (`net.sample`; `grid_probe.py`, rows `grid_ab.jsonl`)
+
+Each decoder pass samples the [B, 1280, 32, 32] ray-conditioned features at the 70 keypoints 5 times. `F.grid_sample`
+runs one thread per point that loops the 1280 channels (70 threads at one person: 0.22 ms, 2.9 ms a 1-person call).
+With the channels as the batch (`features.view(1280, 1, 32, 32)`, the grid expanded with stride 0) it is one thread
+per channel and point, bit-identical. Probe (contiguous features):
+
+| B | plain ms | channels as batch ms | equal |
+|---|---|---|---|
+| 1 | 0.216 | 0.039 | yes |
+| 5 | 0.230 | 0.065 | yes |
+| 15 | 0.525 | 0.193 | yes |
+
+CPU (OMP 4): B 1 0.217 -> 0.095 ms, B 5 1.38 -> 0.72 ms, bit-identical.
+
+The real features are channels-last (`LayerNorm2d` returns a permuted view), so for B > 1 folding crops and channels
+copies 5 MiB a crop: a first version did that and the 5-person call got 1.5 ms slower (`after`, `after_rep`). The
+commit keeps the plain call for B > 1 (`after_b1`).
+
+Whole call vs 4305a39fd (worktree), kernels (graphs forced as in the MHR rows):
+
+| input | ms before / after | resident MiB | peak over resident MiB | diffs |
+|---|---|---|---|---|
+| camera 1 person | 128.04 / 125.33 | 2108.8 / 2108.8 | 36.4 / 36.4 | all outputs bit-identical |
+| speed_check 360x640, 5 people | 470.74 / 471.16 | 2108.8 / 2108.8 | 166.2 / 166.2 | all outputs bit-identical |
+
+Portable on CUDA: 886.46 / 885.96 ms (1 person), 3716.6 / 3719.4 ms (5 people); diffs vs before <= 2.4e-4 px, below
+portable's own run-to-run noise (before vs before: keypoints 9e-3 px, `before_rep`).
+
+Not done: `ln_pe_2(image_position)` is constant per layer, but caching it holds 60 MiB for ~0.45 ms; pass 4 could reuse
+pass 1's image-side tensors (ray conv, ln2_2, K/V: ~1.3 ms a person), but the passes are separate CUDA graphs, so it
+needs the K/V tensors (24 MiB a person) kept as graph inputs.

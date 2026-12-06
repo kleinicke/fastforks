@@ -1,5 +1,5 @@
 """Weight-free: SAM 3D Body's float16 key / value projections (the kernels runner's cross-attention) match float32;
-the block-sparse pose correctives match the dense layer."""
+the block-sparse pose correctives match the dense layer; the keypoint feature samples equal `F.grid_sample`."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ import copy
 import numpy as np
 import pytest
 import torch
+import torch.nn.functional as F
 
 from fastforks.pose.models.sam3dbody import host, mhr, net
 
@@ -44,3 +45,12 @@ def test_block_correctives_equal_the_dense_layer(batch):
     numpy = host._BlockLayer(weight.numpy())  # the MLX runner's
     np.testing.assert_allclose(numpy(hidden.numpy()), dense(hidden).reshape(batch, -1).numpy(), rtol=1e-5, atol=1e-5)
     np.testing.assert_array_equal(numpy.subset(keep.numpy()).weight, dense.subset(keep).weight.numpy())
+
+
+@pytest.mark.parametrize("batch", [1, 2])
+def test_keypoint_samples_equal_grid_sample(batch):
+    torch.manual_seed(0)
+    features = torch.randn(batch, 1280, 32, 32).permute(0, 2, 3, 1).contiguous().permute(0, 3, 1, 2)  # channels-last
+    crop = torch.rand(batch, 70, 2) * 1.4 - 0.7  # some outside (zeros)
+    want = F.grid_sample(features, (crop * 2)[:, :, None], align_corners=False)[..., 0].transpose(1, 2)
+    assert torch.equal(net.sample(features, crop), want)
