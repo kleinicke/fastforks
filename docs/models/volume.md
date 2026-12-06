@@ -46,7 +46,7 @@ Commercial use: yes.
 - Licence evidence: https://huggingface.co/MIC-DKFZ/nnFoundationCNN/blob/f443c09319988e833b3d9589bf95909e4443d7b2/README.md ; https://huggingface.co/MIC-DKFZ/nnFoundationViT/blob/c691f2115140458ec64017712eb8ebbc8dde6ae4/README.md ; https://github.com/MIC-DKFZ/dynamic-network-architectures/blob/main/LICENSE
 - Training data: 2.1 million CT, MRI and PET volumes from 125 institutional and public datasets (Human Radiome Project); the dataset list is not published with the weights. Share-alike: models fine-tuned from these weights are adapted material under CC-BY-SA-4.0.
 - Options: `stream` = False (speed only)
-- Kernel libraries: `vol_norm`
+- Kernel libraries: `flash_hacc`, `vit_gemm`, `vol_norm`
 - Variants: `nnfoundation-cnn`, `nnfoundation-vit`
 - Public ONNX / TensorRT export is unavailable for `nnfoundation-vit` (the default FP16 TensorRT engine diverges from portable on real CT crops. The standalone FP32 result uses a separate head-grouped export).
 - Outputs: features
@@ -80,8 +80,8 @@ CPU, float32: max |diff| <= 1.8e-06 vs the original. GPU, float16 (the default),
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `nnfoundation-cnn` | 0.00063 / 0.00378 | RTX 5060 Ti, torch 2.14.1+cu130 | `vol_norm@a4dcb5f2cf0e:sm_120` |
-| `nnfoundation-vit` | 0.0067 / 0.03039 | RTX 5060 Ti, torch 2.14.1+cu130 | `vol_norm@a4dcb5f2cf0e:sm_120` |
+| `nnfoundation-cnn` | 0.00063 / 0.00378 | RTX 5060 Ti, torch 2.14.1+cu130 | `flash_hacc@22094ea725f8:sm_120`, `vit_gemm@e24d9aff88e4:sm_120`, `vol_norm@b91bfc94b895:sm_120` |
+| `nnfoundation-vit` | 0.00665 / 0.03047 | RTX 5060 Ti, torch 2.14.1+cu130 | `flash_hacc@22094ea725f8:sm_120`, `vit_gemm@e24d9aff88e4:sm_120`, `vol_norm@b91bfc94b895:sm_120` |
 
 ### Limitations
 
