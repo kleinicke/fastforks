@@ -24,7 +24,7 @@ from fastforks.shared.cuda_graphs import GraphCache
 
 from .arch import Params
 from .mlx import MlxPortable
-from .net import DeformableAttention, HgConv, load_network
+from .net import DeformableAttention, HgConv, RepNcspElan4, load_network
 
 if TYPE_CHECKING:
     import torch
@@ -79,6 +79,8 @@ class Kernels(base.Kernels, Portable):
                 m.use_kernel(detr_ops)
             if self.fold_lab and isinstance(m, HgConv) and m.lab is not None:
                 m.lab.fold(m.conv)
+            if isinstance(m, RepNcspElan4) and m.conv1.cv.slices:  # 8-aligned branches: fused convs, in-place slices
+                m.pad_channels()
         if ctx.variant.ref == "dfine-n-coco@1":
             net: Any = self.net
             override(net.encoder.aifi.linear1, _aifi_linear_float_accumulate)

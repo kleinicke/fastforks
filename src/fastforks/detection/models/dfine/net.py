@@ -198,6 +198,21 @@ class HgNet(nn.Module):
         return outs[-self.levels :]
 
 
+def _widen(conv: nn.Conv2d, cout: int, cin: int, in_idx: list[int] | None = None) -> None:
+    """Zero-pad a dense conv to `cout` outputs and `cin` inputs.
+
+    The weights stay at the first outputs and at the inputs `in_idx` (default: the first ones); the bias is zero-padded.
+    """
+    w = conv.weight
+    new = w.new_zeros(cout, cin, *w.shape[2:])
+    new[: w.shape[0], in_idx if in_idx is not None else slice(0, w.shape[1])] = w
+    conv.weight = nn.Parameter(new.contiguous(memory_format=torch.channels_last), requires_grad=False)
+    if conv.bias is not None:
+        b = conv.bias
+        conv.bias = nn.Parameter(torch.cat([b, b.new_zeros(cout - b.shape[0])]), requires_grad=False)
+    conv.out_channels, conv.in_channels = cout, cin
+
+
 class RepNcspElan4(nn.Module):
     """`RepNCSPELAN4`: split, two CSP-RepVGG + 3x3 steps, concatenate everything, 1x1."""
 
@@ -211,6 +226,24 @@ class RepNcspElan4(nn.Module):
         self.csp_rep2 = CspRep(c, c, 1.0, a.csp_blocks)
         self.conv3 = ConvBn(c, c, 3, 1, "silu")
         self.conv4 = ConvBn(2 * d + 2 * c, d, 1, 1, "silu")
+
+    def pad_channels(self, multiple: int = 8) -> None:
+        """Kernels: widen the `c`-channel branches with zero channels to a multiple of `multiple` (D-FINE-N: 21 -> 24).
+
+        Aligned channel slices and fused convs; the extra channels stay zero (zero weights and bias, SiLU(0) = 0), so
+        the outputs only change by the accumulation order.
+        """
+        c, d2 = self.conv2.conv.out_channels, self.conv1.conv.out_channels
+        cp = c + -c % multiple
+        if cp == c:
+            return
+        r1, r2 = self.csp_rep1, self.csp_rep2
+        _widen(r1.conv1.conv, cp, d2 // 2)
+        _widen(r1.conv2.conv, cp, d2 // 2)
+        for m in (r2.conv1, r2.conv2, self.conv2, self.conv3, *r1.bottlenecks, *r2.bottlenecks):
+            _widen(cast("nn.Conv2d", m.conv), cp, cp)
+        keep = [*range(d2 + c), *range(d2 + cp, d2 + cp + c)]  # conv4's inputs: a, b, conv2's and conv3's real channels
+        _widen(self.conv4.conv, self.conv4.conv.out_channels, d2 + 2 * cp, keep)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """`[B, 2d, H, W]` -> `[B, d, H, W]` (kernels: the steps write their channels of `conv4`'s input in place)."""

@@ -288,6 +288,26 @@ def test_dfine_bins_and_distances():
         assert torch.allclose(distance2bbox(ref, torch.zeros(1, 4), scale), ref)  # no distance: the reference box
 
 
+def test_dfine_elan_zero_padded_channels_keep_the_output() -> None:
+    """Kernels widen D-FINE-N's 21-channel ELAN branches to 24 with zero channels: the same block output."""
+    from types import SimpleNamespace  # noqa: PLC0415
+
+    from fastforks.detection.models.dfine.net import RepNcspElan4  # noqa: PLC0415
+
+    torch.manual_seed(0)
+    m = RepNcspElan4(32, SimpleNamespace(expansion=1.34, csp_blocks=2)).eval()  # c = 21, as D-FINE-N's 128 x 0.34
+    for p in m.parameters():
+        p.data.normal_(0, 0.1)
+    x = torch.randn(1, 64, 6, 5)
+    with torch.no_grad():
+        want = m(x)
+        m.pad_channels()
+        got = m(x)
+    assert m.conv2.conv.out_channels == 24
+    assert m.conv4.conv.in_channels == 64 + 48
+    torch.testing.assert_close(got, want, rtol=1e-5, atol=1e-5)
+
+
 def test_split_kept_takes_each_images_rows_in_query_order() -> None:
     from fastforks.detection._runner import split_kept  # noqa: PLC0415
 
