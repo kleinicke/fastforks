@@ -1058,3 +1058,173 @@ def test_remove_objects_without_torch(tmp_path):
         for k in want.files:
             assert got[k].dtype == want[k].dtype, k
             np.testing.assert_array_equal(got[k], want[k], err_msg=k)
+
+
+# `pose.track_poses` and `pose.anonymize` with stand-in models: array runners (`_device` is `arrays.HOST`) take the
+# NumPy path; in a process with torch the stand-ins are torch models, so the same call runs the torch path
+POSE_STUBS = """
+import sys
+import numpy as np
+from types import SimpleNamespace
+import fastforks
+from fastforks import pose
+from fastforks._core import arrays
+from fastforks._core.labels import label_set
+host = "torch" not in sys.modules
+if not host:
+    import torch
+fastforks.set_outputs("numpy")
+H, W = 90, 160
+
+def mk(a, dtype):
+    a = np.array(a, dtype)
+    return a if host else torch.from_numpy(a)
+
+class Res:
+    def __init__(self, boxes, scores, labels=None, masks=None):
+        self.boxes, self.scores, self.labels, self.masks = boxes, scores, labels, masks
+        self.class_names = ("person", "car")
+    def __len__(self):
+        return len(self.scores)
+    def __getitem__(self, k):
+        pick = lambda a: None if a is None else a[k]
+        return Res(self.boxes[k], self.scores[k], pick(self.labels), pick(self.masks))
+
+class Model:
+    device = SimpleNamespace(type="cpu") if host else torch.device("cpu")
+    _device = arrays.HOST if host else None
+    open_vocabulary = False
+    class_names = ("person", "car")
+    needs_boxes = True
+    keypoint_names = label_set("coco-keypoints-17")
+    skeleton = ((0, 1),)
+    def __init__(self, rows=None):
+        self.rows, self.rng = rows, np.random.default_rng(1)
+    def frame(self, x, k):  # the stand-ins read the frame index from pixel (0, 0) of channel 0
+        return round(float(x[k, 0, 0, 0]) * 100)
+
+class Detector(Model):
+    def __call__(self, x, *, score_threshold=None, text=None):
+        out = []
+        for k in range(x.shape[0]):
+            rows = self.rows(self.frame(x, k))
+            out.append(Res(mk([r[0] for r in rows], np.float32).reshape(-1, 4), mk([r[1] for r in rows], np.float32),
+                           mk([r[2] for r in rows], np.int64)))
+        return out
+
+class Pose(Model):
+    def __call__(self, x, *, boxes):
+        out = []
+        shape = np.array([[(k % 4) / 3, k / 16] for k in range(17)], np.float32)
+        for b in boxes:
+            b = arrays.to_numpy(b)
+            truth = b[:, None, :2] + shape[None] * (b[:, None, 2:] - b[:, None, :2])
+            kp = (truth + 1.5 * self.rng.standard_normal(truth.shape)).astype(np.float32)
+            sc = np.full(truth.shape[:2], 0.9, np.float32)
+            sc[:, 3] = 0.2
+            out.append(SimpleNamespace(keypoints=mk(kp, np.float32), keypoint_scores=mk(sc, np.float32)))
+        return out
+
+def video(t, h, w):
+    rng = np.random.default_rng(0)
+    v = rng.random((t, 3, h, w), dtype=np.float32) * np.float32(0.8) + np.float32(0.1)
+    v[:, 0, 0, 0] = np.arange(t, dtype=np.float32) / np.float32(100)
+    return v if not host else np.ascontiguousarray(v.transpose(0, 2, 3, 1))  # BHWC for arrays, BCHW for tensors
+
+def as_np(x):
+    return arrays.to_numpy(x)
+got = {}
+"""
+
+POSES = (
+    POSE_STUBS
+    + """
+def rows(t):
+    r = [([10 + 1.7 * t, 4, 30 + 1.7 * t, 54 + 0.3 * t], 0.9, 0),
+         ([100 - 2.1 * t, 10, 125 - 2.1 * t, 80], 0.8 if t % 7 else 0.3, 0),
+         ([5, 5, 20, 30], 0.9, 1)]
+    return r[:1] + r[2:] if 12 < t < 18 else r
+
+v = video(30, H, W)
+if not host:
+    v = torch.from_numpy(v)
+for name, kw in {"smooth": dict(min_cutoff=0.4, beta=5.0, fps=24.0), "raw": dict(min_cutoff=None)}.items():
+    r = pose.track_poses(v, detector=Detector(rows), model=Pose(), **kw)
+    assert isinstance(r.keypoints[0], np.ndarray if host else torch.Tensor), type(r.keypoints[0])
+    for t in range(len(r.ids)):
+        for f in ("ids", "boxes", "keypoints", "keypoint_scores"):
+            got[f"{name}.{f}{t}"] = as_np(getattr(r, f)[t])
+    got[f"{name}.json"] = np.array(json.dumps([r.openpose(t, threshold=0.5) for t in range(len(r.ids))]))
+    got[f"{name}.rows"] = np.array(json.dumps(r.to_list()))
+assert got["smooth.ids0"].size and got["smooth.keypoints20"].size
+np.savez(sys.argv[1], **got)
+"""
+)
+
+ANONYMIZE = (
+    POSE_STUBS
+    + """
+class Faces(Model):
+    def __call__(self, x):
+        out = []
+        for k in range(x.shape[0]):
+            t = self.frame(x, k)
+            h, w = (x.shape[1:3] if host else x.shape[-2:])
+            b = [[w * 0.3 + 2.5 * t, h * 0.2, w * 0.45 + 2.5 * t, h * 0.45], [-10.3, h * 0.7, 40.2, h * 0.7 + 50.5],
+                 [w - 30.7, 3.2, w + 20.5, 60.9]]
+            out.append(Res(mk(b, np.float32), mk(np.linspace(0.95, 0.4, 3), np.float32)))
+        return out
+
+class People(Model):
+    class_names = ("car", "person")
+    def __call__(self, x, *, text=None):
+        out = []
+        for k in range(x.shape[0]):
+            t = self.frame(x, k)
+            h, w = (x.shape[1:3] if host else x.shape[-2:])
+            b = np.array([[w * 0.1 + t, h * 0.3, w * 0.3 + t, h * 0.9], [w * 0.6, h * 0.05, w * 0.85, h * 0.5],
+                          [3.3, 4.4, 20.2, 30.9]], np.float32)
+            yy, xx = np.mgrid[0:h, 0:w]
+            m = np.stack([((xx - (q[0] + q[2]) / 2) / ((q[2] - q[0]) / 2 + 1e-3)) ** 2
+                          + ((yy - (q[1] + q[3]) / 2) / ((q[3] - q[1]) / 2 + 1e-3)) ** 2 < 1 for q in b])
+            out.append(Res(mk(b, np.float32), mk(np.ones(3), np.float32), mk([1, 1, 0], np.int64), mk(m, bool)))
+        return out
+
+for k, (h, w, t, kw) in enumerate([(240, 320, 5, dict(method="blur", blocks=8, video=True, margin=0.2, hold=3)),
+                                   (97, 131, 3, dict(method="pixelate", blocks=2, margin=0.5)),
+                                   (500, 700, 2, dict(method="blur", blocks=4, people=People()))]):
+    v = video(t, h, w)
+    if not host:
+        v = torch.from_numpy(v)
+    r = pose.anonymize(v, faces=Faces(), **kw)
+    assert isinstance(r.images, np.ndarray if host else torch.Tensor) and isinstance(r.faces[0], type(r.images))
+    got[f"{k}.images"], got[f"{k}.mask"] = as_np(r.images), as_np(r.mask)
+    for i, f in enumerate(r.faces):
+        got[f"{k}.faces{i}"] = as_np(f)
+    assert got[f"{k}.mask"].any()
+np.savez(sys.argv[1], **got)
+"""
+)
+
+
+@pytest.mark.parametrize("script", [POSES, ANONYMIZE], ids=["track_poses", "anonymize"])
+def test_pose_video_without_torch(tmp_path, script):
+    """`track_poses` and `anonymize` on array runners import no torch and equal the torch path bit for bit."""
+    if importlib.util.find_spec("mlx") is None:
+        pytest.skip("no mlx")
+    src = Path(__file__).parents[1] / "src"
+    env = os.environ | {"PYTHONPATH": os.pathsep.join([str(src), os.environ.get("PYTHONPATH", "")])}
+    with_torch = subprocess.run(
+        [sys.executable, "-c", "import json, torch\n" + script, str(tmp_path / "torch.npz")],
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+    )
+    _ok(with_torch)
+    _ok(_blocked("import json\n" + script + "done()\n", str(tmp_path / "free.npz")))
+    with np.load(tmp_path / "torch.npz") as want, np.load(tmp_path / "free.npz") as got:
+        assert sorted(want.files) == sorted(got.files)
+        for k in want.files:
+            assert got[k].dtype == want[k].dtype, k
+            np.testing.assert_array_equal(got[k], want[k], err_msg=k)
