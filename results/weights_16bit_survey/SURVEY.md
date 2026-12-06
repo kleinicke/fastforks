@@ -1,10 +1,11 @@
 # 16-bit re-hosting survey of fastforks weights
 
-- Commit: `b4b1bc1d6` (base of this worktree, `dev/v0.4.1` after merging origin/dev/v0.4.1); date 2026-12-06.
+- Commit: `0e273bcff` (base of this worktree, `dev/v0.4.1` after merging origin/dev/v0.4.1); date 2026-12-06.
 - Command: `ulimit -v 6000000; python3 -I results/weights_16bit_survey/survey.py && python3 -I results/weights_16bit_survey/build_report.py`
 - Method: all `card.toml` weight entries (792 files, 223 models). Checkpoint headers only: safetensors JSON headers and a stub unpickler over the
-  torch `data.pkl` (storage type and shape; tensor data never read, no torch import). Files not in `~/.cache/fastforks` (44, 27.8 GB) have no dtype:
-  their after-size is assumed size/2. Sizes `after` count matrices and 1-D vectors at 2 bytes, BN stats and position embeddings/RoPE/cls tokens at 4.
+  torch `data.pkl` / legacy torch pickle (storage type and shape; tensor data never read, no torch import). All 792 files exist locally: 748 in the fastforks cache,
+  44 elsewhere (gated_models, data/*, HF hub cache; paths in `located.json`, matched by file name + size, else by size alone for 19 timm/HF files, whose architecture and dtype are the same).
+  2 TorchScript files (no tensor header, 0 saving assumed). `after` counts matrices and 1-D vectors at 2 bytes, BN stats and position embeddings/RoPE/cls tokens at 4.
 - Files: `weights.tsv` (one row per weight file, 792), `models.tsv` (per model), `rows.json`/`models.json` (raw), `survey.py`, `build_report.py`.
 - Read-only: nothing converted, nothing uploaded; licence texts were read by HTTPS GET only.
 
@@ -29,29 +30,30 @@ assumed-licence weights are not hosted: see the owner decisions).
 | YES | 656 | 162 |
 | mixed (variants differ) | - | 11 |
 
-Benefit per file: high 153, n/a 153, unknown 44, ok 300, negligible 116, none 26 (high >= 200 MB saved, ok >= 20 MB, negligible < 20 MB, n/a = not a tensor file, none = already 16-bit or portable runs fp32).
+Benefit per file: high 164, n/a 154, ok 318, negligible 128, none 28 (high >= 200 MB saved, ok >= 20 MB, negligible < 20 MB, n/a = not a tensor file, none = already 16-bit or portable runs fp32).
 
 Unique convertible files (benefit high or ok; the same upstream file used by several models counted once):
 
 | verdict | files | before GB | after GB | saved GB |
 |---|---|---|---|---|
 | NO | 12 | 17.75 | 8.99 | 8.75 |
-| UNCLEAR | 18 | 14.92 | 6.99 | 7.93 |
+| UNCLEAR | 20 | 16.27 | 7.66 | 8.60 |
 | YES-custom | 13 | 37.05 | 18.63 | 18.42 |
 | YES-openrail | 5 | 8.96 | 4.59 | 4.37 |
-| YES-nc | 39 | 53.21 | 27.58 | 25.63 |
+| YES-nc | 44 | 61.48 | 31.73 | 29.75 |
 | YES-sa | 1 | 2.70 | 1.41 | 1.29 |
-| YES | 358 | 197.90 | 101.81 | 96.10 |
+| YES | 380 | 212.50 | 109.23 | 103.27 |
 
 ## (a) Recommended first batch
 
-Rule: verdict YES, own (not assumed) licence evidence, cached and header-verified, portable runtime fp16/bf16, saving >= 200 MB per file.
-87 unique files of 39 models: 146.93 GB -> 74.67 GB, download saving 72.25 GB. Largest 30 files:
+Rule: verdict YES, own (not assumed) licence evidence, header-verified, portable runtime fp16/bf16, saving >= 200 MB per file.
+93 unique files of 45 models: 158.14 GB -> 80.30 GB, download saving 77.84 GB. Largest 30 files:
 
 | model | file | before MB | after MB | weights licence | plan |
 |---|---|---|---|---|---|
 | perception_encoder | vit_pe_core_gigantic_patch14_448.fb.safetensors | 7528 | 3770 | Apache-2.0 | fp16; keep fp32: pos_embed_etc |
 | perception_encoder | vit_pe_spatial_gigantic_patch14_448.fb.safetensors | 7408 | 3710 | Apache-2.0 | fp16; keep fp32: pos_embed_etc |
+| mapanything | model.safetensors | 4914 | 2463 | Apache-2.0 | fp16; keep fp32: pos_embed_etc |
 | siglip2 | vit_giantopt_patch16_siglip_256.v2_webli.safetenso | 4653 | 2329 | Apache-2.0 | fp16; keep fp32: pos_embed_etc |
 | siglip2 | vit_giantopt_patch16_siglip_384.v2_webli.safetenso | 4655 | 2331 | Apache-2.0 | fp16; keep fp32: pos_embed_etc |
 | lingbot_map | lingbot-map.pt | 4632 | 2321 | Apache-2.0 | fp16; keep fp32: pos_embed_etc |
@@ -70,6 +72,7 @@ Rule: verdict YES, own (not assumed) licence evidence, cached and header-verifie
 | image_text | siglip2-l16-256.model.safetensors | 3526 | 2289 | Apache-2.0 | fp16; keep fp32: pos_embed_etc |
 | tipsv2 | tipsv2-l14/model.safetensors | 1952 | 1045 | Apache-2.0 | fp16; keep fp32: pos_embed_etc |
 | vitpose | vitpose-plus-large-8b249f74.safetensors | 1738 | 870 | Apache-2.0 | fp16; keep fp32: bn_stats,pos_embed_etc |
+| siglip | vit_so400m_patch14_siglip_378.webli_ft_in1k.safete | 1718 | 861 | Apache-2.0 | fp16; keep fp32: pos_embed_etc |
 | siglip2 | vit_so400m_patch16_siglip_256.v2_webli.safetensors | 1712 | 857 | Apache-2.0 | fp16; keep fp32: pos_embed_etc |
 | siglip2 | vit_so400m_patch16_siglip_512.v2_webli.safetensors | 1715 | 861 | Apache-2.0 | fp16; keep fp32: pos_embed_etc |
 | siglip2 | vit_so400m_patch14_siglip_224.v2_webli.safetensors | 1711 | 857 | Apache-2.0 | fp16; keep fp32: pos_embed_etc |
@@ -78,10 +81,8 @@ Rule: verdict YES, own (not assumed) licence evidence, cached and header-verifie
 | owlv2 | owlv2-l14.safetensors | 1751 | 963 | Apache-2.0 | fp16; keep fp32: pos_embed_etc |
 | image_text | clip-l14-openai.model.safetensors | 1711 | 933 | MIT | fp16; keep fp32: pos_embed_etc |
 | clip | vit_large_patch14_clip_224.openai.safetensors | 1711 | 933 | MIT | fp16; keep fp32: pos_embed_etc |
-| moge | moge-3-vitl/model.pt | 1481 | 744 | MIT | fp16; keep fp32: pos_embed_etc |
-| grounding_dino | mmgdino-large.model.safetensors | 1376 | 693 | Apache-2.0 | fp16; keep fp32: pos_embed_etc |
 
-Models in the batch: siglip2 (9.33), perception_encoder (8.69), dinov2 (5.74), clip (4.11), grounding_dino (3.79), lotus (3.46), vitpose (2.92), image_text (2.87), vjepa2 (2.72), lingbot_map (2.31), marigold_normals (2.31), tapnext (1.94), sam_hq (1.89), sam (1.89), megaflow (1.87), moge (1.60), depth_anything_3 (1.33), lingbot_depth (1.28), wd_tagger (1.25), tipsv2 (1.25), convnext (1.19), owlv2 (1.04), triposr (0.84), convnext_features (0.68), efficientvit_sam (0.64), anycalib (0.64), cellpose_sam (0.62), yolox (0.61), dinov2_linear (0.61), megaloc (0.45), sam2 (0.45), waft_stereo (0.37), clipseg (0.25), lwdetr (0.24), nafnet (0.23), rtmdet (0.22), romav1 (0.22), drct (0.21), rfdetr (0.20) (saved GB).
+Models in the batch: siglip2 (9.33), perception_encoder (8.69), dinov2 (5.74), clip (4.11), grounding_dino (3.79), lotus (3.46), vitpose (2.92), image_text (2.87), vjepa2 (2.72), mapanything (2.45), lingbot_map (2.31), marigold_normals (2.31), tapnext (1.94), sam_hq (1.89), sam (1.89), megaflow (1.87), moge (1.60), depth_anything_3 (1.33), lingbot_depth (1.28), wd_tagger (1.25), tipsv2 (1.25), convnext (1.19), owlv2 (1.04), siglip (0.86), triposr (0.84), convnext_features (0.68), efficientvit_sam (0.64), anycalib (0.64), eomt (0.63), cellpose_sam (0.62), yolox (0.61), eva02 (0.61), dinov2_linear (0.61), dinov2_linear_cls (0.61), megaloc (0.45), sam2 (0.45), oneformer (0.44), waft_stereo (0.37), clipseg (0.25), lwdetr (0.24), nafnet (0.23), rtmdet (0.22), romav1 (0.22), drct (0.21), rfdetr (0.20) (saved GB).
 
 Within the batch, upstream repos that already ship an fp16 variant are not listed separately: check the upstream repo for `*.fp16.safetensors` before converting (no point in re-hosting).
 
@@ -107,14 +108,13 @@ Within the batch, upstream repos that already ship an fp16 variant are not liste
    - segformer: 2 file(s), LicenseRef-noncommercial: 'non-commercial research use' stated without licence text (no redistribution clause readable); owner decision
    - track_on: 4 file(s), MIT AND LicenseRef-DINOv3-License: contains DINOv3-licensed (gated) component weights; DINOv3 License would have to be carried (owner decision)
 
-2. Assumed-from-code weights: 62 convertible unique files, saving 7.53 GB, models: cas_gwcnet, cfnet, dfine, dlnr, flowseek, great_igev, gwcnet, igev_plusplus, igev_stereo, loma, midas, mocha_stereo, parseq, raft_stereo, rtdetrv2, selective_igev, unidepth_v2, unik3d, waft, zoedepth. Approved 2026-11-11 as licensed, but `src/fastforks/_core/files.py` says assumed-licence weights are not hosted: pick one.
-3. YES-nc: 39 convertible files, saving 25.63 GB; models: anysplat, birefnet, bridgedepth, c_foundationstereo, clip, codeformer, cotracker, defom_stereo, depth_anything_3, depth_anything_v2, foundationstereo, gimm_vfi, matanyone, pi3, prompt_depth_anything, resplat, s2m2, segformer, unidepth_v2, unik3d, waft_stereo. Needs the label on the repo, README and card; yes/no to host at all.
+2. Assumed-from-code weights: 71 convertible unique files, saving 8.43 GB, models: alexnet, cas_gwcnet, cfnet, dfine, dlnr, efficientnet, efficientnetv2, flowseek, great_igev, gwcnet, igev_plusplus, igev_stereo, inception_v3, loma, midas, mocha_stereo, parseq, raft_stereo, regnet, resnet, rtdetrv2, selective_igev, unidepth_v2, unik3d, vgg, waft, zoedepth. Approved 2026-11-11 as licensed, but `src/fastforks/_core/files.py` says assumed-licence weights are not hosted: pick one.
+3. YES-nc: 44 convertible files, saving 29.75 GB; models: anysplat, birefnet, bridgedepth, c_foundationstereo, clip, codeformer, convnextv2, cotracker, defom_stereo, depth_anything_3, depth_anything_v2, foundationstereo, gimm_vfi, mask2former, matanyone, omni_dc, pi3, prompt_depth_anything, resplat, s2m2, segformer, unidepth_v2, unik3d, vggt, waft_stereo. Needs the label on the repo, README and card; yes/no to host at all.
 3. YES-sa: 1 convertible files, saving 1.29 GB; models: nnfoundation. Needs the label on the repo, README and card; yes/no to host at all.
 3. YES-openrail: 5 convertible files, saving 4.37 GB; models: depthfm, marigold. Needs the label on the repo, README and card; yes/no to host at all.
 3. YES-custom: 13 convertible files, saving 18.42 GB; models: c_foundationstereo, c_radio, sapiens2, sapiens2_normal, sapiens2_pose. Needs the label on the repo, README and card; yes/no to host at all.
-4. 39 YES-class files are not in the local cache (23.20 GB): dtype and saving unverified; a header GET (HTTP range) or a download is needed: approve downloading them.
-5. Models whose portable mode runs float32 (3 models, 9 files, 0.19 GB): a 16-bit file halves the download but the runtime upcasts; only worth it if the loader upcasts exactly (no parity loss for fp16-representable values, but not bit-identical to the original fp32 file).
-6. Re-hosting changes every card's weight entry (url, sha256, size) and drops the 'unchanged upstream weights are linked' rule of 2026-11-15; confirm that converted copies are the intended exception (the existing precedent is `-bf16`/`-nf4` repos).
+4. Models whose portable mode runs float32 (3 models, 9 files, 0.19 GB): a 16-bit file halves the download but the runtime upcasts; only worth it if the loader upcasts exactly (no parity loss for fp16-representable values, but not bit-identical to the original fp32 file).
+5. Re-hosting changes every card's weight entry (url, sha256, size) and drops the 'unchanged upstream weights are linked' rule of 2026-11-15; confirm that converted copies are the intended exception (the existing precedent is `-bf16`/`-nf4` repos).
 
 ## (c) Hard no (not re-hosted)
 
@@ -150,43 +150,43 @@ Columns: before -> after MB are the sums over the model's convertible files (ben
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | calibration | anycalib | 1 | F32 1281M | github.com | Apache-2.0 | Apache-2.0 | yes | YES | fp16; keep fp32: pos_embed_etc | 1281 -> 644 | high | card: The fixed 480 x 640 FP16 TensorRT plan matched portable vertical field | card |
 | calibration | geocalib | 1 | - | github.com | CC-BY-4.0 | Apache-2.0 | yes | YES | none (not a torch/safetensors tensor file) | 0 -> 0 | n/a | card: The standalone FP32 TensorRT benchmark accelerates the 416 x 320 field | none |
-| classification | alexnet | 1 | - | download.pytorch.org | assumed from code (assumed) | BSD-3-Clause | yes | YES | fp16 if fp32 (dtype unknown: not in cache) | 0 -> 0 | unknown | not cached: dtype unverified | none |
+| classification | alexnet | 1 | F32 244M | download.pytorch.org | assumed from code (assumed) | BSD-3-Clause | yes | YES | fp16; keep fp32: none | 244 -> 122 | ok | - | card |
 | classification | coatnet | 10 | F32 1914M+I64 0M | hf:timm/coatnet_0_rw_224.sw_in, hf:timm/coatnet_1_rw_224.sw_in | Apache-2.0 | Apache-2.0 | yes | YES | fp16; keep fp32: bn_stats,pos_embed_etc | 1915 -> 962 | ok | BN stats stay fp32 (fp16 running_var can overflow) | card |
-| classification | convnext | 12 | F32 4268M | hf:timm/convnext_base.fb_in1k, hf:timm/convnext_base.fb_in22k | Apache-2.0 | Apache-2.0 | yes | YES | fp16; keep fp32: none | 4268 -> 2137 | high | not cached: dtype unverified | card |
-| classification | convnextv2 | 1 | - | hf:timm/convnextv2_base.fcmae_ | CC-BY-NC-4.0 | Apache-2.0 | no | YES-nc | fp16 if fp32 (dtype unknown: not in cache) | 0 -> 0 | unknown | not cached: dtype unverified | none |
+| classification | convnext | 12 | F32 4382M | hf:timm/convnext_base.fb_in1k, hf:timm/convnext_base.fb_in22k | Apache-2.0 | Apache-2.0 | yes | YES | fp16; keep fp32: none | 4382 -> 2195 | high | - | card |
+| classification | convnextv2 | 1 | F32 355M | hf:timm/convnextv2_base.fcmae_ | CC-BY-NC-4.0 | Apache-2.0 | no | YES-nc | fp16; keep fp32: none | 355 -> 178 | ok | - | card |
 | classification | davit | 3 | F32 664M | hf:timm/davit_base.msft_in1k, hf:timm/davit_small.msft_in1k | Apache-2.0 | Apache-2.0 | yes | YES | fp16; keep fp32: none | 664 -> 333 | ok | - | card |
-| classification | deit | 1 | - | hf:timm/deit_base_patch16_224. | Apache-2.0 | Apache-2.0 | yes | YES | fp16 if fp32 (dtype unknown: not in cache) | 0 -> 0 | unknown | not cached: dtype unverified | none |
-| classification | densenet | 1 | - | download.pytorch.org | assumed from code (assumed) | BSD-3-Clause | yes | YES | fp16 if fp32 (dtype unknown: not in cache) | 0 -> 0 | unknown | not cached: dtype unverified | none |
-| classification | dinov2_linear_cls | 2 | - | dl.fbaipublicfiles.com, hf:timm/vit_large_patch14_dino | Apache-2.0 | Apache-2.0 | yes | YES | fp16 if fp32 (dtype unknown: not in cache) | 0 -> 0 | unknown | not cached: dtype unverified | none |
-| classification | document_figure | 1 | - | hf:docling-project/DocumentFig | MIT | Apache-2.0 | yes | YES | fp16 if fp32 (dtype unknown: not in cache) | 0 -> 0 | unknown | not cached: dtype unverified | none |
+| classification | deit | 1 | F32 346M | hf:timm/deit_base_patch16_224. | Apache-2.0 | Apache-2.0 | yes | YES | fp16; keep fp32: pos_embed_etc | 346 -> 174 | ok | - | card |
+| classification | densenet | 1 | F32 32M | download.pytorch.org | assumed from code (assumed) | BSD-3-Clause | yes | YES | fp16; keep fp32: bn_stats | 0 -> 0 | negligible | BN stats stay fp32 (fp16 running_var can overflow) | none |
+| classification | dinov2_linear_cls | 2 | F32 1226M | dl.fbaipublicfiles.com, hf:timm/vit_large_patch14_dino | Apache-2.0 | Apache-2.0 | yes | YES | fp16; keep fp32: pos_embed_etc | 1218 -> 612 | high | - | card |
+| classification | document_figure | 1 | F32 16M+I64 0M | hf:docling-project/DocumentFig | MIT | Apache-2.0 | yes | YES | fp16; keep fp32: bn_stats | 0 -> 0 | negligible | BN stats stay fp32 (fp16 running_var can overflow) | none |
 | classification | efficientformer | 3 | F32 504M+I64 0M | hf:timm/efficientformer_l1.sna, hf:timm/efficientformer_l3.sna | Apache-2.0 | Apache-2.0 | yes | YES | fp16; keep fp32: bn_stats | 505 -> 254 | ok | BN stats stay fp32 (fp16 running_var can overflow) | card |
 | classification | efficientformerv2 | 4 | F32 197M+I64 0M | hf:timm/efficientformerv2_l.sn, hf:timm/efficientformerv2_s0.s | Apache-2.0 | Apache-2.0 | yes | YES | fp16; keep fp32: bn_stats | 158 -> 80 | ok | BN stats stay fp32 (fp16 running_var can overflow) | card |
-| classification | efficientnet | 2 | - | download.pytorch.org | assumed from code (assumed) | BSD-3-Clause | yes | YES | fp16 if fp32 (dtype unknown: not in cache) | 0 -> 0 | unknown | not cached: dtype unverified | none |
-| classification | efficientnetv2 | 1 | - | download.pytorch.org | assumed from code (assumed) | BSD-3-Clause | yes | YES | fp16 if fp32 (dtype unknown: not in cache) | 0 -> 0 | unknown | not cached: dtype unverified | none |
-| classification | efficientvit | 1 | - | hf:timm/efficientvit_b2.r288_i | Apache-2.0 | Apache-2.0 | yes | YES | fp16 if fp32 (dtype unknown: not in cache) | 0 -> 0 | unknown | not cached: dtype unverified; card: Portable float16 at batch 1 is launch-bound: timm's linear attention c | none |
-| classification | eva02 | 1 | - | hf:timm/eva02_large_patch14_44 | MIT | Apache-2.0 | yes | YES | fp16 if fp32 (dtype unknown: not in cache) | 0 -> 0 | unknown | not cached: dtype unverified | none |
-| classification | fastvit | 3 | F32 47M+I64 0M | hf:timm/fastvit_sa24.apple_dis, hf:timm/fastvit_t12.apple_dist | LicenseRef-Apple-Sample-Code | Apache-2.0 | check | UNCLEAR | fp16 if fp32 (dtype unknown: not in cache) | 0 -> 0 | negligible | BN stats stay fp32 (fp16 running_var can overflow); not cached: dtype unverified | none |
+| classification | efficientnet | 2 | F32 99M+I64 0M | download.pytorch.org | assumed from code (assumed) | BSD-3-Clause | yes | YES | fp16; keep fp32: bn_stats | 78 -> 39 | ok | BN stats stay fp32 (fp16 running_var can overflow) | card |
+| classification | efficientnetv2 | 1 | F32 86M+I64 0M | download.pytorch.org | assumed from code (assumed) | BSD-3-Clause | yes | YES | fp16; keep fp32: bn_stats | 87 -> 44 | ok | BN stats stay fp32 (fp16 running_var can overflow) | card |
+| classification | efficientvit | 1 | F32 97M+I64 0M | hf:timm/efficientvit_b2.r288_i | Apache-2.0 | Apache-2.0 | yes | YES | fp16; keep fp32: bn_stats | 97 -> 49 | ok | BN stats stay fp32 (fp16 running_var can overflow); card: Portable float16 at batch 1 is launch-bound: timm's linear attention c | card |
+| classification | eva02 | 1 | F32 1220M | hf:timm/eva02_large_patch14_44 | MIT | Apache-2.0 | yes | YES | fp16; keep fp32: pos_embed_etc | 1220 -> 613 | high | - | card |
+| classification | fastvit | 3 | F32 133M+I64 0M | hf:timm/fastvit_sa24.apple_dis, hf:timm/fastvit_t12.apple_dist | LicenseRef-Apple-Sample-Code | Apache-2.0 | check | UNCLEAR | fp16; keep fp32: bn_stats,pos_embed_etc | 87 -> 44 | ok | BN stats stay fp32 (fp16 running_var can overflow) | card |
 | classification | focalnet | 6 | F32 1337M | hf:timm/focalnet_base_lrf.ms_i, hf:timm/focalnet_base_srf.ms_i | MIT | Apache-2.0 | yes | YES | fp16; keep fp32: none | 1337 -> 670 | ok | - | card |
 | classification | hgnetv2 | 7 | F32 699M+I64 0M | hf:timm/hgnetv2_b0.ssld_stage2, hf:timm/hgnetv2_b1.ssld_stage2 | Apache-2.0 | Apache-2.0 | yes | YES | fp16; keep fp32: bn_stats | 650 -> 326 | ok | BN stats stay fp32 (fp16 running_var can overflow) | card |
-| classification | inception_v3 | 1 | - | download.pytorch.org | assumed from code (assumed) | BSD-3-Clause | yes | YES | fp16 if fp32 (dtype unknown: not in cache) | 0 -> 0 | unknown | not cached: dtype unverified | none |
-| classification | mobilenetv1 | 1 | - | hf:timm/mobilenetv1_100.ra4_e3 | Apache-2.0 | Apache-2.0 | yes | YES | fp16 if fp32 (dtype unknown: not in cache) | 0 -> 0 | unknown | not cached: dtype unverified | none |
-| classification | mobilenetv2 | 1 | - | download.pytorch.org | assumed from code (assumed) | BSD-3-Clause | yes | YES | fp16 if fp32 (dtype unknown: not in cache) | 0 -> 0 | unknown | not cached: dtype unverified | none |
-| classification | mobilenetv3 | 1 | - | download.pytorch.org | assumed from code (assumed) | BSD-3-Clause | yes | YES | fp16 if fp32 (dtype unknown: not in cache) | 0 -> 0 | unknown | not cached: dtype unverified | none |
-| classification | mobilenetv4 | 1 | - | hf:timm/mobilenetv4_conv_mediu | Apache-2.0 | Apache-2.0 | yes | YES | fp16 if fp32 (dtype unknown: not in cache) | 0 -> 0 | unknown | not cached: dtype unverified | none |
+| classification | inception_v3 | 1 | F32 109M | download.pytorch.org | assumed from code (assumed) | BSD-3-Clause | yes | YES | fp16; keep fp32: bn_stats | 109 -> 55 | ok | BN stats stay fp32 (fp16 running_var can overflow) | card |
+| classification | mobilenetv1 | 1 | F32 17M+I64 0M | hf:timm/mobilenetv1_100.ra4_e3 | Apache-2.0 | Apache-2.0 | yes | YES | fp16; keep fp32: bn_stats | 0 -> 0 | negligible | BN stats stay fp32 (fp16 running_var can overflow) | none |
+| classification | mobilenetv2 | 1 | F32 14M+I64 0M | download.pytorch.org | assumed from code (assumed) | BSD-3-Clause | yes | YES | fp16; keep fp32: bn_stats | 0 -> 0 | negligible | BN stats stay fp32 (fp16 running_var can overflow) | none |
+| classification | mobilenetv3 | 1 | F32 22M+I64 0M | download.pytorch.org | assumed from code (assumed) | BSD-3-Clause | yes | YES | fp16; keep fp32: bn_stats | 0 -> 0 | negligible | BN stats stay fp32 (fp16 running_var can overflow) | none |
+| classification | mobilenetv4 | 1 | F32 39M+I64 0M | hf:timm/mobilenetv4_conv_mediu | Apache-2.0 | Apache-2.0 | yes | YES | fp16; keep fp32: bn_stats | 0 -> 0 | negligible | BN stats stay fp32 (fp16 running_var can overflow) | none |
 | classification | nsfw_vit | 1 | F32 343M | hf:Falconsai/nsfw_image_detect | Apache-2.0 | Apache-2.0 | yes | YES | fp16; keep fp32: pos_embed_etc | 343 -> 172 | ok | - | card |
 | classification | pplcnet | 2 | - | hf:PaddlePaddle/PP-LCNet_x1_0_ | Apache-2.0 | Apache-2.0 | yes | YES | none (not a torch/safetensors tensor file) | 0 -> 0 | n/a | - | none |
-| classification | regnet | 1 | - | download.pytorch.org | assumed from code (assumed) | BSD-3-Clause | yes | YES | fp16 if fp32 (dtype unknown: not in cache) | 0 -> 0 | unknown | not cached: dtype unverified | none |
+| classification | regnet | 1 | F32 335M+I64 0M | download.pytorch.org | assumed from code (assumed) | BSD-3-Clause | yes | YES | fp16; keep fp32: bn_stats | 335 -> 168 | ok | BN stats stay fp32 (fp16 running_var can overflow) | card |
 | classification | repvit | 10 | F32 483M+I64 0M | hf:timm/repvit_m0_9.dist_300e_, hf:timm/repvit_m0_9.dist_450e_ | Apache-2.0 | Apache-2.0 | yes | YES | fp16; keep fp32: bn_stats | 309 -> 157 | ok | BN stats stay fp32 (fp16 running_var can overflow) | card |
-| classification | resnet | 3 | - | download.pytorch.org | assumed from code (assumed) | BSD-3-Clause | yes | YES | fp16 if fp32 (dtype unknown: not in cache) | 0 -> 0 | unknown | not cached: dtype unverified | none |
-| classification | shufflenetv2 | 1 | - | download.pytorch.org | assumed from code (assumed) | BSD-3-Clause | yes | YES | fp16 if fp32 (dtype unknown: not in cache) | 0 -> 0 | unknown | not cached: dtype unverified; card: At 224 x 224 portable runs 5.0 ms / 39 MB (fp32 original 4.8 ms / 45 M | none |
+| classification | resnet | 3 | F32 391M+I64 0M | download.pytorch.org | assumed from code (assumed) | BSD-3-Clause | yes | YES | fp16; keep fp32: bn_stats | 391 -> 196 | ok | BN stats stay fp32 (fp16 running_var can overflow) | card |
+| classification | shufflenetv2 | 1 | F32 9M | download.pytorch.org | assumed from code (assumed) | BSD-3-Clause | yes | YES | fp16; keep fp32: bn_stats | 0 -> 0 | negligible | BN stats stay fp32 (fp16 running_var can overflow); card: At 224 x 224 portable runs 5.0 ms / 39 MB (fp32 original 4.8 ms / 45 M | none |
 | classification | shvit | 4 | F32 196M+I64 0M | hf:timm/shvit_s1.in1k, hf:timm/shvit_s2.in1k | MIT | Apache-2.0 | yes | YES | fp16; keep fp32: bn_stats | 170 -> 86 | ok | BN stats stay fp32 (fp16 running_var can overflow) | card |
-| classification | siglip | 1 | - | hf:timm/vit_so400m_patch14_sig | Apache-2.0 | Apache-2.0 | yes | YES | fp16 if fp32 (dtype unknown: not in cache) | 0 -> 0 | unknown | not cached: dtype unverified | none |
-| classification | squeezenet | 1 | - | download.pytorch.org | assumed from code (assumed) | BSD-3-Clause | yes | YES | fp16 if fp32 (dtype unknown: not in cache) | 0 -> 0 | unknown | not cached: dtype unverified | none |
+| classification | siglip | 1 | F32 1718M | hf:timm/vit_so400m_patch14_sig | Apache-2.0 | Apache-2.0 | yes | YES | fp16; keep fp32: pos_embed_etc | 1718 -> 861 | high | - | card |
+| classification | squeezenet | 1 | F32 5M | download.pytorch.org | assumed from code (assumed) | BSD-3-Clause | yes | YES | fp16; keep fp32: none | 0 -> 0 | negligible | - | none |
 | classification | starnet | 4 | F32 79M+I64 0M | hf:timm/starnet_s1.in1k, hf:timm/starnet_s2.in1k | Apache-2.0 | Apache-2.0 | yes | YES | fp16; keep fp32: bn_stats | 0 -> 0 | negligible | BN stats stay fp32 (fp16 running_var can overflow) | none |
-| classification | swin | 1 | - | hf:timm/swin_base_patch4_windo | MIT | Apache-2.0 | yes | YES | fp16 if fp32 (dtype unknown: not in cache) | 0 -> 0 | unknown | not cached: dtype unverified | none |
+| classification | swin | 1 | F32 352M+I64 0M | hf:timm/swin_base_patch4_windo | MIT | Apache-2.0 | yes | YES | fp16; keep fp32: pos_embed_etc | 353 -> 177 | ok | - | card |
 | classification | tinyvit | 5 | F32 321M+I64 0M | hf:timm/tiny_vit_11m_224.dist_, hf:timm/tiny_vit_21m_224.dist_ | Apache-2.0 | Apache-2.0 | yes | YES | fp16; keep fp32: bn_stats | 299 -> 150 | ok | BN stats stay fp32 (fp16 running_var can overflow) | card |
-| classification | vgg | 1 | - | download.pytorch.org | assumed from code (assumed) | BSD-3-Clause | yes | YES | fp16 if fp32 (dtype unknown: not in cache) | 0 -> 0 | unknown | not cached: dtype unverified | none |
-| classification | vit | 1 | - | hf:timm/vit_base_patch16_224.a | Apache-2.0 | Apache-2.0 | yes | YES | fp16 if fp32 (dtype unknown: not in cache) | 0 -> 0 | unknown | not cached: dtype unverified | none |
+| classification | vgg | 1 | F32 553M | download.pytorch.org | assumed from code (assumed) | BSD-3-Clause | yes | YES | fp16; keep fp32: none | 553 -> 277 | high | - | card |
+| classification | vit | 1 | F32 346M | hf:timm/vit_base_patch16_224.a | Apache-2.0 | Apache-2.0 | yes | YES | fp16; keep fp32: pos_embed_etc | 346 -> 174 | ok | - | card |
 | classification | wd_tagger | 4 | F32 3294M | hf:SmilingWolf/wd-convnext-tag, hf:SmilingWolf/wd-eva02-large- | Apache-2.0 | Apache-2.0 | yes | YES | fp16; keep fp32: none (+variants) | 3294 -> 1655 | high | card: Kernels allocate as much as portable (673 vs 669 MB) but reserve 806 v | card |
 | depth | any2full | 3 | - | hf:zhiyuandaily/Any2Full | Apache-2.0/CC-BY-NC-4.0 | Apache-2.0 | no/yes | mixed YES-nc/YES | none (not a torch/safetensors tensor file) | 0 -> 0 | n/a | - | none |
 | depth | depth_anything_3 | 5 | F32 16499M | hf:depth-anything/DA3-GIANT-1., hf:depth-anything/DA3-LARGE-1. | Apache-2.0/CC-BY-NC-4.0 | Apache-2.0 | no/yes | mixed YES-nc/YES | fp16; keep fp32: pos_embed_etc | 16500 -> 8277 | high | - | card |
@@ -201,7 +201,7 @@ Columns: before -> after MB are the sums over the model's convertible files (ben
 | depth | metric3d | 1 | F32 1648M | hf:JUGGHM/Metric3D | LicenseRef-none | BSD-2-Clause | check | UNCLEAR | fp16; keep fp32: pos_embed_etc | 1648 -> 827 | high | - | card |
 | depth | midas | 1 | F32 1380M+I64 202M | github.com | assumed from code (assumed) | MIT | yes | YES | fp16; keep fp32: pos_embed_etc | 1582 -> 896 | high | - | card |
 | depth | moge | 4 | F32 3364M | hf:Ruicheng/moge-2-vitb-normal, hf:Ruicheng/moge-2-vitl-normal | MIT | MIT | yes | YES | fp16; keep fp32: pos_embed_etc | 3365 -> 1693 | high | card: MoGe-3 compiles the dense network and leaves sparse voxel refinement e | card |
-| depth | omni_dc | 1 | - | hf:zuoym15/OMNI-DC | CC-BY-NC-4.0 | BSD-3-Clause | no | YES-nc | fp16 if fp32 (dtype unknown: not in cache) | 0 -> 0 | unknown | not cached: dtype unverified | none |
+| depth | omni_dc | 1 | F32 1683M+I64 0M | hf:zuoym15/OMNI-DC | CC-BY-NC-4.0 | BSD-3-Clause | no | YES-nc | fp16; keep fp32: bn_stats,pos_embed_etc | 1683 -> 847 | high | BN stats stay fp32 (fp16 running_var can overflow) | card |
 | depth | pointdit | 4 | F32 6399M | hf:facebook/dinov3-vitb16-pret, hf:facebook/dinov3-vitl16-pret | LicenseRef-DINOv3-License | Apache-2.0 | check | UNCLEAR | fp16; keep fp32: pos_embed_etc | 6400 -> 3240 | high | - | card |
 | depth | prompt_depth_anything | 2 | F32 1461M | hf:depth-anything/prompt-depth | Apache-2.0/CC-BY-NC-4.0 | Apache-2.0 | no/yes | mixed YES-nc/YES | fp16; keep fp32: pos_embed_etc | 1461 -> 735 | high | - | card |
 | depth | sapiens2_normal | 2 | F32 7971M | hf:facebook/sapiens2-normal-0., hf:facebook/sapiens2-normal-1b | other | LicenseRef-Sapiens2-License | check | YES-custom | fp16; keep fp32: pos_embed_etc | 7971 -> 3988 | high | card: fp16 CUDA kernels (shared with Sapiens2 segmentation). Apple MLX: a ha | card |
@@ -272,14 +272,14 @@ Columns: before -> after MB are the sums over the model's convertible files (ben
 | multiview | anysplat | 1 | BF16 1818M+F32 1126M | hf:lhjiang/anysplat | CC-BY-NC-4.0 | MIT AND LicenseRef-VGGT | no | YES-nc | fp16; keep fp32: none | 2945 -> 2382 | high | - | card |
 | multiview | depthsplat | 1 | F32 153M | hf:haofeixu/depthsplat | MIT | MIT | yes | YES | fp16; keep fp32: pos_embed_etc | 154 -> 78 | ok | - | card |
 | multiview | lingbot_map | 1 | F32 4632M | hf:robbyant/lingbot-map | Apache-2.0 | Apache-2.0 AND LicenseRef-VGGT | yes | YES | fp16; keep fp32: pos_embed_etc | 4632 -> 2321 | high | card: With streamed weights, the portable FP32 benchmark on 24 synthetic 320 | card |
-| multiview | mapanything | 1 | - | hf:facebook/map-anything-apach | Apache-2.0 | Apache-2.0 | yes | YES | fp16 if fp32 (dtype unknown: not in cache) | 0 -> 0 | unknown | not cached: dtype unverified | none |
+| multiview | mapanything | 1 | F32 4914M | hf:facebook/map-anything-apach | Apache-2.0 | Apache-2.0 | yes | YES | fp16; keep fp32: pos_embed_etc | 4914 -> 2463 | high | - | card |
 | multiview | mvsanywhere | 1 | F32 813M+I64 0M | storage.googleapis.com | assumed from code (assumed) | LicenseRef-noncommercial AND C | no | UNCLEAR | fp16; keep fp32: bn_stats,pos_embed_etc | 2421 -> 411 | high | BN stats stay fp32 (fp16 running_var can overflow); card: At eight views and 448 x 672, FP16 TensorRT took 75.91 ms on a calibra | card |
 | multiview | mvsplat | 1 | F32 48M | drive.usercontent.google.com | MIT | MIT | yes | YES | fp16; keep fp32: none | 48 -> 24 | ok | - | card |
 | multiview | patchmatchnet | 1 | F32 3M+I64 0M | github.com | assumed from code (assumed) | MIT | yes | YES | fp16; keep fp32: bn_stats | 0 -> 0 | negligible | BN stats stay fp32 (fp16 running_var can overflow) | none |
 | multiview | pi3 | 1 | F32 3835M | hf:yyfz233/Pi3 | CC-BY-NC-4.0 | BSD-3-Clause | no | YES-nc | fp16; keep fp32: pos_embed_etc | 3835 -> 1922 | high | card: With CUDA float16, stream=True keeps the 36 frame and global attention | card |
 | multiview | resplat | 2 | F32 1195M+I64 0M | hf:haofeixu/resplat | CC-BY-NC-4.0/MIT | MIT | no/yes | mixed YES-nc/YES | fp16; keep fp32: bn_stats,pos_embed_etc | 1196 -> 602 | high | BN stats stay fp32 (fp16 running_var can overflow); card: Portable runs upstream's two CUDA extensions (kNN, gsplat rasteriser) | card |
 | multiview | triposr | 1 | F32 1677M | hf:stabilityai/TripoSR | MIT | MIT | yes | YES | fp16; keep fp32: pos_embed_etc | 1677 -> 840 | high | - | card |
-| multiview | vggt | 1 | - | hf:facebook/VGGT-1B | CC-BY-NC-4.0 | LicenseRef-VGGT | no | YES-nc | fp16 if fp32 (dtype unknown: not in cache) | 0 -> 0 | unknown | not cached: dtype unverified | none |
+| multiview | vggt | 1 | F32 5026M | hf:facebook/VGGT-1B | CC-BY-NC-4.0 | LicenseRef-VGGT | no | YES-nc | fp16; keep fp32: pos_embed_etc | 5027 -> 2519 | high | - | card |
 | multiview | vggt_omega | 1 | F32 4576M | hf:facebook/VGGT-Omega | LicenseRef-FAIR-Noncommercial-Research | LicenseRef-FAIR-Noncommercial- | no | NO | fp16; keep fp32: pos_embed_etc | 4577 -> 2291 | high | - | none |
 | ocr | parseq | 2 | F32 119M | github.com | assumed from code (assumed) | Apache-2.0 | yes | YES | fp16; keep fp32: pos_embed_etc | 95 -> 48 | ok | PP-OCR neck needs scaling in fp16 (kgap_trt/ocr_fp16_overflow) | card |
 | ocr | ppocrv5 | 10 | - | hf:PaddlePaddle/PP-OCRv5_mobil, hf:PaddlePaddle/PP-OCRv5_serve | Apache-2.0 | Apache-2.0 | yes | YES | none (not a torch/safetensors tensor file) | 0 -> 0 | n/a | PP-OCR neck needs scaling in fp16 (kgap_trt/ocr_fp16_overflow) | none |
@@ -288,12 +288,12 @@ Columns: before -> after MB are the sums over the model's convertible files (ben
 | pose | hrnet | 4 | F32 738M+I64 0M | download.openmmlab.com | Apache-2.0 | Apache-2.0 | yes | YES | fp16; keep fp32: bn_stats | 781 -> 370 | ok | BN stats stay fp32 (fp16 running_var can overflow) | card |
 | pose | mediapipe_face | 1 | - | storage.googleapis.com | Apache-2.0 | Apache-2.0 | yes | YES | none (not a torch/safetensors tensor file) | 0 -> 0 | n/a | - | none |
 | pose | mediapipe_hand | 1 | - | storage.googleapis.com | Apache-2.0 | Apache-2.0 | yes | YES | none (not a torch/safetensors tensor file) | 0 -> 0 | n/a | - | none |
-| pose | nlf | 4 | - | github.com | LicenseRef-noncommercial | MIT AND BSD-3-Clause | no | UNCLEAR | fp16 if fp32 (dtype unknown: not in cache) | 0 -> 0 | n/a | portable runs fp32: 16-bit file changes numerics; not cached: dtype unverified; card: Compared with upstream's code on a Mac (one crop of one image, n | none |
+| pose | nlf | 4 | F32 496M+I64 0M | github.com | LicenseRef-noncommercial | MIT AND BSD-3-Clause | no | UNCLEAR | NOT recommended: portable runs fp32 | 0 -> 0 | n/a | BN stats stay fp32 (fp16 running_var can overflow); portable runs fp32: 16-bit file changes numerics; card: Compared with upstream's code on a Mac (on | none |
 | pose | retinaface | 2 | F32 111M+I64 0M | github.com | MIT | MIT | yes | YES | fp16; keep fp32: bn_stats | 109 -> 55 | ok | BN stats stay fp32 (fp16 running_var can overflow) | card |
 | pose | rfdetr_keypoint | 1 | F32 163M+BOOL 0M | repo.roboflow.com | Apache-2.0 | Apache-2.0 | yes | YES | fp16; keep fp32: pos_embed_etc | 164 -> 84 | ok | card: Float16 and float32 may retain different people near the score thresho | card |
 | pose | rtmo | 4 | F32 336M+I64 0M | download.openmmlab.com | Apache-2.0 | Apache-2.0 | yes | YES | fp16; keep fp32: bn_stats,pos_embed_etc | 270 -> 135 | ok | BN stats stay fp32 (fp16 running_var can overflow); card: Float16 and float32 can retain different people near the score thresho | card |
 | pose | rtmpose | 28 | F32 2893M+I64 0M | download.openmmlab.com | Apache-2.0 | Apache-2.0 | yes | YES | fp16; keep fp32: bn_stats | 2718 -> 1360 | ok | BN stats stay fp32 (fp16 running_var can overflow) | card |
-| pose | sam3dbody | 2 | - | hf:facebook/sam-3d-body-dinov3 | LicenseRef-SAM-License | LicenseRef-SAM-License | check | NO | fp16 if fp32 (dtype unknown: not in cache) | 0 -> 0 | unknown | portable runs fp32: 16-bit file changes numerics; not cached: dtype unverified; card: Compared with Meta's code on a Mac (float32, one person with the | none |
+| pose | sam3dbody | 2 | BF16 1682M+F32 449M+I64 2M | hf:facebook/sam-3d-body-dinov3 | LicenseRef-SAM-License | LicenseRef-SAM-License | check | NO | NOT recommended: portable runs fp32 | 0 -> 0 | none | portable runs fp32: 16-bit file changes numerics; card: Compared with Meta's code on a Mac (float32, one person with the hands | none |
 | pose | sapiens2_pose | 2 | F32 7782M | hf:facebook/sapiens2-pose-0.4b, hf:facebook/sapiens2-pose-1b | other | LicenseRef-Sapiens2-License | check | YES-custom | fp16; keep fp32: pos_embed_etc | 7782 -> 3894 | high | card: Large crops (1024 x 768) and 308 heatmaps per person: about 1 GB of ac | card |
 | pose | vitpose | 6 | F32 6673M+I64 0M | hf:usyd-community/vitpose-base, hf:usyd-community/vitpose-plus | Apache-2.0 | Apache-2.0 | yes | YES | fp16; keep fp32: bn_stats,pos_embed_etc (+variants) | 6673 -> 3341 | high | BN stats stay fp32 (fp16 running_var can overflow) | card |
 | pose | yunet | 2 | F32 1M+I64 0M | github.com | BSD-3-Clause | BSD-3-Clause | yes | YES | fp16; keep fp32: bn_stats | 0 -> 0 | negligible | BN stats stay fp32 (fp16 running_var can overflow) | none |
@@ -328,13 +328,13 @@ Columns: before -> after MB are the sums over the model's convertible files (ben
 | retrieval | megaloc | 1 | F32 915M | hf:gberton/MegaLoc | MIT | MIT | yes | YES | fp16; keep fp32: pos_embed_etc | 915 -> 460 | high | - | card |
 | segmentation | bisenet | 1 | F32 53M+I64 0M | github.com | MIT | MIT | yes | YES | fp16; keep fp32: bn_stats | 53 -> 27 | ok | BN stats stay fp32 (fp16 running_var can overflow) | card |
 | segmentation | dinov2_linear | 6 | F32 1656M+I64 0M | dl.fbaipublicfiles.com | Apache-2.0 | Apache-2.0 | yes | YES | fp16; keep fp32: pos_embed_etc | 1652 -> 833 | high | BN stats stay fp32 (fp16 running_var can overflow) | card |
-| segmentation | eomt | 4 | - | hf:tue-mps/ade20k_semantic_eom, hf:tue-mps/eomt-dinov3-ade-sem | MIT/MIT AND LicenseRef-DINOv3-License | Apache-2.0 | check/yes | mixed UNCLEAR/YES | fp16 if fp32 (dtype unknown: not in cache) | 0 -> 0 | n/a | not cached: dtype unverified | none |
-| segmentation | mask2former | 2 | - | hf:facebook/mask2former-swin-l | CC-BY-NC-4.0 | Apache-2.0 | no | YES-nc | fp16 if fp32 (dtype unknown: not in cache) | 0 -> 0 | n/a | not cached: dtype unverified | none |
+| segmentation | eomt | 4 | F32 2524M | hf:tue-mps/ade20k_semantic_eom, hf:tue-mps/eomt-dinov3-ade-sem | MIT/MIT AND LicenseRef-DINOv3-License | Apache-2.0 | check/yes | mixed UNCLEAR/YES | fp16; keep fp32: pos_embed_etc | 2524 -> 1266 | high | - | card |
+| segmentation | mask2former | 2 | F32 862M+I64 4M | hf:facebook/mask2former-swin-l | CC-BY-NC-4.0 | Apache-2.0 | no | YES-nc | fp16; keep fp32: pos_embed_etc | 866 -> 436 | high | - | card |
 | segmentation | mmseg | 5 | F32 1412M+I64 0M | download.openmmlab.com | Apache-2.0 | Apache-2.0 | yes | YES | fp16; keep fp32: bn_stats | 1413 -> 708 | ok | BN stats stay fp32 (fp16 running_var can overflow) | card |
-| segmentation | oneformer | 2 | - | hf:shi-labs/oneformer_ade20k_s | MIT | Apache-2.0 | yes | YES | fp16 if fp32 (dtype unknown: not in cache) | 0 -> 0 | n/a | not cached: dtype unverified | none |
+| segmentation | oneformer | 2 | F32 875M+I64 4M | hf:shi-labs/oneformer_ade20k_s | MIT | Apache-2.0 | yes | YES | fp16; keep fp32: pos_embed_etc | 880 -> 443 | high | - | card |
 | segmentation | sapiens | 2 | - | hf:facebook/sapiens-seg-0.3b-t, hf:facebook/sapiens-seg-1b-tor | CC-BY-NC-4.0 | CC-BY-NC-4.0 | no | YES-nc | none (not a torch/safetensors tensor file) | 0 -> 0 | n/a | card: On a four-image 1024 × 2048 Sapiens 1B FP16 batch, releasing finished | none |
 | segmentation | sapiens2 | 2 | F32 7510M+BF16 0M | hf:facebook/sapiens2-seg-0.4b, hf:facebook/sapiens2-seg-1b | other | LicenseRef-Sapiens2-License | check | YES-custom | fp16; keep fp32: pos_embed_etc | 7510 -> 3758 | high | card: Portable backend, Apple MLX (hand-written network) and fp16 CUDA kerne | card |
-| segmentation | segformer | 8 | F32 448M+I64 0M | hf:jonathandinu/face-parsing, hf:mattmdjaga/segformer_b2_clo | LicenseRef-NVIDIA-Source-Code-License-NC | Apache-2.0 | no | mixed UNCLEAR/YES-nc | fp16; keep fp32: bn_stats | 448 -> 225 | ok | BN stats stay fp32 (fp16 running_var can overflow); not cached: dtype unverified | card |
+| segmentation | segformer | 8 | F32 802M+I64 0M | hf:jonathandinu/face-parsing, hf:mattmdjaga/segformer_b2_clo | LicenseRef-NVIDIA-Source-Code-License-NC | Apache-2.0 | no | mixed UNCLEAR/YES-nc | fp16; keep fp32: bn_stats | 787 -> 395 | ok | BN stats stay fp32 (fp16 running_var can overflow) | card |
 | segmentation | segnext | 4 | F32 379M+I64 0M | download.openmmlab.com | Apache-2.0 | Apache-2.0 | yes | YES | fp16; keep fp32: bn_stats | 363 -> 182 | ok | BN stats stay fp32 (fp16 running_var can overflow) | card |
 | stereo | aanet | 2 | F32 50M+I64 0M | drive.usercontent.google.com | assumed from code (assumed) | Apache-2.0 | yes | YES | fp16; keep fp32: bn_stats | 0 -> 0 | negligible | BN stats stay fp32 (fp16 running_var can overflow) | none |
 | stereo | bridgedepth | 2 | F32 2825M+I64 0M | hf:aeolusguan/BridgeDepth | CC-BY-NC-4.0 | MIT | no | YES-nc | fp16; keep fp32: pos_embed_etc | 2826 -> 1424 | high | card: At fixed 375 x 1242, the FP32 standalone monocular TensorRT branch too | card |
@@ -370,5 +370,5 @@ Columns: before -> after MB are the sums over the model's convertible files (ben
 | tracking | track_on | 4 | F32 417M+I64 0M | hf:facebook/dinov3-vits16plus-, hf:gorkaydemir/track_on2 | MIT AND LicenseRef-DINOv3-License | MIT AND LicenseRef-DINOv3-Lice | check | UNCLEAR | fp16; keep fp32: bn_stats,pos_embed_etc (+variants) | 417 -> 222 | ok | BN stats stay fp32 (fp16 running_var can overflow); card: At 480 x 854 portable / kernels peak 1423 / 1368 MB, above the float32 | card |
 | volume | nnfoundation | 2 | F32 4231M | hf:MIC-DKFZ/nnFoundationCNN, hf:MIC-DKFZ/nnFoundationViT | CC-BY-SA-4.0 | Apache-2.0 | yes | YES-sa | fp16; keep fp32: pos_embed_etc | 2698 -> 1409 | high | card: A standalone fixed 192³ FP32 TensorRT ViT engine matched portable FP32 | card |
 | volume | nninteractive | 2 | F32 1534M | hf:MIC-DKFZ/nnInteractive | CC-BY-NC-SA-4.0 | Apache-2.0 | no | YES-nc | fp16; keep fp32: none | 0 -> 0 | n/a | - | none |
-| volume | totalsegmentator | 63 | F32 6594M+F16 205M+U8 0M | github.com | Apache-2.0/CC-BY-4.0 | Apache-2.0 | yes | YES | fp16; keep fp32: none | 327 -> 263 | ok | not cached: dtype unverified | card |
+| volume | totalsegmentator | 63 | F32 7375M+F16 205M+U8 0M | github.com | Apache-2.0/CC-BY-4.0 | Apache-2.0 | yes | YES | fp16; keep fp32: none | 653 -> 526 | ok | - | card |
 

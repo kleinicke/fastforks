@@ -1,43 +1,43 @@
 family	model	n	verdict	wlic	code	before	cand_before	cand_after	runtime	plan	assumed
 calibration	anycalib	1	YES	Apache-2.0	Apache-2.0	1281.2	1281.2	644.1	float16	fp16	False
 calibration	geocalib	1	YES	CC-BY-4.0	Apache-2.0	116.1	0.0	0.0	float16	-	False
-classification	alexnet	1	YES	assumed from code	BSD-3-Clause	244.4	0.0	0.0	float16	-	True
+classification	alexnet	1	YES	assumed from code	BSD-3-Clause	244.4	244.4	122.2	float16	fp16	True
 classification	coatnet	10	YES	Apache-2.0	Apache-2.0	1914.8	1914.8	962.4	float16	fp16	False
-classification	convnext	12	YES	Apache-2.0	Apache-2.0	4382.4	4268.0	2137.4	float16	fp16	False
-classification	convnextv2	1	YES-nc	CC-BY-NC-4.0	Apache-2.0	354.9	0.0	0.0	float16	-	False
+classification	convnext	12	YES	Apache-2.0	Apache-2.0	4382.4	4382.4	2194.7	float16	fp16	False
+classification	convnextv2	1	YES-nc	CC-BY-NC-4.0	Apache-2.0	354.9	354.9	178.0	float16	fp16	False
 classification	davit	3	YES	Apache-2.0	Apache-2.0	664.3	664.3	332.9	float16	fp16	False
-classification	deit	1	YES	Apache-2.0	Apache-2.0	346.3	0.0	0.0	float16	-	False
+classification	deit	1	YES	Apache-2.0	Apache-2.0	346.3	346.3	173.7	float16	fp16	False
 classification	densenet	1	YES	assumed from code	BSD-3-Clause	32.3	0.0	0.0	float16	-	True
-classification	dinov2_linear_cls	2	YES	Apache-2.0	Apache-2.0	1225.7	0.0	0.0	float16	-	False
+classification	dinov2_linear_cls	2	YES	Apache-2.0	Apache-2.0	1225.7	1217.5	612.3	float16	fp16	False
 classification	document_figure	1	YES	MIT	Apache-2.0	16.4	0.0	0.0	float16	-	False
 classification	efficientformer	3	YES	Apache-2.0	Apache-2.0	504.8	504.8	253.7	float16	fp16	False
 classification	efficientformerv2	4	YES	Apache-2.0	Apache-2.0	197.4	157.7	80.3	float16	fp16	False
-classification	efficientnet	2	YES	assumed from code	BSD-3-Clause	99.6	0.0	0.0	float16	-	True
-classification	efficientnetv2	1	YES	assumed from code	BSD-3-Clause	86.7	0.0	0.0	float16	-	True
-classification	efficientvit	1	YES	Apache-2.0	Apache-2.0	97.5	0.0	0.0	float16	-	False
-classification	eva02	1	YES	MIT	Apache-2.0	1220.4	0.0	0.0	float16	-	False
-classification	fastvit	3	UNCLEAR	LicenseRef-Apple-Sample-Code	Apache-2.0	133.3	0.0	0.0	float16	-	False
+classification	efficientnet	2	YES	assumed from code	BSD-3-Clause	99.6	78.1	39.5	float16	fp16	True
+classification	efficientnetv2	1	YES	assumed from code	BSD-3-Clause	86.7	86.7	43.9	float16	fp16	True
+classification	efficientvit	1	YES	Apache-2.0	Apache-2.0	97.5	97.5	48.9	float16	fp16	False
+classification	eva02	1	YES	MIT	Apache-2.0	1220.4	1220.4	613.2	float16	fp16	False
+classification	fastvit	3	UNCLEAR	LicenseRef-Apple-Sample-Code	Apache-2.0	133.3	86.6	43.6	float16	fp16	False
 classification	focalnet	6	YES	MIT	Apache-2.0	1337.1	1337.1	669.8	float16	fp16	False
 classification	hgnetv2	7	YES	Apache-2.0	Apache-2.0	699.9	650.4	326.5	float16	fp16	False
-classification	inception_v3	1	YES	assumed from code	BSD-3-Clause	108.9	0.0	0.0	float16	-	True
+classification	inception_v3	1	YES	assumed from code	BSD-3-Clause	108.9	108.9	54.5	float16	fp16	True
 classification	mobilenetv1	1	YES	Apache-2.0	Apache-2.0	17.0	0.0	0.0	float16	-	False
 classification	mobilenetv2	1	YES	assumed from code	BSD-3-Clause	14.3	0.0	0.0	float16	-	True
 classification	mobilenetv3	1	YES	assumed from code	BSD-3-Clause	22.1	0.0	0.0	float16	-	True
 classification	mobilenetv4	1	YES	Apache-2.0	Apache-2.0	39.2	0.0	0.0	float16	-	False
 classification	nsfw_vit	1	YES	Apache-2.0	Apache-2.0	343.2	343.2	172.1	float16	fp16	False
 classification	pplcnet	2	YES	Apache-2.0	Apache-2.0	6.9	0.0	0.0	float16	-	False
-classification	regnet	1	YES	assumed from code	BSD-3-Clause	335.0	0.0	0.0	float16	-	True
+classification	regnet	1	YES	assumed from code	BSD-3-Clause	335.0	335.0	168.0	float16	fp16	True
 classification	repvit	10	YES	Apache-2.0	Apache-2.0	483.9	309.3	156.6	float16	fp16	False
-classification	resnet	3	YES	assumed from code	BSD-3-Clause	391.0	0.0	0.0	float16	-	True
+classification	resnet	3	YES	assumed from code	BSD-3-Clause	391.0	391.0	196.2	float16	fp16	True
 classification	shufflenetv2	1	YES	assumed from code	BSD-3-Clause	9.2	0.0	0.0	float16	-	True
 classification	shvit	4	YES	MIT	Apache-2.0	195.8	170.3	85.9	float16	fp16	False
-classification	siglip	1	YES	Apache-2.0	Apache-2.0	1717.5	0.0	0.0	float16	-	False
+classification	siglip	1	YES	Apache-2.0	Apache-2.0	1717.5	1717.5	861.3	float16	fp16	False
 classification	squeezenet	1	YES	assumed from code	BSD-3-Clause	5.0	0.0	0.0	float16	-	True
 classification	starnet	4	YES	Apache-2.0	Apache-2.0	79.4	0.0	0.0	float16	-	False
-classification	swin	1	YES	MIT	Apache-2.0	352.7	0.0	0.0	float16	-	False
+classification	swin	1	YES	MIT	Apache-2.0	352.7	352.7	177.0	float16	fp16	False
 classification	tinyvit	5	YES	Apache-2.0	Apache-2.0	320.8	299.2	150.2	float16	fp16	False
-classification	vgg	1	YES	assumed from code	BSD-3-Clause	553.4	0.0	0.0	float16	-	True
-classification	vit	1	YES	Apache-2.0	Apache-2.0	346.3	0.0	0.0	float16	-	False
+classification	vgg	1	YES	assumed from code	BSD-3-Clause	553.4	553.4	276.7	float16	fp16	True
+classification	vit	1	YES	Apache-2.0	Apache-2.0	346.3	346.3	173.7	float16	fp16	False
 classification	wd_tagger	4	YES	Apache-2.0	Apache-2.0	3294.5	3294.5	1654.8	float16	fp16	False
 depth	any2full	3	mixed(YES-nc/YES)	Apache-2.0/CC-BY-NC-4.0	Apache-2.0	3074.4	0.0	0.0	float16	-	False
 depth	depth_anything_3	5	mixed(YES-nc/YES)	Apache-2.0/CC-BY-NC-4.0	Apache-2.0	16499.7	16499.7	8277.1	float16	fp16	False
@@ -52,7 +52,7 @@ depth	marigold_v2	1	YES	Apache-2.0	Apache-2.0	8974.3	0.0	0.0	bfloat16	-	False
 depth	metric3d	1	UNCLEAR	LicenseRef-none	BSD-2-Clause	1648.0	1648.0	827.5	float16	fp16	False
 depth	midas	1	YES	assumed from code	MIT	1582.0	1582.0	895.5	float16	fp16	True
 depth	moge	4	YES	MIT	MIT	3364.8	3364.8	1692.9	float16	fp16	False
-depth	omni_dc	1	YES-nc	CC-BY-NC-4.0	BSD-3-Clause	1683.1	0.0	0.0	float16	-	False
+depth	omni_dc	1	YES-nc	CC-BY-NC-4.0	BSD-3-Clause	1683.1	1683.1	847.3	float16	fp16	False
 depth	pointdit	4	UNCLEAR	LicenseRef-DINOv3-License	Apache-2.0	6399.8	6399.8	3239.9	float16	fp16	False
 depth	prompt_depth_anything	2	mixed(YES-nc/YES)	Apache-2.0/CC-BY-NC-4.0	Apache-2.0	1460.8	1460.8	735.0	float16	fp16	False
 depth	sapiens2_normal	2	YES-custom	other	LicenseRef-Sapiens2-License	7970.9	7970.9	3988.1	float16	fp16	False
@@ -123,14 +123,14 @@ matting	vitmatte	2	YES	Apache-2.0	Apache-2.0	490.1	490.1	246.1	float16	fp16	Fals
 multiview	anysplat	1	YES-nc	CC-BY-NC-4.0	MIT AND LicenseRef-VGGT	2944.9	2944.9	2381.8	float16	fp16	False
 multiview	depthsplat	1	YES	MIT	MIT	153.7	153.7	77.9	float16	fp16	False
 multiview	lingbot_map	1	YES	Apache-2.0	Apache-2.0 AND LicenseRef-VGGT	4632.3	4632.3	2321.2	float16	fp16	False
-multiview	mapanything	1	YES	Apache-2.0	Apache-2.0	4914.1	0.0	0.0	float16	-	False
+multiview	mapanything	1	YES	Apache-2.0	Apache-2.0	4914.1	4914.1	2463.3	float16	fp16	False
 multiview	mvsanywhere	1	UNCLEAR	assumed from code	LicenseRef-noncommercial AND CC-BY-NC-SA	2420.6	2420.6	411.1	float16	fp16	True
 multiview	mvsplat	1	YES	MIT	MIT	48.0	48.0	24.0	float16	fp16	False
 multiview	patchmatchnet	1	YES	assumed from code	MIT	2.8	0.0	0.0	float16	-	True
 multiview	pi3	1	YES-nc	CC-BY-NC-4.0	BSD-3-Clause	3834.9	3834.9	1922.5	float16	fp16	False
 multiview	resplat	2	mixed(YES-nc/YES)	CC-BY-NC-4.0/MIT	MIT	1195.9	1195.9	602.1	float16	fp16	False
 multiview	triposr	1	YES	MIT	MIT	1677.2	1677.2	839.7	float16	fp16	False
-multiview	vggt	1	YES-nc	CC-BY-NC-4.0	LicenseRef-VGGT	5026.9	0.0	0.0	float16	-	False
+multiview	vggt	1	YES-nc	CC-BY-NC-4.0	LicenseRef-VGGT	5026.9	5026.9	2518.7	float16	fp16	False
 multiview	vggt_omega	1	NO	LicenseRef-FAIR-Noncommercial-Research	LicenseRef-FAIR-Noncommercial-Research	4576.7	4576.7	2291.1	float16	fp16	False
 ocr	parseq	2	YES	assumed from code	Apache-2.0	119.5	95.4	47.9	float16	fp16	True
 ocr	ppocrv5	10	YES	Apache-2.0	Apache-2.0	195.4	0.0	0.0	float16	-	False
@@ -179,13 +179,13 @@ retrieval	lvface	4	UNCLEAR	LicenseRef-noncommercial	MIT	1859.1	1859.1	930.8	floa
 retrieval	megaloc	1	YES	MIT	MIT	914.6	914.6	459.7	float16	fp16	False
 segmentation	bisenet	1	YES	MIT	MIT	53.3	53.3	26.7	float16	fp16	False
 segmentation	dinov2_linear	6	YES	Apache-2.0	Apache-2.0	1656.3	1652.2	833.1	float16	fp16	False
-segmentation	eomt	4	mixed(UNCLEAR/YES)	MIT/MIT AND LicenseRef-DINOv3-License	Apache-2.0	2524.0	0.0	0.0	float16	-	False
-segmentation	mask2former	2	YES-nc	CC-BY-NC-4.0	Apache-2.0	866.1	0.0	0.0	float16	-	False
+segmentation	eomt	4	mixed(UNCLEAR/YES)	MIT/MIT AND LicenseRef-DINOv3-License	Apache-2.0	2524.0	2524.0	1265.5	float16	fp16	False
+segmentation	mask2former	2	YES-nc	CC-BY-NC-4.0	Apache-2.0	866.1	866.1	436.2	float16	fp16	False
 segmentation	mmseg	5	YES	Apache-2.0	Apache-2.0	1413.1	1413.1	708.3	float16	fp16	False
-segmentation	oneformer	2	YES	MIT	Apache-2.0	879.6	0.0	0.0	float16	-	False
+segmentation	oneformer	2	YES	MIT	Apache-2.0	879.6	879.5	442.9	float16	fp16	False
 segmentation	sapiens	2	YES-nc	CC-BY-NC-4.0	CC-BY-NC-4.0	6075.2	0.0	0.0	float16	-	False
 segmentation	sapiens2	2	YES-custom	other	LicenseRef-Sapiens2-License	7509.8	7509.8	3757.5	float16	fp16	False
-segmentation	segformer	8	mixed(UNCLEAR/YES-nc)	LicenseRef-NVIDIA-Source-Code-License-NC/LicenseRef-noncomme	Apache-2.0	802.4	448.1	224.7	float16	fp16	False
+segmentation	segformer	8	mixed(UNCLEAR/YES-nc)	LicenseRef-NVIDIA-Source-Code-License-NC/LicenseRef-noncomme	Apache-2.0	802.4	787.4	394.8	float16	fp16	False
 segmentation	segnext	4	YES	Apache-2.0	Apache-2.0	380.7	363.4	182.4	float16	fp16	False
 stereo	aanet	2	YES	assumed from code	Apache-2.0	50.7	0.0	0.0	float16	-	True
 stereo	bridgedepth	2	YES-nc	CC-BY-NC-4.0	MIT	2826.1	2826.1	1424.0	float16	fp16	False
@@ -221,4 +221,4 @@ tracking	tapnext	2	YES	Apache-2.0	Apache-2.0	3309.3	2532.3	591.7	float16	fp16	Fa
 tracking	track_on	4	UNCLEAR	MIT AND LicenseRef-DINOv3-License	MIT AND LicenseRef-DINOv3-License	417.4	417.4	221.8	float16	fp16	False
 volume	nnfoundation	2	YES-sa	CC-BY-SA-4.0	Apache-2.0	3107.2	2697.6	1409.3	float16	fp16	False
 volume	nninteractive	2	YES-nc	CC-BY-NC-SA-4.0	Apache-2.0	411.4	0.0	0.0	float16	-	False
-volume	totalsegmentator	63	YES	Apache-2.0/CC-BY-4.0	Apache-2.0	4054.1	326.6	263.1	float16	fp16	False
+volume	totalsegmentator	63	YES	Apache-2.0/CC-BY-4.0	Apache-2.0	4054.1	653.2	526.2	float16	fp16	False

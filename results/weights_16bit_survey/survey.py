@@ -95,6 +95,7 @@ class _Unp(pickle.Unpickler):
 
 
 LAST_ERR: dict[str, str] = {}
+LOC: dict[str, str] = json.loads(Path(__file__).with_name("located.json").read_text())
 
 
 def _flatten(o: object, prefix: str = "", depth: int = 0) -> list[tuple[str, str, tuple]]:
@@ -243,7 +244,9 @@ def main() -> None:
                 kind, tl = ("notcached", [])
                 if ext in SKIP_FORMATS:
                     kind = "format-" + ext
-                elif blob.exists():
+                elif blob.exists() or f"{mid}|{w['name']}" in LOC:
+                    if not blob.exists():
+                        blob = Path(LOC[f"{mid}|{w['name']}"])  # found elsewhere on disk (located.json, matched by name+size)
                     kind, tl = tensors(blob, ext)
                     if blob.suffix == "" and w["name"].endswith(".safetensors") and kind == "unparsed":
                         pass

@@ -57,10 +57,15 @@
 "size": 244408911,
 "url": "https://download.pytorch.org/models/alexnet-owt-7be5be79.pth",
 "host": "download.pytorch.org",
-"kind": "notcached",
-"dtype_bytes": {},
-"f32_by_class": {},
-"est_after": null,
+"kind": "torch",
+"dtype_bytes": {
+"F32": 244403360
+},
+"f32_by_class": {
+"matrix": 244361984,
+"vec_1d": 41376
+},
+"est_after": 122222368,
 "runtime": "float16",
 "code": "BSD-3-Clause",
 "wlic": "assumed from code",
@@ -487,10 +492,15 @@
 "size": 114374272,
 "url": "https://huggingface.co/timm/convnext_tiny.fb_in22k_ft_in1k/resolve/bc48a87f119bae1b06418f5340bfa97ef75d4609/model.safetensors",
 "host": "hf:timm/convnext_tiny.fb_in22k_ft_in1k",
-"kind": "notcached",
-"dtype_bytes": {},
-"f32_by_class": {},
-"est_after": null,
+"kind": "safetensors",
+"dtype_bytes": {
+"F32": 114356512
+},
+"f32_by_class": {
+"vec_1d": 260512,
+"matrix": 114096000
+},
+"est_after": 57308512,
 "runtime": "float16",
 "code": "Apache-2.0",
 "wlic": "Apache-2.0",
@@ -698,10 +708,15 @@
 "size": 354909632,
 "url": "https://huggingface.co/timm/convnextv2_base.fcmae_ft_in22k_in1k/resolve/9e250ed8f88b436472d2b24af26f82a8aa8c719d/model.safetensors",
 "host": "hf:timm/convnextv2_base.fcmae_ft_in22k_in1k",
-"kind": "notcached",
-"dtype_bytes": {},
-"f32_by_class": {},
-"est_after": null,
+"kind": "safetensors",
+"dtype_bytes": {
+"F32": 354871200
+},
+"f32_by_class": {
+"vec_1d": 1183136,
+"matrix": 353688064
+},
+"est_after": 178027168,
 "runtime": "float16",
 "code": "Apache-2.0",
 "wlic": "CC-BY-NC-4.0",
@@ -801,10 +816,16 @@
 "size": 346284714,
 "url": "https://huggingface.co/timm/deit_base_patch16_224.fb_in1k/resolve/b78cc5532a69df6bcad9c3a8d76653fd20b31ac6/model.safetensors",
 "host": "hf:timm/deit_base_patch16_224.fb_in1k",
-"kind": "notcached",
-"dtype_bytes": {},
-"f32_by_class": {},
-"est_after": null,
+"kind": "safetensors",
+"dtype_bytes": {
+"F32": 346270624
+},
+"f32_by_class": {
+"vec_1d": 492448,
+"matrix": 345169920,
+"pos_embed_etc": 608256
+},
+"est_after": 173685664,
 "runtime": "float16",
 "code": "Apache-2.0",
 "wlic": "Apache-2.0",
@@ -823,10 +844,16 @@
 "size": 32342954,
 "url": "https://download.pytorch.org/models/densenet121-a639ec97.pth",
 "host": "download.pytorch.org",
-"kind": "notcached",
-"dtype_bytes": {},
-"f32_by_class": {},
-"est_after": null,
+"kind": "torch",
+"dtype_bytes": {
+"F32": 32250016
+},
+"f32_by_class": {
+"matrix": 31576832,
+"vec_1d": 338592,
+"bn_stats": 334592
+},
+"est_after": 16461600,
 "runtime": "float16",
 "code": "BSD-3-Clause",
 "wlic": "assumed from code",
@@ -845,10 +872,16 @@
 "size": 1217502758,
 "url": "https://huggingface.co/timm/vit_large_patch14_dinov2.lvd142m/resolve/4741e1cafbf45415e77074bb0cb42dba76c8684a/model.safetensors",
 "host": "hf:timm/vit_large_patch14_dinov2.lvd142m",
-"kind": "notcached",
-"dtype_bytes": {},
-"f32_by_class": {},
-"est_after": null,
+"kind": "safetensors",
+"dtype_bytes": {
+"F32": 1217470464
+},
+"f32_by_class": {
+"vec_1d": 1486848,
+"matrix": 1210368000,
+"pos_embed_etc": 5615616
+},
+"est_after": 612286464,
 "runtime": "float16",
 "code": "Apache-2.0",
 "wlic": "Apache-2.0",
@@ -867,10 +900,15 @@
 "size": 8197159,
 "url": "https://dl.fbaipublicfiles.com/dinov2/dinov2_vitl14/dinov2_vitl14_linear_head.pth",
 "host": "dl.fbaipublicfiles.com",
-"kind": "notcached",
-"dtype_bytes": {},
-"f32_by_class": {},
-"est_after": null,
+"kind": "torch",
+"dtype_bytes": {
+"F32": 8196000
+},
+"f32_by_class": {
+"matrix": 8192000,
+"vec_1d": 4000
+},
+"est_after": 4100000,
 "runtime": "float16",
 "code": "Apache-2.0",
 "wlic": "Apache-2.0",
@@ -889,10 +927,17 @@
 "size": 16378200,
 "url": "https://huggingface.co/docling-project/DocumentFigureClassifier-v2.5/resolve/f859dfbff5c9916cd996942d4b0db7fa25808220/model.safetensors",
 "host": "hf:docling-project/DocumentFigureClassifier-v2.5",
-"kind": "notcached",
-"dtype_bytes": {},
-"f32_by_class": {},
-"est_after": null,
+"kind": "safetensors",
+"dtype_bytes": {
+"I64": 392,
+"F32": 16331480
+},
+"f32_by_class": {
+"vec_1d": 205528,
+"matrix": 15957888,
+"bn_stats": 168064
+},
+"est_after": 8352928,
 "runtime": "float16",
 "code": "Apache-2.0",
 "wlic": "MIT",
@@ -1114,10 +1159,17 @@
 "size": 21444401,
 "url": "https://download.pytorch.org/models/efficientnet_b0_rwightman-7f5810bc.pth",
 "host": "download.pytorch.org",
-"kind": "notcached",
-"dtype_bytes": {},
-"f32_by_class": {},
-"est_after": null,
+"kind": "torch",
+"dtype_bytes": {
+"F32": 21322256,
+"I64": 392
+},
+"f32_by_class": {
+"matrix": 20944768,
+"vec_1d": 209424,
+"bn_stats": 168064
+},
+"est_after": 10850264,
 "runtime": "float16",
 "code": "BSD-3-Clause",
 "wlic": "assumed from code",
@@ -1136,10 +1188,17 @@
 "size": 78107389,
 "url": "https://download.pytorch.org/models/efficientnet_b4_rwightman-23ab8bcd.pth",
 "host": "download.pytorch.org",
-"kind": "notcached",
-"dtype_bytes": {},
-"f32_by_class": {},
-"est_after": null,
+"kind": "torch",
+"dtype_bytes": {
+"F32": 77867264,
+"I64": 768
+},
+"f32_by_class": {
+"matrix": 76745504,
+"vec_1d": 620960,
+"bn_stats": 500800
+},
+"est_after": 39495280,
 "runtime": "float16",
 "code": "BSD-3-Clause",
 "wlic": "assumed from code",
@@ -1158,10 +1217,17 @@
 "size": 86721253,
 "url": "https://download.pytorch.org/models/efficientnet_v2_s-dd5fe13b.pth",
 "host": "download.pytorch.org",
-"kind": "notcached",
-"dtype_bytes": {},
-"f32_by_class": {},
-"est_after": null,
+"kind": "torch",
+"dtype_bytes": {
+"F32": 86449440,
+"I64": 880
+},
+"f32_by_class": {
+"matrix": 85073696,
+"vec_1d": 760256,
+"bn_stats": 615488
+},
+"est_after": 43913472,
 "runtime": "float16",
 "code": "BSD-3-Clause",
 "wlic": "assumed from code",
@@ -1180,10 +1246,17 @@
 "size": 97473592,
 "url": "https://huggingface.co/timm/efficientvit_b2.r288_in1k/resolve/891530d0c5a400dd2d4549c81d433661b192abe1/model.safetensors",
 "host": "hf:timm/efficientvit_b2.r288_in1k",
-"kind": "notcached",
-"dtype_bytes": {},
-"f32_by_class": {},
-"est_after": null,
+"kind": "safetensors",
+"dtype_bytes": {
+"I64": 376,
+"F32": 97429024
+},
+"f32_by_class": {
+"matrix": 97084672,
+"vec_1d": 238176,
+"bn_stats": 106176
+},
+"est_after": 48887064,
 "runtime": "float16",
 "code": "Apache-2.0",
 "wlic": "Apache-2.0",
@@ -1202,10 +1275,16 @@
 "size": 1220365908,
 "url": "https://huggingface.co/timm/eva02_large_patch14_448.mim_m38m_ft_in22k_in1k/resolve/fae13da496eea422cb162dfdb693dc125b68f04d/model.safetensors",
 "host": "hf:timm/eva02_large_patch14_448.mim_m38m_ft_in22k_in1k",
-"kind": "notcached",
-"dtype_bytes": {},
-"f32_by_class": {},
-"est_after": null,
+"kind": "safetensors",
+"dtype_bytes": {
+"F32": 1220320928
+},
+"f32_by_class": {
+"matrix": 1214267392,
+"vec_1d": 1851040,
+"pos_embed_etc": 4202496
+},
+"est_after": 613187232,
 "runtime": "float16",
 "code": "Apache-2.0",
 "wlic": "MIT",
@@ -1224,10 +1303,18 @@
 "size": 86553584,
 "url": "https://huggingface.co/timm/fastvit_sa24.apple_dist_in1k/resolve/0b86f2b98f83274e9f03b6ddbcb3942b84efb839/model.safetensors",
 "host": "hf:timm/fastvit_sa24.apple_dist_in1k",
-"kind": "notcached",
-"dtype_bytes": {},
-"f32_by_class": {},
-"est_after": null,
+"kind": "safetensors",
+"dtype_bytes": {
+"I64": 1024,
+"F32": 86451360
+},
+"f32_by_class": {
+"vec_1d": 368800,
+"bn_stats": 234496,
+"matrix": 85745664,
+"pos_embed_etc": 102400
+},
+"est_after": 43579552,
 "runtime": "float16",
 "code": "Apache-2.0",
 "wlic": "LicenseRef-Apple-Sample-Code",
@@ -1669,10 +1756,16 @@
 "size": 108949747,
 "url": "https://download.pytorch.org/models/inception_v3_google-0cc3c7bd.pth",
 "host": "download.pytorch.org",
-"kind": "notcached",
-"dtype_bytes": {},
-"f32_by_class": {},
-"est_after": null,
+"kind": "torch",
+"dtype_bytes": {
+"F32": 108789952
+},
+"f32_by_class": {
+"matrix": 108492160,
+"vec_1d": 152896,
+"bn_stats": 144896
+},
+"est_after": 54543872,
 "runtime": "float16",
 "code": "BSD-3-Clause",
 "wlic": "assumed from code",
@@ -1691,10 +1784,17 @@
 "size": 17030248,
 "url": "https://huggingface.co/timm/mobilenetv1_100.ra4_e3600_r224_in1k/resolve/6e88b523abded44469eafcd52f7832d5e0300b1b/model.safetensors",
 "host": "hf:timm/mobilenetv1_100.ra4_e3600_r224_in1k",
-"kind": "notcached",
-"dtype_bytes": {},
-"f32_by_class": {},
-"est_after": null,
+"kind": "safetensors",
+"dtype_bytes": {
+"I64": 216,
+"F32": 17015456
+},
+"f32_by_class": {
+"vec_1d": 91552,
+"bn_stats": 87552,
+"matrix": 16836352
+},
+"est_after": 8597496,
 "runtime": "float16",
 "code": "Apache-2.0",
 "wlic": "Apache-2.0",
@@ -1713,10 +1813,17 @@
 "size": 14258573,
 "url": "https://download.pytorch.org/models/mobilenet_v2-7ebf99e0.pth",
 "host": "download.pytorch.org",
-"kind": "notcached",
-"dtype_bytes": {},
-"f32_by_class": {},
-"est_after": null,
+"kind": "torch",
+"dtype_bytes": {
+"F32": 14155936,
+"I64": 416
+},
+"f32_by_class": {
+"matrix": 13879040,
+"vec_1d": 140448,
+"bn_stats": 136448
+},
+"est_after": 7216832,
 "runtime": "float16",
 "code": "BSD-3-Clause",
 "wlic": "assumed from code",
@@ -1735,10 +1842,17 @@
 "size": 22132113,
 "url": "https://download.pytorch.org/models/mobilenet_v3_large-5c1a4163.pth",
 "host": "download.pytorch.org",
-"kind": "notcached",
-"dtype_bytes": {},
-"f32_by_class": {},
-"est_after": null,
+"kind": "torch",
+"dtype_bytes": {
+"F32": 22029728,
+"I64": 368
+},
+"f32_by_class": {
+"matrix": 21805088,
+"vec_1d": 127040,
+"bn_stats": 97600
+},
+"est_after": 11127552,
 "runtime": "float16",
 "code": "BSD-3-Clause",
 "wlic": "assumed from code",
@@ -1757,10 +1871,17 @@
 "size": 39179184,
 "url": "https://huggingface.co/timm/mobilenetv4_conv_medium.e500_r256_in1k/resolve/ad66898c045c1b5223ea3f2c0830b74cf2e75bac/model.safetensors",
 "host": "hf:timm/mobilenetv4_conv_medium.e500_r256_in1k",
-"kind": "notcached",
-"dtype_bytes": {},
-"f32_by_class": {},
-"est_after": null,
+"kind": "safetensors",
+"dtype_bytes": {
+"I64": 616,
+"F32": 39133664
+},
+"f32_by_class": {
+"vec_1d": 275616,
+"bn_stats": 271616,
+"matrix": 38586432
+},
+"est_after": 19841064,
 "runtime": "float16",
 "code": "Apache-2.0",
 "wlic": "Apache-2.0",
@@ -1851,10 +1972,17 @@
 "size": 335009897,
 "url": "https://download.pytorch.org/models/regnet_y_16gf-3e4a00f9.pth",
 "host": "download.pytorch.org",
-"kind": "notcached",
-"dtype_bytes": {},
-"f32_by_class": {},
-"est_after": null,
+"kind": "torch",
+"dtype_bytes": {
+"F32": 334851824,
+"I64": 472
+},
+"f32_by_class": {
+"matrix": 333774208,
+"vec_1d": 586352,
+"bn_stats": 491264
+},
+"est_after": 167965192,
 "runtime": "float16",
 "code": "BSD-3-Clause",
 "wlic": "assumed from code",
@@ -2163,10 +2291,16 @@
 "size": 46830571,
 "url": "https://download.pytorch.org/models/resnet18-f37072fd.pth",
 "host": "download.pytorch.org",
-"kind": "notcached",
-"dtype_bytes": {},
-"f32_by_class": {},
-"est_after": null,
+"kind": "torch",
+"dtype_bytes": {
+"F32": 46796448
+},
+"f32_by_class": {
+"matrix": 46715648,
+"bn_stats": 38400,
+"vec_1d": 42400
+},
+"est_after": 23438624,
 "runtime": "float16",
 "code": "BSD-3-Clause",
 "wlic": "assumed from code",
@@ -2185,10 +2319,17 @@
 "size": 102540417,
 "url": "https://download.pytorch.org/models/resnet50-11ad3fa6.pth",
 "host": "download.pytorch.org",
-"kind": "notcached",
-"dtype_bytes": {},
-"f32_by_class": {},
-"est_after": null,
+"kind": "torch",
+"dtype_bytes": {
+"F32": 102440608,
+"I64": 424
+},
+"f32_by_class": {
+"matrix": 102011648,
+"vec_1d": 216480,
+"bn_stats": 212480
+},
+"est_after": 51435208,
 "runtime": "float16",
 "code": "BSD-3-Clause",
 "wlic": "assumed from code",
@@ -2207,10 +2348,17 @@
 "size": 241669177,
 "url": "https://download.pytorch.org/models/resnet152-f82ba261.pth",
 "host": "download.pytorch.org",
-"kind": "notcached",
-"dtype_bytes": {},
-"f32_by_class": {},
-"est_after": null,
+"kind": "torch",
+"dtype_bytes": {
+"F32": 241376928,
+"I64": 1240
+},
+"f32_by_class": {
+"matrix": 240161536,
+"vec_1d": 609696,
+"bn_stats": 605696
+},
+"est_after": 121297400,
 "runtime": "float16",
 "code": "BSD-3-Clause",
 "wlic": "assumed from code",
@@ -2229,10 +2377,16 @@
 "size": 9218294,
 "url": "https://download.pytorch.org/models/shufflenetv2_x1-5666bf0f80.pth",
 "host": "download.pytorch.org",
-"kind": "notcached",
-"dtype_bytes": {},
-"f32_by_class": {},
-"est_after": null,
+"kind": "torch",
+"dtype_bytes": {
+"F32": 9179136
+},
+"f32_by_class": {
+"matrix": 9045696,
+"vec_1d": 68720,
+"bn_stats": 64720
+},
+"est_after": 4656288,
 "runtime": "float16",
 "code": "BSD-3-Clause",
 "wlic": "assumed from code",
@@ -2367,10 +2521,16 @@
 "size": 1717547296,
 "url": "https://huggingface.co/timm/vit_so400m_patch14_siglip_378.webli_ft_in1k/resolve/efb07b5711bda4e3eb24630db9879e0832615ad4/model.safetensors",
 "host": "hf:timm/vit_so400m_patch14_siglip_378.webli_ft_in1k",
-"kind": "notcached",
-"dtype_bytes": {},
-"f32_by_class": {},
-"est_after": null,
+"kind": "safetensors",
+"dtype_bytes": {
+"F32": 1717514400
+},
+"f32_by_class": {
+"vec_1d": 1651872,
+"matrix": 1712503296,
+"pos_embed_etc": 3359232
+},
+"est_after": 861262752,
 "runtime": "float16",
 "code": "Apache-2.0",
 "wlic": "Apache-2.0",
@@ -2389,10 +2549,15 @@
 "size": 4958839,
 "url": "https://download.pytorch.org/models/squeezenet1_1-b8a52dc0.pth",
 "host": "download.pytorch.org",
-"kind": "notcached",
-"dtype_bytes": {},
-"f32_by_class": {},
-"est_after": null,
+"kind": "torch",
+"dtype_bytes": {
+"F32": 4941984
+},
+"f32_by_class": {
+"matrix": 4926208,
+"vec_1d": 15776
+},
+"est_after": 2478880,
 "runtime": "float16",
 "code": "BSD-3-Clause",
 "wlic": "assumed from code",
@@ -2527,10 +2692,17 @@
 "size": 352685652,
 "url": "https://huggingface.co/timm/swin_base_patch4_window7_224.ms_in22k_ft_in1k/resolve/a6a1eb2321b4f556fa0fa243fb777d47679f13c9/model.safetensors",
 "host": "hf:timm/swin_base_patch4_window7_224.ms_in22k_ft_in1k",
-"kind": "notcached",
-"dtype_bytes": {},
-"f32_by_class": {},
-"est_after": null,
+"kind": "safetensors",
+"dtype_bytes": {
+"I64": 460992,
+"F32": 352186960
+},
+"f32_by_class": {
+"vec_1d": 668064,
+"matrix": 351264720,
+"pos_embed_etc": 254176
+},
+"est_after": 177015592,
 "runtime": "float16",
 "code": "Apache-2.0",
 "wlic": "MIT",
@@ -2694,10 +2866,15 @@
 "size": 553433881,
 "url": "https://download.pytorch.org/models/vgg16-397923af.pth",
 "host": "download.pytorch.org",
-"kind": "notcached",
-"dtype_bytes": {},
-"f32_by_class": {},
-"est_after": null,
+"kind": "torch",
+"dtype_bytes": {
+"F32": 553430176
+},
+"f32_by_class": {
+"matrix": 553376512,
+"vec_1d": 53664
+},
+"est_after": 276741920,
 "runtime": "float16",
 "code": "BSD-3-Clause",
 "wlic": "assumed from code",
@@ -2716,10 +2893,16 @@
 "size": 346284714,
 "url": "https://huggingface.co/timm/vit_base_patch16_224.augreg2_in21k_ft_in1k/resolve/063c6c38a5d8510b2e57df480445e94b231dad2c/model.safetensors",
 "host": "hf:timm/vit_base_patch16_224.augreg2_in21k_ft_in1k",
-"kind": "notcached",
-"dtype_bytes": {},
-"f32_by_class": {},
-"est_after": null,
+"kind": "safetensors",
+"dtype_bytes": {
+"F32": 346270624
+},
+"f32_by_class": {
+"vec_1d": 492448,
+"matrix": 345169920,
+"pos_embed_etc": 608256
+},
+"est_after": 173685664,
 "runtime": "float16",
 "code": "Apache-2.0",
 "wlic": "Apache-2.0",
@@ -4044,10 +4227,18 @@
 "size": 1683089580,
 "url": "https://huggingface.co/zuoym15/OMNI-DC/resolve/9ec01f0a9c3060579d26dd9327abd4e07e4abcf0/model.safetensors",
 "host": "hf:zuoym15/OMNI-DC",
-"kind": "notcached",
-"dtype_bytes": {},
-"f32_by_class": {},
-"est_after": null,
+"kind": "safetensors",
+"dtype_bytes": {
+"I64": 528,
+"F32": 1682948100
+},
+"f32_by_class": {
+"vec_1d": 1898180,
+"matrix": 1671374144,
+"bn_stats": 94208,
+"pos_embed_etc": 9581568
+},
+"est_after": 847261556,
 "runtime": "float16",
 "code": "BSD-3-Clause",
 "wlic": "CC-BY-NC-4.0",
@@ -11510,10 +11701,16 @@
 "size": 4914062480,
 "url": "https://huggingface.co/facebook/map-anything-apache/resolve/00f9c245bbcb60522d1ed7f9e9d88462c6e3f38a/model.safetensors",
 "host": "hf:facebook/map-anything-apache",
-"kind": "notcached",
-"dtype_bytes": {},
-"f32_by_class": {},
-"est_after": null,
+"kind": "safetensors",
+"dtype_bytes": {
+"F32": 4913971032
+},
+"f32_by_class": {
+"vec_1d": 4283656,
+"matrix": 4901263952,
+"pos_embed_etc": 8423424
+},
+"est_after": 2463339056,
 "runtime": "float16",
 "code": "Apache-2.0",
 "wlic": "Apache-2.0",
@@ -11734,10 +11931,16 @@
 "size": 5026874952,
 "url": "https://huggingface.co/facebook/VGGT-1B/resolve/860abec7937da0a4c03c41d3c269c366e82abdf9/model.pt",
 "host": "hf:facebook/VGGT-1B",
-"kind": "notcached",
-"dtype_bytes": {},
-"f32_by_class": {},
-"est_after": null,
+"kind": "torch",
+"dtype_bytes": {
+"F32": 5026150064
+},
+"f32_by_class": {
+"matrix": 5014806852,
+"pos_embed_etc": 5615616,
+"vec_1d": 5727596
+},
+"est_after": 2518746638,
 "runtime": "float16",
 "code": "LicenseRef-VGGT",
 "wlic": "CC-BY-NC-4.0",
@@ -12671,10 +12874,17 @@
 "size": 496279052,
 "url": "https://github.com/isarandi/nlf/releases/download/v0.3.2/nlf_l_crop_0.3.2.patch4.pt",
 "host": "github.com",
-"kind": "notcached",
-"dtype_bytes": {},
-"f32_by_class": {},
-"est_after": null,
+"kind": "torch",
+"dtype_bytes": {
+"F32": 495695392,
+"I64": 1744
+},
+"f32_by_class": {
+"matrix": 491074040,
+"vec_1d": 2566952,
+"bn_stats": 2054400
+},
+"est_after": 495697136,
 "runtime": "float32",
 "code": "MIT AND BSD-3-Clause",
 "wlic": "LicenseRef-noncommercial",
@@ -13778,10 +13988,18 @@
 "size": 2109129346,
 "url": "https://huggingface.co/facebook/sam-3d-body-dinov3/resolve/11aaa346c7204874a1cbafe3d39a979080b2c55a/model.ckpt",
 "host": "hf:facebook/sam-3d-body-dinov3",
-"kind": "notcached",
-"dtype_bytes": {},
-"f32_by_class": {},
-"est_after": null,
+"kind": "torch",
+"dtype_bytes": {
+"BF16": 1681510432,
+"F32": 449332552,
+"I64": 1773136
+},
+"f32_by_class": {
+"matrix": 448201968,
+"vec_1d": 1120344,
+"pos_embed_etc": 10240
+},
+"est_after": 2132616120,
 "runtime": "float32",
 "code": "LicenseRef-SAM-License",
 "wlic": "LicenseRef-SAM-License",
@@ -13800,7 +14018,7 @@
 "size": 696110248,
 "url": "https://huggingface.co/facebook/sam-3d-body-dinov3/resolve/11aaa346c7204874a1cbafe3d39a979080b2c55a/assets/mhr_model.pt",
 "host": "hf:facebook/sam-3d-body-dinov3",
-"kind": "notcached",
+"kind": "torchscript",
 "dtype_bytes": {},
 "f32_by_class": {},
 "est_after": null,
@@ -16599,10 +16817,16 @@
 "size": 1264130192,
 "url": "https://huggingface.co/tue-mps/ade20k_semantic_eomt_large_512/resolve/aeb262f5a0bc609236d27f1277c3173ce57aeb27/model.safetensors",
 "host": "hf:tue-mps/ade20k_semantic_eomt_large_512",
-"kind": "notcached",
-"dtype_bytes": {},
-"f32_by_class": {},
-"est_after": null,
+"kind": "safetensors",
+"dtype_bytes": {
+"F32": 1264084168
+},
+"f32_by_class": {
+"vec_1d": 1524936,
+"matrix": 1258360832,
+"pos_embed_etc": 4198400
+},
+"est_after": 634903752,
 "runtime": "float16",
 "code": "Apache-2.0",
 "wlic": "MIT",
@@ -16643,10 +16867,16 @@
 "size": 1259835392,
 "url": "https://huggingface.co/tue-mps/eomt-dinov3-ade-semantic-large-512/resolve/1d1f172700ab69371df7afe778fe133fff7dd521/model.safetensors",
 "host": "hf:tue-mps/eomt-dinov3-ade-semantic-large-512",
-"kind": "notcached",
-"dtype_bytes": {},
-"f32_by_class": {},
-"est_after": null,
+"kind": "safetensors",
+"dtype_bytes": {
+"F32": 1259791560
+},
+"f32_by_class": {
+"vec_1d": 1426632,
+"matrix": 1258360832,
+"pos_embed_etc": 4096
+},
+"est_after": 630611144,
 "runtime": "float16",
 "code": "Apache-2.0",
 "wlic": "MIT AND LicenseRef-DINOv3-License",
@@ -16687,10 +16917,17 @@
 "size": 866052064,
 "url": "https://huggingface.co/facebook/mask2former-swin-large-ade-semantic/resolve/aa25c92404a40599614215e76514c79b427c7527/model.safetensors",
 "host": "hf:facebook/mask2former-swin-large-ade-semantic",
-"kind": "notcached",
-"dtype_bytes": {},
-"f32_by_class": {},
-"est_after": null,
+"kind": "safetensors",
+"dtype_bytes": {
+"I64": 3981312,
+"F32": 861955720
+},
+"f32_by_class": {
+"vec_1d": 1313976,
+"matrix": 859448320,
+"pos_embed_etc": 1193424
+},
+"est_after": 436212872,
 "runtime": "float16",
 "code": "Apache-2.0",
 "wlic": "CC-BY-NC-4.0",
@@ -16876,10 +17113,17 @@
 "size": 879517517,
 "url": "https://huggingface.co/shi-labs/oneformer_ade20k_swin_large/resolve/4a5bac8e64f82681a12db2e151a4c2f4ce6092b2/pytorch_model.bin",
 "host": "hf:shi-labs/oneformer_ade20k_swin_large",
-"kind": "notcached",
-"dtype_bytes": {},
-"f32_by_class": {},
-"est_after": null,
+"kind": "torch",
+"dtype_bytes": {
+"F32": 875245196,
+"I64": 3981312
+},
+"f32_by_class": {
+"matrix": 872685568,
+"vec_1d": 1366200,
+"pos_embed_etc": 1193428
+},
+"est_after": 442883724,
 "runtime": "float16",
 "code": "Apache-2.0",
 "wlic": "MIT",
@@ -17021,10 +17265,17 @@
 "size": 15036944,
 "url": "https://huggingface.co/nvidia/segformer-b0-finetuned-ade-512-512/resolve/489d5cd81a0b59fab9b7ea758d3548ebe99677da/model.safetensors",
 "host": "hf:nvidia/segformer-b0-finetuned-ade-512-512",
-"kind": "notcached",
-"dtype_bytes": {},
-"f32_by_class": {},
-"est_after": null,
+"kind": "safetensors",
+"dtype_bytes": {
+"I64": 8,
+"F32": 15012824
+},
+"f32_by_class": {
+"vec_1d": 92760,
+"bn_stats": 2048,
+"matrix": 14918016
+},
+"est_after": 7553824,
 "runtime": "float16",
 "code": "Apache-2.0",
 "wlic": "LicenseRef-NVIDIA-Source-Code-License-NC",
@@ -17065,10 +17316,17 @@
 "size": 339299397,
 "url": "https://huggingface.co/nvidia/segformer-b5-finetuned-ade-640-640/resolve/739f5d4692954e4a185eac280dec1ba5a7d52f1d/pytorch_model.bin",
 "host": "hf:nvidia/segformer-b5-finetuned-ade-640-640",
-"kind": "notcached",
-"dtype_bytes": {},
-"f32_by_class": {},
-"est_after": null,
+"kind": "torch",
+"dtype_bytes": {
+"F32": 338840920,
+"I64": 8
+},
+"f32_by_class": {
+"matrix": 337590016,
+"vec_1d": 1244760,
+"bn_stats": 6144
+},
+"est_after": 170045920,
 "runtime": "float16",
 "code": "Apache-2.0",
 "wlic": "LicenseRef-NVIDIA-Source-Code-License-NC",
@@ -20259,10 +20517,15 @@
 "size": 164951587,
 "url": "https://github.com/wasserth/TotalSegmentator/releases/download/v2.0.0-weights/Dataset298_TotalSegmentator_total_6mm_1559subj.zip",
 "host": "github.com",
-"kind": "notcached",
-"dtype_bytes": {},
-"f32_by_class": {},
-"est_after": null,
+"kind": "torch",
+"dtype_bytes": {
+"F32": 262965568
+},
+"f32_by_class": {
+"matrix": 262827392,
+"vec_1d": 138176
+},
+"est_after": 131551872,
 "runtime": "float16",
 "code": "Apache-2.0",
 "wlic": "Apache-2.0",
@@ -20680,10 +20943,15 @@
 "size": 161632005,
 "url": "https://github.com/wasserth/TotalSegmentator/releases/download/v3.0.0-weights/Dataset836_TotalSegmentator_total_3mm_1559subj.zip",
 "host": "github.com",
-"kind": "notcached",
-"dtype_bytes": {},
-"f32_by_class": {},
-"est_after": null,
+"kind": "torch",
+"dtype_bytes": {
+"F32": 262965568
+},
+"f32_by_class": {
+"matrix": 262827392,
+"vec_1d": 138176
+},
+"est_after": 131551872,
 "runtime": "float16",
 "code": "Apache-2.0",
 "wlic": "Apache-2.0",
@@ -21172,10 +21440,15 @@
 "size": 135977957,
 "url": "https://github.com/wasserth/TotalSegmentator/releases/download/v3.0.0-weights/Dataset836_TotalSegmentator_total_3mm_1559subj.zip",
 "host": "github.com",
-"kind": "notcached",
-"dtype_bytes": {},
-"f32_by_class": {},
-"est_after": null,
+"kind": "torch",
+"dtype_bytes": {
+"F32": 254946832
+},
+"f32_by_class": {
+"matrix": 254668640,
+"vec_1d": 278192
+},
+"est_after": 127612512,
 "runtime": "float16",
 "code": "Apache-2.0",
 "wlic": "Apache-2.0",
