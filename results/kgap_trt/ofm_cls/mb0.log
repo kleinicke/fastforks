@@ -1,0 +1,10 @@
+## 3881f2a11 2026-12-07 10:29:56
+contig ld150   0.852 ms  max|d| 0 differing 0  stride (37500, 150, 1)
+ld152          0.694 ms  max|d| 0 differing 0  stride (38000, 152, 1)
+ld160          0.677 ms  max|d| 0 differing 0  stride (40000, 160, 1)
+ld256          0.677 ms  max|d| 0 differing 0  stride (64000, 256, 1)
+T ld256        0.893 ms  max|d| 0 differing 0  stride (38400, 1, 256)
+K256 ld152     0.703 ms  max|d| 0.000488 differing 4828
+K256 ld160     0.685 ms  max|d| 0.000488 differing 4828
+argmax of ref chunk: 0.228 ms
+NVIDIA GeForce RTX 5060 Ti 2.14.1+cu130

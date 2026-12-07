@@ -13,7 +13,7 @@ The protocol helpers reproduce how each upstream evaluates on ADE20K, on `[B, 3,
 - `slide`: mmseg `slide_inference` (overlapping crops, logits averaged).
 - `eomt_windows`: EoMT's semantic windowing (square windows along the longer side, overlap spread evenly).
 - `mask_semantic`: detectron2 / Mask2Former `semantic_inference` (class softmax without the void class times the
-  sigmoid of the mask logits).
+  sigmoid of the mask logits); `class_probs` is its class softmax.
 """
 
 from __future__ import annotations
@@ -37,6 +37,7 @@ from fastforks._core.errors import (
 )
 from fastforks._core.kernels import note_fallback
 from fastforks._core.model import eager_in_compile
+from fastforks._core.tracing import in_onnx_export
 from fastforks.shared.seg_size import eomt_windows, target_size
 
 if TYPE_CHECKING:
@@ -46,6 +47,7 @@ if TYPE_CHECKING:
     from fastforks._core.runner import Context
 
 __all__ = [
+    "class_probs",
     "eomt_windows",
     "mask_semantic",
     "pad_bottom_right",
@@ -417,6 +419,20 @@ def slide(
     return out / count
 
 
+def class_probs(class_logits: torch.Tensor, dtype: torch.dtype) -> torch.Tensor:
+    """Class probabilities `[B, Q, C]` without the void class (float32 softmax, then `dtype`).
+
+    On CUDA (eager) the rows sit `C` rounded up to 8 apart: the class projection then takes the 16-byte aligned GEMM
+    kernels (bit-identical, -20 % at 150 classes; kgap_trt/ofm_cls).
+    """
+    probs = class_logits.float().softmax(-1)[..., :-1]
+    c = probs.shape[-1]
+    if not probs.is_cuda or c % 8 == 0 or torch.compiler.is_compiling() or torch.jit.is_tracing() or in_onnx_export():
+        return probs.to(dtype)
+    out = probs.new_zeros((*probs.shape[:-1], c + -c % 8), dtype=dtype)[..., :c]
+    return out.copy_(probs)
+
+
 def mask_semantic(
     mask_logits: torch.Tensor,
     class_logits: torch.Tensor,
@@ -429,7 +445,7 @@ def mask_semantic(
     The product runs in the dtype of `mask_logits`; the result is in `dtype` (`None`: that dtype, no copy).
     With `inplace=True`, the activation replaces the supplied mask logits.
     """
-    probs = class_logits.float().softmax(-1)[..., :-1]
+    probs = class_probs(class_logits, mask_logits.dtype)
     masks = mask_logits.sigmoid_() if inplace else mask_logits.sigmoid()
-    out = torch.einsum("bqc,bqhw->bchw", probs.to(mask_logits.dtype), masks)
+    out = torch.einsum("bqc,bqhw->bchw", probs, masks)
     return out if dtype is None else out.to(dtype)

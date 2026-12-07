@@ -210,3 +210,5 @@ CLAIM opus-kgap2 oneformer decoder masked cross-attention through SDPA 2026-12-0
 DONE opus-kgap2 oneformer decoder masked attention SDPA: 1080p 71.8 -> 64.1 ms (-10.7 %), peak 592 -> 429 MiB, labels identical (LOG 219) 2026-12-07
 CLAIM opus-kgap2 mask2former decoder masked cross-attention through SDPA 2026-12-07
 DONE opus-kgap2 mask2former masked attention SDPA: 1080p 53.0 -> 52.25 ms, 480p -2.3 %, labels identical, golden errors lower (LOG 220) 2026-12-07
+CLAIM opus-kgap2 aligned class probabilities (seginfer.class_probs, oneformer/mask2former/eomt) 2026-12-07
+DONE opus-kgap2 aligned class probabilities LOG 221 2026-12-07

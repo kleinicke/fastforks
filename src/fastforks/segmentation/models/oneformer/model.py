@@ -25,7 +25,7 @@ from fastforks._core.tracing import in_onnx_export
 from fastforks.segmentation._runner import Forward, Runner, scale
 from fastforks.shared import mlx_wrap
 from fastforks.shared.maskformer import MaskFormer
-from fastforks.shared.seginfer import pad_bottom_right, pretrained, resize, target_size
+from fastforks.shared.seginfer import class_probs, pad_bottom_right, pretrained, resize, target_size
 
 from .params import Params
 
@@ -70,7 +70,7 @@ class Portable(Runner):
         x = pad_bottom_right(scale(resize(image, (rh, rw), pil=True), self.ctx.io), self.ctx.params.pad)
         masks, classes = self.net(x)
         hp, wp = x.shape[-2:]
-        probs = classes.float().softmax(-1)[..., :-1].to(masks.dtype)  # as `mask_semantic`
+        probs = class_probs(classes, masks.dtype)  # as `mask_semantic`
         step = max(1, _ROW_CHUNK // (masks.shape[1] * w))
         eager = (
             masks.is_cuda
