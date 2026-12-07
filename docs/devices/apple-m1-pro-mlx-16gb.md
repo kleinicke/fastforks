@@ -11,7 +11,7 @@
 | software | macOS 27, mlx 0.32.4, torch 2.14 |
 | torch (rows) | 2.14.1 |
 | measured | 2026-11-19 to 2026-12-08 |
-| rows | 1909 in `docs/data/speed/apple-m1-pro-mlx-16gb.jsonl` |
+| rows | 1911 in `docs/data/speed/apple-m1-pro-mlx-16gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -600,12 +600,12 @@ Note: the card has no kernels mode.
 | [`rtmw-m`](../models/pose.md#rtmpose) | 87.3 | 74.4 | – | 998 |
 | [`rtmw-x`](../models/pose.md#rtmpose) | 200 | 181 | unsupported | 1623 |
 | [`rtmw-x-384`](../models/pose.md#rtmpose) | 371 | 319 | – | 1166 |
-| [`vitpose-base`](../models/pose.md#vitpose) | 170 | 153 | – | 885 |
-| [`vitpose-base-simple`](../models/pose.md#vitpose) | 163 | 149 | unsupported | 904 |
-| [`vitpose-plus-base`](../models/pose.md#vitpose) | 170 | 153 | – | 988 |
-| [`vitpose-plus-huge`](../models/pose.md#vitpose) | 1011 | 890 | unsupported | 3236 |
-| [`vitpose-plus-large`](../models/pose.md#vitpose) | 503 | 452 | unsupported | 1897 |
-| [`vitpose-plus-small`](../models/pose.md#vitpose) | 76.9 | 65.8 | unsupported | 587 |
+| [`vitpose-base`](../models/pose.md#vitpose) | 167 | 151 | unsupported | 648 |
+| [`vitpose-base-simple`](../models/pose.md#vitpose) | 166 | 151 | unsupported | 657 |
+| [`vitpose-plus-base`](../models/pose.md#vitpose) | 168 | 151 | unsupported | 648 |
+| [`vitpose-plus-huge`](../models/pose.md#vitpose) | 1027 | 899 | unsupported | 1741 |
+| [`vitpose-plus-large`](../models/pose.md#vitpose) | 510 | 455 | unsupported | 1086 |
+| [`vitpose-plus-small`](../models/pose.md#vitpose) | 73.4 | 64.9 | unsupported | 489 |
 | [`yunet-n`](../models/pose.md#yunet) | 16.9 | 13.2 | unsupported | 577 |
 | [`yunet-s`](../models/pose.md#yunet) | 16.6 | 11.8 | – | 544 |
 

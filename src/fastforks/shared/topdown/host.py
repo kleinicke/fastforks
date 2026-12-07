@@ -101,24 +101,31 @@ def blurred_around(hm: np.ndarray, x: np.ndarray, y: np.ndarray, sigma: float, r
 
     Scipy `gaussian_filter(sigma, radius=radius)` over the last two axes, `reflect` border, then edge-padded by one
     pixel (a neighbour outside the map is the border pixel). Only these nine values are computed: DARK reads no others.
+    The nine share their taps, so one `2 radius + 3` square per map is read and blurred (separably) at the three
+    offsets -1, 0, 1 per axis; each value is the same float32 sum in the same order.
     """
     h, w = hm.shape[-2:]
     t = np.arange(-radius, radius + 1, dtype=np.float32)
     k = np.exp(-0.5 * (t / np.float32(sigma)) ** 2)
     k = (k / k.sum()).astype(np.float32)
-    step, tap = np.array([-1, 0, 1]), np.arange(-radius, radius + 1)
-    xs = _reflect(np.clip(x[..., None] + step, 0, w - 1)[..., None] + tap, w)  # [P, K, 3, taps]
-    ys = _reflect(np.clip(y[..., None] + step, 0, h - 1)[..., None] + tap, h)
-    maps = np.arange(x.size).reshape(*x.shape, 1, 1, 1, 1) * (h * w)
-    idx = maps + ys[:, :, :, :, None, None] * w + xs[:, :, None, None, :, :]  # [P, K, dy, ty, dx, tx]
-    patch = np.take(hm, idx)
-    rows = patch[..., 0] * k[0]
+    near = np.arange(-radius - 1, radius + 2)
+    # (the outermost entries of a map smaller than `radius` are read by no selected value: clipped into it)
+    xs = _reflect(x[..., None] + near, w).clip(0, w - 1)  # [P, K, 2 radius + 3]
+    ys = _reflect(y[..., None] + near, h).clip(0, h - 1)
+    maps = np.arange(x.size).reshape(*x.shape, 1, 1) * (h * w)
+    patch = np.take(hm, maps + ys[..., :, None] * w + xs[..., None, :])  # [P, K, ty, tx]
+    rows = np.stack([patch[..., o] * k[0] for o in range(3)], -1)  # [P, K, ty, ox]
     for i in range(1, k.size):
-        rows += patch[..., i] * k[i]
-    out = rows[:, :, :, 0] * k[0]  # [P, K, dy, dx]
+        for o in range(3):
+            rows[..., o] += patch[..., o + i] * k[i]
+    out = rows[:, :, :3] * k[0]  # [P, K, oy, ox]
     for j in range(1, k.size):
-        out += rows[:, :, :, j] * k[j]
-    return out
+        out += rows[:, :, j : j + 3] * k[j]
+    step = np.array([-1, 0, 1])  # a neighbour outside the map: the border pixel's offset
+    ox = np.clip(x[..., None] + step, 0, w - 1) - x[..., None] + 1
+    oy = np.clip(y[..., None] + step, 0, h - 1) - y[..., None] + 1
+    p, q = np.indices(x.shape)
+    return out[p[..., None, None], q[..., None, None], oy[..., :, None], ox[..., None, :]]
 
 
 def dark(hm: np.ndarray, sigma: float, radius: int, clip: tuple[float, float]) -> tuple[np.ndarray, np.ndarray]:

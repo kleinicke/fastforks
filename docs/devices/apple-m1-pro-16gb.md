@@ -659,7 +659,7 @@ Note: no Metal kernels for this family (card mps_kernels).
 | [`vitpose-plus-base`](../models/pose.md#vitpose) | 358 | 229 | 212 | – | 174 | 2.1x | 1.2x | 2557 | 1939 | 2006 |
 | [`vitpose-plus-huge`](../models/pose.md#vitpose) | 1543 | 1247 | 1158 | – | 1182 | 1.3x | 1.0x | 6040 | 4956 | 4957 |
 | [`vitpose-plus-large`](../models/pose.md#vitpose) | 842 | 646 | 603 | – | 526 | 1.6x | 1.1x | 5237 | 2663 | 2741 |
-| [`vitpose-plus-small`](../models/pose.md#vitpose) | 213 | 101 | 92.3 | – | 56.7 | 3.7x | 1.6x | 1865 | 1545 | 1592 |
+| [`vitpose-plus-small`](../models/pose.md#vitpose) | 213 | 86.3 | 79.8 | – | 58.3 | 3.6x | 1.4x | 1865 | 1574 | 1596 |
 | [`yunet-n`](../models/pose.md#yunet) | 34.1 | 24.9 | 21.6 | – | unsupported | – | – | 1453 | 1377 | – |
 | [`yunet-s`](../models/pose.md#yunet) | 30.5 | 21.1 | 19.4 | – | unsupported | – | – | 1456 | 1380 | – |
 
