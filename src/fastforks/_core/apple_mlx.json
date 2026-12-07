@@ -1380,12 +1380,12 @@
   },
   "convnext_base.fb_in1k@1": {
    "auto": [
-    "kernels",
+    "portable",
     "float16"
    ],
    "dtypes": {
-    "float16": "kernels",
-    "float32": "kernels"
+    "float16": "portable",
+    "float32": "portable"
    },
    "mlx_default": [
     "portable",
@@ -1393,8 +1393,9 @@
    ],
    "mlx": {
     "float16": "portable",
-    "float32": "kernels"
+    "float32": "portable"
    },
+   "mps_dtype": "float16",
    "passed": {
     "kernels": [
      "float16",
@@ -3518,9 +3519,10 @@
   "dinov3-vits16@1": {
    "auto": [
     "portable",
-    "float32"
+    "float16"
    ],
    "dtypes": {
+    "float16": "portable",
     "float32": "portable"
    },
    "mlx_default": [
@@ -3827,6 +3829,14 @@
    }
   },
   "dwpose-s@1": {
+   "auto": [
+    "portable",
+    "float16"
+   ],
+   "dtypes": {
+    "float16": "portable",
+    "float32": "portable"
+   },
    "mlx_default": [
     "portable",
     "float16"
@@ -3836,7 +3846,6 @@
     "float32": "portable"
    },
    "mps_auto": [
-    "",
     "float32"
    ],
    "mps_dtype": "float16",
@@ -3876,20 +3885,16 @@
    }
   },
   "efficientformer_l1.snap_dist_in1k@1": {
-   "auto": [
-    "kernels",
-    "float16"
-   ],
    "dtypes": {
-    "float16": "kernels"
+    "float16": "portable"
    },
    "mlx_default": [
-    "kernels",
+    "portable",
     "float16"
    ],
    "mlx": {
-    "float16": "kernels",
-    "float32": "kernels"
+    "float16": "portable",
+    "float32": "portable"
    },
    "passed": {
     "kernels": [
@@ -3904,15 +3909,15 @@
   },
   "efficientformer_l3.snap_dist_in1k@1": {
    "dtypes": {
-    "float16": "kernels"
+    "float16": "portable"
    },
    "mlx_default": [
-    "kernels",
+    "portable",
     "float16"
    ],
    "mlx": {
-    "float16": "kernels",
-    "float32": "kernels"
+    "float16": "portable",
+    "float32": "portable"
    },
    "passed": {
     "kernels": [
@@ -4058,12 +4063,12 @@
   },
   "efficientnet_b0.tv_in1k@1": {
    "auto": [
-    "kernels",
+    "portable",
     "float16"
    ],
    "dtypes": {
-    "float16": "kernels",
-    "float32": "portable"
+    "float16": "portable",
+    "float32": "kernels"
    },
    "mlx_default": [
     "portable",
@@ -4071,7 +4076,7 @@
    ],
    "mlx": {
     "float16": "portable",
-    "float32": "portable"
+    "float32": "kernels"
    },
    "passed": {
     "kernels": [
@@ -4746,19 +4751,19 @@
   },
   "fastvit_t12.apple_dist_in1k@1": {
    "auto": [
-    "kernels",
+    "portable",
     "float16"
    ],
    "dtypes": {
-    "float16": "kernels",
-    "float32": "kernels"
+    "float16": "portable",
+    "float32": "portable"
    },
    "mlx_default": [
-    "kernels",
+    "portable",
     "float16"
    ],
    "mlx": {
-    "float16": "kernels",
+    "float16": "portable",
     "float32": "portable"
    },
    "passed": {
@@ -4779,15 +4784,15 @@
    ],
    "dtypes": {
     "float16": "kernels",
-    "float32": "portable"
+    "float32": "kernels"
    },
    "mlx_default": [
-    "portable",
+    "kernels",
     "float16"
    ],
    "mlx": {
-    "float16": "portable",
-    "float32": "portable"
+    "float16": "kernels",
+    "float32": "kernels"
    },
    "mps_dtype": "float16",
    "passed": {
@@ -5914,15 +5919,15 @@
    ],
    "dtypes": {
     "float16": "kernels",
-    "float32": "portable"
+    "float32": "kernels"
    },
    "mlx_default": [
-    "portable",
+    "kernels",
     "float16"
    ],
    "mlx": {
-    "float16": "portable",
-    "float32": "portable"
+    "float16": "kernels",
+    "float32": "kernels"
    },
    "mps_dtype": "float16",
    "passed": {
@@ -5996,11 +6001,11 @@
   },
   "hgnetv2_b5.ssld_stage2_ft_in1k@1": {
    "auto": [
-    "kernels",
+    "portable",
     "float16"
    ],
    "dtypes": {
-    "float16": "kernels",
+    "float16": "portable",
     "float32": "portable"
    },
    "mlx_default": [
@@ -6587,9 +6592,10 @@
   "inspyrenet-fast@1": {
    "auto": [
     "portable",
-    "float32"
+    "float16"
    ],
    "dtypes": {
+    "float16": "portable",
     "float32": "portable"
    },
    "mlx_default": [
@@ -7828,17 +7834,16 @@
    ],
    "dtypes": {
     "float16": "kernels",
-    "float32": "portable"
+    "float32": "kernels"
    },
    "mlx_default": [
-    "portable",
+    "kernels",
     "float16"
    ],
    "mlx": {
-    "float16": "portable",
-    "float32": "portable"
+    "float16": "kernels",
+    "float32": "kernels"
    },
-   "mps_dtype": "float16",
    "passed": {
     "kernels": [
      "float16",
@@ -8365,7 +8370,8 @@
     "float16"
    ],
    "dtypes": {
-    "float16": "portable"
+    "float16": "portable",
+    "float32": "portable"
    },
    "mlx_default": [
     "portable",
@@ -8375,7 +8381,6 @@
     "float16": "portable",
     "float32": "portable"
    },
-   "mps_dtype": "float16",
    "passed": {
     "portable": [
      "float16",
@@ -9420,6 +9425,13 @@
    }
   },
   "realesrgan-x2plus@1": {
+   "auto": [
+    "kernels",
+    "float16"
+   ],
+   "dtypes": {
+    "float16": "kernels"
+   },
    "mlx_default": [
     "kernels",
     "float16"
@@ -11229,9 +11241,10 @@
   "rtmpose-s-face6@1": {
    "auto": [
     "portable",
-    "float32"
+    "float16"
    ],
    "dtypes": {
+    "float16": "portable",
     "float32": "portable"
    },
    "mlx_default": [
@@ -13532,11 +13545,11 @@
   },
   "teed@1": {
    "auto": [
-    "kernels",
+    "portable",
     "float16"
    ],
    "dtypes": {
-    "float16": "kernels",
+    "float16": "portable",
     "float32": "portable"
    },
    "mlx_default": [
@@ -13569,11 +13582,11 @@
     "float32": "kernels"
    },
    "mlx_default": [
-    "portable",
+    "kernels",
     "float16"
    ],
    "mlx": {
-    "float16": "portable",
+    "float16": "kernels",
     "float32": "kernels"
    },
    "passed": {
@@ -13674,11 +13687,12 @@
   },
   "tiny_vit_5m_224.dist_in22k_ft_in1k@1": {
    "auto": [
-    "kernels",
+    "portable",
     "float16"
    ],
    "dtypes": {
-    "float16": "kernels"
+    "float16": "portable",
+    "float32": "portable"
    },
    "mlx_default": [
     "portable",
@@ -13960,6 +13974,13 @@
    }
   },
   "vgg16.tv_in1k@1": {
+   "auto": [
+    "portable",
+    "float16"
+   ],
+   "dtypes": {
+    "float16": "portable"
+   },
    "mlx_default": [
     "portable",
     "float16"
@@ -14636,10 +14657,10 @@
   "yolox-m@1": {
    "auto": [
     "kernels",
-    "float32"
+    "float16"
    ],
    "dtypes": {
-    "float16": "portable",
+    "float16": "kernels",
     "float32": "kernels"
    },
    "mlx_default": [
@@ -14650,7 +14671,6 @@
     "float16": "kernels",
     "float32": "kernels"
    },
-   "mps_dtype": "float16",
    "passed": {
     "kernels": [
      "float16",
