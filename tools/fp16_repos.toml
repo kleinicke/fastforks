@@ -40,3 +40,16 @@ licence = "Apache-2.0"
 source = "5a53154fb87af91ad1ca3081599f21423a5681c46b613e15f2ff556837b02634"
 keep = ["model.backbone.", "model.encoder.downsample_convs.", "model.encoder.fpn_blocks.", "model.encoder.lateral_convs.", "model.encoder.pan_blocks.", "model.encoder_input_proj."]
 file = { "dfine-m-coco-fp16.safetensors" = "baf4b3ead25f45933e3c17a1a9c1902d4a923e97e5e6520b18112d017decdbfb" }
+
+[tipsv2-l14-fp16]
+revision = "3b27255be6b73fc91141ed52f6a5a77c81350be6"
+licence = "Apache-2.0"
+source = "c75707eabca655e641a6c47a59dd26b347290ceadb993b34af184e7f654c5809"
+file = { "tipsv2-l14-fp16.safetensors" = "3f3725f3226ded324e93419bd8333d72f121046390657b89834efb48e55553b6" }
+
+[vitpose-plus-large-fp16]
+revision = "3eefc9a08d91518db8416796c7abd20653c9c2f2"
+licence = "Apache-2.0"
+source = "8b249f74fca7c90b94adb1ebcdbb32cb424fb4fb3c8c40f54a050ccce972643f"
+keep = ["head."]
+file = { "vitpose-plus-large-fp16.safetensors" = "102a181bde7dc22b4306d4d3f4ed74469bc9f1151542b6294005fbf851b1b0a5" }

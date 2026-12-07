@@ -96,6 +96,11 @@ def licence_text(hf: str | None, rev: str | None, source: str, spdx: str, card_e
     raise SystemExit(f"no licence file with a copyright notice found for {source}")
 
 
+def slug(ref: str) -> str:
+    """HF repo stem: the card parser accepts lowercase letters, digits and hyphens only."""
+    return re.sub(r"[^a-z0-9]+", "-", ref.lower()).strip("-")
+
+
 def info(ref: str) -> dict:
     d, card, v, spec = find(ref)
     model = d.name
@@ -107,14 +112,14 @@ def info(ref: str) -> dict:
     spdx = card.variant_licence(v).weights_licence
     return dict(ref=ref, gref=v.ref, dir=d, card=card, v=v, spec=spec, audit=a, ak=ak, ver=ver, hf=m.group(1) if m else None,
                 rev=m.group(2) if m else None, src=m.group(3) if m else spec.url, spdx=spdx,
-                code_ev=ct.get("licence", {}).get("evidence", ""), repo=f"{ref}-fp16", out=f"{ref}-fp16.safetensors")
+                code_ev=ct.get("licence", {}).get("evidence", ""), repo=slug(ref) + "-fp16", out=slug(ref) + "-fp16.safetensors", local=f"{ref}-fp16.safetensors")
 
 
 def stage(i: dict, out_dir: Path, stage_dir: Path) -> Path:
     a, ak, ver, spdx = i["audit"], i["ak"], i["ver"], i["spdx"]
     assert ak["identical"] and all(r["pass"] for r in ver), i["ref"]
     assert spdx in SPDX, spdx
-    weights = out_dir / i["out"]
+    weights = out_dir / i["local"]
     assert sha256(weights) == ak["out_sha256"], i["ref"]
     final = stage_dir / i["repo"]
     shutil.rmtree(final, ignore_errors=True)
@@ -260,7 +265,7 @@ def upload(i: dict, out_dir: Path, stage_dir: Path) -> None:
     print(i["ref"], repo, rev, "re-download sha256", "OK" if ok else "MISMATCH", flush=True)
     if ok:
         shutil.rmtree(d, ignore_errors=True)
-        (out_dir / i["out"]).unlink(missing_ok=True)
+        (out_dir / i["local"]).unlink(missing_ok=True)
 
 
 def wire(i: dict) -> None:
