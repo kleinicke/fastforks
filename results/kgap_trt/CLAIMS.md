@@ -228,3 +228,5 @@ CLAIM opus-kgap2 maskformer SwinBackbone copy-free channels-last stage outputs 2
 DONE opus-kgap2 maskformer SwinBackbone copy-free channels-last stage outputs 2026-12-07 (LOG 229)
 CLAIM opus-kgap2 oneformer/mask2former card-path mask post-processing (channels-last resizes / chunking, plain PyTorch) 2026-12-07
 DONE opus-kgap2 oneformer/mask2former card-path mask post-processing variants: rejected, LOG 230 2026-12-07
+CLAIM opus-kgap2 maskformer masked cross-attention split-KV (key chunks batched, LSE merge) 2026-12-07
+DONE opus-kgap2 maskformer masked cross-attention split-KV: rejected, LOG 231 2026-12-07

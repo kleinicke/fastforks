@@ -1,0 +1,8 @@
+chunk 0 out err (rows with keys) 0.0 nan False
+chunk 1 out err (rows with keys) 0.0 nan False
+views vs contiguous out 0.0 lse nan
+ref NaN? False
+lse chunk0 rows0-4 [1.504822015762329, -0.168965145945549, 1.2145363092422485, 6.364680290222168, 6.334391117095947]
+lse chunk1 rows0-4 [0.0, 0.0, 0.0, 6.272583484649658, 6.482239723205566]
+lse pad [6.376608848571777, 6.565633296966553, inf, inf, inf, inf, inf, inf]
+rows with err > 1e-2: [0, 1, 2] count 3
