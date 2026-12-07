@@ -331,17 +331,22 @@ def _motion(self: Any, flow: torch.Tensor, tile: torch.Tensor) -> torch.Tensor: 
 def _mask(self: ReCoVEr, net: torch.Tensor) -> torch.Tensor:
     """The 1 x 1 mask projection (0.25 folded): per image a `dpt_fused` GEMM writing NCHW, then the fp32 bias add.
 
-    That is the NCHW float32 layout `flow_upsample.convex` reads, without the cuBLAS workspace or layout copies.
+    That is the NCHW float32 layout `flow_upsample.convex` reads, without the cuBLAS workspace or layout copies. The
+    pixels are the GEMM's N, which `dpt_fused` needs as a multiple of 8: an odd grid (375 x 1242 -> 47 x 156) gets
+    zero pixel rows up to it, whose columns are dropped.
     """
     head = self.upsample_weight
     h = head[1](head[0](net))
     b, c, hh, ww = h.shape
-    hv = h.permute(0, 2, 3, 1).reshape(b, hh * ww, c)
+    n = hh * ww
+    hv = h.permute(0, 2, 3, 1).reshape(b, n, c)
+    if n % 8:
+        hv = F.pad(hv, (0, 0, 0, 8 - n % 8))
     w = cast("torch.Tensor", self.mask_weight)
-    y = hv.new_empty((b, w.shape[0], hh * ww))
+    y = hv.new_empty((b, w.shape[0], hv.shape[1]))
     for i in range(b):
         _FUSED[0].gemm(w, hv[i], out=y[i])
-    return torch.add(y, cast("torch.Tensor", self.mask_bias)).view(b, -1, hh, ww)
+    return torch.add(y[..., :n], cast("torch.Tensor", self.mask_bias)).view(b, -1, hh, ww)
 
 
 _GRAPH_PIXELS = 1_100_000  # fixed: pairs x padded H x W; the pass's few hundred launches bound smaller calls

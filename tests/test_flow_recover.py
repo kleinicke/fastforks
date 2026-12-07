@@ -1,9 +1,12 @@
 """ReCoVEr kernels: the motion pack keeps the border tile and flow strides; the fused ConvNeXt dwconv + LayerNorm."""
 
+import types
+
 import pytest
 import torch
 
-from fastforks.kernels import recover_motion
+from fastforks.flow.models.recover import model as recover
+from fastforks.kernels import dpt_fused, recover_motion
 
 
 @pytest.mark.gpu
@@ -43,3 +46,21 @@ def test_dwconv7_layer_norm_matches_conv_and_norm(channels: int, height: int, wi
         taps = weight[:, 0].float().permute(1, 2, 0).reshape(49, channels).contiguous()
         actual = recover_motion.dwconv7_layer_norm(x, taps, bias, norm, tile)
     torch.testing.assert_close(actual, expected, rtol=0, atol=8e-3)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize(("height", "width"), [(8, 16), (47, 156)])
+def test_mask_projection_any_grid(height: int, width: int) -> None:
+    """The mask GEMM matches the conv head on an aligned grid and an odd one (375 x 1242 -> 47 x 156: N % 8 == 4)."""
+    g = torch.Generator(device="cuda").manual_seed(0)
+    head = torch.nn.Sequential(torch.nn.Conv2d(32, 64, 3, padding=1), torch.nn.ReLU(), torch.nn.Conv2d(64, 72, 1))
+    head = head.cuda().half().to(memory_format=torch.channels_last)  # the model's layout (`ReCoVEr.layout`)
+    recover._FUSED[:] = [dpt_fused.load(torch.device("cuda"))]
+    w, b = head[2].weight.detach()[:, :, 0, 0], head[2].bias.detach()
+    net = types.SimpleNamespace(upsample_weight=head, mask_weight=(0.25 * w).contiguous())
+    net.mask_bias = (0.25 * b.float())[:, None]
+    x = torch.randn(2, 32, height, width, device="cuda", generator=g).half().to(memory_format=torch.channels_last)
+    with torch.inference_mode():
+        actual = recover._mask(net, x)
+        expected = 0.25 * head(x).float()
+    torch.testing.assert_close(actual, expected, rtol=1e-2, atol=1e-2)
