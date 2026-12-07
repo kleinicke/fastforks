@@ -22,7 +22,7 @@ import torch
 import torch.nn.functional as F
 
 from fastforks._core.half import fp16_accumulate
-from fastforks.kernels import cudnn_hacc, swin_attn, vit_gemm, window_norm
+from fastforks.kernels import attn128, cudnn_hacc, swin_attn, vit_gemm, window_norm
 from fastforks.matting._runner import Forward, Runner, scale
 from fastforks.shared import mlx_wrap, swin_v1
 from fastforks.shared.cnn_kernels import CL, prepare_generic, up_deconv
@@ -45,6 +45,29 @@ def _cpu_net(ctx: Context) -> BEN_Base:
 # cuDNN-first order (1080p, RTX 5060 Ti, Windows: windows 9.3 -> 7.6 ms; the decoder on memory-efficient 8.9 -> 22 ms)
 _SWIN_SDPA = "efficient,cudnn,math"
 _TINY = 1e-8  # fixed: our floor of the normalisation divisors (constant image / map: not 0 / 0)
+
+
+def _attn128(mha: torch.nn.MultiheadAttention) -> None:
+    """Run a single-head d = 128 `MultiheadAttention` (eval, sequence first) on attn128.
+
+    The projections are PyTorch's (`_in_projection_packed`, the output linear); the kernel reads k and v as views of
+    the packed kv projection (PyTorch copies them). Weights requested or other inputs: the module's own forward.
+    """
+    e, w, b, out = mha.embed_dim, mha.in_proj_weight, mha.in_proj_bias, mha.out_proj
+    forward = mha.forward
+
+    def attention(query: torch.Tensor, key: torch.Tensor, value: torch.Tensor, *, need_weights: bool = True):  # noqa: ANN202
+        if need_weights or query.dim() != 3 or query.dtype != torch.float16 or not query.is_cuda:  # noqa: PLR2004
+            return forward(query, key, value, need_weights=need_weights)
+        if key is value:
+            q, kv = F.linear(query, w[:e], b[:e]), F.linear(key, w[e:], b[e:])
+            k, v = kv[..., :e], kv[..., e:]
+        else:
+            q, k, v = map(F.linear, (query, key, value), w.chunk(3), b.chunk(3))
+        o = attn128.attention(q.transpose(0, 1), k.transpose(0, 1), v.transpose(0, 1))  # [B, L, 128] views
+        return F.linear(o.transpose(0, 1), out.weight, out.bias), None
+
+    mha.forward = attention
 
 
 class _Matting(Runner):
@@ -96,6 +119,10 @@ class Kernels(_Matting):
         window_norm.load(ctx.device)
         attn = swin_attn if "swin_attn" in ctx.card.kernel_libs_on(ctx.device) else None
         swin_v1.fast(net.backbone, sdpa_auto=_SWIN_SDPA, gemm=vit_gemm.load(ctx.device), norm=window_norm, attn=attn)
+        if "attn128" in ctx.card.kernel_libs_on(ctx.device):  # the decoder's single-head d = 128 cross-attention
+            for m in net.modules():
+                if isinstance(m, torch.nn.MultiheadAttention) and m.embed_dim == attn128.HEAD_DIM and m.num_heads == 1:
+                    _attn128(m)
         self.dtype = torch.float16
         self.net = net
         self.graphs = SmallShapeGraphs(

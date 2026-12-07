@@ -180,3 +180,5 @@ CLAIM opus-kgap2 waft-stereo IN + SiLU fused into the halo_conv prologue (LOG 20
 DONE opus-kgap2 waft-stereo IN + SiLU in the halo_conv prologue (bits of group_silu + conv3): -s -3.9 %, -b -2.1 %, bit-equal to LOG 203 (LOG 204) 2026-12-07
 CLAIM opus-kgap2 swin_v1 window attention (ben2, birefnet, rmbg-2.0, inspyrenet): fused bias + shift-mask kernel as a new gated library swin_attn (LOG 205) 2026-12-07
 DONE opus-kgap2 swin_v1 window attention on the gated swin_attn library: ben2 -9.4 %, birefnet/rmbg-2.0 -12.9 %, inspyrenet -12.3 %, goldens in bound (LOG 205) 2026-12-07
+CLAIM opus-kgap2 ben2 decoder single-head d=128 cross-attention: fp16-accumulate PV flash kernel as a new gated library (LOG 206) 2026-12-07
+DONE opus-kgap2 ben2 decoder d=128 cross-attention on the gated attn128 library (fp32 scores, fp16-accumulate PV): ben2 -5.0 % (58.689 ms, TRT 58.2), golden in bound (LOG 206) 2026-12-07

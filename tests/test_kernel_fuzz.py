@@ -939,6 +939,28 @@ def test_swin_attn(dev, seed, record_property):
         _cmp(record_property, "swin_attn", got.flatten(0, 1), ref.transpose(1, 2), 1e-2, mag=mag, shape=[b, gh, gw, h])
 
 
+@pytest.mark.parametrize("seed", SEEDS)
+def test_attn128(dev, seed, record_property):
+    """attn128 (gated off) against SDPA on MultiheadAttention's layout: q [Lq, B, 128], k / v views of a packed
+    [Lk, B, 256] projection, lengths off the 64-row tiles (1 key, partial last tiles)."""
+    from fastforks._core.errors import KernelUnavailableError  # noqa: PLC0415
+    from fastforks.kernels import attn128  # noqa: PLC0415 - unpublished library
+
+    try:
+        attn128.load(dev)
+    except KernelUnavailableError:
+        pytest.skip("attn128 binary not built")
+    rng, g = _rng(seed, "attn128"), _gen(seed)
+    mag = (1.0, 0.05, 3.0)[seed % 3]  # q k^T / sqrt(128) logits up to ~mag^2 * 4
+    for lq, lk in ((rng.randint(1, 200), 1), (rng.randint(1, 300), rng.randint(2, 400)), (64, 128)):
+        b = rng.choice((1, 2))
+        q = _randn(g, lq, b, 128, mag=mag).to(dev).half()
+        kv = _randn(g, lk, b, 256, mag=mag).to(dev).half()
+        q, k, v = q.transpose(0, 1), kv[..., :128].transpose(0, 1), kv[..., 128:].transpose(0, 1)
+        ref = F.scaled_dot_product_attention(q.float(), k.float(), v.float())
+        _cmp(record_property, "attn128", attn128.attention(q, k, v), ref, 1e-2, mag=mag, shape=[b, lq, lk])
+
+
 # --- stereo_ops, seg_up, cnn_kernels (igev) -------------------------------------------------------------------------
 
 
