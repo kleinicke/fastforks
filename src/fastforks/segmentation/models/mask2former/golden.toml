@@ -15,10 +15,10 @@ upstream = "https://github.com/huggingface/transformers@c4c4605f961877852b89b974
 settings = "CPU float32, transformers 5.19.0, torch 2.14.1+cu130"
 
 [validated."mask2former-swinl-ade20k@1"]
-kernels = ["fvm_seg@739693dff3b4:sm_120", "seg_up@3e44e71200cd:sm_120"]
-symbols = {"fvm_seg" = {"gather_add_ln_h" = "1aa6c1582ee6416b", "ln_gather_h" = "4df7b38c37d0bd68", "msda_self_h" = "487c07434f533d17"}, "seg_up" = {"up_add8_h" = "78a37cbea5cf9075", "up_add_h" = "ebb1773324f88508", "up_argmax_f" = "87c09c019ab9e0dc", "up_argmax_h" = "87c09c019ab9e0dc", "up_argmax_pf" = "87c09c019ab9e0dc", "up_argmax_ph" = "87c09c019ab9e0dc", "up_argmax_rf" = "87c09c019ab9e0dc", "up_argmax_rh" = "87c09c019ab9e0dc", "up_f" = "87c09c019ab9e0dc", "up_h" = "87c09c019ab9e0dc"}}
+kernels = ["fvm_seg@739693dff3b4:sm_120", "group_silu@235de3003a5f:sm_120", "seg_up@3e44e71200cd:sm_120", "vit_gemm@e24d9aff88e4:sm_120"]
+symbols = {"fvm_seg" = {"gather_add_ln_h" = "1aa6c1582ee6416b", "ln_gather_h" = "4df7b38c37d0bd68", "msda_self_h" = "487c07434f533d17"}, "group_silu" = {"group_moments" = "4486b5af81ed266e", "normalize_silu" = "4237a4a818e67496", "normalize_silu8" = "0f3eb6df4d192c19", "rows_finish" = "63c4441c2b6a7bdb", "rows_moments" = "3279603417cbcb8f", "tile_moments" = "ea425000ecd6e3f7"}, "seg_up" = {"up_add8_h" = "78a37cbea5cf9075", "up_add_h" = "ebb1773324f88508", "up_argmax_f" = "87c09c019ab9e0dc", "up_argmax_h" = "87c09c019ab9e0dc", "up_argmax_pf" = "87c09c019ab9e0dc", "up_argmax_ph" = "87c09c019ab9e0dc", "up_argmax_rf" = "87c09c019ab9e0dc", "up_argmax_rh" = "87c09c019ab9e0dc", "up_f" = "87c09c019ab9e0dc", "up_h" = "87c09c019ab9e0dc"}, "vit_gemm" = {"vit_gemm" = "2c99d9a5764f5ee1"}}
 gpu = "NVIDIA GeForce RTX 5060 Ti"
 torch = "2.14.1+cu130"
-date = "2026-11-04"
+date = "2026-12-07"
 mean_px = 2e-05
-p99_px = 0.00024
+p99_px = 0.00037
