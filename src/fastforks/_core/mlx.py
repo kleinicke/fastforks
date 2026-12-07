@@ -11,7 +11,7 @@ What lives here:
 - `graph_switch()`: `FASTFORKS_MLX_GRAPH=1` (diagnostics only) builds every hand-written MLX network as the
   exported-graph translation of its PyTorch network instead, as before its hand port (`tools/mlx_core_ab.py`).
 - `setup()`: caps MLX's buffer cache (unbounded by default: 10.7 GB and swap on a 16 GB Mac).
-- `warm_device()`: starts the Metal device on a background thread during the first load of a process.
+- `warm_device()`: starts the Metal device on background threads during the first load of a process.
 - `convert_cached()` / `converted()`: the arrays of a variant in the port's layout and run dtype, converted once and
   cached as safetensors with their provenance (`fastforks._core.mlx_cache`); a hit needs neither torch nor the
   checkpoint.
@@ -471,27 +471,39 @@ _warm_calls = itertools.count()
 
 
 def warm_device() -> None:
-    """Start the Metal device on a background thread, once per process (every MLX load calls it).
+    """Start the Metal device on two background threads, once per process (every MLX load calls it).
 
-    A process's first GPU evaluation takes about 38 ms (M1 Pro) while MLX sets up the device and its kernel library;
-    on a thread, that overlaps the rest of the load. The thread evaluates one addition on a stream of its own, with the
-    GIL released, and never changes the caller's streams. It is not a daemon (interpreter exit waits for it, tens of
-    milliseconds at most) and a `fork` waits for it too. If it cannot start or its evaluation raises, the first call
-    does the work as before. It must not call `mx.clear_streams()`: in MLX 0.32.4 that also breaks the shared streams
-    of other threads ("There is no Stream(gpu, 2) in current thread").
+    A process's first GPU evaluation takes about 38 ms (M1 Pro) while MLX sets up the device and its kernel library,
+    and its first kernel built from source (a custom or `mx.compile` one) 20 to 40 ms more, also out of Metal's cache.
+    One thread evaluates an addition and one builds a tiny custom kernel, side by side with the rest of the load: one
+    after the other they would still run when a small model's first call starts. Each has a stream of its own, releases
+    the GIL and never changes the caller's streams. They are not daemons (interpreter exit waits for them, tens of
+    milliseconds at most) and a `fork` waits for them too. If one cannot start or its evaluation raises, the first call
+    does the work. They must not call `mx.clear_streams()`: in MLX 0.32.4 that also breaks the shared streams of other
+    threads ("There is no Stream(gpu, 2) in current thread").
     """
     if next(_warm_calls) or not hasattr(mx, "new_thread_unsafe_stream"):  # older MLX: global streams, left alone
         return
     with contextlib.suppress(Exception):  # e.g. a load during interpreter shutdown: no new threads
-        _shared_streams()  # made here, so that the two threads do not create streams at the same time
-        thread = threading.Thread(target=_first_evaluation, name="fastforks-mlx-warmup", daemon=False)
-        thread.start()
-        os.register_at_fork(before=thread.join)
+        _shared_streams()
+        work = (_first_evaluation, _first_build)
+        streams = [mx.new_thread_unsafe_stream(mx.gpu) for _ in work]  # made here, not by two threads at once
+        for target, stream in zip(work, streams, strict=True):
+            thread = threading.Thread(target=target, args=(stream,), name="fastforks-mlx-warmup", daemon=False)
+            thread.start()
+            os.register_at_fork(before=thread.join)
 
 
-def _first_evaluation() -> None:
+def _first_evaluation(stream: mx.Stream) -> None:
     with contextlib.suppress(Exception):  # the first call meets the same error and reports it
-        mx.eval(mx.add(mx.array([1.0]), 1.0, stream=mx.gpu))
+        mx.eval(mx.add(mx.array([1.0]), 1.0, stream=stream))
+
+
+def _first_build(stream: mx.Stream) -> None:
+    with contextlib.suppress(Exception):
+        kernel = metal_kernel(name="fastforks_warmup", input_names=["x"], output_names=["y"], source="y[0] = x[0];")
+        one = {"grid": (1, 1, 1), "threadgroup": (1, 1, 1), "output_shapes": [(1,)], "output_dtypes": [mx.float32]}
+        mx.eval(kernel(inputs=[mx.array([1.0])], stream=stream, **one))
 
 
 def source_tag(name: str, *files: Path) -> str:

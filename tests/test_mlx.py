@@ -399,20 +399,23 @@ def test_a_network_built_under_shared_streams_runs_in_any_thread():
         assert double(mx.ones(3)).tolist() == [0.0, 1.0, 2.0]
 
 
-def test_the_device_is_warmed_once_per_process_on_a_thread_exit_waits_for(monkeypatch):
+def test_the_device_is_warmed_once_per_process_on_threads_exit_waits_for(monkeypatch):
     pytest.importorskip("mlx.core")
     from fastforks._core import mlx as runtime  # noqa: PLC0415 - needs mlx
 
     ran = []
     monkeypatch.setattr(runtime, "_warm_calls", itertools.count())
-    monkeypatch.setattr(runtime, "_first_evaluation", lambda: ran.append(threading.current_thread()))
+    for name in ("_first_evaluation", "_first_build"):
+        monkeypatch.setattr(runtime, name, lambda stream: ran.append((threading.current_thread(), stream)))
     runtime.warm_device()
     runtime.warm_device()
     for thread in [t for t in threading.enumerate() if t.name == "fastforks-mlx-warmup"]:
         thread.join()
-    assert len(ran) == 1
-    assert ran[0] is not threading.current_thread()
-    assert not ran[0].daemon
+    threads, streams = zip(*ran, strict=True)
+    assert len(set(threads)) == len(ran) == 2
+    assert threading.current_thread() not in threads
+    assert not any(t.daemon for t in threads)
+    assert streams[0] != streams[1]
 
 
 def test_a_failing_device_warmup_changes_nothing(monkeypatch):
@@ -428,8 +431,9 @@ def test_a_failing_device_warmup_changes_nothing(monkeypatch):
         patch.setattr(threading.Thread, "start", fail)
         runtime.warm_device()  # no thread can start
     with monkeypatch.context() as patch:
-        patch.setattr(runtime, "mx", types.SimpleNamespace(eval=fail, add=fail, array=fail, gpu=None))
-        runtime._first_evaluation()
+        patch.setattr(runtime, "mx", types.SimpleNamespace(eval=fail, add=fail, array=fail, float32=None))
+        runtime._first_evaluation(None)
+        runtime._first_build(None)
     assert (mx.arange(3) * 2).tolist() == [0, 2, 4]
 
 
