@@ -1282,7 +1282,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 
 | model | time (ms): original fp32 | original | portable | kernels | kernels speed-up: vs original | vs portable | peak memory (MiB, allocated / reserved): original | portable | kernels |
 |---|---|---|---|---|---|---|---|---|---|
-| edgetam | 48.5 | 39.0 | 11.3 | 7.01 | 5.6x | 1.6x | 351 / 470 | 142 / 158 | 142 / 156 |
+| edgetam | 48.5 | 39.0 | 11.3 | 6.82 | 5.7x | 1.7x | 351 / 470 | 142 / 158 | 191 / 264 |
 
 ### Detection, synthetic
 
@@ -1433,7 +1433,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 
 | model | time (ms): original fp32 | original | portable | kernels | kernels speed-up: vs original | vs portable | peak memory (MiB, allocated / reserved): original | portable | kernels |
 |---|---|---|---|---|---|---|---|---|---|
-| sam-3d-body-dinov3-h | 1017 | 576 | 343 | 163 | 3.5x | 2.1x | 3492 / 3712 | 2853 / 2910 | 2836 / 2874 |
+| sam-3d-body-dinov3-h | 1017 | 576 | 343 | 163 | 3.5x | 2.1x | 3492 / 3712 | 2853 / 2910 | 2194 / 2264 |
 
 ### Pose, face photo (mediapipe-assets portrait.jpg), 1080x1920
 
@@ -2017,7 +2017,7 @@ load: from the load call until the model is on the GPU; first call: the whole fi
 | pidinet | 0.28 | 0.16 | 0.17 (1024x1024) | 0.06 | 0.01 | 0.62 (1024x1024) |
 | teed | 0.13 | 0.16 | 0.16 (1024x1024) | 0.08 | 0.01 | 0.44 (1024x1024) |
 | clipseg | 3.05 | 4.93 | 4.54 | 0.02 | 0.29 | 0.24 |
-| edgetam | 0.26 | 0.32 | 0.29† | 0.03 | 0.01† | 0.01† |
+| edgetam | 0.26 | 0.32 | 11.04 (1200x1800) | 0.03 | 0.01† | 0.01 (1200x1800) |
 | efficientvit-sam-l0 | 0.35 | 1.36 | 0.81 | 0.82 | 0.74 | 0.24 |
 | efficientvit-sam-l1 | 0.31 | 0.86 | 0.90 | 0.03 | 0.67 | 0.23 |
 | efficientvit-sam-l2 | 0.39 | 0.93 | 1.00 | 0.04 | 0.67 | 0.24 |
@@ -2147,7 +2147,7 @@ load: from the load call until the model is on the GPU; first call: the whole fi
 | rtmw-m | 0.54 | 0.32 | 1.02 | 1.21 | 0.90 | 0.30 |
 | rtmw-x | 1.23 | 1.35 | 2.10 | 0.64 | 0.83 | 0.28 |
 | rtmw-x-384 | 1.05 | 0.92 | 1.36 | 0.42 | 0.97 | 0.33 |
-| sam-3d-body-dinov3-h | 11.89 (512x512) | 1.86 (512x512) | 1.40† (512x512) | 2.01 (512x512) | 1.26 (512x512) | 0.63 (512x512) |
+| sam-3d-body-dinov3-h | 11.89 (512x512) | 1.86 (512x512) | 73.49 (512x512) | 2.01 (512x512) | 1.26 (512x512) | 1.40 (512x512) |
 | sapiens2-pose-0.4b | – | 0.36 (335x500) | 1.34 (335x500) | – | 0.47 (335x500) | 0.44 (335x500) |
 | sapiens2-pose-1b | – | 1.31 (335x500) | 14.87 (335x500) | – | 0.56 (335x500) | 0.49 (335x500) |
 | vitpose-base | 0.16 | 0.73 | 0.71 | 0.33 | 0.37 | 0.35 |
@@ -2831,7 +2831,7 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | rtmw-m | 1080x1920 | 10.9 ms | 6.23 ms | 3.34 ms (network on person crops only) | 7.54 ms | 18.7 s | 23.1 s | 181 / 244 | 183 / 202 | 164 / 266 | 231 / 256 |
 | rtmw-x | 1080x1920 | 24.0 ms | 15.3 ms | 8.47 ms (network on person crops only) | 14.4 ms | 20.4 s | 27.0 s | 335 / 390 | 320 / 328 | 289 / 392 | 497 / 514 |
 | rtmw-x-384 | 1080x1920 | 51.7 ms | 35.8 ms | 19.3 ms (network on person crops only) | 49.1 ms | 31.1 s | 29.8 s | 466 / 552 | 361 / 388 | 496 / 612 | 581 / 624 |
-| sam-3d-body-dinov3-h | 512x512 | 343 ms | 329 ms (image encoder compiled; decoders eager) | 29.6 ms (image encoder on the body crop only; decoders, hand crops and MHR outside) | 163 ms | 21.5 s | 43.7 s | 2853 / 2910 | 2864 / 2896 | 2836 / 2874 | 4456 / 4486 |
+| sam-3d-body-dinov3-h | 512x512 | 343 ms | 329 ms (image encoder compiled; decoders eager) | 29.6 ms (image encoder on the body crop only; decoders, hand crops and MHR outside) | 163 ms | 21.5 s | 43.7 s | 2853 / 2910 | 2864 / 2896 | 2194 / 2264 | 4456 / 4486 |
 | sapiens2-pose-0.4b | 335x500 | 127 ms | 103 ms | 61.5 ms (network on person crops only) | 64.8 ms | 31.8 s | 58.9 s | 1093 / 1324 | 1034 / 1082 | 999 / 1100 | 2005 / 2052 |
 | sapiens2-pose-1b | 335x500 | 350 ms | 300 ms | 184 ms (network on person crops only) | 178 ms | 45.6 s | 123 s | 3228 / 3508 | 3168 / 3246 | 3090 / 3206 | 6246 / 6272 |
 | vitpose-base | 1080x1920 | 17.8 ms | 16.4 ms | 8.88 ms (network on person crops only) | 12.0 ms | 10.5 s | 35.8 s | 299 / 322 | 597 / 622 | 274 / 364 | 473 / 516 |

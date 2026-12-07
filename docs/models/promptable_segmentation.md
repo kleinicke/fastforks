@@ -118,7 +118,7 @@ Commercial use: yes.
 - `edgetam` 1024x1024, first call: portable + torch.compile 17 s (cold Inductor cache), TensorRT fp16 44 s (ONNX + engine).
 - `edgetam` original (fp32) 1024x1024: original default fp32 (set_image + one point predict, numpy RGB in)
 - `edgetam` original 1024x1024: torch.autocast(float16) around set_image + predict (the original has no precision option)
-- `edgetam` load / first call: original 0.26 s / 0.027 s, portable 0.32 s / 0.011† s, kernels 0.29† s / 0.007† s
+- `edgetam` load / first call: original 0.26 s / 0.027 s, portable 0.32 s / 0.011† s, kernels 11.04 s / 0.008 s (1200x1800)
 - † measured after the portable load or an earlier input in the same process.
 - Protocol, median of 5 after 3 warm-up, uint8 CUDA input, card defaults; peak = max over the first call and the timed calls
 

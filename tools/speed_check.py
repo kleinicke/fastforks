@@ -99,6 +99,11 @@ PHOTOS = {  # floor scene prefix -> a mediapipe-assets photo (a synthetic image 
     "hand photo": _scene_path(DATA, "mediapipe/woman_hands.jpg"),
     "face photo": _scene_path(DATA, "mediapipe/portrait.jpg"),
 }
+FILES = {  # floor scene prefix -> a fixed input file of the floor row (not a stereo pair or a hand / face photo)
+    "camera.png": _scene_path(DATA, "pose/sam3d/camera.png"),  # sam-3d-body-dinov3-h: skimage camera.png, golden box
+    "EdgeTAM repo": _scene_path(DATA, "segmentation/edgetam/truck.jpg"),  # edgetam: truck.jpg 1200x1800
+}
+SAM3D_BOX = [0.0, 62.0, 335.0, 510.0]  # the golden's person box (tools/golden/sam3dbody.py `BOX`)
 VIEWS = {"mapanything-apache": 9, "patchmatchnet": 5}  # multi-view scenes of the floor (other models: 8 views)
 SWAPPED = {"patchmatchnet"}  # floor input label is WxH
 STANDARD = {  # the task's standard input of docs/benchmarks.md (tools/gen_docs.py `_STD_SIZE`): compile / tensorrt rows
@@ -170,7 +175,7 @@ def jobs(only: Iterable[str] = (), modes: Iterable[str] = MODES) -> list[dict[st
         same = next((i for i in j["inputs"] if i["label"] == inp["label"]), None)
         if same is None:
             j["inputs"].append(inp)
-        elif scene_of(same) == "synthetic":  # one job per input; the real scene wins (one call, one row)
+        else:  # one job per input; the latest floor row's scene wins (the row `run` is compared to / replaces)
             same["scene"] = inp["scene"]
     for j in out.values():
         j["inputs"].sort(key=lambda i: _px(i["label"]))
@@ -259,6 +264,25 @@ def _photo(path: Path, h: int, w: int) -> Any:  # noqa: ANN401 - torch tensor
     return torch.from_numpy(arr.copy()).permute(2, 0, 1).cuda()
 
 
+def _file_inputs(
+    path: Path, h: int, w: int, args: tuple[Any, ...], kw: dict[str, Any]
+) -> tuple[tuple[Any, ...], dict[str, Any]]:
+    """The floor row's own file.
+
+    sam-3d-body's camera.png (grey repeated to RGB, float [0, 1], the golden box; the permuted image is not
+    contiguous, as in results/sam3d/bench.py); edgetam's truck.jpg (uint8 as taken, the bench point prompt).
+    """
+    import numpy as np  # noqa: PLC0415
+    import torch  # noqa: PLC0415
+    from PIL import Image  # noqa: PLC0415
+
+    if path.name == "camera.png":
+        grey = np.array(Image.open(path).convert("L"))
+        image = torch.from_numpy(np.repeat(grey[..., None], 3, -1)).permute(2, 0, 1).float().div(255).cuda()
+        return (image,), {"boxes": torch.tensor([SAM3D_BOX], dtype=torch.float32).cuda()}
+    return (_photo(path, h, w),), kw
+
+
 def lib_inputs(model: Any, task: str, ref: str, inp: dict[str, str]) -> tuple[tuple[Any, ...], dict[str, Any]]:  # noqa: ANN401
     """The call arguments of a floor row: the real scene image(s) it names, else the task's synthetic bench_inputs."""
     from fastforks._core.bench import BenchSize, bench_inputs  # noqa: PLC0415
@@ -267,6 +291,8 @@ def lib_inputs(model: Any, task: str, ref: str, inp: dict[str, str]) -> tuple[tu
     if ref in SWAPPED:
         h, w = w, h
     args, kw = bench_inputs(model, BenchSize(h, w, VIEWS.get(ref, 8)))
+    if (path := next((p for k, p in FILES.items() if inp["scene"].startswith(k)), None)) is not None and path.exists():
+        return _file_inputs(path, h, w, args, kw)
     if (photo := next((p for k, p in PHOTOS.items() if inp["scene"].startswith(k)), None)) is not None and photo.exists():
         return (_photo(photo, h, w),), kw  # the floor row's photo, as tools/bench_mediapipe_{hand,face}.py `inputs`
     scene = next((p for k, p in SCENES.items() if inp["scene"].startswith(k)), None)
@@ -517,7 +543,7 @@ def speed_step(model: Any, spec: dict[str, Any], common: dict[str, Any], calls: 
     held: tuple[dict[str, Any], Callable[[], Any]] | None = None
     for n, (label, full, core) in enumerate(calls):
         scene = next((i["scene"] for i in spec["inputs"] if i["label"] == label), "")
-        real = any(scene.startswith(k) and p.exists() for k, p in SCENES.items())
+        real = any(scene.startswith(k) and p.exists() for k, p in {**SCENES, **FILES}.items())
         row = {**common, "input": label, "scene": scene if real else "synthetic", "first_call_cold": n == 0}
         try:
             if spec["side"] == "lib":
