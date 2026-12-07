@@ -10,3 +10,8 @@ moge-2-vits-normal	saving 9.3% < 15% with the bit-identical keep list
 rf-detr-seg-m-coco	the loader needs extra unpickling globals (not weights_only)
 rf-detr-seg-l-coco	the loader needs extra unpickling globals (not weights_only)
 rf-detr-seg-xl-coco	the loader needs extra unpickling globals (not weights_only)
+rf-detr-seg-2xl-coco	the loader needs extra unpickling globals (not weights_only)
+rf-detr-keypoint-preview	the loader needs extra unpickling globals (not weights_only)
+detr-r50-coco	RuntimeError: mmap can only be used with files saved with `torch.save(_use_new_zipfile_serialization=True), please torch.save your checkpoint with this option in order to use mmap.
+detr-r101-coco	RuntimeError: mmap can only be used with files saved with `torch.save(_use_new_zipfile_serialization=True), please torch.save your checkpoint with this option in order to use mmap.
+efficientvit-sam-l2	saving 12.2% < 15% with the bit-identical keep list

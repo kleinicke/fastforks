@@ -55,7 +55,7 @@ weights = [{ name = "efficientvit_sam_l0.pt", size = 139410184, sha256 = "c4f994
 id = "efficientvit-sam-l1"
 revision = 1
 params = { arch = "l1", input_size = 512 }
-weights = [{ name = "efficientvit_sam_l1.pt", size = 190916834, sha256 = "fa151df2b9b96896accd505470755cdd293a4c50cdabac95478f3fbd86d9152b", url = "https://huggingface.co/mit-han-lab/efficientvit-sam/resolve/a2f0c5929196a13ef1ffc9338d3f9e482e1e0e68/efficientvit_sam_l1.pt" }]
+weights = [{ name = "efficientvit_sam_l1.pt", size = 190916834, sha256 = "fa151df2b9b96896accd505470755cdd293a4c50cdabac95478f3fbd86d9152b", url = "https://huggingface.co/mit-han-lab/efficientvit-sam/resolve/a2f0c5929196a13ef1ffc9338d3f9e482e1e0e68/efficientvit_sam_l1.pt", fp16 = { name = "efficientvit-sam-l1-fp16.safetensors", size = 160919688, sha256 = "8b6418d13f146484b937f801c73eefd5c10cb962969d8e0858c9aa01ceaceece", url = "https://huggingface.co/fastforks/efficientvit-sam-l1-fp16/resolve/b7f3763beb629e187870efa91e625057f3677567/efficientvit-sam-l1-fp16.safetensors" } }]
 
 [[variants]]
 id = "efficientvit-sam-l2"
