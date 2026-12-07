@@ -55,11 +55,11 @@ id = "loftr-outdoor"  # upstream outdoor_ds: trained with the original (buggy) p
 planned = { onnx = "torch.export stops at a data-dependent branch (loftr.py:190)", tensorrt = "fixed 768 x 1024 engines lose 4.29 pose AUC@5 points in FP16 and 2.49 in FP32 on 50 MegaDepth pairs" }
 revision = 1
 params = { temp_bug_fix = false, border_rm = 2 }
-weights = [{ name = "loftr_outdoor.ckpt", size = 46341978, sha256 = "21f5bec5968178e8bc8b7633441836fe5de4f47d861dd2cd7dc38e271b0479ec", url = "https://huggingface.co/kornia/loftr/resolve/0fb3b456cf176746709c38fa9cf80695a1c82dac/loftr_outdoor.ckpt" }]
+weights = [{ name = "loftr_outdoor.ckpt", size = 46341978, sha256 = "21f5bec5968178e8bc8b7633441836fe5de4f47d861dd2cd7dc38e271b0479ec", url = "https://huggingface.co/kornia/loftr/resolve/0fb3b456cf176746709c38fa9cf80695a1c82dac/loftr_outdoor.ckpt", fp16 = { name = "loftr-outdoor-fp16.safetensors", size = 23203944, sha256 = "36503cb82511eb2922c9cd6487f42d5a7344ab3e444a372e80b2ea9f3c4a7c1f", url = "https://huggingface.co/fastforks/loftr-outdoor-fp16/resolve/843e670011361c50f6cb53bd4718a4b440b58a87/loftr-outdoor-fp16.safetensors" } }]
 
 [[variants]]
 id = "loftr-indoor"  # upstream indoor_ds_new: the fixed position encoding, eval border_rm 0
 planned = { tensorrt = "fixed 768 x 1024 TensorRT loses 5.27 AUC@20 points in FP16 and 2.58 AUC@10 points in FP32 on ScanNet" }
 revision = 1
 params = { temp_bug_fix = true, border_rm = 0 }
-weights = [{ name = "loftr_indoor_ds_new.ckpt", size = 46355053, sha256 = "be9ff88b323ec27889114719f668ae41aff7034b56a4c4acbd46b8b180b87ed3", url = "https://huggingface.co/kornia/loftr/resolve/0fb3b456cf176746709c38fa9cf80695a1c82dac/loftr_indoor_ds_new.ckpt" }]
+weights = [{ name = "loftr_indoor_ds_new.ckpt", size = 46355053, sha256 = "be9ff88b323ec27889114719f668ae41aff7034b56a4c4acbd46b8b180b87ed3", url = "https://huggingface.co/kornia/loftr/resolve/0fb3b456cf176746709c38fa9cf80695a1c82dac/loftr_indoor_ds_new.ckpt", fp16 = { name = "loftr-indoor-fp16.safetensors", size = 23203944, sha256 = "2b263e106f1c6992f25289428c63ff85269bf7b8c159554af13446dcb0d8ec3d", url = "https://huggingface.co/fastforks/loftr-indoor-fp16/resolve/36c289d4f01d8654af8889dfb0860a09a5b73024/loftr-indoor-fp16.safetensors" } }]

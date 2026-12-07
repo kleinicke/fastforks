@@ -49,13 +49,13 @@ venue = "TMLR 2024"
 id = "dinov2-vits14"
 revision = 1
 params = { arch = "vits", registers = 0 }
-weights = [{ name = "dinov2_vits14_pretrain.pth", size = 88283115, sha256 = "b938bf1bc15cd2ec0feacfe3a1bb553fe8ea9ca46a7e1d8d00217f29aef60cd9", url = "https://dl.fbaipublicfiles.com/dinov2/dinov2_vits14/dinov2_vits14_pretrain.pth" }]
+weights = [{ name = "dinov2_vits14_pretrain.pth", size = 88283115, sha256 = "b938bf1bc15cd2ec0feacfe3a1bb553fe8ea9ca46a7e1d8d00217f29aef60cd9", url = "https://dl.fbaipublicfiles.com/dinov2/dinov2_vits14/dinov2_vits14_pretrain.pth", fp16 = { name = "dinov2-vits14-fp16.safetensors", size = 45322728, sha256 = "22bfda8c3957bdc88770281f327eeafdb34fe184f5cc01d56892c10d179ea924", url = "https://huggingface.co/fastforks/dinov2-vits14-fp16/resolve/85cb1f4fd0ca253ad99aea00b0b0a76e938e49b3/dinov2-vits14-fp16.safetensors" } }]
 
 [[variants]]
 id = "dinov2-vits14-reg"
 revision = 1
 params = { arch = "vits", registers = 4 }
-weights = [{ name = "dinov2_vits14_reg4_pretrain.pth", size = 88291785, sha256 = "f433177089a681826f849f194ece3bb48f4d63fb38d32fc837e3dc7a4e5641fb", url = "https://dl.fbaipublicfiles.com/dinov2/dinov2_vits14/dinov2_vits14_reg4_pretrain.pth" }]
+weights = [{ name = "dinov2_vits14_reg4_pretrain.pth", size = 88291785, sha256 = "f433177089a681826f849f194ece3bb48f4d63fb38d32fc837e3dc7a4e5641fb", url = "https://dl.fbaipublicfiles.com/dinov2/dinov2_vits14/dinov2_vits14_reg4_pretrain.pth", fp16 = { name = "dinov2-vits14-reg-fp16.safetensors", size = 45325888, sha256 = "daf449cd324e82b736aac8b7815cff767635abedd3712757c2cad03aafef012f", url = "https://huggingface.co/fastforks/dinov2-vits14-reg-fp16/resolve/597c6c0214e8e02c32374ce4ffec3cff9597cbde/dinov2-vits14-reg-fp16.safetensors" } }]
 
 [[variants]]
 id = "dinov2-vitb14"

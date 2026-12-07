@@ -52,4 +52,4 @@ venue = "CVPR 2025"
 [[variants]]
 id = "depthsplat-small-re10k"
 revision = 1
-weights = [{ name = "depthsplat-gs-small-re10k-256x256-view2-cfeab6b1.pth", size = 153661476, sha256 = "cfeab6b10077ad9bd4097b82b029737221bfbbbd3b4dfca5fc0feaf860276506", url = "https://huggingface.co/haofeixu/depthsplat/resolve/ed5116c11f7932fff3714989e2b65716730f6f87/depthsplat-gs-small-re10k-256x256-view2-cfeab6b1.pth" }]
+weights = [{ name = "depthsplat-gs-small-re10k-256x256-view2-cfeab6b1.pth", size = 153661476, sha256 = "cfeab6b10077ad9bd4097b82b029737221bfbbbd3b4dfca5fc0feaf860276506", url = "https://huggingface.co/haofeixu/depthsplat/resolve/ed5116c11f7932fff3714989e2b65716730f6f87/depthsplat-gs-small-re10k-256x256-view2-cfeab6b1.pth", fp16 = { name = "depthsplat-small-re10k-fp16.safetensors", size = 78012366, sha256 = "72e3330ab159f98a068522d82a656853decda0fe99c752946b231af77140fdc1", url = "https://huggingface.co/fastforks/depthsplat-small-re10k-fp16/resolve/a1dee53530ec6967a4bab33e5dcc32b9114cc668/depthsplat-small-re10k-fp16.safetensors" } }]

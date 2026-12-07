@@ -49,7 +49,7 @@ venue = "CVPR 2024 Workshop (Efficient Large Vision Models)"
 id = "efficientvit-sam-l0"
 revision = 1
 params = { arch = "l0", input_size = 512 }
-weights = [{ name = "efficientvit_sam_l0.pt", size = 139410184, sha256 = "c4f994b01a16d48bcf2fbbb089448cfbf58fae5811edfa8113c953b8b8cc64b8", url = "https://huggingface.co/mit-han-lab/efficientvit-sam/resolve/a2f0c5929196a13ef1ffc9338d3f9e482e1e0e68/efficientvit_sam_l0.pt" }]
+weights = [{ name = "efficientvit_sam_l0.pt", size = 139410184, sha256 = "c4f994b01a16d48bcf2fbbb089448cfbf58fae5811edfa8113c953b8b8cc64b8", url = "https://huggingface.co/mit-han-lab/efficientvit-sam/resolve/a2f0c5929196a13ef1ffc9338d3f9e482e1e0e68/efficientvit_sam_l0.pt", fp16 = { name = "efficientvit-sam-l0-fp16.safetensors", size = 117301688, sha256 = "7899f50826dabae1d3ce41e3f61e5da342a3e65802269e6984febe594e8054ea", url = "https://huggingface.co/fastforks/efficientvit-sam-l0-fp16/resolve/0c5024c8ea97f6ded8a1af939f5a35e6f6190b56/efficientvit-sam-l0-fp16.safetensors" } }]
 
 [[variants]]
 id = "efficientvit-sam-l1"

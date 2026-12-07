@@ -370,3 +370,67 @@ licence = "Apache-2.0"
 source = "7402e0d864fa82708a20fbd15bc84245c2f26dff0eb43a4b5b93452deb34be69"
 keep = ["image_encoder.neck.", "image_encoder.trunk.blocks.0.", "image_encoder.trunk.blocks.1.", "image_encoder.trunk.blocks.10.proj.", "image_encoder.trunk.blocks.2.", "image_encoder.trunk.blocks.3.attn.", "image_encoder.trunk.blocks.3.proj.", "image_encoder.trunk.blocks.4.attn.", "image_encoder.trunk.blocks.4.mlp.layers.1.", "image_encoder.trunk.blocks.5.attn.", "image_encoder.trunk.blocks.6.attn.", "image_encoder.trunk.blocks.6.mlp.layers.1.", "image_encoder.trunk.blocks.7.attn.", "image_encoder.trunk.blocks.7.mlp.layers.1.", "image_encoder.trunk.blocks.8.attn.", "image_encoder.trunk.blocks.9.attn.", "image_encoder.trunk.blocks.9.mlp.layers.0.", "image_encoder.trunk.patch_embed.", "memory_encoder.", "no_mem_embed", "no_mem_pos_enc", "no_obj_embed_spatial", "no_obj_ptr", "sam_mask_decoder.", "sam_prompt_encoder."]
 file = { "sam2-1-hiera-tiny-fp16.safetensors" = "e655df50b500af5c54447ffb42d3c5420895bc914cbee5e55d32ced0e0d4a764" }
+
+[loftr-outdoor-fp16]
+revision = "843e670011361c50f6cb53bd4718a4b440b58a87"
+licence = "Apache-2.0"
+source = "21f5bec5968178e8bc8b7633441836fe5de4f47d861dd2cd7dc38e271b0479ec"
+file = { "loftr-outdoor-fp16.safetensors" = "36503cb82511eb2922c9cd6487f42d5a7344ab3e444a372e80b2ea9f3c4a7c1f" }
+
+[loftr-indoor-fp16]
+revision = "36c289d4f01d8654af8889dfb0860a09a5b73024"
+licence = "Apache-2.0"
+source = "be9ff88b323ec27889114719f668ae41aff7034b56a4c4acbd46b8b180b87ed3"
+file = { "loftr-indoor-fp16.safetensors" = "2b263e106f1c6992f25289428c63ff85269bf7b8c159554af13446dcb0d8ec3d" }
+
+[edgetam-fp16]
+revision = "0f064895106dbe0f086d16b2f717f793b3cb310e"
+licence = "Apache-2.0"
+source = "ed2d4850b8792c239689b043c47046ec239b6e808a3d9b6ae676c803fd8780df"
+keep = ["image_encoder.neck.convs.1.", "image_encoder.neck.convs.2.", "image_encoder.neck.convs.3.", "image_encoder.trunk.", "mask_downsample.", "no_mem_embed", "no_mem_pos_enc", "no_obj_ptr", "sam_mask_decoder.", "sam_prompt_encoder.", "spatial_perceiver.layers."]
+file = { "edgetam-fp16.safetensors" = "a194ca2c2d0c561accce5a293b825bb3d71f995ae5eff63b727fb4e28a47dbfd" }
+
+[dinov2-vits14-fp16]
+revision = "85cb1f4fd0ca253ad99aea00b0b0a76e938e49b3"
+licence = "Apache-2.0"
+source = "b938bf1bc15cd2ec0feacfe3a1bb553fe8ea9ca46a7e1d8d00217f29aef60cd9"
+file = { "dinov2-vits14-fp16.safetensors" = "22bfda8c3957bdc88770281f327eeafdb34fe184f5cc01d56892c10d179ea924" }
+
+[dinov2-vits14-reg-fp16]
+revision = "597c6c0214e8e02c32374ce4ffec3cff9597cbde"
+licence = "Apache-2.0"
+source = "f433177089a681826f849f194ece3bb48f4d63fb38d32fc837e3dc7a4e5641fb"
+file = { "dinov2-vits14-reg-fp16.safetensors" = "daf449cd324e82b736aac8b7815cff767635abedd3712757c2cad03aafef012f" }
+
+[video-depth-anything-s-fp16]
+revision = "ad63538d4742b9c26cb1c0458a97e8dcfcc6a9ea"
+licence = "Apache-2.0"
+source = "13379300b739e659f076a59d52e9801bd8d38c541a7e71f73bbca4dcfb013609"
+keep = ["head.motion_modules.0.temporal_transformer.proj_in.", "head.motion_modules.0.temporal_transformer.proj_out.", "head.motion_modules.0.temporal_transformer.transformer_blocks.0.attention_blocks.", "head.motion_modules.0.temporal_transformer.transformer_blocks.0.ff.net.2.", "head.motion_modules.1.temporal_transformer.transformer_blocks.0.attention_blocks.0.pos_encoder.", "head.motion_modules.1.temporal_transformer.transformer_blocks.0.attention_blocks.0.to_k.", "head.motion_modules.1.temporal_transformer.transformer_blocks.0.attention_blocks.1.pos_encoder.", "head.motion_modules.1.temporal_transformer.transformer_blocks.0.attention_blocks.1.to_k.", "head.motion_modules.1.temporal_transformer.transformer_blocks.0.attention_blocks.1.to_out.", "head.motion_modules.2.", "head.motion_modules.3.", "head.projects.", "head.resize_layers.0.", "head.resize_layers.1.", "head.scratch.layer1_rn.", "head.scratch.layer2_rn.", "head.scratch.layer3_rn.", "head.scratch.output_conv1.", "head.scratch.output_conv2.", "head.scratch.refinenet1.", "head.scratch.refinenet2.", "head.scratch.refinenet3.", "head.scratch.refinenet4.", "pretrained.blocks.0.attn.proj.", "pretrained.blocks.0.mlp.fc2.", "pretrained.blocks.1.attn.proj.", "pretrained.blocks.1.mlp.fc2.", "pretrained.blocks.10.attn.proj.", "pretrained.blocks.10.mlp.fc2.", "pretrained.blocks.11.attn.proj.", "pretrained.blocks.11.mlp.fc2.", "pretrained.blocks.2.attn.proj.", "pretrained.blocks.2.mlp.fc2.", "pretrained.blocks.3.attn.proj.", "pretrained.blocks.3.mlp.fc2.", "pretrained.blocks.4.attn.proj.", "pretrained.blocks.4.mlp.fc2.", "pretrained.blocks.5.attn.proj.", "pretrained.blocks.5.mlp.fc2.", "pretrained.blocks.6.attn.proj.", "pretrained.blocks.6.mlp.fc2.", "pretrained.blocks.7.attn.proj.", "pretrained.blocks.7.mlp.fc2.", "pretrained.blocks.8.attn.proj.", "pretrained.blocks.8.mlp.fc2.", "pretrained.blocks.9.attn.proj.", "pretrained.blocks.9.mlp.fc2."]
+file = { "video-depth-anything-s-fp16.safetensors" = "daf9c4716aa07a1ee84faeced8cad483b5aa4cc44cb3f7e549dbe329d5d78e29" }
+
+[video-depth-anything-metric-s-fp16]
+revision = "41aa9bf884735fed79ed2756fe3de970319c67b2"
+licence = "Apache-2.0"
+source = "3c28432b4e1f0d7bb31cad5151b6313b49457db5aa58d82e85bfb0f8b1311b33"
+keep = ["head.motion_modules.0.temporal_transformer.proj_in.", "head.motion_modules.0.temporal_transformer.proj_out.", "head.motion_modules.0.temporal_transformer.transformer_blocks.0.attention_blocks.", "head.motion_modules.1.temporal_transformer.proj_out.", "head.motion_modules.1.temporal_transformer.transformer_blocks.0.attention_blocks.0.pos_encoder.", "head.motion_modules.1.temporal_transformer.transformer_blocks.0.attention_blocks.1.pos_encoder.", "head.motion_modules.1.temporal_transformer.transformer_blocks.0.attention_blocks.1.to_out.", "head.motion_modules.1.temporal_transformer.transformer_blocks.0.attention_blocks.1.to_q.", "head.motion_modules.1.temporal_transformer.transformer_blocks.0.attention_blocks.1.to_v.", "head.motion_modules.2.", "head.motion_modules.3.", "head.projects.", "head.resize_layers.0.", "head.resize_layers.1.", "head.scratch.layer1_rn.", "head.scratch.layer2_rn.", "head.scratch.layer3_rn.", "head.scratch.output_conv1.", "head.scratch.output_conv2.", "head.scratch.refinenet1.", "head.scratch.refinenet2.", "head.scratch.refinenet3.", "head.scratch.refinenet4.", "pretrained.blocks.0.attn.proj.", "pretrained.blocks.0.mlp.fc2.", "pretrained.blocks.1.attn.proj.", "pretrained.blocks.1.mlp.fc2.", "pretrained.blocks.10.attn.proj.", "pretrained.blocks.10.mlp.fc2.", "pretrained.blocks.11.attn.proj.", "pretrained.blocks.11.mlp.fc2.", "pretrained.blocks.2.attn.proj.", "pretrained.blocks.2.mlp.fc2.", "pretrained.blocks.3.attn.proj.", "pretrained.blocks.3.mlp.fc2.", "pretrained.blocks.4.attn.proj.", "pretrained.blocks.4.mlp.fc2.", "pretrained.blocks.5.attn.proj.", "pretrained.blocks.5.mlp.fc2.", "pretrained.blocks.6.attn.proj.", "pretrained.blocks.6.mlp.fc2.", "pretrained.blocks.7.attn.proj.", "pretrained.blocks.7.mlp.fc2.", "pretrained.blocks.8.attn.proj.", "pretrained.blocks.8.mlp.fc2.", "pretrained.blocks.9.attn.proj.", "pretrained.blocks.9.mlp.fc2."]
+file = { "video-depth-anything-metric-s-fp16.safetensors" = "faa4cefbbeb0c9dbefc34462ff0130427097e0d62e26cbcc07425cadc133863f" }
+
+[tapir-fp16]
+revision = "9d54f38da7e0faadb469e5f71baae06868accc8b"
+licence = "Apache-2.0"
+source = "628611c656b3bd65d4a70fbf5526b62afe82d1b085ce6044685287fb78509daa"
+file = { "tapir-fp16.safetensors" = "8d6b5b0a4d81ba08df0852fe858a57a2af13c7850e37bbddef37321f1c6ccba7" }
+
+[efficientvit-sam-l0-fp16]
+revision = "0c5024c8ea97f6ded8a1af939f5a35e6f6190b56"
+licence = "Apache-2.0"
+source = "c4f994b01a16d48bcf2fbbb089448cfbf58fae5811edfa8113c953b8b8cc64b8"
+keep = ["image_encoder.backbone.stages.0.", "image_encoder.backbone.stages.1.", "image_encoder.backbone.stages.2.", "image_encoder.backbone.stages.3.", "image_encoder.backbone.stages.4.op_list.0.main.depth_conv.", "image_encoder.backbone.stages.4.op_list.0.main.point_conv.", "image_encoder.backbone.stages.4.op_list.1.context_module.main.aggreg.", "image_encoder.backbone.stages.4.op_list.1.context_module.main.proj.", "image_encoder.backbone.stages.4.op_list.1.local_module.main.depth_conv.", "image_encoder.backbone.stages.4.op_list.1.local_module.main.point_conv.", "image_encoder.backbone.stages.4.op_list.2.context_module.main.aggreg.", "image_encoder.backbone.stages.4.op_list.2.context_module.main.proj.", "image_encoder.backbone.stages.4.op_list.2.local_module.main.depth_conv.", "image_encoder.backbone.stages.4.op_list.2.local_module.main.point_conv.", "image_encoder.backbone.stages.4.op_list.3.context_module.main.aggreg.", "image_encoder.backbone.stages.4.op_list.3.context_module.main.proj.", "image_encoder.backbone.stages.4.op_list.3.local_module.main.depth_conv.", "image_encoder.backbone.stages.4.op_list.3.local_module.main.point_conv.", "image_encoder.backbone.stages.4.op_list.4.context_module.main.aggreg.", "image_encoder.backbone.stages.4.op_list.4.context_module.main.proj.", "image_encoder.backbone.stages.4.op_list.4.local_module.main.depth_conv.", "image_encoder.backbone.stages.4.op_list.4.local_module.main.point_conv.", "image_encoder.neck.", "mask_decoder.", "prompt_encoder."]
+file = { "efficientvit-sam-l0-fp16.safetensors" = "7899f50826dabae1d3ce41e3f61e5da342a3e65802269e6984febe594e8054ea" }
+
+[depthsplat-small-re10k-fp16]
+revision = "a1dee53530ec6967a4bab33e5dcc32b9114cc668"
+licence = "MIT"
+source = "cfeab6b10077ad9bd4097b82b029737221bfbbbd3b4dfca5fc0feaf860276506"
+file = { "depthsplat-small-re10k-fp16.safetensors" = "72e3330ab159f98a068522d82a656853decda0fe99c752946b231af77140fdc1" }

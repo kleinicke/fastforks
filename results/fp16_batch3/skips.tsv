@@ -1,1 +1,12 @@
 rf-detr-seg-n-coco	the loader needs extra unpickling globals (not weights_only)
+las2-m	saving 0.4% < 15% with the bit-identical keep list
+locotrack-b	saving 0.1% < 15% with the bit-identical keep list
+las2-h	saving 0.3% < 15% with the bit-identical keep list
+alltracker	saving 0.1% < 15% with the bit-identical keep list
+las2-l	saving 0.2% < 15% with the bit-identical keep list
+rf-detr-seg-s-coco	the loader needs extra unpickling globals (not weights_only)
+rf-detr-l-coco	the loader needs extra unpickling globals (not weights_only)
+moge-2-vits-normal	saving 9.3% < 15% with the bit-identical keep list
+rf-detr-seg-m-coco	the loader needs extra unpickling globals (not weights_only)
+rf-detr-seg-l-coco	the loader needs extra unpickling globals (not weights_only)
+rf-detr-seg-xl-coco	the loader needs extra unpickling globals (not weights_only)

@@ -48,4 +48,4 @@ venue = "CVPR 2025"
 [[variants]]
 id = "edgetam"
 revision = 1
-weights = [{ name = "edgetam.pt", size = 56116523, sha256 = "ed2d4850b8792c239689b043c47046ec239b6e808a3d9b6ae676c803fd8780df", url = "https://github.com/facebookresearch/EdgeTAM/raw/7711e012a30a2402c4eaab637bdb00a521302c91/checkpoints/edgetam.pt" }]
+weights = [{ name = "edgetam.pt", size = 56116523, sha256 = "ed2d4850b8792c239689b043c47046ec239b6e808a3d9b6ae676c803fd8780df", url = "https://github.com/facebookresearch/EdgeTAM/raw/7711e012a30a2402c4eaab637bdb00a521302c91/checkpoints/edgetam.pt", fp16 = { name = "edgetam-fp16.safetensors", size = 46593752, sha256 = "a194ca2c2d0c561accce5a293b825bb3d71f995ae5eff63b727fb4e28a47dbfd", url = "https://huggingface.co/fastforks/edgetam-fp16/resolve/0f064895106dbe0f086d16b2f717f793b3cb310e/edgetam-fp16.safetensors" } }]
