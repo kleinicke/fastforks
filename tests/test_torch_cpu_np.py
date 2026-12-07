@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import platform
 from fractions import Fraction
 
 import numpy as np
@@ -12,6 +13,16 @@ import torch.nn.functional as tf
 from fastforks.shared import torch_cpu_np as ops
 
 F = np.float32
+# The sums reproduce torch's 128-bit (NEON) kernels; x86 torch builds (AVX2/AVX-512) add in another order, so the
+# last bits differ there: bit-exact on arm, a few float32 ulps (rtol 1e-6) elsewhere.
+_ARM = platform.machine().lower() in {"arm64", "aarch64"}
+
+
+def _assert_torch_equal(got: np.ndarray, want: np.ndarray) -> None:
+    if _ARM:
+        np.testing.assert_array_equal(got, want)
+    else:
+        np.testing.assert_allclose(got, want, rtol=1e-6, atol=0)
 
 
 def _round32(q: Fraction) -> np.float32:
@@ -59,7 +70,7 @@ def test_area_resize_equals_torch(seed: int) -> None:
         big = rng.random((3, h + 5, w + 7), dtype=F) * F(255)
         patch = big[:, 2 : 2 + h, 3 : 3 + w]  # a strided view, as a face crop of a frame
         want = tf.interpolate(torch.from_numpy(big)[:, 2 : 2 + h, 3 : 3 + w][None], size=size, mode="area")[0].numpy()
-        np.testing.assert_array_equal(ops.area_resize(patch, size), want)
+        _assert_torch_equal(ops.area_resize(patch, size), want)
 
 
 @pytest.mark.parametrize(
@@ -73,14 +84,14 @@ def test_area_mean_equals_torch(h: int, w: int, *, full_width: bool) -> None:
         big = rng.random((3, h + 4, w + (0 if full_width else 6)), dtype=F) * F(255)
         cols = slice(None) if full_width else slice(2, 2 + w)
         want = tf.interpolate(torch.from_numpy(big)[:, 1 : 1 + h, cols][None], size=(1, 1), mode="area")[0].numpy()
-        np.testing.assert_array_equal(ops.area_resize(big[:, 1 : 1 + h, cols], (1, 1)), want)
+        _assert_torch_equal(ops.area_resize(big[:, 1 : 1 + h, cols], (1, 1)), want)
 
 
 def test_area_resize_of_a_batch() -> None:
     rng = np.random.default_rng(5)
     x = rng.random((4, 3, 200, 310), dtype=F)
     want = tf.interpolate(torch.from_numpy(x), size=(48, 75), mode="area").numpy()
-    np.testing.assert_array_equal(ops.area_resize(x, (48, 75)), want)
+    _assert_torch_equal(ops.area_resize(x, (48, 75)), want)
 
 
 @pytest.mark.parametrize("channels", [1, 2, 3, 4, 5, 8])
@@ -94,7 +105,7 @@ def test_bilinear_resize_equals_torch(channels: int) -> None:
         oh, ow = (int(v) for v in rng.integers(1, 25, 2))
         small = rng.random((channels, oh, ow), dtype=F) * F(255)
         want = tf.interpolate(torch.from_numpy(small)[None], size=(h, w), mode="bilinear", align_corners=False)[0]
-        np.testing.assert_array_equal(ops.bilinear_resize(small, (h, w)), want.numpy())
+        _assert_torch_equal(ops.bilinear_resize(small, (h, w)), want.numpy())
 
 
 def test_nearest_resize_equals_torch() -> None:
