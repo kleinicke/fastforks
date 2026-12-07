@@ -194,3 +194,5 @@ def _local_urls(monkeypatch):
     from fastforks._core import files  # noqa: PLC0415
 
     monkeypatch.setattr(files, "_INSECURE_OK", True)
+    monkeypatch.setattr(files, "_ping", lambda _url: None)  # no download-count requests (test_files checks them)
+    monkeypatch.setattr(files, "_COUNTED", set())

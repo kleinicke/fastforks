@@ -549,7 +549,7 @@ _TABLE_ROW = re.compile(r"^\|(.+)\|\s*$")
 
 def repo_name(family: str) -> str:
     """HF repo name of a family: lowercase, `[a-z0-9-]` only (`_` becomes `-`)."""
-    name = re.sub(r"-+", "-", re.sub(r"[^a-z0-9-]", "-", family.lower())).strip("-.")
+    name = registry.card_repo(family).removeprefix("fastforks/")
     if not name or name in RESERVED_REPOS:
         sys.exit(f"family {family!r}: repo name {name!r} is empty or reserved ({sorted(RESERVED_REPOS)})")
     return name

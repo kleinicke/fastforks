@@ -520,6 +520,11 @@ def import_mlx(card: ModelCard) -> ModuleType:
 WEIGHTS_PATH_ENV = "FASTFORKS_WEIGHTS_PATH"
 
 
+def card_repo(family: str) -> str:
+    """The Hugging Face repo of a family's model card: `fastforks/<family>`, lowercase, `[a-z0-9-]` only."""
+    return "fastforks/" + re.sub(r"-+", "-", re.sub(r"[^a-z0-9-]", "-", family.lower())).strip("-.")
+
+
 def weights(card: ModelCard, variant: Variant, *, allow_download: bool = True) -> list[Path]:
     """Verified local paths of a variant's weight files (downloaded into the cache if needed).
 
@@ -539,6 +544,7 @@ def weights(card: ModelCard, variant: Variant, *, allow_download: bool = True) -
                 siblings=siblings,
                 hint=f"fastforks download {variant.ref}",
                 model=variant.ref,
+                count=card_repo(card.family),
             )
             for spec in variant.weights
         ]

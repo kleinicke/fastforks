@@ -32,6 +32,11 @@ fastforks never handles your Hugging Face token. A file of any other `huggingfac
 plainly (no token). If that is refused (HTTP 401/403: gated or private) and `huggingface_hub` is installed, the file is
 fetched with `huggingface_hub.hf_hub_download`, which uses your login (`hf auth login`) and puts it in the Hugging
 Face cache; the file is checked there and used in place.
+
+Download statistics: after a real download (never for a cached or local file, offline, or with
+`FASTFORKS_HF_ENDPOINT`), the model's card repo (`fastforks/<family>`) and the `fastforks/...` repo the file came
+from each get one HEAD request for their `config.json` per process, in a background thread; the Hugging Face hub
+counts a model download by that request (`count_download`). It sends nothing else, and a failure is ignored.
 """
 
 from __future__ import annotations
@@ -49,6 +54,7 @@ import re
 import shutil
 import tarfile
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -84,6 +90,10 @@ MIRROR_URL = "https://huggingface.co/fastforks/mirrors/resolve/main/{group}/{nam
 # repo, cards point at it by `url`)
 WEIGHTS_REPO_URL = "https://huggingface.co/fastforks/{repo}/resolve/main/{name}"
 _HF_FILE = re.compile(r"https://huggingface\.co/(?P<repo>[^/]+/[^/]+)/resolve/(?P<rev>[^/]+)/(?P<file>.+)")
+# The hub counts a model download as a GET or HEAD of the repo's `config.json` (default query of a library without its
+# own `countDownloads` rule); our files are fetched by URL, so `count_download` sends that request once per repo.
+COUNT_URL = "https://huggingface.co/{repo}/resolve/{rev}/config.json"
+_COUNTED: set[str] = set()
 
 
 @dataclass(frozen=True)
@@ -662,6 +672,31 @@ def _request(url: str) -> urllib.request.Request:
     return req
 
 
+def count_download(repo: str, rev: str = "main") -> None:
+    """Count one download of our Hugging Face repo `repo` (`fastforks/<name>`): a HEAD of its `config.json`.
+
+    Once per repo and process, in a daemon thread (no wait); not offline and not below `FASTFORKS_HF_ENDPOINT` (a
+    stand-in counts nothing). Any failure is ignored.
+    """
+    url = COUNT_URL.format(repo=repo, rev=rev)
+    if repo in _COUNTED or not _OUR_HF.fullmatch(url) or hub_url(url) != url or offline():
+        return
+    _COUNTED.add(repo)
+    threading.Thread(target=_ping, args=(url,), name="fastforks-count", daemon=True).start()
+
+
+def _ping(url: str) -> None:
+    """HEAD `url` (our repos get `HF_TOKEN` like any download); errors are swallowed."""
+    try:
+        req = _request(url)
+        req.method = "HEAD"
+        _opener().open(req, timeout=10).close()
+    except Exception as e:  # noqa: BLE001 - statistics only, never an error of the download
+        if isinstance(e, urllib.error.HTTPError):
+            e.close()
+        log.debug("download count %s: %s", url, e)
+
+
 def _fetch(url: str, out: Path, limit: int | None, total: int | None) -> str:
     """Stream `url` into `out`, at most `limit` bytes (`total`: the recorded size); returns the SHA-256 of the bytes."""
     try:
@@ -759,6 +794,7 @@ def locate(  # noqa: PLR0913 - the arguments of the fetch choke point
     hint: str = "fastforks download MODEL",
     burst: int | None = None,
     model: str | None = None,
+    count: str | None = None,
 ) -> Path:
     """Return a verified local path for `spec`, downloading it into the cache if needed.
 
@@ -772,6 +808,8 @@ def locate(  # noqa: PLR0913 - the arguments of the fetch choke point
         hint: The command that fetches `spec`, named in the error of offline mode.
         burst: Downloads with the same id log one line together (kernel files of one call); `None`: one line each.
         model: The requested model id, named in the "not found" error (default: `group`).
+        count: Our Hugging Face repo (`fastforks/<family>`) whose download counter a real download increments
+            (`count_download`), besides the `fastforks/...` repo of `spec.url` itself.
 
     Returns:
         Path to a file whose SHA-256 matches `spec`.
@@ -808,7 +846,16 @@ def locate(  # noqa: PLR0913 - the arguments of the fetch choke point
         spec, spec.url, cached, group=group, env_var=env_var, siblings=siblings, mismatched=mismatched, burst=burst
     )
     link_view(spec, group)
+    _count(spec.url, count)
     return path
+
+
+def _count(url: str, card: str | None) -> None:
+    """`count_download` of the card repo `card` and of our model repo `url` is in (not datasets, not others)."""
+    if card:
+        count_download(card)
+    if (ours := _HF_FILE.fullmatch(url.split("?", maxsplit=1)[0])) and ours["repo"].startswith("fastforks/"):
+        count_download(ours["repo"], ours["rev"])
 
 
 def _corrupt(cached: Path, spec: FileSpec) -> WeightsHashError | None:
