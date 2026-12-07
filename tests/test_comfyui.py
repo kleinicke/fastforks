@@ -533,7 +533,7 @@ def test_unlisted_models_say_why(pack: Any, monkeypatch: pytest.MonkeyPatch) -> 
         other_task
         == "'depth-anything-v2-s' is not a model of Stereo disparity: it is listed by Depth and Refocus photo"
     )
-    assert "no node of this pack runs it" in str(cstereo.VALIDATE_INPUTS("nnfoundation-cnn"))
+    assert "no node of this pack runs it" in str(cstereo.VALIDATE_INPUTS("patchmatchnet"))
     unknown = str(cstereo.VALIDATE_INPUTS("raft-stereo-nothing"))  # only this node's ids are suggested
     assert unknown.startswith("unknown model 'raft-stereo-nothing' for Stereo disparity; did you mean raft-stereo")
     assert "tasks:" not in unknown
@@ -1998,7 +1998,6 @@ NOT_IN_A_NODE = {
         ("mvsanywhere", "patchmatchnet"),
         "multi-view stereo: needs known cameras and a depth range, the scene nodes take only images",
     ),
-    **dict.fromkeys(("nnfoundation-cnn", "nnfoundation-vit"), "volume encoder: features only, no labels to write"),
 }
 
 
