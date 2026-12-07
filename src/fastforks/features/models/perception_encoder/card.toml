@@ -72,7 +72,7 @@ weights = [{ name = "vit_pe_core_tiny_patch16_384.fb.safetensors", size = 245791
 id = "pe-core-s16-384"
 revision = 1
 params = { arch = "vit_pe_core_small_patch16_384.fb" }
-weights = [{ name = "vit_pe_core_small_patch16_384.fb.safetensors", size = 95147760, sha256 = "b07ccd4489dcef7e1d2f3878a8232eb2457ba5b2d2086bd1512def4644cbfdda", url = "https://huggingface.co/timm/vit_pe_core_small_patch16_384.fb/resolve/255fa76e26fdf8daa47e0d607da46b7051879045/model.safetensors" }]
+weights = [{ name = "vit_pe_core_small_patch16_384.fb.safetensors", size = 95147760, sha256 = "b07ccd4489dcef7e1d2f3878a8232eb2457ba5b2d2086bd1512def4644cbfdda", url = "https://huggingface.co/timm/vit_pe_core_small_patch16_384.fb/resolve/255fa76e26fdf8daa47e0d607da46b7051879045/model.safetensors", fp16 = { name = "pe-core-s16-384-fp16.safetensors", size = 48157856, sha256 = "ae391554590f609a742a42c93ee94b64117a62b100e9c7512ef7dbb11eb80596", url = "https://huggingface.co/fastforks/pe-core-s16-384-fp16/resolve/533b2e0843505427ae46af24dac3620a08d87ae3/pe-core-s16-384-fp16.safetensors" } }]
 
 [[variants]]
 id = "pe-core-b16-224"
@@ -104,7 +104,7 @@ weights = [{ name = "vit_pe_spatial_tiny_patch16_512.fb.safetensors", size = 227
 id = "pe-spatial-s16-512"
 revision = 1
 params = { arch = "vit_pe_spatial_small_patch16_512.fb" }
-weights = [{ name = "vit_pe_spatial_small_patch16_512.fb.safetensors", size = 87946528, sha256 = "ed334e352f8490867ca875ce13f8db766497f32a30f88b3a6c87da89a2649229", url = "https://huggingface.co/timm/vit_pe_spatial_small_patch16_512.fb/resolve/bde8c2a1ca579f414140672d311c3a4fcf1058a7/model.safetensors" }]
+weights = [{ name = "vit_pe_spatial_small_patch16_512.fb.safetensors", size = 87946528, sha256 = "ed334e352f8490867ca875ce13f8db766497f32a30f88b3a6c87da89a2649229", url = "https://huggingface.co/timm/vit_pe_spatial_small_patch16_512.fb/resolve/bde8c2a1ca579f414140672d311c3a4fcf1058a7/model.safetensors", fp16 = { name = "pe-spatial-s16-512-fp16.safetensors", size = 44889560, sha256 = "68025a4a16eb22e78f79a319cd92c5e2cc9f28872059f3b5819c9972c8364b6c", url = "https://huggingface.co/fastforks/pe-spatial-s16-512-fp16/resolve/51de316c38a84dcf9dd0d22519627e7174d9af55/pe-spatial-s16-512-fp16.safetensors" } }]
 
 [[variants]]
 id = "pe-spatial-b16-512"

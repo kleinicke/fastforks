@@ -268,3 +268,98 @@ licence = "Apache-2.0"
 source = "f7bad8ed09eeeb2a7de6b38faaa8a88d07838e23e9c06a2a782099bca7467cb9"
 keep = ["head."]
 file = { "vitpose-plus-small-fp16.safetensors" = "92feed58c923c6da5d28d742269f7930b316a50c0463cbbc0fa7c7a1f8d38e7f" }
+
+[davit-tiny-msft-in1k-fp16]
+revision = "7a2c743ef391428f91606da9a48a7327da671f56"
+licence = "Apache-2.0"
+source = "085937207d2e51c1d1e0a3ee5f3156994cce718dc02aef7fa8cec502784adda8"
+file = { "davit-tiny-msft-in1k-fp16.safetensors" = "d1f7b8834c4f42f9d96fdd8dfdc4eeb7520dfc74384d276ba515ba8fa4e0615b" }
+
+[coatnet-0-rw-224-sw-in1k-fp16]
+revision = "433837b91ac484e6b29b3e6eb31567222c6fdb0d"
+licence = "Apache-2.0"
+source = "efe01c8c139a4b0c360f508d10ae1217f7e3f3431fd85824438ed1110773366c"
+keep = ["stages.0.blocks.0.conv1_1x1.", "stages.0.blocks.1.conv1_1x1.", "stages.1.blocks.0.conv1_1x1.", "stages.1.blocks.1.conv1_1x1.", "stages.1.blocks.2.conv1_1x1.", "stem.conv1."]
+file = { "coatnet-0-rw-224-sw-in1k-fp16.safetensors" = "6406840e33df735c906fc6df54d840d99c8a9724129458b2c34245457673f0e7" }
+
+[efficientvit-b2-r288-in1k-fp16]
+revision = "8dd1202f18a0be815ddbb71a00e1d52060df5edd"
+licence = "Apache-2.0"
+source = "f5726851b5c55fab49f8302a79c3a898814e11bc20df76cc23cab28ae15c7328"
+keep = ["head.in_conv.", "stages.0.", "stages.1.", "stages.2.blocks.0.main.depth_conv.", "stages.2.blocks.0.main.point_conv.", "stages.2.blocks.1.context_module.main.proj.", "stages.2.blocks.1.local_module.main.depth_conv.", "stages.2.blocks.1.local_module.main.point_conv.", "stages.2.blocks.2.context_module.main.aggreg.0.0.", "stages.2.blocks.2.context_module.main.proj.", "stages.2.blocks.2.local_module.main.depth_conv.", "stages.2.blocks.2.local_module.main.point_conv.", "stages.2.blocks.3.context_module.main.proj.", "stages.2.blocks.3.local_module.main.depth_conv.", "stages.2.blocks.3.local_module.main.point_conv.", "stages.2.blocks.4.context_module.main.aggreg.0.0.", "stages.2.blocks.4.context_module.main.proj.", "stages.2.blocks.4.local_module.main.depth_conv.", "stages.2.blocks.4.local_module.main.point_conv.", "stages.3.blocks.0.main.depth_conv.", "stages.3.blocks.0.main.point_conv.", "stages.3.blocks.1.context_module.main.proj.", "stages.3.blocks.1.local_module.main.depth_conv.", "stages.3.blocks.1.local_module.main.point_conv.", "stages.3.blocks.2.context_module.main.proj.", "stages.3.blocks.2.local_module.main.depth_conv.", "stages.3.blocks.2.local_module.main.point_conv.", "stages.3.blocks.3.context_module.main.proj.", "stages.3.blocks.3.local_module.main.depth_conv.", "stages.3.blocks.3.local_module.main.point_conv.", "stages.3.blocks.4.context_module.main.proj.", "stages.3.blocks.4.local_module.main.depth_conv.", "stages.3.blocks.4.local_module.main.point_conv.", "stages.3.blocks.5.context_module.main.proj.", "stages.3.blocks.5.local_module.main.depth_conv.", "stages.3.blocks.5.local_module.main.point_conv.", "stages.3.blocks.6.context_module.main.proj.", "stages.3.blocks.6.local_module.main.depth_conv.", "stages.3.blocks.6.local_module.main.point_conv.", "stem."]
+file = { "efficientvit-b2-r288-in1k-fp16.safetensors" = "2299a429b5f93453f8dbb7ba8182c47400c42e11858c0f7019732ab4671e31b8" }
+
+[pe-core-s16-384-fp16]
+revision = "533b2e0843505427ae46af24dac3620a08d87ae3"
+licence = "Apache-2.0"
+source = "b07ccd4489dcef7e1d2f3878a8232eb2457ba5b2d2086bd1512def4644cbfdda"
+file = { "pe-core-s16-384-fp16.safetensors" = "ae391554590f609a742a42c93ee94b64117a62b100e9c7512ef7dbb11eb80596" }
+
+[pe-spatial-s16-512-fp16]
+revision = "51de316c38a84dcf9dd0d22519627e7174d9af55"
+licence = "Apache-2.0"
+source = "ed334e352f8490867ca875ce13f8db766497f32a30f88b3a6c87da89a2649229"
+file = { "pe-spatial-s16-512-fp16.safetensors" = "68025a4a16eb22e78f79a319cd92c5e2cc9f28872059f3b5819c9972c8364b6c" }
+
+[tiny-vit-21m-384-dist-in22k-ft-in1k-fp16]
+revision = "bb01cca6f9ac0b0859b84d523b4b62a864bbb0d3"
+licence = "Apache-2.0"
+source = "db553e0da53f9d97d1415b0d541cee1057954d4e17f279357d5e695ef55c2ed9"
+keep = ["head.", "patch_embed.", "stages.0.", "stages.1.blocks.0.local_conv.", "stages.1.blocks.1.local_conv.", "stages.1.downsample.", "stages.2.blocks.0.local_conv.", "stages.2.blocks.1.local_conv.", "stages.2.blocks.2.local_conv.", "stages.2.blocks.3.local_conv.", "stages.2.blocks.4.local_conv.", "stages.2.blocks.5.local_conv.", "stages.2.downsample.", "stages.3.blocks.0.local_conv.", "stages.3.blocks.1.local_conv.", "stages.3.downsample."]
+file = { "tiny-vit-21m-384-dist-in22k-ft-in1k-fp16.safetensors" = "bc4d11daf232abd865e67f25797e8ba1ad4b3f8c71eca117c22db6db94b772b7" }
+
+[tiny-vit-21m-512-dist-in22k-ft-in1k-fp16]
+revision = "1aa559b3d1c7e7c8e47d46c81a1833b50007fae4"
+licence = "Apache-2.0"
+source = "7cf0657df37b013217c5966d71d896ec256c3cb0786a72056fd0e041ace70f40"
+keep = ["head.", "patch_embed.", "stages.0.", "stages.1.blocks.0.local_conv.", "stages.1.blocks.1.local_conv.", "stages.1.downsample.", "stages.2.blocks.0.local_conv.", "stages.2.blocks.1.local_conv.", "stages.2.blocks.2.local_conv.", "stages.2.blocks.3.local_conv.", "stages.2.blocks.4.local_conv.", "stages.2.blocks.5.local_conv.", "stages.2.downsample.", "stages.3.blocks.0.local_conv.", "stages.3.blocks.1.local_conv.", "stages.3.downsample."]
+file = { "tiny-vit-21m-512-dist-in22k-ft-in1k-fp16.safetensors" = "27957bb58fad41103944a3eeaaa16810aee51120e337f506229ad61590447a53" }
+
+[tiny-vit-21m-224-dist-in22k-ft-in1k-fp16]
+revision = "989dc8d90bdb51ae0549ef0215b67f7a87f06b38"
+licence = "Apache-2.0"
+source = "e223acf2362cd6fc07f796cb54b103334626f3f6c8fe3765f242448b4d4d9301"
+keep = ["head.", "patch_embed.", "stages.0.", "stages.1.blocks.0.local_conv.", "stages.1.blocks.1.local_conv.", "stages.1.downsample.", "stages.2.blocks.0.local_conv.", "stages.2.blocks.1.local_conv.", "stages.2.blocks.2.local_conv.", "stages.2.blocks.3.local_conv.", "stages.2.blocks.4.local_conv.", "stages.2.blocks.5.local_conv.", "stages.2.downsample.", "stages.3.blocks.0.local_conv.", "stages.3.blocks.1.local_conv.", "stages.3.downsample."]
+file = { "tiny-vit-21m-224-dist-in22k-ft-in1k-fp16.safetensors" = "e965a15682311bd6c43cefd696b49a28767dbb158b8f6183930cc96bf29b6b6c" }
+
+[hgnetv2-b4-ssld-stage2-ft-in1k-fp16]
+revision = "369e3d1665fc16c0c0f2c263736f0caf0f707b79"
+licence = "Apache-2.0"
+source = "8d05f750c5301cd5c7d5139ae2417d13711da2c6ab067653579848bf31dcbeba"
+keep = ["stages.", "stem."]
+file = { "hgnetv2-b4-ssld-stage2-ft-in1k-fp16.safetensors" = "ddc5b0c82eae4c0dff0b343ebdf292d8765016fca6261c75ce93ef02a0530c8e" }
+
+[hgnetv2-b3-ssld-stage2-ft-in1k-fp16]
+revision = "0c862a3093ef9551d9a1d387bf4eaee89e1acfcd"
+licence = "Apache-2.0"
+source = "f9769b32ab1f6a4f127821f5776f6a19b736149af4f3ec22bab339748bf2dac7"
+keep = ["stages.", "stem."]
+file = { "hgnetv2-b3-ssld-stage2-ft-in1k-fp16.safetensors" = "20308781ca6f6670c2c656fdfd5024df6b0e3cd745e485f187f1b0d2f02fad98" }
+
+[coatnet-nano-rw-224-sw-in1k-fp16]
+revision = "13ee155283ada1a470380b94f1e6cb2a816e86f8"
+licence = "Apache-2.0"
+source = "555f9ea6286c8c2aed425a96fd6f2b00308e3974e318b6daf3918e81c1838a6e"
+keep = ["stages.0.blocks.0.conv1_1x1.", "stages.0.blocks.0.conv2_kxk.", "stages.0.blocks.1.conv1_1x1.", "stages.0.blocks.1.conv2_kxk.", "stages.0.blocks.2.conv1_1x1.", "stages.0.blocks.2.conv2_kxk.", "stages.1.blocks.0.conv1_1x1.", "stages.1.blocks.0.conv2_kxk.", "stages.1.blocks.1.conv1_1x1.", "stages.1.blocks.1.conv2_kxk.", "stages.1.blocks.2.conv1_1x1.", "stages.1.blocks.2.conv2_kxk.", "stages.1.blocks.3.conv1_1x1.", "stages.1.blocks.3.conv2_kxk.", "stem.conv1."]
+file = { "coatnet-nano-rw-224-sw-in1k-fp16.safetensors" = "2e752130fec4d36a8949571202fa009f3d7c943db4955389326932469c118388" }
+
+[coatnet-rmlp-nano-rw-224-sw-in1k-fp16]
+revision = "bd5453940338e4f55395a7ee73c412774be1d9a7"
+licence = "Apache-2.0"
+source = "2cabe244f5200a5149d0b486bdd44ea7a512d874f0bec9c73c01e2866e156cac"
+keep = ["stages.0.blocks.0.conv1_1x1.", "stages.0.blocks.0.conv2_kxk.", "stages.0.blocks.1.conv1_1x1.", "stages.0.blocks.1.conv2_kxk.", "stages.0.blocks.2.conv1_1x1.", "stages.0.blocks.2.conv2_kxk.", "stages.1.blocks.0.conv1_1x1.", "stages.1.blocks.0.conv2_kxk.", "stages.1.blocks.1.conv1_1x1.", "stages.1.blocks.1.conv2_kxk.", "stages.1.blocks.2.conv1_1x1.", "stages.1.blocks.2.conv2_kxk.", "stages.1.blocks.3.conv1_1x1.", "stages.1.blocks.3.conv2_kxk.", "stem.conv1."]
+file = { "coatnet-rmlp-nano-rw-224-sw-in1k-fp16.safetensors" = "1851a8a476a596adeb95640e5ed686f1edf80da8ae61b1a77f4d64ac2c4777f8" }
+
+[hgnetv2-b2-ssld-stage2-ft-in1k-fp16]
+revision = "8e1feb03d3d89ebbcfa90949131de761a4b868fe"
+licence = "Apache-2.0"
+source = "184700043cfb108f74b88537344f37ab97060d2e47afe1485c823e551b85655a"
+keep = ["stages.", "stem."]
+file = { "hgnetv2-b2-ssld-stage2-ft-in1k-fp16.safetensors" = "56c088347fbab7162b749341ddb501d933b3db6aac426313383d269eed9ae886" }
+
+[tiny-vit-11m-224-dist-in22k-ft-in1k-fp16]
+revision = "18a9d59c5f62ac6322748ac5e0bbc6b3aa9f6a10"
+licence = "Apache-2.0"
+source = "b08354fdef9d217fc07df517162c1ae6f473e091c48b9575dc339e0bd538b1b6"
+keep = ["head.", "patch_embed.", "stages.0.", "stages.1.blocks.0.local_conv.", "stages.1.blocks.1.local_conv.", "stages.1.downsample.", "stages.2.blocks.0.local_conv.", "stages.2.blocks.1.local_conv.", "stages.2.blocks.2.local_conv.", "stages.2.blocks.3.local_conv.", "stages.2.blocks.4.local_conv.", "stages.2.blocks.5.local_conv.", "stages.2.downsample.", "stages.3.blocks.0.local_conv.", "stages.3.blocks.1.local_conv.", "stages.3.downsample."]
+file = { "tiny-vit-11m-224-dist-in22k-ft-in1k-fp16.safetensors" = "b269474a09922b063987e46c99e4853c14edd1d006fc026bfd96d925a53184fb" }

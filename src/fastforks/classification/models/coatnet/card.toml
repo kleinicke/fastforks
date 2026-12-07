@@ -54,7 +54,7 @@ venue = "NeurIPS 2021"
 id = "coatnet_nano_rw_224.sw_in1k"
 default_tag = true
 revision = 1
-weights = [{ name = "coatnet_nano_rw_224.sw_in1k.safetensors", size = 60641304, sha256 = "555f9ea6286c8c2aed425a96fd6f2b00308e3974e318b6daf3918e81c1838a6e", url = "https://huggingface.co/timm/coatnet_nano_rw_224.sw_in1k/resolve/89fb9ccadc876a973c6ff954b089eb6723174c7a/model.safetensors" }]
+weights = [{ name = "coatnet_nano_rw_224.sw_in1k.safetensors", size = 60641304, sha256 = "555f9ea6286c8c2aed425a96fd6f2b00308e3974e318b6daf3918e81c1838a6e", url = "https://huggingface.co/timm/coatnet_nano_rw_224.sw_in1k/resolve/89fb9ccadc876a973c6ff954b089eb6723174c7a/model.safetensors", fp16 = { name = "coatnet-nano-rw-224-sw-in1k-fp16.safetensors", size = 31122232, sha256 = "2e752130fec4d36a8949571202fa009f3d7c943db4955389326932469c118388", url = "https://huggingface.co/fastforks/coatnet-nano-rw-224-sw-in1k-fp16/resolve/13ee155283ada1a470380b94f1e6cb2a816e86f8/coatnet-nano-rw-224-sw-in1k-fp16.safetensors" } }]
 params = { arch = "coatnet_nano_rw_224.sw_in1k" }
 licence = { evidence = "https://huggingface.co/timm/coatnet_nano_rw_224.sw_in1k/blob/89fb9ccadc876a973c6ff954b089eb6723174c7a/README.md" }
 io = { resize = 248 }
@@ -63,7 +63,7 @@ io = { resize = 248 }
 id = "coatnet_rmlp_nano_rw_224.sw_in1k"
 default_tag = true
 revision = 1
-weights = [{ name = "coatnet_rmlp_nano_rw_224.sw_in1k.safetensors", size = 60659682, sha256 = "2cabe244f5200a5149d0b486bdd44ea7a512d874f0bec9c73c01e2866e156cac", url = "https://huggingface.co/timm/coatnet_rmlp_nano_rw_224.sw_in1k/resolve/6cee1f47b202092f2e1f0d6e00be060a2ef83375/model.safetensors" }]
+weights = [{ name = "coatnet_rmlp_nano_rw_224.sw_in1k.safetensors", size = 60659682, sha256 = "2cabe244f5200a5149d0b486bdd44ea7a512d874f0bec9c73c01e2866e156cac", url = "https://huggingface.co/timm/coatnet_rmlp_nano_rw_224.sw_in1k/resolve/6cee1f47b202092f2e1f0d6e00be060a2ef83375/model.safetensors", fp16 = { name = "coatnet-rmlp-nano-rw-224-sw-in1k-fp16.safetensors", size = 31140592, sha256 = "1851a8a476a596adeb95640e5ed686f1edf80da8ae61b1a77f4d64ac2c4777f8", url = "https://huggingface.co/fastforks/coatnet-rmlp-nano-rw-224-sw-in1k-fp16/resolve/bd5453940338e4f55395a7ee73c412774be1d9a7/coatnet-rmlp-nano-rw-224-sw-in1k-fp16.safetensors" } }]
 params = { arch = "coatnet_rmlp_nano_rw_224.sw_in1k" }
 licence = { evidence = "https://huggingface.co/timm/coatnet_rmlp_nano_rw_224.sw_in1k/blob/6cee1f47b202092f2e1f0d6e00be060a2ef83375/README.md" }
 io = { resize = 248 }
@@ -72,7 +72,7 @@ io = { resize = 248 }
 id = "coatnet_0_rw_224.sw_in1k"
 default_tag = true
 revision = 1
-weights = [{ name = "coatnet_0_rw_224.sw_in1k.safetensors", size = 109813430, sha256 = "efe01c8c139a4b0c360f508d10ae1217f7e3f3431fd85824438ed1110773366c", url = "https://huggingface.co/timm/coatnet_0_rw_224.sw_in1k/resolve/6686c5427a459d5591f4c3bc72c22b2037cad39d/model.safetensors" }]
+weights = [{ name = "coatnet_0_rw_224.sw_in1k.safetensors", size = 109813430, sha256 = "efe01c8c139a4b0c360f508d10ae1217f7e3f3431fd85824438ed1110773366c", url = "https://huggingface.co/timm/coatnet_0_rw_224.sw_in1k/resolve/6686c5427a459d5591f4c3bc72c22b2037cad39d/model.safetensors", fp16 = { name = "coatnet-0-rw-224-sw-in1k-fp16.safetensors", size = 55979168, sha256 = "6406840e33df735c906fc6df54d840d99c8a9724129458b2c34245457673f0e7", url = "https://huggingface.co/fastforks/coatnet-0-rw-224-sw-in1k-fp16/resolve/433837b91ac484e6b29b3e6eb31567222c6fdb0d/coatnet-0-rw-224-sw-in1k-fp16.safetensors" } }]
 params = { arch = "coatnet_0_rw_224.sw_in1k" }
 licence = { evidence = "https://huggingface.co/timm/coatnet_0_rw_224.sw_in1k/blob/6686c5427a459d5591f4c3bc72c22b2037cad39d/README.md" }
 

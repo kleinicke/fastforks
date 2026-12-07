@@ -67,14 +67,14 @@ licence = { evidence = "https://huggingface.co/timm/tiny_vit_5m_224.dist_in22k_f
 [[variants]]
 id = "tiny_vit_11m_224.dist_in22k_ft_in1k"  # no default tag: timm's default for tiny_vit_11m_224 is .dist_in22k (21841 classes), not ported
 revision = 1
-weights = [{ name = "tiny_vit_11m_224.dist_in22k_ft_in1k.safetensors", size = 44070040, sha256 = "b08354fdef9d217fc07df517162c1ae6f473e091c48b9575dc339e0bd538b1b6", url = "https://huggingface.co/timm/tiny_vit_11m_224.dist_in22k_ft_in1k/resolve/47df2afc2abd1405d5917a6ceabf9b921ca3d5ad/model.safetensors" }]
+weights = [{ name = "tiny_vit_11m_224.dist_in22k_ft_in1k.safetensors", size = 44070040, sha256 = "b08354fdef9d217fc07df517162c1ae6f473e091c48b9575dc339e0bd538b1b6", url = "https://huggingface.co/timm/tiny_vit_11m_224.dist_in22k_ft_in1k/resolve/47df2afc2abd1405d5917a6ceabf9b921ca3d5ad/model.safetensors", fp16 = { name = "tiny-vit-11m-224-dist-in22k-ft-in1k-fp16.safetensors", size = 24191096, sha256 = "b269474a09922b063987e46c99e4853c14edd1d006fc026bfd96d925a53184fb", url = "https://huggingface.co/fastforks/tiny-vit-11m-224-dist-in22k-ft-in1k-fp16/resolve/18a9d59c5f62ac6322748ac5e0bbc6b3aa9f6a10/tiny-vit-11m-224-dist-in22k-ft-in1k-fp16.safetensors" } }]
 params = { arch = "tiny_vit_11m_224.dist_in22k_ft_in1k" }
 licence = { evidence = "https://huggingface.co/timm/tiny_vit_11m_224.dist_in22k_ft_in1k/blob/47df2afc2abd1405d5917a6ceabf9b921ca3d5ad/README.md" }
 
 [[variants]]
 id = "tiny_vit_21m_224.dist_in22k_ft_in1k"  # no default tag: timm's default for tiny_vit_21m_224 is .dist_in22k (21841 classes), not ported
 revision = 1
-weights = [{ name = "tiny_vit_21m_224.dist_in22k_ft_in1k.safetensors", size = 84898376, sha256 = "e223acf2362cd6fc07f796cb54b103334626f3f6c8fe3765f242448b4d4d9301", url = "https://huggingface.co/timm/tiny_vit_21m_224.dist_in22k_ft_in1k/resolve/bcd5d68c5650bf4d65a0a1262f28b699a4d1c35f/model.safetensors" }]
+weights = [{ name = "tiny_vit_21m_224.dist_in22k_ft_in1k.safetensors", size = 84898376, sha256 = "e223acf2362cd6fc07f796cb54b103334626f3f6c8fe3765f242448b4d4d9301", url = "https://huggingface.co/timm/tiny_vit_21m_224.dist_in22k_ft_in1k/resolve/bcd5d68c5650bf4d65a0a1262f28b699a4d1c35f/model.safetensors", fp16 = { name = "tiny-vit-21m-224-dist-in22k-ft-in1k-fp16.safetensors", size = 45937920, sha256 = "e965a15682311bd6c43cefd696b49a28767dbb158b8f6183930cc96bf29b6b6c", url = "https://huggingface.co/fastforks/tiny-vit-21m-224-dist-in22k-ft-in1k-fp16/resolve/989dc8d90bdb51ae0549ef0215b67f7a87f06b38/tiny-vit-21m-224-dist-in22k-ft-in1k-fp16.safetensors" } }]
 params = { arch = "tiny_vit_21m_224.dist_in22k_ft_in1k" }
 licence = { evidence = "https://huggingface.co/timm/tiny_vit_21m_224.dist_in22k_ft_in1k/blob/bcd5d68c5650bf4d65a0a1262f28b699a4d1c35f/README.md" }
 
@@ -82,7 +82,7 @@ licence = { evidence = "https://huggingface.co/timm/tiny_vit_21m_224.dist_in22k_
 id = "tiny_vit_21m_384.dist_in22k_ft_in1k"
 default_tag = true
 revision = 1
-weights = [{ name = "tiny_vit_21m_384.dist_in22k_ft_in1k.safetensors", size = 85026056, sha256 = "db553e0da53f9d97d1415b0d541cee1057954d4e17f279357d5e695ef55c2ed9", url = "https://huggingface.co/timm/tiny_vit_21m_384.dist_in22k_ft_in1k/resolve/6f3a59b706039335753f2277300be9f7d376fb11/model.safetensors" }]
+weights = [{ name = "tiny_vit_21m_384.dist_in22k_ft_in1k.safetensors", size = 85026056, sha256 = "db553e0da53f9d97d1415b0d541cee1057954d4e17f279357d5e695ef55c2ed9", url = "https://huggingface.co/timm/tiny_vit_21m_384.dist_in22k_ft_in1k/resolve/6f3a59b706039335753f2277300be9f7d376fb11/model.safetensors", fp16 = { name = "tiny-vit-21m-384-dist-in22k-ft-in1k-fp16.safetensors", size = 46001768, sha256 = "bc4d11daf232abd865e67f25797e8ba1ad4b3f8c71eca117c22db6db94b772b7", url = "https://huggingface.co/fastforks/tiny-vit-21m-384-dist-in22k-ft-in1k-fp16/resolve/bb01cca6f9ac0b0859b84d523b4b62a864bbb0d3/tiny-vit-21m-384-dist-in22k-ft-in1k-fp16.safetensors" } }]
 params = { arch = "tiny_vit_21m_384.dist_in22k_ft_in1k" }
 licence = { evidence = "https://huggingface.co/timm/tiny_vit_21m_384.dist_in22k_ft_in1k/blob/6f3a59b706039335753f2277300be9f7d376fb11/README.md" }
 io = { resize = 384, crop = 384 }
@@ -92,7 +92,7 @@ io = { resize = 384, crop = 384 }
 id = "tiny_vit_21m_512.dist_in22k_ft_in1k"
 default_tag = true
 revision = 1
-weights = [{ name = "tiny_vit_21m_512.dist_in22k_ft_in1k.safetensors", size = 85176592, sha256 = "7cf0657df37b013217c5966d71d896ec256c3cb0786a72056fd0e041ace70f40", url = "https://huggingface.co/timm/tiny_vit_21m_512.dist_in22k_ft_in1k/resolve/b6c3eef72d538073842c74813600f4816f1c9915/model.safetensors" }]
+weights = [{ name = "tiny_vit_21m_512.dist_in22k_ft_in1k.safetensors", size = 85176592, sha256 = "7cf0657df37b013217c5966d71d896ec256c3cb0786a72056fd0e041ace70f40", url = "https://huggingface.co/timm/tiny_vit_21m_512.dist_in22k_ft_in1k/resolve/b6c3eef72d538073842c74813600f4816f1c9915/model.safetensors", fp16 = { name = "tiny-vit-21m-512-dist-in22k-ft-in1k-fp16.safetensors", size = 46077048, sha256 = "27957bb58fad41103944a3eeaaa16810aee51120e337f506229ad61590447a53", url = "https://huggingface.co/fastforks/tiny-vit-21m-512-dist-in22k-ft-in1k-fp16/resolve/1aa559b3d1c7e7c8e47d46c81a1833b50007fae4/tiny-vit-21m-512-dist-in22k-ft-in1k-fp16.safetensors" } }]
 params = { arch = "tiny_vit_21m_512.dist_in22k_ft_in1k" }
 licence = { evidence = "https://huggingface.co/timm/tiny_vit_21m_512.dist_in22k_ft_in1k/blob/b6c3eef72d538073842c74813600f4816f1c9915/README.md" }
 io = { resize = 512, crop = 512 }

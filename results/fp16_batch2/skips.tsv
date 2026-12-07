@@ -25,3 +25,24 @@ convnext_small.fb_in22k_ft_in1k_384	no bit-identical float16 file found (autokee
 focalnet_small_srf.ms_in1k	staging refused: no licence file with a copyright notice found for hf:timm
 convnext_tiny.fb_in22k	no bit-identical float16 file found (autokeep: ['runner.trunk.stages[0][2][0][6]', 'runner.trunk.stages[0][2][1][6]', 'runner.trunk.stages[0][2][2][6]', 'runner.trunk.stages[1][2][0][6]', 'runner.trunk.stages[1][2][1][6]', 'runner.trunk.stages[1][2][2][6]', 'runner.trunk.stages[2][2][0][6]', 'runner.trunk.stages[2][2][1][6]'])
 hgnetv2_b5.ssld_stage2_ft_in1k	saving 7.9% < 15% with the bit-identical keep list
+efficientformer_l3.snap_dist_in1k	saving 14.9% < 15% with the bit-identical keep list
+focalnet_tiny_lrf.ms_in1k	staging refused: no licence file with a copyright notice found for hf:timm
+convnext_tiny.fb_in1k	no bit-identical float16 file found (autokeep: ['runner.trunk.stages[0][2][0][6]', 'runner.trunk.stages[0][2][1][6]', 'runner.trunk.stages[0][2][2][6]', 'runner.trunk.stages[1][2][0][6]', 'runner.trunk.stages[1][2][1][6]', 'runner.trunk.stages[1][2][2][6]', 'runner.trunk.stages[2][2][0][6]', 'runner.trunk.stages[2][2][1][6]'])
+convnext_tiny.fb_in22k_ft_in1k	no bit-identical float16 file found (autokeep: ['runner.trunk.stages[0][2][0][6]', 'runner.trunk.stages[0][2][1][6]', 'runner.trunk.stages[0][2][2][6]', 'runner.trunk.stages[1][2][0][6]', 'runner.trunk.stages[1][2][1][6]', 'runner.trunk.stages[1][2][2][6]', 'runner.trunk.stages[2][2][0][6]', 'runner.trunk.stages[2][2][1][6]'])
+convnext_tiny.fb_in22k_ft_in1k_384	no bit-identical float16 file found (autokeep: ['runner.trunk.stages[0][2][0][6]', 'runner.trunk.stages[0][2][1][6]', 'runner.trunk.stages[0][2][2][6]', 'runner.trunk.stages[1][2][0][6]', 'runner.trunk.stages[1][2][1][6]', 'runner.trunk.stages[1][2][2][6]', 'runner.trunk.stages[2][2][0][6]', 'runner.trunk.stages[2][2][1][6]'])
+focalnet_tiny_srf.ms_in1k	staging refused: no licence file with a copyright notice found for hf:timm
+efficientformerv2_l.snap_dist_in1k	saving 1.4% < 15% with the bit-identical keep list
+vitmatte-s	saving 4.0% < 15% with the bit-identical keep list
+repvit_m2_3.dist_300e_in1k	saving 2.4% < 15% with the bit-identical keep list
+repvit_m2_3.dist_450e_in1k	saving 2.1% < 15% with the bit-identical keep list
+sea-raft-m	saving -0.0% < 15% with the bit-identical keep list
+sea-raft-m-kitti	saving -0.0% < 15% with the bit-identical keep list
+sea-raft-m-spring	saving -0.0% < 15% with the bit-identical keep list
+sea-raft-m-things	saving -0.0% < 15% with the bit-identical keep list
+shvit_s4.in1k	saving 3.9% < 15% with the bit-identical keep list
+repvit_m1_5.dist_300e_in1k	saving 2.3% < 15% with the bit-identical keep list
+repvit_m1_5.dist_450e_in1k	saving 1.9% < 15% with the bit-identical keep list
+shvit_s3.in1k	saving 4.5% < 15% with the bit-identical keep list
+efficientformerv2_s2.snap_dist_in1k	saving 2.2% < 15% with the bit-identical keep list
+efficientformer_l1.snap_dist_in1k	saving 10.1% < 15% with the bit-identical keep list
+shvit_s2.in1k	saving 3.9% < 15% with the bit-identical keep list

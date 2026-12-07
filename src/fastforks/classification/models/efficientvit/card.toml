@@ -58,5 +58,5 @@ venue = "ICCV 2023"
 id = "efficientvit_b2.r288_in1k"
 default_tag = true
 revision = 1
-weights = [{ name = "efficientvit_b2.r288_in1k.safetensors", size = 97473592, sha256 = "f5726851b5c55fab49f8302a79c3a898814e11bc20df76cc23cab28ae15c7328", url = "https://huggingface.co/timm/efficientvit_b2.r288_in1k/resolve/891530d0c5a400dd2d4549c81d433661b192abe1/model.safetensors" }]
+weights = [{ name = "efficientvit_b2.r288_in1k.safetensors", size = 97473592, sha256 = "f5726851b5c55fab49f8302a79c3a898814e11bc20df76cc23cab28ae15c7328", url = "https://huggingface.co/timm/efficientvit_b2.r288_in1k/resolve/891530d0c5a400dd2d4549c81d433661b192abe1/model.safetensors", fp16 = { name = "efficientvit-b2-r288-in1k-fp16.safetensors", size = 64747176, sha256 = "2299a429b5f93453f8dbb7ba8182c47400c42e11858c0f7019732ab4671e31b8", url = "https://huggingface.co/fastforks/efficientvit-b2-r288-in1k-fp16/resolve/8dd1202f18a0be815ddbb71a00e1d52060df5edd/efficientvit-b2-r288-in1k-fp16.safetensors" } }]
 params = { arch = "efficientvit_b2.r288_in1k" }
