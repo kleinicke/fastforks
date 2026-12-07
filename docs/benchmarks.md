@@ -345,9 +345,9 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 |---|---|---|---|---|---|---|---|---|
 | [`clipseg`](models/promptable_segmentation.md#clipseg) | – | 37.7 ms · portable fp16 | 32.3 ms · portable fp16 | 3.37 ms · kernels fp16 | 1.95 ms · kernels fp16 | 3.00 ms · kernels fp16 | – | – |
 | [`edgetam`](models/promptable_segmentation.md#edgetam) | 6.94 ms · kernels | 54.7 ms · portable fp16 | 34.9 ms · portable fp16 | – | – | – | – | – |
-| [`efficientvit-sam-l0`](models/promptable_segmentation.md#efficientvit_sam) | – | 51.4 ms · portable fp32 | 55.1 ms · portable fp32 | 19.0 ms · portable fp16 | 2.81 ms · kernels fp16 | 5.46 ms · kernels fp16 | – | – |
-| [`efficientvit-sam-l1`](models/promptable_segmentation.md#efficientvit_sam) | – | 75.2 ms · portable fp32 | 61.0 ms · portable fp32 | 6.73 ms · kernels fp16 | 3.16 ms · kernels fp16 | 6.27 ms · kernels fp16 | – | – |
-| [`efficientvit-sam-l2`](models/promptable_segmentation.md#efficientvit_sam) | – | 91.2 ms · portable fp32 | 70.9 ms · portable fp32 | 8.00 ms · kernels fp16 | 20.6 ms · portable fp16 | 7.45 ms · kernels fp16 | – | – |
+| [`efficientvit-sam-l0`](models/promptable_segmentation.md#efficientvit_sam) | – | 51.4 ms · portable fp32 | 49.1 ms · portable fp32 | 19.0 ms · portable fp16 | 2.81 ms · kernels fp16 | 5.46 ms · kernels fp16 | – | – |
+| [`efficientvit-sam-l1`](models/promptable_segmentation.md#efficientvit_sam) | – | 75.2 ms · portable fp32 | 56.4 ms · portable fp32 | 6.73 ms · kernels fp16 | 3.16 ms · kernels fp16 | 6.27 ms · kernels fp16 | – | – |
+| [`efficientvit-sam-l2`](models/promptable_segmentation.md#efficientvit_sam) | – | 91.2 ms · portable fp32 | 66.3 ms · portable fp32 | 8.00 ms · kernels fp16 | 20.6 ms · portable fp16 | 7.45 ms · kernels fp16 | – | – |
 | [`efficientvit-sam-xl0`](models/promptable_segmentation.md#efficientvit_sam) | – | 167 ms · portable fp32 | 109 ms · portable fp32 | 12.9 ms · kernels fp16 | 5.71 ms · kernels fp16 | 15.6 ms · portable fp16 | – | – |
 | [`efficientvit-sam-xl1`](models/promptable_segmentation.md#efficientvit_sam) | – | 259 ms · portable fp32 | 207 ms · portable fp32 | 20.1 ms · kernels fp16 | 8.41 ms · kernels fp16 | 17.7 ms · kernels fp16 | – | – |
 | [`insid3-vitl16`](models/promptable_segmentation.md#insid3) | – | 2510 ms · portable fp16 | 2286 ms · portable fp16 | 211 ms · kernels fp16 | 60.4 ms · kernels fp16 | 173 ms · kernels fp16 | – | – |

@@ -3728,3 +3728,20 @@ def test_mlx_torch_u8_bilinear_matches_torch(shape):
     image = np.random.default_rng(shape[1]).integers(0, 256, (1, 3, *shape), dtype=np.uint8)
     want = torch.nn.functional.interpolate(torch.from_numpy(image), (352, 352), mode="bilinear", antialias=True)
     np.testing.assert_array_equal(np.asarray(torch_u8_bilinear(mx.array(image), (352, 352))), want.numpy())
+
+
+@pytest.mark.parametrize("shape", [(480, 640), (1920, 1080), (97, 2111), (600, 352)])
+def test_mlx_sam_encoder_input_on_the_gpu_matches_host(shape):
+    """`SamArrays.pixels` of an image that needs the resize (GPU) is `encoder_input` (NumPy) bit for bit."""
+    mx = pytest.importorskip("mlx.core")
+    if not mx.metal.is_available():
+        pytest.skip("needs Apple Metal")
+    from types import SimpleNamespace  # noqa: PLC0415
+
+    from fastforks.promptable_segmentation._sam_mlx import SamArrays, encoder_input  # noqa: PLC0415
+
+    runner = SimpleNamespace(ctx=SimpleNamespace(io=SimpleNamespace(input="imagenet", mean=None, std=None)))
+    image = np.random.default_rng(shape[0]).integers(0, 256, (1, 3, *shape), dtype=np.uint8)
+    for given in (image, image.astype(np.float32) / np.float32(255)):
+        got = np.asarray(SamArrays.pixels(runner, given, 512))
+        np.testing.assert_array_equal(got, encoder_input(given, runner.ctx.io, 512))

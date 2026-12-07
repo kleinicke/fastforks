@@ -392,9 +392,9 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 |---|---|---|---|---|
 | [`clipseg`](../models/promptable_segmentation.md#clipseg) | 36.4 | 32.3 | – | 638 |
 | [`edgetam`](../models/promptable_segmentation.md#edgetam) | 39.5 | 34.9 | unsupported | 716 |
-| [`efficientvit-sam-l0`](../models/promptable_segmentation.md#efficientvit_sam) | 55.1 | – | unsupported | 830 |
-| [`efficientvit-sam-l1`](../models/promptable_segmentation.md#efficientvit_sam) | 61.0 | – | unsupported | 965 |
-| [`efficientvit-sam-l2`](../models/promptable_segmentation.md#efficientvit_sam) | 70.9 | – | unsupported | 1066 |
+| [`efficientvit-sam-l0`](../models/promptable_segmentation.md#efficientvit_sam) | 49.1 | – | unsupported | 783 |
+| [`efficientvit-sam-l1`](../models/promptable_segmentation.md#efficientvit_sam) | 56.4 | – | unsupported | 875 |
+| [`efficientvit-sam-l2`](../models/promptable_segmentation.md#efficientvit_sam) | 66.3 | – | unsupported | 985 |
 | [`efficientvit-sam-xl0`](../models/promptable_segmentation.md#efficientvit_sam) | 109 | – | unsupported | 2114 |
 | [`efficientvit-sam-xl1`](../models/promptable_segmentation.md#efficientvit_sam) | 207 | – | unsupported | 2796 |
 | [`insid3-vitl16`](../models/promptable_segmentation.md#insid3) | 2917 | 2286 | – | 1667 |

@@ -13,7 +13,7 @@ import numpy as np
 from fastforks._core.mlx import metal_kernel, mx, runtime_sizes, tuning
 from fastforks.shared.pil_resize_host import PIL_BITS, pil_taps, torch_u8_taps
 
-__all__ = ["pil_bilinear", "pil_bilinear_planes", "torch_u8_bilinear"]
+__all__ = ["padded_lookup", "pil_bilinear", "pil_bilinear_planes", "torch_u8_bilinear"]
 
 
 def pil_bilinear(x: mx.array, size: tuple[int, int]) -> mx.array:
@@ -88,4 +88,34 @@ def _u8_pass(x: mx.array, axis: int, idx: np.ndarray, k: np.ndarray, bits: int) 
         threadgroup=(tg, 1, 1),
         output_shapes=[tuple(shape)],
         output_dtypes=[mx.uint8],
+    )[0]
+
+
+# one thread per output value: the level looked up in its channel's column of the table, 0 outside the image
+_PADDED_LOOKUP = metal_kernel(
+    name="u8_padded_lookup",
+    input_names=["x", "table", "side"],
+    output_names=["out"],
+    source="""
+        uint H = x_shape[1], W = x_shape[2], S = side[0];
+        uint i = thread_position_in_grid.x;
+        if (i >= S * S * 3) return;
+        uint c = i % 3, col = (i / 3) % S, row = i / (3 * S);
+        out[i] = row < H && col < W ? table[uint(x[(size_t(c) * H + row) * W + col]) * 3 + c] : 0.0f;
+    """,
+)
+
+
+def padded_lookup(x: mx.array, table: mx.array, side: int) -> mx.array:
+    """uint8 `[3, H, W]` through a float32 `[256, 3]` table -> `[1, side, side, 3]`, zero below and right of the image.
+
+    A table the host computed gives its normalisation bit for bit (Metal's fast-math division would not).
+    """
+    tg = tuning().threadgroup
+    return _PADDED_LOOKUP(
+        inputs=[x, table, runtime_sizes(side, 0)],
+        grid=(-(-side * side * 3 // tg) * tg, 1, 1),
+        threadgroup=(tg, 1, 1),
+        output_shapes=[(1, side, side, 3)],
+        output_dtypes=[mx.float32],
     )[0]

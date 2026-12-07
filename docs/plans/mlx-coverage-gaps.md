@@ -361,6 +361,11 @@ no `auto` route follows (the policy gap above). memfof / memfof-spring (scale 0)
 
 ## Float16 MLX: families that stay float32 (2026-11-23)
 
+- **efficientvit-sam (hand-written port, re-checked 2026-12-08)**: all five goldens pass in float16 (worst error /
+  limit 0.86, l0 pred_masks) with every 1x1 convolution to 1024 channels or more, grouped ones too, in float32; l0
+  42 ms against 54 ms float32. Without that, l0 and xl1 fail. Still not declared: `auto` would take it, and on five
+  real photos with three points each the best mask of l1 / l2 / l0 agrees with float32 only down to IoU 0.67 / 0.75 /
+  0.85 (float32 with +-1 level input noise: 0.94 or more; xl0 / xl1 0.99). The findings below are of the old replay.
 - **efficientvit-sam (l0 .. xl1)**: not declared; no single op found that brings all five within limits (2026-11-24). Three causes of the
   gross float16 errors are fixed in the code: the LiteMLA linear attention's sums over H * W overflow float16 (now a
   `to_float32` island, back to the run dtype after it); `fast.tensor_eps` turns each 1e-15 epsilon into a tensor
