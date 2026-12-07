@@ -464,7 +464,11 @@ def test_card_kernels_match_imports(task):
         # the CUDA one's: check each list on its own.
         metal, mlx = {u for u in used if u.endswith("_metal")}, {u for u in used if u.endswith("_mlx")}
         cuda = used - metal - mlx
-        _kernel_import_bounds(card.family, set(card.kernel_libs), direct & cuda, cuda | via)
+        # A library the family runs only behind a card check (`"dw_conv" in ctx.card.kernel_libs_on(device)`) is opt-in:
+        # a card enables it by listing it, so an unlisted one is not a missing declaration. So is one whose every call
+        # sits behind an off switch (`FAST_WINDOW = False`: an unpublished binary).
+        gated = {m for p in family for m in _GATED.findall(p.read_text(encoding="utf-8"))} | _switched_off(family)
+        _kernel_import_bounds(card.family, set(card.kernel_libs), (direct & cuda) - gated, cuda | via)
         _kernel_import_bounds(card.family, set(card.mps_kernel_libs), direct & metal, metal)
         # A hand-written MLX network (AANet, DLNR, HITNet) calls the `graph_mlx` ops from its portable runner
         # too: without an MLX kernels mode there is no kernels list for them to go in.
@@ -474,6 +478,66 @@ def test_card_kernels_match_imports(task):
 
 
 _SHARED = "fastforks.shared."
+_GATED = re.compile(r'"(\w+)" in (?:libs|[\w.]*kernel_libs_on\()')
+
+
+def _switched_off(files: list[Path]) -> set[str]:
+    """The kernel libraries every use of which in `files` is guarded by an off switch: a module-level `NAME = False`, or
+    an attribute set from one (`fit.fast = cuda.FAST_FIT`), in an `if` / `x if s else y` / `s and x` condition."""
+    trees = [ast.parse(p.read_text(encoding="utf-8"), str(p)) for p in files]
+    off = {
+        t.id
+        for tree in trees
+        for n in tree.body
+        if isinstance(n, ast.Assign) and isinstance(n.value, ast.Constant) and n.value.value is False
+        for t in n.targets
+        if isinstance(t, ast.Name)
+    }
+    off |= {
+        t.attr
+        for tree in trees
+        for n in ast.walk(tree)
+        if isinstance(n, ast.Assign) and _ids(n.value) & off
+        for t in n.targets
+        if isinstance(t, ast.Attribute)
+    }
+    guarded, free = set(), set()
+    for tree in trees:
+        libs = {
+            a.asname or a.name
+            for n in ast.walk(tree)
+            if isinstance(n, ast.ImportFrom) and n.module == "fastforks.kernels"
+            for a in n.names
+        }
+        todo = [(tree, False)]
+        while todo:
+            node, safe = todo.pop()
+            if isinstance(node, ast.Name) and node.id in libs:
+                (guarded if safe else free).add(node.id)
+            todo += _guarded_children(node, safe, off)
+    return guarded - free
+
+
+def _ids(node: ast.AST) -> set[str]:
+    return {
+        n.id if isinstance(n, ast.Name) else n.attr for n in ast.walk(node) if isinstance(n, ast.Name | ast.Attribute)
+    }
+
+
+def _guarded_children(node: ast.AST, safe: bool, off: set[str]) -> list[tuple[ast.AST, bool]]:  # noqa: FBT001
+    """`node`'s children, each with whether an off switch guards it (the body of `if s`, what follows `s and`)."""
+    if isinstance(node, ast.If | ast.IfExp):
+        body = node.body if isinstance(node.body, list) else [node.body]
+        orelse = node.orelse if isinstance(node.orelse, list) else [node.orelse]
+        inner = safe or bool(_ids(node.test) & off)
+        return [(node.test, safe), *((c, inner) for c in body), *((c, safe) for c in orelse)]
+    if isinstance(node, ast.BoolOp) and isinstance(node.op, ast.And):
+        out, inner = [], safe
+        for value in node.values:
+            out.append((value, inner))
+            inner = inner or bool(_ids(value) & off)
+        return out
+    return [(c, safe) for c in ast.iter_child_nodes(node)]
 
 
 def _shared_closure(uses: list[str]) -> list[Path]:
