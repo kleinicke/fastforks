@@ -46,7 +46,7 @@ from fastforks.kernels.cudnn_hacc import conv_half_acc
 from fastforks.multiview._runner import Forward, Runner, f64, invert, project_harmonics
 from fastforks.multiview._swin import swin_transformer, window_attention
 from fastforks.shared import mlx_wrap
-from fastforks.shared.group_norm import fast_group_norms
+from fastforks.shared.group_norm import fast_group_norms, fuse_group_silu
 from fastforks.shared.instance_norm import fuse_unimatch_encoder
 
 from .harmonics import polynomials
@@ -507,11 +507,13 @@ class Kernels(_Base):
 
     def __init__(self, ctx: Context) -> None:  # noqa: D107
         super().__init__(ctx)
-        from fastforks.kernels import cudnn_hacc  # noqa: PLC0415 - kernels only
+        from fastforks.kernels import cudnn_hacc, group_silu  # noqa: PLC0415 - kernels only
 
         cudnn_hacc.load(ctx.device)
         self.net.fused_correlation = cuda_accumulate
         fuse_unimatch_encoder(self.net)  # the CNN's instance norms + ReLU / residual tails on fastbb, NHWC
+        group_silu.load(ctx.device)
+        fuse_group_silu(self.net)  # the refiner UNet's GroupNorm + SiLU pairs, fp16 NHWC in one pass
         if _hacc_convs(self.net) == 0:
             msg = "MVSplat kernels: no conv routed through cudnn_hacc"
             raise RuntimeError(msg)

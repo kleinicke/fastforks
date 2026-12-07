@@ -251,3 +251,4 @@ DONE opus-kgap2 sam image encoder attention_rp: shipped, LOG 239 2026-12-07
 DONE opus-kgap2 cellpose-sam attend_rp: shipped, LOG 240 2026-12-07
 DONE opus-kgap2 tapir mixer LN cast+repeat: rejected, LOG 242 2026-12-07
 DONE opus-kgap2 depthsplat/mvsplat UniMatch fastbb instance norms: shipped, LOG 241 2026-12-07
+DONE opus-kgap2 depthsplat/mvsplat ldm_unet GN+SiLU on group_silu: shipped, LOG 244 2026-12-07

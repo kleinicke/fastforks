@@ -41,7 +41,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["cudnn_hacc", "fastbb", "mvsplat_corr"]
+kernels = ["cudnn_hacc", "fastbb", "mvsplat_corr", "group_silu"]
 mps_kernels = ["mvsplat_metal"]  # the plane sweep (bilinear warp + channel dot) in one Metal kernel, no warped chunks
 mps_dtype = "float32"  # MPS portable float32 is faster than float16 here; the kernel costs the same in both
 mlx_kernels = ["conv_mlx", "graph_mlx"]  # the hand-written MLX network (both modes): GroupNorm statistics and resampling ops (graph_mlx); conv_mlx as before

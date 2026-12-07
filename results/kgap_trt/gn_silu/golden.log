@@ -1,0 +1,7 @@
+## goldens 3eb4147d1+gn_silu 2026-12-07 14:30:21
+tests/test_golden.py::test_gpu[depthsplat-small-re10k@1-portable] PASSED [ 50%]
+tests/test_golden.py::test_gpu[depthsplat-small-re10k@1-kernels] PASSED  [100%]
+====================== 2 passed, 3459 deselected in 3.38s ======================
+tests/test_golden.py::test_gpu[mvsplat-re10k@1-portable] PASSED          [ 50%]
+tests/test_golden.py::test_gpu[mvsplat-re10k@1-kernels] PASSED           [100%]
+====================== 2 passed, 3459 deselected in 2.94s ======================
