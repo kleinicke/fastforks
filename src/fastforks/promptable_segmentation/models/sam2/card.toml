@@ -58,7 +58,7 @@ weights = [{ name = "sam2.1_hiera_tiny.pt", size = 156008466, sha256 = "7402e0d8
 id = "sam2.1-hiera-small"
 revision = 1
 params = { embed_dim = 96, num_heads = 1, stages = [1, 2, 11, 2], global_att_blocks = [7, 10, 13], window_spec = [8, 4, 14, 7], pos_embed_size = [7, 7] }
-weights = [{ name = "sam2.1_hiera_small.pt", size = 184416285, sha256 = "6d1aa6f30de5c92224f8172114de081d104bbd23dd9dc5c58996f0cad5dc4d38", url = "https://dl.fbaipublicfiles.com/segment_anything_2/092824/sam2.1_hiera_small.pt" }]
+weights = [{ name = "sam2.1_hiera_small.pt", size = 184416285, sha256 = "6d1aa6f30de5c92224f8172114de081d104bbd23dd9dc5c58996f0cad5dc4d38", url = "https://dl.fbaipublicfiles.com/segment_anything_2/092824/sam2.1_hiera_small.pt", fp16 = { name = "sam2-1-hiera-small-fp16.safetensors", size = 134922832, sha256 = "6bc60aad413a4d96b0b3e9888ef8ed548244865d5e4f49d1ac3543114f2ad299", url = "https://huggingface.co/fastforks/sam2-1-hiera-small-fp16/resolve/27fdecd306e68d2d033606d6b42e53162ae462dc/sam2-1-hiera-small-fp16.safetensors" } }]
 
 [[variants]]
 id = "sam2.1-hiera-base-plus"

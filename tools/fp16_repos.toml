@@ -434,3 +434,23 @@ revision = "a1dee53530ec6967a4bab33e5dcc32b9114cc668"
 licence = "MIT"
 source = "cfeab6b10077ad9bd4097b82b029737221bfbbbd3b4dfca5fc0feaf860276506"
 file = { "depthsplat-small-re10k-fp16.safetensors" = "72e3330ab159f98a068522d82a656853decda0fe99c752946b231af77140fdc1" }
+
+[sam2-1-hiera-small-fp16]
+revision = "27fdecd306e68d2d033606d6b42e53162ae462dc"
+licence = "Apache-2.0"
+source = "6d1aa6f30de5c92224f8172114de081d104bbd23dd9dc5c58996f0cad5dc4d38"
+keep = ["image_encoder.neck.", "image_encoder.trunk.blocks.0.", "image_encoder.trunk.blocks.1.", "image_encoder.trunk.blocks.10.attn.", "image_encoder.trunk.blocks.11.attn.", "image_encoder.trunk.blocks.11.mlp.layers.1.", "image_encoder.trunk.blocks.12.", "image_encoder.trunk.blocks.13.attn.", "image_encoder.trunk.blocks.14.attn.proj.", "image_encoder.trunk.blocks.14.proj.", "image_encoder.trunk.blocks.15.attn.proj.", "image_encoder.trunk.blocks.2.", "image_encoder.trunk.blocks.3.attn.", "image_encoder.trunk.blocks.3.mlp.layers.1.", "image_encoder.trunk.blocks.3.proj.", "image_encoder.trunk.blocks.4.attn.", "image_encoder.trunk.blocks.4.mlp.layers.1.", "image_encoder.trunk.blocks.5.attn.", "image_encoder.trunk.blocks.5.mlp.layers.1.", "image_encoder.trunk.blocks.6.attn.", "image_encoder.trunk.blocks.6.mlp.layers.0.", "image_encoder.trunk.blocks.7.attn.", "image_encoder.trunk.blocks.7.mlp.layers.0.", "image_encoder.trunk.blocks.8.attn.", "image_encoder.trunk.blocks.8.mlp.layers.1.", "image_encoder.trunk.blocks.9.", "image_encoder.trunk.patch_embed.", "memory_encoder.", "no_mem_embed", "no_mem_pos_enc", "no_obj_embed_spatial", "no_obj_ptr", "sam_mask_decoder.", "sam_prompt_encoder."]
+file = { "sam2-1-hiera-small-fp16.safetensors" = "6bc60aad413a4d96b0b3e9888ef8ed548244865d5e4f49d1ac3543114f2ad299" }
+
+[efficientvit-sam-l1-fp16]
+revision = "b7f3763beb629e187870efa91e625057f3677567"
+licence = "Apache-2.0"
+source = "fa151df2b9b96896accd505470755cdd293a4c50cdabac95478f3fbd86d9152b"
+keep = ["image_encoder.backbone.stages.0.", "image_encoder.backbone.stages.1.", "image_encoder.backbone.stages.2.", "image_encoder.backbone.stages.3.", "image_encoder.backbone.stages.4.op_list.0.main.depth_conv.", "image_encoder.backbone.stages.4.op_list.0.main.point_conv.", "image_encoder.backbone.stages.4.op_list.1.context_module.main.aggreg.", "image_encoder.backbone.stages.4.op_list.1.context_module.main.proj.", "image_encoder.backbone.stages.4.op_list.1.local_module.main.depth_conv.", "image_encoder.backbone.stages.4.op_list.1.local_module.main.point_conv.", "image_encoder.backbone.stages.4.op_list.2.context_module.main.aggreg.", "image_encoder.backbone.stages.4.op_list.2.context_module.main.proj.", "image_encoder.backbone.stages.4.op_list.2.local_module.main.depth_conv.", "image_encoder.backbone.stages.4.op_list.2.local_module.main.point_conv.", "image_encoder.backbone.stages.4.op_list.3.context_module.main.aggreg.", "image_encoder.backbone.stages.4.op_list.3.context_module.main.proj.", "image_encoder.backbone.stages.4.op_list.3.local_module.main.depth_conv.", "image_encoder.backbone.stages.4.op_list.3.local_module.main.point_conv.", "image_encoder.backbone.stages.4.op_list.4.context_module.main.aggreg.", "image_encoder.backbone.stages.4.op_list.4.context_module.main.proj.", "image_encoder.backbone.stages.4.op_list.4.local_module.main.depth_conv.", "image_encoder.backbone.stages.4.op_list.4.local_module.main.point_conv.", "image_encoder.backbone.stages.4.op_list.5.context_module.", "image_encoder.backbone.stages.4.op_list.5.local_module.main.depth_conv.", "image_encoder.backbone.stages.4.op_list.5.local_module.main.point_conv.", "image_encoder.backbone.stages.4.op_list.6.context_module.main.aggreg.", "image_encoder.backbone.stages.4.op_list.6.context_module.main.proj.", "image_encoder.backbone.stages.4.op_list.6.local_module.main.depth_conv.", "image_encoder.backbone.stages.4.op_list.6.local_module.main.point_conv.", "image_encoder.neck.", "mask_decoder.", "prompt_encoder."]
+file = { "efficientvit-sam-l1-fp16.safetensors" = "8b6418d13f146484b937f801c73eefd5c10cb962969d8e0858c9aa01ceaceece" }
+
+[bootstapir-fp16]
+revision = "4831b5dab3bde144dbc2a5e75748142d75d6d74b"
+licence = "Apache-2.0"
+source = "8493c7a69e02c85b9382fbb3c7b8b539b36bc08ede744b9e99feb739a0129f4b"
+file = { "bootstapir-fp16.safetensors" = "cea70a2539cd2e8000ac5c319af0898d24720d65b62c57482eba51fc10871810" }

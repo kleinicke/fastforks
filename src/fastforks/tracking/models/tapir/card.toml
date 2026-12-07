@@ -51,7 +51,7 @@ variants = ["bootstapir"]
 [[variants]]
 id = "bootstapir"  # upstream BootsTAPIR (bootstapir_checkpoint_v2.pt); TAP-Vid DAVIS first AJ 62.4 at 256 x 256 (upstream README)
 revision = 1
-weights = [{ name = "bootstapir_checkpoint_v2.pt", size = 218886140, sha256 = "8493c7a69e02c85b9382fbb3c7b8b539b36bc08ede744b9e99feb739a0129f4b", url = "https://storage.googleapis.com/dm-tapnet/bootstap/bootstapir_checkpoint_v2.pt" }]
+weights = [{ name = "bootstapir_checkpoint_v2.pt", size = 218886140, sha256 = "8493c7a69e02c85b9382fbb3c7b8b539b36bc08ede744b9e99feb739a0129f4b", url = "https://storage.googleapis.com/dm-tapnet/bootstap/bootstapir_checkpoint_v2.pt", fp16 = { name = "bootstapir-fp16.safetensors", size = 109640068, sha256 = "cea70a2539cd2e8000ac5c319af0898d24720d65b62c57482eba51fc10871810", url = "https://huggingface.co/fastforks/bootstapir-fp16/resolve/4831b5dab3bde144dbc2a5e75748142d75d6d74b/bootstapir-fp16.safetensors" } }]
 
 [[variants]]
 id = "tapir"  # upstream TAPIR (tapir_checkpoint_panning.pt, Kubric only); TAP-Vid DAVIS first AJ 58.5 at 256 x 256 (upstream README)
