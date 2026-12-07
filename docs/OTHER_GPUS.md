@@ -134,10 +134,10 @@ Each family's kernels backend needs these libraries; `fastforks env` shows wheth
 | `dual_softmax` | dedode, loftr |
 | `edge_components` | anyline |
 | `ema_warp` | ema_vfi, film, gimm_vfi |
-| `fastbb` | any2full, anycalib, anysplat, boq, bridgedepth, c_foundationstereo, c_radio, crestereo, defom_stereo, depth_anything_3, depth_anything_v2, depth_pro, depthsplat, dinov2, dinov2_linear, dinov3, dlnr, eomt, flowformer, foundationstereo, gemx, gmflow, insid3, lingbot_depth, lingbot_map, mapanything, megaflow, megaloc, metric3d, moge, monster, monster_plusplus, mvsanywhere, nmrf, omni_dc, pi3, pointdit, prompt_depth_anything, resplat, restormer, rfdetr, rfdetr_keypoint, romav1, rt_monster_plusplus, sam3, sam3dbody, sapiens, sapiens2, sapiens2_normal, sapiens2_pose, tipsv2, track_on, triposr, unidepth_v2, unik3d, vggt, vggt_omega, video_depth_anything, vjepa2, waft, waft_stereo |
+| `fastbb` | any2full, anycalib, anysplat, boq, bridgedepth, c_foundationstereo, c_radio, crestereo, defom_stereo, depth_anything_3, depth_anything_v2, depth_pro, depthsplat, dinov2, dinov2_linear, dinov3, dlnr, eomt, flowformer, foundationstereo, gemx, gmflow, insid3, lingbot_depth, lingbot_map, mapanything, megaflow, megaloc, metric3d, moge, monster, monster_plusplus, mvsanywhere, mvsplat, nmrf, omni_dc, pi3, pointdit, prompt_depth_anything, resplat, restormer, rfdetr, rfdetr_keypoint, romav1, rt_monster_plusplus, sam3, sam3dbody, sapiens, sapiens2, sapiens2_normal, sapiens2_pose, tipsv2, track_on, triposr, unidepth_v2, unik3d, vggt, vggt_omega, video_depth_anything, vjepa2, waft, waft_stereo |
 | `ffs_cutlass` | c_foundationstereo |
 | `flash80` | c_radio |
-| `flash_hacc` | depthfm, lotus, marigold, marigold_normals, nnfoundation, sam2, stablenormal, vitmatte |
+| `flash_hacc` | cellpose_sam, depthfm, lotus, marigold, marigold_normals, nnfoundation, sam, sam2, sam_hq, stablenormal, vitmatte |
 | `flow_upsample` | flowformer, flowseek, gmflow, memfof, recover |
 | `flowseek_corr` | flowseek |
 | `fs` | c_foundationstereo, convnext, convnext_features, dinov3_convnext, foundationstereo, memfof |
@@ -150,7 +150,7 @@ Each family's kernels backend needs these libraries; `fastforks env` shows wheth
 | `gimm_splat` | gimm_vfi |
 | `gmflow` | gmflow |
 | `gmflow_match` | gmflow |
-| `group_silu` | codeformer, depthfm, lotus, marigold, marigold_normals, mask2former, oneformer, stablenormal, waft_stereo |
+| `group_silu` | codeformer, depthfm, depthsplat, lotus, marigold, marigold_normals, mask2former, mvsplat, oneformer, stablenormal, waft_stereo |
 | `gsraster` | resplat |
 | `hitnet` | hitnet |
 | `hitnet_conv` | hitnet |

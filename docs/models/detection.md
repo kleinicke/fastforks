@@ -96,7 +96,7 @@ Commercial use: yes.
 - Training data: Cellpose-SAM training set: Cellpose (cyto2, nuclei), TissueNet, LIVECell, Omnipose, DeepBacs, YeaZ and the NeurIPS 2022 cell-segmentation challenge (Ma et al. 2024); the encoder was initialised from SAM (SA-1B) (About 22k images from Cellpose, TissueNet, LIVECell, Omnipose, DeepBacs, YeaZ and the NeurIPS 2022 challenge (paper); several are non-commercial. The encoder was initialised from SAM ViT-L.)
 - Licence note: Code and weights are BSD-3-Clause (commercial use allowed), but the training set includes non-commercial data (LIVECell CC-BY-NC-4.0, TissueNet, the Cellpose dataset); check whether that matters for your use.
 - Options: `flow_threshold` = 0.4 (>= 0.0), `cellprob_threshold` = 0.0 (-6.0 to 6.0), `min_size` = 15 (>= 0), `score_threshold` = 0.0 (0.0 to 1.0)
-- Kernel libraries: `cellpose_ops`, `dpt_fused`
+- Kernel libraries: `cellpose_ops`, `dpt_fused`, `flash_hacc`
 - Variants: `cellpose-sam`
 - Outputs: boxes, scores, labels, masks; label_set: `cell-1`
 - Input size: any H x W >= 32, padded to a multiple of 32

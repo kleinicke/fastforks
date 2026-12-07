@@ -106,7 +106,7 @@ Commercial use: yes.
 - Training data: RealEstate10K (camera trajectories of YouTube real-estate videos) (RealEstate10K (YouTube videos, camera poses from ORB-SLAM; research use per its release), from a UniMatch depth / Depth Anything V2 Small initialisation.)
 - Licence note: Only the Small RealEstate10K checkpoint is shipped: MIT code and weights, its monocular branch initialised from Depth Anything V2 Small (Apache-2.0). The Base / Large checkpoints build on Depth Anything V2 Base / Large (CC-BY-NC-4.0) and are not offered.
 - Options: `long_side` = 256 (>= 16), `cuda_graphs` = True (speed only)
-- Kernel libraries: `fastbb`, `cudnn_hacc`, `depthsplat_corr`
+- Kernel libraries: `fastbb`, `cudnn_hacc`, `depthsplat_corr`, `group_silu`
 - Variants: `depthsplat-small-re10k`
 - Outputs: depth, confidence, gaussians; kind: `metric`
 - Input size: any H x W >= 1, resized or padded inside the model
@@ -336,7 +336,7 @@ Commercial use: yes.
 - Training data: RealEstate10K (camera trajectories of YouTube real-estate videos) (RealEstate10K (YouTube videos, camera poses from ORB-SLAM; research use per its release), the backbone initialised from UniMatch (GMDepth, ScanNet).)
 - Licence note: Only the RealEstate10K checkpoint is shipped (MIT code and weights); the ACID checkpoint has the same architecture.
 - Options: `long_side` = 256 (>= 16)
-- Kernel libraries: `cudnn_hacc`, `mvsplat_corr`
+- Kernel libraries: `cudnn_hacc`, `fastbb`, `mvsplat_corr`, `group_silu`
 - Variants: `mvsplat-re10k`
 - Outputs: depth, confidence, gaussians; kind: `metric`
 - Input size: any H x W >= 1, resized or padded inside the model

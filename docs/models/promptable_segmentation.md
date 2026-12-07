@@ -359,7 +359,7 @@ Commercial use: yes.
 - Weights licence: Apache-2.0
 - Licence evidence: https://huggingface.co/lkeab/hq-sam/blob/09b02a333b37772133eff3997bdba997867374b7/README.md (license: apache-2.0); code: https://github.com/SysCV/sam-hq/blob/e696978d60352dc9a26b12631cd91781502c6546/LICENSE
 - Training data: the HQ head is trained on HQSeg-44K (six existing fine-mask datasets, per the paper; their terms were not checked) on top of SAM's frozen weights (SA-1B, under the SA-1B research licence)
-- Kernel libraries: `dpt_fused`, `sam_ops`
+- Kernel libraries: `dpt_fused`, `flash_hacc`, `sam_ops`
 - Variants: `sam-hq-vit-b`, `sam-hq-vit-l`, `sam-hq-vit-h`
 - Outputs: pred_masks, iou_scores
 - Input size: any H x W >= 1, resized inside to the fixed encoder input 1024x1024 (the default export size)
@@ -431,7 +431,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/facebookresearch/segment-anything/blob/main/README.md (License section: model checkpoints and code under Apache 2.0)
 - Training data: SA-1B (11M licensed images, 1.1B automatically generated masks) per the paper; the dataset itself is under the SA-1B research licence
 - Options: `cuda_graphs` = True (speed only)
-- Kernel libraries: `dpt_fused`, `sam_ops`
+- Kernel libraries: `dpt_fused`, `flash_hacc`, `sam_ops`
 - Variants: `sam-vit-b`, `sam-vit-l`, `sam-vit-h`
 - Outputs: pred_masks, iou_scores
 - Input size: any H x W >= 1, resized inside to the fixed encoder input 1024x1024 (the default export size)
