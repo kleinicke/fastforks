@@ -1114,3 +1114,46 @@ dominated by importing torch (and `transformers` for lw-detr, cProfile of lw-det
 coatnet 1.7-2.6, convnext / fastvit / focalnet 2.1-2.3, most others 0.6-2.0. That is a one-time cost per cache entry and
 needs torch to read the checkpoints, so no code change: no win this round. The other 149 refs are over 150 MB and were
 not measured. The 124 measurement cache files (4.7 GB) were deleted by hand afterward. Swap stayed at 3.3-3.4 GB used.
+
+## Round sixteen: per-op GPU hunt in the depth-anything-v2 head (2026-12-07, no change)
+
+Per-stage `mx.eval` timing of the DPT head, fp16 portable, 518x700 (M1 Pro, warm best of 5; scripts not kept).
+
+| stage | dav2-s ms | dav2-l ms | rate (l) |
+| --- | --- | --- | --- |
+| encoder | 41 | 369 | GEMM bound |
+| fuse3 / 2 / 1 / 0 | 0.5 / 0.9 / 1.9 / 6.1 | 1.1 / 4.1 / 11.5 / 36.8 | unit convs 6.6 TFLOP/s |
+| out1 conv (3x3) | 2.6 | 15.3 | 4.6 TFLOP/s |
+| bilinear up h / w (full size) | 1.6 / 3.2 | 7.3 / 13.5 | bandwidth, gathers |
+| out2 conv (Cout 32) + ReLU | 3.0 | 15.6 | 1.7 TFLOP/s (s: 2.2) |
+| out3 (fp32, 32 -> 1) | 0.9 | 1.0 | |
+
+Found: the head's gather-based `resize` is the only stage far from the chip: portable 58.4 / 480 ms against 53.8 / 456
+ms with the `dpt_mlx` Metal kernel (compiled forward; 8 % / 5 % the kernels runner already has). Tried, all rejected:
+
+- `a + (b - a) * t` as an `mx.compile`d function: bit-identical and 25 % faster eager (resize 20.3 -> 15.3 ms at
+  296x400x128 -> 518x700), but the engine's forward is already compiled, so the three operations are fused there:
+  full engine 58.6 -> 59.4 ms (s), 468 -> 464 ms (l), no gain.
+- One pair-gather per axis: same as two gathers. Resize per axis as a matmul with the interpolation matrix (fp16, fp32
+  accumulation, max abs diff 0.006 on unit-variance data): faster for C >= 64 (H pass 3.1 -> 1.5 ms, W pass 6.6 -> 3.6
+  at 148x200x256) but slower for C = 32 at the W pass (2.6 -> 5.1); summed over the head about 9 ms of 468 (dav2-l, 1.9 %)
+  and about 1 ms of 58 (dav2-s), below the 3 % bar, and not bit-identical.
+- out2 conv (the narrow-Cout 3x3, 1.7 TFLOP/s) as one GEMM to 9 x 32 channels plus shifted adds: 14.3 ms against 14.7 for
+  `mx.conv2d` at Cin 128, 9.6 against 2.8 at Cin 32 (the 208 MB intermediate); no gain.
+
+Not looked at: rtdetr, rtmpose (depthwise already in `graph_mlx`), the sam-vit-b decoder. Swap stayed at 2.6-2.8 GB.
+
+## Round seventeen
+
+Per-stage `mx.eval` timing of the decoders and heads not yet covered (M1 Pro, fp16, warm; scripts not kept).
+
+Win: RT-DETRv2 / D-FINE / DEIM `_select` ran the box head on all 8400 memory rows and then took the top 300; it now runs on the gathered rows (bit-identical, `np.array_equal`, batch 2). rtdetrv2-l 51.4 -> 49.9 ms (-2.8 %), rtdetrv2-s 24.1 -> 23.7 (-1.8 %), dfine-m 28.0 -> 26.9 (-3.7 %); peak unchanged. rtdetrv2 is borderline against the 3 % bar, D-FINE / DEIM clear it. The decoder layers are latency bound (about 1.2 ms each, msda 0.35).
+
+Not wins:
+
+- RF-DETR: `_two_stage` is already gather-first, decoder layers already async-pipelined.
+- fast-acvnet (384x1248, 107 ms): `concat_stem` conv3d (1,24,96,312,32 -> 16) 15.7-17.4 ms at 1.1 TFLOP/s (16 %). Depth taps folded into channels + conv2d 15.6, three conv2d summed 17.8, K-chunked fold 15.5, plain GEMM N=16 same time as N=32; `mlx_stereo._wino3d` 106.6 vs 107.0 ms total, peak 893 -> 1026 MB, max diff 58. All rejected.
+- raft-small (448x1024, 87 ms): 12 iterations x 4.8 ms (corr 1.0), fnet 10.2, cnet 6.5. The per-iteration `mx.eval` costs most. `async_eval` -5 % but peak 190 -> 271 MB (large 197 -> 355); eval every 2 iterations 87.0 -> 84.1 ms at 448x1024 but at 1088x1920 peak 452 -> 772 MB with no speedup. Reverted.
+- rtmw-x-384 (batch 4, eager 151.6 ms): head 42.6 ms, `final_layer2` (24x18x960 -> 133, 7x7, fp32 by design) 19.7 ms at 1.1 TFLOP/s; fp32 GEMM with huge K is 33 ms against 7.4 fp16. Padded Cout, grouped split-K (3x slower), chunked sums, per-tap GEMM (17.9) and im2col (82) no better. Needs a custom fp32 kernel or an fp16 head (card rules it out). rtmpose-m head 2.4 of 18 ms.
+
+Not looked at: ViTPose head, SAM / SAM 2 mask decoder and prompt encoder (`mlx_sam_heads`).
