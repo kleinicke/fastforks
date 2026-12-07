@@ -102,8 +102,10 @@ PHOTOS = {  # floor scene prefix -> a mediapipe-assets photo (a synthetic image 
 FILES = {  # floor scene prefix -> a fixed input file of the floor row (not a stereo pair or a hand / face photo)
     "camera.png": _scene_path(DATA, "pose/sam3d/camera.png"),  # sam-3d-body-dinov3-h: skimage camera.png, golden box
     "EdgeTAM repo": _scene_path(DATA, "segmentation/edgetam/truck.jpg"),  # edgetam: truck.jpg 1200x1800
+    "COCO val2017 000000013291.jpg": _scene_path(DATA, "coco/val2017/000000013291.jpg"),  # sapiens2-pose: one GT box
 }
 SAM3D_BOX = [0.0, 62.0, 335.0, 510.0]  # the golden's person box (tools/golden/sam3dbody.py `BOX`)
+COCO_POSE_BOX = [288.33, 138.57, 499.11, 300.42]  # the GT person box of 000000013291.jpg (sapiens2-pose floor rows)
 VIEWS = {"mapanything-apache": 9, "patchmatchnet": 5}  # multi-view scenes of the floor (other models: 8 views)
 SWAPPED = {"patchmatchnet"}  # floor input label is WxH
 STANDARD = {  # the task's standard input of docs/benchmarks.md (tools/gen_docs.py `_STD_SIZE`): compile / tensorrt rows
@@ -270,7 +272,9 @@ def _file_inputs(
     """The floor row's own file.
 
     sam-3d-body's camera.png (grey repeated to RGB, float [0, 1], the golden box; the permuted image is not
-    contiguous, as in results/sam3d/bench.py); edgetam's truck.jpg (uint8 as taken, the bench point prompt).
+    contiguous, as in results/sam3d/bench.py); edgetam's truck.jpg (uint8 as taken, the bench point prompt);
+    sapiens2-pose's COCO image (float [0, 1], its one GT box; the synthetic pose input has one box per 128 px of
+    width, three at 335x500, a different workload, as in results/2026-12-02_speed_rows_driver.py).
     """
     import numpy as np  # noqa: PLC0415
     import torch  # noqa: PLC0415
@@ -280,6 +284,9 @@ def _file_inputs(
         grey = np.array(Image.open(path).convert("L"))
         image = torch.from_numpy(np.repeat(grey[..., None], 3, -1)).permute(2, 0, 1).float().div(255).cuda()
         return (image,), {"boxes": torch.tensor([SAM3D_BOX], dtype=torch.float32).cuda()}
+    if path.name == "000000013291.jpg":
+        image = torch.from_numpy(np.asarray(Image.open(path).convert("RGB"))).permute(2, 0, 1).float().div(255).cuda()
+        return (image,), {"boxes": torch.tensor([COCO_POSE_BOX], dtype=torch.float32).cuda()}
     return (_photo(path, h, w),), kw
 
 
