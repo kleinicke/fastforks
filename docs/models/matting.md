@@ -75,7 +75,7 @@ CPU, float32: max |diff| <= 3.5e-06 vs the original. GPU, float16 (the default),
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `ben2` | 1e-05 / 0.00015 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `window_norm@acfae19bd347:sm_120` |
+| `ben2` | 1e-05 / 0.00015 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `vit_gemm@e24d9aff88e4:sm_120`, `window_norm@acfae19bd347:sm_120` |
 
 </details>
 

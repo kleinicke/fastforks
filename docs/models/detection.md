@@ -124,7 +124,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `cellpose-sam` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `cellpose_ops@a099e7658cdc:sm_120`, `dpt_fused@48e0065bb7cf:sm_120` |
+| `cellpose-sam` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `cellpose_ops@a099e7658cdc:sm_120`, `dpt_fused@48e0065bb7cf:sm_120`, `flash_hacc@22094ea725f8:sm_120` |
 
 ### Limitations
 

@@ -132,7 +132,7 @@ CPU, float32: max |diff| <= 1.6e-05 vs the original. GPU, float16 (the default),
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `depthsplat-small-re10k` | 0.00197 / 0.00896 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `depthsplat_corr@041692f383aa:sm_120`, `fastbb@7d058322634d:sm_120` |
+| `depthsplat-small-re10k` | 0.00198 / 0.00896 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `depthsplat_corr@041692f383aa:sm_120`, `fastbb@7d058322634d:sm_120`, `group_silu@235de3003a5f:sm_120` |
 
 ### Limitations
 
@@ -363,7 +363,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `mvsplat-re10k` | 0.00157 / 0.00724 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `mvsplat_corr@1a556676ed01:sm_120` |
+| `mvsplat-re10k` | 0.00158 / 0.00709 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@7d058322634d:sm_120`, `group_silu@235de3003a5f:sm_120`, `mvsplat_corr@1a556676ed01:sm_120` |
 
 ### Limitations
 
@@ -615,7 +615,7 @@ CPU, float32: max |diff| <= 0.05 vs the original. GPU, float16 (the default), po
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `triposr` | 0.00411 / 0.02334 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `triposr_ops@2e820d86f19f:sm_120` |
+| `triposr` | 0.00398 / 0.02363 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `triposr_ops@2e820d86f19f:sm_120`, `vit_gemm@e24d9aff88e4:sm_120` |
 
 ### Limitations
 

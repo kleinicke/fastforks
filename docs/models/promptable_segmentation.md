@@ -399,9 +399,9 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `sam-hq-vit-b` | 0.00277 / 0.00878 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `sam_ops@c4b74f4e8fc4:sm_120` |
-| `sam-hq-vit-l` | 0.00279 / 0.00969 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `sam_ops@c4b74f4e8fc4:sm_120` |
-| `sam-hq-vit-h` | 0.00134 / 0.00544 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `sam_ops@c4b74f4e8fc4:sm_120` |
+| `sam-hq-vit-b` | 0.00231 / 0.00741 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `flash_hacc@22094ea725f8:sm_120`, `sam_ops@c4b74f4e8fc4:sm_120` |
+| `sam-hq-vit-l` | 0.00282 / 0.00995 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `flash_hacc@22094ea725f8:sm_120`, `sam_ops@c4b74f4e8fc4:sm_120` |
+| `sam-hq-vit-h` | 0.00134 / 0.00544 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `flash_hacc@22094ea725f8:sm_120`, `sam_ops@c4b74f4e8fc4:sm_120` |
 
 ### Limitations
 
@@ -468,9 +468,9 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `sam-vit-b` | 0.00074 / 0.00412 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `sam_ops@c4b74f4e8fc4:sm_120` |
-| `sam-vit-l` | 0.01503 / 0.06518 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `sam_ops@c4b74f4e8fc4:sm_120` |
-| `sam-vit-h` | 0.00354 / 0.01206 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `sam_ops@c4b74f4e8fc4:sm_120` |
+| `sam-vit-b` | 0.001 / 0.00657 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `flash_hacc@22094ea725f8:sm_120`, `sam_ops@c4b74f4e8fc4:sm_120` |
+| `sam-vit-l` | 0.01472 / 0.06274 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `flash_hacc@22094ea725f8:sm_120`, `sam_ops@c4b74f4e8fc4:sm_120` |
+| `sam-vit-h` | 0.00354 / 0.01206 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `flash_hacc@22094ea725f8:sm_120`, `sam_ops@c4b74f4e8fc4:sm_120` |
 
 ### Limitations
 
