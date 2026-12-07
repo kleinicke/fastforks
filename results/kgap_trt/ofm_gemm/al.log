@@ -1,0 +1,239 @@
+## 68d364295 2026-12-07 11:12:14
+USDT:2026-12-07 11:12:19 75980:75980 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-07 11:12:19 75980:75980 SyncActivityProfilerHandler.cpp:46] profiler_stop
+## ['oneformer-swinl-ade20k', '1080', '1920'] GEMM calls (count, op, operands shape s stride o offset p ptr%16, frames); * = misaligned
+   47x linear (1, 250, 256)s(64000, 256, 1)o0p0float16 (256, 256)s(256, 1)o0p0float16 (256,)s(1,)o0p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+   19x linear (1, 250, 256)s(256, 256, 1)o0p0float16 (256, 256)s(256, 1)o0p0float16 (256,)s(1,)o0p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+   18x linear (3456, 768)s(768, 1)o0p0float16 (2304, 768)s(768, 1)o0p0float16 (2304,)s(1,)o0p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+   18x linear (3456, 768)s(768, 1)o0p0float16 (768, 768)s(768, 1)o0p0float16 (768,)s(1,)o0p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+   18x linear (2880, 768)s(768, 1)o0p0float16 (3072, 768)s(768, 1)o0p0float16 (3072,)s(1,)o0p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+   18x linear (2880, 3072)s(3072, 1)o0p0float16 (768, 3072)s(3072, 1)o0p0float16 (768,)s(1,)o0p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+   18x linear (250, 1, 256)s(256, 256, 1)o0p0float16 (256, 256)s(256, 1)o0p0float16 (256,)s(1,)o0p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+   12x linear (1, 15120, 256)s(3870720, 256, 1)o0p0float16 (256, 256)s(256, 1)o0p0float16 (256,)s(1,)o0p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+   10x linear (1, 250, 256)s(256, 256, 1)o0p0float16 (151, 256)s(256, 1)o0p0float16 (151,)s(1,)o0p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+    9x bmm (8, 250, 32)s(8000, 32, 1)o0p0float16 (8, 32, 250)s(8000, 1, 32)o0p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+*   9x bmm (8, 250, 250)s(62500, 250, 1)o0p0float16 (8, 250, 32)s(8000, 32, 1)o0p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+    9x linear (250, 1, 256)s(256, 256, 1)o0p0float16 (2048, 256)s(256, 1)o0p0float16 (2048,)s(1,)o0p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+    9x linear (250, 1, 2048)s(2048, 2048, 1)o0p0float16 (256, 2048)s(2048, 1)o0p0float16 (256,)s(1,)o0p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+    8x linear (249, 1, 256)s(256, 256, 1)o0p0float32 (256, 256)s(256, 1)o0p0float32 (256,)s(1,)o0p0float32
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+    6x linear (1, 15120, 256)s(3870720, 256, 1)o0p0float16 (192, 256)s(256, 1)o0p0float16 (192,)s(1,)o0p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+    6x linear (1, 15120, 256)s(3870720, 256, 1)o0p0float16 (96, 256)s(256, 1)o0p0float16 (96,)s(1,)o0p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+    6x linear (1, 15120, 256)s(3870720, 256, 1)o0p0float16 (1024, 256)s(256, 1)o0p0float16 (1024,)s(1,)o0p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+    6x linear (1, 15120, 1024)s(15482880, 1024, 1)o0p0float16 (256, 1024)s(1024, 1)o0p0float16 (256,)s(1,)o0p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+    3x linear (720, 1, 256)s(256, 256, 1)o0p0float16 (256, 256)s(256, 1)o65536p0float16 (256,)s(1,)o256p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+    3x linear (720, 1, 256)s(256, 256, 1)o0p0float16 (256, 256)s(256, 1)o131072p0float16 (256,)s(1,)o512p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+    3x linear (2880, 1, 256)s(256, 256, 1)o0p0float16 (256, 256)s(256, 1)o65536p0float16 (256,)s(1,)o256p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+    3x linear (2880, 1, 256)s(256, 256, 1)o0p0float16 (256, 256)s(256, 1)o131072p0float16 (256,)s(1,)o512p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+    3x linear (11520, 1, 256)s(256, 256, 1)o0p0float16 (256, 256)s(256, 1)o65536p0float16 (256,)s(1,)o256p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+    3x linear (11520, 1, 256)s(256, 256, 1)o0p0float16 (256, 256)s(256, 1)o131072p0float16 (256,)s(1,)o512p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+    2x linear (48384, 192)s(192, 1)o0p0float16 (576, 192)s(192, 1)o0p0float16 (576,)s(1,)o0p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+    2x linear (48384, 192)s(192, 1)o0p0float16 (192, 192)s(192, 1)o0p0float16 (192,)s(1,)o0p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+    2x linear (46080, 192)s(192, 1)o0p0float16 (768, 192)s(192, 1)o0p0float16 (768,)s(1,)o0p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+    2x linear (46080, 768)s(768, 1)o0p0float16 (192, 768)s(768, 1)o0p0float16 (192,)s(1,)o0p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+    2x linear (12096, 384)s(384, 1)o0p0float16 (1152, 384)s(384, 1)o0p0float16 (1152,)s(1,)o0p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+    2x linear (12096, 384)s(384, 1)o0p0float16 (384, 384)s(384, 1)o0p0float16 (384,)s(1,)o0p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+    2x linear (11520, 384)s(384, 1)o0p0float16 (1536, 384)s(384, 1)o0p0float16 (1536,)s(1,)o0p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+    2x linear (11520, 1536)s(1536, 1)o0p0float16 (384, 1536)s(1536, 1)o0p0float16 (384,)s(1,)o0p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+    2x linear (864, 1536)s(1536, 1)o0p0float16 (4608, 1536)s(1536, 1)o0p0float16 (4608,)s(1,)o0p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+    2x linear (864, 1536)s(1536, 1)o0p0float16 (1536, 1536)s(1536, 1)o0p0float16 (1536,)s(1,)o0p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+    2x linear (720, 1536)s(1536, 1)o0p0float16 (6144, 1536)s(1536, 1)o0p0float16 (6144,)s(1,)o0p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+    2x linear (720, 6144)s(6144, 1)o0p0float16 (1536, 6144)s(6144, 1)o0p0float16 (1536,)s(1,)o0p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+    2x linear (249, 1, 256)s(256, 256, 1)o0p0float32 (256, 256)s(256, 1)o65536p0float32 (256,)s(1,)o256p0float32
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+    2x linear (249, 1, 256)s(256, 256, 1)o0p0float32 (256, 256)s(256, 1)o131072p0float32 (256,)s(1,)o512p0float32
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+    2x linear (46080, 1, 256)s(256, 256, 1)o0p0float16 (256, 256)s(256, 1)o0p0float16 (256,)s(1,)o0p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+    2x linear (46080, 1, 256)s(256, 256, 1)o0p0float16 (256, 256)s(256, 1)o65536p0float16 (256,)s(1,)o256p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+    2x linear (249, 1, 256)s(256, 256, 1)o0p0float32 (2048, 256)s(256, 1)o0p0float32 (2048,)s(1,)o0p0float32
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+    2x linear (249, 1, 2048)s(2048, 2048, 1)o0p0float32 (256, 2048)s(2048, 1)o0p0float32 (256,)s(1,)o0p0float32
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+    1x linear (1, 11520, 768)s(8847360, 768, 1)o0p0float16 (384, 768)s(768, 1)o0p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+    1x linear (1, 2880, 1536)s(4423680, 1536, 1)o0p0float16 (768, 1536)s(1536, 1)o0p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+    1x linear (1, 720, 3072)s(2211840, 3072, 1)o0p0float16 (1536, 3072)s(3072, 1)o0p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+## GEMM kernels by parent op
+  11.90 ms  74x void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_128x256_32x3_tn_align2>(cutlass_80_te <- ? 
+   4.41 ms  31x void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_128x128_64x3_tn_align8>(cutlass_80_te <- ? 
+   1.87 ms  12x void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_256x128_32x3_tn_align2>(cutlass_80_te <- ? 
+   1.39 ms  20x void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_128x128_32x5_tn_align8>(cutlass_80_te <- ? 
+   0.26 ms  18x void cutlass::Kernel2<cutlass_80_wmma_tensorop_h161616gemm_32x32_64x1_tn_align8>(cutlass_8 <- ? 
+   0.25 ms  84x void cutlass::Kernel2<cutlass_80_wmma_tensorop_h161616gemm_32x32_128x2_tn_align8>(cutlass_ <- ? 
+   0.24 ms  15x void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_256x64_32x4_tn_align8>(cutlass_80_ten <- ? 
+   0.18 ms   6x void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_64x256_32x4_tn_align8>(cutlass_80_ten <- ? 
+   0.16 ms  12x void cutlass::Kernel2<cutlass_80_simt_sgemm_64x64_8x5_tn_align1>(cutlass_80_simt_sgemm_64x <- ? 
+   0.13 ms   2x void sgemm_largek_lds64<true, false, 5, 5, 4, 4, 4, 34>(float*, float const*, float const* <- ? 
+   0.06 ms   1x sm80_xmma_fprop_implicit_gemm_indexed_wo_smem_f16f16_f16f32_f32_nhwckrsc_nhwc_tilesize128x <- ? 
+   0.06 ms   2x void cutlass::Kernel2<cutlass_80_simt_sgemm_128x64_8x5_tn_align1>(cutlass_80_simt_sgemm_12 <- ? 
+   0.06 ms   9x void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_64x64_64x6_tn_align8>(cutlass_80_tens <- ? 
+   0.04 ms  10x void cutlass::Kernel2<cutlass_75_wmma_tensorop_h161616gemm_32x32_128x2_tn_align1>(cutlass_ <- ? 
+   0.04 ms   9x void cutlass::Kernel2<cutlass_80_wmma_tensorop_h161616gemm_32x32_32x1_tn_align2>(cutlass_8 <- ? 
+   0.03 ms   1x sm80_xmma_fprop_implicit_gemm_f16f16_f16f32_f32_nhwckrsc_nhwc_tilesize64x64x64_stage4_warp <- ? 
+   0.03 ms   9x void cutlass::Kernel2<cutlass_80_wmma_tensorop_h161616gemm_32x32_64x1_nn_align2>(cutlass_8 <- ? 
+   0.03 ms   1x sm80_xmma_fprop_implicit_gemm_indexed_f16f16_f16f32_f32_nhwckrsc_nhwc_tilesize64x32x64_sta <- ? 
+## 68d364295 2026-12-07 11:13:35
+## kernels by op
+USDT:2026-12-07 11:13:40 76437:76437 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-07 11:13:40 76437:76437 SyncActivityProfilerHandler.cpp:46] profiler_stop
+## ['oneformer-swinl-ade20k', '1080', '1920'] GEMM calls (count, op, operands shape s stride o offset p ptr%16, frames); * = misaligned
+   47x linear (1, 250, 256)s(64000, 256, 1)o0p0float16 (256, 256)s(256, 1)o0p0float16 (256,)s(1,)o0p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+   19x linear (1, 250, 256)s(256, 256, 1)o0p0float16 (256, 256)s(256, 1)o0p0float16 (256,)s(1,)o0p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+   18x linear (3456, 768)s(768, 1)o0p0float16 (2304, 768)s(768, 1)o0p0float16 (2304,)s(1,)o0p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+   18x linear (3456, 768)s(768, 1)o0p0float16 (768, 768)s(768, 1)o0p0float16 (768,)s(1,)o0p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+   18x linear (2880, 768)s(768, 1)o0p0float16 (3072, 768)s(768, 1)o0p0float16 (3072,)s(1,)o0p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+   18x linear (2880, 3072)s(3072, 1)o0p0float16 (768, 3072)s(3072, 1)o0p0float16 (768,)s(1,)o0p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+   18x linear (250, 1, 256)s(256, 256, 1)o0p0float16 (256, 256)s(256, 1)o0p0float16 (256,)s(1,)o0p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+   12x linear (1, 15120, 256)s(3870720, 256, 1)o0p0float16 (256, 256)s(256, 1)o0p0float16 (256,)s(1,)o0p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+   10x linear (1, 250, 256)s(256, 256, 1)o0p0float16 (151, 256)s(256, 1)o0p0float16 (151,)s(1,)o0p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+    9x bmm (8, 250, 32)s(8000, 32, 1)o0p0float16 (8, 32, 250)s(8000, 1, 32)o0p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+*   9x bmm (8, 250, 250)s(62500, 250, 1)o0p0float16 (8, 250, 32)s(8000, 32, 1)o0p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+    9x linear (250, 1, 256)s(256, 256, 1)o0p0float16 (2048, 256)s(256, 1)o0p0float16 (2048,)s(1,)o0p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+    9x linear (250, 1, 2048)s(2048, 2048, 1)o0p0float16 (256, 2048)s(2048, 1)o0p0float16 (256,)s(1,)o0p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+    8x linear (249, 1, 256)s(256, 256, 1)o0p0float32 (256, 256)s(256, 1)o0p0float32 (256,)s(1,)o0p0float32
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+    6x linear (1, 15120, 256)s(3870720, 256, 1)o0p0float16 (192, 256)s(256, 1)o0p0float16 (192,)s(1,)o0p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+    6x linear (1, 15120, 256)s(3870720, 256, 1)o0p0float16 (96, 256)s(256, 1)o0p0float16 (96,)s(1,)o0p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+    6x linear (1, 15120, 256)s(3870720, 256, 1)o0p0float16 (1024, 256)s(256, 1)o0p0float16 (1024,)s(1,)o0p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+    6x linear (1, 15120, 1024)s(15482880, 1024, 1)o0p0float16 (256, 1024)s(1024, 1)o0p0float16 (256,)s(1,)o0p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+    3x linear (720, 1, 256)s(256, 256, 1)o0p0float16 (256, 256)s(256, 1)o65536p0float16 (256,)s(1,)o256p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+    3x linear (720, 1, 256)s(256, 256, 1)o0p0float16 (256, 256)s(256, 1)o131072p0float16 (256,)s(1,)o512p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+    3x linear (2880, 1, 256)s(256, 256, 1)o0p0float16 (256, 256)s(256, 1)o65536p0float16 (256,)s(1,)o256p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+    3x linear (2880, 1, 256)s(256, 256, 1)o0p0float16 (256, 256)s(256, 1)o131072p0float16 (256,)s(1,)o512p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+    3x linear (11520, 1, 256)s(256, 256, 1)o0p0float16 (256, 256)s(256, 1)o65536p0float16 (256,)s(1,)o256p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+    3x linear (11520, 1, 256)s(256, 256, 1)o0p0float16 (256, 256)s(256, 1)o131072p0float16 (256,)s(1,)o512p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+    2x linear (48384, 192)s(192, 1)o0p0float16 (576, 192)s(192, 1)o0p0float16 (576,)s(1,)o0p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+    2x linear (48384, 192)s(192, 1)o0p0float16 (192, 192)s(192, 1)o0p0float16 (192,)s(1,)o0p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+    2x linear (46080, 192)s(192, 1)o0p0float16 (768, 192)s(192, 1)o0p0float16 (768,)s(1,)o0p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+    2x linear (46080, 768)s(768, 1)o0p0float16 (192, 768)s(768, 1)o0p0float16 (192,)s(1,)o0p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+    2x linear (12096, 384)s(384, 1)o0p0float16 (1152, 384)s(384, 1)o0p0float16 (1152,)s(1,)o0p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+    2x linear (12096, 384)s(384, 1)o0p0float16 (384, 384)s(384, 1)o0p0float16 (384,)s(1,)o0p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+    2x linear (11520, 384)s(384, 1)o0p0float16 (1536, 384)s(384, 1)o0p0float16 (1536,)s(1,)o0p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+    2x linear (11520, 1536)s(1536, 1)o0p0float16 (384, 1536)s(1536, 1)o0p0float16 (384,)s(1,)o0p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+    2x linear (864, 1536)s(1536, 1)o0p0float16 (4608, 1536)s(1536, 1)o0p0float16 (4608,)s(1,)o0p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+    2x linear (864, 1536)s(1536, 1)o0p0float16 (1536, 1536)s(1536, 1)o0p0float16 (1536,)s(1,)o0p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+    2x linear (720, 1536)s(1536, 1)o0p0float16 (6144, 1536)s(1536, 1)o0p0float16 (6144,)s(1,)o0p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+    2x linear (720, 6144)s(6144, 1)o0p0float16 (1536, 6144)s(6144, 1)o0p0float16 (1536,)s(1,)o0p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+    2x linear (249, 1, 256)s(256, 256, 1)o0p0float32 (256, 256)s(256, 1)o65536p0float32 (256,)s(1,)o256p0float32
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+    2x linear (249, 1, 256)s(256, 256, 1)o0p0float32 (256, 256)s(256, 1)o131072p0float32 (256,)s(1,)o512p0float32
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+    2x linear (46080, 1, 256)s(256, 256, 1)o0p0float16 (256, 256)s(256, 1)o0p0float16 (256,)s(1,)o0p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+    2x linear (46080, 1, 256)s(256, 256, 1)o0p0float16 (256, 256)s(256, 1)o65536p0float16 (256,)s(1,)o256p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+    2x linear (249, 1, 256)s(256, 256, 1)o0p0float32 (2048, 256)s(256, 1)o0p0float32 (2048,)s(1,)o0p0float32
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+    2x linear (249, 1, 2048)s(2048, 2048, 1)o0p0float32 (256, 2048)s(2048, 1)o0p0float32 (256,)s(1,)o0p0float32
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+    1x linear (1, 11520, 768)s(8847360, 768, 1)o0p0float16 (384, 768)s(768, 1)o0p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+    1x linear (1, 2880, 1536)s(4423680, 1536, 1)o0p0float16 (768, 1536)s(1536, 1)o0p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+    1x linear (1, 720, 3072)s(2211840, 3072, 1)o0p0float16 (1536, 3072)s(3072, 1)o0p0float16
+        al.py:39 < eval_frame.py:1548 < _compile.py:54
+## GEMM kernels by parent op
+   3.56 ms  18x gemm_128x256_32x3_tn_align2>(cutlass_80_tensorop_h16816gemm_ <- aten::addmm [[3072], [2880, 768], [768, 3072], [], []]
+   3.12 ms  18x gemm_128x256_32x3_tn_align2>(cutlass_80_tensorop_h16816gemm_ <- aten::addmm [[2304], [3456, 768], [768, 2304], [], []]
+   2.99 ms  18x gemm_128x128_64x3_tn_align8>(cutlass_80_tensorop_h16816gemm_ <- aten::addmm [[768], [2880, 3072], [3072, 768], [], []]
+   1.26 ms  10x gemm_256x128_32x3_tn_align2>(cutlass_80_tensorop_h16816gemm_ <- aten::bmm [[1, 250, 256], [1, 256, 46080]]
+   1.07 ms  18x gemm_128x128_32x5_tn_align8>(cutlass_80_tensorop_h16816gemm_ <- aten::addmm [[768], [3456, 768], [768, 768], [], []]
+   0.90 ms   6x gemm_128x256_32x3_tn_align2>(cutlass_80_tensorop_h16816gemm_ <- aten::addmm [[1024], [15120, 256], [256, 1024], [], []]
+   0.70 ms   6x gemm_128x128_64x3_tn_align8>(cutlass_80_tensorop_h16816gemm_ <- aten::addmm [[256], [15120, 1024], [1024, 256], [], []]
+   0.65 ms   2x gemm_128x256_32x3_tn_align2>(cutlass_80_tensorop_h16816gemm_ <- aten::addmm [[768], [46080, 192], [192, 768], [], []]
+   0.61 ms   2x gemm_256x128_32x3_tn_align2>(cutlass_80_tensorop_h16816gemm_ <- aten::addmm [[192], [46080, 768], [768, 192], [], []]
+   0.59 ms   2x gemm_128x256_32x3_tn_align2>(cutlass_80_tensorop_h16816gemm_ <- aten::addmm [[576], [48384, 192], [192, 576], [], []]
+   0.55 ms   4x gemm_128x256_32x3_tn_align2>(cutlass_80_tensorop_h16816gemm_ <- aten::addmm [[256], [46080, 256], [256, 256], [], []]
+   0.53 ms  12x gemm_128x256_32x3_tn_align2>(cutlass_80_tensorop_h16816gemm_ <- aten::addmm [[256], [15120, 256], [256, 256], [], []]
+   0.47 ms   2x gemm_128x256_32x3_tn_align2>(cutlass_80_tensorop_h16816gemm_ <- aten::addmm [[384], [11520, 1536], [1536, 384], [], []]
+   0.45 ms   2x gemm_128x256_32x3_tn_align2>(cutlass_80_tensorop_h16816gemm_ <- aten::addmm [[1536], [11520, 384], [384, 1536], [], []]
+   0.38 ms   2x gemm_128x256_32x3_tn_align2>(cutlass_80_tensorop_h16816gemm_ <- aten::addmm [[6144], [720, 1536], [1536, 6144], [], []]
+   0.36 ms   2x gemm_128x256_32x3_tn_align2>(cutlass_80_tensorop_h16816gemm_ <- aten::addmm [[1152], [12096, 384], [384, 1152], [], []]
+   0.32 ms   2x gemm_128x128_32x5_tn_align8>(cutlass_80_tensorop_h16816gemm_ <- aten::addmm [[1536], [720, 6144], [6144, 1536], [], []]
+   0.31 ms   2x gemm_128x128_64x3_tn_align8>(cutlass_80_tensorop_h16816gemm_ <- aten::addmm [[4608], [864, 1536], [1536, 4608], [], []]
+   0.25 ms  84x gemm_32x32_128x2_tn_align8>(cutlass_80_wmma_tensorop_h161616 <- aten::addmm [[256], [250, 256], [256, 256], [], []]
+   0.23 ms   2x gemm_128x256_32x3_tn_align2>(cutlass_80_tensorop_h16816gemm_ <- aten::addmm [[192], [48384, 192], [192, 192], [], []]
+   0.18 ms   6x gemm_64x256_32x4_tn_align8>(cutlass_80_tensorop_h16816gemm_6 <- aten::addmm [[192], [15120, 256], [256, 192], [], []]
+   0.18 ms   6x gemm_256x64_32x4_tn_align8>(cutlass_80_tensorop_h16816gemm_2 <- aten::addmm [[256], [11520, 256], [256, 256], [], []]
+   0.17 ms   1x gemm_128x256_32x3_tn_align2>(cutlass_80_tensorop_h16816gemm_ <- cuLaunchKernel []
+   0.16 ms  12x gemm_64x64_8x5_tn_align1>(cutlass_80_simt_sgemm_64x64_8x5_tn <- aten::addmm [[256], [249, 256], [256, 256], [], []]
+   0.15 ms   6x gemm_32x32_64x1_tn_align8>(cutlass_80_wmma_tensorop_h161616g <- aten::addmm [[96], [15120, 256], [256, 96], [], []]
+   0.13 ms   2x gemm_largek_lds64<true, false, 5, 5, 4, 4, 4, 34>(float*, fl <- aten::addmm [[256], [249, 2048], [2048, 256], [], []]
+   0.13 ms   2x gemm_128x128_64x3_tn_align8>(cutlass_80_tensorop_h16816gemm_ <- aten::addmm [[1536], [864, 1536], [1536, 1536], [], []]
+   0.12 ms   2x gemm_128x256_32x3_tn_align2>(cutlass_80_tensorop_h16816gemm_ <- aten::addmm [[384], [12096, 384], [384, 384], [], []]
+   0.10 ms   1x gemm_128x128_64x3_tn_align8>(cutlass_80_tensorop_h16816gemm_ <- aten::mm [[11520, 768], [768, 384]]
+   0.09 ms   1x gemm_128x128_64x3_tn_align8>(cutlass_80_tensorop_h16816gemm_ <- aten::mm [[720, 3072], [3072, 1536]]

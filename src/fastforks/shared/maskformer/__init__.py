@@ -76,12 +76,13 @@ def _interior_first(nh: int, nw: int) -> torch.Tensor:
 
 
 @functools.lru_cache(maxsize=16)
-def _geom(h: int, w: int, ws: int, s: int, device: torch.device) -> _Geom:
+def _geom(h: int, w: int, ws: int, s: int, device: torch.device, grid: bool = False) -> _Geom:  # noqa: FBT001, FBT002, PLR0913, PLR0917
+    """`grid`: windows in row-major grid order, no mask (`swin_attn` masks the shift regions itself)."""
     hp, wp = -(-h // ws) * ws, -(-w // ws) * ws
     nh, nw = hp // ws, wp // ws
     gy, gx = torch.meshgrid(torch.arange(nh), torch.arange(nw), indexing="ij")
     wy, wx = gy.flatten(), gx.flatten()  # no comprehension / nonzero: dynamo compiles this fullgraph
-    if s > 0:
+    if s > 0 and not grid:
         order = _interior_first(nh, nw)
         interior = (nh - 1) * (nw - 1)
     else:
@@ -97,7 +98,7 @@ def _geom(h: int, w: int, ws: int, s: int, device: torch.device) -> _Geom:
     inv = torch.zeros(max(n + 1, rows), dtype=torch.long)
     inv = inv.scatter_(0, torch.where(valid, src, n), torch.arange(rows))[:n]
     mask = None
-    if s > 0 and interior < nh * nw:  # transformers `get_attn_mask` regions, border windows only
+    if s > 0 and interior < nh * nw and not grid:  # transformers `get_attn_mask` regions, border windows only
         reg = ((y >= hp - ws).long() + (y >= hp - s).long()) * 3 + (x >= wp - ws).long() + (x >= wp - s).long()
         rb = reg[interior:]
         mask = torch.where(rb[:, None, :] != rb[:, :, None], -100.0, 0.0).to(device)
@@ -132,8 +133,6 @@ def _swin_layer(  # the signature of transformers' `SwinLayer.forward`
         out = base_type(self).forward(self, hidden_states, input_dimensions, always_partition, **kw)
         self.window_size, self.shift_size = ws, s  # transformers clamps them on small maps
         return out
-    geom = _geom.__wrapped__ if torch.compiler.is_compiling() else _geom  # dynamo warns on lru_cache
-    g = geom(h, w, ws, s, hidden_states.device)
     a = self.attention
     hd = a.head_dim
     nh = c // hd
@@ -141,6 +140,10 @@ def _swin_layer(  # the signature of transformers' `SwinLayer.forward`
     ln1, ln2 = self.layernorm_before, self.layernorm_after
     x = hidden_states.reshape(n, c)
     fused = self.ff_kernels and x.is_cuda and x.dtype == torch.float16
+    fa = self.ff_attn  # `swin_attn` (q / k / v rows in 16-byte steps: C % 8 == 0)
+    fa = fa if fused and fa is not None and (ws, hd) == (fa.WINDOW, fa.HEAD_DIM) and c % 8 == 0 else None
+    geom = _geom.__wrapped__ if torch.compiler.is_compiling() else _geom  # dynamo warns on lru_cache
+    g = geom(h, w, ws, s, hidden_states.device, fa is not None)
     if fused:
         win = x.new_empty((g.rows, c))
         args = (x, g.idx_k, ln1.weight, ln1.bias, win, g.rows, c, float(ln1.eps))
@@ -151,7 +154,9 @@ def _swin_layer(  # the signature of transformers' `SwinLayer.forward`
     qkv = F.linear(win, a.ff_qkv_w, a.ff_qkv_b).view(g.windows, t, 3, nh, hd).permute(2, 0, 3, 1, 4)
     q, k, v = qkv.unbind(0)
     rpb, ni = a.ff_rpb, g.interior
-    if g.mask is None:
+    if fa is not None:  # [1, windows, T, heads, head dim]: the projection's row layout
+        o = fa.attention(q[None], k[None], v[None], rpb[0], -(-w // ws), s).view(g.rows, c)
+    elif g.mask is None:
         o = F.scaled_dot_product_attention(q, k, v, attn_mask=rpb.expand(g.windows, -1, -1, -1), scale=a.scaling)
     else:
         bm = rpb + to_run_dtype(g.mask[:, None], x.dtype)  # .to: a no-op in the float32 MLX twin
@@ -161,7 +166,9 @@ def _swin_layer(  # the signature of transformers' `SwinLayer.forward`
                 q[:ni], k[:ni], v[:ni], attn_mask=rpb.expand(ni, -1, -1, -1), scale=a.scaling
             )
             o = torch.cat([oi, o])
-    o = F.linear(o.transpose(1, 2).reshape(g.rows, c), a.o_proj.weight, a.o_proj.bias)
+    if fa is None:
+        o = o.transpose(1, 2).reshape(g.rows, c)
+    o = F.linear(o, a.o_proj.weight, a.o_proj.bias)
     if fused:
         hs, y = x.new_empty((n, c)), x.new_empty((n, c))
         args = (o, g.inv_k, x, ln2.weight, ln2.bias, hs, y, n, c, float(ln2.eps))
@@ -169,7 +176,16 @@ def _swin_layer(  # the signature of transformers' `SwinLayer.forward`
     else:
         hs = x + o.index_select(0, g.inv)
         y = F.layer_norm(hs, (c,), ln2.weight, ln2.bias, ln2.eps)
-    return (self.mlp(y) + hs).view(b, n, c), None
+    return _swin_mlp(self, y, hs, fused=fused).view(b, n, c), None
+
+
+def _swin_mlp(self: _Hf, y: torch.Tensor, hs: torch.Tensor, *, fused: bool) -> torch.Tensor:
+    """`hs + mlp(y)`; `vit_gemm`: GELU and residual in the GEMM epilogues, written into hs (this layer's own sum)."""
+    mlp, gemm = self.mlp, self.ff_gemm if fused else None
+    if gemm is None:
+        return mlp(y) + hs
+    hid = gemm.gemm(y, mlp.fc1.weight, mlp.fc1.bias, gelu=True)
+    return gemm.gemm(hid, mlp.fc2.weight, mlp.fc2.bias, res=hs, out=hs)
 
 
 @functools.lru_cache(maxsize=16)
@@ -480,7 +496,10 @@ def _patch_backbone_and_decoder(model: _Hf, *, kernels: bool) -> None:
             }
             for k, v in bufs.items():
                 a.register_buffer(k, None if v is None else v.detach(), persistent=False)
-            _patch(m, _swin_layer, ff_window=int(m.window_size), ff_shift=int(m.shift_size), ff_kernels=kernels)
+            _patch(
+                m, _swin_layer, ff_window=int(m.window_size), ff_shift=int(m.shift_size), ff_kernels=kernels,
+                ff_gemm=None, ff_attn=None,
+            )  # fmt: skip
         elif type(m).__name__.endswith("PixelDecoderEncoderMultiscaleDeformableAttention"):
             if kernels:
                 _even(m, "head dim", int(m.d_model) // int(m.n_heads))
@@ -577,6 +596,30 @@ class MaskFormer(torch.nn.Module):
                 for projection, bias in zip(projections, a.ff_qkv_b.chunk(3), strict=True):
                     projection.bias = torch.nn.Parameter(bias, requires_grad=False)
         return self
+
+    def use_swin_kernels(self, libs: Sequence[str], device: torch.device) -> None:
+        """Run the Swin layers (kernels, fp16 CUDA) on the card's libs.
+
+        `vit_gemm`: the MLP as an fc1 + exact GELU and an fc2 + residual GEMM (fp16 accumulation, as the cuBLAS GEMMs
+        here). `swin_attn`: the 12 x 12 window attention with the bias and the shift mask in one kernel (the windows in
+        grid order).
+        """
+        gemm = attn = None
+        if "vit_gemm" in libs:
+            from fastforks.kernels import vit_gemm  # noqa: PLC0415 - loaded only for the cards that list it
+
+            gemm = vit_gemm.load(device)
+        if "swin_attn" in libs:
+            from fastforks.kernels import swin_attn  # noqa: PLC0415 - gated lib
+
+            attn = swin_attn
+        for m in self.model.modules():
+            if type(m).__name__ == "SwinLayer":
+                act = m.mlp.activation_fn
+                exact = type(act).__name__ == "GELUActivation" or (
+                    isinstance(act, torch.nn.GELU) and act.approximate == "none"
+                )
+                m.ff_gemm, m.ff_attn = (gemm if exact else None), attn
 
     def forward(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         """Normalised image `[1, 3, H, W]` (sides multiples of 32) -> mask and class logits (model dtype).

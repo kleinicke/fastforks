@@ -1,0 +1,596 @@
+## fuzz 68d364295 + diff 2026-12-07 11:21:03
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 362 items / 350 deselected / 12 selected
+
+tests/test_kernel_fuzz.py::test_swin_attn[0] PASSED                      [  8%]
+tests/test_kernel_fuzz.py::test_swin_attn[1] PASSED                      [ 16%]
+tests/test_kernel_fuzz.py::test_swin_attn[2] PASSED                      [ 25%]
+tests/test_kernel_fuzz.py::test_swin_attn[3] PASSED                      [ 33%]
+tests/test_kernel_fuzz.py::test_swin_attn[4] PASSED                      [ 41%]
+tests/test_kernel_fuzz.py::test_swin_attn[5] PASSED                      [ 50%]
+tests/test_kernel_fuzz.py::test_maskformer_swin_layer[0] FAILED          [ 58%]
+tests/test_kernel_fuzz.py::test_maskformer_swin_layer[1] FAILED          [ 66%]
+tests/test_kernel_fuzz.py::test_maskformer_swin_layer[2] FAILED          [ 75%]
+tests/test_kernel_fuzz.py::test_maskformer_swin_layer[3] FAILED          [ 83%]
+tests/test_kernel_fuzz.py::test_maskformer_swin_layer[4] FAILED          [ 91%]
+tests/test_kernel_fuzz.py::test_maskformer_swin_layer[5] FAILED          [100%]
+
+=================================== FAILURES ===================================
+________________________ test_maskformer_swin_layer[0] _________________________
+
+dev = device(type='cuda', index=0), seed = 0
+record_property = <function record_property.<locals>.append_property at 0x7f092d077b00>
+
+    @pytest.mark.parametrize("seed", SEEDS)
+    def test_maskformer_swin_layer(dev, seed, record_property):
+        """maskformer's kernels Swin layer (fvm_seg gathers, vit_gemm MLP epilogues, swin_attn on 12 x 12 windows when
+        built) against transformers' float32 `SwinLayer`: windows 12 / 7, shift 0 / half, maps off the window grid."""
+        import types  # noqa: PLC0415
+    
+        from transformers import SwinConfig  # noqa: PLC0415
+        from transformers.models.swin.modeling_swin import SwinLayer  # noqa: PLC0415
+    
+        from fastforks._core.errors import KernelUnavailableError  # noqa: PLC0415
+        from fastforks.shared import maskformer  # noqa: PLC0415
+    
+        libs = ["vit_gemm", "swin_attn"]
+        try:
+            from fastforks.kernels import swin_attn  # noqa: PLC0415 - unpublished library
+    
+            swin_attn.load(dev)
+        except KernelUnavailableError:
+            libs.pop()
+        rng, g = _rng(seed, "maskformer_swin"), _gen(seed)
+        for ws in (12, 7):
+            heads, shift = rng.randint(1, 4), rng.choice((0, ws // 2))
+            h, w = rng.randint(ws + 1, 5 * ws), rng.randint(ws + 1, 5 * ws)
+            layer = SwinLayer(SwinConfig(window_size=ws), heads * 32, (h, w), heads, shift_size=shift).eval()
+            with torch.no_grad():
+                for prm in layer.parameters():
+                    prm.copy_(_randn(g, *prm.shape) * (0.5 if prm.dim() > 1 else 0.2) / max(prm.shape[-1], 1) ** 0.5)
+                for ln in (layer.layernorm_before, layer.layernorm_after):
+                    ln.weight.add_(1.0)
+>               layer.attention.self.relative_position_bias_table.mul_(10.0)
+                ^^^^^^^^^^^^^^^^^^^^
+
+tests/test_kernel_fuzz.py:996: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = SwinAttention(
+  (q_proj): Linear(in_features=64, out_features=64, bias=True)
+  (k_proj): Linear(in_features=64, out_f...  (o_proj): Linear(in_features=64, out_features=64, bias=True)
+  (relative_position_bias): SwinRelativePositionBias()
+)
+name = 'self'
+
+    def __getattr__(self, name: str) -> Union[Tensor, "Module"]:
+        if "_parameters" in self.__dict__:
+            _parameters = self.__dict__["_parameters"]
+            if name in _parameters:
+                return _parameters[name]
+        if "_buffers" in self.__dict__:
+            _buffers = self.__dict__["_buffers"]
+            if name in _buffers:
+                return _buffers[name]
+        if "_modules" in self.__dict__:
+            modules = self.__dict__["_modules"]
+            if name in modules:
+                return modules[name]
+>       raise AttributeError(
+            f"'{type(self).__name__}' object has no attribute '{name}'"
+        )
+E       AttributeError: 'SwinAttention' object has no attribute 'self'
+
+.venv/lib/python3.13/site-packages/torch/nn/modules/module.py:1972: AttributeError
+________________________ test_maskformer_swin_layer[1] _________________________
+
+dev = device(type='cuda', index=0), seed = 1
+record_property = <function record_property.<locals>.append_property at 0x7f06d4e7bec0>
+
+    @pytest.mark.parametrize("seed", SEEDS)
+    def test_maskformer_swin_layer(dev, seed, record_property):
+        """maskformer's kernels Swin layer (fvm_seg gathers, vit_gemm MLP epilogues, swin_attn on 12 x 12 windows when
+        built) against transformers' float32 `SwinLayer`: windows 12 / 7, shift 0 / half, maps off the window grid."""
+        import types  # noqa: PLC0415
+    
+        from transformers import SwinConfig  # noqa: PLC0415
+        from transformers.models.swin.modeling_swin import SwinLayer  # noqa: PLC0415
+    
+        from fastforks._core.errors import KernelUnavailableError  # noqa: PLC0415
+        from fastforks.shared import maskformer  # noqa: PLC0415
+    
+        libs = ["vit_gemm", "swin_attn"]
+        try:
+            from fastforks.kernels import swin_attn  # noqa: PLC0415 - unpublished library
+    
+            swin_attn.load(dev)
+        except KernelUnavailableError:
+            libs.pop()
+        rng, g = _rng(seed, "maskformer_swin"), _gen(seed)
+        for ws in (12, 7):
+            heads, shift = rng.randint(1, 4), rng.choice((0, ws // 2))
+            h, w = rng.randint(ws + 1, 5 * ws), rng.randint(ws + 1, 5 * ws)
+            layer = SwinLayer(SwinConfig(window_size=ws), heads * 32, (h, w), heads, shift_size=shift).eval()
+            with torch.no_grad():
+                for prm in layer.parameters():
+                    prm.copy_(_randn(g, *prm.shape) * (0.5 if prm.dim() > 1 else 0.2) / max(prm.shape[-1], 1) ** 0.5)
+                for ln in (layer.layernorm_before, layer.layernorm_after):
+                    ln.weight.add_(1.0)
+>               layer.attention.self.relative_position_bias_table.mul_(10.0)
+                ^^^^^^^^^^^^^^^^^^^^
+
+tests/test_kernel_fuzz.py:996: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = SwinAttention(
+  (q_proj): Linear(in_features=32, out_features=32, bias=True)
+  (k_proj): Linear(in_features=32, out_f...  (o_proj): Linear(in_features=32, out_features=32, bias=True)
+  (relative_position_bias): SwinRelativePositionBias()
+)
+name = 'self'
+
+    def __getattr__(self, name: str) -> Union[Tensor, "Module"]:
+        if "_parameters" in self.__dict__:
+            _parameters = self.__dict__["_parameters"]
+            if name in _parameters:
+                return _parameters[name]
+        if "_buffers" in self.__dict__:
+            _buffers = self.__dict__["_buffers"]
+            if name in _buffers:
+                return _buffers[name]
+        if "_modules" in self.__dict__:
+            modules = self.__dict__["_modules"]
+            if name in modules:
+                return modules[name]
+>       raise AttributeError(
+            f"'{type(self).__name__}' object has no attribute '{name}'"
+        )
+E       AttributeError: 'SwinAttention' object has no attribute 'self'
+
+.venv/lib/python3.13/site-packages/torch/nn/modules/module.py:1972: AttributeError
+________________________ test_maskformer_swin_layer[2] _________________________
+
+dev = device(type='cuda', index=0), seed = 2
+record_property = <function record_property.<locals>.append_property at 0x7f06d4eed8a0>
+
+    @pytest.mark.parametrize("seed", SEEDS)
+    def test_maskformer_swin_layer(dev, seed, record_property):
+        """maskformer's kernels Swin layer (fvm_seg gathers, vit_gemm MLP epilogues, swin_attn on 12 x 12 windows when
+        built) against transformers' float32 `SwinLayer`: windows 12 / 7, shift 0 / half, maps off the window grid."""
+        import types  # noqa: PLC0415
+    
+        from transformers import SwinConfig  # noqa: PLC0415
+        from transformers.models.swin.modeling_swin import SwinLayer  # noqa: PLC0415
+    
+        from fastforks._core.errors import KernelUnavailableError  # noqa: PLC0415
+        from fastforks.shared import maskformer  # noqa: PLC0415
+    
+        libs = ["vit_gemm", "swin_attn"]
+        try:
+            from fastforks.kernels import swin_attn  # noqa: PLC0415 - unpublished library
+    
+            swin_attn.load(dev)
+        except KernelUnavailableError:
+            libs.pop()
+        rng, g = _rng(seed, "maskformer_swin"), _gen(seed)
+        for ws in (12, 7):
+            heads, shift = rng.randint(1, 4), rng.choice((0, ws // 2))
+            h, w = rng.randint(ws + 1, 5 * ws), rng.randint(ws + 1, 5 * ws)
+            layer = SwinLayer(SwinConfig(window_size=ws), heads * 32, (h, w), heads, shift_size=shift).eval()
+            with torch.no_grad():
+                for prm in layer.parameters():
+                    prm.copy_(_randn(g, *prm.shape) * (0.5 if prm.dim() > 1 else 0.2) / max(prm.shape[-1], 1) ** 0.5)
+                for ln in (layer.layernorm_before, layer.layernorm_after):
+                    ln.weight.add_(1.0)
+>               layer.attention.self.relative_position_bias_table.mul_(10.0)
+                ^^^^^^^^^^^^^^^^^^^^
+
+tests/test_kernel_fuzz.py:996: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = SwinAttention(
+  (q_proj): Linear(in_features=96, out_features=96, bias=True)
+  (k_proj): Linear(in_features=96, out_f...  (o_proj): Linear(in_features=96, out_features=96, bias=True)
+  (relative_position_bias): SwinRelativePositionBias()
+)
+name = 'self'
+
+    def __getattr__(self, name: str) -> Union[Tensor, "Module"]:
+        if "_parameters" in self.__dict__:
+            _parameters = self.__dict__["_parameters"]
+            if name in _parameters:
+                return _parameters[name]
+        if "_buffers" in self.__dict__:
+            _buffers = self.__dict__["_buffers"]
+            if name in _buffers:
+                return _buffers[name]
+        if "_modules" in self.__dict__:
+            modules = self.__dict__["_modules"]
+            if name in modules:
+                return modules[name]
+>       raise AttributeError(
+            f"'{type(self).__name__}' object has no attribute '{name}'"
+        )
+E       AttributeError: 'SwinAttention' object has no attribute 'self'
+
+.venv/lib/python3.13/site-packages/torch/nn/modules/module.py:1972: AttributeError
+________________________ test_maskformer_swin_layer[3] _________________________
+
+dev = device(type='cuda', index=0), seed = 3
+record_property = <function record_property.<locals>.append_property at 0x7f06d4eef560>
+
+    @pytest.mark.parametrize("seed", SEEDS)
+    def test_maskformer_swin_layer(dev, seed, record_property):
+        """maskformer's kernels Swin layer (fvm_seg gathers, vit_gemm MLP epilogues, swin_attn on 12 x 12 windows when
+        built) against transformers' float32 `SwinLayer`: windows 12 / 7, shift 0 / half, maps off the window grid."""
+        import types  # noqa: PLC0415
+    
+        from transformers import SwinConfig  # noqa: PLC0415
+        from transformers.models.swin.modeling_swin import SwinLayer  # noqa: PLC0415
+    
+        from fastforks._core.errors import KernelUnavailableError  # noqa: PLC0415
+        from fastforks.shared import maskformer  # noqa: PLC0415
+    
+        libs = ["vit_gemm", "swin_attn"]
+        try:
+            from fastforks.kernels import swin_attn  # noqa: PLC0415 - unpublished library
+    
+            swin_attn.load(dev)
+        except KernelUnavailableError:
+            libs.pop()
+        rng, g = _rng(seed, "maskformer_swin"), _gen(seed)
+        for ws in (12, 7):
+            heads, shift = rng.randint(1, 4), rng.choice((0, ws // 2))
+            h, w = rng.randint(ws + 1, 5 * ws), rng.randint(ws + 1, 5 * ws)
+            layer = SwinLayer(SwinConfig(window_size=ws), heads * 32, (h, w), heads, shift_size=shift).eval()
+            with torch.no_grad():
+                for prm in layer.parameters():
+                    prm.copy_(_randn(g, *prm.shape) * (0.5 if prm.dim() > 1 else 0.2) / max(prm.shape[-1], 1) ** 0.5)
+                for ln in (layer.layernorm_before, layer.layernorm_after):
+                    ln.weight.add_(1.0)
+>               layer.attention.self.relative_position_bias_table.mul_(10.0)
+                ^^^^^^^^^^^^^^^^^^^^
+
+tests/test_kernel_fuzz.py:996: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = SwinAttention(
+  (q_proj): Linear(in_features=96, out_features=96, bias=True)
+  (k_proj): Linear(in_features=96, out_f...  (o_proj): Linear(in_features=96, out_features=96, bias=True)
+  (relative_position_bias): SwinRelativePositionBias()
+)
+name = 'self'
+
+    def __getattr__(self, name: str) -> Union[Tensor, "Module"]:
+        if "_parameters" in self.__dict__:
+            _parameters = self.__dict__["_parameters"]
+            if name in _parameters:
+                return _parameters[name]
+        if "_buffers" in self.__dict__:
+            _buffers = self.__dict__["_buffers"]
+            if name in _buffers:
+                return _buffers[name]
+        if "_modules" in self.__dict__:
+            modules = self.__dict__["_modules"]
+            if name in modules:
+                return modules[name]
+>       raise AttributeError(
+            f"'{type(self).__name__}' object has no attribute '{name}'"
+        )
+E       AttributeError: 'SwinAttention' object has no attribute 'self'
+
+.venv/lib/python3.13/site-packages/torch/nn/modules/module.py:1972: AttributeError
+________________________ test_maskformer_swin_layer[4] _________________________
+
+dev = device(type='cuda', index=0), seed = 4
+record_property = <function record_property.<locals>.append_property at 0x7f06d4eed440>
+
+    @pytest.mark.parametrize("seed", SEEDS)
+    def test_maskformer_swin_layer(dev, seed, record_property):
+        """maskformer's kernels Swin layer (fvm_seg gathers, vit_gemm MLP epilogues, swin_attn on 12 x 12 windows when
+        built) against transformers' float32 `SwinLayer`: windows 12 / 7, shift 0 / half, maps off the window grid."""
+        import types  # noqa: PLC0415
+    
+        from transformers import SwinConfig  # noqa: PLC0415
+        from transformers.models.swin.modeling_swin import SwinLayer  # noqa: PLC0415
+    
+        from fastforks._core.errors import KernelUnavailableError  # noqa: PLC0415
+        from fastforks.shared import maskformer  # noqa: PLC0415
+    
+        libs = ["vit_gemm", "swin_attn"]
+        try:
+            from fastforks.kernels import swin_attn  # noqa: PLC0415 - unpublished library
+    
+            swin_attn.load(dev)
+        except KernelUnavailableError:
+            libs.pop()
+        rng, g = _rng(seed, "maskformer_swin"), _gen(seed)
+        for ws in (12, 7):
+            heads, shift = rng.randint(1, 4), rng.choice((0, ws // 2))
+            h, w = rng.randint(ws + 1, 5 * ws), rng.randint(ws + 1, 5 * ws)
+            layer = SwinLayer(SwinConfig(window_size=ws), heads * 32, (h, w), heads, shift_size=shift).eval()
+            with torch.no_grad():
+                for prm in layer.parameters():
+                    prm.copy_(_randn(g, *prm.shape) * (0.5 if prm.dim() > 1 else 0.2) / max(prm.shape[-1], 1) ** 0.5)
+                for ln in (layer.layernorm_before, layer.layernorm_after):
+                    ln.weight.add_(1.0)
+>               layer.attention.self.relative_position_bias_table.mul_(10.0)
+                ^^^^^^^^^^^^^^^^^^^^
+
+tests/test_kernel_fuzz.py:996: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = SwinAttention(
+  (q_proj): Linear(in_features=64, out_features=64, bias=True)
+  (k_proj): Linear(in_features=64, out_f...  (o_proj): Linear(in_features=64, out_features=64, bias=True)
+  (relative_position_bias): SwinRelativePositionBias()
+)
+name = 'self'
+
+    def __getattr__(self, name: str) -> Union[Tensor, "Module"]:
+        if "_parameters" in self.__dict__:
+            _parameters = self.__dict__["_parameters"]
+            if name in _parameters:
+                return _parameters[name]
+        if "_buffers" in self.__dict__:
+            _buffers = self.__dict__["_buffers"]
+            if name in _buffers:
+                return _buffers[name]
+        if "_modules" in self.__dict__:
+            modules = self.__dict__["_modules"]
+            if name in modules:
+                return modules[name]
+>       raise AttributeError(
+            f"'{type(self).__name__}' object has no attribute '{name}'"
+        )
+E       AttributeError: 'SwinAttention' object has no attribute 'self'
+
+.venv/lib/python3.13/site-packages/torch/nn/modules/module.py:1972: AttributeError
+________________________ test_maskformer_swin_layer[5] _________________________
+
+dev = device(type='cuda', index=0), seed = 5
+record_property = <function record_property.<locals>.append_property at 0x7f06d4eefb00>
+
+    @pytest.mark.parametrize("seed", SEEDS)
+    def test_maskformer_swin_layer(dev, seed, record_property):
+        """maskformer's kernels Swin layer (fvm_seg gathers, vit_gemm MLP epilogues, swin_attn on 12 x 12 windows when
+        built) against transformers' float32 `SwinLayer`: windows 12 / 7, shift 0 / half, maps off the window grid."""
+        import types  # noqa: PLC0415
+    
+        from transformers import SwinConfig  # noqa: PLC0415
+        from transformers.models.swin.modeling_swin import SwinLayer  # noqa: PLC0415
+    
+        from fastforks._core.errors import KernelUnavailableError  # noqa: PLC0415
+        from fastforks.shared import maskformer  # noqa: PLC0415
+    
+        libs = ["vit_gemm", "swin_attn"]
+        try:
+            from fastforks.kernels import swin_attn  # noqa: PLC0415 - unpublished library
+    
+            swin_attn.load(dev)
+        except KernelUnavailableError:
+            libs.pop()
+        rng, g = _rng(seed, "maskformer_swin"), _gen(seed)
+        for ws in (12, 7):
+            heads, shift = rng.randint(1, 4), rng.choice((0, ws // 2))
+            h, w = rng.randint(ws + 1, 5 * ws), rng.randint(ws + 1, 5 * ws)
+            layer = SwinLayer(SwinConfig(window_size=ws), heads * 32, (h, w), heads, shift_size=shift).eval()
+            with torch.no_grad():
+                for prm in layer.parameters():
+                    prm.copy_(_randn(g, *prm.shape) * (0.5 if prm.dim() > 1 else 0.2) / max(prm.shape[-1], 1) ** 0.5)
+                for ln in (layer.layernorm_before, layer.layernorm_after):
+                    ln.weight.add_(1.0)
+>               layer.attention.self.relative_position_bias_table.mul_(10.0)
+                ^^^^^^^^^^^^^^^^^^^^
+
+tests/test_kernel_fuzz.py:996: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = SwinAttention(
+  (q_proj): Linear(in_features=96, out_features=96, bias=True)
+  (k_proj): Linear(in_features=96, out_f...  (o_proj): Linear(in_features=96, out_features=96, bias=True)
+  (relative_position_bias): SwinRelativePositionBias()
+)
+name = 'self'
+
+    def __getattr__(self, name: str) -> Union[Tensor, "Module"]:
+        if "_parameters" in self.__dict__:
+            _parameters = self.__dict__["_parameters"]
+            if name in _parameters:
+                return _parameters[name]
+        if "_buffers" in self.__dict__:
+            _buffers = self.__dict__["_buffers"]
+            if name in _buffers:
+                return _buffers[name]
+        if "_modules" in self.__dict__:
+            modules = self.__dict__["_modules"]
+            if name in modules:
+                return modules[name]
+>       raise AttributeError(
+            f"'{type(self).__name__}' object has no attribute '{name}'"
+        )
+E       AttributeError: 'SwinAttention' object has no attribute 'self'
+
+.venv/lib/python3.13/site-packages/torch/nn/modules/module.py:1972: AttributeError
+============================= slowest 5 durations ==============================
+2.22s call     tests/test_kernel_fuzz.py::test_maskformer_swin_layer[0]
+0.29s call     tests/test_kernel_fuzz.py::test_swin_attn[0]
+0.07s call     tests/test_kernel_fuzz.py::test_swin_attn[5]
+0.05s call     tests/test_kernel_fuzz.py::test_swin_attn[2]
+0.05s setup    tests/test_kernel_fuzz.py::test_swin_attn[0]
+=========================== short test summary info ============================
+FAILED tests/test_kernel_fuzz.py::test_maskformer_swin_layer[0] - AttributeEr...
+FAILED tests/test_kernel_fuzz.py::test_maskformer_swin_layer[1] - AttributeEr...
+FAILED tests/test_kernel_fuzz.py::test_maskformer_swin_layer[2] - AttributeEr...
+FAILED tests/test_kernel_fuzz.py::test_maskformer_swin_layer[3] - AttributeEr...
+FAILED tests/test_kernel_fuzz.py::test_maskformer_swin_layer[4] - AttributeEr...
+FAILED tests/test_kernel_fuzz.py::test_maskformer_swin_layer[5] - AttributeEr...
+================= 6 failed, 6 passed, 350 deselected in 3.44s ==================
+## goldens SEGON= 68d364295 + diff 2026-12-07 11:21:09
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 3461 items / 3459 deselected / 2 selected
+
+tests/test_golden.py::test_gpu[mask2former-swinl-ade20k@1-kernels] 
+ERRORS mask2former-swinl-ade20k@1 kernels seg= logits mean 1.3733e-05 p99 0.00023048 (bound 0.001 0.01)
+
+PARITY mask2former-swinl-ade20k@1 kernels seg= mean 1.3733e-05 p99 0.00023048 (bound 0.001 0.01)
+PASSED
+tests/test_golden.py::test_gpu[oneformer-swinl-ade20k@1-kernels] 
+ERRORS oneformer-swinl-ade20k@1 kernels seg= logits mean 2.9582e-05 p99 0.00045508 (bound 0.001 0.01)
+
+PARITY oneformer-swinl-ade20k@1 kernels seg= mean 2.9582e-05 p99 0.00045508 (bound 0.001 0.01)
+PASSED
+
+===================== 2 passed, 3459 deselected in 56.83s ======================
+## goldens SEGON=swin_attn 68d364295 + diff 2026-12-07 11:22:08
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 3461 items / 3459 deselected / 2 selected
+
+tests/test_golden.py::test_gpu[mask2former-swinl-ade20k@1-kernels] 
+ERRORS mask2former-swinl-ade20k@1 kernels seg=swin_attn logits mean 1.8168e-05 p99 0.00052369 (bound 0.001 0.01)
+
+PARITY mask2former-swinl-ade20k@1 kernels seg=swin_attn mean 1.8168e-05 p99 0.00052369 (bound 0.001 0.01)
+PASSED
+tests/test_golden.py::test_gpu[oneformer-swinl-ade20k@1-kernels] 
+ERRORS oneformer-swinl-ade20k@1 kernels seg=swin_attn logits mean 4.2028e-05 p99 0.00061291 (bound 0.001 0.01)
+
+PARITY oneformer-swinl-ade20k@1 kernels seg=swin_attn mean 4.2028e-05 p99 0.00061291 (bound 0.001 0.01)
+PASSED
+
+===================== 2 passed, 3459 deselected in 57.20s ======================
+## rules 2026-12-07 11:23:08
+........................................................................ [  2%]
+........................................................................ [  4%]
+........................................................................ [  6%]
+........................................................................ [  9%]
+........................................................................ [ 11%]
+........................................................................ [ 13%]
+........................................................................ [ 16%]
+........................................................................ [ 18%]
+........................................................................ [ 20%]
+........................................................................ [ 23%]
+........................................................................ [ 25%]
+........................................................................ [ 27%]
+........................................................................ [ 30%]
+........................................................................ [ 32%]
+........................................................................ [ 34%]
+........................................................................ [ 37%]
+........................................................................ [ 39%]
+........................................................................ [ 41%]
+........................................................................ [ 44%]
+........................................................................ [ 46%]
+........................................................................ [ 48%]
+........................................................................ [ 50%]
+........................................................................ [ 53%]
+........................................................................ [ 55%]
+........................................................................ [ 57%]
+........................................................................ [ 60%]
+........................................................................ [ 62%]
+........................................................................ [ 64%]
+........................................................................ [ 67%]
+........................................................................ [ 69%]
+........................................................................ [ 71%]
+........................................................................ [ 74%]
+........................................................................ [ 76%]
+........................................................................ [ 78%]
+.....................................................sssssssssssssssssss [ 81%]
+s................................ssssssssssssssssssss................... [ 83%]
+......................sssssssssssssssssssss............................. [ 85%]
+........................................................................ [ 88%]
+........................................................................ [ 90%]
+........................................................................ [ 92%]
+........................................................s............... [ 95%]
+...................F
+=================================== FAILURES ===================================
+_________________________ test_flipped_sam_box_raises __________________________
+
+    def test_flipped_sam_box_raises():
+        fake = types.SimpleNamespace(
+            prompts={"points", "boxes", "masks"}, variant=types.SimpleNamespace(ref="sam"), device=torch.device("cpu")
+        )
+        with pytest.raises(InputError, match="x1 >= x0"):
+>           sam.PromptableSegmentationModel._prompts(fake, {"input_boxes": [[50, 10, 20, 40]]})
+
+tests/test_testuser_fixes_1.py:74: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = namespace(prompts={'points', 'masks', 'boxes'}, variant=namespace(ref='sam'), device=device(type='cpu'))
+given = {'input_boxes': [[50, 10, 20, 40]]}
+kinds = {'boxes', 'masks', 'points'}
+
+    def _prompts(
+        self, given: dict[str, PromptLike], kinds: frozenset[str] | None = None
+    ) -> tuple[dict[str, torch.Tensor], bool]:
+        """Prompt arrays as tensors on the device with a leading `P`, and whether the caller passed `P`.
+    
+        `kinds`: the prompt kinds allowed (default: the model's `prompts`).
+    
+        An empty prompt batch (`P = 0`, e.g. `input_boxes` `[0, 4]`) is kept (the call returns an empty result);
+        points with no point per prompt (`[P, 0, 2]`) are dropped, and raise if they were the only prompt.
+        """
+        if not given:
+            msg = "no prompt given: pass input_points + input_labels, input_boxes and / or input_masks (or text)"
+            raise InputError(msg)
+        if ("input_points" in given) != ("input_labels" in given):
+            msg = "input_points and input_labels go together"
+            raise InputError(msg)
+        kinds = kinds or self.prompts
+        out, batched, caller = {}, set(), {}
+        for name, value in given.items():
+            kind, dims, dtype = _PROMPTS[name]
+            if kind not in kinds:
+                msg = f"{self.variant.ref} takes no {kind} prompts (takes: {sorted(kinds)})"
+                raise InputError(msg)
+>           t = self._numeric(name, value, dtype)
+                ^^^^^^^^^^^^^
+E           AttributeError: 'types.SimpleNamespace' object has no attribute '_numeric'
+
+src/fastforks/promptable_segmentation/_api.py:693: AttributeError
+=========================== short test summary info ============================
+SKIPPED [20] tests/test_policy.py:249: slow (> 1 s): --slow runs it
+SKIPPED [20] tests/test_policy.py:311: slow (> 1 s): --slow runs it
+SKIPPED [20] tests/test_policy.py:416: slow (> 1 s): --slow runs it
+SKIPPED [1] tests/test_policy.py:505: slow (> 1 s): --slow runs it
+SKIPPED [1] tests/test_docs.py:26: slow (> 1 s): --slow runs it
+FAILED tests/test_testuser_fixes_1.py::test_flipped_sam_box_raises - Attribut...
+!!!!!!!!!!!!!!!!!!!!!!!!!! stopping after 1 failures !!!!!!!!!!!!!!!!!!!!!!!!!!!
+1 failed, 2909 passed, 62 skipped in 24.93s
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 362 items / 350 deselected / 12 selected
+
+tests/test_kernel_fuzz.py::test_swin_attn[0] PASSED                      [  8%]
+tests/test_kernel_fuzz.py::test_swin_attn[1] PASSED                      [ 16%]
+tests/test_kernel_fuzz.py::test_swin_attn[2] PASSED                      [ 25%]
+tests/test_kernel_fuzz.py::test_swin_attn[3] PASSED                      [ 33%]
+tests/test_kernel_fuzz.py::test_swin_attn[4] PASSED                      [ 41%]
+tests/test_kernel_fuzz.py::test_swin_attn[5] PASSED                      [ 50%]
+tests/test_kernel_fuzz.py::test_maskformer_swin_layer[0] PASSED          [ 58%]
+tests/test_kernel_fuzz.py::test_maskformer_swin_layer[1] PASSED          [ 66%]
+tests/test_kernel_fuzz.py::test_maskformer_swin_layer[2] PASSED          [ 75%]
+tests/test_kernel_fuzz.py::test_maskformer_swin_layer[3] PASSED          [ 83%]
+tests/test_kernel_fuzz.py::test_maskformer_swin_layer[4] PASSED          [ 91%]
+tests/test_kernel_fuzz.py::test_maskformer_swin_layer[5] PASSED          [100%]
+
+============================= slowest 5 durations ==============================
+3.00s call     tests/test_kernel_fuzz.py::test_maskformer_swin_layer[0]
+0.60s call     tests/test_kernel_fuzz.py::test_maskformer_swin_layer[4]
+0.29s call     tests/test_kernel_fuzz.py::test_swin_attn[0]
+0.07s call     tests/test_kernel_fuzz.py::test_swin_attn[5]
+0.06s call     tests/test_kernel_fuzz.py::test_maskformer_swin_layer[3]
+====================== 12 passed, 350 deselected in 4.67s ======================

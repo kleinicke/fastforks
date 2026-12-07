@@ -1,0 +1,60 @@
+{"op": "swin_attn", "max_rel": 0.00032005400862544775, "p999_rel": 0.00015690726286266, "scale": 2.9804742336273193, "mag": 1.0, "shape": [2, 1, 3, 1]}
+{"op": "swin_attn", "max_rel": 0.00030947334016673267, "p999_rel": 0.00015158332826104015, "scale": 3.2133426666259766, "mag": 1.0, "shape": [1, 4, 4, 3]}
+{"op": "swin_attn", "max_rel": 0.0002635592536535114, "p999_rel": 0.0001289494102820754, "scale": 3.7487077713012695, "mag": 1.0, "shape": [1, 3, 5, 3]}
+{"op": "swin_attn", "max_rel": 0.00033920654095709324, "p999_rel": 0.00020269207016099244, "scale": 0.10031292587518692, "mag": 0.05, "shape": [1, 1, 4, 1]}
+{"op": "swin_attn", "max_rel": 0.0003767159068956971, "p999_rel": 0.00019103077647741884, "scale": 0.14773954451084137, "mag": 0.05, "shape": [2, 2, 1, 5]}
+{"op": "swin_attn", "max_rel": 0.0003578936739359051, "p999_rel": 0.00018413788347970694, "scale": 0.15500979125499725, "mag": 0.05, "shape": [2, 1, 2, 1]}
+{"op": "swin_attn", "max_rel": 0.0002948204055428505, "p999_rel": 0.00017234012193512172, "scale": 26.816190719604492, "mag": 6.0, "shape": [1, 4, 5, 4]}
+{"op": "swin_attn", "max_rel": 0.0003369954356458038, "p999_rel": 0.00020060221140738577, "scale": 23.4375, "mag": 6.0, "shape": [2, 2, 2, 2]}
+{"op": "swin_attn", "max_rel": 0.00030241982312873006, "p999_rel": 0.00017854895850177854, "scale": 25.953125, "mag": 6.0, "shape": [1, 1, 4, 5]}
+{"op": "swin_attn", "max_rel": 0.000298969738651067, "p999_rel": 0.00017382980149704963, "scale": 2.722553253173828, "mag": 1.0, "shape": [1, 1, 4, 3]}
+{"op": "swin_attn", "max_rel": 0.0003286069259047508, "p999_rel": 0.00017133590881712735, "scale": 2.9834344387054443, "mag": 1.0, "shape": [2, 2, 1, 3]}
+{"op": "swin_attn", "max_rel": 0.00033768717548809946, "p999_rel": 0.00015008318587206304, "scale": 3.4249701499938965, "mag": 1.0, "shape": [2, 1, 3, 4]}
+{"op": "swin_attn", "max_rel": 0.0003511844261083752, "p999_rel": 0.00013296163524501026, "scale": 0.13667075335979462, "mag": 0.05, "shape": [2, 1, 1, 4]}
+{"op": "swin_attn", "max_rel": 0.0003573527792468667, "p999_rel": 0.00017960747936740518, "scale": 0.1600397676229477, "mag": 0.05, "shape": [2, 2, 1, 1]}
+{"op": "swin_attn", "max_rel": 0.0002074055082630366, "p999_rel": 0.0001683456648606807, "scale": 0.16308937966823578, "mag": 0.05, "shape": [2, 1, 3, 2]}
+{"op": "swin_attn", "max_rel": 0.00031638500513508916, "p999_rel": 0.0001777996658347547, "scale": 27.140613555908203, "mag": 6.0, "shape": [2, 2, 5, 5]}
+{"op": "swin_attn", "max_rel": 0.0003040227747987956, "p999_rel": 0.00017525756265968084, "scale": 25.640625, "mag": 6.0, "shape": [1, 4, 1, 5]}
+{"op": "swin_attn", "max_rel": 0.00024925224715843797, "p999_rel": 0.00014775010640732944, "scale": 31.34375, "mag": 6.0, "shape": [1, 2, 3, 5]}
+{"op": "swin_attn", "max_rel": 0.00032005400862544775, "p999_rel": 0.00015690726286266, "scale": 2.9804742336273193, "mag": 1.0, "shape": [2, 1, 3, 1]}
+{"op": "swin_attn", "max_rel": 0.00030947334016673267, "p999_rel": 0.00015158332826104015, "scale": 3.2133426666259766, "mag": 1.0, "shape": [1, 4, 4, 3]}
+{"op": "swin_attn", "max_rel": 0.0002635592536535114, "p999_rel": 0.0001289494102820754, "scale": 3.7487077713012695, "mag": 1.0, "shape": [1, 3, 5, 3]}
+{"op": "swin_attn", "max_rel": 0.00033920654095709324, "p999_rel": 0.00020269207016099244, "scale": 0.10031292587518692, "mag": 0.05, "shape": [1, 1, 4, 1]}
+{"op": "swin_attn", "max_rel": 0.0003767159068956971, "p999_rel": 0.00019103077647741884, "scale": 0.14773954451084137, "mag": 0.05, "shape": [2, 2, 1, 5]}
+{"op": "swin_attn", "max_rel": 0.0003578936739359051, "p999_rel": 0.00018413788347970694, "scale": 0.15500979125499725, "mag": 0.05, "shape": [2, 1, 2, 1]}
+{"op": "swin_attn", "max_rel": 0.0002948204055428505, "p999_rel": 0.00017234012193512172, "scale": 26.816190719604492, "mag": 6.0, "shape": [1, 4, 5, 4]}
+{"op": "swin_attn", "max_rel": 0.0003369954356458038, "p999_rel": 0.00020060221140738577, "scale": 23.4375, "mag": 6.0, "shape": [2, 2, 2, 2]}
+{"op": "swin_attn", "max_rel": 0.00030241982312873006, "p999_rel": 0.00017854895850177854, "scale": 25.953125, "mag": 6.0, "shape": [1, 1, 4, 5]}
+{"op": "swin_attn", "max_rel": 0.000298969738651067, "p999_rel": 0.00017382980149704963, "scale": 2.722553253173828, "mag": 1.0, "shape": [1, 1, 4, 3]}
+{"op": "swin_attn", "max_rel": 0.0003286069259047508, "p999_rel": 0.00017133590881712735, "scale": 2.9834344387054443, "mag": 1.0, "shape": [2, 2, 1, 3]}
+{"op": "swin_attn", "max_rel": 0.00033768717548809946, "p999_rel": 0.00015008318587206304, "scale": 3.4249701499938965, "mag": 1.0, "shape": [2, 1, 3, 4]}
+{"op": "swin_attn", "max_rel": 0.0003511844261083752, "p999_rel": 0.00013296163524501026, "scale": 0.13667075335979462, "mag": 0.05, "shape": [2, 1, 1, 4]}
+{"op": "swin_attn", "max_rel": 0.0003573527792468667, "p999_rel": 0.00017960747936740518, "scale": 0.1600397676229477, "mag": 0.05, "shape": [2, 2, 1, 1]}
+{"op": "swin_attn", "max_rel": 0.0002074055082630366, "p999_rel": 0.0001683456648606807, "scale": 0.16308937966823578, "mag": 0.05, "shape": [2, 1, 3, 2]}
+{"op": "swin_attn", "max_rel": 0.00031638500513508916, "p999_rel": 0.0001777996658347547, "scale": 27.140613555908203, "mag": 6.0, "shape": [2, 2, 5, 5]}
+{"op": "swin_attn", "max_rel": 0.0003040227747987956, "p999_rel": 0.00017525756265968084, "scale": 25.640625, "mag": 6.0, "shape": [1, 4, 1, 5]}
+{"op": "swin_attn", "max_rel": 0.00024925224715843797, "p999_rel": 0.00014775010640732944, "scale": 31.34375, "mag": 6.0, "shape": [1, 2, 3, 5]}
+{"op": "maskformer_swin_plain", "max_rel": 0.0006377971731126308, "p999_rel": 0.0004690646892413497, "scale": 4.520179271697998, "window": 12, "shift": 0, "shape": [29, 52, 2], "libs": ["vit_gemm", "swin_attn"]}
+{"op": "maskformer_swin_kernels", "max_rel": 0.0006377971731126308, "p999_rel": 0.00047312607057392597, "scale": 4.520179271697998, "window": 12, "shift": 0, "shape": [29, 52, 2], "libs": ["vit_gemm", "swin_attn"]}
+{"op": "maskformer_swin_plain", "max_rel": 0.0006378925172612071, "p999_rel": 0.0005049188039265573, "scale": 4.127429485321045, "window": 7, "shift": 0, "shape": [8, 33, 1], "libs": ["vit_gemm", "swin_attn"]}
+{"op": "maskformer_swin_kernels", "max_rel": 0.0006378925172612071, "p999_rel": 0.0005049188039265573, "scale": 4.127429485321045, "window": 7, "shift": 0, "shape": [8, 33, 1], "libs": ["vit_gemm", "swin_attn"]}
+{"op": "maskformer_swin_plain", "max_rel": 0.0007012824644334614, "p999_rel": 0.0005219736485742033, "scale": 4.109959125518799, "window": 12, "shift": 0, "shape": [14, 34, 1], "libs": ["vit_gemm", "swin_attn"]}
+{"op": "maskformer_swin_kernels", "max_rel": 0.0007012824644334614, "p999_rel": 0.0005243520718067884, "scale": 4.109959125518799, "window": 12, "shift": 0, "shape": [14, 34, 1], "libs": ["vit_gemm", "swin_attn"]}
+{"op": "maskformer_swin_plain", "max_rel": 0.0006054127588868141, "p999_rel": 0.0004886423703283072, "scale": 4.4673991203308105, "window": 7, "shift": 3, "shape": [12, 18, 2], "libs": ["vit_gemm", "swin_attn"]}
+{"op": "maskformer_swin_kernels", "max_rel": 0.0006054127588868141, "p999_rel": 0.0004886423703283072, "scale": 4.4673991203308105, "window": 7, "shift": 3, "shape": [12, 18, 2], "libs": ["vit_gemm", "swin_attn"]}
+{"op": "maskformer_swin_plain", "max_rel": 0.0007046276587061584, "p999_rel": 0.0005460515385493636, "scale": 4.095522403717041, "window": 12, "shift": 6, "shape": [17, 17, 3], "libs": ["vit_gemm", "swin_attn"]}
+{"op": "maskformer_swin_kernels", "max_rel": 0.0007046276587061584, "p999_rel": 0.0005445961724035442, "scale": 4.095522403717041, "window": 12, "shift": 6, "shape": [17, 17, 3], "libs": ["vit_gemm", "swin_attn"]}
+{"op": "maskformer_swin_plain", "max_rel": 0.0006707783904857934, "p999_rel": 0.00050500372890383, "scale": 4.3462677001953125, "window": 7, "shift": 3, "shape": [13, 30, 3], "libs": ["vit_gemm", "swin_attn"]}
+{"op": "maskformer_swin_kernels", "max_rel": 0.0006707783904857934, "p999_rel": 0.0005121349822729826, "scale": 4.3462677001953125, "window": 7, "shift": 3, "shape": [13, 30, 3], "libs": ["vit_gemm", "swin_attn"]}
+{"op": "maskformer_swin_plain", "max_rel": 0.0006907579954713583, "p999_rel": 0.000430689804488793, "scale": 4.957806587219238, "window": 12, "shift": 6, "shape": [57, 43, 3], "libs": ["vit_gemm", "swin_attn"]}
+{"op": "maskformer_swin_kernels", "max_rel": 0.0006907579954713583, "p999_rel": 0.00043323857244104147, "scale": 4.957806587219238, "window": 12, "shift": 6, "shape": [57, 43, 3], "libs": ["vit_gemm", "swin_attn"]}
+{"op": "maskformer_swin_plain", "max_rel": 0.0006462674937210977, "p999_rel": 0.00046211350127123296, "scale": 4.620676040649414, "window": 7, "shift": 0, "shape": [32, 12, 4], "libs": ["vit_gemm", "swin_attn"]}
+{"op": "maskformer_swin_kernels", "max_rel": 0.0006462674937210977, "p999_rel": 0.0004589660093188286, "scale": 4.620676040649414, "window": 7, "shift": 0, "shape": [32, 12, 4], "libs": ["vit_gemm", "swin_attn"]}
+{"op": "maskformer_swin_plain", "max_rel": 0.0007248760666698217, "p999_rel": 0.0004421605553943664, "scale": 4.817865371704102, "window": 12, "shift": 6, "shape": [45, 37, 2], "libs": ["vit_gemm", "swin_attn"]}
+{"op": "maskformer_swin_kernels", "max_rel": 0.0007248760666698217, "p999_rel": 0.00044953401084057987, "scale": 4.817865371704102, "window": 12, "shift": 6, "shape": [45, 37, 2], "libs": ["vit_gemm", "swin_attn"]}
+{"op": "maskformer_swin_plain", "max_rel": 0.0007099261856637895, "p999_rel": 0.0004983032704330981, "scale": 4.434374809265137, "window": 7, "shift": 0, "shape": [21, 21, 3], "libs": ["vit_gemm", "swin_attn"]}
+{"op": "maskformer_swin_kernels", "max_rel": 0.0007802521577104926, "p999_rel": 0.0004973892355337739, "scale": 4.434374809265137, "window": 7, "shift": 0, "shape": [21, 21, 3], "libs": ["vit_gemm", "swin_attn"]}
+{"op": "maskformer_swin_plain", "max_rel": 0.000886597263161093, "p999_rel": 0.0004707335610873997, "scale": 4.614567279815674, "window": 12, "shift": 0, "shape": [31, 60, 3], "libs": ["vit_gemm", "swin_attn"]}
+{"op": "maskformer_swin_kernels", "max_rel": 0.000886597263161093, "p999_rel": 0.0004770885279867798, "scale": 4.614567279815674, "window": 12, "shift": 0, "shape": [31, 60, 3], "libs": ["vit_gemm", "swin_attn"]}
+{"op": "maskformer_swin_plain", "max_rel": 0.0007320176810026169, "p999_rel": 0.0005324208177626133, "scale": 4.396957874298096, "window": 7, "shift": 0, "shape": [28, 25, 1], "libs": ["vit_gemm", "swin_attn"]}
+{"op": "maskformer_swin_kernels", "max_rel": 0.0007320176810026169, "p999_rel": 0.0005324208177626133, "scale": 4.396957874298096, "window": 7, "shift": 0, "shape": [28, 25, 1], "libs": ["vit_gemm", "swin_attn"]}
