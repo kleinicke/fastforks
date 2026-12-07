@@ -35,7 +35,7 @@ class MlxPortable(Runner):
     """
 
     arrays = "numpy"
-    batch = None
+    batch = 1  # `mlx_net` is one image; the core splits a batch
     dtypes = ("float32", "float16")
     intrinsics = "optional"  # given intrinsics replace the FOV estimate (fx)
 
