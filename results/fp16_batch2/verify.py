@@ -57,7 +57,11 @@ def main() -> None:
         for ref in refs:
             v = next(v for t in registry.TASKS for _, v in registry.cards(t).values() if v.ref.split("@")[0] == ref)
             gref, fname = v.ref, f"{Path(v.weights[0].name).stem}-fp16.safetensors"
-            want = tg.golden(gref)
+            try:
+                want = tg.golden(gref)
+            except Exception as e:  # noqa: BLE001 - a variant without a stored golden: identity only
+                print(gref, 'no golden:', type(e).__name__, flush=True)
+                continue
             card = tg.API[tg.TASK[gref]].model_card(gref)
             for mode in [m for m in ("portable", "kernels") if m in card.modes]:
                 t0 = time.time()

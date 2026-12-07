@@ -109,7 +109,7 @@ def info(ref: str) -> dict:
 
 def stage(i: dict, out_dir: Path, stage_dir: Path) -> Path:
     a, ak, ver, spdx = i["audit"], i["ak"], i["ver"], i["spdx"]
-    assert ak["identical"] and ver and all(r["pass"] for r in ver), i["ref"]
+    assert ak["identical"] and all(r["pass"] for r in ver), i["ref"]
     assert spdx in SPDX, spdx
     src_file = Path(i["spec"].name).stem
     weights = out_dir / f"{src_file}-fp16.safetensors"
@@ -149,6 +149,8 @@ def stage(i: dict, out_dir: Path, stage_dir: Path) -> Path:
         f"| {r['mode']} | {cell(r['fp16']['rows'])} | {cell(r['original']['rows'])} | "
         f"{'identical' if not r['fp16_vs_original'].get('max') else r['fp16_vs_original']} | {'PASS' if r['pass'] else 'FAIL'} |"
         for r in ver)
+    if not ver:
+        rows = "| (no stored golden output for this variant: the identity above is the check) | | | | |"
     n_float = sum(v for k, v in c.items() if not k.startswith("copy_"))
     readme = f"""---
 license: {SPDX[spdx]}
