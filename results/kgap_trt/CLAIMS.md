@@ -240,3 +240,5 @@ CLAIM opus-kgap2 tapir/bootstapir channels-last cost-volume convs 2026-12-07
 DONE opus-kgap2 tapir/bootstapir channels-last cost-volume convs: shipped, LOG 235 2026-12-07
 CLAIM opus-kgap2 megaflow refine: channels-last flow into the update block (block-input copies) 2026-12-07
 DONE opus-kgap2 megaflow refine channels-last flow: shipped, LOG 236 2026-12-07
+CLAIM opus-kgap2 megaflow head pixel_unshuffle copies (fuse prefix layout) 2026-12-07
+DONE opus-kgap2 megaflow head pixel_unshuffle: shipped, LOG 237 2026-12-07

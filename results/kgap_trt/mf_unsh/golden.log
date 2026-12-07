@@ -1,0 +1,13 @@
+## goldens + tests 2026-12-07 13:45:02
+tests/test_golden.py::test_gpu[megaflow@1-portable] PASSED               [ 50%]
+tests/test_golden.py::test_gpu[megaflow@1-kernels] PASSED                [100%]
+====================== 2 passed, 3459 deselected in 7.29s ======================
+tests/test_pixel_unshuffle.py::test_pixel_unshuffle_exact[False-2] PASSED [  5%]
+tests/test_pixel_unshuffle.py::test_pixel_unshuffle_exact[False-4] PASSED [ 11%]
+tests/test_pixel_unshuffle.py::test_pixel_unshuffle_exact[True-2] PASSED [ 17%]
+tests/test_pixel_unshuffle.py::test_pixel_unshuffle_exact[True-4] PASSED [ 23%]
+tests/test_nchw.py::test_nchw_cpu_is_contiguous_copy PASSED              [ 29%]
+tests/test_sdpa_mask.py::test_sdpa_mask_cpu_unchanged PASSED             [ 82%]
+======================== 6 passed, 11 skipped in 1.14s =========================
+tests/test_golden.py::test_cpu_portable[megaflow@1] PASSED               [100%]
+================ 1 passed, 3460 deselected in 91.20s (0:01:31) =================
