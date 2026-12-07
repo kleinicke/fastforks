@@ -2,6 +2,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 import contextlib
+from fastforks.shared.bn_fold import fold_conv_bn
 from .update import BasicMultiUpdateBlock
 from .extractor import BasicEncoder, MultiBasicEncoder, ResidualBlock
 from .corr import CorrBlock1D, PytorchAlternateCorrBlock1D, CorrBlockGather1D
@@ -43,12 +44,12 @@ class RAFTStereo(nn.Module):
         fp32 BN into an fp16 conv produce mixed-type convs TensorRT rejects)."""
 
         def fold(conv, bn):
-            s = bn.weight.float() * torch.rsqrt(bn.running_var.float() + bn.eps)
-            b = conv.bias.float() if conv.bias is not None else torch.zeros_like(s)
-            conv.weight.data = (conv.weight.float() * s.view(-1, 1, 1, 1)).to(conv.weight.dtype)
-            conv.bias = nn.Parameter(
-                ((b - bn.running_mean.float()) * s + bn.bias.float()).to(conv.weight.dtype)
-            )
+            w, b = fold_conv_bn(
+                conv.weight, conv.bias, bn.weight, bn.bias, bn.running_mean, bn.running_var, bn.eps,
+                order="centered", dtype_out=conv.weight.dtype,
+            )  # fmt: skip
+            conv.weight.data = w
+            conv.bias = nn.Parameter(b)
 
         for m in self.modules():
             for c, n in (("conv1", "norm1"), ("conv2", "norm2"), ("conv3", "norm3")):

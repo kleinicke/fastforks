@@ -21,6 +21,7 @@ from fastforks._core.patch import base_type, is_base, override
 from fastforks.flow._runner import Forward, Runner
 from fastforks.kernels import cudnn_hacc, dpt_fused, dw_conv, flow_upsample, recover_motion
 from fastforks.shared import mlx_wrap
+from fastforks.shared.bn_fold import fold_conv_bn
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 
 from .net import BasicBlock, CNBlock, ConvNextBlock, InvertedResidual, ReCoVEr, ResNetFPN, SqueezeExcitation
@@ -34,10 +35,11 @@ if TYPE_CHECKING:
 def _fold(conv: nn.Conv2d, bn: nn.BatchNorm2d) -> None:
     """`bn(conv(x))` -> `conv'(x)` (inference statistics)."""
     mean, var = cast("torch.Tensor", bn.running_mean), cast("torch.Tensor", bn.running_var)  # eval statistics
-    s = bn.weight / torch.sqrt(var + bn.eps)
-    conv.weight.data = conv.weight.data * s.view(-1, 1, 1, 1)
-    b = conv.bias.data if conv.bias is not None else torch.zeros_like(mean)
-    conv.bias = nn.Parameter((b - mean) * s + bn.bias)
+    w, b = fold_conv_bn(
+        conv.weight.data, None if conv.bias is None else conv.bias.data, bn.weight.data, bn.bias.data, mean, var, bn.eps, div=True, order="centered",
+        dtype=conv.weight.dtype,
+    )  # fmt: skip
+    conv.weight.data, conv.bias = w, nn.Parameter(b)
 
 
 def fold_batchnorms(net: nn.Module) -> int:

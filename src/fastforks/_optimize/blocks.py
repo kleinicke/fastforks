@@ -14,6 +14,8 @@ from torch import fx, nn
 
 from fastforks._core.patch import override
 
+from fastforks.shared.bn_fold import fold_conv_bn
+
 from . import ops
 from .graph import recompile
 
@@ -74,12 +76,10 @@ def _fold64(conv: nn.Conv2d, bn: nn.BatchNorm2d) -> tuple[torch.Tensor, torch.Te
     rv, rm = bn.running_var, bn.running_mean
     assert rv is not None  # noqa: S101 - torchvision eval BN
     assert rm is not None  # noqa: S101
-    sc = bn.weight.double() / torch.sqrt(rv.double() + bn.eps)
-    w = conv.weight.double() * sc.view(-1, 1, 1, 1)
-    b = bn.bias.double() - rm.double() * sc
-    if conv.bias is not None:
-        b = b + conv.bias.double() * sc
-    return w, b
+    cb = None if conv.bias is None else conv.bias.detach()
+    return fold_conv_bn(
+        conv.weight.detach(), cb, bn.weight.detach(), bn.bias.detach(), rm, rv, bn.eps, dtype=torch.float64, div=True
+    )
 
 
 def _r(v: int, m: int) -> int:

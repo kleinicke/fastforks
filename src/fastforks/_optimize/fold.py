@@ -15,6 +15,7 @@ import torch
 from torch import fx, nn
 
 from fastforks._core.patch import base_type, is_base, override
+from fastforks.shared.bn_fold import fold_conv_bn
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator
@@ -274,11 +275,12 @@ def fold_bn_hooks(model: nn.Module, size: int = 64) -> int:  # noqa: C901, PLR09
             rv, rm = bn.running_var, bn.running_mean
             assert rv is not None  # noqa: S101 - eval BN with running stats (hooked above)
             assert rm is not None  # noqa: S101
-            sc = (bn.weight.float() if bn.affine else 1) / torch.sqrt(rv.float() + bn.eps)
-            b = (bn.bias.float() if bn.affine else 0) - rm.float() * sc
-            c.weight.data = (c.weight.float() * sc.view(-1, 1, 1, 1)).to(c.weight.dtype)
-            cb = (c.bias.float() * sc + b) if c.bias is not None else b
-            c.bias = nn.Parameter(cb.to(c.weight.dtype))
+            w, cb = fold_conv_bn(
+                c.weight, c.bias, bn.weight if bn.affine else None, bn.bias if bn.affine else None, rm, rv, bn.eps,
+                div=True, dtype_out=c.weight.dtype,
+            )  # fmt: skip
+            c.weight.data = w
+            c.bias = nn.Parameter(cb)
         act, drop = getattr(bn, "act", None), getattr(bn, "drop", None)
         if isinstance(act, nn.Module) and not isinstance(act, nn.Identity):
             r = act if not isinstance(drop, nn.Module) or isinstance(drop, nn.Identity) else nn.Sequential(drop, act)

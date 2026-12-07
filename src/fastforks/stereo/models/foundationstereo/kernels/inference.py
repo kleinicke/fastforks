@@ -30,6 +30,7 @@ from torch.nn.attention import SDPBackend, sdpa_kernel
 
 from fastforks._core.half import fp16_accumulate
 from fastforks._core.kernels import linear
+from fastforks.shared.bn_fold import fold_conv_bn
 from fastforks._core.patch import base_type, is_base, override
 from fastforks.kernels import cudnn_hacc, fs, fs_cutlass, stereo_ops
 from fastforks.kernels.cudnn_hacc import conv_half_acc
@@ -91,16 +92,12 @@ class _Cutlass:
 # ------------------------------------------------------------------------------------------------ preparation
 def _fold(conv: nn.Module, bn: nn.Module) -> None:
     """BN(conv(x)) -> conv'(x), in fp32 (one fp16 rounding of the folded weight later)."""
-    s = bn.weight.detach().float() * torch.rsqrt(bn.running_var.float() + bn.eps)
-    t = bn.bias.detach().float() - bn.running_mean.float() * s
-    w = conv.weight.data.float()
-    if isinstance(conv, (nn.ConvTranspose2d, nn.ConvTranspose3d)):
-        shp = (1, -1) + (1,) * (w.dim() - 2)  # weight (Cin, Cout/groups, k...)
-    else:
-        shp = (-1,) + (1,) * (w.dim() - 1)
-    conv.weight.data = w * s.view(shp)
-    b = conv.bias.data.float() if conv.bias is not None else torch.zeros_like(s)
-    conv.bias = nn.Parameter(b * s + t)
+    conv.weight.data, b = fold_conv_bn(
+        conv.weight.data, None if conv.bias is None else conv.bias.data, bn.weight.detach(), bn.bias.detach(),
+        bn.running_mean, bn.running_var, bn.eps, transposed=isinstance(conv, (nn.ConvTranspose2d, nn.ConvTranspose3d)),
+        groups=conv.groups,
+    )  # fmt: skip
+    conv.bias = nn.Parameter(b)
 
 
 _BN = (nn.BatchNorm2d, nn.BatchNorm3d)

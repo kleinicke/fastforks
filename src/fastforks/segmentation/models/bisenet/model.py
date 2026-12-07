@@ -21,6 +21,7 @@ from fastforks._core.checkpoint import load_strict
 from fastforks.segmentation._runner import Forward, Runner, scale
 from fastforks.segmentation.models.bisenet.net import BiSeNet
 from fastforks.shared import mlx_wrap
+from fastforks.shared.bn_fold import fold_conv_bn
 from fastforks.shared.cnn_kernels import prepare_generic
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.shared.seginfer import resize, target_size, upsample, upsample_argmax
@@ -40,11 +41,11 @@ def _fold(net: torch.nn.Module) -> None:
         for c, b in pairs:
             conv, bn = getattr(parent, c, None), getattr(parent, b, None)
             if isinstance(conv, torch.nn.Conv2d) and isinstance(bn, torch.nn.BatchNorm2d):
-                s = bn.weight * torch.rsqrt(bn.running_var + bn.eps)
-                t = bn.bias - bn.running_mean * s
-                if conv.bias is not None:
-                    t = t + conv.bias * s
-                conv.weight.data.mul_(s.view(-1, 1, 1, 1))
+                w, t = fold_conv_bn(
+                    conv.weight.data, None if conv.bias is None else conv.bias.data, bn.weight.data, bn.bias.data,
+                    bn.running_mean, bn.running_var, bn.eps, dtype=conv.weight.dtype,
+                )  # fmt: skip
+                conv.weight.data.copy_(w)
                 conv.bias = torch.nn.Parameter(t)
                 setattr(parent, b, torch.nn.Identity())
     left = [n for n, m in net.named_modules() if isinstance(m, torch.nn.BatchNorm2d)]
