@@ -1504,6 +1504,19 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         ),
         _TORCH_214_NATIVE,
     ),
+    # rf-detr-seg-xl-coco@1 800x1344. Deltas: -3.908 ms (14.066 -> 10.158; res 244 -> 294 MB); bit-identical incl.
+    # masks (bench input and 8 COCO val images). Rows in the maintainers' log: kgap_trt/det_gap/pins.jsonl
+    ("rf-detr-seg-xl-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
+        (
+            (
+                "fastbb@7d058322634d:sm_120",
+                "fvm_conv@f1d064e539e1:sm_120",
+                "rfdetr_input@fc544cee4666:sm_120",
+            ),
+            ("77d67f2b8033fbb25e23f29c22c02a8f677b3939687e9a1a5fdde3765f33f423",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
     # 1080x1920, bit-identical. Rows in the maintainers' log: kgap/ga_batch8.jsonl
     # yolox-tiny@1 1080x1920: 3.820 -> 1.592 ms.
     ("yolox-tiny@1", "kernels", "float16", "u8-chw-rgb-planar", (1080, 1920)): _profiles(

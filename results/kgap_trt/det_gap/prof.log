@@ -1,0 +1,323 @@
+## 8fb4a85f2 2026-12-07 12:40:28 NVIDIA GeForce RTX 5060 Ti
+[2026-12-07 12:40:31] [WARNING] rf-detr - Using a different number of positional encodings than DINOv2, which means we're not loading DINOv2 backbone weights. This is not a problem if finetuning a pretrained RF-DETR model.
+[2026-12-07 12:40:31] [WARNING] rf-detr - Using patch size 12 instead of 14, which means we're not loading DINOv2 backbone weights. This is not a problem if finetuning a pretrained RF-DETR model.
+## rf-detr-seg-xl-coco 800x1344 shipped: first 332.8 ms, wall 14.133 ms, peak alloc 179 reserved 244 MiB
+Traceback (most recent call last):
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/results/kgap_trt/det_gap/prof.py", line 45, in <module>
+    m = fastforks.load(ref, mode="kernels", device="cuda", **opt)
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/_core/arguments.py", line 139, in load
+    return fn(*args, **kwargs)
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/__init__.py", line 207, in load
+    return task.load(model, mode=mode, device=device, dtype=dtype, weights=weights, **extra, **options)
+           ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/_core/arguments.py", line 139, in load
+    return fn(*args, **kwargs)
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/_core/api.py", line 186, in load
+    return core.load_model(
+           ~~~~~~~~~~~~~~~^
+        task, model, model_cls, mode=mode, device=device, dtype=dtype, options=options, weights=weights
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/_core/model.py", line 1157, in load_model
+    return load_variant(
+        task, card, variant, cls, mode=mode, device=device, dtype=dtype, options=options, weights=weights
+    )
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/_core/model.py", line 1190, in load_variant
+    opts = check_options(card, {} if options is None else options, variant.ref)
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/_core/model.py", line 1614, in check_options
+    raise UnknownOptionError(msg)
+fastforks._core.errors.UnknownOptionError: unknown option(s) 'cuda_graphs' for rf-detr-seg-xl-coco@1; valid options: score_threshold, max_detections (defaults {'score_threshold': 0.5, 'max_detections': 100})
+[2026-12-07 12:40:37] [WARNING] rf-detr - Using a different number of positional encodings than DINOv2, which means we're not loading DINOv2 backbone weights. This is not a problem if finetuning a pretrained RF-DETR model.
+[2026-12-07 12:40:37] [WARNING] rf-detr - Using patch size 12 instead of 14, which means we're not loading DINOv2 backbone weights. This is not a problem if finetuning a pretrained RF-DETR model.
+## rf-detr-seg-n-coco 800x1344 shipped: first 336.3 ms, wall 3.485 ms, peak alloc 115 reserved 158 MiB
+Traceback (most recent call last):
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/results/kgap_trt/det_gap/prof.py", line 45, in <module>
+    m = fastforks.load(ref, mode="kernels", device="cuda", **opt)
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/_core/arguments.py", line 139, in load
+    return fn(*args, **kwargs)
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/__init__.py", line 207, in load
+    return task.load(model, mode=mode, device=device, dtype=dtype, weights=weights, **extra, **options)
+           ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/_core/arguments.py", line 139, in load
+    return fn(*args, **kwargs)
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/_core/api.py", line 186, in load
+    return core.load_model(
+           ~~~~~~~~~~~~~~~^
+        task, model, model_cls, mode=mode, device=device, dtype=dtype, options=options, weights=weights
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/_core/model.py", line 1157, in load_model
+    return load_variant(
+        task, card, variant, cls, mode=mode, device=device, dtype=dtype, options=options, weights=weights
+    )
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/_core/model.py", line 1190, in load_variant
+    opts = check_options(card, {} if options is None else options, variant.ref)
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/_core/model.py", line 1614, in check_options
+    raise UnknownOptionError(msg)
+fastforks._core.errors.UnknownOptionError: unknown option(s) 'cuda_graphs' for rf-detr-seg-n-coco@1; valid options: score_threshold, max_detections (defaults {'score_threshold': 0.5, 'max_detections': 100})
+USDT:2026-12-07 12:40:42 113792:113792 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-07 12:40:42 113792:113792 SyncActivityProfilerHandler.cpp:46] profiler_stop
+## yolox-tiny 800x1344 shipped: first 971.6 ms, wall 1.476 ms, peak alloc 25 reserved 104 MiB
+## yolox-tiny 800x1344 eager: first 4.6 ms, wall 3.755 ms, peak alloc 30 reserved 82 MiB
+eager GPU 0.898 ms, 190 kernels
+  0.420 ms   57x void fused_conv_kernel<Fused<cutlass::gemm::GemmShape<64, 64, 32>, cutlass::gemm::GemmShape<32, 32, 
+  0.176 ms   14x void fused_conv_kernel<Fused<cutlass::gemm::GemmShape<128, 64, 32>, cutlass::gemm::GemmShape<32, 32,
+  0.036 ms    6x void at::native::_scatter_gather_elementwise_kernel<128, 8, at::native::_cuda_scatter_gather_interna
+  0.030 ms    4x void (anonymous namespace)::gconv2_kernel<1, 2, 3>(__half const*, __half const*, __half const*, __ha
+  0.021 ms    9x void at::native::(anonymous namespace)::CatArrayBatchedCopy_alignedK_contig<at::native::(anonymous n
+  0.020 ms    4x sm80_xmma_fprop_implicit_gemm_indexed_wo_smem_f16f16_f16f32_f32_nhwckrsc_nhwc_tilesize128x32x64_stag
+  0.017 ms   10x void at::native::unrolled_elementwise_kernel<at::native::direct_copy_kernel_cuda(at::TensorIteratorB
+  0.016 ms    4x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl<at::native::BinaryFunctor<in
+  0.013 ms    3x void at::native::(anonymous namespace)::CatArrayBatchedCopy<at::native::(anonymous namespace)::Opaqu
+  0.012 ms    4x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::CUDAFunct
+  0.012 ms    2x void at::native::(anonymous namespace)::upsample_nearest2d_nhwc_out_frame<c10::Half, &at::native::ne
+  0.010 ms    5x void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::native::BinaryFun
+  0.009 ms    1x void (anonymous namespace)::gconv2_kernel<2, 2, 3>(__half const*, __half const*, __half const*, __ha
+  0.009 ms    7x void at::native::index_elementwise_kernel<128, 4, at::native::gpu_index_kernel<at::native::index_ker
+  0.009 ms    4x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::direct_co
+  0.009 ms    5x void at::native::vectorized_elementwise_kernel<4, at::native::BUnaryFunctor<int, int, int, at::nativ
+  0.009 ms    3x maxpool_nhwc8(__half const*, __half*, int, int, int, int, int, int, int, int, int, int, int, int)
+  0.007 ms    7x void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunctor_add<c10::Half>, std::array
+  0.007 ms    3x void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunctor_add<int>, std::array<char*
+  0.006 ms    1x void at::native::reduce_kernel<512, 1, at::native::ReduceOp<float, at::native::MaxOps<float>, unsign
+  0.006 ms    2x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl<at::native::direct_copy_kern
+  0.004 ms    1x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::float16_c
+  0.004 ms    2x void at_cuda_detail::cub::detail::select::DeviceSelectSweepKernel<at_cuda_detail::cub::detail::selec
+  0.004 ms    1x void at::native::vectorized_elementwise_kernel<4, at::native::(anonymous namespace)::silu_kernel(at:
+  0.003 ms    2x void at::native::vectorized_elementwise_kernel<4, at::native::sigmoid_kernel_cuda(at::TensorIterator
+  0.003 ms    3x void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunctor_add<float>, std::array<cha
+  0.003 ms    2x void at_cuda_detail::cub::detail::reduce::DeviceReduceSingleTileKernel<at_cuda_detail::cub::detail::
+  0.002 ms    3x Memcpy DtoD (Device -> Device)
+  0.002 ms    1x void at::native::vectorized_elementwise_kernel<4, at::native::FillFunctor<float>, std::array<char*, 
+  0.002 ms    1x void at::native::warpMergeSortKVInPlace<-2, -1, 128, 16, float, long, at::native::GTOp<float, true>,
+# by op
+  0.042 ms aten::cat
+  0.036 ms aten::gather
+  0.030 ms aten::copy_
+  0.020 ms aten::add_
+  0.020 ms aten::cudnn_convolution
+  0.020 ms aten::mul
+  0.012 ms aten::upsample_nearest2d
+  0.012 ms aten::add
+  0.009 ms aten::nonzero
+  0.008 ms aten::max
+  0.007 ms aten::index
+  0.007 ms aten::__irshift__
+  0.007 ms aten::mul_
+  0.004 ms aten::silu
+  0.003 ms aten::sigmoid
+USDT:2026-12-07 12:40:46 113823:113823 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-07 12:40:46 113823:113823 SyncActivityProfilerHandler.cpp:46] profiler_stop
+## rtmdet-tiny-coco 800x1344 shipped: first 183.5 ms, wall 2.130 ms, peak alloc 29 reserved 106 MiB
+## rtmdet-tiny-coco 800x1344 eager: first 4.9 ms, wall 3.994 ms, peak alloc 39 reserved 112 MiB
+eager GPU 1.494 ms, 205 kernels
+  0.493 ms   25x void fused_conv_kernel<Fused<cutlass::gemm::GemmShape<128, 64, 32>, cutlass::gemm::GemmShape<32, 32,
+  0.401 ms   45x void fused_conv_kernel<Fused<cutlass::gemm::GemmShape<64, 64, 32>, cutlass::gemm::GemmShape<32, 32, 
+  0.064 ms    3x void (anonymous namespace)::gconv2_kernel<1, 2, 3>(__half const*, __half const*, __half const*, __ha
+  0.062 ms    6x void at::native::_scatter_gather_elementwise_kernel<128, 8, at::native::_cuda_scatter_gather_interna
+  0.043 ms    8x void (anonymous namespace)::dwconv2_k<1, 5, 2>(__half const*, __half const*, __half const*, __half*,
+  0.038 ms    9x void at::native::(anonymous namespace)::CatArrayBatchedCopy_alignedK_contig<at::native::(anonymous n
+  0.034 ms    4x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl<at::native::BinaryFunctor<in
+  0.031 ms    3x void at::native::(anonymous namespace)::CatArrayBatchedCopy<at::native::(anonymous namespace)::Opaqu
+  0.027 ms    6x void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::native::BinaryFun
+  0.025 ms    2x void at::native::(anonymous namespace)::upsample_nearest2d_nhwc_out_frame<c10::Half, &at::native::ne
+  0.024 ms    4x void at::native::reduce_kernel<128, 4, at::native::ReduceOp<c10::Half, at::native::MeanOps<c10::Half
+  0.023 ms    1x void stem_direct_kernel<16, float>(float const*, __half const*, __half const*, __half*, int, int, in
+  0.020 ms    9x void at::native::unrolled_elementwise_kernel<at::native::direct_copy_kernel_cuda(at::TensorIteratorB
+  0.018 ms    1x void (anonymous namespace)::gconv2_kernel<2, 2, 3>(__half const*, __half const*, __half const*, __ha
+  0.017 ms    4x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::BinaryFun
+  0.017 ms    5x void at::native::vectorized_elementwise_kernel<4, at::native::BUnaryFunctor<int, int, int, at::nativ
+  0.014 ms    1x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl<at::native::CUDAFunctor_add<
+  0.013 ms    3x void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunctor_add<int>, std::array<char*
+  0.010 ms    6x void at::native::index_elementwise_kernel<128, 4, at::native::gpu_index_kernel<at::native::index_ker
+  0.010 ms    1x void at::native::radixSortKVInPlace<-2, -1, 32, 32, float, long, unsigned int>(at::cuda::detail::Ten
+  0.009 ms    1x void vision::ops::(anonymous namespace)::nms_kernel_impl<float>(int, double, float const*, unsigned 
+  0.009 ms    1x vision::ops::(anonymous namespace)::gather_keep_from_mask(bool*, unsigned long long const*, int)
+  0.009 ms    3x void at_cuda_detail::cub::detail::select::DeviceSelectSweepKernel<at_cuda_detail::cub::detail::selec
+  0.009 ms    3x maxpool_nhwc8(__half const*, __half*, int, int, int, int, int, int, int, int, int, int, int, int)
+  0.006 ms    1x void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::native::sigmoid_k
+  0.005 ms    2x sm80_xmma_fprop_implicit_gemm_indexed_wo_smem_f16f16_f16f32_f32_nhwckrsc_nhwc_tilesize128x16x64_stag
+  0.005 ms    3x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::CUDAFunct
+  0.005 ms    1x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::direct_co
+  0.005 ms    3x void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunctor_add<c10::Half>, std::array
+  0.004 ms    4x void at::native::vectorized_elementwise_kernel<4, at::native::(anonymous namespace)::hardsigmoid_ker
+# by op
+  0.070 ms aten::cat
+  0.063 ms aten::gather
+  0.054 ms aten::mul
+  0.027 ms aten::copy_
+  0.025 ms aten::mean
+  0.025 ms aten::upsample_nearest2d
+  0.022 ms aten::add_
+  0.019 ms aten::nonzero
+  0.019 ms torchvision::nms
+  0.016 ms aten::sub
+  0.014 ms aten::__irshift__
+  0.013 ms aten::mul_
+  0.012 ms aten::index
+  0.011 ms aten::div
+  0.010 ms aten::sort
+USDT:2026-12-07 12:40:50 113866:113866 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-07 12:40:50 113866:113866 SyncActivityProfilerHandler.cpp:46] profiler_stop
+## rtmo-t 1080x1920 shipped: first 380.7 ms, wall 2.166 ms, peak alloc 75 reserved 116 MiB
+## rtmo-t 1080x1920 eager: first 6.9 ms, wall 5.686 ms, peak alloc 82 reserved 166 MiB
+eager GPU 1.282 ms, 355 kernels
+  0.177 ms   23x void fused_conv_kernel<Fused<cutlass::gemm::GemmShape<64, 64, 32>, cutlass::gemm::GemmShape<32, 32, 
+  0.141 ms    8x void fused_conv_kernel<Fused<cutlass::gemm::GemmShape<128, 64, 32>, cutlass::gemm::GemmShape<32, 32,
+  0.132 ms   19x sm80_xmma_fprop_implicit_gemm_f16f16_f16f32_f32_nhwckrsc_nhwc_tilesize64x32x64_stage5_warpsize2x2x1_
+  0.121 ms   46x void cudnn::engines_precompiled::nchwToNhwcKernel<__half, __half, float, false, true, (cudnnKernelDa
+  0.088 ms   45x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::CUDAFunct
+  0.063 ms    1x void at::native::reduce_kernel<512, 1, at::native::ReduceOp<float, at::native::MinMaxOps<float, floa
+  0.050 ms    2x void cudnn::cnn::conv2d_grouped_direct_kernel<false, true, false, false, false, false, 0, 0, int, fl
+  0.048 ms   12x sm80_xmma_fprop_implicit_gemm_indexed_f16f16_f16f32_f32_nhwckrsc_nhwc_tilesize64x32x64_stage5_warpsi
+  0.046 ms   10x void tensorTransformGeneric<__half, __half, float, true, false, false, (cudnnKernelDataType_t)0>(cud
+  0.045 ms    6x void at::native::(anonymous namespace)::CatArrayBatchedCopy<at::native::(anonymous namespace)::Opaqu
+  0.044 ms   32x void at::native::vectorized_elementwise_kernel<4, at::native::(anonymous namespace)::silu_kernel(at:
+  0.044 ms   34x void cudnn::engines_precompiled::nhwcToNchwKernel<__half, __half, float, true, false, (cudnnKernelDa
+  0.032 ms    2x sm80_xmma_fprop_implicit_gemm_f16f16_f16f32_f32_nhwckrsc_nhwc_tilesize128x64x32_stage5_warpsize2x2x1
+  0.023 ms    3x void (anonymous namespace)::gconv2_kernel<1, 2, 3>(__half const*, __half const*, __half const*, __ha
+  0.021 ms    3x sm80_xmma_fprop_implicit_gemm_indexed_wo_smem_f16f16_f16f32_f32_nhwckrsc_nhwc_tilesize128x32x64_stag
+  0.020 ms    6x sm80_xmma_fprop_implicit_gemm_indexed_f16f16_f16f32_f32_nhwckrsc_nhwc_tilesize64x64x64_stage4_warpsi
+  0.015 ms    1x letterbox
+  0.014 ms   14x void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunctor_add<c10::Half>, std::array
+  0.012 ms    6x void at::native::(anonymous namespace)::CatArrayBatchedCopy_alignedK_contig<at::native::(anonymous n
+  0.012 ms   17x Memset (Device)
+  0.010 ms    2x void cutlass::Kernel2<cutlass_80_wmma_tensorop_f16_s161616gemm_f16_16x16_128x1_tn_align2>(cutlass_80
+  0.009 ms    1x void (anonymous namespace)::gconv2_kernel<2, 2, 3>(__half const*, __half const*, __half const*, __ha
+  0.009 ms    2x void at::native::(anonymous namespace)::upsample_nearest2d_out_frame<c10::Half, &at::native::nearest
+  0.009 ms    3x maxpool_nhwc8(__half const*, __half*, int, int, int, int, int, int, int, int, int, int, int, int)
+  0.007 ms    6x void cudnn::engines_precompiled::nhwcToNchwKernel<__half, __half, float, true, true, (cudnnKernelDat
+  0.007 ms    6x void cudnn::engines_precompiled::nchwToNhwcKernel<__half, __half, float, true, true, (cudnnKernelDat
+  0.007 ms    4x void at::native::unrolled_elementwise_kernel<at::native::direct_copy_kernel_cuda(at::TensorIteratorB
+  0.007 ms    1x void cutlass::Kernel2<cutlass_80_tensorop_f16_s16816gemm_relu_f16_64x64_32x10_tn_align8>(cutlass_80_
+  0.007 ms    1x sm80_xmma_fprop_implicit_gemm_indexed_f16f16_f16f32_f32_nhwckrsc_nhwc_tilesize128x64x64_stage3_warps
+  0.007 ms    3x void cublasLt::splitKreduce_kernel<32, 16, int, __half, __half, float, __half, false, __half, __half
+# by op
+  0.547 ms aten::cudnn_convolution
+  0.088 ms aten::add_
+  0.063 ms aten::aminmax
+  0.061 ms aten::cat
+  0.044 ms aten::silu
+  0.040 ms cudaLaunchKernel
+  0.033 ms aten::addmm
+  0.014 ms aten::add
+  0.012 ms aten::copy_
+  0.009 ms aten::upsample_nearest2d
+  0.005 ms aten::_flash_attention_forward
+  0.004 ms aten::nonzero
+  0.004 ms aten::div
+  0.004 ms aten::native_layer_norm
+  0.003 ms aten::cos
+## 8fb4a85f2+pin 2026-12-07 12:43:05 NVIDIA GeForce RTX 5060 Ti
+[2026-12-07 12:43:09] [WARNING] rf-detr - Using a different number of positional encodings than DINOv2, which means we're not loading DINOv2 backbone weights. This is not a problem if finetuning a pretrained RF-DETR model.
+[2026-12-07 12:43:09] [WARNING] rf-detr - Using patch size 12 instead of 14, which means we're not loading DINOv2 backbone weights. This is not a problem if finetuning a pretrained RF-DETR model.
+[2026-12-07 12:43:09] [WARNING] rf-detr - Using a different number of positional encodings than DINOv2, which means we're not loading DINOv2 backbone weights. This is not a problem if finetuning a pretrained RF-DETR model.
+[2026-12-07 12:43:09] [WARNING] rf-detr - Using patch size 12 instead of 14, which means we're not loading DINOv2 backbone weights. This is not a problem if finetuning a pretrained RF-DETR model.
+USDT:2026-12-07 12:43:10 115122:115122 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-07 12:43:10 115122:115122 SyncActivityProfilerHandler.cpp:46] profiler_stop
+## rf-detr-seg-xl-coco 800x1344 shipped: first 322.9 ms, wall 10.159 ms, peak alloc 140 reserved 220 MiB
+## rf-detr-seg-xl-coco 800x1344 eager: first 16.2 ms, wall 14.093 ms, peak alloc 179 reserved 244 MiB
+eager GPU 10.002 ms, 686 kernels
+  2.892 ms   49x void cutlass::Kernel2<cutlass_80_tensorop_f16_s16816gemm_relu_f16_64x64_32x6_tn_align8>(cutlass_80_t
+  1.595 ms   12x flash64_r1_ff
+  1.164 ms   71x void at::native::(anonymous namespace)::vectorized_layer_norm_kernel<c10::Half, float, false>(int, f
+  0.810 ms   20x void cutlass::Kernel2<cutlass_80_wmma_tensorop_f16_s161616gemm_f16_32x32_64x1_tn_align8>(cutlass_80_
+  0.547 ms   52x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::direct_co
+  0.409 ms   62x void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunctor_add<c10::Half>, std::array
+  0.344 ms    6x void dwconv_tw<2>(__half const*, __half const*, __half const*, __half*, int, int, int, int, int, int
+  0.288 ms   19x void at::native::vectorized_elementwise_kernel<4, at::native::GeluCUDAKernelImpl(at::TensorIteratorB
+  0.235 ms   43x void cutlass::Kernel2<cutlass_80_wmma_tensorop_f16_s161616gemm_f16_32x32_128x1_tn_align8>(cutlass_80
+  0.207 ms   43x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::BinaryFun
+  0.174 ms    1x void at::native::(anonymous namespace)::upsample_bilinear2d_nhwc_out_frame<c10::Half, float, int>(fl
+  0.152 ms    6x void cutlass__5x_cudnn::Kernel<cutlass_tensorop_f16_s16816fprop_optimized_f16_64x64_32x10_nhwc_align
+  0.119 ms   16x void cudnn::engines_precompiled::nchwToNhwcKernel<__half, __half, float, false, true, (cudnnKernelDa
+  0.102 ms   12x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::CUDAFunct
+  0.097 ms    7x void at::native::unrolled_elementwise_kernel<at::native::direct_copy_kernel_cuda(at::TensorIteratorB
+  0.075 ms    1x void cutlass__5x_cudnn::Kernel<cutlass_tensorop_f16_s16816fprop_optimized_f16_128x128_32x3_nhwc_alig
+  0.068 ms    1x sm80_xmma_fprop_implicit_gemm_indexed_wo_smem_f16f16_f16f32_f32_nhwckrsc_nhwc_tilesize128x32x16_stag
+  0.063 ms    1x void cutlass__5x_cudnn::Kernel<cutlass_tensorop_f16_s16816fprop_optimized_f16_128x64_64x3_nhwc_align
+  0.054 ms   12x void at::native::reduce_kernel<512, 1, at::native::ReduceOp<c10::Half, at::native::func_wrapper_t<fl
+  0.044 ms    6x void pytorch_flash::flash_fwd_kernel<Flash_fwd_kernel_traits<32, 128, 128, 4, false, false, cutlass:
+  0.042 ms    1x void at::native::unrolled_elementwise_kernel<at::native::BUnaryFunctor<float, float, float, at::nati
+  0.036 ms    4x void at::native::(anonymous namespace)::CatArrayBatchedCopy<at::native::(anonymous namespace)::Opaqu
+  0.031 ms    1x resize_normalize
+  0.030 ms   12x void cutlass::Kernel2<cutlass_80_wmma_tensorop_f16_s161616gemm_f16_16x16_128x1_tn_align2>(cutlass_80
+  0.030 ms    1x sm80_xmma_fprop_implicit_gemm_f16f16_f16f32_f32_nhwckrsc_nhwc_tilesize128x64x32_stage5_warpsize2x2x1
+  0.025 ms    4x void at_cuda_detail::cub::detail::radix_sort::DeviceRadixSortOnesweepKernel<at_cuda_detail::cub::det
+  0.025 ms    6x void at::native::(anonymous namespace)::grid_sampler_2d_kernel<c10::Half, int>(int, at::cuda::detail
+  0.025 ms    9x void cudnn::engines_precompiled::nhwcToNchwKernel<__half, __half, float, true, false, (cudnnKernelDa
+  0.022 ms    6x void at::native::reduce_kernel<512, 1, at::native::ReduceOp<c10::Half, at::native::func_wrapper_t<c1
+  0.017 ms    8x void at::native::vectorized_elementwise_kernel<4, at::native::(anonymous namespace)::silu_kernel(at:
+# by op
+  3.854 ms aten::addmm
+  1.164 ms aten::native_layer_norm
+  0.639 ms aten::copy_
+  0.531 ms aten::cudnn_convolution
+  0.474 ms aten::add
+  0.288 ms aten::gelu
+  0.227 ms aten::mul
+  0.174 ms aten::upsample_bilinear2d
+  0.089 ms aten::bmm
+  0.084 ms aten::sum
+  0.081 ms aten::cat
+  0.080 ms aten::_addmm_activation
+  0.060 ms aten::div
+  0.044 ms aten::_flash_attention_forward
+  0.044 ms aten::add_
+[2026-12-07 12:43:14] [WARNING] rf-detr - Using a different number of positional encodings than DINOv2, which means we're not loading DINOv2 backbone weights. This is not a problem if finetuning a pretrained RF-DETR model.
+[2026-12-07 12:43:14] [WARNING] rf-detr - Using patch size 12 instead of 14, which means we're not loading DINOv2 backbone weights. This is not a problem if finetuning a pretrained RF-DETR model.
+[2026-12-07 12:43:15] [WARNING] rf-detr - Using a different number of positional encodings than DINOv2, which means we're not loading DINOv2 backbone weights. This is not a problem if finetuning a pretrained RF-DETR model.
+[2026-12-07 12:43:15] [WARNING] rf-detr - Using patch size 12 instead of 14, which means we're not loading DINOv2 backbone weights. This is not a problem if finetuning a pretrained RF-DETR model.
+USDT:2026-12-07 12:43:16 115190:115190 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-07 12:43:16 115190:115190 SyncActivityProfilerHandler.cpp:46] profiler_stop
+## rf-detr-seg-2xl-coco 800x1344 shipped: first 328.1 ms, wall 15.974 ms, peak alloc 210 reserved 384 MiB
+## rf-detr-seg-2xl-coco 800x1344 eager: first 21.5 ms, wall 15.955 ms, peak alloc 211 reserved 412 MiB
+eager GPU 15.559 ms, 686 kernels
+  4.141 ms   49x void cutlass::Kernel2<cutlass_80_tensorop_f16_s16816gemm_relu_f16_64x64_32x6_tn_align8>(cutlass_80_t
+  3.438 ms   12x flash64_r1_ff
+  1.822 ms   71x void at::native::(anonymous namespace)::vectorized_layer_norm_kernel<c10::Half, float, false>(int, f
+  0.835 ms   62x void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunctor_add<c10::Half>, std::array
+  0.764 ms    6x void cutlass::Kernel2<cutlass_80_tensorop_f16_s16816gemm_relu_f16_128x256_32x3_tn_align8>(cutlass_80
+  0.719 ms   52x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::direct_co
+  0.585 ms    6x void dwconv_tw<2>(__half const*, __half const*, __half const*, __half*, int, int, int, int, int, int
+  0.491 ms   19x void at::native::vectorized_elementwise_kernel<4, at::native::GeluCUDAKernelImpl(at::TensorIteratorB
+  0.279 ms   43x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::BinaryFun
+  0.264 ms    1x void at::native::(anonymous namespace)::upsample_bilinear2d_nhwc_out_frame<c10::Half, float, int>(fl
+  0.233 ms   43x void cutlass::Kernel2<cutlass_80_wmma_tensorop_f16_s161616gemm_f16_32x32_128x1_tn_align8>(cutlass_80
+  0.223 ms   14x void cutlass::Kernel2<cutlass_80_wmma_tensorop_f16_s161616gemm_f16_32x32_64x1_tn_align8>(cutlass_80_
+  0.202 ms    6x void cutlass__5x_cudnn::Kernel<cutlass_tensorop_f16_s16816fprop_optimized_f16_64x64_32x10_nhwc_align
+  0.188 ms   12x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::CUDAFunct
+  0.176 ms    7x void at::native::unrolled_elementwise_kernel<at::native::direct_copy_kernel_cuda(at::TensorIteratorB
+  0.158 ms   16x void cudnn::engines_precompiled::nchwToNhwcKernel<__half, __half, float, false, true, (cudnnKernelDa
+  0.115 ms    1x void cutlass__5x_cudnn::Kernel<cutlass_tensorop_f16_s16816fprop_optimized_f16_128x128_32x3_nhwc_alig
+  0.097 ms    1x sm80_xmma_fprop_implicit_gemm_indexed_wo_smem_f16f16_f16f32_f32_nhwckrsc_nhwc_tilesize128x32x16_stag
+  0.082 ms    1x sm80_xmma_fprop_implicit_gemm_f16f16_f16f32_f32_nhwckrsc_nhwc_tilesize128x64x64_stage3_warpsize2x2x1
+  0.061 ms   12x void at::native::reduce_kernel<512, 1, at::native::ReduceOp<c10::Half, at::native::func_wrapper_t<fl
+  0.047 ms    4x void at::native::(anonymous namespace)::CatArrayBatchedCopy<at::native::(anonymous namespace)::Opaqu
+  0.046 ms    1x resize_normalize
+  0.044 ms    6x void pytorch_flash::flash_fwd_kernel<Flash_fwd_kernel_traits<32, 128, 128, 4, false, false, cutlass:
+  0.042 ms    1x void at::native::unrolled_elementwise_kernel<at::native::BUnaryFunctor<float, float, float, at::nati
+  0.039 ms    1x sm80_xmma_fprop_implicit_gemm_indexed_f16f16_f16f32_f32_nhwckrsc_nhwc_tilesize128x64x64_stage3_warps
+  0.034 ms    9x void cudnn::engines_precompiled::nhwcToNchwKernel<__half, __half, float, true, false, (cudnnKernelDa
+  0.030 ms   12x void cutlass::Kernel2<cutlass_80_wmma_tensorop_f16_s161616gemm_f16_16x16_128x1_tn_align2>(cutlass_80
+  0.025 ms    4x void at_cuda_detail::cub::detail::radix_sort::DeviceRadixSortOnesweepKernel<at_cuda_detail::cub::det
+  0.025 ms    6x void at::native::(anonymous namespace)::grid_sampler_2d_kernel<c10::Half, int>(int, at::cuda::detail
+  0.022 ms    3x void at::native::(anonymous namespace)::CatArrayBatchedCopy_vectorized<at::native::(anonymous namesp
+# by op
+  5.235 ms aten::addmm
+  1.822 ms aten::native_layer_norm
+  0.956 ms aten::add
+  0.887 ms aten::copy_
+  0.728 ms aten::cudnn_convolution
+  0.491 ms aten::gelu
+  0.299 ms aten::mul
+  0.264 ms aten::upsample_bilinear2d
+  0.137 ms aten::bmm
+  0.106 ms aten::cat
+  0.090 ms aten::sum
+  0.080 ms aten::_addmm_activation
+  0.072 ms aten::add_
+  0.062 ms aten::div
+  0.044 ms aten::_flash_attention_forward
