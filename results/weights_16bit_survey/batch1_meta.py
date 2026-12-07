@@ -42,8 +42,8 @@ MEMFOF = dict(
     copyright="Copyright (c) 2024, Princeton Vision & Learning Lab; Copyright (c) 2025, MSU Graphics & Media Lab",
     by="Bargatin, Chistov, Yakovenko and Vatolin, MEMFOF: High-Resolution Training for Memory-Efficient "
     "Multi-Frame Optical Flow Estimation (ICCV 2025), MSU Graphics & Media Lab",
-    data="TartanAir, FlyingThings3D, Sintel / KITTI / HD1K / Spring (TSKH) and the named fine-tunes; base_model "
-    "chain only the authors' own egorchistov/optical-flow-MEMFOF-* repos (bsd-3-clause)",
+    # base_model chain: only the authors' own egorchistov/optical-flow-MEMFOF-* repos (all bsd-3-clause)
+    data="TartanAir, FlyingThings3D, Sintel / KITTI / HD1K / Spring (TSKH) and the named fine-tunes",
     # the kernels mode runs the feature / context encoders on float32 weights: float16 copies moved memfof@1 past the
     # kernels golden bound (mean 0.00101 > 0.00099); with both kept in float32 the output equals the original's
     keep=("cnet.", "fnet."),
