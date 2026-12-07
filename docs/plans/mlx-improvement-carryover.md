@@ -1027,3 +1027,32 @@ No first-call or new-size delay above 15 ms remains in these families beyond the
 CPU on the very first call, repeating in no later call); the 1-6 s first calls (`s2m2-s`, `raft-stereo`, `megaflow`) are
 cold weight reads, not host work (`megaflow` 5.8 s warm is GPU).
 
+
+## Round twelve: peak memory, small weights and large peaks (2026-12-07, no change)
+
+Survey from the M1 Pro speed rows (`docs/data/speed/apple-m1-pro-mlx-16gb.jsonl`, fp16 portable, peak footprint minus
+load footprint), then re-measured in-process (`mx.get_peak_memory` after `mx.reset_peak_memory`, 3 warm calls, MLX active
+weights after load, outputs hashed). Families already audited (stereo, flow, restoration, TotalSegmentator) skipped.
+
+| model | input | weights MB | peak MB | warm ms |
+| --- | --- | --- | --- | --- |
+| film | 1080x1920 | 93 | 5063 | 2440 |
+| ema-vfi | 1080x1920 | 126 | 3613 | 1315 |
+| gimm-vfi-r | 1080x1920 | 39 | 2767 | 10420 |
+| resplat-base-re10k | 8 views 256x256 | 426 | 4917 | 10570 |
+| depth-pro | 994x1482 | 1809 | 4508 | 4365 |
+| nnfoundation-cnn | 200x200 | 172 | 2938 | 2247 |
+
+Tried, outputs bit-identical (`np.array_equal` / same digest), all rejected on warm time (limit 1.5 %):
+
+- film: the lazy graph per stage peaks at extract 4443, flows 5063, fuse 2466 MB; evaluating every conv gives 2529 /
+  3434 / 1855. Evaluating the finest sub-levels of `_extract` (peak of that stage 4443 -> 2842, whole call unchanged)
+  cost +2 %; evaluating the first layer of the finest predictors and the warped features in `_flows` gave 5063 -> 4690
+  MB at +1.5 % (3 interleaved pairs, 2440 -> 2477); both +2.5-3.5 %. `async_eval` in place of `eval`: no peak change.
+- resplat-base: the peak is `LowresAttn`'s 3x3 conv in the refinement (256 -> 256 channels over 8 x 256 x 256 pixels:
+  im2col transient 1.9 GB, every other stage <= 4.0 GB). One view per evaluated band: 4917 -> 4205 MB, +1.4 / +1.9 /
+  +1.4 % warm (10570 -> 10736); two views per band: 4394 MB, +1.2-1.4 %. Without an evaluation per band MLX keeps all
+  the bands' im2col buffers (no gain). Not kept.
+- depth-pro (ViT-L at 1536 px, 2.7 GB above weights) and nnfoundation-cnn were not tried: no staged tail found in the
+  first look, nnfoundation is the audited nnU-Net family; ema-vfi / gimm-vfi-r were left (peak below 3x weights + 3 GB
+  of 1080p maps).
