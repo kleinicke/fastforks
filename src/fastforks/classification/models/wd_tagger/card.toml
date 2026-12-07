@@ -73,13 +73,13 @@ licence = { evidence = "https://huggingface.co/SmilingWolf/wd-convnext-tagger-v3
 [[variants]]
 id = "wd-vit-large-tagger-v3"
 revision = 1
-weights = [{ name = "wd-vit-large-tagger-v3.safetensors", size = 1260410716, sha256 = "6aa088240416168cf7e7994fbd5e594e06e66735ccd6ec7d154fa863c6777edc", url = "https://huggingface.co/SmilingWolf/wd-vit-large-tagger-v3/resolve/ae469aa2e4706a3af08d3673cf73a11d1add314c/model.safetensors" }]
+weights = [{ name = "wd-vit-large-tagger-v3.safetensors", size = 1260410716, sha256 = "6aa088240416168cf7e7994fbd5e594e06e66735ccd6ec7d154fa863c6777edc", url = "https://huggingface.co/SmilingWolf/wd-vit-large-tagger-v3/resolve/ae469aa2e4706a3af08d3673cf73a11d1add314c/model.safetensors", fp16 = { name = "wd-vit-large-tagger-v3-fp16.safetensors", size = 632983428, sha256 = "f164472505f783e04a7c1208fa556fb83340e5e3b9f4b2abc4ab71be142c1334", url = "https://huggingface.co/fastforks/wd-vit-large-tagger-v3-fp16/resolve/1412975d0f6842a0dafa6653f8df5edb205c767a/wd-vit-large-tagger-v3-fp16.safetensors" } }]
 params = { arch = "vit_large_patch16_224", model_args = { img_size = 448, class_token = false, global_pool = "avg", fc_norm = false, act_layer = "gelu_tanh", patch_size = 14 } }
 licence = { evidence = "https://huggingface.co/SmilingWolf/wd-vit-large-tagger-v3/blob/ae469aa2e4706a3af08d3673cf73a11d1add314c/README.md" }
 
 [[variants]]
 id = "wd-eva02-large-tagger-v3"
 revision = 1
-weights = [{ name = "wd-eva02-large-tagger-v3.safetensors", size = 1260796004, sha256 = "74f05b0aad869d9f91fbc597bc8d157d98abdead573d5c23509a195dbb8a7ef5", url = "https://huggingface.co/SmilingWolf/wd-eva02-large-tagger-v3/resolve/b25b82a03f7282e41aa2f257a52c7583b710bd1c/model.safetensors" }]
+weights = [{ name = "wd-eva02-large-tagger-v3.safetensors", size = 1260796004, sha256 = "74f05b0aad869d9f91fbc597bc8d157d98abdead573d5c23509a195dbb8a7ef5", url = "https://huggingface.co/SmilingWolf/wd-eva02-large-tagger-v3/resolve/b25b82a03f7282e41aa2f257a52c7583b710bd1c/model.safetensors", fp16 = { name = "wd-eva02-large-tagger-v3-fp16.safetensors", size = 633466932, sha256 = "fdda2005132cee61f578da999ad09b69d559686cfc3fc77b503d7a06588a7f35", url = "https://huggingface.co/fastforks/wd-eva02-large-tagger-v3-fp16/resolve/80aacaa27eab4892f99b1d4391ddaf527617b288/wd-eva02-large-tagger-v3-fp16.safetensors" } }]
 params = { arch = "eva02_large_patch14_448", model_args = { img_size = 448, ref_feat_shape = [32, 32] } }
 licence = { evidence = "https://huggingface.co/SmilingWolf/wd-eva02-large-tagger-v3/blob/b25b82a03f7282e41aa2f257a52c7583b710bd1c/README.md" }

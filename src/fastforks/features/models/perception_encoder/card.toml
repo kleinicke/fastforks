@@ -85,7 +85,7 @@ id = "pe-core-l14-336"
 revision = 1
 params = { arch = "vit_pe_core_large_patch14_336.fb" }
 io = { pad = { multiple = 14 } }
-weights = [{ name = "vit_pe_core_large_patch14_336.fb.safetensors", size = 1268638488, sha256 = "35edcdb68eb43329192fc1530c246191e8a72f9a3dae01e2c7cccf05338d4cac", url = "https://huggingface.co/timm/vit_pe_core_large_patch14_336.fb/resolve/e63206c8e3a0e9b699e40f31080eebd78fd2258e/model.safetensors" }]
+weights = [{ name = "vit_pe_core_large_patch14_336.fb.safetensors", size = 1268638488, sha256 = "35edcdb68eb43329192fc1530c246191e8a72f9a3dae01e2c7cccf05338d4cac", url = "https://huggingface.co/timm/vit_pe_core_large_patch14_336.fb/resolve/e63206c8e3a0e9b699e40f31080eebd78fd2258e/model.safetensors", fp16 = { name = "pe-core-l14-336-fp16.safetensors", size = 636189480, sha256 = "691bf44dbbe31d055eff49adc500e92b006c9bce077777238ffe76e2efbec352", url = "https://huggingface.co/fastforks/pe-core-l14-336-fp16/resolve/4869e7b6bf91d9e74ea4c66f6bfa788950c4efce/pe-core-l14-336-fp16.safetensors" } }]
 
 [[variants]]
 id = "pe-core-g14-448"

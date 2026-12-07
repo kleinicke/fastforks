@@ -58,5 +58,5 @@ venue = "ICCV 2023"
 id = "vit_so400m_patch14_siglip_378.webli_ft_in1k"
 default_tag = true
 revision = 1
-weights = [{ name = "vit_so400m_patch14_siglip_378.webli_ft_in1k.safetensors", size = 1717547296, sha256 = "1aa26b75cd67e6498a1b84a81a6956363b33d2e850f5442876f2d5915a85bf29", url = "https://huggingface.co/timm/vit_so400m_patch14_siglip_378.webli_ft_in1k/resolve/efb07b5711bda4e3eb24630db9879e0832615ad4/model.safetensors" }]
+weights = [{ name = "vit_so400m_patch14_siglip_378.webli_ft_in1k.safetensors", size = 1717547296, sha256 = "1aa26b75cd67e6498a1b84a81a6956363b33d2e850f5442876f2d5915a85bf29", url = "https://huggingface.co/timm/vit_so400m_patch14_siglip_378.webli_ft_in1k/resolve/efb07b5711bda4e3eb24630db9879e0832615ad4/model.safetensors", fp16 = { name = "vit-so400m-patch14-siglip-378-webli-ft-in1k-fp16.safetensors", size = 861295512, sha256 = "f9de9ad899bd357717c46c3882ff2bbe00970ac010a35874867e6155b7a50c0e", url = "https://huggingface.co/fastforks/vit-so400m-patch14-siglip-378-webli-ft-in1k-fp16/resolve/a3184e191bb06e2ee91138390654d28cb2a4fea6/vit-so400m-patch14-siglip-378-webli-ft-in1k-fp16.safetensors" } }]
 params = { arch = "vit_so400m_patch14_siglip_378.webli_ft_in1k" }
