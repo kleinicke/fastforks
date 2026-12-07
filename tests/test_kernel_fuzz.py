@@ -1025,6 +1025,42 @@ def test_frame_attn(dev, seed, record_property):
     _cmp(record_property, "frame_attn group_norm", fa.group_norm(x, groups, w, bias, 1e-6), ref, 2e-3)
 
 
+@pytest.mark.parametrize("seed", SEEDS)
+def test_mask_up(dev, seed):
+    """mask_up (gated off): sigmoid(resize(resize(masks, mid)[..., :crop], size)) row blocks (up / down / equal sizes,
+    both tile widths) and the sigmoid over every fp16 value: bit-identical to the torch ops."""
+    from fastforks._core.errors import KernelUnavailableError  # noqa: PLC0415
+    from fastforks.kernels import mask_up  # noqa: PLC0415 - unpublished library
+    from fastforks.shared.seginfer import resize  # noqa: PLC0415
+
+    try:
+        lib = mask_up.load(dev)
+    except KernelUnavailableError:
+        pytest.skip("mask_up binary not built")
+    x = torch.arange(65536, dtype=torch.int32).to(torch.int16).view(torch.float16).to(dev)
+    got = torch.empty_like(x)
+    lib.launch("sig_test", (256, 1, 1), (256, 1, 1), x, got, x.numel())
+    ref = torch.sigmoid(x)
+    assert torch.equal(got.isnan(), ref.isnan())
+    assert torch.equal(got.nan_to_num(), ref.nan_to_num())
+    rng, g = _rng(seed, "mask_up"), _gen(seed)
+    cases = [(5, 40, 40, (160, 160), (160, 160), (80, 80))]  # 64-column tiles
+    for _ in range(4):
+        q, hm, wm = rng.randint(1, 40), rng.randint(3, 50), rng.randint(3, 50)
+        mid = (hm * rng.choice((1, 2, 4)), wm * rng.choice((1, 3, 4)))
+        crop = (rng.randint(mid[0] // 2, mid[0]), rng.randint(mid[1] // 2, mid[1]))
+        down = (rng.randint(-(-crop[0] // 2), 3 * crop[0]), rng.randint(-(-crop[1] // 2), 3 * crop[1]))
+        cases.append((q, hm, wm, mid, crop, rng.choice((crop, down))))
+    for q, hm, wm, mid, crop, size in cases:
+        masks = _randn(g, 1, q, hm, wm, mag=6.0).to(dev).half()
+        assert mask_up.supported(masks, mid, crop, size)
+        full = torch.sigmoid(resize(F.interpolate(masks, mid, mode="bilinear")[..., : crop[0], : crop[1]], size))
+        row0 = rng.randint(0, size[0] - 1)
+        out = torch.full((1, q, rng.randint(1, size[0] - row0), size[1]), float("nan"), device=dev, dtype=torch.half)
+        mask_up.sigmoid_rows(masks, mid, crop, size, row0, out)
+        assert torch.equal(out, full[:, :, row0 : row0 + out.shape[2]]), (q, hm, wm, mid, crop, size, row0)
+
+
 # --- stereo_ops, seg_up, cnn_kernels (igev) -------------------------------------------------------------------------
 
 

@@ -1,0 +1,44 @@
+## fuzz 2026-12-07 09:58:55
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 350 items / 344 deselected / 6 selected
+
+tests/test_kernel_fuzz.py::test_mask_up[0] PASSED                        [ 16%]
+tests/test_kernel_fuzz.py::test_mask_up[1] PASSED                        [ 33%]
+tests/test_kernel_fuzz.py::test_mask_up[2] PASSED                        [ 50%]
+tests/test_kernel_fuzz.py::test_mask_up[3] PASSED                        [ 66%]
+tests/test_kernel_fuzz.py::test_mask_up[4] PASSED                        [ 83%]
+tests/test_kernel_fuzz.py::test_mask_up[5] PASSED                        [100%]
+
+====================== 6 passed, 344 deselected in 0.54s =======================
+## goldens SEGON=mask_up 2026-12-07 09:58:57
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 3461 items / 3460 deselected / 1 selected
+
+tests/test_golden.py::test_gpu[oneformer-swinl-ade20k@1-kernels] SKIPPED
+
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_golden.py:479: golden oneformer-swinl-ade20k@1.npz not available (set FASTFORKS_GOLDEN_PATH)
+===================== 1 skipped, 3460 deselected in 0.83s ======================
+## goldens SEGON=mask_up 2026-12-07 09:59:30
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 3461 items / 3460 deselected / 1 selected
+
+tests/test_golden.py::test_gpu[oneformer-swinl-ade20k@1-kernels] 
+ERRORS oneformer-swinl-ade20k@1 kernels seg=mask_up logits mean 3.6493e-05 p99 0.0019677 (bound 0.001 0.01)
+
+PARITY oneformer-swinl-ade20k@1 kernels seg=mask_up mean 3.6493e-05 p99 0.0019677 (bound 0.001 0.01)
+PASSED
+
+===================== 1 passed, 3460 deselected in 32.25s ======================

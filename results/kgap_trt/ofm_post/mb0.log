@@ -1,0 +1,344 @@
+## 3b115d115 + mask_up wip 2026-12-07 09:45:09 NVIDIA GeForce RTX 5060 Ti
+Traceback (most recent call last):
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/results/kgap_trt/ofm_post/mb0.py", line 18, in <module>
+    m = fastforks.load(sys.argv[1], mode="kernels", device="cuda")
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/_core/arguments.py", line 139, in load
+    return fn(*args, **kwargs)
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/__init__.py", line 198, in load
+    card, _ = registry.resolve_any(model)
+              ~~~~~~~~~~~~~~~~~~~~^^^^^^^
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/_core/registry.py", line 370, in resolve_any
+    raise _not_found(model_id, None)
+fastforks._core.errors.ModelNotFoundError: unknown model 'oneformer-swinl' (no task has it; tasks: stereo, depth, classification, segmentation, matting, edges, promptable_segmentation, detection, ocr, pose, features, retrieval, calibration, multiview, flow, matching, tracking, interpolation, restoration, volume); did you mean oneformer-swinl-ade20k, codeformer, flowformer-small-sintel, restormer-sidd, mask2former-swinl-ade20k? (625 installed models; fastforks list '*oneformer*')
+## 3b115d115 + mask_up wip 2026-12-07 09:45:14 NVIDIA GeForce RTX 5060 Ti
+real 1080x1920 masks (1, 250, 160, 288) mid (640, 1152) crop (640, 1138): bit-equal 0.999999 max|d| 0.000488 | torch 14.627 ms peak+150 MiB | mask_up 7.808 ms peak+0 MiB
+rand 720x1280 masks (1, 250, 160, 288) mid (640, 1152) crop (640, 1138): bit-equal 0.999997 max|d| 0.000488 | torch 7.872 ms peak+178 MiB | mask_up 4.571 ms peak+0 MiB
+rand 1024x2048 masks (1, 250, 160, 320) mid (640, 1280) crop (640, 1280): bit-equal 1.000000 max|d| 0 | torch 15.016 ms peak+153 MiB | mask_up 8.389 ms peak+0 MiB
+rand 512x683 masks (1, 250, 160, 216) mid (640, 864) crop (640, 854): bit-equal 0.999996 max|d| 0.000488 | torch 3.923 ms peak+167 MiB | mask_up 2.736 ms peak+0 MiB
+rand 480x640 masks (1, 250, 160, 216) mid (640, 864) crop (640, 853): bit-equal 0.999997 max|d| 0.000488 | torch 3.729 ms peak+162 MiB | mask_up 2.201 ms peak+0 MiB
+rand 333x500 masks (1, 250, 160, 248) mid (640, 992) crop (640, 961): bit-equal 0.999996 max|d| 0.000488 | torch 3.129 ms peak+142 MiB | mask_up 2.004 ms peak+0 MiB
+rand 2000x3000 masks (1, 250, 160, 240) mid (640, 960) crop (640, 960): bit-equal 0.999995 max|d| 0.000488 | torch 40.247 ms peak+120 MiB | mask_up 16.845 ms peak+0 MiB
+## 3b115d115 + mask_up wip 2026-12-07 09:45:32 NVIDIA GeForce RTX 5060 Ti
+real 1080x1920 masks (1, 250, 160, 288) mid (640, 1152) crop (640, 1138): bit-equal 0.999998 max|d| 0.000488 | torch 14.631 ms peak+150 MiB | mask_up 7.815 ms peak+0 MiB
+rand 720x1280 masks (1, 250, 160, 288) mid (640, 1152) crop (640, 1138): bit-equal 0.999977 max|d| 0.000488 | torch 7.872 ms peak+178 MiB | mask_up 4.576 ms peak+0 MiB
+rand 1024x2048 masks (1, 250, 160, 320) mid (640, 1280) crop (640, 1280): bit-equal 1.000000 max|d| 0 | torch 15.015 ms peak+153 MiB | mask_up 8.404 ms peak+0 MiB
+rand 512x683 masks (1, 250, 160, 216) mid (640, 864) crop (640, 854): bit-equal 0.999996 max|d| 0.000488 | torch 3.926 ms peak+167 MiB | mask_up 2.738 ms peak+0 MiB
+rand 480x640 masks (1, 250, 160, 216) mid (640, 864) crop (640, 853): bit-equal 0.999997 max|d| 0.000488 | torch 3.729 ms peak+162 MiB | mask_up 2.202 ms peak+0 MiB
+rand 333x500 masks (1, 250, 160, 248) mid (640, 992) crop (640, 961): bit-equal 0.999993 max|d| 0.000488 | torch 3.131 ms peak+142 MiB | mask_up 2.007 ms peak+0 MiB
+rand 2000x3000 masks (1, 250, 160, 240) mid (640, 960) crop (640, 960): bit-equal 0.999958 max|d| 0.000488 | torch 40.239 ms peak+120 MiB | mask_up 16.895 ms peak+0 MiB
+## 3b115d115 + mask_up wip 2026-12-07 09:46:21 NVIDIA GeForce RTX 5060 Ti
+variant 0
+real 1080x1920 masks (1, 250, 160, 288) mid (640, 1152) crop (640, 1138): bit-equal 0.999999 max|d| 0.000488 | torch 14.629 ms peak+150 MiB | mask_up 5.810 ms peak+0 MiB
+rand 720x1280 masks (1, 250, 160, 288) mid (640, 1152) crop (640, 1138): bit-equal 0.999997 max|d| 0.000488 | torch 7.872 ms peak+178 MiB | mask_up 3.590 ms peak+0 MiB
+rand 1024x2048 masks (1, 250, 160, 320) mid (640, 1280) crop (640, 1280): bit-equal 1.000000 max|d| 0 | torch 15.018 ms peak+153 MiB | mask_up 6.152 ms peak+0 MiB
+variant 1
+real 1080x1920 masks (1, 250, 160, 288) mid (640, 1152) crop (640, 1138): bit-equal 0.999999 max|d| 0.000488 | torch 14.591 ms peak+149 MiB | mask_up 5.809 ms peak+0 MiB
+rand 720x1280 masks (1, 250, 160, 288) mid (640, 1152) crop (640, 1138): bit-equal 0.999997 max|d| 0.000488 | torch 7.873 ms peak+177 MiB | mask_up 3.588 ms peak+0 MiB
+rand 1024x2048 masks (1, 250, 160, 320) mid (640, 1280) crop (640, 1280): bit-equal 1.000000 max|d| 0.000488 | torch 15.039 ms peak+153 MiB | mask_up 6.181 ms peak+0 MiB
+variant 2
+real 1080x1920 masks (1, 250, 160, 288) mid (640, 1152) crop (640, 1138): bit-equal 0.999999 max|d| 0.000488 | torch 14.639 ms peak+150 MiB | mask_up 5.788 ms peak+0 MiB
+rand 720x1280 masks (1, 250, 160, 288) mid (640, 1152) crop (640, 1138): bit-equal 0.999997 max|d| 0.000488 | torch 7.873 ms peak+177 MiB | mask_up 3.576 ms peak+0 MiB
+rand 1024x2048 masks (1, 250, 160, 320) mid (640, 1280) crop (640, 1280): bit-equal 1.000000 max|d| 0 | torch 15.040 ms peak+153 MiB | mask_up 6.134 ms peak+0 MiB
+variant 3
+real 1080x1920 masks (1, 250, 160, 288) mid (640, 1152) crop (640, 1138): bit-equal 0.999999 max|d| 0.000488 | torch 14.644 ms peak+150 MiB | mask_up 5.815 ms peak+0 MiB
+rand 720x1280 masks (1, 250, 160, 288) mid (640, 1152) crop (640, 1138): bit-equal 0.999997 max|d| 0.000488 | torch 7.874 ms peak+177 MiB | mask_up 3.610 ms peak+0 MiB
+rand 1024x2048 masks (1, 250, 160, 320) mid (640, 1280) crop (640, 1280): bit-equal 1.000000 max|d| 0.000488 | torch 15.040 ms peak+153 MiB | mask_up 6.209 ms peak+0 MiB
+variant 4
+real 1080x1920 masks (1, 250, 160, 288) mid (640, 1152) crop (640, 1138): bit-equal 0.999996 max|d| 0.000488 | torch 14.648 ms peak+150 MiB | mask_up 5.982 ms peak+0 MiB
+rand 720x1280 masks (1, 250, 160, 288) mid (640, 1152) crop (640, 1138): bit-equal 0.999983 max|d| 0.000488 | torch 7.874 ms peak+177 MiB | mask_up 3.668 ms peak+0 MiB
+rand 1024x2048 masks (1, 250, 160, 320) mid (640, 1280) crop (640, 1280): bit-equal 1.000000 max|d| 0.000244 | torch 15.038 ms peak+153 MiB | mask_up 6.387 ms peak+0 MiB
+variant 5
+real 1080x1920 masks (1, 250, 160, 288) mid (640, 1152) crop (640, 1138): bit-equal 0.999996 max|d| 0.000488 | torch 14.649 ms peak+150 MiB | mask_up 6.009 ms peak+0 MiB
+rand 720x1280 masks (1, 250, 160, 288) mid (640, 1152) crop (640, 1138): bit-equal 0.999983 max|d| 0.000488 | torch 7.877 ms peak+177 MiB | mask_up 3.655 ms peak+0 MiB
+rand 1024x2048 masks (1, 250, 160, 320) mid (640, 1280) crop (640, 1280): bit-equal 1.000000 max|d| 0.000488 | torch 15.039 ms peak+153 MiB | mask_up 6.316 ms peak+0 MiB
+variant 6
+real 1080x1920 masks (1, 250, 160, 288) mid (640, 1152) crop (640, 1138): bit-equal 0.999996 max|d| 0.000488 | torch 14.646 ms peak+150 MiB | mask_up 5.963 ms peak+0 MiB
+rand 720x1280 masks (1, 250, 160, 288) mid (640, 1152) crop (640, 1138): bit-equal 0.999983 max|d| 0.000488 | torch 7.880 ms peak+177 MiB | mask_up 3.654 ms peak+0 MiB
+rand 1024x2048 masks (1, 250, 160, 320) mid (640, 1280) crop (640, 1280): bit-equal 1.000000 max|d| 0.000244 | torch 15.040 ms peak+153 MiB | mask_up 6.367 ms peak+0 MiB
+variant 7
+real 1080x1920 masks (1, 250, 160, 288) mid (640, 1152) crop (640, 1138): bit-equal 0.999996 max|d| 0.000488 | torch 14.654 ms peak+150 MiB | mask_up 5.994 ms peak+0 MiB
+rand 720x1280 masks (1, 250, 160, 288) mid (640, 1152) crop (640, 1138): bit-equal 0.999983 max|d| 0.000488 | torch 7.877 ms peak+177 MiB | mask_up 3.678 ms peak+0 MiB
+rand 1024x2048 masks (1, 250, 160, 320) mid (640, 1280) crop (640, 1280): bit-equal 1.000000 max|d| 0.000488 | torch 15.038 ms peak+153 MiB | mask_up 6.349 ms peak+0 MiB
+variant 8
+real 1080x1920 masks (1, 250, 160, 288) mid (640, 1152) crop (640, 1138): bit-equal 1.000000 max|d| 0 | torch 14.646 ms peak+150 MiB | mask_up 5.932 ms peak+0 MiB
+rand 720x1280 masks (1, 250, 160, 288) mid (640, 1152) crop (640, 1138): bit-equal 1.000000 max|d| 0 | torch 7.880 ms peak+177 MiB | mask_up 3.642 ms peak+0 MiB
+rand 1024x2048 masks (1, 250, 160, 320) mid (640, 1280) crop (640, 1280): bit-equal 1.000000 max|d| 0 | torch 15.037 ms peak+153 MiB | mask_up 6.293 ms peak+0 MiB
+variant 9
+real 1080x1920 masks (1, 250, 160, 288) mid (640, 1152) crop (640, 1138): bit-equal 1.000000 max|d| 0.000244 | torch 14.652 ms peak+150 MiB | mask_up 5.881 ms peak+0 MiB
+rand 720x1280 masks (1, 250, 160, 288) mid (640, 1152) crop (640, 1138): bit-equal 1.000000 max|d| 0.000488 | torch 7.881 ms peak+177 MiB | mask_up 3.632 ms peak+0 MiB
+rand 1024x2048 masks (1, 250, 160, 320) mid (640, 1280) crop (640, 1280): bit-equal 1.000000 max|d| 0.000488 | torch 15.043 ms peak+153 MiB | mask_up 6.262 ms peak+0 MiB
+variant 10
+real 1080x1920 masks (1, 250, 160, 288) mid (640, 1152) crop (640, 1138): bit-equal 1.000000 max|d| 0 | torch 14.655 ms peak+150 MiB | mask_up 5.918 ms peak+0 MiB
+rand 720x1280 masks (1, 250, 160, 288) mid (640, 1152) crop (640, 1138): bit-equal 1.000000 max|d| 0 | torch 7.878 ms peak+177 MiB | mask_up 3.626 ms peak+0 MiB
+rand 1024x2048 masks (1, 250, 160, 320) mid (640, 1280) crop (640, 1280): bit-equal 1.000000 max|d| 0 | torch 15.039 ms peak+153 MiB | mask_up 6.228 ms peak+0 MiB
+variant 11
+real 1080x1920 masks (1, 250, 160, 288) mid (640, 1152) crop (640, 1138): bit-equal 1.000000 max|d| 0 | torch 14.648 ms peak+150 MiB | mask_up 5.913 ms peak+0 MiB
+rand 720x1280 masks (1, 250, 160, 288) mid (640, 1152) crop (640, 1138): bit-equal 1.000000 max|d| 0.000488 | torch 7.880 ms peak+177 MiB | mask_up 3.653 ms peak+0 MiB
+rand 1024x2048 masks (1, 250, 160, 320) mid (640, 1280) crop (640, 1280): bit-equal 1.000000 max|d| 0.000488 | torch 15.042 ms peak+153 MiB | mask_up 6.305 ms peak+0 MiB
+variant 12
+real 1080x1920 masks (1, 250, 160, 288) mid (640, 1152) crop (640, 1138): bit-equal 0.999997 max|d| 0.000488 | torch 14.645 ms peak+150 MiB | mask_up 6.107 ms peak+0 MiB
+rand 720x1280 masks (1, 250, 160, 288) mid (640, 1152) crop (640, 1138): bit-equal 0.999988 max|d| 0.000488 | torch 7.876 ms peak+177 MiB | mask_up 3.711 ms peak+0 MiB
+rand 1024x2048 masks (1, 250, 160, 320) mid (640, 1280) crop (640, 1280): bit-equal 1.000000 max|d| 0.000244 | torch 15.039 ms peak+153 MiB | mask_up 6.424 ms peak+0 MiB
+variant 13
+real 1080x1920 masks (1, 250, 160, 288) mid (640, 1152) crop (640, 1138): bit-equal 0.999997 max|d| 0.000488 | torch 14.651 ms peak+150 MiB | mask_up 6.044 ms peak+0 MiB
+rand 720x1280 masks (1, 250, 160, 288) mid (640, 1152) crop (640, 1138): bit-equal 0.999988 max|d| 0.000488 | torch 7.877 ms peak+177 MiB | mask_up 3.701 ms peak+0 MiB
+rand 1024x2048 masks (1, 250, 160, 320) mid (640, 1280) crop (640, 1280): bit-equal 1.000000 max|d| 0.000488 | torch 15.039 ms peak+153 MiB | mask_up 6.456 ms peak+0 MiB
+variant 14
+real 1080x1920 masks (1, 250, 160, 288) mid (640, 1152) crop (640, 1138): bit-equal 0.999997 max|d| 0.000488 | torch 14.650 ms peak+150 MiB | mask_up 6.071 ms peak+0 MiB
+rand 720x1280 masks (1, 250, 160, 288) mid (640, 1152) crop (640, 1138): bit-equal 0.999988 max|d| 0.000488 | torch 7.877 ms peak+177 MiB | mask_up 3.699 ms peak+0 MiB
+rand 1024x2048 masks (1, 250, 160, 320) mid (640, 1280) crop (640, 1280): bit-equal 1.000000 max|d| 0.000244 | torch 15.036 ms peak+153 MiB | mask_up 6.454 ms peak+0 MiB
+variant 15
+real 1080x1920 masks (1, 250, 160, 288) mid (640, 1152) crop (640, 1138): bit-equal 0.999997 max|d| 0.000488 | torch 14.651 ms peak+150 MiB | mask_up 6.072 ms peak+0 MiB
+rand 720x1280 masks (1, 250, 160, 288) mid (640, 1152) crop (640, 1138): bit-equal 0.999988 max|d| 0.000488 | torch 7.881 ms peak+177 MiB | mask_up 3.725 ms peak+0 MiB
+rand 1024x2048 masks (1, 250, 160, 320) mid (640, 1280) crop (640, 1280): bit-equal 1.000000 max|d| 0.000488 | torch 15.043 ms peak+153 MiB | mask_up 6.486 ms peak+0 MiB
+## 3b115d115 + mask_up wip 2026-12-07 09:47:37 NVIDIA GeForce RTX 5060 Ti
+real 1080x1920 masks (1, 250, 160, 288) mid (640, 1152) crop (640, 1138): differing 0 max|d| 0 | torch 14.629 ms peak+150 MiB | mask_up 5.989 ms peak+0 MiB
+rand 720x1280 masks (1, 250, 160, 288) mid (640, 1152) crop (640, 1138): differing 0 max|d| 0 | torch 7.870 ms peak+178 MiB | mask_up 3.906 ms peak+0 MiB
+rand 1024x2048 masks (1, 250, 160, 320) mid (640, 1280) crop (640, 1280): differing 0 max|d| 0 | torch 15.037 ms peak+153 MiB | mask_up 6.343 ms peak+0 MiB
+rand 512x683 masks (1, 250, 160, 216) mid (640, 864) crop (640, 854): differing 0 max|d| 0 | torch 3.924 ms peak+167 MiB | mask_up 2.402 ms peak+0 MiB
+rand 480x640 masks (1, 250, 160, 216) mid (640, 864) crop (640, 853): differing 0 max|d| 0 | torch 3.730 ms peak+162 MiB | mask_up 1.973 ms peak+0 MiB
+rand 333x500 masks (1, 250, 160, 248) mid (640, 992) crop (640, 961): differing 0 max|d| 0 | torch 3.131 ms peak+142 MiB | mask_up 1.878 ms peak+0 MiB
+rand 2000x3000 masks (1, 250, 160, 240) mid (640, 960) crop (640, 960): differing 0 max|d| 0 | torch 40.253 ms peak+120 MiB | mask_up 16.662 ms peak+0 MiB
+## 3b115d115 + mask_up wip 2026-12-07 09:48:29 NVIDIA GeForce RTX 5060 Ti
+   mu_sig_h qper 8: 10.090 ms
+   mu_sig_h2 qper 8: 5.933 ms
+   mu_sig_h3 qper 8: 8.795 ms
+   mu_sig_h4 qper 8: 8.595 ms
+   mu_nosig_h qper 8: 9.831 ms
+   mu_nosig_h3 qper 8: 8.812 ms
+   mu_sig_h qper 4: 11.610 ms
+   mu_sig_h qper 16: 9.466 ms
+   mu_sig_h3 qper 16: 8.702 ms
+real 1080x1920 masks (1, 250, 160, 288) mid (640, 1152) crop (640, 1138): differing 0 max|d| 0 | torch 14.635 ms peak+150 MiB | mask_up 10.131 ms peak+0 MiB
+   mu_sig_h qper 8: 7.040 ms
+   mu_sig_h2 qper 8: 3.874 ms
+   mu_sig_h3 qper 8: 5.028 ms
+   mu_sig_h4 qper 8: 4.516 ms
+   mu_nosig_h qper 8: 6.851 ms
+   mu_nosig_h3 qper 8: 4.983 ms
+   mu_sig_h qper 4: 7.708 ms
+   mu_sig_h qper 16: 6.715 ms
+   mu_sig_h3 qper 16: 4.938 ms
+rand 720x1280 masks (1, 250, 160, 288) mid (640, 1152) crop (640, 1138): differing 0 max|d| 0 | torch 7.877 ms peak+178 MiB | mask_up 7.037 ms peak+0 MiB
+   mu_sig_h qper 8: 10.827 ms
+   mu_sig_h2 qper 8: 6.295 ms
+   mu_sig_h3 qper 8: 9.289 ms
+   mu_sig_h4 qper 8: 9.129 ms
+   mu_nosig_h qper 8: 10.371 ms
+   mu_nosig_h3 qper 8: 9.041 ms
+   mu_sig_h qper 4: 12.393 ms
+   mu_sig_h qper 16: 10.082 ms
+   mu_sig_h3 qper 16: 9.163 ms
+rand 1024x2048 masks (1, 250, 160, 320) mid (640, 1280) crop (640, 1280): differing 0 max|d| 0 | torch 15.034 ms peak+153 MiB | mask_up 10.827 ms peak+0 MiB
+   mu_sig_h qper 8: 4.110 ms
+   mu_sig_h2 qper 8: 2.384 ms
+   mu_sig_h3 qper 8: 2.759 ms
+   mu_sig_h4 qper 8: 2.637 ms
+   mu_nosig_h qper 8: 3.814 ms
+   mu_nosig_h3 qper 8: 2.769 ms
+   mu_sig_h qper 4: 4.269 ms
+   mu_sig_h qper 16: 4.016 ms
+   mu_sig_h3 qper 16: 2.731 ms
+rand 512x683 masks (1, 250, 160, 216) mid (640, 864) crop (640, 854): differing 0 max|d| 0 | torch 3.929 ms peak+167 MiB | mask_up 4.107 ms peak+0 MiB
+   mu_sig_h qper 8: 3.604 ms
+   mu_sig_h2 qper 8: 1.956 ms
+   mu_sig_h3 qper 8: 2.150 ms
+   mu_sig_h4 qper 8: 1.929 ms
+   mu_nosig_h qper 8: 3.588 ms
+   mu_nosig_h3 qper 8: 2.189 ms
+   mu_sig_h qper 4: 3.651 ms
+   mu_sig_h qper 16: 3.537 ms
+   mu_sig_h3 qper 16: 2.149 ms
+rand 480x640 masks (1, 250, 160, 216) mid (640, 864) crop (640, 853): differing 0 max|d| 0 | torch 3.733 ms peak+162 MiB | mask_up 3.605 ms peak+0 MiB
+   mu_sig_h qper 8: 3.274 ms
+   mu_sig_h2 qper 8: 1.861 ms
+   mu_sig_h3 qper 8: 2.452 ms
+   mu_sig_h4 qper 8: 2.539 ms
+   mu_nosig_h qper 8: 3.198 ms
+   mu_nosig_h3 qper 8: 2.312 ms
+   mu_sig_h qper 4: 3.358 ms
+   mu_sig_h qper 16: 3.244 ms
+   mu_sig_h3 qper 16: 2.455 ms
+rand 333x500 masks (1, 250, 160, 248) mid (640, 992) crop (640, 961): differing 0 max|d| 0 | torch 3.129 ms peak+142 MiB | mask_up 3.272 ms peak+0 MiB
+   mu_sig_h qper 8: 28.036 ms
+   mu_sig_h2 qper 8: 16.674 ms
+   mu_sig_h3 qper 8: 20.109 ms
+   mu_sig_h4 qper 8: 20.451 ms
+   mu_nosig_h qper 8: 20.473 ms
+   mu_nosig_h3 qper 8: 19.421 ms
+   mu_sig_h qper 4: 31.124 ms
+   mu_sig_h qper 16: 26.582 ms
+   mu_sig_h3 qper 16: 19.579 ms
+rand 2000x3000 masks (1, 250, 160, 240) mid (640, 960) crop (640, 960): differing 0 max|d| 0 | torch 40.248 ms peak+120 MiB | mask_up 28.037 ms peak+0 MiB
+## 3b115d115 + mask_up wip 2026-12-07 09:49:52 NVIDIA GeForce RTX 5060 Ti
+   mu_sig_h qper 8: 5.931 ms
+   mu_m1 qper 8: 4.476 ms
+   mu_m2 qper 8: 3.968 ms
+   mu_m3 qper 8: 4.855 ms
+   mu_m2_3 qper 8: 3.204 ms
+   mu_m3_3 qper 8: 7.764 ms
+real 1080x1920 masks (1, 250, 160, 288) mid (640, 1152) crop (640, 1138): differing 0 max|d| 0 | torch 14.626 ms peak+150 MiB | mask_up 5.988 ms peak+0 MiB
+   mu_sig_h qper 8: 16.676 ms
+   mu_m1 qper 8: 11.826 ms
+   mu_m2 qper 8: 11.232 ms
+   mu_m3 qper 8: 14.044 ms
+   mu_m2_3 qper 8: 9.054 ms
+   mu_m3_3 qper 8: 18.057 ms
+rand 2000x3000 masks (1, 250, 160, 240) mid (640, 960) crop (640, 960): differing 0 max|d| 0 | torch 40.253 ms peak+120 MiB | mask_up 16.822 ms peak+0 MiB
+## 3b115d115 + mask_up wip 2026-12-07 09:52:59 NVIDIA GeForce RTX 5060 Ti
+sigmoid mode 0: differing 0 []
+sigmoid mode 1: differing 0 []
+sigmoid mode 2: differing 0 []
+sigmoid mode 3: differing 2 [(0.0068359375, 0.50146484375, 0.501953125), (-0.00634765625, 0.498291015625, 0.49853515625)]
+   mu_sig_h qper 8: 5.926 ms differing 0
+   mu2_s0 qper 8: 5.769 ms differing 0
+   mu2_s1 qper 8: 5.782 ms differing 0
+   mu2_s2 qper 8: 5.739 ms differing 0
+   mu2_s3 qper 8: 4.834 ms differing 64
+   mu2_s0_3 qper 8: 5.588 ms differing 0
+   mu2_s2_3 qper 8: 5.523 ms differing 0
+real 1080x1920 masks (1, 250, 160, 288) mid (640, 1152) crop (640, 1138): differing 0 max|d| 0 | torch 14.632 ms peak+150 MiB | mask_up 5.987 ms peak+0 MiB
+   mu_sig_h qper 8: 3.865 ms differing 0
+   mu2_s0 qper 8: 3.597 ms differing 0
+   mu2_s1 qper 8: 3.602 ms differing 0
+   mu2_s2 qper 8: 3.585 ms differing 0
+   mu2_s3 qper 8: 3.411 ms differing 193
+   mu2_s0_3 qper 8: 3.689 ms differing 0
+   mu2_s2_3 qper 8: 3.661 ms differing 0
+rand 720x1280 masks (1, 250, 160, 288) mid (640, 1152) crop (640, 1138): differing 0 max|d| 0 | torch 7.871 ms peak+177 MiB | mask_up 3.876 ms peak+0 MiB
+   mu_sig_h qper 8: 6.294 ms differing 0
+   mu2_s0 qper 8: 6.154 ms differing 0
+   mu2_s1 qper 8: 6.157 ms differing 0
+   mu2_s2 qper 8: 6.122 ms differing 0
+   mu2_s3 qper 8: 5.191 ms differing 496
+   mu2_s0_3 qper 8: 5.956 ms differing 0
+   mu2_s2_3 qper 8: 5.901 ms differing 0
+rand 1024x2048 masks (1, 250, 160, 320) mid (640, 1280) crop (640, 1280): differing 0 max|d| 0 | torch 15.074 ms peak+153 MiB | mask_up 6.294 ms peak+0 MiB
+   mu_sig_h qper 8: 2.385 ms differing 0
+   mu2_s0 qper 8: 2.312 ms differing 0
+   mu2_s1 qper 8: 2.313 ms differing 0
+   mu2_s2 qper 8: 2.307 ms differing 0
+   mu2_s3 qper 8: 2.130 ms differing 64
+   mu2_s0_3 qper 8: 2.289 ms differing 0
+   mu2_s2_3 qper 8: 2.279 ms differing 0
+rand 512x683 masks (1, 250, 160, 216) mid (640, 864) crop (640, 854): differing 0 max|d| 0 | torch 3.930 ms peak+167 MiB | mask_up 2.384 ms peak+0 MiB
+   mu_sig_h qper 8: 1.957 ms differing 0
+   mu2_s0 qper 8: 1.896 ms differing 0
+   mu2_s1 qper 8: 1.895 ms differing 0
+   mu2_s2 qper 8: 1.896 ms differing 0
+   mu2_s3 qper 8: 1.956 ms differing 77
+   mu2_s0_3 qper 8: 1.826 ms differing 0
+   mu2_s2_3 qper 8: 1.823 ms differing 0
+rand 480x640 masks (1, 250, 160, 216) mid (640, 864) crop (640, 853): differing 0 max|d| 0 | torch 3.734 ms peak+162 MiB | mask_up 1.969 ms peak+0 MiB
+   mu_sig_h qper 8: 1.862 ms differing 0
+   mu2_s0 qper 8: 3.136 ms differing 0
+   mu2_s1 qper 8: 3.132 ms differing 0
+   mu2_s2 qper 8: 3.123 ms differing 0
+   mu2_s3 qper 8: 3.184 ms differing 32
+   mu2_s0_3 qper 8: 3.749 ms differing 0
+   mu2_s2_3 qper 8: 3.746 ms differing 0
+rand 333x500 masks (1, 250, 160, 248) mid (640, 992) crop (640, 961): differing 0 max|d| 0 | torch 3.132 ms peak+142 MiB | mask_up 1.854 ms peak+0 MiB
+   mu_sig_h qper 8: 16.678 ms differing 0
+   mu2_s0 qper 8: 16.524 ms differing 0
+   mu2_s1 qper 8: 16.525 ms differing 0
+   mu2_s2 qper 8: 16.466 ms differing 0
+   mu2_s3 qper 8: 12.993 ms differing 1264
+   mu2_s0_3 qper 8: 14.329 ms differing 0
+   mu2_s2_3 qper 8: 14.116 ms differing 0
+rand 2000x3000 masks (1, 250, 160, 240) mid (640, 960) crop (640, 960): differing 0 max|d| 0 | torch 40.255 ms peak+121 MiB | mask_up 16.809 ms peak+0 MiB
+## 3b115d115 + mask_up wip 2026-12-07 09:56:35 NVIDIA GeForce RTX 5060 Ti
+sigmoid mode 0: differing 0 []
+sigmoid mode 1: differing 0 []
+   mu128_2 qper 8: 3.930 ms differing 0 tile (128, (12, 78, 6, 12672))
+   mu128_3 qper 8: 3.812 ms differing 0 tile (128, (12, 78, 6, 12672))
+   mu128_3s0 qper 8: 4.417 ms differing 0 tile (128, (12, 78, 6, 12672))
+   mu128_4 qper 8: 4.259 ms differing 0 tile (128, (12, 78, 6, 12672))
+   mu64_4 qper 8: 3.811 ms differing 0 tile (128, (12, 78, 6, 12672))
+   mu64_6 qper 8: 3.819 ms differing 0 tile (128, (12, 78, 6, 12672))
+   mu128_3 qper 16: 3.539 ms differing 0 tile (128, (12, 78, 6, 12672))
+   mu128_3 qper 4: 4.417 ms differing 0 tile (128, (12, 78, 6, 12672))
+real 1080x1920 masks (1, 250, 160, 288) mid (640, 1152) crop (640, 1138): differing 0 max|d| 0 | torch 14.630 ms peak+150 MiB | mask_up 3.853 ms peak+0 MiB
+   mu128_2 qper 8: 2.786 ms differing 0 tile (128, (17, 116, 8, 25328))
+   mu128_3 qper 8: 2.499 ms differing 0 tile (128, (17, 116, 8, 25328))
+   mu128_3s0 qper 8: 2.717 ms differing 0 tile (128, (17, 116, 8, 25328))
+   mu128_4 qper 8: 3.187 ms differing 0 tile (128, (17, 116, 8, 25328))
+   mu64_4 qper 8: 2.506 ms differing 0 tile (128, (17, 116, 8, 25328))
+   mu64_6 qper 8: 2.505 ms differing 0 tile (128, (17, 116, 8, 25328))
+   mu128_3 qper 16: 2.379 ms differing 0 tile (128, (17, 116, 8, 25328))
+   mu128_3 qper 4: 2.799 ms differing 0 tile (128, (17, 116, 8, 25328))
+rand 720x1280 masks (1, 250, 160, 288) mid (640, 1152) crop (640, 1138): differing 0 max|d| 0 | torch 7.867 ms peak+177 MiB | mask_up 2.522 ms peak+0 MiB
+   mu128_2 qper 8: 4.150 ms differing 0 tile (128, (12, 82, 6, 13312))
+   mu128_3 qper 8: 4.014 ms differing 0 tile (128, (12, 82, 6, 13312))
+   mu128_3s0 qper 8: 4.676 ms differing 0 tile (128, (12, 82, 6, 13312))
+   mu128_4 qper 8: 4.536 ms differing 0 tile (128, (12, 82, 6, 13312))
+   mu64_4 qper 8: 4.015 ms differing 0 tile (128, (12, 82, 6, 13312))
+   mu64_6 qper 8: 4.017 ms differing 0 tile (128, (12, 82, 6, 13312))
+   mu128_3 qper 16: 3.703 ms differing 0 tile (128, (12, 82, 6, 13312))
+   mu128_3 qper 4: 4.663 ms differing 0 tile (128, (12, 82, 6, 13312))
+rand 1024x2048 masks (1, 250, 160, 320) mid (640, 1280) crop (640, 1280): differing 0 max|d| 0 | torch 15.076 ms peak+153 MiB | mask_up 4.049 ms peak+0 MiB
+   mu128_2 qper 8: 2.126 ms differing 0 tile (128, (22, 163, 9, 43384))
+   mu128_3 qper 8: 2.174 ms differing 0 tile (128, (22, 163, 9, 43384))
+   mu128_3s0 qper 8: 2.380 ms differing 0 tile (128, (22, 163, 9, 43384))
+   mu128_4 qper 8: 2.744 ms differing 0 tile (128, (22, 163, 9, 43384))
+   mu64_4 qper 8: 2.172 ms differing 0 tile (128, (22, 163, 9, 43384))
+   mu64_6 qper 8: 2.174 ms differing 0 tile (128, (22, 163, 9, 43384))
+   mu128_3 qper 16: 2.027 ms differing 0 tile (128, (22, 163, 9, 43384))
+   mu128_3 qper 4: 2.370 ms differing 0 tile (128, (22, 163, 9, 43384))
+rand 512x683 masks (1, 250, 160, 216) mid (640, 864) crop (640, 854): differing 0 max|d| 0 | torch 3.927 ms peak+167 MiB | mask_up 2.171 ms peak+0 MiB
+   mu128_2 qper 8: 2.159 ms differing 0 tile (128, (24, 173, 9, 48824))
+   mu128_3 qper 8: 2.244 ms differing 0 tile (128, (24, 173, 9, 48824))
+   mu128_3s0 qper 8: 2.180 ms differing 0 tile (128, (24, 173, 9, 48824))
+   mu128_4 qper 8: 2.578 ms differing 0 tile (128, (24, 173, 9, 48824))
+   mu64_4 qper 8: 2.237 ms differing 0 tile (128, (24, 173, 9, 48824))
+   mu64_6 qper 8: 2.236 ms differing 0 tile (128, (24, 173, 9, 48824))
+   mu128_3 qper 16: 2.189 ms differing 0 tile (128, (24, 173, 9, 48824))
+   mu128_3 qper 4: 2.363 ms differing 0 tile (128, (24, 173, 9, 48824))
+rand 480x640 masks (1, 250, 160, 216) mid (640, 864) crop (640, 853): differing 0 max|d| 0 | torch 3.732 ms peak+162 MiB | mask_up 2.234 ms peak+0 MiB
+   mu128_2 qper 8: 2.809 ms differing 0 tile (64, (33, 126, 12, 47904))
+   mu128_3 qper 8: 2.807 ms differing 0 tile (64, (33, 126, 12, 47904))
+   mu128_3s0 qper 8: 2.807 ms differing 0 tile (64, (33, 126, 12, 47904))
+   mu128_4 qper 8: 2.807 ms differing 0 tile (64, (33, 126, 12, 47904))
+   mu64_4 qper 8: 2.806 ms differing 0 tile (64, (33, 126, 12, 47904))
+   mu64_6 qper 8: 2.816 ms differing 0 tile (64, (33, 126, 12, 47904))
+   mu128_3 qper 16: 2.769 ms differing 0 tile (64, (33, 126, 12, 47904))
+   mu128_3 qper 4: 2.929 ms differing 0 tile (64, (33, 126, 12, 47904))
+rand 333x500 masks (1, 250, 160, 248) mid (640, 992) crop (640, 961): differing 0 max|d| 0 | torch 3.129 ms peak+142 MiB | mask_up 2.806 ms peak+0 MiB
+   mu128_2 qper 8: 10.266 ms differing 0 tile (128, (8, 43, 5, 5288))
+   mu128_3 qper 8: 9.677 ms differing 0 tile (128, (8, 43, 5, 5288))
+   mu128_3s0 qper 8: 11.986 ms differing 0 tile (128, (8, 43, 5, 5288))
+   mu128_4 qper 8: 9.926 ms differing 0 tile (128, (8, 43, 5, 5288))
+   mu64_4 qper 8: 9.681 ms differing 0 tile (128, (8, 43, 5, 5288))
+   mu64_6 qper 8: 9.678 ms differing 0 tile (128, (8, 43, 5, 5288))
+   mu128_3 qper 16: 8.991 ms differing 0 tile (128, (8, 43, 5, 5288))
+   mu128_3 qper 4: 11.138 ms differing 0 tile (128, (8, 43, 5, 5288))
+rand 2000x3000 masks (1, 250, 160, 240) mid (640, 960) crop (640, 960): differing 0 max|d| 0 | torch 40.254 ms peak+121 MiB | mask_up 9.721 ms peak+0 MiB
+## 3b115d115 + mask_up final 2026-12-07 09:58:45 NVIDIA GeForce RTX 5060 Ti
+sigmoid mode 1: differing 0 []
+   qper 16: 3.539 ms differing 0 tile (128, (12, 78, 6, 12672))
+   qper 32: 3.412 ms differing 0 tile (128, (12, 78, 6, 12672))
+   qper 8: 3.820 ms differing 0 tile (128, (12, 78, 6, 12672))
+real 1080x1920 masks (1, 250, 160, 288) mid (640, 1152) crop (640, 1138): differing 0 max|d| 0 | torch 14.633 ms peak+150 MiB | mask_up 3.569 ms peak+0 MiB
+   qper 16: 2.375 ms differing 0 tile (128, (17, 116, 8, 25328))
+   qper 32: 2.352 ms differing 0 tile (128, (17, 116, 8, 25328))
+   qper 8: 2.498 ms differing 0 tile (128, (17, 116, 8, 25328))
+rand 720x1280 masks (1, 250, 160, 288) mid (640, 1152) crop (640, 1138): differing 0 max|d| 0 | torch 7.871 ms peak+177 MiB | mask_up 2.403 ms peak+0 MiB
+   qper 16: 3.704 ms differing 0 tile (128, (12, 82, 6, 13312))
+   qper 32: 3.584 ms differing 0 tile (128, (12, 82, 6, 13312))
+   qper 8: 4.017 ms differing 0 tile (128, (12, 82, 6, 13312))
+rand 1024x2048 masks (1, 250, 160, 320) mid (640, 1280) crop (640, 1280): differing 0 max|d| 0 | torch 15.072 ms peak+153 MiB | mask_up 3.736 ms peak+0 MiB
+   qper 16: 2.021 ms differing 0 tile (128, (22, 163, 9, 43384))
+   qper 32: 1.999 ms differing 0 tile (128, (22, 163, 9, 43384))
+   qper 8: 2.171 ms differing 0 tile (128, (22, 163, 9, 43384))
+rand 512x683 masks (1, 250, 160, 216) mid (640, 864) crop (640, 854): differing 0 max|d| 0 | torch 3.926 ms peak+167 MiB | mask_up 2.027 ms peak+0 MiB
+   qper 16: 2.198 ms differing 0 tile (128, (24, 173, 9, 48824))
+   qper 32: 2.230 ms differing 0 tile (128, (24, 173, 9, 48824))
+   qper 8: 2.244 ms differing 0 tile (128, (24, 173, 9, 48824))
+rand 480x640 masks (1, 250, 160, 216) mid (640, 864) crop (640, 853): differing 0 max|d| 0 | torch 3.731 ms peak+162 MiB | mask_up 2.194 ms peak+0 MiB
+   qper 16: 2.760 ms differing 0 tile (64, (33, 126, 12, 47904))
+   qper 32: 2.752 ms differing 0 tile (64, (33, 126, 12, 47904))
+   qper 8: 2.817 ms differing 0 tile (64, (33, 126, 12, 47904))
+rand 333x500 masks (1, 250, 160, 248) mid (640, 992) crop (640, 961): differing 0 max|d| 0 | torch 3.128 ms peak+142 MiB | mask_up 2.760 ms peak+0 MiB
+   qper 16: 8.989 ms differing 0 tile (128, (8, 43, 5, 5288))
+   qper 32: 8.738 ms differing 0 tile (128, (8, 43, 5, 5288))
+   qper 8: 9.680 ms differing 0 tile (128, (8, 43, 5, 5288))
+rand 2000x3000 masks (1, 250, 160, 240) mid (640, 960) crop (640, 960): differing 0 max|d| 0 | torch 40.240 ms peak+121 MiB | mask_up 8.990 ms peak+0 MiB

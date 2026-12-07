@@ -1,5 +1,5 @@
 #!/bin/bash
-# Rescan of uncliamed TRT gaps (docs rows): current kernels time + top kernels, default libs.
+# gap9: top kernels of the remaining gap candidates (gap8/prof_seg.py, SEGON = gated libs). One capped unit, gpulock-low.
 set -u
 cd /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
 export TMPDIR=$HOME/.cache/ff_r5_tmp/tmp_gap9q0; mkdir -p $TMPDIR
@@ -10,9 +10,14 @@ export PYTHONPATH=$PWD/results/kgap2/graphenv:$PWD/src
 L="/home/florian/projects/shared/bin/gpulock-low timeout 175"
 W=results/kgap_trt/gap9
 echo "## $(git rev-parse --short=9 HEAD) $(date '+%F %T') $(nvidia-smi --query-gpu=name --format=csv,noheader)" >> $W/prof0.log
-for x in "rtmw-l-384 1080 1920" "coatnet_rmlp_2_rw_384.sw_in12k_ft_in1k 384 384" "anycalib-pinhole 1080 1920" "triposr 512 512" "insid3-vitl16 1024 1024" "mask-rcnn-r50-fpn-3x-coco 800 1344"; do
-  set -- $x
-  echo "### $1 $2x$3" >> $W/prof0.log
-  $L .venv/bin/python $W/prof_seg.py $1 kernels $2 $3 30 < /dev/null 2>&1 | grep -v -i warn | cut -c1-260 >> $W/prof0.log
-done
+while read seg s; do
+  echo "### SEGON=$seg $s" >> $W/prof0.log
+  SEGON=${seg#-} $L .venv/bin/python results/kgap_trt/gap8/prof_seg.py $s 30 < /dev/null 2>&1 | grep -v "^USDT\|Warn\|warn" >> $W/prof0.log
+done <<'LIST'
+pad_conv,dw_conv rtmw-l kernels 1080 1920
+pad_conv,dw_conv rtmw-l-384 kernels 1080 1920
+- anycalib-pinhole kernels 1080 1920
+swin_attn oneformer-swinl-ade20k kernels 1080 1920
+LIST
 rm -rf /home/florian/.cache/ff_r5_tmp/tmp_gap9q0
+echo done >> $W/prof0.log

@@ -9,7 +9,8 @@ sigmoid(mask_q)`. The task input is the tokenised "the task is semantic" (the au
 The network runs through `fastforks.shared.maskformer` (gather-based Swin windows, SDPA): `portable` in plain PyTorch
 (fp16 with channels-last convs on CUDA; the query transformer stays float32, its task token computed once in
 float32), `kernels` adds the `fvm_seg` kernels (Swin LayerNorm + window gathers, fused multi-scale deformable attention)
-and fp16-accumulate GEMMs.
+and fp16-accumulate GEMMs; with the gated `mask_up` lib it forms the activated masks per row block in one kernel
+(both resizes and the sigmoid, bit-identical) instead of the image-size mask tensor.
 """
 
 from __future__ import annotations
@@ -46,6 +47,7 @@ class Portable(Runner):
     batch = None
     Params = Params
     kernels = False
+    use_mask_up = False  # the gated `mask_up` lib: activated masks formed per row block (`Kernels`)
     # Swin window attention (a bias mask): cuDNN builds a graph per new shape, so the first 1024 x 2048 call took
     # 0.95 s (memory-efficient: 0.45 s) and it is no faster after (kernels 112.4 -> 111.0 ms; `fastforks.shared.sdpa`)
     sdpa_auto = "efficient,cudnn,math"
@@ -70,12 +72,24 @@ class Portable(Runner):
         hp, wp = x.shape[-2:]
         probs = classes.float().softmax(-1)[..., :-1].to(masks.dtype)  # as `mask_semantic`
         step = max(1, _ROW_CHUNK // (masks.shape[1] * w))
-        if (
+        eager = (
             masks.is_cuda
             and not torch.is_grad_enabled()
             and not (torch.compiler.is_compiling() or torch.jit.is_tracing() or in_onnx_export())
-            and masks.shape[1] * max(h * w, hp * wp) > _ROW_CHUNK
-        ):
+        )
+        if eager and self.use_mask_up:
+            from fastforks.kernels import mask_up  # noqa: PLC0415 - gated lib
+
+            masks = masks.contiguous()
+            if mask_up.supported(masks, (hp, wp), (rh, rw), (h, w)):
+                # one reused row block: the activated image-size masks are never all alive (kgap_trt/ofm_post)
+                block = masks.new_empty(masks.shape[1] * min(step, h) * w)
+                for r0 in range(0, h, step):
+                    stripe = block[: masks.shape[1] * min(step, h - r0) * w].view(1, masks.shape[1], -1, w)
+                    mask_up.sigmoid_rows(masks, (hp, wp), (rh, rw), (h, w), r0, stripe)
+                    yield r0, torch.einsum("bqc,bqhw->bchw", probs, stripe)
+                return
+        if eager and masks.shape[1] * max(h * w, hp * wp) > _ROW_CHUNK:
             # Store the activated masks in the contiguous row blocks consumed by the class projection.
             # Each query needs only its own pixels to resize, so the full intermediate grid is never allocated.
             query_step = max(1, _MASK_RESIZE_CHUNK // max(h * w, hp * wp))
@@ -139,6 +153,11 @@ class Kernels(Portable):
 
     kernels = True
     module = Runner.module
+
+    def __init__(self, ctx: Context) -> None:
+        """Build the network; the gated `mask_up` lib when it is on."""
+        super().__init__(ctx)
+        self.use_mask_up = "mask_up" in ctx.card.kernel_libs_on(ctx.device)
 
 
 RUNNERS = {
