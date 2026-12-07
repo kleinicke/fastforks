@@ -43,7 +43,7 @@ mps_dtypes = ["float32", "float16", "bfloat16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["cellpose_ops", "dpt_fused"]
+kernels = ["cellpose_ops", "dpt_fused", "flash_hacc"]
 
 [output]
 label_set = "cell-1"

@@ -12,7 +12,7 @@ average precision): matched masks (one-to-one, Hungarian on IoU) at IoU threshol
 metric).
 
 Tiers: `upstream` (the authors' `CellposeModel.eval`, fp32), `upstream16` (its default `use_bfloat16`), `portable32`,
-`portable` (card dtype). The card has no kernels backend.
+`portable` (card dtype), `kernels` (card dtype, kernels mode).
 """
 
 from __future__ import annotations
@@ -39,6 +39,7 @@ TIERS = {
     "upstream16": ("upstream-fp16", "bfloat16", "bf16"),
     "portable32": ("portable", "float32", None),
     "portable": ("portable", "float16", None),
+    "kernels": ("kernels", "float16", None),
 }
 
 
@@ -99,7 +100,8 @@ def predictor(tier: str) -> Any:  # noqa: ANN401
         return lambda img: net.eval(img)[0]
     import fastforks.detection as det  # noqa: PLC0415
 
-    m = det.load("cellpose-sam", mode="portable", device="cuda", dtype="float32" if tier == "portable32" else None)
+    mode = "kernels" if tier == "kernels" else "portable"
+    m = det.load("cellpose-sam", mode=mode, device="cuda", dtype="float32" if tier == "portable32" else None)
 
     def call(img: np.ndarray) -> np.ndarray:
         masks = m(img).masks  # [N, H, W] bool, best score first
