@@ -148,6 +148,8 @@ CHUNK = 1 << 16  # output pixels per block of gathered taps
 
 def crop_quads(image: np.ndarray, src: np.ndarray, sizes: list[tuple[int, int]]) -> list[np.ndarray]:
     """`_crop.crop_quads` for a `[3, H, W]` uint8 NumPy image: `[3, h, w]` uint8 crops."""
+    if not sizes:  # a page without text
+        return []
     hgt, wid = image.shape[-2:]
     chans = image.shape[0]
     table = _crop._cubic_table().T.astype(np.int32)  # noqa: SLF001 - the shared OpenCV weight table

@@ -82,3 +82,8 @@ def test_ppocrv6_mean_is_x_mean_for_any_size(dtype: mx.Dtype) -> None:
         x = mx.random.uniform(shape=(2, height, width, 8)).astype(dtype)
         want = x.astype(mx.float32).mean(axis=(1, 2), keepdims=True).astype(dtype)
         np.testing.assert_array_equal(np.array(mean(x)), np.array(want))
+
+
+def test_line_crops_of_no_quads() -> None:
+    """A page without text has no crops (ppocrv5 crashed on one)."""
+    assert _host.line_crops(np.zeros((1, 3, 8, 8), np.uint8), np.zeros((0, 4, 2), np.float32)) == []
