@@ -69,11 +69,11 @@ SUPPORT_GRID = 6  # fixed: the offline predictor's support grid (6 x 6 frame-0 q
 THRESHOLD = {False: 0.9, True: 0.6}  # fixed: upstream predictors' visibility thresholds (offline, online)
 FRAME_CHUNK = 16  # fixed: memory chunking of the feature CNN, not an architecture value
 GELU, GELU_TANH = 5, 6  # fixed: fused-epilogue activation codes (fastforks._optimize.conv_ops)
-FAST_WINDOW = False  # fixed: implementation switch, not an architecture constant
-"""Kernels: the correlation windows from `cotracker_window` (16-byte loads, same values). Off until it is published."""
+FAST_WINDOW = True  # fixed: implementation switch, not an architecture constant
+"""Kernels: the correlation windows from `cotracker_window` (16-byte loads, same values)."""
 FUSED_CORRELATION = False  # fixed: implementation switch, not an architecture constant
 """Kernels: window, support GEMM and interpolation in one `cotracker_window.correlate` pass (not bit-equal: the fp32
-tensor-core sums round to fp16 in another order). Off until it is published."""
+tensor-core sums round to fp16 in another order), so it stays off."""
 
 
 def load_weights(ctx: Context) -> dict[str, torch.Tensor]:

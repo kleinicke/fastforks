@@ -17,10 +17,9 @@ from fastforks._core import volume_ops  # noqa: F401 - registers `fastforks::ups
 from fastforks._core.tracing import exporting_for_mlx
 from fastforks.kernels import stereo_regress
 
-FUSED_TAIL = False  # fixed: implementation switch, not an architecture constant
+FUSED_TAIL = True  # fixed: implementation switch, not an architecture constant
 """`fused` (kernels): the whole tail in one `stereo_regress` kernel (each pixel keeps its `d` bilinear values in
-shared memory): 544x960 tail 10.9 -> 0.6 ms, its peak 299 -> 2 MiB (results/kgap_trt/stereo_regress). Off until the
-`stereo_regress` binary is published."""
+shared memory): 544x960 tail 10.9 -> 0.6 ms, its peak 299 -> 2 MiB (results/kgap_trt/stereo_regress)."""
 
 
 def upsample_softmax_regress(  # noqa: PLR0913 - the tail inputs plus the block height and the kernels switch

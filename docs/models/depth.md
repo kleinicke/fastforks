@@ -1047,10 +1047,10 @@ CPU, float32: max |diff| <= 0.005 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `moge-2-vits-normal` | 0.00116 / 0.0013 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `sparse_conv@baf29b5ad5fd:sm_120` |
-| `moge-2-vitb-normal` | 0.02172 / 0.02188 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `sparse_conv@baf29b5ad5fd:sm_120` |
-| `moge-2-vitl-normal` | 0.00382 / 0.00394 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `sparse_conv@baf29b5ad5fd:sm_120` |
-| `moge-3-vitl` | 0.00425 / 0.00493 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `sparse_conv@baf29b5ad5fd:sm_120` |
+| `moge-2-vits-normal` | 0.00116 / 0.0013 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `pad_conv@257900c10f53:sm_120`, `sparse_conv@baf29b5ad5fd:sm_120` |
+| `moge-2-vitb-normal` | 0.02172 / 0.02188 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `pad_conv@257900c10f53:sm_120`, `sparse_conv@baf29b5ad5fd:sm_120` |
+| `moge-2-vitl-normal` | 0.00382 / 0.00394 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `pad_conv@257900c10f53:sm_120`, `sparse_conv@baf29b5ad5fd:sm_120` |
+| `moge-3-vitl` | 0.00425 / 0.00493 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `pad_conv@257900c10f53:sm_120`, `sparse_conv@baf29b5ad5fd:sm_120` |
 
 ### Limitations
 
@@ -1536,7 +1536,7 @@ Commercial use: yes.
 - Licence note: Only the Small checkpoints (relative and metric) are Apache-2.0; the Base and Large checkpoints are CC-BY-NC-4.0 and not included.
 - Licence note: The metric model is trained on Virtual KITTI 2 (CC BY-NC-SA 3.0) and IRS per the upstream README (a note only).
 - Options: `short_side` = 518 (>= 14; also `input_size`)
-- Kernel libraries: `fastbb`
+- Kernel libraries: `fastbb`, `dpt_fused`
 - Variants: `video-depth-anything-s`, `video-depth-anything-metric-s`
 - Outputs: inverse_depth, depth; kind: `affine_invariant_inverse`
 - Input size: any H x W >= 1, resized or padded inside the model
@@ -1587,8 +1587,8 @@ CPU, float32: max |diff| <= 1.3e-05 vs the original. GPU, float16 (the default),
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `video-depth-anything-s` | 0.00042 / 0.00105 | RTX 5060 Ti, torch 2.14.1+cu130 | `fastbb@7d058322634d:sm_120` |
-| `video-depth-anything-metric-s` | 0.00274 / 0.0036 | RTX 5060 Ti, torch 2.14.1+cu130 | `fastbb@7d058322634d:sm_120` |
+| `video-depth-anything-s` | 0.00036 / 0.00129 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120` |
+| `video-depth-anything-metric-s` | 0.00224 / 0.00323 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120` |
 
 ### Limitations
 
