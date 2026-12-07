@@ -18,7 +18,8 @@ weights stay; only how some of them compute changes (the same math in another as
 - `kernels` (fp16 on CUDA, `fvm_seg`): the Swin LayerNorm + gather and the inverse gather + residual + LayerNorm each
   in one kernel, and the pixel decoder's multi-scale deformable self-attention after its projections in one kernel
   that takes each query's reference point from its position (transformers' pixel decoders never pad: valid ratios 1),
-  softmax and sampling in float32. GEMMs accumulate in fp16.
+  softmax and sampling in float32. GEMMs accumulate in fp16. OneFormer's query-transformer cross-attention over the
+  1/4-scale memory runs its key / value projections and SDPA in fp16 (softmax and sums in float32).
 """
 
 from __future__ import annotations
@@ -292,6 +293,27 @@ def _mha_sdpa(
     return F.linear(o.permute(2, 0, 1, 3).reshape(lq, b, e), self.out_proj.weight, self.out_proj.bias), None
 
 
+def _mha_cross_half(
+    self: _Hf, query: torch.Tensor, key: torch.Tensor, value: torch.Tensor, *args: _Hf, **kw: _Hf
+) -> tuple[torch.Tensor, None]:
+    """The query transformer's cross-attention over the 1/4-scale memory (kernels, CUDA).
+
+    Key / value projections and SDPA in fp16 (the fused kernel's softmax and sums in float32), query and output
+    projections in float32.
+    """
+    if not key.is_cuda or args or any(kw.get(n) is not None for n in ("key_padding_mask", "attn_mask")):
+        return _mha_sdpa(self, query, key, value, *args, **kw)
+    lq, b, e = query.shape
+    nh = self.num_heads
+    d = e // nh
+    w, bias = self.in_proj_weight, self.in_proj_bias
+    q = F.linear(query, w[:e], bias[:e]).view(lq, b, nh, d).permute(1, 2, 0, 3).half()
+    k = F.linear(key.half(), self.ff_kv_w[:e], self.ff_kv_b[:e]).view(key.shape[0], b, nh, d).permute(1, 2, 0, 3)
+    v = F.linear(value.half(), self.ff_kv_w[e:], self.ff_kv_b[e:]).view(key.shape[0], b, nh, d).permute(1, 2, 0, 3)
+    o = F.scaled_dot_product_attention(q, k, v).float()
+    return F.linear(o.permute(2, 0, 1, 3).reshape(lq, b, e), self.out_proj.weight, self.out_proj.bias), None
+
+
 def _cast(o: _Hf, src: torch.dtype, dst: torch.dtype) -> _Hf:
     if isinstance(o, torch.Tensor):
         return o.to(dst) if o.dtype == src else o
@@ -380,7 +402,7 @@ def _patch_backbone_and_decoder(model: _Hf, *, kernels: bool) -> None:
             _patch(m, _sine_position_embedding)
 
 
-def _patch_oneformer(model: _Hf, dtype: torch.dtype) -> None:
+def _patch_oneformer(model: _Hf, dtype: torch.dtype, *, kernels: bool) -> None:
     qt = model.model.transformer_module.decoder.query_transformer
     for m in qt.modules():
         if isinstance(m, torch.nn.MultiheadAttention) and m._qkv_same_embed_dim:  # noqa: SLF001
@@ -390,6 +412,13 @@ def _patch_oneformer(model: _Hf, dtype: torch.dtype) -> None:
             _patch(m, _oneformer_layer)
     if dtype != torch.float32:
         _float32_island(qt, dtype)
+        if kernels and dtype == torch.float16:  # fp16 cross-attention: results/kgap_trt/ofm_net
+            for layer in qt.decoder.layers:
+                m = layer.multihead_attn
+                e = m.embed_dim
+                m.register_buffer("ff_kv_w", m.in_proj_weight.detach()[e:].half(), persistent=False)
+                m.register_buffer("ff_kv_b", m.in_proj_bias.detach()[e:].half(), persistent=False)
+                override(m, _mha_cross_half)
 
 
 def _fp16_accumulate(*, enabled: bool) -> contextlib.AbstractContextManager[None]:
@@ -401,7 +430,8 @@ class MaskFormer(torch.nn.Module):
 
     Args:
         model: `Mask2FormerForUniversalSegmentation` or `OneFormerForUniversalSegmentation`, float32, eval mode.
-        dtype: Weights and activations (float32, or float16 on CUDA); the OneFormer query transformer stays float32.
+        dtype: Weights and activations (float32, or float16 on CUDA); the OneFormer query transformer stays float32
+            (kernels: its cross-attention over the 1/4-scale memory in fp16).
         kernels: Use the `fvm_seg` kernels and fp16-accumulate GEMMs (float16 on CUDA only).
         task_inputs: OneFormer: the task's token ids (CLIP tokenizer, zero-padded to the config's `task_seq_len`).
     """
@@ -431,7 +461,7 @@ class MaskFormer(torch.nn.Module):
             if isinstance(m, torch.nn.Conv2d):
                 m.to(memory_format=torch.channels_last)
         if self.oneformer:
-            _patch_oneformer(model, dtype)
+            _patch_oneformer(model, dtype, kernels=kernels)
 
     def to_device(self, device: torch.device) -> MaskFormer:
         """Place the runner, sharing CUDA Swin QKV weights with its separate fallback projections."""

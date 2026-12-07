@@ -1,0 +1,188 @@
+## 85ef5116f 2026-12-07 10:05:33 NVIDIA GeForce RTX 5060 Ti
+USDT:2026-12-07 10:05:38 49594:49594 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-07 10:05:38 49594:49594 SyncActivityProfilerHandler.cpp:46] profiler_stop
+total 263.46 ms
+   86.97 ms    1x shp.py(20): <module> []
+      
+   11.32 ms   70x void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_128x256_32x3_tn_align2>(cutlass_80_tensorop_h16816gemm_128x256_32x3_tn_align2::Params) []
+      
+   10.15 ms   43x void at::native::(anonymous namespace)::upsample_bilinear2d_out_frame<c10::Half, float>(int, float, float, bool, torch::headeronly::detail::GenericPackedTensorAccessor<torch::headeronly::detail::TensorAccessor<c10::ArrayRef<long>, c10::Half const, 3ul, torch::headeronly::DefaultPtrTraits, long>, at::detail::IndexBoundsCheck<4ul, long>, c10::Half const, 4ul, torch::headeronly::DefaultPtrTraits, long>, torch::headeronly::detail::GenericPackedTensorAccessor<torch::headeronly::detail::TensorAccessor<c10::ArrayRef<long>, c10::Half, 3ul, torch::headeronly::DefaultPtrTraits, long>, at::detail::IndexBoundsCheck<4ul, long>, c10::Half, 4ul, torch::headeronly::DefaultPtrTraits, long>) []
+      
+    8.23 ms    4x fmha_cutlassF_f32_aligned_64x64_rf_sm80(PyTorchMemEffAttention::AttentionKernel<float, cutlass::arch::Sm80, true, 64, 64, 64, true, true>::Params) []
+      
+    8.19 ms    2x aten::scaled_dot_product_attention [[1, 8, 249, 32], [1, 8, 46080, 32], [1, 8, 46080, 32], [], [], [], [], []]
+      
+    7.43 ms   18x aten::einsum [[], [], []]
+      
+    6.21 ms    8x void cutlass::Kernel2<cutlass_80_tensorop_f16_s16816gemm_f16_64x64_32x6_nt_align2>(cutlass_80_tensorop_f16_s16816gemm_f16_64x64_32x6_nt_align2::Params) []
+      
+    6.12 ms   15x aten::upsample_bilinear2d [[1, 16, 640, 1138], [], [], []]
+      
+    6.01 ms  128x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::sigmoid_kernel_cuda(at::TensorIteratorBase&)::{lambda()#2}::operator()() const::{lambda()#3}::operator()() const::{lambda(c10::Half)#1}>(at::TensorIteratorBase&, at::native::sigmoid_kernel_cuda(at::TensorIteratorBase&)::{lambda()#2}::operator()() const::{lambda()#3}::operator()() const::{lambda(c10::Half)#1} const&)::{lambda(int)#1}>(int, at::native::gpu_kernel_impl_nocast<at::native::sigmoid_kernel_cuda(at::TensorIteratorBase&)::{lambda()#2}::operator()() const::{lambda()#3}::operator()() const::{lambda(c10::Half)#1}>(at::TensorIteratorBase&, at::native::sigmoid_kernel_cuda(at::TensorIteratorBase&)::{lambda()#2}::operator()() const::{lambda()#3}::operator()() const::{lambda(c10::Half)#1} const&)::{lambda(int)#1}) []
+      
+    5.78 ms   36x fmha_cutlassF_f16_aligned_64x64_rf_sm80(PyTorchMemEffAttention::AttentionKernel<cutlass::half_t, cutlass::arch::Sm80, true, 64, 64, 64, true, true>::Params) []
+      
+    5.18 ms  105x aten::sigmoid [[1, 16, 139, 1920], [1, 16, 139, 1920]]
+      
+    4.41 ms   31x void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_128x128_64x3_tn_align8>(cutlass_80_tensorop_h16816gemm_128x128_64x3_tn_align8::Params) []
+      
+    4.16 ms  126x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{lambda()#3}::operator()() const::{lambda()#10}::operator()() const::{lambda(c10::Half)#1}>(at::TensorIteratorBase&, at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{lambda()#3}::operator()() const::{lambda()#10}::operator()() const::{lambda(c10::Half)#1} const&)::{lambda(int)#1}>(int, at::native::gpu_kernel_impl_nocast<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{lambda()#3}::operator()() const::{lambda()#10}::operator()() const::{lambda(c10::Half)#1}>(at::TensorIteratorBase&, at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{lambda()#3}::operator()() const::{lambda()#10}::operator()() const::{lambda(c10::Half)#1} const&)::{lambda(int)#1}) []
+      
+    3.54 ms   18x aten::linear [[2880, 768], [3072, 768], [3072]]
+      
+    3.13 ms   18x aten::linear [[3456, 768], [2304, 768], [2304]]
+      
+    3.06 ms    3x aten::sum [[8, 250, 11520], [], [], []]
+      
+    3.00 ms   18x aten::linear [[2880, 3072], [768, 3072], [768]]
+      
+    2.83 ms    6x msda_self_h []
+      
+    2.25 ms   15x aten::upsample_bilinear2d [[1, 16, 160, 288], [], [], []]
+      
+    2.15 ms   15x void at::native::unrolled_elementwise_kernel<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{lambda()#3}::operator()() const::{lambda()#4}::operator()() const::{lambda(long)#1}, std::array<char*, 2ul>, 4, TrivialOffsetCalculator<1, unsigned int>, TrivialOffsetCalculator<1, unsigned int>, at::native::memory::LoadWithCast<1>, at::native::memory::StoreWithCast<1> >(int, at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{lambda()#3}::operator()() const::{lambda()#4}::operator()() const::{lambda(long)#1}, std::array<char*, 2ul>, TrivialOffsetCalculator<1, unsigned int>, TrivialOffsetCalculator<1, unsigned int>, at::native::memory::LoadWithCast<1>, at::native::memory::StoreWithCast<1>) []
+      
+    2.09 ms    4x aten::linear [[46080, 1, 256], [256, 256], [256]]
+      
+    2.09 ms    4x void magma_sgemmEx_kernel<float, float, float, true, false, 6, 4, 6, 3, 4>(int, int, int, BatchedTensor, int, BatchedTensor, int, BatchedTensor, int, BatchedTensor, int, int, int, float const*, float const*, float, float, int, cublasLtEpilogue_t, int, void const*, long) []
+      
+    1.83 ms   12x void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_256x128_32x3_tn_align2>(cutlass_80_tensorop_h16816gemm_256x128_32x3_tn_align2::Params) []
+      
+    1.76 ms    9x aten::scaled_dot_product_attention [[24, 24, 144, 32], [24, 24, 144, 32], [24, 24, 144, 32], [24, 24, 144, 144], [], [], [], []]
+      
+    1.71 ms   24x void at::native::vectorized_elementwise_kernel<4, at::native::GeluCUDAKernelImpl(at::TensorIteratorBase&, at::native::GeluType)::{lambda()#2}::operator()() const::{lambda()#3}::operator()() const::{lambda(c10::Half)#1}, std::array<char*, 2ul>, false>(int, at::native::GeluCUDAKernelImpl(at::TensorIteratorBase&, at::native::GeluType)::{lambda()#2}::operator()() const::{lambda()#3}::operator()() const::{lambda(c10::Half)#1}, std::array<char*, 2ul>) []
+      
+    1.70 ms    8x void at::native::reduce_kernel<128, 4, at::native::ReduceOp<c10::Half, at::native::ArgMaxOps<float>, unsigned int, long, 4, 4> >(at::native::ReduceOp<c10::Half, at::native::ArgMaxOps<float>, unsigned int, long, 4, 4>) []
+      
+    1.55 ms    5x void cutlass__5x_cudnn::Kernel<cutlass_tensorop_f16_s16816fprop_optimized_f16_128x128_32x3_nhwc_align8>(cutlass_tensorop_f16_s16816fprop_optimized_f16_128x128_32x3_nhwc_align8::Params) []
+      
+    1.53 ms    7x aten::argmax [[150, 139, 1920], [], []]
+      
+    1.51 ms   15x void at::native::reduce_kernel<512, 1, at::native::ReduceOp<long, at::native::func_wrapper_t<long, at::native::sum_functor<long, long, long>::operator()(at::TensorIterator&)::{lambda(long, long)#1}>, unsigned int, long, 4, 4> >(at::native::ReduceOp<long, at::native::func_wrapper_t<long, at::native::sum_functor<long, long, long>::operator()(at::TensorIterator&)::{lambda(long, long)#1}>, unsigned int, long, 4, 4>) []
+      
+    1.45 ms   59x void at::native::(anonymous namespace)::vectorized_layer_norm_kernel<c10::Half, float, false>(int, float, c10::Half const*, c10::Half const*, c10::Half const*, float*, float*, c10::Half*) []
+      
+    1.44 ms    3x aten::baddbmm [[8, 250, 11520], [8, 250, 32], [8, 32, 11520], [], []]
+      
+    1.39 ms   20x void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_128x128_32x5_tn_align8>(cutlass_80_tensorop_h16816gemm_128x128_32x5_tn_align8::Params) []
+      
+    1.33 ms    1x aten::conv2d [[1, 256, 160, 288], [256, 256, 3, 3], [], [], [], [], []]
+      
+    1.28 ms    2x aten::group_norm [[1, 256, 160, 288], [], [256], [256], [], []]
+      
+    1.16 ms   97x void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunctor_add<c10::Half>, std::array<char*, 3ul>, false>(int, at::native::CUDAFunctor_add<c10::Half>, std::array<char*, 3ul>) []
+      
+    1.13 ms    9x aten::scaled_dot_product_attention [[15, 24, 144, 32], [15, 24, 144, 32], [15, 24, 144, 32], [15, 24, 144, 144], [], [], [], []]
+      
+    1.07 ms   18x aten::linear [[3456, 768], [768, 768], [768]]
+      
+    1.03 ms   10x aten::upsample_bilinear2d [[1, 250, 160, 288], [], [], []]
+      
+    1.00 ms   28x aten::cat [[], []]
+      
+    0.95 ms   36x void at::native::vectorized_elementwise_kernel<4, at::native::(anonymous namespace)::launch_clamp_scalar(at::TensorIteratorBase&, c10::Scalar, c10::Scalar, at::native::detail::ClampLimits)::{lambda()#1}::operator()() const::{lambda()#8}::operator()() const::{lambda(c10::Half)#1}, std::array<char*, 2ul>, false>(int, at::native::(anonymous namespace)::launch_clamp_scalar(at::TensorIteratorBase&, c10::Scalar, c10::Scalar, at::native::detail::ClampLimits)::{lambda()#1}::operator()() const::{lambda()#8}::operator()() const::{lambda(c10::Half)#1}, std::array<char*, 2ul>) []
+      
+    0.94 ms    9x void at::native::vectorized_elementwise_kernel<4, at::native::(anonymous namespace)::masked_fill_kernel(at::TensorIterator&, c10::Scalar const&)::{lambda()#1}::operator()() const::{lambda()#11}::operator()() const::{lambda(c10::Half, bool)#1}, std::array<char*, 3ul>, false>(int, at::native::(anonymous namespace)::masked_fill_kernel(at::TensorIterator&, c10::Scalar const&)::{lambda()#1}::operator()() const::{lambda()#11}::operator()() const::{lambda(c10::Half, bool)#1}, std::array<char*, 3ul>) []
+      
+    0.90 ms    9x void cutlass::Kernel2<cutlass_80_wmma_tensorop_h161616gemm_32x32_32x1_tn_align8>(cutlass_80_wmma_tensorop_h161616gemm_32x32_32x1_tn_align8::Params) []
+      
+    0.89 ms    3x aten::masked_fill_ [[8, 250, 11520], [8, 250, 11520], []]
+      
+    0.89 ms    6x aten::linear [[1, 15120, 256], [1024, 256], [1024]]
+      
+    0.87 ms    9x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::(anonymous namespace)::masked_fill_kernel(at::TensorIterator&, c10::Scalar const&)::{lambda()#1}::operator()() const::{lambda()#10}::operator()() const::{lambda(bool, bool)#1}>(at::TensorIteratorBase&, at::native::(anonymous namespace)::masked_fill_kernel(at::TensorIterator&, c10::Scalar const&)::{lambda()#1}::operator()() const::{lambda()#10}::operator()() const::{lambda(bool, bool)#1} const&)::{lambda(int)#1}>(int, at::native::gpu_kernel_impl_nocast<at::native::(anonymous namespace)::masked_fill_kernel(at::TensorIterator&, c10::Scalar const&)::{lambda()#1}::operator()() const::{lambda()#10}::operator()() const::{lambda(bool, bool)#1}>(at::TensorIteratorBase&, at::native::(anonymous namespace)::masked_fill_kernel(at::TensorIterator&, c10::Scalar const&)::{lambda()#1}::operator()() const::{lambda()#10}::operator()() const::{lambda(bool, bool)#1} const&)::{lambda(int)#1}) []
+      
+## 85ef5116f 2026-12-07 10:10:26 NVIDIA GeForce RTX 5060 Ti
+USDT:2026-12-07 10:10:32 51461:51461 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-07 10:10:32 51461:51461 SyncActivityProfilerHandler.cpp:46] profiler_stop
+total 197.28 ms
+   63.38 ms    1x shp.py(27): <module> []
+      
+   11.90 ms   74x void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_128x256_32x3_tn_align2>(cutlass_80_tensorop_h16816gemm_128x256_32x3_tn_align2::Params) []
+      
+    7.49 ms   18x aten::einsum [[], [], []]
+      
+    6.25 ms    8x void cutlass::Kernel2<cutlass_80_tensorop_f16_s16816gemm_f16_64x64_32x6_nt_align2>(cutlass_80_tensorop_f16_s16816gemm_f16_64x64_32x6_nt_align2::Params) []
+      
+    5.78 ms   36x fmha_cutlassF_f16_aligned_64x64_rf_sm80(PyTorchMemEffAttention::AttentionKernel<cutlass::half_t, cutlass::arch::Sm80, true, 64, 64, 64, true, true>::Params) []
+      
+    4.42 ms   31x void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_128x128_64x3_tn_align8>(cutlass_80_tensorop_h16816gemm_128x128_64x3_tn_align8::Params) []
+      
+    4.17 ms  126x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{lambda()#3}::operator()() const::{lambda()#10}::operator()() const::{lambda(c10::Half)#1}>(at::TensorIteratorBase&, at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{lambda()#3}::operator()() const::{lambda()#10}::operator()() const::{lambda(c10::Half)#1} const&)::{lambda(int)#1}>(int, at::native::gpu_kernel_impl_nocast<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{lambda()#3}::operator()() const::{lambda()#10}::operator()() const::{lambda(c10::Half)#1}>(at::TensorIteratorBase&, at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{lambda()#3}::operator()() const::{lambda()#10}::operator()() const::{lambda(c10::Half)#1} const&)::{lambda(int)#1}) []
+      
+    3.55 ms   18x aten::linear [[2880, 768], [3072, 768], [3072]]
+      
+    3.39 ms    8x mask_up128 []
+      
+    3.14 ms   18x aten::linear [[3456, 768], [2304, 768], [2304]]
+      
+    3.08 ms    3x aten::sum [[8, 250, 11520], [], [], []]
+      
+    3.00 ms   18x aten::linear [[2880, 3072], [768, 3072], [768]]
+      
+    2.84 ms    6x msda_self_h []
+      
+    2.15 ms   15x void at::native::unrolled_elementwise_kernel<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{lambda()#3}::operator()() const::{lambda()#4}::operator()() const::{lambda(long)#1}, std::array<char*, 2ul>, 4, TrivialOffsetCalculator<1, unsigned int>, TrivialOffsetCalculator<1, unsigned int>, at::native::memory::LoadWithCast<1>, at::native::memory::StoreWithCast<1> >(int, at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{lambda()#3}::operator()() const::{lambda()#4}::operator()() const::{lambda(long)#1}, std::array<char*, 2ul>, TrivialOffsetCalculator<1, unsigned int>, TrivialOffsetCalculator<1, unsigned int>, at::native::memory::LoadWithCast<1>, at::native::memory::StoreWithCast<1>) []
+      
+    1.86 ms   12x void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_256x128_32x3_tn_align2>(cutlass_80_tensorop_h16816gemm_256x128_32x3_tn_align2::Params) []
+      
+    1.76 ms    9x aten::scaled_dot_product_attention [[24, 24, 144, 32], [24, 24, 144, 32], [24, 24, 144, 32], [24, 24, 144, 144], [], [], [], []]
+      
+    1.72 ms    8x void at::native::reduce_kernel<128, 4, at::native::ReduceOp<c10::Half, at::native::ArgMaxOps<float>, unsigned int, long, 4, 4> >(at::native::ReduceOp<c10::Half, at::native::ArgMaxOps<float>, unsigned int, long, 4, 4>) []
+      
+    1.68 ms   24x void at::native::vectorized_elementwise_kernel<4, at::native::GeluCUDAKernelImpl(at::TensorIteratorBase&, at::native::GeluType)::{lambda()#2}::operator()() const::{lambda()#3}::operator()() const::{lambda(c10::Half)#1}, std::array<char*, 2ul>, false>(int, at::native::GeluCUDAKernelImpl(at::TensorIteratorBase&, at::native::GeluType)::{lambda()#2}::operator()() const::{lambda()#3}::operator()() const::{lambda(c10::Half)#1}, std::array<char*, 2ul>) []
+      
+    1.55 ms    5x void cutlass__5x_cudnn::Kernel<cutlass_tensorop_f16_s16816fprop_optimized_f16_128x128_32x3_nhwc_align8>(cutlass_tensorop_f16_s16816fprop_optimized_f16_128x128_32x3_nhwc_align8::Params) []
+      
+    1.55 ms    7x aten::argmax [[150, 139, 1920], [], []]
+      
+    1.51 ms   15x void at::native::reduce_kernel<512, 1, at::native::ReduceOp<long, at::native::func_wrapper_t<long, at::native::sum_functor<long, long, long>::operator()(at::TensorIterator&)::{lambda(long, long)#1}>, unsigned int, long, 4, 4> >(at::native::ReduceOp<long, at::native::func_wrapper_t<long, at::native::sum_functor<long, long, long>::operator()(at::TensorIterator&)::{lambda(long, long)#1}>, unsigned int, long, 4, 4>) []
+      
+    1.45 ms   59x void at::native::(anonymous namespace)::vectorized_layer_norm_kernel<c10::Half, float, false>(int, float, c10::Half const*, c10::Half const*, c10::Half const*, float*, float*, c10::Half*) []
+      
+    1.45 ms    3x aten::baddbmm [[8, 250, 11520], [8, 250, 32], [8, 32, 11520], [], []]
+      
+    1.44 ms   11x void at::native::(anonymous namespace)::upsample_bilinear2d_out_frame<c10::Half, float>(int, float, float, bool, torch::headeronly::detail::GenericPackedTensorAccessor<torch::headeronly::detail::TensorAccessor<c10::ArrayRef<long>, c10::Half const, 3ul, torch::headeronly::DefaultPtrTraits, long>, at::detail::IndexBoundsCheck<4ul, long>, c10::Half const, 4ul, torch::headeronly::DefaultPtrTraits, long>, torch::headeronly::detail::GenericPackedTensorAccessor<torch::headeronly::detail::TensorAccessor<c10::ArrayRef<long>, c10::Half, 3ul, torch::headeronly::DefaultPtrTraits, long>, at::detail::IndexBoundsCheck<4ul, long>, c10::Half, 4ul, torch::headeronly::DefaultPtrTraits, long>) []
+      
+    1.39 ms   20x void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_128x128_32x5_tn_align8>(cutlass_80_tensorop_h16816gemm_128x128_32x5_tn_align8::Params) []
+      
+    1.33 ms    1x aten::conv2d [[1, 256, 160, 288], [256, 256, 3, 3], [], [], [], [], []]
+      
+    1.29 ms    2x aten::group_norm [[1, 256, 160, 288], [], [256], [256], [], []]
+      
+    1.18 ms   97x void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunctor_add<c10::Half>, std::array<char*, 3ul>, false>(int, at::native::CUDAFunctor_add<c10::Half>, std::array<char*, 3ul>) []
+      
+    1.13 ms    9x aten::scaled_dot_product_attention [[15, 24, 144, 32], [15, 24, 144, 32], [15, 24, 144, 32], [15, 24, 144, 144], [], [], [], []]
+      
+    1.07 ms   18x aten::linear [[3456, 768], [768, 768], [768]]
+      
+    1.03 ms   10x aten::upsample_bilinear2d [[1, 250, 160, 288], [], [], []]
+      
+    0.99 ms   28x aten::cat [[], []]
+      
+    0.96 ms   36x void at::native::vectorized_elementwise_kernel<4, at::native::(anonymous namespace)::launch_clamp_scalar(at::TensorIteratorBase&, c10::Scalar, c10::Scalar, at::native::detail::ClampLimits)::{lambda()#1}::operator()() const::{lambda()#8}::operator()() const::{lambda(c10::Half)#1}, std::array<char*, 2ul>, false>(int, at::native::(anonymous namespace)::launch_clamp_scalar(at::TensorIteratorBase&, c10::Scalar, c10::Scalar, at::native::detail::ClampLimits)::{lambda()#1}::operator()() const::{lambda()#8}::operator()() const::{lambda(c10::Half)#1}, std::array<char*, 2ul>) []
+      
+    0.95 ms    9x void at::native::vectorized_elementwise_kernel<4, at::native::(anonymous namespace)::masked_fill_kernel(at::TensorIterator&, c10::Scalar const&)::{lambda()#1}::operator()() const::{lambda()#11}::operator()() const::{lambda(c10::Half, bool)#1}, std::array<char*, 3ul>, false>(int, at::native::(anonymous namespace)::masked_fill_kernel(at::TensorIterator&, c10::Scalar const&)::{lambda()#1}::operator()() const::{lambda()#11}::operator()() const::{lambda(c10::Half, bool)#1}, std::array<char*, 3ul>) []
+      
+    0.91 ms    9x void cutlass::Kernel2<cutlass_80_wmma_tensorop_h161616gemm_32x32_32x1_tn_align8>(cutlass_80_wmma_tensorop_h161616gemm_32x32_32x1_tn_align8::Params) []
+      
+    0.90 ms    6x aten::linear [[1, 15120, 256], [1024, 256], [1024]]
+      
+    0.90 ms    3x aten::masked_fill_ [[8, 250, 11520], [8, 250, 11520], []]
+      
+    0.87 ms    9x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::(anonymous namespace)::masked_fill_kernel(at::TensorIterator&, c10::Scalar const&)::{lambda()#1}::operator()() const::{lambda()#10}::operator()() const::{lambda(bool, bool)#1}>(at::TensorIteratorBase&, at::native::(anonymous namespace)::masked_fill_kernel(at::TensorIterator&, c10::Scalar const&)::{lambda()#1}::operator()() const::{lambda()#10}::operator()() const::{lambda(bool, bool)#1} const&)::{lambda(int)#1}>(int, at::native::gpu_kernel_impl_nocast<at::native::(anonymous namespace)::masked_fill_kernel(at::TensorIterator&, c10::Scalar const&)::{lambda()#1}::operator()() const::{lambda()#10}::operator()() const::{lambda(bool, bool)#1}>(at::TensorIteratorBase&, at::native::(anonymous namespace)::masked_fill_kernel(at::TensorIterator&, c10::Scalar const&)::{lambda()#1}::operator()() const::{lambda()#10}::operator()() const::{lambda(bool, bool)#1} const&)::{lambda(int)#1}) []
+      
+    0.85 ms   24x gather_add_ln_h []
+      
+    0.85 ms    6x aten::relu [[1, 15120, 1024]]
+      
+    0.82 ms    3x aten::softmax [[8, 250, 11520], [], []]
+      
+    0.82 ms    3x void at::native::(anonymous namespace)::cunn_SoftMaxForwardSmem<8, c10::Half, float, c10::Half, at::native::(anonymous namespace)::SoftMaxForwardEpilogue, long>(c10::Half*, c10::Half const*, long) []
+      
+    0.80 ms   15x void at::native::(anonymous namespace)::CatArrayBatchedCopy<at::native::(anonymous namespace)::OpaqueType<2u>, unsigned int, 4, 64, 64>(at::native::(anonymous namespace)::OpaqueType<2u>*, at::native::(anonymous namespace)::CatArrInputTensorMetadata<at::native::(anonymous namespace)::OpaqueType<2u>, unsigned int, 64, 64>, at::native::(anonymous namespace)::TensorSizeStride<unsigned int, 4u>, int, unsigned int) []
+      
+    0.76 ms   24x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::CUDAFunctor_add<c10::Half> >(at::TensorIteratorBase&, at::native::CUDAFunctor_add<c10::Half> const&)::{lambda(int)#1}>(int, at::native::gpu_kernel_impl_nocast<at::native::CUDAFunctor_add<c10::Half> >(at::TensorIteratorBase&, at::native::CUDAFunctor_add<c10::Half> const&)::{lambda(int)#1}) []
+      
+    0.76 ms   12x aten::layer_norm [[1, 15120, 256], [], [256], [256], [], []]
+      

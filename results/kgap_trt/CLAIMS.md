@@ -204,3 +204,5 @@ CLAIM opus-kgap2 recover-cx 7x7 dwconv+LN on gated dw_conv.dw7_layer_norm 2026-1
 DONE opus-kgap2 recover dw7x7+LN on gated dw_conv: cx 1080p -7.4 % (48.16 vs TRT 47.5), rn -3.1 %, mn -4.1 %, peaks unchanged, goldens pass (LOG 216) 2026-12-07
 CLAIM opus-kgap2 oneformer semantic post-processing: two-step bilinear + sigmoid straight into the row strips (new gated lib mask_up) 2026-12-07
 DONE opus-kgap2 oneformer mask_up (gated): 1080p 91.3 -> 80.2 ms, peak 1189 -> 594 MiB, labels bit-identical (LOG 217) 2026-12-07
+CLAIM opus-kgap2 oneformer query-transformer cross-attention in fp16 2026-12-07
+DONE opus-kgap2 oneformer fp16 cross-attention: 1080p 80.1 -> 71.7 ms (-10.5 %), peak unchanged, labels identical, golden errors lower (LOG 218) 2026-12-07
