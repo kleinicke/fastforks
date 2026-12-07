@@ -184,3 +184,5 @@ CLAIM opus-kgap2 ben2 decoder single-head d=128 cross-attention: fp16-accumulate
 DONE opus-kgap2 ben2 decoder d=128 cross-attention on the gated attn128 library (fp32 scores, fp16-accumulate PV): ben2 -5.0 % (58.689 ms, TRT 58.2), golden in bound (LOG 206) 2026-12-07
 CLAIM opus-kgap2 vitpose kernels: attention on flash_hacc, head deconvs on cudnn_hacc, patch embedding as a GEMM (gated on the card's libs) (LOG 207) 2026-12-07
 DONE opus-kgap2 vitpose kernels: patch conv on 4 channels-last channels (live, -0.1 to -1.3 %); flash_hacc attention + cudnn_hacc deconvs gated (vitpose-base -10.2 %, 10.148 ms, TRT 8.88), goldens in bound (LOG 207) 2026-12-07
+CLAIM opus-kgap2 patch-embedding convs (C = 3, kernel = stride) on 4 channels-last channels: shared PatchConv4 for FastViT (DINOv2 families) + vitpose, then the timm ViT path (LOG 208) 2026-12-07
+DONE opus-kgap2 patch-embedding convs on 4 channels-last channels for every ViT family: rejected (noise only: foundationstereo -0.13 %, vggt +0.09 %; main DINOv2 paths already use a patch GEMM), sources reverted (LOG 208) 2026-12-07
