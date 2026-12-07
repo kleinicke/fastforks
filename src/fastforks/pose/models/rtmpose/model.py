@@ -127,8 +127,9 @@ class Kernels(Portable):
         trunk = Trunk(net.backbone, net.neck)
         self.backbone = optimize(copy.deepcopy(trunk), mode="kernels", device=ctx.device, family="cnn")
         if ctx.params.conv_accumulation_channels:
-            fused = FUSED_PRECISE and precise_conv.available(ctx.device)
-            _precise_backbone(self.backbone, ctx.params.conv_accumulation_channels, fused=fused)
+            libs = ctx.card.kernel_libs_on(ctx.device)
+            fused = "pad_conv" in libs and precise_conv.available(ctx.device)
+            _precise_backbone(self.backbone, ctx.params.conv_accumulation_channels, fused=fused, dw="dw_conv" in libs)
         self.head = net.head.half()
         if PAD_HEAD:
             padded_conv.pad_out_channels(self.head)
@@ -205,10 +206,10 @@ class MetalKernels(Portable):
         return pose_metal.warp_crop(self.lib, image, x, y)
 
 
-FUSED_PRECISE = False  # fixed: implementation switch, not an architecture constant
-"""Wide convs on `pad_conv`'s fp32-accumulating fused conv (bias / residual / activation in the epilogue, one rounding)
-instead of a cuDNN conv + a bias / activation pass: RTMW-X 1080p conv sum 22.5 -> 17.8 ms
-(results/kgap_trt/rtmw_f32conv). Off until the `pad_conv` binary with these activations is published."""
+# Cards listing `pad_conv` (local only, none yet) run the wide convs on its fp32-accumulating fused conv (bias /
+# residual / activation in the epilogue, one rounding) instead of a cuDNN conv + a bias / activation pass: RTMW-X 1080p
+# conv sum 22.5 -> 17.8 ms (results/kgap_trt/rtmw_f32conv). Cards listing `dw_conv` run the depthwise convs on its
+# unrolled kernel (same bits as fvm `dwconv`; results/kgap_trt/gap8).
 
 # id(bias) -> (ref, ones, float32 bias)
 _SHIFTS: dict[int, tuple[weakref.ref[torch.Tensor], torch.Tensor, torch.Tensor]] = {}
@@ -234,7 +235,7 @@ def _precise_conv(  # noqa: PLR0913, PLR0917 - fused kernel signature
     """
     if w.shape[1] < channels:
         return conv_ops.conv_fused(x, w, b, residual, padding, stride, act, cfg)
-    if fused:  # `FUSED_PRECISE` with a `pad_conv` binary
+    if fused:  # the card lists `pad_conv`
         return precise_conv.conv(x, w, b, residual, padding, stride, act)
     if residual is None and b is not None and w.shape[0] % 8 == 0:
         # bias and activation in one pass over the float32-accumulated conv output (one rounding to half)
@@ -249,20 +250,39 @@ def _precise_conv(  # noqa: PLR0913, PLR0917 - fused kernel signature
     return conv_ops._ACTS[act](y).contiguous(memory_format=torch.channels_last)  # noqa: SLF001 - shared fused-op activation codes
 
 
-def _precise_backbone(backbone: torch.nn.Module, channels: int, *, fused: bool = False) -> None:
+def _dw_unrolled(  # noqa: PLR0913, PLR0917 - `ops.dwconv`'s signature
+    x: torch.Tensor,
+    w_rsc: torch.Tensor,
+    bias: torch.Tensor | None,
+    stride: tuple[int, int] | list[int],
+    padding: tuple[int, int] | list[int],
+    act: int,
+) -> torch.Tensor:
+    """`ops.dwconv` on `dw_conv`'s unrolled kernel where it applies (same bits: fp32 accumulation, same tap order)."""
+    from fastforks.kernels import dw_conv  # noqa: PLC0415 - optional kernel library
+
+    st, pad = tuple(stride), tuple(padding)
+    if dw_conv.supported(x, w_rsc, st, pad):
+        return dw_conv.dwconv(x, w_rsc, bias, st, pad, act)
+    return ops.dwconv(x, w_rsc, bias, stride, padding, act)
+
+
+def _precise_backbone(backbone: torch.nn.Module, channels: int, *, fused: bool = False, dw: bool = False) -> None:
     """Apply the measured RTMW-X384 recipe before CUDA graph capture.
 
     Half accumulation moved confident wrist/elbow peaks by >100 px. Wide cuDNN convolutions and the
     float-accumulating depthwise kernel reduce golden p99 to 2.92 px without changing weights or preprocessing.
+    `dw`: the depthwise convs on `dw_conv` (same bits).
     """
+    dwconv = _dw_unrolled if dw else ops.dwconv
     for module in backbone.modules():
         if isinstance(module, torch.fx.GraphModule):
             for node in module.graph.nodes:
                 if node.op == "call_function" and node.target is ops.conv_fused:
                     node.target = _precise_conv
                     node.kwargs = {**node.kwargs, "channels": channels, "fused": fused}
-                if node.op == "call_function" and node.target is ops.dwconv2:
-                    node.target = ops.dwconv
+                if node.op == "call_function" and node.target in {ops.dwconv2, ops.dwconv}:
+                    node.target = dwconv
             module.recompile()
 
 

@@ -190,3 +190,5 @@ CLAIM opus-kgap2 ConvNeXt 7x7 dwconv + LayerNorm in one dw_conv launch for all w
 DONE opus-kgap2 ConvNeXt 7x7 dwconv + LayerNorm in one dw_conv launch for all widths: wd-tagger -17.0 %, convnextv2 -16.5 %, convnext V1 -4.6..-8.4 %, memory unchanged, gated on dw_conv (LOG 209) 2026-12-07
 CLAIM opus-kgap2 DINOv3 ConvNeXt dwconv + LayerNorm via dw7_layer_norm (gated on dw_conv) (LOG 210) 2026-12-07
 DONE opus-kgap2 DINOv3 ConvNeXt dwconv + LayerNorm via dw7_layer_norm: -3.4..-6.3 %, goldens in bound; memfof rejected (2048 wide, no kernel), reverted (LOG 210) 2026-12-07
+CLAIM opus-kgap2 rtmw-x-384 kernels: depthwise convs on dw_conv (same bits) + pad_conv precise convs gated on the card's libs (rtmpose + memfof gates from constants to card libs) (LOG 211) 2026-12-07
+DONE opus-kgap2 rtmw-x-384 dw_conv + pad_conv card-libs gates: -1.6 % (bit-equal) / -3.8 % / -5.4 % both, goldens rtmw pass; memfof pad_conv gate same as before (spring fails, known) (LOG 211) 2026-12-07

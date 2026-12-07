@@ -130,8 +130,8 @@ def _hacc_block_conv(
 def _conv_bias_act(conv: torch.nn.Conv2d, x: torch.Tensor, res: torch.Tensor | None = None) -> torch.Tensor:
     """`relu(conv(x) + bias [+ res])`: the conv without its bias, then the rest in one kernel (same fp16 roundings).
 
-    With `FUSED_PRECISE` (marked per conv at build): one fp32-accumulating fused conv with the bias, residual and ReLU
-    on the fp32 sum (one rounding instead of two).
+    When the card lists `pad_conv` (marked per conv at build): one fp32-accumulating fused conv with the bias, residual
+    and ReLU on the fp32 sum (one rounding instead of two).
     """
     if getattr(conv, "_precise", False):
         return precise_conv.conv(x, conv.weight, conv.bias, res, conv.padding, conv.stride, 1)  # ty: ignore[invalid-argument-type]
@@ -174,10 +174,8 @@ def _hacc_conv(conv: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
     )
 
 
-FUSED_PRECISE = False  # fixed: implementation switch, not an architecture constant
-"""The fp32-accumulate block convs on `pad_conv`'s fused conv (`shared.precise_conv`) instead of a cuDNN conv + the
-`bias_res_relu_` pass, when that binary loads. Off until the `pad_conv` binary is published
-(results/kgap_trt/memfof_precise)."""
+# Cards listing `pad_conv` (local only, none yet) run the fp32-accumulate block convs on its fused conv
+# (`shared.precise_conv`) instead of a cuDNN conv + the `bias_res_relu_` pass (results/kgap_trt/memfof_precise).
 
 # 3 x 3 convolutions run with fp16 accumulation: the head convolutions and the first two feature-encoder stages. Each
 # further one (fnet stage 3, the context encoder, the update block) pushes memfof-spring over its golden tolerance
@@ -312,7 +310,7 @@ class Kernels(Portable):
                     block.gamma.detach().float().contiguous(),
                 )
                 override(block, _refine_fused)
-        precise = FUSED_PRECISE and precise_conv.available(ctx.device)
+        precise = "pad_conv" in ctx.card.kernel_libs_on(ctx.device) and precise_conv.available(ctx.device)
         for m in self.net.modules():
             if isinstance(m, BasicBlock):
                 override(m, _basic_block)
