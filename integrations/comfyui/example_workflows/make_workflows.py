@@ -341,6 +341,7 @@ NAMES = {
     "w40": "segmentation-04_video_vs_sam2",
     "w43": "segmentation-05_clothes_mask",
     "w17": "segmentation-06_volume_organs",
+    "w49": "segmentation-07_volume_features",
     "w03": "background-01_removal_vs_rmbg",
     "w14": "background-02_video_matte",
     "w31": "background-03_portrait_blur",
@@ -1911,6 +1912,25 @@ def w48_parallax_clip() -> WF:
     preview(g, px, 740, 400)
     preview(g, px, 1070, 400, slot=1, mask=True)
     g.add("PreviewAny", 1070, 760, size=(300, 160), source=(px, 2), title="cameras")
+    return g
+
+
+@wf
+def w49_volume_features() -> WF:
+    """Example 49: 3D encoder feature maps of a CT / MR volume."""
+    g = WF()
+    note(
+        g,
+        "nnFoundation CNN features of a CT / MR volume: put a .nii / .nii.gz file (here ct.nii.gz) or a DICOM series "
+        "folder into ComfyUI's input folder and type its name. The centre cube (crop_size) is encoded without "
+        "resampling, so give it the spacing it was trained on (about 1 mm). Every feature level is written to one "
+        ".safetensors file under output/fastforks (keys features.0 = finest ..). The preview shows axial slices of "
+        "one level as a PCA colour map (similar tissue, similar colour), the JSON the shape and stride of each level.",
+    )
+    n = g.add("FastforksVolumeFeatures", 0, 0, size=(400, 400), volume_path="ct.nii.gz", crop_size=96)
+    preview(g, n, 460, 0, slot=2)
+    g.add("PreviewAny", 460, 520, size=(400, 200), source=(n, 1), title="levels")
+    g.add("PreviewAny", 900, 0, size=(400, 120), source=(n, 0), title="features file")
     return g
 
 

@@ -736,6 +736,15 @@ def test_nifti_round_trip(tmp_path: Path) -> None:
         volume.write_nifti(tmp_path / "bad.nii.gz", vol[:2], meta)
 
 
+def test_read_nifti_of_a_text_file_says_what_is_wrong(tmp_path: Path) -> None:
+    """A file named `.nii.gz` that is not NIfTI gives an `InputError` naming the file, not nibabel's bare error."""
+    pytest.importorskip("nibabel")
+    bad = tmp_path / "notes.nii.gz"
+    bad.write_text("hello")
+    with pytest.raises(InputError, match=r"notes\.nii\.gz: not a readable NIfTI file"):
+        volume.read_nifti(bad)
+
+
 def test_read_dicom_matches_nifti_convention(tmp_path: Path) -> None:
     """A synthetic LPS DICOM series (files in shuffled name order) reads as the RAS-canonical HU array of read_nifti."""
     pytest.importorskip("pydicom")

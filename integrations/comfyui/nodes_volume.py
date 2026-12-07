@@ -64,6 +64,11 @@ class VolumeSegment(_Node):
     )
     RETURN_TYPES = ("STRING", "STRING", "IMAGE")
     RETURN_NAMES = ("labels_path", "label_names", "preview")
+    OUTPUT_TOOLTIPS = (
+        "The labels (NIfTI, the input's grid): the path in ComfyUI's output folder.",
+        "JSON {label value: class name} of the classes present in the result.",
+        "One axial slice with the labels on top.",
+    )
     TASK = "volume"
     DEFAULT = "totalsegmentator-v3-total"
     TAKES = frozenset({"volume"})
@@ -87,7 +92,13 @@ class VolumeSegment(_Node):
                     },
                 ),
                 **common(cls),
-                "filename_prefix": ("STRING", {"default": "fastforks/labels"}),
+                "filename_prefix": (
+                    "STRING",
+                    {
+                        "default": "fastforks/labels",
+                        "tooltip": "Output path inside ComfyUI's output folder (a counter is added).",
+                    },
+                ),
                 "preview_slice": (list(_SLICES), {"default": "most_labelled"}),
             }
         }
@@ -141,6 +152,10 @@ class VolumeInteractive(_Node):
     )
     RETURN_TYPES = ("STRING", "IMAGE")
     RETURN_NAMES = ("mask_path", "preview")
+    OUTPUT_TOOLTIPS = (
+        "The mask (NIfTI, the input's grid): the path in ComfyUI's output folder.",
+        "One axial slice with the mask on top.",
+    )
     TASK = "volume"
     DEFAULT = "nninteractive"
     TAKES = frozenset({"volume"})
@@ -167,7 +182,13 @@ class VolumeInteractive(_Node):
                 ),
                 **common(cls),
                 "points": ("STRING", {"default": "", "multiline": True, "tooltip": "Object. " + tip}),
-                "filename_prefix": ("STRING", {"default": "fastforks/mask"}),
+                "filename_prefix": (
+                    "STRING",
+                    {
+                        "default": "fastforks/mask",
+                        "tooltip": "Output path inside ComfyUI's output folder (a counter is added).",
+                    },
+                ),
                 "preview_slice": (list(_SLICES), {"default": "most_labelled"}),
             },
             "optional": {
@@ -227,6 +248,11 @@ class VolumeFeatures(_Node):
     )
     RETURN_TYPES = ("STRING", "STRING", "IMAGE")
     RETURN_NAMES = ("features_path", "info", "preview")
+    OUTPUT_TOOLTIPS = (
+        "The .safetensors file with every feature map (`features.0` finest ..) in ComfyUI's output folder.",
+        "JSON: model, input shape, and the stride and shape of every feature level.",
+        "Axial slices of one level as a PCA colour map.",
+    )
     TASK = "volume"
     DEFAULT = "nnfoundation-cnn"
     TAKES = frozenset({"volume"})
@@ -261,7 +287,13 @@ class VolumeFeatures(_Node):
                         " takes at most 192, the CNN's memory grows with the volume).",
                     },
                 ),
-                "filename_prefix": ("STRING", {"default": "fastforks/features"}),
+                "filename_prefix": (
+                    "STRING",
+                    {
+                        "default": "fastforks/features",
+                        "tooltip": "Output path inside ComfyUI's output folder (a counter is added).",
+                    },
+                ),
                 "preview_level": (
                     "INT",
                     {
@@ -370,7 +402,13 @@ class VolumePost(_Node):
                     "INT",
                     {"default": 10, "min": 0, "max": 100, "tooltip": "Taubin smoothing iterations of the meshes."},
                 ),
-                "filename_prefix": ("STRING", {"default": "fastforks/labels"}),
+                "filename_prefix": (
+                    "STRING",
+                    {
+                        "default": "fastforks/labels",
+                        "tooltip": "Output path inside ComfyUI's output folder (a counter is added).",
+                    },
+                ),
                 "preview_slice": (list(_SLICES), {"default": "most_labelled"}),
             },
             "optional": {

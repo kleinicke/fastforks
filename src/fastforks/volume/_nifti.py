@@ -58,7 +58,12 @@ def read_nifti(path: str | os.PathLike[str]) -> tuple[np.ndarray, VolumeMeta]:
     if os.path.isdir(name) or name.lower().endswith((".dcm", ".dicom")):  # noqa: PTH112
         msg = f"{name}: read_nifti reads NIfTI files (.nii, .nii.gz); for a DICOM series folder use read_dicom(folder)"
         raise InputError(msg)
-    return _canonical(nib.load(name), name)
+    try:
+        img = nib.load(name)
+    except nib.filebasedimages.ImageFileError as e:
+        msg = f"{name}: not a readable NIfTI file ({e}); expected .nii or .nii.gz"
+        raise InputError(msg) from e
+    return _canonical(img, name)
 
 
 def _canonical(img: Any, name: str) -> tuple[np.ndarray, VolumeMeta]:  # noqa: ANN401 - a nibabel image

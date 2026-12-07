@@ -339,7 +339,7 @@ ComfyUI's own node. Where the name says `vs`, the workflow carries a branch of t
 |---|---|
 | `depth` | 01 depth vs controlnet_aux, 02 backend compare (three backends side by side), 03 video depth (Video Depth Anything), 04 normals vs controlnet_aux (Metric3D), 05 parallax clip (depth, then a camera move) |
 | `preprocess` | 01 ControlNet preprocessors (edges, depth, normals, pose from one photo), 02 edges and line art |
-| `segmentation` | 01 prompted vs SAM 2, 02 like a reference, 03 mask by words, 04 video click vs SAM 2 (kijai), 05 clothes parsing to inpaint mask, 06 volume organs (clean, measure, one mesh per organ) |
+| `segmentation` | 01 prompted vs SAM 2, 02 like a reference, 03 mask by words, 04 video click vs SAM 2 (kijai), 05 clothes parsing to inpaint mask, 06 volume organs (clean, measure, one mesh per organ), 07 volume features (nnfoundation feature file and PCA preview) |
 | `background` | 01 removal vs RMBG, 02 video matte, 03 portrait blur |
 | `detection` | 01 detection, 02 anomaly inspection |
 | `pose` | 01 pose vs controlnet_aux (DWPose) |
