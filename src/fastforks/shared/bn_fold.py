@@ -22,16 +22,19 @@ roundings, what numpy / MLX `1 / sqrt` give); CUDA `rsqrtf` is approximate and c
 
 The result is rounded once from D to the storage dtype (`dtype_out`, default D). The family default is `D=float32,
 div=False, order="shift"` (the "core" order: foundationstereo, ppocrv5, bisenet, cnn_kernels). Out channel of a
-ConvTranspose weight [Cin, Cout / groups, k...]: g * (Cout / groups) + j for weight[g * (Cin / groups) + i, j]; of a Conv
-weight [Cout, Cin / groups, k...] and a Linear weight [out, in]: dim 0.
+ConvTranspose weight [Cin, Cout / groups, k...]: g * (Cout / groups) + j for weight[g * (Cin / groups) + i, j];
+of a Conv weight [Cout, Cin / groups, k...] and a Linear weight [out, in]: dim 0.
 """
 
 from __future__ import annotations
 
+import copy
+
 import torch
+from torch import nn
 
 
-def bn_scale_shift(  # noqa: PLR0913, PLR0917 - the BatchNorm's four tensors + eps + arithmetic switches
+def bn_scale_shift(  # noqa: PLR0913 - four tensors + eps + switches
     gamma: torch.Tensor | None,
     beta: torch.Tensor | None,
     mean: torch.Tensor,
@@ -89,3 +92,22 @@ def fold_conv_bn(  # noqa: PLR0913, PLR0917 - the BatchNorm's five tensors + eps
         b = t if bias is None else cb * s + t
     out = dtype_out or dtype
     return w.to(out), b.to(out)
+
+
+def fuse_conv_bn(conv: nn.Module, bn: nn.Module) -> nn.Module:
+    """A copy of `conv` with the eval BatchNorm `bn` folded in; bit for bit `torch.nn.utils.fusion.fuse_conv_bn_eval`.
+
+    Arithmetic: the conv weight's dtype, `g * rsqrt`, order "torch" (the module docstring). Conv or ConvTranspose.
+    """
+    assert not conv.training, "Fusion only for eval!"  # noqa: S101 - as torch's
+    assert not bn.training, "Fusion only for eval!"  # noqa: S101
+    w, b = fold_conv_bn(
+        conv.weight, conv.bias, bn.weight if bn.affine else None, bn.bias if bn.affine else None,
+        bn.running_mean, bn.running_var, bn.eps,
+        transposed=isinstance(conv, nn.modules.conv._ConvTransposeNd),  # noqa: SLF001
+        groups=conv.groups, dtype=conv.weight.dtype, order="torch",
+    )  # fmt: skip
+    fused = copy.deepcopy(conv)
+    fused.weight = nn.Parameter(w.detach(), conv.weight.requires_grad)
+    fused.bias = nn.Parameter(b.detach(), conv.weight.requires_grad)
+    return fused

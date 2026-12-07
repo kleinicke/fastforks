@@ -3,7 +3,7 @@ name = "NLF"
 summary = "NLF-L (Neural Localizer Fields, Sárándi and Pons-Moll, NeurIPS 2024): 3D human pose from one image. Takes person boxes (e.g. from `fastforks.detection`) and returns, per person, the 24 SMPL joints in 2D and in metres, with the expected error of each joint and the position of the person in the camera. An EfficientNetV2-L on a 384x384 crop of a virtual camera turned to the box, and a localizer field that gives the output layer of any body point."
 tier = "experimental"
 outputs = ["keypoints", "keypoint_scores", "boxes", "scores", "keypoints_3d", "translation", "focal", "keypoint_uncertainties"]
-uses = ["libnet", "mlx_convcore"]  # fastforks.shared modules this family imports
+uses = ["bn_fold", "libnet", "mlx_convcore"]  # fastforks.shared modules this family imports
 licence_notes = [
   "The weights and the canonical body constants are offered for noncommercial research use only; the code is MIT. They are downloaded only with FASTFORKS_NONCOMMERCIAL=1 and are not mirrored.",
 ]

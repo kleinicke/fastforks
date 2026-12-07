@@ -18,6 +18,8 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
+from fastforks.shared.bn_fold import bn_scale_shift
+
 GROUPS = 32  # fixed: the configs' GroupNorm of the head
 NMF_RANK = 16  # fixed: the configs' `MD_R`
 NMF_STEPS = 7  # fixed: the configs' `eval_steps`
@@ -272,8 +274,7 @@ def _bn_affine(bn: nn.BatchNorm2d) -> tuple[torch.Tensor, torch.Tensor]:
     """The eval BatchNorm as `scale, shift` (float64)."""
     assert bn.running_var is not None  # noqa: S101 - inference BatchNorm
     assert bn.running_mean is not None  # noqa: S101
-    scale = bn.weight.double() / torch.sqrt(bn.running_var.double() + bn.eps)
-    return scale, bn.bias.double() - bn.running_mean.double() * scale
+    return bn_scale_shift(bn.weight, bn.bias, bn.running_mean, bn.running_var, bn.eps, dtype=torch.float64, div=True)
 
 
 def _fold_after(conv: nn.Module, bn: nn.Module) -> None:

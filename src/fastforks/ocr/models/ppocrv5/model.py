@@ -44,6 +44,7 @@ from fastforks.ocr._runner import (
     text_boxes,
 )
 from fastforks.shared import mlx_wrap
+from fastforks.shared.bn_fold import bn_scale_shift
 from fastforks.shared.cnn_kernels import prepare_generic
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.shared.paddle_params import read, state_dict
@@ -225,8 +226,7 @@ def fold_head_bn(net: torch.nn.Module) -> None:
             continue
         for conv_name, bn_name in (("conv1", "conv_bn1"), ("conv2", "conv_bn2")):
             conv, bn = getattr(branch, conv_name), getattr(branch, bn_name)
-            scale = bn.weight.float() * (bn.running_var.float() + bn.eps).rsqrt()
-            shift = bn.bias.float() - bn.running_mean.float() * scale
+            scale, shift = bn_scale_shift(bn.weight, bn.bias, bn.running_mean, bn.running_var, bn.eps)
             w = conv.weight.float()
             out_axis = 1 if isinstance(conv, torch.nn.ConvTranspose2d) else 0
             shape = [1] * w.ndim
@@ -321,8 +321,8 @@ class _FvmConvBN(torch.nn.Module):
     def __init__(self, layer: ConvBN) -> None:
         super().__init__()
         conv, bn = layer.conv, layer.bn
-        s = bn.weight.float() * torch.rsqrt(bn.running_var.float() + bn.eps)
-        self.bias = (bn.bias.float() - bn.running_mean.float() * s).half()
+        s, t = bn_scale_shift(bn.weight, bn.bias, bn.running_mean, bn.running_var, bn.eps)
+        self.bias = t.half()
         w = (conv.weight.float() * s[:, None, None, None]).half()
         self.depthwise = conv.groups == conv.in_channels > 1
         self.stride, self.padding = conv.stride, conv.padding
@@ -484,8 +484,7 @@ def _bn_scale_shift(bn: torch.nn.Module, like: torch.Tensor) -> tuple[torch.Tens
     """Float32 per-channel scale and shift of an eval BatchNorm (`Identity`: 1, 0 on `like`'s device)."""
     if not isinstance(bn, torch.nn.BatchNorm2d):
         return torch.ones((), device=like.device), torch.zeros((), device=like.device)
-    s = bn.weight.float() * torch.rsqrt(cast("torch.Tensor", bn.running_var).float() + bn.eps)
-    return s, bn.bias.float() - cast("torch.Tensor", bn.running_mean).float() * s
+    return bn_scale_shift(bn.weight, bn.bias, bn.running_mean, bn.running_var, bn.eps)  # ty: ignore[invalid-argument-type]
 
 
 class _FvmIntraCL(torch.nn.Module):

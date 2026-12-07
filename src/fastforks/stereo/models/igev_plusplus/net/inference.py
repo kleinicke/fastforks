@@ -8,19 +8,19 @@ fold_for_inference(model, half=True, channels_last=True):
   - in-place norm / activation / residual add / feature attention on freshly computed conv outputs (memory; same math)
   - plain PyTorch ops only (exports to ONNX / TensorRT)
 """
+
 import torch
 from fastforks._core.patch import base_type, override
 import torch.nn as nn
 import torch.nn.functional as F
 
 from fastforks.shared.igev_blocks.net import submodule as shared_submodule, extractor
+from fastforks.shared.bn_fold import bn_scale_shift
 from . import submodule
 
 
 def _bn_affine(m):
-    scale = m.weight.float() * torch.rsqrt(m.running_var.float() + m.eps)
-    shift = m.bias.float() - m.running_mean.float() * scale
-    return scale, shift
+    return bn_scale_shift(m.weight, m.bias, m.running_mean, m.running_var, m.eps)
 
 
 def _bn_forward(self, x):

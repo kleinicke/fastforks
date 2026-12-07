@@ -28,6 +28,7 @@ from fastforks._core.sampling import grid_sample
 from fastforks._core.upload import retain_for_cuda_graph
 from fastforks.multiview._runner import Forward, Runner, f64, invert, take
 from fastforks.shared import mlx_wrap
+from fastforks.shared.bn_fold import fold_conv_bn
 from fastforks.shared.cuda_graphs import GraphCache
 
 from .net.net import PatchmatchNet
@@ -71,11 +72,10 @@ Conv = tuple[torch.Tensor, torch.Tensor | None]
 
 def _fold(w: torch.Tensor, bn: Any, *, transposed: bool = False) -> tuple[torch.Tensor, torch.Tensor]:  # noqa: ANN401
     """Conv weight with an eval BatchNorm folded in -> (weight, bias)."""
-    s = bn.weight / torch.sqrt(bn.running_var + bn.eps)
-    b = bn.bias - bn.running_mean * s
-    if transposed:
-        return w * s.view(1, -1, 1, 1), b
-    return w * s.view(-1, *([1] * (w.dim() - 1))), b
+    return fold_conv_bn(
+        w, None, bn.weight, bn.bias, bn.running_mean, bn.running_var, bn.eps,
+        transposed=transposed, dtype=bn.running_var.dtype, div=True,
+    )  # fmt: skip
 
 
 def _mlp(m: Any, last: Any) -> tuple[torch.Tensor, list[Conv]]:  # noqa: ANN401 - upstream modules

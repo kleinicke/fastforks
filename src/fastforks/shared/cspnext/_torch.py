@@ -17,6 +17,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from fastforks._core.checkpoint import check_foldable_batchnorm
+from fastforks.shared.bn_fold import fold_conv_bn
 
 from . import BN_EPS, DW_KERNEL, SPP_POOLS, STAGES
 
@@ -178,10 +179,10 @@ def fold_bn(sd: dict[str, torch.Tensor], eps: float = BN_EPS) -> dict[str, torch
         if k.endswith(".conv.weight"):
             p = k[: -len(".conv.weight")]
             check_foldable_batchnorm(v, sd, f"{p}.bn")
-            std = (sd[f"{p}.bn.running_var"].double() + eps).sqrt()
-            g = sd[f"{p}.bn.weight"].double() / std
-            out[k] = (v.double() * g.view(-1, 1, 1, 1)).float()
-            out[f"{p}.conv.bias"] = (sd[f"{p}.bn.bias"].double() - sd[f"{p}.bn.running_mean"].double() * g).float()
+            bn = (sd[f"{p}.bn.{n}"] for n in ("weight", "bias", "running_mean", "running_var"))
+            out[k], out[f"{p}.conv.bias"] = fold_conv_bn(
+                v, None, *bn, eps, dtype=torch.float64, div=True, dtype_out=torch.float32
+            )
         else:
             out[k] = v
     return out
