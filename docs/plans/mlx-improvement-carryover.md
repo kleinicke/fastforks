@@ -1114,3 +1114,31 @@ dominated by importing torch (and `transformers` for lw-detr, cProfile of lw-det
 coatnet 1.7-2.6, convnext / fastvit / focalnet 2.1-2.3, most others 0.6-2.0. That is a one-time cost per cache entry and
 needs torch to read the checkpoints, so no code change: no win this round. The other 149 refs are over 150 MB and were
 not measured. The 124 measurement cache files (4.7 GB) were deleted by hand afterward. Swap stayed at 3.3-3.4 GB used.
+
+## Round sixteen: per-op GPU hunt in the depth-anything-v2 head (2026-12-07, no change)
+
+Per-stage `mx.eval` timing of the DPT head, fp16 portable, 518x700 (M1 Pro, warm best of 5; scripts not kept).
+
+| stage | dav2-s ms | dav2-l ms | rate (l) |
+| --- | --- | --- | --- |
+| encoder | 41 | 369 | GEMM bound |
+| fuse3 / 2 / 1 / 0 | 0.5 / 0.9 / 1.9 / 6.1 | 1.1 / 4.1 / 11.5 / 36.8 | unit convs 6.6 TFLOP/s |
+| out1 conv (3x3) | 2.6 | 15.3 | 4.6 TFLOP/s |
+| bilinear up h / w (full size) | 1.6 / 3.2 | 7.3 / 13.5 | bandwidth, gathers |
+| out2 conv (Cout 32) + ReLU | 3.0 | 15.6 | 1.7 TFLOP/s (s: 2.2) |
+| out3 (fp32, 32 -> 1) | 0.9 | 1.0 | |
+
+Found: the head's gather-based `resize` is the only stage far from the chip: portable 58.4 / 480 ms against 53.8 / 456
+ms with the `dpt_mlx` Metal kernel (compiled forward; 8 % / 5 % the kernels runner already has). Tried, all rejected:
+
+- `a + (b - a) * t` as an `mx.compile`d function: bit-identical and 25 % faster eager (resize 20.3 -> 15.3 ms at
+  296x400x128 -> 518x700), but the engine's forward is already compiled, so the three operations are fused there:
+  full engine 58.6 -> 59.4 ms (s), 468 -> 464 ms (l), no gain.
+- One pair-gather per axis: same as two gathers. Resize per axis as a matmul with the interpolation matrix (fp16, fp32
+  accumulation, max abs diff 0.006 on unit-variance data): faster for C >= 64 (H pass 3.1 -> 1.5 ms, W pass 6.6 -> 3.6
+  at 148x200x256) but slower for C = 32 at the W pass (2.6 -> 5.1); summed over the head about 9 ms of 468 (dav2-l, 1.9 %)
+  and about 1 ms of 58 (dav2-s), below the 3 % bar, and not bit-identical.
+- out2 conv (the narrow-Cout 3x3, 1.7 TFLOP/s) as one GEMM to 9 x 32 channels plus shifted adds: 14.3 ms against 14.7 for
+  `mx.conv2d` at Cin 128, 9.6 against 2.8 at Cin 32 (the 208 MB intermediate); no gain.
+
+Not looked at: rtdetr, rtmpose (depthwise already in `graph_mlx`), the sam-vit-b decoder. Swap stayed at 2.6-2.8 GB.
