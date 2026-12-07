@@ -103,8 +103,10 @@ class Net(nn.Module):
         nn_matrix = None
         if v > NEIGHBOURS + 1:
             xyz = c2w[:, :, :3, -1].float()
+            if xyz.device.type == "mps":  # its rounding splits two equally near cameras: order them as the CPU
+                xyz = xyz.cpu()
             dist = (xyz[:, :, None] - xyz[:, None]).norm(dim=-1)  # upstream torch.cdist (no ONNX conversion)
-            nn_matrix = torch.argsort(dist)[:, :, : NEIGHBOURS + 1]
+            nn_matrix = torch.argsort(dist)[:, :, : NEIGHBOURS + 1].to(c2w.device)
         res = self.depth_predictor(
             images, attn_splits_list=[2], min_depth=1.0 / far, max_depth=1.0 / near, intrinsics=k_norm,
             extrinsics=c2w, nn_matrix=nn_matrix,

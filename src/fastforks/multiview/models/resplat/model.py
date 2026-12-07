@@ -195,8 +195,10 @@ class Net(nn.Module):
         nn_matrix = None
         if v > NEIGHBOURS + 1:
             xyz = c2w[None, :, :3, -1].float()
+            if xyz.device.type == "mps":  # its rounding splits two equally near cameras: order them as the CPU
+                xyz = xyz.cpu()
             dist = (xyz[:, :, None] - xyz[:, None]).norm(dim=-1)  # upstream torch.cdist (no ONNX conversion)
-            nn_matrix = torch.argsort(dist)[:, :, : NEIGHBOURS + 1]
+            nn_matrix = torch.argsort(dist)[:, :, : NEIGHBOURS + 1].to(c2w.device)
         bounds = device_tensor((near, far), device=dev).view(2, 1, 1).expand(2, 1, v)
         res = self.depth_predictor(
             images[None], attn_splits_list=[2], min_depth=1.0 / bounds[1], max_depth=1.0 / bounds[0],
@@ -461,7 +463,9 @@ class _Common(Runner):
         k = normalized_intrinsics(intrinsics, h0, w0)
         c2w = f64(cam_to_world)
         mid = c2w[n // 2]
-        net_c2w = (invert(mid)[None] @ c2w).float()  # upstream pose_align_middle_view
+        # on MPS (no float64) composed on the host: its rounding moves camera centres and flips near-equal neighbours
+        host = cam_to_world.cpu().double() if c2w.device.type == "mps" else c2w
+        net_c2w = (invert(host[n // 2])[None] @ host).float().to(c2w.device)  # upstream pose_align_middle_view
         near, far = (p.near, p.far) if depth_range is None else (float(depth_range[0]), float(depth_range[1]))
         depth, prob, g = self.network(x, k, net_c2w, near, far, p.iters)
 
