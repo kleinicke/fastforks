@@ -19,6 +19,7 @@ from torch import nn
 
 from fastforks._optimize import conv_ops
 from fastforks.kernels import ocr_levels
+from fastforks.shared.bn_fold import fold_conv_bn
 from fastforks.shared.liveness import release_after
 
 if TYPE_CHECKING:
@@ -813,14 +814,16 @@ class Program(nn.Module):
                 and all(i in self.bufs for i in [*prev[1][1:], *ins[1:5]])
             ):
                 w, *b = (getattr(self, self.bufs[i]) for i in prev[1][1:])
-                mean, var, gamma, beta = (getattr(self, self.bufs[i]).float() for i in ins[1:5])
-                scale = gamma * torch.rsqrt(var + attrs["epsilon"])
-                shift = beta + ((b[0].float().reshape(-1) if b else 0) - mean) * scale
+                mean, var, gamma, beta = (getattr(self, self.bufs[i]) for i in ins[1:5])
                 fmt = _CL if w.is_contiguous(memory_format=_CL) else torch.contiguous_format
-                w = (w.float() * scale[:, None, None, None]).to(w.dtype, memory_format=fmt)
+                w, shift = fold_conv_bn(
+                    w, b[0].reshape(-1) if b else None, gamma, beta, mean, var, attrs["epsilon"],
+                    order="centered", dtype_out=w.dtype,
+                )  # fmt: skip
+                w = w.contiguous(memory_format=fmt)
                 setattr(self, self.bufs[prev[1][1]], w)
                 nid = min(-2, *self.bufs) - 1
-                self.register_buffer(f"bn{-nid}", shift.to(w.dtype).reshape(1, -1, 1, 1))
+                self.register_buffer(f"bn{-nid}", shift.reshape(1, -1, 1, 1))
                 self.bufs[nid] = f"bn{-nid}"
                 if prev[0] == "pointwise":  # bias-less: the folded bias in the epilogue
                     prev = ("pointwise_act", prev[1], {"act": "none"}, prev[3])

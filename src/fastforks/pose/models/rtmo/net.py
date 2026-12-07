@@ -25,6 +25,7 @@ from torch import nn
 from fastforks._core.checkpoint import check_foldable_batchnorm
 from fastforks._core.mlx_cast import to_float32
 from fastforks._core.tracing import exporting_for_mlx
+from fastforks.shared.bn_fold import fold_conv_bn
 from fastforks.shared.cspnext._torch import chained_pools
 
 from .params import (
@@ -372,11 +373,8 @@ def _fold(
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """(weight, bias) of a conv / linear `w` (its bias `own`) followed by the BatchNorm at `bn`, in double precision."""
     check_foldable_batchnorm(w, sd, bn)
-    scale = sd[bn + ".weight"].double() / (sd[bn + ".running_var"].double() + eps).sqrt()
-    bias = sd[bn + ".bias"].double() - sd[bn + ".running_mean"].double() * scale
-    if own is not None:
-        bias = bias + own.double() * scale
-    return w.double() * scale.view(-1, *([1] * (w.ndim - 1))), bias
+    g, b, m, v = (sd[f"{bn}.{n}"] for n in ("weight", "bias", "running_mean", "running_var"))
+    return fold_conv_bn(w, own, g, b, m, v, eps, dtype=torch.float64, div=True)
 
 
 def _unfocus(w: torch.Tensor) -> torch.Tensor:

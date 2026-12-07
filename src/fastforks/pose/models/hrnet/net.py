@@ -16,6 +16,7 @@ from torch import nn
 
 from fastforks._core.checkpoint import check_foldable_batchnorm, mismatch_details
 from fastforks._core.errors import CheckpointMismatchError
+from fastforks.shared.bn_fold import fold_conv_bn
 
 from .params import MODULES, Arch
 
@@ -145,13 +146,11 @@ def convert(sd: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
         stem, _, leaf = key.removesuffix(".weight").rpartition(".")
         bn = f"{stem}.{leaf.replace('conv', 'bn') if leaf.startswith('conv') else int(leaf) + 1}"
         check_foldable_batchnorm(sd[key], sd, bn)
-        w = sd.pop(key).double()
-        gamma, beta, mean, var = (
-            sd.pop(f"{bn}.{p}").double() for p in ("weight", "bias", "running_mean", "running_var")
+        w = sd.pop(key)
+        gamma, beta, mean, var = (sd.pop(f"{bn}.{p}") for p in ("weight", "bias", "running_mean", "running_var"))
+        out[f"{name}.weight"], out[f"{name}.bias"] = fold_conv_bn(
+            w, None, gamma, beta, mean, var, BN_EPS, dtype=torch.float64, div=True, dtype_out=torch.float32
         )
-        scale = gamma / (var + BN_EPS).sqrt()
-        out[f"{name}.weight"] = (w * scale[:, None, None, None]).float()
-        out[f"{name}.bias"] = (beta - mean * scale).float()
     if sd:
         missing = []
         for key in sd:

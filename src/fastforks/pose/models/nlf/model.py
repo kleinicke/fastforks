@@ -13,12 +13,12 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 from torch import nn
-from torch.nn.utils.fusion import fuse_conv_bn_eval
 
 from fastforks._core.checkpoint import load_strict
 from fastforks._core.runner import host as host_code
 from fastforks._optimize import optimize
 from fastforks.pose._runner import Forward, Pose3DRunner, in_buckets
+from fastforks.shared.bn_fold import fuse_conv_bn
 
 from . import host, net
 
@@ -33,7 +33,7 @@ def fold_batch_norms(network: nn.Module) -> None:
     for unit in [m for m in network.modules() if isinstance(m, nn.Sequential) and len(m) > 1]:
         conv, norm = unit[0], unit[1]
         if isinstance(conv, nn.Conv2d) and isinstance(norm, nn.BatchNorm2d):
-            unit[0], unit[1] = fuse_conv_bn_eval(conv, norm), nn.Identity()
+            unit[0], unit[1] = fuse_conv_bn(conv, norm), nn.Identity()
 
 
 def pyramid(image: torch.Tensor) -> list[torch.Tensor]:

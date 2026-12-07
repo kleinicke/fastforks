@@ -21,6 +21,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from fastforks._core.patch import base_type, override
+from fastforks.shared.bn_fold import bn_scale_shift
 from . import extractor, submodule
 from .geometry import FastGeoEncodingVolume
 from .mccv import Mca_Camp
@@ -29,9 +30,7 @@ from .update import interp, pool2x
 
 
 def _bn_affine(m):
-    scale = m.weight.float() * torch.rsqrt(m.running_var.float() + m.eps)
-    shift = m.bias.float() - m.running_mean.float() * scale
-    return scale, shift
+    return bn_scale_shift(m.weight, m.bias, m.running_mean, m.running_var, m.eps)
 
 
 def _bn_forward(self, x):

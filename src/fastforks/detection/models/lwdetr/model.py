@@ -16,7 +16,6 @@ from typing import TYPE_CHECKING, Any
 
 import torch
 import torch.nn.functional as F
-from torch.nn.utils.fusion import fuse_conv_bn_eval
 
 from fastforks._core.half import fp16_accumulate
 from fastforks._core.patch import is_base, override
@@ -24,6 +23,7 @@ from fastforks._core.upload import device_tensor
 from fastforks.detection._runner import Forward, Runner, split_kept
 from fastforks.kernels import cudnn_hacc
 from fastforks.shared import mlx_wrap
+from fastforks.shared.bn_fold import fuse_conv_bn
 from fastforks.shared.cuda_graphs import GraphCache
 from fastforks.shared.seginfer import pretrained
 
@@ -60,7 +60,7 @@ def fold_batch_norms(net: torch.nn.Module) -> int:
     for m in net.modules():
         conv, bn = getattr(m, "conv", None), getattr(m, "norm", None)
         if is_base(conv, torch.nn.Conv2d) and is_base(bn, torch.nn.BatchNorm2d):
-            m.conv, m.norm = fuse_conv_bn_eval(conv.float(), bn.float()), torch.nn.Identity()
+            m.conv, m.norm = fuse_conv_bn(conv.float(), bn.float()), torch.nn.Identity()
             n += 1
     return n
 

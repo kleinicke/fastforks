@@ -25,6 +25,7 @@ import torch.nn.functional as F
 from fastforks._core.checkpoint import load_strict
 from fastforks._core.half import pure_half
 from fastforks.depth._runner import Forward, Runner, scale
+from fastforks.shared.bn_fold import bn_scale_shift
 from fastforks.shared.cuda_graphs import GraphCache
 
 from .net import MinimalCrossScale, MinimalMultiScale, UltraLightFusion, ZipDepth, _Fused, fuse
@@ -135,8 +136,7 @@ def _dense(c: torch.nn.Conv2d) -> torch.Tensor:
 
 def _bn_affine(bn: torch.nn.BatchNorm2d) -> tuple[torch.Tensor, torch.Tensor]:
     """fp32 `(scale, shift)` of an eval-mode batch norm."""
-    s = bn.weight.detach().float() / torch.sqrt(bn.running_var.float() + bn.eps)  # ty: ignore[unresolved-attribute]
-    return s, bn.bias.detach().float() - bn.running_mean.float() * s  # ty: ignore[unresolved-attribute]
+    return bn_scale_shift(bn.weight.detach(), bn.bias.detach(), bn.running_mean, bn.running_var, bn.eps, div=True)  # ty: ignore[invalid-argument-type]
 
 
 class _FusedConv(torch.nn.Module):

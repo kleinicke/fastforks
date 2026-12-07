@@ -25,6 +25,7 @@ from torch import nn
 
 from fastforks._core.patch import base_type, is_base, override
 from fastforks.kernels import cudnn_hacc, fastbb
+from fastforks.shared.bn_fold import fold_conv_bn
 from fastforks.shared.cnn_kernels import CL
 from fastforks.shared.instance_norm import instance_norm, is_in_resblock, resblock_forward
 
@@ -37,11 +38,12 @@ _PAIRS = (("conv1", "norm1"), ("conv2", "norm2"), ("conv", "norm1"))
 
 def _fold(conv: nn.Module, bn: nn.Module) -> None:
     with torch.no_grad():
-        s = (bn.weight.float() if bn.affine else 1) / torch.sqrt(bn.running_var.float() + bn.eps)
-        b = (bn.bias.float() if bn.affine else 0) - bn.running_mean.float() * s
-        cb = conv.bias.float() * s + b if conv.bias is not None else b
-        conv.weight.data = (conv.weight.float() * s.reshape(-1, 1, 1, 1)).to(conv.weight.dtype)
-        conv.bias = nn.Parameter(cb.to(conv.weight.dtype))
+        w, b = fold_conv_bn(
+            conv.weight, conv.bias, bn.weight if bn.affine else None, bn.bias if bn.affine else None,
+            bn.running_mean, bn.running_var, bn.eps, div=True, dtype_out=conv.weight.dtype,
+        )  # fmt: skip
+        conv.weight.data = w
+        conv.bias = nn.Parameter(b)
 
 
 def _foldable(bn: nn.Module) -> bool:

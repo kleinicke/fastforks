@@ -37,6 +37,7 @@ from fastforks.kernels.ffs_cutlass import (
     ACT_TANH,
     stem_c8_weight,
 )
+from fastforks.shared.bn_fold import bn_scale_shift
 from fastforks.shared.edgenext.net.edgenext import ConvBlock, LayerNorm2d, SplitTransposeBlock
 
 from ..net.fast_foundation_stereo.fast_foundation_stereo import _FFSForwardHelper, _FFSPostForwardHelper
@@ -89,8 +90,7 @@ def _bn(bn: nn.Module | None, k: int, dev: torch.device) -> tuple[torch.Tensor, 
     if not isinstance(bn, (nn.BatchNorm2d, nn.BatchNorm3d)) or not bn.track_running_stats:
         raise _unsupported(f"norm {type(bn).__name__}")
     running_var, running_mean = cast("torch.Tensor", bn.running_var), cast("torch.Tensor", bn.running_mean)
-    s = bn.weight.detach().float() / torch.sqrt(running_var.float() + bn.eps)
-    return s, bn.bias.detach().float() - running_mean.float() * s
+    return bn_scale_shift(bn.weight.detach(), bn.bias.detach(), running_mean, running_var, bn.eps, div=True)
 
 
 def _take(x: _Box) -> torch.Tensor:
