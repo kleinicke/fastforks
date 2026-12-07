@@ -64,7 +64,7 @@ def decide(key: str, x: np.ndarray, keep: tuple[str, ...] = ()) -> tuple[bool, s
     return True, "fp16"
 
 
-def convert(src: Path, dst: Path, keep: tuple[str, ...] = ()) -> dict:
+def convert(src: Path, dst: Path | None, keep: tuple[str, ...] = ()) -> dict:
     header, data = read(src)
     meta = dict(header.pop("__metadata__", None) or {})
     meta["fastforks_converted_from"] = sha256(src)
@@ -75,6 +75,7 @@ def convert(src: Path, dst: Path, keep: tuple[str, ...] = ()) -> dict:
     blobs, pos = [], 0
     counts: dict[str, int] = {}
     kept: list[str] = []
+    decisions: dict[str, tuple[bool, str]] = {}
     for k in sorted(header):
         e = header[k]
         a, b = e["data_offsets"]
@@ -84,6 +85,7 @@ def convert(src: Path, dst: Path, keep: tuple[str, ...] = ()) -> dict:
             x = np.frombuffer(buf, dtype="<f4").reshape(e["shape"])
             half, why = decide(k, x, keep)
             counts[why] = counts.get(why, 0) + 1
+            decisions[k] = (half, why)
             if why in ("range", "precision"):
                 kept.append(f"{k}:{why}")
             if half:
@@ -93,6 +95,8 @@ def convert(src: Path, dst: Path, keep: tuple[str, ...] = ()) -> dict:
         out_h[k] = {"dtype": dt, "shape": e["shape"], "data_offsets": [pos, pos + len(buf)]}
         blobs.append(buf)
         pos += len(buf)
+    if dst is None:  # a dry run: only the decisions
+        return {"counts": counts, "decisions": decisions}
     raw = json.dumps(out_h, separators=(",", ":")).encode()
     raw += b" " * (-len(raw) % 8)
     tmp = dst.with_name(dst.name + ".tmp")
@@ -111,6 +115,7 @@ def convert(src: Path, dst: Path, keep: tuple[str, ...] = ()) -> dict:
         "out_bytes": dst.stat().st_size,
         "counts": counts,
         "kept_fp32_by_check": kept,
+        "decisions": decisions,
     }
 
 
@@ -120,7 +125,7 @@ def main() -> None:
     ap.add_argument("dst", type=Path)
     ap.add_argument("--keep", nargs="*", default=[], help="key prefixes kept in float32")
     a = ap.parse_args()
-    print(json.dumps(convert(a.src, a.dst, tuple(a.keep))))
+    print(json.dumps({k: v for k, v in convert(a.src, a.dst, tuple(a.keep)).items() if k != "decisions"}))
 
 
 if __name__ == "__main__":

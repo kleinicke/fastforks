@@ -14,6 +14,7 @@ identical in every mode of its card must not serve the copy (`FileSpec.fp16`): t
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import sys
@@ -44,17 +45,26 @@ def _is_id(key: object) -> bool:
     return isinstance(key, int) and not isinstance(key, bool) and abs(key) > 2**20
 
 
-def final_tensors(model: object) -> dict[str, torch.Tensor]:
-    """Every tensor reachable from the loaded model's runner, by attribute path (CPU copies)."""
-    out: dict[str, torch.Tensor] = {}
+def _digest(t: torch.Tensor) -> tuple[str, tuple[int, ...], str]:
+    """(dtype, shape, SHA-256 of the bytes) of a tensor: a bit-exact fingerprint that needs no CPU copy of the model."""
+    b = t.detach().cpu().contiguous().reshape(-1).view(torch.uint8).numpy().tobytes()
+    return str(t.dtype), tuple(t.shape), hashlib.sha256(b).hexdigest()
+
+
+def final_tensors(model: object, *, digest: bool = False) -> dict[str, Any]:
+    """Every tensor reachable from the loaded model's runner, by attribute path (CPU copies).
+
+    `digest`: the values are `_digest`s (see `compare_digests`) instead of tensors, for models too big to copy.
+    """
+    out: dict[str, Any] = {}
     seen: set[int] = set()
-    cpu: dict[int, torch.Tensor] = {}
+    cpu: dict[int, Any] = {}
 
     def walk(path: str, o: Any, depth: int) -> None:  # noqa: ANN401
         if isinstance(o, torch.Tensor):
             key = id(o)
             if key not in cpu:
-                cpu[key] = o.detach().cpu().contiguous()
+                cpu[key] = _digest(o) if digest else o.detach().cpu().contiguous()
             out[path] = cpu[key]
             return
         if isinstance(o, _LEAF) or depth > _MAX_DEPTH or id(o) in seen:
@@ -98,6 +108,11 @@ def compare(a: dict[str, torch.Tensor], b: dict[str, torch.Tensor]) -> dict[str,
         "first": bad[:6],
         "keep": keep_prefixes(paths),
     }
+
+
+def compare_digests(a: dict[str, Any], b: dict[str, Any]) -> list[str]:
+    """The paths whose `final_tensors(digest=True)` differ (or exist on one side only)."""
+    return sorted((a.keys() ^ b.keys()) | {p for p in a.keys() & b.keys() if a[p] != b[p]})
 
 
 _MODULE = re.compile(r"\._modules\['([^']+)'\]")
