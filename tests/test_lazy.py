@@ -41,3 +41,17 @@ def test_every_contract_resolves_without_mlx() -> None:
         except Exception as err:  # noqa: BLE001 - collect them all
             broken[mid] = f"{type(err).__name__}: {err}"[:120]
     assert not broken
+
+
+def test_imported_module_replaces_the_standin_in_module_globals(monkeypatch: pytest.MonkeyPatch) -> None:
+    """After the first access, module globals and later `lazy()` calls hold the real module (no per-access hook)."""
+    import types  # noqa: PLC0415
+
+    holder = types.ModuleType("fastforks._lazy_rebind_probe")
+    holder.colorsys = lazy("colorsys")
+    monkeypatch.setitem(sys.modules, holder.__name__, holder)
+    assert holder.colorsys.hls_to_rgb(0, 0, 0) == (0, 0, 0)
+    import colorsys  # noqa: PLC0415
+
+    assert holder.colorsys is colorsys
+    assert lazy("colorsys") is colorsys
