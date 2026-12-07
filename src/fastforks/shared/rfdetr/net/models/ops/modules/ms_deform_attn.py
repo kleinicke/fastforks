@@ -254,9 +254,8 @@ class MSDeformAttn(nn.Module):
                 )
         attention_weights = F.softmax(attention_weights, -1)
 
-        value = (
-            value.transpose(1, 2).contiguous().view(batch_size, self.n_heads, self.d_model // self.n_heads, len_input)
-        )
+        # a view: grid_sample reads the strided maps, the same values without the transpose copy (kgap_trt/det_cl)
+        value = value.transpose(1, 2).view(batch_size, self.n_heads, self.d_model // self.n_heads, len_input)
         output = ms_deform_attn_core_pytorch(
             value,
             input_spatial_shapes,

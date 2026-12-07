@@ -21,7 +21,7 @@ from fastforks.detection._runner import Forward, Runner, split_kept
 from fastforks.kernels import rfdetr_input
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import GraphCache
-from fastforks.shared.rfdetr.build import export_path, network
+from fastforks.shared.rfdetr.build import channels_last_projector, export_path, network
 
 from .params import MEAN, STD, Params
 from .params import class_map as class_ids
@@ -85,6 +85,8 @@ class Portable(Runner):
                 state[k] = w.view(p.group_detr, -1, w.shape[-1])[:, : p.num_queries].reshape(-1, w.shape[-1])
         self.net.load_state_dict(state)
         self.net = self.net.eval().to(ctx.device, ctx.torch_dtype)
+        if ctx.device.type == "cuda":
+            channels_last_projector(self.net)
         self._wide_seg_m_fc2 = (
             sys.platform == "linux"
             and ctx.mode == "portable"

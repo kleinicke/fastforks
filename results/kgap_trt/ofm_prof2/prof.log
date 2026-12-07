@@ -617,3 +617,302 @@ USDT:2026-12-07 11:45:43 90804:90804 SyncActivityProfilerHandler.cpp:46] profile
   0.002 ms   1x <built-in method copy_ of Tensor object at 0x7dd0ec02db30> < fastforks/shared/seginfer/__init__.py(422): class_probs < fastforks/shared/seginfer/__init__.py(436): mask_semantic < fastforks/segmentation/models/mask2former/model.py(54): _scores | [[1, 100, 150], [1, 100, 150], []]
   0.001 ms   1x aten::_to_copy < aten::to < aten::sum < <built-in method sum of type object at 0x7dd3976a84e0> | [[1, 144], [1, 144], []]
   0.001 ms   1x aten::_to_copy < aten::to < aten::sum < <built-in method sum of type object at 0x7dd3976a84e0> | [[1, 72], [1, 72], []]
+## 5ff7dd6d6 2026-12-07 12:22:26 NVIDIA GeForce RTX 5060 Ti
+USDT:2026-12-07 12:22:31 105778:105778 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-07 12:22:31 105778:105778 SyncActivityProfilerHandler.cpp:46] profiler_stop
+## oneformer-swinl-ade20k 1080x1920 EXTRA=swin_attn total kernel time 57.00 ms, 1301 kernels
+  9.167 ms   33x void at::native::(anonymous namespace)::upsample_bilinear2d_out_frame<c10::Half, float>(int, float, float, boo
+  8.671 ms   48x void vit_gemm_kernel<FusedGemm<cutlass::gemm::GemmShape<128, 128, 32>, cutlass::gemm::GemmShape<32, 64, 32>, 3
+  6.359 ms   48x void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_128x256_32x3_tn_align2>(cutlass_80_tensorop_h16816gemm_12
+  6.003 ms  128x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::sigmoid_kernel_cuda
+  4.974 ms    8x void cutlass::Kernel2<cutlass_80_tensorop_f16_s16816gemm_relu_f16_64x64_32x6_nt_align8>(cutlass_80_tensorop_f1
+  2.828 ms    6x msda_self_h
+  2.288 ms    9x fmha_cutlassF_f16_aligned_64x64_rf_sm80(PyTorchMemEffAttention::AttentionKernel<cutlass::half_t, cutlass::arch
+  1.717 ms    8x void at::native::reduce_kernel<128, 4, at::native::ReduceOp<c10::Half, at::native::ArgMaxOps<float>, unsigned 
+  1.567 ms   24x swin_attn_w12_k6
+  1.566 ms    5x void cutlass__5x_cudnn::Kernel<cutlass_tensorop_f16_s16816fprop_optimized_f16_128x128_32x3_nhwc_align8>(cutlas
+  1.446 ms   58x void at::native::(anonymous namespace)::vectorized_layer_norm_kernel<c10::Half, float, false>(int, float, c10:
+  1.377 ms   13x void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_128x128_64x3_tn_align8>(cutlass_80_tensorop_h16816gemm_12
+  1.145 ms   21x void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_128x128_32x5_tn_align8>(cutlass_80_tensorop_h16816gemm_12
+  0.834 ms   24x gather_add_ln_h
+  0.832 ms   74x void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunctor_add<c10::Half>, std::array<char*, 3u
+  0.676 ms   13x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::CUDAFunctor_add<c10
+  0.656 ms    2x void pytorch_flash::flash_fwd_splitkv_kernel<Flash_fwd_kernel_traits<32, 64, 256, 4, false, false, cutlass::ha
+  0.473 ms    5x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl<at::native::addcmul_cuda_kernel(at::Te
+  0.440 ms   24x ln_gather_h
+  0.322 ms   24x void cutlass::Kernel2<cutlass_80_wmma_tensorop_h161616gemm_32x32_64x1_tn_align8>(cutlass_80_wmma_tensorop_h161
+  0.247 ms   84x void cutlass::Kernel2<cutlass_80_wmma_tensorop_h161616gemm_32x32_128x2_tn_align8>(cutlass_80_wmma_tensorop_h16
+  0.243 ms   15x void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_256x64_32x4_tn_align8>(cutlass_80_tensorop_h16816gemm_256
+  0.238 ms   71x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::direct_copy_kernel_
+  0.221 ms    3x void at::native::(anonymous namespace)::CatArrayBatchedCopy<at::native::(anonymous namespace)::OpaqueType<2u>,
+  0.182 ms    6x void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_64x256_32x4_tn_align8>(cutlass_80_tensorop_h16816gemm_64x
+  0.160 ms   35x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::BinaryFunctor<c10::
+  0.158 ms   12x void cutlass::Kernel2<cutlass_80_simt_sgemm_64x64_8x5_tn_align1>(cutlass_80_simt_sgemm_64x64_8x5_tn_align1::Pa
+  0.153 ms    3x void at::native::(anonymous namespace)::upsample_bilinear2d_nhwc_out_frame<c10::Half, float, int>(float, float
+  0.153 ms    1x void at::native::(anonymous namespace)::upsample_gen2d_aa_out_frame<float, float, at::native::upsample_antiali
+  0.133 ms    2x void sgemm_largek_lds64<true, false, 5, 5, 4, 4, 4, 34>(float*, float const*, float const*, int, int, int, int
+  0.130 ms   12x void at::native::(anonymous namespace)::CatArrayBatchedCopy_vectorized<at::native::(anonymous namespace)::Opaq
+  0.126 ms    1x void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_256x128_32x3_tn_align2>(cutlass_80_tensorop_h16816gemm_25
+  0.101 ms   14x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::sin_kernel_cuda(at:
+  0.096 ms   32x void at::native::vectorized_elementwise_kernel<4, at::native::(anonymous namespace)::launch_clamp_scalar(at::T
+  0.077 ms   14x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::cos_kernel_cuda(at:
+  0.074 ms    5x rows_moments
+  0.072 ms    9x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::BinaryFunctor<bool,
+  0.072 ms    9x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::(anonymous namespac
+  0.065 ms    1x sm80_xmma_fprop_implicit_gemm_indexed_wo_smem_f16f16_f16f32_f32_nhwckrsc_nhwc_tilesize128x32x16_stage1_warpsiz
+  0.063 ms    1x void at::native::reduce_kernel<512, 1, at::native::ReduceOp<float, at::native::MinMaxOps<float, float, int>, u
+  0.062 ms    2x void cutlass::Kernel2<cutlass_80_simt_sgemm_128x64_8x5_tn_align1>(cutlass_80_simt_sgemm_128x64_8x5_tn_align1::
+  0.058 ms    9x void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_64x64_64x6_tn_align8>(cutlass_80_tensorop_h16816gemm_64x6
+  0.048 ms    2x fmha_cutlassF_f32_aligned_64x64_rf_sm80(PyTorchMemEffAttention::AttentionKernel<float, cutlass::arch::Sm80, tr
+  0.039 ms    9x void at::native::reduce_kernel<512, 1, at::native::ReduceOp<bool, at::native::func_wrapper_t<bool, at::native:
+  0.039 ms   10x void cutlass::Kernel2<cutlass_75_wmma_tensorop_h161616gemm_32x32_128x2_tn_align1>(cutlass_75_wmma_tensorop_h16
+## by launching op
+  9.320 ms aten::upsample_bilinear2d
+  9.043 ms aten::addmm
+  6.041 ms aten::sigmoid
+  5.314 ms aten::bmm
+  2.336 ms aten::_efficient_attention_forward
+  1.717 ms aten::argmax
+  1.691 ms aten::cudnn_convolution
+  1.462 ms aten::native_layer_norm
+  1.248 ms aten::add
+  0.894 ms aten::_addmm_activation
+  0.661 ms aten::_flash_attention_forward
+  0.556 ms cuLaunchKernel
+  0.521 ms aten::cat
+  0.473 ms aten::addcmul
+  0.287 ms aten::add_
+  0.278 ms aten::mm
+  0.199 ms cudaLaunchKernel
+  0.196 ms aten::div
+  0.176 ms aten::copy_
+  0.153 ms aten::_upsample_bilinear2d_aa
+  0.101 ms aten::sin
+  0.077 ms aten::cos
+  0.072 ms aten::logical_or
+  0.072 ms aten::where
+  0.063 ms aten::aminmax
+  0.055 ms aten::clamp_min_
+  0.050 ms aten::fill_
+  0.049 ms aten::mul
+  0.041 ms aten::clamp_min
+  0.039 ms aten::any
+## stacks of the copy / elementwise / upsample ops (kernel ms, calls, op, input shapes, frames)
+  6.200 ms  15x aten::upsample_bilinear2d [[1, 16, 640, 1138], [], [], []] | 
+  4.482 ms   7x aten::bmm [[1, 150, 250], [1, 250, 266880]] | 
+  2.216 ms  15x aten::upsample_bilinear2d [[1, 16, 160, 288], [], [], []] | 
+  1.728 ms   3x aten::_efficient_attention_forward [[1, 250, 8, 32], [1, 11520, 8, 32], [1, 11520, 8, 32], [1, 8, 250, 11520], [], [], [], [] | 
+  1.115 ms   1x aten::cudnn_convolution [[1, 256, 160, 288], [256, 256, 3, 3], [], [], [], [], [], [], []] | 
+  0.521 ms  38x aten::cat [[], []] | 
+  0.492 ms   1x aten::bmm [[1, 150, 250], [1, 250, 205440]] | 
+  0.440 ms   3x aten::_efficient_attention_forward [[1, 250, 8, 32], [1, 2880, 8, 32], [1, 2880, 8, 32], [1, 8, 250, 2880], [], [], [], [], [ | 
+  0.415 ms   1x aten::upsample_bilinear2d [[1, 256, 80, 144], [], [], []] | 
+  0.388 ms  18x aten::add [[1, 15120, 256], [1, 15120, 256], []] | 
+  0.316 ms   1x aten::add [[1, 256, 160, 288], [1, 256, 160, 288], []] | 
+  0.283 ms   2x aten::cudnn_convolution [[1, 256, 160, 288], [256, 256, 1, 1], [], [], [], [], [], [], []] | 
+  0.280 ms   2x aten::add [[46080, 1, 256], [46080, 1, 256], []] | 
+  0.233 ms   1x aten::upsample_bilinear2d [[1, 10, 640, 1138], [], [], []] | 
+  0.153 ms   3x aten::upsample_bilinear2d [[1, 256, 160, 288], [], [], []] | 
+  0.126 ms   1x aten::bmm [[1, 250, 256], [1, 256, 46080]] | 
+  0.120 ms   3x aten::_efficient_attention_forward [[1, 250, 8, 32], [1, 720, 8, 32], [1, 720, 8, 32], [1, 8, 250, 720], [], [], [], [], [],  | 
+  0.114 ms   1x aten::cudnn_convolution [[1, 192, 160, 288], [256, 192, 1, 1], [], [], [], [], [], [], []] | 
+  0.102 ms   1x aten::upsample_bilinear2d [[1, 10, 160, 288], [], [], []] | 
+  0.098 ms   1x aten::mm [[11520, 768], [768, 384]] | 
+  0.093 ms   1x aten::mm [[720, 3072], [3072, 1536]] | 
+  0.089 ms   3x aten::bmm [[1, 250, 256], [1, 256, 11520]] | 
+  0.088 ms   1x aten::mm [[2880, 1536], [1536, 768]] | 
+  0.086 ms   3x aten::add [[11520, 1, 256], [11520, 1, 256], []] | 
+  0.065 ms   1x aten::cudnn_convolution [[1, 3, 640, 1152], [192, 3, 4, 4], [], [], [], [], [], [], []] | 
+  0.054 ms   1x aten::cudnn_convolution [[1, 384, 80, 144], [256, 384, 1, 1], [], [], [], [], [], [], []] | 
+  0.048 ms   2x aten::_efficient_attention_forward [[1, 249, 8, 32], [1, 249, 8, 32], [1, 249, 8, 32], [], [], [], [], [], [], [], [], [], [] | 
+  0.044 ms   3x aten::bmm [[1, 250, 256], [1, 256, 2880]] | 
+  0.043 ms  27x aten::copy_ [[1, 8, 250, 32], [1, 8, 250, 32], []] | 
+  0.035 ms   9x aten::bmm [[8, 250, 32], [8, 32, 250]] | 
+  0.035 ms  36x aten::add [[250, 1, 256], [250, 1, 256], []] | 
+  0.032 ms   1x aten::cudnn_convolution [[1, 768, 40, 72], [256, 768, 1, 1], [], [], [], [], [], [], []] | 
+  0.032 ms   7x aten::copy_ [[139, 1920], [139, 1920], []] | 
+  0.030 ms   9x aten::bmm [[8, 250, 250], [8, 250, 32]] | 
+  0.029 ms   1x aten::add [[1, 256, 11520], [1, 256, 1], []] | 
+  0.029 ms   1x aten::cudnn_convolution [[1, 1536, 20, 36], [256, 1536, 1, 1], [], [], [], [], [], [], []] | 
+  0.025 ms   3x aten::add [[2880, 1, 256], [2880, 1, 256], []] | 
+  0.018 ms  20x aten::clamp_min [[1, 250, 256], []] | 
+  0.018 ms   1x aten::add [[1, 11520, 256], [1, 1, 256], []] | 
+  0.017 ms   2x aten::copy_ [[1, 3, 640, 1152], [1, 3, 640, 1152], []] | 
+## copy kernels by op chain (kernel ms, calls, chain, input shapes)
+  0.043 ms  27x aten::clone < aten::contiguous < <built-in method contiguous of Tensor object at 0x7b30f60c1900> < transformers/models/oneformer/modeling_oneformer.py(1518): _shape | [[1, 8, 250, 32], [1, 8, 250, 32], []]
+  0.032 ms   7x fastforks/segmentation/models/oneformer/model.py(168): labels < fastforks/_core/kernels.py(835): checked < fastforks/_core/model.py(416): run < fastforks/_core/model.py(428): call | [[139, 1920], [139, 1920], []]
+  0.015 ms   1x aten::constant_pad_nd < aten::pad < <built-in function pad> < torch/nn/functional.py(5761): pad | [[1, 3, 640, 1138], [1, 3, 640, 1138], []]
+  0.014 ms   9x aten::clone < aten::reshape < <built-in method reshape of Tensor object at 0x7b31687ede00> < <built-in method bmm of type object at 0x7b33e4ca84e0> | [[1, 250, 8, 32], [1, 250, 8, 32], []]
+  0.012 ms   1x aten::clone < aten::contiguous < <built-in method contiguous of Tensor object at 0x7b30f60c1900> < fastforks/shared/maskformer/__init__.py(747): forward | [[1, 3, 640, 1152], [1, 3, 640, 1152], []]
+  0.008 ms   7x aten::_to_copy < aten::to < <built-in method to of Tensor object at 0x7b30f60c1900> < transformers/models/oneformer/modeling_oneformer.py(2389): build_sine_position_embedding | [[128], [128], []]
+  0.006 ms   6x aten::_to_copy < aten::to < <built-in method to of Tensor object at 0x7b30f60c1900> < transformers/models/oneformer/modeling_oneformer.py(1351): get_valid_ratio | [[1], [1], []]
+  0.005 ms   1x aten::_to_copy < aten::to < <built-in method to of Tensor object at 0x7b30f60c1900> < fastforks/shared/maskformer/__init__.py(747): forward | [[1, 3, 640, 1152], [1, 3, 640, 1152], []]
+  0.004 ms   2x aten::_to_copy < aten::to < <built-in method float of Tensor object at 0x7b30c0294640> < fastforks/shared/maskformer/__init__.py(483): _mha_cross_half | [[1, 8, 249, 32], [1, 8, 249, 32], []]
+  0.004 ms   1x fastforks/segmentation/models/oneformer/model.py(168): labels < fastforks/_core/kernels.py(835): checked < fastforks/_core/model.py(416): run < fastforks/_core/model.py(428): call | [[107, 1920], [107, 1920], []]
+  0.003 ms   1x aten::_to_copy < aten::to < <built-in method to of Tensor object at 0x7b30f60c1900> < fastforks/shared/maskformer/__init__.py(504): _cast | [[249, 256], [249, 256], []]
+  0.003 ms   1x aten::_to_copy < aten::to < <built-in method float of Tensor object at 0x7b30c0294640> < fastforks/shared/seginfer/__init__.py(422): class_probs | [[1, 250, 151], [1, 250, 151], []]
+  0.002 ms   2x aten::clone < aten::reshape < <built-in method reshape of Tensor object at 0x7b31687ede00> < transformers/models/oneformer/modeling_oneformer.py(1154): get_reference_points | [[40, 72], [40, 72], []]
+  0.002 ms   2x aten::clone < aten::reshape < <built-in method reshape of Tensor object at 0x7b31687ede00> < transformers/models/oneformer/modeling_oneformer.py(1154): get_reference_points | [[20, 36], [20, 36], []]
+  0.002 ms   2x aten::clone < aten::reshape < <built-in method reshape of Tensor object at 0x7b31687ede00> < transformers/models/oneformer/modeling_oneformer.py(1154): get_reference_points | [[80, 144], [80, 144], []]
+  0.002 ms   1x aten::_to_copy < aten::to < <built-in method to of Tensor object at 0x7b30f60c1900> < fastforks/shared/maskformer/__init__.py(504): _cast | [[1, 1, 256], [1, 1, 256], []]
+  0.002 ms   2x aten::_to_copy < aten::to < <built-in method half of Tensor object at 0x7b30c0294640> < fastforks/shared/maskformer/__init__.py(483): _mha_cross_half | [[1, 8, 249, 32], [1, 8, 249, 32], []]
+  0.002 ms   1x <built-in method copy_ of Tensor object at 0x7b31687debc0> < fastforks/shared/seginfer/__init__.py(422): class_probs < fastforks/segmentation/models/oneformer/model.py(65): _head < fastforks/segmentation/models/oneformer/model.py(168): labels | [[1, 250, 150], [1, 250, 150], []]
+  0.002 ms   1x aten::_to_copy < aten::to < <built-in method to of Tensor object at 0x7b30f60c1900> < transformers/models/oneformer/modeling_oneformer.py(2874): forward | [[1, 77], [1, 77], []]
+  0.002 ms   1x aten::_to_copy < aten::to < aten::sum < <built-in method sum of type object at 0x7b33e4ca84e0> | [[1, 144], [1, 144], []]
+  0.001 ms   1x aten::repeat < <built-in method repeat of Tensor object at 0x7b31687ee080> < transformers/models/oneformer/modeling_oneformer.py(2118): forward < torch/nn/modules/module.py(1799): inner | [[249, 1, 1, 1, 1, 256], [249, 1, 1, 1, 1, 256], []]
+  0.001 ms   1x aten::repeat < <built-in method repeat of Tensor object at 0x7b31687ee080> < transformers/models/oneformer/modeling_oneformer.py(2118): forward < torch/nn/modules/module.py(1799): inner | [[1, 1, 1, 249, 1, 256], [1, 1, 1, 249, 1, 256], []]
+  0.001 ms   1x aten::repeat < <built-in method repeat of Tensor object at 0x7b31687ee080> < transformers/models/oneformer/modeling_oneformer.py(2314): forward < torch/nn/modules/module.py(1787): _call_impl | [[1, 1, 1, 250, 1, 256], [1, 1, 1, 250, 1, 256], []]
+  0.001 ms   1x aten::_to_copy < aten::to < aten::sum < <built-in method sum of type object at 0x7b33e4ca84e0> | [[1, 72], [1, 72], []]
+  0.001 ms   1x aten::_to_copy < aten::to < aten::sum < <built-in method sum of type object at 0x7b33e4ca84e0> | [[1, 80], [1, 80], []]
+  0.001 ms   1x aten::_to_copy < aten::to < aten::sum < <built-in method sum of type object at 0x7b33e4ca84e0> | [[1, 40], [1, 40], []]
+  0.001 ms   1x aten::_to_copy < aten::to < aten::sum < <built-in method sum of type object at 0x7b33e4ca84e0> | [[1, 20], [1, 20], []]
+  0.001 ms   1x aten::_to_copy < aten::to < aten::sum < <built-in method sum of type object at 0x7b33e4ca84e0> | [[1, 36], [1, 36], []]
+  0.001 ms   1x aten::_to_copy < aten::to < <built-in method to of Tensor object at 0x7b30f60c1900> < fastforks/shared/maskformer/__init__.py(504): _cast | [[1, 1, 249, 256], [1, 1, 249, 256], []]
+  0.001 ms   1x aten::clone < <built-in method clone of Tensor object at 0x7b31687edae0> < transformers/models/oneformer/modeling_oneformer.py(2180): forward < torch/nn/modules/module.py(1787): _call_impl | [[250, 1, 256], [250, 1, 256], []]
+  0.001 ms   1x <built-in method copy_ of Tensor object at 0x7b31687debc0> < fastforks/_core/image.py(547): _check_ranges < fastforks/_core/image.py(422): to_rgb_batch < fastforks/segmentation/_api.py(84): __call__ | [[1, 2], [1, 2], []]
+  0.000 ms   1x aten::_to_copy < aten::to < <built-in method as_tensor of type object at 0x7b33e4ca84e0> < transformers/models/oneformer/modeling_oneformer.py(1362): forward | [[3, 2], [3, 2], []]
+USDT:2026-12-07 12:22:38 105849:105849 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-07 12:22:39 105849:105849 SyncActivityProfilerHandler.cpp:46] profiler_stop
+## mask2former-swinl-ade20k 1080x1920 EXTRA=swin_attn total kernel time 37.00 ms, 1115 kernels
+  8.636 ms   48x void vit_gemm_kernel<FusedGemm<cutlass::gemm::GemmShape<128, 128, 32>, cutlass::gemm::GemmShape<32, 64, 32>, 3
+  5.819 ms   44x void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_128x256_32x3_tn_align2>(cutlass_80_tensorop_h16816gemm_12
+  2.839 ms    6x msda_self_h
+  2.267 ms    9x fmha_cutlassF_f16_aligned_64x64_rf_sm80(PyTorchMemEffAttention::AttentionKernel<cutlass::half_t, cutlass::arch
+  1.606 ms    1x up_argmax_h
+  1.571 ms   24x swin_attn_w12_k6
+  1.437 ms   57x void at::native::(anonymous namespace)::vectorized_layer_norm_kernel<c10::Half, float, false>(int, float, c10:
+  1.408 ms    4x void cutlass__5x_cudnn::Kernel<cutlass_tensorop_f16_s16816fprop_optimized_f16_128x128_32x3_nhwc_align8>(cutlas
+  1.379 ms   13x void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_128x128_64x3_tn_align8>(cutlass_80_tensorop_h16816gemm_12
+  1.228 ms    2x void at::native::(anonymous namespace)::upsample_bilinear2d_out_frame<c10::Half, float>(int, float, float, boo
+  1.144 ms    1x void cutlass::Kernel2<cutlass_80_tensorop_f16_s16816gemm_relu_f16_64x64_32x6_nt_align8>(cutlass_80_tensorop_f1
+  1.116 ms   21x void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_128x128_32x5_tn_align8>(cutlass_80_tensorop_h16816gemm_12
+  0.817 ms   24x gather_add_ln_h
+  0.747 ms   10x void at::native::vectorized_elementwise_kernel<4, at::native::sigmoid_kernel_cuda(at::TensorIteratorBase&)::{l
+  0.577 ms   12x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::CUDAFunctor_add<c10
+  0.557 ms   72x void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunctor_add<c10::Half>, std::array<char*, 3u
+  0.466 ms    5x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl<at::native::addcmul_cuda_kernel(at::Te
+  0.445 ms   24x ln_gather_h
+  0.283 ms   21x void cutlass::Kernel2<cutlass_80_wmma_tensorop_h161616gemm_32x32_64x1_tn_align8>(cutlass_80_wmma_tensorop_h161
+  0.220 ms    3x void at::native::(anonymous namespace)::CatArrayBatchedCopy<at::native::(anonymous namespace)::OpaqueType<2u>,
+  0.207 ms   87x void cutlass::Kernel2<cutlass_80_wmma_tensorop_h161616gemm_32x32_128x1_tn_align8>(cutlass_80_wmma_tensorop_h16
+  0.182 ms    6x void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_64x256_32x4_tn_align8>(cutlass_80_tensorop_h16816gemm_64x
+  0.178 ms    6x void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_256x64_32x4_tn_align8>(cutlass_80_tensorop_h16816gemm_256
+  0.152 ms    1x void at::native::(anonymous namespace)::upsample_gen2d_aa_out_frame<float, float, at::native::upsample_antiali
+  0.151 ms    3x void at::native::(anonymous namespace)::upsample_bilinear2d_nhwc_out_frame<c10::Half, float, int>(float, float
+  0.136 ms   67x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::direct_copy_kernel_
+  0.129 ms   93x void cublasLt::splitKreduce_kernel<32, 16, int, __half, __half, __half, __half, false, __half, __half, __half,
+  0.084 ms   31x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::BinaryFunctor<c10::
+  0.081 ms   30x void at::native::vectorized_elementwise_kernel<4, at::native::(anonymous namespace)::launch_clamp_scalar(at::T
+  0.078 ms   28x void at::native::unrolled_elementwise_kernel<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{la
+  0.075 ms    1x void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_256x128_32x3_tn_align2>(cutlass_80_tensorop_h16816gemm_25
+  0.074 ms    5x rows_moments
+  0.065 ms    1x void at::native::reduce_kernel<512, 1, at::native::ReduceOp<float, at::native::MinMaxOps<float, float, int>, u
+  0.065 ms    1x sm80_xmma_fprop_implicit_gemm_indexed_wo_smem_f16f16_f16f32_f32_nhwckrsc_nhwc_tilesize128x32x16_stage1_warpsiz
+  0.064 ms    9x void cutlass::Kernel2<cutlass_80_wmma_tensorop_h161616gemm_32x32_32x1_tn_align8>(cutlass_80_wmma_tensorop_h161
+  0.053 ms   15x void at::native::reduce_kernel<512, 1, at::native::ReduceOp<long, at::native::func_wrapper_t<long, at::native:
+  0.046 ms    9x void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_128x64_64x4_tn_align8>(cutlass_80_tensorop_h16816gemm_128
+  0.043 ms   10x void cutlass::Kernel2<cutlass_75_wmma_tensorop_h161616gemm_32x32_128x2_tn_align1>(cutlass_75_wmma_tensorop_h16
+  0.039 ms   10x void at::native::(anonymous namespace)::CatArrayBatchedCopy_vectorized<at::native::(anonymous namespace)::Opaq
+  0.037 ms   12x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::cos_kernel_cuda(at:
+  0.037 ms   12x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::sin_kernel_cuda(at:
+  0.036 ms    9x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::BinaryFunctor<bool,
+  0.034 ms    9x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::(anonymous namespac
+  0.032 ms    1x sm80_xmma_fprop_implicit_gemm_f16f16_f16f32_f32_nhwckrsc_nhwc_tilesize64x64x64_stage4_warpsize2x2x1_g1_tensor1
+  0.031 ms   11x void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::native::BinaryFunctor<float
+## by launching op
+  8.186 ms aten::addmm
+  2.267 ms aten::_efficient_attention_forward
+  1.534 ms aten::cudnn_convolution
+  1.437 ms aten::native_layer_norm
+  1.379 ms aten::upsample_bilinear2d
+  1.343 ms aten::bmm
+  0.963 ms aten::add
+  0.895 ms aten::_addmm_activation
+  0.727 ms aten::sigmoid_
+  0.466 ms aten::addcmul
+  0.460 ms cuLaunchKernel
+  0.331 ms aten::cat
+  0.277 ms aten::mm
+  0.194 ms cudaEventRecordWithFlags
+  0.184 ms aten::add_
+  0.176 ms aten::copy_
+  0.152 ms aten::_upsample_bilinear2d_aa
+  0.118 ms aten::div
+  0.081 ms aten::mul
+  0.065 ms aten::aminmax
+  0.054 ms aten::clamp_min_
+  0.053 ms aten::sum
+  0.049 ms aten::fill_
+  0.037 ms aten::cos
+  0.037 ms aten::sin
+  0.034 ms aten::where
+  0.028 ms aten::clamp_min
+  0.021 ms aten::sub
+  0.020 ms aten::sigmoid
+  0.018 ms aten::logical_not
+## stacks of the copy / elementwise / upsample ops (kernel ms, calls, op, input shapes, frames)
+  1.715 ms   3x aten::_efficient_attention_forward [[1, 100, 8, 32], [1, 11520, 8, 32], [1, 11520, 8, 32], [1, 8, 100, 11520], [], [], [], [] | 
+  1.144 ms   1x aten::bmm [[1, 150, 100], [1, 100, 737280]] | 
+  1.103 ms   1x aten::cudnn_convolution [[1, 256, 160, 288], [256, 256, 3, 3], [], [], [], [], [], [], []] | 
+  0.816 ms   1x aten::upsample_bilinear2d [[1, 100, 160, 288], [], [], []] | 
+  0.727 ms   1x aten::sigmoid_ [[1, 100, 640, 1152]] | 
+  0.434 ms   3x aten::_efficient_attention_forward [[1, 100, 8, 32], [1, 2880, 8, 32], [1, 2880, 8, 32], [1, 8, 100, 2880], [], [], [], [], [ | 
+  0.412 ms   1x aten::upsample_bilinear2d [[1, 256, 80, 144], [], [], []] | 
+  0.398 ms  18x aten::add [[1, 15120, 256], [1, 15120, 256], []] | 
+  0.331 ms  34x aten::cat [[], []] | 
+  0.318 ms   1x aten::add [[1, 256, 160, 288], [1, 256, 160, 288], []] | 
+  0.151 ms   3x aten::upsample_bilinear2d [[1, 256, 160, 288], [], [], []] | 
+  0.137 ms   1x aten::cudnn_convolution [[1, 256, 160, 288], [256, 256, 1, 1], [], [], [], [], [], [], []] | 
+  0.118 ms   3x aten::_efficient_attention_forward [[1, 100, 8, 32], [1, 720, 8, 32], [1, 720, 8, 32], [1, 8, 100, 720], [], [], [], [], [],  | 
+  0.114 ms   1x aten::cudnn_convolution [[1, 192, 160, 288], [256, 192, 1, 1], [], [], [], [], [], [], []] | 
+  0.097 ms   1x aten::mm [[11520, 768], [768, 384]] | 
+  0.093 ms   1x aten::mm [[720, 3072], [3072, 1536]] | 
+  0.089 ms   3x aten::add [[11520, 1, 256], [11520, 1, 256], []] | 
+  0.087 ms   1x aten::mm [[2880, 1536], [1536, 768]] | 
+  0.075 ms   1x aten::bmm [[1, 100, 256], [1, 256, 46080]] | 
+  0.065 ms   1x aten::cudnn_convolution [[1, 3, 640, 1152], [192, 3, 4, 4], [], [], [], [], [], [], []] | 
+  0.059 ms   3x aten::bmm [[1, 100, 256], [1, 256, 11520]] | 
+  0.054 ms   1x aten::cudnn_convolution [[1, 384, 80, 144], [256, 384, 1, 1], [], [], [], [], [], [], []] | 
+  0.041 ms  27x aten::copy_ [[1, 8, 100, 32], [1, 8, 100, 32], []] | 
+  0.037 ms   3x aten::copy_ [[1, 1, 100, 11520], [1, 1, 100, 11520], []] | 
+  0.032 ms   1x aten::cudnn_convolution [[1, 768, 40, 72], [256, 768, 1, 1], [], [], [], [], [], [], []] | 
+  0.031 ms  36x aten::add [[100, 1, 256], [100, 1, 256], []] | 
+  0.029 ms   1x aten::add [[1, 256, 11520], [1, 256, 1], []] | 
+  0.029 ms   1x aten::cudnn_convolution [[1, 1536, 20, 36], [256, 1536, 1, 1], [], [], [], [], [], [], []] | 
+  0.025 ms   3x aten::add [[2880, 1, 256], [2880, 1, 256], []] | 
+  0.023 ms   3x aten::bmm [[1, 100, 256], [1, 256, 2880]] | 
+  0.018 ms   1x aten::add [[1, 11520, 256], [1, 1, 256], []] | 
+  0.017 ms   2x aten::copy_ [[1, 3, 640, 1152], [1, 3, 640, 1152], []] | 
+  0.017 ms  20x aten::clamp_min [[1, 100, 256], []] | 
+  0.017 ms   9x aten::bmm [[8, 100, 100], [8, 100, 32]] | 
+  0.016 ms   9x aten::bmm [[8, 100, 32], [8, 32, 100]] | 
+  0.015 ms   1x aten::copy_ [[1, 3, 640, 1138], [1, 3, 640, 1138], []] | 
+  0.013 ms   9x aten::copy_ [[1, 100, 8, 32], [1, 100, 8, 32], []] | 
+  0.012 ms   3x aten::copy_ [[1, 1, 100, 2880], [1, 1, 100, 2880], []] | 
+  0.011 ms   1x aten::add [[1, 2880, 256], [1, 1, 256], []] | 
+  0.011 ms   1x aten::add [[1, 256, 2880], [1, 256, 1], []] | 
+## copy kernels by op chain (kernel ms, calls, chain, input shapes)
+  0.041 ms  27x aten::clone < aten::contiguous < <built-in method contiguous of Tensor object at 0x7211753a8690> < transformers/models/mask2former/modeling_mask2former.py(1488): _shape | [[1, 8, 100, 32], [1, 8, 100, 32], []]
+  0.037 ms   3x aten::_to_copy < aten::to < aten::sum < <built-in method sum of Tensor object at 0x72117290eda0> | [[1, 1, 100, 11520], [1, 1, 100, 11520], []]
+  0.015 ms   1x aten::constant_pad_nd < aten::pad < <built-in function pad> < torch/nn/functional.py(5761): pad | [[1, 3, 640, 1138], [1, 3, 640, 1138], []]
+  0.013 ms   9x aten::clone < aten::reshape < <built-in method reshape of Tensor object at 0x72117290e800> < <built-in method bmm of type object at 0x721463aa84e0> | [[1, 100, 8, 32], [1, 100, 8, 32], []]
+  0.012 ms   3x aten::_to_copy < aten::to < aten::sum < <built-in method sum of Tensor object at 0x72117290eda0> | [[1, 1, 100, 2880], [1, 1, 100, 2880], []]
+  0.012 ms   1x aten::clone < aten::contiguous < <built-in method contiguous of Tensor object at 0x7211753a8690> < fastforks/shared/maskformer/__init__.py(747): forward | [[1, 3, 640, 1152], [1, 3, 640, 1152], []]
+  0.007 ms   6x aten::_to_copy < aten::to < <built-in method to of Tensor object at 0x7211753a8690> < transformers/models/mask2former/modeling_mask2former.py(868): build_sine_position_embedding | [[128], [128], []]
+  0.006 ms   6x aten::_to_copy < aten::to < <built-in method to of Tensor object at 0x7211753a8690> < transformers/models/mask2former/modeling_mask2former.py(1315): get_valid_ratio | [[1], [1], []]
+  0.006 ms   3x aten::_to_copy < aten::to < aten::sum < <built-in method sum of Tensor object at 0x72117290eda0> | [[1, 1, 100, 720], [1, 1, 100, 720], []]
+  0.005 ms   1x aten::_to_copy < aten::to < <built-in method to of Tensor object at 0x7211753a8690> < fastforks/shared/maskformer/__init__.py(747): forward | [[1, 3, 640, 1152], [1, 3, 640, 1152], []]
+  0.003 ms   1x aten::_to_copy < aten::to < <built-in method float of Tensor object at 0x72117290e940> < fastforks/shared/seginfer/__init__.py(422): class_probs | [[1, 100, 151], [1, 100, 151], []]
+  0.002 ms   2x aten::clone < aten::reshape < <built-in method reshape of Tensor object at 0x72117290e800> < transformers/models/mask2former/modeling_mask2former.py(1132): get_reference_points | [[40, 72], [40, 72], []]
+  0.002 ms   2x aten::clone < aten::reshape < <built-in method reshape of Tensor object at 0x72117290e800> < transformers/models/mask2former/modeling_mask2former.py(1132): get_reference_points | [[20, 36], [20, 36], []]
+  0.002 ms   2x aten::repeat < <built-in method repeat of Tensor object at 0x72117290fc00> < transformers/models/mask2former/modeling_mask2former.py(2090): forward < torch/nn/modules/module.py(1787): _call_impl | [[1, 1, 1, 100, 1, 256], [1, 1, 1, 100, 1, 256], []]
+  0.002 ms   2x aten::clone < aten::reshape < <built-in method reshape of Tensor object at 0x72117290e800> < transformers/models/mask2former/modeling_mask2former.py(1132): get_reference_points | [[80, 144], [80, 144], []]
+  0.002 ms   1x <built-in method copy_ of Tensor object at 0x72117290e5d0> < fastforks/shared/seginfer/__init__.py(422): class_probs < fastforks/shared/seginfer/__init__.py(436): mask_semantic < fastforks/segmentation/models/mask2former/model.py(54): _scores | [[1, 100, 150], [1, 100, 150], []]
+  0.001 ms   1x aten::_to_copy < aten::to < aten::sum < <built-in method sum of type object at 0x721463aa84e0> | [[1, 144], [1, 144], []]
+  0.001 ms   1x aten::_to_copy < aten::to < aten::sum < <built-in method sum of type object at 0x721463aa84e0> | [[1, 72], [1, 72], []]
+  0.001 ms   1x aten::_to_copy < aten::to < aten::sum < <built-in method sum of type object at 0x721463aa84e0> | [[1, 36], [1, 36], []]
+  0.001 ms   1x aten::_to_copy < aten::to < aten::sum < <built-in method sum of type object at 0x721463aa84e0> | [[1, 40], [1, 40], []]
+  0.001 ms   1x aten::_to_copy < aten::to < aten::sum < <built-in method sum of type object at 0x721463aa84e0> | [[1, 20], [1, 20], []]
+  0.001 ms   1x aten::_to_copy < aten::to < aten::sum < <built-in method sum of type object at 0x721463aa84e0> | [[1, 80], [1, 80], []]
+  0.001 ms   1x <built-in method copy_ of Tensor object at 0x72117290e5d0> < fastforks/_core/image.py(547): _check_ranges < fastforks/_core/image.py(422): to_rgb_batch < fastforks/segmentation/_api.py(84): __call__ | [[1, 2], [1, 2], []]
+  0.000 ms   1x aten::_to_copy < aten::to < <built-in method as_tensor of type object at 0x721463aa84e0> < transformers/models/mask2former/modeling_mask2former.py(1326): forward | [[3, 2], [3, 2], []]

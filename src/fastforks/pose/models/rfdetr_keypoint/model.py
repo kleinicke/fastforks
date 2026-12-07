@@ -19,7 +19,7 @@ from fastforks.pose._runner import Forward, Runner
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import GraphCache
 from fastforks.shared.rfdetr.attention import pack_attention
-from fastforks.shared.rfdetr.build import export_path, network
+from fastforks.shared.rfdetr.build import channels_last_projector, export_path, network
 
 from .params import MEAN, PERSON, STD, Params
 
@@ -60,6 +60,8 @@ class Portable(Runner):
                 state.pop(f"keypoint_head.keypoint_proj.{layer}.{suffix}", None)
         self.net.load_state_dict(state)
         self.net = self.net.eval().to(ctx.device, ctx.torch_dtype)
+        if ctx.device.type == "cuda":
+            channels_last_projector(self.net)
         if ctx.mode == "portable" and ctx.device.type == "cuda":
             export_path(self.net)
         if ctx.mode == "portable" and ctx.device.type == "cuda" and ctx.dtype == "float16":

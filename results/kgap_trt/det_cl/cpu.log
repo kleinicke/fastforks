@@ -1,0 +1,44 @@
+## cpu tests 2026-12-07 12:55:48
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 20 items
+
+tests/test_detection_rfdetr.py::test_class_map_drops_background_and_unused_ids PASSED [  5%]
+tests/test_detection_rfdetr.py::test_labels_threshold_and_input_pixels PASSED [ 10%]
+tests/test_detection_rfdetr.py::test_max_detections_and_seg_masks PASSED [ 15%]
+tests/test_detection_rfdetr.py::test_no_detection_keeps_shapes[False] PASSED [ 20%]
+tests/test_detection_rfdetr.py::test_no_detection_keeps_shapes[True] PASSED [ 25%]
+tests/test_detection_rfdetr.py::test_a_batch_runs_the_network_once PASSED [ 30%]
+tests/test_pose_rfdetr.py::test_person_schema_scaling_and_uncertainty_score PASSED [ 35%]
+tests/test_pose_rfdetr.py::test_threshold_applies_after_uncertainty_fusion_and_keeps_empty_shapes[0.5] PASSED [ 40%]
+tests/test_pose_rfdetr.py::test_threshold_applies_after_uncertainty_fusion_and_keeps_empty_shapes[1.0] PASSED [ 45%]
+tests/test_pose_rfdetr.py::test_uncertainty_fusion_promotes_half_and_handles_sharp_precision PASSED [ 50%]
+tests/test_pose_rfdetr.py::test_graph_replay_reuses_fixed_network_shape_and_preserves_outputs SKIPPED [ 55%]
+tests/test_pose_rfdetr.py::test_fused_paths_do_not_bypass_class_level_overrides PASSED [ 60%]
+tests/test_pose_rfdetr.py::test_export_adapter_does_not_keep_network_alive PASSED [ 65%]
+tests/test_pose_rfdetr.py::test_person_slot_decoder_matches_upstream[0.0] PASSED [ 70%]
+tests/test_pose_rfdetr.py::test_person_slot_decoder_matches_upstream[0.5] PASSED [ 75%]
+tests/test_pose_rfdetr.py::test_person_slot_decoder_matches_upstream[1.0] PASSED [ 80%]
+tests/test_pose_rfdetr.py::test_square_input_matches_torch_bilinear[1-1-5] SKIPPED [ 85%]
+tests/test_pose_rfdetr.py::test_square_input_matches_torch_bilinear[91-123-47] SKIPPED [ 90%]
+tests/test_pose_rfdetr.py::test_square_input_matches_torch_bilinear[27-36-80] SKIPPED [ 95%]
+tests/test_pose_rfdetr.py::test_square_input_matches_torch_bilinear[81-81-81] SKIPPED [100%]
+
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_pose_rfdetr.py:58: gpu: no usable CUDA device
+SKIPPED [4] tests/test_pose_rfdetr.py:158: gpu: no usable CUDA device
+======================== 15 passed, 5 skipped in 1.08s =========================
+tests/test_golden.py::test_cpu_portable[rf-detr-keypoint-preview@1] FAILED [ 33%]
+tests/test_golden.py::test_cpu_portable[rf-detr-n-coco@1] SKIPPED (s...) [ 66%]
+tests/test_golden.py::test_cpu_portable[rf-detr-seg-n-coco@1] PASSED     [100%]
+=================================== FAILURES ===================================
+>       assert not any(line.startswith("FAIL") for line in lines), f"{ref} vs golden:\n" + "\n".join(lines)
+E       AssertionError: rf-detr-keypoint-preview@1 vs golden:
+E         FAIL keypoints (1, 17, 2): max |diff| 0.000305 at (0, 13, 1), mean 3.01e-05, 1 out of bounds (atol 0.0001, rtol 0, outliers 0.0), |golden| max 502
+tests/test_golden.py:613: AssertionError
+SKIPPED [1] tests/test_golden.py:606: same code as a CPU-checked variant (size / weights only); the GPU goldens check it; FASTFORKS_HEAVY_CPU_TESTS=1 runs it
+FAILED tests/test_golden.py::test_cpu_portable[rf-detr-keypoint-preview@1] - ...
+=========== 1 failed, 1 passed, 1 skipped, 3458 deselected in 6.17s ============

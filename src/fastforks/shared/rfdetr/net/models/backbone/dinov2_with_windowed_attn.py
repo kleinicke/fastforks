@@ -1247,6 +1247,8 @@ class WindowedDinov2WithRegistersBackbone(
     WindowedDinov2WithRegistersPreTrainedModel,  # type: ignore[no-untyped-call]
     BackboneMixin,
 ):
+    channels_last_features = False  # fastforks
+
     def __init__(self, config: WindowedDinov2WithRegistersConfig) -> None:
         super().__init__(config)
         self._init_transformers_backbone()
@@ -1355,7 +1357,10 @@ class WindowedDinov2WithRegistersBackbone(
                         hidden_state = hidden_state.permute(0, 2, 1, 3, 4)
 
                     hidden_state = hidden_state.reshape(batch_size, num_h_patches, num_w_patches, -1)
-                    hidden_state = hidden_state.permute(0, 3, 1, 2).contiguous()
+                    hidden_state = hidden_state.permute(0, 3, 1, 2)
+                    # fastforks: channels-last views (`build.channels_last_projector`)
+                    if not self.channels_last_features:
+                        hidden_state = hidden_state.contiguous()
 
                 feature_maps += (hidden_state,)
 
