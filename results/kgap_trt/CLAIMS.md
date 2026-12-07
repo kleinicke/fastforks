@@ -212,3 +212,7 @@ CLAIM opus-kgap2 mask2former decoder masked cross-attention through SDPA 2026-12
 DONE opus-kgap2 mask2former masked attention SDPA: 1080p 53.0 -> 52.25 ms, 480p -2.3 %, labels identical, golden errors lower (LOG 220) 2026-12-07
 CLAIM opus-kgap2 aligned class probabilities (seginfer.class_probs, oneformer/mask2former/eomt) 2026-12-07
 DONE opus-kgap2 aligned class probabilities LOG 221 2026-12-07
+CLAIM opus-kgap2 oneformer post-processing row chunk (L2) 2026-12-07
+CLAIM opus-kgap2 fused mask activation + class GEMM + argmax (mask_up.classify, gated) 2026-12-07
+DONE opus-kgap2 oneformer post-processing row chunk (L2): rejected, LOG 223 2026-12-07
+DONE opus-kgap2 fused mask activation + class GEMM + argmax (mask_up.classify, gated): LOG 222 2026-12-07

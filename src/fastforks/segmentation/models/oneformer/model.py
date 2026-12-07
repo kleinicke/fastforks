@@ -9,8 +9,9 @@ sigmoid(mask_q)`. The task input is the tokenised "the task is semantic" (the au
 The network runs through `fastforks.shared.maskformer` (gather-based Swin windows, SDPA): `portable` in plain PyTorch
 (fp16 with channels-last convs on CUDA; the query transformer stays float32, its task token computed once in
 float32), `kernels` adds the `fvm_seg` kernels (Swin LayerNorm + window gathers, fused multi-scale deformable attention)
-and fp16-accumulate GEMMs; with the gated `mask_up` lib it forms the activated masks per row block in one kernel
-(both resizes and the sigmoid, bit-identical) instead of the image-size mask tensor.
+and fp16-accumulate GEMMs; with the gated `mask_up` lib one kernel forms the scores or labels per output tile (both
+resizes and the sigmoid bit-identical, the class sums on the tensor cores) without the image-size masks; beyond its
+limits it forms the activated masks per row block.
 """
 
 from __future__ import annotations
@@ -37,6 +38,8 @@ if TYPE_CHECKING:
 # fixed: mask-logit elements per row chunk of the semantic scores (fp16: 128 MB; 1024 x 2048, 250 queries: 8 chunks)
 _ROW_CHUNK = 1 << 26
 _MASK_RESIZE_CHUNK = 1 << 25
+# mask logits, class probabilities, padded size, resized size (`Portable._head`)
+_Head = tuple[torch.Tensor, torch.Tensor, tuple[int, int], tuple[int, int]]
 
 
 class Portable(Runner):
@@ -59,24 +62,50 @@ class Portable(Runner):
             pretrained(ctx), ctx.torch_dtype, kernels=self.kernels, task_inputs=ctx.params.task_tokens
         ).to_device(ctx.device)
 
-    def _rows(self, image: torch.Tensor) -> Iterator[tuple[int, torch.Tensor]]:
-        """Semantic scores of one image at its size, row chunk by row chunk: `(row, [1, 150, rows, W])`, net dtype.
-
-        The image-size mask logits are the one image-size tensor (no float32 or full sigmoid copy); `__call__` and
-        `labels` run the same chunks, so the labels are exactly the argmax of the logits.
-        """
-        h, w = image.shape[-2:]
-        rh, rw = target_size(h, w, self.ctx.params.resize)
+    def _head(self, image: torch.Tensor) -> _Head:
+        """Mask logits and class probabilities of one image, the padded and the resized size."""
+        rh, rw = target_size(*image.shape[-2:], self.ctx.params.resize)
         x = pad_bottom_right(scale(resize(image, (rh, rw), pil=True), self.ctx.io), self.ctx.params.pad)
         masks, classes = self.net(x)
-        hp, wp = x.shape[-2:]
-        probs = class_probs(classes, masks.dtype)  # as `mask_semantic`
-        step = max(1, _ROW_CHUNK // (masks.shape[1] * w))
-        eager = (
+        return masks, class_probs(classes, masks.dtype), (x.shape[2], x.shape[3]), (rh, rw)  # probs as `mask_semantic`
+
+    @staticmethod
+    def _eager(masks: torch.Tensor) -> bool:
+        return (
             masks.is_cuda
             and not torch.is_grad_enabled()
             and not (torch.compiler.is_compiling() or torch.jit.is_tracing() or in_onnx_export())
         )
+
+    def _classify(self, head: _Head, size: tuple[int, int], out: torch.Tensor | None = None) -> torch.Tensor | None:
+        """The scores `[1, 150, H, W]` (`out` None) or labels (into int64 `out` `[H, W]`) in one `mask_up` kernel.
+
+        None where it does not apply (lib off, not eager, beyond its limits).
+        """
+        masks, probs, mid, crop = head
+        if not (self.use_mask_up and self._eager(masks)):
+            return None
+        from fastforks.kernels import mask_up  # noqa: PLC0415 - gated lib
+
+        masks = masks.contiguous()
+        if probs.dtype != torch.float16 or not mask_up.classify_supported(masks, probs.shape[2], mid, crop, size):
+            return None
+        if out is None:
+            out = masks.new_empty((1, probs.shape[2], *size))
+        mask_up.classify(masks, probs, mid, crop, size, out)
+        return out
+
+    def _rows(self, image: torch.Tensor, head: _Head) -> Iterator[tuple[int, torch.Tensor]]:
+        """Semantic scores of one image at its size, row chunk by row chunk: `(row, [1, 150, rows, W])`, net dtype.
+
+        `head` is `_head(image)`. The image-size mask logits are the one image-size tensor (no float32 or full sigmoid
+        copy); `__call__` and `labels` run the same chunks, so the labels are exactly the argmax of the logits.
+        """
+        h, w = image.shape[-2:]
+        masks, probs, (hp, wp), (rh, rw) = head
+        del head
+        step = max(1, _ROW_CHUNK // (masks.shape[1] * w))
+        eager = self._eager(masks)
         if eager and self.use_mask_up:
             from fastforks.kernels import mask_up  # noqa: PLC0415 - gated lib
 
@@ -119,8 +148,13 @@ class Portable(Runner):
             yield r0, scores
 
     def _one(self, image: torch.Tensor) -> torch.Tensor:
-        out = None
-        for r0, s in self._rows(image):
+        head = self._head(image)
+        out = self._classify(head, (image.shape[2], image.shape[3]))
+        if out is not None:
+            return out
+        rows = self._rows(image, head)
+        del head  # `_rows` frees the masks early
+        for r0, s in rows:
             if out is None:
                 out = s.new_empty((*s.shape[:2], *image.shape[-2:]))
             out[:, :, r0 : r0 + s.shape[2]] = s
@@ -135,7 +169,12 @@ class Portable(Runner):
         """Labels `[B, H, W]` of a batch: the argmax of the scores, row chunk by row chunk (no image-size scores)."""
         out = torch.empty((image.shape[0], *image.shape[-2:]), device=image.device, dtype=torch.int64)
         for i, im in enumerate(image.split(1)):
-            for r0, s in self._rows(im):
+            head = self._head(im)
+            if self._classify(head, (im.shape[2], im.shape[3]), out[i]) is not None:
+                continue
+            rows = self._rows(im, head)
+            del head
+            for r0, s in rows:
                 out[i, r0 : r0 + s.shape[2]] = s[0].argmax(0)
         return out
 

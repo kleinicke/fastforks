@@ -1061,6 +1061,41 @@ def test_mask_up(dev, seed):
         assert torch.equal(out, full[:, :, row0 : row0 + out.shape[2]]), (q, hm, wm, mid, crop, size, row0)
 
 
+@pytest.mark.parametrize("seed", SEEDS)
+def test_mask_cls(dev, seed):
+    """mask_up.classify (gated off): the semantic scores of the activated masks (fp32 sums, rounded once) and their
+    argmax (exactly that of the fused scores, NaN largest), any query / class count, odd sizes, a NaN mask."""
+    from fastforks._core.errors import KernelUnavailableError  # noqa: PLC0415
+    from fastforks.kernels import mask_up  # noqa: PLC0415 - unpublished library
+    from fastforks.shared.seginfer import resize  # noqa: PLC0415
+
+    try:
+        mask_up.load(dev)
+    except KernelUnavailableError:
+        pytest.skip("mask_up binary not built")
+    rng, g = _rng(seed, "mask_cls"), _gen(seed)
+    for i in range(4):
+        q, c = rng.randint(1, 70), rng.choice((1, 19, rng.randint(2, 160), 160))
+        hm, wm = rng.randint(3, 40), rng.randint(2, 20) * 2  # even mask width (4-byte words)
+        mid = (hm * rng.choice((1, 2, 4)), wm * rng.choice((1, 3, 4)))
+        crop = (rng.randint(mid[0] // 2, mid[0]), rng.randint(mid[1] // 2, mid[1]))
+        size = (rng.randint(-(-crop[0] // 2), 3 * crop[0]), rng.randint(-(-crop[1] // 2), 3 * crop[1]))
+        masks = _randn(g, 1, q, hm, wm, mag=6.0).to(dev).half()
+        if i == 3:
+            masks[0, rng.randrange(q), rng.randrange(hm), rng.randrange(wm)] = float("nan")
+        probs = torch.rand((1, q, c), generator=g).to(dev).half()
+        assert mask_up.classify_supported(masks, c, mid, crop, size)
+        act = torch.sigmoid(resize(F.interpolate(masks, mid, mode="bilinear")[..., : crop[0], : crop[1]], size))
+        ref = torch.einsum("bqc,bqhw->bchw", probs.float(), act.float())
+        scores = torch.empty((1, c, *size), device=dev, dtype=torch.half)
+        labels = torch.full(size, -1, device=dev, dtype=torch.int64)
+        mask_up.classify(masks, probs, mid, crop, size, scores)
+        mask_up.classify(masks, probs, mid, crop, size, labels)
+        torch.testing.assert_close(scores.float(), ref, rtol=1e-3, atol=1e-4, equal_nan=True)
+        assert torch.equal(labels, scores[0].argmax(0)), (q, c, hm, wm, mid, crop, size)
+    assert not mask_up.classify_supported(masks[..., :-1].contiguous(), 19, mid, crop, size)  # odd mask width
+
+
 # --- stereo_ops, seg_up, cnn_kernels (igev) -------------------------------------------------------------------------
 
 
