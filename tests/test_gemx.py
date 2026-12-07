@@ -69,7 +69,9 @@ def test_folded_head_equals_the_plain_head():
             layer.folded = True
         got = head(context, cliff)
     for name, value in want._asdict().items():
-        torch.testing.assert_close(getattr(got, name), value, atol=1e-5, rtol=1e-5, msg=name)
+        # float32 up to summation order: the 6D -> matrix step amplifies it to 3.3e-5 on Apple Silicon CPUs
+        # (in float64 both paths agree to 1e-13)
+        torch.testing.assert_close(getattr(got, name), value, atol=1e-4, rtol=1e-5, msg=name)
 
 
 def test_mlx_head_equals_the_torch_head():
