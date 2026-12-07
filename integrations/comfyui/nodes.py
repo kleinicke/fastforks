@@ -168,8 +168,11 @@ _MODE_ARG = re.compile(r"\bmode=")
 
 
 def backend_words(text: str) -> str:
-    """A fastforks message in the node's words: the library's `mode=` argument is the node's `backend` input."""
-    return _MODE_ARG.sub("backend=", text)
+    """A fastforks message in the node's words, naming the node's `backend` input.
+
+    The library's `mode=` argument is that input, and so is its `device='mlx'`: the nodes have no device input.
+    """
+    return _MODE_ARG.sub("backend=", text).replace("device='mlx'", "backend='mlx'")
 
 
 NC_ENV = registry.NONCOMMERCIAL_ENV  # the library's own switch for library users; the packs never set it

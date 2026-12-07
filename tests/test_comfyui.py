@@ -458,6 +458,7 @@ def test_errors_name_the_backend_input(pack: Any) -> None:
     )
     assert info.value.library == "cutlass_conv"
     assert nodes.backend_words("padding_mode='zeros', mode='portable'") == "padding_mode='zeros', backend='portable'"
+    assert nodes.backend_words("or device='mlx' (its Apple MLX port)") == "or backend='mlx' (its Apple MLX port)"
     msg = "mode='x'"
     with pytest.raises(ValueError, match=msg), nodes.node_errors():  # not a fastforks error: unchanged
         raise ValueError(msg)
