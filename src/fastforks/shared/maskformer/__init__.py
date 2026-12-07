@@ -357,6 +357,19 @@ def _head_masks(
     return m, m
 
 
+def _linear_relu(self: _Hf, x: torch.Tensor) -> torch.Tensor:
+    """`relu(Linear(x))` as one cuBLASLt GEMM with the bias + ReLU epilogue (no separate ReLU pass).
+
+    It rounds `acc + bias` once and clamps, and rounding commutes with the ReLU: the same values as Linear then ReLU.
+    """
+    y = torch._addmm_activation(self.bias, x.reshape(-1, x.shape[-1]), self.weight.t())  # noqa: SLF001
+    return y.view(*x.shape[:-1], y.shape[-1])
+
+
+def _identity(x: torch.Tensor) -> torch.Tensor:
+    return x
+
+
 def _head_state(m: _Hf, last: int) -> None:
     m.ff_last, m.ff_calls, m.ff_feat, m.ff_down = last, 0, None, {}
 
@@ -456,11 +469,15 @@ def _cast(o: _Hf, src: torch.dtype, dst: torch.dtype) -> _Hf:
     return o
 
 
-def _float32_island(mod: torch.nn.Module, dtype: torch.dtype) -> None:
-    """Run `mod` in float32 inside a `dtype` model (inputs cast up, outputs cast back)."""
+def _float32_island(mod: torch.nn.Module, dtype: torch.dtype, keep: tuple[int, ...] = ()) -> None:
+    """Run `mod` in float32 inside a `dtype` model (inputs cast up except positional `keep`, outputs cast back)."""
     mod.float()
     mod.register_forward_pre_hook(
-        lambda _m, a, k: (_cast(a, dtype, torch.float32), _cast(k, dtype, torch.float32)), with_kwargs=True
+        lambda _m, a, k: (
+            tuple(v if i in keep else _cast(v, dtype, torch.float32) for i, v in enumerate(a)),
+            _cast(k, dtype, torch.float32),
+        ),
+        with_kwargs=True,
     )
     mod.register_forward_hook(lambda _m, _a, o: _cast(o, torch.float32, dtype))
 
@@ -536,12 +553,15 @@ def _patch_backbone_and_decoder(model: _Hf, *, kernels: bool) -> None:
         elif not kernels and type(m).__name__ in {"Mask2FormerSinePositionEmbedding", "OneFormerSinePositionEmbedding"}:
             _patch(m, _sine_position_embedding)
         elif kernels:
-            _patch_mask2former_decoder(m)
+            _patch_kernels_only(m)
 
 
-def _patch_mask2former_decoder(m: _Hf) -> None:
-    """Kernels mode: Mask2Former's decoder heads (`_mask2former_predictor`) and masked cross-attention."""
-    if type(m).__name__ == "Mask2FormerMaskPredictor":
+def _patch_kernels_only(m: _Hf) -> None:
+    """Kernels mode: pixel-decoder fc1 + ReLU (`_linear_relu`), Mask2Former's heads and masked cross-attention."""
+    if type(m).__name__.endswith("PixelDecoderEncoderLayer") and m.activation_fn is F.relu:
+        override(m.fc1, _linear_relu)
+        m.activation_fn = _identity  # in fc1's GEMM epilogue
+    elif type(m).__name__ == "Mask2FormerMaskPredictor":
         override(m, _mask2former_predictor)
     elif type(m).__name__ == "Mask2FormerMaskedAttentionDecoder":
         _head_state(m.mask_predictor, len(m.layers))
@@ -562,8 +582,11 @@ def _patch_oneformer(model: _Hf, dtype: torch.dtype, *, kernels: bool) -> None:
             override(m, _prediction_heads_keep, "forward_prediction_heads")
             _head_state(m, len(m.layers))
     if dtype != torch.float32:
-        _float32_island(qt, dtype)
-        if kernels and dtype == torch.float16:  # fp16 cross-attention: results/kgap_trt/ofm_net
+        half_kv = kernels and dtype == torch.float16  # fp16 cross-attention: results/kgap_trt/ofm_net
+        # its memory (src) and memory positions (pos_embed) only feed the fp16 key / value projections: kept fp16
+        # (the fp16 sum is the rounded float32 sum of the fp16 values, so the same keys; results/kgap_trt/ofm_qmem)
+        _float32_island(qt, dtype, keep=(0, 3) if half_kv else ())
+        if half_kv:
             for layer in qt.decoder.layers:
                 m = layer.multihead_attn
                 e = m.embed_dim

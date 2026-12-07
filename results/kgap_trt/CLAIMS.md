@@ -220,3 +220,5 @@ CLAIM opus-kgap2 maskformer Swin layers on vit_gemm epilogues + gated swin_attn 
 DONE opus-kgap2 maskformer Swin layers on vit_gemm epilogues + gated swin_attn: LOG 224, cuBLASLt rejected LOG 225 2026-12-07
 CLAIM opus-kgap2 maskformer decoder attention masks from resized features (oneformer/mask2former) 2026-12-07
 DONE opus-kgap2 maskformer decoder attention masks from resized features: LOG 226 2026-12-07
+CLAIM opus-kgap2 oneformer query-transformer fp16 memory + pixel-decoder fc1 relu epilogue 2026-12-07
+DONE opus-kgap2 oneformer query-transformer fp16 memory + pixel-decoder fc1 relu epilogue: LOG 227 2026-12-07
