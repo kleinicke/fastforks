@@ -637,7 +637,11 @@ class DetrDecoder(nn.Module):
         ey = self.box_rpb_embed_y(log(dy)).permute(0, 3, 1, 2)  # [B, heads, Q, h]
         ex = self.box_rpb_embed_x(log(dx)).permute(0, 3, 1, 2)
         m = torch.zeros(b, ey.shape[1], 1 + q, h * w, device=ref.device, dtype=dt)  # dense: SDPA's fused kernels
-        torch.add(ey[..., None], ex[..., None, :], out=m[:, :, 1:].unflatten(-1, (h, w)))
+        dst = m[:, :, 1:].unflatten(-1, (h, w))
+        if m.device.type == "mps" and dt != ey.dtype:  # Metal has no float32 -> float16 add into `out`
+            dst.copy_(ey[..., None] + ex[..., None, :])
+        else:
+            torch.add(ey[..., None], ex[..., None, :], out=dst)
         return m
 
     def forward(
