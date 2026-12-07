@@ -30,7 +30,8 @@ def backbone_periods(sd: Mapping[str, torch.Tensor], prefix: str = "backbone.enc
 def backbone_state(sd: Mapping[str, torch.Tensor], prefix: str = "backbone.encoder.") -> dict[str, torch.Tensor]:
     """The gated backbone under `prefix`, under the names of `net.DINOv3ViT`.
 
-    Not among them: `rope_embed.periods`, that network's table rounded to bfloat16 (`backbone_periods`).
+    Not among them: `rope_embed.periods`, that network's table rounded to bfloat16 (`backbone_periods`). Any other
+    tensor under `prefix` that is not read keeps its own name, so that a strict load reports it as unexpected.
     """
     width = sd[prefix + "cls_token"].shape[-1]
     out = {
@@ -57,4 +58,12 @@ def backbone_state(sd: Mapping[str, torch.Tensor], prefix: str = "backbone.encod
         out[ours + "layer_scale1.lambda1"] = sd[theirs + "ls1.gamma"]
         out[ours + "layer_scale2.lambda1"] = sd[theirs + "ls2.gamma"]
         i += 1
+    read = ["cls_token", "storage_tokens", "mask_token", "rope_embed.periods", "patch_embed.proj.weight"]
+    read += ["patch_embed.proj.bias", "norm.weight", "norm.bias"]
+    for block in range(i):
+        names = ["attn.qkv.weight", "attn.qkv.bias", "attn.qkv.bias_mask", "ls1.gamma", "ls2.gamma"]
+        names += [f"{source}.{part}" for source in _RENAMED for part in ("weight", "bias")]
+        read += [f"blocks.{block}.{name}" for name in names]
+    known = {prefix + name for name in read}
+    out.update({k: v for k, v in sd.items() if k.startswith(prefix) and k not in known})
     return out
