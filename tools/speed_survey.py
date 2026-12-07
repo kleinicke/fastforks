@@ -540,9 +540,17 @@ def _check_machine(dev: _devices.Device) -> dict[str, Any]:
 def _measure(
     dev: _devices.Device, job: dict[str, Any], env: dict[str, str], commit: str, timeout: float
 ) -> list[dict[str, Any]]:
-    """The worker rows of one job (in a fresh process); a crash or timeout: one error row."""
+    """The worker rows of one job (in a fresh process); a crash or timeout: one error row.
+
+    `FF_SURVEY_PRIME=1` runs the job once unrecorded right before: on Apple the first call then reads the shaders from
+    the Metal cache (a normal launch) instead of compiling them, which other jobs' runs can evict within seconds.
+    """
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp) / "rows.jsonl"
+        if os.environ.get("FF_SURVEY_PRIME"):
+            prime = _worker_cmd(dev, job, Path(tmp) / "prime.jsonl", commit)
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                subprocess.run(prime, env=env, timeout=timeout, check=False, capture_output=True)
         try:
             r = subprocess.run(
                 _worker_cmd(dev, job, out, commit),
