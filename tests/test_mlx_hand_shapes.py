@@ -91,7 +91,8 @@ SHAPES = [
     Shape("nnfoundation-cnn", (61, 75), batch=False),  # an encoder of one volume: no batch axis
     Shape("nnfoundation-vit", (61, 75), batch=False),
     Shape("hed", (251, 333)),
-    Shape("teed", (251, 333)),
+    # raw soft edges: safe_step quantises them, so one pixel on a threshold would differ by a whole level
+    Shape("teed", (251, 333), load=(("safe_steps", 0),)),
     Shape("pidinet", (251, 333)),
     Shape("mlsd", (251, 333), batch=False),  # the mirrored bench image has no detections: an empty reference
     Shape("lineart-anime", (251, 333)),
