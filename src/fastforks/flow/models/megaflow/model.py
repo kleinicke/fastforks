@@ -267,7 +267,9 @@ class _Fast(Runner):
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor | None]:
         """Upstream `RAFTUpdateBlock.forward` on a pair -> (hidden state, flow update, upsampling mask if `last`)."""
         u: Any = self.net.refine
-        mf = u.encoder(flow.half(), corr)
+        # Channels-last flow: the encoder's output cat and the block inputs stay channels-last like the other operands
+        # (an NCHW flow made every `cat` NCHW, and each block's depthwise conv copied its 384-channel input back).
+        mf = u.encoder(flow.to(torch.float16, memory_format=torch.channels_last), corr)
         inp = torch.cat([inp, mf], 1)
         del mf
         for blk, ta in zip(u.refine, u.temporal_attn_refine, strict=True):

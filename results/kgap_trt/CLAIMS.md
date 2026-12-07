@@ -238,3 +238,5 @@ DONE opus-kgap2 rf-detr layout copies: shipped, LOG 234 2026-12-07
 CLAIM opus-kgap2 cross-family census of cuDNN layout transposes (nchwToNhwc / nhwcToNchw) + copies in kernels mode 2026-12-07
 CLAIM opus-kgap2 tapir/bootstapir channels-last cost-volume convs 2026-12-07
 DONE opus-kgap2 tapir/bootstapir channels-last cost-volume convs: shipped, LOG 235 2026-12-07
+CLAIM opus-kgap2 megaflow refine: channels-last flow into the update block (block-input copies) 2026-12-07
+DONE opus-kgap2 megaflow refine channels-last flow: shipped, LOG 236 2026-12-07

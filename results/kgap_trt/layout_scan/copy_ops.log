@@ -1,0 +1,204 @@
+## 0337d9e11 2026-12-07 13:26:37 NVIDIA GeForce RTX 5060 Ti copy_ops.py
+## tapir 480x854 total 86.583 ms, copy_ 13.161 ms
+  2.990 ms  48x clone<repeat_interleave<<built-in method repeat_interleave of Tensor object at 0x785ebc5bc820> [[256, 24, 512, 4], [256, 24, 512, 4], []] | 
+  2.182 ms 100x _to_copy<to<layer_norm [[256, 24, 512], [256, 24, 512], []] | 
+  1.582 ms   4x _to_copy<to<grid_sampler [[6144, 1, 64, 64], [6144, 1, 64, 64], []] | 
+  1.126 ms  16x _to_copy<to<einsum [[1, 24, 32, 32, 256], [1, 24, 32, 32, 256], []] | 
+  0.846 ms  16x constant_pad_nd<pad<<built-in function pad> [[384, 16, 32, 32], [384, 16, 32, 32], []] | 
+  0.776 ms  96x _to_copy<to<<built-in method half of Tensor object at 0x785ebc5bd590> [[256, 24, 512], [256, 24, 512], []] | 
+  0.750 ms   3x constant_pad_nd<pad<<built-in function pad> [[16, 64, 128, 128], [16, 64, 128, 128], []] | 
+  0.676 ms   4x _to_copy<to<matmul [[24, 128, 4096], [24, 128, 4096], []] | 
+  0.344 ms   4x _to_copy<to<grid_sampler [[6144, 1, 32, 32], [6144, 1, 32, 32], []] | 
+  0.316 ms   4x _to_copy<to<matmul [[24, 256, 1024], [24, 256, 1024], []] | 
+  0.251 ms   3x constant_pad_nd<pad<<built-in function pad> [[8, 64, 128, 128], [8, 64, 128, 128], []] | 
+  0.186 ms   2x constant_pad_nd<pad<<built-in function pad> [[16, 128, 64, 64], [16, 128, 64, 64], []] | 
+  0.129 ms   1x _to_copy<to<pow [[16, 64, 64, 128], [16, 64, 64, 128], []] | 
+  0.105 ms   8x clone<reshape<<built-in method reshape of Tensor object at 0x785ebc5bc460> [[1, 24, 256, 49, 2], [1, 24, 256, 49, 2], []] | 
+  0.102 ms   3x constant_pad_nd<pad<<built-in function pad> [[16, 256, 32, 32], [16, 256, 32, 32], []] | 
+  0.093 ms   4x _to_copy<to<matmul [[24, 256, 256], [24, 256, 256], []] | 
+  0.066 ms   1x _to_copy<to<pow [[8, 64, 64, 128], [8, 64, 64, 128], []] | 
+  0.063 ms   1x _to_copy<to<pow [[16, 32, 32, 256], [16, 32, 32, 256], []] | 
+  0.056 ms  16x clone<reshape<<built-in method reshape of Tensor object at 0x785ebc5bc460> [[24, 1, 16, 32, 32], [24, 1, 16, 32, 32], []] | 
+  0.054 ms   4x _to_copy<to<matmul [[24, 256, 128], [24, 256, 128], []] | 
+  0.053 ms  16x clone<contiguous<_softmax [[1, 16, 24, 1024], [1, 16, 24, 1024], []] | 
+## megaflow 1080x1920 total 710.239 ms, copy_ 57.538 ms
+ 43.530 ms  32x clone<contiguous<_convolution [[1, 384, 270, 480], [1, 384, 270, 480], []] | 
+  9.055 ms   1x clone<pixel_unshuffle<<built-in method pixel_unshuffle of type object at 0x75a5e90a84e0> [[2, 64, 4, 4, 135, 240], [2, 64, 4, 4, 135, 240], []] | 
+  1.171 ms   1x clone<contiguous<_softmax [[1, 1, 9, 4, 4, 270, 480], [1, 1, 9, 4, 4, 270, 480], []] | 
+  1.045 ms   1x clone<pixel_unshuffle<<built-in method pixel_unshuffle of type object at 0x75a5e90a84e0> [[2, 128, 2, 2, 135, 240], [2, 128, 2, 2, 135, 240], []] | 
+  0.734 ms   1x clone<contiguous<<built-in method contiguous of Tensor object at 0x75a30bf62df0> [[2, 1280, 76, 136], [2, 1280, 76, 136], []] | 
+  0.493 ms   1x clone<contiguous<<built-in method contiguous of Tensor object at 0x75a30bf62df0> [[2, 1024, 76, 136], [2, 1024, 76, 136], []] | 
+  0.478 ms   4x clone<contiguous<native_layer_norm [[2, 2584, 2048], [2, 2584, 2048], []] | 
+  0.293 ms   1x _to_copy<to<<built-in method float of Tensor object at 0x75a30b4cf6b0> [[1, 144, 270, 480], [1, 144, 270, 480], []] | 
+  0.161 ms   1x _to_copy<to<<built-in method half of Tensor object at 0x75a30b4cf6b0> [[2, 3, 1080, 1920], [2, 3, 1080, 1920], []] | 
+  0.151 ms   1x clone<contiguous<<built-in method contiguous of Tensor object at 0x75a30bf62df0> [[2, 3, 1080, 1920], [2, 3, 1080, 1920], []] | 
+  0.067 ms   1x clone<reshape<<built-in method reshape of Tensor object at 0x75a30b4cda40> [[1, 2, 270, 4, 480, 4], [1, 2, 270, 4, 480, 4], []] | 
+  0.056 ms   8x clone<contiguous<_convolution [[1, 2, 270, 480], [1, 2, 270, 480], []] | 
+  0.051 ms   4x _to_copy<to<<built-in method float of Tensor object at 0x75a30b4cf6b0> [[2584, 512], [2584, 512], []] | 
+  0.036 ms   8x _to_copy<to<<built-in method half of Tensor object at 0x75a30b4cf6b0> [[1, 2, 270, 480], [1, 2, 270, 480], []] | 
+  0.031 ms   8x _to_copy<to<<built-in method float of Tensor object at 0x75a30b4cf6b0> [[1, 2, 270, 480], [1, 2, 270, 480], []] | 
+  0.031 ms   1x _to_copy<to<<built-in method half of Tensor object at 0x75a30b4cf6b0> [[2, 3, 532, 952], [2, 3, 532, 952], []] | 
+  0.024 ms   2x _to_copy<to<<built-in method to of Tensor object at 0x75a30bf62df0> [[1, 1024, 38, 68], [1, 1024, 38, 68], []] | 
+  0.021 ms   2x _to_copy<to<<built-in method float of Tensor object at 0x75a30b4cf6b0> [[1, 10336, 128], [1, 10336, 128], []] | 
+  0.021 ms   8x clone<contiguous<<built-in method contiguous of Tensor object at 0x75a30bf62df0> [[1, 270, 480, 2], [1, 270, 480, 2], []] | 
+  0.014 ms   9x native_batch_norm<_batch_norm_impl_index<batch_norm [[128], [128], []] | 
+  0.013 ms   2x _to_copy<to<<built-in method float of Tensor object at 0x75a30b4cf6b0> [[2584, 256], [2584, 256], []] | 
+## rife-4.25-lite 1080x1920 total 14.393 ms, copy_ 3.780 ms
+  0.717 ms   1x clone<contiguous<<built-in method contiguous of Tensor object at 0x7f0d7b06d6d0> [[1, 28, 1152, 1920], [1, 28, 1152, 1920], []] | 
+  0.683 ms   1x clone<pixel_shuffle<<built-in method pixel_shuffle of type object at 0x7f0db9ca84e0> [[1, 13, 576, 2, 960, 2], [1, 13, 576, 2, 960, 2], []] | 
+  0.357 ms   2x <built-in method copy_ of Tensor object at 0x7f0ac4e660d0><fastforks/interpolation/models/rife/model.py(103): _sources<fastforks/interpolation/models/rife/model.py(130): _interpolate [[1, 4, 1152, 1920], [1, 4, 1152, 1920], []] | 
+  0.265 ms   1x <built-in method copy_ of Tensor object at 0x7f0ac4e660d0><fastforks/interpolation/models/rife/model.py(130): _interpolate<fastforks/interpolation/models/rife/model.py(233): _forward [[1, 2, 4, 1152, 1920], [1, 2, 4, 1152, 1920], []] | 
+  0.263 ms   2x constant_pad_nd<pad<<built-in function pad> [[1, 3, 1080, 1920], [1, 3, 1080, 1920], []] | 
+  0.203 ms   1x <built-in method copy_ of Tensor object at 0x7f0ac4e660d0><fastforks/interpolation/models/rife/model.py(103): _sources<fastforks/interpolation/models/rife/model.py(130): _interpolate [[2, 1, 3, 1152, 1920], [2, 1, 3, 1152, 1920], []] | 
+  0.194 ms   1x <built-in method copy_ of Tensor object at 0x7f0ac4e660d0><fastforks/interpolation/models/rife/model.py(130): _interpolate<fastforks/interpolation/models/rife/model.py(233): _forward [[1, 2, 3, 1152, 1920], [1, 2, 3, 1152, 1920], []] | 
+  0.174 ms   2x clone<contiguous<_convolution [[1, 3, 1152, 1920], [1, 3, 1152, 1920], []] | 
+  0.162 ms   1x <built-in method copy_ of Tensor object at 0x7f0ac4e660d0><fastforks/interpolation/models/rife/model.py(130): _interpolate<fastforks/interpolation/models/rife/model.py(233): _forward [[1, 9, 1152, 1920], [1, 9, 1152, 1920], []] | 
+  0.126 ms   1x _to_copy<to<<built-in method float of Tensor object at 0x7f0ac517e6c0> [[1, 4, 1152, 1920], [1, 4, 1152, 1920], []] | 
+  0.112 ms   1x <built-in method copy_ of Tensor object at 0x7f0ac4e660d0><fastforks/interpolation/models/rife/model.py(130): _interpolate<fastforks/interpolation/models/rife/model.py(233): _forward [[1, 4, 1152, 1920], [1, 4, 1152, 1920], []] | 
+  0.101 ms   2x clone<reshape<<built-in method reshape of Tensor object at 0x7f0ac5989d60> [[1, 4, 288, 2, 480, 2], [1, 4, 288, 2, 480, 2], []] | 
+  0.076 ms   1x _to_copy<to<<built-in method float of Tensor object at 0x7f0ac517e6c0> [[1, 3, 1080, 1920], [1, 3, 1080, 1920], []] | 
+  0.064 ms   1x _to_copy<to<<built-in method to of Tensor object at 0x7f0d7b06d6d0> [[1, 3, 1152, 1920], [1, 3, 1152, 1920], []] | 
+  0.042 ms   1x clone<contiguous<<built-in method contiguous of Tensor object at 0x7f0d7b06d6d0> [[1, 28, 288, 480], [1, 28, 288, 480], []] | 
+  0.039 ms   2x clone<reshape<<built-in method reshape of Tensor object at 0x7f0ac5989d60> [[1, 4, 144, 2, 240, 2], [1, 4, 144, 2, 240, 2], []] | 
+  0.034 ms   1x _to_copy<to<<built-in method float of Tensor object at 0x7f0ac517e6c0> [[1, 1, 1152, 1920], [1, 1, 1152, 1920], []] | 
+  0.022 ms   1x clone<pixel_shuffle<<built-in method pixel_shuffle of type object at 0x7f0db9ca84e0> [[1, 13, 144, 2, 240, 2], [1, 13, 144, 2, 240, 2], []] | 
+  0.014 ms   2x clone<reshape<<built-in method reshape of Tensor object at 0x7f0ac5989d60> [[1, 4, 72, 2, 120, 2], [1, 4, 72, 2, 120, 2], []] | 
+  0.013 ms   1x clone<reshape<<built-in method reshape of Tensor object at 0x7f0ac5989d60> [[2, 7, 36, 2, 60, 2], [2, 7, 36, 2, 60, 2], []] | 
+  0.010 ms   1x clone<contiguous<<built-in method contiguous of Tensor object at 0x7f0d7b06d6d0> [[1, 28, 144, 240], [1, 28, 144, 240], []] | 
+## depthsplat-small-re10k 336x518 total 64.218 ms, copy_ 13.050 ms
+  1.000 ms   5x clone<contiguous<instance_norm [[8, 96, 80, 128], [8, 96, 80, 128], []] | 
+  0.943 ms   1x clone<contiguous<_convolution [[8, 132, 162, 258], [8, 132, 162, 258], []] | 
+  0.884 ms   2x clone<contiguous<<built-in method contiguous of Tensor object at 0x7a2997a75b80> [[8, 768, 40, 64], [8, 768, 40, 64], []] | 
+  0.808 ms   2x clone<contiguous<<built-in method contiguous of Tensor object at 0x7a2997a75b80> [[8, 208, 80, 128], [8, 208, 80, 128], []] | 
+  0.778 ms  13x clone<contiguous<<built-in method contiguous of Tensor object at 0x7a2997a75b80> [[8, 128, 40, 64], [8, 128, 40, 64], []] | 
+  0.669 ms   5x clone<contiguous<instance_norm [[8, 64, 80, 128], [8, 64, 80, 128], []] | 
+  0.565 ms   5x clone<contiguous<<built-in method contiguous of Tensor object at 0x7a2997a75b80> [[8, 96, 80, 128], [8, 96, 80, 128], []] | 
+  0.455 ms   2x _to_copy<to<<built-in method half of Tensor object at 0x7a26b4ad7f70> [[8, 768, 40, 64], [8, 768, 40, 64], []] | 
+  0.403 ms   6x clone<contiguous<<built-in method contiguous of Tensor object at 0x7a2997a75b80> [[8, 64, 80, 128], [8, 64, 80, 128], []] | 
+  0.401 ms   8x clone<contiguous<<built-in method contiguous of Tensor object at 0x7a2997a75b80> [[8, 384, 20, 32], [8, 384, 20, 32], []] | 
+  0.397 ms   6x clone<contiguous<native_group_norm [[8, 128, 40, 64], [8, 128, 40, 64], []] | 
+  0.344 ms  18x _to_copy<to<layer_norm [[8, 2560, 128], [8, 2560, 128], []] | 
+  0.344 ms  36x _to_copy<to<linear [[8, 2560, 128], [8, 2560, 128], []] | 
+  0.307 ms   1x clone<contiguous<<built-in method contiguous of Tensor object at 0x7a2997a75b80> [[8, 69, 160, 256], [8, 69, 160, 256], []] | 
+  0.303 ms   5x clone<contiguous<instance_norm [[8, 128, 40, 64], [8, 128, 40, 64], []] | 
+  0.301 ms   2x clone<contiguous<native_group_norm [[8, 256, 40, 64], [8, 256, 40, 64], []] | 
+  0.296 ms   1x _to_copy<to<<built-in method half of Tensor object at 0x7a26b4ad7f70> [[8, 64, 160, 256], [8, 64, 160, 256], []] | 
+  0.235 ms   2x clone<contiguous<<built-in method contiguous of Tensor object at 0x7a2997a75b80> [[8, 256, 40, 64], [8, 256, 40, 64], []] | 
+  0.198 ms   1x clone<contiguous<<built-in method contiguous of Tensor object at 0x7a2997a75b80> [[8, 353, 40, 64], [8, 353, 40, 64], []] | 
+  0.197 ms   1x clone<contiguous<<built-in method contiguous of Tensor object at 0x7a2997a75b80> [[8, 352, 40, 64], [8, 352, 40, 64], []] | 
+  0.182 ms   6x _to_copy<to<linear [[8, 2560, 256], [8, 2560, 256], []] | 
+## mvsplat-re10k 336x518 total 96.323 ms, copy_ 14.448 ms
+  1.274 ms   4x _to_copy<to<<built-in method half of Tensor object at 0x7a677221b610> [[8, 64, 160, 256], [8, 64, 160, 256], []] | 
+  1.141 ms   1x clone<contiguous<<built-in method contiguous of Tensor object at 0x7a6a9986cbe0> [[8, 163, 160, 256], [8, 163, 160, 256], []] | 
+  1.005 ms   7x _to_copy<to<<built-in method half of Tensor object at 0x7a677221b610> [[8, 32, 160, 256], [8, 32, 160, 256], []] | 
+  0.968 ms   8x _to_copy<to<<built-in method to of Tensor object at 0x7a6a9986cbe0> [[8, 32, 160, 256], [8, 32, 160, 256], []] | 
+  0.757 ms   1x _to_copy<to<<built-in method half of Tensor object at 0x7a677221b610> [[8, 163, 160, 256], [8, 163, 160, 256], []] | 
+  0.670 ms   5x clone<contiguous<instance_norm [[8, 64, 80, 128], [8, 64, 80, 128], []] | 
+  0.632 ms   1x _to_copy<to<<built-in method half of Tensor object at 0x7a677221b610> [[8, 128, 160, 256], [8, 128, 160, 256], []] | 
+  0.604 ms   7x _to_copy<to<matmul [[8, 3, 327680], [8, 3, 327680], []] | 
+  0.558 ms  10x clone<contiguous<<built-in method contiguous of Tensor object at 0x7a6a9986cbe0> [[8, 128, 40, 64], [8, 128, 40, 64], []] | 
+  0.530 ms   8x clone<contiguous<native_group_norm [[8, 128, 40, 64], [8, 128, 40, 64], []] | 
+  0.414 ms   6x clone<contiguous<native_group_norm [[8, 32, 80, 128], [8, 32, 80, 128], []] | 
+  0.399 ms   1x _to_copy<to<<built-in method float of Tensor object at 0x7a6772084140> [[8, 40960, 3, 25], [8, 40960, 3, 25], []] | 
+  0.396 ms   6x clone<contiguous<<built-in method contiguous of Tensor object at 0x7a6a9986cbe0> [[8, 64, 80, 128], [8, 64, 80, 128], []] | 
+  0.355 ms   3x clone<contiguous<<built-in method contiguous of Tensor object at 0x7a6a9986cbe0> [[8, 256, 40, 64], [8, 256, 40, 64], []] | 
+  0.342 ms  18x _to_copy<to<layer_norm [[8, 2560, 128], [8, 2560, 128], []] | 
+  0.322 ms   7x _to_copy<to<<built-in method half of Tensor object at 0x7a677221b610> [[8, 256, 40, 64], [8, 256, 40, 64], []] | 
+  0.306 ms   5x clone<contiguous<instance_norm [[8, 128, 40, 64], [8, 128, 40, 64], []] | 
+  0.297 ms  31x _to_copy<to<linear [[8, 2560, 128], [8, 2560, 128], []] | 
+  0.239 ms   5x clone<contiguous<instance_norm [[8, 96, 40, 64], [8, 96, 40, 64], []] | 
+  0.219 ms   4x _to_copy<to<<built-in method half of Tensor object at 0x7a677221b610> [[8, 64, 80, 128], [8, 64, 80, 128], []] | 
+  0.177 ms   6x _to_copy<to<linear [[8, 2560, 256], [8, 2560, 256], []] | 
+## moge-2-vits-normal 994x1482 total 27.457 ms, copy_ 3.713 ms
+  1.932 ms   3x <built-in method copy_ of Tensor object at 0x7c8d12027430><fastforks/depth/models/moge/model.py(378): _pad<fastforks/depth/models/moge/model.py(473): _run_levels [[1, 784, 1168, 64], [1, 784, 1168, 64], []] | 
+  0.888 ms   2x _to_copy<to<<built-in method float of Tensor object at 0x7c8d12027480> [[915712, 32], [915712, 32], []] | 
+  0.480 ms   3x <built-in method copy_ of Tensor object at 0x7c8d12027430><fastforks/depth/models/moge/model.py(378): _pad<fastforks/depth/models/moge/model.py(473): _run_levels [[1, 392, 584, 64], [1, 392, 584, 64], []] | 
+  0.117 ms   3x <built-in method copy_ of Tensor object at 0x7c8d12027430><fastforks/depth/models/moge/model.py(378): _pad<fastforks/depth/models/moge/model.py(473): _run_levels [[1, 196, 292, 128], [1, 196, 292, 128], []] | 
+  0.059 ms   3x <built-in method copy_ of Tensor object at 0x7c8d12027430><fastforks/depth/models/moge/model.py(378): _pad<fastforks/depth/models/moge/model.py(473): _run_levels [[1, 98, 146, 256], [1, 98, 146, 256], []] | 
+  0.049 ms   1x clone<contiguous<upsample_nearest2d [[1, 3, 994, 1482], [1, 3, 994, 1482], []] | 
+  0.020 ms   1x _to_copy<to<<built-in method float of Tensor object at 0x7c8d12027480> [[1, 1, 994, 1482], [1, 1, 994, 1482], []] | 
+  0.016 ms   6x fastforks/depth/models/moge/model.py(378): _pad<fastforks/depth/models/moge/model.py(473): _run_levels<fastforks/depth/models/moge/model.py(545): head [[1, 2, 586, 64], [1, 2, 586, 64], []] | 
+  0.015 ms   6x fastforks/depth/models/moge/model.py(378): _pad<fastforks/depth/models/moge/model.py(473): _run_levels<fastforks/depth/models/moge/model.py(545): head [[1, 394, 2, 64], [1, 394, 2, 64], []] | 
+  0.012 ms   6x fastforks/depth/models/moge/model.py(378): _pad<fastforks/depth/models/moge/model.py(473): _run_levels<fastforks/depth/models/moge/model.py(545): head [[1, 2, 294, 128], [1, 2, 294, 128], []] | 
+  0.011 ms   6x fastforks/depth/models/moge/model.py(378): _pad<fastforks/depth/models/moge/model.py(473): _run_levels<fastforks/depth/models/moge/model.py(545): head [[1, 2, 148, 256], [1, 2, 148, 256], []] | 
+  0.011 ms  12x fastforks/depth/models/moge/model.py(582): features_cls<fastforks/depth/models/moge/model.py(698): __call__<torch/utils/_contextlib.py(120): decorate_context [[1, 384], [1, 384], []] | 
+  0.011 ms   6x fastforks/depth/models/moge/model.py(378): _pad<fastforks/depth/models/moge/model.py(473): _run_levels<fastforks/depth/models/moge/model.py(545): head [[1, 198, 2, 128], [1, 198, 2, 128], []] | 
+  0.011 ms  12x _to_copy<to<<built-in method half of Tensor object at 0x7c8d120277a0> [[1, 384], [1, 384], []] | 
+  0.010 ms   6x fastforks/depth/models/moge/model.py(378): _pad<fastforks/depth/models/moge/model.py(473): _run_levels<fastforks/depth/models/moge/model.py(545): head [[1, 100, 2, 256], [1, 100, 2, 256], []] | 
+  0.008 ms   3x fastforks/depth/models/moge/model.py(378): _pad<fastforks/depth/models/moge/model.py(473): _run_levels<fastforks/depth/models/moge/model.py(539): levels [[1, 2, 586, 64], [1, 2, 586, 64], []] | 
+  0.007 ms   3x fastforks/depth/models/moge/model.py(378): _pad<fastforks/depth/models/moge/model.py(473): _run_levels<fastforks/depth/models/moge/model.py(539): levels [[1, 394, 2, 64], [1, 394, 2, 64], []] | 
+  0.007 ms   1x _to_copy<to<<built-in method cpu of Tensor object at 0x7c8d120274d0> [[24576], [24576], []] | 
+  0.006 ms   2x fastforks/depth/models/moge/model.py(378): _pad<fastforks/depth/models/moge/model.py(473): _run_levels<fastforks/depth/models/moge/model.py(545): head [[1, 2, 1170, 64], [1, 2, 1170, 64], []] | 
+  0.006 ms   2x fastforks/depth/models/moge/model.py(378): _pad<fastforks/depth/models/moge/model.py(473): _run_levels<fastforks/depth/models/moge/model.py(545): head [[1, 786, 2, 64], [1, 786, 2, 64], []] | 
+  0.006 ms   3x fastforks/depth/models/moge/model.py(378): _pad<fastforks/depth/models/moge/model.py(473): _run_levels<fastforks/depth/models/moge/model.py(539): levels [[1, 2, 294, 128], [1, 2, 294, 128], []] | 
+## ema-vfi-small 1080x1920 total 47.379 ms, copy_ 6.025 ms
+  1.830 ms   1x <built-in method copy_ of Tensor object at 0x735e38dbb2f0><fastforks/kernels/ema_warp/__init__.py(133): stack<fastforks/interpolation/models/ema_vfi/model.py(317): _refine_warped [[1, 24, 1088, 1920], [1, 24, 1088, 1920], []] | 
+  0.536 ms   6x _to_copy<to<<built-in method to of Tensor object at 0x7360a2e693b0> [[1, 3, 1088, 1920], [1, 3, 1088, 1920], []] | 
+  0.374 ms   1x clone<contiguous<<built-in method contiguous of Tensor object at 0x7360a2e693b0> [[1, 56, 544, 960], [1, 56, 544, 960], []] | 
+  0.372 ms   1x <built-in method copy_ of Tensor object at 0x735e38dbb2f0><fastforks/kernels/ema_warp/__init__.py(133): stack<fastforks/interpolation/models/ema_vfi/model.py(317): _refine_warped [[1, 64, 544, 960], [1, 64, 544, 960], []] | 
+  0.329 ms   1x clone<pixel_shuffle<<built-in method pixel_shuffle of type object at 0x7360e1aa84e0> [[1, 128, 136, 2, 240, 2], [1, 128, 136, 2, 240, 2], []] | 
+  0.260 ms   2x clone<contiguous<<built-in method contiguous of Tensor object at 0x7360a2e693b0> [[1, 3, 1088, 1920], [1, 3, 1088, 1920], []] | 
+  0.207 ms   2x clone<reshape<matmul [[1400, 4, 49, 32], [1400, 4, 49, 32], []] | 
+  0.205 ms   2x clone<reshape<matmul [[1400, 4, 32, 49], [1400, 4, 32, 49], []] | 
+  0.198 ms   2x clone<reshape<<built-in method reshape of Tensor object at 0x735e39e5ada0> [[1400, 49, 4, 32], [1400, 49, 4, 32], []] | 
+  0.198 ms   1x clone<pixel_shuffle<<built-in method pixel_shuffle of type object at 0x7360e1aa84e0> [[1, 32, 272, 2, 480, 2], [1, 32, 272, 2, 480, 2], []] | 
+  0.191 ms   1x <built-in method copy_ of Tensor object at 0x735e38dbb2f0><fastforks/kernels/ema_warp/__init__.py(133): stack<fastforks/interpolation/models/ema_vfi/model.py(317): _refine_warped [[1, 128, 272, 480], [1, 128, 272, 480], []] | 
+  0.128 ms   2x clone<reshape<<built-in method reshape of Tensor object at 0x735e39e5ada0> [[1400, 49, 4, 16], [1400, 49, 4, 16], []] | 
+  0.124 ms   1x _to_copy<to<<built-in method to of Tensor object at 0x7360a2e693b0> [[1, 4, 1088, 1920], [1, 4, 1088, 1920], []] | 
+  0.120 ms   1x clone<contiguous<<built-in method contiguous of Tensor object at 0x7360a2e693b0> [[1, 72, 272, 480], [1, 72, 272, 480], []] | 
+  0.118 ms   2x clone<reshape<matmul [[360, 8, 49, 32], [360, 8, 49, 32], []] | 
+  0.112 ms   1x clone<pixel_shuffle<<built-in method pixel_shuffle of type object at 0x7360e1aa84e0> [[1, 256, 68, 2, 120, 2], [1, 256, 68, 2, 120, 2], []] | 
+  0.107 ms   2x clone<reshape<matmul [[360, 8, 32, 49], [360, 8, 32, 49], []] | 
+  0.083 ms   4x _to_copy<to<<built-in method to of Tensor object at 0x7360a2e693b0> [[1, 3, 544, 960], [1, 3, 544, 960], []] | 
+  0.081 ms   1x clone<pixel_shuffle<<built-in method pixel_shuffle of type object at 0x7360e1aa84e0> [[1, 64, 136, 2, 240, 2], [1, 64, 136, 2, 240, 2], []] | 
+  0.077 ms   2x clone<reshape<<built-in method reshape of Tensor object at 0x735e39e5ada0> [[360, 49, 8, 32], [360, 49, 8, 32], []] | 
+  0.057 ms   2x clone<reshape<<built-in method reshape of Tensor object at 0x735e39e5ada0> [[360, 49, 8, 16], [360, 49, 8, 16], []] | 
+## yunet-s 1080x1920 total 1.008 ms, copy_ 0.129 ms
+  0.120 ms   1x constant_pad_nd<pad<<built-in function pad> [[1, 3, 1080, 1920], [1, 3, 1080, 1920], []] | 
+  0.005 ms   1x _to_copy<to<<built-in method float of Tensor object at 0x714a75a75d10> [[1, 16, 136, 240], [1, 16, 136, 240], []] | 
+  0.002 ms   1x _to_copy<to<<built-in method float of Tensor object at 0x714a75a75d10> [[1, 16, 68, 120], [1, 16, 68, 120], []] | 
+  0.002 ms   1x _to_copy<to<<built-in method float of Tensor object at 0x714a75a75d10> [[1, 16, 34, 60], [1, 16, 34, 60], []] | 
+  0.001 ms   1x <built-in method copy_ of Tensor object at 0x714a75a75c20><fastforks/_core/image.py(547): _check_ranges<fastforks/_core/image.py(422): to_rgb_batch [[1, 2], [1, 2], []] | 
+## vitmatte-b 1080x1920 total 83.013 ms, copy_ 7.295 ms
+  1.811 ms  16x constant_pad_nd<pad<<built-in function pad> [[45, 12, 196, 92], [45, 12, 196, 92], []] | 
+  1.168 ms  16x clone<reshape<einsum [[14, 45, 12, 14, 64, 1], [14, 45, 12, 14, 64, 1], []] | 
+  0.735 ms   8x constant_pad_nd<pad<<built-in function pad> [[45, 12, 196, 64], [45, 12, 196, 64], []] | 
+  0.539 ms   8x clone<reshape<<built-in method reshape of Tensor object at 0x77c3e3fea7b0> [[45, 196, 12, 64], [45, 196, 12, 64], []] | 
+  0.458 ms   4x clone<reshape<<built-in method reshape of Tensor object at 0x77c3e3fea7b0> [[1, 12, 68, 120, 120], [1, 12, 68, 120, 120], []] | 
+  0.388 ms   8x clone<reshape<<built-in method reshape of Tensor object at 0x77c3e3fea7b0> [[1, 5, 9, 14, 14, 768], [1, 5, 9, 14, 14, 768], []] | 
+  0.379 ms   8x clone<reshape<<built-in method reshape of Tensor object at 0x77c3e3fea7b0> [[1, 5, 14, 9, 14, 768], [1, 5, 14, 9, 14, 768], []] | 
+  0.370 ms   8x constant_pad_nd<pad<<built-in function pad> [[1, 68, 120, 768], [1, 68, 120, 768], []] | 
+  0.308 ms   4x clone<reshape<einsum [[68, 12, 120, 64, 1, 1], [68, 12, 120, 64, 1, 1], []] | 
+  0.271 ms   4x clone<reshape<einsum [[120, 12, 68, 64, 1, 1], [120, 12, 68, 64, 1, 1], []] | 
+  0.176 ms   1x constant_pad_nd<pad<<built-in function pad> [[1, 4, 1080, 1920], [1, 4, 1080, 1920], []] | 
+  0.165 ms   4x clone<reshape<<built-in method reshape of Tensor object at 0x77c3e3fea7b0> [[1, 12, 68, 120, 68], [1, 12, 68, 120, 68], []] | 
+  0.155 ms  16x clone<reshape<<built-in method reshape of Tensor object at 0x77c3e3fea7b0> [[45, 12, 14, 14, 14], [45, 12, 14, 14, 14], []] | 
+  0.113 ms   1x clone<contiguous<<built-in method contiguous of Tensor object at 0x77c6834655e0> [[1, 4, 1088, 1920], [1, 4, 1088, 1920], []] | 
+  0.100 ms   1x _to_copy<to<<built-in method half of Tensor object at 0x77c3e3fe9040> [[1, 4, 1088, 1920], [1, 4, 1088, 1920], []] | 
+  0.088 ms   1x clone<reshape<<built-in method reshape of Tensor object at 0x77c3e3fea7b0> [[1, 68, 120, 4, 16, 16], [1, 68, 120, 4, 16, 16], []] | 
+  0.038 ms   1x clone<contiguous<<built-in method contiguous of Tensor object at 0x77c6834655e0> [[1, 3, 1080, 1920], [1, 3, 1080, 1920], []] | 
+  0.024 ms   6x _to_copy<to<<built-in method float of Tensor object at 0x77c3e3fe82d0> [[1, 1, 144, 1920], [1, 1, 144, 1920], []] | 
+  0.008 ms   2x _to_copy<to<<built-in method float of Tensor object at 0x77c3e3fe82d0> [[1, 1, 140, 1920], [1, 1, 140, 1920], []] | 
+  0.001 ms   2x <built-in method copy_ of Tensor object at 0x77c3e3fe80f0><fastforks/_core/image.py(547): _check_ranges<fastforks/_core/image.py(422): to_rgb_batch [[1, 2], [1, 2], []] | 
+## las2-h 994x1482 total 49.411 ms, copy_ 4.416 ms
+  1.709 ms   8x <built-in method copy_ of Tensor object at 0x78f0166b86e0><fastforks/stereo/models/las2/model.py(85): geo_features<fastforks/stereo/models/las2/model.py(106): forward_fast_h [[1, 256, 376, 72], [1, 256, 376, 72], []] | 
+  0.989 ms   4x clone<contiguous<<built-in method contiguous of Tensor object at 0x78f304670af0> [[1, 128, 256, 376], [1, 128, 256, 376], []] | 
+  0.575 ms   1x _to_copy<to<<built-in method float of Tensor object at 0x78f0166b89b0> [[1, 8, 48, 256, 376], [1, 8, 48, 256, 376], []] | 
+  0.531 ms   8x <built-in method copy_ of Tensor object at 0x78f0166b86e0><fastforks/stereo/models/las2/model.py(85): geo_features<fastforks/stereo/models/las2/model.py(106): forward_fast_h [[1, 256, 376, 9], [1, 256, 376, 9], []] | 
+  0.151 ms  16x clone<contiguous<<built-in method contiguous of Tensor object at 0x78f304670af0> [[1, 5, 256, 376], [1, 5, 256, 376], []] | 
+  0.113 ms   2x _to_copy<to<<built-in method float of Tensor object at 0x78f0166b89b0> [[1, 40, 256, 376], [1, 40, 256, 376], []] | 
+  0.072 ms   8x clone<contiguous<<built-in method contiguous of Tensor object at 0x78f304670af0> [[1, 16, 256, 376], [1, 16, 256, 376], []] | 
+  0.049 ms   2x clone<contiguous<<built-in method contiguous of Tensor object at 0x78f304670af0> [[1, 40, 258, 378], [1, 40, 258, 378], []] | 
+  0.045 ms   5x clone<contiguous<<built-in method contiguous of Tensor object at 0x78f304670af0> [[1, 12, 256, 376], [1, 12, 256, 376], []] | 
+  0.042 ms  16x clone<contiguous<<built-in method contiguous of Tensor object at 0x78f304670af0> [[1, 48, 64, 94], [1, 48, 64, 94], []] | 
+  0.040 ms   9x clone<contiguous<<built-in method contiguous of Tensor object at 0x78f304670af0> [[1, 24, 128, 188], [1, 24, 128, 188], []] | 
+  0.040 ms  16x clone<contiguous<<built-in method contiguous of Tensor object at 0x78f304670af0> [[1, 40, 64, 94], [1, 40, 64, 94], []] | 
+  0.015 ms   4x clone<contiguous<<built-in method contiguous of Tensor object at 0x78f304670af0> [[1, 20, 128, 188], [1, 20, 128, 188], []] | 
+  0.012 ms   2x clone<contiguous<<built-in method contiguous of Tensor object at 0x78f304670af0> [[1, 10, 256, 376], [1, 10, 256, 376], []] | 
+  0.010 ms   4x _to_copy<to<<built-in method float of Tensor object at 0x78f0166b89b0> [[1, 1, 256, 376], [1, 1, 256, 376], []] | 
+  0.009 ms   4x _to_copy<to<<built-in method half of Tensor object at 0x78f030eabd40> [[1, 1, 256, 376], [1, 1, 256, 376], []] | 
+  0.007 ms   4x _to_copy<to<<built-in method to of Tensor object at 0x78f304670af0> [[1, 1, 9, 1], [1, 1, 9, 1], []] | 
+  0.006 ms   4x clone<contiguous<<built-in method contiguous of Tensor object at 0x78f304670af0> [[1, 80, 32, 47], [1, 80, 32, 47], []] | 
+  0.002 ms   1x clone<contiguous<<built-in method contiguous of Tensor object at 0x78f304670af0> [[1, 2, 256, 376], [1, 2, 256, 376], []] | 
+  0.001 ms   1x repeat<<built-in method repeat of Tensor object at 0x78f0300c8460><fastforks/stereo/models/las2/model.py(106): forward_fast_h [[1, 256, 1, 1, 1, 1, 376, 1], [1, 256, 1, 1, 1, 1, 376, 1], []] | 
+  0.001 ms   1x <built-in method copy_ of Tensor object at 0x78f0166b86e0><fastforks/_core/image.py(547): _check_ranges<fastforks/_core/image.py(446): to_rgb_pair [[2, 2], [2, 2], []] | 
