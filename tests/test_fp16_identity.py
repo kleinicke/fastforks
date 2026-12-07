@@ -1,0 +1,93 @@
+"""A card's float16 weights copy changes nothing: the float16 network built from it equals the one built from float32.
+
+For every `fp16` copy a card serves, on CUDA and in each mode of the card: load the model once with the float32 file
+only (cast on load, as always), once with only the float16 copy available (offline, no float32 file on the search
+path: `Context.weights` serves the copy), and compare every tensor the runner holds bit for bit
+(`tools/fp16_identity.py`,
+which also finds what a float32-only tensor, a folded norm or a repacked kernel weight would change), then the golden
+call's outputs bit for bit. A model for which this fails must not carry `fp16` (reconvert with `--keep`).
+"""
+
+from __future__ import annotations
+
+import gc
+import shutil
+
+import pytest
+import torch
+
+import test_golden as tg
+from fastforks._core import registry
+from fastforks._core.files import locate
+from fastforks._core.registry import WEIGHTS_PATH_ENV
+from fp16_identity import compare, final_tensors  # tools/, on the test path
+
+WIRED = sorted(
+    (v.ref, card.family, task)
+    for task in registry.TASKS
+    for card, v in registry.cards(task).values()
+    if any(s.fp16 for s in v.weights)
+)
+
+
+def test_the_loader_serves_the_float16_copy_only_to_float16_cuda_networks():
+    """`Context.weights` asks for the copy when the dtype is float16 on CUDA, and never otherwise."""
+    import inspect  # noqa: PLC0415
+
+    from fastforks._core.runner import Context  # noqa: PLC0415
+
+    src = inspect.getsource(Context.weights)
+    assert 'half=self.dtype == "float16" and self.device.type == "cuda"' in src
+
+
+def test_some_card_is_wired():
+    assert WIRED, "no card carries an fp16 copy: this file's GPU tests would pass without testing anything"
+
+
+def _loaded(ref: str, mode: str, want: dict) -> tuple[dict[str, torch.Tensor], dict[str, torch.Tensor]]:
+    """The runner's tensors and the golden call's output maps of `ref` (CPU copies)."""
+    m = tg.API[tg.TASK[ref]].load(ref, mode=mode, device="cuda", **tg.options(ref, want))
+    try:
+        calls, _ = tg.calls_of(m, ref, want, built=tg.gpu_built(ref, mode))
+        return final_tensors(m), {k: v.detach().cpu() for k, v in calls[-1].items() if torch.is_tensor(v)}
+    finally:
+        del m
+        gc.collect()
+        torch.cuda.empty_cache()
+
+
+@pytest.mark.slow
+@pytest.mark.model
+@pytest.mark.gpu
+@pytest.mark.parametrize("mode", ["portable", "kernels"])
+@pytest.mark.parametrize(("ref", "family", "task"), WIRED)
+def test_float16_copy_is_bit_identical(ref, family, task, mode, tmp_path, monkeypatch):  # noqa: PLR0913, PLR0917
+    if not torch.cuda.is_available():
+        pytest.skip("no CUDA")
+    card = tg.API[tg.TASK[ref]].model_card(ref)
+    if mode not in card.modes:
+        pytest.skip(f"{ref} has no {mode}")
+    want = tg.golden(ref)
+    a_tensors, a_out = _loaded(ref, mode, want)  # float32 file(s) (the search path / cache as configured)
+    variant = next(v for _, v in registry.cards(task).values() if v.ref == ref)
+    only16 = tmp_path / "only16"
+    only16.mkdir()
+    for spec in variant.weights:
+        assert spec.fp16 is not None, f"{ref}: {spec.name} has no fp16 copy (all of a variant's files are wired)"
+        shutil.copyfile(locate(spec.fp16, group=family, env_var=WEIGHTS_PATH_ENV), only16 / spec.fp16.name)
+    monkeypatch.setenv(WEIGHTS_PATH_ENV, str(only16))
+    monkeypatch.setenv("FASTFORKS_CACHE", str(tmp_path / "empty-cache"))
+    monkeypatch.setenv("FASTFORKS_OFFLINE", "1")  # the float32 file is nowhere: only the copy can serve
+    served = [p.name for p in registry.weights(card, variant, half=True, allow_download=False)]
+    assert served == [s.fp16.name for s in variant.weights], f"{ref}: the float16 copy is not what serves ({served})"
+    b_tensors, b_out = _loaded(ref, mode, want)
+    result = compare(a_tensors, b_tensors)
+    assert result["identical"], f"{ref} {mode}: {result['differences']} tensors differ, e.g. {result['first'][:3]}"
+    assert a_out.keys() == b_out.keys()
+    for k, x in a_out.items():
+        y = b_out[k]
+        assert x.dtype == y.dtype
+        assert x.shape == y.shape
+        assert torch.equal(x.reshape(-1).view(torch.uint8), y.reshape(-1).view(torch.uint8)), (
+            f"{ref} {mode}: output {k}"
+        )

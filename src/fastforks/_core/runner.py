@@ -96,7 +96,8 @@ class Context:
         """Local paths of the variant's weight files: verified (downloaded if needed), or the user's."""
         if self.user_weights is not None:
             return list(self.user_weights)
-        return registry.weights(self.card, self.variant)
+        # a float16 CUDA network may get the float16 copy of a file (bit-identical after the load's cast)
+        return registry.weights(self.card, self.variant, half=self.dtype == "float16" and self.device.type == "cuda")
 
     def state_arrays(
         self,

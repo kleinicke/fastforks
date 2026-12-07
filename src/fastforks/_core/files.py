@@ -111,6 +111,10 @@ class FileSpec:
         archive_size: Size of the archive in bytes (members only); the fetch stops beyond it.
         mirror: URL of the same bytes (the member itself for an archive member) in our mirror repos (`MIRROR_URL`, or
             the weights' own repo `WEIGHTS_REPO_URL`), tried when `url` fails; `None` if not mirrored.
+        fp16: Our float16 conversion of this file (`fastforks/<ref>-fp16`; every float32 matrix rounded to float16,
+            norm / position / vector tensors and the tensors a runner keeps in float32 unchanged), or `None`.
+            `locate(..., half=True)` may serve it in place of this file (see there); it holds exactly the tensors
+            the float16 network gets by casting this file on load, so the results do not change.
     """
 
     name: str
@@ -121,6 +125,7 @@ class FileSpec:
     archive_sha256: str | None = None
     archive_size: int | None = None
     mirror: str | None = None
+    fp16: FileSpec | None = None
 
 
 _TRUE = frozenset(("1", "true", "yes", "on"))
@@ -785,6 +790,52 @@ def _uncached_siblings(spec: FileSpec, siblings: Sequence[FileSpec]) -> list[tup
 
 
 def locate(  # noqa: PLR0913 - the arguments of the fetch choke point
+    spec: FileSpec,
+    *,
+    group: str,
+    env_var: str,
+    allow_download: bool = True,
+    siblings: Sequence[FileSpec] = (),
+    hint: str = "fastforks download MODEL",
+    burst: int | None = None,
+    model: str | None = None,
+    count: str | None = None,
+    half: bool = False,
+) -> Path:
+    """`_locate` of `spec`, or of its float16 copy `spec.fp16` when the network runs in float16 (`half`).
+
+    Which copy serves (results never change: the float16 network casts the float32 file to exactly the float16 copy):
+
+    1. `half` and the float16 copy is local (search path, cache, another tool's cache): that one;
+    2. else a float32 copy is local: that one (cast on the fly, as always);
+    3. else `half` and downloads are allowed: download the float16 copy (about half the bytes), and if that fails
+       (host, hash), the float32 file;
+    4. else the float32 file (downloaded if needed; `half=False` never fetches the float16 copy).
+
+    The other arguments are those of `_locate`.
+    """
+    fp16 = spec.fp16 if half else None
+    if fp16 is None:
+        return _locate(
+            spec, group=group, env_var=env_var, allow_download=allow_download, siblings=siblings, hint=hint,
+            burst=burst, model=model, count=count,
+        )  # fmt: skip
+    local = {"group": group, "env_var": env_var, "allow_download": False, "model": model}
+    for one in (fp16, spec):  # the float16 copy first: both local means the smaller one
+        with contextlib.suppress(WeightsDownloadError, WeightsHashError):
+            return _locate(one, **local)
+    if allow_download and not offline():
+        try:
+            return _locate(fp16, group=group, env_var=env_var, burst=burst, model=model, count=count)
+        except (WeightsDownloadError, WeightsHashError) as e:
+            log.warning("%s; using the float32 file", e)
+    return _locate(
+        spec, group=group, env_var=env_var, allow_download=allow_download, siblings=siblings, hint=hint,
+        burst=burst, model=model, count=count,
+    )  # fmt: skip
+
+
+def _locate(  # noqa: PLR0913 - the arguments of the fetch choke point
     spec: FileSpec,
     *,
     group: str,

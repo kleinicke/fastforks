@@ -799,3 +799,28 @@ def test_task_load_is_generated_by_task_api(task):
     assert isinstance(body[0], ast.Return)
     assert any(isinstance(c.func, ast.Attribute) and c.func.attr == "load_model" for c in calls)
     assert len(calls) <= 2, f"{task}: load() calls {len(calls)} functions (core.load_model and a model-class lookup)"
+
+
+def test_fp16_repos_match_the_cards():
+    """Every `fp16` copy a card serves is a file of a `tools/fp16_repos.toml` repo, pinned by that commit; and back."""
+    repos = tomllib.loads((ROOT / "tools" / "fp16_repos.toml").read_text(encoding="utf-8"))
+    used: set[str] = set()
+    for task in registry.TASKS:
+        for card, v in registry.cards(task).values():
+            for spec in v.weights:
+                if spec.fp16 is None:
+                    continue
+                m = re.fullmatch(
+                    r"https://huggingface\.co/fastforks/([^/]+-fp16)/resolve/([0-9a-f]{40})/([^/]+)", spec.fp16.url
+                )
+                assert m, v.ref
+                repo, rev, name = m.groups()
+                meta = repos[repo]
+                used.add(repo)
+                assert (rev, name) == (meta["revision"], spec.fp16.name), v.ref
+                assert meta["file"] == {name: spec.fp16.sha256}, v.ref
+                assert meta["source"] == spec.sha256, f"{v.ref}: the copy is of another file"
+                assert spec.fp16.size < spec.size, v.ref
+                assert licence_class(card.variant_licence(v).weights_licence) == "permissive", v.ref
+                assert meta["licence"] in ("Apache-2.0", "MIT", "BSD-3-Clause", "BSD-2-Clause"), repo
+    assert used == set(repos), f"unused repos: {set(repos) - used}"

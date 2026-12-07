@@ -30,6 +30,11 @@ space delete the folder (`fastforks download MODEL` refetches). `XDG_CACHE_HOME`
 the same file are safe but not deduplicated. Path variables expand `~`; relative paths resolve against the current
 directory.
 
+For a few models (`birefnet-lite`, `ben2`, `megaloc`) float16 CUDA runs download a half-size float16 copy of the weights
+(`fastforks/<model>-fp16` on Hugging Face, pinned by revision) when the float32 file is not on disk. The copy gives bit-identical
+results: the model it builds is the same as from the float32 file. A float32 file already on disk is used and cast on load, and
+`fastforks download MODEL` fetches the float32 file.
+
 | variable | meaning |
 |---|---|
 | `FASTFORKS_CACHE` | cache directory (default: the platform user cache) |

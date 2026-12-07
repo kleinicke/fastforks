@@ -1,0 +1,28 @@
+# Float16 copies of weight files, hosted as `fastforks/<ref>-fp16` (only for weights with a clearly open licence,
+# Apache-2.0 / MIT / BSD, ungated). A card serves one through `fp16 = { name, size, sha256, url }` in its weights entry
+# (`FileSpec.fp16`; `locate(half=True)`), only where the float16 network gets exactly the same tensors by casting the
+# float32 file on load: `tools/fp16_identity.py` proves it per model and mode (results/fp16_identity/). The repos hold
+# LICENSE, NOTICE (Apache), README, config.json, the conversion script and the file; `revision` is the commit the
+# cards pin. `tests/test_policy.py::test_fp16_repos_*` checks this table against the cards.
+#
+# Keys: revision (commit of the repo), licence (SPDX of the weights), source (the float32 file's sha256), file
+# (name = sha256 of the float16 file), keep (key prefixes kept in float32 by `tools/convert_fp16.py --keep`, if any).
+
+[birefnet-lite-fp16]
+revision = "1c2ae6e76739de5f2bd31fa5df6605e885e339e9"
+licence = "MIT"
+source = "4417d89795250e698c3cb0ae8df15743810065f646f48a694fdfa7ca052d0815"
+file = { "birefnet_lite-fp16.safetensors" = "55b96c68d2886813224b07db98d296c637da3d3487e16e117059939aac4c8865" }
+
+[megaloc-fp16]
+revision = "8cff1cde43d26ba4a3f53136cb4721b386b73689"
+licence = "MIT"
+source = "d4f9f2bcb60018f91eb6a8e061ed054fd55654e10c2569cf13841ea986ffb4f8"
+file = { "megaloc-fp16.safetensors" = "15c762529bed56e3ff806514661ae3a7569d4b0610cb8e364eb789c5d1c43458" }
+
+[ben2-fp16]
+revision = "5956484cf578d421876991798aefc899825a8935"
+licence = "MIT"
+source = "ea8b7907176a09667c86343dc7d00de6a6d871076cb90bb5f753618fd6fb3ebb"
+keep = ["upsample1.", "upsample2."]
+file = { "ben2-fp16.safetensors" = "4b9625508302278bda89d343f8b21f9e8b554536d039da7cb04b7337d958ba6a" }

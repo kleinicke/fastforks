@@ -525,8 +525,11 @@ def card_repo(family: str) -> str:
     return "fastforks/" + re.sub(r"-+", "-", re.sub(r"[^a-z0-9-]", "-", family.lower())).strip("-.")
 
 
-def weights(card: ModelCard, variant: Variant, *, allow_download: bool = True) -> list[Path]:
+def weights(card: ModelCard, variant: Variant, *, allow_download: bool = True, half: bool = False) -> list[Path]:
     """Verified local paths of a variant's weight files (downloaded into the cache if needed).
+
+    `half`: the network runs in float16 on CUDA, so a file with a float16 copy (`FileSpec.fp16`) may be served by it
+    (`files.locate`: a local float32 file still wins; the copy is fetched only when nothing is local).
 
     Raises:
         LicenceError: A file is missing and the weights are non-commercial but not enabled (`nc_weights_blocked`).
@@ -545,6 +548,7 @@ def weights(card: ModelCard, variant: Variant, *, allow_download: bool = True) -
                 hint=f"fastforks download {variant.ref}",
                 model=variant.ref,
                 count=card_repo(card.family),
+                half=half,
             )
             for spec in variant.weights
         ]
