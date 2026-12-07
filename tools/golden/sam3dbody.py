@@ -1,4 +1,5 @@
 """SAM 3D Body golden from Meta's code, run on a Mac (MPS float32, MHR on the CPU).
+`SAM3D_GOLDEN_DEVICE=cpu` runs everything on the CPU.
 
 Reference: `facebookresearch/sam-3d-body` at `COMMIT` with its backbone from `facebookresearch/dinov3` at
 `DINOV3_COMMIT`, the gated checkpoint `facebook/sam-3d-body-dinov3`, and OpenCV 4.10 for upstream's crops (OpenCV 5
@@ -36,7 +37,7 @@ COMMIT = "b5c765a0d89d789985e186d396315e7590887b94"
 DINOV3_COMMIT = "6876159a11b4df116f30f667f8c9888617df0751"
 IMAGE_SHA256 = "b0793d2adda0fa6ae899c03989482bff9a42d3d5690fc7e3648f2795d730c23a"  # skimage data/camera.png
 BOX = np.array([[0.0, 62.0, 335.0, 510.0]], dtype=np.float32)
-DEVICE = "mps"
+DEVICE = os.environ.get("SAM3D_GOLDEN_DEVICE", "mps")  # "cpu" on a machine without MPS (float32 either way)
 OUTPUTS = {  # library output: upstream's key
     "keypoints": "pred_keypoints_2d",
     "keypoints_3d": "pred_keypoints_3d",
@@ -190,7 +191,7 @@ def main() -> None:
         family="sam3dbody",
         upstream=f"{UPSTREAM}@{COMMIT}",
         patch=None,
-        settings=f"MPS float32 (MHR TorchScript on the CPU), DINOv3 code facebookresearch/dinov3@{DINOV3_COMMIT[:12]}, "
+        settings=f"{DEVICE.upper()} float32 (MHR TorchScript on the CPU), DINOv3 code facebookresearch/dinov3@{DINOV3_COMMIT[:12]}, "
         f"OpenCV {cv2.__version__}, skimage camera.png, 1 box, torch {torch.__version__}; Mac shims in the tool",
         task="pose",
     )
