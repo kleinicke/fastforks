@@ -105,15 +105,17 @@ def _augmented(
     return qa, ka, va
 
 
-# Dispatch threshold: below it (the admitted 320x480 graph, bit-exact receipt) the SDPA route stays.
+# Dispatch thresholds: below them (the admitted 320x480 graph, bit-exact receipt) the SDPA route stays. Global blocks
+# count their tokens, windowed blocks all rows (1080p: 45 windows of 196 tokens, vitmatte-b 82.8 -> 75.7 ms).
 _RP_MIN_TOKENS = 1024  # fixed: dispatch threshold, not architecture
+_RP_WINDOW_ROWS = 2048  # fixed: dispatch threshold, not architecture
 
 
 def _attend_rp(qkv: torch.Tensor, heads: int, rel: Rel, hw: tuple[int, int]) -> torch.Tensor | None:
     """Global attention on `flash_hacc.attention_rp` (the relative-position terms added in the kernel, head dim 64)."""
     b, n, c3 = qkv.shape
     d, (h, w) = c3 // 3 // heads, hw
-    if not qkv.is_cuda or d != flash_hacc.HEAD_DIM or w % 2 or n < _RP_MIN_TOKENS or torch.is_grad_enabled():
+    if not qkv.is_cuda or d != flash_hacc.HEAD_DIM or w % 2 or torch.is_grad_enabled():
         return None
     rh, rw, _ = rel
     q, k, v = (t.transpose(1, 2) for t in qkv.view(b, n, 3, heads, d).unbind(2))
@@ -366,7 +368,8 @@ class Kernels(_Matting):
         bw, h, w, c = x.shape
         qkv = self.k.gemm(x.reshape(-1, c), *b.qkv).view(bw, h * w, 3 * c)
         direct_pack = not b.ws and bw * h * w >= _DIRECT_PACK_ROWS
-        return _attend(qkv, b.heads, rel, (h, w), direct_pack=direct_pack, rp=not b.ws).reshape(-1, c)
+        rp = bw * h * w >= _RP_WINDOW_ROWS if b.ws else h * w >= _RP_MIN_TOKENS
+        return _attend(qkv, b.heads, rel, (h, w), direct_pack=direct_pack, rp=rp).reshape(-1, c)
 
     def _layer(self, b: _FusedLayer, x: torch.Tensor, rel: Rel) -> torch.Tensor:
         k = self.k

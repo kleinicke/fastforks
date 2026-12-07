@@ -242,3 +242,5 @@ CLAIM opus-kgap2 megaflow refine: channels-last flow into the update block (bloc
 DONE opus-kgap2 megaflow refine channels-last flow: shipped, LOG 236 2026-12-07
 CLAIM opus-kgap2 megaflow head pixel_unshuffle copies (fuse prefix layout) 2026-12-07
 DONE opus-kgap2 megaflow head pixel_unshuffle: shipped, LOG 237 2026-12-07
+CLAIM opus-kgap2 vitmatte windowed attention route (direct_pack / attention_rp for windows) 2026-12-07
+DONE opus-kgap2 vitmatte windowed attention route: shipped (attention_rp for windowed blocks >= 2048 rows), LOG 238 2026-12-07
