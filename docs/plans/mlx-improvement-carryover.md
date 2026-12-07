@@ -1142,3 +1142,18 @@ ms with the `dpt_mlx` Metal kernel (compiled forward; 8 % / 5 % the kernels runn
   `mx.conv2d` at Cin 128, 9.6 against 2.8 at Cin 32 (the 208 MB intermediate); no gain.
 
 Not looked at: rtdetr, rtmpose (depthwise already in `graph_mlx`), the sam-vit-b decoder. Swap stayed at 2.6-2.8 GB.
+
+## Round seventeen
+
+Per-stage `mx.eval` timing of the decoders and heads not yet covered (M1 Pro, fp16, warm; scripts not kept).
+
+Win: RT-DETRv2 / D-FINE / DEIM `_select` ran the box head on all 8400 memory rows and then took the top 300; it now runs on the gathered rows (bit-identical, `np.array_equal`, batch 2). rtdetrv2-l 51.4 -> 49.9 ms (-2.8 %), rtdetrv2-s 24.1 -> 23.7 (-1.8 %), dfine-m 28.0 -> 26.9 (-3.7 %); peak unchanged. rtdetrv2 is borderline against the 3 % bar, D-FINE / DEIM clear it. The decoder layers are latency bound (about 1.2 ms each, msda 0.35).
+
+Not wins:
+
+- RF-DETR: `_two_stage` is already gather-first, decoder layers already async-pipelined.
+- fast-acvnet (384x1248, 107 ms): `concat_stem` conv3d (1,24,96,312,32 -> 16) 15.7-17.4 ms at 1.1 TFLOP/s (16 %). Depth taps folded into channels + conv2d 15.6, three conv2d summed 17.8, K-chunked fold 15.5, plain GEMM N=16 same time as N=32; `mlx_stereo._wino3d` 106.6 vs 107.0 ms total, peak 893 -> 1026 MB, max diff 58. All rejected.
+- raft-small (448x1024, 87 ms): 12 iterations x 4.8 ms (corr 1.0), fnet 10.2, cnet 6.5. The per-iteration `mx.eval` costs most. `async_eval` -5 % but peak 190 -> 271 MB (large 197 -> 355); eval every 2 iterations 87.0 -> 84.1 ms at 448x1024 but at 1088x1920 peak 452 -> 772 MB with no speedup. Reverted.
+- rtmw-x-384 (batch 4, eager 151.6 ms): head 42.6 ms, `final_layer2` (24x18x960 -> 133, 7x7, fp32 by design) 19.7 ms at 1.1 TFLOP/s; fp32 GEMM with huge K is 33 ms against 7.4 fp16. Padded Cout, grouped split-K (3x slower), chunked sums, per-tap GEMM (17.9) and im2col (82) no better. Needs a custom fp32 kernel or an fp16 head (card rules it out). rtmpose-m head 2.4 of 18 ms.
+
+Not looked at: ViTPose head, SAM / SAM 2 mask decoder and prompt encoder (`mlx_sam_heads`).

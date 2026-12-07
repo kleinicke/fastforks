@@ -225,11 +225,11 @@ def _select(
     enc_proj, enc_norm, score_head, bbox_head = heads
     anc, valid = (mx.array(a) for a in _anchors(shapes))
     out = _ln(_linear(valid * mem.astype(mx.float32), enc_proj), enc_norm)
-    coords = bbox_head(out) + anc
     scores = mx.max(_linear(out, score_head), axis=-1)
     idx = mx.argsort(-scores, axis=-1)[:, : min(queries, mem.shape[1])][..., None]
-    ref = mx.sigmoid(mx.take_along_axis(coords, idx, axis=1))
-    return mx.take_along_axis(out, idx, axis=1).astype(dtype), ref
+    picked = mx.take_along_axis(out, idx, axis=1)  # the box head runs on the chosen rows only (it is row-wise)
+    ref = mx.sigmoid(bbox_head(picked) + anc[0][idx[..., 0]])
+    return picked.astype(dtype), ref
 
 
 class _Net:
