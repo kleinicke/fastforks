@@ -185,6 +185,12 @@ class Kernels(Portable):
         """The portable network with the kernel forwards of the mixer blocks (fp16 filters captured in closures)."""
         super().__init__(ctx)
         self.net.correlate = _cost_correlate
+        # Channels-last cost-volume convs: hid1 writes NHWC, so cuDNN runs hid2 / hid3 without layout transposes
+        # (480 x 854, 24 frames: tapir 90.4 -> 87.4 ms, BootsTAPIR 121.0 -> 118.1 ms). hid1 then runs another cuDNN
+        # kernel (Cin 1): tracks move by 6e-4 px on average (kgap_trt/tapir_cl). The ResNet stays NCHW: channels-last,
+        # it runs slower (tapir +5 ms).
+        for k in ("hid1", "hid2", "hid3"):
+            self.net.torch_cost_volume_track_mods[k].to(memory_format=torch.channels_last)
         for m in self.net.modules():
             if isinstance(m, PIPsConvBlock):
                 m.forward = _block(m)  # ty: ignore[invalid-assignment]  # per-instance override
