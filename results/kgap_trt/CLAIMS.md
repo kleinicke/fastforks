@@ -208,3 +208,5 @@ CLAIM opus-kgap2 oneformer query-transformer cross-attention in fp16 2026-12-07
 DONE opus-kgap2 oneformer fp16 cross-attention: 1080p 80.1 -> 71.7 ms (-10.5 %), peak unchanged, labels identical, golden errors lower (LOG 218) 2026-12-07
 CLAIM opus-kgap2 oneformer decoder masked cross-attention through SDPA 2026-12-07
 DONE opus-kgap2 oneformer decoder masked attention SDPA: 1080p 71.8 -> 64.1 ms (-10.7 %), peak 592 -> 429 MiB, labels identical (LOG 219) 2026-12-07
+CLAIM opus-kgap2 mask2former decoder masked cross-attention through SDPA 2026-12-07
+DONE opus-kgap2 mask2former masked attention SDPA: 1080p 53.0 -> 52.25 ms, 480p -2.3 %, labels identical, golden errors lower (LOG 220) 2026-12-07

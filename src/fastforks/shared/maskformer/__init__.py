@@ -21,7 +21,7 @@ weights stay; only how some of them compute changes (the same math in another as
   softmax and sampling in float32. GEMMs accumulate in fp16. OneFormer's query-transformer cross-attention over the
   1/4-scale memory runs its key / value projections and SDPA in fp16 (softmax and sums in float32); its decoder layers'
   masked cross-attention runs through SDPA with one keep mask for all heads (no `[heads, queries, keys]` scores, no
-  attention weights).
+  attention weights); Mask2Former's masked cross-attention likewise (one block mask for all heads).
 """
 
 from __future__ import annotations
@@ -347,6 +347,40 @@ def _mha_sdpa(
     return F.linear(o.permute(2, 0, 1, 3).reshape(lq, b, e), self.out_proj.weight, self.out_proj.bias), None
 
 
+def _mha_block_mask(
+    self: _Hf, query: torch.Tensor, key: torch.Tensor, value: torch.Tensor, *args: _Hf, **kw: _Hf
+) -> tuple[torch.Tensor, None]:
+    """`nn.MultiheadAttention` (sequence first) with a block mask `[B, 1, Lq, Lk]` through SDPA.
+
+    The mask is True where blocked, one for all heads; no score matrix, no attention weights (`None`).
+    """
+    mask = kw.get("attn_mask")
+    if args or kw.get("key_padding_mask") is not None or mask is None or mask.dim() != 4 or self.batch_first:  # noqa: PLR2004
+        return base_type(self).forward(self, query, key, value, *args, **kw)
+    lq, b, e = query.shape
+    nh = self.num_heads
+    d = e // nh
+    w, bias = self.in_proj_weight, self.in_proj_bias
+    q = F.linear(query, w[:e], bias[:e]).view(lq, b, nh, d).permute(1, 2, 0, 3)
+    k = F.linear(key, w[e : 2 * e], bias[e : 2 * e]).view(key.shape[0], b, nh, d).permute(1, 2, 0, 3)
+    v = F.linear(value, w[2 * e :], bias[2 * e :]).view(value.shape[0], b, nh, d).permute(1, 2, 0, 3)
+    o = F.scaled_dot_product_attention(q, k, v, attn_mask=mask.logical_not())
+    return F.linear(o.permute(2, 0, 1, 3).reshape(lq, b, e), self.out_proj.weight, self.out_proj.bias), None
+
+
+def _mask2former_predictor(
+    self: _Hf, outputs: torch.Tensor, pixel_embeddings: torch.Tensor, attention_mask_target_size: tuple[int, int]
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Transformers' `Mask2FormerMaskPredictor.forward` with one block mask `[B, 1, Q, N]` for all heads.
+
+    The same mask values as the `[B * heads, Q, N]` mask, for `_mha_block_mask`.
+    """
+    mask_embeddings = self.mask_embedder(outputs.transpose(0, 1))
+    outputs_mask = torch.einsum("bqc, bchw -> bqhw", mask_embeddings, pixel_embeddings)
+    m = F.interpolate(outputs_mask, size=attention_mask_target_size, mode="bilinear", align_corners=False)
+    return outputs_mask, (m.sigmoid() < 0.5).flatten(2).unsqueeze(1)  # noqa: PLR2004
+
+
 def _mha_cross_half(
     self: _Hf, query: torch.Tensor, key: torch.Tensor, value: torch.Tensor, *args: _Hf, **kw: _Hf
 ) -> tuple[torch.Tensor, None]:
@@ -454,6 +488,10 @@ def _patch_backbone_and_decoder(model: _Hf, *, kernels: bool) -> None:
             _patch(m, _msda, ff_kernels=kernels, ff_msda_torch=torch_fn)  # the library's own pure-torch kernel
         elif not kernels and type(m).__name__ in {"Mask2FormerSinePositionEmbedding", "OneFormerSinePositionEmbedding"}:
             _patch(m, _sine_position_embedding)
+        elif kernels and type(m).__name__ == "Mask2FormerMaskPredictor":
+            override(m, _mask2former_predictor)
+        elif kernels and type(m).__name__ == "Mask2FormerMaskedAttentionDecoderLayer":
+            override(m.cross_attn, _mha_block_mask)
 
 
 def _patch_oneformer(model: _Hf, dtype: torch.dtype, *, kernels: bool) -> None:
