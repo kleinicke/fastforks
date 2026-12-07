@@ -274,7 +274,7 @@ def _file_inputs(
     sam-3d-body's camera.png (grey repeated to RGB, float [0, 1], the golden box; the permuted image is not
     contiguous, as in results/sam3d/bench.py); edgetam's truck.jpg (uint8 as taken, the bench point prompt);
     sapiens2-pose's COCO image (float [0, 1], its one GT box; the synthetic pose input has one box per 128 px of
-    width, three at 335x500, a different workload, as in results/2026-12-02_speed_rows_driver.py).
+    width, three at 335x500, a different workload).
     """
     import numpy as np  # noqa: PLC0415
     import torch  # noqa: PLC0415
