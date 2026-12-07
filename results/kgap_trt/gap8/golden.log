@@ -1,0 +1,254 @@
+## [rtmw] SEGON= 775ec7d26 + uncommitted 2026-12-07 08:42:15
+ERRORS rtmw-l-384@1 kernels seg= keypoints mean 0.93612 p99 1.2959 (bound 1.5 2.0)
+ERRORS rtmw-l-384@1 kernels seg= boxes mean 0 p99 0 (bound 1e-06 1e-06)
+ERRORS rtmw-l-384@1 kernels seg= keypoint_scores mean 0.0023855 p99 0.008523 (bound 0.019 0.09)
+ERRORS rtmw-l-384@1 kernels seg= scores mean 0.00069676 p99 0.00083073 (bound 0.009 0.017)
+ERRORS rtmw-l-384@1 kernels seg= keypoints mean 0.93612 p99 1.2959 (bound 1.5 2.0)
+ERRORS rtmw-l-384@1 kernels seg= boxes mean 0 p99 0 (bound 1e-06 1e-06)
+ERRORS rtmw-l-384@1 kernels seg= keypoint_scores mean 0.0023855 p99 0.008523 (bound 0.019 0.09)
+ERRORS rtmw-l-384@1 kernels seg= scores mean 0.00069676 p99 0.00083073 (bound 0.009 0.017)
+PARITY rtmw-l-384@1 kernels seg= mean 0.93612 p99 1.2959 (bound 1.5 2.0)
+PASSED
+ERRORS rtmw-l@1 kernels seg= keypoints mean 0.078944 p99 1.1987 (bound 0.12 1.8)
+ERRORS rtmw-l@1 kernels seg= boxes mean 0 p99 0 (bound 1e-06 1e-06)
+ERRORS rtmw-l@1 kernels seg= keypoint_scores mean 0.0027156 p99 0.0094046 (bound 0.019 0.09)
+ERRORS rtmw-l@1 kernels seg= scores mean 0.0018207 p99 0.0032838 (bound 0.009 0.017)
+ERRORS rtmw-l@1 kernels seg= keypoints mean 0.078944 p99 1.1987 (bound 0.12 1.8)
+ERRORS rtmw-l@1 kernels seg= boxes mean 0 p99 0 (bound 1e-06 1e-06)
+ERRORS rtmw-l@1 kernels seg= keypoint_scores mean 0.0027156 p99 0.0094046 (bound 0.019 0.09)
+ERRORS rtmw-l@1 kernels seg= scores mean 0.0018207 p99 0.0032838 (bound 0.009 0.017)
+PARITY rtmw-l@1 kernels seg= mean 0.078944 p99 1.1987 (bound 0.12 1.8)
+PASSED
+ERRORS rtmw-m@1 kernels seg= keypoints mean 0.10568 p99 1.1987 (bound 0.16 1.8)
+ERRORS rtmw-m@1 kernels seg= boxes mean 0 p99 0 (bound 1e-06 1e-06)
+ERRORS rtmw-m@1 kernels seg= keypoint_scores mean 0.0024393 p99 0.0089282 (bound 0.019 0.09)
+ERRORS rtmw-m@1 kernels seg= scores mean 0.0011741 p99 0.0016931 (bound 0.009 0.017)
+ERRORS rtmw-m@1 kernels seg= keypoints mean 0.10568 p99 1.1987 (bound 0.16 1.8)
+ERRORS rtmw-m@1 kernels seg= boxes mean 0 p99 0 (bound 1e-06 1e-06)
+ERRORS rtmw-m@1 kernels seg= keypoint_scores mean 0.0024393 p99 0.0089282 (bound 0.019 0.09)
+ERRORS rtmw-m@1 kernels seg= scores mean 0.0011741 p99 0.0016931 (bound 0.009 0.017)
+PARITY rtmw-m@1 kernels seg= mean 0.10568 p99 1.1987 (bound 0.16 1.8)
+PASSED
+ERRORS rtmw-x-384@1 kernels seg= keypoints mean 0.66537 p99 2.1498 (bound 1.1 4.4)
+ERRORS rtmw-x-384@1 kernels seg= boxes mean 0 p99 0 (bound 1e-06 1e-06)
+ERRORS rtmw-x-384@1 kernels seg= keypoint_scores mean 0.0023543 p99 0.0076782 (bound 0.019 0.09)
+ERRORS rtmw-x-384@1 kernels seg= scores mean 0.00033788 p99 0.00047037 (bound 0.009 0.017)
+ERRORS rtmw-x-384@1 kernels seg= keypoints mean 0.66537 p99 2.1498 (bound 1.1 4.4)
+ERRORS rtmw-x-384@1 kernels seg= boxes mean 0 p99 0 (bound 1e-06 1e-06)
+ERRORS rtmw-x-384@1 kernels seg= keypoint_scores mean 0.0023543 p99 0.0076782 (bound 0.019 0.09)
+ERRORS rtmw-x-384@1 kernels seg= scores mean 0.00033788 p99 0.00047037 (bound 0.009 0.017)
+PARITY rtmw-x-384@1 kernels seg= mean 0.66537 p99 2.1498 (bound 1.1 4.4)
+PASSED
+ERRORS rtmw-x@1 kernels seg= keypoints mean 0.12505 p99 1.1987 (bound 0.19 1.8)
+ERRORS rtmw-x@1 kernels seg= boxes mean 0 p99 0 (bound 1e-06 1e-06)
+ERRORS rtmw-x@1 kernels seg= keypoint_scores mean 0.0024347 p99 0.0079387 (bound 0.019 0.09)
+ERRORS rtmw-x@1 kernels seg= scores mean 0.0007939 p99 0.0015389 (bound 0.009 0.017)
+ERRORS rtmw-x@1 kernels seg= keypoints mean 0.12505 p99 1.1987 (bound 0.19 1.8)
+ERRORS rtmw-x@1 kernels seg= boxes mean 0 p99 0 (bound 1e-06 1e-06)
+ERRORS rtmw-x@1 kernels seg= keypoint_scores mean 0.0024347 p99 0.0079387 (bound 0.019 0.09)
+ERRORS rtmw-x@1 kernels seg= scores mean 0.0007939 p99 0.0015389 (bound 0.009 0.017)
+PARITY rtmw-x@1 kernels seg= mean 0.12505 p99 1.1987 (bound 0.19 1.8)
+PASSED
+====================== 5 passed, 3456 deselected in 9.46s ======================
+## [rtmw] SEGON=dw_conv 775ec7d26 + uncommitted 2026-12-07 08:42:26
+ERRORS rtmw-l-384@1 kernels seg=dw_conv keypoints mean 0.93612 p99 1.2959 (bound 1.5 2.0)
+ERRORS rtmw-l-384@1 kernels seg=dw_conv boxes mean 0 p99 0 (bound 1e-06 1e-06)
+ERRORS rtmw-l-384@1 kernels seg=dw_conv keypoint_scores mean 0.0023855 p99 0.008523 (bound 0.019 0.09)
+ERRORS rtmw-l-384@1 kernels seg=dw_conv scores mean 0.00069676 p99 0.00083073 (bound 0.009 0.017)
+ERRORS rtmw-l-384@1 kernels seg=dw_conv keypoints mean 0.93612 p99 1.2959 (bound 1.5 2.0)
+ERRORS rtmw-l-384@1 kernels seg=dw_conv boxes mean 0 p99 0 (bound 1e-06 1e-06)
+ERRORS rtmw-l-384@1 kernels seg=dw_conv keypoint_scores mean 0.0023855 p99 0.008523 (bound 0.019 0.09)
+ERRORS rtmw-l-384@1 kernels seg=dw_conv scores mean 0.00069676 p99 0.00083073 (bound 0.009 0.017)
+PARITY rtmw-l-384@1 kernels seg=dw_conv mean 0.93612 p99 1.2959 (bound 1.5 2.0)
+PASSED
+ERRORS rtmw-l@1 kernels seg=dw_conv keypoints mean 0.078944 p99 1.1987 (bound 0.12 1.8)
+ERRORS rtmw-l@1 kernels seg=dw_conv boxes mean 0 p99 0 (bound 1e-06 1e-06)
+ERRORS rtmw-l@1 kernels seg=dw_conv keypoint_scores mean 0.0027156 p99 0.0094046 (bound 0.019 0.09)
+ERRORS rtmw-l@1 kernels seg=dw_conv scores mean 0.0018207 p99 0.0032838 (bound 0.009 0.017)
+ERRORS rtmw-l@1 kernels seg=dw_conv keypoints mean 0.078944 p99 1.1987 (bound 0.12 1.8)
+ERRORS rtmw-l@1 kernels seg=dw_conv boxes mean 0 p99 0 (bound 1e-06 1e-06)
+ERRORS rtmw-l@1 kernels seg=dw_conv keypoint_scores mean 0.0027156 p99 0.0094046 (bound 0.019 0.09)
+ERRORS rtmw-l@1 kernels seg=dw_conv scores mean 0.0018207 p99 0.0032838 (bound 0.009 0.017)
+PARITY rtmw-l@1 kernels seg=dw_conv mean 0.078944 p99 1.1987 (bound 0.12 1.8)
+PASSED
+ERRORS rtmw-m@1 kernels seg=dw_conv keypoints mean 0.10568 p99 1.1987 (bound 0.16 1.8)
+ERRORS rtmw-m@1 kernels seg=dw_conv boxes mean 0 p99 0 (bound 1e-06 1e-06)
+ERRORS rtmw-m@1 kernels seg=dw_conv keypoint_scores mean 0.0024393 p99 0.0089282 (bound 0.019 0.09)
+ERRORS rtmw-m@1 kernels seg=dw_conv scores mean 0.0011741 p99 0.0016931 (bound 0.009 0.017)
+ERRORS rtmw-m@1 kernels seg=dw_conv keypoints mean 0.10568 p99 1.1987 (bound 0.16 1.8)
+ERRORS rtmw-m@1 kernels seg=dw_conv boxes mean 0 p99 0 (bound 1e-06 1e-06)
+ERRORS rtmw-m@1 kernels seg=dw_conv keypoint_scores mean 0.0024393 p99 0.0089282 (bound 0.019 0.09)
+ERRORS rtmw-m@1 kernels seg=dw_conv scores mean 0.0011741 p99 0.0016931 (bound 0.009 0.017)
+PARITY rtmw-m@1 kernels seg=dw_conv mean 0.10568 p99 1.1987 (bound 0.16 1.8)
+PASSED
+ERRORS rtmw-x-384@1 kernels seg=dw_conv keypoints mean 0.66537 p99 2.1498 (bound 1.1 4.4)
+ERRORS rtmw-x-384@1 kernels seg=dw_conv boxes mean 0 p99 0 (bound 1e-06 1e-06)
+ERRORS rtmw-x-384@1 kernels seg=dw_conv keypoint_scores mean 0.0023543 p99 0.0076782 (bound 0.019 0.09)
+ERRORS rtmw-x-384@1 kernels seg=dw_conv scores mean 0.00033788 p99 0.00047037 (bound 0.009 0.017)
+ERRORS rtmw-x-384@1 kernels seg=dw_conv keypoints mean 0.66537 p99 2.1498 (bound 1.1 4.4)
+ERRORS rtmw-x-384@1 kernels seg=dw_conv boxes mean 0 p99 0 (bound 1e-06 1e-06)
+ERRORS rtmw-x-384@1 kernels seg=dw_conv keypoint_scores mean 0.0023543 p99 0.0076782 (bound 0.019 0.09)
+ERRORS rtmw-x-384@1 kernels seg=dw_conv scores mean 0.00033788 p99 0.00047037 (bound 0.009 0.017)
+PARITY rtmw-x-384@1 kernels seg=dw_conv mean 0.66537 p99 2.1498 (bound 1.1 4.4)
+PASSED
+ERRORS rtmw-x@1 kernels seg=dw_conv keypoints mean 0.12505 p99 1.1987 (bound 0.19 1.8)
+ERRORS rtmw-x@1 kernels seg=dw_conv boxes mean 0 p99 0 (bound 1e-06 1e-06)
+ERRORS rtmw-x@1 kernels seg=dw_conv keypoint_scores mean 0.0024347 p99 0.0079387 (bound 0.019 0.09)
+ERRORS rtmw-x@1 kernels seg=dw_conv scores mean 0.0007939 p99 0.0015389 (bound 0.009 0.017)
+ERRORS rtmw-x@1 kernels seg=dw_conv keypoints mean 0.12505 p99 1.1987 (bound 0.19 1.8)
+ERRORS rtmw-x@1 kernels seg=dw_conv boxes mean 0 p99 0 (bound 1e-06 1e-06)
+ERRORS rtmw-x@1 kernels seg=dw_conv keypoint_scores mean 0.0024347 p99 0.0079387 (bound 0.019 0.09)
+ERRORS rtmw-x@1 kernels seg=dw_conv scores mean 0.0007939 p99 0.0015389 (bound 0.009 0.017)
+PARITY rtmw-x@1 kernels seg=dw_conv mean 0.12505 p99 1.1987 (bound 0.19 1.8)
+PASSED
+====================== 5 passed, 3456 deselected in 5.92s ======================
+## [rtmw] SEGON=pad_conv 775ec7d26 + uncommitted 2026-12-07 08:42:34
+ERRORS rtmw-l-384@1 kernels seg=pad_conv keypoints mean 0.93612 p99 1.2959 (bound 1.5 2.0)
+ERRORS rtmw-l-384@1 kernels seg=pad_conv boxes mean 0 p99 0 (bound 1e-06 1e-06)
+ERRORS rtmw-l-384@1 kernels seg=pad_conv keypoint_scores mean 0.0023855 p99 0.008523 (bound 0.019 0.09)
+ERRORS rtmw-l-384@1 kernels seg=pad_conv scores mean 0.00069676 p99 0.00083073 (bound 0.009 0.017)
+ERRORS rtmw-l-384@1 kernels seg=pad_conv keypoints mean 0.93612 p99 1.2959 (bound 1.5 2.0)
+ERRORS rtmw-l-384@1 kernels seg=pad_conv boxes mean 0 p99 0 (bound 1e-06 1e-06)
+ERRORS rtmw-l-384@1 kernels seg=pad_conv keypoint_scores mean 0.0023855 p99 0.008523 (bound 0.019 0.09)
+ERRORS rtmw-l-384@1 kernels seg=pad_conv scores mean 0.00069676 p99 0.00083073 (bound 0.009 0.017)
+PARITY rtmw-l-384@1 kernels seg=pad_conv mean 0.93612 p99 1.2959 (bound 1.5 2.0)
+PASSED
+ERRORS rtmw-l@1 kernels seg=pad_conv keypoints mean 0.078944 p99 1.1987 (bound 0.12 1.8)
+ERRORS rtmw-l@1 kernels seg=pad_conv boxes mean 0 p99 0 (bound 1e-06 1e-06)
+ERRORS rtmw-l@1 kernels seg=pad_conv keypoint_scores mean 0.0027156 p99 0.0094046 (bound 0.019 0.09)
+ERRORS rtmw-l@1 kernels seg=pad_conv scores mean 0.0018207 p99 0.0032838 (bound 0.009 0.017)
+ERRORS rtmw-l@1 kernels seg=pad_conv keypoints mean 0.078944 p99 1.1987 (bound 0.12 1.8)
+ERRORS rtmw-l@1 kernels seg=pad_conv boxes mean 0 p99 0 (bound 1e-06 1e-06)
+ERRORS rtmw-l@1 kernels seg=pad_conv keypoint_scores mean 0.0027156 p99 0.0094046 (bound 0.019 0.09)
+ERRORS rtmw-l@1 kernels seg=pad_conv scores mean 0.0018207 p99 0.0032838 (bound 0.009 0.017)
+PARITY rtmw-l@1 kernels seg=pad_conv mean 0.078944 p99 1.1987 (bound 0.12 1.8)
+PASSED
+ERRORS rtmw-m@1 kernels seg=pad_conv keypoints mean 0.10568 p99 1.1987 (bound 0.16 1.8)
+ERRORS rtmw-m@1 kernels seg=pad_conv boxes mean 0 p99 0 (bound 1e-06 1e-06)
+ERRORS rtmw-m@1 kernels seg=pad_conv keypoint_scores mean 0.0024393 p99 0.0089282 (bound 0.019 0.09)
+ERRORS rtmw-m@1 kernels seg=pad_conv scores mean 0.0011741 p99 0.0016931 (bound 0.009 0.017)
+ERRORS rtmw-m@1 kernels seg=pad_conv keypoints mean 0.10568 p99 1.1987 (bound 0.16 1.8)
+ERRORS rtmw-m@1 kernels seg=pad_conv boxes mean 0 p99 0 (bound 1e-06 1e-06)
+ERRORS rtmw-m@1 kernels seg=pad_conv keypoint_scores mean 0.0024393 p99 0.0089282 (bound 0.019 0.09)
+ERRORS rtmw-m@1 kernels seg=pad_conv scores mean 0.0011741 p99 0.0016931 (bound 0.009 0.017)
+PARITY rtmw-m@1 kernels seg=pad_conv mean 0.10568 p99 1.1987 (bound 0.16 1.8)
+PASSED
+ERRORS rtmw-x-384@1 kernels seg=pad_conv keypoints mean 0.67882 p99 2.0677 (bound 1.1 4.4)
+ERRORS rtmw-x-384@1 kernels seg=pad_conv boxes mean 0 p99 0 (bound 1e-06 1e-06)
+ERRORS rtmw-x-384@1 kernels seg=pad_conv keypoint_scores mean 0.0024501 p99 0.0085877 (bound 0.019 0.09)
+ERRORS rtmw-x-384@1 kernels seg=pad_conv scores mean 0.00030872 p99 0.00032593 (bound 0.009 0.017)
+ERRORS rtmw-x-384@1 kernels seg=pad_conv keypoints mean 0.67882 p99 2.0677 (bound 1.1 4.4)
+ERRORS rtmw-x-384@1 kernels seg=pad_conv boxes mean 0 p99 0 (bound 1e-06 1e-06)
+ERRORS rtmw-x-384@1 kernels seg=pad_conv keypoint_scores mean 0.0024501 p99 0.0085877 (bound 0.019 0.09)
+ERRORS rtmw-x-384@1 kernels seg=pad_conv scores mean 0.00030872 p99 0.00032593 (bound 0.009 0.017)
+PARITY rtmw-x-384@1 kernels seg=pad_conv mean 0.67882 p99 2.0677 (bound 1.1 4.4)
+PASSED
+ERRORS rtmw-x@1 kernels seg=pad_conv keypoints mean 0.12505 p99 1.1987 (bound 0.19 1.8)
+ERRORS rtmw-x@1 kernels seg=pad_conv boxes mean 0 p99 0 (bound 1e-06 1e-06)
+ERRORS rtmw-x@1 kernels seg=pad_conv keypoint_scores mean 0.0024347 p99 0.0079387 (bound 0.019 0.09)
+ERRORS rtmw-x@1 kernels seg=pad_conv scores mean 0.0007939 p99 0.0015389 (bound 0.009 0.017)
+ERRORS rtmw-x@1 kernels seg=pad_conv keypoints mean 0.12505 p99 1.1987 (bound 0.19 1.8)
+ERRORS rtmw-x@1 kernels seg=pad_conv boxes mean 0 p99 0 (bound 1e-06 1e-06)
+ERRORS rtmw-x@1 kernels seg=pad_conv keypoint_scores mean 0.0024347 p99 0.0079387 (bound 0.019 0.09)
+ERRORS rtmw-x@1 kernels seg=pad_conv scores mean 0.0007939 p99 0.0015389 (bound 0.009 0.017)
+PARITY rtmw-x@1 kernels seg=pad_conv mean 0.12505 p99 1.1987 (bound 0.19 1.8)
+PASSED
+====================== 5 passed, 3456 deselected in 6.55s ======================
+## [rtmw] SEGON=dw_conv,pad_conv 775ec7d26 + uncommitted 2026-12-07 08:42:43
+ERRORS rtmw-l-384@1 kernels seg=dw_conv,pad_conv keypoints mean 0.93612 p99 1.2959 (bound 1.5 2.0)
+ERRORS rtmw-l-384@1 kernels seg=dw_conv,pad_conv boxes mean 0 p99 0 (bound 1e-06 1e-06)
+ERRORS rtmw-l-384@1 kernels seg=dw_conv,pad_conv keypoint_scores mean 0.0023855 p99 0.008523 (bound 0.019 0.09)
+ERRORS rtmw-l-384@1 kernels seg=dw_conv,pad_conv scores mean 0.00069676 p99 0.00083073 (bound 0.009 0.017)
+ERRORS rtmw-l-384@1 kernels seg=dw_conv,pad_conv keypoints mean 0.93612 p99 1.2959 (bound 1.5 2.0)
+ERRORS rtmw-l-384@1 kernels seg=dw_conv,pad_conv boxes mean 0 p99 0 (bound 1e-06 1e-06)
+ERRORS rtmw-l-384@1 kernels seg=dw_conv,pad_conv keypoint_scores mean 0.0023855 p99 0.008523 (bound 0.019 0.09)
+ERRORS rtmw-l-384@1 kernels seg=dw_conv,pad_conv scores mean 0.00069676 p99 0.00083073 (bound 0.009 0.017)
+PARITY rtmw-l-384@1 kernels seg=dw_conv,pad_conv mean 0.93612 p99 1.2959 (bound 1.5 2.0)
+PASSED
+ERRORS rtmw-l@1 kernels seg=dw_conv,pad_conv keypoints mean 0.078944 p99 1.1987 (bound 0.12 1.8)
+ERRORS rtmw-l@1 kernels seg=dw_conv,pad_conv boxes mean 0 p99 0 (bound 1e-06 1e-06)
+ERRORS rtmw-l@1 kernels seg=dw_conv,pad_conv keypoint_scores mean 0.0027156 p99 0.0094046 (bound 0.019 0.09)
+ERRORS rtmw-l@1 kernels seg=dw_conv,pad_conv scores mean 0.0018207 p99 0.0032838 (bound 0.009 0.017)
+ERRORS rtmw-l@1 kernels seg=dw_conv,pad_conv keypoints mean 0.078944 p99 1.1987 (bound 0.12 1.8)
+ERRORS rtmw-l@1 kernels seg=dw_conv,pad_conv boxes mean 0 p99 0 (bound 1e-06 1e-06)
+ERRORS rtmw-l@1 kernels seg=dw_conv,pad_conv keypoint_scores mean 0.0027156 p99 0.0094046 (bound 0.019 0.09)
+ERRORS rtmw-l@1 kernels seg=dw_conv,pad_conv scores mean 0.0018207 p99 0.0032838 (bound 0.009 0.017)
+PARITY rtmw-l@1 kernels seg=dw_conv,pad_conv mean 0.078944 p99 1.1987 (bound 0.12 1.8)
+PASSED
+ERRORS rtmw-m@1 kernels seg=dw_conv,pad_conv keypoints mean 0.10568 p99 1.1987 (bound 0.16 1.8)
+ERRORS rtmw-m@1 kernels seg=dw_conv,pad_conv boxes mean 0 p99 0 (bound 1e-06 1e-06)
+ERRORS rtmw-m@1 kernels seg=dw_conv,pad_conv keypoint_scores mean 0.0024393 p99 0.0089282 (bound 0.019 0.09)
+ERRORS rtmw-m@1 kernels seg=dw_conv,pad_conv scores mean 0.0011741 p99 0.0016931 (bound 0.009 0.017)
+ERRORS rtmw-m@1 kernels seg=dw_conv,pad_conv keypoints mean 0.10568 p99 1.1987 (bound 0.16 1.8)
+ERRORS rtmw-m@1 kernels seg=dw_conv,pad_conv boxes mean 0 p99 0 (bound 1e-06 1e-06)
+ERRORS rtmw-m@1 kernels seg=dw_conv,pad_conv keypoint_scores mean 0.0024393 p99 0.0089282 (bound 0.019 0.09)
+ERRORS rtmw-m@1 kernels seg=dw_conv,pad_conv scores mean 0.0011741 p99 0.0016931 (bound 0.009 0.017)
+PARITY rtmw-m@1 kernels seg=dw_conv,pad_conv mean 0.10568 p99 1.1987 (bound 0.16 1.8)
+PASSED
+ERRORS rtmw-x-384@1 kernels seg=dw_conv,pad_conv keypoints mean 0.67882 p99 2.0677 (bound 1.1 4.4)
+ERRORS rtmw-x-384@1 kernels seg=dw_conv,pad_conv boxes mean 0 p99 0 (bound 1e-06 1e-06)
+ERRORS rtmw-x-384@1 kernels seg=dw_conv,pad_conv keypoint_scores mean 0.0024501 p99 0.0085877 (bound 0.019 0.09)
+ERRORS rtmw-x-384@1 kernels seg=dw_conv,pad_conv scores mean 0.00030872 p99 0.00032593 (bound 0.009 0.017)
+ERRORS rtmw-x-384@1 kernels seg=dw_conv,pad_conv keypoints mean 0.67882 p99 2.0677 (bound 1.1 4.4)
+ERRORS rtmw-x-384@1 kernels seg=dw_conv,pad_conv boxes mean 0 p99 0 (bound 1e-06 1e-06)
+ERRORS rtmw-x-384@1 kernels seg=dw_conv,pad_conv keypoint_scores mean 0.0024501 p99 0.0085877 (bound 0.019 0.09)
+ERRORS rtmw-x-384@1 kernels seg=dw_conv,pad_conv scores mean 0.00030872 p99 0.00032593 (bound 0.009 0.017)
+PARITY rtmw-x-384@1 kernels seg=dw_conv,pad_conv mean 0.67882 p99 2.0677 (bound 1.1 4.4)
+PASSED
+ERRORS rtmw-x@1 kernels seg=dw_conv,pad_conv keypoints mean 0.12505 p99 1.1987 (bound 0.19 1.8)
+ERRORS rtmw-x@1 kernels seg=dw_conv,pad_conv boxes mean 0 p99 0 (bound 1e-06 1e-06)
+ERRORS rtmw-x@1 kernels seg=dw_conv,pad_conv keypoint_scores mean 0.0024347 p99 0.0079387 (bound 0.019 0.09)
+ERRORS rtmw-x@1 kernels seg=dw_conv,pad_conv scores mean 0.0007939 p99 0.0015389 (bound 0.009 0.017)
+ERRORS rtmw-x@1 kernels seg=dw_conv,pad_conv keypoints mean 0.12505 p99 1.1987 (bound 0.19 1.8)
+ERRORS rtmw-x@1 kernels seg=dw_conv,pad_conv boxes mean 0 p99 0 (bound 1e-06 1e-06)
+ERRORS rtmw-x@1 kernels seg=dw_conv,pad_conv keypoint_scores mean 0.0024347 p99 0.0079387 (bound 0.019 0.09)
+ERRORS rtmw-x@1 kernels seg=dw_conv,pad_conv scores mean 0.0007939 p99 0.0015389 (bound 0.009 0.017)
+PARITY rtmw-x@1 kernels seg=dw_conv,pad_conv mean 0.12505 p99 1.1987 (bound 0.19 1.8)
+PASSED
+====================== 5 passed, 3456 deselected in 6.17s ======================
+## [memfof] SEGON= 775ec7d26 + uncommitted 2026-12-07 08:42:51
+ERRORS memfof-kitti@1 kernels seg= flow mean 0.00051232 p99 0.0023346 (bound 0.00099 0.0068)
+ERRORS memfof-kitti@1 kernels seg= flow mean 0.00051232 p99 0.0023346 (bound 0.00099 0.0068)
+PARITY memfof-kitti@1 kernels seg= mean 0.00051232 p99 0.0023346 (bound 0.00099 0.0068)
+PASSED
+ERRORS memfof-sintel@1 kernels seg= flow mean 0.00062884 p99 0.002758 (bound 0.00099 0.0068)
+ERRORS memfof-sintel@1 kernels seg= flow mean 0.00062884 p99 0.002758 (bound 0.00099 0.0068)
+PARITY memfof-sintel@1 kernels seg= mean 0.00062884 p99 0.002758 (bound 0.00099 0.0068)
+PASSED
+ERRORS memfof-spring@1 kernels seg= flow mean 0.00097009 p99 0.0058888 (bound 0.00099 0.0068)
+ERRORS memfof-spring@1 kernels seg= flow mean 0.00097009 p99 0.0058888 (bound 0.00099 0.0068)
+PARITY memfof-spring@1 kernels seg= mean 0.00097009 p99 0.0058888 (bound 0.00099 0.0068)
+PASSED
+ERRORS memfof@1 kernels seg= flow mean 0.00085169 p99 0.0032082 (bound 0.00099 0.0068)
+ERRORS memfof@1 kernels seg= flow mean 0.00085169 p99 0.0032082 (bound 0.00099 0.0068)
+PARITY memfof@1 kernels seg= mean 0.00085169 p99 0.0032082 (bound 0.00099 0.0068)
+PASSED
+====================== 4 passed, 3457 deselected in 3.44s ======================
+## [memfof] SEGON=pad_conv 775ec7d26 + uncommitted 2026-12-07 08:42:56
+ERRORS memfof-kitti@1 kernels seg=pad_conv flow mean 0.00050388 p99 0.0022048 (bound 0.00099 0.0068)
+ERRORS memfof-kitti@1 kernels seg=pad_conv flow mean 0.00050388 p99 0.0022048 (bound 0.00099 0.0068)
+PARITY memfof-kitti@1 kernels seg=pad_conv mean 0.00050388 p99 0.0022048 (bound 0.00099 0.0068)
+PASSED
+ERRORS memfof-sintel@1 kernels seg=pad_conv flow mean 0.00060303 p99 0.0028524 (bound 0.00099 0.0068)
+ERRORS memfof-sintel@1 kernels seg=pad_conv flow mean 0.00060303 p99 0.0028524 (bound 0.00099 0.0068)
+PARITY memfof-sintel@1 kernels seg=pad_conv mean 0.00060303 p99 0.0028524 (bound 0.00099 0.0068)
+PASSED
+ERRORS memfof-spring@1 kernels seg=pad_conv flow mean 0.0010225 p99 0.0060822 (bound 0.00099 0.0068)
+FAILED
+ERRORS memfof@1 kernels seg=pad_conv flow mean 0.00081454 p99 0.0033503 (bound 0.00099 0.0068)
+ERRORS memfof@1 kernels seg=pad_conv flow mean 0.00081454 p99 0.0033503 (bound 0.00099 0.0068)
+PARITY memfof@1 kernels seg=pad_conv mean 0.00081454 p99 0.0033503 (bound 0.00099 0.0068)
+PASSED
+=================================== FAILURES ===================================
+            assert tuple(got[k].shape) == want[k].shape, f"{what}{k}: shape {tuple(got[k].shape)}, golden {want[k].shape}"
+            assert all(bool(torch.isfinite(v).all()) for v in got.values()), f"{what}non-finite features"
+            assert q["recall"] >= q["min_recall"], f"{what}keypoints: recall {q['recall']:.4f}"
+            assert q["match"] >= q["min_match"], f"{what}matches: agreement {q['match']:.4f}"
+            assert q["sure"] >= MIN_SURE, f"{what}{q['primary']}: the score mask keeps {q['sure']:.0%} of the points"
+>           assert mean < bound_mean, f"{what}{k}: mean |diff| {mean:.4f}"
+E           AssertionError: call 1: flow: mean |diff| 0.0010
+E           assert 0.001022513723000884 < 0.00099
+tests/test_golden.py:711: AssertionError
+FAILED tests/test_golden.py::test_gpu[memfof-spring@1-kernels] - AssertionErr...
+================= 1 failed, 3 passed, 3457 deselected in 3.49s =================
+done
