@@ -206,3 +206,5 @@ CLAIM opus-kgap2 oneformer semantic post-processing: two-step bilinear + sigmoid
 DONE opus-kgap2 oneformer mask_up (gated): 1080p 91.3 -> 80.2 ms, peak 1189 -> 594 MiB, labels bit-identical (LOG 217) 2026-12-07
 CLAIM opus-kgap2 oneformer query-transformer cross-attention in fp16 2026-12-07
 DONE opus-kgap2 oneformer fp16 cross-attention: 1080p 80.1 -> 71.7 ms (-10.5 %), peak unchanged, labels identical, golden errors lower (LOG 218) 2026-12-07
+CLAIM opus-kgap2 oneformer decoder masked cross-attention through SDPA 2026-12-07
+DONE opus-kgap2 oneformer decoder masked attention SDPA: 1080p 71.8 -> 64.1 ms (-10.7 %), peak 592 -> 429 MiB, labels identical (LOG 219) 2026-12-07

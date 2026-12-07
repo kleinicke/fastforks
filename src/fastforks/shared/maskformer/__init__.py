@@ -19,7 +19,9 @@ weights stay; only how some of them compute changes (the same math in another as
   in one kernel, and the pixel decoder's multi-scale deformable self-attention after its projections in one kernel
   that takes each query's reference point from its position (transformers' pixel decoders never pad: valid ratios 1),
   softmax and sampling in float32. GEMMs accumulate in fp16. OneFormer's query-transformer cross-attention over the
-  1/4-scale memory runs its key / value projections and SDPA in fp16 (softmax and sums in float32).
+  1/4-scale memory runs its key / value projections and SDPA in fp16 (softmax and sums in float32); its decoder layers'
+  masked cross-attention runs through SDPA with one keep mask for all heads (no `[heads, queries, keys]` scores, no
+  attention weights).
 """
 
 from __future__ import annotations
@@ -276,6 +278,58 @@ def _oneformer_layer(  # noqa: PLR0913, PLR0917 - the signature of transformers'
     return (output, self_w, cross) if output_attentions else (output,)
 
 
+def _oneformer_layer_keep(  # noqa: PLR0913, PLR0917 - the signature of transformers' layer
+    self: _Hf,
+    index: int,
+    output: torch.Tensor,
+    multi_stage_features: list[torch.Tensor],
+    multi_stage_positional_embeddings: list[torch.Tensor],
+    attention_mask: torch.Tensor,
+    query_embeddings: torch.Tensor | None = None,
+    output_attentions: bool | None = False,  # noqa: FBT001, FBT002
+) -> tuple[torch.Tensor, ...]:
+    """`_oneformer_layer` with the keep mask of `_prediction_heads_keep`: the masked cross-attention through SDPA.
+
+    No attention weights: with `output_attentions` (the checkpoints' config) the layer returns `None` for them.
+    """
+    if self.cross_attn.normalize_before:
+        msg = "OneFormer kernels: pre-norm decoder layers are not supported; use mode='portable'"
+        raise BackendUnavailableError(msg)
+    level = index % self.num_feature_levels
+    keep = attention_mask.logical_or_(attention_mask.any(-1, keepdim=True).logical_not_())  # [B, 1, Q, N]
+    c = self.cross_attn
+    a = c.multihead_attn
+    mem, pos = multi_stage_features[level], multi_stage_positional_embeddings[level]
+    q_in = output if query_embeddings is None else output + query_embeddings
+    lq, b, e = output.shape
+    nh = a.num_heads
+    d = e // nh
+    w, bias = a.in_proj_weight, a.in_proj_bias
+    q = F.linear(q_in, w[:e], bias[:e]).view(lq, b, nh, d).permute(1, 2, 0, 3)
+    k = F.linear(mem + pos, w[e : 2 * e], bias[e : 2 * e]).view(mem.shape[0], b, nh, d).permute(1, 2, 0, 3)
+    v = F.linear(mem, w[2 * e :], bias[2 * e :]).view(mem.shape[0], b, nh, d).permute(1, 2, 0, 3)
+    o = F.scaled_dot_product_attention(q, k, v, attn_mask=keep)
+    o = F.linear(o.permute(2, 0, 1, 3).reshape(lq, b, e), a.out_proj.weight, a.out_proj.bias)
+    output = c.norm(output + o)
+    output, _ = self.self_attn(output, output_mask=None, output_key_padding_mask=None, query_pos=query_embeddings)
+    output = self.ffn(output)
+    return (output, None, None) if output_attentions else (output,)
+
+
+def _prediction_heads_keep(
+    self: _Hf, output: torch.Tensor, mask_features: torch.Tensor, attention_mask_target_size: tuple[int, int]
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Transformers' `forward_prediction_heads` with a keep mask for all heads.
+
+    The attention mask is `[B, 1, Q, N]` (True: attend) instead of the `[B * heads, Q, N]` block mask.
+    """
+    decoder_output = self.decoder_norm(output).transpose(0, 1)
+    outputs_class = self.class_embed(decoder_output)
+    outputs_mask = torch.einsum("bqc,bchw->bqhw", self.mask_embed(decoder_output), mask_features)
+    m = F.interpolate(outputs_mask, size=attention_mask_target_size, mode="bilinear", align_corners=False)
+    return outputs_class, outputs_mask, (m.sigmoid() < 0.5).logical_not_().flatten(2).unsqueeze(1)  # noqa: PLR2004
+
+
 def _mha_sdpa(
     self: _Hf, query: torch.Tensor, key: torch.Tensor, value: torch.Tensor, *args: _Hf, **kw: _Hf
 ) -> tuple[torch.Tensor, None]:
@@ -407,9 +461,12 @@ def _patch_oneformer(model: _Hf, dtype: torch.dtype, *, kernels: bool) -> None:
     for m in qt.modules():
         if isinstance(m, torch.nn.MultiheadAttention) and m._qkv_same_embed_dim:  # noqa: SLF001
             _patch(m, _mha_sdpa)
+    keep = kernels  # the masked cross-attention through SDPA: results/kgap_trt/ofm_dec
     for m in model.modules():
         if type(m).__name__ == "OneFormerTransformerDecoderLayer":
-            _patch(m, _oneformer_layer)
+            _patch(m, _oneformer_layer_keep if keep else _oneformer_layer)
+        elif keep and type(m).__name__ == "OneFormerTransformerDecoder":
+            override(m, _prediction_heads_keep, "forward_prediction_heads")
     if dtype != torch.float32:
         _float32_island(qt, dtype)
         if kernels and dtype == torch.float16:  # fp16 cross-attention: results/kgap_trt/ofm_net

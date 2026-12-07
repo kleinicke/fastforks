@@ -1,0 +1,256 @@
+## goldens FF_DEC_SDPA=1 SEGON=mask_up fab4d5ceb + diff 2026-12-07 10:16:04
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 3461 items / 3460 deselected / 1 selected
+
+tests/test_golden.py::test_gpu[oneformer-swinl-ade20k@1-kernels] FAILED
+
+=================================== FAILURES ===================================
+__________________ test_gpu[oneformer-swinl-ade20k@1-kernels] __________________
+
+ref = 'oneformer-swinl-ade20k@1', mode = 'kernels'
+request = <FixtureRequest for <Function test_gpu[oneformer-swinl-ade20k@1-kernels]>>
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x732ec3893820>
+
+    @pytest.mark.model
+    @pytest.mark.gpu
+    @pytest.mark.parametrize("mode", ["portable", "kernels"])
+    @pytest.mark.parametrize("ref", sorted(GOLDEN))
+    def test_gpu(ref, mode, request, monkeypatch):
+        if not torch.cuda.is_available():
+            pytest.skip("no CUDA")
+        want = golden(ref)
+        if mode not in API[TASK[ref]].model_card(ref).modes:
+            pytest.skip(f"{ref} has no {mode}")
+        kernels.reset_fallbacks()
+        launched: set[str] = set()
+        used_libraries: set[str] = set()
+        record = mode == "kernels" and request.config.getoption("--record")
+        if mode == "kernels":  # test-only hooks: actual calls, including model loading and CUDA graph capture
+            from fastforks.kernels.cudnn_hacc import _backend  # noqa: PLC0415 - cuDNN is not a CubinModule
+    
+            real = kernels.CubinModule.launch
+            execute = _backend.execute
+    
+            def spy(self, kernel, *a, **kw):
+                library = self.tag.split("@")[0]
+                launched.add(f"{library}:{kernel}")
+                used_libraries.add(library)
+                return real(self, kernel, *a, **kw)
+    
+            def spy_cudnn(*a, **kw):
+                used_libraries.add("cudnn_hacc")
+                return execute(*a, **kw)
+    
+            monkeypatch.setattr(kernels.CubinModule, "launch", spy)
+            monkeypatch.setattr(_backend, "execute", spy_cudnn)
+>       calls, backend = run_or_skip(
+            ref, mode=mode, device="cuda", opts=options(ref, want), want=want, built=gpu_built(ref, mode)
+        )
+
+tests/test_golden.py:769: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_golden.py:504: in run_or_skip
+    return run(ref, **kw)
+           ^^^^^^^^^^^^^^
+tests/test_golden.py:253: in run
+    return calls_of(m, ref, want, built=built)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_golden.py:260: in calls_of
+    calls = [forward(m, ref, want)]
+             ^^^^^^^^^^^^^^^^^^^^^
+tests/test_golden.py:412: in forward
+    r = m(img, logits=True)
+        ^^^^^^^^^^^^^^^^^^^
+src/fastforks/_core/model.py:232: in call
+    out = fn(self, *args, **kwargs)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^
+src/fastforks/_core/model.py:453: in call
+    return fn(self, *args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+src/fastforks/segmentation/_api.py:130: in __call__
+    maps = unbatch(self._batched(run, x, graph_input=None if logits else image), image)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/fastforks/_core/model.py:920: in _batched
+    outs = [fn(*(None if x is None else x[i : i + step] for x in inputs)) for i in range(0, n, step)]
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/fastforks/segmentation/_api.py:111: in run
+    out = self._runner(chunk)
+          ^^^^^^^^^^^^^^^^^^^
+src/fastforks/_core/model.py:430: in call
+    return disabled(self, *a, **k) if torch.compiler.is_compiling() else run(self, *a, **k)
+                                                                         ^^^^^^^^^^^^^^^^^^
+src/fastforks/_core/model.py:418: in run
+    return checked(eager, self, *a, **k)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/fastforks/_core/kernels.py:848: in checked
+    out = fn(*args, **kwargs)
+          ^^^^^^^^^^^^^^^^^^^
+src/fastforks/segmentation/models/oneformer/model.py:144: in __call__
+    return {"logits": self._run(image)}
+                      ^^^^^^^^^^^^^^^^
+src/fastforks/segmentation/models/oneformer/model.py:131: in _run
+    out = [self._one(im) for im in image.split(1)]
+           ^^^^^^^^^^^^^
+src/fastforks/segmentation/models/oneformer/model.py:123: in _one
+    for r0, s in self._rows(image):
+                 ^^^^^^^^^^^^^^^^^
+src/fastforks/segmentation/models/oneformer/model.py:71: in _rows
+    masks, classes = self.net(x)
+                     ^^^^^^^^^^^
+.venv/lib/python3.13/site-packages/torch/nn/modules/module.py:1783: in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.venv/lib/python3.13/site-packages/torch/nn/modules/module.py:1794: in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/fastforks/shared/maskformer/__init__.py:547: in forward
+    o = self.model(pixel_values=x, **kw)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.venv/lib/python3.13/site-packages/torch/nn/modules/module.py:1783: in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.venv/lib/python3.13/site-packages/torch/nn/modules/module.py:1794: in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.venv/lib/python3.13/site-packages/transformers/models/oneformer/modeling_oneformer.py:3169: in forward
+    outputs = self.model(
+.venv/lib/python3.13/site-packages/torch/nn/modules/module.py:1783: in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.venv/lib/python3.13/site-packages/torch/nn/modules/module.py:1794: in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.venv/lib/python3.13/site-packages/transformers/models/oneformer/modeling_oneformer.py:2948: in forward
+    transformer_module_output = self.transformer_module(
+.venv/lib/python3.13/site-packages/torch/nn/modules/module.py:1783: in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.venv/lib/python3.13/site-packages/torch/nn/modules/module.py:1794: in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.venv/lib/python3.13/site-packages/transformers/models/oneformer/modeling_oneformer.py:2354: in forward
+    return self.decoder(
+.venv/lib/python3.13/site-packages/torch/nn/modules/module.py:1783: in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.venv/lib/python3.13/site-packages/torch/nn/modules/module.py:1794: in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.venv/lib/python3.13/site-packages/transformers/models/oneformer/modeling_oneformer.py:2222: in forward
+    layer_outputs = layer(
+.venv/lib/python3.13/site-packages/torch/nn/modules/module.py:1783: in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.venv/lib/python3.13/site-packages/torch/nn/modules/module.py:1794: in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = OneFormerTransformerDecoderLayer(
+  (cross_attn): OneFormerTransformerDecoderCrossAttentionLayer(
+    (multihead_attn)... bias=True)
+    (norm): LayerNorm((256,), eps=1e-05, elementwise_affine=True, bias=True)
+    (activation): ReLU()
+  )
+)
+index = 0
+output = tensor([[[ 0.6250,  0.7461,  0.0626,  ..., -0.5269,  0.0187, -0.0920]],
+
+        [[-0.4409,  0.7109, -0.2335,  ...,  0...
+
+        [[ 0.3091, -0.0136,  2.6855,  ..., -0.0584, -0.7026, -1.3525]]],
+       device='cuda:0', dtype=torch.float16)
+multi_stage_features = [tensor([[[-0.1587,  0.6846, -1.1025,  ...,  0.5967,  0.7925,  0.4116]],
+
+        [[ 0.3877, -0.3743, -0.9795,  ...,  ...
+        [[ 1.1729,  1.7578, -0.0625,  ..., -1.6846,  3.0098,  0.9971]]],
+       device='cuda:0', dtype=torch.float16)]
+multi_stage_positional_embeddings = [tensor([[[ 3.0884e-01,  9.5117e-01,  2.6855e-01,  ...,  1.0000e+00,
+           2.4199e-05,  1.0000e+00]],
+
+        [[...0000e+00, -7.4561e-01,  ...,  1.0000e+00,
+           7.2575e-04,  1.0000e+00]]], device='cuda:0', dtype=torch.float16)]
+attention_mask = tensor([[[[False, False, False,  ..., False, False, False],
+          [ True,  True,  True,  ...,  True,  True,  True]...lse, False,  ..., False, False, False],
+          [False, False, False,  ..., False, False, False]]]], device='cuda:0')
+query_embeddings = tensor([[[-0.2430,  0.2373, -3.1738,  ...,  0.2378, -0.5908, -2.0762]],
+
+        [[-0.1708, -0.5562, -2.0645,  ...,  1...
+
+        [[-1.3682, -0.1278,  0.0162,  ...,  0.6641, -0.5049, -0.3054]]],
+       device='cuda:0', dtype=torch.float16)
+output_attentions = True
+
+    def _oneformer_layer_keep(  # noqa: PLR0913, PLR0917 - the signature of transformers' layer
+        self: _Hf,
+        index: int,
+        output: torch.Tensor,
+        multi_stage_features: list[torch.Tensor],
+        multi_stage_positional_embeddings: list[torch.Tensor],
+        attention_mask: torch.Tensor,
+        query_embeddings: torch.Tensor | None = None,
+        output_attentions: bool | None = False,  # noqa: FBT001, FBT002
+    ) -> tuple[torch.Tensor, ...]:
+        """`_oneformer_layer` with the keep mask of `_prediction_heads_keep`: the masked cross-attention through SDPA."""
+        if output_attentions or self.cross_attn.normalize_before:
+            msg = "OneFormer kernels: attention outputs / pre-norm layers are not supported; use mode='portable'"
+>           raise BackendUnavailableError(msg)
+E           fastforks._core.errors.BackendUnavailableError: OneFormer kernels: attention outputs / pre-norm layers are not supported; use mode='portable'
+
+src/fastforks/shared/maskformer/__init__.py:292: BackendUnavailableError
+------------------------------ Captured log call -------------------------------
+WARNING  fastforks._core.files:files.py:510 downloading kernel files, starting with https://huggingface.co/fastforks/kernels/resolve/main/fvm_seg/fvm_seg-739693dff3b4-sm_120.fatbin, 108 KB (a model has several kernel libraries: more files follow) (once; cached in /home/florian/.cache/ff_r5_tmp/tmp_ofmdec0/pytest-of-florian/pytest-0/test_gpu_oneformer_swinl_ade200/cache/blobs/sha256/01)
+WARNING  fastforks._core.files:files.py:510 downloading https://huggingface.co/shi-labs/oneformer_ade20k_swin_large/resolve/4a5bac8e64f82681a12db2e151a4c2f4ce6092b2/config.json, 82 KB (once; cached in /home/florian/.cache/ff_r5_tmp/tmp_ofmdec0/pytest-of-florian/pytest-0/test_gpu_oneformer_swinl_ade200/cache/blobs/sha256/27)
+WARNING  fastforks._core.files:files.py:510 downloading https://huggingface.co/shi-labs/oneformer_ade20k_swin_large/resolve/4a5bac8e64f82681a12db2e151a4c2f4ce6092b2/pytorch_model.bin, 839 MB (once; cached in /home/florian/.cache/ff_r5_tmp/tmp_ofmdec0/pytest-of-florian/pytest-0/test_gpu_oneformer_swinl_ade200/cache/blobs/sha256/c0)
+=========================== short test summary info ============================
+FAILED tests/test_golden.py::test_gpu[oneformer-swinl-ade20k@1-kernels] - fas...
+===================== 1 failed, 3460 deselected in 31.31s ======================
+## goldens FF_DEC_SDPA=1 SEGON=mask_up fab4d5ceb + diff 2026-12-07 10:17:46
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 3461 items / 3460 deselected / 1 selected
+
+tests/test_golden.py::test_gpu[oneformer-swinl-ade20k@1-kernels] 
+ERRORS oneformer-swinl-ade20k@1 kernels seg=mask_up logits mean 4.2949e-05 p99 0.0011728 (bound 0.001 0.01)
+
+PARITY oneformer-swinl-ade20k@1 kernels seg=mask_up mean 4.2949e-05 p99 0.0011728 (bound 0.001 0.01)
+PASSED
+
+===================== 1 passed, 3460 deselected in 31.21s ======================
+## final goldens SEGON= fab4d5ceb + diff 2026-12-07 10:19:34
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 3461 items / 3460 deselected / 1 selected
+
+tests/test_golden.py::test_gpu[oneformer-swinl-ade20k@1-kernels] 
+ERRORS oneformer-swinl-ade20k@1 kernels seg= logits mean 4.2949e-05 p99 0.0011728 (bound 0.001 0.01)
+
+PARITY oneformer-swinl-ade20k@1 kernels seg= mean 4.2949e-05 p99 0.0011728 (bound 0.001 0.01)
+PASSED
+
+===================== 1 passed, 3460 deselected in 30.94s ======================
+## final goldens SEGON=mask_up fab4d5ceb + diff 2026-12-07 10:20:07
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 3461 items / 3460 deselected / 1 selected
+
+tests/test_golden.py::test_gpu[oneformer-swinl-ade20k@1-kernels] 
+ERRORS oneformer-swinl-ade20k@1 kernels seg=mask_up logits mean 4.2949e-05 p99 0.0011728 (bound 0.001 0.01)
+
+PARITY oneformer-swinl-ade20k@1 kernels seg=mask_up mean 4.2949e-05 p99 0.0011728 (bound 0.001 0.01)
+PASSED
+
+===================== 1 passed, 3460 deselected in 31.03s ======================
