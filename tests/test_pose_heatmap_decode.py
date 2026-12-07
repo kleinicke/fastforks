@@ -114,4 +114,5 @@ def test_vitpose_decode_matches_the_full_blur() -> None:
     coords, score = vitpose.decode(hm)
     ref, ref_score = dark(hm.numpy(), SIGMA, RADIUS, CLIP)
     assert torch.equal(score, torch.from_numpy(ref_score))
-    torch.testing.assert_close(coords, torch.from_numpy(ref), atol=1e-4, rtol=0)
+    # the two sum the taps in another order: a few ulp in the nine values, up to 1.1e-4 px on a flat noise peak (ARM)
+    torch.testing.assert_close(coords, torch.from_numpy(ref), atol=5e-4, rtol=0)
