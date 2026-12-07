@@ -561,8 +561,8 @@ Note: the card has no kernels mode.
 
 | model | time (ms): original fp32 | portable fp32 | portable fp16 | kernels fp32 | kernels fp16 | peak memory (MiB, process footprint, fastest dtype): portable |
 |---|---|---|---|---|---|---|
-| [`ppocrv5-mobile`](../models/ocr.md#ppocrv5) | unsupported | 681 | 529 | unsupported | unsupported | 3162 |
-| [`ppocrv5-server`](../models/ocr.md#ppocrv5) | unsupported | 2067 | 1607 | unsupported | – | 6545 |
+| [`ppocrv5-mobile`](../models/ocr.md#ppocrv5) | unsupported | 761 | 550 | unsupported | unsupported | 3168 |
+| [`ppocrv5-server`](../models/ocr.md#ppocrv5) | unsupported | 2067 | 1668 | unsupported | – | 5726 |
 | [`ppocrv6-medium`](../models/ocr.md#ppocrv6) | – | OOM | 1385 | – | unsupported | 9535 |
 | [`ppocrv6-small`](../models/ocr.md#ppocrv6) | – | 630 | 546 | – | unsupported | 6203 |
 | [`ppocrv6-tiny`](../models/ocr.md#ppocrv6) | – | 303 | 288 | – | unsupported | 2957 |

@@ -11,7 +11,7 @@
 | software | macOS 27, mlx 0.32.4, torch 2.14 |
 | torch (rows) | 2.14.1 |
 | measured | 2026-11-19 to 2026-12-07 |
-| rows | 1904 in `docs/data/speed/apple-m1-pro-mlx-16gb.jsonl` |
+| rows | 1905 in `docs/data/speed/apple-m1-pro-mlx-16gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -505,8 +505,8 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 
 | model | time (ms): portable fp32 | portable fp16 | kernels fp32 | peak memory (MiB, process footprint, fastest dtype): portable |
 |---|---|---|---|---|
-| [`ppocrv5-mobile`](../models/ocr.md#ppocrv5) | 657 | 600 | unsupported | 1993 |
-| [`ppocrv5-server`](../models/ocr.md#ppocrv5) | 1909 | 1600 | – | 2679 |
+| [`ppocrv5-mobile`](../models/ocr.md#ppocrv5) | 288 | 229 | unsupported | 767 |
+| [`ppocrv5-server`](../models/ocr.md#ppocrv5) | 1588 | 1234 | unsupported | 1435 |
 | [`ppocrv6-medium`](../models/ocr.md#ppocrv6) | 1110 | 879 | unsupported | 1036 |
 | [`ppocrv6-small`](../models/ocr.md#ppocrv6) | 338 | 273 | unsupported | 776 |
 | [`ppocrv6-tiny`](../models/ocr.md#ppocrv6) | 130 | 111 | unsupported | 624 |

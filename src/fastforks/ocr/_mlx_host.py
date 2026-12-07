@@ -1,9 +1,10 @@
-"""The pixel steps of `_host` on the Apple GPU (MLX): the same integers and float32 values, bit for bit.
+"""The OCR pipeline of the MLX ports, `_host`'s pixel steps on the Apple GPU: the same values, bit for bit.
 
 OpenCV's 8-bit linear resize (detector input, recogniser lines), the bicubic perspective sampling of the text-line
 crops and the greedy CTC step of the recogniser's probabilities as Metal kernels and MLX operations; no PyTorch. The
 crop coordinates stay on the CPU (OpenCV sums them in float64, which Metal lacks), as do the DB boxes and the CTC
-decoding (`_host`). The kernels read every image size from their inputs, so one pipeline serves all sizes.
+decoding (`_host`); `read` runs these steps around the two networks. The kernels read every image size from their
+inputs, so one pipeline serves all sizes.
 """
 
 from __future__ import annotations
@@ -17,13 +18,13 @@ import numpy as np
 
 from fastforks._core.mlx import metal_kernel, mx
 from fastforks.detection._cv2_host import taps
-from fastforks.ocr import _crop
+from fastforks.ocr import _crop, _host
 from fastforks.ocr._runner import DET_MEAN, DET_STD, REC_HEIGHT, det_size, rec_width
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator, Sequence
 
-__all__ = ["Crops", "ctc_best", "det_input", "line_crops", "rec_batches"]
+__all__ = ["Crops", "ctc_best", "det_input", "line_crops", "read", "rec_batches"]
 
 F32 = np.float32
 _THREADS = 4  # threads at most for the crop coordinates of one image
@@ -258,3 +259,35 @@ def ctc_best(probs: mx.array) -> tuple[np.ndarray, np.ndarray]:
     p = mx.max(probs, axis=-1)
     mx.eval(p, k)
     return np.array(p), np.array(k).astype(np.int64)
+
+
+def read(  # noqa: PLR0913 - the pipeline's two networks, dictionary and fixed parameters
+    image: np.ndarray,
+    det: Callable[[mx.array], np.ndarray],
+    rec: Callable[[mx.array], mx.array],
+    chars: Sequence[str],
+    *,
+    batch: int,
+    box_threshold: float,
+    unclip_ratio: float,
+    max_candidates: int,
+) -> dict[str, np.ndarray | list[str]]:
+    """The text lines of a `[1, 3, H, W]` RGB image (PaddleX's OCR pipeline).
+
+    `det`: `det_input` -> the `[h, w]` shrink map. `rec`: a `rec_batches` input -> `[b, T, classes]` probabilities.
+    """
+    bgr = _host.levels(image)
+    quads = _host.text_boxes(
+        det(det_input(bgr)),
+        (bgr.shape[-2], bgr.shape[-1]),
+        box_threshold=box_threshold,
+        unclip_ratio=unclip_ratio,
+        max_candidates=max_candidates,
+    )
+    crops = line_crops(bgr, quads)
+    texts, scores = [""] * len(crops), np.zeros(len(crops), F32)
+    for ids, x in rec_batches(crops, batch):
+        t, s = _host.ctc_decode_best(*ctc_best(rec(x)), chars)
+        for k, i in enumerate(ids):
+            texts[i], scores[i] = t[k], s[k]
+    return {"boxes": quads.astype(F32), "texts": texts, "scores": scores}
