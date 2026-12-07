@@ -1364,7 +1364,7 @@
    ],
    "mlx": {
     "float16": "kernels",
-    "float32": "kernels"
+    "float32": "portable"
    },
    "mps_dtype": "float16",
    "passed": {
@@ -1442,7 +1442,7 @@
    ],
    "dtypes": {
     "float16": "portable",
-    "float32": "portable"
+    "float32": "kernels"
    },
    "mlx_default": [
     "portable",
@@ -1450,7 +1450,7 @@
    ],
    "mlx": {
     "float16": "portable",
-    "float32": "portable"
+    "float32": "kernels"
    },
    "passed": {
     "kernels": [
@@ -2489,6 +2489,7 @@
     "float16": "portable",
     "float32": "portable"
    },
+   "mps_dtype": "float16",
    "passed": {
     "portable": [
      "float16",
@@ -3278,7 +3279,7 @@
   "dinov2-vits14@1": {
    "auto": [
     "portable",
-    "float16"
+    "float32"
    ],
    "dtypes": {
     "float16": "portable",
@@ -3286,7 +3287,7 @@
    },
    "mlx_default": [
     "portable",
-    "float16"
+    "float32"
    ],
    "mlx": {
     "float16": "portable",
@@ -3533,6 +3534,7 @@
     "float16": "portable",
     "float32": "portable"
    },
+   "mps_dtype": "float16",
    "passed": {
     "portable": [
      "float16",
@@ -7886,7 +7888,7 @@
   "mobilenetv1_100.ra4_e3600_r224_in1k@1": {
    "auto": [
     "portable",
-    "float16"
+    "float32"
    ],
    "dtypes": {
     "float16": "portable",
@@ -7894,7 +7896,7 @@
    },
    "mlx_default": [
     "portable",
-    "float16"
+    "float32"
    ],
    "mlx": {
     "float16": "portable",
@@ -8668,7 +8670,6 @@
     "float32": "portable"
    },
    "mps_auto": [
-    "",
     "float16"
    ],
    "passed": {
@@ -8752,7 +8753,6 @@
     "float32": "portable"
    },
    "mps_auto": [
-    "",
     "float16"
    ],
    "passed": {
@@ -8895,7 +8895,7 @@
   "pe-spatial-t16-512@1": {
    "auto": [
     "portable",
-    "float16"
+    "float32"
    ],
    "dtypes": {
     "float16": "portable",
@@ -8903,7 +8903,7 @@
    },
    "mlx_default": [
     "portable",
-    "float16"
+    "float32"
    ],
    "mlx": {
     "float16": "portable",
@@ -9898,19 +9898,19 @@
   "resnet18.tv_in1k@1": {
    "auto": [
     "portable",
-    "float16"
+    "float32"
    ],
    "dtypes": {
     "float16": "portable",
-    "float32": "kernels"
+    "float32": "portable"
    },
    "mlx_default": [
     "portable",
-    "float16"
+    "float32"
    ],
    "mlx": {
     "float16": "portable",
-    "float32": "kernels"
+    "float32": "portable"
    },
    "mps_dtype": "float16",
    "passed": {
@@ -12704,7 +12704,7 @@
   "shufflenet_v2_x1_0.tv_in1k@1": {
    "auto": [
     "portable",
-    "float32"
+    "float16"
    ],
    "dtypes": {
     "float16": "portable",
@@ -12712,7 +12712,7 @@
    },
    "mlx_default": [
     "portable",
-    "float32"
+    "float16"
    ],
    "mlx": {
     "float16": "portable",
@@ -13197,7 +13197,7 @@
   "starnet_s2.in1k@1": {
    "auto": [
     "portable",
-    "float32"
+    "float16"
    ],
    "dtypes": {
     "float16": "portable",
@@ -13205,7 +13205,7 @@
    },
    "mlx_default": [
     "portable",
-    "float32"
+    "float16"
    ],
    "mlx": {
     "float16": "portable",
@@ -14102,8 +14102,7 @@
     "float16"
    ],
    "dtypes": {
-    "float16": "portable",
-    "float32": "portable"
+    "float16": "portable"
    },
    "mlx_default": [
     "portable",

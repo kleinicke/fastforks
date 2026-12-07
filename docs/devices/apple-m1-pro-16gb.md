@@ -219,12 +219,12 @@ Note: the original needs flex_gemm, a CUDA-only extension.
 | [`coatnet_rmlp_2_rw_224.sw_in1k`](../models/classification.md#coatnet) | 51.9 | 44.1 | 38.9 | unsupported | unsupported | 2140 | 1925 |
 | [`coatnet_rmlp_nano_rw_224.sw_in1k`](../models/classification.md#coatnet) | 21.9 | 19.8 | 18.4 | unsupported | unsupported | 1627 | 544 |
 | [`convnext_base.fb_in1k`](../models/classification.md#convnext) | 26.7 | 27.8 | 25.8 | – | unsupported | 2061 | 2001 |
-| [`convnext_base.fb_in22k_ft_in1k`](../models/classification.md#convnext) | 25.7 | 28.0 | 27.7 | – | unsupported | 2092 | 1973 |
+| [`convnext_base.fb_in22k_ft_in1k`](../models/classification.md#convnext) | 25.7 | 26.2 | 25.4 | – | unsupported | 2092 | 2003 |
 | [`convnext_base.fb_in22k_ft_in1k_384`](../models/classification.md#convnext) | 51.9 | 56.5 | 49.1 | – | unsupported | 2065 | 1975 |
 | [`convnext_large.fb_in1k`](../models/classification.md#convnext) | 42.7 | 41.1 | 38.4 | – | unsupported | 2775 | 2752 |
 | [`convnext_large.fb_in22k_ft_in1k`](../models/classification.md#convnext) | 40.8 | 41.7 | 38.5 | – | unsupported | 2770 | 2753 |
 | [`convnext_large.fb_in22k_ft_in1k_384`](../models/classification.md#convnext) | 90.3 | 90.0 | 80.2 | – | unsupported | 2942 | 2754 |
-| [`convnext_small.fb_in1k`](../models/classification.md#convnext) | 20.3 | 20.9 | 19.0 | – | unsupported | 881 | 850 |
+| [`convnext_small.fb_in1k`](../models/classification.md#convnext) | 20.3 | 20.7 | 19.0 | – | unsupported | 881 | 851 |
 | [`convnext_small.fb_in22k_ft_in1k`](../models/classification.md#convnext) | 20.3 | 22.6 | 20.6 | – | unsupported | 825 | 823 |
 | [`convnext_small.fb_in22k_ft_in1k_384`](../models/classification.md#convnext) | 34.8 | 34.8 | 31.8 | – | unsupported | 1890 | 852 |
 | [`convnext_tiny.fb_in1k`](../models/classification.md#convnext) | 12.0 | 13.3 | 12.6 | – | unsupported | 706 | 609 |
@@ -234,14 +234,14 @@ Note: the original needs flex_gemm, a CUDA-only extension.
 | [`davit_base.msft_in1k`](../models/classification.md#davit) | 34.5 | 34.4 | 31.2 | unsupported | unsupported | 2060 | 1991 |
 | [`davit_small.msft_in1k`](../models/classification.md#davit) | 26.4 | 25.6 | 24.4 | unsupported | unsupported | 957 | 822 |
 | [`davit_tiny.msft_in1k`](../models/classification.md#davit) | 15.0 | 14.8 | 14.0 | unsupported | unsupported | 738 | 651 |
-| [`deit_base_patch16_224.fb_in1k`](../models/classification.md#deit) | 17.5 | 19.4 | 16.5 | – | unsupported | 1147 | 1159 |
+| [`deit_base_patch16_224.fb_in1k`](../models/classification.md#deit) | 17.5 | 19.3 | 15.5 | – | unsupported | 1147 | 1187 |
 | [`densenet121.tv_in1k`](../models/classification.md#densenet) | 31.5 | 28.7 | 27.7 | – | unsupported | 554 | 704 |
 | [`dinov2_vitl14_lc`](../models/classification.md#dinov2_linear_cls) | 64.1 | 64.7 | 58.4 | – | unsupported | 3291 | 3288 |
 | [`docling-figure-classifier-v2.5`](../models/classification.md#document_figure) | – | 12.9 | 13.6 | – | unsupported | – | 562 |
 | [`efficientformer_l1.snap_dist_in1k`](../models/classification.md#efficientformer) | 12.5 | 8.33 | 8.00 | unsupported | unsupported | 550 | 610 |
 | [`efficientformer_l3.snap_dist_in1k`](../models/classification.md#efficientformer) | 21.6 | 16.1 | 15.0 | unsupported | unsupported | 747 | 862 |
 | [`efficientformer_l7.snap_dist_in1k`](../models/classification.md#efficientformer) | 34.9 | 27.2 | 25.2 | unsupported | unsupported | 1146 | 2268 |
-| [`efficientformerv2_l.snap_dist_in1k`](../models/classification.md#efficientformerv2) | 49.8 | 28.9 | 28.5 | unsupported | unsupported | 763 | 878 |
+| [`efficientformerv2_l.snap_dist_in1k`](../models/classification.md#efficientformerv2) | 49.8 | 29.1 | 28.6 | unsupported | unsupported | 763 | 877 |
 | [`efficientformerv2_s0.snap_dist_in1k`](../models/classification.md#efficientformerv2) | 21.0 | 11.7 | 12.0 | unsupported | unsupported | 483 | 522 |
 | [`efficientformerv2_s1.snap_dist_in1k`](../models/classification.md#efficientformerv2) | 24.6 | 14.5 | 14.3 | unsupported | unsupported | 521 | 599 |
 | [`efficientformerv2_s2.snap_dist_in1k`](../models/classification.md#efficientformerv2) | 36.4 | 21.6 | 21.8 | unsupported | unsupported | 575 | 639 |
@@ -250,7 +250,7 @@ Note: the original needs flex_gemm, a CUDA-only extension.
 | [`efficientnet_v2_s.tv_in1k`](../models/classification.md#efficientnetv2) | 45.9 | 34.1 | 34.2 | – | unsupported | 638 | 657 |
 | [`efficientvit_b2.r288_in1k`](../models/classification.md#efficientvit) | 25.7 | 18.6 | 18.8 | – | unsupported | 1695 | 1647 |
 | [`eva02_large_patch14_448.mim_m38m_ft_in22k_in1k`](../models/classification.md#eva02) | 267 | 273 | 246 | – | unsupported | 3515 | 2937 |
-| [`falconsai-nsfw-vit`](../models/classification.md#nsfw_vit) | 18.8 | 18.1 | 15.8 | – | unsupported | 1121 | 1236 |
+| [`falconsai-nsfw-vit`](../models/classification.md#nsfw_vit) | 18.8 | 17.0 | 15.3 | – | unsupported | 1121 | 1264 |
 | [`focalnet_base_lrf.ms_in1k`](../models/classification.md#focalnet) | 44.7 | 44.3 | 42.6 | unsupported | unsupported | 2225 | 2035 |
 | [`focalnet_base_srf.ms_in1k`](../models/classification.md#focalnet) | 41.8 | 41.1 | 39.4 | unsupported | unsupported | 2222 | 2031 |
 | [`focalnet_small_lrf.ms_in1k`](../models/classification.md#focalnet) | 35.2 | 35.4 | 33.3 | unsupported | unsupported | 921 | 852 |
@@ -267,7 +267,7 @@ Note: the original needs flex_gemm, a CUDA-only extension.
 | [`inception_v3.tv_in1k`](../models/classification.md#inception_v3) | 27.7 | 17.4 | 16.5 | – | unsupported | 730 | 780 |
 | [`mobilenet_v2.tv2_in1k`](../models/classification.md#mobilenetv2) | 12.4 | 6.43 | 6.33 | – | unsupported | 396 | 467 |
 | [`mobilenet_v3_large.tv2_in1k`](../models/classification.md#mobilenetv3) | 13.4 | 8.56 | 8.23 | – | unsupported | 440 | 514 |
-| [`mobilenetv1_100.ra4_e3600_r224_in1k`](../models/classification.md#mobilenetv1) | 8.11 | 4.86 | 4.10 | – | unsupported | 446 | 432 |
+| [`mobilenetv1_100.ra4_e3600_r224_in1k`](../models/classification.md#mobilenetv1) | 8.11 | 5.28 | 4.16 | – | unsupported | 446 | 461 |
 | [`mobilenetv4_conv_medium.e500_r256_in1k`](../models/classification.md#mobilenetv4) | 18.1 | 13.8 | 9.82 | – | unsupported | 544 | 563 |
 | [`pplcnet-doc-ori`](../models/classification.md#pplcnet) | – | 4.75 | 4.62 | – | unsupported | – | 471 |
 | [`regnety_160.tv2_in1k`](../models/classification.md#regnet) | 46.1 | 41.2 | 34.0 | – | unsupported | 2209 | 2046 |
@@ -282,15 +282,15 @@ Note: the original needs flex_gemm, a CUDA-only extension.
 | [`repvit_m2_3.dist_300e_in1k`](../models/classification.md#repvit) | 54.1 | 28.7 | 28.1 | – | unsupported | 685 | 603 |
 | [`repvit_m2_3.dist_450e_in1k`](../models/classification.md#repvit) | 53.9 | 28.0 | 27.7 | – | unsupported | 692 | 604 |
 | [`resnet152.tv2_in1k`](../models/classification.md#resnet) | 41.1 | 26.2 | 24.1 | – | unsupported | 1007 | 1094 |
-| [`resnet18.tv_in1k`](../models/classification.md#resnet) | 7.25 | 5.15 | 4.86 | – | unsupported | 466 | 471 |
+| [`resnet18.tv_in1k`](../models/classification.md#resnet) | 7.25 | 8.46 | 6.97 | – | unsupported | 466 | 499 |
 | [`resnet50.tv2_in1k`](../models/classification.md#resnet) | 16.8 | 12.0 | 10.2 | – | unsupported | 669 | 690 |
-| [`shufflenet_v2_x1_0.tv_in1k`](../models/classification.md#shufflenetv2) | 12.1 | 6.48 | 6.28 | – | unsupported | 364 | 413 |
+| [`shufflenet_v2_x1_0.tv_in1k`](../models/classification.md#shufflenetv2) | 12.1 | 7.31 | 7.22 | – | unsupported | 364 | 420 |
 | [`shvit_s1.in1k`](../models/classification.md#shvit) | 17.8 | 10.9 | 10.8 | unsupported | unsupported | 493 | 432 |
 | [`shvit_s2.in1k`](../models/classification.md#shvit) | 18.7 | 12.1 | 13.5 | unsupported | unsupported | 536 | 481 |
 | [`shvit_s3.in1k`](../models/classification.md#shvit) | 20.2 | 13.0 | 14.8 | unsupported | unsupported | 557 | 501 |
 | [`squeezenet1_1.tv_in1k`](../models/classification.md#squeezenet) | 4.03 | 3.82 | 3.73 | – | unsupported | 347 | 339 |
-| [`starnet_s1.in1k`](../models/classification.md#starnet) | 13.0 | 8.29 | 8.08 | – | unsupported | 436 | 413 |
-| [`starnet_s2.in1k`](../models/classification.md#starnet) | 11.4 | 7.34 | 7.07 | – | unsupported | 440 | 446 |
+| [`starnet_s1.in1k`](../models/classification.md#starnet) | 13.0 | 8.50 | 8.53 | – | unsupported | 436 | 443 |
+| [`starnet_s2.in1k`](../models/classification.md#starnet) | 11.4 | 7.61 | 7.52 | – | unsupported | 440 | 444 |
 | [`starnet_s3.in1k`](../models/classification.md#starnet) | 14.4 | 9.79 | 9.31 | – | unsupported | 464 | 470 |
 | [`starnet_s4.in1k`](../models/classification.md#starnet) | 18.8 | 12.9 | 12.4 | – | unsupported | 486 | 487 |
 | [`swin_base_patch4_window7_224.ms_in22k_ft_in1k`](../models/classification.md#swin) | 37.5 | 28.3 | 25.3 | – | unsupported | 2062 | 1946 |
@@ -298,7 +298,7 @@ Note: the original needs flex_gemm, a CUDA-only extension.
 | [`tiny_vit_21m_224.dist_in22k_ft_in1k`](../models/classification.md#tinyvit) | 15.2 | 11.6 | 11.3 | – | unsupported | 679 | 569 |
 | [`tiny_vit_5m_224.dist_in22k_ft_in1k`](../models/classification.md#tinyvit) | 12.8 | 9.88 | 9.68 | – | unsupported | 465 | 438 |
 | [`vgg16.tv_in1k`](../models/classification.md#vgg) | 13.6 | 14.7 | 11.8 | – | unsupported | 2438 | 2463 |
-| [`vit_base_patch16_224.augreg2_in21k_ft_in1k`](../models/classification.md#vit) | 17.4 | 17.0 | 15.6 | – | unsupported | 1258 | 1185 |
+| [`vit_base_patch16_224.augreg2_in21k_ft_in1k`](../models/classification.md#vit) | 17.4 | 17.1 | 16.2 | – | unsupported | 1258 | 1186 |
 | [`vit_so400m_patch14_siglip_378.webli_ft_in1k`](../models/classification.md#siglip) | 215 | 214 | 196 | – | unsupported | 3973 | 3936 |
 
 Note: no Metal kernels for this family (card mps_kernels).
@@ -330,10 +330,10 @@ Note: the card has no kernels mode.
 
 | model | time (ms): original fp32 | portable fp32 | portable fp16 | kernels fp16 | peak memory (MiB, process footprint, fastest dtype): original | portable |
 |---|---|---|---|---|---|---|
-| [`wd-convnext-tagger-v3`](../models/classification.md#wd_tagger) | 68.5 | 66.2 | 55.7 | unsupported | 2379 | 2040 |
+| [`wd-convnext-tagger-v3`](../models/classification.md#wd_tagger) | 68.5 | 66.3 | 55.8 | unsupported | 2379 | 2041 |
 | [`wd-eva02-large-tagger-v3`](../models/classification.md#wd_tagger) | 268 | 266 | 235 | unsupported | 3754 | 2976 |
 | [`wd-vit-large-tagger-v3`](../models/classification.md#wd_tagger) | 222 | 221 | 201 | unsupported | 3318 | 3304 |
-| [`wd-vit-tagger-v3`](../models/classification.md#wd_tagger) | 59.6 | 58.6 | 52.3 | unsupported | 2463 | 2064 |
+| [`wd-vit-tagger-v3`](../models/classification.md#wd_tagger) | 59.6 | 58.3 | 52.3 | unsupported | 2463 | 2095 |
 
 Note: no Metal kernels for this family (card mps_kernels).
 
@@ -646,9 +646,9 @@ Note: no Metal kernels for this family (card mps_kernels).
 | [`rtmpose-s-face6`](../models/pose.md#rtmpose) | 170 | 40.3 | 38.3 | 32.8 | – | 5.2x | 1.2x | 1861 | 1548 | 1551 |
 | [`rtmpose-s-halpe26`](../models/pose.md#rtmpose) | 160 | 33.3 | 29.7 | 26.9 | – | 6.0x | 1.1x | 1831 | 1527 | 1534 |
 | [`rtmpose-t`](../models/pose.md#rtmpose) | 157 | 26.7 | 26.2 | 20.9 | – | 7.5x | 1.3x | 1804 | 1477 | 1487 |
-| [`rtmpose-t-face6`](../models/pose.md#rtmpose) | 162 | 34.1 | 33.3 | 26.3 | – | 6.1x | 1.3x | 1820 | 1497 | 1505 |
+| [`rtmpose-t-face6`](../models/pose.md#rtmpose) | 162 | 34.6 | 34.1 | 26.5 | – | 6.1x | 1.3x | 1820 | 1504 | 1506 |
 | [`rtmpose-t-halpe26`](../models/pose.md#rtmpose) | 156 | 26.6 | 26.6 | 21.7 | – | 7.2x | 1.2x | 1816 | 1485 | 1486 |
-| [`rtmpose-x-halpe26-384`](../models/pose.md#rtmpose) | 395 | 252 | 222 | 235 | – | 1.7x | 0.9x | 3244 | 2042 | 2121 |
+| [`rtmpose-x-halpe26-384`](../models/pose.md#rtmpose) | 395 | 245 | 219 | 230 | – | 1.7x | 1.0x | 3244 | 2040 | 2121 |
 | [`rtmw-l`](../models/pose.md#rtmpose) | 294 | 142 | 125 | 137 | – | 2.1x | 0.9x | 2064 | 2079 | 2097 |
 | [`rtmw-l-384`](../models/pose.md#rtmpose) | 455 | 292 | 259 | 279 | – | 1.6x | 0.9x | 2071 | 2102 | 2095 |
 | [`rtmw-m`](../models/pose.md#rtmpose) | 243 | 96.6 | 90.0 | 95.8 | – | 2.5x | 0.9x | 2018 | 1784 | 1897 |
@@ -677,7 +677,7 @@ Note: no Metal kernels for this family (card mps_kernels).
 | [`c-radio-v3-l`](../models/features.md#c_radio) | 62.3 | 56.7 | 50.1 | unsupported | – | – | 2561 | 2477 | – |
 | [`c-radio-v4-h`](../models/features.md#c_radio) | 98.2 | 96.7 | 86.2 | unsupported | – | – | 3587 | 4631 | – |
 | [`c-radio-v4-so400m`](../models/features.md#c_radio) | 66.7 | 65.5 | 58.1 | unsupported | – | – | 2561 | 2826 | – |
-| [`clip-b16-laion2b`](../models/features.md#clip) | 19.8 | 19.1 | 17.1 | unsupported | – | – | 1348 | 1154 | – |
+| [`clip-b16-laion2b`](../models/features.md#clip) | 19.8 | 17.2 | 15.5 | unsupported | – | – | 1348 | 1185 | – |
 | [`clip-b16-openai`](../models/features.md#clip) | 18.5 | 17.4 | 15.9 | unsupported | – | – | 1592 | 1183 | – |
 | [`clip-h14-378-dfn5b`](../models/features.md#clip) | 232 | 137 | 111 | unsupported | – | – | 7408 | 5676 | – |
 | [`clip-h14-dfn5b`](../models/features.md#clip) | 199 | 130 | 110 | unsupported | – | – | 7403 | 5680 | – |
@@ -691,13 +691,13 @@ Note: no Metal kernels for this family (card mps_kernels).
 | [`convnext_large.fb_in22k`](../models/features.md#convnext_features) | 61.6 | 40.8 | 38.1 | unsupported | – | – | 5446 | 2842 | – |
 | [`convnext_small.fb_in22k`](../models/features.md#convnext_features) | 25.2 | 20.6 | 18.7 | unsupported | – | – | 2497 | 912 | – |
 | [`convnext_tiny.fb_in22k`](../models/features.md#convnext_features) | 14.6 | 12.3 | 12.1 | unsupported | – | – | 2148 | 671 | – |
-| [`dinov2-vitb14`](../models/features.md#dinov2) | 28.5 | 26.1 | 24.7 | unsupported | – | – | 998 | 778 | – |
+| [`dinov2-vitb14`](../models/features.md#dinov2) | 28.5 | 24.0 | 21.9 | unsupported | – | – | 998 | 667 | – |
 | [`dinov2-vitb14-reg`](../models/features.md#dinov2) | 51.0 | 48.2 | 46.4 | unsupported | – | – | 1013 | 779 | – |
 | [`dinov2-vitg14`](../models/features.md#dinov2) | 271 | 251 | 218 | unsupported | – | – | 8904 | 4504 | – |
 | [`dinov2-vitg14-reg`](../models/features.md#dinov2) | 294 | 299 | 261 | unsupported | – | – | 8897 | 4505 | – |
 | [`dinov2-vitl14`](../models/features.md#dinov2) | 75.9 | 68.0 | 58.5 | unsupported | – | – | 3165 | 1427 | – |
 | [`dinov2-vitl14-reg`](../models/features.md#dinov2) | 107 | 106 | 95.7 | unsupported | – | – | 3168 | 1566 | – |
-| [`dinov2-vits14`](../models/features.md#dinov2) | 12.8 | 13.6 | 12.7 | unsupported | – | – | 476 | 346 | – |
+| [`dinov2-vits14`](../models/features.md#dinov2) | 12.8 | 13.1 | 11.9 | unsupported | – | – | 476 | 400 | – |
 | [`dinov2-vits14-reg`](../models/features.md#dinov2) | 24.8 | 25.0 | 23.7 | unsupported | – | – | 476 | 346 | – |
 | [`dinov3-convnext-base`](../models/features.md#dinov3_convnext) | 32.2 | 25.4 | 22.9 | unsupported | – | – | 1749 | 617 | – |
 | [`dinov3-convnext-large`](../models/features.md#dinov3_convnext) | 49.1 | 40.7 | 36.9 | unsupported | – | – | 2107 | 1958 | – |
@@ -706,18 +706,18 @@ Note: no Metal kernels for this family (card mps_kernels).
 | [`dinov3-vitb16`](../models/features.md#dinov3) | 24.9 | 19.6 | 18.6 | unsupported | – | – | 721 | 634 | – |
 | [`dinov3-vith16plus`](../models/features.md#dinov3) | 174 | 167 | 143 | unsupported | – | – | 4593 | 3467 | – |
 | [`dinov3-vitl16`](../models/features.md#dinov3) | 71.2 | 71.7 | 61.5 | unsupported | – | – | 2465 | 1473 | – |
-| [`dinov3-vits16`](../models/features.md#dinov3) | 13.4 | 11.5 | 11.4 | unsupported | – | – | 446 | 338 | – |
-| [`pe-core-b16-224`](../models/features.md#perception_encoder) | 25.2 | 19.9 | 19.8 | 16.3 | 1.5x | 1.2x | 1440 | 1244 | 1245 |
+| [`dinov3-vits16`](../models/features.md#dinov3) | 13.4 | 11.7 | 10.4 | unsupported | – | – | 446 | 342 | – |
+| [`pe-core-b16-224`](../models/features.md#perception_encoder) | 25.2 | 20.4 | 20.4 | 17.0 | 1.5x | 1.2x | 1440 | 1245 | 1245 |
 | [`pe-core-g14-448`](../models/features.md#perception_encoder) | 639 | 369 | 367 | 313 | 2.0x | 1.2x | 16765 | 10793 | 11495 |
 | [`pe-core-l14-336`](../models/features.md#perception_encoder) | 102 | 69.3 | 69.4 | 58.5 | 1.7x | 1.2x | 4553 | 3314 | 3319 |
-| [`pe-core-s16-384`](../models/features.md#perception_encoder) | 24.8 | 10.4 | 11.0 | 8.80 | 2.8x | 1.2x | 632 | 517 | 557 |
+| [`pe-core-s16-384`](../models/features.md#perception_encoder) | 24.8 | 11.0 | 11.2 | 10.5 | 2.4x | 1.1x | 632 | 545 | 591 |
 | [`pe-core-t16-384`](../models/features.md#perception_encoder) | 16.3 | 7.43 | 7.94 | 10.6 | 1.5x | 0.7x | 406 | 362 | 368 |
 | [`pe-spatial-b16-512`](../models/features.md#perception_encoder) | 47.1 | 19.1 | 19.3 | 15.9 | 3.0x | 1.2x | 1353 | 1031 | 1188 |
 | [`pe-spatial-g14-448`](../models/features.md#perception_encoder) | 645 | 376 | 1484 | 2966 | 0.2x | 0.1x | 16536 | 9688 | 11039 |
 | [`pe-spatial-l14-448`](../models/features.md#perception_encoder) | 106 | 70.8 | 83.0 | 69.8 | 1.5x | 1.0x | 4453 | 3265 | 3273 |
-| [`pe-spatial-s16-512`](../models/features.md#perception_encoder) | 24.2 | 12.8 | 12.8 | 8.97 | 2.7x | 1.4x | 608 | 500 | 509 |
-| [`pe-spatial-t16-512`](../models/features.md#perception_encoder) | 16.4 | 6.94 | 7.46 | 5.94 | 2.8x | 1.2x | 402 | 387 | 396 |
-| [`siglip2-b16-256`](../models/features.md#siglip2) | 34.1 | 20.7 | 16.9 | unsupported | – | – | 1432 | 1213 | – |
+| [`pe-spatial-s16-512`](../models/features.md#perception_encoder) | 24.2 | 9.92 | 10.5 | 8.31 | 2.9x | 1.2x | 608 | 530 | 540 |
+| [`pe-spatial-t16-512`](../models/features.md#perception_encoder) | 16.4 | 6.89 | 7.45 | 5.91 | 2.8x | 1.2x | 402 | 388 | 396 |
+| [`siglip2-b16-256`](../models/features.md#siglip2) | 34.1 | 20.1 | 15.9 | unsupported | – | – | 1432 | 1242 | – |
 | [`siglip2-b16-512`](../models/features.md#siglip2) | 51.1 | 17.2 | 15.8 | unsupported | – | – | 1439 | 1248 | – |
 | [`siglip2-g16-256`](../models/features.md#siglip2) | 227 | 180 | 143 | unsupported | – | – | 11991 | 9296 | – |
 | [`siglip2-g16-384`](../models/features.md#siglip2) | 278 | 181 | 143 | unsupported | – | – | 11329 | 9238 | – |
@@ -947,7 +947,7 @@ Note: original needs cupy (CUDA softsplat kernels), no CUDA on the Mac.
 | model | time (ms): original fp32 | portable fp32 | portable fp16 | kernels fp32 | kernels fp16 | kernels bf16 | peak memory (MiB, process footprint, fastest dtype): original | portable |
 |---|---|---|---|---|---|---|---|---|
 | [`big-lama`](../models/restoration.md#lama) | 334 | 241 | 214 | – | unsupported | – | 2096 | 1679 |
-| [`codeformer`](../models/restoration.md#codeformer) | 274 | 260 | 196 | unsupported | unsupported | – | 3182 | 1866 |
+| [`codeformer`](../models/restoration.md#codeformer) | 274 | 259 | 195 | unsupported | unsupported | – | 3182 | 1886 |
 | [`dat-2-x4`](../models/restoration.md#dat) | 89592 | 11525 | 9404 | – | unsupported | – | 13698 | 10600 |
 | [`dat-light-x4`](../models/restoration.md#dat) | 3668 | 2992 | 2562 | – | unsupported | – | 6317 | 6851 |
 | [`dat-x4`](../models/restoration.md#dat) | 18351 | 21047 | 10512 | – | unsupported | – | 13512 | 10620 |
