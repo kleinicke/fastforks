@@ -414,7 +414,7 @@ exist) and the MPS goldens, all passing. Still open:
 
 - `nlf-l@1`: `pose/models/nlf` (PyTorch portable and a hand-written MLX `portable_mlx`, fp32 / fp16; the 24 SMPL
   joints), golden from the author's code (`tools/golden/nlf.py`: CPU, network float32). Noncommercial weights.
-- CUDA (RTX 5060 Ti, 2026-12-03, [results](../../results/2026-12-03_nlf_cuda/summary.md)): deviation from the CPU fp32
+- CUDA (RTX 5060 Ti, 2026-12-03): deviation from the CPU fp32
   run on the golden input: fp32 0.13 px / 0.32 mm max, fp16 0.33 px / 0.8 mm. Synthetic 360x640 (5 people) / 1080x1920
   (15), warm ms, peak alloc MB:
 
