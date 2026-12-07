@@ -1,0 +1,6 @@
+## 32a48a01f 2026-12-07 09:32:13 NVIDIA GeForce RTX 5060 Ti
+(1, 96, 270, 480) x3  dwln7_8 718.6 us  dwln7_16 806.5 us  dwln7_32 830.0 us  dw_conv 244.8 us eq 0.6065 err max 0.00781 mean 0.000242  | current err max 0.026 mean 0.000428
+(1, 192, 135, 240) x3  dwln7_8 187.4 us  dwln7_16 196.0 us  dwln7_32 193.3 us  dw_conv 134.8 us eq 0.5359 err max 0.00151 mean 4.26e-05  | current err max 0.00357 mean 9.39e-05
+(1, 384, 135, 240) x17  dwln7_8 367.9 us  dwln7_16 370.0 us  dwln7_32 398.0 us  dw_conv 248.0 us eq 0.6051 err max 0.00124 mean 2.16e-05  | current err max 0.00222 mean 4.32e-05
+(1, 768, 135, 240) x3  dwln7_8 723.6 us  dwln7_16 734.3 us  dwln7_32 650.3 us  dw_conv 525.4 us eq 0.6028 err max 0.00812 mean 0.000117  | current err max 0.0246 mean 0.000245
+total ms: {8: 11.142, 16: 11.5, 32: 11.787, 'dw': 6.931}

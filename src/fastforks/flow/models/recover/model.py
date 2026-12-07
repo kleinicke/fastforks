@@ -19,7 +19,7 @@ from fastforks._core.checkpoint import check_fits
 from fastforks._core.half import fp16_accumulate
 from fastforks._core.patch import is_base, override
 from fastforks.flow._runner import Forward, Runner
-from fastforks.kernels import cudnn_hacc, dpt_fused, flow_upsample, recover_motion
+from fastforks.kernels import cudnn_hacc, dpt_fused, dw_conv, flow_upsample, recover_motion
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 
@@ -85,7 +85,11 @@ def _mlp_fused(x: torch.Tensor, y: torch.Tensor, fc1: nn.Linear, fc2: nn.Linear)
 
 
 def _dw_norm(conv: nn.Conv2d, norm: nn.Module, x: torch.Tensor) -> torch.Tensor:
-    """`norm(conv(x).permute(0, 2, 3, 1))`: one `recover_motion` kernel for a channels-last fp16 input."""
+    """`norm(conv(x).permute(0, 2, 3, 1))`: one `dw_conv` or `recover_motion` kernel for a channels-last fp16 input."""
+    w16 = getattr(conv, "dw_w16", None)
+    if w16 is not None and x.is_contiguous(memory_format=torch.channels_last) and x.data_ptr() % 16 == 0:
+        bias = cast("torch.Tensor", conv.bias)
+        return dw_conv.dw7_layer_norm(x, w16, bias, norm.weight, norm.bias, norm.eps)
     taps = getattr(conv, "dw_taps", None)
     if taps is not None and x.is_contiguous(memory_format=torch.channels_last) and x.data_ptr() % 4 == 0:
         return recover_motion.dwconv7_layer_norm(x, taps, cast("torch.Tensor", conv.bias), norm)
@@ -101,8 +105,12 @@ def _convnext_block_fused(self: ConvNextBlock, x: torch.Tensor) -> torch.Tensor:
 
 
 @torch.no_grad()
-def _prepare_dw_norm(conv: nn.Conv2d) -> None:
-    """Give a ConvNeXt 7 x 7 depthwise conv its fp32 `[49, C]` taps for `recover_motion.dwconv7_layer_norm`."""
+def _prepare_dw_norm(conv: nn.Conv2d, *, dw: bool) -> None:
+    """Give a ConvNeXt 7 x 7 depthwise conv its taps for `_dw_norm`.
+
+    fp16 `[7, 7, C]` for `dw_conv.dw7_layer_norm` if `dw` and C fits (1.6x faster at 1080x1920,
+    results/kgap_trt/rcx_dwln), else fp32 `[49, C]` for `recover_motion.dwconv7_layer_norm`.
+    """
     c = conv.out_channels
     if (
         conv.groups == c == conv.in_channels
@@ -114,11 +122,14 @@ def _prepare_dw_norm(conv: nn.Conv2d) -> None:
         and c % 32 == 0
         and c <= recover_motion.DWLN_CHANNELS
     ):
+        if dw and c in dw_conv.LN_CHANNELS:
+            conv.register_buffer("dw_w16", conv.weight[:, 0].permute(1, 2, 0).half().contiguous(), persistent=False)
+            return
         taps = conv.weight[:, 0].float().permute(1, 2, 0).reshape(49, c).contiguous()
         conv.register_buffer("dw_taps", taps, persistent=False)
 
 
-def _fuse_mlps(net: nn.Module, device: torch.device) -> int:
+def _fuse_mlps(net: nn.Module, device: torch.device, *, dw: bool = False) -> int:
     """Route the ConvNeXt MLPs (Linear-GELU-Linear + residual) through `dpt_fused` GEMM epilogues.
 
     The 7 x 7 depthwise conv + LayerNorm before each runs as one `recover_motion` kernel.
@@ -134,7 +145,7 @@ def _fuse_mlps(net: nn.Module, device: torch.device) -> int:
         else:
             continue
         if ok:
-            _prepare_dw_norm(conv)
+            _prepare_dw_norm(conv, dw=dw)
             override(m, fn)
             n += 1
     return n
@@ -354,7 +365,7 @@ class Kernels(Portable):
             raise RuntimeError(msg)
 
         if ctx.dtype == "float16":
-            _fuse_mlps(self.net, ctx.device)
+            _fuse_mlps(self.net, ctx.device, dw="dw_conv" in ctx.card.kernel_libs_on(ctx.device))
             if ctx.params.arch == "mn":
                 _fvm_mobilenet(self.net)
             elif ctx.params.arch == "rn":
