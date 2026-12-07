@@ -56,6 +56,10 @@ UNMEASURED: dict[str, str] = {  # ref: why it has no tested size
         ],
         "added on the Mac; tools/bench_sizes.py needs the CUDA box",
     ),
+    **dict.fromkeys(
+        ["gem-x-body", "nlf-l", "sam-3d-body-dinov3-h"],
+        "body-mesh models: boxes and a camera besides the image, not run through tools/bench_sizes.py yet",
+    ),
 }
 
 
