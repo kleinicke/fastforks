@@ -196,3 +196,5 @@ CLAIM opus-kgap2 HRNet fuse-layer add / upsample-add chains + ReLU in one halo_c
 DONE opus-kgap2 HRNet fuse-layer sums in one halo_conv up_add launch: w32-384 -5.2 %, w48-384 -4.7 %, bit-equal, goldens pass (LOG 212) 2026-12-07
 CLAIM opus-kgap2 video-depth-anything kernels: dpt_fused encoder epilogues + DPT head on FusedHead pieces (motion modules between) (LOG 213) 2026-12-07
 DONE opus-kgap2 video-depth-anything dpt_fused head + encoder epilogues: clip 351.1 -> 220.8 ms (-37 %), peak -335 MiB, image -17 %, goldens pass + recorded (LOG 213) 2026-12-07
+CLAIM opus-kgap2 video-depth-anything motion modules (temporal attention / FF / LN glue) on kernels (LOG 214) 2026-12-07
+DONE opus-kgap2 video-depth-anything motion modules on gated frame_attn: clip -21.5 %, image -52 %, peak -81/-191 MiB, TUM unchanged, goldens pass (LOG 214) 2026-12-07

@@ -1,0 +1,55 @@
+## 6e8502840 2026-12-07 09:10:59 NVIDIA GeForce RTX 5060 Ti
+motion 0: in (32, 37, 55, 192) 10.87 ms
+      2.26 ms   12x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::direct_co
+      1.99 ms    2x void pytorch_flash::flash_fwd_kernel<Flash_fwd_kernel_traits<32, 128, 128, 4, false, false, cutlass:
+      1.24 ms    9x void cutlass::Kernel2<cutlass_80_tensorop_f16_s16816gemm_relu_f16_64x64_32x6_tn_align8>(cutlass_80_t
+      1.07 ms    3x void cutlass::Kernel2<cutlass_80_tensorop_f16_s16816gemm_relu_f16_128x256_32x3_tn_align8>(cutlass_80
+      1.00 ms    5x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::CUDAFunct
+      0.89 ms    3x void at::native::(anonymous namespace)::vectorized_layer_norm_kernel<c10::Half, float, false>(int, f
+      0.77 ms    3x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::BinaryFun
+      0.72 ms    4x void cutlass::Kernel2<cutlass_80_wmma_tensorop_f16_s161616gemm_f16_32x32_64x1_tn_align8>(cutlass_80_
+      0.55 ms    3x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::GeluCUDAK
+      0.16 ms    1x void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunctor_add<c10::Half>, std::array
+      0.11 ms    1x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::(anonymou
+      0.10 ms    1x void at::native::(anonymous namespace)::RowwiseMomentsCUDAKernel<c10::Half, float>(long, c10::Half, 
+      0.04 ms    3x Memcpy DtoD (Device -> Device)
+      0.00 ms    1x void at::native::(anonymous namespace)::ComputeFusedParamsCUDAKernel<c10::Half, float>(long, long, l
+motion 1: in (32, 19, 28, 384) 5.99 ms
+      1.56 ms   11x void cutlass::Kernel2<cutlass_80_tensorop_f16_s16816gemm_relu_f16_64x64_32x6_tn_align8>(cutlass_80_t
+      1.15 ms   12x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::direct_co
+      0.95 ms    1x void cutlass::Kernel2<cutlass_80_tensorop_f16_s16816gemm_relu_f16_128x256_32x3_tn_align8>(cutlass_80
+      0.81 ms    2x void pytorch_flash::flash_fwd_kernel<Flash_fwd_kernel_traits<64, 128, 128, 4, false, false, cutlass:
+      0.45 ms    5x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::CUDAFunct
+      0.40 ms    1x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::BinaryFun
+      0.30 ms    1x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::GeluCUDAK
+      0.24 ms    3x void at::native::(anonymous namespace)::vectorized_layer_norm_kernel<c10::Half, float, false>(int, f
+      0.05 ms    1x void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunctor_add<c10::Half>, std::array
+      0.04 ms    1x void at::native::(anonymous namespace)::RowwiseMomentsCUDAKernel<c10::Half, float>(long, c10::Half, 
+      0.04 ms    1x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::(anonymou
+      0.00 ms    1x void at::native::(anonymous namespace)::ComputeFusedParamsCUDAKernel<c10::Half, float>(long, long, l
+motion 2: in (32, 37, 55, 64) 4.28 ms
+      1.76 ms    2x void pytorch_flash::flash_fwd_kernel<Flash_fwd_kernel_traits<32, 128, 128, 4, false, false, cutlass:
+      0.72 ms    3x void at::native::(anonymous namespace)::vectorized_layer_norm_kernel<c10::Half, float, false>(int, f
+      0.57 ms   12x void cutlass::Kernel2<cutlass_80_wmma_tensorop_f16_s161616gemm_f16_32x32_64x1_tn_align8>(cutlass_80_
+      0.48 ms   12x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::direct_co
+      0.27 ms    5x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::CUDAFunct
+      0.25 ms    1x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::BinaryFun
+      0.19 ms    1x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::GeluCUDAK
+      0.03 ms    1x void at::native::(anonymous namespace)::RowwiseMomentsCUDAKernel<c10::Half, float>(long, c10::Half, 
+      0.03 ms    1x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::(anonymou
+      0.02 ms    1x void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunctor_add<c10::Half>, std::array
+      0.00 ms    1x void at::native::(anonymous namespace)::ComputeFusedParamsCUDAKernel<c10::Half, float>(long, long, l
+motion 3: in (32, 74, 110, 64) 19.91 ms
+      7.59 ms    2x void pytorch_flash::flash_fwd_kernel<Flash_fwd_kernel_traits<32, 128, 128, 4, false, false, cutlass:
+      3.18 ms    3x void at::native::(anonymous namespace)::vectorized_layer_norm_kernel<c10::Half, float, false>(int, f
+      2.84 ms   12x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::direct_co
+      2.81 ms   18x void cutlass::Kernel2<cutlass_80_wmma_tensorop_f16_s161616gemm_f16_32x32_64x1_tn_align8>(cutlass_80_
+      1.36 ms    5x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::CUDAFunct
+      1.01 ms    4x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::BinaryFun
+      0.75 ms    4x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::GeluCUDAK
+      0.25 ms    1x void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunctor_add<c10::Half>, std::array
+      0.16 ms    1x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::(anonymou
+      0.16 ms    1x void at::native::(anonymous namespace)::RowwiseMomentsCUDAKernel<c10::Half, float>(long, c10::Half, 
+      0.04 ms    4x Memcpy DtoD (Device -> Device)
+      0.00 ms    1x void at::native::(anonymous namespace)::ComputeFusedParamsCUDAKernel<c10::Half, float>(long, long, l
+motion total 41.05 ms per window

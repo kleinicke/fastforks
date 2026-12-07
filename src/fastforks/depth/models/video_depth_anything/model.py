@@ -337,19 +337,102 @@ def _temporal(module: nn.Module, frames: torch.Tensor) -> torch.Tensor:
     return temporal[0].transpose(0, 1)
 
 
+class _FrameMotion:
+    """A motion module (ape encoding, one transformer block) on `frame_attn` and `dpt_fused` GEMMs.
+
+    NHWC `[F, gh, gw, C]` fp16 in and out. The token rows stay frame-major `[F, gh * gw, C]` throughout (no layout
+    copies): GroupNorm, proj_in, per attention block LayerNorm + positional encoding, one packed q / k / v GEMM, the
+    across-frames attention and the output projection added in place; the GEGLU feed-forward in row chunks (bounded
+    `[rows, 8 C]` workspace); proj_out with the module input added in its epilogue.
+    """
+
+    def __init__(self, module: nn.Module, k: DptFused, acc32: bool) -> None:  # noqa: FBT001 - one flag
+        from fastforks.kernels import frame_attn  # noqa: PLC0415 - gated lib
+
+        tt = module.temporal_transformer
+        (blk,) = tt.transformer_blocks
+        self.k, self.fa, self.acc32 = k, frame_attn, acc32
+        self.gn = (tt.norm.num_groups, tt.norm.weight, tt.norm.bias, tt.norm.eps)
+        self.proj_in, self.proj_out = (tt.proj_in.weight, tt.proj_in.bias), (tt.proj_out.weight, tt.proj_out.bias)
+        self.attn = [
+            (
+                (n.weight, n.bias, n.eps),
+                a.pos_encoder.pe[0].to(torch.float16).contiguous(),
+                torch.cat([a.to_q.weight, a.to_k.weight, a.to_v.weight]).contiguous(),
+                (a.to_out[0].weight, a.to_out[0].bias),
+                a.heads,
+                a.scale,
+            )
+            for a, n in zip(blk.attention_blocks, blk.norms, strict=True)
+        ]
+        self.ff_norm = (blk.ff_norm.weight, blk.ff_norm.bias, blk.ff_norm.eps)
+        self.ff1 = (blk.ff.net[0].proj.weight, blk.ff.net[0].proj.bias)
+        self.ff2 = (blk.ff.net[2].weight, blk.ff.net[2].bias)
+
+    @staticmethod
+    def supported(module: nn.Module) -> bool:
+        """Whether `module` has the structure this path computes (else the module runs)."""
+        tt = module.temporal_transformer
+        if len(tt.transformer_blocks) != 1:
+            return False
+        blk = tt.transformer_blocks[0]
+        return all(
+            a.pos_encoder is not None
+            and a.group_norm is None
+            and a.to_q.bias is None
+            and a.to_k.bias is None
+            and a.to_v.bias is None
+            and isinstance(a.to_out[0], nn.Linear)
+            for a in blk.attention_blocks
+        ) and isinstance(blk.ff.net[0], GEGLU)
+
+    def __call__(self, x: torch.Tensor) -> torch.Tensor:
+        """Refined NHWC maps of one clip's `[F, gh, gw, C]` (F <= 32)."""
+        k, fa, a32 = self.k, self.fa, self.acc32
+        f, gh, gw, c = x.shape
+        p, m = gh * gw, x.numel() // c
+        groups, gw_, gb, eps = self.gn
+        h = k.gemm(fa.group_norm(x, groups, gw_, gb, eps).view(m, c), *self.proj_in, acc32=a32)
+        for ln, pe, wqkv, (wo, bo), heads, sc in self.attn:
+            qkv = k.gemm(fa.layer_norm(h, *ln, pe=pe[:f], positions=p), wqkv, acc32=a32)
+            k.gemm(fa.attention(qkv, f, p, heads, sc), wo, bo, res=h, out=h, acc32=a32)
+            del qkv
+        n = fa.layer_norm(h, *self.ff_norm)
+        rows = max(1, _TEMPORAL_CHUNK_BYTES // (16 * c))  # the [rows, 8 C] fp16 GEGLU projection
+        for i in range(0, m, rows):
+            u = k.gemm(n[i : i + rows], *self.ff1, acc32=a32)
+            k.gemm(fa.geglu(u), *self.ff2, res=h[i : i + rows], out=h[i : i + rows], acc32=a32)
+            del u
+        del n
+        return k.gemm(h, *self.proj_out, res=x.view(m, c), acc32=a32).view(f, gh, gw, c)
+
+
+_FRAME_ACC32 = True  # fixed: fp32-accumulate GEMMs in the frame_attn motion modules (results/kgap_trt/vda2)
+
+
 class _TemporalHead(FusedHead):
     """`DPTHeadTemporal` on the `dpt_fused` head (dense NHWC fp16), the fp16 motion modules between its stages.
 
-    The motion modules run on the channels-last views of the NHWC maps. After the last one, the fusion blocks and the
-    output convs decode `DECODE_BATCH` frames at a time and only the window's valid prefix (the frames are
-    independent there).
+    The motion modules run on the channels-last views of the NHWC maps (or, with the gated `frame_attn` lib, as
+    `_FrameMotion` on the NHWC maps themselves). After the last one, the fusion blocks and the output convs decode
+    `DECODE_BATCH` frames at a time and only the window's valid prefix (the frames are independent there).
     """
 
     def __init__(self, head: DPTHeadTemporal, device: torch.device, k: DptFused) -> None:
         super().__init__(head, device, k)
         self.motion = head.motion_modules
+        self.frame: list[_FrameMotion | None] = []
+
+    def use_frame_attn(self) -> None:
+        """Run the motion modules on `frame_attn` (after the head's fp16 conversion)."""
+        self.frame = [
+            _FrameMotion(mm, self.k, _FRAME_ACC32) if _FrameMotion.supported(mm) else None for mm in self.motion
+        ]
 
     def _temporal(self, i: int, x: torch.Tensor) -> torch.Tensor:
+        fast = self.frame[i] if self.frame else None
+        if fast is not None and x.shape[0] <= INFER_LEN and x.is_contiguous():
+            return fast(x)
         y = _temporal(self.motion[i], x.permute(0, 3, 1, 2))
         return y.permute(0, 2, 3, 1).contiguous()
 
@@ -420,6 +503,8 @@ class Kernels(_Video):
         self.net = net.to(ctx.device)
         use_fast_vit(self.net.pretrained, fused=k)
         pure_half(self.net.head)
+        if "frame_attn" in ctx.card.kernel_libs_on(ctx.device):  # gated: motion modules on NHWC rows (kgap_trt/vda2)
+            self.head.use_frame_attn()
 
     def _encode_frames(self, image: torch.Tensor | Clip, ids: list[int], size: tuple[int, int]) -> list[torch.Tensor]:
         # Clip reads convert each requested RGB frame to float32. Bound that full-resolution copy as well as the

@@ -986,6 +986,45 @@ def test_attn128(dev, seed, record_property):
         _cmp(record_property, "attn128", attn128.attention(q, k, v), ref, 1e-2, mag=mag, shape=[b, lq, lk])
 
 
+@pytest.mark.parametrize("seed", SEEDS)
+def test_frame_attn(dev, seed, record_property):
+    """frame_attn (gated off): across-frames attention of a packed [B F P, 3C] projection (F 1..32, head dims 8..64,
+    > 8 heads), LayerNorm + per-frame encoding, GEGLU and NHWC GroupNorm against torch in fp32."""
+    from fastforks._core.errors import KernelUnavailableError  # noqa: PLC0415
+    from fastforks.kernels import frame_attn as fa  # noqa: PLC0415 - unpublished library
+
+    try:
+        fa.load(dev)
+    except KernelUnavailableError:
+        pytest.skip("frame_attn binary not built")
+    rng, g = _rng(seed, "frame_attn"), _gen(seed)
+    mag = (1.0, 0.05, 3.0)[seed % 3]
+    for f, heads, d in ((rng.randint(1, 32), 8, rng.choice(fa.HEAD_DIMS)), (32, 12, 8), (rng.randint(2, 31), 3, 64)):
+        b, p, c = rng.choice((1, 2)), rng.randint(1, 50), heads * d
+        qkv = _randn(g, b * f * p, 3 * c, mag=mag).to(dev).half()
+        q, k, v = (t.float().view(b, f, p, heads, d).permute(0, 2, 3, 1, 4) for t in qkv.chunk(3, -1))
+        ref = F.scaled_dot_product_attention(q, k, v, scale=d**-0.5).permute(0, 3, 1, 2, 4).reshape(-1, c)
+        got = fa.attention(qkv, f, p, heads, d**-0.5)
+        _cmp(record_property, "frame_attn attention", got, ref, 1e-2, mag=mag, shape=[b, f, p, heads, d])
+    m, c = rng.randint(1, 300), rng.choice((64, 192, 384, 1024))
+    x = _randn(g, m, c, mag=mag, offset=0.5).to(dev).half()
+    w, bias = (_randn(g, c).to(dev).half() for _ in range(2))
+    f, p = rng.randint(1, 32), rng.randint(1, 9)
+    pe = _randn(g, f, c).to(dev).half()
+    rows = (torch.arange(m, device=dev) // p) % f
+    ref = F.layer_norm(x.float(), (c,), w.float(), bias.float(), 1e-5) + pe.float()[rows]
+    _cmp(record_property, "frame_attn layer_norm", fa.layer_norm(x, w, bias, 1e-5, pe=pe, positions=p), ref, 2e-3)
+    u = _randn(g, m, 2 * c, mag=min(mag, 2.0)).to(dev).half()
+    ref = u.float()[:, :c] * F.gelu(u.float()[:, c:])
+    _cmp(record_property, "frame_attn geglu", fa.geglu(u), ref, 2e-3)
+    n, groups = rng.choice((1, 3, 32)), rng.choice((8, 32))
+    c = groups * rng.choice((2, 6, 12))
+    x = _randn(g, n, rng.randint(1, 20), rng.randint(1, 30), c, mag=mag, offset=0.5).to(dev).half()
+    w, bias = (_randn(g, c).to(dev).half() for _ in range(2))
+    ref = F.group_norm(x.float().permute(0, 3, 1, 2), groups, w.float(), bias.float(), 1e-6).permute(0, 2, 3, 1)
+    _cmp(record_property, "frame_attn group_norm", fa.group_norm(x, groups, w, bias, 1e-6), ref, 2e-3)
+
+
 # --- stereo_ops, seg_up, cnn_kernels (igev) -------------------------------------------------------------------------
 
 
