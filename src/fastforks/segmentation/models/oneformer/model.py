@@ -194,10 +194,10 @@ class Kernels(Portable):
     module = Runner.module
 
     def __init__(self, ctx: Context) -> None:
-        """Build the network; the Swin layers on the card's `vit_gemm` / gated `swin_attn` libs, gated `mask_up`."""
+        """Build the network: Swin on `vit_gemm` / gated `swin_attn`, `group_silu` GroupNorms, gated `mask_up`."""
         super().__init__(ctx)
         libs = ctx.card.kernel_libs_on(ctx.device)
-        self.net.use_swin_kernels(libs, ctx.device)
+        self.net.use_kernel_libs(libs, ctx.device)
         self.use_mask_up = "mask_up" in libs
 
 

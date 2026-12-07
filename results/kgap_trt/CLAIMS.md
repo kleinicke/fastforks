@@ -222,3 +222,5 @@ CLAIM opus-kgap2 maskformer decoder attention masks from resized features (onefo
 DONE opus-kgap2 maskformer decoder attention masks from resized features: LOG 226 2026-12-07
 CLAIM opus-kgap2 oneformer query-transformer fp16 memory + pixel-decoder fc1 relu epilogue 2026-12-07
 DONE opus-kgap2 oneformer query-transformer fp16 memory + pixel-decoder fc1 relu epilogue: LOG 227 2026-12-07
+CLAIM opus-kgap2 maskformer FPN channels_last GroupNorm (no NCHW ping-pong) 2026-12-07
+DONE opus-kgap2 maskformer FPN channels_last GroupNorm: LOG 228 2026-12-07

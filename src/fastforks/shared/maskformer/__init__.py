@@ -24,6 +24,8 @@ weights stay; only how some of them compute changes (the same math in another as
   attention weights); Mask2Former's masked cross-attention likewise (one block mask for all heads). The decoders'
   attention masks come from the mask features resized to each attention size once per call (bilinear resizing is
   linear: `resize(E F) = E resize(F)`), so only the last prediction head forms full-size masks (`_head_masks`).
+  `group_silu`: the pixel decoder's GroupNorms (+ the ReLU after them) keep the channels-last maps of its convolutions
+  (native GroupNorm copies them to NCHW and the next convolution back).
 """
 
 from __future__ import annotations
@@ -370,6 +372,25 @@ def _identity(x: torch.Tensor) -> torch.Tensor:
     return x
 
 
+def _group_norm_cl(self: _Hf, x: torch.Tensor) -> torch.Tensor:
+    """GroupNorm (+ the ReLU that followed it) on a channels-last fp16 map, written channels-last.
+
+    `group_silu` statistics (float32 mean, rstd per sample and group), then native GroupNorm's float32 per-channel
+    affine `x * (rstd w) + (b - mean rstd w)` in one pass.
+    """
+    n, c = x.shape[:2]
+    g = self.num_groups
+    if not (x.is_cuda and x.dtype == torch.float16 and x.is_contiguous(memory_format=torch.channels_last)):
+        note_fallback("group_silu", "GroupNorm of a map that is not fp16 channels-last on CUDA")
+        y = F.group_norm(x, g, self.weight, self.bias, self.eps)
+        return y.relu_() if self.ff_relu else y
+    stats = self.ff_stats(x, g, self.eps).view(n, g, 2)
+    scale = stats[..., 1:] * self.ff_weight.view(g, -1)
+    shift = self.ff_bias - (stats[..., :1] * scale).view(n, c, 1, 1)
+    y = torch.addcmul(shift, x, scale.view(n, c, 1, 1), out=torch.empty_like(x))
+    return y.relu_() if self.ff_relu else y
+
+
 def _head_state(m: _Hf, last: int) -> None:
     m.ff_last, m.ff_calls, m.ff_feat, m.ff_down = last, 0, None, {}
 
@@ -493,6 +514,23 @@ class _TaskToken(torch.nn.Module):
 
     def forward(self, inputs: torch.Tensor) -> torch.Tensor:
         return self.token.expand(inputs.shape[0], -1)
+
+
+def _group_norms_cl(model: _Hf, device: torch.device) -> None:
+    """Patch every affine GroupNorm inside a `Sequential` to `_group_norm_cl`, a ReLU right after it into the norm."""
+    from fastforks.kernels import group_silu  # noqa: PLC0415 - loaded only for the cards that list it
+
+    group_silu.load(device)
+    for m in model.modules():
+        if isinstance(m, torch.nn.Sequential):
+            for i, gn in enumerate(m):
+                if isinstance(gn, torch.nn.GroupNorm) and gn.affine:
+                    relu = i + 1 < len(m) and isinstance(m[i + 1], torch.nn.ReLU)
+                    _patch(gn, _group_norm_cl, ff_stats=group_silu.group_stats, ff_relu=relu)
+                    gn.register_buffer("ff_weight", gn.weight.detach().float(), persistent=False)
+                    gn.register_buffer("ff_bias", gn.bias.detach().float().view(1, -1, 1, 1), persistent=False)
+                    if relu:
+                        m[i + 1] = torch.nn.Identity()
 
 
 def _patch(m: _Hf, fn: _Hf, **attrs: _Hf) -> None:
@@ -657,13 +695,15 @@ class MaskFormer(torch.nn.Module):
                     projection.bias = torch.nn.Parameter(bias, requires_grad=False)
         return self
 
-    def use_swin_kernels(self, libs: Sequence[str], device: torch.device) -> None:
-        """Run the Swin layers (kernels, fp16 CUDA) on the card's libs.
+    def use_kernel_libs(self, libs: Sequence[str], device: torch.device) -> None:
+        """Run the Swin layers and the pixel decoder's GroupNorms (kernels, fp16 CUDA) on the card's libs.
 
         `vit_gemm`: the MLP as an fc1 + exact GELU and an fc2 + residual GEMM (fp16 accumulation, as the cuBLAS GEMMs
         here). `swin_attn`: the 12 x 12 window attention with the bias and the shift mask in one kernel (the windows in
-        grid order).
+        grid order). `group_silu`: channels-last GroupNorm (+ ReLU), `_group_norm_cl`.
         """
+        if "group_silu" in libs:
+            _group_norms_cl(self.model, device)
         gemm = attn = None
         if "vit_gemm" in libs:
             from fastforks.kernels import vit_gemm  # noqa: PLC0415 - loaded only for the cards that list it

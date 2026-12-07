@@ -1,0 +1,5 @@
+## mb0 d4661f4b2 NVIDIA GeForce RTX 5060 Ti 2026-12-07 11:48:41
+A current CL+native GN: 4.040 ms  max|d| 0  out CL True
+B NCHW weights: 3.441 ms  max|d| 0  out CL False
+C CL + CL GN: 2.939 ms  max|d| 0.0001221  out CL True
+lat conv out CL True; native GN 0.679 ms; CL GN 0.370 ms; stats only 0.044 ms

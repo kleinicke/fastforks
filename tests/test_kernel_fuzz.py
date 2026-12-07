@@ -1003,11 +1003,38 @@ def test_maskformer_swin_layer(dev, seed, record_property):
         wrap.half()
         with torch.inference_mode():
             plain = layer(x.half(), (h, w))[0]
-            maskformer.MaskFormer.use_swin_kernels(types.SimpleNamespace(model=wrap), libs, dev)
+            maskformer.MaskFormer.use_kernel_libs(types.SimpleNamespace(model=wrap), libs, dev)
             got = layer(x.half(), (h, w))[0]
         info = {"window": ws, "shift": shift, "shape": [h, w, heads], "libs": libs}
         _cmp(record_property, "maskformer_swin_plain", plain, ref, 1e-2, **info)
         _cmp(record_property, "maskformer_swin_kernels", got, ref, 1e-2, **info)
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_maskformer_group_norm_cl(dev, seed, record_property):
+    """maskformer's channels-last GroupNorm (+ the ReLU folded into it, `group_silu` statistics) against float32
+    GroupNorm: odd map sizes, 1-2 samples, an offset mean; channels-last output, plain GroupNorm for an NCHW map."""
+    from fastforks.shared import maskformer  # noqa: PLC0415
+
+    rng, g = _rng(seed, "maskformer_gn"), _gen(seed)
+    mag = MAGS[seed % 3]
+    n, c, groups = rng.choice((1, 2)), rng.choice((64, 256)), rng.choice((16, 32))
+    h, w = rng.randint(3, 41), rng.randint(3, 41)
+    seq = torch.nn.Sequential(torch.nn.GroupNorm(groups, c), torch.nn.ReLU())
+    with torch.no_grad():
+        seq[0].weight.copy_(_randn(g, c, offset=1.0))
+        seq[0].bias.copy_(_randn(g, c))
+    seq = seq.to(dev).half()
+    x = _randn(g, n, c, h, w, mag=mag, offset=2.0).to(dev).half()
+    pre = F.group_norm(x.float(), groups, seq[0].weight.float(), seq[0].bias.float(), seq[0].eps)
+    maskformer._group_norms_cl(seq, dev)
+    with torch.inference_mode():
+        got = seq(x.contiguous(memory_format=CL))
+        plain = seq(x)
+    assert got.is_contiguous(memory_format=CL)
+    info = {"shape": [n, c, h, w], "groups": groups, "mag": mag}
+    _cmp(record_property, "maskformer_gn_cl", got, F.relu(pre), 2e-3, pre=pre, **info)
+    _cmp(record_property, "maskformer_gn_nchw", plain, F.relu(pre), 2e-3, pre=pre, **info)
 
 
 @pytest.mark.parametrize("seed", SEEDS)

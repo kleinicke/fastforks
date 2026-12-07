@@ -1,4 +1,5 @@
-"""Kernel census of one kernels-mode call (after warm-ups): CUDA time by kernel name and by parent aten op (top rows).
+"""Kernel census of one kernels-mode call (after warm-ups): CUDA time by kernel name, by parent aten op, and the
+copy kernels by their op chain and shapes.
 EXTRA = comma-separated libraries added to the card. usage: prof.py H W REF"""
 import collections
 import os
@@ -26,7 +27,7 @@ with torch.inference_mode():
     for _ in range(4):
         m(*args, **kw)
     torch.cuda.synchronize()
-    with profile(activities=[ProfilerActivity.CPU, ProfilerActivity.CUDA], with_stack=True) as p:
+    with profile(activities=[ProfilerActivity.CPU, ProfilerActivity.CUDA], with_stack=True, record_shapes=True) as p:
         m(*args, **kw)
         torch.cuda.synchronize()
 byk, byop = collections.Counter(), collections.Counter()
@@ -59,3 +60,17 @@ for e in p.events():
         sc[key] += 1
 for k, t in st.most_common(40):
     print(f"{t:7.3f} ms {sc[k]:3d}x {k[0]} {k[1]} | {k[2]}")
+print("## copy kernels by op chain (kernel ms, calls, chain, input shapes)")
+ct, cc = collections.Counter(), collections.Counter()
+for e in p.events():
+    ks = getattr(e, "kernels", []) or []
+    if e.name == "aten::copy_" and ks:
+        ch, q = [], e.cpu_parent
+        while q is not None and len(ch) < 4:
+            ch.append(q.name)
+            q = q.cpu_parent
+        key = (" < ".join(ch), str(e.input_shapes)[:100])
+        ct[key] += sum(k.duration for k in ks) / 1e3
+        cc[key] += 1
+for k, t in ct.most_common(40):
+    print(f"{t:7.3f} ms {cc[k]:3d}x {k[0]} | {k[1]}")
