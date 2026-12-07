@@ -16,6 +16,7 @@ import torch.nn.functional as F
 from torch import fx, nn
 
 from fastforks._core.patch import is_base, on_load
+from fastforks.shared.bn_fold import bn_scale_shift
 
 from . import ops
 from .fold import module_uses
@@ -344,8 +345,7 @@ def _bn_affine(m: nn.BatchNorm2d, _keys: object) -> None:
     assert rv is not None  # noqa: S101 - checked by the caller
     assert rm is not None  # noqa: S101
     with torch.no_grad():
-        sc = (m.weight.float() if m.affine else 1) / torch.sqrt(rv.float() + m.eps)
-        sh = (m.bias.float() if m.affine else 0) - rm.float() * sc
+        sc, sh = bn_scale_shift(m.weight if m.affine else None, m.bias if m.affine else None, rm, rv, m.eps, div=True)
     m.register_buffer("_sc", sc.contiguous(), persistent=False)
     m.register_buffer("_sh", sh.contiguous(), persistent=False)
 

@@ -31,6 +31,7 @@ from fastforks.kernels import cudnn_hacc, cutlass_conv, halo_conv, seg_conv
 from fastforks.kernels import igev as igev_kernels
 from fastforks.kernels.cudnn_hacc import conv_half_acc, deconv_half_acc
 from fastforks.kernels.cutlass_conv import ConvEpiArgs, narrow_cfg
+from fastforks.shared.bn_fold import bn_scale_shift
 from fastforks.shared.up_deconv import up_deconv_weight
 
 if TYPE_CHECKING:
@@ -402,8 +403,7 @@ def _check_dest(dest: tuple[torch.Tensor, int], n: int, k: int, hw: tuple[int, i
 # ------------------------------------------------------------------------------------------------ norms
 def bn_affine(bn: Patched, conv: Patched = None) -> tuple[torch.Tensor, torch.Tensor]:
     """Eval BatchNorm as an fp32 affine `(s, t)`; with `conv`, its bias goes into `t` (call before the fp16 cast)."""
-    s = bn.weight.float() * torch.rsqrt(bn.running_var.float() + bn.eps)
-    t = bn.bias.float() - bn.running_mean.float() * s
+    s, t = bn_scale_shift(bn.weight, bn.bias, bn.running_mean, bn.running_var, bn.eps)
     if conv is not None and conv.bias is not None:
         t = t + conv.bias.float() * s
     return s.contiguous(), t.contiguous()
