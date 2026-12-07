@@ -29,10 +29,10 @@ from fastforks._core.errors import BackendUnavailableError
 from fastforks._core.patch import is_base, override
 from fastforks.kernels import deform_conv as deform_kernels
 from fastforks.kernels import hitnet_conv
+from fastforks.kernels.hitnet_conv import FusedConv
 from fastforks.shared import cnn_kernels
 from fastforks.shared.cnn_kernels import CL
 
-from ...hitnet.kernels import FusedConv
 from ..net.aanet import AANet
 from ..net.deform import DeformConv2d, DeformSimpleBottleneck, SimpleBottleneck
 from ..net.estimation import DisparityEstimation

@@ -21,6 +21,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from fastforks.kernels import hitnet, hitnet_conv
+from fastforks.kernels.hitnet_conv import FusedConv
 
 from .net.hitnet import HYP, HITNet, LevelInit, LevelProp, Refinement, ResBlock, ResNet, upsample_hyp
 
@@ -31,58 +32,6 @@ BLOCK = 256  # fixed: threads per block of the element-wise kernels
 IMG_MAXC = 32  # img_conv3: at most this many output channels (hitnet_kernels.cu IMG_MAXC)
 CAT_PARTS = 4  # cat_cl: at most this many parts (hitnet_kernels.cu CAT_PARTS)
 DECONV_SMEM = 96 << 10  # deconv2x2: its fp16 weights (4 C K halves) live in shared memory
-
-
-class FusedConv:
-    """A convolution on `hitnet_conv`: fp16 weights (output channels zero-padded to a multiple of 8) and bias."""
-
-    def __init__(self, conv: nn.Conv2d, lib: hitnet_conv.HitnetConv, *, out: int | None = None) -> None:
-        """Take the weights of `conv` (of its first `out` output channels).
-
-        Raises:
-            RuntimeError: `conv` has no bias or a channel count the kernel cannot take (C % 8 != 0).
-        """
-        if conv.bias is None or conv.in_channels % 8:
-            msg = f"hitnet_conv: needs a biased convolution with 8 | C, got {conv}"
-            raise RuntimeError(msg)
-        w, b = conv.weight.detach()[:out], conv.bias.detach()[:out]
-        self.k = w.shape[0]
-        kp = -(-self.k // 8) * 8
-        if kp != self.k:
-            w = torch.cat((w, w.new_zeros(kp - self.k, *w.shape[1:])), 0)
-            b = torch.cat((b, b.new_zeros(kp - self.k)), 0)
-        self.w = w.half().contiguous(memory_format=torch.channels_last)
-        self.b = b.half().contiguous()
-        self.lib = lib
-        self.padding: tuple[int, int] = conv.padding  # ty: ignore[invalid-assignment] - an int pair for these layers
-        self.stride: tuple[int, int] = conv.stride  # ty: ignore[invalid-assignment]
-        self.dilation: tuple[int, int] = conv.dilation  # ty: ignore[invalid-assignment]
-
-    def __call__(
-        self,
-        x: torch.Tensor,
-        *,
-        leaky: bool = True,
-        res: torch.Tensor | None = None,
-        padding: tuple[int, int] | None = None,
-        stride: tuple[int, int] | None = None,
-    ) -> torch.Tensor:
-        """`lrelu(conv(x) + res)` (`leaky`) or `conv(x) + res`, float16, channels-last."""
-        pad = self.padding if padding is None else padding
-        st = self.stride if stride is None else stride
-        x = x.half().contiguous(memory_format=torch.channels_last)
-        n, _, h, wd = x.shape
-        r, s = self.w.shape[2:]
-        p = (h + 2 * pad[0] - self.dilation[0] * (r - 1) - 1) // st[0] + 1
-        q = (wd + 2 * pad[1] - self.dilation[1] * (s - 1) - 1) // st[1] + 1
-        y = torch.empty(
-            n, self.w.shape[0], p, q, device=x.device, dtype=torch.float16, memory_format=torch.channels_last
-        )
-        rr = None if res is None else res.half().contiguous(memory_format=torch.channels_last)
-        self.lib.conv(
-            x, self.w, self.b, rr, y, pad, st, self.dilation, hitnet_conv.ACT_LEAKY if leaky else hitnet_conv.ACT_NONE
-        )
-        return y if self.k == y.shape[1] else y[:, : self.k]
 
 
 def _nhwc(t: torch.Tensor) -> torch.Tensor:

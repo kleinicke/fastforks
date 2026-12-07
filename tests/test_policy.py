@@ -77,6 +77,7 @@ CROSS_FAMILY_IMPORTS: dict[str, str | tuple[str, ...]] = {
         ("prompt_depth_anything", "fused"),
         ("any2full", "model"),
         ("omni_dc", "model"),
+        ("video_depth_anything", "model"),
     )
 }
 # LingBot-Depth reuses MoGe's neck / heads and its kernels-mode helpers (upstream builds on MoGe's modules):
