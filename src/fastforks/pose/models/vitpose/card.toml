@@ -51,7 +51,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["fvm_conv"]  # token GEMMs with fused bias / GELU / residual epilogues; attention (flash SDPA) and the decoder (cuDNN) stay torch
+kernels = ["fvm_conv"]  # token GEMMs with fused bias / GELU / residual epilogues; the patch conv on 4 channels-last channels; wired, not listed yet: flash_hacc attention (head dim 64), cudnn_hacc decoder deconvs
 mps_kernels = ["pose_metal"]  # patch embedding and decoder as GEMMs + Metal overlap-add, DARK decoding in one pass
 # no mps_dtype: float16 stays; M1 Pro, vitpose-base: 7-10 % faster than float32 (25.6 vs 28.1 ms, 2 people), 0.04 px mean / 0.33 px p99 from the golden
 

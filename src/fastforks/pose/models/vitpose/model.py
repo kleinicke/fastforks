@@ -19,6 +19,7 @@ another keypoint's heatmap); here they keep their argmax: the score says they we
 
 from __future__ import annotations
 
+import functools
 from contextlib import nullcontext
 from typing import TYPE_CHECKING, Any, cast
 
@@ -41,6 +42,8 @@ from .net import Block, ViTPose, convert
 from .params import CLIP, EPS, PADDING, PATCH, PATCH_PAD, RADIUS, SIGMA, Arch, Params
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from fastforks.pose._runner import Context
 
 UPSAMPLE_OUT = 4  # fixed: architecture (heatmaps at 1/4 of the network input)
@@ -202,10 +205,12 @@ def _w4(w: torch.Tensor) -> torch.Tensor:
     return w.detach().half().reshape(*w.shape, 1, 1).contiguous(memory_format=torch.channels_last)
 
 
-def _block(b: Block, w: tuple[torch.Tensor, ...], x: torch.Tensor) -> torch.Tensor:
+def _block(
+    b: Block, w: tuple[torch.Tensor, ...], x: torch.Tensor, attn: Callable[..., torch.Tensor] | None = None
+) -> torch.Tensor:
     """`Block.forward` with the token GEMMs fused with their bias / GELU / residual epilogues (fvm_conv).
 
-    `w`: the qkv, proj, fc1, fc2 weights as `_w4` filters.
+    `w`: the qkv, proj, fc1, fc2 weights as `_w4` filters. `attn`: the attention of `[B, H, N, d]` q, k, v (SDPA).
     """
     from fastforks._optimize.conv_ops import lin  # noqa: PLC0415 - loads the fvm_conv kernels (kernels mode only)
 
@@ -214,7 +219,7 @@ def _block(b: Block, w: tuple[torch.Tensor, ...], x: torch.Tensor) -> torch.Tens
     y = F.layer_norm(x, (c,), b.norm1.weight, b.norm1.bias, EPS)
     w_qkv, w_proj, w_fc1, w_fc2 = w
     q, k, v = lin(y, w_qkv, b.qkv.bias).view(bsz, n, 3, h, c // h).permute(2, 0, 3, 1, 4).unbind(0)
-    o = F.scaled_dot_product_attention(q, k, v).transpose(1, 2).reshape(bsz, n, c)
+    o = (attn or F.scaled_dot_product_attention)(q, k, v).transpose(1, 2).reshape(bsz, n, c)
     x = lin(o, w_proj, b.proj.bias, res=x)
     y = lin(F.layer_norm(x, (c,), b.norm2.weight, b.norm2.bias, EPS), w_fc1, b.fc1.bias, act=GELU)
     return lin(y, w_fc2, b.fc2.bias, res=x)
@@ -239,24 +244,68 @@ class Kernels(Portable):
         super().__init__(ctx)
         self.blocks = [] if ctx.params.stream else [b for b in self.net.blocks if isinstance(b, Block)]
         self.w4 = [tuple(_w4(getattr(b, n).weight) for n in ("qkv", "proj", "fc1", "fc2")) for b in self.blocks]
+        pw = self.net.patch.weight.detach()
+        self.patch_w = F.pad(pw, (0, 0, 0, 0, 0, 1)).contiguous(memory_format=torch.channels_last)  # C 3 -> 4
         self.net.head.to(memory_format=torch.channels_last)
         self.gemm = cublas_gemms if ctx.params.fp32_accumulate else fp16_accumulate
+        libs = () if ctx.params.stream or ctx.params.fp32_accumulate else ctx.card.kernel_libs_on(ctx.device)
+        self.attn = None
+        b0 = self.blocks[0] if self.blocks else None
+        if "flash_hacc" in libs and b0 is not None:  # fp16-accumulate P V on its native head dims (padded 32: slower)
+            from fastforks.kernels import flash_hacc  # noqa: PLC0415 - kernels only
+
+            if b0.qkv.in_features // b0.heads in flash_hacc.NATIVE_DIMS:
+                flash_hacc.load(ctx.device)
+                self.attn = functools.partial(flash_hacc.attention, tiles=1)
+        self.deconvs = isinstance(self.net.head[0], torch.nn.ConvTranspose2d) and "cudnn_hacc" in libs
+        after = 1
+        if self.deconvs:  # the classic decoder's deconvolutions with fp16 accumulation
+            from fastforks.kernels import cudnn_hacc  # noqa: PLC0415 - kernels only
+
+            cudnn_hacc.load(ctx.device)
+            after = cudnn_hacc.capture_after()
         self.graphs = SmallShapeGraphs(
-            self._decoded, pixels=BUCKETS[-1] * ctx.params.height * ctx.params.width, enabled=not ctx.params.stream
+            self._decoded,
+            pixels=BUCKETS[-1] * ctx.params.height * ctx.params.width,
+            enabled=not ctx.params.stream,
+            capture_after=after,
         )
+
+    def _tokens(self, crops: torch.Tensor) -> torch.Tensor:
+        """`ViTPose.tokens` of the normalized crops: the patch conv on a zero 4th channel, channels-last.
+
+        cuDNN runs the C = 3 conv at half that speed (16 crops: 358 / 275 us NCHW / NHWC vs 183 us, fp32 accumulate).
+        """
+        p, _, h, w = crops.shape
+        x = crops.new_empty((p, h, w, 4), dtype=torch.half).permute(0, 3, 1, 2)
+        x[:, 3].zero_()
+        x[:, :3] = (crops - self.mean) / self.std
+        net = self.net
+        return F.conv2d(x, self.patch_w, net.patch.bias, PATCH, PATCH_PAD).flatten(2).transpose(1, 2) + net.pos
+
+    def _head(self, f: torch.Tensor) -> torch.Tensor:
+        """The decoder on `cudnn_hacc` deconvolutions (+ bias, ReLU) when on, else the module's."""
+        if not self.deconvs:
+            return self.net.head(f)
+        from fastforks.kernels.cudnn_hacc import deconv_half_acc  # noqa: PLC0415 - kernels only
+
+        head = self.net.head
+        for m in (head[0], head[2]):
+            f = deconv_half_acc(f, m.weight, m.padding, m.stride).add_(m.bias[:, None, None]).relu_()
+        return head[4](f)
 
     def _decoded(self, crops: torch.Tensor) -> torch.Tensor:
         """`[P, K, 3]` float32 (x, y in heatmap pixels after DARK, score) of crops in [0, 1] at the network size."""
         with self.gemm():
-            x = ((crops - self.mean) / self.std).half()
-            t = self.net.tokens(x)
             if self.ctx.params.stream:
+                t = self.net.tokens(((crops - self.mean) / self.std).half())
                 for block in self.net.blocks:
                     t = block(t)
             else:
+                t = self._tokens(crops)
                 for b, w in zip(self.blocks, self.w4, strict=True):
-                    t = _block(b, w, t)
-            hm = self.net.head(self.net.feature_map(t).contiguous(memory_format=torch.channels_last)).float()
+                    t = _block(b, w, t, self.attn)
+            hm = self._head(self.net.feature_map(t).contiguous(memory_format=torch.channels_last)).float()
         coords, score = decode(hm)
         return torch.cat([coords, score[..., None]], -1)
 
