@@ -54,4 +54,4 @@ venue = "Model card"
 [[variants]]
 id = "falconsai-nsfw-vit"
 revision = 1
-weights = [{ name = "falconsai-nsfw-vit.safetensors", size = 343223968, sha256 = "97b2ce64ec146884b37f98ee7944ca4891aa72f6827dc0cb10684a1cbecd5830", url = "https://huggingface.co/Falconsai/nsfw_image_detection/resolve/96cb0d0342c7afb80cab76ecc58b265fa44da256/model.safetensors" }]
+weights = [{ name = "falconsai-nsfw-vit.safetensors", size = 343223968, sha256 = "97b2ce64ec146884b37f98ee7944ca4891aa72f6827dc0cb10684a1cbecd5830", url = "https://huggingface.co/Falconsai/nsfw_image_detection/resolve/96cb0d0342c7afb80cab76ecc58b265fa44da256/model.safetensors", fp16 = { name = "falconsai-nsfw-vit-fp16.safetensors", size = 172172016, sha256 = "3776a6d624db38c34f707877a26b224719741c7680a74c3d2e1e911cd96d79f6", url = "https://huggingface.co/fastforks/falconsai-nsfw-vit-fp16/resolve/a74ad3b58e8f50dd8c8ac4554397b82d0c97a1d2/falconsai-nsfw-vit-fp16.safetensors" } }]

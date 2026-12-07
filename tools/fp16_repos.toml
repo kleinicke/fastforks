@@ -132,3 +132,139 @@ revision = "41776a492c5ee90de002dfdc72344d12c5caf068"
 licence = "Apache-2.0"
 source = "77ad172eb1f7a697dc629bef7da7d50402e93ef0b1c86d7f69a865d31be64022"
 file = { "wd-convnext-tagger-v3-fp16.safetensors" = "d93f2f6778d7c6c48d70c5e44ba7944b8a3c712df110d5f37a9c9c88f79c129a" }
+
+[wd-vit-tagger-v3-fp16]
+revision = "8b2bc606664c6530296193274f61293ebe34bdf3"
+licence = "Apache-2.0"
+source = "ee78db0cd9f1c7e01578cc89661a10c73675d60c30e235e505c391f57ea4d4e5"
+file = { "wd-vit-tagger-v3-fp16.safetensors" = "20671636fbcdfabe70f9a5620f55c76fe1dfcf6559c8c9ebd2b52f7c7adb25bf" }
+
+[pe-core-b16-224-fp16]
+revision = "e5266d272d2bc563a2ac4d2c59b00167896f9e58"
+licence = "Apache-2.0"
+source = "802a8c86fed61c32573767f5b64c2476151fdb5c36f1ec0f2c9d0540c075530c"
+file = { "pe-core-b16-224-fp16.safetensors" = "e4d7e7c11ce12818b637fa7847c760c434d617c8961f7139abcc8b6ba9ca61f2" }
+
+[siglip2-b16-256-fp16]
+revision = "b10c8807edefa16cc3b128d1cc3a55ce60b14824"
+licence = "Apache-2.0"
+source = "13ab9d238865f89b14005c5e92a099add04cbfab331a64245acab813509cb2b0"
+file = { "siglip2-b16-256-fp16.safetensors" = "c8b17e6000fbff9ddfec5dadfe8322b48b680c275a9ce50fc42ce3e70c429a7c" }
+
+[siglip2-b16-512-fp16]
+revision = "f411c5205a20ef5eaa533b6554e470b8a7d9557c"
+licence = "Apache-2.0"
+source = "dc3df9f40f64583d3f037fd8f08bf55768f520f3ee7db954d965f55f8b2ac7a2"
+file = { "siglip2-b16-512-fp16.safetensors" = "cbc962d9bb7d80ff1118da808c5c488555bfa17a29698a8b85f30d455663e248" }
+
+[vitpose-base-fp16]
+revision = "818b6d22cf930ff46b32309ba4687bfea12e4ed6"
+licence = "Apache-2.0"
+source = "cd9a4e6cefc33c51ddcc32dd509fc4114b5845256463a69a10ea2dfde402b2f8"
+keep = ["head."]
+file = { "vitpose-base-fp16.safetensors" = "92a8388fcb809f0badc9c3c437eed85a43eac7c325b4924b74ac35ee525e33a5" }
+
+[davit-base-msft-in1k-fp16]
+revision = "85ea212ef12f3ca43731a73b4f0c3f9b5e5c6b83"
+licence = "Apache-2.0"
+source = "cd12f8bd194e17d9e7faa4d34a7634a185b2f2d20f8cdf543a2b83831a43ed84"
+file = { "davit-base-msft-in1k-fp16.safetensors" = "3571315a0913e5603fa72cd508008d856ec2058bc3081f73a978505fc34ab8e0" }
+
+[deit-base-patch16-224-fb-in1k-fp16]
+revision = "45e4811b9e68c582a0da6a35bbe0204f505f4aa1"
+licence = "Apache-2.0"
+source = "cd2da27b74ed7f68b599f16c77af3e1e80f01c75f9ad96029d22ce747a247e8e"
+file = { "deit-base-patch16-224-fb-in1k-fp16.safetensors" = "e496893493d8e0f00832eb4464b81902868efac18e934d5bd8d6044b94d5a4e4" }
+
+[vit-base-patch16-224-augreg2-in21k-ft-in1k-fp16]
+revision = "318d93f139d3e78744564dd3fe7688a658afdad2"
+licence = "Apache-2.0"
+source = "32aa17d6e17b43500f531d5f6dc9bc93e56ed8841b8a75682e1bb295d722405b"
+file = { "vit-base-patch16-224-augreg2-in21k-ft-in1k-fp16.safetensors" = "cc5e32d8ebf0926f1f48edfe531890cb5bd72afcd5ca0c12a922f72a9b2b767b" }
+
+[vitpose-base-simple-fp16]
+revision = "f5ca83d9c8c226b4ec86a0f247ab67e7413d6fa1"
+licence = "Apache-2.0"
+source = "85375373893ddd3641f3912821073e53f5435f9e966e1dca59d004454bfe4fdf"
+file = { "vitpose-base-simple-fp16.safetensors" = "fed2d050aa9ee7d458f401ba5cb248a46b0fd2042f148a4e68513a0b94729253" }
+
+[falconsai-nsfw-vit-fp16]
+revision = "a74ad3b58e8f50dd8c8ac4554397b82d0c97a1d2"
+licence = "Apache-2.0"
+source = "97b2ce64ec146884b37f98ee7944ca4891aa72f6827dc0cb10684a1cbecd5830"
+file = { "falconsai-nsfw-vit-fp16.safetensors" = "3776a6d624db38c34f707877a26b224719741c7680a74c3d2e1e911cd96d79f6" }
+
+[pe-spatial-b16-512-fp16]
+revision = "255fda5646264d471da12b045244d03d8e07f9c0"
+licence = "Apache-2.0"
+source = "aa56bd9f500f5c5dc3ae1daf9c600c3cd1c347baaf92047ba5ed9db2d53778ab"
+file = { "pe-spatial-b16-512-fp16.safetensors" = "f4b394bb9ccf713936ef672787dd9a0b239b3bb0036eff9b070c9222031f6576" }
+
+[efficientformer-l7-snap-dist-in1k-fp16]
+revision = "e358c45fd1745290056c967732cd8580bb9d6e83"
+licence = "Apache-2.0"
+source = "c497103536ff7d140713aea3d5122100f791e74c3f4fa132e471848b160b3d68"
+keep = ["stages.0.", "stages.1.", "stages.2.", "stages.3.blocks.1.token_mixer.", "stages.3.blocks.2.token_mixer.", "stages.3.blocks.3.token_mixer.", "stages.3.blocks.4.token_mixer.", "stages.3.blocks.5.token_mixer.", "stages.3.blocks.6.token_mixer.", "stages.3.blocks.7.token_mixer.", "stages.3.blocks.8.token_mixer.", "stages.3.downsample.", "stem."]
+file = { "efficientformer-l7-snap-dist-in1k-fp16.safetensors" = "b7a580fb765d80e861abf084a380627ed2d1230e7d113df10cd04b7676a83e75" }
+
+[coatnet-2-rw-224-sw-in12k-ft-in1k-fp16]
+revision = "87944dfef47bfad092588059fa239a16bf359ae0"
+licence = "Apache-2.0"
+source = "0a7274e508fc2f2a778ca7abfeadc31544b61424dd1c02624406747ce6caca15"
+keep = ["stages.0.blocks.0.conv1_1x1.", "stages.0.blocks.0.conv2_kxk.", "stages.0.blocks.1.conv1_1x1.", "stages.0.blocks.1.conv2_kxk.", "stages.1.blocks.0.conv1_1x1.", "stages.1.blocks.0.conv2_kxk.", "stages.1.blocks.1.conv1_1x1.", "stages.1.blocks.1.conv2_kxk.", "stages.1.blocks.2.conv1_1x1.", "stages.1.blocks.2.conv2_kxk.", "stages.1.blocks.3.conv1_1x1.", "stages.1.blocks.3.conv2_kxk.", "stages.1.blocks.4.conv1_1x1.", "stages.1.blocks.4.conv2_kxk.", "stages.1.blocks.5.conv1_1x1.", "stages.1.blocks.5.conv2_kxk.", "stem.conv1."]
+file = { "coatnet-2-rw-224-sw-in12k-ft-in1k-fp16.safetensors" = "760f3fa76fd39dfa4c34c4e1a7a6fa2e5af9f8c79a7f363968eeddcc0bcd733d" }
+
+[coatnet-rmlp-2-rw-224-sw-in1k-fp16]
+revision = "8fe26d8a9d810e87e6cba98a9840652b2161a1f1"
+licence = "Apache-2.0"
+source = "8509ce832ab69f94347fcf5ae641313d153ea3bd3ff039f51aaee9cb55c95941"
+keep = ["stages.0.blocks.0.conv1_1x1.", "stages.0.blocks.0.conv2_kxk.", "stages.0.blocks.0.se.fc2.", "stages.0.blocks.1.conv1_1x1.", "stages.0.blocks.1.conv2_kxk.", "stages.0.blocks.1.se.fc2.", "stages.1.blocks.0.conv1_1x1.", "stages.1.blocks.0.conv2_kxk.", "stages.1.blocks.0.se.fc2.", "stages.1.blocks.1.conv1_1x1.", "stages.1.blocks.1.conv2_kxk.", "stages.1.blocks.1.se.fc2.", "stages.1.blocks.2.conv1_1x1.", "stages.1.blocks.2.conv2_kxk.", "stages.1.blocks.2.se.fc2.", "stages.1.blocks.3.conv1_1x1.", "stages.1.blocks.3.conv2_kxk.", "stages.1.blocks.3.se.fc2.", "stages.1.blocks.4.conv1_1x1.", "stages.1.blocks.4.conv2_kxk.", "stages.1.blocks.4.se.fc2.", "stages.1.blocks.5.conv1_1x1.", "stages.1.blocks.5.conv2_kxk.", "stages.1.blocks.5.se.fc2.", "stages.2.blocks.0.attn.", "stages.2.blocks.0.mlp.fc2.", "stages.2.blocks.1.attn.", "stages.2.blocks.1.mlp.fc2.", "stages.2.blocks.10.attn.", "stages.2.blocks.10.mlp.fc2.", "stages.2.blocks.11.attn.", "stages.2.blocks.11.mlp.fc2.", "stages.2.blocks.12.attn.", "stages.2.blocks.12.mlp.fc2.", "stages.2.blocks.13.attn.", "stages.2.blocks.13.mlp.fc2.", "stages.2.blocks.2.attn.", "stages.2.blocks.2.mlp.fc2.", "stages.2.blocks.3.attn.", "stages.2.blocks.3.mlp.fc2.", "stages.2.blocks.4.attn.", "stages.2.blocks.4.mlp.fc2.", "stages.2.blocks.5.attn.", "stages.2.blocks.5.mlp.fc2.", "stages.2.blocks.6.attn.", "stages.2.blocks.6.mlp.fc2.", "stages.2.blocks.7.attn.", "stages.2.blocks.7.mlp.fc2.", "stages.2.blocks.8.attn.", "stages.2.blocks.8.mlp.fc2.", "stages.2.blocks.9.attn.", "stages.2.blocks.9.mlp.fc2.", "stages.3.blocks.0.attn.", "stages.3.blocks.0.mlp.fc2.", "stages.3.blocks.1.attn.proj.", "stages.3.blocks.1.mlp.fc2.", "stem."]
+file = { "coatnet-rmlp-2-rw-224-sw-in1k-fp16.safetensors" = "c2e4babd3d624d92f6e3f5aa6b1c1e3059a197d9dadc68bcabf7bf0f1341c625" }
+
+[coatnet-rmlp-2-rw-224-sw-in12k-ft-in1k-fp16]
+revision = "7aa7990cf84e24e174a4e7ac2c4234c7810e45a6"
+licence = "Apache-2.0"
+source = "8558fd38c0c67be0425f3ca19752a7baa4356314940fa4954633a6395a97d973"
+keep = ["stages.0.blocks.0.conv1_1x1.", "stages.0.blocks.0.conv2_kxk.", "stages.0.blocks.0.se.fc2.", "stages.0.blocks.1.conv1_1x1.", "stages.0.blocks.1.conv2_kxk.", "stages.0.blocks.1.se.fc2.", "stages.1.blocks.0.conv1_1x1.", "stages.1.blocks.0.conv2_kxk.", "stages.1.blocks.0.se.fc2.", "stages.1.blocks.1.conv1_1x1.", "stages.1.blocks.1.conv2_kxk.", "stages.1.blocks.1.se.fc2.", "stages.1.blocks.2.conv1_1x1.", "stages.1.blocks.2.conv2_kxk.", "stages.1.blocks.2.se.fc2.", "stages.1.blocks.3.conv1_1x1.", "stages.1.blocks.3.conv2_kxk.", "stages.1.blocks.3.se.fc2.", "stages.1.blocks.4.conv1_1x1.", "stages.1.blocks.4.conv2_kxk.", "stages.1.blocks.4.se.fc2.", "stages.1.blocks.5.conv1_1x1.", "stages.1.blocks.5.conv2_kxk.", "stages.1.blocks.5.se.fc2.", "stages.2.blocks.0.attn.", "stages.2.blocks.0.mlp.fc2.", "stages.2.blocks.1.attn.", "stages.2.blocks.1.mlp.fc2.", "stages.2.blocks.10.attn.", "stages.2.blocks.10.mlp.fc2.", "stages.2.blocks.11.attn.", "stages.2.blocks.11.mlp.fc2.", "stages.2.blocks.12.attn.", "stages.2.blocks.12.mlp.fc2.", "stages.2.blocks.13.attn.", "stages.2.blocks.13.mlp.fc2.", "stages.2.blocks.2.attn.", "stages.2.blocks.2.mlp.fc2.", "stages.2.blocks.3.attn.", "stages.2.blocks.3.mlp.fc2.", "stages.2.blocks.4.attn.", "stages.2.blocks.4.mlp.fc2.", "stages.2.blocks.5.attn.", "stages.2.blocks.5.mlp.fc2.", "stages.2.blocks.6.attn.", "stages.2.blocks.6.mlp.fc2.", "stages.2.blocks.7.attn.", "stages.2.blocks.7.mlp.fc2.", "stages.2.blocks.8.attn.", "stages.2.blocks.8.mlp.fc2.", "stages.2.blocks.9.attn.", "stages.2.blocks.9.mlp.fc2.", "stages.3.blocks.0.attn.", "stages.3.blocks.0.mlp.fc2.", "stages.3.blocks.1.attn.proj.", "stages.3.blocks.1.mlp.fc2.", "stem."]
+file = { "coatnet-rmlp-2-rw-224-sw-in12k-ft-in1k-fp16.safetensors" = "adf29c56f1096db2239c0d881904d42b9597b58e7f7c24c9bd2236459a25bebf" }
+
+[coatnet-rmlp-2-rw-384-sw-in12k-ft-in1k-fp16]
+revision = "23a8eefd410456b6e6d04a7222b2932b75132572"
+licence = "Apache-2.0"
+source = "91570c7af10fea0af03c1b0a49be3e4775596239890eb4193c75129b3045623e"
+keep = ["stages.0.blocks.0.conv1_1x1.", "stages.0.blocks.0.conv2_kxk.", "stages.0.blocks.0.se.fc2.", "stages.0.blocks.1.conv1_1x1.", "stages.0.blocks.1.conv2_kxk.", "stages.0.blocks.1.se.fc2.", "stages.1.blocks.0.conv1_1x1.", "stages.1.blocks.0.conv2_kxk.", "stages.1.blocks.0.se.fc2.", "stages.1.blocks.1.conv1_1x1.", "stages.1.blocks.1.conv2_kxk.", "stages.1.blocks.1.se.fc2.", "stages.1.blocks.2.conv1_1x1.", "stages.1.blocks.2.conv2_kxk.", "stages.1.blocks.2.se.fc2.", "stages.1.blocks.3.conv1_1x1.", "stages.1.blocks.3.conv2_kxk.", "stages.1.blocks.3.se.fc2.", "stages.1.blocks.4.conv1_1x1.", "stages.1.blocks.4.conv2_kxk.", "stages.1.blocks.4.se.fc2.", "stages.1.blocks.5.conv1_1x1.", "stages.1.blocks.5.conv2_kxk.", "stages.1.blocks.5.se.fc2.", "stages.2.blocks.0.attn.", "stages.2.blocks.0.mlp.fc2.", "stages.2.blocks.1.attn.", "stages.2.blocks.1.mlp.fc2.", "stages.2.blocks.10.", "stages.2.blocks.11.attn.", "stages.2.blocks.11.mlp.fc2.", "stages.2.blocks.12.attn.", "stages.2.blocks.12.mlp.fc2.", "stages.2.blocks.13.attn.", "stages.2.blocks.13.mlp.fc2.", "stages.2.blocks.2.attn.", "stages.2.blocks.2.mlp.fc2.", "stages.2.blocks.3.attn.", "stages.2.blocks.3.mlp.fc2.", "stages.2.blocks.4.attn.", "stages.2.blocks.4.mlp.fc2.", "stages.2.blocks.5.attn.", "stages.2.blocks.5.mlp.fc2.", "stages.2.blocks.6.attn.", "stages.2.blocks.6.mlp.fc2.", "stages.2.blocks.7.attn.", "stages.2.blocks.7.mlp.fc2.", "stages.2.blocks.8.", "stages.2.blocks.9.attn.", "stages.2.blocks.9.mlp.fc2.", "stages.3.blocks.0.attn.", "stages.3.blocks.0.mlp.fc2.", "stages.3.blocks.1.attn.proj.", "stages.3.blocks.1.mlp.fc2.", "stem."]
+file = { "coatnet-rmlp-2-rw-384-sw-in12k-ft-in1k-fp16.safetensors" = "78bf1ddf7ee555b11a38ced7735bf4f22159021385601d0510f3c22772f472bf" }
+
+[davit-small-msft-in1k-fp16]
+revision = "236ac42a833d7979fce115554c76cb49d8fca2c0"
+licence = "Apache-2.0"
+source = "cef0f04c734989efdb4a76aef07a4cea8a968cdf74059d8bc15f38b74df25e8f"
+file = { "davit-small-msft-in1k-fp16.safetensors" = "2508d10e9fdcb6af7a472ac40ce026fba5764de4cf1d3344fde7083d35402f21" }
+
+[coatnet-1-rw-224-sw-in1k-fp16]
+revision = "bd3fde05c5dcc89f9d79b68fe474774fff385e4e"
+licence = "Apache-2.0"
+source = "ef617b9c8bfdb3e054e42f9681ccb4023b7be33fb76e69e6388a4ae22b135fbc"
+keep = ["stages.0.blocks.0.conv1_1x1.", "stages.0.blocks.1.conv1_1x1.", "stages.1.blocks.0.conv1_1x1.", "stages.1.blocks.1.conv1_1x1.", "stages.1.blocks.2.conv1_1x1.", "stages.1.blocks.3.conv1_1x1.", "stages.1.blocks.4.conv1_1x1.", "stages.1.blocks.5.conv1_1x1.", "stem.conv1."]
+file = { "coatnet-1-rw-224-sw-in1k-fp16.safetensors" = "f1cc30727de1fd2c60b7d684506744d998342ab9cdecd2e5ae71aca2d9eda356" }
+
+[coatnet-rmlp-1-rw-224-sw-in1k-fp16]
+revision = "4d53baf69566ceb767d929b92d8ba0911d03344d"
+licence = "Apache-2.0"
+source = "22cca9389ecf8b34b9200ef924eb9d69aa3056b67b29d7aaa565da2f8fe94456"
+keep = ["stages.0.blocks.0.conv1_1x1.", "stages.0.blocks.1.conv1_1x1.", "stages.1.blocks.0.conv1_1x1.", "stages.1.blocks.1.conv1_1x1.", "stages.1.blocks.2.conv1_1x1.", "stages.1.blocks.3.conv1_1x1.", "stages.1.blocks.4.conv1_1x1.", "stages.1.blocks.5.conv1_1x1.", "stem.conv1."]
+file = { "coatnet-rmlp-1-rw-224-sw-in1k-fp16.safetensors" = "bfe36343853479a52f079939d36b9d4fc9c352ba5473de7011c7a66e05e88b68" }
+
+[coatnet-rmlp-1-rw2-224-sw-in12k-ft-in1k-fp16]
+revision = "59c427bde25c1b53e29d230844c5c502be5bed27"
+licence = "Apache-2.0"
+source = "12e9f7a9707028b2125f03c389f80d8d3202dd830b381f309a9f28c7a3eeb59f"
+keep = ["stages.0.blocks.0.conv1_1x1.", "stages.0.blocks.0.conv2_kxk.", "stages.0.blocks.1.conv1_1x1.", "stages.0.blocks.1.conv2_kxk.", "stages.1.blocks.0.conv1_1x1.", "stages.1.blocks.0.conv2_kxk.", "stages.1.blocks.1.conv1_1x1.", "stages.1.blocks.1.conv2_kxk.", "stages.1.blocks.2.conv1_1x1.", "stages.1.blocks.2.conv2_kxk.", "stages.1.blocks.3.conv1_1x1.", "stages.1.blocks.3.conv2_kxk.", "stages.1.blocks.4.conv1_1x1.", "stages.1.blocks.4.conv2_kxk.", "stages.1.blocks.5.conv1_1x1.", "stages.1.blocks.5.conv2_kxk.", "stem.conv1."]
+file = { "coatnet-rmlp-1-rw2-224-sw-in12k-ft-in1k-fp16.safetensors" = "e48917ce0b7834366c0893678b0e6293efe90175118f00a40fe7dae5edc609d8" }
+
+[vitpose-plus-small-fp16]
+revision = "d1356b19ec966ab07335231d93e4ef120e698cb3"
+licence = "Apache-2.0"
+source = "f7bad8ed09eeeb2a7de6b38faaa8a88d07838e23e9c06a2a782099bca7467cb9"
+keep = ["head."]
+file = { "vitpose-plus-small-fp16.safetensors" = "92feed58c923c6da5d28d742269f7930b316a50c0463cbbc0fa7c7a1f8d38e7f" }

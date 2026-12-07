@@ -64,5 +64,5 @@ venue = "TMLR 2022"
 id = "vit_base_patch16_224.augreg2_in21k_ft_in1k"
 default_tag = true
 revision = 1
-weights = [{ name = "vit_base_patch16_224.augreg2_in21k_ft_in1k.safetensors", size = 346284714, sha256 = "32aa17d6e17b43500f531d5f6dc9bc93e56ed8841b8a75682e1bb295d722405b", url = "https://huggingface.co/timm/vit_base_patch16_224.augreg2_in21k_ft_in1k/resolve/063c6c38a5d8510b2e57df480445e94b231dad2c/model.safetensors" }]
+weights = [{ name = "vit_base_patch16_224.augreg2_in21k_ft_in1k.safetensors", size = 346284714, sha256 = "32aa17d6e17b43500f531d5f6dc9bc93e56ed8841b8a75682e1bb295d722405b", url = "https://huggingface.co/timm/vit_base_patch16_224.augreg2_in21k_ft_in1k/resolve/063c6c38a5d8510b2e57df480445e94b231dad2c/model.safetensors", fp16 = { name = "vit-base-patch16-224-augreg2-in21k-ft-in1k-fp16.safetensors", size = 173699880, sha256 = "cc5e32d8ebf0926f1f48edfe531890cb5bd72afcd5ca0c12a922f72a9b2b767b", url = "https://huggingface.co/fastforks/vit-base-patch16-224-augreg2-in21k-ft-in1k-fp16/resolve/318d93f139d3e78744564dd3fe7688a658afdad2/vit-base-patch16-224-augreg2-in21k-ft-in1k-fp16.safetensors" } }]
 params = { arch = "vit_base_patch16_224.augreg2_in21k_ft_in1k" }

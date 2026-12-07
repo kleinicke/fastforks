@@ -74,6 +74,6 @@ licence = { evidence = "https://huggingface.co/timm/efficientformer_l3.snap_dist
 id = "efficientformer_l7.snap_dist_in1k"
 default_tag = true
 revision = 1
-weights = [{ name = "efficientformer_l7.snap_dist_in1k.safetensors", size = 329495568, sha256 = "c497103536ff7d140713aea3d5122100f791e74c3f4fa132e471848b160b3d68", url = "https://huggingface.co/timm/efficientformer_l7.snap_dist_in1k/resolve/f9689bcd000eaeaf0d80ce3c5c353494af2d661a/model.safetensors" }]
+weights = [{ name = "efficientformer_l7.snap_dist_in1k.safetensors", size = 329495568, sha256 = "c497103536ff7d140713aea3d5122100f791e74c3f4fa132e471848b160b3d68", url = "https://huggingface.co/timm/efficientformer_l7.snap_dist_in1k/resolve/f9689bcd000eaeaf0d80ce3c5c353494af2d661a/model.safetensors", fp16 = { name = "efficientformer-l7-snap-dist-in1k-fp16.safetensors", size = 250927208, sha256 = "b7a580fb765d80e861abf084a380627ed2d1230e7d113df10cd04b7676a83e75", url = "https://huggingface.co/fastforks/efficientformer-l7-snap-dist-in1k-fp16/resolve/e358c45fd1745290056c967732cd8580bb9d6e83/efficientformer-l7-snap-dist-in1k-fp16.safetensors" } }]
 params = { arch = "efficientformer_l7.snap_dist_in1k" }
 licence = { evidence = "https://huggingface.co/timm/efficientformer_l7.snap_dist_in1k/blob/f9689bcd000eaeaf0d80ce3c5c353494af2d661a/README.md" }

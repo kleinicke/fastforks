@@ -62,13 +62,13 @@ venue = "arXiv"
 id = "siglip2-b16-256"
 revision = 1
 params = { arch = "vit_base_patch16_siglip_256.v2_webli" }
-weights = [{ name = "vit_base_patch16_siglip_256.v2_webli.safetensors", size = 371736256, sha256 = "13ab9d238865f89b14005c5e92a099add04cbfab331a64245acab813509cb2b0", url = "https://huggingface.co/timm/vit_base_patch16_siglip_256.v2_webli/resolve/ac4cc431026674dcac29e34a00d3bd2048390eb3/model.safetensors" }]
+weights = [{ name = "vit_base_patch16_siglip_256.v2_webli.safetensors", size = 371736256, sha256 = "13ab9d238865f89b14005c5e92a099add04cbfab331a64245acab813509cb2b0", url = "https://huggingface.co/timm/vit_base_patch16_siglip_256.v2_webli/resolve/ac4cc431026674dcac29e34a00d3bd2048390eb3/model.safetensors", fp16 = { name = "siglip2-b16-256-fp16.safetensors", size = 186530104, sha256 = "c8b17e6000fbff9ddfec5dadfe8322b48b680c275a9ce50fc42ce3e70c429a7c", url = "https://huggingface.co/fastforks/siglip2-b16-256-fp16/resolve/b10c8807edefa16cc3b128d1cc3a55ce60b14824/siglip2-b16-256-fp16.safetensors" } }]
 
 [[variants]]
 id = "siglip2-b16-512"
 revision = 1
 params = { arch = "vit_base_patch16_siglip_512.v2_webli" }
-weights = [{ name = "vit_base_patch16_siglip_512.v2_webli.safetensors", size = 374095552, sha256 = "dc3df9f40f64583d3f037fd8f08bf55768f520f3ee7db954d965f55f8b2ac7a2", url = "https://huggingface.co/timm/vit_base_patch16_siglip_512.v2_webli/resolve/3c4b2d3989d7cfae00a09fff172c0a6cf8cbb32a/model.safetensors" }]
+weights = [{ name = "vit_base_patch16_siglip_512.v2_webli.safetensors", size = 374095552, sha256 = "dc3df9f40f64583d3f037fd8f08bf55768f520f3ee7db954d965f55f8b2ac7a2", url = "https://huggingface.co/timm/vit_base_patch16_siglip_512.v2_webli/resolve/3c4b2d3989d7cfae00a09fff172c0a6cf8cbb32a/model.safetensors", fp16 = { name = "siglip2-b16-512-fp16.safetensors", size = 188889400, sha256 = "cbc962d9bb7d80ff1118da808c5c488555bfa17a29698a8b85f30d455663e248", url = "https://huggingface.co/fastforks/siglip2-b16-512-fp16/resolve/f411c5205a20ef5eaa533b6554e470b8a7d9557c/siglip2-b16-512-fp16.safetensors" } }]
 
 [[variants]]
 id = "siglip2-l16-256"

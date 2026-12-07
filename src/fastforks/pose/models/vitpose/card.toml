@@ -76,20 +76,20 @@ variants = ["vitpose-plus-small", "vitpose-plus-base", "vitpose-plus-large", "vi
 id = "vitpose-base-simple"  # ViT-B, simple decoder, COCO
 revision = 1
 params = { decoder = "simple" }
-weights = [{ name = "vitpose-base-simple-85375373.safetensors", size = 343673076, sha256 = "85375373893ddd3641f3912821073e53f5435f9e966e1dca59d004454bfe4fdf", url = "https://huggingface.co/usyd-community/vitpose-base-simple/resolve/a93ac0c67e0b7e2c55287d21d4c460c8f3c54d45/model.safetensors" }]
+weights = [{ name = "vitpose-base-simple-85375373.safetensors", size = 343673076, sha256 = "85375373893ddd3641f3912821073e53f5435f9e966e1dca59d004454bfe4fdf", url = "https://huggingface.co/usyd-community/vitpose-base-simple/resolve/a93ac0c67e0b7e2c55287d21d4c460c8f3c54d45/model.safetensors", fp16 = { name = "vitpose-base-simple-fp16.safetensors", size = 172389188, sha256 = "fed2d050aa9ee7d458f401ba5cb248a46b0fd2042f148a4e68513a0b94729253", url = "https://huggingface.co/fastforks/vitpose-base-simple-fp16/resolve/f5ca83d9c8c226b4ec86a0f247ab67e7413d6fa1/vitpose-base-simple-fp16.safetensors" } }]
 
 [[variants]]
 id = "vitpose-base"  # ViT-B, classic decoder, COCO
 revision = 1
 params = {}
-weights = [{ name = "vitpose-base-cd9a4e6c.safetensors", size = 360007012, sha256 = "cd9a4e6cefc33c51ddcc32dd509fc4114b5845256463a69a10ea2dfde402b2f8", url = "https://huggingface.co/usyd-community/vitpose-base/resolve/95be2991424e646950d656bb7fc15ec9be119700/model.safetensors" }]
+weights = [{ name = "vitpose-base-cd9a4e6c.safetensors", size = 360007012, sha256 = "cd9a4e6cefc33c51ddcc32dd509fc4114b5845256463a69a10ea2dfde402b2f8", url = "https://huggingface.co/usyd-community/vitpose-base/resolve/95be2991424e646950d656bb7fc15ec9be119700/model.safetensors", fp16 = { name = "vitpose-base-fp16.safetensors", size = 188958196, sha256 = "92a8388fcb809f0badc9c3c437eed85a43eac7c325b4924b74ac35ee525e33a5", url = "https://huggingface.co/fastforks/vitpose-base-fp16/resolve/818b6d22cf930ff46b32309ba4687bfea12e4ed6/vitpose-base-fp16.safetensors" } }]
 
 [[variants]]
 id = "vitpose-plus-small"  # ViTPose++-S
 revision = 1
 licence = { training_data = ["coco", "aic", "mpii", "ap-10k", "apt-36k", "coco-wholebody", "imagenet-1k"], training_note = "ViTPose++: one backbone trained jointly on COCO, AI Challenger, MPII, AP-10K, APT-36K and COCO-WholeBody (one MLP expert per dataset), from MAE ImageNet-1k pre-training; only the COCO expert and head are used" }
 params = { dim = 384, heads = 12, part = 96, experts = 6 }
-weights = [{ name = "vitpose-plus-small-f7bad8ed.safetensors", size = 132619932, sha256 = "f7bad8ed09eeeb2a7de6b38faaa8a88d07838e23e9c06a2a782099bca7467cb9", url = "https://huggingface.co/usyd-community/vitpose-plus-small/resolve/0c30b6534bb621af0162b481176742577264e36e/model.safetensors" }]
+weights = [{ name = "vitpose-plus-small-f7bad8ed.safetensors", size = 132619932, sha256 = "f7bad8ed09eeeb2a7de6b38faaa8a88d07838e23e9c06a2a782099bca7467cb9", url = "https://huggingface.co/usyd-community/vitpose-plus-small/resolve/0c30b6534bb621af0162b481176742577264e36e/model.safetensors", fp16 = { name = "vitpose-plus-small-fp16.safetensors", size = 71868108, sha256 = "92feed58c923c6da5d28d742269f7930b316a50c0463cbbc0fa7c7a1f8d38e7f", url = "https://huggingface.co/fastforks/vitpose-plus-small-fp16/resolve/d1356b19ec966ab07335231d93e4ef120e698cb3/vitpose-plus-small-fp16.safetensors" } }]
 
 [[variants]]
 id = "vitpose-plus-base"  # ViTPose++-B

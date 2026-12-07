@@ -60,7 +60,7 @@ venue = "Model card"
 [[variants]]
 id = "wd-vit-tagger-v3"
 revision = 1
-weights = [{ name = "wd-vit-tagger-v3.safetensors", size = 378417260, sha256 = "ee78db0cd9f1c7e01578cc89661a10c73675d60c30e235e505c391f57ea4d4e5", url = "https://huggingface.co/SmilingWolf/wd-vit-tagger-v3/resolve/7f6b584d0bd3f55c4531f14ba3d4761b2bccdc0f/model.safetensors" }]
+weights = [{ name = "wd-vit-tagger-v3.safetensors", size = 378417260, sha256 = "ee78db0cd9f1c7e01578cc89661a10c73675d60c30e235e505c391f57ea4d4e5", url = "https://huggingface.co/SmilingWolf/wd-vit-tagger-v3/resolve/7f6b584d0bd3f55c4531f14ba3d4761b2bccdc0f/model.safetensors", fp16 = { name = "wd-vit-tagger-v3-fp16.safetensors", size = 190685924, sha256 = "20671636fbcdfabe70f9a5620f55c76fe1dfcf6559c8c9ebd2b52f7c7adb25bf", url = "https://huggingface.co/fastforks/wd-vit-tagger-v3-fp16/resolve/8b2bc606664c6530296193274f61293ebe34bdf3/wd-vit-tagger-v3-fp16.safetensors" } }]
 params = { arch = "vit_base_patch16_224", model_args = { img_size = 448, class_token = false, global_pool = "avg", fc_norm = false, act_layer = "gelu_tanh" } }
 
 [[variants]]
