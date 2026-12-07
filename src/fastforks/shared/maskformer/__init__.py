@@ -10,7 +10,7 @@ weights stay; only how some of them compute changes (the same math in another as
   residual is the inverse gather. Windows are ordered interior first: only the border windows (last window row and
   column) can mix shift regions, so the interior runs SDPA with the relative-position bias alone and only the border
   windows add the shift mask (-100, as transformers). q / k / v are one GEMM. Index tables are tiny and cached for the
-  last few feature-map sizes.
+  last few feature-map sizes. The backbone's stage outputs are channels-last views of the normed tokens (no copies).
 - OneFormer: the task token of the fixed task is computed once in float32 (transformers casts the token ids to the
   model dtype first, which rounds them in fp16); the query transformer (on the 1/32 features) stays float32 inside an
   fp16 model, its `nn.MultiheadAttention`s through SDPA; the decoder layers' "unmask fully masked rows" is a
@@ -181,6 +181,27 @@ def _swin_layer(  # the signature of transformers' `SwinLayer.forward`
         hs = x + o.index_select(0, g.inv)
         y = F.layer_norm(hs, (c,), ln2.weight, ln2.bias, ln2.eps)
     return _swin_mlp(self, y, hs, fused=fused).view(b, n, c), None
+
+
+def _swin_backbone(self: _Hf, pixel_values: torch.Tensor, **_kw: _Hf) -> _Hf:
+    """`SwinBackbone.forward` (always partition, the stages' states before downsampling) without layout copies.
+
+    Each output stage's LayerNorm tokens `[B, H W, C]` become a channels-last `[B, C, H, W]` view; transformers copies
+    them to NCHW, back to NHWC for the LayerNorm and to NCHW again (and the unused stem), and the channels-last
+    convolutions of the pixel decoder copy them back.
+    """
+    hs, dims = self.swin.embeddings(pixel_values)
+    maps = []
+    for name, stage in zip(self.stage_names[1:], self.swin.encoder.layers, strict=True):
+        for block in stage.blocks:
+            hs = block(hs, dims, always_partition=True)[0]
+        if name in self.out_features:
+            b, _, c = hs.shape
+            maps.append(self.hidden_states_norms[name](hs).view(b, *dims, c).permute(0, 3, 1, 2))
+        if stage.downsample is not None:
+            hs = stage.downsample(hs, dims)
+            dims = ((dims[0] + 1) // 2, (dims[1] + 1) // 2)
+    return sys.modules[base_type(self).__module__].BackboneOutput(feature_maps=tuple(maps))
 
 
 def _swin_mlp(self: _Hf, y: torch.Tensor, hs: torch.Tensor, *, fused: bool) -> torch.Tensor:
@@ -588,6 +609,8 @@ def _patch_backbone_and_decoder(model: _Hf, *, kernels: bool) -> None:
                 _even(m, "head dim", int(m.d_model) // int(m.n_heads))
             torch_fn = getattr(sys.modules[base_type(m).__module__], "multi_scale_deformable_attention", None)
             _patch(m, _msda, ff_kernels=kernels, ff_msda_torch=torch_fn)  # the library's own pure-torch kernel
+        elif type(m).__name__ == "SwinBackbone":
+            override(m, _swin_backbone)
         elif not kernels and type(m).__name__ in {"Mask2FormerSinePositionEmbedding", "OneFormerSinePositionEmbedding"}:
             _patch(m, _sine_position_embedding)
         elif kernels:
