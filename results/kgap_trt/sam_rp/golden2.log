@@ -1,0 +1,20 @@
+## goldens chunks f01f1d447+sam_rp 2026-12-07 14:07:51
+# sam-vit-b@
+collecting ... ERROR: Wrong expression passed to '-k': test_gpu and sam-vit-b@: at column 23: unexpected character "@"
+# sam-vit-l@
+collecting ... ERROR: Wrong expression passed to '-k': test_gpu and sam-vit-l@: at column 23: unexpected character "@"
+# sam-vit-h@
+collecting ... ERROR: Wrong expression passed to '-k': test_gpu and sam-vit-h@: at column 23: unexpected character "@"
+# sam-hq-vit-b@
+collecting ... ERROR: Wrong expression passed to '-k': test_gpu and sam-hq-vit-b@: at column 26: unexpected character "@"
+# sam-hq-vit-l@
+collecting ... ERROR: Wrong expression passed to '-k': test_gpu and sam-hq-vit-l@: at column 26: unexpected character "@"
+# sam-hq-vit-h@
+collecting ... ERROR: Wrong expression passed to '-k': test_gpu and sam-hq-vit-h@: at column 26: unexpected character "@"
+# vitmatte
+collecting ... collected 3461 items / 3457 deselected / 4 selected
+tests/test_golden.py::test_gpu[vitmatte-b@1-portable] PASSED             [ 25%]
+tests/test_golden.py::test_gpu[vitmatte-b@1-kernels] PASSED              [ 50%]
+tests/test_golden.py::test_gpu[vitmatte-s@1-portable] PASSED             [ 75%]
+tests/test_golden.py::test_gpu[vitmatte-s@1-kernels] PASSED              [100%]
+===================== 4 passed, 3457 deselected in 46.74s ======================
