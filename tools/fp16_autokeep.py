@@ -90,7 +90,7 @@ def collapse(keep: list[str], halves: list[str]) -> list[str]:
 
 def digests(ref: str, mode: str, weights: Path | None) -> dict:
     """Digests of every tensor the runner holds. With `FF_GPULOCK=<lock wrapper>` the load runs in a child process under
-    that lock (`gpulock-low`), so the GPU is held only for the load, not for the CPU conversion between the loads."""
+    that lock, so the GPU is held only for the load, not for the CPU conversion between the loads."""
     lock = os.environ.get("FF_GPULOCK")
     if not lock:
         return _digests(ref, mode, weights)
