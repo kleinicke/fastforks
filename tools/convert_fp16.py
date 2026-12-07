@@ -1,0 +1,127 @@
+"""float32 safetensors -> float16 safetensors with the precision-sensitive tensors kept in float32.
+
+    python -I tools/convert_fp16.py IN.safetensors OUT.safetensors [--keep PREFIX ...]
+
+Weight matrices / convolution kernels go to float16. Kept in float32 (they are small and either feed statistics,
+positions or every output): BatchNorm running statistics, position / token embeddings and similar
+(`pos_embed`, `rope`, `cls_token`, `logit_scale`, ...), and every 0-d / 1-d tensor (biases, norm affines, layer
+scales), and every tensor whose key starts with a `--keep` prefix (sub-networks a fastforks kernel path runs on
+float32 weights, e.g. MEMFOF's feature / context encoders `fnet.` / `cnet.`). A matrix also stays float32 if float16
+would change it noticeably: any |value| > 65504, or a relative round-trip error ||x - fp16(x)|| / ||x|| above 1e-3
+(underflow). Integer / bool tensors and tensors that are already 16-bit are copied unchanged. Keys, shapes and the
+`__metadata__` of the input are kept; the output adds `fastforks_converted_from` (input SHA-256),
+`fastforks_converter` and, with `--keep`, `fastforks_kept_float32`. No retraining: every value is a rounding of
+the original. Deterministic: the same input gives the same bytes. Prints one JSON line with the counts.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import re
+import struct
+from pathlib import Path
+
+import numpy as np
+
+KEEP_NAME = re.compile(
+    r"running_(mean|var)|num_batches|pos_embed|position|rel_pos|relative_position|rope|freqs|pos_emb|cls_token|"
+    r"reg_token|query_embed|embed_tokens|token_embedding|positional|pe\.|rpb|logit_scale|temperature|ln_post|time_embed"
+)
+FP16_MAX = 65504.0
+MAX_REL = 1e-3
+
+
+def sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        while b := f.read(1 << 24):
+            h.update(b)
+    return h.hexdigest()
+
+
+def read(path: Path) -> tuple[dict, bytes]:
+    raw = path.read_bytes()
+    (n,) = struct.unpack("<Q", raw[:8])
+    return json.loads(raw[8 : 8 + n]), raw[8 + n :]
+
+
+def decide(key: str, x: np.ndarray, keep: tuple[str, ...] = ()) -> tuple[bool, str]:
+    """(to_fp16, reason)."""
+    if keep and key.startswith(keep):
+        return False, "keep"
+    if KEEP_NAME.search(key.lower()):
+        return False, "name"
+    if x.ndim <= 1:
+        return False, "vector"
+    if not np.isfinite(x).all() or np.abs(x).max(initial=0.0) > FP16_MAX:
+        return False, "range"
+    y = x.astype(np.float16).astype(np.float32)
+    norm = float(np.linalg.norm(x))
+    if norm > 0 and float(np.linalg.norm(x - y)) / norm > MAX_REL:
+        return False, "precision"
+    return True, "fp16"
+
+
+def convert(src: Path, dst: Path, keep: tuple[str, ...] = ()) -> dict:
+    header, data = read(src)
+    meta = dict(header.pop("__metadata__", None) or {})
+    meta["fastforks_converted_from"] = sha256(src)
+    meta["fastforks_converter"] = "tools/convert_fp16.py (fastforks): float16 matrices, float32 norm/pos/vector"
+    if keep:
+        meta["fastforks_kept_float32"] = ",".join(keep)
+    out_h: dict = {"__metadata__": meta}
+    blobs, pos = [], 0
+    counts: dict[str, int] = {}
+    kept: list[str] = []
+    for k in sorted(header):
+        e = header[k]
+        a, b = e["data_offsets"]
+        buf = data[a:b]
+        dt = e["dtype"]
+        if dt == "F32":
+            x = np.frombuffer(buf, dtype="<f4").reshape(e["shape"])
+            half, why = decide(k, x, keep)
+            counts[why] = counts.get(why, 0) + 1
+            if why in ("range", "precision"):
+                kept.append(f"{k}:{why}")
+            if half:
+                buf, dt = x.astype("<f2").tobytes(), "F16"
+        else:
+            counts[f"copy_{dt}"] = counts.get(f"copy_{dt}", 0) + 1
+        out_h[k] = {"dtype": dt, "shape": e["shape"], "data_offsets": [pos, pos + len(buf)]}
+        blobs.append(buf)
+        pos += len(buf)
+    raw = json.dumps(out_h, separators=(",", ":")).encode()
+    raw += b" " * (-len(raw) % 8)
+    tmp = dst.with_name(dst.name + ".tmp")
+    with tmp.open("wb") as f:
+        f.write(struct.pack("<Q", len(raw)))
+        f.write(raw)
+        for buf in blobs:
+            f.write(buf)
+    tmp.rename(dst)
+    return {
+        "in": str(src),
+        "out": str(dst),
+        "in_sha256": meta["fastforks_converted_from"],
+        "out_sha256": sha256(dst),
+        "in_bytes": src.stat().st_size,
+        "out_bytes": dst.stat().st_size,
+        "counts": counts,
+        "kept_fp32_by_check": kept,
+    }
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("src", type=Path)
+    ap.add_argument("dst", type=Path)
+    ap.add_argument("--keep", nargs="*", default=[], help="key prefixes kept in float32")
+    a = ap.parse_args()
+    print(json.dumps(convert(a.src, a.dst, tuple(a.keep))))
+
+
+if __name__ == "__main__":
+    main()
