@@ -2,7 +2,7 @@
 
 The pipeline is `ppocrv5.mlx`'s (`fastforks.ocr._host`), its pixel steps on the GPU (`fastforks.ocr._mlx_host`); both
 networks are `mlx_net.Program`s over the Paddle programs read in NumPy (`prog.Program`), the weights from the
-checkpoints on every load.
+conversion cache (the checkpoints only on a miss).
 """
 
 from __future__ import annotations
@@ -37,7 +37,8 @@ class MlxPortable(Runner):
         """Parse both programs once and build their MLX operators."""
         super().__init__(ctx)
         from fastforks._core.mlx import request_cache  # noqa: PLC0415 - imports mlx
-        from fastforks.shared.paddle_params import read  # noqa: PLC0415
+        from fastforks.shared import mlx_port  # noqa: PLC0415 - imports mlx
+        from fastforks.shared.paddle_params import read, skeleton  # noqa: PLC0415
 
         from . import mlx_net  # noqa: PLC0415 - imports mlx
         from .prog import Program  # noqa: PLC0415
@@ -45,11 +46,18 @@ class MlxPortable(Runner):
         det_program, det_params, rec_program, rec_params, rec_config = ctx.weights()
         self.chars = ["", *dictionary(rec_config), " "]  # blank, the dictionary, the space (`use_space_char`)
 
-        def net(program: Path, params: Path) -> mlx_net.Program:
-            return mlx_net.Program(Program(program, read(program, params)), ctx.dtype)
+        def net(kind: str, program: Path, params: Path) -> mlx_net.Program:
+            return mlx_port.cached(
+                ctx,
+                f"{mlx_net.LAYOUT}-{kind}",
+                lambda prog: mlx_net.Program(prog, ctx.dtype),
+                real=lambda: Program(program, read(program, params)),
+                skeleton=lambda: Program(program, skeleton(program)),
+                sources=mlx_net.SOURCES,
+            )
 
-        self.det = net(det_program, det_params)
-        self.rec = net(rec_program, rec_params)
+        self.det = net("det", det_program, det_params)
+        self.rec = net("rec", rec_program, rec_params)
         request_cache(self, 128)
 
     def __call__(self, image: np.ndarray) -> dict[str, np.ndarray | list[str]]:  # ty: ignore[invalid-method-override] - an array runner
