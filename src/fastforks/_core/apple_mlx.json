@@ -3886,15 +3886,15 @@
   },
   "efficientformer_l1.snap_dist_in1k@1": {
    "dtypes": {
-    "float16": "portable"
+    "float16": "kernels"
    },
    "mlx_default": [
-    "portable",
+    "kernels",
     "float16"
    ],
    "mlx": {
-    "float16": "portable",
-    "float32": "portable"
+    "float16": "kernels",
+    "float32": "kernels"
    },
    "passed": {
     "kernels": [
@@ -3909,15 +3909,15 @@
   },
   "efficientformer_l3.snap_dist_in1k@1": {
    "dtypes": {
-    "float16": "portable"
+    "float16": "kernels"
    },
    "mlx_default": [
-    "portable",
+    "kernels",
     "float16"
    ],
    "mlx": {
-    "float16": "portable",
-    "float32": "portable"
+    "float16": "kernels",
+    "float32": "kernels"
    },
    "passed": {
     "kernels": [
@@ -3932,19 +3932,19 @@
   },
   "efficientformer_l7.snap_dist_in1k@1": {
    "auto": [
-    "kernels",
+    "portable",
     "float16"
    ],
    "dtypes": {
-    "float16": "kernels",
+    "float16": "portable",
     "float32": "portable"
    },
    "mlx_default": [
-    "kernels",
+    "portable",
     "float16"
    ],
    "mlx": {
-    "float16": "kernels",
+    "float16": "portable",
     "float32": "portable"
    },
    "mps_dtype": "float16",
@@ -3989,15 +3989,15 @@
   },
   "efficientformerv2_s0.snap_dist_in1k@1": {
    "dtypes": {
-    "float16": "kernels"
+    "float16": "portable"
    },
    "mlx_default": [
-    "kernels",
+    "portable",
     "float16"
    ],
    "mlx": {
-    "float16": "kernels",
-    "float32": "kernels"
+    "float16": "portable",
+    "float32": "portable"
    },
    "passed": {
     "kernels": [
@@ -4012,15 +4012,15 @@
   },
   "efficientformerv2_s1.snap_dist_in1k@1": {
    "dtypes": {
-    "float16": "kernels"
+    "float16": "portable"
    },
    "mlx_default": [
-    "kernels",
+    "portable",
     "float16"
    ],
    "mlx": {
-    "float16": "kernels",
-    "float32": "portable"
+    "float16": "portable",
+    "float32": "kernels"
    },
    "passed": {
     "kernels": [
@@ -4035,19 +4035,19 @@
   },
   "efficientformerv2_s2.snap_dist_in1k@1": {
    "auto": [
-    "portable",
+    "kernels",
     "float16"
    ],
    "dtypes": {
-    "float16": "portable",
+    "float16": "kernels",
     "float32": "kernels"
    },
    "mlx_default": [
-    "portable",
+    "kernels",
     "float16"
    ],
    "mlx": {
-    "float16": "portable",
+    "float16": "kernels",
     "float32": "kernels"
    },
    "passed": {
