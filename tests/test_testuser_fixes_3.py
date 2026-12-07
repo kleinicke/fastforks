@@ -62,6 +62,8 @@ def test_fork_warning_once(caplog, monkeypatch):  # TF-3
         _pid=-1,
         _fork_warned=False,
         device=torch.device("cpu"),
+        _device=torch.device("cpu"),
+        backend=types.SimpleNamespace(device="cpu"),
         card=types.SimpleNamespace(task="depth"),
         variant=types.SimpleNamespace(ref="m@1"),
     )

@@ -87,6 +87,10 @@ def checkpoint(request, tmp_path_factory):
     return str(path)
 
 
+_NEEDS_PROC = pytest.mark.skipif(sys.platform != "linux", reason="reads the anonymous memory in /proc/self/status")
+
+
+@_NEEDS_PROC
 @pytest.mark.slow
 @pytest.mark.parametrize(
     ("case", "bound_mb"),
@@ -100,6 +104,7 @@ def test_load_host_peak_is_about_one_tensor(checkpoint, case, bound_mb):
     assert _growth_mb(checkpoint, case) <= bound_mb
 
 
+@_NEEDS_PROC
 @pytest.mark.slow
 def test_whole_network_cast_on_the_host_is_detected(checkpoint):
     """The sampler sees the float16 host copy of the whole network (128 MB) that the resident builds avoid."""
