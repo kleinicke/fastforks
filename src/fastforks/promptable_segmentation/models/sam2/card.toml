@@ -52,7 +52,7 @@ venue = "ICLR 2025 (oral)"
 id = "sam2.1-hiera-tiny"
 revision = 1
 params = { embed_dim = 96, num_heads = 1, stages = [1, 2, 7, 2], global_att_blocks = [5, 7, 9], window_spec = [8, 4, 14, 7], pos_embed_size = [7, 7] }
-weights = [{ name = "sam2.1_hiera_tiny.pt", size = 156008466, sha256 = "7402e0d864fa82708a20fbd15bc84245c2f26dff0eb43a4b5b93452deb34be69", url = "https://dl.fbaipublicfiles.com/segment_anything_2/092824/sam2.1_hiera_tiny.pt" }]
+weights = [{ name = "sam2.1_hiera_tiny.pt", size = 156008466, sha256 = "7402e0d864fa82708a20fbd15bc84245c2f26dff0eb43a4b5b93452deb34be69", url = "https://dl.fbaipublicfiles.com/segment_anything_2/092824/sam2.1_hiera_tiny.pt", fp16 = { name = "sam2-1-hiera-tiny-fp16.safetensors", size = 105345392, sha256 = "e655df50b500af5c54447ffb42d3c5420895bc914cbee5e55d32ced0e0d4a764", url = "https://huggingface.co/fastforks/sam2-1-hiera-tiny-fp16/resolve/e6ae1c6435115c48f36ff468cb1e172833e18c0a/sam2-1-hiera-tiny-fp16.safetensors" } }]
 
 [[variants]]
 id = "sam2.1-hiera-small"

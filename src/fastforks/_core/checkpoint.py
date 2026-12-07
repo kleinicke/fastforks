@@ -505,6 +505,7 @@ def load_state_dict(
         from safetensors.torch import load_file  # noqa: PLC0415 - only for safetensors weights
 
         ckpt: object = load_file(path)
+        key = None  # a safetensors file is flat: the state dict itself (also a float16 copy of a nested checkpoint)
     elif _is_npz(path):  # numpy archive (e.g. a JAX checkpoint): arrays only, no pickles
         try:
             with np.load(path, allow_pickle=False) as z:

@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import mmap
 import re
 import struct
 from pathlib import Path
@@ -41,10 +42,22 @@ def sha256(path: Path) -> str:
     return h.hexdigest()
 
 
-def read(path: Path) -> tuple[dict, bytes]:
-    raw = path.read_bytes()
-    (n,) = struct.unpack("<Q", raw[:8])
-    return json.loads(raw[8 : 8 + n]), raw[8 + n :]
+def read(path: Path) -> tuple[dict, memoryview]:
+    """(header, tensor data) of a safetensors file; the data is a memory-mapped view (no copy of the file in RAM)."""
+    with path.open("rb") as f:
+        (n,) = struct.unpack("<Q", f.read(8))
+        header = json.loads(f.read(n))
+        mm = mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ)
+    return header, memoryview(mm)[8 + n :]
+
+
+def data_sha256(path: Path) -> str:
+    """SHA-256 of the tensor data of a safetensors file (what `read` returns), without its header."""
+    header, data = read(path)
+    h = hashlib.sha256()
+    for i in range(0, len(data), 1 << 24):
+        h.update(data[i : i + (1 << 24)])
+    return h.hexdigest()
 
 
 def decide(key: str, x: np.ndarray, keep: tuple[str, ...] = ()) -> tuple[bool, str]:

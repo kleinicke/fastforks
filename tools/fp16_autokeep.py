@@ -20,8 +20,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import pickle
 import re
+import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -85,6 +89,21 @@ def collapse(keep: list[str], halves: list[str]) -> list[str]:
 
 
 def digests(ref: str, mode: str, weights: Path | None) -> dict:
+    """Digests of every tensor the runner holds. With `FF_GPULOCK=<lock wrapper>` the load runs in a child process under
+    that lock (`gpulock-low`), so the GPU is held only for the load, not for the CPU conversion between the loads."""
+    lock = os.environ.get("FF_GPULOCK")
+    if not lock:
+        return _digests(ref, mode, weights)
+    with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as d:
+        out = Path(d) / "digests.pkl"
+        subprocess.run(
+            [lock, sys.executable, __file__, "--digest", ref, mode, str(weights or "-"), str(out)], check=True
+        )
+        with out.open("rb") as f:
+            return pickle.load(f)  # noqa: S301 - written by this script a moment ago
+
+
+def _digests(ref: str, mode: str, weights: Path | None) -> dict:
     import fastforks  # noqa: PLC0415
 
     model = fastforks.load(ref, mode=mode, device="cuda", **({"weights": str(weights)} if weights else {}))
@@ -95,7 +114,9 @@ def digests(ref: str, mode: str, weights: Path | None) -> dict:
         torch.cuda.empty_cache()
 
 
-def autokeep(ref: str, src: Path, out: Path, rounds: int = 8, shrink_s: float = 90) -> dict:
+def autokeep(
+    ref: str, src: Path, out: Path, rounds: int = 8, shrink_s: float = 90, orig: tuple[int, str] | None = None
+) -> dict:
     import fastforks  # noqa: PLC0415
 
     modes = [m for m in ("portable", "kernels") if m in fastforks.model_card(ref).modes]
@@ -155,18 +176,20 @@ def autokeep(ref: str, src: Path, out: Path, rounds: int = 8, shrink_s: float = 
     if keep:  # the file with the shortened list: the same tensors, a shorter `fastforks_kept_float32`
         tmp = out.with_name(out.name + ".final")
         convert_fp16.convert(src, tmp, tuple(final))
-        same = convert_fp16.read(tmp)[1] == convert_fp16.read(out)[1]
+        same = convert_fp16.data_sha256(tmp) == convert_fp16.data_sha256(out)
         tmp.replace(out) if same else tmp.unlink()
         identical &= same
         conv = {**conv, "out_bytes": out.stat().st_size, "out_sha256": convert_fp16.sha256(out)}
+    in_bytes, in_sha = orig or (conv["in_bytes"], conv["in_sha256"])  # a pickle source: the card's file, `src` its flat copy
     return {
         "ref": ref,
         "identical": identical,
         "keep": final,
-        "in_bytes": conv["in_bytes"],
+        "in_bytes": in_bytes,
         "out_bytes": conv["out_bytes"],
-        "saving": round(1 - conv["out_bytes"] / conv["in_bytes"], 4),
-        "in_sha256": conv["in_sha256"],
+        "saving": round(1 - conv["out_bytes"] / in_bytes, 4),
+        "in_sha256": in_sha,
+        "flat_sha256": conv["in_sha256"] if orig else None,
         "out_sha256": conv["out_sha256"],
         "counts": conv["counts"],
         "modes": modes,
@@ -191,17 +214,24 @@ def weight_file(ref: str) -> Path:
 
 
 def main() -> None:
+    if sys.argv[1:2] == ["--digest"]:  # the child of `digests` under the GPU lock
+        _, _, ref, mode, weights, out = sys.argv
+        with Path(out).open("wb") as f:
+            pickle.dump(_digests(ref, mode, None if weights == "-" else Path(weights)), f)
+        return
     ap = argparse.ArgumentParser(description=__doc__.split("\n", maxsplit=1)[0])
     ap.add_argument("out_dir", type=Path)
     ap.add_argument("refs", nargs="+")
     ap.add_argument("--json", type=Path)
     ap.add_argument("--rounds", type=int, default=8)
+    ap.add_argument("--src", type=Path, help="the flat float32 safetensors copy of a pickle checkpoint (tools/flatten_checkpoint.py)")
     a = ap.parse_args()
     a.out_dir.mkdir(parents=True, exist_ok=True)
     ok = True
     for ref in a.refs:
-        src = weight_file(ref)
-        row = autokeep(ref, src, a.out_dir / f"{ref}-fp16.safetensors", a.rounds)
+        card_file = weight_file(ref)
+        orig = (card_file.stat().st_size, convert_fp16.sha256(card_file)) if a.src else None
+        row = autokeep(ref, a.src or card_file, a.out_dir / f"{ref}-fp16.safetensors", a.rounds, orig=orig)
         ok &= row["identical"]
         line = json.dumps(row)
         print(line, flush=True)

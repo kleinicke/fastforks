@@ -1,0 +1,1 @@
+rf-detr-seg-n-coco	the loader needs extra unpickling globals (not weights_only)

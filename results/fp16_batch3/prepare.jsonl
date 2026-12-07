@@ -1,0 +1,2 @@
+{"ref": "rf-detr-seg-n-coco", "ok": false, "date": "2026-12-07 19:55", "why": "the loader needs extra unpickling globals (not weights_only)"}
+{"ref": "sam2.1-hiera-tiny", "ok": true, "date": "2026-12-07 19:55", "key": ["model"], "strip": "module.", "flat": "/home/florian/.cache/ff_r5_tmp/fp16c/2/sam2.1-hiera-tiny-flat.safetensors", "flat_bytes": 155906960, "tensors": 471, "orig_bytes": 156008466, "calls": 1, "mode": "portable"}

@@ -363,3 +363,10 @@ licence = "Apache-2.0"
 source = "b08354fdef9d217fc07df517162c1ae6f473e091c48b9575dc339e0bd538b1b6"
 keep = ["head.", "patch_embed.", "stages.0.", "stages.1.blocks.0.local_conv.", "stages.1.blocks.1.local_conv.", "stages.1.downsample.", "stages.2.blocks.0.local_conv.", "stages.2.blocks.1.local_conv.", "stages.2.blocks.2.local_conv.", "stages.2.blocks.3.local_conv.", "stages.2.blocks.4.local_conv.", "stages.2.blocks.5.local_conv.", "stages.2.downsample.", "stages.3.blocks.0.local_conv.", "stages.3.blocks.1.local_conv.", "stages.3.downsample."]
 file = { "tiny-vit-11m-224-dist-in22k-ft-in1k-fp16.safetensors" = "b269474a09922b063987e46c99e4853c14edd1d006fc026bfd96d925a53184fb" }
+
+[sam2-1-hiera-tiny-fp16]
+revision = "e6ae1c6435115c48f36ff468cb1e172833e18c0a"
+licence = "Apache-2.0"
+source = "7402e0d864fa82708a20fbd15bc84245c2f26dff0eb43a4b5b93452deb34be69"
+keep = ["image_encoder.neck.", "image_encoder.trunk.blocks.0.", "image_encoder.trunk.blocks.1.", "image_encoder.trunk.blocks.10.proj.", "image_encoder.trunk.blocks.2.", "image_encoder.trunk.blocks.3.attn.", "image_encoder.trunk.blocks.3.proj.", "image_encoder.trunk.blocks.4.attn.", "image_encoder.trunk.blocks.4.mlp.layers.1.", "image_encoder.trunk.blocks.5.attn.", "image_encoder.trunk.blocks.6.attn.", "image_encoder.trunk.blocks.6.mlp.layers.1.", "image_encoder.trunk.blocks.7.attn.", "image_encoder.trunk.blocks.7.mlp.layers.1.", "image_encoder.trunk.blocks.8.attn.", "image_encoder.trunk.blocks.9.attn.", "image_encoder.trunk.blocks.9.mlp.layers.0.", "image_encoder.trunk.patch_embed.", "memory_encoder.", "no_mem_embed", "no_mem_pos_enc", "no_obj_embed_spatial", "no_obj_ptr", "sam_mask_decoder.", "sam_prompt_encoder."]
+file = { "sam2-1-hiera-tiny-fp16.safetensors" = "e655df50b500af5c54447ffb42d3c5420895bc914cbee5e55d32ced0e0d4a764" }
