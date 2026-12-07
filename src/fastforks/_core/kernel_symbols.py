@@ -118,11 +118,16 @@ def _is_function(item: str) -> bool:
 _DEFINE = re.compile(r"^[ \t]*#[ \t]*define[ \t]+(\w+)\(([^)]*)\)((?:\\\n|[^\n])*)", re.MULTILINE)
 
 
+_STRING = re.compile(r'("(?:\\.|[^"\\])*")')
+
+
 def _substitute(body: str, params: list[str], args: list[str]) -> str:
-    for param, arg in zip(params, args, strict=True):
-        body = re.sub(rf"\s*##\s*{re.escape(param)}\b|\b{re.escape(param)}\b\s*##\s*", arg, body)
-        body = re.sub(rf"(?<![\w#]){re.escape(param)}(?!\w)", arg, body)
-    return re.sub(r"\s*##\s*", "", body)  # a paste between two parameters (`flash##D##_r##R`)
+    parts = _STRING.split(body)  # the preprocessor leaves literals alone: a parameter `C` is not the C of `extern "C"`
+    for i in range(0, len(parts), 2):
+        for param, arg in zip(params, args, strict=True):
+            parts[i] = re.sub(rf"\s*##\s*{re.escape(param)}\b|\b{re.escape(param)}\b\s*##\s*", arg, parts[i])
+            parts[i] = re.sub(rf"(?<![\w#]){re.escape(param)}(?!\w)", arg, parts[i])
+    return re.sub(r"\s*##\s*", "", "".join(parts))  # a paste between two parameters (`flash##D##_r##R`)
 
 
 def expand_export_macros(text: str) -> str:

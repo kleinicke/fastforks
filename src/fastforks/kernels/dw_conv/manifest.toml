@@ -24,6 +24,15 @@ sm_120 = { name = "dw_conv-2342402ab706-sm_120.fatbin", sha256 = "1973235dde4352
 compute_80 = { name = "dw_conv-2342402ab706-compute_80.fatbin", sha256 = "f23cd8fd1205893e59ebf3218242c36f457784048a2c765989c8fab3401dba84", size = 513744 }
 
 [symbols]
+dw7_ln_c1024 = "025dfbb6a3cc2a20"
+dw7_ln_c128 = "e20aad57f45a4ad8"
+dw7_ln_c1536 = "45be6be9fedfaaae"
+dw7_ln_c192 = "2c6745b5d975961b"
+dw7_ln_c256 = "ddd23fd5266d380b"
+dw7_ln_c384 = "d3df0b8e4236f18e"
+dw7_ln_c512 = "4ee0c7cfbeaa9bbb"
+dw7_ln_c768 = "ac9d553f016a3c06"
+dw7_ln_c96 = "783949b12af2fb75"
 dw_k3_s1_v2_t1 = "e03cfc082f44195e"
 dw_k3_s1_v2_t2 = "80ddfe318ade00bc"
 dw_k3_s1_v4_t1 = "05e3e22a8c0c4cb8"

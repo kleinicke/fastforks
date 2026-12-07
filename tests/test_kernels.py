@@ -90,7 +90,7 @@ def _instantiate(body: str, names: list[str], args: str) -> str | None:
         return None
     text = body.replace("\\\n", " ")
     for par, v in zip(names, vals, strict=True):
-        text = re.sub(rf"\s*##\s*{par}\b|\b{par}\s*##\s*|\b{par}\b", v, text)
+        text = re.sub(rf'\s*##\s*{par}\b|\b{par}\s*##\s*|(?<!")\b{par}\b', v, text)  # not `extern "C"`
     return text
 
 
