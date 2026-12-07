@@ -16,6 +16,7 @@ from torch import nn
 from torch.nn.utils.fusion import fuse_conv_bn_eval
 
 from fastforks._core.checkpoint import load_strict
+from fastforks._core.runner import host as host_code
 from fastforks._optimize import optimize
 from fastforks.pose._runner import Forward, Pose3DRunner, in_buckets
 
@@ -121,6 +122,7 @@ class Portable(Pose3DRunner):
         got = net.decode(self.net(crops), self.weights, self.biases)
         return torch.cat((got.pixels, got.points, got.uncertainty[..., None]), -1)
 
+    @host_code
     @torch.inference_mode()
     def __call__(self, image: torch.Tensor, boxes: torch.Tensor | None) -> dict[str, torch.Tensor]:
         """2D and 3D joints of the people in `boxes` `[P, 4]` `(x0, y0, x1, y1)`."""

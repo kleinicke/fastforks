@@ -170,7 +170,7 @@ class FusedConvs(Convs):
             return super().pair(c1, c2, x, act)
         w, b = getattr(c1, "w_pair", None), getattr(c1, "b_pair", None)
         if w is None or b is None:  # both weights as one, kept on `c1`; the convs keep views of it (no second copy)
-            with torch.inference_mode(mode=False), torch.no_grad():
+            with torch.inference_mode(False), torch.no_grad():  # noqa: FBT003 - positional: dynamo traces it
                 w = torch.cat([c1.weight, c2.weight]).contiguous(memory_format=torch.channels_last)
                 b = torch.cat([b1, b2])
                 k = c1.out_channels

@@ -15,7 +15,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from fastforks._core.kernels import cubin_library
-from fastforks._core.patch import override
+from fastforks._core.patch import base_type, override
 
 SIGNATURES = {f"torch_ln_j{j}_k{k}": "pppplif" for k in range(1, 9) for j in range(5)}
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
@@ -86,7 +86,8 @@ def patch(root: object) -> int:
         if isinstance(obj, nn.Module):
             for mod in obj.modules():
                 seen.add(id(mod))
-                if type(mod) is nn.LayerNorm and len(mod.normalized_shape) == 1:
+                plain = base_type(mod) is nn.LayerNorm and not hasattr(type(mod), "_fastforks_base")  # no override
+                if plain and len(mod.normalized_shape) == 1:
                     override(mod, _forward)
                     count += 1
         elif isinstance(obj, dict):

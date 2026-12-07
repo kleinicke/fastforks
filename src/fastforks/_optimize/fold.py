@@ -320,7 +320,7 @@ def _plain_bn(m: nn.Module) -> bool:
     """A BatchNorm2d subclass that is a BN [-> activation] (timm BatchNormAct2d without dropout)."""
     return (
         isinstance(m, nn.BatchNorm2d)
-        and type(m) is not nn.BatchNorm2d
+        and base_type(m) is not nn.BatchNorm2d
         and isinstance(getattr(m, "drop", nn.Identity()), nn.Identity)
         and not m._forward_hooks
         and not m._forward_pre_hooks

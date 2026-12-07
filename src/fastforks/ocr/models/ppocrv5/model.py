@@ -22,6 +22,7 @@ import torch
 import torch.nn.functional as F
 
 from fastforks._core.checkpoint import load_strict
+from fastforks._core.patch import base_type
 from fastforks._core.runner import host
 from fastforks._core.upload import to_device
 from fastforks._optimize import conv_ops
@@ -325,7 +326,7 @@ class _FvmConvBN(torch.nn.Module):
         w = (conv.weight.float() * s[:, None, None, None]).half()
         self.depthwise = conv.groups == conv.in_channels > 1
         self.stride, self.padding = conv.stride, conv.padding
-        self.act = _ACT_CODES[type(layer.act)]
+        self.act = _ACT_CODES[base_type(layer.act)]
         self.nhwc = _dw_nhwc(conv, self.act)
         self.out_channels = conv.out_channels
         self.weight = w[:, 0].permute(1, 2, 0).contiguous() if self.depthwise else w.contiguous(memory_format=_CL)
@@ -360,7 +361,7 @@ def _fvm_ready(layer: ConvBN) -> bool:
     conv = layer.conv
     c, k, g = conv.in_channels, conv.out_channels, conv.groups
     return (
-        type(layer.act) in _ACT_CODES
+        base_type(layer.act) in _ACT_CODES
         and conv.bias is None
         and conv.dilation == (1, 1)
         and c % 8 == 0

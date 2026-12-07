@@ -17,7 +17,7 @@ from torch import nn
 
 from fastforks._core.checkpoint import check_fits
 from fastforks._core.half import fp16_accumulate
-from fastforks._core.patch import is_base, override
+from fastforks._core.patch import base_type, is_base, override
 from fastforks.flow._runner import Forward, Runner
 from fastforks.kernels import cudnn_hacc, dpt_fused, dw_conv, flow_upsample, recover_motion
 from fastforks.shared import mlx_wrap
@@ -197,7 +197,7 @@ _ACTS = {nn.ReLU: 1, nn.Hardswish: 4}  # fvm_conv epilogue codes
 def _fvm_layer(seq: nn.Sequential) -> tuple:
     """A folded `_cna` (conv, Identity, act) as fvm_conv arguments: (depthwise, weight, bias, padding, stride, act)."""
     conv = cast("nn.Conv2d", seq[0])
-    act = _ACTS[type(seq[2])] if len(seq) > 2 else 0  # noqa: PLR2004 - conv, folded norm, activation
+    act = _ACTS[base_type(seq[2])] if len(seq) > 2 else 0  # noqa: PLR2004 - conv, folded norm, activation
     w = conv.weight.detach()
     dw = conv.groups > 1
     w = w[:, 0].permute(1, 2, 0).contiguous() if dw else w.contiguous(memory_format=torch.channels_last)
