@@ -3413,4 +3413,174 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         (("cudnn_hacc@cudnn92400",), ("fccb7adffd53ec0974ee5503c3731c2c2f1e7e07856fd9228cdcc0b46fd5d423",)),
         _TORCH_214_NATIVE,
     ),
+    # Floor inputs of the 2026-12-07 re-measure (graphs had run there before 1485ab052 made them opt-in).
+    # Graph vs eager outputs identical. Rows in the maintainers' log: kgap_trt/remeasure3/graph_ab_2026-12-07.jsonl
+    # segnext-mscan-s-ade20k@1 512x512. Deltas: 7.516 -> 3.754 ms (2.00x), peak alloc 108 -> 75 MiB.
+    ("segnext-mscan-s-ade20k@1", "kernels", "float16", "f32-bchw-contiguous", (512, 512)): _profiles(
+        _SEGNEXT_S,
+        _TORCH_214_NATIVE,
+    ),
+    # segnext-mscan-b-ade20k@1 512x512. Deltas: 11.679 -> 6.209 ms (1.88x), peak alloc 136 -> 105 MiB.
+    ("segnext-mscan-b-ade20k@1", "kernels", "float16", "f32-bchw-contiguous", (512, 512)): _profiles(
+        (
+            (*_FVM_BINARIES, "seg_conv@8eec95783e28:sm_120", "seg_up@3e44e71200cd:sm_120"),
+            ("647a0cda7678a35396689a4f8e9fddc33a088d8b539195d0dc97485ab8640ef1",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # segnext-mscan-l-ade20k@1 512x512. Deltas: 18.624 -> 10.421 ms (1.79x), peak alloc 198 -> 147 MiB.
+    ("segnext-mscan-l-ade20k@1", "kernels", "float16", "f32-bchw-contiguous", (512, 512)): _profiles(
+        (
+            (*_FVM_BINARIES, "seg_conv@8eec95783e28:sm_120", "seg_up@3e44e71200cd:sm_120"),
+            ("6593bd76d60db407ad5e26633c21d41c5c68f797238c5c1d4e982d4507cd9ef8",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # bisenet-face-parsing@1 512x512. Deltas: 2.709 -> 1.645 ms (1.65x), peak alloc 53 -> 65 MiB.
+    ("bisenet-face-parsing@1", "kernels", "float16", "f32-bchw-contiguous", (512, 512)): _profiles(
+        _BISENET_FACE_PARSING,
+        _TORCH_214_NATIVE,
+    ),
+    # hrnet-w48-fcn-ade20k@1 512x512. Deltas: 9.930 -> 5.787 ms (1.72x), peak alloc 192 -> 152 MiB.
+    ("hrnet-w48-fcn-ade20k@1", "kernels", "float16", "f32-bchw-contiguous", (512, 512)): _profiles(
+        (
+            (*_IGEV_KERNELS, "seg_conv@8eec95783e28:sm_120", "seg_up@3e44e71200cd:sm_120"),
+            ("a52fc02c63283c7457e8beba0ccc6d26516f11291e16410071c770a70139dc35",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # efficientvit-sam-l1@1 840x1297 (+ prompt decode). Deltas: 8.344 -> 5.255 ms (1.59x), peak alloc 198 -> 211 MiB.
+    ("efficientvit-sam-l1@1", "kernels", "float16", "f32-bchw-contiguous", (840, 1297)): _profiles(
+        (_FVM_BINARIES, ("fa151df2b9b96896accd505470755cdd293a4c50cdabac95478f3fbd86d9152b",)),
+        _TORCH_214_NATIVE,
+    ),
+    # efficientvit-sam-l2@1 840x1297 (+ prompt decode). Deltas: 7.198 -> 6.079 ms (1.18x), peak alloc 221 -> 235 MiB.
+    # efficientvit-sam-l0@1 840x1297: 1.13x, below the 1.15x bar, not pinned.
+    ("efficientvit-sam-l2@1", "kernels", "float16", "f32-bchw-contiguous", (840, 1297)): _profiles(
+        (_FVM_BINARIES, ("d4bfd842224cbb99de09acc3325e81ac5b7e8725c8fbdab152305e5d934bfe4a",)),
+        _TORCH_214_NATIVE,
+    ),
+    # hitnet-eth3d@1 375x1242. Deltas: 8.865 -> 7.449 ms (1.19x), peak alloc 200 -> 42 MiB.
+    (
+        "hitnet-eth3d@1",
+        "kernels",
+        "float16",
+        "stereo-pair",
+        (("f32-bchw-contiguous", (1, 3, 375, 1242)), ("f32-bchw-contiguous", (1, 3, 375, 1242))),
+    ): _profiles(
+        (_HITNET_MIDDLEBURY[0], ("ab34a01de126985cbdcd8c482494851f11fa7fac555f83bdc5d5b8af9f2b9797",)),
+        _TORCH_214_NATIVE,
+    ),
+    # fast-acvnet-sceneflow@1 375x1242. Deltas: 12.791 -> 9.951 ms (1.29x), peak alloc 197 -> 82 MiB.
+    (
+        "fast-acvnet-sceneflow@1",
+        "kernels",
+        "float16",
+        "stereo-pair",
+        (("f32-bchw-contiguous", (1, 3, 375, 1242)), ("f32-bchw-contiguous", (1, 3, 375, 1242))),
+    ): _profiles(
+        (
+            ("acv_volume@78103398474f:sm_120", *_IGEV_KERNELS),
+            ("ee7ca89926f72ead248cc2eb37b05c34a9e9c1293df76ddf7ef4666000421fea",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # fast-acvnet-plus-sceneflow@1 375x1242. Deltas: 12.790 -> 10.697 ms (1.20x), peak alloc 196 -> 83 MiB.
+    (
+        "fast-acvnet-plus-sceneflow@1",
+        "kernels",
+        "float16",
+        "stereo-pair",
+        (("f32-bchw-contiguous", (1, 3, 375, 1242)), ("f32-bchw-contiguous", (1, 3, 375, 1242))),
+    ): _profiles(
+        (
+            ("acv_volume@78103398474f:sm_120", *_IGEV_KERNELS),
+            ("1a1328828bafea3a6bf3439ee6d6e0cbf86680534b85fb92e04dfc6615e5bf5a",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # fast-acvnet-generalization@1 375x1242. Deltas: 12.434 -> 9.909 ms (1.25x), peak alloc 197 -> 80 MiB.
+    (
+        "fast-acvnet-generalization@1",
+        "kernels",
+        "float16",
+        "stereo-pair",
+        (("f32-bchw-contiguous", (1, 3, 375, 1242)), ("f32-bchw-contiguous", (1, 3, 375, 1242))),
+    ): _profiles(
+        (
+            ("acv_volume@78103398474f:sm_120", *_IGEV_KERNELS),
+            ("b9d06b9d3df3063d186d9043a7ec26f11ac60948377f1b59066b3376a0524503",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # fast-acvnet-kitti12@1 375x1242. Deltas: 12.549 -> 9.917 ms (1.27x), peak alloc 196 -> 83 MiB.
+    (
+        "fast-acvnet-kitti12@1",
+        "kernels",
+        "float16",
+        "stereo-pair",
+        (("f32-bchw-contiguous", (1, 3, 375, 1242)), ("f32-bchw-contiguous", (1, 3, 375, 1242))),
+    ): _profiles(
+        (
+            ("acv_volume@78103398474f:sm_120", *_IGEV_KERNELS),
+            ("221b21107e602b5832bef8c16faa98d4e8eff23967409696dd62be88b44ddd2a",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # fast-acvnet-kitti15@1 375x1242. Deltas: 12.860 -> 9.928 ms (1.30x), peak alloc 196 -> 82 MiB.
+    (
+        "fast-acvnet-kitti15@1",
+        "kernels",
+        "float16",
+        "stereo-pair",
+        (("f32-bchw-contiguous", (1, 3, 375, 1242)), ("f32-bchw-contiguous", (1, 3, 375, 1242))),
+    ): _profiles(
+        (
+            ("acv_volume@78103398474f:sm_120", *_IGEV_KERNELS),
+            ("b7d8c609b8b2e233f03290089c80fbebfc791cc34bef6364b9b1864c4637c94f",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # fast-acvnet-plus-generalization@1 375x1242. Deltas: 12.688 -> 10.677 ms (1.19x), peak alloc 196 -> 80 MiB.
+    (
+        "fast-acvnet-plus-generalization@1",
+        "kernels",
+        "float16",
+        "stereo-pair",
+        (("f32-bchw-contiguous", (1, 3, 375, 1242)), ("f32-bchw-contiguous", (1, 3, 375, 1242))),
+    ): _profiles(
+        (
+            ("acv_volume@78103398474f:sm_120", *_IGEV_KERNELS),
+            ("bd2f796805195efa8606f4e5ba4862fd2a442b7615ae2aa542d9bd2992789b36",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # fast-acvnet-plus-kitti12@1 375x1242. Deltas: 12.426 -> 10.799 ms (1.15x), peak alloc 198 -> 83 MiB.
+    (
+        "fast-acvnet-plus-kitti12@1",
+        "kernels",
+        "float16",
+        "stereo-pair",
+        (("f32-bchw-contiguous", (1, 3, 375, 1242)), ("f32-bchw-contiguous", (1, 3, 375, 1242))),
+    ): _profiles(
+        (
+            ("acv_volume@78103398474f:sm_120", *_IGEV_KERNELS),
+            ("e3ce45f2dc6295f6547e2f089736e99df8e9efa1dea565bcc336a8636fb2ac5f",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
+    # fast-acvnet-plus-kitti15@1 375x1242. Deltas: 12.894 -> 10.674 ms (1.21x), peak alloc 195 -> 83 MiB.
+    (
+        "fast-acvnet-plus-kitti15@1",
+        "kernels",
+        "float16",
+        "stereo-pair",
+        (("f32-bchw-contiguous", (1, 3, 375, 1242)), ("f32-bchw-contiguous", (1, 3, 375, 1242))),
+    ): _profiles(
+        (
+            ("acv_volume@78103398474f:sm_120", *_IGEV_KERNELS),
+            ("bf4c8ef707eb6d878c104b227f668bdcc389ddd27871869850ce1e15494a0516",),
+        ),
+        _TORCH_214_NATIVE,
+    ),
 }

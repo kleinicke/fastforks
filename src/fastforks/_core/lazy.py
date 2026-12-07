@@ -55,6 +55,7 @@ class _Lazy(types.ModuleType):
                 )
                 raise ImportError(msg, name=e.name) from e
             self.__dict__["_ff_target"] = target
+            _rebind(self, target)
         return getattr(target, name)
 
     def __repr__(self) -> str:
@@ -64,12 +65,28 @@ class _Lazy(types.ModuleType):
 _STANDINS: dict[str, _Lazy] = {}
 
 
+def _rebind(standin: _Lazy, target: types.ModuleType) -> None:
+    """Point the module globals that hold `standin` at the imported module.
+
+    Every access through the stand-in is a Python `__getattr__` call, and a model call reads `torch.*` many times.
+    Once imported, the globals hold the real module, as `import torch` would.
+    """
+    for module in list(sys.modules.values()):
+        namespace = getattr(module, "__dict__", None)
+        if not isinstance(namespace, dict) or not str(namespace.get("__name__", "")).startswith("fastforks"):
+            continue
+        for key, value in list(namespace.items()):
+            if value is standin:
+                namespace[key] = target
+
+
 def lazy(name: str) -> Any:  # noqa: ANN401 - stands for the module
-    """A stand-in for module `name` that imports it on first use (one per name)."""
+    """A stand-in for module `name` that imports it on first use (one per name); the module itself once imported."""
     standin = _STANDINS.get(name)
     if standin is None:
         standin = _STANDINS[name] = _Lazy(name)
-    return standin
+    target = standin.__dict__["_ff_target"]
+    return standin if target is None else target
 
 
 def imported(name: str = "torch") -> types.ModuleType | None:
