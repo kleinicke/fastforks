@@ -15,6 +15,9 @@ With `norm` (the `window_norm` kernels, fp16 CUDA): an unshifted block normalise
 and adds the window-ordered attention output to the residual inside its second LayerNorm (no gathers); a shifted block
 keeps the gathers but adds the residual inside the second LayerNorm.
 
+With `attn` (the `swin_attn` kernel; fp16 CUDA, 12 x 12 windows, head dim 32): the window attention reads the bias table
+and computes the shift mask itself, so no `bias + mask` sum is materialised (fp32 accumulation, as SDPA's).
+
 The values are upstream's up to the order of the floating-point sums (the same SDPA call on the same windows).
 """
 
@@ -49,6 +52,7 @@ def fast(
     sdpa_auto: str | None = None,
     gemm: vit_gemm.VitGemm | None = None,
     norm: ModuleType | None = None,
+    attn: ModuleType | None = None,
 ) -> None:
     """Swap the layer and block forwards of `backbone` (in place) for the gather-based ones.
 
@@ -60,12 +64,14 @@ def fast(
             GELU in its epilogue, fc2 adding the residual in place. None: the module's own MLP.
         norm: `fastforks.kernels.window_norm` for the fp16 LayerNorms (fused with the window layout and the attention
             residual add). None: the modules' LayerNorms.
+        attn: `fastforks.kernels.swin_attn` for the window attention where it applies. None: SDPA.
     """
     for layer in backbone.layers:
         override(layer, _layer_forward)
         for blk in layer.blocks:
             override(blk, _block_forward)
             blk._fast_sdpa = sdpa_auto  # noqa: SLF001
+            blk._fast_attn = attn  # noqa: SLF001
             blk.attn._fast_bias = None  # noqa: SLF001 - its cached [nH, N, N] bias
             act = blk.mlp.act
             exact_gelu = isinstance(act, torch.nn.GELU) and act.approximate == "none"
@@ -96,6 +102,7 @@ class _Geometry:
         self.padding = torch.where(~real)[0].to(device)  # window rows that upstream pads with zeros
         self.to_image = to_image.to(device)
         self.windows = (hp // window) * (wp // window)
+        self.grid_w = wp // window  # windows per row
         self.mask = None
         if shift:  # upstream's -inf mask of BasicLayer.forward, by region label
             ry = (torch.arange(hp, device=cpu) >= hp - window).long() + (torch.arange(hp, device=cpu) >= hp - shift)
@@ -171,8 +178,12 @@ def _block_forward(self: Any, x: torch.Tensor, mask_matrix: object = None) -> to
     bias = _bias(attn, q.dtype)
     # A replay still reads these addresses if other image sizes evict this geometry.
     retain_for_cuda_graph(*g.capture_inputs, bias)
-    with contextlib.nullcontext() if self._fast_sdpa is None else sdpa.policy(x.device, self._fast_sdpa):
-        o = _attention(q, k, v, bias[None], g.mask)
+    fa = self._fast_attn
+    if fa is not None and fa.supported(q, k, v):
+        o = fa.attention(q, k, v, bias, g.grid_w, self.shift_size)
+    else:
+        with contextlib.nullcontext() if self._fast_sdpa is None else sdpa.policy(x.device, self._fast_sdpa):
+            o = _attention(q, k, v, bias[None], g.mask)
     del q, k, v
     o = attn.proj(o.reshape(b, g.windows * n, c))  # o: [.., N, nH, Dh], the fused kernels' output layout
     if wn is not None and affine is not None:  # x + attention, and norm2 of it, in one pass

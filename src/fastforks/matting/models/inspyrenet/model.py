@@ -27,7 +27,7 @@ from fastforks._core.mlx_cast import to_float32
 from fastforks._core.patch import override
 from fastforks._core.preprocess import IMAGENET_MEAN, IMAGENET_STD
 from fastforks._optimize import conv_ops
-from fastforks.kernels import fvm_conv, image_normalize, sr_conv, vit_gemm, window_norm
+from fastforks.kernels import fvm_conv, image_normalize, sr_conv, swin_attn, vit_gemm, window_norm
 from fastforks.matting._runner import Forward, Runner, scale
 from fastforks.shared import mlx_wrap, swin_v1
 from fastforks.shared.cnn_kernels import fold_bn
@@ -394,6 +394,7 @@ class Kernels(Portable):
             self.net.backbone,
             gemm=vit_gemm.load(ctx.device) if sr_size else None,
             norm=window_norm if fp16_cuda and window_norm.load(ctx.device) else None,
+            attn=swin_attn if fp16_cuda and "swin_attn" in ctx.card.kernel_libs_on(ctx.device) else None,
         )
         if self.dtype == torch.float16:
             for m in self.net.modules():

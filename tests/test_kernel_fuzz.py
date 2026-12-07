@@ -910,6 +910,35 @@ def test_flash32(dev, seed, variant, record_property):
     _cmp(record_property, f"flash32_{variant}", got, ref, 2e-2, mag=mag, shape=[b, n, h])
 
 
+@pytest.mark.parametrize("seed", SEEDS)
+def test_swin_attn(dev, seed, record_property):
+    """swin_attn (gated off) against SDPA with swin_v1.fast's bias + shifted-window mask on views of a packed qkv:
+    batch 1-2, window grids from 1 x 1, shift 0, 6 and a random one."""
+    from fastforks._core.errors import KernelUnavailableError  # noqa: PLC0415
+    from fastforks.kernels import swin_attn  # noqa: PLC0415 - unpublished library
+    from fastforks.shared.swin_v1.fast import _Geometry  # noqa: PLC0415
+
+    try:
+        swin_attn.load(dev)
+    except KernelUnavailableError:
+        pytest.skip("swin_attn binary not built")
+    rng, g = _rng(seed, "swin_attn"), _gen(seed)
+    mag = (1.0, 0.05, 6.0)[seed % 3]
+    n, d = 144, 32
+    for shift in (0, 6, rng.randint(1, 11)):
+        b, gh, gw, h = rng.choice((1, 2)), rng.randint(1, 4), rng.randint(1, 5), rng.randint(1, 5)
+        nw = gh * gw
+        qkv = _randn(g, b, nw * n, 3 * h * d, mag=mag).to(dev).half()
+        q, k, v = qkv.view(b, nw, n, 3, h, d).permute(3, 0, 1, 4, 2, 5).unbind(0)
+        bias = _randn(g, h, n, n, mag=2.0).to(dev).half()
+        mask = _Geometry(gh * 12, gw * 12, 12, shift, dev, torch.float32).mask
+        add = bias.float()[None] if mask is None else bias.float()[None] + mask  # [nW or 1, h, N, N]
+        qf, kf, vf = (t.float().flatten(0, 1) for t in (q, k, v))
+        ref = F.scaled_dot_product_attention(qf, kf, vf, attn_mask=add.repeat(b, 1, 1, 1) if mask is not None else add)
+        got = swin_attn.attention(q, k, v, bias, gw, shift)
+        _cmp(record_property, "swin_attn", got.flatten(0, 1), ref.transpose(1, 2), 1e-2, mag=mag, shape=[b, gh, gw, h])
+
+
 # --- stereo_ops, seg_up, cnn_kernels (igev) -------------------------------------------------------------------------
 
 

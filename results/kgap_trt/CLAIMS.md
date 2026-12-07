@@ -178,3 +178,5 @@ CLAIM opus-kgap2 waft-stereo resconv residual adds + batch-2 encoder convs (LOG 
 DONE opus-kgap2 waft-stereo 48-channel 3x3 convs on halo_conv (fp32 bias, residual, batch 2): -s -9.0 %, -b -4.9 %, goldens in bound (LOG 203) 2026-12-07
 CLAIM opus-kgap2 waft-stereo IN + SiLU fused into the halo_conv prologue (LOG 204) 2026-12-07
 DONE opus-kgap2 waft-stereo IN + SiLU in the halo_conv prologue (bits of group_silu + conv3): -s -3.9 %, -b -2.1 %, bit-equal to LOG 203 (LOG 204) 2026-12-07
+CLAIM opus-kgap2 swin_v1 window attention (ben2, birefnet, rmbg-2.0, inspyrenet): fused bias + shift-mask kernel as a new gated library swin_attn (LOG 205) 2026-12-07
+DONE opus-kgap2 swin_v1 window attention on the gated swin_attn library: ben2 -9.4 %, birefnet/rmbg-2.0 -12.9 %, inspyrenet -12.3 %, goldens in bound (LOG 205) 2026-12-07

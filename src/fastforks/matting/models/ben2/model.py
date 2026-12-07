@@ -22,7 +22,7 @@ import torch
 import torch.nn.functional as F
 
 from fastforks._core.half import fp16_accumulate
-from fastforks.kernels import cudnn_hacc, vit_gemm, window_norm
+from fastforks.kernels import cudnn_hacc, swin_attn, vit_gemm, window_norm
 from fastforks.matting._runner import Forward, Runner, scale
 from fastforks.shared import mlx_wrap, swin_v1
 from fastforks.shared.cnn_kernels import CL, prepare_generic, up_deconv
@@ -94,7 +94,8 @@ class Kernels(_Matting):
         net.up_deconv1, net.up_deconv2 = up_deconv(net.upsample1[0]), up_deconv(net.upsample2[0])
         prepare_generic(net, ctx.device)  # no BatchNorm to fuse: convs + InstanceNorms
         window_norm.load(ctx.device)
-        swin_v1.fast(net.backbone, sdpa_auto=_SWIN_SDPA, gemm=vit_gemm.load(ctx.device), norm=window_norm)
+        attn = swin_attn if "swin_attn" in ctx.card.kernel_libs_on(ctx.device) else None
+        swin_v1.fast(net.backbone, sdpa_auto=_SWIN_SDPA, gemm=vit_gemm.load(ctx.device), norm=window_norm, attn=attn)
         self.dtype = torch.float16
         self.net = net
         self.graphs = SmallShapeGraphs(
