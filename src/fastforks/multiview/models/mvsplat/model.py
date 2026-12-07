@@ -47,6 +47,7 @@ from fastforks.multiview._runner import Forward, Runner, f64, invert, project_ha
 from fastforks.multiview._swin import swin_transformer, window_attention
 from fastforks.shared import mlx_wrap
 from fastforks.shared.group_norm import fast_group_norms
+from fastforks.shared.instance_norm import fuse_unimatch_encoder
 
 from .harmonics import polynomials
 from .net.backbone.multiview_transformer import (
@@ -510,6 +511,7 @@ class Kernels(_Base):
 
         cudnn_hacc.load(ctx.device)
         self.net.fused_correlation = cuda_accumulate
+        fuse_unimatch_encoder(self.net)  # the CNN's instance norms + ReLU / residual tails on fastbb, NHWC
         if _hacc_convs(self.net) == 0:
             msg = "MVSplat kernels: no conv routed through cudnn_hacc"
             raise RuntimeError(msg)

@@ -45,6 +45,7 @@ from fastforks.multiview._swin import swin_transformer, window_attention
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import GraphCache
 from fastforks.shared.depth_anything_v2 import use_fast_vit
+from fastforks.shared.instance_norm import fuse_unimatch_encoder
 
 from .harmonics import degree2
 from .net.dpt_head import DPTHead
@@ -438,6 +439,7 @@ class Kernels(_Base):
         fastbb.load(ctx.device)
         cudnn_hacc.load(ctx.device)
         use_fast_vit(self.net.depth_predictor.pretrained)
+        fuse_unimatch_encoder(self.net)  # the CNN's instance norms + ReLU / residual tails on fastbb, NHWC
         for layer in self.net.depth_predictor.transformer.modules():
             if isinstance(layer, TransformerLayer):
                 override(layer, window_attention, "window_attention")

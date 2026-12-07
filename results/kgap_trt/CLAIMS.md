@@ -244,3 +244,10 @@ CLAIM opus-kgap2 megaflow head pixel_unshuffle copies (fuse prefix layout) 2026-
 DONE opus-kgap2 megaflow head pixel_unshuffle: shipped, LOG 237 2026-12-07
 CLAIM opus-kgap2 vitmatte windowed attention route (direct_pack / attention_rp for windows) 2026-12-07
 DONE opus-kgap2 vitmatte windowed attention route: shipped (attention_rp for windowed blocks >= 2048 rows), LOG 238 2026-12-07
+CLAIM opus-kgap2 sam image encoder attention on flash_hacc.attention_rp (screen) 2026-12-07
+CLAIM opus-kgap2 cellpose-sam attention on attend_rp screen 2026-12-07
+CLAIM opus-kgap2 tapir mixer LN cast+repeat in one copy 2026-12-07
+DONE opus-kgap2 sam image encoder attention_rp: shipped, LOG 239 2026-12-07
+DONE opus-kgap2 cellpose-sam attend_rp: shipped, LOG 240 2026-12-07
+DONE opus-kgap2 tapir mixer LN cast+repeat: rejected, LOG 242 2026-12-07
+DONE opus-kgap2 depthsplat/mvsplat UniMatch fastbb instance norms: shipped, LOG 241 2026-12-07
