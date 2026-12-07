@@ -198,3 +198,5 @@ CLAIM opus-kgap2 video-depth-anything kernels: dpt_fused encoder epilogues + DPT
 DONE opus-kgap2 video-depth-anything dpt_fused head + encoder epilogues: clip 351.1 -> 220.8 ms (-37 %), peak -335 MiB, image -17 %, goldens pass + recorded (LOG 213) 2026-12-07
 CLAIM opus-kgap2 video-depth-anything motion modules (temporal attention / FF / LN glue) on kernels (LOG 214) 2026-12-07
 DONE opus-kgap2 video-depth-anything motion modules on gated frame_attn: clip -21.5 %, image -52 %, peak -81/-191 MiB, TUM unchanged, goldens pass (LOG 214) 2026-12-07
+CLAIM opus-kgap2 VDA frame_attn follow-up: fa_ln sub-warp rows, geglu index math, FF chunk size for L2 2026-12-07
+DONE opus-kgap2 VDA frame_attn follow-up: fa_ln sub-warp rows + L2-sized FF chunks: clip -2.3 %, image -10 %, peak unchanged, goldens pass (LOG 215) 2026-12-07

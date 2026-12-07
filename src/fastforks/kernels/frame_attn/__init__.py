@@ -20,7 +20,7 @@ MAX_FRAMES = 32
 _ATTN = "ppppiiiiiif"  # q k v o, F P H, ldq ldk ldo, scale * log2(e)
 SIGNATURES = {
     **{f"fa_attn_hd{d}": _ATTN for d in HEAD_DIMS},
-    "fa_ln": "pipipppiiiif",
+    "fa_ln": "pipipppiiiifi",
     "fa_geglu": "ppli",
     "fa_gn_part": "piiiipp",
     "fa_gn_final": "piiiffpppppi",
@@ -39,6 +39,12 @@ def _rows(t: torch.Tensor, c: int) -> bool:
         and t.stride(-2) % 8 == 0
         and t.data_ptr() % 16 == 0
     )
+
+
+def _aligned(t: torch.Tensor) -> torch.Tensor:
+    """`t` contiguous fp16 at a 16-byte aligned address (a copy if not: the small norm parameters)."""
+    t = t.to(torch.float16).contiguous()
+    return t if t.data_ptr() % 16 == 0 else t.clone()
 
 
 def attention_supported(qkv: torch.Tensor, frames: int, heads: int) -> bool:
@@ -92,10 +98,13 @@ def layer_norm(  # noqa: PLR0913 - the norm and its optional encoding
     if c % 64 or c > 1024 or not x.is_contiguous() or not _rows(x, c):  # noqa: PLR2004
         msg = "frame_attn: layer_norm needs contiguous fp16 CUDA rows with C % 64 == 0, C <= 1024"
         raise ValueError(msg)
+    weight, bias = _aligned(weight), _aligned(bias)
+    pe = None if pe is None else _aligned(pe)
     y = torch.empty_like(x)
     f = 1 if pe is None else pe.shape[0]
+    s = 8 if c <= 256 else 16 if c <= 512 else 32  # noqa: PLR2004 - lanes per row: <= 4 vectors per lane
     load(x.device).launch(
-        "fa_ln", (-(-m // 8), 1, 1), (256, 1, 1), x, c, y, c, weight, bias, pe, positions, f, m, c, eps
+        "fa_ln", (-(-m * s // 256), 1, 1), (256, 1, 1), x, c, y, c, weight, bias, pe, positions, f, m, c, eps, s
     )  # fmt: skip
     return y
 
@@ -104,8 +113,8 @@ def geglu(u: torch.Tensor) -> torch.Tensor:
     """`a * gelu(g)` (exact GELU, rounded to fp16 first) of the contiguous GEGLU projection `u` `[M, 2 N] = [a | g]`."""
     m, n2 = u.shape
     n = n2 // 2
-    if n % 8 or not u.is_contiguous() or not _rows(u, n2):
-        msg = "frame_attn: geglu needs contiguous fp16 CUDA [M, 2 N] with N % 8 == 0"
+    if n % 8 or not u.is_contiguous() or not _rows(u, n2) or m * n // 8 >= 2**31:
+        msg = "frame_attn: geglu needs contiguous fp16 CUDA [M, 2 N] with N % 8 == 0, M N / 8 < 2^31"
         raise ValueError(msg)
     out = u.new_empty((m, n))
     total = m * n // 8

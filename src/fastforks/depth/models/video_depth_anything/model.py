@@ -368,6 +368,10 @@ class _FrameMotion:
         self.ff_norm = (blk.ff_norm.weight, blk.ff_norm.bias, blk.ff_norm.eps)
         self.ff1 = (blk.ff.net[0].proj.weight, blk.ff.net[0].proj.bias)
         self.ff2 = (blk.ff.net[2].weight, blk.ff.net[2].bias)
+        # GEGLU projection chunks of half the L2 (>= 16 MB): the fa_geglu and ff2 reads mostly hit L2
+        # (RTX 5060 Ti, 32 MB L2: 64 -> 16 MB chunks = -0.9 ms per 32-frame window, results/kgap_trt/vda3)
+        l2 = torch.cuda.get_device_properties(module.temporal_transformer.proj_in.weight.device).L2_cache_size
+        self.ff_chunk = min(_TEMPORAL_CHUNK_BYTES, max(16 << 20, l2 // 2))
 
     @staticmethod
     def supported(module: nn.Module) -> bool:
@@ -398,7 +402,7 @@ class _FrameMotion:
             k.gemm(fa.attention(qkv, f, p, heads, sc), wo, bo, res=h, out=h, acc32=a32)
             del qkv
         n = fa.layer_norm(h, *self.ff_norm)
-        rows = max(1, _TEMPORAL_CHUNK_BYTES // (16 * c))  # the [rows, 8 C] fp16 GEGLU projection
+        rows = max(1, self.ff_chunk // (16 * c))  # the [rows, 8 C] fp16 GEGLU projection
         for i in range(0, m, rows):
             u = k.gemm(n[i : i + rows], *self.ff1, acc32=a32)
             k.gemm(fa.geglu(u), *self.ff2, res=h[i : i + rows], out=h[i : i + rows], acc32=a32)

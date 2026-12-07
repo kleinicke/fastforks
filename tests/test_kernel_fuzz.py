@@ -1006,7 +1006,7 @@ def test_frame_attn(dev, seed, record_property):
         ref = F.scaled_dot_product_attention(q, k, v, scale=d**-0.5).permute(0, 3, 1, 2, 4).reshape(-1, c)
         got = fa.attention(qkv, f, p, heads, d**-0.5)
         _cmp(record_property, "frame_attn attention", got, ref, 1e-2, mag=mag, shape=[b, f, p, heads, d])
-    m, c = rng.randint(1, 300), rng.choice((64, 192, 384, 1024))
+    m, c = rng.randint(1, 300), rng.choice((64, 192, 320, 384, 576, 1024))
     x = _randn(g, m, c, mag=mag, offset=0.5).to(dev).half()
     w, bias = (_randn(g, c).to(dev).half() for _ in range(2))
     f, p = rng.randint(1, 32), rng.randint(1, 9)

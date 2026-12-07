@@ -121,70 +121,83 @@ FA_ATTN(40)
 FA_ATTN(48)
 FA_ATTN(64)
 
-// one warp per row, 8 rows per 256-thread block; lane holds half2 columns 2 * (32 * k + lane), k < C / 64
+// S = 8, 16 or 32 lanes per row (C <= 256, 512, 1024), 256 / S rows per block; lane holds the 8-column vectors
+// j * S + lane, j < 4 (16-byte loads and stores, so the narrow C = 64 rows still keep many loads in flight)
 extern "C" __global__ void __launch_bounds__(256)
     fa_ln(const __half* __restrict__ x, int ldx, __half* __restrict__ y, int ldy, const __half* __restrict__ g,
-          const __half* __restrict__ bt, const __half* __restrict__ pe, int P, int F, int M, int C, float eps) {
-    const int row = blockIdx.x * 8 + (threadIdx.x >> 5), lane = threadIdx.x & 31, n2 = C >> 6;
-    if (row >= M) return;
-    const __half2* xr = reinterpret_cast<const __half2*>(x + (long long)row * ldx);
-    float2 v[16];
+          const __half* __restrict__ bt, const __half* __restrict__ pe, int P, int F, int M, int C, float eps, int S) {
+    const int lane = threadIdx.x & (S - 1), row = blockIdx.x * (256 / S) + threadIdx.x / S, nv = C >> 3;
+    const int r = min(row, M - 1);  // whole groups past M compute row M - 1 (the shuffles need every lane) and skip
+    const uint4* xr = reinterpret_cast<const uint4*>(x + (long long)r * ldx);
+    float v[4][8];
     float s = 0.f;
 #pragma unroll
-    for (int k = 0; k < 16; ++k)
-        if (k < n2) {
-            v[k] = __half22float2(xr[32 * k + lane]);
-            s += v[k].x + v[k].y;
-        }
+    for (int j = 0; j < 4; ++j)
+        if (j * S + lane < nv) {
+            h8_to_f(xr[j * S + lane], v[j]);
 #pragma unroll
-    for (int o = 16; o; o >>= 1) s += __shfl_xor_sync(0xffffffffu, s, o);
+            for (int e = 0; e < 8; ++e) s += v[j][e];
+        }
+    for (int o = S >> 1; o; o >>= 1) s += __shfl_xor_sync(0xffffffffu, s, o);
     const float mean = s / C;
     float q = 0.f;
 #pragma unroll
-    for (int k = 0; k < 16; ++k)
-        if (k < n2) {
-            const float a = v[k].x - mean, b = v[k].y - mean;
-            q = fmaf(a, a, fmaf(b, b, q));
-        }
+    for (int j = 0; j < 4; ++j)
+        if (j * S + lane < nv) {
 #pragma unroll
-    for (int o = 16; o; o >>= 1) q += __shfl_xor_sync(0xffffffffu, q, o);
-    const float rstd = rsqrtf(q / C + eps);
-    const __half2* g2 = reinterpret_cast<const __half2*>(g);
-    const __half2* b2 = reinterpret_cast<const __half2*>(bt);
-    const __half2* p2 = pe ? reinterpret_cast<const __half2*>(pe + (long long)((row / P) % F) * C) : nullptr;
-    __half2* yr = reinterpret_cast<__half2*>(y + (long long)row * ldy);
-#pragma unroll
-    for (int k = 0; k < 16; ++k)
-        if (k < n2) {
-            const int c = 32 * k + lane;
-            const float2 gg = __half22float2(g2[c]), bb = __half22float2(b2[c]);
-            __half2 r = __floats2half2_rn((v[k].x - mean) * rstd * gg.x + bb.x, (v[k].y - mean) * rstd * gg.y + bb.y);
-            if (p2) {
-                const float2 rf = __half22float2(r), pf = __half22float2(p2[c]);
-                r = __floats2half2_rn(rf.x + pf.x, rf.y + pf.y);
+            for (int e = 0; e < 8; ++e) {
+                const float d = v[j][e] - mean;
+                q = fmaf(d, d, q);
             }
-            yr[c] = r;
         }
+    for (int o = S >> 1; o; o >>= 1) q += __shfl_xor_sync(0xffffffffu, q, o);
+    const float rstd = rsqrtf(q / C + eps);
+    if (row >= M) return;
+    const uint4* g8 = reinterpret_cast<const uint4*>(g);
+    const uint4* b8 = reinterpret_cast<const uint4*>(bt);
+    const uint4* p8 = pe ? reinterpret_cast<const uint4*>(pe + (long long)((row / P) % F) * C) : nullptr;
+    uint4* yr = reinterpret_cast<uint4*>(y + (long long)row * ldy);
+#pragma unroll
+    for (int j = 0; j < 4; ++j) {
+        const int i = j * S + lane;
+        if (i < nv) {
+            float gg[8], bb[8], o[8];
+            h8_to_f(__ldg(g8 + i), gg);
+            h8_to_f(__ldg(b8 + i), bb);
+#pragma unroll
+            for (int e = 0; e < 8; ++e) o[e] = (v[j][e] - mean) * rstd * gg[e] + bb[e];
+            uint4 out = f_to_h8(o);
+            if (p8) {
+                float rf[8], pf[8];
+                h8_to_f(out, rf);
+                h8_to_f(__ldg(p8 + i), pf);
+#pragma unroll
+                for (int e = 0; e < 8; ++e) rf[e] += pf[e];
+                out = f_to_h8(rf);
+            }
+            yr[i] = out;
+        }
+    }
 }
 
-// u [M, 2N] = [a | g] (row stride 2N), out [M, N]; N % 8 == 0; one 8-column vector per thread
+// u [M, 2N] = [a | g] (row stride 2N), out [M, N]; N % 8 == 0, total = M * N / 8 < 2^31; one 8-column vector per
+// thread
 extern "C" __global__ void __launch_bounds__(256)
     fa_geglu(const __half* __restrict__ u, __half* __restrict__ out, long long total, int N) {
-    const long long t = (long long)blockIdx.x * blockDim.x + threadIdx.x;
+    const int t = blockIdx.x * blockDim.x + threadIdx.x;
     if (t >= total) return;
-    const int nv = N >> 3;
-    const long long row = t / nv;
-    const int c = (int)(t - row * nv) * 8;
+    const int nv = N >> 3, row = t / nv, c = (t - row * nv) * 8;
+    const __half* ur = u + (long long)row * 2 * N + c;
     float a[8], g[8];
-    h8_to_f(__ldg(reinterpret_cast<const uint4*>(u + row * 2 * N + c)), a);
-    h8_to_f(__ldg(reinterpret_cast<const uint4*>(u + row * 2 * N + N + c)), g);
+    h8_to_f(__ldg(reinterpret_cast<const uint4*>(ur)), a);
+    h8_to_f(__ldg(reinterpret_cast<const uint4*>(ur + N)), g);
 #pragma unroll
     for (int e = 0; e < 8; ++e) {
         const float x = g[e];
         const float ge = __half2float(__float2half_rn(x * 0.5f * (1.f + erff(x * 0.70710678118654752f))));
         a[e] *= ge;
     }
-    *reinterpret_cast<uint4*>(out + row * N + c) = f_to_h8(a);
+    *reinterpret_cast<uint4*>(out + (long long)row * N + c) = f_to_h8(a);
 }
 
 // partial sums of x (mean == null) or of (x - mean[n, g])^2 over the position chunk s of frame n, per group:

@@ -1,0 +1,53 @@
+## d2473c34b 2026-12-07 09:27:33 NVIDIA GeForce RTX 5060 Ti
+### base (chunks 64 32 16 8 4 MB)
+motion 0 (32, 37, 55, 192): ln+pe 0.153 ms (x3 per module) bit-equal 1.0000/0.9999 max 0.001953 mean 2.2e-08; geglu 0.813 ms (whole module) bit-equal 1.0000
+  chunk  64 MB:   4.866 ms peak+  143.7 MiB err max 0.004338 mean 0.000384
+  chunk  32 MB:   4.623 ms peak+  119.2 MiB err max 0.004338 mean 0.000384
+  chunk  16 MB:   4.440 ms peak+  119.2 MiB err max 0.004338 mean 0.000384
+  chunk   8 MB:   4.545 ms peak+  119.2 MiB err max 0.004338 mean 0.000384
+  chunk   4 MB:   4.984 ms peak+  119.2 MiB err max 0.004338 mean 0.000384
+motion 1 (32, 19, 28, 384): ln+pe 0.053 ms (x3 per module) bit-equal 1.0000/0.9999 max 0.001953 mean 2e-08; geglu 0.426 ms (whole module) bit-equal 1.0000
+  chunk  64 MB:   3.348 ms peak+  120.9 MiB err max 0.03136 mean 0.00112
+  chunk  32 MB:   3.283 ms peak+   72.9 MiB err max 0.03136 mean 0.00112
+  chunk  16 MB:   3.245 ms peak+   62.3 MiB err max 0.03136 mean 0.00112
+  chunk   8 MB:   3.323 ms peak+   62.3 MiB err max 0.03136 mean 0.00112
+  chunk   4 MB:   3.650 ms peak+   62.3 MiB err max 0.03136 mean 0.00112
+motion 2 (32, 37, 55, 64): ln+pe 0.107 ms (x3 per module) bit-equal 1.0000/1.0000 max 0.001953 mean 1.53e-08; geglu 0.270 ms (whole module) bit-equal 1.0000
+  chunk  64 MB:   1.540 ms peak+  111.9 MiB err max 0.03508 mean 0.0028
+  chunk  32 MB:   1.444 ms peak+   63.9 MiB err max 0.03508 mean 0.0028
+  chunk  16 MB:   1.357 ms peak+   40.3 MiB err max 0.03508 mean 0.0028
+  chunk   8 MB:   1.344 ms peak+   39.7 MiB err max 0.03508 mean 0.0028
+  chunk   4 MB:   1.383 ms peak+   40.2 MiB err max 0.03508 mean 0.0028
+motion 3 (32, 74, 110, 64): ln+pe 0.364 ms (x3 per module) bit-equal 1.0000/1.0000 max 0.003906 mean 1.86e-08; geglu 1.080 ms (whole module) bit-equal 1.0000
+  chunk  64 MB:   6.263 ms peak+  159.6 MiB err max 0.0369 mean 0.00245
+  chunk  32 MB:   5.894 ms peak+  159.0 MiB err max 0.0369 mean 0.00245
+  chunk  16 MB:   5.515 ms peak+  159.0 MiB err max 0.0369 mean 0.00245
+  chunk   8 MB:   5.622 ms peak+  159.0 MiB err max 0.0369 mean 0.00245
+  chunk   4 MB:   5.801 ms peak+  159.0 MiB err max 0.0369 mean 0.00245
+total per window: ln 2.03 ms, geglu 2.59 ms, module by chunk MB: 64 16.02, 32 15.24, 16 14.56, 8 14.84, 4 15.82
+### new (chunks 64 32 16 8 4 MB)
+motion 0 (32, 37, 55, 192): ln+pe 0.149 ms (x3 per module) bit-equal 1.0000/0.9999 max 0.001953 mean 2.2e-08; geglu 0.814 ms (whole module) bit-equal 1.0000
+  chunk  64 MB:   4.808 ms peak+  143.7 MiB err max 0.004338 mean 0.000384
+  chunk  32 MB:   4.568 ms peak+  119.2 MiB err max 0.004338 mean 0.000384
+  chunk  16 MB:   4.361 ms peak+  119.2 MiB err max 0.004338 mean 0.000384
+  chunk   8 MB:   4.468 ms peak+  119.2 MiB err max 0.004338 mean 0.000384
+  chunk   4 MB:   4.918 ms peak+  119.2 MiB err max 0.004338 mean 0.000384
+motion 1 (32, 19, 28, 384): ln+pe 0.050 ms (x3 per module) bit-equal 1.0000/0.9999 max 0.001953 mean 2.1e-08; geglu 0.426 ms (whole module) bit-equal 1.0000
+  chunk  64 MB:   3.276 ms peak+  120.9 MiB err max 0.03136 mean 0.00112
+  chunk  32 MB:   3.232 ms peak+   72.9 MiB err max 0.03136 mean 0.00112
+  chunk  16 MB:   3.176 ms peak+   62.3 MiB err max 0.03136 mean 0.00112
+  chunk   8 MB:   3.268 ms peak+   62.3 MiB err max 0.03136 mean 0.00112
+  chunk   4 MB:   3.601 ms peak+   62.3 MiB err max 0.03136 mean 0.00112
+motion 2 (32, 37, 55, 64): ln+pe 0.052 ms (x3 per module) bit-equal 1.0000/1.0000 max 0.001953 mean 1.65e-08; geglu 0.269 ms (whole module) bit-equal 1.0000
+  chunk  64 MB:   1.344 ms peak+  111.9 MiB err max 0.03508 mean 0.0028
+  chunk  32 MB:   1.243 ms peak+   63.9 MiB err max 0.03508 mean 0.0028
+  chunk  16 MB:   1.165 ms peak+   40.3 MiB err max 0.03508 mean 0.0028
+  chunk   8 MB:   1.149 ms peak+   39.7 MiB err max 0.03508 mean 0.0028
+  chunk   4 MB:   1.405 ms peak+   40.2 MiB err max 0.03508 mean 0.0028
+motion 3 (32, 74, 110, 64): ln+pe 0.196 ms (x3 per module) bit-equal 1.0000/1.0000 max 0.003906 mean 1.94e-08; geglu 1.074 ms (whole module) bit-equal 1.0000
+  chunk  64 MB:   5.684 ms peak+  159.6 MiB err max 0.0369 mean 0.00245
+  chunk  32 MB:   5.317 ms peak+  159.0 MiB err max 0.0369 mean 0.00245
+  chunk  16 MB:   4.939 ms peak+  159.0 MiB err max 0.0369 mean 0.00245
+  chunk   8 MB:   5.015 ms peak+  159.0 MiB err max 0.0369 mean 0.00245
+  chunk   4 MB:   5.179 ms peak+  159.0 MiB err max 0.0369 mean 0.00245
+total per window: ln 1.34 ms, geglu 2.58 ms, module by chunk MB: 64 15.11, 32 14.36, 16 13.64, 8 13.90, 4 15.10
