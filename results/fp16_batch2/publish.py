@@ -222,18 +222,20 @@ def retry(what: str, fn):  # noqa: ANN001, ANN201
 
 
 def upload(i: dict, out_dir: Path, stage_dir: Path) -> None:
-    from huggingface_hub import CommitOperationAdd, HfApi, hf_hub_download
+    from huggingface_hub import CommitOperationAdd, CommitOperationDelete, HfApi, hf_hub_download
 
     api = HfApi(token=os.environ["HF_TOKEN"])
     repo = f"{ORG}/{i['repo']}"
     d = stage_dir / i["repo"]
     files = {p.name: p for p in sorted(d.iterdir())}
     local = {n: sha256(p) for n, p in files.items()}
-    if retry("exists", lambda: api.repo_exists(repo)):
-        print(f"{repo} already exists: skipped, check by hand", flush=True)
-        return
-    retry("create", lambda: api.create_repo(repo, private=False))
     ops = [CommitOperationAdd(path_in_repo=n, path_or_fileobj=str(p)) for n, p in files.items()]
+    if retry("exists", lambda: api.repo_exists(repo)):
+        # a batch-1 repo (uploaded, never wired): replace its files by the bit-identical conversion
+        ops += [CommitOperationDelete(path_in_repo=n) for n in api.list_repo_files(repo) if n not in files]
+        print(f"{repo} exists: replacing {[o.path_in_repo for o in ops if isinstance(o, CommitOperationDelete)]}", flush=True)
+    else:
+        retry("create", lambda: api.create_repo(repo, private=False))
     commit = sh("git", "-C", str(ROOT), "rev-parse", "HEAD").strip()
     rev = retry("commit", lambda: api.create_commit(
         repo, operations=ops, commit_message=f"float16 conversion of {i['hf'] or i['src']}@{(i['rev'] or '')[:8]} (fastforks {commit[:9]})")).oid
