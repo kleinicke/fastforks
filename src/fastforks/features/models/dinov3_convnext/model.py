@@ -201,6 +201,12 @@ class Kernels(Runner):
         self.fs = fs.load(ctx.device)
         self._idx = torch.arange(0, dtype=torch.int32, device=ctx.device)  # identity row index of `ln_gather_h`
         self._old: list[torch.Tensor] = []  # outgrown index buffers a captured graph may still read
+        self.dw_ln, self.dw_ln_channels = None, ()
+        if "dw_conv" in ctx.card.kernel_libs_on(ctx.device):  # dwconv + LayerNorm in one launch (results/kgap_trt)
+            from fastforks.kernels import dw_conv  # noqa: PLC0415 - optional kernel library
+
+            dw_conv.load(ctx.device)
+            self.dw_ln, self.dw_ln_channels = dw_conv.dw7_layer_norm, dw_conv.LN_CHANNELS
         with torch.device("meta"):  # every tensor is assigned
             net = ConvNext(ctx.params.arch)
         load_strict(net, ctx.state_dict(), f"{ctx.variant.ref} checkpoint", assign=True)
@@ -258,8 +264,11 @@ class Kernels(Runner):
                 x = ops.conv_fused(x, wd, bd, None, [0, 0], sd, 0)
             c = x.shape[1]
             for dw, dwb, nw, nb, w1, b1, w2, b2, dwf, dbf in layers:
-                h = self._dw(x, dw, dwb, dwf, dbf).permute(0, 2, 3, 1)
-                h = lin(self._ln(h, (nw, nb)), w1, b1, act=_GELU)
+                if self.dw_ln is not None and c in self.dw_ln_channels:
+                    h = self.dw_ln(x, dw, dwb, nw, nb, EPS)
+                else:
+                    h = self._ln(self._dw(x, dw, dwb, dwf, dbf).permute(0, 2, 3, 1), (nw, nb))
+                h = lin(h, w1, b1, act=_GELU)
                 r = x.permute(0, 2, 3, 1)
                 if w2.shape[1] >= _FP32_ACC_K:
                     x = (F.linear(h, w2.reshape(w2.shape[0], -1), b2) + r).permute(0, 3, 1, 2)

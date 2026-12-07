@@ -70,3 +70,17 @@ same level. Examples (mean / p99):
 
 ## Status
 Gated: no card lists dw_conv yet. Enabling it needs dw_conv published and the cards' libraries updated.
+
+## LOG 210: DINOv3 ConvNeXt, memfof, flowseek (q9 / q10 / q11.sh; q11 reran q10 after a container restart)
+- dinov3_convnext `Kernels` uses `dw_conv.dw7_layer_norm` for every block whose width is in `LN_CHANNELS` (gated on
+  dw_conv). Whole call (ab.py, protocol, peak/resident unchanged): 224 tiny 1.045 -> 0.989 ms (-5.4 %), small 1.631 ->
+  1.546 (-5.2 %), base 1.858 -> 1.741 (-6.3 %), large 3.200 -> 3.016 (-5.8 %); 512 tiny 2.188 -> 2.064 (-5.7 %),
+  large 8.791 -> 8.488 (-3.4 %). Goldens (mean / p99, bound 0.01 / 0.04): tiny 0.00491 / 0.0173 -> 0.00500 / 0.0181,
+  small 0.00412 / 0.0153 -> 0.00504 / 0.0195, base 0.00540 / 0.0206 -> 0.00541 / 0.0209, large 0.00570 / 0.0267 ->
+  0.00516 / 0.0219.
+- flowseek: the `dw_conv` check takes any `LN_CHANNELS` width instead of only 768 (flowseek-t is 768: same path,
+  goldens unchanged).
+- memfof: rejected, source reverted. Its refine blocks are 2048 wide (3 x 512 + 512), which has no dw7_layer_norm
+  kernel, so the wiring never ran: 1080x1920 215.22 vs 215.54 ms, 540x960 50.29 vs 50.39, outputs equal. A 2048 kernel
+  would save at most ~0.1 ms per refine call at 1/16 resolution; not built.
+- CPU rule tests 2954 passed (`cpu_tests.log`).

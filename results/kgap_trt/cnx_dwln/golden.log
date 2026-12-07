@@ -105,3 +105,71 @@ PARITY flowseek-t@1 kernels seg=dw_conv mean 0.0071238 p99 0.040835 (bound 0.007
 PASSED
 ====================== 3 passed, 3458 deselected in 2.40s ======================
 done
+## [dinov3_convnext] SEGON= 20b8457c8 + uncommitted 2026-12-07 02:17:35
+ModuleNotFoundError: No module named 'segon'
+    raise ImportError(
+        f'Error importing plugin "{modname}": {e.args[0]}'
+ImportError: Error importing plugin "segon": No module named 'segon'
+## [dinov3_convnext] SEGON=dw_conv 20b8457c8 + uncommitted 2026-12-07 02:17:36
+ModuleNotFoundError: No module named 'segon'
+    raise ImportError(
+        f'Error importing plugin "{modname}": {e.args[0]}'
+ImportError: Error importing plugin "segon": No module named 'segon'
+done
+## [dinov3 and convnext] SEGON= 20b8457c8 + uncommitted 2026-12-07 08:33:12
+PARITY dinov3-convnext-base@1 kernels seg= mean 0.0053951 p99 0.020595 (bound 0.01 0.04)
+PASSED
+PARITY dinov3-convnext-large@1 kernels seg= mean 0.0056957 p99 0.026706 (bound 0.01 0.04)
+PASSED
+PARITY dinov3-convnext-small@1 kernels seg= mean 0.0041187 p99 0.015306 (bound 0.01 0.04)
+PASSED
+PARITY dinov3-convnext-tiny@1 kernels seg= mean 0.0049116 p99 0.017307 (bound 0.01 0.04)
+PASSED
+====================== 4 passed, 3457 deselected in 5.60s ======================
+## [dinov3 and convnext] SEGON=dw_conv 20b8457c8 + uncommitted 2026-12-07 08:33:20
+PARITY dinov3-convnext-base@1 kernels seg=dw_conv mean 0.0054067 p99 0.020876 (bound 0.01 0.04)
+PASSED
+PARITY dinov3-convnext-large@1 kernels seg=dw_conv mean 0.0051634 p99 0.02191 (bound 0.01 0.04)
+PASSED
+PARITY dinov3-convnext-small@1 kernels seg=dw_conv mean 0.0050449 p99 0.019517 (bound 0.01 0.04)
+PASSED
+PARITY dinov3-convnext-tiny@1 kernels seg=dw_conv mean 0.0049964 p99 0.018118 (bound 0.01 0.04)
+PASSED
+====================== 4 passed, 3457 deselected in 2.41s ======================
+## [memfof] SEGON= 20b8457c8 + uncommitted 2026-12-07 08:33:24
+PARITY memfof-kitti@1 kernels seg= mean 0.00051232 p99 0.0023346 (bound 0.00099 0.0068)
+PASSED
+PARITY memfof-sintel@1 kernels seg= mean 0.00062884 p99 0.002758 (bound 0.00099 0.0068)
+PASSED
+PARITY memfof-spring@1 kernels seg= mean 0.00097009 p99 0.0058888 (bound 0.00099 0.0068)
+PASSED
+PARITY memfof@1 kernels seg= mean 0.00085169 p99 0.0032082 (bound 0.00099 0.0068)
+PASSED
+====================== 4 passed, 3457 deselected in 5.53s ======================
+## [memfof] SEGON=dw_conv 20b8457c8 + uncommitted 2026-12-07 08:33:32
+PARITY memfof-kitti@1 kernels seg=dw_conv mean 0.00051232 p99 0.0023346 (bound 0.00099 0.0068)
+PASSED
+PARITY memfof-sintel@1 kernels seg=dw_conv mean 0.00062884 p99 0.002758 (bound 0.00099 0.0068)
+PASSED
+PARITY memfof-spring@1 kernels seg=dw_conv mean 0.00097009 p99 0.0058888 (bound 0.00099 0.0068)
+PASSED
+PARITY memfof@1 kernels seg=dw_conv mean 0.00085169 p99 0.0032082 (bound 0.00099 0.0068)
+PASSED
+====================== 4 passed, 3457 deselected in 3.44s ======================
+## [flowseek] SEGON= 20b8457c8 + uncommitted 2026-12-07 08:33:37
+PARITY flowseek-t-things-notartan@1 kernels seg= mean 0.0029931 p99 0.013324 (bound 0.0077 0.041)
+PASSED
+PARITY flowseek-t-things@1 kernels seg= mean 0.0044701 p99 0.020845 (bound 0.0077 0.041)
+PASSED
+PARITY flowseek-t@1 kernels seg= mean 0.0071346 p99 0.040329 (bound 0.0077 0.041)
+PASSED
+====================== 3 passed, 3458 deselected in 3.31s ======================
+## [flowseek] SEGON=dw_conv 20b8457c8 + uncommitted 2026-12-07 08:33:42
+PARITY flowseek-t-things-notartan@1 kernels seg=dw_conv mean 0.0029806 p99 0.013283 (bound 0.0077 0.041)
+PASSED
+PARITY flowseek-t-things@1 kernels seg=dw_conv mean 0.0044688 p99 0.020599 (bound 0.0077 0.041)
+PASSED
+PARITY flowseek-t@1 kernels seg=dw_conv mean 0.0071238 p99 0.040835 (bound 0.0077 0.041)
+PASSED
+====================== 3 passed, 3458 deselected in 2.42s ======================
+done

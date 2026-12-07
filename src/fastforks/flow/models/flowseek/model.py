@@ -242,7 +242,7 @@ class Kernels(Portable):
         for block in self.net.update_block.refine:
             if block.pwconv1.in_features % 8 == 0 and block.pwconv1.out_features % 8 == 0:
                 dw = block.dwconv.weight.detach()
-                fits = "dw_conv" in libs and dw.shape == (768, 1, 7, 7) and block.dwconv.bias is not None
+                fits = "dw_conv" in libs and dw.shape[0] in dw_conv.LN_CHANNELS and block.dwconv.bias is not None
                 block._fused = (  # noqa: SLF001
                     block.norm.weight.detach().half(),
                     block.norm.bias.detach().half(),

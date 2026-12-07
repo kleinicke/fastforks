@@ -188,3 +188,5 @@ CLAIM opus-kgap2 patch-embedding convs (C = 3, kernel = stride) on 4 channels-la
 DONE opus-kgap2 patch-embedding convs on 4 channels-last channels for every ViT family: rejected (noise only: foundationstereo -0.13 %, vggt +0.09 %; main DINOv2 paths already use a patch GEMM), sources reverted (LOG 208) 2026-12-07
 CLAIM opus-kgap2 ConvNeXt 7x7 dwconv + LayerNorm in one dw_conv launch for all widths (timm ConvNeXt kernels blocks, gated on dw_conv) (LOG 209) 2026-12-07
 DONE opus-kgap2 ConvNeXt 7x7 dwconv + LayerNorm in one dw_conv launch for all widths: wd-tagger -17.0 %, convnextv2 -16.5 %, convnext V1 -4.6..-8.4 %, memory unchanged, gated on dw_conv (LOG 209) 2026-12-07
+CLAIM opus-kgap2 DINOv3 ConvNeXt dwconv + LayerNorm via dw7_layer_norm (gated on dw_conv) (LOG 210) 2026-12-07
+DONE opus-kgap2 DINOv3 ConvNeXt dwconv + LayerNorm via dw7_layer_norm: -3.4..-6.3 %, goldens in bound; memfof rejected (2048 wide, no kernel), reverted (LOG 210) 2026-12-07
