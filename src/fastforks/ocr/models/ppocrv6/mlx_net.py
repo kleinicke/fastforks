@@ -34,8 +34,9 @@ if TYPE_CHECKING:
 
     from . import prog as tnet
 
-__all__ = ["Program"]
+__all__ = ["LAYOUT", "SOURCES", "Program"]
 
+LAYOUT = "ppocrv6-v1"
 SOURCES = (Path(__file__), Path(mc.__file__), Path(__file__).with_name("prog.py"))
 
 _NHWC = (0, 2, 3, 1)  # NCHW -> NHWC
@@ -193,7 +194,8 @@ class Program:
         dt = self.dtype
         if name == "batch_norm_":
             scale, shift = _bn_affine([known[i] for i in ins[1:3]] + [known[ins[3]], known[ins[4]]], attrs["epsilon"])
-            gain, offset = mx.array(scale).astype(dt), mx.array(shift).astype(dt)
+            gain = swin.derived(scale.shape, dt, lambda: scale)  # read through the conversion cache
+            offset = swin.derived(shift.shape, dt, lambda: shift)
 
             def bn(x: _T) -> _T:
                 a, nhwc = x

@@ -1080,3 +1080,37 @@ convolution throughput; no non-fused attention, slow gather, fp32 upcast or copy
   channels); the windowed attention core itself is 7.5 / 4.2 ms per block, the rest of a block is the linears (flop
   bound). Nothing for `mx.fast.scaled_dot_product_attention`: the motion branch shares the attention weights (one
   product against `[v, cor]`), so a fused kernel would need the probabilities twice.
+
+## Round fourteen: cold-start / load time (2026-12-07)
+
+Method as round eight: one fresh process per variant (`mode="portable"`, `device="mlx"`, fp16 else default dtype), second
+of two runs, warm page cache, `mlx_cache.file_name` guarded so a missing current-hash file is a skip (nothing converted,
+nothing downloaded; files over 2.2 GB skipped). 625 refs: 343 measured, 272 skipped (stale or no cache file), 10 big.
+Nothing but the six TotalSegmentator v3 / nnInteractive refs imports torch (top-level in `model.py`, needed at call time).
+
+Slowest (load s): seedvr2-7b 2.7 and -3b 0.54 (`mlx_weights` reads of the streamed blocks from disk: I/O floor),
+totalsegmentator-v3 x5 0.56-0.73 and nnInteractive 0.64 (torch import, round eight), siglip2 b16 / l16 text 0.48 / 0.53
+(tokenizer, round eight), ppocrv6 medium / small / tiny 0.33 / 0.22 / 0.17 (new: see below), totalsegmentator-total 0.21
+(Winograd weights, round eight, needs `conv_mlx/ops.py`), loma-g 0.18 (724 MB file read, 0.13 s in `_read_cached`: floor),
+sam-3d-body 0.17 and gem-x-body 0.16 (floors, round seven), pi3 / megaflow / depth-pro 0.12-0.13 (file read of 1.9 GB).
+Everything else is 0.02-0.11 s.
+
+Done: `ppocrv6` was the one family that converted its weights on every load (profile: 801 `swin._cast` calls 0.2 s, 52
+reads of the parameter files 0.17 s cold); it now uses the conversion cache (see CHANGELOG). 0.17 / 0.22 / 0.33 ->
+0.057 / 0.064 / 0.075 s, outputs equal as bytes, peak unchanged, no torch. Left: the 272 refs without a current-hash file
+could not be measured offline (rtmpose-v1, rtdetr-v4, rfdetr and others as in round eight).
+
+
+## Round fifteen: the 272 refs without a current-hash cache file (2026-12-07)
+
+Of round fourteen's 272 unmeasured refs, all have their upstream weights on disk (offline, nothing downloaded); 123 are
+under 150 MB. Each of the 123 was loaded in two fresh processes (`mode="portable"`, `device="mlx"`, fp16 else default
+dtype): the first converts and writes the cache file, the second is the cached load.
+
+Second-process load: 0.017-0.089 s for all 123 (slowest: deim / dfine m, n, s 0.077-0.089, rf-detr-seg 0.055, selective-igev
+0.053, shufflenet 0.066, coatnet 0.064, hgnetv2 0.06). None above 0.1 s, none imports torch. First load (conversion): 0.3-3.8 s;
+dominated by importing torch (and `transformers` for lw-detr, cProfile of lw-detr-tiny: 1.8 s of 4.9 s under
+`transformers` import, the rest torch / torchvision / scipy imports): lw-detr 2.8-3.8, rf-detr 3.0, tiny_vit_21m_512 3.3,
+coatnet 1.7-2.6, convnext / fastvit / focalnet 2.1-2.3, most others 0.6-2.0. That is a one-time cost per cache entry and
+needs torch to read the checkpoints, so no code change: no win this round. The other 149 refs are over 150 MB and were
+not measured. The 124 measurement cache files (4.7 GB) were deleted by hand afterward. Swap stayed at 3.3-3.4 GB used.

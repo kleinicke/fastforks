@@ -66,6 +66,23 @@ def param_shapes(program: Path) -> dict[str, tuple[int, ...]]:
     return {o["A"][3]: tuple(o["O"]["TT"]["D"][1]) for o in ops if o.get("#") == "p"}
 
 
+def skeleton(program: Path) -> dict[str, np.ndarray]:
+    """Every parameter of a Paddle inference model as a float32 zeros array of its shape: no checkpoint read.
+
+    Raises:
+        ValueError: A parameter is not float32 (read the checkpoint instead).
+    """
+    ops = json.loads(program.read_text(encoding="utf-8"))["program"]["regions"][0]["blocks"][0]["ops"]
+    out: dict[str, np.ndarray] = {}
+    for o in ops:
+        if o.get("#") == "p":
+            if o["O"]["TT"]["D"][0] != {"#": "0.t_f32"}:
+                msg = f"{program.name}: {o['A'][3]} is not float32"
+                raise ValueError(msg)
+            out[o["A"][3]] = np.zeros(o["O"]["TT"]["D"][1], np.float32)
+    return out
+
+
 def read(program: Path, params: Path) -> dict[str, np.ndarray]:
     """All parameters of a Paddle inference model by name (shapes checked against the program)."""
     shapes = param_shapes(program)

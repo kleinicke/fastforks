@@ -176,6 +176,45 @@ def recorded(  # noqa: PLR0913 - the builder, both networks and the cache key
     return out
 
 
+def cached(  # noqa: PLR0913 - the builder, both networks and the cache key
+    ctx: Context,
+    layout: str,
+    make: Callable[[Any], _T],
+    *,
+    real: Callable[[], Any],
+    skeleton: Callable[[], Any],
+    sources: tuple[Path, ...] = (),
+) -> _T:
+    """`recorded` for a builder over a network that is not a torch module: no PyTorch, no stored structure.
+
+    `real()` is the network with the checkpoint's arrays (a miss, or `load(weights=...)`); `skeleton()` the same
+    network with arrays of the right shapes and dtypes and any values (a hit: `make` reads only their shapes, every
+    value comes from the file through `tensor`).
+
+    Raises:
+        RuntimeError: The cached arrays and the builder disagree (see `tensor`).
+    """
+    built: list[_T] = []
+    islands: set[str] = set()
+
+    def build() -> tuple[dict[str, mx.array], dict[str, Any]]:
+        tape = _Tape(None)
+        built.append(_run(tape, make, real()))
+        arrays = {_key(i): a for i, a in enumerate(tape.arrays)}
+        islands.update(k for k, a in arrays.items() if a.dtype == mx.float32)
+        return arrays, {"arrays": len(arrays)}
+
+    found = convert_cached(ctx, layout, build, dtype=ctx.dtype, fp32=islands.__contains__, sources=sources)
+    if not found.hit:
+        return built[0]
+    mx.eval(list(found.arrays.values()))  # read the file now, not in the first call
+    tape = _Tape(found.arrays)
+    with np.errstate(all="ignore"):  # the skeleton's arrays are zeros: arithmetic on them (replaced by the cache)
+        out = _run(tape, make, skeleton())
+    _check_taken(tape, found.arrays)
+    return out
+
+
 def _check_taken(tape: _Tape, arrays: dict[str, mx.array]) -> None:
     if tape.taken != len(arrays):
         msg = f"MLX port cache: the builder took {tape.taken} of {len(arrays)} cached arrays (bump the layout tag)"
