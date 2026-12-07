@@ -1056,3 +1056,27 @@ Tried, outputs bit-identical (`np.array_equal` / same digest), all rejected on w
 - depth-pro (ViT-L at 1536 px, 2.7 GB above weights) and nnfoundation-cnn were not tried: no staged tail found in the
   first look, nnfoundation is the audited nnU-Net family; ema-vfi / gimm-vfi-r were left (peak below 3x weights + 3 GB
   of 1080p maps).
+
+## Round thirteen: GPU time of gimm-vfi-r, film, ema-vfi (2026-12-07, no change)
+
+Per-stage `mx.eval` timing at 1088x1920 fp16 (M1 Pro, warm; scripts not kept). Result: all three are bound by MLX's
+convolution throughput; no non-fused attention, slow gather, fp32 upcast or copy was found that is worth a kernel.
+
+- gimm-vfi-r 10.4 s: `_final` (full-size decoder, 8 row bands) 6.7 s, RAFT 1.95 s (20 steps x 93 ms), flow at t 0.93 s
+  (context / residual encoders 0.52, splat 0.22, SIREN 0.19), encoders 0.5, init decoder + updates 0.32. In `_final`
+  the 27 resblocks cost 5.35 s; per band (170 rows) a resblock is 212 ms, of which the three 256 -> 256 3x3 convs
+  are 3 x 56 ms (6.9 TFLOP/s, about the chip's ceiling), the two 64-channel side convs 17 ms, the two concatenations
+  9 ms (a `slice_update` instead is 3.5 vs 4.6 ms: about 0.15 s in all, not tried end to end). RAFT's step is also
+  GEMM-bound (GRU 1 x 5 / 5 x 1 convs 11.8 ms at 3.6 TFLOP/s; the correlation windows kernel 23 ms of 93).
+- gimm-vfi-r with `conv_mlx` Winograd F(4,3) (bias + PReLU + residual fused) for the nine 256 -> 256 convs of the
+  three resblocks: warm 10.46 -> 8.96 s (-14 %), but max abs diff 0.133 (mean 0.0045, 44.5 dB) against the direct
+  conv output and the call peak 2901 -> 3093 MB. Rejected (accuracy and memory); F(2,3) was slower than the direct conv
+  on a 256 -> 256 band (56 vs 53 ms).
+- film 2.45 s: extract 0.51, flows 0.84 (predictors 0.82), fuse 1.13 s. Per-conv rates: the big fuse convs run at
+  3.5-3.8 TFLOP/s, the finest predictors' first convs (64 -> 32 at 1088x1920, 192 -> 64 at 544x960) at 1.2-2.4 TFLOP/s
+  (0.22 + 0.19 s). Tried in isolation: one conv on the concatenated pair (slower: 188 vs 171 ms, the concat itself
+  costs), Cout padded 32 -> 64 (no gain). Only a hand-written implicit-GEMM kernel for narrow Cout could win about 0.1 s.
+- ema-vfi 1.32 s: the backbone is 0.6 s eager (conv stages 0.16, attention blocks 0.04-0.06 s each at 256 / 512
+  channels); the windowed attention core itself is 7.5 / 4.2 ms per block, the rest of a block is the linears (flop
+  bound). Nothing for `mx.fast.scaled_dot_product_attention`: the motion branch shares the attention weights (one
+  product against `[v, cor]`), so a fused kernel would need the probabilities twice.
