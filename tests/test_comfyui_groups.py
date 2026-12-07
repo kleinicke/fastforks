@@ -2071,6 +2071,45 @@ def test_volume_interactive_node(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp
         vol_mod.VolumeInteractive().run(volume_path="ct.nii.gz", points="1,2", **kw)
 
 
+def test_volume_features_node(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:  # noqa: F811
+    """Volume features: the centre crop reaches the encoder, every level is written as safetensors, PCA slices shown."""
+    pytest.importorskip("safetensors")
+    from safetensors.torch import load_file  # noqa: PLC0415
+
+    vol_mod = pack.nodes_volume if hasattr(pack, "nodes_volume") else pack.nodes.nodes_volume
+    fp = sys.modules["folder_paths"]
+    monkeypatch.setattr(fp, "get_output_directory", lambda: str(tmp_path / "out"), raising=False)
+    monkeypatch.setattr(fp, "get_input_directory", lambda: str(tmp_path / "in"), raising=False)
+    (tmp_path / "in").mkdir()
+    (tmp_path / "in" / "ct.nii.gz").touch()
+    vol = np.random.default_rng(0).uniform(-500, 500, (12, 10, 8)).astype(np.float32)
+    monkeypatch.setattr(vol_mod.volume, "read_nifti", lambda p: (vol, SimpleNamespace(path=str(p))))
+    seen = []
+
+    class Encoder:
+        device = torch.device("cpu")
+
+        def __call__(self, x: np.ndarray) -> Any:
+            seen.append(x.shape)
+            g = torch.Generator().manual_seed(0)
+            maps = tuple(torch.randn(c, *(-(-n // s) for n in x.shape), generator=g) for c, s in ((4, 1), (6, 2)))
+            return SimpleNamespace(features=maps, strides=(1, 2), model="nnfoundation-cnn@1")
+
+    monkeypatch.setattr(vol_mod, "load", lambda *_a, **_k: Encoder())
+    kw = {"model": "m", "backend": "auto", "dtype": "auto", "filename_prefix": "fastforks/features"}
+    path, info, shown = vol_mod.VolumeFeatures().run(
+        volume_path="ct.nii.gz", crop_size=8, preview_level=5, preview_slices=3, **kw
+    )
+    assert seen == [(8, 8, 8)]
+    assert Path(path) == tmp_path / "out" / "fastforks" / "features_00001.safetensors"
+    got = load_file(path)
+    assert {k: tuple(v.shape) for k, v in got.items()} == {"features.0": (4, 8, 8, 8), "features.1": (6, 4, 4, 4)}
+    assert json.loads(info)["levels"][1] == {"stride": 2, "shape": [6, 4, 4, 4]}
+    assert shown.shape == (3, 8, 8, 3)  # the last level, clipped from 5; 3 slices of the input's H x W
+    vol_mod.VolumeFeatures().run(volume_path="ct.nii.gz", crop_size=0, preview_level=0, preview_slices=1, **kw)
+    assert seen[-1] == (12, 10, 8)
+
+
 def test_gaussians_node(pack: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:  # noqa: F811
     """Gaussian splats: the model's Gaussians are written as .ply in the output folder; a model without them fails."""
     scene = pack.nodes_scene if hasattr(pack, "nodes_scene") else pack.nodes.nodes_scene

@@ -23,7 +23,7 @@ SRC = ROOT / "src" / "fastforks"
 PLUMBING = {"list_models", "load", "model_card"}  # every task has them; the model nodes are `load`
 
 # Capabilities that are classes (result types are not listed: they are outputs, not capabilities).
-EXTRA_CLASSES = ("volume.VolumeInteractive", "multiview.Gaussians")
+EXTRA_CLASSES = ("volume.VolumeInteractive", "volume.VolumeEncoder", "multiview.Gaussians")
 
 # name -> ("node", keys) | ("internal" | "io" | "inputs" | "cli", why) | ("missing", "S: what to build")
 CAPABILITIES: dict[str, tuple[str, Any]] = {
@@ -118,6 +118,7 @@ CAPABILITIES: dict[str, tuple[str, Any]] = {
     "volume.statistics": ("node", ("VolumePost",)),
     "volume.write_nifti": ("node", ("VolumeSegment", "VolumePost")),
     "volume.VolumeInteractive": ("node", ("VolumeInteractive",)),
+    "volume.VolumeEncoder": ("node", ("VolumeFeatures",)),
     "multiview.Gaussians": ("node", ("Gaussians",)),
     # stereo.geometry
     "geometry.camera": ("internal", "factory of the camera classes; calibration files carry cameras"),

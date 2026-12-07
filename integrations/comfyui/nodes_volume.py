@@ -207,6 +207,114 @@ class VolumeInteractive(_Node):
         return str(out), convert.to_image([shown], _out_device())
 
 
+def center_crop(vol: np.ndarray, size: int) -> np.ndarray:
+    """The `size`^3 centre of a `[D, H, W]` volume (sides already below `size` stay); `size` 0 keeps everything."""
+    if not size:
+        return vol
+    lo = [max((n - size) // 2, 0) for n in vol.shape]
+    return vol[tuple(slice(a, a + size) for a in lo)]
+
+
+class VolumeFeatures(_Node):
+    """Multi-scale features of a CT / MR volume (nnFoundation encoders), saved as safetensors, with a PCA preview."""
+
+    DESCRIPTION = (
+        "Reads a NIfTI (.nii, .nii.gz) file or a DICOM series folder (a path relative to ComfyUI's input folder),"
+        " optionally crops its centre, and runs a pretrained 3D encoder (nnFoundation CNN / ViT; no resampling: give"
+        " it the spacing it was trained on, about 1 mm). Writes every feature map (finest first, keys `features.0` ..)"
+        " as one .safetensors file into ComfyUI's output folder, the shapes and strides as JSON, and axial slices of"
+        " one level as a PCA colour map (similar tissue, similar colour). Needs `nibabel` (DICOM: `pydicom`)."
+    )
+    RETURN_TYPES = ("STRING", "STRING", "IMAGE")
+    RETURN_NAMES = ("features_path", "info", "preview")
+    TASK = "volume"
+    DEFAULT = "nnfoundation-cnn"
+    TAKES = frozenset({"volume"})
+    OUTPUT_NODE = True
+
+    @classmethod
+    def lists(cls, mid: str) -> bool:
+        """The volume encoders (feature maps, no labels, no mask)."""
+        return "features" in fastforks.model_card(mid).contract().to_dict()["outputs"] and cls.runs(mid)
+
+    @classmethod
+    def INPUT_TYPES(cls) -> dict[str, Any]:  # noqa: N802 - ComfyUI's name
+        """ComfyUI inputs."""
+        return {
+            "required": {
+                "volume_path": (
+                    "STRING",
+                    {
+                        "default": "ct.nii.gz",
+                        "tooltip": "A .nii / .nii.gz file or a DICOM series folder in ComfyUI's input folder.",
+                    },
+                ),
+                **common(cls),
+                "crop_size": (
+                    "INT",
+                    {
+                        "default": 192,
+                        "min": 0,
+                        "max": 1024,
+                        "step": 8,
+                        "tooltip": "Side in voxels of the centre cube that is encoded (0: the whole volume; the ViT"
+                        " takes at most 192, the CNN's memory grows with the volume).",
+                    },
+                ),
+                "filename_prefix": ("STRING", {"default": "fastforks/features"}),
+                "preview_level": (
+                    "INT",
+                    {
+                        "default": 2,
+                        "min": 0,
+                        "max": 5,
+                        "tooltip": "Feature level shown (0: finest; clipped to the last).",
+                    },
+                ),
+                "preview_slices": (
+                    "INT",
+                    {"default": 4, "min": 1, "max": 32, "tooltip": "Evenly spaced axial slices of the preview."},
+                ),
+            }
+        }
+
+    def run(  # noqa: PLR0913 - the node's inputs
+        self,
+        *,
+        volume_path: str,
+        model: str,
+        backend: str,
+        dtype: str,
+        crop_size: int,
+        filename_prefix: str,
+        preview_level: int,
+        preview_slices: int,
+    ) -> tuple[str, str, torch.Tensor]:
+        """Encode the volume and write the feature maps."""
+        from safetensors.torch import save_file  # noqa: PLC0415 - ComfyUI's own requirement
+
+        src = convert.resolve_path(volume_path, "volume_path", kind="file or folder")
+        prefix = convert.output_prefix(filename_prefix, "fastforks/features")
+        m = load(model, backend, dtype)
+        with node_errors():
+            vol, _ = volume.read_dicom(src) if src.is_dir() else volume.read_nifti(src)
+            vol = center_crop(vol, crop_size)
+            result = m(vol)
+        maps = [f.detach().cpu().contiguous() for f in result.features]
+        out = convert.unique_path(Path(_folder("output")) / prefix.parent, prefix.name, ".safetensors")
+        out.parent.mkdir(parents=True, exist_ok=True)
+        save_file({f"features.{i}": f for i, f in enumerate(maps)}, str(out))
+        info = {
+            "model": result.model,
+            "input_shape": list(vol.shape),
+            "levels": [{"stride": s, "shape": list(f.shape)} for s, f in zip(result.strides, maps, strict=True)],
+        }
+        grid = maps[min(preview_level, len(maps) - 1)]
+        picks = np.unique(np.linspace(0, grid.shape[1] - 1, preview_slices).round().astype(int))
+        shown = convert.pca_images(grid, (vol.shape[1], vol.shape[2]))[torch.from_numpy(picks)]
+        return str(out), convert.to_json(info), convert.to_image(list(shown), _out_device())
+
+
 _MESHES = ("none", "stl", "ply", "obj", "glb")
 _UNSAFE = re.compile(r"[^\w.-]")  # class names as file names
 
@@ -339,5 +447,6 @@ class VolumePost(_Node):
 NODES = (
     ("VolumeSegment", VolumeSegment, "Volume segmentation ({pack})"),
     ("VolumeInteractive", VolumeInteractive, "Volume click segmentation ({pack})"),
+    ("VolumeFeatures", VolumeFeatures, "Volume features ({pack})"),
     ("VolumePost", VolumePost, "Volume post-processing ({pack})"),
 )
