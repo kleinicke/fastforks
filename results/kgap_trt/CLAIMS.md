@@ -230,3 +230,4 @@ CLAIM opus-kgap2 oneformer/mask2former card-path mask post-processing (channels-
 DONE opus-kgap2 oneformer/mask2former card-path mask post-processing variants: rejected, LOG 230 2026-12-07
 CLAIM opus-kgap2 maskformer masked cross-attention split-KV (key chunks batched, LSE merge) 2026-12-07
 DONE opus-kgap2 maskformer masked cross-attention split-KV: rejected, LOG 231 2026-12-07
+DONE opus-kgap2 retinaface-mobilenet0.25 1080p gap analysis: no change, LOG 232 2026-12-07
