@@ -44,7 +44,7 @@ _PREFIX_KEY = "radio_model."
 _MODEL_KEY = "radio_model.model."
 _FLASH_DIMS = {64: Flash64, 72: Flash80, 80: Flash80}  # fixed: head dims of the flash kernels (`fastbb`, `flash80`)
 # flash attention precision (fastbb `flash64_*`): "fh" = fp32 q k^T, fp16 64-key p v tiles; "hh" (fp16 q k^T) gives
-# NaN on v3-B / L (logits overflow fp16), "fh" matches SDPA's error: results/2026-12-03_cradio_flash.md
+# NaN on v3-B / L (logits overflow fp16), "fh" matches SDPA's error
 _FLASH = "fh"
 # fewest tokens for the flash kernel: SDPA is faster at 224 px (~200 tokens), flash from 512 px (1032 tokens) on
 _FLASH_MIN_TOKENS = 1024  # fixed: measured kernel crossover, not an architecture number

@@ -8,7 +8,7 @@ Chromium that Playwright installed (`--chrome`). Server and browser are started 
               tooltips, the other volume nodes, the console of the page, and the error messages of bad inputs
               (missing file, 2-D / 4-D / non-NIfTI file, path outside `input`, backend=kernels without CUDA,
               weights not installed)
-    gpu       server on the GPU (run it under gpulock-low and a capped unit): the node, a Preview Image and a Preview
+    gpu       server on the GPU (run it under your GPU queue and a memory cap): the node, a Preview Image and a Preview
               Any wired in the UI, queued twice with the Run button (the second run changes only the preview level:
               the model must come from the pack's cache), then `/free`; GPU memory of the server after each step
     compare   the same input through `fastforks.load(...)` directly against the safetensors file of the gpu phase

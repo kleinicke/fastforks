@@ -188,7 +188,7 @@ class Portable(Runner):
 class Kernels(Portable):
     """MTEED on the shared fused TED kernels (`shared.teed.fused`), the CUDA detector input, the fused components.
 
-    1080 x 1920 fp16, RTX 5060 Ti: 22.1 -> 13.6 ms (TensorRT 23.7) (results/2026-12-04_anyline_fused.md).
+    1080 x 1920 fp16, RTX 5060 Ti: 22.1 -> 13.6 ms (TensorRT 23.7).
     """
 
     fused_components = True
