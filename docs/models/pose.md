@@ -869,7 +869,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, portable float32 and ker
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `sam-3d-body-dinov3-h` | not measured | - | - |
+| `sam-3d-body-dinov3-h` | 0.16707 / 0.76131 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `mhr_rig@a66141ba5dd3:sm_120`, `vit_gemm@e24d9aff88e4:sm_120` |
 
 ### Limitations
 
