@@ -226,3 +226,5 @@ CLAIM opus-kgap2 maskformer FPN channels_last GroupNorm (no NCHW ping-pong) 2026
 DONE opus-kgap2 maskformer FPN channels_last GroupNorm: LOG 228 2026-12-07
 CLAIM opus-kgap2 maskformer SwinBackbone copy-free channels-last stage outputs 2026-12-07
 DONE opus-kgap2 maskformer SwinBackbone copy-free channels-last stage outputs 2026-12-07 (LOG 229)
+CLAIM opus-kgap2 oneformer/mask2former card-path mask post-processing (channels-last resizes / chunking, plain PyTorch) 2026-12-07
+DONE opus-kgap2 oneformer/mask2former card-path mask post-processing variants: rejected, LOG 230 2026-12-07
