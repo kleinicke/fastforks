@@ -39,7 +39,7 @@ there on MPS). The spring variants are faster by design: they halve the input fi
 | hardware | 16-core GPU |
 | software | macOS 27, torch 2.14 |
 | torch (rows) | 2.14.1 |
-| measured | 2026-11-06 to 2026-12-07 |
+| measured | 2026-11-06 to 2026-12-08 |
 | rows | 2411 in `docs/data/speed/apple-m1-pro-16gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
@@ -97,7 +97,7 @@ Protocol: first call, 4 warm-up, median of 5 synchronised calls (tools/speed_sur
 | [`las2-h`](../models/stereo.md#las2) | 1306 | 664 | 588 | 734 | 1.8x | 0.8x | 5643 | 3674 | 3771 |
 | [`las2-l`](../models/stereo.md#las2) | 604 | 500 | 426 | 519 | 1.2x | 0.8x | 4740 | 2818 | 2818 |
 | [`las2-m`](../models/stereo.md#las2) | 327 | 241 | 232 | 281 | 1.2x | 0.8x | 4615 | 2684 | 2666 |
-| [`las2-s`](../models/stereo.md#las2) | 273 | 177 | 165 | 120 | 2.3x | 1.4x | 4556 | 2617 | 1553 |
+| [`las2-s`](../models/stereo.md#las2) | 273 | 180 | 167 | 123 | 2.2x | 1.4x | 4556 | 2588 | 1553 |
 | [`mocha-v1-sceneflow`](../models/stereo.md#mocha_stereo) | 8561 | 8362 | 7564 | 6693 | 1.3x | 1.1x | 8058 | 5829 | 5695 |
 | [`mocha-v2-sceneflow`](../models/stereo.md#mocha_stereo) | 7685 | 8323 | 7560 | 6501 | 1.2x | 1.2x | 9037 | 5807 | 4643 |
 | [`monster-mix-all`](../models/stereo.md#monster) | 20936 | 13423 | 11377 | 9646 | 2.2x | 1.2x | 12856 | 6320 | 6330 |

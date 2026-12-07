@@ -10,8 +10,8 @@
 | hardware | 16-core GPU; the families with an MLX port (device="mlx") |
 | software | macOS 27, mlx 0.32.4, torch 2.14 |
 | torch (rows) | 2.14.1 |
-| measured | 2026-11-19 to 2026-12-07 |
-| rows | 1905 in `docs/data/speed/apple-m1-pro-mlx-16gb.jsonl` |
+| measured | 2026-11-19 to 2026-12-08 |
+| rows | 1909 in `docs/data/speed/apple-m1-pro-mlx-16gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -65,10 +65,10 @@ Protocol: first call, 4 warm-up, median of 5 synchronised calls (tools/speed_sur
 | [`igev-stereo-kitti15`](../models/stereo.md#igev_stereo) | 4466 | 3277 | unsupported | – | – | 2350 | – |
 | [`igev-stereo-middlebury`](../models/stereo.md#igev_stereo) | 4568 | 3284 | unsupported | – | – | 2322 | – |
 | [`igev-stereo-sceneflow`](../models/stereo.md#igev_stereo) | 4532 | 3328 | unsupported | – | – | 2304 | – |
-| [`las2-h`](../models/stereo.md#las2) | 656 | 454 | – | – | – | 1537 | – |
-| [`las2-l`](../models/stereo.md#las2) | 352 | 300 | – | – | – | 928 | – |
-| [`las2-m`](../models/stereo.md#las2) | 214 | 181 | – | – | – | 816 | – |
-| [`las2-s`](../models/stereo.md#las2) | 170 | 147 | unsupported | – | – | 763 | – |
+| [`las2-h`](../models/stereo.md#las2) | 694 | 451 | unsupported | – | – | 1514 | – |
+| [`las2-l`](../models/stereo.md#las2) | 348 | 277 | unsupported | – | – | 900 | – |
+| [`las2-m`](../models/stereo.md#las2) | 195 | 160 | unsupported | – | – | 788 | – |
+| [`las2-s`](../models/stereo.md#las2) | 149 | 119 | unsupported | – | – | 782 | – |
 | [`mocha-v1-sceneflow`](../models/stereo.md#mocha_stereo) | 6942 | 5064 | – | – | – | 2329 | – |
 | [`mocha-v2-sceneflow`](../models/stereo.md#mocha_stereo) | 7069 | 4964 | – | – | – | 2330 | – |
 | [`monster-mix-all`](../models/stereo.md#monster) | 11343 | 8394 | unsupported | – | – | 3601 | – |
@@ -605,7 +605,7 @@ Note: the card has no kernels mode.
 | [`vitpose-plus-base`](../models/pose.md#vitpose) | 170 | 153 | – | 988 |
 | [`vitpose-plus-huge`](../models/pose.md#vitpose) | 1011 | 890 | unsupported | 3236 |
 | [`vitpose-plus-large`](../models/pose.md#vitpose) | 503 | 452 | unsupported | 1897 |
-| [`vitpose-plus-small`](../models/pose.md#vitpose) | 76.9 | 65.8 | – | 587 |
+| [`vitpose-plus-small`](../models/pose.md#vitpose) | 76.9 | 65.8 | unsupported | 587 |
 | [`yunet-n`](../models/pose.md#yunet) | 16.9 | 13.2 | unsupported | 577 |
 | [`yunet-s`](../models/pose.md#yunet) | 16.6 | 11.8 | – | 544 |
 
