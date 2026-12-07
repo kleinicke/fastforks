@@ -20,7 +20,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from fastforks._core.patch import is_base, on_load, override
+from fastforks._core.patch import base_type, is_base, on_load, override
 
 from . import ops
 from .conv_ops import lin  # re-exported: `transformer.lin`
@@ -177,8 +177,13 @@ def _cnx_portable(self: _Blk, x: torch.Tensor) -> torch.Tensor:
 def _cnx_kernels(self: _Blk, x: torch.Tensor) -> torch.Tensor:
     c = self.conv_dw
     shortcut = x.contiguous(memory_format=torch.channels_last)
-    h = ops.dwconv(shortcut, self._w_rsc, c.bias, list(c.stride), list(c.padding), 0).permute(0, 2, 3, 1)
-    h = self.norm(h)
+    dw_ln = self.__dict__.get("_dw_ln")  # `dw_conv.dw7_layer_norm` (`convnext_dw_ln`)
+    if dw_ln is not None:
+        nm = self.norm
+        h = dw_ln(shortcut, self._w_rsc, c.bias, nm.weight, nm.bias, nm.eps)
+    else:
+        h = ops.dwconv(shortcut, self._w_rsc, c.bias, list(c.stride), list(c.padding), 0).permute(0, 2, 3, 1)
+        h = self.norm(h)
     h = lin(h, self._w1, self.mlp.fc1.bias, act=self._act)
     if hasattr(self, "_grn_eps"):
         h = _grn(self, h)
@@ -206,6 +211,39 @@ def patch_convnext(model: nn.Module, mode: str) -> int:
             override(blk, _cnx_portable)
         on_load(blk, _cnx_reload)
         n += 1
+    return n
+
+
+def convnext_dw_ln(model: nn.Module) -> int:
+    """Kernels ConvNeXt blocks (`patch_convnext`): the 7 x 7 depthwise conv and the LayerNorm in one `dw_conv` launch.
+
+    For runners whose card lists the `dw_conv` library (results/kgap_trt/cnx_dwln); returns the count.
+    """
+    from fastforks.kernels import dw_conv  # noqa: PLC0415 - optional kernel library
+
+    lns = (nn.LayerNorm, *(_timm("layers", "LayerNorm") or ()))  # timm's: F.layer_norm unless `_fast_norm`
+    n = 0
+    for blk in _modules(model):
+        if "_w_rsc" not in blk._buffers:
+            continue
+        c, nm = blk.conv_dw, blk.norm
+        if (
+            base_type(nm) in lns
+            and not getattr(nm, "_fast_norm", False)
+            and _own_forwards(nm)
+            and c.kernel_size == (7, 7)
+            and c.stride == (1, 1)
+            and c.padding == (3, 3)
+            and c.bias is not None
+            and c.in_channels in dw_conv.LN_CHANNELS
+            and nm.normalized_shape == (c.in_channels,)
+            and nm.weight is not None
+            and nm.bias is not None
+            and nm.weight.dtype == torch.float16
+        ):
+            dw_conv.load(c.weight.device)
+            blk._dw_ln = dw_conv.dw7_layer_norm
+            n += 1
     return n
 
 

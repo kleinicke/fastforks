@@ -1,0 +1,107 @@
+## [convnext and not convnextv2 and not dinov3 and not features] SEGON= 8bdbbfcaf + uncommitted 2026-12-07 02:12:34
+PARITY convnext_base.fb_in1k@1 kernels seg= mean 0.00081487 p99 0.0026693 (bound 0.0033 0.012)
+PASSED
+PARITY convnext_base.fb_in22k@1 kernels seg= mean 0.0097709 p99 0.058813 (bound 0.016 0.094)
+PASSED
+PARITY convnext_base.fb_in22k_ft_in1k@1 kernels seg= mean 0.00081496 p99 0.0030684 (bound 0.0033 0.012)
+PASSED
+PARITY convnext_base.fb_in22k_ft_in1k_384@1 kernels seg= mean 0.0010242 p99 0.0044383 (bound 0.0033 0.012)
+PASSED
+PARITY convnext_large.fb_in1k@1 kernels seg= mean 0.00068135 p99 0.002748 (bound 0.0033 0.012)
+PASSED
+PARITY convnext_large.fb_in22k@1 kernels seg= mean 0.0077644 p99 0.043122 (bound 0.016 0.094)
+PASSED
+PARITY convnext_large.fb_in22k_ft_in1k@1 kernels seg= mean 0.0011145 p99 0.0037651 (bound 0.0033 0.012)
+PASSED
+PARITY convnext_large.fb_in22k_ft_in1k_384@1 kernels seg= mean 0.0010362 p99 0.0040269 (bound 0.0033 0.012)
+PASSED
+PARITY convnext_small.fb_in1k@1 kernels seg= mean 0.00059559 p99 0.0025024 (bound 0.0033 0.012)
+PASSED
+PARITY convnext_small.fb_in22k@1 kernels seg= mean 0.0074347 p99 0.041893 (bound 0.016 0.094)
+PASSED
+PARITY convnext_small.fb_in22k_ft_in1k@1 kernels seg= mean 0.00086764 p99 0.0031324 (bound 0.0033 0.012)
+PASSED
+PARITY convnext_small.fb_in22k_ft_in1k_384@1 kernels seg= mean 0.0013596 p99 0.0050696 (bound 0.0033 0.012)
+PASSED
+PARITY convnext_tiny.fb_in1k@1 kernels seg= mean 0.00075595 p99 0.0028179 (bound 0.0033 0.012)
+PASSED
+PARITY convnext_tiny.fb_in22k@1 kernels seg= mean 0.0069378 p99 0.037903 (bound 0.016 0.094)
+PASSED
+PARITY convnext_tiny.fb_in22k_ft_in1k@1 kernels seg= mean 0.0021971 p99 0.0069238 (bound 0.0033 0.012)
+PASSED
+PARITY convnext_tiny.fb_in22k_ft_in1k_384@1 kernels seg= mean 0.0021616 p99 0.0078958 (bound 0.0033 0.012)
+PASSED
+PARITY wd-convnext-tagger-v3@1 kernels seg= mean 0.010149 p99 0.034398 (bound 0.015 0.052)
+PASSED
+===================== 17 passed, 3444 deselected in 20.86s =====================
+## [convnext and not convnextv2 and not dinov3 and not features] SEGON=dw_conv 8bdbbfcaf + uncommitted 2026-12-07 02:12:57
+PARITY convnext_base.fb_in1k@1 kernels seg=dw_conv mean 0.00080091 p99 0.0031562 (bound 0.0033 0.012)
+PASSED
+PARITY convnext_base.fb_in22k@1 kernels seg=dw_conv mean 0.0092587 p99 0.05488 (bound 0.016 0.094)
+PASSED
+PARITY convnext_base.fb_in22k_ft_in1k@1 kernels seg=dw_conv mean 0.00082614 p99 0.0032288 (bound 0.0033 0.012)
+PASSED
+PARITY convnext_base.fb_in22k_ft_in1k_384@1 kernels seg=dw_conv mean 0.001061 p99 0.0043315 (bound 0.0033 0.012)
+PASSED
+PARITY convnext_large.fb_in1k@1 kernels seg=dw_conv mean 0.00065344 p99 0.0023958 (bound 0.0033 0.012)
+PASSED
+PARITY convnext_large.fb_in22k@1 kernels seg=dw_conv mean 0.0088098 p99 0.047745 (bound 0.016 0.094)
+PASSED
+PARITY convnext_large.fb_in22k_ft_in1k@1 kernels seg=dw_conv mean 0.0010228 p99 0.0040498 (bound 0.0033 0.012)
+PASSED
+PARITY convnext_large.fb_in22k_ft_in1k_384@1 kernels seg=dw_conv mean 0.0010367 p99 0.0040408 (bound 0.0033 0.012)
+PASSED
+PARITY convnext_small.fb_in1k@1 kernels seg=dw_conv mean 0.00070854 p99 0.0027253 (bound 0.0033 0.012)
+PASSED
+PARITY convnext_small.fb_in22k@1 kernels seg=dw_conv mean 0.0074632 p99 0.043584 (bound 0.016 0.094)
+PASSED
+PARITY convnext_small.fb_in22k_ft_in1k@1 kernels seg=dw_conv mean 0.00090261 p99 0.0031044 (bound 0.0033 0.012)
+PASSED
+PARITY convnext_small.fb_in22k_ft_in1k_384@1 kernels seg=dw_conv mean 0.0013221 p99 0.0047796 (bound 0.0033 0.012)
+PASSED
+PARITY convnext_tiny.fb_in1k@1 kernels seg=dw_conv mean 0.00083449 p99 0.0030199 (bound 0.0033 0.012)
+PASSED
+PARITY convnext_tiny.fb_in22k@1 kernels seg=dw_conv mean 0.0071654 p99 0.037171 (bound 0.016 0.094)
+PASSED
+PARITY convnext_tiny.fb_in22k_ft_in1k@1 kernels seg=dw_conv mean 0.0025103 p99 0.0080026 (bound 0.0033 0.012)
+PASSED
+PARITY convnext_tiny.fb_in22k_ft_in1k_384@1 kernels seg=dw_conv mean 0.0023422 p99 0.0081723 (bound 0.0033 0.012)
+PASSED
+PARITY wd-convnext-tagger-v3@1 kernels seg=dw_conv mean 0.0099649 p99 0.034329 (bound 0.015 0.052)
+PASSED
+===================== 17 passed, 3444 deselected in 11.87s =====================
+## [convnextv2] SEGON= 8bdbbfcaf + uncommitted 2026-12-07 02:13:11
+PARITY convnextv2_base.fcmae_ft_in22k_in1k@1 kernels seg= mean 0.0011343 p99 0.0046338 (bound 0.02 0.08)
+PASSED
+====================== 1 passed, 3460 deselected in 2.97s ======================
+## [convnextv2] SEGON=dw_conv 8bdbbfcaf + uncommitted 2026-12-07 02:13:17
+PARITY convnextv2_base.fcmae_ft_in22k_in1k@1 kernels seg=dw_conv mean 0.00095252 p99 0.0045252 (bound 0.02 0.08)
+PASSED
+====================== 1 passed, 3460 deselected in 2.91s ======================
+## [wd-convnext] SEGON= 8bdbbfcaf + uncommitted 2026-12-07 02:13:22
+PARITY wd-convnext-tagger-v3@1 kernels seg= mean 0.010149 p99 0.034398 (bound 0.015 0.052)
+PASSED
+====================== 1 passed, 3460 deselected in 3.08s ======================
+## [wd-convnext] SEGON=dw_conv 8bdbbfcaf + uncommitted 2026-12-07 02:13:27
+PARITY wd-convnext-tagger-v3@1 kernels seg=dw_conv mean 0.0099649 p99 0.034329 (bound 0.015 0.052)
+PASSED
+====================== 1 passed, 3460 deselected in 2.93s ======================
+## [features and convnext_base] SEGON= 8bdbbfcaf + uncommitted 2026-12-07 02:13:32
+## [features and convnext_base] SEGON=dw_conv 8bdbbfcaf + uncommitted 2026-12-07 02:13:35
+## [flowseek] SEGON= 8bdbbfcaf + uncommitted 2026-12-07 02:13:37
+PARITY flowseek-t-things-notartan@1 kernels seg= mean 0.0029931 p99 0.013324 (bound 0.0077 0.041)
+PASSED
+PARITY flowseek-t-things@1 kernels seg= mean 0.0044701 p99 0.020845 (bound 0.0077 0.041)
+PASSED
+PARITY flowseek-t@1 kernels seg= mean 0.0071346 p99 0.040329 (bound 0.0077 0.041)
+PASSED
+====================== 3 passed, 3458 deselected in 3.48s ======================
+## [flowseek] SEGON=dw_conv 8bdbbfcaf + uncommitted 2026-12-07 02:13:43
+PARITY flowseek-t-things-notartan@1 kernels seg=dw_conv mean 0.0029806 p99 0.013283 (bound 0.0077 0.041)
+PASSED
+PARITY flowseek-t-things@1 kernels seg=dw_conv mean 0.0044688 p99 0.020599 (bound 0.0077 0.041)
+PASSED
+PARITY flowseek-t@1 kernels seg=dw_conv mean 0.0071238 p99 0.040835 (bound 0.0077 0.041)
+PASSED
+====================== 3 passed, 3458 deselected in 2.40s ======================
+done

@@ -250,10 +250,10 @@ def test_dw_conv(dev, seed):
 
 @pytest.mark.parametrize("seed", SEEDS)
 def test_dw7_layer_norm(dev, seed):
-    """dw_conv's 7 x 7 depthwise conv + LayerNorm (768 channels) equals `dwconv` then an fp32 LayerNorm within fp16
-    rounding: batch 1 / 2, odd sizes down to 1 x 1, channel-slice input; NCHW input is refused."""
+    """dw_conv's 7 x 7 depthwise conv + LayerNorm (every ConvNeXt width) equals `dwconv` then an fp32 LayerNorm within
+    fp16 rounding: batch 1 / 2, odd sizes down to 1 x 1, channel-slice input; NCHW input is refused."""
     r, g, mag = _rng(seed, "dw7_ln"), _gen(seed), MAGS[seed % 3]
-    c, n, hgt, wid = 768, r.choice((1, 2)), r.randint(1, 30), r.randint(1, 41)
+    c, n, hgt, wid = r.choice(dw_conv.LN_CHANNELS), r.choice((1, 2)), r.randint(1, 30), r.randint(1, 41)
     wide = _randn(g, n, c + 8, hgt, wid, mag=mag).to(dev).half().contiguous(memory_format=CL)
     w = (_randn(g, 7, 7, c) / 7).to(dev).half()
     b, lw, lb = (_randn(g, c, mag=m).to(dev).half() for m in (mag, 1.0, 1.0))

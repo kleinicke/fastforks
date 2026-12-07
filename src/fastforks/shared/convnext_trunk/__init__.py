@@ -4,7 +4,9 @@
 channels-last activations: stem and downsampling convolutions and the MLP GEMMs as fused CUTLASS convolutions (bias +
 GELU, and LayerScale (folded) + residual in the epilogue), LayerNorms as fvm_seg `ln_gather_h` (fp32 statistics),
 depthwise 7x7 in fp32 accumulation. Per-shape dispatch: GEMMs of at most 600 rows run cuBLAS under `graph_sized` (in
-a replayed graph the extra launches are free), depthwise 7x7 of one image runs the tiled `fs` kernel.
+a replayed graph the extra launches are free), depthwise 7x7 of one image runs the tiled `fs` kernel. With `dw_ln`
+(a card listing the `dw_conv` library) each block's depthwise 7x7 and LayerNorm run as one `dw_conv.dw7_layer_norm`
+launch instead (results/kgap_trt/cnx_dwln).
 The caller adds its head and the CUDA graphs.
 """
 
@@ -57,7 +59,7 @@ def _block(blk: Any, dev: torch.device) -> tuple[torch.Tensor, ...]:  # noqa: AN
 class Trunk:
     """The stages of a timm ConvNeXt: normalised `[B, 3, H, W]` float32 -> stage-4 map `[B, C, H/32, W/32]` fp16."""
 
-    def __init__(self, net: Any, dev: torch.device) -> None:  # noqa: ANN401 - a timm ConvNeXt
+    def __init__(self, net: Any, dev: torch.device, *, dw_ln: bool = False) -> None:  # noqa: ANN401 - a timm ConvNeXt
         """Keep the weights of `net` as fp16 channels-last kernel operands on `dev`."""
         from fastforks._optimize import conv_ops  # noqa: PLC0415 - fvm_conv only (not `ops`: all fvm_* libraries)
         from fastforks.kernels import fs, fvm_seg  # noqa: PLC0415
@@ -68,6 +70,12 @@ class Trunk:
         self._idx = torch.arange(0, dtype=torch.int32, device=dev)  # identity row index of `ln_gather_h`
         self._old: list[torch.Tensor] = []  # outgrown index buffers a captured graph may still read
         self.eps = float(net.stem[1].eps)
+        self.dw_ln, self.dw_ln_channels = None, ()
+        if dw_ln:
+            from fastforks.kernels import dw_conv  # noqa: PLC0415 - optional kernel library
+
+            dw_conv.load(dev)
+            self.dw_ln, self.dw_ln_channels = dw_conv.dw7_layer_norm, dw_conv.LN_CHANNELS
         self.stages = []
         with torch.no_grad():
             for i, st in enumerate(net.stages):
@@ -114,8 +122,11 @@ class Trunk:
                 x = self._ln(x.permute(0, 2, 3, 1), norm).permute(0, 3, 1, 2)
                 x = ops.conv_fused(x, wd, bd, None, [0, 0], sd, 0)
             for dw, dwb, nw, nb, w1, b1, w2, b2, dwf, dbf in blocks:
-                h = self._dw(x, dw, dwb, dwf, dbf)
-                h = ops.lin(self._ln(h.permute(0, 2, 3, 1), (nw, nb)), w1, b1, act=_GELU)
+                if self.dw_ln is not None and x.shape[1] in self.dw_ln_channels:
+                    h = self.dw_ln(x, dw, dwb, nw, nb, self.eps)
+                else:
+                    h = self._ln(self._dw(x, dw, dwb, dwf, dbf).permute(0, 2, 3, 1), (nw, nb))
+                h = ops.lin(h, w1, b1, act=_GELU)
                 x = ops.lin(h, w2, b2, res=x.permute(0, 2, 3, 1)).permute(0, 3, 1, 2)
         return x
 

@@ -90,7 +90,7 @@ class Kernels(Runner):
         super().__init__(ctx)
         net = _network(ctx)
         self.hidden_size, self.num_layers = net.num_features, len(net.stages)
-        self.trunk = Trunk(net, ctx.device)
+        self.trunk = Trunk(net, ctx.device, dw_ln="dw_conv" in ctx.card.kernel_libs_on(ctx.device))
         self.norm = tuple(t.detach().float().to(ctx.device) for t in (net.head.norm.weight, net.head.norm.bias))
         self._graphs = SmallShapeGraphs(self._forward, pixels=_GRAPH_PIXELS, graphs=_GRAPHS)
 

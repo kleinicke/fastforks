@@ -305,6 +305,10 @@ class Kernels(_LibRunner):
     def __init__(self, ctx: Context) -> None:
         """Build and optimise the network; set up the graph cache."""
         super().__init__(ctx)
+        if "dw_conv" in ctx.card.kernel_libs_on(ctx.device):  # ConvNeXt dwconv + LayerNorm in one launch
+            from fastforks._optimize.transformer import convnext_dw_ln  # noqa: PLC0415
+
+            self.net.report["convnext_dw_ln"] = convnext_dw_ln(self.net)
         self._graphs = SmallShapeGraphs(
             self.net, pixels=_GRAPH_PIXELS, graphs=_GRAPHS, capture_warmup=self._graph_capture_warmup
         )

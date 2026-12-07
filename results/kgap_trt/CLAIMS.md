@@ -186,3 +186,5 @@ CLAIM opus-kgap2 vitpose kernels: attention on flash_hacc, head deconvs on cudnn
 DONE opus-kgap2 vitpose kernels: patch conv on 4 channels-last channels (live, -0.1 to -1.3 %); flash_hacc attention + cudnn_hacc deconvs gated (vitpose-base -10.2 %, 10.148 ms, TRT 8.88), goldens in bound (LOG 207) 2026-12-07
 CLAIM opus-kgap2 patch-embedding convs (C = 3, kernel = stride) on 4 channels-last channels: shared PatchConv4 for FastViT (DINOv2 families) + vitpose, then the timm ViT path (LOG 208) 2026-12-07
 DONE opus-kgap2 patch-embedding convs on 4 channels-last channels for every ViT family: rejected (noise only: foundationstereo -0.13 %, vggt +0.09 %; main DINOv2 paths already use a patch GEMM), sources reverted (LOG 208) 2026-12-07
+CLAIM opus-kgap2 ConvNeXt 7x7 dwconv + LayerNorm in one dw_conv launch for all widths (timm ConvNeXt kernels blocks, gated on dw_conv) (LOG 209) 2026-12-07
+DONE opus-kgap2 ConvNeXt 7x7 dwconv + LayerNorm in one dw_conv launch for all widths: wd-tagger -17.0 %, convnextv2 -16.5 %, convnext V1 -4.6..-8.4 %, memory unchanged, gated on dw_conv (LOG 209) 2026-12-07

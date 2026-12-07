@@ -4,11 +4,12 @@ fvm_conv's `dwconv_tw` loops the taps at run time and is latency bound on small 
 and 20 x 20: ~9.5 us each). Here every R x S tap is unrolled (R = S in 3, 5, 7; stride 1 or 2), so the loads of all
 taps are in flight together, and a thread covers 2, 4 or 8 channels (more threads on small maps). `out` writes into a
 channel slice of a wider channels-last tensor; `shift` adds a scalar after the activation as a separate fp16 add would.
-`dw7_layer_norm`: ConvNeXt's 7 x 7 depthwise conv + LayerNorm in one launch (768 channels).
+`dw7_layer_norm`: ConvNeXt's 7 x 7 depthwise conv + LayerNorm in one launch (the ConvNeXt widths, `LN_CHANNELS`).
 """
 
 from __future__ import annotations
 
+import functools
 from pathlib import Path
 
 import torch
@@ -16,11 +17,17 @@ import torch
 from fastforks._core.kernels import cubin_library
 
 _KS, _STRIDES, _VECS, _TWS = (3, 5, 7), (1, 2), (2, 4, 8), (1, 2)
-_LN_TX, _LN_ROWS = 4, 4  # fixed: LN_TX / LN_ROWS in dw_conv.cu
+_LN_TX = 4  # fixed: LN_TX in dw_conv.cu; at most 1536 // C rows (192 threads) per block
+LN_CHANNELS = (96, 128, 192, 256, 384, 512, 768, 1024, 1536)  # the widths with a `dw7_layer_norm` kernel
 SIGNATURES = {
     f"dw_k{k}_s{s}_v{v}_t{t}": "ppppiiiiiiiiiiifi" for k in _KS for s in _STRIDES for v in _VECS for t in _TWS
-} | {"dw7_ln_c768": "pippppfpii"}
+} | {f"dw7_ln_c{c}": "pippppfpii" for c in LN_CHANNELS}
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
+
+
+@functools.cache
+def _sms(device: torch.device) -> int:
+    return torch.cuda.get_device_properties(device).multi_processor_count
 
 
 def _pixel_ld(t: torch.Tensor) -> int:
@@ -127,17 +134,17 @@ def dw7_layer_norm(  # noqa: PLR0913, PLR0917 - the conv's and the norm's parame
     ln_bias: torch.Tensor,
     eps: float,
 ) -> torch.Tensor:
-    """`layer_norm(conv(x))` over channels for a 7 x 7 depthwise conv (stride 1, padding 3) of 768 channels.
+    """`layer_norm(conv(x))` over channels for a 7 x 7 depthwise conv (stride 1, padding 3), C in `LN_CHANNELS`.
 
     One launch: the conv (the bits of `dwconv`), rounded to fp16, then the LayerNorm in fp32. `x`: channels-last fp16
-    `[N, 768, H, W]` (a channel slice of a wider tensor is fine); `weight` `[7, 7, 768]`, the rest `[768]`, fp16.
-    Returns packed fp16 `[N, H, W, 768]`.
+    `[N, C, H, W]` (a channel slice of a wider tensor is fine); `weight` `[7, 7, C]`, the rest `[C]`, fp16.
+    Returns packed fp16 `[N, H, W, C]`.
     """
     n, c, h, w = x.shape
     ld = _pixel_ld(x)
     params = (bias, ln_weight, ln_bias)
     if not (
-        c == 768  # noqa: PLR2004 - the one instance
+        c in LN_CHANNELS
         and x.is_cuda
         and x.dtype == torch.float16
         and ld > 0
@@ -148,13 +155,16 @@ def dw7_layer_norm(  # noqa: PLR0913, PLR0917 - the conv's and the norm's parame
         and all(t.shape == (c,) for t in params)
         and n <= 65535  # noqa: PLR2004 - grid y
     ):
-        msg = "dw7_layer_norm: channels-last fp16 x [N, 768, H, W] (16-byte pixels), fp16 weight [7, 7, 768]"
+        msg = f"dw7_layer_norm: channels-last fp16 x [N, C in {LN_CHANNELS}, H, W] (16-byte pixels), weight [7, 7, C]"
         raise ValueError(msg)
     y = torch.empty((n, h, w, c), dtype=x.dtype, device=x.device)
-    segs = h * -(-w // _LN_TX)
+    # the most rows per block that still give every SM a block (results/kgap_trt/cnx_dwln/sweep3.log)
+    segs, rows, sms = h * -(-w // _LN_TX), 1536 // c, _sms(x.device)
+    while rows > 1 and -(-segs // rows) * n < sms:
+        rows //= 2
     if n and segs:
         load(x.device).launch(
-            "dw7_ln_c768", (-(-segs // _LN_ROWS), n, 1), (c // 8, _LN_ROWS, 1), x, ld, weight, bias, ln_weight, ln_bias,
+            f"dw7_ln_c{c}", (-(-segs // rows), n, 1), (c // 8, rows, 1), x, ld, weight, bias, ln_weight, ln_bias,
             float(eps), y, h, w,
         )  # fmt: skip
     return y
