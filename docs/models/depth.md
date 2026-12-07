@@ -41,12 +41,12 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`marigold-depth-v1-1`](#marigold) | yes | 0.0561 | 188 | 2566 |
 | [`marigold-normals-lcm-v0-1`](#marigold_normals) | yes | – | 119, 2.4x | 2446, 0.67x |
 | [`marigold-v2-depth`](#marigold_v2) | yes | 0.0386 | 3805 | 1838 |
-| [`metric3d-vit-large`](#metric3d) | no | 0.0546 | 113 | 1344 |
+| [`metric3d-vit-large`](#metric3d) | no | 0.0546 | 90.8 | 1406 |
 | [`midas-dpt-beit-large-512`](#midas) | yes | 0.0487 | 50.2, 6.6x | 1100, 0.38x |
-| [`moge-2-vitb-normal`](#moge) | yes | 0.0404 | 40.7 | 1208 |
-| [`moge-2-vitl-normal`](#moge) | yes | 0.0357 | 73.4, 2.3x | 1610, 0.66x |
-| [`moge-2-vits-normal`](#moge) | yes | 0.0484 | 33.3 | 1048 |
-| [`moge-3-vitl`](#moge) | yes | 0.0356 | 142 | 1502 |
+| [`moge-2-vitb-normal`](#moge) | yes | 0.0404 | 37.3 | 988 |
+| [`moge-2-vitl-normal`](#moge) | yes | 0.0357 | 72.4, 2.4x | 1452, 0.6x |
+| [`moge-2-vits-normal`](#moge) | yes | 0.0484 | 28.5 | 856 |
+| [`moge-3-vitl`](#moge) | yes | 0.0356 | 141 | 1542 |
 | [`omni-dc`](#omni_dc) | no | – | 512, 1.7x | 4566, 0.68x |
 | [`pointdit-b-512`](#pointdit) | yes | 0.0453 | 20.5 | 630 |
 | [`pointdit-l-512`](#pointdit) | yes | 0.0410 | 56.4 | 1608 |
@@ -864,7 +864,7 @@ Commercial use: **no** (weights: LicenseRef-none).
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `metric3d-vit-large` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 629<br>438<br>181<br>113<br>149<br>91.4 | 3077 / 3122<br>3275 / 3350<br>1188 / 1256<br>1164 / 1344<br>1126 / 1148<br>1867 / 1952 |
+| `metric3d-vit-large` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 629<br>438<br>181<br>90.8<br>149<br>91.4 | 3077 / 3122<br>3275 / 3350<br>1188 / 1256<br>1260 / 1406<br>1126 / 1148<br>1867 / 1952 |
 
 <details><summary>Details</summary>
 
@@ -977,10 +977,10 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `moge-2-vits-normal` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 162<br>82.6<br>58.1<br>33.3<br>43.9<br>24.5 | 1491 / 1628<br>1193 / 1268<br>530 / 612<br>932 / 1048<br>836 / 992<br>768 / 852 |
-| `moge-2-vitb-normal` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 237<br>102<br>79.1<br>40.7<br>60.9<br>35.5 | 1773 / 1876<br>1469 / 1596<br>681 / 772<br>1093 / 1208<br>972 / 1172<br>1044 / 1092 |
-| `moge-2-vitl-normal` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 501<br>171<br>140<br>73.4<br>124<br>75.6 | 2646 / 2818<br>2339 / 2438<br>1130 / 1272<br>1498 / 1610<br>1411 / 1634<br>1882 / 1936 |
-| `moge-3-vitl` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 843<br>486<br>328<br>142<br>311<br>public API unavailable | 2812 / 2990<br>2505 / 2630<br>1493 / 1684<br>1416 / 1502<br>1500 / 1724<br>– |
+| `moge-2-vits-normal` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 162<br>82.6<br>58.1<br>28.5<br>43.9<br>24.5 | 1491 / 1628<br>1193 / 1268<br>530 / 612<br>710 / 856<br>836 / 992<br>768 / 852 |
+| `moge-2-vitb-normal` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 237<br>102<br>79.1<br>37.3<br>60.9<br>35.5 | 1773 / 1876<br>1469 / 1596<br>681 / 772<br>864 / 988<br>972 / 1172<br>1044 / 1092 |
+| `moge-2-vitl-normal` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 501<br>171<br>140<br>72.4<br>124<br>75.6 | 2646 / 2818<br>2339 / 2438<br>1130 / 1272<br>1308 / 1452<br>1411 / 1634<br>1882 / 1936 |
+| `moge-3-vitl` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 843<br>486<br>328<br>141<br>311<br>public API unavailable | 2812 / 2990<br>2505 / 2630<br>1493 / 1684<br>1425 / 1542<br>1500 / 1724<br>– |
 
 <details><summary>Details</summary>
 
@@ -1004,9 +1004,8 @@ Commercial use: yes.
 - `moge-3-vitl` 994x1482, first call: portable + torch.compile 136 s (cold Inductor cache).
 - `moge-2-vits-normal` load / first call: original 0.88 s / 1.501 s, portable 1.18 s / 0.298 s (518x770), kernels 0.21 s / 0.438 s (518x770)
 - `moge-2-vitb-normal` load / first call: original 1.26 s / 0.239 s, portable 0.49 s / 0.397 s (518x770), kernels 1.24 s / 0.285 s (518x770)
-- `moge-2-vitl-normal` load / first call: original 7.24 s / 0.171 s, portable 0.9 s / 0.329 s, kernels 0.63† s / 0.131 s
+- `moge-2-vitl-normal` load / first call: original 7.24 s / 0.171 s, portable 0.9 s / 0.329 s, kernels 5.62 s / 0.497 s (518x770)
 - `moge-3-vitl` load / first call: original 10.6 s / 2.918 s, portable 2.31 s / 0.69 s (518x770), kernels 1.16 s / 0.742 s (518x770)
-- † measured after the portable load or an earlier input in the same process.
 - Protocol, `moge-2-vits-normal`, `moge-2-vitb-normal`, `moge-3-vitl`: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
 - Protocol, `moge-2-vitl-normal`: median of 5 after 3 warm-up, uint8 CUDA input (synthetic for bench_inputs sizes), card defaults; gc before each load; peak = max over the first call and the timed calls
 

@@ -60,15 +60,15 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`las2-s`](#las2) | yes | 4.10 ? | 14.3 | 320 |
 | [`mocha-v1-sceneflow`](#mocha_stereo) | yes | 4.35 | 454, 3.2x | 1588, 0.4x |
 | [`mocha-v2-sceneflow`](#mocha_stereo) | yes | 3.82 | 448, 2.9x | 1790, 0.45x |
-| [`monster-mix-all`](#monster) | no | 1.25 † | 656 | 1954 |
-| [`monster-plusplus-mix-all`](#monster_plusplus) | no | 1.08 ? | 658, 6.6x | 2054, 0.32x |
-| [`monster-sceneflow`](#monster) | no | 1.34 | 655 | 2514 |
+| [`monster-mix-all`](#monster) | no | 1.25 † | 623 | 2200 |
+| [`monster-plusplus-mix-all`](#monster_plusplus) | no | 1.08 ? | 639, 6.8x | 2198, 0.34x |
+| [`monster-sceneflow`](#monster) | no | 1.34 | 624 | 2200 |
 | [`nmrf-sceneflow`](#nmrf) | yes | 3.81 | 196, 1.6x | 970, 0.47x |
 | [`psmnet-sceneflow`](#psmnet) | yes | 15.13 | 231 | 1782 |
 | [`raft-stereo-eth3d`](#raft_stereo) | yes | 2.61 † | 275 | 738 |
 | [`raft-stereo-middlebury`](#raft_stereo) | yes | 2.79 | 274 | 758 |
 | [`raft-stereo-sceneflow`](#raft_stereo) | yes | 2.60 | 274 | 758 |
-| [`rt-monster-plusplus-mix-all`](#rt_monster_plusplus) | no | 2.05 ? | 93.8 | 1420 |
+| [`rt-monster-plusplus-mix-all`](#rt_monster_plusplus) | no | 2.05 ? | 48.2 | 954 |
 | [`s2m2-l`](#s2m2) | no | 0.82 ? | 376, 2.7x | 1568, 0.38x |
 | [`s2m2-m`](#s2m2) | no | 0.95 ? | 248, 2.7x | 1162, 0.4x |
 | [`s2m2-s`](#s2m2) | no | 1.10 ? | 113, 3.1x | 820, 0.41x |
@@ -1325,8 +1325,8 @@ Commercial use: **no** (code: LicenseRef-noncommercial (noncommercial); weights:
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `monster-sceneflow` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 4275<br>4277<br>1585<br>655<br>1096<br>671 | 6382 / 6430<br>6382 / 6430<br>2325 / 2574<br>2216 / 2514<br>2081 / 2272<br>2865 / 2928 |
-| `monster-mix-all` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 4275<br>4277<br>1585<br>656<br>1098<br>674 | 6382 / 6430<br>6382 / 6430<br>1926 / 2092<br>1829 / 1954<br>2081 / 2272<br>2898 / 2960 |
+| `monster-sceneflow` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 4275<br>4277<br>1585<br>624<br>1096<br>671 | 6382 / 6430<br>6382 / 6430<br>2325 / 2574<br>1844 / 2200<br>2081 / 2272<br>2865 / 2928 |
+| `monster-mix-all` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 4275<br>4277<br>1585<br>623<br>1098<br>674 | 6382 / 6430<br>6382 / 6430<br>1926 / 2092<br>1844 / 2200<br>2081 / 2272<br>2898 / 2960 |
 
 <details><summary>Details</summary>
 
@@ -1345,7 +1345,7 @@ Commercial use: **no** (code: LicenseRef-noncommercial (noncommercial); weights:
 - `monster-sceneflow` 994x1482, first call: portable + torch.compile 103 s (cold Inductor cache), TensorRT fp16 384 s (ONNX + engine).
 - `monster-mix-all` 994x1482, first call: portable + torch.compile 105 s (cold Inductor cache), TensorRT fp16 391 s (ONNX + engine).
 - `monster-mix-all` original (fp32) 994x1482, original 994x1482: timed with monster-sceneflow (same network, other weights)
-- `monster-mix-all` portable 994x1482, kernels 994x1482: Releases geometry and recurrent state before full-resolution refinement. Paired synthetic and three labeled Middlebury disparities match bit for bit.
+- `monster-mix-all` portable 994x1482: Releases geometry and recurrent state before full-resolution refinement. Paired synthetic and three labeled Middlebury disparities match bit for bit.
 - `monster-sceneflow` load / first call: original 5.85 s / 1.256 s (375x1242), portable 2.61 s / 0.742 s (375x1242), kernels 2.31 s / 0.465 s (375x1242)
 - `monster-mix-all` load / first call: original 5.85 s / 1.256 s (375x1242), portable 2.02 s / 0.705 s (375x1242), kernels 2.69 s / 0.547 s (375x1242)
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
@@ -1388,7 +1388,7 @@ Commercial use: **no** (code: LicenseRef-noncommercial (noncommercial); weights:
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `monster-plusplus-mix-all` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 4339<br>4334<br>1633<br>658<br>1126<br>697 | 6382 / 6430<br>6382 / 6430<br>2181 / 2394<br>1919 / 2054<br>2328 / 2532<br>3489 / 3552 |
+| `monster-plusplus-mix-all` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 4339<br>4334<br>1633<br>639<br>1126<br>697 | 6382 / 6430<br>6382 / 6430<br>2181 / 2394<br>1842 / 2198<br>2328 / 2532<br>3489 / 3552 |
 
 <details><summary>Details</summary>
 
@@ -1404,7 +1404,7 @@ Commercial use: **no** (code: LicenseRef-noncommercial (noncommercial); weights:
 - Input size: any H x W >= 32, padded to a multiple of 32
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `monster-plusplus-mix-all` 1988x2880 (7.7 GiB peak allocated, 9.6 reserved)
 - `monster-plusplus-mix-all` 994x1482, first call: portable + torch.compile 109 s (cold Inductor cache), TensorRT fp16 416 s (ONNX + engine).
-- `monster-plusplus-mix-all` portable 994x1482, kernels 994x1482: Middlebury 2014 trainingH Motorcycle stereo pair through the full public API.
+- `monster-plusplus-mix-all` portable 994x1482: Middlebury 2014 trainingH Motorcycle stereo pair through the full public API.
 - `monster-plusplus-mix-all` load / first call: original 8.37 s / 1.233 s (375x1242), portable 1.05 s / 1.847 s, kernels 3.12 s / 0.421 s (375x1242)
 - Protocol, median of 5 after 3 warm-up, uint8 CUDA input (synthetic for bench_inputs sizes), card defaults; gc before each load; peak = max over the first call and the timed calls
 
@@ -1621,7 +1621,7 @@ Commercial use: **no** (code: LicenseRef-noncommercial (noncommercial); weights:
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `rt-monster-plusplus-mix-all` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 252<br>251<br>109<br>93.8<br>77.0<br>44.1 | 2922 / 3024<br>2922 / 3044<br>1291 / 1378<br>1277 / 1420<br>2750 / 2942<br>1139 / 1210 |
+| `rt-monster-plusplus-mix-all` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 252<br>251<br>109<br>48.2<br>77.0<br>44.1 | 2922 / 3024<br>2922 / 3044<br>1291 / 1378<br>836 / 954<br>2750 / 2942<br>1139 / 1210 |
 
 <details><summary>Details</summary>
 
@@ -1637,7 +1637,7 @@ Commercial use: **no** (code: LicenseRef-noncommercial (noncommercial); weights:
 - Input size: any H x W >= 32, padded to a multiple of 32
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `rt-monster-plusplus-mix-all` 1988x2880 (9.3 GiB peak allocated, 11.1 reserved)
 - `rt-monster-plusplus-mix-all` 994x1482, first call: portable + torch.compile 69 s (cold Inductor cache), TensorRT fp16 150 s (ONNX + engine).
-- `rt-monster-plusplus-mix-all` portable 994x1482, kernels 994x1482: Reuses right-image samples during portable correlation and releases working tensors after each level in both CUDA modes. Paired Middlebury disparities are bitwise identical.
+- `rt-monster-plusplus-mix-all` portable 994x1482: Reuses right-image samples during portable correlation and releases working tensors after each level in both CUDA modes. Paired Middlebury disparities are bitwise identical.
 - `rt-monster-plusplus-mix-all` load / first call: original 0.99 s / 0.662 s (375x1242), portable 0.63 s / 0.389 s (375x1242), kernels 0.93 s / 0.352 s (375x1242)
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
 

@@ -34,10 +34,10 @@ Measured on one RTX 5060 Ti 16 GB at the size in each section header (median of 
 | [`fast-acvnet-plus-generalization`](models/stereo.md#fast-acvnet) | yes | 6.20 | 80.9 (994x1482) | 70.5 | 46.5 | 1.5x vs portable | 651 |
 | [`fast-acvnet-plus-kitti15`](models/stereo.md#fast-acvnet) | yes | 21.63 | 80.9 (994x1482) | 70.5 | 46.5 | 1.5x vs portable | 651 |
 | [`fast-acvnet-plus-kitti12`](models/stereo.md#fast-acvnet) | yes | 21.62 | 80.9 (994x1482) | 70.6 | 46.5 | 1.5x vs portable | 651 |
+| [`rt-monster-plusplus-mix-all`](models/stereo.md#rt-monster) | no | 2.05 ? | 251.4 (994x1482) | 108.6 | 48.2 | 2.3x vs portable | 836 |
 | [`hitnet-middlebury-d400`](models/stereo.md#hitnet) | yes | 7.07 | 483.1 (994x1482) | 176.2 | 53.1 | 3.3x vs portable | 1207 |
 | [`las2-h`](models/stereo.md#liteanystereo-v2) | yes | 2.14 ? | 134.9 (994x1482) | 112.7 | 53.6 | 2.1x vs portable | 872 |
 | [`aanet-plus-sceneflow`](models/stereo.md#aanet) | yes | 18.50 | 194.2 (994x1482) | 159.2 | 88.9 | 2.2x vs original (994x1482) | 813 |
-| [`rt-monster-plusplus-mix-all`](models/stereo.md#rt-monster) | no | 2.05 ? | 251.4 (994x1482) | 108.6 | 93.8 | 1.2x vs portable | 1277 |
 | [`aanet-sceneflow`](models/stereo.md#aanet) | yes | 14.64 | 178.0 (994x1482) | 139.8 | 100.8 | 1.8x vs original (994x1482) | 536 |
 | [`s2m2-s`](models/stereo.md#s2m2) | no | 1.10 ? | 350.2 (994x1482) | 348.4 | 113.5 | 3.1x vs original (994x1482) | 686 |
 | [`c-fast-foundationstereo`](models/stereo.md#c-foundationstereo) | yes | 2.20 | 527.1 (994x1482) | 329.8 | 134.8 | – | 1120 |
@@ -84,10 +84,10 @@ Measured on one RTX 5060 Ti 16 GB at the size in each section header (median of 
 | [`mocha-v2-sceneflow`](models/stereo.md#mocha-stereo) | yes | 3.82 | 1295.1 (994x1482) | 1033.5 | 448.1 | 2.9x vs original (994x1482) | 1587 |
 | [`mocha-v1-sceneflow`](models/stereo.md#mocha-stereo) | yes | 4.35 | 1456.2 (994x1482) | 1057.2 | 453.9 | 3.2x vs original (994x1482) | 1456 |
 | [`great-igev-middlebury`](models/stereo.md#great-igev) | yes | 27.53 ? | OOM (994x1482) | 1789.1 | 580.0 | – | 1480 |
+| [`monster-mix-all`](models/stereo.md#monster) | no | 1.25 † | 4275.0 (994x1482) | 1584.9 | 622.6 | 2.5x vs portable | 1844 |
+| [`monster-sceneflow`](models/stereo.md#monster) | no | 1.34 | 4275.0 (994x1482) | 1584.9 | 623.5 | 2.5x vs portable | 1844 |
+| [`monster-plusplus-mix-all`](models/stereo.md#monster) | no | 1.08 ? | 4334.5 (994x1482) | 1633.3 | 638.8 | 6.8x vs original (994x1482) | 1842 |
 | [`defom-stereo-vitl-sceneflow`](models/stereo.md#defom-stereo) | no | 2.44 | 2815.8 (994x1482) | 1436.3 | 645.2 | 2.2x vs portable | 2781 |
-| [`monster-sceneflow`](models/stereo.md#monster) | no | 1.34 | 4275.0 (994x1482) | 1584.9 | 654.5 | 2.4x vs portable | 2216 |
-| [`monster-mix-all`](models/stereo.md#monster) | no | 1.25 † | 4275.0 (994x1482) | 1584.9 | 655.8 | 2.4x vs portable | 1829 |
-| [`monster-plusplus-mix-all`](models/stereo.md#monster) | no | 1.08 ? | 4334.5 (994x1482) | 1633.3 | 657.6 | 6.6x vs original (994x1482) | 1919 |
 | [`s2m2-xl`](models/stereo.md#s2m2) | no | 0.52 ? | 1796.1 (994x1482) | 1824.3 | 681.9 | 2.6x vs original (994x1482) | 2092 |
 | [`foundationstereo-vit-s`](models/stereo.md#foundationstereo) | no | 1.10 ? | 3608.6 (994x1482) | 2513.8 | 1120.2 | 3.2x vs original (994x1482) | 2169 |
 | [`c-foundationstereo-s`](models/stereo.md#c-foundationstereo) | yes | 1.24 | 3873.9 (994x1482) | 3628.0 | 1365.9 | – | 3058 |
@@ -105,7 +105,7 @@ Measured on one RTX 5060 Ti 16 GB at the size in each section header (median of 
 - Most accurate: [`unik3d-vitl`](models/depth.md#unik3d) (62.8 ms, error 0.0346).
 - Best trade-off: [`da3mono-large`](models/depth.md#depth-anything-3) (14.9 ms, error 0.0402).
 - Fastest commercially usable: [`zipdepth-base`](models/depth.md#zipdepth) (2.3 ms).
-- Most accurate commercially usable: [`moge-3-vitl`](models/depth.md#moge) (142.2 ms, error 0.0356).
+- Most accurate commercially usable: [`moge-3-vitl`](models/depth.md#moge) (141.0 ms, error 0.0356).
 
 The error is AbsRel after a per-image scale and shift alignment for every model: it ranks relative depth quality, not metric accuracy (metric error is not measured here). Best relative, commercially usable: the most accurate pick above. Metric (metres), commercially usable: `da3metric-large` (give `intrinsics=`), `moge-2-vitl-normal`, `zoedepth-nk`; non-commercial: `metric3d-vit-large` (no weights licence on record), `unidepth-v2-vitl14`. See the [depth page](models/depth.md) for `kind` and `intrinsics=`.
 
@@ -128,12 +128,12 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | [`any2full-b`](models/depth.md#any2full) | no | – | 108.3 (994x1482) | 26.8 | 17.2 | 6.3x vs original (994x1482) | 481 |
 | [`da3-large-1.1`](models/depth.md#depth-anything-3) | no | 0.0468 | 165.6 (994x1482) | 30.0 | 17.3 | 1.7x vs portable | 891 |
 | [`pointdit-b-512`](models/depth.md#pointdit) | yes | 0.0453 | 48.7 (994x1482) | 31.1 | 20.5 | 1.5x vs portable | 462 |
+| [`moge-2-vits-normal`](models/depth.md#moge) | yes | 0.0484 | 82.6 (994x1482) | 58.1 | 28.5 | 2.0x vs portable | 710 |
 | [`depth-anything-v2-l`](models/depth.md#depth-anything-v2) | no | 0.0439 | 140.2 (994x1482) | 55.1 | 31.1 | 4.5x vs original (994x1482) | 921 |
 | [`depth-anything-v2-metric-hypersim-l`](models/depth.md#depth-anything-v2) | no | 0.0491 | 140.7 (994x1482) | 54.5 | 31.7 | 1.7x vs portable | 917 |
 | [`distill-any-depth-l`](models/depth.md#depth-anything-v2) | no | 0.0444 | 139.3 (994x1482) | 54.4 | 31.8 | 1.7x vs portable | 917 |
 | [`depth-anything-v2-metric-vkitti-l`](models/depth.md#depth-anything-v2) | no | 0.0968 | 140.7 (994x1482) | 54.5 | 31.9 | 1.7x vs portable | 917 |
-| [`moge-2-vits-normal`](models/depth.md#moge) | yes | 0.0484 | 82.6 (994x1482) | 58.1 | 33.3 | 1.7x vs portable | 932 |
-| [`moge-2-vitb-normal`](models/depth.md#moge) | yes | 0.0404 | 102.2 (994x1482) | 79.1 | 40.7 | 1.9x vs portable | 1093 |
+| [`moge-2-vitb-normal`](models/depth.md#moge) | yes | 0.0404 | 102.2 (994x1482) | 79.1 | 37.3 | 2.1x vs portable | 864 |
 | [`any2full-l`](models/depth.md#any2full) | no | – | 268.8 (994x1482) | 67.7 | 42.3 | 6.4x vs original (994x1482) | 1115 |
 | [`da3-giant-1.1`](models/depth.md#depth-anything-3) | no | 0.0397 | 227.1 (994x1482) | 71.5 | 45.2 | 1.6x vs portable | 2535 |
 | [`midas-dpt-beit-large-512`](models/depth.md#midas-v31) | yes | 0.0487 | 333.2 (994x1482) | 78.8 | 50.2 | 6.6x vs original (994x1482) | 979 |
@@ -145,14 +145,14 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | [`unidepth-v2-vitl14`](models/depth.md#unidepth-v2) | no | 0.0355 | 132.0 (994x1482) | 99.8 | 63.0 | – | 1153 |
 | [`prompt-depth-anything-l`](models/depth.md#prompt-depth-anything) | no | – | 380.8 (994x1482) | 111.9 | 63.4 | 6.0x vs original (994x1482) | 1075 |
 | [`zoedepth-nk`](models/depth.md#zoedepth) | yes | 0.0532 | 271.2 (994x1482) | 123.6 | 69.5 | 3.9x vs original (994x1482) | 1722 |
-| [`moge-2-vitl-normal`](models/depth.md#moge) | yes | 0.0357 | 170.7 (994x1482) | 140.2 | 73.4 | 2.3x vs original (994x1482) | 1498 |
+| [`moge-2-vitl-normal`](models/depth.md#moge) | yes | 0.0357 | 170.7 (994x1482) | 140.2 | 72.4 | 2.4x vs original (994x1482) | 1308 |
 | [`sapiens2-normal-0.4b`](models/depth.md#sapiens2-normals) | unclear | – | – | 152.2 | 81.3 (2048x1536) | 1.9x vs portable | 1391 |
-| [`metric3d-vit-large`](models/depth.md#metric3d-v2) | no | 0.0546 | 438.5 (994x1482) | 180.8 | 112.6 | 1.6x vs portable | 1164 |
+| [`metric3d-vit-large`](models/depth.md#metric3d-v2) | no | 0.0546 | 438.5 (994x1482) | 180.8 | 90.8 | 2.0x vs portable | 1260 |
 | [`lotus-normal-g-v1-1`](models/depth.md#lotus-normals) | yes | – | 344.1 (994x1482) | 267.5 | 114.6 | 3.0x vs original (994x1482) | 2427 |
 | [`lotus-normal-d-v1-1`](models/depth.md#lotus-normals) | yes | – | 344.3 (994x1482) | 267.6 | 115.0 | 3.0x vs original (994x1482) | 2427 |
 | [`marigold-normals-lcm-v0-1`](models/depth.md#marigold-normals-lcm) | yes | – | 279.5 (994x1482) | 272.0 | 118.5 | 2.4x vs original (994x1482) | 2322 |
 | [`stablenormal-turbo`](models/depth.md#stablenormal-turbo) | yes | – | 299.2 (994x1482) | 290.6 | 128.1 | 2.3x vs original (994x1482) | 2998 |
-| [`moge-3-vitl`](models/depth.md#moge) | yes | 0.0356 | 485.6 (994x1482) | 328.5 | 142.2 | 2.3x vs portable | 1416 |
+| [`moge-3-vitl`](models/depth.md#moge) | yes | 0.0356 | 485.6 (994x1482) | 328.5 | 141.0 | 2.3x vs portable | 1425 |
 | [`lingbot-depth-dc`](models/depth.md#lingbot-depth) | yes | – | 297.2 (994x1482) | 280.7 | 161.0 | 1.8x vs original (994x1482) | 1453 |
 | [`lingbot-depth`](models/depth.md#lingbot-depth) | yes | – | 297.1 (994x1482) | 280.3 | 161.1 | 1.8x vs original (994x1482) | 1453 |
 | [`marigold-depth-v1-1`](models/depth.md#marigold) | yes | 0.0561 | 439.2 (994x1482) | 410.0 | 188.2 | 2.2x vs portable | 2426 |
@@ -302,11 +302,11 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | [`segformer-b5-ade20k`](models/segmentation.md#segformer) | no | 72.0 (1024x2048) | 38.9 | 25.4 | 2.8x vs original (1024x2048) | 294 |
 | [`eomt-l-dinov2-ade20k`](models/segmentation.md#eomt) | yes | 63.7 (1024x2048) | 51.2 | 35.1 | 1.8x vs original (1024x2048) | 1344 |
 | [`eomt-l-dinov3-ade20k`](models/segmentation.md#eomt) | yes | 72.1 (1024x2048) | 55.0 | 38.9 | 1.9x vs original (1024x2048) | 1342 |
+| [`mask2former-swinl-ade20k`](models/segmentation.md#mask2former) | no | 144.8 (1024x2048) | 103.6 | 50.2 | 2.9x vs original (1024x2048) | 926 |
 | [`dinov2-l-linear-ade20k`](models/segmentation.md#dinov2-linear) | yes | 95.7 (1024x2048) | 83.9 | 52.8 | 1.8x vs original (1024x2048) | 1189 |
-| [`mask2former-swinl-ade20k`](models/segmentation.md#mask2former) | no | 144.8 (1024x2048) | 103.6 | 60.2 | 2.4x vs original (1024x2048) | 999 |
 | [`sapiens2-seg-0.4b`](models/segmentation.md#sapiens2-segmentation) | unclear | – | 122.2 | 62.4 (2048x1536) | – | 1013 |
+| [`oneformer-swinl-ade20k`](models/segmentation.md#oneformer) | yes | 205.1 (1024x2048) | 144.6 | 70.1 | 2.9x vs original (1024x2048) | 1687 |
 | [`sapiens-seg-0.3b-goliath`](models/segmentation.md#sapiens-segmentation) | no | 173.2 (1024x2048) | 131.9 | 90.5 | 1.9x vs original (1024x2048) | 1280 |
-| [`oneformer-swinl-ade20k`](models/segmentation.md#oneformer) | yes | 205.1 (1024x2048) | 144.6 | 105.5 | 1.9x vs original (1024x2048) | 1768 |
 | [`sapiens2-seg-1b`](models/segmentation.md#sapiens2-segmentation) | unclear | – | 332.9 | 169.7 (2048x1536) | – | 3043 |
 | [`sapiens-seg-1b-goliath`](models/segmentation.md#sapiens-segmentation) | no | 354.4 (1024x2048) | 277.4 | 179.5 | 2.0x vs original (1024x2048) | 2880 |
 
@@ -314,27 +314,27 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 
 14 models; size 1080x1920.
 
-- Fastest: [`u2netp`](models/matting.md#u²-net) (2.9 ms).
+- Fastest: [`u2netp`](models/matting.md#u²-net) (2.5 ms).
 - Most accurate: [`birefnet`](models/matting.md#birefnet) (83.5 ms, error 0.0325).
 - Best trade-off: [`ben2`](models/matting.md#ben2) (70.5 ms, error 0.0403).
-- Fastest commercially usable: [`u2netp`](models/matting.md#u²-net) (2.9 ms).
+- Fastest commercially usable: [`u2netp`](models/matting.md#u²-net) (2.5 ms).
 - Most accurate commercially usable: [`birefnet`](models/matting.md#birefnet) (83.5 ms, error 0.0325).
 
 | model | commercial use | DIS-VD MAE | original time (ms, its size) | portable time (ms) | kernels time (ms) | kernels speed-up | kernels peak memory (MiB, allocated) |
 |---|---|---|---|---|---|---|---|
-| [`u2netp`](models/matting.md#u²-net) | yes | – | 14.8 (1080x1920) | 15.1 | 2.9 | 5.1x vs original (1080x1920) | 72 |
-| [`u2net-human-seg`](models/matting.md#u²-net) | yes | – | 16.0 (1080x1920) | 10.0 | 5.1 | 3.1x vs original (1080x1920) | 161 |
-| [`u2net`](models/matting.md#u²-net) | yes | – | 15.9 (1080x1920) | 9.8 | 5.2 | 3.1x vs original (1080x1920) | 161 |
-| [`isnet-general-use`](models/matting.md#is-net) | yes | – | 38.5 (1080x1920) | 21.0 | 12.1 | 3.2x vs original (1080x1920) | 487 |
-| [`isnet`](models/matting.md#is-net) | yes | – | 38.5 (1080x1920) | 21.0 | 12.1 | 3.2x vs original (1080x1920) | 487 |
+| [`u2netp`](models/matting.md#u²-net) | yes | – | 14.8 (1080x1920) | 15.1 | 2.5 | 5.9x vs original (1080x1920) | 72 |
+| [`u2net`](models/matting.md#u²-net) | yes | – | 15.9 (1080x1920) | 9.8 | 4.4 | 3.6x vs original (1080x1920) | 160 |
+| [`u2net-human-seg`](models/matting.md#u²-net) | yes | – | 16.0 (1080x1920) | 10.0 | 4.4 | 3.6x vs original (1080x1920) | 160 |
+| [`isnet`](models/matting.md#is-net) | yes | – | 38.5 (1080x1920) | 21.0 | 8.9 | 4.3x vs original (1080x1920) | 241 |
+| [`isnet-general-use`](models/matting.md#is-net) | yes | – | 38.5 (1080x1920) | 21.0 | 8.9 | 4.3x vs original (1080x1920) | 241 |
 | [`inspyrenet-fast`](models/matting.md#inspyrenet) | yes | – | 71.1 (1080x1920) | 45.4 | 15.8 | 4.5x vs original (1080x1920) | 363 |
 | [`birefnet-lite`](models/matting.md#birefnet) | yes | – | 75.1 (1080x1920) | 58.1 | 36.9 | 2.0x vs original (1080x1920) | 606 |
-| [`vitmatte-s`](models/matting.md#vitmatte) | yes | – | 140.2 (1080x1920) | 101.9 | 50.2 | 2.8x vs original (1080x1920) | 591 |
+| [`vitmatte-s`](models/matting.md#vitmatte) | yes | – | 140.2 (1080x1920) | 101.9 | 47.2 | 3.0x vs original (1080x1920) | 595 |
 | [`inspyrenet`](models/matting.md#inspyrenet) | yes | – | 240.9 (1080x1920) | 107.5 | 53.7 | 4.5x vs original (1080x1920) | 1068 |
 | [`ben2`](models/matting.md#ben2) | yes | 0.0403 | 200.6 (1080x1920) | 115.0 | 70.5 | 2.8x vs original (1080x1920) | 949 |
+| [`vitmatte-b`](models/matting.md#vitmatte) | yes | – | 257.3 (1080x1920) | 180.5 | 75.3 | 3.4x vs original (1080x1920) | 731 |
 | [`birefnet`](models/matting.md#birefnet) | yes | 0.0325 | 234.4 (1080x1920) | 132.9 | 83.5 | 2.8x vs original (1080x1920) | 1062 |
 | [`rmbg-2.0`](models/matting.md#birefnet) | no | – | 149.0 (1080x1920) | 132.9 | 83.5 | 1.8x vs original (1080x1920) | 1062 |
-| [`vitmatte-b`](models/matting.md#vitmatte) | yes | – | 257.3 (1080x1920) | 180.5 | 83.9 | 3.1x vs original (1080x1920) | 722 |
 | [`matanyone`](models/matting.md#matanyone) | no | – | 1219.9 (1080x1920) | 966.4 | 910.7 | 1.3x vs original (1080x1920) | 2268 |
 
 ## Edges
@@ -370,80 +370,80 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | [`efficientvit-sam-l2`](models/promptable_segmentation.md#efficientvit-sam) | yes | 34.4 (1024x1024) | 17.8 | 6.5 | 5.3x vs original (1024x1024) | 219 |
 | [`edgetam`](models/promptable_segmentation.md#edgetam) | yes | 22.0 (1024x1024) | 9.3 | 6.9 | 3.2x vs original (1024x1024) | 126 |
 | [`mobile-sam`](models/promptable_segmentation.md#mobilesam) | yes | 23.5 (1024x1024) | 10.5 | 7.2 | 3.3x vs original (1024x1024) | 203 |
+| [`sam2.1-hiera-tiny`](models/promptable_segmentation.md#segment-anything-21-sam-21) | yes | 38.0 (1024x1024) | 16.6 | 9.7 | 3.9x vs original (1024x1024) | 263 |
 | [`efficientvit-sam-xl0`](models/promptable_segmentation.md#efficientvit-sam) | yes | 28.2 (1024x1024) | 19.0 | 9.7 | 2.9x vs original (1024x1024) | 401 |
-| [`sam2.1-hiera-tiny`](models/promptable_segmentation.md#segment-anything-21-sam-21) | yes | 38.0 (1024x1024) | 16.6 | 13.9 | 2.7x vs original (1024x1024) | 316 |
+| [`sam2.1-hiera-small`](models/promptable_segmentation.md#segment-anything-21-sam-21) | yes | 41.8 (1024x1024) | 18.8 | 11.0 | 3.8x vs original (1024x1024) | 277 |
 | [`efficientvit-sam-xl1`](models/promptable_segmentation.md#efficientvit-sam) | yes | 40.9 (1024x1024) | 28.9 | 15.3 | 2.7x vs original (1024x1024) | 569 |
-| [`sam2.1-hiera-small`](models/promptable_segmentation.md#segment-anything-21-sam-21) | yes | 41.8 (1024x1024) | 18.8 | 15.6 | 2.7x vs original (1024x1024) | 330 |
-| [`sam2.1-hiera-base-plus`](models/promptable_segmentation.md#segment-anything-21-sam-21) | yes | 47.2 (1024x1024) | 31.9 | 22.6 | 2.1x vs original (1024x1024) | 422 |
-| [`sam-vit-b`](models/promptable_segmentation.md#segment-anything-sam) | yes | 98.2 (1024x1024) | 46.6 | 31.9 | 3.1x vs original (1024x1024) | 359 |
-| [`sam-hq-vit-b`](models/promptable_segmentation.md#hq-sam) | yes | 102.9 (1024x1024) | 48.3 | 34.2 | 3.0x vs original (1024x1024) | 369 |
-| [`sam2.1-hiera-large`](models/promptable_segmentation.md#segment-anything-21-sam-21) | yes | 86.4 (1024x1024) | 68.0 | 49.2 | 1.8x vs original (1024x1024) | 751 |
-| [`sam-vit-l`](models/promptable_segmentation.md#segment-anything-sam) | yes | 197.2 (1024x1024) | 112.9 | 70.3 | 2.8x vs original (1024x1024) | 811 |
-| [`sam-hq-vit-l`](models/promptable_segmentation.md#hq-sam) | yes | 201.9 (1024x1024) | 114.4 | 72.7 | 2.8x vs original (1024x1024) | 824 |
+| [`sam2.1-hiera-base-plus`](models/promptable_segmentation.md#segment-anything-21-sam-21) | yes | 47.2 (1024x1024) | 31.9 | 17.2 | 2.7x vs original (1024x1024) | 367 |
+| [`sam-vit-b`](models/promptable_segmentation.md#segment-anything-sam) | yes | 98.2 (1024x1024) | 46.6 | 22.2 | 4.4x vs original (1024x1024) | 343 |
+| [`sam-hq-vit-b`](models/promptable_segmentation.md#hq-sam) | yes | 102.9 (1024x1024) | 48.3 | 24.4 | 4.2x vs original (1024x1024) | 356 |
+| [`sam2.1-hiera-large`](models/promptable_segmentation.md#segment-anything-21-sam-21) | yes | 86.4 (1024x1024) | 68.0 | 38.1 | 2.3x vs original (1024x1024) | 689 |
+| [`sam-vit-l`](models/promptable_segmentation.md#segment-anything-sam) | yes | 197.2 (1024x1024) | 112.9 | 56.9 | 3.5x vs original (1024x1024) | 781 |
+| [`sam-hq-vit-l`](models/promptable_segmentation.md#hq-sam) | yes | 201.9 (1024x1024) | 114.4 | 59.3 | 3.4x vs original (1024x1024) | 794 |
 | [`sam3`](models/promptable_segmentation.md#segment-anything-3-sam-3-image--video-tracker) | yes | 253.5 (1024x1024) | 172.8 | 103.1 | 2.5x vs original (1024x1024) | 1868 |
-| [`sam-vit-h`](models/promptable_segmentation.md#segment-anything-sam) | yes | 306.5 (1024x1024) | 211.1 | 124.3 | 2.5x vs original (1024x1024) | 1457 |
-| [`sam-hq-vit-h`](models/promptable_segmentation.md#hq-sam) | yes | 311.0 (1024x1024) | 213.0 | 126.9 | 2.5x vs original (1024x1024) | 1473 |
+| [`sam-vit-h`](models/promptable_segmentation.md#segment-anything-sam) | yes | 306.5 (1024x1024) | 211.1 | 122.5 | 2.5x vs original (1024x1024) | 1458 |
+| [`sam-hq-vit-h`](models/promptable_segmentation.md#hq-sam) | yes | 311.0 (1024x1024) | 213.0 | 124.9 | 2.5x vs original (1024x1024) | 1474 |
 | [`insid3-vitl16`](models/promptable_segmentation.md#insid3) | yes | 713.5 (1024x1024) | 254.9 | 143.3 | 5.0x vs original (1024x1024) | 986 |
 
 ## Detection
 
 61 models; size 800x1344.
 
-- Fastest: [`yolox-tiny`](models/detection.md#yolox-tiny--s--m--l--x) (1.8 ms).
-- Fastest commercially usable: [`yolox-tiny`](models/detection.md#yolox-tiny--s--m--l--x) (1.8 ms).
+- Fastest: [`dfine-n-coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) (1.8 ms).
+- Fastest commercially usable: [`dfine-n-coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) (1.8 ms).
 
 | model | commercial use | original time (ms, its size) | portable time (ms) | kernels time (ms) | kernels speed-up | kernels peak memory (MiB, allocated) |
 |---|---|---|---|---|---|---|
+| [`dfine-n-coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | 24.3 (800x1344) | 10.4 | 1.8 | 13.7x vs original (800x1344) | 62 |
 | [`yolox-tiny`](models/detection.md#yolox-tiny--s--m--l--x) | yes | 9.8 (800x1344) | 5.3 | 1.8 | 5.5x vs original (800x1344) | 22 |
 | [`rtmdet-nano-person`](models/detection.md#rtmdet-cspnext-tiny--s--m--l--x-nano-and-m-person-detectors) | yes | 12.9 (800x1344) | 7.4 | 1.8 | 7.1x vs original (800x1344) | 9 |
+| [`rf-detr-n-coco`](models/detection.md#rf-detr-n--s--m--l-detection-seg-n-to-2xl) | yes | 10.5 (800x1344) | 9.4 | 2.1 | 5.0x vs original (800x1344) | 117 |
 | [`lw-detr-tiny-coco`](models/detection.md#lw-detr-vit-tiny--small--medium--large--xlarge) | yes | 16.4 (800x1344) | 7.4 | 2.2 | 7.5x vs original (800x1344) | 94 |
-| [`rf-detr-n-coco`](models/detection.md#rf-detr-n--s--m--l-detection-seg-n-to-2xl) | yes | 10.5 (800x1344) | 9.4 | 2.4 | 4.4x vs original (800x1344) | 117 |
 | [`yolox-s`](models/detection.md#yolox-tiny--s--m--l--x) | yes | 10.4 (800x1344) | 5.3 | 2.4 | 4.3x vs original (800x1344) | 40 |
+| [`dfine-s-coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | 25.7 (800x1344) | 11.4 | 2.4 | 10.5x vs original (800x1344) | 105 |
 | [`deim-n-coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | 24.6 (800x1344) | 10.4 | 2.5 | 10.0x vs original (800x1344) | 94 |
 | [`rtmdet-tiny-coco`](models/detection.md#rtmdet-cspnext-tiny--s--m--l--x-nano-and-m-person-detectors) | yes | 10.7 (800x1344) | 5.7 | 2.5 | 4.3x vs original (800x1344) | 29 |
-| [`dfine-n-coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | 24.3 (800x1344) | 10.4 | 2.5 | 9.8x vs original (800x1344) | 94 |
+| [`rtdetrv2-s-coco`](models/detection.md#rt-detrv2-resnet-vd-s--m--m--l--x) | yes | 14.1 (800x1344) | 9.6 | 2.6 | 5.5x vs original (800x1344) | 128 |
 | [`rtmdet-s-coco`](models/detection.md#rtmdet-cspnext-tiny--s--m--l--x-nano-and-m-person-detectors) | yes | 12.1 (800x1344) | 6.1 | 2.7 | 4.4x vs original (800x1344) | 38 |
 | [`lw-detr-small-coco`](models/detection.md#lw-detr-vit-tiny--small--medium--large--xlarge) | yes | 19.9 (800x1344) | 8.8 | 2.8 | 7.1x vs original (800x1344) | 99 |
-| [`rf-detr-s-coco`](models/detection.md#rf-detr-n--s--m--l-detection-seg-n-to-2xl) | yes | 11.2 (800x1344) | 10.0 | 3.3 | 3.3x vs original (800x1344) | 128 |
+| [`rf-detr-s-coco`](models/detection.md#rf-detr-n--s--m--l-detection-seg-n-to-2xl) | yes | 11.2 (800x1344) | 10.0 | 3.0 | 3.8x vs original (800x1344) | 129 |
+| [`rtdetrv2-m-coco`](models/detection.md#rt-detrv2-resnet-vd-s--m--m--l--x) | yes | 17.1 (800x1344) | 10.0 | 3.2 | 5.3x vs original (800x1344) | 154 |
+| [`rf-detr-seg-n-coco`](models/detection.md#rf-detr-n--s--m--l-detection-seg-n-to-2xl) | yes | 13.0 (800x1344) | 11.7 | 3.4 | 3.8x vs original (800x1344) | 126 |
 | [`yolox-m`](models/detection.md#yolox-tiny--s--m--l--x) | yes | 12.4 (800x1344) | 6.0 | 3.4 | 3.6x vs original (800x1344) | 77 |
-| [`rf-detr-seg-n-coco`](models/detection.md#rf-detr-n--s--m--l-detection-seg-n-to-2xl) | yes | 13.0 (800x1344) | 11.7 | 3.7 | 3.5x vs original (800x1344) | 125 |
+| [`rf-detr-m-coco`](models/detection.md#rf-detr-n--s--m--l-detection-seg-n-to-2xl) | yes | 11.8 (800x1344) | 10.6 | 3.5 | 3.4x vs original (800x1344) | 137 |
+| [`dfine-m-coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | 30.8 (800x1344) | 13.7 | 3.5 | 8.9x vs original (800x1344) | 124 |
 | [`deim-s-coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | 26.4 (800x1344) | 11.3 | 3.7 | 7.1x vs original (800x1344) | 108 |
 | [`rtdetrv4-s-coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | 26.3 (800x1344) | 11.4 | 3.7 | 7.0x vs original (800x1344) | 108 |
-| [`dfine-s-coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | 25.7 (800x1344) | 11.4 | 3.8 | 6.8x vs original (800x1344) | 108 |
+| [`rtdetrv2-ms-coco`](models/detection.md#rt-detrv2-resnet-vd-s--m--m--l--x) | yes | 22.5 (800x1344) | 11.1 | 3.8 | 6.0x vs original (800x1344) | 162 |
 | [`lw-detr-medium-coco`](models/detection.md#lw-detr-vit-tiny--small--medium--large--xlarge) | yes | 23.3 (800x1344) | 8.8 | 3.8 | 6.2x vs original (800x1344) | 131 |
-| [`rf-detr-m-coco`](models/detection.md#rf-detr-n--s--m--l-detection-seg-n-to-2xl) | yes | 11.8 (800x1344) | 10.6 | 3.9 | 3.0x vs original (800x1344) | 136 |
 | [`rtmdet-m-person`](models/detection.md#rtmdet-cspnext-tiny--s--m--l--x-nano-and-m-person-detectors) | yes | 14.1 (800x1344) | 7.2 | 3.9 | 3.6x vs original (800x1344) | 75 |
-| [`rtdetrv2-s-coco`](models/detection.md#rt-detrv2-resnet-vd-s--m--m--l--x) | yes | 14.1 (800x1344) | 9.6 | 4.1 | 3.4x vs original (800x1344) | 137 |
+| [`rf-detr-seg-s-coco`](models/detection.md#rf-detr-n--s--m--l-detection-seg-n-to-2xl) | yes | 13.0 (800x1344) | 12.0 | 4.0 | 3.3x vs original (800x1344) | 133 |
 | [`rtmdet-m-coco`](models/detection.md#rtmdet-cspnext-tiny--s--m--l--x-nano-and-m-person-detectors) | yes | 14.7 (800x1344) | 7.5 | 4.3 | 3.4x vs original (800x1344) | 75 |
-| [`rf-detr-seg-s-coco`](models/detection.md#rf-detr-n--s--m--l-detection-seg-n-to-2xl) | yes | 13.0 (800x1344) | 12.0 | 4.3 | 3.0x vs original (800x1344) | 132 |
+| [`dfine-l-coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | 37.1 (800x1344) | 16.6 | 4.5 | 8.2x vs original (800x1344) | 146 |
+| [`rtdetrv2-l-coco`](models/detection.md#rt-detrv2-resnet-vd-s--m--m--l--x) | yes | 30.3 (800x1344) | 12.4 | 4.6 | 6.7x vs original (800x1344) | 185 |
+| [`rf-detr-l-coco`](models/detection.md#rf-detr-n--s--m--l-detection-seg-n-to-2xl) | yes | 11.8 (800x1344) | 10.6 | 4.8 | 2.4x vs original (800x1344) | 150 |
+| [`rf-detr-seg-m-coco`](models/detection.md#rf-detr-n--s--m--l-detection-seg-n-to-2xl) | yes | 14.4 (800x1344) | 13.3 | 5.0 | 2.9x vs original (800x1344) | 142 |
 | [`yolox-l`](models/detection.md#yolox-tiny--s--m--l--x) | yes | 15.1 (800x1344) | 7.7 | 5.0 | 3.0x vs original (800x1344) | 139 |
-| [`dfine-m-coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | 30.8 (800x1344) | 13.7 | 5.1 | 6.1x vs original (800x1344) | 129 |
 | [`deim-m-coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | 31.4 (800x1344) | 13.8 | 5.1 | 6.2x vs original (800x1344) | 129 |
 | [`rtdetrv4-m-coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | 31.2 (800x1344) | 13.8 | 5.1 | 6.1x vs original (800x1344) | 130 |
-| [`rtdetrv2-m-coco`](models/detection.md#rt-detrv2-resnet-vd-s--m--m--l--x) | yes | 17.1 (800x1344) | 10.0 | 5.2 | 3.3x vs original (800x1344) | 159 |
-| [`rf-detr-l-coco`](models/detection.md#rf-detr-n--s--m--l-detection-seg-n-to-2xl) | yes | 11.8 (800x1344) | 10.6 | 5.3 | 2.2x vs original (800x1344) | 149 |
-| [`rf-detr-seg-m-coco`](models/detection.md#rf-detr-n--s--m--l-detection-seg-n-to-2xl) | yes | 14.4 (800x1344) | 13.3 | 5.3 | 2.7x vs original (800x1344) | 141 |
-| [`rtdetrv2-ms-coco`](models/detection.md#rt-detrv2-resnet-vd-s--m--m--l--x) | yes | 22.5 (800x1344) | 11.1 | 5.4 | 4.2x vs original (800x1344) | 169 |
 | [`rtmdet-l-coco`](models/detection.md#rtmdet-cspnext-tiny--s--m--l--x-nano-and-m-person-detectors) | yes | 19.5 (800x1344) | 9.6 | 5.5 | 3.5x vs original (800x1344) | 149 |
 | [`lw-detr-large-coco`](models/detection.md#lw-detr-vit-tiny--small--medium--large--xlarge) | yes | 22.8 (800x1344) | 10.2 | 5.6 | 4.0x vs original (800x1344) | 192 |
+| [`rf-detr-seg-l-coco`](models/detection.md#rf-detr-n--s--m--l-detection-seg-n-to-2xl) | yes | 15.3 (800x1344) | 14.1 | 6.2 | 2.5x vs original (800x1344) | 151 |
 | [`deim-l-coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | 36.1 (800x1344) | 16.3 | 6.5 | 5.6x vs original (800x1344) | 151 |
-| [`dfine-l-coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | 37.1 (800x1344) | 16.6 | 6.5 | 5.7x vs original (800x1344) | 151 |
-| [`rtdetrv2-l-coco`](models/detection.md#rt-detrv2-resnet-vd-s--m--m--l--x) | yes | 30.3 (800x1344) | 12.4 | 6.5 | 4.6x vs original (800x1344) | 180 |
 | [`rtdetrv4-l-coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | 46.8 (800x1344) | 16.4 | 6.6 | 7.1x vs original (800x1344) | 154 |
-| [`rf-detr-seg-l-coco`](models/detection.md#rf-detr-n--s--m--l-detection-seg-n-to-2xl) | yes | 15.3 (800x1344) | 14.1 | 6.6 | 2.3x vs original (800x1344) | 150 |
-| [`detr-r50-coco`](models/detection.md#detr-resnet-50--resnet-101) | yes | 55.5 (800x1344) | 12.4 | 7.3 | 7.7x vs original (800x1344) | 220 |
+| [`rtdetrv2-x-coco`](models/detection.md#rt-detrv2-resnet-vd-s--m--m--l--x) | yes | 36.3 (800x1344) | 14.9 | 6.8 | 5.4x vs original (800x1344) | 252 |
+| [`dfine-x-coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | 44.9 (800x1344) | 18.6 | 6.8 | 6.6x vs original (800x1344) | 216 |
+| [`detr-r50-coco`](models/detection.md#detr-resnet-50--resnet-101) | yes | 55.5 (800x1344) | 12.4 | 7.0 | 7.9x vs original (800x1344) | 214 |
 | [`yolox-x`](models/detection.md#yolox-tiny--s--m--l--x) | yes | 17.2 (800x1344) | 11.6 | 7.6 | 2.3x vs original (800x1344) | 230 |
 | [`rtmdet-x-coco`](models/detection.md#rtmdet-cspnext-tiny--s--m--l--x-nano-and-m-person-detectors) | yes | 24.2 (800x1344) | 13.1 | 8.3 | 2.9x vs original (800x1344) | 229 |
-| [`rtdetrv2-x-coco`](models/detection.md#rt-detrv2-resnet-vd-s--m--m--l--x) | yes | 36.3 (800x1344) | 14.9 | 9.2 | 4.0x vs original (800x1344) | 247 |
+| [`detr-r101-coco`](models/detection.md#detr-resnet-50--resnet-101) | yes | 78.9 (800x1344) | 18.7 | 8.8 | 9.0x vs original (800x1344) | 251 |
 | [`lw-detr-xlarge-coco`](models/detection.md#lw-detr-vit-tiny--small--medium--large--xlarge) | yes | 25.5 (800x1344) | 12.1 | 9.4 | 2.7x vs original (800x1344) | 336 |
 | [`rtdetrv4-x-coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | 45.0 (800x1344) | 18.6 | 9.5 | 4.7x vs original (800x1344) | 233 |
 | [`deim-x-coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | 41.3 (800x1344) | 18.7 | 9.5 | 4.3x vs original (800x1344) | 231 |
-| [`dfine-x-coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | 44.9 (800x1344) | 18.6 | 9.6 | 4.7x vs original (800x1344) | 231 |
-| [`detr-r101-coco`](models/detection.md#detr-resnet-50--resnet-101) | yes | 78.9 (800x1344) | 18.7 | 9.7 | 8.1x vs original (800x1344) | 256 |
-| [`rf-detr-seg-xl-coco`](models/detection.md#rf-detr-n--s--m--l-detection-seg-n-to-2xl) | yes | 18.7 (800x1344) | 18.1 | 10.4 | 1.8x vs original (800x1344) | 178 |
-| [`faster-rcnn-r50-fpn-3x-coco`](models/detection.md#detectron2-mask--faster-r-cnn-r50-fpn) | yes | 41.4 (800x1344) | 22.8 | 15.0 | 2.8x vs original (800x1344) | 350 |
-| [`rf-detr-seg-2xl-coco`](models/detection.md#rf-detr-n--s--m--l-detection-seg-n-to-2xl) | yes | 25.6 (800x1344) | 26.0 | 16.0 | 1.6x vs original (800x1344) | 209 |
-| [`mask-rcnn-r50-fpn-3x-coco`](models/detection.md#detectron2-mask--faster-r-cnn-r50-fpn) | yes | 43.5 (800x1344) | 24.6 | 16.4 | 2.7x vs original (800x1344) | 360 |
+| [`rf-detr-seg-xl-coco`](models/detection.md#rf-detr-n--s--m--l-detection-seg-n-to-2xl) | yes | 18.7 (800x1344) | 18.1 | 9.8 | 1.9x vs original (800x1344) | 178 |
+| [`faster-rcnn-r50-fpn-3x-coco`](models/detection.md#detectron2-mask--faster-r-cnn-r50-fpn) | yes | 41.4 (800x1344) | 22.8 | 13.3 | 3.1x vs original (800x1344) | 346 |
+| [`mask-rcnn-r50-fpn-3x-coco`](models/detection.md#detectron2-mask--faster-r-cnn-r50-fpn) | yes | 43.5 (800x1344) | 24.6 | 14.9 | 2.9x vs original (800x1344) | 357 |
+| [`rf-detr-seg-2xl-coco`](models/detection.md#rf-detr-n--s--m--l-detection-seg-n-to-2xl) | yes | 25.6 (800x1344) | 26.0 | 15.5 | 1.6x vs original (800x1344) | 210 |
 | [`owlv2-b16`](models/detection.md#owlv2-open-vocabulary-clip-b16-and-l14) | yes | 92.3 (800x1344) | 30.6 | 23.7 | 3.9x vs original (800x1344) | 440 |
 | [`llmdet-tiny`](models/detection.md#grounding-dino-mm-grounding-dino-and-llmdet-open-vocabulary-swin-t--b--l) | yes | 201.2 (800x1344) | 103.4 | 80.5 | 2.5x vs original (800x1344) | 989 |
 | [`grounding-dino-tiny`](models/detection.md#grounding-dino-mm-grounding-dino-and-llmdet-open-vocabulary-swin-t--b--l) | yes | 198.9 (800x1344) | 110.1 | 86.9 | 2.3x vs original (800x1344) | 987 |
@@ -454,7 +454,7 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | [`owlv2-l14`](models/detection.md#owlv2-open-vocabulary-clip-b16-and-l14) | yes | 211.7 (800x1344) | 154.3 | 109.7 | 1.9x vs original (800x1344) | 1027 |
 | [`llmdet-large`](models/detection.md#grounding-dino-mm-grounding-dino-and-llmdet-open-vocabulary-swin-t--b--l) | yes | 849.2 (800x1344) | 450.5 | 343.4 | 2.5x vs original (800x1344) | 2484 |
 | [`mm-grounding-dino-large`](models/detection.md#grounding-dino-mm-grounding-dino-and-llmdet-open-vocabulary-swin-t--b--l) | yes | 849.1 (800x1344) | 451.8 | 343.6 | 2.5x vs original (800x1344) | 2484 |
-| [`cellpose-sam`](models/detection.md#cellpose-sam) | yes | – | 3533.6 | 2127.4 (2048x2048) | – | 1425 |
+| [`cellpose-sam`](models/detection.md#cellpose-sam) | yes | – | 3533.6 | 1453.6 (2048x2048) | – | 1418 |
 
 ## Ocr
 
@@ -477,16 +477,16 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 
 54 models; size 1080x1920.
 
-- Fastest: [`yunet-s`](models/pose.md#yunet) (2.0 ms).
-- Fastest commercially usable: [`yunet-s`](models/pose.md#yunet) (2.0 ms).
+- Fastest: [`retinaface-mobilenet0.25`](models/pose.md#retinaface) (1.9 ms).
+- Fastest commercially usable: [`retinaface-mobilenet0.25`](models/pose.md#retinaface) (1.9 ms).
 
 | model | commercial use | original time (ms, its size) | portable time (ms) | kernels time (ms) | kernels speed-up | kernels peak memory (MiB, allocated) |
 |---|---|---|---|---|---|---|
+| [`retinaface-mobilenet0.25`](models/pose.md#retinaface) | yes | 75.9 (1080x1920) | 3.4 | 1.9 | 39.3x vs original (1080x1920) | 106 |
 | [`yunet-s`](models/pose.md#yunet) | yes | 5.5 (1080x1920) | 2.7 | 2.0 | 2.8x vs original (1080x1920) | 84 |
 | [`yunet-n`](models/pose.md#yunet) | yes | 6.0 (1080x1920) | 2.9 | 2.2 | 2.7x vs original (1080x1920) | 84 |
 | [`rtmpose-t`](models/pose.md#rtmpose) | yes | 150.9 (1080x1920) | 7.8 | 2.2 | 67.2x vs original (1080x1920) | 91 |
 | [`dwpose-t`](models/pose.md#rtmpose) | yes | 160.1 (1080x1920) | 7.8 | 2.5 | 63.6x vs original (1080x1920) | 106 |
-| [`retinaface-mobilenet0.25`](models/pose.md#retinaface) | yes | 75.9 (1080x1920) | 3.4 | 2.7 | 27.7x vs original (1080x1920) | 105 |
 | [`rtmpose-t-halpe26`](models/pose.md#rtmpose) | yes | 171.7 (1080x1920) | 4.6 | 2.9 | 59.2x vs original (1080x1920) | 105 |
 | [`rtmo-t`](models/pose.md#rtmo) | yes | 11.3 (1080x1920) | 7.8 | 3.0 | 3.8x vs original (1080x1920) | 82 |
 | [`mediapipe-face-landmarker`](models/pose.md#mediapipe-face-landmarker) | yes | 7.9 (1080x1920) | 3.0 | – | – | – |
@@ -515,9 +515,9 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | [`rtmpose-m-halpe26-384`](models/pose.md#rtmpose) | yes | 192.0 (1080x1920) | 13.4 | 9.3 | 20.7x vs original (1080x1920) | 179 |
 | [`hrnet-w32`](models/pose.md#hrnet) | yes | 176.0 (1080x1920) | 20.3 | 9.5 | 18.6x vs original (1080x1920) | 160 |
 | [`rtmw-l`](models/pose.md#rtmpose) | yes | 202.7 (1080x1920) | 15.3 | 10.0 | 20.3x vs original (1080x1920) | 217 |
+| [`retinaface-resnet50`](models/pose.md#retinaface) | yes | 79.4 (1080x1920) | 24.3 | 11.1 | 7.1x vs original (1080x1920) | 386 |
 | [`rtmpose-l-384`](models/pose.md#rtmpose) | yes | 171.2 (1080x1920) | 19.4 | 11.4 | 14.9x vs original (1080x1920) | 217 |
 | [`rtmpose-l-halpe26-384`](models/pose.md#rtmpose) | yes | 206.2 (1080x1920) | 19.5 | 11.5 | 18.0x vs original (1080x1920) | 218 |
-| [`retinaface-resnet50`](models/pose.md#retinaface) | yes | 79.4 (1080x1920) | 24.3 | 11.7 | 6.8x vs original (1080x1920) | 379 |
 | [`vitpose-plus-base`](models/pose.md#vitpose--vitpose) | yes | 113.1 (1080x1920) | 17.9 | 11.9 | 9.5x vs original (1080x1920) | 274 |
 | [`vitpose-base`](models/pose.md#vitpose--vitpose) | yes | 105.4 (1080x1920) | 17.8 | 12.0 | 8.8x vs original (1080x1920) | 274 |
 | [`vitpose-base-simple`](models/pose.md#vitpose--vitpose) | yes | 109.1 (1080x1920) | 18.1 | 12.1 | 9.0x vs original (1080x1920) | 295 |
@@ -651,9 +651,9 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 |---|---|---|---|---|---|---|
 | [`patchmatchnet`](models/multiview.md#patchmatchnet) | yes | 219.7 (1536x1024) | 201.3 | 29.5 | 7.4x vs original (1536x1024) | 648 |
 | [`mvsanywhere`](models/multiview.md#mvsanywhere) | no | 218.7 (448x672) | 93.8 | 35.2 | 6.2x vs original (448x672) | 702 |
-| [`depthsplat-small-re10k`](models/multiview.md#depthsplat) | yes | 126.5 (336x518) | 122.5 | 91.4 | 1.4x vs original (336x518) | 766 |
-| [`triposr`](models/multiview.md#triposr) | yes | 1628.1 (512x512) | 358.1 | 112.0 | – | 1025 |
-| [`mvsplat-re10k`](models/multiview.md#mvsplat) | yes | 279.3 (336x518) | 182.1 | 122.8 | 2.3x vs original (336x518) | 928 |
+| [`depthsplat-small-re10k`](models/multiview.md#depthsplat) | yes | 126.5 (336x518) | 122.5 | 58.4 | 2.2x vs original (336x518) | 549 |
+| [`triposr`](models/multiview.md#triposr) | yes | 1628.1 (512x512) | 358.1 | 80.9 | – | 1048 |
+| [`mvsplat-re10k`](models/multiview.md#mvsplat) | yes | 279.3 (336x518) | 182.1 | 83.4 | 3.3x vs original (336x518) | 907 |
 | [`resplat-small-dl3dv`](models/multiview.md#resplat) | yes | 493.4 (480x640) | 1679.9 | 313.0 | 1.6x vs original (480x640) | 1089 |
 | [`anysplat`](models/multiview.md#anysplat) | no | 741.2 (336x518) | 504.6 | 319.7 | 2.3x vs original (336x518) | 4039 |
 | [`vggt-omega-1b-512`](models/multiview.md#vggt-omega) | no | 906.4 (336x518) | 725.2 | 387.6 | 2.3x vs original (336x518) | 2996 |
@@ -696,24 +696,24 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | [`flowseek-t`](models/flow.md#flowseek) | yes | 1.348 † | 457.0 (1080x1920) | 396.2 | 170.8 | 2.7x vs original (1080x1920) | 1100 |
 | [`gmflow-scale1-things`](models/flow.md#gmflow) | yes | 10.346 | 750.3 (1080x1920) | 447.5 | 203.8 | 3.7x vs original (1080x1920) | 577 |
 | [`gmflow-scale1-mixdata`](models/flow.md#gmflow) | yes | 3.697 ? | 750.1 (1080x1920) | 447.5 | 204.5 | 3.7x vs original (1080x1920) | 577 |
-| [`memfof`](models/flow.md#memfof) | yes | 10.891 † | 530.7 (1080x1920) | 432.6 | 239.9 | 2.2x vs original (1080x1920) | 749 |
-| [`memfof-spring`](models/flow.md#memfof) | yes | 10.780 † | 1034.8 (1080x1920) | 432.6 | 240.3 | 4.3x vs original (1080x1920) | 749 |
+| [`memfof-spring`](models/flow.md#memfof) | yes | 10.780 † | 1034.8 (1080x1920) | 432.6 | 216.5 | 4.8x vs original (1080x1920) | 755 |
+| [`memfof`](models/flow.md#memfof) | yes | 10.891 † | 530.7 (1080x1920) | 432.6 | 216.5 | 2.5x vs original (1080x1920) | 755 |
 | [`waft-a1`](models/flow.md#waft) | yes | 2.621 | 1533.1 (1080x1920) | 741.0 | 389.8 | 3.9x vs original (1080x1920) | 1410 |
 | [`waft-a1-sintel`](models/flow.md#waft) | yes | 0.993 † | 1532.7 (1080x1920) | 741.1 | 389.8 | 3.9x vs original (1080x1920) | 1410 |
 | [`waft-a1-kitti`](models/flow.md#waft) | yes | 0.696 † | 1533.3 (1080x1920) | 741.1 | 390.0 | 3.9x vs original (1080x1920) | 1410 |
-| [`megaflow`](models/flow.md#megaflow) | yes | 1.714 † | 1588.5 (1080x1920) | 1116.1 | 699.0 | 2.3x vs original (1080x1920) | 2642 |
+| [`megaflow`](models/flow.md#megaflow) | yes | 1.714 † | 1588.5 (1080x1920) | 1116.1 | 618.6 | 2.6x vs original (1080x1920) | 2646 |
 | [`memflow-sintel`](models/flow.md#memflow) | yes | 1.218 † | 3214.2 (1080x1920) | 963.8 | 864.5 | 3.7x vs original (1080x1920) | 968 |
 | [`memflow-kitti`](models/flow.md#memflow) | yes | 0.600 † | 3247.3 (1080x1920) | 963.7 | 864.6 | 3.8x vs original (1080x1920) | 968 |
 | [`memflow`](models/flow.md#memflow) | yes | 4.103 | 3115.6 (1080x1920) | 964.5 | 864.8 | 3.6x vs original (1080x1920) | 968 |
 | [`gmflow-scale2-mixdata`](models/flow.md#gmflow) | yes | 2.389 ? | 1607.7 (1080x1920) | 914.9 | 915.3 | 1.8x vs original (1080x1920) | 2995 |
 | [`gmflow-scale2-sintel`](models/flow.md#gmflow) | yes | 1.975 † | 1606.7 (1080x1920) | 915.1 | 915.7 | 1.8x vs original (1080x1920) | 2995 |
 | [`gmflow-scale2-things`](models/flow.md#gmflow) | yes | 6.747 | 1598.6 (1080x1920) | 914.3 | 915.8 | 1.7x vs original (1080x1920) | 2995 |
+| [`memfof-kitti`](models/flow.md#memfof) | yes | 15.577 † | OOM (1080x1920) | 2202.3 | 1036.2 | 2.1x vs portable | 3823 |
+| [`memfof-sintel`](models/flow.md#memfof) | yes | 2.978 † | OOM (1080x1920) | 2176.7 | 1036.2 | 2.1x vs portable | 3823 |
 | [`gmflow-scale2-regrefine6-mixdata`](models/flow.md#gmflow) | yes | 1.314 ? | 2187.5 (1080x1920) | 1382.4 | 1383.1 | 1.6x vs original (1080x1920) | 3005 |
 | [`gmflow-scale2-regrefine6-sintelft`](models/flow.md#gmflow) | yes | 1.154 † | 2184.0 (1080x1920) | 1381.4 | 1383.7 | 1.6x vs original (1080x1920) | 3005 |
 | [`gmflow-scale2-regrefine6-things`](models/flow.md#gmflow) | yes | 4.915 | 2175.1 (1080x1920) | 1381.9 | 1384.0 | 1.6x vs original (1080x1920) | 3005 |
 | [`gmflow-scale2-regrefine6-kitti`](models/flow.md#gmflow) | yes | 0.570 † | 2187.8 (1080x1920) | 1383.3 | 1388.5 | 1.6x vs original (1080x1920) | 3005 |
-| [`memfof-sintel`](models/flow.md#memfof) | yes | 2.978 † | OOM (1080x1920) | 2176.7 | 1540.6 | 1.4x vs portable | 3805 |
-| [`memfof-kitti`](models/flow.md#memfof) | yes | 15.577 † | OOM (1080x1920) | 2202.3 | 1565.1 | 1.4x vs portable | 3805 |
 | [`flowformer-small-things`](models/flow.md#flowformer-small) | yes | 7.005 | OOM (1080x1920) | 4002.9 | 3950.3 | 1.0x vs portable | 8696 |
 | [`flowformer-small-chairs`](models/flow.md#flowformer-small) | yes | 11.031 | OOM (1080x1920) | 4006.5 | 3950.9 | 1.0x vs portable | 8696 |
 | [`flowformer-small-sintel`](models/flow.md#flowformer-small) | yes | 3.978 † | OOM (1080x1920) | 4003.3 | 3957.9 | 1.0x vs portable | 8696 |
@@ -760,13 +760,13 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 |---|---|---|---|---|---|---|
 | [`locotrack-s`](models/tracking.md#locotrack) | yes | 192.8 (480x854) | 143.1 | 49.8 | 3.9x vs original (480x854) | 393 |
 | [`locotrack-b`](models/tracking.md#locotrack) | yes | 203.3 (480x854) | 168.0 | 67.1 | 3.0x vs original (480x854) | 412 |
-| [`tapir`](models/tracking.md#tapir) | yes | 186.9 (480x854) | 181.8 | 140.8 | 1.3x vs original (480x854) | 463 |
+| [`tapir`](models/tracking.md#tapir) | yes | 186.9 (480x854) | 181.8 | 87.7 | 2.1x vs original (480x854) | 457 |
+| [`bootstapir`](models/tracking.md#tapir) | yes | 242.5 (480x854) | 232.9 | 118.0 | 2.1x vs original (480x854) | 508 |
 | [`cotracker3-offline`](models/tracking.md#cotracker3) | no | 243.5 (480x854) | 162.0 | 154.4 | 1.6x vs original (480x854) | 757 |
 | [`cotracker3-online`](models/tracking.md#cotracker3) | no | 327.7 (480x854) | 183.7 | 175.9 | 1.9x vs original (480x854) | 757 |
-| [`bootstapir`](models/tracking.md#tapir) | yes | 242.5 (480x854) | 232.9 | 190.7 | 1.3x vs original (480x854) | 499 |
 | [`alltracker`](models/tracking.md#alltracker) | yes | 485.3 (480x854) | 384.9 | 213.4 | 2.3x vs original (480x854) | 967 |
 | [`alltracker-tiny`](models/tracking.md#alltracker) | yes | 424.2 (480x854) | 329.9 | 217.2 | 2.0x vs original (480x854) | 978 |
-| [`tapnext`](models/tracking.md#tapnext) | yes | 908.8 (480x854) | 528.4 | 380.7 | 2.4x vs original (480x854) | 1205 |
+| [`tapnext`](models/tracking.md#tapnext) | yes | 908.8 (480x854) | 528.4 | 324.4 | 2.8x vs original (480x854) | 804 |
 | [`tapnext-pp`](models/tracking.md#tapnext) | yes | 1492.8 (480x854) | 529.3 | 381.6 | 3.9x vs original (480x854) | 1013 |
 | [`track-on-r`](models/tracking.md#track-on2) | yes | 2021.8 (480x854) | 1149.5 | 1064.0 | 1.9x vs original (480x854) | 975 |
 | [`track-on2`](models/tracking.md#track-on2) | yes | 1952.8 (480x854) | 1158.6 | 1073.5 | 1.8x vs original (480x854) | 975 |
@@ -783,10 +783,10 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | [`rife-4.25-lite`](models/interpolation.md#rife) | yes | 21.3 (1080x1920) | 21.1 | 19.4 | 1.1x vs original (1080x1920) | 545 |
 | [`rife-4.25`](models/interpolation.md#rife) | yes | 24.5 (1080x1920) | 25.0 | 21.9 | 1.1x vs original (1080x1920) | 561 |
 | [`rife-4.26`](models/interpolation.md#rife) | yes | 24.2 (1080x1920) | 25.0 | 22.0 | 1.1x vs original (1080x1920) | 561 |
-| [`ema-vfi-small-t`](models/interpolation.md#ema-vfi) | yes | 113.9 (1080x1920) | 89.4 | 51.9 | 2.2x vs original (1080x1920) | 977 |
-| [`ema-vfi-small`](models/interpolation.md#ema-vfi) | yes | 121.4 (1080x1920) | 89.4 | 52.0 | 2.3x vs original (1080x1920) | 977 |
-| [`ema-vfi-t`](models/interpolation.md#ema-vfi) | yes | 286.9 (1080x1920) | 233.5 | 133.9 | 2.1x vs original (1080x1920) | 1601 |
-| [`ema-vfi`](models/interpolation.md#ema-vfi) | yes | 296.2 (1080x1920) | 232.6 | 134.1 | 2.2x vs original (1080x1920) | 1601 |
+| [`ema-vfi-small`](models/interpolation.md#ema-vfi) | yes | 121.4 (1080x1920) | 89.4 | 47.5 | 2.6x vs original (1080x1920) | 1010 |
+| [`ema-vfi-small-t`](models/interpolation.md#ema-vfi) | yes | 113.9 (1080x1920) | 89.4 | 47.5 | 2.4x vs original (1080x1920) | 1010 |
+| [`ema-vfi`](models/interpolation.md#ema-vfi) | yes | 296.2 (1080x1920) | 232.6 | 125.4 | 2.4x vs original (1080x1920) | 1610 |
+| [`ema-vfi-t`](models/interpolation.md#ema-vfi) | yes | 286.9 (1080x1920) | 233.5 | 125.5 | 2.3x vs original (1080x1920) | 1610 |
 | [`film`](models/interpolation.md#film) | yes | 463.8 (1080x1920) | 411.6 | 200.8 | 2.3x vs original (1080x1920) | 1961 |
 | [`gimm-vfi-r-p`](models/interpolation.md#gimm-vfi) | no | OOM (1080x1920) | 2527.6 | 1520.0 | 1.7x vs portable | 4511 |
 | [`gimm-vfi-r`](models/interpolation.md#gimm-vfi) | no | OOM (1080x1920) | 2527.9 | 1520.8 | 1.7x vs portable | 4511 |

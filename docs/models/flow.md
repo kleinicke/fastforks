@@ -27,14 +27,14 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`gmflow-scale2-regrefine6-things`](#gmflow) | yes | 4.915 | 1384, 1.6x | 3212, 0.37x |
 | [`gmflow-scale2-sintel`](#gmflow) | yes | 1.975 † | 916, 1.8x | 3204, 0.37x |
 | [`gmflow-scale2-things`](#gmflow) | yes | 6.747 | 916, 1.7x | 3204, 0.37x |
-| [`megaflow`](#megaflow) | yes | 1.714 † | 699, 2.3x | 2766, 0.31x |
+| [`megaflow`](#megaflow) | yes | 1.714 † | 619, 2.6x | 2890, 0.33x |
 | [`memflow`](#memflow) | yes | 4.103 | 865, 3.6x | 1022, 0.066x |
 | [`memflow-kitti`](#memflow) | yes | 0.600 † | 865, 3.8x | 1022, 0.066x |
 | [`memflow-sintel`](#memflow) | yes | 1.218 † | 865, 3.7x | 1022, 0.065x |
-| [`memfof`](#memfof) | yes | 10.891 † | 240, 2.2x | 816, 0.38x |
-| [`memfof-kitti`](#memfof) | yes | 15.577 † | 1565 | 4038 |
-| [`memfof-sintel`](#memfof) | yes | 2.978 † | 1541 | 4018 |
-| [`memfof-spring`](#memfof) | yes | 10.780 † | 240, 4.3x | 836, 0.31x |
+| [`memfof`](#memfof) | yes | 10.891 † | 217, 2.5x | 992, 0.46x |
+| [`memfof-kitti`](#memfof) | yes | 15.577 † | 1036 | 4100 |
+| [`memfof-sintel`](#memfof) | yes | 2.978 † | 1036 | 4100 |
+| [`memfof-spring`](#memfof) | yes | 10.780 † | 216, 4.8x | 960, 0.36x |
 | [`neuflow-v2`](#neuflow_v2) | yes | 1.577 † | 59.8, 1.3x | 636, 0.14x |
 | [`neuflow-v2-sintel`](#neuflow_v2) | yes | 1.566 † | 58.9, 1.3x | 896, 0.2x |
 | [`neuflow-v2-things`](#neuflow_v2) | yes | 4.095 | 58.9, 1.3x | 896, 0.19x |
@@ -387,7 +387,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `megaflow` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1588<br>1116<br>699<br>917<br>677 | 8230 / 8786<br>2629 / 2766<br>2642 / 2766<br>2611 / 2886<br>9265 / 9300 |
+| `megaflow` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1588<br>1116<br>619<br>917<br>677 | 8230 / 8786<br>2629 / 2766<br>2646 / 2890<br>2611 / 2886<br>9265 / 9300 |
 
 <details><summary>Details</summary>
 
@@ -527,14 +527,14 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `memfof` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 531<br>433<br>240<br>291<br>160 | 2003 / 2144<br>1911 / 2196<br>749 / 816<br>2452 / 2666<br>2070 / 2132 |
-| `memfof-kitti` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | OOM<br>OOM<br>2202<br>1565<br>1951 (full flow inference with expandable CUDA segments)<br>fails: unsupported: TensorRT 11 build at 1080x1920 needs a 20 GB My | –<br>–<br>14515 / 14918<br>3805 / 4038<br>14294 / 14654<br>– |
-| `memfof-kitti` | synthetic (375x1242) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 927<br>386<br>309<br>258<br>fails: unsupported: engine build needs more than the 16 GB of this  | 1968 / 2276<br>1619 / 1856<br>786 / 916<br>2041 / 2226<br>– |
+| `memfof` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 531<br>433<br>217<br>291<br>160 | 2003 / 2144<br>1911 / 2196<br>755 / 992<br>2452 / 2666<br>2070 / 2132 |
+| `memfof-kitti` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | OOM<br>OOM<br>2202<br>1036<br>1951 (full flow inference with expandable CUDA segments)<br>fails: unsupported: TensorRT 11 build at 1080x1920 needs a 20 GB My | –<br>–<br>14515 / 14918<br>3823 / 4100<br>14294 / 14654<br>– |
+| `memfof-kitti` | synthetic (375x1242) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 927<br>386<br>195<br>258<br>fails: unsupported: engine build needs more than the 16 GB of this  | 1968 / 2276<br>1619 / 1856<br>655 / 844<br>2041 / 2226<br>– |
 | `memfof-kitti` | synthetic (384x1248) | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>1526<br>–<br>1335 (ResNet encoders with eager correlation, flow update and upsampling) | –<br>3285 / 5238<br>–<br>4252 / 5692 |
-| `memfof-sintel` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | OOM<br>2177<br>1541<br>1949<br>fails: unsupported: TensorRT 11 build at 1080x1920 needs a 20 GB My | –<br>14156 / 14418<br>3805 / 4018<br>14294 / 14636<br>– |
-| `memfof-sintel` | synthetic (375x1242) | original<br>portable<br>kernels<br>portable + torch.compile | 894<br>385<br>309<br>258 | 1968 / 2176<br>1619 / 1836<br>786 / 876<br>2041 / 2226 |
+| `memfof-sintel` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | OOM<br>2177<br>1036<br>1949<br>fails: unsupported: TensorRT 11 build at 1080x1920 needs a 20 GB My | –<br>14156 / 14418<br>3823 / 4100<br>14294 / 14636<br>– |
+| `memfof-sintel` | synthetic (375x1242) | original<br>portable<br>kernels<br>portable + torch.compile | 894<br>385<br>195<br>258 | 1968 / 2176<br>1619 / 1836<br>655 / 844<br>2041 / 2226 |
 | `memfof-sintel` | synthetic (384x1248) | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>1528<br>–<br>1334 (ResNet encoders with eager correlation, flow update and upsampling) | –<br>3285 / 5238<br>–<br>4252 / 5692 |
-| `memfof-spring` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1035<br>433<br>240<br>310<br>161 | 2340 / 2676<br>1900 / 2196<br>749 / 836<br>2452 / 2666<br>2108 / 2162 |
+| `memfof-spring` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1035<br>433<br>216<br>310<br>161 | 2340 / 2676<br>1900 / 2196<br>755 / 960<br>2452 / 2666<br>2108 / 2162 |
 | `memfof-spring` | 1088x1920 | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>–<br>–<br>160 (fixed 1088x1920 source pair) | –<br>–<br>–<br>2070 / 2112 |
 
 <details><summary>Details</summary>
@@ -565,7 +565,7 @@ Commercial use: yes.
 - `memfof-spring` 1080x1920, first call: portable + torch.compile 44 s (cold Inductor cache), TensorRT fp16 91 s (ONNX + engine).
 - `memfof-spring` 1088x1920, first call: TensorRT fp16 96 s (ONNX + engine).
 - `memfof` original 1080x1920: torch.autocast(float16) around the call; upstream MEMFOF + scale_and_forward_flow, iters=8, scale=0, frames (image1, image1, image2)
-- `memfof-kitti` portable 1080x1920, kernels 1080x1920: The eager CUDA path keeps softmax row groups aligned and bounds the recurrent pointwise workspace. The paired 1080p synthetic and two resized KITTI outputs match bitwise. Five full API calls.
+- `memfof-kitti` portable 1080x1920: The eager CUDA path keeps softmax row groups aligned and bounds the recurrent pointwise workspace. The paired 1080p synthetic and two resized KITTI outputs match bitwise. Five full API calls.
 - `memfof-kitti` original 375x1242: upstream MEMFOF + scale_and_forward_flow, iters=8, scale=1, frames (image1, image1, image2)
 - `memfof-kitti` portable 384x1248: Portable baseline recorded in the same archived timing run as the TensorRT profile at this input size.
 - `memfof-sintel` original 375x1242: upstream MEMFOF + scale_and_forward_flow, iters=8, scale=1, frames (image1, image1, image2)

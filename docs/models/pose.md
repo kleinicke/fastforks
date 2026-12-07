@@ -25,8 +25,8 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`mediapipe-face-landmarker`](#mediapipe_face) | yes | no kernels | no kernels |
 | [`mediapipe-hand-landmarker`](#mediapipe_hand) | yes | no kernels | no kernels |
 | [`nlf-l`](#nlf) | no | 35.1, 3.1x | 482, 0.73x |
-| [`retinaface-mobilenet0.25`](#retinaface) | yes | 2.74, 27.7x | 128, 1.2x |
-| [`retinaface-resnet50`](#retinaface) | yes | 11.7, 6.8x | 464, 0.95x |
+| [`retinaface-mobilenet0.25`](#retinaface) | yes | 1.93, 39.3x | 172, 1.6x |
+| [`retinaface-resnet50`](#retinaface) | yes | 11.1, 7.1x | 474, 0.97x |
 | [`rf-detr-keypoint-preview`](#rfdetr_keypoint) | yes | 8.98, 2.1x | 224, 0.92x |
 | [`rtmo-l`](#rtmo) | yes | 8.30, 2.1x | 228, 0.35x |
 | [`rtmo-m`](#rtmo) | yes | 6.85, 2.1x | 212, 0.59x |
@@ -636,8 +636,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `retinaface-resnet50` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 81.0<br>79.4<br>24.3<br>11.7<br>16.5<br>9.10 (network only) | 545 / 648<br>371 / 490<br>405 / 504<br>379 / 464<br>374 / 444<br>451 / 462 |
-| `retinaface-mobilenet0.25` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 75.9<br>77.4<br>3.44<br>2.74<br>2.16<br>0.982 (network only) | 110 / 128<br>87 / 110<br>86 / 108<br>105 / 128<br>125 / 148<br>133 / 144 |
+| `retinaface-resnet50` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 81.0<br>79.4<br>24.3<br>11.1<br>16.5<br>9.10 (network only) | 545 / 648<br>371 / 490<br>405 / 504<br>386 / 474<br>374 / 444<br>451 / 462 |
+| `retinaface-mobilenet0.25` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 75.9<br>77.4<br>3.44<br>1.93<br>2.16<br>0.982 (network only) | 110 / 128<br>87 / 110<br>86 / 108<br>106 / 172<br>125 / 148<br>133 / 144 |
 
 <details><summary>Details</summary>
 

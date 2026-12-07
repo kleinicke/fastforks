@@ -21,16 +21,16 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`efficientvit-sam-xl1`](#efficientvit_sam) | yes | 15.3, 2.7x | 686, 0.67x |
 | [`insid3-vitl16`](#insid3) | yes | 143, 5.0x | 1106, 0.63x |
 | [`mobile-sam`](#mobile_sam) | yes | 7.22, 3.3x | 296, 1.0x |
-| [`sam-hq-vit-b`](#sam_hq) | yes | 34.2, 3.0x | 402, 0.23x |
-| [`sam-hq-vit-h`](#sam_hq) | yes | 127, 2.5x | 1526, 0.35x |
-| [`sam-hq-vit-l`](#sam_hq) | yes | 72.7, 2.8x | 882, 0.29x |
-| [`sam-vit-b`](#sam) | yes | 31.9, 3.1x | 380, 0.21x |
-| [`sam-vit-h`](#sam) | yes | 124, 2.5x | 1524, 0.28x |
-| [`sam-vit-l`](#sam) | yes | 70.3, 2.8x | 842, 0.24x |
-| [`sam2.1-hiera-base-plus`](#sam2) | yes | 22.6, 2.1x | 490, 0.56x |
-| [`sam2.1-hiera-large`](#sam2) | yes | 49.2, 1.8x | 836, 0.55x |
-| [`sam2.1-hiera-small`](#sam2) | yes | 15.6, 2.7x | 386, 0.58x |
-| [`sam2.1-hiera-tiny`](#sam2) | yes | 13.9, 2.7x | 362, 0.57x |
+| [`sam-hq-vit-b`](#sam_hq) | yes | 24.4, 4.2x | 456, 0.26x |
+| [`sam-hq-vit-h`](#sam_hq) | yes | 125, 2.5x | 1700, 0.39x |
+| [`sam-hq-vit-l`](#sam_hq) | yes | 59.3, 3.4x | 894, 0.3x |
+| [`sam-vit-b`](#sam) | yes | 22.2, 4.4x | 378, 0.21x |
+| [`sam-vit-h`](#sam) | yes | 122, 2.5x | 1686, 0.31x |
+| [`sam-vit-l`](#sam) | yes | 56.9, 3.5x | 860, 0.25x |
+| [`sam2.1-hiera-base-plus`](#sam2) | yes | 17.2, 2.7x | 462, 0.53x |
+| [`sam2.1-hiera-large`](#sam2) | yes | 38.1, 2.3x | 836, 0.55x |
+| [`sam2.1-hiera-small`](#sam2) | yes | 11.0, 3.8x | 334, 0.5x |
+| [`sam2.1-hiera-tiny`](#sam2) | yes | 9.69, 3.9x | 322, 0.51x |
 | [`sam3`](#sam3) | yes | 103, 2.5x | 1922, 0.9x |
 
 <a id="clipseg"></a>
@@ -348,9 +348,9 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `sam-hq-vit-b` | synthetic (1024x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 172<br>103<br>48.3<br>34.2<br>39.4<br>28.0 (image encoder only) | 2886 / 2934<br>1704 / 1756<br>375 / 422<br>369 / 402<br>372 / 422<br>609 / 642 |
-| `sam-hq-vit-l` | synthetic (1024x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 412<br>202<br>114<br>72.7<br>97.0<br>68.3 (image encoder only) | 4545 / 4576<br>2969 / 3018<br>834 / 862<br>824 / 882<br>822 / 902<br>1482 / 1538 |
-| `sam-hq-vit-h` | synthetic (1024x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 738<br>311<br>213<br>127<br>187<br>125 (image encoder only) | 5848 / 5896<br>4266 / 4318<br>1488 / 1526<br>1473 / 1526<br>1476 / 1526<br>2790 / 2818 |
+| `sam-hq-vit-b` | synthetic (1024x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 172<br>103<br>48.3<br>24.4<br>39.4<br>28.0 (image encoder only) | 2886 / 2934<br>1704 / 1756<br>375 / 422<br>356 / 456<br>372 / 422<br>609 / 642 |
+| `sam-hq-vit-l` | synthetic (1024x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 412<br>202<br>114<br>59.3<br>97.0<br>68.3 (image encoder only) | 4545 / 4576<br>2969 / 3018<br>834 / 862<br>794 / 894<br>822 / 902<br>1482 / 1538 |
+| `sam-hq-vit-h` | synthetic (1024x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 738<br>311<br>213<br>125<br>187<br>125 (image encoder only) | 5848 / 5896<br>4266 / 4318<br>1488 / 1526<br>1474 / 1700<br>1476 / 1526<br>2790 / 2818 |
 
 <details><summary>Details</summary>
 
@@ -419,9 +419,9 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `sam-vit-b` | synthetic (1024x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 168<br>98.2<br>46.6<br>31.9<br>40.9<br>27.3 (image encoder only) | 2798 / 2832<br>1769 / 1802<br>365 / 400<br>359 / 380<br>362 / 400<br>545 / 582 |
-| `sam-vit-l` | synthetic (1024x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 406<br>197<br>113<br>70.3<br>97.2<br>67.5 (image encoder only) | 4428 / 4474<br>3411 / 3464<br>821 / 882<br>811 / 842<br>793 / 862<br>1453 / 1520 |
-| `sam-vit-h` | synthetic (1024x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 734<br>306<br>211<br>124<br>188<br>124 (image encoder only) | 5702 / 5754<br>5295 / 5404<br>1472 / 1504<br>1457 / 1524<br>1436 / 1484<br>2744 / 2784 |
+| `sam-vit-b` | synthetic (1024x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 168<br>98.2<br>46.6<br>22.2<br>40.9<br>27.3 (image encoder only) | 2798 / 2832<br>1769 / 1802<br>365 / 400<br>343 / 378<br>362 / 400<br>545 / 582 |
+| `sam-vit-l` | synthetic (1024x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 406<br>197<br>113<br>56.9<br>97.2<br>67.5 (image encoder only) | 4428 / 4474<br>3411 / 3464<br>821 / 882<br>781 / 860<br>793 / 862<br>1453 / 1520 |
+| `sam-vit-h` | synthetic (1024x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 734<br>306<br>211<br>122<br>188<br>124 (image encoder only) | 5702 / 5754<br>5295 / 5404<br>1472 / 1504<br>1458 / 1686<br>1436 / 1484<br>2744 / 2784 |
 
 <details><summary>Details</summary>
 
@@ -489,10 +489,10 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `sam2.1-hiera-tiny` | synthetic (1024x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 66.3<br>38.0<br>16.6<br>13.9<br>14.2<br>8.56 (image encoder only) | 622 / 676<br>577 / 636<br>304 / 382<br>316 / 362<br>270 / 322<br>414 / 446 |
-| `sam2.1-hiera-small` | synthetic (1024x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 74.8<br>41.8<br>18.8<br>15.6<br>14.9<br>9.93 (image encoder only) | 649 / 698<br>618 / 662<br>318 / 366<br>330 / 386<br>283 / 326<br>429 / 452 |
-| `sam2.1-hiera-base-plus` | synthetic (1024x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 107<br>47.2<br>31.9<br>22.6<br>26.4<br>16.7 (image encoder only) | 830 / 868<br>823 / 870<br>400 / 444<br>422 / 490<br>365 / 404<br>588 / 620 |
-| `sam2.1-hiera-large` | synthetic (1024x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 242<br>86.4<br>68.0<br>49.2<br>59.5<br>38.1 (image encoder only) | 1474 / 1518<br>1656 / 1724<br>730 / 768<br>751 / 836<br>678 / 748<br>1212 / 1232 |
+| `sam2.1-hiera-tiny` | synthetic (1024x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 66.3<br>38.0<br>16.6<br>9.69<br>14.2<br>8.56 (image encoder only) | 622 / 676<br>577 / 636<br>304 / 382<br>263 / 322<br>270 / 322<br>414 / 446 |
+| `sam2.1-hiera-small` | synthetic (1024x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 74.8<br>41.8<br>18.8<br>11.0<br>14.9<br>9.93 (image encoder only) | 649 / 698<br>618 / 662<br>318 / 366<br>277 / 334<br>283 / 326<br>429 / 452 |
+| `sam2.1-hiera-base-plus` | synthetic (1024x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 107<br>47.2<br>31.9<br>17.2<br>26.4<br>16.7 (image encoder only) | 830 / 868<br>823 / 870<br>400 / 444<br>367 / 462<br>365 / 404<br>588 / 620 |
+| `sam2.1-hiera-large` | synthetic (1024x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 242<br>86.4<br>68.0<br>38.1<br>59.5<br>38.1 (image encoder only) | 1474 / 1518<br>1656 / 1724<br>730 / 768<br>689 / 836<br>678 / 748<br>1212 / 1232 |
 
 <details><summary>Details</summary>
 
@@ -515,8 +515,8 @@ Commercial use: yes.
 - `sam2.1-hiera-small` original 1024x1024: torch.autocast(float16) around the call
 - `sam2.1-hiera-base-plus` original 1024x1024: torch.autocast(float16) around the call
 - `sam2.1-hiera-large` original 1024x1024: torch.autocast(float16) around the call
-- `sam2.1-hiera-tiny` load / first call: original 0.41 s / 0.147 s, portable 0.25 s / 0.017† s, kernels 0.11† s / 0.014† s
-- `sam2.1-hiera-small` load / first call: original 0.48 s / 0.136 s, portable 0.36 s / 0.019† s, kernels 0.13† s / 0.016† s
+- `sam2.1-hiera-tiny` load / first call: original 0.41 s / 0.147 s, portable 0.25 s / 0.017† s, kernels 0.99 s / 0.167 s
+- `sam2.1-hiera-small` load / first call: original 0.48 s / 0.136 s, portable 0.36 s / 0.019† s, kernels 1.07 s / 0.156 s
 - `sam2.1-hiera-base-plus` load / first call: original 0.74 s / 0.143 s, portable 0.8 s / 0.263 s, kernels 1.15 s / 0.24 s
 - `sam2.1-hiera-large` load / first call: original 1.95 s / 0.184 s, portable 1.46 s / 0.235 s, kernels 2.07 s / 0.218 s
 - † measured after the portable load or an earlier input in the same process.

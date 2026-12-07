@@ -17,15 +17,15 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`birefnet-lite`](#birefnet) | yes | – | 36.9, 2.0x | 658, 0.68x |
 | [`inspyrenet`](#inspyrenet) | yes | – | 53.7, 4.5x | 1192, 0.37x |
 | [`inspyrenet-fast`](#inspyrenet) | yes | – | 15.8, 4.5x | 454, 0.54x |
-| [`isnet`](#isnet) | yes | – | 12.1, 3.2x | 522, 0.5x |
-| [`isnet-general-use`](#isnet) | yes | – | 12.1, 3.2x | 522, 0.5x |
+| [`isnet`](#isnet) | yes | – | 8.91, 4.3x | 334, 0.32x |
+| [`isnet-general-use`](#isnet) | yes | – | 8.91, 4.3x | 334, 0.32x |
 | [`matanyone`](#matanyone) | no | – | 911, 1.3x | 2706, 0.84x |
 | [`rmbg-2.0`](#birefnet) | no | – | 83.5, 1.8x | 1116, 0.56x |
-| [`u2net`](#u2net) | yes | – | 5.18, 3.1x | 236, 0.47x |
-| [`u2net-human-seg`](#u2net) | yes | – | 5.14, 3.1x | 236, 0.47x |
-| [`u2netp`](#u2net) | yes | – | 2.92, 5.1x | 124, 0.39x |
-| [`vitmatte-b`](#vitmatte) | yes | – | 83.9, 3.1x | 790, 0.15x |
-| [`vitmatte-s`](#vitmatte) | yes | – | 50.2, 2.8x | 664, 0.26x |
+| [`u2net`](#u2net) | yes | – | 4.43, 3.6x | 236, 0.47x |
+| [`u2net-human-seg`](#u2net) | yes | – | 4.43, 3.6x | 236, 0.47x |
+| [`u2netp`](#u2net) | yes | – | 2.50, 5.9x | 130, 0.41x |
+| [`vitmatte-b`](#vitmatte) | yes | – | 75.3, 3.4x | 1054, 0.21x |
+| [`vitmatte-s`](#vitmatte) | yes | – | 47.2, 3.0x | 868, 0.34x |
 
 <a id="ben2"></a>
 
@@ -216,8 +216,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `isnet-general-use` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 38.5<br>21.0<br>12.1<br>13.1<br>6.66 | 993 / 1042<br>512 / 562<br>487 / 522<br>350 / 400<br>404 / 436 |
-| `isnet` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 38.5<br>21.0<br>12.1<br>13.1<br>6.70 | 993 / 1042<br>512 / 562<br>487 / 522<br>350 / 400<br>404 / 436 |
+| `isnet-general-use` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 38.5<br>21.0<br>8.91<br>13.1<br>6.66 | 993 / 1042<br>512 / 562<br>241 / 334<br>350 / 400<br>404 / 436 |
+| `isnet` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 38.5<br>21.0<br>8.91<br>13.1<br>6.70 | 993 / 1042<br>512 / 562<br>241 / 334<br>350 / 400<br>404 / 436 |
 
 <details><summary>Details</summary>
 
@@ -330,9 +330,9 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `u2net` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 15.9<br>9.77<br>5.18<br>9.09<br>3.07 | 476 / 502<br>240 / 278<br>161 / 236<br>221 / 258<br>335 / 390 |
-| `u2netp` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 14.8<br>15.1<br>2.92<br>5.73<br>1.87 | 280 / 314<br>139 / 180<br>72 / 124<br>129 / 144<br>206 / 236 |
-| `u2net-human-seg` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 16.0<br>10.0<br>5.14<br>6.18<br>3.08 | 476 / 502<br>240 / 278<br>161 / 236<br>193 / 234<br>335 / 390 |
+| `u2net` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 15.9<br>9.77<br>4.43<br>9.09<br>3.07 | 476 / 502<br>240 / 278<br>160 / 236<br>221 / 258<br>335 / 390 |
+| `u2netp` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 14.8<br>15.1<br>2.50<br>5.73<br>1.87 | 280 / 314<br>139 / 180<br>72 / 130<br>129 / 144<br>206 / 236 |
+| `u2net-human-seg` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 16.0<br>10.0<br>4.43<br>6.18<br>3.08 | 476 / 502<br>240 / 278<br>160 / 236<br>193 / 234<br>335 / 390 |
 
 <details><summary>Details</summary>
 
@@ -393,8 +393,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `vitmatte-s` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 140<br>102<br>50.2<br>81.9<br>54.6 | 2536 / 2582<br>1401 / 1524<br>591 / 664<br>1025 / 1284<br>876 / 920 |
-| `vitmatte-b` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 257<br>180<br>83.9<br>157<br>108 | 5070 / 5128<br>891 / 1036<br>722 / 790<br>1166 / 1472<br>1233 / 1262 |
+| `vitmatte-s` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 140<br>102<br>47.2<br>81.9<br>54.6 | 2536 / 2582<br>1401 / 1524<br>595 / 868<br>1025 / 1284<br>876 / 920 |
+| `vitmatte-b` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 257<br>180<br>75.3<br>157<br>108 | 5070 / 5128<br>891 / 1036<br>731 / 1054<br>1166 / 1472<br>1233 / 1262 |
 
 <details><summary>Details</summary>
 

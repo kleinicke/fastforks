@@ -13,16 +13,16 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | model | commercial | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
 |---|---|---|---|
 | [`anysplat`](#anysplat) | no | 320, 2.3x | 4214, 0.45x |
-| [`depthsplat-small-re10k`](#depthsplat) | yes | 91.4, 1.4x | 844, 0.14x |
+| [`depthsplat-small-re10k`](#depthsplat) | yes | 58.4, 2.2x | 1074, 0.18x |
 | [`lingbot-map`](#lingbot_map) | yes | 456, 2.2x | 4050, 0.53x |
 | [`mapanything-apache`](#mapanything) | yes | 388, 5.1x | 3814, 0.44x |
 | [`mvsanywhere`](#mvsanywhere) | no | 35.2, 6.2x | 760, 0.51x |
-| [`mvsplat-re10k`](#mvsplat) | yes | 123, 2.3x | 1512, 0.36x |
+| [`mvsplat-re10k`](#mvsplat) | yes | 83.4, 3.3x | 1186, 0.29x |
 | [`patchmatchnet`](#patchmatchnet) | yes | 29.5, 7.4x | 772, 0.61x |
 | [`pi3`](#pi3) | no | 511, 2.1x | 2294, 0.38x |
 | [`resplat-base-re10k`](#resplat) | no | 1169, 2.2x | 5546, 0.44x |
 | [`resplat-small-dl3dv`](#resplat) | yes | 313, 1.6x | 1208, 0.22x |
-| [`triposr`](#triposr) | yes | 112 | 1046 |
+| [`triposr`](#triposr) | yes | 80.9 | 1156 |
 | [`vggt-1b`](#vggt) | no | 413, 2.3x | 3694, 0.5x |
 | [`vggt-omega-1b-512`](#vggt_omega) | no | 388, 2.3x | 3090, 0.52x |
 
@@ -95,7 +95,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `depthsplat-small-re10k` | synthetic (336x518) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 126<br>122<br>91.4<br>82.2<br>86.4 | 5694 / 5892<br>764 / 854<br>766 / 844<br>5432 / 5526<br>3148 / 3194 |
+| `depthsplat-small-re10k` | synthetic (336x518) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 126<br>122<br>58.4<br>82.2<br>86.4 | 5694 / 5892<br>764 / 854<br>549 / 1074<br>5432 / 5526<br>3148 / 3194 |
 
 <details><summary>Details</summary>
 
@@ -325,7 +325,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `mvsplat-re10k` | synthetic (336x518) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 279<br>182<br>123<br>115<br>106 | 2889 / 4160<br>1134 / 1212<br>928 / 1512<br>2762 / 2810<br>4953 / 4972 |
+| `mvsplat-re10k` | synthetic (336x518) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 279<br>182<br>83.4<br>115<br>106 | 2889 / 4160<br>1134 / 1212<br>907 / 1186<br>2762 / 2810<br>4953 / 4972 |
 
 <details><summary>Details</summary>
 
@@ -589,7 +589,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `triposr` | TripoSR example chair (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1628<br>358<br>112<br>279<br>43.1 | 2557 / 3230<br>1656 / 1906<br>1025 / 1046<br>1768 / 1844<br>1810 / 1834 |
+| `triposr` | TripoSR example chair (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1628<br>358<br>80.9<br>279<br>43.1 | 2557 / 3230<br>1656 / 1906<br>1048 / 1156<br>1768 / 1844<br>1810 / 1834 |
 
 <details><summary>Details</summary>
 
