@@ -405,7 +405,8 @@ def fastforks.ocr.scan_codes(image: 'ImageLike', formats: 'str | list[str]' = 'c
 def fastforks.patch(model: 'nn.Module', *, mode: 'str' = 'auto', device: 'torch.device | str | None' = None, dtype: 'str | torch.dtype | None' = None) -> 'FastModel'
 def fastforks.pose._api.Pose3DResult.to_list(self) -> 'list[dict[str, Any]]'
 def fastforks.pose._api.PoseMeshResult.mesh(self, person: 'int' = 0) -> 'Mesh'
-def fastforks.pose._api.PoseModel.__call__(self, image: 'ImageLike', *, boxes: 'BoxesLike | Sequence[BoxesLike] | None' = None) -> 'PoseResult | list[PoseResult]'
+def fastforks.pose._api.PoseModel.__call__(self, image: 'ImageLike', *, boxes: 'BoxesLike | Sequence[BoxesLike] | None' = None, intrinsics: 'ArrayLike | None' = None) -> 'PoseResult | list[PoseResult]'
+def fastforks.pose._api.PoseModel.example_inputs(self, height: 'int | None' = None, width: 'int | None' = None, *, batch: 'int' = 1) -> 'tuple[torch.Tensor, ...]'
 def fastforks.pose._api.PoseResult.to_list(self) -> 'list[dict[str, Any]]'
 def fastforks.pose.anonymize(images: 'ImageLike | Sequence[ImageLike] | np.ndarray | torch.Tensor | str | Path', *, faces: 'str | PoseModel' = 'retinaface-resnet50', people: 'str | DetectionModel | None' = None, method: "Literal['blur', 'pixelate']" = 'blur', blocks: 'int' = 8, margin: 'float' = 0.2, score_threshold: 'float' = 0.5, video: 'bool' = False, hold: 'int' = 15, mode: "Literal['auto', 'portable', 'kernels']" = 'auto', device: 'str | torch.device | None' = None) -> 'Anonymized'
 def fastforks.pose.list_models(filter: 'str | Sequence[str]' = '*', *, exclude_filters: 'str | Sequence[str]' = (), commercial: 'Commercial | None' = None, tier: 'Tier | None' = None, family: 'str | None' = None, runnable: 'bool | None' = None) -> 'list[str]'
@@ -1399,6 +1400,7 @@ option depth.unidepth_v2.confidence
 option depth.unik3d.confidence
 option depth.unik3d.resolution_level
 option depth.video_depth_anything.short_side aliases input_size
+option depth.zipdepth.cuda_graphs
 option depth.zipdepth.short_side aliases input_size
 option depth.zoedepth.flip
 option depth.zoedepth.pad_input
@@ -1565,6 +1567,7 @@ option pose.vitpose.stream
 option pose.yunet.cuda_graphs
 option pose.yunet.score_threshold
 option promptable_segmentation.clipseg.cuda_graphs
+option promptable_segmentation.edgetam.cuda_graphs
 option promptable_segmentation.efficientvit_sam.cuda_graphs
 option promptable_segmentation.mobile_sam.cuda_graphs
 option promptable_segmentation.sam.cuda_graphs
@@ -1586,6 +1589,7 @@ option restoration.seedvr2.seed
 option restoration.seedvr2.stream
 option restoration.uvdoc.cuda_graphs
 option retrieval.boq.stream
+option retrieval.lvface.cuda_graphs
 option retrieval.megaloc.stream
 option segmentation.dinov2_linear.cuda_graphs
 option segmentation.sapiens.stream
