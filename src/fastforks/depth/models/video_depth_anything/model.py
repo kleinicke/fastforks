@@ -31,6 +31,7 @@ from fastforks._core.runner import host
 from fastforks._core.tracing import in_onnx_export
 from fastforks._core.upload import device_tensor
 from fastforks.depth._runner import Forward, Runner, scale
+from fastforks.depth.models.depth_anything_v2.fused import FusedHead
 from fastforks.shared import mlx_wrap
 from fastforks.shared.depth_anything_v2 import DINOv2, fold_layer_scale, use_fast_vit, use_sdpa_attention
 
@@ -53,6 +54,7 @@ from .params import (
 if TYPE_CHECKING:
     from fastforks.depth._api import Clip
     from fastforks.depth._runner import Context
+    from fastforks.kernels.dpt_fused import DptFused
 
 DECODE_BATCH = 4  # fixed: the upstream head's decoder micro-batch size
 _OUTPUT_BATCH = 2  # fixed: bound the eager full-resolution output convolution workspace
@@ -335,62 +337,89 @@ def _temporal(module: nn.Module, frames: torch.Tensor) -> torch.Tensor:
     return temporal[0].transpose(0, 1)
 
 
-def _partial_head(head: DPTHeadTemporal, feats: list[torch.Tensor], h: int, w: int, valid: int) -> torch.Tensor:
-    """Adapt ByteDance's DPT head to decode only the output prefix of a padded window.
+class _TemporalHead(FusedHead):
+    """`DPTHeadTemporal` on the `dpt_fused` head (dense NHWC fp16), the fp16 motion modules between its stages.
 
-    All four motion modules still see the full 32 frames. Only the operations after
-    the last motion module can drop padded frames without changing the real frames.
+    The motion modules run on the channels-last views of the NHWC maps. After the last one, the fusion blocks and the
+    output convs decode `DECODE_BATCH` frames at a time and only the window's valid prefix (the frames are
+    independent there).
     """
-    ph, pw = h // PATCH, w // PATCH
-    maps = []
-    for i, tokens in enumerate(feats[::2]):
-        x = tokens
-        if head.use_clstoken:
-            readout = feats[2 * i + 1].unsqueeze(1).expand_as(x)
-            x = head.readout_projects[i](torch.cat((x, readout), -1))
-        x = x.transpose(1, 2).reshape(INFER_LEN, x.shape[-1], ph, pw).contiguous(memory_format=head.fastforks_layout)
-        maps.append(head.resize_layers[i](head.projects[i](x)))
 
-    low, mid, high, coarse = maps
-    del maps
-    scratch = head.scratch
-    low = scratch.layer1_rn(low)
-    mid = scratch.layer2_rn(mid)
-    high = scratch.layer3_rn(_temporal(head.motion_modules[0], high))
-    coarse = scratch.layer4_rn(_temporal(head.motion_modules[1], coarse))
-    path = scratch.refinenet4(coarse, size=high.shape[2:])
-    del coarse
-    path = _temporal(head.motion_modules[2], path)
-    path = scratch.refinenet3(path, high, size=mid.shape[2:])
-    del high
-    path = _temporal(head.motion_modules[3], path)
+    def __init__(self, head: DPTHeadTemporal, device: torch.device, k: DptFused) -> None:
+        super().__init__(head, device, k)
+        self.motion = head.motion_modules
 
-    result = []
-    for start in range(0, valid, DECODE_BATCH):
-        section = slice(start, min(start + DECODE_BATCH, valid))
-        x = scratch.refinenet2(path[section], mid[section], size=low.shape[2:])
-        x = scratch.refinenet1(x, low[section])
-        x = F.interpolate(scratch.output_conv1(x), (h, w), mode="bilinear", align_corners=True)
-        with torch.autocast("cuda", enabled=False):
-            depth = scratch.output_conv2(x.float()).to(x.dtype)
-        result.append(F.relu(depth[:, 0]).float())
-    return result[0] if len(result) == 1 else torch.cat(result)
+    def _temporal(self, i: int, x: torch.Tensor) -> torch.Tensor:
+        y = _temporal(self.motion[i], x.permute(0, 3, 1, 2))
+        return y.permute(0, 2, 3, 1).contiguous()
+
+    def _lateral(self, i: int, t: torch.Tensor, gh: int, gw: int) -> tuple[torch.Tensor, torch.Tensor]:
+        """Layer `i` tokens -> its `layer*_rn` map and that map's ReLU (motion modules 0 / 1 on layers 3 / 4)."""
+        k = self.k
+        (wp, bp), rz, rn = self.projects[i], self.resize[i], self.rn[i]
+        x = k.gemm(t.contiguous(), wp, bp).view(t.shape[0], gh, gw, -1)
+        if rz is not None and rz[0] == "deconv":
+            _, wg, bg, s = rz
+            x = k.gemm(x, wg, bg, shuffle=(gh, gw, s, s))
+        elif rz is not None:
+            x = self._conv(x, rz[1:])
+        if i >= 2:  # noqa: PLR2004 - layers 3 and 4 pass the first two motion modules
+            x = self._temporal(i - 2, x)
+        r = x.new_empty((*x.shape[:3], rn[0].shape[0]))
+        return self._conv(x, rn, y2=r), r
+
+    def _size(self, i: int, gh: int, gw: int) -> tuple[int, int]:
+        """Height, width of layer `i`'s map."""
+        rz = self.resize[i]
+        if rz is None:
+            return gh, gw
+        if rz[0] == "deconv":
+            return rz[3] * gh, rz[3] * gw
+        w, _, pad, stride = rz[1:]
+        return (gh + 2 * pad - w.shape[1]) // stride + 1, (gw + 2 * pad - w.shape[2]) // stride + 1
+
+    def window(self, tokens: list[torch.Tensor], gh: int, gw: int, valid: int) -> torch.Tensor:
+        """Tokens `[32, gh * gw, C]` of the 4 layers -> ReLU depth `[valid, 14 gh, 14 gw]` (fp32).
+
+        Layers 1 and 2 feed only the per-frame decoder: their maps are built per decoded slice of valid frames.
+        """
+        high = self._lateral(2, tokens[2], gh, gw)
+        p = self._fuse(3, *self._lateral(3, tokens[3], gh, gw), None, None, (high[0].shape[1], high[0].shape[2]))
+        p = self._temporal(2, p)
+        p = self._fuse(2, p, None, *high, self._size(1, gh, gw))
+        del high
+        p = self._temporal(3, p)
+        low = self._size(0, gh, gw)
+        out = []
+        for start in range(0, valid, DECODE_BATCH):
+            s = slice(start, min(start + DECODE_BATCH, valid))
+            q = self._fuse(1, p[s], None, *self._lateral(1, tokens[1][s], gh, gw), low)
+            q = self._fuse(0, q, None, *self._lateral(0, tokens[0][s], gh, gw), (2 * low[0], 2 * low[1]))
+            out.append(self.output(q, gh, gw))
+            del q
+        return out[0] if len(out) == 1 else torch.cat(out)
 
 
 class Kernels(_Video):
-    """fp16 network: the `fastbb` DINOv2 (`use_fast_vit`) and the portable runner's fp16 head.
+    """fp16 network: the `fastbb` DINOv2 (`use_fast_vit`, `dpt_fused` epilogues) and the `dpt_fused` head.
 
-    `use_fast_vit`: fp16-accumulate GEMMs and flash attention; the head: SDPA temporal attention, the last output conv
-    in fp32.
+    `use_fast_vit`: fp16-accumulate GEMMs and flash attention; the head: `_TemporalHead` (the 1-channel output conv in
+    fp32), SDPA temporal attention in its motion modules.
     """
 
     def __init__(self, ctx: Context) -> None:
         """Build the network, convert the encoder and the head."""
+        from fastforks.kernels.dpt_fused import load as load_dpt_fused  # noqa: PLC0415 - torch runners only
+
         super().__init__(ctx)
-        self.net = _cpu_net(ctx).to(ctx.device)
-        use_fast_vit(self.net.pretrained)
-        pure_half(self.net.head, fp32=[self.net.head.scratch.output_conv2])
-        self.net.head.fastforks_layout = torch.channels_last  # token maps as the convs store them
+        net = _cpu_net(ctx)
+        k = load_dpt_fused(ctx.device)
+        self.head = _TemporalHead(net.head, ctx.device, k)
+        for name in ("projects", "resize_layers", "scratch"):  # converted into `self.head`
+            delattr(net.head, name)
+        self.net = net.to(ctx.device)
+        use_fast_vit(self.net.pretrained, fused=k)
+        pure_half(self.net.head)
 
     def _encode_frames(self, image: torch.Tensor | Clip, ids: list[int], size: tuple[int, int]) -> list[torch.Tensor]:
         # Clip reads convert each requested RGB frame to float32. Bound that full-resolution copy as well as the
@@ -436,10 +465,7 @@ class Kernels(_Video):
             reference[1] = target[KEYFRAMES[1]].clone()
 
     def _window(self, feats: list[torch.Tensor], h: int, w: int, valid: int) -> torch.Tensor:
-        """Use the shortened per-frame decoder for the last, possibly padded window."""
-        if valid == INFER_LEN:
-            return super()._window(feats, h, w, valid)
-        return _partial_head(self.net.head, feats, h, w, valid)
+        return self.head.window(feats[::2], h // PATCH, w // PATCH, valid)
 
 
 RUNNERS = {

@@ -301,6 +301,11 @@ class FusedHead:
         lateral, relu = laterals.pop()
         p = self._fuse(0, p, None, lateral, relu, (2 * lateral.shape[1], 2 * lateral.shape[2]))
         del lateral, relu
+        return self.output(p, gh, gw)
+
+    def output(self, p: torch.Tensor, gh: int, gw: int) -> torch.Tensor:
+        """The output convs on the last fusion map `p` -> `[B, 14 gh, 14 gw]` fp32 (see `__call__`)."""
+        k = self.k
         p = self._conv(p, self.oc1)
         o = k.bilinear(p, (14 * gh, 14 * gw), align_corners=True)
         del p

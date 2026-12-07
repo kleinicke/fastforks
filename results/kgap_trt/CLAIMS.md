@@ -194,3 +194,5 @@ CLAIM opus-kgap2 rtmw-x-384 kernels: depthwise convs on dw_conv (same bits) + pa
 DONE opus-kgap2 rtmw-x-384 dw_conv + pad_conv card-libs gates: -1.6 % (bit-equal) / -3.8 % / -5.4 % both, goldens rtmw pass; memfof pad_conv gate same as before (spring fails, known) (LOG 211) 2026-12-07
 CLAIM opus-kgap2 HRNet fuse-layer add / upsample-add chains + ReLU in one halo_conv launch (gated, same bits) (LOG 212) 2026-12-07
 DONE opus-kgap2 HRNet fuse-layer sums in one halo_conv up_add launch: w32-384 -5.2 %, w48-384 -4.7 %, bit-equal, goldens pass (LOG 212) 2026-12-07
+CLAIM opus-kgap2 video-depth-anything kernels: dpt_fused encoder epilogues + DPT head on FusedHead pieces (motion modules between) (LOG 213) 2026-12-07
+DONE opus-kgap2 video-depth-anything dpt_fused head + encoder epilogues: clip 351.1 -> 220.8 ms (-37 %), peak -335 MiB, image -17 %, goldens pass + recorded (LOG 213) 2026-12-07

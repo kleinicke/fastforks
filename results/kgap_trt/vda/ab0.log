@@ -1,0 +1,100 @@
+## base 3a67adc26 + working tree 2026-12-07 09:05:10 NVIDIA GeForce RTX 5060 Ti
+### base video-depth-anything-s 32x994x1482
+Traceback (most recent call last):
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/results/kgap_trt/gap9/prof_vda.py", line 32, in <module>
+    torch.save(y.float().cpu(), sys.argv[6])
+               ^^^^^^^
+AttributeError: 'NoneType' object has no attribute 'float'
+### base video-depth-anything-s 480x640 (one image)
+{"ref": "video-depth-anything-s", "mode": "kernels", "input": "480x640", "ms": 51.271, "rounds": [51.259, 51.409, 51.271], "first_call_s": 0.341, "load_s": 0.42, "resident_mib": 61, "peak_over_resident_mib": 691.5}
+### base video-depth-anything-metric-s 32x994x1482
+{"ref": "video-depth-anything-metric-s", "input": "32x994x1482", "ms": 350.849, "rounds": [350.825, 350.849, 350.996], "first_call_s": 0.544, "peak_over_resident_mib": 1361.8, "reserved_mib": 2280}
+### base video-depth-anything-metric-s 480x640 (one image)
+{"ref": "video-depth-anything-metric-s", "mode": "kernels", "input": "480x640", "ms": 51.279, "rounds": [51.27, 51.279, 51.378], "first_call_s": 0.344, "load_s": 0.43, "resident_mib": 61, "peak_over_resident_mib": 691.5}
+### new video-depth-anything-s 32x994x1482
+Traceback (most recent call last):
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/results/kgap_trt/gap9/prof_vda.py", line 32, in <module>
+    torch.save(y.float().cpu(), sys.argv[6])
+               ^^^^^^^
+AttributeError: 'NoneType' object has no attribute 'float'
+### new video-depth-anything-s 480x640 (one image)
+{"ref": "video-depth-anything-s", "mode": "kernels", "input": "480x640", "ms": 45.021, "rounds": [44.972, 45.021, 45.025], "first_call_s": 0.177, "load_s": 0.43, "resident_mib": 59, "peak_over_resident_mib": 833.9}
+### new video-depth-anything-metric-s 32x994x1482
+{"ref": "video-depth-anything-metric-s", "input": "32x994x1482", "ms": 221.493, "rounds": [221.162, 221.493, 221.972], "first_call_s": 0.37, "peak_over_resident_mib": 1346.7, "reserved_mib": 2304}
+### new video-depth-anything-metric-s 480x640 (one image)
+{"ref": "video-depth-anything-metric-s", "mode": "kernels", "input": "480x640", "ms": 45.021, "rounds": [45.018, 45.047, 45.021], "first_call_s": 0.176, "load_s": 0.43, "resident_mib": 59, "peak_over_resident_mib": 833.9}
+Traceback (most recent call last):
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/results/kgap_trt/vda/cmp.py", line 6, in <module>
+    a, b = torch.load(sys.argv[1]), torch.load(sys.argv[2])
+           ~~~~~~~~~~^^^^^^^^^^^^^
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/lib/python3.13/site-packages/torch/serialization.py", line 1565, in load
+    with _open_file_like(f, "rb") as opened_file:
+         ~~~~~~~~~~~~~~~^^^^^^^^^
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/lib/python3.13/site-packages/torch/serialization.py", line 795, in _open_file_like
+    return _open_file(name_or_buffer, mode)
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/lib/python3.13/site-packages/torch/serialization.py", line 776, in __init__
+    super().__init__(open(name, mode))  # noqa: SIM115
+                     ~~~~^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/home/florian/.cache/ff_r5_tmp/tmp_vdaq0/base-video-depth-anything-s.pt'
+/home/florian/.cache/ff_r5_tmp/tmp_vdaq0/new-video-depth-anything-metric-s.pt vs /home/florian/.cache/ff_r5_tmp/tmp_vdaq0/base-video-depth-anything-metric-s.pt: rel mean 0.00034 p99 0.00110 max 0.007915 equal False
+(rerun: lazy layer 1/2 laterals per decode slice; prof_vda picks the inverse_depth key)
+## base 3a67adc26 + working tree 2026-12-07 09:06:17 NVIDIA GeForce RTX 5060 Ti
+### base video-depth-anything-s 32x994x1482
+{"ref": "video-depth-anything-s", "input": "32x994x1482", "ms": 351.114, "rounds": [351.063, 351.17, 351.114], "first_call_s": 0.665, "peak_over_resident_mib": 1361.8, "reserved_mib": 2280}
+### base video-depth-anything-s 480x640 (one image)
+{"ref": "video-depth-anything-s", "mode": "kernels", "input": "480x640", "ms": 51.38, "rounds": [51.282, 51.38, 51.417], "first_call_s": 0.341, "load_s": 0.43, "resident_mib": 61, "peak_over_resident_mib": 691.5}
+### base video-depth-anything-metric-s 32x994x1482
+{"ref": "video-depth-anything-metric-s", "input": "32x994x1482", "ms": 351.401, "rounds": [351.197, 351.401, 351.555], "first_call_s": 0.648, "peak_over_resident_mib": 1361.8, "reserved_mib": 2280}
+### base video-depth-anything-metric-s 480x640 (one image)
+{"ref": "video-depth-anything-metric-s", "mode": "kernels", "input": "480x640", "ms": 51.318, "rounds": [51.287, 51.48, 51.318], "first_call_s": 0.342, "load_s": 0.43, "resident_mib": 61, "peak_over_resident_mib": 691.5}
+### new video-depth-anything-s 32x994x1482
+{"ref": "video-depth-anything-s", "input": "32x994x1482", "ms": 220.757, "rounds": [220.3, 220.757, 221.107], "first_call_s": 0.371, "peak_over_resident_mib": 1027.3, "reserved_mib": 2056}
+GPU total 221.14 ms, 1208 kernels
+   45.78 ms   244x  void fused_gemm_kernel<FusedGemm<cutlass::gemm::GemmShape<128, 128, 32>, cutlass::gemm::GemmShape<32, 64, 32>,
+   32.27 ms    48x  flash64_r2_hh
+   22.95 ms    12x  void pytorch_flash::flash_fwd_kernel<Flash_fwd_kernel_traits<32, 128, 128, 4, false, false, cutlass::half_t, F
+   18.99 ms   136x  void at::native::(anonymous namespace)::vectorized_layer_norm_kernel<c10::Half, float, false>(int, float, c10:
+   14.62 ms   128x  void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::direct_copy_kernel_
+   13.63 ms   126x  void fused_conv_kernel<Fused<cutlass::gemm::GemmShape<128, 64, 32>, cutlass::gemm::GemmShape<32, 32, 32>, 4, 4
+   13.34 ms    22x  void fused_conv_kernel<Fused<cutlass::gemm::GemmShape<128, 32, 32>, cutlass::gemm::GemmShape<32, 32, 32>, 4, 4
+    8.24 ms    68x  void cutlass::Kernel2<cutlass_80_wmma_tensorop_f16_s161616gemm_f16_32x32_64x1_tn_align8>(cutlass_80_wmma_tenso
+    6.52 ms    48x  void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::CUDAFunctor_add<c10
+    6.21 ms    37x  bilerp_k(__half const*, int, int, int, __half*, int, int, int, float, float, int)
+    5.69 ms    40x  void cutlass::Kernel2<cutlass_80_tensorop_f16_s16816gemm_relu_f16_64x64_32x6_tn_align8>(cutlass_80_tensorop_f1
+    4.87 ms    18x  void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::BinaryFunctor<c10::
+    4.11 ms     8x  void cutlass::Kernel2<cutlass_80_tensorop_f16_s16816gemm_relu_f16_128x256_32x3_tn_align8>(cutlass_80_tensorop_
+    3.59 ms    18x  void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::GeluCUDAKernelImpl(
+    2.84 ms     4x  void implicit_convolve_sgemm<__half, __half, int, 128, 6, 7, 3, 3, 5, 1, false, false, true>(int, int, int, __
+    2.51 ms    11x  head_dot_k(__half const*, long long, int, float const*, float, float*)
+    1.66 ms     4x  void at::native::(anonymous namespace)::upsample_bicubic2d_out_frame<float, float>(int, float, float, bool, to
+    1.65 ms     4x  void pytorch_flash::flash_fwd_kernel<Flash_fwd_kernel_traits<64, 128, 128, 4, false, false, cutlass::half_t, F
+    1.45 ms     5x  void at::native::reduce_kernel<512, 1, at::native::ReduceOp<float, at::native::MinMaxOps<float, float, int>, u
+    1.21 ms     2x  void at::native::(anonymous namespace)::upsample_bilinear2d_out_frame<float, float>(int, float, float, bool, t
+    1.15 ms     2x  void fused_conv_kernel<Fused<cutlass::gemm::GemmShape<128, 128, 32>, cutlass::gemm::GemmShape<32, 64, 32>, 3, 
+    1.00 ms    16x  void at::native::vectorized_gather_kernel<16, long>(char*, char*, long*, int, long, long, long, long, bool)
+    0.99 ms    12x  void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::native::BinaryFunctor<float
+    0.96 ms     8x  void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunctor_add<c10::Half>, std::array<char*, 3u
+    0.77 ms     4x  void at::native::(anonymous namespace)::CatArrayBatchedCopy<at::native::(anonymous namespace)::OpaqueType<2u>,
+    0.77 ms    12x  void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::native::CUDAFunctor_add<flo
+    0.69 ms     8x  void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::(anonymous namespac
+    0.67 ms     8x  void at::native::(anonymous namespace)::RowwiseMomentsCUDAKernel<c10::Half, float>(long, c10::Half, c10::Half 
+    0.50 ms     4x  void at::native::vectorized_elementwise_kernel<4, at::native::float16_copy_kernel_cuda(at::TensorIteratorBase&
+    0.45 ms    21x  void fused_gemm_kernel<FusedGemm<cutlass::gemm::GemmShape<128, 64, 32>, cutlass::gemm::GemmShape<32, 32, 32>, 
+    0.32 ms     3x  void at::native::(anonymous namespace)::CatArrayBatchedCopy_vectorized<at::native::(anonymous namespace)::Opaq
+    0.25 ms    24x  Memcpy DtoD (Device -> Device)
+    0.19 ms    16x  void at::native::vectorized_elementwise_kernel<4, at::native::AUnaryFunctor<float, float, float, at::native::b
+    0.08 ms     2x  void at::native::vectorized_elementwise_kernel<4, at::native::BinaryFunctor<float, float, float, at::native::b
+    0.06 ms     8x  void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunctor_add<float>, std::array<char*, 3ul>, 
+    0.05 ms     8x  void at::native::vectorized_elementwise_kernel<4, at::native::(anonymous namespace)::launch_clamp_scalar(at::T
+    0.04 ms     4x  void at::native::reduce_kernel<512, 1, at::native::ReduceOp<float, at::native::func_wrapper_t<float, at::nativ
+    0.02 ms     6x  void at::native::vectorized_elementwise_kernel<2, at::native::BinaryFunctor<double, double, double, at::native
+    0.01 ms     8x  void at::native::(anonymous namespace)::ComputeFusedParamsCUDAKernel<c10::Half, float>(long, long, long, float
+    0.01 ms     1x  void fused_gemm_kernel<FusedGemm<cutlass::gemm::GemmShape<64, 64, 32>, cutlass::gemm::GemmShape<32, 32, 32>, 5
+### new video-depth-anything-s 480x640 (one image)
+{"ref": "video-depth-anything-s", "mode": "kernels", "input": "480x640", "ms": 42.82, "rounds": [42.774, 42.849, 42.82], "first_call_s": 0.176, "load_s": 0.43, "resident_mib": 59, "peak_over_resident_mib": 549.2}
+### new video-depth-anything-metric-s 32x994x1482
+{"ref": "video-depth-anything-metric-s", "input": "32x994x1482", "ms": 220.235, "rounds": [219.768, 220.235, 221.017], "first_call_s": 0.37, "peak_over_resident_mib": 1027.3, "reserved_mib": 2056}
+### new video-depth-anything-metric-s 480x640 (one image)
+{"ref": "video-depth-anything-metric-s", "mode": "kernels", "input": "480x640", "ms": 42.754, "rounds": [42.634, 42.78, 42.754], "first_call_s": 0.176, "load_s": 0.42, "resident_mib": 59, "peak_over_resident_mib": 549.2}
+/home/florian/.cache/ff_r5_tmp/tmp_vdaq0/new-video-depth-anything-s.pt vs /home/florian/.cache/ff_r5_tmp/tmp_vdaq0/base-video-depth-anything-s.pt: rel mean 0.00046 p99 0.00146 max 0.06276 equal False
+/home/florian/.cache/ff_r5_tmp/tmp_vdaq0/new-video-depth-anything-metric-s.pt vs /home/florian/.cache/ff_r5_tmp/tmp_vdaq0/base-video-depth-anything-metric-s.pt: rel mean 0.00034 p99 0.00110 max 0.007915 equal False

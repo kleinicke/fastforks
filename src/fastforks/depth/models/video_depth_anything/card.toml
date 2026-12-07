@@ -47,7 +47,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["fastbb"]
+kernels = ["fastbb", "dpt_fused"]
 
 [[papers]]
 title = "Video Depth Anything: Consistent Depth Estimation for Super-Long Videos"
