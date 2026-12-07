@@ -260,3 +260,46 @@ HALO3(32, 32, 1, 4, 3, false, )
 HALO3(48, 48, 0, 4, 3, false, )
 HALO3(48, 48, 1, 4, 3, false, )
 HALO3(48, 48, 0, 4, 3, true, _n)  // WAFT-Stereo resconv: IN + SiLU -> conv
+
+// up_add: HRNet's fuse layers. y = relu?(((a + up(t0, s0)) + up(t1, s1)) + ...) for up to 4 terms, up(t, s) the
+// nearest upsampling by an integer s (s = 1: a plain add). The bits of the chain it replaces (cnn.add_upsampled /
+// torch add nodes, then torch.relu): each add is float(v) + float(t) rounded to half in turn, ReLU is torch's
+// clamp_min (v < 0 ? 0 : v: NaN and -0 kept; fmaxf would turn -0 into +0). NHWC fp16, 8 channels per thread
+// (C % 8 == 0, pixel strides % 8 == 0, 16-byte aligned); a term's map is [N, H / s, W / s] with its own pixel
+// stride. grid (ceil(W * C / 8 / 256), N * H).
+extern "C" __global__ void __launch_bounds__(256) up_add(
+    __half* y, int ldy, const __half* a, int lda, const __half* t0, int ld0, int s0, const __half* t1, int ld1, int s1,
+    const __half* t2, int ld2, int s2, const __half* t3, int ld3, int s3, int nt, int H, int W, int C, int relu) {
+    const int c8 = C >> 3;
+    const int i = blockIdx.x * 256 + threadIdx.x;
+    if (i >= W * c8) return;
+    const int x = i / c8, c = (i - x * c8) * 8;
+    const int row = blockIdx.y, n = row / H, yy = row - n * H;
+    const long long pix = static_cast<long long>(row) * W + x;
+    uint4 va = *reinterpret_cast<const uint4*>(a + pix * lda + c);
+    __half2* h = reinterpret_cast<__half2*>(&va);
+    const __half* ts[4] = {t0, t1, t2, t3};
+    const int lds[4] = {ld0, ld1, ld2, ld3}, ss[4] = {s0, s1, s2, s3};
+#pragma unroll
+    for (int k = 0; k < 4; ++k) {
+        if (k < nt) {
+            const int s = ss[k];
+            const long long q = (static_cast<long long>(n) * (H / s) + yy / s) * (W / s) + x / s;
+            const uint4 vb = *reinterpret_cast<const uint4*>(ts[k] + q * lds[k] + c);
+            const __half2* hb = reinterpret_cast<const __half2*>(&vb);
+#pragma unroll
+            for (int j = 0; j < 4; ++j) {
+                const float2 fa = __half22float2(h[j]), fb = __half22float2(hb[j]);
+                h[j] = __floats2half2_rn(fa.x + fb.x, fa.y + fb.y);
+            }
+        }
+    }
+    if (relu) {
+#pragma unroll
+        for (int j = 0; j < 4; ++j) {
+            const float2 f = __half22float2(h[j]);
+            h[j] = __floats2half2_rn(f.x < 0.f ? 0.f : f.x, f.y < 0.f ? 0.f : f.y);  // NaN and -0 pass, as in torch
+        }
+    }
+    *reinterpret_cast<uint4*>(y + pix * ldy + c) = va;
+}

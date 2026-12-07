@@ -192,3 +192,5 @@ CLAIM opus-kgap2 DINOv3 ConvNeXt dwconv + LayerNorm via dw7_layer_norm (gated on
 DONE opus-kgap2 DINOv3 ConvNeXt dwconv + LayerNorm via dw7_layer_norm: -3.4..-6.3 %, goldens in bound; memfof rejected (2048 wide, no kernel), reverted (LOG 210) 2026-12-07
 CLAIM opus-kgap2 rtmw-x-384 kernels: depthwise convs on dw_conv (same bits) + pad_conv precise convs gated on the card's libs (rtmpose + memfof gates from constants to card libs) (LOG 211) 2026-12-07
 DONE opus-kgap2 rtmw-x-384 dw_conv + pad_conv card-libs gates: -1.6 % (bit-equal) / -3.8 % / -5.4 % both, goldens rtmw pass; memfof pad_conv gate same as before (spring fails, known) (LOG 211) 2026-12-07
+CLAIM opus-kgap2 HRNet fuse-layer add / upsample-add chains + ReLU in one halo_conv launch (gated, same bits) (LOG 212) 2026-12-07
+DONE opus-kgap2 HRNet fuse-layer sums in one halo_conv up_add launch: w32-384 -5.2 %, w48-384 -4.7 %, bit-equal, goldens pass (LOG 212) 2026-12-07

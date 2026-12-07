@@ -252,3 +252,97 @@ tests/test_golden.py:711: AssertionError
 FAILED tests/test_golden.py::test_gpu[memfof-spring@1-kernels] - AssertionErr...
 ================= 1 failed, 3 passed, 3457 deselected in 3.49s =================
 done
+## [hrnet] SEGON=halo_conv 00943f780 + uncommitted up_add 2026-12-07 08:50:22
+ERRORS hrnet-w32-384@1 kernels seg=halo_conv keypoints mean 0.10128 p99 2.1571 (bound 0.32 4.8)
+ERRORS hrnet-w32-384@1 kernels seg=halo_conv boxes mean 0 p99 0 (bound 1e-06 1e-06)
+ERRORS hrnet-w32-384@1 kernels seg=halo_conv keypoint_scores mean 0.017074 p99 0.084414 (bound 0.046 0.22)
+ERRORS hrnet-w32-384@1 kernels seg=halo_conv scores mean 0.0057589 p99 0.011338 (bound 0.013 0.019)
+ERRORS hrnet-w32-384@1 kernels seg=halo_conv keypoints mean 0.10128 p99 2.1571 (bound 0.32 4.8)
+ERRORS hrnet-w32-384@1 kernels seg=halo_conv boxes mean 0 p99 0 (bound 1e-06 1e-06)
+ERRORS hrnet-w32-384@1 kernels seg=halo_conv keypoint_scores mean 0.017074 p99 0.084414 (bound 0.046 0.22)
+ERRORS hrnet-w32-384@1 kernels seg=halo_conv scores mean 0.0057589 p99 0.011338 (bound 0.013 0.019)
+PARITY hrnet-w32-384@1 kernels seg=halo_conv mean 0.10128 p99 2.1571 (bound 0.32 4.8)
+PASSED
+ERRORS hrnet-w32@1 kernels seg=halo_conv keypoints mean 2.861e-06 p99 3.0518e-05 (bound 0.32 4.8)
+ERRORS hrnet-w32@1 kernels seg=halo_conv boxes mean 0 p99 0 (bound 1e-06 1e-06)
+ERRORS hrnet-w32@1 kernels seg=halo_conv keypoint_scores mean 0.0036271 p99 0.014416 (bound 0.046 0.22)
+ERRORS hrnet-w32@1 kernels seg=halo_conv scores mean 0.0009324 p99 0.001668 (bound 0.013 0.019)
+ERRORS hrnet-w32@1 kernels seg=halo_conv keypoints mean 2.861e-06 p99 3.0518e-05 (bound 0.32 4.8)
+ERRORS hrnet-w32@1 kernels seg=halo_conv boxes mean 0 p99 0 (bound 1e-06 1e-06)
+ERRORS hrnet-w32@1 kernels seg=halo_conv keypoint_scores mean 0.0036271 p99 0.014416 (bound 0.046 0.22)
+ERRORS hrnet-w32@1 kernels seg=halo_conv scores mean 0.0009324 p99 0.001668 (bound 0.013 0.019)
+PARITY hrnet-w32@1 kernels seg=halo_conv mean 2.861e-06 p99 3.0518e-05 (bound 0.32 4.8)
+PASSED
+ERRORS hrnet-w48-384@1 kernels seg=halo_conv keypoints mean 0.20784 p99 3.1507 (bound 0.32 4.8)
+ERRORS hrnet-w48-384@1 kernels seg=halo_conv boxes mean 0 p99 0 (bound 1e-06 1e-06)
+ERRORS hrnet-w48-384@1 kernels seg=halo_conv keypoint_scores mean 0.030162 p99 0.14168 (bound 0.046 0.22)
+ERRORS hrnet-w48-384@1 kernels seg=halo_conv scores mean 0.008659 p99 0.01292 (bound 0.013 0.019)
+ERRORS hrnet-w48-384@1 kernels seg=halo_conv keypoints mean 0.20784 p99 3.1507 (bound 0.32 4.8)
+ERRORS hrnet-w48-384@1 kernels seg=halo_conv boxes mean 0 p99 0 (bound 1e-06 1e-06)
+ERRORS hrnet-w48-384@1 kernels seg=halo_conv keypoint_scores mean 0.030162 p99 0.14168 (bound 0.046 0.22)
+ERRORS hrnet-w48-384@1 kernels seg=halo_conv scores mean 0.008659 p99 0.01292 (bound 0.013 0.019)
+PARITY hrnet-w48-384@1 kernels seg=halo_conv mean 0.20784 p99 3.1507 (bound 0.32 4.8)
+PASSED
+ERRORS hrnet-w48-fcn-ade20k@1 kernels seg=halo_conv logits mean 0.0017529 p99 0.0072258 (bound 0.04 0.15)
+ERRORS hrnet-w48-fcn-ade20k@1 kernels seg=halo_conv logits mean 0.0017529 p99 0.0072258 (bound 0.04 0.15)
+PARITY hrnet-w48-fcn-ade20k@1 kernels seg=halo_conv mean 0.0017529 p99 0.0072258 (bound 0.04 0.15)
+PASSED
+ERRORS hrnet-w48@1 kernels seg=halo_conv keypoints mean 2.0345e-06 p99 3.0518e-05 (bound 0.32 4.8)
+ERRORS hrnet-w48@1 kernels seg=halo_conv boxes mean 0 p99 0 (bound 1e-06 1e-06)
+ERRORS hrnet-w48@1 kernels seg=halo_conv keypoint_scores mean 0.011873 p99 0.061478 (bound 0.046 0.22)
+ERRORS hrnet-w48@1 kernels seg=halo_conv scores mean 0.0016787 p99 0.0017903 (bound 0.013 0.019)
+ERRORS hrnet-w48@1 kernels seg=halo_conv keypoints mean 2.0345e-06 p99 3.0518e-05 (bound 0.32 4.8)
+ERRORS hrnet-w48@1 kernels seg=halo_conv boxes mean 0 p99 0 (bound 1e-06 1e-06)
+ERRORS hrnet-w48@1 kernels seg=halo_conv keypoint_scores mean 0.011873 p99 0.061478 (bound 0.046 0.22)
+ERRORS hrnet-w48@1 kernels seg=halo_conv scores mean 0.0016787 p99 0.0017903 (bound 0.013 0.019)
+PARITY hrnet-w48@1 kernels seg=halo_conv mean 2.0345e-06 p99 3.0518e-05 (bound 0.32 4.8)
+PASSED
+====================== 5 passed, 3456 deselected in 8.28s ======================
+done
+## [hrnet] SEGON=halo_conv 00943f780 + uncommitted up_add 2026-12-07 08:53:12
+ERRORS hrnet-w32-384@1 kernels seg=halo_conv keypoints mean 0.10128 p99 2.1571 (bound 0.32 4.8)
+ERRORS hrnet-w32-384@1 kernels seg=halo_conv boxes mean 0 p99 0 (bound 1e-06 1e-06)
+ERRORS hrnet-w32-384@1 kernels seg=halo_conv keypoint_scores mean 0.017074 p99 0.084414 (bound 0.046 0.22)
+ERRORS hrnet-w32-384@1 kernels seg=halo_conv scores mean 0.0057589 p99 0.011338 (bound 0.013 0.019)
+ERRORS hrnet-w32-384@1 kernels seg=halo_conv keypoints mean 0.10128 p99 2.1571 (bound 0.32 4.8)
+ERRORS hrnet-w32-384@1 kernels seg=halo_conv boxes mean 0 p99 0 (bound 1e-06 1e-06)
+ERRORS hrnet-w32-384@1 kernels seg=halo_conv keypoint_scores mean 0.017074 p99 0.084414 (bound 0.046 0.22)
+ERRORS hrnet-w32-384@1 kernels seg=halo_conv scores mean 0.0057589 p99 0.011338 (bound 0.013 0.019)
+PARITY hrnet-w32-384@1 kernels seg=halo_conv mean 0.10128 p99 2.1571 (bound 0.32 4.8)
+PASSED
+ERRORS hrnet-w32@1 kernels seg=halo_conv keypoints mean 2.861e-06 p99 3.0518e-05 (bound 0.32 4.8)
+ERRORS hrnet-w32@1 kernels seg=halo_conv boxes mean 0 p99 0 (bound 1e-06 1e-06)
+ERRORS hrnet-w32@1 kernels seg=halo_conv keypoint_scores mean 0.0036271 p99 0.014416 (bound 0.046 0.22)
+ERRORS hrnet-w32@1 kernels seg=halo_conv scores mean 0.0009324 p99 0.001668 (bound 0.013 0.019)
+ERRORS hrnet-w32@1 kernels seg=halo_conv keypoints mean 2.861e-06 p99 3.0518e-05 (bound 0.32 4.8)
+ERRORS hrnet-w32@1 kernels seg=halo_conv boxes mean 0 p99 0 (bound 1e-06 1e-06)
+ERRORS hrnet-w32@1 kernels seg=halo_conv keypoint_scores mean 0.0036271 p99 0.014416 (bound 0.046 0.22)
+ERRORS hrnet-w32@1 kernels seg=halo_conv scores mean 0.0009324 p99 0.001668 (bound 0.013 0.019)
+PARITY hrnet-w32@1 kernels seg=halo_conv mean 2.861e-06 p99 3.0518e-05 (bound 0.32 4.8)
+PASSED
+ERRORS hrnet-w48-384@1 kernels seg=halo_conv keypoints mean 0.20784 p99 3.1507 (bound 0.32 4.8)
+ERRORS hrnet-w48-384@1 kernels seg=halo_conv boxes mean 0 p99 0 (bound 1e-06 1e-06)
+ERRORS hrnet-w48-384@1 kernels seg=halo_conv keypoint_scores mean 0.030162 p99 0.14168 (bound 0.046 0.22)
+ERRORS hrnet-w48-384@1 kernels seg=halo_conv scores mean 0.008659 p99 0.01292 (bound 0.013 0.019)
+ERRORS hrnet-w48-384@1 kernels seg=halo_conv keypoints mean 0.20784 p99 3.1507 (bound 0.32 4.8)
+ERRORS hrnet-w48-384@1 kernels seg=halo_conv boxes mean 0 p99 0 (bound 1e-06 1e-06)
+ERRORS hrnet-w48-384@1 kernels seg=halo_conv keypoint_scores mean 0.030162 p99 0.14168 (bound 0.046 0.22)
+ERRORS hrnet-w48-384@1 kernels seg=halo_conv scores mean 0.008659 p99 0.01292 (bound 0.013 0.019)
+PARITY hrnet-w48-384@1 kernels seg=halo_conv mean 0.20784 p99 3.1507 (bound 0.32 4.8)
+PASSED
+ERRORS hrnet-w48-fcn-ade20k@1 kernels seg=halo_conv logits mean 0.0017529 p99 0.0072258 (bound 0.04 0.15)
+ERRORS hrnet-w48-fcn-ade20k@1 kernels seg=halo_conv logits mean 0.0017529 p99 0.0072258 (bound 0.04 0.15)
+PARITY hrnet-w48-fcn-ade20k@1 kernels seg=halo_conv mean 0.0017529 p99 0.0072258 (bound 0.04 0.15)
+PASSED
+ERRORS hrnet-w48@1 kernels seg=halo_conv keypoints mean 2.0345e-06 p99 3.0518e-05 (bound 0.32 4.8)
+ERRORS hrnet-w48@1 kernels seg=halo_conv boxes mean 0 p99 0 (bound 1e-06 1e-06)
+ERRORS hrnet-w48@1 kernels seg=halo_conv keypoint_scores mean 0.011873 p99 0.061478 (bound 0.046 0.22)
+ERRORS hrnet-w48@1 kernels seg=halo_conv scores mean 0.0016787 p99 0.0017903 (bound 0.013 0.019)
+ERRORS hrnet-w48@1 kernels seg=halo_conv keypoints mean 2.0345e-06 p99 3.0518e-05 (bound 0.32 4.8)
+ERRORS hrnet-w48@1 kernels seg=halo_conv boxes mean 0 p99 0 (bound 1e-06 1e-06)
+ERRORS hrnet-w48@1 kernels seg=halo_conv keypoint_scores mean 0.011873 p99 0.061478 (bound 0.046 0.22)
+ERRORS hrnet-w48@1 kernels seg=halo_conv scores mean 0.0016787 p99 0.0017903 (bound 0.013 0.019)
+PARITY hrnet-w48@1 kernels seg=halo_conv mean 2.0345e-06 p99 3.0518e-05 (bound 0.32 4.8)
+PASSED
+====================== 5 passed, 3456 deselected in 5.91s ======================
+done

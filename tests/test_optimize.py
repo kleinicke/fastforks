@@ -621,6 +621,33 @@ def test_fuse_upsample_add_is_exact(s, cl):
     assert got.is_contiguous(memory_format=fmt)
 
 
+def test_fuse_add_chains_is_exact():
+    """HRNet-style fuse sums (an upsample-add + ReLU; a plain add + upsample-add + ReLU) become add_chain nodes with
+    the same values; an upsample-add whose result is used twice stays."""
+
+    class Net(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.up2, self.up4 = nn.Upsample(scale_factor=2), nn.Upsample(scale_factor=4)
+
+        def forward(self, a, b, c):
+            s = a + self.up2(b)
+            y = F.relu(s + self.up4(c))
+            return F.relu(a + y + self.up2(b)), s * 2
+
+    net = fx.symbolic_trace(Net())
+    a, b, c = torch.randn(2, 8, 8, 12), torch.randn(2, 8, 4, 6), torch.randn(2, 8, 2, 3)
+    want = net(a, b, c)
+    assert cnn.fuse_upsample_add(net) == 3
+    assert cnn.fuse_add_chains(net) == 2
+    targets = [n.target for n in net.graph.nodes if n.op == "call_function"]
+    assert targets.count(cnn.add_chain) == 2
+    assert targets.count(cnn.add_upsampled) == 1
+    assert F.relu not in targets
+    got = net(a, b, c)
+    assert all(torch.equal(g, w) for g, w in zip(got, want, strict=True))
+
+
 def test_replace_maxpool_functional():
     """F.max_pool2d with constant geometry becomes ops.maxpool; dilation / indices stay untouched."""
     import torch.nn.functional as F  # noqa: PLC0415

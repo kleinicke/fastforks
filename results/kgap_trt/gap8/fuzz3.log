@@ -1,0 +1,13 @@
+tests/test_kernel_fuzz.py::test_halo_conv[0] PASSED                      [  8%]
+tests/test_kernel_fuzz.py::test_halo_conv[1] PASSED                      [ 16%]
+tests/test_kernel_fuzz.py::test_halo_conv[2] PASSED                      [ 25%]
+tests/test_kernel_fuzz.py::test_halo_conv_up_add[0] PASSED               [ 33%]
+tests/test_kernel_fuzz.py::test_halo_conv_up_add[1] PASSED               [ 41%]
+tests/test_kernel_fuzz.py::test_halo_conv_up_add[2] PASSED               [ 50%]
+tests/test_kernel_fuzz.py::test_halo_conv_ep[0] PASSED                   [ 58%]
+tests/test_kernel_fuzz.py::test_halo_conv_ep[1] PASSED                   [ 66%]
+tests/test_kernel_fuzz.py::test_halo_conv_ep[2] PASSED                   [ 75%]
+tests/test_kernel_fuzz.py::test_halo_conv_pre[0] PASSED                  [ 83%]
+tests/test_kernel_fuzz.py::test_halo_conv_pre[1] PASSED                  [ 91%]
+tests/test_kernel_fuzz.py::test_halo_conv_pre[2] PASSED                  [100%]
+===================== 12 passed, 176 deselected in 23.03s ======================

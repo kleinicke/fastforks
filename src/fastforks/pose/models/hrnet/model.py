@@ -136,6 +136,7 @@ class Kernels(Portable):
             from fastforks._optimize import cnn  # noqa: PLC0415 - kernels only
 
             cnn.to_halo3(self.fast.net)  # ty: ignore[invalid-argument-type] - an fx GraphModule
+            cnn.fuse_add_chains(self.fast.net)  # ty: ignore[invalid-argument-type] - fuse-layer sums (kgap_trt/gap8)
         a: Params = ctx.params
         # The first eager crop bucket prepares its cuDNN plans when plan builds are immediate.
         direct = (

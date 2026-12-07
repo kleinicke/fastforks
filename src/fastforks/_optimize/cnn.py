@@ -676,6 +676,86 @@ def fuse_upsample_add(gm: fx.GraphModule) -> int:
     return n
 
 
+def add_chain(a: torch.Tensor, terms: tuple[torch.Tensor, ...], scales: tuple[int, ...], relu: bool) -> torch.Tensor:  # noqa: FBT001
+    """`relu?(((a + up(t0, s0)) + up(t1, s1)) ...)`, up = nearest by an integer s (1: a plain add).
+
+    One halo_conv `up_add` launch where it fits (gated; same bits as the chain: each add rounded to fp16 in turn),
+    else the chain's own ops.
+    """
+    from fastforks.kernels import halo_conv  # noqa: PLC0415 - a gated library: loaded by the models that opt in
+
+    if halo_conv.up_add_supported(a, terms, scales):
+        return halo_conv.up_add(a, terms, scales, relu)
+    v = a
+    for t, s in zip(terms, scales, strict=True):
+        v = add_upsampled(v, t, s) if s > 1 else v + t
+    return torch.relu(v) if relu else v
+
+
+def _add_step(node: fx.Node) -> tuple[fx.Node, fx.Node, int] | None:
+    """(accumulator, term, scale) of an out-of-place add / add_upsampled node, else None."""
+    if node.op != "call_function" or node.kwargs:
+        return None
+    a = node.args
+    if (
+        node.target is add_upsampled
+        and isinstance(a[0], fx.Node)
+        and isinstance(a[1], fx.Node)
+        and isinstance(a[2], int)
+    ):
+        return a[0], a[1], a[2]
+    if node.target not in {operator.add, torch.add} or len(a) != 2 or a[0] is a[1]:  # noqa: PLR2004
+        return None
+    x, y = a
+    if not (isinstance(x, fx.Node) and isinstance(y, fx.Node)):
+        return None
+    if _add_step(x) is None and _add_step(y) is not None and len(y.users) == 1:  # continue the chain through y
+        x, y = y, x
+    return x, y, 1
+
+
+def fuse_add_chains(gm: fx.GraphModule) -> int:
+    """Chains of add / add_upsampled nodes (single users, at most `UP_TERMS` terms) [-> ReLU]  ==>  add_chain.
+
+    halo_conv is a gated library: models whose card lists it call this after `optimize` (HRNet's fuse layers).
+    """
+    from fastforks.kernels.halo_conv import UP_TERMS  # noqa: PLC0415
+
+    g = gm.graph
+    n = 0
+    for node in list(g.nodes):
+        if node.graph is not g or _add_step(node) is None:
+            continue
+        users = list(node.users)
+        if len(users) == 1 and (step := _add_step(users[0])) is not None and step[0] is node:
+            continue  # not the chain's end
+        relu = len(users) == 1 and users[0].op == "call_function" and users[0].target in {F.relu, torch.relu}
+        relu = relu and not users[0].args[1:] and set(users[0].kwargs) <= {"inplace"}
+        chain, terms, scales, cur = [node], [], [], node
+        while True:
+            acc, t, s = _add_step(cur)  # ty: ignore[not-iterable] - checked
+            terms.append(t)
+            scales.append(s)
+            if len(terms) == UP_TERMS or _add_step(acc) is None or len(acc.users) != 1:
+                break
+            chain.append(acc)
+            cur = acc
+        if len(chain) == 1 and not relu:
+            continue
+        end = users[0] if relu else node
+        with g.inserting_before(end):
+            new = g.call_function(add_chain, (acc, tuple(reversed(terms)), tuple(reversed(scales)), relu))
+        end.replace_all_uses_with(new)
+        if relu:
+            g.erase_node(end)
+        for c in chain:
+            g.erase_node(c)
+        n += 1
+    g.lint()
+    recompile(gm)
+    return n
+
+
 def fuse_stem_pool(gm: fx.GraphModule) -> int:
     """ops.stem_direct -> ops.maxpool (square, only consumer)  ==>  ops.stem_pool."""
     g = gm.graph

@@ -23,7 +23,7 @@ import torch.nn.functional as F
 from fastforks._core.cards import Io
 from fastforks._core.half import cublas_gemms
 from fastforks._core.preprocess import resize_crop, resize_crop_scale_kernel, scale
-from fastforks._optimize import conv_ops, ops
+from fastforks._optimize import cnn, conv_ops, ops
 from fastforks.kernels import (
     affine_silu,
     cudnn_hacc,
@@ -296,6 +296,31 @@ def test_halo_conv(dev, seed):
         assert not out[:, 8 + c :].any()
     with pytest.raises(ValueError, match="residual"):
         halo_conv.conv3(x, wt, b, res, 1, 1)
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_halo_conv_up_add(dev, seed):
+    """halo_conv's `up_add` has the bits of HRNet's fuse-layer chain (`cnn.add_upsampled` / plain adds, then ReLU):
+    1 .. 4 terms with scales 1 / 2 / 4 / 8, channel-slice maps, NaN and -0 through the ReLU as torch's."""
+    r, g, mag = _rng(seed, "up_add"), _gen(seed), MAGS[seed % 3]
+    c, n, h, w = r.choice((8, 32, 48, 96)), r.choice((1, 2)), 8 * r.randint(1, 9), 8 * r.randint(1, 9)
+    scales = tuple(r.choice((1, 2, 4, 8)) for _ in range(r.randint(1, halo_conv.UP_TERMS)))
+    a = _half_cl(_randn(g, n, c + 8, h, w, mag=mag), dev)[:, 8:]
+    terms = [_half_cl(_randn(g, n, c, h // s, w // s, mag=mag), dev) for s in scales]
+    terms[0] = _half_cl(_randn(g, n, c + 16, h // scales[0], w // scales[0], mag=mag), dev)[:, 8 : 8 + c]
+    a[0, 0, 0, 0] = float("nan")
+    a[0, 1, 0, 0] = -0.0
+    for t in terms:
+        t[0, 1, 0, 0] = -0.0
+    assert halo_conv.up_add_supported(a, tuple(terms), scales)
+    v = a
+    for t, s in zip(terms, scales, strict=True):
+        v = cnn.add_upsampled(v, t, s) if s > 1 else v + t
+    for relu in (False, True):
+        ref = torch.relu(v) if relu else v
+        got = halo_conv.up_add(a, tuple(terms), scales, relu)
+        assert torch.equal(got.view(torch.int16), ref.view(torch.int16))
+    assert not halo_conv.up_add_supported(a, (terms[0][:, :, :, :-1],), (scales[0],))
 
 
 @pytest.mark.parametrize("seed", SEEDS)

@@ -23,3 +23,22 @@ vs bound 0.00099 FAILS (known since memfof_precise; needs an owner decision befo
 CPU rule tests 2954 passed.
 
 To activate rtmw-x-384 (owner): publish dw_conv + pad_conv, list them on the card, re-check the graph admission profile.
+
+## LOG 212: HRNet fuse-layer sums in one halo_conv launch (2026-12-07, RTX 5060 Ti, base 00943f780)
+
+HRNet's fuse layers ran as chains of `cnn.add_upsampled` broadcast adds (non-vectorized `elementwise_kernel`, 29x,
+0.84 / 1.28 ms in `prof2.log`) plus a separate ReLU clamp (22x). New `halo_conv.up_add` kernel (gated lib, local only,
+build 3d82be92645c): `relu?(((a + up(t0, s0)) + up(t1, s1)) ...)`, up to 4 terms, nearest upsampling by integer s
+(s = 1 is a plain add), 8 channels per thread, each add float then rounded to fp16 in turn and ReLU as torch's
+clamp_min (`v < 0 ? 0 : v`: NaN and -0 kept; the first build used fmaxf and turned -0 into +0, caught by the fuzz test,
+`fuzz3_run1.log` / `ab3_run1.log`). fx pass `cnn.fuse_add_chains` (single-user add / add_upsampled chains, then
+F.relu) runs after `cnn.to_halo3` under HRNet's `halo_conv` gate.
+
+| 1080x1920, EXTRA=halo_conv | before ms | up_add ms | change | peak over resident MiB | outputs |
+|---|---|---|---|---|---|
+| hrnet-w32-384 | 13.658 | 12.948 | -5.2 % | 61.5 / 61.5 | torch.equal |
+| hrnet-w48-384 | 24.775 | 23.613 | -4.7 % | 61.5 / 61.5 | torch.equal |
+
+Goldens hrnet (5 refs, SEGON=halo_conv) pass, same errors as before (`golden.log`); fuzz `test_halo_conv_up_add` 3
+seeds (`fuzz3.log`); CPU rule tests 2954 passed (`cpu_tests3.log`); CPU pass test `test_fuse_add_chains_is_exact`.
+Queue: `q3.sh` (before = src with hrnet/model.py at HEAD, same build).

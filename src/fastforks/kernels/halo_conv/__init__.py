@@ -6,6 +6,7 @@ output has the MMA chain of the conv it replaces: `order=0` conv_fused (32-chann
 with an optional residual), `order=1` gconv2 (taps, then 16-channel blocks; half2 bias add, no residual).
 `pre` (C = 48, order 0) applies InstanceNorm + SiLU to the input tile in shared memory first, with the bits of
 `group_silu.group_silu` (unit weight, zero bias), so the normalized map is never written out.
+`up_add` runs HRNet's fuse-layer sums (nearest-upsampled terms, then ReLU) in one pass with the bits of the chain.
 """
 
 from __future__ import annotations
@@ -23,6 +24,8 @@ _TILES = ((4, 3),)  # warps (WY, WX): output tile 4 WY x 8 WX
 _KERNELS = [f"halo3_c{c}_k{c}_o{o}_w{wy}x{wx}" for c in (32, 48) for o in (0, 1) for wy, wx in _TILES]
 _KERNELS.append("halo3_c48_k48_o0_w4x3_n")  # + InstanceNorm + SiLU on the input
 SIGNATURES = dict.fromkeys(_KERNELS, "pippippiiiiip")
+UP_TERMS = 4  # up_add: at most this many added terms
+SIGNATURES["up_add"] = "pipi" + "pii" * UP_TERMS + "iiiii"
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 
 
@@ -114,4 +117,47 @@ def conv3(  # noqa: PLR0913, PLR0917 - a fused convolution's arguments
     name = f"halo3_c{c}_k{k}_o{order}_w{warps[0]}x{warps[1]}" + ("_n" if pre is not None else "")
     args = (x, ldx, w, bias, fb, res, out, ldy, n, h, wd, act, pre)
     load(x.device).launch(name, (grid, 1, 1), (32 * warps[0] * warps[1], 1, 1), *args, smem=smem)
+    return out
+
+
+def up_add_supported(a: torch.Tensor, terms: tuple[torch.Tensor, ...], scales: tuple[int, ...]) -> bool:
+    """Whether `up_add` takes `a + up(t0, s0) + ...`: channels-last fp16 CUDA maps, C % 8 == 0, exact multiples."""
+    if not (a.is_cuda and a.dtype == torch.float16 and a.ndim == 4 and 0 < len(terms) <= UP_TERMS):  # noqa: PLR2004
+        return False
+    n, c, h, w = a.shape
+    if c % 8 or w < 2 or n * h > 65535 or n * h * w == 0:  # noqa: PLR2004 - grid.y limit
+        return False
+    for t, s in zip((a, *terms), (1, *scales), strict=True):
+        ld = _pixel_ld(t) if t.shape[3] > 1 else (c if t.is_contiguous(memory_format=torch.channels_last) else 0)
+        if (
+            t.dtype != torch.float16
+            or t.device != a.device
+            or h % s
+            or w % s
+            or t.shape != (n, c, h // s, w // s)
+            or ld == 0
+            or ld % 8
+            or t.data_ptr() % 16
+        ):
+            return False
+    return True
+
+
+def up_add(a: torch.Tensor, terms: tuple[torch.Tensor, ...], scales: tuple[int, ...], relu: bool) -> torch.Tensor:  # noqa: FBT001
+    """`relu?(((a + up(t0, s0)) + up(t1, s1)) ...)`: nearest upsampling, each add rounded to fp16 in turn.
+
+    For `up_add_supported` inputs; returns a new channels-last `[N, C, H, W]` map.
+    """
+    n, c, h, w = a.shape
+    out = torch.empty_like(a, memory_format=torch.channels_last)
+    slots: list[torch.Tensor | int | None] = []
+    for k in range(UP_TERMS):
+        if k < len(terms):
+            t = terms[k]
+            slots += [t, _pixel_ld(t) if t.shape[3] > 1 else c, scales[k]]
+        else:
+            slots += [None, 0, 1]
+    grid = (-(-(w * c // 8) // 256), n * h, 1)
+    args = (out, c, a, _pixel_ld(a), *slots, len(terms), h, w, c, int(relu))
+    load(a.device).launch("up_add", grid, (256, 1, 1), *args)
     return out
