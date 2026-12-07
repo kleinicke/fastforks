@@ -66,7 +66,7 @@ params = { arch = "vit_base_patch16_224", model_args = { img_size = 448, class_t
 [[variants]]
 id = "wd-convnext-tagger-v3"
 revision = 1
-weights = [{ name = "wd-convnext-tagger-v3.safetensors", size = 394830604, sha256 = "77ad172eb1f7a697dc629bef7da7d50402e93ef0b1c86d7f69a865d31be64022", url = "https://huggingface.co/SmilingWolf/wd-convnext-tagger-v3/resolve/d39e46de298d27340111b64965e20b8185c407e6/model.safetensors" }]
+weights = [{ name = "wd-convnext-tagger-v3.safetensors", size = 394830604, sha256 = "77ad172eb1f7a697dc629bef7da7d50402e93ef0b1c86d7f69a865d31be64022", url = "https://huggingface.co/SmilingWolf/wd-convnext-tagger-v3/resolve/d39e46de298d27340111b64965e20b8185c407e6/model.safetensors", fp16 = { name = "wd-convnext-tagger-v3-fp16.safetensors", size = 197791236, sha256 = "d93f2f6778d7c6c48d70c5e44ba7944b8a3c712df110d5f37a9c9c88f79c129a", url = "https://huggingface.co/fastforks/wd-convnext-tagger-v3-fp16/resolve/41776a492c5ee90de002dfdc72344d12c5caf068/wd-convnext-tagger-v3-fp16.safetensors" } }]
 params = { arch = "convnext_base", model_args = { act_layer = "gelu_tanh" } }
 licence = { evidence = "https://huggingface.co/SmilingWolf/wd-convnext-tagger-v3/blob/d39e46de298d27340111b64965e20b8185c407e6/README.md" }
 

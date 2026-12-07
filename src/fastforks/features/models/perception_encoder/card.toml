@@ -117,7 +117,7 @@ id = "pe-spatial-l14-448"
 revision = 1
 params = { arch = "vit_pe_spatial_large_patch14_448.fb" }
 io = { pad = { multiple = 14 } }
-weights = [{ name = "vit_pe_spatial_large_patch14_448.fb.safetensors", size = 1215884536, sha256 = "c21925194deea04a30e1e7c40f84f4ce9649bc379463fa81617a6cfa295f3927", url = "https://huggingface.co/timm/vit_pe_spatial_large_patch14_448.fb/resolve/ac6f424680a305470340dac75a0a9b4c47ee030f/model.safetensors" }]
+weights = [{ name = "vit_pe_spatial_large_patch14_448.fb.safetensors", size = 1215884536, sha256 = "c21925194deea04a30e1e7c40f84f4ce9649bc379463fa81617a6cfa295f3927", url = "https://huggingface.co/timm/vit_pe_spatial_large_patch14_448.fb/resolve/ac6f424680a305470340dac75a0a9b4c47ee030f/model.safetensors", fp16 = { name = "pe-spatial-l14-448-fp16.safetensors", size = 610700584, sha256 = "c58fa95ea1528106768a568cc3462ae2ebfc797eccc36740e096ff5e2cedd8f0", url = "https://huggingface.co/fastforks/pe-spatial-l14-448-fp16/resolve/28c5bb66941d4793dd94dfbf2ef8d4e6cf596218/pe-spatial-l14-448-fp16.safetensors" } }]
 
 [[variants]]
 id = "pe-spatial-g14-448"

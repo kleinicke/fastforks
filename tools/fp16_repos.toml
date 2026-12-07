@@ -107,3 +107,28 @@ revision = "80aacaa27eab4892f99b1d4391ddaf527617b288"
 licence = "Apache-2.0"
 source = "74f05b0aad869d9f91fbc597bc8d157d98abdead573d5c23509a195dbb8a7ef5"
 file = { "wd-eva02-large-tagger-v3-fp16.safetensors" = "fdda2005132cee61f578da999ad09b69d559686cfc3fc77b503d7a06588a7f35" }
+
+[pe-spatial-l14-448-fp16]
+revision = "28c5bb66941d4793dd94dfbf2ef8d4e6cf596218"
+licence = "Apache-2.0"
+source = "c21925194deea04a30e1e7c40f84f4ce9649bc379463fa81617a6cfa295f3927"
+file = { "pe-spatial-l14-448-fp16.safetensors" = "c58fa95ea1528106768a568cc3462ae2ebfc797eccc36740e096ff5e2cedd8f0" }
+
+[tipsv2-b14-fp16]
+revision = "0e6534b38e4aabf3bce963b06e58a8e56319af1b"
+licence = "Apache-2.0"
+source = "c19aec1a777c381cc3d351b4882c56fc3041505c8f5b97535816a92dce3d20c5"
+file = { "tipsv2-b14-fp16.safetensors" = "3572685610312cefb941a8abc996551079353a3115ba57d88f5afd3b27f61847" }
+
+[vitpose-plus-base-fp16]
+revision = "d24c67f152182657b85627daa86c9148f8fc72de"
+licence = "Apache-2.0"
+source = "640225e4a9dd544239f1da0ae36af865a6e76e21e5f33a12656aa7b77fa5a5fa"
+keep = ["head."]
+file = { "vitpose-plus-base-fp16.safetensors" = "ed1522114dbe471402384519f06f004722645915650d184af0f1b052f3d7fe48" }
+
+[wd-convnext-tagger-v3-fp16]
+revision = "41776a492c5ee90de002dfdc72344d12c5caf068"
+licence = "Apache-2.0"
+source = "77ad172eb1f7a697dc629bef7da7d50402e93ef0b1c86d7f69a865d31be64022"
+file = { "wd-convnext-tagger-v3-fp16.safetensors" = "d93f2f6778d7c6c48d70c5e44ba7944b8a3c712df110d5f37a9c9c88f79c129a" }

@@ -96,7 +96,7 @@ id = "vitpose-plus-base"  # ViTPose++-B
 revision = 1
 licence = { training_data = ["coco", "aic", "mpii", "ap-10k", "apt-36k", "coco-wholebody", "imagenet-1k"], training_note = "ViTPose++: one backbone trained jointly on COCO, AI Challenger, MPII, AP-10K, APT-36K and COCO-WholeBody (one MLP expert per dataset), from MAE ImageNet-1k pre-training; only the COCO expert and head are used" }
 params = { part = 192, experts = 6 }
-weights = [{ name = "vitpose-plus-base-640225e4.safetensors", size = 501627628, sha256 = "640225e4a9dd544239f1da0ae36af865a6e76e21e5f33a12656aa7b77fa5a5fa", url = "https://huggingface.co/usyd-community/vitpose-plus-base/resolve/92be54d7a29e42fad47b6e2ca01dd9e685a61e0d/model.safetensors" }]
+weights = [{ name = "vitpose-plus-base-640225e4.safetensors", size = 501627628, sha256 = "640225e4a9dd544239f1da0ae36af865a6e76e21e5f33a12656aa7b77fa5a5fa", url = "https://huggingface.co/usyd-community/vitpose-plus-base/resolve/92be54d7a29e42fad47b6e2ca01dd9e685a61e0d/model.safetensors", fp16 = { name = "vitpose-plus-base-fp16.safetensors", size = 259799892, sha256 = "ed1522114dbe471402384519f06f004722645915650d184af0f1b052f3d7fe48", url = "https://huggingface.co/fastforks/vitpose-plus-base-fp16/resolve/d24c67f152182657b85627daa86c9148f8fc72de/vitpose-plus-base-fp16.safetensors" } }]
 
 [[variants]]
 id = "vitpose-plus-large"  # ViTPose++-L

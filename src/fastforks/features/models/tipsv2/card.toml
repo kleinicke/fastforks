@@ -59,7 +59,7 @@ venue = "ICLR 2025"
 id = "tipsv2-b14"
 revision = 1
 params = { arch = "vitb" }
-weights = [{ name = "tipsv2-b14/model.safetensors", size = 783830160, sha256 = "c19aec1a777c381cc3d351b4882c56fc3041505c8f5b97535816a92dce3d20c5", url = "https://huggingface.co/google/tipsv2-b14/resolve/ed1e4dc6b74bf3935ae099e9d5eb30fa96528454/model.safetensors" }]
+weights = [{ name = "tipsv2-b14/model.safetensors", size = 783830160, sha256 = "c19aec1a777c381cc3d351b4882c56fc3041505c8f5b97535816a92dce3d20c5", url = "https://huggingface.co/google/tipsv2-b14/resolve/ed1e4dc6b74bf3935ae099e9d5eb30fa96528454/model.safetensors", fp16 = { name = "tipsv2-b14-fp16.safetensors", size = 443185504, sha256 = "3572685610312cefb941a8abc996551079353a3115ba57d88f5afd3b27f61847", url = "https://huggingface.co/fastforks/tipsv2-b14-fp16/resolve/0e6534b38e4aabf3bce963b06e58a8e56319af1b/tipsv2-b14-fp16.safetensors" } }]
 
 [[variants]]
 id = "tipsv2-l14"
