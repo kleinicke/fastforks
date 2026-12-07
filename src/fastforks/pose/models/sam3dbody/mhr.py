@@ -77,6 +77,8 @@ class _BlockLayer:
         b = hidden.shape[0]
         x = hidden.reshape(b, self.groups, _BLOCK)[:, self.chunk_group].permute(1, 2, 0)  # [N, _BLOCK, B]
         y = torch.bmm(self.weight, x).view(-1, 3, b)[self.rows]  # [blocks, 3, B]
+        if y.device.type == "mps":  # no segment_reduce kernel there (torch 2.14): `self.vertex` is the rows' segment
+            return y.new_zeros(self.lengths.numel(), 3, b).index_add_(0, self.vertex, y).permute(2, 0, 1)
         return torch.segment_reduce(y, "sum", lengths=self.lengths, axis=0).permute(2, 0, 1)
 
     def subset(self, keep: torch.Tensor) -> _DenseLayer:
