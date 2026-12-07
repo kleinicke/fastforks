@@ -5,7 +5,7 @@
                                                            check, append upload.jsonl, delete the local file
     python publish.py wire   REF...                     -> card.toml `fp16 = {...}` + tools/fp16_repos.toml entry (from upload.jsonl)
 
-OUT_DIR holds `<source stem>-fp16.safetensors` from autokeep (renamed to `<ref>-fp16.safetensors` here). HF_TOKEN comes
+OUT_DIR holds `<ref>-fp16.safetensors` from autokeep. HF_TOKEN comes
 from the environment (never printed). Facts come from: the card (url, sha256), results/fp16_batch2/{autokeep,verify}.jsonl,
 the licence audit of the survey (publisher's statement, evidence url), the repo's own LICENSE file (HF or GitHub).
 """
@@ -90,7 +90,10 @@ def licence_text(hf: str | None, rev: str | None, source: str, spdx: str, card_e
                 return base64.b64decode(d["content"]).decode(), f"https://github.com/{slug}/blob/HEAD/{d['path']}"
         except subprocess.CalledProcessError:
             pass
-    raise SystemExit(f"no licence text found for {source}")
+    if spdx == "Apache-2.0":  # the repository carries no licence file (a timm repo: the licence is in its model card)
+        body = json.loads(sh("gh", "api", "licenses/apache-2.0"))["body"]
+        return body, "the standard Apache-2.0 text; the source repository has no licence file, its model card states the licence"
+    raise SystemExit(f"no licence file with a copyright notice found for {source}")
 
 
 def info(ref: str) -> dict:
@@ -111,14 +114,15 @@ def stage(i: dict, out_dir: Path, stage_dir: Path) -> Path:
     a, ak, ver, spdx = i["audit"], i["ak"], i["ver"], i["spdx"]
     assert ak["identical"] and all(r["pass"] for r in ver), i["ref"]
     assert spdx in SPDX, spdx
-    src_file = Path(i["spec"].name).stem
-    weights = out_dir / f"{src_file}-fp16.safetensors"
+    weights = out_dir / i["out"]
     assert sha256(weights) == ak["out_sha256"], i["ref"]
-    d = stage_dir / i["repo"]
+    final = stage_dir / i["repo"]
+    shutil.rmtree(final, ignore_errors=True)
+    text, where = licence_text(i["hf"], i["rev"], a["source"], spdx, i["code_ev"])  # may refuse: before anything is written
+    d = stage_dir / (i["repo"] + ".tmp")
     shutil.rmtree(d, ignore_errors=True)
     d.mkdir(parents=True)
     shutil.copy(weights, d / i["out"])  # staged only to hash/upload from one dir; removed after upload
-    text, where = licence_text(i["hf"], i["rev"], a["source"], spdx, i["code_ev"])
     (d / "LICENSE").write_text(text)
     cr = next((ln.strip() for ln in text.splitlines() if re.match(r"\s*copyright\s*(\(c\)|©|\d{4})", ln, re.I)), None)
     cr = cr or f"by the authors of {i['hf'] or i['spec'].url}"
@@ -206,7 +210,8 @@ fastforks uses this file by itself when the model runs in float16 on CUDA (the c
 is a plain safetensors file with the authors' key names; `load_state_dict` casts the float16 tensors to the model's dtype.
 """
     (d / "README.md").write_text(re.sub(r"\n\n\n+", "\n\n", readme))
-    return d
+    d.rename(final)  # a complete directory or none
+    return final
 
 
 def retry(what: str, fn):  # noqa: ANN001, ANN201
@@ -230,6 +235,8 @@ def upload(i: dict, out_dir: Path, stage_dir: Path) -> None:
     repo = f"{ORG}/{i['repo']}"
     d = stage_dir / i["repo"]
     files = {p.name: p for p in sorted(d.iterdir())}
+    need = {"README.md", "LICENSE", "config.json", "convert_fp16.py", i["out"]} | ({"NOTICE"} if i["spdx"] == "Apache-2.0" else set())
+    assert need <= set(files), f"{i['ref']}: incomplete staging {sorted(need - set(files))}"
     local = {n: sha256(p) for n, p in files.items()}
     ops = [CommitOperationAdd(path_in_repo=n, path_or_fileobj=str(p)) for n, p in files.items()]
     if retry("exists", lambda: api.repo_exists(repo)):
@@ -253,8 +260,7 @@ def upload(i: dict, out_dir: Path, stage_dir: Path) -> None:
     print(i["ref"], repo, rev, "re-download sha256", "OK" if ok else "MISMATCH", flush=True)
     if ok:
         shutil.rmtree(d, ignore_errors=True)
-        src = out_dir / f"{Path(i['spec'].name).stem}-fp16.safetensors"
-        src.unlink(missing_ok=True)
+        (out_dir / i["out"]).unlink(missing_ok=True)
 
 
 def wire(i: dict) -> None:

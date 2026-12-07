@@ -2,7 +2,7 @@
 
     FASTFORKS_GOLDEN_PATH=... python verify.py OUT_DIR ref [ref ...]   -> appends verify.jsonl
 
-OUT_DIR holds `<source stem>-fp16.safetensors` (what tools/fp16_autokeep.py writes).
+OUT_DIR holds `<ref>-fp16.safetensors` (what tools/fp16_autokeep.py writes).
 
 For each ref and each mode of its card: `load(ref, mode, device="cuda")` with the pinned original weights and with
 `weights=<converted file>`, one call on the golden's input, `gpu_errors` against the golden (the bound
@@ -56,7 +56,7 @@ def main() -> None:
     with (HERE / "verify.jsonl").open("a") as log:
         for ref in refs:
             v = next(v for t in registry.TASKS for _, v in registry.cards(t).values() if v.ref.split("@")[0] == ref)
-            gref, fname = v.ref, f"{Path(v.weights[0].name).stem}-fp16.safetensors"
+            gref, fname = v.ref, f"{ref}-fp16.safetensors"
             try:
                 want = tg.golden(gref)
             except Exception as e:  # noqa: BLE001 - a variant without a stored golden: identity only

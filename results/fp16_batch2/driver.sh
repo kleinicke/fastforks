@@ -12,7 +12,8 @@ for ref in "$@"; do
   [ "$($PY $R/decide.py "$ref")" = OK ] || { tail -1 $R/skips.tsv; rm -rf "$O/$n"; continue; }
   $R/unit.sh fp16vf$n 175 $R/verify.py "$O/$n" "$ref" 2>&1 | grep -E "PASS|FAIL|no golden" | cut -c1-200
   [ "$($PY $R/decide.py "$ref" post)" = OK ] || { tail -1 $R/skips.tsv; rm -rf "$O/$n"; continue; }
-  HFENV=1 $R/unit_cpu.sh fp16st$n 280 $R/publish.py stage "$O/$n" $S "$ref" 2>&1 | tail -1
+  st=$(HFENV=1 $R/unit_cpu.sh fp16st$n 280 $R/publish.py stage "$O/$n" $S "$ref" 2>&1 | tail -1)
+  case "$st" in staged*) ;; *) printf "%s\tstaging refused: %s\n" "$ref" "$st" >> $R/skips.tsv; echo "$st"; rm -rf "$O/$n"; continue;; esac
   HFENV=1 $R/unit_cpu.sh fp16up$n 900 $R/publish.py upload "$O/$n" $S "$ref" 2>&1 | grep -E "re-download|exists|Error|error" | tail -2
   if grep -q "\"ref\": \"$ref\"" $R/upload.jsonl && PYTHONPATH=src $PY $R/publish.py wire "$ref"; then k=$((k+1)); else printf "%s\tupload or wiring failed\n" "$ref" >> $R/skips.tsv; fi
   rm -rf "$O/$n" "$S/$ref-fp16"

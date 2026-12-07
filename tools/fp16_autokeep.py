@@ -201,7 +201,7 @@ def main() -> None:
     ok = True
     for ref in a.refs:
         src = weight_file(ref)
-        row = autokeep(ref, src, a.out_dir / f"{src.stem}-fp16.safetensors", a.rounds)
+        row = autokeep(ref, src, a.out_dir / f"{ref}-fp16.safetensors", a.rounds)
         ok &= row["identical"]
         line = json.dumps(row)
         print(line, flush=True)
