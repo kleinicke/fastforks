@@ -1,0 +1,296 @@
+## 1c5a754c3 2026-12-07 11:25:32 NVIDIA GeForce RTX 5060 Ti
+USDT:2026-12-07 11:25:37 82146:82146 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-07 11:25:37 82146:82146 SyncActivityProfilerHandler.cpp:46] profiler_stop
+## oneformer-swinl-ade20k 1080x1920 EXTRA=swin_attn,mask_up total kernel time 50.44 ms, 1153 kernels
+  8.651 ms   48x void vit_gemm_kernel<FusedGemm<cutlass::gemm::GemmShape<128, 128, 32>, cutlass::gemm::GemmShape<32, 64, 32>, 3
+  7.655 ms    1x mask_cls10
+  6.379 ms   48x void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_128x256_32x3_tn_align2>(cutlass_80_tensorop_h16816gemm_12
+  3.365 ms   97x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::direct_copy_kernel_
+  2.831 ms    6x msda_self_h
+  2.265 ms    9x fmha_cutlassF_f16_aligned_64x64_rf_sm80(PyTorchMemEffAttention::AttentionKernel<cutlass::half_t, cutlass::arch
+  1.565 ms   24x swin_attn_w12_k6
+  1.549 ms    5x void cutlass__5x_cudnn::Kernel<cutlass_tensorop_f16_s16816fprop_optimized_f16_128x128_32x3_nhwc_align8>(cutlas
+  1.446 ms   59x void at::native::(anonymous namespace)::vectorized_layer_norm_kernel<c10::Half, float, false>(int, float, c10:
+  1.438 ms   11x void at::native::(anonymous namespace)::upsample_bilinear2d_out_frame<c10::Half, float>(int, float, float, boo
+  1.414 ms   13x void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_128x128_64x3_tn_align8>(cutlass_80_tensorop_h16816gemm_12
+  1.245 ms   10x void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_256x128_32x3_tn_align2>(cutlass_80_tensorop_h16816gemm_25
+  1.057 ms   18x void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_128x128_32x5_tn_align8>(cutlass_80_tensorop_h16816gemm_12
+  0.951 ms   38x void at::native::vectorized_elementwise_kernel<4, at::native::(anonymous namespace)::launch_clamp_scalar(at::T
+  0.828 ms   24x gather_add_ln_h
+  0.688 ms   73x void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunctor_add<c10::Half>, std::array<char*, 3u
+  0.667 ms   12x void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunctor_add<float>, std::array<char*, 3ul>, 
+  0.651 ms    2x void pytorch_flash::flash_fwd_splitkv_kernel<Flash_fwd_kernel_traits<32, 64, 256, 4, false, false, cutlass::ha
+  0.649 ms    8x void at::native::vectorized_elementwise_kernel<4, at::native::float16_copy_kernel_cuda(at::TensorIteratorBase&
+  0.515 ms    5x void at::native::(anonymous namespace)::RowwiseMomentsCUDAKernel<c10::Half, float>(long, c10::Half, c10::Half 
+  0.445 ms   24x ln_gather_h
+  0.390 ms   27x void at::native::unrolled_elementwise_kernel<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{la
+  0.370 ms   12x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::CUDAFunctor_add<c10
+  0.303 ms    4x void at::native::(anonymous namespace)::CatArrayBatchedCopy<at::native::(anonymous namespace)::OpaqueType<2u>,
+  0.286 ms   14x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::(anonymous namespac
+  0.261 ms   18x void cutlass::Kernel2<cutlass_80_wmma_tensorop_h161616gemm_32x32_64x1_tn_align8>(cutlass_80_wmma_tensorop_h161
+  0.244 ms   84x void cutlass::Kernel2<cutlass_80_wmma_tensorop_h161616gemm_32x32_128x2_tn_align8>(cutlass_80_wmma_tensorop_h16
+  0.240 ms   15x void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_256x64_32x4_tn_align8>(cutlass_80_tensorop_h16816gemm_256
+  0.183 ms    6x void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_64x256_32x4_tn_align8>(cutlass_80_tensorop_h16816gemm_64x
+  0.159 ms   35x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::BinaryFunctor<c10::
+  0.159 ms    1x void at::native::(anonymous namespace)::upsample_gen2d_aa_out_frame<float, float, at::native::upsample_antiali
+  0.155 ms   12x void cutlass::Kernel2<cutlass_80_simt_sgemm_64x64_8x5_tn_align1>(cutlass_80_simt_sgemm_64x64_8x5_tn_align1::Pa
+  0.132 ms    2x void sgemm_largek_lds64<true, false, 5, 5, 4, 4, 4, 34>(float*, float const*, float const*, int, int, int, int
+  0.118 ms   11x void at::native::(anonymous namespace)::CatArrayBatchedCopy_vectorized<at::native::(anonymous namespace)::Opaq
+  0.102 ms   14x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::sin_kernel_cuda(at:
+  0.078 ms   14x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::cos_kernel_cuda(at:
+  0.072 ms    9x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::BinaryFunctor<bool,
+  0.065 ms    1x sm80_xmma_fprop_implicit_gemm_indexed_wo_smem_f16f16_f16f32_f32_nhwckrsc_nhwc_tilesize128x32x16_stage1_warpsiz
+  0.064 ms    1x void at::native::reduce_kernel<512, 1, at::native::ReduceOp<float, at::native::MinMaxOps<float, float, int>, u
+  0.062 ms    2x void cutlass::Kernel2<cutlass_80_simt_sgemm_128x64_8x5_tn_align1>(cutlass_80_simt_sgemm_128x64_8x5_tn_align1::
+  0.059 ms    9x void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_64x64_64x6_tn_align8>(cutlass_80_tensorop_h16816gemm_64x6
+  0.047 ms    2x fmha_cutlassF_f32_aligned_64x64_rf_sm80(PyTorchMemEffAttention::AttentionKernel<float, cutlass::arch::Sm80, tr
+  0.042 ms    9x void at::native::reduce_kernel<512, 1, at::native::ReduceOp<bool, at::native::func_wrapper_t<bool, at::native:
+  0.040 ms   10x void at::native::vectorized_elementwise_kernel<4, at::native::sigmoid_kernel_cuda(at::TensorIteratorBase&)::{l
+  0.039 ms   10x void cutlass::Kernel2<cutlass_75_wmma_tensorop_h161616gemm_32x32_128x2_tn_align1>(cutlass_75_wmma_tensorop_h16
+## by launching op
+  9.988 ms aten::addmm
+  4.270 ms aten::copy_
+  2.312 ms aten::_efficient_attention_forward
+  1.674 ms aten::cudnn_convolution
+  1.463 ms aten::native_layer_norm
+  1.452 ms aten::add
+  1.438 ms aten::upsample_bilinear2d
+  1.309 ms aten::bmm
+  0.951 ms aten::clamp_min
+  0.740 ms aten::native_group_norm
+  0.656 ms aten::_flash_attention_forward
+  0.589 ms aten::cat
+  0.287 ms aten::add_
+  0.279 ms aten::mm
+  0.196 ms aten::div
+  0.159 ms aten::_upsample_bilinear2d_aa
+  0.130 ms cudaLaunchKernel
+  0.102 ms aten::sin
+  0.078 ms aten::cos
+  0.072 ms aten::logical_or
+  0.070 ms aten::where
+  0.064 ms aten::aminmax
+  0.052 ms aten::fill_
+  0.046 ms cuLaunchKernel
+  0.042 ms aten::any
+  0.040 ms aten::sigmoid
+  0.035 ms aten::logical_not
+  0.034 ms aten::mul
+  0.031 ms aten::_softmax
+  0.025 ms aten::lt
+USDT:2026-12-07 11:25:43 82224:82224 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-07 11:25:43 82224:82224 SyncActivityProfilerHandler.cpp:46] profiler_stop
+## mask2former-swinl-ade20k 1080x1920 EXTRA=swin_attn,mask_up total kernel time 41.93 ms, 1140 kernels
+  8.652 ms   48x void vit_gemm_kernel<FusedGemm<cutlass::gemm::GemmShape<128, 128, 32>, cutlass::gemm::GemmShape<32, 64, 32>, 3
+  5.836 ms   44x void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_128x256_32x3_tn_align2>(cutlass_80_tensorop_h16816gemm_12
+  3.284 ms   91x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::direct_copy_kernel_
+  2.864 ms    6x msda_self_h
+  2.282 ms    9x fmha_cutlassF_f16_aligned_64x64_rf_sm80(PyTorchMemEffAttention::AttentionKernel<cutlass::half_t, cutlass::arch
+  1.606 ms    1x up_argmax_h
+  1.569 ms   24x swin_attn_w12_k6
+  1.459 ms   12x void at::native::(anonymous namespace)::upsample_bilinear2d_out_frame<c10::Half, float>(int, float, float, boo
+  1.450 ms   58x void at::native::(anonymous namespace)::vectorized_layer_norm_kernel<c10::Half, float, false>(int, float, c10:
+  1.431 ms   13x void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_128x128_64x3_tn_align8>(cutlass_80_tensorop_h16816gemm_12
+  1.419 ms    4x void cutlass__5x_cudnn::Kernel<cutlass_tensorop_f16_s16816fprop_optimized_f16_128x128_32x3_nhwc_align8>(cutlas
+  1.145 ms    1x void cutlass::Kernel2<cutlass_80_tensorop_f16_s16816gemm_relu_f16_64x64_32x6_nt_align8>(cutlass_80_tensorop_f1
+  1.059 ms   18x void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_128x128_32x5_tn_align8>(cutlass_80_tensorop_h16816gemm_12
+  0.939 ms   36x void at::native::vectorized_elementwise_kernel<4, at::native::(anonymous namespace)::launch_clamp_scalar(at::T
+  0.835 ms   24x gather_add_ln_h
+  0.754 ms   10x void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_256x128_32x3_tn_align2>(cutlass_80_tensorop_h16816gemm_25
+  0.750 ms   11x void at::native::vectorized_elementwise_kernel<4, at::native::sigmoid_kernel_cuda(at::TensorIteratorBase&)::{l
+  0.693 ms   73x void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunctor_add<c10::Half>, std::array<char*, 3u
+  0.514 ms    5x void at::native::(anonymous namespace)::RowwiseMomentsCUDAKernel<c10::Half, float>(long, c10::Half, c10::Half 
+  0.446 ms   24x ln_gather_h
+  0.311 ms    4x void at::native::(anonymous namespace)::CatArrayBatchedCopy<at::native::(anonymous namespace)::OpaqueType<2u>,
+  0.264 ms   11x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::CUDAFunctor_add<c10
+  0.263 ms   18x void cutlass::Kernel2<cutlass_80_wmma_tensorop_h161616gemm_32x32_64x1_tn_align8>(cutlass_80_wmma_tensorop_h161
+  0.253 ms   14x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::(anonymous namespac
+  0.200 ms   84x void cutlass::Kernel2<cutlass_80_wmma_tensorop_h161616gemm_32x32_128x1_tn_align8>(cutlass_80_wmma_tensorop_h16
+  0.185 ms    6x void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_64x256_32x4_tn_align8>(cutlass_80_tensorop_h16816gemm_64x
+  0.179 ms    6x void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_256x64_32x4_tn_align8>(cutlass_80_tensorop_h16816gemm_256
+  0.152 ms    1x void at::native::(anonymous namespace)::upsample_gen2d_aa_out_frame<float, float, at::native::upsample_antiali
+  0.128 ms   93x void cublasLt::splitKreduce_kernel<32, 16, int, __half, __half, __half, __half, false, __half, __half, __half,
+  0.084 ms   31x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::BinaryFunctor<c10::
+  0.078 ms   28x void at::native::unrolled_elementwise_kernel<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{la
+  0.065 ms    1x sm80_xmma_fprop_implicit_gemm_indexed_wo_smem_f16f16_f16f32_f32_nhwckrsc_nhwc_tilesize128x32x16_stage1_warpsiz
+  0.065 ms    9x void cutlass::Kernel2<cutlass_80_wmma_tensorop_h161616gemm_32x32_32x1_tn_align8>(cutlass_80_wmma_tensorop_h161
+  0.065 ms    1x void at::native::reduce_kernel<512, 1, at::native::ReduceOp<float, at::native::MinMaxOps<float, float, int>, u
+  0.054 ms   15x void at::native::reduce_kernel<512, 1, at::native::ReduceOp<long, at::native::func_wrapper_t<long, at::native:
+  0.044 ms    9x void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_128x64_64x4_tn_align8>(cutlass_80_tensorop_h16816gemm_128
+  0.041 ms   10x void cutlass::Kernel2<cutlass_75_wmma_tensorop_h161616gemm_32x32_128x2_tn_align1>(cutlass_75_wmma_tensorop_h16
+  0.037 ms   12x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::cos_kernel_cuda(at:
+  0.037 ms   12x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::sin_kernel_cuda(at:
+  0.037 ms    9x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::BinaryFunctor<bool,
+  0.032 ms    1x sm80_xmma_fprop_implicit_gemm_f16f16_f16f32_f32_nhwckrsc_nhwc_tilesize64x64x64_stage4_warpsize2x2x1_g1_tensor1
+  0.031 ms    9x void at::native::(anonymous namespace)::CatArrayBatchedCopy_vectorized<at::native::(anonymous namespace)::Opaq
+  0.028 ms    1x sm80_xmma_fprop_implicit_gemm_indexed_f16f16_f16f32_f32_nhwckrsc_nhwc_tilesize64x32x64_stage5_warpsize2x2x1_g1
+  0.026 ms   29x void at::native::vectorized_elementwise_kernel<4, at::native::AUnaryFunctor<c10::Half, c10::Half, c10::Half, a
+  0.019 ms   25x void at::native::vectorized_elementwise_kernel<2, at::native::FillFunctor<long>, std::array<char*, 1ul>, false
+## by launching op
+  9.155 ms aten::addmm
+  3.325 ms aten::copy_
+  2.282 ms aten::_efficient_attention_forward
+  1.932 ms aten::bmm
+  1.545 ms aten::cudnn_convolution
+  1.459 ms aten::upsample_bilinear2d
+  1.450 ms aten::native_layer_norm
+  0.939 ms aten::clamp_min
+  0.785 ms aten::add
+  0.741 ms aten::native_group_norm
+  0.728 ms aten::sigmoid_
+  0.413 ms aten::cat
+  0.280 ms aten::mm
+  0.221 ms cuLaunchKernel
+  0.217 ms cudaLaunchKernel
+  0.196 ms cudaEventRecordWithFlags
+  0.185 ms aten::add_
+  0.152 ms aten::_upsample_bilinear2d_aa
+  0.118 ms aten::div
+  0.068 ms aten::mul
+  0.065 ms aten::aminmax
+  0.054 ms aten::sum
+  0.049 ms aten::fill_
+  0.037 ms aten::cos
+  0.037 ms aten::sin
+  0.035 ms aten::where
+  0.022 ms aten::sigmoid
+  0.016 ms aten::_softmax
+  0.015 ms aten::sub
+  0.014 ms aten::logical_not
+## 1c5a754c3 2026-12-07 11:26:04 NVIDIA GeForce RTX 5060 Ti
+USDT:2026-12-07 11:26:09 82386:82386 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-07 11:26:09 82386:82386 SyncActivityProfilerHandler.cpp:46] profiler_stop
+## oneformer-swinl-ade20k 1080x1920 EXTRA=swin_attn,mask_up total kernel time 50.60 ms, 1153 kernels
+  8.651 ms   48x void vit_gemm_kernel<FusedGemm<cutlass::gemm::GemmShape<128, 128, 32>, cutlass::gemm::GemmShape<32, 64, 32>, 3
+  7.658 ms    1x mask_cls10
+  6.400 ms   48x void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_128x256_32x3_tn_align2>(cutlass_80_tensorop_h16816gemm_12
+  3.377 ms   97x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::direct_copy_kernel_
+  2.862 ms    6x msda_self_h
+  2.282 ms    9x fmha_cutlassF_f16_aligned_64x64_rf_sm80(PyTorchMemEffAttention::AttentionKernel<cutlass::half_t, cutlass::arch
+  1.567 ms   24x swin_attn_w12_k6
+  1.566 ms    5x void cutlass__5x_cudnn::Kernel<cutlass_tensorop_f16_s16816fprop_optimized_f16_128x128_32x3_nhwc_align8>(cutlas
+  1.454 ms   59x void at::native::(anonymous namespace)::vectorized_layer_norm_kernel<c10::Half, float, false>(int, float, c10:
+  1.449 ms   11x void at::native::(anonymous namespace)::upsample_bilinear2d_out_frame<c10::Half, float>(int, float, float, boo
+  1.417 ms   13x void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_128x128_64x3_tn_align8>(cutlass_80_tensorop_h16816gemm_12
+  1.260 ms   10x void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_256x128_32x3_tn_align2>(cutlass_80_tensorop_h16816gemm_25
+  1.057 ms   18x void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_128x128_32x5_tn_align8>(cutlass_80_tensorop_h16816gemm_12
+  0.951 ms   38x void at::native::vectorized_elementwise_kernel<4, at::native::(anonymous namespace)::launch_clamp_scalar(at::T
+  0.828 ms   24x gather_add_ln_h
+  0.686 ms   73x void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunctor_add<c10::Half>, std::array<char*, 3u
+  0.668 ms   12x void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunctor_add<float>, std::array<char*, 3ul>, 
+  0.659 ms    2x void pytorch_flash::flash_fwd_splitkv_kernel<Flash_fwd_kernel_traits<32, 64, 256, 4, false, false, cutlass::ha
+  0.646 ms    8x void at::native::vectorized_elementwise_kernel<4, at::native::float16_copy_kernel_cuda(at::TensorIteratorBase&
+  0.517 ms    5x void at::native::(anonymous namespace)::RowwiseMomentsCUDAKernel<c10::Half, float>(long, c10::Half, c10::Half 
+  0.445 ms   24x ln_gather_h
+  0.392 ms   27x void at::native::unrolled_elementwise_kernel<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{la
+  0.370 ms   12x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::CUDAFunctor_add<c10
+  0.303 ms    4x void at::native::(anonymous namespace)::CatArrayBatchedCopy<at::native::(anonymous namespace)::OpaqueType<2u>,
+  0.288 ms   14x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::(anonymous namespac
+  0.262 ms   18x void cutlass::Kernel2<cutlass_80_wmma_tensorop_h161616gemm_32x32_64x1_tn_align8>(cutlass_80_wmma_tensorop_h161
+  0.246 ms   84x void cutlass::Kernel2<cutlass_80_wmma_tensorop_h161616gemm_32x32_128x2_tn_align8>(cutlass_80_wmma_tensorop_h16
+  0.240 ms   15x void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_256x64_32x4_tn_align8>(cutlass_80_tensorop_h16816gemm_256
+  0.184 ms    6x void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_64x256_32x4_tn_align8>(cutlass_80_tensorop_h16816gemm_64x
+  0.160 ms   35x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::BinaryFunctor<c10::
+  0.159 ms    1x void at::native::(anonymous namespace)::upsample_gen2d_aa_out_frame<float, float, at::native::upsample_antiali
+  0.157 ms   12x void cutlass::Kernel2<cutlass_80_simt_sgemm_64x64_8x5_tn_align1>(cutlass_80_simt_sgemm_64x64_8x5_tn_align1::Pa
+  0.133 ms    2x void sgemm_largek_lds64<true, false, 5, 5, 4, 4, 4, 34>(float*, float const*, float const*, int, int, int, int
+  0.116 ms   11x void at::native::(anonymous namespace)::CatArrayBatchedCopy_vectorized<at::native::(anonymous namespace)::Opaq
+  0.103 ms   14x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::sin_kernel_cuda(at:
+  0.079 ms   14x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::cos_kernel_cuda(at:
+  0.072 ms    9x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::BinaryFunctor<bool,
+  0.065 ms    1x sm80_xmma_fprop_implicit_gemm_indexed_wo_smem_f16f16_f16f32_f32_nhwckrsc_nhwc_tilesize128x32x16_stage1_warpsiz
+  0.064 ms    1x void at::native::reduce_kernel<512, 1, at::native::ReduceOp<float, at::native::MinMaxOps<float, float, int>, u
+  0.062 ms    2x void cutlass::Kernel2<cutlass_80_simt_sgemm_128x64_8x5_tn_align1>(cutlass_80_simt_sgemm_128x64_8x5_tn_align1::
+  0.059 ms    9x void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_64x64_64x6_tn_align8>(cutlass_80_tensorop_h16816gemm_64x6
+  0.048 ms    2x fmha_cutlassF_f32_aligned_64x64_rf_sm80(PyTorchMemEffAttention::AttentionKernel<float, cutlass::arch::Sm80, tr
+  0.041 ms    9x void at::native::reduce_kernel<512, 1, at::native::ReduceOp<bool, at::native::func_wrapper_t<bool, at::native:
+  0.040 ms   10x void at::native::vectorized_elementwise_kernel<4, at::native::sigmoid_kernel_cuda(at::TensorIteratorBase&)::{l
+  0.039 ms   10x void cutlass::Kernel2<cutlass_75_wmma_tensorop_h161616gemm_32x32_128x2_tn_align1>(cutlass_75_wmma_tensorop_h16
+## by launching op
+ 10.017 ms aten::addmm
+  4.278 ms aten::copy_
+  2.330 ms aten::_efficient_attention_forward
+  1.690 ms aten::cudnn_convolution
+  1.471 ms aten::native_layer_norm
+  1.452 ms aten::add
+  1.449 ms aten::upsample_bilinear2d
+  1.326 ms aten::bmm
+  0.951 ms aten::clamp_min
+  0.742 ms aten::native_group_norm
+  0.665 ms aten::_flash_attention_forward
+  0.589 ms aten::cat
+  0.286 ms aten::add_
+  0.281 ms aten::mm
+  0.197 ms aten::div
+  0.159 ms aten::_upsample_bilinear2d_aa
+  0.130 ms cudaLaunchKernel
+  0.103 ms aten::sin
+  0.079 ms aten::cos
+  0.072 ms aten::logical_or
+  0.071 ms aten::where
+  0.064 ms aten::aminmax
+  0.052 ms aten::fill_
+  0.046 ms cuLaunchKernel
+  0.041 ms aten::any
+  0.040 ms aten::sigmoid
+  0.034 ms aten::mul
+  0.033 ms aten::logical_not
+  0.031 ms aten::_softmax
+  0.024 ms aten::lt
+## stacks of the copy / elementwise / upsample ops (kernel ms, calls, op, input shapes, frames)
+  4.278 ms 112x aten::copy_ [] | 
+  2.330 ms  11x aten::_efficient_attention_forward [] | 
+  1.690 ms   8x aten::cudnn_convolution [] | 
+  1.452 ms 105x aten::add [] | 
+  1.449 ms  11x aten::upsample_bilinear2d [] | 
+  1.326 ms  28x aten::bmm [] | 
+  0.951 ms  38x aten::clamp_min [] | 
+  0.742 ms   5x aten::native_group_norm [] | 
+  0.589 ms  38x aten::cat [] | 
+  0.281 ms   3x aten::mm [] | 
+## 1c5a754c3 2026-12-07 11:26:26 NVIDIA GeForce RTX 5060 Ti
+   371.6 MB   6x relu (1, 15120, 1024)s(15482880, 1024, 1)float16 | _dynamo/eval_frame.py:1548 < torch/_compile.py:54 < nn/functional.py:1777
+   283.1 MB   2x add (46080, 1, 256)s(256, 256, 1)float32 (46080, 1, 256)s(256, 256, 1)float32 | _dynamo/eval_frame.py:1548 < torch/_compile.py:54 < oneformer/modeling_oneformer.py:1991
+   253.4 MB  10x upsample_bilinear2d (1, 250, 160, 288)s(11520000, 46080, 288, 1)float16 | _dynamo/eval_frame.py:1548 < torch/_compile.py:54 < nn/functional.py:5274
+   139.3 MB   6x add (1, 15120, 256)s(3870720, 256, 1)float16 (1, 15120, 256)s(3870720, 256, 1)float16 | _dynamo/eval_frame.py:1548 < torch/_compile.py:54 < maskformer/__init__.py:257
+   139.3 MB   6x add (1, 15120, 256)s(3870720, 256, 1)float16 (1, 15120, 256)s(3870720, 256, 1)float16 | _dynamo/eval_frame.py:1548 < torch/_compile.py:54 < oneformer/modeling_oneformer.py:1109
+   139.3 MB   6x add (1, 15120, 256)s(3870720, 256, 1)float16 (1, 15120, 256)s(3870720, 256, 1)float16 | _dynamo/eval_frame.py:1548 < torch/_compile.py:54 < oneformer/modeling_oneformer.py:1119
+    94.4 MB   2x group_norm (1, 256, 160, 288)s(11796480, 1, 73728, 256)float16 (256,)s(1,)float16 | _dynamo/eval_frame.py:1548 < torch/_compile.py:54 < nn/functional.py:3048
+    70.8 MB   1x add (1, 256, 160, 288)s(11796480, 46080, 288, 1)float16 (1, 256, 160, 288)s(11796480, 46080, 288, 1)float16 | _dynamo/eval_frame.py:1548 < torch/_compile.py:54 < oneformer/modeling_oneformer.py:1442
+    53.1 MB   3x add (11520, 1, 256)s(256, 256, 1)float16 (11520, 1, 256)s(256, 256, 1)float16 | _dynamo/eval_frame.py:1548 < torch/_compile.py:54 < maskformer/__init__.py:325
+    47.2 MB   1x relu (1, 256, 160, 288)s(11796480, 46080, 288, 1)float16 | _dynamo/eval_frame.py:1548 < torch/_compile.py:54 < nn/functional.py:1777
+    39.1 MB   7x cat  | _dynamo/eval_frame.py:1548 < torch/_compile.py:54 < oneformer/modeling_oneformer.py:2430
+    35.4 MB   1x contiguous (1, 192, 160, 288)s(8847360, 1, 55296, 192)float16 | _dynamo/eval_frame.py:1548 < torch/_compile.py:54 < swin/modeling_swin.py:801
+    35.4 MB   1x contiguous (1, 192, 160, 288)s(8847360, 1, 55296, 192)float16 | _dynamo/eval_frame.py:1548 < torch/_compile.py:54 < swin/modeling_swin.py:681
+    35.4 MB   1x contiguous (1, 160, 288, 192)s(8847360, 288, 1, 46080)float16 | _dynamo/eval_frame.py:1548 < torch/_compile.py:54 < swin/modeling_swin.py:1129
+    35.4 MB   1x contiguous (1, 192, 160, 288)s(8847360, 1, 55296, 192)float16 | _dynamo/eval_frame.py:1548 < torch/_compile.py:54 < swin/modeling_swin.py:1133
+    34.6 MB   3x sigmoid (1, 250, 80, 144)s(2880000, 11520, 144, 1)float16 | _dynamo/eval_frame.py:1548 < torch/_compile.py:54 < maskformer/__init__.py:346
+    33.6 MB   1x _upsample_bilinear2d_aa (1, 3, 1080, 1920)s(6220800, 2073600, 1920, 1)float32 | _dynamo/eval_frame.py:1548 < torch/_compile.py:54 < nn/functional.py:5257
+    31.0 MB   3x cat  | _dynamo/eval_frame.py:1548 < torch/_compile.py:54 < swin/modeling_swin.py:318
+    29.5 MB   1x upsample_bilinear2d (1, 256, 80, 144)s(256, 1, 36864, 256)float16 | _dynamo/eval_frame.py:1548 < torch/_compile.py:54 < nn/functional.py:5274
+    18.4 MB   9x relu (250, 1, 2048)s(2048, 2048, 1)float16 | _dynamo/eval_frame.py:1548 < torch/_compile.py:54 < nn/functional.py:1777
+    17.7 MB   1x contiguous (1, 384, 80, 144)s(4423680, 1, 55296, 384)float16 | _dynamo/eval_frame.py:1548 < torch/_compile.py:54 < swin/modeling_swin.py:681
+    17.7 MB   1x contiguous (1, 80, 144, 384)s(4423680, 144, 1, 11520)float16 | _dynamo/eval_frame.py:1548 < torch/_compile.py:54 < swin/modeling_swin.py:1129
+    17.7 MB   1x contiguous (1, 384, 80, 144)s(4423680, 1, 55296, 384)float16 | _dynamo/eval_frame.py:1548 < torch/_compile.py:54 < swin/modeling_swin.py:1133
+    17.5 MB   1x div (1, 3, 640, 1138)s(2184960, 728320, 1138, 1)float32 (1, 3, 1, 1)s(3, 1, 1, 1)float32 | _dynamo/eval_frame.py:1548 < torch/_compile.py:54 < oneformer/model.py:68
+    13.3 MB   3x add (2880, 1, 256)s(256, 256, 1)float16 (2880, 1, 256)s(256, 256, 1)float16 | _dynamo/eval_frame.py:1548 < torch/_compile.py:54 < maskformer/__init__.py:325
+    11.9 MB   1x div (1, 160, 288, 1)s(46080, 288, 1, 1)float16 (128,)s(1,)float16 | _dynamo/eval_frame.py:1548 < torch/_compile.py:54 < oneformer/modeling_oneformer.py:2426
+    11.9 MB   1x div (1, 160, 288, 1)s(46080, 288, 1, 1)float16 (128,)s(1,)float16 | _dynamo/eval_frame.py:1548 < torch/_compile.py:54 < oneformer/modeling_oneformer.py:2427
+    11.8 MB   1x group_norm (1, 256, 80, 144)s(2949120, 1, 36864, 256)float16 (256,)s(1,)float16 | _dynamo/eval_frame.py:1548 < torch/_compile.py:54 < nn/functional.py:3048
+    11.8 MB   1x add (1, 11520, 256)s(256, 256, 1)float16 (1, 1, 256)s(256, 256, 1)float16 | _dynamo/eval_frame.py:1548 < torch/_compile.py:54 < oneformer/modeling_oneformer.py:1396
+    11.8 MB   1x add (1, 256, 11520)s(256, 1, 256)float16 (1, 256, 1)s(256, 1, 1)float16 | _dynamo/eval_frame.py:1548 < torch/_compile.py:54 < oneformer/modeling_oneformer.py:2339
+     8.8 MB   1x contiguous (1, 3, 640, 1152)s(2211840, 737280, 1152, 1)float16 | _dynamo/eval_frame.py:1548 < torch/_compile.py:54 < maskformer/__init__.py:629
+     8.8 MB   1x contiguous (1, 768, 40, 72)s(2211840, 1, 55296, 768)float16 | _dynamo/eval_frame.py:1548 < torch/_compile.py:54 < swin/modeling_swin.py:681
+     8.8 MB   1x contiguous (1, 40, 72, 768)s(2211840, 72, 1, 2880)float16 | _dynamo/eval_frame.py:1548 < torch/_compile.py:54 < swin/modeling_swin.py:1129
+     8.8 MB   1x contiguous (1, 768, 40, 72)s(2211840, 1, 55296, 768)float16 | _dynamo/eval_frame.py:1548 < torch/_compile.py:54 < swin/modeling_swin.py:1133
+     8.6 MB   3x sigmoid (1, 250, 40, 72)s(720000, 2880, 72, 1)float16 | _dynamo/eval_frame.py:1548 < torch/_compile.py:54 < maskformer/__init__.py:346
+     8.2 MB   2x relu (249, 1, 2048)s(2048, 2048, 1)float32 | _dynamo/eval_frame.py:1548 < torch/_compile.py:54 < nn/functional.py:1777
+     7.7 MB   1x cat  | _dynamo/eval_frame.py:1548 < torch/_compile.py:54 < oneformer/modeling_oneformer.py:1400
+     7.7 MB   1x cat  | _dynamo/eval_frame.py:1548 < torch/_compile.py:54 < oneformer/modeling_oneformer.py:1402
+     6.9 MB  27x contiguous (1, 8, 250, 32)s(64000, 32, 256, 1)float16 | _dynamo/eval_frame.py:1548 < torch/_compile.py:54 < oneformer/modeling_oneformer.py:1519
+     5.9 MB   2x div (1, 80, 144, 1)s(11520, 144, 1, 1)float16 (128,)s(1,)float16 | _dynamo/eval_frame.py:1548 < torch/_compile.py:54 < oneformer/modeling_oneformer.py:2426
+     5.9 MB   2x div (1, 80, 144, 1)s(11520, 144, 1, 1)float16 (128,)s(1,)float16 | _dynamo/eval_frame.py:1548 < torch/_compile.py:54 < oneformer/modeling_oneformer.py:2427
+     5.1 MB  20x relu (1, 250, 256)s(64000, 256, 1)float16 | _dynamo/eval_frame.py:1548 < torch/_compile.py:54 < nn/functional.py:1777
+     4.4 MB   1x contiguous (1, 1536, 20, 36)s(1105920, 1, 55296, 1536)float16 | _dynamo/eval_frame.py:1548 < torch/_compile.py:54 < swin/modeling_swin.py:681
+     4.4 MB   1x contiguous (1, 20, 36, 1536)s(1105920, 36, 1, 720)float16 | _dynamo/eval_frame.py:1548 < torch/_compile.py:54 < swin/modeling_swin.py:1129
+     4.4 MB   1x contiguous (1, 1536, 20, 36)s(1105920, 1, 55296, 1536)float16 | _dynamo/eval_frame.py:1548 < torch/_compile.py:54 < swin/modeling_swin.py:1133

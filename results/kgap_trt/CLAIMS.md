@@ -218,3 +218,5 @@ DONE opus-kgap2 oneformer post-processing row chunk (L2): rejected, LOG 223 2026
 DONE opus-kgap2 fused mask activation + class GEMM + argmax (mask_up.classify, gated): LOG 222 2026-12-07
 CLAIM opus-kgap2 maskformer Swin layers on vit_gemm epilogues + gated swin_attn (oneformer/mask2former) 2026-12-07
 DONE opus-kgap2 maskformer Swin layers on vit_gemm epilogues + gated swin_attn: LOG 224, cuBLASLt rejected LOG 225 2026-12-07
+CLAIM opus-kgap2 maskformer decoder attention masks from resized features (oneformer/mask2former) 2026-12-07
+DONE opus-kgap2 maskformer decoder attention masks from resized features: LOG 226 2026-12-07
