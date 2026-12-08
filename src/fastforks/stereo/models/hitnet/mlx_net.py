@@ -121,7 +121,8 @@ float c[3];
 for (int k = 0; k < 3; ++k) {
     c[k] = int(gy) < h && int(gx) < w ? im[(size_t(k) * h + gy) * w + gx] : (n == 0 ? pad_left : pad_right);
 }
-device T* o = out + ((size_t(n) * HP + gy) * WP + gx) * CH;
+// the padded size is the grid: no template argument per image size, so one Metal library for every size
+device T* o = out + ((size_t(n) * threads_per_grid.y + gy) * threads_per_grid.x + gx) * CH;
 if (CH == 1) {
     const float a = 0.299f * c[0];
     const float b = 0.587f * c[1];
@@ -345,7 +346,7 @@ class MlxHitnet:
         hp, wp, ch = h + -h % m, w + -w % m, 1 if self.in_ch == 1 else 3
         x = _kernel("images")(
             inputs=[mx.contiguous(left), mx.contiguous(right), mx.array(self.pads[0]), mx.array(self.pads[1])],
-            template=[("T", self.dtype), ("CH", ch), ("HP", hp), ("WP", wp)],
+            template=[("T", self.dtype), ("CH", ch)],
             grid=(wp, hp, 2),
             threadgroup=(32, 8, 1),
             output_shapes=[(2, hp, wp, ch)],
