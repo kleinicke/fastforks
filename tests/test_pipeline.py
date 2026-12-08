@@ -871,6 +871,7 @@ def test_run_many_drives_an_array_runner(tensors, tmp_path):
     np.testing.assert_array_equal(np.load(saved[0].path), _expected(lefts[0], rights[0]))
 
 
+@pytest.mark.mps
 @pytest.mark.skipif(not torch.backends.mps.is_available(), reason="needs MPS")
 def test_an_upload_off_mps_waits_for_the_values() -> None:
     """`Copies.upload` to the CPU (an array runner behind an MPS model): the host tensor holds the values at once."""

@@ -63,6 +63,7 @@ def test_fused_plane_sweep(views: int) -> None:
     torch.testing.assert_close(actual, expected, rtol=2e-5, atol=5e-6)
 
 
+@pytest.mark.mps
 @pytest.mark.parametrize("views", [2, 3])
 @pytest.mark.parametrize("dtype", [torch.float32, torch.float16])
 def test_metal_plane_sweep(views: int, dtype: torch.dtype) -> None:

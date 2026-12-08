@@ -131,6 +131,7 @@ def test_torch_correctives_equal_the_dense_layers():
     np.testing.assert_allclose(soma.correctives(p, rotations, want.shape[1]).numpy(), want, atol=1e-6)
 
 
+@pytest.mark.mlx
 def test_mlx_correctives_equal_the_dense_layers():
     mx = pytest.importorskip("mlx.core")
     from fastforks.pose.models.gemx import mlx_soma  # noqa: PLC0415 - needs MLX
