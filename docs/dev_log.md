@@ -38,3 +38,14 @@ Read: `files.locate(half=)`, `tools/convert_fp16.py`, `flatten_checkpoint.py`, `
 - Fallbacks: float16 copy missing / failed download / bad hash -> logged, float32 file (`test_fp16_weights.py`);
   offline never fetches the copy; sizes and SHA-256 are verified for every file (stamp cache for repeats).
 - 2026-12-08 — `dev/v0.4.1`: parallel CPU suite: `FF_WORKERS=4 review/cpu_tests.sh <worktree> <unit> [args]` runs pytest-xdist (`-n 4 --dist loadgroup`, still one 20 GB unit and one cpuslot, OMP/MKL threads 16/N); `tests/conftest.py` puts every ref block of a `LOAD_ONCE` module in one `xdist_group` (each model loads once) and every other module in one group per module; `FF_DESELECT_FILE=<file of node ids>` skips tests that already passed in an earlier run. Measured with the slow tests: 15 240 tests (8711 passed, 6529 skipped, 2 failed) in 30 min 26 s on 4 workers vs about 1.5 h serial (and the serial run had only reached 12 % in that time); worker RSS up to 5.6 GB, cgroup anon about 11-12 GB of the 20 GB cap, no OOM. The run came after a stopped serial run: its 3987 passed/skipped tests (7b465ee84) were deselected, not rerun; later changes (e826585d7 test-only, xdist/conftest/script, nlf grid_sample) cannot affect them except via the conftest hook. Failures: nlf `F.grid_sample` now uses the shared sampler (lint test); gem-x-body@1 golden file in `golden/` is the CPU self-reference from d117dc1fb while `golden.toml` has the sha of the NVIDIA-code golden (merge ec8459c32): needs regenerating from NVIDIA's code, open.
+
+## GPU suite runner (2026-12-08)
+
+`review/gpu_suite.sh <worktree> <unit> --log <log> [--skip-done <old log>] [--workers 6] [--only <regex>]` runs every
+`-m gpu --slow` test of a worktree with `tools/gpu_suite.py` as one systemd unit (MemoryMax 26G, swap 2G, TMPDIR on the
+SSD). Small tests run in up to 6 pytest processes at once (VRAM budget 11 GB, RAM guard 21 GB, threads = cores/workers);
+big refs (> 3 GB peak, from `peak_reserved_mb` in `docs/data/*.jsonl`) and timed / measured tests (files using
+perf_counter, peak-memory or graph APIs, plus `tools/gpu_suite_classes.toml`) run one at a time afterwards; whatever failed
+in parallel is rerun alone (`DIFF-PASSED` = failed parallel, passes alone). One `shared/bin/gpulock` per group of ~4 min.
+The log has one `PASSED|FAILED|ERROR|SKIPPED <nodeid>` line per test plus unit/group lines with peak RAM / VRAM;
+`--skip-done LOG` (repeatable) resumes (a bare `tests/x.py` line skips the file). `--dry-run` prints the classification.

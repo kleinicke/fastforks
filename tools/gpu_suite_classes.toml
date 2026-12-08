@@ -1,0 +1,25 @@
+# Classification for tools/gpu_suite.py. Files that use timing / memory-measuring APIs are serial automatically
+# (regex in the runner); list here what the scan cannot see, and the exceptions.
+
+# Big-model or timed/measured tests: one at a time, alone on the GPU.
+serial_files = [
+  "tests/test_pipeline.py", "tests/test_threads.py", "tests/test_graph_cache.py", "tests/test_graph_cycle.py",
+  "tests/test_release.py", "tests/test_video_removal.py", "tests/test_features_graphs.py", "tests/test_stereo_graphs.py",
+  "tests/test_promptable_segmentation_video.py", 
+  "tests/test_capture_native_ownership.py", "tests/test_compile.py", "tests/test_warmup.py", "tests/test_load_host_ram.py",
+  "tests/test_cudnn_hacc.py", "tests/test_shape_caches.py", "tests/test_classification_graphs.py",
+  "tests/test_sam2_graphs.py", "tests/test_pose_graphs.py", "tests/test_stereo_small_graphs.py", "tests/test_tapnext_compile.py",
+  "tests/test_multiview_vggt_compile.py", "tests/test_nninteractive_compile.py", "tests/test_export.py",
+  "tests/test_comfyui.py", "tests/test_arena.py", "tests/test_optimize.py",
+]
+
+# Matched by the timing scan but not timed in a way other GPU processes can disturb.
+# Also family_smoke / fp16_batchnorm (asserts only status, big refs go serial through the VRAM table),
+# no_duplicate_weights / size_stream (torch.cuda.memory_allocated deltas: per process, not changed by other processes).
+parallel_ok_files = ["tests/test_kernels.py", "tests/test_family_smoke.py", "tests/test_fp16_batchnorm.py",
+  "tests/test_no_duplicate_weights.py", "tests/test_size_stream.py"]
+
+# Max node ids per pytest process (default: 10 for serial and golden, 60 otherwise).
+[chunk]
+"tests/test_family_smoke.py" = 8
+"tests/test_fp16_batchnorm.py" = 4
