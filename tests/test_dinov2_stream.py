@@ -42,8 +42,12 @@ def test_streamed_blocks_match_across_sizes(mode: str, family: str, ffn: str, mo
             SimpleNamespace(  # ty: ignore[invalid-argument-type]
                 device=torch.device("cuda"),
                 dtype="float16",
+                user_weights=None,
+                user_state=None,
                 params=SimpleNamespace(
-                    arch="vitb" if family == "tipsv2" else "vits", fp16_accumulate=False, stream=enabled
+                    arch="vitb" if family == "tipsv2" else ("vitg" if ffn == "swiglufused" else "vits"),
+                    fp16_accumulate=False,
+                    stream=enabled,
                 ),
             )
         )

@@ -61,6 +61,8 @@ MIB = 2**20
 # load-time exceptions with the reason; run peaks: docs/data/speed.jsonl
 LOAD_KNOWN = {
     "metric3d-vit-large@1": "load-time only: kernels prepares its buffers at load, run peak within 2 % of portable's",
+    "gimm-vfi-r@1": "load-time only (RAFT engine copies of the encoders, 115 vs 76 MiB since kernels rounds O42-O44): "
+    "run peaks are below portable's (1618 vs 1674 MiB small, 5362 vs 10400 MiB large)",
     "selective-igev-eth3d-finetune@1": "tiny weights; the kernels run peak is below portable's (363 vs 416 MiB)",
 }
 

@@ -185,11 +185,14 @@ def test_fast_vit_fused_blocks_match_cublas(ffn, ratio):
         init_values=0.5, block_chunks=0,
     )  # fmt: skip
     dev = torch.device("cuda")
-    plain = FastViT(copy.deepcopy(vit), "ff", None, swiglu=True)
+    from fastforks.kernels import vit_gemm  # noqa: PLC0415 - needs the GPU library
+
+    glu = vit_gemm.load(dev)
+    plain = FastViT(copy.deepcopy(vit), "ff", None, swiglu=glu)
     kern, calls = DptFused(dev), []
     gemm = kern.gemm
     kern.gemm = lambda *a, **k: calls.append(1) or gemm(*a, **k)
-    fused = FastViT(vit, "ff", None, swiglu=True, fused=kern)
+    fused = FastViT(vit, "ff", None, swiglu=glu, fused=kern)
     for f in (plain, fused):
         f.vit, f.pos_fp32 = f.vit.to(dev), f.pos_fp32.to(dev)
     with torch.inference_mode():
@@ -199,7 +202,8 @@ def test_fast_vit_fused_blocks_match_cublas(ffn, ratio):
         big = torch.randn(1, 3, 14 * 23, 14 * 23, device=dev).half()
         assert FUSED_ROWS <= 23 * 23 + 1
         got, want = fused.get_intermediate_layers(big)[0].float(), plain.get_intermediate_layers(big)[0].float()
-    assert len(calls) == 3 * (3 if ratio * 128 >= DEEP_K else 4)  # FFN outputs with DEEP_K inputs stay in cuBLAS
+    # FFN outputs with DEEP_K inputs stay in cuBLAS; the SwiGLU input projection runs on vit_gemm, not DptFused
+    assert len(calls) == 3 * (3 if ffn == "swiglu" or ratio * 128 >= DEEP_K else 4)
     # measured: bit-equal with the GELU FFN, 1.8e-5 with SwiGLU
     assert ((got - want).abs().mean() / want.abs().mean()).item() < 2.7e-5
 
