@@ -66,6 +66,8 @@ class Classes:
         self.serial = set(cfg.get("serial_files", []))
         self.parallel_ok = set(cfg.get("parallel_ok_files", []))
         self.chunk = cfg.get("chunk", {})
+        self.correct = set(cfg.get("correctness_files", []))  # not timed: big refs share the GPU, estimate capped
+        self.cap_gb = cfg.get("correctness_cap_gb", 4.0)
         self.file_gb = cfg.get("file_vram_gb", {})  # per-file VRAM estimate; replaces the per-ref table (see toml)
         self.worktree, self.big, self.default_gb = worktree, big_gb, default_gb
         self.vram = vram_table(worktree)
@@ -82,6 +84,8 @@ class Classes:
         if nodeid.split("::")[0] in self.file_gb:
             return self.file_gb[nodeid.split("::")[0]]
         hits = [self.vram[r] for r in self.refs if r in nodeid]
+        if hits and nodeid.split("::")[0] in self.correct:
+            return min(max(hits), self.cap_gb)
         return max(hits) if hits else None
 
     def serial_reason(self, nodeid: str) -> str | None:
@@ -89,6 +93,8 @@ class Classes:
         if self.timed(path):
             return "timed"
         g = self.gb(nodeid)
+        if path in self.correct:
+            return None
         return f"big {g:.1f} GB" if g is not None and g > self.big else None
 
     def est(self, nodeid: str) -> float:
