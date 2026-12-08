@@ -52,4 +52,4 @@ venue = "arXiv"
 [[variants]]
 id = "triposr"
 revision = 1
-weights = [{ name = "model.ckpt", size = 1677246742, sha256 = "429e2c6b22a0923967459de24d67f05962b235f79cde6b032aa7ed2ffcd970ee", url = "https://huggingface.co/stabilityai/TripoSR/resolve/5b521936b01fbe1890f6f9baed0254ab6351c04a/model.ckpt" }]
+weights = [{ name = "model.ckpt", size = 1677246742, sha256 = "429e2c6b22a0923967459de24d67f05962b235f79cde6b032aa7ed2ffcd970ee", url = "https://huggingface.co/stabilityai/TripoSR/resolve/5b521936b01fbe1890f6f9baed0254ab6351c04a/model.ckpt", fp16 = { name = "triposr-fp16.safetensors", size = 839735720, sha256 = "713501756ca65022bab5d764b2762d874b25c7edeebc6decb426710e1b7bfea6", url = "https://huggingface.co/fastforks/triposr-fp16/resolve/c539f42a04906f0f099f73afeb49e1780a80c59f/triposr-fp16.safetensors" } }]
