@@ -25,7 +25,6 @@ if TYPE_CHECKING:
 __all__ = ["ct_normalise", "fma", "gaussian", "nonzero_box", "pad", "zoom_linear", "zoom_nearest"]
 
 _SPLIT = 134217729.0  # 2**27 + 1 (Veltkamp)
-_ODD = np.uint64(1)
 
 
 def gaussian(patch: Sequence[int]) -> np.ndarray:
@@ -104,8 +103,14 @@ def fma(a: np.ndarray, b: np.ndarray, c: np.ndarray) -> np.ndarray:
     pl = ((ah * bh - p) + ah * bl + al * bh) + al * bl  # the error of the product: a * b = p + pl
     th, tl = _two_sum(c, p)
     v, r = _two_sum(tl, pl)  # round to odd: an inexact sum with an even last bit moves to the neighbour towards r
-    even = ((v.view(np.uint64) & _ODD) == 0) & (r != 0)
-    v = np.where(even, np.nextafter(v, np.where(r > 0, np.inf, -np.inf)), v)
+    # the neighbour in bits (a third of the whole function with `np.nextafter`): one step towards zero where r points
+    # there, then the last bit set
+    u, inexact = v.view(np.int64), r != 0
+    toward_zero = (u ^ r.view(np.int64)) < 0
+    toward_zero &= inexact
+    n = u - toward_zero
+    n |= inexact
+    v = n.view(np.float64)
     return th + v
 
 
@@ -150,7 +155,8 @@ def zoom_linear(x: np.ndarray, shape: Sequence[int]) -> np.ndarray:
 def zoom_nearest(x: np.ndarray, shape: Sequence[int]) -> np.ndarray:
     """`TotalSegmentator.zoom_nearest`: `scipy.ndimage.zoom(x, order=0)`: index `floor(o * (n - 1) / (m - 1) + 0.5)`."""
     source = x.shape
-    for axis, m in sorted(enumerate(shape), key=lambda item: item[1] / source[item[0]]):
+    # shrinking axes first; among equal ratios the innermost first (its gather on the small array, then rows, planes)
+    for axis, m in sorted(enumerate(shape), key=lambda item: (item[1] / source[item[0]], -item[0])):
         n = source[axis]
         if n == m:
             continue

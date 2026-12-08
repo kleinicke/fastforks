@@ -29,6 +29,10 @@ in a fresh process; a crash or timeout becomes a `failed` row, out of memory an 
   peak reset, median of 3 rounds x median of 5 synchronised calls.
 - mlx: the mps worker and protocol (an MLX call returns host tensors, so every call is complete when it returns);
   memory `process-footprint`, MLX's buffer cache capped as in every MLX load. Rows record the `mlx` version.
+  `first_call_s` is that of `load(...)` followed at once by the call: a load leaves Metal starting on background
+  threads, so work in between would shorten the call. The inputs are therefore in memory before the load, saved by an
+  unrecorded run right before (each MLX job runs twice). Torch is imported already (`outputs="torch"`): a program
+  that imports it nowhere else pays that import (about 0.5 s) in its first call.
 - mps: first call, MPS_WARMUP warm-up calls, median of MPS_RUNS synchronised calls; memory `process-footprint` (the
   process's lifetime peak physical footprint, `proc_pid_rusage`: model + activations in unified memory, what Activity
   Monitor shows as Memory). The MPS allocator is capped at the device's recommended working set
@@ -296,6 +300,13 @@ def _time_local(call: Callable[[], Any], device: str) -> dict[str, Any]:
     return {"ms": round(ms, 3), "ms_min": round(min(ts), 3), "runs": runs, "first_call_s": round(first, 3)}
 
 
+def _saved_inputs(torch: Any, path: str) -> tuple[Any, ...] | None:  # noqa: ANN401
+    """The (args, kwargs, scene) the unrecorded run wrote to `path`, or None."""
+    if not path or not Path(path).is_file():
+        return None
+    return torch.load(path, weights_only=False)  # this tool's own temporary file
+
+
 def worker_local(spec: dict[str, Any]) -> int:
     """One (ref, mode, dtype) on spec["device"] (mps, mlx or cpu): a speed row, then a golden row, into spec["out"]."""
     os.environ.setdefault("PYTORCH_MPS_HIGH_WATERMARK_RATIO", "1.0")  # before torch: no allocation past the working set
@@ -319,6 +330,12 @@ def _worker_local(spec: dict[str, Any], torch: Any, merge_check: Any, gpu_lock: 
     timed = contextlib.ExitStack()  # the exclusive lock until the speed row is done, not over the golden step
     try:
         task = __import__(f"fastforks.{spec['task']}", fromlist=["load"])
+        path = spec.get("inputs_file", "")
+        saved = _saved_inputs(torch, path)
+        # A full collection with torch imported takes about 30 ms, and where one falls inside the load depends on
+        # unrelated allocations (this file run as a script or imported): beside the MLX warm-up threads it made the
+        # first call 20 ms shorter. Collect now, so that none falls there.
+        gc.collect()
         timed.enter_context(gpu_lock.timed())
         t0 = time.perf_counter()
         m = model = task.load(spec["ref"], mode=spec["mode"], device=spec["device"], dtype=spec["dtype"])
@@ -327,7 +344,9 @@ def _worker_local(spec: dict[str, Any], torch: Any, merge_check: Any, gpu_lock: 
         common["load_s"] = round(time.perf_counter() - t0, 2)
         load_peak = _footprint_peak()
         common["backend"] = {"mode": m.backend.mode, "dtype": str(m.backend.dtype), "kernels": list(m.backend.kernels)}
-        args, kw, scene = _inputs(m, spec)
+        args, kw, scene = saved or _inputs(m, spec)
+        if path and saved is None:
+            torch.save((args, kw, scene), path)
 
         def call() -> Any:  # noqa: ANN401
             with torch.inference_mode():
@@ -544,10 +563,13 @@ def _measure(
 
     `FF_SURVEY_PRIME=1` runs the job once unrecorded right before: on Apple the first call then reads the shaders from
     the Metal cache (a normal launch) instead of compiling them, which other jobs' runs can evict within seconds.
+    MLX jobs always do: that run saves the inputs the recorded one has in memory before it loads the model.
     """
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp) / "rows.jsonl"
-        if os.environ.get("FF_SURVEY_PRIME"):
+        if dev.backend == "mlx":
+            job = {**job, "inputs_file": str(Path(tmp) / "inputs.pt")}
+        if dev.backend == "mlx" or os.environ.get("FF_SURVEY_PRIME"):
             prime = _worker_cmd(dev, job, Path(tmp) / "prime.jsonl", commit)
             with contextlib.suppress(subprocess.TimeoutExpired):
                 subprocess.run(prime, env=env, timeout=timeout, check=False, capture_output=True)

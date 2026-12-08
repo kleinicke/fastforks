@@ -1,7 +1,7 @@
 """PP-OCRv5 on Apple MLX, NumPy in and out: imports no PyTorch from a warm conversion cache.
 
-The pipeline is `model.Portable`'s on NumPy arrays (`fastforks.ocr._host`, bit-exact to the torch steps); both
-networks are `mlx_net`'s, their arrays from the conversion cache.
+The pipeline is `model.Portable`'s (`fastforks.ocr._mlx_host.read`, bit-exact to the torch steps, its pixel steps on
+the GPU); both networks are `mlx_net`'s, their arrays from the conversion cache.
 """
 
 from __future__ import annotations
@@ -11,7 +11,6 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from fastforks.ocr import _host
 from fastforks.ocr._runner import MAX_CANDIDATES, Runner
 
 from .params import Params
@@ -72,31 +71,23 @@ class MlxPortable(Runner):
         )
         request_cache(self, 128)
 
-    def _run(self, net: object, x: np.ndarray) -> np.ndarray:
-        from fastforks._core.mlx import mx  # noqa: PLC0415 - imports mlx
-
-        y = net(mx.array(x.transpose(0, 2, 3, 1)).astype(getattr(mx, self.ctx.dtype)))  # ty: ignore[call-non-callable]
-        return np.array(y)
-
     def __call__(self, image: np.ndarray) -> dict[str, np.ndarray | list[str]]:  # ty: ignore[invalid-method-override] - an array runner
         """Text lines of a `[1, 3, H, W]` RGB image."""
+        from fastforks._core.mlx import mx  # noqa: PLC0415 - imports mlx
+        from fastforks.ocr import _mlx_host  # noqa: PLC0415 - imports mlx
+
         p = self.ctx.params
-        bgr = _host.levels(image)
-        pred = self._run(self.det, _host.det_input(bgr))[0]
-        quads = _host.text_boxes(
-            pred,
-            (bgr.shape[-2], bgr.shape[-1]),
+        dtype = getattr(mx, self.ctx.dtype)
+        return _mlx_host.read(
+            image,
+            lambda x: np.array(self.det(x.astype(dtype)))[0],
+            lambda x: self.rec(x.astype(dtype)),
+            self.chars,
+            batch=REC_BATCH,
             box_threshold=p.box_threshold,
             unclip_ratio=p.unclip_ratio,
             max_candidates=self.max_candidates,
         )
-        crops = _host.line_crops(bgr, quads)
-        texts, scores = [""] * len(crops), np.zeros(len(crops), np.float32)
-        for ids, x in _host.rec_batches(crops, REC_BATCH):
-            t, s = _host.ctc_decode_best(*_host.ctc_best(self._run(self.rec, x)), self.chars)
-            for k, i in enumerate(ids):
-                texts[i], scores[i] = t[k], s[k]
-        return {"boxes": quads.astype(np.float32), "texts": texts, "scores": scores}
 
 
 RUNNERS = {"portable_mlx": MlxPortable}

@@ -223,7 +223,7 @@ def _aa_windows(
     lo = np.maximum((np.float64(center - support) + 0.5).astype(np.int64), 0)
     hi = np.minimum((np.float64(center + support) + 0.5).astype(np.int64), n_in)
     # the output pixels of one window length together (a loop over the pixels cost 50 ms at a new RoMa v2 input size)
-    for n in np.unique(hi - lo):
+    for n in sorted(set((hi - lo).tolist())):  # not `np.unique`: it imports `numpy.ma` (6 ms of a first call)
         rows = np.flatnonzero(hi - lo == n)
         cols = lo[rows, None] + np.arange(n)
         near = cols.astype(np.float32) - center[rows, None]

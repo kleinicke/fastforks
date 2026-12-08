@@ -5,7 +5,7 @@ ImageNet normalisation, the 16 x 16 patch embedding as one GEMM over the patches
 top and left 2 rows / columns padded, the last 2 dropped, as the stride-16 conv reads them), the position table with
 the patch bias summed at load, the pre-norm blocks (`mlx_vit.block`'s maths, LayerNorm eps 1e-12, evaluated in half
 blocks: `_blocks`), the final LayerNorm and the decoder: "classic" (two 4 x 4 stride-2 transposed convs, BatchNorm
-folded, the first as a GEMM with the overlap-add, ReLU, then the 1 x 1 conv as a GEMM) or "simple" (ReLU, the 4x
+folded, the first as a GEMM with the overlap-add kernel, ReLU, then the 1 x 1 conv as a GEMM) or "simple" (ReLU, the 4x
 bilinear resize of `mlx_seg`, the 3 x 3 conv).
 """
 
@@ -16,7 +16,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from fastforks._core.mlx import mx
+from fastforks._core.mlx import metal_kernel, mx
 from fastforks._core.preprocess import IMAGENET_MEAN, IMAGENET_STD
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared import mlx_seg, mlx_vit
@@ -32,41 +32,57 @@ def _np(t: Any) -> Any:
     return t.detach().double().numpy()
 
 
-def _interleave(parts: list[mx.array]) -> mx.array:
-    """The 4 phase maps `[N, h, w, C]` ((0, 0), (0, 1), (1, 0), (1, 1)) as one `[N, 2h, 2w, C]` map."""
-    n, h, w, c = parts[0].shape
-    y = mx.stack(parts).reshape(2, 2, n, h, w, c)
-    return y.transpose(2, 3, 0, 4, 1, 5).reshape(n, 2 * h, 2 * w, c)
-
-
 @mx.compile
 def _relu_bias(x: mx.array, b: mx.array) -> mx.array:
     return mx.maximum(x + b, 0)
 
 
-def _deconv_gemm(x: mx.array, wm: mx.array) -> mx.array:
-    """A 4 x 4 stride-2 padding-1 transposed conv as one GEMM to the 16 taps and the overlap-add.
+# `pose_kernels.metal`'s `deconv4s2_relu`: output row oy takes input rows (oy + 1) / 2 - {0, 1} with tap
+# oy + 1 - 2 iy (likewise columns), + bias and ReLU, accumulated in float32. The ReLU keeps a NaN (Metal's `max`
+# drops it), tested on the bits.
+_OVERLAP_ADD = metal_kernel(
+    name="fastforks_vitpose_overlap_add",
+    input_names=["cols", "bias"],
+    output_names=["out"],
+    source="""
+    const int H = cols_shape[1], W = cols_shape[2], C = bias_shape[0];
+    const int c = thread_position_in_grid.x, ox = thread_position_in_grid.y;
+    const int oy = thread_position_in_grid.z % (2 * H), n = thread_position_in_grid.z / (2 * H);
+    const int ty = (oy + 1) / 2, tx = (ox + 1) / 2;
+    float acc = float(bias[c]);
+    for (int iy = ty - 1; iy <= ty; ++iy) {
+        if (iy < 0 || iy >= H) continue;
+        for (int ix = tx - 1; ix <= tx; ++ix) {
+            if (ix < 0 || ix >= W) continue;
+            const long pixel = (long(n) * H + iy) * W + ix;
+            acc += float(cols[(pixel * 16 + (oy + 1 - 2 * iy) * 4 + (ox + 1 - 2 * ix)) * C + c]);
+        }
+    }
+    const bool nan = (as_type<uint>(acc) & 0x7fffffffu) > 0x7f800000u;
+    out[((long(n) * 2 * H + oy) * 2 * W + ox) * C + c] = T(nan ? acc : max(acc, 0.0f));
+""",
+)
 
-    Output phase r (row 2a + r): r = 0 sums input a - 1 (tap 3) and a (tap 1), r = 1 input a (tap 2) and a + 1
-    (tap 0). For the decoder's first one (Cin = the width, Cout 256): `mx.conv_transpose2d` runs it as a dilated conv
-    at 4x the FLOPs (ViTPose-B float16, 15 crops: 10.6 -> 4.9 ms). The second (Cin = Cout = 256, twice the size)
-    stays `mx.conv_transpose2d`: per-phase 2 x 2 convs were 1.5 ms faster but twice its peak.
+
+def _deconv_gemm(x: mx.array, wm: mx.array, bias: mx.array) -> mx.array:
+    """A 4 x 4 stride-2 padding-1 transposed conv + bias + ReLU as one GEMM to the 16 taps and the overlap-add.
+
+    For the decoder's first one (Cin = the width, Cout 256): `mx.conv_transpose2d` runs it as a dilated conv at 4x the
+    FLOPs (ViTPose-B float16, 15 crops: 10.6 -> 4.9 ms). The overlap-add is one Metal kernel (as sums of shifted
+    slices it took 0.8 ms more in float16, 1.6 ms and 85 MB more in float32). The second (Cin = Cout = 256, twice the
+    size) stays `mx.conv_transpose2d`: per-phase 2 x 2 convs were 1.5 ms faster but twice its peak.
     """
     n, h, w, cin = x.shape
-    c = wm.shape[1] // 16
-    y = (x.reshape(-1, cin) @ wm).reshape(n, h, w, 4, 4, c)
-    y = mx.pad(y, [(0, 0), (1, 1), (1, 1), (0, 0), (0, 0), (0, 0)])
-    tap = (((1, 1), (0, 3)), ((1, 2), (2, 0)))  # per phase: (padded input offset, tap)
-    parts = []
-    for ry in range(2):
-        for rx in range(2):
-            t = None
-            for oy, ky in tap[ry]:
-                for ox, kx in tap[rx]:
-                    s = y[:, oy : oy + h, ox : ox + w, ky, kx]
-                    t = s if t is None else t + s
-            parts.append(t)
-    return _interleave(parts)
+    c = bias.shape[0]
+    cols = (x.reshape(-1, cin) @ wm).reshape(n, h, w, 16 * c)
+    return _OVERLAP_ADD(
+        inputs=[cols, bias],
+        template=[("T", cols.dtype)],
+        grid=(c, 2 * w, 2 * h * n),
+        threadgroup=(64, 4, 1),
+        output_shapes=[(n, 2 * h, 2 * w, c)],
+        output_dtypes=[cols.dtype],
+    )[0]
 
 
 def _attention(p: dict[str, mx.array], b: str, x: mx.array, heads: int) -> mx.array:
@@ -172,7 +188,7 @@ class Network:
             y = mlx_seg.resize(mx.maximum(y, 0), (self.gh * tnet.UPSAMPLE, self.gw * tnet.UPSAMPLE))
             y = mx.conv2d(y, self.out_w, padding=1) + self.out_b
         else:
-            y = _relu_bias(_deconv_gemm(y, self.deconv0[0]), self.deconv0[1])
+            y = _deconv_gemm(y, *self.deconv0)
             y = _relu_bias(mx.conv_transpose2d(y, self.deconv1[0], stride=2, padding=1), self.deconv1[1])
             y = swin.dense(y, self.out_w, self.out_b)
         return y.transpose(0, 3, 1, 2).astype(mx.float32)

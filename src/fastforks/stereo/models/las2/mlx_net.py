@@ -6,7 +6,10 @@ folded into its convolution (`fastforks.shared.igev_blocks.mlx_blocks`):
 - FasterNet-T0 features (partial 3 x 3 convolution + 1 x 1 MLP blocks) with an FPN up to 1/4; both images in one call;
 - the correlation volume (one group, or 8 groups for H, whose mean is the correlation) from `graph_mlx.ops.gwc_volume`,
   then the 2-D FasterNet aggregation with its image-feature attention (depthwise 1 x k / k x 1 chains);
-- softmax and regression in float32, the learned convex 4x up-sampling of `context_upsample`;
+- softmax and regression in float32; the learned convex 4x up-sampling (softmax over the 9 weights and the weighted
+  3 x 3 sum) is one Metal kernel;
+- the convolutions with 40 output channels run with 64 (zero weights, the extra outputs cut off): the same bits, and
+  MLX's convolution kernel takes up to twice as long for 40;
 - H: a selective-GRU update loop (4 iterations) over the geometry / correlation lookups (`GeoLookup`: float32 pyramids
   and coordinates, the lookups cast to the run dtype); the superpixel head runs once after the last iteration.
 
@@ -21,7 +24,7 @@ from typing import Any
 import numpy as np
 
 from fastforks._core.mlx import fixed_mean, mx
-from fastforks.kernels.graph_mlx.ops import depthwise, gwc_volume
+from fastforks.kernels.graph_mlx.ops import depthwise, gwc_volume, superpixel_upsample
 from fastforks.shared.igev_blocks import mlx_blocks as bl
 from fastforks.shared.igev_blocks.mlx_blocks import Conv, Weights
 from fastforks.shared.mlx_port import tap
@@ -34,6 +37,18 @@ SOURCES = (Path(__file__), Path(bl.__file__))
 MEAN = (0.485, 0.456, 0.406)
 STD = (0.229, 0.224, 0.225)
 GROUPS = 8  # LAS2-H's group-wise volume
+NARROW, WIDE = 40, 64  # output channels MLX convolves slowly, and what they are zero-padded to
+
+
+def _wide(c: Conv) -> Conv:
+    """A convolution larger than 1 x 1 with `NARROW` outputs, its weights padded to `WIDE` (the bias is not).
+
+    The input channels (40 or 80 here) are not both multiples of 32, so MLX keeps the same convolution algorithm.
+    """
+    w, b, stride, padding = c
+    if w.shape[0] != NARROW or w.shape[1] == 1:
+        return c
+    return mx.pad(w, [(0, WIDE - NARROW), (0, 0), (0, 0), (0, 0)]), b, stride, padding
 
 
 def _act(x: mx.array, slope: float | None) -> mx.array:
@@ -73,7 +88,17 @@ def _c(x: mx.array, c: Conv) -> mx.array:
     w = c[0]
     if w.ndim == 4 and w.shape[1] == 1 and w.shape[2] == 1 and c[2] == 1 and c[3] == 0:  # noqa: PLR2004
         return _pw(x, c)
+    if w.shape[0] > c[1].size:  # padded outputs (`_wide`)
+        return mx.conv2d(x, w, stride=c[2], padding=c[3])[..., : c[1].size] + c[1]
     return bl.conv(x, c)
+
+
+def _deconv(x: mx.array, c: Conv) -> mx.array:
+    """`bl.deconv` of a 2-D transposed convolution whose weights may be padded (`_wide`)."""
+    w, b, stride, padding = c
+    if w.shape[0] > b.size:
+        return mx.conv_transpose2d(x, w, stride=stride, padding=padding)[..., : b.size] + b
+    return bl.deconv(x, c)
 
 
 def _gelu(x: mx.array) -> mx.array:
@@ -99,7 +124,7 @@ class _Reader:
             elif is_a(s, "ReLU"):
                 slope = 0.0
         c = self.w.deconv(conv, norm) if is_a(conv, "ConvTranspose2d") else self.w.conv(conv, norm)
-        return c, inorm, slope, getattr(conv, "padding_mode", "zeros") == "replicate"
+        return _wide(c), inorm, slope, getattr(conv, "padding_mode", "zeros") == "replicate"
 
     def fblock(self, b: Any) -> tuple[Conv, Conv, Conv]:  # noqa: ANN401 - FasterNetBlock / MLPBlock
         """Partial convolution and the two MLP convolutions."""
@@ -121,7 +146,7 @@ class _Reader:
             a = conv.weight.detach().float().numpy().transpose(0, 2, 3, 1)  # [k, 3, 3, k]
             return np.pad(a, ((0, kp - k), (0, 0), (0, 0), (0, kp - k)))
 
-        return self.w.t((kp, 3, 3, kp), make), self.w.t((kp,), lambda: np.zeros(kp, np.float32)), 1, 1
+        return _wide((self.w.t((kp, 3, 3, kp), make), self.w.t((kp,), lambda: np.zeros(kp, np.float32)), 1, 1))
 
     def resid(self, b: Any) -> tuple[Conv | None, tuple[Conv, Conv, Conv]]:  # noqa: ANN401 - FasterNetResidual
         """`FasterNetResidual`: the optional strided projection and the block."""
@@ -206,7 +231,7 @@ def _pblock(x: mx.array, b: tuple[Conv, Conv, Conv]) -> mx.array:
     """`FasterNetBlock`: partial 3 x 3 convolution on the first quarter of the channels, then the 1 x 1 MLP."""
     pc, m1, m2 = b
     k = x.shape[-1] // 4  # `n_div` 4
-    y = mx.concatenate([_c(x[..., : pc[0].shape[0]], pc)[..., :k], x[..., k:]], axis=-1)
+    y = mx.concatenate([_c(x[..., : pc[0].shape[-1]], pc)[..., :k], x[..., k:]], axis=-1)
     return x + _pw(_gelu(_pw(y, m1)), m2)
 
 
@@ -217,7 +242,7 @@ def _resid(x: mx.array, r: tuple[Conv | None, tuple[Conv, Conv, Conv]]) -> mx.ar
 
 def _blk(x: mx.array, m: tuple[Conv, bool, float | None, bool], *, up: bool = False) -> mx.array:
     c, inorm, slope, replicate = m
-    y = bl.deconv(x, c) if up else _conv(x, c, replicate=replicate)
+    y = _deconv(x, c) if up else _conv(x, c, replicate=replicate)
     return _act(bl.inorm(y) if inorm else y, slope)
 
 
@@ -346,8 +371,7 @@ class MlxLas2:
 
     @staticmethod
     def _upsample(disp: mx.array, xspx: mx.array) -> mx.array:
-        prob = mx.softmax(xspx.astype(mx.float32), axis=-1)
-        return bl.context_upsample(disp[0, :, :, 0] * 4.0, prob)
+        return superpixel_upsample(disp[0, :, :, 0] * 4.0, xspx)
 
     # S / M / L ------------------------------------------------------------------------------------------------------
 

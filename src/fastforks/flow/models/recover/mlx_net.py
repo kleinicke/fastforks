@@ -10,7 +10,8 @@ The maths of `net.ReCoVEr.forward`, channels last, built from the checkpoint's s
   compiled step evaluated at once (two in flight held 90 MB more at 1080 x 1920 for no speed); upstream's all-zero
   correlation enters as `corr_term`, computed once per feature size on a 5 x 5 canvas and expanded (as
   `BasicMotionEncoder.corr_term`);
-- the upsampling head with its 0.25 folded in, the convex upsampling in float32 (`mlx_flow.convex_upsample`);
+- the upsampling head with its 0.25 folded in, the convex upsampling in float32 (`mlx_flow.convex_upsample` as one Metal
+  kernel);
 - float32: the flow state and the upsampling. Unlike the graph translation, float16 keeps MLX's half-precision
   Winograd convs (`mlx_flow.options`): their float32 transforms made the ResNet's full-resolution convs
   allocation-bound at a small buffer cache (rn 1080 x 1920 at 256 MB 495 -> 415 ms, golden mean 0.0019 -> 0.0024
@@ -19,7 +20,7 @@ The maths of `net.ReCoVEr.forward`, channels last, built from the checkpoint's s
 
 from __future__ import annotations
 
-from functools import partial
+from functools import cache, partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -60,13 +61,85 @@ def _hardsigmoid(x: mx.array) -> mx.array:
 # --- the context encoders: lists of steps -----------------------------------------------------------------------------
 
 
+# one thread per output pixel of `mf.convex_upsample`: 12 ms of MLX operations -> 1 ms (136 x 240 by 8, M1 Pro)
+_CONVEX = """
+const int h = flow_shape[1], w = flow_shape[2], f = FACTOR;
+const int x = thread_position_in_grid.x, y = thread_position_in_grid.y;
+const int cx = x / f, cy = y / f;
+const device T* m = mask + (size_t(cy * w + cx) * (f * f) + (y % f) * f + x % f) * 9;
+float v[9], top = -INFINITY;
+for (int k = 0; k < 9; ++k) {
+    v[k] = float(m[k]);
+    top = max(top, v[k]);
+}
+float sum = 0.0f;
+for (int k = 0; k < 9; ++k) {
+    v[k] = exp(v[k] - top);
+    sum += v[k];
+}
+float2 out2 = 0.0f;
+for (int k = 0; k < 9; ++k) {
+    const int ny = cy + k / 3 - 1, nx = cx + k % 3 - 1;
+    if (ny >= 0 && ny < h && nx >= 0 && nx < w)
+        out2 += v[k] * (float(f) * float2(flow[2 * (ny * w + nx)], flow[2 * (ny * w + nx) + 1]));
+}
+out2 /= sum;
+const size_t at = size_t(y) * (w * f) + x;
+out[at] = out2.x;
+out[at + size_t(h * f) * (w * f)] = out2.y;
+"""
+
+
+@cache
+def _convex_kernel() -> Any:  # noqa: ANN401 - an `mx.fast` kernel
+    return mx.fast.metal_kernel(
+        name="recover_convex", input_names=["flow", "mask"], output_names=["out"], source=_CONVEX
+    )
+
+
+def _convex_upsample(flow: mx.array, mask: mx.array) -> mx.array:
+    """`mf.convex_upsample(flow, mask, FACTOR)` of float32 `flow` `[1, h, w, 2]` as one Metal kernel."""
+    _, h, w, _ = flow.shape
+    return _convex_kernel()(
+        inputs=[mx.contiguous(flow), mx.contiguous(mask)],
+        template=[("T", mask.dtype), ("FACTOR", FACTOR)],
+        grid=(w * FACTOR, h * FACTOR, 1),
+        threadgroup=(64, 4, 1),
+        output_shapes=[(1, 2, h * FACTOR, w * FACTOR)],
+        output_dtypes=[mx.float32],
+    )[0]
+
+
+class _Stem:
+    """The 7 x 7 stride-2 stem conv as a 4 x 4 conv of the 2 x 2 pixel-unshuffled map (the 8th taps zero).
+
+    MLX's strided 7 x 7 conv is its general one: 50 ms of the 430 at 1080 x 1920 (float16), this form 13 ms. The sums
+    run in another order, so float outputs differ from it in the last bits.
+    """
+
+    def __init__(self, conv: mf.Conv) -> None:
+        """Rearrange the `[out, 7, 7, in]` weight to `[out, 4, 4, 4 * in]` (inputs ordered `(dy, dx, channel)`)."""
+        o, _, _, i = conv.w.shape
+        w = mx.pad(conv.w, ((0, 0), (0, 1), (0, 1), (0, 0))).reshape(o, 4, 2, 4, 2, i)
+        w = mx.contiguous(w.transpose(0, 1, 3, 2, 4, 5).reshape(o, 4, 4, 4 * i))
+        mx.eval(w)
+        self.conv = mf.Conv(w, conv.b, 1, 0)
+
+    def __call__(self, x: mx.array) -> mx.array:
+        """`[N, H, W, in]` with even sides -> `[N, H / 2, W / 2, out]`."""
+        x = mx.pad(x, ((0, 0), (3, 3), (3, 3), (0, 0)))
+        n, h, w, c = x.shape
+        x = x.reshape(n, h // 2, 2, w // 2, 2, c).transpose(0, 1, 3, 2, 4, 5)
+        return self.conv(x.reshape(n, h // 2, w // 2, 4 * c))
+
+
 def _resnet(sd: Mapping[str, Any], dt: mx.Dtype) -> list[Callable[[mx.array], mx.array]]:
     """`ResNetFPN`: 7 x 7 stride-2 stem, ResNet34 stages (relu before the residual sum, as upstream), 1 x 1 conv.
 
     Each conv is its own step, evaluated at once (`mlx_flow.eager`): a block in flight beside the next held both
     blocks' float32 Winograd transforms (the 1/2-resolution layer1 at 1080 x 1920: about 1 GB more).
     """
-    stem = mf.conv(sd, "cnet.conv1", dt, stride=2, bn="cnet.bn1")
+    stem = _Stem(mf.conv(sd, "cnet.conv1", dt, stride=2, bn="cnet.bn1"))
     out: list[Callable[[mx.array], mx.array]] = [mf.eager(lambda x: mf.relu(stem(x)))]
     for layer, n in (("layer1", 3), ("layer2", 4), ("layer3", 6)):
         for i in range(n):
@@ -293,7 +366,7 @@ class MlxReCoVEr:
         for _ in range(self.iters):
             net, flow = self._step(net, flow, context, corr)
         mask = self.up2(mf.relu(self.up1(net)))
-        up = mf.convex_upsample(flow, mask, FACTOR)
+        up = _convex_upsample(flow, mask)
         mx.eval(up)
         return up
 

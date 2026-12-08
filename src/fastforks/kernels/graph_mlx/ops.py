@@ -496,6 +496,46 @@ def trilinear(x: mx.array, size: tuple[int, int, int], ratios: tuple[float, floa
     )[0]  # fmt: skip
 
 
+# `context_upsample` of a softmax: per output pixel the 9 weights' float32 softmax times the 3 x 3 neighbours of the
+# low-resolution disparity (0 outside the map)
+_SUPERPIXEL = metal_kernel(
+    name="superpixel_upsample",
+    input_names=["logits", "disp", "sizes"],
+    output_names=["out"],
+    source="""
+    const int h = sizes[0], w = sizes[1];
+    const int x = thread_position_in_grid.x, y = thread_position_in_grid.y;
+    const size_t at = size_t(y) * (4 * w) + x;
+    float v[9];
+    float top = float(logits[at * 9]);
+    for (int i = 0; i < 9; ++i) { v[i] = float(logits[at * 9 + i]); top = max(top, v[i]); }
+    float total = 0.0f;
+    for (int i = 0; i < 9; ++i) { v[i] = metal::exp(v[i] - top); total += v[i]; }
+    const float inv = 1.0f / total;
+    float sum = 0.0f;
+    for (int i = 0; i < 9; ++i) {
+        const int ny = y / 4 + i / 3 - 1, nx = x / 4 + i % 3 - 1;
+        const bool inside = ny >= 0 && ny < h && nx >= 0 && nx < w;
+        sum += (v[i] * inv) * (inside ? disp[ny * w + nx] : 0.0f);
+    }
+    out[at] = sum;
+    """,
+)
+
+
+def superpixel_upsample(disp: mx.array, logits: mx.array) -> mx.array:
+    """4x superpixel up-sampling of `disp` `[h, w]` (float32) with the weight logits `[1, 4h, 4w, 9]`: `[1, 4h, 4w]`."""
+    h, w = disp.shape
+    return _SUPERPIXEL(
+        inputs=[logits, disp, runtime_sizes(h, w)],
+        template=[("T", logits.dtype)],
+        grid=(4 * w, 4 * h, 1),
+        threadgroup=(256, 1, 1),
+        output_shapes=[(1, 4 * h, 4 * w)],
+        output_dtypes=[mx.float32],
+    )[0]
+
+
 _GWC = metal_kernel(
     name="graph_gwc_volume",
     input_names=["l", "r", "sz"],

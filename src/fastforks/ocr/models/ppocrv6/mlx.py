@@ -1,7 +1,7 @@
 """PP-OCRv6 on Apple MLX, NumPy in and out: imports no PyTorch.
 
-The pipeline is `ppocrv5.mlx`'s (`fastforks.ocr._host`), its pixel steps on the GPU (`fastforks.ocr._mlx_host`); both
-networks are `mlx_net.Program`s over the Paddle programs read in NumPy (`prog.Program`), the weights from the
+The pipeline is `fastforks.ocr._mlx_host.read` (its pixel steps on the GPU, the DB boxes and CTC decoding on the CPU);
+both networks are `mlx_net.Program`s over the Paddle programs read in NumPy (`prog.Program`), the weights from the
 conversion cache (the checkpoints only on a miss).
 """
 
@@ -11,7 +11,6 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from fastforks.ocr import _host
 from fastforks.ocr._runner import Runner
 
 from .params import Params, dictionary
@@ -62,25 +61,19 @@ class MlxPortable(Runner):
 
     def __call__(self, image: np.ndarray) -> dict[str, np.ndarray | list[str]]:  # ty: ignore[invalid-method-override] - an array runner
         """Text lines of a `[1, 3, H, W]` RGB image."""
-        from fastforks.ocr import _mlx_host as gpu  # noqa: PLC0415 - imports mlx
+        from fastforks.ocr import _mlx_host  # noqa: PLC0415 - imports mlx
 
         p = self.ctx.params
-        bgr = _host.levels(image)
-        pred = np.array(self.det(gpu.det_input(bgr)))[0, 0]
-        quads = _host.text_boxes(
-            pred,
-            (bgr.shape[-2], bgr.shape[-1]),
+        return _mlx_host.read(
+            image,
+            lambda x: np.array(self.det(x))[0, 0],
+            self.rec,
+            self.chars,
+            batch=REC_BATCH,
             box_threshold=p.box_threshold,
             unclip_ratio=p.unclip_ratio,
             max_candidates=self.max_candidates,
         )
-        crops = gpu.line_crops(bgr, quads)
-        texts, scores = [""] * len(crops), np.zeros(len(crops), np.float32)
-        for ids, x in gpu.rec_batches(crops, REC_BATCH):
-            t, s = _host.ctc_decode_best(*gpu.ctc_best(self.rec(x)), self.chars)
-            for k, i in enumerate(ids):
-                texts[i], scores[i] = t[k], s[k]
-        return {"boxes": quads.astype(np.float32), "texts": texts, "scores": scores}
 
 
 RUNNERS = {"portable_mlx": MlxPortable}

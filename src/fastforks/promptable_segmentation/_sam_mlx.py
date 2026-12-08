@@ -1,8 +1,9 @@
 """The base of the SAM v1 families' Apple MLX runners, NumPy in and out: imports no PyTorch from a warm cache.
 
 `SamArrays` (`sam`, `sam_hq`, `mobile_sam`, `efficientvit_sam`) prepares the encoder input like upstream's
-`ResizeLongestSide` / `SamResize` (PIL bilinear of the 8-bit levels, mean / std, zero padding; NumPy, bit for bit
-`fast.prepare` on the CPU), scales the prompts into the encoder frame in NumPy float64 and runs them on MLX
+`ResizeLongestSide` / `SamResize` (PIL bilinear of the 8-bit levels, mean / std, zero padding; bit for bit
+`fast.prepare` on the CPU, in NumPy or, when the image needs the resize, on the GPU), scales the prompts into the
+encoder frame in NumPy float64 and runs them on MLX
 (`fastforks.shared.mlx_sam_heads`). Nothing here imports mlx before a model is loaded on `"mlx"`.
 """
 
@@ -80,10 +81,22 @@ class SamArrays(Runner):
         self.twins = Twins()
 
     def pixels(self, image: np.ndarray, long_side: int, *, keep_if_long: bool = False) -> mx.array:
-        """`encoder_input` on MLX."""
+        """`encoder_input` on MLX. An image that needs the resize is prepared on the GPU, bit for bit the same."""
         from fastforks._core.mlx import mx  # noqa: PLC0415 - imports mlx
+        from fastforks.shared.mlx_pil import padded_lookup, pil_bilinear  # noqa: PLC0415 - imports mlx
+        from fastforks.shared.mlx_sam_heads import preprocess_shape  # noqa: PLC0415 - imports mlx
 
-        return mx.array(encoder_input(image, self.ctx.io, long_side, keep_if_long=keep_if_long))
+        h, w = image.shape[-2:]
+        if max(h, w) == long_side:
+            return mx.array(encoder_input(image, self.ctx.io, long_side, keep_if_long=keep_if_long))
+        x = mx.array(np.ascontiguousarray(image[0]))
+        if image.dtype != np.uint8:
+            x = mx.round(x * 255).astype(mx.uint8)
+        x = pil_bilinear(x[None], preprocess_shape(h, w, long_side))[0]
+        # the host's arithmetic of each level: `encoder_input` of a one-row image of all 256 of them
+        ramp = np.broadcast_to(np.arange(256, dtype=np.uint8), (1, 3, 1, 256))
+        table = mx.array(encoder_input(ramp, self.ctx.io, 256)[0, 0])
+        return padded_lookup(x, table, long_side)
 
     def predict(  # noqa: PLR0913 - one argument per prompt kind  # ty: ignore[invalid-method-override]
         self,

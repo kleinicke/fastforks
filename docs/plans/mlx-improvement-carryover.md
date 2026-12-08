@@ -1157,3 +1157,22 @@ Not wins:
 - rtmw-x-384 (batch 4, eager 151.6 ms): head 42.6 ms, `final_layer2` (24x18x960 -> 133, 7x7, fp32 by design) 19.7 ms at 1.1 TFLOP/s; fp32 GEMM with huge K is 33 ms against 7.4 fp16. Padded Cout, grouped split-K (3x slower), chunked sums, per-tap GEMM (17.9) and im2col (82) no better. Needs a custom fp32 kernel or an fp16 head (card rules it out). rtmpose-m head 2.4 of 18 ms.
 
 Not looked at: ViTPose head, SAM / SAM 2 mask decoder and prompt encoder (`mlx_sam_heads`).
+
+## Cold start re-measured (2026-12-08, no change)
+
+M1 Pro 16 GB, float16, one process at a time. Never built = every source library forced new (a dylib that swizzles
+`newLibraryWithSource:options:error:` and prefixes a random comment); evicted = the next run of the unchanged source
+after that one; filled = the run after. First call in s, never built / evicted / filled (warm): s2m2-s 12.8 / 8.0 /
+1.45 (1.41), rt-monster-plusplus 12.1 / 4.6 / 0.64 (0.57), mvsplat-re10k 3.9 / 2.6 / 0.57 (0.51), las2-s 4.2 / 2.5 /
+0.16 (0.12), ppocrv6-medium 5.4 / 2.6 / 0.92 (0.88), ppocrv5-mobile 4.6 / 1.8 / 0.29 (0.21), ppocrv5-server 4.3 / 2.3 /
+1.25 (1.19), mocha-v2 9.4 / 6.0 / 5.0 (5.0), recover-rn 1.8 / 0.73 / 0.39 (0.36), unidepth-v2-vitl14 2.2 / 1.3 / 0.97 (0.94).
+
+- The 200-380 ms "filled cache" extras of recover-rn, unidepth and ppocrv5-server did not reproduce (30-60 ms): they
+  were partly evicted libraries.
+- Never built, library compiles are most of the first call: an `mx.compile` library takes about 0.22 s (MLX's preamble
+  and some twenty kernel variants each), a custom kernel about 0.045 s. Most fused libraries here hold one or two ops.
+  No exact duplicate sources. Constant-only duplicates: only s2m2's two pairs (0.4 s of 12.8, left again).
+- Custom template variants: `graph_dwconv` by channel count (13-18 libraries in ppocr, las2, mocha; 0.6-0.8 s never
+  built). Not changed: the shared hot kernel of many families, and by the 2026-12-05 finding custom sources stay cached,
+  so only the very first run on a machine would gain.
+

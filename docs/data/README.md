@@ -274,7 +274,11 @@ Adding a device:
 
 On CUDA / ROCm the worker is `tools/merge_check.py`'s, i.e. the floor's own (`tools/speed_check.py`: first call, 3
 warm-up, peak reset, median of 3 rounds x 5), so a survey time and the reference time of the same input are measured
-the same way. MPS has its own worker (4 warm-up, median of 5; process footprint), which also measures MLX. Rows
+the same way. MPS has its own worker (4 warm-up, median of 5; process footprint), which also measures MLX. There
+`first_call_s` is the call right after the load. On MLX the inputs are in memory before it (an unrecorded run of the
+same job saves them), because a load leaves Metal starting on background threads and any work in between shortens the
+first call; the worker also runs a full garbage collection before the load. Torch is imported before: a program that
+does not import it otherwise pays that import (about 0.5 s) in its first MLX call with `outputs="torch"`. Rows
 record the environment (`gpu`, `torch`; on NVIDIA `arch`, `cuda`, `driver`, `power_limit`, `clocks`,
 `throttle_reasons`; on a Mac `gpu_cores` and `os`, as the chip name does not say how many GPU cores it has; on an MLX
 device also `mlx`).
