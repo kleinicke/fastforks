@@ -477,12 +477,14 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 
 54 models; size 1080x1920.
 
-- Fastest: [`yunet-s`](models/pose.md#yunet) (1.4 ms).
-- Fastest commercially usable: [`yunet-s`](models/pose.md#yunet) (1.4 ms).
+- Fastest: [`mediapipe-face-landmarker`](models/pose.md#mediapipe-face-landmarker) (1.0 ms).
+- Fastest commercially usable: [`mediapipe-face-landmarker`](models/pose.md#mediapipe-face-landmarker) (1.0 ms).
 
 | model | commercial use | original time (ms, its size) | portable time (ms) | kernels time (ms) | kernels speed-up | kernels peak memory (MiB, allocated) |
 |---|---|---|---|---|---|---|
+| [`mediapipe-face-landmarker`](models/pose.md#mediapipe-face-landmarker) | yes | 7.9 (1080x1920) | 1.0 | – | – | – |
 | [`yunet-s`](models/pose.md#yunet) | yes | 5.5 (1080x1920) | 2.6 | 1.4 | 4.1x vs original (1080x1920) | 80 |
+| [`mediapipe-hand-landmarker`](models/pose.md#mediapipe-hand-landmarker) | yes | 27.8 (1080x1920) | 1.4 | – | – | – |
 | [`yunet-n`](models/pose.md#yunet) | yes | 6.0 (1080x1920) | 2.9 | 1.5 | 3.9x vs original (1080x1920) | 80 |
 | [`rtmpose-t-halpe26`](models/pose.md#rtmpose) | yes | 171.7 (1080x1920) | 4.5 | 1.8 | 98.0x vs original (1080x1920) | 92 |
 | [`rtmpose-t`](models/pose.md#rtmpose) | yes | 150.9 (1080x1920) | 4.5 | 1.8 | 86.1x vs original (1080x1920) | 91 |
@@ -497,8 +499,6 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | [`rtmo-s`](models/pose.md#rtmo) | yes | 11.4 (1080x1920) | 6.7 | 2.9 | 4.0x vs original (1080x1920) | 107 |
 | [`rtmpose-m`](models/pose.md#rtmpose) | yes | 178.7 (1080x1920) | 5.7 | 3.0 | 59.2x vs original (1080x1920) | 115 |
 | [`rtmpose-m-halpe26`](models/pose.md#rtmpose) | yes | 179.5 (1080x1920) | 5.7 | 3.0 | 59.2x vs original (1080x1920) | 116 |
-| [`mediapipe-face-landmarker`](models/pose.md#mediapipe-face-landmarker) | yes | 7.9 (1080x1920) | 3.2 | – | – | – |
-| [`mediapipe-hand-landmarker`](models/pose.md#mediapipe-hand-landmarker) | yes | 27.8 (1080x1920) | 3.3 | – | – | – |
 | [`dwpose-m`](models/pose.md#rtmpose) | yes | 164.3 (1080x1920) | 5.7 | 3.6 | 46.2x vs original (1080x1920) | 155 |
 | [`rtmpose-m-ap10k`](models/pose.md#rtmpose) | yes | 186.3 (1080x1920) | 6.3 | 3.8 | 49.0x vs original (1080x1920) | 160 |
 | [`rtmpose-m-hand5`](models/pose.md#rtmpose) | yes | 192.1 (1080x1920) | 6.3 | 3.8 | 50.1x vs original (1080x1920) | 159 |
@@ -529,7 +529,7 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | [`rtmw-l-384`](models/pose.md#rtmpose) | yes | 274.5 (1080x1920) | 31.6 | 16.3 | 16.8x vs original (1080x1920) | 311 |
 | [`hrnet-w48-384`](models/pose.md#hrnet) | yes | 244.5 (1080x1920) | 70.7 | 27.8 | 8.8x vs original (1080x1920) | 327 |
 | [`vitpose-plus-large`](models/pose.md#vitpose--vitpose) | yes | 165.3 (1080x1920) | 51.5 | 32.6 | 5.1x vs original (1080x1920) | 704 |
-| [`nlf-l`](models/pose.md#nlf) | no | 107.2 (1080x1920) | 151.1 | 35.1 | 3.1x vs original (1080x1920) | 412 |
+| [`nlf-l`](models/pose.md#nlf) | no | 107.2 (1080x1920) | 150.7 | 35.1 | 3.1x vs original (1080x1920) | 412 |
 | [`rtmw-x-384`](models/pose.md#rtmpose) | yes | 290.6 (1080x1920) | 50.3 | 35.5 | 8.2x vs original (1080x1920) | 431 |
 | [`sapiens2-pose-0.4b`](models/pose.md#sapiens2-pose) | unclear | – | 125.7 | 59.5 (335x500) | 2.1x vs portable | 955 |
 | [`vitpose-plus-huge`](models/pose.md#vitpose--vitpose) | yes | 242.4 (1080x1920) | 101.1 | 62.3 | 3.9x vs original (1080x1920) | 1350 |
@@ -638,7 +638,7 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | model | commercial use | original time (ms, its size) | portable time (ms) | kernels time (ms) | kernels speed-up | kernels peak memory (MiB, allocated) |
 |---|---|---|---|---|---|---|
 | [`anycalib-pinhole`](models/calibration.md#anycalib) | yes | 38.4 (1080x1920) | 29.4 | 13.7 | 2.8x vs original (1080x1920) | 710 |
-| [`geocalib-pinhole`](models/calibration.md#geocalib) | yes | 106.2 (1080x1920) | 68.0 | 68.4 | 1.6x vs original (1080x1920) | 277 |
+| [`geocalib-pinhole`](models/calibration.md#geocalib) | yes | 106.2 (1080x1920) | 53.4 | 30.4 | 3.5x vs original (1080x1920) | 282 |
 
 ## Multiview
 

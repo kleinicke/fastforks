@@ -1379,9 +1379,9 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | hrnet-w32-384 | 216 | 190 | 39.2 | 16.0 | 11.9x | 2.4x | 653 / 760 | 341 / 414 | 262 / 384 |
 | hrnet-w48 | 200 | 206 | 32.0 | 13.2 | 15.2x | 2.4x | 440 / 462 | 262 / 302 | 227 / 274 |
 | hrnet-w48-384 | 276 | 245 | 70.7 | 27.8 | 8.8x | 2.5x | 1014 / 1082 | 408 / 458 | 327 / 420 |
-| mediapipe-face-landmarker | – | – | 3.17 | – | – | – | – | 57 / 100 | – |
-| mediapipe-hand-landmarker | – | – | 3.25 | – | – | – | – | 126 / 178 | – |
-| nlf-l | – | 107 | 151 | 35.1 | 3.1x | 4.3x | 534 / 658 | 760 / 824 | 412 / 482 |
+| mediapipe-face-landmarker | – | – | 0.996 | – | – | – | – | 28 / 74 | – |
+| mediapipe-hand-landmarker | – | – | 1.42 | – | – | – | – | 33 / 38 | – |
+| nlf-l | – | 107 | 151 | 35.1 | 3.1x | 4.3x | 534 / 658 | 772 / 986 | 412 / 482 |
 | retinaface-mobilenet0.25 | 75.9 | 77.4 | 3.64 | 1.93 | 39.3x | 1.9x | 87 / 110 | 86 / 106 | 106 / 172 |
 | retinaface-resnet50 | 81.0 | 79.4 | 23.6 | 11.1 | 7.1x | 2.1x | 371 / 490 | 413 / 454 | 386 / 474 |
 | rf-detr-keypoint-preview | 29.4 | 19.3 | 15.6 | 8.01 | 2.4x | 2.0x | 186 / 244 | 177 / 204 | 177 / 226 |
@@ -1539,7 +1539,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | model | time (ms): original | portable | kernels | kernels speed-up: vs original | vs portable | peak memory (MiB, allocated / reserved): original | portable | kernels |
 |---|---|---|---|---|---|---|---|---|
 | anycalib-pinhole | 38.4 | 29.4 | 13.7 | 2.8x | 2.1x | 1343 / 1352 | 705 / 742 | 710 / 784 |
-| geocalib-pinhole | 106 | 68.0 | 68.4 | 1.6x | 1.0x | 502 / 558 | 320 / 376 | 277 / 336 |
+| geocalib-pinhole | 106 | 53.4 | 30.4 | 3.5x | 1.8x | 502 / 558 | 321 / 366 | 282 / 494 |
 
 ### Multiview, synthetic
 
@@ -2794,12 +2794,12 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | hrnet-w32-384 | 1080x1920 | 39.2 ms | 19.6 ms | 10.7 ms (network on person crops only) | 16.0 ms | 21.5 s | 26.3 s | 341 / 414 | 211 / 234 | 262 / 384 | 296 / 320 |
 | hrnet-w48 | 1080x1920 | 32.0 ms | 21.2 ms | 9.46 ms (network on person crops only) | 13.2 ms | 21.3 s | 26.9 s | 262 / 302 | 245 / 282 | 227 / 274 | 346 / 388 |
 | hrnet-w48-384 | 1080x1920 | 70.7 ms | 46.0 ms | 22.3 ms (network on person crops only) | 27.8 ms | 22.6 s | 28.3 s | 408 / 458 | 278 / 300 | 327 / 420 | 427 / 454 |
-| mediapipe-face-landmarker | 256x256 | 2.94 ms | 2.54 ms | fails: unsupported: the ONNX export traces the 128x128 net input to | – | 12.4 s | – | 7 / 52 | 38 / 94 | – | – |
-| mediapipe-face-landmarker | 1080x1920 | 3.17 ms | 8.61 ms | 0.588 ms (network on person crops only) | – | 26.2 s | 46.3 s | 57 / 100 | 71 / 108 | – | 38 / 100 |
-| mediapipe-hand-landmarker | 640x960 | 3.14 ms | 1.18 ms | fails: unsupported: torch.export of the generic tflite executor fai | – | 8.55 s | – | 88 / 126 | 50 / 134 | – | – |
-| mediapipe-hand-landmarker | 1080x1920 | 3.25 ms | 4.89 ms | 0.263 ms (network on person crops only) | – | 23.8 s | 12.2 s | 126 / 178 | 117 / 130 | – | 108 / 138 |
-| nlf-l | 360x640 | 54.5 ms | 69.5 ms | 28.2 ms (network on person crops only) | 13.6 ms | 22.8 s | 37.2 s | 636 / 684 | 686 / 724 | 304 / 342 | 1086 / 1118 |
-| nlf-l | 1080x1920 | 151 ms | 138 ms | 32.7 ms (network on person crops only) | 35.1 ms | 15.0 s | 38.1 s | 760 / 824 | 724 / 764 | 412 / 482 | 732 / 776 |
+| mediapipe-face-landmarker | 256x256 | 2.88 ms | 2.54 ms | fails: unsupported: the ONNX export traces the 128x128 net input to | – | 12.4 s | – | 7 / 52 | 38 / 94 | – | – |
+| mediapipe-face-landmarker | 1080x1920 | 0.996 ms | 8.61 ms | 0.588 ms (network on person crops only) | – | 26.2 s | 46.3 s | 28 / 74 | 71 / 108 | – | 38 / 100 |
+| mediapipe-hand-landmarker | 640x960 | 1.39 ms | 1.18 ms | fails: unsupported: torch.export of the generic tflite executor fai | – | 8.55 s | – | 17 / 34 | 50 / 134 | – | – |
+| mediapipe-hand-landmarker | 1080x1920 | 1.42 ms | 4.89 ms | 0.263 ms (network on person crops only) | – | 23.8 s | 12.2 s | 33 / 38 | 117 / 130 | – | 108 / 138 |
+| nlf-l | 360x640 | 54.4 ms | 69.5 ms | 28.2 ms (network on person crops only) | 13.6 ms | 22.8 s | 37.2 s | 650 / 746 | 686 / 724 | 304 / 342 | 1086 / 1118 |
+| nlf-l | 1080x1920 | 151 ms | 138 ms | 32.7 ms (network on person crops only) | 35.1 ms | 15.0 s | 38.1 s | 772 / 986 | 724 / 764 | 412 / 482 | 732 / 776 |
 | retinaface-mobilenet0.25 | 1080x1920 | 3.64 ms | 2.16 ms | 0.982 ms (network only) | 1.93 ms | 8.87 s | 53.5 s | 86 / 106 | 125 / 148 | 106 / 172 | 133 / 144 |
 | retinaface-resnet50 | 1080x1920 | 23.6 ms | 16.5 ms | 9.10 ms (network only) | 11.1 ms | 9.56 s | 20.4 s | 413 / 454 | 374 / 444 | 386 / 474 | 451 / 462 |
 | rf-detr-keypoint-preview | 1080x1920 | 15.6 ms | 7.82 ms | 4.28 ms (network on person crops only) | 8.01 ms | – | 67.2 s | 177 / 204 | 160 / 180 | 177 / 226 | 264 / 294 |
@@ -2914,8 +2914,8 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | siglip2-l16-256-text | 480x640 | 8.53 ms | 5.31 ms | 2.96 ms | 3.79 ms | 11.9 s | 45.4 s | 1724 / 1740 | 1754 / 1766 | 1726 / 1842 | 2346 / 2368 |
 | anycalib-pinhole | 1080x1920 | 29.4 ms | 25.5 ms | 12.0 ms | 13.7 ms | 16.5 s | 116 s | 705 / 742 | 719 / 756 | 710 / 784 | 778 / 780 |
 | anycalib-pinhole | 480x640 | 29.9 ms | – | 12.4 ms | – | – | 118 s | 693 / 704 | – | – | 750 / 768 |
-| geocalib-pinhole | 1080x1920 | 68.0 ms | 73.1 ms | public API unavailable | 68.4 ms | 28.4 s | – | 320 / 376 | 246 / 300 | 277 / 336 | – |
-| geocalib-pinhole | 1920x1440 | 123 ms | – | 109 ms, fp32 engine (field predictor only, standalone build) | – | – | 42.9 s | 433 / 560 | – | – | 540 / 558 |
+| geocalib-pinhole | 1080x1920 | 53.4 ms | 73.1 ms | public API unavailable | 30.4 ms | 28.4 s | – | 321 / 366 | 246 / 300 | 282 / 494 | – |
+| geocalib-pinhole | 1920x1440 | 53.5 ms | – | 109 ms, fp32 engine (field predictor only, standalone build) | – | – | 42.9 s | 279 / 324 | – | – | 540 / 558 |
 | anysplat | 336x518 | 506 ms | 427 ms | 314 ms | 317 ms | 80.3 s | 215 s | 4041 / 5020 | 4137 / 4694 | 4048 / 5018 | 7629 / 7674 |
 | depthsplat-small-re10k | 336x518 | 117 ms | 82.2 ms | 86.4 ms | 58.4 ms | 80.0 s | 224 s | 769 / 1102 | 5432 / 5526 | 549 / 1074 | 3148 / 3194 |
 | lingbot-map | 480x640 | 735 ms | 657 ms | 489 ms | 456 ms | 71.0 s | 181 s | 3902 / 5222 | 3339 / 3468 | 3879 / 5222 | 6280 / 6338 |
