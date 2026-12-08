@@ -88,6 +88,7 @@ def test_fork_refuses_mlx(had_mlx):
 @pytest.mark.mlx
 @pytest.mark.slow
 def test_mlx_model_in_forked_child():
+    pytest.importorskip("mlx.core")  # a real Apple GPU run: skipped where the mlx extra is not installed
     out = _run(
         """
         import os
