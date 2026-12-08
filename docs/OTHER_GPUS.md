@@ -115,10 +115,12 @@ Each family's kernels backend needs these libraries; `fastforks env` shows wheth
 | `acv_volume` | fast_acvnet |
 | `affine_silu` | sapiens |
 | `box_nms` | retinaface, rtmo, yunet |
+| `cascade_volume` | cas_gwcnet |
 | `cellpose_ops` | cellpose_sam |
 | `cfnet_volume` | cas_gwcnet, cfnet, gwcnet |
 | `cfs` | c_foundationstereo |
 | `cotracker_corr` | cotracker |
+| `cotracker_window` | cotracker |
 | `crestereo` | crestereo |
 | `cudnn_hacc` | aanet, alexnet, anycalib, anysplat, ben2, bisenet, c_foundationstereo, c_radio, cas_gwcnet, cfnet, clip, coatnet, codeformer, compact, convnextv2, crestereo, dat, davit, dedode, defom_stereo, deit, densenet, depthfm, depthsplat, detr, dfine, dinov2_linear_cls, dlnr, document_figure, drct, edgetam, efficientformer, efficientformerv2, efficientnet, efficientnetv2, efficientvit, ema_vfi, eva02, fast_acvnet, fastvit, film, flowseek, focalnet, foundationstereo, geocalib, gfpgan, gimm_vfi, great_igev, gwcnet, hat, hgnetv2, hrnet, igev_plusplus, igev_stereo, inception_v3, isnet, lama, las2, lightglue, lineart, lingbot_map, loftr, loma, lotus, lwdetr, marigold, marigold_normals, megaflow, memfof, metric3d, midas, mlsd, mmseg, mobilenetv1, mobilenetv2, mobilenetv3, mobilenetv4, mocha_stereo, monster, monster_plusplus, mvsanywhere, mvsplat, nafnet, nninteractive, nsfw_vit, perception_encoder, pplcnet, ppocrv5, psmnet, raft, raft_stereo, rcnn, realesrgan, realplksr, recover, regnet, repvit, resnet, resplat, restormer, retinaface, rife, rt_monster_plusplus, rtdetrv2, rtmdet, rtmo, rtmpose, s2m2, sam3, sapiens, sapiens2, sapiens2_normal, sapiens2_pose, sea_raft, segformer, selective_igev, shufflenetv2, shvit, siglip, siglip2, span, squeezenet, stablenormal, starnet, swin, swin2sr, swinir, totalsegmentator, u2net, unidepth_v2, uvdoc, vgg, vggt, vit, vitmatte, waft, waft_stereo, wd_tagger, yolox, yunet, zoedepth |
 | `cutlass_conv` | aanet, ben2, bisenet, c_foundationstereo, cas_gwcnet, cfnet, codeformer, crestereo, dedode, defom_stereo, dlnr, fast_acvnet, gimm_vfi, great_igev, gwcnet, igev_plusplus, igev_stereo, isnet, las2, lightglue, lineart, loftr, loma, metric3d, mlsd, mmseg, mocha_stereo, monster, monster_plusplus, mvsanywhere, ppocrv5, psmnet, raft, raft_stereo, rt_monster_plusplus, sea_raft, selective_igev, u2net, uvdoc, vitmatte, waft, waft_stereo |
@@ -200,6 +202,7 @@ Each family's kernels backend needs these libraries; `fastforks env` shows wheth
 | `sr_norm` | dat, drct, hat, loftr, sam2, swin2sr, swinir |
 | `sr_ops` | codeformer, compact, ema_vfi, gimm_vfi, lineart_anime, realesrgan, span |
 | `stereo_ops` | c_foundationstereo, foundationstereo, great_igev, igev_plusplus, igev_stereo, las2, mocha_stereo, monster, monster_plusplus, rt_monster_plusplus, selective_igev |
+| `stereo_regress` | cas_gwcnet, gwcnet, psmnet |
 | `stereo_warp` | monster, monster_plusplus, waft_stereo |
 | `style_weights` | gfpgan |
 | `tapnext_state` | tapnext |

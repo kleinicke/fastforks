@@ -1119,6 +1119,9 @@ def check(path: Path) -> int:
             for k in ("peak_alloc_mb", "peak_reserved_mb")
             if f.get(k) and r.get(k, 0) > max(f[k] * (1 + TOL_MB), f[k] + TOL_MB_ABS)
         ]
+        new, old = (r.get("backend") or {}).get("dtype"), (f.get("backend") or {}).get("dtype")
+        if new and old and new != old:  # a dtype change is a different measurement, not a speed change
+            msgs.append(f"dtype {new} != floor {old}")
         if msgs:
             bad += 1
             print("REGRESSION", *key, "; ".join(msgs))

@@ -327,7 +327,7 @@ Commercial use: yes.
 - Licence evidence: <https://github.com/alibaba/cascade-stereo/blob/2ae7da65515c82025383a0fbee8d6fe063dc7101/CasStereoNet/README.md#L17-L19>
 - Training data: Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa)
 - Options: `cuda_graphs` = True (speed only)
-- Kernel libraries: `cfnet_volume`, `igev`, `cutlass_conv`, `cudnn_hacc`
+- Kernel libraries: `cfnet_volume`, `igev`, `cutlass_conv`, `cudnn_hacc`, `stereo_regress`, `cascade_volume`
 - Variants: `cas-gwcnet-gc-sceneflow`, `cas-gwcnet-c-sceneflow`
 - Public TensorRT export is unavailable for `cas-gwcnet-gc-sceneflow`, `cas-gwcnet-c-sceneflow` (TensorRT 11.4 engines diverge from portable on rectified KITTI pairs. Use ONNX Runtime).
 - Outputs: disparity
@@ -874,7 +874,7 @@ Commercial use: yes.
 - Licence evidence: <https://github.com/xy-guo/GwcNet/blob/0987074f48b098c6e975a58ca5aacf233b0fb0eb/README.md#L27>
 - Training data: Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa)
 - Options: `cuda_graphs` = True (speed only)
-- Kernel libraries: `cfnet_volume`, `igev`, `cutlass_conv`, `cudnn_hacc`
+- Kernel libraries: `cfnet_volume`, `igev`, `cutlass_conv`, `cudnn_hacc`, `stereo_regress`
 - Variants: `gwcnet-gc-sceneflow`, `gwcnet-g-sceneflow`
 - Outputs: disparity
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -1485,7 +1485,7 @@ Commercial use: yes.
 - Licence evidence: <https://github.com/JiaRenChang/PSMNet/blob/87ac9093afbf6545c093bd9d26c5ffd66e49a7b8/README.md#L96-L98>
 - Training data: Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa)
 - Options: `cuda_graphs` = True (speed only)
-- Kernel libraries: `igev`, `cutlass_conv`, `cudnn_hacc`
+- Kernel libraries: `igev`, `cutlass_conv`, `cudnn_hacc`, `stereo_regress`
 - Variants: `psmnet-sceneflow`
 - Outputs: disparity
 - Input size: any H x W >= 241, padded to a multiple of 16

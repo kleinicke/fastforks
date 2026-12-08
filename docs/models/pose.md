@@ -466,8 +466,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `mediapipe-face-landmarker` | face photo (mediapipe-assets portrait.jpg) (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.86<br>3.17<br>no kernels<br>8.61<br>0.588 (network on person crops only) | –<br>57 / 100<br>no kernels<br>71 / 108<br>38 / 100 |
-| `mediapipe-face-landmarker` | face photo (mediapipe-assets portrait.jpg) (256x256) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.60<br>2.94<br>no kernels<br>2.54<br>fails: unsupported: the ONNX export traces the 128x128 net input to | –<br>7 / 52<br>no kernels<br>38 / 94<br>– |
+| `mediapipe-face-landmarker` | face photo (mediapipe-assets portrait.jpg) (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.86<br>0.996<br>no kernels<br>8.61<br>0.588 (network on person crops only) | –<br>28 / 74<br>no kernels<br>71 / 108<br>38 / 100 |
+| `mediapipe-face-landmarker` | face photo (mediapipe-assets portrait.jpg) (256x256) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.60<br>2.88<br>no kernels<br>2.54<br>fails: unsupported: the ONNX export traces the 128x128 net input to | –<br>7 / 52<br>no kernels<br>38 / 94<br>– |
 
 <details><summary>Details</summary>
 
@@ -525,8 +525,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `mediapipe-hand-landmarker` | hand photo (mediapipe-assets woman_hands.jpg (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 27.8<br>3.25<br>no kernels<br>4.89<br>0.263 (network on person crops only) | –<br>126 / 178<br>no kernels<br>117 / 130<br>108 / 138 |
-| `mediapipe-hand-landmarker` | hand photo (mediapipe-assets woman_hands.jpg (640x960) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 28.4<br>3.14<br>no kernels<br>1.18<br>fails: unsupported: torch.export of the generic tflite executor fai | –<br>88 / 126<br>no kernels<br>50 / 134<br>– |
+| `mediapipe-hand-landmarker` | hand photo (mediapipe-assets woman_hands.jpg (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 27.8<br>1.42<br>no kernels<br>4.89<br>0.263 (network on person crops only) | –<br>33 / 38<br>no kernels<br>117 / 130<br>108 / 138 |
+| `mediapipe-hand-landmarker` | hand photo (mediapipe-assets woman_hands.jpg (640x960) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 28.4<br>1.39<br>no kernels<br>1.18<br>fails: unsupported: torch.export of the generic tflite executor fai | –<br>17 / 34<br>no kernels<br>50 / 134<br>– |
 
 <details><summary>Details</summary>
 
@@ -584,8 +584,8 @@ Commercial use: **no** (weights: LicenseRef-noncommercial).
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `nlf-l` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 107<br>151<br>35.1<br>138<br>32.7 (network on person crops only) | 534 / 658<br>760 / 824<br>412 / 482<br>724 / 764<br>732 / 776 |
-| `nlf-l` | synthetic (360x640) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 39.2<br>54.5<br>13.6<br>69.5<br>28.2 (network on person crops only) | 359 / 438<br>636 / 684<br>304 / 342<br>686 / 724<br>1086 / 1118 |
+| `nlf-l` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 107<br>151<br>35.1<br>138<br>32.7 (network on person crops only) | 534 / 658<br>772 / 986<br>412 / 482<br>724 / 764<br>732 / 776 |
+| `nlf-l` | synthetic (360x640) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 39.2<br>54.4<br>13.6<br>69.5<br>28.2 (network on person crops only) | 359 / 438<br>650 / 746<br>304 / 342<br>686 / 724<br>1086 / 1118 |
 
 <details><summary>Details</summary>
 
@@ -603,7 +603,6 @@ Commercial use: **no** (weights: LicenseRef-noncommercial).
 - `nlf-l` 1080x1920, first call: portable + torch.compile 15 s (cold Inductor cache), TensorRT fp16 38 s (ONNX + engine).
 - `nlf-l` 360x640, first call: portable + torch.compile 23 s (cold Inductor cache), TensorRT fp16 37 s (ONNX + engine).
 - `nlf-l` original 1080x1920, original 360x640: the authors' mixed-precision option (float16); upstream crop warp + EfficientNetV2-L (float16 (network and field weights)) + decode + reconstruction (tools/reference/nlf.py), boxes given
-- `nlf-l` portable 1080x1920, portable 360x640: fp32 portable; the floor row is fp16
 - `nlf-l` load / first call: original 2.49 s / 0.229 s, portable 0.83 s / 0.378 s, kernels 2.61 s / 0.04 s
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
 
