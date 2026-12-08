@@ -16,12 +16,12 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`ema-vfi-small`](#ema_vfi) | yes | 47.5, 2.6x | 1638, 0.69x |
 | [`ema-vfi-small-t`](#ema_vfi) | yes | 47.5, 2.4x | 1638, 0.69x |
 | [`ema-vfi-t`](#ema_vfi) | yes | 126, 2.3x | 2560, 0.6x |
-| [`film`](#film) | yes | 201, 2.3x | 2616, 0.74x |
-| [`gimm-vfi-r`](#gimm_vfi) | no | 1521 | 5282 |
-| [`gimm-vfi-r-p`](#gimm_vfi) | no | 1520 | 5282 |
-| [`rife-4.25`](#rife) | yes | 21.9, 1.1x | 636, 0.55x |
-| [`rife-4.25-lite`](#rife) | yes | 19.4, 1.1x | 596, 0.49x |
-| [`rife-4.26`](#rife) | yes | 22.0, 1.1x | 636, 0.55x |
+| [`film`](#film) | yes | 201, 2.3x | 3454, 0.97x |
+| [`gimm-vfi-r`](#gimm_vfi) | no | 850 | 4956 |
+| [`gimm-vfi-r-p`](#gimm_vfi) | no | 851 | 4956 |
+| [`rife-4.25`](#rife) | yes | 18.3, 1.3x | 686, 0.59x |
+| [`rife-4.25-lite`](#rife) | yes | 14.6, 1.5x | 656, 0.54x |
+| [`rife-4.26`](#rife) | yes | 18.3, 1.3x | 686, 0.59x |
 
 <a id="ema_vfi"></a>
 
@@ -33,10 +33,10 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `ema-vfi` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 296<br>233<br>125<br>165<br>124 | 3940 / 4290<br>1659 / 2082<br>1610 / 2560<br>3325 / 3542<br>1719 / 1786 |
-| `ema-vfi-small` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 121<br>89.4<br>47.5<br>59.6<br>43.7 | 2272 / 2384<br>1614 / 1792<br>1010 / 1638<br>1809 / 1890<br>1018 / 1110 |
-| `ema-vfi-t` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 287<br>233<br>126<br>165<br>125 | 3940 / 4290<br>2827 / 3184<br>1610 / 2560<br>3325 / 3702<br>1719 / 1766 |
-| `ema-vfi-small-t` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 114<br>89.4<br>47.5<br>59.8<br>43.4 | 2272 / 2384<br>1614 / 1792<br>1010 / 1638<br>1809 / 1890<br>1018 / 1110 |
+| `ema-vfi` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 296<br>225<br>125<br>165<br>124 | 3940 / 4290<br>1681 / 3300<br>1610 / 2560<br>3325 / 3542<br>1719 / 1786 |
+| `ema-vfi-small` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 121<br>85.8<br>47.5<br>59.6<br>43.7 | 2272 / 2384<br>1022 / 1904<br>1010 / 1638<br>1809 / 1890<br>1018 / 1110 |
+| `ema-vfi-t` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 287<br>225<br>126<br>165<br>125 | 3940 / 4290<br>1681 / 3300<br>1610 / 2560<br>3325 / 3702<br>1719 / 1766 |
+| `ema-vfi-small-t` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 114<br>85.7<br>47.5<br>59.8<br>43.4 | 2272 / 2384<br>1022 / 1904<br>1010 / 1638<br>1809 / 1890<br>1018 / 1110 |
 
 <details><summary>Details</summary>
 
@@ -56,7 +56,6 @@ Commercial use: yes.
 - `ema-vfi-t` 1080x1920, first call: portable + torch.compile 85 s (cold Inductor cache), TensorRT fp16 92 s (ONNX + engine).
 - `ema-vfi-small-t` 1080x1920, first call: portable + torch.compile 78 s (cold Inductor cache), TensorRT fp16 69 s (ONNX + engine).
 - `ema-vfi` original 1080x1920: torch.autocast(float16) around the call; upstream MultiScaleFlow as Model.inference (no TTA), timestep 0.5, BGR, replicate pad to 32
-- `ema-vfi` portable 1080x1920: FP16 native path with reused attention and flow buffers. Synthetic and three labeled DAVIS outputs match the previous path bitwise.
 - `ema-vfi-small` original 1080x1920: torch.autocast(float16) around the call; upstream MultiScaleFlow as Model.inference (no TTA), timestep 0.5, BGR, replicate pad to 32
 - `ema-vfi-t` original 1080x1920: torch.autocast(float16) around the call; upstream MultiScaleFlow as Model.inference (no TTA), timestep 0.5, BGR, replicate pad to 32
 - `ema-vfi-small-t` original 1080x1920: torch.autocast(float16) around the call; upstream MultiScaleFlow as Model.inference (no TTA), timestep 0.5, BGR, replicate pad to 32
@@ -106,7 +105,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `film` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 464<br>412<br>201<br>332<br>189 | 2953 / 3556<br>2397 / 2702<br>1961 / 2616<br>2666 / 3192<br>2658 / 2658 |
+| `film` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 464<br>412<br>201<br>332<br>189 | 2953 / 3556<br>2397 / 2702<br>1966 / 3454<br>2666 / 3192<br>2658 / 2658 |
 
 <details><summary>Details</summary>
 
@@ -158,9 +157,9 @@ Commercial use: **no** (code: LicenseRef-noncommercial (noncommercial); weights:
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `gimm-vfi-r` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | OOM<br>2528<br>1521<br>1498<br>public API unavailable | –<br>5394 / 6518<br>4511 / 5282<br>12051 / 12880<br>– |
-| `gimm-vfi-r-p` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | OOM<br>2528<br>1520<br>1498<br>fails: unsupported: the exported graph has a scatter_add node (redu | –<br>5394 / 6518<br>4511 / 5282<br>12051 / 12880<br>– |
-| `gimm-vfi-r-p` | synthetic (480x854) | original<br>portable<br>kernels<br>TensorRT fp32 | 498<br>467<br>289<br>1190 (RAFT feature and context encoders with eager flow update and synthesis) | 2820 / 3246<br>1574 / 1674<br>1388 / 1598<br>3592 / 6000 |
+| `gimm-vfi-r` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | OOM<br>2509<br>850<br>1498<br>public API unavailable | –<br>5409 / 6224<br>3330 / 4956<br>12051 / 12880<br>– |
+| `gimm-vfi-r-p` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | OOM<br>2510<br>851<br>1498<br>fails: unsupported: the exported graph has a scatter_add node (redu | –<br>5409 / 6224<br>3330 / 4956<br>12051 / 12880<br>– |
+| `gimm-vfi-r-p` | synthetic (480x854) | original<br>portable<br>kernels<br>TensorRT fp32 | 498<br>382<br>164<br>1190 (RAFT feature and context encoders with eager flow update and synthesis) | 2820 / 3246<br>1330 / 2282<br>1253 / 1690<br>3592 / 6000 |
 
 <details><summary>Details</summary>
 
@@ -179,10 +178,6 @@ Commercial use: **no** (code: LicenseRef-noncommercial (noncommercial); weights:
 - `gimm-vfi-r` 1080x1920, first call: portable + torch.compile 307 s (cold Inductor cache).
 - `gimm-vfi-r-p` 1080x1920, first call: portable + torch.compile 307 s (cold Inductor cache).
 - `gimm-vfi-r-p` 480x854, first call: TensorRT fp32 17 s (ONNX + engine).
-- `gimm-vfi-r` portable 1080x1920: Releases consumed full-resolution fusion and flow buffers. Both checkpoints gave bitwise-identical results using matched softsplat activations.
-- `gimm-vfi-r` kernels 1080x1920: One RAFT feature-encoder pass supplies both directions. The deterministic 480x854 output matched exactly and paired DAVIS PSNR changes stay below 0.00004 dB.
-- `gimm-vfi-r-p` portable 1080x1920: Releases consumed full-resolution fusion and flow buffers. Both checkpoints gave bitwise-identical results using matched softsplat activations.
-- `gimm-vfi-r-p` kernels 1080x1920: Current shared RAFT input feature encoding and final-only upsampling masks.
 - `gimm-vfi-r-p` original 480x854: torch.autocast(float16) around the call; upstream GIMMVFI_R forward as video_Nx.py, time 0.5, ds_factor 1.0, replicate pad to 32, cupy softsplat
 - `gimm-vfi-r` load / first call: original 2.05 s / 1.336 s (480x854), portable 0.27 s / 2.622 s, kernels 0.59 s / 1.631 s
 - `gimm-vfi-r-p` load / first call: original 2.96 s / 1.438 s (480x854), portable 0.27 s / 0.997 s (480x854), kernels 0.58 s / 0.684 s (480x854)
@@ -228,9 +223,9 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `rife-4.25` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 24.5<br>25.0<br>21.9<br>44.9<br>17.6 | 987 / 1154<br>570 / 616<br>561 / 636<br>1094 / 1234<br>696 / 714 |
-| `rife-4.26` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 24.2<br>25.0<br>22.0<br>44.5<br>17.6 | 1004 / 1154<br>570 / 616<br>561 / 636<br>1094 / 1234<br>696 / 714 |
-| `rife-4.25-lite` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 21.3<br>21.1<br>19.4<br>42.3<br>14.1 | 1012 / 1214<br>551 / 616<br>545 / 596<br>1061 / 1374<br>696 / 714 |
+| `rife-4.25` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 24.5<br>23.4<br>18.3<br>44.9<br>17.6 | 987 / 1154<br>610 / 654<br>581 / 686<br>1094 / 1234<br>696 / 714 |
+| `rife-4.26` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 24.2<br>23.4<br>18.3<br>44.5<br>17.6 | 1004 / 1154<br>610 / 654<br>581 / 686<br>1094 / 1234<br>696 / 714 |
+| `rife-4.25-lite` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 21.3<br>19.0<br>14.6<br>42.3<br>14.1 | 1012 / 1214<br>576 / 624<br>564 / 656<br>1061 / 1374<br>696 / 714 |
 
 <details><summary>Details</summary>
 
@@ -249,11 +244,8 @@ Commercial use: yes.
 - `rife-4.26` 1080x1920, first call: portable + torch.compile 35 s (cold Inductor cache), TensorRT fp16 55 s (ONNX + engine).
 - `rife-4.25-lite` 1080x1920, first call: portable + torch.compile 35 s (cold Inductor cache), TensorRT fp16 50 s (ONNX + engine).
 - `rife-4.25` original 1080x1920: the authors' mixed-precision option (float16); upstream Practical-RIFE Model.inference, timestep 0.5, zero pad to 128, inference_video.py --fp16: half default dtype, model and input
-- `rife-4.25` portable 1080x1920, kernels 1080x1920: Releases the high-resolution input at each refinement block after its strided stem.
 - `rife-4.26` original 1080x1920: the authors' mixed-precision option (float16); upstream Practical-RIFE Model.inference, timestep 0.5, zero pad to 128, inference_video.py --fp16: half default dtype, model and input
-- `rife-4.26` portable 1080x1920, kernels 1080x1920: Releases the high-resolution input at each refinement block after its strided stem.
 - `rife-4.25-lite` original 1080x1920: the authors' mixed-precision option (float16); upstream Practical-RIFE Model.inference, timestep 0.5, zero pad to 128, inference_video.py --fp16: half default dtype, model and input
-- `rife-4.25-lite` portable 1080x1920, kernels 1080x1920: Releases the high-resolution input at each refinement block after its strided stem.
 - `rife-4.25` load / first call: original 1.42 s / 0.265 s, portable 0.16 s / 0.447 s, kernels 1.5 s / 0.203 s
 - `rife-4.26` load / first call: original 0.18 s / 0.046 s, portable 0.16 s / 0.334 s, kernels 0.29 s / 0.215 s
 - `rife-4.25-lite` load / first call: original 0.18 s / 0.12 s, portable 0.24 s / 0.273 s, kernels 0.6 s / 0.195 s

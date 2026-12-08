@@ -12,60 +12,60 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 
 | model | commercial | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
 |---|---|---|---|
-| [`dwpose-l`](#rtmpose) | yes | 6.20, 28.7x | 266, 0.69x |
-| [`dwpose-l-384`](#rtmpose) | yes | 12.7, 15.2x | 404, 0.5x |
-| [`dwpose-m`](#rtmpose) | yes | 4.86, 33.8x | 200, 0.25x |
-| [`dwpose-s`](#rtmpose) | yes | 3.35, 51.6x | 178, 0.21x |
-| [`dwpose-t`](#rtmpose) | yes | 2.52, 63.6x | 152, 0.18x |
-| [`gem-x-body`](#gemx) | yes | 155 | 2268 |
-| [`hrnet-w32`](#hrnet) | yes | 9.47, 18.6x | 194, 0.6x |
-| [`hrnet-w32-384`](#hrnet) | yes | 16.7, 11.4x | 334, 0.44x |
-| [`hrnet-w48`](#hrnet) | yes | 14.8, 13.5x | 262, 0.57x |
-| [`hrnet-w48-384`](#hrnet) | yes | 30.8, 7.9x | 400, 0.43x |
+| [`dwpose-l`](#rtmpose) | yes | 4.52, 39.4x | 272, 0.7x |
+| [`dwpose-l-384`](#rtmpose) | yes | 9.26, 20.9x | 440, 0.54x |
+| [`dwpose-m`](#rtmpose) | yes | 3.55, 46.2x | 220, 0.28x |
+| [`dwpose-s`](#rtmpose) | yes | 2.09, 82.8x | 206, 0.24x |
+| [`dwpose-t`](#rtmpose) | yes | 1.97, 81.2x | 148, 0.17x |
+| [`gem-x-body`](#gemx) | yes | 120 | 2356 |
+| [`hrnet-w32`](#hrnet) | yes | 8.45, 20.8x | 234, 0.72x |
+| [`hrnet-w32-384`](#hrnet) | yes | 16.0, 11.9x | 384, 0.51x |
+| [`hrnet-w48`](#hrnet) | yes | 13.2, 15.2x | 274, 0.59x |
+| [`hrnet-w48-384`](#hrnet) | yes | 27.8, 8.8x | 420, 0.45x |
 | [`mediapipe-face-landmarker`](#mediapipe_face) | yes | no kernels | no kernels |
 | [`mediapipe-hand-landmarker`](#mediapipe_hand) | yes | no kernels | no kernels |
 | [`nlf-l`](#nlf) | no | 35.1, 3.1x | 482, 0.73x |
 | [`retinaface-mobilenet0.25`](#retinaface) | yes | 1.93, 39.3x | 172, 1.6x |
 | [`retinaface-resnet50`](#retinaface) | yes | 11.1, 7.1x | 474, 0.97x |
-| [`rf-detr-keypoint-preview`](#rfdetr_keypoint) | yes | 8.98, 2.1x | 224, 0.92x |
-| [`rtmo-l`](#rtmo) | yes | 8.30, 2.1x | 228, 0.35x |
-| [`rtmo-m`](#rtmo) | yes | 6.85, 2.1x | 212, 0.59x |
-| [`rtmo-s`](#rtmo) | yes | 3.93, 2.9x | 166, 0.75x |
-| [`rtmo-t`](#rtmo) | yes | 2.96, 3.8x | 140, 1.3x |
-| [`rtmpose-l`](#rtmpose) | yes | 5.70, 28.3x | 244, 0.22x |
-| [`rtmpose-l-384`](#rtmpose) | yes | 11.4, 14.9x | 390, 0.95x |
-| [`rtmpose-l-halpe26`](#rtmpose) | yes | 5.69, 28.9x | 244, 0.46x |
-| [`rtmpose-l-halpe26-384`](#rtmpose) | yes | 11.5, 18.0x | 410, 0.39x |
-| [`rtmpose-m`](#rtmpose) | yes | 4.50, 39.7x | 200, 0.55x |
-| [`rtmpose-m-384`](#rtmpose) | yes | 9.23, 18.1x | 320, 0.55x |
-| [`rtmpose-m-ap10k`](#rtmpose) | yes | 5.42, 34.4x | 200, 0.25x |
-| [`rtmpose-m-face6`](#rtmpose) | yes | 5.77, 34.4x | 222, 0.32x |
-| [`rtmpose-m-halpe26`](#rtmpose) | yes | 4.53, 39.7x | 180, 0.57x |
-| [`rtmpose-m-halpe26-384`](#rtmpose) | yes | 9.28, 20.7x | 320, 0.42x |
-| [`rtmpose-m-hand5`](#rtmpose) | yes | 5.46, 35.2x | 200, 0.42x |
-| [`rtmpose-s`](#rtmpose) | yes | 3.08, 52.1x | 158, 0.33x |
-| [`rtmpose-s-face6`](#rtmpose) | yes | 3.74, 63.4x | 202, 0.37x |
-| [`rtmpose-s-halpe26`](#rtmpose) | yes | 3.05, 56.3x | 178, 0.89x |
-| [`rtmpose-t`](#rtmpose) | yes | 2.25, 67.2x | 156, 0.32x |
-| [`rtmpose-t-face6`](#rtmpose) | yes | 3.61, 52.1x | 180, 0.39x |
-| [`rtmpose-t-halpe26`](#rtmpose) | yes | 2.90, 59.2x | 156, 1.1x |
-| [`rtmpose-x-halpe26-384`](#rtmpose) | yes | 19.1, 11.4x | 448, 0.81x |
-| [`rtmw-l`](#rtmpose) | yes | 9.99, 20.3x | 312, 0.44x |
-| [`rtmw-l-384`](#rtmpose) | yes | 20.6, 13.3x | 458, 0.45x |
-| [`rtmw-m`](#rtmpose) | yes | 7.54, 22.5x | 266, 0.81x |
-| [`rtmw-x`](#rtmpose) | yes | 14.4, 14.3x | 392, 0.62x |
-| [`rtmw-x-384`](#rtmpose) | yes | 49.1, 5.9x | 612, 0.34x |
+| [`rf-detr-keypoint-preview`](#rfdetr_keypoint) | yes | 8.01, 2.4x | 226, 0.93x |
+| [`rtmo-l`](#rtmo) | yes | 5.80, 2.9x | 246, 0.38x |
+| [`rtmo-m`](#rtmo) | yes | 4.27, 3.4x | 198, 0.55x |
+| [`rtmo-s`](#rtmo) | yes | 2.87, 4.0x | 164, 0.75x |
+| [`rtmo-t`](#rtmo) | yes | 2.20, 5.1x | 116, 1.1x |
+| [`rtmpose-l`](#rtmpose) | yes | 4.16, 38.7x | 256, 0.23x |
+| [`rtmpose-l-384`](#rtmpose) | yes | 8.13, 21.1x | 400, 0.98x |
+| [`rtmpose-l-halpe26`](#rtmpose) | yes | 4.15, 39.6x | 270, 0.51x |
+| [`rtmpose-l-halpe26-384`](#rtmpose) | yes | 8.16, 25.3x | 438, 0.42x |
+| [`rtmpose-m`](#rtmpose) | yes | 3.02, 59.2x | 242, 0.66x |
+| [`rtmpose-m-384`](#rtmpose) | yes | 6.04, 27.7x | 294, 0.51x |
+| [`rtmpose-m-ap10k`](#rtmpose) | yes | 3.80, 49.0x | 236, 0.29x |
+| [`rtmpose-m-face6`](#rtmpose) | yes | 4.08, 48.6x | 238, 0.34x |
+| [`rtmpose-m-halpe26`](#rtmpose) | yes | 3.03, 59.2x | 224, 0.7x |
+| [`rtmpose-m-halpe26-384`](#rtmpose) | yes | 6.07, 31.6x | 294, 0.38x |
+| [`rtmpose-m-hand5`](#rtmpose) | yes | 3.83, 50.1x | 236, 0.5x |
+| [`rtmpose-s`](#rtmpose) | yes | 1.87, 86.0x | 200, 0.42x |
+| [`rtmpose-s-face6`](#rtmpose) | yes | 2.31, 102.5x | 236, 0.44x |
+| [`rtmpose-s-halpe26`](#rtmpose) | yes | 1.87, 91.9x | 194, 0.97x |
+| [`rtmpose-t`](#rtmpose) | yes | 1.75, 86.1x | 150, 0.31x |
+| [`rtmpose-t-face6`](#rtmpose) | yes | 2.22, 84.5x | 200, 0.43x |
+| [`rtmpose-t-halpe26`](#rtmpose) | yes | 1.75, 98.0x | 150, 1.0x |
+| [`rtmpose-x-halpe26-384`](#rtmpose) | yes | 15.7, 13.8x | 512, 0.92x |
+| [`rtmw-l`](#rtmpose) | yes | 7.52, 27.0x | 320, 0.45x |
+| [`rtmw-l-384`](#rtmpose) | yes | 16.3, 16.8x | 460, 0.45x |
+| [`rtmw-m`](#rtmpose) | yes | 5.59, 30.3x | 246, 0.75x |
+| [`rtmw-x`](#rtmpose) | yes | 12.0, 17.2x | 410, 0.64x |
+| [`rtmw-x-384`](#rtmpose) | yes | 35.5, 8.2x | 614, 0.34x |
 | [`sam-3d-body-dinov3-h`](#sam3dbody) | yes | 163, 3.5x (512x512) | 2264, 0.61x |
-| [`sapiens2-pose-0.4b`](#sapiens2_pose) | unclear | 64.8, 4.5x (335x500) | 1100, 0.45x |
-| [`sapiens2-pose-1b`](#sapiens2_pose) | unclear | 178, 3.1x (335x500) | 3206, 0.46x |
-| [`vitpose-base`](#vitpose) | yes | 12.0, 8.8x | 364, 0.6x |
-| [`vitpose-base-simple`](#vitpose) | yes | 12.1, 9.0x | 344, 0.49x |
-| [`vitpose-plus-base`](#vitpose) | yes | 11.9, 9.5x | 344, 0.46x |
-| [`vitpose-plus-huge`](#vitpose) | yes | 62.5, 3.9x | 1406, 0.34x |
-| [`vitpose-plus-large`](#vitpose) | yes | 33.2, 5.0x | 764, 0.36x |
-| [`vitpose-plus-small`](#vitpose) | yes | 6.04, 17.2x | 224, 0.72x |
-| [`yunet-n`](#yunet) | yes | 2.22, 2.7x | 104, 0.62x |
-| [`yunet-s`](#yunet) | yes | 2.00, 2.8x | 104, 0.7x |
+| [`sapiens2-pose-0.4b`](#sapiens2_pose) | unclear | 59.5, 4.9x (335x500) | 1100, 0.45x |
+| [`sapiens2-pose-1b`](#sapiens2_pose) | unclear | 173, 3.2x (335x500) | 3494, 0.51x |
+| [`vitpose-base`](#vitpose) | yes | 11.2, 9.4x | 352, 0.58x |
+| [`vitpose-base-simple`](#vitpose) | yes | 11.5, 9.5x | 350, 0.5x |
+| [`vitpose-plus-base`](#vitpose) | yes | 11.2, 10.1x | 352, 0.47x |
+| [`vitpose-plus-huge`](#vitpose) | yes | 62.3, 3.9x | 1502, 0.36x |
+| [`vitpose-plus-large`](#vitpose) | yes | 32.6, 5.1x | 772, 0.36x |
+| [`vitpose-plus-small`](#vitpose) | yes | 5.49, 19.0x | 190, 0.61x |
+| [`yunet-n`](#yunet) | yes | 1.54, 3.9x | 86, 0.51x |
+| [`yunet-s`](#yunet) | yes | 1.36, 4.1x | 86, 0.58x |
 
 <a id="rtmpose"></a>
 
@@ -77,34 +77,34 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `rtmpose-t` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 165<br>151<br>7.79<br>2.25<br>4.07<br>0.866 (network on person crops only) | 475 / 524<br>459 / 490<br>100 / 128<br>91 / 156<br>125 / 148<br>127 / 164 |
-| `rtmpose-s` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 161<br>165<br>4.95<br>3.08<br>2.07<br>1.06 (network on person crops only) | 461 / 510<br>449 / 480<br>118 / 152<br>109 / 158<br>129 / 150<br>137 / 170 |
-| `rtmpose-m` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 179<br>180<br>6.36<br>4.50<br>3.42<br>2.02 (network on person crops only) | 323 / 376<br>316 / 364<br>145 / 192<br>125 / 200<br>147 / 172<br>157 / 176 |
-| `rtmpose-l` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 161<br>176<br>9.04<br>5.70<br>5.32<br>3.20 (network on person crops only) | 1076 / 1114<br>1105 / 1154<br>200 / 256<br>152 / 244<br>185 / 194<br>230 / 266 |
-| `rtmpose-m-384` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 174<br>167<br>13.3<br>9.23<br>7.09<br>4.33 (network on person crops only) | 585 / 666<br>505 / 582<br>224 / 332<br>178 / 320<br>190 / 212<br>212 / 242 |
-| `rtmpose-l-384` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 192<br>171<br>19.4<br>11.4<br>10.7<br>7.08 (network on person crops only) | 1485 / 1538<br>366 / 410<br>314 / 416<br>217 / 390<br>242 / 274<br>297 / 322 |
-| `dwpose-t` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 160<br>174<br>7.84<br>2.52<br>3.63<br>0.940 (network on person crops only) | 841 / 874<br>832 / 858<br>104 / 132<br>106 / 152<br>129 / 148<br>136 / 160 |
-| `dwpose-s` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 173<br>180<br>5.16<br>3.35<br>2.27<br>1.17 (network on person crops only) | 807 / 860<br>806 / 848<br>124 / 154<br>115 / 178<br>135 / 150<br>149 / 170 |
-| `dwpose-m` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 169<br>164<br>7.31<br>4.86<br>3.80<br>2.13 (network on person crops only) | 746 / 802<br>756 / 792<br>153 / 196<br>133 / 200<br>156 / 174<br>203 / 228 |
-| `dwpose-l` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 178<br>184<br>10.3<br>6.20<br>5.75<br>3.33 (network on person crops only) | 341 / 388<br>393 / 428<br>211 / 260<br>163 / 266<br>197 / 216<br>277 / 294 |
-| `dwpose-l-384` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 194<br>203<br>21.4<br>12.7<br>11.9<br>7.46 (network on person crops only) | 796 / 832<br>773 / 816<br>325 / 418<br>229 / 404<br>253 / 296<br>347 / 370 |
-| `rtmw-m` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 169<br>205<br>10.9<br>7.54<br>6.23<br>3.34 (network on person crops only) | 288 / 328<br>379 / 410<br>181 / 244<br>164 / 266<br>183 / 202<br>231 / 256 |
-| `rtmw-l` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 213<br>203<br>15.3<br>9.99<br>9.34<br>5.17 (network on person crops only) | 679 / 708<br>865 / 908<br>256 / 308<br>217 / 312<br>242 / 264<br>354 / 396 |
-| `rtmw-x` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 218<br>207<br>24.0<br>14.4<br>15.3<br>8.47 (network on person crops only) | 1307 / 1360<br>604 / 636<br>335 / 390<br>289 / 392<br>320 / 328<br>497 / 514 |
-| `rtmw-l-384` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 274<br>275<br>31.8<br>20.6<br>19.5<br>11.2 (network on person crops only) | 982 / 1018<br>1094 / 1144<br>371 / 468<br>276 / 458<br>298 / 344<br>424 / 452 |
-| `rtmw-x-384` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 306<br>291<br>51.7<br>49.1<br>35.8<br>19.3 (network on person crops only) | 1705 / 1812<br>1874 / 1940<br>466 / 552<br>496 / 612<br>361 / 388<br>581 / 624 |
-| `rtmpose-t-halpe26` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 181<br>172<br>4.61<br>2.90<br>1.94<br>0.871 (network on person crops only) | 119 / 158<br>103 / 144<br>100 / 130<br>105 / 156<br>125 / 128<br>128 / 164 |
-| `rtmpose-s-halpe26` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 172<br>173<br>4.99<br>3.05<br>2.11<br>1.07 (network on person crops only) | 174 / 212<br>162 / 200<br>119 / 152<br>110 / 178<br>130 / 150<br>138 / 170 |
-| `rtmpose-m-halpe26` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 179<br>181<br>6.42<br>4.53<br>3.44<br>2.02 (network on person crops only) | 288 / 328<br>283 / 318<br>146 / 192<br>125 / 180<br>148 / 172<br>160 / 180 |
-| `rtmpose-l-halpe26` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 180<br>164<br>9.10<br>5.69<br>5.34<br>3.20 (network on person crops only) | 498 / 532<br>529 / 572<br>201 / 256<br>152 / 244<br>186 / 194<br>231 / 266 |
-| `rtmpose-m-halpe26-384` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 192<br>193<br>13.4<br>9.28<br>7.12<br>4.34 (network on person crops only) | 769 / 850<br>690 / 764<br>225 / 332<br>179 / 320<br>190 / 212<br>212 / 238 |
-| `rtmpose-l-halpe26-384` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 206<br>206<br>19.5<br>11.5<br>10.6<br>7.08 (network on person crops only) | 1019 / 1054<br>975 / 1038<br>315 / 416<br>218 / 410<br>243 / 276<br>299 / 322 |
-| `rtmpose-x-halpe26-384` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 247<br>217<br>33.8<br>19.1<br>21.1<br>13.3 (network on person crops only) | 1470 / 1588<br>470 / 556<br>385 / 478<br>280 / 448<br>262 / 298<br>430 / 456 |
-| `rtmpose-m-hand5` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 192<br>195<br>8.05<br>5.46<br>4.51<br>2.58 (network on person crops only) | 451 / 504<br>425 / 472<br>166 / 214<br>139 / 200<br>176 / 192<br>174 / 192 |
-| `rtmpose-t-face6` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 188<br>204<br>4.53<br>3.61<br>2.23<br>1.04 (network on person crops only) | 444 / 498<br>424 / 464<br>116 / 152<br>123 / 180<br>159 / 168<br>83 / 106 |
-| `rtmpose-s-face6` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 258<br>237<br>5.04<br>3.74<br>2.69<br>1.28 (network on person crops only) | 519 / 572<br>504 / 540<br>140 / 174<br>128 / 202<br>164 / 190<br>158 / 178 |
-| `rtmpose-m-face6` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 198<br>207<br>8.75<br>5.77<br>4.79<br>2.67 (network on person crops only) | 666 / 728<br>652 / 698<br>173 / 216<br>145 / 222<br>182 / 192<br>216 / 240 |
-| `rtmpose-m-ap10k` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 196<br>186<br>8.02<br>5.42<br>4.54<br>2.57 (network on person crops only) | 783 / 846<br>757 / 814<br>166 / 214<br>139 / 200<br>176 / 192<br>172 / 188 |
+| `rtmpose-t` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 165<br>151<br>4.55<br>1.75<br>4.07<br>0.866 (network on person crops only) | 475 / 524<br>459 / 490<br>109 / 126<br>91 / 150<br>125 / 148<br>127 / 164 |
+| `rtmpose-s` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 161<br>165<br>4.87<br>1.87<br>2.07<br>1.06 (network on person crops only) | 461 / 510<br>449 / 480<br>124 / 154<br>96 / 200<br>129 / 150<br>137 / 170 |
+| `rtmpose-m` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 179<br>180<br>5.68<br>3.02<br>3.42<br>2.02 (network on person crops only) | 323 / 376<br>316 / 364<br>155 / 212<br>115 / 242<br>147 / 172<br>157 / 176 |
+| `rtmpose-l` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 161<br>176<br>7.17<br>4.16<br>5.32<br>3.20 (network on person crops only) | 1076 / 1114<br>1105 / 1154<br>195 / 264<br>179 / 256<br>185 / 194<br>230 / 266 |
+| `rtmpose-m-384` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 174<br>167<br>10.6<br>6.04<br>7.09<br>4.33 (network on person crops only) | 585 / 666<br>505 / 582<br>225 / 272<br>204 / 294<br>190 / 212<br>212 / 242 |
+| `rtmpose-l-384` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 192<br>171<br>14.9<br>8.13<br>10.7<br>7.08 (network on person crops only) | 1485 / 1538<br>366 / 410<br>292 / 414<br>254 / 400<br>242 / 274<br>297 / 322 |
+| `dwpose-t` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 160<br>174<br>4.46<br>1.97<br>3.63<br>0.940 (network on person crops only) | 841 / 874<br>832 / 858<br>113 / 148<br>107 / 148<br>129 / 148<br>136 / 160 |
+| `dwpose-s` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 173<br>180<br>4.89<br>2.09<br>2.27<br>1.17 (network on person crops only) | 807 / 860<br>806 / 848<br>130 / 156<br>112 / 206<br>135 / 150<br>149 / 170 |
+| `dwpose-m` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 169<br>164<br>5.73<br>3.55<br>3.80<br>2.13 (network on person crops only) | 746 / 802<br>756 / 792<br>164 / 216<br>155 / 220<br>156 / 174<br>203 / 228 |
+| `dwpose-l` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 178<br>184<br>7.66<br>4.52<br>5.75<br>3.33 (network on person crops only) | 341 / 388<br>393 / 428<br>206 / 278<br>190 / 272<br>197 / 216<br>277 / 294 |
+| `dwpose-l-384` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 194<br>203<br>16.2<br>9.26<br>11.9<br>7.46 (network on person crops only) | 796 / 832<br>773 / 816<br>303 / 432<br>265 / 440<br>253 / 296<br>347 / 370 |
+| `rtmw-m` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 169<br>205<br>10.9<br>5.59<br>6.23<br>3.34 (network on person crops only) | 288 / 328<br>379 / 410<br>182 / 252<br>182 / 246<br>183 / 202<br>231 / 256 |
+| `rtmw-l` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 213<br>203<br>15.2<br>7.52<br>9.34<br>5.17 (network on person crops only) | 679 / 708<br>865 / 908<br>259 / 350<br>236 / 320<br>242 / 264<br>354 / 396 |
+| `rtmw-x` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 218<br>207<br>24.0<br>12.0<br>15.3<br>8.47 (network on person crops only) | 1307 / 1360<br>604 / 636<br>338 / 468<br>307 / 410<br>320 / 328<br>497 / 514 |
+| `rtmw-l-384` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 274<br>275<br>31.6<br>16.3<br>19.5<br>11.2 (network on person crops only) | 982 / 1018<br>1094 / 1144<br>374 / 628<br>311 / 460<br>298 / 344<br>424 / 452 |
+| `rtmw-x-384` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 306<br>291<br>50.3<br>35.5<br>35.8<br>19.3 (network on person crops only) | 1705 / 1812<br>1874 / 1940<br>469 / 698<br>431 / 614<br>361 / 388<br>581 / 624 |
+| `rtmpose-t-halpe26` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 181<br>172<br>4.53<br>1.75<br>1.94<br>0.871 (network on person crops only) | 119 / 158<br>103 / 144<br>110 / 126<br>92 / 150<br>125 / 128<br>128 / 164 |
+| `rtmpose-s-halpe26` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 172<br>173<br>4.83<br>1.87<br>2.11<br>1.07 (network on person crops only) | 174 / 212<br>162 / 200<br>125 / 154<br>98 / 194<br>130 / 150<br>138 / 170 |
+| `rtmpose-m-halpe26` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 179<br>181<br>5.68<br>3.03<br>3.44<br>2.02 (network on person crops only) | 288 / 328<br>283 / 318<br>156 / 212<br>116 / 224<br>148 / 172<br>160 / 180 |
+| `rtmpose-l-halpe26` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 180<br>164<br>7.17<br>4.15<br>5.34<br>3.20 (network on person crops only) | 498 / 532<br>529 / 572<br>196 / 264<br>180 / 270<br>186 / 194<br>231 / 266 |
+| `rtmpose-m-halpe26-384` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 192<br>193<br>10.5<br>6.07<br>7.12<br>4.34 (network on person crops only) | 769 / 850<br>690 / 764<br>226 / 272<br>205 / 294<br>190 / 212<br>212 / 238 |
+| `rtmpose-l-halpe26-384` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 206<br>206<br>14.9<br>8.16<br>10.6<br>7.08 (network on person crops only) | 1019 / 1054<br>975 / 1038<br>293 / 414<br>255 / 438<br>243 / 276<br>299 / 322 |
+| `rtmpose-x-halpe26-384` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 247<br>217<br>26.4<br>15.7<br>21.1<br>13.3 (network on person crops only) | 1470 / 1588<br>470 / 556<br>374 / 524<br>315 / 512<br>262 / 298<br>430 / 456 |
+| `rtmpose-m-hand5` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 192<br>195<br>6.35<br>3.83<br>4.51<br>2.58 (network on person crops only) | 451 / 504<br>425 / 472<br>171 / 230<br>159 / 236<br>176 / 192<br>174 / 192 |
+| `rtmpose-t-face6` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 188<br>204<br>4.56<br>2.22<br>2.23<br>1.04 (network on person crops only) | 444 / 498<br>424 / 464<br>130 / 160<br>113 / 200<br>159 / 168<br>83 / 106 |
+| `rtmpose-s-face6` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 258<br>237<br>4.94<br>2.31<br>2.69<br>1.28 (network on person crops only) | 519 / 572<br>504 / 540<br>144 / 204<br>119 / 236<br>164 / 190<br>158 / 178 |
+| `rtmpose-m-face6` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 198<br>207<br>6.65<br>4.08<br>4.79<br>2.67 (network on person crops only) | 666 / 728<br>652 / 698<br>179 / 234<br>167 / 238<br>182 / 192<br>216 / 240 |
+| `rtmpose-m-ap10k` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 196<br>186<br>6.34<br>3.80<br>4.54<br>2.57 (network on person crops only) | 783 / 846<br>757 / 814<br>171 / 230<br>160 / 236<br>176 / 192<br>172 / 188 |
 
 <details><summary>Details</summary>
 
@@ -342,8 +342,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `gem-x-body` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | –<br>886<br>155<br>226<br>59.3 (network on person crops only) | –<br>3879 / 3908<br>2156 / 2268<br>2023 / 2104<br>3783 / 3826 |
-| `gem-x-body` | synthetic (360x640) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | –<br>300<br>60.4<br>78.5<br>37.8 (network on person crops only) | –<br>3603 / 3648<br>1986 / 2108<br>1968 / 2006<br>3728 / 3774 |
+| `gem-x-body` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | –<br>868<br>120<br>226<br>59.3 (network on person crops only) | –<br>3792 / 4056<br>2222 / 2356<br>2023 / 2104<br>3783 / 3826 |
+| `gem-x-body` | synthetic (360x640) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | –<br>292<br>45.2<br>78.5<br>37.8 (network on person crops only) | –<br>3664 / 3808<br>2095 / 2192<br>1968 / 2006<br>3728 / 3774 |
 
 <details><summary>Details</summary>
 
@@ -394,10 +394,10 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `hrnet-w32` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 176<br>190<br>20.3<br>9.47<br>9.94<br>5.18 (network on person crops only) | 270 / 324<br>336 / 398<br>195 / 238<br>160 / 194<br>178 / 214<br>216 / 254 |
-| `hrnet-w32-384` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 216<br>190<br>39.2<br>16.7<br>19.6<br>10.7 (network on person crops only) | 682 / 762<br>653 / 760<br>341 / 414<br>260 / 334<br>211 / 234<br>296 / 320 |
-| `hrnet-w48` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 200<br>206<br>32.0<br>14.8<br>21.2<br>9.46 (network on person crops only) | 879 / 1022<br>440 / 462<br>262 / 302<br>226 / 262<br>245 / 282<br>346 / 388 |
-| `hrnet-w48-384` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 276<br>245<br>70.7<br>30.8<br>46.0<br>22.3 (network on person crops only) | 841 / 928<br>1014 / 1082<br>408 / 458<br>327 / 400<br>278 / 300<br>427 / 454 |
+| `hrnet-w32` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 176<br>190<br>20.3<br>8.45<br>9.94<br>5.18 (network on person crops only) | 270 / 324<br>336 / 398<br>195 / 238<br>162 / 234<br>178 / 214<br>216 / 254 |
+| `hrnet-w32-384` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 216<br>190<br>39.2<br>16.0<br>19.6<br>10.7 (network on person crops only) | 682 / 762<br>653 / 760<br>341 / 414<br>262 / 384<br>211 / 234<br>296 / 320 |
+| `hrnet-w48` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 200<br>206<br>32.0<br>13.2<br>21.2<br>9.46 (network on person crops only) | 879 / 1022<br>440 / 462<br>262 / 302<br>227 / 274<br>245 / 282<br>346 / 388 |
+| `hrnet-w48-384` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 276<br>245<br>70.7<br>27.8<br>46.0<br>22.3 (network on person crops only) | 841 / 928<br>1014 / 1082<br>408 / 458<br>327 / 420<br>278 / 300<br>427 / 454 |
 
 <details><summary>Details</summary>
 
@@ -466,8 +466,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `mediapipe-face-landmarker` | face photo (mediapipe-assets portrait.jpg) (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.86<br>3.04<br>no kernels<br>8.61<br>0.588 (network on person crops only) | –<br>35 / 98<br>no kernels<br>71 / 108<br>38 / 100 |
-| `mediapipe-face-landmarker` | face photo (mediapipe-assets portrait.jpg) (256x256) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.60<br>3.00<br>no kernels<br>2.54<br>fails: unsupported: the ONNX export traces the 128x128 net input to | –<br>28 / 74<br>no kernels<br>38 / 94<br>– |
+| `mediapipe-face-landmarker` | face photo (mediapipe-assets portrait.jpg) (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.86<br>3.17<br>no kernels<br>8.61<br>0.588 (network on person crops only) | –<br>57 / 100<br>no kernels<br>71 / 108<br>38 / 100 |
+| `mediapipe-face-landmarker` | face photo (mediapipe-assets portrait.jpg) (256x256) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.60<br>2.94<br>no kernels<br>2.54<br>fails: unsupported: the ONNX export traces the 128x128 net input to | –<br>7 / 52<br>no kernels<br>38 / 94<br>– |
 
 <details><summary>Details</summary>
 
@@ -486,7 +486,7 @@ Commercial use: yes.
 - `mediapipe-face-landmarker` 1080x1920, first call: portable + torch.compile 26 s (cold Inductor cache), TensorRT fp16 46 s (ONNX + engine).
 - `mediapipe-face-landmarker` 256x256, first call: portable + torch.compile 12 s (cold Inductor cache).
 - `mediapipe-face-landmarker` original 1080x1920, original 256x256: CPU run on all 16 cores of the host (the GPU is unused): memory columns are the process peak RSS above the idle process, not GPU memory
-- `mediapipe-face-landmarker` load / first call: original 0.04 s / 0.008 s, portable 0.35 s / 0.003 s
+- `mediapipe-face-landmarker` load / first call: original 0.04 s / 0.008 s, portable 0.29 s / 0.004 s
 - Protocol, median of 10 after 3 warm-up, uint8 CUDA image, detector + mesh per call (CUDA graphs), peak = max over the timed calls
 
 ### Measured
@@ -525,8 +525,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `mediapipe-hand-landmarker` | hand photo (mediapipe-assets woman_hands.jpg (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 27.8<br>3.10<br>no kernels<br>4.89<br>0.263 (network on person crops only) | –<br>106 / 180<br>no kernels<br>117 / 130<br>108 / 138 |
-| `mediapipe-hand-landmarker` | hand photo (mediapipe-assets woman_hands.jpg (640x960) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 28.4<br>3.07<br>no kernels<br>1.18<br>fails: unsupported: torch.export of the generic tflite executor fai | –<br>107 / 156<br>no kernels<br>50 / 134<br>– |
+| `mediapipe-hand-landmarker` | hand photo (mediapipe-assets woman_hands.jpg (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 27.8<br>3.25<br>no kernels<br>4.89<br>0.263 (network on person crops only) | –<br>126 / 178<br>no kernels<br>117 / 130<br>108 / 138 |
+| `mediapipe-hand-landmarker` | hand photo (mediapipe-assets woman_hands.jpg (640x960) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 28.4<br>3.14<br>no kernels<br>1.18<br>fails: unsupported: torch.export of the generic tflite executor fai | –<br>88 / 126<br>no kernels<br>50 / 134<br>– |
 
 <details><summary>Details</summary>
 
@@ -545,7 +545,7 @@ Commercial use: yes.
 - `mediapipe-hand-landmarker` 1080x1920, first call: portable + torch.compile 24 s (cold Inductor cache), TensorRT fp16 12 s (ONNX + engine).
 - `mediapipe-hand-landmarker` 640x960, first call: portable + torch.compile 9 s (cold Inductor cache).
 - `mediapipe-hand-landmarker` original 1080x1920, original 640x960: CPU run on all 16 cores of the host (the GPU is unused): memory columns are the process peak RSS above the idle process, not GPU memory
-- `mediapipe-hand-landmarker` load / first call: original 0.04 s / 0.028 s, portable 0.43 s / 0.003 s
+- `mediapipe-hand-landmarker` load / first call: original 0.04 s / 0.028 s, portable 0.51 s / 0.004 s
 - Protocol, median of 10 after 3 warm-up, uint8 CUDA image, detector + landmark net per call (CUDA graphs), peak = max over the timed calls
 
 ### Measured
@@ -636,8 +636,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `retinaface-resnet50` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 81.0<br>79.4<br>24.3<br>11.1<br>16.5<br>9.10 (network only) | 545 / 648<br>371 / 490<br>405 / 504<br>386 / 474<br>374 / 444<br>451 / 462 |
-| `retinaface-mobilenet0.25` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 75.9<br>77.4<br>3.44<br>1.93<br>2.16<br>0.982 (network only) | 110 / 128<br>87 / 110<br>86 / 108<br>106 / 172<br>125 / 148<br>133 / 144 |
+| `retinaface-resnet50` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 81.0<br>79.4<br>23.6<br>11.1<br>16.5<br>9.10 (network only) | 545 / 648<br>371 / 490<br>413 / 454<br>386 / 474<br>374 / 444<br>451 / 462 |
+| `retinaface-mobilenet0.25` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 75.9<br>77.4<br>3.64<br>1.93<br>2.16<br>0.982 (network only) | 110 / 128<br>87 / 110<br>86 / 106<br>106 / 172<br>125 / 148<br>133 / 144 |
 
 <details><summary>Details</summary>
 
@@ -700,7 +700,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `rf-detr-keypoint-preview` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 29.4<br>19.3<br>17.2<br>8.98<br>7.82<br>4.28 (network on person crops only) | 305 / 322<br>186 / 244<br>176 / 202<br>176 / 224<br>160 / 180<br>264 / 294 |
+| `rf-detr-keypoint-preview` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 29.4<br>19.3<br>15.6<br>8.01<br>7.82<br>4.28 (network on person crops only) | 305 / 322<br>186 / 244<br>177 / 204<br>177 / 226<br>160 / 180<br>264 / 294 |
 
 <details><summary>Details</summary>
 
@@ -760,10 +760,10 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `rtmo-t` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 11.3<br>13.3<br>7.82<br>2.96<br>6.68<br>0.886 (network on person crops only) | 90 / 108<br>118 / 122<br>122 / 140<br>82 / 140<br>111 / 134<br>112 / 150 |
-| `rtmo-s` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 11.4<br>15.5<br>6.72<br>3.93<br>6.74<br>1.21 (network on person crops only) | 192 / 220<br>228 / 252<br>142 / 176<br>105 / 166<br>121 / 136<br>133 / 164 |
-| `rtmo-m` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 14.3<br>17.0<br>7.44<br>6.85<br>4.99<br>2.03 (network on person crops only) | 332 / 360<br>422 / 462<br>168 / 192<br>166 / 212<br>146 / 170<br>194 / 232 |
-| `rtmo-l` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 17.1<br>21.4<br>10.0<br>8.30<br>7.07<br>2.90 (network on person crops only) | 614 / 652<br>800 / 824<br>211 / 242<br>208 / 228<br>192 / 224<br>277 / 306 |
+| `rtmo-t` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 11.3<br>13.3<br>7.82<br>2.20<br>6.68<br>0.886 (network on person crops only) | 90 / 108<br>118 / 122<br>122 / 140<br>82 / 116<br>111 / 134<br>112 / 150 |
+| `rtmo-s` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 11.4<br>15.5<br>6.72<br>2.87<br>6.74<br>1.21 (network on person crops only) | 192 / 220<br>228 / 252<br>142 / 176<br>107 / 164<br>121 / 136<br>133 / 164 |
+| `rtmo-m` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 14.3<br>17.0<br>7.44<br>4.27<br>4.99<br>2.03 (network on person crops only) | 332 / 360<br>422 / 462<br>168 / 192<br>135 / 198<br>146 / 170<br>194 / 232 |
+| `rtmo-l` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 17.1<br>21.4<br>10.0<br>5.80<br>7.07<br>2.90 (network on person crops only) | 614 / 652<br>800 / 824<br>211 / 242<br>184 / 246<br>192 / 224<br>277 / 306 |
 
 <details><summary>Details</summary>
 
@@ -841,7 +841,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `sam-3d-body-dinov3-h` | camera.png (scikit-image) (512x512) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1017<br>576<br>343<br>163<br>329 (image encoder compiled; decoders eager)<br>29.6 (image encoder on the body crop only; decoders, hand crops and MHR outside) | 5236 / 5386<br>3492 / 3712<br>2853 / 2910<br>2194 / 2264<br>2864 / 2896<br>4456 / 4486 |
+| `sam-3d-body-dinov3-h` | camera.png (scikit-image) (512x512) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1017<br>576<br>891<br>163<br>329 (image encoder compiled; decoders eager)<br>29.6 (image encoder on the body crop only; decoders, hand crops and MHR outside) | 5236 / 5386<br>3492 / 3712<br>3889 / 3954<br>2194 / 2264<br>2864 / 2896<br>4456 / 4486 |
 
 <details><summary>Details</summary>
 
@@ -860,7 +860,7 @@ Commercial use: yes.
 - `sam-3d-body-dinov3-h` 512x512, first call: portable + torch.compile 22 s (cold Inductor cache), TensorRT fp16 44 s (ONNX + engine).
 - `sam-3d-body-dinov3-h` original (fp32) 512x512: torch 2.14.1+cu130; original code, whole process_one_image call (host crop, network, MHR on the GPU); backbone dtype torch.float32; DINOv3 builder from the dinov3 checkout, training-only imports stubbed
 - `sam-3d-body-dinov3-h` original 512x512: torch 2.14.1+cu130; original code, whole process_one_image call (host crop, network, MHR on the GPU); backbone dtype torch.bfloat16; DINOv3 builder from the dinov3 checkout, training-only imports stubbed
-- `sam-3d-body-dinov3-h` load / first call: original 11.89 s / 2.013 s (512x512), portable 1.86 s / 1.257 s (512x512), kernels 73.49 s / 1.398 s (512x512)
+- `sam-3d-body-dinov3-h` load / first call: original 11.89 s / 2.013 s (512x512), portable 6.41 s / 1.231 s (512x512), kernels 73.49 s / 1.398 s (512x512)
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
 
 ### Parity
@@ -896,8 +896,8 @@ Commercial use: unclear (treat as no) (weights: other).
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `sapiens2-pose-0.4b` | COCO val2017 000000013291.jpg (335x500) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 690<br>294<br>127<br>64.8<br>103<br>61.5 (network on person crops only) | 2014 / 2436<br>2754 / 2930<br>1093 / 1324<br>999 / 1100<br>1034 / 1082<br>2005 / 2052 |
-| `sapiens2-pose-1b` | COCO val2017 000000013291.jpg (335x500) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1749<br>556<br>350<br>178<br>300<br>184 (network on person crops only) | 6337 / 6898<br>9093 / 9696<br>3228 / 3508<br>3090 / 3206<br>3168 / 3246<br>6246 / 6272 |
+| `sapiens2-pose-0.4b` | COCO val2017 000000013291.jpg (335x500) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 690<br>294<br>126<br>59.5<br>103<br>61.5 (network on person crops only) | 2014 / 2436<br>2754 / 2930<br>1095 / 1324<br>955 / 1100<br>1034 / 1082<br>2005 / 2052 |
+| `sapiens2-pose-1b` | COCO val2017 000000013291.jpg (335x500) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1749<br>556<br>350<br>173<br>300<br>184 (network on person crops only) | 6337 / 6898<br>9093 / 9696<br>3230 / 3508<br>3091 / 3494<br>3168 / 3246<br>6246 / 6272 |
 
 <details><summary>Details</summary>
 
@@ -919,8 +919,8 @@ Commercial use: unclear (treat as no) (weights: other).
 - `sapiens2-pose-0.4b` original 335x500: facebookresearch/sapiens2@7e5bae88456a config model (MODELS.build) under torch.autocast bfloat16 (no authors' flag)
 - `sapiens2-pose-1b` original (fp32) 335x500: facebookresearch/sapiens2@7e5bae88456a config model (MODELS.build), fp32, TF32 off
 - `sapiens2-pose-1b` original 335x500: facebookresearch/sapiens2@7e5bae88456a config model (MODELS.build) under torch.autocast bfloat16 (no authors' flag)
-- `sapiens2-pose-0.4b` load / first call: portable 0.36 s / 0.474 s (335x500), kernels 1.34 s / 0.438 s (335x500)
-- `sapiens2-pose-1b` load / first call: portable 1.31 s / 0.557 s (335x500), kernels 14.87 s / 0.489 s (335x500)
+- `sapiens2-pose-0.4b` load / first call: portable 0.7 s / 0.758 s (335x500), kernels 1.34 s / 0.438 s (335x500)
+- `sapiens2-pose-1b` load / first call: portable 2.14 s / 0.665 s (335x500), kernels 14.87 s / 0.489 s (335x500)
 - Protocol, median of 20 after 3 warm-ups, one person box (COCO GT), 1024x768 crop; upstream: vis_pose.py process_one_image (config test_pipeline crop + data_preprocessor on the host, network on the GPU, UDPHeatmap decode on the host), all in the timed call; fastforks: float CUDA image in, crop + network + decode on the GPU; peak = one call after the warm-ups (weights included); load / first call: per process
 
 ### Measured
@@ -961,12 +961,12 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `vitpose-base-simple` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 145<br>109<br>18.1<br>12.1<br>16.0<br>9.36 (network on person crops only) | 667 / 702<br>828 / 962<br>312 / 342<br>295 / 344<br>590 / 622<br>499 / 550 |
-| `vitpose-base` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 139<br>105<br>17.8<br>12.0<br>16.4<br>8.88 (network on person crops only) | 592 / 602<br>713 / 762<br>299 / 322<br>274 / 364<br>597 / 622<br>473 / 516 |
-| `vitpose-plus-small` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 120<br>104<br>7.83<br>6.04<br>5.58<br>3.39 (network on person crops only) | 298 / 310<br>312 / 376<br>164 / 196<br>147 / 224<br>180 / 212<br>unknown |
-| `vitpose-plus-base` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 162<br>113<br>17.9<br>11.9<br>16.4<br>8.87 (network on person crops only) | 729 / 742<br>918 / 1002<br>299 / 322<br>274 / 344<br>597 / 622<br>473 / 516 |
-| `vitpose-plus-large` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 331<br>165<br>53.7<br>33.2<br>46.9<br>29.3 (network on person crops only) | 2111 / 2144<br>2873 / 3004<br>1014 / 1062<br>706 / 764<br>1014 / 1062<br>1312 / 1338 |
-| `vitpose-plus-huge` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 610<br>242<br>102<br>62.5<br>92.9<br>58.7 (network on person crops only) | 4100 / 4124<br>5732 / 5846<br>1382 / 1424<br>1351 / 1406<br>1641 / 1682<br>2595 / 2654 |
+| `vitpose-base-simple` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 145<br>109<br>17.6<br>11.5<br>16.0<br>9.36 (network on person crops only) | 667 / 702<br>828 / 962<br>320 / 402<br>300 / 350<br>590 / 622<br>499 / 550 |
+| `vitpose-base` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 139<br>105<br>17.4<br>11.2<br>16.4<br>8.88 (network on person crops only) | 592 / 602<br>713 / 762<br>305 / 376<br>278 / 352<br>597 / 622<br>473 / 516 |
+| `vitpose-plus-small` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 120<br>104<br>7.38<br>5.49<br>5.58<br>3.39 (network on person crops only) | 298 / 310<br>312 / 376<br>166 / 220<br>143 / 190<br>180 / 212<br>unknown |
+| `vitpose-plus-base` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 162<br>113<br>17.4<br>11.2<br>16.4<br>8.87 (network on person crops only) | 729 / 742<br>918 / 1002<br>305 / 376<br>278 / 352<br>597 / 622<br>473 / 516 |
+| `vitpose-plus-large` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 331<br>165<br>51.5<br>32.6<br>46.9<br>29.3 (network on person crops only) | 2111 / 2144<br>2873 / 3004<br>736 / 804<br>704 / 772<br>1014 / 1062<br>1312 / 1338 |
+| `vitpose-plus-huge` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 610<br>242<br>101<br>62.3<br>92.9<br>58.7 (network on person crops only) | 4100 / 4124<br>5732 / 5846<br>1384 / 1532<br>1350 / 1502<br>1641 / 1682<br>2595 / 2654 |
 
 ### Weight streaming
 
@@ -1063,8 +1063,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `yunet-n` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 6.04<br>2.95<br>2.22<br>1.79<br>0.794 (network only) | 134 / 168<br>96 / 124<br>84 / 104<br>124 / 144<br>119 / 150 |
-| `yunet-s` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 5.55<br>2.67<br>2.00<br>1.65<br>0.680 (network only) | 118 / 148<br>96 / 124<br>84 / 104<br>124 / 144<br>114 / 146 |
+| `yunet-n` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 6.04<br>2.90<br>1.54<br>1.79<br>0.794 (network only) | 134 / 168<br>96 / 114<br>80 / 86<br>124 / 144<br>119 / 150 |
+| `yunet-s` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 5.55<br>2.63<br>1.36<br>1.65<br>0.680 (network only) | 118 / 148<br>96 / 114<br>80 / 86<br>124 / 144<br>114 / 146 |
 
 <details><summary>Details</summary>
 

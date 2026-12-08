@@ -12,11 +12,11 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 
 | model | commercial | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
 |---|---|---|---|
-| [`nnfoundation-cnn`](#nnfoundation) | yes | 232, 1.2x | 3330, 0.72x |
-| [`nnfoundation-vit`](#nnfoundation) | yes | 1699, 1.1x (192x192) | 1564, 0.36x |
-| [`nninteractive`](#nninteractive) | no | 193, 2.4x | 2772, 0.6x |
-| [`totalsegmentator-total`](#totalsegmentator) | yes | 1437, 1.8x | 1606, 0.69x |
-| [`totalsegmentator-total-3mm`](#totalsegmentator) | yes | 39.6 | 1376 |
+| [`nnfoundation-cnn`](#nnfoundation) | yes | 168, 1.6x | 2796, 0.6x |
+| [`nnfoundation-vit`](#nnfoundation) | yes | 942, 2.0x (192x192) | 1902, 0.44x |
+| [`nninteractive`](#nninteractive) | no | 116, 4.0x | 2414, 0.52x |
+| [`totalsegmentator-total`](#totalsegmentator) | yes | 981, 2.7x | 1606, 0.69x |
+| [`totalsegmentator-total-3mm`](#totalsegmentator) | yes | 27.7, 5.4x | 1376, 1.0x |
 | [`totalsegmentator-total-6mm`](#totalsegmentator) | yes | 11.4 | 286 |
 | [`totalsegmentator-v3-total`](#totalsegmentator) | yes | 1434, 1.9x | 1606, 0.69x |
 | [`totalsegmentator-v3-total-3mm`](#totalsegmentator) | yes | 40.1 | 1376 |
@@ -35,8 +35,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `nnfoundation-cnn` | synthetic (200x200) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 501<br>274<br>248<br>232<br>170<br>255 (encoder on a normalized, padded volume only; memory estimated) | 7247 / 8734<br>3818 / 4628<br>2368 / 3330<br>2325 / 3330<br>5067 / 5110<br>3374 / 3398 |
-| `nnfoundation-vit` | synthetic (192x192) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | OOM<br>1930<br>1816<br>1699<br>1440<br>7024 (standalone encoder, fixed 192³, TF32 disabled) | –<br>3930 / 4298<br>1510 / 1564<br>1510 / 1564<br>1406 / 1484<br>8452 / 8452 |
+| `nnfoundation-cnn` | synthetic (200x200) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 501<br>274<br>220<br>168<br>170<br>255 (encoder on a normalized, padded volume only; memory estimated) | 7247 / 8734<br>3818 / 4628<br>2099 / 2796<br>2099 / 2796<br>5067 / 5110<br>3374 / 3398 |
+| `nnfoundation-vit` | synthetic (192x192) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | OOM<br>1930<br>1725<br>942<br>1440<br>7024 (standalone encoder, fixed 192³, TF32 disabled) | –<br>3930 / 4298<br>1496 / 1888<br>1448 / 1902<br>1406 / 1484<br>8452 / 8452 |
 
 <details><summary>Details</summary>
 
@@ -55,9 +55,7 @@ Commercial use: yes.
 - `nnfoundation-cnn` 200x200, first call: portable + torch.compile 20 s (cold Inductor cache), TensorRT fp16 49 s (ONNX + engine).
 - `nnfoundation-vit` 192x192, first call: portable + torch.compile 69 s (cold Inductor cache), TensorRT fp32 127 s (ONNX + engine).
 - `nnfoundation-cnn` original (fp32) 200x200, original 200x200: nnssl network (dna 0.4.4) encoder; nnU-Net ZScoreNormalization on the CPU + pad + forward
-- `nnfoundation-cnn` portable 200x200, kernels 200x200: Crop the feature maps before converting their returned values to FP32, and reuse the convolution output during portable normalization. All six feature levels matched bitwise on the synthetic 200³ volume and three CT crops.
 - `nnfoundation-vit` original 192x192: nnssl network (dna 0.4.4) encoder; nnU-Net ZScoreNormalization on the CPU + pad + forward
-- `nnfoundation-vit` portable 192x192, kernels 192x192: CUDA FP16 inference bounds ViT normalization and rotary workspaces. Both modes match all previous encoder feature maps on a synthetic volume and three labeled CT crops.
 - `nnfoundation-cnn` load / first call: original 1.18 s / 0.69 s, portable 0.56 s / 0.269 s, kernels 0.39 s / 0.291 s
 - `nnfoundation-vit` load / first call: original 9.54 s / 2.37 s (192x192), portable 1.24 s / 1.867 s (192x192), kernels 1.27 s / 1.756 s (192x192)
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
@@ -101,7 +99,7 @@ Commercial use: **no** (weights: CC-BY-NC-SA-4.0).
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `nninteractive` | synthetic (200x200) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 705<br>460<br>209<br>193<br>162<br>fails: unsupported: the TensorRT export accepts only prepared 192x1 | 7156 / 8408<br>4076 / 4636<br>2423 / 2772<br>2423 / 2772<br>3643 / 3832<br>– |
+| `nninteractive` | synthetic (200x200) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 705<br>460<br>196<br>116<br>162<br>fails: unsupported: the TensorRT export accepts only prepared 192x1 | 7156 / 8408<br>4076 / 4636<br>2025 / 2442<br>1997 / 2414<br>3643 / 3832<br>– |
 | `nninteractive` | synthetic (192x192) | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>204<br>–<br>262 (U-Net on one prepared 8-channel, 192³ patch only; memory estimated) | –<br>2145 / 2608<br>–<br>2738 / 2740 |
 
 <details><summary>Details</summary>
@@ -118,7 +116,6 @@ Commercial use: **no** (weights: CC-BY-NC-SA-4.0).
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `nninteractive` 512x512x512 voxels (5.7 GiB peak allocated, 6.1 reserved)
 - `nninteractive` 200x200, first call: portable + torch.compile 18 s (cold Inductor cache).
 - `nninteractive` 192x192, first call: TensorRT fp16 58 s (ONNX + engine).
-- `nninteractive` portable 200x200, kernels 200x200: Prepares each 3D patch directly in the CUDA network layout. Identical prompt-session masks on synthetic and three labeled CT cases in both CUDA modes.
 - `nninteractive` portable 192x192: Portable timing measured separately at the TensorRT comparison's input shape, precision and prepared 8-channel 192×192×192 network patch scope.
 - `nninteractive` load / first call: original 3.23 s / 1.038 s, portable 1.09 s / 0.482 s, kernels 0.65 s / 0.403 s
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
@@ -157,8 +154,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `totalsegmentator-total` | synthetic (200x200) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 4888<br>2614<br>2050<br>1437<br>1504 (compiled patch network inside the full sliding-window call)<br>1582 (five nnU-Net patch networks with eager volume processing) | 2873 / 3624<br>1902 / 2312<br>1851 / 2650<br>1194 / 1606<br>1712 / 2004<br>6646 / 7136 |
-| `totalsegmentator-total-3mm` | synthetic (200x200) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 192<br>149<br>87.4<br>39.6<br>52.7 (compiled patch network inside the full sliding-window call)<br>74.4 (patch network, standalone build) | 1743 / 2332<br>1000 / 1332<br>904 / 1404<br>900 / 1376<br>901 / 1030<br>2909 / 2970 |
+| `totalsegmentator-total` | synthetic (200x200) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 4888<br>2614<br>1972<br>981<br>1504 (compiled patch network inside the full sliding-window call)<br>1582 (five nnU-Net patch networks with eager volume processing) | 2873 / 3624<br>1902 / 2312<br>1851 / 2650<br>1194 / 1606<br>1712 / 2004<br>6646 / 7136 |
+| `totalsegmentator-total-3mm` | synthetic (200x200) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 192<br>149<br>80.3<br>27.7<br>52.7 (compiled patch network inside the full sliding-window call)<br>74.4 (patch network, standalone build) | 1743 / 2332<br>1000 / 1332<br>904 / 1404<br>900 / 1376<br>901 / 1030<br>2909 / 2970 |
 | `totalsegmentator-total-6mm` | synthetic (200x200) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | 108<br>102<br>16.0<br>11.4<br>8.00 (compiled patch network inside the full sliding-window call)<br>26.3 (one fixed FP32 patch engine, eager volume processing) | 398 / 528<br>276 / 352<br>201 / 286<br>200 / 286<br>220 / 252<br>810.0 process |
 | `totalsegmentator-v3-total` | synthetic (200x200) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 5104<br>2673<br>2054<br>1434<br>1500 (compiled patch network inside the full sliding-window call)<br>2326 (five fixed nnU-Net patch engines with eager full-volume processing) | 2873 / 3624<br>1902 / 2312<br>1851 / 2650<br>1194 / 1606<br>1712 / 2004<br>3032.0 process |
 | `totalsegmentator-v3-total-3mm` | synthetic (200x200) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | 192<br>150<br>87.2<br>40.1<br>52.3 (compiled patch network inside the full sliding-window call)<br>205 (one fixed nnU-Net patch engine with eager full-volume preprocessing and labels) | 1743 / 2332<br>1000 / 1332<br>904 / 1404<br>900 / 1376<br>901 / 1030<br>3122.0 process |
@@ -206,10 +203,8 @@ Warm inference time and peak reserved GPU memory for the same input with both se
 - `totalsegmentator-v3-total-single` 200x200, first call: portable + torch.compile 31 s (cold Inductor cache).
 - `totalsegmentator-total` original (fp32) 200x200: Persistent upstream predictor on a synthetic 200 × 200 × 200 CT at 1.5 mm. CPU NIfTI input and labels out. FP32 network with the original accumulator.
 - `totalsegmentator-total` original 200x200: Persistent upstream predictor on a synthetic 200 × 200 × 200 CT at 1.5 mm. CPU NIfTI input and labels out. Native CUDA autocast.
-- `totalsegmentator-total` portable 200x200, kernels 200x200: Full volume API with CPU input and CPU labels on the same synthetic 200³ CT at 1.5 mm as the persistent original.
 - `totalsegmentator-total-3mm` original (fp32) 200x200: Persistent upstream predictor on a synthetic 200 × 200 × 200 CT at 1.5 mm. CPU NIfTI input and labels out. FP32 network with the original accumulator.
 - `totalsegmentator-total-3mm` original 200x200: Persistent upstream predictor on a synthetic 200 × 200 × 200 CT at 1.5 mm. CPU NIfTI input and labels out. Native CUDA autocast.
-- `totalsegmentator-total-3mm` portable 200x200, kernels 200x200: Full volume API with CPU input and CPU labels on the same synthetic 200³ CT at 1.5 mm as the persistent original.
 - `totalsegmentator-total-6mm` original (fp32) 200x200: Persistent upstream predictor on a synthetic 200 × 200 × 200 CT at 1.5 mm. CPU NIfTI input and labels out. FP32 network with the original accumulator.
 - `totalsegmentator-total-6mm` original 200x200: Persistent upstream predictor on a synthetic 200 × 200 × 200 CT at 1.5 mm. CPU NIfTI input and labels out. Native CUDA autocast.
 - `totalsegmentator-total-6mm` portable 200x200, kernels 200x200: Full volume API with CPU input and CPU labels on the same synthetic 200³ CT at 1.5 mm as the persistent original.

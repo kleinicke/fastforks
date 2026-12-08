@@ -12,53 +12,53 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 
 | model | commercial | NYUv2 AbsRel (scale+shift aligned) ↓ | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
 |---|---|---|---|---|
-| [`any2full-b`](#any2full) | no | – | 17.2, 6.3x | 536, 0.46x |
-| [`any2full-l`](#any2full) | no | – | 42.3, 6.4x | 1210, 0.43x |
-| [`any2full-s`](#any2full) | yes | – | 9.47, 5.0x | 252, 0.38x |
-| [`da3-giant-1.1`](#depth_anything_3) | no | 0.0397 | 45.2 | 2590 |
-| [`da3-large-1.1`](#depth_anything_3) | no | 0.0468 | 17.3 | 950 |
-| [`da3metric-large`](#depth_anything_3) | yes | 0.0398 | 15.0 | 848 |
-| [`da3mono-large`](#depth_anything_3) | yes | 0.0402 | 14.9 | 868 |
-| [`da3nested-giant-large-1.1`](#depth_anything_3) | no | 0.0387 | 59.5 | 3198 |
-| [`depth-anything-v2-b`](#depth_anything_v2) | no | 0.0462 | 10.5, 6.0x | 436, 0.46x |
-| [`depth-anything-v2-l`](#depth_anything_v2) | no | 0.0439 | 31.1, 4.5x | 1034, 0.44x |
-| [`depth-anything-v2-metric-hypersim-b`](#depth_anything_v2) | no | 0.0549 | 10.8 | 396 |
-| [`depth-anything-v2-metric-hypersim-l`](#depth_anything_v2) | no | 0.0491 | 31.7 | 1034 |
-| [`depth-anything-v2-metric-hypersim-s`](#depth_anything_v2) | yes | 0.0643 | 4.67 | 208 |
-| [`depth-anything-v2-metric-vkitti-b`](#depth_anything_v2) | no | 0.1089 | 10.8 | 396 |
-| [`depth-anything-v2-metric-vkitti-l`](#depth_anything_v2) | no | 0.0968 | 31.9 | 1034 |
-| [`depth-anything-v2-metric-vkitti-s`](#depth_anything_v2) | yes | 0.1225 | 4.67 | 208 |
-| [`depth-anything-v2-s`](#depth_anything_v2) | yes | 0.0509 | 4.51, 9.1x | 248, 0.59x |
-| [`depth-pro`](#depth_pro) | no | 0.0425 | 277 | 3198 |
-| [`depthfm-v1`](#depthfm) | yes | – | 2178 | 4126 |
-| [`distill-any-depth-b`](#depth_anything_v2) | no | 0.0470 | 10.8 | 396 |
-| [`distill-any-depth-l`](#depth_anything_v2) | no | 0.0444 | 31.8 | 1034 |
-| [`distill-any-depth-s`](#depth_anything_v2) | yes | 0.0529 | 4.63 | 208 |
-| [`lingbot-depth`](#lingbot_depth) | yes | – | 161, 1.8x | 1590, 0.68x |
-| [`lingbot-depth-dc`](#lingbot_depth) | yes | – | 161, 1.8x | 1590, 0.68x |
-| [`lotus-normal-d-v1-1`](#lotus) | yes | – | 115, 3.0x | 2546, 0.65x |
-| [`lotus-normal-g-v1-1`](#lotus) | yes | – | 115, 3.0x | 2548, 0.65x |
-| [`marigold-depth-v1-1`](#marigold) | yes | 0.0561 | 188 | 2566 |
-| [`marigold-normals-lcm-v0-1`](#marigold_normals) | yes | – | 119, 2.4x | 2446, 0.67x |
+| [`any2full-b`](#any2full) | no | – | 17.2, 6.3x | 550, 0.47x |
+| [`any2full-l`](#any2full) | no | – | 42.3, 6.4x | 1254, 0.45x |
+| [`any2full-s`](#any2full) | yes | – | 8.10, 5.9x | 290, 0.43x |
+| [`da3-giant-1.1`](#depth_anything_3) | no | 0.0397 | 45.1 | 2702 |
+| [`da3-large-1.1`](#depth_anything_3) | no | 0.0468 | 17.0 | 924 |
+| [`da3metric-large`](#depth_anything_3) | yes | 0.0398 | 14.4 | 868 |
+| [`da3mono-large`](#depth_anything_3) | yes | 0.0402 | 14.4 | 868 |
+| [`da3nested-giant-large-1.1`](#depth_anything_3) | no | 0.0387 | 59.3 | 3346 |
+| [`depth-anything-v2-b`](#depth_anything_v2) | no | 0.0462 | 10.6, 6.0x | 450, 0.48x |
+| [`depth-anything-v2-l`](#depth_anything_v2) | no | 0.0439 | 31.7, 4.4x | 1034, 0.44x |
+| [`depth-anything-v2-metric-hypersim-b`](#depth_anything_v2) | no | 0.0549 | 10.7 | 444 |
+| [`depth-anything-v2-metric-hypersim-l`](#depth_anything_v2) | no | 0.0491 | 31.5 | 1034 |
+| [`depth-anything-v2-metric-hypersim-s`](#depth_anything_v2) | yes | 0.0643 | 4.82 | 192 |
+| [`depth-anything-v2-metric-vkitti-b`](#depth_anything_v2) | no | 0.1089 | 10.7 | 444 |
+| [`depth-anything-v2-metric-vkitti-l`](#depth_anything_v2) | no | 0.0968 | 31.5 | 1034 |
+| [`depth-anything-v2-metric-vkitti-s`](#depth_anything_v2) | yes | 0.1225 | 4.75 | 192 |
+| [`depth-anything-v2-s`](#depth_anything_v2) | yes | 0.0509 | 4.64, 8.8x | 194, 0.46x |
+| [`depth-pro`](#depth_pro) | no | 0.0425 | 274 | 2504 |
+| [`depthfm-v1`](#depthfm) | yes | – | 2167 | 4224 |
+| [`distill-any-depth-b`](#depth_anything_v2) | no | 0.0470 | 10.7 | 444 |
+| [`distill-any-depth-l`](#depth_anything_v2) | no | 0.0444 | 31.4 | 1034 |
+| [`distill-any-depth-s`](#depth_anything_v2) | yes | 0.0529 | 4.73 | 192 |
+| [`lingbot-depth`](#lingbot_depth) | yes | – | 160, 1.9x | 1360, 0.58x |
+| [`lingbot-depth-dc`](#lingbot_depth) | yes | – | 160, 1.9x | 1360, 0.58x |
+| [`lotus-normal-d-v1-1`](#lotus) | yes | – | 114, 3.0x | 2712, 0.7x |
+| [`lotus-normal-g-v1-1`](#lotus) | yes | – | 115, 3.0x | 2710, 0.7x |
+| [`marigold-depth-v1-1`](#marigold) | yes | 0.0561 | 188 | 2708 |
+| [`marigold-normals-lcm-v0-1`](#marigold_normals) | yes | – | 118, 2.4x | 2472, 0.68x |
 | [`marigold-v2-depth`](#marigold_v2) | yes | 0.0386 | 3805 | 1838 |
 | [`metric3d-vit-large`](#metric3d) | no | 0.0546 | 90.8 | 1406 |
 | [`midas-dpt-beit-large-512`](#midas) | yes | 0.0487 | 50.2, 6.6x | 1100, 0.38x |
-| [`moge-2-vitb-normal`](#moge) | yes | 0.0404 | 37.3 | 988 |
-| [`moge-2-vitl-normal`](#moge) | yes | 0.0357 | 72.4, 2.4x | 1452, 0.6x |
-| [`moge-2-vits-normal`](#moge) | yes | 0.0484 | 28.5 | 856 |
-| [`moge-3-vitl`](#moge) | yes | 0.0356 | 141 | 1542 |
-| [`omni-dc`](#omni_dc) | no | – | 512, 1.7x | 4566, 0.68x |
-| [`pointdit-b-512`](#pointdit) | yes | 0.0453 | 20.5 | 630 |
-| [`pointdit-l-512`](#pointdit) | yes | 0.0410 | 56.4 | 1608 |
-| [`prompt-depth-anything-l`](#prompt_depth_anything) | no | – | 63.4, 6.0x | 1298, 0.4x |
-| [`prompt-depth-anything-s`](#prompt_depth_anything) | yes | – | 12.0, 6.2x | 368, 0.42x |
+| [`moge-2-vitb-normal`](#moge) | yes | 0.0404 | 35.8 | 992 |
+| [`moge-2-vitl-normal`](#moge) | yes | 0.0357 | 70.8, 2.4x | 1456, 0.6x |
+| [`moge-2-vits-normal`](#moge) | yes | 0.0484 | 26.9 | 860 |
+| [`moge-3-vitl`](#moge) | yes | 0.0356 | 139 | 1548 |
+| [`omni-dc`](#omni_dc) | no | – | 320, 2.7x | 4138, 0.61x |
+| [`pointdit-b-512`](#pointdit) | yes | 0.0453 | 18.4 | 520 |
+| [`pointdit-l-512`](#pointdit) | yes | 0.0410 | 56.3 | 1608 |
+| [`prompt-depth-anything-l`](#prompt_depth_anything) | no | – | 61.6 | 1336 |
+| [`prompt-depth-anything-s`](#prompt_depth_anything) | yes | – | 10.7 | 418 |
 | [`sapiens2-normal-0.4b`](#sapiens2_normal) | unclear | – | 81.3 (2048x1536) | 1518 |
 | [`sapiens2-normal-1b`](#sapiens2_normal) | unclear | – | 192 (2048x1536) | 3546 |
-| [`stablenormal-turbo`](#stablenormal) | yes | – | 128, 2.3x | 3134, 0.72x |
-| [`unidepth-v2-vitl14`](#unidepth_v2) | no | 0.0355 | 63.0 | 1252 |
-| [`unik3d-vitl`](#unik3d) | no | 0.0346 | 62.8, 2.1x | 1066, 0.3x |
-| [`video-depth-anything-metric-s`](#video_depth_anything) | yes | – | 61.8, 23.3x | 1146, 0.14x |
-| [`video-depth-anything-s`](#video_depth_anything) | yes | – | 62.2, 23.2x | 1146, 0.14x |
+| [`stablenormal-turbo`](#stablenormal) | yes | – | 128, 2.3x | 3192, 0.73x |
+| [`unidepth-v2-vitl14`](#unidepth_v2) | no | 0.0355 | 62.2 | 1292 |
+| [`unik3d-vitl`](#unik3d) | no | 0.0346 | 63.0, 2.1x | 1282, 0.36x |
+| [`video-depth-anything-metric-s`](#video_depth_anything) | yes | – | 48.3 | 1086 |
+| [`video-depth-anything-s`](#video_depth_anything) | yes | – | 48.3 | 1086 |
 | [`zipdepth-base`](#zipdepth) | yes | 0.0765 | 2.33 | 112 |
 | [`zipdepth-base-npu`](#zipdepth) | yes | 0.0761 | 2.35 | 92 |
 | [`zoedepth-nk`](#zoedepth) | yes | 0.0532 | 69.5, 3.9x | 2160, 1.0x |
@@ -73,9 +73,9 @@ Commercial use: `any2full-s`: yes; `any2full-b`, `any2full-l`: **no** (weights: 
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `any2full-s` | synthetic (994x1482) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 47.5<br>12.4<br>9.47<br>9.88<br>6.72 | 646 / 670<br>274 / 312<br>218 / 252<br>223 / 294<br>366 / 398 |
-| `any2full-b` | synthetic (994x1482) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 108<br>26.8<br>17.2<br>24.2<br>15.8 | 1109 / 1160<br>538 / 596<br>481 / 536<br>442 / 496<br>731 / 794 |
-| `any2full-l` | synthetic (994x1482) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 269<br>67.7<br>42.3<br>63.8<br>40.2 | 2436 / 2788<br>1178 / 1250<br>1115 / 1210<br>987 / 1092<br>1860 / 1928 |
+| `any2full-s` | synthetic (994x1482) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 47.5<br>12.4<br>8.10<br>9.88<br>6.72 | 646 / 670<br>274 / 312<br>192 / 290<br>223 / 294<br>366 / 398 |
+| `any2full-b` | synthetic (994x1482) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 108<br>26.8<br>17.2<br>24.2<br>15.8 | 1109 / 1160<br>538 / 596<br>442 / 550<br>442 / 496<br>731 / 794 |
+| `any2full-l` | synthetic (994x1482) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 269<br>67.7<br>42.3<br>63.8<br>40.2 | 2436 / 2788<br>1178 / 1250<br>1042 / 1254<br>987 / 1092<br>1860 / 1928 |
 
 <details><summary>Details</summary>
 
@@ -147,11 +147,11 @@ Commercial use: `da3mono-large`, `da3metric-large`: yes; `da3-large-1.1`, `da3-g
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `da3mono-large` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 127<br>85.2<br>24.1<br>14.9<br>21.2<br>14.4 | 2419 / 2450<br>2997 / 3052<br>814 / 868<br>805 / 868<br>792 / 828<br>1463 / 1520 |
-| `da3metric-large` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 128<br>85.1<br>24.3<br>15.0<br>21.2<br>14.4 | 2418 / 2450<br>2996 / 3050<br>811 / 868<br>802 / 848<br>792 / 828<br>1465 / 1502 |
-| `da3-large-1.1` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 208<br>166<br>30.0<br>17.3<br>26.5<br>13.8 | 2797 / 2872<br>3374 / 3472<br>988 / 1088<br>891 / 950<br>841 / 868<br>1562 / 1622 |
-| `da3-giant-1.1` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 410<br>227<br>71.5<br>45.2<br>64.3<br>37.2 | 6428 / 6496<br>8590 / 8718<br>2634 / 2728<br>2535 / 2590<br>2487 / 2528<br>4795 / 4842 |
-| `da3nested-giant-large-1.1` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 533<br>308<br>92.5<br>59.5<br>85.4<br>51.9 | 7702 / 7760<br>10332 / 10402<br>3118 / 3194<br>3120 / 3198<br>3124 / 3194<br>6152 / 6226 |
+| `da3mono-large` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 127<br>85.2<br>24.1<br>14.4<br>21.2<br>14.4 | 2419 / 2450<br>2997 / 3052<br>814 / 868<br>782 / 868<br>792 / 828<br>1463 / 1520 |
+| `da3metric-large` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 128<br>85.1<br>24.3<br>14.4<br>21.2<br>14.4 | 2418 / 2450<br>2996 / 3050<br>811 / 868<br>779 / 868<br>792 / 828<br>1465 / 1502 |
+| `da3-large-1.1` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 208<br>166<br>30.0<br>17.0<br>26.5<br>13.8 | 2797 / 2872<br>3374 / 3472<br>988 / 1088<br>829 / 924<br>841 / 868<br>1562 / 1622 |
+| `da3-giant-1.1` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 410<br>227<br>71.5<br>45.1<br>64.3<br>37.2 | 6428 / 6496<br>8590 / 8718<br>2634 / 2728<br>2491 / 2702<br>2487 / 2528<br>4795 / 4842 |
+| `da3nested-giant-large-1.1` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 533<br>308<br>92.5<br>59.3<br>85.4<br>51.9 | 7702 / 7760<br>10332 / 10402<br>3118 / 3194<br>3138 / 3346<br>3124 / 3194<br>6152 / 6226 |
 
 <details><summary>Details</summary>
 
@@ -181,7 +181,7 @@ Commercial use: `da3mono-large`, `da3metric-large`: yes; `da3-large-1.1`, `da3-g
 - `da3metric-large` original 994x1482: original default (api.py): torch.autocast(bfloat16)
 - `da3-large-1.1` original (fp32) 994x1482: float32 (the authors' autocast off)
 - `da3-large-1.1` original 994x1482: original default (api.py): torch.autocast(bfloat16)
-- `da3nested-giant-large-1.1` portable 994x1482, kernels 994x1482: FP16 native profile with shorter DPT workspace lifetimes. Synthetic, three iBims scenes, four changing shapes and an odd two-image batch match the previous outputs bitwise.
+- `da3nested-giant-large-1.1` portable 994x1482: FP16 native profile with shorter DPT workspace lifetimes. Synthetic, three iBims scenes, four changing shapes and an odd two-image batch match the previous outputs bitwise.
 - `da3mono-large` load / first call: original 2.96 s / 0.282 s, portable 2.4 s / 0.209 s (504x504), kernels 2.23 s / 0.17 s (504x504)
 - `da3metric-large` load / first call: original 2.7 s / 0.283 s, portable 4.84 s / 0.243 s (518x770), kernels 2.34 s / 0.215 s (518x770)
 - `da3-large-1.1` load / first call: original 3.46 s / 0.45 s, portable 1.59 s / 0.408 s (518x770), kernels 2.16 s / 0.26 s (518x770)
@@ -246,18 +246,18 @@ Commercial use: `depth-anything-v2-s`, `depth-anything-v2-metric-hypersim-s`, `d
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `depth-anything-v2-s` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 53.6<br>41.0<br>7.82<br>4.51<br>6.65<br>4.46 | 407 / 478<br>373 / 418<br>249 / 326<br>190 / 248<br>201 / 224<br>273 / 308 |
-| `depth-anything-v2-b` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 93.6<br>63.2<br>18.8<br>10.5<br>17.0<br>10.9 | 858 / 940<br>928 / 1026<br>450 / 516<br>387 / 436<br>340 / 394<br>539 / 596 |
-| `depth-anything-v2-l` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 245<br>140<br>55.1<br>31.1<br>51.7<br>32.4 | 2109 / 2326<br>2560 / 2654<br>1026 / 1352<br>921 / 1034<br>850 / 952<br>1579 / 1634 |
-| `depth-anything-v2-metric-hypersim-s` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 53.0<br>43.6<br>7.66<br>4.67<br>6.67<br>4.47 | 407 / 478<br>373 / 418<br>244 / 288<br>152 / 208<br>201 / 224<br>305 / 348 |
-| `depth-anything-v2-metric-hypersim-b` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 91.4<br>60.7<br>18.6<br>10.8<br>17.0<br>10.8 | 858 / 960<br>928 / 1026<br>445 / 514<br>349 / 396<br>340 / 394<br>539 / 614 |
-| `depth-anything-v2-metric-hypersim-l` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 246<br>141<br>54.5<br>31.7<br>51.3<br>32.3 | 2109 / 2326<br>2560 / 2654<br>1022 / 1092<br>917 / 1034<br>850 / 910<br>1579 / 1634 |
-| `depth-anything-v2-metric-vkitti-s` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 46.1<br>36.0<br>7.66<br>4.67<br>6.68<br>4.47 | 407 / 498<br>373 / 418<br>244 / 288<br>152 / 208<br>201 / 224<br>305 / 348 |
-| `depth-anything-v2-metric-vkitti-b` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 90.8<br>60.6<br>18.6<br>10.8<br>17.0<br>10.9 | 858 / 960<br>928 / 1026<br>445 / 514<br>349 / 396<br>340 / 394<br>539 / 614 |
-| `depth-anything-v2-metric-vkitti-l` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 245<br>141<br>54.5<br>31.9<br>51.3<br>32.4 | 2109 / 2326<br>2560 / 2654<br>1022 / 1092<br>917 / 1034<br>850 / 910<br>1579 / 1634 |
-| `distill-any-depth-s` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 45.3<br>35.2<br>7.65<br>4.63<br>6.67<br>4.46 | 407 / 498<br>373 / 418<br>244 / 288<br>152 / 208<br>201 / 224<br>305 / 348 |
-| `distill-any-depth-b` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 90.5<br>59.8<br>18.6<br>10.8<br>17.0<br>10.8 | 858 / 960<br>928 / 1026<br>445 / 514<br>349 / 396<br>340 / 394<br>539 / 614 |
-| `distill-any-depth-l` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 244<br>139<br>54.4<br>31.8<br>51.6<br>32.4 | 2109 / 2326<br>2560 / 2654<br>1022 / 1092<br>917 / 1034<br>850 / 910<br>1579 / 1634 |
+| `depth-anything-v2-s` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 53.6<br>41.0<br>7.65<br>4.64<br>6.65<br>4.46 | 407 / 478<br>373 / 418<br>248 / 294<br>141 / 194<br>201 / 224<br>273 / 308 |
+| `depth-anything-v2-b` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 93.6<br>63.2<br>18.7<br>10.6<br>17.0<br>10.9 | 858 / 940<br>928 / 1026<br>459 / 550<br>334 / 450<br>340 / 394<br>539 / 596 |
+| `depth-anything-v2-l` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 245<br>140<br>54.8<br>31.7<br>51.7<br>32.4 | 2109 / 2326<br>2560 / 2654<br>1030 / 1180<br>879 / 1034<br>850 / 952<br>1579 / 1634 |
+| `depth-anything-v2-metric-hypersim-s` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 53.0<br>43.6<br>7.72<br>4.82<br>6.67<br>4.47 | 407 / 478<br>373 / 418<br>244 / 294<br>138 / 192<br>201 / 224<br>305 / 348 |
+| `depth-anything-v2-metric-hypersim-b` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 91.4<br>60.7<br>18.9<br>10.7<br>17.0<br>10.8 | 858 / 960<br>928 / 1026<br>454 / 550<br>330 / 444<br>340 / 394<br>539 / 614 |
+| `depth-anything-v2-metric-hypersim-l` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 246<br>141<br>54.9<br>31.5<br>51.3<br>32.3 | 2109 / 2326<br>2560 / 2654<br>1026 / 1180<br>875 / 1034<br>850 / 910<br>1579 / 1634 |
+| `depth-anything-v2-metric-vkitti-s` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 46.1<br>36.0<br>7.72<br>4.75<br>6.68<br>4.47 | 407 / 498<br>373 / 418<br>244 / 294<br>138 / 192<br>201 / 224<br>305 / 348 |
+| `depth-anything-v2-metric-vkitti-b` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 90.8<br>60.6<br>18.9<br>10.7<br>17.0<br>10.9 | 858 / 960<br>928 / 1026<br>454 / 550<br>330 / 444<br>340 / 394<br>539 / 614 |
+| `depth-anything-v2-metric-vkitti-l` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 245<br>141<br>55.0<br>31.5<br>51.3<br>32.4 | 2109 / 2326<br>2560 / 2654<br>1026 / 1180<br>875 / 1034<br>850 / 910<br>1579 / 1634 |
+| `distill-any-depth-s` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 45.3<br>35.2<br>7.72<br>4.73<br>6.67<br>4.46 | 407 / 498<br>373 / 418<br>244 / 294<br>138 / 192<br>201 / 224<br>305 / 348 |
+| `distill-any-depth-b` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 90.5<br>59.8<br>18.7<br>10.7<br>17.0<br>10.8 | 858 / 960<br>928 / 1026<br>454 / 550<br>330 / 444<br>340 / 394<br>539 / 614 |
+| `distill-any-depth-l` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 244<br>139<br>55.0<br>31.4<br>51.6<br>32.4 | 2109 / 2326<br>2560 / 2654<br>1026 / 1180<br>875 / 1034<br>850 / 910<br>1579 / 1634 |
 
 <details><summary>Details</summary>
 
@@ -318,9 +318,9 @@ Commercial use: `depth-anything-v2-s`, `depth-anything-v2-metric-hypersim-s`, `d
 - `distill-any-depth-s` original 994x1482: torch.autocast(float16) around the call
 - `distill-any-depth-b` original 994x1482: torch.autocast(float16) around the call
 - `distill-any-depth-l` original 994x1482: torch.autocast(float16) around the call
-- `depth-anything-v2-s` load / first call: original 0.71 s / 0.38 s, portable 0.11 s / 0.027 s, kernels 0.08† s / 0.009 s
-- `depth-anything-v2-b` load / first call: original 3.94 s / 0.08 s, portable 0.85 s / 0.019 s, kernels 0.2† s / 0.012 s
-- `depth-anything-v2-l` load / first call: original 5.66 s / 0.149 s, portable 2.39 s / 0.081 s, kernels 0.91† s / 0.055 s
+- `depth-anything-v2-s` load / first call: original 0.71 s / 0.38 s, portable 0.58 s / 0.076 s (518x770), kernels 0.61 s / 0.051 s (518x770)
+- `depth-anything-v2-b` load / first call: original 3.94 s / 0.08 s, portable 1.11 s / 0.163 s (518x770), kernels 1.2 s / 0.057 s (518x770)
+- `depth-anything-v2-l` load / first call: original 5.66 s / 0.149 s, portable 3.46 s / 0.133 s (518x770), kernels 3.76 s / 0.076 s (518x770)
 - `depth-anything-v2-metric-hypersim-s` load / first call: original 1.54 s / 0.166 s, portable 0.19 s / 0.227 s (518x770), kernels 0.95 s / 0.055 s (518x770)
 - `depth-anything-v2-metric-hypersim-b` load / first call: original 2.13 s / 0.074 s, portable 0.33 s / 0.272 s (518x770), kernels 1.13 s / 0.052 s (518x770)
 - `depth-anything-v2-metric-hypersim-l` load / first call: original 4.87 s / 0.148 s, portable 0.84 s / 0.151 s (518x770), kernels 1.73 s / 0.068 s (518x770)
@@ -330,7 +330,6 @@ Commercial use: `depth-anything-v2-s`, `depth-anything-v2-metric-hypersim-s`, `d
 - `distill-any-depth-s` load / first call: original 0.25 s / 0.036 s, portable 0.13 s / 0.159 s (518x770), kernels 0.96 s / 0.039 s (518x770)
 - `distill-any-depth-b` load / first call: original 0.84 s / 0.06 s, portable 0.29 s / 0.267 s (518x770), kernels 1.13 s / 0.039 s (518x770)
 - `distill-any-depth-l` load / first call: original 3.03 s / 0.14 s, portable 0.82 s / 0.142 s (518x770), kernels 1.68 s / 0.059 s (518x770)
-- † measured after the portable load or an earlier input in the same process.
 - Protocol, `depth-anything-v2-s`, `depth-anything-v2-b`, `depth-anything-v2-l`: median of 5 after 3 warm-up, uint8 CUDA input (synthetic for bench_inputs sizes), card defaults; gc before each load; peak = max over the first call and the timed calls
 - Protocol, `depth-anything-v2-metric-hypersim-s`, `depth-anything-v2-metric-hypersim-b`, `depth-anything-v2-metric-hypersim-l`, `depth-anything-v2-metric-vkitti-s`, `depth-anything-v2-metric-vkitti-b`, `depth-anything-v2-metric-vkitti-l`, `distill-any-depth-s`, `distill-any-depth-b`, `distill-any-depth-l`: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
 
@@ -427,7 +426,7 @@ Commercial use: **no** (weights: LicenseRef-research-only).
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `depth-pro` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1776<br>569<br>521<br>277<br>488<br>299 | 8170 / 9020<br>3828 / 4294<br>3036 / 3298<br>3050 / 3198<br>3053 / 3198<br>4816 / 4882 |
+| `depth-pro` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1776<br>569<br>521<br>274<br>488<br>299 | 8170 / 9020<br>3828 / 4294<br>3036 / 3298<br>2221 / 2504<br>3053 / 3198<br>4816 / 4882 |
 
 <details><summary>Details</summary>
 
@@ -481,7 +480,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `depthfm-v1` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | OOM<br>OOM<br>4854<br>2178<br>3947<br>2235 | –<br>–<br>5422 / 7404<br>3699 / 4126<br>9240 / 10292<br>12696 / 12746 |
+| `depthfm-v1` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | OOM<br>OOM<br>4895<br>2167<br>3947<br>2235 | –<br>–<br>4863 / 6420<br>3724 / 4224<br>9240 / 10292<br>12696 / 12746 |
 | `depthfm-v1` | synthetic (480x640) | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>907<br>–<br>353 (fixed-shape exported depth network) | –<br>4430 / 7296<br>–<br>3479 / 3494 |
 
 <details><summary>Details</summary>
@@ -499,7 +498,6 @@ Commercial use: yes.
 - Input size: any H x W >= 1, resized or padded inside the model
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `depthfm-v1` 1024x1024 (9.8 GiB peak allocated, 15.0 reserved)
 - `depthfm-v1` 994x1482, first call: portable + torch.compile 102 s (cold Inductor cache), TensorRT fp16 608 s (ONNX + engine).
-- `depthfm-v1` portable 994x1482: Default four-member ensemble with bounded VAE decoding. Prior portable was 5814.353 ms and 13671 MiB peak allocated. Relative AbsRel changes were below 0.000002 on three matched Middlebury inputs.
 - `depthfm-v1` portable 480x640: Portable timing measured separately at the TensorRT comparison's input shape, precision and fixed-shape exported depth network scope.
 - `depthfm-v1` load / first call: portable 3.58 s / 6.004 s, kernels 4.59 s / 3.734 s
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
@@ -541,8 +539,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `lingbot-depth` | synthetic (994x1482) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 297<br>280<br>161<br>251<br>188 | 2267 / 2338<br>1559 / 1872<br>1453 / 1590<br>1381 / 1572<br>1821 / 1876 |
-| `lingbot-depth-dc` | synthetic (994x1482) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 297<br>281<br>161<br>252<br>188 | 2267 / 2338<br>1559 / 1872<br>1453 / 1590<br>1381 / 1572<br>1821 / 1876 |
+| `lingbot-depth` | synthetic (994x1482) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 297<br>280<br>160<br>251<br>188 | 2267 / 2338<br>1559 / 1872<br>1243 / 1360<br>1381 / 1572<br>1821 / 1876 |
+| `lingbot-depth-dc` | synthetic (994x1482) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 297<br>281<br>160<br>252<br>188 | 2267 / 2338<br>1559 / 1872<br>1243 / 1360<br>1381 / 1572<br>1821 / 1876 |
 
 <details><summary>Details</summary>
 
@@ -602,8 +600,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `lotus-normal-g-v1-1` | synthetic (994x1482) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 344<br>267<br>115<br>222<br>107 | 3836 / 3898<br>2777 / 2940<br>2427 / 2548<br>2344 / 2416<br>4213 / 4240 |
-| `lotus-normal-d-v1-1` | synthetic (994x1482) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 344<br>268<br>115<br>222<br>107 | 3835 / 3898<br>2777 / 2940<br>2427 / 2546<br>2344 / 2416<br>4215 / 4242 |
+| `lotus-normal-g-v1-1` | synthetic (994x1482) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 344<br>269<br>115<br>222<br>107 | 3836 / 3898<br>2650 / 3130<br>2446 / 2710<br>2344 / 2416<br>4213 / 4240 |
+| `lotus-normal-d-v1-1` | synthetic (994x1482) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 344<br>269<br>114<br>222<br>107 | 3835 / 3898<br>2650 / 3130<br>2446 / 2712<br>2344 / 2416<br>4215 / 4242 |
 
 <details><summary>Details</summary>
 
@@ -665,7 +663,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `marigold-depth-v1-1` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 963<br>439<br>410<br>188<br>342<br>172 | 6406 / 6804<br>3414 / 3580<br>2776 / 2938<br>2426 / 2566<br>2341 / 2418<br>4263 / 4318 |
+| `marigold-depth-v1-1` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 963<br>439<br>410<br>188<br>342<br>172 | 6406 / 6804<br>3414 / 3580<br>2648 / 3168<br>2448 / 2708<br>2341 / 2418<br>4263 / 4318 |
 
 <details><summary>Details</summary>
 
@@ -725,7 +723,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `marigold-normals-lcm-v0-1` | synthetic (994x1482) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 280<br>272<br>119<br>223<br>109 | 3441 / 3640<br>2792 / 2960<br>2322 / 2446<br>2348 / 2436<br>4220 / 4250 |
+| `marigold-normals-lcm-v0-1` | synthetic (994x1482) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 280<br>273<br>118<br>223<br>109 | 3441 / 3640<br>2665 / 3134<br>2345 / 2472<br>2348 / 2436<br>4220 / 4250 |
 
 <details><summary>Details</summary>
 
@@ -864,7 +862,7 @@ Commercial use: **no** (weights: LicenseRef-none).
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `metric3d-vit-large` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 629<br>438<br>181<br>90.8<br>149<br>91.4 | 3077 / 3122<br>3275 / 3350<br>1188 / 1256<br>1260 / 1406<br>1126 / 1148<br>1867 / 1952 |
+| `metric3d-vit-large` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 629<br>438<br>165<br>90.8<br>149<br>91.4 | 3077 / 3122<br>3275 / 3350<br>1143 / 1322<br>1260 / 1406<br>1126 / 1148<br>1867 / 1952 |
 
 <details><summary>Details</summary>
 
@@ -881,7 +879,6 @@ Commercial use: **no** (weights: LicenseRef-none).
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `metric3d-vit-large` 3000x4000 (2.3 GiB peak allocated, 2.9 reserved)
 - `metric3d-vit-large` 994x1482, first call: portable + torch.compile 55 s (cold Inductor cache), TensorRT fp16 97 s (ONNX + engine).
 - `metric3d-vit-large` original 994x1482: torch.autocast(fp16) around the forward
-- `metric3d-vit-large` portable 994x1482: The finest feature projection runs before nearest replication and final convex upsampling processes one output field at a time. Five checked depth, normals and confidence outputs match bitwise within each CUDA mode.
 - `metric3d-vit-large` load / first call: original 9.96 s / 0.876 s, portable 2.39 s / 0.423 s (518x770), kernels 0.71 s / 0.504 s (518x770)
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
 
@@ -977,10 +974,10 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `moge-2-vits-normal` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 162<br>82.6<br>58.1<br>28.5<br>43.9<br>24.5 | 1491 / 1628<br>1193 / 1268<br>530 / 612<br>710 / 856<br>836 / 992<br>768 / 852 |
-| `moge-2-vitb-normal` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 237<br>102<br>79.1<br>37.3<br>60.9<br>35.5 | 1773 / 1876<br>1469 / 1596<br>681 / 772<br>864 / 988<br>972 / 1172<br>1044 / 1092 |
-| `moge-2-vitl-normal` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 501<br>171<br>140<br>72.4<br>124<br>75.6 | 2646 / 2818<br>2339 / 2438<br>1130 / 1272<br>1308 / 1452<br>1411 / 1634<br>1882 / 1936 |
-| `moge-3-vitl` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 843<br>486<br>328<br>141<br>311<br>public API unavailable | 2812 / 2990<br>2505 / 2630<br>1493 / 1684<br>1425 / 1542<br>1500 / 1724<br>– |
+| `moge-2-vits-normal` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 162<br>82.6<br>56.3<br>26.9<br>43.9<br>24.5 | 1491 / 1628<br>1193 / 1268<br>536 / 814<br>713 / 860<br>836 / 992<br>768 / 852 |
+| `moge-2-vitb-normal` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 237<br>102<br>74.4<br>35.8<br>60.9<br>35.5 | 1773 / 1876<br>1469 / 1596<br>694 / 990<br>870 / 992<br>972 / 1172<br>1044 / 1092 |
+| `moge-2-vitl-normal` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 501<br>171<br>136<br>70.8<br>124<br>75.6 | 2646 / 2818<br>2339 / 2438<br>1138 / 1492<br>1316 / 1456<br>1411 / 1634<br>1882 / 1936 |
+| `moge-3-vitl` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 843<br>486<br>326<br>139<br>311<br>public API unavailable | 2812 / 2990<br>2505 / 2630<br>1364 / 1738<br>1425 / 1548<br>1500 / 1724<br>– |
 
 <details><summary>Details</summary>
 
@@ -1069,7 +1066,7 @@ Commercial use: **no** (weights: CC-BY-NC-4.0).
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `omni-dc` | synthetic (994x1482) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 875<br>558<br>512<br>411<br>public API unavailable | 5966 / 6732<br>3849 / 5044<br>3873 / 4566<br>4201 / 5932<br>– |
+| `omni-dc` | synthetic (994x1482) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 875<br>396<br>320<br>411<br>public API unavailable | 5966 / 6732<br>2680 / 4998<br>2650 / 4138<br>4201 / 5932<br>– |
 
 <details><summary>Details</summary>
 
@@ -1087,7 +1084,6 @@ Commercial use: **no** (weights: CC-BY-NC-4.0).
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `omni-dc` 1024x2048 (6.4 GiB peak allocated, 9.2 reserved)
 - `omni-dc` 994x1482, first call: portable + torch.compile 137 s (cold Inductor cache).
 - `omni-dc` original 994x1482: upstream OGNIDC.forward (demo.sh arguments), float32, 16-padded
-- `omni-dc` portable 994x1482, kernels 994x1482: Short decoder convolution bands preserve the full-image attention. Depth matched bitwise on the standard, odd-size and three iBims inputs.
 - `omni-dc` load / first call: original 9.52 s / 2.035 s, portable 2.47 s / 1.062 s, kernels 2.44 s / 0.936 s
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
 
@@ -1129,8 +1125,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `pointdit-b-512` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 105<br>48.7<br>31.1<br>20.5<br>23.7<br>15.5 | 977 / 1006<br>1214 / 1246<br>446 / 504<br>462 / 630<br>465 / 524<br>795 / 898 |
-| `pointdit-l-512` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 335<br>112<br>94.6<br>56.4<br>76.0<br>49.1 | 3092 / 3148<br>3953 / 4010<br>1297 / 1430<br>1318 / 1608<br>1316 / 1430<br>2474 / 2626 |
+| `pointdit-b-512` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 105<br>48.7<br>31.1<br>18.4<br>23.7<br>15.5 | 977 / 1006<br>1214 / 1246<br>446 / 504<br>446 / 520<br>465 / 524<br>795 / 898 |
+| `pointdit-l-512` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 335<br>112<br>94.6<br>56.3<br>76.0<br>49.1 | 3092 / 3148<br>3953 / 4010<br>1297 / 1430<br>1318 / 1608<br>1316 / 1430<br>2474 / 2626 |
 
 <details><summary>Details</summary>
 
@@ -1201,10 +1197,10 @@ Commercial use: `prompt-depth-anything-s`: yes; `prompt-depth-anything-l`: **no*
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `prompt-depth-anything-s` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 81.4<br>74.2<br>17.5<br>12.0<br>14.0 (single-image call, CUDA tensor input)<br>9.84 (single-image engine) | 738 / 1026<br>592 / 878<br>306 / 408<br>247 / 368<br>254 / 302<br>336 / 376 |
-| `prompt-depth-anything-s` | example image 1920x1440 area-resized + ARKit 192x256 prompt (756x1008) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 85.7<br>77.3<br>18.4<br>11.4<br>16.3<br>10.5 | 922 / 1284<br>781 / 1112<br>363 / 442<br>297 / 384<br>260 / 322<br>368 / 410 |
-| `prompt-depth-anything-l` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 572<br>381<br>112<br>63.4<br>104 (single-image call, CUDA tensor input)<br>67.9 (single-image engine) | 2929 / 4628<br>2544 / 3268<br>1091 / 1390<br>1075 / 1298<br>950 / 1108<br>1631 / 1714 |
-| `prompt-depth-anything-l` | example image 1920x1440 area-resized + ARKit 192x256 prompt (756x1008) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 592<br>438<br>125<br>69.3<br>117<br>75.3 | 3369 / 4280<br>3446 / 3810<br>1318 / 1488<br>1179 / 1348<br>968 / 1148<br>1649 / 1714 |
+| `prompt-depth-anything-s` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 81.4<br>74.2<br>17.5<br>10.7<br>14.0 (single-image call, CUDA tensor input)<br>9.84 (single-image engine) | 738 / 1026<br>592 / 878<br>306 / 408<br>248 / 418<br>254 / 302<br>336 / 376 |
+| `prompt-depth-anything-s` | example image 1920x1440 area-resized + ARKit 192x256 prompt (756x1008) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 85.7<br>77.3<br>18.4<br>11.3<br>16.3<br>10.5 | 922 / 1284<br>781 / 1112<br>363 / 442<br>248 / 386<br>260 / 322<br>368 / 410 |
+| `prompt-depth-anything-l` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 572<br>381<br>112<br>61.6<br>104 (single-image call, CUDA tensor input)<br>67.9 (single-image engine) | 2929 / 4628<br>2544 / 3268<br>1091 / 1390<br>1084 / 1336<br>950 / 1108<br>1631 / 1714 |
+| `prompt-depth-anything-l` | example image 1920x1440 area-resized + ARKit 192x256 prompt (756x1008) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 592<br>438<br>125<br>68.2<br>117<br>75.3 | 3369 / 4280<br>3446 / 3810<br>1318 / 1488<br>1099 / 1370<br>968 / 1148<br>1649 / 1714 |
 
 <details><summary>Details</summary>
 
@@ -1227,11 +1223,11 @@ Commercial use: `prompt-depth-anything-s`: yes; `prompt-depth-anything-l`: **no*
 - `prompt-depth-anything-l` 756x1008, first call: portable + torch.compile 21 s (cold Inductor cache), TensorRT fp16 52 s (ONNX + engine).
 - `prompt-depth-anything-s` original (fp32) 994x1482: One decoded RGB uint8 HWC frame in CPU memory to one float32 depth map in CPU memory. Author OpenCV INTER_AREA resize after decode, PromptDA.predict with the matched 124×185 metric prompt, bilinear output restored to external dimensions in FP32. The author code used its built-in attention fallback with xFormers unavailable.
 - `prompt-depth-anything-s` original 994x1482: One decoded RGB uint8 HWC frame in CPU memory to one float32 depth map in CPU memory. Author OpenCV INTER_AREA resize after decode, PromptDA.predict with the matched 124×185 metric prompt, bilinear output restored to external dimensions with CUDA FP16 autocast per the reference evaluator. The author code used its built-in attention fallback with xFormers unavailable.
-- `prompt-depth-anything-s` portable 994x1482, kernels 994x1482: One decoded RGB uint8 HWC frame in CPU memory to one float32 depth map in CPU memory. Fastforks public one-image call, including CPU input and output conversion.
+- `prompt-depth-anything-s` portable 994x1482: One decoded RGB uint8 HWC frame in CPU memory to one float32 depth map in CPU memory. Fastforks public one-image call, including CPU input and output conversion.
 - `prompt-depth-anything-s` original 756x1008: torch.autocast(fp16) around the forward
 - `prompt-depth-anything-l` original (fp32) 994x1482: One decoded RGB uint8 HWC frame in CPU memory to one float32 depth map in CPU memory. Author OpenCV INTER_AREA resize after decode, PromptDA.predict with the matched 124×185 metric prompt, bilinear output restored to external dimensions in FP32. The author code used its built-in attention fallback with xFormers unavailable.
 - `prompt-depth-anything-l` original 994x1482: One decoded RGB uint8 HWC frame in CPU memory to one float32 depth map in CPU memory. Author OpenCV INTER_AREA resize after decode, PromptDA.predict with the matched 124×185 metric prompt, bilinear output restored to external dimensions with CUDA FP16 autocast per the reference evaluator. The author code used its built-in attention fallback with xFormers unavailable.
-- `prompt-depth-anything-l` portable 994x1482, kernels 994x1482: One decoded RGB uint8 HWC frame in CPU memory to one float32 depth map in CPU memory. Fastforks public one-image call, including CPU input and output conversion.
+- `prompt-depth-anything-l` portable 994x1482: One decoded RGB uint8 HWC frame in CPU memory to one float32 depth map in CPU memory. Fastforks public one-image call, including CPU input and output conversion.
 - `prompt-depth-anything-l` original 756x1008: torch.autocast(fp16) around the forward
 - `prompt-depth-anything-s` load / first call: original 0.37645419999898877 s / 0.68 s, portable 0.37 s / 0.244 s (756x1008), kernels 1.2 s / 0.181 s (756x1008)
 - `prompt-depth-anything-l` load / first call: original 4.218828861994552 s / 0.626 s, portable 1.5 s / 0.296 s (756x1008), kernels 2.78 s / 0.223 s (756x1008)
@@ -1346,7 +1342,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `stablenormal-turbo` | synthetic (994x1482) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 299<br>291<br>128<br>238<br>118 | 4156 / 4374<br>3316 / 3626<br>2998 / 3134<br>3019 / 3106<br>5587 / 5626 |
+| `stablenormal-turbo` | synthetic (994x1482) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 299<br>290<br>128<br>238<br>118 | 4156 / 4374<br>3345 / 3820<br>3028 / 3192<br>3019 / 3106<br>5587 / 5626 |
 
 <details><summary>Details</summary>
 
@@ -1363,7 +1359,6 @@ Commercial use: yes.
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `stablenormal-turbo` 3000x4000 (3.6 GiB peak allocated, 4.8 reserved)
 - `stablenormal-turbo` 994x1482, first call: portable + torch.compile 76 s (cold Inductor cache), TensorRT fp16 198 s (ONNX + engine).
 - `stablenormal-turbo` original 994x1482: the authors' mixed-precision option (float16); upstream YOSONormalsPipeline (turbo, t_start 0), diffusers 0.41.0, latents seed 0
-- `stablenormal-turbo` portable 994x1482: The final VAE upsample uses a bounded workspace. Paired normal maps matched bitwise.
 - `stablenormal-turbo` load / first call: original 6.36 s / 1.128 s, portable 2.94 s / 0.544 s, kernels 3.25 s / 0.352 s
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
 
@@ -1405,7 +1400,7 @@ Commercial use: **no** (code: CC-BY-NC-4.0 (noncommercial); weights: CC-BY-NC-4.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `unidepth-v2-vitl14` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 132<br>132<br>99.8<br>63.0<br>96.4<br>64.3 | 3230 / 3508<br>3230 / 3508<br>1208 / 1472<br>1153 / 1252<br>1304 / 1392<br>1815 / 1842 |
+| `unidepth-v2-vitl14` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 132<br>132<br>99.8<br>62.2<br>96.4<br>64.3 | 3230 / 3508<br>3230 / 3508<br>1208 / 1472<br>994 / 1292<br>1304 / 1392<br>1815 / 1842 |
 
 <details><summary>Details</summary>
 
@@ -1462,7 +1457,7 @@ Commercial use: **no** (code: CC-BY-NC-SA-4.0 (noncommercial); weights: CC-BY-NC
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `unik3d-vitl` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 134<br>134<br>107<br>62.8<br>94.4<br>58.0 | 3307 / 3570<br>3307 / 3570<br>1063 / 1152<br>985 / 1066<br>1258 / 1312<br>1609 / 1678 |
+| `unik3d-vitl` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 134<br>134<br>107<br>63.0<br>94.4<br>58.0 | 3307 / 3570<br>3307 / 3570<br>1063 / 1152<br>994 / 1282<br>1258 / 1312<br>1609 / 1678 |
 
 <details><summary>Details</summary>
 
@@ -1479,7 +1474,7 @@ Commercial use: **no** (code: CC-BY-NC-SA-4.0 (noncommercial); weights: CC-BY-NC
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `unik3d-vitl` 3000x4000 (2.2 GiB peak allocated, 2.4 reserved)
 - `unik3d-vitl` 994x1482, first call: portable + torch.compile 33 s (cold Inductor cache), TensorRT fp16 105 s (ONNX + engine).
 - `unik3d-vitl` original 994x1482: torch.autocast(fp16) around the forward
-- `unik3d-vitl` portable 994x1482, kernels 994x1482: Left image from Middlebury 2014 trainingH Motorcycle, with camera prediction and confidence enabled.
+- `unik3d-vitl` portable 994x1482: Left image from Middlebury 2014 trainingH Motorcycle, with camera prediction and confidence enabled.
 - `unik3d-vitl` load / first call: original 7.28 s / 0.575 s, portable 0.88 s / 0.337 s, kernels 3.77 s / 0.298 s (518x770)
 - Protocol, median of 5 after 3 warm-up, uint8 CUDA input (synthetic for bench_inputs sizes), card defaults; gc before each load; peak = max over the first call and the timed calls
 
@@ -1516,13 +1511,13 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `video-depth-anything-s` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1814<br>1441<br>161<br>62.2<br>112 (single-image call, CUDA tensor input)<br>67.7 (single-image engine) | 7223 / 10186<br>5609 / 8422<br>1083 / 1766<br>852 / 1146<br>1263 / 1524<br>988 / 1022 |
-| `video-depth-anything-s` | synthetic (480x640) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | –<br>147<br>58.4<br>100 (single image)<br>60.3 (single image) | –<br>953 / 1146<br>988 / 1188<br>1143 / 1344<br>886 / 914 |
+| `video-depth-anything-s` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1814<br>1441<br>160<br>48.3<br>112 (single-image call, CUDA tensor input)<br>67.7 (single-image engine) | 7223 / 10186<br>5609 / 8422<br>1083 / 1764<br>691 / 1086<br>1263 / 1524<br>988 / 1022 |
+| `video-depth-anything-s` | synthetic (480x640) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | –<br>142<br>42.8<br>100 (single image)<br>60.3 (single image) | –<br>958 / 1574<br>607 / 1034<br>1143 / 1344<br>886 / 914 |
 | `video-depth-anything-s` | TUM RGB-D fr1_room (88x480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 5064<br>3786<br>954<br>835<br>762 (full 88-frame clip)<br>524 (full 88-frame clip) | 6030 / 8210<br>4780 / 6794<br>1730 / 1946<br>1796 / 1946<br>2587 / 3260<br>2753 / 3148 |
 | `video-depth-anything-s` | Synthetic 32-frame clip (32x994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 4175<br>3064<br>824<br>629<br>719 (32-frame clip, decoded CPU RGB to CPU depth)<br>253 (32-frame clip, CUDA tensors in and out) | 7549 / 10186<br>5935 / 8422<br>1368 / 1666<br>1259 / 1636<br>1513 / 1990<br>1995 / 2370 |
 | `video-depth-anything-s` | TUM RGB-D fr1_room (88x1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile | 12158<br>11626<br>1423<br>1233<br>1314 (full 88-frame clip) | 10522 / 14372<br>8263 / 11890<br>6207 / 6524<br>6288 / 6486<br>7762 / 8530 |
-| `video-depth-anything-metric-s` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1812<br>1437<br>161<br>61.8<br>112 (single-image call, CUDA tensor input)<br>67.7 (single-image engine) | 7223 / 10186<br>5609 / 8422<br>1083 / 1764<br>852 / 1146<br>1263 / 1524<br>988 / 1022 |
-| `video-depth-anything-metric-s` | synthetic (480x640) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | –<br>147<br>59.5<br>101 (single image)<br>60.2 (single image) | –<br>953 / 1146<br>988 / 1188<br>1143 / 1464<br>886 / 914 |
+| `video-depth-anything-metric-s` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1812<br>1437<br>160<br>48.3<br>112 (single-image call, CUDA tensor input)<br>67.7 (single-image engine) | 7223 / 10186<br>5609 / 8422<br>1083 / 1764<br>691 / 1086<br>1263 / 1524<br>988 / 1022 |
+| `video-depth-anything-metric-s` | synthetic (480x640) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | –<br>142<br>42.8<br>101 (single image)<br>60.2 (single image) | –<br>958 / 1574<br>607 / 1034<br>1143 / 1464<br>886 / 914 |
 | `video-depth-anything-metric-s` | Synthetic 32-frame clip (32x994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3900<br>3018<br>822<br>627<br>721 (32-frame clip, decoded CPU RGB to CPU depth)<br>253 (32-frame clip, CUDA tensors in and out) | 7549 / 10186<br>5935 / 8422<br>1368 / 1666<br>1259 / 1636<br>1513 / 1992<br>1995 / 2370 |
 
 <details><summary>Details</summary>
@@ -1550,8 +1545,6 @@ Commercial use: yes.
 - `video-depth-anything-metric-s` 32x994x1482, first call: portable + torch.compile 66 s (cold Inductor cache), TensorRT fp16 110 s (ONNX + engine).
 - `video-depth-anything-s` original (fp32) 994x1482: One decoded RGB uint8 HWC frame in CPU memory to one float32 depth map in CPU memory. Author infer_video_depth on one decoded frame (one padded 32-frame window), input_size=518, fp32=True. The author code used its built-in attention fallback with xFormers unavailable.
 - `video-depth-anything-s` original 994x1482: One decoded RGB uint8 HWC frame in CPU memory to one float32 depth map in CPU memory. Author infer_video_depth on one decoded frame (one padded 32-frame window), input_size=518, fp32=False (author CUDA autocast). The author code used its built-in attention fallback with xFormers unavailable.
-- `video-depth-anything-s` portable 994x1482, kernels 994x1482: One decoded RGB uint8 HWC frame in CPU memory to one float32 depth map in CPU memory. Fastforks public one-image call, including CPU input and output conversion.
-- `video-depth-anything-s` portable 480x640, kernels 480x640: One synthetic image through the public depth API.
 - `video-depth-anything-s` original (fp32) 88x480x640, original (fp32) 88x1080x1920: upstream infer_video_depth(input_size=518, fp32=True): uint8 numpy frames in, numpy out (its API)
 - `video-depth-anything-s` original 88x480x640, original 88x1080x1920: upstream infer_video_depth(input_size=518, fp32=False): uint8 numpy frames in, numpy out (its API); the authors' autocast fp16
 - `video-depth-anything-s` portable 88x480x640, kernels 88x480x640, portable 88x1080x1920, kernels 88x1080x1920: Float32 CUDA RGB frames in [0, 1] to depth on the device; 88-frame public video API.
@@ -1559,8 +1552,6 @@ Commercial use: yes.
 - `video-depth-anything-s` portable 32x994x1482, kernels 32x994x1482: Full 32-frame decoded RGB uint8 clip in CPU memory to all float32 maps in CPU memory. Fastforks public model.video including all input and output conversion.
 - `video-depth-anything-metric-s` original (fp32) 994x1482: One decoded RGB uint8 HWC frame in CPU memory to one float32 depth map in CPU memory. Author infer_video_depth on one decoded frame (one padded 32-frame window), input_size=518, fp32=True. The author code used its built-in attention fallback with xFormers unavailable.
 - `video-depth-anything-metric-s` original 994x1482: One decoded RGB uint8 HWC frame in CPU memory to one float32 depth map in CPU memory. Author infer_video_depth on one decoded frame (one padded 32-frame window), input_size=518, fp32=False (author CUDA autocast). The author code used its built-in attention fallback with xFormers unavailable.
-- `video-depth-anything-metric-s` portable 994x1482, kernels 994x1482: One decoded RGB uint8 HWC frame in CPU memory to one float32 depth map in CPU memory. Fastforks public one-image call, including CPU input and output conversion.
-- `video-depth-anything-metric-s` portable 480x640, kernels 480x640: One synthetic image through the public depth API.
 - `video-depth-anything-metric-s` original (fp32) 32x994x1482, original 32x994x1482: Full 32-frame decoded RGB uint8 clip in CPU memory to all float32 maps in CPU memory. Author infer_video_depth, two overlapping 32-frame windows; built-in xFormers-free attention.
 - `video-depth-anything-metric-s` portable 32x994x1482, kernels 32x994x1482: Full 32-frame decoded RGB uint8 clip in CPU memory to all float32 maps in CPU memory. Fastforks public model.video including all input and output conversion.
 - `video-depth-anything-s` load / first call: original 0.40379490799386986 s / 1.841 s, portable 0.98 s / 0.539 s (480x640), kernels 0.38 s / 0.37 s (480x640)

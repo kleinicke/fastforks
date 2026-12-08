@@ -12,15 +12,15 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 
 | model | commercial | DIS-VD MAE ↓ | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
 |---|---|---|---|---|
-| [`ben2`](#ben2) | yes | 0.0403 | 70.5, 2.8x | 1050, 0.38x |
-| [`birefnet`](#birefnet) | yes | 0.0325 | 83.5, 2.8x | 1116, 0.58x |
-| [`birefnet-lite`](#birefnet) | yes | – | 36.9, 2.0x | 658, 0.68x |
-| [`inspyrenet`](#inspyrenet) | yes | – | 53.7, 4.5x | 1192, 0.37x |
-| [`inspyrenet-fast`](#inspyrenet) | yes | – | 15.8, 4.5x | 454, 0.54x |
+| [`ben2`](#ben2) | yes | 0.0403 | 68.5, 2.9x | 1176, 0.42x |
+| [`birefnet`](#birefnet) | yes | 0.0325 | 81.8, 2.9x | 1294, 0.67x |
+| [`birefnet-lite`](#birefnet) | yes | – | 35.5, 2.1x | 846, 0.87x |
+| [`inspyrenet`](#inspyrenet) | yes | – | 47.1, 5.1x | 1524, 0.47x |
+| [`inspyrenet-fast`](#inspyrenet) | yes | – | 11.0, 6.5x | 478, 0.57x |
 | [`isnet`](#isnet) | yes | – | 8.91, 4.3x | 334, 0.32x |
 | [`isnet-general-use`](#isnet) | yes | – | 8.91, 4.3x | 334, 0.32x |
 | [`matanyone`](#matanyone) | no | – | 911, 1.3x | 2706, 0.84x |
-| [`rmbg-2.0`](#birefnet) | no | – | 83.5, 1.8x | 1116, 0.56x |
+| [`rmbg-2.0`](#birefnet) | no | – | 82.0, 1.8x | 1294, 0.65x |
 | [`u2net`](#u2net) | yes | – | 4.43, 3.6x | 236, 0.47x |
 | [`u2net-human-seg`](#u2net) | yes | – | 4.43, 3.6x | 236, 0.47x |
 | [`u2netp`](#u2net) | yes | – | 2.50, 5.9x | 130, 0.41x |
@@ -37,7 +37,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `ben2` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 201<br>115<br>70.5<br>103<br>58.2 | 2466 / 2772<br>1296 / 1376<br>949 / 1050<br>813 / 916<br>1280 / 1326 |
+| `ben2` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 201<br>109<br>68.5<br>103<br>58.2 | 2466 / 2772<br>1177 / 1830<br>958 / 1176<br>813 / 916<br>1280 / 1326 |
 
 <details><summary>Details</summary>
 
@@ -54,7 +54,6 @@ Commercial use: yes.
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `ben2` 3000x4000 (1.8 GiB peak allocated, 2.7 reserved)
 - `ben2` 1080x1920, first call: portable + torch.compile 71 s (cold Inductor cache), TensorRT fp16 140 s (ONNX + engine).
 - `ben2` original 1080x1920: the authors' mixed-precision option (float16); PramaLLC/BEN2@2c99a5da477b BEN2.py, bicubic resize / normalisation / bilinear back / min-max
-- `ben2` portable 1080x1920: Keeps only the downsampled shallow features and applies the final upsample convolution in strips. Alphas match exactly on three AIM-500 images and a two-image odd-size batch.
 - `ben2` load / first call: original 2.29 s / 0.926 s, portable 13.95 s / 0.919 s, kernels 1.12 s / 0.435 s
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
 
@@ -89,9 +88,9 @@ Commercial use: `birefnet`, `birefnet-lite`: yes; `rmbg-2.0`: **no** (weights: C
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `birefnet` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 234<br>133<br>83.5<br>138<br>87.8 | 1666 / 1930<br>1165 / 1288<br>1062 / 1116<br>1874 / 1932<br>1753 / 1814 |
-| `birefnet-lite` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 75.1<br>58.1<br>36.9<br>50.2<br>49.0 | 913 / 974<br>748 / 792<br>606 / 658<br>1469 / 1552<br>874 / 934 |
-| `rmbg-2.0` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 149<br>133<br>83.5<br>110<br>88.1 | 1672 / 1990<br>1165 / 1288<br>1062 / 1116<br>1874 / 1932<br>1723 / 1784 |
+| `birefnet` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 234<br>119<br>81.8<br>138<br>87.8 | 1666 / 1930<br>1010 / 1284<br>1077 / 1294<br>1874 / 1932<br>1753 / 1814 |
+| `birefnet-lite` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 75.1<br>51.5<br>35.5<br>50.2<br>49.0 | 913 / 974<br>582 / 780<br>608 / 846<br>1469 / 1552<br>874 / 934 |
+| `rmbg-2.0` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 149<br>119<br>82.0<br>110<br>88.1 | 1672 / 1990<br>1010 / 1284<br>1077 / 1294<br>1874 / 1932<br>1723 / 1784 |
 
 <details><summary>Details</summary>
 
@@ -111,11 +110,8 @@ Commercial use: `birefnet`, `birefnet-lite`: yes; `rmbg-2.0`: **no** (weights: C
 - `birefnet-lite` 1080x1920, first call: portable + torch.compile 75 s (cold Inductor cache), TensorRT fp16 156 s (ONNX + engine).
 - `rmbg-2.0` 1080x1920, first call: portable + torch.compile 83 s (cold Inductor cache), TensorRT fp16 219 s (ONNX + engine).
 - `birefnet` original 1080x1920: the authors' float16 model option; HF ZhengPeng7/BiRefNet@e2bf8e4460fc birefnet.py, the card's resize / normalisation / sigmoid / resize back
-- `birefnet` portable 1080x1920: The final eager CUDA FP16 decoder processes row strips with a two-row halo. One synthetic input and an odd-size two-image batch matched bitwise. Three labeled DIS-VD masks also matched bitwise.
 - `birefnet-lite` original 1080x1920: the authors' float16 model option; HF ZhengPeng7/BiRefNet_lite@aa62cd87eafb birefnet.py, the card's resize / normalisation / sigmoid / resize back
-- `birefnet-lite` portable 1080x1920: The final eager CUDA FP16 decoder processes row strips with a two-row halo. One synthetic input and an odd-size two-image batch matched bitwise. Three labeled DIS-VD masks also matched bitwise.
 - `rmbg-2.0` original 1080x1920: the authors' float16 model option; HF briaai/RMBG-2.0@2fd7b4b0f239 birefnet.py, the card's resize / normalisation / sigmoid / resize back
-- `rmbg-2.0` portable 1080x1920: The final eager CUDA FP16 decoder processes row strips with a two-row halo. One synthetic input and an odd-size two-image batch matched bitwise.
 - `birefnet` load / first call: original 3.6 s / 0.387 s, portable 0.46 s / 0.556 s, kernels 13.58 s / 0.368 s
 - `birefnet-lite` load / first call: original 8.04 s / 1.104 s, portable 0.67 s / 0.42 s, kernels 0.2 s / 0.471 s
 - `rmbg-2.0` load / first call: original 6.42 s / 0.942 s, portable 0.94 s / 0.494 s, kernels 0.64 s / 0.471 s
@@ -156,8 +152,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `inspyrenet` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 241<br>107<br>53.7<br>85.8<br>51.1 | 3240 / 3262<br>1153 / 1468<br>1068 / 1192<br>913 / 1018<br>1181 / 1252 |
-| `inspyrenet-fast` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 71.1<br>45.4<br>15.8<br>17.7<br>6.99 | 810 / 836<br>363 / 448<br>363 / 454<br>345 / 376<br>561 / 600 |
+| `inspyrenet` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 241<br>107<br>47.1<br>85.8<br>51.1 | 3240 / 3262<br>1159 / 1876<br>1077 / 1524<br>913 / 1018<br>1181 / 1252 |
+| `inspyrenet-fast` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 71.1<br>38.5<br>11.0<br>17.7<br>6.99 | 810 / 836<br>369 / 498<br>370 / 478<br>345 / 376<br>561 / 600 |
 
 <details><summary>Details</summary>
 
@@ -216,8 +212,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `isnet-general-use` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 38.5<br>21.0<br>8.91<br>13.1<br>6.66 | 993 / 1042<br>512 / 562<br>241 / 334<br>350 / 400<br>404 / 436 |
-| `isnet` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 38.5<br>21.0<br>8.91<br>13.1<br>6.70 | 993 / 1042<br>512 / 562<br>241 / 334<br>350 / 400<br>404 / 436 |
+| `isnet-general-use` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 38.5<br>17.6<br>8.91<br>13.1<br>6.66 | 993 / 1042<br>500 / 522<br>241 / 334<br>350 / 400<br>404 / 436 |
+| `isnet` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 38.5<br>17.6<br>8.91<br>13.1<br>6.70 | 993 / 1042<br>500 / 522<br>241 / 334<br>350 / 400<br>404 / 436 |
 
 <details><summary>Details</summary>
 
@@ -330,9 +326,9 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `u2net` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 15.9<br>9.77<br>4.43<br>9.09<br>3.07 | 476 / 502<br>240 / 278<br>160 / 236<br>221 / 258<br>335 / 390 |
-| `u2netp` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 14.8<br>15.1<br>2.50<br>5.73<br>1.87 | 280 / 314<br>139 / 180<br>72 / 130<br>129 / 144<br>206 / 236 |
-| `u2net-human-seg` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 16.0<br>10.0<br>4.43<br>6.18<br>3.08 | 476 / 502<br>240 / 278<br>160 / 236<br>193 / 234<br>335 / 390 |
+| `u2net` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 15.9<br>8.67<br>4.43<br>9.09<br>3.07 | 476 / 502<br>240 / 278<br>160 / 236<br>221 / 258<br>335 / 390 |
+| `u2netp` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 14.8<br>8.47<br>2.50<br>5.73<br>1.87 | 280 / 314<br>139 / 178<br>72 / 130<br>129 / 144<br>206 / 236 |
+| `u2net-human-seg` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 16.0<br>8.77<br>4.43<br>6.18<br>3.08 | 476 / 502<br>240 / 278<br>160 / 236<br>193 / 234<br>335 / 390 |
 
 <details><summary>Details</summary>
 
@@ -393,8 +389,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `vitmatte-s` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 140<br>102<br>47.2<br>81.9<br>54.6 | 2536 / 2582<br>1401 / 1524<br>595 / 868<br>1025 / 1284<br>876 / 920 |
-| `vitmatte-b` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 257<br>180<br>75.3<br>157<br>108 | 5070 / 5128<br>891 / 1036<br>731 / 1054<br>1166 / 1472<br>1233 / 1262 |
+| `vitmatte-s` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 140<br>98.2<br>47.2<br>81.9<br>54.6 | 2536 / 2582<br>564 / 898<br>595 / 868<br>1025 / 1284<br>876 / 920 |
+| `vitmatte-b` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 257<br>178<br>75.3<br>157<br>108 | 5070 / 5128<br>715 / 1240<br>731 / 1054<br>1166 / 1472<br>1233 / 1262 |
 
 <details><summary>Details</summary>
 
@@ -413,7 +409,6 @@ Commercial use: yes.
 - `vitmatte-b` 1080x1920, first call: portable + torch.compile 33 s (cold Inductor cache), TensorRT fp16 49 s (ONNX + engine).
 - `vitmatte-s` original 1080x1920: the authors' mixed-precision option (float16); transformers 5.19.0 VitMatteForImageMatting, normalise / trimap / pad 32 / crop
 - `vitmatte-b` original 1080x1920: the authors' mixed-precision option (float16); transformers 5.19.0 VitMatteForImageMatting, normalise / trimap / pad 32 / crop
-- `vitmatte-b` portable 1080x1920: The 1080p decoder changes reduce paired peak allocation by 657 MiB portable and 706 MiB kernels. All four standard and labeled alphas match in each mode. The odd-size two-image kernels stress test differs by at most 0.000453 alpha.
 - `vitmatte-s` load / first call: original 2.85 s / 0.722 s, portable 0.16 s / 0.413 s, kernels 1.3 s / 0.202 s
 - `vitmatte-b` load / first call: original 0.21 s / 0.562 s, portable 0.52 s / 0.35 s, kernels 1.32 s / 0.249 s
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
