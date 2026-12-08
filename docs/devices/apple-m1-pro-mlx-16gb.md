@@ -942,8 +942,8 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`nnfoundation-cnn`](../models/volume.md#nnfoundation) | 2770 | 2214 | – | 4587 |
 | [`nninteractive`](../models/volume.md#nninteractive) | 3530 | 1864 | – | 3546 |
 | [`totalsegmentator-total`](../models/volume.md#totalsegmentator) | 25127 | 15212 | – | 4378 |
-| [`totalsegmentator-total-3mm`](../models/volume.md#totalsegmentator) | 795 | 593 | unsupported | 1820 |
-| [`totalsegmentator-total-6mm`](../models/volume.md#totalsegmentator) | 149 | 117 | unsupported | 1065 |
+| [`totalsegmentator-total-3mm`](../models/volume.md#totalsegmentator) | 613 | 495 | unsupported | 1708 |
+| [`totalsegmentator-total-6mm`](../models/volume.md#totalsegmentator) | 107 | 80.4 | unsupported | 1012 |
 | [`totalsegmentator-v3-total`](../models/volume.md#totalsegmentator) | 25112 | 15191 | – | 4441 |
 | [`totalsegmentator-v3-total-3mm`](../models/volume.md#totalsegmentator) | 650 | 461 | unsupported | 1935 |
 | [`totalsegmentator-v3-total-6mm`](../models/volume.md#totalsegmentator) | 110 | 76.9 | unsupported | 1395 |
