@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Apple MLX Fast-ACVNet / Fast-ACVNet+ slightly faster: the superpixel softmax and 3 x 3 up-sampling run as the Metal kernel LiteAnyStereo V2 already used, now shared (about 8 -> 0.5 ms alone; `fast-acvnet-plus-sceneflow` float16 994x1482 whole net about 1.5 % faster in interleaved runs). Disparities move by at most 1e-5 px, no farther from torch CPU float32; LiteAnyStereo V2 is bit for bit unchanged.
 - Apple MLX HITNet: the image preparation kernel reads the padded size from its grid instead of its template, so a new image size no longer builds a Metal library (M1 Pro, `hitnet-eth3d`, float16, extra time of a never-seen size over a repeated one: median about 75 ms, now under 10 ms); outputs bit for bit unchanged.
 - Apple silicon: `load("marigold-v2-depth")` without a device now takes the MLX port (bfloat16), as MPS cannot run the model; before, it chose the CPU.
 - Apple MLX HITNet: image preparation, the up-sampling merges of the feature net and the first 1x1 convolution of each refinement stage as Metal kernels; hitnet-eth3d float16 149 -> 138 ms (float32 253 -> 241 ms). Disparities move by about 0.003 px (float16), on average closer to PyTorch float32.
