@@ -30,6 +30,7 @@ KEEP_NAME = re.compile(
     r"running_(mean|var)|num_batches|pos_embed|position|rel_pos|relative_position|rope|freqs|pos_emb|cls_token|"
     r"reg_token|query_embed|embed_tokens|token_embedding|positional|pe\.|rpb|logit_scale|temperature|ln_post|time_embed"
 )
+ITEMSIZE = {"F64": 8, "I64": 8, "U64": 8, "F32": 4, "I32": 4, "U32": 4, "F16": 2, "BF16": 2, "I16": 2, "U16": 2}
 FP16_MAX = 65504.0
 MAX_REL = 1e-3
 
@@ -80,23 +81,34 @@ def decide(key: str, x: np.ndarray, keep: tuple[str, ...] = ()) -> tuple[bool, s
 def convert(src: Path, dst: Path | None, keep: tuple[str, ...] = ()) -> dict:
     header, data = read(src)
     meta = dict(header.pop("__metadata__", None) or {})
+    meta.setdefault("format", "pt")  # transformers / MLX loaders look for it; the layout is PyTorch's
     meta["fastforks_converted_from"] = sha256(src)
     meta["fastforks_converter"] = "tools/convert_fp16.py (fastforks): float16 matrices, float32 norm/pos/vector"
     if keep:
         meta["fastforks_kept_float32"] = ",".join(keep)
     out_h: dict = {"__metadata__": meta}
+    decisions: dict[str, tuple[bool, str]] = {}
     blobs, pos = [], 0
     counts: dict[str, int] = {}
     kept: list[str] = []
-    decisions: dict[str, tuple[bool, str]] = {}
-    for k in sorted(header):
+
+    # widest dtype first: every tensor then starts on a multiple of its item size (zero-copy mmap loaders need it)
+    def out_size(k: str) -> int:  # item size of the tensor as written
+        e = header[k]
+        if e["dtype"] != "F32":
+            return ITEMSIZE.get(e["dtype"], 1)
+        x = np.frombuffer(data[slice(*e["data_offsets"])], dtype="<f4").reshape(e["shape"])
+        decisions[k] = decide(k, x, keep)
+        return 2 if decisions[k][0] else 4
+
+    for k in sorted(header, key=lambda k: (-out_size(k), k)):
         e = header[k]
         a, b = e["data_offsets"]
         buf = data[a:b]
         dt = e["dtype"]
         if dt == "F32":
             x = np.frombuffer(buf, dtype="<f4").reshape(e["shape"])
-            half, why = decide(k, x, keep)
+            half, why = decisions[k]
             counts[why] = counts.get(why, 0) + 1
             decisions[k] = (half, why)
             if why in ("range", "precision"):
@@ -118,7 +130,7 @@ def convert(src: Path, dst: Path | None, keep: tuple[str, ...] = ()) -> dict:
         f.write(raw)
         for buf in blobs:
             f.write(buf)
-    tmp.rename(dst)
+    tmp.replace(dst)  # replace, not rename: Windows refuses to rename onto an existing file
     return {
         "in": str(src),
         "out": str(dst),
