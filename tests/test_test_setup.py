@@ -111,7 +111,7 @@ def test_the_guard_scan_finds_a_missing_marker():
 
 
 def test_gpu_suite_classes_name_existing_gpu_files():
-    """`tools/gpu_suite_classes.toml`: every file exists, none is in both lists, every parallel-ok file has a gpu test."""
+    """`tools/gpu_suite_classes.toml`: every file exists, none is in both lists, parallel-ok files have a gpu test."""
     cfg = tomllib.loads((ROOT / "tools" / "gpu_suite_classes.toml").read_text())
     serial, parallel = cfg.get("serial_files", []), cfg.get("parallel_ok_files", [])
     named = [*serial, *parallel, *cfg.get("chunk", {})]
