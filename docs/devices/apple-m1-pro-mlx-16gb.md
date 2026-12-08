@@ -11,7 +11,7 @@
 | software | macOS 27, mlx 0.32.4, torch 2.14 |
 | torch (rows) | 2.14.1 |
 | measured | 2026-11-19 to 2026-12-08 |
-| rows | 1912 in `docs/data/speed/apple-m1-pro-mlx-16gb.jsonl` |
+| rows | 1913 in `docs/data/speed/apple-m1-pro-mlx-16gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -943,8 +943,8 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`nninteractive`](../models/volume.md#nninteractive) | 3530 | 1864 | – | 3546 |
 | [`totalsegmentator-total`](../models/volume.md#totalsegmentator) | 25127 | 15212 | – | 4378 |
 | [`totalsegmentator-total-3mm`](../models/volume.md#totalsegmentator) | 613 | 495 | unsupported | 1708 |
-| [`totalsegmentator-total-6mm`](../models/volume.md#totalsegmentator) | 107 | 80.4 | unsupported | 1012 |
-| [`totalsegmentator-v3-total`](../models/volume.md#totalsegmentator) | 25112 | 15191 | – | 4441 |
+| [`totalsegmentator-total-6mm`](../models/volume.md#totalsegmentator) | 109 | 94.5 | unsupported | 1068 |
+| [`totalsegmentator-v3-total`](../models/volume.md#totalsegmentator) | 23440 | 13473 | unsupported | 4425 |
 | [`totalsegmentator-v3-total-3mm`](../models/volume.md#totalsegmentator) | 650 | 461 | unsupported | 1935 |
 | [`totalsegmentator-v3-total-6mm`](../models/volume.md#totalsegmentator) | 110 | 76.9 | unsupported | 1395 |
 | [`totalsegmentator-v3-total-single`](../models/volume.md#totalsegmentator) | 50353 | 14434 | unsupported | 12176 |

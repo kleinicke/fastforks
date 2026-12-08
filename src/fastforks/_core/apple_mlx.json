@@ -13832,6 +13832,31 @@
     ]
    }
   },
+  "totalsegmentator-total-6mm@1": {
+   "auto": [
+    "portable",
+    "float16"
+   ],
+   "dtypes": {
+    "float16": "portable",
+    "float32": "portable"
+   },
+   "mlx_default": [
+    "portable",
+    "float16"
+   ],
+   "mlx": {
+    "float16": "portable",
+    "float32": "portable"
+   },
+   "mps_dtype": "float16",
+   "passed": {
+    "portable": [
+     "float16",
+     "float32"
+    ]
+   }
+  },
   "totalsegmentator-total@1": {
    "auto": [
     "portable",
@@ -13850,6 +13875,29 @@
     "float32": "portable"
    },
    "mps_dtype": "float16",
+   "passed": {
+    "portable": [
+     "float16",
+     "float32"
+    ]
+   }
+  },
+  "totalsegmentator-v3-total@1": {
+   "auto": [
+    "portable",
+    "float16"
+   ],
+   "dtypes": {
+    "float32": "portable"
+   },
+   "mlx_default": [
+    "portable",
+    "float16"
+   ],
+   "mlx": {
+    "float16": "portable",
+    "float32": "portable"
+   },
    "passed": {
     "portable": [
      "float16",
