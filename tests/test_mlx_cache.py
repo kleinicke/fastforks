@@ -49,6 +49,7 @@ def _build(mx: types.ModuleType, calls: list[int]):
     return build
 
 
+@pytest.mark.mlx
 def test_file_name_and_metadata(cache: Path) -> None:
     mx = pytest.importorskip("mlx.core")
     from fastforks._core.mlx import convert_cached  # noqa: PLC0415 - needs MLX
@@ -82,6 +83,7 @@ def test_file_name_and_metadata(cache: Path) -> None:
     assert any(n.endswith("-f32.safetensors") and "-toy-v1-" in n and "toy-v1-f32" not in n for n in names)
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize("damage", ["truncated", "empty", "header"])
 def test_a_damaged_file_is_converted_again(cache: Path, damage: str, caplog: pytest.LogCaptureFixture) -> None:
     mx = pytest.importorskip("mlx.core")
@@ -99,6 +101,7 @@ def test_a_damaged_file_is_converted_again(cache: Path, damage: str, caplog: pyt
     assert convert_cached(_ctx(), "toy-v1", _build(mx, calls)).hit  # replaced by a good file
 
 
+@pytest.mark.mlx
 def test_user_weights_are_never_cached(cache: Path) -> None:
     mx = pytest.importorskip("mlx.core")
     from fastforks._core.mlx import convert_cached  # noqa: PLC0415 - needs MLX
@@ -111,6 +114,7 @@ def test_user_weights_are_never_cached(cache: Path) -> None:
     assert not cache.exists() or not list(cache.rglob("*"))
 
 
+@pytest.mark.mlx
 def test_float16_overflow_is_an_error(cache: Path) -> None:
     mx = pytest.importorskip("mlx.core")
     from fastforks._core.mlx import convert_cached  # noqa: PLC0415 - needs MLX
@@ -123,6 +127,7 @@ def test_float16_overflow_is_an_error(cache: Path) -> None:
     assert not list(cache.rglob("*.safetensors")) if cache.exists() else True
 
 
+@pytest.mark.mlx
 def test_hit_needs_neither_torch_nor_the_checkpoint(cache: Path) -> None:
     mx = pytest.importorskip("mlx.core")
     from fastforks._core.mlx import convert_cached  # noqa: PLC0415 - needs MLX
@@ -152,6 +157,7 @@ def test_hit_needs_neither_torch_nor_the_checkpoint(cache: Path) -> None:
     assert out.stdout.strip() == "ok"
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize("error", [OSError, RuntimeError])  # RuntimeError: what MLX raises
 def test_a_failed_write_leaves_no_file_and_the_load_goes_on(
     cache: Path, error: type[Exception], monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
@@ -259,6 +265,7 @@ def test_cli_lists_and_prunes(cache: Path, monkeypatch: pytest.MonkeyPatch, caps
     assert (d / "current.safetensors").exists()
 
 
+@pytest.mark.mlx
 def test_cache_src_off_drops_the_sources_hash(cache: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     mx = pytest.importorskip("mlx.core")
     from fastforks._core.mlx import convert_cached  # noqa: PLC0415 - needs MLX
@@ -341,6 +348,7 @@ def test_replaces_reads_the_version_of_every_layout_style(older: str, newer: str
     assert not mlx_cache.replaces(a, b, {SHA})
 
 
+@pytest.mark.mlx
 def test_writing_a_file_removes_the_ones_it_replaces(cache: Path) -> None:
     mx = pytest.importorskip("mlx.core")
     from fastforks._core.mlx import convert_cached  # noqa: PLC0415 - needs MLX
@@ -359,6 +367,7 @@ def test_writing_a_file_removes_the_ones_it_replaces(cache: Path) -> None:
     assert {e.path for e, _ in mlx_cache.prune(_models(), dry_run=True)} == {legacy, got.path}  # v3 is there
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize("env", [mlx_cache.KEEP_ENV, "FASTFORKS_MLX_CACHE_SRC"])
 def test_replaced_files_stay_when_asked_to(cache: Path, env: str, monkeypatch: pytest.MonkeyPatch) -> None:
     mx = pytest.importorskip("mlx.core")
@@ -387,6 +396,7 @@ class _Toy:
         self.cycle = self
 
 
+@pytest.mark.mlx
 def test_dtype_audit_lists_float32_arrays(capsys: pytest.CaptureFixture) -> None:
     mx = pytest.importorskip("mlx.core")
     from fastforks._core.mlx import _arrays_of, dtype_audit  # noqa: PLC0415 - needs MLX

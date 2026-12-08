@@ -350,6 +350,7 @@ def test_line_matches_the_stepped_line() -> None:
         assert np.array_equal(got, want), (p, q)
 
 
+@pytest.mark.mlx
 def test_mlx_se_in_float16_on_a_large_map() -> None:
     """MLX accumulates a float16 mean in float16: on a large map the squeeze-excitation gate became NaN."""
     mx = pytest.importorskip("mlx.core")

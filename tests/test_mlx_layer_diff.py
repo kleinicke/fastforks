@@ -109,6 +109,7 @@ def test_match_takes_the_path_in_every_root() -> None:
     assert found["p1.enc.conv"] == ("p1.enc.conv", [b.enc.conv])
 
 
+@pytest.mark.mlx
 def test_taps_record_only_inside() -> None:
     mx = pytest.importorskip("mlx.core")
     from fastforks.shared import mlx_port  # noqa: PLC0415 - needs mlx
