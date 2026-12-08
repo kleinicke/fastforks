@@ -112,10 +112,10 @@ weights = [{ name = "vit_so400m_patch16_siglip_512.v2_webli.safetensors", size =
 id = "siglip2-g16-256"
 revision = 1
 params = { arch = "vit_giantopt_patch16_siglip_256.v2_webli" }
-weights = [{ name = "vit_giantopt_patch16_siglip_256.v2_webli.safetensors", size = 4652721160, sha256 = "2fb45abae97f68139eb15734e6e85365e0c7f6e1682fae06960072f42ff0d15c", url = "https://huggingface.co/timm/vit_giantopt_patch16_siglip_256.v2_webli/resolve/f52e08e13d44e2bd84779ab3520fec29455b9a29/model.safetensors" }]
+weights = [{ name = "vit_giantopt_patch16_siglip_256.v2_webli.safetensors", size = 4652721160, sha256 = "2fb45abae97f68139eb15734e6e85365e0c7f6e1682fae06960072f42ff0d15c", url = "https://huggingface.co/timm/vit_giantopt_patch16_siglip_256.v2_webli/resolve/f52e08e13d44e2bd84779ab3520fec29455b9a29/model.safetensors", fp16 = { name = "siglip2-g16-256-fp16.safetensors", size = 2328809624, sha256 = "fa0bed283054b84a90d24388a8e600ab08eeca5f28f3b95235e87e29bee1ca9f", url = "https://huggingface.co/fastforks/siglip2-g16-256-fp16/resolve/880141da99fe2f15400e021730034f590fa838e5/siglip2-g16-256-fp16.safetensors" } }]
 
 [[variants]]
 id = "siglip2-g16-384"
 revision = 1
 params = { arch = "vit_giantopt_patch16_siglip_384.v2_webli" }
-weights = [{ name = "vit_giantopt_patch16_siglip_384.v2_webli.safetensors", size = 4654687240, sha256 = "877646a6cefcf0274f12387708b28435c8da7a8283ee5e0f6bfdfe75a7eb01a6", url = "https://huggingface.co/timm/vit_giantopt_patch16_siglip_384.v2_webli/resolve/4776c4a3e299fc5c8545608474c92d8b3a748040/model.safetensors" }]
+weights = [{ name = "vit_giantopt_patch16_siglip_384.v2_webli.safetensors", size = 4654687240, sha256 = "877646a6cefcf0274f12387708b28435c8da7a8283ee5e0f6bfdfe75a7eb01a6", url = "https://huggingface.co/timm/vit_giantopt_patch16_siglip_384.v2_webli/resolve/4776c4a3e299fc5c8545608474c92d8b3a748040/model.safetensors", fp16 = { name = "siglip2-g16-384-fp16.safetensors", size = 2330775712, sha256 = "2e591215898c6dfc56459f18118339f3e69081cf9041c24a26fb6d556c638d38", url = "https://huggingface.co/fastforks/siglip2-g16-384-fp16/resolve/cde824e3a98c79db9fe8425254c146979aa0691b/siglip2-g16-384-fp16.safetensors" } }]

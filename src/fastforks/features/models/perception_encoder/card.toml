@@ -92,7 +92,7 @@ id = "pe-core-g14-448"
 revision = 1
 params = { arch = "vit_pe_core_gigantic_patch14_448.fb" }
 io = { pad = { multiple = 14 } }
-weights = [{ name = "vit_pe_core_gigantic_patch14_448.fb.safetensors", size = 7528195816, sha256 = "a0a499d4a7c6d35bb5f11aa2b076eaacde06e66a08176eb3b3d362d80eb91bd8", url = "https://huggingface.co/timm/vit_pe_core_gigantic_patch14_448.fb/resolve/fb096c09d13bd2e3827aed4dbdffb8a6b8e0c10b/model.safetensors" }]
+weights = [{ name = "vit_pe_core_gigantic_patch14_448.fb.safetensors", size = 7528195816, sha256 = "a0a499d4a7c6d35bb5f11aa2b076eaacde06e66a08176eb3b3d362d80eb91bd8", url = "https://huggingface.co/timm/vit_pe_core_gigantic_patch14_448.fb/resolve/fb096c09d13bd2e3827aed4dbdffb8a6b8e0c10b/model.safetensors", fp16 = { name = "pe-core-g14-448-fp16.safetensors", size = 3769598360, sha256 = "465dc778fbcc737be76d551ed5e66b84239c99defe14a4c21fdfe7ea1649eb5e", url = "https://huggingface.co/fastforks/pe-core-g14-448-fp16/resolve/a9bdf1f323aed7b0048132d59f13084a0aef2bf4/pe-core-g14-448-fp16.safetensors" } }]
 
 [[variants]]
 id = "pe-spatial-t16-512"
@@ -124,4 +124,4 @@ id = "pe-spatial-g14-448"
 revision = 1
 params = { arch = "vit_pe_spatial_gigantic_patch14_448.fb" }
 io = { pad = { multiple = 14 } }
-weights = [{ name = "vit_pe_spatial_gigantic_patch14_448.fb.safetensors", size = 7407615928, sha256 = "db69c2e41d38a72cf3f852707367934edbea3f47c3d8b07dc3e082b8caff8d8d", url = "https://huggingface.co/timm/vit_pe_spatial_gigantic_patch14_448.fb/resolve/f2cea21ca9d5900061bee5e896031ab4e8352936/model.safetensors" }]
+weights = [{ name = "vit_pe_spatial_gigantic_patch14_448.fb.safetensors", size = 7407615928, sha256 = "db69c2e41d38a72cf3f852707367934edbea3f47c3d8b07dc3e082b8caff8d8d", url = "https://huggingface.co/timm/vit_pe_spatial_gigantic_patch14_448.fb/resolve/f2cea21ca9d5900061bee5e896031ab4e8352936/model.safetensors", fp16 = { name = "pe-spatial-g14-448-fp16.safetensors", size = 3709576296, sha256 = "1796de1c72af5598783f846216eb38810bd89772134446fcdbf2c27cee4d7a00", url = "https://huggingface.co/fastforks/pe-spatial-g14-448-fp16/resolve/aa9a251cbbebda19b8374952d580348c72fe3d4e/pe-spatial-g14-448-fp16.safetensors" } }]

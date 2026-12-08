@@ -53,4 +53,4 @@ venue = "ECCV 2026"
 [[variants]]
 id = "lingbot-map"
 revision = 1
-weights = [{ name = "lingbot-map.pt", size = 4632303465, sha256 = "ee665103348e07e6b826d529b8e61de8f413d5432a4f2e84970d6c8fd2e1cd72", url = "https://huggingface.co/robbyant/lingbot-map/resolve/e8984048a940fbdfa19909f8cc0c0ad834c1ee5a/lingbot-map.pt" }]
+weights = [{ name = "lingbot-map.pt", size = 4632303465, sha256 = "ee665103348e07e6b826d529b8e61de8f413d5432a4f2e84970d6c8fd2e1cd72", url = "https://huggingface.co/robbyant/lingbot-map/resolve/e8984048a940fbdfa19909f8cc0c0ad834c1ee5a/lingbot-map.pt", fp16 = { name = "lingbot-map-fp16.safetensors", size = 2753462312, sha256 = "b80d4d116f9f96e94d7d93427e1e1abc103f9bc227246bf0796377294d4ddd75", url = "https://huggingface.co/fastforks/lingbot-map-fp16/resolve/3fa1caeb3f5b9b29702a7bedf1a14316db98940b/lingbot-map-fp16.safetensors" } }]

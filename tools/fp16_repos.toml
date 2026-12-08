@@ -516,3 +516,46 @@ revision = "8205a34ba4f248deceec6fdf9de7fe8c83920d23"
 licence = "Apache-2.0"
 source = "f205e77aa2ade168db6b09d4bc420d156141f64ab964278a9c181a2bdf2a232b"
 file = { "vjepa2-vitg-fpc64-256-fp16.safetensors" = "7a5e8eca1f07f9040e06b9f4f90f2a49b81a0bb603635c1e3f53a8c54be2bd93" }
+
+[dinov2-vitg14-fp16]
+revision = "6845250334d4cda02ca054f67d48bd3169f89137"
+licence = "Apache-2.0"
+source = "baf8467e50af277596bbbafa06887c177ee899ab46033649c383577d7e9309d3"
+file = { "dinov2-vitg14-fp16.safetensors" = "4b83a89ffa52bbb45e8f4393d9a464afa6e9d4f4ae23b23b43b7ce53d0f68819" }
+
+[dinov2-vitg14-reg-fp16]
+revision = "0bf94e943dc6501de4ea6eac48c494edf429ca42"
+licence = "Apache-2.0"
+source = "746ecb8c6301c645c5c855be91687d274587d6e48fdaec4a729753160b34a283"
+file = { "dinov2-vitg14-reg-fp16.safetensors" = "b4558a914e5ed1839af5d5b90a5b88d4d021b27d9d0c5cda412341ca0eeea559" }
+
+[lingbot-map-fp16]
+revision = "3fa1caeb3f5b9b29702a7bedf1a14316db98940b"
+licence = "Apache-2.0"
+source = "ee665103348e07e6b826d529b8e61de8f413d5432a4f2e84970d6c8fd2e1cd72"
+keep = ["camera_head."]
+file = { "lingbot-map-fp16.safetensors" = "b80d4d116f9f96e94d7d93427e1e1abc103f9bc227246bf0796377294d4ddd75" }
+
+[siglip2-g16-256-fp16]
+revision = "880141da99fe2f15400e021730034f590fa838e5"
+licence = "Apache-2.0"
+source = "2fb45abae97f68139eb15734e6e85365e0c7f6e1682fae06960072f42ff0d15c"
+file = { "siglip2-g16-256-fp16.safetensors" = "fa0bed283054b84a90d24388a8e600ab08eeca5f28f3b95235e87e29bee1ca9f" }
+
+[siglip2-g16-384-fp16]
+revision = "cde824e3a98c79db9fe8425254c146979aa0691b"
+licence = "Apache-2.0"
+source = "877646a6cefcf0274f12387708b28435c8da7a8283ee5e0f6bfdfe75a7eb01a6"
+file = { "siglip2-g16-384-fp16.safetensors" = "2e591215898c6dfc56459f18118339f3e69081cf9041c24a26fb6d556c638d38" }
+
+[pe-spatial-g14-448-fp16]
+revision = "aa9a251cbbebda19b8374952d580348c72fe3d4e"
+licence = "Apache-2.0"
+source = "db69c2e41d38a72cf3f852707367934edbea3f47c3d8b07dc3e082b8caff8d8d"
+file = { "pe-spatial-g14-448-fp16.safetensors" = "1796de1c72af5598783f846216eb38810bd89772134446fcdbf2c27cee4d7a00" }
+
+[pe-core-g14-448-fp16]
+revision = "a9bdf1f323aed7b0048132d59f13084a0aef2bf4"
+licence = "Apache-2.0"
+source = "a0a499d4a7c6d35bb5f11aa2b076eaacde06e66a08176eb3b3d362d80eb91bd8"
+file = { "pe-core-g14-448-fp16.safetensors" = "465dc778fbcc737be76d551ed5e66b84239c99defe14a4c21fdfe7ea1649eb5e" }
