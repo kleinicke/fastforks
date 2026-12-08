@@ -6,6 +6,7 @@ import json
 import struct
 
 import numpy as np
+
 from convert_fp16 import convert  # tools/, on the test path
 
 
