@@ -452,9 +452,10 @@ def tolerance(ref: str, mode: str | None = None) -> dict[str, float]:
     """The family's `[tolerance]`; a `[refs]` entry may override `gpu_mean`, `gpu_p99`, `gpu_extra`, `cpu_extra` and
     `cpu_outliers`.
 
-    `gpu_mean_<mode>` / `gpu_p99_<mode>` / `gpu_extra_<mode>` (family or ref) bound one mode only, e.g. a kernels path that is much
-    closer to the reference than portable fp16, so a bound fitted to portable would not catch a kernels regression. Sparse
-    matchers take `gpu_min_recall_<mode>` / `gpu_min_match_<mode>` the same way (a kernels path that keeps different
+    `gpu_mean_<mode>` / `gpu_p99_<mode>` / `gpu_extra_<mode>` (family or ref) bound one mode only, e.g. a kernels
+    path that is much closer to the reference than portable fp16, so a bound fitted to portable would not catch a
+    kernels regression. Sparse matchers take `gpu_min_recall_<mode>` / `gpu_min_match_<mode>` the same way (a
+    kernels path that keeps different
     keypoints than portable but matches better on the task).
     """
     own = {
