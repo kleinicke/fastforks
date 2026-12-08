@@ -66,6 +66,7 @@ class Classes:
         self.serial = set(cfg.get("serial_files", []))
         self.parallel_ok = set(cfg.get("parallel_ok_files", []))
         self.chunk = cfg.get("chunk", {})
+        self.file_gb = cfg.get("file_vram_gb", {})  # per-file VRAM estimate; replaces the per-ref table (see toml)
         self.worktree, self.big, self.default_gb = worktree, big_gb, default_gb
         self.vram = vram_table(worktree)
         self.refs = sorted(self.vram, key=len, reverse=True)
@@ -78,6 +79,8 @@ class Classes:
         return self._timed[path]
 
     def gb(self, nodeid: str) -> float | None:
+        if nodeid.split("::")[0] in self.file_gb:
+            return self.file_gb[nodeid.split("::")[0]]
         hits = [self.vram[r] for r in self.refs if r in nodeid]
         return max(hits) if hits else None
 
@@ -133,7 +136,8 @@ def run_unit(unit: dict, outdir: Path, tmp: Path, threads: int) -> dict:
 def cgroup_mem_gb() -> float:
     try:
         cg = Path("/sys/fs/cgroup") / Path("/proc/self/cgroup").read_text().split("::")[1].strip().lstrip("/")
-        return int((cg / "memory.current").read_text()) / 2**30
+        stat = dict(ln.split() for ln in (cg / "memory.stat").read_text().splitlines())
+        return (int(stat["anon"]) + int(stat.get("shmem", 0))) / 2**30  # file cache is reclaimable, not counted
     except (OSError, IndexError, ValueError):
         return 0.0
 

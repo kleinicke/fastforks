@@ -23,3 +23,9 @@ parallel_ok_files = ["tests/test_kernels.py", "tests/test_family_smoke.py", "tes
 [chunk]
 "tests/test_family_smoke.py" = 8
 "tests/test_fp16_batchnorm.py" = 4
+
+# Files whose tests run the model at a small fixed size: the benchmark peaks in docs/data (994x1482 inputs, batches) do
+# not apply, so these use a per-file estimate (GB) instead of the per-ref table. Check against the logged VRAM peak.
+[file_vram_gb]
+"tests/test_family_smoke.py" = 2.5
+"tests/test_fp16_batchnorm.py" = 1.5
