@@ -273,6 +273,10 @@ class TestMpsRouting:
     def test_portable_stays_on_pytorch(self):
         assert self.route("crestereo-eth3d", mode="portable") is None
 
+    def test_a_bfloat16_only_port_is_the_default_where_mps_cannot_run(self):
+        card, variant = registry.resolve("depth", "marigold-v2-depth")
+        assert core_model._mlx_for_mps(card, variant, "auto", None, cpu_default=True) == ("portable", "bfloat16")
+
     def test_a_family_without_a_measured_route_takes_mlx_float32_by_default(self, monkeypatch):
         """sapiens2-normal's MPS is validated against the CPU only: without a golden run to route by, the Mac default
         stays MLX float32 (also what a family without MPS gets instead of the CPU)."""
