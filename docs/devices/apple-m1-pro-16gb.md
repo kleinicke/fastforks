@@ -40,7 +40,7 @@ there on MPS). The spring variants are faster by design: they halve the input fi
 | software | macOS 27, torch 2.14 |
 | torch (rows) | 2.14.1 |
 | measured | 2026-11-06 to 2026-12-08 |
-| rows | 2411 in `docs/data/speed/apple-m1-pro-16gb.jsonl` |
+| rows | 2413 in `docs/data/speed/apple-m1-pro-16gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -68,10 +68,10 @@ Protocol: first call, 4 warm-up, median of 5 synchronised calls (tools/speed_sur
 | [`fast-acvnet-generalization`](../models/stereo.md#fast_acvnet) | 1334 | 557 | 410 | unsupported | – | – | 4975 | 3819 | – |
 | [`fast-acvnet-kitti12`](../models/stereo.md#fast_acvnet) | 1334 | 540 | 397 | unsupported | – | – | 4976 | 3817 | – |
 | [`fast-acvnet-kitti15`](../models/stereo.md#fast_acvnet) | 1334 | 537 | 397 | unsupported | – | – | 4974 | 3822 | – |
-| [`fast-acvnet-plus-generalization`](../models/stereo.md#fast_acvnet) | 1764 | 513 | 401 | unsupported | – | – | 4992 | 3843 | – |
-| [`fast-acvnet-plus-kitti12`](../models/stereo.md#fast_acvnet) | 1761 | 512 | 401 | unsupported | – | – | 3963 | 3839 | – |
-| [`fast-acvnet-plus-kitti15`](../models/stereo.md#fast_acvnet) | 1762 | 512 | 402 | unsupported | – | – | 4991 | 2814 | – |
-| [`fast-acvnet-plus-sceneflow`](../models/stereo.md#fast_acvnet) | 1762 | 513 | 402 | unsupported | – | – | 3962 | 3844 | – |
+| [`fast-acvnet-plus-generalization`](../models/stereo.md#fast_acvnet) | 1764 | 532 | 409 | unsupported | – | – | 4992 | 3845 | – |
+| [`fast-acvnet-plus-kitti12`](../models/stereo.md#fast_acvnet) | 1761 | 521 | 405 | unsupported | – | – | 3963 | 3844 | – |
+| [`fast-acvnet-plus-kitti15`](../models/stereo.md#fast_acvnet) | 1762 | 516 | 428 | unsupported | – | – | 4991 | 3844 | – |
+| [`fast-acvnet-plus-sceneflow`](../models/stereo.md#fast_acvnet) | 1762 | 532 | 401 | unsupported | – | – | 3962 | 3842 | – |
 | [`fast-acvnet-sceneflow`](../models/stereo.md#fast_acvnet) | 1333 | 537 | 396 | unsupported | – | – | 4980 | 3819 | – |
 | [`fast-foundationstereo`](../models/stereo.md#c_foundationstereo) | 9528 | 3471 | 2477 | unsupported | – | – | 12528 | 8462 | – |
 | [`foundationstereo-vit-l`](../models/stereo.md#foundationstereo) | OOM | 30919 | 25647 | 24480 | – | 1.0x | – | 13761 | 13277 |
@@ -151,7 +151,7 @@ Note: no Metal kernels for this family (card mps_kernels).
 | model | time (ms): original fp32 | portable fp32 | portable fp16 | kernels fp32 | kernels fp16 | kernels bf16 | kernels speed-up: vs original | vs portable | peak memory (MiB, process footprint, fastest dtype): original | portable | kernels |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | [`any2full-b`](../models/depth.md#any2full) | – | 292 | 268 | – | unsupported | – | – | – | – | 2198 | – |
-| [`any2full-l`](../models/depth.md#any2full) | – | 742 | 684 | – | unsupported | – | – | – | – | 3956 | – |
+| [`any2full-l`](../models/depth.md#any2full) | – | 851 | 752 | – | unsupported | – | – | – | – | 3970 | – |
 | [`any2full-s`](../models/depth.md#any2full) | – | 130 | 118 | – | unsupported | – | – | – | – | 1641 | – |
 | [`da3-giant-1.1`](../models/depth.md#depth_anything_3) | 898 | 833 | 759 | – | unsupported | – | – | – | 8269 | 7243 | – |
 | [`da3-large-1.1`](../models/depth.md#depth_anything_3) | 412 | 336 | 318 | – | unsupported | – | – | – | 4019 | 2520 | – |
@@ -174,7 +174,7 @@ Note: no Metal kernels for this family (card mps_kernels).
 | [`distill-any-depth-s`](../models/depth.md#depth_anything_v2) | 109 | 101 | 79.3 | – | unsupported | – | – | – | 1868 | 1570 | – |
 | [`lingbot-depth`](../models/depth.md#lingbot_depth) | – | 3363 | 3376 | – | unsupported | – | – | – | – | 4011 | – |
 | [`lingbot-depth-dc`](../models/depth.md#lingbot_depth) | – | 3363 | 3374 | – | unsupported | – | – | – | – | 4012 | – |
-| [`lotus-normal-d-v1-1`](../models/depth.md#lotus) | 42030 | 2019 | 1459 | – | unsupported | – | – | – | 12351 | 5628 | – |
+| [`lotus-normal-d-v1-1`](../models/depth.md#lotus) | 42030 | 1777 | 1634 | – | unsupported | – | – | – | 12351 | 5380 | – |
 | [`lotus-normal-g-v1-1`](../models/depth.md#lotus) | 39522 | 1855 | 1461 | – | unsupported | – | – | – | 12354 | 5628 | – |
 | [`marigold-depth-v1-1`](../models/depth.md#marigold) | 3237 | 2983 | 2492 | – | unsupported | – | – | – | 10462 | 5123 | – |
 | [`marigold-normals-lcm-v0-1`](../models/depth.md#marigold_normals) | 2639 | 1798 | 1514 | – | unsupported | – | – | – | 10318 | 5602 | – |
@@ -409,7 +409,7 @@ Note: no Metal kernels for this family (card mps_kernels).
 | [`inspyrenet-fast`](../models/matting.md#inspyrenet) | 225 | 177 | 154 | unsupported | unsupported | 2304 | 2090 |
 | [`isnet`](../models/matting.md#isnet) | 156 | 153 | 127 | – | unsupported | 2032 | 1767 |
 | [`isnet-general-use`](../models/matting.md#isnet) | 156 | 157 | 130 | – | unsupported | 2030 | 1746 |
-| [`matanyone`](../models/matting.md#matanyone) | 6473 | 3444 | 3091 | unsupported | – | 6365 | 3838 |
+| [`matanyone`](../models/matting.md#matanyone) | 6473 | 3435 | 3080 | unsupported | unsupported | 6365 | 3849 |
 | [`rmbg-2.0`](../models/matting.md#birefnet) | – | 1096 | 1008 | – | unsupported | – | 5434 |
 | [`u2net`](../models/matting.md#u2net) | 80.7 | 81.6 | 79.4 | – | unsupported | 1910 | 1885 |
 | [`u2net-human-seg`](../models/matting.md#u2net) | 81.7 | 81.7 | 75.1 | – | unsupported | 1911 | 1884 |
@@ -730,7 +730,7 @@ Note: no Metal kernels for this family (card mps_kernels).
 | [`tipsv2-b14`](../models/features.md#tipsv2) | 31.7 | 25.9 | 24.0 | unsupported | – | – | 930 | 777 | – |
 | [`tipsv2-l14`](../models/features.md#tipsv2) | 78.5 | 72.3 | 61.7 | unsupported | – | – | 3149 | 1574 | – |
 | [`vjepa2-vitg-fpc64-256`](../models/features.md#vjepa2) | – | 175 | 148 | unsupported | – | – | – | 5127 | – |
-| [`vjepa2-vitl-fpc64-256`](../models/features.md#vjepa2) | – | 56.3 | 48.8 | – | – | – | – | 1778 | – |
+| [`vjepa2-vitl-fpc64-256`](../models/features.md#vjepa2) | – | 57.3 | 49.1 | unsupported | – | – | – | 1778 | – |
 
 Note: no Metal kernels for this family (card mps_kernels).
 
@@ -844,10 +844,10 @@ Note: no Metal kernels for this family (card mps_kernels).
 | [`memflow`](../models/flow.md#memflow) | OOM | 10016 | – | – | unsupported | – | – | – | 12659 | – |
 | [`memflow-kitti`](../models/flow.md#memflow) | OOM | 9826 | – | – | unsupported | – | – | – | 12656 | – |
 | [`memflow-sintel`](../models/flow.md#memflow) | OOM | 10075 | – | – | unsupported | – | – | – | 12787 | – |
-| [`memfof`](../models/flow.md#memfof) | 3625 | 3054 | – | – | unsupported | – | – | 5212 | 5038 | – |
+| [`memfof`](../models/flow.md#memfof) | 3625 | 2795 | – | – | unsupported | – | – | 5212 | 5044 | – |
 | [`memfof-kitti`](../models/flow.md#memfof) | – | 99026 | – | – | unsupported | – | – | – | 13211 | – |
 | [`memfof-sintel`](../models/flow.md#memfof) | – | OOM | – | – | unsupported | – | – | – | – | – |
-| [`memfof-spring`](../models/flow.md#memfof) | – | 3060 | – | – | unsupported | – | – | – | 5037 | – |
+| [`memfof-spring`](../models/flow.md#memfof) | – | 2792 | – | – | unsupported | – | – | – | 5044 | – |
 | [`neuflow-v2`](../models/flow.md#neuflow_v2) | OOM | 761 | 702 | – | unsupported | – | – | – | 11081 | – |
 | [`neuflow-v2-sintel`](../models/flow.md#neuflow_v2) | OOM | 739 | 721 | – | unsupported | – | – | – | 11374 | – |
 | [`neuflow-v2-things`](../models/flow.md#neuflow_v2) | OOM | 762 | 739 | – | unsupported | – | – | – | 11717 | – |
