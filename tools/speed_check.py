@@ -294,7 +294,7 @@ def lib_inputs(model: Any, task: str, ref: str, inp: dict[str, str]) -> tuple[tu
     """The call arguments of a floor row: the real scene image(s) it names, else the task's synthetic bench_inputs."""
     from fastforks._core.bench import BenchSize, bench_inputs  # noqa: PLC0415
 
-    h, w = (int(v) for v in inp["label"].split("x"))
+    h, w = (int(v) for v in inp["label"].split("x")[-2:])  # `HxW`; `NxHxW` labels carry the view / frame count first
     if ref in SWAPPED:
         h, w = w, h
     args, kw = bench_inputs(model, BenchSize(h, w, VIEWS.get(ref, 8)))

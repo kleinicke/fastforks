@@ -141,14 +141,14 @@ _LAS2_S: _Resources = (
 )
 _LAS2_M: _Resources = (_LAS2_S[0], ("c41b61efce9b36e6b8b38b580421cd20cc9e84a47f0f45361767281938f69696",))
 _GWCNET_GC: _Resources = (
-    ("cfnet_volume@705cd0d85dc1:sm_120", *_IGEV_KERNELS),
+    ("cfnet_volume@705cd0d85dc1:sm_120", *_IGEV_KERNELS, "stereo_regress@bbb6c0b528b5:sm_120"),
     ("95c9647f4896af1c9a3f2bb2e9989a569dde57c31b5a1b7830379b1d3434d13a",),
 )
 _BISENET_FACE_PARSING: _Resources = (
     _IGEV_KERNELS,
     ("468e13ca13a9b43cc0881a9f99083a430e9c0a38abd935431d1c28ee94b26567",),
 )
-_PSMNET: _Resources = (_IGEV_KERNELS, ("eb3029f7ed5e62eae26dff42e3e5a44d47f014292ff680c7d76adca4749a9113",))
+_PSMNET: _Resources = ((*_IGEV_KERNELS, "stereo_regress@bbb6c0b528b5:sm_120"), ("eb3029f7ed5e62eae26dff42e3e5a44d47f014292ff680c7d76adca4749a9113",))
 _S2M2_S: _Resources = (
     ("cudnn_hacc@cudnn92400", "s2m2@73d0d3fa70d2:sm_120", "s2m2_cutlass@3aec99821257:sm_120"),
     ("93f7177d8159d6666506df3abb0cdd75473614fab0e39f25e397acade0f9e241",),
@@ -518,7 +518,12 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         (("f32-bchw-contiguous", (1, 3, 256, 384)), ("f32-bchw-contiguous", (1, 3, 256, 384))),
     ): _profiles(
         (
-            ("cfnet_volume@705cd0d85dc1:sm_120", *_IGEV_KERNELS),
+            (
+                "cascade_volume@505aba65adf2:sm_120",
+                "cfnet_volume@705cd0d85dc1:sm_120",
+                *_IGEV_KERNELS,
+                "stereo_regress@bbb6c0b528b5:sm_120",
+            ),
             ("9d30ee767111718e87728e09587263d0edecca76319e8cdbdd789946014ce85f",),
         ),
         _TORCH_214_NATIVE,
@@ -533,7 +538,12 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         (("f32-bchw-contiguous", (1, 3, 256, 384)), ("f32-bchw-contiguous", (1, 3, 256, 384))),
     ): _profiles(
         (
-            ("cfnet_volume@705cd0d85dc1:sm_120", *_IGEV_KERNELS),
+            (
+                "cascade_volume@505aba65adf2:sm_120",
+                "cfnet_volume@705cd0d85dc1:sm_120",
+                *_IGEV_KERNELS,
+                "stereo_regress@bbb6c0b528b5:sm_120",
+            ),
             ("8a3638501cd5d4cb31d6ec523757134db967db8139715443d83f08913bffa8ab",),
         ),
         _TORCH_214_NATIVE,
@@ -2275,17 +2285,6 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
             ("2b70ddf51d2b9e026b340030c7d9bd2cdca2532d081ec16fce8d1695b0ce6d98",),
         ),
         _TORCH_214_NATIVE,
-    ),
-    # edgetam@1 1024x1024. Deltas: -0.720 ms (7.602 -> 6.882; res 152 -> 272 MB).
-    # Rows in the maintainers' log: kgap/ga_edgetam.jsonl
-    (
-        "edgetam@1",
-        "kernels",
-        "float16",
-        "prompt-decode",
-        (("f32-pn2-cuda-contiguous", (1, 1, 2)), ("torch.int64-pn-cuda-contiguous", (1, 1))),
-    ): _profiles(
-        (_FVM_KERNELS, ("ed2d4850b8792c239689b043c47046ec239b6e808a3d9b6ae676c803fd8780df",)), _TORCH_214_NATIVE
     ),
     # mobile-sam@1 1024x1024. Deltas: -2.099 ms (9.201 -> 7.102).
     # Rows in the maintainers' log: kgap/ga_batch13.jsonl
