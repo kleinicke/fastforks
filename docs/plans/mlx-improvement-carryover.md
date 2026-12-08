@@ -1176,3 +1176,11 @@ after that one; filled = the run after. First call in s, never built / evicted /
   built). Not changed: the shared hot kernel of many families, and by the 2026-12-05 finding custom sources stay cached,
   so only the very first run on a machine would gain.
 
+
+## Tried and left (2026-12-08, M1 Pro 16 GB)
+
+- New-size and first-call delay, 14 models: with a filled shader cache nothing worth fixing; further sizes cost the same
+  as warm (about 0.05 s). Left unexplained: da3-giant-1.1 +0.4 s, sam3 +0.2 s on the first call.
+- SAM 3D Body, both hands in one backbone call and one decoder pass (float16, one person): 1563 -> 1514 ms (-3 %), MLX
+  peak +3 to +6 %. Not built.
+- GIMM-VFI-R, concat / slice_update lead: about 2 % of the residual blocks (the gain there was the Winograd decoder).
