@@ -227,3 +227,31 @@ def _local_urls(monkeypatch):
     monkeypatch.setattr(files, "_INSECURE_OK", True)
     monkeypatch.setattr(files, "_ping", lambda _url: None)  # no download-count requests (test_files checks them)
     monkeypatch.setattr(files, "_COUNTED", set())
+
+
+_XDIST_CONTROLLER = False  # under `-n`, the controller sees every report again: only the workers write timings
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    global _XDIST_CONTROLLER  # noqa: PLW0603
+    _XDIST_CONTROLLER = bool(getattr(config.option, "numprocesses", None)) and not hasattr(config, "workerinput")
+
+
+def pytest_runtest_logreport(report: pytest.TestReport) -> None:
+    """`FF_TEST_TIMINGS=<file>`: append one JSON line per finished test phase (`worker`, `id`, `phase`, `sec`,
+    `outcome`), also from xdist workers, so a run's time per file / ref / worker can be summed afterwards
+    (`pytest -v` logs have no times). Off by default."""
+    path = os.environ.get("FF_TEST_TIMINGS")
+    if not path or _XDIST_CONTROLLER:
+        return
+    import json  # noqa: PLC0415
+
+    row = {
+        "worker": os.environ.get("PYTEST_XDIST_WORKER", "main"),
+        "id": report.nodeid,
+        "phase": report.when,
+        "sec": round(report.duration, 3),
+        "outcome": report.outcome,
+    }
+    with Path(path).open("a") as f:  # one short write per line: appends from several workers do not interleave
+        f.write(json.dumps(row) + "\n")
