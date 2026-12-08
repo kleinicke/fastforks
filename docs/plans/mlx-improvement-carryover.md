@@ -1156,7 +1156,7 @@ Not wins:
 - raft-small (448x1024, 87 ms): 12 iterations x 4.8 ms (corr 1.0), fnet 10.2, cnet 6.5. The per-iteration `mx.eval` costs most. `async_eval` -5 % but peak 190 -> 271 MB (large 197 -> 355); eval every 2 iterations 87.0 -> 84.1 ms at 448x1024 but at 1088x1920 peak 452 -> 772 MB with no speedup. Reverted.
 - rtmw-x-384 (batch 4, eager 151.6 ms): head 42.6 ms, `final_layer2` (24x18x960 -> 133, 7x7, fp32 by design) 19.7 ms at 1.1 TFLOP/s; fp32 GEMM with huge K is 33 ms against 7.4 fp16. Padded Cout, grouped split-K (3x slower), chunked sums, per-tap GEMM (17.9) and im2col (82) no better. Needs a custom fp32 kernel or an fp16 head (card rules it out). rtmpose-m head 2.4 of 18 ms.
 
-Not looked at: ViTPose head (SAM / SAM 2 prompting: see "Tried and left").
+ViTPose head and SAM / SAM 2 prompting: see "Tried and left".
 
 ## Cold start re-measured (2026-12-08, no change)
 
@@ -1193,3 +1193,8 @@ after that one; filled = the run after. First call in s, never built / evicted /
   call -3 to -4 % (fp16 2441 -> 2337 ms, fp32 3620 -> 3502), MLX peak unchanged, outputs move by rounding. Below the 5 %
   bar, not kept. A simdgroup-matrix implicit GEMM was no faster than `mx.conv2d`; the Winograd forms raise the peak
   (`conv3x3`) or gain nothing on 64 -> 32 (`wino`). The rest of the call is wide convs at 3.5-4 TFLOP/s or more.
+- ViTPose head (`vitpose-plus-small`, 15 people, call float16 61 ms / float32 70 ms; head 13 ms, of it the second
+  transposed conv 9.5, DARK 2): that conv as the first one's GEMM + overlap-add, three people at a time, is 1.8-2.6 ms
+  faster alone but in the whole call 61.6 -> 60.1-60.4 ms fp16 and nothing in fp32, MLX peak +20-50 MiB; not kept
+  (`plus-large`: the head is under 4 % of the call). One graph or `mx.compile` for the blocks: same time, peak higher.
+  People count 1-48: time linear, first call at a new count the same as warm (P=1: +8 ms).
