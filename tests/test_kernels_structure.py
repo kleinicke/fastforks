@@ -1,13 +1,12 @@
 """The max fusion passes convert as many modules as before `_core.patch.override`: an exact `type(m) is X` check on a
 module that an earlier pass already overrode is False (`type(m)` is a per-instance subclass, see `base_type`), so a
-later pass silently skips it and kernels runs slower with the same output (the goldens cannot see it).
-`EXPECTED` was recorded on main f5927bc and eaac007 (bound-method overrides, no class swap; AANet, FS-S and
-LAS2-S re-recorded on main e7cf4f8, where the 10-29..10-31 kernel rounds only added overrides; AANet, BridgeDepth,
-FS-S, HITNet and NMRF on main 8f373685, likewise only added overrides; BridgeDepth, CAS-GWCNet, DEFOM, GWCNet,
-Metric3D, NMRF and PSMNet re-recorded on v0.3.1 2026-11-29: every count only grew; CFNet, Metric3D, RT-MONSTER++, WAFT-Stereo and ZoeDepth on 2026-12-08, likewise only added overrides, CFNet moved 4 Conv2d under hourglass overrides): the smallest variant of
-each family with a kernels backend plus `_VARIANTS`, loaded on CUDA and called once at its minimum input size (some
-passes
-run on the first call)."""
+later pass silently skips it and kernels runs slower with the same output (the goldens cannot see it). `EXPECTED` was
+recorded on main f5927bc and eaac007 (bound-method overrides, no class swap; AANet, FS-S and LAS2-S re-recorded on
+main e7cf4f8, where the 10-29..10-31 kernel rounds only added overrides; AANet, BridgeDepth, FS-S, HITNet and NMRF on
+main 8f373685, likewise only added overrides; BridgeDepth, CAS-GWCNet, DEFOM, GWCNet, Metric3D, NMRF and PSMNet re-
+recorded on v0.3.1 2026-11-29: every count only grew; CFNet, Metric3D, RT-MONSTER++, WAFT-Stereo and ZoeDepth on
+2026-12-08, likewise only added overrides): the smallest variant of each family with a kernels backend plus
+`_VARIANTS`, loaded on CUDA and called once at its minimum input size (some passes run on the first call)."""
 
 from __future__ import annotations
 
