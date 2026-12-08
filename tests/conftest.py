@@ -157,8 +157,27 @@ def _sweep_ref(item: pytest.Item) -> str | None:
     return callspec.params.get("ref")
 
 
+def _skip_unavailable_backends(items) -> None:
+    """`mlx` tests need the `mlx` package, `mps` tests an Apple GPU: one skip with a reason here instead of a guard in
+    each test (`tests/test_test_setup.py` requires the marks). Same outcome as the in-body guards they replace."""
+    import importlib.util  # noqa: PLC0415
+
+    mlx = [i for i in items if i.get_closest_marker("mlx")]
+    if mlx and importlib.util.find_spec("mlx") is None:
+        for item in mlx:
+            item.add_marker(pytest.mark.skip(reason="mlx: the mlx package is not installed"))
+    mps = [i for i in items if i.get_closest_marker("mps")]
+    if mps:
+        import torch  # noqa: PLC0415 - only when MPS tests were collected
+
+        if not torch.backends.mps.is_available():
+            for item in mps:
+                item.add_marker(pytest.mark.skip(reason="mps: no Apple GPU (MPS)"))
+
+
 def pytest_collection_modifyitems(config, items):
-    """Tests marked `slow` are skipped without `--slow`, tests marked `gpu` without a usable CUDA device. The
+    """Tests marked `slow` are skipped without `--slow`, tests marked `gpu` without a usable CUDA device, `mlx` / `mps`
+    without the package / an Apple GPU. The
     ref-parametrized tests of `LOAD_ONCE` modules run as one block, grouped by ref (in collection order within a ref),
     at the place of the first of them: `sweep_model` then loads each model once. Tests do not depend on order."""
     if not config.getoption("--slow"):
@@ -173,6 +192,7 @@ def pytest_collection_modifyitems(config, items):
         if not torch.cuda.is_available():
             for item in gpu:
                 item.add_marker(pytest.mark.skip(reason="gpu: no usable CUDA device"))
+    _skip_unavailable_backends(items)
     done = os.environ.get("FF_DESELECT_FILE")  # node ids (one per line) that passed in an earlier run
     if done:
         skip_ids = set(Path(done).read_text().split("\n"))
