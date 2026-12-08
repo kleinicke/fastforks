@@ -55,11 +55,11 @@ Protocol: first call, 4 warm-up, median of 5 synchronised calls (tools/speed_sur
 | [`gwcnet-gc-sceneflow`](../models/stereo.md#gwcnet) | 2825 | 1773 | unsupported | – | – | 3528 | – |
 | [`hitnet-eth3d`](../models/stereo.md#hitnet) | 228 | 130 | unsupported | – | – | 1209 | – |
 | [`hitnet-middlebury-d400`](../models/stereo.md#hitnet) | 746 | 436 | unsupported | – | – | 1934 | – |
-| [`igev-plusplus-eth3d`](../models/stereo.md#igev_plusplus) | 9778 | 6064 | 7868 | 5726 | 1.1x | 3052 | 2959 |
-| [`igev-plusplus-kitti12`](../models/stereo.md#igev_plusplus) | 9294 | 5865 | 9028 | 5941 | 1.0x | 2895 | 2903 |
+| [`igev-plusplus-eth3d`](../models/stereo.md#igev_plusplus) | 9414 | 5446 | 9042 | 5505 | 1.0x | 2878 | 2877 |
+| [`igev-plusplus-kitti12`](../models/stereo.md#igev_plusplus) | 9054 | 5475 | 9089 | 5555 | 1.0x | 2873 | 2869 |
 | [`igev-plusplus-kitti15`](../models/stereo.md#igev_plusplus) | 7293 | 5773 | 7862 | 5701 | 1.0x | 2931 | 2962 |
 | [`igev-plusplus-middlebury`](../models/stereo.md#igev_plusplus) | 9239 | 5813 | 10050 | 6083 | 1.0x | 3051 | 3006 |
-| [`igev-plusplus-sceneflow`](../models/stereo.md#igev_plusplus) | 9397 | 5822 | 7876 | 5724 | 1.0x | 2914 | 2963 |
+| [`igev-plusplus-sceneflow`](../models/stereo.md#igev_plusplus) | 9095 | 5456 | 8999 | 5421 | 1.0x | 2878 | 2879 |
 | [`igev-stereo-eth3d`](../models/stereo.md#igev_stereo) | 4482 | 3323 | unsupported | – | – | 2315 | – |
 | [`igev-stereo-kitti12`](../models/stereo.md#igev_stereo) | 4448 | 3319 | unsupported | – | – | 2344 | – |
 | [`igev-stereo-kitti15`](../models/stereo.md#igev_stereo) | 4466 | 3277 | unsupported | – | – | 2350 | – |

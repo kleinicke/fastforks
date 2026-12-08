@@ -6261,19 +6261,19 @@
   },
   "igev-plusplus-eth3d@1": {
    "auto": [
-    "kernels",
+    "portable",
     "float16"
    ],
    "dtypes": {
-    "float16": "kernels",
+    "float16": "portable",
     "float32": "kernels"
    },
    "mlx_default": [
-    "kernels",
+    "portable",
     "float16"
    ],
    "mlx": {
-    "float16": "kernels",
+    "float16": "portable",
     "float32": "kernels"
    },
    "mps_auto": [
@@ -6293,8 +6293,13 @@
    }
   },
   "igev-plusplus-kitti12@1": {
+   "auto": [
+    "portable",
+    "float16"
+   ],
    "dtypes": {
-    "float32": "kernels"
+    "float16": "portable",
+    "float32": "portable"
    },
    "mlx_default": [
     "portable",
@@ -6302,7 +6307,7 @@
    ],
    "mlx": {
     "float16": "portable",
-    "float32": "kernels"
+    "float32": "portable"
    },
    "mps_auto": [
     "",
