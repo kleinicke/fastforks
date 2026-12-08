@@ -1199,3 +1199,6 @@ after that one; filled = the run after. First call in s, never built / evicted /
   faster alone but in the whole call 61.6 -> 60.1-60.4 ms fp16 and nothing in fp32, MLX peak +20-50 MiB; not kept
   (`plus-large`: the head is under 4 % of the call). One graph or `mx.compile` for the blocks: same time, peak higher.
   People count 1-48: time linear, first call at a new count the same as warm (P=1: +8 ms).
+- IGEV++ float32 rows, 7.9 s (2026-11-26) vs about 9 s (12-08): not shown to be a regression. The five checkpoints share
+  one network, and rows recorded at one commit (59ec22c18, portable) range from 7.2 to 9.8 s. Compare float32 changes only
+  with interleaved runs; not re-measured.
