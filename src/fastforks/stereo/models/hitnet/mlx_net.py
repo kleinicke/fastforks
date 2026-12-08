@@ -111,6 +111,119 @@ def _pw(x: mx.array, c: tuple[mx.array, mx.array]) -> mx.array:
     return mx.addmm(b, x, w.T)
 
 
+# `_input`'s pad, grey and scale: one thread per pixel of the padded batch (left, then right) in one pass over the two
+# NCHW images; as MLX operations, five float32 copies of both (8 ms at 994 x 1482)
+_IMAGES = """
+const int h = left_shape[2], w = left_shape[3];
+const uint gx = thread_position_in_grid.x, gy = thread_position_in_grid.y, n = thread_position_in_grid.z;
+const device float* im = n == 0 ? left : right;
+float c[3];
+for (int k = 0; k < 3; ++k) {
+    c[k] = int(gy) < h && int(gx) < w ? im[(size_t(k) * h + gy) * w + gx] : (n == 0 ? pad_left : pad_right);
+}
+device T* o = out + ((size_t(n) * HP + gy) * WP + gx) * CH;
+if (CH == 1) {
+    const float a = 0.299f * c[0];
+    const float b = 0.587f * c[1];
+    const float g = a + b;
+    const float d = 0.114f * c[2];
+    const float grey = g + d;
+    const float t = grey * float(2.0f / 255.0f);
+    o[0] = T(t - 1.0f);
+} else {
+    for (int k = 0; k < CH; ++k) {
+        const float t = c[k] * float(2.0f / 255.0f);
+        o[k] = T(t - 1.0f);
+    }
+}
+"""
+
+
+# `_up_merge`: one thread per pixel of the skip; its child `(kh, kw)` of the 2 x 2 transposed convolution (with bias and
+# LeakyReLU), then the two 1 x 1 merge halves, summed in float32 (7 -> 2 ms per image at 512 x 744 -> 1024 x 1488)
+_UP_MERGE = """
+const uint X = thread_position_in_grid.x, Y = thread_position_in_grid.y, n = thread_position_in_grid.z;
+const int h = x_shape[1], w = x_shape[2];
+const device T* px = x + ((size_t(n) * h + Y / 2) * w + X / 2) * CIN;
+const size_t at = ((size_t(n) * s_shape[1] + Y) * s_shape[2] + X);
+const device T* ps = s + at * CS;
+const int child = int((Y % 2) * 2 + X % 2) * CD;
+float4 d[CD / 4];
+for (int j = 0; j < CD / 4; ++j) {
+    float4 acc = float4(bt[child + 4 * j], bt[child + 4 * j + 1], bt[child + 4 * j + 2], bt[child + 4 * j + 3]);
+    for (int i = 0; i < CIN; ++i) {
+        const device T* row = wt + i * (4 * CD) + child + 4 * j;
+        acc += float(px[i]) * float4(row[0], row[1], row[2], row[3]);
+    }
+    const float4 r = float4(vec<T, 4>(acc));  // the roundings of the stored intermediates of the plain operations
+    d[j] = float4(vec<T, 4>(max(r, 0.2f * r)));
+}
+float4 skip[CS / 4];
+for (int j = 0; j < CS / 4; ++j) {
+    skip[j] = float4(ps[4 * j], ps[4 * j + 1], ps[4 * j + 2], ps[4 * j + 3]);
+}
+for (int o = 0; o < CO; ++o) {
+    float u = 0.0f;
+    for (int j = 0; j < CD / 4; ++j) {
+        const device T* row = wu + o * CD + 4 * j;
+        u += dot(d[j], float4(row[0], row[1], row[2], row[3]));
+    }
+    float v = float(b[o]);
+    for (int j = 0; j < CS / 4; ++j) {
+        const device T* row = ws + o * CS + 4 * j;
+        v += dot(skip[j], float4(row[0], row[1], row[2], row[3]));
+    }
+    const float y = float(T(float(T(u)) + float(T(v))));
+    out[at * CO + o] = T(max(y, 0.2f * y));
+}
+"""
+
+
+# `_refine_head`'s 1 x 1 convolution over `[features, hypothesis]` (bias, LeakyReLU) without storing the concatenation:
+# 10 -> 5 ms for the head at 1024 x 1536
+_JOIN = """
+const size_t at = thread_position_in_grid.x;
+const device T* pf = f + at * CF;
+const device float* ph = hyp + at * CH;
+float4 v[(CF + CH) / 4];
+for (int j = 0; j < CF / 4; ++j) {
+    v[j] = float4(pf[4 * j], pf[4 * j + 1], pf[4 * j + 2], pf[4 * j + 3]);
+}
+for (int j = 0; j < CH / 4; ++j) {
+    v[CF / 4 + j] = float4(T(ph[4 * j]), T(ph[4 * j + 1]), T(ph[4 * j + 2]), T(ph[4 * j + 3]));
+}
+for (int o = 0; o < CO; ++o) {
+    float y = float(b[o]);
+    for (int j = 0; j < (CF + CH) / 4; ++j) {
+        const device T* row = w + o * (CF + CH) + 4 * j;
+        y += dot(v[j], float4(row[0], row[1], row[2], row[3]));
+    }
+    out[at * CO + o] = T(max(y, 0.2f * y));
+}
+"""
+
+
+@functools.cache
+def _kernel(name: str) -> Any:  # noqa: ANN401 - an `mx.fast` kernel
+    if name == "images":
+        return mx.fast.metal_kernel(
+            name="hitnet_images",
+            input_names=["left", "right", "pad_left", "pad_right"],
+            output_names=["out"],
+            source=_IMAGES,
+        )
+    if name == "join":
+        return mx.fast.metal_kernel(
+            name="hitnet_join", input_names=["f", "hyp", "w", "b"], output_names=["out"], source=_JOIN
+        )
+    return mx.fast.metal_kernel(
+        name="hitnet_up_merge",
+        input_names=["x", "s", "wt", "bt", "wu", "ws", "b"],
+        output_names=["out"],
+        source=_UP_MERGE,
+    )
+
+
 def _upsample_hyp(hyp: mx.array, dmul: float, coef: float) -> mx.array:
     """2x tile upsampling of `[n, h, w, 16]`: `d' = dmul d + coef (+-dx +- dy)` per child, the rest nearest."""
     return ops.hitnet_upsample(hyp, dmul, coef)
@@ -229,15 +342,16 @@ class MlxHitnet:
         """Pad, scale and the first feature layer of both images (one batch)."""
         h, w = left.shape[2], left.shape[3]
         m = self.pad_multiple
-        widths = [(0, 0), (0, -h % m), (0, -w % m), (0, 0)]
-        imgs = [
-            mx.pad(x.transpose(0, 2, 3, 1), widths, constant_values=v)
-            for x, v in zip((left, right), self.pads, strict=True)
-        ]
-        x = mx.concatenate(imgs, axis=0)
-        if self.in_ch == 1:
-            x = 0.299 * x[..., 0:1] + 0.587 * x[..., 1:2] + 0.114 * x[..., 2:3]
-        return lrelu(conv2d((x * (2.0 / 255.0) - 1.0).astype(self.dtype), self.down1[0]))
+        hp, wp, ch = h + -h % m, w + -w % m, 1 if self.in_ch == 1 else 3
+        x = _kernel("images")(
+            inputs=[mx.contiguous(left), mx.contiguous(right), mx.array(self.pads[0]), mx.array(self.pads[1])],
+            template=[("T", self.dtype), ("CH", ch), ("HP", hp), ("WP", wp)],
+            grid=(wp, hp, 2),
+            threadgroup=(32, 8, 1),
+            output_shapes=[(2, hp, wp, ch)],
+            output_dtypes=[self.dtype],
+        )[0]
+        return lrelu(conv2d(x, self.down1[0]))
 
     def _down(self, x: mx.array, i: int) -> mx.array:
         """Skip `i + 1` of the contracting path."""
@@ -247,17 +361,24 @@ class MlxHitnet:
         return conv_lrelu(conv_lrelu(x, self.up1n), self.up2n)
 
     def _up_merge(self, x: mx.array, s: mx.array, i: int) -> mx.array:
-        """`lrelu(conv_up_0(cat(lrelu(deconv(x)), s)))`, without the concatenation.
-
-        The upsampled half of the merge matrix is applied before the pixel shuffle, the skip's half after it.
-        """
+        """`lrelu(conv_up_0(cat(lrelu(deconv(x)), s)))` as one Metal kernel (`_UP_MERGE`)."""
         wt, bt = self.upsample[i]
         wu, ws, b = self.up0[i]
-        n, h, wd, _ = x.shape
-        u = lrelu(mx.addmm(bt, x, wt)).reshape(n, h, wd, 4, -1) @ wu.T  # [n, h, w, 2 2, O]
-        u = u.reshape(n, h, wd, 2, 2, -1).transpose(0, 1, 3, 2, 4, 5).reshape(n, 2 * h, 2 * wd, -1)
-        u = u[:, : s.shape[1], : s.shape[2]]
-        return lrelu(u + mx.addmm(b, s, ws.T))
+        shape = (*s.shape[:3], wu.shape[0])
+        return _kernel("up_merge")(
+            inputs=[x, s, wt, bt, wu, ws, b],
+            template=[
+                ("T", x.dtype),
+                ("CIN", x.shape[3]),
+                ("CD", wu.shape[1]),
+                ("CS", s.shape[3]),
+                ("CO", wu.shape[0]),
+            ],
+            grid=(s.shape[2], s.shape[1], s.shape[0]),
+            threadgroup=(32, 8, 1),
+            output_shapes=[shape],
+            output_dtypes=[x.dtype],
+        )[0]
 
     def _up_convs(self, x: mx.array, i: int) -> mx.array:
         return conv_lrelu(conv_lrelu(x, self.up1[i]), self.up2[i])
@@ -307,7 +428,15 @@ class MlxHitnet:
             n, h, wd, _ = hyp.shape
             d = (hyp[..., 0:1] * st["sad_scale"]).reshape(n, 1, h, wd)
             fl = mx.concatenate([fl[..., :-3], ops.hitnet_refine_sad(d, fl, fr, out=fl.dtype)], axis=-1)
-        x = lrelu(_pw(mx.concatenate([fl, hyp.astype(fl.dtype)], axis=-1), st["conv1x1"]))
+        w, b = st["conv1x1"]
+        x = _kernel("join")(
+            inputs=[fl, hyp, w, b],
+            template=[("T", fl.dtype), ("CF", fl.shape[3]), ("CH", hyp.shape[3]), ("CO", w.shape[0])],
+            grid=(hyp.shape[0] * hyp.shape[1] * hyp.shape[2], 1, 1),
+            threadgroup=(256, 1, 1),
+            output_shapes=[(*hyp.shape[:3], w.shape[0])],
+            output_dtypes=[fl.dtype],
+        )[0]
         return conv_lrelu(x, st["net"][0])
 
     def _refine_blocks(self, r: int, lo: int, hi: int, x: mx.array) -> mx.array:

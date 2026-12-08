@@ -82,8 +82,8 @@ Protocol: first call, 4 warm-up, median of 5 synchronised calls (tools/speed_sur
 | [`great-igev-sceneflow`](../models/stereo.md#great_igev) | OOM | 10367 | 9090 | 9861 | – | 0.9x | – | 11106 | 10126 |
 | [`gwcnet-g-sceneflow`](../models/stereo.md#gwcnet) | 6074 | 4340 | 2378 | unsupported | – | – | 10858 | 6522 | – |
 | [`gwcnet-gc-sceneflow`](../models/stereo.md#gwcnet) | OOM | 3559 | 2759 | unsupported | – | – | – | 7601 | – |
-| [`hitnet-eth3d`](../models/stereo.md#hitnet) | unsupported | 307 | 313 | 136 | – | 2.3x | – | 4507 | 2486 |
-| [`hitnet-middlebury-d400`](../models/stereo.md#hitnet) | unsupported | 1155 | 1227 | 440 | – | 2.6x | – | 10563 | 4591 |
+| [`hitnet-eth3d`](../models/stereo.md#hitnet) | unsupported | 326 | 333 | 144 | – | 2.3x | – | 4527 | 2463 |
+| [`hitnet-middlebury-d400`](../models/stereo.md#hitnet) | unsupported | 974 | 973 | 459 | – | 2.1x | – | 5623 | 4568 |
 | [`igev-plusplus-eth3d`](../models/stereo.md#igev_plusplus) | 9851 | 10444 | 8613 | 6139 | 1.6x | 1.4x | 7730 | 6040 | 4971 |
 | [`igev-plusplus-kitti12`](../models/stereo.md#igev_plusplus) | 9779 | 8736 | 8051 | 5584 | 1.8x | 1.4x | 7841 | 6150 | 6003 |
 | [`igev-plusplus-kitti15`](../models/stereo.md#igev_plusplus) | 11619 | 10489 | 8597 | 6125 | 1.9x | 1.4x | 8295 | 6034 | 4967 |

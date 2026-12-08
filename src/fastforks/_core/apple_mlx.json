@@ -6067,7 +6067,12 @@
    }
   },
   "hitnet-eth3d@1": {
+   "auto": [
+    "portable",
+    "float16"
+   ],
    "dtypes": {
+    "float16": "portable",
     "float32": "portable"
    },
    "mlx_default": [
@@ -6111,6 +6116,7 @@
     "",
     "float16"
    ],
+   "mps_dtype": "float16",
    "passed": {
     "portable": [
      "float16",
