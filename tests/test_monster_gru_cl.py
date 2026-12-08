@@ -12,7 +12,10 @@ def test_convgru_cl_matches_cat():
     g = ConvGRU(16, 24).cuda().half().to(memory_format=torch.channels_last)
     h = torch.randn(1, 16, 20, 30, device="cuda", dtype=torch.half).contiguous(memory_format=torch.channels_last)
     cz, cr, cq = (torch.randn_like(h) for _ in range(3))
-    xs = [torch.randn(1, 8, 20, 30, device="cuda", dtype=torch.half), torch.randn(1, 16, 20, 30, device="cuda", dtype=torch.half)]
+    xs = [
+        torch.randn(1, 8, 20, 30, device="cuda", dtype=torch.half),
+        torch.randn(1, 16, 20, 30, device="cuda", dtype=torch.half),
+    ]
     with torch.no_grad():
         fast = g(h, cz, cr, cq, *xs)
         x = torch.cat(xs, 1)
