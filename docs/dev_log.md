@@ -48,4 +48,4 @@ big refs (> 3 GB peak, from `peak_reserved_mb` in `docs/data/*.jsonl`) and timed
 perf_counter, peak-memory or graph APIs, plus `tools/gpu_suite_classes.toml`) run one at a time afterwards; whatever failed
 in parallel is rerun alone (`DIFF-PASSED` = failed parallel, passes alone). One `shared/bin/gpulock` per group of ~4 min.
 The log has one `PASSED|FAILED|ERROR|SKIPPED <nodeid>` line per test plus unit/group lines with peak RAM / VRAM;
-`--skip-done LOG` (repeatable) resumes (a bare `tests/x.py` line skips the file). `--dry-run` prints the classification.
+units are sized by estimated seconds (`--times`/`--skip-done` logs give seconds per test, `--chunk-sec` 150) and get a timeout of 3x their estimate (min 420 s, max 1800 s); a timed-out test is `TIMEOUT`, not a failure, and is rerun alone with its measured time. Correctness-only files (`correctness_files` in the toml) run big refs in the parallel lane with a capped VRAM estimate. `--skip-done LOG` (repeatable) resumes (a bare `tests/x.py` line skips the file). `--dry-run` prints the classification.

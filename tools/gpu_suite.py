@@ -37,7 +37,9 @@ TIMED = re.compile(
     r"perf_counter|time\.time\(\)|monotonic|max_memory_|memory_reserved|mem_get_info|nvidia-smi|CUDAGraph|"
     r"cuda\.Event|ru_maxrss|VmRSS|reset_peak"
 )
-UNIT_TIMEOUT = 420
+UNIT_TIMEOUT = 420  # minimum per-unit timeout (s); units get max(this, 3 x estimated seconds), at most MAX_TIMEOUT
+MAX_TIMEOUT = 1800
+DEFAULT_SEC = 4.0  # seconds per test of a file with no timing data
 
 
 def pytest_cmd(args: list[str]) -> list[str]:
@@ -102,17 +104,42 @@ class Classes:
         return g if g is not None else self.default_gb
 
 
-def make_units(ids: list[str], cls: Classes, serial: bool) -> list[dict]:
-    """Units = one pytest process: ids of one file (golden: blocks of 5 refs), chunked."""
+def load_times(logs: list[str]) -> dict[str, float]:
+    """Seconds per test of each file, from earlier suite logs (a unit line follows the result lines of its tests).
+    A timed-out unit counts its wall time over the tests that finished (all of it if none did)."""
+    acc: dict[str, list[float]] = {}
+    block: list[str] = []
+    for lg in logs:
+        for line in Path(lg).read_text().splitlines():
+            m = re.match(r"^(PASSED|FAILED|ERROR|SKIPPED|TIMEOUT|XFAIL|XPASS|DIFF-PASSED) (\S.*)$", line)
+            if m:
+                block.append(m.group(1))
+                continue
+            m = re.match(r"^-- \w+ unit (\S+?)#\d+ rc=(\d+) wall=([\d.]+)s tests=(\d+)", line)
+            if m:
+                n = max(1, sum(1 for b in block if b not in ("ERROR", "TIMEOUT"))) if m.group(2) == "124" else int(m.group(4))
+                e = acc.setdefault(m.group(1), [0.0, 0])
+                e[0] += float(m.group(3))
+                e[1] += n
+            if not line.startswith(("PASSED", "FAILED", "ERROR", "SKIPPED", "TIMEOUT")):
+                block = []
+    return {f: w / n for f, (w, n) in acc.items() if n}
+
+
+def make_units(ids: list[str], cls: Classes, serial: bool, times: dict[str, float], chunk_sec: float) -> list[dict]:
+    """Units = one pytest process: ids of one file, chunked by estimated seconds (not count); timeout from the estimate."""
     by_file: dict[str, list[str]] = {}
     for i in ids:
         by_file.setdefault(i.split("::")[0], []).append(i)
     units = []
     for path, group in by_file.items():
-        size = cls.chunk.get(path, 10 if serial else (10 if path.endswith("test_golden.py") else 60))
+        per = times.get(path, DEFAULT_SEC)
+        size = max(1, min(int(chunk_sec / per), cls.chunk.get(path, 10**6), 10**6 if serial and not path.endswith("test_golden.py") else 10**6))
         for k in range(0, len(group), size):
             part = group[k : k + size]
-            units.append({"name": f"{path}#{k // size}", "ids": part, "gb": max(cls.est(i) for i in part)})
+            est = per * len(part)
+            units.append({"name": f"{path}#{k // size}", "ids": part, "gb": max(cls.est(i) for i in part),
+                          "timeout": int(min(MAX_TIMEOUT, max(UNIT_TIMEOUT, 3 * est))), "est": round(est)})
     return units
 
 
@@ -124,7 +151,7 @@ def run_unit(unit: dict, outdir: Path, tmp: Path, threads: int) -> dict:
     with log.open("w") as fh:
         p = subprocess.Popen(pytest_cmd(unit["ids"]), stdout=fh, stderr=subprocess.STDOUT, env=env, start_new_session=True)
         try:
-            rc = p.wait(UNIT_TIMEOUT)
+            rc = p.wait(unit.get("timeout", UNIT_TIMEOUT))
         except subprocess.TimeoutExpired:
             os.killpg(p.pid, 9)
             rc = 124
@@ -134,7 +161,7 @@ def run_unit(unit: dict, outdir: Path, tmp: Path, threads: int) -> dict:
         if m:
             res[m.group(1)] = m.group(2)
     for i in unit["ids"]:
-        res.setdefault(i, "ERROR")  # no result line (killed / crashed)
+        res.setdefault(i, "TIMEOUT" if rc == 124 else "ERROR")  # no result line: timed out / crashed
     shutil.rmtree(tmp, ignore_errors=True)
     return {"name": unit["name"], "rc": rc, "wall": round(time.time() - t0, 1), "res": res, "log": str(log)}
 
@@ -226,7 +253,7 @@ def run_phase(name: str, units: list[dict], workers: int, a: argparse.Namespace,
                 "outdir": str(outroot), "tmp": str(tmp), "result": str(res_f)}
         spec_f.write_text(json.dumps(spec))
         t0 = time.time()
-        cmd = [*([] if a.no_lock else [LOCK]), "timeout", str(a.group_sec + UNIT_TIMEOUT + 60), sys.executable, __file__, "_group", str(spec_f)]
+        cmd = [*([] if a.no_lock else [LOCK]), "timeout", str(a.group_sec + max([u.get("timeout", UNIT_TIMEOUT) for u in pending] + [UNIT_TIMEOUT]) + 60), sys.executable, __file__, "_group", str(spec_f)]
         subprocess.run(cmd, check=False)
         done: set[str] = set()
         if res_f.exists():
@@ -240,7 +267,7 @@ def run_phase(name: str, units: list[dict], workers: int, a: argparse.Namespace,
                 results.update(r["res"])
                 for i, s in r["res"].items():
                     log.write(f"{s} {i}\n")
-                bad = [i for i, s in r["res"].items() if s in ("FAILED", "ERROR")]
+                bad = [i for i, s in r["res"].items() if s in ("FAILED", "ERROR", "TIMEOUT")]
                 log.write(f"-- {name} unit {r['name']} rc={r['rc']} wall={r['wall']}s tests={len(r['res'])} bad={len(bad)} out={r['log']}\n")
                 log.flush()
         stalls = 0 if done else stalls + 1
@@ -270,6 +297,8 @@ def main() -> None:
     ap.add_argument("--big-gb", type=float, default=3.0, help="refs above this peak VRAM are serial")
     ap.add_argument("--default-gb", type=float, default=2.0, help="VRAM estimate for a test without a measured ref")
     ap.add_argument("--group-sec", type=int, default=240, help="seconds a lock group keeps starting units")
+    ap.add_argument("--times", action="append", default=[], help="earlier suite log(s): seconds per test of each file")
+    ap.add_argument("--chunk-sec", type=float, default=150.0, help="target estimated seconds per pytest process")
     ap.add_argument("--no-lock", action="store_true")
     ap.add_argument("--only", default="", help="regex on node ids to run")
     ap.add_argument("--dry-run", action="store_true", help="collect, classify, print counts")
@@ -278,6 +307,7 @@ def main() -> None:
     wt = Path(a.worktree).resolve()
     os.chdir(wt)
     cls = Classes(wt, a.big_gb, a.default_gb)
+    times = load_times([*a.times, *a.skip_done])
     ids = collect(wt, a.paths)
     status, files = load_done([a.skip_done] if isinstance(a.skip_done, str) else a.skip_done)
     todo = [i for i in ids if i.split("::")[0] not in files and status.get(i) not in ("PASSED", "SKIPPED") and re.search(a.only, i)]
@@ -304,22 +334,24 @@ def main() -> None:
     with open(a.log, "a") as log:
         log.write(f"== gpu_suite {stamp} worktree={wt} commit={subprocess.getoutput('git rev-parse --short HEAD')} "
                   f"workers={a.workers} parallel={len(par)} serial={len(ser)} ({why})\n")
-        par_res = run_phase("parallel", make_units(par, cls, False), a.workers, a, log, outroot, tmp)
-        ser_res = run_phase("serial", make_units(ser, cls, True), 1, a, log, outroot, tmp)
-        bad = [i for i, s in par_res.items() if s in ("FAILED", "ERROR")]
+        par_res = run_phase("parallel", make_units(par, cls, False, times, a.chunk_sec), a.workers, a, log, outroot, tmp)
+        ser_res = run_phase("serial", make_units(ser, cls, True, times, a.chunk_sec), 1, a, log, outroot, tmp)
+        allres = {**par_res, **ser_res}
+        bad = [i for i, s in allres.items() if s in ("TIMEOUT",) or (i in par_res and s in ("FAILED", "ERROR"))]
         diff = 0
-        if bad:
-            log.write(f"== rerun {len(bad)} parallel failures alone\n")
-            rr = run_phase("rerun", make_units(bad, cls, True), 1, a, log, outroot, tmp)
+        if bad:  # failed in parallel, or timed out anywhere: once more alone; timeouts re-timed by their own wall time
+            log.write(f"== rerun {len(bad)} tests alone (parallel failures and timeouts)\n")
+            rr = run_phase("rerun", make_units(bad, cls, True, {**times, **load_times([a.log])}, a.chunk_sec), 1, a, log, outroot, tmp)
             for i, s in rr.items():
-                if s in ("PASSED", "SKIPPED"):
+                if s in ("PASSED", "SKIPPED") and allres.get(i) in ("FAILED", "ERROR"):
                     diff += 1
                     log.write(f"DIFF-PASSED {i}  (failed in parallel, passes alone)\n")
-        allres = {**par_res, **ser_res}
+            allres.update(rr)
         tally: dict[str, int] = {}
         for s in allres.values():
             tally[s] = tally.get(s, 0) + 1
-        log.write(f"== done wall={time.time() - t0:.0f}s tally={tally} parallel_failures_passing_alone={diff}\n")
+        log.write(f"== done wall={time.time() - t0:.0f}s tally={tally} (FAILED/ERROR = real, TIMEOUT = unit timeout, not a failure)"
+                  f" parallel_failures_passing_alone={diff}\n")
     shutil.rmtree(tmp, ignore_errors=True)
     print(f"done, see {a.log}")
 
