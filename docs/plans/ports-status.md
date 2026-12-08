@@ -383,7 +383,7 @@ exist) and the MPS goldens, all passing. Still open:
 ## GEM-X Body Pose (pose, body mesh recovery): registered, experimental
 
 - `gem-x-body@1`: `pose/models/gemx` (PyTorch portable and a hand-written MLX `portable_mlx`, fp32 / fp16; own SOMA
-  body model), golden from NVIDIA's code and `py-soma-x` 0.3.3 (`tools/golden/gemx.py`: network on MPS float32, SOMA
+  body model), golden: the port's own CPU float32 output (`tools/golden/gemx.py`, self-reference since 2026-12-08; the earlier Mac run of NVIDIA's code with `py-soma-x` 0.3.3: network on MPS float32, SOMA
   and camera on the CPU, OpenCV 4.10).
 - Against that reference (scikit-image `camera.png`, one box, M1 Pro), max over the output: fp32 CPU, MPS and MLX
   keypoints 0.0013 px, joints 3 um, vertices 3 um; fp16 MPS keypoints 0.072 px, vertices 0.15 mm; fp16 MLX keypoints
