@@ -18,7 +18,9 @@ from the checkpoint's state dict (`shared.mlx_flow`):
   piece in flight in float16 and each evaluated at once in float32; the ConvNeXt `gamma` folded into `pwconv2`;
 - the upsampling head only for the forward flow's 9 x 16 x 16 mask logits, its 0.25 folded in;
 - float32: the flow state, the flow encoder's first conv, the correlation windows, the convex upsampling; in float16
-  the convs MLX would run as half-precision Winograd run in float32 (`mlx_flow.options`), as in the graph translation.
+  the convs MLX would run as half-precision Winograd run in float32 (`mlx_flow.options`), as in the graph translation;
+- the widest 3 x 3 convs (512 and 1024 channels: `init_conv`, `convc2`, the motion encoder's last, the flow head's
+  first, the upsampling head's first) run as `conv_mlx`'s float32 Winograd kernel in both dtypes (`_Wino`).
 """
 
 from __future__ import annotations
@@ -30,6 +32,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from fastforks._core.mlx import SDPA_BLOCK_BYTES, attention, mx
+from fastforks.kernels.conv_mlx import ops as conv_ops
 from fastforks.kernels.graph_mlx import ops
 from fastforks.shared import mlx_flow as mf
 from fastforks.shared.cspnext.mlx_net import stepped, steps
@@ -51,6 +54,24 @@ _FLOW = (0, 1, 6, 7)  # flow-head outputs read: the backward and the forward flo
 BAND_BYTES = 128 << 20  # float32 size of the 1/4-resolution map from which the encoders' first layers run in bands
 _HALO = 12  # 1/4-resolution rows a band reads beyond its own (11 come out wrong at a cut: the stem, 14 3 x 3 convs)
 _BANDED = 7  # the residual blocks run in bands: layer1 (64 channels at 1/2 resolution) and layer2 (128 at 1/4)
+
+
+class _Wino:
+    """A wide stride-1 3 x 3 conv as `conv_mlx`'s Winograd F(`m`, 3) kernel in float32, the result in `dtype`.
+
+    MLX's own float32 convolution takes 23 to 58 ms for these on a 68 x 120 map (M1 Pro), the kernel 6 to 19 ms. The
+    transformed weights are held: 4 times the float32 kernel for F(4, 3) (the convs of every update), 1.8 times for
+    F(2, 3) (the two convs that run once).
+    """
+
+    def __init__(self, conv: Conv, m: int, dtype: mx.Dtype) -> None:
+        self.m, self.dtype = m, dtype
+        self.u = conv_ops.weights(conv.w, m, mx.float32)
+        self.b = conv.b.astype(mx.float32)
+        self.shape = conv.w.shape
+
+    def __call__(self, x: mx.array) -> mx.array:
+        return conv_ops.conv3x3(x.astype(mx.float32), self.u, self.b, m=self.m).astype(self.dtype)
 
 
 class _Encoder:
@@ -136,22 +157,22 @@ class MlxMEMFOF:
         dim = self.dim = int(sd["init_conv.weight"].shape[0]) // 2
         self.cnet = _Encoder(sd, "cnet", dt, merge=True)
         self.fnet = _Encoder(sd, "fnet", dt)
-        self.init_conv = mf.conv(sd, "init_conv", dt)
-        self.head1 = mf.conv(sd, "flow_head.0", dt)
+        self.init_conv = _Wino(mf.conv(sd, "init_conv", dt), 2, dt)
+        self.head1 = _Wino(mf.conv(sd, "flow_head.0", dt), 4, dt)
         self.head2 = mf.conv(sd, "flow_head.2", dt, rows=_FLOW)
         self.qk = mf.conv(sd, "att.to_qk", dt)
         e = "update_block.encoder"
         self.convc1 = mf.conv(sd, f"{e}.convc1", dt)
-        self.convc2 = mf.conv(sd, f"{e}.convc2", dt)
+        self.convc2 = _Wino(mf.conv(sd, f"{e}.convc2", dt), 4, dt)
         self.convf1 = mf.conv(sd, f"{e}.convf1", mx.float32)
         self.convf2 = mf.conv(sd, f"{e}.convf2", dt)
-        self.conv = mf.conv(sd, f"{e}.conv", dt)
+        self.conv = _Wino(mf.conv(sd, f"{e}.conv", dt), 4, dt)
         a = "update_block.aggregator"
         self.to_v = mf.put(
             (dim, dim), dt, lambda: mf.np64(sd[f"{a}.to_v.weight"])[:, :, 0, 0] * mf.np64(sd[f"{a}.gamma"])
         )
         self.refine = mf.blocks(sd, "update_block.refine", dt)
-        self.up1 = mf.conv(sd, "upsample_weight.0", dt)
+        self.up1 = _Wino(mf.conv(sd, "upsample_weight.0", dt), 2, dt)
         mask = 9 * FACTOR * FACTOR
         self.up2 = mf.conv(sd, "upsample_weight.2", dt, rows=mf.convex_rows(FACTOR, mask), scale=0.25)
         # float16: one piece in flight (faster at a peak below the graph's); float32: each piece evaluated at once

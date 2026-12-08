@@ -790,10 +790,10 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`memflow`](../models/flow.md#memflow) | 8300 | 5868 | unsupported | 3671 |
 | [`memflow-kitti`](../models/flow.md#memflow) | 8283 | 5941 | unsupported | 3675 |
 | [`memflow-sintel`](../models/flow.md#memflow) | 8264 | 5771 | unsupported | 3668 |
-| [`memfof`](../models/flow.md#memfof) | 3557 | 2976 | unsupported | 1948 |
-| [`memfof-kitti`](../models/flow.md#memfof) | 18866 | 15687 | unsupported | 3850 |
-| [`memfof-sintel`](../models/flow.md#memfof) | 19999 | 15632 | unsupported | 3881 |
-| [`memfof-spring`](../models/flow.md#memfof) | 3507 | 2965 | unsupported | 1935 |
+| [`memfof`](../models/flow.md#memfof) | 2705 | 2127 | unsupported | 2013 |
+| [`memfof-kitti`](../models/flow.md#memfof) | 18336 | 14593 | unsupported | 3982 |
+| [`memfof-sintel`](../models/flow.md#memfof) | 18591 | 14251 | unsupported | 3938 |
+| [`memfof-spring`](../models/flow.md#memfof) | 2720 | 2140 | unsupported | 2015 |
 | [`neuflow-v2`](../models/flow.md#neuflow_v2) | 509 | 472 | unsupported | 2047 |
 | [`neuflow-v2-sintel`](../models/flow.md#neuflow_v2) | 500 | 427 | unsupported | 1967 |
 | [`neuflow-v2-things`](../models/flow.md#neuflow_v2) | 481 | 454 | unsupported | 1947 |
