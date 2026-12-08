@@ -3749,3 +3749,23 @@ def test_mlx_sam_encoder_input_on_the_gpu_matches_host(shape):
     for given in (image, image.astype(np.float32) / np.float32(255)):
         got = np.asarray(SamArrays.pixels(runner, given, 512))
         np.testing.assert_array_equal(got, encoder_input(given, runner.ctx.io, 512))
+
+
+@pytest.mark.parametrize("size", [(251, 333), (1080, 1920), (3000, 97), (40, 50)])
+def test_mlx_sam_foreground_kernels_match_the_thresholded_resize(size):
+    """The one-kernel mask foreground (SAM, SAM 2) is the float32 resize `> 0` bit for bit."""
+    mx = pytest.importorskip("mlx.core")
+    if not mx.metal.is_available():
+        pytest.skip("needs Apple Metal")
+    from fastforks.promptable_segmentation._sam_mlx import _mask_taps  # noqa: PLC0415
+    from fastforks.shared.mlx_resize import bilinear, bilinear_positive, matrix_positive  # noqa: PLC0415
+    from fastforks.shared.mlx_sam_heads import postprocess  # noqa: PLC0415
+
+    rng = np.random.default_rng(size[0])
+    # noise, and small integers: many resized values at or next to zero
+    for logits in (rng.standard_normal((2, 3, 256, 256)) * 8, rng.integers(-2, 3, (2, 3, 256, 256))):
+        x = mx.array(logits.astype(np.float32))
+        np.testing.assert_array_equal(
+            np.array(matrix_positive(x, *_mask_taps(256, 1024, size))), np.array(postprocess(x, size, 1024) > 0)
+        )
+        np.testing.assert_array_equal(np.array(bilinear_positive(x, size)), np.array(bilinear(x, size) > 0))

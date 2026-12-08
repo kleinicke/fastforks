@@ -1156,7 +1156,7 @@ Not wins:
 - raft-small (448x1024, 87 ms): 12 iterations x 4.8 ms (corr 1.0), fnet 10.2, cnet 6.5. The per-iteration `mx.eval` costs most. `async_eval` -5 % but peak 190 -> 271 MB (large 197 -> 355); eval every 2 iterations 87.0 -> 84.1 ms at 448x1024 but at 1088x1920 peak 452 -> 772 MB with no speedup. Reverted.
 - rtmw-x-384 (batch 4, eager 151.6 ms): head 42.6 ms, `final_layer2` (24x18x960 -> 133, 7x7, fp32 by design) 19.7 ms at 1.1 TFLOP/s; fp32 GEMM with huge K is 33 ms against 7.4 fp16. Padded Cout, grouped split-K (3x slower), chunked sums, per-tap GEMM (17.9) and im2col (82) no better. Needs a custom fp32 kernel or an fp16 head (card rules it out). rtmpose-m head 2.4 of 18 ms.
 
-Not looked at: ViTPose head, SAM / SAM 2 mask decoder and prompt encoder (`mlx_sam_heads`).
+Not looked at: ViTPose head (SAM / SAM 2 prompting: see "Tried and left").
 
 ## Cold start re-measured (2026-12-08, no change)
 
@@ -1184,3 +1184,7 @@ after that one; filled = the run after. First call in s, never built / evicted /
 - SAM 3D Body, both hands in one backbone call and one decoder pass (float16, one person): 1563 -> 1514 ms (-3 %), MLX
   peak +3 to +6 %. Not built.
 - GIMM-VFI-R, concat / slice_update lead: about 2 % of the residual blocks (the gain there was the Winograd decoder).
+- SAM / SAM 2.1 clicks on an embedded image (720p, float16, about 6.5 ms): the prompt encoder is 0.1 ms, the mask
+  decoder about 5 ms of GPU time; new point or box counts cost no recompile. `mx.compile` of the decoder gains 3-4 % for
+  one prompt (13 % for eight, but compiles per shape); keeping layer 0's image projections per embedding would be about
+  8 %. Neither built. Only the mask resize + threshold on large images was worth it (CHANGELOG).

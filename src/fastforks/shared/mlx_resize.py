@@ -12,6 +12,7 @@ round twice (exact float64 product + sum, then float32): that differs from one r
 - `bilinear_aligned`: `F.interpolate(x, size, mode="bilinear", align_corners=True)` (both of torch's CPU kernels; not
   its single-thread 3-channel case, `torch.get_num_threads() == 1`).
 - `bilinear`: `F.interpolate(x, size, mode="bilinear", align_corners=False)`.
+- `bilinear_positive` / `matrix_positive`: whether a resized value is positive (mask thresholds), as bools only.
 - `antialias_bicubic`: `F.interpolate(x, size, mode="bicubic", align_corners=False, antialias=True)` bit for bit (two
   passes of one Metal kernel, each output summing its taps in torch's order).
 - `bicubic_host`: `bicubic` of a NumPy array, by size or by scale factors (`scale_factor=`, as DINOv2's
@@ -188,6 +189,86 @@ def bilinear(x: mx.array, size: Sequence[int]) -> mx.array:
     """`F.interpolate(x, size, mode="bilinear", align_corners=False)` of `[N, C, H, W]` (float32)."""
     taps = (linear_taps(x.shape[2], int(size[0])), linear_taps(x.shape[3], int(size[1])))
     return _run(_BILINEAR, x, size, taps, [], [("SMALL", int(size[0]) + int(size[1]) <= _SMALL)])
+
+
+# `_BILINEAR`'s generic arithmetic, but only whether each value is positive is written
+_BILINEAR_POSITIVE = metal_kernel(
+    name="torch_bilinear_positive",
+    input_names=["x", "iy", "wy", "ix", "wx"],
+    output_names=["out"],
+    source="""
+        uint H = x_shape[2], W = x_shape[3], OH = iy_shape[1], OW = ix_shape[1];
+        uint pix = thread_position_in_grid.x;
+        if (pix >= x_shape[0] * x_shape[1] * OH * OW) return;
+        uint ox = pix % OW, oy = (pix / OW) % OH, nc = pix / (OW * OH);
+        uint x0 = ix[ox], x1 = ix[OW + ox];
+        float a0 = wx[ox], a1 = wx[OW + ox];
+        size_t r0 = (size_t(nc) * H + size_t(iy[oy])) * W, r1 = (size_t(nc) * H + size_t(iy[OH + oy])) * W;
+        float t0 = metal::precise::fma(x[r0 + x0], a0, x[r0 + x1] * a1);
+        float t1 = metal::precise::fma(x[r1 + x0], a0, x[r1 + x1] * a1);
+        out[pix] = metal::precise::fma(t0, wy[oy], t1 * wy[OH + oy]) > 0.0f;
+    """,
+)
+
+# `wy @ x @ wx.T > 0` for matrices given as their taps `[n_out, taps]`: each column of the window summed along y, then
+# the columns along x, both in index order with fused multiply-adds
+_MATRIX_POSITIVE = metal_kernel(
+    name="sparse_resize_positive",
+    input_names=["x", "iy", "wy", "ix", "wx"],
+    output_names=["out"],
+    source="""
+        uint H = x_shape[2], W = x_shape[3], OH = iy_shape[0], TY = iy_shape[1], OW = ix_shape[0], TX = ix_shape[1];
+        uint pix = thread_position_in_grid.x;
+        if (pix >= x_shape[0] * x_shape[1] * OH * OW) return;
+        uint ox = pix % OW, oy = (pix / OW) % OH, nc = pix / (OW * OH);
+        float v = 0.0f;
+        for (uint j = 0; j < TX; ++j) {
+            size_t col = ix[ox * TX + j];
+            float c = 0.0f;
+            for (uint i = 0; i < TY; ++i) {
+                size_t at = (size_t(nc) * H + size_t(iy[oy * TY + i])) * W + col;
+                c = metal::precise::fma(x[at], wy[oy * TY + i], c);
+            }
+            v = metal::precise::fma(c, wx[ox * TX + j], v);
+        }
+        out[pix] = v > 0.0f;
+    """,
+)
+
+
+def _positive(kernel: object, inputs: list[mx.array], shape: tuple[int, int, int, int]) -> mx.array:
+    total = shape[0] * shape[1] * shape[2] * shape[3]
+    tg = tuning().threadgroup
+    return kernel(  # ty: ignore[call-non-callable] - `metal_kernel`'s callable
+        inputs=inputs,
+        grid=(-(-total // tg) * tg, 1, 1),
+        threadgroup=(tg, 1, 1),
+        output_shapes=[shape],
+        output_dtypes=[mx.bool_],
+    )[0]
+
+
+def bilinear_positive(x: mx.array, size: Sequence[int]) -> mx.array:
+    """`bilinear(x, size) > 0` (bit for bit) without the float32 maps at `size`: a mask's foreground."""
+    h, w = int(size[0]), int(size[1])
+    if h + w <= _SMALL:  # torch's other summation order
+        return bilinear(x, size) > 0
+    (iy, wy), (ix, wx) = linear_taps(x.shape[2], h), linear_taps(x.shape[3], w)
+    inputs = [x.astype(mx.float32), mx.array(iy.astype(np.uint32)), mx.array(wy)]
+    inputs += [mx.array(ix.astype(np.uint32)), mx.array(wx)]
+    return _positive(_BILINEAR_POSITIVE, inputs, (*x.shape[:2], h, w))
+
+
+def matrix_taps(w: np.ndarray) -> tuple[mx.array, mx.array]:
+    """The non-zero windows of a resize matrix `[n_out, n_in]`: what `matrix_positive` takes."""
+    idx, wt = _taps(w)
+    return mx.array(idx.astype(np.uint32)), mx.array(np.ascontiguousarray(wt, np.float32))
+
+
+def matrix_positive(x: mx.array, taps_y: tuple[mx.array, mx.array], taps_x: tuple[mx.array, mx.array]) -> mx.array:
+    """`a @ x @ b.T > 0` of `[N, C, H, W]` float32, `a` and `b` as their `matrix_taps`, no float32 result in memory."""
+    shape = (*x.shape[:2], taps_y[0].shape[0], taps_x[0].shape[0])
+    return _positive(_MATRIX_POSITIVE, [x.astype(mx.float32), *taps_y, *taps_x], shape)
 
 
 def bilinear_aligned(x: mx.array, size: Sequence[int]) -> mx.array:
