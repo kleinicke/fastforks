@@ -16,6 +16,7 @@ from torch import nn
 
 from fastforks._core.checkpoint import load_strict
 from fastforks._core.runner import host as host_code
+from fastforks._core.sampling import grid_sample
 from fastforks._optimize import optimize
 from fastforks.pose._runner import Forward, Pose3DRunner, in_buckets
 from fastforks.shared.bn_fold import fuse_conv_bn
@@ -64,9 +65,7 @@ def sample(levels: list[torch.Tensor], cameras: host.Crops) -> torch.Tensor:
         grid = (position * (2 / (size - 1).clamp(min=1)) - 1).nan_to_num(nan=-2.0).clamp(-2.0, 2.0)
         grid = grid.half()  # upstream rounds the grid to float16
         # sampled in float32: float16 grid_sample is wrong on some CPUs; the K crops share one tall grid
-        got = F.grid_sample(
-            image.float(), grid.float().reshape(1, -1, host.SIZE, 2), mode="bilinear", align_corners=True
-        )
+        got = grid_sample(image.float(), grid.float().reshape(1, -1, host.SIZE, 2), mode="bilinear", align_corners=True)
         crops = got.reshape(3, len(which), host.SIZE, host.SIZE).transpose(0, 1)
         out[torch.from_numpy(which).to(device)] = crops.half()
     return out.pow_(host.exponent())
