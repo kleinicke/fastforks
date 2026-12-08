@@ -615,7 +615,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | [`raft-small`](models/flow.md#raft) | 386 ms · kernels fp16 | 334 ms · portable fp16 | 63.6 ms · kernels fp16 | 24.3 ms · kernels fp16 | 81.0 ms · kernels fp16 |
 | [`recover-cx`](models/flow.md#recover) | 853 ms · portable fp16 | 784 ms · portable fp16 | 119 ms · kernels fp16 | 31.0 ms · kernels fp16 | 84.3 ms · kernels fp16 |
 | [`recover-mn`](models/flow.md#recover) | 347 ms · portable fp16 | 269 ms · portable fp16 | 49.3 ms · kernels fp16 | 13.6 ms · kernels fp16 | 37.5 ms · kernels fp16 |
-| [`recover-rn`](models/flow.md#recover) | 390 ms · portable fp16 | 430 ms · portable fp16 | 59.1 ms · kernels fp16 | 14.6 ms · kernels fp16 | 46.9 ms · kernels fp16 |
+| [`recover-rn`](models/flow.md#recover) | 382 ms · portable fp16 | 370 ms · portable fp16 | 59.1 ms · kernels fp16 | 14.6 ms · kernels fp16 | 46.9 ms · kernels fp16 |
 | [`sea-raft-m`](models/flow.md#sea_raft) | 1220 ms · kernels fp16 | 1084 ms · portable fp16 | 111 ms · kernels fp16 | 33.7 ms · kernels fp16 | 114 ms · kernels fp16 |
 | [`sea-raft-m-kitti`](models/flow.md#sea_raft) | 1222 ms · kernels fp16 | 967 ms · portable fp16 | 119 ms · kernels fp16 | 34.0 ms · kernels fp16 | 116 ms · kernels fp16 |
 | [`sea-raft-m-spring`](models/flow.md#sea_raft) | 340 ms · kernels fp16 | 312 ms · portable fp16 | 31.1 ms · kernels fp16 | 9.64 ms · kernels fp16 | 32.7 ms · kernels fp16 |

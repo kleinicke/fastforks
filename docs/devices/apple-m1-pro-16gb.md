@@ -857,7 +857,7 @@ Note: no Metal kernels for this family (card mps_kernels).
 | [`raft-small`](../models/flow.md#raft) | OOM | 4513 | 602 | – | 386 | – | 1.6x | – | 7468 | 2482 |
 | [`recover-cx`](../models/flow.md#recover) | 1244 | 1107 | 853 | – | unsupported | – | – | 5112 | 2659 | – |
 | [`recover-mn`](../models/flow.md#recover) | 626 | 463 | 347 | – | unsupported | – | – | 4972 | 2562 | – |
-| [`recover-rn`](../models/flow.md#recover) | 667 | 488 | 390 | – | unsupported | – | – | 3891 | 1541 | – |
+| [`recover-rn`](../models/flow.md#recover) | 667 | 477 | 382 | – | unsupported | – | – | 3891 | 1543 | – |
 | [`sea-raft-m`](../models/flow.md#sea_raft) | 2637 | 1820 | 1635 | – | 1220 | 2.2x | 1.3x | 12444 | 9732 | 4752 |
 | [`sea-raft-m-kitti`](../models/flow.md#sea_raft) | OOM | 1423 | 1507 | – | 1222 | – | 1.2x | – | 9778 | 4754 |
 | [`sea-raft-m-spring`](../models/flow.md#sea_raft) | 354 | 390 | 350 | – | 340 | 1.0x | 1.0x | 2923 | 2632 | 1621 |

@@ -803,7 +803,7 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`raft-small`](../models/flow.md#raft) | 435 | 334 | unsupported | 1105 |
 | [`recover-cx`](../models/flow.md#recover) | 1112 | 784 | unsupported | 1236 |
 | [`recover-mn`](../models/flow.md#recover) | 362 | 269 | unsupported | 918 |
-| [`recover-rn`](../models/flow.md#recover) | 628 | 430 | unsupported | 1055 |
+| [`recover-rn`](../models/flow.md#recover) | 584 | 370 | unsupported | 1063 |
 | [`sea-raft-m`](../models/flow.md#sea_raft) | 1425 | 1084 | unsupported | 2032 |
 | [`sea-raft-m-kitti`](../models/flow.md#sea_raft) | 1338 | 967 | unsupported | 2164 |
 | [`sea-raft-m-spring`](../models/flow.md#sea_raft) | 364 | 312 | unsupported | 1145 |
