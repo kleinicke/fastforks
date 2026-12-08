@@ -1188,3 +1188,8 @@ after that one; filled = the run after. First call in s, never built / evicted /
   decoder about 5 ms of GPU time; new point or box counts cost no recompile. `mx.compile` of the decoder gains 3-4 % for
   one prompt (13 % for eight, but compiles per shape); keeping layer 0's image projections per embedding would be about
   8 %. Neither built. Only the mask resize + threshold on large images was worth it (CHANGELOG).
+- FILM, narrow-output convs (1080x1920, call float16 2.4 s / float32 3.6 s): `conv_mlx.direct` for the finest
+  predictor's 64 -> 32 pair (fp16 85 -> 58 ms each alone) and the 3 -> 64 stem, with bias / LeakyReLU / sum fused: whole
+  call -3 to -4 % (fp16 2441 -> 2337 ms, fp32 3620 -> 3502), MLX peak unchanged, outputs move by rounding. Below the 5 %
+  bar, not kept. A simdgroup-matrix implicit GEMM was no faster than `mx.conv2d`; the Winograd forms raise the peak
+  (`conv3x3`) or gain nothing on 64 -> 32 (`wino`). The rest of the call is wide convs at 3.5-4 TFLOP/s or more.
