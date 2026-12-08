@@ -45,7 +45,7 @@ These terms apply to every device:
 ## Other devices
 
 - [Apple M1 Pro 16 GB](devices/apple-m1-pro-16gb.md) (mps): 625 models, 2413 rows, measured 2026-11-06 to 2026-12-08.
-- [Apple M1 Pro 16 GB (MLX, fp16)](devices/apple-m1-pro-mlx-16gb.md) (mlx): 625 models, 1913 rows, measured 2026-11-19 to 2026-12-08.
+- [Apple M1 Pro 16 GB (MLX, fp16)](devices/apple-m1-pro-mlx-16gb.md) (mlx): 625 models, 1914 rows, measured 2026-11-19 to 2026-12-08.
 - [NVIDIA L4](devices/l4-22gb.md) (cuda): 577 models, 1154 rows, measured 2026-11-07 to 2026-11-29.
 - [NVIDIA L40S](devices/l40s-44gb.md) (cuda): 577 models, 1154 rows, measured 2026-11-07 to 2026-11-30.
 - [NVIDIA A10](devices/a10-22gb.md) (cuda): 577 models, 1154 rows, measured 2026-11-07 to 2026-11-30.
@@ -344,18 +344,18 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | model | RTX 5060 Ti 16 GB | Apple M1 Pro 16 GB | Apple M1 Pro 16 GB (MLX, fp16) | NVIDIA L4 | NVIDIA L40S | NVIDIA A10 | NVIDIA A100-SXM4-40GB | NVIDIA RTX PRO 6000 |
 |---|---|---|---|---|---|---|---|---|
 | [`clipseg`](models/promptable_segmentation.md#clipseg) | – | 37.7 ms · portable fp16 | 32.3 ms · portable fp16 | 3.37 ms · kernels fp16 | 1.95 ms · kernels fp16 | 3.00 ms · kernels fp16 | – | – |
-| [`edgetam`](models/promptable_segmentation.md#edgetam) | 6.94 ms · kernels | 54.7 ms · portable fp16 | 34.9 ms · portable fp16 | – | – | – | – | – |
-| [`efficientvit-sam-l0`](models/promptable_segmentation.md#efficientvit_sam) | – | 51.4 ms · portable fp32 | 49.1 ms · portable fp32 | 19.0 ms · portable fp16 | 2.81 ms · kernels fp16 | 5.46 ms · kernels fp16 | – | – |
+| [`edgetam`](models/promptable_segmentation.md#edgetam) | 6.94 ms · kernels | 54.7 ms · portable fp16 | 34.4 ms · portable fp16 | – | – | – | – | – |
+| [`efficientvit-sam-l0`](models/promptable_segmentation.md#efficientvit_sam) | – | 51.4 ms · portable fp32 | 44.8 ms · portable fp32 | 19.0 ms · portable fp16 | 2.81 ms · kernels fp16 | 5.46 ms · kernels fp16 | – | – |
 | [`efficientvit-sam-l1`](models/promptable_segmentation.md#efficientvit_sam) | – | 75.2 ms · portable fp32 | 56.4 ms · portable fp32 | 6.73 ms · kernels fp16 | 3.16 ms · kernels fp16 | 6.27 ms · kernels fp16 | – | – |
 | [`efficientvit-sam-l2`](models/promptable_segmentation.md#efficientvit_sam) | – | 91.2 ms · portable fp32 | 66.3 ms · portable fp32 | 8.00 ms · kernels fp16 | 20.6 ms · portable fp16 | 7.45 ms · kernels fp16 | – | – |
 | [`efficientvit-sam-xl0`](models/promptable_segmentation.md#efficientvit_sam) | – | 167 ms · portable fp32 | 109 ms · portable fp32 | 12.9 ms · kernels fp16 | 5.71 ms · kernels fp16 | 15.6 ms · portable fp16 | – | – |
 | [`efficientvit-sam-xl1`](models/promptable_segmentation.md#efficientvit_sam) | – | 259 ms · portable fp32 | 207 ms · portable fp32 | 20.1 ms · kernels fp16 | 8.41 ms · kernels fp16 | 17.7 ms · kernels fp16 | – | – |
 | [`insid3-vitl16`](models/promptable_segmentation.md#insid3) | – | 2510 ms · portable fp16 | 2286 ms · portable fp16 | 211 ms · kernels fp16 | 60.4 ms · kernels fp16 | 173 ms · kernels fp16 | – | – |
-| [`mobile-sam`](models/promptable_segmentation.md#mobile_sam) | – | 69.9 ms · portable fp16 | 57.8 ms · portable fp16 | – | 11.4 ms · portable fp16 | 10.2 ms · portable fp16 | – | – |
+| [`mobile-sam`](models/promptable_segmentation.md#mobile_sam) | – | 69.9 ms · portable fp16 | 56.7 ms · portable fp16 | – | 11.4 ms · portable fp16 | 10.2 ms · portable fp16 | – | – |
 | [`sam-hq-vit-b`](models/promptable_segmentation.md#sam_hq) | – | 645 ms · portable fp32 | 351 ms · portable fp16 | 38.3 ms · kernels fp16 | 13.1 ms · kernels fp16 | 35.6 ms · kernels fp16 | – | – |
 | [`sam-hq-vit-h`](models/promptable_segmentation.md#sam_hq) | – | 2347 ms · portable fp16 | 1596 ms · portable fp16 | 199 ms · kernels fp16 | 56.7 ms · kernels fp16 | 169 ms · kernels fp16 | – | – |
 | [`sam-hq-vit-l`](models/promptable_segmentation.md#sam_hq) | – | 1292 ms · portable fp16 | 868 ms · portable fp16 | 123 ms · portable fp16 | 34.7 ms · portable fp16 | 97.4 ms · portable fp16 | – | – |
-| [`sam-vit-b`](models/promptable_segmentation.md#sam) | 37.0 ms · kernels fp16 | 600 ms · portable fp16 | 338 ms · portable fp16 | 40.7 ms · kernels fp16 | 15.7 ms · kernels fp16 | 35.1 ms · kernels fp16 | 19.2 ms · kernels fp16 | 10.3 ms · kernels fp16 |
+| [`sam-vit-b`](models/promptable_segmentation.md#sam) | 37.0 ms · kernels fp16 | 600 ms · portable fp16 | 337 ms · portable fp16 | 40.7 ms · kernels fp16 | 15.7 ms · kernels fp16 | 35.1 ms · kernels fp16 | 19.2 ms · kernels fp16 | 10.3 ms · kernels fp16 |
 | [`sam-vit-h`](models/promptable_segmentation.md#sam) | 143 ms · kernels fp16 | 2333 ms · portable fp16 | 1584 ms · portable fp16 | 189 ms · kernels fp16 | 59.1 ms · kernels fp16 | 168 ms · kernels fp16 | 61.3 ms · kernels fp16 | 35.1 ms · kernels fp16 |
 | [`sam-vit-l`](models/promptable_segmentation.md#sam) | 81.5 ms · kernels fp16 | 1279 ms · portable fp16 | 860 ms · portable fp16 | 102 ms · kernels fp16 | 32.5 ms · kernels fp16 | 91.4 ms · kernels fp16 | 37.5 ms · kernels fp16 | 19.6 ms · kernels fp16 |
 | [`sam2.1-hiera-base-plus`](models/promptable_segmentation.md#sam2) | – | 394 ms · portable fp16 | 230 ms · portable fp16 | 31.7 ms · kernels fp16 | 10.3 ms · kernels fp16 | 29.1 ms · kernels fp16 | 15.8 ms · portable fp16 | 7.78 ms · portable fp16 |

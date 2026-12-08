@@ -11,7 +11,7 @@
 | software | macOS 27, mlx 0.32.4, torch 2.14 |
 | torch (rows) | 2.14.1 |
 | measured | 2026-11-19 to 2026-12-08 |
-| rows | 1913 in `docs/data/speed/apple-m1-pro-mlx-16gb.jsonl` |
+| rows | 1914 in `docs/data/speed/apple-m1-pro-mlx-16gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -391,24 +391,24 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | model | time (ms): portable fp32 | portable fp16 | kernels fp32 | peak memory (MiB, process footprint, fastest dtype): portable |
 |---|---|---|---|---|
 | [`clipseg`](../models/promptable_segmentation.md#clipseg) | 36.4 | 32.3 | – | 638 |
-| [`edgetam`](../models/promptable_segmentation.md#edgetam) | 39.5 | 34.9 | unsupported | 716 |
-| [`efficientvit-sam-l0`](../models/promptable_segmentation.md#efficientvit_sam) | 49.1 | – | unsupported | 783 |
+| [`edgetam`](../models/promptable_segmentation.md#edgetam) | 39.9 | 34.4 | unsupported | 726 |
+| [`efficientvit-sam-l0`](../models/promptable_segmentation.md#efficientvit_sam) | 44.8 | – | unsupported | 792 |
 | [`efficientvit-sam-l1`](../models/promptable_segmentation.md#efficientvit_sam) | 56.4 | – | unsupported | 875 |
 | [`efficientvit-sam-l2`](../models/promptable_segmentation.md#efficientvit_sam) | 66.3 | – | unsupported | 985 |
 | [`efficientvit-sam-xl0`](../models/promptable_segmentation.md#efficientvit_sam) | 109 | – | unsupported | 2114 |
 | [`efficientvit-sam-xl1`](../models/promptable_segmentation.md#efficientvit_sam) | 207 | – | unsupported | 2796 |
 | [`insid3-vitl16`](../models/promptable_segmentation.md#insid3) | 2917 | 2286 | – | 1667 |
-| [`mobile-sam`](../models/promptable_segmentation.md#mobile_sam) | 72.2 | 57.8 | unsupported | 709 |
+| [`mobile-sam`](../models/promptable_segmentation.md#mobile_sam) | 69.5 | 56.7 | unsupported | 710 |
 | [`sam-hq-vit-b`](../models/promptable_segmentation.md#sam_hq) | 442 | 351 | – | 958 |
 | [`sam-hq-vit-h`](../models/promptable_segmentation.md#sam_hq) | 2042 | 1596 | unsupported | 2204 |
 | [`sam-hq-vit-l`](../models/promptable_segmentation.md#sam_hq) | 1064 | 868 | – | 1485 |
-| [`sam-vit-b`](../models/promptable_segmentation.md#sam) | 431 | 338 | – | 883 |
+| [`sam-vit-b`](../models/promptable_segmentation.md#sam) | 427 | 337 | unsupported | 869 |
 | [`sam-vit-h`](../models/promptable_segmentation.md#sam) | 2032 | 1584 | unsupported | 2188 |
 | [`sam-vit-l`](../models/promptable_segmentation.md#sam) | 1048 | 860 | – | 1426 |
 | [`sam2.1-hiera-base-plus`](../models/promptable_segmentation.md#sam2) | 274 | 230 | unsupported | 899 |
 | [`sam2.1-hiera-large`](../models/promptable_segmentation.md#sam2) | 591 | 516 | unsupported | 1457 |
 | [`sam2.1-hiera-small`](../models/promptable_segmentation.md#sam2) | 162 | 133 | unsupported | 786 |
-| [`sam2.1-hiera-tiny`](../models/promptable_segmentation.md#sam2) | 139 | 114 | unsupported | 764 |
+| [`sam2.1-hiera-tiny`](../models/promptable_segmentation.md#sam2) | 138 | 114 | unsupported | 754 |
 | [`sam3`](../models/promptable_segmentation.md#sam3) | 1863 | 1536 | unsupported | 2579 |
 
 Note: the MLX port has no kernels mode (card mlx_dtypes).
