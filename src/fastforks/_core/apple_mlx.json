@@ -6285,6 +6285,9 @@
    }
   },
   "igev-plusplus-kitti12@1": {
+   "dtypes": {
+    "float32": "kernels"
+   },
    "mlx_default": [
     "portable",
     "float16"
@@ -13063,6 +13066,13 @@
    }
   },
   "siglip2-so400m16-256@1": {
+   "auto": [
+    "portable",
+    "float16"
+   ],
+   "dtypes": {
+    "float16": "portable"
+   },
    "mlx_default": [
     "portable",
     "float16"

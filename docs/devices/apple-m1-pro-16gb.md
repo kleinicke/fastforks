@@ -85,7 +85,7 @@ Protocol: first call, 4 warm-up, median of 5 synchronised calls (tools/speed_sur
 | [`hitnet-eth3d`](../models/stereo.md#hitnet) | unsupported | 326 | 333 | 144 | – | 2.3x | – | 4527 | 2463 |
 | [`hitnet-middlebury-d400`](../models/stereo.md#hitnet) | unsupported | 974 | 973 | 459 | – | 2.1x | – | 5623 | 4568 |
 | [`igev-plusplus-eth3d`](../models/stereo.md#igev_plusplus) | 9851 | 10444 | 8613 | 6139 | 1.6x | 1.4x | 7730 | 6040 | 4971 |
-| [`igev-plusplus-kitti12`](../models/stereo.md#igev_plusplus) | 9779 | 8736 | 8051 | 5584 | 1.8x | 1.4x | 7841 | 6150 | 6003 |
+| [`igev-plusplus-kitti12`](../models/stereo.md#igev_plusplus) | 9779 | 8901 | 8052 | 5582 | 1.8x | 1.4x | 7841 | 6124 | 5996 |
 | [`igev-plusplus-kitti15`](../models/stereo.md#igev_plusplus) | 11619 | 10489 | 8597 | 6125 | 1.9x | 1.4x | 8295 | 6034 | 4967 |
 | [`igev-plusplus-middlebury`](../models/stereo.md#igev_plusplus) | 9785 | 8771 | 8036 | 5571 | 1.8x | 1.4x | 8179 | 6137 | 4977 |
 | [`igev-plusplus-sceneflow`](../models/stereo.md#igev_plusplus) | 10992 | 9676 | 8611 | 6135 | 1.8x | 1.4x | 7860 | 6104 | 4972 |
@@ -725,8 +725,8 @@ Note: no Metal kernels for this family (card mps_kernels).
 | [`siglip2-l16-512`](../models/features.md#siglip2) | 114 | 50.4 | 45.4 | unsupported | – | – | 4549 | 3334 | – |
 | [`siglip2-so400m14-224`](../models/features.md#siglip2) | 92.5 | 75.8 | 70.2 | unsupported | – | – | 5572 | 3909 | – |
 | [`siglip2-so400m14-378`](../models/features.md#siglip2) | 117 | 76.0 | 68.9 | unsupported | – | – | 5579 | 3915 | – |
-| [`siglip2-so400m16-256`](../models/features.md#siglip2) | 89.3 | 65.5 | 59.0 | unsupported | – | – | 5574 | 3912 | – |
-| [`siglip2-so400m16-512`](../models/features.md#siglip2) | 118 | 65.5 | 57.2 | unsupported | – | – | 5580 | 3917 | – |
+| [`siglip2-so400m16-256`](../models/features.md#siglip2) | 89.3 | 68.4 | 59.8 | unsupported | – | – | 5574 | 3934 | – |
+| [`siglip2-so400m16-512`](../models/features.md#siglip2) | 118 | 67.7 | 58.2 | unsupported | – | – | 5580 | 3941 | – |
 | [`tipsv2-b14`](../models/features.md#tipsv2) | 31.7 | 25.9 | 24.0 | unsupported | – | – | 930 | 777 | – |
 | [`tipsv2-l14`](../models/features.md#tipsv2) | 78.5 | 72.3 | 61.7 | unsupported | – | – | 3149 | 1574 | – |
 | [`vjepa2-vitg-fpc64-256`](../models/features.md#vjepa2) | – | 175 | 148 | unsupported | – | – | – | 5127 | – |

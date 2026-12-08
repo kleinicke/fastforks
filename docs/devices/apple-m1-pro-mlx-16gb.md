@@ -56,7 +56,7 @@ Protocol: first call, 4 warm-up, median of 5 synchronised calls (tools/speed_sur
 | [`hitnet-eth3d`](../models/stereo.md#hitnet) | 241 | 138 | unsupported | – | – | 1276 | – |
 | [`hitnet-middlebury-d400`](../models/stereo.md#hitnet) | 752 | 453 | unsupported | – | – | 1930 | – |
 | [`igev-plusplus-eth3d`](../models/stereo.md#igev_plusplus) | 9778 | 6064 | 7868 | 5726 | 1.1x | 3052 | 2959 |
-| [`igev-plusplus-kitti12`](../models/stereo.md#igev_plusplus) | 10094 | 5871 | 9869 | 6092 | 1.0x | 2920 | 2912 |
+| [`igev-plusplus-kitti12`](../models/stereo.md#igev_plusplus) | 9294 | 5865 | 9028 | 5941 | 1.0x | 2895 | 2903 |
 | [`igev-plusplus-kitti15`](../models/stereo.md#igev_plusplus) | 7293 | 5773 | 7862 | 5701 | 1.0x | 2931 | 2962 |
 | [`igev-plusplus-middlebury`](../models/stereo.md#igev_plusplus) | 9239 | 5813 | 10050 | 6083 | 1.0x | 3051 | 3006 |
 | [`igev-plusplus-sceneflow`](../models/stereo.md#igev_plusplus) | 9397 | 5822 | 7876 | 5724 | 1.0x | 2914 | 2963 |
@@ -671,8 +671,8 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`siglip2-l16-512`](../models/features.md#siglip2) | 52.5 | 44.3 | unsupported | – | – | 932 | – |
 | [`siglip2-so400m14-224`](../models/features.md#siglip2) | 78.6 | 66.6 | unsupported | – | – | 2549 | – |
 | [`siglip2-so400m14-378`](../models/features.md#siglip2) | 77.2 | 67.6 | unsupported | – | – | 2553 | – |
-| [`siglip2-so400m16-256`](../models/features.md#siglip2) | 82.2 | 64.4 | unsupported | – | – | 2551 | – |
-| [`siglip2-so400m16-512`](../models/features.md#siglip2) | 82.4 | 63.0 | unsupported | – | – | 2551 | – |
+| [`siglip2-so400m16-256`](../models/features.md#siglip2) | 75.3 | 62.2 | unsupported | – | – | 1119 | – |
+| [`siglip2-so400m16-512`](../models/features.md#siglip2) | 77.1 | 64.7 | unsupported | – | – | 1132 | – |
 | [`tipsv2-b14`](../models/features.md#tipsv2) | 20.7 | 19.1 | unsupported | – | – | 426 | – |
 | [`tipsv2-l14`](../models/features.md#tipsv2) | 73.6 | 57.8 | unsupported | – | – | 843 | – |
 | [`vjepa2-vitg-fpc64-256`](../models/features.md#vjepa2) | 176 | 153 | unsupported | – | – | 2215 | – |
