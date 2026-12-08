@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Apple MLX MatAnyone faster: the float32 sensory-memory convolution (512 -> 768) runs as the F(4,3) Winograd Metal kernel and the memory readout's top-30 as a Metal kernel instead of `mx.topk`. M1 Pro, float16, one 1080x1920 image 3197 -> 2889 ms (MPS 3080), a 22-frame 1080p video 19.1 -> 15.4 s; peak footprint of the image call up about 0.35 GB (1.42 -> 1.77 GB). The top-30 values are bit for bit as before; float32 alphas stay as close to torch CPU, float16 alphas move within their own float16 error.
 - Apple MLX Fast-ACVNet / Fast-ACVNet+ slightly faster: the superpixel softmax and 3 x 3 up-sampling run as the Metal kernel LiteAnyStereo V2 already used, now shared (about 8 -> 0.5 ms alone; `fast-acvnet-plus-sceneflow` float16 994x1482 whole net about 1.5 % faster in interleaved runs). Disparities move by at most 1e-5 px, no farther from torch CPU float32; LiteAnyStereo V2 is bit for bit unchanged.
 - Apple MLX HITNet: the image preparation kernel reads the padded size from its grid instead of its template, so a new image size no longer builds a Metal library (M1 Pro, `hitnet-eth3d`, float16, extra time of a never-seen size over a repeated one: median about 75 ms, now under 10 ms); outputs bit for bit unchanged.
 - Apple silicon: `load("marigold-v2-depth")` without a device now takes the MLX port (bfloat16), as MPS cannot run the model; before, it chose the CPU.
