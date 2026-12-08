@@ -675,8 +675,8 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | [`ema-vfi-small-t`](models/interpolation.md#ema_vfi) | 513 ms · portable fp16 | 446 ms · portable fp16 | 91.3 ms · kernels fp16 | 26.0 ms · kernels fp16 | 60.6 ms · kernels fp16 |
 | [`ema-vfi-t`](models/interpolation.md#ema_vfi) | 2272 ms · portable fp16 | 1370 ms · portable fp16 | 249 ms · kernels fp16 | 67.9 ms · kernels fp16 | 159 ms · kernels fp16 |
 | [`film`](models/interpolation.md#film) | 4477 ms · portable fp16 | 2579 ms · portable fp16 | 360 ms · kernels fp16 | 98.4 ms · kernels fp16 | 234 ms · kernels fp16 |
-| [`gimm-vfi-r`](models/interpolation.md#gimm_vfi) | 17906 ms · portable fp16 | 10676 ms · portable fp16 | 1854 ms · kernels fp16 | 572 ms · kernels fp16 | 1711 ms · kernels fp16 |
-| [`gimm-vfi-r-p`](models/interpolation.md#gimm_vfi) | 18002 ms · portable fp16 | 10781 ms · portable fp16 | 1858 ms · kernels fp16 | 571 ms · kernels fp16 | 1710 ms · kernels fp16 |
+| [`gimm-vfi-r`](models/interpolation.md#gimm_vfi) | 17906 ms · portable fp16 | 8653 ms · portable fp16 | 1854 ms · kernels fp16 | 572 ms · kernels fp16 | 1711 ms · kernels fp16 |
+| [`gimm-vfi-r-p`](models/interpolation.md#gimm_vfi) | 18002 ms · portable fp16 | 8746 ms · portable fp16 | 1858 ms · kernels fp16 | 571 ms · kernels fp16 | 1710 ms · kernels fp16 |
 | [`rife-4.25`](models/interpolation.md#rife) | 106 ms · portable fp16 | 80.3 ms · portable fp16 | 26.2 ms · kernels fp16 | 7.58 ms · kernels fp16 | 22.0 ms · kernels fp16 |
 | [`rife-4.25-lite`](models/interpolation.md#rife) | 80.0 ms · portable fp16 | 72.5 ms · portable fp16 | 21.0 ms · kernels fp16 | 6.06 ms · kernels fp16 | 17.7 ms · kernels fp16 |
 | [`rife-4.26`](models/interpolation.md#rife) | 103 ms · portable fp16 | 83.5 ms · portable fp16 | 26.5 ms · kernels fp16 | 7.59 ms · kernels fp16 | 22.0 ms · kernels fp16 |

@@ -875,8 +875,8 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`ema-vfi-small-t`](../models/interpolation.md#ema_vfi) | 576 | 446 | – | 1976 |
 | [`ema-vfi-t`](../models/interpolation.md#ema_vfi) | 2064 | 1370 | – | 3227 |
 | [`film`](../models/interpolation.md#film) | 3987 | 2579 | – | 5509 |
-| [`gimm-vfi-r`](../models/interpolation.md#gimm_vfi) | 17845 | 10676 | – | 3547 |
-| [`gimm-vfi-r-p`](../models/interpolation.md#gimm_vfi) | 19117 | 10781 | unsupported | 3520 |
+| [`gimm-vfi-r`](../models/interpolation.md#gimm_vfi) | 15532 | 8653 | – | 3641 |
+| [`gimm-vfi-r-p`](../models/interpolation.md#gimm_vfi) | 14966 | 8746 | unsupported | 3573 |
 | [`rife-4.25`](../models/interpolation.md#rife) | 95.2 | 80.3 | – | 946 |
 | [`rife-4.25-lite`](../models/interpolation.md#rife) | 75.5 | 72.5 | – | 971 |
 | [`rife-4.26`](../models/interpolation.md#rife) | 102 | 83.5 | – | 951 |
