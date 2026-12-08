@@ -454,3 +454,65 @@ revision = "4831b5dab3bde144dbc2a5e75748142d75d6d74b"
 licence = "Apache-2.0"
 source = "8493c7a69e02c85b9382fbb3c7b8b539b36bc08ede744b9e99feb739a0129f4b"
 file = { "bootstapir-fp16.safetensors" = "cea70a2539cd2e8000ac5c319af0898d24720d65b62c57482eba51fc10871810" }
+
+[sam2-1-hiera-base-plus-fp16]
+revision = "94d6bda00dc07347667bed257a5ba49c3d985966"
+licence = "Apache-2.0"
+source = "a2345aede8715ab1d5d31b4a509fb160c5a4af1970f199d9054ccfb746c004c5"
+keep = ["image_encoder.neck.", "image_encoder.trunk.blocks.0.", "image_encoder.trunk.blocks.1.", "image_encoder.trunk.blocks.10.", "image_encoder.trunk.blocks.11.attn.", "image_encoder.trunk.blocks.11.mlp.layers.0.", "image_encoder.trunk.blocks.12.", "image_encoder.trunk.blocks.13.", "image_encoder.trunk.blocks.14.", "image_encoder.trunk.blocks.15.attn.", "image_encoder.trunk.blocks.15.mlp.layers.1.", "image_encoder.trunk.blocks.16.attn.", "image_encoder.trunk.blocks.16.mlp.layers.0.", "image_encoder.trunk.blocks.17.attn.", "image_encoder.trunk.blocks.17.mlp.layers.1.", "image_encoder.trunk.blocks.18.attn.", "image_encoder.trunk.blocks.18.mlp.layers.1.", "image_encoder.trunk.blocks.19.", "image_encoder.trunk.blocks.2.", "image_encoder.trunk.blocks.20.", "image_encoder.trunk.blocks.21.proj.", "image_encoder.trunk.blocks.22.attn.proj.", "image_encoder.trunk.blocks.23.attn.proj.", "image_encoder.trunk.blocks.3.", "image_encoder.trunk.blocks.4.", "image_encoder.trunk.blocks.5.", "image_encoder.trunk.blocks.6.", "image_encoder.trunk.blocks.7.", "image_encoder.trunk.blocks.8.", "image_encoder.trunk.blocks.9.", "image_encoder.trunk.patch_embed.", "memory_encoder.", "no_mem_embed", "no_mem_pos_enc", "no_obj_embed_spatial", "no_obj_ptr", "sam_mask_decoder.", "sam_prompt_encoder."]
+file = { "sam2-1-hiera-base-plus-fp16.safetensors" = "5644090643f3811062797205dc60676178ded11d1f656a139e3792e0bf1912df" }
+
+[dinov2-vitb14-fp16]
+revision = "6457bb8f6fe0f84cccc81e7f6e8c57684c0e1b4e"
+licence = "Apache-2.0"
+source = "0b8b82f85de91b424aded121c7e1dcc2b7bc6d0adeea651bf73a13307fad8c73"
+file = { "dinov2-vitb14-fp16.safetensors" = "7fe47d8403370c9817c5119ad12acffa357ce0b586f2641249fe5fa64d7addad" }
+
+[dinov2-vitb14-reg-fp16]
+revision = "25f689b47de1347e1be3853c3bdff9aeeb32b930"
+licence = "Apache-2.0"
+source = "73182a088cf94833c94b1666d1c99e02fe87e2007bff57b564fb6206e25dba71"
+file = { "dinov2-vitb14-reg-fp16.safetensors" = "2ea06088ca14f77603fd4cfe39fedf26ed376a477569af56e3b99a06e577ace9" }
+
+[dinov2-vitl14-fp16]
+revision = "adc33610038e8919d26abefd1cacad2ac1e9daf2"
+licence = "Apache-2.0"
+source = "d5383ea8f4877b2472eb973e0fd72d557c7da5d3611bd527ceeb1d7162cbf428"
+file = { "dinov2-vitl14-fp16.safetensors" = "b614264ebd68ff0084f5c25c27f939071840fedd882913eefb722b58e55bbe48" }
+
+[dinov2-vitl14-reg-fp16]
+revision = "f8c5735dfc4b2698223fd8090030affab3d1bfea"
+licence = "Apache-2.0"
+source = "36e4deffbaef061a2576705b0c36f93621e2ae20bf6274694821b0b492551b51"
+file = { "dinov2-vitl14-reg-fp16.safetensors" = "2c79b01f79de7e5d8e406e2c38db1da9996e6a0a793b204bcad7007e1505ba75" }
+
+[cellpose-sam-fp16]
+revision = "9c840971b3a0b7afa6878a119cf8ffef3e49e76d"
+licence = "BSD-3-Clause"
+source = "e1440429eb384f95afe32bcba6510f90d518eaedc917ede549bed6804004abe2"
+file = { "cellpose-sam-fp16.safetensors" = "c16ec00d2cf9c4469ba817553a2bcb8222e7c64cf19d425ee6d54788cb566851" }
+
+[triposr-fp16]
+revision = "c539f42a04906f0f099f73afeb49e1780a80c59f"
+licence = "MIT"
+source = "429e2c6b22a0923967459de24d67f05962b235f79cde6b032aa7ed2ffcd970ee"
+file = { "triposr-fp16.safetensors" = "713501756ca65022bab5d764b2762d874b25c7edeebc6decb426710e1b7bfea6" }
+
+[tapnext-pp-fp16]
+revision = "0b9a9d138d59b3313c9f03467f81001535086878"
+licence = "Apache-2.0"
+source = "cb96a43444ccb4fbdb25d800b88c7ba196179a526e78f01b021a16b1c1eff6da"
+keep = ["blocks.0.ssm_block.mlp_block.ffw_up.", "blocks.0.ssm_block.recurrent_block.conv_1d.", "blocks.0.ssm_block.recurrent_block.rg_lru.", "blocks.1.ssm_block.mlp_block.ffw_up.", "blocks.1.ssm_block.recurrent_block.conv_1d.", "blocks.1.ssm_block.recurrent_block.rg_lru.", "blocks.10.ssm_block.mlp_block.ffw_up.", "blocks.10.ssm_block.recurrent_block.conv_1d.", "blocks.10.ssm_block.recurrent_block.rg_lru.", "blocks.11.ssm_block.mlp_block.ffw_up.", "blocks.11.ssm_block.recurrent_block.conv_1d.", "blocks.11.ssm_block.recurrent_block.rg_lru.", "blocks.2.ssm_block.mlp_block.ffw_up.", "blocks.2.ssm_block.recurrent_block.conv_1d.", "blocks.2.ssm_block.recurrent_block.rg_lru.", "blocks.3.ssm_block.mlp_block.ffw_up.", "blocks.3.ssm_block.recurrent_block.conv_1d.", "blocks.3.ssm_block.recurrent_block.rg_lru.", "blocks.4.ssm_block.mlp_block.ffw_up.", "blocks.4.ssm_block.recurrent_block.conv_1d.", "blocks.4.ssm_block.recurrent_block.rg_lru.", "blocks.5.ssm_block.mlp_block.ffw_up.", "blocks.5.ssm_block.recurrent_block.conv_1d.", "blocks.5.ssm_block.recurrent_block.rg_lru.", "blocks.6.ssm_block.mlp_block.ffw_up.", "blocks.6.ssm_block.recurrent_block.conv_1d.", "blocks.6.ssm_block.recurrent_block.rg_lru.", "blocks.7.ssm_block.mlp_block.ffw_up.", "blocks.7.ssm_block.recurrent_block.conv_1d.", "blocks.7.ssm_block.recurrent_block.rg_lru.", "blocks.8.ssm_block.mlp_block.ffw_up.", "blocks.8.ssm_block.recurrent_block.conv_1d.", "blocks.8.ssm_block.recurrent_block.rg_lru.", "blocks.9.ssm_block.mlp_block.ffw_up.", "blocks.9.ssm_block.recurrent_block.conv_1d.", "blocks.9.ssm_block.recurrent_block.rg_lru.", "mask_token", "point_query_token", "unknown_token"]
+file = { "tapnext-pp-fp16.safetensors" = "17ed443f291ab0757b027a2e4c114ca2cdeacc931f1b05da563732253d1444aa" }
+
+[megaflow-fp16]
+revision = "e956b6951f430bffa3ae4cd5aef62174cf164c2c"
+licence = "Apache-2.0"
+source = "6b8524bdce14f35abeaebdd11a315d28f7845a67d2f03225270243fe84423790"
+file = { "megaflow-fp16.safetensors" = "ca938800219affa6383e0463e920d6107335f88179ef39fbecc65cb1bdda2485" }
+
+[vjepa2-vitg-fpc64-256-fp16]
+revision = "8205a34ba4f248deceec6fdf9de7fe8c83920d23"
+licence = "Apache-2.0"
+source = "f205e77aa2ade168db6b09d4bc420d156141f64ab964278a9c181a2bdf2a232b"
+file = { "vjepa2-vitg-fpc64-256-fp16.safetensors" = "7a5e8eca1f07f9040e06b9f4f90f2a49b81a0bb603635c1e3f53a8c54be2bd93" }

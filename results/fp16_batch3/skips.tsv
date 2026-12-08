@@ -15,3 +15,21 @@ rf-detr-keypoint-preview	the loader needs extra unpickling globals (not weights_
 detr-r50-coco	RuntimeError: mmap can only be used with files saved with `torch.save(_use_new_zipfile_serialization=True), please torch.save your checkpoint with this option in order to use mmap.
 detr-r101-coco	RuntimeError: mmap can only be used with files saved with `torch.save(_use_new_zipfile_serialization=True), please torch.save your checkpoint with this option in order to use mmap.
 efficientvit-sam-l2	saving 12.2% < 15% with the bit-identical keep list
+rf-detr-n-coco	the loader needs extra unpickling globals (not weights_only)
+sam-vit-b	saving 11.3% < 15% with the bit-identical keep list
+sam-hq-vit-b	saving 11.2% < 15% with the bit-identical keep list
+rf-detr-s-coco	the loader needs extra unpickling globals (not weights_only)
+rf-detr-m-coco	the loader needs extra unpickling globals (not weights_only)
+moge-2-vitb-normal	saving 1.1% < 15% with the bit-identical keep list
+efficientvit-sam-xl0	saving 14.8% < 15% with the bit-identical keep list
+efficientvit-sam-xl1	saving 10.8% < 15% with the bit-identical keep list
+sam2.1-hiera-large	saving 12.6% < 15% with the bit-identical keep list
+sam-vit-l	saving 4.7% < 15% with the bit-identical keep list
+sam-hq-vit-l	saving 3.4% < 15% with the bit-identical keep list
+anycalib-pinhole	saving 2.5% < 15% with the bit-identical keep list
+lingbot-depth	saving 0.0% < 15% with the bit-identical keep list
+lingbot-depth-dc	saving 0.0% < 15% with the bit-identical keep list
+moge-2-vitl-normal	saving 0.0% < 15% with the bit-identical keep list
+moge-3-vitl	saving 5.3% < 15% with the bit-identical keep list
+sam-vit-h	saving 1.0% < 15% with the bit-identical keep list
+sam-hq-vit-h	saving 2.0% < 15% with the bit-identical keep list

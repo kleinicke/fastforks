@@ -60,4 +60,4 @@ weights = [{ name = "bootstapnext_ckpt.npz", size = 776980182, sha256 = "19de6b1
 [[variants]]
 id = "tapnext-pp"  # upstream TAPNext++ 256 (tapnextpp_ckpt.pt, a Lightning checkpoint with optimizer state); TAP-Vid DAVIS first AJ 65.6 (upstream README); long videos, re-detection after occlusion
 revision = 1
-weights = [{ name = "tapnextpp_ckpt.pt", size = 2532282370, sha256 = "cb96a43444ccb4fbdb25d800b88c7ba196179a526e78f01b021a16b1c1eff6da", url = "https://storage.googleapis.com/dm-tapnet/tapnextpp/tapnextpp_ckpt.pt" }]
+weights = [{ name = "tapnextpp_ckpt.pt", size = 2532282370, sha256 = "cb96a43444ccb4fbdb25d800b88c7ba196179a526e78f01b021a16b1c1eff6da", url = "https://storage.googleapis.com/dm-tapnet/tapnextpp/tapnextpp_ckpt.pt", fp16 = { name = "tapnext-pp-fp16.safetensors", size = 707619268, sha256 = "17ed443f291ab0757b027a2e4c114ca2cdeacc931f1b05da563732253d1444aa", url = "https://huggingface.co/fastforks/tapnext-pp-fp16/resolve/0b9a9d138d59b3313c9f03467f81001535086878/tapnext-pp-fp16.safetensors" } }]
