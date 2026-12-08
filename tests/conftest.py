@@ -172,6 +172,9 @@ def pytest_collection_modifyitems(config, items):
         if not torch.cuda.is_available():
             for item in gpu:
                 item.add_marker(pytest.mark.skip(reason="gpu: no usable CUDA device"))
+    for item in items:  # `pytest -n N --dist loadgroup`: a ref block / a module stays on one worker (models load once)
+        ref = _sweep_ref(item)
+        item.add_marker(pytest.mark.xdist_group(f"ref:{ref}" if ref is not None else f"mod:{item.nodeid.split('::')[0]}"))
     block = [i for i in items if _sweep_ref(i) is not None]
     if block:
         first = items.index(block[0])
