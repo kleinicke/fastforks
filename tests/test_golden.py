@@ -467,6 +467,9 @@ def tolerance(ref: str, mode: str | None = None) -> dict[str, float]:
     return tol | {k: tol[f"{k}_{mode}"] for k in keys if f"{k}_{mode}" in tol}
 
 
+_VERIFIED: set[tuple[str, int, int, str]] = set()  # (path, mtime, size, sha) verified in this process
+
+
 def golden(ref: str) -> dict[str, np.ndarray]:
     """The golden of `ref` this OS compares with: its per-OS file if it has one (`goldens.platform_golden`)."""
     root = os.environ.get("FASTFORKS_GOLDEN_PATH")
@@ -477,8 +480,11 @@ def golden(ref: str) -> dict[str, np.ndarray]:
         if _required(ref):
             pytest.fail(why)
         pytest.skip(why)
-    data = path.read_bytes()
-    assert hashlib.sha256(data).hexdigest() == sha256, f"{path} does not match golden.toml"
+    st = path.stat()
+    key = (str(path), st.st_mtime_ns, st.st_size, sha256)
+    if key not in _VERIFIED:  # a golden is compared by up to five tests (cpu, gpu x 2, module, mlx): hash it once
+        assert hashlib.sha256(path.read_bytes()).hexdigest() == sha256, f"{path} does not match golden.toml"
+        _VERIFIED.add(key)
     with np.load(path) as z:
         return dict(z)
 
