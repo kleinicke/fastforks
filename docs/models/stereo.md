@@ -12,59 +12,59 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 
 | model | commercial | ETH3D bad > 1 px (%) ↓ | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
 |---|---|---|---|---|
-| [`aanet-plus-sceneflow`](#aanet) | yes | 18.50 | 88.9, 2.2x | 920, 0.24x |
-| [`aanet-sceneflow`](#aanet) | yes | 14.64 | 101, 1.8x | 644, 0.57x |
+| [`aanet-plus-sceneflow`](#aanet) | yes | 18.50 | 77.5, 2.5x | 922, 0.24x |
+| [`aanet-sceneflow`](#aanet) | yes | 14.64 | 75.9, 2.3x | 866, 0.77x |
 | [`bridgedepth-rvc-pretrain`](#bridgedepth) | no | 1.22 ? | 355, 1.3x | 2322, 0.73x |
 | [`bridgedepth-sf`](#bridgedepth) | no | 1.24 | 350, 1.3x | 2270, 0.73x |
-| [`c-fast-foundationstereo`](#c_foundationstereo) (max_disp 192, valid_iters 8) | yes | 2.20 | 135 | 1236 |
-| [`c-foundationstereo-s`](#c_foundationstereo) | yes | 1.24 | 1366 | 4408 |
-| [`cas-gwcnet-c-sceneflow`](#cas_gwcnet) | yes | 7.85 | 225, 1.7x | 1930, 0.65x |
-| [`cas-gwcnet-gc-sceneflow`](#cas_gwcnet) | yes | 8.09 | 359 | 2230 |
-| [`cfnet-sceneflow`](#cfnet) | yes | 5.60 | 166 | 1458 |
+| [`c-fast-foundationstereo`](#c_foundationstereo) (max_disp 192, valid_iters 8) | yes | 2.20 | 135 | 1242 |
+| [`c-foundationstereo-s`](#c_foundationstereo) | yes | 1.24 | 1300 | 3648 |
+| [`cas-gwcnet-c-sceneflow`](#cas_gwcnet) | yes | 7.85 | 153, 2.5x | 1656, 0.56x |
+| [`cas-gwcnet-gc-sceneflow`](#cas_gwcnet) | yes | 8.09 | 180 | 2250 |
+| [`cfnet-sceneflow`](#cfnet) | yes | 5.60 | 143 | 1390 |
 | [`crestereo-eth3d`](#crestereo) | yes | 1.39 † | 229, 7.0x | 732, 0.42x |
-| [`defom-stereo-vitl-sceneflow`](#defom_stereo) | no | 2.44 | 645 | 4234 |
+| [`defom-stereo-vitl-sceneflow`](#defom_stereo) | no | 2.44 | 617 | 3696 |
 | [`dlnr-middlebury`](#dlnr) | yes | 34.38 | 213, 2.8x | 962, 0.27x |
 | [`dlnr-sceneflow`](#dlnr) | yes | 30.27 | 214, 2.8x | 1606, 0.45x |
-| [`fast-acvnet-generalization`](#fast_acvnet) | yes | 6.51 | 38.1 | 716 |
-| [`fast-acvnet-kitti12`](#fast_acvnet) | yes | 19.06 | 38.1 | 716 |
-| [`fast-acvnet-kitti15`](#fast_acvnet) | yes | 17.59 | 38.1 | 716 |
-| [`fast-acvnet-plus-generalization`](#fast_acvnet) | yes | 6.20 | 46.5 | 716 |
-| [`fast-acvnet-plus-kitti12`](#fast_acvnet) | yes | 21.62 | 46.5 | 716 |
-| [`fast-acvnet-plus-kitti15`](#fast_acvnet) | yes | 21.63 | 46.5 | 716 |
-| [`fast-acvnet-plus-sceneflow`](#fast_acvnet) | yes | 12.62 | 46.5 | 716 |
-| [`fast-acvnet-sceneflow`](#fast_acvnet) | yes | 8.43 | 38.1 | 716 |
-| [`fast-foundationstereo`](#c_foundationstereo) (max_disp 192, valid_iters 8) | no | 1.72 | 135 | 1236 |
-| [`foundationstereo-vit-l`](#foundationstereo) | no | 0.65 ? | 1440, 2.9x | 2760, 0.32x |
-| [`foundationstereo-vit-s`](#foundationstereo) | no | 1.10 ? | 1120, 3.2x | 2470, 0.34x |
-| [`great-igev-eth3d`](#great_igev) | yes | 0.49 † | 397 | 1302 |
-| [`great-igev-kitti`](#great_igev) | yes | 23.36 | 396 | 1302 |
-| [`great-igev-middlebury`](#great_igev) (max_disp 768) | yes | 27.53 ? | 580 | 1622 |
-| [`great-igev-sceneflow`](#great_igev) | yes | 4.44 | 397 | 1302 |
-| [`gwcnet-g-sceneflow`](#gwcnet) | yes | 9.59 | 238, 1.5x | 2102, 0.39x |
-| [`gwcnet-gc-sceneflow`](#gwcnet) | yes | 10.96 | 259 | 1782 |
-| [`hitnet-eth3d`](#hitnet) | yes | 0.93 † | 23.2 | 770 |
-| [`hitnet-middlebury-d400`](#hitnet) | yes | 7.07 | 53.1 | 1514 |
-| [`igev-plusplus-eth3d`](#igev_plusplus) | yes | 0.50 † | 394 | 1154 |
-| [`igev-plusplus-kitti12`](#igev_plusplus) | yes | 26.78 | 395 | 1154 |
-| [`igev-plusplus-kitti15`](#igev_plusplus) | yes | 25.50 | 395 | 1154 |
-| [`igev-plusplus-middlebury`](#igev_plusplus) | yes | 18.46 ? | 385 | 1114 |
-| [`igev-plusplus-sceneflow`](#igev_plusplus) | yes | 4.66 | 395 | 1154 |
-| [`igev-stereo-eth3d`](#igev_stereo) | yes | 0.56 † | 288, 3.3x | 1374, 0.71x |
-| [`igev-stereo-kitti12`](#igev_stereo) | yes | 26.02 | 288, 3.3x | 1374, 0.71x |
-| [`igev-stereo-kitti15`](#igev_stereo) | yes | 24.63 | 288, 3.3x | 1374, 0.71x |
-| [`igev-stereo-middlebury`](#igev_stereo) | yes | 19.80 ? | 282, 3.3x | 972, 0.5x |
-| [`igev-stereo-sceneflow`](#igev_stereo) | yes | 4.04 | 288, 3.3x | 1374, 0.71x |
+| [`fast-acvnet-generalization`](#fast_acvnet) | yes | 6.51 | 36.1 | 670 |
+| [`fast-acvnet-kitti12`](#fast_acvnet) | yes | 19.06 | 36.1 | 670 |
+| [`fast-acvnet-kitti15`](#fast_acvnet) | yes | 17.59 | 36.1 | 670 |
+| [`fast-acvnet-plus-generalization`](#fast_acvnet) | yes | 6.20 | 38.6 | 654 |
+| [`fast-acvnet-plus-kitti12`](#fast_acvnet) | yes | 21.62 | 38.6 | 654 |
+| [`fast-acvnet-plus-kitti15`](#fast_acvnet) | yes | 21.63 | 38.6 | 654 |
+| [`fast-acvnet-plus-sceneflow`](#fast_acvnet) | yes | 12.62 | 38.6 | 654 |
+| [`fast-acvnet-sceneflow`](#fast_acvnet) | yes | 8.43 | 36.2 | 670 |
+| [`fast-foundationstereo`](#c_foundationstereo) (max_disp 192, valid_iters 8) | no | 1.72 | 135 | 1242 |
+| [`foundationstereo-vit-l`](#foundationstereo) | no | 0.65 ? | 1438, 2.9x | 3806, 0.43x |
+| [`foundationstereo-vit-s`](#foundationstereo) | no | 1.10 ? | 1114, 3.2x | 2794, 0.38x |
+| [`great-igev-eth3d`](#great_igev) | yes | 0.49 † | 393 | 1730 |
+| [`great-igev-kitti`](#great_igev) | yes | 23.36 | 392 | 1730 |
+| [`great-igev-middlebury`](#great_igev) (max_disp 768) | yes | 27.53 ? | 579 | 2628 |
+| [`great-igev-sceneflow`](#great_igev) | yes | 4.44 | 392 | 1730 |
+| [`gwcnet-g-sceneflow`](#gwcnet) | yes | 9.59 | 131, 2.7x | 1816, 0.34x |
+| [`gwcnet-gc-sceneflow`](#gwcnet) | yes | 10.96 | 149 | 1956 |
+| [`hitnet-eth3d`](#hitnet) | yes | 0.93 † | 22.8 | 754 |
+| [`hitnet-middlebury-d400`](#hitnet) | yes | 7.07 | 49.0 | 1600 |
+| [`igev-plusplus-eth3d`](#igev_plusplus) | yes | 0.50 † | 383 | 1510 |
+| [`igev-plusplus-kitti12`](#igev_plusplus) | yes | 26.78 | 385 | 1510 |
+| [`igev-plusplus-kitti15`](#igev_plusplus) | yes | 25.50 | 384 | 1510 |
+| [`igev-plusplus-middlebury`](#igev_plusplus) | yes | 18.46 ? | 384 | 1510 |
+| [`igev-plusplus-sceneflow`](#igev_plusplus) | yes | 4.66 | 384 | 1510 |
+| [`igev-stereo-eth3d`](#igev_stereo) | yes | 0.56 † | 281, 3.4x | 1168, 0.6x |
+| [`igev-stereo-kitti12`](#igev_stereo) | yes | 26.02 | 281, 3.4x | 1168, 0.6x |
+| [`igev-stereo-kitti15`](#igev_stereo) | yes | 24.63 | 281, 3.4x | 1168, 0.6x |
+| [`igev-stereo-middlebury`](#igev_stereo) | yes | 19.80 ? | 281, 3.4x | 1168, 0.6x |
+| [`igev-stereo-sceneflow`](#igev_stereo) | yes | 4.04 | 280, 3.4x | 1168, 0.6x |
 | [`las2-h`](#las2) | yes | 2.14 ? | 53.6 | 960 |
 | [`las2-l`](#las2) | yes | 2.24 ? | 30.1 | 362 |
 | [`las2-m`](#las2) | yes | 2.98 ? | 18.1 | 336 |
 | [`las2-s`](#las2) | yes | 4.10 ? | 14.3 | 320 |
-| [`mocha-v1-sceneflow`](#mocha_stereo) | yes | 4.35 | 454, 3.2x | 1588, 0.4x |
-| [`mocha-v2-sceneflow`](#mocha_stereo) | yes | 3.82 | 448, 2.9x | 1790, 0.45x |
+| [`mocha-v1-sceneflow`](#mocha_stereo) | yes | 4.35 | 451, 3.2x | 1676, 0.42x |
+| [`mocha-v2-sceneflow`](#mocha_stereo) | yes | 3.82 | 446, 2.9x | 1674, 0.42x |
 | [`monster-mix-all`](#monster) | no | 1.25 † | 623 | 2200 |
 | [`monster-plusplus-mix-all`](#monster_plusplus) | no | 1.08 ? | 639, 6.8x | 2198, 0.34x |
 | [`monster-sceneflow`](#monster) | no | 1.34 | 624 | 2200 |
 | [`nmrf-sceneflow`](#nmrf) | yes | 3.81 | 196, 1.6x | 970, 0.47x |
-| [`psmnet-sceneflow`](#psmnet) | yes | 15.13 | 231 | 1782 |
+| [`psmnet-sceneflow`](#psmnet) | yes | 15.13 | 140 | 1960 |
 | [`raft-stereo-eth3d`](#raft_stereo) | yes | 2.61 † | 275 | 738 |
 | [`raft-stereo-middlebury`](#raft_stereo) | yes | 2.79 | 274 | 758 |
 | [`raft-stereo-sceneflow`](#raft_stereo) | yes | 2.60 | 274 | 758 |
@@ -73,15 +73,15 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`s2m2-m`](#s2m2) | no | 0.95 ? | 248, 2.7x | 1162, 0.4x |
 | [`s2m2-s`](#s2m2) | no | 1.10 ? | 113, 3.1x | 820, 0.41x |
 | [`s2m2-xl`](#s2m2) | no | 0.52 ? | 682, 2.6x | 2274, 0.37x |
-| [`selective-igev-eth3d-finetune`](#selective_igev) | yes | 0.32 † | 351 | 1190 |
-| [`selective-igev-eth3d-train`](#selective_igev) | yes | 0.78 † | 349, 4.2x | 1390, 0.65x |
-| [`selective-igev-kitti12`](#selective_igev) | yes | 24.07 | 349, 4.2x | 1390, 0.65x |
-| [`selective-igev-kitti15`](#selective_igev) | yes | 24.26 | 349, 4.2x | 1390, 0.65x |
-| [`selective-igev-middlebury-finetune`](#selective_igev) | yes | 24.24 | 349, 4.2x | 1390, 0.65x |
-| [`selective-igev-middlebury-train`](#selective_igev) | yes | 10.25 | 343, 4.2x | 970, 0.45x |
-| [`selective-igev-sceneflow`](#selective_igev) | yes | 6.06 | 349, 4.2x | 1390, 0.65x |
-| [`waft-stereo-b`](#waft_stereo) | no | 0.74 ? | 292, 3.9x | 1532, 0.26x |
-| [`waft-stereo-s`](#waft_stereo) | yes | 0.95 ? | 213, 3.2x | 922, 0.27x |
+| [`selective-igev-eth3d-finetune`](#selective_igev) | yes | 0.32 † | 340 | 1194 |
+| [`selective-igev-eth3d-train`](#selective_igev) | yes | 0.78 † | 341, 4.3x | 1172, 0.54x |
+| [`selective-igev-kitti12`](#selective_igev) | yes | 24.07 | 341, 4.3x | 1172, 0.54x |
+| [`selective-igev-kitti15`](#selective_igev) | yes | 24.26 | 341, 4.3x | 1172, 0.54x |
+| [`selective-igev-middlebury-finetune`](#selective_igev) | yes | 24.24 | 341, 4.3x | 1172, 0.54x |
+| [`selective-igev-middlebury-train`](#selective_igev) | yes | 10.25 | 341, 4.3x | 1172, 0.54x |
+| [`selective-igev-sceneflow`](#selective_igev) | yes | 6.06 | 341, 4.3x | 1172, 0.54x |
+| [`waft-stereo-b`](#waft_stereo) | no | 0.74 ? | 269, 4.2x | 1518, 0.26x |
+| [`waft-stereo-s`](#waft_stereo) | yes | 0.95 ? | 196, 3.5x | 1050, 0.31x |
 
 † trained or fine-tuned on this dataset's public images; not a zero-shot result.
 
@@ -97,8 +97,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `aanet-sceneflow` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 289<br>178<br>140<br>101<br>91.8<br>91.2 | 1785 / 1962<br>1000 / 1126<br>845 / 986<br>536 / 644<br>754 / 928<br>602 / 620 |
-| `aanet-plus-sceneflow` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 263<br>194<br>159<br>88.9<br>143<br>202 | 3618 / 3896<br>3652 / 3784<br>1142 / 1278<br>813 / 920<br>3020 / 3716<br>1786 / 1834 |
+| `aanet-sceneflow` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 289<br>178<br>115<br>75.9<br>91.8<br>91.2 | 1785 / 1962<br>1000 / 1126<br>849 / 1076<br>539 / 866<br>754 / 928<br>602 / 620 |
+| `aanet-plus-sceneflow` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 263<br>194<br>148<br>77.5<br>143<br>202 | 3618 / 3896<br>3652 / 3784<br>1142 / 1506<br>677 / 922<br>3020 / 3716<br>1786 / 1834 |
 
 <details><summary>Details</summary>
 
@@ -121,9 +121,8 @@ Commercial use: yes.
 - `aanet-sceneflow` original 994x1482: torch.autocast(fp16) around the forward; deformable conv via torchvision.ops.deform_conv2d (original CUDA extension not built)
 - `aanet-plus-sceneflow` original (fp32) 994x1482: deformable conv via torchvision.ops.deform_conv2d (original CUDA extension not built)
 - `aanet-plus-sceneflow` original 994x1482: torch.autocast(fp16) around the forward; deformable conv via torchvision.ops.deform_conv2d (original CUDA extension not built)
-- `aanet-sceneflow` load / first call: original 0.12 s / 0.067 s (375x1242), portable 0.19 s / 0.143† s, kernels 0.27† s / 0.101† s
-- `aanet-plus-sceneflow` load / first call: original 0.15 s / 0.701 s (375x1242), portable 0.16 s / 0.166† s, kernels 0.2† s / 0.09† s
-- † measured after the portable load or an earlier input in the same process.
+- `aanet-sceneflow` load / first call: original 0.12 s / 0.067 s (375x1242), portable 0.25 s / 0.477 s (375x1242), kernels 0.81 s / 0.433 s (375x1242)
+- `aanet-plus-sceneflow` load / first call: original 0.15 s / 0.701 s (375x1242), portable 0.28 s / 0.644 s (375x1242), kernels 0.57 s / 0.285 s (375x1242)
 - Protocol, median of 5 after 3 warm-up, uint8 CUDA input (synthetic for bench_inputs sizes), card defaults; gc before each load; peak = max over the first call and the timed calls
 
 ### Measured
@@ -242,9 +241,9 @@ Commercial use: `c-foundationstereo-s`, `c-fast-foundationstereo`: yes; `fast-fo
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `c-foundationstereo-s` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | OOM<br>3874<br>3628<br>1366<br>2773<br>2229 | –<br>8338 / 12870<br>3857 / 4152<br>3058 / 4408<br>7298 / 7624<br>10027 / 10108 |
-| `c-fast-foundationstereo` (max_disp 192, valid_iters 8) | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 741<br>527<br>330<br>135<br>339<br>451 | 4569 / 5358<br>2892 / 2996<br>2109 / 2336<br>1120 / 1236<br>1649 / 1792<br>1425 / 1462 |
-| `fast-foundationstereo` (max_disp 192, valid_iters 8) | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 741<br>527<br>330<br>135<br>339<br>156 | 4616 / 5408<br>2939 / 3306<br>2109 / 2256<br>1120 / 1236<br>1613 / 1752<br>1342 / 1398 |
+| `c-foundationstereo-s` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | OOM<br>3874<br>3628<br>1300<br>2773<br>2229 | –<br>8338 / 12870<br>3863 / 6034<br>2232 / 3648<br>7298 / 7624<br>10027 / 10108 |
+| `c-fast-foundationstereo` (max_disp 192, valid_iters 8) | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 741<br>527<br>330<br>135<br>339<br>451 | 4569 / 5358<br>2892 / 2996<br>2110 / 3414<br>1124 / 1242<br>1649 / 1792<br>1425 / 1462 |
+| `fast-foundationstereo` (max_disp 192, valid_iters 8) | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 741<br>527<br>330<br>135<br>339<br>156 | 4616 / 5408<br>2939 / 3306<br>2110 / 3414<br>1124 / 1242<br>1613 / 1752<br>1342 / 1398 |
 
 <details><summary>Details</summary>
 
@@ -271,9 +270,8 @@ Commercial use: `c-foundationstereo-s`, `c-fast-foundationstereo`: yes; `fast-fo
 - `fast-foundationstereo` 994x1482, first call: portable + torch.compile 78 s (cold Inductor cache), TensorRT fp16 157 s (ONNX + engine).
 - `c-foundationstereo-s` original 994x1482: reference implementation (FoundationStereo repo code) with the C-FS-S checkpoint, AMP; NVIDIA's TAO code OOMs (fp32) or errors (AMP) in the same harness
 - `c-foundationstereo-s` load / first call: original 1.67 s / 2.731 s (375x1242), portable 0.96 s / 2.087 s (375x1242), kernels 0.81 s / 1.376 s (375x1242)
-- `c-fast-foundationstereo` load / first call: original 0.17 s / 0.172 s (375x1242), portable 0.24 s / 0.332† s, kernels 0.72 s / 0.552 s (375x1242)
-- `fast-foundationstereo` load / first call: original 0.16 s / 0.144 s (375x1242), portable 0.25 s / 0.33† s, kernels 0.6 s / 0.493 s (375x1242)
-- † measured after the portable load or an earlier input in the same process.
+- `c-fast-foundationstereo` load / first call: original 0.17 s / 0.172 s (375x1242), portable 0.58 s / 1.228 s (375x1242), kernels 0.72 s / 0.552 s (375x1242)
+- `fast-foundationstereo` load / first call: original 0.16 s / 0.144 s (375x1242), portable 0.57 s / 1.159 s (375x1242), kernels 0.6 s / 0.493 s (375x1242)
 - Protocol, `c-foundationstereo-s`: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
 - Protocol, `c-fast-foundationstereo`, `fast-foundationstereo`: median of 5 after 3 warm-up, uint8 CUDA input (synthetic for bench_inputs sizes), card defaults; gc before each load; peak = max over the first call and the timed calls
 
@@ -318,8 +316,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `cas-gwcnet-gc-sceneflow` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 862<br>567<br>473<br>359<br>383<br>public API unavailable | 10079 / 10652<br>8317 / 8730<br>2032 / 2228<br>2035 / 2230<br>6592 / 6670<br>– |
-| `cas-gwcnet-c-sceneflow` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 656<br>389<br>327<br>225<br>295<br>public API unavailable | 4816 / 5534<br>2791 / 2970<br>2006 / 2474<br>1725 / 1930<br>2098 / 2448<br>– |
+| `cas-gwcnet-gc-sceneflow` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 862<br>567<br>438<br>180<br>383<br>public API unavailable | 10079 / 10652<br>8317 / 8730<br>2116 / 4468<br>1265 / 2250<br>6592 / 6670<br>– |
+| `cas-gwcnet-c-sceneflow` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 656<br>389<br>327<br>153<br>295<br>public API unavailable | 4816 / 5534<br>2791 / 2970<br>1675 / 2578<br>1199 / 1656<br>2098 / 2448<br>– |
 
 <details><summary>Details</summary>
 
@@ -329,7 +327,7 @@ Commercial use: yes.
 - Licence evidence: <https://github.com/alibaba/cascade-stereo/blob/2ae7da65515c82025383a0fbee8d6fe063dc7101/CasStereoNet/README.md#L17-L19>
 - Training data: Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa)
 - Options: `cuda_graphs` = True (speed only)
-- Kernel libraries: `cfnet_volume`, `igev`, `cutlass_conv`, `cudnn_hacc`, `stereo_regress`, `cascade_volume`
+- Kernel libraries: `cfnet_volume`, `igev`, `cutlass_conv`, `cudnn_hacc`
 - Variants: `cas-gwcnet-gc-sceneflow`, `cas-gwcnet-c-sceneflow`
 - Public TensorRT export is unavailable for `cas-gwcnet-gc-sceneflow`, `cas-gwcnet-c-sceneflow` (TensorRT 11.4 engines diverge from portable on rectified KITTI pairs. Use ONNX Runtime).
 - Outputs: disparity
@@ -340,11 +338,9 @@ Commercial use: yes.
 - `cas-gwcnet-gc-sceneflow` 994x1482, first call: portable + torch.compile 64 s (cold Inductor cache).
 - `cas-gwcnet-c-sceneflow` 994x1482, first call: portable + torch.compile 62 s (cold Inductor cache).
 - `cas-gwcnet-gc-sceneflow` original 994x1482: torch.autocast(float16) around the call
-- `cas-gwcnet-gc-sceneflow` portable 994x1482, kernels 994x1482: Releases each pyramid's consumed 3D buffers and feature maps. Exact disparities on synthetic and three Middlebury pairs.
 - `cas-gwcnet-c-sceneflow` original 994x1482: torch.autocast(fp16) around the forward
 - `cas-gwcnet-gc-sceneflow` load / first call: original 0.39 s / 0.636 s, portable 1.1 s / 0.639 s, kernels 0.81 s / 0.397 s
-- `cas-gwcnet-c-sceneflow` load / first call: original 0.48 s / 0.415 s (375x1242), portable 1.29 s / 0.327† s, kernels 0.18† s / 0.226† s
-- † measured after the portable load or an earlier input in the same process.
+- `cas-gwcnet-c-sceneflow` load / first call: original 0.48 s / 0.415 s (375x1242), portable 0.7 s / 0.22 s (375x1242), kernels 1.58 s / 0.153 s (375x1242)
 - Protocol, median of 5 after 3 warm-up, uint8 CUDA input (synthetic for bench_inputs sizes), card defaults; gc before each load; peak = max over the first call and the timed calls
 
 ### Measured
@@ -381,7 +377,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `cfnet-sceneflow` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 659<br>545<br>409<br>166<br>249<br>171 | 8551 / 8896<br>6765 / 7880<br>1822 / 2578<br>1101 / 1458<br>1026 / 1398<br>1357 / 1410 |
+| `cfnet-sceneflow` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 659<br>545<br>372<br>143<br>249<br>171 | 8551 / 8896<br>6765 / 7880<br>1822 / 2496<br>951 / 1390<br>1026 / 1398<br>1357 / 1410 |
 
 <details><summary>Details</summary>
 
@@ -398,7 +394,6 @@ Commercial use: yes.
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `cfnet-sceneflow` 1988x2880 (8.2 GiB peak allocated, 11.5 reserved)
 - `cfnet-sceneflow` 994x1482, first call: portable + torch.compile 53 s (cold Inductor cache), TensorRT fp16 139 s (ONNX + engine).
 - `cfnet-sceneflow` original 994x1482: torch.autocast(float16) around the call
-- `cfnet-sceneflow` portable 994x1482: Median of five timed calls on a synthetic pair after 1 warm-up calls. Disparities matched the previous overlap on one synthetic pair and three labeled Middlebury pairs.
 - `cfnet-sceneflow` load / first call: original 0.55 s / 0.56 s, portable 0.96 s / 0.356 s (375x1242), kernels 1.14 s / 0.271 s (375x1242)
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
 
@@ -490,8 +485,8 @@ Commercial use: **no** (weights: CC-BY-NC-4.0).
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `defom-stereo-vitl-sceneflow` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 4175<br>2816<br>1436<br>645<br>1002<br>public API unavailable | 10896 / 11072<br>8639 / 8766<br>3109 / 3452<br>2781 / 4234<br>3021 / 3292<br>– |
-| `defom-stereo-vitl-sceneflow` | KITTI 2015 (375x1242) | original (fp32)<br>original<br>portable<br>kernels<br>TensorRT bf16 | 947<br>509<br>404<br>180<br>1151 (whole graph at fixed 375 x 1242) | 3172 / 3360<br>2458 / 2610<br>2394 / 2538<br>1627 / 1786<br>1782 / 1790 |
+| `defom-stereo-vitl-sceneflow` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 4175<br>2816<br>1436<br>617<br>1002<br>public API unavailable | 10896 / 11072<br>8639 / 8766<br>3109 / 3452<br>2400 / 3696<br>3021 / 3292<br>– |
+| `defom-stereo-vitl-sceneflow` | KITTI 2015 (375x1242) | original (fp32)<br>original<br>portable<br>kernels<br>TensorRT bf16 | 947<br>509<br>404<br>173<br>1151 (whole graph at fixed 375 x 1242) | 3172 / 3360<br>2458 / 2610<br>2394 / 2538<br>1369 / 1860<br>1782 / 1790 |
 
 <details><summary>Details</summary>
 
@@ -512,7 +507,6 @@ Commercial use: **no** (weights: CC-BY-NC-4.0).
 - `defom-stereo-vitl-sceneflow` 375x1242, first call: TensorRT bf16 168 s (ONNX + engine).
 - `defom-stereo-vitl-sceneflow` original 994x1482, original 375x1242: the authors' mixed-precision option (float16)
 - `defom-stereo-vitl-sceneflow` portable 994x1482: Large portable BF16 inputs reuse one feature workspace across the two views. Paired peak allocation fell from 4101 to 3108 MiB. Disparities matched bitwise on the standard input, an odd batch and three Middlebury scenes.
-- `defom-stereo-vitl-sceneflow` kernels 994x1482: Freed the first normalized activation before the final residual normalization. The matched baseline was 643.826 ms and 3148 MiB peak allocated. The synthetic result and three labeled pairs matched bitwise.
 - `defom-stereo-vitl-sceneflow` load / first call: original 4.24 s / 2.83 s, portable 1.2 s / 1.728 s, kernels 2.74 s / 0.305 s (375x1242)
 - Protocol, median of 5 after 3 warm-up, uint8 CUDA input (synthetic for bench_inputs sizes), card defaults; gc before each load; peak = max over the first call and the timed calls
 
@@ -613,14 +607,14 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `fast-acvnet-generalization` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 101<br>60.6<br>54.7<br>38.1<br>36.4<br>36.1 | 1784 / 1878<br>1421 / 1506<br>653 / 756<br>654 / 716<br>549 / 678<br>573 / 624 |
-| `fast-acvnet-sceneflow` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 101<br>60.6<br>54.7<br>38.1<br>36.2<br>36.7 | 1784 / 1878<br>1421 / 1506<br>653 / 756<br>654 / 716<br>584 / 698<br>563 / 576 |
-| `fast-acvnet-kitti12` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 101<br>60.6<br>54.7<br>38.1<br>36.2<br>36.2 | 1784 / 1878<br>1421 / 1506<br>653 / 756<br>654 / 716<br>549 / 678<br>573 / 624 |
-| `fast-acvnet-kitti15` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 101<br>60.6<br>54.7<br>38.1<br>36.5<br>36.2 | 1784 / 1878<br>1421 / 1506<br>653 / 756<br>654 / 716<br>549 / 678<br>573 / 624 |
-| `fast-acvnet-plus-generalization` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 138<br>80.9<br>70.5<br>46.5<br>42.0<br>40.8 | 1861 / 1978<br>1441 / 1522<br>651 / 756<br>651 / 716<br>549 / 830<br>1127 / 1178 |
-| `fast-acvnet-plus-sceneflow` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 138<br>80.9<br>70.5<br>46.5<br>41.9<br>40.9 | 1861 / 1978<br>1441 / 1522<br>651 / 756<br>651 / 716<br>549 / 830<br>1127 / 1178 |
-| `fast-acvnet-plus-kitti12` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 138<br>80.9<br>70.6<br>46.5<br>42.1<br>40.6 | 1861 / 1978<br>1441 / 1522<br>651 / 756<br>651 / 716<br>549 / 830<br>1127 / 1178 |
-| `fast-acvnet-plus-kitti15` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 138<br>80.9<br>70.5<br>46.5<br>42.1<br>40.7 | 1861 / 1978<br>1441 / 1522<br>651 / 756<br>651 / 716<br>549 / 830<br>1127 / 1178 |
+| `fast-acvnet-generalization` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 101<br>60.6<br>54.1<br>36.1<br>36.4<br>36.1 | 1784 / 1878<br>1421 / 1506<br>691 / 1090<br>541 / 670<br>549 / 678<br>573 / 624 |
+| `fast-acvnet-sceneflow` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 101<br>60.6<br>54.0<br>36.2<br>36.2<br>36.7 | 1784 / 1878<br>1421 / 1506<br>691 / 1090<br>541 / 670<br>584 / 698<br>563 / 576 |
+| `fast-acvnet-kitti12` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 101<br>60.6<br>54.0<br>36.1<br>36.2<br>36.2 | 1784 / 1878<br>1421 / 1506<br>691 / 1090<br>541 / 670<br>549 / 678<br>573 / 624 |
+| `fast-acvnet-kitti15` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 101<br>60.6<br>54.0<br>36.1<br>36.5<br>36.2 | 1784 / 1878<br>1421 / 1506<br>691 / 1090<br>541 / 670<br>549 / 678<br>573 / 624 |
+| `fast-acvnet-plus-generalization` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 138<br>80.9<br>63.8<br>38.6<br>42.0<br>40.8 | 1861 / 1978<br>1441 / 1522<br>689 / 1090<br>537 / 654<br>549 / 830<br>1127 / 1178 |
+| `fast-acvnet-plus-sceneflow` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 138<br>80.9<br>63.8<br>38.6<br>41.9<br>40.9 | 1861 / 1978<br>1441 / 1522<br>689 / 1090<br>537 / 654<br>549 / 830<br>1127 / 1178 |
+| `fast-acvnet-plus-kitti12` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 138<br>80.9<br>63.8<br>38.6<br>42.1<br>40.6 | 1861 / 1978<br>1441 / 1522<br>689 / 1090<br>537 / 654<br>549 / 830<br>1127 / 1178 |
+| `fast-acvnet-plus-kitti15` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 138<br>80.9<br>63.8<br>38.6<br>42.1<br>40.7 | 1861 / 1978<br>1441 / 1522<br>689 / 1090<br>537 / 654<br>549 / 830<br>1127 / 1178 |
 
 <details><summary>Details</summary>
 
@@ -648,25 +642,19 @@ Commercial use: yes.
 - `fast-acvnet-plus-kitti12` 994x1482, first call: portable + torch.compile 42 s (cold Inductor cache), TensorRT fp16 72 s (ONNX + engine).
 - `fast-acvnet-plus-kitti15` 994x1482, first call: portable + torch.compile 40 s (cold Inductor cache), TensorRT fp16 74 s (ONNX + engine).
 - `fast-acvnet-generalization` original 994x1482: torch.autocast(fp16) around the forward
-- `fast-acvnet-generalization` portable 994x1482, kernels 994x1482: measured on fast-acvnet-sceneflow (same architecture, other checkpoint)
 - `fast-acvnet-sceneflow` original (fp32) 994x1482: timed with fast-acvnet-generalization (same network, other weights)
 - `fast-acvnet-sceneflow` original 994x1482: timed with fast-acvnet-generalization (same network, other weights); torch.autocast(fp16) around the forward
 - `fast-acvnet-kitti12` original (fp32) 994x1482: timed with fast-acvnet-generalization (same network, other weights)
 - `fast-acvnet-kitti12` original 994x1482: timed with fast-acvnet-generalization (same network, other weights); torch.autocast(fp16) around the forward
-- `fast-acvnet-kitti12` portable 994x1482, kernels 994x1482: measured on fast-acvnet-sceneflow (same architecture, other checkpoint)
 - `fast-acvnet-kitti15` original (fp32) 994x1482: timed with fast-acvnet-generalization (same network, other weights)
 - `fast-acvnet-kitti15` original 994x1482: timed with fast-acvnet-generalization (same network, other weights); torch.autocast(fp16) around the forward
-- `fast-acvnet-kitti15` portable 994x1482, kernels 994x1482: measured on fast-acvnet-sceneflow (same architecture, other checkpoint)
 - `fast-acvnet-plus-generalization` original 994x1482: torch.autocast(fp16) around the forward
-- `fast-acvnet-plus-generalization` portable 994x1482, kernels 994x1482: measured on fast-acvnet-plus-sceneflow (same architecture, other checkpoint)
 - `fast-acvnet-plus-sceneflow` original (fp32) 994x1482: timed with fast-acvnet-plus-generalization (same network, other weights)
 - `fast-acvnet-plus-sceneflow` original 994x1482: timed with fast-acvnet-plus-generalization (same network, other weights); torch.autocast(fp16) around the forward
 - `fast-acvnet-plus-kitti12` original (fp32) 994x1482: timed with fast-acvnet-plus-generalization (same network, other weights)
 - `fast-acvnet-plus-kitti12` original 994x1482: timed with fast-acvnet-plus-generalization (same network, other weights); torch.autocast(fp16) around the forward
-- `fast-acvnet-plus-kitti12` portable 994x1482, kernels 994x1482: measured on fast-acvnet-plus-sceneflow (same architecture, other checkpoint)
 - `fast-acvnet-plus-kitti15` original (fp32) 994x1482: timed with fast-acvnet-plus-generalization (same network, other weights)
 - `fast-acvnet-plus-kitti15` original 994x1482: timed with fast-acvnet-plus-generalization (same network, other weights); torch.autocast(fp16) around the forward
-- `fast-acvnet-plus-kitti15` portable 994x1482, kernels 994x1482: measured on fast-acvnet-plus-sceneflow (same architecture, other checkpoint)
 - `fast-acvnet-generalization` load / first call: original 0.24 s / 1.732 s (375x1242), portable 0.27 s / 0.787 s (375x1242), kernels 0.59 s / 0.625 s (375x1242)
 - `fast-acvnet-sceneflow` load / first call: original 0.24 s / 1.732 s (375x1242), portable 0.27 s / 0.76 s (375x1242), kernels 0.57 s / 0.627 s (375x1242)
 - `fast-acvnet-kitti12` load / first call: original 0.24 s / 1.732 s (375x1242), portable 0.27 s / 0.756 s (375x1242), kernels 0.68 s / 0.619 s (375x1242)
@@ -733,8 +721,8 @@ Commercial use: **no** (code: LicenseRef-NVIDIA-Source-Code-License-NC AND Apach
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `foundationstereo-vit-l` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 9228<br>4237<br>2989<br>1440<br>2501<br>1513 | 11323 / 11632<br>8286 / 8750<br>2415 / 2656<br>2319 / 2760<br>3453 / 3954<br>4253 / 4322 |
-| `foundationstereo-vit-s` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7129<br>3609<br>2514<br>1120<br>2044<br>1196 | 9991 / 15144<br>6987 / 7280<br>2493 / 2606<br>2169 / 2470<br>2822 / 3646<br>2794 / 2872 |
+| `foundationstereo-vit-l` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 9228<br>4237<br>2989<br>1438<br>2501<br>1513 | 11323 / 11632<br>8286 / 8750<br>2426 / 3576<br>2334 / 3806<br>3453 / 3954<br>4253 / 4322 |
+| `foundationstereo-vit-s` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7129<br>3609<br>2511<br>1114<br>2044<br>1196 | 9991 / 15144<br>6987 / 7280<br>1806 / 3268<br>1679 / 2794<br>2822 / 3646<br>2794 / 2872 |
 
 <details><summary>Details</summary>
 
@@ -753,8 +741,7 @@ Commercial use: **no** (code: LicenseRef-NVIDIA-Source-Code-License-NC AND Apach
 - `foundationstereo-vit-l` 994x1482, first call: portable + torch.compile 226 s (cold Inductor cache), TensorRT fp16 611 s (ONNX + engine).
 - `foundationstereo-vit-s` 994x1482, first call: portable + torch.compile 212 s (cold Inductor cache), TensorRT fp16 545 s (ONNX + engine).
 - `foundationstereo-vit-l` load / first call: original 10.86 s / 2.563 s (375x1242), portable 1.46 s / 3.776 s, kernels 1.4 s / 2.21 s
-- `foundationstereo-vit-s` load / first call: original 1.44 s / 1.058 s (375x1242), portable 1.03 s / 2.514† s, kernels 0.33† s / 1.12† s
-- † measured after the portable load or an earlier input in the same process.
+- `foundationstereo-vit-s` load / first call: original 1.44 s / 1.058 s (375x1242), portable 2.03 s / 1.522 s (375x1242), kernels 2.97 s / 1.147 s (375x1242)
 - Protocol, median of 5 after 3 warm-up, uint8 CUDA input (synthetic for bench_inputs sizes), card defaults; gc before each load; peak = max over the first call and the timed calls
 
 ### Measured
@@ -795,11 +782,11 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `great-igev-sceneflow` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2252<br>1458<br>1085<br>397<br>830<br>944 | 8964 / 9268<br>8861 / 9206<br>1402 / 1678<br>1134 / 1302<br>2831 / 3362<br>6155 / 6234 |
-| `great-igev-kitti` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2252<br>1458<br>1085<br>396<br>830<br>942 | 8964 / 9268<br>8861 / 9206<br>1402 / 1678<br>1134 / 1302<br>2831 / 3362<br>6155 / 6234 |
-| `great-igev-eth3d` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2252<br>1458<br>1085<br>397<br>829<br>940 | 8964 / 9268<br>8861 / 9206<br>1402 / 1678<br>1134 / 1302<br>2831 / 3362<br>6151 / 6172 |
-| `great-igev-middlebury` (max_disp 768) | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | OOM<br>OOM<br>1789<br>580<br>1676<br>fails: unsupported: the engine builds, but its execution context ne | –<br>–<br>1602 / 1878<br>1480 / 1622<br>5228 / 5720<br>– |
-| `great-igev-middlebury` (max_disp 768) | KITTI 2015 (375x1242) | original (fp32)<br>original<br>portable<br>kernels<br>TensorRT fp32 | 1055<br>705<br>492<br>175<br>3697 (MobileNetV2 feature pyramid with eager stereo inference) | 10755 / 10968<br>10728 / 10974<br>1165 / 1298<br>1062 / 1144<br>2388 / 4022 |
+| `great-igev-sceneflow` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2252<br>1458<br>1086<br>392<br>830<br>944 | 8964 / 9268<br>8861 / 9206<br>1401 / 2718<br>1137 / 1730<br>2831 / 3362<br>6155 / 6234 |
+| `great-igev-kitti` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2252<br>1458<br>1086<br>392<br>830<br>942 | 8964 / 9268<br>8861 / 9206<br>1401 / 2718<br>1137 / 1730<br>2831 / 3362<br>6155 / 6234 |
+| `great-igev-eth3d` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2252<br>1458<br>1086<br>393<br>829<br>940 | 8964 / 9268<br>8861 / 9206<br>1401 / 2718<br>1137 / 1730<br>2831 / 3362<br>6151 / 6172 |
+| `great-igev-middlebury` (max_disp 768) | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | OOM<br>OOM<br>1787<br>579<br>1676<br>fails: unsupported: the engine builds, but its execution context ne | –<br>–<br>1605 / 2474<br>1482 / 2628<br>5228 / 5720<br>– |
+| `great-igev-middlebury` (max_disp 768) | KITTI 2015 (375x1242) | original (fp32)<br>original<br>portable<br>kernels<br>TensorRT fp32 | 1055<br>705<br>494<br>175<br>3697 (MobileNetV2 feature pyramid with eager stereo inference) | 10755 / 10968<br>10728 / 10974<br>1157 / 2078<br>1064 / 1630<br>2388 / 4022 |
 
 <details><summary>Details</summary>
 
@@ -822,14 +809,12 @@ Commercial use: yes.
 - `great-igev-eth3d` 994x1482, first call: portable + torch.compile 224 s (cold Inductor cache), TensorRT fp16 685 s (ONNX + engine).
 - `great-igev-middlebury` 994x1482, first call: portable + torch.compile 326 s (cold Inductor cache).
 - `great-igev-middlebury` 375x1242, first call: TensorRT fp32 13 s (ONNX + engine).
-- `great-igev-sceneflow` original (fp32) 994x1482, original 994x1482, portable 994x1482: measured on great-igev-eth3d (same architecture, other checkpoint)
-- `great-igev-kitti` original (fp32) 994x1482, original 994x1482, portable 994x1482: measured on great-igev-eth3d (same architecture, other checkpoint)
-- `great-igev-middlebury` portable 994x1482: Portable CUDA builds the geometry pyramid after context encoding. Peak reservation uses expandable segments.
-- `great-igev-sceneflow` load / first call: original 0.44 s / 4.596 s (375x1242), portable 0.32 s / 1.102† s, kernels 0.64 s / 0.702 s (375x1242)
-- `great-igev-kitti` load / first call: original 0.44 s / 4.596 s (375x1242), portable 0.32 s / 1.102† s, kernels 0.65 s / 0.699 s (375x1242)
-- `great-igev-eth3d` load / first call: original 0.44 s / 4.596 s (375x1242), portable 0.32 s / 1.102† s, kernels 0.7 s / 1.138 s (375x1242)
+- `great-igev-sceneflow` original (fp32) 994x1482, original 994x1482: measured on great-igev-eth3d (same architecture, other checkpoint)
+- `great-igev-kitti` original (fp32) 994x1482, original 994x1482: measured on great-igev-eth3d (same architecture, other checkpoint)
+- `great-igev-sceneflow` load / first call: original 0.44 s / 4.596 s (375x1242), portable 0.64 s / 1.308 s (375x1242), kernels 0.64 s / 0.702 s (375x1242)
+- `great-igev-kitti` load / first call: original 0.44 s / 4.596 s (375x1242), portable 0.67 s / 1.308 s (375x1242), kernels 0.65 s / 0.699 s (375x1242)
+- `great-igev-eth3d` load / first call: original 0.44 s / 4.596 s (375x1242), portable 0.88 s / 1.341 s (375x1242), kernels 0.7 s / 1.138 s (375x1242)
 - `great-igev-middlebury` load / first call: original 0.39 s / 4.586 s (375x1242), portable – s / 1.789 s, kernels 1.02 s / 0.732 s (375x1242)
-- † measured after the portable load or an earlier input in the same process.
 - Protocol, median of 5 after 3 warm-up, uint8 CUDA input (synthetic for bench_inputs sizes), card defaults; gc before each load; peak = max over the first call and the timed calls
 
 ### Measured
@@ -878,8 +863,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `gwcnet-gc-sceneflow` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 632<br>365<br>353<br>259<br>420<br>669 | 8252 / 8822<br>5887 / 6214<br>1792 / 2102<br>1510 / 1782<br>1774 / 2246<br>2732 / 2786 |
-| `gwcnet-g-sceneflow` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 604<br>352<br>344<br>238<br>417<br>275 | 6691 / 7280<br>5105 / 5414<br>2081 / 2402<br>1799 / 2102<br>1527 / 1864<br>3634 / 3648 |
+| `gwcnet-gc-sceneflow` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 632<br>365<br>343<br>149<br>420<br>669 | 8252 / 8822<br>5887 / 6214<br>1825 / 2890<br>1543 / 1956<br>1774 / 2246<br>2732 / 2786 |
+| `gwcnet-g-sceneflow` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 604<br>352<br>334<br>131<br>417<br>275 | 6691 / 7280<br>5105 / 5414<br>1622 / 2464<br>1128 / 1816<br>1527 / 1864<br>3634 / 3648 |
 
 <details><summary>Details</summary>
 
@@ -889,7 +874,7 @@ Commercial use: yes.
 - Licence evidence: <https://github.com/xy-guo/GwcNet/blob/0987074f48b098c6e975a58ca5aacf233b0fb0eb/README.md#L27>
 - Training data: Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa)
 - Options: `cuda_graphs` = True (speed only)
-- Kernel libraries: `cfnet_volume`, `igev`, `cutlass_conv`, `cudnn_hacc`, `stereo_regress`
+- Kernel libraries: `cfnet_volume`, `igev`, `cutlass_conv`, `cudnn_hacc`
 - Variants: `gwcnet-gc-sceneflow`, `gwcnet-g-sceneflow`
 - Outputs: disparity
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -897,11 +882,9 @@ Commercial use: yes.
 - `gwcnet-gc-sceneflow` 994x1482, first call: portable + torch.compile 84 s (cold Inductor cache), TensorRT fp16 117 s (ONNX + engine).
 - `gwcnet-g-sceneflow` 994x1482, first call: portable + torch.compile 53 s (cold Inductor cache), TensorRT fp16 66 s (ONNX + engine).
 - `gwcnet-gc-sceneflow` original 994x1482: torch.autocast(fp16) around the forward
-- `gwcnet-gc-sceneflow` portable 994x1482, kernels 994x1482: Releases consumed 3D hourglass and classification buffers. Exact disparities on synthetic and three Middlebury pairs.
 - `gwcnet-g-sceneflow` original 994x1482: torch.autocast(fp16) around the forward
 - `gwcnet-gc-sceneflow` load / first call: original 0.29 s / 0.119 s (375x1242), portable 0.53 s / 0.472 s, kernels 0.8 s / 0.288 s
-- `gwcnet-g-sceneflow` load / first call: original 0.26 s / 0.46 s (375x1242), portable 0.4 s / 0.344† s, kernels 0.14† s / 0.238† s
-- † measured after the portable load or an earlier input in the same process.
+- `gwcnet-g-sceneflow` load / first call: original 0.26 s / 0.46 s (375x1242), portable 0.7 s / 0.192 s (375x1242), kernels 0.63 s / 0.069 s (375x1242)
 - Protocol, median of 5 after 3 warm-up, uint8 CUDA input (synthetic for bench_inputs sizes), card defaults; gc before each load; peak = max over the first call and the timed calls
 
 ### Measured
@@ -943,8 +926,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `hitnet-eth3d` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 234<br>182<br>67.6<br>23.2<br>27.7<br>31.1 | 2961 / –<br>2433 / –<br>848 / 1068<br>623 / 770<br>719 / 728<br>912 / 920 |
-| `hitnet-middlebury-d400` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 637<br>483<br>176<br>53.1<br>71.5<br>74.9 | 7157 / –<br>6831 / –<br>1701 / 2154<br>1207 / 1514<br>1296 / 1332<br>1985 / 2014 |
+| `hitnet-eth3d` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 234<br>182<br>67.6<br>22.8<br>27.7<br>31.1 | 2961 / –<br>2433 / –<br>867 / 1960<br>623 / 754<br>719 / 728<br>912 / 920 |
+| `hitnet-middlebury-d400` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 637<br>483<br>176<br>49.0<br>71.5<br>74.9 | 7157 / –<br>6831 / –<br>1701 / 3222<br>1207 / 1600<br>1296 / 1332<br>1985 / 2014 |
 
 <details><summary>Details</summary>
 
@@ -1013,11 +996,11 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `igev-plusplus-sceneflow` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2012<br>1278<br>1079<br>395<br>718<br>495 | 4152 / 4242<br>2891 / 3108<br>1583 / 1696<br>970 / 1154<br>917 / 1054<br>3821 / 3900 |
-| `igev-plusplus-kitti12` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2012<br>1278<br>1080<br>395<br>718<br>494 | 4152 / 4242<br>2891 / 3108<br>1583 / 1696<br>970 / 1154<br>917 / 1054<br>3821 / 3900 |
-| `igev-plusplus-kitti15` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2012<br>1278<br>1080<br>395<br>718<br>494 | 4152 / 4242<br>2891 / 3108<br>1583 / 1696<br>970 / 1154<br>917 / 1052<br>3821 / 3900 |
-| `igev-plusplus-middlebury` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2012<br>1278<br>1080<br>385<br>718<br>494 | 4152 / 4242<br>2891 / 3108<br>1583 / 1696<br>970 / 1114<br>917 / 1054<br>3821 / 3900 |
-| `igev-plusplus-eth3d` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2012<br>1278<br>1079<br>394<br>716<br>494 | 4152 / 4242<br>2891 / 3108<br>1583 / 1696<br>970 / 1154<br>952 / 1074<br>3765 / 3786 |
+| `igev-plusplus-sceneflow` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2012<br>1278<br>1067<br>384<br>718<br>495 | 4152 / 4242<br>2891 / 3108<br>1585 / 2150<br>961 / 1510<br>917 / 1054<br>3821 / 3900 |
+| `igev-plusplus-kitti12` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2012<br>1278<br>1067<br>385<br>718<br>494 | 4152 / 4242<br>2891 / 3108<br>1585 / 2150<br>961 / 1510<br>917 / 1054<br>3821 / 3900 |
+| `igev-plusplus-kitti15` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2012<br>1278<br>1067<br>384<br>718<br>494 | 4152 / 4242<br>2891 / 3108<br>1585 / 2150<br>961 / 1510<br>917 / 1052<br>3821 / 3900 |
+| `igev-plusplus-middlebury` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2012<br>1278<br>1067<br>384<br>718<br>494 | 4152 / 4242<br>2891 / 3108<br>1585 / 2150<br>961 / 1510<br>917 / 1054<br>3821 / 3900 |
+| `igev-plusplus-eth3d` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2012<br>1278<br>1067<br>383<br>716<br>494 | 4152 / 4242<br>2891 / 3108<br>1585 / 2150<br>961 / 1510<br>952 / 1074<br>3765 / 3786 |
 
 <details><summary>Details</summary>
 
@@ -1041,14 +1024,10 @@ Commercial use: yes.
 - `igev-plusplus-kitti15` 994x1482, first call: portable + torch.compile 159 s (cold Inductor cache), TensorRT fp16 425 s (ONNX + engine).
 - `igev-plusplus-middlebury` 994x1482, first call: portable + torch.compile 157 s (cold Inductor cache), TensorRT fp16 436 s (ONNX + engine).
 - `igev-plusplus-eth3d` 994x1482, first call: portable + torch.compile 159 s (cold Inductor cache), TensorRT fp16 425 s (ONNX + engine).
-- `igev-plusplus-sceneflow` original (fp32) 994x1482, original 994x1482, portable 994x1482: measured on igev-plusplus-eth3d (same architecture, other checkpoint)
-- `igev-plusplus-sceneflow` kernels 994x1482: The context encoder uses rows with a halo to bound its workspace. The Middlebury checkpoint matched bit for bit on the synthetic input and three labeled scenes.
-- `igev-plusplus-kitti12` original (fp32) 994x1482, original 994x1482, portable 994x1482: measured on igev-plusplus-eth3d (same architecture, other checkpoint)
-- `igev-plusplus-kitti12` kernels 994x1482: The context encoder uses rows with a halo to bound its workspace. The Middlebury checkpoint matched bit for bit on the synthetic input and three labeled scenes.
-- `igev-plusplus-kitti15` original (fp32) 994x1482, original 994x1482, portable 994x1482: measured on igev-plusplus-eth3d (same architecture, other checkpoint)
-- `igev-plusplus-kitti15` kernels 994x1482: The context encoder uses rows with a halo to bound its workspace. The Middlebury checkpoint matched bit for bit on the synthetic input and three labeled scenes.
-- `igev-plusplus-middlebury` original (fp32) 994x1482, original 994x1482, portable 994x1482: measured on igev-plusplus-eth3d (same architecture, other checkpoint)
-- `igev-plusplus-eth3d` kernels 994x1482: The context encoder uses rows with a halo to bound its workspace. The Middlebury checkpoint matched bit for bit on the synthetic input and three labeled scenes.
+- `igev-plusplus-sceneflow` original (fp32) 994x1482, original 994x1482: measured on igev-plusplus-eth3d (same architecture, other checkpoint)
+- `igev-plusplus-kitti12` original (fp32) 994x1482, original 994x1482: measured on igev-plusplus-eth3d (same architecture, other checkpoint)
+- `igev-plusplus-kitti15` original (fp32) 994x1482, original 994x1482: measured on igev-plusplus-eth3d (same architecture, other checkpoint)
+- `igev-plusplus-middlebury` original (fp32) 994x1482, original 994x1482: measured on igev-plusplus-eth3d (same architecture, other checkpoint)
 - `igev-plusplus-sceneflow` load / first call: original 0.42 s / 2.335 s (375x1242), portable 0.9 s / 0.822 s (375x1242), kernels 0.56 s / 0.535 s (375x1242)
 - `igev-plusplus-kitti12` load / first call: original 0.42 s / 2.335 s (375x1242), portable 0.99 s / 0.819 s (375x1242), kernels 0.59 s / 0.532 s (375x1242)
 - `igev-plusplus-kitti15` load / first call: original 0.42 s / 2.335 s (375x1242), portable 0.67 s / 0.822 s (375x1242), kernels 0.6 s / 0.534 s (375x1242)
@@ -1103,8 +1082,11 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `igev-stereo-sceneflow` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1518<br>941<br>763<br>288<br>527<br>340 | 2886 / 3252<br>1789 / 1936<br>1237 / 1492<br>1113 / 1374<br>771 / 1012<br>1317 / 1376 |
-| `igev-stereo-middlebury` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1518<br>941<br>763<br>282<br>527<br>338 | 2886 / 3252<br>1789 / 1936<br>1237 / 1492<br>834 / 972<br>771 / 1012<br>1317 / 1376 |
+| `igev-stereo-sceneflow` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1518<br>941<br>763<br>280<br>527<br>340 | 2886 / 3252<br>1789 / 1936<br>1236 / 1486<br>835 / 1168<br>771 / 1012<br>1317 / 1376 |
+| `igev-stereo-middlebury` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1518<br>941<br>763<br>281<br>527<br>338 | 2886 / 3252<br>1789 / 1936<br>1236 / 1486<br>835 / 1168<br>771 / 1012<br>1317 / 1376 |
+| `igev-stereo-eth3d` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1518<br>941<br>763<br>281<br>527<br>339 | 2886 / 3252<br>1789 / 1936<br>1236 / 1486<br>835 / 1168<br>807 / 1052<br>1350 / 1370 |
+| `igev-stereo-kitti12` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1518<br>941<br>763<br>281<br>527<br>340 | 2886 / 3252<br>1789 / 1936<br>1236 / 1486<br>835 / 1168<br>771 / 1012<br>1313 / 1372 |
+| `igev-stereo-kitti15` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1518<br>941<br>763<br>281<br>527<br>340 | 2886 / 3252<br>1789 / 1936<br>1236 / 1486<br>835 / 1168<br>771 / 1012<br>1315 / 1374 |
 
 <details><summary>Details</summary>
 
@@ -1123,19 +1105,20 @@ Commercial use: yes.
 - Outputs: disparity
 - Input size: any H x W >= 32, padded to a multiple of 32
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `igev-stereo-sceneflow` 3000x4000 (10.3 GiB peak allocated, 14.0 reserved); `igev-stereo-middlebury` 3000x4000 (10.3 GiB peak allocated, 14.0 reserved); `igev-stereo-eth3d` 3000x4000 (10.3 GiB peak allocated, 14.0 reserved); `igev-stereo-kitti12` 3000x4000 (10.3 GiB peak allocated, 14.0 reserved); `igev-stereo-kitti15` 3000x4000 (10.3 GiB peak allocated, 14.0 reserved)
-- `igev-stereo-eth3d`, `igev-stereo-kitti12`, `igev-stereo-kitti15`: same network and settings as `igev-stereo-sceneflow`, measured once (rows not repeated).
 - `igev-stereo-sceneflow` 994x1482, first call: portable + torch.compile 111 s (cold Inductor cache), TensorRT fp16 216 s (ONNX + engine).
 - `igev-stereo-middlebury` 994x1482, first call: portable + torch.compile 110 s (cold Inductor cache), TensorRT fp16 214 s (ONNX + engine).
+- `igev-stereo-eth3d` 994x1482, first call: portable + torch.compile 111 s (cold Inductor cache), TensorRT fp16 213 s (ONNX + engine).
+- `igev-stereo-kitti12` 994x1482, first call: portable + torch.compile 112 s (cold Inductor cache), TensorRT fp16 215 s (ONNX + engine).
+- `igev-stereo-kitti15` 994x1482, first call: portable + torch.compile 110 s (cold Inductor cache), TensorRT fp16 214 s (ONNX + engine).
 - `igev-stereo-sceneflow` original (fp32) 994x1482, original 994x1482: timed with igev-stereo-eth3d (same network, other weights)
-- `igev-stereo-sceneflow` portable 994x1482, kernels 994x1482: measured on igev-stereo-eth3d (same architecture, other checkpoint)
 - `igev-stereo-middlebury` original (fp32) 994x1482, original 994x1482: timed with igev-stereo-eth3d (same network, other weights)
-- `igev-stereo-middlebury` portable 994x1482: measured on igev-stereo-eth3d (same architecture, other checkpoint)
-- `igev-stereo-sceneflow` load / first call: original 0.32 s / 2.565 s (375x1242), portable 0.47 s / 0.763† s, kernels 0.15† s / 0.286† s
-- `igev-stereo-middlebury` load / first call: original 0.32 s / 2.565 s (375x1242), portable 0.47 s / 0.763† s, kernels 0.56 s / 0.53 s (375x1242)
-- `igev-stereo-eth3d` load / first call: original 0.32 s / 2.565 s (375x1242), portable 0.47 s / 0.763† s, kernels 0.15† s / 0.286† s
-- `igev-stereo-kitti12` load / first call: original 0.32 s / 2.565 s (375x1242), portable 0.47 s / 0.763† s, kernels 0.15† s / 0.286† s
-- `igev-stereo-kitti15` load / first call: original 0.32 s / 2.565 s (375x1242), portable 0.47 s / 0.763† s, kernels 0.15† s / 0.286† s
-- † measured after the portable load or an earlier input in the same process.
+- `igev-stereo-kitti12` original (fp32) 994x1482, original 994x1482: timed with igev-stereo-eth3d (same network, other weights)
+- `igev-stereo-kitti15` original (fp32) 994x1482, original 994x1482: timed with igev-stereo-eth3d (same network, other weights)
+- `igev-stereo-sceneflow` load / first call: original 0.32 s / 2.565 s (375x1242), portable 0.59 s / 0.709 s (375x1242), kernels 0.56 s / 0.516 s (375x1242)
+- `igev-stereo-middlebury` load / first call: original 0.32 s / 2.565 s (375x1242), portable 0.61 s / 0.71 s (375x1242), kernels 0.56 s / 0.53 s (375x1242)
+- `igev-stereo-eth3d` load / first call: original 0.32 s / 2.565 s (375x1242), portable 0.61 s / 0.712 s (375x1242), kernels 0.54 s / 0.524 s (375x1242)
+- `igev-stereo-kitti12` load / first call: original 0.32 s / 2.565 s (375x1242), portable 0.62 s / 0.711 s (375x1242), kernels 0.57 s / 0.518 s (375x1242)
+- `igev-stereo-kitti15` load / first call: original 0.32 s / 2.565 s (375x1242), portable 0.61 s / 0.72 s (375x1242), kernels 0.55 s / 0.519 s (375x1242)
 - Protocol, median of 5 after 3 warm-up, uint8 CUDA input (synthetic for bench_inputs sizes), card defaults; gc before each load; peak = max over the first call and the timed calls
 
 ### Measured
@@ -1268,8 +1251,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `mocha-v1-sceneflow` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2148<br>1456<br>1057<br>454<br>735<br>447 | 4140 / 4598<br>3637 / 3982<br>1632 / 1770<br>1456 / 1588<br>1129 / 1268<br>1466 / 1590 |
-| `mocha-v2-sceneflow` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2054<br>1295<br>1033<br>448<br>713<br>437 | 4017 / 4418<br>3576 / 3982<br>1632 / 1770<br>1587 / 1790<br>1122 / 1308<br>1400 / 1486 |
+| `mocha-v1-sceneflow` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2148<br>1456<br>1057<br>451<br>735<br>447 | 4140 / 4598<br>3637 / 3982<br>1634 / 2088<br>1408 / 1676<br>1129 / 1268<br>1466 / 1590 |
+| `mocha-v2-sceneflow` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2054<br>1295<br>1033<br>446<br>713<br>437 | 4017 / 4418<br>3576 / 3982<br>1634 / 2088<br>1409 / 1674<br>1122 / 1308<br>1400 / 1486 |
 
 <details><summary>Details</summary>
 
@@ -1286,9 +1269,8 @@ Commercial use: yes.
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `mocha-v1-sceneflow` 3000x4000 (12.2 GiB peak allocated, 15.2 reserved); `mocha-v2-sceneflow` 3000x4000 (12.2 GiB peak allocated, 14.8 reserved)
 - `mocha-v1-sceneflow` 994x1482, first call: portable + torch.compile 154 s (cold Inductor cache), TensorRT fp16 371 s (ONNX + engine).
 - `mocha-v2-sceneflow` 994x1482, first call: portable + torch.compile 148 s (cold Inductor cache), TensorRT fp16 361 s (ONNX + engine).
-- `mocha-v1-sceneflow` load / first call: original 1.95 s / 1.846 s (375x1242), portable 0.79 s / 1.057† s, kernels 1.24 s / 0.608 s (375x1242)
-- `mocha-v2-sceneflow` load / first call: original 2.37 s / 0.399 s (375x1242), portable 1.3 s / 1.033† s, kernels 0.45† s / 0.447† s
-- † measured after the portable load or an earlier input in the same process.
+- `mocha-v1-sceneflow` load / first call: original 1.95 s / 1.846 s (375x1242), portable 5.88 s / 1.069 s (375x1242), kernels 1.24 s / 0.608 s (375x1242)
+- `mocha-v2-sceneflow` load / first call: original 2.37 s / 0.399 s (375x1242), portable 9.65 s / 0.849 s (375x1242), kernels 1.73 s / 0.607 s (375x1242)
 - Protocol, median of 5 after 3 warm-up, uint8 CUDA input (synthetic for bench_inputs sizes), card defaults; gc before each load; peak = max over the first call and the timed calls
 
 ### Measured
@@ -1325,8 +1307,8 @@ Commercial use: **no** (code: LicenseRef-noncommercial (noncommercial); weights:
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `monster-sceneflow` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 4275<br>4277<br>1585<br>624<br>1096<br>671 | 6382 / 6430<br>6382 / 6430<br>2325 / 2574<br>1844 / 2200<br>2081 / 2272<br>2865 / 2928 |
-| `monster-mix-all` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 4275<br>4277<br>1585<br>623<br>1098<br>674 | 6382 / 6430<br>6382 / 6430<br>1926 / 2092<br>1844 / 2200<br>2081 / 2272<br>2898 / 2960 |
+| `monster-sceneflow` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 4275<br>4277<br>1585<br>624<br>1096<br>671 | 6382 / 6430<br>6382 / 6430<br>1943 / 2246<br>1844 / 2200<br>2081 / 2272<br>2865 / 2928 |
+| `monster-mix-all` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 4275<br>4277<br>1585<br>623<br>1098<br>674 | 6382 / 6430<br>6382 / 6430<br>1943 / 2246<br>1844 / 2200<br>2081 / 2272<br>2898 / 2960 |
 
 <details><summary>Details</summary>
 
@@ -1345,7 +1327,6 @@ Commercial use: **no** (code: LicenseRef-noncommercial (noncommercial); weights:
 - `monster-sceneflow` 994x1482, first call: portable + torch.compile 103 s (cold Inductor cache), TensorRT fp16 384 s (ONNX + engine).
 - `monster-mix-all` 994x1482, first call: portable + torch.compile 105 s (cold Inductor cache), TensorRT fp16 391 s (ONNX + engine).
 - `monster-mix-all` original (fp32) 994x1482, original 994x1482: timed with monster-sceneflow (same network, other weights)
-- `monster-mix-all` portable 994x1482: Releases geometry and recurrent state before full-resolution refinement. Paired synthetic and three labeled Middlebury disparities match bit for bit.
 - `monster-sceneflow` load / first call: original 5.85 s / 1.256 s (375x1242), portable 2.61 s / 0.742 s (375x1242), kernels 2.31 s / 0.465 s (375x1242)
 - `monster-mix-all` load / first call: original 5.85 s / 1.256 s (375x1242), portable 2.02 s / 0.705 s (375x1242), kernels 2.69 s / 0.547 s (375x1242)
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
@@ -1388,7 +1369,7 @@ Commercial use: **no** (code: LicenseRef-noncommercial (noncommercial); weights:
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `monster-plusplus-mix-all` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 4339<br>4334<br>1633<br>639<br>1126<br>697 | 6382 / 6430<br>6382 / 6430<br>2181 / 2394<br>1842 / 2198<br>2328 / 2532<br>3489 / 3552 |
+| `monster-plusplus-mix-all` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 4339<br>4334<br>1634<br>639<br>1126<br>697 | 6382 / 6430<br>6382 / 6430<br>2194 / 2620<br>1842 / 2198<br>2328 / 2532<br>3489 / 3552 |
 
 <details><summary>Details</summary>
 
@@ -1404,7 +1385,6 @@ Commercial use: **no** (code: LicenseRef-noncommercial (noncommercial); weights:
 - Input size: any H x W >= 32, padded to a multiple of 32
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `monster-plusplus-mix-all` 1988x2880 (7.7 GiB peak allocated, 9.6 reserved)
 - `monster-plusplus-mix-all` 994x1482, first call: portable + torch.compile 109 s (cold Inductor cache), TensorRT fp16 416 s (ONNX + engine).
-- `monster-plusplus-mix-all` portable 994x1482: Middlebury 2014 trainingH Motorcycle stereo pair through the full public API.
 - `monster-plusplus-mix-all` load / first call: original 8.37 s / 1.233 s (375x1242), portable 1.05 s / 1.847 s, kernels 3.12 s / 0.421 s (375x1242)
 - Protocol, median of 5 after 3 warm-up, uint8 CUDA input (synthetic for bench_inputs sizes), card defaults; gc before each load; peak = max over the first call and the timed calls
 
@@ -1495,7 +1475,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `psmnet-sceneflow` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 760<br>608<br>340<br>231<br>440<br>669 | 7544 / 7640<br>6015 / 6090<br>1881 / 2402<br>1469 / 1782<br>1760 / 2082<br>1611 / 1630 |
+| `psmnet-sceneflow` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 760<br>608<br>308<br>140<br>440<br>669 | 7544 / 7640<br>6015 / 6090<br>1914 / 2896<br>1747 / 1960<br>1760 / 2082<br>1611 / 1630 |
 
 <details><summary>Details</summary>
 
@@ -1505,14 +1485,13 @@ Commercial use: yes.
 - Licence evidence: <https://github.com/JiaRenChang/PSMNet/blob/87ac9093afbf6545c093bd9d26c5ffd66e49a7b8/README.md#L96-L98>
 - Training data: Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa)
 - Options: `cuda_graphs` = True (speed only)
-- Kernel libraries: `igev`, `cutlass_conv`, `cudnn_hacc`, `stereo_regress`
+- Kernel libraries: `igev`, `cutlass_conv`, `cudnn_hacc`
 - Variants: `psmnet-sceneflow`
 - Outputs: disparity
 - Input size: any H x W >= 241, padded to a multiple of 16
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `psmnet-sceneflow` 1988x2880 (7.6 GiB peak allocated, 10.6 reserved)
 - `psmnet-sceneflow` 994x1482, first call: portable + torch.compile 60 s (cold Inductor cache), TensorRT fp16 89 s (ONNX + engine).
 - `psmnet-sceneflow` original 994x1482: torch.autocast(fp16) around the forward
-- `psmnet-sceneflow` portable 994x1482, kernels 994x1482: Consume the PSMNet hourglass outputs before the next classification. The synthetic and three labeled Middlebury disparities matched bitwise.
 - `psmnet-sceneflow` load / first call: original 0.2 s / 0.525 s (375x1242), portable 0.3 s / 0.321 s (375x1242), kernels 0.59 s / 0.163 s (375x1242)
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
 
@@ -1621,7 +1600,7 @@ Commercial use: **no** (code: LicenseRef-noncommercial (noncommercial); weights:
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `rt-monster-plusplus-mix-all` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 252<br>251<br>109<br>48.2<br>77.0<br>44.1 | 2922 / 3024<br>2922 / 3044<br>1291 / 1378<br>836 / 954<br>2750 / 2942<br>1139 / 1210 |
+| `rt-monster-plusplus-mix-all` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 252<br>251<br>95.8<br>48.2<br>77.0<br>44.1 | 2922 / 3024<br>2922 / 3044<br>1025 / 1276<br>836 / 954<br>2750 / 2942<br>1139 / 1210 |
 
 <details><summary>Details</summary>
 
@@ -1637,7 +1616,6 @@ Commercial use: **no** (code: LicenseRef-noncommercial (noncommercial); weights:
 - Input size: any H x W >= 32, padded to a multiple of 32
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `rt-monster-plusplus-mix-all` 1988x2880 (9.3 GiB peak allocated, 11.1 reserved)
 - `rt-monster-plusplus-mix-all` 994x1482, first call: portable + torch.compile 69 s (cold Inductor cache), TensorRT fp16 150 s (ONNX + engine).
-- `rt-monster-plusplus-mix-all` portable 994x1482: Reuses right-image samples during portable correlation and releases working tensors after each level in both CUDA modes. Paired Middlebury disparities are bitwise identical.
 - `rt-monster-plusplus-mix-all` load / first call: original 0.99 s / 0.662 s (375x1242), portable 0.63 s / 0.389 s (375x1242), kernels 0.93 s / 0.352 s (375x1242)
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
 
@@ -1754,9 +1732,13 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `selective-igev-sceneflow` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2201<br>1455<br>998<br>349<br>692<br>463 | 2888 / 3216<br>2013 / 2152<br>1238 / 1488<br>1109 / 1390<br>915 / 1028<br>1278 / 1334 |
-| `selective-igev-middlebury-train` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2201<br>1455<br>998<br>343<br>692<br>462 | 2888 / 3216<br>2013 / 2152<br>1238 / 1488<br>830 / 970<br>915 / 1028<br>1278 / 1334 |
-| `selective-igev-eth3d-finetune` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2201<br>1455<br>996<br>351<br>691<br>461 | 2888 / 3216<br>2013 / 2152<br>1227 / 1448<br>1051 / 1190<br>919 / 1088<br>1279 / 1316 |
+| `selective-igev-sceneflow` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2201<br>1455<br>998<br>341<br>692<br>463 | 2888 / 3216<br>2013 / 2152<br>1238 / 1486<br>832 / 1172<br>915 / 1028<br>1278 / 1334 |
+| `selective-igev-kitti12` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2201<br>1455<br>998<br>341<br>691<br>462 | 2888 / 3216<br>2013 / 2152<br>1238 / 1486<br>832 / 1172<br>915 / 1028<br>1278 / 1334 |
+| `selective-igev-kitti15` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2201<br>1455<br>998<br>341<br>691<br>462 | 2888 / 3216<br>2013 / 2152<br>1238 / 1486<br>832 / 1172<br>915 / 1028<br>1278 / 1334 |
+| `selective-igev-middlebury-finetune` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2201<br>1455<br>998<br>341<br>692<br>462 | 2888 / 3216<br>2013 / 2152<br>1238 / 1486<br>832 / 1172<br>915 / 1028<br>1280 / 1316 |
+| `selective-igev-middlebury-train` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2201<br>1455<br>998<br>341<br>692<br>462 | 2888 / 3216<br>2013 / 2152<br>1238 / 1486<br>832 / 1172<br>915 / 1028<br>1278 / 1334 |
+| `selective-igev-eth3d-finetune` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2201<br>1455<br>996<br>340<br>691<br>461 | 2888 / 3216<br>2013 / 2152<br>1229 / 1486<br>823 / 1194<br>919 / 1088<br>1279 / 1316 |
+| `selective-igev-eth3d-train` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2201<br>1455<br>998<br>341<br>691<br>462 | 2888 / 3216<br>2013 / 2152<br>1238 / 1486<br>832 / 1172<br>915 / 1028<br>1278 / 1334 |
 
 <details><summary>Details</summary>
 
@@ -1777,22 +1759,26 @@ Commercial use: yes.
 - Outputs: disparity
 - Input size: any H x W >= 32, padded to a multiple of 32
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `selective-igev-sceneflow` 3000x4000 (10.3 GiB peak allocated, 14.0 reserved); `selective-igev-kitti12` 3000x4000 (10.3 GiB peak allocated, 14.0 reserved); `selective-igev-kitti15` 3000x4000 (10.3 GiB peak allocated, 14.0 reserved); `selective-igev-middlebury-finetune` 3000x4000 (10.3 GiB peak allocated, 14.0 reserved); `selective-igev-middlebury-train` 3000x4000 (10.3 GiB peak allocated, 14.0 reserved); `selective-igev-eth3d-finetune` 3000x4000 (10.3 GiB peak allocated, 14.0 reserved); `selective-igev-eth3d-train` 3000x4000 (10.3 GiB peak allocated, 14.0 reserved)
-- `selective-igev-kitti12`, `selective-igev-kitti15`, `selective-igev-middlebury-finetune`, `selective-igev-eth3d-train`: same network and settings as `selective-igev-sceneflow`, measured once (rows not repeated).
 - `selective-igev-sceneflow` 994x1482, first call: portable + torch.compile 127 s (cold Inductor cache), TensorRT fp16 255 s (ONNX + engine).
+- `selective-igev-kitti12` 994x1482, first call: portable + torch.compile 125 s (cold Inductor cache), TensorRT fp16 255 s (ONNX + engine).
+- `selective-igev-kitti15` 994x1482, first call: portable + torch.compile 127 s (cold Inductor cache), TensorRT fp16 256 s (ONNX + engine).
+- `selective-igev-middlebury-finetune` 994x1482, first call: portable + torch.compile 127 s (cold Inductor cache), TensorRT fp16 258 s (ONNX + engine).
 - `selective-igev-middlebury-train` 994x1482, first call: portable + torch.compile 128 s (cold Inductor cache), TensorRT fp16 256 s (ONNX + engine).
 - `selective-igev-eth3d-finetune` 994x1482, first call: portable + torch.compile 126 s (cold Inductor cache), TensorRT fp16 256 s (ONNX + engine).
+- `selective-igev-eth3d-train` 994x1482, first call: portable + torch.compile 127 s (cold Inductor cache), TensorRT fp16 260 s (ONNX + engine).
 - `selective-igev-sceneflow` original (fp32) 994x1482, original 994x1482: timed with selective-igev-eth3d-finetune (same network, other weights)
-- `selective-igev-sceneflow` portable 994x1482, kernels 994x1482: measured on selective-igev-eth3d-finetune (same architecture, other checkpoint)
+- `selective-igev-kitti12` original (fp32) 994x1482, original 994x1482: timed with selective-igev-eth3d-finetune (same network, other weights)
+- `selective-igev-kitti15` original (fp32) 994x1482, original 994x1482: timed with selective-igev-eth3d-finetune (same network, other weights)
+- `selective-igev-middlebury-finetune` original (fp32) 994x1482, original 994x1482: timed with selective-igev-eth3d-finetune (same network, other weights)
 - `selective-igev-middlebury-train` original (fp32) 994x1482, original 994x1482: timed with selective-igev-eth3d-finetune (same network, other weights)
-- `selective-igev-middlebury-train` portable 994x1482: measured on selective-igev-eth3d-finetune (same architecture, other checkpoint)
-- `selective-igev-sceneflow` load / first call: original 0.36 s / 2.251 s (375x1242), portable 0.5 s / 1.016† s, kernels 0.14† s / 0.35† s
-- `selective-igev-kitti12` load / first call: original 0.36 s / 2.251 s (375x1242), portable 0.5 s / 1.016† s, kernels 0.14† s / 0.35† s
-- `selective-igev-kitti15` load / first call: original 0.36 s / 2.251 s (375x1242), portable 0.5 s / 1.016† s, kernels 0.14† s / 0.35† s
-- `selective-igev-middlebury-finetune` load / first call: original 0.36 s / 2.251 s (375x1242), portable 0.5 s / 1.016† s, kernels 0.14† s / 0.35† s
-- `selective-igev-middlebury-train` load / first call: original 0.36 s / 2.251 s (375x1242), portable 0.5 s / 1.016† s, kernels 0.59 s / 0.563 s (375x1242)
+- `selective-igev-eth3d-train` original (fp32) 994x1482, original 994x1482: timed with selective-igev-eth3d-finetune (same network, other weights)
+- `selective-igev-sceneflow` load / first call: original 0.36 s / 2.251 s (375x1242), portable 0.58 s / 0.807 s (375x1242), kernels 1.04 s / 0.555 s (375x1242)
+- `selective-igev-kitti12` load / first call: original 0.36 s / 2.251 s (375x1242), portable 0.91 s / 0.833 s (375x1242), kernels 1.3 s / 0.551 s (375x1242)
+- `selective-igev-kitti15` load / first call: original 0.36 s / 2.251 s (375x1242), portable 0.62 s / 0.801 s (375x1242), kernels 1.05 s / 0.552 s (375x1242)
+- `selective-igev-middlebury-finetune` load / first call: original 0.36 s / 2.251 s (375x1242), portable 1.15 s / 0.801 s (375x1242), kernels 1.09 s / 0.549 s (375x1242)
+- `selective-igev-middlebury-train` load / first call: original 0.36 s / 2.251 s (375x1242), portable 0.61 s / 0.802 s (375x1242), kernels 0.59 s / 0.563 s (375x1242)
 - `selective-igev-eth3d-finetune` load / first call: original 0.36 s / 2.251 s (375x1242), portable 0.68 s / 1.017 s (375x1242), kernels 0.6 s / 0.57 s (375x1242)
-- `selective-igev-eth3d-train` load / first call: original 0.36 s / 2.251 s (375x1242), portable 0.5 s / 1.016† s, kernels 0.14† s / 0.35† s
-- † measured after the portable load or an earlier input in the same process.
+- `selective-igev-eth3d-train` load / first call: original 0.36 s / 2.251 s (375x1242), portable 0.6 s / 0.804 s (375x1242), kernels 1.35 s / 0.553 s (375x1242)
 - Protocol, `selective-igev-sceneflow`, `selective-igev-kitti12`, `selective-igev-kitti15`, `selective-igev-middlebury-finetune`, `selective-igev-middlebury-train`, `selective-igev-eth3d-train`: median of 5 after 3 warm-up, uint8 CUDA input (synthetic for bench_inputs sizes), card defaults; gc before each load; peak = max over the first call and the timed calls
 - Protocol, `selective-igev-eth3d-finetune`: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
 
@@ -1849,8 +1835,8 @@ Commercial use: `waft-stereo-s`: yes; `waft-stereo-b`: **no** (weights: CC-BY-NC
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `waft-stereo-s` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1252<br>689<br>653<br>213<br>357<br>170 | 3764 / 4352<br>3314 / 3398<br>1609 / 1794<br>832 / 922<br>2024 / 2058<br>1061 / 1114 |
-| `waft-stereo-b` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1898<br>1140<br>1094<br>292<br>571<br>public API unavailable | 7348 / 7528<br>5743 / 5876<br>2999 / 3070<br>1296 / 1532<br>3908 / 3936<br>– |
+| `waft-stereo-s` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1252<br>689<br>651<br>196<br>357<br>170 | 3764 / 4352<br>3314 / 3398<br>1617 / 1958<br>842 / 1050<br>2024 / 2058<br>1061 / 1114 |
+| `waft-stereo-b` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1898<br>1140<br>1092<br>269<br>571<br>public API unavailable | 7348 / 7528<br>5743 / 5876<br>3014 / 4398<br>1312 / 1518<br>3908 / 3936<br>– |
 | `waft-stereo-b` | synthetic (384x1248) | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>363<br>–<br>1209 (standalone build) | –<br>1528 / 1826<br>–<br>1447 / 1454 |
 
 <details><summary>Details</summary>
@@ -1874,9 +1860,7 @@ Commercial use: `waft-stereo-s`: yes; `waft-stereo-b`: **no** (weights: CC-BY-NC
 - `waft-stereo-b` 994x1482, first call: portable + torch.compile 104 s (cold Inductor cache).
 - `waft-stereo-b` 384x1248, first call: TensorRT fp32 107 s (ONNX + engine).
 - `waft-stereo-s` original 994x1482: torch.autocast(fp16) around the forward
-- `waft-stereo-s` portable 994x1482: Current shared WAFT stereo eager path on the same Middlebury Motorcycle input.
 - `waft-stereo-b` original 994x1482: torch.autocast(fp16) around the forward
-- `waft-stereo-b` portable 994x1482: Avoid unused intermediate and uncertainty predictions. The synthetic disparity, three labeled Middlebury disparities and the tested 63 x 87 export matched bitwise.
 - `waft-stereo-b` portable 384x1248: Portable timing measured separately at the TensorRT comparison's input shape, precision and fixed-shape stereo network scope.
 - `waft-stereo-s` load / first call: original 1.6 s / 0.14 s (375x1242), portable 1.03 s / 0.866 s, kernels 1.47 s / 0.32 s (375x1242)
 - `waft-stereo-b` load / first call: original 3.07 s / 0.444 s (375x1242), portable 0.55 s / 1.357 s, kernels 1.77 s / 0.459 s (375x1242)
