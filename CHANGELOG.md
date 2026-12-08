@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Apple silicon: `load("marigold-v2-depth")` without a device now takes the MLX port (bfloat16), as MPS cannot run the model; before, it chose the CPU.
 - Apple MLX HITNet: image preparation, the up-sampling merges of the feature net and the first 1x1 convolution of each refinement stage as Metal kernels; hitnet-eth3d float16 149 -> 138 ms (float32 253 -> 241 ms). Disparities move by about 0.003 px (float16), on average closer to PyTorch float32.
 - Apple MLX `recover-rn` faster: the 7x7 stride-2 stem runs as a 4x4 convolution of the pixel-unshuffled pair (50 -> 13 ms) and the convex 8x up-sampling as one Metal kernel (12 -> 1 ms). Flows move by at most 0.007 px (float16) / 6e-6 px (float32), no farther from torch CPU float32 than before. M1 Pro, 1080x1920: float16 415 -> 370 ms (MPS 382), float32 663 -> 584 ms, first call 0.53 -> 0.43 s, process peak unchanged.
 - Apple MLX TotalSegmentator 2 (and the other MLX nnU-Net sliding windows): the label argmax over the 118 heads is one Metal kernel (120 -> 8 ms per 112x112x128 window), the weighted logit sum one fused kernel, and the NumPy resamplings are cheaper (the exact fused multiply-add without `np.nextafter`, the order-0 zoom innermost axis first); labels bit for bit unchanged. M1 Pro, 200^3 CT at 1.5 mm, float16: `totalsegmentator-total-3mm` 652 -> 495 ms (MPS 537), `-total-6mm` 120 -> 80 ms (MPS 108); `auto` takes MLX for `-total-3mm` (`-total-6mm` has no golden and stays as it was).

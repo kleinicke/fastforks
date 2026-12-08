@@ -1069,8 +1069,9 @@ def _mlx_for_mps(
     entry = _apple_mlx().get(variant.ref, {})
     if dtype is None:
         best = entry.get("auto") or _mlx_float16_default(entry)
-        if best is None and cpu_default and "float32" in card.portable_mlx_dtypes:
-            return "portable", "float32"  # the default of a family without a measured route (see `cpu_default`)
+        if best is None and cpu_default:  # the default of a family without a measured route (see `cpu_default`)
+            # a port without float32 (marigold-v2: bfloat16) takes its validated run
+            best = ("portable", "float32") if "float32" in card.portable_mlx_dtypes else entry.get("mlx_default")
         return (best[0], best[1]) if best else None
     mlx_mode = entry.get("dtypes", {}).get(dtype)
     if mlx_mode is None and dtype == "float16":
