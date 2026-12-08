@@ -134,7 +134,7 @@ class MlxIGEVPlusPlus(MlxIgevBase):
         *geo, corr = self._lookup(disp, lookups)
         feat = None
         for k, (g, (c1, c2)) in enumerate(zip(geo, self.geo_enc, strict=True)):
-            f = sw[..., k : k + 1] * bl.conv(bl.relu(bl.conv(g, c1)), c2)
+            f = sw[..., k : k + 1] * bl.split_conv(bl.relu(bl.conv(g, c1)), c2)
             feat = f if feat is None else feat + f
         motion = self._encode(mx.concatenate([feat, corr], axis=-1), disp)
         x = mx.concatenate([motion, bl.interp(net1, net0.shape[1:3])], axis=-1)

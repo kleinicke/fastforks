@@ -50,6 +50,7 @@ __all__ = [
     "leaky",
     "pool2x",
     "relu",
+    "split_conv",
 ]
 
 Conv = tuple[mx.array, mx.array, int | tuple[int, ...], int | tuple[int, ...]]  # weight [O, k.., I], bias, stride, pad
@@ -279,6 +280,18 @@ def conv(x: mx.array, c: Conv) -> mx.array:
     if w.ndim == 5:  # noqa: PLR2004
         return mx.conv3d(x, w, stride=stride, padding=padding) + b
     return mx.conv2d(x, w, stride=stride, padding=padding) + b
+
+
+def split_conv(x: mx.array, c: Conv) -> mx.array:
+    """`conv(x, c)` of the motion encoders' 3x3 convolutions, float16 128 -> 96 channels as 128 -> 64 and 128 -> 32.
+
+    MLX's implicit GEMM is slow at 96 output channels (M1 Pro, 256x376: 14.8 ms, the two parts 8.1 ms). The sums are the
+    same, so the bits are too. Other shapes and float32 (no gain there) run as one convolution.
+    """
+    w, b, stride, padding = c
+    if x.dtype != mx.float16 or (w.shape, stride, padding) != ((96, 3, 3, 128), 1, 1):
+        return conv(x, c)
+    return mx.concatenate([mx.conv2d(x, w[:64], padding=1), mx.conv2d(x, w[64:], padding=1)], axis=-1) + b
 
 
 def column_bias(c: Conv, width: int) -> Conv:
