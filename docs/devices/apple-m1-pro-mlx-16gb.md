@@ -209,7 +209,7 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`efficientnet_b4.tv_in1k`](../models/classification.md#efficientnet) | 18.0 | 16.5 | 16.0 | 14.2 | 1.2x | 562 | 598 |
 | [`efficientnet_v2_s.tv_in1k`](../models/classification.md#efficientnetv2) | 16.2 | 14.8 | 16.0 | 14.8 | 1.0x | 396 | 393 |
 | [`efficientvit_b2.r288_in1k`](../models/classification.md#efficientvit) | 8.83 | 7.87 | 8.88 | 7.80 | 1.0x | 358 | 353 |
-| [`eva02_large_patch14_448.mim_m38m_ft_in22k_in1k`](../models/classification.md#eva02) | 254 | 204 | unsupported | – | – | 942 | – |
+| [`eva02_large_patch14_448.mim_m38m_ft_in22k_in1k`](../models/classification.md#eva02) | 235 | 190 | unsupported | – | – | 926 | – |
 | [`falconsai-nsfw-vit`](../models/classification.md#nsfw_vit) | 16.2 | 14.1 | unsupported | – | – | 410 | – |
 | [`focalnet_base_lrf.ms_in1k`](../models/classification.md#focalnet) | 21.5 | 19.1 | 21.3 | 19.3 | 1.0x | 468 | 468 |
 | [`focalnet_base_srf.ms_in1k`](../models/classification.md#focalnet) | 20.3 | 18.3 | 20.4 | 18.1 | 1.0x | 462 | 462 |
@@ -284,7 +284,7 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | model | time (ms): portable fp32 | portable fp16 | kernels fp32 | peak memory (MiB, process footprint, fastest dtype): portable |
 |---|---|---|---|---|
 | [`wd-convnext-tagger-v3`](../models/classification.md#wd_tagger) | 51.9 | 41.3 | unsupported | 682 |
-| [`wd-eva02-large-tagger-v3`](../models/classification.md#wd_tagger) | 258 | 211 | unsupported | 1674 |
+| [`wd-eva02-large-tagger-v3`](../models/classification.md#wd_tagger) | 234 | 189 | unsupported | 945 |
 | [`wd-vit-large-tagger-v3`](../models/classification.md#wd_tagger) | 211 | 189 | unsupported | 1984 |
 | [`wd-vit-tagger-v3`](../models/classification.md#wd_tagger) | 53.8 | 44.4 | unsupported | 469 |
 
@@ -653,14 +653,14 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`dinov3-vith16plus`](../models/features.md#dinov3) | 134 | 114 | unsupported | – | – | 1874 | – |
 | [`dinov3-vitl16`](../models/features.md#dinov3) | 52.0 | 43.5 | unsupported | – | – | 828 | – |
 | [`dinov3-vits16`](../models/features.md#dinov3) | 6.51 | 5.72 | unsupported | – | – | 277 | – |
-| [`pe-core-b16-224`](../models/features.md#perception_encoder) | 19.4 | 15.1 | unsupported | – | – | 492 | – |
+| [`pe-core-b16-224`](../models/features.md#perception_encoder) | 16.5 | 14.2 | unsupported | – | – | 483 | – |
 | [`pe-core-g14-448`](../models/features.md#perception_encoder) | 315 | 251 | unsupported | – | – | 8976 | – |
-| [`pe-core-l14-336`](../models/features.md#perception_encoder) | 72.1 | 57.2 | unsupported | – | – | 2009 | – |
+| [`pe-core-l14-336`](../models/features.md#perception_encoder) | 64.1 | 54.9 | unsupported | – | – | 913 | – |
 | [`pe-core-s16-384`](../models/features.md#perception_encoder) | 7.24 | 6.24 | unsupported | – | – | 324 | – |
-| [`pe-core-t16-384`](../models/features.md#perception_encoder) | 3.76 | 3.52 | unsupported | – | – | 266 | – |
+| [`pe-core-t16-384`](../models/features.md#perception_encoder) | 3.46 | 3.22 | unsupported | – | – | 258 | – |
 | [`pe-spatial-b16-512`](../models/features.md#perception_encoder) | 17.0 | 14.7 | unsupported | – | – | 494 | – |
 | [`pe-spatial-g14-448`](../models/features.md#perception_encoder) | 293 | 250 | unsupported | – | – | 8842 | – |
-| [`pe-spatial-l14-448`](../models/features.md#perception_encoder) | 71.4 | 56.5 | unsupported | – | – | 1975 | – |
+| [`pe-spatial-l14-448`](../models/features.md#perception_encoder) | 63.3 | 54.2 | unsupported | – | – | 896 | – |
 | [`pe-spatial-s16-512`](../models/features.md#perception_encoder) | 6.89 | 6.06 | unsupported | – | – | 321 | – |
 | [`pe-spatial-t16-512`](../models/features.md#perception_encoder) | 3.72 | 3.84 | unsupported | – | – | 287 | – |
 | [`siglip2-b16-256`](../models/features.md#siglip2) | 16.9 | 14.8 | unsupported | – | – | 426 | – |

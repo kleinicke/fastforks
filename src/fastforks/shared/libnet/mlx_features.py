@@ -359,7 +359,7 @@ def forward(  # noqa: PLR0913 - the network's inputs
         t = t.astype(mx.float32)
     if cfg.pre_eps is not None:
         t = auto_layer_norm(t, p["norm_pre.weight"], p["norm_pre.bias"], cfg.pre_eps)
-    t, hs = blocks(p, cfg.depth, cfg.heads, cfg.eps, t, layers, rope=rope, act=cfg.act, bounded=bounded)
+    t, hs = blocks(p, cfg.depth, cfg.heads, cfg.eps, t, layers, rope=rope, act=cfg.act, bounded=bounded, fused=cfg.rope)
     last = auto_layer_norm(t, p["norm.weight"], p["norm.bias"], cfg.norm_eps) if cfg.final_norm else t
     if cfg.pool_heads is not None:
         pooled = _pool(p, cfg, last.astype(table.dtype))

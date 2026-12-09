@@ -326,7 +326,7 @@ class Network:
         self.rope: tuple[mx.array, mx.array] | None = (p.pop("rope.cos"), p.pop("rope.sin")) if cfg.rope else None
         self.p = p
         self._embed = mx.compile(self._embed_fn)
-        self._blocks = Stepped(p, cfg.depth, cfg.heads, cfg.eps, cfg.act)
+        self._blocks = Stepped(p, cfg.depth, cfg.heads, cfg.eps, cfg.act, fused=cfg.rope)
         self._head = mx.compile(functools.partial(_head, p, cfg))
 
     def _embed_fn(self, x: mx.array) -> mx.array:
