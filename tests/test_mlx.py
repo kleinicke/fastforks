@@ -2444,6 +2444,7 @@ def test_mlx_dinov2_engine_matches_torch(registers, ffn):
     pytest.importorskip("mlx.core")
     from fastforks.features.models.dinov2 import model  # noqa: PLC0415 - optional (the mlx extra)
     from fastforks.shared import mlx_vit  # noqa: PLC0415
+    from fastforks.shared.depth_anything_v2.fast_vit import pos_table  # noqa: PLC0415
     from fastforks.shared.depth_anything_v2.net.dinov2 import DinoVisionTransformer  # noqa: PLC0415
 
     vit = DinoVisionTransformer(
@@ -2454,7 +2455,7 @@ def test_mlx_dinov2_engine_matches_torch(registers, ffn):
     vit.__class__ = model._Vit
     _randomise(vit)
     params = mlx_vit.dinov2_params(dict(vit.state_dict()), 14)
-    engine = mlx_vit.DinoFeatureEngine(params, "float32", 4, functools.partial(model._pos_embed, vit))
+    engine = mlx_vit.DinoFeatureEngine(params, "float32", 4, functools.partial(pos_table, vit))
     x = torch.randn(2, 3, 42, 70)  # not the table's grid: the positions are interpolated
     with torch.no_grad():
         t = vit.prepare_tokens_with_masks(x)
