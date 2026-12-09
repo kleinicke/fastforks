@@ -1,7 +1,8 @@
 """A few of PyTorch's CPU kernels in NumPy, bit for bit, so image code that blurs, pools and blends needs no torch.
 
-`area_resize` is `F.interpolate(mode="area")`, `bilinear_resize` is `mode="bilinear", align_corners=False`,
-`nearest_resize` is `mode="nearest"` and `dilate` is a stride-1 `F.max_pool2d` (all float32). The sums are added in
+`area_resize` is `F.interpolate(mode="area")`, `bilinear_resize` is `mode="bilinear", align_corners=False`
+(`linear_matrix`: its weights as a dense matrix, for matrix-product resizes), `nearest_resize` is `mode="nearest"` and
+`dilate` is a stride-1 `F.max_pool2d` (all float32). The sums are added in
 the order of torch 2.x's CPU kernels (the adaptive average pool's window sums, the reduction behind a mean over
 `(H, W)`), the bilinear weights as its compiled kernels evaluate them (fused multiply-adds), so the results equal the
 torch ones to the last bit; `tests/test_torch_cpu_np.py` compares them on random shapes. A different torch build
@@ -10,9 +11,11 @@ torch ones to the last bit; `tests/test_torch_cpu_np.py` compares them on random
 
 from __future__ import annotations
 
+import functools
+
 import numpy as np
 
-__all__ = ["area_resize", "bilinear_resize", "dilate", "fma32", "linear_taps", "nearest_resize"]
+__all__ = ["area_resize", "bilinear_resize", "dilate", "fma32", "linear_matrix", "linear_taps", "nearest_resize"]
 
 _F = np.float32
 _SMALL = 128  # torch's bilinear: outputs with OH + OW <= 128 run its channels-last kernel (fused four-corner form)
@@ -33,13 +36,32 @@ def fma32(a: np.ndarray | np.float32, b: np.ndarray | np.float32, c: np.ndarray 
     return np.where(odd, bits + step, bits).view(np.float64).astype(_F)
 
 
-def linear_taps(n_in: int, n_out: int) -> tuple[np.ndarray, np.ndarray]:
-    """Bilinear (`align_corners=False`) taps of one axis: source indices `[2, n_out]` and their float32 weights."""
-    s = np.float64(_F(n_in) / _F(n_out))
-    real = np.maximum((s * (np.arange(n_out, dtype=_F) + _F(0.5)) - 0.5).astype(_F), _F(0))  # float64: product exact
+def linear_taps(n_in: int, n_out: int, *, align_corners: bool = False) -> tuple[np.ndarray, np.ndarray]:
+    """Bilinear taps of one axis: source indices `[2, n_out]` and their float32 weights (torch's, bit for bit)."""
+    if align_corners:
+        real = (_F(n_in - 1) / _F(n_out - 1) if n_out > 1 else _F(0)) * np.arange(n_out, dtype=_F)
+    else:
+        s = np.float64(_F(n_in) / _F(n_out))
+        real = np.maximum((s * (np.arange(n_out, dtype=_F) + _F(0.5)) - 0.5).astype(_F), _F(0))  # fma: product exact
     i0 = np.minimum(np.floor(real).astype(np.int64), n_in - 1)
     l1 = (real - i0).astype(_F)
     return np.stack([i0, np.minimum(i0 + 1, n_in - 1)]), np.stack([_F(1) - l1, l1])
+
+
+@functools.lru_cache(maxsize=64)
+def linear_matrix(n_in: int, n_out: int, *, align_corners: bool = False) -> np.ndarray:
+    """`[n_out, n_in]` float32 matrix of torch's bilinear `F.interpolate` along one axis (read-only, cached).
+
+    Its entries are torch's weights bit for bit (both taps of a clamped edge sample added); a product with it rounds
+    like any matrix product, not like torch's kernel (`bilinear_resize` does that).
+    """
+    (i0, i1), (w0, w1) = linear_taps(n_in, n_out, align_corners=align_corners)
+    m = np.zeros((n_out, n_in), _F)
+    rows = np.arange(n_out)
+    np.add.at(m, (rows, i0), w0)
+    np.add.at(m, (rows, i1), w1)
+    m.flags.writeable = False
+    return m
 
 
 def _window_taps(n_in: int, n_out: int) -> tuple[np.ndarray, np.ndarray]:

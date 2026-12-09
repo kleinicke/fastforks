@@ -1,0 +1,55 @@
+== head 546792cb5 dirty 9 2026-12-09 13:39:14
+gwcnet torch.float16 False 0.0
+psmnet torch.float16 False 0.0
+cas uniform torch.float16 False 9.1552734375e-05 rel 4.84044278437068e-07
+cas per-pixel torch.float16 False 0.0
+gwcnet torch.float16 True 0.0
+psmnet torch.float16 True 0.0
+cas uniform torch.float16 True 0.0 rel 0.0
+cas per-pixel torch.float16 True 0.0
+gwcnet torch.float32 False 0.0
+psmnet torch.float32 False 0.0
+cas uniform torch.float32 False 9.1552734375e-05 rel 4.84431836866861e-07
+cas per-pixel torch.float32 False 0.0
+gwcnet torch.float32 True 0.0
+psmnet torch.float32 True 0.0
+cas uniform torch.float32 True 0.0 rel 0.0
+cas per-pixel torch.float32 True 0.0
+old sum median ms 12.979167938232422 peak extra MiB 164.8271484375
+new gemv median ms 11.242048263549805 peak extra MiB 164.8271484375
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v042k
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5, xdist-3.8.0
+collecting ... collected 27 items
+
+tests/test_stereo_regress.py::test_upsample_soft_argmax_matches_chunked_tail[48-4-False-dtype0] PASSED [  3%]
+tests/test_stereo_regress.py::test_upsample_soft_argmax_matches_chunked_tail[48-4-False-dtype1] PASSED [  7%]
+tests/test_stereo_regress.py::test_upsample_soft_argmax_matches_chunked_tail[12-4-True-dtype0] PASSED [ 11%]
+tests/test_stereo_regress.py::test_upsample_soft_argmax_matches_chunked_tail[12-4-True-dtype1] PASSED [ 14%]
+tests/test_stereo_regress.py::test_upsample_soft_argmax_matches_chunked_tail[8-1-True-dtype0] PASSED [ 18%]
+tests/test_stereo_regress.py::test_upsample_soft_argmax_matches_chunked_tail[8-1-True-dtype1] PASSED [ 22%]
+tests/test_stereo_regress.py::test_upsample_soft_argmax_matches_chunked_tail[200-1-False-dtype0] PASSED [ 25%]
+tests/test_stereo_regress.py::test_upsample_soft_argmax_matches_chunked_tail[200-1-False-dtype1] PASSED [ 29%]
+tests/test_stereo_regress.py::test_chunked_tail_matches_the_full_upsample[index-12-4-64] PASSED [ 33%]
+tests/test_stereo_regress.py::test_chunked_tail_matches_the_full_upsample[index-6-4-5] PASSED [ 37%]
+tests/test_stereo_regress.py::test_chunked_tail_matches_the_full_upsample[index-8-1-3] PASSED [ 40%]
+tests/test_stereo_regress.py::test_chunked_tail_matches_the_full_upsample[uniform-12-4-64] PASSED [ 44%]
+tests/test_stereo_regress.py::test_chunked_tail_matches_the_full_upsample[uniform-6-4-5] PASSED [ 48%]
+tests/test_stereo_regress.py::test_chunked_tail_matches_the_full_upsample[uniform-8-1-3] PASSED [ 51%]
+tests/test_stereo_regress.py::test_chunked_tail_matches_the_full_upsample[per_pixel-12-4-64] PASSED [ 55%]
+tests/test_stereo_regress.py::test_chunked_tail_matches_the_full_upsample[per_pixel-6-4-5] PASSED [ 59%]
+tests/test_stereo_regress.py::test_chunked_tail_matches_the_full_upsample[per_pixel-8-1-3] PASSED [ 62%]
+tests/test_golden.py::test_gpu[cas-gwcnet-c-sceneflow@1-kernels] PASSED  [ 66%]
+tests/test_golden.py::test_gpu[cas-gwcnet-c-sceneflow@1-portable] PASSED [ 70%]
+tests/test_golden.py::test_gpu[cas-gwcnet-gc-sceneflow@1-kernels] PASSED [ 74%]
+tests/test_golden.py::test_gpu[cas-gwcnet-gc-sceneflow@1-portable] PASSED [ 77%]
+tests/test_golden.py::test_gpu[gwcnet-g-sceneflow@1-kernels] PASSED      [ 81%]
+tests/test_golden.py::test_gpu[gwcnet-g-sceneflow@1-portable] PASSED     [ 85%]
+tests/test_golden.py::test_gpu[gwcnet-gc-sceneflow@1-kernels] PASSED     [ 88%]
+tests/test_golden.py::test_gpu[gwcnet-gc-sceneflow@1-portable] PASSED    [ 92%]
+tests/test_golden.py::test_gpu[psmnet-sceneflow@1-kernels] PASSED        [ 96%]
+tests/test_golden.py::test_gpu[psmnet-sceneflow@1-portable] PASSED       [100%]
+
+============================== 27 passed in 7.96s ==============================

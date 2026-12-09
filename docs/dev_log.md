@@ -222,3 +222,29 @@ the better variant with a general test; outputs bit-identical unless noted.
 Goldens (kernels + portable) of all touched families pass (98 golden tests). Kept as a copy: bridgedepth / nmrf `_swap`
 (`_KERNELS_COPIES`, documented there).
 `results/kopt_2026-12-09/dedup3/`.
+
+## Stereo regression tail and bilinear weight matrices shared (2026-12-09)
+
+Drift cleanup, second round (each onto the better variant, general test).
+- Stereo eval tail: the three row-chunked "trilinear upsample -> softmax -> regression" copies (GwcNet, PSMNet,
+  CasGwcNet `regress.py`) -> `stereo/_regress.upsample_softmax_regress(cost, values: int | Tensor, ...)`. Index and
+  per-pixel hypotheses bit-identical (GPU, fp16 + fp32, fused and chunked); CasGwcNet stage 1 (uniform `[1, D, 1, 1]`
+  hypotheses) now takes the GEMV branch PSMNet / GwcNet used instead of `sum(p * values)`: max |diff| 9.2e-5 px
+  (rel 4.8e-7), tail 12.98 -> 11.24 ms at 544x960, extra peak equal (164.8 MiB). `test_chunked_tail_matches_the_full_upsample`
+  (factors x block heights x index / uniform / per-pixel vs one full upsample); 10 goldens pass.
+- Bilinear weight matrices: StableNormal / Marigold normals `_bilinear_weights`, OMNI-DC MLX `bilinear_matrix`,
+  GeoCalib host `_bilinear_matrix` (float64), `mlx_bilinear._taps` and `mlx_resize.linear_taps_aligned` ->
+  `torch_cpu_np.linear_matrix` / `linear_taps(align_corners=)` with torch's single-rounding source index: every entry
+  equals torch's weight bit for bit (225 size pairs: the float32 copies differed in 112, the float64 one in 156/160,
+  `test_linear_matrix_holds_torchs_bilinear_weights`). GeoCalib's host numerics move to torch's; goldens of the four
+  families pass. `mlx_resize`'s two double-rounding `_fma` (one shadowed the other) -> `torch_cpu_np.fma32`: antialias
+  and bicubic tap tables unchanged on 81 size pairs (`fma_check.py`).
+`results/kopt_2026-12-09/dedup4/`.
+
+## First-call outliers: cuDNN plan building (2026-12-09)
+
+cProfile of the cold first call (1080x1920): PP-OCRv6 tiny portable 2.58 s, of which 2.06 s in 231 `torch.conv2d`
+calls (9 ms each; second call 42 ms), GeoCalib portable 1.89 s, 1.33 s in 306 convs; kernels mode 0.18 s (its own conv
+paths). The cost is cuDNN's per-shape heuristics / plan build plus lazy kernel loading (benchmark mode is off), so
+the portable path keeps it (upstream pays the same); no change.
+`results/kopt_2026-12-09/survey2/fc/`.
