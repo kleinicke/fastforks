@@ -11,12 +11,12 @@ prefixes of the differing tensors to `--keep`, and repeat until all modes are id
 `convert_fp16.py OUT --keep PREFIX ...` makes. Prints / appends one JSON row: the keep list, sizes, the saving and
 whether the result is bit-identical (`identical`), or why not.
 
-`--fold` first pre-folds the BatchNorms the runner folds through `fastforks.shared.bn_fold` in every mode: it records
-those folds while loading the float32 file (`bn_fold._record`), finds their tensors in the file by value, writes
-`OUT_DIR/REF-folded.safetensors` (float32: the folded conv weights and biases, without the BatchNorms, metadata
+`--fold` first pre-folds the BatchNorms the runner folds through `fastforks.shared.bn_fold` in every mode: it
+records those folds while loading the float32 file (`bn_fold._record`), finds their tensors in the file by value,
+writes `OUT_DIR/REF-folded.safetensors` (float32: the folded conv weights and biases, without the BatchNorms, metadata
 `fastforks_folded_bn`; the reader puts stand-ins back, see `bn_fold`) and checks that every mode holds the same tensors
 as from the original file, dropping the folds near a differing tensor until it does. That file is then the source of
-the float16 copy: its convolutions no longer need `--keep` for the fold.
+the float16 copy: its convolutions no longer need `--keep` for the fold. A ref with nothing to fold gets no copy.
 
 Runner paths map to file keys by module path (`runner.net._modules['a']._modules['b']...` is `a.b.`); other tensors
 (kernel-engine copies) by the names in their path. A path that maps to nothing keeps the whole top-level group of
@@ -374,13 +374,14 @@ def main() -> None:
             modes = [m for m in ("portable", "kernels") if m in fastforks.model_card(ref).modes]
             base = {m: digests(ref, m, None) for m in modes}
             folded = fold(ref, src, a.out_dir / f"{ref}-folded.safetensors", modes, base)
-            if folded["folded"]:
-                orig = orig or (card_file.stat().st_size, convert_fp16.sha256(card_file))
-                src = a.out_dir / f"{ref}-folded.safetensors"
-        row = autokeep(ref, src, a.out_dir / f"{ref}-fp16.safetensors", a.rounds, orig=orig, base=base)
-        if folded is not None:
-            row["fold"] = folded
-        ok &= row["identical"]
+            orig = orig or (card_file.stat().st_size, convert_fp16.sha256(card_file))
+            src = a.out_dir / f"{ref}-folded.safetensors"
+        if folded is not None and not folded["folded"]:
+            row = {"ref": ref, "fold": folded}  # nothing to fold: no new float16 copy
+        else:
+            row = autokeep(ref, src, a.out_dir / f"{ref}-fp16.safetensors", a.rounds, orig=orig, base=base)
+            row |= {"fold": folded} if folded else {}
+            ok &= row["identical"]
         line = json.dumps(row)
         print(line, flush=True)
         if a.json:
