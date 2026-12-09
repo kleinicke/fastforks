@@ -211,6 +211,7 @@ def test_fvm_convs_fold_batch_norm_and_gelu() -> None:
     torch.testing.assert_close(p(x).float(), ref, rtol=2e-2, atol=2e-2)
 
 
+@pytest.mark.gpu
 def test_fvm_convs_merge_parallel_convs() -> None:
     """`Program.fvm_convs` merges an IntraCL group (k x k + k x 1 + 1 x k of one input, two adds) into one conv."""
     if not torch.cuda.is_available():

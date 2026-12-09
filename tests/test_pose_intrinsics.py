@@ -101,6 +101,7 @@ def test_which_runners_take_intrinsics():
     assert not any(r.takes_intrinsics for r in nlf_model.RUNNERS.values())
 
 
+@pytest.mark.mlx
 def test_the_mlx_runners_take_intrinsics():
     pytest.importorskip("mlx.core")
     from fastforks.pose.models.gemx import mlx as gemx_mlx  # noqa: PLC0415 - needs MLX

@@ -452,9 +452,10 @@ def tolerance(ref: str, mode: str | None = None) -> dict[str, float]:
     """The family's `[tolerance]`; a `[refs]` entry may override `gpu_mean`, `gpu_p99`, `gpu_extra`, `cpu_extra` and
     `cpu_outliers`.
 
-    `gpu_mean_<mode>` / `gpu_p99_<mode>` / `gpu_extra_<mode>` (family or ref) bound one mode only, e.g. a kernels path that is much closer to
-    the reference than portable fp16, so a bound fitted to portable would not catch a kernels regression. Sparse
-    matchers take `gpu_min_recall_<mode>` / `gpu_min_match_<mode>` the same way (a kernels path that keeps different
+    `gpu_mean_<mode>` / `gpu_p99_<mode>` / `gpu_extra_<mode>` (family or ref) bound one mode only, e.g. a kernels
+    path that is much closer to the reference than portable fp16, so a bound fitted to portable would not catch a
+    kernels regression. Sparse matchers take `gpu_min_recall_<mode>` / `gpu_min_match_<mode>` the same way (a
+    kernels path that keeps different
     keypoints than portable but matches better on the task).
     """
     own = {
@@ -467,6 +468,9 @@ def tolerance(ref: str, mode: str | None = None) -> dict[str, float]:
     return tol | {k: tol[f"{k}_{mode}"] for k in keys if f"{k}_{mode}" in tol}
 
 
+_VERIFIED: set[tuple[str, int, int, str]] = set()  # (path, mtime, size, sha) verified in this process
+
+
 def golden(ref: str) -> dict[str, np.ndarray]:
     """The golden of `ref` this OS compares with: its per-OS file if it has one (`goldens.platform_golden`)."""
     root = os.environ.get("FASTFORKS_GOLDEN_PATH")
@@ -477,8 +481,11 @@ def golden(ref: str) -> dict[str, np.ndarray]:
         if _required(ref):
             pytest.fail(why)
         pytest.skip(why)
-    data = path.read_bytes()
-    assert hashlib.sha256(data).hexdigest() == sha256, f"{path} does not match golden.toml"
+    st = path.stat()
+    key = (str(path), st.st_mtime_ns, st.st_size, sha256)
+    if key not in _VERIFIED:  # a golden is compared by up to five tests (cpu, gpu x 2, module, mlx): hash it once
+        assert hashlib.sha256(path.read_bytes()).hexdigest() == sha256, f"{path} does not match golden.toml"
+        _VERIFIED.add(key)
     with np.load(path) as z:
         return dict(z)
 

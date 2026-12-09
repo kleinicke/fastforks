@@ -309,7 +309,12 @@ def instances(m: torch.Tensor, prob: torch.Tensor, score_threshold: float) -> di
     y, x = m.nonzero().unbind(1)
     lab = m[y, x]
     cnt = torch.bincount(lab, minlength=k + 1)[1:]
-    score = torch.zeros(k + 1, device=dev).index_add_(0, lab, torch.sigmoid(prob[y, x]))[1:] / cnt
+    # per-label sums in a fixed order (sort + float64 cumsum): `index_add_` adds with atomics in a varying order
+    srt = lab.argsort(stable=True)
+    csum = torch.sigmoid(prob[y, x])[srt].double().cumsum(0)
+    ends = (cnt.cumsum(0) - 1).clamp(min=0)
+    part = (csum[ends] - torch.cat([csum.new_zeros(1), csum[ends[:-1]]])).where(cnt > 0, float("nan"))
+    score = (part / cnt).float()
     boxes = torch.stack(
         [
             _extent(lab, x, k, "amin")[1:],

@@ -23,7 +23,7 @@ Three models:
 Stages:
 
 - A `gem-x-body`: body pose per crop. Ported in PyTorch (`pose/models/gemx/model.py`) and MLX (`mlx.py`),
-  registered with B's mesh and joints as `gem-x-body@1`, golden from NVIDIA's code (parity in
+  registered with B's mesh and joints as `gem-x-body@1`, golden: the port's own CPU float32 output (parity with NVIDIA's code measured separately) (parity in
   [ports-status.md](ports-status.md)); on CUDA a `kernels` mode (DINOv3's kernels for the backbone) and the crop and
   the SOMA identity fit on the GPU (`cuda.py`, equal to the NumPy path within 2e-6 m). The checkpoint loads with the restricted
   loader (no unsafe globals), so nothing is converted; its backbone is in Meta's DINOv3 layout like SAM 3D Body's

@@ -108,6 +108,7 @@ def _digests(ref: str, mode: str, weights: Path | None) -> dict:
 
     model = fastforks.load(ref, mode=mode, device="cuda", **({"weights": str(weights)} if weights else {}))
     try:
+        fi.materialize(model)
         return fi.final_tensors(model, digest=True)
     finally:
         del model

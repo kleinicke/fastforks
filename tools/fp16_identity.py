@@ -51,6 +51,24 @@ def _digest(t: torch.Tensor) -> tuple[str, tuple[int, ...], str]:
     return str(t.dtype), tuple(t.shape), hashlib.sha256(b).hexdigest()
 
 
+LAZY = ("_tracker",)  # zero-argument runner methods that build state on the first use (SAM 2's video modules)
+
+
+def materialize(model: object) -> None:
+    """Build the runner's lazily built state (`LAZY`), so `final_tensors` sees every tensor a later call would use.
+
+    Without it a float16 copy is measured on the image path only, and a tensor only the lazy part computes with in
+    float32 (SAM 2.1's `obj_ptr_proj`, `maskmem_tpos_enc`, ...) is rounded to float16 unnoticed.
+    """
+    runner = model._runner  # noqa: SLF001
+    if not getattr(runner, "video", True):  # image-only variants of a video family (EdgeTAM) build no such state
+        return
+    for name in LAZY:
+        build = getattr(runner, name, None)
+        if callable(build):
+            build()
+
+
 def final_tensors(model: object, *, digest: bool = False) -> dict[str, Any]:
     """Every tensor reachable from the loaded model's runner, by attribute path (CPU copies).
 
@@ -143,6 +161,7 @@ def check(ref: str, fp16: Path, mode: str, fp32: Path | None = None) -> dict[str
     def tensors(weights: Path | None) -> dict[str, torch.Tensor]:
         model = fastforks.load(ref, mode=mode, device="cuda", **({"weights": str(weights)} if weights else {}))
         try:
+            materialize(model)
             dtypes.append(model._runner.ctx.dtype)  # noqa: SLF001
             return final_tensors(model)
         finally:

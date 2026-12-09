@@ -74,6 +74,7 @@ def test_folded_head_equals_the_plain_head():
         torch.testing.assert_close(getattr(got, name), value, atol=1e-4, rtol=1e-5, msg=name)
 
 
+@pytest.mark.mlx
 def test_mlx_head_equals_the_torch_head():
     mx = pytest.importorskip("mlx.core")
     from fastforks.pose.models.gemx import mlx_net  # noqa: PLC0415 - needs MLX
@@ -92,6 +93,7 @@ def test_mlx_head_equals_the_torch_head():
         np.testing.assert_allclose(np.array(got[name]), value.numpy(), atol=2e-4, err_msg=name)
 
 
+@pytest.mark.mlx
 def test_mlx_crops_equal_the_numpy_crops():
     mx = pytest.importorskip("mlx.core")
     from fastforks.pose.models.gemx import mlx  # noqa: PLC0415 - needs MLX
@@ -106,6 +108,7 @@ def test_mlx_crops_equal_the_numpy_crops():
     assert pixels.dtype == mx.uint8
 
 
+@pytest.mark.mlx
 def test_mlx_frame_rounds_like_numpy():
     pytest.importorskip("mlx.core")
     from fastforks.pose.models.gemx import mlx  # noqa: PLC0415 - needs MLX

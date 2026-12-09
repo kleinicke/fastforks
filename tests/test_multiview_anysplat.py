@@ -54,6 +54,7 @@ def test_voxelize_matches_loop() -> None:
         torch.testing.assert_close(vf[i], (feats[sel] * w).sum(0), atol=1e-6, rtol=1e-5)
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize("size", [0.0, 0.005])
 def test_numpy_host_steps_match_torch(size: float) -> None:
     """The MLX runner's cameras, unprojection, voxel fusion and Gaussian decode against `model.py`'s."""
@@ -84,6 +85,7 @@ def test_numpy_host_steps_match_torch(size: float) -> None:
             np.testing.assert_allclose(got[name], value.numpy(), atol=2e-6, err_msg=name)
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize("spread", [50, 2**30])
 def test_numpy_voxel_order(spread: int) -> None:
     """The voxels in `torch.unique(dim=0)` order, also when their indices do not fit one integer."""

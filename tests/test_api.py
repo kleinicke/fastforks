@@ -268,6 +268,7 @@ def test_metal_library_needs_mps():
         stereo_metal.load(torch.device("cpu"))
 
 
+@pytest.mark.mps
 @pytest.mark.skipif(not torch.backends.mps.is_available(), reason="no MPS")
 def test_kernels_on_mps_without_metal_kernels():
     card = stereo.model_card("s2m2-s")

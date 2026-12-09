@@ -21,6 +21,7 @@ def test_an_empty_box_gives_finite_crops_and_rays():
     assert torch.isfinite(condition).all()
 
 
+@pytest.mark.mlx
 def test_the_mlx_crops_equal_the_torch_ones():
     pytest.importorskip("mlx.core")
     from fastforks.pose.models.sam3dbody import mlx  # noqa: PLC0415 - needs MLX

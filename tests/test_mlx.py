@@ -143,6 +143,7 @@ def test_family_without_a_port_raises():
         matting.load("matanyone", device="mlx")
 
 
+@pytest.mark.mlx
 def test_port_without_kernels_raises_for_kernels():
     pytest.importorskip("mlx")
     with pytest.raises(BackendUnavailableError, match="no kernels"):
@@ -164,6 +165,7 @@ def test_without_the_mlx_package(monkeypatch):
         stereo.load("crestereo-eth3d", device="mlx", mode="portable")
 
 
+@pytest.mark.mlx
 def test_mx_array_images_are_laid_out_as_numpy():
     mx = pytest.importorskip("mlx.core")
     img = np.random.default_rng(0).integers(0, 255, (6, 8, 3), dtype=np.uint8)
@@ -308,6 +310,7 @@ class TestMpsRouting:
     def test_family_without_port(self):
         assert self.route("matanyone", task="matting") is None
 
+    @pytest.mark.mps
     @pytest.mark.usefixtures("portless")
     def test_kernels_on_mps_without_metal_raises_and_names_the_alternatives(self, monkeypatch):
         if not torch.backends.mps.is_available():
@@ -388,6 +391,7 @@ def test_mlx_export_context_is_only_read_outside_dynamo():
     assert torch.export.export(module, (value,), strict=False).module()(value).item() == 3
 
 
+@pytest.mark.mlx
 def test_a_network_built_under_shared_streams_runs_in_any_thread():
     mx = pytest.importorskip("mlx.core")
     from fastforks._core import mlx as runtime  # noqa: PLC0415 - needs mlx
@@ -403,6 +407,7 @@ def test_a_network_built_under_shared_streams_runs_in_any_thread():
         assert double(mx.ones(3)).tolist() == [0.0, 1.0, 2.0]
 
 
+@pytest.mark.mlx
 def test_the_device_is_warmed_once_per_process_on_threads_exit_waits_for(monkeypatch):
     pytest.importorskip("mlx.core")
     from fastforks._core import mlx as runtime  # noqa: PLC0415 - needs mlx
@@ -422,6 +427,7 @@ def test_the_device_is_warmed_once_per_process_on_threads_exit_waits_for(monkeyp
     assert streams[0] != streams[1]
 
 
+@pytest.mark.mlx
 def test_a_failing_device_warmup_changes_nothing(monkeypatch):
     mx = pytest.importorskip("mlx.core")
     from fastforks._core import mlx as runtime  # noqa: PLC0415 - needs mlx
@@ -441,6 +447,7 @@ def test_a_failing_device_warmup_changes_nothing(monkeypatch):
     assert (mx.arange(3) * 2).tolist() == [0, 2, 4]
 
 
+@pytest.mark.mlx
 def test_a_process_may_fork_and_exit_while_the_device_warms_up():
     pytest.importorskip("mlx.core")
     script = """
@@ -461,6 +468,7 @@ assert (runtime.mx.arange(3) * 2).tolist() == [0, 2, 4]
         assert done.returncode == 0, done.stderr
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize("cache", ["per_thread_cache", "ThreadDict"])
 def test_a_constant_cached_inside_a_compiled_trace_serves_any_thread(cache):
     mx = pytest.importorskip("mlx.core")
@@ -522,6 +530,7 @@ def test_stereo_results_move_all_views_to_the_requested_device():
     assert result.left.disparity.device == torch.device("cpu")
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize("size", [(37, 53), (74, 106), (1, 9)])
 def test_dpt_resize_matches_torch(size):
     """The DPT head's bilinear resize, portable and Metal kernel, against `F.interpolate(align_corners=True)`."""
@@ -537,6 +546,7 @@ def test_dpt_resize_matches_torch(size):
         torch.testing.assert_close(got, want, atol=1e-5, rtol=1e-5)
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize(("kernel", "bias"), [((2, 2), True), ((4, 4), False), ((2, 3), True)])
 def test_conv_transpose_kernel_equals_stride_matches_torch(kernel, bias):
     """A transposed conv whose kernel equals its stride (the GEMM + depth-to-space lowering) against torch's."""
@@ -549,6 +559,7 @@ def test_conv_transpose_kernel_equals_stride_matches_torch(kernel, bias):
     torch.testing.assert_close(MlxModule(m, "float32")(x), m(x), atol=1e-5, rtol=1e-5)
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize("keep", [False, True])
 def test_logsumexp_runs_natively_and_matches_torch(keep):
     """`torch.logsumexp` (kept out of the decomposition, `mx.logsumexp`) over one and two dims against eager."""
@@ -564,6 +575,7 @@ def test_logsumexp_runs_natively_and_matches_torch(keep):
     torch.testing.assert_close(MlxModule(Lse(), "float32")(x), Lse()(x), atol=1e-4, rtol=1e-5)
 
 
+@pytest.mark.mlx
 def test_mlx_graph_var_in_float16_on_a_large_map():
     """`torch.var` accumulates float16 in float32; MLX's float16 sum of squares is inf past 65504."""
     pytest.importorskip("mlx.core")
@@ -578,6 +590,7 @@ def test_mlx_graph_var_in_float16_on_a_large_map():
     torch.testing.assert_close(MlxModule(Var(), "float16")(x).float(), x.float().var(dim=(2, 3)), rtol=2e-3, atol=0)
 
 
+@pytest.mark.mlx
 def test_mlx_wide_conv_on_large_unnormalised_features():
     """MLX's float16 Winograd overflows on inputs in the hundreds: DEFOM-Stereo and MonSter++ disparities were NaN."""
     mx = pytest.importorskip("mlx.core")
@@ -597,6 +610,7 @@ def test_mlx_wide_conv_on_large_unnormalised_features():
     assert np.isfinite(np.array(huge.astype(mx.float32))).all()
 
 
+@pytest.mark.mlx
 def test_mlx_foundationstereo_vit_convolutions_on_large_features():
     """The convolutions with the unnormalised ViT features: `foundationstereo-vit-l` at 1024x1536 was all NaN."""
     mx = pytest.importorskip("mlx.core")
@@ -612,6 +626,7 @@ def test_mlx_foundationstereo_vit_convolutions_on_large_features():
     np.testing.assert_allclose(np.array(got.astype(mx.float32)), np.array(want), rtol=0, atol=0.01)
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize("m", [2, 4])
 @pytest.mark.parametrize("dtype", ["float32", "float16"])
 def test_winograd_weights_of_float16_kernels_have_the_float64_bits(m, dtype):
@@ -644,6 +659,7 @@ def test_winograd_weights_of_float16_kernels_have_the_float64_bits(m, dtype):
         np.testing.assert_array_equal(a[~nan], b[~nan])
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize("kernel", ["float32", "float16"])
 def test_winograd_float16_weights_are_rounded_once(kernel):
     """A transformed value just above a float16 midpoint goes up: rounding it to float32 first lands on the midpoint.
@@ -663,6 +679,7 @@ def test_winograd_float16_weights_are_rounded_once(kernel):
     np.testing.assert_array_equal(got, want.astype(np.float16).astype(np.float32))
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize("chunk_mb", [128, 4])
 def test_conv_padded_into_winograd_matches_torch(monkeypatch, chunk_mb):
     """A float32 3x3 with 163 -> 168 channels (padded to 192 -> 192: MLX's Winograd), whole and per-sample chunked."""
@@ -676,6 +693,7 @@ def test_conv_padded_into_winograd_matches_torch(monkeypatch, chunk_mb):
     torch.testing.assert_close(mlx_graph.MlxModule(m, "float32")(x), m(x), atol=1e-4, rtol=1e-4)
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize("cout", [80, 96])
 def test_narrow_conv_padded_into_winograd_matches_torch(cout):
     """A float32 3x3 with 128 -> 80 / 96 channels (under MLX's Winograd width; padded to 128 outputs, sliced)."""
@@ -688,6 +706,7 @@ def test_narrow_conv_padded_into_winograd_matches_torch(cout):
     torch.testing.assert_close(mlx_graph.MlxModule(m, "float32")(x), m(x), atol=1e-4, rtol=1e-4)
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize(
     ("cout", "bias", "gemm1x1", "taken"),
     [
@@ -713,6 +732,7 @@ def test_conv1x1_as_gemm_matches_torch(monkeypatch, cout, bias, gemm1x1, taken):
     assert bool(calls) == taken
 
 
+@pytest.mark.mlx
 def test_conv1x1_rule_keeps_other_convs():
     """Strided, padded, grouped, larger or very wide (a million weight elements) convolutions stay convolutions."""
     pytest.importorskip("mlx.core")
@@ -728,6 +748,7 @@ def test_conv1x1_rule_keeps_other_convs():
     assert conv1x1_ok(64, 24, 128 * 128, (1, 1), (1, 1), (0, 0), 1)
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize("wino", [False, True])
 def test_half_ragged_conv_matches_torch(wino):
     """A float16 3x3 with 196 -> 196 channels: output-only padding by default, MLX's Winograd with `half_wino_pad`."""
@@ -744,6 +765,7 @@ def test_half_ragged_conv_matches_torch(wino):
     assert err < (2e-2 if wino else 2e-3)  # measured 5e-3 (half Winograd) and 2e-4 (direct)
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize("dtype", ["float32", "float16"])
 def test_float32_call_keeps_float32_weights(dtype):
     """`float32_call`: the stage's weights stay float32 in a half replay (batch norms folded in float32)."""
@@ -771,6 +793,7 @@ def test_float32_call_keeps_float32_weights(dtype):
     torch.testing.assert_close(got, want, atol=2e-5, rtol=2e-5)  # half-rounded weights: 1e-3
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize("dtype", [torch.float32, torch.float16])
 def test_linear_sample_kernel_matches_torch(dtype):
     """The IGEV-family geometry / correlation lookup (`fastforks::linear_sample`, one Metal kernel) against eager."""
@@ -789,6 +812,7 @@ def test_linear_sample_kernel_matches_torch(dtype):
     torch.testing.assert_close(MlxModule(Lookup(), "float32")(geo, corr, x), want, atol=1e-5, rtol=1e-5)
 
 
+@pytest.mark.mlx
 def test_gwc_warp_kernel_matches_torch():
     """RT-MonSter++'s selective group-wise correlation (`fastforks::gwc_warp`, one Metal kernel) against eager."""
     pytest.importorskip("mlx.core")
@@ -806,6 +830,7 @@ def test_gwc_warp_kernel_matches_torch():
     torch.testing.assert_close(MlxModule(Volume(), "float32")(left, right, disp), want, atol=1e-5, rtol=1e-5)
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize("count", [300, 1])
 @pytest.mark.parametrize("side", [7, 14])
 def test_rcnn_roi_align_kernel_matches_torchvision(side, count):
@@ -829,6 +854,7 @@ def test_rcnn_roi_align_kernel_matches_torchvision(side, count):
     torch.testing.assert_close(torch.from_numpy(np.array(got)), want, atol=1e-5, rtol=1e-5)
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize("align", [True, False])
 def test_channels_last_instance_norm_and_bilinear_match_torch(align):
     """Instance norm (N > 1, affine) and bilinear resize of conv outputs (the channels-last lowerings) against torch."""
@@ -858,6 +884,7 @@ def test_channels_last_instance_norm_and_bilinear_match_torch(align):
     torch.testing.assert_close(MlxModule(m, "float32")(x), m(x), atol=1e-4, rtol=1e-4)
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize("mode", ["replicate", "reflect"])
 @pytest.mark.parametrize("pad", [(1, 1, 1, 1), (2, 0, 1, 3), (0, 2, 0, 0)])
 def test_channels_last_edge_pads_match_torch(mode, pad):
@@ -881,6 +908,7 @@ def test_channels_last_edge_pads_match_torch(mode, pad):
     torch.testing.assert_close(MlxModule(m, "float32")(x), m(x), atol=1e-5, rtol=1e-5)
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize(
     "resize",
     [
@@ -913,6 +941,7 @@ def test_nearest_resize_picks_torchs_source_pixels(resize, after_conv):
         torch.testing.assert_close(MlxModule(m, "float32")(x), m(x), atol=1e-6, rtol=1e-6)
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize("mode", ["bilinear", "bicubic"])
 @pytest.mark.parametrize("align", [False, True])
 @pytest.mark.parametrize("size", [(7, 9), (1, 16), (20, 5)])
@@ -930,6 +959,7 @@ def test_antialiased_resize_matches_torch(mode, align, size):
     torch.testing.assert_close(MlxModule(m, "float32")(x), m(x), atol=1e-5, rtol=1e-5)
 
 
+@pytest.mark.mlx
 def test_instance_norm_is_not_banded_with_the_tail(monkeypatch):
     """A banded output tail stops at an instance norm: its statistics are over the whole map, not a band of rows."""
     pytest.importorskip("mlx.core")
@@ -949,6 +979,7 @@ def test_instance_norm_is_not_banded_with_the_tail(monkeypatch):
     torch.testing.assert_close(MlxModule(m, "float32")(x), m(x), atol=1e-4, rtol=1e-4)
 
 
+@pytest.mark.mlx
 def test_fp32_inputs_keep_float32_in_a_float16_replay():
     """`MlxModule(fp32_inputs=...)`: the named argument enters a float16 replay unrounded, the others are cast."""
     pytest.importorskip("mlx.core")
@@ -966,6 +997,7 @@ def test_fp32_inputs_keep_float32_in_a_float16_replay():
         MlxModule(Diff(), "float16", fp32_inputs=("k",))(v, v)
 
 
+@pytest.mark.mlx
 def test_released_twin_exports_a_second_shape_after_inference_mode_calls():
     """`release=True` stand-ins made in an inference-mode call are normal tensors: the next shape's export (outside
     inference mode) lifts them (an inference stand-in failed on `requires_grad`; waft-a1's survey second shape)."""
@@ -1066,6 +1098,7 @@ class TestLazyTwin:
             t.join(20)
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize("fused", [False, True])
 def test_float_attention_mask_stays_finite_in_float16(fused):
     """A float32 additive mask of `finfo.min` must not turn into -inf under float16 scores: a fully masked row is NaN.
@@ -1098,6 +1131,7 @@ def test_float_attention_mask_stays_finite_in_float16(fused):
     assert torch.isfinite(to_torch(clamped)[0, 0, :4]).all()
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize(
     ("d", "lq", "blocks"), [(32, 300, False), (60, 300, False), (32, 50, False), (160, 300, False), (160, 300, True)]
 )
@@ -1123,6 +1157,7 @@ def test_shared_attention_pads_and_blocks_exactly(monkeypatch, d, lq, blocks):
     assert half.dtype == mx.float16
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize("dtype", ["float16", "float32"])
 def test_seg_resize_matches_torch_in_its_dtype(dtype):
     """`mlx_seg.resize` (the fused NHWC kernel) keeps the map's dtype and gives torch's half-pixel bilinear values."""
@@ -1143,6 +1178,7 @@ def test_seg_resize_matches_torch_in_its_dtype(dtype):
         torch.testing.assert_close(to_torch(got.astype(mx.float32)), want, atol=tol, rtol=tol)
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize("classes", [1, 19, 150, 3000])  # 3000: past the tile's candidate list, every class
 @pytest.mark.parametrize("kind", ["noise", "smooth", "ties", "offset", "nonfinite"])
 def test_seg_argmax_kernels_walk_only_candidates_with_the_labels_of_all(monkeypatch, classes, kind):
@@ -1178,6 +1214,7 @@ def test_seg_argmax_kernels_walk_only_candidates_with_the_labels_of_all(monkeypa
             assert (got != np.array(full).argmax(-1)).mean() < 1e-3
 
 
+@pytest.mark.mlx
 def test_signature_caches_keep_the_most_recent_shapes(caplog):
     """`MlxModule` holds one exported graph per input signature, at most `SIGNATURES`; an evicted one exports again."""
     pytest.importorskip("mlx.core")
@@ -1223,6 +1260,7 @@ class TestAutoFallback:
             m._mps_fallback = lambda: Fake("mps")
         return m
 
+    @pytest.mark.mlx
     def test_auto_route_falls_back_once_and_says_so(self, caplog):
         pytest.importorskip("mlx.core")
         calls = []
@@ -1236,6 +1274,7 @@ class TestAutoFallback:
         assert [r.getMessage().split(":")[0] for r in caplog.records] == ["fake@1"]
         assert "PyTorch MPS" in caplog.records[0].getMessage()
 
+    @pytest.mark.mlx
     def test_unsupported_op_falls_back_too(self):
         pytest.importorskip("mlx.core")
         from fastforks.shared.mlx_graph import UnsupportedOp  # noqa: PLC0415 - optional (the mlx extra)
@@ -1256,6 +1295,7 @@ class TestAutoFallback:
             m(1)
         assert calls == ["mlx", "mlx"]
 
+    @pytest.mark.mlx
     def test_a_failing_fallback_raises_the_first_error(self):
         pytest.importorskip("mlx.core")
         m = self.model([], fallback=True)
@@ -1271,6 +1311,7 @@ class TestAutoFallback:
         with pytest.raises(RuntimeError, match="metal::malloc"):  # one attempt
             m(1)
 
+    @pytest.mark.mps
     def test_only_auto_loads_take_the_port_and_carry_the_fallback(self, monkeypatch):
         if not torch.backends.mps.is_available():
             pytest.skip("needs Apple MPS")
@@ -1320,6 +1361,7 @@ def test_a_model_routed_from_mps_reports_the_device_of_its_results(monkeypatch):
     assert (m.backend.device, m.backend.mode, m.backend.kernels) == ("mlx", "portable", ())
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize(
     ("features", "patch", "stem"), [((4, 8), 16, None), ((16, 32, 32), 32, None), ((16, 32, 32), 32, "resenc")]
 )
@@ -1365,6 +1407,7 @@ def test_mlx_unet_matches_torch(features, patch, stem):
     torch.testing.assert_close(mnet(x), want, atol=2e-3, rtol=2e-3)
 
 
+@pytest.mark.mlx
 def test_mlx_trilinear_argmax_matches_torch():
     """`volume.mlx_net.trilinear_argmax` against `F.interpolate` + argmax; 7 heads: the vectorized and scalar loops."""
     mx = pytest.importorskip("mlx.core")
@@ -1380,6 +1423,7 @@ def test_mlx_trilinear_argmax_matches_torch():
     np.testing.assert_array_equal(got, full.argmax(0).numpy())
 
 
+@pytest.mark.mlx
 def test_mlx_rfdetr_keypoint_matches_torch():
     """`shared.rfdetr.mlx_net.MlxRFDETR` with the keypoint branch against the PyTorch LWDETR (random weights, fp32)."""
     if not pytest.importorskip("mlx.core").metal.is_available():
@@ -1404,6 +1448,7 @@ def test_mlx_rfdetr_keypoint_matches_torch():
         torch.testing.assert_close(got[k], want[k].float(), atol=2e-3, rtol=2e-3, msg=k)
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize(("scales", "refine"), [(1, 0), (2, 0), (2, 2)])
 def test_mlx_gmflow_matches_torch(scales, refine):
     """`gmflow.mlx_net.MlxGMFlow` against `model.forward` (random weights, float32, a batch of two pairs)."""
@@ -1433,6 +1478,7 @@ def test_mlx_gmflow_matches_torch(scales, refine):
     assert diff.median().item() < 1e-3  # flows of ~7 px: 4e-4 at two scales
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize("plus", [False, True])
 def test_mlx_fast_acvnet_matches_torch(plus):
     """`fast_acvnet.mlx_net.MlxFastACV` against `model.forward` (random weights and batch norms, float32)."""
@@ -1478,6 +1524,7 @@ def _random_batch_norms(net: torch.nn.Module, g: torch.Generator) -> None:
                 m.running_var.uniform_(0.5, 1.5, generator=g)
 
 
+@pytest.mark.mlx
 def test_mlx_igev_stereo_matches_torch():
     """`igev_stereo.mlx_net.MlxIGEV` against the folded `forward_fast` (random weights and batch norms, float32)."""
     if not pytest.importorskip("mlx.core").metal.is_available():
@@ -1509,6 +1556,7 @@ def test_mlx_igev_stereo_matches_torch():
     torch.testing.assert_close(got, want, atol=2e-3, rtol=2e-3)
 
 
+@pytest.mark.mlx
 def test_mlx_selective_igev_matches_torch():
     """`selective_igev.mlx_net.MlxSelectiveIGEV` against the folded `forward_fast` (random weights and batch norms)."""
     if not pytest.importorskip("mlx.core").metal.is_available():
@@ -1540,6 +1588,7 @@ def test_mlx_selective_igev_matches_torch():
     torch.testing.assert_close(got, want, atol=2e-3, rtol=2e-3)
 
 
+@pytest.mark.mlx
 def test_mlx_igev_plusplus_matches_torch():
     """`igev_plusplus.mlx_net.MlxIGEVPlusPlus` against the folded `forward_fast` (random weights and batch norms).
 
@@ -1576,6 +1625,7 @@ def test_mlx_igev_plusplus_matches_torch():
     torch.testing.assert_close(got, want, atol=2e-3, rtol=2e-3)
 
 
+@pytest.mark.mlx
 def test_mlx_great_igev_matches_torch():
     """`great_igev.mlx_net.MlxGREAT` against the folded `forward_fast` (random weights and batch norms, float32): the
     adaptive refiner, the row cross attention, the outlook / window / shifted-window encoders (every split 8 .. 1),
@@ -1613,6 +1663,7 @@ def test_mlx_great_igev_matches_torch():
     torch.testing.assert_close(got, want, atol=2e-3, rtol=2e-3)
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize(("arch", "size"), [("l0", 512), ("xl0", 512)])
 def test_mlx_efficientvit_sam_matches_torch(arch, size):
     """`efficientvit_sam.mlx_net.MlxEncoder` against `fast.Trunk` and the final norm (random weights and batch norms).
@@ -1646,6 +1697,7 @@ def test_mlx_efficientvit_sam_matches_torch(arch, size):
     torch.testing.assert_close(got, want, atol=2e-3, rtol=2e-3)
 
 
+@pytest.mark.mlx
 def test_mlx_loma_matches_torch():
     """`loma.mlx_net.MlxLoMa` against the PyTorch `Matcher` (random weights and batch norms, float32).
 
@@ -1698,6 +1750,7 @@ def test_mlx_loma_matches_torch():
     assert (got_m == want_m).float().mean() > 0.99
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize(("scales", "hidden"), [((1.0,), 64), ((2.0, 0.5), 64), ((2.0, 0.5), 576)])
 def test_mlx_lwdetr_matches_torch(scales, hidden):
     """`lwdetr.mlx_net.MlxLWDETR` against the folded PyTorch `model.Network` (random weights, float32).
@@ -1758,6 +1811,7 @@ _DFINE_ARCHS = {
 }
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize("arch", [*_RTDETR_ARCHS, *_DFINE_ARCHS])
 def test_mlx_rtdetr_matches_torch(arch):
     """`detection._rtdetr_mlx` against the PyTorch `RtDetr` / `DFine` (random weights, float32; float16 run)."""
@@ -1816,6 +1870,7 @@ def _randomize_timm(net):
                 m.gamma.uniform_(0.2, 1.0)
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize(
     ("family", "arch", "size"),
     [
@@ -1877,6 +1932,7 @@ def test_mlx_timm_port_matches_timm(family, arch, size):
         torch.testing.assert_close(got, want, atol=tol * want.abs().max().item(), rtol=tol, msg=str(dtype))
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize(
     ("arch", "kernels"),
     [
@@ -1918,6 +1974,7 @@ def test_mlx_mmseg_matches_torch(arch, kernels):
     torch.testing.assert_close(got, want, atol=2e-4 * scale, rtol=1e-3)
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize("norm", ["WithBias", "BiasFree"])
 def test_mlx_restormer_matches_torch(norm):
     """The hand-written Restormer (`restormer/mlx_net.py`) against the vendored upstream network, float32."""
@@ -1947,6 +2004,7 @@ def _randomize_norms(net):
             p.data.add_(torch.randn_like(p) * 0.5)
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize(
     ("scale", "upsampler", "resi"),
     [(4, "pixelshuffle", "1conv"), (2, "pixelshuffle", "3conv"), (4, "nearest+conv", "3conv")],
@@ -1979,6 +2037,7 @@ def test_mlx_swinir_matches_torch(scale, upsampler, resi, monkeypatch):
     torch.testing.assert_close(got, want, atol=1e-4, rtol=1e-4)
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize(("scale", "upsampler"), [(2, "pixelshuffle"), (4, "nearest+conv")])
 @pytest.mark.filterwarnings("ignore:torch.meshgrid")
 def test_mlx_swin2sr_matches_torch(scale, upsampler):
@@ -2008,6 +2067,7 @@ def test_mlx_swin2sr_matches_torch(scale, upsampler):
     torch.testing.assert_close(got, want, atol=1e-4, rtol=1e-4)
 
 
+@pytest.mark.mlx
 @pytest.mark.filterwarnings("ignore:torch.meshgrid")
 def test_mlx_hat_matches_torch():
     """The hand-written HAT (`hat/mlx_net.py`) against the vendored network, float32: hybrid attention blocks with the
@@ -2033,6 +2093,7 @@ def test_mlx_hat_matches_torch():
     torch.testing.assert_close(got, want, atol=1e-4, rtol=1e-4)
 
 
+@pytest.mark.mlx
 @pytest.mark.filterwarnings("ignore:torch.meshgrid")
 def test_mlx_drct_matches_torch():
     """The hand-written DRCT (`drct/mlx_net.py`) against the vendored network, float32: the dense groups (growing
@@ -2057,6 +2118,7 @@ def test_mlx_drct_matches_torch():
     torch.testing.assert_close(got, want, atol=1e-4, rtol=1e-4)
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize(
     ("scale", "kernels", "per_rrdb"), [(4, False, False), (2, False, False), (4, True, True), (1, True, False)]
 )
@@ -2084,6 +2146,7 @@ def test_mlx_realesrgan_matches_torch(scale, kernels, per_rrdb, monkeypatch):
     torch.testing.assert_close(got, want, atol=tol, rtol=tol)
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize(("scale", "kernels"), [(4, False), (2, True)])
 def test_mlx_span_matches_torch(scale, kernels):
     """The hand-written SPAN (`span/mlx_net.py`) against the vendored network (its `Conv3XC`s fused), float32: the
@@ -2108,6 +2171,7 @@ def test_mlx_span_matches_torch(scale, kernels):
     torch.testing.assert_close(got, want, atol=tol, rtol=tol)
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize(("scale", "kernels"), [(4, False), (2, True)])
 def test_mlx_compact_matches_torch(scale, kernels):
     """The hand-written SRVGGNetCompact (`compact/mlx_net.py`) against the vendored network, float32: per-channel
@@ -2131,6 +2195,7 @@ def test_mlx_compact_matches_torch(scale, kernels):
     torch.testing.assert_close(got, want, atol=tol, rtol=tol)
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize(("upsampler", "resi"), [("pixelshuffle", "1conv"), ("pixelshuffledirect", "3conv")])
 @pytest.mark.filterwarnings("ignore:torch.meshgrid")
 def test_mlx_dat_matches_torch(upsampler, resi):
@@ -2164,6 +2229,7 @@ def test_mlx_dat_matches_torch(upsampler, resi):
     torch.testing.assert_close(got, want, atol=1e-4, rtol=1e-4)
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize(("width", "tlc"), [(16, 32), (3, 0)])
 def test_mlx_nafnet_matches_torch(width, tlc):
     """The hand-written NAFNet (`nafnet/mlx_net.py`) against the prepared network, float32: TLC windows / global."""
@@ -2187,6 +2253,7 @@ def test_mlx_nafnet_matches_torch(width, tlc):
     torch.testing.assert_close(got, want, atol=1e-4, rtol=1e-4)
 
 
+@pytest.mark.mlx
 def test_mlx_segformer_matches_torch():
     """The hand-written SegFormer (`segformer/mlx_net.py`) against `_Net` (the folded transformers network), float32."""
     if not pytest.importorskip("mlx.core").metal.is_available():
@@ -2216,6 +2283,7 @@ def test_mlx_segformer_matches_torch():
     torch.testing.assert_close(got, want, atol=1e-4, rtol=1e-4)
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize(("scale", "use_ea", "size"), [(4, True, (50, 62)), (2, False, (17, 23))])
 def test_mlx_realplksr_matches_torch(scale, use_ea, size):
     """The hand-written RealPLKSR (`realplksr/mlx_net.py`) against the vendored network, float32.
@@ -2241,6 +2309,7 @@ def test_mlx_realplksr_matches_torch(scale, use_ea, size):
     torch.testing.assert_close(got, want, atol=1e-4, rtol=1e-4)
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize("given", [False, True])
 def test_mlx_unik3d_matches_torch(monkeypatch, given):
     """The hand-written UniK3D (`unik3d/mlx_net.py`) against the network, float32: four ViT-L blocks, random decoder."""
@@ -2274,6 +2343,7 @@ def test_mlx_unik3d_matches_torch(monkeypatch, given):
         torch.testing.assert_close(torch.from_numpy(g), w_, atol=2e-4, rtol=2e-4)
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize(
     "params",
     [
@@ -2302,6 +2372,7 @@ def test_mlx_rtmdet_matches_torch(params):
         torch.testing.assert_close(to_torch(g).permute(0, 3, 1, 2), w, atol=1e-4 * w.abs().max().item(), rtol=1e-3)
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize("graph", ["portable", "kernels"])
 @pytest.mark.parametrize("dtype", ["float32", "float16"])
 def test_mlx_yolox_matches_torch(graph, dtype):
@@ -2326,6 +2397,7 @@ def test_mlx_yolox_matches_torch(graph, dtype):
         torch.testing.assert_close(to_torch(g).permute(0, 3, 1, 2), w, atol=tol * w.abs().max().item(), rtol=tol * 10)
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize("dtype", ["float32", "float16"])
 def test_mlx_rtmo_matches_torch(dtype):
     """The hand-written RTMO network (`rtmo/mlx_net.py`, the shared CSPNeXt layers) against `net.RTMO`."""
@@ -2365,6 +2437,7 @@ def _randomise(net: torch.nn.Module) -> torch.nn.Module:
     return net.eval()
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize(("registers", "ffn"), [(0, "mlp"), (4, "swiglufused")])
 def test_mlx_dinov2_engine_matches_torch(registers, ffn):
     """`mlx_vit.DinoFeatureEngine` (the shared blocks, evaluated one by one) against the vendored DINOv2 ViT."""
@@ -2397,6 +2470,7 @@ def test_mlx_dinov2_engine_matches_torch(registers, ffn):
         torch.testing.assert_close(g, w, atol=2e-3, rtol=2e-3)
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize("image_logits", [True, False])
 def test_mlx_dino_linear_probe_matches_torch(image_logits):
     """`mlx_vit.DinoLinearProbe`: the image head reads `[cls, mean of patches]`, the patch head every patch token."""
@@ -2422,6 +2496,7 @@ def test_mlx_dino_linear_probe_matches_torch(image_logits):
     torch.testing.assert_close(probe(x), want, atol=2e-3, rtol=2e-3)
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize("gated", [False, True])
 def test_mlx_dinov3_matches_torch(gated):
     """`dinov3.mlx_net` (packed q / k / v, folded LayerScale, RoPE with identity prefix rows) against `DINOv3ViT`."""
@@ -2446,6 +2521,7 @@ def test_mlx_dinov3_matches_torch(gated):
     )
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize("layer_scale", [False, True])
 def test_mlx_c_radio_engine_matches_torch(layer_scale):
     """`c_radio.mlx_net.Engine` from `params` against the timm ViT with the checkpoint's position resampling."""
@@ -2509,6 +2585,7 @@ def _timm_features(net: torch.nn.Module, x: torch.Tensor, layers: tuple[int, ...
     return last, pooled, [outs[i - 1] for i in layers]
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize("kind", ["core", "spatial", "spatial-noclass"])
 def test_mlx_features_eva_matches_torch(monkeypatch, kind):
     """The Perception Encoder `Eva` of `mlx_features`: de-interleaved RoPE, cls rows, attention pool / patch mean.
@@ -2541,6 +2618,7 @@ def test_mlx_features_eva_matches_torch(monkeypatch, kind):
         torch.testing.assert_close(g, w, atol=2e-3, rtol=2e-3)
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize("kind", ["clip", "siglip"])
 def test_mlx_features_vit_matches_torch(monkeypatch, kind):
     """The CLIP / SigLIP ViT of `mlx_features`: `norm_pre`, QuickGELU, cls token / attention pool, resampled table."""
@@ -2564,6 +2642,7 @@ def test_mlx_features_vit_matches_torch(monkeypatch, kind):
     torch.testing.assert_close(got[0], hs[0], atol=2e-3, rtol=2e-3)
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize("kind", ["token", "avg-fc-norm", "map", "eva-swiglu", "eva-fused"])
 def test_mlx_vit_classifier_matches_torch(kind):
     """`mlx_vit_cls.Network` against timm: ViT (cls token / patch mean with `fc_norm` / attention pool, LayerScale) and
@@ -2597,6 +2676,7 @@ def test_mlx_vit_classifier_matches_torch(kind):
         engine(torch.randn(1, 3, 48, 64))
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize("family", ["swin", "davit"])
 def test_mlx_windowed_classifier_matches_torch(family):
     """`mlx_windowed` against timm: Swin (shifted windows, padded last stage), DaViT (spatial / channel blocks)."""
@@ -2630,6 +2710,7 @@ def test_mlx_windowed_classifier_matches_torch(family):
         torch.testing.assert_close(engine(x), want, atol=tol, rtol=tol)
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize("pad_to", [{}, {16: 64, 32: 64}])
 @pytest.mark.parametrize(("dtype", "tol"), [("float32", 2e-3), ("float16", 3e-2)])
 def test_mlx_sam2_encoder_matches_torch(dtype, tol, pad_to):
@@ -2693,6 +2774,7 @@ def _channels_last(x: torch.Tensor):
     return to_mx(x.permute(0, 2, 3, 1))
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize("multimask", [False, True])
 @pytest.mark.parametrize("mask_prompt", [False, True])
 @pytest.mark.parametrize(("prompts", "points"), [(1, 1), (3, 2), (2, 0)])
@@ -2735,6 +2817,7 @@ def test_mlx_sam2_prompt_side_matches_torch(prompts, points, mask_prompt, multim
         torch.testing.assert_close(to_torch(g), w, atol=2e-3, rtol=2e-3)
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize(("dtype", "tol"), [("float32", 2e-3), ("float16", 3e-2)])
 def test_mlx_sam2_memory_matches_torch(dtype, tol):
     """`sam2.mlx_heads` memory attention and memory encoder against the upstream modules, two objects.
@@ -2773,6 +2856,7 @@ def test_mlx_sam2_memory_matches_torch(dtype, tol):
     torch.testing.assert_close(to_torch(got.astype(mx.float32)).permute(0, 3, 1, 2), want_mem, atol=tol, rtol=tol)
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize("p_bg", [0.02, 0.3, 0.6, 0.97])
 def test_mlx_sam2_fill_holes_matches_torch(p_bg):
     """`sam2.mlx_heads.fill_holes` gives exactly `video.fill_holes`, from sparse to mostly-background masks."""
@@ -2800,6 +2884,7 @@ class _Sam2Frames:
         return tuple(_channels_last(f[k]) for k in ("image_embed", "feat_s1", "feat_s0"))
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize(
     ("prompt", "kf_weight", "frames"),
     [("point", None, 10), ("box", None, 4), ("mask", None, 9), ("point", 0.25, 19), ("box", 0.25, 6)],
@@ -2861,6 +2946,7 @@ def test_mlx_sam2_tracker_matches_torch(prompt, kf_weight, frames, monkeypatch):
         assert torch.equal(torch.from_numpy(got["masks"][i])[clear], (up > 0)[clear])
 
 
+@pytest.mark.mlx
 def test_mlx_sam2_motion_matches_torch():
     """`sam2.mlx_video.Motion` (numpy, the filter steps on the objects they apply to) against `video.Motion`."""
     pytest.importorskip("mlx.core")
@@ -2888,6 +2974,7 @@ def test_mlx_sam2_motion_matches_torch():
         assert np.array_equal(got.stable, ref.stable.numpy())
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize("count", [0, 1, 3])
 def test_mlx_sam3_geometry_matches_torch(count):
     """`sam3.net.mlx_net.Net.geometry` against `sam3.GeometryEncoder`: the exemplar boxes' RoI pooling (two matmuls
@@ -2924,6 +3011,7 @@ def test_mlx_sam3_geometry_matches_torch(count):
     torch.testing.assert_close(got, want, atol=2e-4, rtol=2e-4)
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize(
     ("size", "out"), [((300, 500), (1008, 1008)), ((1008, 1008), (288, 288)), ((72, 72), (97, 131))]
 )
@@ -2942,6 +3030,7 @@ def test_mlx_sam3_tracker_resizes_match_torch(size, out):
         torch.testing.assert_close(got, want[:, 0], atol=5e-4, rtol=0)  # float32 sample positions differ slightly
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize(
     ("prompt", "dtype", "frames", "tol"),
     [("point", "float32", 9, 5e-3), ("points", "float32", 2, 5e-3), ("mask", "float32", 3, 5e-3),
@@ -3004,6 +3093,7 @@ def test_mlx_sam3_tracker_matches_torch(prompt, dtype, frames, tol):
     assert (torch.from_numpy(got["masks"]) != masks).float().mean() < (1e-3 if dtype == "float32" else 0.05)
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize(("value", "on"), [(None, False), ("", False), ("0", False), ("true", False), ("1", True)])
 def test_graph_switch_is_only_on_for_1(monkeypatch, value, on):
     pytest.importorskip("mlx.core")  # `_core.mlx` imports mlx at module level
@@ -3038,6 +3128,7 @@ def test_graph_runners_are_mlx_runners_of_the_family():
     assert found > 40
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize("decoder", ["classic", "simple"])
 def test_mlx_vitpose_matches_torch(decoder):
     """The hand-written ViTPose (`vitpose/mlx_net.py`) against the network with the runner's normalisation, float32:
@@ -3060,6 +3151,7 @@ def test_mlx_vitpose_matches_torch(decoder):
     torch.testing.assert_close(got, want, atol=1e-4, rtol=1e-4)
 
 
+@pytest.mark.mlx
 def test_mlx_hrnet_matches_torch():
     """The hand-written HRNet (`hrnet/mlx_net.py`) against the network, float32: the bottleneck stem, the
     transitions, every module's branches and exchange (nearest upsampling, stride-2 chains), the head."""
@@ -3078,6 +3170,7 @@ def test_mlx_hrnet_matches_torch():
     torch.testing.assert_close(got, want, atol=1e-3, rtol=1e-3)
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize("blocked", [False, True])
 def test_mlx_memfof_matches_torch(blocked, monkeypatch):
     """The hand-written MEMFOF (`memfof/mlx_net.py`) against `forward_pair`, float32: both encoders (whole, or the
@@ -3104,6 +3197,7 @@ def test_mlx_memfof_matches_torch(blocked, monkeypatch):
     torch.testing.assert_close(got, want, atol=2e-3, rtol=2e-3)
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize("arch", ["rn", "mn", "cx"])
 def test_mlx_recover_matches_torch(arch):
     """The hand-written ReCoVEr (`recover/mlx_net.py`) against the network, float32: each context encoder (ResNet34
@@ -3123,6 +3217,7 @@ def test_mlx_recover_matches_torch(arch):
     torch.testing.assert_close(got, want, atol=2e-3, rtol=2e-3)
 
 
+@pytest.mark.mlx
 def test_mlx_neuflow_v2_matches_torch():
     """The hand-written NeuFlow v2 (`neuflow_v2/mlx_net.py`) against the network, float32: the backbone, the
     cross-attention, the global matching, both refinement levels (the split first conv), the convex upsampling."""
@@ -3141,6 +3236,7 @@ def test_mlx_neuflow_v2_matches_torch():
     torch.testing.assert_close(got, want, atol=2e-3, rtol=2e-3)
 
 
+@pytest.mark.mlx
 def test_mlx_flowseek_matches_torch():
     """The hand-written FlowSeek-T (`flowseek/mlx_net.py`) against the network, float32, at a size the network pads:
     Depth Anything V2 (the ViT, the DPT head's fusion feature and depth), the merge head, the motion bases, the
@@ -3160,6 +3256,7 @@ def test_mlx_flowseek_matches_torch():
     torch.testing.assert_close(got, want, atol=2e-3 * float(want.abs().max()), rtol=2e-3)
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize("size", [(128, 192), (512, 576)])
 def test_mlx_memflow_matches_torch(size):
     """The hand-written MemFlowNet (`memflow/mlx_net.py`) against the network, float32: the batch- and instance-norm
@@ -3184,6 +3281,7 @@ def test_mlx_memflow_matches_torch(size):
     torch.testing.assert_close(got, want, atol=1e-4 * float(want.abs().max()), rtol=2e-3)
 
 
+@pytest.mark.mlx
 def test_mlx_detr_matches_torch():
     """The hand-written DETR (`detr/mlx_net.py`) against the network, float32: the ResNet with its max pool, the
     sine positions, the encoder and decoder layers, both heads."""
@@ -3203,6 +3301,7 @@ def test_mlx_detr_matches_torch():
         torch.testing.assert_close(to_torch(g), w, atol=1e-3, rtol=1e-3)
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize("backbone", ["mobilenet0.25", "resnet50"])
 def test_mlx_retinaface_matches_torch(backbone):
     """The hand-written RetinaFace (`retinaface/mlx_net.py`) against the network with the runner's input transform,
@@ -3228,6 +3327,7 @@ def test_mlx_retinaface_matches_torch(backbone):
         torch.testing.assert_close(to_torch(g), w, atol=1e-2, rtol=1e-3)
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize(("stage1", "shared"), [(64, 1), (32, 0)])
 def test_mlx_yunet_matches_torch(stage1, shared):
     """The hand-written YuNet (`yunet/mlx_net.py`) against the network, float32: the units with their BatchNorms
@@ -3252,6 +3352,7 @@ def test_mlx_yunet_matches_torch(stage1, shared):
         torch.testing.assert_close(to_torch(g), w, atol=1e-2, rtol=1e-3)
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize(("shape", "taps"), [((1, 40, 57, 3), 3), ((2, 31, 18, 3), 11)])
 def test_mlx_owlv2_blur(shape, taps):
     """`owlv2.mlx_net.blur` (a Metal kernel) is the taps summed in order over the reflect-padded map, bit for bit."""
@@ -3274,6 +3375,7 @@ def test_mlx_owlv2_blur(shape, taps):
     np.testing.assert_array_equal(np.asarray(mlx_net.blur(mx.array(x), [float(v) for v in g])), want)
 
 
+@pytest.mark.mlx
 def test_mlx_owlv2_matches_torch():
     """The hand-written OWLv2 (`owlv2/mlx_net.py`) against transformers' network as the portable runner calls it,
     float32: the processor's blur and resize, the image tower and heads, the causal text tower and its pooling."""
@@ -3318,6 +3420,7 @@ def test_mlx_owlv2_matches_torch():
     torch.testing.assert_close(to_torch(m.text(ids.numpy())), q, atol=1e-4, rtol=1e-3)
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize(("arch", "res_scale"), [("dinov2", 1.0), ("dinov3", 4.0)])
 def test_mlx_eomt_matches_torch(arch, res_scale):
     """The hand-written EoMT (`eomt/mlx_net.py`) against the portable runner's folded network, float32: the blocks
@@ -3379,6 +3482,7 @@ def test_mlx_eomt_matches_torch(arch, res_scale):
     torch.testing.assert_close(to_torch(got).permute(0, 3, 1, 2), ref, atol=1e-4, rtol=1e-3)
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize(("arch", "hw"), [("u2netp", (70, 90)), ("u2net", (64, 64))])
 def test_mlx_u2net_matches_torch(arch, hw):
     """The hand-written U²-Net (`u2net/mlx_net.py`, `shared.mlx_rsu`) against the network, float32: the residual
@@ -3428,6 +3532,7 @@ def _mlx_runner(model):
     return importlib.import_module(model.__name__.removesuffix(".model") + ".mlx").MlxPortable
 
 
+@pytest.mark.mlx
 def test_mlx_isnet_matches_torch():
     """The hand-written IS-Net (`isnet/mlx_net.py`, `shared.mlx_rsu`) against the network: float32 portable, and
     float16 kernels mode (Winograd / direct convs) loosely; then the runner's pre- and post-processing."""
@@ -3466,6 +3571,7 @@ def test_mlx_isnet_matches_torch():
     torch.testing.assert_close(got, want, atol=1e-3, rtol=1e-3)
 
 
+@pytest.mark.mlx
 def test_mlx_birefnet_matches_torch(monkeypatch):
     """The hand-written BiRefNet (`birefnet/mlx_net.py`) against the network, float32, Swin-T at 64 x 64: the Swin v1
     encoder at two scales (window padding), the deformable ASPP in row chunks, the image patches, the gradient
@@ -3510,6 +3616,7 @@ def test_mlx_birefnet_matches_torch(monkeypatch):
     torch.testing.assert_close(torch.as_tensor(hand(image.numpy(), None)["alpha"]), want, atol=1e-3, rtol=1e-3)
 
 
+@pytest.mark.mlx
 def test_mlx_vitmatte_matches_torch(monkeypatch):
     """The hand-written ViTMatte (`vitmatte/mlx_net.py`) against `VitMatteForImageMatting`, float32, a 128-wide
     backbone (64-wide heads) on a 14 x 18 token grid: the bicubic position embedding, the windowed layers (padded
@@ -3556,6 +3663,7 @@ def test_mlx_vitmatte_matches_torch(monkeypatch):
     )
 
 
+@pytest.mark.mlx
 def test_mlx_ben2_matches_torch(monkeypatch):
     """The hand-written BEN2 (`ben2/mlx_net.py`) against `BEN_Base` (the logits), float32, a shallow Swin-B (two
     layers per stage) at 512 x 512, the smallest side the pools allow: the quarter and half-size views, the multi-field
@@ -3600,6 +3708,7 @@ def test_mlx_ben2_matches_torch(monkeypatch):
     torch.testing.assert_close(torch.as_tensor(hand(image.numpy(), None)["alpha"]), want, atol=1e-3, rtol=1e-3)
 
 
+@pytest.mark.mlx
 def test_mlx_bisenet_matches_torch():
     """The hand-written BiSeNet head (`bisenet/mlx_net.py`) against `model._main_head` of the BN-folded network,
     float32 at an odd size (the nearest gathers, the max pool's edge), float16 loosely, kernels mode; then the
@@ -3657,6 +3766,7 @@ def test_stereo_host_views_become_tensors():
     assert isinstance(result.disparity, np.ndarray)
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize(("dtype", "atol"), [("float32", 2e-5), ("float16", 5e-2)])
 @pytest.mark.parametrize("case", [(2, 3, 64, True), (1, 4, 32, False), (3, 2, 80, True)])  # batch, heads, d, gated
 def test_fused_vit_block_matches_mlx_ops(dtype, atol, case):
@@ -3699,6 +3809,7 @@ def test_fused_vit_block_matches_mlx_ops(dtype, atol, case):
         assert err <= 1.25 * old_err
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize("shape", [(1, 800, 1344), (2, 333, 517), (1, 640, 1000), (1, 1500, 700), (1, 97, 2111)])
 def test_mlx_pil_bilinear_matches_host(shape):
     """`shared.mlx_pil` (the RT-DETR / D-FINE / DETR / R-CNN input resize on the GPU) is `shared.pil_resize_host`
@@ -3721,6 +3832,7 @@ def test_mlx_pil_bilinear_matches_host(shape):
         np.testing.assert_array_equal(got, pil_bilinear_host(image.astype(np.float32), size))
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize("shape", [(480, 640), (1080, 1920), (97, 2111), (352, 500), (600, 352), (1, 1)])
 def test_mlx_torch_u8_bilinear_matches_torch(shape):
     """`shared.mlx_pil.torch_u8_bilinear` (the CLIPSeg input resize) is torch's CPU antialiased uint8 resize."""
@@ -3734,6 +3846,7 @@ def test_mlx_torch_u8_bilinear_matches_torch(shape):
     np.testing.assert_array_equal(np.asarray(torch_u8_bilinear(mx.array(image), (352, 352))), want.numpy())
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize("shape", [(480, 640), (1920, 1080), (97, 2111), (600, 352)])
 def test_mlx_sam_encoder_input_on_the_gpu_matches_host(shape):
     """`SamArrays.pixels` of an image that needs the resize (GPU) is `encoder_input` (NumPy) bit for bit."""

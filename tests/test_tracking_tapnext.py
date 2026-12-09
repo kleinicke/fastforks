@@ -15,6 +15,7 @@ from fastforks.kernels import tapnext_state
 from fastforks.tracking._api import TrackingModel, _queries, grid_queries, synthetic_video
 
 
+@pytest.mark.mps
 @pytest.mark.skipif(not torch.backends.mps.is_available(), reason="needs Apple MPS")
 def test_queries_on_mps_keep_their_values() -> None:
     """MPS queries reach the CPU unchanged (`.to("cpu", torch.float64)` from MPS gave wrong values in torch 2.14)."""
