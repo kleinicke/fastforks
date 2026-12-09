@@ -11,7 +11,7 @@ Phases (see docs/dev_log.md "GPU suite runner"):
   3. rerun: every test that failed in phase 1 is rerun alone (phase 2 style); a pass there is logged as DIFF.
 Classification is data: `tools/gpu_suite_classes.toml` (timed files, parallel-ok overrides, per-file chunk size) plus
 per-ref VRAM from `docs/data/*.jsonl` (peak_reserved_mb). A file whose source uses timing / memory-measuring APIs is
-serial by default. Every lock group (`shared/bin/gpulock`) starts units for `--group-sec` seconds, then ends.
+serial by default. Every lock group (`--lock`, env `FF_GPU_LOCK`) starts units for `--group-sec` seconds, then ends.
 The log has one named line per test (`PASSED|FAILED|ERROR|SKIPPED <nodeid>`); `--skip-done LOG` (repeatable) skips ids
 whose last status there is PASSED/SKIPPED, and a bare file path line skips that whole file.
 """
@@ -23,6 +23,7 @@ import concurrent.futures as cf
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -31,7 +32,6 @@ import tomllib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-LOCK = "/home/florian/projects/shared/bin/gpulock"
 RESULT = re.compile(r"^(\S+::\S.*?) (PASSED|FAILED|ERROR|SKIPPED|XFAIL|XPASS)\b.*\[\s*\d+%\]\s*$")
 TIMED = re.compile(
     r"perf_counter|time\.time\(\)|monotonic|max_memory_|memory_reserved|mem_get_info|nvidia-smi|CUDAGraph|"
@@ -253,7 +253,7 @@ def run_phase(name: str, units: list[dict], workers: int, a: argparse.Namespace,
                 "outdir": str(outroot), "tmp": str(tmp), "result": str(res_f)}
         spec_f.write_text(json.dumps(spec))
         t0 = time.time()
-        cmd = [*([] if a.no_lock else [LOCK]), "timeout", str(a.group_sec + max([u.get("timeout", UNIT_TIMEOUT) for u in pending] + [UNIT_TIMEOUT]) + 60), sys.executable, __file__, "_group", str(spec_f)]
+        cmd = [*([] if a.no_lock else shlex.split(a.lock)), "timeout", str(a.group_sec + max([u.get("timeout", UNIT_TIMEOUT) for u in pending] + [UNIT_TIMEOUT]) + 60), sys.executable, __file__, "_group", str(spec_f)]
         subprocess.run(cmd, check=False)
         done: set[str] = set()
         if res_f.exists():
@@ -299,11 +299,14 @@ def main() -> None:
     ap.add_argument("--group-sec", type=int, default=240, help="seconds a lock group keeps starting units")
     ap.add_argument("--times", action="append", default=[], help="earlier suite log(s): seconds per test of each file")
     ap.add_argument("--chunk-sec", type=float, default=150.0, help="target estimated seconds per pytest process")
+    ap.add_argument("--lock", default=os.environ.get("FF_GPU_LOCK", ""), help="GPU lock command each group runs under")
     ap.add_argument("--no-lock", action="store_true")
     ap.add_argument("--only", default="", help="regex on node ids to run")
     ap.add_argument("--dry-run", action="store_true", help="collect, classify, print counts")
     ap.add_argument("paths", nargs="*", default=["tests"])
     a = ap.parse_args()
+    if not (a.lock or a.no_lock):
+        ap.error("pass --lock (or set FF_GPU_LOCK), or --no-lock")
     wt = Path(a.worktree).resolve()
     os.chdir(wt)
     cls = Classes(wt, a.big_gb, a.default_gb)

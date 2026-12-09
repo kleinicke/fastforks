@@ -3947,6 +3947,7 @@ def test_mlx_sam_encoder_input_on_the_gpu_matches_host(shape):
         np.testing.assert_array_equal(got, encoder_input(given, runner.ctx.io, 512))
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize("size", [(251, 333), (1080, 1920), (3000, 97), (40, 50)])
 def test_mlx_sam_foreground_kernels_match_the_thresholded_resize(size):
     """The one-kernel mask foreground (SAM, SAM 2) is the float32 resize `> 0` bit for bit."""
@@ -3992,6 +3993,7 @@ def test_mlx_unfolded_conv3x3_matches_conv2d(dtype, shape):
     )
 
 
+@pytest.mark.mlx
 def test_mlx_unfolded_conv3x3_size_rule():
     pytest.importorskip("mlx.core")
     from fastforks.shared.mlx_unfold import worth  # noqa: PLC0415
