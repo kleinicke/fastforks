@@ -17,7 +17,6 @@ score says they were not found.
 
 from __future__ import annotations
 
-import copy
 import weakref
 from typing import TYPE_CHECKING, Any
 
@@ -124,8 +123,8 @@ class Kernels(Portable):
         """The portable network, then the optimized backbone and the fp16 head."""
         super().__init__(ctx)
         net = self.net.float()
-        trunk = Trunk(net.backbone, net.neck)
-        self.backbone = optimize(copy.deepcopy(trunk), mode="kernels", device=ctx.device, family="cnn")
+        trunk = Trunk(net.backbone, net.neck).cpu()  # fp32 device weights freed whole
+        self.backbone = optimize(trunk, mode="kernels", device=ctx.device, family="cnn")
         if ctx.params.conv_accumulation_channels:
             libs = ctx.card.kernel_libs_on(ctx.device)
             fused = "pad_conv" in libs and precise_conv.available(ctx.device)
@@ -133,7 +132,7 @@ class Kernels(Portable):
         self.head = net.head.half()
         if PAD_HEAD:
             padded_conv.pad_out_channels(self.head)
-        del net.backbone  # the optimized copy replaces it
+        del net.backbone  # optimized in place
         net.neck = None
         a: Params = ctx.params
         self.graphs = SmallShapeGraphs(self._decoded, pixels=BUCKETS[-1] * a.height * a.width)
