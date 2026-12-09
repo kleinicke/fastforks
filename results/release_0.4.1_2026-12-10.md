@@ -33,11 +33,21 @@ Template: "Release Fastforks 0.4.0" (6b6dff639 on main).
 | all weight + kernel URLs | `uv run --frozen python tools/check_urls.py` | 1717 ok, 21 broken: all HTTP 401 of gated third-party repos (DINOv3, SAM 3, SAM 3D Body, VGGT-Omega, RMBG-2.0), expected for anonymous requests (the reason `--kernels` leaves weights out) |
 | fp16 copies (not covered by check_urls) | one-off script: `remote_size(hub_url(spec.fp16.url))` for every card weight with `fp16` | 83/83 ok, sizes as recorded |
 
-## Release tree content (open decision)
+## Release tree content
 
-`git diff origin/main release/v0.4.1` adds 2203 files under `results/` (1931 under `results/kgap_trt`: driver scripts,
-raw jsonl, logs) and 11 under `review/` (maintainer run scripts); 0.4.0 shipped 63 results files and no `review/`.
-38 of the new results files are referenced by shipped files (src, tests, docs, tools, README, CHANGELOG).
+As in 0.4.0: no `review/` (maintainer run scripts with machine paths) and only these `results/` files: the 63 already
+on main, the release log, and 5 files that shipped files reference (`2026-12-02_gemx_cuda/speed_rows.jsonl`,
+`kgap2/speed_loco_final.jsonl`, `kgap3/speed_export{,_kp2}.jsonl`, `xfeat_kspeed/alts.jsonl`). Dropped from the release
+tree (they stay on the dev branches): 2198 results files incl. all of `kgap_trt`, and referenced files that carry
+machine-specific strings. No test reads `results/` or `review/`; main already left 849 of 870 results references
+dangling, so the dropped references follow that pattern. Rule tests on the trimmed tree: 3045 passed, 113 skipped;
+ruff format / ruff check / ty check pass.
+
+## check_urls covers the float16 copies
+
+`tools/check_urls.py` yields every card's `fp16` copy in both runs, `--kernels` included (they are our own files on
+Hugging Face, like the kernel binaries; missing ones would make float16 runs download the float32 file). Rerun of
+`check_urls.py --kernels`: exit 0, 1028 ok (945 kernel binaries + 83 float16 copies), 0 broken.
 
 ## ComfyUI (not published)
 
