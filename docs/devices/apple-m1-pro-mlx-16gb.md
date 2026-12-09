@@ -11,7 +11,7 @@
 | software | macOS 27, mlx 0.32.4, torch 2.14 |
 | torch (rows) | 2.14.1 |
 | measured | 2026-11-19 to 2026-12-09 |
-| rows | 1922 in `docs/data/speed/apple-m1-pro-mlx-16gb.jsonl` |
+| rows | 1925 in `docs/data/speed/apple-m1-pro-mlx-16gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -80,10 +80,10 @@ Protocol: first call, 4 warm-up, median of 5 synchronised calls (tools/speed_sur
 | [`raft-stereo-middlebury`](../models/stereo.md#raft_stereo) | 5104 | 3306 | 4193 | 2370 | 1.4x | 2758 | 3898 |
 | [`raft-stereo-sceneflow`](../models/stereo.md#raft_stereo) | 5044 | 3311 | 4162 | 2361 | 1.4x | 2760 | 3874 |
 | [`rt-monster-plusplus-mix-all`](../models/stereo.md#rt_monster_plusplus) | 787 | 572 | 871 | 598 | 1.0x | 1575 | 1653 |
-| [`s2m2-l`](../models/stereo.md#s2m2) | 5622 | 4305 | – | – | – | 4743 | – |
-| [`s2m2-m`](../models/stereo.md#s2m2) | 3360 | 2595 | – | – | – | 3891 | – |
-| [`s2m2-s`](../models/stereo.md#s2m2) | 1809 | 1395 | unsupported | – | – | 2915 | – |
-| [`s2m2-xl`](../models/stereo.md#s2m2) | 10281 | 8025 | – | – | – | 6456 | – |
+| [`s2m2-l`](../models/stereo.md#s2m2) | 5798 | 4392 | unsupported | – | – | 4714 | – |
+| [`s2m2-m`](../models/stereo.md#s2m2) | 3709 | 2663 | unsupported | – | – | 3970 | – |
+| [`s2m2-s`](../models/stereo.md#s2m2) | 1953 | 1441 | unsupported | – | – | 3014 | – |
+| [`s2m2-xl`](../models/stereo.md#s2m2) | 11149 | 8179 | unsupported | – | – | 6242 | – |
 | [`selective-igev-eth3d-finetune`](../models/stereo.md#selective_igev) | 5103 | 3771 | 5448 | 3751 | 1.0x | 2784 | 2767 |
 | [`selective-igev-eth3d-train`](../models/stereo.md#selective_igev) | 5581 | 3876 | 5506 | 3876 | 1.0x | 2781 | 2786 |
 | [`selective-igev-kitti12`](../models/stereo.md#selective_igev) | 5352 | 3769 | 5351 | 3768 | 1.0x | 2780 | 2770 |
