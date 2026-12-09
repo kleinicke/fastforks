@@ -15,6 +15,7 @@ What lives here:
 - `convert_cached()` / `converted()`: the arrays of a variant in the port's layout and run dtype, converted once and
   cached as safetensors with their provenance (`fastforks._core.mlx_cache`); a hit needs neither torch nor the
   checkpoint.
+  A miss writes the file on a background thread (`FASTFORKS_MLX_CACHE_SYNC=1`: before the load returns).
   `FASTFORKS_MLX_CACHE_SRC=0` (development) leaves the port sources' hash out of the file name, so editing a
   converter does not convert again (bump the layout tag, or delete the file, when the stored arrays change).
 - `dtype_audit()`: `FASTFORKS_MLX_DTYPE_AUDIT=1` lists, after each float16 / bfloat16 load, the float32 arrays over
@@ -717,7 +718,9 @@ def convert_cached(  # noqa: PLR0913 - the builder, its cache key and its storag
     its metadata holds the provenance and `build`'s configuration. A hit reads neither the checkpoint nor imports
     torch: the arrays are lazy reads of the file (memory-mapped, each read when evaluated). The user's files of
     `load(weights=...)` are converted on every load and never cached. Written atomically (a per-process temporary
-    file, then a rename); a cache that cannot be written (read-only, full disk) is a warning, not a failed load.
+    file, then a rename) on a background thread, so the first call overlaps with the write
+    (`FASTFORKS_MLX_CACHE_SYNC=1`: before the load returns; `wait_cache_writes()` joins it); a cache that cannot be
+    written (read-only, full disk) is a warning, not a failed load.
 
     Args:
         ctx: The runner's context.
@@ -749,6 +752,10 @@ def convert_cached(  # noqa: PLR0913 - the builder, its cache key and its storag
     spec = ctx.variant.weights[weights]
     name = mlx_cache.file_name(ctx.variant.id, ctx.variant.revision, spec.sha256, tag, dtype)
     path = mlx_cache.cache_dir() / ctx.card.task / ctx.card.family / name
+    with _writers_lock:
+        writing = _writers.get(path)
+    if writing is not None:  # this process is still writing that file (a second load right after the first)
+        writing.join()
     if path.is_file() and (hit := _read_cached(path, dtype)) is not None:
         return hit
     _read_ahead(ctx)
@@ -773,6 +780,28 @@ def convert_cached(  # noqa: PLR0913 - the builder, its cache key and its storag
         "created": datetime.now(UTC).isoformat(timespec="seconds"),
         "config": json.dumps(dict(config), sort_keys=True),
     }
+    sync = os.environ.get(CACHE_SYNC_ENV) == "1"
+    if sync:
+        if not _write_cache(path, stored, meta, ctx):
+            return Converted(stored, dict(config), hit=False)
+        return Converted(stored, dict(config), hit=False, path=path)
+    # The write (2-5 s for a few GB on an external disk) overlaps the caller's first call; MLX's save releases the GIL.
+    # Non-daemon: a process that ends right after the load still finishes the file. A load of the same file waits.
+    writer = threading.Thread(target=_write_cache, args=(path, stored, meta, ctx), name="mlx-cache-write")
+    with _writers_lock:
+        _writers[path] = writer
+    try:
+        writer.start()
+    except RuntimeError:  # no new threads: a load inside an `atexit` handler, at interpreter shutdown
+        with _writers_lock:
+            del _writers[path]
+        if not _write_cache(path, stored, meta, ctx):
+            return Converted(stored, dict(config), hit=False)
+    return Converted(stored, dict(config), hit=False, path=path)
+
+
+def _write_cache(path: Path, stored: dict[str, mx.array], meta: dict[str, str], ctx: Context) -> bool:
+    """Write the cache file `path` atomically; False (a warning) if it cannot be written."""
     # per process and thread; ends in the suffix `mx.save_safetensors` wants
     tmp = path.with_name(f".{os.getpid()}.{threading.get_ident()}.{path.name}")
     try:
@@ -783,14 +812,31 @@ def convert_cached(  # noqa: PLR0913 - the builder, its cache key and its storag
         finally:
             with contextlib.suppress(OSError):
                 tmp.unlink(missing_ok=True)
+        if os.environ.get(CACHE_SRC_ENV) != "0":  # a development file without the sources' hash replaces nothing
+            mlx_cache.remove_replaced(path, meta, {w.sha256 for w in ctx.variant.weights})
     except (OSError, RuntimeError) as e:  # read-only cache, full disk (MLX raises RuntimeError): this load goes on
         logging.getLogger(__name__).warning("could not write the MLX cache file %s, converting every load: %s", path, e)
-        return Converted(stored, dict(config), hit=False)
-    if os.environ.get(CACHE_SRC_ENV) != "0":  # a development file without the sources' hash replaces nothing
-        mlx_cache.remove_replaced(path, meta, {w.sha256 for w in ctx.variant.weights})
-    return Converted(stored, dict(config), hit=False, path=path)
+        return False
+    finally:
+        with _writers_lock:
+            if _writers.get(path) is threading.current_thread():
+                del _writers[path]
+    return True
 
 
+def wait_cache_writes() -> None:
+    """Block until the cache files that loads of this process are still writing are on disk (tests, tools)."""
+    with _writers_lock:
+        pending = list(_writers.values())
+    for t in pending:
+        t.join()
+
+
+_writers: dict[Path, threading.Thread] = {}
+_writers_lock = threading.Lock()
+
+
+CACHE_SYNC_ENV = "FASTFORKS_MLX_CACHE_SYNC"  # "1": a miss writes its cache file before the load returns
 CACHE_SRC_ENV = "FASTFORKS_MLX_CACHE_SRC"  # "0": the sources' hash left out of the cache key (development)
 AUDIT_ENV = "FASTFORKS_MLX_DTYPE_AUDIT"  # "1": `dtype_audit` after every reduced-precision load
 AUDIT_MIN_BYTES = 1 << 20

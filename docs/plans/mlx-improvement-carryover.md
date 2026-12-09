@@ -1180,6 +1180,19 @@ after that one; filled = the run after. First call in s, never built / evicted /
 
 ## Tried and left (2026-12-08, M1 Pro 16 GB)
 
+- First-load (miss) phases of `sapiens2-seg-1b`, `megaflow`, `s2m2-xl`, `sapiens-seg-1b-goliath`, `sam-vit-h`
+  (2026-12-09, M1 Pro 16 GB, external disk capped at about 0.84 GB/s). Every miss has a floor of read time plus write
+  time; they are near it already. Sapiens2: read about 7 s, convert ~1 s beyond the read, write about 4 s. Kept: the
+  cache write on a background thread (`_core/mlx.py`, CHANGELOG): the write overlaps the first call (MLX's save
+  releases the GIL), -2.5 to -4 s per miss. Tried and left: skipping the float64 copy in `swin_sr.mlx_net.arr` for
+  Sapiens2 (`.float()` instead of `.double()`, bit-identical, 493 arrays): about 1 s of the non-write part, but inside
+  the noise of the miss (4 sync pairs 11.1-12.7 s vs 9.9-11.7 s with one 20 s outlier from disk contention) and it
+  would rebuild the swin_sr caches once; not worth it. MegaFlow's `put` casts float64 to float32 the same way: no gain
+  expected (read bound), unchanged. The `mmap`ed tensors make `np.ascontiguousarray` time page-fault disk reads, so a
+  per-tensor profile shows the read, not the cast. A scratch cache's first weights locate SHA-verifies the file
+  (1.9-2.7 s); a real cache has the stamp, so ignore that in a fresh-dir measurement. Lead: the first call of
+  `megaflow` on random 768x1024 images takes about 6.5 s (shader compile plus first-use allocation?), not investigated.
+
 - Fused q/k norm + rotary (`mlx_vit.norm_rope_qkv`, 2026-12-09, M1 Pro 16 GB, float16). Headroom of the unfused chain in
   a block: DA3-giant 6-9 %, DA3-large 7 %, VGGT 10-18 %, Sapiens2-1b 8 % (kernel alone 0.4-1.4 ms vs 2-12 ms; 20-40 %
   slower than `rope_qkv`, the price of the norm statistics). Kept: DA3, VGGT-1B, VGGT-Omega, LingBot-Map (CHANGELOG).
