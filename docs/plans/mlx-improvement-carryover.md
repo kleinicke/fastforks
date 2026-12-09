@@ -1182,6 +1182,16 @@ after that one; filled = the run after. First call in s, never built / evicted /
 
 - New-size and first-call delay, 14 models: with a filled shader cache nothing worth fixing; further sizes cost the same
   as warm (about 0.05 s). Left unexplained: da3-giant-1.1 +0.4 s, sam3 +0.2 s on the first call.
+  Explained (2026-12-09, filled shader and conversion caches, one new process per run, float16, per-stage timing):
+  the extra is `import torch` (0.4-0.8 s) inside the first call, in the default `outputs="torch"` conversion of the
+  results (`_core/outputs.py` -> `arrays.to_torch`), not the model. da3-giant-1.1 994x1482, load 0.14-0.5 s: first
+  call 1.2-1.8 s with torch not yet imported, 0.77 s with torch imported before (warm 0.64), 0.70-0.85 s with
+  `FASTFORKS_OUTPUTS=numpy` (torch never imported). sam3 1024x1024 text prompt, load 0.2 s: first 2.2-2.4 s (torch
+  imported in the call), 1.61 s with torch preloaded and 1.59 s with numpy outputs (warm 1.55). What is left over
+  warm is the first `mx.eval` (Metal device and pipeline loads, +0.09 s da3, +0.05 s sam3) and the size tables (da3
+  0.04-0.06 s on the first call, 0.024-0.03 s at every new size: embedding, RoPE and position tables, one conv2d);
+  weights are already evaluated at load, `sized_compile` traces in about 10 ms, nothing to move. Not changed: a
+  torch-free default would change the API, `outputs="numpy"` already avoids it. Further sizes: +0.07 s (da3), 0 (sam3).
 - SAM 3D Body, both hands in one backbone call and one decoder pass (float16, one person): 1563 -> 1514 ms (-3 %), MLX
   peak +3 to +6 %. Not built.
 - GIMM-VFI-R, concat / slice_update lead: about 2 % of the residual blocks (the gain there was the Winograd decoder).
