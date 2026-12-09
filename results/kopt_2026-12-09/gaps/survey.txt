@@ -1,0 +1,14 @@
+Gap survey 2026-12-09 (detection, segmentation, depth, matting; default settings = kernels on CUDA), RTX 5060 Ti.
+Source: docs/data/speed.jsonl (latest row per ref/input/mode), table in floor_table.txt (kernels / portable / upstream
+fp32 / upstream default; ms and peak reserved MB; flags K/UP > 0.5, K~P > 0.8, KMEM>P > 1.1x portable reserved).
+Speed: kernels are 1.6-5x faster than portable and 2-10x faster than upstream for almost all refs; the outliers:
+  matanyone 1080x1920: kernels 910.7 ms vs portable 966.4 (0.94), upstream 1219.9 (0.75)
+  video-depth-anything-s 88x480x640: kernels 834.7 vs portable 953.6 (0.88); DAv2-s alone 0.61 (temporal head)
+  grounding-dino-base / llmdet-base / mm-gdino-base: 0.80-0.82 of portable (text side + deformable decoder)
+Memory: YOLOX / RTMDet kernels reserve 1.5-2.2x portable and more than upstream fp32 (12 refs), e.g.
+  yolox-m 228 MB vs portable 112, upstream 160; rtmdet-m 224 vs 112 / 198; rtmdet-l 374 vs 224 / 316.
+  mem_probe.py (graph host runtime): default pool 160 MB with 51.6 MB of weights after load (load peak 228 MB alloc:
+  `optimize(copy.deepcopy(self.net.float()))` holds two fp32 copies and fragments the pool), graph pools 46 + 22 MB.
+Ranking: (1) YOLOX / RTMDet load copy (clear cause, 12 popular refs, no speed cost) -> implemented;
+  (2) the two graph pools (net + canvas, ~22 MB more) need cross-cache pool sharing in GraphCache (stream ordering
+  across caches): not done; (3) matanyone / VDA temporal parts: kernel work, larger effort.
