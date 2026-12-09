@@ -471,12 +471,15 @@ class MlxS2M2:
             "out": _tconv(w, m1.conv_concat[2]),
         }
         mx.eval(self._arrays())
-        # one compiled function per stage, evaluated in turn: fused element-wise chains, but the peak is that of a stage
-        self._stages = {
-            n: mx.compile(getattr(self, f"_{n}"))
-            for n in ("encoder", "pyramid", "transformer", "middle", "refine_step", "tail")
-        }
+        # one compiled function per stage, evaluated in turn: fused element-wise chains, but the peak is that of a stage.
+        # `tail`, and `middle` but its global refinement, run eagerly: every fused group is a Metal library built from
+        # source (about 0.25 s each, after the OS dropped them), and those held 14 of the 58 libraries of `s2m2-s`
+        # for +1.6 % of the warm call (the sinkhorn and neighbour sums of `_disp_init`, the 4x upsampling)
+        self._stages = {n: mx.compile(getattr(self, f"_{n}")) for n in ("encoder", "pyramid", "transformer", "refine_step")}
         self._stages["front"] = self._front
+        self._stages["middle"] = self._middle
+        self._stages["tail"] = self._tail
+        self._refine_global = mx.compile(self._global_refine)
 
     @staticmethod
     def _gru(w: Weights, g: Any) -> dict[str, Any]:  # noqa: ANN401 - a ConvGRU
@@ -658,7 +661,7 @@ class MlxS2M2:
         """Matching and global refinement: disparity, confidence, occlusion, hidden state, context, volumes."""
         disp, conf, occ, cv = self._disp_init(tr)
         tr0 = tr[:1]
-        disp = self._global_refine(tr0, disp, conf)
+        disp = self._refine_global(tr0, disp, conf)
         if self.positive:
             disp = mx.maximum(disp, 0.0)
         ctx0 = _op(gelu(_op(_fuse(tr0, py0[:1], self.fusion), self.ctx[0])), self.ctx[1])

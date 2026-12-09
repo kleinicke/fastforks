@@ -1439,3 +1439,20 @@ changes (np32, `norm_rope_qkv`, unfolded Sapiens2 conv, async cache write, the `
   `test_mlx_hand_shapes.py` alone takes 26 min (99 tests, CPU references); give it its own call.
 - The hashed-source edits of the day rebuilt the conversion caches during the sweep (expected); `cache mlx --prune --dry-run`
   afterwards: 138 stale files, 119702 MB, not pruned.
+
+## s2m2: fewer fused Metal libraries (2026-12-09)
+
+Lead from the speed rows (`apple-m1-pro-mlx-16gb`, first call minus warm): the `s2m2` family tops the list (+1.95 to +2.46 s).
+Cause: every distinct `mx.compile` fused element-wise group is a Metal library built from source (~0.25 s each, big
+preamble); `s2m2-s` had 58. An `MTLDevice newLibraryWithSource` interposer (scratch, deleted) showed: first call with no
+library built 12.6 s, after OS shader-cache eviction ~9 s, cache filled 1.4 s (994x1482, float16).
+Kept: `tail` and `middle` run eagerly, only `_global_refine` stays compiled: 58 -> 44 libraries, never-built first call
+13.3-13.8 -> 10.1-10.3 s, warm +2.2 % (interleaved, 3 rounds: 1.40 vs 1.43 s), peak unchanged (0.48 GB at 480x640, 2.04 GB at 994x1482).
+Golden `-k s2m2` 4 passed; 21 s2m2 tests passed. The `mlx_net.py` edit rebuilds the s2m2 conversion cache once.
+Dead ends: `refine_step` eager +5 % warm; `encoder` / `pyramid` / `transformer` eager no gain or slower; `middle` fully eager
+(18 fewer libraries, -4.3 s never-built) +2.8 % warm at 994x1482 and a higher peak at 480x640. Folding constants (corr/16
+into conv weights) to remove small singleton libraries not tried (minor).
+Note: the re-measured survey rows run with a primed shader cache, so `first_call_s` ~ warm and no longer show the gain; the
+re-measured warm values are 3-8 % above the old rows (shared Mac noise plus the ~2 %).
+Generic lead: count the fused libraries per family (interposer on `newLibraryWithSource`) for the other families with a large
+first call minus warm, and make the stages whose fused chains buy < ~2 % warm eager.
