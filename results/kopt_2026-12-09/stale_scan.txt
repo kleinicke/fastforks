@@ -1,0 +1,59 @@
+ratio>0.9: 12 of 868
+1.01 wd-vit-tagger-v3                   448x448      synth  k:2026-11-16 p:2026-11-16     4.06     4.01  archive/raw/2026-11-15_consistency/rows_c2.jsonl
+1.00 aliked-flexglue                    768x1024     synth  k:2026-11-19 p:2026-11-15   128.59   128.74 OLDPROTO results/raw/2026-11-19_kernel_timing_gaps/rows/aliked-flexgl
+0.98 vit_so400m_patch14_siglip_378.webli_ft_in1k 224x224      synth  k:2026-11-15 p:2026-11-03    12.87    13.13  archive/2026-11-15_duplicate_copies_audit.md
+0.98 lvface-t                           480x640      synth  k:2026-12-02 p:2026-12-02     3.38     3.45  results/2026-12-02_speed_newkernels.md
+0.98 wd-vit-large-tagger-v3             448x448      synth  k:2026-11-16 p:2026-11-16    12.59    12.91  archive/raw/2026-11-13_port_wdnsfw/speed_lib.jsonl
+0.95 lvface-l                           480x640      synth  k:2026-12-02 p:2026-11-28     6.52     6.89  results/2026-12-02_speed_newkernels.md
+0.94 lvface-s                           480x640      synth  k:2026-12-02 p:2026-12-02     3.39     3.59  results/2026-12-02_speed_newkernels.md
+0.94 vjepa2-vitg-fpc64-256              224x224      synth  k:2026-12-07 p:2026-11-28    14.26    15.16  results/kgap_trt/final/official_remeasure_2026-12-08.md
+0.93 xfeat-lighterglue                  768x1024     synth  k:2026-12-03 p:2026-12-02    19.98    21.54  results/kgap3/2026-12-03_zipdepth_locotrack_export.md
+0.92 mlsd                               1024x1024    synth  k:2026-11-19 p:2026-11-14     7.03     7.65 OLDPROTO results/raw/2026-11-19_kernel_timing_gaps/rows/mlsd.jsonl
+0.92 lvface-b                           480x640      synth  k:2026-12-02 p:2026-11-28     5.93     6.47  results/2026-12-02_speed_newkernels.md
+0.90 nmrf-sceneflow                     994x1482     Middl  k:2026-11-20 p:2026-11-20   195.56   216.20 OLDPROTO tools/speed_check.py
+0.89 nmrf-sceneflow                     375x1242     KITTI  k:2026-11-03 p:2026-11-03    51.53    58.11 OLDPROTO 
+0.83 bridgedepth-rvc-pretrain           375x1242     KITTI  k:2026-11-03 p:2026-11-03    94.73   113.75 OLDPROTO 
+0.83 bridgedepth-sf                     375x1242     KITTI  k:2026-11-03 p:2026-11-03    92.06   111.00 OLDPROTO 
+0.80 bridgedepth-rvc-pretrain           994x1482     Middl  k:2026-11-20 p:2026-11-20   355.01   443.88 OLDPROTO tools/speed_check.py
+0.80 marigold-v2-depth                  994x1482     synth  k:2026-11-20 p:2026-11-20  3804.79  4762.53 OLDPROTO tools/speed_check.py
+0.80 bridgedepth-sf                     994x1482     Middl  k:2026-11-20 p:2026-11-20   349.65   437.77 OLDPROTO tools/speed_check.py
+0.76 cas-gwcnet-gc-sceneflow            994x1482     Middl  k:2026-11-03 p:2026-11-03   357.52   471.55 OLDPROTO 
+0.73 gwcnet-gc-sceneflow                994x1482     Middl  k:2026-11-03 p:2026-11-03   257.33   352.89 OLDPROTO 
+0.66 unidepth-v2-vitl14                 994x1482     Middl  k:2026-11-03 p:2026-11-03    66.37    99.85 OLDPROTO 
+0.61 dlnr-sceneflow                     375x1242     KITTI  k:2026-11-03 p:2026-11-03    71.54   116.98 OLDPROTO 
+0.61 da3metric-large                    994x1482     Middl  k:2026-11-03 p:2026-11-03    14.71    24.08 OLDPROTO 
+0.61 da3mono-large                      994x1482     Middl  k:2026-11-03 p:2026-11-03    14.56    23.93 OLDPROTO 
+0.58 docling-figure-classifier-v2.5     1543x679     real   k:2026-11-28 p:2026-11-28     2.91     4.99 OLDPROTO 
+0.54 da3-giant-1.1                      994x1482     Middl  k:2026-11-03 p:2026-11-03    44.19    81.84 OLDPROTO 
+0.54 da3nested-giant-large-1.1          994x1482     Middl  k:2026-11-03 p:2026-11-03    58.23   107.96 OLDPROTO 
+0.54 dlnr-sceneflow                     994x1482     Middl  k:2026-11-03 p:2026-11-03   213.87   398.18 OLDPROTO 
+0.52 fast-foundationstereo              375x1242     KITTI  k:2026-11-03 p:2026-12-07    51.02    98.04 OLDPROTO 
+0.52 c-fast-foundationstereo            375x1242     KITTI  k:2026-11-03 p:2026-12-07    50.88    98.03 OLDPROTO 
+0.46 da3-large-1.1                      994x1482     Middl  k:2026-11-03 p:2026-11-03    17.13    37.36 OLDPROTO 
+0.45 defom-stereo-vitl-sceneflow        375x1242     KITTI  k:2026-11-03 p:2026-11-03   183.90   404.39 OLDPROTO 
+0.45 monster-plusplus-mix-all           375x1242     KITTI  k:2026-11-03 p:2026-12-07   195.44   432.23 OLDPROTO 
+0.43 defom-stereo-vitl-sceneflow        994x1482     Middl  k:2026-11-03 p:2026-11-03   658.71  1530.89 OLDPROTO 
+0.42 s2m2-s                             375x1242     KITTI  k:2026-11-03 p:2026-11-03    38.26    91.54 OLDPROTO 
+0.42 great-igev-eth3d                   375x1242     KITTI  k:2026-11-03 p:2026-12-07   125.51   301.32 OLDPROTO 
+0.42 great-igev-kitti                   375x1242     KITTI  k:2026-11-03 p:2026-12-07   125.51   301.45 OLDPROTO 
+0.42 great-igev-sceneflow               375x1242     KITTI  k:2026-11-03 p:2026-12-07   125.51   301.65 OLDPROTO 
+0.41 fast-foundationstereo              994x1482     Middl  k:2026-11-03 p:2026-12-07   134.98   330.42 OLDPROTO 
+0.41 raft-stereo-sceneflow              375x1242     KITTI  k:2026-11-03 p:2026-11-03    87.66   214.67 OLDPROTO 
+0.41 raft-stereo-middlebury             375x1242     KITTI  k:2026-11-03 p:2026-11-03    87.66   214.67 OLDPROTO 
+0.41 raft-stereo-eth3d                  375x1242     KITTI  k:2026-11-03 p:2026-11-03    87.66   214.67 OLDPROTO 
+0.41 c-fast-foundationstereo            994x1482     Middl  k:2026-11-03 p:2026-12-07   134.91   330.39 OLDPROTO 
+0.40 crestereo-eth3d                    375x1242     KITTI  k:2026-11-03 p:2026-11-03    83.11   209.41 OLDPROTO 
+0.37 las2-l                             994x1482     Middl  k:2026-11-03 p:2026-11-03    29.92    80.32 OLDPROTO 
+0.37 raft-stereo-sceneflow              994x1482     Middl  k:2026-11-03 p:2026-11-03   272.78   745.64 OLDPROTO 
+0.37 raft-stereo-middlebury             994x1482     Middl  k:2026-11-03 p:2026-11-03   272.78   745.64 OLDPROTO 
+0.37 raft-stereo-eth3d                  994x1482     Middl  k:2026-11-03 p:2026-11-03   272.78   745.64 OLDPROTO 
+0.36 great-igev-kitti                   994x1482     Middl  k:2026-11-03 p:2026-12-07   393.14  1085.72 OLDPROTO 
+0.36 great-igev-eth3d                   994x1482     Middl  k:2026-11-03 p:2026-12-07   393.14  1085.75 OLDPROTO 
+0.36 great-igev-sceneflow               994x1482     Middl  k:2026-11-03 p:2026-12-07   393.14  1085.83 OLDPROTO 
+0.34 las2-m                             994x1482     Middl  k:2026-11-03 p:2026-11-03    18.29    54.13 OLDPROTO 
+0.33 s2m2-s                             994x1482     Middl  k:2026-11-03 p:2026-11-03   113.45   348.36 OLDPROTO 
+0.32 crestereo-eth3d                    994x1482     Middl  k:2026-11-03 p:2026-11-20   228.95   723.57 OLDPROTO 
+0.29 las2-l                             375x1242     KITTI  k:2026-11-03 p:2026-11-03     8.96    30.85 OLDPROTO 
+0.23 las2-m                             375x1242     KITTI  k:2026-11-03 p:2026-11-03     5.28    23.19 OLDPROTO 
+0.18 davit_base.msft_in1k               224x224      synth  k:2026-11-19 p:2026-11-11     2.09    11.69 OLDPROTO results/raw/2026-11-19_kernel_timing_gaps/rows/davit_base.ms
+0.15 davit_small.msft_in1k              224x224      synth  k:2026-11-19 p:2026-11-11     1.88    12.81 OLDPROTO results/raw/2026-11-19_kernel_timing_gaps/rows/davit_small.m

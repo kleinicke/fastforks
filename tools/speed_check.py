@@ -175,6 +175,8 @@ def jobs(only: Iterable[str] = (), modes: Iterable[str] = MODES) -> list[dict[st
     for r in rows:
         if r["mode"] not in read or (only and r["ref"] not in only):
             continue
+        if r["input"].count("x") == 2 and r["task"] != "multiview":  # noqa: PLR2004
+            continue  # a video row (`FxHxW`, own harness): `lib_inputs` would time one HxW image under its label
         j = out.setdefault((r["ref"], r["mode"]), {"ref": r["ref"], "task": r["task"], "mode": r["mode"], "inputs": []})
         inp = {"label": r["input"], "scene": r.get("scene", "")}
         same = next((i for i in j["inputs"] if i["label"] == inp["label"]), None)

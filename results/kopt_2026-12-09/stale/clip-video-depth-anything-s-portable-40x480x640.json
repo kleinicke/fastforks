@@ -1,0 +1,28 @@
+{
+  "ref": "video-depth-anything-s",
+  "task": "depth",
+  "mode": "portable",
+  "dtype": "float16",
+  "input": "40x480x640",
+  "scene": "synthetic",
+  "protocol": "first call, 3 warm-up, peak reset, median of 3 rounds x median of 5",
+  "gpu": "NVIDIA GeForce RTX 5060 Ti",
+  "torch": "2.14.1+cu130",
+  "date": "2026-12-09",
+  "commit": "ec094f052",
+  "sha256": "70c03f8f23afebccc71744bd883ebd3c6eacf25629a487d91f057efb8a9a0157",
+  "ms": 448.2,
+  "ms_rounds": [
+    448.188,
+    448.2,
+    448.457
+  ],
+  "noise": 0.0006,
+  "ms_min": 447.68,
+  "runs": 15,
+  "first_call_s": 0.723,
+  "peak_first_alloc_mb": 1099,
+  "peak_first_reserved_mb": 1444,
+  "peak_alloc_mb": 1099,
+  "peak_reserved_mb": 1444
+}
