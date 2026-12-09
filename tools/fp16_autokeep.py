@@ -39,12 +39,16 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import convert_fp16  # noqa: E402
-import fp16_identity as fi  # noqa: E402
+import convert_fp16
+import fp16_identity as fi
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 _MODULE = re.compile(r"\._modules\['([^']+)'\]")
 _TOKEN = re.compile(r"[A-Za-z][A-Za-z0-9]*")
@@ -52,7 +56,7 @@ _SUFFIX = re.compile(r"(_?(w|b|weight|bias|t|s))$")
 
 
 def file_keys(src: Path) -> dict[str, str]:
-    """key -> dtype of a safetensors file."""
+    """Map key -> dtype of a safetensors file."""
     header, _ = convert_fp16.read(src)
     return {k: v["dtype"] for k, v in header.items() if k != "__metadata__"}
 
@@ -67,9 +71,8 @@ def map_path(path: str, keys: list[str]) -> list[str]:
     names = _MODULE.findall(path)
     cands = []
     if path.startswith("runner.net.") and names:
-        for n in (len(names), len(names) - 1):  # the module that owns the tensor, else its parent
-            if n > 0:
-                cands.append(".".join(names[:n]) + ".")
+        # the module that owns the tensor, else its parent
+        cands = [".".join(names[:n]) + "." for n in (len(names), len(names) - 1) if n > 0]
     for c in cands:
         if any(k.startswith(c) for k in keys):
             return [c]
@@ -100,8 +103,11 @@ def collapse(keep: list[str], halves: list[str]) -> list[str]:
 
 
 def _child(what: str, ref: str, mode: str, weights: Path | None) -> dict:
-    """`_digests` / `_folds`. With `FF_GPULOCK=<lock wrapper>` the load runs in a child process under that lock, so the
-    GPU is held only for the load, not for the CPU conversion between the loads."""
+    """Run `_digests` / `_folds`.
+
+    With `FF_GPULOCK=<lock wrapper>` the load runs in a child process under that lock, so the GPU is held only for the
+    load, not for the CPU conversion between the loads.
+    """
     lock = os.environ.get("FF_GPULOCK")
     if not lock:
         return {"--digest": _digests, "--folds": _folds}[what](ref, mode, weights)
@@ -239,15 +245,37 @@ def fold(ref: str, src: Path, dst: Path, modes: list[str], base: dict) -> dict:
     return {"folded": 0, "rounds": log}
 
 
-def autokeep(
+def _shrink(src: Path, out: Path, keep: set[str], same: Callable[[], bool], budget_s: float) -> tuple[set, list]:
+    """Drop kept prefixes that are not needed, biggest first, for at most `budget_s` seconds (the mapping over-keeps).
+
+    `same()` tells whether the file at `out` still serves bit-identical tensors. Returns the new set and its log rows.
+    """
+    t1, log = time.time(), []
+    plan = convert_fp16.convert(src, None, ())["decisions"]
+    shapes = {k: v for k, v in file_keys_bytes(src).items() if plan.get(k, (0, ""))[1] == "fp16"}
+    size = {p: sum(b for k, b in shapes.items() if k.startswith(p)) for p in keep}
+    for p in sorted(keep, key=lambda q: -size[q]):
+        if not size[p]:
+            continue
+        if time.time() - t1 > budget_s:
+            break
+        trial = keep - {p}
+        convert_fp16.convert(src, out, tuple(sorted(trial)))
+        if same():
+            keep = trial
+            log.append({"dropped": p, "bytes": size[p]})
+    return keep, log
+
+
+def autokeep(  # noqa: PLR0913 - the per-ref options of the CLI
     ref: str,
     src: Path,
     out: Path,
+    *,
     rounds: int = 8,
     shrink_s: float = 90,
     orig: tuple[int, str] | None = None,
     base: dict | None = None,
-    *,
     folded: bool = False,
 ) -> dict:
     import fastforks  # noqa: PLC0415
@@ -289,22 +317,15 @@ def autokeep(
         n = 1
     identical = n == 0
     if identical and keep and shrink_s:
-        # the mapping may keep more than needed: try to drop the biggest prefixes (for at most `shrink_s` seconds, biggest first)
-        t1 = time.time()
         log.append({"keep_before_shrink": sorted(keep)})
-        plan = convert_fp16.convert(src, None, ())["decisions"]
-        shapes = {k: v for k, v in file_keys_bytes(src).items() if plan.get(k, (0, ""))[1] == "fp16"}
-        size = {p: sum(b for k, b in shapes.items() if k.startswith(p)) for p in keep}
-        for p in sorted(keep, key=lambda q: -size[q]):
-            if not size[p]:
-                continue
-            if time.time() - t1 > shrink_s:
-                break
-            trial = keep - {p}
-            convert_fp16.convert(src, out, tuple(sorted(trial)))
-            if all(not fi.compare_digests(base[m], digests(ref, m, out, folded=folded)) for m in modes):
-                keep = trial
-                log.append({"dropped": p, "bytes": size[p]})
+        keep, dropped = _shrink(
+            src,
+            out,
+            keep,
+            lambda: all(not fi.compare_digests(base[m], digests(ref, m, out, folded=folded)) for m in modes),
+            shrink_s,
+        )
+        log += dropped
         conv = convert_fp16.convert(src, out, tuple(sorted(keep)))
     # a prefix inside a kept prefix, or one that holds no tensor that would be float16 anyway, is redundant
     plain = convert_fp16.convert(src, None, ())
@@ -345,8 +366,11 @@ def autokeep(
 
 
 def smaller(folded: dict, plain: dict, out: Path, alt: Path) -> dict:
-    """The row of the smaller bit-identical copy (`--fold`: the folded one at `out`, the unfolded one at `alt`), with
-    `choice` and the other's size; the chosen file ends up at `out`, the other is deleted."""
+    """Return the row of the smaller bit-identical copy, with `choice` and the other's size.
+
+    `--fold`: the folded copy is at `out`, the unfolded one at `alt`; the chosen file ends up at `out`, the other is
+    deleted.
+    """
     use_plain = plain["identical"] and (not folded["identical"] or plain["out_bytes"] < folded["out_bytes"])
     row, other = (plain, folded) if use_plain else (folded, plain)
     alt.replace(out) if use_plain else alt.unlink(missing_ok=True)
@@ -405,10 +429,10 @@ def main() -> None:
         if folded is not None and not folded["folded"]:
             row = {"ref": ref, "fold": folded}  # nothing to fold: no new float16 copy
         else:
-            row = autokeep(ref, src, out, a.rounds, orig=orig, base=base, folded=bool(folded))
+            row = autokeep(ref, src, out, rounds=a.rounds, orig=orig, base=base, folded=bool(folded))
             if folded:
                 alt = a.out_dir / f"{ref}-unfolded-fp16.safetensors"
-                plain = autokeep(ref, a.src or card_file, alt, a.rounds, orig=orig, base=base, folded=True)
+                plain = autokeep(ref, a.src or card_file, alt, rounds=a.rounds, orig=orig, base=base, folded=True)
                 row = smaller(row | {"fold": folded}, plain, out, alt)
             ok &= row["identical"]
         line = json.dumps(row)

@@ -32,7 +32,3 @@ convT | fp32 g/sqrt, b=(cb-m)*s+beta | w 22748/73728 4.0u, b 136/256 60.0u | w 0
 convT | fp64 g/sqrt, one cast | w 29534/73728 3.0u, b 121/256 33.0u | w 0/73728 0.0u, b 0/256 0.0u | 0.489 / 0.000
 convT | fp64 g*rsqrt, one cast | w 29534/73728 3.0u, b 121/256 33.0u | w 0/73728 0.0u, b 0/256 0.0u | 0.489 / 0.000
 convT | torch fuse_conv_bn_eval | w 0/73728 0.0u, b 125/256 22.0u | w 0/73728 0.0u, b 0/256 0.0u | 0.489 / 0.489
-          Finished with result: success
-               Service runtime: 1.468s
-             CPU time consumed: 2.883s
-                   Memory peak: 292.8M (swap: 0B)

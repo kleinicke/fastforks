@@ -54,7 +54,7 @@ def read(path: Path) -> tuple[dict, memoryview]:
 
 def data_sha256(path: Path) -> str:
     """SHA-256 of the tensor data of a safetensors file (what `read` returns), without its header."""
-    header, data = read(path)
+    _, data = read(path)
     h = hashlib.sha256()
     for i in range(0, len(data), 1 << 24):
         h.update(data[i : i + (1 << 24)])

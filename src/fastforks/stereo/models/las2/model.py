@@ -14,7 +14,7 @@ from fastforks._core.tracing import exporting_for_mlx
 from fastforks._core.volume_ops import gwc_volume
 from fastforks.kernels import cudnn_hacc, stereo_ops
 from fastforks.shared import mlx_wrap
-from fastforks.shared.bn_fold import fuse_conv_bn
+from fastforks.shared.bn_fold import fold_bn, fuse_conv_bn
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.stereo._runner import Crop, Forward, Runner, crop, pad_widths
 
@@ -163,10 +163,12 @@ def corr_volume_einsum(left: torch.Tensor, right: torch.Tensor, depth: int) -> t
     return gwc_volume_einsum(left, right, depth, 1)[:, 0]
 
 
-def fold_batchnorms(net: torch.nn.Module) -> int:
+def fold_batchnorms(net: torch.nn.Module, *, keep_bn: bool = False) -> int:
     """Fold every BatchNorm that follows a convolution (in an `nn.Sequential` or a `BasicConv`) into its weights.
 
-    Plain PyTorch, exportable; returns the number of folded layers.
+    Plain PyTorch, exportable; returns the number of folded layers. `keep_bn` (kernels): the same fold in place
+    (`fold_bn`, `fuse_conv_bn`'s arithmetic), the BatchNorm stays as a no-op for the kernels' conv + norm fusions; both
+    modes then hold the same weights, so a pre-folded file serves both.
     """
     n = 0
     for m in net.modules():
@@ -174,12 +176,18 @@ def fold_batchnorms(net: torch.nn.Module) -> int:
             for i in range(len(m) - 1):
                 conv, bn = m[i], m[i + 1]
                 if isinstance(conv, nn.modules.conv._ConvNd) and isinstance(bn, nn.modules.batchnorm._BatchNorm):  # noqa: SLF001
-                    m[i], m[i + 1] = fuse_conv_bn(conv, bn), nn.Identity()
+                    if keep_bn:
+                        fold_bn(conv, bn, dtype=conv.weight.dtype, order="torch")
+                    else:
+                        m[i], m[i + 1] = fuse_conv_bn(conv, bn), nn.Identity()
                     n += 1
         elif isinstance(m, BasicConv) and m.use_bn:
-            m.conv = fuse_conv_bn(m.conv, m.bn)
-            m.use_bn = False
-            del m.bn
+            if keep_bn:
+                fold_bn(m.conv, m.bn, dtype=m.conv.weight.dtype, order="torch")
+            else:
+                m.conv = fuse_conv_bn(m.conv, m.bn)
+                m.use_bn = False
+                del m.bn
             n += 1
     return n
 
@@ -263,6 +271,7 @@ class Kernels(Runner):
         )
 
         self.net = _net(ctx)
+        fold_batchnorms(self.net, keep_bn=True)  # as portable (a pre-folded file serves both); epilogues scale by 1
         if isinstance(self.net, LiteAnyStereoH):  # the 9 superpixel weights: a 16-channel transposed conv
             net: Patched = self.net
             net.spx_gru = pad_deconv_out(net.spx_gru)
