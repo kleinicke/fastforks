@@ -58,12 +58,13 @@ def find(ref: str):  # noqa: ANN201
     raise SystemExit(f"no model {ref}")
 
 
-def audit_row(model: str) -> dict:
+def audit_row(model: str, ref: str) -> dict:
+    """The audit row of `ref` (a model can have one row per variant group, e.g. dfine)."""
     with AUDIT.open() as f:
         for r in csv.DictReader(f, delimiter="\t"):
-            if r["model"] == model:
+            if r["model"] == model and ref in r["variants"].split():
                 return r
-    raise SystemExit(f"{model}: no licence audit row")
+    raise SystemExit(f"{model}: no licence audit row for {ref}")
 
 
 def sh(*a: str) -> str:
@@ -108,7 +109,7 @@ def i_pickle(spec) -> bool:  # noqa: ANN001
 def info(ref: str) -> dict:
     d, card, v, spec = find(ref)
     model = d.name
-    a = audit_row(model)
+    a = audit_row(model, ref)
     ak = jl("autokeep.jsonl")[ref]
     ver = [r for r in map(json.loads, (HERE / "verify.jsonl").open()) if r["ref"] == v.ref]
     m = re.fullmatch(r"https://huggingface\.co/([^/]+/[^/]+)/resolve/([0-9a-f]{40})/(.+)", spec.url)

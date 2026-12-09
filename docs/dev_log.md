@@ -97,10 +97,11 @@ metadata `fastforks_folded_bn` + `fastforks_folded_from`); the checkpoint reader
 mean -0.0) whose runtime fold is a no-op (`bn_fold.stand_in`), so a file is never folded twice and old files load as
 before. Each file is accepted only if every served tensor is bit-identical to the unfolded file in portable and
 kernels mode (tensors only `FastModel.original` holds are not compared: that module is not run). 20 refs fold:
-hgnetv2 b2-b6 -50 % vs float32 (hosted b4 66.9 -> 39.6 MB), dfine s/m/l/x -24..-42 %, efficientvit_b2 -50 %,
-efficientformer l1/l3/l7 -26..-32 %, efficientvit-sam l0-xl0 -19..-31 %; the 9 hosted copies 845 -> 704 MB and 8 refs
+hgnetv2 b2-b6 -50 % vs float32 (hosted b4 66.9 -> 39.6 MB), dfine s/m/l/x -27..-42 %, efficientvit_b2 -50 %,
+efficientformer l1/l3/l7 -27..-32 %, efficientvit-sam l0-xl0 -19..-31 %; the 9 hosted copies 845 -> 695 MB and 8 refs
 newly pass the 15 % bar. 34/34 GPU goldens pass with the folded files (output max |diff| 0 vs the original), speed
 and peak memory unchanged (6 refs, both modes). Not uploaded: files, sha256 and actions in
-`results/fp16_fold/manifest.jsonl` (README there). Limits: kernels-only or portable-only folds and families with
-their own fold arithmetic stay at runtime; folding can lose where an fp16-exact conv must stay float32
-(efficientvit-sam-xl1, skipped).
+`results/fp16_fold/manifest.jsonl` (README there). The tool also makes the unfolded float16 copy and keeps
+the smaller one (`choice` in the manifest): folding can lose where an fp16-exact conv must stay float32. The torch
+`fuse_conv_bn_eval` / `fuse_conv_bn_weights` users and the LiteMLA kernels fold now go through the shared core
+(bit-identical); kernels-only or portable-only folds (coatnet, las2) and the s/t-epilogue engines stay at runtime.

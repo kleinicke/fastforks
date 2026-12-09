@@ -7,9 +7,10 @@
     python publish.py wire   REF...                    -> card `fp16 = {...}` + tools/fp16_repos.toml block from
                                                           upload.jsonl, replacing an existing entry / block in place
     python publish.py patch  REF...                    -> the same edits with the revision `REVISION` (to show the diff)
+    python publish.py notes  REF...                    -> licence_notes.tsv: card licence + the licence audit row per ref
 
 The file of a ref is the one `manifest.jsonl` names (sha256); its rows in `autokeep.jsonl` and `verify.jsonl` are the
-ones with that sha256. A row with `choice = "unfolded"` is a plain float16 copy and is staged as in batch 3.
+ones with that sha256. A `choice = "unfolded"` file (manifest) is a plain float16 copy and is staged as in batch 3.
 """
 
 from __future__ import annotations
@@ -42,7 +43,7 @@ def info(ref: str) -> dict:
     assert {r["mode"] for r in i["ver"]} == set(ak["modes"]), (ref, "no verify rows for this file")
     meta = read(Path(m["path"]))[0].get("__metadata__") or {}
     i["folded"] = json.loads(meta.get("fastforks_folded_bn", "{}"))
-    assert bool(i["folded"]) == (ak.get("choice", "folded") == "folded"), ref
+    assert bool(i["folded"]) == (m["choice"] == "folded"), ref
     # a pickle ref's fold source is its flat float32 copy (autokeep's flat_sha256 is the folded file then)
     if i["folded"] and i["pickle"]:
         ak = ak | {"flat_sha256": meta["fastforks_folded_from"]}
@@ -74,7 +75,7 @@ def stage(i: dict, stage_dir: Path) -> Path:
         f"{' --src ' + src if pk else ''}`, CUDA, {i['ak']['date'][:10]}). It loads the model in "
         f"{' and '.join(i['ak']['modes'])} mode from the original and from the folded file and keeps only folds that "
         f"leave every tensor the runner computes with bit-identical; it also makes the unfolded float16 copy and keeps "
-        f"the smaller one (the unfolded copy would be {b3.mb(i['ak']['other']['out_bytes'])}).\n"
+        f"the smaller one (the unfolded copy would be {b3.mb(m['unfolded_fp16_bytes'])}).\n"
     )
     r = d / "README.md"
     t = r.read_text()
@@ -157,6 +158,25 @@ def wire(i: dict, rev: str) -> None:
 
 def main() -> None:
     cmd = sys.argv[1]
+    if cmd == "notes":
+        cols = ("ref", "repo", "action", "card_weights_licence", "audit_source", "audit_verdict", "quote", "evidence")
+        lines = ["\t".join(cols)]
+        for r in sys.argv[2:]:
+            i = info(r)
+            a = i["audit"]
+            row = (
+                r,
+                i["repo"],
+                i["manifest"]["action"],
+                i["spdx"],
+                a["source"],
+                a["verdict"],
+                a["quote"],
+                a["evidence"],
+            )
+            lines.append("\t".join(row))
+        (HERE / "licence_notes.tsv").write_text("\n".join(lines) + "\n")
+        return
     if cmd in ("wire", "patch"):
         up = b3.jl("upload.jsonl") if cmd == "wire" else {}
         for r in sys.argv[2:]:
