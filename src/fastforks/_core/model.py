@@ -1204,7 +1204,10 @@ def load_variant(  # noqa: C901, PLR0912, PLR0913, PLR0915 - the arguments of `l
     require_available(variant, "load")
     fp32, want = _check_args(mode, dtype)  # every argument is checked before `weights` logs its warning
     on_mlx = isinstance(device, str) and device.strip().lower() == MLX  # "MLX" too
+    if not on_mlx:
+        warmup.prime(device)  # the CUDA context starts next to the torch import of `resolve_device`
     dev = arrays.device("cpu") if on_mlx else resolve_device(device, card)
+    warmup.primed(dev)
     opts = check_options(card, {} if options is None else options, variant.ref)
     files = None if weights is None else user_weights(variant, weights, log)
     if state is not None and files is None:

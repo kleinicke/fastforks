@@ -1,0 +1,38 @@
+context 220 ms
+existing warm-up steps 542 ms
+pow2               fp16 1st    41.6  fp32 1st     0.1  fp16 2nd   0.06
+pow.5              fp16 1st    20.9  fp32 1st     0.1  fp16 2nd   0.05
+topk               fp16 1st    32.9  fp32 1st     0.2  fp16 2nd   0.08
+vector_norm        fp16 1st    43.1  fp32 1st     0.2  fp16 2nd   0.07
+addcmul_           fp16 1st    20.4  fp32 1st     0.1  fp16 2nd   0.09
+div_               fp16 1st    10.6  fp32 1st     0.1  fp16 2nd   0.06
+clamp_             fp16 1st    11.9  fp32 1st     0.1  fp16 2nd   0.05
+all                fp16 1st    11.6  fp32 1st     0.1  fp16 2nd   0.06
+max                fp16 1st    11.8  fp32 1st     0.1  fp16 2nd   0.05
+amax               fp16 1st     0.1  fp32 1st     0.1  fp16 2nd   0.05
+sum                fp16 1st    15.3  fp32 1st     0.3  fp16 2nd   0.06
+mean               fp16 1st    10.3  fp32 1st     0.1  fp16 2nd   0.05
+exp                fp16 1st     0.1  fp32 1st     0.1  fp16 2nd   0.04
+log                fp16 1st     8.2  fp32 1st     0.1  fp16 2nd   0.04
+sigmoid            fp16 1st     7.1  fp32 1st     0.1  fp16 2nd   0.04
+silu               fp16 1st     7.0  fp32 1st     0.1  fp16 2nd   0.04
+relu_              fp16 1st     0.1  fp32 1st     0.0  fp16 2nd   0.03
+rsub               fp16 1st    16.3  fp32 1st     0.1  fp16 2nd   0.06
+add_               fp16 1st     0.1  fp32 1st     0.1  fp16 2nd   0.06
+argsort            fp16 1st     2.8  fp32 1st     0.1  fp16 2nd   0.08
+index_select       fp16 1st     0.1  fp32 1st     4.9  fp16 2nd   0.07
+nonzero            fp16 1st     4.2  fp32 1st     0.1  fp16 2nd   0.09
+flip               fp16 1st    26.3  fp32 1st     0.1  fp16 2nd   0.06
+cat                fp16 1st     6.0  fp32 1st     0.1  fp16 2nd   0.06
+upsample_nearest   fp16 1st     2.2  fp32 1st     0.1  fp16 2nd   0.05
+adaptive_avg_pool  fp16 1st     0.1  fp32 1st     0.0  fp16 2nd   0.04
+batch_norm         fp16 1st    15.5  fp32 1st     0.2  fp16 2nd   0.11
+where              fp16 1st     0.2  fp32 1st     0.1  fp16 2nd   0.09
+softmax            fp16 1st     0.0  fp32 1st     0.1  fp16 2nd   0.04
+linear             fp16 1st     0.2  fp32 1st     0.2  fp16 2nd   0.08
+conv1x1            fp16 1st     3.0  fp32 1st    30.5  fp16 2nd   0.25
+conv3x3s2          fp16 1st     1.4  fp32 1st     0.4  fp16 2nd   0.13
+convdw             fp16 1st   154.1  fp32 1st     1.9  fp16 2nd   0.11
+conv3x3big         fp16 1st     0.6  fp32 1st     4.0  fp16 2nd   0.25
+fft                fp16 1st   133.2  fp32 1st     0.1  fp16 2nd   0.05
+sum of fp16 first calls 619 ms
