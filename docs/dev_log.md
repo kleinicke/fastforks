@@ -72,3 +72,19 @@ input cast `x.half()` is a no-op for fp16. Bit-identical: the kernels-mode golde
 `test_route_convs_runs_the_plain_convs_as_module_conv` checks the helpers against the old direct call. Left as they
 are: restormer (fuses only 1x1), film ("same" padding), gimm_vfi (reflect padding), metric3d's router (LoRA convs
 with `r == 0`), `_optimize/fold.py` (BN-fold workstream).
+
+## Pre-folded float16 copies (2026-12-09)
+
+`dev/v0.4.2-fold`: `tools/fp16_autokeep.py --fold` stores the BatchNorm folds both modes make through
+`shared/bn_fold.fold_conv_bn` in the weight file (folded conv / linear weight and bias, BatchNorm tensors left out,
+metadata `fastforks_folded_bn` + `fastforks_folded_from`); the checkpoint reader puts back stand-ins (gamma 1, var 1,
+mean -0.0) whose runtime fold is a no-op (`bn_fold.stand_in`), so a file is never folded twice and old files load as
+before. Each file is accepted only if every served tensor is bit-identical to the unfolded file in portable and
+kernels mode (tensors only `FastModel.original` holds are not compared: that module is not run). 20 refs fold:
+hgnetv2 b2-b6 -50 % vs float32 (hosted b4 66.9 -> 39.6 MB), dfine s/m/l/x -24..-42 %, efficientvit_b2 -50 %,
+efficientformer l1/l3/l7 -26..-32 %, efficientvit-sam l0-xl0 -19..-31 %; the 9 hosted copies 845 -> 704 MB and 8 refs
+newly pass the 15 % bar. 34/34 GPU goldens pass with the folded files (output max |diff| 0 vs the original), speed
+and peak memory unchanged (6 refs, both modes). Not uploaded: files, sha256 and actions in
+`results/fp16_fold/manifest.jsonl` (README there). Limits: kernels-only or portable-only folds and families with
+their own fold arithmetic stay at runtime; folding can lose where an fp16-exact conv must stay float32
+(efficientvit-sam-xl1, skipped).
