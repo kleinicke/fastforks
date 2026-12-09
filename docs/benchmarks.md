@@ -45,7 +45,7 @@ These terms apply to every device:
 ## Other devices
 
 - [Apple M1 Pro 16 GB](devices/apple-m1-pro-16gb.md) (mps): 625 models, 2413 rows, measured 2026-11-06 to 2026-12-08.
-- [Apple M1 Pro 16 GB (MLX, fp16)](devices/apple-m1-pro-mlx-16gb.md) (mlx): 625 models, 1917 rows, measured 2026-11-19 to 2026-12-09.
+- [Apple M1 Pro 16 GB (MLX, fp16)](devices/apple-m1-pro-mlx-16gb.md) (mlx): 625 models, 1921 rows, measured 2026-11-19 to 2026-12-09.
 - [NVIDIA L4](devices/l4-22gb.md) (cuda): 577 models, 1154 rows, measured 2026-11-07 to 2026-11-29.
 - [NVIDIA L40S](devices/l40s-44gb.md) (cuda): 577 models, 1154 rows, measured 2026-11-07 to 2026-11-30.
 - [NVIDIA A10](devices/a10-22gb.md) (cuda): 577 models, 1154 rows, measured 2026-11-07 to 2026-11-30.
@@ -171,8 +171,8 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | [`moge-2-vits-normal`](models/depth.md#moge) | – | 299 ms · portable fp16 | 276 ms · portable fp16 | 44.0 ms · kernels fp16 | 18.0 ms · kernels fp16 | 35.6 ms · kernels fp16 | 22.1 ms · kernels fp16 | 11.0 ms · kernels fp16 |
 | [`moge-3-vitl`](models/depth.md#moge) | – | 2399 ms · kernels fp32 | 2099 ms · portable fp16 | 284 ms · kernels fp16 | 93.5 ms · kernels fp16 | 276 ms · kernels fp16 | 114 ms · kernels fp16 | 61.5 ms · kernels fp16 |
 | [`omni-dc`](models/depth.md#omni_dc) | – | 2349 ms · portable fp32 | 1994 ms · portable fp16 | 640 ms · kernels fp16 | 198 ms · kernels fp16 | 450 ms · kernels fp16 | – | – |
-| [`pointdit-b-512`](models/depth.md#pointdit) | – | 337 ms · portable fp16 | 272 ms · portable fp16 | 24.5 ms · kernels fp16 | 9.40 ms · kernels fp16 | 23.0 ms · kernels fp16 | – | – |
-| [`pointdit-l-512`](models/depth.md#pointdit) | – | 1013 ms · portable fp16 | 841 ms · portable fp16 | 77.2 ms · kernels fp16 | 27.3 ms · kernels fp16 | 69.3 ms · kernels fp16 | – | – |
+| [`pointdit-b-512`](models/depth.md#pointdit) | – | 337 ms · portable fp16 | 241 ms · portable fp16 | 24.5 ms · kernels fp16 | 9.40 ms · kernels fp16 | 23.0 ms · kernels fp16 | – | – |
+| [`pointdit-l-512`](models/depth.md#pointdit) | – | 1013 ms · portable fp16 | 738 ms · portable fp16 | 77.2 ms · kernels fp16 | 27.3 ms · kernels fp16 | 69.3 ms · kernels fp16 | – | – |
 | [`prompt-depth-anything-l`](models/depth.md#prompt_depth_anything) | – | 1143 ms · portable fp16 | 1055 ms · portable fp16 | 88.2 ms · kernels fp16 | 28.5 ms · kernels fp16 | 76.3 ms · kernels fp16 | – | – |
 | [`prompt-depth-anything-s`](models/depth.md#prompt_depth_anything) | – | – | 151 ms · portable fp16 | 13.8 ms · kernels fp16 | 6.06 ms · kernels fp16 | 11.9 ms · kernels fp16 | – | – |
 | [`stablenormal-turbo`](models/depth.md#stablenormal) | – | 1652 ms · portable fp16 | 1454 ms · portable fp16 | 229 ms · kernels fp16 | 69.0 ms · kernels fp16 | 170 ms · kernels fp16 | – | – |

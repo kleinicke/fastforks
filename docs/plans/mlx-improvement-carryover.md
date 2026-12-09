@@ -1212,10 +1212,15 @@ after that one; filled = the run after. First call in s, never built / evicted /
 - Fused q/k norm + rotary (`mlx_vit.norm_rope_qkv`, 2026-12-09, M1 Pro 16 GB, float16). Headroom of the unfused chain in
   a block: DA3-giant 6-9 %, DA3-large 7 %, VGGT 10-18 %, Sapiens2-1b 8 % (kernel alone 0.4-1.4 ms vs 2-12 ms; 20-40 %
   slower than `rope_qkv`, the price of the norm statistics). Kept: DA3, VGGT-1B, VGGT-Omega, LingBot-Map (CHANGELOG).
+  Later the same day (4 interleaved pairs, M1 Pro 16 GB, float16): also kept for `pi3` (-4.1 %, peak -14 %; the earlier
+  rope_qkv-only trial of its decoder blocks, -0.7 %, missed that the 36 trunk blocks have the q/k LayerNorm), `anysplat` (-3.9 %),
+  `pointdit-l-512` / `-b-512` (-6.8 % / -6.4 %, peak -7 % / -28 %, `rms=True`: the compiled float32 chain still paid, unlike
+  Sapiens2's; the earlier "expected below the bar" note was a guess). Out: `flexglue` (interleaved-pair rotary), `romav2` (bf16-rounding
+  matcher rotary, see below), `marigold-v2`, `seedvr2` (interleaved), `sam2` / `sam3` / `sam3dbody` (no `mlx_vit` block rope), `nnfoundation-vit`
+  (rope_qkv only, -1.8 %), `eomt`, `track-on`, `insid3`, `dinov3`, `vjepa2`, EVA02 / PE (already on `rope_qkv`, no qk norm).
   Not kept: Sapiens2-1b 1024x768 (RMSNorm of q/k, bfloat16 rotation, grouped k/v heads; kernel modes `rms`, `bf16` and
   GQA exist and are unit-tested, the block wiring was reverted): 3.29 -> 3.25 s, -1.2 % median over 4 pairs (the
-  `mx.compile`d block already fuses the chain), peak +0-2 %. `pointdit` not wired: same compiled float32 chain, the
-  expected gain is below the bar. A thread-serial kernel (one thread per head) was correct but 3x slower than one thread
+  `mx.compile`d block already fuses the chain), peak +0-2 %. `pointdit` was not wired at first (guessed gain below the bar; measured later, see above). A thread-serial kernel (one thread per head) was correct but 3x slower than one thread
   per rotary pair with threadgroup-memory statistics.
 - Fused `rope_qkv` for the other RoPE ViT ports (2026-12-09, M1 Pro 16 GB, float16, new process per run, interleaved
   old / new, 10 warm calls each; the V-JEPA 2 change applied elsewhere). Kept: Perception Encoder and the EVA02
