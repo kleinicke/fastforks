@@ -145,8 +145,8 @@ def _steps(block: nn.Sequential) -> list[_Step]:
     for layer in block:
         if isinstance(layer, BasicLayer):
             conv, bn, _ = layer.layer
-            layer.register_buffer("invstd", (bn.running_var + bn.eps).sqrt().reciprocal(), persistent=False)
-            out.append((_conv_step(conv), layer, False))
+            layer.register_buffer("invstd", (bn.running_var + bn.eps).sqrt().reciprocal(), persistent=False)  # ty: ignore[unsupported-operator]
+            out.append((_conv_step(conv), layer, False))  # ty: ignore[invalid-argument-type]
         elif isinstance(layer, nn.Conv2d):
             out.append((_conv_step(layer), None, False))
         elif isinstance(layer, nn.Sigmoid):
@@ -167,7 +167,7 @@ def _run(steps: list[_Step], x: torch.Tensor, bn_relu: keypoint_nms.BnRelu) -> t
             x = (torch.mm(weight, cols[0]) if b == 1 else torch.matmul(weight, cols)).view(b, -1, h, w)
             if conv.bias is not None:
                 x = x.add_(conv.bias.view(-1, 1, 1))
-        if layer is not None and not bn_relu(x, layer.layer[1].running_mean, layer.invstd):
+        if layer is not None and not bn_relu(x, layer.layer[1].running_mean, layer.invstd):  # ty: ignore[invalid-argument-type]
             x = torch.relu_(layer.layer[1](x))
         if sigmoid:
             x = torch.sigmoid(x)
@@ -185,20 +185,20 @@ def _dense(net: XFeatModel, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor
         # One-channel InstanceNorm: PyTorch reduces each plane in one block (0.24 ms at 768 x 1024), var_mean in many.
         var, mean = torch.var_mean(x, dim=(-2, -1), keepdim=True, correction=0)
         x = (x - mean) * (var + net.norm.eps).sqrt().reciprocal()
-        x1 = _run(steps["block1"], x, f)
-        x2 = _run(steps["block2"], x1.add_(_run(steps["skip1"], net.skip1[0](x), f)), f)
+        x1 = _run(steps["block1"], x, f)  # ty: ignore[invalid-argument-type, not-subscriptable]
+        x2 = _run(steps["block2"], x1.add_(_run(steps["skip1"], net.skip1[0](x), f)), f)  # ty: ignore[invalid-argument-type, not-subscriptable]
         del x1
-        x3 = _run(steps["block3"], x2, f)
+        x3 = _run(steps["block3"], x2, f)  # ty: ignore[invalid-argument-type, not-subscriptable]
         del x2
-        x4 = _run(steps["block4"], x3, f)
-        x5 = _run(steps["block5"], x4, f)
+        x4 = _run(steps["block4"], x3, f)  # ty: ignore[invalid-argument-type, not-subscriptable]
+        x5 = _run(steps["block5"], x4, f)  # ty: ignore[invalid-argument-type, not-subscriptable]
         size = x3.shape[-2:]
         fused = x3.add_(F.interpolate(x4, size, mode="bilinear")).add_(F.interpolate(x5, size, mode="bilinear"))
         del x3, x4, x5
-        feats = _run(steps["block_fusion"], fused, f)
+        feats = _run(steps["block_fusion"], fused, f)  # ty: ignore[invalid-argument-type, not-subscriptable]
         del fused
-        heatmap = _run(steps["heatmap_head"], feats, f)
-        keypoints = _run(steps["keypoint_head"], net._unfold2d(x, ws=8), f)  # noqa: SLF001 - upstream helper
+        heatmap = _run(steps["heatmap_head"], feats, f)  # ty: ignore[invalid-argument-type, not-subscriptable]
+        keypoints = _run(steps["keypoint_head"], net._unfold2d(x, ws=8), f)  # noqa: SLF001 - upstream helper  # ty: ignore[invalid-argument-type, not-subscriptable]
     finally:
         torch.backends.cudnn.allow_tf32, torch.backends.cuda.matmul.allow_tf32 = cudnn_tf32, cublas_tf32
     return feats, keypoints, heatmap
@@ -221,8 +221,8 @@ class Kernels(Portable):
         extractor = self.net.xfeat
         net = extractor.net
         blocks = "skip1 block1 block2 block3 block4 block5 block_fusion heatmap_head keypoint_head"
-        net.steps = {name: _steps(getattr(net, name)) for name in blocks.split()}
-        net.bn_relu = keypoint_nms.BnRelu(ctx.device)
+        net.steps = {name: _steps(getattr(net, name)) for name in blocks.split()}  # ty: ignore[invalid-assignment]
+        net.bn_relu = keypoint_nms.BnRelu(ctx.device)  # ty: ignore[invalid-assignment]
         override(net, _dense)
         # Linux replays the graph only where linux_graph_defaults admits the measured workload.
         dense = CapturedModule(net, pixels=2**19)

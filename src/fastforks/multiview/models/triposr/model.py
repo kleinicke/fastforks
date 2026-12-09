@@ -52,7 +52,7 @@ def _linear(i: int, o: int, *, bias: bool = True) -> nn.Linear:
 
 def _attend(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, heads: int) -> torch.Tensor:
     b, n, c = q.shape
-    if _FLASH and q.dtype == torch.float16 and q.shape == k.shape and c == heads * 64 and n >= _FLASH_MIN:  # noqa: PLR2004
+    if _FLASH and q.dtype == torch.float16 and q.shape == k.shape and c == heads * 64 and n >= _FLASH_MIN:
         return _FLASH[0](*(t.reshape(b, n, heads, 64) for t in (q, k, v)), 0.125).reshape(b, n, c)
     q, k, v = (t.reshape(b, -1, heads, c // heads).transpose(1, 2) for t in (q, k, v))
     return F.scaled_dot_product_attention(q, k, v).transpose(1, 2).reshape(b, n, c)
@@ -359,8 +359,8 @@ def _attention_core(a: _Attention, x: torch.Tensor, context: torch.Tensor) -> to
 def _block_fused(m: _Block, x: torch.Tensor, context: torch.Tensor) -> torch.Tensor:
     """`_Block.forward` with the residuals and the GEGLU in GEMM epilogues (`geglu_rows_` order of `ff.net[0]`)."""
     h = m.norm1(x)
-    x = _residual(m.attn1.to_out[0], _attention_core(m.attn1, h, h), x)
-    x = _residual(m.attn2.to_out[0], _attention_core(m.attn2, m.norm2(x), context), x)
+    x = _residual(m.attn1.to_out[0], _attention_core(m.attn1, h, h), x)  # ty: ignore[invalid-argument-type]
+    x = _residual(m.attn2.to_out[0], _attention_core(m.attn2, m.norm2(x), context), x)  # ty: ignore[invalid-argument-type]
     p = m.ff.net[0].proj
     return _residual(m.ff.net[2], _FUSED[1].gemm(m.norm3(x), p.weight, p.bias, geglu=True), x)
 
@@ -386,13 +386,15 @@ def fuse_epilogues(net: TripoSRNet) -> None:
     for layer in net.image_tokenizer.model.encoder.layer:
         override(layer, _vit_layer_fused)
     for blk in net.backbone.transformer_blocks:
-        geglu_rows_(blk.ff.net[0].proj)
+        geglu_rows_(blk.ff.net[0].proj)  # ty: ignore[not-subscriptable, unresolved-attribute]
         override(blk, _block_fused)
 
 
 class Kernels(Portable):
-    """fp16: portable's triplane network on fused GEMMs (`dpt_fused`, `vit_gemm`: the residuals, the ViT's GELU and
-    the blocks' GEGLU in the GEMM epilogues); the grid decoder as one fused kernel (`kernels.triposr_ops.grid_mlp`).
+    """fp16: portable's triplane network on fused GEMMs and the grid decoder as one fused kernel.
+
+    The GEMMs are `dpt_fused` and `vit_gemm` (the residuals, the ViT's GELU and the blocks' GEGLU in the GEMM
+    epilogues); the grid decoder is `kernels.triposr_ops.grid_mlp`.
 
     The per-plane first layer stays `plane_maps` (fp32); the SiLU, the eight 64 x 64 hidden layers and the density
     row of every grid point run in registers on the tensor cores instead of eight memory-bound GEMM + SiLU passes over

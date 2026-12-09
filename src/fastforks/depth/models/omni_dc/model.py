@@ -137,7 +137,7 @@ def _half_cnn(net: Backbone) -> None:
         pure_half(m)
     for m in (net.gd_dec1, net.gd_dec0, net.cf_dec1, net.cf_dec0):
         pure_half(m)
-    override(net.former.patch_embed1, _patch_embed_float)
+    override(net.former.patch_embed1, _patch_embed_float)  # ty: ignore[invalid-argument-type]
 
 
 def _net(ctx: Context) -> OmniDCNet:

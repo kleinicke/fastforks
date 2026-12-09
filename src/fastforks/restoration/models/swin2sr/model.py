@@ -255,7 +255,7 @@ class Kernels(Portable):
         fast_layer_norm(self.net, ctx.device)
         for m in self.net.modules():
             if isinstance(m, WindowAttention):
-                m.qk_norm = _qk_norm
+                m.qk_norm = _qk_norm  # ty: ignore[invalid-assignment]
             if isinstance(m, SwinTransformerBlock):
                 override(m, _window_block)
             if is_base(m, torch.nn.Conv2d):

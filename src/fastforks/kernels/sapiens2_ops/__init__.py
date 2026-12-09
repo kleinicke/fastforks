@@ -104,7 +104,7 @@ class FastBlocks:
                 m.weight = nn.Parameter(w, requires_grad=False)  # views of the packed matrix
                 m.bias = nn.Parameter(bias, requires_grad=False)
             a.gamma32 = a.gamma.weight.float().contiguous()
-            w12: Any = layer.ffn.w12
+            w12: Any = layer.ffn.w12  # ty: ignore[unresolved-attribute]
             w12.weight = nn.Parameter(vit_gemm.swiglu_rows(w12.weight), requires_grad=False)
             w12.bias = nn.Parameter(vit_gemm.swiglu_rows(w12.bias), requires_grad=False)
 

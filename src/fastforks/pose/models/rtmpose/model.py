@@ -262,8 +262,8 @@ def _dw_unrolled(  # noqa: PLR0913, PLR0917 - `ops.dwconv`'s signature
     from fastforks.kernels import dw_conv  # noqa: PLC0415 - optional kernel library
 
     st, pad = tuple(stride), tuple(padding)
-    if dw_conv.supported(x, w_rsc, st, pad):
-        return dw_conv.dwconv(x, w_rsc, bias, st, pad, act)
+    if dw_conv.supported(x, w_rsc, st, pad):  # ty: ignore[invalid-argument-type]
+        return dw_conv.dwconv(x, w_rsc, bias, st, pad, act)  # ty: ignore[invalid-argument-type]
     return ops.dwconv(x, w_rsc, bias, stride, padding, act)
 
 

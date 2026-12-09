@@ -122,7 +122,7 @@ class Portable(Runner):
             t = self._block(layer, t)
         f = bb.ln1(t)[:, -gh * gw :].reshape(b, gh, gw, c).permute(0, 3, 1, 2)
         del t
-        f = self._norm_act(self._conv(f, *self.input_conv))
+        f = self._norm_act(self._conv(f, *self.input_conv))  # ty: ignore[invalid-argument-type]
         for w, bias in self.ups:
             f = self._norm_act(_shuffle_cl(self._conv(f, w, bias)))
         for w, bias in self.convs:

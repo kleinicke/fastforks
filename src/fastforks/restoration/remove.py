@@ -257,7 +257,7 @@ def _masks(  # noqa: PLR0913 - the prompt, the models and where they run
         if not bool((found.labels > 0).any()):
             msg = f"remove_objects: text={names!r} found no object in any frame; try other class names or boxes"
             raise InputError(msg)
-        return found.labels.cpu() > 0
+        return found.labels.cpu() > 0  # ty: ignore[unresolved-attribute] - torch outputs (the default)
     seg = ps.load(segmenter, mode=mode, device=device) if isinstance(segmenter, str) else segmenter
     tick.total += thw[0]
     frames = cast("Sequence[ImageLike]", _Reads(frames, tick))

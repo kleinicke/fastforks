@@ -87,7 +87,7 @@ def patch(root: object) -> int:
             for mod in obj.modules():
                 seen.add(id(mod))
                 plain = base_type(mod) is nn.LayerNorm and not hasattr(type(mod), "_fastforks_base")  # no override
-                if plain and len(mod.normalized_shape) == 1:
+                if plain and len(mod.normalized_shape) == 1:  # ty: ignore[invalid-argument-type]
                     override(mod, _forward)
                     count += 1
         elif isinstance(obj, dict):

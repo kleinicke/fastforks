@@ -479,8 +479,8 @@ class Kernels(_Sam3):
 
             flash32.load(ctx.device)
             for layer in net.detr_encoder.layers:
-                layer.self_attn.flash = flash32.Flash32("hh")
-                override(layer.self_attn, detr_self_attention)
+                layer.self_attn.flash = flash32.Flash32("hh")  # ty: ignore[invalid-assignment]
+                override(layer.self_attn, detr_self_attention)  # ty: ignore[invalid-argument-type]
         self.prepare = normalized_rgb
         self.fp16_accumulate = fp16_accumulate
         # one graph per token bucket, with / without boxes
@@ -491,7 +491,7 @@ class Kernels(_Sam3):
             mod.to(ctx.device, torch.float16)  # cast per tensor on the way: no float16 host copy
         self.net = net.to(ctx.device)
         for conv in net.mask_decoder.pixel_decoder.conv_layers:  # `pixel_decode`'s cudnn_hacc layout
-            conv.weight.data = conv.weight.data.contiguous(memory_format=torch.channels_last)
+            conv.weight.data = conv.weight.data.contiguous(memory_format=torch.channels_last)  # ty: ignore[call-non-callable]
 
     def embed(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         """As `Portable.embed` (float16, channels-last)."""

@@ -294,16 +294,16 @@ def _hourglass_forward(hg: nn.Module, x: torch.Tensor, *up_feats: torch.Tensor) 
     from fastforks.shared.cnn_kernels import conv_residual  # noqa: PLC0415 - kernels only
 
     if up_feats:  # hourglassup: the 1/8 and 1/16 volumes join after each stride-2 conv
-        low = hg.conv2(hg.combine1(torch.cat((hg.conv1(x), up_feats[0]), dim=1)))
-        mid = hg.conv4(hg.combine2(torch.cat((hg.conv3(low), up_feats[1]), dim=1)))
+        low = hg.conv2(hg.combine1(torch.cat((hg.conv1(x), up_feats[0]), dim=1)))  # ty: ignore[call-non-callable]
+        mid = hg.conv4(hg.combine2(torch.cat((hg.conv3(low), up_feats[1]), dim=1)))  # ty: ignore[call-non-callable]
         up5, up6 = hg.conv8, hg.conv9
     else:
-        low = hg.conv2(hg.conv1(x))
-        mid = hg.conv4(hg.conv3(low))
+        low = hg.conv2(hg.conv1(x))  # ty: ignore[call-non-callable]
+        mid = hg.conv4(hg.conv3(low))  # ty: ignore[call-non-callable]
         up5, up6 = hg.conv5, hg.conv6
-    up = F.mish(conv_residual(up5, mid, hg.redir2(low)), inplace=True)
+    up = F.mish(conv_residual(up5, mid, hg.redir2(low)), inplace=True)  # ty: ignore[call-non-callable, invalid-argument-type]
     del low, mid
-    return F.mish(conv_residual(up6, up, hg.redir1(x)), inplace=True)
+    return F.mish(conv_residual(up6, up, hg.redir1(x)), inplace=True)  # ty: ignore[call-non-callable, invalid-argument-type]
 
 
 def _cuda_coarse(fl: Features, fr: Features, level: int, disps: int, groups: int) -> torch.Tensor:
@@ -342,7 +342,7 @@ class Kernels(Runner):
             setattr(self.net, name, nn.Identity())
         fe = self.net.feature_extraction
         for seq in (fe.upconv6, fe.upconv5, fe.upconv4, fe.upconv3):  # nearest 2x + 3x3 conv as one transposed conv
-            seq[0], seq[1][0] = nn.Identity(), up_deconv(seq[1][0])
+            seq[0], seq[1][0] = nn.Identity(), up_deconv(seq[1][0])  # ty: ignore[invalid-assignment, not-subscriptable]
         if not prepare_generic(self.net, ctx.device):
             msg = "kernels: no conv + BatchNorm run was fused (the module tree changed)"
             raise RuntimeError(msg)
@@ -358,7 +358,7 @@ class Kernels(Runner):
                 override(m, _hourglass_forward)
         for m in (self.net.dres1, self.net.confidence1_s3, self.net.confidence1_s2):
             override(m, _adds_input_forward)
-            m._adds_input = True  # noqa: SLF001
+            m._adds_input = True  # noqa: SLF001  # ty: ignore[invalid-assignment]
         for name, m in keep.items():
             setattr(self.net, name, m)
         self._graphs = SmallShapeGraphs(

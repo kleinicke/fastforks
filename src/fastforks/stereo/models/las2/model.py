@@ -177,7 +177,7 @@ def fold_batchnorms(net: torch.nn.Module) -> int:
                     m[i], m[i + 1] = fuse_conv_bn(conv, bn), nn.Identity()
                     n += 1
         elif isinstance(m, BasicConv) and m.use_bn:
-            m.conv = fuse_conv_bn(m.conv, m.bn)
+            m.conv = fuse_conv_bn(m.conv, m.bn)  # ty: ignore[invalid-assignment]
             m.use_bn = False
             del m.bn
             n += 1

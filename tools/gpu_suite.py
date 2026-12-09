@@ -29,6 +29,7 @@ import sys
 import time
 import tomllib
 from pathlib import Path
+from typing import TextIO
 
 HERE = Path(__file__).resolve().parent
 LOCK = "/home/florian/projects/shared/bin/gpulock"
@@ -40,11 +41,28 @@ TIMED = re.compile(
 UNIT_TIMEOUT = 420  # minimum per-unit timeout (s); units get max(this, 3 x estimated seconds), at most MAX_TIMEOUT
 MAX_TIMEOUT = 1800
 DEFAULT_SEC = 4.0  # seconds per test of a file with no timing data
+TIMEOUT_RC = 124  # exit code of a unit killed at its timeout (as `timeout(1)`)
+MAX_STALLS = 2  # lock groups in a row without a finished unit before a phase gives up
 
 
 def pytest_cmd(args: list[str]) -> list[str]:
-    return ["uv", "run", "--quiet", "--group", "vision", "pytest", "-v", "-rfE", "--tb=short", "-p", "no:cacheprovider",
-            "--slow", "-m", "gpu", *args]
+    return [
+        "uv",
+        "run",
+        "--quiet",
+        "--group",
+        "vision",
+        "pytest",
+        "-v",
+        "-rfE",
+        "--tb=short",
+        "-p",
+        "no:cacheprovider",
+        "--slow",
+        "-m",
+        "gpu",
+        *args,
+    ]
 
 
 def vram_table(worktree: Path) -> dict[str, float]:
@@ -63,7 +81,10 @@ def vram_table(worktree: Path) -> dict[str, float]:
 
 
 class Classes:
-    def __init__(self, worktree: Path, big_gb: float, default_gb: float):
+    """Test classification: timed / big tests run serial, the rest in parallel; VRAM estimates per test."""
+
+    def __init__(self, worktree: Path, big_gb: float, default_gb: float) -> None:
+        """Read `gpu_suite_classes.toml` and the per-ref VRAM table of `worktree`."""
         cfg = tomllib.loads((HERE / "gpu_suite_classes.toml").read_text())
         self.serial = set(cfg.get("serial_files", []))
         self.parallel_ok = set(cfg.get("parallel_ok_files", []))
@@ -77,21 +98,27 @@ class Classes:
         self._timed: dict[str, bool] = {}
 
     def timed(self, path: str) -> bool:
+        """The file is serial: listed, or its source uses timing / memory-measuring APIs (unless parallel-ok)."""
         if path not in self._timed:
             f = self.worktree / path
-            self._timed[path] = path in self.serial or (path not in self.parallel_ok and f.exists() and bool(TIMED.search(f.read_text())))
+            self._timed[path] = path in self.serial or (
+                path not in self.parallel_ok and f.exists() and bool(TIMED.search(f.read_text()))
+            )
         return self._timed[path]
 
     def gb(self, nodeid: str) -> float | None:
-        if nodeid.split("::")[0] in self.file_gb:
-            return self.file_gb[nodeid.split("::")[0]]
+        """VRAM estimate (GB) of a test: its file's, else the largest ref it names, else None."""
+        path = nodeid.split("::", 1)[0]
+        if path in self.file_gb:
+            return self.file_gb[path]
         hits = [self.vram[r] for r in self.refs if r in nodeid]
-        if hits and nodeid.split("::")[0] in self.correct:
+        if hits and path in self.correct:
             return min(max(hits), self.cap_gb)
         return max(hits) if hits else None
 
     def serial_reason(self, nodeid: str) -> str | None:
-        path = nodeid.split("::")[0]
+        """Why the test runs alone (`timed`, `big N GB`), None for the parallel lane."""
+        path = nodeid.split("::", 1)[0]
         if self.timed(path):
             return "timed"
         g = self.gb(nodeid)
@@ -100,13 +127,16 @@ class Classes:
         return f"big {g:.1f} GB" if g is not None and g > self.big else None
 
     def est(self, nodeid: str) -> float:
+        """VRAM estimate used for packing (the default for a test without one)."""
         g = self.gb(nodeid)
         return g if g is not None else self.default_gb
 
 
 def load_times(logs: list[str]) -> dict[str, float]:
     """Seconds per test of each file, from earlier suite logs (a unit line follows the result lines of its tests).
-    A timed-out unit counts its wall time over the tests that finished (all of it if none did)."""
+
+    A timed-out unit counts its wall time over the tests that finished (all of it if none did).
+    """
     acc: dict[str, list[float]] = {}
     block: list[str] = []
     for lg in logs:
@@ -117,7 +147,11 @@ def load_times(logs: list[str]) -> dict[str, float]:
                 continue
             m = re.match(r"^-- \w+ unit (\S+?)#\d+ rc=(\d+) wall=([\d.]+)s tests=(\d+)", line)
             if m:
-                n = max(1, sum(1 for b in block if b not in ("ERROR", "TIMEOUT"))) if m.group(2) == "124" else int(m.group(4))
+                n = (
+                    max(1, sum(1 for b in block if b not in ("ERROR", "TIMEOUT")))
+                    if int(m.group(2)) == TIMEOUT_RC
+                    else int(m.group(4))
+                )
                 e = acc.setdefault(m.group(1), [0.0, 0])
                 e[0] += float(m.group(3))
                 e[1] += n
@@ -126,20 +160,30 @@ def load_times(logs: list[str]) -> dict[str, float]:
     return {f: w / n for f, (w, n) in acc.items() if n}
 
 
-def make_units(ids: list[str], cls: Classes, serial: bool, times: dict[str, float], chunk_sec: float) -> list[dict]:
-    """Units = one pytest process: ids of one file, chunked by estimated seconds (not count); timeout from the estimate."""
+def make_units(ids: list[str], cls: Classes, times: dict[str, float], chunk_sec: float) -> list[dict]:
+    """Units = one pytest process each: the ids of one file, chunked by estimated seconds (not count).
+
+    The unit's timeout follows from its estimate.
+    """
     by_file: dict[str, list[str]] = {}
     for i in ids:
-        by_file.setdefault(i.split("::")[0], []).append(i)
+        by_file.setdefault(i.split("::", 1)[0], []).append(i)
     units = []
     for path, group in by_file.items():
         per = times.get(path, DEFAULT_SEC)
-        size = max(1, min(int(chunk_sec / per), cls.chunk.get(path, 10**6), 10**6 if serial and not path.endswith("test_golden.py") else 10**6))
+        size = max(1, min(int(chunk_sec / per), cls.chunk.get(path, 10**6)))
         for k in range(0, len(group), size):
             part = group[k : k + size]
             est = per * len(part)
-            units.append({"name": f"{path}#{k // size}", "ids": part, "gb": max(cls.est(i) for i in part),
-                          "timeout": int(min(MAX_TIMEOUT, max(UNIT_TIMEOUT, 3 * est))), "est": round(est)})
+            units.append(
+                {
+                    "name": f"{path}#{k // size}",
+                    "ids": part,
+                    "gb": max(cls.est(i) for i in part),
+                    "timeout": int(min(MAX_TIMEOUT, max(UNIT_TIMEOUT, 3 * est))),
+                    "est": round(est),
+                }
+            )
     return units
 
 
@@ -149,19 +193,21 @@ def run_unit(unit: dict, outdir: Path, tmp: Path, threads: int) -> dict:
     t0 = time.time()
     log = outdir / (re.sub(r"\W+", "_", unit["name"]) + ".txt")
     with log.open("w") as fh:
-        p = subprocess.Popen(pytest_cmd(unit["ids"]), stdout=fh, stderr=subprocess.STDOUT, env=env, start_new_session=True)
+        p = subprocess.Popen(
+            pytest_cmd(unit["ids"]), stdout=fh, stderr=subprocess.STDOUT, env=env, start_new_session=True
+        )
         try:
             rc = p.wait(unit.get("timeout", UNIT_TIMEOUT))
         except subprocess.TimeoutExpired:
             os.killpg(p.pid, 9)
-            rc = 124
+            rc = TIMEOUT_RC
     res: dict[str, str] = {}
     for line in log.read_text(errors="replace").splitlines():
         m = RESULT.match(line)
         if m:
             res[m.group(1)] = m.group(2)
     for i in unit["ids"]:
-        res.setdefault(i, "TIMEOUT" if rc == 124 else "ERROR")  # no result line: timed out / crashed
+        res.setdefault(i, "TIMEOUT" if rc == TIMEOUT_RC else "ERROR")  # no result line: timed out / crashed
     shutil.rmtree(tmp, ignore_errors=True)
     return {"name": unit["name"], "rc": rc, "wall": round(time.time() - t0, 1), "res": res, "log": str(log)}
 
@@ -177,7 +223,9 @@ def cgroup_mem_gb() -> float:
 
 def vram_used_gb() -> float:
     try:
-        out = subprocess.check_output(["nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader,nounits"], text=True)
+        out = subprocess.check_output(
+            ["nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader,nounits"], text=True
+        )
         return int(out.split()[0]) / 1024
     except (OSError, subprocess.SubprocessError, ValueError):
         return 0.0
@@ -221,8 +269,23 @@ def group_main(spec_path: str) -> None:
 
 
 def collect(worktree: Path, paths: list[str]) -> list[str]:
-    cmd = ["uv", "run", "--quiet", "--group", "vision", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider", "--slow", "-m", "gpu", *paths]
-    p = subprocess.run(cmd, cwd=worktree, capture_output=True, text=True)
+    cmd = [
+        "uv",
+        "run",
+        "--quiet",
+        "--group",
+        "vision",
+        "pytest",
+        "--collect-only",
+        "-q",
+        "-p",
+        "no:cacheprovider",
+        "--slow",
+        "-m",
+        "gpu",
+        *paths,
+    ]
+    p = subprocess.run(cmd, cwd=worktree, capture_output=True, text=True, check=False)  # the ids are the check
     ids = [ln.strip() for ln in p.stdout.splitlines() if "::" in ln and not ln.startswith(" ")]
     if not ids:
         sys.exit(f"collect failed:\n{p.stdout[-1500:]}\n{p.stderr[-1500:]}")
@@ -242,18 +305,37 @@ def load_done(logs: list[str]) -> tuple[dict[str, str], set[str]]:
     return status, files
 
 
-def run_phase(name: str, units: list[dict], workers: int, a: argparse.Namespace, log, outroot: Path, tmp: Path) -> dict[str, str]:
+def run_phase(  # noqa: PLR0913, PLR0917 - one phase: its units, lane width, the CLI settings and its output places
+    name: str, units: list[dict], workers: int, a: argparse.Namespace, log: TextIO, outroot: Path, tmp: Path
+) -> dict[str, str]:
+    """Run `units` in lock groups until all finished or `MAX_STALLS` groups in a row finished none; status per id."""
     results: dict[str, str] = {}
     pending, stalls, k = list(units), 0, 0
     peaks = {"ram": 0.0, "vram": 0.0, "workers": 0}
     while pending:
         k += 1
         spec_f, res_f = outroot / f"{name}{k}.json", outroot / f"{name}{k}.jsonl"
-        spec = {"units": pending, "workers": workers, "group_sec": a.group_sec, "vram_gb": a.vram_gb, "ram_gb": a.ram_gb,
-                "outdir": str(outroot), "tmp": str(tmp), "result": str(res_f)}
+        spec = {
+            "units": pending,
+            "workers": workers,
+            "group_sec": a.group_sec,
+            "vram_gb": a.vram_gb,
+            "ram_gb": a.ram_gb,
+            "outdir": str(outroot),
+            "tmp": str(tmp),
+            "result": str(res_f),
+        }
         spec_f.write_text(json.dumps(spec))
         t0 = time.time()
-        cmd = [*([] if a.no_lock else [LOCK]), "timeout", str(a.group_sec + max([u.get("timeout", UNIT_TIMEOUT) for u in pending] + [UNIT_TIMEOUT]) + 60), sys.executable, __file__, "_group", str(spec_f)]
+        cmd = [
+            *([] if a.no_lock else [LOCK]),
+            "timeout",
+            str(a.group_sec + max([u.get("timeout", UNIT_TIMEOUT) for u in pending] + [UNIT_TIMEOUT]) + 60),
+            sys.executable,
+            __file__,
+            "_group",
+            str(spec_f),
+        ]
         subprocess.run(cmd, check=False)
         done: set[str] = set()
         if res_f.exists():
@@ -265,17 +347,22 @@ def run_phase(name: str, units: list[dict], workers: int, a: argparse.Namespace,
                     continue
                 done.add(r["name"])
                 results.update(r["res"])
-                for i, s in r["res"].items():
-                    log.write(f"{s} {i}\n")
+                log.writelines(f"{s} {i}\n" for i, s in r["res"].items())
                 bad = [i for i, s in r["res"].items() if s in ("FAILED", "ERROR", "TIMEOUT")]
-                log.write(f"-- {name} unit {r['name']} rc={r['rc']} wall={r['wall']}s tests={len(r['res'])} bad={len(bad)} out={r['log']}\n")
+                log.write(
+                    f"-- {name} unit {r['name']} rc={r['rc']} wall={r['wall']}s tests={len(r['res'])} "
+                    f"bad={len(bad)} out={r['log']}\n"
+                )
                 log.flush()
         stalls = 0 if done else stalls + 1
         pending = [u for u in pending if u["name"] not in done]
-        log.write(f"-- {name} group {k}: {len(done)} units done, {len(pending)} pending, {time.time() - t0:.0f}s, peaks {peaks}\n")
+        log.write(
+            f"-- {name} group {k}: {len(done)} units done, {len(pending)} pending, {time.time() - t0:.0f}s, "
+            f"peaks {peaks}\n"
+        )
         log.flush()
-        if stalls >= 2:
-            log.write(f"-- {name}: no progress in 2 groups, giving up on {len(pending)} units\n")
+        if stalls >= MAX_STALLS:
+            log.write(f"-- {name}: no progress in {MAX_STALLS} groups, giving up on {len(pending)} units\n")
             for u in pending:
                 for i in u["ids"]:
                     log.write(f"ERROR {i}\n")
@@ -284,9 +371,73 @@ def run_phase(name: str, units: list[dict], workers: int, a: argparse.Namespace,
     return results
 
 
+def split_serial(todo: list[str], cls: Classes) -> tuple[list[str], list[str], dict[str, int]]:
+    """`(serial, parallel, count per serial reason)` of the ids to run."""
+    ser, par = [], []
+    why: dict[str, int] = {}
+    for i in todo:
+        r = cls.serial_reason(i)
+        (ser if r else par).append(i)
+        if r:
+            why[r.split()[0]] = why.get(r.split()[0], 0) + 1
+    return ser, par, why
+
+
+def run_suite(  # noqa: PLR0913 - the selection, its classification and the CLI settings
+    a: argparse.Namespace,
+    *,
+    wt: Path,
+    cls: Classes,
+    times: dict[str, float],
+    ser: list[str],
+    par: list[str],
+    why: dict[str, int],
+) -> None:
+    """The three phases (parallel, serial, rerun of parallel failures and timeouts) into `a.log`."""
+    stamp = time.strftime("%Y%m%d_%H%M%S")
+    base = Path(os.environ.get("FF_SUITE_TMP", Path.home() / ".cache/ff_gpu_suite"))
+    outroot, tmp = base / f"run_{stamp}", base / f"tmp_{stamp}"
+    outroot.mkdir(parents=True, exist_ok=True)
+    t0 = time.time()
+    commit = subprocess.run(
+        ["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True, check=False
+    ).stdout.strip()  # only logged
+    with Path(a.log).open("a") as log:
+        log.write(
+            f"== gpu_suite {stamp} worktree={wt} commit={commit} "
+            f"workers={a.workers} parallel={len(par)} serial={len(ser)} ({why})\n"
+        )
+        par_res = run_phase("parallel", make_units(par, cls, times, a.chunk_sec), a.workers, a, log, outroot, tmp)
+        ser_res = run_phase("serial", make_units(ser, cls, times, a.chunk_sec), 1, a, log, outroot, tmp)
+        allres = {**par_res, **ser_res}
+        bad = [i for i, s in allres.items() if s == "TIMEOUT" or (i in par_res and s in ("FAILED", "ERROR"))]
+        diff = 0
+        if bad:  # failed in parallel, or timed out anywhere: once more alone; timeouts re-timed by their own wall time
+            log.write(f"== rerun {len(bad)} tests alone (parallel failures and timeouts)\n")
+            units = make_units(bad, cls, {**times, **load_times([a.log])}, a.chunk_sec)
+            rr = run_phase("rerun", units, 1, a, log, outroot, tmp)
+            for i, s in rr.items():
+                if s in ("PASSED", "SKIPPED") and allres.get(i) in ("FAILED", "ERROR"):
+                    diff += 1
+                    log.write(f"DIFF-PASSED {i}  (failed in parallel, passes alone)\n")
+            allres.update(rr)
+        tally: dict[str, int] = {}
+        for s in allres.values():
+            tally[s] = tally.get(s, 0) + 1
+        log.write(
+            f"== done wall={time.time() - t0:.0f}s tally={tally} "
+            "(FAILED/ERROR = real, TIMEOUT = unit timeout, not a failure)"
+            f" parallel_failures_passing_alone={diff}\n"
+        )
+    shutil.rmtree(tmp, ignore_errors=True)
+    print(f"done, see {a.log}")
+
+
 def main() -> None:
-    if len(sys.argv) > 2 and sys.argv[1] == "_group":
-        return group_main(sys.argv[2])
+    """CLI; `_group SPEC` is the internal entry of one lock group."""
+    if sys.argv[1:2] == ["_group"] and sys.argv[2:]:
+        group_main(sys.argv[2])
+        return
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--worktree", default=".")
     ap.add_argument("--log", required=True)
@@ -310,14 +461,12 @@ def main() -> None:
     times = load_times([*a.times, *a.skip_done])
     ids = collect(wt, a.paths)
     status, files = load_done([a.skip_done] if isinstance(a.skip_done, str) else a.skip_done)
-    todo = [i for i in ids if i.split("::")[0] not in files and status.get(i) not in ("PASSED", "SKIPPED") and re.search(a.only, i)]
-    ser, par = [], []
-    why: dict[str, int] = {}
-    for i in todo:
-        r = cls.serial_reason(i)
-        (ser if r else par).append(i)
-        if r:
-            why[r.split()[0]] = why.get(r.split()[0], 0) + 1
+    todo = [
+        i
+        for i in ids
+        if i.split("::")[0] not in files and status.get(i) not in ("PASSED", "SKIPPED") and re.search(a.only, i)
+    ]
+    ser, par, why = split_serial(todo, cls)
     print(f"collected {len(ids)}, todo {len(todo)}: parallel {len(par)}, serial {len(ser)} {why}", flush=True)
     if a.dry_run:
         for label, grp in (("serial", ser), ("parallel", par)):
@@ -326,34 +475,7 @@ def main() -> None:
                 per[i.split("::")[0]] = per.get(i.split("::")[0], 0) + 1
             print(label, sorted(per.items(), key=lambda kv: -kv[1])[:14])
         return
-    stamp = time.strftime("%Y%m%d_%H%M%S")
-    base = Path(os.environ.get("FF_SUITE_TMP", Path.home() / ".cache/ff_gpu_suite"))
-    outroot, tmp = base / f"run_{stamp}", base / f"tmp_{stamp}"
-    outroot.mkdir(parents=True, exist_ok=True)
-    t0 = time.time()
-    with open(a.log, "a") as log:
-        log.write(f"== gpu_suite {stamp} worktree={wt} commit={subprocess.getoutput('git rev-parse --short HEAD')} "
-                  f"workers={a.workers} parallel={len(par)} serial={len(ser)} ({why})\n")
-        par_res = run_phase("parallel", make_units(par, cls, False, times, a.chunk_sec), a.workers, a, log, outroot, tmp)
-        ser_res = run_phase("serial", make_units(ser, cls, True, times, a.chunk_sec), 1, a, log, outroot, tmp)
-        allres = {**par_res, **ser_res}
-        bad = [i for i, s in allres.items() if s in ("TIMEOUT",) or (i in par_res and s in ("FAILED", "ERROR"))]
-        diff = 0
-        if bad:  # failed in parallel, or timed out anywhere: once more alone; timeouts re-timed by their own wall time
-            log.write(f"== rerun {len(bad)} tests alone (parallel failures and timeouts)\n")
-            rr = run_phase("rerun", make_units(bad, cls, True, {**times, **load_times([a.log])}, a.chunk_sec), 1, a, log, outroot, tmp)
-            for i, s in rr.items():
-                if s in ("PASSED", "SKIPPED") and allres.get(i) in ("FAILED", "ERROR"):
-                    diff += 1
-                    log.write(f"DIFF-PASSED {i}  (failed in parallel, passes alone)\n")
-            allres.update(rr)
-        tally: dict[str, int] = {}
-        for s in allres.values():
-            tally[s] = tally.get(s, 0) + 1
-        log.write(f"== done wall={time.time() - t0:.0f}s tally={tally} (FAILED/ERROR = real, TIMEOUT = unit timeout, not a failure)"
-                  f" parallel_failures_passing_alone={diff}\n")
-    shutil.rmtree(tmp, ignore_errors=True)
-    print(f"done, see {a.log}")
+    run_suite(a, wt=wt, cls=cls, times=times, ser=ser, par=par, why=why)
 
 
 if __name__ == "__main__":

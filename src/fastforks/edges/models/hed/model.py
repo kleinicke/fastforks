@@ -25,6 +25,8 @@ from .net import ControlNetHED_Apache2
 from .params import Params
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from fastforks.edges._runner import Context
 
 
@@ -59,7 +61,7 @@ class Portable(Runner):
             edge = safe_step(edge)
         return {"edges": to_input(edge, image)}
 
-    def _sides(self, x: torch.Tensor) -> tuple[torch.Tensor, ...]:
+    def _sides(self, x: torch.Tensor) -> Sequence[torch.Tensor]:
         """The five side outputs `[B, 1, h, w]` (h, w halved per block) of the detect-size levels `x`."""
         if self.cl:
             x = x.contiguous(memory_format=torch.channels_last)
@@ -113,7 +115,7 @@ class Kernels(Portable):
         with torch.no_grad():
             self.fast = _Net(self.net) if self.dtype == torch.float16 and self.cl else None
 
-    def _sides(self, x: torch.Tensor) -> list[torch.Tensor]:
+    def _sides(self, x: torch.Tensor) -> Sequence[torch.Tensor]:
         """`Portable._sides`, on `fvm_conv` for fp16 CUDA."""
         return super()._sides(x) if self.fast is None else self.fast(x)
 

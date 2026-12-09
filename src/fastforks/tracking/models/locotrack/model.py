@@ -185,7 +185,7 @@ def _dense(conv: torch.nn.Conv2d, shape: tuple[int, int, int]) -> tuple[torch.Te
     """The "SAME" convolution (without bias) of a `[C, H, W]` map as a float32 `[C * H * W, C' * H' * W']` matrix."""
     n = shape[0] * shape[1] * shape[2]
     weight = torch.nn.Parameter(conv.weight.detach().float(), requires_grad=False)
-    probe = Conv2dSamePadding(shape[0], conv.out_channels, conv.kernel_size, conv.stride, padding=0, bias=False)
+    probe = Conv2dSamePadding(shape[0], conv.out_channels, conv.kernel_size, conv.stride, padding=0, bias=False)  # ty: ignore[invalid-argument-type]
     probe.weight = weight
     out = Conv2dSamePadding.forward(probe, torch.eye(n, device=weight.device).view(n, *shape))
     return out.reshape(n, -1), cast("tuple[int, int, int]", tuple(out.shape[1:]))
@@ -297,7 +297,7 @@ def _refine(  # noqa: PLR0913, PLR0917 - same signature as LocoTrack.refine
     b, n, t, _ = points.shape
     bmm = torch.bmm if correlate is None else correlate
     corrs = []
-    for support, grid, cmdtop in zip(supports, f.grids, net.cmdtop_dense, strict=True):
+    for support, grid, cmdtop in zip(supports, f.grids, net.cmdtop_dense, strict=True):  # ty: ignore[invalid-argument-type]
         samples = neighborhood(grid, points, round_xy=False).view(b * n, t * SUPPORT**2, -1)
         query = F.pad(support.reshape(b * n, SUPPORT**2, -1), (0, 0, 0, CORR_PAD - SUPPORT**2)).to(samples.dtype)
         corr = bmm(samples, query.transpose(1, 2))  # [bn, t * 49, CORR_PAD]: aligned rows, zero padding columns
@@ -389,7 +389,7 @@ def _initial(
     cost = torch.einsum("bnc,bthwc->tbnhw", lowres_q, f.grids[1])
     cost_hires = torch.einsum("bnc,bthwc->tbnhw", hires_q, f.grids[0])
     t, b, n, h, w = cost_hires.shape
-    points, stats = initial_heat(cost_hires.reshape(-1, h, w), cost.reshape(-1, *cost.shape[3:]), net.heat_weight, t)
+    points, stats = initial_heat(cost_hires.reshape(-1, h, w), cost.reshape(-1, *cost.shape[3:]), net.heat_weight, t)  # ty: ignore[invalid-argument-type]
     occ = to_float32(net.occ_linear(stats)).reshape(t, b, n, 2).permute(1, 2, 0, 3)
     points = points.view(b, n, t, 2)
     is_query = torch.round(queries[..., :1]) == torch.arange(t, device=queries.device)  # [B, N, T]
@@ -406,7 +406,7 @@ class Kernels(Portable):
         for layer in self.net.modules():
             if isinstance(layer, Conv2dSamePadding):
                 override(layer, _same_conv)
-        self.net.cmdtop_dense = [_cmdtop(cast("CMDTop", cmd)) for cmd in self.net.cmdtop]
+        self.net.cmdtop_dense = [_cmdtop(cast("CMDTop", cmd)) for cmd in self.net.cmdtop]  # ty: ignore[invalid-assignment]
         small = ctx.variant.ref == "locotrack-s@1" and ctx.user_weights is None and ctx.user_state is None
         override(self.net, _refine_small if small else _refine, "refine")
         mixer = self.net.torch_pips_mixer

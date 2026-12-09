@@ -98,7 +98,7 @@ def _sica(
             (b, x.shape[1] + m.depth, h, w), device=x.device, dtype=x.dtype, memory_format=torch.channels_last
         )
         x = packed[:, : x.shape[1]].copy_(x)
-        query = _conv_relu(sr, m.conv_query[1], _conv_relu(sr, m.conv_query[0], x))
+        query = _conv_relu(sr, m.conv_query[1], _conv_relu(sr, m.conv_query[0], x))  # ty: ignore[invalid-argument-type]
         query = query.permute(0, 2, 3, 1).reshape(b, h * w, m.depth)
     elif nhwc:
         x = x.contiguous(memory_format=torch.channels_last)
@@ -115,7 +115,7 @@ def _sica(
         context = torch.bmm(sim, value).permute(0, 2, 1).contiguous().view(b, -1, h, w)
     del sim, value
     if sr is not None:
-        return _sica_out(m, sr, packed, context)
+        return _sica_out(m, sr, packed, context)  # ty: ignore[possibly-unresolved-reference] - bound under the same `sr` check
     x = torch.cat([x, m.conv_out1(context)], dim=1)
     del context
     x = m.conv_out3(m.conv_out2(x))

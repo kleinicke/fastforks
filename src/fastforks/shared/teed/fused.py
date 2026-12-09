@@ -34,7 +34,7 @@ class FusedTED:
         self.net = net.to(memory_format=torch.channels_last)
         self.head = smish.Head(net.block_cat, device)
         ups = (net.up_block_1, net.up_block_2, net.up_block_3)
-        self.out_bias = torch.cat([u.features[-1].bias.detach() for u in ups])
+        self.out_bias = torch.cat([u.features[-1].bias.detach() for u in ups])  # ty: ignore[call-non-callable]
 
     def __call__(self, x: torch.Tensor, safe_steps: int) -> torch.Tensor:
         """`safe_step(edge_map(net(x)), safe_steps)` `[B, h, w]` of `[B, 3, h, w]`, sides multiples of 4."""
@@ -49,11 +49,11 @@ class FusedTED:
         block_2 = smish.bias_act(
             _conv(n.block_2.conv2, smish.bias_act(block_2, n.block_2.conv1.bias, mode=1)), n.block_2.conv2.bias
         )
-        block_2_down, add = smish.pool_add_smish(block_2, _conv(n.side_1.conv, block_1), n.side_1.conv.bias)
+        block_2_down, add = smish.pool_add_smish(block_2, _conv(n.side_1.conv, block_1), n.side_1.conv.bias)  # ty: ignore[invalid-argument-type]
         dense = n.dblock_3.denselayer1
-        new = _conv(dense.conv2, smish.bias_act(_conv(dense.conv1, add), dense.conv1.bias, mode=1))
+        new = _conv(dense.conv2, smish.bias_act(_conv(dense.conv1, add), dense.conv1.bias, mode=1))  # ty: ignore[invalid-argument-type, unresolved-attribute]
         pre = n.pre_dense_3.conv
-        block_3 = smish.bias_act(new, dense.conv2.bias, _conv(pre, block_2_down), pre.bias, mode=2)
+        block_3 = smish.bias_act(new, dense.conv2.bias, _conv(pre, block_2_down), pre.bias, mode=2)  # ty: ignore[invalid-argument-type, unresolved-attribute]
         outputs = [_up(n.up_block_1, block_1), _up(n.up_block_2, block_2), _up(n.up_block_3, block_3)]
         return self.head(outputs, self.out_bias, safe_steps)
 
@@ -61,13 +61,13 @@ class FusedTED:
 def _conv(m: torch.nn.Conv2d | torch.nn.ConvTranspose2d, x: torch.Tensor) -> torch.Tensor:
     """`m(x)` without its bias."""
     if isinstance(m, torch.nn.ConvTranspose2d):
-        return F.conv_transpose2d(x, m.weight, None, m.stride, m.padding, m.output_padding, m.groups, m.dilation)
+        return F.conv_transpose2d(x, m.weight, None, m.stride, m.padding, m.output_padding, m.groups, m.dilation)  # ty: ignore[invalid-argument-type]
     return F.conv2d(x, m.weight, None, m.stride, m.padding, m.dilation, m.groups)
 
 
 def _up(block: torch.nn.Module, x: torch.Tensor) -> torch.Tensor:
     """`UpConvBlock` (1 x 1 conv, Smish, transposed conv per step) without the last bias (the head adds it)."""
-    layers = list(block.features)
+    layers = list(block.features)  # ty: ignore[invalid-argument-type]
     for i in range(0, len(layers), 3):
         conv, _, up = layers[i : i + 3]
         if i:

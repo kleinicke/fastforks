@@ -41,7 +41,7 @@ class FastMHR(MHR):
     def subset(self, vertices: torch.Tensor) -> FastMHR:
         """As `MHR.subset`; the vertex lists follow the new mesh."""
         out = super().subset(vertices)
-        out._lists = None  # noqa: SLF001
+        out._lists = None  # noqa: SLF001  # ty: ignore[unresolved-attribute]
         return out  # ty: ignore[invalid-return-type]
 
     def _vertex_lists(self) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:

@@ -173,7 +173,7 @@ def _kernels_layer(blk: _Layer, dev: torch.device) -> tuple[torch.Tensor, ...]:
         _w4(fc2.weight.detach().float() * g[:, None], dev),
         _h(fc2.bias.detach().float() * g, dev),
         dw.detach().half().float().contiguous().to(dev),
-        blk.depthwise_conv.bias.detach().half().float().contiguous().to(dev),
+        blk.depthwise_conv.bias.detach().half().float().contiguous().to(dev),  # ty: ignore[unresolved-attribute]
     )
 
 

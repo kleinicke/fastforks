@@ -114,11 +114,11 @@ def pad_refiner_width(refiner: ConvRefiner) -> None:
     is unchanged.
     """
     width = refiner.block1[0].in_channels
-    pad = -width % 8
+    pad = -width % 8  # ty: ignore[unsupported-operator]
     if not pad:
         return
-    refiner.pad = pad
-    w = width + pad
+    refiner.pad = pad  # ty: ignore[invalid-assignment]
+    w = width + pad  # ty: ignore[unsupported-operator]
 
     def widen(conv: nn.Conv2d, *, rows: int | None = None, cols: int | None = None) -> None:
         wt = conv.weight.detach()
@@ -135,7 +135,7 @@ def pad_refiner_width(refiner: ConvRefiner) -> None:
         conv.out_channels = out
 
     for block in (refiner.block1, *refiner.hidden_blocks):
-        dw, pw = block[0], block[3]
+        dw, pw = block[0], block[3]  # ty: ignore[not-subscriptable]
         widen(dw, rows=w)
         dw.groups = w
         dw.in_channels = w
@@ -202,7 +202,7 @@ class Kernels(Portable):
                 refiner.correlate = correlate_roma1
         if ctx.device.type == "cuda":
             for refiner in self.net.decoder.conv_refiner.values():
-                pad_refiner_width(refiner)
+                pad_refiner_width(refiner)  # ty: ignore[invalid-argument-type]
         vit = cast("DinoVisionTransformer", self.net.encoder.dinov2)
         use_fast_vit(vit, attn="hh", cache_pos=False)  # upstream: the fp16 table
 

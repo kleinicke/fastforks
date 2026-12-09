@@ -225,7 +225,7 @@ def _conv_small(x, w, bias=None, *, strides, paddings, padding_algorithm, act, *
         pad = list(_pad(paddings))
         out = [(n + 2 * p - k) // st + 1 for n, p, k, st in zip(x.shape[2:], pad, w.shape[2:], strides, strict=True)]
     b = None if bias is None else bias.reshape(-1)
-    y = ocr_levels.conv_small(x, w, b, stride=tuple(strides), pad=tuple(pad), out=tuple(out), act=act)
+    y = ocr_levels.conv_small(x, w, b, stride=tuple(strides), pad=tuple(pad), out=tuple(out), act=act)  # ty: ignore[invalid-argument-type]
     if y is not None:
         return y
     y = _conv(
@@ -907,7 +907,7 @@ class Program(nn.Module):
             steps.append(self.steps[at])
             at += 1
         gates = {outs[0] for name, _, _, outs in steps if name == "se_gate"}
-        self.steps = [
+        self.steps = [  # ty: ignore[invalid-assignment]
             ("se_scale", sorted(ins, key=gates.__contains__), {}, outs)
             if name == "multiply" and len(ins) == 2 and len(gates.intersection(ins)) == 1  # noqa: PLR2004 - map, gate
             else (name, ins, attrs, outs)
@@ -1003,7 +1003,7 @@ class Program(nn.Module):
                     break
                 shift = self._nearest_shift(made.get(a), uses[a])
                 if shift:
-                    new[outs[0]] = ("add_up", [b, step[1][0]], {"shift": shift}, outs)
+                    new[outs[0]] = ("add_up", [b, step[1][0]], {"shift": shift}, outs)  # ty: ignore[index-out-of-bounds]
                     drop.add(a)
                     break
         self.steps = [new.get(s[3][0], s) for s in self.steps if s[3][0] not in drop]

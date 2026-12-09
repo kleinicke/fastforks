@@ -135,15 +135,15 @@ class HgBlock(nn.Module):
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """Run the block."""
         cv = self.aggregation[0].cv
-        if self.light and cv.dw_into:  # the layers write their slices of the concatenation in place
+        if self.light and cv.dw_into:  # the layers write their slices of the concatenation in place  # ty: ignore[unresolved-attribute]
             n, cin, h, w = x.shape
-            buf = buffer_cl(n, self.aggregation[0].conv.in_channels, h, w, x)
-            cv.copy(buf[:, :cin], x)
+            buf = buffer_cl(n, self.aggregation[0].conv.in_channels, h, w, x)  # ty: ignore[invalid-argument-type, unresolved-attribute]
+            cv.copy(buf[:, :cin], x)  # ty: ignore[call-non-callable, unresolved-attribute]
             y, o = x, cin
             for layer in self.layers:
-                c = layer.conv2.conv.out_channels
-                y = layer(y, buf[:, o : o + c])
-                o += c
+                c = layer.conv2.conv.out_channels  # ty: ignore[unresolved-attribute]
+                y = layer(y, buf[:, o : o + c])  # ty: ignore[unsupported-operator]
+                o += c  # ty: ignore[unsupported-operator]
             y = self.aggregation(buf)
             return y + x if self.residual else y
         outs = [x]

@@ -173,6 +173,9 @@ ignore = [
 [tool.ruff.lint.pydocstyle]
 convention = "google"
 
+[tool.ruff.lint.flake8-boolean-trap]
+extend-allowed-calls = ["torch.inference_mode"]  # positional: dynamo rejects `mode=` (tests/test_inference_mode_positional.py)
+
 [tool.ruff.lint.flake8-type-checking]
 runtime-evaluated-base-classes = []
 
@@ -197,6 +200,7 @@ runtime-evaluated-base-classes = []
   "S603",   # subprocess argv built from repo files and fixed tool names, no shell
   "S607",   # `git` from PATH in developer tools
 ]
+"review/run_scripts/*.py" = ["T201", "INP001"]  # maintainers' run scripts: print their report, not a package
 "space/**" = [
   "T201",   # the data script prints
   "INP001", # the Hugging Face Space demo: scripts, not a package
@@ -333,6 +337,8 @@ allowed-unresolved-imports = [
   "pycolmap", "pycolmap.**",  # optional: matching/sfm.py
   "tapirscan",  # the codes extra (ocr.scan_codes)
   "comfy", "comfy.**", "folder_paths",  # ComfyUI (integrations/comfyui runs inside it)
+  "tokenizers",  # SigLIP 2 text (retrieval image_text): the optional transformers install's tokenizer library
+  "playwright", "playwright.**",  # tools/comfyui_ui_check.py, in the ComfyUI venv
 ]
 
 [tool.ty.rules]

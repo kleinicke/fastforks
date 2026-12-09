@@ -330,7 +330,7 @@ def _plain_bn(m: nn.Module) -> bool:
 
 
 class _BnLeafTracer(fx.Tracer):
-    """torch's default tracer, but a plain BN subclass stays one call (it would inline as `F.batch_norm`, unfoldable)."""
+    """Torch's default tracer, but a plain BN subclass stays one call (inlined, `F.batch_norm` is unfoldable)."""
 
     def is_leaf_module(self, m: nn.Module, module_qualified_name: str) -> bool:
         return _plain_bn(m) or super().is_leaf_module(m, module_qualified_name)
@@ -340,7 +340,12 @@ class _Tracer(fx.Tracer):
     """Modules with hooks stay calls (their hooks run), as do FX_LEAVES."""
 
     def is_leaf_module(self, m: nn.Module, module_qualified_name: str) -> bool:
-        return type(m).__name__ in FX_LEAVES or hooked(m) or _plain_bn(m) or super().is_leaf_module(m, module_qualified_name)
+        return (
+            type(m).__name__ in FX_LEAVES
+            or hooked(m)
+            or _plain_bn(m)
+            or super().is_leaf_module(m, module_qualified_name)
+        )
 
 
 def flatten(model: nn.Module) -> fx.GraphModule | None:

@@ -344,7 +344,9 @@ def _refine_warped(
     return torch.sigmoid(unet.conv(y))
 
 
-def _staged_inputs(unet: torch.nn.Module, parts: tuple[torch.Tensor, ...], dtype: torch.dtype, fmt: object) -> list:
+def _staged_inputs(
+    unet: torch.nn.Module, parts: tuple[torch.Tensor, ...], dtype: torch.dtype, fmt: torch.memory_format
+) -> list:
     """The U-Net's leading inputs; Kernels' padded down0 gets zero channels appended to the mask (before the flow)."""
     ins = [p.to(dtype, memory_format=fmt) for p in parts]
     if pad := getattr(unet, "pad_in", 0):
@@ -507,8 +509,14 @@ def _conv_prelu(conv: torch.nn.Conv2d, act: torch.nn.PReLU, x: torch.Tensor) -> 
         else:
             sr_ops.bias_activation(y, bias, act.weight)
 
-    return cudnn_hacc.conv_half_acc(  # ty: ignore[invalid-argument-type]
-        x, conv.weight, conv.bias, conv.padding, conv.stride, conv.dilation, epilogue=epilogue
+    return cudnn_hacc.conv_half_acc(
+        x,
+        conv.weight,
+        conv.bias,
+        conv.padding,  # ty: ignore[invalid-argument-type]
+        conv.stride,
+        conv.dilation,
+        epilogue=epilogue,
     )
 
 
@@ -523,15 +531,15 @@ def _fusable(m: torch.nn.Module, act: torch.nn.Module) -> bool:
     if not (isinstance(act, torch.nn.PReLU) and act.weight.numel() == getattr(m, "out_channels", 0) > 1):
         return False
     if base_type(m) is torch.nn.Conv2d:
-        return m.groups == 1 and m.bias is not None
+        return m.groups == 1 and m.bias is not None  # ty: ignore[invalid-return-type]
     return (
-        base_type(m) is torch.nn.ConvTranspose2d
+        base_type(m) is torch.nn.ConvTranspose2d  # ty: ignore[invalid-return-type]
         and m.kernel_size == (4, 4)
         and m.stride == (2, 2)
         and m.padding == (1, 1)
         and m.groups == 1
         and m.bias is not None
-        and m.out_channels % 8 == 0
+        and m.out_channels % 8 == 0  # ty: ignore[unsupported-operator]
     )
 
 
@@ -562,7 +570,7 @@ def _sequential(seq: torch.nn.Sequential, x: torch.Tensor) -> torch.Tensor:
         m = mods[i]
         if i + 1 < len(mods) and _fusable(m, mods[i + 1]):
             fn = _conv_prelu if isinstance(m, torch.nn.Conv2d) else _deconv_prelu
-            x = fn(m, mods[i + 1], x)
+            x = fn(m, mods[i + 1], x)  # ty: ignore[invalid-argument-type]
             i += 2
         else:
             x = m(x)
@@ -575,7 +583,7 @@ def _mlp(mlp: Mlp, x: torch.Tensor, h: int, w: int) -> torch.Tensor:
     y = mlp.fc1(x)
     b, n, c = y.shape
     dw = mlp.dwconv.dwconv
-    z = fvm.dwconv(y.view(b, h, w, c).permute(0, 3, 1, 2), dw.w_rsc, dw.bias, [1, 1], [1, 1], _GELU)
+    z = fvm.dwconv(y.view(b, h, w, c).permute(0, 3, 1, 2), dw.w_rsc, dw.bias, [1, 1], [1, 1], _GELU)  # ty: ignore[invalid-argument-type]
     return mlp.fc2(z.permute(0, 2, 3, 1).reshape(b, n, c))
 
 
@@ -597,16 +605,16 @@ class Kernels(Portable):
             elif isinstance(m, torch.nn.ConvTranspose2d) and base_type(m) is torch.nn.ConvTranspose2d:
                 override(m, _hacc_deconv)  # Unet's up blocks: kernel 4, stride 2, padding 1, groups 1
                 m.register_buffer("parity", parity_weight(m.weight.detach()), persistent=False)
-            elif base_type(m) is torch.nn.Sequential and any(_fusable(a, b) for a, b in itertools.pairwise(m)):
+            elif base_type(m) is torch.nn.Sequential and any(_fusable(a, b) for a, b in itertools.pairwise(m)):  # ty: ignore[invalid-argument-type]
                 override(m, _sequential)
-            elif base_type(m) is Mlp and m.fc1.out_features % 8 == 0:
-                dw = m.dwconv.dwconv
-                dw.register_buffer("w_rsc", dw.weight.detach()[:, 0].permute(1, 2, 0).contiguous(), persistent=False)
+            elif base_type(m) is Mlp and m.fc1.out_features % 8 == 0:  # ty: ignore[unresolved-attribute, unsupported-operator]
+                dw = m.dwconv.dwconv  # ty: ignore[unresolved-attribute]
+                dw.register_buffer("w_rsc", dw.weight.detach()[:, 0].permute(1, 2, 0).contiguous(), persistent=False)  # ty: ignore[call-non-callable, unresolved-attribute]
                 override(m, _mlp)
         for hd in self.net.modules():
             if base_type(hd) is Head:
-                hd.pad_in = _pad_input(hd.conv[0][0], hd.conv[0][0].in_channels)
-        self.net.unet.pad_in = _pad_input(self.net.unet.down0.conv1[0], _UNET_ZEROS_AT)
+                hd.pad_in = _pad_input(hd.conv[0][0], hd.conv[0][0].in_channels)  # ty: ignore[invalid-argument-type, invalid-assignment, not-subscriptable, unresolved-attribute]
+        self.net.unet.pad_in = _pad_input(self.net.unet.down0.conv1[0], _UNET_ZEROS_AT)  # ty: ignore[invalid-assignment]
         after = cudnn_hacc.capture_after()
         self.graphs = (
             GraphCache(self._eager, graphs=1, capture_after=after, capture_warmup=cudnn_hacc.BUILD_AFTER > 0)

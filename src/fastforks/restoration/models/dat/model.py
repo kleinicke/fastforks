@@ -580,9 +580,9 @@ class Kernels(Portable):
             if isinstance(m, Adaptive_Spatial_Attention):
                 # both branches' windows in one kernel each, straight from the QKV tokens (no window, roll, padding
                 # or output copies)
-                if all(_window_supported(a) for a in m.attns):
+                if all(_window_supported(a) for a in m.attns):  # ty: ignore[invalid-argument-type]
                     for a in m.attns:
-                        a.register_buffer("table", _position_table(a), persistent=False)
+                        a.register_buffer("table", _position_table(a), persistent=False)  # ty: ignore[invalid-argument-type]
                     override(m, _cuda_spatial)
                 else:
                     override(m, _cuda_spatial_unfused)

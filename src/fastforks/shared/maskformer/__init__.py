@@ -328,7 +328,7 @@ def _oneformer_layer_keep(  # noqa: PLR0913, PLR0917 - the signature of transfor
     attention_mask: torch.Tensor,
     query_embeddings: torch.Tensor | None = None,
     output_attentions: bool | None = False,  # noqa: FBT001, FBT002
-) -> tuple[torch.Tensor, ...]:
+) -> tuple[torch.Tensor | None, ...]:
     """`_oneformer_layer` with the keep mask of `_prediction_heads_keep`: the masked cross-attention through SDPA.
 
     No attention weights: with `output_attentions` (the checkpoints' config) the layer returns `None` for them.
@@ -418,7 +418,7 @@ def _head_state(m: _Hf, last: int) -> None:
 
 def _prediction_heads_keep(
     self: _Hf, output: torch.Tensor, mask_features: torch.Tensor, attention_mask_target_size: tuple[int, int]
-) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor | None]:
     """Transformers' `forward_prediction_heads` with a keep mask for all heads.
 
     The attention mask is `[B, 1, Q, N]` (True: attend) instead of the `[B * heads, Q, N]` block mask.
@@ -470,7 +470,7 @@ def _mha_block_mask(
 
 def _mask2former_predictor(
     self: _Hf, outputs: torch.Tensor, pixel_embeddings: torch.Tensor, attention_mask_target_size: tuple[int, int]
-) -> tuple[torch.Tensor, torch.Tensor]:
+) -> tuple[torch.Tensor, torch.Tensor | None]:
     """Transformers' `Mask2FormerMaskPredictor.forward` with one block mask `[B, 1, Q, N]` for all heads.
 
     The same mask values as the `[B * heads, Q, N]` mask, for `_mha_block_mask`.

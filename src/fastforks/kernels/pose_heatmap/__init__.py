@@ -1,6 +1,7 @@
 """Pose heatmap kernels: the UDP crop gather (bit-identical to the portable loop), the heatmap maximum + DARK points."""
 
 from pathlib import Path
+from typing import Any
 
 import torch
 
@@ -57,7 +58,7 @@ def heatmap_decode(
     if hm.dtype not in {torch.float16, torch.float32} or w > DECODE_MAX_WIDTH or gauss.numel() != 11:  # noqa: PLR2004
         msg = f"heatmap_decode: expects fp16 / float32 maps at most {DECODE_MAX_WIDTH} wide and 11 taps"
         raise ValueError(msg)
-    f32 = {"dtype": torch.float32, "device": hm.device}
+    f32: dict[str, Any] = {"dtype": torch.float32, "device": hm.device}
     score, peak, near = torch.empty(p, k, **f32), torch.empty(p, k, **f32), torch.empty(p, k, 7, **f32)
     index = torch.empty(p, k, dtype=torch.int32, device=hm.device)
     threads = -(-w // 32) * 32

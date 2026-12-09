@@ -126,8 +126,14 @@ class Portable(Runner):
 
 
 def _hacc_conv(conv: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
-    return cudnn_hacc.conv_half_acc(  # ty: ignore[invalid-argument-type]
-        x, conv.weight, conv.bias, conv.padding, conv.stride, conv.dilation, fuse_bias=True
+    return cudnn_hacc.conv_half_acc(
+        x,
+        conv.weight,
+        conv.bias,
+        conv.padding,  # ty: ignore[invalid-argument-type]
+        conv.stride,
+        conv.dilation,
+        fuse_bias=True,
     )
 
 
@@ -190,9 +196,9 @@ def _fused_trunk(m: RRDBNet, feature: torch.Tensor) -> torch.Tensor:
                 copy=start if last else None,
             )
     last_out = pair[i][:, :c]
-    del start, pair, packed  # free the other buffer before the output is allocated
+    del start, pair, packed  # free the other buffer before the output is allocated  # ty: ignore[possibly-unresolved-reference] - bound by the non-empty loop
     out = torch.empty_like(feature, memory_format=torch.channels_last)
-    return lib.conv(last_out, m.conv_body.weight, m.conv_body.bias, out, residual=feature, scale=1.0)
+    return lib.conv(last_out, m.conv_body.weight, m.conv_body.bias, out, residual=feature, scale=1.0)  # ty: ignore[invalid-argument-type]
 
 
 def _fusable(m: RRDBNet) -> bool:

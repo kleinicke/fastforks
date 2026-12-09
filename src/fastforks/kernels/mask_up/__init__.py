@@ -80,7 +80,7 @@ def sigmoid_rows(  # noqa: PLR0913, PLR0917 - the three sizes, the row block
     if not supported(masks, mid, crop, size) or out.shape != (1, q, rows, size[1]) or not out.is_contiguous():
         msg = "mask_up: needs contiguous fp16 CUDA masks [1, Q, h, w] and out [1, Q, rows, W]"
         raise ValueError(msg)
-    tx, (r, c, h, smem) = _tile(masks, mid, crop, size)
+    tx, (r, c, h, smem) = _tile(masks, mid, crop, size)  # ty: ignore[not-iterable] - `supported` rules out None
     load(masks.device).launch(
         f"mask_up{tx}", (-(-size[1] // tx), -(-rows // _TY), -(-q // QPER)), (tx // 8 * _TY, 1, 1),
         masks, out, q, hm, wm, *mid, *crop, *size, row0, rows, QPER, r, c, h, smem=smem,

@@ -102,7 +102,7 @@ def _inference_gru(
         return ConvGRU.forward(gru, hidden, cz, cr, cq, *inputs)
     packed = _pack(hidden, inputs)
     hc = hidden.shape[1]
-    gates = gru.convzr(packed)
+    gates = gru.convzr(packed)  # ty: ignore[call-non-callable]
     update = torch.sigmoid(gates[:, :hc] + cz)
     reset = torch.sigmoid(gates[:, hc:] + cr)
     del gates
@@ -132,7 +132,7 @@ def _gru_joint_context(
     """`_inference_gru` with the gate context in one buffer; bit-equal (the same adds, in place and contiguous)."""
     packed = _pack(hidden, inputs)
     hc = hidden.shape[1]
-    gates = gru.convzr(packed).add_(czr).sigmoid_()
+    gates = gru.convzr(packed).add_(czr).sigmoid_()  # ty: ignore[call-non-callable]
     torch.mul(gates[:, hc:], hidden, out=packed[:, :hc])
     candidate = gru.convq(packed).add_(cq).tanh_()
     del packed
@@ -151,12 +151,17 @@ def _merge_gate_convs(decoder: nn.Module, *, channels_last: bool) -> None:
             z, r = gru.convz, gru.convr
             w = z.weight
             merged = nn.Conv2d(
-                z.in_channels, 2 * z.out_channels, z.kernel_size, padding=z.padding, device=w.device, dtype=w.dtype
+                z.in_channels,
+                2 * z.out_channels,
+                z.kernel_size,  # ty: ignore[invalid-argument-type]
+                padding=z.padding,  # ty: ignore[invalid-argument-type]
+                device=w.device,
+                dtype=w.dtype,
             )
             merged.weight.data = torch.cat([z.weight.data, r.weight.data]).contiguous(memory_format=fmt)
-            merged.bias.data = torch.cat([z.bias.data, r.bias.data])
+            merged.bias.data = torch.cat([z.bias.data, r.bias.data])  # ty: ignore[invalid-assignment, unresolved-attribute]
             z.weight.data, r.weight.data = merged.weight.data.split(z.out_channels)
-            z.bias.data, r.bias.data = merged.bias.data.split(z.out_channels)
+            z.bias.data, r.bias.data = merged.bias.data.split(z.out_channels)  # ty: ignore[invalid-assignment, unresolved-attribute]
             gru.convzr = merged
 
 
@@ -324,7 +329,7 @@ def _fused_gru_weights(gru: ConvGRU) -> None:
     """
     c = gru.convq.weight.shape[1]
     widths = {2 * _HIDDEN: (_HIDDEN, _HIDDEN), 3 * _HIDDEN: (_HIDDEN,) * 3}.get(c, (_HIDDEN, c - 2 * _HIDDEN, _HIDDEN))
-    if sum(widths) != c or gru.convq.weight.shape[0] != _HIDDEN or gru.convzr.weight.shape[0] != 2 * _HIDDEN:
+    if sum(widths) != c or gru.convq.weight.shape[0] != _HIDDEN or gru.convzr.weight.shape[0] != 2 * _HIDDEN:  # ty: ignore[not-subscriptable, unresolved-attribute]
         msg = "Metric3D kernels: unexpected ConvGRU geometry"
         raise ValueError(msg)
 
@@ -334,8 +339,8 @@ def _fused_gru_weights(gru: ConvGRU) -> None:
             memory_format=torch.channels_last
         )
 
-    gru.fused_widths = widths
-    gru.fused_zr, gru.fused_q = pad(gru.convzr.weight.data), pad(gru.convq.weight.data)
+    gru.fused_widths = widths  # ty: ignore[invalid-assignment]
+    gru.fused_zr, gru.fused_q = pad(gru.convzr.weight.data), pad(gru.convq.weight.data)  # ty: ignore[invalid-argument-type, unresolved-attribute]
 
 
 class _FusedGRU:
@@ -351,7 +356,7 @@ class _FusedGRU:
     ) -> None:
         """`czr` / `cq` get the conv biases added in place; `zr` (>= `h.numel() * 2` elements): the gate scratch."""
         self.gru, self.h = gru, h
-        widths = [_pad8(w) for w in gru.fused_widths]
+        widths = [_pad8(w) for w in gru.fused_widths]  # ty: ignore[invalid-argument-type, not-iterable]
         self.starts = [sum(widths[:i]) for i in range(len(widths))]
         ctot, (_, _, hh, ww) = sum(widths), h.shape
         self.hw = (hh, ww)
@@ -359,7 +364,7 @@ class _FusedGRU:
         self.hx = torch.empty((1, ctot, hh, ww), dtype=h.dtype, device=h.device, memory_format=cl).zero_()  # pads: 0
         self.rhx = torch.zeros_like(self.hx)
         self.hx[:, :_HIDDEN].copy_(h)
-        bzr, bq = gru.convzr.bias.view(1, -1, 1, 1), gru.convq.bias.view(1, -1, 1, 1)
+        bzr, bq = gru.convzr.bias.view(1, -1, 1, 1), gru.convq.bias.view(1, -1, 1, 1)  # ty: ignore[call-non-callable, unresolved-attribute]
         self.czr, self.cq = czr.add_(bzr).contiguous(memory_format=cl), cq.add_(bq).contiguous(memory_format=cl)
         self.zr = torch.empty(2 * h.numel(), dtype=h.dtype, device=h.device) if zr is None else zr  # z | r per pixel
         self.e0 = ConvEpiArgs(
@@ -392,8 +397,8 @@ class _FusedGRU:
         """Update the state in place: `h <- GRU(h, x)`."""
         g = self.gru
         if not (
-            cnn_kernels.cutlass(self.cfg, self.hx, g.fused_zr, self.hw, self.e0)
-            and cnn_kernels.cutlass(self.cfg, self.rhx, g.fused_q, self.hw, self.e1)
+            cnn_kernels.cutlass(self.cfg, self.hx, g.fused_zr, self.hw, self.e0)  # ty: ignore[invalid-argument-type]
+            and cnn_kernels.cutlass(self.cfg, self.rhx, g.fused_q, self.hw, self.e1)  # ty: ignore[invalid-argument-type]
         ):
             msg = "cutlass_conv: Metric3D GRU conv geometry not supported"
             raise RuntimeError(msg)
@@ -407,7 +412,7 @@ def _fused_levels(ub: Any, net: list[torch.Tensor], inp: list[list[torch.Tensor 
         net[i] = t.half().contiguous(memory_format=torch.channels_last)
     grus = (ub.gru08, ub.gru16, ub.gru32)
     zr = torch.empty(2 * max(h.numel() for h in net), dtype=torch.float16, device=net[0].device)  # levels run in turn
-    return [_FusedGRU(g, h, c[0], c[2], zr) for g, h, c in zip(grus, net, inp, strict=True)]
+    return [_FusedGRU(g, h, c[0], c[2], zr) for g, h, c in zip(grus, net, inp, strict=True)]  # ty: ignore[invalid-argument-type]
 
 
 def _iteration_fused(

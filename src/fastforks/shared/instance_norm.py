@@ -182,13 +182,13 @@ def fuse_unimatch_encoder(net: nn.Module) -> int:
     count = 0
     for enc in [m for m in net.modules() if base_type(m).__name__ == "CNNEncoder"]:
         blocks = [m for m in enc.modules() if base_type(m).__name__ == "ResidualBlock"]
-        starts = [layer[0] for layer in (enc.layer2, enc.layer3)]
-        if not (all(is_in_resblock(b) for b in blocks) and all(b.downsample is not None for b in starts)):
+        starts = [layer[0] for layer in (enc.layer2, enc.layer3)]  # ty: ignore[not-subscriptable]
+        if not (all(is_in_resblock(b) for b in blocks) and all(b.downsample is not None for b in starts)):  # ty: ignore[unresolved-attribute]
             msg = f"UniMatch kernels: unexpected ResidualBlock layout in {type(enc).__name__}"
             raise RuntimeError(msg)
         for b in blocks:
             override(b, resblock_forward)
-        override(enc.norm1, _stem_norm_relu)
+        override(enc.norm1, _stem_norm_relu)  # ty: ignore[invalid-argument-type]
         enc.relu1 = nn.Identity()
         enc.to(memory_format=CL)
         count += 1

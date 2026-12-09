@@ -61,7 +61,7 @@ import urllib.parse
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import IO, TYPE_CHECKING
+from typing import IO, TYPE_CHECKING, Any
 
 import platformdirs
 
@@ -820,7 +820,7 @@ def locate(  # noqa: PLR0913 - the arguments of the fetch choke point
             spec, group=group, env_var=env_var, allow_download=allow_download, siblings=siblings, hint=hint,
             burst=burst, model=model, count=count,
         )  # fmt: skip
-    local = {"group": group, "env_var": env_var, "allow_download": False, "model": model}
+    local: dict[str, Any] = {"group": group, "env_var": env_var, "allow_download": False, "model": model}
     for one in (fp16, spec):  # the float16 copy first: both local means the smaller one
         with contextlib.suppress(WeightsDownloadError, WeightsHashError):
             return _locate(one, **local)

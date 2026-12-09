@@ -350,10 +350,10 @@ class _FrameMotion:
         from fastforks.kernels import frame_attn  # noqa: PLC0415 - gated lib
 
         tt = module.temporal_transformer
-        (blk,) = tt.transformer_blocks
+        (blk,) = tt.transformer_blocks  # ty: ignore[not-iterable, unresolved-attribute]
         self.k, self.fa, self.acc32 = k, frame_attn, acc32
-        self.gn = (tt.norm.num_groups, tt.norm.weight, tt.norm.bias, tt.norm.eps)
-        self.proj_in, self.proj_out = (tt.proj_in.weight, tt.proj_in.bias), (tt.proj_out.weight, tt.proj_out.bias)
+        self.gn = (tt.norm.num_groups, tt.norm.weight, tt.norm.bias, tt.norm.eps)  # ty: ignore[unresolved-attribute]
+        self.proj_in, self.proj_out = (tt.proj_in.weight, tt.proj_in.bias), (tt.proj_out.weight, tt.proj_out.bias)  # ty: ignore[unresolved-attribute]
         self.attn = [
             (
                 (n.weight, n.bias, n.eps),
@@ -370,16 +370,16 @@ class _FrameMotion:
         self.ff2 = (blk.ff.net[2].weight, blk.ff.net[2].bias)
         # GEGLU projection chunks of half the L2 (>= 16 MB): the fa_geglu and ff2 reads mostly hit L2
         # (RTX 5060 Ti, 32 MB L2: 64 -> 16 MB chunks = -0.9 ms per 32-frame window, results/kgap_trt/vda3)
-        l2 = torch.cuda.get_device_properties(module.temporal_transformer.proj_in.weight.device).L2_cache_size
+        l2 = torch.cuda.get_device_properties(module.temporal_transformer.proj_in.weight.device).L2_cache_size  # ty: ignore[invalid-argument-type, unresolved-attribute]
         self.ff_chunk = min(_TEMPORAL_CHUNK_BYTES, max(16 << 20, l2 // 2))
 
     @staticmethod
     def supported(module: nn.Module) -> bool:
         """Whether `module` has the structure this path computes (else the module runs)."""
         tt = module.temporal_transformer
-        if len(tt.transformer_blocks) != 1:
+        if len(tt.transformer_blocks) != 1:  # ty: ignore[invalid-argument-type, unresolved-attribute]
             return False
-        blk = tt.transformer_blocks[0]
+        blk = tt.transformer_blocks[0]  # ty: ignore[not-subscriptable, unresolved-attribute]
         return all(
             a.pos_encoder is not None
             and a.group_norm is None
@@ -387,8 +387,8 @@ class _FrameMotion:
             and a.to_k.bias is None
             and a.to_v.bias is None
             and isinstance(a.to_out[0], nn.Linear)
-            for a in blk.attention_blocks
-        ) and isinstance(blk.ff.net[0], GEGLU)
+            for a in blk.attention_blocks  # ty: ignore[unresolved-attribute]
+        ) and isinstance(blk.ff.net[0], GEGLU)  # ty: ignore[unresolved-attribute]
 
     def __call__(self, x: torch.Tensor) -> torch.Tensor:
         """Refined NHWC maps of one clip's `[F, gh, gw, C]` (F <= 32)."""
@@ -396,7 +396,7 @@ class _FrameMotion:
         f, gh, gw, c = x.shape
         p, m = gh * gw, x.numel() // c
         groups, gw_, gb, eps = self.gn
-        h = k.gemm(fa.group_norm(x, groups, gw_, gb, eps).view(m, c), *self.proj_in, acc32=a32)
+        h = k.gemm(fa.group_norm(x, groups, gw_, gb, eps).view(m, c), *self.proj_in, acc32=a32)  # ty: ignore[invalid-argument-type]
         for ln, pe, wqkv, (wo, bo), heads, sc in self.attn:
             qkv = k.gemm(fa.layer_norm(h, *ln, pe=pe[:f], positions=p), wqkv, acc32=a32)
             k.gemm(fa.attention(qkv, f, p, heads, sc), wo, bo, res=h, out=h, acc32=a32)
@@ -408,7 +408,7 @@ class _FrameMotion:
             k.gemm(fa.geglu(u), *self.ff2, res=h[i : i + rows], out=h[i : i + rows], acc32=a32)
             del u
         del n
-        return k.gemm(h, *self.proj_out, res=x.view(m, c), acc32=a32).view(f, gh, gw, c)
+        return k.gemm(h, *self.proj_out, res=x.view(m, c), acc32=a32).view(f, gh, gw, c)  # ty: ignore[invalid-argument-type]
 
 
 _FRAME_ACC32 = True  # fixed: fp32-accumulate GEMMs in the frame_attn motion modules (results/kgap_trt/vda2)

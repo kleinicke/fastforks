@@ -79,7 +79,7 @@ class _BlockLayer:
         y = torch.bmm(self.weight, x).view(-1, 3, b)[self.rows]  # [blocks, 3, B]
         if y.device.type == "mps":  # no segment_reduce kernel there (torch 2.14): `self.vertex` is the rows' segment
             return y.new_zeros(self.lengths.numel(), 3, b).index_add_(0, self.vertex, y).permute(2, 0, 1)
-        return torch.segment_reduce(y, "sum", lengths=self.lengths, axis=0).permute(2, 0, 1)
+        return torch.segment_reduce(y, "sum", lengths=self.lengths, axis=0).permute(2, 0, 1)  # ty: ignore[unresolved-attribute] - not in torch's stubs
 
     def subset(self, keep: torch.Tensor) -> _DenseLayer:
         """The dense layer of the vertices `keep` alone (a few hundred: a GEMM is faster)."""

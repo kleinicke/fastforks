@@ -143,8 +143,8 @@ class Kernels(_Matting):
         tr, s = self.resize, self.ctx.params.size
         if tr is None or not (image.dtype == torch.float32 and image.shape[1] == 3 and tr.supported(image)):  # noqa: PLR2004 - RGB
             return super().__call__(image, trimap)
-        y = self._net(tr.bilinear_cl(image, (s, s), *self.norm))
-        return {"alpha": tr.bilinear_minmax(y, image.shape[-2:], _TINY)[:, 0]}
+        y = self._net(tr.bilinear_cl(image, (s, s), *self.norm))  # ty: ignore[not-iterable]
+        return {"alpha": tr.bilinear_minmax(y, image.shape[-2:], _TINY)[:, 0]}  # ty: ignore[invalid-argument-type]
 
 
 RUNNERS = {

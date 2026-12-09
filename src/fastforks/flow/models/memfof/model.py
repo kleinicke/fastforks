@@ -101,7 +101,7 @@ def _refine_fused(block: ConvNextBlock, image: torch.Tensor) -> torch.Tensor:
     copies in the 1080 x 1920 forward); here the tensors stay fp16 and the 2048-wide hidden layer is one GEMM + GELU.
     """
     f = _FUSED[0]
-    ln_w, ln_b, gamma = block._fused  # noqa: SLF001 - fp16 LayerNorm parameters and fp32 layer scale
+    ln_w, ln_b, gamma = block._fused  # noqa: SLF001 - fp16 LayerNorm parameters and fp32 layer scale  # ty: ignore[not-iterable]
     x = image if image.dtype == torch.float16 else image.half()
     x = x.contiguous(memory_format=torch.channels_last)
     b, c, h, w = x.shape
@@ -122,8 +122,15 @@ def _hacc_block_conv(
         raft_flow.bias_res_relu_(y, bias, res, relu=relu)
 
     x = x if x.dtype == torch.float16 else x.half()
-    return cudnn_hacc.conv_half_acc(  # ty: ignore[invalid-argument-type]
-        x, conv.weight, conv.bias, conv.padding, conv.stride, conv.dilation, fuse_bias=True, epilogue=epilogue
+    return cudnn_hacc.conv_half_acc(
+        x,
+        conv.weight,
+        conv.bias,
+        conv.padding,  # ty: ignore[invalid-argument-type]
+        conv.stride,
+        conv.dilation,
+        fuse_bias=True,
+        epilogue=epilogue,
     )
 
 
@@ -169,8 +176,14 @@ def _basic_block(block: BasicBlock, x: torch.Tensor) -> torch.Tensor:
 def _hacc_conv(conv: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
     """`Conv2d` with fp16 accumulation (cuDNN half-compute plan), fp16 in and out."""
     x = x if x.dtype == torch.float16 else x.half()
-    return cudnn_hacc.conv_half_acc(  # ty: ignore[invalid-argument-type]
-        x, conv.weight, conv.bias, conv.padding, conv.stride, conv.dilation, fuse_bias=True
+    return cudnn_hacc.conv_half_acc(
+        x,
+        conv.weight,
+        conv.bias,
+        conv.padding,  # ty: ignore[invalid-argument-type]
+        conv.stride,
+        conv.dilation,
+        fuse_bias=True,
     )
 
 
@@ -278,7 +291,7 @@ def _fold_batchnorms(net: torch.nn.Module) -> None:
         if isinstance(mod, torch.nn.Sequential):
             for i in range(len(mod) - 1):
                 if isinstance(mod[i], torch.nn.Conv2d) and isinstance(mod[i + 1], torch.nn.BatchNorm2d):
-                    fold_bn(mod[i], mod[i + 1])
+                    fold_bn(mod[i], mod[i + 1])  # ty: ignore[invalid-argument-type]
                     mod[i + 1] = torch.nn.Identity()
         for name, child in list(mod.named_children()):
             conv = getattr(mod, "conv" + name[2:], None) if name.startswith("bn") else None
@@ -303,11 +316,11 @@ class Kernels(Portable):
                 override(m, _hacc_conv)
                 m._hacc = True  # noqa: SLF001 - read by `_basic_block`
         for block in self.net.update_block.refine:
-            if block.gamma is not None and block.pwconv1.in_features % 8 == 0 and block.pwconv1.out_features % 8 == 0:
-                block._fused = (  # noqa: SLF001
-                    block.norm.weight.detach().half(),
-                    block.norm.bias.detach().half(),
-                    block.gamma.detach().float().contiguous(),
+            if block.gamma is not None and block.pwconv1.in_features % 8 == 0 and block.pwconv1.out_features % 8 == 0:  # ty: ignore[unresolved-attribute, unsupported-operator]
+                block._fused = (  # noqa: SLF001  # ty: ignore[invalid-assignment]
+                    block.norm.weight.detach().half(),  # ty: ignore[call-non-callable, unresolved-attribute]
+                    block.norm.bias.detach().half(),  # ty: ignore[call-non-callable, unresolved-attribute]
+                    block.gamma.detach().float().contiguous(),  # ty: ignore[call-non-callable]
                 )
                 override(block, _refine_fused)
         precise = "pad_conv" in ctx.card.kernel_libs_on(ctx.device) and precise_conv.available(ctx.device)
@@ -315,7 +328,7 @@ class Kernels(Portable):
             if isinstance(m, BasicBlock):
                 override(m, _basic_block)
                 for conv in (m.conv1, m.conv2):
-                    conv._precise = precise and conv.dilation == (1, 1) and conv.groups == 1  # noqa: SLF001
+                    conv._precise = precise and conv.dilation == (1, 1) and conv.groups == 1  # noqa: SLF001  # ty: ignore[invalid-assignment]
         self.lookup = functools.partial(_kernel_lookup, raft_flow.load(ctx.device))
         head = self.net.upsample_weight[-1]
         # Only the second 9 x 16² logits produce the forward flow returned by this task.

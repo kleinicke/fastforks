@@ -130,40 +130,40 @@ class _Net:
         for name in ("block1_1", "block1_2", "block1_3", *(f"block{s}_{j}" for s in (2, 3, 4) for j in range(1, 5))):
             b = getattr(net, name)
             ci, co = _up8(b.conv1.weight.shape[0]), _up8(b.conv2.weight.shape[0])
-            dw = _pad(b.conv1.weight[:, 0], ci).permute(1, 2, 0).contiguous()  # [R, S, C]
+            dw = _pad(b.conv1.weight[:, 0], ci).permute(1, 2, 0).contiguous()  # [R, S, C]  # ty: ignore[unresolved-attribute]
             sc = (_pad(b.shortcut.weight, co, ci), _pad(b.shortcut.bias, co)) if b.stride > 1 else None
             self.blocks.append((dw, b.conv1.padding, _pad(b.conv2.weight, co, ci), sc))
         self.branches = []
         for cd, sa, mr in zip(net.dilations, net.attentions, net.conv_reduces, strict=True):
-            w1 = cd.conv1.weight
+            w1 = cd.conv1.weight  # ty: ignore[unresolved-attribute]
             dil = [
-                (c.weight.contiguous(memory_format=_CL), c.padding, c.dilation)
+                (c.weight.contiguous(memory_format=_CL), c.padding, c.dilation)  # ty: ignore[call-non-callable, unresolved-attribute]
                 for c in (cd.conv2_1, cd.conv2_2, cd.conv2_3, cd.conv2_4)
             ]
-            self.branches.append((_pad(w1, w1.shape[0], _up8(w1.shape[1])), cd.conv1.bias, dil, sa, mr.conv))
+            self.branches.append((_pad(w1, w1.shape[0], _up8(w1.shape[1])), cd.conv1.bias, dil, sa, mr.conv))  # ty: ignore[invalid-argument-type, not-subscriptable, unresolved-attribute]
         self.classifier = net.classifier
 
     def __call__(self, x: torch.Tensor) -> torch.Tensor:
         """The fused sigmoid map `[B, 1, H, W]` of the fp16 BGR input `x` in [0, 1]."""
         size = x.shape[2:]
-        x = F.conv2d(x.contiguous(memory_format=_CL), self.init[0], None, 1, self.init[1])
+        x = F.conv2d(x.contiguous(memory_format=_CL), self.init[0], None, 1, self.init[1])  # ty: ignore[no-matching-overload]
         feats = []
         for dw, pad, w2, sc in self.blocks:
             if sc is not None:  # stride 2: max pool, 1x1 shortcut
                 feats.append(x)
                 x = conv_ops.maxpool(x, (2, 2), (2, 2), (0, 0))
             y = conv_ops.dwconv(x, dw, None, (1, 1), pad, 1)  # + ReLU
-            res = x if sc is None else conv_ops.conv_fused(x, *sc, None, (0, 0), (1, 1), 0)
-            x = conv_ops.conv_fused(y, w2, None, res, (0, 0), (1, 1), 0)
+            res = x if sc is None else conv_ops.conv_fused(x, *sc, None, (0, 0), (1, 1), 0)  # ty: ignore[invalid-argument-type]
+            x = conv_ops.conv_fused(y, w2, None, res, (0, 0), (1, 1), 0)  # ty: ignore[invalid-argument-type]
         feats.append(x)
         maps = []
         for xi, (w1, b1, dil, sa, reduce) in zip(feats, self.branches, strict=True):  # CDCM, CSAM, MapReduce
-            h = conv_ops.conv_fused(F.relu(xi), w1, b1, None, (0, 0), (1, 1), 0)
-            s = F.conv2d(h, dil[0][0], None, 1, dil[0][1], dil[0][2])
+            h = conv_ops.conv_fused(F.relu(xi), w1, b1, None, (0, 0), (1, 1), 0)  # ty: ignore[invalid-argument-type]
+            s = F.conv2d(h, dil[0][0], None, 1, dil[0][1], dil[0][2])  # ty: ignore[no-matching-overload]
             for w, p, d in dil[1:]:
-                s += F.conv2d(h, w, None, 1, p, d)
-            att = torch.sigmoid(sa.conv2(sa.conv1(F.relu(s))))
-            e = F.conv2d(s, reduce.weight).mul_(att).add_(reduce.bias.view(1, -1, 1, 1))  # reduce(s * att)
+                s += F.conv2d(h, w, None, 1, p, d)  # ty: ignore[no-matching-overload]
+            att = torch.sigmoid(sa.conv2(sa.conv1(F.relu(s))))  # ty: ignore[call-non-callable]
+            e = F.conv2d(s, reduce.weight).mul_(att).add_(reduce.bias.view(1, -1, 1, 1))  # reduce(s * att)  # ty: ignore[call-non-callable, no-matching-overload, unresolved-attribute]
             maps.append(F.interpolate(e, size, mode="bilinear", align_corners=False))
         return torch.sigmoid(self.classifier(torch.cat(maps, 1)))
 

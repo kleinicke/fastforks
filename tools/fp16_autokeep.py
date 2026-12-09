@@ -28,12 +28,16 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import convert_fp16  # noqa: E402
-import fp16_identity as fi  # noqa: E402
+import convert_fp16
+import fp16_identity as fi
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 _MODULE = re.compile(r"\._modules\['([^']+)'\]")
 _TOKEN = re.compile(r"[A-Za-z][A-Za-z0-9]*")
@@ -41,7 +45,7 @@ _SUFFIX = re.compile(r"(_?(w|b|weight|bias|t|s))$")
 
 
 def file_keys(src: Path) -> dict[str, str]:
-    """key -> dtype of a safetensors file."""
+    """Key -> dtype of a safetensors file."""
     header, _ = convert_fp16.read(src)
     return {k: v["dtype"] for k, v in header.items() if k != "__metadata__"}
 
@@ -56,9 +60,8 @@ def map_path(path: str, keys: list[str]) -> list[str]:
     names = _MODULE.findall(path)
     cands = []
     if path.startswith("runner.net.") and names:
-        for n in (len(names), len(names) - 1):  # the module that owns the tensor, else its parent
-            if n > 0:
-                cands.append(".".join(names[:n]) + ".")
+        # the module that owns the tensor, else its parent
+        cands += [".".join(names[:n]) + "." for n in (len(names), len(names) - 1) if n > 0]
     for c in cands:
         if any(k.startswith(c) for k in keys):
             return [c]
@@ -89,8 +92,11 @@ def collapse(keep: list[str], halves: list[str]) -> list[str]:
 
 
 def digests(ref: str, mode: str, weights: Path | None) -> dict:
-    """Digests of every tensor the runner holds. With `FF_GPULOCK=<lock wrapper>` the load runs in a child process under
-    that lock, so the GPU is held only for the load, not for the CPU conversion between the loads."""
+    """Digests of every tensor the runner holds.
+
+    With `FF_GPULOCK=<lock wrapper>` the load runs in a child process under that lock, so the GPU is held only for the
+    load, not for the CPU conversion between the loads.
+    """
     lock = os.environ.get("FF_GPULOCK")
     if not lock:
         return _digests(ref, mode, weights)
@@ -115,8 +121,30 @@ def _digests(ref: str, mode: str, weights: Path | None) -> dict:
         torch.cuda.empty_cache()
 
 
-def autokeep(
-    ref: str, src: Path, out: Path, rounds: int = 8, shrink_s: float = 90, orig: tuple[int, str] | None = None
+def _shrink(src: Path, out: Path, keep: set[str], same: Callable[[], bool], budget_s: float) -> tuple[set, list]:
+    """Drop kept prefixes that are not needed, biggest first, for at most `budget_s` seconds (the mapping over-keeps).
+
+    `same()` tells whether the file at `out` still serves bit-identical tensors. Returns the new set and its log rows.
+    """
+    t1, log = time.time(), []
+    plan = convert_fp16.convert(src, None, ())["decisions"]
+    shapes = {k: v for k, v in file_keys_bytes(src).items() if plan.get(k, (0, ""))[1] == "fp16"}
+    size = {p: sum(b for k, b in shapes.items() if k.startswith(p)) for p in keep}
+    for p in sorted(keep, key=lambda q: -size[q]):
+        if not size[p]:
+            continue
+        if time.time() - t1 > budget_s:
+            break
+        trial = keep - {p}
+        convert_fp16.convert(src, out, tuple(sorted(trial)))
+        if same():
+            keep = trial
+            log.append({"dropped": p, "bytes": size[p]})
+    return keep, log
+
+
+def autokeep(  # noqa: PLR0913 - the per-ref options of the CLI
+    ref: str, src: Path, out: Path, *, rounds: int = 8, shrink_s: float = 90, orig: tuple[int, str] | None = None
 ) -> dict:
     import fastforks  # noqa: PLC0415
 
@@ -132,7 +160,14 @@ def autokeep(
         for m in modes:
             bad[m] = fi.compare_digests(base[m], digests(ref, m, out))
         n = sum(map(len, bad.values()))
-        log.append({"round": i, "keep": sorted(keep), "differing": {m: len(v) for m, v in bad.items()}, "bytes": conv["out_bytes"]})
+        log.append(
+            {
+                "round": i,
+                "keep": sorted(keep),
+                "differing": {m: len(v) for m, v in bad.items()},
+                "bytes": conv["out_bytes"],
+            }
+        )
         if not n:
             break
         new: set[str] = set()
@@ -150,22 +185,11 @@ def autokeep(
         n = 1
     identical = n == 0
     if identical and keep and shrink_s:
-        # the mapping may keep more than needed: try to drop the biggest prefixes (for at most `shrink_s` seconds, biggest first)
-        t1 = time.time()
         log.append({"keep_before_shrink": sorted(keep)})
-        plan = convert_fp16.convert(src, None, ())["decisions"]
-        shapes = {k: v for k, v in file_keys_bytes(src).items() if plan.get(k, (0, ""))[1] == "fp16"}
-        size = {p: sum(b for k, b in shapes.items() if k.startswith(p)) for p in keep}
-        for p in sorted(keep, key=lambda q: -size[q]):
-            if not size[p]:
-                continue
-            if time.time() - t1 > shrink_s:
-                break
-            trial = keep - {p}
-            convert_fp16.convert(src, out, tuple(sorted(trial)))
-            if all(not fi.compare_digests(base[m], digests(ref, m, out)) for m in modes):
-                keep = trial
-                log.append({"dropped": p, "bytes": size[p]})
+        keep, dropped = _shrink(
+            src, out, keep, lambda: all(not fi.compare_digests(base[m], digests(ref, m, out)) for m in modes), shrink_s
+        )
+        log += dropped
         conv = convert_fp16.convert(src, out, tuple(sorted(keep)))
     # a prefix inside a kept prefix, or one that holds no tensor that would be float16 anyway, is redundant
     plain = convert_fp16.convert(src, None, ())
@@ -181,7 +205,8 @@ def autokeep(
         tmp.replace(out) if same else tmp.unlink()
         identical &= same
         conv = {**conv, "out_bytes": out.stat().st_size, "out_sha256": convert_fp16.sha256(out)}
-    in_bytes, in_sha = orig or (conv["in_bytes"], conv["in_sha256"])  # a pickle source: the card's file, `src` its flat copy
+    # a pickle source: the card's file, `src` its flat copy
+    in_bytes, in_sha = orig or (conv["in_bytes"], conv["in_sha256"])
     return {
         "ref": ref,
         "identical": identical,
@@ -225,14 +250,18 @@ def main() -> None:
     ap.add_argument("refs", nargs="+")
     ap.add_argument("--json", type=Path)
     ap.add_argument("--rounds", type=int, default=8)
-    ap.add_argument("--src", type=Path, help="the flat float32 safetensors copy of a pickle checkpoint (tools/flatten_checkpoint.py)")
+    ap.add_argument(
+        "--src",
+        type=Path,
+        help="the flat float32 safetensors copy of a pickle checkpoint (tools/flatten_checkpoint.py)",
+    )
     a = ap.parse_args()
     a.out_dir.mkdir(parents=True, exist_ok=True)
     ok = True
     for ref in a.refs:
         card_file = weight_file(ref)
         orig = (card_file.stat().st_size, convert_fp16.sha256(card_file)) if a.src else None
-        row = autokeep(ref, a.src or card_file, a.out_dir / f"{ref}-fp16.safetensors", a.rounds, orig=orig)
+        row = autokeep(ref, a.src or card_file, a.out_dir / f"{ref}-fp16.safetensors", rounds=a.rounds, orig=orig)
         ok &= row["identical"]
         line = json.dumps(row)
         print(line, flush=True)

@@ -125,7 +125,7 @@ class Portable(Runner):
             torch.cuda.empty_cache()
 
     def dense(self, image: torch.Tensor) -> tuple[torch.Tensor, ...]:
-        """float32 head maps of `image` `[B, 3, H, W]` RGB in [0, 1] (padded to multiples of 32 here; the stem takes it)."""
+        """float32 head maps of `image` `[B, 3, H, W]` RGB in [0, 1] (padded here to multiples of 32 for the stem)."""
         h, w = image.shape[-2:]
         x = F.pad(image, (0, -w % DIVISOR, 0, -h % DIVISOR))
         return tuple(m.float() for m in self.net(x))

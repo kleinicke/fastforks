@@ -180,7 +180,7 @@ class Kernels(_Matting):
             return super().__call__(image, trimap)
         part = torch.empty((len(image), tr.blocks((s, s))), device=image.device)
         y = self._nets(tr.norm_cl(tr.antialias(image, (s, s), part), part, _TINY, *self.norm))
-        return {"alpha": tr.bilinear(y, image.shape[-2:], norm=tr.minmax(y, _TINY))[:, 0]}
+        return {"alpha": tr.bilinear(y, image.shape[-2:], norm=tr.minmax(y, _TINY))[:, 0]}  # ty: ignore[invalid-argument-type]
 
 
 class _OneImage(Portable):

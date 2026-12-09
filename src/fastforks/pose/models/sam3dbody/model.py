@@ -138,7 +138,7 @@ class _FastBackbone(DinoKernels):
             for i in range(cfg.num_layers)
         ]
         self.net = _backbone(sd, what, device, torch.float16, epilogues=True)
-        self.periods = self.net.periods.to(device)
+        self.periods = self.net.periods.to(device)  # ty: ignore[unresolved-attribute]
         self.cfg, self.attn = cfg, Flash64(_KERNELS_ATTN[ARCH])
         self.kernels = load_kernels(device)
         self.k = DptFused(device)
@@ -183,7 +183,7 @@ class Kernels(Portable):
     def _make_mhr(self, sd: dict[str, torch.Tensor], device: torch.device) -> MHR:
         return FastMHR(sd, device)
 
-    def _make_backbone(self, sd: dict[str, torch.Tensor], what: str, ctx: Context) -> _FastBackbone:
+    def _make_backbone(self, sd: dict[str, torch.Tensor], what: str, ctx: Context) -> _FastBackbone:  # ty: ignore[invalid-method-override] - a kernel runner called like the Module
         return _FastBackbone(sd, what, ctx.device)
 
     module = MeshRunner.module  # the backbone's kernels are not exportable

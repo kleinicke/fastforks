@@ -257,7 +257,7 @@ class Kernels(Portable):
             if b0.qkv.in_features // b0.heads in flash_hacc.NATIVE_DIMS:
                 flash_hacc.load(ctx.device)
                 self.attn = functools.partial(flash_hacc.attention, tiles=1)
-        self.deconvs = isinstance(self.net.head[0], torch.nn.ConvTranspose2d) and "cudnn_hacc" in libs
+        self.deconvs = isinstance(self.net.head[0], torch.nn.ConvTranspose2d) and "cudnn_hacc" in libs  # ty: ignore[not-subscriptable]
         after = 1
         if self.deconvs:  # the classic decoder's deconvolutions with fp16 accumulation
             from fastforks.kernels import cudnn_hacc  # noqa: PLC0415 - kernels only
@@ -290,9 +290,9 @@ class Kernels(Portable):
         from fastforks.kernels.cudnn_hacc import deconv_half_acc  # noqa: PLC0415 - kernels only
 
         head = self.net.head
-        for m in (head[0], head[2]):
+        for m in (head[0], head[2]):  # ty: ignore[not-subscriptable]
             f = deconv_half_acc(f, m.weight, m.padding, m.stride).add_(m.bias[:, None, None]).relu_()
-        return head[4](f)
+        return head[4](f)  # ty: ignore[not-subscriptable]
 
     def _decoded(self, crops: torch.Tensor) -> torch.Tensor:
         """`[P, K, 3]` float32 (x, y in heatmap pixels after DARK, score) of crops in [0, 1] at the network size."""

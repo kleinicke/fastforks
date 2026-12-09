@@ -30,11 +30,11 @@ from torch.nn.attention import SDPBackend, sdpa_kernel
 
 from fastforks._core.half import fp16_accumulate
 from fastforks._core.kernels import linear
-from fastforks.shared.bn_fold import fold_conv_bn
 from fastforks._core.patch import base_type, is_base, override
 from fastforks.kernels import cudnn_hacc, fs, fs_cutlass, stereo_ops
 from fastforks.kernels.cudnn_hacc import conv_half_acc
 from fastforks.kernels.fs_cutlass import FsEpiArgs as EpiArgs
+from fastforks.shared.bn_fold import fold_conv_bn
 from fastforks.shared.depth_anything_v2 import use_fast_vit
 
 from ..net.core import extractor, submodule, update

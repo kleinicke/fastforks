@@ -13,7 +13,6 @@ import torch
 from torch import fx, nn
 
 from fastforks._core.patch import override
-
 from fastforks.shared.bn_fold import fold_conv_bn
 
 from . import ops
@@ -409,8 +408,7 @@ _CACHED_RELPOS: dict[type, type] = {}
 
 
 def cache_relpos_bias(net: nn.Module) -> int:
-    """timm `RelPosMlp` (CoAtNet rmlp) / `RelPosBias` (CoAtNet rw): the bias depends only on the
-    weights, so it is computed once at load.
+    """Cache the bias of timm `RelPosMlp` (CoAtNet rmlp) / `RelPosBias` (CoAtNet rw): it depends only on the weights.
 
     Upstream recomputes the MLP and gathers the `[1, heads, N, N]` table in every attention call. It becomes a buffer
     (follows `.to` / `.half()`), computed in the weights' own dtype before the cast, and `get_bias` returns it.
@@ -420,7 +418,7 @@ def cache_relpos_bias(net: nn.Module) -> int:
         if type(m).__name__ not in {"RelPosMlp", "RelPosBias"} or not hasattr(m, "get_bias"):
             continue
         with torch.no_grad():
-            m.register_buffer("rel_bias_cached", m.get_bias().detach().clone(), persistent=False)
+            m.register_buffer("rel_bias_cached", m.get_bias().detach().clone(), persistent=False)  # ty: ignore[call-non-callable]
         cls = type(m)
         m.__class__ = _CACHED_RELPOS.setdefault(
             cls, type(cls.__name__, (cls,), {"get_bias": lambda self: self.rel_bias_cached})
@@ -432,8 +430,8 @@ def cache_relpos_bias(net: nn.Module) -> int:
 def uncache_relpos_bias(model: nn.Module) -> None:
     """Undo `cache_relpos_bias` on a module the FX trace copied the bias out of (frees the duplicate table)."""
     for m in model.modules():
-        if "rel_bias_cached" in m._buffers:
-            del m._buffers["rel_bias_cached"]
+        if "rel_bias_cached" in dict(m.named_buffers(recurse=False)):
+            delattr(m, "rel_bias_cached")
             m.__class__ = m.__class__.__mro__[1]
 
 
@@ -457,8 +455,8 @@ def relpos_mask_layout(net: nn.Module) -> None:
             for part in path:
                 obj = getattr(obj, part)
             t = getattr(obj, last)
-            if isinstance(t, torch.Tensor) and t.dim() == 4 and not t.is_contiguous():
-                if isinstance(t, nn.Parameter) or last in obj._buffers:
-                    obj._buffers[last] = t.contiguous()
+            if isinstance(t, torch.Tensor) and t.dim() == 4 and not t.is_contiguous():  # noqa: PLR2004 - [1, heads, N, N]
+                if isinstance(t, nn.Parameter) or last in obj._buffers:  # noqa: SLF001 - setattr refuses a tensor over a Parameter
+                    obj._buffers[last] = t.contiguous()  # noqa: SLF001
                 else:
                     setattr(obj, last, t.contiguous())

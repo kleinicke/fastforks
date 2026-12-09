@@ -126,13 +126,13 @@ def _fvm_prepare(conv: nn.Conv2d, bn: nn.Module | None = None) -> None:
 
 
 def _fvm(conv: nn.Conv2d, x: torch.Tensor, act: int, res: torch.Tensor | None = None) -> torch.Tensor:
-    return conv_fused(x, conv.weight, conv.bias, res, conv.padding, conv.stride, act)
+    return conv_fused(x, conv.weight, conv.bias, res, conv.padding, conv.stride, act)  # ty: ignore[invalid-argument-type]
 
 
 def _block_fvm(self: BasicBlock, x: torch.Tensor) -> torch.Tensor:
     """`relu(bn2(conv2(relu(bn1(conv1(x))))) + shortcut)`: BN folded, ReLU and the residual in the conv epilogues."""
     y = _fvm(self.conv1, x, 1)
-    r = x if self.downsample is None else _fvm(self.downsample[0], x, 0)
+    r = x if self.downsample is None else _fvm(self.downsample[0], x, 0)  # ty: ignore[invalid-argument-type]
     return _fvm(self.conv2, y, 1, r)
 
 
@@ -144,10 +144,10 @@ def _pyramid_fvm(self: ResNetFPN_8_2, stem: torch.Tensor) -> tuple[torch.Tensor,
     coarse = _fvm(self.layer3_outconv, self.layer3(x2), 0)
     up = F.interpolate(coarse, scale_factor=2.0, mode="bilinear", align_corners=True)
     x2 = _fvm(self.layer2_outconv, x2, 0, up)
-    x2 = _fvm(self.layer2_outconv2[3], F.leaky_relu_(_fvm(self.layer2_outconv2[0], x2, 0)), 0)
+    x2 = _fvm(self.layer2_outconv2[3], F.leaky_relu_(_fvm(self.layer2_outconv2[0], x2, 0)), 0)  # ty: ignore[invalid-argument-type]
     up = F.interpolate(x2, scale_factor=2.0, mode="bilinear", align_corners=True)
     fine = _fvm(self.layer1_outconv, x1, 0, up)
-    fine = _fvm(self.layer1_outconv2[3], F.leaky_relu_(_fvm(self.layer1_outconv2[0], fine, 0)), 0)
+    fine = _fvm(self.layer1_outconv2[3], F.leaky_relu_(_fvm(self.layer1_outconv2[0], fine, 0)), 0)  # ty: ignore[invalid-argument-type]
     return coarse, fine
 
 
@@ -228,8 +228,8 @@ def _layer_pm(layer: LoFTREncoderLayer, x: torch.Tensor, src: torch.Tensor) -> t
     c = x.shape[-1]
     msg = layer.norm1(F.linear(_attention_pm(layer, x, src), layer.merge.weight)).view(-1, c)
     w1 = layer.mlp[0].weight
-    hid = torch.addmm(F.linear(x.view(-1, c), w1[:, :c]), msg, w1[:, c:].t()).relu_()
-    return layer.norm2(F.linear(hid, layer.mlp[2].weight)).view_as(x).add_(x)
+    hid = torch.addmm(F.linear(x.view(-1, c), w1[:, :c]), msg, w1[:, c:].t()).relu_()  # ty: ignore[not-subscriptable]
+    return layer.norm2(F.linear(hid, layer.mlp[2].weight)).view_as(x).add_(x)  # ty: ignore[invalid-argument-type]
 
 
 def _fine_transformer_pm(
@@ -239,10 +239,10 @@ def _fine_transformer_pm(
     a, b = feat0.transpose(0, 1).contiguous(), feat1.transpose(0, 1).contiguous()
     for layer, name in zip(self.layers, self.layer_names, strict=True):
         if name == "self":
-            a, b = _layer_pm(layer, a, a), _layer_pm(layer, b, b)
+            a, b = _layer_pm(layer, a, a), _layer_pm(layer, b, b)  # ty: ignore[invalid-argument-type]
         else:
-            a = _layer_pm(layer, a, b)
-            b = _layer_pm(layer, b, a)
+            a = _layer_pm(layer, a, b)  # ty: ignore[invalid-argument-type]
+            b = _layer_pm(layer, b, a)  # ty: ignore[invalid-argument-type]
     return a.transpose(0, 1), b.transpose(0, 1)
 
 
@@ -250,12 +250,12 @@ def _prepare_fine_pm(net: LoFTR) -> None:
     """The fine layers' `[v / S | 1 / S | 0]` projections per head (S = W x W, the upstream scaling of v)."""
     s = net.fine_preprocess.W**2
     for layer in net.loftr_fine.layers:
-        wv = layer.v_proj.weight.detach()
+        wv = layer.v_proj.weight.detach()  # ty: ignore[call-non-callable, unresolved-attribute]
         c, h = wv.shape[1], layer.nhead
-        d = c // h
-        w = wv.new_zeros(h, d + 8, c)
-        w[:, :d] = (wv.float() / s).view(h, d, c)
-        bias = wv.new_zeros(h, d + 8)
+        d = c // h  # ty: ignore[unsupported-operator]
+        w = wv.new_zeros(h, d + 8, c)  # ty: ignore[invalid-argument-type]
+        w[:, :d] = (wv.float() / s).view(h, d, c)  # ty: ignore[invalid-argument-type]
+        bias = wv.new_zeros(h, d + 8)  # ty: ignore[invalid-argument-type]
         bias[:, d] = 1 / s
         layer.__dict__["_v_ones"] = (w.view(-1, c), bias.view(-1))
     override(net.fine_preprocess, _fine_preprocess_pm)
@@ -281,13 +281,13 @@ class Kernels(Portable):
                 _fvm_prepare(m.conv1, m.bn1)
                 _fvm_prepare(m.conv2, m.bn2)
                 if m.downsample is not None:
-                    _fvm_prepare(m.downsample[0], m.downsample[1])
+                    _fvm_prepare(m.downsample[0], m.downsample[1])  # ty: ignore[invalid-argument-type]
                 override(m, _block_fvm)
         for conv in (bb.layer3_outconv, bb.layer2_outconv, bb.layer1_outconv):
             _fvm_prepare(conv)
         for seq in (bb.layer2_outconv2, bb.layer1_outconv2):
-            _fvm_prepare(seq[0], seq[1])
-            _fvm_prepare(seq[3])
+            _fvm_prepare(seq[0], seq[1])  # ty: ignore[invalid-argument-type]
+            _fvm_prepare(seq[3])  # ty: ignore[invalid-argument-type]
         override(bb, _fpn_forward)
         override(bb, _pyramid_fvm, "_pyramid")
         fast_layer_norm(self.net.loftr.loftr_coarse, ctx.device)

@@ -534,7 +534,7 @@ def test_kernels_profiles_pin_the_card_kernel_libraries() -> None:
         with (Path(kernels.__file__).parent / name / "manifest.toml").open("rb") as f:
             return tomllib.load(f)["build_id"]
 
-    pinned = {t for profiles in linux_graph_defaults.APPROVED.values() for p in profiles for t in p[-2]}
+    pinned = {t for profiles in linux_graph_defaults.APPROVED.values() for p in profiles for t in p[-2]}  # ty: ignore[not-iterable]
     rebuilt = sorted(
         t for t in pinned if ":" in t and t.split(":")[0] != f"{t.split('@')[0]}@{build_id(t.split('@')[0])}"
     )
@@ -542,10 +542,10 @@ def test_kernels_profiles_pin_the_card_kernel_libraries() -> None:
 
     libs = {mid: set(card.kernel_libs) for task in registry.TASKS for mid, (card, _) in registry.cards(task).items()}
     stale = [
-        (key[0], key[3:], sorted({k.split("@")[0] for k in profile[-2]} ^ libs[key[0].split("@")[0]]))
+        (key[0], key[3:], sorted({k.split("@")[0] for k in profile[-2]} ^ libs[key[0].split("@")[0]]))  # ty: ignore[not-iterable]
         for key, profiles in linux_graph_defaults.APPROVED.items()
         if key[1] == "kernels"
         for profile in profiles
-        if {k.split("@")[0] for k in profile[-2]} != libs[key[0].split("@")[0]]
+        if {k.split("@")[0] for k in profile[-2]} != libs[key[0].split("@")[0]]  # ty: ignore[not-iterable]
     ]
     assert not stale, stale

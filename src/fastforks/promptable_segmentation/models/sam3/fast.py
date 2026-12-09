@@ -236,7 +236,12 @@ def pixel_decode(decoder: PixelDecoder, feats: list[torch.Tensor]) -> torch.Tens
     x = feats[-1]
     for conv, norm, skip in zip(decoder.conv_layers, decoder.norms, reversed(feats[:-1]), strict=True):
         x = cudnn_hacc.conv_half_acc(
-            sam3_fpn.nearest_add(x, skip), conv.weight, conv.bias, (1, 1), (1, 1), fuse_bias=True
+            sam3_fpn.nearest_add(x, skip),
+            conv.weight,  # ty: ignore[invalid-argument-type]
+            conv.bias,  # ty: ignore[invalid-argument-type]
+            (1, 1),
+            (1, 1),
+            fuse_bias=True,
         )
         # Retain the reduction layout and fp16 rounding points of group_norm_relu.
         b, c, h, w = x.shape

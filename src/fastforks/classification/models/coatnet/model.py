@@ -24,7 +24,7 @@ class Kernels(libnet.CNNKernels):
     _graph_capture_warmup = False
 
     @property
-    def fuse_convs(self) -> bool:  # ty: ignore[invalid-method-override]
+    def fuse_convs(self) -> bool:
         """Fuse convolutions unless the variant's architecture is in `_NATIVE_CONVS`."""
         return self.ctx.params.arch not in _NATIVE_CONVS
 

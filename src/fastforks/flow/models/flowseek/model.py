@@ -100,7 +100,7 @@ def _refine_fused(block: ConvNextBlock, image: torch.Tensor) -> torch.Tensor:
     are one launch.
     """
     f = _FUSED[0]
-    ln_w, ln_b, gamma, w_rsc = block._fused  # noqa: SLF001 - fp16 LayerNorm parameters, fp32 layer scale, [7, 7, C]
+    ln_w, ln_b, gamma, w_rsc = block._fused  # noqa: SLF001 - fp16 LayerNorm parameters, fp32 layer scale, [7, 7, C]  # ty: ignore[not-iterable]
     x = image if image.dtype == torch.float16 else image.half()
     x = x.contiguous(memory_format=torch.channels_last)
     b, c, h, w = x.shape
@@ -140,8 +140,14 @@ def _update_half(
 def _hacc_conv(conv: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
     """`Conv2d` with fp16 accumulation (cuDNN half-compute plan), fp16 in and out, the bias in the epilogue."""
     x = x if x.dtype == torch.float16 else x.half()
-    return cudnn_hacc.conv_half_acc(  # ty: ignore[invalid-argument-type]
-        x, conv.weight, conv.bias, conv.padding, conv.stride, conv.dilation, fuse_bias=True
+    return cudnn_hacc.conv_half_acc(
+        x,
+        conv.weight,
+        conv.bias,
+        conv.padding,  # ty: ignore[invalid-argument-type]
+        conv.stride,
+        conv.dilation,
+        fuse_bias=True,
     )
 
 
@@ -205,14 +211,14 @@ def _fold_batchnorms(net: torch.nn.Module) -> None:
     for m in net.modules():
         if isinstance(m, ResNetFPN):
             fold_bn(m.conv1, m.bn1)
-            m.bn1 = torch.nn.Identity()
+            m.bn1 = torch.nn.Identity()  # ty: ignore[invalid-assignment]
         elif isinstance(m, BasicBlock):
             fold_bn(m.conv1, m.bn1)
             fold_bn(m.conv2, m.bn2)
-            m.bn1 = m.bn2 = torch.nn.Identity()
+            m.bn1 = m.bn2 = torch.nn.Identity()  # ty: ignore[invalid-assignment]
             if m.downsample is not None:
-                fold_bn(m.downsample[0], m.bn3)
-                m.bn3 = torch.nn.Identity()
+                fold_bn(m.downsample[0], m.bn3)  # ty: ignore[not-subscriptable]
+                m.bn3 = torch.nn.Identity()  # ty: ignore[invalid-assignment]
 
 
 class Kernels(Portable):
@@ -240,13 +246,13 @@ class Kernels(Portable):
         if "dw_conv" in libs:  # 7 x 7 depthwise conv + LayerNorm in one launch (results/kgap_trt/flowseek_dwln)
             dw_conv.load(ctx.device)
         for block in self.net.update_block.refine:
-            if block.pwconv1.in_features % 8 == 0 and block.pwconv1.out_features % 8 == 0:
-                dw = block.dwconv.weight.detach()
-                fits = "dw_conv" in libs and dw.shape[0] in dw_conv.LN_CHANNELS and block.dwconv.bias is not None
-                block._fused = (  # noqa: SLF001
-                    block.norm.weight.detach().half(),
-                    block.norm.bias.detach().half(),
-                    block.gamma.detach().float().contiguous(),
+            if block.pwconv1.in_features % 8 == 0 and block.pwconv1.out_features % 8 == 0:  # ty: ignore[unresolved-attribute, unsupported-operator]
+                dw = block.dwconv.weight.detach()  # ty: ignore[call-non-callable, unresolved-attribute]
+                fits = "dw_conv" in libs and dw.shape[0] in dw_conv.LN_CHANNELS and block.dwconv.bias is not None  # ty: ignore[unresolved-attribute]
+                block._fused = (  # noqa: SLF001  # ty: ignore[invalid-assignment]
+                    block.norm.weight.detach().half(),  # ty: ignore[call-non-callable, unresolved-attribute]
+                    block.norm.bias.detach().half(),  # ty: ignore[call-non-callable, unresolved-attribute]
+                    block.gamma.detach().float().contiguous(),  # ty: ignore[call-non-callable]
                     dw[:, 0].permute(1, 2, 0).half().contiguous() if fits else None,
                 )
                 override(block, _refine_fused)

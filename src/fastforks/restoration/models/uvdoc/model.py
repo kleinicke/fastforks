@@ -101,7 +101,7 @@ class Kernels(Portable):
         self.net.float()
         for m in self.net.modules():
             if isinstance(m, ResidualBlockWithDilation):  # the BN affines while fp32 (`bn_affine` folds the conv bias)
-                m._affines = (*bn_affine(m.bn1, _conv(m.conv1)), *bn_affine(m.bn2, _conv(m.conv2)))  # noqa: SLF001
+                m._affines = (*bn_affine(m.bn1, _conv(m.conv1)), *bn_affine(m.bn2, _conv(m.conv2)))  # noqa: SLF001  # ty: ignore[invalid-assignment]
                 override(m, _residual_block)
         prepare_generic(self.net, ctx.device, tune=True)
         self.dtype = torch.float16
@@ -128,12 +128,12 @@ class Kernels(Portable):
 
 def _conv(m: torch.nn.Module) -> torch.nn.Conv2d:
     """The conv of `conv3x3` (a Conv2d) or `dilated_conv` (a Sequential of one Conv2d)."""
-    return m[0] if isinstance(m, torch.nn.Sequential) else m
+    return m[0] if isinstance(m, torch.nn.Sequential) else m  # ty: ignore[invalid-return-type]
 
 
 def _residual_block(self: ResidualBlockWithDilation, x: torch.Tensor) -> torch.Tensor:
     """`ResidualBlockWithDilation.forward` with BN, the residual add and ReLU in the conv epilogues."""
-    s1, t1, s2, t2 = self._affines
+    s1, t1, s2, t2 = self._affines  # ty: ignore[not-iterable]
     residual = x if self.downsample is None else self.downsample(x)
     out = conv_ep(_conv(self.conv1), x, s1, t1, ACT["relu"])
     return conv_ep(_conv(self.conv2), out, s2, t2, ACT["relu"], r=residual)

@@ -257,7 +257,7 @@ def test_mlx_models_place_people_in_the_given_camera(ref):
     names = ("keypoints", "keypoints_3d", "translation", "focal")
 
     def run(**kw: object) -> dict[str, np.ndarray]:
-        out = m(IMAGE, boxes=BOX, outputs="numpy", **kw)
+        out = m(IMAGE, boxes=BOX, outputs="numpy", **kw)  # ty: ignore[unknown-argument] - added by the Model call wrapper
         return {n: np.asarray(getattr(out, n)) for n in names}
 
     default = run()

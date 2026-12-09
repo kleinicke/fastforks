@@ -627,7 +627,7 @@ class RemoveObjects(_Tracking):
                 **models,
             )
         out = _out_device()
-        return _image_out(r.frames), r.mask.float().to(out), r.inpainted.float().to(out)
+        return _image_out(r.frames), r.mask.float().to(out), r.inpainted.float().to(out)  # ty: ignore[invalid-argument-type, unresolved-attribute] - torch outputs (the default)
 
 
 NODES = (

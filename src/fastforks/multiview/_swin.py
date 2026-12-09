@@ -69,9 +69,9 @@ def window_attention(  # noqa: PLR0913 - `single_head_split_window_attention`'s 
 
 def _cross_attention_ffn(layer: torch.nn.Module, source: torch.Tensor, target: torch.Tensor, kw: dict) -> torch.Tensor:
     """Swin cross attention + FFN: query row `r` attends to rows `kw["rows"][r]` of `target` (the block's input)."""
-    k, v = layer.k_proj(target), layer.v_proj(target)  # once per view, not once per view and neighbour
-    message = window_attention(layer, layer.q_proj(source), k, v, with_shift=layer.with_shift, **kw)
-    return source + layer.norm2(layer.mlp(torch.cat([source, layer.norm1(layer.merge(message))], dim=-1)))
+    k, v = layer.k_proj(target), layer.v_proj(target)  # once per view, not once per view and neighbour  # ty: ignore[call-non-callable]
+    message = window_attention(layer, layer.q_proj(source), k, v, with_shift=layer.with_shift, **kw)  # ty: ignore[call-non-callable, invalid-argument-type]
+    return source + layer.norm2(layer.mlp(torch.cat([source, layer.norm1(layer.merge(message))], dim=-1)))  # ty: ignore[call-non-callable]
 
 
 def swin_transformer(
@@ -99,6 +99,6 @@ def swin_transformer(
     mask = mask.to(_compute_dtype(x))  # once, not per window attention
     kw = {"num_splits": num_splits, "h": h, "w": w, "attn_mask": mask, "rows": rows}
     for block in layers:
-        y = block.self_attn(x, x, height=h, width=w, shifted_window_attn_mask=mask, attn_num_splits=num_splits)
-        x = _cross_attention_ffn(block.cross_attn_ffn, y, x, kw)
+        y = block.self_attn(x, x, height=h, width=w, shifted_window_attn_mask=mask, attn_num_splits=num_splits)  # ty: ignore[call-non-callable]
+        x = _cross_attention_ffn(block.cross_attn_ffn, y, x, kw)  # ty: ignore[invalid-argument-type]
     return list(x.view(views * b, h, w, c).permute(0, 3, 1, 2).chunk(views))

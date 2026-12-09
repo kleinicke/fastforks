@@ -187,4 +187,4 @@ class GpuFitter(Fitter):
         blended = shared_matmul(self.weights_t, transforms[:, :, :3].reshape(len(shape), -1, 12))
         rest = affine(blended.view(len(shape), -1, 3, 4), shape)
         world[:, 0] = np.eye(4)
-        return Identity(rest, self.expand(world).astype(np.float32))  # type: ignore[arg-type]
+        return Identity(rest, self.expand(world).astype(np.float32))  # ty: ignore[invalid-argument-type]

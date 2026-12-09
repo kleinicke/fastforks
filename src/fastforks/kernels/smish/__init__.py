@@ -64,10 +64,10 @@ class Head(torch.nn.Module):
         super().__init__()
         self.lib = load(device)
         convs = (fusion.DWconv1, fusion.DWconv2)
-        if any(c.weight.shape != (24, 1, 3, 3) or c.bias is None for c in convs) or fusion.DWconv1.groups != 3:  # noqa: PLR2004
+        if any(c.weight.shape != (24, 1, 3, 3) or c.bias is None for c in convs) or fusion.DWconv1.groups != 3:  # noqa: PLR2004  # ty: ignore[unresolved-attribute]
             msg = "teed_head expects TEED's DoubleFusion(3, 3)"
             raise ValueError(msg)
-        self.params = [t.detach().float().contiguous() for c in convs for t in (c.weight, c.bias)]
+        self.params = [t.detach().float().contiguous() for c in convs for t in (c.weight, c.bias)]  # ty: ignore[call-non-callable, unresolved-attribute]
 
     def forward(self, outputs: list[torch.Tensor], biases: torch.Tensor, safe_steps: int) -> torch.Tensor:
         """TED's first three outputs and their biases -> the edge map after `safe_step`.

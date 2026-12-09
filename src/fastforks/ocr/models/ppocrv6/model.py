@@ -81,20 +81,20 @@ class Kernels(Portable):
         """Route the 1x1 convolutions to cuBLAS and capture graphs per input shape."""
         super().__init__(ctx)
         for net in (self.det, self.rec):
-            net.pointwise_as_matmul()
-            net.pointwise_epilogues()
-        self.rec.channels_last()
+            net.pointwise_as_matmul()  # ty: ignore[call-non-callable]
+            net.pointwise_epilogues()  # ty: ignore[call-non-callable]
+        self.rec.channels_last()  # ty: ignore[call-non-callable]
         if self.dtype == torch.float16 and ctx.device.type == "cuda":
             fvm_conv.load(ctx.device)
-            self.det.channels_last()  # the depthwise 9x9 on fvm_conv too: medium 27.7 -> 19.4 ms at 1088x1920
+            self.det.channels_last()  # the depthwise 9x9 on fvm_conv too: medium 27.7 -> 19.4 ms at 1088x1920  # ty: ignore[call-non-callable]
             for net in (self.det, self.rec):
-                net.fvm_convs()
-                net.se_gates()
-                net.nhwc_concats()
-                net.residual_adds()
+                net.fvm_convs()  # ty: ignore[call-non-callable]
+                net.se_gates()  # ty: ignore[call-non-callable]
+                net.nhwc_concats()  # ty: ignore[call-non-callable]
+                net.residual_adds()  # ty: ignore[call-non-callable]
         else:
-            self.det.depthwise9_kernel()
-        self._rec_bias = self.rec.logits_head()  # the bias, softmax and greedy step in one pass (`_ctc_best`)
+            self.det.depthwise9_kernel()  # ty: ignore[call-non-callable]
+        self._rec_bias = self.rec.logits_head()  # the bias, softmax and greedy step in one pass (`_ctc_best`)  # ty: ignore[call-non-callable]
         self.det_graphs = SmallShapeGraphs(super()._detect, pixels=_DET_GRAPH_PIXELS)
         self.rec_graphs = SmallShapeGraphs(self._recognise_fp16, pixels=2**22)
 

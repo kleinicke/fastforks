@@ -102,12 +102,12 @@ def fuse_conv_bn(conv: nn.Module, bn: nn.Module) -> nn.Module:
     assert not conv.training, "Fusion only for eval!"  # noqa: S101 - as torch's
     assert not bn.training, "Fusion only for eval!"  # noqa: S101
     w, b = fold_conv_bn(
-        conv.weight, conv.bias, bn.weight if bn.affine else None, bn.bias if bn.affine else None,
-        bn.running_mean, bn.running_var, bn.eps,
+        conv.weight, conv.bias, bn.weight if bn.affine else None, bn.bias if bn.affine else None,  # ty: ignore[invalid-argument-type]
+        bn.running_mean, bn.running_var, bn.eps,  # ty: ignore[invalid-argument-type]
         transposed=isinstance(conv, nn.modules.conv._ConvTransposeNd),  # noqa: SLF001
-        groups=conv.groups, dtype=conv.weight.dtype, order="torch",
+        groups=conv.groups, dtype=conv.weight.dtype, order="torch",  # ty: ignore[invalid-argument-type]
     )  # fmt: skip
     fused = copy.deepcopy(conv)
-    fused.weight = nn.Parameter(w.detach(), conv.weight.requires_grad)
-    fused.bias = nn.Parameter(b.detach(), conv.weight.requires_grad)
+    fused.weight = nn.Parameter(w.detach(), conv.weight.requires_grad)  # ty: ignore[invalid-argument-type]
+    fused.bias = nn.Parameter(b.detach(), conv.weight.requires_grad)  # ty: ignore[invalid-argument-type]
     return fused

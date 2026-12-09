@@ -36,8 +36,8 @@ def _fold(conv: nn.Conv2d, bn: nn.BatchNorm2d) -> None:
     """`bn(conv(x))` -> `conv'(x)` (inference statistics)."""
     mean, var = cast("torch.Tensor", bn.running_mean), cast("torch.Tensor", bn.running_var)  # eval statistics
     w, b = fold_conv_bn(
-        conv.weight.data, None if conv.bias is None else conv.bias.data, bn.weight.data, bn.bias.data, mean, var, bn.eps, div=True, order="centered",
-        dtype=conv.weight.dtype,
+        conv.weight.data, None if conv.bias is None else conv.bias.data, bn.weight.data, bn.bias.data, mean, var,
+        bn.eps, div=True, order="centered", dtype=conv.weight.dtype,
     )  # fmt: skip
     conv.weight.data, conv.bias = w, nn.Parameter(b)
 
@@ -91,7 +91,7 @@ def _dw_norm(conv: nn.Conv2d, norm: nn.Module, x: torch.Tensor) -> torch.Tensor:
     w16 = getattr(conv, "dw_w16", None)
     if w16 is not None and x.is_contiguous(memory_format=torch.channels_last) and x.data_ptr() % 16 == 0:
         bias = cast("torch.Tensor", conv.bias)
-        return dw_conv.dw7_layer_norm(x, w16, bias, norm.weight, norm.bias, norm.eps)
+        return dw_conv.dw7_layer_norm(x, w16, bias, norm.weight, norm.bias, norm.eps)  # ty: ignore[invalid-argument-type]
     taps = getattr(conv, "dw_taps", None)
     if taps is not None and x.is_contiguous(memory_format=torch.channels_last) and x.data_ptr() % 4 == 0:
         return recover_motion.dwconv7_layer_norm(x, taps, cast("torch.Tensor", conv.bias), norm)
@@ -99,7 +99,7 @@ def _dw_norm(conv: nn.Conv2d, norm: nn.Module, x: torch.Tensor) -> torch.Tensor:
 
 
 def _cn_block_fused(self: CNBlock, x: torch.Tensor) -> torch.Tensor:
-    return _mlp_fused(x, _dw_norm(self.block[0], self.block[2], x), self.block[3], self.block[5])
+    return _mlp_fused(x, _dw_norm(self.block[0], self.block[2], x), self.block[3], self.block[5])  # ty: ignore[invalid-argument-type]
 
 
 def _convnext_block_fused(self: ConvNextBlock, x: torch.Tensor) -> torch.Tensor:
@@ -140,14 +140,14 @@ def _fuse_mlps(net: nn.Module, device: torch.device, *, dw: bool = False) -> int
     n = 0
     for m in net.modules():
         if isinstance(m, CNBlock):
-            ok, fn, conv = m.block[3].in_features % 8 == 0, _cn_block_fused, m.block[0]
+            ok, fn, conv = m.block[3].in_features % 8 == 0, _cn_block_fused, m.block[0]  # ty: ignore[unsupported-operator]
         elif isinstance(m, ConvNextBlock):
             ok = m.pwconv1.in_features % 8 == 0 and m.pwconv1.out_features % 8 == 0
             fn, conv = _convnext_block_fused, m.dwconv
         else:
             continue
         if ok:
-            _prepare_dw_norm(conv, dw=dw)
+            _prepare_dw_norm(conv, dw=dw)  # ty: ignore[invalid-argument-type]
             override(m, fn)
             n += 1
     return n
@@ -219,18 +219,18 @@ def _inverted_residual(self: InvertedResidual, x: torch.Tensor) -> torch.Tensor:
     y, project = x, self.block[-1].fvm
     for layer in self.block[:-1]:
         if not isinstance(layer, SqueezeExcitation):
-            y = _fvm_run(layer.fvm, y)
+            y = _fvm_run(layer.fvm, y)  # ty: ignore[invalid-argument-type]
             continue
         s = F.hardsigmoid(layer.fc2(F.relu(layer.fc1(y.mean((2, 3), keepdim=True)))))
         if y.shape[0] == 1:  # the SE scale folded into the 1 x 1 projection's input channels
-            project = (*project[:1], project[1] * s, *project[2:])
+            project = (*project[:1], project[1] * s, *project[2:])  # ty: ignore[not-subscriptable]
         else:
             y = y * s
-    return _fvm_run(project, y, x if self.residual else None)
+    return _fvm_run(project, y, x if self.residual else None)  # ty: ignore[invalid-argument-type]
 
 
 def _cna_fvm(self: nn.Sequential, x: torch.Tensor) -> torch.Tensor:
-    return _fvm_run(self.fvm, x)
+    return _fvm_run(self.fvm, x)  # ty: ignore[invalid-argument-type]
 
 
 def _basic_block(self: BasicBlock, x: torch.Tensor) -> torch.Tensor:
@@ -243,11 +243,11 @@ def _basic_block(self: BasicBlock, x: torch.Tensor) -> torch.Tensor:
 
     y = x
     for conv in (self.conv1, self.conv2):
-        y = conv_fused(y, conv.weight, conv.bias, None, conv.padding, conv.stride, 1)
+        y = conv_fused(y, conv.weight, conv.bias, None, conv.padding, conv.stride, 1)  # ty: ignore[invalid-argument-type]
     if self.downsample is None:
         return y.add_(x)
     ds = cast("nn.Conv2d", self.downsample[0])
-    return conv_fused(x, ds.weight, ds.bias, y, ds.padding, ds.stride, 1)
+    return conv_fused(x, ds.weight, ds.bias, y, ds.padding, ds.stride, 1)  # ty: ignore[invalid-argument-type]
 
 
 def _fvm_resnet(net: ReCoVEr) -> None:
@@ -263,7 +263,7 @@ def _fvm_mobilenet(net: ReCoVEr) -> int:
     n = 0
     for m in feats.modules():
         if isinstance(m, nn.Sequential) and isinstance(m[0], nn.Conv2d) and m[0].in_channels % 8 == 0:
-            m.fvm = _fvm_layer(m)
+            m.fvm = _fvm_layer(m)  # ty: ignore[invalid-assignment]
             n += 1
     for m in feats.modules():
         if isinstance(m, InvertedResidual):

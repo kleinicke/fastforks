@@ -536,7 +536,7 @@ def _conv_act(conv: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
 
 def _seq_act(seq: torch.nn.Sequential, x: torch.Tensor) -> torch.Tensor:
     """`util.Conv2d.forward` (odd kernel, LeakyReLU) through `_conv_act`."""
-    return _conv_act(seq[0], x)
+    return _conv_act(seq[0], x)  # ty: ignore[invalid-argument-type]
 
 
 # a graph replaces the eager launches while the host is slower than the GPU; RTX 5060 Ti, Windows, ms per frame

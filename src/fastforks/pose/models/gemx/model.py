@@ -153,9 +153,9 @@ class Portable(MeshRunner):
             chunk = squares[s : s + host.CHUNK]
             k = host.cameras(size[1], size[0], len(chunk), given)
             crops = (
-                cuda.prepare(pixels, chunk, self.ctx.device)
+                cuda.prepare(pixels, chunk, self.ctx.device)  # ty: ignore[invalid-argument-type]
                 if cuda_crops
-                else torch.from_numpy(host.prepare(pixels, chunk))
+                else torch.from_numpy(host.prepare(pixels, chunk))  # ty: ignore[invalid-argument-type]
             )
             cliff = torch.from_numpy(host.cliff_features(chunk, k)).to(self.ctx.device)
             got = {name: t.cpu().numpy() for name, t in self._network(crops, cliff)._asdict().items()}
@@ -178,7 +178,7 @@ class Kernels(Portable):
         if isinstance(self.body.fit, cuda.GpuFitter):
             self.body.fit.fast = cuda.FAST_FIT
         for layer in self.pose.head.layers:
-            layer.folded = FOLD_HEAD
+            layer.folded = FOLD_HEAD  # ty: ignore[invalid-assignment]
 
     def _kernels(self, ctx: Context) -> Context:
         """The context itself: `BodyPose` swaps in DINOv3's parameters."""

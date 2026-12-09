@@ -158,7 +158,7 @@ class _FusedConv(torch.nn.Module):
     def forward(self, x: torch.Tensor, res: torch.Tensor | None = None) -> torch.Tensor:
         from fastforks._optimize.conv_ops import conv_fused  # noqa: PLC0415 - loads fvm_conv (kernels mode only)
 
-        return conv_fused(x, self.weight, self.bias, res, self.padding, self.stride, self.act)
+        return conv_fused(x, self.weight, self.bias, res, self.padding, self.stride, self.act)  # ty: ignore[invalid-argument-type]
 
     @classmethod
     def of(cls, conv: torch.nn.Conv2d, act: int) -> _FusedConv:
@@ -200,7 +200,7 @@ class _MultiScale(torch.nn.Module):
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         from fastforks._optimize.conv_ops import dwconv  # noqa: PLC0415 - loads fvm_conv (kernels mode only)
 
-        return dwconv(x, self.weight, self.bias, (1, 1), (2, 2), 0)
+        return dwconv(x, self.weight, self.bias, (1, 1), (2, 2), 0)  # ty: ignore[invalid-argument-type]
 
 
 class _MaxPool5(torch.nn.Module):
@@ -236,16 +236,16 @@ def _kernelize(net: ZipDepth) -> None:
     enc, dec = net.encoder, net.decoder
     stem = enc.stem_half.conv  # 3 input channels, padded to the 8 of `input_nhwc8`
     w = F.pad(stem.weight.detach().float(), (0, 0, 0, 0, 0, 8 - stem.in_channels))
-    enc.stem_half = _FusedConv(w, stem.bias, _RELU, stem.padding, stem.stride)  # ty: ignore[invalid-argument-type]
+    enc.stem_half = _FusedConv(w, stem.bias, _RELU, stem.padding, stem.stride)  # ty: ignore[invalid-argument-type, invalid-assignment]
     for m in list(net.modules()):
         c, act = getattr(m, "conv", None), getattr(m, "act", None)
         if isinstance(m, _Fused) and isinstance(c, torch.nn.Conv2d) and isinstance(act, torch.nn.ReLU):
-            m.conv, m.act = _FusedConv.of(c, _RELU), torch.nn.Identity()
+            m.conv, m.act = _FusedConv.of(c, _RELU), torch.nn.Identity()  # ty: ignore[invalid-assignment]
     for i, b in enumerate(enc.stage2):
         if isinstance(b, MinimalMultiScale):
             enc.stage2[i] = _MultiScale(b)
-    enc.spp.m = _MaxPool5()
-    enc.cross_scale = _CrossScale(enc.cross_scale)  # ty: ignore[invalid-argument-type]
+    enc.spp.m = _MaxPool5()  # ty: ignore[invalid-assignment]
+    enc.cross_scale = _CrossScale(enc.cross_scale)  # ty: ignore[invalid-assignment]
     for name in ("fuse3", "fuse2", "fuse1", "fuse_half"):
         setattr(dec, name, _Fusion(getattr(dec, name)))
 
@@ -266,7 +266,7 @@ class Kernels(Portable):
         """The fp16 network with the `fvm_conv` blocks; the graph cache."""
         Runner.__init__(self, ctx)
         self.net = _net(ctx).to(ctx.device)
-        _kernelize(self.net)  # ty: ignore[invalid-argument-type]
+        _kernelize(self.net)
         densify_grouped(self.net)
         pure_half(self.net)
         self.graphs = GraphCache(self._run, graphs=2, capture_warmup=sys.platform != "linux")
