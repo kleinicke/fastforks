@@ -200,6 +200,7 @@ runtime-evaluated-base-classes = []
   "S603",   # subprocess argv built from repo files and fixed tool names, no shell
   "S607",   # `git` from PATH in developer tools
 ]
+"review/run_scripts/*.py" = ["T201", "INP001"]  # maintainers' run scripts: print their report, not a package
 "space/**" = [
   "T201",   # the data script prints
   "INP001", # the Hugging Face Space demo: scripts, not a package
