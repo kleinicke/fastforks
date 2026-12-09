@@ -5,35 +5,18 @@ from typing import TypeAlias
 TensorSignature: TypeAlias = tuple[str, tuple[int, ...]]
 MeasuredKey: TypeAlias = tuple[str, str, str, str, tuple[int, int] | tuple[TensorSignature, ...]]
 
-_HostRuntime: TypeAlias = tuple[str, str, str, str | None, str | None, str | None, str | None, int]
+_HostRuntime: TypeAlias = tuple[str, str, str, str | None, str | None, str | None]
 _Resources: TypeAlias = tuple[tuple[str, ...], tuple[str, ...]]
 
 _RTX_5060_TI = "NVIDIA GeForce RTX 5060 Ti"
 
-# Torch version, GPU, allocator, allocator env aliases, Triton fusion, OMP threads, Torch threads.
-_TORCH_214_NATIVE: _HostRuntime = ("2.14.1+cu130", _RTX_5060_TI, "native", None, None, None, "4", 1)
-_TORCH_214_ASYNC: _HostRuntime = ("2.14.1+cu130", _RTX_5060_TI, "cudaMallocAsync", None, None, None, "4", 1)
-_TORCH_214_ASYNC_FOUR_THREADS: _HostRuntime = (
-    "2.14.1+cu130",
-    _RTX_5060_TI,
-    "cudaMallocAsync",
-    None,
-    None,
-    None,
-    "4",
-    4,
-)
-_TORCH_214_ASYNC_TRITON_FUSION: _HostRuntime = (
-    "2.14.1+cu130",
-    _RTX_5060_TI,
-    "cudaMallocAsync",
-    None,
-    None,
-    "1",
-    "4",
-    1,
-)
-_TORCH_215_ASYNC: _HostRuntime = ("2.15.0+cu132", _RTX_5060_TI, "cudaMallocAsync", None, None, None, "4", 1)
+# Torch version, GPU, allocator, allocator env aliases, Triton fusion. The receipts were taken with OMP_NUM_THREADS=4
+# and one (or four) torch threads; the thread count changes neither the outputs nor the graph margin
+# (results/kopt_2026-12-09/graphhost), so it is not part of the admitted host runtime.
+_TORCH_214_NATIVE: _HostRuntime = ("2.14.1+cu130", _RTX_5060_TI, "native", None, None, None)
+_TORCH_214_ASYNC: _HostRuntime = ("2.14.1+cu130", _RTX_5060_TI, "cudaMallocAsync", None, None, None)
+_TORCH_214_ASYNC_TRITON_FUSION: _HostRuntime = ("2.14.1+cu130", _RTX_5060_TI, "cudaMallocAsync", None, None, "1")
+_TORCH_215_ASYNC: _HostRuntime = ("2.15.0+cu132", _RTX_5060_TI, "cudaMallocAsync", None, None, None)
 
 # Resources retain ordered official checkpoint digests and sorted binary tags.
 _FVM_BINARIES = (
@@ -277,26 +260,24 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         _YUNET_N,
         _TORCH_214_NATIVE,
         _TORCH_214_ASYNC,
-        _TORCH_214_ASYNC_FOUR_THREADS,
     ),
     ("yunet-n@1", "kernels", "float16", "f32-bchw-contiguous", (720, 1280)): _profiles(_YUNET_N, _TORCH_214_NATIVE),
     ("yunet-n@1", "kernels", "float16", "u8-chw-rgb-interleaved", (480, 640)): _profiles(
         _YUNET_N,
         _TORCH_214_NATIVE,
         _TORCH_214_ASYNC,
-        _TORCH_214_ASYNC_FOUR_THREADS,
     ),
     ("yunet-n@1", "kernels", "float16", "u8-chw-rgb-interleaved", (720, 1280)): _profiles(_YUNET_N, _TORCH_214_NATIVE),
     ("yunet-s@1", "kernels", "float16", "f32-bchw-contiguous", (480, 640)): _profiles(
         _YUNET_S,
         _TORCH_214_NATIVE,
-        _TORCH_214_ASYNC_FOUR_THREADS,
+        _TORCH_214_ASYNC,
     ),
     ("yunet-s@1", "kernels", "float16", "f32-bchw-contiguous", (720, 1280)): _profiles(_YUNET_S, _TORCH_214_NATIVE),
     ("yunet-s@1", "kernels", "float16", "u8-chw-rgb-interleaved", (480, 640)): _profiles(
         _YUNET_S,
         _TORCH_214_NATIVE,
-        _TORCH_214_ASYNC_FOUR_THREADS,
+        _TORCH_214_ASYNC,
     ),
     # RetinaFace MobileNet0.25, 480x640 interleaved RGB. Request-15 deltas below.
     ("retinaface-mobilenet0.25@1", "kernels", "float16", "u8-chw-rgb-interleaved", (480, 640)): _profiles(
@@ -382,7 +363,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         "float16",
         "interpolation-midpoint-pair",
         (("f32-bchw-adjacent-rgb-pair", (1, 3, 384, 512)), ("f32-bchw-adjacent-rgb-pair", (1, 3, 384, 512))),
-    ): _profiles(_RIFE_426, _TORCH_214_ASYNC_FOUR_THREADS),
+    ): _profiles(_RIFE_426, _TORCH_214_ASYNC),
     # RIFE 4.26, eight-frame ComfyUI window. All four pairs paid back on request 2.
     # Receipt SHA-256 7d65fc5bf1c1b1bf78616ae6bed0f4eaa2fca961344accf77061b88ddd780500.
     # Receipt SHA-256 66e897fe2fb5a70b4804ada18c99b222d91061f67e7c9d0d5b6353e6a600c783.
@@ -392,7 +373,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         "float16",
         "interpolation-midpoint-pair",
         (("f32-bchw-adjacent-rgb-pair", (7, 3, 384, 512)), ("f32-bchw-adjacent-rgb-pair", (7, 3, 384, 512))),
-    ): _profiles(_RIFE_426, _TORCH_214_ASYNC_FOUR_THREADS),
+    ): _profiles(_RIFE_426, _TORCH_214_ASYNC),
     # raft-small@1 default policy. Verified comparison receipts follow.
     # SHA-256 7313aa80840ac7fc447c3e031271d68f446e1ba3ec3df116e4861f4b7d80b474.
     # SHA-256 2c490f272a41aae54a01ef8e907f6ba4baeb93a25da3a41d4a6a64faeff62d23.

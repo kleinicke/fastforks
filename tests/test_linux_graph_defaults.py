@@ -215,8 +215,6 @@ def _profile_model(
                     None,
                     None,
                     None,
-                    None,
-                    torch.get_num_threads(),
                     (),
                     ("weight",),
                 ),

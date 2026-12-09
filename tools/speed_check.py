@@ -892,8 +892,8 @@ def _warm_step(model: Any, spec: dict[str, Any], common: dict[str, Any], calls: 
 def _graph_host_mismatch(model: Model) -> bool:
     """The ref has Linux CUDA graph pins (`_measured_graphs`) for this mode, none for this host runtime.
 
-    The pins admit a graph only on their measured host runtime (OMP_NUM_THREADS=4, one torch thread, native allocator:
-    `PYTHONPATH=results/kgap2/graphenv` and `PYTORCH_CUDA_ALLOC_CONF=backend:native`); elsewhere the call runs eagerly.
+    The pins admit a graph only on their measured host runtime (torch, GPU, allocator and its settings: e.g. the native
+    allocator without `PYTORCH_CUDA_ALLOC_CONF`); elsewhere the call runs eagerly.
     """
     if sys.platform != "linux" or getattr(model, "_device", None) is None or model._device.type != "cuda":  # noqa: SLF001
         return False

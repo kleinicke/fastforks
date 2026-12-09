@@ -340,9 +340,10 @@ def _builder_matches(ref: str) -> bool:
 
 
 def host_runtime(device: torch.device) -> tuple[object, ...]:
-    """The host part of a profile: torch, GPU, allocator (+ its env settings), Triton fusion, OMP and torch threads.
+    """The host part of a profile: torch, GPU, allocator (+ its env settings) and Triton fusion.
 
-    Shipped profiles were measured with OMP_NUM_THREADS=4 and one torch thread; another host runtime runs eagerly.
+    CPU thread counts (OMP_NUM_THREADS, `torch.get_num_threads()`) are not part of it: they change neither the graph's
+    outputs nor its margin (results/kopt_2026-12-09/graphhost), so default torch settings admit the shipped profiles.
     """
     allocator = torch.cuda.get_allocator_backend()
     settings = (os.getenv("PYTORCH_ALLOC_CONF"), os.getenv("PYTORCH_CUDA_ALLOC_CONF"))
@@ -355,8 +356,6 @@ def host_runtime(device: torch.device) -> tuple[object, ...]:
         allocator,
         *settings,
         os.getenv("TRITON_DEFAULT_FP_FUSION"),
-        os.getenv("OMP_NUM_THREADS"),
-        torch.get_num_threads(),
     )
 
 
