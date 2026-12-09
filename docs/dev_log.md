@@ -60,3 +60,15 @@ the module calls. fc2 sums 4 chunks in fp16 per fp32 add: full fp16 sums were 1-
 unfused path, fp32 mma 13 % slower. Kernels mode: SwinIR / Swin2SR -16..-19 %, HAT -9..-11 %, DRCT -2 % (its dense
 growth blocks are 212-308 wide, no kernel), peak reserved down up to 34 %; error equal or lower
 (results/kopt_2026-12-09/swin_mlp.md). Portable unchanged. Local-only binaries until the release upload: `swin_mlp`.
+
+## One cuDNN fp16-accumulate conv override (2026-12-09)
+
+25 model files had their own `Conv2d` override around `cudnn_hacc.conv_half_acc` (`_hacc_conv` / `_hacc_forward`)
+and 6 of them the same router (`_hacc_convs`, md5-identical; lingbot_map and resplat imported theirs from vggt /
+depthsplat). They are now `cudnn_hacc.module_conv` (bias added after the conv), `module_conv_fused_bias` (bias in
+cuDNN's conv + bias plan) and `route_convs(module, *, fuse_bias=False)` (every fp16 groups-1, dilation-1,
+zero-numeric-padding conv, weight channels-last). Each family keeps the bias variant it measured as faster; the
+input cast `x.half()` is a no-op for fp16. Bit-identical: the kernels-mode goldens of all 27 affected families pass unchanged,
+`test_route_convs_runs_the_plain_convs_as_module_conv` checks the helpers against the old direct call. Left as they
+are: restormer (fuses only 1x1), film ("same" padding), gimm_vfi (reflect padding), metric3d's router (LoRA convs
+with `r == 0`), `_optimize/fold.py` (BN-fold workstream).

@@ -226,10 +226,6 @@ class Portable(_AnyCalib):
         return _maps(net, outs, *x.shape[-2:])
 
 
-def _hacc_conv(conv: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
-    return cudnn_hacc.conv_half_acc(x, conv.weight, conv.bias, conv.padding, conv.stride, conv.dilation)  # ty: ignore[invalid-argument-type]
-
-
 def _capture_warmup(x: torch.Tensor) -> bool:
     """Keep the checked warm-up for deferred plans, exotic layouts and other platforms."""
     return sys.platform != "linux" or cudnn_hacc.BUILD_AFTER > 0 or not x.is_contiguous()
@@ -255,7 +251,7 @@ class Kernels(_AnyCalib):
         for m in (*net.decoder.modules(), *net.head.modules()):
             if is_base(m, torch.nn.Conv2d) and m.groups == 1 and m.padding_mode == "zeros" and m.padding != "same":
                 m.weight.data = m.weight.data.contiguous(memory_format=torch.channels_last)
-                override(m, _hacc_conv)
+                override(m, cudnn_hacc.module_conv)
         after = cudnn_hacc.capture_after()
         # the network and the camera fit (its ~2,000 small Gauss-Newton launches are host-bound on Windows)
         eager = super()._camera

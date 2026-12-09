@@ -37,13 +37,12 @@ from fastforks._core.deferred_init import skipped_init
 from fastforks._core.half import fp16_accumulate
 from fastforks._core.patch import override
 from fastforks._core.upload import device_tensor
-from fastforks.kernels import depthsplat_corr, knn_attention
+from fastforks.kernels import cudnn_hacc, depthsplat_corr, knn_attention
 from fastforks.multiview._runner import Forward, Runner, f64, invert
 from fastforks.multiview._weights import assign_inference_weights
 from fastforks.multiview.models.depthsplat.model import (
     _chunked_cost_volume,
     _fused_cost_volume,
-    _hacc_convs,
     matrix_quaternion,
     normalized_intrinsics,
     quaternion_product,
@@ -579,7 +578,7 @@ class Kernels(_Base):
 
     def __init__(self, ctx: Context) -> None:  # noqa: D107
         super().__init__(ctx)
-        from fastforks.kernels import cudnn_hacc, fastbb, gsraster  # noqa: PLC0415 - kernels only
+        from fastforks.kernels import fastbb, gsraster  # noqa: PLC0415 - kernels only
 
         fastbb.load(ctx.device)
         cudnn_hacc.load(ctx.device)
@@ -598,7 +597,7 @@ class Kernels(_Base):
         depthsplat_corr.load(ctx.device)
         override(self.net.depth_predictor, _fused_cost_volume, "cost_volume")
         use_fast_vit(self.net.depth_predictor.pretrained)
-        if _hacc_convs(self.net) == 0:
+        if cudnn_hacc.route_convs(self.net, fuse_bias=True) == 0:
             msg = "ReSplat kernels: no conv routed through cudnn_hacc"
             raise RuntimeError(msg)
 

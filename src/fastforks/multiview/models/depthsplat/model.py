@@ -36,10 +36,9 @@ import torch.nn.functional as F
 from torch import nn
 
 from fastforks._core.half import fp16_accumulate
-from fastforks._core.patch import is_base, override
+from fastforks._core.patch import override
 from fastforks._core.upload import device_tensor, to_device
 from fastforks.kernels import depthsplat_corr
-from fastforks.kernels.cudnn_hacc import conv_half_acc
 from fastforks.multiview._runner import Forward, Runner, f64, invert, project_harmonics
 from fastforks.multiview._swin import swin_transformer, window_attention
 from fastforks.shared import mlx_wrap
@@ -371,28 +370,6 @@ class Portable(_Base):
         return Forward(self.net, lambda _net, *inputs: self.forward(*inputs))
 
 
-def _hacc_forward(self: nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
-    return conv_half_acc(x.half(), self.weight, self.bias, list(self.padding), list(self.stride), fuse_bias=True)  # ty: ignore
-
-
-def _hacc_convs(module: nn.Module) -> int:
-    """Route every fp16 Conv2d (groups 1, dilation 1, zero padding) through cuDNN fp16-accumulate convs."""
-    n = 0
-    for m in module.modules():
-        if (
-            is_base(m, nn.Conv2d)
-            and m.groups == 1
-            and m.dilation == (1, 1)
-            and m.padding_mode == "zeros"
-            and not isinstance(m.padding, str)
-            and m.weight.dtype == torch.float16
-        ):
-            m.weight.data = m.weight.data.contiguous(memory_format=torch.channels_last)
-            override(m, _hacc_forward)
-            n += 1
-    return n
-
-
 def _fused_cost_volume(
     _net: MultiViewUniMatch,
     ref: torch.Tensor,
@@ -449,7 +426,7 @@ class Kernels(_Base):
             if isinstance(layer, TransformerLayer):
                 override(layer, window_attention, "window_attention")
         override(self.net.depth_predictor.transformer, _transformer_forward)
-        if _hacc_convs(self.net) == 0:
+        if cudnn_hacc.route_convs(self.net, fuse_bias=True) == 0:
             msg = "DepthSplat kernels: no conv routed through cudnn_hacc"
             raise RuntimeError(msg)
         self.net.half_gaussian_inputs = True

@@ -75,10 +75,6 @@ class Portable(Runner):
         return Forward(self.net, lambda net, image: net(image.to(dtype).contiguous(memory_format=fmt)))
 
 
-def _hacc_conv(conv: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
-    return cudnn_hacc.conv_half_acc(x, conv.weight, conv.bias, conv.padding, conv.stride, conv.dilation, fuse_bias=True)  # ty: ignore[invalid-argument-type]
-
-
 class Kernels(Portable):
     """float16, channels-last, fp16-accumulate convolutions (`cudnn_hacc`)."""
 
@@ -90,7 +86,7 @@ class Kernels(Portable):
         cudnn_hacc.load(ctx.device)
         for m in self.net.modules():
             if is_base(m, torch.nn.Conv2d):
-                override(m, _hacc_conv)
+                override(m, cudnn_hacc.module_conv_fused_bias)
 
     def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         """The upscaled batch."""

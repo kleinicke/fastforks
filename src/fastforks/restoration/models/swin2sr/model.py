@@ -189,10 +189,6 @@ class Portable(Runner):
         return Forward(self.net, lambda net, image: net(image.to(dtype)))
 
 
-def _hacc_conv(conv: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
-    return cudnn_hacc.conv_half_acc(x, conv.weight, conv.bias, conv.padding, conv.stride, conv.dilation)  # ty: ignore[invalid-argument-type]
-
-
 def _transform_window(m: SwinTransformerBlock, raw: torch.Tensor, bias: torch.Tensor) -> torch.Tensor:
     attn = m.attn
     cosine: torch.Tensor = attn.cosine  # ty: ignore[invalid-assignment]
@@ -259,7 +255,7 @@ class Kernels(Portable):
                 override(m, _window_block)
                 attach(m, post=True)
             if is_base(m, torch.nn.Conv2d):
-                override(m, _hacc_conv)
+                override(m, cudnn_hacc.module_conv)
 
     def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         """The upscaled batch."""

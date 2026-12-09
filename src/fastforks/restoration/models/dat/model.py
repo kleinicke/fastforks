@@ -519,10 +519,6 @@ class Portable(Runner):
         return Forward(self.net, lambda net, image: net(image.to(dtype)))
 
 
-def _hacc_conv(conv: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
-    return cudnn_hacc.conv_half_acc(x, conv.weight, conv.bias, conv.padding, conv.stride, conv.dilation)  # ty: ignore[invalid-argument-type]
-
-
 _HACC_MIN_CHANNELS = 64  # fixed: measured, narrower convolutions run slower through cudnn_hacc
 
 
@@ -595,7 +591,7 @@ class Kernels(Portable):
                 and m.groups == 1
                 and min(m.in_channels, m.out_channels) >= _HACC_MIN_CHANNELS
             ):
-                override(m, _hacc_conv)
+                override(m, cudnn_hacc.module_conv)
         if self.net.upsampler == "pixelshuffle":
             stripe_pixelshuffle(self.net, self.net.upscale)
 

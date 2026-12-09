@@ -456,3 +456,35 @@ def test_bias_in_the_plan_matches_conv_then_add(  # noqa: PLR0913, PLR0917 - one
     torch.testing.assert_close(y.float(), want.float(), rtol=0, atol=0.01 * float(want.abs().max()))
     kernels.begin_call()  # an fp32 bias is not fused: the conv plan, then `add_`
     torch.testing.assert_close(conv.conv(xt, wt, b.float(), pad, stride, fuse_bias=True), want, rtol=0, atol=0.01)
+
+
+@pytest.mark.parametrize("fuse_bias", [False, True])
+def test_route_convs_runs_the_plain_convs_as_module_conv(conv: cudnn_hacc.CudnnHalfConv, fuse_bias: bool) -> None:  # noqa: FBT001 - parametrized
+    """`route_convs` overrides exactly the plain fp16 convs with `module_conv(_fused_bias)`, bit-identical to the
+    direct `conv_half_acc` call the model files made before (fp32 input cast to fp16)."""
+    del conv  # the CUDA skip + self-test
+    torch.manual_seed(0)
+    plain, strided = torch.nn.Conv2d(16, 32, 3, padding=1), torch.nn.Conv2d(32, 32, 3, stride=2, padding=(1, 0))
+    skipped = [torch.nn.Conv2d(32, 32, 3, padding=2, dilation=2), torch.nn.Conv2d(32, 32, 3, padding="same")]
+    skipped += [
+        torch.nn.Conv2d(32, 32, 3, padding=1, groups=2),
+        torch.nn.Conv2d(32, 32, 3, padding=1, padding_mode="reflect"),
+    ]
+    net = torch.nn.Sequential(plain, strided, *skipped).cuda().half()
+    assert cudnn_hacc.route_convs(net, fuse_bias=fuse_bias) == 2
+    assert all(type(m) is torch.nn.Conv2d for m in skipped)
+    assert all(type(m) is not torch.nn.Conv2d for m in (plain, strided))
+    x = torch.randn(1, 16, 37, 41, device="cuda")
+    with torch.inference_mode():
+        for m in (plain, strided):
+            want = cudnn_hacc.conv_half_acc(
+                x.half(),
+                m.weight,
+                m.bias,
+                list(m.padding),
+                list(m.stride),
+                fuse_bias=fuse_bias,  # ty: ignore[invalid-argument-type]
+            )
+            assert torch.equal(m(x), want)
+            assert m.weight.is_contiguous(memory_format=CL)
+            x = want.float()

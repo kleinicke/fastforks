@@ -205,10 +205,6 @@ def _nmf_fp32(self: NMF2D, x: torch.Tensor) -> torch.Tensor:
     return to_run_dtype(NMF2D.forward(self, to_float32(x)), x.dtype)
 
 
-def _hacc_conv(conv: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
-    return cudnn_hacc.conv_half_acc(x, conv.weight, conv.bias, conv.padding, conv.stride, conv.dilation)  # ty: ignore[invalid-argument-type]
-
-
 class Kernels(Portable):
     """float16 network with fp16-accumulate convolutions (`cudnn_hacc`) and GEMMs, a CUDA graph per input shape."""
 
@@ -221,7 +217,7 @@ class Kernels(Portable):
         for m in self.net.modules():
             if is_base(m, torch.nn.Conv2d) and m.groups == 1 and m.padding_mode == "zeros" and m.padding != "same":
                 m.weight.data = m.weight.data.contiguous(memory_format=torch.channels_last)
-                override(m, _hacc_conv)
+                override(m, cudnn_hacc.module_conv)
         after = cudnn_hacc.capture_after()
         self.graphs = (
             GraphCache(

@@ -125,12 +125,6 @@ class Portable(Runner):
         return Forward(self.net, lambda net, image: net(image.to(dtype).contiguous(memory_format=fmt)))
 
 
-def _hacc_conv(conv: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
-    return cudnn_hacc.conv_half_acc(  # ty: ignore[invalid-argument-type]
-        x, conv.weight, conv.bias, conv.padding, conv.stride, conv.dilation, fuse_bias=True
-    )
-
-
 def _dense(m: ResidualDenseBlock, x: torch.Tensor) -> torch.Tensor:
     """Write each growth convolution directly into its final channel slice instead of rebuilding dense prefixes."""
     b, c, h, w = x.shape
@@ -242,7 +236,7 @@ class Kernels(Portable):
             elif isinstance(m, RRDB):
                 override(m, _rrdb)
             if is_base(m, torch.nn.Conv2d):
-                override(m, _hacc_conv)
+                override(m, cudnn_hacc.module_conv_fused_bias)
         self._graphs = SmallShapeGraphs(
             self._upscale,
             pixels=self._GRAPH_PIXELS,
