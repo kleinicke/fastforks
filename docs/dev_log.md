@@ -86,3 +86,5 @@ was A/B-measured for every `module_conv` family (A1 / B / A2): faster for all 8 
 mvsplat, megaflow, vggt, lingbot-map -0.8..-2.5 %; depthsplat, recover, resplat already fused), so `route_convs`
 always fuses; geocalib was 3.8 % faster but moved its focal length 0.2 % (golden fails), nafnet mixed, span / dat /
 realesr-general no gain: they keep the bias after the conv. results/kopt_2026-12-09/swin_mlp_wide.md.
+`cudnn_hacc.module_deconv` (transposed conv, bias after) replaces the identical `_hacc_deconv` of RIFE and EMA-VFI and
+the MiDaS-BEiT / ZoeDepth branch; gfpgan's `_hacc_module` is `module_conv_fused_bias` (goldens unchanged).

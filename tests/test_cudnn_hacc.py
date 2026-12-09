@@ -487,3 +487,19 @@ def test_route_convs_runs_the_plain_convs_as_module_conv(conv: cudnn_hacc.CudnnH
             assert torch.equal(m(x), want)
             assert m.weight.is_contiguous(memory_format=CL)
             x = want.float()
+
+
+@pytest.mark.parametrize(("bias", "output_padding"), [(True, 0), (False, 1)])
+def test_module_deconv_matches_torch(conv: cudnn_hacc.CudnnHalfConv, bias: bool, output_padding: int) -> None:  # noqa: FBT001
+    """`override(deconv, module_deconv)`: the module's transposed conv (bias, output padding), fp16-accumulated."""
+    del conv  # the CUDA skip + self-test
+    torch.manual_seed(0)
+    m = torch.nn.ConvTranspose2d(16, 8, 4, stride=2, padding=1, output_padding=output_padding, bias=bias)
+    m = m.cuda().half().to(memory_format=CL)
+    x = torch.randn(1, 16, 13, 17, device="cuda").half().contiguous(memory_format=CL)
+    with torch.inference_mode():
+        want = m.float()(x.float())
+        m.half()
+        got = cudnn_hacc.module_deconv(m, x)
+    assert got.shape == want.shape
+    torch.testing.assert_close(got.float(), want, rtol=0, atol=0.02)

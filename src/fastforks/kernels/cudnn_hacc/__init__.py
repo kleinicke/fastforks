@@ -830,6 +830,12 @@ def module_conv_fused_bias(conv: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tens
     return conv_half_acc(x.half(), conv.weight, conv.bias, conv.padding, conv.stride, conv.dilation, fuse_bias=True)  # ty: ignore[invalid-argument-type]
 
 
+def module_deconv(deconv: torch.nn.ConvTranspose2d, x: torch.Tensor) -> torch.Tensor:
+    """`deconv(x)` as `deconv_half_acc` (its bias added after), for `override(deconv, module_deconv)`."""
+    y = deconv_half_acc(x, deconv.weight, deconv.padding, deconv.stride, deconv.output_padding)  # ty: ignore[invalid-argument-type]
+    return y if deconv.bias is None else y.add_(deconv.bias.view(1, -1, 1, 1))
+
+
 def route_convs(module: torch.nn.Module) -> int:
     """Route the plain fp16 `Conv2d`s of `module` through `module_conv_fused_bias`; returns how many.
 
