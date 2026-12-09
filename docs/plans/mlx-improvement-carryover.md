@@ -1401,6 +1401,13 @@ after that one; filled = the run after. First call in s, never built / evicted /
   bit-identical, see the CHANGELOG (also the `swin_sr` `arr` skip tried below). Open: ports under 1 GB, and the converters whose
   float64 is load-bearing (BN folds, matmul / einsum of two tensors, `* python_float` scaling: zoedepth, metric3d scale,
   DAv2 head, video_depth_anything, the `mlx_swin_net.np64` family): float32 there is not bit-identical.
+- float64 copies in ports under 1 GB (2026-12-09, M1 Pro 16 GB, float16, new process per run, scratch cache with copied
+  stamps, so each load is a conversion-cache miss): `clipseg` (577 MB, 17 `.double().numpy()` calls) with `np32` on every
+  tensor but the float64 bicubic position table: `fastforks.load` miss 1.23 / 1.22 / 1.25 s before, 1.18 / 1.19 s after
+  (3 runs each, one cold-page-cache outlier at 2.3 s discarded): -0.05 s (-4 %), under the 0.3 s bar, not kept. The float64 copy
+  costs 0.1-0.4 s per GB only when the file is not in the page cache, which a first load pays anyway as read time.
+  `megaloc` (873 MB, one `.double()` on the aggregator only), `waft_stereo` (LoRA merge, load-bearing) and the remaining
+  small ports therefore stay as they are; the lead is closed.
 
 ### Dead ends found while ranking MLX vs MPS (2026-12-09, M1 Pro 16 GB)
 
