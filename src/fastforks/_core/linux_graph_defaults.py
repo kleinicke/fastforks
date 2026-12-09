@@ -339,6 +339,18 @@ def _builder_matches(ref: str) -> bool:
     return _installed_version(name) == version  # a cached build need not import the provider
 
 
+# Allocator options that change neither graph outputs nor margins (8 pinned families: same speed, reserved equal or
+# lower, results/kopt_2026-12-09/graphhost); they are dropped from the allocator settings of the host runtime.
+_NEUTRAL_ALLOC_OPTIONS = frozenset({"expandable_segments:True"})
+
+
+def _alloc_setting(setting: str | None, allocator: str) -> str | None:
+    """An allocator env setting without `backend:<allocator>` and the neutral options; None when nothing else is set."""
+    neutral = {f"backend:{allocator}", *_NEUTRAL_ALLOC_OPTIONS}
+    options = [o for o in (o.strip() for o in (setting or "").split(",")) if o and o not in neutral]
+    return ",".join(options) or None
+
+
 def host_runtime(device: torch.device) -> tuple[object, ...]:
     """The host part of a profile: torch, GPU, allocator (+ its env settings) and Triton fusion.
 
@@ -346,15 +358,12 @@ def host_runtime(device: torch.device) -> tuple[object, ...]:
     outputs nor its margin (results/kopt_2026-12-09/graphhost), so default torch settings admit the shipped profiles.
     """
     allocator = torch.cuda.get_allocator_backend()
-    settings = (os.getenv("PYTORCH_ALLOC_CONF"), os.getenv("PYTORCH_CUDA_ALLOC_CONF"))
-    backend_only = f"backend:{allocator}"
-    if all(setting in (None, backend_only) for setting in settings):
-        settings = (None, None)
     return (
         str(torch.__version__),
         _gpu_name(device),
         allocator,
-        *settings,
+        _alloc_setting(os.getenv("PYTORCH_ALLOC_CONF"), allocator),
+        _alloc_setting(os.getenv("PYTORCH_CUDA_ALLOC_CONF"), allocator),
         os.getenv("TRITON_DEFAULT_FP_FUSION"),
     )
 

@@ -558,3 +558,19 @@ def test_every_profile_is_a_host_runtime_plus_resources(monkeypatch: pytest.Monk
         for profile in profiles:
             assert len(profile) == len(host) + 2, key
             assert all(isinstance(r, tuple) for r in profile[len(host) :]), key
+
+
+@pytest.mark.parametrize(
+    "conf", ["backend:native", "expandable_segments:True", "backend:native,expandable_segments:True"]
+)
+def test_neutral_allocator_settings_keep_the_host_runtime(monkeypatch: pytest.MonkeyPatch, conf: str) -> None:
+    """`backend:<allocator>` and `expandable_segments:True` admit the profiles measured without allocator settings."""
+    monkeypatch.setattr(linux_graph_defaults, "_gpu_name", lambda _dev: "test GPU")
+    monkeypatch.setattr(torch.cuda, "get_allocator_backend", lambda: "native")
+    monkeypatch.delenv("PYTORCH_ALLOC_CONF", raising=False)
+    monkeypatch.delenv("PYTORCH_CUDA_ALLOC_CONF", raising=False)
+    plain = linux_graph_defaults.host_runtime(torch.device("cuda"))
+    monkeypatch.setenv("PYTORCH_CUDA_ALLOC_CONF", conf)
+    assert linux_graph_defaults.host_runtime(torch.device("cuda")) == plain
+    monkeypatch.setenv("PYTORCH_CUDA_ALLOC_CONF", f"{conf},garbage_collection_threshold:0.6")
+    assert linux_graph_defaults.host_runtime(torch.device("cuda")) != plain
