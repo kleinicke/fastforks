@@ -1,0 +1,11 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v042k
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5, xdist-3.8.0
+collecting ... collected 2 items
+
+tests/test_golden.py::test_gpu[metric3d-vit-large@1-kernels] PASSED      [ 50%]
+tests/test_golden.py::test_gpu[metric3d-vit-large@1-portable] PASSED     [100%]
+
+============================== 2 passed in 6.16s ===============================
