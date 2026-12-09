@@ -42,6 +42,7 @@ from fastforks.shared.swin_sr import (
     shift_mask,
     window_attention,
 )
+from fastforks.shared.swin_sr.fused_mlp import attach, attached, residual_mlp_
 from fastforks.shared.swin_sr.window_tiles import QKV_TILE_BYTES, WINDOW_STREAM_BYTES, can_stream, raster_regions
 
 from .net import DRCT
@@ -301,7 +302,6 @@ def _stream_whole_adjust(m: RDG, layer: int, feats: list[torch.Tensor], size: tu
     k = shift_windows.load(x.device)
     out = x.new_empty((x.shape[0], x.shape[1], out_width))
     step = max(1, QKV_TILE_BYTES // (win * win * sw.attn.qkv.out_features * x.element_size()))
-    mm = sw.mlp
     inputs = (*feats, *(None for _ in range(5 - len(feats))))
     for kind, (r0, c0, rows, cols) in enumerate(regions):
         bias: torch.Tensor = sw.attn.bias  # ty: ignore[invalid-assignment]
@@ -344,9 +344,7 @@ def _stream_whole_adjust(m: RDG, layer: int, feats: list[torch.Tensor], size: tu
                 )
                 raw.add_(sw.drop_path(result))
                 del win_input, result
-                z = torch.ops.aten.gelu_(mm.fc1(sw.norm2(raw)), approximate=mm.act.approximate)
-                raw.add_(sw.drop_path(mm.drop(mm.fc2(mm.drop(z)))))
-                del z
+                _mlp_(sw, raw)
                 adjusted = F.linear(raw, ow, conv.bias)
                 del raw
                 if layer < 5:  # noqa: PLR2004 - only the four growth layers have LeakyReLU
@@ -366,9 +364,16 @@ def _window_block(m: SwinTransformerBlock, x: torch.Tensor, xsize: tuple[int, in
     del windows
     x = shift_windows.reverse_residual(attended, x, None, xsize, window=m.window_size, shift=m.shift_size)
     del attended
+    return _mlp_(m, x)
+
+
+def _mlp_(m: SwinTransformerBlock, x: torch.Tensor) -> torch.Tensor:
+    """`x` plus the MLP half in place: one kernel (`residual_mlp_`), else in row chunks bounding the hidden tensor."""
+    if attached(m) and x.is_contiguous():
+        return residual_mlp_(m, x)
     mm = m.mlp
     rows = max(1, _MLP_BYTES // (mm.fc1.out_features * x.element_size()))
-    for part in x.flatten(0, 1).split(rows):
+    for part in x.flatten(0, -2).split(rows):
         z = torch.ops.aten.gelu_(mm.fc1(m.norm2(part)), approximate=mm.act.approximate)
         part.add_(m.drop_path(mm.drop(mm.fc2(mm.drop(z)))))
         del z
@@ -392,6 +397,7 @@ class Kernels(Portable):
             if isinstance(m, SwinTransformerBlock):
                 del m.attn_mask
                 override(m, _window_block)
+                attach(m)
             if is_base(m, torch.nn.Conv2d):
                 override(m, _hacc_conv)
 

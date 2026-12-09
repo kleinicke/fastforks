@@ -49,3 +49,14 @@ perf_counter, peak-memory or graph APIs, plus `tools/gpu_suite_classes.toml`) ru
 in parallel is rerun alone (`DIFF-PASSED` = failed parallel, passes alone). One `shared/bin/gpulock` per group of ~4 min.
 The log has one `PASSED|FAILED|ERROR|SKIPPED <nodeid>` line per test plus unit/group lines with peak RAM / VRAM;
 units are sized by estimated seconds (`--times`/`--skip-done` logs give seconds per test, `--chunk-sec` 150) and get a timeout of 3x their estimate (min 420 s, max 1800 s); a timed-out test is `TIMEOUT`, not a failure, and is rerun alone with its measured time. Correctness-only files (`correctness_files` in the toml) run big refs in the parallel lane with a capped VRAM estimate. `--skip-done LOG` (repeatable) resumes (a bare `tests/x.py` line skips the file). `--dry-run` prints the classification.
+
+## Fused Swin MLP kernel (2026-12-09)
+
+`fastforks.kernels.swin_mlp` runs a Swin block's MLP half (LayerNorm, fc1, GELU, fc2, residual) in one in-place
+kernel (mma.sync, fc1 output kept in registers, no [tokens, 2C] hidden tensor); `shared/swin_sr/fused_mlp.py`
+(`attach` / `residual_mlp_`) is the one entry point for SwinIR, HAT (HAB), DRCT and Swin2SR (post-norm) kernels runners.
+Widths C 144 / 180 / 240 (pre-norm) and 180 (post-norm); other widths, fp32 weights, tanh GELU and strided tokens take
+the module calls. fc2 sums 4 chunks in fp16 per fp32 add: full fp16 sums were 1-2 % faster but less accurate than the
+unfused path, fp32 mma 13 % slower. Kernels mode: SwinIR / Swin2SR -16..-19 %, HAT -9..-11 %, DRCT -2 % (its dense
+growth blocks are 212-308 wide, no kernel), peak reserved down up to 34 %; error equal or lower
+(results/kopt_2026-12-09/swin_mlp.md). Portable unchanged. Local-only binaries until the release upload: `swin_mlp`.

@@ -817,20 +817,20 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | [`dat-light-x4`](models/restoration.md#dat) | yes | 2203.5 (512x512) | 216.9 | 104.5 | 21.1x vs original (512x512) | 361 |
 | [`realplksr-nomoswebphoto-x4`](models/restoration.md#realplksr) | yes | 267.3 (512x512) | 182.1 | 108.8 | 2.5x vs original (512x512) | 179 |
 | [`realesrgan-x4plus`](models/restoration.md#real-esrgan) | yes | 631.1 (512x512) | 472.6 | 211.2 | 3.0x vs original (512x512) | 293 |
-| [`swinir-m-x2`](models/restoration.md#swinir) | yes | 3252.1 (512x512) | 651.5 | 424.3 | 7.7x vs original (512x512) | 1191 |
-| [`swinir-m-x4`](models/restoration.md#swinir) | yes | 3497.4 (512x512) | 679.1 | 442.8 | 7.9x vs original (512x512) | 1192 |
-| [`swinir-m-x4-real`](models/restoration.md#swinir) | yes | 2461.6 (512x512) | 691.8 | 457.0 | 5.4x vs original (512x512) | 1191 |
-| [`swin2sr-x2`](models/restoration.md#swin2sr) | yes | 2565.1 (512x512) | 843.8 | 488.6 | 5.3x vs original (512x512) | 1171 |
-| [`swin2sr-x4`](models/restoration.md#swin2sr) | yes | 2921.9 (512x512) | 868.8 | 510.6 | 5.7x vs original (512x512) | 1225 |
-| [`swin2sr-x4-real`](models/restoration.md#swin2sr) | yes | 2527.2 (512x512) | 881.8 | 520.6 | 4.9x vs original (512x512) | 1171 |
-| [`hat-s-x4`](models/restoration.md#hat) | yes | 2401.8 (512x512) | 862.2 | 594.4 | 4.0x vs original (512x512) | 818 |
-| [`drct-x4`](models/restoration.md#drct) | yes | 7491.7 (512x512) | 797.0 | 603.5 | 12.4x vs original (512x512) | 1526 |
+| [`swinir-m-x2`](models/restoration.md#swinir) | yes | 3252.1 (512x512) | 651.5 | 341.8 | 9.5x vs original (512x512) | 947 |
+| [`swinir-m-x4`](models/restoration.md#swinir) | yes | 3497.4 (512x512) | 679.1 | 360.7 | 9.7x vs original (512x512) | 947 |
+| [`swinir-m-x4-real`](models/restoration.md#swinir) | yes | 2461.6 (512x512) | 691.8 | 374.5 | 6.6x vs original (512x512) | 947 |
+| [`swin2sr-x2`](models/restoration.md#swin2sr) | yes | 2565.1 (512x512) | 843.8 | 400.8 | 6.4x vs original (512x512) | 1178 |
+| [`swin2sr-x4`](models/restoration.md#swin2sr) | yes | 2921.9 (512x512) | 868.8 | 424.8 | 6.9x vs original (512x512) | 1234 |
+| [`swin2sr-x4-real`](models/restoration.md#swin2sr) | yes | 2527.2 (512x512) | 881.8 | 432.7 | 5.8x vs original (512x512) | 1178 |
+| [`hat-s-x4`](models/restoration.md#hat) | yes | 2401.8 (512x512) | 862.2 | 527.7 | 4.6x vs original (512x512) | 824 |
+| [`drct-x4`](models/restoration.md#drct) | yes | 7491.7 (512x512) | 797.0 | 590.2 | 12.7x vs original (512x512) | 1527 |
+| [`swinir-l-x4-real`](models/restoration.md#swinir) | yes | 3709.3 (512x512) | 1071.6 | 676.6 | 5.5x vs original (512x512) | 1286 |
 | [`dat-2-x4`](models/restoration.md#dat) | yes | 4880.3 (512x512) | 1018.2 | 706.9 | 6.9x vs original (512x512) | 1008 |
-| [`swinir-l-x4-real`](models/restoration.md#swinir) | yes | 3709.3 (512x512) | 1071.6 | 803.9 | 4.6x vs original (512x512) | 1602 |
-| [`hat-x4`](models/restoration.md#hat) | yes | 3038.2 (512x512) | 1183.0 | 822.1 | 3.7x vs original (512x512) | 1044 |
-| [`real-hat-gan-x4`](models/restoration.md#hat) | yes | 3038.1 (512x512) | 1183.9 | 822.5 | 3.7x vs original (512x512) | 1044 |
+| [`real-hat-gan-x4`](models/restoration.md#hat) | yes | 3038.1 (512x512) | 1183.9 | 745.3 | 4.1x vs original (512x512) | 1053 |
+| [`hat-x4`](models/restoration.md#hat) | yes | 3038.2 (512x512) | 1183.0 | 746.3 | 4.1x vs original (512x512) | 1053 |
 | [`dat-x4`](models/restoration.md#dat) | yes | 9563.6 (512x512) | 1184.0 | 867.0 | 11.0x vs original (512x512) | 1015 |
-| [`drct-l-x4`](models/restoration.md#drct) | yes | 14651.1 (512x512) | 1553.1 | 1175.1 | 12.5x vs original (512x512) | 1569 |
+| [`drct-l-x4`](models/restoration.md#drct) | yes | 14651.1 (512x512) | 1553.1 | 1148.8 | 12.8x vs original (512x512) | 1572 |
 | [`seedvr2-3b`](models/restoration.md#seedvr2) | yes | 13150.0 (512x512) | 2177.7 | 1348.5 | 9.8x vs original (512x512) | 2890 |
 | [`seedvr2-7b`](models/restoration.md#seedvr2) | yes | OOM (512x512) | 2645.9 | 1809.6 | 1.5x vs portable | 3153 |
 

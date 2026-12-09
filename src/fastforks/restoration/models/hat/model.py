@@ -47,6 +47,7 @@ from fastforks.shared.swin_sr import (
     stripe_pixelshuffle,
     window_attention,
 )
+from fastforks.shared.swin_sr.fused_mlp import attach, residual_mlp_
 from fastforks.shared.swin_sr.window_tiles import (
     QKV_TILE_BYTES,
     WINDOW_STREAM_BYTES,
@@ -392,7 +393,7 @@ def _hat_window_epilogue(m: HAB, x: torch.Tensor, size: tuple[int, int]) -> torc
                     m.conv_scale,
                     count,
                 )
-                out.add_(m.mlp(m.norm2(out)))
+                residual_mlp_(m, out)
                 # Shifted windows partition the raster; later gathers never read these values.
                 library.launch(
                     "scatter_windows2",
@@ -424,7 +425,7 @@ def _shifted_block(
     del normalized
     x = reverse_residual(att, x, conv, x_size, window=m.window_size, shift=m.shift_size, scale=m.conv_scale)
     del att, conv
-    return m.mlp(m.norm2(x)).add_(x)
+    return residual_mlp_(m, x)
 
 
 _SHALLOW_RECOMPUTE_BYTES = 512 << 20
@@ -457,6 +458,7 @@ class Kernels(Portable):
         for m in list(self.net.modules()):
             if isinstance(m, HAB):
                 override(m, _shifted_block)
+                attach(m)
             elif isinstance(m, OCAB):
                 override(m, _cuda_ocab)
             if isinstance(m, CAB):
