@@ -16,10 +16,10 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`clip-b16-openai-text`](#image_text) | yes | 1.85, 2.7x | 396, 1.0x |
 | [`clip-b32-openai-text`](#image_text) | yes | 1.60, 3.9x | 374, 0.94x |
 | [`clip-l14-openai-text`](#image_text) | yes | 5.26, 1.7x | 992, 1.1x |
-| [`lvface-b`](#lvface) | no | 5.93, 2.9x | 278, 0.45x |
-| [`lvface-l`](#lvface) | no | 6.52, 2.7x | 546, 0.4x |
-| [`lvface-s`](#lvface) | no | 3.39, 2.6x | 232, 0.57x |
-| [`lvface-t`](#lvface) | no | 3.38, 2.6x | 102, 0.73x |
+| [`lvface-b`](#lvface) | no | 1.74, 9.8x | 284, 0.46x |
+| [`lvface-l`](#lvface) | no | 2.55, 6.8x | 582, 0.43x |
+| [`lvface-s`](#lvface) | no | 1.13, 7.7x | 198, 0.49x |
+| [`lvface-t`](#lvface) | no | 0.712, 12.1x | 92, 0.66x |
 | [`megaloc`](#megaloc) | yes | 3.39, 2.9x | 534, 0.39x |
 | [`siglip2-b16-256-text`](#image_text) | yes | 1.87, 3.0x | 838, 0.72x |
 | [`siglip2-l16-256-text`](#image_text) | yes | 3.79, 2.4x | 1842, 0.83x |
@@ -184,10 +184,10 @@ Commercial use: **no** (weights: LicenseRef-noncommercial).
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `lvface-t` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 8.64<br>8.65<br>3.45<br>3.38<br>2.05<br>0.371 | 129 / 140<br>146 / 160<br>73 / 100<br>73 / 102<br>105 / 120<br>140 / 164 |
-| `lvface-s` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 8.76<br>9.18<br>3.59<br>3.39<br>2.22<br>0.756 | 400 / 406<br>472 / 486<br>182 / 190<br>183 / 232<br>214 / 230<br>344 / 368 |
-| `lvface-b` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 17.1<br>17.4<br>6.47<br>5.93<br>3.79<br>1.24 | 617 / 624<br>688 / 704<br>254 / 276<br>255 / 278<br>286 / 296<br>480 / 498 |
-| `lvface-l` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 17.4<br>18.2<br>6.89<br>6.52<br>4.28<br>2.00 | 1339 / 1350<br>1500 / 1510<br>526 / 546<br>527 / 546<br>558 / 566<br>1043 / 1058 |
+| `lvface-t` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 8.64<br>8.65<br>3.50<br>0.712<br>2.05<br>0.371 | 129 / 140<br>146 / 160<br>73 / 90<br>73 / 92<br>105 / 120<br>140 / 164 |
+| `lvface-s` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 8.76<br>9.18<br>3.55<br>1.13<br>2.22<br>0.756 | 400 / 406<br>472 / 486<br>182 / 194<br>183 / 198<br>214 / 230<br>344 / 368 |
+| `lvface-b` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 17.1<br>17.4<br>6.44<br>1.74<br>3.79<br>1.24 | 617 / 624<br>688 / 704<br>255 / 280<br>256 / 284<br>286 / 296<br>480 / 498 |
+| `lvface-l` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 17.4<br>18.2<br>6.98<br>2.55<br>4.28<br>2.00 | 1339 / 1350<br>1500 / 1510<br>540 / 560<br>541 / 582<br>558 / 566<br>1043 / 1058 |
 
 <details><summary>Details</summary>
 
@@ -216,8 +216,8 @@ Commercial use: **no** (weights: LicenseRef-noncommercial).
 - `lvface-l` original 480x640: torch.autocast(float16) around the call; bytedance/LVFace@80bd20c8bb78 backbones.get_model, 112 x 112 resize, (x - 0.5) / 0.5, L2 norm
 - `lvface-t` load / first call: original 0.26 s / 0.021 s, portable 0.16 s / 0.248 s, kernels 0.33 s / 0.152 s
 - `lvface-s` load / first call: original 0.96 s / 0.012 s, portable 0.34 s / 0.17 s, kernels 0.54 s / 0.129 s
-- `lvface-b` load / first call: original 1.52 s / 0.02 s, portable 0.2 s / 0.007 s, kernels 0.7 s / 0.128 s
-- `lvface-l` load / first call: original 3.17 s / 0.022 s, portable 0.45 s / 0.011 s, kernels 0.95 s / 0.134 s
+- `lvface-b` load / first call: original 1.52 s / 0.02 s, portable 0.77 s / 0.147 s, kernels 0.7 s / 0.128 s
+- `lvface-l` load / first call: original 3.17 s / 0.022 s, portable 1.9 s / 0.146 s, kernels 0.95 s / 0.134 s
 - Protocol, median of 15 after 3 warm-up, uint8 CUDA input (synthetic float for bench_inputs), card defaults
 
 ### Measured

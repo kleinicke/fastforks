@@ -110,11 +110,11 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`tiny_vit_5m_224.dist_in22k_ft_in1k`](#tinyvit) | yes | 0.940, 6.3x | 90, 1.1x |
 | [`vgg16`](#vgg) | yes | 1.50, 2.4x | 388, 0.62x |
 | [`vit_base_patch16_224`](#vit) | yes | 1.48, 3.7x | 240, 0.62x |
-| [`vit_so400m_patch14_siglip_378`](#siglip) | yes | 12.9, 2.0x | 926, 0.53x |
+| [`vit_so400m_patch14_siglip_378`](#siglip) | yes | 13.1, 2.0x | 916, 0.53x |
 | [`wd-convnext-tagger-v3`](#wd_tagger) | yes | 4.57, 2.1x (448x448) | 324, 1.1x |
 | [`wd-eva02-large-tagger-v3`](#wd_tagger) | yes | 14.1, 1.9x (448x448) | 826, 1.2x |
-| [`wd-vit-large-tagger-v3`](#wd_tagger) | yes | 12.6, 1.6x (448x448) | 718, 1.1x |
-| [`wd-vit-tagger-v3`](#wd_tagger) | yes | 4.12, 1.4x (448x448) | 272, 1.1x |
+| [`wd-vit-large-tagger-v3`](#wd_tagger) | yes | 12.8, 1.6x (448x448) | 676, 0.99x |
+| [`wd-vit-tagger-v3`](#wd_tagger) | yes | 4.18, 1.4x (448x448) | 250, 1.0x |
 
 <a id="alexnet"></a>
 
@@ -2319,7 +2319,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `vit_so400m_patch14_siglip_378.webli_ft_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 76.9<br>25.8<br>13.1<br>12.9<br>13.3<br>11.4 | 1710 / 1744<br>2495 / 2564<br>879 / 1708<br>876 / 926<br>909 / 944<br>1701 / 1752 |
+| `vit_so400m_patch14_siglip_378.webli_ft_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 76.9<br>25.8<br>13.6<br>13.1<br>13.3<br>11.4 | 1710 / 1744<br>2495 / 2564<br>900 / 1052<br>889 / 916<br>909 / 944<br>1701 / 1752 |
 
 <details><summary>Details</summary>
 
@@ -2335,7 +2335,7 @@ Commercial use: yes.
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `vit_so400m_patch14_siglip_378.webli_ft_in1k` 378x378 (0.9 GiB peak allocated, 1.0 reserved)
 - `vit_so400m_patch14_siglip_378.webli_ft_in1k` 224x224, first call: portable + torch.compile 14 s (cold Inductor cache), TensorRT fp16 61 s (ONNX + engine).
 - `vit_so400m_patch14_siglip_378.webli_ft_in1k` original 224x224: torch.autocast(fp16) around the forward
-- `vit_so400m_patch14_siglip_378.webli_ft_in1k` load / first call: original 7.52 s / 0.346 s, portable 7.29 s / 0.069 s, kernels 5.82 s / 0.093 s
+- `vit_so400m_patch14_siglip_378.webli_ft_in1k` load / first call: original 7.52 s / 0.346 s, portable 6.07 s / 0.12 s, kernels 5.82 s / 0.093 s
 - Protocol, median of 5 after 3 warm-up, uint8 CUDA input (synthetic for bench_inputs sizes), card defaults; gc before each load; peak = max over the first call and the timed calls
 
 ### Measured
@@ -2368,9 +2368,9 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `wd-vit-tagger-v3` | synthetic (448x448) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 19.0<br>5.78<br>4.09<br>4.12<br>5.33<br>3.32 | 426 / 442<br>231 / 242<br>248 / 334<br>243 / 272<br>282 / 302<br>421 / 446 |
+| `wd-vit-tagger-v3` | synthetic (448x448) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 19.0<br>5.78<br>4.08<br>4.18<br>5.33<br>3.32 | 426 / 442<br>231 / 242<br>248 / 334<br>243 / 250<br>282 / 302<br>421 / 446 |
 | `wd-convnext-tagger-v3` | synthetic (448x448) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 15.3<br>9.60<br>6.11<br>4.57<br>4.45<br>3.10 | 481 / 516<br>259 / 292<br>262 / 308<br>241 / 324<br>380 / 392<br>521 / 548 |
-| `wd-vit-large-tagger-v3` | synthetic (448x448) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 76.8<br>19.9<br>12.9<br>12.6<br>13.3<br>11.2 | 1287 / 1302<br>662 / 682<br>671 / 756<br>669 / 718<br>713 / 742<br>1266 / 1290 |
+| `wd-vit-large-tagger-v3` | synthetic (448x448) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 76.8<br>19.9<br>13.0<br>12.8<br>13.3<br>11.2 | 1287 / 1302<br>662 / 682<br>671 / 756<br>669 / 676<br>713 / 742<br>1266 / 1290 |
 | `wd-eva02-large-tagger-v3` | synthetic (448x448) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 84.4<br>26.6<br>18.3<br>14.1<br>15.7<br>12.4 | 1299 / 1324<br>668 / 684<br>685 / 886<br>687 / 826<br>714 / 724<br>1280 / 1306 |
 
 <details><summary>Details</summary>
@@ -2390,11 +2390,9 @@ Commercial use: yes.
 - `wd-vit-large-tagger-v3` 448x448, first call: portable + torch.compile 14 s (cold Inductor cache), TensorRT fp16 36 s (ONNX + engine).
 - `wd-eva02-large-tagger-v3` 448x448, first call: portable + torch.compile 22 s (cold Inductor cache), TensorRT fp16 40 s (ONNX + engine).
 - `wd-vit-tagger-v3` original 448x448: .half() on 1 modules, fp16 inputs
-- `wd-vit-tagger-v3` portable 448x448, kernels 448x448: Full classification API at the checkpoint's native input crop.
 - `wd-convnext-tagger-v3` original 448x448: .half() on 1 modules, fp16 inputs
 - `wd-convnext-tagger-v3` portable 448x448: Full classification API at the checkpoint's native input crop.
 - `wd-vit-large-tagger-v3` original 448x448: .half() on 1 modules, fp16 inputs
-- `wd-vit-large-tagger-v3` portable 448x448, kernels 448x448: Full classification API at the checkpoint's native input crop.
 - `wd-eva02-large-tagger-v3` original 448x448: .half() on 1 modules, fp16 inputs
 - `wd-eva02-large-tagger-v3` portable 448x448, kernels 448x448: Full classification API at the checkpoint's native input crop.
 - `wd-vit-tagger-v3` load / first call: original 2.33 s / 0.318 s (448x448), portable 2.25 s / 0.088 s (448x448), kernels 2.47 s / 0.06 s (448x448)

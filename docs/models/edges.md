@@ -17,7 +17,7 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`lineart`](#lineart) | no | 9.91 | 304 |
 | [`lineart-anime`](#lineart_anime) | no | 4.71 | 284 |
 | [`lineart-coarse`](#lineart) | no | 9.91 | 304 |
-| [`mlsd`](#mlsd) | yes | 7.73 | 148 |
+| [`mlsd`](#mlsd) | yes | 6.69 | 208 |
 | [`pidinet`](#pidinet) | no | 8.78 | 302 |
 | [`teed`](#teed) | yes | 1.26 | 84 |
 
@@ -258,8 +258,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `mlsd` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile | 35.6<br>9.33<br>7.73<br>5.18 | 185 / 212<br>127 / 170<br>127 / 148<br>159 / 208 |
-| `mlsd` | synthetic (1024x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | 20.6<br>7.65<br>7.03<br>4.61<br>5.75 (standalone CNN with eager resize and line decoding) | 113 / 132<br>72 / 90<br>72 / 90<br>101 / 130<br>295 / 310 |
+| `mlsd` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile | 35.6<br>8.51<br>6.69<br>5.18 | 185 / 212<br>133 / 208<br>134 / 208<br>159 / 208 |
+| `mlsd` | synthetic (1024x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | 20.6<br>7.65<br>6.66<br>4.61<br>5.75 (standalone CNN with eager resize and line decoding) | 113 / 132<br>76 / 112<br>77 / 114<br>101 / 130<br>295 / 310 |
 
 <details><summary>Details</summary>
 
@@ -278,8 +278,6 @@ Commercial use: yes.
 - `mlsd` 1080x1920, first call: portable + torch.compile 12 s (cold Inductor cache).
 - `mlsd` 1024x1024, first call: portable + torch.compile 11 s (cold Inductor cache).
 - `mlsd` original 1080x1920, original 1024x1024: torch.autocast(float16) around the call; huggingface/controlnet_aux@b1aac318b15c mlsd, host OpenCV resize, float post-processing
-- `mlsd` kernels 1080x1920: Fifteen full API calls at the same standard input size as the existing portable comparison.
-- `mlsd` kernels 1024x1024: Existing CUDA kernel mode on one fixed input with five warm calls.
 - `mlsd` load / first call: original 0.21 s / 0.057 s, portable 0.17 s / 0.011 s, kernels 0.57 s / 0.491 s (1024x1024)
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
 

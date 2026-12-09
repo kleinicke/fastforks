@@ -12,7 +12,7 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 
 | model | commercial | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
 |---|---|---|---|
-| [`aliked-flexglue`](#flexglue) | yes | 129, 2.7x | 2178, 1.2x |
+| [`aliked-flexglue`](#flexglue) | yes | 112, 3.1x | 896, 0.47x |
 | [`aliked-lightglue`](#lightglue) | yes | 35.1, 1.2x | 1324, 0.97x |
 | [`dedode-v2-b`](#dedode) | yes | 189, 1.7x | 1246, 0.63x |
 | [`dedode-v2-g`](#dedode) | yes | 332, 2.0x | 1984, 0.8x |
@@ -28,7 +28,7 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`romav1`](#romav1) | yes | 201, 1.9x | 1738, 0.42x |
 | [`romav2`](#romav2) | yes | 350, 2.1x | 2460, 0.24x |
 | [`xfeat`](#xfeat) | yes | 6.59, 1.3x | 152, 0.87x |
-| [`xfeat-lighterglue`](#xfeat) | yes | 20.0, 1.2x | 478, 1.0x |
+| [`xfeat-lighterglue`](#xfeat) | yes | 19.8, 1.2x | 536, 1.1x |
 
 <a id="flexglue"></a>
 
@@ -40,7 +40,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `aliked-flexglue` | synthetic (768x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | 348<br>129<br>129<br>96.1<br>328 (dense descriptor with eager ALIKED and matching) | 1801 / 1892<br>1775 / 1886<br>1814 / 2178<br>1762 / 1826<br>2225 / 2410 |
+| `aliked-flexglue` | synthetic (768x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | 348<br>121<br>112<br>96.1<br>328 (dense descriptor with eager ALIKED and matching) | 1801 / 1892<br>1463 / 1554<br>549 / 896<br>1762 / 1826<br>2225 / 2410 |
 
 <details><summary>Details</summary>
 
@@ -58,7 +58,6 @@ Commercial use: yes.
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `aliked-flexglue` 3000x4000 (2.0 GiB peak allocated, 2.5 reserved)
 - `aliked-flexglue` 768x1024, first call: portable + torch.compile 79 s (cold Inductor cache), TensorRT fp32 22 s (ONNX + engine).
 - `aliked-flexglue` original 768x1024: upstream FlexGlue(mp=None).match_pair(sparse=True) + ALIKED(origin=corner), 2048 keypoints
-- `aliked-flexglue` kernels 768x1024: Existing CUDA kernel mode on one fixed input with five warm calls.
 - `aliked-flexglue` load / first call: original 4.5 s / 1.661 s, portable 0.92 s / 1.199 s, kernels 0.97 s / 1.063 s
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
 
@@ -543,7 +542,7 @@ Commercial use: yes.
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
 | `xfeat` | synthetic (768x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | 8.89<br>8.14<br>6.59<br>5.65<br>5.50 (standalone image CNN, eager keypoint selection and matching) | 128 / 174<br>122 / 154<br>132 / 152<br>186 / 212<br>268 / 416 |
-| `xfeat-lighterglue` | synthetic (768x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 23.6<br>21.5<br>20.0<br>16.2<br>public API unavailable | 448 / 478<br>444 / 478<br>445 / 478<br>262 / 278<br>– |
+| `xfeat-lighterglue` | synthetic (768x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 23.6<br>21.8<br>19.8<br>16.2<br>public API unavailable | 448 / 478<br>445 / 508<br>446 / 536<br>262 / 278<br>– |
 
 <details><summary>Details</summary>
 
