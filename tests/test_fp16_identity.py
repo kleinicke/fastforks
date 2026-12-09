@@ -20,7 +20,7 @@ import test_golden as tg
 from fastforks._core import registry
 from fastforks._core.files import locate
 from fastforks._core.registry import WEIGHTS_PATH_ENV
-from fp16_identity import compare, final_tensors  # tools/, on the test path
+from fp16_identity import compare, final_tensors, materialize  # tools/, on the test path
 
 WIRED = sorted(
     (v.ref, card.family, task)
@@ -49,6 +49,7 @@ def _loaded(ref: str, mode: str, want: dict) -> tuple[dict[str, torch.Tensor], d
     m = tg.API[tg.TASK[ref]].load(ref, mode=mode, device="cuda", **tg.options(ref, want))
     try:
         calls, _ = tg.calls_of(m, ref, want, built=tg.gpu_built(ref, mode))
+        materialize(m)
         return final_tensors(m), {k: v.detach().cpu() for k, v in calls[-1].items() if torch.is_tensor(v)}
     finally:
         del m
@@ -82,7 +83,7 @@ def test_float16_copy_is_bit_identical(ref, family, task, mode, tmp_path, monkey
     assert served == [s.fp16.name for s in variant.weights], f"{ref}: the float16 copy is not what serves ({served})"
     b_tensors, b_out = _loaded(ref, mode, want)
     result = compare(a_tensors, b_tensors)
-    assert result["identical"], f"{ref} {mode}: {result['differences']} tensors differ, e.g. {result['first'][:3]}"
+    assert result["identical"], f"{ref} {mode}: {result['differences']} tensors differ, e.g. {result['first']}"
     assert a_out.keys() == b_out.keys()
     for k, x in a_out.items():
         y = b_out[k]
@@ -91,3 +92,37 @@ def test_float16_copy_is_bit_identical(ref, family, task, mode, tmp_path, monkey
         assert torch.equal(x.reshape(-1).view(torch.uint8), y.reshape(-1).view(torch.uint8)), (
             f"{ref} {mode}: output {k}"
         )
+
+
+def test_materialize_builds_lazy_runner_state_before_tensors_are_collected():
+    """Autokeep / identity measure the tensors after `materialize`: state a runner builds on first use is included."""
+
+    class Runner:
+        def __init__(self):
+            self.w = torch.ones(2)
+            self.built = None
+
+        def _tracker(self):
+            self.built = torch.zeros(3)
+
+    class Model:
+        _runner = Runner()
+
+    assert "runner.built" not in final_tensors(Model)
+    materialize(Model)
+    assert "runner.built" in final_tensors(Model)
+
+
+def test_cellpose_scores_do_not_depend_on_the_order_of_atomic_adds():
+    """The per-instance mean probability is a fixed-order sum: two runs (and the float16 copy) give the same bits."""
+    from fastforks.detection.models.cellpose_sam.model import instances  # noqa: PLC0415
+
+    g = torch.Generator().manual_seed(0)
+    m = torch.randint(0, 6, (64, 64), generator=g)
+    prob = torch.randn(64, 64, generator=g)
+    out = instances(m, prob, 0.0)
+    for k in range(1, 6):
+        sel = m == k
+        want = torch.sigmoid(prob[sel].double()).mean().float()
+        i = int((out["masks"][:, sel].all(1)).nonzero()[0])
+        assert torch.equal(out["scores"][i], want)
