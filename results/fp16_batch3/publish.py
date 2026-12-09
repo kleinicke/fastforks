@@ -72,7 +72,7 @@ def sh(*a: str) -> str:
 
 
 def licence_text(hf: str | None, rev: str | None, source: str, spdx: str, card_evidence: str) -> tuple[str, str]:
-    """(text, where) of the upstream licence file; HF repo file first, then the GitHub repo licence."""
+    """(text, where) of the upstream licence file; HF repo file first, then the GitHub repos (source, card evidence, official)."""
     if hf:
         from huggingface_hub import hf_hub_download
 
@@ -82,15 +82,16 @@ def licence_text(hf: str | None, rev: str | None, source: str, spdx: str, card_e
                 return Path(p).read_text(), f"https://huggingface.co/{hf}/blob/{rev}/{n}"
             except Exception:  # noqa: BLE001, S112
                 continue
-    m = re.search(r"github\.com/([^/\s]+/[^/\s#]+)", source + " " + card_evidence)
-    if m:
-        slug = m.group(1).removesuffix(".git")
+    for slug in re.findall(r"github\.com/([^/\s]+/[^/\s#]+)", source + " " + card_evidence):
         try:
-            d = json.loads(sh("gh", "api", f"repos/{slug}/license"))
-            if d["license"]["spdx_id"] == spdx:
-                return base64.b64decode(d["content"]).decode(), f"https://github.com/{slug}/blob/HEAD/{d['path']}"
+            d = json.loads(sh("gh", "api", f"repos/{slug.removesuffix('.git')}/license"))
         except subprocess.CalledProcessError:
-            pass
+            continue
+        text = base64.b64decode(d["content"]).decode()
+        # GitHub says NOASSERTION when third-party notices follow the licence (SHViT): accept a file headed by it
+        head = text.lstrip().split("\n", 1)[0].lower()
+        if d["license"]["spdx_id"] == spdx or (d["license"]["spdx_id"] == "NOASSERTION" and head.startswith(spdx.split("-")[0].lower())):
+            return text, f"https://github.com/{slug.removesuffix('.git')}/blob/HEAD/{d['path']}"
     if spdx == "Apache-2.0":  # the repository carries no licence file (a timm repo: the licence is in its model card)
         body = json.loads(sh("gh", "api", "licenses/apache-2.0"))["body"]
         return body, "the standard Apache-2.0 text; the source repository has no licence file, its model card states the licence"
@@ -118,7 +119,7 @@ def info(ref: str) -> dict:
     prep = jl("prepare.jsonl").get(ref) if i_pickle(spec) else None
     return dict(pickle=prep, ref=ref, gref=v.ref, dir=d, card=card, v=v, spec=spec, audit=a, ak=ak, ver=ver, hf=m.group(1) if m else None,
                 rev=m.group(2) if m else None, src=m.group(3) if m else spec.url, spdx=spdx,
-                code_ev=ct.get("licence", {}).get("evidence", ""), repo=slug(ref) + "-fp16", out=slug(ref) + "-fp16.safetensors", local=f"{ref}-fp16.safetensors")
+                code_ev=" ".join([ct.get("licence", {}).get("evidence", "")] + [o["repo"] for o in ct.get("upstream", {}).get("official", [])]), repo=slug(ref) + "-fp16", out=slug(ref) + "-fp16.safetensors", local=f"{ref}-fp16.safetensors")
 
 
 def stage(i: dict, out_dir: Path, stage_dir: Path) -> Path:

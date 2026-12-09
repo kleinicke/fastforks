@@ -15,6 +15,7 @@ ones with that sha256. A `choice = "unfolded"` file (manifest) is a plain float1
 
 from __future__ import annotations
 
+import csv
 import importlib.util
 import json
 import re
@@ -26,6 +27,19 @@ spec = importlib.util.spec_from_file_location("b3", HERE.parent / "fp16_batch3" 
 b3 = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(b3)
 b3.HERE = HERE  # verify.jsonl, prepare.jsonl, upload.jsonl of this directory
+survey_audit_row = b3.audit_row
+
+
+def audit_row(model: str, ref: str) -> dict:
+    """The audit row of `ref` in `licence_audit_extra.tsv` (variants below the survey's size cut), else the survey's."""
+    with (HERE / "licence_audit_extra.tsv").open() as f:
+        for r in csv.DictReader(f, delimiter="\t"):
+            if r["model"] == model and ref in r["variants"].split():
+                return r
+    return survey_audit_row(model, ref)
+
+
+b3.audit_row = audit_row
 ROOT = b3.ROOT
 from convert_fp16 import read  # noqa: E402
 
@@ -100,14 +114,15 @@ def stage(i: dict, stage_dir: Path) -> Path:
     )
     r.write_text(t)
     no = d / "NOTICE"
-    no.write_text(
-        sub(
-            no.read_text(),
-            "): float32 tensors rounded to float16,",
-            "): the BatchNorm layers listed in the file metadata `fastforks_folded_bn` folded into the layer\n"
-            "before them (float32), then float32 tensors rounded to float16,",
+    if no.exists():  # Apache-2.0 only (batch3 `stage`)
+        no.write_text(
+            sub(
+                no.read_text(),
+                "): float32 tensors rounded to float16,",
+                "): the BatchNorm layers listed in the file metadata `fastforks_folded_bn` folded into the layer\n"
+                "before them (float32), then float32 tensors rounded to float16,",
+            )
         )
-    )
     c = d / "config.json"
     cfg = json.loads(c.read_text())
     cfg |= {

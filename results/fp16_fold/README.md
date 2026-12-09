@@ -1,7 +1,7 @@
 # Pre-folded float16 copies (BatchNorm folded at conversion), 2026-12-09
 
 Branch `dev/v0.4.2-fold`, pushed to `origin/dev/v0.4.2` at d4b0d574c (tool code: 6997491c0, 07f9870c2, 94c174fe2); per-fold choice, migrations
-and q5-q7: 891503ab5 and later.
+and q5-q7: 891503ab5 and later; memfof / sea-raft / las2 / timm `fuse` through the core and q9-q12: 8df54a894.
 RTX 5060 Ti 16 GB, torch 2.14.1+cu130. Nothing uploaded to Hugging Face.
 
 ## What
@@ -25,7 +25,7 @@ there):
 Files: `autokeep.jsonl` (all fold runs, incl. refs with nothing to fold), `manifest.jsonl` (per ref: action, sha256,
 bytes, source sha, hosted bytes, unfolded bytes, choice, keep list, HDD path), `verify.jsonl`, `bench.jsonl`;
 `choose.py` (smallest verified file per ref over the runs), `publish.py` (stage / upload / wire). The proposed files are on
-`/mnt/hdd/projects/experiments/017-fastforks-lib/results/fp16_fold_2026-12-09/` (1.8 GB).
+`/mnt/hdd/projects/experiments/017-fastforks-lib/results/fp16_fold_2026-12-09/` (2.2 GB, 30 files).
 
 ## Bytes (float16 file; all identical = True, 0 differing served tensors in both modes)
 
@@ -55,13 +55,41 @@ q5), so `choose.py` keeps the smallest verified file per ref. MB = 10^6 bytes.
 | efficientvit-sam-xl0 | 468.2 | - | 398.9 | 335.7 | folded | -28.3 % | new |
 | efficientvit-sam-xl1 | 814.0 | - | 738.4 | 737.8 | folded | -9.4 % | skip (< 15 %) |
 | efficientformerv2_l / s2 | 106.2 / 51.4 | - | 104.7 / 50.3 | 100.5 / 48.5 | folded | -5 % | skip (< 15 %) |
+| repvit m0_9 300e / 450e | 22.2 | - | 21.8 | 17.4 / 17.1 | folded | -22 / -23 % | new |
+| repvit m1_0 300e / 450e | 29.5 | - | 29.0 | 22.7 / 23.5 | folded | -23 / -21 % | new |
+| repvit m1_1 300e / 450e | 35.5 | - | 34.9 | 27.2 / 27.2 | folded | -23 / -24 % | new |
+| repvit m1_5 300e / 450e | 59.1 | - | 57.8 / 58.0 | 46.8 / 46.6 | folded | -21 / -21 % | new |
+| repvit m2_3 300e | 95.5 | - | 93.3 | 80.7 | folded | -15.5 % | new |
+| repvit m2_3 450e | 95.5 | - | 93.5 | 81.8 | folded | -14.4 % | skip (< 15 %) |
+| shvit_s1 / s2 | 25.5 / 46.2 | - | 25.5 / 46.2 | 14.0 / 24.4 | folded | -45 / -47 % | new |
+| shvit_s3 / s4 | 57.3 / 66.8 | - | 55.3 / 65.0 | 32.7 / 39.1 | folded | -43 / -41 % | new |
+| las2 s / m / l / h | 24.4 / 41.9 / 109.3 / 46.7 | - | 24.3 / 41.8 / 109.1 / 46.5 | 24.2 / 41.5 / 108.2 / 46.3 | folded | -1 % | skip (< 15 %) |
+| memfof | 303.2 | - | 303.2 | 303.0 | folded | -0.04 % | skip (< 15 %) |
 
 Hosted copies: 9 files 845 MB -> 695 MB (-18 %); 8 new repos 1158 MB. The folded copy won for every ref in these runs;
 the unfolded one is kept automatically where it is smaller (xl1 in q3: unfolded 725.8 < folded 762.9 MB; still < 15 %).
-Nothing to fold (no fold made in both modes): coatnet_rmlp_2 (kernels only), las2-l (portable only), repvit, shvit,
-sea-raft-m, memfof, video-depth-anything-s, moge-2-vits-normal (no `bn_fold` call).
+repvit / shvit / las2 / memfof (q11, `~/.cache/ff_r5_tmp/fold/q11.sh`) fold now that their folds go through the core
+in both modes (code below); 13 new files pass the bar (repvit x9, shvit x4: 420 MB). las2 stays at ~1 % (its float16 file
+keeps most tensors float32 to stay bit-identical); memfof 0.04 % and sea-raft-m 0.23 % (q8) run under autocast, so
+their float16 file only drops the BatchNorm tensors;
+memfof-kitti / sintel / spring and the other sea-raft refs were not run. Nothing to fold (no `bn_fold` call):
+coatnet_rmlp_2 (kernels-only pre-activation BN), video-depth-anything-s, moge-2-vits-normal.
 
 ## Accuracy, speed, memory
+
+q12 (code 8df54a894): GPU goldens of memfof / sea-raft / las2 / repvit / shvit / coatnet 102 / 102 pass, core tests 176
+pass; verify.py of the 13 new files 26 / 26 PASS, max |diff| 0 vs the original in both modes. Speed and memory of the
+code change (the runtime fold through the core; `speed_both_modes.jsonl`, first call + 3 warm-up, median of 3 x 5;
+old / new / repeat): las2-l kernels 375x1242 22.35 / 22.61 / 22.36 ms, sea-raft-m portable 1080p 269.4 / 251.3 /
+251.1 ms (kernels 67.0 / 66.3 / 66.2), memfof portable 1080p 365.4 / 360.7 / 360.9 ms (kernels 216.8 / 216.7 / 216.9),
+repvit_m2_3 and shvit_s4 within +-2 %; peak alloc unchanged (+-1 MB), reserved -12 MB (repvit) to +18 MB (memfof
+portable 1080p).
+
+coatnet_rmlp_2 kernels "+83 MB over portable" (floor): not the fold. `_optimize/blocks.cache_relpos_bias` (fa230dd06,
+12.8 -> 10.0 ms) caches the 16 relative-position bias tables (138.6 MB float16, the weights are 140.9 MB) in both modes;
+the floor's portable row (2026-11-11, 296 / 330 MB) predates the cache, its kernels row (2026-12-07, 392 / 758 MB)
+includes it. Now (384 px, `coatnet_rmlp_2_384_speed.jsonl`): portable 10.31 ms 435 / 490 MB, kernels 6.71 ms
+406 / 462 MB, so kernels is 29 MB below portable; the stale portable floor row needs a re-measure.
 
 verify.py, 17 proposed refs x portable + kernels (the 6 files replaced by q5-q7 and xl1 re-verified; rows carry the file sha256): 34 / 34 golden PASS, output of the folded fp16 file vs the pinned
 original: max |diff| 0 everywhere (the served tensors are bit-identical by construction, the check confirms it).
@@ -116,24 +144,12 @@ s/t-epilogue engines (raft_stereo / sea_raft / raft_engine / dinov2_linear / seg
 pre-activation BN) and las2 (portable folds, kernels keeps an epilogue): equal numerics in both modes would change
 shared kernels, not bit-identical.
 
-## Further candidates (> 15 % bar), ranked by possible saving
+## Further candidates (> 15 % bar)
 
-None of these folds in both modes today, so the saving is unknown until the tool runs (the fold gain ranged from 1 %
-of fp32 for efficientformerv2 to 25 % for hgnetv2, where folded convs leave `keep`); each needs a code change first.
-Ranked by fp32 bytes x refs (proxy for the download saved), then popularity:
-
-| family (licence) | fp32 per ref | fp16 now | blocker |
-|---|---|---|---|
-| memfof x4 (BSD-3) | 303 MB | none | raft_engine s/t epilogue ignores stand-ins |
-| coatnet_rmlp_2 x3 / coatnet_2 (Apache) | 296 MB | hosted (~20 %) | kernels-only pre-activation BN |
-| sea-raft-m x4 / s x3 (BSD-3) | 79 / 36 MB | - | sea_raft engine s/t |
-| las2 l / m / h (MIT) | 109 / 42 / 47 MB | - | portable / kernels fold mismatch |
-| repvit m1_5 / m2_3 (Apache) | 59 / 95 MB | - | timm `fuse()`, no `bn_fold` call |
-| shvit s2-s4 (MIT) | 46-67 MB | - | timm fuse, no `bn_fold` call |
-
-Smaller: alltracker (66 MB, MIT), locotrack-b (46 MB), vitmatte-s/b (103 / 387 MB). sam2.1 (156-898 MB) and edgetam
-are limited by non-BatchNorm keeps; efficientformerv2 reaches only ~5 %. The best next step by bytes x popularity is
-the s/t engines (memfof, sea-raft); they would need to fold through the core (or honour the stand-ins) in both modes.
+The ranked list of the first pass (memfof x4, coatnet_rmlp_2, sea-raft, las2, repvit, shvit) is done: repvit and shvit
+pass, memfof / sea-raft (autocast) and las2 stay ~0-1 %, coatnet has no fold in portable mode. Left, by fp32 bytes:
+vitmatte-s/b (103 / 387 MB), alltracker (66 MB, MIT), locotrack-b (46 MB); not run. sam2.1 (156-898 MB) and edgetam
+are limited by non-BatchNorm keeps; efficientformerv2 reaches only ~5 %.
 
 ## Upload package (prepared, not uploaded)
 
@@ -144,4 +160,8 @@ LICENSE, NOTICE, config.json, conversion scripts, the file):
 `licence_notes.tsv` here. After approval: `python results/fp16_fold/publish.py upload <HDD dir> <stage dir> REF...`
 (token from `~/.config/fastforks/hf.env`, one commit per repo, re-download + sha256 check, upload.jsonl), then
 `publish.py wire REF...` (the real revisions, replaces the patch) and the targeted tests of results/fp16_batch3.
-The 17 files and their sha256 are the `replace` / `new fp16 repo` rows of `manifest.jsonl`.
+The 30 files (17 of the first pass, 13 repvit / shvit) and their sha256 are the `replace` / `new fp16 repo` rows of
+`manifest.jsonl`. Licence: the upstream LICENSE file of the HF repo, else of the GitHub repos of the card (source,
+evidence, `[[upstream.official]]`; a file GitHub reports as NOASSERTION is taken when its first line names the
+licence: SHViT appends third-party notices); repvit m0_9-m1_1 and shvit_s1 are below the licence survey's size cut,
+their audit rows are in `licence_audit_extra.tsv` (timm card metadata per variant, as for the larger ones).

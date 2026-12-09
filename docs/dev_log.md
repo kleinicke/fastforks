@@ -119,7 +119,12 @@ and peak memory unchanged (6 refs, both modes). Not uploaded: files, sha256 and 
 `results/fp16_fold/manifest.jsonl` (README there). The tool also makes the unfolded float16 copy and keeps
 the smaller one (`choice` in the manifest): folding can lose where an fp16-exact conv must stay float32. The torch
 `fuse_conv_bn_eval` / `fuse_conv_bn_weights` users and the LiteMLA kernels fold now go through the shared core
-(bit-identical); kernels-only or portable-only folds (coatnet, las2) and the s/t-epilogue engines stay at runtime.
+(bit-identical). Follow-up: memfof, sea-raft (its kernels `conv_bn`), las2 and timm's ConvNorm `fuse` (repvit, shvit)
+fold through the core in both modes (`bn_scale_shift` no longer aliases a float32 beta: memfof's folds had failed);
+repvit (9 refs, -16..-24 %) and shvit (4, -41..-47 %) pass the 15 % bar (13 new files, 420 MB), las2 ~1 %, memfof and
+sea-raft (autocast) < 0.3 %; goldens 102/102, verify 26/26 max |diff| 0, runtime speed and peak memory unchanged.
+coatnet_rmlp_2 has no portable fold; its kernels "+83 MB over portable" is the relative-position bias cache
+(138.6 MB, both modes) measured against a portable floor row from before the cache (now kernels 406 < portable 435 MB).
 
 ## ViT classifiers: cuBLAS token GEMMs in graph replays (2026-12-09)
 
