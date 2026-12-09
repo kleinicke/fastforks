@@ -91,11 +91,14 @@ def rope(h: int, w: int, prefix: int, frames: int) -> tuple[mx.array, mx.array]:
     return mx.array(np.cos(ang).astype(np.float32)), mx.array(np.sin(ang).astype(np.float32))
 
 
-def _compiled(heads: int, eps: float) -> Callable[..., mx.array]:
-    """One compiled block `fn(x, weights, cos, sin)` (the weights are arguments: a trace per input shape)."""
+def _compiled(heads: int, eps: float, *, fused: bool = False) -> Callable[..., mx.array]:
+    """One compiled block `fn(x, weights, cos, sin)` (the weights are arguments: a trace per input shape).
+
+    `fused`: the q / k norm and the rotation in `mlx_vit.norm_rope_qkv`'s one pass (blocks with `qk_norm`).
+    """
 
     def run(x: mx.array, w: dict[str, mx.array], cos: mx.array, sin: mx.array) -> mx.array:
-        return block(w, 0, x, heads, eps, (cos, sin))
+        return block(w, 0, x, heads, eps, (cos, sin), fused=fused)
 
     return mx.compile(run)
 
@@ -128,12 +131,13 @@ class Aggregator:
     def __init__(  # noqa: PLR0913 - the aggregator's size and key naming
         self, sd: Mapping[str, Any], dt: mx.Dtype, *, heads: int, eps: float = 1e-5, depth: int,
         names: Callable[[int], tuple[str, str]] = lambda i: (f"frame_blocks.{i}", f"global_blocks.{i}"),
+        fused: bool = False,
     ) -> None:  # fmt: skip
         """Convert the first `depth` frame and global blocks."""
         pairs = [names(i) for i in range(depth)]
         self.frame = [_block(sd, f, dt, heads) for f, _ in pairs]
         self.glob = [_block(sd, g, dt, heads) for _, g in pairs]
-        self.fn = _compiled(heads, eps)
+        self.fn = _compiled(heads, eps, fused=fused)
 
     def __call__(
         self, t: mx.array, frame_rope: tuple[mx.array, mx.array], global_rope: tuple[mx.array, mx.array],

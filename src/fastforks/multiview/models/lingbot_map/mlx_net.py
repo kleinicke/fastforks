@@ -38,7 +38,7 @@ from fastforks.shared import mlx_flow as mf
 from fastforks.shared import mlx_resize, mlx_vggt
 from fastforks.shared.cspnext.mlx_net import stepped, steps
 from fastforks.shared.depth_anything_v2 import mlx_sd as sdh
-from fastforks.shared.mlx_vit import Stepped, block, depth_of, gelu, patches, rotate
+from fastforks.shared.mlx_vit import Stepped, block, depth_of, gelu, norm_rope_qkv, patches
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -326,14 +326,7 @@ def _pre(x: mx.array, w: dict[str, mx.array], cos: mx.array, sin: mx.array) -> t
     """Global block, first half: tokens `[1, N, C]` -> q, k (norm, 3D RoPE) and v `[1, heads, N, 64]`."""
     h = auto_layer_norm(x, w["norm1.weight"], w["norm1.bias"], EPS).astype(w["qkv.weight"].dtype)
     qkv = mx.addmm(w["qkv.bias"], h, w["qkv.weight"])
-    n = qkv.shape[1]
-    qkv = qkv.reshape(1, n, 3, HEADS, HEAD_DIM).transpose(2, 0, 3, 1, 4)  # [3, 1, heads, N, 64]
-    y = qkv[:2].astype(mx.float32)
-    y = y - mx.mean(y, axis=-1, keepdims=True)
-    y = y * mx.rsqrt(mx.mean(y * y, axis=-1, keepdims=True) + EPS)
-    nw, nb = (w[f"qk_norm.{k}"].reshape(2, 1, 1, 1, HEAD_DIM) for k in ("weight", "bias"))
-    y = rotate(y * nw + nb, cos, sin).astype(qkv.dtype)
-    return y[0], y[1], qkv[2]
+    return norm_rope_qkv(qkv, cos, sin, HEADS, (w["qk_norm.weight"], w["qk_norm.bias"]), EPS)
 
 
 def _post(x: mx.array, o: mx.array, w: dict[str, mx.array]) -> mx.array:
@@ -413,7 +406,7 @@ class MlxLingbotMap:
             DEPTH,
             dt,
             HEADS,
-            mx.compile(lambda x, w, cos, sin: block(w, 0, x, HEADS, EPS, (cos, sin))),
+            mx.compile(lambda x, w, cos, sin: block(w, 0, x, HEADS, EPS, (cos, sin), fused=True)),
         )
         self.glob = [_gblock(sd, f"{p}.global_blocks.{i}", dt) for i in range(DEPTH)]
         self.pre = mx.compile(_pre)

@@ -53,6 +53,7 @@ __all__ = [
     "dinov2_table",
     "gelu",
     "gelu_tanh",
+    "norm_rope_qkv",
     "patches",
     "rope_qkv",
     "rope_tables",
@@ -185,6 +186,120 @@ def rope_qkv(qkv: mx.array, cos: mx.array, sin: mx.array, heads: int) -> tuple[m
     return tuple(o.transpose(0, 2, 1, 3) for o in outs)
 
 
+_NORM_ROPE_QKV = mlx_core.metal_kernel(
+    name="vit_norm_rope_qkv",
+    input_names=["qkv", "cos", "sin", "nw", "nb", "eps"],
+    output_names=["q", "k", "v"],
+    source="""
+        // As `vit_rope_qkv` (one thread per pair j < D / 2 of a head), with q and k normalised over the head's D
+        // channels first (MODE 0 LayerNorm with bias, 1 RMSNorm as `mx.fast.rms_norm`; float32 statistics in two
+        // passes through threadgroup memory, weight `nw` and bias `nb` `[2, D]`: q's, k's). The packed rows are C (q)
+        // + 2 KC (k, v) wide: KC < C is grouped-query attention, the threads of the heads past the k / v heads then
+        // only do q.
+        constexpr uint HALF = D / 2;
+        uint x = thread_position_in_grid.x, n = thread_position_in_grid.y, batch = thread_position_in_grid.z;
+        uint lane = thread_position_in_threadgroup.x;
+        uint j = x % HALF, h = x / HALF, r = batch * uint(cos_shape[0]) + n;
+        uint i = r * (C + 2 * KC) + h * D + j, o = r * C + h * D + j, ok = r * KC + h * D + j, t = n * D + j;
+        uint head = lane - j;
+        bool kv = h * D < KC;
+        threadgroup float red[2 * TG];
+        float qa = qkv[i], qb = qkv[i + HALF], ka = 0.0f, kb = 0.0f;
+        if (kv) {
+            ka = qkv[i + C];
+            kb = qkv[i + C + HALF];
+            v[ok] = qkv[i + C + KC];
+            v[ok + HALF] = qkv[i + C + KC + HALF];
+        }
+        float mq = 0.0f, mk = 0.0f;
+        if (MODE == 0) {
+            red[lane] = qa + qb;
+            red[TG + lane] = ka + kb;
+            threadgroup_barrier(mem_flags::mem_threadgroup);
+            for (uint e = 0; e < HALF; ++e) { mq += red[head + e]; mk += red[TG + head + e]; }
+            mq /= float(D);
+            mk /= float(D);
+            qa -= mq; qb -= mq; ka -= mk; kb -= mk;
+            threadgroup_barrier(mem_flags::mem_threadgroup);
+        }
+        red[lane] = qa * qa + qb * qb;
+        red[TG + lane] = ka * ka + kb * kb;
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+        float vq = 0.0f, vk = 0.0f;
+        for (uint e = 0; e < HALF; ++e) { vq += red[head + e]; vk += red[TG + head + e]; }
+        float iq = metal::rsqrt(vq / float(D) + eps[0]), ik = metal::rsqrt(vk / float(D) + eps[0]);
+        float c0 = cos[t], c1 = cos[t + HALF], s0 = sin[t], s1 = sin[t + HALF];
+        for (uint part = 0; part < (kv ? 2 : 1); ++part) {
+            float a = (part == 0 ? qa : ka) * (part == 0 ? iq : ik), b = (part == 0 ? qb : kb) * (part == 0 ? iq : ik);
+            if (MODE == 0) {
+                a = a * nw[part * D + j] + nb[part * D + j];
+                b = b * nw[part * D + j + HALF] + nb[part * D + j + HALF];
+            } else {  // `mx.fast.rms_norm`: x * inverse norm rounded to T, then times the weight, rounded again
+                a = float(T(float(T(a)) * nw[part * D + j]));
+                b = float(T(float(T(b)) * nw[part * D + j + HALF]));
+            }
+            float u, z;
+            if (BF) {  // upstream rotates in bfloat16: the norm's output (rounded to T), each product and the sum
+                a = BFR(float(T(a)));
+                b = BFR(float(T(b)));
+                u = BFR(BFR(a * c0) + BFR(-b * s0));
+                z = BFR(BFR(b * c1) + BFR(a * s1));
+            } else {
+                u = a * c0 - b * s0;
+                z = b * c1 + a * s1;
+            }
+            if (part == 0) { q[o] = T(u); q[o + HALF] = T(z); }
+            else { k[ok] = T(u); k[ok + HALF] = T(z); }
+        }
+    """,
+    header="static inline float BFR(float v) { return float(bfloat16_t(v)); }",
+)
+
+
+def norm_rope_qkv(
+    qkv: mx.array,
+    cos: mx.array,
+    sin: mx.array,
+    heads: int,
+    norm: tuple[mx.array, mx.array | None],
+    eps: float = 1e-5,
+    *,
+    rms: bool = False,
+    bf16: bool = False,
+) -> tuple[mx.array, mx.array, mx.array]:
+    """`rope_qkv` with a norm of q and k before the rotation: packed `[B, N, C + 2 KC]` -> `(q, k, v)`.
+
+    `q`: `[B, heads, N, D]`, `k` and `v`: `[B, KC / D, N, D]` (`KC = C` unless grouped-query attention). `norm`:
+    `(weight, bias)` `[2, D]` (q's, k's) of a LayerNorm over each head's channels, or with `rms` an RMSNorm (the bias
+    unused, may be None), with `eps`. One pass instead of the norm's float32 chain, the rotation's elementwise ops and
+    the copy of v; float32 registers throughout, rounded once. `bf16`: the rotation as upstream's bfloat16 ops (the
+    norm's output rounded to the input dtype, then to bfloat16, each product and the sum rounded to bfloat16).
+    """
+    b, n, width = qkv.shape
+    d = norm[0].shape[-1]
+    c = heads * d
+    kc = (width - c) // 2
+    if qkv.size >= 2**32 and b > 1:  # the kernel indexes with 32-bit `uint`
+        parts = [
+            norm_rope_qkv(qkv[: b // 2], cos, sin, heads, norm, eps, rms=rms, bf16=bf16),
+            norm_rope_qkv(qkv[b // 2 :], cos, sin, heads, norm, eps, rms=rms, bf16=bf16),
+        ]
+        return tuple(mx.concatenate([u, w]) for u, w in zip(*parts, strict=True))
+    nw = norm[0].astype(mx.float32)
+    nb = nw if norm[1] is None else norm[1].astype(mx.float32)
+    tx = d // 2
+    tg = tx * max(1, min(heads, 256 // tx))
+    outs = _NORM_ROPE_QKV(
+        inputs=[mx.contiguous(qkv), cos, sin, nw, nb, mx.array([eps], mx.float32)],
+        template=[("T", qkv.dtype), ("C", c), ("KC", kc), ("D", d), ("TG", tg), ("MODE", int(rms)), ("BF", bf16)],
+        grid=(tx * heads, n, b),
+        threadgroup=(tg, 1, 1),
+        output_shapes=[(b, n, heads, d), (b, n, kc // d, d), (b, n, kc // d, d)],
+        output_dtypes=[qkv.dtype] * 3,
+    )
+    return tuple(o.transpose(0, 2, 1, 3) for o in outs)
+
+
 _SWIGLU = mlx_core.metal_kernel(
     name="vit_swiglu",
     input_names=["x"],
@@ -233,12 +348,13 @@ def attention(qkv: mx.array, heads: int, rope=None, norm=None, mask=None, *, fus
     (CLIP's text tower). Written out, with float32 statistics:
     `mx.fast.layer_norm` takes its time per row, and these are `2 * heads * N` rows of one head's channels (ViT-g,
     865 tokens, float16: 2.5 ms of a 16 ms block, 0.7 ms like this).
-    `fused`: the rotation by the `rope_qkv` kernel (without `norm`; opt-in per family, as it rounds differently).
+    `fused`: the rotation by the `rope_qkv` kernel, with `norm` the `norm_rope_qkv` one (opt-in per family, as it
+    rounds differently).
     """
     b, n, c3 = qkv.shape
     d = c3 // (3 * heads)
-    if fused and rope is not None and norm is None and d % 2 == 0 and tuple(rope[0].shape) == (n, d):
-        q, k, v = rope_qkv(qkv, *rope, heads)
+    if fused and rope is not None and d % 2 == 0 and tuple(rope[0].shape) == (n, d):
+        q, k, v = rope_qkv(qkv, *rope, heads) if norm is None else norm_rope_qkv(qkv, *rope, heads, norm)
         sdpa = mlx_core.attention if q.dtype == mx.float32 else mx.fast.scaled_dot_product_attention
         return sdpa(q, k, v, scale=d**-0.5, mask=mask).transpose(0, 2, 1, 3).reshape(b, n, heads * d)
     qkv = qkv.reshape(b, n, 3, heads, d).transpose(2, 0, 3, 1, 4)
