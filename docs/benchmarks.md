@@ -1072,8 +1072,8 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | coatnet_nano_rw_224.sw_in1k | 224x224 | 7.88 | 10.6 | 7.23 | 1.25 | 6.3x | 5.8x | 124 / 146 | 74 / 86 | 72 / 138 |
 | coatnet_rmlp_1_rw2_224.sw_in12k_ft_in1k | 224x224 | 13.9 | 18.3 | 12.3 | 2.06 | 6.7x | 6.0x | 278 / 296 | 132 / 158 | 136 / 260 |
 | coatnet_rmlp_1_rw_224.sw_in1k | 224x224 | 14.0 | 18.4 | 12.4 | 2.09 | 6.7x | 6.0x | 278 / 296 | 131 / 156 | 136 / 230 |
-| coatnet_rmlp_2_rw_224.sw_in12k_ft_in1k | 224x224 | 15.3 | 18.6 | 12.8 | 3.41 | 4.5x | 3.7x | 466 / 470 | 207 / 240 | 219 / 332 |
-| coatnet_rmlp_2_rw_224.sw_in1k | 224x224 | 15.3 | 18.6 | 15.1 | 2.40 | 6.4x | 6.3x | 466 / 472 | 207 / 240 | 219 / 330 |
+| coatnet_rmlp_2_rw_224.sw_in12k_ft_in1k | 224x224 | 15.3 | 18.6 | 10.5 | 3.41 | 4.5x | 3.1x | 466 / 470 | 239 / 260 | 219 / 332 |
+| coatnet_rmlp_2_rw_224.sw_in1k | 224x224 | 15.3 | 18.6 | 10.6 | 2.40 | 6.4x | 4.4x | 466 / 472 | 239 / 260 | 219 / 330 |
 | coatnet_rmlp_2_rw_384.sw_in12k_ft_in1k | 384x384 | 27.9 | 17.9 | 14.0 | 4.13 | 4.3x | 3.4x | 516 / 528 | 309 / 358 | 392 / 758 |
 | coatnet_rmlp_nano_rw_224.sw_in1k | 224x224 | 8.95 | 12.1 | 8.09 | 1.28 | 7.0x | 6.3x | 124 / 146 | 78 / 106 | 72 / 138 |
 | convnext_base.fb_in1k | 224x224 | 7.77 | 11.2 | 5.84 | 2.00 | 3.9x | 2.9x | 541 / 566 | 211 / 234 | 208 / 236 |
@@ -1872,9 +1872,9 @@ load: from the load call until the model is on the GPU; first call: the whole fi
 | coatnet_nano_rw_224.sw_in1k | 0.28 | 1.37 | 2.25 | 0.54 | 0.42 | 0.45 |
 | coatnet_rmlp_1_rw2_224.sw_in12k_ft_in1k | 0.47 | 1.49 | 2.82 | 0.02 | 0.37 | 0.29 |
 | coatnet_rmlp_1_rw_224.sw_in1k | 0.47 | 1.47 | 2.46 | 0.02 | 0.37 | 0.29 |
-| coatnet_rmlp_2_rw_224.sw_in12k_ft_in1k | 0.71 | 1.80 | 2.61 | 0.02 | 0.50 | 0.43 |
-| coatnet_rmlp_2_rw_224.sw_in1k | 0.71 | 1.54 | 2.58 | 0.02 | 0.51 | 0.43 |
-| coatnet_rmlp_2_rw_384.sw_in12k_ft_in1k | 0.74 (384x384) | 1.52 (384x384) | 2.41 (384x384) | 0.05 (384x384) | 0.43 (384x384) | 0.40 (384x384) |
+| coatnet_rmlp_2_rw_224.sw_in12k_ft_in1k | 0.71 | 2.04 | 2.61 | 0.02 | 0.48 | 0.43 |
+| coatnet_rmlp_2_rw_224.sw_in1k | 0.71 | 2.51 | 2.58 | 0.02 | 0.49 | 0.43 |
+| coatnet_rmlp_2_rw_384.sw_in12k_ft_in1k | 0.74 (384x384) | 2.27 (384x384) | 2.41 (384x384) | 0.05 (384x384) | 0.43 (384x384) | 0.40 (384x384) |
 | coatnet_rmlp_nano_rw_224.sw_in1k | 0.26 | 1.36 | 2.04 | 0.19 | 0.39 | 0.31 |
 | convnext_base.fb_in1k | 0.95 | 1.91 | 1.99 | 0.01 | 0.25 | 0.27 |
 | convnext_base.fb_in22k_ft_in1k | 0.89 | 2.07 | 1.97 | 0.01 | 0.25 | 0.26 |
@@ -2533,8 +2533,8 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | coatnet_nano_rw_224.sw_in1k | 224x224 | 7.23 ms | 4.71 ms | 0.709 ms | 1.25 ms | 13.9 s | 31.8 s | 74 / 86 | 96 / 126 | 72 / 138 | 102 / 124 |
 | coatnet_rmlp_1_rw2_224.sw_in12k_ft_in1k | 224x224 | 12.3 ms | 6.63 ms | 1.55 ms | 2.06 ms | 17.9 s | 42.6 s | 132 / 158 | 162 / 176 | 136 / 260 | 257 / 276 |
 | coatnet_rmlp_1_rw_224.sw_in1k | 224x224 | 12.4 ms | 6.54 ms | 1.47 ms | 2.09 ms | 18.6 s | 43.8 s | 131 / 156 | 155 / 176 | 136 / 230 | 243 / 262 |
-| coatnet_rmlp_2_rw_224.sw_in12k_ft_in1k | 224x224 | 12.8 ms | 6.52 ms | 1.87 ms | 3.41 ms | 18.4 s | 41.0 s | 207 / 240 | 238 / 260 | 219 / 332 | 402 / 444 |
-| coatnet_rmlp_2_rw_224.sw_in1k | 224x224 | 15.1 ms | 6.34 ms | 1.92 ms | 2.40 ms | 18.4 s | 45.9 s | 207 / 240 | 238 / 260 | 219 / 330 | 404 / 446 |
+| coatnet_rmlp_2_rw_224.sw_in12k_ft_in1k | 224x224 | 10.5 ms | 6.52 ms | 1.87 ms | 3.41 ms | 18.4 s | 41.0 s | 239 / 260 | 238 / 260 | 219 / 332 | 402 / 444 |
+| coatnet_rmlp_2_rw_224.sw_in1k | 224x224 | 10.6 ms | 6.34 ms | 1.92 ms | 2.40 ms | 18.4 s | 45.9 s | 239 / 260 | 238 / 260 | 219 / 330 | 404 / 446 |
 | coatnet_rmlp_2_rw_384.sw_in12k_ft_in1k | 384x384 | 14.0 ms | 6.92 ms | 3.69 ms | 4.13 ms | 18.6 s | 42.3 s | 309 / 358 | 326 / 370 | 392 / 758 | 464 / 500 |
 | coatnet_rmlp_nano_rw_224.sw_in1k | 224x224 | 8.09 ms | 9.89 ms | 0.868 ms | 1.28 ms | 13.9 s | 37.1 s | 78 / 106 | 110 / 126 | 72 / 138 | 122 / 144 |
 | convnext_base.fb_in1k | 224x224 | 5.84 ms | 3.37 ms | 1.45 ms | 2.00 ms | 10.9 s | 32.5 s | 211 / 234 | 323 / 334 | 208 / 236 | 482 / 494 |

@@ -252,7 +252,7 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | [`swin_base_patch4_window7_224`](models/classification.md#swin-transformer) | yes | 15.0 (224x224) | 10.8 | 2.1 | 7.1x vs original (224x224) | 221 |
 | [`coatnet_1_rw_224`](models/classification.md#coatnet) | yes | 12.3 (224x224) | 10.7 | 2.1 | 5.8x vs original (224x224) | 136 |
 | [`hgnetv2_b6`](models/classification.md#hgnetv2) | yes | 16.5 (224x224) | 9.4 | 2.2 | 7.5x vs original (224x224) | 189 |
-| [`coatnet_rmlp_2_rw_224.sw_in1k`](models/classification.md#coatnet) | yes | 15.3 (224x224) | 15.1 | 2.4 | 6.4x vs original (224x224) | 219 |
+| [`coatnet_rmlp_2_rw_224.sw_in1k`](models/classification.md#coatnet) | yes | 15.3 (224x224) | 10.6 | 2.4 | 6.4x vs original (224x224) | 219 |
 | [`convnext_small.fb_in22k_ft_in1k_384`](models/classification.md#convnext) | yes | 8.0 (224x224) | 5.8 | 2.5 | 3.2x vs original (224x224) | 138 |
 | [`focalnet_small_srf`](models/classification.md#focalnet) | yes | 15.9 (224x224) | 14.0 | 2.5 | 6.3x vs original (224x224) | 134 |
 | [`focalnet_base_srf`](models/classification.md#focalnet) | yes | 17.1 (224x224) | 14.2 | 2.8 | 6.1x vs original (224x224) | 217 |
@@ -264,7 +264,7 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | [`focalnet_base_lrf`](models/classification.md#focalnet) | yes | 18.0 (224x224) | 15.5 | 3.3 | 5.5x vs original (224x224) | 219 |
 | [`tiny_vit_21m_512`](models/classification.md#tinyvit) | yes | – | 4.6 | 3.3 (512x512) | 1.4x vs portable | 257 |
 | [`coatnet_2_rw_224`](models/classification.md#coatnet) | yes | 14.6 (224x224) | 11.9 | 3.4 | 4.3x vs original (224x224) | 211 |
-| [`coatnet_rmlp_2_rw_224`](models/classification.md#coatnet) | yes | 15.3 (224x224) | 12.8 | 3.4 | 4.5x vs original (224x224) | 219 |
+| [`coatnet_rmlp_2_rw_224`](models/classification.md#coatnet) | yes | 15.3 (224x224) | 10.5 | 3.4 | 4.5x vs original (224x224) | 219 |
 | [`wd-vit-tagger-v3`](models/classification.md#wd-tagger-v3) | yes | – | 4.1 | 4.1 (448x448) | 1.0x vs portable | 243 |
 | [`coatnet_rmlp_2_rw_384`](models/classification.md#coatnet) | yes | – | 14.0 | 4.1 (384x384) | 3.4x vs portable | 392 |
 | [`wd-convnext-tagger-v3`](models/classification.md#wd-tagger-v3) | yes | – | 6.1 | 4.6 (448x448) | 1.3x vs portable | 241 |

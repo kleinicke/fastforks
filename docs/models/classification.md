@@ -182,8 +182,8 @@ Commercial use: yes.
 | `coatnet_rmlp_1_rw_224.sw_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 14.0<br>18.4<br>12.4<br>2.09<br>6.54<br>1.47 | 213 / 234<br>278 / 296<br>131 / 156<br>136 / 230<br>155 / 176<br>243 / 262 |
 | `coatnet_rmlp_1_rw2_224.sw_in12k_ft_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 13.9<br>18.3<br>12.3<br>2.06<br>6.63<br>1.55 | 226 / 254<br>278 / 296<br>132 / 158<br>136 / 260<br>162 / 176<br>257 / 276 |
 | `coatnet_2_rw_224.sw_in12k_ft_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 14.6<br>15.7<br>11.9<br>3.40<br>5.53<br>1.73 | 376 / 410<br>466 / 470<br>207 / 240<br>211 / 294<br>211 / 240<br>374 / 416 |
-| `coatnet_rmlp_2_rw_224.sw_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 15.3<br>18.6<br>15.1<br>2.40<br>6.34<br>1.92 | 376 / 410<br>466 / 472<br>207 / 240<br>219 / 330<br>238 / 260<br>404 / 446 |
-| `coatnet_rmlp_2_rw_224.sw_in12k_ft_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 15.3<br>18.6<br>12.8<br>3.41<br>6.52<br>1.87 | 376 / 410<br>466 / 470<br>207 / 240<br>219 / 332<br>238 / 260<br>402 / 444 |
+| `coatnet_rmlp_2_rw_224.sw_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 15.3<br>18.6<br>10.6<br>2.40<br>6.34<br>1.92 | 376 / 410<br>466 / 472<br>239 / 260<br>219 / 330<br>238 / 260<br>404 / 446 |
+| `coatnet_rmlp_2_rw_224.sw_in12k_ft_in1k` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 15.3<br>18.6<br>10.5<br>3.41<br>6.52<br>1.87 | 376 / 410<br>466 / 470<br>239 / 260<br>219 / 332<br>238 / 260<br>402 / 444 |
 | `coatnet_rmlp_2_rw_384.sw_in12k_ft_in1k` | synthetic (384x384) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 27.9<br>17.9<br>14.0<br>4.13<br>6.92<br>3.69 | 520 / 566<br>516 / 528<br>309 / 358<br>392 / 758<br>326 / 370<br>464 / 500 |
 
 <details><summary>Details</summary>
@@ -233,9 +233,9 @@ Commercial use: yes.
 - `coatnet_rmlp_1_rw_224.sw_in1k` load / first call: original 0.47 s / 0.022 s, portable 1.47 s / 0.373 s, kernels 2.46 s / 0.291 s
 - `coatnet_rmlp_1_rw2_224.sw_in12k_ft_in1k` load / first call: original 0.47 s / 0.022 s, portable 1.49 s / 0.366 s, kernels 2.82 s / 0.291 s
 - `coatnet_2_rw_224.sw_in12k_ft_in1k` load / first call: original 0.74 s / 0.314 s, portable 1.52 s / 0.505 s, kernels 2.88 s / 0.441 s
-- `coatnet_rmlp_2_rw_224.sw_in1k` load / first call: original 0.71 s / 0.022 s, portable 1.54 s / 0.506 s, kernels 2.58 s / 0.434 s
-- `coatnet_rmlp_2_rw_224.sw_in12k_ft_in1k` load / first call: original 0.71 s / 0.022 s, portable 1.8 s / 0.504 s, kernels 2.61 s / 0.43 s
-- `coatnet_rmlp_2_rw_384.sw_in12k_ft_in1k` load / first call: original 0.74 s / 0.053 s (384x384), portable 1.52 s / 0.435 s (384x384), kernels 2.41 s / 0.395 s (384x384)
+- `coatnet_rmlp_2_rw_224.sw_in1k` load / first call: original 0.71 s / 0.022 s, portable 2.51 s / 0.491 s, kernels 2.58 s / 0.434 s
+- `coatnet_rmlp_2_rw_224.sw_in12k_ft_in1k` load / first call: original 0.71 s / 0.022 s, portable 2.04 s / 0.483 s, kernels 2.61 s / 0.43 s
+- `coatnet_rmlp_2_rw_384.sw_in12k_ft_in1k` load / first call: original 0.74 s / 0.053 s (384x384), portable 2.27 s / 0.426 s (384x384), kernels 2.41 s / 0.395 s (384x384)
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
 
 ### Measured

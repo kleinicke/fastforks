@@ -89,7 +89,10 @@ coatnet_rmlp_2 kernels "+83 MB over portable" (floor): not the fold. `_optimize/
 12.8 -> 10.0 ms) caches the 16 relative-position bias tables (138.6 MB float16, the weights are 140.9 MB) in both modes;
 the floor's portable row (2026-11-11, 296 / 330 MB) predates the cache, its kernels row (2026-12-07, 392 / 758 MB)
 includes it. Now (384 px, `coatnet_rmlp_2_384_speed.jsonl`): portable 10.31 ms 435 / 490 MB, kernels 6.71 ms
-406 / 462 MB, so kernels is 29 MB below portable; the stale portable floor row needs a re-measure.
+406 / 462 MB, so kernels is 29 MB below portable. Portable floor rows re-measured 2026-12-09 (same protocol,
+`results/kgap_trt/remeasure3/run.sh`, code 8829c6a6f, `coatnet_floor_2026-12-09.jsonl`, replaced in
+`docs/data/speed.jsonl`): 384 13.93 -> 11.97 ms, 296 / 330 -> 454 / 508 MB; 224 sw_in1k 15.15 -> 10.59 ms and
+224 sw_in12k_ft_in1k 12.76 -> 10.50 ms, both 207 / 240 -> 239 / 260 MB (alloc / reserved).
 
 verify.py, 17 proposed refs x portable + kernels (the 6 files replaced by q5-q7 and xl1 re-verified; rows carry the file sha256): 34 / 34 golden PASS, output of the folded fp16 file vs the pinned
 original: max |diff| 0 everywhere (the served tensors are bit-identical by construction, the check confirms it).
@@ -148,8 +151,30 @@ shared kernels, not bit-identical.
 
 The ranked list of the first pass (memfof x4, coatnet_rmlp_2, sea-raft, las2, repvit, shvit) is done: repvit and shvit
 pass, memfof / sea-raft (autocast) and las2 stay ~0-1 %, coatnet has no fold in portable mode. Left, by fp32 bytes:
-vitmatte-s/b (103 / 387 MB), alltracker (66 MB, MIT), locotrack-b (46 MB); not run. sam2.1 (156-898 MB) and edgetam
-are limited by non-BatchNorm keeps; efficientformerv2 reaches only ~5 %.
+vitmatte-s/b (103 / 387 MB), alltracker (66 MB, MIT), locotrack-b (46 MB); sam2.1 (156-898 MB) and edgetam are limited
+by non-BatchNorm keeps; efficientformerv2 reaches only ~5 %.
+
+Re-survey (2026-12-09, `fp16_autokeep.py --fold`, both modes): vitmatte-s/b, alltracker, locotrack-b record 0 folds
+(vitmatte's decoder BN is a cuDNN fp32 epilogue in kernels mode; alltracker / locotrack have no BatchNorm); autokeep
+savings stay vitmatte-s 4 %, alltracker / locotrack-b 0.1 %: nothing added to the upload package.
+
+Autocast probe (`autocast_probe.py list|convert` + `verify.py`): store only the conv / linear `.weight` keys of the
+runner in fp16 (autocast rounds them to fp16 before the op anyway), everything else fp32. This is output identity on
+the golden input, not the held-tensor identity of autokeep (the runner holds fp32 params). Max |copy - original|:
+
+| ref | bytes saved | portable | kernels |
+|---|---|---|---|
+| vitmatte-s | 50 % | 0 | 0 |
+| alltracker | 50 % | 0 | 0.0071 |
+| locotrack-b | 50 % | 0 | 0.0077 |
+| memfof | 50 % | 0.0042 | 0.0075 (golden FAIL) |
+| sea-raft-m | 50 % | 0.048 | 0.042 |
+| las2-l | 49 % | 0.18 | 0.25 |
+| edgetam | 15 % | 0.025 | 0.019 |
+| sam2.1-hiera-tiny / large | 5 % / 1 % | within golden | within golden |
+
+Only vitmatte-s is output-identical in both modes (103.3 -> 52.1 MB); it is not held-tensor identical, so it is a
+policy decision, not part of the package.
 
 ## Upload package (prepared, not uploaded)
 
