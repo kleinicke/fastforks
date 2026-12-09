@@ -87,6 +87,127 @@ index 6e5627f45..7b0c8c05f 100644
 +weights = [{ name = "hgnetv2_b6.ssld_stage2_ft_in1k.safetensors", size = 301811400, sha256 = "4febffb69be0dfa0773d15f1c800bdb51d220b9b6d1271ffe7567f815e68a745", url = "https://huggingface.co/timm/hgnetv2_b6.ssld_stage2_ft_in1k/resolve/d394602b2adabf26b3067ca070478686684e898f/model.safetensors", fp16 = { name = "hgnetv2-b6-ssld-stage2-ft-in1k-fp16.safetensors", size = 150581744, sha256 = "3ee64bf5b4e548cface2494a6b85b4022709230a5ae98599404a10479bd9e85b", url = "https://huggingface.co/fastforks/hgnetv2-b6-ssld-stage2-ft-in1k-fp16/resolve/REVISION/hgnetv2-b6-ssld-stage2-ft-in1k-fp16.safetensors" } }]
  params = { arch = "hgnetv2_b6.ssld_stage2_ft_in1k" }
  licence = { evidence = "https://huggingface.co/timm/hgnetv2_b6.ssld_stage2_ft_in1k/blob/d394602b2adabf26b3067ca070478686684e898f/README.md" }
+diff --git a/src/fastforks/classification/models/repvit/card.toml b/src/fastforks/classification/models/repvit/card.toml
+index 9c4dd652b..84d27b64c 100644
+--- a/src/fastforks/classification/models/repvit/card.toml
++++ b/src/fastforks/classification/models/repvit/card.toml
+@@ -62,14 +62,14 @@ venue = "CVPR 2024"
+ id = "repvit_m0_9.dist_300e_in1k"
+ default_tag = true
+ revision = 1
+-weights = [{ name = "repvit_m0_9.dist_300e_in1k.safetensors", size = 22232904, sha256 = "89440fd4da9cadffbf80c36b7aef1c3e4aefa133348e3d93f348112f8eff75f9", url = "https://huggingface.co/timm/repvit_m0_9.dist_300e_in1k/resolve/4985922f3d3ed4f3ad803a5f3c20701012da6904/model.safetensors" }]
++weights = [{ name = "repvit_m0_9.dist_300e_in1k.safetensors", size = 22232904, sha256 = "89440fd4da9cadffbf80c36b7aef1c3e4aefa133348e3d93f348112f8eff75f9", url = "https://huggingface.co/timm/repvit_m0_9.dist_300e_in1k/resolve/4985922f3d3ed4f3ad803a5f3c20701012da6904/model.safetensors", fp16 = { name = "repvit-m0-9-dist-300e-in1k-fp16.safetensors", size = 17407760, sha256 = "9feeca284bbe8b4fab49e97679e0ae8c8f212d82dd37e825dcbf2c9a6abcc9c9", url = "https://huggingface.co/fastforks/repvit-m0-9-dist-300e-in1k-fp16/resolve/REVISION/repvit-m0-9-dist-300e-in1k-fp16.safetensors" } }]
+ params = { arch = "repvit_m0_9.dist_300e_in1k" }
+ licence = { evidence = "https://huggingface.co/timm/repvit_m0_9.dist_300e_in1k/blob/4985922f3d3ed4f3ad803a5f3c20701012da6904/README.md" }
+ 
+ [[variants]]
+ id = "repvit_m0_9.dist_450e_in1k"
+ revision = 1
+-weights = [{ name = "repvit_m0_9.dist_450e_in1k.safetensors", size = 22232904, sha256 = "c2dd32622df856ea7a68d6b241c1623f0e6fbec8acde381a3519cb5a5463e9cf", url = "https://huggingface.co/timm/repvit_m0_9.dist_450e_in1k/resolve/c073717dd84b5af671dd51b187b99ac55b2af4f0/model.safetensors" }]
++weights = [{ name = "repvit_m0_9.dist_450e_in1k.safetensors", size = 22232904, sha256 = "c2dd32622df856ea7a68d6b241c1623f0e6fbec8acde381a3519cb5a5463e9cf", url = "https://huggingface.co/timm/repvit_m0_9.dist_450e_in1k/resolve/c073717dd84b5af671dd51b187b99ac55b2af4f0/model.safetensors", fp16 = { name = "repvit-m0-9-dist-450e-in1k-fp16.safetensors", size = 17112880, sha256 = "9d8fafc635b2464ba22fe4462a0858eb0bbc83230f033a168d154aa821875a20", url = "https://huggingface.co/fastforks/repvit-m0-9-dist-450e-in1k-fp16/resolve/REVISION/repvit-m0-9-dist-450e-in1k-fp16.safetensors" } }]
+ params = { arch = "repvit_m0_9.dist_450e_in1k" }
+ licence = { evidence = "https://huggingface.co/timm/repvit_m0_9.dist_450e_in1k/blob/c073717dd84b5af671dd51b187b99ac55b2af4f0/README.md" }
+ 
+@@ -77,14 +77,14 @@ licence = { evidence = "https://huggingface.co/timm/repvit_m0_9.dist_450e_in1k/b
+ id = "repvit_m1_0.dist_300e_in1k"
+ default_tag = true
+ revision = 1
+-weights = [{ name = "repvit_m1_0.dist_300e_in1k.safetensors", size = 29519376, sha256 = "792cf8a2e2651a1584bb5f23b9e38c3bfdf38da0dd2ecc6f0bdffa858356daa0", url = "https://huggingface.co/timm/repvit_m1_0.dist_300e_in1k/resolve/94445f5481b027599200e61ed5e108dbaedc0139/model.safetensors" }]
++weights = [{ name = "repvit_m1_0.dist_300e_in1k.safetensors", size = 29519376, sha256 = "792cf8a2e2651a1584bb5f23b9e38c3bfdf38da0dd2ecc6f0bdffa858356daa0", url = "https://huggingface.co/timm/repvit_m1_0.dist_300e_in1k/resolve/94445f5481b027599200e61ed5e108dbaedc0139/model.safetensors", fp16 = { name = "repvit-m1-0-dist-300e-in1k-fp16.safetensors", size = 22667280, sha256 = "5957143d069cdc6fbc59236e82d2066e5898d350bf18de834fcc95323234cd37", url = "https://huggingface.co/fastforks/repvit-m1-0-dist-300e-in1k-fp16/resolve/REVISION/repvit-m1-0-dist-300e-in1k-fp16.safetensors" } }]
+ params = { arch = "repvit_m1_0.dist_300e_in1k" }
+ licence = { evidence = "https://huggingface.co/timm/repvit_m1_0.dist_300e_in1k/blob/94445f5481b027599200e61ed5e108dbaedc0139/README.md" }
+ 
+ [[variants]]
+ id = "repvit_m1_0.dist_450e_in1k"
+ revision = 1
+-weights = [{ name = "repvit_m1_0.dist_450e_in1k.safetensors", size = 29519376, sha256 = "9350ed15b205ec9d4ebcde95333e8a9ad2ddda26510a358b57b81fd8a8fde055", url = "https://huggingface.co/timm/repvit_m1_0.dist_450e_in1k/resolve/0e20f9f1bfa9772e63b813835bab2d6f0d168f89/model.safetensors" }]
++weights = [{ name = "repvit_m1_0.dist_450e_in1k.safetensors", size = 29519376, sha256 = "9350ed15b205ec9d4ebcde95333e8a9ad2ddda26510a358b57b81fd8a8fde055", url = "https://huggingface.co/timm/repvit_m1_0.dist_450e_in1k/resolve/0e20f9f1bfa9772e63b813835bab2d6f0d168f89/model.safetensors", fp16 = { name = "repvit-m1-0-dist-450e-in1k-fp16.safetensors", size = 23469976, sha256 = "605b6801d0081567180ef8120ef4d5d093ae5d5f53677d539186e6855a5a1889", url = "https://huggingface.co/fastforks/repvit-m1-0-dist-450e-in1k-fp16/resolve/REVISION/repvit-m1-0-dist-450e-in1k-fp16.safetensors" } }]
+ params = { arch = "repvit_m1_0.dist_450e_in1k" }
+ licence = { evidence = "https://huggingface.co/timm/repvit_m1_0.dist_450e_in1k/blob/0e20f9f1bfa9772e63b813835bab2d6f0d168f89/README.md" }
+ 
+@@ -92,14 +92,14 @@ licence = { evidence = "https://huggingface.co/timm/repvit_m1_0.dist_450e_in1k/b
+ id = "repvit_m1_1.dist_300e_in1k"
+ default_tag = true
+ revision = 1
+-weights = [{ name = "repvit_m1_1.dist_300e_in1k.safetensors", size = 35525560, sha256 = "0c1a155cef8febda765b17e27a6a8d5c201281bf8247700f9aa311cbaa5f47fb", url = "https://huggingface.co/timm/repvit_m1_1.dist_300e_in1k/resolve/425555381cd50f8def98edea8161378390389cb0/model.safetensors" }]
++weights = [{ name = "repvit_m1_1.dist_300e_in1k.safetensors", size = 35525560, sha256 = "0c1a155cef8febda765b17e27a6a8d5c201281bf8247700f9aa311cbaa5f47fb", url = "https://huggingface.co/timm/repvit_m1_1.dist_300e_in1k/resolve/425555381cd50f8def98edea8161378390389cb0/model.safetensors", fp16 = { name = "repvit-m1-1-dist-300e-in1k-fp16.safetensors", size = 27228584, sha256 = "db61bbe9bc0955f22a1c209ce2241dd87bf4dd61dd2d23664e1103e372ccd315", url = "https://huggingface.co/fastforks/repvit-m1-1-dist-300e-in1k-fp16/resolve/REVISION/repvit-m1-1-dist-300e-in1k-fp16.safetensors" } }]
+ params = { arch = "repvit_m1_1.dist_300e_in1k" }
+ licence = { evidence = "https://huggingface.co/timm/repvit_m1_1.dist_300e_in1k/blob/425555381cd50f8def98edea8161378390389cb0/README.md" }
+ 
+ [[variants]]
+ id = "repvit_m1_1.dist_450e_in1k"
+ revision = 1
+-weights = [{ name = "repvit_m1_1.dist_450e_in1k.safetensors", size = 35525560, sha256 = "071d227f69657c02d1bee8ae3317772ce7f9540af6f7865bf27e3f051e2cd160", url = "https://huggingface.co/timm/repvit_m1_1.dist_450e_in1k/resolve/ff441038a42982fff1c8c75be7c794f9ba76db72/model.safetensors" }]
++weights = [{ name = "repvit_m1_1.dist_450e_in1k.safetensors", size = 35525560, sha256 = "071d227f69657c02d1bee8ae3317772ce7f9540af6f7865bf27e3f051e2cd160", url = "https://huggingface.co/timm/repvit_m1_1.dist_450e_in1k/resolve/ff441038a42982fff1c8c75be7c794f9ba76db72/model.safetensors", fp16 = { name = "repvit-m1-1-dist-450e-in1k-fp16.safetensors", size = 27163096, sha256 = "48b9090b77173a24774c1c013a3b3266554fbe4d958d066e527729ed0da54a5e", url = "https://huggingface.co/fastforks/repvit-m1-1-dist-450e-in1k-fp16/resolve/REVISION/repvit-m1-1-dist-450e-in1k-fp16.safetensors" } }]
+ params = { arch = "repvit_m1_1.dist_450e_in1k" }
+ licence = { evidence = "https://huggingface.co/timm/repvit_m1_1.dist_450e_in1k/blob/ff441038a42982fff1c8c75be7c794f9ba76db72/README.md" }
+ 
+@@ -107,14 +107,14 @@ licence = { evidence = "https://huggingface.co/timm/repvit_m1_1.dist_450e_in1k/b
+ id = "repvit_m1_5.dist_300e_in1k"
+ default_tag = true
+ revision = 1
+-weights = [{ name = "repvit_m1_5.dist_300e_in1k.safetensors", size = 59126912, sha256 = "1df0cc52b089c5e3c2d6566eadcba0f508328a683f54b9170a55560f5ebe8ff0", url = "https://huggingface.co/timm/repvit_m1_5.dist_300e_in1k/resolve/2b353c1e2d02fc2e7b7eec025ab631aaa2e6132a/model.safetensors" }]
++weights = [{ name = "repvit_m1_5.dist_300e_in1k.safetensors", size = 59126912, sha256 = "1df0cc52b089c5e3c2d6566eadcba0f508328a683f54b9170a55560f5ebe8ff0", url = "https://huggingface.co/timm/repvit_m1_5.dist_300e_in1k/resolve/2b353c1e2d02fc2e7b7eec025ab631aaa2e6132a/model.safetensors", fp16 = { name = "repvit-m1-5-dist-300e-in1k-fp16.safetensors", size = 46836600, sha256 = "9b539e5a1d7596fb5458033d845281b09ec5c1205758d09d344f1be795c98e87", url = "https://huggingface.co/fastforks/repvit-m1-5-dist-300e-in1k-fp16/resolve/REVISION/repvit-m1-5-dist-300e-in1k-fp16.safetensors" } }]
+ params = { arch = "repvit_m1_5.dist_300e_in1k" }
+ licence = { evidence = "https://huggingface.co/timm/repvit_m1_5.dist_300e_in1k/blob/2b353c1e2d02fc2e7b7eec025ab631aaa2e6132a/README.md" }
+ 
+ [[variants]]
+ id = "repvit_m1_5.dist_450e_in1k"
+ revision = 1
+-weights = [{ name = "repvit_m1_5.dist_450e_in1k.safetensors", size = 59126912, sha256 = "222d8399b87bc23e6b57557284d9660e09ca9ec950b840a3147f865b6175838f", url = "https://huggingface.co/timm/repvit_m1_5.dist_450e_in1k/resolve/0b7e7367d18cc662e09be43e41479067b226cb4b/model.safetensors" }]
++weights = [{ name = "repvit_m1_5.dist_450e_in1k.safetensors", size = 59126912, sha256 = "222d8399b87bc23e6b57557284d9660e09ca9ec950b840a3147f865b6175838f", url = "https://huggingface.co/timm/repvit_m1_5.dist_450e_in1k/resolve/0b7e7367d18cc662e09be43e41479067b226cb4b/model.safetensors", fp16 = { name = "repvit-m1-5-dist-450e-in1k-fp16.safetensors", size = 46646328, sha256 = "d920507d6bd9a1bea8258b00bad5905b40e98767746ec1c45eaadf39341a4a85", url = "https://huggingface.co/fastforks/repvit-m1-5-dist-450e-in1k-fp16/resolve/REVISION/repvit-m1-5-dist-450e-in1k-fp16.safetensors" } }]
+ params = { arch = "repvit_m1_5.dist_450e_in1k" }
+ licence = { evidence = "https://huggingface.co/timm/repvit_m1_5.dist_450e_in1k/blob/0b7e7367d18cc662e09be43e41479067b226cb4b/README.md" }
+ 
+@@ -122,7 +122,7 @@ licence = { evidence = "https://huggingface.co/timm/repvit_m1_5.dist_450e_in1k/b
+ id = "repvit_m2_3.dist_300e_in1k"
+ default_tag = true
+ revision = 1
+-weights = [{ name = "repvit_m2_3.dist_300e_in1k.safetensors", size = 95542216, sha256 = "6fb7b94f16070547b1c6941873530093858edeef72cde0ce91f26e523501eff0", url = "https://huggingface.co/timm/repvit_m2_3.dist_300e_in1k/resolve/e240f615d1bf7e53a85663f50120811cdcd75502/model.safetensors" }]
++weights = [{ name = "repvit_m2_3.dist_300e_in1k.safetensors", size = 95542216, sha256 = "6fb7b94f16070547b1c6941873530093858edeef72cde0ce91f26e523501eff0", url = "https://huggingface.co/timm/repvit_m2_3.dist_300e_in1k/resolve/e240f615d1bf7e53a85663f50120811cdcd75502/model.safetensors", fp16 = { name = "repvit-m2-3-dist-300e-in1k-fp16.safetensors", size = 80749496, sha256 = "61b69c075397197d306034b843e6feb322f2aa3ceb6926aaf8961129e3a115c8", url = "https://huggingface.co/fastforks/repvit-m2-3-dist-300e-in1k-fp16/resolve/REVISION/repvit-m2-3-dist-300e-in1k-fp16.safetensors" } }]
+ params = { arch = "repvit_m2_3.dist_300e_in1k" }
+ licence = { evidence = "https://huggingface.co/timm/repvit_m2_3.dist_300e_in1k/blob/e240f615d1bf7e53a85663f50120811cdcd75502/README.md" }
+ 
+diff --git a/src/fastforks/classification/models/shvit/card.toml b/src/fastforks/classification/models/shvit/card.toml
+index e5cf783a2..8058b68af 100644
+--- a/src/fastforks/classification/models/shvit/card.toml
++++ b/src/fastforks/classification/models/shvit/card.toml
+@@ -58,7 +58,7 @@ venue = "CVPR 2024"
+ id = "shvit_s1.in1k"
+ default_tag = true
+ revision = 1
+-weights = [{ name = "shvit_s1.in1k.safetensors", size = 25548128, sha256 = "ba604812c7952d9b9c90fc0790651bfc669df573ca3d3bfdbdaec619a3986fad", url = "https://huggingface.co/timm/shvit_s1.in1k/resolve/d5c0c27b0d05c630284a3946882590e4054f1108/model.safetensors" }]
++weights = [{ name = "shvit_s1.in1k.safetensors", size = 25548128, sha256 = "ba604812c7952d9b9c90fc0790651bfc669df573ca3d3bfdbdaec619a3986fad", url = "https://huggingface.co/timm/shvit_s1.in1k/resolve/d5c0c27b0d05c630284a3946882590e4054f1108/model.safetensors", fp16 = { name = "shvit-s1-in1k-fp16.safetensors", size = 13958808, sha256 = "210d1054125d5bd5415a76725b79d8a393138ab3aabb6be227d8b4fba866d2ee", url = "https://huggingface.co/fastforks/shvit-s1-in1k-fp16/resolve/REVISION/shvit-s1-in1k-fp16.safetensors" } }]
+ params = { arch = "shvit_s1.in1k" }
+ licence = { evidence = "https://huggingface.co/timm/shvit_s1.in1k/blob/d5c0c27b0d05c630284a3946882590e4054f1108/README.md" }
+ 
+@@ -66,7 +66,7 @@ licence = { evidence = "https://huggingface.co/timm/shvit_s1.in1k/blob/d5c0c27b0
+ id = "shvit_s2.in1k"
+ default_tag = true
+ revision = 1
+-weights = [{ name = "shvit_s2.in1k.safetensors", size = 46215656, sha256 = "7a8861fe040a552ce75cf8d2dd7c443a69d51c56e8e5cc5d1219aa50677d0cee", url = "https://huggingface.co/timm/shvit_s2.in1k/resolve/1b0e0f54e61c235a0f28856f272d01849c4dcb8d/model.safetensors" }]
++weights = [{ name = "shvit_s2.in1k.safetensors", size = 46215656, sha256 = "7a8861fe040a552ce75cf8d2dd7c443a69d51c56e8e5cc5d1219aa50677d0cee", url = "https://huggingface.co/timm/shvit_s2.in1k/resolve/1b0e0f54e61c235a0f28856f272d01849c4dcb8d/model.safetensors", fp16 = { name = "shvit-s2-in1k-fp16.safetensors", size = 24420488, sha256 = "378f9830bbffa8e5bc93ced35f643c7f8a7b36858f752562b465cb779f45aec8", url = "https://huggingface.co/fastforks/shvit-s2-in1k-fp16/resolve/REVISION/shvit-s2-in1k-fp16.safetensors" } }]
+ params = { arch = "shvit_s2.in1k" }
+ licence = { evidence = "https://huggingface.co/timm/shvit_s2.in1k/blob/1b0e0f54e61c235a0f28856f272d01849c4dcb8d/README.md" }
+ 
+@@ -74,7 +74,7 @@ licence = { evidence = "https://huggingface.co/timm/shvit_s2.in1k/blob/1b0e0f54e
+ id = "shvit_s3.in1k"
+ default_tag = true
+ revision = 1
+-weights = [{ name = "shvit_s3.in1k.safetensors", size = 57315548, sha256 = "1d34510f19259c4ea7840e63fa4ed69d0160478c310eeb8bbd092c4e38ca41f1", url = "https://huggingface.co/timm/shvit_s3.in1k/resolve/021d87dd22cca70bd292683940a0d48fea5a732f/model.safetensors" }]
++weights = [{ name = "shvit_s3.in1k.safetensors", size = 57315548, sha256 = "1d34510f19259c4ea7840e63fa4ed69d0160478c310eeb8bbd092c4e38ca41f1", url = "https://huggingface.co/timm/shvit_s3.in1k/resolve/021d87dd22cca70bd292683940a0d48fea5a732f/model.safetensors", fp16 = { name = "shvit-s3-in1k-fp16.safetensors", size = 32744326, sha256 = "b58c72a0b9c3cbfe5994e418f40147f6b16b337bf0bb232e2c6e169e406a0be7", url = "https://huggingface.co/fastforks/shvit-s3-in1k-fp16/resolve/REVISION/shvit-s3-in1k-fp16.safetensors" } }]
+ params = { arch = "shvit_s3.in1k" }
+ licence = { evidence = "https://huggingface.co/timm/shvit_s3.in1k/blob/021d87dd22cca70bd292683940a0d48fea5a732f/README.md" }
+ 
+@@ -82,7 +82,7 @@ licence = { evidence = "https://huggingface.co/timm/shvit_s3.in1k/blob/021d87dd2
+ id = "shvit_s4.in1k"
+ default_tag = true
+ revision = 1
+-weights = [{ name = "shvit_s4.in1k.safetensors", size = 66756656, sha256 = "5be4002f0bb6bde3bd57774b91357d5687f43b4dd780c71fd59c1523938f1b47", url = "https://huggingface.co/timm/shvit_s4.in1k/resolve/8b5efda6975183c2f9ec01e6d482d0fb0dcd0998/model.safetensors" }]
++weights = [{ name = "shvit_s4.in1k.safetensors", size = 66756656, sha256 = "5be4002f0bb6bde3bd57774b91357d5687f43b4dd780c71fd59c1523938f1b47", url = "https://huggingface.co/timm/shvit_s4.in1k/resolve/8b5efda6975183c2f9ec01e6d482d0fb0dcd0998/model.safetensors", fp16 = { name = "shvit-s4-in1k-fp16.safetensors", size = 39119456, sha256 = "93f72a76ea75df1841730e86f7d22892f160b639cecadc3741cf001178f8141d", url = "https://huggingface.co/fastforks/shvit-s4-in1k-fp16/resolve/REVISION/shvit-s4-in1k-fp16.safetensors" } }]
+ params = { arch = "shvit_s4.in1k" }
+ licence = { evidence = "https://huggingface.co/timm/shvit_s4.in1k/blob/8b5efda6975183c2f9ec01e6d482d0fb0dcd0998/README.md" }
+ io = { resize = 292, crop = 256 }
 diff --git a/src/fastforks/detection/models/dfine/card.toml b/src/fastforks/detection/models/dfine/card.toml
 index 01e072d24..b955b66f8 100644
 --- a/src/fastforks/detection/models/dfine/card.toml
@@ -156,7 +277,7 @@ index c046ff797..251f9dbf8 100644
  [[variants]]
  id = "efficientvit-sam-xl1"
 diff --git a/tools/fp16_repos.toml b/tools/fp16_repos.toml
-index a29ed5cea..90084acd3 100644
+index a29ed5cea..2f42c47b8 100644
 --- a/tools/fp16_repos.toml
 +++ b/tools/fp16_repos.toml
 @@ -30,18 +30,20 @@ keep = ["upsample1.", "upsample2."]
@@ -289,7 +410,7 @@ index a29ed5cea..90084acd3 100644
  
  [bootstapir-fp16]
  revision = "4831b5dab3bde144dbc2a5e75748142d75d6d74b"
-@@ -540,3 +545,65 @@ revision = "a9bdf1f323aed7b0048132d59f13084a0aef2bf4"
+@@ -540,3 +545,169 @@ revision = "a9bdf1f323aed7b0048132d59f13084a0aef2bf4"
  licence = "Apache-2.0"
  source = "a0a499d4a7c6d35bb5f11aa2b076eaacde06e66a08176eb3b3d362d80eb91bd8"
  file = { "pe-core-g14-448-fp16.safetensors" = "465dc778fbcc737be76d551ed5e66b84239c99defe14a4c21fdfe7ea1649eb5e" }
@@ -355,3 +476,107 @@ index a29ed5cea..90084acd3 100644
 +keep = ["image_encoder.backbone.stages.0.", "image_encoder.backbone.stages.1.", "image_encoder.backbone.stages.2.", "image_encoder.backbone.stages.3.", "image_encoder.backbone.stages.4.", "image_encoder.backbone.stages.5.op_list.0.main.depth_conv.", "image_encoder.backbone.stages.5.op_list.1.context_module.main.aggreg.", "image_encoder.backbone.stages.5.op_list.1.context_module.main.proj.", "image_encoder.backbone.stages.5.op_list.1.local_module.main.depth_conv.", "image_encoder.backbone.stages.5.op_list.2.context_module.main.aggreg.", "image_encoder.backbone.stages.5.op_list.2.context_module.main.proj.", "image_encoder.backbone.stages.5.op_list.2.local_module.main.depth_conv.", "image_encoder.backbone.stages.5.op_list.3.context_module.main.aggreg.", "image_encoder.backbone.stages.5.op_list.3.context_module.main.proj.", "image_encoder.backbone.stages.5.op_list.3.local_module.main.depth_conv.", "image_encoder.neck.", "mask_decoder.", "prompt_encoder."]
 +folded = 44
 +file = { "efficientvit-sam-xl0-fp16.safetensors" = "eb82ffc06bd74a21dac105ed79fc845ceaf399e3e0e74882f714b2e0addd94f0" }
++
++[repvit-m0-9-dist-300e-in1k-fp16]
++revision = "REVISION"
++licence = "Apache-2.0"
++source = "89440fd4da9cadffbf80c36b7aef1c3e4aefa133348e3d93f348112f8eff75f9"
++keep = ["head.", "stages.0.blocks.0.channel_mixer.", "stages.0.blocks.0.token_mixer.", "stages.0.blocks.1.", "stages.1.blocks.0.channel_mixer.", "stages.1.blocks.0.token_mixer.", "stages.1.blocks.1.", "stages.1.downsample.", "stages.2.blocks.0.channel_mixer.", "stages.2.blocks.0.token_mixer.", "stages.2.blocks.1.", "stages.2.blocks.10.channel_mixer.", "stages.2.blocks.10.token_mixer.", "stages.2.blocks.11.channel_mixer.conv2.", "stages.2.blocks.11.token_mixer.", "stages.2.blocks.12.channel_mixer.", "stages.2.blocks.12.token_mixer.", "stages.2.blocks.13.", "stages.2.blocks.2.channel_mixer.", "stages.2.blocks.2.token_mixer.", "stages.2.blocks.3.", "stages.2.blocks.4.channel_mixer.", "stages.2.blocks.4.token_mixer.", "stages.2.blocks.5.", "stages.2.blocks.6.channel_mixer.conv1.", "stages.2.blocks.6.token_mixer.", "stages.2.blocks.7.channel_mixer.conv2.", "stages.2.blocks.7.token_mixer.", "stages.2.blocks.8.channel_mixer.", "stages.2.blocks.8.token_mixer.", "stages.2.blocks.9.", "stages.2.downsample.", "stages.3.blocks.0.token_mixer.", "stages.3.blocks.1.token_mixer.", "stages.3.downsample.channel_downsample.", "stages.3.downsample.pre_block.channel_mixer.conv2.", "stages.3.downsample.pre_block.token_mixer.", "stages.3.downsample.spatial_downsample."]
++folded = 83
++file = { "repvit-m0-9-dist-300e-in1k-fp16.safetensors" = "9feeca284bbe8b4fab49e97679e0ae8c8f212d82dd37e825dcbf2c9a6abcc9c9" }
++
++[repvit-m0-9-dist-450e-in1k-fp16]
++revision = "REVISION"
++licence = "Apache-2.0"
++source = "c2dd32622df856ea7a68d6b241c1623f0e6fbec8acde381a3519cb5a5463e9cf"
++keep = ["head.", "stages.0.blocks.0.channel_mixer.", "stages.0.blocks.0.token_mixer.", "stages.0.blocks.1.", "stages.1.blocks.0.channel_mixer.", "stages.1.blocks.0.token_mixer.", "stages.1.blocks.1.", "stages.1.downsample.", "stages.2.blocks.0.channel_mixer.", "stages.2.blocks.0.token_mixer.", "stages.2.blocks.1.", "stages.2.blocks.10.channel_mixer.conv2.", "stages.2.blocks.10.token_mixer.", "stages.2.blocks.11.channel_mixer.conv2.", "stages.2.blocks.11.token_mixer.", "stages.2.blocks.12.channel_mixer.", "stages.2.blocks.12.token_mixer.", "stages.2.blocks.13.channel_mixer.conv2.", "stages.2.blocks.13.token_mixer.", "stages.2.blocks.2.channel_mixer.", "stages.2.blocks.2.token_mixer.", "stages.2.blocks.3.", "stages.2.blocks.4.channel_mixer.", "stages.2.blocks.4.token_mixer.", "stages.2.blocks.5.", "stages.2.blocks.6.channel_mixer.conv1.", "stages.2.blocks.6.token_mixer.", "stages.2.blocks.7.channel_mixer.conv2.", "stages.2.blocks.7.token_mixer.", "stages.2.blocks.8.channel_mixer.", "stages.2.blocks.8.token_mixer.", "stages.2.blocks.9.", "stages.2.downsample.", "stages.3.blocks.0.token_mixer.", "stages.3.blocks.1.token_mixer.", "stages.3.downsample.channel_downsample.", "stages.3.downsample.pre_block.channel_mixer.conv2.", "stages.3.downsample.pre_block.token_mixer.", "stages.3.downsample.spatial_downsample."]
++folded = 83
++file = { "repvit-m0-9-dist-450e-in1k-fp16.safetensors" = "9d8fafc635b2464ba22fe4462a0858eb0bbc83230f033a168d154aa821875a20" }
++
++[repvit-m1-0-dist-300e-in1k-fp16]
++revision = "REVISION"
++licence = "Apache-2.0"
++source = "792cf8a2e2651a1584bb5f23b9e38c3bfdf38da0dd2ecc6f0bdffa858356daa0"
++keep = ["head.", "stages.0.blocks.0.channel_mixer.", "stages.0.blocks.0.token_mixer.", "stages.0.blocks.1.", "stages.1.blocks.0.channel_mixer.", "stages.1.blocks.0.token_mixer.", "stages.1.blocks.1.", "stages.1.downsample.", "stages.2.blocks.0.channel_mixer.", "stages.2.blocks.0.token_mixer.", "stages.2.blocks.1.", "stages.2.blocks.10.channel_mixer.conv2.", "stages.2.blocks.10.token_mixer.", "stages.2.blocks.11.channel_mixer.conv2.", "stages.2.blocks.11.token_mixer.", "stages.2.blocks.12.channel_mixer.", "stages.2.blocks.12.token_mixer.", "stages.2.blocks.13.channel_mixer.conv2.", "stages.2.blocks.13.token_mixer.", "stages.2.blocks.2.channel_mixer.", "stages.2.blocks.2.token_mixer.", "stages.2.blocks.3.", "stages.2.blocks.4.channel_mixer.", "stages.2.blocks.4.token_mixer.", "stages.2.blocks.5.", "stages.2.blocks.6.channel_mixer.conv1.", "stages.2.blocks.6.token_mixer.", "stages.2.blocks.7.channel_mixer.conv2.", "stages.2.blocks.7.token_mixer.", "stages.2.blocks.8.channel_mixer.", "stages.2.blocks.8.token_mixer.", "stages.2.blocks.9.", "stages.2.downsample.", "stages.3.blocks.0.token_mixer.", "stages.3.blocks.1.token_mixer.", "stages.3.downsample.channel_downsample.", "stages.3.downsample.pre_block.channel_mixer.conv2.", "stages.3.downsample.pre_block.token_mixer.", "stages.3.downsample.spatial_downsample."]
++folded = 60
++file = { "repvit-m1-0-dist-300e-in1k-fp16.safetensors" = "5957143d069cdc6fbc59236e82d2066e5898d350bf18de834fcc95323234cd37" }
++
++[repvit-m1-0-dist-450e-in1k-fp16]
++revision = "REVISION"
++licence = "Apache-2.0"
++source = "9350ed15b205ec9d4ebcde95333e8a9ad2ddda26510a358b57b81fd8a8fde055"
++keep = ["head.", "stages.0.blocks.0.channel_mixer.", "stages.0.blocks.0.token_mixer.", "stages.0.blocks.1.", "stages.1.blocks.0.channel_mixer.", "stages.1.blocks.0.token_mixer.", "stages.1.blocks.1.", "stages.1.downsample.", "stages.2.blocks.0.channel_mixer.", "stages.2.blocks.0.token_mixer.", "stages.2.blocks.1.", "stages.2.blocks.10.channel_mixer.", "stages.2.blocks.10.token_mixer.", "stages.2.blocks.11.", "stages.2.blocks.12.channel_mixer.", "stages.2.blocks.12.token_mixer.", "stages.2.blocks.13.", "stages.2.blocks.2.channel_mixer.", "stages.2.blocks.2.token_mixer.", "stages.2.blocks.3.", "stages.2.blocks.4.channel_mixer.", "stages.2.blocks.4.token_mixer.", "stages.2.blocks.5.", "stages.2.blocks.6.channel_mixer.conv1.", "stages.2.blocks.6.token_mixer.", "stages.2.blocks.7.channel_mixer.conv2.", "stages.2.blocks.7.token_mixer.", "stages.2.blocks.8.channel_mixer.", "stages.2.blocks.8.token_mixer.", "stages.2.blocks.9.", "stages.2.downsample.", "stages.3.blocks.0.token_mixer.", "stages.3.blocks.1.token_mixer.", "stages.3.downsample.channel_downsample.", "stages.3.downsample.pre_block.", "stages.3.downsample.spatial_downsample."]
++folded = 60
++file = { "repvit-m1-0-dist-450e-in1k-fp16.safetensors" = "605b6801d0081567180ef8120ef4d5d093ae5d5f53677d539186e6855a5a1889" }
++
++[repvit-m1-1-dist-300e-in1k-fp16]
++revision = "REVISION"
++licence = "Apache-2.0"
++source = "0c1a155cef8febda765b17e27a6a8d5c201281bf8247700f9aa311cbaa5f47fb"
++keep = ["head.", "stages.0.blocks.0.channel_mixer.", "stages.0.blocks.0.token_mixer.", "stages.0.blocks.1.", "stages.1.blocks.0.channel_mixer.", "stages.1.blocks.0.token_mixer.", "stages.1.blocks.1.", "stages.1.downsample.", "stages.2.blocks.0.channel_mixer.", "stages.2.blocks.0.token_mixer.", "stages.2.blocks.1.", "stages.2.blocks.10.channel_mixer.", "stages.2.blocks.10.token_mixer.", "stages.2.blocks.11.channel_mixer.conv2.", "stages.2.blocks.11.token_mixer.", "stages.2.blocks.2.channel_mixer.", "stages.2.blocks.2.token_mixer.", "stages.2.blocks.3.", "stages.2.blocks.4.channel_mixer.", "stages.2.blocks.4.token_mixer.", "stages.2.blocks.5.", "stages.2.blocks.6.channel_mixer.conv1.", "stages.2.blocks.6.token_mixer.", "stages.2.blocks.7.channel_mixer.conv2.", "stages.2.blocks.7.token_mixer.", "stages.2.blocks.8.channel_mixer.", "stages.2.blocks.8.token_mixer.", "stages.2.blocks.9.", "stages.2.downsample.", "stages.3.blocks.0.token_mixer.", "stages.3.blocks.1.token_mixer.", "stages.3.downsample.channel_downsample.", "stages.3.downsample.pre_block.channel_mixer.conv2.", "stages.3.downsample.pre_block.token_mixer.", "stages.3.downsample.spatial_downsample."]
++folded = 56
++file = { "repvit-m1-1-dist-300e-in1k-fp16.safetensors" = "db61bbe9bc0955f22a1c209ce2241dd87bf4dd61dd2d23664e1103e372ccd315" }
++
++[repvit-m1-1-dist-450e-in1k-fp16]
++revision = "REVISION"
++licence = "Apache-2.0"
++source = "071d227f69657c02d1bee8ae3317772ce7f9540af6f7865bf27e3f051e2cd160"
++keep = ["head.", "stages.0.blocks.0.channel_mixer.", "stages.0.blocks.0.token_mixer.", "stages.0.blocks.1.", "stages.1.blocks.0.channel_mixer.", "stages.1.blocks.0.token_mixer.", "stages.1.blocks.1.", "stages.1.downsample.", "stages.2.blocks.0.channel_mixer.", "stages.2.blocks.0.token_mixer.", "stages.2.blocks.1.", "stages.2.blocks.10.channel_mixer.", "stages.2.blocks.10.token_mixer.", "stages.2.blocks.11.channel_mixer.conv2.", "stages.2.blocks.11.token_mixer.", "stages.2.blocks.2.channel_mixer.", "stages.2.blocks.2.token_mixer.", "stages.2.blocks.3.", "stages.2.blocks.4.channel_mixer.", "stages.2.blocks.4.token_mixer.", "stages.2.blocks.5.", "stages.2.blocks.6.channel_mixer.conv1.", "stages.2.blocks.6.token_mixer.", "stages.2.blocks.7.channel_mixer.conv2.", "stages.2.blocks.7.token_mixer.", "stages.2.blocks.8.channel_mixer.", "stages.2.blocks.8.token_mixer.", "stages.2.blocks.9.", "stages.2.downsample.", "stages.3.blocks.0.token_mixer.", "stages.3.blocks.1.token_mixer.", "stages.3.downsample.channel_downsample.", "stages.3.downsample.pre_block.channel_mixer.conv2.", "stages.3.downsample.pre_block.token_mixer.", "stages.3.downsample.spatial_downsample."]
++folded = 77
++file = { "repvit-m1-1-dist-450e-in1k-fp16.safetensors" = "48b9090b77173a24774c1c013a3b3266554fbe4d958d066e527729ed0da54a5e" }
++
++[repvit-m1-5-dist-300e-in1k-fp16]
++revision = "REVISION"
++licence = "Apache-2.0"
++source = "1df0cc52b089c5e3c2d6566eadcba0f508328a683f54b9170a55560f5ebe8ff0"
++keep = ["head.", "stages.0.blocks.0.channel_mixer.", "stages.0.blocks.0.token_mixer.", "stages.0.blocks.1.", "stages.0.blocks.2.channel_mixer.", "stages.0.blocks.2.token_mixer.", "stages.0.blocks.3.", "stages.1.blocks.0.channel_mixer.", "stages.1.blocks.0.token_mixer.", "stages.1.blocks.1.", "stages.1.blocks.2.channel_mixer.", "stages.1.blocks.2.token_mixer.", "stages.1.blocks.3.", "stages.1.downsample.", "stages.2.blocks.0.channel_mixer.", "stages.2.blocks.0.token_mixer.", "stages.2.blocks.1.", "stages.2.blocks.10.channel_mixer.", "stages.2.blocks.10.token_mixer.", "stages.2.blocks.11.", "stages.2.blocks.12.channel_mixer.", "stages.2.blocks.12.token_mixer.", "stages.2.blocks.13.", "stages.2.blocks.14.channel_mixer.", "stages.2.blocks.14.token_mixer.", "stages.2.blocks.15.", "stages.2.blocks.16.channel_mixer.", "stages.2.blocks.16.token_mixer.", "stages.2.blocks.17.", "stages.2.blocks.18.channel_mixer.", "stages.2.blocks.18.token_mixer.", "stages.2.blocks.19.", "stages.2.blocks.2.channel_mixer.", "stages.2.blocks.2.token_mixer.", "stages.2.blocks.20.channel_mixer.", "stages.2.blocks.20.token_mixer.", "stages.2.blocks.21.", "stages.2.blocks.22.channel_mixer.", "stages.2.blocks.22.token_mixer.", "stages.2.blocks.23.", "stages.2.blocks.3.", "stages.2.blocks.4.channel_mixer.", "stages.2.blocks.4.token_mixer.", "stages.2.blocks.5.", "stages.2.blocks.6.channel_mixer.", "stages.2.blocks.6.token_mixer.", "stages.2.blocks.7.", "stages.2.blocks.8.channel_mixer.", "stages.2.blocks.8.token_mixer.", "stages.2.blocks.9.", "stages.2.downsample.", "stages.3.blocks.0.token_mixer.", "stages.3.blocks.1.token_mixer.", "stages.3.blocks.2.token_mixer.", "stages.3.blocks.3.token_mixer.", "stages.3.downsample.channel_downsample.", "stages.3.downsample.pre_block.", "stages.3.downsample.spatial_downsample."]
++folded = 92
++file = { "repvit-m1-5-dist-300e-in1k-fp16.safetensors" = "9b539e5a1d7596fb5458033d845281b09ec5c1205758d09d344f1be795c98e87" }
++
++[repvit-m1-5-dist-450e-in1k-fp16]
++revision = "REVISION"
++licence = "Apache-2.0"
++source = "222d8399b87bc23e6b57557284d9660e09ca9ec950b840a3147f865b6175838f"
++keep = ["head.", "stages.0.blocks.0.channel_mixer.", "stages.0.blocks.0.token_mixer.", "stages.0.blocks.1.", "stages.0.blocks.2.channel_mixer.", "stages.0.blocks.2.token_mixer.", "stages.0.blocks.3.", "stages.1.blocks.0.channel_mixer.", "stages.1.blocks.0.token_mixer.", "stages.1.blocks.1.", "stages.1.blocks.2.channel_mixer.", "stages.1.blocks.2.token_mixer.", "stages.1.blocks.3.", "stages.1.downsample.", "stages.2.blocks.0.channel_mixer.", "stages.2.blocks.0.token_mixer.", "stages.2.blocks.1.", "stages.2.blocks.10.channel_mixer.", "stages.2.blocks.10.token_mixer.", "stages.2.blocks.11.", "stages.2.blocks.12.channel_mixer.", "stages.2.blocks.12.token_mixer.", "stages.2.blocks.13.", "stages.2.blocks.14.channel_mixer.", "stages.2.blocks.14.token_mixer.", "stages.2.blocks.15.", "stages.2.blocks.16.channel_mixer.", "stages.2.blocks.16.token_mixer.", "stages.2.blocks.17.", "stages.2.blocks.18.channel_mixer.", "stages.2.blocks.18.token_mixer.", "stages.2.blocks.19.", "stages.2.blocks.2.channel_mixer.", "stages.2.blocks.2.token_mixer.", "stages.2.blocks.20.", "stages.2.blocks.21.channel_mixer.conv2.", "stages.2.blocks.21.token_mixer.", "stages.2.blocks.22.channel_mixer.", "stages.2.blocks.22.token_mixer.", "stages.2.blocks.23.", "stages.2.blocks.3.", "stages.2.blocks.4.channel_mixer.", "stages.2.blocks.4.token_mixer.", "stages.2.blocks.5.", "stages.2.blocks.6.", "stages.2.blocks.7.", "stages.2.blocks.8.", "stages.2.blocks.9.", "stages.2.downsample.", "stages.3.blocks.0.token_mixer.", "stages.3.blocks.1.token_mixer.", "stages.3.blocks.2.token_mixer.", "stages.3.blocks.3.token_mixer.", "stages.3.downsample.channel_downsample.", "stages.3.downsample.pre_block.", "stages.3.downsample.spatial_downsample."]
++folded = 131
++file = { "repvit-m1-5-dist-450e-in1k-fp16.safetensors" = "d920507d6bd9a1bea8258b00bad5905b40e98767746ec1c45eaadf39341a4a85" }
++
++[repvit-m2-3-dist-300e-in1k-fp16]
++revision = "REVISION"
++licence = "Apache-2.0"
++source = "6fb7b94f16070547b1c6941873530093858edeef72cde0ce91f26e523501eff0"
++keep = ["head.", "stages.0.blocks.0.channel_mixer.", "stages.0.blocks.0.token_mixer.", "stages.0.blocks.1.", "stages.0.blocks.2.channel_mixer.", "stages.0.blocks.2.token_mixer.", "stages.0.blocks.3.", "stages.0.blocks.4.channel_mixer.", "stages.0.blocks.4.token_mixer.", "stages.0.blocks.5.", "stages.1.blocks.0.channel_mixer.", "stages.1.blocks.0.token_mixer.", "stages.1.blocks.1.", "stages.1.blocks.2.channel_mixer.", "stages.1.blocks.2.token_mixer.", "stages.1.blocks.3.", "stages.1.blocks.4.channel_mixer.", "stages.1.blocks.4.token_mixer.", "stages.1.blocks.5.", "stages.1.downsample.", "stages.2.blocks.0.channel_mixer.", "stages.2.blocks.0.token_mixer.", "stages.2.blocks.1.", "stages.2.blocks.10.channel_mixer.", "stages.2.blocks.10.token_mixer.", "stages.2.blocks.11.", "stages.2.blocks.12.channel_mixer.", "stages.2.blocks.12.token_mixer.", "stages.2.blocks.13.", "stages.2.blocks.14.channel_mixer.", "stages.2.blocks.14.token_mixer.", "stages.2.blocks.15.", "stages.2.blocks.16.channel_mixer.", "stages.2.blocks.16.token_mixer.", "stages.2.blocks.17.channel_mixer.conv2.", "stages.2.blocks.17.token_mixer.", "stages.2.blocks.18.channel_mixer.", "stages.2.blocks.18.token_mixer.", "stages.2.blocks.19.channel_mixer.conv1.", "stages.2.blocks.19.token_mixer.", "stages.2.blocks.2.channel_mixer.", "stages.2.blocks.2.token_mixer.", "stages.2.blocks.20.channel_mixer.", "stages.2.blocks.20.token_mixer.", "stages.2.blocks.21.channel_mixer.conv2.", "stages.2.blocks.21.token_mixer.", "stages.2.blocks.22.channel_mixer.", "stages.2.blocks.22.token_mixer.", "stages.2.blocks.23.", "stages.2.blocks.24.channel_mixer.", "stages.2.blocks.24.token_mixer.", "stages.2.blocks.25.", "stages.2.blocks.26.channel_mixer.", "stages.2.blocks.26.token_mixer.", "stages.2.blocks.27.", "stages.2.blocks.28.channel_mixer.", "stages.2.blocks.28.token_mixer.", "stages.2.blocks.29.", "stages.2.blocks.3.", "stages.2.blocks.30.channel_mixer.", "stages.2.blocks.30.token_mixer.", "stages.2.blocks.31.", "stages.2.blocks.32.channel_mixer.", "stages.2.blocks.32.token_mixer.", "stages.2.blocks.33.", "stages.2.blocks.4.channel_mixer.", "stages.2.blocks.4.token_mixer.", "stages.2.blocks.5.", "stages.2.blocks.6.channel_mixer.", "stages.2.blocks.6.token_mixer.", "stages.2.blocks.7.channel_mixer.conv2.", "stages.2.blocks.7.token_mixer.", "stages.2.blocks.8.channel_mixer.", "stages.2.blocks.8.token_mixer.", "stages.2.blocks.9.", "stages.2.downsample.", "stages.3.blocks.0.token_mixer.", "stages.3.blocks.1.token_mixer.", "stages.3.downsample.channel_downsample.", "stages.3.downsample.pre_block.channel_mixer.conv2.", "stages.3.downsample.pre_block.token_mixer.", "stages.3.downsample.spatial_downsample."]
++folded = 116
++file = { "repvit-m2-3-dist-300e-in1k-fp16.safetensors" = "61b69c075397197d306034b843e6feb322f2aa3ceb6926aaf8961129e3a115c8" }
++
++[shvit-s1-in1k-fp16]
++revision = "REVISION"
++licence = "MIT"
++source = "ba604812c7952d9b9c90fc0790651bfc669df573ca3d3bfdbdaec619a3986fad"
++keep = ["head.", "stages.0.blocks.0.conv.", "stages.0.blocks.1.conv.", "stages.1.blocks.0.conv.", "stages.1.blocks.1.conv.", "stages.1.blocks.2.conv.", "stages.1.blocks.3.conv.", "stages.1.downsample.0.", "stages.1.downsample.1.", "stages.1.downsample.2.conv1.", "stages.1.downsample.2.conv2.", "stages.1.downsample.2.se.", "stages.1.downsample.3.", "stages.2.blocks.0.conv.", "stages.2.blocks.1.conv.", "stages.2.blocks.2.conv.", "stages.2.blocks.3.conv.", "stages.2.blocks.4.conv.", "stages.2.downsample.0.", "stages.2.downsample.2.conv2.", "stages.2.downsample.3."]
++folded = 73
++file = { "shvit-s1-in1k-fp16.safetensors" = "210d1054125d5bd5415a76725b79d8a393138ab3aabb6be227d8b4fba866d2ee" }
++
++[shvit-s2-in1k-fp16]
++revision = "REVISION"
++licence = "MIT"
++source = "7a8861fe040a552ce75cf8d2dd7c443a69d51c56e8e5cc5d1219aa50677d0cee"
++keep = ["head.", "stages.0.blocks.0.conv.", "stages.0.blocks.1.conv.", "stages.1.blocks.0.conv.", "stages.1.blocks.1.conv.", "stages.1.blocks.2.conv.", "stages.1.blocks.3.conv.", "stages.1.downsample.0.", "stages.1.downsample.1.", "stages.1.downsample.2.conv1.", "stages.1.downsample.2.conv2.", "stages.1.downsample.2.se.fc1.", "stages.1.downsample.3.", "stages.2.blocks.0.conv.", "stages.2.blocks.1.conv.", "stages.2.blocks.2.conv.", "stages.2.blocks.3.conv.", "stages.2.blocks.4.conv.", "stages.2.downsample.0.", "stages.2.downsample.2.conv2.", "stages.2.downsample.3."]
++folded = 73
++file = { "shvit-s2-in1k-fp16.safetensors" = "378f9830bbffa8e5bc93ced35f643c7f8a7b36858f752562b465cb779f45aec8" }
++
++[shvit-s3-in1k-fp16]
++revision = "REVISION"
++licence = "MIT"
++source = "1d34510f19259c4ea7840e63fa4ed69d0160478c310eeb8bbd092c4e38ca41f1"
++keep = ["head.", "stages.0.blocks.0.conv.", "stages.0.blocks.1.conv.", "stages.0.blocks.2.conv.", "stages.1.blocks.0.conv.", "stages.1.blocks.1.conv.", "stages.1.blocks.2.conv.", "stages.1.blocks.3.conv.", "stages.1.blocks.4.conv.", "stages.1.downsample.0.", "stages.1.downsample.1.", "stages.1.downsample.2.conv1.", "stages.1.downsample.2.conv2.", "stages.1.downsample.2.se.", "stages.1.downsample.3.", "stages.1.downsample.4.", "stages.2.blocks.0.conv.", "stages.2.blocks.1.conv.", "stages.2.blocks.2.conv.", "stages.2.blocks.3.conv.", "stages.2.blocks.4.conv.", "stages.2.downsample.0.", "stages.2.downsample.1.", "stages.2.downsample.2.conv2.", "stages.2.downsample.3."]
++folded = 81
++file = { "shvit-s3-in1k-fp16.safetensors" = "b58c72a0b9c3cbfe5994e418f40147f6b16b337bf0bb232e2c6e169e406a0be7" }
++
++[shvit-s4-in1k-fp16]
++revision = "REVISION"
++licence = "MIT"
++source = "5be4002f0bb6bde3bd57774b91357d5687f43b4dd780c71fd59c1523938f1b47"
++keep = ["head.", "stages.0.blocks.0.conv.", "stages.0.blocks.1.conv.", "stages.0.blocks.2.conv.", "stages.0.blocks.3.conv.", "stages.1.blocks.0.conv.", "stages.1.blocks.1.conv.", "stages.1.blocks.2.conv.", "stages.1.blocks.3.conv.", "stages.1.blocks.4.conv.", "stages.1.blocks.5.conv.", "stages.1.blocks.6.conv.", "stages.1.downsample.", "stages.2.blocks.0.conv.", "stages.2.blocks.1.conv.", "stages.2.blocks.2.conv.", "stages.2.blocks.3.conv.", "stages.2.blocks.4.conv.", "stages.2.blocks.5.conv.", "stages.2.downsample.0.", "stages.2.downsample.1.", "stages.2.downsample.2.conv2.", "stages.2.downsample.3.", "stages.2.downsample.4.m.pw1."]
++folded = 99
++file = { "shvit-s4-in1k-fp16.safetensors" = "93f72a76ea75df1841730e86f7d22892f160b639cecadc3741cf001178f8141d" }
