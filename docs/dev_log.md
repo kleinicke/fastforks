@@ -299,3 +299,13 @@ checks every profile is a host runtime plus resources. The 2026-12-07 kernels `l
 sapiens2-pose-1b 40 s) are page-cache / HDD-blob artifacts: 5.1 / 1.9 s cold / warm for da3, 1.4 s warm for sapiens2,
 warm kernels load equal to portable; no code change, re-measure in the final pass.
 results/kopt_2026-12-09/prof3/, results/kopt_2026-12-09/startup/.
+
+## Kernels-above-portable memory outliers re-measured: stale floors, graph pools (2026-12-09)
+
+Screen of the floor for kernels rows whose peak allocation exceeds portable by > 10 % and 30 MB, re-measured now:
+Marigold V2 518x770 kernels 792 MB = portable (floor 882; per-stage probe: encode / DiT / decode peaks equal, the
+DiT 581 vs 619 MiB lower in kernels); MoGe-2 and Metric3D were fixed earlier today; clipseg (374 vs 330) and
+mobile-sam (203 vs 171) are their admitted CUDA graph pools: on the pins' host runtime 2.77 / 6.94-7.28 ms at the
+floor memory, 0 regressions, while speed_check's default env runs them eagerly (4.4 / 9.1-9.3 ms, now flagged
+`graph_host: mismatch`). coatnet_rmlp_2 (+83 MB) is a BN-fold site, left to its owner.
+results/kopt_2026-12-09/marimem/.
