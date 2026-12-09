@@ -684,6 +684,23 @@ def _read_ahead(ctx: Context) -> None:
         return
 
 
+def read_ahead_weights(ctx: Context, *indices: int) -> None:
+    """On a miss: read the variant's weight files `indices` into the page cache, one after the other, in that order.
+
+    For a builder that reads several files in turn (a diffusion model's text encoder, UNet, VAE): the disk serves the
+    next file while the converter computes on the last, instead of one small page-fault read after another (marigold:
+    5.2 GB off an external disk). Only a hint (`checkpoint.read_ahead_files`); not for a user's weights or state.
+    """
+    try:
+        if ctx.user_state is None and ctx.user_weights is None:
+            from fastforks._core.checkpoint import read_ahead_files  # noqa: PLC0415 - a miss only
+
+            files = ctx.weights()
+            read_ahead_files([files[i] for i in indices])
+    except Exception:  # noqa: BLE001 - a hint: the builder reports a missing or unreadable file itself
+        return
+
+
 def convert_cached(  # noqa: PLR0913 - the builder, its cache key and its storage options
     ctx: Context,
     layout: str,
