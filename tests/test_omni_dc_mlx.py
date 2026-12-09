@@ -17,6 +17,7 @@ from torch import nn
 
 pytest.importorskip("mlx.core")  # the MLX modules import mlx at module level: skip the file on machines without it
 from fastforks.depth.models.omni_dc import mlx_net, model, net
+from fastforks.shared.torch_cpu_np import linear_matrix
 
 HAS_MLX = importlib.util.find_spec("mlx") is not None
 needs_mlx = pytest.mark.skipif(not HAS_MLX, reason="no mlx")
@@ -52,7 +53,7 @@ def test_bicubic_matrix_matches_torch(n_in: int, n_out: int) -> None:
 def test_bilinear_matrix_matches_torch(n_in: int, n_out: int) -> None:
     x = torch.randn(1, 1, n_in, 3, generator=torch.Generator().manual_seed(0))
     want = F.interpolate(x, (n_out, 3), mode="bilinear", align_corners=True)[0, 0]
-    got = mlx_net.bilinear_matrix(n_in, n_out) @ x[0, 0].numpy()
+    got = linear_matrix(n_in, n_out, align_corners=True) @ x[0, 0].numpy()
     np.testing.assert_allclose(got, want.numpy(), rtol=1e-5, atol=1e-5)
 
 
