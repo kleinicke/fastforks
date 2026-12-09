@@ -27,7 +27,6 @@ from typing import TYPE_CHECKING, Any, cast
 import torch
 import torch.nn.functional as F
 from torch import nn
-from torch.nn.utils.fusion import fuse_conv_bn_eval
 
 from fastforks._core.checkpoint import load_strict
 from fastforks._core.errors import WeightsError
@@ -36,6 +35,7 @@ from fastforks._core.patch import is_base, override
 from fastforks.kernels import cudnn_hacc, dat_interaction
 from fastforks.restoration._runner import Crop, Forward, Runner
 from fastforks.shared import mlx_wrap
+from fastforks.shared.bn_fold import fuse_conv_bn
 from fastforks.shared.sr_layer_norm import fast_layer_norm
 from fastforks.shared.swin_sr import attention, checkpoint_upsampler, roll, stripe_pixelshuffle
 
@@ -432,7 +432,7 @@ def _prepare(net: DAT) -> None:
         elif isinstance(m, Adaptive_Spatial_Attention | Adaptive_Channel_Attention):
             for seq in (m.dwconv, m.channel_interaction, m.spatial_interaction):
                 i = next(i for i, b in enumerate(seq) if isinstance(b, nn.BatchNorm2d))
-                seq[i - 1], seq[i] = fuse_conv_bn_eval(seq[i - 1], seq[i]), nn.Identity()  # ty: ignore[invalid-argument-type]
+                seq[i - 1], seq[i] = fuse_conv_bn(seq[i - 1], seq[i]), nn.Identity()  # ty: ignore[invalid-argument-type]
             override(m, _spatial_block if isinstance(m, Adaptive_Spatial_Attention) else _channel_block)
             if isinstance(m, Adaptive_Spatial_Attention):
                 override(m, _mask, "calculate_mask")

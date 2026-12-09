@@ -342,7 +342,7 @@ class FastLiteMLA(nn.Module):
         """Take the weights of an eval timm LiteMLA (fp16, already on its device)."""
         super().__init__()
         cw = m.qkv.conv.weight
-        dt, dev = cw.dtype, cw.device
+        dt = cw.dtype
         self.register_buffer("w_qkv", cw.detach().contiguous(memory_format=_CL))
         self.register_buffer("b_qkv", m.qkv.conv.bias.detach() if m.qkv.conv.bias is not None else None)
         dw, gp = m.aggreg[0]
@@ -354,17 +354,17 @@ class FastLiteMLA(nn.Module):
         self.register_buffer("w2c", gp.weight.detach().contiguous(memory_format=_CL))  # [C, 32, 1, 1]
         self.register_buffer("b2g", gp.bias.detach() if gp.bias is not None else None)
         pw, bn = m.proj.conv, m.proj.norm
-        with torch.no_grad():
-            w = pw.weight.float()
-            b = pw.bias.float() if pw.bias is not None else torch.zeros(w.shape[0], device=dev)
-            if isinstance(bn, nn.BatchNorm2d):
-                rv, rm = bn.running_var, bn.running_mean
-                assert rv is not None  # noqa: S101 - eval BN
-                assert rm is not None  # noqa: S101
-                sc = bn.weight.float() / torch.sqrt(rv.float() + bn.eps)
-                w, b = w * sc.view(-1, 1, 1, 1), (b - rm.float()) * sc + bn.bias.float()
-        self.register_buffer("w_p", w.to(dt).contiguous(memory_format=_CL))
-        self.register_buffer("b_p", b.to(dt))
+        w, cb = pw.weight.detach(), None if pw.bias is None else pw.bias.detach()
+        b = cb if cb is not None else w.new_zeros(w.shape[0])
+        if isinstance(bn, nn.BatchNorm2d):
+            rv, rm = bn.running_var, bn.running_mean
+            assert rv is not None  # noqa: S101 - eval BN
+            assert rm is not None  # noqa: S101
+            w, b = fold_conv_bn(
+                w, cb, bn.weight.detach(), bn.bias.detach(), rm, rv, bn.eps, div=True, order="centered", dtype_out=dt
+            )
+        self.register_buffer("w_p", w.contiguous(memory_format=_CL))
+        self.register_buffer("b_p", b)
         self.eps = float(m.eps)
         self.c = c
 

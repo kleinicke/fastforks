@@ -25,11 +25,11 @@ from typing import TYPE_CHECKING, cast
 import torch
 import torch.nn.functional as F
 from torch import nn
-from torch.nn.utils.fusion import fuse_conv_bn_eval
 
 from fastforks._core.checkpoint import check_fits
 from fastforks._core.upload import device_tensor
 from fastforks.matching._runner import Forward, Runner
+from fastforks.shared.bn_fold import fuse_conv_bn
 
 from .net.refiner import Block, ConvRefiner
 from .net.romav2 import RoMaV2, resize
@@ -102,10 +102,10 @@ def fold_batch_norms(net: RoMaV2) -> None:
     layers = net.refiner_features.layers
     for i, (conv, bn) in enumerate(itertools.pairwise(layers)):
         if isinstance(conv, nn.Conv2d) and isinstance(bn, nn.BatchNorm2d):
-            layers[i], layers[i + 1] = fuse_conv_bn_eval(conv, bn), nn.Identity()
+            layers[i], layers[i + 1] = fuse_conv_bn(conv, bn), nn.Identity()
     for m in net.modules():
         if isinstance(m, Block) and isinstance(m.norm, nn.BatchNorm2d):
-            m.conv_depthwise, m.norm = fuse_conv_bn_eval(m.conv_depthwise, m.norm), nn.Identity()
+            m.conv_depthwise, m.norm = fuse_conv_bn(m.conv_depthwise, m.norm), nn.Identity()
 
 
 def cast_autocast_weights(net: RoMaV2, dtype: torch.dtype, *, fold_pending: bool = False) -> None:

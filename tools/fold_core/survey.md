@@ -116,3 +116,29 @@ segnext (f64 div), zipdepth (f32 div), ppocrv5 x3 (f32 rsqrt), ppocrv6 net (cent
 vitpose (f64 div, convT, f32 out), hrnet (f64 div, f32 out), rcnn (f64 rsqrt, out in weight dtype), patchmatchnet (div, native dtype).
 Not switched: numpy/MLX folds (read only), dfine, detr, gemx, sam3dbody, depthsplat, rt_monster_plusplus (see B2: different arithmetic or not a conv+BN fold).
 Tests of hrnet / ppocrv5 (2 of 3 sites) / ppocrv6 use the core variant tests; the other sites compare the real function to the verbatim old code.
+
+## G. Migrations 2026-12-09 (dev/v0.4.2-fold)
+
+Switched to the core, bit-identical (tests/test_bn_fold_core.py `test_fuse_conv_bn_is_torch_fuse_conv_bn_eval`,
+`test_litemla_fold_is_old_code`):
+- `fuse_conv_bn_eval` -> `bn_fold.fuse_conv_bn` (f32 rsqrt, order torch): cfnet, dat, dedode, loma, romav1, romav2, omni_dc
+  (transposed convs now detected for every ConvTranspose, not only 2-D).
+- `fuse_conv_bn_weights` -> `fuse_conv_bn`: mmseg `fold_batchnorms` (in place), zipdepth (`_fuse_pair` removed; the fused
+  module is a copy of the conv instead of a new `nn.Conv2d`: all its convs are plain zero-padded Conv2d).
+- `_optimize/blocks.py FastLiteMLA` proj fold (timm EfficientViT-MIT b/l kernels path): `fold_conv_bn(div=True,
+  order="centered", dtype_out=fp16)`. Before, a pre-folded file's stand-in BN was scaled by `1/sqrt(1 + eps)` there;
+  through the core it is a no-op, and the fold is recorded for `fp16_autokeep --fold`.
+- No torch `fuse_conv_bn_eval` / `fuse_conv_bn_weights` call is left (`mlx_skeleton` uses it on shapes only).
+
+Left as they are (reason):
+- dfine, detr: already the core through `detection/_fold`; rt_monster_plusplus: through `cnn_kernels.bn_affine`.
+- gemx, sam3dbody, depthsplat: no BatchNorm fold (LayerScale / attention folds).
+- numpy / MLX folds: read only here (no MLX on this machine to test; the Mac port owns them).
+- Epilogue scale/shift engines (raft_stereo / sea_raft kernels, `shared/raft_engine`, dinov2_linear and segformer f64 head
+  folds): centered `g / sqrt` s/t, no core variant; they ignore stand-ins, so `fp16_autokeep --fold` never pre-folds
+  their BatchNorms (its per-mode digest check drops them).
+- coatnet: kernels-only fold of a pre-activation BN (BN before the conv: input side); portable runs the BN. las2:
+  portable folds, kernels keeps the BN as an epilogue s/t (`FusedConvBN`). Pre-folding either needs equal numerics in
+  both modes (a kernels change in shared cnn_kernels, not bit-identical), so they stay unfolded in files.
+- lvface (Linear-BN-Linear-BN head into one Linear, input side) and lama `_fold` (one BN over a sum of convs): not a
+  single conv+BN output fold; same arithmetic as `bn_scale_shift(div=True)`, no file-size gain.

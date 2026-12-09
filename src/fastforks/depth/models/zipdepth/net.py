@@ -8,12 +8,11 @@ conv + batch-norm pair into one convolution (upstream does the same in `fuse_for
 
 from __future__ import annotations
 
-from typing import Any
-
 import torch
 import torch.nn.functional as F
 from torch import nn
-from torch.nn.utils.fusion import fuse_conv_bn_weights
+
+from fastforks.shared.bn_fold import fuse_conv_bn
 
 
 class ConvBN(nn.Module):
@@ -296,23 +295,6 @@ class ZipDepth(nn.Module):
         return self.decoder(*self.encoder(x))
 
 
-def _fuse_pair(conv: Any, bn: Any) -> Any:  # noqa: ANN401 - modules found by name in the tree
-    """One biased convolution equal to `bn(conv(x))` (eval mode)."""
-    w, b = fuse_conv_bn_weights(conv.weight, conv.bias, bn.running_mean, bn.running_var, bn.eps, bn.weight, bn.bias)
-    out = nn.Conv2d(
-        conv.in_channels,
-        conv.out_channels,
-        conv.kernel_size,
-        conv.stride,
-        conv.padding,
-        conv.dilation,
-        conv.groups,
-        bias=True,
-    )
-    out.weight, out.bias = nn.Parameter(w.detach()), nn.Parameter(b.detach())
-    return out
-
-
 class _Fused(nn.Module):
     """A fused convolution and the activation after it."""
 
@@ -330,8 +312,8 @@ def _rep_kernel(m: QARepBlock) -> nn.Conv2d:
     """The block's three branches as one 3x3 convolution."""
     c3, b3 = m.branch_3x3
     c1, b1 = m.branch_1x1
-    k3 = _fuse_pair(c3, b3)
-    k1 = _fuse_pair(c1, b1)
+    k3 = fuse_conv_bn(c3, b3)
+    k1 = fuse_conv_bn(c1, b1)
     weight = k3.weight + F.pad(k1.weight, [1, 1, 1, 1])
     bias = k3.bias + k1.bias
     if m.has_identity:
@@ -349,11 +331,11 @@ def fuse(net: nn.Module) -> nn.Module:
         if isinstance(m, QARepBlock):
             setattr(net, name, _Fused(_rep_kernel(m), m.act))
         elif isinstance(m, ConvBN):
-            setattr(net, name, _Fused(_fuse_pair(m.conv, m.bn), m.act))
+            setattr(net, name, _Fused(fuse_conv_bn(m.conv, m.bn), m.act))
         else:
             fuse(m)
             if isinstance(m, nn.Sequential):
                 for i in range(len(m) - 1):
                     if isinstance(m[i], nn.Conv2d) and isinstance(m[i + 1], nn.BatchNorm2d):
-                        m[i], m[i + 1] = _fuse_pair(m[i], m[i + 1]), nn.Identity()
+                        m[i], m[i + 1] = fuse_conv_bn(m[i], m[i + 1]), nn.Identity()
     return net

@@ -26,13 +26,13 @@ from unittest import mock
 import torch
 import torch.nn.functional as F
 from torch import nn
-from torch.nn.utils.fusion import fuse_conv_bn_eval
 
 from fastforks._core.checkpoint import check_fits
 from fastforks._core.upload import device_tensor
 from fastforks.kernels.romav2 import correlate_roma1
 from fastforks.matching._runner import Forward, Runner
 from fastforks.shared import mlx_wrap
+from fastforks.shared.bn_fold import fuse_conv_bn
 from fastforks.shared.depth_anything_v2 import sdpa_attention, use_fast_vit, vit_large
 from fastforks.shared.depth_anything_v2.net.dinov2 import DinoVisionTransformer
 
@@ -76,7 +76,7 @@ def dinov2() -> nn.Module:
 def _fold(seq: nn.Sequential | nn.ModuleList) -> None:
     for i, (conv, bn) in enumerate(itertools.pairwise(seq)):
         if isinstance(conv, nn.Conv2d) and isinstance(bn, nn.BatchNorm2d):
-            seq[i], seq[i + 1] = fuse_conv_bn_eval(conv, bn), nn.Identity()
+            seq[i], seq[i + 1] = fuse_conv_bn(conv, bn), nn.Identity()
 
 
 def fold_batch_norms(net: RoMa) -> None:

@@ -266,7 +266,10 @@ _AFFINE_BN = [True, False]
 @pytest.mark.parametrize("affine", _AFFINE_BN)
 @pytest.mark.parametrize("name", [k for k in CASES if k != "convT_grouped"])
 def test_fuse_conv_bn_is_torch_fuse_conv_bn_eval(name: str, affine: bool) -> None:
-    """psmnet, cas_gwcnet, las2, lwdetr, nlf: `fuse_conv_bn` replaced `fuse_conv_bn_eval` (module, dtype, grads, f16 cast)."""
+    """`fuse_conv_bn` replaced `fuse_conv_bn_eval` / `fuse_conv_bn_weights` (module, dtype, grads, f16 cast).
+
+    psmnet, cas_gwcnet, las2, lwdetr, nlf; 2026-12-09: cfnet, dat, dedode, loma, romav1, romav2, omni_dc, zipdepth, mmseg.
+    """
     from fastforks.shared.bn_fold import fuse_conv_bn  # noqa: PLC0415
 
     torch.manual_seed(0)
@@ -468,6 +471,27 @@ def test_ppocrv5_bn_scale_shift_is_old_code() -> None:
     assert torch.equal(t, bn.bias.float() - bn.running_mean.float() * s0)
 
 
+@pytest.mark.parametrize("bias", [False, True])
+def test_litemla_fold_is_old_code(bias: bool) -> None:
+    """`FastLiteMLA` proj fold (_optimize/blocks.py, 2026-12-09 on the core): float32 `g / sqrt`, centered, to fp16."""
+    from timm.models.efficientvit_mit import LiteMLA  # noqa: PLC0415
+
+    from fastforks._optimize.blocks import FastLiteMLA  # noqa: PLC0415
+
+    m = LiteMLA(64, 64, dim=32, use_bias=(False, bias)).eval()
+    m.proj.norm = _rand_bn(64)
+    m = m.half()
+    pw, bn = m.proj.conv, m.proj.norm
+    with torch.no_grad():  # the pre-switch code, verbatim
+        w = pw.weight.float()
+        b = pw.bias.float() if pw.bias is not None else torch.zeros(w.shape[0])
+        sc = bn.weight.float() / torch.sqrt(bn.running_var.float() + bn.eps)
+        w, b = w * sc.view(-1, 1, 1, 1), (b - bn.running_mean.float()) * sc + bn.bias.float()
+    f = FastLiteMLA(m)
+    assert torch.equal(f.w_p, w.half())
+    assert torch.equal(f.b_p, b.half())
+
+
 def test_fold_tool_writes_a_file_that_folds_to_the_same_tensors(tmp_path) -> None:
     """tools/fp16_autokeep.py --fold: recorded folds (one conv with, one without bias; the runtime swaps `.data` after
     the fold) are found in the file, written without the BatchNorms and read back to the same folded tensors."""
@@ -514,3 +538,27 @@ def test_fold_tool_writes_a_file_that_folds_to_the_same_tensors(tmp_path) -> Non
     assert stored == {"0.weight", "0.bias", "1.num_batches_tracked", "2.weight", "3.bias", "3.num_batches_tracked"}
     got = folded(load_state_dict(dst))
     assert all(torch.equal(a, b) for a, b in zip(got, want, strict=True))
+
+
+@pytest.mark.parametrize(
+    ("folded", "plain", "choice"),
+    [
+        ((True, 90), (True, 100), "folded"),
+        ((True, 110), (True, 100), "unfolded"),
+        ((False, 90), (True, 100), "unfolded"),
+    ],
+)
+def test_fold_tool_keeps_the_smaller_identical_copy(tmp_path, folded, plain, choice) -> None:
+    """tools/fp16_autokeep.py --fold: a folded copy is written only when bit-identical and smaller than the unfolded one."""
+    import fp16_autokeep as ak  # noqa: PLC0415 - tools/, on the test path
+
+    out, alt = tmp_path / "x-fp16.safetensors", tmp_path / "x-unfolded-fp16.safetensors"
+    out.write_text("folded")
+    alt.write_text("unfolded")
+    rows = [{"identical": i, "keep": [], "out_bytes": n, "out_sha256": str(n)} for i, n in (folded, plain)]
+    row = ak.smaller(rows[0] | {"fold": {"folded": ["a"]}}, rows[1], out, alt)
+    assert row["choice"] == choice
+    assert out.read_text() == choice
+    assert not alt.exists()
+    assert row["fold"] == {"folded": ["a"]}
+    assert row["other"]["out_bytes"] == (plain if choice == "folded" else folded)[1]

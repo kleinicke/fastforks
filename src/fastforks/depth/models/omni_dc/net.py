@@ -437,11 +437,11 @@ class OmniDCNet(nn.Module):
 
     def fold_bn(self) -> None:
         """Fold every inference BatchNorm into the conv before it (the BN becomes an identity)."""
-        from torch.nn.utils.fusion import fuse_conv_bn_eval  # noqa: PLC0415
+        from fastforks.shared.bn_fold import fuse_conv_bn  # noqa: PLC0415
 
         def fold(parent: nn.Module, conv: str, bn: str) -> None:
             c, n = getattr(parent, conv), getattr(parent, bn)
-            setattr(parent, conv, fuse_conv_bn_eval(c, n, transpose=isinstance(c, nn.ConvTranspose2d)))
+            setattr(parent, conv, fuse_conv_bn(c, n))
             setattr(parent, bn, nn.Identity())
 
         for m in list(self.backbone.modules()):

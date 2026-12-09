@@ -13,13 +13,13 @@ from typing import TYPE_CHECKING, Protocol
 import torch
 import torch.nn.functional as F
 from torch import nn
-from torch.nn.utils.fusion import fuse_conv_bn_eval
 
 from fastforks._core.mlx_cast import float32_call, to_float32, to_run_dtype
 from fastforks._core.patch import is_base, override
 from fastforks._core.tracing import in_onnx_export
 from fastforks.kernels import cfnet_volume, cudnn_hacc
 from fastforks.shared import mlx_wrap
+from fastforks.shared.bn_fold import fuse_conv_bn
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.stereo._runner import Forward, Runner
 
@@ -67,7 +67,7 @@ def fold_batchnorms(module: nn.Module) -> int:
         for i in range(len(seq) - 1):
             conv, bn = seq[i], seq[i + 1]
             if isinstance(conv, (nn.Conv2d, nn.Conv3d, nn.ConvTranspose3d)) and isinstance(bn, BATCHNORMS):
-                seq[i] = fuse_conv_bn_eval(conv, bn, transpose=isinstance(conv, nn.ConvTranspose3d))
+                seq[i] = fuse_conv_bn(conv, bn)
                 seq[i + 1] = nn.Identity()
                 n += 1
     return n

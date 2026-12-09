@@ -24,13 +24,13 @@ from typing import TYPE_CHECKING
 import torch
 import torch.nn.functional as F
 from torch import nn
-from torch.nn.utils.fusion import fuse_conv_bn_eval
 
 from fastforks._core.upload import device_tensor
 from fastforks.kernels import dual_softmax
 from fastforks.matching._dedode_kernels import prepare
 from fastforks.matching._runner import Forward, Runner
 from fastforks.shared import cnn_kernels, mlx_wrap
+from fastforks.shared.bn_fold import fuse_conv_bn
 from fastforks.shared.dedode import (
     VGG,
     ConvRefiner,
@@ -59,7 +59,7 @@ def fold_batch_norms(net: nn.Module) -> None:
         for i in range(len(layers) - 1):
             conv, bn = layers[i], layers[i + 1]
             if isinstance(conv, nn.Conv2d) and isinstance(bn, nn.BatchNorm2d):
-                seq[i], seq[i + 1] = fuse_conv_bn_eval(conv, bn), nn.Identity()
+                seq[i], seq[i + 1] = fuse_conv_bn(conv, bn), nn.Identity()
 
 
 class Matcher(nn.Module):

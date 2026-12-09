@@ -25,6 +25,7 @@ sys.path[:0] = [str(ROOT / "tests"), str(ROOT / "tools")]
 import torch  # noqa: E402
 
 import test_golden as tg  # noqa: E402
+from convert_fp16 import sha256  # noqa: E402
 from fastforks._core import kernels, registry  # noqa: E402
 
 COMMIT = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
@@ -61,9 +62,10 @@ def main() -> None:
             try:
                 want = tg.golden(gref)
             except Exception as e:  # noqa: BLE001 - a variant without a stored golden: identity only
-                print(gref, 'no golden:', type(e).__name__, flush=True)
+                print(gref, "no golden:", type(e).__name__, flush=True)
                 continue
             card = tg.API[tg.TASK[gref]].model_card(gref)
+            sha = sha256(out_dir / fname)
             for mode in [m for m in ("portable", "kernels") if m in card.modes]:
                 t0 = time.time()
                 orig, o_maps = one(gref, mode, want, None)
@@ -77,6 +79,7 @@ def main() -> None:
                     "ref": gref,
                     "mode": mode,
                     "file": fname,
+                    "sha256": sha,
                     "original": orig,
                     "fp16": conv,
                     "fp16_vs_original": d,
