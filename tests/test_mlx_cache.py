@@ -85,6 +85,41 @@ def test_file_name_and_metadata(cache: Path) -> None:
 
 
 @pytest.mark.mlx
+def test_background_writer_survives_the_caller_popping_its_arrays(cache: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """DA3 and CLIP pop their arrays out of `Converted.arrays`; the writer thread must still write all of them."""
+    mx = pytest.importorskip("mlx.core")
+    import threading  # noqa: PLC0415 - only this test
+
+    from fastforks._core import mlx as core  # noqa: PLC0415 - needs MLX
+
+    monkeypatch.delenv("FASTFORKS_MLX_CACHE_SYNC")  # the background writer
+    release = threading.Event()
+    real = core._write_cache
+
+    def held(*args: object) -> bool:
+        release.wait(10)  # the writer starts iterating only after the caller emptied its dict
+        return real(*args)
+
+    monkeypatch.setattr(core, "_write_cache", held)
+    names = [f"w{i}" for i in range(8)]
+    want = {n: np.full((3, 2), i, np.float32) for i, n in enumerate(names)}
+
+    def build() -> tuple[dict, dict]:
+        return {n: mx.array(a) for n, a in want.items()}, {}
+
+    got = core.convert_cached(_ctx(), "toy-v1", build, dtype="float32")
+    assert not got.hit
+    for n in names:
+        got.arrays.pop(n)
+    release.set()
+    core.wait_cache_writes()
+    [path] = list(cache.rglob("*.safetensors"))
+    saved = mx.load(str(path))
+    assert sorted(saved) == names
+    assert all(np.array_equal(np.array(saved[n]), want[n]) for n in names)
+
+
+@pytest.mark.mlx
 @pytest.mark.parametrize("damage", ["truncated", "empty", "header"])
 def test_a_damaged_file_is_converted_again(cache: Path, damage: str, caplog: pytest.LogCaptureFixture) -> None:
     mx = pytest.importorskip("mlx.core")

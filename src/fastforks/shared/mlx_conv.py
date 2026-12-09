@@ -18,7 +18,7 @@ import numpy as np
 
 from fastforks._core.mlx import mx
 from fastforks.shared import mlx_convcore as cc
-from fastforks.shared.mlx_bilinear import _taps, resize  # noqa: F401 - `resize` is re-exported
+from fastforks.shared.mlx_bilinear import resize
 from fastforks.shared.swin_sr import mlx_net as swin
 
 if TYPE_CHECKING:

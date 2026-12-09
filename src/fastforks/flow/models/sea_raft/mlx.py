@@ -16,10 +16,10 @@ if TYPE_CHECKING:
 
 def _bilinear(x: np.ndarray, size: tuple[int, int]) -> np.ndarray:
     """`F.interpolate(x, size, mode="bilinear", align_corners=False)` of an NCHW array, as two matrix products."""
-    from fastforks.shared.mlx_bilinear import _taps  # noqa: PLC0415 - the matrices of the MLX resize
+    from fastforks.shared.torch_cpu_np import linear_matrix  # noqa: PLC0415 - the matrices of the MLX resize
 
     h, w = x.shape[-2:]
-    rows, cols = _taps(h, size[0], align_corners=False), _taps(w, size[1], align_corners=False)
+    rows, cols = linear_matrix(h, size[0]), linear_matrix(w, size[1])
     return np.einsum("oh,nchw,pw->ncop", rows, x.astype(np.float32), cols, optimize=True).astype(np.float32)
 
 
