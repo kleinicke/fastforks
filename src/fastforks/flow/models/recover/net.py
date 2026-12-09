@@ -29,6 +29,7 @@ from torch import nn
 
 from fastforks._core.mlx_cast import to_float32, to_run_dtype
 from fastforks._core.upload import device_tensor
+from fastforks.flow._raft import convex_upsample
 
 FACTOR = 8  # fixed: the context encoders downsample by 8
 DIM = 128  # fixed: hidden state and context channels (upstream args.dim)
@@ -329,15 +330,6 @@ class BasicUpdateBlock(nn.Module):
         return net
 
 
-def _upsample(flow: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
-    """Flow at 1/8 -> full resolution: convex combination of 3 x 3 neighbours."""
-    b, c, h, w = flow.shape
-    m = torch.softmax(mask.view(b, 1, 9, FACTOR, FACTOR, h, w), dim=2)
-    up = F.unfold(FACTOR * flow, kernel_size=3, padding=1).view(b, c, 9, 1, 1, h, w)
-    up = torch.sum(m * up, dim=2)
-    return up.permute(0, 1, 4, 2, 5, 3).reshape(b, c, h * FACTOR, w * FACTOR)
-
-
 class ReCoVEr(nn.Module):
     """ReCoVEr: `(image1, image2)` in `[-1, 1]`, H and W multiples of 8 -> flow `[B, 2, H, W]` (image1 to image2)."""
 
@@ -365,7 +357,7 @@ class ReCoVEr(nn.Module):
         """The six-channel input of the context encoder."""
         return torch.cat([image1, image2], dim=1).to(dtype)
 
-    upsample = staticmethod(_upsample)
+    upsample = staticmethod(convex_upsample)
 
     def mask(self, net: torch.Tensor) -> torch.Tensor:
         """The convex upsampling logits."""

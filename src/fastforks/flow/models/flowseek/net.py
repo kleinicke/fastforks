@@ -25,7 +25,6 @@ float32.
 from __future__ import annotations
 
 import contextlib
-import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -34,8 +33,8 @@ import torch.nn.functional as F
 from torch import nn
 
 from fastforks._core.mps import release
-from fastforks._core.sampling import grid_sample
 from fastforks._core.upload import device_tensor
+from fastforks.flow._raft import convex_upsample, corr_lookup, corr_pyramid
 from fastforks.shared.depth_anything_v2 import DepthAnythingV2
 
 if TYPE_CHECKING:
@@ -217,47 +216,6 @@ def _coords(b: int, h: int, w: int, device: torch.device) -> torch.Tensor:
     return torch.stack([xs, ys])[None].expand(b, -1, -1, -1)
 
 
-def _pyramid(fmap1: torch.Tensor, fmap2: torch.Tensor, levels: int) -> list[torch.Tensor]:
-    """Correlation of fmap1 with fmap2 halved `l` times (bilinear), `[B * h * w, 1, h2, w2]` per level."""
-    b, c, h, w = fmap1.shape
-    f1 = fmap1.reshape(b, c, h * w).transpose(1, 2)
-    out = []
-    for level in range(levels):
-        h2, w2 = fmap2.shape[-2:]
-        corr = torch.matmul(f1, fmap2.reshape(b, c, h2 * w2))
-        corr.div_(math.sqrt(c))  # scale the newly allocated volume without a second copy
-        out.append(corr.reshape(b * h * w, 1, h2, w2))
-        if level + 1 < levels:
-            fmap2 = F.interpolate(fmap2, scale_factor=0.5, mode="bilinear", align_corners=False)
-    return out
-
-
-def _lookup(pyramid: list[torch.Tensor], coords: torch.Tensor, radius: int) -> torch.Tensor:
-    """Correlation windows around `coords` `[B, 2, h, w]` on every level -> `[B, levels * (2r + 1)^2, h, w]`."""
-    side = 2 * radius + 1
-    d = torch.linspace(-radius, radius, side, device=coords.device)
-    dy, dx = torch.meshgrid(d, d, indexing="ij")
-    delta = torch.stack([dy, dx], dim=-1).view(1, side, side, 2)  # as upstream: (dy, dx) offsets (x, y)
-    b, _, h, w = coords.shape
-    centroids = coords.permute(0, 2, 3, 1).reshape(b * h * w, 1, 1, 2)
-    out = []
-    for i, corr in enumerate(pyramid):
-        ch, cw = corr.shape[-2:]
-        gx, gy = (centroids / 2**i + delta).split([1, 1], dim=-1)
-        grid = torch.cat([2 * gx / (cw - 1) - 1, 2 * gy / (ch - 1) - 1], dim=-1)
-        out.append(grid_sample(corr, grid, align_corners=True).view(b, h, w, -1))
-    return torch.cat(out, dim=-1).permute(0, 3, 1, 2).contiguous()
-
-
-def _upsample(flow: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
-    """Flow at 1/8 -> full resolution: convex combination of 3 x 3 neighbours."""
-    b, c, h, w = flow.shape
-    m = torch.softmax(mask.view(b, 1, 9, FACTOR, FACTOR, h, w), dim=2)
-    up = F.unfold(FACTOR * flow, kernel_size=3, padding=1).view(b, c, 9, 1, 1, h, w)
-    up = torch.sum(m * up, dim=2)
-    return up.permute(0, 1, 4, 2, 5, 3).reshape(b, c, h * FACTOR, w * FACTOR)
-
-
 def _unit(x: torch.Tensor) -> torch.Tensor:
     """`x` divided by its norm over everything but the batch."""
     return x / torch.linalg.vector_norm(x, dim=(1, 2, 3), keepdim=True)
@@ -358,7 +316,7 @@ class FlowSeek(nn.Module):
         image2: torch.Tensor,
         iters: int,
         corr_fn: Callable[[torch.Tensor, torch.Tensor], Callable[[torch.Tensor], torch.Tensor]] | None = None,
-        upsample: Callable[[torch.Tensor, torch.Tensor], torch.Tensor] = _upsample,
+        upsample: Callable[[torch.Tensor, torch.Tensor], torch.Tensor] = convex_upsample,
     ) -> torch.Tensor:
         """Flow after `iters` updates, float32 `[B, 2, H, W]`."""
         cfg = self.cfg
@@ -403,12 +361,12 @@ class FlowSeek(nn.Module):
         fmap1, fmap2 = (fmaps.float() if corr_fn is None else fmaps).chunk(2, dim=0)
         del fmaps, mono, both, mean, std
         release(fmap1)  # MPS: the encoders' cached buffers (5 GiB at 1080p) are of no use to the correlation volume
-        pyramid = _pyramid(fmap1, fmap2, cfg.levels) if corr_fn is None else []
+        pyramid = corr_pyramid(fmap1, fmap2, cfg.levels) if corr_fn is None else []
         lookup = corr_fn(fmap1, fmap2) if corr_fn is not None else None
         grid = _coords(b, fmap1.shape[-2], fmap1.shape[-1], device)
         del fmap1, fmap2
         for _ in range(iters):
-            corr = lookup(grid + flow) if lookup is not None else _lookup(pyramid, grid + flow, cfg.radius)
+            corr = lookup(grid + flow) if lookup is not None else corr_lookup(pyramid, grid + flow, cfg.radius)
             with self._amp(device):
                 net = self.update_block(net, context, corr, flow)
                 del corr

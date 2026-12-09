@@ -23,7 +23,6 @@ the encoders and the update block run under fp16 autocast while the correlation 
 from __future__ import annotations
 
 import contextlib
-import math
 from dataclasses import dataclass
 
 import torch
@@ -31,7 +30,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from fastforks._core.mlx_cast import to_float32
-from fastforks._core.sampling import grid_sample
+from fastforks.flow._raft import convex_upsample, corr_lookup, corr_pyramid
 
 FACTOR = 8  # fixed: the encoders downsample by 8 (three stride-2 stages)
 
@@ -197,45 +196,6 @@ def _coords(b: int, h: int, w: int, device: torch.device) -> torch.Tensor:
     return torch.stack([xs, ys])[None].expand(b, -1, -1, -1)
 
 
-def _pyramid(fmap1: torch.Tensor, fmap2: torch.Tensor, levels: int) -> list[torch.Tensor]:
-    """Correlation of fmap1 with fmap2 halved `l` times (bilinear), `[B * h * w, 1, h2, w2]` per level."""
-    b, c, h, w = fmap1.shape
-    f1 = fmap1.reshape(b, c, h * w).transpose(1, 2)
-    out = []
-    for _ in range(levels):
-        h2, w2 = fmap2.shape[-2:]
-        corr = torch.matmul(f1, fmap2.reshape(b, c, h2 * w2)).div_(math.sqrt(c))  # in place: the peak memory
-        out.append(corr.reshape(b * h * w, 1, h2, w2))
-        fmap2 = F.interpolate(fmap2, scale_factor=0.5, mode="bilinear", align_corners=False)
-    return out
-
-
-def _lookup(pyramid: list[torch.Tensor], coords: torch.Tensor, radius: int) -> torch.Tensor:
-    """Correlation windows around `coords` `[B, 2, h, w]` on every level -> `[B, levels * (2r + 1)^2, h, w]`."""
-    side = 2 * radius + 1
-    d = torch.linspace(-radius, radius, side, device=coords.device)
-    dy, dx = torch.meshgrid(d, d, indexing="ij")
-    delta = torch.stack([dy, dx], dim=-1).view(1, side, side, 2)  # as upstream: (dy, dx) offsets (x, y)
-    b, _, h, w = coords.shape
-    centroids = coords.permute(0, 2, 3, 1).reshape(b * h * w, 1, 1, 2)
-    out = []
-    for i, corr in enumerate(pyramid):
-        ch, cw = corr.shape[-2:]
-        gx, gy = (centroids / 2**i + delta).split([1, 1], dim=-1)
-        grid = torch.cat([2 * gx / (cw - 1) - 1, 2 * gy / (ch - 1) - 1], dim=-1)
-        out.append(grid_sample(corr, grid, align_corners=True).view(b, h, w, -1))
-    return torch.cat(out, dim=-1).permute(0, 3, 1, 2).contiguous()
-
-
-def _upsample(flow: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
-    """Flow at 1/8 -> full resolution: convex combination of 3 x 3 neighbours."""
-    b, c, h, w = flow.shape
-    m = torch.softmax(mask.view(b, 1, 9, FACTOR, FACTOR, h, w), dim=2)
-    up = F.unfold(FACTOR * flow, kernel_size=3, padding=1).view(b, c, 9, 1, 1, h, w)
-    up = torch.sum(m * up, dim=2)
-    return up.permute(0, 1, 4, 2, 5, 3).reshape(b, c, h * FACTOR, w * FACTOR)
-
-
 class SEARAFT(nn.Module):
     """SEA-RAFT: `(image1, image2)` in `[-1, 1]`, H and W multiples of 8 -> flow `[B, 2, H, W]` (image1 to image2)."""
 
@@ -270,11 +230,11 @@ class SEARAFT(nn.Module):
         # `.float()` keeps the correlation in float16 on MLX: float32 there costs ~4 GB and ~25% of the time at 1080p
         # for a golden gain of 0.00169 -> 0.00164 (spring, tol 0.002)
         fmap1, fmap2 = fmaps.float().chunk(2, dim=0)
-        pyramid = _pyramid(fmap1, fmap2, cfg.levels)
+        pyramid = corr_pyramid(fmap1, fmap2, cfg.levels)
         del fmaps, fmap1, fmap2
         grid = _coords(b, h // FACTOR, w // FACTOR, image1.device)
         for _ in range(iters):
-            corr = _lookup(pyramid, grid + flow, cfg.radius)
+            corr = corr_lookup(pyramid, grid + flow, cfg.radius)
             with self._amp(image1.device):
                 net = self.update_block(net, context, corr, flow)
                 delta = self.flow_head(net)[:, :2]
@@ -283,4 +243,4 @@ class SEARAFT(nn.Module):
         del pyramid
         with self._amp(image1.device):
             mask = 0.25 * self.upsample_weight(net)
-        return _upsample(flow, to_float32(mask))
+        return convex_upsample(flow, to_float32(mask), FACTOR)

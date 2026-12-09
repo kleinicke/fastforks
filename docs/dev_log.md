@@ -239,6 +239,9 @@ Drift cleanup, second round (each onto the better variant, general test).
   `test_linear_matrix_holds_torchs_bilinear_weights`). GeoCalib's host numerics move to torch's; goldens of the four
   families pass. `mlx_resize`'s two double-rounding `_fma` (one shadowed the other) -> `torch_cpu_np.fma32`: antialias
   and bicubic tap tables unchanged on 81 size pairs (`fma_check.py`).
+- RAFT-style flow pieces: the convex upsampling (RAFT, SEA-RAFT, FlowSeek, ReCoVER) and SEA-RAFT's bilinear
+  correlation pyramid + window lookup (SEA-RAFT, FlowSeek) -> `flow/_raft.py`, FlowSeek's variant (no unused halving
+  after the last level); same ops otherwise. `test_flow_raft_ops` (vs the direct definitions); 34 goldens pass.
 `results/kopt_2026-12-09/dedup4/`.
 
 ## First-call outliers: cuDNN plan building (2026-12-09)
