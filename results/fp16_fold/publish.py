@@ -146,6 +146,7 @@ def wire(i: dict, rev: str) -> None:
     block = (
         f'[{repo}]\nrevision = "{rev}"\nlicence = "{i["spdx"]}"\nsource = "{spec.sha256}"\n'
         + (f"keep = [{keep}]\n" if ak["keep"] else "")
+        + (f"folded = {len(i['folded'])}\n" if i["folded"] else "")
         + f'file = {{ "{out}" = "{ak["out_sha256"]}" }}\n'
     )
     p = ROOT / "tools/fp16_repos.toml"

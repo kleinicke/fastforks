@@ -1,12 +1,14 @@
 # Float16 copies of weight files, hosted as `fastforks/<ref>-fp16` (only for weights with a clearly open licence,
 # Apache-2.0 / MIT / BSD, ungated). A card serves one through `fp16 = { name, size, sha256, url }` in its weights entry
 # (`FileSpec.fp16`; `locate(half=True)`), only where the float16 network gets exactly the same tensors by casting the
-# float32 file on load: `tools/fp16_identity.py` proves it per model and mode (results/fp16_identity/). The repos hold
+# float32 file on load: `tools/fp16_identity.py` proves it per model and mode (results/fp16_identity/); a pre-folded
+# copy (`folded`) is proved the same way by `tools/fp16_autokeep.py --fold` (results/fp16_fold/). The repos hold
 # LICENSE, NOTICE (Apache), README, config.json, the conversion script and the file; `revision` is the commit the
 # cards pin. `tests/test_policy.py::test_fp16_repos_*` checks this table against the cards.
 #
 # Keys: revision (commit of the repo), licence (SPDX of the weights), source (the float32 file's sha256), file
-# (name = sha256 of the float16 file), keep (key prefixes kept in float32 by `tools/convert_fp16.py --keep`, if any).
+# (name = sha256 of the float16 file), keep (key prefixes kept in float32 by `tools/convert_fp16.py --keep`, if any),
+# folded (number of BatchNorms folded into the layer before them before the float16 step; metadata `fastforks_folded_bn`).
 
 [birefnet-lite-fp16]
 revision = "1c2ae6e76739de5f2bd31fa5df6605e885e339e9"
