@@ -79,7 +79,7 @@ Protocol: first call, 4 warm-up, median of 5 synchronised calls (tools/speed_sur
 | [`raft-stereo-eth3d`](../models/stereo.md#raft_stereo) | 5025 | 3305 | 4194 | 2361 | 1.4x | 2764 | 3875 |
 | [`raft-stereo-middlebury`](../models/stereo.md#raft_stereo) | 5104 | 3306 | 4193 | 2370 | 1.4x | 2758 | 3898 |
 | [`raft-stereo-sceneflow`](../models/stereo.md#raft_stereo) | 5044 | 3311 | 4162 | 2361 | 1.4x | 2760 | 3874 |
-| [`rt-monster-plusplus-mix-all`](../models/stereo.md#rt_monster_plusplus) | 787 | 572 | 871 | 598 | 1.0x | 1575 | 1653 |
+| [`rt-monster-plusplus-mix-all`](../models/stereo.md#rt_monster_plusplus) | 844 | 609 | 872 | 614 | 1.0x | 1573 | 1583 |
 | [`s2m2-l`](../models/stereo.md#s2m2) | 5798 | 4392 | unsupported | – | – | 4714 | – |
 | [`s2m2-m`](../models/stereo.md#s2m2) | 3709 | 2663 | unsupported | – | – | 3970 | – |
 | [`s2m2-s`](../models/stereo.md#s2m2) | 1953 | 1441 | unsupported | – | – | 3014 | – |
