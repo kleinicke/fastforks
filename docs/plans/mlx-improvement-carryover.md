@@ -1180,6 +1180,19 @@ after that one; filled = the run after. First call in s, never built / evicted /
 
 ## Tried and left (2026-12-08, M1 Pro 16 GB)
 
+- Fused `rope_qkv` for the other RoPE ViT ports (2026-12-09, M1 Pro 16 GB, float16, new process per run, interleaved
+  old / new, 10 warm calls each; the V-JEPA 2 change applied elsewhere). Kept: Perception Encoder and the EVA02
+  `libnet` classifiers (see the CHANGELOG). Not kept, below the 3 % bar: `pi3` 336x518 7.61 -> 7.56 s (-0.7 %, only
+  the decoder blocks reach the kernel, 1 trace; output 90 dB below signal, peak equal); `vggt-omega-1b-512` 5.88 -> 5.81 s
+  (-1.3 %, peak equal, 66 dB); `romav2` descriptor 768x1024 5.39 -> 5.31 s (-1.4 %, peak 2413 -> 2488 MB, +3 %; the matcher's
+  bf16-rounding rotary cannot fuse bit for bit); `nnfoundation-vit` 192^3 13.17 -> 12.94 s (-1.8 %, peak +1.6 %, 66.5 dB;
+  the table is concatenated to the kernel's full-head split). Cannot reach the kernel, no change: `vggt-1b`, `lingbot-map`
+  (aggregator trunk) and the `vggt-omega` trunk apply the q/k LayerNorm before the rotation (identical times and peak
+  to the digit with the flag forced on; Depth Anything 3, `pointdit` and Sapiens2 likewise: qk norm or a bf16 rotate), and
+  `marigold-v2`, `seedvr2` rotate interleaved pairs (the kernel splits the head in halves). Lead: a norm + rope kernel
+  would cover the qk-norm group (DA3, VGGT, LingBot-Map, Sapiens2); `pe-core-g14-448` / `pe-spatial-g14-448` not measured
+  (swap), the change applies to them too. SAM 2 / SAM 3 / GEM-X / SAM 3D Body: no `mlx_vit` block rope of their own.
+
 - First-load phases after the checkpoint read-ahead (2026-12-09, cold, scratch cache): `sapiens2-seg-1b` 12.0 s, of it 4.2 s `mx.save_safetensors` to the external disk and about 5 s the f64 -> f32 -> f16 cast of the Swin tables in `swin_sr/mlx_net.py` (`swin.arr` / `derived` via `.double()`); left, it is hashed into the Sapiens2 cache keys (a change rebuilds every cache). `megaflow` 8.0 s (write 2.5 s, `np.ascontiguousarray` 2.6 s in `mlx_flow.put`), `s2m2-xl` 4.3 s, `sam-vit-h` 5.1 s, `nnfoundation-vit` 6.1 s, `sapiens-seg-1b-goliath` 10.2 s (write 3.5 s). `clip-h14-dfn5b` is 5.3 s since the lazy twin (its survey row of 17 s is stale), `pe-spatial-g14-448` 36-37 s (was 52 s; swap-bound, 6 GB peak). `loma-g`: weights missing, not measured.
 - Longest cached loads (2026-12-09, M1 Pro 16 GB, float16, filled conversion cache on /Volumes/Daten, new process per run,
   per-phase timing of `_read_cached`): all at the external disk's read speed, no code change. `pe-core-g14-448` (3.76 GB)
