@@ -1340,6 +1340,24 @@ after that one; filled = the run after. First call in s, never built / evicted /
   its activation, so the resblock's `c5` and the last lateral stay unfused. Band size: 2^17 / 1.5 x 2^17 / 2^18 / 2.5 x 2^18
   px 3.87 / 3.78 / 3.88 / 3.78 s, peak 1801 / 1801 / 2095 / 2572 MB (1.5 x 2^17 would lower the peak 14 % and is within
   noise on time; not changed). RAFT GRU as one explicit GEMM: at most 1 ms of 42 per step.
+- Ranking of the survey rows against MPS (2026-12-09, M1 Pro 16 GB, matched mode and dtype): MLX is slower than MPS only
+  for the conv-bound Real-ESRGAN / SPAN / retinaface rows and for stale or noisy kernel rows; the memory excess rows are
+  mostly survey artifacts. Checked and left: `igev-plusplus-middlebury` kernels float16 7.75 s (survey row, 12-09): a
+  new-process run now gives kernels 5.43 s, portable 5.44 s (the other four checkpoints 5.4-5.6 s), so the row was
+  noise. `dinov2-vitl14-reg` float16 peak 2138 vs MPS 1566 MB: a cache-hit run now has 799 MB at load and 850 MB after
+  the calls (the row included a conversion). `sapiens2-normal-1b` peak 6147 vs 4677 MB: same, 3160 MB at load, 4681 MB
+  after the calls with a filled cache, equal to MPS (the row's load peak 4787 MB was a conversion). The Sapiens2
+  backbone is at the matmul ceiling (block 69.4 ms = qkv 9.7 + SDPA 15.4 + proj 3.4 + w12 25.7 + w3 12.9 + SwiGLU 2.1 ms,
+  all GEMMs at 4.5 TFLOP/s, SDPA 3.8), so only the head (0.52 s of 3.2 s) had slack: see the CHANGELOG (the two 3 x 3
+  convs on the 64 x 48 map as unfolded GEMMs, 151 -> 56 ms and 50 -> 29 ms; kept). The taps / unfolded form is slower
+  than `mx.conv2d` for maps of 12k pixels and more (128x96, 768 -> 2048: 81 vs 76 ms, 256x192, 512 -> 1024: 43 vs 106
+  ms; MLX's conv wins by Winograd there), so `IM2COL_PIXELS = 4096` keeps it to the two layers on the token grid.
+- `realplksr-nomoswebphoto-x4` float16 512x512 peak (1843 MB vs MPS 1368), 2026-12-09: the peak is the buffer cache the
+  runner asks for (`CACHE_MB = 1024`; MLX's own peak is 871 MB), a time / memory trade, not a leak. Warm / process peak
+  by cache limit (float16, new process): 1024 MB 904 ms / 1890 MB, 896 MB 934 / 1827, 768 MB 950 / 1824, 640 MB 956 /
+  1764, 512 MB 1138 / 1660, 256 MB 1161 / 1390. The cliff below 640 MB is the working set of the Winograd transients;
+  `FF_BAND_MB` 48 / 96 (smaller transformed bands, mx peak 801 / 871 MB) did not move it (640 MB: 1080 / 957 ms, 512 MB:
+  1121 / 1145 ms). 640 MB would be -6.7 % peak for +5.8 % time: not taken (neither equal speed nor a clear win).
 
 ### Dead ends found while ranking MLX vs MPS (2026-12-09, M1 Pro 16 GB)
 
