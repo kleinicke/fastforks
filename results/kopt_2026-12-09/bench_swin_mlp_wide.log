@@ -1,0 +1,6 @@
+C=180 rows=270400: | unfused err max 0.00464 mean 0.000353 | 4.504 ms 465 MB | swin_mlp_pre_192 err max 0.00437 mean 0.000335 2.222 ms 93 MB | x_pre_192_w8_a4_r0 err max 0.00437 mean 0.000335 2.346 ms 93 MB
+C=212 rows=270400: | unfused err max 0.00438 mean 0.00035 | 5.418 ms 547 MB | x_pre_224_w8_a4_r0 err max 0.00426 mean 0.000331 2.992 ms 109 MB | x_pre_224_w8_a0_r0 err max 0.00428 mean 0.000326 3.364 ms 109 MB | x_pre_224_w8_a4_r1 err max 0.00426 mean 0.000331 3.018 ms 109 MB
+C=240 rows=270400: | unfused err max 0.00521 mean 0.000361 | 5.769 ms 619 MB | swin_mlp_pre_240 err max 0.00437 mean 0.000336 3.744 ms 124 MB | x_pre_240_w7_a4_r0 err max 0.00437 mean 0.000336 3.610 ms 124 MB
+C=244 rows=270400: | unfused err max 0.00513 mean 0.000364 | 6.143 ms 629 MB | x_pre_256_w6_a4_r0 err max 0.00448 mean 0.00034 4.427 ms 126 MB | x_pre_256_w6_a0_r0 err max 0.00448 mean 0.000334 5.228 ms 126 MB
+C=276 rows=270400: | unfused err max 0.00484 mean 0.000365 | 7.895 ms 712 MB | x_pre_288_w5_a4_r0 err max 0.00427 mean 0.000339 6.628 ms 142 MB | x_pre_288_w5_a0_r0 err max 0.00427 mean 0.000334 7.663 ms 142 MB
+C=308 rows=270400: | unfused err max 0.00465 mean 0.000373 | 9.030 ms 794 MB | x_pre_320_w4_a4_r0 err max 0.00447 mean 0.000344 8.806 ms 159 MB | x_pre_320_w4_a0_r0 err max 0.00447 mean 0.000339 8.212 ms 159 MB

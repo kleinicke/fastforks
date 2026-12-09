@@ -418,6 +418,10 @@ def _read_through(path: Path, key: Callable[[str], object]) -> None:
         return
 
 
+def _natural_key(name: str) -> object:
+    return [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", name)]
+
+
 def read_ahead(path: Path, order: Callable[[str], object] | None = None) -> threading.Thread:
     """Start a daemon thread that reads the checkpoint `path` into the page cache (a safetensors file tensor by tensor).
 
@@ -428,17 +432,36 @@ def read_ahead(path: Path, order: Callable[[str], object] | None = None) -> thre
     The pages are file cache the system evicts at will, so the process's own footprint does not grow.
     A second call for a file whose thread still runs returns that thread (the port and its network both ask).
     """
-
-    def key(name: str) -> object:
-        if order is not None:
-            return order(name)
-        return [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", name)]
-
-    thread = threading.Thread(target=_read_through, args=(path, key), name="fastforks-read-ahead", daemon=True)
+    thread = threading.Thread(
+        target=_read_through, args=(path, order or _natural_key), name="fastforks-read-ahead", daemon=True
+    )
     with _read_ahead_lock:
         if (started := _read_ahead_threads.get(path)) is not None and started.is_alive():
             return started
         _read_ahead_threads[path] = thread
+        thread.start()
+    return thread
+
+
+def read_ahead_files(paths: Sequence[Path]) -> threading.Thread:
+    """`read_ahead` for several checkpoints one after the other, in the order given (one daemon thread).
+
+    For a conversion that reads its weight files in turn (a diffusion model's text encoder, UNet and VAE): the disk
+    serves the file the converter needs first at full speed instead of sharing its bandwidth between files, and
+    reads on while the converter computes. A file whose read-ahead still runs is not started twice.
+    """
+
+    def run() -> None:
+        for path in paths:
+            _read_through(path, _natural_key)
+
+    thread = threading.Thread(target=run, name="fastforks-read-ahead", daemon=True)
+    with _read_ahead_lock:
+        running = [t for p in paths if (t := _read_ahead_threads.get(p)) is not None and t.is_alive()]
+        if running and len(running) == len(paths):
+            return running[0]
+        for p in paths:
+            _read_ahead_threads[p] = thread
         thread.start()
     return thread
 

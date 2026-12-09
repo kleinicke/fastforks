@@ -230,10 +230,6 @@ class Portable(Runner):
         )
 
 
-def _hacc_module(conv: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
-    return cudnn_hacc.conv_half_acc(x, conv.weight, conv.bias, conv.padding, conv.stride, conv.dilation, fuse_bias=True)  # ty: ignore[invalid-argument-type]
-
-
 class Kernels(Portable):
     """float16, channels-last, fp16-accumulate convolutions (`cudnn_hacc`, modulated ones included); one face a call.
 
@@ -251,7 +247,7 @@ class Kernels(Portable):
                 weight = m.weight[0].detach().contiguous(memory_format=torch.channels_last)
                 m.weight = torch.nn.Parameter(weight.unsqueeze(0), requires_grad=False)
             if is_base(m, torch.nn.Conv2d):
-                override(m, _hacc_module)
+                override(m, cudnn_hacc.module_conv_fused_bias)
         after = cudnn_hacc.capture_after()
         self.graphs = (
             GraphCache(self._eager, graphs=1, capture_after=after, capture_warmup=cudnn_hacc.BUILD_AFTER > 0)

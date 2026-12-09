@@ -251,11 +251,6 @@ class Portable(Runner):
         )
 
 
-def _hacc_deconv(deconv: torch.nn.ConvTranspose2d, x: torch.Tensor) -> torch.Tensor:
-    y = cudnn_hacc.deconv_half_acc(x, deconv.weight, deconv.padding, deconv.stride)  # ty: ignore[invalid-argument-type]
-    return y.add_(deconv.bias.view(1, -1, 1, 1))  # ty: ignore[unresolved-attribute]
-
-
 def _res_conv(m: ResConv, x: torch.Tensor) -> torch.Tensor:
     return m.relu(m.conv(x) + x)  # beta folded into the conv
 
@@ -348,7 +343,7 @@ class Kernels(Portable):
                 override(m, cudnn_hacc.module_conv_fused_bias)
             elif isinstance(m, torch.nn.ConvTranspose2d) and base_type(m) is torch.nn.ConvTranspose2d:
                 m.weight.data = m.weight.data.contiguous(memory_format=torch.channels_last)
-                override(m, _hacc_deconv)
+                override(m, cudnn_hacc.module_deconv)
         if "hitnet_conv" in ctx.card.kernel_libs_on(ctx.device) and ctx.dtype == "float16":
             hitnet_conv.load(ctx.device)
             _leaky_convs(self.net)

@@ -426,7 +426,7 @@ class Kernels(_Base):
             if isinstance(layer, TransformerLayer):
                 override(layer, window_attention, "window_attention")
         override(self.net.depth_predictor.transformer, _transformer_forward)
-        if cudnn_hacc.route_convs(self.net, fuse_bias=True) == 0:
+        if cudnn_hacc.route_convs(self.net) == 0:
             msg = "DepthSplat kernels: no conv routed through cudnn_hacc"
             raise RuntimeError(msg)
         self.net.half_gaussian_inputs = True

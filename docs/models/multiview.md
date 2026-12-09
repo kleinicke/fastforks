@@ -12,19 +12,19 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 
 | model | commercial | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
 |---|---|---|---|
-| [`anysplat`](#anysplat) | no | 317, 2.3x | 5018, 0.53x |
+| [`anysplat`](#anysplat) | no | 311, 2.4x | 4214, 0.45x |
 | [`depthsplat-small-re10k`](#depthsplat) | yes | 58.4, 2.2x | 1074, 0.18x |
-| [`lingbot-map`](#lingbot_map) | yes | 456, 2.2x | 5222, 0.68x |
+| [`lingbot-map`](#lingbot_map) | yes | 452, 2.2x | 4050, 0.53x |
 | [`mapanything-apache`](#mapanything) | yes | 388, 5.1x | 3814, 0.44x |
 | [`mvsanywhere`](#mvsanywhere) | no | 33.8, 6.5x | 726, 0.48x |
-| [`mvsplat-re10k`](#mvsplat) | yes | 83.4, 3.3x | 1186, 0.29x |
+| [`mvsplat-re10k`](#mvsplat) | yes | 81.7, 3.4x | 1116, 0.27x |
 | [`patchmatchnet`](#patchmatchnet) | yes | 29.1, 7.5x | 754, 0.59x |
 | [`pi3`](#pi3) | no | 511, 2.1x | 2346, 0.39x |
 | [`resplat-base-re10k`](#resplat) | no | 1117, 2.3x | 5946, 0.47x |
 | [`resplat-small-dl3dv`](#resplat) | yes | 299, 1.6x | 2088, 0.39x |
 | [`triposr`](#triposr) | yes | 80.9 | 1156 |
-| [`vggt-1b`](#vggt) | no | 416, 2.3x | 4124, 0.56x |
-| [`vggt-omega-1b-512`](#vggt_omega) | no | 383, 2.4x | 3186, 0.54x |
+| [`vggt-1b`](#vggt) | no | 406, 2.4x | 3694, 0.5x |
+| [`vggt-omega-1b-512`](#vggt_omega) | no | 382, 2.4x | 3090, 0.52x |
 
 <a id="anysplat"></a>
 
@@ -36,7 +36,7 @@ Commercial use: **no** (weights: CC-BY-NC-4.0).
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `anysplat` | synthetic (336x518) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 741<br>506<br>317<br>427<br>314 | 8931 / 9394<br>4041 / 5020<br>4048 / 5018<br>4137 / 4694<br>7629 / 7674 |
+| `anysplat` | synthetic (336x518) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 741<br>506<br>311<br>427<br>314 | 8931 / 9394<br>4041 / 5020<br>4039 / 4214<br>4137 / 4694<br>7629 / 7674 |
 
 <details><summary>Details</summary>
 
@@ -149,7 +149,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `lingbot-map` | synthetic (480x640) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 993<br>735<br>456<br>657<br>489 | 7141 / 7672<br>3902 / 5222<br>3879 / 5222<br>3339 / 3468<br>6280 / 6338 |
+| `lingbot-map` | synthetic (480x640) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 993<br>735<br>452<br>657<br>489 | 7141 / 7672<br>3902 / 5222<br>3868 / 4050<br>3339 / 3468<br>6280 / 6338 |
 
 <details><summary>Details</summary>
 
@@ -322,7 +322,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `mvsplat-re10k` | synthetic (336x518) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 279<br>171<br>83.4<br>115<br>106 | 2889 / 4160<br>927 / 1516<br>907 / 1186<br>2762 / 2810<br>4953 / 4972 |
+| `mvsplat-re10k` | synthetic (336x518) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 279<br>171<br>81.7<br>115<br>106 | 2889 / 4160<br>927 / 1516<br>905 / 1116<br>2762 / 2810<br>4953 / 4972 |
 
 <details><summary>Details</summary>
 
@@ -627,7 +627,7 @@ Commercial use: **no** (weights: CC-BY-NC-4.0).
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `vggt-1b` | synthetic (336x518) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2502<br>965<br>655<br>416<br>557<br>424 | 6958 / 7358<br>8688 / 9158<br>3510 / 4106<br>3517 / 4124<br>3611 / 3856<br>6421 / 6472 |
+| `vggt-1b` | synthetic (336x518) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2502<br>965<br>655<br>406<br>557<br>424 | 6958 / 7358<br>8688 / 9158<br>3510 / 4106<br>3507 / 3694<br>3611 / 3856<br>6421 / 6472 |
 
 <details><summary>Details</summary>
 
@@ -683,7 +683,7 @@ Commercial use: **no** (code: LicenseRef-FAIR-Noncommercial-Research (noncommerc
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `vggt-omega-1b-512` | synthetic (336x518) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2650<br>906<br>729<br>383<br>589<br>377 | 5765 / 5912<br>7495 / 7654<br>3140 / 3572<br>3002 / 3186<br>3082 / 3154<br>5657 / 5766 |
+| `vggt-omega-1b-512` | synthetic (336x518) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2650<br>906<br>729<br>382<br>589<br>377 | 5765 / 5912<br>7495 / 7654<br>3140 / 3572<br>2996 / 3090<br>3082 / 3154<br>5657 / 5766 |
 
 <details><summary>Details</summary>
 

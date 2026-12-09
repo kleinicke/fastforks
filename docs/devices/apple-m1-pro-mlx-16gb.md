@@ -626,7 +626,7 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`clip-b16-laion2b`](../models/features.md#clip) | 16.5 | 15.1 | unsupported | – | – | 412 | – |
 | [`clip-b16-openai`](../models/features.md#clip) | 16.6 | 14.4 | unsupported | – | – | 411 | – |
 | [`clip-h14-378-dfn5b`](../models/features.md#clip) | 131 | 110 | unsupported | – | – | 3505 | – |
-| [`clip-h14-dfn5b`](../models/features.md#clip) | 131 | 108 | unsupported | – | – | 3504 | – |
+| [`clip-h14-dfn5b`](../models/features.md#clip) | 127 | 107 | unsupported | – | – | 1525 | – |
 | [`clip-h14-laion2b`](../models/features.md#clip) | 127 | 107 | unsupported | – | – | 1524 | – |
 | [`clip-l14-336-openai`](../models/features.md#clip) | 66.6 | 56.8 | unsupported | – | – | 1973 | – |
 | [`clip-l14-datacompxl`](../models/features.md#clip) | 64.1 | 55.2 | unsupported | – | – | 879 | – |

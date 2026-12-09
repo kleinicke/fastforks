@@ -2,11 +2,11 @@
 
 `attach(block)` pads the block's `mlp` (fc1, GELU, fc2) and `norm2` for the kernel once, where it has one: fp16 CUDA
 weights, exact (erf) GELU, C in `swin_mlp.WIDTHS`; `attached(block)` says whether it did. `residual_mlp_(block, x)`
-adds the MLP half to the tokens `x` in place: pre-norm `x + mlp(norm2(x))` (SwinIR, HAT, DRCT), post-norm
-`x + norm2(mlp(x))` (Swin2SR, `post=True`). Blocks without a kernel and strided tokens take the module calls. One pass
-over the tokens instead of five (LayerNorm, fc1, GELU, fc2, residual) and no [tokens, 2C] hidden tensor: SwinIR-M at
-520 x 520, 4.5 -> 2.25 ms and 465 -> 93 MB per block (results/kopt_2026-12-09). Inference only: the drop paths and
-dropouts are identities.
+adds the MLP half to the tokens `x` in place: pre-norm `x + mlp(norm2(x))` (SwinIR, HAT's HAB and OCAB, DRCT),
+post-norm `x + norm2(mlp(x))` (Swin2SR, `post=True`). Blocks without a kernel and strided tokens take the module calls.
+One pass over the tokens instead of five (LayerNorm, fc1, GELU, fc2, residual) and no [tokens, 2C] hidden tensor:
+SwinIR-M at 520 x 520, 4.5 -> 2.25 ms and 465 -> 93 MB per block (results/kopt_2026-12-09). Inference only: drop paths
+and dropouts are identities (the module-call fallback skips `drop_path`, which OCAB lacks).
 """
 
 from __future__ import annotations
@@ -51,5 +51,5 @@ def residual_mlp_(block: nn.Module, x: torch.Tensor, *, post: bool = False) -> t
     if p is not None and x.is_contiguous() and x.dtype == torch.float16 and x.data_ptr() % 8 == 0:
         return swin_mlp.mlp_(x, p)
     if post:
-        return x.add_(block.drop_path(block.norm2(block.mlp(x))))  # ty: ignore[call-non-callable]
-    return x.add_(block.drop_path(block.mlp(block.norm2(x))))  # ty: ignore[call-non-callable]
+        return x.add_(block.norm2(block.mlp(x)))  # ty: ignore[call-non-callable]
+    return x.add_(block.mlp(block.norm2(x)))  # ty: ignore[call-non-callable]

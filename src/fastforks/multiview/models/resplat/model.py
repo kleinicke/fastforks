@@ -597,7 +597,7 @@ class Kernels(_Base):
         depthsplat_corr.load(ctx.device)
         override(self.net.depth_predictor, _fused_cost_volume, "cost_volume")
         use_fast_vit(self.net.depth_predictor.pretrained)
-        if cudnn_hacc.route_convs(self.net, fuse_bias=True) == 0:
+        if cudnn_hacc.route_convs(self.net) == 0:
             msg = "ReSplat kernels: no conv routed through cudnn_hacc"
             raise RuntimeError(msg)
 

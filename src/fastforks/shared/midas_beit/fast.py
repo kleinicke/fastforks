@@ -27,9 +27,8 @@ __all__ = ["conv", "decoder", "encode", "fp16_accumulate", "to_kernels"]
 def conv(x: torch.Tensor, c: Any) -> torch.Tensor:  # noqa: ANN401 - a vendored Conv2d / ConvTranspose2d
     """fp16 channels-last cuDNN conv or transposed conv with fp16 accumulation."""
     if isinstance(c, torch.nn.ConvTranspose2d):
-        y = cudnn_hacc.deconv_half_acc(x, c.weight, list(c.padding), list(c.stride))
-        return y.add_(c.bias.view(1, -1, 1, 1))
-    return cudnn_hacc.conv_half_acc(x, c.weight, c.bias, list(c.padding), list(c.stride), list(c.dilation))
+        return cudnn_hacc.module_deconv(c, x)
+    return cudnn_hacc.module_conv(c, x)
 
 
 def decoder(net: DPTDepthModel, layers: Sequence[torch.Tensor], h: int, w: int) -> list[torch.Tensor]:

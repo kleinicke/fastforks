@@ -486,11 +486,6 @@ class Portable(Runner):
         return Forward(self.net, run)
 
 
-def _hacc_deconv(deconv: torch.nn.ConvTranspose2d, x: torch.Tensor) -> torch.Tensor:
-    y = cudnn_hacc.deconv_half_acc(x, deconv.weight, deconv.padding, deconv.stride)  # ty: ignore[invalid-argument-type]
-    return y.add_(deconv.bias.view(1, -1, 1, 1))  # ty: ignore[unresolved-attribute]
-
-
 _GELU = 5  # fixed: fvm activation code of exact (erf) GELU, the MLP activation
 
 
@@ -591,7 +586,7 @@ class Kernels(Portable):
             if isinstance(m, torch.nn.Conv2d) and base_type(m) is torch.nn.Conv2d and m.groups == 1:
                 override(m, cudnn_hacc.module_conv_fused_bias)
             elif isinstance(m, torch.nn.ConvTranspose2d) and base_type(m) is torch.nn.ConvTranspose2d:
-                override(m, _hacc_deconv)  # Unet's up blocks: kernel 4, stride 2, padding 1, groups 1
+                override(m, cudnn_hacc.module_deconv)  # Unet's up blocks: kernel 4, stride 2, padding 1, groups 1
                 m.register_buffer("parity", parity_weight(m.weight.detach()), persistent=False)
             elif base_type(m) is torch.nn.Sequential and any(_fusable(a, b) for a, b in itertools.pairwise(m)):
                 override(m, _sequential)

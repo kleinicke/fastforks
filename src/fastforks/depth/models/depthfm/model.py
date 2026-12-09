@@ -350,10 +350,11 @@ class MlxPortable(Runner):
 
 def _load_mlx(ctx: Context) -> tuple[Any, Any, float]:
     """The UNet and VAE in `ctx.dtype` and the checkpoint's noised fraction, converted once (`convert_cached`)."""
-    from fastforks._core.mlx import convert_cached, mx  # noqa: PLC0415 - needs the mlx extra
+    from fastforks._core.mlx import convert_cached, mx, read_ahead_weights  # noqa: PLC0415 - needs the mlx extra
     from fastforks.shared.sd2 import mlx_net  # noqa: PLC0415
 
     def build() -> tuple[dict[str, Any], dict[str, Any]]:
+        read_ahead_weights(ctx, 0, 1)
         ckpt = cast("dict[str, object]", ctx.state_dict(0, strip="", extra={**NUMPY_ARRAYS, **config_globals()}))
         usd = ldm_unet_keys(cast("dict[str, torch.Tensor]", ckpt["state_dict"]))
         arrays = mlx_net.prepare_unet(usd, _HEADS, ckpt["empty_text_embedding"]).arrays
