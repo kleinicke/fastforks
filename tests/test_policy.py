@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import dataclasses
+import functools
 import re
 import sys
 import tomllib
@@ -900,3 +901,52 @@ def test_family_code_does_not_copy_shared_code():
         f"new copies of shared code (import it): {sorted(copies - set(_SHARED_COPIES))}; "
         f"gone (drop from _SHARED_COPIES): {sorted(set(_SHARED_COPIES) - copies)}"
     )
+
+
+@functools.cache
+def _module_names(path: Path) -> set[str] | None:
+    """Names bound at module level (in `if` / `try` blocks too) of `path`; None with a star import or `__getattr__`."""
+    out: set[str] = set()
+    todo = list(ast.parse(path.read_text(encoding="utf-8")).body)
+    while todo:
+        n = todo.pop()
+        if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+            out.add(n.name)
+        elif isinstance(n, ast.Import | ast.ImportFrom):
+            out |= {a.asname or a.name.split(".")[0] for a in n.names}
+        elif isinstance(n, ast.Assign | ast.AnnAssign):
+            targets = n.targets if isinstance(n, ast.Assign) else [n.target]
+            out |= {x.id for t in targets for x in ast.walk(t) if isinstance(x, ast.Name)}
+        elif isinstance(n, ast.If | ast.Try):
+            todo += [
+                *n.body,
+                *n.orelse,
+                *getattr(n, "finalbody", []),
+                *(s for h in getattr(n, "handlers", []) for s in h.body),
+            ]
+    return None if "*" in out or "__getattr__" in out else out
+
+
+_RELATIVE_IMPORT = re.compile(r"^[ \t]*from (\.+)([\w.]*) import (\([^)]*\)|[^\n]*)", re.MULTILINE)
+
+
+def test_untested_paths_import_existing_names():
+    """The Metal / MLX paths do not run on the Linux CI, so a stale import there ships broken (SEA-RAFT's Metal
+    forward imported `_upsample` after it moved to `flow._raft`): every relative import in `kernels/` and `mlx*.py`
+    code names something its module defines."""
+    stale = []
+    for path in sorted({*SRC.glob("*/models/*/kernels/*.py"), *SRC.glob("*/models/*/**/mlx*.py")}):
+        text = path.read_text(encoding="utf-8")
+        for m in _RELATIVE_IMPORT.finditer(text):
+            mod = path.parents[len(m[1]) - 1].joinpath(*m[2].split(".") if m[2] else ())
+            target = mod / "__init__.py" if mod.is_dir() else mod.with_suffix(".py")
+            names = _module_names(target) if target.is_file() else set()
+            if names is None:
+                continue
+            imported = re.sub(r"#[^\n]*|[()]", "", m[3]).split(",")
+            stale += [
+                f"{path.relative_to(SRC)}:{text.count(chr(10), 0, m.start()) + 1} {name}"
+                for name in (x.split(" as ")[0].strip() for x in imported)
+                if name and name not in names and not (mod / name).is_dir() and not (mod / f"{name}.py").is_file()
+            ]
+    assert not stale, stale

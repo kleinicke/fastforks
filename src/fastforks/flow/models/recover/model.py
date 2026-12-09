@@ -18,13 +18,14 @@ from torch import nn
 from fastforks._core.checkpoint import check_fits
 from fastforks._core.half import fp16_accumulate
 from fastforks._core.patch import base_type, override
+from fastforks.flow._raft import ConvNextBlock
 from fastforks.flow._runner import Forward, Runner
 from fastforks.kernels import cudnn_hacc, dpt_fused, dw_conv, flow_upsample, recover_motion
 from fastforks.shared import mlx_wrap
 from fastforks.shared.bn_fold import fold_conv_bn
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 
-from .net import BasicBlock, CNBlock, ConvNextBlock, InvertedResidual, ReCoVEr, ResNetFPN, SqueezeExcitation
+from .net import BasicBlock, CNBlock, InvertedResidual, ReCoVEr, ResNetFPN, SqueezeExcitation
 from .params import Params
 
 if TYPE_CHECKING:

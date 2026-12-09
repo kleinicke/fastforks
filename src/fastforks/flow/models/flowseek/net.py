@@ -4,13 +4,13 @@ Inference only.
 
 Ported from mattpoggi/flowseek (Apache-2.0, see `LICENSE`; its SEA-RAFT parts are BSD-3-Clause, see
 `LICENSE-BSD-3-Clause`) with the same module tree, so the released checkpoints load as they are (minus the batch-norm
-tensors upstream stores twice, see `BasicBlock`). The Depth Anything V2 network is `fastforks.shared`'s. Changes: no
-torchvision / huggingface_hub import and no Depth Anything checkpoint at construction (training-time
-initialisation; the released checkpoints contain every weight); no `.cuda()` (runs on the input's device); the input
-is RGB in [0, 1] instead of [0, 255]; the flow is upsampled (and the upsampling weights predicted) after the last
-iteration only, which is upstream's `final`; the uncertainty (`info`) channels of the flow head are not returned;
-with `fp16=True` the networks run under fp16 autocast while the motion bases, the correlation and its lookup stay
-float32.
+tensors upstream stores twice, see `fastforks.flow._raft.BasicBlock`). The Depth Anything V2 network is
+`fastforks.shared`'s. Changes: no torchvision / huggingface_hub import and no Depth Anything checkpoint at
+construction (training-time initialisation; the released checkpoints contain every weight); no `.cuda()` (runs on
+the input's device); the input is RGB in [0, 1] instead of [0, 255]; the flow is upsampled (and the upsampling
+weights predicted) after the last iteration only, which is upstream's `final`; the uncertainty (`info`) channels of
+the flow head are not returned; with `fp16=True` the networks run under fp16 autocast while the motion bases, the
+correlation and its lookup stay float32.
 
 - Depth Anything V2 (Small, frozen) on each image resized to 518 x 518: the last DPT fusion feature (`path_1`) and
   the relative depth. Three stride-2 convs (`merge_head`) turn the feature, resized to the image size, into 1/8
@@ -34,7 +34,15 @@ from torch import nn
 
 from fastforks._core.mps import release
 from fastforks._core.upload import device_tensor
-from fastforks.flow._raft import convex_upsample, corr_lookup, corr_pyramid
+from fastforks.flow._raft import (
+    BasicUpdateBlock,
+    ResNetFPN,
+    conv3x3,
+    convex_upsample,
+    coords_grid,
+    corr_lookup,
+    corr_pyramid,
+)
 from fastforks.shared.depth_anything_v2 import DepthAnythingV2
 
 if TYPE_CHECKING:
@@ -74,146 +82,6 @@ TINY = Config(
     da_features=64,
     da_channels=(48, 96, 192, 384),
 )
-
-
-def _conv1x1(cin: int, cout: int, stride: int = 1) -> nn.Conv2d:
-    return nn.Conv2d(cin, cout, kernel_size=1, stride=stride, padding=0)
-
-
-def _conv3x3(cin: int, cout: int, stride: int = 1) -> nn.Conv2d:
-    return nn.Conv2d(cin, cout, kernel_size=3, stride=stride, padding=1)
-
-
-class BasicBlock(nn.Module):
-    """Two 3 x 3 conv-bn-relu with a residual (1 x 1 conv-bn projection when the shape changes) and a final relu."""
-
-    def __init__(self, cin: int, cout: int, stride: int = 1) -> None:
-        """Build the block."""
-        super().__init__()
-        self.conv1 = _conv3x3(cin, cout, stride)
-        self.conv2 = _conv3x3(cout, cout)
-        self.bn1 = nn.BatchNorm2d(cout)
-        self.bn2 = nn.BatchNorm2d(cout)
-        self.relu = nn.ReLU(inplace=True)
-        self.downsample: nn.Module | None = None
-        if stride != 1 or cin != cout:
-            # upstream: downsample = Sequential(conv1x1, bn3) with bn3 shared, so its checkpoints hold the same
-            # tensors as `bn3.*` and `downsample.1.*`; here the projection conv sits alone at `downsample.0`
-            self.bn3 = nn.BatchNorm2d(cout)
-            self.downsample = nn.Sequential(_conv1x1(cin, cout, stride))
-
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        """Residual block."""
-        y = self.relu(self.bn1(self.conv1(x)))
-        y = self.relu(self.bn2(self.conv2(y)))
-        if self.downsample is not None:
-            x = self.bn3(self.downsample(x))
-        return self.relu(x + y)
-
-
-class ResNetFPN(nn.Module):
-    """7 x 7 stride-2 stem (conv-bn-relu), three ResNet stages (strides 1, 2, 2), 1 x 1 output conv: stride 8."""
-
-    def __init__(self, cfg: Config, cin: int, cout: int) -> None:
-        """Build the encoder."""
-        super().__init__()
-        self.conv1 = nn.Conv2d(cin, cfg.initial_dim, kernel_size=7, stride=2, padding=3)
-        self.bn1 = nn.BatchNorm2d(cfg.initial_dim)
-        self.relu = nn.ReLU(inplace=True)
-        dims = (cfg.initial_dim, *cfg.block_dims)
-        self.layer1, self.layer2, self.layer3 = (
-            nn.Sequential(*(BasicBlock(dims[i] if j == 0 else dims[i + 1], dims[i + 1], s if j == 0 else 1)
-                            for j in range(n)))
-            for i, (n, s) in enumerate(zip(cfg.blocks, (1, 2, 2), strict=True))
-        )  # fmt: skip
-        self.final_conv = _conv1x1(cfg.block_dims[2], cout)
-
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        """`[B, cin, H, W]` -> `[B, cout, H / 8, W / 8]`."""
-        x = self.relu(self.bn1(self.conv1(x)))
-        return self.final_conv(self.layer3(self.layer2(self.layer1(x))))
-
-
-class LayerNorm(nn.Module):
-    """LayerNorm over the last (channel) dimension, with upstream's parameter names."""
-
-    def __init__(self, dim: int, eps: float) -> None:
-        """Build the norm."""
-        super().__init__()
-        self.weight = nn.Parameter(torch.ones(dim))
-        self.bias = nn.Parameter(torch.zeros(dim))
-        self.eps = eps
-
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        """Normalised `[..., C]`."""
-        return F.layer_norm(x, (x.shape[-1],), self.weight, self.bias, self.eps)
-
-
-class ConvNextBlock(nn.Module):
-    """7 x 7 depthwise conv, LayerNorm, Linear-GELU-Linear MLP, layer scale, residual, then a 1 x 1 conv to `cout`."""
-
-    def __init__(self, dim: int, cout: int) -> None:
-        """Build the block."""
-        super().__init__()
-        self.dwconv = nn.Conv2d(dim, dim, kernel_size=7, padding=3, groups=dim)
-        self.norm = LayerNorm(dim, eps=1e-6)
-        self.pwconv1 = nn.Linear(dim, 4 * cout)
-        self.act = nn.GELU()
-        self.pwconv2 = nn.Linear(4 * cout, dim)
-        self.gamma = nn.Parameter(torch.ones(dim))
-        self.final = nn.Conv2d(dim, cout, kernel_size=1, padding=0)
-
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        """`[B, dim, h, w]` -> `[B, cout, h, w]`."""
-        y = self.dwconv(x).permute(0, 2, 3, 1)
-        y = self.gamma * self.pwconv2(self.act(self.pwconv1(self.norm(y))))
-        return self.final(x + y.permute(0, 3, 1, 2))
-
-
-class BasicMotionEncoder(nn.Module):
-    """Encodes the correlation features and the current flow; the flow is appended to the output."""
-
-    def __init__(self, corr_channels: int, dim: int) -> None:
-        """Build the encoder."""
-        super().__init__()
-        self.convc1 = nn.Conv2d(corr_channels, dim * 2, 1, padding=0)
-        self.convc2 = nn.Conv2d(dim * 2, dim + dim // 2, 3, padding=1)
-        self.convf1 = nn.Conv2d(2, dim, 7, padding=3)
-        self.convf2 = nn.Conv2d(dim, dim // 2, 3, padding=1)
-        self.conv = nn.Conv2d(dim * 2, dim - 2, 3, padding=1)
-
-    def forward(self, flow: torch.Tensor, corr: torch.Tensor) -> torch.Tensor:
-        """Motion features `[B, dim, h, w]`."""
-        cor = F.relu(self.convc2(F.relu(self.convc1(corr))))
-        flo = F.relu(self.convf2(F.relu(self.convf1(flow))))
-        return torch.cat([F.relu(self.conv(torch.cat([cor, flo], dim=1))), flow], dim=1)
-
-
-class BasicUpdateBlock(nn.Module):
-    """Motion encoder, then ConvNeXt blocks on [hidden | context | motion] -> new hidden state; all `dim` wide."""
-
-    def __init__(self, dim: int, num_blocks: int, corr_channels: int) -> None:
-        """Build the block."""
-        super().__init__()
-        self.encoder = BasicMotionEncoder(corr_channels, dim)
-        self.refine = nn.ModuleList(ConvNextBlock(3 * dim, dim) for _ in range(num_blocks))
-
-    def forward(self, net: torch.Tensor, inp: torch.Tensor, corr: torch.Tensor, flow: torch.Tensor) -> torch.Tensor:
-        """Updated hidden state."""
-        inp = torch.cat([inp, self.encoder(flow, corr)], dim=1)
-        for blk in self.refine:
-            net = blk(torch.cat([net, inp], dim=1))
-        return net
-
-
-def _coords(b: int, h: int, w: int, device: torch.device) -> torch.Tensor:
-    """Pixel coordinates `[B, 2, h, w]` (x, y), float32."""
-    ys, xs = torch.meshgrid(
-        torch.arange(h, device=device, dtype=torch.float32),
-        torch.arange(w, device=device, dtype=torch.float32),
-        indexing="ij",
-    )
-    return torch.stack([xs, ys])[None].expand(b, -1, -1, -1)
 
 
 def _unit(x: torch.Tensor) -> torch.Tensor:
@@ -264,7 +132,7 @@ class FlowSeek(nn.Module):
             nn.Conv2d(f * 2, f * 2, 3, stride=2, padding=1),
         )
         self.bnet = ResNetFPN(cfg, 16, wide)
-        self.init_conv = _conv3x3(wide, wide)
+        self.init_conv = conv3x3(wide, wide)
         self.upsample_weight = nn.Sequential(
             nn.Conv2d(wide, wide, 3, padding=1), nn.ReLU(inplace=True), nn.Conv2d(wide, 64 * 9, 1, padding=0)
         )
@@ -363,7 +231,7 @@ class FlowSeek(nn.Module):
         release(fmap1)  # MPS: the encoders' cached buffers (5 GiB at 1080p) are of no use to the correlation volume
         pyramid = corr_pyramid(fmap1, fmap2, cfg.levels) if corr_fn is None else []
         lookup = corr_fn(fmap1, fmap2) if corr_fn is not None else None
-        grid = _coords(b, fmap1.shape[-2], fmap1.shape[-1], device)
+        grid = coords_grid(b, fmap1.shape[-2], fmap1.shape[-1], device)
         del fmap1, fmap2
         for _ in range(iters):
             corr = lookup(grid + flow) if lookup is not None else corr_lookup(pyramid, grid + flow, cfg.radius)

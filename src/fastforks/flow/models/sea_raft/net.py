@@ -26,11 +26,18 @@ import contextlib
 from dataclasses import dataclass
 
 import torch
-import torch.nn.functional as F
 from torch import nn
 
 from fastforks._core.mlx_cast import to_float32
-from fastforks.flow._raft import convex_upsample, corr_lookup, corr_pyramid
+from fastforks.flow._raft import (
+    BasicUpdateBlock,
+    ResNetFPN,
+    conv3x3,
+    convex_upsample,
+    coords_grid,
+    corr_lookup,
+    corr_pyramid,
+)
 
 FACTOR = 8  # fixed: the encoders downsample by 8 (three stride-2 stages)
 
@@ -56,146 +63,6 @@ MEDIUM = Config(
 )  # fixed: upstream config/eval/*-M.json and *-L.json (pretrain resnet34; L = M weights with 12 iterations)
 
 
-def _conv1x1(cin: int, cout: int, stride: int = 1) -> nn.Conv2d:
-    return nn.Conv2d(cin, cout, kernel_size=1, stride=stride, padding=0)
-
-
-def _conv3x3(cin: int, cout: int, stride: int = 1) -> nn.Conv2d:
-    return nn.Conv2d(cin, cout, kernel_size=3, stride=stride, padding=1)
-
-
-class BasicBlock(nn.Module):
-    """Two 3 x 3 conv-bn-relu with a residual (1 x 1 conv-bn projection when the shape changes) and a final relu."""
-
-    def __init__(self, cin: int, cout: int, stride: int = 1) -> None:
-        """Build the block."""
-        super().__init__()
-        self.conv1 = _conv3x3(cin, cout, stride)
-        self.conv2 = _conv3x3(cout, cout)
-        self.bn1 = nn.BatchNorm2d(cout)
-        self.bn2 = nn.BatchNorm2d(cout)
-        self.relu = nn.ReLU(inplace=True)
-        self.downsample: nn.Module | None = None
-        if stride != 1 or cin != cout:
-            # upstream: downsample = Sequential(conv1x1, bn3) with bn3 shared; the released safetensors keep the shared
-            # tensors once (as `bn3.*`), so the projection conv sits alone at `downsample.0` and bn3 follows it
-            self.bn3 = nn.BatchNorm2d(cout)
-            self.downsample = nn.Sequential(_conv1x1(cin, cout, stride))
-
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        """Residual block."""
-        y = self.relu(self.bn1(self.conv1(x)))
-        y = self.relu(self.bn2(self.conv2(y)))
-        if self.downsample is not None:
-            x = self.bn3(self.downsample(x))
-        return self.relu(x + y)
-
-
-class ResNetFPN(nn.Module):
-    """7 x 7 stride-2 stem (conv-bn-relu), three ResNet stages (strides 1, 2, 2), 1 x 1 output conv: stride 8."""
-
-    def __init__(self, cfg: Config, cin: int, cout: int) -> None:
-        """Build the encoder."""
-        super().__init__()
-        self.conv1 = nn.Conv2d(cin, cfg.initial_dim, kernel_size=7, stride=2, padding=3)
-        self.bn1 = nn.BatchNorm2d(cfg.initial_dim)
-        self.relu = nn.ReLU(inplace=True)
-        dims = (cfg.initial_dim, *cfg.block_dims)
-        self.layer1, self.layer2, self.layer3 = (
-            nn.Sequential(*(BasicBlock(dims[i] if j == 0 else dims[i + 1], dims[i + 1], s if j == 0 else 1)
-                            for j in range(n)))
-            for i, (n, s) in enumerate(zip(cfg.blocks, (1, 2, 2), strict=True))
-        )  # fmt: skip
-        self.final_conv = _conv1x1(cfg.block_dims[2], cout)
-
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        """`[B, cin, H, W]` -> `[B, cout, H / 8, W / 8]`."""
-        x = self.relu(self.bn1(self.conv1(x)))
-        return self.final_conv(self.layer3(self.layer2(self.layer1(x))))
-
-
-class LayerNorm(nn.Module):
-    """LayerNorm over the last (channel) dimension, with upstream's parameter names."""
-
-    def __init__(self, dim: int, eps: float) -> None:
-        """Build the norm."""
-        super().__init__()
-        self.weight = nn.Parameter(torch.ones(dim))
-        self.bias = nn.Parameter(torch.zeros(dim))
-        self.eps = eps
-
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        """Normalised `[..., C]`."""
-        return F.layer_norm(x, (x.shape[-1],), self.weight, self.bias, self.eps)
-
-
-class ConvNextBlock(nn.Module):
-    """7 x 7 depthwise conv, LayerNorm, Linear-GELU-Linear MLP, layer scale, residual, then a 1 x 1 conv to `cout`."""
-
-    def __init__(self, dim: int, cout: int) -> None:
-        """Build the block."""
-        super().__init__()
-        self.dwconv = nn.Conv2d(dim, dim, kernel_size=7, padding=3, groups=dim)
-        self.norm = LayerNorm(dim, eps=1e-6)
-        self.pwconv1 = nn.Linear(dim, 4 * cout)
-        self.act = nn.GELU()
-        self.pwconv2 = nn.Linear(4 * cout, dim)
-        self.gamma = nn.Parameter(torch.ones(dim))
-        self.final = nn.Conv2d(dim, cout, kernel_size=1, padding=0)
-
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        """`[B, dim, h, w]` -> `[B, cout, h, w]`."""
-        y = self.dwconv(x).permute(0, 2, 3, 1)
-        y = self.gamma * self.pwconv2(self.act(self.pwconv1(self.norm(y))))
-        return self.final(x + y.permute(0, 3, 1, 2))
-
-
-class BasicMotionEncoder(nn.Module):
-    """Encodes the correlation features and the current flow; the flow is appended to the output."""
-
-    def __init__(self, corr_channels: int, dim: int) -> None:
-        """Build the encoder."""
-        super().__init__()
-        self.convc1 = nn.Conv2d(corr_channels, dim * 2, 1, padding=0)
-        self.convc2 = nn.Conv2d(dim * 2, dim + dim // 2, 3, padding=1)
-        self.convf1 = nn.Conv2d(2, dim, 7, padding=3)
-        self.convf2 = nn.Conv2d(dim, dim // 2, 3, padding=1)
-        self.conv = nn.Conv2d(dim * 2, dim - 2, 3, padding=1)
-
-    def forward(self, flow: torch.Tensor, corr: torch.Tensor) -> torch.Tensor:
-        """Motion features `[B, dim, h, w]`."""
-        cor = F.relu(self.convc2(F.relu(self.convc1(corr))))
-        flo = F.relu(self.convf2(F.relu(self.convf1(flow))))
-        return torch.cat([F.relu(self.conv(torch.cat([cor, flo], dim=1))), flow], dim=1)
-
-
-class BasicUpdateBlock(nn.Module):
-    """Motion encoder, then ConvNeXt blocks on [hidden | context | motion] -> new hidden state."""
-
-    def __init__(self, cfg: Config, corr_channels: int) -> None:
-        """Build the block."""
-        super().__init__()
-        self.encoder = BasicMotionEncoder(corr_channels, cfg.dim)
-        self.refine = nn.ModuleList(ConvNextBlock(3 * cfg.dim, cfg.dim) for _ in range(cfg.num_blocks))
-
-    def forward(self, net: torch.Tensor, inp: torch.Tensor, corr: torch.Tensor, flow: torch.Tensor) -> torch.Tensor:
-        """Updated hidden state."""
-        inp = torch.cat([inp, self.encoder(flow, corr)], dim=1)
-        for blk in self.refine:
-            net = blk(torch.cat([net, inp], dim=1))
-        return net
-
-
-def _coords(b: int, h: int, w: int, device: torch.device) -> torch.Tensor:
-    """Pixel coordinates `[B, 2, h, w]` (x, y), float32."""
-    ys, xs = torch.meshgrid(
-        torch.arange(h, device=device, dtype=torch.float32),
-        torch.arange(w, device=device, dtype=torch.float32),
-        indexing="ij",
-    )
-    return torch.stack([xs, ys])[None].expand(b, -1, -1, -1)
-
-
 class SEARAFT(nn.Module):
     """SEA-RAFT: `(image1, image2)` in `[-1, 1]`, H and W multiples of 8 -> flow `[B, 2, H, W]` (image1 to image2)."""
 
@@ -205,7 +72,7 @@ class SEARAFT(nn.Module):
         self.cfg = cfg
         dim = cfg.dim
         self.cnet = ResNetFPN(cfg, 6, 2 * dim)
-        self.init_conv = _conv3x3(2 * dim, 2 * dim)
+        self.init_conv = conv3x3(2 * dim, 2 * dim)
         self.upsample_weight = nn.Sequential(
             nn.Conv2d(dim, dim * 2, 3, padding=1), nn.ReLU(inplace=True), nn.Conv2d(dim * 2, 64 * 9, 1, padding=0)
         )
@@ -213,7 +80,7 @@ class SEARAFT(nn.Module):
             nn.Conv2d(dim, 2 * dim, 3, padding=1), nn.ReLU(inplace=True), nn.Conv2d(2 * dim, 6, 3, padding=1)
         )
         self.fnet = ResNetFPN(cfg, 3, 2 * dim)
-        self.update_block = BasicUpdateBlock(cfg, cfg.levels * (2 * cfg.radius + 1) ** 2)
+        self.update_block = BasicUpdateBlock(dim, cfg.num_blocks, cfg.levels * (2 * cfg.radius + 1) ** 2)
         self.fp16 = False  # fp16 autocast for the encoders and the update block (CUDA)
 
     def _amp(self, device: torch.device) -> contextlib.AbstractContextManager:
@@ -232,7 +99,7 @@ class SEARAFT(nn.Module):
         fmap1, fmap2 = fmaps.float().chunk(2, dim=0)
         pyramid = corr_pyramid(fmap1, fmap2, cfg.levels)
         del fmaps, fmap1, fmap2
-        grid = _coords(b, h // FACTOR, w // FACTOR, image1.device)
+        grid = coords_grid(b, h // FACTOR, w // FACTOR, image1.device)
         for _ in range(iters):
             corr = corr_lookup(pyramid, grid + flow, cfg.radius)
             with self._amp(image1.device):

@@ -1485,6 +1485,7 @@ def test_cudnn_hacc_conv(dev, seed, record_property):
 def test_raft_flow(dev, seed, large, record_property):
     """avgpool2 + corr_lookup against the all-pairs pyramid of `raft/net.py`, init_coords, convex and bilinear 8x."""
     from fastforks._core.kernels import linear  # noqa: PLC0415
+    from fastforks.flow._raft import coords_grid  # noqa: PLC0415
     from fastforks.flow.models.raft import net  # noqa: PLC0415
     from fastforks.kernels import raft_flow  # noqa: PLC0415
 
@@ -1504,7 +1505,7 @@ def test_raft_flow(dev, seed, large, record_property):
 
     coords = torch.full((p, 2), float("nan"), device=dev)
     k.launch("init_coords", *linear(p), coords, w, p)
-    grid = net._coords(1, h, w, dev)
+    grid = coords_grid(1, h, w, dev)
 
     def nchw(t: torch.Tensor) -> torch.Tensor:  # the kernels' [h * w, C] -> [1, C, h, w]
         return t.view(h, w, -1).permute(2, 0, 1)[None]

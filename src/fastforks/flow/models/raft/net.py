@@ -30,7 +30,7 @@ from torch import nn
 from fastforks._core.export_sampling import export_bilinear
 from fastforks._core.sampling import grid_sample
 from fastforks._core.tracing import in_onnx_export
-from fastforks.flow._raft import convex_upsample
+from fastforks.flow._raft import convex_upsample, coords_grid
 
 FACTOR = 8  # fixed: the encoders downsample by 8 (three stride-2 stages)
 
@@ -258,16 +258,6 @@ class MaskPredictor(nn.Module):
         return 0.25 * self.conv(self.convrelu(x))
 
 
-def _coords(b: int, h: int, w: int, device: torch.device) -> torch.Tensor:
-    """Pixel coordinates `[B, 2, h, w]` (x, y), float32."""
-    ys, xs = torch.meshgrid(
-        torch.arange(h, device=device, dtype=torch.float32),
-        torch.arange(w, device=device, dtype=torch.float32),
-        indexing="ij",
-    )
-    return torch.stack([xs, ys])[None].expand(b, -1, -1, -1)
-
-
 def _pyramid(fmap1: torch.Tensor, fmap2: torch.Tensor, levels: int) -> list[torch.Tensor]:
     """All-pairs correlation `[B * h * w, 1, h, w]`, average-pooled `levels - 1` times."""
     b, c, h, w = fmap1.shape
@@ -363,7 +353,7 @@ class RAFT(nn.Module):
         hidden, context = torch.split(ctx, [cfg.hidden, ctx.shape[1] - cfg.hidden], dim=1)
         hidden, context = torch.tanh(hidden), F.relu(context)
         del ctx
-        coords0 = _coords(b, hs, ws, image1.device)
+        coords0 = coords_grid(b, hs, ws, image1.device)
         coords1 = coords0
         for _ in range(iters):
             corr = _lookup(pyramid, coords1, cfg.corr_radius)

@@ -6,8 +6,8 @@ import pytest
 import torch
 import torch.nn.functional as F
 
+from fastforks.flow._raft import coords_grid, corr_lookup, corr_pyramid
 from fastforks.flow.models.raft import net as raft
-from fastforks.flow.models.sea_raft import net as sea_raft
 from fastforks.kernels import flow_metal
 
 pytestmark = [
@@ -38,11 +38,11 @@ def _case(seed: int, shape: tuple[int, int, int, int], dtype: torch.dtype, famil
     h, w, c, r = shape
     g = torch.Generator().manual_seed(seed)
     f1, f2 = (torch.randn(2, c, h, w, generator=g).to(dtype) for _ in range(2))
-    coords = raft._coords(2, h, w, torch.device("cpu")) + torch.randn(2, 2, h, w, generator=g) * 6
+    coords = coords_grid(2, h, w, torch.device("cpu")) + torch.randn(2, 2, h, w, generator=g) * 6
     coords[0, :, 0, 0] = torch.tensor([float("nan"), 3.0])  # a non-finite coordinate reads zeros
     coords[1, :, 1, 1] = torch.tensor([-1e30, 1e30])  # far but finite: zeros
-    net = raft if family == "raft" else sea_raft
-    want = net._lookup(net._pyramid(f1.double(), f2.double(), LEVELS), coords.double(), r)
+    pyramid, lookup = (raft._pyramid, raft._lookup) if family == "raft" else (corr_pyramid, corr_lookup)
+    want = lookup(pyramid(f1.double(), f2.double(), LEVELS), coords.double(), r)
     levels = [f2.to(MPS)]
     for _ in range(LEVELS - 1):
         levels.append(_pool(levels[-1], family))

@@ -30,6 +30,7 @@ from fastforks._core.half import fp16_accumulate
 from fastforks._core.patch import override
 from fastforks._core.sampling import grid_sample
 from fastforks._core.upload import device_tensor
+from fastforks.flow._raft import coords_grid
 from fastforks.flow._runner import Forward, Runner
 from fastforks.kernels import vggt_rotary
 from fastforks.shared import mlx_wrap
@@ -76,16 +77,6 @@ def _pos_embed(self: nn.Module, x: torch.Tensor, W: int, H: int, ratio: float = 
     return x + pe.permute(2, 0, 1)[None].to(x.dtype)
 
 
-def _grid(b: int, h: int, w: int, device: torch.device) -> torch.Tensor:
-    """Pixel coordinates `[B, 2, H, W]` (x, y), fp32."""
-    y, x = torch.meshgrid(
-        torch.arange(h, device=device, dtype=torch.float32),
-        torch.arange(w, device=device, dtype=torch.float32),
-        indexing="ij",
-    )
-    return torch.stack([x, y])[None].expand(b, -1, -1, -1)
-
-
 def global_flow(f0: torch.Tensor, f1: torch.Tensor) -> torch.Tensor:
     """Upstream `global_correlation_softmax` as one fp32 SDPA call: softmax(f0 f1^T / sqrt(C)) (grid - centre).
 
@@ -95,7 +86,7 @@ def global_flow(f0: torch.Tensor, f1: torch.Tensor) -> torch.Tensor:
     b, _, h, w = f0.shape
     q = f0.flatten(2).transpose(1, 2).float()[:, None]
     k = f1.flatten(2).transpose(1, 2).float()[:, None]
-    g = _grid(1, h, w, f0.device)[0].flatten(1).t()  # [HW, 2]
+    g = coords_grid(1, h, w, f0.device)[0].flatten(1).t()  # [HW, 2]
     g = g - device_tensor([(w - 1) / 2, (h - 1) / 2], device=g.device)
     v = F.pad(g, (0, 6))[None, None].expand(b, 1, -1, -1)
     o = F.scaled_dot_product_attention(q, k, v)[:, 0, :, :2]  # default scale 1 / sqrt(C), as upstream
@@ -116,7 +107,7 @@ def local_corr(f0: torch.Tensor, f1: torch.Tensor, flow: torch.Tensor) -> torch.
     windows at a time instead of the whole `[B, C, HW, 81]` tensor.
     """
     b, c, h, w = f0.shape
-    xy = (_grid(b, h, w, flow.device) + flow.float()).flatten(2).transpose(1, 2)  # [B, HW, 2]
+    xy = (coords_grid(b, h, w, flow.device) + flow.float()).flatten(2).transpose(1, 2)  # [B, HW, 2]
     norm = device_tensor([2 / (w - 1), 2 / (h - 1)], device=flow.device)
     win = _window(flow.device)
     f1f = f1.float()
@@ -348,7 +339,7 @@ def _kernel_lookup(k: CubinModule, f0: torch.Tensor, f1: torch.Tensor) -> Callab
     side = (2 * RADIUS + 1) ** 2
 
     def lookup(flow: torch.Tensor) -> torch.Tensor:
-        coords = (_grid(b, h, w, flow.device) + flow).permute(0, 2, 3, 1).contiguous()
+        coords = (coords_grid(b, h, w, flow.device) + flow).permute(0, 2, 3, 1).contiguous()
         out = torch.empty(b, h, w, side, dtype=torch.float16, device=flow.device)
         for i in range(b):  # one warp per pixel, 8 warps per block
             k.launch(

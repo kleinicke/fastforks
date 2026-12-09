@@ -1,0 +1,94 @@
+== sam3: 1465 keys, 861.2 M params, dtypes Counter({'torch.float32': 1433, 'torch.complex64': 32})
+   detector.backbone: 759
+   detector.dot_prod_scoring: 10
+   detector.geometry_encoder: 76
+   detector.segmentation_head: 28
+   detector.transformer: 283
+   tracker.mask_downsample: 2
+   tracker.maskmem_backbone: 40
+   tracker.maskmem_tpos_enc: 1
+   tracker.no_mem_embed: 1
+   tracker.no_mem_pos_enc: 1
+   tracker.no_obj_embed_spatial: 1
+   tracker.no_obj_ptr: 1
+   tracker.obj_ptr_proj: 6
+   tracker.obj_ptr_tpos_proj: 2
+   tracker.sam_mask_decoder: 131
+   tracker.sam_prompt_encoder: 17
+   tracker.transformer: 106
+== sam3.1: 1623 keys, 874.4 M params, dtypes Counter({'torch.float32': 1591, 'torch.complex64': 32})
+   detector.backbone: 769
+   detector.dot_prod_scoring: 10
+   detector.geometry_encoder: 76
+   detector.segmentation_head: 28
+   detector.transformer: 283
+   tracker.model: 457
+common 1130, bit-identical 37, shape differs 0
+values differ by prefix: {'detector.backbone.language_backbone': 294, 'detector.backbone.vision_backbone': 406, 'detector.dot_prod_scoring.hs_proj': 2, 'detector.dot_prod_scoring.prompt_mlp': 6, 'detector.dot_prod_scoring.prompt_proj': 2, 'detector.geometry_encoder.boxes_direct_project': 2, 'detector.geometry_encoder.boxes_pool_project': 2, 'detector.geometry_encoder.boxes_pos_enc_project': 2, 'detector.geometry_encoder.cls_embed': 1, 'detector.geometry_encoder.encode': 54, 'detector.geometry_encoder.encode_norm': 2, 'detector.geometry_encoder.final_proj': 2, 'detector.geometry_encoder.img_pre_norm': 2, 'detector.geometry_encoder.label_embed': 1, 'detector.geometry_encoder.norm': 2, 'detector.geometry_encoder.points_direct_project': 2, 'detector.geometry_encoder.points_pool_project': 2, 'detector.geometry_encoder.points_pos_enc_project': 2, 'detector.segmentation_head.cross_attend_prompt': 4, 'detector.segmentation_head.cross_attn_norm': 2, 'detector.segmentation_head.instance_seg_head': 2, 'detector.segmentation_head.mask_predictor': 6, 'detector.segmentation_head.pixel_decoder': 8, 'detector.segmentation_head.semantic_seg_head': 2, 'detector.transformer.decoder': 175, 'detector.transformer.encoder': 108}
+only sam3: {'tracker.sam_mask_decoder.output_hypernetworks_mlps': 24, 'tracker.transformer.encoder': 106, 'tracker.sam_mask_decoder.transformer': 82, 'tracker.maskmem_backbone.mask_downsampler': 18, 'tracker.maskmem_backbone.out_proj': 2, 'detector.backbone.vision_backbone': 26, 'tracker.no_mem_pos_enc': 1, 'tracker.maskmem_backbone.fuser': 18, 'tracker.sam_mask_decoder.pred_obj_score_head': 6, 'tracker.sam_mask_decoder.output_upscaling': 6, 'tracker.sam_prompt_encoder.point_embeddings': 4, 'tracker.sam_mask_decoder.iou_prediction_head': 6, 'tracker.obj_ptr_proj.layers': 6, 'tracker.sam_prompt_encoder.mask_downscaling': 10, 'tracker.no_obj_embed_spatial': 1, 'tracker.sam_mask_decoder.conv_s1': 2, 'tracker.obj_ptr_tpos_proj.weight': 1, 'tracker.mask_downsample.bias': 1, 'tracker.no_obj_ptr': 1, 'tracker.maskmem_backbone.pix_feat_proj': 2, 'tracker.sam_prompt_encoder.not_a_point_embed': 1, 'tracker.sam_prompt_encoder.no_mask_embed': 1, 'tracker.sam_mask_decoder.obj_score_token': 1, 'tracker.obj_ptr_tpos_proj.bias': 1, 'tracker.sam_mask_decoder.conv_s0': 2, 'tracker.sam_mask_decoder.mask_tokens': 1, 'tracker.mask_downsample.weight': 1, 'tracker.no_mem_embed': 1, 'tracker.sam_mask_decoder.iou_token': 1, 'tracker.sam_prompt_encoder.pe_layer': 1, 'tracker.maskmem_tpos_enc': 1}
+only sam3.1: {'tracker.model.transformer': 122, 'tracker.model.sam_mask_decoder': 125, 'tracker.model.interactive_sam_prompt_encoder': 17, 'tracker.model.interactive_sam_mask_decoder': 131, 'tracker.model.maskmem_backbone': 38, 'tracker.model.no_obj_ptr_linear': 2, 'detector.backbone.vision_backbone': 36, 'tracker.model.obj_ptr_tpos_proj': 2, 'tracker.model.interactive_obj_ptr_proj': 6, 'tracker.model.output_valid_embed': 1, 'tracker.model.no_obj_embed_spatial': 1, 'tracker.model.interactivity_no_mem_embed': 1, 'tracker.model.obj_ptr_proj': 6, 'tracker.model.maskmem_tpos_enc': 1, 'tracker.model.output_invalid_embed': 1, 'tracker.model.interactive_mask_downsample': 2, 'tracker.model.image_pe_layer': 1}
+--- detector-only key diffs (full)
+  - detector.backbone.vision_backbone.convs.3.conv_1x1.bias (256,)
+  - detector.backbone.vision_backbone.convs.3.conv_1x1.weight (256, 1024, 1, 1)
+  - detector.backbone.vision_backbone.convs.3.conv_3x3.bias (256,)
+  - detector.backbone.vision_backbone.convs.3.conv_3x3.weight (256, 256, 3, 3)
+  - detector.backbone.vision_backbone.sam2_convs.0.conv_1x1.bias (256,)
+  - detector.backbone.vision_backbone.sam2_convs.0.conv_1x1.weight (256, 256, 1, 1)
+  - detector.backbone.vision_backbone.sam2_convs.0.conv_3x3.bias (256,)
+  - detector.backbone.vision_backbone.sam2_convs.0.conv_3x3.weight (256, 256, 3, 3)
+  - detector.backbone.vision_backbone.sam2_convs.0.dconv_2x2_0.bias (512,)
+  - detector.backbone.vision_backbone.sam2_convs.0.dconv_2x2_0.weight (1024, 512, 2, 2)
+  - detector.backbone.vision_backbone.sam2_convs.0.dconv_2x2_1.bias (256,)
+  - detector.backbone.vision_backbone.sam2_convs.0.dconv_2x2_1.weight (512, 256, 2, 2)
+  - detector.backbone.vision_backbone.sam2_convs.1.conv_1x1.bias (256,)
+  - detector.backbone.vision_backbone.sam2_convs.1.conv_1x1.weight (256, 512, 1, 1)
+  - detector.backbone.vision_backbone.sam2_convs.1.conv_3x3.bias (256,)
+  - detector.backbone.vision_backbone.sam2_convs.1.conv_3x3.weight (256, 256, 3, 3)
+  - detector.backbone.vision_backbone.sam2_convs.1.dconv_2x2.bias (512,)
+  - detector.backbone.vision_backbone.sam2_convs.1.dconv_2x2.weight (1024, 512, 2, 2)
+  - detector.backbone.vision_backbone.sam2_convs.2.conv_1x1.bias (256,)
+  - detector.backbone.vision_backbone.sam2_convs.2.conv_1x1.weight (256, 1024, 1, 1)
+  - detector.backbone.vision_backbone.sam2_convs.2.conv_3x3.bias (256,)
+  - detector.backbone.vision_backbone.sam2_convs.2.conv_3x3.weight (256, 256, 3, 3)
+  - detector.backbone.vision_backbone.sam2_convs.3.conv_1x1.bias (256,)
+  - detector.backbone.vision_backbone.sam2_convs.3.conv_1x1.weight (256, 1024, 1, 1)
+  - detector.backbone.vision_backbone.sam2_convs.3.conv_3x3.bias (256,)
+  - detector.backbone.vision_backbone.sam2_convs.3.conv_3x3.weight (256, 256, 3, 3)
+  + detector.backbone.vision_backbone.interactive_convs.0.conv_1x1.bias (256,)
+  + detector.backbone.vision_backbone.interactive_convs.0.conv_1x1.weight (256, 256, 1, 1)
+  + detector.backbone.vision_backbone.interactive_convs.0.conv_3x3.bias (256,)
+  + detector.backbone.vision_backbone.interactive_convs.0.conv_3x3.weight (256, 256, 3, 3)
+  + detector.backbone.vision_backbone.interactive_convs.0.dconv_2x2_0.bias (512,)
+  + detector.backbone.vision_backbone.interactive_convs.0.dconv_2x2_0.weight (1024, 512, 2, 2)
+  + detector.backbone.vision_backbone.interactive_convs.0.dconv_2x2_1.bias (256,)
+  + detector.backbone.vision_backbone.interactive_convs.0.dconv_2x2_1.weight (512, 256, 2, 2)
+  + detector.backbone.vision_backbone.interactive_convs.1.conv_1x1.bias (256,)
+  + detector.backbone.vision_backbone.interactive_convs.1.conv_1x1.weight (256, 512, 1, 1)
+  + detector.backbone.vision_backbone.interactive_convs.1.conv_3x3.bias (256,)
+  + detector.backbone.vision_backbone.interactive_convs.1.conv_3x3.weight (256, 256, 3, 3)
+  + detector.backbone.vision_backbone.interactive_convs.1.dconv_2x2.bias (512,)
+  + detector.backbone.vision_backbone.interactive_convs.1.dconv_2x2.weight (1024, 512, 2, 2)
+  + detector.backbone.vision_backbone.interactive_convs.2.conv_1x1.bias (256,)
+  + detector.backbone.vision_backbone.interactive_convs.2.conv_1x1.weight (256, 1024, 1, 1)
+  + detector.backbone.vision_backbone.interactive_convs.2.conv_3x3.bias (256,)
+  + detector.backbone.vision_backbone.interactive_convs.2.conv_3x3.weight (256, 256, 3, 3)
+  + detector.backbone.vision_backbone.propagation_convs.0.conv_1x1.bias (256,)
+  + detector.backbone.vision_backbone.propagation_convs.0.conv_1x1.weight (256, 256, 1, 1)
+  + detector.backbone.vision_backbone.propagation_convs.0.conv_3x3.bias (256,)
+  + detector.backbone.vision_backbone.propagation_convs.0.conv_3x3.weight (256, 256, 3, 3)
+  + detector.backbone.vision_backbone.propagation_convs.0.dconv_2x2_0.bias (512,)
+  + detector.backbone.vision_backbone.propagation_convs.0.dconv_2x2_0.weight (1024, 512, 2, 2)
+  + detector.backbone.vision_backbone.propagation_convs.0.dconv_2x2_1.bias (256,)
+  + detector.backbone.vision_backbone.propagation_convs.0.dconv_2x2_1.weight (512, 256, 2, 2)
+  + detector.backbone.vision_backbone.propagation_convs.1.conv_1x1.bias (256,)
+  + detector.backbone.vision_backbone.propagation_convs.1.conv_1x1.weight (256, 512, 1, 1)
+  + detector.backbone.vision_backbone.propagation_convs.1.conv_3x3.bias (256,)
+  + detector.backbone.vision_backbone.propagation_convs.1.conv_3x3.weight (256, 256, 3, 3)
+  + detector.backbone.vision_backbone.propagation_convs.1.dconv_2x2.bias (512,)
+  + detector.backbone.vision_backbone.propagation_convs.1.dconv_2x2.weight (1024, 512, 2, 2)
+  + detector.backbone.vision_backbone.propagation_convs.2.conv_1x1.bias (256,)
+  + detector.backbone.vision_backbone.propagation_convs.2.conv_1x1.weight (256, 1024, 1, 1)
+  + detector.backbone.vision_backbone.propagation_convs.2.conv_3x3.bias (256,)
+  + detector.backbone.vision_backbone.propagation_convs.2.conv_3x3.weight (256, 256, 3, 3)
+--- tracker.model top-level groups
+{'maskmem_tpos_enc': 1, 'interactivity_no_mem_embed': 1, 'no_obj_embed_spatial': 1, 'output_valid_embed': 1, 'output_invalid_embed': 1, 'interactive_mask_downsample.weight': 1, 'interactive_mask_downsample.bias': 1, 'transformer.encoder': 122, 'maskmem_backbone.mask_downsampler': 18, 'maskmem_backbone.pix_feat_proj': 2, 'maskmem_backbone.fuser': 18, 'no_obj_ptr_linear.weight': 1, 'no_obj_ptr_linear.bias': 1, 'image_pe_layer.positional_encoding_gaussian_matrix': 1, 'interactive_sam_prompt_encoder.pe_layer': 1, 'interactive_sam_prompt_encoder.point_embeddings': 4, 'interactive_sam_prompt_encoder.not_a_point_embed': 1, 'interactive_sam_prompt_encoder.mask_downscaling': 10, 'interactive_sam_prompt_encoder.no_mask_embed': 1, 'interactive_sam_mask_decoder.transformer': 82, 'interactive_sam_mask_decoder.iou_token': 1, 'interactive_sam_mask_decoder.mask_tokens': 1, 'interactive_sam_mask_decoder.obj_score_token': 1, 'interactive_sam_mask_decoder.output_upscaling': 6, 'interactive_sam_mask_decoder.conv_s0': 2, 'interactive_sam_mask_decoder.conv_s1': 2, 'interactive_sam_mask_decoder.output_hypernetworks_mlps': 24, 'interactive_sam_mask_decoder.iou_prediction_head': 6, 'interactive_sam_mask_decoder.pred_obj_score_head': 6, 'sam_mask_decoder.transformer': 82, 'sam_mask_decoder.iou_token': 1, 'sam_mask_decoder.obj_score_token': 1, 'sam_mask_decoder.mask_tokens': 1, 'sam_mask_decoder.output_upscaling': 6, 'sam_mask_decoder.conv_s0': 2, 'sam_mask_decoder.conv_s1': 2, 'sam_mask_decoder.output_hypernetworks_mlps': 18, 'sam_mask_decoder.iou_prediction_head': 6, 'sam_mask_decoder.pred_obj_score_head': 6, 'obj_ptr_proj.layers': 6, 'interactive_obj_ptr_proj.layers': 6, 'obj_ptr_tpos_proj.weight': 1, 'obj_ptr_tpos_proj.bias': 1}

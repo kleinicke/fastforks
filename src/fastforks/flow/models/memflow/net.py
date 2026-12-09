@@ -33,6 +33,7 @@ from torch import nn
 from fastforks._core.export_sampling import export_bilinear
 from fastforks._core.sampling import grid_sample
 from fastforks._core.tracing import in_onnx_export
+from fastforks.flow._raft import coords_grid
 from fastforks.shared.cuda_softmax import softmax_rows_
 
 if TYPE_CHECKING:
@@ -172,12 +173,6 @@ class Attention(nn.Module):
         """Build the projection."""
         super().__init__()
         self.to_qk = nn.Conv2d(DIM, 2 * DIM, 1, bias=False)
-
-
-def coords_grid(b: int, h: int, w: int, device: torch.device) -> torch.Tensor:
-    """`[B, 2, h, w]` pixel coordinates (x, y)."""
-    y, x = torch.meshgrid(torch.arange(h, device=device), torch.arange(w, device=device), indexing="ij")
-    return torch.stack([x, y]).float()[None].expand(b, -1, -1, -1)
 
 
 class CorrBlock:

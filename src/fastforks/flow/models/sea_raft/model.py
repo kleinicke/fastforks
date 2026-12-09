@@ -8,11 +8,12 @@ import torch
 import torch.nn.functional as F
 
 from fastforks._core.checkpoint import check_fits
+from fastforks.flow._raft import BasicBlock
 from fastforks.flow._runner import Forward, Runner
 from fastforks.shared import mlx_wrap
 from fastforks.shared.bn_fold import fold_bn
 
-from .net import MEDIUM, SEARAFT, SMALL, BasicBlock
+from .net import MEDIUM, SEARAFT, SMALL
 from .params import Params
 
 if TYPE_CHECKING:

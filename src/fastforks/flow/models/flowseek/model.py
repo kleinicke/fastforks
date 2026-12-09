@@ -11,13 +11,14 @@ import torch.nn.functional as F
 from fastforks._core.checkpoint import check_fits
 from fastforks._core.half import half_weights
 from fastforks._core.patch import override
+from fastforks.flow._raft import BasicBlock, BasicUpdateBlock, ConvNextBlock, ResNetFPN
 from fastforks.flow._runner import Forward, Runner
 from fastforks.kernels import cudnn_hacc, dpt_fused, dw_conv, flow_upsample, flowseek_corr, raft_flow
 from fastforks.shared import cnn_kernels, mlx_wrap
 from fastforks.shared.cnn_kernels import fold_bn
 from fastforks.shared.depth_anything_v2 import sdpa_attention, use_fast_vit
 
-from .net import BasicBlock, BasicUpdateBlock, ConvNextBlock, FlowSeek, ResNetFPN
+from .net import FlowSeek
 from .params import Params
 
 if TYPE_CHECKING:
