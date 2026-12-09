@@ -21,6 +21,8 @@ Template: "Release Fastforks 0.4.0" (6b6dff639 on main).
 | lint | `uv run --frozen ruff check` | All checks passed |
 | types | `uv run --frozen ty check` | All checks passed |
 | rule tests | `review/cpu_tests.sh --light <wt> rel041-rules tests/test_policy.py test_contract.py test_docs.py test_testuser_fixes_{1..5}.py test_review_r1c.py test_review_r2{,b,c}.py test_release.py test_repo_hygiene.py` | 3045 passed, 113 skipped, 37.9 s |
+| GPU goldens (families changed since the GPU suite) | `gpulock timeout 290 uv run --group vision pytest tests/test_golden.py -k "test_gpu and (cellpose or sam2)"` (light capped unit, 6 GB) | 10 passed (cellpose-sam, sam2.1 tiny/small/base-plus/large; portable + kernels), 35.9 s |
+| full CPU suite | `review/cpu_tests.sh <wt> rel041-full` (20 GB, --slow) | stopped by the maintainer after 181 passed, 45 skipped, 0 failed: the full suite ran on dev/v0.4.1 earlier; the final commits since are lint, Windows data and hygiene only |
 
 ## 3. Publish checks (publish.yml steps, anonymous requests, no token)
 
@@ -28,9 +30,22 @@ Template: "Release Fastforks 0.4.0" (6b6dff639 on main).
 |---|---|---|
 | kernel binaries on HF | `uv run --frozen python tools/check_urls.py --kernels` (capped unit) | exit 0, 945/945 ok |
 | dists | `uv run --frozen python tools/build_dists.py` | fastforks 0.4.1 (11.5 kB), fastforks_core 0.4.1 (8.1 MB, 3383 files), fastforks_nc 0.4.1 (0.73 MB, 278 files); no machine paths or token patterns in the wheels |
+| all weight + kernel URLs | `uv run --frozen python tools/check_urls.py` | 1717 ok, 21 broken: all HTTP 401 of gated third-party repos (DINOv3, SAM 3, SAM 3D Body, VGGT-Omega, RMBG-2.0), expected for anonymous requests (the reason `--kernels` leaves weights out) |
+| fp16 copies (not covered by check_urls) | one-off script: `remote_size(hub_url(spec.fp16.url))` for every card weight with `fp16` | 83/83 ok, sizes as recorded |
 
 ## Release tree content (open decision)
 
 `git diff origin/main release/v0.4.1` adds 2203 files under `results/` (1931 under `results/kgap_trt`: driver scripts,
 raw jsonl, logs) and 11 under `review/` (maintainer run scripts); 0.4.0 shipped 63 results files and no `review/`.
 38 of the new results files are referenced by shipped files (src, tests, docs, tools, README, CHANGELOG).
+
+## ComfyUI (not published)
+
+`tools/comfyui_validate.py plan` (CPU, no weights): 540 cases (68 heavy). The validation `run` itself (GPU, hours) was
+not repeated. Registry metadata `integrations/comfyui/pyproject.toml` is at 0.4.1 (`fastforks>=0.4.1`).
+
+## GitHub release notes (to use with the tag)
+
+The `## 0.4.1 (2026-12-10)` section of CHANGELOG.md, plus: "The full CPU suite was not rerun on the final commit (its
+last commits since the full run are lint, Windows validation data and repository hygiene only); the rule tests, lint,
+the GPU goldens of the changed families and the URL checks passed on it."
