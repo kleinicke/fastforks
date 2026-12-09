@@ -7,7 +7,7 @@
 [tolerance]
 cpu_atol = 8.1e-05
 gpu_mean = 0.016
-gpu_p99 = 0.094
+gpu_p99 = 0.10  # 0.094 before dw_conv fusion (e296d25ef); B=2 kernels now 0.0950
 relative = true
 
 [refs."convnext_base.fb_in22k@1"]

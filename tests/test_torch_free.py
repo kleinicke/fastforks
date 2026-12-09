@@ -534,6 +534,7 @@ def _refs() -> list[str]:
     return [ref for refs in TORCH_FREE.values() for ref in refs]
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize("ref", _refs())
 def test_model_module_without_torch(ref):
     """The model module and its `mlx_net` import torch-free, and its MLX runners compute on NumPy arrays."""

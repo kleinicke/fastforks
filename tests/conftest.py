@@ -4,6 +4,7 @@ import gc
 import os
 import shutil
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -156,8 +157,27 @@ def _sweep_ref(item: pytest.Item) -> str | None:
     return callspec.params.get("ref")
 
 
+def _skip_unavailable_backends(items) -> None:
+    """`mlx` tests need the `mlx` package, `mps` tests an Apple GPU: one skip with a reason here instead of a guard in
+    each test (`tests/test_test_setup.py` requires the marks). Same outcome as the in-body guards they replace."""
+    import importlib.util  # noqa: PLC0415
+
+    mlx = [i for i in items if i.get_closest_marker("mlx")]
+    if mlx and importlib.util.find_spec("mlx") is None:
+        for item in mlx:
+            item.add_marker(pytest.mark.skip(reason="mlx: the mlx package is not installed"))
+    mps = [i for i in items if i.get_closest_marker("mps")]
+    if mps:
+        import torch  # noqa: PLC0415 - only when MPS tests were collected
+
+        if not torch.backends.mps.is_available():
+            for item in mps:
+                item.add_marker(pytest.mark.skip(reason="mps: no Apple GPU (MPS)"))
+
+
 def pytest_collection_modifyitems(config, items):
-    """Tests marked `slow` are skipped without `--slow`, tests marked `gpu` without a usable CUDA device. The
+    """Tests marked `slow` are skipped without `--slow`, tests marked `gpu` without a usable CUDA device, `mlx` / `mps`
+    without the package / an Apple GPU. The
     ref-parametrized tests of `LOAD_ONCE` modules run as one block, grouped by ref (in collection order within a ref),
     at the place of the first of them: `sweep_model` then loads each model once. Tests do not depend on order."""
     if not config.getoption("--slow"):
@@ -172,6 +192,17 @@ def pytest_collection_modifyitems(config, items):
         if not torch.cuda.is_available():
             for item in gpu:
                 item.add_marker(pytest.mark.skip(reason="gpu: no usable CUDA device"))
+    _skip_unavailable_backends(items)
+    done = os.environ.get("FF_DESELECT_FILE")  # node ids (one per line) that passed in an earlier run
+    if done:
+        skip_ids = set(Path(done).read_text().split("\n"))
+        gone = [i for i in items if i.nodeid in skip_ids]
+        items[:] = [i for i in items if i.nodeid not in skip_ids]
+        config.hook.pytest_deselected(items=gone)
+    for item in items:  # `pytest -n N --dist loadgroup`: a ref block / a module stays on one worker (models load once)
+        ref = _sweep_ref(item)
+        group = f"ref:{ref}" if ref is not None else "mod:" + item.nodeid.split("::")[0]
+        item.add_marker(pytest.mark.xdist_group(group))
     block = [i for i in items if _sweep_ref(i) is not None]
     if block:
         first = items.index(block[0])
@@ -196,3 +227,31 @@ def _local_urls(monkeypatch):
     monkeypatch.setattr(files, "_INSECURE_OK", True)
     monkeypatch.setattr(files, "_ping", lambda _url: None)  # no download-count requests (test_files checks them)
     monkeypatch.setattr(files, "_COUNTED", set())
+
+
+_XDIST_CONTROLLER = False  # under `-n`, the controller sees every report again: only the workers write timings
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    global _XDIST_CONTROLLER  # noqa: PLW0603
+    _XDIST_CONTROLLER = bool(getattr(config.option, "numprocesses", None)) and not hasattr(config, "workerinput")
+
+
+def pytest_runtest_logreport(report: pytest.TestReport) -> None:
+    """`FF_TEST_TIMINGS=<file>`: append one JSON line per finished test phase (`worker`, `id`, `phase`, `sec`,
+    `outcome`), also from xdist workers, so a run's time per file / ref / worker can be summed afterwards
+    (`pytest -v` logs have no times). Off by default."""
+    path = os.environ.get("FF_TEST_TIMINGS")
+    if not path or _XDIST_CONTROLLER:
+        return
+    import json  # noqa: PLC0415
+
+    row = {
+        "worker": os.environ.get("PYTEST_XDIST_WORKER", "main"),
+        "id": report.nodeid,
+        "phase": report.when,
+        "sec": round(report.duration, 3),
+        "outcome": report.outcome,
+    }
+    with Path(path).open("a") as f:  # one short write per line: appends from several workers do not interleave
+        f.write(json.dumps(row) + "\n")

@@ -86,6 +86,7 @@ dev = [
   "opencv-python-headless>=4.10",  # tests only: oracle for fastforks.stereo.geometry
   "pre-commit==4.7.0",
   "pytest==9.1.1",
+  "pytest-xdist==3.8.0",
   "ruff==0.17.2",
   "ty==0.0.91",
 ]

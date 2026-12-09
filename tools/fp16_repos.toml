@@ -364,13 +364,6 @@ source = "b08354fdef9d217fc07df517162c1ae6f473e091c48b9575dc339e0bd538b1b6"
 keep = ["head.", "patch_embed.", "stages.0.", "stages.1.blocks.0.local_conv.", "stages.1.blocks.1.local_conv.", "stages.1.downsample.", "stages.2.blocks.0.local_conv.", "stages.2.blocks.1.local_conv.", "stages.2.blocks.2.local_conv.", "stages.2.blocks.3.local_conv.", "stages.2.blocks.4.local_conv.", "stages.2.blocks.5.local_conv.", "stages.2.downsample.", "stages.3.blocks.0.local_conv.", "stages.3.blocks.1.local_conv.", "stages.3.downsample."]
 file = { "tiny-vit-11m-224-dist-in22k-ft-in1k-fp16.safetensors" = "b269474a09922b063987e46c99e4853c14edd1d006fc026bfd96d925a53184fb" }
 
-[sam2-1-hiera-tiny-fp16]
-revision = "e6ae1c6435115c48f36ff468cb1e172833e18c0a"
-licence = "Apache-2.0"
-source = "7402e0d864fa82708a20fbd15bc84245c2f26dff0eb43a4b5b93452deb34be69"
-keep = ["image_encoder.neck.", "image_encoder.trunk.blocks.0.", "image_encoder.trunk.blocks.1.", "image_encoder.trunk.blocks.10.proj.", "image_encoder.trunk.blocks.2.", "image_encoder.trunk.blocks.3.attn.", "image_encoder.trunk.blocks.3.proj.", "image_encoder.trunk.blocks.4.attn.", "image_encoder.trunk.blocks.4.mlp.layers.1.", "image_encoder.trunk.blocks.5.attn.", "image_encoder.trunk.blocks.6.attn.", "image_encoder.trunk.blocks.6.mlp.layers.1.", "image_encoder.trunk.blocks.7.attn.", "image_encoder.trunk.blocks.7.mlp.layers.1.", "image_encoder.trunk.blocks.8.attn.", "image_encoder.trunk.blocks.9.attn.", "image_encoder.trunk.blocks.9.mlp.layers.0.", "image_encoder.trunk.patch_embed.", "memory_encoder.", "no_mem_embed", "no_mem_pos_enc", "no_obj_embed_spatial", "no_obj_ptr", "sam_mask_decoder.", "sam_prompt_encoder."]
-file = { "sam2-1-hiera-tiny-fp16.safetensors" = "e655df50b500af5c54447ffb42d3c5420895bc914cbee5e55d32ced0e0d4a764" }
-
 [loftr-outdoor-fp16]
 revision = "843e670011361c50f6cb53bd4718a4b440b58a87"
 licence = "Apache-2.0"
@@ -435,13 +428,6 @@ licence = "MIT"
 source = "cfeab6b10077ad9bd4097b82b029737221bfbbbd3b4dfca5fc0feaf860276506"
 file = { "depthsplat-small-re10k-fp16.safetensors" = "72e3330ab159f98a068522d82a656853decda0fe99c752946b231af77140fdc1" }
 
-[sam2-1-hiera-small-fp16]
-revision = "27fdecd306e68d2d033606d6b42e53162ae462dc"
-licence = "Apache-2.0"
-source = "6d1aa6f30de5c92224f8172114de081d104bbd23dd9dc5c58996f0cad5dc4d38"
-keep = ["image_encoder.neck.", "image_encoder.trunk.blocks.0.", "image_encoder.trunk.blocks.1.", "image_encoder.trunk.blocks.10.attn.", "image_encoder.trunk.blocks.11.attn.", "image_encoder.trunk.blocks.11.mlp.layers.1.", "image_encoder.trunk.blocks.12.", "image_encoder.trunk.blocks.13.attn.", "image_encoder.trunk.blocks.14.attn.proj.", "image_encoder.trunk.blocks.14.proj.", "image_encoder.trunk.blocks.15.attn.proj.", "image_encoder.trunk.blocks.2.", "image_encoder.trunk.blocks.3.attn.", "image_encoder.trunk.blocks.3.mlp.layers.1.", "image_encoder.trunk.blocks.3.proj.", "image_encoder.trunk.blocks.4.attn.", "image_encoder.trunk.blocks.4.mlp.layers.1.", "image_encoder.trunk.blocks.5.attn.", "image_encoder.trunk.blocks.5.mlp.layers.1.", "image_encoder.trunk.blocks.6.attn.", "image_encoder.trunk.blocks.6.mlp.layers.0.", "image_encoder.trunk.blocks.7.attn.", "image_encoder.trunk.blocks.7.mlp.layers.0.", "image_encoder.trunk.blocks.8.attn.", "image_encoder.trunk.blocks.8.mlp.layers.1.", "image_encoder.trunk.blocks.9.", "image_encoder.trunk.patch_embed.", "memory_encoder.", "no_mem_embed", "no_mem_pos_enc", "no_obj_embed_spatial", "no_obj_ptr", "sam_mask_decoder.", "sam_prompt_encoder."]
-file = { "sam2-1-hiera-small-fp16.safetensors" = "6bc60aad413a4d96b0b3e9888ef8ed548244865d5e4f49d1ac3543114f2ad299" }
-
 [efficientvit-sam-l1-fp16]
 revision = "b7f3763beb629e187870efa91e625057f3677567"
 licence = "Apache-2.0"
@@ -454,13 +440,6 @@ revision = "4831b5dab3bde144dbc2a5e75748142d75d6d74b"
 licence = "Apache-2.0"
 source = "8493c7a69e02c85b9382fbb3c7b8b539b36bc08ede744b9e99feb739a0129f4b"
 file = { "bootstapir-fp16.safetensors" = "cea70a2539cd2e8000ac5c319af0898d24720d65b62c57482eba51fc10871810" }
-
-[sam2-1-hiera-base-plus-fp16]
-revision = "94d6bda00dc07347667bed257a5ba49c3d985966"
-licence = "Apache-2.0"
-source = "a2345aede8715ab1d5d31b4a509fb160c5a4af1970f199d9054ccfb746c004c5"
-keep = ["image_encoder.neck.", "image_encoder.trunk.blocks.0.", "image_encoder.trunk.blocks.1.", "image_encoder.trunk.blocks.10.", "image_encoder.trunk.blocks.11.attn.", "image_encoder.trunk.blocks.11.mlp.layers.0.", "image_encoder.trunk.blocks.12.", "image_encoder.trunk.blocks.13.", "image_encoder.trunk.blocks.14.", "image_encoder.trunk.blocks.15.attn.", "image_encoder.trunk.blocks.15.mlp.layers.1.", "image_encoder.trunk.blocks.16.attn.", "image_encoder.trunk.blocks.16.mlp.layers.0.", "image_encoder.trunk.blocks.17.attn.", "image_encoder.trunk.blocks.17.mlp.layers.1.", "image_encoder.trunk.blocks.18.attn.", "image_encoder.trunk.blocks.18.mlp.layers.1.", "image_encoder.trunk.blocks.19.", "image_encoder.trunk.blocks.2.", "image_encoder.trunk.blocks.20.", "image_encoder.trunk.blocks.21.proj.", "image_encoder.trunk.blocks.22.attn.proj.", "image_encoder.trunk.blocks.23.attn.proj.", "image_encoder.trunk.blocks.3.", "image_encoder.trunk.blocks.4.", "image_encoder.trunk.blocks.5.", "image_encoder.trunk.blocks.6.", "image_encoder.trunk.blocks.7.", "image_encoder.trunk.blocks.8.", "image_encoder.trunk.blocks.9.", "image_encoder.trunk.patch_embed.", "memory_encoder.", "no_mem_embed", "no_mem_pos_enc", "no_obj_embed_spatial", "no_obj_ptr", "sam_mask_decoder.", "sam_prompt_encoder."]
-file = { "sam2-1-hiera-base-plus-fp16.safetensors" = "5644090643f3811062797205dc60676178ded11d1f656a139e3792e0bf1912df" }
 
 [dinov2-vitb14-fp16]
 revision = "6457bb8f6fe0f84cccc81e7f6e8c57684c0e1b4e"
