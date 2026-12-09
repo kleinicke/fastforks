@@ -1,7 +1,24 @@
 # Changelog
 
-## Unreleased
+## 0.4.1 (2026-12-10)
 
+- Float16 CUDA runs download a half-size float16 copy of the weights where the card lists one (83 weight files in 32
+  families, `fastforks/<model>-fp16` on Hugging Face, pinned by revision) when the float32 file is not on disk. Each copy
+  builds the same model as the float32 file (checked bit for bit per variant, `tools/fp16_identity.py`); a float32 file
+  already on disk is still used and cast on load. The three `sam2.1` image-and-video models (tiny, small, base-plus)
+  serve the float32 file for now: their float16 copies rounded tensors that the video mode keeps in float32, and they
+  return once the corrected copies are uploaded.
+- Faster CUDA kernels mode in many families (new fused kernels, CUDA graphs pinned for more inputs): for example `sam-vit-b` 31.9 -> 22.2 ms, `cellpose-sam` 677x677 326 -> 219 ms,
+  `oneformer-swinl-ade20k` 1024x2048 106 -> 70 ms (RTX 5060 Ti). The speed and memory rows of kernels and portable are
+  measured again (1139 rows), and `auto` follows them: it stays on portable where kernels measured no faster.
+- `cellpose-sam` scores are deterministic: they were summed with an atomic `index_add_` (run-to-run noise in the last
+  bits), now in a fixed order.
+- Windows: the rebuilt kernel libraries (`fvm_conv`, `dpt_fused`, `cutlass_conv`, `igev`) are validated on Windows for
+  17 families (golden checks on an RTX 5060 Ti); `docs/windows_test_checklist.md` lists the pre-release checks.
+- The `gem-x-body` golden is a CPU self-reference of the port (its generator and settings are pinned in
+  `tools/golden/gemx.py`), not an output of NVIDIA's original code.
+- Developers: `tools/gpu_suite.py` takes the GPU lock command from `--lock` or `FF_GPU_LOCK` and refuses to start
+  without it or `--no-lock`. The repository passes `ruff format --check`, `ruff check` and `ty check` again.
 - Apple MLX MEMFOF (all four checkpoints) faster: the 512 and 1024 channel 3 x 3 convolutions run as the float32 Winograd Metal kernel. M1 Pro, 1080x1920 `memfof`, alternating runs: float16 3.2 -> 2.2 s (MPS 2.8), float32 3.9 -> 2.8 s; process peak footprint float16 about 1.95 -> 2.0 to 2.15 GB, float32 2.25 to 2.55 -> 3.1 to 3.2 GB (the transformed weights are held). The 2x checkpoints `memfof-kitti` / `-sintel` gain less (float16 15.7 -> 14.3 to 14.6 s, float32 18.9 to 20.0 -> 18.3 to 18.6 s; float32 peak 4.1 -> 4.4 to 4.6 GB). float32 flows move by at most 1e-5 px and stay as close to torch CPU float32; float16 flows move by at most 0.002 px, within their own float16 error.
 - Apple MLX MatAnyone faster: the float32 sensory-memory convolution (512 -> 768) runs as the F(4,3) Winograd Metal kernel and the memory readout's top-30 as a Metal kernel instead of `mx.topk`. M1 Pro, float16, one 1080x1920 image 3197 -> 2889 ms (MPS 3080), a 22-frame 1080p video 19.1 -> 15.4 s; peak footprint of the image call up about 0.35 GB (1.42 -> 1.77 GB). The top-30 values are bit for bit as before; float32 alphas stay as close to torch CPU, float16 alphas move within their own float16 error.
 - Apple MLX Fast-ACVNet / Fast-ACVNet+ slightly faster: the superpixel softmax and 3 x 3 up-sampling run as the Metal kernel LiteAnyStereo V2 already used, now shared (about 8 -> 0.5 ms alone; `fast-acvnet-plus-sceneflow` float16 994x1482 whole net about 1.5 % faster in interleaved runs). Disparities move by at most 1e-5 px, no farther from torch CPU float32; LiteAnyStereo V2 is bit for bit unchanged.
