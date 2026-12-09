@@ -329,7 +329,7 @@ pins', torch defaults (OMP unset, 8 threads), each of OMP / threads / expandable
 cudaMallocAsync. Outputs are bitwise identical to eager in every case; the graph speed-up is the same in all native
 runtimes (clipseg 4.41 -> 2.78, big-lama 28.3 -> 19.9, geocalib 51.5 -> 29.0, d-fine-s 8.78 -> 2.43, rtmo-s 5.59 ->
 2.83 ms on defaults), cumulative time to request 15 is lower in every runtime, and expandable_segments changes
-neither speed nor parity (reserved equal or lower). cudaMallocAsync: same parity and speed-up but +150..400 MB
+neither speed nor parity (reserved a few MB either way; d-fine-s +20 MB in speed_check). cudaMallocAsync: same parity and speed-up but +150..400 MB
 reserved with graphs. So only the allocator matters (for memory); OMP and the torch thread count do not. Policy
-unchanged here; proposal on branch dev/v0.4.2-graph-defaults.
+unchanged here; proposal (diff, numbers, risks) on branch dev/v0.4.2-graph-defaults: graphhost/proposal.txt there.
 results/kopt_2026-12-09/graphhost/ (table.txt).
