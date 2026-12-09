@@ -504,7 +504,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | [`clip-b16-laion2b`](models/features.md#clip) | – | 15.5 ms · portable fp16 | 15.1 ms · portable fp16 | 1.83 ms · kernels fp16 | 1.13 ms · kernels fp16 | 1.48 ms · kernels fp16 | – | – |
 | [`clip-b16-openai`](models/features.md#clip) | – | 15.9 ms · portable fp16 | 14.4 ms · portable fp16 | 1.81 ms · kernels fp16 | 1.13 ms · kernels fp16 | 1.48 ms · kernels fp16 | – | – |
 | [`clip-h14-378-dfn5b`](models/features.md#clip) | – | 111 ms · portable fp16 | 110 ms · portable fp16 | 12.0 ms · kernels fp16 | 3.99 ms · kernels fp16 | 12.5 ms · portable fp16 | – | – |
-| [`clip-h14-dfn5b`](models/features.md#clip) | – | 110 ms · portable fp16 | 108 ms · portable fp16 | 13.8 ms · portable fp16 | 3.98 ms · kernels fp16 | 11.2 ms · kernels fp16 | – | – |
+| [`clip-h14-dfn5b`](models/features.md#clip) | – | 110 ms · portable fp16 | 107 ms · portable fp16 | 13.8 ms · portable fp16 | 3.98 ms · kernels fp16 | 11.2 ms · kernels fp16 | – | – |
 | [`clip-h14-laion2b`](models/features.md#clip) | – | 102 ms · portable fp16 | 107 ms · portable fp16 | 12.1 ms · portable fp16 | 3.99 ms · kernels fp16 | 11.3 ms · kernels fp16 | – | – |
 | [`clip-l14-336-openai`](models/features.md#clip) | – | 61.6 ms · portable fp16 | 56.8 ms · portable fp16 | 6.43 ms · kernels fp16 | 2.56 ms · kernels fp16 | 5.54 ms · kernels fp16 | – | – |
 | [`clip-l14-datacompxl`](models/features.md#clip) | – | 56.0 ms · portable fp16 | 55.2 ms · portable fp16 | 6.50 ms · kernels fp16 | 2.55 ms · kernels fp16 | 5.44 ms · kernels fp16 | – | – |

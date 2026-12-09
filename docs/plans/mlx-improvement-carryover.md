@@ -1202,6 +1202,23 @@ after that one; filled = the run after. First call in s, never built / evicted /
   (swap), the change applies to them too. SAM 2 / SAM 3 / GEM-X / SAM 3D Body: no `mlx_vit` block rope of their own.
 
 - First-load phases after the checkpoint read-ahead (2026-12-09, cold, scratch cache): `sapiens2-seg-1b` 12.0 s, of it 4.2 s `mx.save_safetensors` to the external disk and about 5 s the f64 -> f32 -> f16 cast of the Swin tables in `swin_sr/mlx_net.py` (`swin.arr` / `derived` via `.double()`); left, it is hashed into the Sapiens2 cache keys (a change rebuilds every cache). `megaflow` 8.0 s (write 2.5 s, `np.ascontiguousarray` 2.6 s in `mlx_flow.put`), `s2m2-xl` 4.3 s, `sam-vit-h` 5.1 s, `nnfoundation-vit` 6.1 s, `sapiens-seg-1b-goliath` 10.2 s (write 3.5 s). `clip-h14-dfn5b` is 5.3 s since the lazy twin (its survey row of 17 s is stale), `pe-spatial-g14-448` 36-37 s (was 52 s; swap-bound, 6 GB peak). `loma-g`: weights missing, not measured.
+- Multi-file first loads (2026-12-09, M1 Pro 16 GB, float16, scratch cache, new process per run, external disk 0.84 GB/s).
+  Stable Diffusion 2 ports (`shared/sd2/mlx_net.load`; marigold, marigold-normals, lotus, stablenormal, depthfm), phases of
+  a `marigold-depth-v1-1` miss before the change (18.5 s): torch import 0.6 (overlaps nothing), text encoder 5.7 (1.36 GB
+  mapped f32 file, faulted in with small reads, 2 tokens of compute), UNet `prepare_unet` 6.9 (3.46 GB), VAE 1.2, cast
+  `_store` 1.4, `mx.save_safetensors` 2.5 (1.85 GB write), first call 2.9. `convert_cached` read ahead only single-file
+  variants, so none of it overlapped. Fixed: `read_ahead_weights(ctx, 2, 0, 1)` in the builder (one thread, files in
+  consumption order): 18.5 / 18.2 / 18.9 -> 10.9 / 10.4 / 10.1 s (3 interleaved pairs), `depthfm-v1` (ckpt + VAE) 12.1 /
+  10.7 / 10.4 -> 8.1 / 7.7 / 7.8 s; cache arrays bit-identical (770 compared). What is left: 5.2 GB / 0.84 = 6.2 s of
+  read floor, cast 1.3, write 2.5. Not tried: overlapping the cache write with the read (needs the whole converted dict
+  first), a text encoder without torch (the hand-written CLIP text tower would change the cache layout and the torch
+  import stays for the default outputs anyway). Cached load 0.13 s (lazy), first call 2.9 s = reading the 1.85 GB
+  weights at 0.84 GB/s (as the longest cached loads below). `marigold-v2-depth` has no conversion (single 9 GB NF4 file
+  opened lazily, torch-free): load 0.12-0.23 s, nothing to do. lotus / marigold-normals / stablenormal raw weights are not
+  on this Mac (their golden tests cannot run here): same loader, so the same fix applies; not measured.
+- `clip-h14-dfn5b` survey row re-measured (2026-12-09, filled caches, priming run first): load 0.16 s (was 17.1 / 18.1 s,
+  the eager twin and conversion of 12-07), first call 0.135 s float16 (0.293 s), 107.1 ms warm; float32 0.23 s / 0.154 s,
+  127.4 ms. It did not stay stale after one run, so no shader-eviction effect to chase.
 - Longest cached loads (2026-12-09, M1 Pro 16 GB, float16, filled conversion cache on /Volumes/Daten, new process per run,
   per-phase timing of `_read_cached`): all at the external disk's read speed, no code change. `pe-core-g14-448` (3.76 GB)
   4.55 s, of it `mx.load` 0.002 s (lazy), `mx.eval` of the weights 4.51 s, nothing else (peak 3.58 GB = the weights); a
