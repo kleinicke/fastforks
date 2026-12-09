@@ -339,6 +339,27 @@ def _builder_matches(ref: str) -> bool:
     return _installed_version(name) == version  # a cached build need not import the provider
 
 
+def host_runtime(device: torch.device) -> tuple[object, ...]:
+    """The host part of a profile: torch, GPU, allocator (+ its env settings), Triton fusion, OMP and torch threads.
+
+    Shipped profiles were measured with OMP_NUM_THREADS=4 and one torch thread; another host runtime runs eagerly.
+    """
+    allocator = torch.cuda.get_allocator_backend()
+    settings = (os.getenv("PYTORCH_ALLOC_CONF"), os.getenv("PYTORCH_CUDA_ALLOC_CONF"))
+    backend_only = f"backend:{allocator}"
+    if all(setting in (None, backend_only) for setting in settings):
+        settings = (None, None)
+    return (
+        str(torch.__version__),
+        _gpu_name(device),
+        allocator,
+        *settings,
+        os.getenv("TRITON_DEFAULT_FP_FUSION"),
+        os.getenv("OMP_NUM_THREADS"),
+        torch.get_num_threads(),
+    )
+
+
 def allows(model: Model, call: object = None) -> bool:
     """The original public arguments match a graph-on/eager measured pair."""
     if sys.platform != "linux":
@@ -364,20 +385,5 @@ def allows(model: Model, call: object = None) -> bool:
         or not _builder_matches(model.variant.ref)
     ):
         return False
-    allocator = torch.cuda.get_allocator_backend()
-    settings = (os.getenv("PYTORCH_ALLOC_CONF"), os.getenv("PYTORCH_CUDA_ALLOC_CONF"))
-    backend_only = f"backend:{allocator}"
-    if all(setting in (None, backend_only) for setting in settings):
-        settings = (None, None)
-    runtime = (
-        str(torch.__version__),
-        _gpu_name(device),
-        allocator,
-        *settings,
-        os.getenv("TRITON_DEFAULT_FP_FUSION"),
-        os.getenv("OMP_NUM_THREADS"),
-        torch.get_num_threads(),
-        tuple(sorted(model.backend.kernels)),
-        model.backend.weights,
-    )
+    runtime = (*host_runtime(device), tuple(sorted(model.backend.kernels)), model.backend.weights)
     return runtime in profiles and _standard_torch_settings(model) and _gpu_memory(device) >= _MEASURED_VRAM_CLASS

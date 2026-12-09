@@ -285,3 +285,17 @@ results/kopt_2026-12-09/lint/
 ## Metric3D kernels decode: drop dead intermediates before the final upsampling (2026-12-09)
 The kernels-mode Metric3D ViT-L per-call peak was +106 MiB over portable (peak trace: at `upsample_flow` the encoder token maps, the raw and gated context, and the fused GRU state buffers were still referenced by `_decode` locals). `_decode` now deletes them once read; no numeric change (both goldens pass). Per-call peak over the built model at 518x770: kernels 447 -> 307 MiB (portable 341); speed_check peak_alloc 1248 -> 1100 MB, reserved 1372 -> 1186 MB at the same speed (91.0 ms vs floor 90.0, within noise; `check` 0 regressions). Also: the ruff listing on origin/dev/v0.4.1 (not pushed there).
 results/kopt_2026-12-09/vitmem/ (m3d_after.txt, m3d_golden.txt, m3d_speed.jsonl), results/kopt_2026-12-09/lint/v041_ruff.txt
+
+## Profile of popular kernels families; load-time outliers; speed_check flags un-admitted graph pins (2026-12-09)
+
+A kernels speed_check with profiles of ten popular families (grounding-dino-tiny, birefnet, sam3, depth-pro,
+realesrgan-x4plus, loftr-outdoor, sam2.1-hiera-large, depth-anything-v2-l, gmflow regrefine6, big-lama) found them
+GPU-bound and within their floors except big-lama (28.1 vs 19.7 ms). That was the measuring host, not the code: its
+CUDA graph pin admits replay only on the profiles' host runtime (OMP_NUM_THREADS=4, one torch thread, native
+allocator); speed_check's default env runs it eagerly. On that runtime it measures 19.87 ms, peak alloc 219 MB (floor
+19.71 ms / 219 MB). speed_check now marks such rows (`graph_host: mismatch`, from the new
+`linux_graph_defaults.host_runtime`, which `allows` uses too) and `check` names the cause on a regression; a test
+checks every profile is a host runtime plus resources. The 2026-12-07 kernels `load_s` outliers (da3-giant 109 s,
+sapiens2-pose-1b 40 s) are page-cache / HDD-blob artifacts: 5.1 / 1.9 s cold / warm for da3, 1.4 s warm for sapiens2,
+warm kernels load equal to portable; no code change, re-measure in the final pass.
+results/kopt_2026-12-09/prof3/, results/kopt_2026-12-09/startup/.
