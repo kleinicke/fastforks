@@ -38,6 +38,7 @@ def cache(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     monkeypatch.setenv("FASTFORKS_CACHE", str(tmp_path / "cache"))
     monkeypatch.delenv(mlx_cache.KEEP_ENV, raising=False)
     monkeypatch.delenv("FASTFORKS_MLX_CACHE_SRC", raising=False)
+    monkeypatch.setenv("FASTFORKS_MLX_CACHE_SYNC", "1")  # the file is on disk when the load returns
     return tmp_path / "cache" / "mlx"
 
 
@@ -180,6 +181,24 @@ def test_a_failed_write_leaves_no_file_and_the_load_goes_on(
     assert not [p for p in cache.rglob("*") if p.is_file()]  # neither the file nor the temporary one
     monkeypatch.setattr(core_mlx.mx, "save_safetensors", real)
     core_mlx.convert_cached(_ctx(), "toy-v1", _build(mx, []), dtype="float16")
+    assert [p.name.startswith(".") for p in cache.rglob("*") if p.is_file()] == [False]
+
+
+@pytest.mark.mlx
+def test_a_miss_writes_the_file_in_the_background(cache: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    mx = pytest.importorskip("mlx.core")
+    from fastforks._core import mlx as core_mlx  # noqa: PLC0415 - needs MLX
+
+    monkeypatch.delenv("FASTFORKS_MLX_CACHE_SYNC")
+    calls: list[int] = []
+    first = core_mlx.convert_cached(_ctx(), "toy-v1", _build(mx, calls), dtype="float16")
+    assert not first.hit
+    assert first.path is not None
+    assert set(first.arrays) == {"w", "rope"}
+    again = core_mlx.convert_cached(_ctx(), "toy-v1", _build(mx, calls), dtype="float16")  # waits for the writer
+    assert again.hit
+    assert calls == [1]
+    core_mlx.wait_cache_writes()
     assert [p.name.startswith(".") for p in cache.rglob("*") if p.is_file()] == [False]
 
 

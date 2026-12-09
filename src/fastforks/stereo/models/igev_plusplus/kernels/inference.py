@@ -1,7 +1,7 @@
 """Kernels inference path for IGEV++ (general: any input size, no per-size compilation / tuning).
 
 prepare_kernels(model, device), then forward_kernels(model, left, right, iters) (images [1, 3, H, W], 0..255, /32). Built
-from our IGEV-Stereo kernels path (`igev_stereo/kernels/inference.py`, copied: families do not import each other):
+from our IGEV-Stereo kernels path (the shared blocks in `shared/cnn_kernels/igev.py`):
   - pure fp16 weights once; BatchNorm (context encoder, MobileNetV2) kept as an fp32 per-channel affine in the conv
     epilogue; InstanceNorm (feature decoder, the whole cost aggregation) with fp32 statistics applied by the epilogue
     kernel; NHWC / NDHWC throughout
@@ -31,87 +31,24 @@ from fastforks._core.kernels import linear
 from fastforks._core.patch import base_type, override
 from fastforks.kernels import igevpp as igevpp_kernels
 from fastforks.kernels import stereo_ops
-from fastforks.kernels.cutlass_conv import ConvEpiArgs
 from fastforks.shared import cnn_kernels
-from fastforks.shared.cnn_kernels import ACT, CL, bn_affine, conv_ep, conv_fused, cutlass, epilogue, fuse_ok, fused_cfg
+from fastforks.shared.cnn_kernels import ACT, CL, conv_ep, conv_fused, fuse_ok
+from fastforks.shared.cnn_kernels.igev import (
+    basic_conv_in_forward,
+    conv_gru_fast,
+    merge_gru_zr,
+    prepare_context,
+    prepare_encoder,
+    prepare_resblock,
+)
 from fastforks.shared.igev_blocks.net import extractor
 from fastforks.shared.igev_blocks.net import submodule as shared_submodule
 
 from ..net import submodule
 from ..net.submodule import build_gwc_volume_fast, disparity_regression
 
-_TAIL = 3  # cutlass_conv affine act 3: relu(res + relu(conv * s + t))
 STRIP_PIXELS = 640_000  # keep the full-resolution context workspace bounded above the small-graph range
-STRIP_HALO = 16  # full-res rows of receptive field of conv1(7x7) + layer1 + layer2 (14), kept even
 CONVC1_IN = 120  # motion encoder convc1 input: 96 geometry + 18 correlation channels, zero-padded to a multiple of 8
-
-
-def _basic_conv_in_forward(
-    self: nn.Module, x: torch.Tensor
-) -> torch.Tensor:  # BasicConv_IN: conv -> InstanceNorm -> LeakyReLU(0.01)
-    act = ACT["leaky"] if self.relu else 0
-    y = conv_ep(self.conv, x)
-    if not self.use_in:
-        return epilogue(y, None, None, act) if act else y
-    return cnn_kernels.instance_norm(y, self.IN.eps, act)
-
-
-def _resblock_forward(
-    self: nn.Module, x: torch.Tensor
-) -> torch.Tensor:  # batch-norm ResidualBlock (context encoder): relu(x + relu(bn2(conv2(relu(bn1(conv1 x))))))
-    y = conv_ep(self.conv1, x, self.norm1._s, self.norm1._t, ACT["relu"])
-    if self.downsample is not None:
-        x = conv_ep(self.downsample[0], x, self.downsample[1]._s, self.downsample[1]._t, 0)
-    if getattr(self.conv2, "_fuse", False) and x.shape[0] == 1 and x.is_contiguous(memory_format=CL):
-        o = conv_fused(self.conv2, y, self.norm2._s, self.norm2._t, _TAIL, res=x)  # relu(x + relu(bn(conv)))
-        if o is not None:
-            return o
-    o = conv_ep(self.conv2, y, self.norm2._s, self.norm2._t, ACT["relu"])
-    del y
-    return epilogue(o, None, None, ACT["relu"], r=x)
-
-
-def _stem(self: nn.Module, x: torch.Tensor) -> torch.Tensor:
-    x = conv_ep(self.conv1, x, self.norm1._s, self.norm1._t, ACT["relu"])
-    x = self.layer1(x)
-    return self.layer2(x)
-
-
-def _encoder_stem_forward(
-    self: nn.Module, x: torch.Tensor, dual_inp: bool = False, num_layers: int = 3
-) -> tuple[torch.Tensor, ...]:
-    """MultiBasicEncoder with conv1 + norm1 + relu fused. The full-resolution part (conv1, layer1: 64 channels at
-    input resolution, then layer2 to 1/2) runs in row strips with a halo: all ops there are local (eval BatchNorm),
-    so the result is the same, but only one strip of full-res activations is alive (Midd-F: 3 x 0.78 GB -> ~0.8 GB)."""
-    H, W = x.shape[-2:]
-    rows = max(64, (STRIP_PIXELS // W) // 2 * 2)
-    if rows + 2 * STRIP_HALO >= H or self.downsample != 2:
-        x = _stem(self, x)
-    else:
-        out = None
-        for r0 in range(0, H, rows):
-            r1 = min(H, r0 + rows)
-            a, b = max(0, r0 - STRIP_HALO), min(H, r1 + STRIP_HALO)
-            y = _stem(self, x[:, :, a:b])
-            if out is None:
-                out = torch.empty(
-                    (y.shape[0], y.shape[1], (H + 1) // 2, y.shape[3]), device=y.device, dtype=y.dtype, memory_format=CL
-                )
-            t = (r0 - a) // 2
-            out[:, :, r0 // 2 : (r1 + 1) // 2] = y[:, :, t : t + (r1 + 1) // 2 - r0 // 2]
-            del y
-        x = out
-    x = self.layer3(x)
-    outputs04 = [f(x) for f in self.outputs04]
-    if num_layers == 1:
-        return (outputs04,)
-    y = self.layer4(x)
-    outputs08 = [f(y) for f in self.outputs08]
-    if num_layers == 2:
-        return (outputs04, outputs08)
-    z = self.layer5(y)
-    outputs16 = [f(z) for f in self.outputs16]
-    return (outputs04, outputs08, outputs16)
 
 
 def _feature_att_forward(
@@ -172,76 +109,6 @@ def gwc_volume(left: torch.Tensor, right: torch.Tensor, maxdisp: int) -> torch.T
 
 
 # ------------------------------------------------------------------------------------------------ update block
-def _conv_gru_fast(self: nn.Module, h: int, ctx: tuple[torch.Tensor, torch.Tensor], parts: list[torch.Tensor]) -> int:
-    """ConvGRU with fused gates. ctx = (czr, cq): context + conv biases (prepared once); parts: the x inputs as
-    tensors, ("pool2x", src) / ("interp", src) (written straight into the [h | x] conv input: no cat, no temporaries)
-    or ("fill", fn, width). Updates h in place. The z|r conv reads [h | x] and writes z and r*h from its epilogue
-    into a second buffer [r*h | x]; the q conv updates h in place from its epilogue (v8 layout)."""
-    czr, cq = ctx
-    b, Hd, hh, ww = h.shape
-    k = cnn_kernels.kernels(h.device)
-    fz = b == 1 and Hd % 8 == 0
-    widths = [p.shape[1] if isinstance(p, torch.Tensor) else p[2] if p[0] == "fill" else p[1].shape[1] for p in parts]
-    ctot = Hd + sum(widths)
-    hx = torch.empty((b, ctot, hh, ww), device=h.device, dtype=h.dtype, memory_format=CL)
-    bufs = [hx, torch.empty_like(hx)] if fz else [hx]
-    hx[:, :Hd].copy_(h)
-    c0 = Hd
-    for p, cw in zip(parts, widths, strict=True):
-        if not isinstance(p, torch.Tensor) and p[0] == "fill":  # writes its channels into all buffers itself
-            p[1](bufs, c0)
-            c0 += cw
-            continue
-        if isinstance(p, torch.Tensor):
-            for buf in bufs:
-                buf[:, c0 : c0 + cw].copy_(p)
-        else:
-            kind, src = p
-            if not (b == 1 and src.is_contiguous(memory_format=CL) and cw % 8 == 0):
-                raise RuntimeError(f"fused GRU input needs batch 1, channels-last, channels % 8 == 0 (got {cw})")
-            n = linear(hh * ww * cw // 8)
-            if fz:  # one pass, both buffers
-                k.launch(
-                    kind + "_into2", *n, src, cw, src.shape[2], src.shape[3], hx.data_ptr() + 2 * c0,
-                    bufs[1].data_ptr() + 2 * c0, ctot, hh, ww, cw,
-                )  # fmt: skip
-            else:
-                k.launch(
-                    kind + "_into", *n, src, cw, src.shape[2], src.shape[3], hx.data_ptr() + 2 * c0, ctot, hh, ww, cw
-                )
-        c0 += cw
-    P = h.numel() // Hd
-    if fz:
-        rhx = bufs[1]
-        zr = torch.empty((b, 2 * Hd, hh, ww), device=h.device, dtype=h.dtype, memory_format=CL)
-        e0 = ConvEpiArgs(0, 0, czr.data_ptr(), 2 * Hd, zr.data_ptr(), 2 * Hd, hx.data_ptr(), ctot, rhx.data_ptr())
-        e1 = ConvEpiArgs(1, 0, cq.data_ptr(), Hd, zr.data_ptr(), 2 * Hd, h.data_ptr(), Hd)
-        if not (
-            cutlass(0, hx, self.convzr.weight, (hh, ww), e0)
-            and cutlass(fused_cfg(P), rhx, self.convq.weight, (hh, ww), e1)
-        ):
-            raise RuntimeError("cutlass_conv: GRU conv geometry not supported")
-        return h
-    zr = cnn_kernels.conv_raw(self.convzr, hx)
-    k.launch("gru_zr", *linear(P * Hd), zr, czr, h, Hd, hx, ctot, P, Hd)  # r*h -> hx[:, :Hd]
-    q = cnn_kernels.conv_raw(self.convq, hx)
-    k.launch("gru_update", *linear(P * Hd), q, cq, zr, h, Hd, P, Hd)
-    return h
-
-
-def prepare_context(model: nn.Module, inp_list: list[torch.Tensor]) -> torch.Tensor:
-    """inp_list[i] = relu(cnet output) -> per level (czr, cq) with the GRU conv biases added once."""
-    out = []
-    grus = [model.update_block.gru04, model.update_block.gru08, model.update_block.gru16]
-    for i, (x, conv) in enumerate(zip(inp_list, model.context_zqr_convs, strict=False)):
-        c = conv_ep(conv, x)  # [B, 3*Hd, h, w]
-        Hd = c.shape[1] // 3
-        g = grus[i]
-        bz, br, bq = g.convz.bias.float(), g.convr.bias.float(), g.convq.bias.float()
-        czr = epilogue(c[:, : 2 * Hd].contiguous(memory_format=CL), None, torch.cat([bz, br]).contiguous(), 0)
-        cq = epilogue(c[:, 2 * Hd :].contiguous(memory_format=CL), None, bq.contiguous(), 0)
-        out.append((czr, cq))
-    return out
 
 
 def _motion_encoder_fast(self: nn.Module, disp: torch.Tensor, x: torch.Tensor) -> torch.Tensor:
@@ -258,7 +125,7 @@ def _motion_fill_fused(
 ) -> tuple[str, torch.Tensor, torch.Tensor] | None:
     """Fused motion encoder: the motion conv (127 outputs + 1 zero pad) writes from its epilogue into the x slot of
     the GRU's [h | x] and [r*h | x] buffers; disp then overwrites the pad channel. Returns ("fill", fn, 128) for
-    _conv_gru_fast, or None (geometry unsupported)."""
+    conv_gru_fast, or None (geometry unsupported)."""
     enc = self
     _, _, hh, ww = disp.shape
     n = enc.conv.weight.shape[0]
@@ -320,8 +187,8 @@ def update_block_fast(
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     """BasicMultiUpdateBlock.forward for 3 GRU levels, inference (net updated in place). lk: the three GeoLookup
     outputs; sw: the selective weights [B, 3, H, W]; xbuf: the [B, CONVC1_IN, H, W] motion-encoder input buffer."""
-    _conv_gru_fast(self.gru16, net[2], ctx[2], [("pool2x", net[1])])
-    _conv_gru_fast(self.gru08, net[1], ctx[1], [("pool2x", net[0]), ("interp", net[2])])
+    conv_gru_fast(self.gru16, net[2], ctx[2], [("pool2x", net[1])])
+    conv_gru_fast(self.gru08, net[1], ctx[1], [("pool2x", net[0]), ("interp", net[2])])
     enc = (self.geo_encoder0, self.geo_encoder1, self.geo_encoder2)
     e = [conv_ep(g.convg2, conv_ep(g.convg1, x, act=ACT["relu"])) for g, x in zip(enc, lk, strict=True)]
     _blend_into(e, sw, lk[0], self._ck, 2 * self.args.corr_radius + 1, xbuf)
@@ -329,7 +196,7 @@ def update_block_fast(
     mf = _motion_fill_fused(self.encoder, disp, xbuf) if net[0].shape[0] == 1 else None
     if mf is None:
         mf = _motion_encoder_fast(self.encoder, disp, xbuf)
-    _conv_gru_fast(self.gru04, net[0], ctx[0], [mf, ("interp", net[1])])
+    conv_gru_fast(self.gru04, net[0], ctx[0], [mf, ("interp", net[1])])
     d = conv_ep(self.disp_head.conv1, net[0], act=ACT["relu"])
     delta = conv_ep(self.disp_head.conv2, d)
     mask = conv_ep(self.mask_feat_4[0], net[0], act=ACT["relu"]) if compute_mask else None
@@ -426,11 +293,7 @@ def prepare_kernels(model: nn.Module, device: torch.device) -> None:
     igevpp_kernels.load(device)
     model.eval()
     ub = model.update_block
-    # merged z|r conv weights of the GRUs (before the dtype cast; biases go into the context, see prepare_context)
-    for g in (ub.gru04, ub.gru08, ub.gru16):
-        zr = nn.Conv2d(g.convz.in_channels, 2 * g.convz.out_channels, 3, padding=1, bias=False)
-        zr.weight.data = torch.cat([g.convz.weight.data, g.convr.weight.data], 0)
-        g.convzr = zr.to(g.convz.weight.device)
+    merge_gru_zr(ub.gru04, ub.gru08, ub.gru16)  # merged z|r convs (biases: context)
     # geometry encoders read the geo_lookup rows [geo l0 C*K | corr l0 K | geo l1 C*K | corr l1 K] directly
     K = 2 * model.args.corr_radius + 1
     ck = model.classifier.in_channels * K
@@ -441,18 +304,13 @@ def prepare_kernels(model: nn.Module, device: torch.device) -> None:
     for m in model.modules():
         t = base_type(m)
         if t in (submodule.BasicConv, shared_submodule.BasicConv_IN):
-            override(m, _basic_conv_in_forward)
+            override(m, basic_conv_in_forward)
         elif t is submodule.FeatureAtt:
             override(m, _feature_att_forward)
         elif t is extractor.ResidualBlock and isinstance(m.norm1, nn.BatchNorm2d):
-            m.norm1._s, m.norm1._t = bn_affine(m.norm1, m.conv1)
-            m.norm2._s, m.norm2._t = bn_affine(m.norm2, m.conv2)
-            if m.downsample is not None:
-                m.downsample[1]._s, m.downsample[1]._t = bn_affine(m.downsample[1], m.downsample[0])
-            override(m, _resblock_forward)
+            prepare_resblock(m)
         elif t is extractor.MultiBasicEncoder:
-            m.norm1._s, m.norm1._t = bn_affine(m.norm1, m.conv1)
-            override(m, _encoder_stem_forward)
+            prepare_encoder(m, STRIP_PIXELS)
     cnn_kernels.patch_norms(model)  # remaining BatchNorms (incl. the backbone's BatchNormAct2d) and bare InstanceNorm2d
     cnn_kernels.prepare_convs(model)
     cnn_kernels.fuse_narrow(

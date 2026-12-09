@@ -13,7 +13,7 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | model | commercial | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
 |---|---|---|---|
 | [`anycalib-pinhole`](#anycalib) | yes | 13.7, 2.8x | 784, 0.58x |
-| [`geocalib-pinhole`](#geocalib) | yes | 30.4, 3.5x | 494, 0.89x |
+| [`geocalib-pinhole`](#geocalib) | yes | 29.0, 3.7x | 494, 0.89x |
 
 <a id="anycalib"></a>
 
@@ -85,7 +85,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `geocalib-pinhole` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 106<br>53.4<br>30.4<br>73.1<br>public API unavailable | 502 / 558<br>321 / 366<br>282 / 494<br>246 / 300<br>– |
+| `geocalib-pinhole` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 106<br>53.4<br>29.0<br>73.1<br>public API unavailable | 502 / 558<br>321 / 366<br>282 / 494<br>246 / 300<br>– |
 | `geocalib-pinhole` | synthetic (1920x1440) | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>53.5<br>–<br>109 (field predictor only, standalone build) | –<br>279 / 324<br>–<br>540 / 558 |
 
 <details><summary>Details</summary>

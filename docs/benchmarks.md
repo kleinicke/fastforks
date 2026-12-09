@@ -45,7 +45,7 @@ These terms apply to every device:
 ## Other devices
 
 - [Apple M1 Pro 16 GB](devices/apple-m1-pro-16gb.md) (mps): 625 models, 2413 rows, measured 2026-11-06 to 2026-12-08.
-- [Apple M1 Pro 16 GB (MLX, fp16)](devices/apple-m1-pro-mlx-16gb.md) (mlx): 625 models, 1916 rows, measured 2026-11-19 to 2026-12-09.
+- [Apple M1 Pro 16 GB (MLX, fp16)](devices/apple-m1-pro-mlx-16gb.md) (mlx): 625 models, 1921 rows, measured 2026-11-19 to 2026-12-09.
 - [NVIDIA L4](devices/l4-22gb.md) (cuda): 577 models, 1154 rows, measured 2026-11-07 to 2026-11-29.
 - [NVIDIA L40S](devices/l40s-44gb.md) (cuda): 577 models, 1154 rows, measured 2026-11-07 to 2026-11-30.
 - [NVIDIA A10](devices/a10-22gb.md) (cuda): 577 models, 1154 rows, measured 2026-11-07 to 2026-11-30.
@@ -171,8 +171,8 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | [`moge-2-vits-normal`](models/depth.md#moge) | – | 299 ms · portable fp16 | 276 ms · portable fp16 | 44.0 ms · kernels fp16 | 18.0 ms · kernels fp16 | 35.6 ms · kernels fp16 | 22.1 ms · kernels fp16 | 11.0 ms · kernels fp16 |
 | [`moge-3-vitl`](models/depth.md#moge) | – | 2399 ms · kernels fp32 | 2099 ms · portable fp16 | 284 ms · kernels fp16 | 93.5 ms · kernels fp16 | 276 ms · kernels fp16 | 114 ms · kernels fp16 | 61.5 ms · kernels fp16 |
 | [`omni-dc`](models/depth.md#omni_dc) | – | 2349 ms · portable fp32 | 1994 ms · portable fp16 | 640 ms · kernels fp16 | 198 ms · kernels fp16 | 450 ms · kernels fp16 | – | – |
-| [`pointdit-b-512`](models/depth.md#pointdit) | – | 337 ms · portable fp16 | 272 ms · portable fp16 | 24.5 ms · kernels fp16 | 9.40 ms · kernels fp16 | 23.0 ms · kernels fp16 | – | – |
-| [`pointdit-l-512`](models/depth.md#pointdit) | – | 1013 ms · portable fp16 | 841 ms · portable fp16 | 77.2 ms · kernels fp16 | 27.3 ms · kernels fp16 | 69.3 ms · kernels fp16 | – | – |
+| [`pointdit-b-512`](models/depth.md#pointdit) | – | 337 ms · portable fp16 | 241 ms · portable fp16 | 24.5 ms · kernels fp16 | 9.40 ms · kernels fp16 | 23.0 ms · kernels fp16 | – | – |
+| [`pointdit-l-512`](models/depth.md#pointdit) | – | 1013 ms · portable fp16 | 738 ms · portable fp16 | 77.2 ms · kernels fp16 | 27.3 ms · kernels fp16 | 69.3 ms · kernels fp16 | – | – |
 | [`prompt-depth-anything-l`](models/depth.md#prompt_depth_anything) | – | 1143 ms · portable fp16 | 1055 ms · portable fp16 | 88.2 ms · kernels fp16 | 28.5 ms · kernels fp16 | 76.3 ms · kernels fp16 | – | – |
 | [`prompt-depth-anything-s`](models/depth.md#prompt_depth_anything) | – | – | 151 ms · portable fp16 | 13.8 ms · kernels fp16 | 6.06 ms · kernels fp16 | 11.9 ms · kernels fp16 | – | – |
 | [`stablenormal-turbo`](models/depth.md#stablenormal) | – | 1652 ms · portable fp16 | 1454 ms · portable fp16 | 229 ms · kernels fp16 | 69.0 ms · kernels fp16 | 170 ms · kernels fp16 | – | – |
@@ -598,7 +598,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | [`gmflow-scale2-regrefine6-things`](models/flow.md#gmflow) | 11300 ms · portable fp16 | 4635 ms · portable fp16 | 1150 ms · kernels fp16 | 343 ms · kernels fp16 | 815 ms · kernels fp16 |
 | [`gmflow-scale2-sintel`](models/flow.md#gmflow) | 5725 ms · portable fp16 | 3614 ms · portable fp16 | 766 ms · kernels fp16 | 222 ms · kernels fp16 | 539 ms · kernels fp16 |
 | [`gmflow-scale2-things`](models/flow.md#gmflow) | 5982 ms · portable fp16 | 3703 ms · portable fp16 | 764 ms · kernels fp16 | 221 ms · kernels fp16 | 535 ms · kernels fp16 |
-| [`megaflow`](models/flow.md#megaflow) | 11141 ms · portable fp16 | 6124 ms · portable fp16 | 1055 ms · kernels fp16 | 291 ms · kernels fp16 | 900 ms · kernels fp16 |
+| [`megaflow`](models/flow.md#megaflow) | 11141 ms · portable fp16 | 5487 ms · portable fp16 | 1055 ms · kernels fp16 | 291 ms · kernels fp16 | 900 ms · kernels fp16 |
 | [`memflow`](models/flow.md#memflow) | 10016 ms · portable fp32 | 5868 ms · portable fp16 | 720 ms · kernels fp16 | 198 ms · kernels fp16 | 696 ms · kernels fp16 |
 | [`memflow-kitti`](models/flow.md#memflow) | 9826 ms · portable fp32 | 5941 ms · portable fp16 | 710 ms · kernels fp16 | 193 ms · kernels fp16 | 691 ms · kernels fp16 |
 | [`memflow-sintel`](models/flow.md#memflow) | 10075 ms · portable fp32 | 5771 ms · portable fp16 | 720 ms · kernels fp16 | 194 ms · kernels fp16 | 695 ms · kernels fp16 |
@@ -1092,9 +1092,9 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | davit_base.msft_in1k | 224x224 | 13.4 | 20.0 | 11.7 | 2.09 | 6.4x | 5.6x | 537 / 548 | 212 / 224 | 209 / 244 |
 | davit_small.msft_in1k | 224x224 | 13.0 | 18.8 | 12.8 | 1.88 | 6.9x | 6.8x | 319 / 324 | 136 / 150 | 134 / 168 |
 | davit_tiny.msft_in1k | 224x224 | 6.93 | 9.88 | 6.33 | 1.27 | 5.4x | 5.0x | 196 / 204 | 96 / 116 | 97 / 172 |
-| deit_base_patch16_224.fb_in1k | 224x224 | 6.39 | 5.46 | 2.89 | 1.77 | 3.1x | 1.6x | 531 / 548 | 203 / 226 | 207 / 240 |
+| deit_base_patch16_224.fb_in1k | 224x224 | 6.39 | 5.46 | 2.89 | 1.47 | 3.7x | 2.0x | 531 / 548 | 203 / 226 | 210 / 240 |
 | densenet121.tv_in1k | 224x224 | 10.7 | 13.6 | 9.68 | 1.39 | 7.7x | 7.0x | 80 / 102 | 53 / 70 | 51 / 110 |
-| dinov2_vitl14_lc | 224x224 | 22.4 | 10.8 | 5.43 | 4.95 | 2.2x | 1.1x | 1782 / 1806 | 623 / 1228 | 623 / 672 |
+| dinov2_vitl14_lc | 224x224 | 22.4 | 10.8 | 5.43 | 4.88 | 2.2x | 1.1x | 1782 / 1806 | 623 / 1228 | 626 / 684 |
 | docling-figure-classifier-v2.5 | 224x224 | 6.98 | 7.73 | 4.92 | 0.856 | 8.2x | 5.7x | 47 / 66 | 46 / 70 | 42 / 80 |
 | efficientformer_l1.snap_dist_in1k | 224x224 | 4.87 | 6.40 | 3.72 | 0.762 | 6.4x | 4.9x | 104 / 124 | 93 / 104 | 92 / 212 |
 | efficientformer_l3.snap_dist_in1k | 224x224 | 8.39 | 11.0 | 6.37 | 1.24 | 6.8x | 5.1x | 214 / 236 | 161 / 216 | 161 / 234 |
@@ -1108,7 +1108,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | efficientnet_v2_s.tv_in1k | 224x224 | 12.1 | 16.6 | 10.2 | 1.91 | 6.3x | 5.3x | 159 / 176 | 81 / 126 | 81 / 132 |
 | efficientvit_b2.r288_in1k | 224x224 | 10.7 | 14.7 | 12.9 | 1.21 | 8.8x | 10.7x | 173 / 194 | 85 / 144 | 88 / 142 |
 | eva02_large_patch14_448.mim_m38m_ft_in22k_in1k | 224x224 | 83.7 | 32.1 | 18.2 | 14.1 | 2.3x | 1.3x | 1819 / 1864 | 648 / 664 | 652 / 786 |
-| falconsai-nsfw-vit | 224x224 | 6.76 | 5.74 | 2.83 | 1.71 | 3.4x | 1.7x | 200 / 226 | 201 / 226 | 204 / 240 |
+| falconsai-nsfw-vit | 224x224 | 6.76 | 5.74 | 2.83 | 1.43 | 4.0x | 2.0x | 200 / 226 | 201 / 226 | 209 / 240 |
 | fastvit_sa24.apple_dist_in1k | 256x256 | 7.10 | 10.9 | 6.36 | 1.51 | 4.7x | 4.2x | 157 / 176 | 85 / 118 | 82 / 140 |
 | fastvit_t12.apple_dist_in1k | 256x256 | 3.61 | 5.66 | 3.36 | 0.884 | 4.1x | 3.8x | 77 / 84 | 55 / 66 | 54 / 88 |
 | fastvit_t8.apple_dist_in1k | 256x256 | 3.07 | 4.91 | 3.44 | 0.807 | 3.8x | 4.3x | 57 / 76 | 45 / 118 | 45 / 88 |
@@ -1155,14 +1155,14 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | starnet_s2.in1k | 224x224 | 3.64 | 5.63 | 3.02 | 0.578 | 6.3x | 5.2x | 55 / 64 | 43 / 54 | 43 / 58 |
 | starnet_s3.in1k | 224x224 | 4.96 | 7.67 | 4.19 | 0.715 | 6.9x | 5.9x | 67 / 76 | 47 / 60 | 47 / 64 |
 | starnet_s4.in1k | 224x224 | 6.84 | 11.3 | 5.63 | 0.912 | 7.5x | 6.2x | 77 / 86 | 50 / 66 | 51 / 72 |
-| swin_base_patch4_window7_224.ms_in22k_ft_in1k | 224x224 | 15.0 | 19.1 | 10.8 | 2.27 | 6.6x | 4.7x | 538 / 550 | 211 / 230 | 221 / 250 |
+| swin_base_patch4_window7_224.ms_in22k_ft_in1k | 224x224 | 15.0 | 19.1 | 10.8 | 2.10 | 7.1x | 5.1x | 538 / 550 | 211 / 230 | 221 / 250 |
 | tiny_vit_11m_224.dist_in22k_ft_in1k | 224x224 | 5.95 | 8.27 | 4.89 | 0.994 | 6.0x | 4.9x | 106 / 122 | 65 / 78 | 61 / 94 |
 | tiny_vit_21m_224.dist_in22k_ft_in1k | 224x224 | 6.05 | 8.37 | 4.90 | 1.23 | 4.9x | 4.0x | 168 / 188 | 89 / 140 | 83 / 120 |
 | tiny_vit_21m_384.dist_in22k_ft_in1k | 384x384 | 5.84 | 7.95 | 4.62 | 1.91 | 3.1x | 2.4x | 270 / 290 | 160 / 194 | 133 / 172 |
 | tiny_vit_21m_512.dist_in22k_ft_in1k | 512x512 | 11.2 | 8.13 | 4.62 | 3.34 | 2.4x | 1.4x | 525 / 570 | 313 / 332 | 257 / 278 |
 | tiny_vit_5m_224.dist_in22k_ft_in1k | 224x224 | 5.92 | 8.54 | 5.00 | 0.940 | 6.3x | 5.3x | 71 / 90 | 52 / 74 | 48 / 90 |
 | vgg16.tv_in1k | 224x224 | 3.62 | 4.09 | 1.99 | 1.50 | 2.4x | 1.3x | 825 / 846 | 313 / 372 | 332 / 388 |
-| vit_base_patch16_224.augreg2_in21k_ft_in1k | 224x224 | 6.33 | 5.48 | 3.02 | 1.77 | 3.1x | 1.7x | 531 / 548 | 205 / 390 | 207 / 240 |
+| vit_base_patch16_224.augreg2_in21k_ft_in1k | 224x224 | 6.33 | 5.48 | 3.02 | 1.48 | 3.7x | 2.0x | 531 / 548 | 205 / 390 | 210 / 240 |
 | vit_so400m_patch14_siglip_378.webli_ft_in1k | 224x224 | 76.9 | 25.8 | 13.1 | 12.9 | 2.0x | 1.0x | 2495 / 2564 | 879 / 1708 | 876 / 926 |
 | wd-convnext-tagger-v3 | 448x448 | 15.3 | 9.60 | 6.11 | 4.57 | 2.1x | 1.3x | 259 / 292 | 262 / 308 | 241 / 324 |
 | wd-eva02-large-tagger-v3 | 448x448 | 84.4 | 26.6 | 18.3 | 14.1 | 1.9x | 1.3x | 668 / 684 | 685 / 886 | 687 / 826 |
@@ -1299,10 +1299,10 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | dfine-s-coco | 800x1344 | 25.7 | 31.9 | 11.7 | 2.44 | 10.5x | 4.8x | 152 / 184 | 108 / 138 | 105 / 130 |
 | dfine-x-coco | 800x1344 | 44.9 | 54.6 | 19.0 | 6.83 | 6.6x | 2.8x | 476 / 536 | 232 / 260 | 216 / 280 |
 | faster-rcnn-r50-fpn-3x-coco | 800x1344 | 83.6 | 41.4 | 21.9 | 13.3 | 3.1x | 1.6x | 626 / 708 | 347 / 428 | 346 / 392 |
-| grounding-dino-base | 800x1344 | – | 230 | 126 | 103 | 2.2x | 1.2x | 2895 / 3094 | 1112 / 1564 | 1112 / 1562 |
-| grounding-dino-tiny | 800x1344 | – | 199 | 103 | 80.4 | 2.5x | 1.3x | 2541 / 2716 | 993 / 1324 | 993 / 1322 |
+| grounding-dino-base | 800x1344 | – | 230 | 118 | 94.3 | 2.4x | 1.2x | 2895 / 3094 | 1009 / 1122 | 1009 / 1122 |
+| grounding-dino-tiny | 800x1344 | – | 199 | 95.1 | 72.1 | 2.8x | 1.3x | 2541 / 2716 | 865 / 926 | 865 / 926 |
 | llmdet-base | 800x1344 | – | 229 | 126 | 103 | 2.2x | 1.2x | 2898 / 3098 | 1113 / 1564 | 1113 / 1564 |
-| llmdet-large | 800x1344 | – | 849 | 451 | 343 | 2.5x | 1.3x | 9329 / 9914 | 2508 / 3624 | 2508 / 3624 |
+| llmdet-large | 800x1344 | – | 849 | 415 | 308 | 2.8x | 1.3x | 9329 / 9914 | 1996 / 2230 | 1996 / 2168 |
 | llmdet-tiny | 800x1344 | – | 201 | 103 | 80.5 | 2.5x | 1.3x | 2544 / 2720 | 994 / 1324 | 994 / 1324 |
 | lw-detr-large-coco | 800x1344 | – | 22.8 | 10.2 | 5.63 | 4.0x | 1.8x | 355 / 382 | 213 / 252 | 201 / 278 |
 | lw-detr-medium-coco | 800x1344 | – | 23.3 | 8.90 | 3.82 | 6.1x | 2.3x | 228 / 274 | 137 / 150 | 137 / 192 |
@@ -1312,7 +1312,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | mask-rcnn-r50-fpn-3x-coco | 800x1344 | 85.4 | 43.5 | 23.5 | 14.9 | 2.9x | 1.6x | 604 / 650 | 357 / 428 | 357 / 412 |
 | mm-grounding-dino-base | 800x1344 | – | 232 | 125 | 103 | 2.3x | 1.2x | 2895 / 3094 | 1113 / 1564 | 1113 / 1564 |
 | mm-grounding-dino-large | 800x1344 | – | 849 | 452 | 343 | 2.5x | 1.3x | 9329 / 9914 | 2508 / 3624 | 2508 / 3624 |
-| mm-grounding-dino-tiny | 800x1344 | – | 202 | 103 | 80.4 | 2.5x | 1.3x | 2541 / 2716 | 994 / 1326 | 994 / 1324 |
+| mm-grounding-dino-tiny | 800x1344 | – | 202 | 95.1 | 72.1 | 2.8x | 1.3x | 2541 / 2716 | 866 / 928 | 866 / 928 |
 | owlv2-b16 | 800x1344 | – | 92.3 | 30.9 | 23.8 | 3.9x | 1.3x | 921 / 960 | 429 / 490 | 427 / 488 |
 | owlv2-l14 | 800x1344 | – | 212 | 156 | 110 | 1.9x | 1.4x | 2550 / 2606 | 1037 / 1182 | 1037 / 1170 |
 | rf-detr-l-coco | 800x1344 | – | 11.8 | 10.3 | 4.85 | 2.4x | 2.1x | 219 / 240 | 150 / 170 | 150 / 198 |
@@ -1359,11 +1359,11 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 |---|---|---|---|---|---|---|---|---|---|---|
 | parseq | 32x128 | 15.9 | 19.6 | 8.12 | 2.52 | 6.3x | 3.2x | 126 / 144 | 84 / 90 | 84 / 126 |
 | parseq-tiny | 32x128 | 14.6 | 18.0 | 7.69 | 1.56 | 9.3x | 4.9x | 56 / 58 | 46 / 66 | 46 / 100 |
-| ppocrv5-mobile | 1080x1920 | 619 | 418 | 102 | 34.3 | 12.2x | 3.0x | 393 / 1005 | 303 / 526 | 233 / 526 |
-| ppocrv5-server | 1080x1920 | – | 762 (fp32) | 241 | 85.4 | 8.9x | 2.8x | 2355 / 2901 | 617 / 1004 | 478 / 1150 |
-| ppocrv6-medium | 1080x1920 | – | 490 | 215 | 70.6 | 6.9x | 3.0x | 516 / 950 | 665 / 958 | 352 / 402 |
-| ppocrv6-small | 1080x1920 | – | 386 | 78.6 | 32.3 | 12.0x | 2.4x | 415 / 1024 | 295 / 584 | 172 / 422 |
-| ppocrv6-tiny | 1080x1920 | – | 203 | 40.9 | 18.2 | 11.2x | 2.2x | 196 / 355 | 263 / 336 | 129 / 184 |
+| ppocrv5-mobile | 1080x1920 | 619 | 418 | 102 | 33.8 | 12.4x | 3.0x | 393 / 1005 | 303 / 526 | 233 / 292 |
+| ppocrv5-server | 1080x1920 | – | 762 (fp32) | 241 | 85.2 | 8.9x | 2.8x | 2355 / 2901 | 617 / 1004 | 474 / 654 |
+| ppocrv6-medium | 1080x1920 | – | 490 | 215 | 70.7 | 6.9x | 3.0x | 516 / 950 | 665 / 958 | 351 / 402 |
+| ppocrv6-small | 1080x1920 | – | 386 | 78.6 | 32.0 | 12.1x | 2.5x | 415 / 1024 | 295 / 584 | 172 / 216 |
+| ppocrv6-tiny | 1080x1920 | – | 203 | 40.9 | 17.6 | 11.5x | 2.3x | 196 / 355 | 263 / 336 | 129 / 146 |
 
 ### Pose, synthetic, 1080x1920
 
@@ -1539,7 +1539,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | model | time (ms): original | portable | kernels | kernels speed-up: vs original | vs portable | peak memory (MiB, allocated / reserved): original | portable | kernels |
 |---|---|---|---|---|---|---|---|---|
 | anycalib-pinhole | 38.4 | 29.4 | 13.7 | 2.8x | 2.1x | 1343 / 1352 | 705 / 742 | 710 / 784 |
-| geocalib-pinhole | 106 | 53.4 | 30.4 | 3.5x | 1.8x | 502 / 558 | 321 / 366 | 282 / 494 |
+| geocalib-pinhole | 106 | 53.4 | 29.0 | 3.7x | 1.8x | 502 / 558 | 321 / 366 | 282 / 494 |
 
 ### Multiview, synthetic
 
@@ -2553,9 +2553,9 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | davit_base.msft_in1k | 224x224 | 11.7 ms | 5.48 ms | 2.28 ms | 2.09 ms | 21.8 s | 71.1 s | 212 / 224 | 242 / 262 | 209 / 244 | 403 / 422 |
 | davit_small.msft_in1k | 224x224 | 12.8 ms | 5.54 ms | 1.92 ms | 1.88 ms | 21.8 s | 66.4 s | 136 / 150 | 166 / 190 | 134 / 168 | 234 / 254 |
 | davit_tiny.msft_in1k | 224x224 | 6.33 ms | 3.10 ms | 1.03 ms | 1.27 ms | 15.5 s | 53.8 s | 96 / 116 | 125 / 136 | 97 / 172 | 159 / 166 |
-| deit_base_patch16_224.fb_in1k | 224x224 | 2.89 ms | 2.09 ms | 1.12 ms | 1.77 ms | 7.27 s | 28.3 s | 203 / 226 | 238 / 266 | 207 / 240 | 394 / 420 |
+| deit_base_patch16_224.fb_in1k | 224x224 | 2.89 ms | 2.09 ms | 1.12 ms | 1.47 ms | 7.27 s | 28.3 s | 203 / 226 | 238 / 266 | 210 / 240 | 394 / 420 |
 | densenet121.tv_in1k | 224x224 | 9.68 ms | 5.49 ms | 0.686 ms | 1.39 ms | 20.4 s | 33.6 s | 53 / 70 | 89 / 112 | 51 / 110 | 85 / 106 |
-| dinov2_vitl14_lc | 224x224 | 5.43 ms | 5.09 ms | 4.22 ms | 4.95 ms | 12.1 s | 38.2 s | 623 / 1228 | 660 / 688 | 623 / 672 | 1233 / 1262 |
+| dinov2_vitl14_lc | 224x224 | 5.43 ms | 5.09 ms | 4.22 ms | 4.88 ms | 12.1 s | 38.2 s | 623 / 1228 | 660 / 688 | 626 / 684 | 1233 / 1262 |
 | docling-figure-classifier-v2.5 | 224x224 | 4.92 ms | 5.47 ms | 0.537 ms | 0.856 ms | 10.7 s | 19.9 s | 46 / 70 | 78 / 94 | 42 / 80 | 79 / 92 |
 | efficientformer_l1.snap_dist_in1k | 224x224 | 3.72 ms | 1.69 ms | 0.335 ms | 0.762 ms | 9.10 s | 35.4 s | 93 / 104 | 125 / 144 | 92 / 212 | 128 / 142 |
 | efficientformer_l3.snap_dist_in1k | 224x224 | 6.37 ms | 2.57 ms | 0.750 ms | 1.24 ms | 11.8 s | 39.4 s | 161 / 216 | 193 / 216 | 161 / 234 | 227 / 286 |
@@ -2569,7 +2569,7 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | efficientnet_v2_s.tv_in1k | 224x224 | 10.2 ms | 5.39 ms | 1.35 ms | 1.91 ms | 12.1 s | 32.0 s | 81 / 126 | 116 / 146 | 81 / 132 | 149 / 198 |
 | efficientvit_b2.r288_in1k | 224x224 | 12.9 ms | 6.91 ms | 0.790 ms | 1.21 ms | 11.0 s | 35.3 s | 85 / 144 | 120 / 164 | 88 / 142 | 154 / 216 |
 | eva02_large_patch14_448.mim_m38m_ft_in22k_in1k | 224x224 | 18.2 ms | 14.9 ms | 12.4 ms | 14.1 ms | 21.0 s | 43.5 s | 648 / 664 | 674 / 684 | 652 / 786 | 1259 / 1286 |
-| falconsai-nsfw-vit | 224x224 | 2.83 ms | 2.02 ms | 1.12 ms | 1.71 ms | 8.29 s | 27.4 s | 201 / 226 | 236 / 266 | 204 / 240 | 393 / 420 |
+| falconsai-nsfw-vit | 224x224 | 2.83 ms | 2.02 ms | 1.12 ms | 1.43 ms | 8.29 s | 27.4 s | 201 / 226 | 236 / 266 | 209 / 240 | 393 / 420 |
 | fastvit_sa24.apple_dist_in1k | 256x256 | 6.36 ms | 3.97 ms | 0.818 ms | 1.51 ms | 8.44 s | 54.5 s | 85 / 118 | 113 / 148 | 82 / 140 | 148 / 200 |
 | fastvit_t12.apple_dist_in1k | 256x256 | 3.36 ms | 2.32 ms | 0.431 ms | 0.884 ms | 7.39 s | 39.7 s | 55 / 66 | 86 / 94 | 54 / 88 | 89 / 114 |
 | fastvit_t8.apple_dist_in1k | 256x256 | 3.44 ms | 2.55 ms | 0.368 ms | 0.807 ms | 6.81 s | 30.8 s | 45 / 118 | 77 / 92 | 45 / 88 | 78 / 108 |
@@ -2616,14 +2616,14 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | starnet_s2.in1k | 224x224 | 3.02 ms | 1.96 ms | 0.622 ms | 0.578 ms | 5.71 s | 24.7 s | 43 / 54 | 75 / 94 | 43 / 58 | 74 / 88 |
 | starnet_s3.in1k | 224x224 | 4.19 ms | 2.60 ms | 0.878 ms | 0.715 ms | 6.03 s | 27.5 s | 47 / 60 | 79 / 100 | 47 / 64 | 80 / 96 |
 | starnet_s4.in1k | 224x224 | 5.63 ms | 3.37 ms | 1.18 ms | 0.912 ms | 6.84 s | 28.0 s | 50 / 66 | 82 / 106 | 51 / 72 | 85 / 104 |
-| swin_base_patch4_window7_224.ms_in22k_ft_in1k | 224x224 | 10.8 ms | 4.19 ms | 1.48 ms | 2.27 ms | 26.9 s | 64.2 s | 211 / 230 | 243 / 270 | 221 / 250 | 404 / 432 |
+| swin_base_patch4_window7_224.ms_in22k_ft_in1k | 224x224 | 10.8 ms | 4.19 ms | 1.48 ms | 2.10 ms | 26.9 s | 64.2 s | 211 / 230 | 243 / 270 | 221 / 250 | 404 / 432 |
 | tiny_vit_11m_224.dist_in22k_ft_in1k | 224x224 | 4.89 ms | 2.92 ms | 0.513 ms | 0.994 ms | 13.4 s | 60.7 s | 65 / 78 | 93 / 130 | 61 / 94 | 98 / 128 |
 | tiny_vit_21m_224.dist_in22k_ft_in1k | 224x224 | 4.90 ms | 2.95 ms | 0.714 ms | 1.23 ms | 12.8 s | 50.3 s | 89 / 140 | 114 / 166 | 83 / 120 | 153 / 216 |
 | tiny_vit_21m_384.dist_in22k_ft_in1k | 384x384 | 4.62 ms | 2.79 ms | 1.31 ms | 1.91 ms | 11.9 s | 65.7 s | 160 / 194 | 174 / 204 | 133 / 172 | 255 / 298 |
 | tiny_vit_21m_512.dist_in22k_ft_in1k | 512x512 | 4.62 ms | 3.14 ms | 2.13 ms | 3.34 ms | 11.9 s | 79.3 s | 313 / 332 | 314 / 362 | 257 / 278 | 499 / 518 |
 | tiny_vit_5m_224.dist_in22k_ft_in1k | 224x224 | 5.00 ms | 2.92 ms | 0.514 ms | 0.940 ms | 13.8 s | 54.0 s | 52 / 74 | 81 / 102 | 48 / 90 | 86 / 118 |
 | vgg16.tv_in1k | 224x224 | 1.99 ms | 1.86 ms | 1.17 ms | 1.50 ms | 4.08 s | 15.9 s | 313 / 372 | 342 / 368 | 332 / 388 | 599 / 628 |
-| vit_base_patch16_224.augreg2_in21k_ft_in1k | 224x224 | 3.02 ms | 2.10 ms | 1.14 ms | 1.77 ms | 7.26 s | 28.6 s | 205 / 390 | 238 / 266 | 207 / 240 | 394 / 420 |
+| vit_base_patch16_224.augreg2_in21k_ft_in1k | 224x224 | 3.02 ms | 2.10 ms | 1.14 ms | 1.48 ms | 7.26 s | 28.6 s | 205 / 390 | 238 / 266 | 210 / 240 | 394 / 420 |
 | vit_so400m_patch14_siglip_378.webli_ft_in1k | 224x224 | 13.1 ms | 13.3 ms | 11.4 ms | 12.9 ms | 14.2 s | 60.7 s | 879 / 1708 | 909 / 944 | 876 / 926 | 1701 / 1752 |
 | wd-convnext-tagger-v3 | 448x448 | 6.11 ms | 4.45 ms | 3.10 ms | 4.57 ms | 12.2 s | 39.7 s | 262 / 308 | 380 / 392 | 241 / 324 | 521 / 548 |
 | wd-eva02-large-tagger-v3 | 448x448 | 18.3 ms | 15.7 ms | 12.4 ms | 14.1 ms | 22.4 s | 39.5 s | 685 / 886 | 714 / 724 | 687 / 826 | 1280 / 1306 |
@@ -2725,12 +2725,12 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | dfine-s-coco | 800x1344 | 11.7 ms | 5.63 ms | 1.65 ms | 2.44 ms | 31.2 s | 51.4 s | 108 / 138 | 131 / 152 | 105 / 130 | 147 / 160 |
 | dfine-x-coco | 800x1344 | 19.0 ms | 11.0 ms | 5.64 ms | 6.83 ms | 47.7 s | 107 s | 232 / 260 | 245 / 284 | 216 / 280 | 342 / 374 |
 | faster-rcnn-r50-fpn-3x-coco | 800x1344 | 21.9 ms | 18.9 ms | 5.35 ms (backbone + FPN only) | 13.3 ms | 26.0 s | 15.6 s | 347 / 428 | 413 / 438 | 346 / 392 | 439 / 494 |
-| grounding-dino-base | 800x1344 | 126 ms | 131 ms | 159 ms, fp32 engine (fixed 80-class text prompt) | 103 ms | 98.4 s | 130 s | 1112 / 1564 | 2669 / 2800 | 1112 / 1562 | 1153 / 1160 |
+| grounding-dino-base | 800x1344 | 118 ms | 131 ms | 159 ms, fp32 engine (fixed 80-class text prompt) | 94.3 ms | 98.4 s | 130 s | 1009 / 1122 | 2669 / 2800 | 1009 / 1122 | 1153 / 1160 |
 | grounding-dino-base | 320x320 | – | – | 17.6 ms, fp32 engine (fixed 80-class text prompt) | – | – | 119 s | – | – | – | 609 / 628 |
-| grounding-dino-tiny | 800x1344 | 103 ms | 111 ms | 116 ms, fp32 engine (fixed 80-class text prompt) | 80.4 ms | 72.5 s | 104 s | 993 / 1324 | 2550 / 2664 | 993 / 1322 | 883 / 888 |
-| grounding-dino-tiny | 320x320 | 62.7 ms | – | 13.6 ms, fp32 engine (network with fixed COCO prompts, standalone build) | 49.1 ms | – | – | 817 / 970 | – | 817 / 968 | 387 / 406 |
+| grounding-dino-tiny | 800x1344 | 95.1 ms | 111 ms | 116 ms, fp32 engine (fixed 80-class text prompt) | 72.1 ms | 72.5 s | 104 s | 865 / 926 | 2550 / 2664 | 865 / 926 | 883 / 888 |
+| grounding-dino-tiny | 320x320 | 60.4 ms | – | 13.6 ms, fp32 engine (network with fixed COCO prompts, standalone build) | 46.8 ms | – | – | 739 / 786 | – | 739 / 786 | 387 / 406 |
 | llmdet-base | 800x1344 | 126 ms | 98.7 ms | 95.0 ms | 103 ms | 145 s | 166 s | 1113 / 1564 | 1304 / 1344 | 1113 / 1564 | 1339 / 1372 |
-| llmdet-large | 800x1344 | 451 ms | 358 ms | 376 ms | 343 ms | 174 s | 183 s | 2508 / 3624 | 3285 / 3488 | 2508 / 3624 | 2915 / 2964 |
+| llmdet-large | 800x1344 | 415 ms | 358 ms | 376 ms | 308 ms | 174 s | 183 s | 1996 / 2230 | 3285 / 3488 | 1996 / 2168 | 2915 / 2964 |
 | llmdet-tiny | 800x1344 | 103 ms | 80.1 ms | 82.4 ms | 80.5 ms | 151 s | 164 s | 994 / 1324 | 1186 / 1226 | 994 / 1324 | 1113 / 1166 |
 | lw-detr-large-coco | 800x1344 | 10.2 ms | 5.62 ms | 3.45 ms | 5.63 ms | 29.6 s | 56.0 s | 213 / 252 | 195 / 208 | 201 / 278 | 270 / 296 |
 | lw-detr-medium-coco | 800x1344 | 8.90 ms | 3.74 ms | 2.30 ms | 3.82 ms | 22.4 s | 63.3 s | 137 / 150 | 147 / 174 | 137 / 192 | 185 / 212 |
@@ -2741,8 +2741,8 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | mm-grounding-dino-base | 800x1344 | 125 ms | 132 ms | 158 ms, fp32 engine (fixed 80-class text prompt) | 103 ms | 105 s | 125 s | 1113 / 1564 | 2669 / 2800 | 1113 / 1564 | 1153 / 1160 |
 | mm-grounding-dino-base | 320x320 | – | – | 17.7 ms, fp32 engine (fixed 80-class text prompt) | – | – | 134 s | – | – | – | 641 / 662 |
 | mm-grounding-dino-large | 800x1344 | 452 ms | 359 ms | 378 ms | 343 ms | 175 s | 185 s | 2508 / 3624 | 3285 / 3488 | 2508 / 3624 | 2915 / 2964 |
-| mm-grounding-dino-tiny | 800x1344 | 103 ms | 111 ms | 116 ms, fp32 engine (fixed 80-class text prompt) | 80.4 ms | 71.2 s | 104 s | 994 / 1326 | 2555 / 2666 | 994 / 1324 | 883 / 890 |
-| mm-grounding-dino-tiny | 320x320 | 62.9 ms | – | 13.8 ms, fp32 engine (network with fixed COCO prompts, standalone build) | 49.1 ms | – | – | 818 / 970 | – | 818 / 970 | 387 / 408 |
+| mm-grounding-dino-tiny | 800x1344 | 95.1 ms | 111 ms | 116 ms, fp32 engine (fixed 80-class text prompt) | 72.1 ms | 71.2 s | 104 s | 866 / 928 | 2555 / 2666 | 866 / 928 | 883 / 890 |
+| mm-grounding-dino-tiny | 320x320 | 60.6 ms | – | 13.8 ms, fp32 engine (network with fixed COCO prompts, standalone build) | 46.9 ms | – | – | 741 / 788 | – | 741 / 788 | 387 / 408 |
 | owlv2-b16 | 800x1344 | 30.9 ms | 28.5 ms | 18.4 ms | 23.8 ms | 10.6 s | 25.9 s | 429 / 490 | 487 / 530 | 427 / 488 | 655 / 726 |
 | owlv2-l14 | 800x1344 | 156 ms | 141 ms | 95.9 ms | 110 ms | 12.4 s | 33.8 s | 1037 / 1182 | 1190 / 1242 | 1037 / 1170 | 1786 / 1820 |
 | rf-detr-l-coco | 800x1344 | 10.3 ms | 5.32 ms | 2.87 ms | 4.85 ms | 28.7 s | 65.7 s | 150 / 170 | 164 / 182 | 150 / 198 | 203 / 222 |
@@ -2778,11 +2778,11 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | yolox-x | 800x1344 | 11.3 ms | 11.3 ms | 5.28 ms | 7.27 ms | 15.8 s | 24.1 s | 250 / 288 | 265 / 296 | 245 / 392 | 432 / 478 |
 | parseq | 32x128 | 8.12 ms | 8.80 ms | 1.67 ms | 2.52 ms | 19.9 s | 114 s | 84 / 90 | 111 / 118 | 84 / 126 | 148 / 168 |
 | parseq-tiny | 32x128 | 7.69 ms | 1.54 ms | 1.67 ms | 1.56 ms | 18.0 s | 102 s | 46 / 66 | 76 / 94 | 46 / 100 | 82 / 90 |
-| ppocrv5-mobile | 1080x1920 | 102 ms | 115 ms | 2.68 ms | 34.3 ms | 75.0 s | 156 s | 303 / 526 | 292 / 448 | 233 / 526 | 241 / 268 |
-| ppocrv5-server | 1080x1920 | 241 ms | 277 ms | 25.1 ms | 85.4 ms | 105 s | 40.6 s | 617 / 1004 | 958 / 1132 | 478 / 1150 | 1131 / 1146 |
-| ppocrv6-medium | 1080x1920 | 215 ms | 230 ms | 17.4 ms | 70.6 ms | 42.0 s | 66.3 s | 665 / 958 | 2876 / 2904 | 352 / 402 | 505 / 526 |
-| ppocrv6-small | 1080x1920 | 78.6 ms | 143 ms | 4.49 ms | 32.3 ms | 46.8 s | 54.2 s | 295 / 584 | 1377 / 1394 | 172 / 422 | 224 / 270 |
-| ppocrv6-tiny | 1080x1920 | 40.9 ms | 55.0 ms | 2.00 ms | 18.2 ms | 50.2 s | 46.1 s | 263 / 336 | 703 / 718 | 129 / 184 | 228 / 298 |
+| ppocrv5-mobile | 1080x1920 | 102 ms | 115 ms | 2.68 ms | 33.8 ms | 75.0 s | 156 s | 303 / 526 | 292 / 448 | 233 / 292 | 241 / 268 |
+| ppocrv5-server | 1080x1920 | 241 ms | 277 ms | 25.1 ms | 85.2 ms | 105 s | 40.6 s | 617 / 1004 | 958 / 1132 | 474 / 654 | 1131 / 1146 |
+| ppocrv6-medium | 1080x1920 | 215 ms | 230 ms | 17.4 ms | 70.7 ms | 42.0 s | 66.3 s | 665 / 958 | 2876 / 2904 | 351 / 402 | 505 / 526 |
+| ppocrv6-small | 1080x1920 | 78.6 ms | 143 ms | 4.49 ms | 32.0 ms | 46.8 s | 54.2 s | 295 / 584 | 1377 / 1394 | 172 / 216 | 224 / 270 |
+| ppocrv6-tiny | 1080x1920 | 40.9 ms | 55.0 ms | 2.00 ms | 17.6 ms | 50.2 s | 46.1 s | 263 / 336 | 703 / 718 | 129 / 146 | 228 / 298 |
 | dwpose-l | 1080x1920 | 7.66 ms | 5.75 ms | 3.33 ms (network on person crops only) | 4.52 ms | 14.8 s | 20.0 s | 206 / 278 | 197 / 216 | 190 / 272 | 277 / 294 |
 | dwpose-l-384 | 1080x1920 | 16.2 ms | 11.9 ms | 7.46 ms (network on person crops only) | 9.26 ms | 14.9 s | 20.6 s | 303 / 432 | 253 / 296 | 265 / 440 | 347 / 370 |
 | dwpose-m | 1080x1920 | 5.73 ms | 3.80 ms | 2.13 ms (network on person crops only) | 3.55 ms | 12.9 s | 18.9 s | 164 / 216 | 156 / 174 | 155 / 220 | 203 / 228 |
@@ -2914,7 +2914,7 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | siglip2-l16-256-text | 480x640 | 8.53 ms | 5.31 ms | 2.96 ms | 3.79 ms | 11.9 s | 45.4 s | 1724 / 1740 | 1754 / 1766 | 1726 / 1842 | 2346 / 2368 |
 | anycalib-pinhole | 1080x1920 | 29.4 ms | 25.5 ms | 12.0 ms | 13.7 ms | 16.5 s | 116 s | 705 / 742 | 719 / 756 | 710 / 784 | 778 / 780 |
 | anycalib-pinhole | 480x640 | 29.9 ms | – | 12.4 ms | – | – | 118 s | 693 / 704 | – | – | 750 / 768 |
-| geocalib-pinhole | 1080x1920 | 53.4 ms | 73.1 ms | public API unavailable | 30.4 ms | 28.4 s | – | 321 / 366 | 246 / 300 | 282 / 494 | – |
+| geocalib-pinhole | 1080x1920 | 53.4 ms | 73.1 ms | public API unavailable | 29.0 ms | 28.4 s | – | 321 / 366 | 246 / 300 | 282 / 494 | – |
 | geocalib-pinhole | 1920x1440 | 53.5 ms | – | 109 ms, fp32 engine (field predictor only, standalone build) | – | – | 42.9 s | 279 / 324 | – | – | 540 / 558 |
 | anysplat | 336x518 | 506 ms | 427 ms | 314 ms | 311 ms | 80.3 s | 215 s | 4041 / 5020 | 4137 / 4694 | 4039 / 4214 | 7629 / 7674 |
 | depthsplat-small-re10k | 336x518 | 117 ms | 82.2 ms | 86.4 ms | 58.4 ms | 80.0 s | 224 s | 769 / 1102 | 5432 / 5526 | 549 / 1074 | 3148 / 3194 |

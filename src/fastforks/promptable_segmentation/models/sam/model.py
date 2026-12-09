@@ -20,15 +20,15 @@ from fastforks.kernels.dpt_fused import load as load_dpt_fused
 from fastforks.promptable_segmentation._runner import Forward, Runner
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import GraphCache
-from fastforks.shared.sam_prompt import decode
+from fastforks.shared.sam_prompt import decode, prepare, preprocess_shape
+from fastforks.shared.sam_prompt.net.mask_decoder import MaskDecoder
+from fastforks.shared.sam_prompt.net.prompt_encoder import PromptEncoder
+from fastforks.shared.sam_prompt.net.transformer import TwoWayTransformer
 
-from .fast import encode, prepare, preprocess_shape, rel_tables
+from .fast import encode, rel_tables
 from .fused import FusedEncoder
 from .net.image_encoder import ImageEncoderViT
-from .net.mask_decoder import MaskDecoder
-from .net.prompt_encoder import PromptEncoder
 from .net.sam import Sam
-from .net.transformer import TwoWayTransformer
 from .params import Params
 
 if TYPE_CHECKING:

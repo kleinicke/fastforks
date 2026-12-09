@@ -26,10 +26,10 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`dfine-s-coco`](#dfine) | yes | 2.44, 10.5x | 130, 0.71x |
 | [`dfine-x-coco`](#dfine) | yes | 6.83, 6.6x | 280, 0.57x |
 | [`faster-rcnn-r50-fpn-3x-coco`](#rcnn) | yes | 13.3, 3.1x | 392, 0.55x |
-| [`grounding-dino-base`](#grounding_dino) | yes | 103, 2.2x | 1562, 0.5x |
-| [`grounding-dino-tiny`](#grounding_dino) | yes | 80.4, 2.5x | 1322, 0.49x |
+| [`grounding-dino-base`](#grounding_dino) | yes | 94.3, 2.4x | 1122, 0.36x |
+| [`grounding-dino-tiny`](#grounding_dino) | yes | 72.1, 2.8x | 926, 0.34x |
 | [`llmdet-base`](#grounding_dino) | yes | 103, 2.2x | 1564, 0.5x |
-| [`llmdet-large`](#grounding_dino) | yes | 343, 2.5x | 3624, 0.37x |
+| [`llmdet-large`](#grounding_dino) | yes | 308, 2.8x | 2168, 0.22x |
 | [`llmdet-tiny`](#grounding_dino) | yes | 80.5, 2.5x | 1324, 0.49x |
 | [`lw-detr-large-coco`](#lwdetr) | yes | 5.63, 4.0x | 278, 0.73x |
 | [`lw-detr-medium-coco`](#lwdetr) | yes | 3.82, 6.1x | 192, 0.7x |
@@ -39,7 +39,7 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`mask-rcnn-r50-fpn-3x-coco`](#rcnn) | yes | 14.9, 2.9x | 412, 0.63x |
 | [`mm-grounding-dino-base`](#grounding_dino) | yes | 103, 2.3x | 1564, 0.51x |
 | [`mm-grounding-dino-large`](#grounding_dino) | yes | 343, 2.5x | 3624, 0.37x |
-| [`mm-grounding-dino-tiny`](#grounding_dino) | yes | 80.4, 2.5x | 1324, 0.49x |
+| [`mm-grounding-dino-tiny`](#grounding_dino) | yes | 72.1, 2.8x | 928, 0.34x |
 | [`owlv2-b16`](#owlv2) | yes | 23.8, 3.9x | 488, 0.51x |
 | [`owlv2-l14`](#owlv2) | yes | 110, 1.9x | 1170, 0.45x |
 | [`rf-detr-l-coco`](#rfdetr) | yes | 4.85, 2.4x | 198, 0.82x |
@@ -413,18 +413,18 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `grounding-dino-tiny` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | 199<br>103<br>80.4<br>111<br>116 (fixed 80-class text prompt) | 2541 / 2716<br>993 / 1324<br>993 / 1322<br>2550 / 2664<br>883 / 888 |
-| `grounding-dino-tiny` | synthetic (320x320) | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>62.7<br>49.1<br>13.6 (network with fixed COCO prompts, standalone build) | –<br>817 / 970<br>817 / 968<br>387 / 406 |
-| `grounding-dino-base` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | 230<br>126<br>103<br>131<br>159 (fixed 80-class text prompt) | 2895 / 3094<br>1112 / 1564<br>1112 / 1562<br>2669 / 2800<br>1153 / 1160 |
+| `grounding-dino-tiny` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | 199<br>95.1<br>72.1<br>111<br>116 (fixed 80-class text prompt) | 2541 / 2716<br>865 / 926<br>865 / 926<br>2550 / 2664<br>883 / 888 |
+| `grounding-dino-tiny` | synthetic (320x320) | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>60.4<br>46.8<br>13.6 (network with fixed COCO prompts, standalone build) | –<br>739 / 786<br>739 / 786<br>387 / 406 |
+| `grounding-dino-base` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | 230<br>118<br>94.3<br>131<br>159 (fixed 80-class text prompt) | 2895 / 3094<br>1009 / 1122<br>1009 / 1122<br>2669 / 2800<br>1153 / 1160 |
 | `grounding-dino-base` | 320x320 | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>–<br>–<br>17.6 (fixed 80-class text prompt) | –<br>–<br>–<br>609 / 628 |
-| `mm-grounding-dino-tiny` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | 202<br>103<br>80.4<br>111<br>116 (fixed 80-class text prompt) | 2541 / 2716<br>994 / 1326<br>994 / 1324<br>2555 / 2666<br>883 / 890 |
-| `mm-grounding-dino-tiny` | synthetic (320x320) | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>62.9<br>49.1<br>13.8 (network with fixed COCO prompts, standalone build) | –<br>818 / 970<br>818 / 970<br>387 / 408 |
+| `mm-grounding-dino-tiny` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | 202<br>95.1<br>72.1<br>111<br>116 (fixed 80-class text prompt) | 2541 / 2716<br>866 / 928<br>866 / 928<br>2555 / 2666<br>883 / 890 |
+| `mm-grounding-dino-tiny` | synthetic (320x320) | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>60.6<br>46.9<br>13.8 (network with fixed COCO prompts, standalone build) | –<br>741 / 788<br>741 / 788<br>387 / 408 |
 | `mm-grounding-dino-base` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | 232<br>125<br>103<br>132<br>158 (fixed 80-class text prompt) | 2895 / 3094<br>1113 / 1564<br>1113 / 1564<br>2669 / 2800<br>1153 / 1160 |
 | `mm-grounding-dino-base` | 320x320 | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>–<br>–<br>17.7 (fixed 80-class text prompt) | –<br>–<br>–<br>641 / 662 |
 | `mm-grounding-dino-large` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 849<br>452<br>343<br>359<br>378 | 9329 / 9914<br>2508 / 3624<br>2508 / 3624<br>3285 / 3488<br>2915 / 2964 |
 | `llmdet-tiny` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 201<br>103<br>80.5<br>80.1<br>82.4 | 2544 / 2720<br>994 / 1324<br>994 / 1324<br>1186 / 1226<br>1113 / 1166 |
 | `llmdet-base` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 229<br>126<br>103<br>98.7<br>95.0 | 2898 / 3098<br>1113 / 1564<br>1113 / 1564<br>1304 / 1344<br>1339 / 1372 |
-| `llmdet-large` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 849<br>451<br>343<br>358<br>376 | 9329 / 9914<br>2508 / 3624<br>2508 / 3624<br>3285 / 3488<br>2915 / 2964 |
+| `llmdet-large` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 849<br>415<br>308<br>358<br>376 | 9329 / 9914<br>1996 / 2230<br>1996 / 2168<br>3285 / 3488<br>2915 / 2964 |
 
 <details><summary>Details</summary>
 

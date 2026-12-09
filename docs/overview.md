@@ -224,15 +224,15 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | [`efficientformerv2_s2`](models/classification.md#efficientformerv2) | yes | 15.2 (224x224) | 13.9 | 1.4 | 11.0x vs original (224x224) | 66 |
 | [`densenet121`](models/classification.md#densenet) | yes | 10.7 (224x224) | 9.7 | 1.4 | 7.7x vs original (224x224) | 51 |
 | [`coatnet_0_rw_224`](models/classification.md#coatnet) | yes | 7.6 (224x224) | 6.5 | 1.4 | 5.5x vs original (224x224) | 98 |
+| [`falconsai-nsfw-vit`](models/classification.md#falconsai-nsfw-vit) | yes | 5.7 (224x224) | 2.8 | 1.4 | 4.0x vs original (224x224) | 209 |
+| [`deit_base_patch16_224`](models/classification.md#deit) | yes | 5.5 (224x224) | 2.9 | 1.5 | 3.7x vs original (224x224) | 210 |
+| [`vit_base_patch16_224`](models/classification.md#vision-transformer) | yes | 5.5 (224x224) | 3.0 | 1.5 | 3.7x vs original (224x224) | 210 |
 | [`vgg16`](models/classification.md#vgg) | yes | 3.6 (224x224) | 2.0 | 1.5 | 2.4x vs original (224x224) | 332 |
 | [`fastvit_sa24`](models/classification.md#fastvit) | yes | – | 6.4 | 1.5 (256x256) | 4.2x vs portable | 82 |
 | [`convnext_tiny.fb_in22k_ft_in1k_384`](models/classification.md#convnext) | yes | 4.6 (224x224) | 3.3 | 1.6 | 2.9x vs original (224x224) | 96 |
 | [`focalnet_tiny_srf`](models/classification.md#focalnet) | yes | 8.4 (224x224) | 7.4 | 1.6 | 5.3x vs original (224x224) | 91 |
-| [`falconsai-nsfw-vit`](models/classification.md#falconsai-nsfw-vit) | yes | 5.7 (224x224) | 2.8 | 1.7 | 3.4x vs original (224x224) | 204 |
 | [`repvit_m2_3`](models/classification.md#repvit) | yes | 17.9 (224x224) | 11.1 | 1.8 | 10.2x vs original (224x224) | 80 |
 | [`repvit_m2_3.dist_450e_in1k`](models/classification.md#repvit) | yes | 18.2 (224x224) | 10.9 | 1.8 | 10.4x vs original (224x224) | 80 |
-| [`vit_base_patch16_224`](models/classification.md#vision-transformer) | yes | 5.5 (224x224) | 3.0 | 1.8 | 3.1x vs original (224x224) | 207 |
-| [`deit_base_patch16_224`](models/classification.md#deit) | yes | 5.5 (224x224) | 2.9 | 1.8 | 3.1x vs original (224x224) | 207 |
 | [`focalnet_tiny_lrf`](models/classification.md#focalnet) | yes | 8.9 (224x224) | 8.1 | 1.8 | 4.9x vs original (224x224) | 92 |
 | [`convnext_small.fb_in1k`](models/classification.md#convnext) | yes | 7.4 (224x224) | 6.0 | 1.8 | 4.1x vs original (224x224) | 134 |
 | [`convnext_small.fb_in22k_ft_in1k`](models/classification.md#convnext) | yes | 7.5 (224x224) | 5.8 | 1.8 | 4.1x vs original (224x224) | 134 |
@@ -249,9 +249,9 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | [`coatnet_rmlp_1_rw2_224`](models/classification.md#coatnet) | yes | 13.9 (224x224) | 12.3 | 2.1 | 6.7x vs original (224x224) | 136 |
 | [`coatnet_rmlp_1_rw_224`](models/classification.md#coatnet) | yes | 14.0 (224x224) | 12.4 | 2.1 | 6.7x vs original (224x224) | 136 |
 | [`davit_base`](models/classification.md#davit) | yes | 13.4 (224x224) | 11.7 | 2.1 | 6.4x vs original (224x224) | 209 |
+| [`swin_base_patch4_window7_224`](models/classification.md#swin-transformer) | yes | 15.0 (224x224) | 10.8 | 2.1 | 7.1x vs original (224x224) | 221 |
 | [`coatnet_1_rw_224`](models/classification.md#coatnet) | yes | 12.3 (224x224) | 10.7 | 2.1 | 5.8x vs original (224x224) | 136 |
 | [`hgnetv2_b6`](models/classification.md#hgnetv2) | yes | 16.5 (224x224) | 9.4 | 2.2 | 7.5x vs original (224x224) | 189 |
-| [`swin_base_patch4_window7_224`](models/classification.md#swin-transformer) | yes | 15.0 (224x224) | 10.8 | 2.3 | 6.6x vs original (224x224) | 221 |
 | [`coatnet_rmlp_2_rw_224.sw_in1k`](models/classification.md#coatnet) | yes | 15.3 (224x224) | 15.1 | 2.4 | 6.4x vs original (224x224) | 219 |
 | [`convnext_small.fb_in22k_ft_in1k_384`](models/classification.md#convnext) | yes | 8.0 (224x224) | 5.8 | 2.5 | 3.2x vs original (224x224) | 138 |
 | [`focalnet_small_srf`](models/classification.md#focalnet) | yes | 15.9 (224x224) | 14.0 | 2.5 | 6.3x vs original (224x224) | 134 |
@@ -268,7 +268,7 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | [`wd-vit-tagger-v3`](models/classification.md#wd-tagger-v3) | yes | – | 4.1 | 4.1 (448x448) | 1.0x vs portable | 243 |
 | [`coatnet_rmlp_2_rw_384`](models/classification.md#coatnet) | yes | – | 14.0 | 4.1 (384x384) | 3.4x vs portable | 392 |
 | [`wd-convnext-tagger-v3`](models/classification.md#wd-tagger-v3) | yes | – | 6.1 | 4.6 (448x448) | 1.3x vs portable | 241 |
-| [`dinov2_vitl14_lc`](models/classification.md#dinov2-linear) | yes | 10.8 (224x224) | 5.4 | 4.9 | 2.2x vs original (224x224) | 623 |
+| [`dinov2_vitl14_lc`](models/classification.md#dinov2-linear) | yes | 10.8 (224x224) | 5.4 | 4.9 | 2.2x vs original (224x224) | 626 |
 | [`convnext_large.fb_in22k_ft_in1k_384`](models/classification.md#convnext) | yes | 11.5 (224x224) | 6.1 | 5.2 | 2.2x vs original (224x224) | 426 |
 | [`wd-vit-large-tagger-v3`](models/classification.md#wd-tagger-v3) | yes | – | 12.9 | 12.6 (448x448) | 1.0x vs portable | 669 |
 | [`vit_so400m_patch14_siglip_378`](models/classification.md#siglip-fine-tuned) | yes | 25.8 (224x224) | 13.1 | 12.9 | 2.0x vs original (224x224) | 876 |
@@ -445,15 +445,15 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | [`mask-rcnn-r50-fpn-3x-coco`](models/detection.md#detectron2-mask--faster-r-cnn-r50-fpn) | yes | 43.5 (800x1344) | 23.5 | 14.9 | 2.9x vs original (800x1344) | 357 |
 | [`rf-detr-seg-2xl-coco`](models/detection.md#rf-detr-n--s--m--l-detection-seg-n-to-2xl) | yes | 25.6 (800x1344) | 19.7 | 15.5 | 1.6x vs original (800x1344) | 210 |
 | [`owlv2-b16`](models/detection.md#owlv2-open-vocabulary-clip-b16-and-l14) | yes | 92.3 (800x1344) | 30.9 | 23.8 | 3.9x vs original (800x1344) | 427 |
-| [`mm-grounding-dino-tiny`](models/detection.md#grounding-dino-mm-grounding-dino-and-llmdet-open-vocabulary-swin-t--b--l) | yes | 202.0 (800x1344) | 103.5 | 80.4 | 2.5x vs original (800x1344) | 994 |
-| [`grounding-dino-tiny`](models/detection.md#grounding-dino-mm-grounding-dino-and-llmdet-open-vocabulary-swin-t--b--l) | yes | 198.9 (800x1344) | 103.5 | 80.4 | 2.5x vs original (800x1344) | 993 |
+| [`mm-grounding-dino-tiny`](models/detection.md#grounding-dino-mm-grounding-dino-and-llmdet-open-vocabulary-swin-t--b--l) | yes | 202.0 (800x1344) | 95.1 | 72.1 | 2.8x vs original (800x1344) | 866 |
+| [`grounding-dino-tiny`](models/detection.md#grounding-dino-mm-grounding-dino-and-llmdet-open-vocabulary-swin-t--b--l) | yes | 198.9 (800x1344) | 95.1 | 72.1 | 2.8x vs original (800x1344) | 865 |
 | [`llmdet-tiny`](models/detection.md#grounding-dino-mm-grounding-dino-and-llmdet-open-vocabulary-swin-t--b--l) | yes | 201.2 (800x1344) | 103.3 | 80.5 | 2.5x vs original (800x1344) | 994 |
+| [`grounding-dino-base`](models/detection.md#grounding-dino-mm-grounding-dino-and-llmdet-open-vocabulary-swin-t--b--l) | yes | 229.8 (800x1344) | 117.6 | 94.3 | 2.4x vs original (800x1344) | 1009 |
 | [`mm-grounding-dino-base`](models/detection.md#grounding-dino-mm-grounding-dino-and-llmdet-open-vocabulary-swin-t--b--l) | yes | 232.5 (800x1344) | 125.3 | 102.6 | 2.3x vs original (800x1344) | 1113 |
 | [`llmdet-base`](models/detection.md#grounding-dino-mm-grounding-dino-and-llmdet-open-vocabulary-swin-t--b--l) | yes | 228.8 (800x1344) | 125.8 | 102.7 | 2.2x vs original (800x1344) | 1113 |
-| [`grounding-dino-base`](models/detection.md#grounding-dino-mm-grounding-dino-and-llmdet-open-vocabulary-swin-t--b--l) | yes | 229.8 (800x1344) | 125.8 | 102.7 | 2.2x vs original (800x1344) | 1112 |
 | [`owlv2-l14`](models/detection.md#owlv2-open-vocabulary-clip-b16-and-l14) | yes | 211.7 (800x1344) | 155.6 | 109.8 | 1.9x vs original (800x1344) | 1037 |
+| [`llmdet-large`](models/detection.md#grounding-dino-mm-grounding-dino-and-llmdet-open-vocabulary-swin-t--b--l) | yes | 849.2 (800x1344) | 415.4 | 308.3 | 2.8x vs original (800x1344) | 1996 |
 | [`mm-grounding-dino-large`](models/detection.md#grounding-dino-mm-grounding-dino-and-llmdet-open-vocabulary-swin-t--b--l) | yes | 849.1 (800x1344) | 451.6 | 343.3 | 2.5x vs original (800x1344) | 2508 |
-| [`llmdet-large`](models/detection.md#grounding-dino-mm-grounding-dino-and-llmdet-open-vocabulary-swin-t--b--l) | yes | 849.2 (800x1344) | 450.7 | 343.4 | 2.5x vs original (800x1344) | 2508 |
 | [`cellpose-sam`](models/detection.md#cellpose-sam) | yes | – | 2518.6 | 1453.6 (2048x2048) | 1.7x vs portable | 1418 |
 
 ## Ocr
@@ -467,11 +467,11 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 |---|---|---|---|---|---|---|
 | [`parseq-tiny`](models/ocr.md#parseq-scene-text-recognition) | yes | – | 7.7 | 1.6 (32x128) | 4.9x vs portable | 46 |
 | [`parseq`](models/ocr.md#parseq-scene-text-recognition) | yes | – | 8.1 | 2.5 (32x128) | 3.2x vs portable | 84 |
-| [`ppocrv6-tiny`](models/ocr.md#pp-ocrv6-tiny--small--medium) | yes | 203.3 (1080x1920) | 40.9 | 18.2 | 11.2x vs original (1080x1920) | 129 |
-| [`ppocrv6-small`](models/ocr.md#pp-ocrv6-tiny--small--medium) | yes | 385.8 (1080x1920) | 78.6 | 32.3 | 12.0x vs original (1080x1920) | 172 |
-| [`ppocrv5-mobile`](models/ocr.md#pp-ocrv5-server--mobile) | yes | 418.3 (1080x1920) | 101.9 | 34.3 | 12.2x vs original (1080x1920) | 233 |
-| [`ppocrv6-medium`](models/ocr.md#pp-ocrv6-tiny--small--medium) | yes | 490.4 (1080x1920) | 215.1 | 70.6 | 6.9x vs original (1080x1920) | 352 |
-| [`ppocrv5-server`](models/ocr.md#pp-ocrv5-server--mobile) | yes | 762.4 (1080x1920) | 241.3 | 85.4 | 8.9x vs original (1080x1920) | 478 |
+| [`ppocrv6-tiny`](models/ocr.md#pp-ocrv6-tiny--small--medium) | yes | 203.3 (1080x1920) | 40.9 | 17.6 | 11.5x vs original (1080x1920) | 129 |
+| [`ppocrv6-small`](models/ocr.md#pp-ocrv6-tiny--small--medium) | yes | 385.8 (1080x1920) | 78.6 | 32.0 | 12.1x vs original (1080x1920) | 172 |
+| [`ppocrv5-mobile`](models/ocr.md#pp-ocrv5-server--mobile) | yes | 418.3 (1080x1920) | 101.9 | 33.8 | 12.4x vs original (1080x1920) | 233 |
+| [`ppocrv6-medium`](models/ocr.md#pp-ocrv6-tiny--small--medium) | yes | 490.4 (1080x1920) | 215.1 | 70.7 | 6.9x vs original (1080x1920) | 351 |
+| [`ppocrv5-server`](models/ocr.md#pp-ocrv5-server--mobile) | yes | 762.4 (1080x1920) | 241.3 | 85.2 | 8.9x vs original (1080x1920) | 474 |
 
 ## Pose
 
@@ -638,7 +638,7 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | model | commercial use | original time (ms, its size) | portable time (ms) | kernels time (ms) | kernels speed-up | kernels peak memory (MiB, allocated) |
 |---|---|---|---|---|---|---|
 | [`anycalib-pinhole`](models/calibration.md#anycalib) | yes | 38.4 (1080x1920) | 29.4 | 13.7 | 2.8x vs original (1080x1920) | 710 |
-| [`geocalib-pinhole`](models/calibration.md#geocalib) | yes | 106.2 (1080x1920) | 53.4 | 30.4 | 3.5x vs original (1080x1920) | 282 |
+| [`geocalib-pinhole`](models/calibration.md#geocalib) | yes | 106.2 (1080x1920) | 53.4 | 29.0 | 3.7x vs original (1080x1920) | 282 |
 
 ## Multiview
 
@@ -823,7 +823,7 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | [`swin2sr-x2`](models/restoration.md#swin2sr) | yes | 2565.1 (512x512) | 843.8 | 400.9 | 6.4x vs original (512x512) | 1178 |
 | [`swin2sr-x4`](models/restoration.md#swin2sr) | yes | 2921.9 (512x512) | 868.8 | 425.2 | 6.9x vs original (512x512) | 1234 |
 | [`swin2sr-x4-real`](models/restoration.md#swin2sr) | yes | 2527.2 (512x512) | 881.8 | 432.7 | 5.8x vs original (512x512) | 1178 |
-| [`hat-s-x4`](models/restoration.md#hat) | yes | 2401.8 (512x512) | 862.2 | 517.3 | 4.6x vs original (512x512) | 825 |
+| [`hat-s-x4`](models/restoration.md#hat) | yes | 2401.8 (512x512) | 862.2 | 516.8 | 4.6x vs original (512x512) | 825 |
 | [`drct-x4`](models/restoration.md#drct) | yes | 7491.7 (512x512) | 797.0 | 559.9 | 13.4x vs original (512x512) | 1537 |
 | [`swinir-l-x4-real`](models/restoration.md#swinir) | yes | 3709.3 (512x512) | 1071.6 | 667.3 | 5.6x vs original (512x512) | 1286 |
 | [`dat-2-x4`](models/restoration.md#dat) | yes | 4880.3 (512x512) | 1018.2 | 706.9 | 6.9x vs original (512x512) | 1008 |

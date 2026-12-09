@@ -501,7 +501,10 @@ class CudnnHalfConv:
         conv + bias plan (`_backend.op_graph`), one pass over `y` instead of a separate `add_`, where cuDNN has a
         precompiled one. Its engine is cuDNN's first for that graph, often not the conv plan's: the fp16 sums differ
         from the unfused call's by fp16 rounding (the plans are faster as well: 9.3 -> 8.3 ms for a 256 -> 256 3x3
-        conv at 307 x 1920, 1.44 -> 0.71 ms for 32 -> 32 at 1088 x 1920 on an RTX 5060 Ti).
+        conv at 307 x 1920, 1.44 -> 0.71 ms for 32 -> 32 at 1088 x 1920 on an RTX 5060 Ti). Only channel counts that
+        are multiples of 8 fuse: for others cuDNN's first conv + bias engines (39, 11) sum in plain fp16 and are slower
+        (64 -> 1 1x1 at 320 x 480: mean error 0.0101 vs 0.0082, 0.117 vs 0.062 ms; 3 -> 64 3x3: 0.0056 vs 0.0036,
+        0.305 vs 0.141 ms), which moved GeoCalib's focal length by 2 px (results/kopt_2026-12-09/geocalib).
 
         `tune`: the geometry's plan is the fastest one timed on its first call (module docstring; no bias plan).
         """
@@ -525,6 +528,8 @@ class CudnnHalfConv:
             and b.shape[0] == w.shape[0]
             and b.is_contiguous()
             and b.data_ptr() % 16 == 0
+            and w.shape[0] % 8 == 0
+            and w.shape[1] % 8 == 0
         )
         geometry = (x.shape, w.shape, w.stride(), tuple(padding), tuple(stride), dil, x.device.index)
         key = ("conv_bias" if fuse else "conv_tuned" if tune else "conv", *geometry)

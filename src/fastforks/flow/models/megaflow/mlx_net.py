@@ -8,7 +8,8 @@ The maths of `model._Fast.fast` (upstream `MegaFlow.forward` on a pair), channel
 - the frames resized to width 952 (bilinear, align corners); DINOv2 ViT-L/14 with 4 registers (`mlx_vit.Stepped`,
   LayerScale folded, the patch embedding one matmul, the position table resized on the host by PyTorch's
   antialiased bicubic matrices, as upstream's `interpolate_pos_encoding`), its final norm on the patch tokens;
-- the 24 frame / global block pairs (`mlx_vggt.Aggregator`, 2D RoPE folded into permuted q / k channels);
+- the 24 frame / global block pairs (`mlx_vggt.Aggregator`, 2D RoPE folded into permuted q / k channels, the q / k
+  norm and the rotation in one Metal pass);
 - the DPT head on both frames: per layer LayerNorm, projection, the sine position embedding (0.1), the transposed
   2 x 2 convs as one matmul and a pixel shuffle, the fusion blocks (ReLU'd residuals, as upstream's in-place ReLU);
 - the global softmax correlation as one float32 attention call (values: the centred pixel grid, padded to 128);
@@ -251,7 +252,7 @@ class MlxMegaFlow:
         self.dino_blocks = Stepped(self.dino, depth_of(self.dino), HEADS, DINO_EPS)
         self.reg = mf.put((2, REGISTERS, c), dt, lambda: mf.np64(sd["register_token"])[0])
         depth = max(LAYERS) + 1
-        self.agg = mlx_vggt.Aggregator(sd, dt, heads=HEADS, depth=depth)
+        self.agg = mlx_vggt.Aggregator(sd, dt, heads=HEADS, depth=depth, fused=True)
         self.head = _Head(sd, dt)
         self.refine_proj = mf.conv(sd, "refine_proj", dt)
         e = "refine.encoder"

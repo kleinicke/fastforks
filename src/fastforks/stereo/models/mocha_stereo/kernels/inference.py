@@ -25,7 +25,13 @@ from fastforks._core.patch import base_type, override
 from fastforks.kernels import mocha as mocha_kernels
 from fastforks.kernels import stereo_ops
 from fastforks.shared import cnn_kernels
-from fastforks.shared.cnn_kernels import ACT, CL, bn_affine, conv_ep, conv_fused, epilogue
+from fastforks.shared.cnn_kernels import ACT, CL, bn_affine, conv_ep
+from fastforks.shared.cnn_kernels.igev import (
+    GeoLookup,
+    basic_conv_in_forward,
+    prepare_basic_conv,
+    prepare_resblock,
+)
 
 from ..net import extractor, feature, submodule
 from ..net.inference import mccv, remp
@@ -33,15 +39,7 @@ from ..net.mccv import Mca_Camp
 from ..net.submodule import build_gwc_volume_fast, disparity_regression
 from ..net.update import pool2x
 
-_TAIL = 3  # cutlass_conv affine act 3: relu(res + relu(conv * s + t))
 SIG = ACT["sigmoid"]
-
-
-def _basic_conv_forward(self: nn.Module, x: torch.Tensor) -> torch.Tensor:  # BasicConv: conv -> BN -> LeakyReLU(0.01)
-    act = ACT["leaky"] if self.relu else 0
-    if self.use_bn:
-        return conv_ep(self.conv, x, self._s, self._t, act)
-    return conv_ep(self.conv, x, None, None, act)
 
 
 def _feature_conv_forward(
@@ -51,31 +49,6 @@ def _feature_conv_forward(
     if self.use_bn:
         return conv_ep(self.conv, x, self._s, self._t, act)
     return conv_ep(self.conv, x, None, None, act)
-
-
-def _basic_conv_in_forward(
-    self: nn.Module, x: torch.Tensor
-) -> torch.Tensor:  # BasicConv_IN: conv -> InstanceNorm -> LeakyReLU(0.01)
-    act = ACT["leaky"] if self.relu else 0
-    y = conv_ep(self.conv, x)
-    if not self.use_in:
-        return epilogue(y, None, None, act) if act else y
-    return cnn_kernels.instance_norm(y, self.IN.eps, act)
-
-
-def _resblock_forward(
-    self: nn.Module, x: torch.Tensor
-) -> torch.Tensor:  # batch-norm ResidualBlock: relu(x + relu(bn2(conv2(relu(bn1(conv1 x))))))
-    y = conv_ep(self.conv1, x, self.norm1._s, self.norm1._t, ACT["relu"])
-    if self.downsample is not None:
-        x = conv_ep(self.downsample[0], x, self.downsample[1]._s, self.downsample[1]._t, 0)
-    if getattr(self.conv2, "_fuse", False) and x.shape[0] == 1 and x.is_contiguous(memory_format=CL):
-        o = conv_fused(self.conv2, y, self.norm2._s, self.norm2._t, _TAIL, res=x)
-        if o is not None:
-            return o
-    o = conv_ep(self.conv2, y, self.norm2._s, self.norm2._t, ACT["relu"])
-    del y
-    return epilogue(o, None, None, ACT["relu"], r=x)
 
 
 def _cnet_forward(
@@ -91,30 +64,6 @@ def _cnet_forward(
             z = self.layer5(y)
             out.append([f(z) for f in self.outputs16])
     return out
-
-
-class GeoLookup:
-    """FastGeoEncodingVolume (num_levels 2) as one kernel: fp16 level-0 geometry and correlation volumes only, the
-    kernel pools level 1 on the fly. Output [B, 2 * (C + 1) * (2r + 1), H, W] fp16 as an NHWC view."""
-
-    def __init__(self, fmap1: torch.Tensor, fmap2: torch.Tensor, geo_volume: torch.Tensor, radius: int) -> None:
-        b, c, d, h, w = geo_volume.shape
-        self.shape, self.radius = (b, h, w), radius
-        f1 = fmap1.permute(0, 2, 3, 1).reshape(b * h, w, -1)
-        f2 = fmap2.permute(0, 2, 1, 3).reshape(b * h, -1, w)
-        self.geo = geo_volume.permute(0, 3, 4, 1, 2).reshape(b * h * w, c, d).half().contiguous()
-        self.corr = torch.bmm(f1.half(), f2.half()).view(b * h * w, w)
-
-    def __call__(self, disp: torch.Tensor) -> torch.Tensor:
-        b, h, w = self.shape
-        P, C, D = self.geo.shape
-        out = torch.empty((P, 2 * (C + 1) * (2 * self.radius + 1)), device=disp.device, dtype=torch.float16)
-        dsp = disp.reshape(-1).float().contiguous()
-        cnn_kernels.kernels(disp.device).launch(
-            "geo_lookup", *linear(P * 2 * (C + 1)), self.geo, C, D, self.corr, self.corr.shape[1], w, dsp, out, P,
-            self.radius,
-        )  # fmt: skip
-        return out.view(b, h, w, -1).permute(0, 3, 1, 2)
 
 
 def _hx_buf(h: torch.Tensor, parts: Sequence[Any]) -> torch.Tensor:
@@ -266,21 +215,15 @@ def prepare_kernels(model: nn.Module, device: torch.device) -> None:
     for m in model.modules():
         t = base_type(m)
         if t is submodule.BasicConv:
-            if m.use_bn:
-                m._s, m._t = bn_affine(m.bn, m.conv)
-            override(m, _basic_conv_forward)
+            prepare_basic_conv(m)
         elif t is feature.BasicConv and not isinstance(m.conv, (nn.Conv3d, nn.ConvTranspose3d)):
             if m.use_bn:
                 m._s, m._t = bn_affine(m.bn, m.conv)
             override(m, _feature_conv_forward)
         elif t is submodule.BasicConv_IN:
-            override(m, _basic_conv_in_forward)
+            override(m, basic_conv_in_forward)
         elif t is extractor.ResidualBlock and isinstance(m.norm1, nn.BatchNorm2d):
-            m.norm1._s, m.norm1._t = bn_affine(m.norm1, m.conv1)
-            m.norm2._s, m.norm2._t = bn_affine(m.norm2, m.conv2)
-            if m.downsample is not None:
-                m.downsample[1]._s, m.downsample[1]._t = bn_affine(m.downsample[1], m.downsample[0])
-            override(m, _resblock_forward)
+            prepare_resblock(m)
         elif t is extractor.MultiBasicEncoder:
             m.norm1._s, m.norm1._t = bn_affine(m.norm1, m.conv1)
             override(m, _cnet_forward)

@@ -458,6 +458,24 @@ def test_bias_in_the_plan_matches_conv_then_add(  # noqa: PLR0913, PLR0917 - one
     torch.testing.assert_close(conv.conv(xt, wt, b.float(), pad, stride, fuse_bias=True), want, rtol=0, atol=0.01)
 
 
+@pytest.mark.gpu
+@pytest.mark.parametrize(("cin", "cout", "r"), [(64, 1, 1), (32, 1, 1), (3, 64, 3), (64, 4, 3)])
+@torch.inference_mode()
+def test_bias_not_fused_for_channels_off_the_multiple_of_8(
+    conv: cudnn_hacc.CudnnHalfConv, cin: int, cout: int, r: int
+) -> None:
+    """cuDNN's conv + bias engines for such channel counts sum in plain fp16 (2-3x the conv plan's error, GeoCalib's
+    golden failed): `fuse_bias` runs them as the conv plan + `add_`, bit-identical to the unfused call."""
+    g = torch.Generator("cuda").manual_seed(3)
+    xt = (2 * torch.randn((1, cin, 96, 128), device="cuda", generator=g)).half().contiguous(memory_format=CL)
+    wt = torch.randn((cout, cin, r, r), device="cuda", generator=g).half().contiguous(memory_format=CL)
+    b = (20 * torch.randn(cout, device="cuda", generator=g)).half()
+    kernels.begin_call()
+    y = conv.conv(xt, wt, b, (r // 2,) * 2, (1, 1), fuse_bias=True)
+    assert [key[0] for key in conv._plans] == ["conv"]
+    assert torch.equal(y, conv.conv(xt, wt, b, (r // 2,) * 2, (1, 1)))
+
+
 def test_route_convs_runs_the_plain_convs_as_module_conv(conv: cudnn_hacc.CudnnHalfConv) -> None:
     """`route_convs` overrides exactly the plain fp16 convs with `module_conv_fused_bias`, bit-identical to the
     direct `conv_half_acc` call the model files made before (fp32 input cast to fp16)."""

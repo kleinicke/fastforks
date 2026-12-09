@@ -110,7 +110,13 @@ class MlxPi3:
         while f"decoder.{2 * depth + 1}.norm1.weight" in sd:
             depth += 1
         self.agg = mlx_vggt.Aggregator(
-            sd, dt, heads=HEADS, eps=EPS, depth=depth, names=lambda i: (f"decoder.{2 * i}", f"decoder.{2 * i + 1}")
+            sd,
+            dt,
+            heads=HEADS,
+            eps=EPS,
+            depth=depth,
+            names=lambda i: (f"decoder.{2 * i}", f"decoder.{2 * i + 1}"),
+            fused=True,
         )
         self.last = depth - 1  # the last frame / global pair: decoder.(n - 2) and decoder.(n - 1)
         self.point, self.conf, self.camera = (

@@ -84,10 +84,25 @@ fallback no longer calls `drop_path`, which OCAB lacks. Kernels mode: DRCT -5.1 
 SwinIR-L -1.4 % (peak alloc DRCT +10 / +19 MB of padded weights, reserved HAT -78 MB). The bias in cuDNN's conv plan
 was A/B-measured for every `module_conv` family (A1 / B / A2): faster for all 8 `route_convs` families (anysplat,
 mvsplat, megaflow, vggt, lingbot-map -0.8..-2.5 %; depthsplat, recover, resplat already fused), so `route_convs`
-always fuses; geocalib was 3.8 % faster but moved its focal length 0.2 % (golden fails), nafnet mixed, span / dat /
+always fuses; geocalib was 3.8 % faster but moved its focal length 0.2 % (golden fails; fixed below), nafnet mixed, span / dat /
 realesr-general no gain: they keep the bias after the conv. results/kopt_2026-12-09/swin_mlp_wide.md.
 `cudnn_hacc.module_deconv` (transposed conv, bias after) replaces the identical `_hacc_deconv` of RIFE and EMA-VFI and
 the MiDaS-BEiT / ZoeDepth branch; gfpgan's `_hacc_module` is `module_conv_fused_bias` (goldens unchanged).
+
+GeoCalib's golden failure with the bias in the plan was not a bug in the fused path but cuDNN's engine choice: for
+channel counts off the multiple of 8 (its 64 -> 1 1x1 heads, the 3 -> 64 3x3 stem) the heuristic's first conv + bias
+engine (39 resp. 11) sums in plain fp16 and is slower than the plain plan's engine (64 -> 1 at 320 x 480: mean error
+0.0101 vs 0.0082, 0.117 vs 0.062 ms; 3 -> 64: 0.0056 vs 0.0036, 0.305 vs 0.141 ms); aligned shapes are bit-identical
+or equally accurate across the engines. `CudnnHalfConv.conv` now fuses only when both channel counts are multiples of
+8 (the rest add the bias after the conv), which holds for every family (`test_bias_not_fused_for_channels_off_the_multiple_of_8`).
+GeoCalib now uses `module_conv_fused_bias`: golden passes (focal 873.41 as before), 30.6 -> 29.0 ms at 1080 x 1920
+(graph replayed, 2 A/B rounds), memory and first call unchanged; the other fused families' goldens and speed are
+unchanged (vggt, anysplat, mvsplat, megaflow, lingbot within 0.4 %). Note for A/Bs: rows of refs with an admitted
+CUDA graph (`_measured_graphs`) must be measured on the profiles' host runtime (OMP_NUM_THREADS=4, one torch thread,
+native allocator: `results/kgap2/graphenv`), else the graph is not admitted (geocalib ~51 ms eager vs 29 ms).
+results/kopt_2026-12-09/geocalib/.
+
+HAT-S (C 144) went from 12 warps with the A rows in registers to 16 warps reloading them (exactly 99 KB): 1.46 -> 1.39 ms per MLP at 270400 rows, hat-s-x4 517.3 -> 516.8 ms.
 
 ## Pre-folded float16 copies (2026-12-09)
 
@@ -105,3 +120,78 @@ and peak memory unchanged (6 refs, both modes). Not uploaded: files, sha256 and 
 the smaller one (`choice` in the manifest): folding can lose where an fp16-exact conv must stay float32. The torch
 `fuse_conv_bn_eval` / `fuse_conv_bn_weights` users and the LiteMLA kernels fold now go through the shared core
 (bit-identical); kernels-only or portable-only folds (coatnet, las2) and the s/t-epilogue engines stay at runtime.
+
+## ViT classifiers: cuBLAS token GEMMs in graph replays (2026-12-09)
+
+Why the plain ViTs gained nothing from kernels mode: at classifier sizes (197 tokens x batch 1-8) their time is the
+token GEMMs, and in GPU time our fused CUTLASS linear (bias + activation epilogue) is 5-30 % slower than cuBLAS below
+about 800 rows (`results/kopt_2026-12-09/vit/gemm_bench.jsonl`, all ViT-B / L widths); eagerly the fused kernel still
+wins on launch count, in a CUDA graph replay launches are free. `graph_sized()` (cuBLAS for token GEMMs up to
+`LIN_GRAPH_ROWS`) was used only by `libnet.features`; the classifier runner (`libnet._torch.Kernels`) now enters it for
+every small call admitted for graphs, eager or captured, so replays and the eager first call agree. A/B (kernels,
+graph runtime, 2 rounds, batch 1 224 px): deit / vit_base augreg2 / falconsai 1.72 -> 1.47 ms (-15 %), swin_base 2.23
+-> 2.10 (-6 %), dinov2_vitl14_lc 5.03 -> 4.89 (-3 %), CNN / hybrid classifiers unchanged (+-0.8 %, efficientvit_b2
+1.175 -> 1.184 within its floor); peak alloc +3-5 MB, reserved and first call unchanged. A threshold change for the
+eager path (fused vs cuBLAS by rows x width) gained 0.35 % in the fit and was not made. Goldens pass in the default and
+the graph runtime. `results/kopt_2026-12-09/vit/`.
+
+## IGEV kernels blocks shared (2026-12-09)
+
+The 7 IGEV-derived stereo families (igev_stereo, selective_igev, igev_plusplus, great_igev, monster, monster_plusplus,
+mocha_stereo) each carried copies of the same kernels-path blocks (BasicConv / BasicConv_IN / ResidualBlock forwards,
+the strip-wise context stem, GeoLookup, the ConvGRU, context preparation, motion encoder, update block; ~1160 lines).
+They now live once in `shared/cnn_kernels/igev.py` (same licence and source as `cnn_kernels`: our IGEV fork's
+cuda-kernels branch), with the variant that drifted ahead kept: the ConvGRU with the fused fill parts and a non-fused
+fallback (selective_igev's copy lacked the fill path; MonSter's was its batch-1 path, identical there). The families
+keep their forward, their own update block where it differs (igev_plusplus, selective_igev, monster's warp-bound
+heads) and their strip size. `test_kernels_blocks_are_shared_not_copied` AST-hashes every top-level def of >= 5 lines
+in the families' kernels code and fails on a new identical copy outside a short documented allowlist. All 27 GPU
+goldens of the 7 families pass (kernels); speed unchanged (`results/kopt_2026-12-09/dedup/`).
+
+## OCR: pinned device-to-host reads (2026-12-09)
+
+`_core.upload.to_host(*tensors)`: the reverse of `to_device`, CUDA tensors copied into pinned buffers asynchronously
+and waited for once (a pageable copy of a full-image map costs ~1 ms more and every `.cpu()` syncs on its own). Used
+by the OCR detection post-processing (probability map, component rows) and the CTC decode; `_core.instances` too.
+A/B (kernels, 2 rounds, medians): ppocrv5-server 85.56 -> 85.36 ms, v5-mobile 34.09 -> 33.79, v6-medium 70.94 -> 70.61,
+v6-small 32.63 -> 32.00, v6-tiny 17.93 -> 17.63 (0.2-1.9 %); peak alloc unchanged, first call unchanged. Goldens pass;
+`test_to_host_matches_cpu`. `results/kopt_2026-12-09/ocr/`.
+
+## Grounding DINO: bi-attention as two SDPA calls (2026-12-09)
+
+The fusion layer's vision<->text bi-attention materialised the [heads, 13k vision, text] weights in both directions
+(plus the max-subtract, clamps and a transpose copy). It is now two `scaled_dot_product_attention` calls on the same
+projections (padding masks negated to SDPA's polarity), for all 4 Grounding-DINO-style families (one override of the
+HF / MM bi-attention modules). A/B (2 rounds, medians, old -> new): grounding-dino-tiny 800x1344 kernels 80.4 -> 72.1 ms
+(-10 %), portable 103.5 -> 95.0 (-8 %), peak alloc 987 -> 865 MB; grounding-dino-base kernels 102.7 -> 94.4 (-8 %),
+1105 -> 1009 MB; llmdet-large kernels 343.3 -> 308.3 (-10 %), portable 450.8 -> 415.4, 2484 -> 1996 MB; reserved
+-120..-900 MB; first call unchanged. Precision: score p99 against the fp32 golden is fp16 rounding noise (0.013-0.041
+across equivalent fp16 orderings); mm-grounding-dino-tiny kernels moved 0.0161 -> 0.0287 (bound 0.025) while its
+portable and mm-gdino-base kernels improved. SDPA in fp32 (0.0135) costs 30-45 % (text side only: +25 %, and worse,
+0.041), so kernels mode of that ref got a documented score bound 0.032 (`gpu_extra_kernels`). All 16 gdino goldens
+pass. `results/kopt_2026-12-09/gdino/`.
+
+## SAM prompt nets and other shared code no longer copied (2026-12-09)
+
+The SAM prompt encoder / two-way transformer / mask decoder / common blocks were vendored 3x (sam, sam_hq,
+efficientvit_sam) next to `shared.sam_prompt.net`, which holds the identical files; the families import the shared
+ones (header notes the import). Also unified onto the shared copy: SAM pre-processing and mask decoding
+(`shared.sam_prompt`), window partition / one-hot keys / attention (`shared.sam_attention`, also cellpose_sam), the
+CLIP tokenizer (sam3, torch + MLX), RAFT's engine constant `S` (raft_stereo, sea_raft kernels), CSPNeXt `ConvAct`
+(rtmo), and the Sapiens2 ViT backbone (sapiens2_normal imports it from sapiens2 segmentation, a shared `Vit` arch
+dataclass; params stay torch-free). ~620 lines less. `test_family_code_does_not_copy_shared_code` fails on a family
+file equal to a `shared/` file (>= 10 lines) or a top-level def of >= 5 lines equal to a shared def (outside vendored
+`net/` dirs; one MLX allowlist entry). Goldens of all touched families pass (kernels + portable), outputs unchanged.
+`results/kopt_2026-12-09/dedup2/`.
+
+## RIFE kernels: `ema_warp` warps and side-major block inputs tried, not kept (2026-12-09)
+
+Profile (rife-4.25 kernels 1080p, eager): of 18.7 ms GPU, the float32 `grid_sample` warps take 3.3 ms (full
+resolution 2 x 1.0 ms + frame 0.6), the grids' `addcdiv` 0.7, the block input's channels-last copy 0.7 and the slice
+copies into it ~1 ms. Tried: (a) the full-resolution warps on `ema_warp` (same bilinear border align-corners
+sample): its float32 7-channel path is slower than `grid_sample` (0.8 ms per side, also with channels-last sources);
+(b) channels-last block inputs: the 1-4 channel slice writes become strided (+2.2 ms with upstream's channel order);
+(c) side-major inputs (conv0 weights permuted) with the full-resolution warp written straight into the channels-last
+fp16 input: -94 MB peak, but 19.5 vs 18.8 ms (the warp kernel and the timestep / flow / mask slice writes). Kept as
+is; a dedicated warp-into-block-input kernel (both sides, all 28 channels in one pass) would be the next step.
+`results/kopt_2026-12-09/rife/` (ab.sh, prof_k.py).

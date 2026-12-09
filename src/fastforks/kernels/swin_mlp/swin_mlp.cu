@@ -296,12 +296,12 @@ __device__ __forceinline__ void mlp_tile(const __half* __restrict__ x, __half* y
 // widths: HAT-S 144, SwinIR-M / HAT / DRCT / Swin2SR 180, SwinIR-L 240, DRCT's dense growth 212 / 244 / 276 / 308
 // (padded to 224 / 256 / 288 / 320). fc2 sums 4 chunks (k = 64) in fp16 per fp32 add. C 180, RTX 5060 Ti, 270400 rows:
 // 1 / 2 / 4 / 8 chunks per add or fp32 mma 2.40 / 2.30 / 2.23 / 2.20 / 2.51 ms. Warps per block: the fastest that fit
-// 99 KB of shared memory (C 144: 12 2.3 % faster than 16, whose fp32 sums spill; C 240: 7 > 6 > 4). AREG: the A rows
-// stay in registers (C 192: 2.22 vs 2.35 ms) or are reloaded from shared memory per k step, which frees registers from
-// C 224 up (C 240 3.61 vs 3.74 ms; C 224 2.99 vs 3.02). C 320: fp32 fc2 sums (ACC2 0), the fp16 ones spill (8.21 vs
+// 99 KB of shared memory (C 144: 16 = exactly 99 KB; C 240: 7 > 6 > 4). AREG: the A rows stay in registers (C 192:
+// 2.22 vs 2.35 ms) or are reloaded from shared memory per k step, which frees registers for more warps at C 144 (16
+// warps 1.39 vs 12 warps with AREG 1.46 ms) and from C 224 up (C 240 3.61 vs 3.74 ms; C 224 2.99 vs 3.02). C 320: fp32 fc2 sums (ACC2 0), the fp16 ones spill (8.21 vs
 // 8.81 ms). 270400 rows vs the unfused fp16-accumulate MLP (results/kopt_2026-12-09/swin_mlp_wide.md): C 212 2.99 vs
 // 5.42, 244 4.43 vs 6.14, 276 6.63 vs 7.90, 308 8.21 vs 9.03 ms; 547-794 -> 109-159 MB.
-SWIN_MLP(swin_mlp_pre_144, 144, 144, 16, 12, false, 4, true)
+SWIN_MLP(swin_mlp_pre_144, 144, 144, 16, 16, false, 4, false)
 SWIN_MLP(swin_mlp_pre_192, 192, 192, 16, 8, false, 4, true)
 SWIN_MLP(swin_mlp_pre_224, 224, 224, 16, 8, false, 4, false)
 SWIN_MLP(swin_mlp_pre_240, 240, 240, 16, 7, false, 4, false)
