@@ -1180,6 +1180,18 @@ after that one; filled = the run after. First call in s, never built / evicted /
 
 ## Tried and left (2026-12-08, M1 Pro 16 GB)
 
+- Longest cached loads (2026-12-09, M1 Pro 16 GB, float16, filled conversion cache on /Volumes/Daten, new process per run,
+  per-phase timing of `_read_cached`): all at the external disk's read speed, no code change. `pe-core-g14-448` (3.76 GB)
+  4.55 s, of it `mx.load` 0.002 s (lazy), `mx.eval` of the weights 4.51 s, nothing else (peak 3.58 GB = the weights); a
+  second run right after 2.0 s (page cache). `dd bs=8m` of the same-size `pe-spatial-g14-448` file: 844 MB/s, and `pread`
+  with 1 / 4 / 8 / 16 threads, 8-16 MB chunks, on another cold file: 843 / 844 / 843 / 842 MB/s, so the volume is capped
+  at about 0.84 GB/s whatever the queue depth and parallel reads cannot help. Same ratio (load s = file GB / 0.84):
+  da3nested-giant-large-1.1 3.77 s (3.1 GB), stablenormal-turbo 3.10 (2.5), c-radio-v3-g 2.91 (2.4), sam3 2.16 (1.7),
+  dinov3-vith16plus 2.05 (1.7), romav2 1.74 (1.4); siglip2-l16-256-text 2.70 s is 2.12 read + 0.57 tokenizer (round
+  eight); seedvr2-7b 6.1 s is the 4 GiB resident share read from the original bf16 file and cast (streamed rest: per
+  call). The survey's 50-60 s `load_s` of pe-*-g14 / sapiens2 / siglip2-g16 are first loads that convert (torch import,
+  checkpoint read, cache write) plus swap, not the cached load. Not changed: a smaller file (fp8 / 4-bit weights) would
+  change the outputs.
 - New-size and first-call delay, 14 models: with a filled shader cache nothing worth fixing; further sizes cost the same
   as warm (about 0.05 s). Left unexplained: da3-giant-1.1 +0.4 s, sam3 +0.2 s on the first call.
   Explained (2026-12-09, filled shader and conversion caches, one new process per run, float16, per-stage timing):
