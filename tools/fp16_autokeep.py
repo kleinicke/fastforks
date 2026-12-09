@@ -1,6 +1,6 @@
 """Convert a weight file to float16 with the fewest float32 tensors that keep the loaded runner bit-identical.
 
-    python tools/fp16_autokeep.py OUT_DIR REF [REF ...] [--json OUT.jsonl] [--rounds 8]
+    python tools/fp16_autokeep.py OUT_DIR REF [REF ...] [--json OUT.jsonl] [--rounds 8] [--fold]
 
 `tools/convert_fp16.py` rounds the float32 matrices to float16. The float16 network casts the float32 file on load, so
 this changes nothing for a tensor the runner only casts; but a runner that computes with the float32 tensor first
@@ -11,6 +11,13 @@ prefixes of the differing tensors to `--keep`, and repeat until all modes are id
 `convert_fp16.py OUT --keep PREFIX ...` makes. Prints / appends one JSON row: the keep list, sizes, the saving and
 whether the result is bit-identical (`identical`), or why not.
 
+`--fold` first pre-folds the BatchNorms the runner folds through `fastforks.shared.bn_fold` in every mode: it records
+those folds while loading the float32 file (`bn_fold._record`), finds their tensors in the file by value, writes
+`OUT_DIR/REF-folded.safetensors` (float32: the folded conv weights and biases, without the BatchNorms, metadata
+`fastforks_folded_bn`; the reader puts stand-ins back, see `bn_fold`) and checks that every mode holds the same tensors
+as from the original file, dropping the folds near a differing tensor until it does. That file is then the source of
+the float16 copy: its convolutions no longer need `--keep` for the fold.
+
 Runner paths map to file keys by module path (`runner.net._modules['a']._modules['b']...` is `a.b.`); other tensors
 (kernel-engine copies) by the names in their path. A path that maps to nothing keeps the whole top-level group of
 the file keys whose name it contains, as a last resort.
@@ -19,6 +26,7 @@ the file keys whose name it contains, as a last resort.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import pickle
@@ -88,19 +96,22 @@ def collapse(keep: list[str], halves: list[str]) -> list[str]:
             return keep
 
 
-def digests(ref: str, mode: str, weights: Path | None) -> dict:
-    """Digests of every tensor the runner holds. With `FF_GPULOCK=<lock wrapper>` the load runs in a child process under
-    that lock, so the GPU is held only for the load, not for the CPU conversion between the loads."""
+def _child(what: str, ref: str, mode: str, weights: Path | None) -> dict:
+    """`_digests` / `_folds`. With `FF_GPULOCK=<lock wrapper>` the load runs in a child process under that lock, so the
+    GPU is held only for the load, not for the CPU conversion between the loads."""
     lock = os.environ.get("FF_GPULOCK")
     if not lock:
-        return _digests(ref, mode, weights)
+        return {"--digest": _digests, "--folds": _folds}[what](ref, mode, weights)
     with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as d:
-        out = Path(d) / "digests.pkl"
-        subprocess.run(
-            [lock, sys.executable, __file__, "--digest", ref, mode, str(weights or "-"), str(out)], check=True
-        )
+        out = Path(d) / "out.pkl"
+        subprocess.run([lock, sys.executable, __file__, what, ref, mode, str(weights or "-"), str(out)], check=True)
         with out.open("rb") as f:
             return pickle.load(f)  # noqa: S301 - written by this script a moment ago
+
+
+def digests(ref: str, mode: str, weights: Path | None) -> dict:
+    """Digests of every tensor the runner holds (loaded from `weights`, None: the card's file)."""
+    return _child("--digest", ref, mode, weights)
 
 
 def _digests(ref: str, mode: str, weights: Path | None) -> dict:
@@ -114,15 +125,123 @@ def _digests(ref: str, mode: str, weights: Path | None) -> dict:
         torch.cuda.empty_cache()
 
 
+def _hash(t: torch.Tensor) -> str:
+    return hashlib.blake2b(
+        t.detach().to("cpu", torch.float32).contiguous().numpy().tobytes(), digest_size=16
+    ).hexdigest()
+
+
+def _folds(ref: str, mode: str, src: Path) -> dict:
+    """`match_folds` of the `bn_fold.fold_conv_bn` calls of loading `ref` from `src`."""
+    from safetensors.torch import load_file  # noqa: PLC0415
+
+    import fastforks  # noqa: PLC0415
+    from fastforks.shared import bn_fold  # noqa: PLC0415
+
+    bn_fold._record = []  # noqa: SLF001 - the recorder of this tool
+    try:
+        fastforks.load(ref, mode=mode, device="cuda", weights=str(src))
+    finally:
+        records, bn_fold._record = bn_fold._record, None  # noqa: SLF001
+    return match_folds(records, load_file(src))
+
+
+def match_folds(records: list[dict], sd: dict[str, torch.Tensor]) -> dict[str, dict | None]:
+    """The recorded folds whose inputs are tensors of `sd`, by BatchNorm prefix (None: folded two ways).
+
+    Value `{"w": conv weight key, "b": conv bias key or None, "out": (w', b')}`. Found by value: the BatchNorm by its
+    unique running_var, its other tensors and the conv bias next to it, the conv weight unique in `sd`.
+    """
+    index: dict[str, list[str]] = {}
+    for k, v in sd.items():
+        if v.is_floating_point():
+            index.setdefault(_hash(v), []).append(k)
+    out: dict[str, dict | None] = {}
+    for r in records:
+        w, b, g, be, m, v = r["in"]
+        var = [k for k in index.get(_hash(v), ()) if k.endswith(".running_var")]
+        ws = index.get(_hash(w), [])
+        if g is None or be is None or len(var) != 1 or len(ws) != 1:
+            continue  # not affine, or not (unambiguously) the file's tensors
+        bn, wk = var[0].removesuffix(".running_var"), ws[0]
+        bk = None if b is None else wk.removesuffix("weight") + "bias"
+        pairs = ((f"{bn}.weight", g), (f"{bn}.bias", be), (f"{bn}.running_mean", m), (bk, b))
+        if not all(k in index.get(_hash(t), ()) for k, t in pairs if t is not None):
+            continue
+        e = {"w": wk, "b": bk, "out": r["out"]}
+        out[bn] = e if out.setdefault(bn, e) is e or _same(out[bn], e) else None
+    return out
+
+
+def _same(a: dict | None, b: dict | None) -> bool:
+    return None not in (a, b) and (a["w"], a["b"]) == (b["w"], b["b"]) and all(map(torch.equal, a["out"], b["out"]))
+
+
+def write_folded(src: Path, dst: Path, folds: dict[str, dict]) -> None:
+    """`src` with the folds stored and their BatchNorms left out (`checkpoint.bn_stand_ins` puts stand-ins back)."""
+    from safetensors.torch import load_file, save_file  # noqa: PLC0415
+
+    from fastforks._core.checkpoint import FOLDED_BN  # noqa: PLC0415
+
+    sd = load_file(src)
+    header, _ = convert_fp16.read(src)
+    meta = dict(header.get("__metadata__") or {})
+    channels = {}
+    for bn, e in sorted(folds.items()):
+        w, b = e["out"]
+        sd[e["w"]] = w.to(sd[e["w"]].dtype).contiguous()
+        beta = e["b"] or f"{bn}.bias"
+        sd[beta] = b.to(sd[f"{bn}.bias"].dtype).contiguous()
+        for k in ("weight", "running_mean", "running_var") + (("bias",) if e["b"] else ()):
+            del sd[f"{bn}.{k}"]
+        channels[bn] = b.numel()
+    meta[FOLDED_BN] = json.dumps(channels, separators=(",", ":"))
+    meta["fastforks_folded_from"] = convert_fp16.sha256(src)
+    save_file(sd, dst, metadata=meta)
+
+
+def fold(ref: str, src: Path, dst: Path, modes: list[str], base: dict) -> dict:
+    """Pre-fold `src` into `dst` (module docstring, `--fold`); `base`: the digests of `src` per mode."""
+    found = [_child("--folds", ref, m, src) for m in modes]
+    folds = {bn: e for bn, e in found[0].items() if all(_same(f.get(bn), e) for f in found)}
+    keys = sorted(file_keys(src))
+    log = [{"recorded": {m: len(f) for m, f in zip(modes, found, strict=True)}, "common": len(folds)}]
+    for _ in range(4):
+        if not folds:
+            break
+        write_folded(src, dst, folds)
+        bad = {p for m in modes for p in fi.compare_digests(base[m], digests(ref, m, dst))}
+        log.append({"folds": len(folds), "differing": len(bad)})
+        if not bad:
+            return {"folded": len(folds), "bytes": dst.stat().st_size, "rounds": log}
+        near = {q for p in bad for q in map_path(p, keys)}
+        drop = {
+            bn
+            for bn, e in folds.items()
+            if any(t.startswith(q) for t in (e["w"], e["b"] or e["w"], bn + ".") for q in near)
+        }
+        if not drop:
+            break
+        folds = {bn: e for bn, e in folds.items() if bn not in drop}
+    dst.unlink(missing_ok=True)
+    return {"folded": 0, "rounds": log}
+
+
 def autokeep(
-    ref: str, src: Path, out: Path, rounds: int = 8, shrink_s: float = 90, orig: tuple[int, str] | None = None
+    ref: str,
+    src: Path,
+    out: Path,
+    rounds: int = 8,
+    shrink_s: float = 90,
+    orig: tuple[int, str] | None = None,
+    base: dict | None = None,
 ) -> dict:
     import fastforks  # noqa: PLC0415
 
     modes = [m for m in ("portable", "kernels") if m in fastforks.model_card(ref).modes]
     keys = sorted(file_keys(src))
     t0 = time.time()
-    base = {m: digests(ref, m, None) for m in modes}
+    base = base or {m: digests(ref, m, None) for m in modes}
     keep: set[str] = set()
     log: list[dict] = []
     for i in range(rounds):
@@ -131,7 +250,14 @@ def autokeep(
         for m in modes:
             bad[m] = fi.compare_digests(base[m], digests(ref, m, out))
         n = sum(map(len, bad.values()))
-        log.append({"round": i, "keep": sorted(keep), "differing": {m: len(v) for m, v in bad.items()}, "bytes": conv["out_bytes"]})
+        log.append(
+            {
+                "round": i,
+                "keep": sorted(keep),
+                "differing": {m: len(v) for m, v in bad.items()},
+                "bytes": conv["out_bytes"],
+            }
+        )
         if not n:
             break
         new: set[str] = set()
@@ -180,7 +306,10 @@ def autokeep(
         tmp.replace(out) if same else tmp.unlink()
         identical &= same
         conv = {**conv, "out_bytes": out.stat().st_size, "out_sha256": convert_fp16.sha256(out)}
-    in_bytes, in_sha = orig or (conv["in_bytes"], conv["in_sha256"])  # a pickle source: the card's file, `src` its flat copy
+    in_bytes, in_sha = orig or (
+        conv["in_bytes"],
+        conv["in_sha256"],
+    )  # a pickle source: the card's file, `src` its flat copy
     return {
         "ref": ref,
         "identical": identical,
@@ -214,24 +343,43 @@ def weight_file(ref: str) -> Path:
 
 
 def main() -> None:
-    if sys.argv[1:2] == ["--digest"]:  # the child of `digests` under the GPU lock
-        _, _, ref, mode, weights, out = sys.argv
+    if sys.argv[1:2] in (["--digest"], ["--folds"]):  # the child of `_child` under the GPU lock
+        _, what, ref, mode, weights, out = sys.argv
+        result = {"--digest": _digests, "--folds": _folds}[what](ref, mode, None if weights == "-" else Path(weights))
         with Path(out).open("wb") as f:
-            pickle.dump(_digests(ref, mode, None if weights == "-" else Path(weights)), f)
+            pickle.dump(result, f)
         return
     ap = argparse.ArgumentParser(description=__doc__.split("\n", maxsplit=1)[0])
     ap.add_argument("out_dir", type=Path)
     ap.add_argument("refs", nargs="+")
     ap.add_argument("--json", type=Path)
     ap.add_argument("--rounds", type=int, default=8)
-    ap.add_argument("--src", type=Path, help="the flat float32 safetensors copy of a pickle checkpoint (tools/flatten_checkpoint.py)")
+    ap.add_argument(
+        "--src",
+        type=Path,
+        help="the flat float32 safetensors copy of a pickle checkpoint (tools/flatten_checkpoint.py)",
+    )
+    ap.add_argument("--fold", action="store_true", help="pre-fold the BatchNorms first (module docstring)")
     a = ap.parse_args()
     a.out_dir.mkdir(parents=True, exist_ok=True)
     ok = True
     for ref in a.refs:
         card_file = weight_file(ref)
+        src = a.src or card_file
         orig = (card_file.stat().st_size, convert_fp16.sha256(card_file)) if a.src else None
-        row = autokeep(ref, a.src or card_file, a.out_dir / f"{ref}-fp16.safetensors", a.rounds, orig=orig)
+        base, folded = None, None
+        if a.fold:
+            import fastforks  # noqa: PLC0415
+
+            modes = [m for m in ("portable", "kernels") if m in fastforks.model_card(ref).modes]
+            base = {m: digests(ref, m, None) for m in modes}
+            folded = fold(ref, src, a.out_dir / f"{ref}-folded.safetensors", modes, base)
+            if folded["folded"]:
+                orig = orig or (card_file.stat().st_size, convert_fp16.sha256(card_file))
+                src = a.out_dir / f"{ref}-folded.safetensors"
+        row = autokeep(ref, src, a.out_dir / f"{ref}-fp16.safetensors", a.rounds, orig=orig, base=base)
+        if folded is not None:
+            row["fold"] = folded
         ok &= row["identical"]
         line = json.dumps(row)
         print(line, flush=True)

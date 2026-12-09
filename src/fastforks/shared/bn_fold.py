@@ -24,6 +24,12 @@ The result is rounded once from D to the storage dtype (`dtype_out`, default D).
 div=False, order="shift"` (the "core" order: foundationstereo, ppocrv5, bisenet, cnn_kernels). Out channel of a
 ConvTranspose weight [Cin, Cout / groups, k...]: g * (Cout / groups) + j for weight[g * (Cin / groups) + i, j];
 of a Conv weight [Cout, Cin / groups, k...] and a Linear weight [out, in]: dim 0.
+
+Pre-folded files: a weight file with the metadata `fastforks_folded_bn` stores w' and b' of these folds and leaves out
+the BatchNorms; the reader (`fastforks._core.checkpoint`) puts back stand-ins, gamma 1, running_var 1 and running_mean
+-0.0 (negative zero: a trained or newly initialised BatchNorm never has it). For a stand-in `s = 1` exactly and every
+order gives `w' = w`, `b' = b + beta`, so the runtime fold is a no-op and a folded file gives the same tensors as the
+fold of the original file (an unfolded stand-in computes `x / sqrt(1 + eps) + beta`: within eps / 2).
 """
 
 from __future__ import annotations
@@ -32,6 +38,18 @@ import copy
 
 import torch
 from torch import nn
+
+_record: list[dict[str, object]] | None = None  # tools/fp16_autokeep.py --fold: every `fold_conv_bn` call is appended
+
+
+def stand_in(gamma: torch.Tensor | None, mean: torch.Tensor, var: torch.Tensor) -> bool:
+    """Whether a BatchNorm is a pre-folded file's stand-in (module docstring): mean -0.0, var 1, gamma 1."""
+    return (
+        bool(torch.signbit(mean).all())
+        and not bool(mean.any())
+        and bool((var == 1).all())
+        and (gamma is None or bool((gamma == 1).all()))
+    )
 
 
 def bn_scale_shift(  # noqa: PLR0913 - four tensors + eps + switches
@@ -47,6 +65,8 @@ def bn_scale_shift(  # noqa: PLR0913 - four tensors + eps + switches
     """`(s, t)` in `dtype` of an eval BatchNorm: `y = x * s + t` (op order in the module docstring)."""
     v = var.to(dtype) + eps
     one = 1 if gamma is None else gamma.to(dtype)
+    if stand_in(gamma, mean, var):
+        return torch.ones_like(v), v.new_zeros(v.shape) if beta is None else beta.to(dtype)
     s = one / torch.sqrt(v) if div else one * torch.rsqrt(v)
     t = mean.to(dtype) * s
     return s, (-t if beta is None else beta.to(dtype) - t)
@@ -85,13 +105,17 @@ def fold_conv_bn(  # noqa: PLR0913, PLR0917 - the BatchNorm's five tensors + eps
     be = 0 if beta is None else beta.to(dtype)
     if order == "centered":
         b = (cb - mean.to(dtype)) * s + be
-    elif order == "torch":
+    elif order == "torch" and not stand_in(gamma, mean, var):
         inv = torch.rsqrt(var.to(dtype) + eps)
         b = (cb - mean.to(dtype)) * inv * (1 if gamma is None else gamma.to(dtype)) + be
     else:
         b = t if bias is None else cb * s + t
     out = dtype_out or dtype
-    return w.to(out), b.to(out)
+    w, b = w.to(out), b.to(out)
+    if _record is not None:
+        keep = [None if t is None else t.detach().to("cpu", copy=True) for t in (weight, bias, gamma, beta, mean, var)]
+        _record.append({"in": tuple(keep), "out": (w.detach().cpu(), b.detach().cpu())})  # copies: callers swap .data
+    return w, b
 
 
 def fuse_conv_bn(conv: nn.Module, bn: nn.Module) -> nn.Module:

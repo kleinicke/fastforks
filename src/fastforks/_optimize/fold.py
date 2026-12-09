@@ -15,7 +15,7 @@ import torch
 from torch import fx, nn
 
 from fastforks._core.patch import base_type, is_base, override
-from fastforks.shared.bn_fold import fold_conv_bn
+from fastforks.shared.bn_fold import fold_conv_bn, fuse_conv_bn
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator
@@ -423,7 +423,6 @@ def _fuse(model: fx.GraphModule) -> fx.GraphModule:
     Not Linear + BatchNorm1d: for [N, C, L] input the BN normalizes axis 1, the Linear acts on the last.
     """
     from torch.fx.experimental.optimization import matches_module_pattern, replace_node_module  # noqa: PLC0415
-    from torch.nn.utils.fusion import fuse_conv_bn_eval  # noqa: PLC0415
 
     if any(hooked(m) for m in model.modules()):
         return model  # the retrace below would inline modules with hooks
@@ -455,7 +454,7 @@ def _fuse(model: fx.GraphModule) -> fx.GraphModule:
             if len(src.users) > 1 or uses[str(src.target)] > 1 or not bn.track_running_stats:
                 continue
             layer = modules[str(src.target)]
-            fused = fuse_conv_bn_eval(layer, bn)
+            fused = fuse_conv_bn(layer, bn)
             replace_node_module(src, modules, fused)
             node.replace_all_uses_with(src)
             graph.erase_node(node)

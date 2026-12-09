@@ -5,12 +5,15 @@ One test per (arithmetic, conv kind); the arithmetic of each family is listed in
 
 from __future__ import annotations
 
+import json
+
 import pytest
 import torch
 from torch import nn
 from torch.nn.utils.fusion import fuse_conv_bn_eval
 
-from fastforks.shared.bn_fold import bn_scale_shift, fold_conv_bn
+from fastforks._core.checkpoint import FOLDED_BN, load_state_dict
+from fastforks.shared.bn_fold import bn_scale_shift, fold_conv_bn, stand_in
 
 CASES = {  # name: (module factory, input channels)
     "conv": lambda: nn.Conv2d(6, 10, 3, padding=1),
@@ -169,6 +172,40 @@ def test_variant_bit_identical(name, kw, fn, kind, dt) -> None:
         wo, bo = _core(conv, bn, dtype_out=out, **kw)
         assert torch.equal(wo, w0.to(out))
         assert torch.equal(bo, b0.to(out))
+
+
+@pytest.mark.parametrize(("name", "kw", "kind"), [pytest.param(*p.values[:2], p.values[3], id=p.id) for p in _pairs()])
+def test_pre_folded_file_folds_to_itself(tmp_path, name, kw, kind) -> None:
+    """A pre-folded file (w', b' stored, no BatchNorm) reads back with stand-ins that fold to w', b' exactly."""
+    from safetensors.torch import save_file  # noqa: PLC0415
+
+    torch.manual_seed(0)
+    conv = CASES[kind]()
+    bn = _bn(conv)
+    w, b = _core(conv, bn, **kw)
+    sd = {"conv.weight": w.float(), "bn.num_batches_tracked": bn.num_batches_tracked}
+    sd["conv.bias" if conv.bias is not None else "bn.bias"] = b.float()
+    save_file(sd, tmp_path / "f.safetensors", metadata={FOLDED_BN: json.dumps({"bn": bn.num_features})})
+    state = load_state_dict(tmp_path / "f.safetensors", strip="")
+    for m, p in ((conv, "conv."), (bn, "bn.")):
+        m.load_state_dict({k.removeprefix(p): v for k, v in state.items() if k.startswith(p)})
+    assert stand_in(bn.weight, bn.running_mean, bn.running_var)
+    w2, b2 = _core(conv, bn, **kw)
+    assert torch.equal(w2.float(), w.float()), name
+    assert torch.equal(b2.float(), b.float()), name
+    x = torch.randn(2, bn.num_features, *[3] * (w.dim() - 2))
+    bias = bn.bias.detach().view(1, -1, *[1] * (w.dim() - 2))
+    assert torch.allclose(bn(x), x + bias, rtol=1e-6, atol=bn.eps * x.abs().max())  # unfolded: x / sqrt(1 + eps) + beta
+
+
+def test_stand_in_needs_negative_zero_mean() -> None:
+    """A newly initialised BatchNorm (mean +0, var 1, gamma 1) or a real one is folded as before."""
+    bn = nn.BatchNorm2d(4).eval()
+    assert not stand_in(bn.weight, bn.running_mean, bn.running_var)
+    s, _ = bn_scale_shift(bn.weight, bn.bias, bn.running_mean, bn.running_var, bn.eps)
+    assert torch.equal(s, torch.rsqrt(torch.ones(4) + bn.eps))
+    assert not stand_in(None, torch.full((4,), -0.0), torch.full((4,), 2.0))
+    assert stand_in(None, torch.full((4,), -0.0), torch.ones(4))
 
 
 @pytest.mark.parametrize("name", list(REAL))
@@ -429,3 +466,51 @@ def test_ppocrv5_bn_scale_shift_is_old_code() -> None:
     s0 = bn.weight.float() * torch.rsqrt(bn.running_var.float() + bn.eps)
     assert torch.equal(s, s0)
     assert torch.equal(t, bn.bias.float() - bn.running_mean.float() * s0)
+
+
+def test_fold_tool_writes_a_file_that_folds_to_the_same_tensors(tmp_path) -> None:
+    """tools/fp16_autokeep.py --fold: recorded folds (one conv with, one without bias; the runtime swaps `.data` after
+    the fold) are found in the file, written without the BatchNorms and read back to the same folded tensors."""
+    import fp16_autokeep as ak  # noqa: PLC0415 - tools/, on the test path
+    from safetensors import safe_open  # noqa: PLC0415
+    from safetensors.torch import save_file  # noqa: PLC0415
+
+    from fastforks.shared import bn_fold  # noqa: PLC0415
+
+    def net() -> nn.Sequential:
+        return nn.Sequential(nn.Conv2d(3, 4, 3), nn.BatchNorm2d(4), nn.Conv2d(4, 5, 1, bias=False), nn.BatchNorm2d(5))
+
+    torch.manual_seed(0)
+    m = net().eval()
+    for bn in (m[1], m[3]):
+        bn.running_mean.normal_()
+        bn.running_var.uniform_(0.5, 2)
+        nn.init.normal_(bn.weight)
+        nn.init.normal_(bn.bias)
+    src, dst = tmp_path / "src.safetensors", tmp_path / "folded.safetensors"
+    save_file({k: v.contiguous() for k, v in m.state_dict().items()}, src)
+
+    def folded(sd: dict[str, torch.Tensor]) -> list[torch.Tensor]:
+        n = net().eval()
+        n.load_state_dict(sd)
+        out = []
+        for c, bn in ((n[0], n[1]), (n[2], n[3])):
+            w, b = fold_conv_bn(c.weight, c.bias, bn.weight, bn.bias, bn.running_mean, bn.running_var, bn.eps)
+            c.weight.data = w  # what `_optimize.fold` does: the recorder must have copied the input
+            out += [w, b]
+        return out
+
+    bn_fold._record = []  # noqa: SLF001
+    try:
+        want = folded(load_state_dict(src))
+    finally:
+        records, bn_fold._record = bn_fold._record, None  # noqa: SLF001
+    folds = ak.match_folds(records, load_state_dict(src))
+    assert folds.keys() == {"1", "3"}
+    assert (folds["1"]["b"], folds["3"]["b"]) == ("0.bias", None)
+    ak.write_folded(src, dst, folds)
+    with safe_open(dst, "pt") as f:
+        stored = set(f.keys())
+    assert stored == {"0.weight", "0.bias", "1.num_batches_tracked", "2.weight", "3.bias", "3.num_batches_tracked"}
+    got = folded(load_state_dict(dst))
+    assert all(torch.equal(a, b) for a, b in zip(got, want, strict=True))

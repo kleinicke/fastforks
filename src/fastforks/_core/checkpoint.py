@@ -43,7 +43,7 @@ except ImportError:  # numpy 1
     from numpy.core.multiarray import scalar as _scalar
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Collection, Sequence
     from typing import BinaryIO
 
     import torch
@@ -285,6 +285,28 @@ def _safetensors_header(f: io.RawIOBase, path: Path) -> tuple[int, dict[str, tup
     return 8 + n, entries
 
 
+FOLDED_BN = "fastforks_folded_bn"  # metadata of a pre-folded file: JSON {BatchNorm prefix: channels}
+
+
+def bn_stand_ins(path: Path, keys: Collection[str]) -> dict[str, torch.Tensor]:
+    """The BatchNorm tensors a pre-folded safetensors file leaves out, as stand-ins (`fastforks.shared.bn_fold`).
+
+    Its convolutions hold the folded weights and biases; gamma 1, running_var 1 and running_mean -0.0 make the
+    runtime fold a no-op (`bn_fold.stand_in`), and beta is 0 where the file has none (the shift is in the conv bias).
+    Nothing for any other file, so an old file loads as before and a folded one is never folded twice.
+    """
+    with path.open("rb") as f:
+        n = int.from_bytes(f.read(8), "little")
+        meta = json.loads(f.read(n)).get("__metadata__") or {}
+    out = {}
+    for bn, c in json.loads(meta.get(FOLDED_BN, "{}")).items():
+        out[f"{bn}.weight"] = out[f"{bn}.running_var"] = torch.ones(c)
+        out[f"{bn}.running_mean"] = torch.full((c,), -0.0)
+        if f"{bn}.bias" not in keys:
+            out[f"{bn}.bias"] = torch.zeros(c)
+    return out
+
+
 def _checkpoint_is_cached(source: io.RawIOBase) -> bool:
     """Whether samples across a Linux file are resident without faulting any pages in."""
     if sys.platform != "linux":
@@ -366,6 +388,9 @@ def load_mapped_safetensors(
             else:
                 region = np.memmap(source, dtype=np.uint8, mode="c", offset=base + start, shape=(end - start,))
                 state[name] = torch.from_numpy(region).view(dtype).reshape(shape)
+        for key, value in bn_stand_ins(path, entries).items():
+            if (name := key if rename is None else rename(key)) is not None:
+                state[name] = value
     return state
 
 
@@ -555,6 +580,7 @@ def load_state_dict(
         from safetensors.torch import load_file  # noqa: PLC0415 - only for safetensors weights
 
         ckpt: object = load_file(path)
+        ckpt.update(bn_stand_ins(path, ckpt))
         key = None  # a safetensors file is flat: the state dict itself (also a float16 copy of a nested checkpoint)
     elif _is_npz(path):  # numpy archive (e.g. a JAX checkpoint): arrays only, no pickles
         try:
