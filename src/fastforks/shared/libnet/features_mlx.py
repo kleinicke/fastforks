@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from fastforks._core.deferred_init import twin_wanted
 from fastforks.features._runner import Runner
 
 from .features_params import Params
@@ -33,7 +34,11 @@ class MlxPortable(Runner):
         super().__init__(ctx)
         from .mlx_features import Engine  # noqa: PLC0415 - needs the mlx extra
 
-        self.engine = Engine(ctx)
+        token = twin_wanted.set(True)  # a conversion builds the twin lazily (`libnet.build`); a cache hit builds none
+        try:
+            self.engine = Engine(ctx)
+        finally:
+            twin_wanted.reset(token)
         cfg = self.engine.cfg
         self.hidden_size, self.num_layers = cfg.hidden_size, cfg.depth
         self.num_prefix_tokens, self.num_register_tokens = int(cfg.cls), 0

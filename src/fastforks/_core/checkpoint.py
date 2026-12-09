@@ -262,6 +262,7 @@ _SAFETENSORS_DTYPES = {
     "BOOL": "bool",
 }
 _READ_CHUNK = 1 << 30  # fixed: below Windows' 2 GiB limit of one read() call
+_PREFETCH_CHUNK = 16 << 20  # fixed: bytes of one read-ahead read
 _SAFETENSORS_MMAP_MIN_BYTES = 1 << 20  # fixed: small tensors keep the shared mapping
 
 
@@ -366,6 +367,44 @@ def load_mapped_safetensors(
                 region = np.memmap(source, dtype=np.uint8, mode="c", offset=base + start, shape=(end - start,))
                 state[name] = torch.from_numpy(region).view(dtype).reshape(shape)
     return state
+
+
+def read_ahead(path: Path, order: Callable[[str], object] | None = None) -> threading.Thread:
+    """Start a daemon thread that reads the safetensors file `path` into the page cache, tensor by tensor.
+
+    For a conversion that visits the memory-mapped tensors in a known order (`order`: tensor name -> sort key, default
+    the names naturally sorted, `blocks.2` before `blocks.10`): the disk reads while the converting thread computes,
+    instead of one after the other (PE G/14, 7.5 GB at about 0.84 GB/s off an external disk, is 9 s of the first
+    load's 25). Only a hint: a file that is no safetensors file, an unreadable one or a failed read ends the thread.
+    The pages are file cache the system evicts at will, so the process's own footprint does not grow.
+    """
+
+    def key(name: str) -> object:
+        if order is not None:
+            return order(name)
+        return [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", name)]
+
+    def run() -> None:
+        try:
+            with path.open("rb", buffering=0) as f:
+                if not _is_safetensors(path):
+                    return
+                base, entries = _safetensors_header(f, path)
+                buf = bytearray(_PREFETCH_CHUNK)
+                for name in sorted(entries, key=key):
+                    _, _, start, end = entries[name]
+                    pos = base + start
+                    while pos < base + end:
+                        got = os.preadv(f.fileno(), [memoryview(buf)[: min(_PREFETCH_CHUNK, base + end - pos)]], pos)
+                        if not got:
+                            return
+                        pos += got
+        except (OSError, ValueError, WeightsError):
+            return
+
+    thread = threading.Thread(target=run, name="fastforks-read-ahead", daemon=True)
+    thread.start()
+    return thread
 
 
 class SafetensorsReader:

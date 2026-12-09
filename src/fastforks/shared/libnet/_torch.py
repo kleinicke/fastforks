@@ -19,8 +19,14 @@ from typing import TYPE_CHECKING, Any
 
 import torch
 
-from fastforks._core.checkpoint import load_mapped_safetensors, load_strict, mismatch_details, torch_mismatch
-from fastforks._core.deferred_init import deferred_library_inits
+from fastforks._core.checkpoint import (
+    load_mapped_safetensors,
+    load_strict,
+    mismatch_details,
+    read_ahead,
+    torch_mismatch,
+)
+from fastforks._core.deferred_init import deferred_library_inits, twin_wanted
 from fastforks._core.errors import (
     CardError,
     CheckpointMismatchError,
@@ -165,6 +171,19 @@ def _mapped_timm(
     return net.eval()
 
 
+def _build_twin(ctx: Context, index: int, kwargs: dict[str, Any]) -> torch.nn.Module:
+    """`build` as the lazy twin: the checkpoint's own tensors, no init, no second copy (for a port that converts it)."""
+    from fastforks.shared.mlx_wrap import lazy_build  # noqa: PLC0415 - imports this module's torch
+
+    if ctx.user_state is None:
+        read_ahead(ctx.weights()[index])  # the conversion reads the memory-mapped file while it computes
+    token = twin_wanted.set(False)
+    try:
+        return lazy_build(lambda: _build_eager(ctx, index, **kwargs))
+    finally:
+        twin_wanted.reset(token)
+
+
 def build(ctx: Context, index: int = 0, **kwargs: Any) -> torch.nn.Module:  # noqa: ANN401 - library keyword args
     """The library's network for `ctx.params` with the variant's weight file `index`, in eval mode on the CPU.
 
@@ -176,6 +195,13 @@ def build(ctx: Context, index: int = 0, **kwargs: Any) -> torch.nn.Module:  # no
         MissingDependencyError: The library is not installed.
         CardError: Unknown library.
     """
+    if twin_wanted.get():
+        return _build_twin(ctx, index, kwargs)
+    return _build_eager(ctx, index, **kwargs)
+
+
+def _build_eager(ctx: Context, index: int, **kwargs: Any) -> torch.nn.Module:  # noqa: ANN401 - library keyword args
+    """`build` without the lazy twin."""
     p = ctx.params
     if p.library == "timm":
         implementation = _mapped_timm_implementation(ctx, index) if "num_classes" not in kwargs else None
