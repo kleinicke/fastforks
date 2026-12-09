@@ -15,8 +15,10 @@ whether the result is bit-identical (`identical`), or why not.
 records those folds while loading the float32 file (`bn_fold._record`), finds their tensors in the file by value,
 writes `OUT_DIR/REF-folded.safetensors` (float32: the folded conv weights and biases, without the BatchNorms, metadata
 `fastforks_folded_bn`; the reader puts stand-ins back, see `bn_fold`) and checks that every mode holds the same tensors
-as from the original file, dropping the folds near a differing tensor until it does. That file is then the source of
-the float16 copy: its convolutions no longer need `--keep` for the fold. A ref with nothing to fold gets no copy.
+as from the original file (leaving out the tensors only `FastModel.original` holds: the user's module, not run, whose
+unfused BatchNorms keep the stand-ins), dropping the folds near a differing tensor until it does. That file is then
+the source of the float16 copy: its convolutions no longer need `--keep` for the fold. A ref with nothing to fold gets
+no copy.
 
 Runner paths map to file keys by module path (`runner.net._modules['a']._modules['b']...` is `a.b.`); other tensors
 (kernel-engine copies) by the names in their path. A path that maps to nothing keeps the whole top-level group of
@@ -109,9 +111,17 @@ def _child(what: str, ref: str, mode: str, weights: Path | None) -> dict:
             return pickle.load(f)  # noqa: S301 - written by this script a moment ago
 
 
-def digests(ref: str, mode: str, weights: Path | None) -> dict:
-    """Digests of every tensor the runner holds (loaded from `weights`, None: the card's file)."""
-    return _child("--digest", ref, mode, weights)
+ORIGINAL = "._orig[0]"  # `FastModel.original`: the user's module, kept for attribute lookups; the net runs without it
+
+
+def digests(ref: str, mode: str, weights: Path | None, *, folded: bool = False) -> dict:
+    """Digests of every tensor the runner holds (loaded from `weights`, None: the card's file).
+
+    `folded`: without the tensors only `FastModel.original` holds (its unfused BatchNorms keep a pre-folded file's
+    stand-ins, `bn_fold`); a tensor the net shares with it is still listed under the net's path.
+    """
+    d = _child("--digest", ref, mode, weights)
+    return {p: v for p, v in d.items() if ORIGINAL not in p} if folded else d
 
 
 def _digests(ref: str, mode: str, weights: Path | None) -> dict:
@@ -211,7 +221,7 @@ def fold(ref: str, src: Path, dst: Path, modes: list[str], base: dict) -> dict:
         if not folds:
             break
         write_folded(src, dst, folds)
-        bad = {p for m in modes for p in fi.compare_digests(base[m], digests(ref, m, dst))}
+        bad = {p for m in modes for p in fi.compare_digests(base[m], digests(ref, m, dst, folded=True))}
         log.append({"folds": len(folds), "differing": len(bad)})
         if not bad:
             return {"folded": len(folds), "bytes": dst.stat().st_size, "rounds": log}
@@ -236,20 +246,22 @@ def autokeep(
     shrink_s: float = 90,
     orig: tuple[int, str] | None = None,
     base: dict | None = None,
+    *,
+    folded: bool = False,
 ) -> dict:
     import fastforks  # noqa: PLC0415
 
     modes = [m for m in ("portable", "kernels") if m in fastforks.model_card(ref).modes]
     keys = sorted(file_keys(src))
     t0 = time.time()
-    base = base or {m: digests(ref, m, None) for m in modes}
+    base = base or {m: digests(ref, m, None, folded=folded) for m in modes}
     keep: set[str] = set()
     log: list[dict] = []
     for i in range(rounds):
         conv = convert_fp16.convert(src, out, tuple(sorted(keep)))
         bad: dict[str, list[str]] = {}
         for m in modes:
-            bad[m] = fi.compare_digests(base[m], digests(ref, m, out))
+            bad[m] = fi.compare_digests(base[m], digests(ref, m, out, folded=folded))
         n = sum(map(len, bad.values()))
         log.append(
             {
@@ -289,7 +301,7 @@ def autokeep(
                 break
             trial = keep - {p}
             convert_fp16.convert(src, out, tuple(sorted(trial)))
-            if all(not fi.compare_digests(base[m], digests(ref, m, out)) for m in modes):
+            if all(not fi.compare_digests(base[m], digests(ref, m, out, folded=folded)) for m in modes):
                 keep = trial
                 log.append({"dropped": p, "bytes": size[p]})
         conv = convert_fp16.convert(src, out, tuple(sorted(keep)))
@@ -373,14 +385,16 @@ def main() -> None:
             import fastforks  # noqa: PLC0415
 
             modes = [m for m in ("portable", "kernels") if m in fastforks.model_card(ref).modes]
-            base = {m: digests(ref, m, None) for m in modes}
+            base = {m: digests(ref, m, None, folded=True) for m in modes}
             folded = fold(ref, src, a.out_dir / f"{ref}-folded.safetensors", modes, base)
             orig = orig or (card_file.stat().st_size, convert_fp16.sha256(card_file))
             src = a.out_dir / f"{ref}-folded.safetensors"
         if folded is not None and not folded["folded"]:
             row = {"ref": ref, "fold": folded}  # nothing to fold: no new float16 copy
         else:
-            row = autokeep(ref, src, a.out_dir / f"{ref}-fp16.safetensors", a.rounds, orig=orig, base=base)
+            row = autokeep(
+                ref, src, a.out_dir / f"{ref}-fp16.safetensors", a.rounds, orig=orig, base=base, folded=bool(folded)
+            )
             row |= {"fold": folded} if folded else {}
             ok &= row["identical"]
         line = json.dumps(row)
