@@ -1192,6 +1192,13 @@ after that one; filled = the run after. First call in s, never built / evicted /
   0.04-0.06 s on the first call, 0.024-0.03 s at every new size: embedding, RoPE and position tables, one conv2d);
   weights are already evaluated at load, `sized_compile` traces in about 10 ms, nothing to move. Not changed: a
   torch-free default would change the API, `outputs="numpy"` already avoids it. Further sizes: +0.07 s (da3), 0 (sam3).
+  Fixed (2026-12-09): `arrays.preload_torch()` at the end of an MLX load starts a daemon thread that only does
+  `import torch` (outputs torch, torch installed, not yet in `sys.modules`; never for numpy outputs). Interleaved, new
+  process per run, 5 runs: da3-giant-1.1 first call 1.23 -> 0.83 s (load 0.19 unchanged, load + first call 1.42 ->
+  1.02 s), sam3 2.08 -> 1.69 s (1.88 total), depth-anything-v2-s 0.60 -> 0.52 s (load 0.07). Starting the thread at
+  the beginning of the first call instead of at load gave the same first call (0.83 / 1.69 s), so it stays at load.
+  The surveys import torch in the worker before the load, so their `first_call_s` rows cannot show this and were not
+  re-measured.
 - SAM 3D Body, both hands in one backbone call and one decoder pass (float16, one person): 1563 -> 1514 ms (-3 %), MLX
   peak +3 to +6 %. Not built.
 - GIMM-VFI-R, concat / slice_update lead: about 2 % of the residual blocks (the gain there was the Winograd decoder).

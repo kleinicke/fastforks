@@ -560,6 +560,7 @@ CHILD = """
 import json
 import numpy as np
 import fastforks
+fastforks.set_outputs("numpy")  # before the load: a torch-results default starts a background `import torch` there
 spec = json.loads(sys.argv[1])
 with np.load(spec["inputs"]) as z:
     args = [z[f"arg{i}"] for i in range(len(z.files)) if f"arg{i}" in z.files]

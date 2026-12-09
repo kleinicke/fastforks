@@ -1464,6 +1464,7 @@ def _build_mlx(  # noqa: PLR0913 - the resolved arguments of `_load_mlx`
         library=_library_version(),
         weights=() if weights else tuple(f.sha256 for f in variant.weights),
     )
+    arrays.preload_torch()  # the torch results import torch in the first call otherwise (0.4-0.8 s)
     return cls(runner, backend, options)
 
 
