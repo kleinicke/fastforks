@@ -15,6 +15,7 @@ import torch
 from torch import nn
 
 from fastforks._core.errors import CheckpointMismatchError
+from fastforks.shared.bn_fold import fold_conv_bn
 
 if TYPE_CHECKING:
     from .params import Arch
@@ -183,9 +184,9 @@ def fold_frozen_bn(sd: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
     for k in sd:
         if k.endswith(".norm.weight"):
             conv = k.removesuffix(".norm.weight")
-            g, b, m, v = (sd[f"{conv}.norm.{n}"].double() for n in ("weight", "bias", "running_mean", "running_var"))
-            s = g * (v + FROZEN_BN_EPS).rsqrt()
+            g, b, m, v = (sd[f"{conv}.norm.{n}"] for n in ("weight", "bias", "running_mean", "running_var"))
             w = sd[f"{conv}.weight"]
-            out[f"{conv}.weight"] = (w.double() * s.view(-1, 1, 1, 1)).to(w.dtype)
-            out[f"{conv}.bias"] = (b - m * s).to(w.dtype)
+            out[f"{conv}.weight"], out[f"{conv}.bias"] = fold_conv_bn(
+                w, None, g, b, m, v, FROZEN_BN_EPS, dtype=torch.float64, dtype_out=w.dtype
+            )
     return out

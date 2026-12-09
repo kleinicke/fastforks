@@ -20,8 +20,7 @@ from __future__ import annotations
 
 import contextlib
 import math
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any
 
 import torch
 import torch.nn.functional as F
@@ -45,6 +44,7 @@ from fastforks.shared.host_blocks import StreamedModuleList
 from fastforks.shared.rope2d import rope_forward
 
 from .net import PATCH, SPECIAL, Net
+from .params import Params
 
 if TYPE_CHECKING:
     from fastforks.multiview._runner import Context
@@ -101,16 +101,6 @@ def _export_rope3d(
 
     cos, sin = combine(math.cos), combine(math.sin)
     return torch.cat([cos, cos], -1)[:, None, None], torch.cat([-sin, sin], -1)[:, None, None]
-
-
-@dataclass(frozen=True)
-class Params:
-    """Load options."""
-
-    long_side: int  # network long side (both sides rounded to multiples of 14)
-    scale_frames: int  # first views processed together; every later view attends to them
-    window: int  # KV-cache window in frames (older frames keep only their 6 special tokens)
-    stream: bool = False  # transfer aggregator weights for each causal view group
 
 
 def _net(ctx: Context) -> Net:
@@ -292,11 +282,19 @@ class _Fast(vggt._Fast):  # noqa: SLF001 - the VGGT fast path is this family's b
         nh, d = a.num_heads, c // a.num_heads
         xn = blk.norm1(x)
         qk = F.linear(xn, a.qkv.weight[: 2 * c], a.qkv.bias[: 2 * c])
-        nrm = F.group_norm(qk.view(bsz * n, 2 * nh, d), 2 * nh, None, None, a.q_norm.eps).view(bsz, n, 2, nh, d)
         w, bb = self._gaff[i]
-        y = torch.addcmul(bb, nrm, w)
         cos, sin = tab
-        y = torch.addcmul(y * cos, y.roll(32, -1), sin)
+        y = None
+        if self.qk_fused and not torch.is_grad_enabled() and cos.numel() == bsz * n * d:
+            from fastforks.kernels import rope_affine  # noqa: PLC0415 - kernels runners only
+
+            # the four ops below in one pass, rounded the same
+            t5 = (cos.view(bsz, n, 1, 1, d), sin.view(bsz, n, 1, 1, d))
+            y = rope_affine.norm_apply(qk.view(bsz, n, 2, nh, d), w, bb, t5, a.q_norm.eps, half_swap=True)
+        if y is None:
+            nrm = F.group_norm(qk.view(bsz * n, 2 * nh, d), 2 * nh, None, None, a.q_norm.eps).view(bsz, n, 2, nh, d)
+            y = torch.addcmul(bb, nrm, w)
+            y = torch.addcmul(y * cos, y.roll(32, -1), sin)
         kb, vb = kv
         kb[:, put] = y[:, :, 1]
         vb[:, put] = F.linear(xn, a.qkv.weight[2 * c :], a.qkv.bias[2 * c :]).view(bsz, n, nh, d)
@@ -354,16 +352,22 @@ class _Fast(vggt._Fast):  # noqa: SLF001 - the VGGT fast path is this family's b
             frame_images = images[fr.start : fr.stop]
             t = self.tokens(((frame_images - mean) / std).to(self.dt), fr, s)
             tg = self.rope3d(fr, rows, cols)
+            # per-frame tables `[nf, P, 1, 1, 64]`: the fused q / k norm + RoPE kernel reads one row per token
+            tfn = (
+                tf
+                if nf == 1 or not self.qk_fused
+                else (tf[0].expand(nf, -1, -1, -1, -1).contiguous(), tf[1].expand(nf, -1, -1, -1, -1).contiguous())
+            )
             slots = cache.step(fr)
             blocks = self.staged if self.staged is not None else agg.frame_blocks
             for i, block in enumerate(blocks):
                 if self.staged is None:
-                    frame = self.block(block, t, tf)
+                    frame = self.block(block, t, tfn)
                     t = self.gblock(agg.global_blocks[i], i, frame.view(1, nf * p, c), tg, cache.kv[i], slots).view(
                         nf, p, c
                     )
                 else:
-                    frame, t = block(t, self, i, tf, tg, cache.kv[i], slots)
+                    frame, t = block(t, self, i, tfn, tg, cache.kv[i], slots)
                 if i in LAYERS:
                     pend[LAYERS.index(i)].append(torch.cat([frame, t], -1))
                 del frame
@@ -445,6 +449,7 @@ class Kernels(_Fast):
     """VGGT's kernels: `fastbb` flash (frame blocks, scale frames), fp16-accumulate GEMMs, cuDNN half-acc DPT convs."""
 
     gacc = True
+    qk_fused = True
     _reuse_pending = True
     patch_tokens = vggt.Kernels.patch_tokens
     attention = vggt.Kernels.attention
@@ -468,57 +473,6 @@ class Kernels(_Fast):
         return self.attention(q, k, v, scale) if q.shape == k.shape else super().gattention(q, k, v, scale)
 
 
-class _MlxPortable(vggt._Common):  # noqa: SLF001 - VGGT's inputs / outputs around the network are this family's base
-    """Apple MLX: the streaming pass written in MLX operations (`mlx_net`) from the checkpoint's tensors."""
-
-    dtypes = ("float32", "float16")
-    module = Runner.module  # the MLX network is not exportable
-    Params = Params
-    max_views = 1024  # upstream 3D RoPE table length
-    CACHE_MB: ClassVar[dict[str, int]] = {"*": 128}  # the buffer cache this mode asks for, by variant ('*': all)
-
-    def __init__(self, ctx: Context) -> None:
-        """The MLX network from the conversion cache (the first load converts the checkpoint's weights)."""
-        super().__init__(ctx)
-        from fastforks.shared import mlx_port  # noqa: PLC0415 - imports mlx
-
-        from . import mlx_net  # noqa: PLC0415 - imports mlx
-
-        path = ctx.weights()[0]
-        self.mlx = mlx_port.recorded(
-            ctx,
-            mlx_net.LAYOUT,
-            lambda sd: mlx_net.MlxLingbotMap(sd, ctx.dtype),
-            real=ctx.state_dict,
-            skeleton=lambda: mlx_port.header_skeleton(path),
-            sources=mlx_net.SOURCES,
-        )
-        if mb := self.CACHE_MB.get(ctx.variant.id, self.CACHE_MB.get("*", 0)):  # held while this runner lives
-            from fastforks._core.mlx import request_cache  # noqa: PLC0415 - MLX only
-
-            request_cache(self, mb)
-
-    def run(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-        """Network images `[S, 3, hn, wn]` -> pose encodings `[S, 9]`, depth, confidence `[S, hn, wn]`."""
-        from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - imports mlx
-
-        params = self.ctx.params
-        pose, depth, conf = self.mlx(to_mx(x.float()), params.scale_frames, params.window)
-        return to_torch(pose), to_torch(depth), to_torch(conf)
-
-    def forward(
-        self,
-        images: torch.Tensor,
-        intrinsics: torch.Tensor | None = None,  # noqa: ARG002 - unused input of the common signature
-        cam_to_world: torch.Tensor | None = None,  # noqa: ARG002
-        depth_range: torch.Tensor | None = None,  # noqa: ARG002
-    ) -> dict[str, torch.Tensor]:
-        """The runner's inputs -> the maps of `__call__`."""
-        h0, w0 = images.shape[-2:]
-        x, hn, wn = self.resize(images)
-        return outputs(self.run(x), hn, wn, h0, w0)
-
-
-RUNNERS = {"portable": Portable, "kernels": Kernels, "portable_mlx": _MlxPortable}
+RUNNERS = {"portable": Portable, "kernels": Kernels}
 # FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the graph port the hand-written network replaced
 GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable, attrs=(), methods=("run",))}

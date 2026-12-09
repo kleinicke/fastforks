@@ -16,7 +16,7 @@ it costs about 12 MB of resident weights (4 M parameters).
   for (the three multimask outputs, or the single one) meet the upscaled map: one product per output, not four.
 - `postprocess` is `Sam.postprocess_masks`: two bilinear resizes with a crop between them, folded into one matrix
   product per axis (the matrices are computed in float64 once per size).
-- `Twins` keeps the MLX arrays behind the float32 tensors a runner hands the core, so a prompt call finds the image
+- `Twins` keeps the MLX arrays behind the float32 arrays a runner hands the core, so a prompt call finds the image
   embedding again without copying it back to MLX.
 """
 
@@ -31,10 +31,11 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from fastforks._core.mlx import attention, mx, to_mx, to_torch
-from fastforks._core.patch import base_type
+from fastforks._core.arrays import to_numpy
+from fastforks._core.mlx import attention, mx
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared import mlx_port
+from fastforks.shared.mlx_skeleton import class_name
 from fastforks.shared.mlx_vit import gelu
 
 if TYPE_CHECKING:
@@ -106,7 +107,7 @@ def layer_norm(norm: Any, dtype: mx.Dtype = F32) -> Callable[[mx.array], mx.arra
 
 def _is(module: Any, name: str) -> bool:
     """`module` is a `torch.nn` class called `name` (by name: this file does not import PyTorch)."""
-    return type(module).__name__ == name
+    return class_name(module) == name
 
 
 def _mlp(mlp: Any) -> Callable[[mx.array], mx.array]:
@@ -163,7 +164,7 @@ def _conv3(conv: Any) -> Callable[[mx.array], mx.array]:
 
 def _upscaler(seq: Any, what: str) -> Callable[[mx.array], mx.array]:
     """`ConvTranspose2d, LayerNorm2d, GELU, ConvTranspose2d` (and a closing GELU if `seq` has one), channels last."""
-    kinds = [base_type(m).__name__ for m in seq]
+    kinds = [class_name(m) for m in seq]
     ok = kinds[:3] == ["ConvTranspose2d", "LayerNorm2d", "GELU"] and kinds[3:] in (
         ["ConvTranspose2d"],
         ["ConvTranspose2d", "GELU"],
@@ -187,7 +188,7 @@ class MlxPrompts:
     def __init__(self, pe: Any) -> None:
         """Copy the tables (the point encodings to numpy) and the mask downscaling's weights."""
         down = pe.mask_downscaling
-        kinds = [base_type(m).__name__ for m in down]
+        kinds = [class_name(m) for m in down]
         if kinds != ["Conv2d", "LayerNorm2d", "GELU", "Conv2d", "LayerNorm2d", "GELU", "Conv2d"]:
             msg = f"SAM on MLX: this mask downscaling is not written ({kinds})"
             raise NotImplementedError(msg)
@@ -255,7 +256,7 @@ class MlxPrompts:
 
 def _maskfeature(seq: Any) -> Callable[[mx.array], mx.array]:
     """`MaskDecoderHQ.embedding_maskfeature`: `Conv2d 3x3, LayerNorm2d, GELU, Conv2d 3x3`, channels last."""
-    kinds = [base_type(m).__name__ for m in seq]
+    kinds = [class_name(m) for m in seq]
     if kinds != ["Conv2d", "LayerNorm2d", "GELU", "Conv2d"]:
         msg = f"SAM on MLX: this HQ mask feature head ({kinds}) is not written"
         raise NotImplementedError(msg)
@@ -273,7 +274,7 @@ class MlxDecoder:
         tr: Any = dec.transformer
         for blk in tr.layers:
             if not _is(blk.mlp.act, "ReLU"):
-                msg = f"SAM on MLX: a two-way block MLP with {type(blk.mlp.act).__name__} is not written"
+                msg = f"SAM on MLX: a two-way block MLP with {class_name(blk.mlp.act)} is not written"
                 raise NotImplementedError(msg)
         self.pe = pe
         self.hq = hasattr(dec, "hf_token")  # sam_hq: one more output token, its own hypernetwork and mask features
@@ -451,27 +452,31 @@ def postprocess(masks: mx.array, size: tuple[int, int], side: int) -> mx.array:
 
 
 class Twins:
-    """MLX arrays `[B, H, W, C]` and the float32 NCHW tensors made of them, found again by the tensor's memory."""
+    """MLX arrays `[B, H, W, C]` and the float32 NCHW arrays made of them, found again by the array's memory.
+
+    A torch tensor made of such an array (the task's embeddings as torch results) shares its memory, so it is found
+    too.
+    """
 
     def __init__(self, keep: int = 8) -> None:
         """Remember the last `keep` maps."""
-        self.items: deque[tuple[torch.Tensor, mx.array]] = deque(maxlen=keep)
+        self.items: deque[tuple[np.ndarray, mx.array]] = deque(maxlen=keep)
 
-    def tensor(self, a: mx.array) -> torch.Tensor:
-        """`a` as a float32 NCHW tensor (a view of the channels-last copy), remembered."""
-        t = to_torch(a).permute(0, 3, 1, 2)
-        self.items.append((t, a))
-        return t
+    def host(self, a: mx.array) -> np.ndarray:
+        """`a` as a float32 NCHW array (a view of the channels-last copy), remembered."""
+        x = np.array(a.astype(F32)).transpose(0, 3, 1, 2)
+        self.items.append((x, a))
+        return x
 
-    def array(self, t: torch.Tensor) -> mx.array:
-        """The float32 channels-last MLX array of NCHW `t`: the remembered one if `t` is such a tensor."""
+    def array(self, x: np.ndarray | torch.Tensor) -> mx.array:
+        """The float32 channels-last MLX array of NCHW `x`: the remembered one if `x` is such an array."""
+        v = to_numpy(x)
         for c, a in self.items:
-            same = (
-                t.untyped_storage().data_ptr() == c.untyped_storage().data_ptr()
-                and t.storage_offset() == c.storage_offset()
-                and t.shape == c.shape
-                and t.stride() == c.stride()
-            )
-            if same:
+            if _address(v) == _address(c) and v.shape == c.shape and v.strides == c.strides and v.dtype == c.dtype:
                 return a
-        return to_mx(t.float().permute(0, 2, 3, 1))
+        return mx.array(np.ascontiguousarray(v.transpose(0, 2, 3, 1), np.float32))
+
+
+def _address(x: np.ndarray) -> int:
+    """The memory address of `x`'s first element."""
+    return x.__array_interface__["data"][0]

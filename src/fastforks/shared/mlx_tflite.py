@@ -20,6 +20,7 @@ from fastforks._core.mlx import mx
 from fastforks.kernels.graph_mlx import ops
 from fastforks.shared import mlx_bilinear
 from fastforks.shared import tflite_parse as tf
+from fastforks.shared.liveness import release_after
 
 if TYPE_CHECKING:
     import torch
@@ -67,6 +68,7 @@ class MlxTfliteNet:
             if op.code == tf.DEQUANTIZE and op.inputs[0] in graph.consts:
                 self._dequant[op.outputs[0]] = op.inputs[0]
         self.ops = [op for op in graph.ops if op.code != tf.DEQUANTIZE or op.inputs[0] not in graph.consts]
+        self._release = release_after(((op.inputs, op.outputs) for op in self.ops), set(graph.outputs))
         self.consts: dict[int, mx.array] = {}
         self.ints: dict[int, list[int]] = {}
         for tid, arr in graph.consts.items():
@@ -102,9 +104,11 @@ class MlxTfliteNet:
     def _forward(self, x: mx.array) -> tuple[mx.array, ...]:
         g = self.graph
         env: dict[int, mx.array] = {g.inputs[0]: x}
-        for op in self.ops:
+        for op, drop in zip(self.ops, self._release, strict=True):
             out = op.outputs[0]
             env[out] = self._op(op, env, mx.float32 if out in self._f32 else self.dtype)
+            for i in drop:  # each value is freed after its last use
+                env.pop(i, None)
         return tuple(env[o] for o in g.outputs)
 
     def _get(self, env: dict[int, mx.array], tid: int, dtype: mx.Dtype) -> mx.array:

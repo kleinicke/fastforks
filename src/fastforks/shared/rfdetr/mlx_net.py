@@ -6,6 +6,9 @@ were 1.8-2.6 s of each first call.
 
 - Input: the square bilinear resize is the shared `bilinear` kernel; the ImageNet normalization is folded into the
   patch embedding (exact in real arithmetic: the patch convolution has no padding), its bias into the position table.
+  The patch embedding runs in float32 and its result is cast: folded, it cancels a large offset, and in float16 that
+  made the backbone's feature error (against float32) 1.3-2x larger (seg-s boxes 0.33 against the golden's bound 0.24,
+  seg-2xl 0.55 against 0.51; with float32 0.14 and 0.18).
 - Backbone: the windowed DINOv2 keeps the window layout throughout (`[B * windows^2, 1 + tokens, C]`); its global
   blocks attend over the same rows viewed as `[B, windows^2 * (1 + tokens), C]` (attention ignores the row order).
   LayerScale is folded into the projections (`mlx_vit.block`).
@@ -207,13 +210,13 @@ class MlxRFDETR:
         )
         m, s = np.asarray(mean).reshape(1, 3, 1, 1), np.asarray(std).reshape(1, 3, 1, 1)
         b, w = b - (w * m / s).sum((1, 2, 3)), w / s
-        vit["patch.weight"] = wt.arr(w.transpose(2, 3, 1, 0).reshape(p * p * 3, -1))
+        vit["patch.weight"] = wt.arr(w.transpose(2, 3, 1, 0).reshape(p * p * 3, -1), mx.float32)
         pos = wt.get(_ENC + "embeddings.position_embeddings")[0]  # export: resampled to the resolution
         if pos.shape[0] != self.side**2 + 1:
             msg = f"MlxRFDETR: {pos.shape[0] - 1} position embeddings for a {self.side} x {self.side} patch grid"
             raise ValueError(msg)
         vit["pos.cls"] = wt.arr(pos[:1] + wt.get(_ENC + "embeddings.cls_token")[0])
-        vit["pos.grid"] = wt.arr(pos[1:] + b)
+        vit["pos.grid"] = wt.arr(pos[1:] + b, mx.float32)
         qkv = ("query", "key", "value")
         for i in range(self.depth):
             k, o = f"{_ENC}encoder.layer.{i}.", f"blocks.{i}."
@@ -384,7 +387,8 @@ class MlxRFDETR:
         """Resized RGB `[B, 3, R, R]` -> the four normed hidden states, concatenated `[B, R/p, R/p, 4 * C]`."""
         v, b, n, nw = self.vit, x.shape[0], self.side, self.windows
         s = n // nw
-        t = mx.addmm(v["pos.grid"], mlx_vit.patches(x.astype(self.dtype), self.patch), v["patch.weight"])
+        # float32 (module docstring), then the run dtype
+        t = mx.addmm(v["pos.grid"], mlx_vit.patches(x, self.patch), v["patch.weight"]).astype(self.dtype)
         c = t.shape[-1]
         t = t.reshape(b, nw, s, nw, s, c).transpose(0, 1, 3, 2, 4, 5).reshape(b * nw * nw, s * s, c)
         t = mx.concatenate([mx.broadcast_to(v["pos.cls"], (b * nw * nw, 1, c)), t], axis=1)

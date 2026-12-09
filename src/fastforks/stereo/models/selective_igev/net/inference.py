@@ -7,18 +7,18 @@ fold_for_inference(model, half=True, channels_last=True):
   - in-place norm / activation / residual add on freshly computed conv outputs (memory; same math)
   - plain PyTorch ops only (exports to ONNX / TensorRT)
 """
+
 import torch
 from fastforks._core.patch import base_type, override
 import torch.nn as nn
 import torch.nn.functional as F
 
 from fastforks.shared.igev_blocks.net import submodule, extractor
+from fastforks.shared.bn_fold import bn_scale_shift
 
 
 def _bn_affine(m):
-    scale = m.weight.float() * torch.rsqrt(m.running_var.float() + m.eps)
-    shift = m.bias.float() - m.running_mean.float() * scale
-    return scale, shift
+    return bn_scale_shift(m.weight, m.bias, m.running_mean, m.running_var, m.eps)
 
 
 def _bn_forward(self, x):
@@ -34,8 +34,11 @@ def _bn_act_forward(self, x):  # timm BatchNormAct2d (mobilenet): bn -> drop (id
 def _in_forward(self, x):
     # InstanceNorm2d(affine=False): fp32 statistics, applied in place (keeps NHWC)
     var, mean = torch.var_mean(x.float(), dim=tuple(range(2, x.dim())), keepdim=True, unbiased=False)
-    return x.sub_(mean.to(x.dtype)).mul_(torch.rsqrt(var + self.eps).to(x.dtype)) if x.dtype == torch.float32 else \
-        _in_apply_half(x, mean, var, self.eps)
+    return (
+        x.sub_(mean.to(x.dtype)).mul_(torch.rsqrt(var + self.eps).to(x.dtype))
+        if x.dtype == torch.float32
+        else _in_apply_half(x, mean, var, self.eps)
+    )
 
 
 def _in_apply_half(x, mean, var, eps):

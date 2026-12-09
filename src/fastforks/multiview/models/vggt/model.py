@@ -19,8 +19,7 @@ import contextlib
 import functools
 import itertools
 import math
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any
 
 import torch
 import torch.nn.functional as F
@@ -38,35 +37,21 @@ from fastforks.multiview._weights import assign_inference_weights
 from fastforks.shared import mlx_wrap
 from fastforks.shared.depth_anything_v2 import FastViT, vit_large
 from fastforks.shared.host_blocks import StreamedModuleList
-from fastforks.shared.qk_affine import cached_qk_affine
+from fastforks.shared.qk_affine import cached_qk_affine, norm_rotate
 from fastforks.shared.rope2d import rope_forward
 
 from .net.heads.camera_head import CameraHead
 from .net.heads.dpt_head import DPTHead
 from .net.models.aggregator import Aggregator, slice_expand_and_flatten
 from .net.utils.pose_enc import pose_encoding_to_extri_intri
+from .params import PATCH, Params, network_size
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
     from fastforks.multiview._runner import Context
 
-PATCH = 14  # fixed: the ViT patch size
 EMBED = 1024  # fixed: the aggregator width (one checkpoint)
-
-
-@dataclass(frozen=True)
-class Params:
-    """Load options."""
-
-    long_side: int  # network long side (both sides rounded to multiples of 14)
-    stream: bool = False
-
-
-def network_size(h: int, w: int, long_side: int) -> tuple[int, int]:
-    """Network input size for an `h x w` image: long side `long_side`, both sides multiples of 14."""
-    s = long_side / max(h, w)
-    return (max(PATCH, round(h * s / PATCH) * PATCH), max(PATCH, round(w * s / PATCH) * PATCH))
 
 
 class Net(nn.Module):
@@ -224,6 +209,7 @@ class _Fast(_Base):
 
     attn = "sdpa"
     gacc = False
+    qk_fused = False  # kernels runners: rope_affine fuses the q/k group_norm into the RoPE pass
 
     def __init__(self, ctx: Context) -> None:
         super().__init__(ctx)
@@ -288,12 +274,11 @@ class _Fast(_Base):
         bsz, n, c = x.shape
         nh, d = a.num_heads, c // a.num_heads
         xn = blk.norm1(x)
-        cos, sin = tab
         qk = F.linear(xn, a.qkv.weight[: 2 * c], a.qkv.bias[: 2 * c])  # contiguous q|k: no copy for group_norm
         v = F.linear(xn, a.qkv.weight[2 * c :], a.qkv.bias[2 * c :]).view(bsz, n, nh, d)
-        nrm = F.group_norm(qk.view(bsz * n, 2 * nh, d), 2 * nh, None, None, a.q_norm.eps).view(bsz, n, 2, nh, d)
-        w, bb = self.qk_affine(a)
-        qk = self.rotate(nrm, w, bb, cos, sin)
+        qk = norm_rotate(
+            qk.view(bsz, n, 2, nh, d), self.qk_affine(a), tab, a.q_norm.eps, self.rotate, fused=self.qk_fused
+        )
         o = F.linear(self.attention(qk[:, :, 0], qk[:, :, 1], v, a.scale), a.proj.weight, a.proj.bias)
         x = torch.addcmul(x, o, blk.ls1.gamma)
         m = blk.mlp
@@ -487,6 +472,7 @@ class Kernels(_Fast):
     """`fastbb` flash attention (fp16 accumulation), fp16-accumulate GEMMs, cuDNN half-acc DPT convs."""
 
     gacc = True
+    qk_fused = True  # rope_affine: the q/k group_norm fused into the RoPE pass
     rotate = staticmethod(vggt_rotary.apply)
 
     def __init__(self, ctx: Context) -> None:  # noqa: D107
@@ -522,41 +508,6 @@ class _Upstream(Portable):
         return self.net(x)
 
 
-class _MlxPortable(_Common):
-    """Apple MLX: the network written in MLX operations (`mlx_net`) from the checkpoint's tensors."""
-
-    dtypes = ("float32", "float16")
-    module = Runner.module  # the MLX network is not exportable
-    CACHE_MB: ClassVar[dict[str, int]] = {"*": 128}  # the buffer cache this mode asks for, by variant ('*': all)
-
-    def __init__(self, ctx: Context) -> None:
-        """The MLX network from the conversion cache (the first load converts the checkpoint's weights)."""
-        super().__init__(ctx)
-        from fastforks.shared import mlx_port  # noqa: PLC0415 - imports mlx
-
-        from . import mlx_net  # noqa: PLC0415 - imports mlx
-
-        path = ctx.weights()[0]
-        self.mlx = mlx_port.recorded(
-            ctx,
-            mlx_net.LAYOUT,
-            lambda sd: mlx_net.MlxVggt(sd, ctx.dtype),
-            real=ctx.state_dict,
-            skeleton=lambda: mlx_port.header_skeleton(path),
-            sources=mlx_net.SOURCES,
-        )
-        if mb := self.CACHE_MB.get(ctx.variant.id, self.CACHE_MB.get("*", 0)):  # held while this runner lives
-            from fastforks._core.mlx import request_cache  # noqa: PLC0415 - MLX only
-
-            request_cache(self, mb)
-
-    def predict(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
-        """Images `[1, S, 3, hn, wn]` in `[0, 1]` -> upstream prediction dict (`[1, S, ...]`)."""
-        from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - imports mlx
-
-        return {k: to_torch(v)[None] for k, v in self.mlx(to_mx(x[0].float())).items()}
-
-
-RUNNERS = {"portable": Portable, "kernels": Kernels, "kernels_mps": MetalKernels, "portable_mlx": _MlxPortable}
+RUNNERS = {"portable": Portable, "kernels": Kernels, "kernels_mps": MetalKernels}
 # FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the graph port the hand-written network replaced
 GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(_Upstream)}

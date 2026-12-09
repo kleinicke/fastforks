@@ -8,7 +8,7 @@ import torch
 
 from fastforks._core.layout import nchw
 from fastforks._core.tracing import exporting_for_mlx
-from fastforks.kernels import cudnn_hacc
+from fastforks.kernels import cfnet_volume, cudnn_hacc
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.stereo._runner import Forward, Runner
@@ -33,17 +33,22 @@ def _net(ctx: Context) -> GwcNet:
     return net.eval().to(ctx.device)
 
 
-def cost_volume(net: GwcNet, fl: dict[str, torch.Tensor], fr: dict[str, torch.Tensor]) -> torch.Tensor:
+def cost_volume(
+    net: GwcNet, fl: dict[str, torch.Tensor], fr: dict[str, torch.Tensor], *, fused: bool = False
+) -> torch.Tensor:
     """Upstream's group-wise correlation (+ concatenation) volume `[B, G (+ 2C), D, H, W]`, built in place.
 
     Same values as `torch.cat((build_gwc_volume(...), build_concat_volume(...)), 1)`, without the two separate volumes
-    alive next to the concatenated one.
+    alive next to the concatenated one. `fused` (kernels, fp16): one `cfnet_volume` kernel writes the whole volume
+    (group products summed in float32 instead of rounded to fp16 one by one).
     """
     # NCHW features: the group mean over a channels-last product is a strided reduction, 8x slower than contiguous
     gl, gr = nchw(fl["gwc_feature"]), nchw(fr["gwc_feature"])
     cl, cr = (fl["concat_feature"], fr["concat_feature"]) if net.use_concat_volume else (gl[:, :0], gr[:, :0])
     b, _, h, w = gl.shape
     g, c = net.num_groups, cl.shape[1]
+    if fused:
+        return cfnet_volume.volume((gl, gr, cl, cr), g, net.maxdisp // 4, torch.float16)
     if exporting_for_mlx():
         nc = gl.shape[1]
 
@@ -74,7 +79,7 @@ def forward(net: GwcNet, left: torch.Tensor, right: torch.Tensor, *, fused: bool
     fmt = torch.channels_last if p.is_cuda else torch.contiguous_format
     left, right = (x.to(p.dtype).contiguous(memory_format=fmt) for x in (left, right))
     fl, fr = net.feature_extraction(left), net.feature_extraction(right)
-    volume = cost_volume(net, fl, fr)
+    volume = cost_volume(net, fl, fr, fused=fused)
     del fl, fr
     cost0 = net.dres0(volume)
     del volume
@@ -90,7 +95,7 @@ def forward(net: GwcNet, left: torch.Tensor, right: torch.Tensor, *, fused: bool
             cost0 = hourglass(cost0)
     logits = net.classif3(cost0)
     del cost0
-    return upsample_softmax_regress(logits, net.maxdisp, left.shape[2], left.shape[3])
+    return upsample_softmax_regress(logits, net.maxdisp, left.shape[2], left.shape[3], fused=fused)
 
 
 class Portable(Runner):
@@ -127,7 +132,7 @@ class Kernels(Runner):
         from fastforks.shared.cnn_kernels import hacc_padded_deconvs, prepare_generic  # noqa: PLC0415 - kernel libraries
 
         self.net = _net(ctx)
-        prepare_generic(self.net, ctx.device)
+        prepare_generic(self.net, ctx.device, dilated="seg_conv" in ctx.card.kernel_libs_on(ctx.device))
         hacc_padded_deconvs(self.net)  # the hourglasses' upsampling convs
         self._graphs = SmallShapeGraphs(
             self._disparity,

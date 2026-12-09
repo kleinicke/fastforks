@@ -117,10 +117,6 @@ UNVALIDATED: dict[str, tuple[str, ...]] = {
     "ppocrv6-medium@1": ("portable float16", "portable float32"),
     "ppocrv6-small@1": ("portable float16", "portable float32"),
     "ppocrv6-tiny@1": ("portable float16", "portable float32"),
-    "totalsegmentator-total-6mm@1": (
-        "portable float16",
-        "portable float32",
-    ),
     "totalsegmentator-v3-total-3mm@1": (
         "portable float16",
         "portable float32",
@@ -138,10 +134,6 @@ UNVALIDATED: dict[str, tuple[str, ...]] = {
         "portable float32",
     ),
     "totalsegmentator-v3-total-small@1": (
-        "portable float16",
-        "portable float32",
-    ),
-    "totalsegmentator-v3-total@1": (
         "portable float16",
         "portable float32",
     ),

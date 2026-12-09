@@ -35,8 +35,11 @@ def _scale_norm(norm: Any) -> _Layer:
     scale, g = norm.scale, _arr(norm.g.reshape(()), mx.float32)
 
     def apply(x: mx.array) -> mx.array:
-        n = mx.sqrt(mx.sum(x * x, axis=-1, keepdims=True)) * scale
-        return x / mx.maximum(n, NORM_EPS) * g
+        # `scale` and `g` as columns over the keypoints: a Python float or a size-1 array is written into the fused
+        # kernel's source (one Metal library per norm, each about 0.25 s of a first-ever call)
+        column = (x.shape[-2], 1)
+        n = mx.sqrt(mx.sum(x * x, axis=-1, keepdims=True)) * mx.full(column, scale, mx.float32)
+        return x / mx.maximum(n, NORM_EPS) * mx.full(column, g.item(), mx.float32)
 
     return apply
 

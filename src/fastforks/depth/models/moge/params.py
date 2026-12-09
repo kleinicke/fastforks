@@ -21,6 +21,7 @@ _TOKENS = (1200, 3600)  # num_tokens_range of the released checkpoints
 REFINE_STEPS = 3  # MoGe-3 infer default
 DEPTH_RES = 256  # MoGe-3 refiner_depth_resolution: z bins per unit of log depth
 FIT = (64, 64)  # recover_focal_shift subsample
+_BAND = 1 << 17  # output pixels of one band of `finish`: its temporaries stay in the CPU cache
 
 # MoGe accepts relative |fy - fx| / fx (and skew) and |c - size / 2| / size up to these (NYU: cy is 2.9 % off)
 _FY_TOL, _CENTRE_TOL = 0.01, 0.05
@@ -109,13 +110,22 @@ def focal_shift(points: np.ndarray, mask: np.ndarray, focal: np.ndarray | None =
 
     Returns (focal relative to the half diagonal, z shift), `[B]` float32.
     """
-    b, h, w, _ = points.shape
+    h, w = points.shape[1:3]
     ri, ci = nearest_index(h, FIT[0]), nearest_index(w, FIT[1])
-    pl = points[:, ri][:, :, ci].reshape(b, -1, 3)
+    return _fit(points[:, ri][:, :, ci], mask[:, ri][:, :, ci], (h, w), focal)
+
+
+def _fit(
+    points: np.ndarray, mask: np.ndarray, size: tuple[int, int], focal: np.ndarray | None
+) -> tuple[np.ndarray, np.ndarray]:
+    """`focal_shift` of the points and mask already at the `FIT` nearest samples of an output of `size`."""
+    b, (h, w) = points.shape[0], size
+    ri, ci = nearest_index(h, FIT[0]), nearest_index(w, FIT[1])
+    pl = points.reshape(b, -1, 3)
     ax_u, ax_v = plane_axes(w, h, w / h)  # the uv grid at the nearest samples only, not at every pixel
     uu, vv = np.meshgrid(ax_u[ci], ax_v[ri], indexing="xy")
     ul = np.stack((uu, vv), -1).reshape(-1, 2)
-    keep = mask[:, ri][:, :, ci].reshape(b, -1)
+    keep = mask.reshape(b, -1)
     fd = None if focal is None else np.asarray(focal, np.float64)
     pd, ud = pl.astype(np.float64), ul.astype(np.float64)
     with np.errstate(divide="ignore", invalid="ignore", over="ignore"):  # z + s = 0: an infinite cost, rejected
@@ -160,24 +170,35 @@ def finish(
 ) -> dict[str, np.ndarray]:
     """Network maps at the output size (float32 NHWC: `(x/z, y/z, log z)`, mask logit, [normals]) -> the results."""
     h, w = size
+    b = maps.shape[0]
     a = w / h
-    z = np.exp(maps[..., 2:3])
-    points = np.concatenate([maps[..., :2] * z, z], -1)
-    valid = maps[..., 3] > 0  # sigmoid > 0.5
+    ri, ci = nearest_index(h, FIT[0]), nearest_index(w, FIT[1])
+    low = maps[:, ri][:, :, ci]  # the fit reads these samples only: no full-resolution point map for it
+    z = np.exp(low[..., 2:3])
     focal = None if k is None else (a / (1 + a * a) ** 0.5 * 2 * k[:, 0, 0] / w).astype(np.float32)  # upstream fov_x
-    focal, shift = focal_shift(points, valid, focal)
+    focal, shift = _fit(np.concatenate([low[..., :2] * z, z], -1), low[..., 3] > 0, (h, w), focal)
     fx = (focal / 2 * (1 + a * a) ** 0.5 / a * w).astype(np.float32)  # pixels
     fy = (focal / 2 * (1 + a * a) ** 0.5 * h).astype(np.float32)
-    depth = points[..., 2] + shift[:, None, None]
-    valid &= depth > 0
-    depth = (depth * scale[:, None, None]).astype(np.float32)
     u = (np.arange(w, dtype=np.float32) + np.float32(0.5 - w / 2))[None, None, :] / fx[:, None, None]
     v = (np.arange(h, dtype=np.float32) + np.float32(0.5 - h / 2))[None, :, None] / fy[:, None, None]
-    res = {"depth": depth, "points": np.stack([u * depth, v * depth, depth], -1), "mask": valid}
-    kk = np.zeros((depth.shape[0], 3, 3), np.float32)  # the camera of the points, also for given K
+    depth, valid = np.empty((b, h, w), np.float32), np.empty((b, h, w), bool)
+    points = np.empty((b, h, w, 3), np.float32)
+    unit = np.empty((b, h, w, 3), np.float32) if normals else None
+    rows = max(_BAND // w, 1)
+    for y in range(0, h, rows):
+        band, m = slice(y, y + rows), maps[:, y : y + rows]
+        d = np.exp(m[..., 2:3])[..., 0] + shift[:, None, None]
+        valid[:, band] = (m[..., 3] > 0) & (d > 0)  # sigmoid > 0.5
+        d *= scale[:, None, None]
+        depth[:, band] = d
+        points[:, band, :, 0], points[:, band, :, 1], points[:, band, :, 2] = u * d, v[:, band] * d, d
+        if unit is not None:
+            n = m[..., 4:7]
+            unit[:, band] = n / np.maximum(np.linalg.norm(n, axis=-1, keepdims=True), np.float32(1e-12))
+    res = {"depth": depth, "points": points, "mask": valid}
+    kk = np.zeros((b, 3, 3), np.float32)  # the camera of the points, also for given K
     kk[:, 0, 0], kk[:, 1, 1], kk[:, 0, 2], kk[:, 1, 2], kk[:, 2, 2] = fx, fy, (w - 1) / 2, (h - 1) / 2, 1
     res["intrinsics"] = kk
-    if normals:
-        n = maps[..., 4:7]
-        res["normals"] = n / np.maximum(np.linalg.norm(n, axis=-1, keepdims=True), np.float32(1e-12))
+    if unit is not None:
+        res["normals"] = unit
     return res

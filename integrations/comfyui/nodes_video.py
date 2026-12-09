@@ -262,7 +262,7 @@ class TrackSegment(_Tracking):
             seen = (ids > 0)[None]
             out.append(torch.where(seen, 0.5 * image + 0.5 * tint, image))
         mask = (r.labels == track_id) if track_id else (r.labels > 0)
-        return _images(out), mask.float().to(_out_device()), convert.to_json(r.to_list())
+        return _images(out), mask.float().to(_out_device()), convert.to_json(r.to_list())  # ty: ignore[unresolved-attribute] - torch outputs (the default)
 
 
 class TrackObjects(_Tracking):
@@ -587,8 +587,8 @@ class Anonymize(_Tracking):
                 video=video,
                 hold=hold,
             )
-        out = r.images.to(_out_device()).permute(0, 2, 3, 1).float().div_(255)
-        return out, r.mask.float().to(_out_device()), convert.to_json(list(r.faces))
+        out = r.images.to(_out_device()).permute(0, 2, 3, 1).float().div_(255)  # ty: ignore[unresolved-attribute] - torch outputs (the default)
+        return out, r.mask.float().to(_out_device()), convert.to_json(list(r.faces))  # ty: ignore[unresolved-attribute] - torch outputs (the default)
 
 
 NODES = (

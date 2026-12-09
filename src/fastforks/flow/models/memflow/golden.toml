@@ -25,13 +25,13 @@ upstream = "https://github.com/DQiaole/MemFlow@5486fb88a55b04c2e2b292b3abaa7641d
 settings = "CPU float32, upstream MemFlowNet configs/things_memflownet.py, InferenceCore.step(end=True) on the pair (val_decoder_depth 15, empty memory, non-flash readout), skimage astronaut.png 384x512 crop + affine warp as raft_flow.py, torch 2.14.1+cu130"
 
 [validated."memflow-kitti@1"]
-kernels = ["raft_flow@639b3b16ea48:sm_120"]
-symbols = {"raft_flow" = {"corr_lookup_c256_r4" = "0daca3cb119feb1c"}}
+kernels = ["raft_flow@65ccfc926459:sm_120"]
+symbols = {"raft_flow" = {"corr_tile_c256_r4" = "f5e01f2f3c230354"}}
 gpu = "NVIDIA GeForce RTX 5060 Ti"
 torch = "2.14.1+cu130"
-date = "2026-11-25"
-mean_px = 0.00069
-p99_px = 0.00322
+date = "2026-12-04"
+mean_px = 0.00067
+p99_px = 0.00281
 
 [validated."memflow-kitti@1".windows]
 kernels = ["raft_flow@639b3b16ea48:sm_120"]
@@ -43,13 +43,13 @@ mean_px = 0.00069
 p99_px = 0.00322
 
 [validated."memflow-sintel@1"]
-kernels = ["raft_flow@639b3b16ea48:sm_120"]
-symbols = {"raft_flow" = {"corr_lookup_c256_r4" = "0daca3cb119feb1c"}}
+kernels = ["raft_flow@65ccfc926459:sm_120"]
+symbols = {"raft_flow" = {"corr_tile_c256_r4" = "f5e01f2f3c230354"}}
 gpu = "NVIDIA GeForce RTX 5060 Ti"
 torch = "2.14.1+cu130"
-date = "2026-11-25"
+date = "2026-12-04"
 mean_px = 0.00056
-p99_px = 0.00266
+p99_px = 0.00263
 
 [validated."memflow-sintel@1".windows]
 kernels = ["raft_flow@639b3b16ea48:sm_120"]
@@ -61,13 +61,13 @@ mean_px = 0.00056
 p99_px = 0.00266
 
 [validated."memflow@1"]
-kernels = ["raft_flow@639b3b16ea48:sm_120"]
-symbols = {"raft_flow" = {"corr_lookup_c256_r4" = "0daca3cb119feb1c"}}
+kernels = ["raft_flow@65ccfc926459:sm_120"]
+symbols = {"raft_flow" = {"corr_tile_c256_r4" = "f5e01f2f3c230354"}}
 gpu = "NVIDIA GeForce RTX 5060 Ti"
 torch = "2.14.1+cu130"
-date = "2026-11-25"
-mean_px = 0.00076
-p99_px = 0.00307
+date = "2026-12-04"
+mean_px = 0.00074
+p99_px = 0.00298
 
 [validated."memflow@1".windows]
 kernels = ["raft_flow@639b3b16ea48:sm_120"]

@@ -1,4 +1,4 @@
-"""Fuse DAT's two gated features directly into the projection's dense BNC input."""
+"""DAT: the two gated features fused into the projection's input; the rectangle-window attention in one pass."""
 
 from pathlib import Path
 
@@ -6,7 +6,11 @@ import torch
 
 from fastforks._core.kernels import cubin_library, linear
 
-SIGNATURES = {"interaction": "pppppiilllllll"}
+SIGNATURES = {
+    "interaction": "pppppiilllllll",
+    "win_attn16": "pppllllllliiiiiiiiif",
+    "win_attn32": "pppllllllliiiiiiiiif",
+}
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 
 
@@ -41,3 +45,73 @@ def interaction(
         out.numel(),
     )
     return out
+
+
+def window_attention(  # noqa: PLR0913, PLR0917 - the window geometry
+    qkv: torch.Tensor,
+    table: torch.Tensor,
+    out: torch.Tensor,
+    window: tuple[int, int],
+    shift: tuple[int, int],
+    scale: float,
+) -> None:
+    """DAT's window attention of `roll(qkv, -shift)` rolled back by `shift`, written into `out`.
+
+    `qkv` `[3, B, H, W, C]` and `out` `[B, H, W, C]` are float16 views (any strides, channels dense) with `H`, `W`
+    multiples of the window `(hs, ws)`; `table` `[heads, (2 hs - 1) (2 ws - 1)]` float32 is the position bias by
+    relative offset `(qi - ki + hs - 1) (2 ws - 1) + qj - kj + ws - 1`. Scores `q k^T scale + bias`, with upstream's
+    -100 between the zones of the last window row / column when shifted (`Adaptive_Spatial_Attention.calculate_mask`).
+    """
+    _, b, h, w, c = qkv.shape
+    hs, ws = window
+    heads, n = table.shape[0], hs * ws
+    d = c // heads
+    if (
+        qkv.dtype != torch.float16
+        or out.dtype != torch.float16
+        or table.dtype != torch.float32
+        or not table.is_contiguous()
+        or table.shape != (heads, (2 * hs - 1) * (2 * ws - 1))
+        or out.shape != (b, h, w, c)
+        or c != heads * d
+        or d % 2
+        or d > 32  # noqa: PLR2004 - the largest shared-memory head
+        or n % 64
+        or n > 256  # noqa: PLR2004 - one window per block
+        or ws % 8
+        or h % hs
+        or w % ws
+        or not 0 <= shift[0] < hs
+        or not 0 <= shift[1] < ws
+        or qkv.stride(-1) != 1
+        or out.stride(-1) != 1
+        or any(s % 2 for s in (*qkv.stride()[:-1], *out.stride()[:-1]))  # half2 loads / stores
+        or qkv.data_ptr() % 4
+        or out.data_ptr() % 4
+        or len({qkv.device, out.device, table.device}) != 1
+    ):
+        msg = "Expected float16 [3, B, H, W, C] / [B, H, W, C] views, a float32 table and a supported window"
+        raise ValueError(msg)
+    dd = 16 if d <= 16 else 32  # noqa: PLR2004 - the zero-padded head size
+    smem = (2 * n * (dd + 8) + dd * (n + 8)) * 2 + table.shape[1] * 4
+    gh, gw = h // hs, w // ws
+    load(out.device).launch(
+        f"win_attn{dd}",
+        (b * gh * gw, heads, 1),
+        (256, 1, 1),
+        qkv,
+        out,
+        table,
+        *qkv.stride()[:4],
+        *out.stride()[:3],
+        d,
+        hs,
+        ws,
+        h,
+        w,
+        gh,
+        gw,
+        *shift,
+        float(scale),
+        smem=smem,
+    )

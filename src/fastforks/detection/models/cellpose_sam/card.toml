@@ -43,7 +43,7 @@ mps_dtypes = ["float32", "float16", "bfloat16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["cellpose_ops", "dpt_fused"]
+kernels = ["cellpose_ops", "dpt_fused", "flash_hacc"]
 
 [output]
 label_set = "cell-1"
@@ -57,4 +57,4 @@ venue = "bioRxiv"
 [[variants]]
 id = "cellpose-sam"
 revision = 1
-weights = [{ name = "cpsam", size = 1233587898, sha256 = "e1440429eb384f95afe32bcba6510f90d518eaedc917ede549bed6804004abe2", url = "https://huggingface.co/mouseland/cellpose-sam/resolve/7c61431b5fbb078f3296754bd15d9f51b320f837/cpsam" }]
+weights = [{ name = "cpsam", size = 1233587898, sha256 = "e1440429eb384f95afe32bcba6510f90d518eaedc917ede549bed6804004abe2", url = "https://huggingface.co/mouseland/cellpose-sam/resolve/7c61431b5fbb078f3296754bd15d9f51b320f837/cpsam", fp16 = { name = "cellpose-sam-fp16.safetensors", size = 612302816, sha256 = "c16ec00d2cf9c4469ba817553a2bcb8222e7c64cf19d425ee6d54788cb566851", url = "https://huggingface.co/fastforks/cellpose-sam-fp16/resolve/9c840971b3a0b7afa6878a119cf8ffef3e49e76d/cellpose-sam-fp16.safetensors" } }]

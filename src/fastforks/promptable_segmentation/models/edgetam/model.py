@@ -13,9 +13,7 @@ The RepViT trunk runs through `fastforks._optimize` (re-parameterisation, BatchN
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import torch
 
@@ -23,20 +21,17 @@ from fastforks._core.checkpoint import load_strict
 from fastforks._optimize import optimize
 from fastforks.promptable_segmentation._runner import Forward
 from fastforks.promptable_segmentation.models.sam2.fast import Neck, neck, prepare
-from fastforks.promptable_segmentation.models.sam2.model import (
-    PROMPT_DIM,
-    STABILITY,
-    STRIDE,
-    _MlxPortable,
-    _replay_neck,
-    _Sam2,
-)
+from fastforks.promptable_segmentation.models.sam2.model import GRAPHS, GraphedDecode, _Sam2
 from fastforks.promptable_segmentation.models.sam2.net.image_encoder import FpnNeck, ImageEncoder
 from fastforks.promptable_segmentation.models.sam2.net.mask_decoder import MaskDecoder
 from fastforks.promptable_segmentation.models.sam2.net.position_encoding import PositionEmbeddingSine
 from fastforks.promptable_segmentation.models.sam2.net.prompt_encoder import PromptEncoder
 from fastforks.promptable_segmentation.models.sam2.net.transformer import TwoWayTransformer
+from fastforks.promptable_segmentation.models.sam2.params import PROMPT_DIM, STABILITY, STRIDE
 from fastforks.shared import libnet, mlx_wrap
+from fastforks.shared.cuda_graphs import GraphCache
+
+from .params import Params
 
 if TYPE_CHECKING:
     from fastforks._optimize import FastModel
@@ -54,15 +49,6 @@ VIDEO = (
     "no_obj_ptr",
 )
 LEVELS = (0, 1, 2, 3)  # RepViT stages read by the neck (strides 4 / 8 / 16 / 32)
-
-
-@dataclass(frozen=True)
-class Params:
-    """Card `[params]`."""
-
-    image_size: int  # square encoder input side
-    arch: str  # timm RepViT architecture of the image encoder
-    library: str  # the library that builds the trunk (timm)
 
 
 class _Trunk(torch.nn.Module):
@@ -176,44 +162,21 @@ class Portable(_EdgeTam):
     """Plain PyTorch: the trunk re-parameterised and folded, float16 channels-last on CUDA."""
 
 
-class Kernels(_EdgeTam):
-    """The fused convolution kernels of `_optimize` for the RepViT trunk."""
+class Kernels(GraphedDecode, _EdgeTam):
+    """The fused convolution kernels of `_optimize` for the RepViT trunk; the prompt decoder from CUDA graphs."""
+
+    def __init__(self, ctx: Context) -> None:
+        """The trunk, then the prompt-decode graph cache (as SAM 2's kernels)."""
+        super().__init__(ctx)
+        if ctx.params.cuda_graphs:
+            self.decode_graphs = GraphCache(self._graph_decode, graphs=GRAPHS, share_inputs=(0, 1, 2))
+
+    def release_graphs(self) -> None:
+        """Free the prompt-decode CUDA graphs and their memory pool (they are captured again)."""
+        if self.decode_graphs is not None:
+            self.decode_graphs.release()
 
 
-class MlxPortable(_MlxPortable):
-    """Apple MLX (`device="mlx"`): the RepViT trunk (`mlx_net`) and SAM 2's MLX prompt side (conversion cache)."""
-
-    video = False
-    Params = Params
-    dtypes = ("float32", "float16")
-    mlx_layout = "edgetam-mlx-v1"
-
-    def _mlx_sources(self) -> tuple[Path, ...]:
-        """The SAM 2 heads' files plus the RepViT trunk and its shared blocks."""
-        from fastforks.shared.libnet import mlx_cnn  # noqa: PLC0415 - imports mlx
-
-        from . import mlx_net  # noqa: PLC0415 - imports mlx
-
-        return (*super()._mlx_sources(), Path(mlx_net.__file__), Path(mlx_cnn.__file__))
-
-    def _real_net(self, ctx: Context) -> EdgeTam:
-        return _net(ctx)
-
-    def _skeleton_net(self, ctx: Context) -> EdgeTam:
-        return EdgeTam(ctx.params)
-
-    def _mlx_encoder(self, net: Any, tokens: int) -> Any:  # noqa: ANN401, ARG002 - the prompt side's token grid
-        """The folded RepViT trunk and neck of `net` on MLX (`mlx_net.MlxEncoder`)."""
-        from . import mlx_net  # noqa: PLC0415 - imports mlx
-
-        body: Any = net.image_encoder.trunk.body
-        if body.stem.conv1.c.weight.is_meta:  # a replay reads shapes only
-            n = _replay_neck(net)
-        else:
-            n = Neck.build(net.image_encoder, net.sam_mask_decoder, net.no_mem_embed)
-        return mlx_net.MlxEncoder(body, n, self.ctx.dtype, self.twins)
-
-
-RUNNERS = {"portable": Portable, "kernels": Kernels, "portable_mlx": MlxPortable}
+RUNNERS = {"portable": Portable, "kernels": Kernels}  # MLX: `mlx.py`
 # FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
 GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable, attrs=(), methods=("embed",), net_attr="trunk")}

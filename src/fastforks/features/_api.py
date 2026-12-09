@@ -5,10 +5,11 @@ from __future__ import annotations
 import numbers
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 import numpy as np
 
+from fastforks._core import arrays
 from fastforks._core import model as core
 from fastforks._core import runner as _core_runner
 from fastforks._core.api import task_api
@@ -17,6 +18,7 @@ from fastforks._core.errors import InputError
 from fastforks._core.image import ImageLike, is_batch, to_rgb_batch, unbatch
 from fastforks._core.lazy import lazy
 from fastforks._core.model import Backend
+from fastforks._core.netsize import check_network_size
 from fastforks._core.outputs import NumpyOutputs
 from fastforks._core.preprocess import scale, scale_host
 
@@ -137,7 +139,7 @@ def network_size(h: int, w: int, size: Size, multiple: int) -> tuple[int, int]:
             msg = f"size must be >= 1, got {size}"
             raise InputError(msg)
         s = size / min(h, w)
-        return snap(h * s), snap(w * s)
+        return check_network_size(h, w, snap(h * s), snap(w * s))
     if not isinstance(size, (tuple, list)) or len(size) != 2 or not all(map(_is_int, size)):  # noqa: PLR2004
         msg = f"size must be None, an int (shorter side) or (height, width) ints, got {size!r}"
         raise InputError(msg)
@@ -218,9 +220,10 @@ class FeaturesModel(core.Model):
 
         Args:
             image: Image (path, PIL, numpy HWC / BHWC, or torch CHW / BCHW; see `fastforks._core.image`).
-            size: `None`: keep the image size, each side rounded to the nearest multiple of `stride`. `int`: scale the
-                shorter side to `size` (aspect ratio kept), then round each side. `(height, width)`: exactly this
-                (multiples of `stride`).
+            size: `None`: keep the image size, each side rounded to the nearest multiple of `stride` (global attention
+                grows with the square of the token count: pass a size for large photos). `int`: scale the shorter side
+                to `size` (aspect ratio kept), then round each side. `(height, width)`: exactly this (multiples of
+                `stride`).
             layers: `hidden_states` entries to compute, HF indexing (0 = embeddings, i = block i, -1 = last block),
                 or `"all"`; default none.
 
@@ -271,8 +274,8 @@ class FeaturesModel(core.Model):
                 f"{self.variant.ref} is an image model: call it with an image or a batch, `video` is for video encoders"
             )
             raise InputError(msg)
-        if isinstance(frames, np.ndarray | torch.Tensor):
-            x = to_rgb_batch(frames, self._device)
+        if hasattr(frames, "ndim"):  # a numpy or torch frame batch
+            x = to_rgb_batch(cast("torch.Tensor", frames), self._device)
         elif isinstance(frames, str | bytes) or not hasattr(frames, "__len__"):
             msg = f"frames must be a sequence of frames or a [T, ...] frame batch, got {type(frames).__name__}"
             raise InputError(msg)
@@ -282,7 +285,12 @@ class FeaturesModel(core.Model):
                 if f.shape[0] != 1 or f.shape[-2:] != parts[0].shape[-2:]:
                     msg = f"video frame {t} has shape {tuple(f.shape)}; frames must be single images of one size"
                     raise InputError(msg)
-            x = torch.cat(parts) if parts else torch.empty(0, 3, 0, 0, device=self._device)
+            if not parts:
+                msg = f"{self.variant.ref}: a clip has a multiple of {r.tubelet} frames, got 0"
+                raise InputError(msg)
+            # an array (MLX) runner's frames are NumPy where the types say torch
+            joined: Any = np.concatenate(parts) if isinstance(parts[0], np.ndarray) else torch.cat(parts)
+            x = joined
         t = x.shape[0]
         if t == 0 or t % r.tubelet:
             msg = f"{self.variant.ref}: a clip has a multiple of {r.tubelet} frames, got {t}"
@@ -294,8 +302,8 @@ class FeaturesModel(core.Model):
             msg = f"{self.variant.ref} has no per-block hidden states; call it without layers="
             raise InputError(msg)
         with self._session():
-            out = r(prepare(x, hw, self.variant.io).unsqueeze(0), idx)
-        return self._features(out, None, idx, hw, grid_t=t // r.tubelet)
+            out = r(prepare(x, hw, self.variant.io)[None], idx)
+        return self._finish(self._features(out, None, idx, hw, grid_t=t // r.tubelet), arrays.get_outputs())
 
     def _features(
         self,

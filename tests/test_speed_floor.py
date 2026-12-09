@@ -5,6 +5,7 @@ violation fails too, so the list shrinks with each fix. Re-measuring against the
 `python tools/speed_check.py run --out rows.jsonl --check` (see CONTRIBUTING.md).
 """
 
+import importlib
 import json
 from argparse import Namespace
 from subprocess import CompletedProcess
@@ -211,6 +212,7 @@ def test_restoration_core_capture_preserves_runner_postprocessing():
             return post(self(image)["image"])
 
     capture = speed_check._Capture(Runner())
+    assert isinstance(capture, Runner)  # the task's isinstance checks (mesh results: `runner.faces`) see the runner
     assert capture.run_with_post(3, lambda image: image + 1) == 7
     assert capture.run_with_post(5, lambda image: image + 1) == 11
     runner, args, kwargs = capture.__dict__["_args"]
@@ -387,3 +389,25 @@ def test_grouped_worker_stops_before_a_failed_golden_affects_other_jobs(monkeypa
     specs = [{"ref": ref, "out": str(out)} for ref in ("first", "second", "third")]
     assert merge_check.worker_batch(specs) == 1
     assert attempts == [("first", False), ("second", True)]
+
+
+def test_check_flags_a_dtype_change_against_the_floor(monkeypatch, tmp_path, capsys):
+    floor = {"ref": "m", "mode": "portable", "input": "1x1", "ms": 10.0, "backend": {"dtype": "float16"}}
+    row = floor | {"side": "lib", "backend": {"dtype": "float32"}}
+    monkeypatch.setattr(speed_check, "floor_rows", lambda: [floor])
+    monkeypatch.setattr(speed_check, "read_rows", lambda _p: [row])
+    assert speed_check.check(tmp_path / "rows.jsonl") == 1
+    assert "dtype float32 != floor float16" in capsys.readouterr().out
+
+
+def test_portable_floor_rows_use_the_cards_default_dtype():
+    """The headline portable row is the dtype a user gets on CUDA (card `cuda_dtype`), same as kernels/original rows."""
+    bad = []
+    for (ref, mode, inp), r in speed_check._floor_index().items():
+        got = (r.get("backend") or {}).get("dtype")
+        if mode != "portable" or not got:
+            continue
+        want = str(importlib.import_module(f"fastforks.{r['task']}").model_card(ref).portable_cuda_dtype)
+        if got.removeprefix("torch.") != want:
+            bad.append((ref, inp, got, want))
+    assert not bad, bad

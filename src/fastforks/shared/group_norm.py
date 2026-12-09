@@ -59,3 +59,36 @@ def fast_group_norms(net: nn.Module, *, always: bool = False) -> int:
             override(m, group_norm_stats if always else group_norm)
             n += 1
     return n
+
+
+def group_norm_silu(norm: nn.GroupNorm, x: torch.Tensor) -> torch.Tensor:
+    """`F.silu(norm(x))`; fp16 channels-last CUDA maps in one `group_silu` pass (fp16 out, also under autocast)."""
+    if (
+        x.is_cuda
+        and x.dim() == _NCHW
+        and x.dtype == torch.float16
+        and x.is_contiguous(memory_format=torch.channels_last)
+        and norm.weight is not None
+        and norm.weight.dtype == torch.float16
+    ):
+        from fastforks.kernels import group_silu  # noqa: PLC0415 - CUDA kernels only
+
+        return group_silu.group_silu(norm, x, inplace=False)
+    return F.silu(group_norm(norm, x))
+
+
+def fuse_group_silu(net: nn.Module) -> int:
+    """Each `nn.GroupNorm` followed by `nn.SiLU` in an `nn.Sequential` of `net` as one `group_norm_silu`; the count.
+
+    The SiLU becomes `nn.Identity`. Under autocast the fused pair keeps the fp16 map: no float32 GroupNorm output
+    and no casts back for the next fp16 convolution.
+    """
+    n = 0
+    for seq in net.modules():
+        if isinstance(seq, nn.Sequential):
+            for i in range(len(seq) - 1):
+                if isinstance(seq[i], nn.GroupNorm) and isinstance(seq[i + 1], nn.SiLU):
+                    override(seq[i], group_norm_silu)
+                    seq[i + 1] = nn.Identity()
+                    n += 1
+    return n

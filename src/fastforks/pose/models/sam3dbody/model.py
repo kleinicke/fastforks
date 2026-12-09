@@ -1,0 +1,192 @@
+"""SAM 3D Body runner: body mesh recovery per person box (`pipeline.Estimator`).
+
+The image backbone is DINOv3 ViT-H+ (`features.models.dinov3.net`) with the weights of this checkpoint; the mesh
+comes from the MHR body model (`mhr`).
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, cast
+
+import torch
+
+from fastforks._core.checkpoint import load_strict
+from fastforks._core.runner import host
+from fastforks.features.models.dinov3.model import _KERNELS_ATTN, epilogue_rows
+from fastforks.features.models.dinov3.model import Kernels as DinoKernels
+from fastforks.features.models.dinov3.native import backbone_periods, backbone_state
+from fastforks.features.models.dinov3.net import CONFIGS, DINOv3ViT, rope_table
+from fastforks.kernels import vit_gemm
+from fastforks.kernels.dpt_fused import DptFused
+from fastforks.kernels.fastbb import Flash64
+from fastforks.kernels.fastbb import load as load_kernels
+from fastforks.pose._runner import Forward, MeshRunner
+from fastforks.shared.arena import upload
+from fastforks.shared.cuda_graphs import GraphCache
+from fastforks.shared.depth_anything_v2.fast_vit import _fp16_accumulate
+
+from . import net
+from .mhr import MHR
+from .params import KEYPOINTS, mesh_shapes
+from .pipeline import Estimator
+from .rig_kernels import FastMHR
+
+if TYPE_CHECKING:
+    from fastforks.pose._runner import Context
+
+ARCH = "vith16plus"
+_STREAM_SCALE = 8.0  # fixed: the fp16 residual stream of ViT-H+ runs past 65504 without it (as `features` DINOv3)
+_BACKBONE = "backbone."
+
+
+def _backbone(
+    sd: dict[str, torch.Tensor], what: str, device: torch.device, dtype: torch.dtype, *, epilogues: bool = False
+) -> DINOv3ViT:
+    with torch.device("meta"):
+        vit = DINOv3ViT(CONFIGS[ARCH])
+    scale = _STREAM_SCALE if dtype == torch.float16 else 1.0
+    vit = vit.load(backbone_state(sd), scale, what, dtype).eval().pack()
+    if epilogues:
+        vit = epilogue_rows(vit)
+    vit.periods = backbone_periods(sd)
+    if device.type == "cuda":
+        upload(vit, device)
+        return vit
+    return vit.to(device)
+
+
+class Portable(MeshRunner):
+    """Plain PyTorch. float16: the backbone's weights and activations; the decoders and the body model stay float32."""
+
+    takes_intrinsics = True
+
+    dtypes = ("float32", "float16")
+    compiled_methods = ("_encode",)  # the backbone; the decoders' read-outs pose MHR (float64, CPU) per layer
+
+    def __init__(self, ctx: Context) -> None:
+        """Build the backbone, the decoders and the body model."""
+        super().__init__(ctx)
+        what = f"{ctx.variant.ref} checkpoint"
+        sd = ctx.state_dict(0, strip="")
+        with torch.device("meta"):
+            heads = net.SAM3DBody()
+        load_strict(heads, {k: v for k, v in sd.items() if not k.startswith(_BACKBONE)}, what, assign=True)
+        heads.eval().to(ctx.device, torch.float32)
+        backbone = self._make_backbone(sd, what, ctx)
+        del sd
+        mhr = self._make_mhr(ctx.state_dict(1, strip=""), ctx.device)
+        self.backbone = backbone
+        self.nets = (heads, getattr(backbone, "net", backbone))
+        encode = lambda x: self._encode(x)  # noqa: E731, PLW0108 - late bound: compile() swaps in a compiled `_encode`
+        self.estimator = Estimator(heads, encode, mhr, ctx.device, ctx.torch_dtype)
+        self.faces = mhr.faces
+        self.extra_shapes = mesh_shapes(mhr.base_shape.shape[0], mhr.offsets.shape[0])
+
+    def _make_backbone(self, sd: dict[str, torch.Tensor], what: str, ctx: Context) -> torch.nn.Module:
+        return _backbone(sd, what, ctx.device, ctx.torch_dtype)
+
+    def _make_mhr(self, sd: dict[str, torch.Tensor], device: torch.device) -> MHR:
+        return MHR(sd, device)
+
+    def networks(self) -> tuple[torch.nn.Module, ...]:
+        """The decoders and the backbone."""
+        return self.nets
+
+    def module(self) -> torch.nn.Module:
+        """The backbone: crops `[B, 3, 512, 512]` RGB in `[0, 1]` -> features `[B, 1280, 32, 32]` (with "no mask").
+
+        The decoders stay outside: between their layers each read-out poses the MHR body model (a float64 skeleton
+        on the CPU), and the hand crops and the prompted second pass depend on the first pass's results.
+        """
+        est = self.estimator
+
+        def fn(_net: torch.nn.Module, crops: torch.Tensor) -> torch.Tensor:
+            return est.embed((crops - est.mean) / est.std)
+
+        parts = torch.nn.ModuleList((self.backbone, est.net.prompt_encoder))
+        return Forward(parts, fn, output_names=("embeddings",))
+
+    def _encode(self, x: torch.Tensor) -> torch.Tensor:
+        """The backbone on normalised crops: the compiled entry point."""
+        return self.backbone(x)
+
+    @host
+    def __call__(
+        self, image: torch.Tensor, boxes: torch.Tensor | None, intrinsics: torch.Tensor | None = None
+    ) -> dict[str, torch.Tensor]:
+        """Meshes and keypoints of the people in `boxes`; every score is 1 (the network predicts no confidence)."""
+        assert boxes is not None  # noqa: S101 - the task API checks top-down calls
+        out = self.estimator(image, boxes.float(), intrinsics)
+        people = boxes.shape[0]
+        out["keypoint_scores"] = boxes.new_ones(people, KEYPOINTS, dtype=torch.float32)
+        out["scores"] = boxes.new_ones(people, dtype=torch.float32)
+        return out
+
+
+class _FastBackbone(DinoKernels):
+    """The `features` DINOv3 ViT-H+ kernels network (fastbb flash attention, fused GEMMs) on this checkpoint."""
+
+    def __init__(self, sd: dict[str, torch.Tensor], what: str, device: torch.device) -> None:
+        """Fold the checkpoint's backbone (scale 8, float16) and pack it; no Runner context (no graphs, no options)."""
+        cfg = CONFIGS[ARCH]
+        bb = backbone_state(sd)
+        self.scales = [
+            (
+                bb[f"layer.{i}.layer_scale1.lambda1"].to(device).float() / _STREAM_SCALE,
+                bb[f"layer.{i}.layer_scale2.lambda1"].to(device).float() / _STREAM_SCALE,
+            )
+            for i in range(cfg.num_layers)
+        ]
+        self.net = _backbone(sd, what, device, torch.float16, epilogues=True)
+        self.periods = self.net.periods.to(device)  # ty: ignore[unresolved-attribute]
+        self.cfg, self.attn = cfg, Flash64(_KERNELS_ATTN[ARCH])
+        self.kernels = load_kernels(device)
+        self.k = DptFused(device)
+        self.vit = vit_gemm.load(device)
+        self._rope: dict[tuple[int, int], torch.Tensor] = {}
+
+    def _rope_table(self, h: int, w: int, device: torch.device) -> torch.Tensor:
+        """As DINOv3's, with the checkpoint's stored periods."""
+        if (h, w) not in self._rope:
+            cos, sin = rope_table(
+                h, w, self.cfg.hidden_size // self.cfg.num_heads, self.cfg.rope_theta, device, self.periods
+            )
+            half = cos.shape[1] // 2
+            self._rope[h, w] = torch.stack((cos[:, :half], sin[:, :half]), 1).contiguous()
+        return self._rope[h, w]
+
+    def __call__(self, image: torch.Tensor) -> torch.Tensor:  # ty: ignore[invalid-method-override]
+        """Final-norm tokens `[B, 5 + h w, C]` (float16) of a normalised float16 batch."""
+        with torch.autocast("cuda", enabled=False), _fp16_accumulate():
+            return self._forward(image, ())[0]
+
+
+class Kernels(Portable):
+    """float16 on CUDA: the backbone on the DINOv3 kernels (fastbb, dpt_fused, vit_gemm) and the MHR rig kernels.
+
+    The decoders stay float32 PyTorch as in portable, except the cross-attention key / value projections of the 1024
+    image tokens (float16: -7 ms a person, keypoints move 0.01 px mean); in admitted calls each decoder pass replays
+    a CUDA graph (the passes launch thousands of small kernels: graphs cut a one-person call by about a third).
+    """
+
+    def __init__(self, ctx: Context) -> None:
+        """Portable's build with the kernels; float16 image key / values; CUDA graphs of the decoder passes."""
+        super().__init__(ctx)
+        if ctx.device.type == "cuda":
+            est = self.estimator
+            for hand in (False, True):
+                for layer in cast("net.Decoder", est.net.branch("decoder", hand=hand)).layers:
+                    cast("net.DecoderLayer", layer).cross_attn.half_context_()
+            # body: the first pass and the prompted one (1-4 prompts for one person); hand: both crops share a shape
+            est.graphs = {False: GraphCache(est._body, graphs=5), True: GraphCache(est._hand, graphs=1)}  # noqa: SLF001
+
+    def _make_mhr(self, sd: dict[str, torch.Tensor], device: torch.device) -> MHR:
+        return FastMHR(sd, device)
+
+    def _make_backbone(self, sd: dict[str, torch.Tensor], what: str, ctx: Context) -> _FastBackbone:  # ty: ignore[invalid-method-override] - a kernel runner called like the Module
+        return _FastBackbone(sd, what, ctx.device)
+
+    module = MeshRunner.module  # the backbone's kernels are not exportable
+
+
+RUNNERS = {"portable": Portable, "kernels": Kernels}

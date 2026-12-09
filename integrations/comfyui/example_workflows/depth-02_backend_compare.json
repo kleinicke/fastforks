@@ -7,11 +7,11 @@
    "type": "MarkdownNote",
    "pos": [
     0,
-    -416.0
+    -438.0
    ],
    "size": [
     640,
-    246
+    268
    ],
    "flags": {},
    "order": 1,
@@ -20,7 +20,7 @@
    "outputs": [],
    "properties": {},
    "widgets_values": [
-    "**Needs in ComfyUI's `input` folder:** `example.png`\n\nSame model, three backends: auto (what fastforks picks on this machine), portable (plain PyTorch) and kernels (our CUDA or Metal kernels where there are any). The fourth entry of the backend dropdown, mlx, is the model's Apple MLX port (Apple silicon only): pick it in a copy of a branch on a Mac. Results should match; time and memory differ. Run the queue twice: the first run includes loading and compilation."
+    "**Needs in ComfyUI's `input` folder:** `example.png`\n\nSame model, three backends: auto (what fastforks picks on this machine), portable (plain PyTorch) and kernels (our CUDA or Metal kernels where there are any; on a Mac, the MLX port's kernels if the model has no PyTorch Metal ones). The fourth entry of the backend dropdown, mlx, is the model's Apple MLX port (Apple silicon only): pick it in a copy of a branch on a Mac. Results should match; time and memory differ. Run the queue twice: the first run includes loading and compilation."
    ]
   },
   {

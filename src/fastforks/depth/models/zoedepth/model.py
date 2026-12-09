@@ -16,6 +16,7 @@ import torch
 import torch.nn.functional as F
 
 from fastforks._core.errors import InputError
+from fastforks._core.patch import override
 from fastforks._core.upload import device_tensor
 from fastforks.depth._runner import Forward, Runner
 from fastforks.kernels import cudnn_hacc
@@ -24,6 +25,7 @@ from fastforks.shared.midas_beit import HEAD_SCALE, dpt_beit_large, scale_head, 
 from fastforks.shared.midas_beit import load as load_state
 from fastforks.shared.midas_beit.fast import decoder, encode, fp16_accumulate, to_kernels
 
+from .net.attractor import AttractorLayerUnnormed
 from .net.midas_core import MidasCore, Resize
 from .net.zoedepth_nk_v1 import ZoeDepthNK
 from .params import NET_SIZE, Params, pads
@@ -32,6 +34,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
     from fastforks.depth._runner import Context
+
 
 BIN_CONF = [
     {"name": "nyu", "n_bins": 64, "min_depth": 1e-3, "max_depth": 10.0},
@@ -148,6 +151,36 @@ class Portable(Runner):
         return Forward(self.net, lambda _net, image: self._run(image))
 
 
+def _attract(
+    self: AttractorLayerUnnormed,
+    x: torch.Tensor,
+    b_prev: torch.Tensor,
+    prev_b_embedding: torch.Tensor | None = None,
+    *,
+    interpolate: bool = True,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """`AttractorLayerUnnormed.forward` (memory-efficient inverse attractors, gamma 2) in three passes per attractor.
+
+    Upstream's `dx / (1 + alpha * dx^2)` and `+=` take six full `[N, bins, h, w]` passes per attractor. Upstream calls
+    `inv_attractor` with its default alpha (300), not the layer's `alpha`.
+    """
+    if prev_b_embedding is not None:
+        if interpolate:
+            prev_b_embedding = F.interpolate(prev_b_embedding, x.shape[-2:], mode="bilinear", align_corners=True)
+        x = x + prev_b_embedding
+    a = self._net(x)
+    b = F.interpolate(b_prev, a.shape[-2:], mode="bilinear", align_corners=True)
+    dt = torch.promote_types(a.dtype, b.dtype)
+    d, t, delta = torch.empty_like(b, dtype=dt), torch.empty_like(b, dtype=dt), torch.zeros_like(b)
+    one = torch.ones((), device=b.device, dtype=dt)
+    for i in range(self.n_attractors):
+        torch.sub(a[:, i : i + 1], b, out=d)
+        torch.addcmul(one, d, d, value=300, out=t)
+        delta.addcdiv_(d, t)
+    new = torch.add(b, delta, alpha=1 / self.n_attractors if self.kind == "mean" else 1)
+    return new, new
+
+
 def _bins(
     zoe: ZoeDepthNK, name: str, x: torch.Tensor, last: torch.Tensor, blocks: Sequence[torch.Tensor]
 ) -> torch.Tensor:
@@ -186,7 +219,8 @@ class Kernels(Runner):
     """fp16 BEiT and DPT decoder (SDPA, fp16-accumulating GEMMs and cuDNN convs), both passes as one batch.
 
     The NK head runs under fp16 autocast with upstream's memory-efficient attractor loop (faster and smaller than the
-    vectorised path on an RTX 5060 Ti: 88.6 vs 97.8 ms, 1733 vs 2392 MiB peak on a 1482 x 994 image).
+    vectorised path on an RTX 5060 Ti: 88.6 vs 97.8 ms, 1733 vs 2392 MiB peak on a 1482 x 994 image), three tensor
+    passes per attractor (`_attract`: 78.4 -> 69.4 ms).
     """
 
     batch = 1
@@ -198,6 +232,14 @@ class Kernels(Runner):
         cudnn_hacc.load(ctx.device)
         self.net = _net(ctx)
         to_kernels(self.net.core.core)
+        n = 0
+        for m in self.net.modules():
+            if isinstance(m, AttractorLayerUnnormed) and m.attractor_type == "inv" and m.memory_efficient:
+                override(m, _attract)
+                n += 1
+        if n == 0:
+            msg = "ZoeDepth kernels: no inverse attractor layer to fuse"
+            raise RuntimeError(msg)
         self.resize = Resize(
             NET_SIZE[1], NET_SIZE[0], keep_aspect_ratio=True, ensure_multiple_of=32, resize_method="minimal"
         )

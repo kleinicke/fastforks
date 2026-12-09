@@ -6,6 +6,7 @@ import importlib
 import os
 import re
 import sys
+import threading
 import time
 import tomllib
 from pathlib import Path
@@ -16,6 +17,7 @@ import torch
 import build_kernels
 from fastforks import KernelUnavailableError
 from fastforks._core import kernels
+from fastforks._core.kernel_symbols import expand_export_macros
 from fastforks._core.kernels import read_manifest, select_target
 from fastforks._core.licences import licence_class
 
@@ -88,7 +90,7 @@ def _instantiate(body: str, names: list[str], args: str) -> str | None:
         return None
     text = body.replace("\\\n", " ")
     for par, v in zip(names, vals, strict=True):
-        text = re.sub(rf"\s*##\s*{par}\b|\b{par}\s*##\s*|\b{par}\b", v, text)
+        text = re.sub(rf'\s*##\s*{par}\b|\b{par}\s*##\s*|(?<!")\b{par}\b', v, text)  # not `extern "C"`
     return text
 
 
@@ -106,7 +108,13 @@ def _expand(src: str) -> str:
             return f"({_instantiate(body, names, m[1]) or m[0]})"
 
         src = re.sub(rf"\(\s*{name}\(([^()]*)\)\s*\)", inline, src)
-    out = [src]
+        # a parameter-list macro next to other parameters (`k(int n, ARGS(0), ARGS(1))`)
+        src = re.sub(
+            rf"(?<=[(,])(\s*){name}\(([^()]*)\)(?=\s*[,)])",
+            lambda m, body=body, names=names: m[1] + (_instantiate(body, names, m[2]) or m[0]),
+            src,
+        )
+    out = [src, expand_export_macros(src)]  # nested macros and several invocations a line (`K(1) K(2)`)
     for name, names, body in macros:
         uses = re.findall(rf"^{name}\(([^)]*)\)\s*$", src, re.MULTILINE)
         out += filter(None, (_instantiate(body, names, a) for a in uses))
@@ -266,6 +274,23 @@ def test_macro_generated_exports_are_hashed():
     assert exports([_SRC_MACRO]) == ["kern_v1", "kern_v2"]
     h = symbol_hashes([_SRC_MACRO], ["kern_v1", "kern_v2"], "env")
     assert h["kern_v1"] != h["kern_v2"]
+
+
+_SRC_NESTED = """
+#define K_(D, T, V) extern "C" __global__ void __launch_bounds__(64) k##D##_##T(int* o) { o[0] = V; }
+#define ALL_(D) K_(D, a, 1) K_(D, b, 2)
+ALL_(8) ALL_(9)
+K_(7, c, 3)
+"""
+
+
+def test_nested_and_same_line_macro_exports():
+    """Several invocations a line and macros invoking export macros (flash80's `FLASH80_ALL`) give every export."""
+    from fastforks._core.kernel_symbols import exports, symbol_hashes  # noqa: PLC0415
+
+    names = ["k7_c", "k8_a", "k8_b", "k9_a", "k9_b"]
+    assert exports([_SRC_NESTED]) == names
+    assert len(set(symbol_hashes([_SRC_NESTED], names, "env").values())) == len(names)
 
 
 _SRC = """
@@ -534,9 +559,29 @@ def test_cubin_launch_checks_the_current_device(monkeypatch):
     module = object.__new__(kernels.CubinModule)
     module.device = torch.device("cuda", 1)
     module.tag = "test"
-    monkeypatch.setattr(torch._C, "_cuda_getDevice", lambda: 0, raising=False)
+    module.signatures, module._funcs, module._smem = {"example": "p"}, {"example": None}, {}
+    module._local = threading.local()
+    module._get_device, module._get_stream, module._tensor = (lambda: 0), (lambda _: 0), torch.Tensor
+    monkeypatch.setattr(kernels, "_libcuda", type("Lib", (), {"cuLaunchKernel": None}))
     with pytest.raises(RuntimeError, match=r"cannot launch example on cuda:0; the module is bound to cuda:1"):
         module.launch("example", (1, 1, 1), (1, 1, 1))
+    with pytest.raises(RuntimeError, match=r"cannot launch example on cuda:0; the module is bound to cuda:1"):
+        module.prepare("example")((1, 1, 1), (1, 1, 1), None)
+
+
+@pytest.mark.parametrize("signature", ["p", "ppiiiiii", "ipfl", "ilpf" + "f" * 7, "ppppppppp" + "iii" + "f" * 1890])
+def test_prepared_launch_buffer_matches_the_packed_parameters(signature):
+    """`PreparedLaunch` slots fill one buffer laid out as `struct.pack("@...")`: by-value structs (spelled as their
+    field codes, e.g. mvsanywhere's `MlpWeights`) stay contiguous; per-parameter pointers split them (2026-12-03)."""
+    import struct  # noqa: PLC0415
+
+    fmt = "@" + "".join({"p": "P", "i": "i", "l": "q", "f": "f"}[c] for c in signature)
+    values = [(k * 4099 + 17) if c in "pil" else k * 0.5 - 3 for k, c in enumerate(signature)]
+    buf, slots, size = kernels.param_buffer(signature)
+    for slot, v in zip(slots, values, strict=True):
+        slot.value = v
+    assert size.value == struct.calcsize(fmt)
+    assert bytes(buf)[: size.value] == struct.pack(fmt, *values)
 
 
 def _h(*shape: int) -> torch.Tensor:
@@ -687,3 +732,22 @@ def test_multiscale_deformable_sampling():
     want = portable.deformable_sample(value, locations.flatten(3, 4), weights.flatten(3), levels, 4)
     got = module.sample(value, shapes, levels, starts, locations, weights, 0)
     torch.testing.assert_close(got, want, atol=0, rtol=0)
+
+
+@pytest.mark.gpu
+def test_prepared_launch_matches_torch():
+    """A prepared launch (XFeat BatchNorm + ReLU) reuses its argument slots across tensors and keeps the rounding."""
+    if not torch.cuda.is_available():
+        pytest.skip("no CUDA")
+    mod = importlib.import_module("fastforks.kernels.keypoint_nms")
+    device = torch.device("cuda")
+    generator = torch.Generator(device=device).manual_seed(5)
+    fused = mod.BnRelu(device)
+    for channels, size in ((8, 12), (24, 20)):
+        x = torch.randn((2, channels, size, size), device=device, generator=generator)
+        mean = torch.randn(channels, device=device, generator=generator)
+        invstd = torch.rand(channels, device=device, generator=generator) + 0.5
+        expected = torch.relu((x - mean.view(-1, 1, 1)) * invstd.view(-1, 1, 1))
+        assert fused(x, mean, invstd)
+        assert torch.equal(x, expected)
+    assert not fused(torch.zeros((1, 8, 3, 3), device=device), mean[:8], invstd[:8])  # plane % 4

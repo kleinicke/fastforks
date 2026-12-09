@@ -18,6 +18,7 @@ def prepare(network: Detector | Descriptor, device: torch.device) -> None:
     for block in network.decoder.modules():
         if isinstance(block, ConvRefiner):
             cnn_kernels.prepare_generic(block, device)
+            cnn_kernels.fuse_narrow(block, 32)
             override(block, _refiner_forward)
 
 

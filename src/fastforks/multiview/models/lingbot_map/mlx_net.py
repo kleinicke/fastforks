@@ -444,7 +444,7 @@ class MlxLingbotMap:
             side = math.isqrt(g.shape[0])
             chw = np.ascontiguousarray(g.reshape(side, side, -1).transpose(2, 0, 1))
             if (h0, w0) != (side, side):
-                chw = mlx_resize.antialias_host(chw, (h0, w0), "bicubic")
+                chw = np.array(mlx_resize.antialias_bicubic(mx.array(chw[None]), (h0, w0))[0])
             grid = chw.transpose(1, 2, 0).reshape(h0 * w0, -1) + np.array(p["pos.bias"])
             rows = [np.array(p["pos.cls"]), np.array(self.dino_reg), grid]
             return mx.array(np.concatenate(rows).astype(np.float32)).astype(self.dtype)

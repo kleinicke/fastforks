@@ -24,7 +24,7 @@ from fastforks._core.checkpoint import load_strict
 from fastforks._core.errors import OptionsError
 from fastforks._core.patch import override
 from fastforks.features._runner import Forward, Runner
-from fastforks.kernels import dpt_fused
+from fastforks.kernels import dpt_fused, vit_gemm
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.shared.depth_anything_v2 import FastViT, vit_base, vit_giant2, vit_large, vit_small
 from fastforks.shared.depth_anything_v2.fast_vit import _fp16_accumulate
@@ -226,10 +226,11 @@ _GRAPHS = 4  # fixed: graph cache policy, not architecture
 
 
 class Kernels(Runner):
-    """fastbb + dpt_fused: fp16 weights / activations, flash attention kernel (head_dim 64), fp16-accumulate GEMMs.
+    """fastbb + dpt_fused + vit_gemm: fp16 weights / activations, flash attention, fp16-accumulate GEMMs.
 
     Calls of at least `FUSED_ROWS` tokens run the block GEMMs with fused epilogues (bias, GELU, LayerScale + residual);
-    smaller ones in cuBLAS with GELU / SwiGLU and the residual in PyTorch. Outputs are returned as float32.
+    smaller ones in cuBLAS with GELU and the residual in PyTorch. The ViT-g SwiGLU gate / up GEMM always runs in
+    `vit_gemm` with the SiLU gate in its epilogue. Outputs are returned as float32.
     Small calls without hidden states (`_GRAPH_WORK`) replay a CUDA graph per input shape, captured on its second call
     (launch bound there); `release_graphs()` frees them.
     """
@@ -247,7 +248,7 @@ class Kernels(Runner):
             vit,
             _KERNELS_ATTN[ctx.params.arch],
             None,
-            swiglu=True,
+            swiglu=vit_gemm.load(ctx.device) if ctx.params.arch == "vitg" else None,
             fused=dpt_fused.load(ctx.device),
             weight_device=weight_device,
         )

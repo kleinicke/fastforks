@@ -81,24 +81,35 @@ class _Layer(nn.Module):
         return operation(self, x, *args)
 
 
-def rope_table(h: int, w: int, head_dim: int, theta: float, device: torch.device) -> tuple[torch.Tensor, torch.Tensor]:
-    """fp32 `(cos, sin)` `[h * w, head_dim]` of an `h x w` patch grid, as HF `DINOv3ViTRopePositionEmbedding` (eval)."""
+def rope_table(  # noqa: PLR0913, PLR0917 - the grid, the head and the checkpoint's periods
+    h: int, w: int, head_dim: int, theta: float, device: torch.device, periods: torch.Tensor | None = None
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """fp32 `(cos, sin)` `[h * w, head_dim]` of an `h x w` patch grid, as HF `DINOv3ViTRopePositionEmbedding` (eval).
+
+    `periods` `[head_dim / 4]` replaces the ones `theta` gives, for a checkpoint that stores its own.
+    """
     ch = torch.arange(0.5, h, dtype=torch.float32, device=device) / h
     cw = torch.arange(0.5, w, dtype=torch.float32, device=device) / w
     coords = 2.0 * torch.stack(torch.meshgrid(ch, cw, indexing="ij"), -1).flatten(0, 1) - 1.0
-    inv = 1 / theta ** torch.arange(0, 1, 4 / head_dim, dtype=torch.float32, device=device)
-    ang = (2 * math.pi * coords[:, :, None] * inv[None, None, :]).flatten(1, 2).tile(2)
+    ang = 2 * math.pi * coords[:, :, None]
+    if periods is None:
+        ang = ang * (1 / theta ** torch.arange(0, 1, 4 / head_dim, dtype=torch.float32, device=device))
+    else:
+        ang = ang / periods.to(device, torch.float32)
+    ang = ang.flatten(1, 2).tile(2)
     return ang.cos(), ang.sin()
 
 
-def rope_padded(h: int, w: int, head_dim: int, theta: float, device: torch.device) -> tuple[torch.Tensor, torch.Tensor]:
+def rope_padded(  # noqa: PLR0913, PLR0917 - the grid, the head and the checkpoint's periods
+    h: int, w: int, head_dim: int, theta: float, device: torch.device, periods: torch.Tensor | None = None
+) -> tuple[torch.Tensor, torch.Tensor]:
     """fp32 `(cos, sin')` `[1 + REGISTERS + h * w, head_dim]` for `x * cos + roll(x, head_dim / 2) * sin'`.
 
     HF's `x * cos + rotate_half(x) * sin` with `rotate_half(x) = [-x2, x1]` and the tiled table `sin = [s, s]` equals
     `x * cos + [x2, x1] * [-s, s]`: `sin'` is the sign-flipped first half. The prefix tokens (cls, registers) take no
     RoPE: their rows are `cos = 1`, `sin' = 0` (exact in every dtype), so the whole q / k rotates in three ops.
     """
-    cos, sin = rope_table(h, w, head_dim, theta, device)
+    cos, sin = rope_table(h, w, head_dim, theta, device, periods)
     sin[:, : head_dim // 2].neg_()
     pre = 1 + REGISTERS
     return torch.cat([cos.new_ones(pre, head_dim), cos]), torch.cat([sin.new_zeros(pre, head_dim), sin])
@@ -115,6 +126,7 @@ class DINOv3ViT(nn.Module):
         self.layer = nn.ModuleList(_Layer(cfg) for _ in range(cfg.num_layers))
         self.norm = nn.LayerNorm(cfg.hidden_size, eps=cfg.eps)
         self.stream_scale = 1.0
+        self.periods: torch.Tensor | None = None  # RoPE periods of a checkpoint that stores its own (`rope_table`)
         self._rope: dict[tuple, tuple[torch.Tensor, torch.Tensor]] = {}
 
     def load(
@@ -209,7 +221,7 @@ class DINOv3ViT(nn.Module):
         if cache and key in self._rope:
             return self._rope[key]
         cfg = self.cfg
-        cos, sin = rope_padded(h, w, cfg.hidden_size // cfg.num_heads, cfg.rope_theta, device)
+        cos, sin = rope_padded(h, w, cfg.hidden_size // cfg.num_heads, cfg.rope_theta, device, self.periods)
         cs = cos.to(dtype), sin.to(dtype)
         if cache:
             if len(self._rope) >= _ROPE_SIZES:

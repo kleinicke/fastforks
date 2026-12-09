@@ -12,13 +12,13 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 
 | model | commercial | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
 |---|---|---|---|
-| [`parseq`](#parseq) | yes | 3.66, 4.4x (32x128) | 92, 0.64x |
-| [`parseq-tiny`](#parseq) | yes | 2.19, 6.6x (32x128) | 46, 0.79x |
-| [`ppocrv5-mobile`](#ppocrv5) | yes | 156, 2.7x | 448, 0.45x |
-| [`ppocrv5-server`](#ppocrv5) | yes | 231, 3.3x | 654, 0.23x |
-| [`ppocrv6-medium`](#ppocrv6) | yes | 224, 2.2x | 2884, 3.0x |
-| [`ppocrv6-small`](#ppocrv6) | yes | 88.0, 4.4x | 1394, 1.4x |
-| [`ppocrv6-tiny`](#ppocrv6) | yes | 47.9, 4.2x | 718, 2.0x |
+| [`parseq`](#parseq) | yes | 2.52, 6.3x (32x128) | 126, 0.88x |
+| [`parseq-tiny`](#parseq) | yes | 1.56, 9.3x (32x128) | 100, 1.7x |
+| [`ppocrv5-mobile`](#ppocrv5) | yes | 34.3, 12.2x | 526, 0.52x |
+| [`ppocrv5-server`](#ppocrv5) | yes | 85.4, 8.9x | 1150, 0.4x |
+| [`ppocrv6-medium`](#ppocrv6) | yes | 70.6, 6.9x | 402, 0.42x |
+| [`ppocrv6-small`](#ppocrv6) | yes | 32.3, 12.0x | 422, 0.41x |
+| [`ppocrv6-tiny`](#ppocrv6) | yes | 18.2, 11.2x | 184, 0.52x |
 
 <a id="parseq"></a>
 
@@ -30,8 +30,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `parseq` | synthetic (32x128) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 15.9<br>19.6<br>3.68<br>3.66<br>8.80<br>1.67 | 125 / 144<br>126 / 144<br>79 / 92<br>79 / 92<br>111 / 118<br>148 / 168 |
-| `parseq-tiny` | synthetic (32x128) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 14.6<br>18.0<br>2.17<br>2.19<br>1.54<br>1.67 | 56 / 58<br>56 / 58<br>44 / 46<br>44 / 46<br>76 / 94<br>82 / 90 |
+| `parseq` | synthetic (32x128) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 15.9<br>19.6<br>8.12<br>2.52<br>8.80<br>1.67 | 125 / 144<br>126 / 144<br>84 / 90<br>84 / 126<br>111 / 118<br>148 / 168 |
+| `parseq-tiny` | synthetic (32x128) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 14.6<br>18.0<br>7.69<br>1.56<br>1.54<br>1.67 | 56 / 58<br>56 / 58<br>46 / 66<br>46 / 100<br>76 / 94<br>82 / 90 |
 
 <details><summary>Details</summary>
 
@@ -41,7 +41,7 @@ Commercial use: yes.
 - Licence evidence: <https://github.com/baudm/parseq/blob/1902db043c029a7e03a3818c616c06600af574be/LICENSE>
 - Training data: The README does not say which data the released checkpoints were trained on; the paper's best models use its real-data union (COCO-Text, RCTW17, Uber-Text, ArT, LSVT, MLT19, ReCTS, TextOCR, OpenVINO; Datasets.md).
 - Options: `cuda_graphs` = True (speed only)
-- Kernel libraries: `pil_resample`
+- Kernel libraries: `pil_resample`, `window_norm`
 - Variants: `parseq`, `parseq-tiny`
 - Outputs: boxes, texts, scores
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -49,9 +49,7 @@ Commercial use: yes.
 - `parseq` 32x128, first call: portable + torch.compile 20 s (cold Inductor cache), TensorRT fp16 114 s (ONNX + engine).
 - `parseq-tiny` 32x128, first call: portable + torch.compile 18 s (cold Inductor cache), TensorRT fp16 102 s (ONNX + engine).
 - `parseq` original (fp32) 32x128, original 32x128: baudm/parseq902db043c02 strhub PARSeq + read.py transform (PIL bicubic) + Tokenizer.decode
-- `parseq` portable 32x128, kernels 32x128: Full word-crop recognition API with card-default decoding.
 - `parseq-tiny` original (fp32) 32x128, original 32x128: baudm/parseq902db043c02 strhub PARSeq + read.py transform (PIL bicubic) + Tokenizer.decode
-- `parseq-tiny` portable 32x128, kernels 32x128: Full word-crop recognition API with card-default decoding.
 - `parseq` load / first call: original 0.53 s / 1.043 s (32x128), portable 1.44 s / 0.257 s (32x128), kernels 0.91 s / 0.205 s (32x128)
 - `parseq-tiny` load / first call: original 0.34 s / 0.946 s (32x128), portable 0.74 s / 0.198 s (32x128), kernels 0.76 s / 0.192 s (32x128)
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
@@ -74,8 +72,8 @@ CPU, float32: max |diff| <= 0.001 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `parseq` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.10.0+cu130 | `pil_resample@a432ef0451fe:sm_120` |
-| `parseq-tiny` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.10.0+cu130 | `pil_resample@a432ef0451fe:sm_120` |
+| `parseq` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `pil_resample@a432ef0451fe:sm_120`, `window_norm@acfae19bd347:sm_120` |
+| `parseq-tiny` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `pil_resample@a432ef0451fe:sm_120`, `window_norm@acfae19bd347:sm_120` |
 
 </details>
 
@@ -89,8 +87,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `ppocrv5-server` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 762<br>279<br>231<br>277<br>25.1 | 2355 / 2901<br>615 / 752<br>607 / 654<br>958 / 1132<br>1131 / 1146 |
-| `ppocrv5-mobile` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 619<br>418<br>153<br>156<br>115<br>2.68 | 476 / 1094<br>393 / 1005<br>289 / 448<br>289 / 448<br>292 / 448<br>241 / 268 |
+| `ppocrv5-server` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 762<br>241<br>85.4<br>277<br>25.1 | 2355 / 2901<br>617 / 1004<br>478 / 1150<br>958 / 1132<br>1131 / 1146 |
+| `ppocrv5-mobile` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 619<br>418<br>102<br>34.3<br>115<br>2.68 | 476 / 1094<br>393 / 1005<br>303 / 526<br>233 / 526<br>292 / 448<br>241 / 268 |
 
 <details><summary>Details</summary>
 
@@ -100,7 +98,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/PaddlePaddle/PaddleOCR/blob/dab3fe35379033fdcb2d0e9572fac0b36c9a9ebf/LICENSE ; https://huggingface.co/PaddlePaddle/PP-OCRv5_server_det
 - Training data: The PP-OCRv5 technical report describes public and synthetic text data plus Baidu's own data; the exact sets are not listed.
 - Options: `box_threshold` = 0.6 (0.0 to 1.0; also `text_det_box_thresh`), `unclip_ratio` = 1.5 (>= 0.1; also `text_det_unclip_ratio`)
-- Kernel libraries: `ocr_levels`, `igev`, `cutlass_conv`, `cudnn_hacc`
+- Kernel libraries: `ocr_levels`, `igev`, `cutlass_conv`, `cudnn_hacc`, `fvm_conv`
 - Variants: `ppocrv5-server`, `ppocrv5-mobile`
 - Outputs: boxes, texts, scores
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -108,11 +106,8 @@ Commercial use: yes.
 - `ppocrv5-server` 1080x1920, first call: portable + torch.compile 105 s (cold Inductor cache), TensorRT fp16 41 s (ONNX + engine).
 - `ppocrv5-mobile` 1080x1920, first call: portable + torch.compile 75 s (cold Inductor cache), TensorRT fp16 156 s (ONNX + engine).
 - `ppocrv5-server` original 1080x1920: PaddleOCR 3 3.3.3 / paddle 3.3.1 OCR pipeline (GPU Paddle Inference, run mode ['paddle']), no orientation / unwarping / text-line classifier; fp32 only: PaddleOCR's float16 needs TensorRT, and Paddle Inference float16 reads no text (detector overflow)
-- `ppocrv5-server` portable 1080x1920: FP16 native OCR with detector head strips. Public boxes, detection scores, and recognized text matched the full head on 24 pages including 23 constructed with labeled IIIT5K crops.
-- `ppocrv5-server` kernels 1080x1920: Large pages release detector and recognition graph pools. All checked text, boxes and scores match bitwise.
 - `ppocrv5-mobile` original (fp32) 1080x1920: PaddleOCR 3 3.3.3 / paddle 3.3.1 OCR pipeline (GPU Paddle Inference, run mode ['paddle']), no orientation / unwarping / text-line classifier
 - `ppocrv5-mobile` original 1080x1920: PaddleOCR 3 3.3.3 / paddle 3.3.1 OCR pipeline (GPU Paddle Inference, run mode ['paddle_fp16']), no orientation / unwarping / text-line classifier
-- `ppocrv5-mobile` kernels 1080x1920: Large pages release detector and recognition graph pools. All checked text, boxes and scores match bitwise.
 - `ppocrv5-server` load / first call: original 2.07 s / 2.032 s, portable 0.56 s / 1.874 s, kernels 1.07 s / 1.106 s
 - `ppocrv5-mobile` load / first call: original 1.51 s / 1.82 s, portable 0.27 s / 2.819 s, kernels 0.41 s / 3.002 s
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
@@ -134,8 +129,8 @@ CPU, float32: max |diff| <= 0.001 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `ppocrv5-server` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.10.0+cu130 | `cudnn_hacc@cudnn91501`, `cutlass_conv@988138e042cb:sm_120`, `igev@f075827d68c6:sm_120`, `ocr_levels@3187ecc54497:sm_120` |
-| `ppocrv5-mobile` | 0.0625 / 1.0 | RTX 5060 Ti, torch 2.10.0+cu130 | `cudnn_hacc@cudnn91501`, `cutlass_conv@988138e042cb:sm_120`, `igev@f075827d68c6:sm_120`, `ocr_levels@3187ecc54497:sm_120` |
+| `ppocrv5-server` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `fvm_conv@f1d064e539e1:sm_120`, `igev@9e0975f1e04d:sm_120`, `ocr_levels@9f4f297e8d18:sm_120` |
+| `ppocrv5-mobile` | 0.02083 / 1.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `fvm_conv@f1d064e539e1:sm_120`, `igev@9e0975f1e04d:sm_120`, `ocr_levels@9f4f297e8d18:sm_120` |
 
 ### Limitations
 
@@ -154,9 +149,9 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `ppocrv6-tiny` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 203<br>47.9<br>47.9<br>55.0<br>2.00 | 196 / 355<br>703 / 718<br>703 / 718<br>703 / 718<br>228 / 298 |
-| `ppocrv6-small` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 386<br>88.0<br>88.0<br>143<br>4.49 | 415 / 1024<br>1377 / 1394<br>1377 / 1394<br>1377 / 1394<br>224 / 270 |
-| `ppocrv6-medium` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 490<br>224<br>224<br>230<br>17.4 | 516 / 950<br>2876 / 2884<br>2876 / 2884<br>2876 / 2904<br>505 / 526 |
+| `ppocrv6-tiny` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 203<br>40.9<br>18.2<br>55.0<br>2.00 | 196 / 355<br>263 / 336<br>129 / 184<br>703 / 718<br>228 / 298 |
+| `ppocrv6-small` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 386<br>78.6<br>32.3<br>143<br>4.49 | 415 / 1024<br>295 / 584<br>172 / 422<br>1377 / 1394<br>224 / 270 |
+| `ppocrv6-medium` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 490<br>215<br>70.6<br>230<br>17.4 | 516 / 950<br>665 / 958<br>352 / 402<br>2876 / 2904<br>505 / 526 |
 
 <details><summary>Details</summary>
 
@@ -166,7 +161,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/PaddlePaddle/PaddleOCR/blob/dab3fe35379033fdcb2d0e9572fac0b36c9a9ebf/LICENSE ; https://huggingface.co/PaddlePaddle/PP-OCRv6_medium_det
 - Training data: PaddleOCR does not list the exact training sets of PP-OCRv6 (public and synthetic text data plus Baidu's own data).
 - Options: `box_threshold` = 0.6 (0.0 to 1.0; also `text_det_box_thresh`), `unclip_ratio` = 1.5 (>= 0.1; also `text_det_unclip_ratio`)
-- Kernel libraries: `ocr_levels`
+- Kernel libraries: `ocr_levels`, `fvm_conv`
 - Variants: `ppocrv6-tiny`, `ppocrv6-small`, `ppocrv6-medium`
 - Outputs: boxes, texts, scores
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -177,9 +172,9 @@ Commercial use: yes.
 - `ppocrv6-tiny` original 1080x1920: PaddleOCR 3 3.3.3 / paddle 3.3.1 OCR pipeline (GPU Paddle Inference, run mode ['paddle_fp16']), no orientation / unwarping / text-line classifier; paddlex 3.3 has no PP-OCRv6 class: the v5 class of the same size tier (mobile for tiny/small, server for medium) runs the v6 export dirs
 - `ppocrv6-small` original 1080x1920: PaddleOCR 3 3.3.3 / paddle 3.3.1 OCR pipeline (GPU Paddle Inference, run mode ['paddle_fp16']), no orientation / unwarping / text-line classifier; paddlex 3.3 has no PP-OCRv6 class: the v5 class of the same size tier (mobile for tiny/small, server for medium) runs the v6 export dirs
 - `ppocrv6-medium` original 1080x1920: PaddleOCR 3 3.3.3 / paddle 3.3.1 OCR pipeline (GPU Paddle Inference, run mode ['paddle_fp16']), no orientation / unwarping / text-line classifier; paddlex 3.3 has no PP-OCRv6 class: the v5 class of the same size tier (mobile for tiny/small, server for medium) runs the v6 export dirs
-- `ppocrv6-tiny` load / first call: original 0.93 s / 1.192 s, portable 0.15 s / 2.505 s, kernels 0.15 s / 2.503 s
-- `ppocrv6-small` load / first call: original 0.87 s / 1.163 s, portable 0.15 s / 2.24 s, kernels 0.15 s / 2.237 s
-- `ppocrv6-medium` load / first call: original 1.16 s / 1.093 s, portable 0.26 s / 2.325 s, kernels 0.26 s / 2.318 s
+- `ppocrv6-tiny` load / first call: original 0.93 s / 1.192 s, portable 0.15 s / 2.505 s, kernels 0.15 s / 2.359 s
+- `ppocrv6-small` load / first call: original 0.87 s / 1.163 s, portable 0.15 s / 2.24 s, kernels 0.15 s / 2.106 s
+- `ppocrv6-medium` load / first call: original 1.16 s / 1.093 s, portable 0.26 s / 2.325 s, kernels 0.25 s / 2.154 s
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
 
 ### Measured
@@ -200,9 +195,9 @@ CPU, float32: max |diff| <= 0.001 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `ppocrv6-tiny` | 0.02083 / 1.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `ocr_levels@3187ecc54497:sm_120` |
-| `ppocrv6-small` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `ocr_levels@3187ecc54497:sm_120` |
-| `ppocrv6-medium` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `ocr_levels@3187ecc54497:sm_120` |
+| `ppocrv6-tiny` | 0.02083 / 1.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@f1d064e539e1:sm_120`, `ocr_levels@9f4f297e8d18:sm_120` |
+| `ppocrv6-small` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@f1d064e539e1:sm_120`, `ocr_levels@9f4f297e8d18:sm_120` |
+| `ppocrv6-medium` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@f1d064e539e1:sm_120`, `ocr_levels@9f4f297e8d18:sm_120` |
 
 ### Limitations
 

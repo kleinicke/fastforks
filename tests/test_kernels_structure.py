@@ -1,13 +1,12 @@
 """The max fusion passes convert as many modules as before `_core.patch.override`: an exact `type(m) is X` check on a
 module that an earlier pass already overrode is False (`type(m)` is a per-instance subclass, see `base_type`), so a
-later pass silently skips it and kernels runs slower with the same output (the goldens cannot see it).
-`EXPECTED` was recorded on main f5927bc and eaac007 (bound-method overrides, no class swap; AANet, FS-S and
-LAS2-S re-recorded on main e7cf4f8, where the 10-29..10-31 kernel rounds only added overrides; AANet, BridgeDepth,
-FS-S, HITNet and NMRF on main 8f373685, likewise only added overrides; BridgeDepth, CAS-GWCNet, DEFOM, GWCNet,
-Metric3D, NMRF and PSMNet re-recorded on v0.3.1 2026-11-29: every count only grew): the smallest variant of
-each family with a kernels backend plus `_VARIANTS`, loaded on CUDA and called once at its minimum input size (some
-passes
-run on the first call)."""
+later pass silently skips it and kernels runs slower with the same output (the goldens cannot see it). `EXPECTED` was
+recorded on main f5927bc and eaac007 (bound-method overrides, no class swap; AANet, FS-S and LAS2-S re-recorded on
+main e7cf4f8, where the 10-29..10-31 kernel rounds only added overrides; AANet, BridgeDepth, FS-S, HITNet and NMRF on
+main 8f373685, likewise only added overrides; BridgeDepth, CAS-GWCNet, DEFOM, GWCNet, Metric3D, NMRF and PSMNet re-
+recorded on v0.3.1 2026-11-29: every count only grew; CFNet, Metric3D, RT-MONSTER++, WAFT-Stereo and ZoeDepth on
+2026-12-08, likewise only added overrides): the smallest variant of each family with a kernels backend plus
+`_VARIANTS`, loaded on CUDA and called once at its minimum input size (some passes run on the first call)."""
 
 from __future__ import annotations
 
@@ -70,7 +69,19 @@ EXPECTED: dict[str, tuple[int, int, dict[str, int]]] = {
         },
     ),
     "cas-gwcnet-c-sceneflow@1": (692, 195, {"Conv2d.forward": 64, "Conv3d.forward": 60, "ConvTranspose3d.forward": 12}),
-    "cfnet-sceneflow@1": (666, 111, {"Conv2d.forward": 50, "Conv3d.forward": 70, "ConvTranspose3d.forward": 12}),
+    "cfnet-sceneflow@1": (  # hourglass overrides now cover 4 Conv2d (50 -> 46), 2026-12-08
+        666,
+        115,
+        {
+            "Conv2d.forward": 46,
+            "Conv3d.forward": 70,
+            "ConvTranspose2d.forward": 4,
+            "ConvTranspose3d.forward": 12,
+            "Sequential.forward": 3,
+            "hourglass.forward": 5,
+            "hourglassup.forward": 1,
+        },
+    ),
     "crestereo-eth3d@1": (126, 0, {"Conv2d.forward": 38, "LinearAttention.feature_map": 2}),
     "da3-giant-1.1@1": (11, 0, {}),
     "da3-large-1.1@1": (11, 0, {}),
@@ -206,15 +217,19 @@ EXPECTED: dict[str, tuple[int, int, dict[str, int]]] = {
     "marigold-depth-v1-1@1": (852, 48, {}),
     "marigold-normals-lcm-v0-1@1": (852, 48, {}),
     "metric3d-vit-large@1": (
-        581,
+        584,
         52,
         {
+            "Conv2d.forward": 3,
+            "Conv2dLoRA.forward": 62,
             "Conv2dLoRA.lora_dropout": 62,
             "ConvGRU.forward": 3,
             "ConvTranspose2dLoRA.lora_dropout": 1,
+            "LayerNorm2d.forward": 18,
             "LoRALinear.lora_dropout": 8,
             "RAFTDepthNormalDPT5.upsample_flow": 1,
-            "Token2Feature.forward": 1,
+            "Readout.forward": 4,
+            "Token2Feature.forward": 4,
         },
     ),
     "midas-dpt-beit-large-512@1": (
@@ -286,16 +301,24 @@ EXPECTED: dict[str, tuple[int, int, dict[str, int]]] = {
         },
     ),
     "psmnet-sceneflow@1": (475, 133, {"Conv2d.forward": 61, "Conv3d.forward": 22, "ConvTranspose3d.forward": 6}),
-    "rt-monster-plusplus-mix-all@1": (
-        759,
-        53,
+    "rt-monster-plusplus-mix-all@1": (  # + GRU / motion-encoder / disp-head overrides (re-recorded 2026-12-08)
+        774,
+        74,
         {
+            "BasicConv.forward": 13,
+            "BasicConv_IN.forward": 11,
+            "BasicMotionEncoder.forward": 9,
+            "BasicMotionEncoder_mix2.forward": 2,
+            "BasicMultiUpdateBlock.forward": 3,
+            "BasicMultiUpdateBlock_mix2.forward": 2,
             "BatchNorm2d.forward": 9,
             "BatchNorm3d.forward": 4,
-            "Conv2d.forward": 262,
+            "Conv2d.forward": 277,
             "Conv3d.forward": 5,
+            "ConvGRU.forward": 15,
             "ConvTranspose2d.forward": 12,
             "DinoVisionTransformer.get_intermediate_layers": 1,
+            "DispHead.forward": 11,
             "InstanceNorm2d.forward": 20,
             "MemEffAttention.forward": 12,
             "Monster.normalize": 1,
@@ -351,6 +374,7 @@ EXPECTED: dict[str, tuple[int, int, dict[str, int]]] = {
         {
             "Attention.flash": 24,
             "Attention.forward": 24,
+            "Block.forward": 24,
             "Conv2d.forward": 173,
             "ConvTranspose2d.forward": 12,
             "DAv2Encoder.forward": 1,
@@ -365,6 +389,7 @@ EXPECTED: dict[str, tuple[int, int, dict[str, int]]] = {
         1,
         {
             "Attention.forward": 24,
+            "AttractorLayerUnnormed.forward": 8,
             "DPTDepthModel.forward_transformer": 1,
             "Interpolate.interp": 1,
             "LogBinomial.act": 2,

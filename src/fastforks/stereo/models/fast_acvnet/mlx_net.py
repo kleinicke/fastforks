@@ -8,6 +8,8 @@ convolutions; no exported graph, so no trace on a first call.
 - Fast-ACVNet+'s 3-D stem (1 -> 8 channels) has its depth taps folded into channels (`mx.conv3d` is slow at one input
   channel) and the transposed 3-D convolutions run as one small convolution per output phase (`mlx_graph`'s);
 - the five propagated disparity samples are replicate-padded shifts, their matching strength the shared `warp_dot`;
+- the superpixel upsampling (softmax of the 9 weights times the 3 x 3 neighbours) is the shared
+  `superpixel_upsample` kernel;
 - the top-24 attention candidates are an arg-partition over the disparities (kept last), sorted by index as upstream;
   the concatenation volume gathers the right features at the integer candidates (zeros left of the image);
 - everything up to the top-k (features, correlation, attention hourglass, propagation) runs in float32 also for a
@@ -24,8 +26,8 @@ import functools
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from fastforks._core.mlx import mx
-from fastforks.kernels.graph_mlx.ops import depthwise, gwc_volume, trilinear, warp_dot
+from fastforks._core.mlx import mx, runtime_scalar
+from fastforks.kernels.graph_mlx.ops import depthwise, gwc_volume, superpixel_upsample, trilinear, warp_dot
 from fastforks.shared import mlx_stereo
 from fastforks.shared.mlx_stereo import Conv as _Conv
 from fastforks.shared.mlx_stereo import Weights, folded
@@ -263,8 +265,9 @@ class MlxFastACV:
         variance = mx.concatenate(_shifts(var), axis=-1)
         xs = mx.arange(w4, dtype=mx.float32)[None, :, None]
         ys = mx.broadcast_to(mx.arange(h4, dtype=mx.float32)[:, None, None], samples.shape)
-        gx = (xs - samples) / ((w4 - 1.0) / 2.0) - 1.0
-        gy = ys / ((h4 - 1.0) / 2.0) - 1.0
+        half_w, half_h = (runtime_scalar((n - 1.0) / 2.0, mx.float32) for n in (w4, h4))
+        gx = (xs - samples) / half_w - 1.0
+        gy = ys / half_h - 1.0
         grid = mx.stack([gx, gy], axis=-1).transpose(2, 0, 1, 3).reshape(1, 5, h4 * w4, 2)
         strength = warp_dot(stem_4[:1], stem_4[1:], grid)[0].transpose(1, 2, 0) / stem_4.shape[-1]  # [H, W, 5]
         strength = mx.softmax(strength * variance, axis=-1)
@@ -306,11 +309,7 @@ class MlxFastACV:
         # superpixel weights and the 4x upsampling: every pixel mixes the 3 x 3 neighbourhood of its coarse pixel
         s = self._stem(f4[:1], self.spx_4)
         s = self._up(s, stem_2, self.spx_2)
-        prob = mx.softmax(self._d(s, self.spx).astype(mx.float32), axis=-1)  # [1, 4H, 4W, 9]
-        dp = mx.pad(disp, [(1, 1), (1, 1)])
-        near = mx.stack([dp[i : i + h, j : j + w] for i in range(3) for j in range(3)], axis=-1)  # [H, W, 9]
-        out = (prob.reshape(h, 4, w, 4, 9) * near[:, None, :, None]).sum(axis=-1)
-        return out.reshape(1, 4 * h, 4 * w) * 4.0
+        return superpixel_upsample(disp, self._d(s, self.spx).astype(mx.float32)) * 4.0
 
     def __call__(self, left: mx.array, right: mx.array) -> mx.array:
         """Disparity `[1, H, W]` (float32, lazy) of a padded float32 pair `[1, 3, H, W]` (multiples of 32)."""

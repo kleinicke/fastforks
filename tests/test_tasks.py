@@ -6,6 +6,7 @@ from __future__ import annotations
 import importlib
 import importlib.util
 import types
+import warnings
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar, assert_type, get_args
 
@@ -1096,6 +1097,9 @@ def test_pose_boxes_as_fractions_warn(fake):
     with pytest.warns(UserWarning, match="not fractions"):
         m(img, boxes=[[0.1, 0.1, 0.9, 0.9]])
     assert m(img, boxes=[[1.0, 1.0, 40.0, 50.0]]).keypoints.shape[0] == 1
+    with warnings.catch_warnings():  # a box left of and above the image is not a fraction
+        warnings.simplefilter("error")
+        assert m(img, boxes=[[-50.0, -40.0, -10.0, -5.0]]).keypoints.shape[0] == 1
 
 
 def _tagged_card(*variants):

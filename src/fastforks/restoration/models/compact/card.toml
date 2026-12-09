@@ -35,7 +35,7 @@ mlx_dtypes = ["float32", "float16"]
 [modes.kernels]
 mlx_kernels = ["conv_mlx"]  # Winograd F(4,3) 3x3 convolutions
 mlx_dtypes = ["float32", "float16"]
-kernels = ["cudnn_hacc", "sr_ops"]  # fp16-accumulate convolutions, channels-last
+kernels = ["cudnn_hacc", "sr_ops", "sr_conv"]  # fp16-accumulate convolutions, channels-last; conv + bias + PReLU on sr_conv
 
 [[papers]]
 title = "Real-ESRGAN: Training Real-World Blind Super-Resolution with Pure Synthetic Data"

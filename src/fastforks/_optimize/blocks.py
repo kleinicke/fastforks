@@ -13,6 +13,7 @@ import torch
 from torch import fx, nn
 
 from fastforks._core.patch import override
+from fastforks.shared.bn_fold import fold_conv_bn
 
 from . import ops
 from .graph import recompile
@@ -74,12 +75,10 @@ def _fold64(conv: nn.Conv2d, bn: nn.BatchNorm2d) -> tuple[torch.Tensor, torch.Te
     rv, rm = bn.running_var, bn.running_mean
     assert rv is not None  # noqa: S101 - torchvision eval BN
     assert rm is not None  # noqa: S101
-    sc = bn.weight.double() / torch.sqrt(rv.double() + bn.eps)
-    w = conv.weight.double() * sc.view(-1, 1, 1, 1)
-    b = bn.bias.double() - rm.double() * sc
-    if conv.bias is not None:
-        b = b + conv.bias.double() * sc
-    return w, b
+    cb = None if conv.bias is None else conv.bias.detach()
+    return fold_conv_bn(
+        conv.weight.detach(), cb, bn.weight.detach(), bn.bias.detach(), rm, rv, bn.eps, dtype=torch.float64, div=True
+    )
 
 
 def _r(v: int, m: int) -> int:
@@ -403,3 +402,61 @@ def patch_litemla(gm: fx.GraphModule) -> int:
     gm.graph.lint()
     recompile(gm)
     return n
+
+
+_CACHED_RELPOS: dict[type, type] = {}
+
+
+def cache_relpos_bias(net: nn.Module) -> int:
+    """Cache the bias of timm `RelPosMlp` (CoAtNet rmlp) / `RelPosBias` (CoAtNet rw): it depends only on the weights.
+
+    Upstream recomputes the MLP and gathers the `[1, heads, N, N]` table in every attention call. It becomes a buffer
+    (follows `.to` / `.half()`), computed in the weights' own dtype before the cast, and `get_bias` returns it.
+    """
+    n = 0
+    for m in net.modules():
+        if type(m).__name__ not in {"RelPosMlp", "RelPosBias"} or not hasattr(m, "get_bias"):
+            continue
+        with torch.no_grad():
+            m.register_buffer("rel_bias_cached", m.get_bias().detach().clone(), persistent=False)  # ty: ignore[call-non-callable]
+        cls = type(m)
+        m.__class__ = _CACHED_RELPOS.setdefault(
+            cls, type(cls.__name__, (cls,), {"get_bias": lambda self: self.rel_bias_cached})
+        )
+        n += 1
+    return n
+
+
+def uncache_relpos_bias(model: nn.Module) -> None:
+    """Undo `cache_relpos_bias` on a module the FX trace copied the bias out of (frees the duplicate table)."""
+    for m in model.modules():
+        if "rel_bias_cached" in dict(m.named_buffers(recurse=False)):
+            delattr(m, "rel_bias_cached")
+            m.__class__ = m.__class__.__mro__[1]
+
+
+def relpos_mask_layout(net: nn.Module) -> None:
+    """Make the cached attention masks of a traced net contiguous again after `.to(memory_format=channels_last)`.
+
+    The trace freezes the cached `[1, heads, N, N]` bias as a 4-D constant that `channels_last` permutes; fused SDPA
+    needs a mask with last-dim stride 1.
+    """
+    if not isinstance(net, fx.GraphModule):
+        for b in net.modules():
+            t = getattr(b, "rel_bias_cached", None)
+            if t is not None:
+                b.rel_bias_cached = t.contiguous()
+        return
+    for node in net.graph.nodes:
+        mask = node.kwargs.get("attn_mask") if node.op == "call_function" else None
+        if isinstance(mask, fx.Node) and mask.op == "get_attr":
+            obj = net
+            *path, last = str(mask.target).split(".")
+            for part in path:
+                obj = getattr(obj, part)
+            t = getattr(obj, last)
+            if isinstance(t, torch.Tensor) and t.dim() == 4 and not t.is_contiguous():  # noqa: PLR2004 - [1, heads, N, N]
+                if isinstance(t, nn.Parameter) or last in obj._buffers:  # noqa: SLF001 - setattr refuses a tensor over a Parameter
+                    obj._buffers[last] = t.contiguous()  # noqa: SLF001
+                else:
+                    setattr(obj, last, t.contiguous())

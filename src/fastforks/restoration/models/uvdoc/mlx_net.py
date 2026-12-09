@@ -19,13 +19,13 @@ from fastforks.kernels.graph_mlx import ops
 from fastforks.shared import mlx_conv as mc
 from fastforks.shared.swin_sr import mlx_net as swin
 
-from . import net as tnet
-
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from . import net as tnet  # imports torch: annotations only
+
 LAYOUT = "uvdoc-v1"
-SOURCES = (Path(__file__), Path(mc.__file__), Path(swin.__file__), Path(tnet.__file__))
+SOURCES = (Path(__file__), Path(mc.__file__), Path(swin.__file__), Path(__file__).parent / "net" / "__init__.py")
 
 
 def _conv(m: Any) -> Any:

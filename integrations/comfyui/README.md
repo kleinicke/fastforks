@@ -15,8 +15,8 @@ structure from motion (COLMAP) and medical volume segmentation.
 > **Licences.** This pack has every fastforks model. Some are for non-commercial / research use only (their code or
 > weights licence; GPL code: its copyleft terms): their dropdown entries are tagged `[non-commercial]`, and installing
 > this pack is your opt-in to download their weights. Using each model within its licence is your responsibility
-> (`fastforks info MODEL` shows the licences). For commercial work, install
-> [fastforks-commercial](../comfyui-commercial) instead: the same nodes with only the models cleared for commercial use.
+> (`fastforks info MODEL` shows the licences). For commercial work, set the environment variable
+> `FASTFORKS_COMMERCIAL_ONLY=1` before starting ComfyUI: models not cleared for commercial use are then refused.
 
 Install with ComfyUI-Manager or `comfy node install fastforks`; from a fastforks clone see
 [docs/comfyui.md](../../docs/comfyui.md#install). On Apple silicon the requirements include Apple's `mlx`, which
@@ -91,12 +91,15 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
   - YOLOX (tiny / S / M / L / X): `yolox-l`, `yolox-m`, `yolox-s`, `yolox-tiny`, `yolox-x`
 - **Pose**:
   - RTMPose: `dwpose-l`, `dwpose-l-384`, `dwpose-m`, `dwpose-s`, `dwpose-t`, `rtmpose-l`, `rtmpose-l-384`, `rtmpose-l-halpe26`, `rtmpose-l-halpe26-384`, `rtmpose-m`, `rtmpose-m-384`, `rtmpose-m-ap10k`, `rtmpose-m-face6`, `rtmpose-m-halpe26`, `rtmpose-m-halpe26-384`, `rtmpose-m-hand5`, `rtmpose-s`, `rtmpose-s-face6`, `rtmpose-s-halpe26`, `rtmpose-t`, `rtmpose-t-face6`, `rtmpose-t-halpe26`, `rtmpose-x-halpe26-384`, `rtmw-l`, `rtmw-l-384`, `rtmw-m`, `rtmw-x`, `rtmw-x-384`
+  - GEM-X: `gem-x-body`
   - HRNet: `hrnet-w32`, `hrnet-w32-384`, `hrnet-w48`, `hrnet-w48-384`
   - MediaPipe Face Landmarker: `mediapipe-face-landmarker`
   - MediaPipe Hand Landmarker: `mediapipe-hand-landmarker`
+  - NLF: `nlf-l [non-commercial]`
   - RetinaFace: `retinaface-mobilenet0.25`, `retinaface-resnet50`
   - RF-DETR Keypoint: `rf-detr-keypoint-preview`
   - RTMO: `rtmo-l`, `rtmo-m`, `rtmo-s`, `rtmo-t`
+  - SAM 3D Body: `sam-3d-body-dinov3-h`
   - Sapiens2 pose: `sapiens2-pose-0.4b [licence unclear]`, `sapiens2-pose-1b [licence unclear]`
   - ViTPose / ViTPose++: `vitpose-base`, `vitpose-base-simple`, `vitpose-plus-base`, `vitpose-plus-huge`, `vitpose-plus-large`, `vitpose-plus-small`
   - YuNet: `yunet-n`, `yunet-s`
@@ -309,6 +312,8 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
   - TotalSegmentator: `totalsegmentator-total`, `totalsegmentator-total-3mm`, `totalsegmentator-total-6mm`, `totalsegmentator-v3-total`, `totalsegmentator-v3-total-3mm`, `totalsegmentator-v3-total-6mm`, `totalsegmentator-v3-total-single`, `totalsegmentator-v3-total-small`, `totalsegmentator-v3-total-small-3mm`
 - **Volume click segmentation**:
   - nnInteractive: `nninteractive [non-commercial]`
+- **Volume features**:
+  - nnFoundation: `nnfoundation-cnn`, `nnfoundation-vit`
 - **Volume post-processing**: no model (it cleans, measures and meshes a label file)
 - **Stitch panorama**:
   - FlexGlue: `aliked-flexglue`

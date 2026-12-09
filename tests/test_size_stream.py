@@ -119,7 +119,7 @@ def _call(m: Any, task: str, hw: tuple[int, int]) -> dict[str, torch.Tensor]:
     elif task == "tracking":
         r = m(clip(4, *hw), track_queries())
     elif task == "multiview":
-        s = scene(h=VIEWS[hw][0], w=VIEWS[hw][1])
+        s = scene(n=min(4, m._runner.max_views or 4), h=VIEWS[hw][0], w=VIEWS[hw][1])  # single-view models take 1
         r = m(list(s["images"]), **{k: s[k] for k in ("intrinsics", "cam_to_world", "depth_range")
                                      if getattr(m._runner, k) == "required"})  # fmt: skip
     elif task == "promptable_segmentation":
@@ -138,6 +138,8 @@ def _call(m: Any, task: str, hw: tuple[int, int]) -> dict[str, torch.Tensor]:
     else:
         r = m(image(*hw))
     out = {k: getattr(r, k, None) for k in OUTPUTS}
+    if getattr(r, "mesh", None) is not None:  # image-to-3D models (TripoSR): the mesh vertices are the output
+        out["vertices"] = r.mesh.vertices
     return {k: v.float() for k, v in out.items() if isinstance(v, torch.Tensor) and v.is_floating_point()}
 
 

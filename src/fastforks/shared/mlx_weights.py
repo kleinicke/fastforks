@@ -23,6 +23,7 @@ safetensors checkpoint nothing is converted or cached; a pickled checkpoint must
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import cache
 from itertools import pairwise
 from typing import TYPE_CHECKING
 
@@ -44,11 +45,22 @@ def nbytes(arrays: Iterable[mx.array]) -> int:
     return sum(a.nbytes for a in arrays)
 
 
-def _cast(a: mx.array, dtype: mx.Dtype | None) -> mx.array:
-    """`a` in `dtype` if it is a floating array of another floating dtype (integer tensors keep theirs)."""
+def _cast(a: mx.array, dtype: mx.Dtype | None, stream: mx.Stream | None = None) -> mx.array:
+    """`a` in `dtype` (cast on `stream`) if it is a floating array of another floating dtype; integers keep theirs."""
     if dtype is None or a.dtype == dtype or not mx.issubdtype(a.dtype, mx.floating):
         return a
-    return a.astype(dtype)
+    return a.astype(dtype, stream=stream)
+
+
+@cache
+def _side_stream() -> mx.Stream:
+    """The GPU queue of the streamed tensors' casts (one per thread).
+
+    A cast waits for its file read. On the default stream every later GPU operation would wait behind it, so the
+    compute that a read is meant to overlap would run only after the read.
+    """
+    new = getattr(mx, "new_thread_local_stream", mx.new_stream)  # MLX releases without it have global streams
+    return new(mx.default_device())
 
 
 def _open(path: str) -> dict[str, mx.array]:
@@ -110,14 +122,18 @@ class Weights:
         dtype: mx.Dtype | None = None,
         transform: Callable[[str, mx.array], mx.array] | None = None,
     ) -> dict[str, mx.array]:
-        """`keys` as fresh lazy reads (`transform`ed, cast), not kept: every evaluation reads the file again."""
+        """`keys` as fresh lazy reads (`transform`ed, cast), not kept: every evaluation reads the file again.
+
+        The casts run on a side stream (`_side_stream`): evaluating them ahead (`mx.async_eval`) leaves the default
+        stream free for the compute that uses the weights read before.
+        """
         fresh: dict[str, mx.array] = {}
         for p in self.paths:
             fresh.update(_open(p))
         out = {}
         for k in keys:
             a = fresh[k]
-            out[k] = _cast(transform(k, a) if transform is not None else a, dtype)
+            out[k] = _cast(transform(k, a) if transform is not None else a, dtype, _side_stream())
         return out
 
 

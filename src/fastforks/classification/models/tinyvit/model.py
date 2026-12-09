@@ -13,6 +13,7 @@ import torch
 import torch.nn.functional as F
 
 from fastforks._core.half import fp16_accumulate, graph_sized
+from fastforks._core.layout import sdpa_mask
 from fastforks._core.runner import Runner
 from fastforks.shared import libnet
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
@@ -56,7 +57,7 @@ def _block(blk: Any, dev: torch.device) -> tuple[Any, ...]:  # noqa: ANN401 - a 
     return (
         (_h(a.norm.weight, dev), _h(a.norm.bias, dev)),
         (_w4(a.qkv.weight, dev), _h(a.qkv.bias, dev)),
-        _h(bias, dev),
+        sdpa_mask(_h(bias, dev)),
         (_w4(a.proj.weight, dev), _h(a.proj.bias, dev)),
         _conv(blk.local_conv, dev),
         (_h(m.norm.weight, dev), _h(m.norm.bias, dev)),

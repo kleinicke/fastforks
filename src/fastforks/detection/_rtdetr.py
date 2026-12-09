@@ -41,8 +41,7 @@ class ConvBn(nn.Module):
             return self.cv.conv_add_relu(self.conv, x, res)
         if self.act == "relu":
             return self.cv.conv_relu(self.conv, x)
-        y = self.cv.conv(self.conv, x)
-        return F.silu(y) if self.act == "silu" else y
+        return self.cv.conv_silu(self.conv, x) if self.act == "silu" else self.cv.conv(self.conv, x)
 
 
 class RepVgg(nn.Module):
@@ -57,7 +56,7 @@ class RepVgg(nn.Module):
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """`silu(conv(x))`."""
-        return F.silu(self.cv.conv(self.conv, x))
+        return self.cv.conv_silu(self.conv, x)
 
 
 class CspRep(nn.Module):
@@ -73,8 +72,14 @@ class CspRep(nn.Module):
         self.conv3 = ConvBn(hidden, cout, 1, 1, "silu") if hidden != cout else None
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        """`conv3(bottlenecks(conv1(x)) + conv2(x))`."""
-        y = self.bottlenecks(self.conv1(x)) + self.conv2(x)
+        """`conv3(bottlenecks(conv1(x)) + conv2(x))` (kernels: `conv1` and `conv2` as one GEMM)."""
+        c1, c2, cv = self.conv1.conv, self.conv2.conv, self.conv1.cv
+        if cv.slices:
+            y12 = cv.pair(c1, c2, x, "silu")
+            h = c1.out_channels
+            y = self.bottlenecks(y12[:, :h]) + y12[:, h:]
+        else:
+            y = self.bottlenecks(self.conv1(x)) + self.conv2(x)
         return y if self.conv3 is None else self.conv3(y)
 
 

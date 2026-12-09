@@ -1,6 +1,6 @@
 [project]
 name = "fastforks-core"
-version = "0.4.0"
+version = "0.4.1"
 description = "Fast, typed inference for published vision models: portable PyTorch and custom-kernel backends."
 readme = "README.md"
 license = "Apache-2.0 AND BSD-3-Clause AND MIT"  # + shared/cnn_kernels (MIT) and the CUTLASS-linked kernels (BSD-3-Clause); tests/test_policy.py checks
@@ -86,6 +86,7 @@ dev = [
   "opencv-python-headless>=4.10",  # tests only: oracle for fastforks.stereo.geometry
   "pre-commit==4.7.0",
   "pytest==9.1.1",
+  "pytest-xdist==3.8.0",
   "ruff==0.17.2",
   "ty==0.0.91",
 ]
@@ -172,6 +173,9 @@ ignore = [
 [tool.ruff.lint.pydocstyle]
 convention = "google"
 
+[tool.ruff.lint.flake8-boolean-trap]
+extend-allowed-calls = ["torch.inference_mode"]  # positional: dynamo rejects `mode=` (tests/test_inference_mode_positional.py)
+
 [tool.ruff.lint.flake8-type-checking]
 runtime-evaluated-base-classes = []
 
@@ -186,6 +190,7 @@ runtime-evaluated-base-classes = []
   "ARG001",  # fixtures requested only for their side effects
   "S603",    # subprocess runs sys.executable with a literal script
 ]
+"tools/trt_debug/*.py" = ["ALL"]  # one-off TensorRT build/export debugging scripts, run by hand
 "src/fastforks/_core/cli.py" = ["T201"]  # the command line prints its output
 "integrations/comfyui/example_workflows/*.py" = ["T201", "INP001"]  # the example generator: a script that prints
 "tools/**" = [
@@ -195,6 +200,7 @@ runtime-evaluated-base-classes = []
   "S603",   # subprocess argv built from repo files and fixed tool names, no shell
   "S607",   # `git` from PATH in developer tools
 ]
+"review/run_scripts/*.py" = ["T201", "INP001"]  # maintainers' run scripts: print their report, not a package
 "space/**" = [
   "T201",   # the data script prints
   "INP001", # the Hugging Face Space demo: scripts, not a package
@@ -331,6 +337,8 @@ allowed-unresolved-imports = [
   "pycolmap", "pycolmap.**",  # optional: matching/sfm.py
   "tapirscan",  # the codes extra (ocr.scan_codes)
   "comfy", "comfy.**", "folder_paths",  # ComfyUI (integrations/comfyui runs inside it)
+  "tokenizers",  # SigLIP 2 text (retrieval image_text): the optional transformers install's tokenizer library
+  "playwright", "playwright.**",  # tools/comfyui_ui_check.py, in the ComfyUI venv
 ]
 
 [tool.ty.rules]

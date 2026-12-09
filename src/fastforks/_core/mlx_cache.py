@@ -9,6 +9,9 @@ transform (layout, folds, fusions, tables) already applied, and the arrays the p
 metadata) as float32. Its metadata header carries the provenance (`META_KEYS`), so a file explains itself and `prune`
 can tell a current file from a stale one without importing a model.
 
+Writing a new file removes the files it replaces (`remove_replaced`), so an update does not leave the old conversion
+behind; `FASTFORKS_MLX_CACHE_KEEP=1` keeps them (for environments of different versions sharing one cache).
+
 Nothing here imports torch or MLX: the header is the JSON at the start of a safetensors file, read with the standard
 library (`fastforks cache mlx` lists and prunes on any machine).
 """
@@ -17,23 +20,26 @@ from __future__ import annotations
 
 import contextlib
 import json
+import logging
 import os
+import re
 import struct
 import threading
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from fastforks._core.files import cache_root
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Mapping
-    from pathlib import Path
+    from collections.abc import Callable, Collection, Iterable, Mapping
 
     from fastforks._core.cards import ModelCard, Variant
 
 __all__ = [
     "DTYPE_TAGS",
     "FORMAT",
+    "KEEP_ENV",
     "META_KEYS",
     "Entry",
     "cache_dir",
@@ -41,6 +47,8 @@ __all__ = [
     "file_name",
     "prune",
     "read_header",
+    "remove_replaced",
+    "replaces",
     "stale_reason",
     "table",
 ]
@@ -68,6 +76,11 @@ META_KEYS = (
     "created",  # UTC, ISO 8601
 )
 """The provenance keys every file's metadata holds (the port's own configuration may follow as `config`, JSON)."""
+
+KEEP_ENV = "FASTFORKS_MLX_CACHE_KEEP"
+"""`"1"`: writing a file removes nothing."""
+
+_VERSION = re.compile(r"^(.*(?:^|-)(?:v|mlx-))(\d+)(.*)$")  # the last "vN" / "mlx-N" of a layout name
 
 _HEADER_MAX = 100 << 20  # a safetensors header larger than this is no header (the format caps it at 100 MB)
 
@@ -156,13 +169,14 @@ def entries(root: Path | None = None) -> list[Entry]:
 
 
 def stale_reason(  # noqa: PLR0911 - one return per reason
-    entry: Entry, models: Mapping[str, tuple[ModelCard, Variant]], newest: Mapping[tuple, str]
+    entry: Entry, models: Mapping[str, tuple[ModelCard, Variant]], newest: Mapping[tuple, tuple]
 ) -> str:
     """Why `entry` is stale, `""` if it is current.
 
     Stale: no provenance (written before it existed, or another format); the variant is no longer installed; its
-    revision or weight file changed; another file of the same variant, weight file, dtype and layout name was written
-    later (a port whose layout tag carries a source hash: the older one is from older code).
+    revision or weight file changed; a file of a higher layout version exists (`_layout`); another file of the same
+    variant, weight file, dtype and layout name was written later (a port whose layout tag carries a source hash: the
+    older one is from older code).
     """
     meta = entry.meta
     if not meta or meta.get("format") != FORMAT:
@@ -178,8 +192,13 @@ def stale_reason(  # noqa: PLR0911 - one return per reason
     if meta.get("weights_sha256") not in {w.sha256 for w in variant.weights}:
         return "weight file no longer the variant's"
     key = _group(meta)
-    if newest.get(key, entry.path.name) != entry.path.name:
-        return f"superseded by {newest[key]}"
+    name, version = _layout(meta)
+    higher = newest.get(_family(meta, name))
+    if higher is not None and higher[0] > version:
+        return f"superseded by {higher[1]}"
+    latest = newest.get(key)
+    if latest is not None and latest[1] != entry.path.name:
+        return f"superseded by {latest[1]}"
     return ""
 
 
@@ -188,22 +207,87 @@ def _group(meta: Mapping[str, str]) -> tuple[str, ...]:
     return tuple(meta.get(k, "") for k in ("variant", "revision", "weights_sha256", "dtype", "layout_name"))
 
 
-def _newest(found: Iterable[Entry]) -> dict[tuple, str]:
-    """Per `_group` (variant, revision, weight file, dtype, layout name), the file name with the latest `created`.
+def _layout(meta: Mapping[str, str]) -> tuple[str, int]:
+    """The layout name without its version, and the version: `"flexglue-mlx-3"` -> `("flexglue-mlx-*", 3)`."""
+    name = meta.get("layout_name", "")
+    found = _VERSION.match(name)
+    return (f"{found[1]}*{found[3]}", int(found[2])) if found else (name, 0)
+
+
+def _family(meta: Mapping[str, str], name: str) -> tuple[str, ...]:
+    """What the versions of one port's layout share."""
+    return (*(meta.get(k, "") for k in ("variant", "revision", "weights_sha256", "dtype")), name, "any version")
+
+
+def _newest(found: Iterable[Entry]) -> dict[tuple, tuple]:
+    """What supersedes: per `_group`, (`created`, file name) of the latest file; per `_family`, (version, file name).
 
     A layout without sources has one file per group (its tag is the layout name); with sources, the files of older
     port code, and a development file written under `FASTFORKS_MLX_CACHE_SRC=0` (no hash), share the group.
     """
-    best: dict[tuple, tuple[str, str]] = {}
+    best: dict[tuple, tuple] = {}
     for e in found:
         meta = e.meta or {}
         if meta.get("format") != FORMAT:
             continue
-        key = _group(meta)
-        stamp = (meta.get("created", ""), e.path.name)
-        if key not in best or stamp > best[key]:
-            best[key] = stamp
-    return {k: v[1] for k, v in best.items()}
+        name, version = _layout(meta)
+        for key, stamp in (
+            (_group(meta), (meta.get("created", ""), e.path.name)),
+            (_family(meta, name), (version, e.path.name)),
+        ):
+            if key not in best or stamp > best[key]:
+                best[key] = stamp
+    return best
+
+
+def replaces(new: Mapping[str, str], old: Mapping[str, str], weights: Collection[str]) -> bool:
+    """Whether the file of metadata `new`, just written, replaces the file of metadata `old`.
+
+    Both of one variant, dtype and layout name up to its version, and `old` neither of a higher revision nor of a
+    higher layout version (an older environment sharing the cache removes nothing newer). Then: a lower revision; a
+    weight file that is no longer one of the variant's (`weights`: their SHA-256); or, for the same weight file, a
+    lower layout version or another source hash.
+    """
+    if any(m.get("format") != FORMAT for m in (new, old)):
+        return False
+    name, version = _layout(new)
+    old_name, old_version = _layout(old)
+    if (new.get("variant"), new.get("dtype"), name) != (old.get("variant"), old.get("dtype"), old_name):
+        return False
+    try:
+        revision, old_revision = int(new["revision"]), int(old["revision"])
+    except (KeyError, ValueError):
+        return False
+    if old_revision > revision or old_version > version:
+        return False
+    sha = old.get("weights_sha256")
+    if old_revision == revision and sha != new.get("weights_sha256"):
+        return sha not in weights
+    return (old_revision, old_version, old.get("layout")) != (revision, version, new.get("layout"))
+
+
+def remove_replaced(path: Path, meta: Mapping[str, str], weights: Collection[str]) -> list[Path]:
+    """Delete the files beside `path` (just written, with metadata `meta`) that it replaces (`replaces`).
+
+    Only regular files of the same variant in `path`'s directory; nothing with `FASTFORKS_MLX_CACHE_KEEP=1`. A file
+    that cannot be deleted stays. A process that has loaded a removed file keeps its arrays (they are read at load).
+    """
+    if os.environ.get(KEEP_ENV) == "1":
+        return []
+    removed = []
+    for other in Path(path.parent).glob(f"{meta['variant']}-r*.safetensors"):
+        if other.name == path.name or other.is_symlink() or not other.is_file():
+            continue
+        found = read_header(other)
+        if found is None or not replaces(meta, found, weights):
+            continue
+        try:
+            other.unlink()
+        except OSError:
+            continue
+        logging.getLogger(__name__).info("removed the MLX cache file %s, replaced by %s", other, path.name)
+        removed.append(other)
+    return removed
 
 
 def prune(

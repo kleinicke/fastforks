@@ -37,6 +37,7 @@ from fastforks._core.checkpoint import load_strict
 from fastforks.detection._runner import Forward, Runner
 from fastforks.kernels import cellpose_ops
 from fastforks.kernels.dpt_fused import ACT_GELU, DptFused
+from fastforks.shared import sam_attention
 
 from .net import CellposeSAM
 from .params import (
@@ -269,13 +270,19 @@ def fill_holes(m: torch.Tensor) -> torch.Tensor:
 
 
 def masks(flows: torch.Tensor, p: Params) -> torch.Tensor:
-    """Label map `[H, W]` int64 (`1 .. K`) of the flows `[3, H, W]` (`dy, dx`, cell-probability logit)."""
+    """Label map `[H, W]` int64 (`1 .. K`) of the flows `[3, H, W]` (`dy, dx`, cell-probability logit).
+
+    Apple MPS follows the flows and then labels on the CPU (the M1's GPU has no 64-bit atomics): the map is there.
+    """
     dp, prob = flows[:2], flows[2]
     sel = prob > p.cellprob_threshold
     yx = sel.nonzero()
     if yx.shape[0] == 0:
         return torch.zeros(sel.shape, dtype=torch.long, device=sel.device)
-    m = cluster(follow(dp * sel / 5.0, yx), yx, sel.shape)  # ty: ignore[invalid-argument-type]
+    end = follow(dp * sel / 5.0, yx)
+    if end.device.type == "mps":
+        end, yx, dp = end.cpu(), yx.cpu(), dp.cpu()
+    m = cluster(end, yx, sel.shape)  # ty: ignore[invalid-argument-type]
     if p.flow_threshold > 0 and int(m.max()) > 0:
         m = flow_qc(m, dp, p.flow_threshold)
     if p.min_size > 0:
@@ -302,7 +309,12 @@ def instances(m: torch.Tensor, prob: torch.Tensor, score_threshold: float) -> di
     y, x = m.nonzero().unbind(1)
     lab = m[y, x]
     cnt = torch.bincount(lab, minlength=k + 1)[1:]
-    score = torch.zeros(k + 1, device=dev).index_add_(0, lab, torch.sigmoid(prob[y, x]))[1:] / cnt
+    # per-label sums in a fixed order (sort + float64 cumsum): `index_add_` adds with atomics in a varying order
+    srt = lab.argsort(stable=True)
+    csum = torch.sigmoid(prob[y, x])[srt].double().cumsum(0)
+    ends = (cnt.cumsum(0) - 1).clamp(min=0)
+    part = (csum[ends] - torch.cat([csum.new_zeros(1), csum[ends[:-1]]])).where(cnt > 0, float("nan"))
+    score = (part / cnt).float()
     boxes = torch.stack(
         [
             _extent(lab, x, k, "amin")[1:],
@@ -329,9 +341,12 @@ class _Tiled(Runner):
     net: Callable[[torch.Tensor], torch.Tensor]
     taper: torch.Tensor
 
-    def flows(self, image: torch.Tensor) -> torch.Tensor:
-        """`[1, 3, H, W]` in `[0, 1]` -> flows `[3, H, W]` float32 (`dy, dx`, cell-probability logit): `run_net`."""
-        x = normalize(image[0])
+    def flows(self, image: torch.Tensor, *, normalized: bool = False) -> torch.Tensor:
+        """`[1, 3, H, W]` in `[0, 1]` -> flows `[3, H, W]` float32 (`dy, dx`, cell-probability logit): `run_net`.
+
+        `normalized`: the image is already percentile-normalised (`normalize`).
+        """
+        x = image[0].float() if normalized else normalize(image[0])
         h, w = x.shape[-2:]
         (t, b), (left, right) = pads(h), pads(w)
         x = F.pad(x, (left, right, t, b))
@@ -350,7 +365,9 @@ class _Tiled(Runner):
     def __call__(self, image: torch.Tensor, score_threshold: float) -> dict[str, torch.Tensor]:
         """Cell instances of `[1, 3, H, W]` RGB in `[0, 1]`."""
         f = self.flows(image)
-        return instances(masks(f, self.ctx.params), f[2], score_threshold)
+        m = masks(f, self.ctx.params)
+        out = instances(m, f[2].to(m.device), score_threshold)
+        return {k: v.to(f.device) for k, v in out.items()}
 
 
 class Portable(_Tiled):
@@ -373,18 +390,23 @@ class Portable(_Tiled):
         self.taper = taper(ctx.device)
 
     def module(self) -> torch.nn.Module:
-        """Normalisation, tiling and the network: `[1, 3, H, W]` in `[0, 1]` -> flows `[1, 3, H, W]`."""
-        return Forward(self.net, lambda _net, image: self.flows(image)[None], output_names=("flows",))
+        """Tiling and the network: percentile-normalised `[1, 3, H, W]` (`normalize`) -> flows `[1, 3, H, W]`.
+
+        The normalisation (a sort of the image) is not part of the module: it does not export to TensorRT (TopK).
+        """
+        return Forward(self.net, lambda _net, image: self.flows(image, normalized=True)[None], output_names=("flows",))
 
 
 class Kernels(Portable):
     """fp16 network: the relative-position attention without a dense bias mask, fused GEMM epilogues.
 
-    Each block's attention operands are built in one kernel from the packed qkv (`kernels.cellpose_ops.aug_prep`:
-    the decomposed bias folded into a head dim of 128, the `augmented` form of `shared.sam_attention`) and attended
-    by cuDNN; the projection + bias + residual, fc1 + bias + erf GELU and fc2 + bias + residual are `dpt_fused`
-    fp32-accumulate GEMMs with their epilogues fused. Normalisation, tiling and the mask post-processing are
-    portable's.
+    Each block's global attention runs on `shared.sam_attention.attend_rp` (`flash_hacc.attention_rp`: the
+    decomposed bias added inside the flash kernel, fp32 scores; 16 tiles 256.5 -> 220.0 ms, peak -160 MiB); without
+    it the operands are built in one kernel from the packed qkv (`kernels.cellpose_ops.aug_prep`: the bias folded
+    into a head dim of 128, the `augmented` form) and attended by cuDNN. The projection + bias + residual,
+    fc1 + bias + erf GELU and fc2 + bias + residual are `dpt_fused` fp16-accumulate GEMMs with their epilogues fused
+    (DSB 2018 AP as with fp32 accumulation, -18 % time).
+    Normalisation, tiling and the mask post-processing are portable's.
     """
 
     def __init__(self, ctx: Context) -> None:
@@ -399,26 +421,34 @@ class Kernels(Portable):
         self.tables = [cellpose_ops.rel_tables(rh, rw) for rh, rw, _ in model.rel]
         self.net = self._forward
 
-    def _block(self, blk: Any, x: torch.Tensor, tables: tuple[torch.Tensor, torch.Tensor]) -> torch.Tensor:  # noqa: ANN401 - a `net._Block`
+    def _block(
+        self,
+        blk: Any,  # noqa: ANN401 - a `net._Block`
+        x: torch.Tensor,
+        tables: tuple[torch.Tensor, torch.Tensor],
+        rel: sam_attention.Rel,
+    ) -> torch.Tensor:
         """`_Block.forward` with the kernels (`x` `[B, 32, 32, C]` is not modified)."""
         b, h, w, c = x.shape
         a, m, k = blk.attn, blk.mlp, self.gemm
         t = x.reshape(b, h * w, c)
         qkv = F.linear(F.layer_norm(t, (c,), blk.norm1.weight, blk.norm1.bias, 1e-6), a.qkv.weight, a.qkv.bias)
-        qa, ka, v = cellpose_ops.aug_prep(self.ops, qkv, HEADS, *tables)
+        o = sam_attention.attend_rp(qkv, HEADS, rel, (h, w))
+        if o is None:
+            qa, ka, v = cellpose_ops.aug_prep(self.ops, qkv, HEADS, *tables)
+            with sdpa_kernel(SDPBackend.CUDNN_ATTENTION):  # head dim 128 without a mask; no other backend is tried
+                o = F.scaled_dot_product_attention(qa, ka, v, scale=1.0).transpose(1, 2).reshape(b, h * w, c)
+            del qa, ka, v
         del qkv
-        with sdpa_kernel(SDPBackend.CUDNN_ATTENTION):  # head dim 128 without a mask; no other backend is tried
-            o = F.scaled_dot_product_attention(qa, ka, v, scale=1.0)
-        del qa, ka, v
-        t = k.gemm(o.transpose(1, 2).reshape(b, h * w, c), a.proj.weight, a.proj.bias, res=t, acc32=True)
+        t = k.gemm(o, a.proj.weight, a.proj.bias, res=t)
         y = F.layer_norm(t, (c,), blk.norm2.weight, blk.norm2.bias, 1e-6)
-        hid = k.gemm(y, m.lin1.weight, m.lin1.bias, act=ACT_GELU, acc32=True)
-        return k.gemm(hid, m.lin2.weight, m.lin2.bias, res=t, out=t, acc32=True).view(b, h, w, c)
+        hid = k.gemm(y, m.lin1.weight, m.lin1.bias, act=ACT_GELU)
+        return k.gemm(hid, m.lin2.weight, m.lin2.bias, res=t, out=t).view(b, h, w, c)
 
     def _forward(self, tiles: torch.Tensor) -> torch.Tensor:
         x = self.model.embed(tiles).contiguous()  # the conv's channel-strided layout -> rows of channels
-        for blk, tables in zip(self.model.encoder.blocks, self.tables, strict=True):
-            x = self._block(blk, x, tables)
+        for blk, tables, rel in zip(self.model.encoder.blocks, self.tables, self.model.rel, strict=True):
+            x = self._block(blk, x, tables, rel)
         return self.model.head(x)
 
     def module(self) -> torch.nn.Module:

@@ -15,7 +15,9 @@ translation and segment tuning were ~2-3 s of a 2.2-3.3 s first call at 512 x 51
   shuffle; the intro / ending 3 x 3 convs `mx.conv2d`.
 
 Each block is evaluated as it is scheduled, one in flight (`_step`): MLX frees a command buffer's transients only
-when it completes, and one lazy graph of the whole U-Net holds far more than its live set.
+when it completes, and one lazy graph of the whole U-Net holds far more than its live set. The TLC box means of the
+full- and half-resolution levels run in channel bands, each evaluated before the next (`_local_scores`): the float32
+running sums were ~10 full-size float32 maps alive at once (nafnet-gopro 1024 x 1536 fp16: 3229 -> 2293 MiB peak).
 """
 
 from __future__ import annotations
@@ -23,14 +25,14 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from fastforks._core.mlx import mx
+from fastforks._core.mlx import fixed_mean, mx, runtime_scalar
 from fastforks.kernels.graph_mlx import ops
 from fastforks.shared.mlx_swin_net import arr, np64
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    Block = tuple[Callable[..., mx.array], Callable[..., mx.array], Callable[..., mx.array]]  # whole, mix, ffn
+    Block = tuple[Callable[..., mx.array], ...]  # whole, mix, ffn, and mix's two parts around the attention
 
 __all__ = ["MlxNAFNet"]
 
@@ -91,14 +93,14 @@ def _box_mean(x: mx.array, k1: int, k2: int) -> mx.array:
     s = s[:, k1 - 1 :] - mx.pad(s[:, : s.shape[1] - k1], [(0, 0), (1, 0), (0, 0), (0, 0)])
     s = mx.cumsum(s, axis=2)
     s = s[:, :, k2 - 1 :] - mx.pad(s[:, :, : s.shape[2] - k2], [(0, 0), (0, 0), (1, 0), (0, 0)])
-    return s * (1 / (k1 * k2))
+    return s * runtime_scalar(1 / (k1 * k2), s.dtype)  # k: the map's side below the window
 
 
 def _attention_scale(g: mx.array, ws: mx.array, bs: mx.array, window: int) -> mx.array:
     """The simplified channel attention's scores of the gated map `g` (global, or the TLC window's local means)."""
     h, w = g.shape[1], g.shape[2]
     if window >= h and window >= w:
-        mean = mx.mean(g.astype(mx.float32), axis=(1, 2), keepdims=True).astype(g.dtype)
+        mean = fixed_mean(g.astype(mx.float32), (1, 2)).astype(g.dtype)
         return mx.addmm(bs, mean.reshape(g.shape[0], -1), ws)[:, None, None]
     k1, k2 = min(h, window), min(w, window)
     scores = mx.addmm(bs, _box_mean(g, k1, k2).astype(g.dtype), ws)
@@ -112,14 +114,17 @@ def _block_fn(window: int, eps: float, depthwise: bool) -> Block:  # noqa: FBT00
     `window`: the TLC window (0: global attention).
     """
 
-    def mix(inp: mx.array, *w: mx.array) -> mx.array:
-        w1, b1, wd, bd, ws, bs, w3, b3 = w[:8]
-        x = mx.addmm(b1, _layer_norm(inp, eps), w1)
+    def gated(inp: mx.array, *w: mx.array) -> mx.array:
+        """The mixing half up to the gated map (the attention's input)."""
+        wd, bd = w[2], w[3]
+        x = mx.addmm(w[1], _layer_norm(inp, eps), w[0])
         x = ops.depthwise(x, wd, bd, ONE, ONE, ONE) if depthwise else mx.conv2d(x, wd, padding=1, groups=wd.shape[0])
-        x = x if depthwise else x + bd
-        g = _gate(x)
-        g = g * _attention_scale(g, ws, bs, window or max(g.shape[1], g.shape[2]))
-        return inp + mx.addmm(b3, g, w3)
+        return _gate(x if depthwise else x + bd)
+
+    def mix(inp: mx.array, *w: mx.array) -> mx.array:
+        g = gated(inp, *w)
+        g = g * _attention_scale(g, w[4], w[5], window or max(g.shape[1], g.shape[2]))
+        return inp + mx.addmm(w[7], g, w[6])
 
     def ffn(y: mx.array, *w: mx.array) -> mx.array:
         w4, b4, w5, b5 = w[8:]
@@ -128,7 +133,36 @@ def _block_fn(window: int, eps: float, depthwise: bool) -> Block:  # noqa: FBT00
     def block(inp: mx.array, *w: mx.array) -> mx.array:
         return ffn(mix(inp, *w), *w)
 
-    return mx.compile(block), mx.compile(mix), mx.compile(ffn)
+    def out(inp: mx.array, g: mx.array, scores: mx.array, *w: mx.array) -> mx.array:
+        """The mixing half after the attention: `g` scaled by `scores`, the 1 x 1 conv and the residual."""
+        return inp + mx.addmm(w[7], g * scores, w[6])
+
+    return mx.compile(block), mx.compile(mix), mx.compile(ffn), mx.compile(gated), mx.compile(out)
+
+
+_box_mean_c = mx.compile(_box_mean, shapeless=False)
+BAND_BYTES = 96 << 20
+"""The float32 box-mean sums of a large map run in channel bands of about this size (`_local_scores`)."""
+
+
+def _local_scores(g: mx.array, ws: mx.array, bs: mx.array, window: int) -> mx.array:
+    """`_attention_scale` of a TLC window, the float32 running sums one channel band at a time.
+
+    The sums run per channel, so the bands are exact; each is evaluated before the next (the float32 copy, the two
+    running sums and their shifted differences were ~10 full-size float32 maps alive at once).
+    """
+    h, w, c = g.shape[1], g.shape[2], g.shape[3]
+    k1, k2 = min(h, window), min(w, window)
+    band = max(8, BAND_BYTES // (4 * h * w) // 8 * 8)
+    means = []
+    for i in range(0, c, band):
+        m = _box_mean_c(g[..., i : i + band], k1, k2).astype(g.dtype)
+        mx.eval(m)
+        means.append(m)
+    scores = mx.addmm(bs, means[0] if len(means) == 1 else mx.concatenate(means, axis=-1), ws)
+    del means
+    pad = [(0, 0), ((k1 - 1) // 2, k1 // 2), ((k2 - 1) // 2, k2 // 2), (0, 0)]
+    return mx.pad(scores, pad, mode="edge")
 
 
 _PENDING: list[mx.array] = []  # the step in flight (`_step`)
@@ -175,7 +209,7 @@ class MlxNAFNet:
         self._fns: dict[int, Block] = {}
         self.stages = [[self._block(m) for m in stage] for _, stage in levels]
 
-    def _block(self, m: Any) -> tuple[Block, list[mx.array]]:  # noqa: ANN401 - a folded `NAFBlock`
+    def _block(self, m: Any) -> tuple[Block, list[mx.array], int]:  # noqa: ANN401 - a folded `NAFBlock`
         dt = self.dtype
         pw = lambda conv: [_mat(conv.weight, dt), _vec(conv.bias, dt)]  # noqa: E731 - [C in, C out]
         if m.norm1.eps != self.eps or m.norm2.eps != self.eps:
@@ -195,7 +229,7 @@ class MlxNAFNet:
         if key not in self._fns:
             self._fns[key] = _block_fn(window, self.eps, depthwise)
         mx.eval(weights)
-        return self._fns[key], weights
+        return self._fns[key], weights, window
 
     def __call__(self, image: mx.array) -> mx.array:
         """`NAFNet.forward`: pad to a multiple of the levels' stride, the U-Net, the residual, crop."""
@@ -225,12 +259,21 @@ class MlxNAFNet:
         return mx.transpose(out[:, :h, :w], (0, 3, 1, 2)).astype(mx.float32)
 
     @staticmethod
-    def _stage(blocks: list[tuple[Block, list[mx.array]]], x: mx.array) -> mx.array:
+    def _stage(blocks: list[tuple[Block, list[mx.array], int]], x: mx.array) -> mx.array:
         """The blocks of a level, each one step, or two (its halves) on a map of at least `SYNC_BYTES`.
 
         As one compiled block at full resolution its transients (about 30x its input) were alive at once.
         """
-        for (whole, mix, ffn), weights in blocks:
-            large = x.nbytes >= SYNC_BYTES
-            x = _step(ffn(_step(mix(x, *weights)), *weights)) if large else _step(whole(x, *weights))
+        for (whole, mix, ffn, gated, out), weights, window in blocks:
+            if x.nbytes < SYNC_BYTES:
+                x = _step(whole(x, *weights))
+                continue
+            _, h, w, _ = x.shape
+            if window and not (window >= h and window >= w):  # the TLC window's box means in bands
+                g = gated(x, *weights)
+                y = _step(out(x, g, _local_scores(g, weights[4], weights[5], window), *weights))
+                del g
+            else:
+                y = _step(mix(x, *weights))
+            x = _step(ffn(y, *weights))
         return x

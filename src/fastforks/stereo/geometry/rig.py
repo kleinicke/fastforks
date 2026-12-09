@@ -204,6 +204,10 @@ class RectifiedRig:
             Depth of the same shape and kind (float32 for integer and half-precision input), NaN where
             `disparity + doffs <= 0` or the disparity is not finite.
         """
+        from fastforks.stereo.geometry import host  # noqa: PLC0415 - it imports this module
+
+        if host.torch_free(disparity):
+            return host.rig_depth(self, disparity, euclidean=euclidean, view=view)  # ty: ignore[invalid-return-type, invalid-argument-type]
         d, numpy = as_tensor(disparity, "disparity")
         _check_size(d, self.size, "disparity")
         d = _at_least_float32(d)
@@ -235,6 +239,11 @@ class RectifiedRig:
         if frame not in ("rectified", "camera"):
             msg = f"frame must be 'rectified' or 'camera', got {frame!r}"
             raise InputError(msg)
+        from fastforks.stereo.geometry import host  # noqa: PLC0415 - it imports this module
+
+        if host.torch_free(disparity):
+            points, valid = host.rig_points(self, disparity, view)  # ty: ignore[invalid-argument-type]
+            return PointCloud(points, valid, _check_colors(colors, valid))  # ty: ignore[invalid-argument-type]
         points, valid, numpy = self._points(disparity, view)
         return PointCloud(_back(points, numpy), _back(valid, numpy), _check_colors(colors, valid))
 

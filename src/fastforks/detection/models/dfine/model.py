@@ -18,13 +18,14 @@ from fastforks._core.half import fp32_accumulate
 from fastforks._core.patch import override
 from fastforks.detection import _rtdetr_runner as base
 from fastforks.detection._convs import DepthwiseConvs
-from fastforks.kernels import cudnn_hacc
+from fastforks.detection._rtdetr import ConvBn
+from fastforks.kernels import cudnn_hacc, detr_ops
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import GraphCache
 
 from .arch import Params
 from .mlx import MlxPortable
-from .net import load_network
+from .net import DeformableAttention, HgConv, RepNcspElan4, load_network
 
 if TYPE_CHECKING:
     import torch
@@ -63,15 +64,32 @@ def _aifi_linear_float_accumulate(self: torch.nn.Linear, x: torch.Tensor) -> tor
 
 
 class Kernels(base.Kernels, Portable):
-    """The RT-DETR runner's kernels (`cudnn_hacc`, fp16-accumulate GEMMs, CUDA graph); depthwise convs by fvm_conv."""
+    """The RT-DETR runner's kernels (`cudnn_hacc`, `detr_ops`, fp16 GEMMs, CUDA graph); depthwise convs by fvm_conv."""
 
     cudnn_hacc = cudnn_hacc
+    detr_ops = detr_ops
     GraphCache = GraphCache
     convs = DepthwiseConvs
+    fold_lab = True  # HGNetV2's affine blocks: scale into the convolution, the bias as one scalar add
 
     def __init__(self, ctx: Context) -> None:
         """Use wider accumulation at the Nano checkpoint's sensitive encoder projection."""
         super().__init__(ctx)
+        dw = None
+        if "dw_conv" in ctx.card.kernel_libs_on(ctx.device):  # unrolled depthwise convs, same bits
+            from fastforks.kernels import dw_conv  # noqa: PLC0415 - optional kernel library
+
+            dw = dw_conv
+            dw.load(ctx.device)
+        for m in self.net.modules():
+            if dw is not None and isinstance(m, ConvBn) and isinstance(m.cv, DepthwiseConvs):
+                m.cv.dw = dw
+            if isinstance(m, DeformableAttention):
+                m.use_kernel(detr_ops)
+            if self.fold_lab and isinstance(m, HgConv) and m.lab is not None:
+                m.lab.fold(m.conv)
+            if isinstance(m, RepNcspElan4) and m.conv1.cv.slices:  # 8-aligned branches: fused convs, in-place slices
+                m.pad_channels()
         if ctx.variant.ref == "dfine-n-coco@1":
             net: Any = self.net
             override(net.encoder.aifi.linear1, _aifi_linear_float_accumulate)

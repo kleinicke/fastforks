@@ -29,7 +29,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, TypeVar, cast, get_args
 
-from fastforks._core import arrays, linux_graph_defaults, mps, registry, warmup
+from fastforks._core import arrays, forked, linux_graph_defaults, mps, registry, warmup
 from fastforks._core.arguments import bind_error, warn_renamed
 from fastforks._core.cards import Dtype, planned_reason, require_available
 from fastforks._core.checkpoint import mismatch_details, torch_mismatch
@@ -51,7 +51,7 @@ from fastforks._core.image import late_ranges
 from fastforks._core.kernels import begin_call, checked, cuda_device
 from fastforks._core.lazy import after_import, lazy
 from fastforks._core.outputs import NumpyOutputs
-from fastforks._core.runner import Context, Runner
+from fastforks._core.runner import Context, Runner, RunnerFallback
 from fastforks._core.sizes import SizeRange, size_range
 from fastforks._core.tasks import spec
 from fastforks.shared import sdpa
@@ -224,6 +224,8 @@ def _typo_checked(fn: Callable[..., Any]) -> Callable[..., Any]:
 
     @functools.wraps(fn)
     def call(self: Model, *args: Any, outputs: arrays.Outputs | None = None, **kwargs: Any) -> Any:  # noqa: ANN401
+        if forked.mlx_lost and self.backend.device == MLX:  # before anything can touch Metal (a segfault there)
+            forked.check_mlx(self.variant.ref)
         kind = arrays.resolve_outputs(outputs)
         try:
             with late_ranges():
@@ -558,6 +560,10 @@ class Model:
     def _finish(self, result: _Result, kind: arrays.Outputs) -> _Result:
         """A call's result in the container `kind`: NumPy arrays, or torch tensors on `device`."""
         if kind == "numpy":
+            if self.card.task == "stereo":  # its result keeps the maps in views, which `convert` does not see
+                from fastforks.stereo.calibrated import views_to_numpy  # noqa: PLC0415 - stereo only
+
+                result = cast("_Result", views_to_numpy(result))  # ty: ignore[invalid-argument-type]
             return cast("_Result", arrays.convert(result, "numpy"))
         if self.__dict__.get("_arrays"):  # an array runner's result as tensors, on MPS where it stands in for it
             device = getattr(self, "_result_device", None)
@@ -863,7 +869,9 @@ class Model:
             yield
 
     def _warn_if_forked(self) -> None:
-        """Once per model: it was loaded in the parent of this `fork()`ed process (TF-3)."""
+        """Once per model: it was loaded in the parent of this `fork()`ed process (TF-3). An MLX model raises."""
+        if self.backend.device == MLX:
+            forked.check_mlx(self.variant.ref)
         if self._pid == os.getpid() or self._fork_warned:
             return
         self._fork_warned = True
@@ -1003,6 +1011,11 @@ def model_card(task: str, model: str) -> ModelCard:
     return registry.variant_card(*registry.resolve(task, model))
 
 
+# Families validated on Apple MPS against torch CPU float32 only (no golden on the survey Mac, so apple_mlx.json has
+# no run to route by): until it has one, their Mac default stays the torch-free MLX float32 port.
+_MLX_UNTIL_ROUTED = frozenset(
+    {"mediapipe_face", "mediapipe_hand", "sapiens2", "sapiens2_normal", "sapiens2_pose", "vjepa2", "zipdepth"}
+)
 _AMPERE = 8  # first GPU generation (compute capability major) with bfloat16 hardware
 
 
@@ -1025,6 +1038,11 @@ def _apple_mlx() -> Mapping[str, Mapping[str, Any]]:
 def apple_mlx_passed(ref: str, mode: Mode) -> tuple[Dtype, ...]:
     """The dtypes in which `mode` of the MLX port of `ref` passed its golden check on the reference Mac."""
     return tuple(_apple_mlx().get(ref, {}).get("passed", {}).get(mode, ()))
+
+
+def _mlx_until_routed(card: ModelCard, variant: Variant) -> bool:
+    """Whether the Mac default of `variant` is still MLX float32 although MPS is validated (`_MLX_UNTIL_ROUTED`)."""
+    return card.family in _MLX_UNTIL_ROUTED and variant.ref not in _apple_mlx()
 
 
 def _mlx_float16_default(entry: Mapping[str, Any]) -> tuple[Mode, Dtype] | None:
@@ -1051,8 +1069,9 @@ def _mlx_for_mps(
     entry = _apple_mlx().get(variant.ref, {})
     if dtype is None:
         best = entry.get("auto") or _mlx_float16_default(entry)
-        if best is None and cpu_default and "float32" in card.portable_mlx_dtypes:
-            return "portable", "float32"  # no MPS validation: the CPU is the alternative, MLX float32 is far faster
+        if best is None and cpu_default:  # the default of a family without a measured route (see `cpu_default`)
+            # a port without float32 (marigold-v2: bfloat16) takes its validated run
+            best = ("portable", "float32") if "float32" in card.portable_mlx_dtypes else entry.get("mlx_default")
         return (best[0], best[1]) if best else None
     mlx_mode = entry.get("dtypes", {}).get(dtype)
     if mlx_mode is None and dtype == "float16":
@@ -1177,11 +1196,17 @@ def load_variant(  # noqa: C901, PLR0912, PLR0913, PLR0915 - the arguments of `l
     asked = "float32" if fp32 else want
     if on_mlx:
         return _load_mlx(cls, card, variant, mode=mode, dtype=asked, options=opts, weights=files, state=state, log=log)
-    # A family without a validated MPS dtype defaults to the CPU on a Mac; its MLX port is still the Apple default.
+    # A family without a validated MPS dtype defaults to the CPU on a Mac; its MLX port is still the Apple default, as
+    # for a family of `_MLX_UNTIL_ROUTED` that no survey run routes yet. Results then stay on the CPU.
     cpu_default = (
-        device is None and dev.type == "cpu" and mode == "auto" and _apple_silicon() and bool(card.portable_mlx_dtypes)
+        device is None
+        and mode == "auto"
+        and _apple_silicon()
+        and bool(card.portable_mlx_dtypes)
+        and (dev.type == "cpu" or (dev.type == "mps" and _mlx_until_routed(card, variant)))
     )
     mlx_dev = arrays.device("mps") if cpu_default else dev
+    result_dev = resolve_device("cpu") if cpu_default and dev.type == "mps" else dev
     if (
         mlx_dev.type == "mps"
         and via_mlx
@@ -1192,7 +1217,7 @@ def load_variant(  # noqa: C901, PLR0912, PLR0913, PLR0915 - the arguments of `l
                 variant,
                 mode=mode,
                 dtype=asked,
-                dev=dev,
+                dev=result_dev,
                 opts=opts,
                 files=files,
                 state=state,
@@ -1344,6 +1369,7 @@ def _load_mlx(  # noqa: PLR0913 - the resolved arguments of `load_model`
         MissingDependencyError: The `mlx` package is not installed (it exists for Apple silicon only).
         OptionsError: The port does not run in `dtype`.
     """
+    forked.check_mlx(variant.ref)
     if not card.portable_mlx_dtypes:
         msg = f"{variant.ref} has no Apple MLX port (device='mlx'); use device='mps' or 'cpu'"
         raise BackendUnavailableError(msg)
@@ -1398,6 +1424,7 @@ def _build_mlx(  # noqa: PLR0913 - the resolved arguments of `_load_mlx`
     """Build the family's `RUNNERS["<mode>_mlx"]`; its host device (image preparation, results) is the CPU."""
     runtime = importlib.import_module("fastforks._core.mlx")  # MissingDependencyError without the mlx extra
     runtime.setup()
+    runtime.warm_device()
     try:
         tags = tuple(importlib.import_module(f"fastforks.kernels.{n}").load().tag for n in card.mlx_kernel_libs)
     except KernelUnavailableError as e:
@@ -1406,20 +1433,26 @@ def _build_mlx(  # noqa: PLR0913 - the resolved arguments of `_load_mlx`
     rcls = registry.import_mlx(card).RUNNERS[f"{mode}_mlx"]
     if runtime.graph_switch():  # diagnostics: the exported-graph runner the hand-written network replaced
         rcls = getattr(registry.import_model(card), "GRAPH_RUNNERS", {}).get(f"{mode}_mlx", rcls)
-    array_runner = getattr(rcls, "arrays", "torch") == "numpy"
-    device = cast("torch.device", arrays.HOST) if array_runner else torch.device("cpu")
-    ctx = Context(
-        card, variant, mode, device, dtype, make_params(rcls.Params, card, variant, options), tags, weights, state
-    )
-    if array_runner:  # hand-written on NumPy arrays: no exported graphs, so no plan cache (and no torch)
-        with runtime.shared_streams():
-            runner = _construct(rcls, ctx)
-    else:
+
+    def construct(rcls: type[Runner]) -> Runner:
+        array_runner = getattr(rcls, "arrays", "torch") == "numpy"
+        device = cast("torch.device", arrays.HOST) if array_runner else torch.device("cpu")
+        ctx = Context(
+            card, variant, mode, device, dtype, make_params(rcls.Params, card, variant, options), tags, weights, state
+        )
+        if array_runner:  # hand-written on NumPy arrays: no exported graphs, so no plan cache (and no torch)
+            with runtime.shared_streams():
+                return _construct(rcls, ctx)
         from fastforks.shared import mlx_plan_cache  # noqa: PLC0415 - MLX loads only
 
         # the runner's MLX modules get on-disk plan cache keys of this load (FASTFORKS_MLX_PLAN_CACHE; off by default)
         with mlx_plan_cache.scope(repr((variant.ref, mode, dtype, ctx.params, weights))), runtime.shared_streams():
-            runner = _construct(rcls, ctx)
+            return _construct(rcls, ctx)
+
+    try:
+        runner = construct(rcls)
+    except RunnerFallback:  # the torch-free runner does not cover this load: the family's PyTorch-glue port
+        runner = construct(registry.import_model(card).MLX_FALLBACK[f"{mode}_mlx"])
     if dtype != "float32" and os.environ.get(runtime.AUDIT_ENV) == "1":
         runtime.dtype_audit(runner, f"{variant.ref} {mode} {dtype}")
     backend = Backend(
@@ -1756,6 +1789,8 @@ def _build(  # noqa: PLR0913 - the resolved arguments of `load_model`
     runner = _construct(rcls, ctx)
     if mode == "kernels" and device.type == "cuda":
         claim_kernels_device(device)
+        if "torch_ln" in card.kernel_libs_on(device):  # every plain fp16 LayerNorm in one read of the row, same bits
+            importlib.import_module("fastforks.kernels.torch_ln").patch(runner)
     adapt_to_device(runner, mode, device)
     if device.type == "cuda":
         if os.environ.get("FASTFORKS_ARENA") == "1":  # experimental, off by default (not verified on every family)

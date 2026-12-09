@@ -32,12 +32,19 @@ fastforks never handles your Hugging Face token. A file of any other `huggingfac
 plainly (no token). If that is refused (HTTP 401/403: gated or private) and `huggingface_hub` is installed, the file is
 fetched with `huggingface_hub.hf_hub_download`, which uses your login (`hf auth login`) and puts it in the Hugging
 Face cache; the file is checked there and used in place.
+
+Download statistics: after a real download (never for a cached or local file, offline, or with
+`FASTFORKS_HF_ENDPOINT`), the model's card repo (`fastforks/<family>`) and the `fastforks/...` repo the file came
+from each get one HEAD request for their `config.json` per process, in a background thread; the Hugging Face hub
+counts a model download by that request (`count_download`). It sends nothing else, and a failure is ignored.
 """
 
 from __future__ import annotations
 
 import contextlib
 import contextvars
+import errno
+import functools
 import hashlib
 import http
 import json
@@ -47,14 +54,14 @@ import re
 import shutil
 import tarfile
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.parse
-import urllib.request
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import IO, TYPE_CHECKING
+from typing import IO, TYPE_CHECKING, Any
 
 import platformdirs
 
@@ -62,7 +69,6 @@ from fastforks._core.errors import OptionsError, WeightsDownloadError, WeightsHa
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterator, Sequence
-    from http.client import HTTPMessage
 
 log = logging.getLogger(__name__)
 
@@ -84,6 +90,10 @@ MIRROR_URL = "https://huggingface.co/fastforks/mirrors/resolve/main/{group}/{nam
 # repo, cards point at it by `url`)
 WEIGHTS_REPO_URL = "https://huggingface.co/fastforks/{repo}/resolve/main/{name}"
 _HF_FILE = re.compile(r"https://huggingface\.co/(?P<repo>[^/]+/[^/]+)/resolve/(?P<rev>[^/]+)/(?P<file>.+)")
+# The hub counts a model download as a GET or HEAD of the repo's `config.json` (default query of a library without its
+# own `countDownloads` rule); our files are fetched by URL, so `count_download` sends that request once per repo.
+COUNT_URL = "https://huggingface.co/{repo}/resolve/{rev}/config.json"
+_COUNTED: set[str] = set()
 
 
 @dataclass(frozen=True)
@@ -101,6 +111,10 @@ class FileSpec:
         archive_size: Size of the archive in bytes (members only); the fetch stops beyond it.
         mirror: URL of the same bytes (the member itself for an archive member) in our mirror repos (`MIRROR_URL`, or
             the weights' own repo `WEIGHTS_REPO_URL`), tried when `url` fails; `None` if not mirrored.
+        fp16: Our float16 conversion of this file (`fastforks/<ref>-fp16`; every float32 matrix rounded to float16,
+            norm / position / vector tensors and the tensors a runner keeps in float32 unchanged), or `None`.
+            `locate(..., half=True)` may serve it in place of this file (see there); it holds exactly the tensors
+            the float16 network gets by casting this file on load, so the results do not change.
     """
 
     name: str
@@ -111,6 +125,7 @@ class FileSpec:
     archive_sha256: str | None = None
     archive_size: int | None = None
     mirror: str | None = None
+    fp16: FileSpec | None = None
 
 
 _TRUE = frozenset(("1", "true", "yes", "on"))
@@ -162,18 +177,14 @@ def _scheme_allowed(url: str) -> bool:
     return _INSECURE_OK or (bool(endpoint) and url.startswith(endpoint.rstrip("/") + "/"))
 
 
-class _HttpsRedirects(urllib.request.HTTPRedirectHandler):
-    """Follows redirects, but never from `https://` to another scheme."""
+@functools.cache
+def _opener() -> urllib.request.OpenerDirector:
+    """The download opener, built on first use: building it loads the system certificates (~12 ms of an import)."""
+    import urllib.request  # noqa: PLC0415 - downloads only (http.client, email and ssl: ~7 ms of an import)
 
-    def redirect_request(  # noqa: PLR0913, PLR0917 - urllib API
-        self, req: urllib.request.Request, fp: IO[bytes], code: int, msg: str, headers: HTTPMessage, newurl: str
-    ) -> urllib.request.Request | None:
-        if req.full_url.startswith("https://") and not newurl.startswith("https://"):
-            raise urllib.error.HTTPError(req.full_url, code, f"redirect from https to {newurl!r} refused", headers, fp)
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
+    from fastforks._core.redirects import HttpsRedirects  # noqa: PLC0415 - imports urllib.request
 
-
-_OPENER = urllib.request.build_opener(_HttpsRedirects)
+    return urllib.request.build_opener(HttpsRedirects)
 
 
 def _mkdir_private(path: Path) -> None:
@@ -515,6 +526,7 @@ def download(
     else:
         log.debug("downloading %s%s (part of the kernel download above)", url, size)
     try:
+        _check_space(dest.parent, n)
         if spec.member is None:
             _place(tmp / "file", _fetch(url, tmp / "file", _limit(spec.size), spec.size), spec, dest, url)
             return
@@ -614,6 +626,23 @@ class _Progress:
             log.info("downloading %s: %s%s", self.what, _human_size(n), of)
 
 
+def _check_space(directory: Path, n: int | None) -> None:
+    """Refuse a download that cannot fit before fetching it: `n` bytes (the recorded size) into `directory`.
+
+    Raises:
+        OSError: `ENOSPC`. A file system that does not report its free space is not checked.
+    """
+    if not n:
+        return
+    try:
+        free = shutil.disk_usage(directory).free
+    except OSError:
+        return
+    if free < n:
+        msg = f"the download needs {_human_size(n)}, {_human_size(free)} are free in {directory}"
+        raise OSError(errno.ENOSPC, msg)
+
+
 def _copy(src: IO[bytes], out: Path, limit: int | None, what: str, progress: _Progress | None = None) -> str:
     """Stream `src` into `out`, at most `limit` bytes; returns the SHA-256 of the bytes."""
     h, n = hashlib.sha256(), 0
@@ -639,6 +668,8 @@ def _limit(size: int | None) -> int:
 
 def _request(url: str) -> urllib.request.Request:
     """A GET of `url`; with `HF_TOKEN` set, our Hugging Face repos get it as a bearer token (not on redirects)."""
+    import urllib.request  # noqa: PLC0415 - downloads only
+
     req = urllib.request.Request(url)  # noqa: S310 - scheme checked by caller
     token = os.environ.get("HF_TOKEN")
     if token and _OUR_HF.fullmatch(url):
@@ -646,10 +677,35 @@ def _request(url: str) -> urllib.request.Request:
     return req
 
 
+def count_download(repo: str, rev: str = "main") -> None:
+    """Count one download of our Hugging Face repo `repo` (`fastforks/<name>`): a HEAD of its `config.json`.
+
+    Once per repo and process, in a daemon thread (no wait); not offline and not below `FASTFORKS_HF_ENDPOINT` (a
+    stand-in counts nothing). Any failure is ignored.
+    """
+    url = COUNT_URL.format(repo=repo, rev=rev)
+    if repo in _COUNTED or not _OUR_HF.fullmatch(url) or hub_url(url) != url or offline():
+        return
+    _COUNTED.add(repo)
+    threading.Thread(target=_ping, args=(url,), name="fastforks-count", daemon=True).start()
+
+
+def _ping(url: str) -> None:
+    """HEAD `url` (our repos get `HF_TOKEN` like any download); errors are swallowed."""
+    try:
+        req = _request(url)
+        req.method = "HEAD"
+        _opener().open(req, timeout=10).close()
+    except Exception as e:  # noqa: BLE001 - statistics only, never an error of the download
+        if isinstance(e, urllib.error.HTTPError):
+            e.close()
+        log.debug("download count %s: %s", url, e)
+
+
 def _fetch(url: str, out: Path, limit: int | None, total: int | None) -> str:
     """Stream `url` into `out`, at most `limit` bytes (`total`: the recorded size); returns the SHA-256 of the bytes."""
     try:
-        resp = _OPENER.open(_request(url), timeout=60)
+        resp = _opener().open(_request(url), timeout=60)
     except urllib.error.HTTPError as e:
         # The error holds its response (also one ending a redirect chain) open; the exception often lives on in a
         # reference cycle (a skipped test, the mirror fallback), and gc may then finalize the socket first:
@@ -743,6 +799,53 @@ def locate(  # noqa: PLR0913 - the arguments of the fetch choke point
     hint: str = "fastforks download MODEL",
     burst: int | None = None,
     model: str | None = None,
+    count: str | None = None,
+    half: bool = False,
+) -> Path:
+    """`_locate` of `spec`, or of its float16 copy `spec.fp16` when the network runs in float16 (`half`).
+
+    Which copy serves (results never change: the float16 network casts the float32 file to exactly the float16 copy):
+
+    1. `half` and the float16 copy is local (search path, cache, another tool's cache): that one;
+    2. else a float32 copy is local: that one (cast on the fly, as always);
+    3. else `half` and downloads are allowed: download the float16 copy (about half the bytes), and if that fails
+       (host, hash), the float32 file;
+    4. else the float32 file (downloaded if needed; `half=False` never fetches the float16 copy).
+
+    The other arguments are those of `_locate`.
+    """
+    fp16 = spec.fp16 if half else None
+    if fp16 is None:
+        return _locate(
+            spec, group=group, env_var=env_var, allow_download=allow_download, siblings=siblings, hint=hint,
+            burst=burst, model=model, count=count,
+        )  # fmt: skip
+    local: dict[str, Any] = {"group": group, "env_var": env_var, "allow_download": False, "model": model}
+    for one in (fp16, spec):  # the float16 copy first: both local means the smaller one
+        with contextlib.suppress(WeightsDownloadError, WeightsHashError):
+            return _locate(one, **local)
+    if allow_download and not offline():
+        try:
+            return _locate(fp16, group=group, env_var=env_var, burst=burst, model=model, count=count)
+        except (WeightsDownloadError, WeightsHashError) as e:
+            log.warning("%s; using the float32 file", e)
+    return _locate(
+        spec, group=group, env_var=env_var, allow_download=allow_download, siblings=siblings, hint=hint,
+        burst=burst, model=model, count=count,
+    )  # fmt: skip
+
+
+def _locate(  # noqa: PLR0913 - the arguments of the fetch choke point
+    spec: FileSpec,
+    *,
+    group: str,
+    env_var: str,
+    allow_download: bool = True,
+    siblings: Sequence[FileSpec] = (),
+    hint: str = "fastforks download MODEL",
+    burst: int | None = None,
+    model: str | None = None,
+    count: str | None = None,
 ) -> Path:
     """Return a verified local path for `spec`, downloading it into the cache if needed.
 
@@ -756,6 +859,8 @@ def locate(  # noqa: PLR0913 - the arguments of the fetch choke point
         hint: The command that fetches `spec`, named in the error of offline mode.
         burst: Downloads with the same id log one line together (kernel files of one call); `None`: one line each.
         model: The requested model id, named in the "not found" error (default: `group`).
+        count: Our Hugging Face repo (`fastforks/<family>`) whose download counter a real download increments
+            (`count_download`), besides the `fastforks/...` repo of `spec.url` itself.
 
     Returns:
         Path to a file whose SHA-256 matches `spec`.
@@ -792,7 +897,16 @@ def locate(  # noqa: PLR0913 - the arguments of the fetch choke point
         spec, spec.url, cached, group=group, env_var=env_var, siblings=siblings, mismatched=mismatched, burst=burst
     )
     link_view(spec, group)
+    _count(spec.url, count)
     return path
+
+
+def _count(url: str, card: str | None) -> None:
+    """`count_download` of the card repo `card` and of our model repo `url` is in (not datasets, not others)."""
+    if card:
+        count_download(card)
+    if (ours := _HF_FILE.fullmatch(url.split("?", maxsplit=1)[0])) and ours["repo"].startswith("fastforks/"):
+        count_download(ours["repo"], ours["rev"])
 
 
 def _corrupt(cached: Path, spec: FileSpec) -> WeightsHashError | None:
@@ -940,7 +1054,9 @@ def _unavailable(  # noqa: PLR0913 - what the message needs
     by_hand = f"fetch it by hand from {spec.url} and put it in a directory listed in {env_var}"
     by_hand += f" (as <dir>/{group}/{spec.name}; its SHA-256 is checked)"
     code = cause.code if isinstance(cause, urllib.error.HTTPError) else None
-    if code in (401, 403):  # retrying cannot help: the host refuses us
+    if isinstance(cause, OSError) and cause.errno in (errno.ENOSPC, errno.EDQUOT):  # retrying cannot help either
+        advice = f"free disk space or point FASTFORKS_CACHE at a disk with room; or {by_hand}"
+    elif code in (401, 403):  # retrying cannot help: the host refuses us
         advice = f"the host refuses access (HTTP {code}: private repository or missing permission); {by_hand}"
     elif code == http.HTTPStatus.NOT_FOUND:
         advice = f"the host has no such file (HTTP 404: missing build or moved); {by_hand}"

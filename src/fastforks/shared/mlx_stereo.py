@@ -330,10 +330,12 @@ def concat_volume(left: mx.array, right: mx.array, depth: int) -> mx.array:
     """Upstream's `build_concat_volume`: `[1, D, H, W, 2C]` of `[1, H, W, C]` features (left kept where `x >= d`)."""
     wd = left.shape[2]
     rp = mx.pad(right, [(0, 0), (0, 0), (depth, 0), (0, 0)])
-    cols = mx.arange(wd)[None, :, None]
+    # one comparison of two arrays: `x >= i` with a Python int `i` in the loop is written into the fused kernel's
+    # source, one Metal library per disparity (48 for gwcnet-gc, 0.25 s each on a first-ever call)
+    kept = (mx.arange(wd)[None, :] >= mx.arange(depth)[:, None])[:, None, :, None]  # `[D, 1, W, 1]`
     zero = mx.zeros((), left.dtype)
     slabs = [
-        mx.concatenate([mx.where(cols >= i, left[0], zero), rp[0, :, depth - i : depth - i + wd]], axis=-1)
+        mx.concatenate([mx.where(kept[i], left[0], zero), rp[0, :, depth - i : depth - i + wd]], axis=-1)
         for i in range(depth)
     ]
     return mx.stack(slabs)[None]

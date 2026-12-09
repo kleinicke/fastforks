@@ -6,7 +6,7 @@ from fastforks.shared import libnet
 
 RUNNERS = {
     "portable": libnet.Portable,
-    "kernels": libnet.PoolKernels,
+    "kernels": libnet.CNNKernels,
     "portable_mlx": libnet.Mlx,
     "kernels_mlx": libnet.Mlx,
 }

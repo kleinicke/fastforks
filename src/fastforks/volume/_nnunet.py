@@ -3,7 +3,8 @@
 Ported from nnunetv2 2.8.1 (`nnUNetPredictor`, `DefaultPreprocessor`, `LabelManager`, Apache-2.0) and
 dynamic_network_architectures 0.4.4 (`PlainConvUNet`, `ResidualEncoderUNet`, Apache-2.0); the networks keep
 upstream's state-dict keys. 2D configurations run as 3D networks with depth-1 kernels on one slice per window (the
-same sums). Resampling and the nonzero mask are `fastforks.volume._resample`. Differences, all on purpose:
+same sums). The plans are read by `fastforks.volume._plan` (no torch); resampling and the nonzero mask are
+`fastforks.volume._resample`. Differences, all on purpose:
 
 * Everything runs on the model's device (upstream: numpy / scipy on the CPU between the network calls).
 * The `[classes, D, H, W]` logits are never held in full when no resampling back is needed (3D): windows are
@@ -18,253 +19,48 @@ import itertools
 import math
 from bisect import bisect_right
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, cast
 
 import torch
 import torch.nn.functional as F
 from torch import nn
 
-from fastforks._core.errors import InputError, WeightsError
+from fastforks._core.errors import InputError
 from fastforks._core.tracing import exporting_for_mlx, in_onnx_export
 from fastforks._core.upload import to_device
 from fastforks.volume import _resample
+from fastforks.volume._plan import _2D, MAX_RESAMPLED_VOXELS, Norm, Plan, depth_slices, read_plan, sliding_steps
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping, Sequence
 
 __all__ = ["Encoder", "Norm", "Plan", "Predictor", "UNet", "gaussian", "read_plan", "sliding_steps"]
 
-_MAX_RESAMPLED_VOXELS = 10**9  # 4 GB as float32: above it a wrong spacing is far likelier than a real scan
 _DECODER_TILE_BYTES = 144 << 20  # FP16 concatenated input to the first decoder convolution
 _LARGE_DECODER_TILE_BYTES = 320 << 20  # fixed: larger bands amortize transposition at two-window resolution
 _BAND_TRANSPOSE_BYTES = 2 * _LARGE_DECODER_TILE_BYTES  # whole upsampled map size that benefits from banding
+_TAPS_UP_ELEMENTS = 1 << 21  # fixed: below it the cuDNN transpose is as fast or faster (8^3 x 320: 0.072 vs 0.082 ms)
 _HEAD_TILE_BYTES = 128 << 20  # FP16 output budget per segmentation projection
 # fixed: `_ConvNormAct.forward_` convolves depth slabs of about this size, for maps of at least four slabs (224^3, 32
 # channels: 20 slices; nnFoundation-CNN at 200^3: 2 % slower, peak 2325 -> 2092 MiB)
 _SLAB_BYTES = 64 << 20
-_DNA = "dynamic_network_architectures.architectures.unet."
-_ARCHS = {_DNA + "PlainConvUNet": "plain", _DNA + "ResidualEncoderUNet": "resenc"}
-_NORMS = (
-    "CTNormalization",
-    "ZScoreNormalization",
-    "NoNormalization",
-    "RescaleTo01Normalization",
-    "RGBTo0_1Normalization",
-)
-_2D = 2
+_STATS_ELEMENTS = 8 << 20  # fixed: float64 z-score statistics over 32 MiB float32 slices (64 MiB float64 copies)
 
 
-@dataclass(frozen=True)
-class Norm:
-    """Intensity normalisation of one input channel (nnU-Net's `normalization_schemes` + intensity properties)."""
+def conv3d(
+    conv: nn.Conv3d, x: torch.Tensor, bias: torch.Tensor | None, padding: Sequence[int] | None = None
+) -> torch.Tensor:
+    """`conv`'s convolution of `x` with `bias` (`padding` replaces its own), as `F.conv3d`.
 
-    scheme: str
-    use_mask: bool = False
-    mean: float = 0.0
-    std: float = 1.0
-    lower: float = 0.0  # percentile_00_5
-    upper: float = 0.0  # percentile_99_5
-
-
-@dataclass(frozen=True)
-class Plan:
-    """What inference needs from `plans.json` + `dataset.json` (one configuration, e.g. `3d_fullres`).
-
-    2D configurations are stored lifted to 3D: patch `(1, y, x)`, kernels and strides `(1, k, k)`, spacing
-    `(None, y, x)` (the first axis keeps the input's spacing).
+    A convolution the kernels runners mark `half_acc` (`fuse_blocks`) runs on `cudnn_hacc` in float16 inference: fp16
+    accumulation, tuned plans (the first heuristic plan is up to 2.4x slower on some nnU-Net 3x3x3 geometries).
     """
+    pad = conv.padding if padding is None else padding
+    if getattr(conv, "half_acc", False) and x.is_cuda and x.dtype == torch.float16 and not torch.is_grad_enabled():
+        from fastforks.kernels import cudnn_hacc  # noqa: PLC0415 - kernels only
 
-    patch_size: tuple[int, int, int]
-    spacing: tuple[float | None, float, float]
-    norms: tuple[Norm, ...]
-    features: tuple[int, ...]
-    kernel_sizes: tuple[tuple[int, ...], ...]
-    strides: tuple[tuple[int, ...], ...]
-    n_conv_encoder: tuple[int, ...]  # convs per stage (plain) or residual blocks per stage (resenc)
-    n_conv_decoder: tuple[int, ...]
-    labels: Mapping[int, str]  # output label -> name
-    network: str = "plain"  # "plain" (PlainConvUNet) or "resenc" (ResidualEncoderUNet)
-    dims: int = 3
-    stem: int | None = None  # resenc stem channels (None: features[0])
-    regions: tuple[int, ...] | None = None  # region-based training: the label of each sigmoid head, in order
-    transpose_forward: tuple[int, ...] = (0, 1, 2)
-    transpose_backward: tuple[int, ...] = (0, 1, 2)
-    conv_bias: bool = True
-    norm_eps: float = 1e-5
-    slope: float = 0.01
-    resample_data: tuple[str, Mapping[str, Any]] = ("resample_data_or_seg_to_shape", {"order": 3, "order_z": 0})
-    resample_logits: tuple[str, Mapping[str, Any]] = ("resample_data_or_seg_to_shape", {"order": 1, "order_z": 0})
-    extra: Mapping[str, Any] = field(default_factory=dict)
-
-    @property
-    def n_outputs(self) -> int:
-        """Segmentation heads: one per region, or background + the labels."""
-        return len(self.regions) if self.regions is not None else len(self.labels) + 1
-
-    @property
-    def n_labels(self) -> int:
-        """Largest output label + 1."""
-        return max(self.labels, default=0) + 1
-
-
-def _ints(v: Sequence[Any]) -> tuple[int, ...]:
-    return tuple(int(i) for i in v)
-
-
-def _per_stage(v: Any, n: int) -> list[Any]:  # noqa: ANN401 - an int or a list in the plans
-    return list(v) if isinstance(v, (list, tuple)) else [v] * n
-
-
-def _network(conf: Mapping[str, Any]) -> dict[str, Any]:
-    """The `Plan` fields of the network: type, features, kernels, strides, convs / blocks, bias, eps, slope."""
-    if "architecture" in conf:
-        arch = conf["architecture"]
-        name = arch.get("network_class_name")
-        if name not in _ARCHS:
-            msg = f"nnU-Net network {name!r}: only {', '.join(_ARCHS)} are supported"
-            raise WeightsError(msg)
-        a = arch["arch_kwargs"]
-        n = int(a.get("n_stages", len(a["features_per_stage"])))
-        kind = _ARCHS[name]
-        enc = a["n_conv_per_stage"] if kind == "plain" else a["n_blocks_per_stage"]
-        if kind == "resenc" and "BottleneckD" in str(a.get("block", "")):
-            msg = "nnU-Net ResidualEncoderUNet with BottleneckD blocks is not supported"
-            raise WeightsError(msg)
-        nonlin = str(a.get("nonlin"))
-        if "InstanceNorm" not in str(a.get("norm_op")) or not ("LeakyReLU" in nonlin or nonlin.endswith(".ReLU")):
-            msg = f"nnU-Net {name} with {a.get('norm_op')} / {nonlin}: only InstanceNorm + (Leaky)ReLU"
-            raise WeightsError(msg)
-        slope = float((a.get("nonlin_kwargs") or {}).get("negative_slope", 0.01)) if "Leaky" in nonlin else 0.0
-        return {
-            "network": kind,
-            "features": _ints(_per_stage(a["features_per_stage"], n)),
-            "kernel_sizes": _per_stage(a["kernel_sizes"], n),
-            "strides": _per_stage(a["strides"], n),
-            "n_conv_encoder": _ints(_per_stage(enc, n)),
-            "n_conv_decoder": _ints(_per_stage(a["n_conv_per_stage_decoder"], n - 1)),
-            "conv_bias": bool(a.get("conv_bias", kind == "plain")),
-            "norm_eps": float((a.get("norm_op_kwargs") or {}).get("eps", 1e-5)),
-            "slope": slope,
-            "stem": a.get("stem_channels"),
-        }
-    if conf.get("UNet_class_name") == "PlainConvUNet":  # legacy plans (nnU-Net < 2.3): fixed norm / nonlin
-        kernels = conf["conv_kernel_sizes"]
-        base, top = int(conf["UNet_base_num_features"]), int(conf["unet_max_num_features"])
-        return {
-            "network": "plain",
-            "features": tuple(min(base * 2**i, top) for i in range(len(kernels))),
-            "kernel_sizes": kernels,
-            "strides": conf["pool_op_kernel_sizes"],
-            "n_conv_encoder": _ints(conf["n_conv_per_stage_encoder"]),
-            "n_conv_decoder": _ints(conf["n_conv_per_stage_decoder"]),
-        }
-    msg = f"nnU-Net network {conf.get('UNet_class_name')!r}: only PlainConvUNet / ResidualEncoderUNet are supported"
-    raise WeightsError(msg)
-
-
-def configuration_of(plans: Mapping[str, Any], configuration: str) -> dict[str, Any]:
-    """One configuration of `plans.json` with nnU-Net's inheritance resolved (the child's keys win).
-
-    Raises:
-        WeightsError: No such configuration.
-    """
-    confs = plans.get("configurations", {})
-    if configuration not in confs:
-        msg = f"plans.json has no configuration {configuration!r} (has: {', '.join(confs)})"
-        raise WeightsError(msg)
-    conf = dict(confs[configuration])
-    while "inherits_from" in conf:
-        parent = dict(confs[conf.pop("inherits_from")])
-        conf = {**parent, **conf}
-    return conf
-
-
-def _labels(dataset: Mapping[str, Any]) -> tuple[dict[int, str], tuple[int, ...] | None, int]:
-    """Output label -> name, the region class order (or `None`), and the number of heads."""
-    labels = {k: v for k, v in dict(dataset["labels"]).items() if k != "ignore"}
-    if any(isinstance(v, (list, tuple)) and len(v) > 1 for v in labels.values()):
-        order = dataset.get("regions_class_order")
-        regions = [k for k, v in labels.items() if v not in (0, [0])]
-        if order is None or len(order) != len(regions):
-            msg = f"region-based nnU-Net labels need one regions_class_order entry per region ({len(regions)})"
-            raise WeightsError(msg)
-        return {int(c): r for c, r in zip(order, regions, strict=True)}, _ints(order), len(regions)
-    ids = sorted(int(v[0] if isinstance(v, (list, tuple)) else v) for v in labels.values())
-    if ids != list(range(len(ids))):
-        msg = f"nnU-Net labels must be 0 .. n - 1, got {ids}"
-        raise WeightsError(msg)
-    named = {int(v[0] if isinstance(v, (list, tuple)) else v): k for k, v in labels.items()}
-    return {k: n for k, n in named.items() if k}, None, len(ids)
-
-
-def _lift(v: Sequence[Any], dims: int) -> tuple[int, ...]:
-    return (1, *_ints(v)) if dims == _2D else _ints(v)
-
-
-def read_plan(plans: Mapping[str, Any], dataset: Mapping[str, Any], configuration: str = "3d_fullres") -> Plan:
-    """The `Plan` of one configuration of an nnU-Net v2 export (legacy and current plans formats).
-
-    Raises:
-        WeightsError: No such configuration, a cascade stage, an unsupported network, normalisation or resampling.
-    """
-    conf = configuration_of(plans, configuration)
-    if conf.get("previous_stage"):
-        msg = f"{configuration!r} is a cascade stage (needs the {conf['previous_stage']!r} prediction): not supported"
-        raise WeightsError(msg)
-    net = _network(conf)
-    labels, regions, heads = _labels(dataset)
-    dims = len(conf["patch_size"])
-    if dims not in {2, 3}:
-        msg = f"nnU-Net {dims}D configurations are not supported"
-        raise WeightsError(msg)
-    props = plans.get("foreground_intensity_properties_per_channel", {})
-    masks = conf.get("use_mask_for_norm", [False] * len(conf["normalization_schemes"]))
-    norms = []
-    for c, (scheme, mask) in enumerate(zip(conf["normalization_schemes"], masks, strict=True)):
-        if scheme not in _NORMS:
-            msg = f"nnU-Net normalisation {scheme!r} is not supported ({', '.join(_NORMS)})"
-            raise WeightsError(msg)
-        p = props.get(str(c), {})
-        norms.append(
-            Norm(
-                scheme,
-                bool(mask),
-                float(p.get("mean", 0.0)),
-                float(p.get("std", 1.0)),
-                float(p.get("percentile_00_5", 0.0)),
-                float(p.get("percentile_99_5", 0.0)),
-            )
-        )
-    resampling = []
-    for key in ("resampling_fn_data", "resampling_fn_probabilities"):
-        fn = conf.get(key, "resample_data_or_seg_to_shape")
-        if fn not in _resample.RESAMPLERS:
-            msg = f"nnU-Net {key} {fn!r} is not supported ({', '.join(_resample.RESAMPLERS)})"
-            raise WeightsError(msg)
-        resampling.append((fn, dict(conf.get(key + "_kwargs") or {})))
-    spacing = tuple(float(s) for s in conf["spacing"])
-    plan = Plan(
-        patch_size=_lift(conf["patch_size"], dims),  # ty: ignore[invalid-argument-type]
-        spacing=(None, *spacing) if dims == _2D else spacing,  # ty: ignore[invalid-argument-type]
-        norms=tuple(norms),
-        features=net.pop("features"),
-        kernel_sizes=tuple(_lift(k, dims) for k in net.pop("kernel_sizes")),
-        strides=tuple(_lift(s, dims) for s in net.pop("strides")),
-        n_conv_encoder=net.pop("n_conv_encoder"),
-        n_conv_decoder=net.pop("n_conv_decoder"),
-        labels=labels,
-        dims=dims,
-        regions=regions,
-        transpose_forward=_ints(plans.get("transpose_forward", (0, 1, 2))),
-        transpose_backward=_ints(plans.get("transpose_backward", (0, 1, 2))),
-        resample_data=resampling[0],
-        resample_logits=resampling[1],
-        **net,
-    )
-    if plan.n_outputs != heads:  # pragma: no cover - _labels guarantees it
-        msg = f"nnU-Net heads: {plan.n_outputs} != {heads}"
-        raise WeightsError(msg)
-    return plan
+        return cudnn_hacc.conv_half_acc(x, conv.weight, bias, pad, conv.stride, conv.dilation, tune=True)  # ty: ignore[invalid-argument-type]
+    return F.conv3d(x, conv.weight, bias, conv.stride, pad, conv.dilation, conv.groups)
 
 
 class _ConvNormAct(nn.Module):
@@ -293,7 +89,7 @@ class _ConvNormAct(nn.Module):
         if conv.bias is not None and exporting_for_mlx():
             # The instance norm removes any per-channel constant: on MLX the bias is one more pass over the map.
             return self.norm_act(F.conv3d(x, conv.weight, None, conv.stride, conv.padding, conv.dilation, conv.groups))
-        return self.norm_act(conv(x))
+        return self.norm_act(conv3d(conv, x, conv.bias))
 
     def norm_act(self, y: torch.Tensor) -> torch.Tensor:
         """`leaky_relu(norm(y))` as one scale / shift per channel: `InstanceNorm3d` on `channels_last_3d` is slow."""
@@ -357,17 +153,17 @@ def _conv_slabs_(conv: nn.Conv3d, y: torch.Tensor, bias: torch.Tensor | None, de
     A slab reads one slice beyond either end. Its output overwrites the slices no later slab reads; its last slice,
     which the next slab still reads, is written once that slab has run. Peak: `y` and about two slabs, not two maps.
     """
-    d, w, pad = y.shape[2], conv.weight, tuple(int(p) for p in conv.padding)  # `slab_depth`: no string padding
+    d, pad = y.shape[2], tuple(int(p) for p in conv.padding)  # `slab_depth`: no string padding, stride 1
     inner = (0, *pad[1:])
     held: torch.Tensor | None = None
     for a in range(0, d, depth):
         b = min(a + depth, d)
         if a == 0:  # the volume's ends: zero padding, the slice past the slab dropped
-            out = F.conv3d(y[:, :, : b + 1], w, bias, 1, pad)[:, :, :b]
+            out = conv3d(conv, y[:, :, : b + 1], bias)[:, :, :b]
         elif b == d:
-            out = F.conv3d(y[:, :, a - 1 :], w, bias, 1, pad)[:, :, 1:]
+            out = conv3d(conv, y[:, :, a - 1 :], bias)[:, :, 1:]
         else:
-            out = F.conv3d(y[:, :, a - 1 : b + 1], w, bias, 1, inner)
+            out = conv3d(conv, y[:, :, a - 1 : b + 1], bias, inner)
         if held is not None:
             y[:, :, a - 1].copy_(held)
         y[:, :, a : b - 1].copy_(out[:, :, :-1])
@@ -397,7 +193,8 @@ class _Stacked(nn.Module):
 class _AvgPool(nn.Module):
     """`nn.AvgPool3d(stride, stride)` as a float32 sum of strided views that keeps `channels_last_3d`.
 
-    avg_pool3d copies such inputs to contiguous and back (192^3, 32 channels: 20 ms vs 7 ms).
+    avg_pool3d copies such inputs to contiguous and back (192^3, 32 channels: 20 ms vs 7 ms). CUDA float16: one mean
+    over a split view of the same layout (224^3, 32 channels: 1.9 ms vs 10.4 ms; the sum order differs, 1 ulp in ~5e6).
     """
 
     def __init__(self, stride: tuple[int, ...]) -> None:
@@ -406,6 +203,11 @@ class _AvgPool(nn.Module):
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         dims = x.shape[2:]
+        if x.is_cuda and x.dtype == torch.float16:
+            v = x[(..., *(slice(0, s * (n // s)) for s, n in zip(self.stride, dims, strict=True)))].movedim(1, -1)
+            split = [k for s, n in zip(self.stride, dims, strict=True) for k in (n // s, s)]
+            v = v.reshape(x.shape[0], *split, x.shape[1])
+            return v.mean(dim=tuple(range(2, 2 * len(dims) + 1, 2))).movedim(-1, 1)
         views = (
             x[(..., *(slice(o, o + s * (n // s), s) for o, s, n in zip(offs, self.stride, dims, strict=True)))]
             for offs in itertools.product(*(range(s) for s in self.stride))
@@ -451,10 +253,7 @@ class _BasicBlock(nn.Module):
             residual_epilogue = vol_norm.residual_act_
             if vol_norm.residual_supported(y, res):
                 conv = self.conv2.conv
-                if depth:
-                    y = _conv_slabs_(conv, y, None, depth)
-                else:
-                    y = F.conv3d(y, conv.weight, None, conv.stride, conv.padding, conv.dilation, conv.groups)
+                y = _conv_slabs_(conv, y, None, depth) if depth else conv3d(conv, y, None)
                 if vol_norm.residual_supported(y, res):
                     norm = self.conv2.norm
                     return vol_norm.norm_act_(
@@ -560,7 +359,7 @@ class _Decoder(nn.Module):
                 if skip.numel() * skip.element_size() >= _BAND_TRANSPOSE_BYTES:
                     x = _decode_into_skip(stage, x, skip, depth, up=cast("nn.ConvTranspose3d", up))
                 else:
-                    x = _decode_into_skip(stage, up(x), skip, depth)
+                    x = _decode_into_skip(stage, _upsample(cast("nn.ConvTranspose3d", up), x), skip, depth)
                 del skip
             else:
                 x = stage(_cat_consuming(up, x, pending.pop()))
@@ -612,13 +411,13 @@ def _decode_into_skip(
             stride = up.stride[0]
             start_plane, stop_plane = lo // stride, (hi + stride - 1) // stride
             offset = start_plane * stride
-            upsampled = up(source[:, :, start_plane:stop_plane])[:, :, lo - offset : hi - offset]
+            upsampled = _upsample(up, source[:, :, start_plane:stop_plane])[:, :, lo - offset : hi - offset]
         joined = torch.cat((upsampled, skip[:, :, lo:hi]), dim=1).contiguous(memory_format=torch.channels_last_3d)
         del upsampled
         if start > 0 and stop < depth:
-            part = F.conv3d(joined, conv.weight, None, padding=inner)
+            part = conv3d(conv, joined, None, inner)
         else:
-            part = F.conv3d(joined, conv.weight, None, padding=padding)[:, :, start - lo : stop - lo]
+            part = conv3d(conv, joined, None)[:, :, start - lo : stop - lo]
         if held is not None:
             skip[:, :, start - 1].copy_(held)
         if stop < depth:
@@ -647,7 +446,55 @@ def _cat_consuming(up: nn.Module, x: torch.Tensor, skip: torch.Tensor) -> torch.
     out = torch.empty((skip.shape[0], 2 * c, *skip.shape[2:]), dtype=skip.dtype, device=skip.device, memory_format=fmt)
     out[:, c:].copy_(skip)
     del skip
-    out[:, :c].copy_(up(x))  # the transposed conv makes the skip's channel count
+    _upsample(cast("nn.ConvTranspose3d", up), x, out[:, :c])  # the transposed conv makes the skip's channel count
+    return out
+
+
+def _upsample(up: nn.ConvTranspose3d, x: torch.Tensor, out: torch.Tensor | None = None) -> torch.Tensor:
+    """`up(x)`, written into `out` when given.
+
+    Inference on CUDA float16 with kernel = stride (no overlapping taps): a 1x1 convolution to `taps * cout` channels,
+    its bias added while scattering the taps into place. cuDNN runs the transpose as a strided dgrad plus a separate
+    bias pass (64^3 x 64 -> 128^3 x 32 into a concat slice: 2.96 -> 1.35 ms). A GEMM is as fast but allocates the
+    cuBLAS workspace (+32 MiB peak in these cuDNN-only networks).
+    """
+    s = up.stride
+    if (
+        not x.is_cuda
+        or x.dtype != torch.float16
+        or torch.is_grad_enabled()
+        or torch.compiler.is_compiling()
+        or torch.jit.is_tracing()
+        or in_onnx_export()
+        or exporting_for_mlx()
+        or up.kernel_size != s
+        or any(up.padding)
+        or any(up.output_padding)
+        or any(d != 1 for d in up.dilation)
+        or up.groups != 1
+        or x.numel() < _TAPS_UP_ELEMENTS
+    ):
+        y = up(x)
+        return y if out is None else out.copy_(y)
+    n, cin, d, h, w = x.shape
+    cout = up.out_channels
+    # [cin, cout, sd, sh, sw] -> one output channel per (sd, sh, sw, cout)
+    weight = up.weight.permute(2, 3, 4, 1, 0).reshape(-1, cin, 1, 1, 1)
+    taps = F.conv3d(x, weight.contiguous(memory_format=torch.channels_last_3d))
+    taps = taps.permute(0, 2, 3, 4, 1).reshape(n, d, h, w, *s, cout)
+    if out is None:
+        out = torch.empty(
+            (n, cout, d * s[0], h * s[1], w * s[2]),
+            dtype=x.dtype,
+            device=x.device,
+            memory_format=torch.channels_last_3d,
+        )
+    view = out.permute(0, 2, 3, 4, 1).unflatten(1, (d, s[0])).unflatten(3, (h, s[1])).unflatten(5, (w, s[2]))
+    view = view.permute(0, 1, 3, 5, 2, 4, 6, 7)
+    if up.bias is None:
+        view.copy_(taps)
+    else:
+        torch.add(taps, up.bias, out=view)
     return out
 
 
@@ -711,19 +558,6 @@ def gaussian(
     return to_device(g, device)
 
 
-def sliding_steps(size: Sequence[int], patch: Sequence[int], step: float) -> list[list[int]]:
-    """nnU-Net's window starts per axis (`compute_steps_for_sliding_window`, `size` >= `patch`; patch 1: all slices)."""
-    out = []
-    for i, k in zip(size, patch, strict=True):
-        if k == 1:  # the slice axis of a 2D configuration
-            out.append(list(range(i)))
-            continue
-        n = math.ceil((i - k) / (k * step)) + 1
-        actual = (i - k) / (n - 1) if n > 1 else 99999999999
-        out.append([round(actual * j) for j in range(n)])
-    return out
-
-
 def nonzero_extent(nz: torch.Tensor) -> list[tuple[int, int] | None]:
     """Per axis of a mask, `(first, last + 1)` of its nonzero entries (`None`: none), with one host sync."""
     rows = []
@@ -737,6 +571,21 @@ def nonzero_extent(nz: torch.Tensor) -> list[tuple[int, int] | None]:
 def _bbox(nz: torch.Tensor) -> tuple[slice, ...]:
     """nnU-Net's `crop_to_nonzero` box of a nonzero mask (all of the volume if it is empty)."""
     return tuple(slice(*e) if e else slice(0, n) for e, n in zip(nonzero_extent(nz), nz.shape, strict=True))
+
+
+def zscore_stats(v: torch.Tensor) -> tuple[torch.Tensor, float]:
+    """float64 mean (returned as float32 on `v`'s device) and `max(population std, 1e-8)` of `v`.
+
+    CUDA: two passes on the device over 32 MiB slices; else on the CPU (MPS has no float64).
+    """
+    if not v.is_cuda:
+        d = v.cpu().double()
+        return d.mean().float().to(v.device), max(float(d.std(correction=0)), 1e-8)
+    flat, n = v.reshape(-1), v.numel()
+    parts = [flat[i : i + _STATS_ELEMENTS] for i in range(0, n, _STATS_ELEMENTS)]
+    mean = torch.stack([p.sum(dtype=torch.float64) for p in parts]).sum() / n
+    var = torch.stack([(p.double() - mean).square_().sum() for p in parts]).sum() / n
+    return mean.float(), max(float(var.sqrt()), 1e-8)
 
 
 def _normalise(
@@ -761,11 +610,11 @@ def _normalise(
             v = v.clamp(n.lower, n.upper).sub_(n.mean).div_(std)
         elif n.scheme == "ZScoreNormalization":
             if n.use_mask and mask is not None:
-                sel = v[mask].cpu().double()  # float64 on the CPU: MPS has none
-                v = torch.where(mask, (v - sel.mean().float()) / max(float(sel.std(correction=0)), 1e-8), v)
+                mean, std = zscore_stats(v[mask])
+                v = torch.where(mask, (v - mean) / std, v)
             else:
-                d = v.cpu().double()
-                v = (v - d.mean().float()) / max(float(d.std(correction=0)), 1e-8)
+                mean, std = zscore_stats(v)
+                v = (v - mean) / std
         elif n.scheme == "RescaleTo01Normalization":
             v = (v - v.min()) / torch.clamp(v.max() - v.min(), min=1e-8)
         elif n.scheme == "RGBTo0_1Normalization":
@@ -789,16 +638,6 @@ def _pad(x: torch.Tensor, patch: Sequence[int]) -> tuple[torch.Tensor, tuple[sli
 
 def _labels_dtype(n: int) -> torch.dtype:
     return torch.uint8 if n <= 256 else torch.int16  # noqa: PLR2004
-
-
-def _depth_slices(start: int, length: int, capacity: int) -> tuple[tuple[slice, slice], ...]:
-    """Pair each physical ring-buffer span with its corresponding span in the incoming window."""
-    at = start % capacity
-    lead = min(length, capacity - at)
-    first = (slice(at, at + lead), slice(0, lead))
-    if lead == length:
-        return (first,)
-    return first, (slice(0, length - lead), slice(lead, length))
 
 
 @dataclass
@@ -868,7 +707,7 @@ class Predictor:
         target = self.target_spacing(sp)
         new = _resample.new_shape(shape, sp, target)
         voxels = math.prod(new) * x.shape[0]
-        if min(new) < 1 or voxels > _MAX_RESAMPLED_VOXELS:
+        if min(new) < 1 or voxels > MAX_RESAMPLED_VOXELS:
             msg = (
                 f"resampling the {tuple(volume.shape[1:])} volume from {tuple(spacing)} mm to the model's "
                 f"{tuple(self.target_spacing(sp))} mm gives {tuple(new)} voxels"
@@ -908,16 +747,28 @@ class Predictor:
         ):
             seg = self._stream_resampled(x, keep, cropped)
         else:
-            logits = self._accumulate(x, full=resample or p.dims == _2D)
-            if logits.dim() == 3:  # noqa: PLR2004 - already labels
-                seg = logits[keep]
-            else:
-                inner = logits[(slice(None), *keep)]
-                del logits
-                seg = self._decide_resampled(inner, cropped, current, sp)
+            seg = self._segment(x, keep, cropped, current, sp, full=resample or p.dims == _2D)
         out = torch.zeros(tuple(full[t] for t in p.transpose_forward), dtype=_labels_dtype(p.n_labels), device=x.device)
         out[box] = seg.to(out.dtype)
         return out.permute(*p.transpose_backward)
+
+    def _segment(  # noqa: PLR0913 - `__call__`'s geometry
+        self,
+        x: torch.Tensor,
+        keep: Sequence[slice],
+        shape: Sequence[int],
+        current: Sequence[float],
+        new: Sequence[float],
+        *,
+        full: bool,
+    ) -> torch.Tensor:
+        """Labels of the preprocessed, padded `x`, cut to `keep`; `full`: through the logits resampled to `shape`."""
+        logits = self._accumulate(x, full=full)
+        if logits.dim() == 3:  # noqa: PLR2004 - already labels
+            return logits[tuple(keep)]
+        inner = logits[(slice(None), *keep)]
+        del logits
+        return self._decide_resampled(inner, shape, current, new)
 
     def decide(self, logits: torch.Tensor, c0: int = 0, seg: torch.Tensor | None = None) -> torch.Tensor:
         """Labels of logits `[heads, ...]` (argmax; regions: sigmoid > 0.5 in class order, later wins)."""
@@ -1105,7 +956,7 @@ class Predictor:
         for i, a in enumerate(steps[0]):
             self._sweep(x, acc, n, [(a, b, c) for b in steps[1] for c in steps[2]], self.nets)
             end = steps[0][i + 1] if i + 1 < len(steps[0]) else d
-            for physical, local in _depth_slices(a, end - a, k0):
+            for physical, local in depth_slices(a, end - a, k0):
                 done = acc[:, :, physical]
                 values = self._average(done, n[physical]) if n is not None else done[0]
                 yield a + local.start, values
@@ -1147,7 +998,7 @@ class Predictor:
                 stop = min(k + tile, k0)
                 for chunk, features in batches:
                     for j, position in enumerate(chunk):
-                        self._merge_head_tile(acc, n, head(features[j : j + 1, :, k:stop])[0], position, k)
+                        self._merge_head_tile(acc, n, head, features[j : j + 1, :, k:stop], position, k)
                     del features
                 ready = min(a + stop, end) - (a + k)
                 if ready <= 0:
@@ -1160,7 +1011,7 @@ class Predictor:
         acc: torch.Tensor, norm: torch.Tensor | None, start: int, length: int
     ) -> Iterator[tuple[int, torch.Tensor]]:
         """Yield completed scores, then reset the corresponding ring slots for reuse."""
-        for physical, local in _depth_slices(start, length, acc.shape[2]):
+        for physical, local in depth_slices(start, length, acc.shape[2]):
             values = acc[0, :, physical]
             if norm is not None:
                 values.div_(norm[physical])
@@ -1207,7 +1058,7 @@ class Predictor:
                             last = min(stop, position[0] + patch_depth)
                             if at < last:
                                 cut = features[j : j + 1, :, at - offset : last - offset]
-                                self._merge_head_tile(acc, norm, head(cut)[0], position, at - position[0])
+                                self._merge_head_tile(acc, norm, head, cut, position, at - position[0])
                                 del cut
                         del features
                     del batches
@@ -1238,7 +1089,13 @@ class Predictor:
         Depth indices wrap at the capacity of `acc` and `n` for slab prediction.
         """
         k0, k1, k2 = self.plan.patch_size
-        if tiling := self._head_tiling(x, nets):
+        tiling = self._head_tiling(x, nets)
+        if tiling is None and (net := self._head_net(x, nets)):
+            from fastforks.kernels.vol_norm import head_supported  # noqa: PLC0415 - kernels mode only
+
+            # the whole window as one tile: the head is fused into the accumulation (no logits)
+            tiling = (net, k0) if head_supported(net.decoder.seg_layers[-1]) else None
+        if tiling:
             self._sweep_tiled_head(x, acc, n, starts, tiling)
             return
         weighted_add = None
@@ -1254,7 +1111,7 @@ class Predictor:
                 y.mul_(self._gauss)  # keep the product rounded before adding to the FP16 maps
             for i, (a, b, c) in enumerate(chunk):
                 ys, xs = slice(b, b + k1), slice(c, c + k2)
-                for physical, local in _depth_slices(a, k0, acc.shape[2]):
+                for physical, local in depth_slices(a, k0, acc.shape[2]):
                     if fuse and weighted_add is not None:
                         weighted_add(acc[0, :, physical, ys, xs], y[0, i, :, local], self._gauss[local])
                     else:
@@ -1263,9 +1120,8 @@ class Predictor:
                         n[physical, ys, xs] += self._gauss[local]
             del y  # free this batch of window logits before running the next network forward
 
-    def _head_tiling(self, x: torch.Tensor, nets: Sequence[nn.Module]) -> tuple[UNet, int] | None:
-        k0, k1, k2 = self.plan.patch_size
-        plane_bytes = 2 * self.plan.n_outputs * k1 * k2
+    def _head_net(self, x: torch.Tensor, nets: Sequence[nn.Module]) -> UNet | None:
+        """The one network whose segmentation head can run per window depth tile (kernels mode)."""
         if (
             self.cuda_kernels
             and x.is_cuda
@@ -1274,10 +1130,16 @@ class Predictor:
             and not self.mirror_axes
             and len(nets) == 1
             and isinstance(nets[0], UNet)
-            and k0 > 1
-            and plane_bytes * k0 > 4 * _HEAD_TILE_BYTES
+            and self.plan.patch_size[0] > 1
         ):
-            return nets[0], math.ceil(_HEAD_TILE_BYTES / plane_bytes)
+            return nets[0]
+        return None
+
+    def _head_tiling(self, x: torch.Tensor, nets: Sequence[nn.Module]) -> tuple[UNet, int] | None:
+        k0, k1, k2 = self.plan.patch_size
+        plane_bytes = 2 * self.plan.n_outputs * k1 * k2
+        if (net := self._head_net(x, nets)) and plane_bytes * k0 > 4 * _HEAD_TILE_BYTES:
+            return net, math.ceil(_HEAD_TILE_BYTES / plane_bytes)
         return None
 
     def _decoded_windows(
@@ -1302,25 +1164,43 @@ class Predictor:
         for chunk, features in self._decoded_windows(x, starts, net):
             for i, position in enumerate(chunk):
                 for k in range(0, kd, depth):
-                    self._merge_head_tile(acc, n, head(features[i : i + 1, :, k : k + depth])[0], position, k)
+                    self._merge_head_tile(acc, n, head, features[i : i + 1, :, k : k + depth], position, k)
             del features
 
-    def _merge_head_tile(
-        self, acc: torch.Tensor, n: torch.Tensor | None, scores: torch.Tensor, position: tuple[int, int, int], k: int
+    def _merge_head_tile(  # noqa: PLR0913, PLR0917 - the head runs here, fused into the accumulation where it can
+        self,
+        acc: torch.Tensor,
+        n: torch.Tensor | None,
+        head: nn.Module,
+        features: torch.Tensor,
+        position: tuple[int, int, int],
+        k: int,
     ) -> None:
-        from fastforks.kernels.vol_norm import accumulate_  # noqa: PLC0415 - kernels mode only
+        from fastforks.kernels import vol_norm  # noqa: PLC0415 - kernels mode only
 
         a, b, c = position
-        depth, height, width = scores.shape[1:]
+        depth, height, width = features.shape[2:]
         ys, xs = slice(b, b + height), slice(c, c + width)
-        fused = scores.permute(1, 2, 3, 0).is_contiguous()
-        if not fused:
+        scores = fused_head = None
+        if (
+            isinstance(head, nn.Conv3d)  # narrows for ty; head_supported checks it
+            and head.bias is not None
+            and vol_norm.head_supported(head)
+            and features[0].permute(1, 2, 3, 0).is_contiguous()
+        ):
+            fused_head = (head.weight.reshape(head.out_channels, -1).float(), head.bias)  # [C, 32]: tiny, per tile
+        else:
+            scores = head(features)[0]
+        fused = scores is None or scores.permute(1, 2, 3, 0).is_contiguous()
+        if scores is not None and not fused:
             scores.mul_(self._gauss[k : k + depth])
-        for physical, local in _depth_slices(a + k, depth, acc.shape[2]):
+        for physical, local in depth_slices(a + k, depth, acc.shape[2]):
             target = acc[0, :, physical, ys, xs]
             weights = self._gauss[k + local.start : k + local.stop]
-            if fused:
-                accumulate_(target, scores[:, local], weights)
+            if scores is None:
+                vol_norm.head_accumulate_(target, features[0, :, local], *fused_head, weights)  # ty: ignore[not-iterable]
+            elif fused:
+                vol_norm.accumulate_(target, scores[:, local], weights)
             else:
                 target.add_(scores[:, local])
             if n is not None:

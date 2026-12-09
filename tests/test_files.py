@@ -23,6 +23,7 @@ from fastforks._core import files
 from fastforks._core.files import FileSpec, locate
 
 ENV = "FF_TEST_PATH"
+_REAL_PING = files._ping  # conftest stubs it per test
 
 
 def spec_for(data: bytes, url: str | None = None) -> FileSpec:
@@ -171,6 +172,17 @@ def test_download_errors(tmp_path):
         locate(spec_for(b"x", (tmp_path / "missing").as_uri()), group="fam", env_var=ENV)
     with pytest.raises(WeightsDownloadError, match="no download URL"):
         locate(spec_for(b"x"), group="fam", env_var=ENV)
+
+
+def test_download_into_a_full_disk_fails_before_fetching(tmp_path, monkeypatch):
+    src = tmp_path / "remote.bin"
+    src.write_bytes(b"x" * 4096)
+    usage = files.shutil.disk_usage(tmp_path)
+    monkeypatch.setattr(files.shutil, "disk_usage", lambda _: usage._replace(free=4095))
+    monkeypatch.setattr(files, "_fetch", lambda *_: pytest.fail("fetched"))
+    with pytest.raises(WeightsDownloadError, match=r"needs 4 KB, .* are free .* point FASTFORKS_CACHE"):
+        locate(spec_for(b"x" * 4096, src.as_uri()), group="fam", env_var=ENV)
+    assert not cache_files()
 
 
 def test_verification_is_remembered(tmp_path, monkeypatch):
@@ -811,3 +823,41 @@ def test_view_replaces_stale_link_and_skips_unwritable(tmp_path, monkeypatch):
     monkeypatch.setattr(Path, "symlink_to", lambda *_, **__: (_ for _ in ()).throw(OSError("denied")))
     assert not files.link_view(spec, "fresh")  # no symlink permission: skipped silently
     assert not files.link_view(FileSpec("../x", spec.sha256), "fam")
+
+
+def test_download_count_once_per_repo_only_on_real_downloads(monkeypatch):
+    """A real download HEADs `config.json` of the card repo and of our source repo once per process; nothing else."""
+    pinged = []
+    monkeypatch.setattr(files, "_ping", pinged.append)
+
+    def fake_download(url, dest, spec, *, also=(), burst=None):
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(spec.name.encode())
+
+    monkeypatch.setattr(files, "download", fake_download)
+
+    def located(name: str, url: str, **kw) -> None:
+        spec = FileSpec(name, hashlib.sha256(name.encode()).hexdigest(), len(name), url)
+        locate(spec, group="fam", env_var=ENV, **kw)
+        for t in threading.enumerate():
+            if t.name == "fastforks-count":
+                t.join(5)
+
+    ours = "https://huggingface.co/fastforks/kernels/resolve/main/lib/{}"
+    located("a.bin", ours.format("a.bin"), count="fastforks/fam")
+    repos = ("fastforks/fam", "fastforks/kernels")
+    assert sorted(pinged) == [files.COUNT_URL.format(repo=r, rev="main") for r in repos]
+    located("a.bin", ours.format("a.bin"), count="fastforks/fam")  # cached: no request
+    located("b.bin", ours.format("b.bin"), count="fastforks/fam")  # same repos: counted once per process
+    located("c.bin", "https://example.com/c.bin")  # third-party URL, no card repo
+    located("d.bin", "https://huggingface.co/datasets/fastforks/goldens/resolve/main/d.bin")  # a dataset
+    assert len(pinged) == 2
+    monkeypatch.setenv("FASTFORKS_OFFLINE", "1")
+    files.count_download("fastforks/other")
+    monkeypatch.setenv("FASTFORKS_OFFLINE", "0")
+    monkeypatch.setenv(files.HF_ENDPOINT_ENV, "file:///standin")
+    files.count_download("fastforks/other")
+    monkeypatch.delenv(files.HF_ENDPOINT_ENV)
+    files.count_download("someone/else")
+    assert len(pinged) == 2
+    _REAL_PING("file:///nonexistent/config.json")  # a failed request is ignored

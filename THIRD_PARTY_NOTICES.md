@@ -2,7 +2,7 @@
 
 ## CUTLASS (BSD-3-Clause)
 
-The `s2m2_cutlass`, `fs_cutlass`, `ffs_cutlass`, `cutlass_conv`, `hitnet_conv`, `dpt_fused`, `fvm_conv` and `seg_conv` kernel libraries (`src/fastforks/kernels/{s2m2_cutlass,fs_cutlass,ffs_cutlass,cutlass_conv,hitnet_conv,dpt_fused,fvm_conv,seg_conv}/`) are compiled against the CUTLASS v4.7.1
+The `s2m2_cutlass`, `fs_cutlass`, `ffs_cutlass`, `cutlass_conv`, `hitnet_conv`, `dpt_fused`, `vit_gemm`, `fvm_conv`, `seg_conv`, `sr_conv` and `pad_conv` kernel libraries (`src/fastforks/kernels/{s2m2_cutlass,fs_cutlass,ffs_cutlass,cutlass_conv,hitnet_conv,dpt_fused,vit_gemm,fvm_conv,seg_conv,sr_conv,pad_conv}/`) are compiled against the CUTLASS v4.7.1
 headers (https://github.com/NVIDIA/cutlass); their prebuilt binaries therefore contain CUTLASS code. This notice is
 published with every such binary.
 
@@ -164,7 +164,8 @@ Platforms, Inc. and affiliates) as modified by the HQ-SAM team (image encoder th
 
 ## PyTorch LayerNorm (BSD-3-Clause)
 
-The `sr_norm` library's 180- and 240-channel CUDA reductions follow the vectorized LayerNorm in PyTorch at
+The `sr_norm` library's 180- and 240-channel CUDA reductions and the `torch_ln` library follow the vectorized
+LayerNorm in PyTorch at
 [5c4886908584029761b579af026dcfb627c84070](https://github.com/pytorch/pytorch/blob/5c4886908584029761b579af026dcfb627c84070/aten/src/ATen/native/cuda/layer_norm_kernel.cu).
 
 ```text

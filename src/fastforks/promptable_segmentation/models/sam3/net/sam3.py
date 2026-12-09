@@ -30,18 +30,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-GRID = 72  # fixed: SAM 3 patch grid (1008 / 14); the processor always resizes to 1008 x 1008
-HEAD = 64  # fixed: ViT head dim (1024 / 16 heads)
-DIM = 256  # fixed: detector width
-DETR_HEADS = 8  # fixed: heads of every 256-wide attention
-UNUSED = (  # checkpoint keys (after `detector_model.`) this port does not load
-    "vision_encoder.neck.fpn_layers.3.",  # the 0.5x FPN level (dropped by Sam3Model.forward)
-    "text_encoder.text_projection.",  # CLIP's own projection (SAM 3 projects the hidden states)
-    "mask_decoder.semantic_projection.",  # semantic segmentation head (not an output here)
-    "mask_decoder.pixel_decoder.conv_layers.2.",  # third upsampling stage: only two run for three levels
-    "mask_decoder.pixel_decoder.norms.2.",
-)
-ROI = 7  # fixed: exemplar-box ROI-align output side (transformers `Sam3GeometryEncoderConfig.roi_size`)
+from ..params import DETR_HEADS, DIM, GRID, HEAD, ROI, UNUSED
 
 
 def inverse_sigmoid(x: torch.Tensor, eps: float = 1e-3) -> torch.Tensor:
@@ -628,8 +617,13 @@ class DetrDecoder(nn.Module):
         self.box_rpb_embed_y = DecoderMLP((2, DIM, DETR_HEADS))
 
     def rpb(self, ref: torch.Tensor, h: int, w: int) -> torch.Tensor:
-        """Box relative-position bias `[B, heads, 1 + Q, h * w]` (zero row for the presence token; log mode)."""
+        """Box relative-position bias `[B, heads, 1 + Q, h * w]` (zero row for the presence token; log mode).
+
+        In the image cross-attention's dtype: the float32 sums are rounded on store, as its `bias.to(dt)` would, without
+        a float32 bias and its copy (float16 at 1024: 50 -> 17 MB a layer, -0.6 ms a call).
+        """
         b, q, _ = ref.shape
+        dt = self.layers[0].vision_cross_attn.q_proj.weight.dtype
         xyxy = cxcywh_to_xyxy(ref)
         ch = torch.arange(0, h, device=ref.device, dtype=ref.dtype) / h
         cw = torch.arange(0, w, device=ref.device, dtype=ref.dtype) / w
@@ -642,8 +636,12 @@ class DetrDecoder(nn.Module):
 
         ey = self.box_rpb_embed_y(log(dy)).permute(0, 3, 1, 2)  # [B, heads, Q, h]
         ex = self.box_rpb_embed_x(log(dx)).permute(0, 3, 1, 2)
-        m = torch.zeros(b, ey.shape[1], 1 + q, h * w, device=ref.device, dtype=ref.dtype)  # dense: SDPA's fused kernels
-        torch.add(ey[..., None], ex[..., None, :], out=m[:, :, 1:].unflatten(-1, (h, w)))
+        m = torch.zeros(b, ey.shape[1], 1 + q, h * w, device=ref.device, dtype=dt)  # dense: SDPA's fused kernels
+        dst = m[:, :, 1:].unflatten(-1, (h, w))
+        if m.device.type == "mps" and dt != ey.dtype:  # Metal has no float32 -> float16 add into `out`
+            dst.copy_(ey[..., None] + ex[..., None, :])
+        else:
+            torch.add(ey[..., None], ex[..., None, :], out=dst)
         return m
 
     def forward(

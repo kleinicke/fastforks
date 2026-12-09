@@ -21,7 +21,6 @@ remaining layers run on x-slabs of the grid in the model dtype, the last only fo
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import torch
@@ -29,34 +28,22 @@ import torch.nn.functional as F
 from torch import nn
 
 from fastforks._core.checkpoint import load_strict
-from fastforks.kernels import triposr_ops
+from fastforks._core.patch import override
+from fastforks.kernels import dpt_fused, fastbb, triposr_ops, vit_gemm
 from fastforks.multiview._runner import Forward, Runner
 from fastforks.stereo.geometry.mesh import marching_cubes
+
+from .params import RADIUS, SIZE, Params
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     from fastforks.multiview._runner import Context
 
-RADIUS = 0.87  # fixed: upstream renderer radius (trained), the object fits in [-RADIUS, RADIUS]^3
-_SIZE = 512  # fixed: cond_image_size of the released config
 _PATCH = 16  # fixed: ViT patch size of the released config
 _MEAN = (0.485, 0.456, 0.406)
 _STD = (0.229, 0.224, 0.225)
 _POINTS = 1 << 20  # fixed: grid points per decoder slab (same speed as 2^21, 0.6 GB less peak at R 256)
-
-
-@dataclass(frozen=True)
-class Params:
-    """Variant `params` and options.
-
-    Attributes:
-        resolution: Marching-cubes grid samples per axis (upstream `--mc-resolution`).
-        threshold: Iso-level of the activated density (upstream `extract_mesh(threshold=25.0)`).
-    """
-
-    resolution: int = 256
-    threshold: float = 25.0
 
 
 def _linear(i: int, o: int, *, bias: bool = True) -> nn.Linear:
@@ -65,6 +52,8 @@ def _linear(i: int, o: int, *, bias: bool = True) -> nn.Linear:
 
 def _attend(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, heads: int) -> torch.Tensor:
     b, n, c = q.shape
+    if _FLASH and q.dtype == torch.float16 and q.shape == k.shape and c == heads * 64 and n >= _FLASH_MIN:
+        return _FLASH[0](*(t.reshape(b, n, heads, 64) for t in (q, k, v)), 0.125).reshape(b, n, c)
     q, k, v = (t.reshape(b, -1, heads, c // heads).transpose(1, 2) for t in (q, k, v))
     return F.scaled_dot_product_attention(q, k, v).transpose(1, 2).reshape(b, n, c)
 
@@ -320,7 +309,7 @@ class Portable(Runner):
 
     def triplane(self, images: torch.Tensor) -> torch.Tensor:
         """`[B, 3, H, W]` RGB in `[0, 1]` -> triplanes `[B, 3, 40, 64, 64]` float32."""
-        x = F.interpolate(images, (_SIZE, _SIZE), mode="bilinear", align_corners=False, antialias=True)
+        x = F.interpolate(images, (SIZE, SIZE), mode="bilinear", align_corners=False, antialias=True)
         return self.net(x.to(self.dtype)).float()
 
     def density(self, decoder: nn.Sequential, planes: torch.Tensor, res: int) -> torch.Tensor:
@@ -349,8 +338,63 @@ class Portable(Runner):
         return Forward(self.net, lambda _net, images, *_: {"triplane": self.triplane(images)})
 
 
+_FUSED: list = []
+_FLASH: list = []  # the kernels runner's `fastbb.Flash64` (self-attention, head dim 64)
+_FLASH_MIN = 512  # fixed: shorter sequences stay on SDPA
+
+
+def _linear_fused(m: nn.Linear, x: torch.Tensor) -> torch.Tensor:
+    return _FUSED[0].gemm(x.contiguous(), m.weight, m.bias)
+
+
+def _residual(m: nn.Linear, x: torch.Tensor, res: torch.Tensor) -> torch.Tensor:
+    """`res + m(x)`, the residual in the GEMM epilogue."""
+    return _FUSED[0].gemm(x.contiguous(), m.weight, m.bias, res=res)
+
+
+def _attention_core(a: _Attention, x: torch.Tensor, context: torch.Tensor) -> torch.Tensor:
+    return _attend(a.to_q(x), a.to_k(context), a.to_v(context), a.heads)
+
+
+def _block_fused(m: _Block, x: torch.Tensor, context: torch.Tensor) -> torch.Tensor:
+    """`_Block.forward` with the residuals and the GEGLU in GEMM epilogues (`geglu_rows_` order of `ff.net[0]`)."""
+    h = m.norm1(x)
+    x = _residual(m.attn1.to_out[0], _attention_core(m.attn1, h, h), x)  # ty: ignore[invalid-argument-type]
+    x = _residual(m.attn2.to_out[0], _attention_core(m.attn2, m.norm2(x), context), x)  # ty: ignore[invalid-argument-type]
+    p = m.ff.net[0].proj
+    return _residual(m.ff.net[2], _FUSED[1].gemm(m.norm3(x), p.weight, p.bias, geglu=True), x)
+
+
+def _vit_layer_fused(m: _ViTLayer, x: torch.Tensor) -> torch.Tensor:
+    """`_ViTLayer.forward` with the residuals and the exact GELU in GEMM epilogues."""
+    a, i = m.attention.attention, m.intermediate.dense
+    h = m.layernorm_before(x)
+    x = _residual(m.attention.output.dense, _attend(a.query(h), a.key(h), a.value(h), m.heads), x)
+    return _residual(m.output.dense, _FUSED[1].gemm(m.layernorm_after(x), i.weight, i.bias, gelu=True), x)
+
+
+def geglu_rows_(proj: nn.Linear) -> None:
+    """GEGLU's `[h; gate]` projection rows in place, in the `vit_gemm` epilogue's `[gate; up]` `swiglu_rows` order."""
+    for name in ("weight", "bias"):
+        t = getattr(proj, name)
+        half = t.shape[0] // 2
+        setattr(proj, name, nn.Parameter(vit_gemm.swiglu_rows(torch.cat([t[half:], t[:half]])), requires_grad=False))
+
+
+def fuse_epilogues(net: TripoSRNet) -> None:
+    """Route the ViT layers and the backbone blocks through the epilogue-fused forwards (`_FUSED` loaded)."""
+    for layer in net.image_tokenizer.model.encoder.layer:
+        override(layer, _vit_layer_fused)
+    for blk in net.backbone.transformer_blocks:
+        geglu_rows_(blk.ff.net[0].proj)  # ty: ignore[not-subscriptable, unresolved-attribute]
+        override(blk, _block_fused)
+
+
 class Kernels(Portable):
-    """fp16: portable's triplane network; the grid decoder as one fused kernel (`kernels.triposr_ops.grid_mlp`).
+    """fp16: portable's triplane network on fused GEMMs and the grid decoder as one fused kernel.
+
+    The GEMMs are `dpt_fused` and `vit_gemm` (the residuals, the ViT's GELU and the blocks' GEGLU in the GEMM
+    epilogues); the grid decoder is `kernels.triposr_ops.grid_mlp`.
 
     The per-plane first layer stays `plane_maps` (fp32); the SiLU, the eight 64 x 64 hidden layers and the density
     row of every grid point run in registers on the tensor cores instead of eight memory-bound GEMM + SiLU passes over
@@ -361,6 +405,13 @@ class Kernels(Portable):
         """Portable's fp16 network, the kernel library and the hidden weights in the kernel's fragment order."""
         super().__init__(ctx)
         self.ops = triposr_ops.load(ctx.device)
+        _FUSED[:] = [dpt_fused.load(ctx.device), vit_gemm.load(ctx.device)]
+        fastbb.load(ctx.device)
+        _FLASH[:] = [fastbb.Flash64("hh")]
+        for m in (*self.net.image_tokenizer.modules(), *self.net.backbone.modules()):
+            if isinstance(m, nn.Linear) and m.in_features % 8 == 0 and m.out_features % 8 == 0:
+                override(m, _linear_fused)
+        fuse_epilogues(self.net)
         _, hidden, last = linears(self.net.decoder.layers)
         self.frag, self.bias = triposr_ops.fragments(hidden)
         self.w_last = last.weight[0].float().contiguous()
@@ -381,45 +432,8 @@ class Kernels(Portable):
         raise NotImplementedError(msg)
 
 
-class MlxPortable(Runner):
-    """Apple MLX: network, grid query and vertex colours hand-written (`mlx_net`); marching cubes in torch."""
-
-    Params = Params
-    dtypes = ("float32", "float16")
-    min_views = 1
-    max_views = 1
-    module = Runner.module  # the MLX network is not exportable
-
-    def __init__(self, ctx: Context) -> None:
-        """The MLX network from the conversion cache (the first load converts the checkpoint's weights)."""
-        super().__init__(ctx)
-        from . import mlx_net  # noqa: PLC0415 - imports mlx
-
-        self.mlx = mlx_net.Engine(ctx)
-
-    def __call__(
-        self,
-        images: torch.Tensor,
-        intrinsics: torch.Tensor | None,  # noqa: ARG002 - unused
-        cam_to_world: torch.Tensor | None,  # noqa: ARG002
-        depth_range: torch.Tensor | None,  # noqa: ARG002
-    ) -> dict[str, torch.Tensor]:
-        """Triplane `[1, 3, 40, 64, 64]` and the coloured mesh (`mesh/*`) of one `[1, 3, H, W]` image."""
-        from fastforks._core.mlx import to_torch  # noqa: PLC0415 - imports mlx
-
-        p = self.ctx.params
-        x = F.interpolate(images.float(), (_SIZE, _SIZE), mode="bilinear", align_corners=False, antialias=True)
-        planes = self.mlx.triplane(x)
-        vertices, faces, colors = self.mlx.mesh(planes, p.resolution, p.threshold)
-        return {
-            "triplane": to_torch(planes)[None],
-            "mesh/vertices": vertices,
-            "mesh/faces": faces,
-            "mesh/colors": colors,
-        }
-
-
-RUNNERS = {"portable": Portable, "kernels": Kernels, "portable_mlx": MlxPortable}
+RUNNERS = {"portable": Portable, "kernels": Kernels}
+# MLX: `mlx.RUNNERS` (torch-free)
 
 
 def __getattr__(name: str) -> object:
@@ -435,7 +449,7 @@ def __getattr__(name: str) -> object:
             return self.net(x)
 
         def triplane(self, images: torch.Tensor) -> torch.Tensor:
-            x = F.interpolate(images, (_SIZE, _SIZE), mode="bilinear", align_corners=False, antialias=True)
+            x = F.interpolate(images, (SIZE, SIZE), mode="bilinear", align_corners=False, antialias=True)
             return self._net(x.to(self.dtype)).float()
 
     return {"portable_mlx": mlx_wrap.port(_Graph, attrs=(), methods=("_net",))}

@@ -40,7 +40,8 @@ OPTIONAL = {
         "shared/rfdetr/net/models/backbone/dinov2.py",
         "shared/rfdetr/net/models/backbone/dinov2_with_windowed_attn.py",
     },
-    "tokenizers": {"retrieval/models/image_text/model.py"},  # a dependency of transformers: the SigLIP 2 tokenizer.json
+    # a dependency of transformers: the SigLIP 2 tokenizer.json
+    "tokenizers": {"retrieval/models/image_text/common.py"},
     "laspy": {"stereo/geometry/ply.py"},  # .las / .laz point clouds (dependencies, imported in this module only)
     "lazrs": {"stereo/geometry/ply.py"},
     "pycolmap": {"matching/sfm.py"},  # `sfm.reconstruct` (the `sfm` extra)
@@ -76,6 +77,7 @@ CROSS_FAMILY_IMPORTS: dict[str, str | tuple[str, ...]] = {
         ("prompt_depth_anything", "fused"),
         ("any2full", "model"),
         ("omni_dc", "model"),
+        ("video_depth_anything", "model"),
     )
 }
 # LingBot-Depth reuses MoGe's neck / heads and its kernels-mode helpers (upstream builds on MoGe's modules):
@@ -88,7 +90,7 @@ CROSS_FAMILY_IMPORTS |= {
 }
 # LingBot-Map is VGGT's code with a streaming aggregator: it reuses VGGT's modules and fast path.
 CROSS_FAMILY_IMPORTS |= {
-    f"multiview/models/lingbot_map/{file}.py": "fastforks.multiview.models.vggt" for file in ("model", "net")
+    f"multiview/models/lingbot_map/{file}.py": "fastforks.multiview.models.vggt" for file in ("mlx", "model", "net")
 }
 # ReSplat builds on DepthSplat's code (same authors): it reuses its depth network modules and kernels-mode helpers.
 CROSS_FAMILY_IMPORTS |= {
@@ -101,9 +103,11 @@ CROSS_FAMILY_IMPORTS["pose/models/yunet/model.py"] = "fastforks.pose.models.reti
 CROSS_FAMILY_IMPORTS["promptable_segmentation/models/edgetam/model.py"] = (
     "fastforks.promptable_segmentation.models.sam2"
 )
-CROSS_FAMILY_IMPORTS["promptable_segmentation/models/edgetam/mlx_net.py"] = (
-    "fastforks.promptable_segmentation.models.sam2"  # ... and its MLX port reuses SAM2's
-)
+CROSS_FAMILY_IMPORTS |= {
+    # ... and its MLX port reuses SAM2's
+    f"promptable_segmentation/models/edgetam/{file}.py": "fastforks.promptable_segmentation.models.sam2"
+    for file in ("mlx", "mlx_net")
+}
 # PP-OCRv6 is PP-OCRv5's pipeline with a new recogniser; MediaPipe Hand runs the face family's BlazeBlock landmarker.
 CROSS_FAMILY_IMPORTS["ocr/models/ppocrv6/model.py"] = "fastforks.ocr.models.ppocrv5"
 CROSS_FAMILY_IMPORTS |= {
@@ -461,13 +465,11 @@ def test_card_kernels_match_imports(task):
         # the CUDA one's: check each list on its own.
         metal, mlx = {u for u in used if u.endswith("_metal")}, {u for u in used if u.endswith("_mlx")}
         cuda = used - metal - mlx
-        # Recover-MN reports seg_conv when its guarded Linux acceleration loads it. Other devices and shapes
-        # can use the same runner and the original depthwise convolution without that library.
-        optional_cuda = {"seg_conv"} if (task, card.family) == ("flow", "recover") else set()
-        required_cuda = set(card.kernel_libs)
-        assert optional_cuda <= direct & cuda
-        assert optional_cuda.isdisjoint(required_cuda)
-        _kernel_import_bounds(card.family, required_cuda, (direct & cuda) - optional_cuda, cuda | via)
+        # A library the family runs only behind a card check (`"dw_conv" in ctx.card.kernel_libs_on(device)`) is opt-in:
+        # a card enables it by listing it, so an unlisted one is not a missing declaration. So is one whose every call
+        # sits behind an off switch (`FAST_WINDOW = False`: an unpublished binary).
+        gated = {m for p in family for m in _GATED.findall(p.read_text(encoding="utf-8"))} | _switched_off(family)
+        _kernel_import_bounds(card.family, set(card.kernel_libs), (direct & cuda) - gated, cuda | via)
         _kernel_import_bounds(card.family, set(card.mps_kernel_libs), direct & metal, metal)
         # A hand-written MLX network (AANet, DLNR, HITNet) calls the `graph_mlx` ops from its portable runner
         # too: without an MLX kernels mode there is no kernels list for them to go in.
@@ -477,6 +479,66 @@ def test_card_kernels_match_imports(task):
 
 
 _SHARED = "fastforks.shared."
+_GATED = re.compile(r'"(\w+)" in (?:libs|[\w.]*kernel_libs_on\()')
+
+
+def _switched_off(files: list[Path]) -> set[str]:
+    """The kernel libraries every use of which in `files` is guarded by an off switch: a module-level `NAME = False`, or
+    an attribute set from one (`fit.fast = cuda.FAST_FIT`), in an `if` / `x if s else y` / `s and x` condition."""
+    trees = [ast.parse(p.read_text(encoding="utf-8"), str(p)) for p in files]
+    off = {
+        t.id
+        for tree in trees
+        for n in tree.body
+        if isinstance(n, ast.Assign) and isinstance(n.value, ast.Constant) and n.value.value is False
+        for t in n.targets
+        if isinstance(t, ast.Name)
+    }
+    off |= {
+        t.attr
+        for tree in trees
+        for n in ast.walk(tree)
+        if isinstance(n, ast.Assign) and _ids(n.value) & off
+        for t in n.targets
+        if isinstance(t, ast.Attribute)
+    }
+    guarded, free = set(), set()
+    for tree in trees:
+        libs = {
+            a.asname or a.name
+            for n in ast.walk(tree)
+            if isinstance(n, ast.ImportFrom) and n.module == "fastforks.kernels"
+            for a in n.names
+        }
+        todo = [(tree, False)]
+        while todo:
+            node, safe = todo.pop()
+            if isinstance(node, ast.Name) and node.id in libs:
+                (guarded if safe else free).add(node.id)
+            todo += _guarded_children(node, safe, off)
+    return guarded - free
+
+
+def _ids(node: ast.AST) -> set[str]:
+    return {
+        n.id if isinstance(n, ast.Name) else n.attr for n in ast.walk(node) if isinstance(n, ast.Name | ast.Attribute)
+    }
+
+
+def _guarded_children(node: ast.AST, safe: bool, off: set[str]) -> list[tuple[ast.AST, bool]]:  # noqa: FBT001
+    """`node`'s children, each with whether an off switch guards it (the body of `if s`, what follows `s and`)."""
+    if isinstance(node, ast.If | ast.IfExp):
+        body = node.body if isinstance(node.body, list) else [node.body]
+        orelse = node.orelse if isinstance(node.orelse, list) else [node.orelse]
+        inner = safe or bool(_ids(node.test) & off)
+        return [(node.test, safe), *((c, inner) for c in body), *((c, safe) for c in orelse)]
+    if isinstance(node, ast.BoolOp) and isinstance(node.op, ast.And):
+        out, inner = [], safe
+        for value in node.values:
+            out.append((value, inner))
+            inner = inner or bool(_ids(value) & off)
+        return out
+    return [(c, safe) for c in ast.iter_child_nodes(node)]
 
 
 def _shared_closure(uses: list[str]) -> list[Path]:
@@ -738,3 +800,28 @@ def test_task_load_is_generated_by_task_api(task):
     assert isinstance(body[0], ast.Return)
     assert any(isinstance(c.func, ast.Attribute) and c.func.attr == "load_model" for c in calls)
     assert len(calls) <= 2, f"{task}: load() calls {len(calls)} functions (core.load_model and a model-class lookup)"
+
+
+def test_fp16_repos_match_the_cards():
+    """Every `fp16` copy a card serves is a file of a `tools/fp16_repos.toml` repo, pinned by that commit; and back."""
+    repos = tomllib.loads((ROOT / "tools" / "fp16_repos.toml").read_text(encoding="utf-8"))
+    used: set[str] = set()
+    for task in registry.TASKS:
+        for card, v in registry.cards(task).values():
+            for spec in v.weights:
+                if spec.fp16 is None:
+                    continue
+                m = re.fullmatch(
+                    r"https://huggingface\.co/fastforks/([^/]+-fp16)/resolve/([0-9a-f]{40})/([^/]+)", spec.fp16.url
+                )
+                assert m, v.ref
+                repo, rev, name = m.groups()
+                meta = repos[repo]
+                used.add(repo)
+                assert (rev, name) == (meta["revision"], spec.fp16.name), v.ref
+                assert meta["file"] == {name: spec.fp16.sha256}, v.ref
+                assert meta["source"] == spec.sha256, f"{v.ref}: the copy is of another file"
+                assert spec.fp16.size < spec.size, v.ref
+                assert licence_class(card.variant_licence(v).weights_licence) == "permissive", v.ref
+                assert meta["licence"] in ("Apache-2.0", "MIT", "BSD-3-Clause", "BSD-2-Clause"), repo
+    assert used == set(repos), f"unused repos: {set(repos) - used}"

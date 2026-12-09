@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
+from typing import cast
+
 import numpy as np
 import pytest
 import torch
 
 from fastforks._core import registry
-from fastforks.ocr import _crop, _db, _runner
+from fastforks.ocr import _crop, _db, _host, _runner
 from fastforks.ocr._api import text_page
-from fastforks.ocr.models.ppocrv5.model import fold_affine
-from fastforks.ocr.models.ppocrv5.net import Detector, Recognizer
+from fastforks.ocr.models.ppocrv5.model import fold_affine, fold_head_bn, fvm_conv_bns, fvm_rep_layers
+from fastforks.ocr.models.ppocrv5.net import Detector, Recognizer, heads
 from fastforks.ocr.models.ppocrv5.net.heads import DBHead
 from fastforks.ocr.models.ppocrv5.net.layers import LearnableAffineBlock, up
 
@@ -63,9 +65,12 @@ def test_components_match_flood_fill_on_random_and_spiral_maps() -> None:
         spiral[y0, x0 : x1 + 1] = spiral[y0 : y1 + 1, x1] = spiral[y1, x0 : x1 + 1] = True
         spiral[y0 + 2 : y1 + 1, x0] = True
         y0, x0, y1, x1 = y0 + 2, x0 + 2, y1 - 2, x1 - 2
-    for mask in [spiral, *(rng.random((24, 40)) < p for p in (0.3, 0.5, 0.6))]:
-        rows = [tuple(map(list, c)) for c in _runner.components(torch.from_numpy(mask))]
-        assert rows == _flood_rows(mask)
+    narrow = [rng.random(shape) < 0.5 for shape in ((1, 30), (30, 1), (1, 1))]
+    for mask in [spiral, *(rng.random((24, 40)) < p for p in (0.0, 0.3, 0.5, 0.6, 1.0)), *narrow]:
+        want = _flood_rows(mask)
+        for got in (_runner.components(torch.from_numpy(mask)), _host.components(mask)):
+            assert [tuple(map(list, c)) for c in got] == want
+    assert _host.components(np.zeros((0, 5), bool)) == _host.components(np.zeros((5, 0), bool)) == []
 
 
 def test_cubic_table_rows_sum_to_one() -> None:
@@ -131,6 +136,136 @@ def test_fold_affine_keeps_the_output(kind: str) -> None:
     torch.testing.assert_close(got, want, rtol=1e-4, atol=1e-4)
 
 
+@pytest.mark.gpu
+@pytest.mark.parametrize("kind", ["det", "rec"])
+def test_fvm_rep_layers_keep_the_output(kind: str) -> None:
+    """The folded mobile networks with their rep layers on fvm_conv: the float16 output of the PyTorch layers."""
+    if not torch.cuda.is_available():
+        pytest.skip("no CUDA")
+    torch.manual_seed(0)
+    net = (Detector(server=False) if kind == "det" else Recognizer(server=False, classes=11)).eval()
+    with torch.no_grad():
+        for m in net.modules():
+            for name in ("scale", "bias"):
+                t = getattr(m, name, None)
+                if isinstance(t, torch.nn.Parameter) and t.numel() == 1:
+                    t.uniform_(0.5, 1.5) if name == "scale" else t.uniform_(-0.5, 0.5)
+        fold_affine(net)
+        net = net.cuda().half()
+        # odd widths: the recogniser's (2, 1) / (1, 2) strides and the detector's stride-2 layers at their borders
+        x = (torch.randn(3, 3, 48, 200) if kind == "rec" else torch.randn(1, 3, 96, 160)).cuda().half()
+        want = net(x)
+        fvm_rep_layers(net)
+        got = net(x)
+    assert not any(type(m).__name__ == "_RepLayer" for m in net.modules())
+    torch.testing.assert_close(got.float(), want.float(), rtol=2e-2, atol=2e-2)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("kind", ["det", "rec"])
+def test_fvm_conv_bns_keep_the_output(kind: str) -> None:
+    """The server networks with their ConvBN layers (and HGNet blocks) on fvm_conv: the float16 PyTorch output."""
+    if not torch.cuda.is_available():
+        pytest.skip("no CUDA")
+    torch.manual_seed(0)
+    net = (Detector(server=True) if kind == "det" else Recognizer(server=True, classes=11)).eval()
+    with torch.no_grad():
+        for m in net.modules():
+            if isinstance(m, torch.nn.BatchNorm2d):
+                m.running_mean.uniform_(-0.2, 0.2)
+                m.running_var.uniform_(0.5, 2.0)
+                m.weight.uniform_(0.5, 1.5)
+                m.bias.uniform_(-0.2, 0.2)
+        net = net.cuda().half().to(memory_format=torch.channels_last)
+        x = (torch.randn(2, 3, 48, 136) if kind == "rec" else torch.randn(1, 3, 96, 160)).cuda().half()
+        want = net(x)
+        n = fvm_conv_bns(net)
+        got = net(x)
+    assert n > 0
+    assert any(type(m).__name__ == "_FvmHGBlock" for m in net.modules())
+    torch.testing.assert_close(got.float(), want.float(), rtol=3e-2, atol=3e-2)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("rows", [256, 7])  # one strip; several strips (odd row halos)
+def test_fvm_server_neck_and_head_keep_the_output(rows: int, monkeypatch: pytest.MonkeyPatch) -> None:
+    """`_FvmLKPAN` + `_FvmDBHead` on the server detector: the float16 map of the PyTorch neck and head."""
+    if not torch.cuda.is_available():
+        pytest.skip("no CUDA")
+    from fastforks.kernels import fvm_conv  # noqa: PLC0415 - CUDA only
+    from fastforks.ocr.models.ppocrv5.model import _FvmDBHead, _FvmLKPAN  # noqa: PLC0415
+
+    fvm_conv.load(torch.device("cuda"))
+    monkeypatch.setattr(_FvmDBHead, "rows", rows)
+    torch.manual_seed(0)
+    net = Detector(server=True).eval()
+    with torch.no_grad():
+        for m in net.modules():
+            if isinstance(m, torch.nn.BatchNorm2d):
+                m.running_mean.uniform_(-0.2, 0.2)
+                m.running_var.uniform_(0.5, 2.0)
+                m.weight.uniform_(0.5, 1.5)
+                m.bias.uniform_(-0.2, 0.2)
+        net = net.cuda().half().to(memory_format=torch.channels_last)
+        x = torch.randn(1, 3, 96, 160).cuda().half()
+        feats = net.backbone(x)
+        want = net.head(net.neck(feats))
+        net.neck, net.head = _FvmLKPAN(net.neck), _FvmDBHead(net.head)
+        got = net.head(net.neck(feats))
+    assert got.shape == want.shape
+    torch.testing.assert_close(got.float(), want.float(), rtol=2e-2, atol=2e-2)
+
+
+@pytest.mark.gpu
+def test_fvm_mobile_neck_and_head_keep_the_output() -> None:
+    """`_FvmRSEFPN` (projections folded in, SE scale per image), `_FvmDBHead` without the local refinement, the stem."""
+    if not torch.cuda.is_available():
+        pytest.skip("no CUDA")
+    from fastforks.kernels import fvm_conv  # noqa: PLC0415 - CUDA only
+    from fastforks.ocr.models.ppocrv5.model import _ConvBNCL, _FvmDBHead, _FvmRSEFPN  # noqa: PLC0415
+
+    fvm_conv.load(torch.device("cuda"))
+    torch.manual_seed(0)
+    net = Detector(server=False).eval()
+    with torch.no_grad():
+        for m in net.modules():
+            if isinstance(m, torch.nn.BatchNorm2d):
+                m.running_mean.uniform_(-0.2, 0.2)
+                m.running_var.uniform_(0.5, 2.0)
+                m.weight.uniform_(0.5, 1.5)
+                m.bias.uniform_(-0.2, 0.2)
+        net = net.cuda().half().to(memory_format=torch.channels_last)
+        x = torch.randn(2, 3, 96, 160).cuda().half()  # two images: two SE scales
+        want = net(x)
+        bb = net.backbone
+        bb.conv1 = _ConvBNCL(bb.conv1)
+        net.neck = _FvmRSEFPN(net.neck, bb.layer_list)
+        bb.layer_list = torch.nn.ModuleList(torch.nn.Identity() for _ in cast("torch.nn.ModuleList", bb.layer_list))
+        net.head = _FvmDBHead(net.head)
+        got = net(x)
+    assert got.shape == want.shape
+    torch.testing.assert_close(got.float(), want.float(), rtol=2e-2, atol=2e-2)
+
+
+def test_fold_head_bn_keeps_the_output() -> None:
+    """The DB head's BatchNorms folded into the (transposed) convs before them: the same function (float32)."""
+    torch.manual_seed(0)
+    net = Detector(server=False).eval()
+    with torch.no_grad():
+        for m in net.modules():
+            if isinstance(m, torch.nn.BatchNorm2d):
+                m.weight.uniform_(0.5, 1.5)
+                m.bias.uniform_(-0.5, 0.5)
+                m.running_mean.uniform_(-0.5, 0.5)
+                m.running_var.uniform_(0.5, 2)
+        x = torch.randn(1, 3, 64, 96)
+        want = net(x)
+        fold_head_bn(net)
+        got = net(x)
+    assert not any(isinstance(m, torch.nn.BatchNorm2d) and "conv_bn" in n for n, m in net.named_modules())
+    torch.testing.assert_close(got, want, rtol=1e-4, atol=1e-5)
+
+
 def test_bench_page_has_text_lines() -> None:
     page = text_page(108, 192)
     assert page.shape == (108, 192, 3)
@@ -148,6 +283,22 @@ def test_local_detector_strips_preserve_halos() -> None:
         full = head.last_1(head.last_3(torch.cat((shrink, up(half_res, 2)), dim=1))).sigmoid()
         strips = head._local_strips(shrink, half_res)
     torch.testing.assert_close(strips, full, rtol=0.0, atol=1e-6)
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
+def test_local_detector_uses_strips_in_every_dtype(dtype: torch.dtype, monkeypatch: pytest.MonkeyPatch) -> None:
+    head = DBHead(16, local=True).eval().to(dtype)
+    x = torch.randn(1, 16, 70, 5, generator=torch.Generator().manual_seed(7)).to(dtype)
+    monkeypatch.setattr(heads, "_LOCAL_STRIP_PIXELS", 0)  # 128-row strips at any width
+    calls = []
+    strips = DBHead._local_strips
+    monkeypatch.setattr(DBHead, "_local_strips", lambda self, *a: calls.append(1) or strips(self, *a))
+    with torch.inference_mode():
+        got = head(x)
+        shrink, f = head.binarize(x)
+        want = 0.5 * (shrink + head.last_1(head.last_3(torch.cat((shrink, up(f, 2)), dim=1))).sigmoid())
+    assert calls == [1]
+    torch.testing.assert_close(got, want, rtol=0.0, atol=1e-6)
 
 
 def _reference_line(mask: np.ndarray, p: tuple[int, int], q: tuple[int, int]) -> None:
@@ -187,8 +338,29 @@ def test_line_matches_the_stepped_line() -> None:
     ends += [
         tuple(tuple(int(v) for v in rng.integers((-50, -20), (w + 50, h + 20))) for _ in range(2)) for _ in range(400)
     ]
+    for _ in range(200):  # a small minor-axis drift (the slice-run path), both axes, both directions
+        (x, y), (dx, dy) = rng.integers((-20, -5), (w + 20, h + 5)), rng.integers((-900, -17), (900, 18))
+        ends.append(
+            ((int(x), int(y)), (int(x + dx), int(y + dy)) if rng.random() < 0.5 else (int(x + dy), int(y + dx)))
+        )
     for p, q in ends:
         got, want = np.zeros((h, w), np.uint8), np.zeros((h, w), np.uint8)
         _db._line(got, p, q)
         _reference_line(want, p, q)
         assert np.array_equal(got, want), (p, q)
+
+
+@pytest.mark.mlx
+def test_mlx_se_in_float16_on_a_large_map() -> None:
+    """MLX accumulates a float16 mean in float16: on a large map the squeeze-excitation gate became NaN."""
+    mx = pytest.importorskip("mlx.core")
+    from fastforks.ocr.models.ppocrv5 import mlx_net  # noqa: PLC0415 - needs mlx
+    from fastforks.ocr.models.ppocrv5.net.backbones import _SE  # noqa: PLC0415
+
+    torch.manual_seed(0)
+    layer = _SE(8).eval()
+    x = torch.full((1, 8, 200, 200), 8.0)  # the float16 sum is 320000, past float16
+    with torch.no_grad():
+        want = layer(x).permute(0, 2, 3, 1).numpy()
+    got = mlx_net._se(layer, mx.float16)(mx.full((1, 200, 200, 8), 8.0, mx.float16))
+    np.testing.assert_allclose(np.array(got.astype(mx.float32)), want, rtol=2e-3, atol=2e-3)

@@ -25,9 +25,11 @@ from fastforks._core.mlx_cast import to_float32, to_run_dtype
 from fastforks._core.patch import override
 from fastforks._core.upload import retain_for_cuda_graph
 from fastforks.flow._runner import Forward, Runner
-from fastforks.kernels import flow_upsample, gmflow
+from fastforks.kernels import flow_upsample, gmflow, gmflow_match
 from fastforks.shared import mlx_wrap
+from fastforks.shared.cnn_kernels import CL
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
+from fastforks.shared.instance_norm import RELU, instance_norm, is_in_resblock, resblock_forward
 
 from .net.attention import sdpa
 from .net.geometry import coords_grid, flow_warp
@@ -62,6 +64,29 @@ _FUSED_EXPECTATION_TOKENS = 16_384  # fixed: global CUDA matching starts to bene
 _MATCH_SCORES = 128 << 20  # fixed: bytes of one chunk of float32 matching scores (61 vs 80 ms fused at 1080p)
 
 
+FUSED_MATCH = True  # fixed: implementation switch, not an architecture constant
+"""Global matching and propagation in one `gmflow_match` kernel (float32 scores in registers, online softmax) instead
+of chunked score GEMMs + `expectation2`: 1080p gmflow-scale1 204.1 -> 171.5 ms, scale2 530.7 -> 450.6 ms, peak
+unchanged, 9 goldens pass (results/kgap_trt/gmflow_match)."""
+
+
+def _fused_match(query: torch.Tensor, key: torch.Tensor, value: torch.Tensor) -> torch.Tensor | None:
+    """`attend` in one `gmflow_match` pass for 128-channel float32 features and 2-channel values, else None."""
+    if not FUSED_MATCH or query.shape[-1] != gmflow_match.CHANNELS or value.shape[-1] != 2:  # noqa: PLR2004
+        return None
+    library = gmflow_match.load(query.device)
+    if library is None:
+        return None
+    b, n, m = query.shape[0], query.shape[1], key.shape[1]
+    qt = query.transpose(1, 2).contiguous()  # a view for the matching's own [B, C, H*W] features
+    kt = (key * key.shape[-1] ** -0.5).transpose(1, 2).contiguous()
+    value = value.contiguous()
+    out = value.new_empty((b, n, 2))
+    grid = (-(-n // gmflow_match.ROWS), b, 1)
+    library.launch("match_fused", grid, (256, 1, 1), qt, kt, value, out, n, m, smem=gmflow_match.SMEM)
+    return out
+
+
 def _chunked(
     query: torch.Tensor, key: torch.Tensor, value: torch.Tensor, *, fused_expectation: bool = False
 ) -> torch.Tensor:
@@ -71,6 +96,9 @@ def _chunked(
     (`_MATCH_SCORES`, not the whole `[N, M]` matrix) costs less and sums the softmax exactly (max error 5e-5 vs
     3.5e-4 px against float64 at 1080p).
     """
+    fused = _fused_match(query, key, value)
+    if fused is not None:
+        return fused
     b, n, m = query.shape[0], query.shape[1], key.shape[1]
     library = gmflow.load(query.device) if fused_expectation and m >= _FUSED_EXPECTATION_TOKENS else None
     if library is not None:
@@ -406,6 +434,24 @@ def _refine_forward(self: BasicUpdateBlock, net, inp, corr, flow, *, upsample=Tr
     return net, mask, delta_flow
 
 
+def _encoder_forward(self: Any, x: torch.Tensor) -> list[torch.Tensor]:  # noqa: ANN401 - a torch module, typed dynamically
+    """`CNNEncoder.forward` in fp16 channels-last, the stem ReLU inside its instance-norm pass (autocast's dtypes)."""
+    x = instance_norm(self.norm1, self.conv1(x.half().contiguous(memory_format=CL)), RELU, inplace=True)
+    x = self.conv2(self.layer3(self.layer2(self.layer1(x))))
+    return [x] if self.num_branch == 1 else self.trident_conv([x] * self.num_branch)
+
+
+def _fuse_encoder(encoder: Any) -> None:  # noqa: ANN401 - a torch module, typed dynamically
+    """Run the CNN's instance norms with their ReLUs and residual adds on the `fastbb` kernels (fp16, in place)."""
+    blocks = [m for m in encoder.modules() if type(m).__name__ == "ResidualBlock"]
+    if encoder.return_all_scales or not all(is_in_resblock(b) for b in blocks):
+        return
+    for block in blocks:
+        override(block, resblock_forward)
+    override(encoder, _encoder_forward)
+    encoder.to(memory_format=CL)
+
+
 class Kernels(Portable):
     """Use explicit attention heads for fused SDPA, chunked GEMMs for global matching and fuse the convex upsampling.
 
@@ -424,6 +470,8 @@ class Kernels(Portable):
             if isinstance(layer, TransformerLayer):
                 layer.window_options = {"attention": _headed}
         override(self.net.transformer, _window_transformer)
+        if self.fp16:
+            _fuse_encoder(self.net.backbone)
         if ctx.params.refine:
             self.net.refine.to(memory_format=torch.channels_last)
             override(self.net.refine, _refine_forward)

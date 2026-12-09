@@ -1,5 +1,8 @@
 """SAM 2's image encoder (Hiera trunk + the folded FPN neck of `fast.py`) written in MLX, channels last.
 
+No PyTorch from a warm conversion cache: what depends on weight values (the folded neck maps, the position map, padded
+attention weights) is computed by a `Later` when the weights are converted and read from the cache afterwards.
+
 Written out instead of replayed from an exported graph: the export, translation and segment tuning were most of the
 first call (1.6 to 3.8 s on an M1 Pro; 0.15 to 0.6 s like this).
 
@@ -33,14 +36,13 @@ first call (1.6 to 3.8 s on an M1 Pro; 0.15 to 0.6 s like this).
 
 from __future__ import annotations
 
-from collections import deque
 from collections.abc import Callable
 from functools import cache
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 import numpy as np
 
-from fastforks._core.mlx import metal_kernel, mx, to_mx, to_torch
+from fastforks._core.mlx import metal_kernel, mx
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared import mlx_port
 from fastforks.shared.mlx_vit import gelu
@@ -48,9 +50,7 @@ from fastforks.shared.mlx_vit import gelu
 if TYPE_CHECKING:
     import torch
 
-    from .fast import Lin, Neck
-
-__all__ = ["MlxEncoder"]
+__all__ = ["Later", "MlxEncoder", "Neck", "neck_of", "pos_of"]
 
 SYNC_TOKENS = 1 << 16  # blocks on maps this large are evaluated alone (see the module docstring)
 BAND_TOKENS = 1 << 13  # a larger map's attention and MLP run in bands of this many tokens (`_banded`)
@@ -139,11 +139,33 @@ def _dims(c: int, size: tuple[int, int], window: int) -> tuple[mx.array, tuple[i
     return mx.array([c, h, w, wh, ww, nh, nw], dtype=mx.uint32), (nh * nw, wh, ww)
 
 
-def arr(t: torch.Tensor | np.ndarray, dtype: mx.Dtype) -> mx.array:
+class Later:
+    """An array of `shape` computed from weights' values by `make()` (numpy), cached like a weight.
+
+    A replay reads the cached array and never calls `make` (the skeleton's weights have no values): everything that
+    depends on a weight's values (a fold, a padding, the position map) goes through here.
+    """
+
+    def __init__(self, shape: tuple[int, ...], make: Callable[[], np.ndarray]) -> None:
+        """`make()` gives the array of `shape`."""
+        self.shape, self.make = shape, make
+
+    @property
+    def T(self) -> Later:  # noqa: N802 - as a tensor's
+        """The transpose."""
+        return Later(self.shape[::-1], lambda: self.make().T)
+
+
+def _values(t: Any) -> np.ndarray:
+    """A weight's values (float64: exact for every stored dtype)."""
+    return t if isinstance(t, np.ndarray) else t.detach().double().cpu().numpy()
+
+
+def arr(t: torch.Tensor | np.ndarray | Later, dtype: mx.Dtype) -> mx.array:
     """A weight as an evaluated MLX array of `dtype` (`mlx_port.tensor`: the cached one when a load replays)."""
 
     def convert() -> mx.array:
-        v = t if isinstance(t, np.ndarray) else t.detach().double().cpu().numpy()
+        v = t.make() if isinstance(t, Later) else _values(t)
         a = mx.array(np.ascontiguousarray(v, dtype=np.float32)).astype(dtype)
         mx.eval(a)
         return a
@@ -178,38 +200,6 @@ def layer_norm(norm: Any, dtype: mx.Dtype) -> Callable[[mx.array], mx.array]:
     return run
 
 
-class Twins:
-    """MLX arrays `[B, H, W, C]` and the float32 NCHW tensors made of them, found again by the tensor's memory."""
-
-    def __init__(self, keep: int = 8) -> None:
-        """Remember the last `keep` maps (two frames' features and conditioned maps)."""
-        self.items: deque[tuple[torch.Tensor, mx.array]] = deque(maxlen=keep)
-
-    def tensor(self, a: mx.array) -> torch.Tensor:
-        """`a` as a float32 NCHW tensor (a view of the channels-last copy), remembered."""
-        t = to_torch(a).permute(0, 3, 1, 2)
-        self.items.append((t, a))
-        return t
-
-    def array(self, t: torch.Tensor) -> mx.array:
-        """The float32 channels-last MLX array of NCHW `t`: the remembered one if `t` is such a tensor or its `expand`.
-
-        An expanded batch (stride 0: every row the same memory) comes back with batch 1.
-        """
-        for c, a in self.items:
-            same = (
-                t.untyped_storage().data_ptr() == c.untyped_storage().data_ptr()
-                and t.storage_offset() == c.storage_offset()
-                and t.shape[1:] == c.shape[1:]
-                and t.stride()[1:] == c.stride()[1:]
-            )
-            if same and (t.shape[0] == c.shape[0] or (c.shape[0] == 1 and t.stride(0) == 0)):
-                return a
-        if t.shape[0] > 1 and t.stride(0) == 0:
-            t = t[:1]
-        return to_mx(t.float().permute(0, 2, 3, 1))
-
-
 def _pool(x: mx.array) -> mx.array:
     """2 x 2 / stride-2 max pooling of `[B, H, W, C]` (even sides)."""
     b, h, w, c = x.shape
@@ -221,18 +211,25 @@ def _attention(attn: Any, dtype: mx.Dtype, pad_to: dict[int, int]) -> Callable[[
     heads = attn.num_heads
     d = attn.dim_out // heads
     dp = pad_to.get(d, d)
-    # torch operations, not numpy: a replayed load runs this on the meta skeleton (shapes only)
     w = attn.qkv.weight.detach().reshape(3, heads, d, attn.dim)
     b = attn.qkv.bias.detach().reshape(3, heads, d)
     o = attn.proj.weight.detach().T.reshape(heads, d, attn.dim_out)
-    if dp != d:
-        import torch.nn.functional as F  # noqa: PLC0415 - only the padded head dims need it
+    if dp == d:
+        w, b, o = w.reshape(3 * heads * dp, attn.dim).T, b.reshape(-1), o.reshape(heads * dp, attn.dim_out)
+    else:  # zero columns / rows up to `dp` per head
 
-        w = F.pad(w, (0, 0, 0, dp - d))
-        b = F.pad(b, (0, dp - d))
-        o = F.pad(o, (0, 0, 0, dp - d))
-    qkv_w, qkv_b = arr(w.reshape(3 * heads * dp, attn.dim).T, dtype), arr(b.reshape(-1), dtype)
-    out_w, out_b = arr(o.reshape(heads * dp, attn.dim_out), dtype), arr(attn.proj.bias, dtype)
+        def padded(t: Any, axis: int, shape: tuple[int, ...]) -> Later:
+            def make() -> np.ndarray:
+                width = [(0, 0)] * t.ndim
+                width[axis] = (0, dp - d)
+                return np.pad(_values(t), width).reshape(shape)
+
+            return Later(shape, make)
+
+        w = padded(w, 2, (3 * heads * dp, attn.dim)).T
+        b, o = padded(b, 2, (3 * heads * dp,)), padded(o, 1, (heads * dp, attn.dim_out))
+    qkv_w, qkv_b = arr(w, dtype), arr(b, dtype)
+    out_w, out_b = arr(o, dtype), arr(attn.proj.bias, dtype)
     pooled, scale = attn.q_pool is not None, d**-0.5
 
     def run(x: mx.array) -> mx.array:
@@ -330,25 +327,79 @@ def _block(blk: Any, dtype: mx.Dtype, stream: mx.Dtype, pad_to: dict[int, int]) 
     return run
 
 
+Lin = tuple[Any, Any]  # (weight, bias): tensors, the skeleton's shapes or `Later`
+
+
+class Neck(NamedTuple):
+    """`fast.Neck` for the MLX builder: the maps the mask decoder reads (folded values computed by `Later`)."""
+
+    top: Lin  # level 3 lateral (C * 8 -> 256)
+    mid: Lin  # level 2 lateral (C * 4 -> 256)
+    s1: Lin  # conv_s1 . level 1 lateral (C * 2 -> 64)
+    s0: Lin  # conv_s0 . level 0 lateral (C -> 32)
+    no_mem: Any  # [256]
+
+
+def _lin(conv: Any) -> Lin:
+    if conv.bias is None:  # ValueError, as `fast.Neck`
+        msg = "SAM 2 neck: expected 1 x 1 convs with a bias"
+        raise ValueError(msg)
+    return conv.weight.detach().flatten(1), conv.bias.detach()
+
+
+def _folded(lateral: Any, proj: Any) -> Lin:
+    """Two 1 x 1 convs `proj(lateral(x))` as one linear map (`fast.fold`, run only when the weights have values)."""
+    _lin(lateral), _lin(proj)  # both with a bias
+
+    @cache
+    def fold() -> tuple[np.ndarray, np.ndarray]:
+        from .fast import fold as torch_fold  # noqa: PLC0415 - imports torch: a first load
+
+        w, b = torch_fold(lateral, proj)
+        return _values(w), _values(b)
+
+    out = int(proj.out_channels)
+    return Later((out, int(lateral.in_channels)), lambda: fold()[0]), Later((out,), lambda: fold()[1])
+
+
+def neck_of(net: Any) -> Neck:
+    """The neck of a SAM 2 style network (`image_encoder`, `sam_mask_decoder`, `no_mem_embed`), as `fast.Neck.build`."""
+    encoder, decoder = net.image_encoder, net.sam_mask_decoder
+    n = encoder.neck
+    if list(n.fpn_top_down_levels) != [2, 3] or n.fpn_interp_model != "nearest" or encoder.scalp != 1:
+        msg = "SAM 2 neck: expected top-down levels [2, 3], nearest interpolation and scalp 1"
+        raise ValueError(msg)
+    c = n.convs
+    return Neck(
+        _lin(c[0].conv),
+        _lin(c[1].conv),
+        _folded(c[2].conv, decoder.conv_s1),
+        _folded(c[3].conv, decoder.conv_s0),
+        net.no_mem_embed.detach().flatten(),
+    )
+
+
+def pos_of(trunk: Any, tokens: int) -> Later:
+    """Upstream `Hiera._get_pos_embed` for a `tokens x tokens` patch grid (`fast.pos_embed`)."""
+
+    def make() -> np.ndarray:
+        from .fast import pos_embed  # noqa: PLC0415 - imports torch: a first load
+
+        return _values(pos_embed(trunk, tokens))
+
+    return Later((1, tokens, tokens, int(trunk.pos_embed.shape[1])), make)
+
+
 class MlxEncoder:
     """Hiera trunk and neck of one loaded SAM 2 on MLX: `fast.trunk` + `fast.neck`."""
 
-    def __init__(  # noqa: PLR0913 - the network's parts and two options
-        self,
-        trunk: Any,
-        neck: Neck,
-        pos: torch.Tensor,
-        dtype_name: str,
-        *,
-        pad_to: dict[int, int] | None = None,
-        twins: Twins | None = None,
+    def __init__(
+        self, trunk: Any, neck: Any, pos: torch.Tensor | Later, dtype_name: str, *, pad_to: dict[int, int] | None = None
     ) -> None:
         """Copy the weights of upstream `Hiera` (`trunk`), the folded `neck` and the position map `[1, T, T, C]`.
 
-        `pad_to` replaces `PAD_TO` (the tests pad their small trunk's head dims). With `twins` the outputs are views
-        of channels-last tensors, remembered there with their MLX arrays.
+        `neck` is `neck_of`'s or `fast.Neck`; `pad_to` replaces `PAD_TO` (the tests pad their small trunk's head dims).
         """
-        self.twins = twins
         dtype = getattr(mx, dtype_name)
         stream = mx.float32
         self.dtype, self.stream = dtype, stream
@@ -392,12 +443,3 @@ class MlxEncoder:
         b, h, w, c = top.shape
         up = mx.broadcast_to(top[:, :, None, :, None], (b, h, 2, w, 2, c)).reshape(b, 2 * h, 2 * w, c)
         return self.mid(f2) + up + self.no_mem, self.s1(f1), self.s0(f0)
-
-    def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
-        """Normalised NCHW `[B, 3, S, S]` -> float32 NCHW `image_embed`, `feat_s1`, `feat_s0` (as `fast.neck`)."""
-        out = self.features(to_mx(image.float().permute(0, 2, 3, 1)))
-        mx.eval(*out)
-        keys = ("image_embed", "feat_s1", "feat_s0")
-        if self.twins is not None:  # views of the channels-last copies; the MLX arrays are found again by them
-            return {k: self.twins.tensor(a) for k, a in zip(keys, out, strict=True)}
-        return {k: to_torch(a).permute(0, 3, 1, 2).contiguous() for k, a in zip(keys, out, strict=True)}

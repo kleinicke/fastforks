@@ -14,10 +14,8 @@ cropped to `ceil(n / stride)` of the input.
 
 from __future__ import annotations
 
-import dataclasses
 from contextlib import nullcontext
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, cast
 
 import torch
 import torch.nn.functional as F
@@ -27,15 +25,16 @@ from fastforks._core.checkpoint import load_strict
 from fastforks._core.errors import OptionsError, WeightsError
 from fastforks._core.half import fp16_accumulate
 from fastforks._core.mlx_cast import to_float32, to_run_dtype
-from fastforks._core.patch import override
 from fastforks._core.runner import Forward
 from fastforks._core.tracing import in_onnx_export
-from fastforks.kernels import vol_norm
+from fastforks.kernels import flash_hacc, vit_gemm, vol_norm
 from fastforks.shared import mlx_wrap
 from fastforks.shared.host_blocks import StreamedModuleList
-from fastforks.volume._nnunet import Encoder, Norm, Plan, UNet, _ConvNormAct
-from fastforks.volume._nnunet_runner import _biased_conv_norm, _biased_conv_norm_, fused_norm_act
+from fastforks.volume._nnunet import Encoder, UNet, zscore_stats
+from fastforks.volume._nnunet_runner import fuse_blocks
 from fastforks.volume._runner import EncoderRunner
+
+from .params import Params, res_enc_l
 
 if TYPE_CHECKING:
     from fastforks.volume._runner import Context
@@ -46,43 +45,13 @@ _PAD_HEAD = 8  # fixed: SDPA's flash / efficient kernels take head sizes in mult
 _NORM_ELEMENTS = 8 << 20  # fixed: bound one FP32 normalization workspace to 32 MiB
 
 
-@dataclass(frozen=True)
-class Params:
-    """Card `[params]` + variant `params`.
-
-    Attributes:
-        arch: `"cnn"` (ResEnc-L) or `"vit"` (Primus).
-        stream: Stage CNN levels or ViT blocks from host memory on CUDA.
-    """
-
-    arch: str = "cnn"
-    stream: bool = False
-
-
 def normalise(x: torch.Tensor) -> torch.Tensor:
     """`ZScoreNormalization` of nnssl without a mask: `(x - mean) / max(std, 1e-8)` per channel (float64 stats)."""
     out = torch.empty_like(x, dtype=torch.float32)
     for c in range(x.shape[0]):
-        d = x[c].cpu().double()  # MPS has no float64
-        out[c] = (x[c].float() - d.mean().float().to(x.device)) / max(float(d.std(correction=0)), 1e-8)
+        mean, std = zscore_stats(x[c])
+        out[c] = (x[c].float() - mean) / std
     return out
-
-
-def res_enc_l() -> Plan:
-    """The ResEnc-L encoder of nnssl's `ResEncL` (dynamic_network_architectures `ResidualEncoderUNet`)."""
-    k3, s2 = (3, 3, 3), (2, 2, 2)
-    return Plan(
-        patch_size=(192, 192, 192),
-        spacing=(1.0, 1.0, 1.0),
-        norms=(Norm("ZScoreNormalization", use_mask=False),),
-        features=(32, 64, 128, 256, 320, 320),
-        kernel_sizes=(k3,) * 6,
-        strides=((1, 1, 1), s2, s2, s2, s2, s2),
-        n_conv_encoder=(1, 3, 4, 6, 6, 6),
-        n_conv_decoder=(1, 1, 1, 1, 1),
-        labels={},
-        network="resenc",
-    )
 
 
 def _rope(size: int, dim: int, temperature: float = 10000.0) -> tuple[torch.Tensor, torch.Tensor]:
@@ -125,6 +94,8 @@ def _rotate_padded(x: torch.Tensor, sin: torch.Tensor, cos: torch.Tensor, pad: i
 def _ln(norm: nn.LayerNorm, x: torch.Tensor) -> torch.Tensor:
     """LayerNorm in float32 (as under the original's autocast), returned in the weights' dtype."""
     w, b = norm.weight, norm.bias
+    if x.dtype == w.dtype == torch.float16 and _eager_cuda(x):  # fp32 statistics inside: equals the fp32 path
+        return F.layer_norm(x, norm.normalized_shape, w, b, norm.eps)
     wf, bf = to_float32(w), to_float32(b)
     if w.dtype != torch.float16 or x.numel() <= _NORM_ELEMENTS or not _eager_cuda(x):
         return to_run_dtype(F.layer_norm(to_float32(x), norm.normalized_shape, wf, bf, norm.eps), w.dtype)
@@ -169,6 +140,9 @@ class _Attention(nn.Module):
 
         q, k = project(self.q_proj), project(self.k_proj)
         v = self.v_proj(x).view(b, n, h, d).transpose(1, 2)
+        if self.fused_rotary and bounded and d == vol_norm.ROTARY_WIDTH:  # q, k: 72 wide; S fp32, partial P V fp16
+            o = flash_hacc.attention(q, k, F.pad(v, (0, pad)), scale_dim=d)[..., :d]
+            return self.proj(_ln(self.norm, o.transpose(1, 2).reshape(b, n, c)))
         if pad and not bounded:
             q, k, v = (F.pad(t, (0, pad)) for t in (q, k, v))
         elif pad:
@@ -186,9 +160,21 @@ class _Mlp(nn.Module):
         self.fc1_x = nn.Linear(dim, hidden)
         self.norm = nn.LayerNorm(hidden)
         self.fc2 = nn.Linear(hidden, dim)
+        self.swiglu: vit_gemm.VitGemm | None = None
+
+    def pack_swiglu(self, lib: vit_gemm.VitGemm) -> None:
+        """Kernels: one gate / up GEMM whose epilogue writes `silu(gate) * up`; replaces `fc1_g` / `fc1_x`."""
+        for part in ("weight", "bias"):
+            t = torch.cat((getattr(self.fc1_g, part), getattr(self.fc1_x, part))).detach()  # no graph to fc1_*
+            self.register_buffer(f"gate_up_{part}", vit_gemm.swiglu_rows(t), persistent=False)
+        del self.fc1_g, self.fc1_x
+        self.swiglu = lib
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        if x.dtype == torch.float16 and _eager_cuda(x):
+        if self.swiglu is not None:
+            w, bias = cast("torch.Tensor", self.gate_up_weight), cast("torch.Tensor", self.gate_up_bias)
+            gate = self.swiglu.gemm(x, w, bias, swiglu=True)
+        elif x.dtype == torch.float16 and _eager_cuda(x):
             gate = F.silu(self.fc1_g(x), inplace=True)
             gate.mul_(self.fc1_x(x))
         else:
@@ -207,9 +193,13 @@ class _Block(nn.Module):
         self.norm2 = nn.LayerNorm(dim)
         self.mlp = _Mlp(dim, hidden)
         self.gamma_2 = nn.Parameter(torch.ones(dim))
+        self.fused_norm = False
 
     def forward(self, x: torch.Tensor, sin: torch.Tensor, cos: torch.Tensor, *, owned: bool = False) -> torch.Tensor:
         """`x`: the float32 residual stream (as under autocast); the branches run in the weights' dtype."""
+        if owned and self.fused_norm:  # kernels: the attention residual add and norm2 in one pass
+            a = self.attn(vol_norm.residual_layer_norm_(x, None, None, self.norm1), sin, cos)
+            return x.addcmul_(self.gamma_2, self.mlp(vol_norm.residual_layer_norm_(x, a, self.gamma_1, self.norm2)))
         if owned:
             x.addcmul_(self.gamma_1, self.attn(_ln(self.norm1, x), sin, cos))
             return x.addcmul_(self.gamma_2, self.mlp(_ln(self.norm2, x)))
@@ -263,6 +253,7 @@ class Primus(nn.Module):
         sin, cos = to_float32(cast("torch.Tensor", self.rope_sin)), to_float32(cast("torch.Tensor", self.rope_cos))
         if self.inplace_residual and x.dtype == torch.float16 and _eager_cuda(t):
             # The position addition creates the private residual; each branch returns a separate projection.
+            t = t.contiguous()
             for blk in self.eva.blocks:
                 t = blk(t, sin, cos, owned=True)
         else:
@@ -344,11 +335,11 @@ class Portable(EncoderRunner):
             for module in net.modules():
                 if isinstance(module, _Attention):
                     module.fused_rotary = True
-                elif isinstance(module, _ConvNormAct):
-                    override(module, fused_norm_act, "norm_act")
-                    if module.conv.bias is not None:
-                        override(module, _biased_conv_norm)
-                        override(module, _biased_conv_norm_, "forward_")
+                elif isinstance(module, _Mlp) and self.half and self.ctx.device.type == "cuda":
+                    module.pack_swiglu(vit_gemm.load(self.ctx.device))
+                elif isinstance(module, _Block) and self.half and self.ctx.device.type == "cuda":
+                    module.fused_norm = True
+            fuse_blocks(net, half=self.half)
         if self.ctx.params.stream:
             if isinstance(net, Encoder):
                 net.stages = StreamedModuleList(net.stages, self.ctx.device)  # ty: ignore[invalid-assignment]
@@ -399,7 +390,7 @@ class Portable(EncoderRunner):
 
 
 class Kernels(Portable):
-    """In-place convolution normalization for CNN and fused rotary writes and FP16 GEMMs for ViT."""
+    """In-place convolution normalization for CNN; fused rotary, FP16 GEMMs (SwiGLU epilogue), flash attention (ViT)."""
 
     fused = True
 
@@ -415,64 +406,6 @@ class Kernels(Portable):
         return super()._encode(x)
 
 
-class _MlxPortable(EncoderRunner):
-    """The encoder in MLX operations (`mlx_net`: no exported graph), CNN or ViT by the variant."""
-
-    dtypes = ("float32", "float16")
-    Params = Params
-
-    def __init__(self, ctx: Context) -> None:
-        """Build the MLX encoder from the conversion cache (the checkpoint only on a miss); no PyTorch one kept."""
-        super().__init__(ctx)
-        if ctx.params.stream:
-            msg = "stream=True requires CUDA for nnFoundation layer transfers"
-            raise OptionsError(msg)
-        from fastforks._core.mlx import convert_cached  # noqa: PLC0415 - imports mlx
-
-        from . import mlx_net  # noqa: PLC0415 - imports mlx
-
-        self.arch = arch = ctx.params.arch
-        run = dataclasses.replace(ctx, dtype=mlx_wrap.run_dtype(ctx))  # `mlx_wrap.port` builds this in float32
-        if arch == "cnn":
-            plan = res_enc_l()
-            self.strides, self.widths, self.multiple = (1, 2, 4, 8, 16, 32), plan.features, 32
-
-            def build_cnn() -> tuple[dict, dict]:
-                weights = ctx.state_dict(0, key="network_weights", strip="")
-                return mlx_net.prepare_cnn(_encoder_keys(weights, ("encoder.",), "encoder."), plan), {}
-
-            arrays = convert_cached(
-                run, mlx_net.CNN_LAYOUT, build_cnn, dtype=run.dtype, fp32=mlx_net.fp32_cnn, sources=mlx_net.SOURCES
-            ).arrays
-            self.net: Any = mlx_net.MlxResEnc(arrays, plan, run.dtype)
-        elif arch == "vit":
-            self.strides, self.widths, self.multiple, self.max_size = (8,), (1056,), 8, 192
-            heads, depth = 16, 40
-
-            def build_vit() -> tuple[dict, dict]:
-                weights = ctx.state_dict(0, key="network_weights", strip="")
-                sd = _encoder_keys(weights, ("down_projection.", "eva."))
-                return mlx_net.prepare_vit(sd, _rope(192 // 8, round(1056 // heads / 1.5)), heads, depth), {}
-
-            arrays = convert_cached(
-                run, mlx_net.VIT_LAYOUT, build_vit, dtype=run.dtype, fp32=mlx_net.fp32_vit, sources=mlx_net.SOURCES
-            ).arrays
-            self.net = mlx_net.MlxPrimus(arrays, run.dtype, size=192, patch=8, heads=heads, depth=depth)
-        else:
-            msg = f"{ctx.variant.ref}: unknown nnFoundation arch {arch!r}"
-            raise WeightsError(msg)
-
-    def __call__(self, volume: torch.Tensor) -> dict[str, tuple[torch.Tensor, ...]]:
-        """Feature maps of one `[C, D, H, W]` volume, cropped to the input."""
-        x = _padded(normalise(volume), self.arch, self.multiple, self.max_size)
-        maps = self.net(x, tuple(volume.shape[1:]))
-        return {"features": tuple(m.to(volume.device) for m in maps)}
-
-
-RUNNERS = {
-    "portable": Portable,
-    "kernels": Kernels,
-    "portable_mlx": mlx_wrap.port(_MlxPortable, attrs=(), cache_mb=256),
-}
+RUNNERS = {"portable": Portable, "kernels": Kernels}  # MLX: `mlx.py`
 # FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
 GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable)}

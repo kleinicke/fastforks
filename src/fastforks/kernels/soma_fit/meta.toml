@@ -1,0 +1,3 @@
+# Licence and provenance of this kernel library; copied into manifest.toml (not part of the build id).
+licence = "Apache-2.0"
+derived_from = "Original CUDA implementation for Fastforks (the fit follows py-soma-x's best-fit rotation as ported in pose/models/gemx/soma_fit.py; the SVD is a one-sided Jacobi)."

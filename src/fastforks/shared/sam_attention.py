@@ -15,6 +15,9 @@ Two exact forms of upstream's `attn = (q * scale) @ k^T + rel_h + rel_w`:
   in the activation dtype, as upstream adds it.
 
 `use_biased` makes the choice (logged once per process); `attend` applies it.
+
+`attend_rp` (kernels mode) runs head dim 64 on `flash_hacc.attention_rp` instead: the two relative terms enter as
+`[B, heads, N, h]` / `[B, heads, N, w]` tables added inside the kernel, with neither the augmented operands nor a mask.
 """
 
 from __future__ import annotations
@@ -127,7 +130,7 @@ def augmented(
         # Write each relative plane directly, so the two projections and the value padding need no shared temporary.
         shape = (b, nh, n, d + h + w + pad)
         qa = qt.new_empty(shape)
-        qa[..., :d].copy_(qt * d**-0.5)
+        torch.mul(qt, d**-0.5, out=qa[..., :d])
         qa[..., d : d + h].copy_(torch.einsum("bhwnc,hkc->bnhwk", r_q, rh).reshape(b, nh, n, h))
         qa[..., d + h : d + h + w].copy_(torch.einsum("bhwnc,wkc->bnhwk", r_q, rw).reshape(b, nh, n, w))
         qa[..., d + h + w :].zero_()
@@ -146,3 +149,66 @@ def augmented(
     ka = F.pad(torch.cat([k.transpose(1, 2), onehot.expand(b, nh, n, h + w)], -1), (0, pad))
     va = F.pad(v.transpose(1, 2), (0, h + w + pad))
     return qa, ka, va, d
+
+
+def attend_rp(
+    qkv: torch.Tensor, nh: int, rel: Rel, hw: tuple[int, int], *, fp16_scores: bool = False
+) -> torch.Tensor | None:
+    """Packed qkv `[B, N, 3C]` -> `[B, N, C]` on `flash_hacc.attention_rp`, or None if the kernel does not take it.
+
+    Head dim 64, an even grid width, fp16 CUDA operands without autograd (kernels mode). `fp16_scores` only for callers
+    whose raw scores stay far below the fp16 range (`flash_hacc`).
+    """
+    from fastforks.kernels import flash_hacc  # noqa: PLC0415 - kernels mode only
+
+    b, n, c3 = qkv.shape
+    d, (h, w) = c3 // 3 // nh, hw
+    if not qkv.is_cuda or d != flash_hacc.HEAD_DIM or w % 2 or torch.is_grad_enabled():
+        return None
+    rh, rw, _ = rel
+    q, k, v = (t.transpose(1, 2) for t in qkv.view(b, n, 3, nh, d).unbind(2))
+    r_q = q.transpose(1, 2).reshape(b, h, w, nh, d)
+    rel_h = torch.einsum("bhwnc,hkc->bnhwk", r_q, rh).reshape(b, nh, n, h)
+    rel_w = torch.einsum("bhwnc,wkc->bnhwk", r_q, rw).reshape(b, nh, n, w)
+    try:
+        o = flash_hacc.attention_rp(q, k, v, rel_h, rel_w, w, fp16_scores=fp16_scores)
+    except ValueError:  # an operand the kernel does not take (dtype, alignment): the caller's SDPA route
+        return None
+    return o.transpose(1, 2).reshape(b, n, c3 // 3)
+
+
+def attend_rows(  # noqa: PLR0913, PLR0917 - the operands
+    qkv: torch.Tensor, bias: torch.Tensor, nh: int, rel: Rel, grid: tuple[int, int], window: tuple[int, int]
+) -> torch.Tensor:
+    """The qkv rows `[gh * gw, 3C]` of the unpadded token grid -> attention output rows `[gh * gw, C]` (before proj).
+
+    Windowed (`window` smaller than `grid`) or global attention as upstream: the grid is zero-padded to whole windows
+    before the qkv projection, so padded tokens take `bias` (the qkv of a zero row). Windowed attention in fp16 on
+    CUDA with flash runs the `sam_ops` kernels (partition + augmented operands in one pass, SDPA, un-partition in one
+    pass; SAM ViT-H 1024 x 1024: 136.4 -> 124.9 ms). Global attention at head dim 64 runs `attend_rp` (fp32 scores;
+    SAM ViT-B 1024 x 1024: 31.7 -> 22.4 ms, ViT-L 69.7 -> 57.4 ms; on the windows too it is slower than `sam_ops`);
+    anything else the same steps in PyTorch through `attend` (at 64 + 64 relative columns the einsum on tensor cores
+    beats the `sam_ops` CUDA-core dot products: ViT-B 32.1 -> 33.5 ms with that kernel).
+    """
+    from fastforks.kernels import sam_ops  # noqa: PLC0415 - kernels mode only
+
+    (gh, gw), (wh, ww) = grid, window
+    c = qkv.shape[-1] // 3
+    d = c // nh
+    if window != grid and not use_biased(qkv, d, window):
+        packed = sam_ops.pack(qkv, bias, nh, rel[0], rel[1], grid, window)
+        if packed is not None:
+            qa, ka, va, d = packed
+            out = sam_ops.unpack(F.scaled_dot_product_attention(qa, ka, va, scale=1.0), d, grid, window)
+            if out is not None:
+                return out
+    if window == grid and (o := attend_rp(qkv.view(1, gh * gw, 3 * c), nh, rel, grid)) is not None:
+        return o.view(gh * gw, c)
+    hp, wp = gh + -gh % wh, gw + -gw % ww
+    x = qkv.view(1, gh, gw, 3 * c)
+    if (hp, wp) != (gh, gw):
+        x = torch.cat([x, bias.expand(1, gh, wp - gw, 3 * c)], 2)
+        x = torch.cat([x, bias.expand(1, hp - gh, wp, 3 * c)], 1)
+    x = x.view(hp // wh, wh, wp // ww, ww, 3 * c).transpose(1, 2).reshape(-1, wh * ww, 3 * c)
+    o = attend(x, nh, rel, window).transpose(1, 2).reshape(hp // wh, wp // ww, wh, ww, c)
+    return o.transpose(1, 2).reshape(hp, wp, c)[:gh, :gw].reshape(gh * gw, c)

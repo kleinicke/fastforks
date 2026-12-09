@@ -30,6 +30,7 @@ interpolation = "bicubic"  # the core resizes (never pads / crops) to multiples 
 pad = { multiple = 16, mode = "none" }
 
 [modes.portable]
+mps_dtypes = ["float32", "float16"]
 cuda_dtype = "float16"
 mlx_dtypes = ["float32", "float16"]
 
@@ -53,4 +54,4 @@ id = "vjepa2-vitg-fpc64-256"
 revision = 1
 params = { hidden = 1408, depth = 40, heads = 22, mlp = 6144 }
 licence = { weights = "Apache-2.0", evidence = "https://huggingface.co/facebook/vjepa2-vitg-fpc64-256/blob/875c192b7b704b87d1e1d99345769632dd5f739a/README.md (metadata: license apache-2.0)" }
-weights = [{ name = "vjepa2-vitg-fpc64-256/model.safetensors", size = 4138311608, sha256 = "f205e77aa2ade168db6b09d4bc420d156141f64ab964278a9c181a2bdf2a232b", url = "https://huggingface.co/facebook/vjepa2-vitg-fpc64-256/resolve/875c192b7b704b87d1e1d99345769632dd5f739a/model.safetensors" }]
+weights = [{ name = "vjepa2-vitg-fpc64-256/model.safetensors", size = 4138311608, sha256 = "f205e77aa2ade168db6b09d4bc420d156141f64ab964278a9c181a2bdf2a232b", url = "https://huggingface.co/facebook/vjepa2-vitg-fpc64-256/resolve/875c192b7b704b87d1e1d99345769632dd5f739a/model.safetensors", fp16 = { name = "vjepa2-vitg-fpc64-256-fp16.safetensors", size = 2070839576, sha256 = "7a5e8eca1f07f9040e06b9f4f90f2a49b81a0bb603635c1e3f53a8c54be2bd93", url = "https://huggingface.co/fastforks/vjepa2-vitg-fpc64-256-fp16/resolve/8205a34ba4f248deceec6fdf9de7fe8c83920d23/vjepa2-vitg-fpc64-256-fp16.safetensors" } }]

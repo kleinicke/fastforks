@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, BinaryIO
 
 import numpy as np
 
+from fastforks._core import arrays
 from fastforks._core.errors import InputError, MissingDependencyError, OptionsError
 from fastforks._core.io import atomic_write
 from fastforks._core.lazy import lazy
@@ -57,7 +58,7 @@ def _finite(
     dtype: type = np.float32,
 ) -> tuple[np.ndarray, np.ndarray | None]:
     """The finite points `[N, 3]` as `dtype` in the axes `code`, and their uint8 colours `[N, 3]` (None: none)."""
-    p = points.detach().cpu().numpy() if isinstance(points, torch.Tensor) else np.asarray(points)
+    p = points.detach().cpu().numpy() if arrays.is_tensor(points) else np.asarray(points)
     if p.shape[-1:] != (3,):
         msg = f"points must have shape [..., 3], got {p.shape}"
         raise InputError(msg)
@@ -67,7 +68,7 @@ def _finite(
         p = p[:, [_AXIS_OF[c][0] for c in code]] * np.array([_AXIS_OF[c][1] for c in code], dtype)
     rgb = None
     if colors is not None:
-        c = colors.detach().cpu().numpy() if isinstance(colors, torch.Tensor) else np.asarray(colors)
+        c = colors.detach().cpu().numpy() if arrays.is_tensor(colors) else np.asarray(colors)
         c = c.reshape(-1, c.shape[-1]) if c.ndim > 1 and c.shape[-1] in (1, 3) else c.reshape(-1, 1)
         if len(c) != len(p):
             msg = f"colors {colors.shape} do not match points {points.shape}"

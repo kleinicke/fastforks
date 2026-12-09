@@ -22,6 +22,7 @@ import abc
 from typing import TYPE_CHECKING
 
 from fastforks._core import runner as core
+from fastforks._core.netsize import check_network_size
 from fastforks._core.runner import Context, NoParams
 
 if TYPE_CHECKING:
@@ -56,7 +57,8 @@ MULTIPLE = 64  # fixed: controlnet_aux `resize_image` rounds both sides to a mul
 def detect_size(height: int, width: int, resolution: int) -> tuple[int, int]:
     """controlnet_aux `resize_image`'s size: short side scaled to `resolution`, sides rounded to multiples of 64."""
     k = resolution / min(height, width)
-    return round(height * k / MULTIPLE) * MULTIPLE, round(width * k / MULTIPLE) * MULTIPLE
+    h, w = (round(x * k / MULTIPLE) * MULTIPLE for x in (height, width))
+    return check_network_size(height, width, h, w)
 
 
 class Runner(core.Runner):

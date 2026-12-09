@@ -1,0 +1,201 @@
+"""Is a float16 weights copy bit-identical to the float32 file after the loader's cast?
+
+    python tools/fp16_identity.py REF FP16_FILE [--mode portable --mode kernels] [--fp32 FILE] [--json OUT]
+
+Loads `REF` on CUDA twice per mode, once from the float32 file (the card's, or `--fp32`) and once from `FP16_FILE`
+(`load(weights=...)`), collects every tensor the built runner holds (parameters, buffers, folded or repacked copies,
+plain attributes, found by walking the runner's object graph) and compares them bit by bit. Prints one JSON line per
+mode: `identical`, the number of tensors / elements compared, and the first differing paths. A model whose copy is not
+identical in every mode of its card must not serve the copy (`FileSpec.fp16`): the results would change.
+
+`final_tensors` / `compare` are also used by `tests/test_fp16_identity.py`.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import re
+import sys
+import types
+from pathlib import Path
+from typing import Any
+
+import torch
+
+_LEAF = (
+    str,
+    bytes,
+    int,
+    float,
+    bool,
+    type(None),
+    torch.device,
+    torch.dtype,
+    type,
+    types.ModuleType,
+    types.FunctionType,
+)
+_MAX_DEPTH = 40
+
+
+def _is_id(key: object) -> bool:
+    """A dict key that is an `id()` or a hash (differs between loads): the entry is named by its position."""
+    return isinstance(key, int) and not isinstance(key, bool) and abs(key) > 2**20
+
+
+def _digest(t: torch.Tensor) -> tuple[str, tuple[int, ...], str]:
+    """(dtype, shape, SHA-256 of the bytes) of a tensor: a bit-exact fingerprint that needs no CPU copy of the model."""
+    b = t.detach().cpu().contiguous().reshape(-1).view(torch.uint8).numpy().tobytes()
+    return str(t.dtype), tuple(t.shape), hashlib.sha256(b).hexdigest()
+
+
+LAZY = ("_tracker",)  # zero-argument runner methods that build state on the first use (SAM 2's video modules)
+
+
+def materialize(model: object) -> None:
+    """Build the runner's lazily built state (`LAZY`), so `final_tensors` sees every tensor a later call would use.
+
+    Without it a float16 copy is measured on the image path only, and a tensor only the lazy part computes with in
+    float32 (SAM 2.1's `obj_ptr_proj`, `maskmem_tpos_enc`, ...) is rounded to float16 unnoticed.
+    """
+    runner = model._runner  # noqa: SLF001
+    if not getattr(runner, "video", True):  # image-only variants of a video family (EdgeTAM) build no such state
+        return
+    for name in LAZY:
+        build = getattr(runner, name, None)
+        if callable(build):
+            build()
+
+
+def final_tensors(model: object, *, digest: bool = False) -> dict[str, Any]:
+    """Every tensor reachable from the loaded model's runner, by attribute path (CPU copies).
+
+    `digest`: the values are `_digest`s (see `compare_digests`) instead of tensors, for models too big to copy.
+    """
+    out: dict[str, Any] = {}
+    seen: set[int] = set()
+    cpu: dict[int, Any] = {}
+
+    def walk(path: str, o: Any, depth: int) -> None:  # noqa: ANN401
+        if isinstance(o, torch.Tensor):
+            key = id(o)
+            if key not in cpu:
+                cpu[key] = _digest(o) if digest else o.detach().cpu().contiguous()
+            out[path] = cpu[key]
+            return
+        if isinstance(o, _LEAF) or depth > _MAX_DEPTH or id(o) in seen:
+            return
+        seen.add(id(o))
+        if isinstance(o, dict):
+            items = [(f"{path}[#{i}]" if _is_id(k) else f"{path}[{k!r}]", v) for i, (k, v) in enumerate(o.items())]
+        elif isinstance(o, (list, tuple)):
+            items = [(f"{path}[{i}]", v) for i, v in enumerate(o)]
+        elif isinstance(o, (set, frozenset)):
+            return
+        elif hasattr(o, "__dict__"):
+            items = [(f"{path}.{k}", v) for k, v in vars(o).items()]
+        else:
+            return
+        for p, v in items:
+            walk(p, v, depth + 1)
+
+    walk("runner", model._runner, 0)  # noqa: SLF001 - the point is to see what the runner holds
+    return out
+
+
+def compare(a: dict[str, torch.Tensor], b: dict[str, torch.Tensor]) -> dict[str, Any]:
+    """Bit-for-bit comparison of two `final_tensors`; `identical` needs the same paths, dtypes, shapes and bits."""
+    bad: list[str] = [f"{p}: only in one" for p in sorted(a.keys() ^ b.keys())]
+    elems = 0
+    for p in sorted(a.keys() & b.keys()):
+        x, y = a[p], b[p]
+        elems += x.numel()
+        if x.dtype != y.dtype or x.shape != y.shape:
+            bad.append(f"{p}: {x.dtype}{tuple(x.shape)} vs {y.dtype}{tuple(y.shape)}")
+        elif x.numel() and not torch.equal(x.reshape(-1).view(torch.uint8), y.reshape(-1).view(torch.uint8)):
+            n = int((x.reshape(-1).view(torch.uint8) != y.reshape(-1).view(torch.uint8)).sum())
+            bad.append(f"{p}: {x.dtype}{tuple(x.shape)} differs ({n} bytes)")
+    paths = sorted({b.split(": ")[0] for b in bad})
+    return {
+        "identical": not bad,
+        "tensors": len(a),
+        "elements": elems,
+        "differences": len(bad),
+        "first": bad[:6],
+        "keep": keep_prefixes(paths),
+    }
+
+
+def compare_digests(a: dict[str, Any], b: dict[str, Any]) -> list[str]:
+    """The paths whose `final_tensors(digest=True)` differ (or exist on one side only)."""
+    return sorted((a.keys() ^ b.keys()) | {p for p in a.keys() & b.keys() if a[p] != b[p]})
+
+
+_MODULE = re.compile(r"\._modules\['([^']+)'\]")
+
+
+def keep_prefixes(paths: list[str]) -> list[str]:
+    """File-key prefixes to keep in float32 (`convert_fp16.py --keep`) for these differing runner tensors.
+
+    The owning module and its siblings (a conv and its norm are folded together). Best effort: a path outside
+    `runner.net._modules...` (a runner attribute) is listed as is, for a person to map.
+    """
+    out: set[str] = set()
+    for p in paths:
+        names = _MODULE.findall(p)
+        if p.startswith("runner.net.") and names:
+            out.add(".".join(names[:-1]) + "." if len(names) > 1 else names[0] + ".")
+        else:
+            out.add(p)
+    return sorted(out)
+
+
+def check(ref: str, fp16: Path, mode: str, fp32: Path | None = None) -> dict[str, Any]:
+    """Load `ref` in `mode` from the float32 file (`fp32`: the card's) and from `fp16`; compare the runners."""
+    import fastforks  # noqa: PLC0415
+
+    dtypes: list[str] = []
+
+    def tensors(weights: Path | None) -> dict[str, torch.Tensor]:
+        model = fastforks.load(ref, mode=mode, device="cuda", **({"weights": str(weights)} if weights else {}))
+        try:
+            materialize(model)
+            dtypes.append(model._runner.ctx.dtype)  # noqa: SLF001
+            return final_tensors(model)
+        finally:
+            del model
+            torch.cuda.empty_cache()
+
+    a = tensors(fp32)
+    b = tensors(fp16)
+    return {"ref": ref, "mode": mode, "dtype": dtypes[-1], "file": fp16.name, **compare(a, b)}
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n", maxsplit=1)[0])
+    ap.add_argument("ref")
+    ap.add_argument("fp16", type=Path)
+    ap.add_argument("--fp32", type=Path)
+    ap.add_argument("--mode", action="append", default=[])
+    ap.add_argument("--json", type=Path, help="append the rows to this file")
+    a = ap.parse_args()
+    import fastforks  # noqa: PLC0415
+
+    card = fastforks.model_card(a.ref)
+    modes = a.mode or [m for m in ("portable", "kernels") if m in card.modes]
+    ok = True
+    for mode in modes:
+        row = check(a.ref, a.fp16, mode, a.fp32)
+        ok &= row["identical"]
+        line = json.dumps(row)
+        print(line, flush=True)
+        if a.json:
+            with a.json.open("a") as f:
+                f.write(line + "\n")
+    sys.exit(0 if ok else 1)
+
+
+if __name__ == "__main__":
+    main()

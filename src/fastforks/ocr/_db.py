@@ -21,17 +21,43 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Iterable, Sequence
 
 __all__ = ["Rows", "boxes_from_rows", "hull_order", "min_area_rect", "mini_boxes", "offset_round"]
 
 F32 = np.float32
+_RUNS = 16  # `_line`: slice writes up to this many minor-axis steps, an index array above
 Rows = tuple[np.ndarray, np.ndarray, np.ndarray]  # one component: rows y (ascending), leftmost x, rightmost x
 ARC_TOLERANCE = 0.25  # fixed: pyclipper's default (Clipper def_arc_tolerance)
+# `min_area_rect`: bit b of a code is `right[j, i]` of the b-th pair (j, i) below (flat j * 4 + i); `_MAIN[code]` is
+# OpenCV's choice `main = 1 if right[1, 0]`, then `2 if right[2, main]`, then `3 if right[3, main]`
+_PAIRS = ((1, 0), (2, 0), (2, 1), (3, 0), (3, 1), (3, 2))
+_PAIR_BITS = np.zeros(16, np.int64)
+_PAIR_BITS[[j * 4 + i for j, i in _PAIRS]] = 1 << np.arange(len(_PAIRS))
 
 
-def _cross(o: tuple[int, int], a: tuple[int, int], b: tuple[int, int]) -> int:
-    return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+def _main_caliper(code: int) -> int:
+    bit = {pair: code >> b & 1 for b, pair in enumerate(_PAIRS)}
+    main = bit[1, 0]
+    main = 2 if bit[2, main] else main
+    return 3 if bit[3, main] else main
+
+
+_MAIN = np.array([_main_caliper(c) for c in range(1 << len(_PAIRS))], np.int64)
+
+
+def _chain(pts: Iterable[tuple[int, int]]) -> list[tuple[int, int]]:
+    """Andrew's monotone chain over sorted points: the left turns only (cross product inline, the hot loop)."""
+    out: list[tuple[int, int]] = []
+    for p in pts:
+        px, py = p
+        while len(out) > 1:
+            (ox, oy), (ax, ay) = out[-2], out[-1]
+            if (ax - ox) * (py - oy) - (ay - oy) * (px - ox) > 0:
+                break
+            out.pop()
+        out.append(p)
+    return out
 
 
 def _hull(points: Sequence[tuple[int, int]]) -> list[tuple[int, int]]:
@@ -39,17 +65,7 @@ def _hull(points: Sequence[tuple[int, int]]) -> list[tuple[int, int]]:
     pts = sorted(set(points))
     if len(pts) < 3:
         return pts
-    lower: list[tuple[int, int]] = []
-    for p in pts:
-        while len(lower) >= 2 and _cross(lower[-2], lower[-1], p) <= 0:
-            lower.pop()
-        lower.append(p)
-    upper: list[tuple[int, int]] = []
-    for p in reversed(pts):
-        while len(upper) >= 2 and _cross(upper[-2], upper[-1], p) <= 0:
-            upper.pop()
-        upper.append(p)
-    return lower[:-1] + upper[:-1]
+    return _chain(pts)[:-1] + _chain(reversed(pts))[:-1]
 
 
 def _area2(poly: Sequence[tuple[int, int]]) -> int:
@@ -91,9 +107,14 @@ def _component_hull(rows: Rows) -> list[tuple[int, int]]:
     at that first pixel.
     """
     y, x0, x1 = (v.tolist() for v in rows)
-    hull = _hull([*zip(x0, y, strict=True), *zip(x1, y, strict=True)])
-    if len(hull) < 3:
-        return hull[::-1]  # a segment comes out from its last point
+    # monotone chain over (y, x): rows are sorted, so the left chain needs only the left ends (and the bottom-right
+    # pixel), the right chain only the right ends (and the top-left one); the strict hull is unique, so this is
+    # `_hull` of all ends, clockwise in (x, y) until swapped back and reversed
+    left = _chain([*zip(y, x0, strict=True), (y[-1], x1[-1])])
+    right = _chain([*zip(reversed(y), reversed(x1), strict=True), (y[0], x0[0])])
+    hull = [(x, yy) for yy, x in left[:-1] + right[:-1]][::-1]
+    if len(hull) < 3:  # a segment: `_hull` order, from its last point
+        return _hull([*zip(x0, y, strict=True), *zip(x1, y, strict=True)])[::-1]
     k = hull.index((x0[0], y[0])) + 1
     return hull[k:] + hull[:k]
 
@@ -137,40 +158,50 @@ def min_area_rect(  # noqa: PLR0915 - OpenCV rotatingCalipers, step by step
     right = np.where(valid, p[..., 0], -big).argmax(1)
     top = np.where(valid, p[..., 1], -big).argmax(1)
     seq = np.stack([bottom, right, top, left], 1)
-    minarea = np.full(m, np.finfo(F32).max, F32)
-    best = np.zeros((m, 6), F32)  # base_a, base_b, width, height and the left / bottom point indices
+    # caliper j's edge vector rotated by -90 deg * j, and its unit base vector, for every hull edge (exact: only
+    # sign flips and swaps of the same float32 values the loop would gather); flat, gathered by one index per caliper
+    vx, vy = vect[..., 0], vect[..., 1]
+    rot = np.stack([vect, np.stack([vy, -vx], -1), -vect, np.stack([-vy, vx], -1)], 2)  # [m, n, 4, 2]
+    with np.errstate(invalid="ignore"):  # padding edges: 0 * inf, never gathered
+        lx, ly = vx * inv_len, vy * inv_len
+    base = np.stack([np.stack([lx, ly], -1), np.stack([ly, -lx], -1), -np.stack([lx, ly], -1)], 2)
+    base = np.concatenate([base, np.stack([-ly, lx], -1)[:, :, None]], 2)  # [m, n, 4, 2]
+    rot, base = rot.reshape(-1, 2), base.reshape(-1, 2)
+    row0 = rows * n
+    g = ((row0[:, None] + seq) * 4 + np.arange(4)).ravel()  # each caliper's edge, flat index into rot / base
+    end, span = (row0 + count) * 4, count * 4
+    pick = rows * 4
+    steps = np.empty((n, m * 4), np.int64)  # g after each step (steps past a hull's size: unused)
+    unit = np.empty((n, m, 2), F32)  # the main caliper's unit vector of each step
     for k in range(n):
-        live = k < count
-        v = vect[rows[:, None], seq]  # [m, 4, 2]
-        rot = np.stack(
-            [v[:, 0], np.stack([v[:, 1, 1], -v[:, 1, 0]], 1), -v[:, 2], np.stack([-v[:, 3, 1], v[:, 3, 0]], 1)], 1
-        )
-        main = np.zeros(m, np.int64)
-        for j in (1, 2, 3):
-            cur = rot[rows, main]
-            right_of = rot[:, j, 1] * cur[:, 0] + -rot[:, j, 0] * cur[:, 1] < 0  # firstVecIsRight(rot[j], rot[main])
-            main = np.where(right_of, j, main)
-        pindex = seq[rows, main]
-        lead_x = vect[rows, pindex, 0] * inv_len[rows, pindex]
-        lead_y = vect[rows, pindex, 1] * inv_len[rows, pindex]
-        base_a = np.choose(main, [lead_x, lead_y, -lead_x, -lead_y])
-        base_b = np.choose(main, [lead_y, -lead_x, -lead_y, lead_x])
-        bumped = seq[rows, main] + 1
-        seq = np.where(
-            live[:, None] & (np.arange(4)[None] == main[:, None]), np.where(bumped == count, 0, bumped)[:, None], seq
-        )
-        q = p[rows[:, None], seq]
-        width = (q[:, 1, 0] - q[:, 3, 0]) * base_a + (q[:, 1, 1] - q[:, 3, 1]) * base_b
-        height = -(q[:, 2, 0] - q[:, 0, 0]) * base_b + (q[:, 2, 1] - q[:, 0, 1]) * base_a
-        area = width * height
-        take = live & (area <= minarea)
-        minarea = np.where(take, area, minarea)
-        new = np.stack([base_a, base_b, width, height, seq[:, 3].astype(F32), seq[:, 0].astype(F32)], 1)
-        best = np.where(take[:, None], new, best)
-    a1, b1, width, height = best[:, 0], best[:, 1], best[:, 2], best[:, 3]
+        rv = rot[g].reshape(m, 4, 2)
+        rvx, rvy = rv[..., 0], rv[..., 1]
+        # firstVecIsRight(rot[j], rot[i]) for all pairs (`a < b` is OpenCV's `a + -b < 0` in float32), then its
+        # main-caliper choice over j = 1, 2, 3, looked up from the six pairs it can read
+        right = rvy[:, :, None] * rvx[:, None] < rvx[:, :, None] * rvy[:, None]  # [m, j, i]
+        main = pick + _MAIN[right.reshape(m, 16) @ _PAIR_BITS]
+        gm = g[main]
+        unit[k] = base[gm]
+        gm += 4
+        g[main] = np.where(gm >= end, gm - span, gm)
+        steps[k] = g
+    qi = steps.reshape(n, m, 4) >> 2  # every step's rectangle at once, the same float32 operations as OpenCV's loop
+    flat_x, flat_y = p[..., 0].ravel(), p[..., 1].ravel()
+    qx, qy = flat_x[qi], flat_y[qi]
+    base_a, base_b = unit[..., 0], unit[..., 1]
+    width = (qx[..., 1] - qx[..., 3]) * base_a + (qy[..., 1] - qy[..., 3]) * base_b
+    height = -(qx[..., 2] - qx[..., 0]) * base_b + (qy[..., 2] - qy[..., 0]) * base_a
+    area = width * height
+    # OpenCV keeps a step if `area <= minarea` (from FLT_MAX): the last step with the smallest such area
+    area = np.where((np.arange(n)[:, None] < count) & (area <= np.finfo(F32).max), area, np.inf)
+    last = n - 1 - area[::-1].argmin(0)
+    found = np.isfinite(area[last, rows])
+    a1, b1 = np.where(found, base_a[last, rows], F32(0)), np.where(found, base_b[last, rows], F32(0))
+    width, height = np.where(found, width[last, rows], F32(0)), np.where(found, height[last, rows], F32(0))
     a2, b2 = -b1, a1
-    pl = p[rows, best[:, 4].astype(np.int64)]
-    pb = p[rows, best[:, 5].astype(np.int64)]
+    p = p.reshape(-1, 2)
+    pl = p[np.where(found, qi[last, rows, 3], row0)]
+    pb = p[np.where(found, qi[last, rows, 0], row0)]
     c1 = a1 * pl[:, 0] + pl[:, 1] * b1
     c2 = a2 * pb[:, 0] + pb[:, 1] * b2
     idet = F32(1) / (a1 * b2 - a2 * b1)
@@ -272,13 +303,24 @@ def _line(mask: np.ndarray, p: tuple[int, int], q: tuple[int, int]) -> None:
     if vert:
         dx, dy = dy, dx
     # OpenCV steps `err = dx - 2 dy`, `err -= 2 dy` and `err += 2 dx` on a diagonal step (`err < 0`); the diagonal
-    # steps before step i are then (2 dy i + dx - 1) // (2 dx) in closed form (one array write, not a loop per pixel)
-    i = np.arange(dx + 1)
-    k = (2 * dy * i + dx - 1) // (2 * dx) if dx else i
-    if vert:
-        mask[y0 + sy * i, x0 + k] = 1
-    else:
-        mask[y0 + sy * k, x0 + i] = 1
+    # steps before step i are then k(i) = (2 dy i + dx - 1) // (2 dx) in closed form
+    if dy > _RUNS:  # steep minor drift: one array write
+        i = np.arange(dx + 1)
+        k = (2 * dy * i + dx - 1) // (2 * dx)
+        if vert:
+            mask[y0 + sy * i, x0 + k] = 1
+        else:
+            mask[y0 + sy * k, x0 + i] = 1
+        return
+    lo = 0  # k(i) == s on the run i = lo..hi: one slice write per run (text box edges: a few runs)
+    for s in range(dy + 1):
+        hi = dx if s == dy else (2 * dx * s + dx + 2 * dy) // (2 * dy) - 1
+        if vert:
+            r0, r1 = sorted((y0 + sy * lo, y0 + sy * hi))
+            mask[r0 : r1 + 1, x0 + s] = 1
+        else:
+            mask[y0 + sy * s, x0 + lo : x0 + hi + 1] = 1
+        lo = hi + 1
 
 
 def _cdiv(a: int, b: int) -> int:
@@ -286,7 +328,7 @@ def _cdiv(a: int, b: int) -> int:
     return q if (a < 0) == (b < 0) else -q
 
 
-def fill_poly(mask: np.ndarray, poly: np.ndarray) -> None:
+def fill_poly(mask: np.ndarray, poly: np.ndarray | Sequence[tuple[int, int]]) -> None:
     """`cv2.fillPoly(mask, [poly], 1)` of one integer polygon.
 
     OpenCV's outline lines (`CollectPolyEdges`) and scanline spans (`FillEdgeCollection`), both clipped to the mask.
@@ -326,15 +368,24 @@ def fill_poly(mask: np.ndarray, poly: np.ndarray) -> None:
 def box_score(pred: np.ndarray, box: np.ndarray) -> float:
     """Upstream `box_score_fast`: mean of `pred` inside the filled, truncated box."""
     h, w = pred.shape
-    xmin = max(0, min(math.floor(box[:, 0].min()), w - 1))
-    xmax = max(0, min(math.ceil(box[:, 0].max()), w - 1))
-    ymin = max(0, min(math.floor(box[:, 1].min()), h - 1))
-    ymax = max(0, min(math.ceil(box[:, 1].max()), h - 1))
-    mask = np.zeros((ymax - ymin + 1, xmax - xmin + 1), np.uint8)
-    fill_poly(mask, (box - np.array([xmin, ymin], F32)).astype(np.int32))
-    sel = mask.astype(bool)
-    n = int(sel.sum())
-    return float(pred[ymin : ymax + 1, xmin : xmax + 1][sel].astype(np.float64).sum() / n) if n else 0.0
+    xs, ys = box[:, 0].tolist(), box[:, 1].tolist()  # float32 values as Python floats, exactly
+    xmin = max(0, min(math.floor(min(xs)), w - 1))
+    xmax = max(0, min(math.ceil(max(xs)), w - 1))
+    ymin = max(0, min(math.floor(min(ys)), h - 1))
+    ymax = max(0, min(math.ceil(max(ys)), h - 1))
+    # upstream's float32 `box - [xmin, ymin]` truncated: exact in float64 too (an integer xmin <= x, or 0)
+    poly = [(int(x - xmin), int(y - ymin)) for x, y in zip(xs, ys, strict=True)]
+    (x0, y0), (x1, y1), (x2, y2), (x3, y3) = poly
+    rect = (y0 == y1 and x1 == x2 and y2 == y3 and x3 == x0) or (x0 == x1 and y1 == y2 and x2 == x3 and y3 == y0)
+    if rect and min(x0, x2, y0, y2) >= 0 and max(x0, x2) <= xmax - xmin and max(y0, y2) <= ymax - ymin:
+        # axis-aligned rectangle inside the mask: its fill is the closed box, gathered in the masked gather's order
+        left, top = min(x0, x2) + xmin, min(y0, y2) + ymin
+        sel = pred[top : max(y0, y2) + ymin + 1, left : max(x0, x2) + xmin + 1].ravel()
+    else:
+        mask = np.zeros((ymax - ymin + 1, xmax - xmin + 1), np.uint8)
+        fill_poly(mask, poly)
+        sel = pred[ymin : ymax + 1, xmin : xmax + 1][mask.view(bool)]
+    return float(sel.sum(dtype=np.float64) / sel.size) if sel.size else 0.0
 
 
 def _round(v: float) -> int:
@@ -395,23 +446,15 @@ def offset_round(  # noqa: C901 - Clipper ClipperOffset.DoOffset (round joins), 
     return out
 
 
-def _contour_area(box: np.ndarray) -> float:
-    prev = box[-1]
-    a = 0.0
-    for p in box:
-        a += float(prev[0]) * float(p[1]) - float(prev[1]) * float(p[0])
-        prev = p
-    return abs(a * 0.5)
-
-
-def _arc_length(box: np.ndarray) -> float:
-    prev = box[-1]
-    total = 0.0
-    for p in box:
-        d = p - prev  # float32
-        total += float(np.sqrt(d[0] * d[0] + d[1] * d[1]))
-        prev = p
-    return total
+def _area_length(box: np.ndarray) -> tuple[list[float], list[float]]:
+    """`cv2.contourArea` and closed `cv2.arcLength` of `[N, 4, 2]` float32 quads, each summed corner by corner."""
+    prev = np.roll(box, 1, 1)
+    d = box - prev  # float32 sides, float32 lengths
+    side = np.sqrt(d[..., 0] * d[..., 0] + d[..., 1] * d[..., 1]).astype(np.float64)
+    b, p = box.astype(np.float64), prev.astype(np.float64)
+    t = p[..., 0] * b[..., 1] - p[..., 1] * b[..., 0]  # exact float32 products
+    area = np.abs((((t[:, 0] + t[:, 1]) + t[:, 2]) + t[:, 3]) * 0.5)
+    return area.tolist(), (((side[:, 0] + side[:, 1]) + side[:, 2]) + side[:, 3]).tolist()
 
 
 def boxes_from_rows(  # noqa: PLR0913 - DBPostProcess settings
@@ -430,14 +473,15 @@ def boxes_from_rows(  # noqa: PLR0913 - DBPostProcess settings
         return np.zeros((0, 4, 2), np.int16), np.zeros(0)
     box, sside = mini_boxes(min_area_rect([_component_hull(c) for c in comps]))
     keep, scores, grown = [], [], []
-    for i in np.flatnonzero(sside >= min_size):
+    cand = np.flatnonzero(sside >= min_size)
+    area, length = _area_length(box[cand])
+    paths = box[cand].astype(np.int64).tolist()  # pyclipper truncates float coordinates
+    for j, i in enumerate(cand.tolist()):
         score = box_score(pred, box[i])
         if box_thresh > score:
             continue
-        b = box[i]
-        distance = _contour_area(b) * unclip_ratio / _arc_length(b)
-        path = [(int(x), int(y)) for x, y in b]  # pyclipper truncates float coordinates
-        grown.append(_union_hull(offset_round(path, distance)))
+        distance = area[j] * unclip_ratio / length[j]
+        grown.append(_union_hull(offset_round([(x, y) for x, y in paths[j]], distance)))
         keep.append(i)
         scores.append(score)
     if not keep:

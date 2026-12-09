@@ -57,7 +57,7 @@ venue = "ECCV 2022"
 id = "davit_tiny.msft_in1k"
 default_tag = true
 revision = 1
-weights = [{ name = "davit_tiny.msft_in1k.safetensors", size = 113462256, sha256 = "085937207d2e51c1d1e0a3ee5f3156994cce718dc02aef7fa8cec502784adda8", url = "https://huggingface.co/timm/davit_tiny.msft_in1k/resolve/982f32c73d98f9966df4a7178b32b820bed3c1b1/model.safetensors" }]
+weights = [{ name = "davit_tiny.msft_in1k.safetensors", size = 113462256, sha256 = "085937207d2e51c1d1e0a3ee5f3156994cce718dc02aef7fa8cec502784adda8", url = "https://huggingface.co/timm/davit_tiny.msft_in1k/resolve/982f32c73d98f9966df4a7178b32b820bed3c1b1/model.safetensors", fp16 = { name = "davit-tiny-msft-in1k-fp16.safetensors", size = 56885544, sha256 = "d1f7b8834c4f42f9d96fdd8dfdc4eeb7520dfc74384d276ba515ba8fa4e0615b", url = "https://huggingface.co/fastforks/davit-tiny-msft-in1k-fp16/resolve/7a2c743ef391428f91606da9a48a7327da671f56/davit-tiny-msft-in1k-fp16.safetensors" } }]
 params = { arch = "davit_tiny.msft_in1k" }
 licence = { evidence = "https://huggingface.co/timm/davit_tiny.msft_in1k/blob/982f32c73d98f9966df4a7178b32b820bed3c1b1/README.md" }
 
@@ -65,7 +65,7 @@ licence = { evidence = "https://huggingface.co/timm/davit_tiny.msft_in1k/blob/98
 id = "davit_small.msft_in1k"
 default_tag = true
 revision = 1
-weights = [{ name = "davit_small.msft_in1k.safetensors", size = 199025256, sha256 = "cef0f04c734989efdb4a76aef07a4cea8a968cdf74059d8bc15f38b74df25e8f", url = "https://huggingface.co/timm/davit_small.msft_in1k/resolve/34eef293500352e8dbf7eee82b1c55cb146bfd6e/model.safetensors" }]
+weights = [{ name = "davit_small.msft_in1k.safetensors", size = 199025256, sha256 = "cef0f04c734989efdb4a76aef07a4cea8a968cdf74059d8bc15f38b74df25e8f", url = "https://huggingface.co/timm/davit_small.msft_in1k/resolve/34eef293500352e8dbf7eee82b1c55cb146bfd6e/model.safetensors", fp16 = { name = "davit-small-msft-in1k-fp16.safetensors", size = 99815096, sha256 = "2508d10e9fdcb6af7a472ac40ce026fba5764de4cf1d3344fde7083d35402f21", url = "https://huggingface.co/fastforks/davit-small-msft-in1k-fp16/resolve/236ac42a833d7979fce115554c76cb49d8fca2c0/davit-small-msft-in1k-fp16.safetensors" } }]
 params = { arch = "davit_small.msft_in1k" }
 licence = { evidence = "https://huggingface.co/timm/davit_small.msft_in1k/blob/34eef293500352e8dbf7eee82b1c55cb146bfd6e/README.md" }
 
@@ -73,6 +73,6 @@ licence = { evidence = "https://huggingface.co/timm/davit_small.msft_in1k/blob/3
 id = "davit_base.msft_in1k"
 default_tag = true
 revision = 1
-weights = [{ name = "davit_base.msft_in1k.safetensors", size = 351859600, sha256 = "cd12f8bd194e17d9e7faa4d34a7634a185b2f2d20f8cdf543a2b83831a43ed84", url = "https://huggingface.co/timm/davit_base.msft_in1k/resolve/67a8d7bc5f9c24978590dffab45c4bec6bcacef9/model.safetensors" }]
+weights = [{ name = "davit_base.msft_in1k.safetensors", size = 351859600, sha256 = "cd12f8bd194e17d9e7faa4d34a7634a185b2f2d20f8cdf543a2b83831a43ed84", url = "https://huggingface.co/timm/davit_base.msft_in1k/resolve/67a8d7bc5f9c24978590dffab45c4bec6bcacef9/model.safetensors", fp16 = { name = "davit-base-msft-in1k-fp16.safetensors", size = 176325680, sha256 = "3571315a0913e5603fa72cd508008d856ec2058bc3081f73a978505fc34ab8e0", url = "https://huggingface.co/fastforks/davit-base-msft-in1k-fp16/resolve/85ea212ef12f3ca43731a73b4f0c3f9b5e5c6b83/davit-base-msft-in1k-fp16.safetensors" } }]
 params = { arch = "davit_base.msft_in1k" }
 licence = { evidence = "https://huggingface.co/timm/davit_base.msft_in1k/blob/67a8d7bc5f9c24978590dffab45c4bec6bcacef9/README.md" }

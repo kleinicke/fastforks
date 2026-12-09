@@ -52,7 +52,7 @@ mlx_dtypes = ["float32", "float16"]
 #   LayerNorm fused into the depthwise conv would need a new kernel (the norm needs the whole channel vector of a
 #     pixel, the conv writes channel by channel): not built.
 # Datacenter tuning ideas and measurement limits: docs/plans/datacenter-tuning.md.
-kernels = ["fvm_conv", "fvm_seg"]  # _optimize.conv_ops (fvm_conv) + fvm_seg: the only libraries this family imports
+kernels = ["fs", "fvm_conv", "fvm_seg"]  # _optimize.conv_ops (fvm_conv) + fvm_seg: the only libraries this family imports
 
 [output]
 label_set = "imagenet-1k"

@@ -1,0 +1,38 @@
+kind | variant | fp32: #diff of N, max ulp vs core | fp16: #diff, max ulp | mean |err| vs fp64 truth in fp32 ulps (core / variant)
+conv | fp32 g*rsqrt, b=cb*s+t (core order) | w 0/73728 0.0u, b 0/256 0.0u | w 0/73728 0.0u, b 0/256 0.0u | 0.490 / 0.490
+conv | fp32 g/sqrt, b=cb*s+t | w 22665/73728 4.0u, b 63/256 60.0u | w 1/73728 1.0u, b 0/256 0.0u | 0.490 / 0.412
+conv | fp32 g*rsqrt, b=(cb-m)*s+beta | w 0/73728 0.0u, b 117/256 19.0u | w 0/73728 0.0u, b 0/256 0.0u | 0.490 / 0.490
+conv | fp32 g/sqrt, b=(cb-m)*s+beta | w 22665/73728 4.0u, b 136/256 60.0u | w 1/73728 1.0u, b 0/256 0.0u | 0.490 / 0.412
+conv | fp64 g/sqrt, one cast | w 29515/73728 3.0u, b 121/256 33.0u | w 2/73728 1.0u, b 0/256 0.0u | 0.490 / 0.000
+conv | fp64 g*rsqrt, one cast | w 29515/73728 3.0u, b 121/256 33.0u | w 2/73728 1.0u, b 0/256 0.0u | 0.490 / 0.000
+conv | torch fuse_conv_bn_eval | w 0/73728 0.0u, b 125/256 22.0u | w 0/73728 0.0u, b 0/256 0.0u | 0.490 / 0.490
+conv | mobile_sam (g/(v+eps)**0.5) | w 22665/73728 4.0u, b 256/256 55643652.0u | w 1/73728 1.0u, b 254/256 6794.0u | 0.490 / 0.412
+conv | cnn_kernels.fold_bn (real fn) | w 0/73728 0.0u, b 0/256 0.0u | w 0/73728 0.0u, b 0/256 0.0u | 0.490 / 0.490
+conv_nobias | fp32 g*rsqrt, b=cb*s+t (core order) | w 0/73728 0.0u, b 0/256 0.0u | w 0/73728 0.0u, b 0/256 0.0u | 0.495 / 0.495
+conv_nobias | fp32 g/sqrt, b=cb*s+t | w 18076/73728 4.0u, b 49/256 64.0u | w 3/73728 1.0u, b 0/256 0.0u | 0.495 / 0.466
+conv_nobias | fp32 g*rsqrt, b=(cb-m)*s+beta | w 0/73728 0.0u, b 0/256 0.0u | w 0/73728 0.0u, b 0/256 0.0u | 0.495 / 0.495
+conv_nobias | fp32 g/sqrt, b=(cb-m)*s+beta | w 18076/73728 4.0u, b 49/256 64.0u | w 3/73728 1.0u, b 0/256 0.0u | 0.495 / 0.466
+conv_nobias | fp64 g/sqrt, one cast | w 31140/73728 3.0u, b 96/256 69.0u | w 6/73728 1.0u, b 0/256 0.0u | 0.495 / 0.000
+conv_nobias | fp64 g*rsqrt, one cast | w 31140/73728 3.0u, b 96/256 69.0u | w 6/73728 1.0u, b 0/256 0.0u | 0.495 / 0.000
+conv_nobias | torch fuse_conv_bn_eval | w 0/73728 0.0u, b 65/256 16.0u | w 0/73728 0.0u, b 0/256 0.0u | 0.495 / 0.495
+conv_nobias | mobile_sam (g/(v+eps)**0.5) | w 18076/73728 4.0u, b 80/256 64.0u | w 3/73728 1.0u, b 0/256 0.0u | 0.495 / 0.466
+conv_nobias | cnn_kernels.fold_bn (real fn) | w 0/73728 0.0u, b 0/256 0.0u | w 0/73728 0.0u, b 0/256 0.0u | 0.495 / 0.495
+depthwise | fp32 g*rsqrt, b=cb*s+t (core order) | w 0/2304 0.0u, b 0/256 0.0u | w 0/2304 0.0u, b 0/256 0.0u | 0.503 / 0.503
+depthwise | fp32 g/sqrt, b=cb*s+t | w 748/2304 3.0u, b 61/256 32.0u | w 0/2304 0.0u, b 0/256 0.0u | 0.503 / 0.428
+depthwise | fp32 g*rsqrt, b=(cb-m)*s+beta | w 0/2304 0.0u, b 0/256 0.0u | w 0/2304 0.0u, b 0/256 0.0u | 0.503 / 0.503
+depthwise | fp32 g/sqrt, b=(cb-m)*s+beta | w 748/2304 3.0u, b 61/256 32.0u | w 0/2304 0.0u, b 0/256 0.0u | 0.503 / 0.428
+depthwise | fp64 g/sqrt, one cast | w 989/2304 2.0u, b 115/256 93.0u | w 1/2304 1.0u, b 0/256 0.0u | 0.503 / 0.000
+depthwise | fp64 g*rsqrt, one cast | w 989/2304 2.0u, b 115/256 93.0u | w 1/2304 1.0u, b 0/256 0.0u | 0.503 / 0.000
+depthwise | torch fuse_conv_bn_eval | w 0/2304 0.0u, b 63/256 128.0u | w 0/2304 0.0u, b 0/256 0.0u | 0.503 / 0.503
+depthwise | mobile_sam (g/(v+eps)**0.5) | w 748/2304 3.0u, b 87/256 128.0u | w 0/2304 0.0u, b 0/256 0.0u | 0.503 / 0.428
+convT | fp32 g*rsqrt, b=cb*s+t (core order) | w 0/73728 0.0u, b 0/256 0.0u | w 0/73728 0.0u, b 0/256 0.0u | 0.489 / 0.489
+convT | fp32 g/sqrt, b=cb*s+t | w 22748/73728 4.0u, b 63/256 60.0u | w 0/73728 0.0u, b 0/256 0.0u | 0.489 / 0.411
+convT | fp32 g*rsqrt, b=(cb-m)*s+beta | w 0/73728 0.0u, b 117/256 19.0u | w 0/73728 0.0u, b 0/256 0.0u | 0.489 / 0.489
+convT | fp32 g/sqrt, b=(cb-m)*s+beta | w 22748/73728 4.0u, b 136/256 60.0u | w 0/73728 0.0u, b 0/256 0.0u | 0.489 / 0.411
+convT | fp64 g/sqrt, one cast | w 29534/73728 3.0u, b 121/256 33.0u | w 0/73728 0.0u, b 0/256 0.0u | 0.489 / 0.000
+convT | fp64 g*rsqrt, one cast | w 29534/73728 3.0u, b 121/256 33.0u | w 0/73728 0.0u, b 0/256 0.0u | 0.489 / 0.000
+convT | torch fuse_conv_bn_eval | w 0/73728 0.0u, b 125/256 22.0u | w 0/73728 0.0u, b 0/256 0.0u | 0.489 / 0.489
+          Finished with result: success
+               Service runtime: 1.468s
+             CPU time consumed: 2.883s
+                   Memory peak: 292.8M (swap: 0B)

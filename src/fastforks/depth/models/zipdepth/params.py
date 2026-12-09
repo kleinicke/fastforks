@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from fastforks._core.netsize import check_network_size
+
 MULTIPLE = 32  # fixed: the encoder's total stride
 
 
@@ -17,9 +19,11 @@ class Params:
     half_dec_ch: int  # width of the half-resolution decoder stage
     unfold: bool  # convex x2 upsampling by unfolding (False: the unfold-free blend of the NPU variant)
     short_side: int  # target length of the shorter side of the network input
+    cuda_graphs: bool = True  # kernels: replay the call from a CUDA graph per input shape
 
 
 def network_size(h: int, w: int, short_side: int) -> tuple[int, int]:
     """Upstream `_compute_target_size`: the shorter side scaled to `short_side`, both rounded to multiples of 32."""
     s = short_side / min(h, w)
-    return max(MULTIPLE, round(h * s / MULTIPLE) * MULTIPLE), max(MULTIPLE, round(w * s / MULTIPLE) * MULTIPLE)
+    nh, nw = (max(MULTIPLE, round(x * s / MULTIPLE) * MULTIPLE) for x in (h, w))
+    return check_network_size(h, w, nh, nw)

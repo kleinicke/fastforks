@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any, TypeVar
 
 import numpy as np
 
+from fastforks._core.arrays import is_tensor
 from fastforks._core.lazy import lazy
 
 if TYPE_CHECKING:
@@ -30,7 +31,7 @@ _F[range(4), range(4, 8)] = 1.0  # constant velocity, one frame per step
 
 
 def _xp(x: A) -> Any:  # noqa: ANN401 - numpy or torch, the array module of `x`
-    return torch if isinstance(x, torch.Tensor) else np
+    return torch if is_tensor(x) else np
 
 
 _CONST = {"F": _F, "eye4": np.eye(4), "eye8": np.eye(8)}
@@ -40,7 +41,7 @@ _on_device: dict[tuple[str, torch.dtype, torch.device], torch.Tensor] = {}
 def _like(x: A, name: str) -> Any:  # noqa: ANN401 - an array of `x`'s kind
     """The constant `name` as an array of `x`'s kind (dtype, device); copied to a device once (no sync per call)."""
     a = _CONST[name]
-    if not isinstance(x, torch.Tensor):
+    if not is_tensor(x):
         return a
     key = (name, x.dtype, x.device)
     if (c := _on_device.get(key)) is None:
@@ -96,7 +97,7 @@ def update(mean: A, cov: A, xyah: A) -> tuple[A, A]:
     s = cov[:, :4, :4] + r  # innovation covariance H P H^T + R (H picks the first four)
     pht = cov[:, :, :4]  # P H^T
     ht = pht.swapaxes(1, 2)
-    sol: Any = torch.linalg.solve_ex(s, ht)[0] if isinstance(s, torch.Tensor) else np.linalg.solve(s, ht)
+    sol: Any = torch.linalg.solve_ex(s, ht)[0] if is_tensor(s) else np.linalg.solve(s, ht)
     gain = sol.swapaxes(1, 2)  # P H^T S^-1 (S symmetric)
     mean = mean + (gain @ (xyah - mean[:, :4])[:, :, None])[:, :, 0]
     return mean, cov - gain @ s @ gain.swapaxes(1, 2)

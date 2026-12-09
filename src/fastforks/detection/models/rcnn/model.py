@@ -14,11 +14,11 @@ Both follow upstream `DefaultPredictor` + `GeneralizedRCNN.inference` (model-zoo
   (`grid_sample`) and thresholded at 0.5 (CPU: per box, CUDA: whole image in 1 GB chunks, as upstream)
 
 Portable runs the convolutions and FCs in float16 on CUDA (channels-last; FrozenBatchNorm folded); ROIAlign, box
-decoding, NMS and mask pasting stay float32 (box coordinates need float32). Kernels adds cuDNN fused conv + bias + ReLU
-(+ residual) for the ResNet, RPN and mask-head convs, fp16-accumulate cuDNN convs (`cudnn_hacc`) for the shortcut and
-FPN convs and fp16-accumulate GEMMs for the box head (kernels path). On Apple MLX (`MlxPortable`) the network, ROIAlign
-(one Metal kernel over the levels) and the heads are `mlx_net`'s; the selection between them (`_Select`: top-k, box
-decoding, NMS, mask pasting) is the same PyTorch code on the CPU.
+decoding, NMS and mask pasting stay float32 (box coordinates need float32). Kernels runs the 8-aligned dense convs
+(ResNet, FPN, RPN, mask head) as `fvm_conv` implicit GEMMs with bias / residual / ReLU in the epilogue, the 3-channel
+stem as an fp16-accumulate cuDNN conv (`cudnn_hacc`) and the box head with fp16-accumulate GEMMs. On Apple MLX
+(`MlxPortable`) the network, ROIAlign (one Metal kernel over the levels) and the heads are `mlx_net`'s; the selection
+between them (`_Select`: top-k, box decoding, NMS, mask pasting) is the same PyTorch code on the CPU.
 """
 
 from __future__ import annotations
@@ -32,12 +32,12 @@ import torch.nn.functional as F
 from fastforks._core.checkpoint import NUMPY_ARRAYS
 from fastforks._core.half import fp16_accumulate
 from fastforks._core.upload import device_tensor
-from fastforks.detection._convs import Convs, FusedConvs
+from fastforks.detection._convs import Convs, FusedConvs, upsample2x
 from fastforks.detection._ops import ops
 from fastforks.detection._runner import Forward, Runner
-from fastforks.kernels import cudnn_hacc
+from fastforks.kernels import cudnn_hacc, detr_ops
 from fastforks.shared import mlx_wrap
-from fastforks.shared.pil_resize import pil_bilinear
+from fastforks.shared.pil_resize import pil_bilinear, pil_passes
 
 from .net import Rcnn, fold_frozen_bn
 from .params import (
@@ -185,7 +185,7 @@ def paste_masks(masks: torch.Tensor, boxes: torch.Tensor, size: tuple[int, int])
 def features(net: Rcnn, x: torch.Tensor, cv: Convs) -> list[torch.Tensor]:
     """ResNet + FPN: the network input -> P2..P6 (detectron2 `FPN.forward`, `sum` fusion, `LastLevelMaxPool`)."""
     bu = net.backbone.bottom_up
-    x = F.max_pool2d(cv.conv_relu(bu.stem.conv1, x), kernel_size=3, stride=2, padding=1)
+    x = cv.max_pool(cv.conv_relu(bu.stem.conv1, x), 3, 2, 1)
     stages = []
     for stage in bu.stages():
         for b in stage:
@@ -196,7 +196,7 @@ def features(net: Rcnn, x: torch.Tensor, cv: Convs) -> list[torch.Tensor]:
     prev = cv.conv(fpn[-1][0], stages[-1])
     levels = [cv.conv(fpn[-1][1], prev)]
     for (lat, outc), f in zip(reversed(fpn[:-1]), reversed(stages[:-1]), strict=True):
-        prev = cv.conv(lat, f) + F.interpolate(prev, scale_factor=2.0, mode="nearest")
+        prev = cv.conv_add(lat, f, upsample2x(prev))
         levels.insert(0, cv.conv(outc, prev))
     levels.append(F.max_pool2d(levels[-1], kernel_size=1, stride=2, padding=0))
     return levels
@@ -307,6 +307,11 @@ class _Rcnn(_Select):
     def _input(self, x: torch.Tensor) -> torch.Tensor:
         return x.to(self.dt).contiguous(memory_format=self.mf)
 
+    def _network_input(self, image: torch.Tensor) -> tuple[torch.Tensor, tuple[int, int]]:
+        """`prepare` in the compute dtype and memory format, and the resized `(h, w)`."""
+        x, size = prepare(image, self.ctx.params)
+        return self._input(x), size
+
     def _rpn_maps(self, feats: list[torch.Tensor]) -> list[tuple[torch.Tensor, torch.Tensor]]:
         """The RPN head's objectness logits and anchor deltas (float32) of each level."""
         head = self.net.proposal_generator.rpn_head
@@ -373,8 +378,8 @@ class _Rcnn(_Select):
     def __call__(self, image: torch.Tensor, score_threshold: float) -> dict[str, torch.Tensor]:
         """detectron2 `DefaultPredictor` on one image."""
         h, w = image.shape[-2:]
-        x, size = prepare(image, self.ctx.params)
-        feats, maps = self._dense(self._input(x))
+        x, size = self._network_input(image)
+        feats, maps = self._dense(x)
         # float32 NCHW once for both poolers (torchvision ROIAlign would copy channels-last levels per call)
         levels = [f.to(torch.float32, memory_format=torch.contiguous_format) for f in feats[:4]]
         boxes, scores, classes = self._detections(levels, self._proposals(feats, size, maps), size, score_threshold)
@@ -407,9 +412,41 @@ class Kernels(_Rcnn):
     """cuDNN fused conv + ReLU (+ residual), fp16-accumulate convs (`cudnn_hacc`) and GEMMs."""
 
     def __init__(self, ctx: Context) -> None:
-        """Build the network, load `cudnn_hacc`."""
+        """Build the network, load `cudnn_hacc` and `fvm_conv`."""
         super().__init__(ctx)
-        self.cv = FusedConvs(cudnn_hacc.load(ctx.device))
+        self.cv = FusedConvs(cudnn_hacc.load(ctx.device), ctx.device)
+        self._resize = None  # `torch_resize` where the card lists it: the input in one launch, from uint8 images
+        if "torch_resize" in ctx.card.kernel_libs_on(ctx.device):
+            from fastforks.kernels import torch_resize  # noqa: PLC0415 - optional kernel library
+
+            self._resize = torch_resize
+            self.uint8_input = True  # ty: ignore[invalid-attribute-access] - this instance: no float32 image copy
+
+    def _network_input(self, image: torch.Tensor) -> tuple[torch.Tensor, tuple[int, int]]:
+        """As portable (bit-exact) from `detr_ops.prepare`'s resize when both axes are resized in float16.
+
+        `prepare` returns the Pillow-rounded integers / 255 in float16; `* 255` and rounding recover them exactly.
+        With `torch_resize`: resize, BGR, minus the mean into the zero-padded input in one launch from uint8.
+        """
+        p = self.ctx.params
+        size = resized_size(*image.shape[-2:], p.min_size, p.max_size)
+        h, w, d = *size, p.size_divisibility
+        mean = device_tensor(PIXEL_MEAN_BGR, device=image.device, dtype=torch.float32)
+        shape = (image.shape[0], 3, h - h % -d, w - w % -d)
+        if self.dt == torch.float16 and self._resize is not None:
+            out = torch.empty(shape, device=image.device, dtype=self.dt, memory_format=self.mf).zero_()
+            passes = pil_passes(image.shape, size, image.device)
+            if self._resize.pil_cl(image.contiguous(), passes, minus_bgr=mean, out=out) is not None:
+                return out, size
+        image = image.div(255) if image.dtype == torch.uint8 else image  # as `to_rgb_batch` (float32 division)
+        x = None
+        if self.dt == torch.float16:
+            x = detr_ops.prepare(image.contiguous(), pil_passes(image.shape, size, image.device))
+        if x is None:
+            return super()._network_input(image)
+        out = torch.empty(shape, device=x.device, dtype=self.dt, memory_format=self.mf).zero_()
+        torch.sub(x.flip(1).mul_(255).round_(), mean.view(1, 3, 1, 1), out=out[:, :, :h, :w])
+        return out, size
 
     def __call__(self, image: torch.Tensor, score_threshold: float) -> dict[str, torch.Tensor]:
         """As portable, with fp16-accumulate cuBLAS GEMMs for the box head."""

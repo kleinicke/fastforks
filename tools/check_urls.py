@@ -1,11 +1,13 @@
 """Check that every weight and kernel URL still serves a file of the recorded size (nightly CI).
 
     uv run python tools/check_urls.py
-    uv run python tools/check_urls.py --kernels   # only our kernel binaries: the first step of the PyPI publish
+    uv run python tools/check_urls.py --kernels   # only our own binaries: the first step of the PyPI publish
 
-`--kernels` stops a release whose manifests name a kernel build not yet uploaded to Hugging Face (users would fall
-back to portable, and `mode="kernels"` would raise). It leaves out the weights: the gated ones (DINOv3, VGGT-Omega)
-answer an anonymous request with 401, and a third-party link is not ours to fix before a release.
+`--kernels` stops a release whose manifests name a kernel build, or whose cards name a float16 weight copy
+(`fastforks/<ref>-fp16`), not yet uploaded to Hugging Face (users would fall back to portable, `mode="kernels"` would
+raise, and a float16 run would download the float32 file instead, twice the bytes). It leaves out the other weights:
+the gated ones (DINOv3, VGGT-Omega) answer an anonymous request with 401, and a third-party link is not ours to fix
+before a release.
 
 Fetches one byte per file (HTTP range request) instead of the whole file; for an archive member, the size of the
 pinned archive (`archive` in the card) is checked. Weight mirrors are checked too. URLs in our own Hugging Face repos
@@ -49,9 +51,12 @@ def remote_size(url: str) -> int | None:
 
 
 def files(*, kernels_only: bool = False) -> Iterator[tuple[str, FileSpec]]:
-    """(owner, file) of every downloadable weight and kernel binary (`kernels_only`: the kernel binaries)."""
-    for task in () if kernels_only else registry.TASKS:
+    """(owner, file) of every downloadable weight and kernel binary (`kernels_only`: only our own binaries)."""
+    for task in registry.TASKS:
         for _, variant in registry.cards(task).values():
+            yield from ((f"{variant.ref} (fp16)", spec.fp16) for spec in variant.weights if spec.fp16 is not None)
+            if kernels_only:
+                continue
             yield from ((variant.ref, spec) for spec in variant.weights if spec.url is not None)
             yield from (
                 (f"{variant.ref} (mirror)", FileSpec(spec.name, spec.sha256, spec.size, spec.mirror))

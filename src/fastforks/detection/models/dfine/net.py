@@ -9,7 +9,7 @@ are computed from the feature sizes.
 from __future__ import annotations
 
 import re
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import torch
 import torch.nn.functional as F
@@ -18,6 +18,7 @@ from torch import nn
 from fastforks._core.errors import CheckpointMismatchError
 from fastforks._core.mlx_cast import to_float32, to_run_dtype
 from fastforks.detection._attention import Attention, sample_maps
+from fastforks.detection._convs import buffer_cl, upsample2x, upsample2x_into
 from fastforks.detection._fold import fold_bn_into, merge_repvgg
 from fastforks.detection._rtdetr import (
     AifiLayer,
@@ -31,6 +32,8 @@ from fastforks.detection._rtdetr import (
 from fastforks.detection._rtdetr_consts import BN_EPS, HEADS, LN_EPS
 
 if TYPE_CHECKING:
+    from types import ModuleType
+
     from fastforks.detection._runner import Context
 
     from .arch import Arch
@@ -55,10 +58,23 @@ class Lab(nn.Module):
         super().__init__()
         self.scale = nn.Parameter(torch.ones(1))
         self.bias = nn.Parameter(torch.zeros(1))
+        self.shift: float | None = None  # set by `fold`: the scale is in the convolution, only the bias is left
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """`scale * x + bias`."""
+        if self.shift is not None:
+            return x.add_(self.shift)
         return torch.addcmul(self.bias, x, self.scale)
+
+    def fold(self, conv: nn.Conv2d) -> None:
+        """Move a positive scale into the preceding `conv` (`s * relu(z) == relu(s * z)`); one scalar add is left."""
+        s = float(self.scale.detach())
+        if s <= 0 or conv.bias is None:
+            return
+        with torch.no_grad():
+            conv.weight.copy_(conv.weight.float() * s)
+            conv.bias.copy_(conv.bias.float() * s)
+        self.shift = float(self.bias.detach())
 
 
 class HgConv(ConvBn):
@@ -71,10 +87,15 @@ class HgConv(ConvBn):
         super().__init__(cin, cout, k, stride, "relu", groups)
         self.lab = Lab() if lab else None
 
-    def forward(self, x: torch.Tensor, res: torch.Tensor | None = None) -> torch.Tensor:
-        """`lab(relu(conv(x)))`."""
+    def forward(
+        self, x: torch.Tensor, res: torch.Tensor | None = None, out: torch.Tensor | None = None
+    ) -> torch.Tensor:
+        """`lab(relu(conv(x)))`, written into `out` (a channel slice) if given (kernels runner, folded `lab`)."""
+        lab = self.lab
+        if res is None and (lab is None or lab.shift is not None):
+            return self.cv.conv_relu_shift(self.conv, x, None if lab is None else lab.shift, out)
         y = super().forward(x, res)
-        return y if self.lab is None else self.lab(y)
+        return y if lab is None else lab(y)
 
 
 class Light(nn.Module):
@@ -86,9 +107,9 @@ class Light(nn.Module):
         self.conv1 = ConvBn(cin, cout, 1)
         self.conv2 = HgConv(cout, cout, k, groups=cout, lab=lab)
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        """`conv2(conv1(x))`."""
-        return self.conv2(self.conv1(x))
+    def forward(self, x: torch.Tensor, out: torch.Tensor | None = None) -> torch.Tensor:
+        """`conv2(conv1(x))` (into `out` if given)."""
+        return self.conv2(self.conv1(x), out=out)
 
 
 class HgBlock(nn.Module):
@@ -100,6 +121,7 @@ class HgBlock(nn.Module):
         cin = [a.stem[1], *a.out][i] if j == 0 else a.out[i]
         mid, cout, k, lab = a.mid[i], a.out[i], KERNELS[i], a.lab
         self.residual = j > 0
+        self.light = LIGHT[i]
         self.layers = nn.ModuleList(
             Light(cin if n == 0 else mid, mid, k, lab=lab)
             if LIGHT[i]
@@ -112,6 +134,18 @@ class HgBlock(nn.Module):
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """Run the block."""
+        cv = self.aggregation[0].cv
+        if self.light and cv.dw_into:  # the layers write their slices of the concatenation in place  # ty: ignore[unresolved-attribute]
+            n, cin, h, w = x.shape
+            buf = buffer_cl(n, self.aggregation[0].conv.in_channels, h, w, x)  # ty: ignore[invalid-argument-type, unresolved-attribute]
+            cv.copy(buf[:, :cin], x)  # ty: ignore[call-non-callable, unresolved-attribute]
+            y, o = x, cin
+            for layer in self.layers:
+                c = layer.conv2.conv.out_channels  # ty: ignore[unresolved-attribute]
+                y = layer(y, buf[:, o : o + c])  # ty: ignore[unsupported-operator]
+                o += c  # ty: ignore[unsupported-operator]
+            y = self.aggregation(buf)
+            return y + x if self.residual else y
         outs = [x]
         y = x
         for layer in self.layers:
@@ -157,7 +191,7 @@ class Embedder(nn.Module):
         """Image -> stride-4 features."""
         x = F.pad(self.stem1(x), (0, 1, 0, 1))
         y = self.stem2b(F.pad(self.stem2a(x), (0, 1, 0, 1)))
-        x = torch.cat([F.max_pool2d(x, 2, 1, 0, ceil_mode=True), y], dim=1)
+        x = torch.cat([self.stem1.cv.max_pool(x, 2, 1, 0), y], dim=1)  # stride 1: `ceil_mode` changes nothing
         return self.stem4(self.stem3(x))
 
 
@@ -182,6 +216,21 @@ class HgNet(nn.Module):
         return outs[-self.levels :]
 
 
+def _widen(conv: nn.Conv2d, cout: int, cin: int, in_idx: list[int] | None = None) -> None:
+    """Zero-pad a dense conv to `cout` outputs and `cin` inputs.
+
+    The weights stay at the first outputs and at the inputs `in_idx` (default: the first ones); the bias is zero-padded.
+    """
+    w = conv.weight
+    new = w.new_zeros(cout, cin, *w.shape[2:])
+    new[: w.shape[0], in_idx if in_idx is not None else slice(0, w.shape[1])] = w
+    conv.weight = nn.Parameter(new.contiguous(memory_format=torch.channels_last), requires_grad=False)
+    if conv.bias is not None:
+        b = conv.bias
+        conv.bias = nn.Parameter(torch.cat([b, b.new_zeros(cout - b.shape[0])]), requires_grad=False)
+    conv.out_channels, conv.in_channels = cout, cin
+
+
 class RepNcspElan4(nn.Module):
     """`RepNCSPELAN4`: split, two CSP-RepVGG + 3x3 steps, concatenate everything, 1x1."""
 
@@ -196,8 +245,34 @@ class RepNcspElan4(nn.Module):
         self.conv3 = ConvBn(c, c, 3, 1, "silu")
         self.conv4 = ConvBn(2 * d + 2 * c, d, 1, 1, "silu")
 
+    def pad_channels(self, multiple: int = 8) -> None:
+        """Kernels: widen the `c`-channel branches with zero channels to a multiple of `multiple` (D-FINE-N: 21 -> 24).
+
+        Aligned channel slices and fused convs; the extra channels stay zero (zero weights and bias, SiLU(0) = 0), so
+        the outputs only change by the accumulation order.
+        """
+        c, d2 = self.conv2.conv.out_channels, self.conv1.conv.out_channels
+        cp = c + -c % multiple
+        if cp == c:
+            return
+        r1, r2 = self.csp_rep1, self.csp_rep2
+        _widen(r1.conv1.conv, cp, d2 // 2)
+        _widen(r1.conv2.conv, cp, d2 // 2)
+        for m in (r2.conv1, r2.conv2, self.conv2, self.conv3, *r1.bottlenecks, *r2.bottlenecks):
+            _widen(cast("nn.Conv2d", m.conv), cp, cp)
+        keep = [*range(d2 + c), *range(d2 + cp, d2 + cp + c)]  # conv4's inputs: a, b, conv2's and conv3's real channels
+        _widen(self.conv4.conv, self.conv4.conv.out_channels, d2 + 2 * cp, keep)
+
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        """`[B, 2d, H, W]` -> `[B, d, H, W]`."""
+        """`[B, 2d, H, W]` -> `[B, d, H, W]` (kernels: the steps write their channels of `conv4`'s input in place)."""
+        cv, d2, c = self.conv1.cv, self.conv1.conv.out_channels, self.conv2.conv.out_channels
+        if cv.slices and c % 8 == 0:  # 16-byte aligned slices
+            n, _, h, w = x.shape
+            buf = buffer_cl(n, d2 + 2 * c, h, w, x)
+            cv.into(self.conv1.conv, x, "silu", buf[:, :d2])
+            c_ = cv.into(self.conv2.conv, self.csp_rep1(buf[:, d2 // 2 : d2]), "silu", buf[:, d2 : d2 + c])
+            cv.into(self.conv3.conv, self.csp_rep2(c_), "silu", buf[:, d2 + c :])
+            return self.conv4(buf)
         a, b = self.conv1(x).chunk(2, dim=1)
         c = self.conv2(self.csp_rep1(b))
         e = self.conv3(self.csp_rep2(c))
@@ -238,15 +313,41 @@ class HybridEncoder(nn.Module):
         pos = sincos_position(h, w, d, feats[-1].device).to(feats[-1].dtype)
         mem = self.aifi(feats[-1].flatten(2).transpose(1, 2), pos)
         feats[-1] = mem.transpose(1, 2).reshape(b, d, h, w)
+        if cast("ConvBn", self.lateral_convs[0]).cv.slices and d % 8 == 0:  # 16-byte aligned slices
+            return self._in_place(feats)
         inner = [feats[-1]]
         for i, (lat, blk) in enumerate(zip(self.lateral_convs, self.fpn_blocks, strict=True)):
             top = lat(inner[0])
             inner[0] = top
-            up = F.interpolate(top, scale_factor=2.0, mode="nearest")
+            up = upsample2x(top)
             inner.insert(0, blk(torch.cat([up, feats[len(feats) - 2 - i]], dim=1)))
         outs = [inner[0]]
         for i, (down, blk) in enumerate(zip(self.downsample_convs, self.pan_blocks, strict=True)):
             outs.append(blk(torch.cat([down(outs[-1]), inner[i + 1]], dim=1)))
+        return outs
+
+    def _in_place(self, feats: list[torch.Tensor]) -> list[torch.Tensor]:
+        """`forward`'s FPN / PAN with the block inputs built in place (the same values).
+
+        Each lateral conv writes its map into the second half of its PAN block's input, the upsampled map and the
+        backbone map are copied into the FPN block's input.
+        """
+        top, pans = feats[-1], []
+        lats = cast("list[ConvBn]", list(self.lateral_convs))
+        cv = lats[0].cv
+        for i, (lat, blk) in enumerate(zip(lats, self.fpn_blocks, strict=True)):
+            n, d, h, w = top.shape
+            pan = buffer_cl(n, 2 * d, h, w, top)
+            top = cv.into(lat.conv, top, lat.act, pan[:, d:])
+            fpn = buffer_cl(n, 2 * d, 2 * h, 2 * w, top)
+            upsample2x_into(top, fpn[:, :d])
+            cv.copy(fpn[:, d:], feats[len(feats) - 2 - i])
+            top = blk(fpn)
+            pans.insert(0, pan)
+        outs = [top]
+        for pan, down, blk in zip(pans, self.downsample_convs, self.pan_blocks, strict=True):
+            cv.copy(pan[:, : pan.shape[1] // 2], down(outs[-1]))
+            outs.append(blk(pan))
         return outs
 
 
@@ -261,10 +362,30 @@ class DeformableAttention(nn.Module):
         self.sampling_offsets = nn.Linear(d, HEADS * n * 2)
         self.attention_weights = nn.Linear(d, HEADS * n)
         self.register_buffer("num_points_scale", torch.tensor([1.0 / p for p in points for _ in range(p)]))
+        self.kernel: ModuleType | None = None  # `use_kernel`
+
+    def use_kernel(self, lib: ModuleType) -> None:
+        """Run the softmax, locations and sampling as one `detr_ops` kernel (both projections as one GEMM)."""
+        self.kernel = lib
+        self.proj_w = torch.cat([self.sampling_offsets.weight, self.attention_weights.weight])
+        self.proj_b = torch.cat([self.sampling_offsets.bias, self.attention_weights.bias])
 
     def forward(self, query: torch.Tensor, ref: torch.Tensor, maps: list[torch.Tensor]) -> torch.Tensor:
         """`[B, Q, d]` queries with `[B, Q, 1, 4]` reference boxes over the memory maps `[B * heads, dh, h, w]`."""
         b, q, _ = query.shape
+        if self.kernel is not None:
+            y = F.linear(query, self.proj_w, self.proj_b)
+            k = HEADS * sum(self.points) * 2
+            lv = self.kernel.Level
+            levels = [
+                lv(m, m.shape[2], m.shape[3], p, HEADS * m.stride(0), *m.stride())
+                for m, p in zip(maps, self.points, strict=True)
+            ]
+            out = self.kernel.sample(
+                y[..., :k], y[..., k:], ref, self.num_points_scale, levels, OFFSET_SCALE, HEADS, maps[0].shape[1]
+            )
+            if out is not None:
+                return out
         n = sum(self.points)
         offsets = self.sampling_offsets(query).reshape(b, q, HEADS, n, 2)
         weights = F.softmax(self.attention_weights(query).reshape(b, q, HEADS, n), dim=-1)
@@ -396,11 +517,12 @@ class DFine(nn.Module):
         anc, valid = anchors(shapes, mem.device)
         # query selection in float32 (the ranking decides which memory slots the decoder sees)
         out = self.enc_output(to_float32(valid.to(mem.dtype) * mem))
-        coords = self.enc_bbox_head(out) + anc
         idx = self.enc_score_head(out).max(-1).values.topk(min(self.queries, mem.shape[1]), dim=-1).indices
         pick = idx.unsqueeze(-1)
-        ref = F.sigmoid(coords.gather(1, pick.expand(-1, -1, 4)))
-        tgt = to_run_dtype(out.gather(1, pick.expand(-1, -1, self.dim)), mem.dtype)
+        sel = out.gather(1, pick.expand(-1, -1, self.dim))
+        # fastforks: the box head on the selected rows only (row-wise, so the same boxes)
+        ref = F.sigmoid(self.enc_bbox_head(sel) + anc.expand(sel.shape[0], -1, -1).gather(1, pick.expand(-1, -1, 4)))
+        tgt = to_run_dtype(sel, mem.dtype)
         # the decoder samples the maps themselves (a split of `mem` gave NaN in TensorRT 11.4 fp16 engines)
         maps = [f.reshape(f.shape[0] * HEADS, -1, *f.shape[2:]) for f in feats]
         return self.decoder(tgt, ref, maps)

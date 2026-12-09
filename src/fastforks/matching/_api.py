@@ -83,6 +83,8 @@ class VerifiedMatches:
     @property
     def inlier_ratio(self) -> torch.Tensor:
         """Fraction of the matches that are inliers: `[]` (`[P]` for batches)."""
+        if isinstance(self.inliers, np.ndarray):
+            return self.inliers.mean(-1, dtype=np.float32)  # ty: ignore[invalid-return-type] - NumPy results
         return self.inliers.float().mean(-1)
 
 
@@ -408,7 +410,7 @@ class MatchingModel(core.Model):
         lazy = self.sparse and not self._runner.match_reads_images
         with DecodedImages(images, pairs, int(DECODED_MB * 2**20), lambda i: lazy and i in cache.kept) as decoded:
             for result in self._match_pairs(images, pairs, cache, decoded, lazy=lazy):
-                yield self._move_result(result)
+                yield self._finish(result, arrays.get_outputs())
 
     def _match_pairs(
         self,

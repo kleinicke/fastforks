@@ -34,7 +34,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["fastbb", "cudnn_hacc", "raft_flow", "vggt_rotary"]  # flash attention + fast DINOv2, fp16-accumulate convs, the correlation windows on the fly
+kernels = ["fastbb", "cudnn_hacc", "raft_flow", "vggt_rotary", "rope_affine"]  # flash attention + fast DINOv2, fp16-accumulate convs, the correlation windows on the fly
 
 [[papers]]
 title = "MegaFlow: Zero-Shot Large Displacement Optical Flow"
@@ -45,4 +45,4 @@ venue = "ECCV 2026"
 [[variants]]
 id = "megaflow"  # upstream megaflow-flow (the optical-flow checkpoint of its README and demo)
 revision = 1
-weights = [{ name = "megaflow-flow.safetensors", size = 3744990496, sha256 = "6b8524bdce14f35abeaebdd11a315d28f7845a67d2f03225270243fe84423790", url = "https://huggingface.co/Kristen-Z/MegaFlow/resolve/b4c5c33800b8fa88e047d2eb70ae74b0feca606d/megaflow-flow.safetensors" }]
+weights = [{ name = "megaflow-flow.safetensors", size = 3744990496, sha256 = "6b8524bdce14f35abeaebdd11a315d28f7845a67d2f03225270243fe84423790", url = "https://huggingface.co/Kristen-Z/MegaFlow/resolve/b4c5c33800b8fa88e047d2eb70ae74b0feca606d/megaflow-flow.safetensors", fp16 = { name = "megaflow-fp16.safetensors", size = 1877682056, sha256 = "ca938800219affa6383e0463e920d6107335f88179ef39fbecc65cb1bdda2485", url = "https://huggingface.co/fastforks/megaflow-fp16/resolve/e956b6951f430bffa3ae4cd5aef62174cf164c2c/megaflow-fp16.safetensors" } }]

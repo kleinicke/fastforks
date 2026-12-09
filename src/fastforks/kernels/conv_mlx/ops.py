@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from fastforks._core.mlx import metal_kernel, mx
+from fastforks._core.mlx import metal_kernel, mx, runtime_sizes
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -51,6 +51,7 @@ _MATS = {
     },
 }
 TILES = tuple(_MATS)
+_G_SCALE = {2: 2, 4: 24}  # the least factor that makes `G` integral
 CV = 2  # channels per thread: the transform keeps (m+2)^2 vectors of this width in registers
 _TG = 256  # threads per threadgroup
 _MIN_C = 16  # fewer channels: the transforms cost more than they save
@@ -71,6 +72,7 @@ def _header(m: int) -> str:
 
 
 _IN_SRC = """
+    const int H = sz[0], W = sz[1], TH = sz[2], TW = sz[3], NT = sz[4];
     constexpr int A = MO + 2, CC = C / CV, NK = K3 ? 3 : 1;
     uint cv = thread_position_in_grid.x, tx = thread_position_in_grid.y, tyn = thread_position_in_grid.z;
     if (cv >= NK * CC) return;
@@ -83,11 +85,17 @@ _IN_SRC = """
     int ih0 = int(ty + r0[0]) * MO - 1, iw0 = int(tx) * MO - 1;
     typedef vec<float, CV> F;
     F d[A][A];
-    const device vec<T, CV>* xv = (const device vec<T, CV>*)x;
-    UR for (int i = 0; i < A; ++i) UR for (int j = 0; j < A; ++j) {
-        int ih = ih0 + i, iw = iw0 + j;
-        bool ok = dok && ih >= 0 && ih < H && iw >= 0 && iw < W;
-        d[i][j] = ok ? F(xv[((size_t(n) * (H / UP) + ih / UP) * (W / UP) + iw / UP) * CC + cc]) : F(0);
+    // the sizes are runtime values: step pointers by row / tap strides (indexing every tap by them was 10 % slower)
+    const int rs = (W / UP) * CC;
+    const device vec<T, CV>* xv = (const device vec<T, CV>*)x + (size_t(n) * (H / UP) * rs + cc);
+    UR for (int i = 0; i < A; ++i) {
+        int ih = ih0 + i;
+        bool okh = dok && ih >= 0 && ih < H;
+        const device vec<T, CV>* row = xv + ih / UP * rs;
+        UR for (int j = 0; j < A; ++j) {
+            int iw = iw0 + j;
+            d[i][j] = okh && iw >= 0 && iw < W ? F(row[iw / UP * CC]) : F(0);
+        }
     }
     F t[A][A];
     UR for (int i = 0; i < A; ++i) UR for (int j = 0; j < A; ++j) {
@@ -96,24 +104,28 @@ _IN_SRC = """
         t[i][j] = s;
     }
     size_t tile = (size_t(nd) * TH + ty) * TW + tx;
-    device vec<T, CV>* vv = (device vec<T, CV>*)v;
+    const uint fs = uint(NT) * (NK * CC);
+    device vec<T, CV>* vv = (device vec<T, CV>*)v + (tile * (NK * CC) + cv);
     UR for (int i = 0; i < A; ++i) UR for (int j = 0; j < A; ++j) {
         F s = F(0);
         UR for (int k = 0; k < A; ++k) s += BT[j * A + k] * t[i][k];
-        vv[(size_t(i * A + j) * NT + tile) * (NK * CC) + cv] = vec<T, CV>(s * (1.0f / float(SC)));
+        *vv = vec<T, CV>(s * (1.0f / float(SC)));
+        vv += fs;
     }
 """
 
 _OUT_SRC = """
+    const int H = sz[0], W = sz[1], TH = sz[2], TW = sz[3], NT = sz[4], BH = sz[5];
     constexpr int A = MO + 2;
     uint cv = thread_position_in_grid.x, tx = thread_position_in_grid.y, tyn = thread_position_in_grid.z;
     if (cv >= CO / CV) return;
     uint ty = tyn % TH, n = tyn / TH;
     size_t tile = (size_t(n) * TH + ty) * TW + tx;
     typedef vec<float, CV> F;
-    const device vec<T, CV>* mv = (const device vec<T, CV>*)m;
+    const device vec<T, CV>* mv = (const device vec<T, CV>*)m + (tile * (CO / CV) + cv);
+    const size_t fs = size_t(NT) * (CO / CV);
     F mm[A][A];
-    UR for (int f = 0; f < A * A; ++f) mm[f / A][f % A] = F(mv[(size_t(f) * NT + tile) * (CO / CV) + cv]) * float(SC);
+    UR for (int f = 0; f < A * A; ++f, mv += fs) mm[f / A][f % A] = F(*mv) * float(SC);
     F t[MO][A];
     UR for (int i = 0; i < MO; ++i) UR for (int j = 0; j < A; ++j) {
         F s = F(0);
@@ -133,11 +145,11 @@ _OUT_SRC = """
             if (ow >= W) continue;
             F s = bias;
             UR for (int k = 0; k < A; ++k) s += AT[j * A + k] * t[i][k];
-            size_t at = ((size_t(n) * H + oh) * W + ow) * (CO / CV) + cv;
+            size_t at = (size_t(n) * H + oh) * (W * (CO / CV)) + ow * (CO / CV) + cv;
             if (ACT == 1) s = max(s, F(0));
             else if (ACT == 2) s = select(s * slope, s, s > F(0));
             if (RES) s += F(rv[at]);
-            ov[((size_t(n) * BH + ol) * W + ow) * (CO / CV) + cv] = vec<T, CV>(s);
+            ov[(size_t(n) * BH + ol) * (W * (CO / CV)) + ow * (CO / CV) + cv] = vec<T, CV>(s);
         }
     }
 """
@@ -159,6 +171,7 @@ def _scale(m: int, dtype: mx.Dtype) -> int:
 _GEMM_SRC = """
     // one simdgroup per RB * 8 rows of A and all N columns: 8x8 MMA with float32 accumulators, operands straight from
     // device memory (B is small and cached)
+    const int NT = sz[0];
     uint f = threadgroup_position_in_grid.z;
     uint row0 = (threadgroup_position_in_grid.x * SGS + simdgroup_index_in_threadgroup) * RB * 8;
     const device T* ap = a + (size_t(f) * NT + row0) * K;
@@ -198,15 +211,15 @@ def _matmul(v: mx.array, u: mx.array) -> mx.array:
         _gemm_kernel.append(
             metal_kernel(
                 name="conv_wino_gemm32",
-                input_names=["a", "b"],
+                input_names=["a", "b", "sz"],
                 output_names=["out"],
                 source=_GEMM_SRC,
                 header="#include <metal_simdgroup_matrix>\n",
             )
         )
     return _gemm_kernel[0](
-        inputs=[v, u],
-        template=[("T", v.dtype), ("NT", nt), ("K", k), ("N", n), ("RB", _GEMM_RB), ("SGS", _GEMM_SGS)],
+        inputs=[v, u, runtime_sizes(nt, f)],
+        template=[("T", v.dtype), ("K", k), ("N", n), ("RB", _GEMM_RB), ("SGS", _GEMM_SGS)],
         grid=(nt // (_GEMM_RB * 8 * _GEMM_SGS) * _GEMM_SGS * 32, 1, f),
         threadgroup=(_GEMM_SGS * 32, 1, 1),
         output_shapes=[(f, nt, n)],
@@ -218,11 +231,15 @@ def _kernels(m: int) -> tuple[Callable[..., list[mx.array]], Callable[..., list[
     if m not in _K:
         _K[m] = (
             metal_kernel(
-                name=f"conv_wino{m}_in", input_names=["x", "r0"], output_names=["v"], source=_IN_SRC, header=_header(m)
+                name=f"conv_wino{m}_in",
+                input_names=["x", "r0", "sz"],
+                output_names=["v"],
+                source=_IN_SRC,
+                header=_header(m),
             ),
             metal_kernel(
                 name=f"conv_wino{m}_out",
-                input_names=["m", "b", "a", "r", "r0"],
+                input_names=["m", "b", "a", "r", "r0", "sz"],
                 output_names=["out"],
                 source=_OUT_SRC,
                 header=_header(m),
@@ -231,13 +248,126 @@ def _kernels(m: int) -> tuple[Callable[..., list[mx.array]], Callable[..., list[
     return _K[m]
 
 
-def weights(w: mx.array, m: int, dtype: mx.Dtype) -> mx.array:
-    """Winograd-domain weights `[(m+2)^2, Cin, Cout]` from an OHWI 3x3 kernel (`G g G^T` in float64, then rounded)."""
-    g = np.array(w.astype(mx.float32), dtype=np.float64)
-    gm = np.array(_MATS[m]["G"], dtype=np.float64)
-    u = np.einsum("ai,oijc,bj->abco", gm, g, gm)
+# The transform of a float16 kernel on the GPU, exact: with `kron(G, G)` scaled to integers and the float16 weights as
+# integer multiples of 2^-24, each sum fits 64 bits; the quotient by `_G_SCALE^2` is rounded to float32 once (half to
+# even), which is what the float64 route of `weights` gives (its sums are exact too, and a quotient by 9 below 2^53 is
+# never close enough to a float32 midpoint for the two roundings to differ).
+_WEIGHTS_SRC = """
+    constexpr int A = MO + 2;
+    const int C = sz[0], O = sz[1];
+    uint i = thread_position_in_grid.x;
+    uint c = i / O, o = i % O;
+    long v[9];
+    ushort special = 0, minus = 0;
+    UR for (int j = 0; j < 9; ++j) {
+        ushort h = as_type<ushort>(w[(size_t(o) * 9 + j) * C + c]);
+        int e = (h >> 10) & 31;
+        long a = e ? long(1024 + (h & 1023)) << (e - 1) : long(h & 1023);
+        v[j] = (h & 0x8000) ? -a : a;
+        special |= ushort(e == 31);
+        minus |= ushort((h >> 15) << j);
+    }
+    const size_t fs = size_t(C) * O;
+    UR for (int f = 0; f < A * A; ++f) {
+        long s = 0;
+        UR for (int j = 0; j < 9; ++j) s += long(GG[f * 9 + j]) * v[j];
+        // an all-zero sum keeps the float sum's sign: -0 only if all nine products are -0
+        float r = (minus ^ NEG[f]) == 511 ? -0.0f : 0.0f;
+        if (s != 0) {
+            ulong n = ulong(s < 0 ? -s : s);
+            uint hi = uint(n >> 32);
+            int bits = hi ? 64 - int(clz(hi)) : 32 - int(clz(uint(n)));
+            int up = max(0, 36 - bits);  // at least 32 quotient bits: 24 kept, the rest and the remainder round
+            n <<= up;
+            // n / ODD in 32-bit steps (ODD is 1 or 9): a 64-bit division is emulated and took 4x the whole kernel
+            uint nh = uint(n >> 32), nl = uint(n);
+            uint qh = nh / ODD;
+            uint x1 = ((nh - qh * ODD) << 16) | (nl >> 16), q1 = x1 / ODD;
+            uint x0 = ((x1 - q1 * ODD) << 16) | (nl & 0xffff), q0 = x0 / ODD;
+            ulong q = (ulong(qh) << 32) | (ulong(q1) << 16) | ulong(q0);
+            bool sticky = x0 != q0 * ODD;
+            hi = uint(q >> 32);
+            int drop = (hi ? 64 - int(clz(hi)) : 32 - int(clz(uint(q)))) - 24;
+            uint kept = uint(q >> drop);
+            ulong rest = q & ((1ul << drop) - 1), half_ = 1ul << (drop - 1);
+            // float16: round to odd here, so that the cast below rounds the exact value once (a float32 tie broken
+            // towards even first can land on the float16 midpoint and go to the farther neighbour)
+            if (HALF) kept |= uint(sticky || rest != 0);
+            else if (rest > half_ || (rest == half_ && (sticky || (kept & 1)))) ++kept;
+            r = ldexp(float(kept), drop - up - 24 - TWOS);
+            if (s < 0) r = -r;
+        }
+        if (special) {  // infinities and NaNs: as the float arithmetic spreads them
+            r = 0.0f;
+            UR for (int j = 0; j < 9; ++j) r += float(GG[f * 9 + j]) * float(w[(size_t(o) * 9 + j) * C + c]);
+            r /= float(ODD << TWOS);
+        }
+        u[f * fs + i] = U(r);
+    }
+"""
+_WK: dict[int, Callable[..., list[mx.array]]] = {}
+
+
+def _integer_kron(m: int) -> np.ndarray:
+    """`kron(G, G) * _G_SCALE^2`, `[(m+2)^2, 9]`: integers."""
+    gm = np.rint(np.array(_MATS[m]["G"], dtype=np.float64) * _G_SCALE[m])
+    return np.kron(gm, gm)
+
+
+def _weights_half(w: mx.array, m: int, dtype: mx.Dtype) -> mx.array:
+    """`weights` of a float16 kernel by `_WEIGHTS_SRC` (the same bits, without the float64 host copies)."""
+    twos = ((_G_SCALE[m] ** 2) & -(_G_SCALE[m] ** 2)).bit_length() - 1
+    if m not in _WK:
+        kron = _integer_kron(m)
+        table = ",".join(str(int(v)) for v in kron.ravel())
+        signs = ",".join(str(sum(1 << j for j, v in enumerate(row) if np.signbit(v))) for row in kron)
+        _WK[m] = metal_kernel(
+            name=f"conv_wino{m}_weights",
+            input_names=["w", "sz"],
+            output_names=["u"],
+            source=_WEIGHTS_SRC,
+            header=(
+                '#define UR _Pragma("clang loop unroll(full)")\n'
+                f"constant constexpr int GG[] = {{{table}}};\nconstant constexpr ushort NEG[] = {{{signs}}};\n"
+            ),
+        )
+    o, _, _, c = w.shape
     a = m + 2
-    out = mx.array(u.reshape(a * a, g.shape[3], g.shape[0]).astype(np.float32)).astype(dtype)
+    return _WK[m](
+        inputs=[w, runtime_sizes(c, o)],
+        template=[
+            ("U", dtype),
+            ("MO", m),
+            ("TWOS", twos),
+            ("ODD", _G_SCALE[m] ** 2 >> twos),
+            ("HALF", dtype == mx.float16),
+        ],
+        grid=(c * o, 1, 1),
+        threadgroup=(min(c * o, 256), 1, 1),
+        output_shapes=[(a * a, c, o)],
+        output_dtypes=[dtype],
+    )[0]
+
+
+def weights(w: mx.array, m: int, dtype: mx.Dtype) -> mx.array:
+    """Winograd-domain weights `[(m+2)^2, Cin, Cout]` from an OHWI 3x3 kernel (`G g G^T` in float64, then rounded).
+
+    A float16 kernel is transformed on the GPU (`_weights_half`, bit-identical): this runs at the first call, and the
+    host route took about 0.1 s for VGG-16. Otherwise one float64 GEMM with `G` scaled to integers: its sums are exact,
+    so each value is rounded once whatever order the BLAS adds in, and it is several times faster than a three-operand
+    `einsum` (a large share of a first load).
+    """
+    o, kh, kw, c = w.shape
+    if w.dtype == mx.float16 and (kh, kw) == (3, 3) and c * o >= _MIN_C * _MIN_C:
+        out = _weights_half(w, m, dtype)
+    else:
+        g = np.array(w.astype(mx.float32), dtype=np.float64)
+        scale = _G_SCALE[m]
+        u = _integer_kron(m) @ g.transpose(1, 2, 3, 0).reshape(kh * kw, c * o) / (scale * scale)
+        a = m + 2
+        # to float16 straight from float64: through float32 a value can be rounded twice, to the farther neighbour
+        via = np.float16 if dtype == mx.float16 else np.float32
+        out = mx.array(u.reshape(a * a, c, o).astype(via)).astype(dtype)
     mx.eval(out)
     return out
 
@@ -315,15 +445,10 @@ def _band(x: mx.array, u: mx.array, bias, m, act, slope, residual, r0: int, bth:
     off = mx.array([r0], dtype=mx.uint32)
     tx = min(_TG // (c // CV), tw) if c // CV < _TG else 1
     v = k_in(
-        inputs=[x, off],
+        inputs=[x, off, runtime_sizes(h, wd, bth, tw, nt)],
         template=[
             ("T", x.dtype),
             ("C", c),
-            ("H", h),
-            ("W", wd),
-            ("TH", bth),
-            ("TW", tw),
-            ("NT", nt),
             ("MO", m),
             ("SC", _scale(m, x.dtype)),
             ("CV", CV),
@@ -346,10 +471,11 @@ def _band(x: mx.array, u: mx.array, bias, m, act, slope, residual, r0: int, bth:
             _as(slope, x.dtype) if slope is not None else zero,
             _as(residual, x.dtype) if residual is not None else zero,
             off,
+            runtime_sizes(h, wd, bth, tw, nt, bh),
         ],
         template=[
-            ("T", x.dtype), ("CO", co), ("H", h), ("W", wd), ("TH", bth), ("TW", tw), ("NT", nt),
-            ("MO", m), ("SC", _scale(m, x.dtype)), ("CV", CV), ("ACT", act), ("RES", residual is not None), ("BH", bh),
+            ("T", x.dtype), ("CO", co), ("MO", m), ("SC", _scale(m, x.dtype)), ("CV", CV), ("ACT", act),
+            ("RES", residual is not None),
         ],
         grid=(co // CV, tw, n * bth),
         threadgroup=(min(co // CV, 256), max(1, txo), 1),
@@ -387,10 +513,9 @@ def conv3d(
     c3 = 3 * c
     tx = min(_TG // (c3 // CV), tw) if c3 // CV < _TG else 1
     v = k_in(
-        inputs=[x.reshape(n * d, h, wd, c), off],
+        inputs=[x.reshape(n * d, h, wd, c), off, runtime_sizes(h, wd, th, tw, nt)],
         template=[
-            ("T", x.dtype), ("C", c), ("H", h), ("W", wd), ("TH", th), ("TW", tw), ("NT", nt),
-            ("MO", m), ("SC", _scale(m, x.dtype)), ("CV", CV), ("K3", 1), ("D", d), ("UP", 1),
+            ("T", x.dtype), ("C", c), ("MO", m), ("SC", _scale(m, x.dtype)), ("CV", CV), ("K3", 1), ("D", d), ("UP", 1),
         ],
         grid=(c3 // CV, tw, n * d * th),
         threadgroup=(min(c3 // CV, 256), max(1, tx), 1),
@@ -407,10 +532,10 @@ def conv3d(
             _as(slope, x.dtype) if slope is not None else zero,
             zero,
             off,
+            runtime_sizes(h, wd, th, tw, nt, h),
         ],
         template=[
-            ("T", x.dtype), ("CO", co), ("H", h), ("W", wd), ("TH", th), ("TW", tw), ("NT", nt),
-            ("MO", m), ("SC", _scale(m, x.dtype)), ("CV", CV), ("ACT", act), ("RES", False), ("BH", h),
+            ("T", x.dtype), ("CO", co), ("MO", m), ("SC", _scale(m, x.dtype)), ("CV", CV), ("ACT", act), ("RES", False),
         ],
         grid=(co // CV, tw, n * d * th),
         threadgroup=(min(co // CV, 256), max(1, txo), 1),
@@ -458,6 +583,7 @@ def conv3x3(  # noqa: PLR0913
 # PX output pixels of a row x COB output channels per thread, reads each input row segment once per (kh, channel
 # block) and the weights as uniform loads, accumulating in float32.
 _DIRECT_SRC = """
+    const int H = sz[0], W = sz[1], OH = sz[2], OW = sz[3];
     constexpr int XW = (PX - 1) * SW + (KW - 1) * DW + 1;
     constexpr int CB = C / CV, QB = COB / 4;
     uint cob = thread_position_in_grid.x, oxb = thread_position_in_grid.y, nh = thread_position_in_grid.z;
@@ -549,7 +675,7 @@ def direct(  # noqa: PLR0913
         _DIRECT.append(
             metal_kernel(
                 name="conv_direct",
-                input_names=["x", "w", "b", "a", "r"],
+                input_names=["x", "w", "b", "a", "r", "sz"],
                 output_names=["out"],
                 source=_DIRECT_SRC,
                 header='#define UR _Pragma("clang loop unroll(full)")\n',
@@ -576,9 +702,10 @@ def direct(  # noqa: PLR0913
             _wide(_as(bias, x.dtype) if bias is not None else zero),
             _wide(_as(slope, x.dtype) if slope is not None else zero),
             _wide(_as(residual, x.dtype) if residual is not None else zero),
+            runtime_sizes(h, wd, oh, ow),
         ],
         template=[
-            ("T", x.dtype), ("C", c), ("CO", co), ("H", h), ("W", wd), ("OH", oh), ("OW", ow), ("KH", kh), ("KW", kw),
+            ("T", x.dtype), ("C", c), ("CO", co), ("KH", kh), ("KW", kw),
             ("SH", stride[0]), ("SW", stride[1]), ("PH", padding[0]), ("PW", padding[1]), ("DH", dilation[0]),
             ("DW", dilation[1]), ("PX", px), ("COB", cob), ("CV", 4 if c % 4 == 0 else 2), ("HASB", bias is not None),
             ("ACT", act), ("RES", residual is not None),
@@ -596,6 +723,7 @@ def direct(  # noqa: PLR0913
 # but the input and the output touches device memory. A dilation `D` is a plain conv on each of the D x D interleaved
 # sub-images.
 _WINO_SRC = """
+    const int H = sz[0], W = sz[1], TYS = sz[2], TXS = sz[3];
     constexpr int NB = COP / 8, KC = C / 8, CSV = C;
     uint lane = thread_index_in_simdgroup, sgi = simdgroup_index_in_threadgroup;
     uint tile0 = (threadgroup_position_in_grid.x * SGS + sgi) * 8;
@@ -715,7 +843,7 @@ def wino(  # noqa: PLR0913
         _WINO.append(
             metal_kernel(
                 name="conv_wino_fused",
-                input_names=["x", "u", "b", "a", "r"],
+                input_names=["x", "u", "b", "a", "r", "sz"],
                 output_names=["out"],
                 source=_WINO_SRC,
                 header="#include <metal_simdgroup_matrix>\n" + _header(2),
@@ -735,10 +863,10 @@ def wino(  # noqa: PLR0913
             _wide(_as(bias, x.dtype) if bias is not None else zero),
             _wide(_as(slope, x.dtype) if slope is not None else zero),
             _wide(_as(residual, x.dtype) if residual is not None else zero),
+            runtime_sizes(h, wd, tys, txs),
         ],
         template=[
-            ("T", x.dtype), ("C", c), ("CO", co), ("COP", cop), ("H", h), ("W", wd), ("D", d), ("TYS", tys),
-            ("TXS", txs),
+            ("T", x.dtype), ("C", c), ("CO", co), ("COP", cop), ("D", d),
             ("SGS", sgs), ("SC", _scale(2, x.dtype)), ("MA", x.dtype if c >= _WINO_HALF_C else mx.float32),
             ("HASB", bias is not None), ("ACT", act),
             ("RES", residual is not None),

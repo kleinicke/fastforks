@@ -23,6 +23,8 @@ SIGNATURES = {
     "pool2x_into2": "piiippiiii",
     "interp_into2": "piiippiiii",
     "defom_lookup": "pipipipipilii",
+    "in_stats8": "plip",
+    "in_finish": "ppiliifpp",
 }
 
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)

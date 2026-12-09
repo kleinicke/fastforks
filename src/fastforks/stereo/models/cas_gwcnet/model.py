@@ -7,13 +7,13 @@ from typing import TYPE_CHECKING, cast
 import torch
 import torch.nn.functional as F
 from torch import nn
-from torch.nn.utils.fusion import fuse_conv_bn_eval
 
 from fastforks._core.layout import nchw
 from fastforks._core.sampling import grid_sample
 from fastforks._core.tracing import exporting_for_mlx
-from fastforks.kernels import cfnet_volume, cudnn_hacc
+from fastforks.kernels import cascade_volume, cfnet_volume, cudnn_hacc
 from fastforks.shared import mlx_wrap
+from fastforks.shared.bn_fold import fuse_conv_bn
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.stereo._runner import Forward, Runner
 
@@ -26,6 +26,9 @@ if TYPE_CHECKING:
     from fastforks.stereo._runner import Context
 
 BATCHNORMS = (nn.BatchNorm2d, nn.BatchNorm3d)
+FAST_VOLUME = True  # fixed: implementation switch, not an architecture constant
+"""Kernels: the sampled volumes from `cascade_volume`, bit-equal to `cfnet_volume`'s: gc 544x960 69.0 -> 62.4 ms,
+994x1482 210.0 -> 190.1 ms, peak unchanged (results/kgap_trt/cascade_volume)."""
 # Cost volumes are stored times VOL_SCALE: Cas-GwcNet-gc's stage-2 features reach ~1e4 and their group-wise products
 # ~6e4, at the edge of float16. The factor is folded exactly into the BatchNorm after each first 3D convolution.
 
@@ -81,7 +84,7 @@ def fold_batchnorms(module: nn.Module) -> int:
         for i in range(len(seq) - 1):
             conv, bn = seq[i], seq[i + 1]
             if isinstance(conv, (nn.Conv2d, nn.Conv3d, nn.ConvTranspose3d)) and isinstance(bn, BATCHNORMS):
-                seq[i] = fuse_conv_bn_eval(conv, bn, transpose=isinstance(conv, nn.ConvTranspose3d))
+                seq[i] = fuse_conv_bn(conv, bn)
                 seq[i + 1] = nn.Identity()
                 n += 1
     return n
@@ -211,7 +214,9 @@ def forward(net: GwcNet | PSMNet, left: torch.Tensor, right: torch.Tensor, *, fu
                 assert isinstance(lf, torch.Tensor)  # noqa: S101 - concat checkpoint
                 assert isinstance(rf, torch.Tensor)  # noqa: S101 - concat checkpoint
                 features = (None, None, lf, rf)
-            volume = cfnet_volume.cascade(features, low, groups[stage], VOL_SCALE)
+            volume = cascade_volume.cascade(features, low, groups[stage], VOL_SCALE) if FAST_VOLUME else None
+            if volume is None:
+                volume = cfnet_volume.cascade(features, low, groups[stage], VOL_SCALE)
             del features
         else:
             volume = cost_volume(lf, rf, low, groups[stage])
@@ -231,7 +236,7 @@ def forward(net: GwcNet | PSMNet, left: torch.Tensor, right: torch.Tensor, *, fu
                 cost = hourglass(cost)
         logits = agg.classif3(cost)
         del cost
-        pred = upsample_softmax_regress(logits, full, h, w)
+        pred = upsample_softmax_regress(logits, full, h, w, fused=fused)
         del logits, full
     return pred
 
@@ -273,7 +278,7 @@ class Kernels(Runner):
         from fastforks.shared.cnn_kernels import hacc_padded_deconvs, prepare_generic  # noqa: PLC0415 - kernel libraries
 
         self.net = _net(ctx)
-        if not prepare_generic(self.net, ctx.device):
+        if not prepare_generic(self.net, ctx.device, dilated="seg_conv" in ctx.card.kernel_libs_on(ctx.device)):
             msg = "kernels: no conv + BatchNorm run was fused (the module tree changed)"
             raise RuntimeError(msg)
         hacc_padded_deconvs(self.net)  # the hourglasses' upsampling convs

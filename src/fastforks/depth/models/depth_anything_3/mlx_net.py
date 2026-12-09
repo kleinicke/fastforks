@@ -28,7 +28,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from fastforks._core.mlx import mx, tuning
+from fastforks._core.mlx import mx, sized_compile, tuning
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared.depth_anything_v2.mlx_net import _conv, _fuse, resize
 from fastforks.shared.mlx_vit import block, dinov2_layers, dinov2_params, dinov2_table, f64, patches
@@ -333,7 +333,7 @@ class Branch:
             rope, pos = (rest[:4], rest[4:]) if cfg.dual else ((), ())
             return forward(self.p, cfg, x, table, rope, list(pos[:4]), pos[4] if pos else None)
 
-        self.run: Callable[..., tuple[mx.array, ...]] = mx.compile(run) if tuning().compile_steps else run
+        self.run: Callable[..., tuple[mx.array, ...]] = sized_compile(run) if tuning().compile_steps else run
         self.sizes: OrderedDict[tuple[int, int], tuple[mx.array, ...]] = OrderedDict()
 
     def tables(self, h0: int, w0: int) -> tuple[mx.array, ...]:

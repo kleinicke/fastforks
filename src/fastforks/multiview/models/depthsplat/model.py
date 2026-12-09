@@ -28,9 +28,7 @@ stays on the host.
 
 from __future__ import annotations
 
-import math
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import torch
@@ -43,44 +41,26 @@ from fastforks._core.upload import device_tensor, to_device
 from fastforks.kernels import depthsplat_corr
 from fastforks.kernels.cudnn_hacc import conv_half_acc
 from fastforks.multiview._runner import Forward, Runner, f64, invert, project_harmonics
+from fastforks.multiview._swin import swin_transformer, window_attention
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import GraphCache
 from fastforks.shared.depth_anything_v2 import use_fast_vit
+from fastforks.shared.group_norm import fuse_group_silu
+from fastforks.shared.instance_norm import fuse_unimatch_encoder
 
+from .harmonics import degree2
 from .net.dpt_head import DPTHead
 from .net.matching import projected_grid, projected_rays, reference_cost_volume
-from .net.mv_transformer import TransformerLayer, window_attention_weights
+from .net.mv_transformer import MultiViewFeatureTransformer, TransformerLayer, generate_shift_window_attn_mask
 from .net.mv_unimatch import MultiViewUniMatch
+from .params import C0, NEAR, NEIGHBOURS, RAW_DIM, SH, SH_DEGREE, Params, network_size
 
 if TYPE_CHECKING:
     import contextlib
-    from collections.abc import Mapping
 
     from fastforks.multiview._runner import Context
 
-MULTIPLE = 16  # fixed: 1/4 features, two UNet downsamplings and the 2 x 2 attention splits
-SH_DEGREE = 2  # fixed: the released config (gaussian_adapter.sh_degree)
-SH = (SH_DEGREE + 1) ** 2  # fixed: SH coefficients per channel
 _PORTABLE_WARP_BYTES = 128 * 1024**2  # upper target for one warped-feature tensor across a depth slice
-_WINDOW_SCORE_BYTES = 128 * 1024**2  # largest temporary FP32 softmax band, also the dispatch cutoff
-RAW_DIM = 1 + 2 + 3 + 4 + 3 * SH  # fixed: opacity, pixel offset, scales, rotation (x y z w), SH
-NEIGHBOURS = 2  # fixed: upstream local_mv_match (cost volume against the nearest cameras when more than 3 views)
-C0 = 0.28209479177387814  # fixed: degree-0 SH constant (upstream RGB2SH)
-NEAR = 1.0  # fixed: the scene is scaled so that near = 1 (upstream's re10k training bounds: near 1, far 100)
-
-
-@dataclass(frozen=True)
-class Params:
-    """Load options."""
-
-    long_side: int  # network long side (both sides rounded to multiples of 16)
-    cuda_graphs: bool  # kernels: replay the whole forward from a CUDA graph per input shape
-
-
-def network_size(h: int, w: int, long_side: int) -> tuple[int, int]:
-    """Network input size for an `h x w` image: long side `long_side`, both sides multiples of 16."""
-    s = long_side / max(h, w)
-    return (max(MULTIPLE, round(h * s / MULTIPLE) * MULTIPLE), max(MULTIPLE, round(w * s / MULTIPLE) * MULTIPLE))
 
 
 class Net(nn.Module):
@@ -123,8 +103,10 @@ class Net(nn.Module):
         nn_matrix = None
         if v > NEIGHBOURS + 1:
             xyz = c2w[:, :, :3, -1].float()
+            if xyz.device.type == "mps":  # its rounding splits two equally near cameras: order them as the CPU
+                xyz = xyz.cpu()
             dist = (xyz[:, :, None] - xyz[:, None]).norm(dim=-1)  # upstream torch.cdist (no ONNX conversion)
-            nn_matrix = torch.argsort(dist)[:, :, : NEIGHBOURS + 1]
+            nn_matrix = torch.argsort(dist)[:, :, : NEIGHBOURS + 1].to(c2w.device)
         res = self.depth_predictor(
             images, attn_splits_list=[2], min_depth=1.0 / far, max_depth=1.0 / near, intrinsics=k_norm,
             extrinsics=c2w, nn_matrix=nn_matrix,
@@ -165,11 +147,7 @@ def normalized_intrinsics(k: torch.Tensor, h: int, w: int) -> torch.Tensor:
 
 def _y2(d: torch.Tensor) -> torch.Tensor:
     """`e3nn` degree-2 real spherical harmonics (component normalisation) of unit vectors `[..., 3]` -> `[..., 5]`."""
-    x, y, z = d.unbind(-1)
-    s15, s5 = math.sqrt(15), math.sqrt(5)
-    return torch.stack(
-        (s15 * x * z, s15 * x * y, s5 * (y * y - (x * x + z * z) / 2), s15 * y * z, s15 / 2 * (z * z - x * x)), -1
-    )
+    return degree2(d, torch.stack)
 
 
 def _directions() -> tuple[torch.Tensor, torch.Tensor]:
@@ -435,35 +413,21 @@ def _fused_cost_volume(
     return out
 
 
-def _compact_window_weights(
-    scores: torch.Tensor, mask: torch.Tensor | None, batch: int, neighbors: int
-) -> torch.Tensor:
-    """Reuse owned half scores while keeping FP32 softmax and the original repeated mask order."""
-    if mask is not None:
-        windows, q, k = mask.shape
-        scores.view(batch, windows, q, neighbors, k).add_(mask[None, :, :, None, :])
-    keys = scores.shape[-1]
-    rows = max(1, _WINDOW_SCORE_BYTES // (keys * 4))
-    for part in scores.view(-1, keys).split(rows):
-        # The next matmul under autocast consumes half weights in the original path as well.
-        part.copy_(torch.softmax(part, dim=-1, dtype=torch.float32))
-    return scores
-
-
-def _kernel_window_weights(
-    _layer: TransformerLayer, scores: torch.Tensor, mask: torch.Tensor | None, batch: int, neighbors: int
-) -> torch.Tensor:
-    if (
-        scores.is_cuda
-        and scores.dtype == torch.float16
-        and scores.is_contiguous()
-        and scores.numel() * scores.element_size() > _WINDOW_SCORE_BYTES
-        and torch.is_autocast_enabled("cuda")
-        and torch.get_autocast_dtype("cuda") == torch.float16
-        and not torch.is_grad_enabled()
-    ):
-        return _compact_window_weights(scores, mask, batch, neighbors)
-    return window_attention_weights(scores, mask, batch, neighbors)
+def _transformer_forward(
+    self: MultiViewFeatureTransformer,
+    multi_view_features: list[torch.Tensor],
+    attn_num_splits: int,
+    nn_matrix: torch.Tensor | None = None,
+) -> list[torch.Tensor]:
+    """`MultiViewFeatureTransformer.forward` (swin): no `[N * B, m, L, C]` neighbour key / value stacks per layer."""
+    _, _, h, w = multi_view_features[0].shape
+    hs, ws = h // attn_num_splits, w // attn_num_splits
+    mask = generate_shift_window_attn_mask(
+        input_resolution=(h, w), window_size_h=hs, window_size_w=ws, shift_size_h=hs // 2, shift_size_w=ws // 2,
+        device=multi_view_features[0].device,
+    )  # fmt: skip
+    layers = self.layers
+    return swin_transformer(layers, multi_view_features, num_splits=attn_num_splits, mask=mask, nn_matrix=nn_matrix)
 
 
 class Kernels(_Base):
@@ -471,16 +435,20 @@ class Kernels(_Base):
 
     def __init__(self, ctx: Context) -> None:  # noqa: D107
         super().__init__(ctx)
-        from fastforks.kernels import cudnn_hacc, fastbb  # noqa: PLC0415 - kernels only
+        from fastforks.kernels import cudnn_hacc, fastbb, group_silu  # noqa: PLC0415 - kernels only
 
         depthsplat_corr.load(ctx.device)
         override(self.net.depth_predictor, _fused_cost_volume, "cost_volume")
         fastbb.load(ctx.device)
         cudnn_hacc.load(ctx.device)
         use_fast_vit(self.net.depth_predictor.pretrained)
+        fuse_unimatch_encoder(self.net)  # the CNN's instance norms + ReLU / residual tails on fastbb, NHWC
+        group_silu.load(ctx.device)
+        fuse_group_silu(self.net)  # the refiner UNet's GroupNorm + SiLU pairs, fp16 NHWC in one pass
         for layer in self.net.depth_predictor.transformer.modules():
             if isinstance(layer, TransformerLayer):
-                override(layer, _kernel_window_weights, "window_weights")
+                override(layer, window_attention, "window_attention")
+        override(self.net.depth_predictor.transformer, _transformer_forward)
         if _hacc_convs(self.net) == 0:
             msg = "DepthSplat kernels: no conv routed through cudnn_hacc"
             raise RuntimeError(msg)
@@ -510,49 +478,7 @@ class Kernels(_Base):
             self.graphs.release()
 
 
-class _MlxPortable(_Common):
-    """Apple MLX: the network written in MLX operations (`mlx_net`); the Gaussian decode stays on the host (fp32)."""
-
-    dtypes = ("float32", "float16")
-    module = Runner.module  # the MLX network is not exportable
-    CACHE_MB: ClassVar[dict[str, int]] = {"*": 128}  # the buffer cache this mode asks for, by variant ('*': all)
-
-    def __init__(self, ctx: Context) -> None:
-        """The MLX network from the conversion cache (the first load converts the checkpoint's weights)."""
-        super().__init__(ctx)
-        from fastforks.shared import mlx_port  # noqa: PLC0415 - imports mlx
-
-        from . import mlx_net  # noqa: PLC0415 - imports mlx
-
-        path = ctx.weights()[0]
-
-        def strip(sd: Mapping[str, Any]) -> dict[str, Any]:
-            return {k.removeprefix("encoder."): v for k, v in sd.items()}
-
-        self.mlx = mlx_port.recorded(
-            ctx,
-            mlx_net.LAYOUT,
-            lambda sd: mlx_net.MlxDepthSplat(sd, ctx.dtype),
-            real=lambda: strip(ctx.state_dict(key="state_dict")),
-            skeleton=lambda: strip(mlx_port.header_skeleton(path)["state_dict"]),
-            sources=mlx_net.SOURCES,
-        )
-        if mb := self.CACHE_MB.get(ctx.variant.id, self.CACHE_MB.get("*", 0)):  # held while this runner lives
-            from fastforks._core.mlx import request_cache  # noqa: PLC0415 - MLX only
-
-            request_cache(self, mb)
-
-    def network(
-        self, x: torch.Tensor, k: torch.Tensor, c2w: torch.Tensor, near: torch.Tensor, far: torch.Tensor
-    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-        """The MLX network: depth `[V, h, w]`, probability `[V, 1, h, w]`, raw head output `[V, RAW_DIM, h, w]`."""
-        from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - imports mlx
-
-        k_np, c2w_np, near_np, far_np = (a.detach().float().cpu().numpy() for a in (k, c2w, near[0], far[0]))
-        depth, prob, raw = self.mlx(to_mx(x.float()), k_np, c2w_np, near_np, far_np)
-        return to_torch(depth), to_torch(prob)[:, None], to_torch(raw).permute(0, 3, 1, 2)  # a view of the NHWC map
-
-
-RUNNERS = {"portable": Portable, "kernels": Kernels, "portable_mlx": _MlxPortable}
+RUNNERS = {"portable": Portable, "kernels": Kernels}
+# MLX: `mlx.RUNNERS` (torch-free)
 # FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the graph port the hand-written network replaced
 GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable, fp32_inputs=("k_norm", "c2w", "near", "far"))}

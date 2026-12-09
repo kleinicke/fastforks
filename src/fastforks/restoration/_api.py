@@ -21,6 +21,7 @@ from fastforks._core.errors import InputError, OptionsError, WeightsError
 from fastforks._core.image import ImageLike, to_rgb_batch, unbatch
 from fastforks._core.io import IMAGE_SUFFIXES, write_rgb
 from fastforks._core.lazy import lazy
+from fastforks._core.linux_graph_defaults import ImageGuide
 from fastforks._core.model import Backend
 from fastforks._core.outputs import NumpyOutputs, save_images
 from fastforks._core.preprocess import scale_host
@@ -156,7 +157,7 @@ class RestorationModel(core.Model):
                 self._batched(
                     functools.partial(self._run, tile=tile),
                     x,
-                    graph_input=image if mask is None and tile is None else None,
+                    graph_input=None if tile is not None else image if mask is None else ImageGuide(image, mask),
                 ),
                 image,
             )
@@ -223,8 +224,10 @@ class RestorationModel(core.Model):
 
         def finish(output: torch.Tensor) -> torch.Tensor:
             out = crop(output, output_region)
-            out = self._check_outputs({"image": out}, {"image": shape})["image"]
-            return np.clip(out, 0, 1) if isinstance(out, np.ndarray) else out.clamp(0, 1)
+            out = self._check_outputs({"image": out}, {"image": shape}, cast=False)["image"]
+            if isinstance(out, np.ndarray):
+                return np.clip(out.astype(np.float32, copy=False), 0, 1)
+            return torch.clamp(out, *_unit_bounds(out.device))  # float32 bounds: cast and clamp in one pass
 
         return r.run_with_post(padded, finish)
 
@@ -269,6 +272,12 @@ def _cat_channels(parts: list[torch.Tensor]) -> torch.Tensor:
     if isinstance(parts[0], np.ndarray):
         return np.concatenate(parts, 1)  # ty: ignore[invalid-return-type]
     return torch.cat(parts, 1)
+
+
+@functools.cache
+def _unit_bounds(device: torch.device) -> tuple[torch.Tensor, torch.Tensor]:
+    """0 and 1 as one-element float32 tensors: a float16 map clamped to them comes out float32."""
+    return torch.zeros(1, device=device), torch.ones(1, device=device)
 
 
 def _scale(x: torch.Tensor, io: Io) -> torch.Tensor:

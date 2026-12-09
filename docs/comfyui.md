@@ -1,13 +1,13 @@
 # ComfyUI nodes
 
-Two ComfyUI node packs over the public API (`fastforks.load(...)`, then a call per image). They add no models of their
+ComfyUI node packs over the public API (`fastforks.load(...)`, then a call per image). They add no models of their
 own: every dropdown lists fastforks ids of that task.
 
 - **fastforks** (`integrations/comfyui`, the default): every fastforks model, those not cleared for commercial use
   tagged `[non-commercial]`. Some models are for non-commercial use only; using each within its licence is your
   responsibility (see [Licences](#licences)). It installs the `fastforks` package (`fastforks-core` with every model
   family).
-- **fastforks-commercial** (`integrations/comfyui-commercial`): the same nodes with only the models cleared for
+- **fastforks-commercial** (`integrations/comfyui-commercial`, not in the Comfy registry; from a clone): the same nodes with only the models cleared for
   commercial use (code and weights licence); it never downloads non-commercial weights. It installs
   `fastforks-core[timm,transformers]`.
 
@@ -16,7 +16,7 @@ models, generated from the registry (`tools/gen_comfyui_readme.py`).
 
 ## Install
 
-With ComfyUI-Manager or the Comfy registry: `comfy node install fastforks` (or `fastforks-commercial`), then
+With ComfyUI-Manager or the Comfy registry: `comfy node install fastforks`, then
 restart ComfyUI.
 
 From a clone: a pack is a folder of `integrations/`, not the repository. Clone the repository outside `custom_nodes`
@@ -96,6 +96,7 @@ so a ComfyUI folder below ~140 characters needs no long-path setting.
 | Measure objects | MoGe-2, Depth Anything 3 metric, Metric3D, ...: IMAGE, optional MASK of the object, `between` (pixel pairs `x1,y1; x2,y2`), `plane` `auto` / `none`, `erode`, `focal_px` (0 = the model's estimate; needed by models without one) | IMAGE (`preview`: measured pixels tinted, distances drawn), STRING (JSON, metres) |
 | Depth from two photos | stereo model (RAFT-Stereo SceneFlow, ...) and matcher dropdowns: `first`, `second` IMAGE (one photo each, taken a step apart, no rig), `focal_px` (0 = uncalibrated), `baseline`, `save_ply` | IMAGE (depth of the first photo, near = white), STRING (JSON cameras), STRING (`.ply` path under `output/`, or empty), FILE_3D (`model_3d`, the same point cloud) |
 | Volume click segmentation | nnInteractive (non-commercial weights): path of a `.nii` / `.nii.gz` file or a DICOM series folder, `points` (object voxels `z,y,x; z,y,x`), optional `negative_points` (background), preview slice | STRING (mask NIfTI path, 0 / 1 on the input's grid), IMAGE (one slice with the mask); needs `nibabel` |
+| Volume features | nnFoundation encoders (CC-BY-SA weights): path of a `.nii` / `.nii.gz` file or a DICOM series folder, `crop_size` (centre cube, 0 = whole volume; the ViT takes at most 192), `preview_level`, `preview_slices`; no resampling, give it about 1 mm voxels | STRING (`.safetensors` path in `output/`: one map `features.i` per level, finest first), STRING (JSON model, input shape, stride and shape per level), IMAGE (axial slices of one level as PCA colours); needs `nibabel` |
 | Volume post-processing | no model: path of a NIfTI label file (e.g. Volume segmentation's `labels_path`), `min_ml` (islands below it become background), `largest`, `fill_holes`, meshes `none` / `stl` / `ply` / `obj` / `glb` with `smooth`; optional `label_names` (JSON) and `volume_path` (mean intensity, preview background) | STRING (cleaned labels NIfTI path, or the input path if nothing is cleaned), STRING (JSON statistics), STRING (mesh folder under `output/`, one file per label in scanner RAS mm), IMAGE (one labelled slice), FILE_3D (`model_3d`: all labels in one mesh next to the folder, coloured as in the preview); needs `nibabel` |
 | Filter blurry photos | no model: `images_folder`, `keep_fraction` (best share kept), `min_score` (variance of the Laplacian) | STRING (`sharp_folder`: a new output folder with the kept photos), STRING (`scores`) |
 | Prepare Gaussian splatting dataset | no model: `model_path` (from Structure from motion), `images_folder` (the photos it read), `downscale` (`2,4,8`) | STRING (`dataset_folder`), STRING (`stats`) |
@@ -135,7 +136,7 @@ entries on every platform, so a workflow saved on one machine validates on anoth
 |---|---|---|
 | `auto` | our CUDA kernels where they measured faster, else plain PyTorch | plain PyTorch MPS, our Metal kernels or the model's MLX port, as measured per model |
 | `portable` | plain PyTorch | plain PyTorch MPS |
-| `kernels` | our CUDA kernels; an error if the model has none | our Metal kernels; an error if the model has none (it never runs MLX) |
+| `kernels` | our CUDA kernels; an error if the model has none | our Metal kernels: PyTorch ones, else the MLX port's; an error if the model has neither. The PyTorch pipeline nodes (no `mlx` entry) use PyTorch ones only |
 | `mlx` | an error: it needs Apple silicon | the model's MLX port; an error with the pip line if the `mlx` package is missing, or if the model has no port |
 
 - `mlx` is the model's MLX port instead of PyTorch MPS, in its fastest measured configuration (with our Metal
@@ -159,7 +160,7 @@ commercial one (Multi-view scene, Multi-view mesh and Video to 3D scene: `mapany
 
 Depth completion (`depth_file`), Structure from motion and Curate image folder (`images_folder`), Localize photos in
 an SfM model (`model_path`, `images_folder`), Video to 3D scene (`frames_folder`), Volume
-segmentation and Volume post-processing (`volume_path`, `labels_path`), Register point clouds (`source_file`,
+segmentation, Volume features and Volume post-processing (`volume_path`, `labels_path`), Register point clouds (`source_file`,
 `target_file`), Hand-eye calibration (`poses_file`), Bundle adjustment (`bal_file`), Track camera (`depth_folder`) and the Stereo `calibration` read a path relative to ComfyUI's `input` folder, then its `output` folder: put the file there and
 type `depth.npy` or `scans/ct.nii.gz`. Quotes around the path (Windows "Copy as path") are removed and `\` works as a
 separator everywhere. A path outside the allowed folders (absolute, `C:\...`, `~/...` or `../`) is refused with a message
@@ -338,7 +339,7 @@ ComfyUI's own node. Where the name says `vs`, the workflow carries a branch of t
 |---|---|
 | `depth` | 01 depth vs controlnet_aux, 02 backend compare (three backends side by side), 03 video depth (Video Depth Anything), 04 normals vs controlnet_aux (Metric3D), 05 parallax clip (depth, then a camera move) |
 | `preprocess` | 01 ControlNet preprocessors (edges, depth, normals, pose from one photo), 02 edges and line art |
-| `segmentation` | 01 prompted vs SAM 2, 02 like a reference, 03 mask by words, 04 video click vs SAM 2 (kijai), 05 clothes parsing to inpaint mask, 06 volume organs (clean, measure, one mesh per organ) |
+| `segmentation` | 01 prompted vs SAM 2, 02 like a reference, 03 mask by words, 04 video click vs SAM 2 (kijai), 05 clothes parsing to inpaint mask, 06 volume organs (clean, measure, one mesh per organ), 07 volume features (nnfoundation feature file and PCA preview) |
 | `background` | 01 removal vs RMBG, 02 video matte, 03 portrait blur |
 | `detection` | 01 detection, 02 anomaly inspection |
 | `pose` | 01 pose vs controlnet_aux (DWPose) |
@@ -360,7 +361,7 @@ change. Copy the `*.json`
 files into `ComfyUI/user/default/workflows/` (or drag one into
 the UI; ComfyUI also lists them under the pack's templates). They load these images from ComfyUI's `input` folder;
 only `example.png` ships with ComfyUI, put your own files there under the other names: `scene.png` (a photo with
-people and objects: detection, pose), `small.png` (a small image to upscale), `clip0.png` .. `clip3.png` (consecutive
+people: pose), `clip0.png` .. `clip3.png` (consecutive
 frames of a video: interpolation, optical flow, segmenting like a reference, video matting, stabilizing, depth
 from two photos, multi-view mesh, tracking), `before.png` / `after.png` (one place from about the same spot at two times: change detection), `sfm_query.png` (a new photo of the structure-from-motion scene), `pano0.png` .. `pano2.png` (overlapping photos from one spot), `board0.png` .. `board3.png` (a printed chessboard in different poses), `bracket0.png` .. `bracket2.png` (an exposure bracket), `flat0.png` .. `flat2.png` (overlapping photos of a flat scene), `depth/` (one depth file per clip frame), `hand_eye.json` (robot and board poses), `problem.txt` (a BAL problem), `video_frames/`
 (a folder of video frames), `stereo_left.png` / `stereo_right.png` (a rectified stereo pair), `codes_single.png` / `codes_long.png` (a label and a long page with QR and EAN-13 codes), `page0.png` .. `page2.png` (photos of text pages), `rig_left0.png` .. `rig_left3.png` / `rig_right0.png` .. `rig_right3.png` with `rig_stereo.yaml` (an unrectified stereo rig and its OpenCV calibration file) and `sfm_photos/00000.png` .. `00002.png` (photos of one scene from different spots). Four workflows read other files from `input`: `ct.nii.gz` (volume segmentation), `hand_eye.json` (hand-eye calibration), `problem.txt` (a bundle-adjustment problem in the BAL text format) and a `depth` folder with one depth map per frame (camera tracking). `tools/comfyui_run_workflows.py` stages all of them from the test data and runs every workflow through a real ComfyUI server. Start with depth-02 Backend Compare to try either pack with `example.png`

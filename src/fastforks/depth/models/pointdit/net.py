@@ -242,7 +242,7 @@ class PointDiT(nn.Module):
             return self._position(h, w)
         found = self._pos.get((h, w))
         if found is None:
-            with torch.inference_mode(mode=False):  # normal tensors: the cache may meet autograd (module() traced)
+            with torch.inference_mode(False):  # normal tensors: the cache may meet autograd (module() traced)
                 found = self._position(h, w)
             if type(found) is torch.Tensor:  # not a traced / fake one (an MLX export or its fake-tensor run)
                 if len(self._pos) >= 8:  # noqa: PLR2004 - cache policy
@@ -262,7 +262,7 @@ class PointDiT(nn.Module):
             return self._rope_table(h, w, device)
         found = self._rope.get((h, w))
         if found is None:
-            with torch.inference_mode(mode=False):
+            with torch.inference_mode(False):
                 found = self._rope_table(h, w, device)
             if type(found[0]) is torch.Tensor:  # not a traced / fake one (an MLX export or its fake-tensor run)
                 if len(self._rope) >= 8:  # noqa: PLR2004 - cache policy

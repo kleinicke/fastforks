@@ -70,6 +70,66 @@ extern "C" __global__ void vol_accum_h(__half* __restrict__ out, const __half* _
     }
 }
 
+// The 1x1x1 segmentation head (32 input channels) fused into vol_accum_h, with the same roundings as the cuDNN head,
+// its separate bias add and vol_accum_h: logit = fp16(fp32 dot) + bias (fp16), out += fp16(logit * gaussian).
+// features: [D, H, W, 32] fp16, 16-byte aligned; weight: fp32 [C, 32]; out: [C, D, H, W] with x stride C, so one
+// (z, y) row of the tile is contiguous. One block per row: the logits of up to HEAD_ROW voxels are staged in shared
+// memory (stride `pitch` halves, odd for an even C against bank conflicts) and added to the row in order.
+constexpr int HEAD_CIN = 32;
+constexpr int HEAD_ROW = 128;
+
+extern "C" __global__ void __launch_bounds__(HEAD_ROW) vol_head_accum_h(
+    __half* __restrict__ out, const uint4* __restrict__ features, const float* __restrict__ weight,
+    const __half* __restrict__ bias, const __half* __restrict__ gaussian, int channels, int pitch, int h, int w,
+    int64_t oz, int64_t oy) {
+    extern __shared__ float smem[];
+    float* wsh = smem;
+    __half* stage = reinterpret_cast<__half*>(smem + channels * HEAD_CIN);
+    for (int i = threadIdx.x; i < channels * HEAD_CIN; i += blockDim.x) wsh[i] = weight[i];
+    const int row = blockIdx.x;
+    __half* dst = out + (row / h) * oz + (row % h) * oy;
+    for (int x0 = 0; x0 < w; x0 += HEAD_ROW) {
+        const int n = min(HEAD_ROW, w - x0);
+        __syncthreads();  // weights loaded, previous stage consumed
+        if ((int)threadIdx.x < n) {
+            const int64_t voxel = (int64_t)row * w + x0 + threadIdx.x;
+            float f[HEAD_CIN];
+#pragma unroll
+            for (int v = 0; v < HEAD_CIN / 8; ++v) {
+                H8 p;
+                p.u = features[voxel * (HEAD_CIN / 8) + v];
+#pragma unroll
+                for (int j = 0; j < 4; ++j) {
+                    const float2 t = __half22float2(p.h[j]);
+                    f[8 * v + 2 * j] = t.x;
+                    f[8 * v + 2 * j + 1] = t.y;
+                }
+            }
+            const __half g = gaussian[voxel];
+            __half* s = stage + threadIdx.x * pitch;
+            for (int c = 0; c < channels; ++c) {
+                const float4* wc = reinterpret_cast<const float4*>(wsh + c * HEAD_CIN);
+                float sum = 0.f;
+#pragma unroll
+                for (int v = 0; v < HEAD_CIN / 4; ++v) {
+                    const float4 q = wc[v];
+                    sum = fmaf(f[4 * v], q.x, sum);
+                    sum = fmaf(f[4 * v + 1], q.y, sum);
+                    sum = fmaf(f[4 * v + 2], q.z, sum);
+                    sum = fmaf(f[4 * v + 3], q.w, sum);
+                }
+                s[c] = __hmul_rn(__hadd_rn(__float2half_rn(sum), bias[c]), g);
+            }
+        }
+        __syncthreads();
+        __half* d = dst + (int64_t)x0 * channels;
+        for (int i = threadIdx.x; i < n * channels; i += blockDim.x) {
+            const int voxel = i / channels;
+            d[i] = __hadd_rn(d[i], stage[voxel * pitch + i - voxel * channels]);
+        }
+    }
+}
+
 // The same half-pixel coordinates and order of operations as PyTorch's CUDA trilinear upsampling.
 struct SamplingAxis {
     int base, next;
@@ -417,5 +477,74 @@ extern "C" __global__ void vol_rotary_padded66_h(const __half2* __restrict__ x, 
         dst[lane + lanes] = lane == 0
             ? vol_rotary_pair_h(src[lanes], angles_s[lanes], angles_c[lanes])
             : __float2half2_rn(0.f);
+    }
+}
+
+// ViT pre-norm block step on the float32 residual stream: x += gamma * branch (fp16 branch / gamma, one fp32 fma as
+// PyTorch's addcmul_), then y = layer_norm(x) * w + b stored fp16 (fp32 statistics, two passes over registers).
+// x: [rows, C] fp32, C % 4 == 0, C <= 4 * 32 * 16 (`per_lane`); one warp per row; branch may be null (norm only).
+// y may alias branch: each thread stores y only at the vectors it has already read from branch.
+extern "C" __global__ void vol_residual_ln_h(float4* __restrict__ x, const uint2* branch,
+        const uint2* __restrict__ gamma, const uint2* __restrict__ weight, const uint2* __restrict__ bias,
+        uint2* y, int channels, int64_t rows, float eps) {
+    constexpr int lanes = 32, per_lane = 16;
+    const int lane = threadIdx.x % lanes;
+    const int64_t row = int64_t(blockIdx.x) * (blockDim.x / lanes) + threadIdx.x / lanes;
+    if (row >= rows)
+        return;
+    const int vectors = channels / 4;
+    float4* xr = x + row * vectors;
+    float4 v[per_lane];
+    float sum = 0.f;
+#pragma unroll
+    for (int k = 0; k < per_lane; ++k) {
+        const int i = lane + k * lanes;
+        if (i < vectors) {
+            v[k] = xr[i];
+            if (branch) {
+                const uint2 bu = branch[row * vectors + i], gu = gamma[i];
+                const float2 b0 = __half22float2(*reinterpret_cast<const __half2*>(&bu.x));
+                const float2 b1 = __half22float2(*reinterpret_cast<const __half2*>(&bu.y));
+                const float2 g0 = __half22float2(*reinterpret_cast<const __half2*>(&gu.x));
+                const float2 g1 = __half22float2(*reinterpret_cast<const __half2*>(&gu.y));
+                v[k].x = __fmaf_rn(g0.x, b0.x, v[k].x);
+                v[k].y = __fmaf_rn(g0.y, b0.y, v[k].y);
+                v[k].z = __fmaf_rn(g1.x, b1.x, v[k].z);
+                v[k].w = __fmaf_rn(g1.y, b1.y, v[k].w);
+                xr[i] = v[k];
+            }
+            sum += (v[k].x + v[k].y) + (v[k].z + v[k].w);
+        }
+    }
+#pragma unroll
+    for (int o = lanes / 2; o; o /= 2) sum += __shfl_xor_sync(0xffffffffu, sum, o);
+    const float mean = sum / channels;
+    float sq = 0.f;
+#pragma unroll
+    for (int k = 0; k < per_lane; ++k) {
+        if (lane + k * lanes < vectors) {
+            const float a = v[k].x - mean, b = v[k].y - mean, c = v[k].z - mean, d = v[k].w - mean;
+            sq += (a * a + b * b) + (c * c + d * d);
+        }
+    }
+#pragma unroll
+    for (int o = lanes / 2; o; o /= 2) sq += __shfl_xor_sync(0xffffffffu, sq, o);
+    const float rstd = rsqrtf(sq / channels + eps);
+#pragma unroll
+    for (int k = 0; k < per_lane; ++k) {
+        const int i = lane + k * lanes;
+        if (i < vectors) {
+            const uint2 wu = weight[i], bu = bias[i];
+            const float2 w0 = __half22float2(*reinterpret_cast<const __half2*>(&wu.x));
+            const float2 w1 = __half22float2(*reinterpret_cast<const __half2*>(&wu.y));
+            const float2 c0 = __half22float2(*reinterpret_cast<const __half2*>(&bu.x));
+            const float2 c1 = __half22float2(*reinterpret_cast<const __half2*>(&bu.y));
+            const __half2 h0 = __floats2half2_rn((v[k].x - mean) * rstd * w0.x + c0.x, (v[k].y - mean) * rstd * w0.y + c0.y);
+            const __half2 h1 = __floats2half2_rn((v[k].z - mean) * rstd * w1.x + c1.x, (v[k].w - mean) * rstd * w1.y + c1.y);
+            uint2 out;
+            out.x = *reinterpret_cast<const unsigned*>(&h0);
+            out.y = *reinterpret_cast<const unsigned*>(&h1);
+            y[row * vectors + i] = out;
+        }
     }
 }

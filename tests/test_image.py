@@ -15,7 +15,7 @@ from PIL import Image
 import fastforks
 from fastforks import InputError
 from fastforks._core import image as image_mod
-from fastforks._core.image import to_rgb_batch, unbatch
+from fastforks._core.image import interleaved, to_rgb_batch, unbatch
 from fastforks._core.upload import device_tensor
 from fastforks.stereo import pipeline
 
@@ -75,6 +75,22 @@ def test_rejects(img, match):
 def test_byte_order():
     big = (np.arange(12, dtype=np.uint16).reshape(2, 2, 3) * 1000).astype(">u2")
     torch.testing.assert_close(to_rgb_batch(big, CPU), to_rgb_batch(big.astype("<u2"), CPU))
+
+
+@pytest.mark.parametrize("dtype", [np.uint8, np.uint16])
+@pytest.mark.parametrize("shape", [(1, 37, 53, 3), (2, 3, 40, 3), (1, 5, 9, 4), (1, 64, 48, 1)])
+def test_host_threaded_conversion(monkeypatch, dtype, shape):
+    """Large integer images are converted in row bands on threads on the host: the values of one pass."""
+    top = np.iinfo(dtype).max
+    img = np.random.default_rng(0).integers(0, top, shape, dtype, endpoint=True)
+    want = np.broadcast_to(
+        img[..., :3].transpose(0, 3, 1, 2).astype(np.float32) / np.float32(top), (shape[0], 3, *shape[1:3])
+    )
+    for threshold in (1 << 62, 1):
+        monkeypatch.setattr(image_mod, "_THREADED", threshold)
+        got = image_mod._to_rgb_host(img)[0]
+        assert (got.dtype, got.flags.c_contiguous) == (np.float32, True)
+        np.testing.assert_array_equal(got, want)
 
 
 def _png16(path, rgb):
@@ -174,7 +190,7 @@ def test_16bit_gray_files_opened_as_mode_i(tmp_path, monkeypatch):
             out.tag_v2 = im.tag_v2  # TIFF only
         return out
 
-    monkeypatch.setattr(image_mod.Image, "open", old_pillow_open)
+    monkeypatch.setattr(Image, "open", old_pillow_open)
     for ext in ("png", "tif"):
         Image.fromarray(gray16).save(tmp_path / f"g16.{ext}")
         with Image.open(tmp_path / f"g16.{ext}") as im:
@@ -375,3 +391,28 @@ def test_float64_arrays_stay_on_the_cpu_for_mps() -> None:
     t = arrays.to_torch(np.zeros((2, 2)), "mps")
     assert t.device.type == "cpu"
     assert str(t.dtype) == "torch.float64"
+
+
+@pytest.mark.parametrize("shape", [(1, 1, 3), (7, 13, 3), (2, 33, 17, 3), (64, 48, 4)])
+def test_host_uint8_images_become_planar_bit_for_bit(shape):
+    a = np.random.default_rng(0).integers(0, 256, shape, np.uint8)
+    views = [a, a[..., ::-1]]  # a flipped channel order is not interleaved RGB: NumPy's copy
+    if a.shape[-3] > 4:
+        views += [a[..., 2:-1, 1:-2, :], a[..., ::2, :, :]]  # padded and skipped rows
+    for v in views:
+        x, _, _ = image_mod._to_rgb_host(v, keep_uint8=True)
+        want = np.moveaxis(v[..., :3] if v.ndim == 4 else v[None, ..., :3], -1, 1)
+        assert x.dtype == np.uint8
+        assert x.flags.c_contiguous
+        np.testing.assert_array_equal(x, want)
+
+
+@pytest.mark.parametrize("size", [(5, 7), (900, 801)])  # below and above the threaded copy's threshold
+@pytest.mark.parametrize("dtype", [np.float32, np.uint8])
+def test_interleaved(size: tuple[int, int], dtype: type) -> None:
+    planar = np.random.default_rng(0).integers(0, 255, (3, *size)).astype(dtype)
+    out = interleaved(planar)
+    assert out.flags.c_contiguous
+    assert out.dtype == dtype
+    np.testing.assert_array_equal(out, np.moveaxis(planar, 0, -1))
+    assert np.shares_memory(interleaved(np.moveaxis(out, -1, 0)), out)  # interleaved memory: no copy

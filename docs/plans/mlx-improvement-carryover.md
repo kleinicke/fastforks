@@ -20,6 +20,7 @@ interleaved hand/graph bench (min of N), not `mlx_core_ab.py quick`, which drift
 | 12 | Staged head: `sync` hook in the shared Depth Anything head, `mx.eval` after trunk, each branch and fuse stage, out1, resize | any2full-l | fp16 994x1482 transient 1343 -> 443 MB, ~1.05x | any2full | Depth Anything V2 / Video / BridgeDepth users of the shared head (default `sync` is a no-op, so unchanged); try passing `sync=mx.eval` when not compiled. |
 | 13 | Eval each wide head convolution on its own instead of all queued in one evaluation (im2col transients add up) | raft-stereo | fp32 994x1482 call peak 2982 -> 1958 MB, 0.98x | raft_stereo context heads | Any hand port ending in several wide 3x3 heads under one `mx.eval`. |
 | 14 | Eval a big float32 VGG map per stage and band its full-resolution 3x3 convs (im2col bound 256 MB) | loma (shared dedode) | b128 fp32 768x1024 call peak 2855 -> 1778 MB, 0.89x | dedode `_Vgg` / `_Conv3` (eager only) | DeDoDe, DaD, romav2 users of the shared VGG. |
+| 15 | One compiled iteration is one evaluation and keeps all its transients: compile it in parts and `async_eval` each, waiting only for the part before (`mlx_stereo._queue`); run the context encoder before the volume exists | igev-stereo | 1024x1504 MLX peak fp32 3851 -> 3142, fp16 2114 -> 1616 MB; warm 0 to +0.8 %; same fused kernel libraries (gputrace names); bit-identical | `igev_blocks.mlx_stereo.MlxIgevUpdate` (IGEV-Stereo, GREAT-IGEV: fp32 3859 -> 3224-3301, fp16 2118 -> 1648-1671; 480x640 fp32 +49 MB) | Selective-IGEV (loop holds the peak): parts tried and not enabled, see "Tried and rejected". IGEV++: the geometry stage held it; the medium / large volume merges now run before the hourglasses and the full volume is dropped after the small range (2026-12-05); its update in parts not enabled (see "Tried and rejected"). MoCha: not measured stage by stage (own loop, already context first). Monster family: applied (2026-12-05): MonSter's head and mixed update queued in parts, RT-MonSter++'s stages queued below 600k pixels. |
 
 ## Checked, no action (in-process interleaved, hand/graph min)
 
@@ -29,22 +30,62 @@ shvit-s4 fp16 1.04: GroupNorm1 in fp32 on tiny maps, noise-level, accepted.
 
 ## Still to do
 
-segformer-b0 fp32 transient 1.29x; totalsegmentator-total-3mm peak 1.64x vs MPS; heavier-peak group left (igev-stereo,
+heavier-peak group left (
 mobile-sam fp32, efficientvit-sam, rtmw-l, raft-stereo, retinaface, loma-b128; any2full-l still 443 vs graph 231 MB); siglip2 (features task); defom, da3.
 
 ## Tried and rejected
 
-- igev-stereo fp32 994x1482 (hand 0.90x time, call peak 3845 vs graph 2005 MB): the peak is the compiled GRU iteration
-  (3x3 convs on the 384-channel concat at 1/4 resolution). Stage-by-stage volume eval did not move it; an uncompiled
-  iteration with banded GRU convs gave 2488 MB but 1.38x time. Kept compiled: faster, accepted exception.
+- SegFormer-b0 fp32, what set the peak (2026-12-05, M1 Pro, 512x512 net input): with a wait after every step the net
+  peaked at 60 MiB (107 at a 1024x2048 image; a stage-1 block), unwaited at 99-108 (180-202): the one step in flight
+  and the next were two whole high-resolution blocks. Applied (CHANGELOG): the blocks of the first two stages as two
+  compiled functions, attention and Mix-FFN, with a `_step` between (`PARTS_STAGES = 2`); same fused and custom kernel
+  names (gputrace, 11 and 11). Net alone 74-85 MiB, 0.92x time. Rejected: a lower `SYNC_BYTES` (1024x2048 fp32 net
+  125-152 MiB, but 4-11 % more net time). The `logits=True` call peak is the full-resolution logits (1.5 GiB at
+  1024x2048), unchanged.
+- igev-stereo fp32 994x1482, what holds the peak (2026-12-05, M1 Pro): one evaluation keeps all its transients, and the
+  compiled iteration was one evaluation, so the Winograd temporaries of the 1/4 GRU's two wide 3x3 convs (384 -> 256,
+  384 -> 128 channels), the motion encoder and the disparity head were alive together (3.8 GB); the context encoder,
+  run after the volume and lookups existed, was 3.6 GB. Fixed by row 15 (still above the graph's 2005 MB). Rejected on the way (fp32 peak, warm time):
+  an uncompiled iteration with banded GRU convs 2488 MB, 1.38x; `MLX_MAX_OPS_PER_BUFFER=1` 3.2 GB, 1.16x; waiting
+  (`mx.eval`) between 3 or 4 parts 2.2-3.0 GB, 1.28x and worse; splitting only the first GRU convs off 2.7 GB, 1.12x.
+- Not enabled (trade-off): more evaluation points in the context stage lower the fp32 call peak from 3142 towards the
+  loop's 2817 MB, about +30-40 ms (+0.8 %) for each point.
+- Selective-IGEV update in queued parts (row 15; 2026-12-05, M1 Pro, `selective-igev-sceneflow`, 1024x1504 pair,
+  variants interleaved in one process, outputs bit-identical, warm median against the single compiled iteration). Not
+  enabled: no split stayed within 1 % in float32. float32 (peak 4116 MB): 3298-3742 MB at +2.1 to +4.3 % (separate
+  small / gates / hidden parts 3298 at +2.1 and +4.0 %; small GRU evaluated without a wait 3524 at +2.3 and +2.6 %;
+  both gates then both hidden parts 3594 at +2.7 and +4.3 %); the disparity step apart from the coarse GRUs 3123 at
+  +7 %; waiting for the part two back +9 % (3604 MB). float16 (2257 MB): 1864-2001 MB at +0.8 to +2.9 %, 1720 MB at
+  +7 %. 480x640 (12 rounds): float32 1987 -> 1560 MB at 0.99-1.00x, float16 1040 -> 814 MB at +1.6 %. The context
+  encoder first alone is free (0.999x) and leaves the peak, which the loop holds.
+- IGEV++ update in queued parts (`MlxIgevUpdate`, context first), on top of the geometry change (2026-12-05, M1 Pro,
+  `igev-plusplus-sceneflow`, 1024x1504, interleaved): peak float32 4336 -> 3615 MB and float16 2615 -> 2398,
+  separate processes 480x640 1980 -> 1513 and 1198 -> 764; bit-identical, same fused kernel names. Not enabled: warm
+  median +2.4 % float32 and +2.6 % float16 against the original. The code is the subclass change alone: move the
+  selective weights from the constants to the lookups and override `_fine`.
+- MonSter family, what holds the peak (2026-12-05, M1 Pro, `monster-mix-all`, original code, MiB per stage at 1024x1504
+  float16 / float32: DINO 1798 / 3525, right features + monocular head 3451 / 6601, left features 2829 / 5658, volume
+  2152 / 4108, loop 3370 / 6367, up-sampling + REMP 3118 / 5864). Applied: head queued stage by stage (unbanded: the
+  banded head differs by up to 2e-2 px and costs 3.2 %), mixed update in two queued parts, wait after the loop (the
+  last part was still in flight under the up-sampling: 2014 -> 1709 MiB at 480x640 float16, free). The two parts
+  raise 736x960 a little (without them float16 2287, float32 4402 MiB) and help 480x640 float16 (1971 -> 1748) and
+  1024x1504 float16 (3307 -> 2996, 0.97x). What is left is mostly the DINO trunk (1798 / 3525 MiB at 1024x1504, 3137
+  at 480x640 float32) and the update loop.
+- Not enabled for MonSter (trade-off): float32 480x640 with the queued head and split update 3755 -> 3351 MiB at +1.8 %
+  (hence the 600k-pixel floor; with the monocular map evaluated first 3137, the DINO floor, at +2.7 %); `mx.eval`
+  instead of the queue in the head, or after each split update, 1690 MiB (float16 480x640) at +1.3-1.4 %.
+- RT-MonSter++ (same day): below the sync thresholds the whole network up to the 1/4 lookups was one evaluation.
+  Waiting at every stage for all sizes: float16 480x640 524 -> 297 MiB at +9 %, float32 855 -> 448 at +10 %,
+  float16 1024x1504 1286 -> 1241 at +6 %. Queueing float16 1024x1504 raises the peak (1286 -> 1503), so it stays one
+  evaluation between 600k and 3M pixels.
 
 ## Left as measured exceptions (2026-11-30)
 
 All are within 1.1-1.3x of the graph's peak with the hand port equal or faster in time, or tiny in absolute terms:
 mobile-sam fp32 (348 vs 284 MB; the convolutional stage's 336 MB compiled is the floor), efficientvit-sam fp32
-(0.81x time, peak 2375 MB at 1024^2 after the per-block change), igev-stereo fp32 (above), igev-plusplus fp32
-(4170 vs 3729 MB, 0.89-0.93x), segformer-b0 (small absolute), defom (1.03 fp16 / 1.07 fp32 time at 994x1482: banded uncompiled iteration), c-fast-foundationstereo.
-Fixed or checked since: loma fp32 (row 14), disk-lightglue fp16 (re-measured 0.40x time, peak 826 vs graph 974 MB: the
+(0.81x time, peak 2375 MB at 1024^2 after the per-block change), igev-stereo fp32 (above, still over the graph's), igev-plusplus fp32
+(4170 vs 3729 MB, 0.89-0.93x), defom (1.03 fp16 / 1.07 fp32 time at 994x1482: banded uncompiled iteration), c-fast-foundationstereo.
+Fixed or checked since: segformer-b0 fp32 (below, 2026-12-05), loma fp32 (row 14), disk-lightglue fp16 (re-measured 0.40x time, peak 826 vs graph 974 MB: the
 survey row was drift), totalsegmentator-total-3mm (256 MB cache: first call 2.9 -> 0.5 s, warm 492 vs MPS 522 ms; its
 route in `apple_mlx.json` is only updated by the next survey).
 
@@ -96,3 +137,1042 @@ Metal conv implementation, not the port; they stay MPS-routed (`apple_mlx.json` 
   (`COLD_MPS_COLD`, `COLD_MPS_WARM`) blocks ~20 refs where MLX is 10-70 % faster warm (deim-*, parseq, lingbot-depth, resplat-small,
   mm-grounding-dino, omni-dc, gfpgan, rmbg, pidinet, prompt-depth-s...). Open: why the cache is evicted, and whether to relax the rule.
   Also: `import torch` still happens at load for families whose `model.py` imports it at top level (dfine): ~0.5 s of the load.
+- First-call cost, diagnosis (2026-12-05, M1 Pro, MLX 0.32.4): the slow calls are `mx.compile`'s fused elementwise
+  kernels, built from source (`Compiled::eval_gpu` -> `newLibraryWithSource`, about 0.25 s per library of a few ops;
+  the process waits). The same model run again and again stays fast; after other fused libraries were added the OS had
+  often dropped them (see "Source libraries lost from the Metal cache" below), while custom `metal_kernel` sources and
+  metallib pipelines stayed fast. Weight reads and imports
+  cost the same cold and warm. Fresh process cold / repeated: gwcnet-gc 6.5-9 / 0.8 s, s2m2-s 7 / 0.9 s, inspyrenet
+  5-7 / 1.3 s. `mx.disable_compile()` removes it (0.9-1.35 s cold) but costs warm time (+4% gwcnet, +15% inspyrenet,
+  +42% s2m2) and peak (s2m2, inspyrenet +26-35%), so the lever is fewer distinct sources: Python floats and size-1
+  arrays from outside the trace are written into the source (one library per value); shapes and larger captured arrays
+  are not. Open: count the distinct libraries per model and find other per-block constants (HGNetV2 and PP-OCRv5 affine
+  blocks are done).
+- Follow-up (same day): fixed the concatenation volume (`x >= i` per disparity: 48 libraries in gwcnet-gc; psmnet and
+  cfnet share it), InSPyReNet's size-1 attention gains and thresholds, and BiRefNet's per-level size ratios and mean
+  factor. Never-built first call, float16: gwcnet-gc 11.3 -> 0.6 s, inspyrenet 6.6 -> 1.7 s, birefnet-lite 2.7 -> 1.4 s.
+  To measure, add one random constant per process (module level, not per trace) to the affected expression in both
+  versions. Detector used: `mx.export_function` of every compiled function, counting distinct size-1 constants per
+  primitive; a sweep of one ref per family (image, stereo and flow inputs) showed no other large per-block set: the
+  rest looked like constants of the algorithm (GELU coefficients, fixed scales). s2m2-s has few constants (about 28),
+  so its cold time is the number of distinct fused kernels itself. Pose, tracking, multiview and prompt-input models: swept in the next bullet.
+- Sweep of the rest (same day, one ref per family, fp16). Never-built first call, float16, M1 Pro, in seconds; all
+  outputs bit-identical in float16 and float32, warm time and MLX peak unchanged unless noted. alltracker-tiny 9.2 ->
+  7.4, cotracker3-online 8.3 -> 4.9, locotrack-s 7.7 -> 7.1, rtmpose-t 4.9 -> 3.9, rtmdet-nano-person 4.0 -> 2.5,
+  mvsplat 5.7 -> 4.2, u2netp 2.7 -> 1.4, hed 2.3 -> 1.0, drct-x4 4.7 -> 3.7, codeformer 9.3 -> 7.4, ben2 7.7 -> 5.0,
+  convnextv2-base 2.2 -> 1.4, focalnet-tiny 2.2 -> 1.4, shvit-s1 3.3 -> 2.4, efficientformer-l1 3.4 -> 2.8, s2m2-s
+  15.0 -> 14.0, cas-gwcnet-c 9.7 -> 8.2, raft-stereo 6.4 -> 5.7, dlnr 4.2 -> 3.5, psmnet 4.2 -> 3.3, ema-vfi-small-t
+  4.7 -> 3.8 (peak +2 MiB), cfnet 9.3 -> 8.3, pidinet 3.0 -> 2.3, igev-stereo 5.6 -> 4.9, igev++ 6.4 -> 5.7,
+  great-igev 7.6 -> 7.0, defom 51 -> 50 libraries (time within noise), monster and monster++ 9.2 -> 8.1,
+  rt-monster++ 13.5 -> 12.2, nmrf 9.0 -> 7.3 (peak within 1.7 MiB), bridgedepth 10.9 -> 9.2 (same), aanet 6.9 -> 5.7
+  (peak +0.3 MiB), las2-s 4.9 -> 4.2.
+  - The recurring sources: `mx.mean` over a level-dependent size (use `_core.mlx.fixed_mean`), a per-level Python
+    scale or offset (use `mx.full(shape, value)` or an index array), a learned one-channel bias (a size-1 array).
+  - Nothing worth fixing: hrnet-w32, mediapipe face and hand, retinaface, rf-detr-keypoint, sam-3d-body,
+    sapiens2-pose, vitpose-plus-small, yunet, tapir, tapnext, depthsplat, resplat, patchmatchnet, triposr, pi3,
+    mvsanywhere, mapanything-apache, anysplat, vggt-1b, clipseg, edgetam, efficientvit-sam, mobile-sam, sam-vit-b,
+    sam2.1-tiny, sam-hq-vit-b, grounding-dino-tiny, owlv2, nninteractive, matanyone (no duplicate sources). Small and
+    left: nlf-l (2 of 22), rtmo-t (1 of 13), s2m2's remaining constant pairs.
+  - Not swept then: lingbot-map, depthfm, lotus, marigold, megaflow, seedvr2, stablenormal, vggt-omega (next
+    bullet); totalsegmentator-v3-total-small-3mm failed in the sweep script (followed up below). CodeFormer takes
+    only the aligned 512x512 crop, so only the batch size changes shapes: no new-size cost (M1 Pro, first call at
+    another batch size minus warm at it: fp16 B=2 +1, back to 1 -7, B=4 +5 ms; fp32 +3, -1, +7 ms; first call after
+    load 434 vs 192 ms warm fp16, 406 vs 333 fp32). CUDA was not run.
+- Second sweep (2026-12-05, M1 Pro, float16): the SD2 networks (marigold, marigold normals, lotus, depthfm,
+  stablenormal) built a group-norm library per channel width and epsilon; fixed in `shared/sd2/mlx_net.py` (never-built
+  first call 7.8-8.3 -> 3.4-4.0 s, CHANGELOG). Nothing worth fixing (no duplicate sources beyond two custom gathers):
+  megaflow (27 libraries), lingbot-depth (7), lingbot-map (26), vggt-1b (24, one more at the second size tried,
+  0.24 s), vggt-omega-1b-512 (21), seedvr2-3b (4 at load, 4 at the first call; 7b not run). None imported torch. Their
+  load times (0.9-3 s) are reading the cached weights from the external disk: 0.1-0.2 s with the file in the page cache
+  (megaflow, vggt-omega, lingbot-map, lingbot-depth, marigold, stablenormal).
+- Open after the 2026-12-04/05 run (new-size delay, cold start; M1 Pro):
+  - flowformer-small (fp16): the first size large enough for MLX Winograd costs extra;
+    `half_wino_f32=mf.UNFUSED_CASTS` removes it for about 1 % slower warm calls (not enabled). Re-measured 2026-12-06
+    (new process per sequence, uint8 NumPy pair, fp16, 20 or so sizes from 128x192 to 1000x1000, M1 Pro loaded by other
+    jobs): first call at a new size over its warm best is 0-86 ms (typically 5-40; first call of a process 60-190, the
+    Metal device and kernel loads), no size-dependent stall left. One single 480x640 first call took 1349 against 636 ms
+    warm in the very first run of the session and never again (3 repeats 641-724, a lone 480x640 process 735 / 659):
+    a one-time system shader-cache miss. `UNFUSED_CASTS` gave outputs `np.array_equal` at 320x448 to 1080x1440, warm
+    within noise, but nothing left to remove; one run of it showed MLX peak 1222 against 1032 MiB at 1080x1440 (a
+    repeat 1032). Not enabled; no change. FlowSeek has it since
+    2026-12-05 (maintainer's choice): peak +2 % at 720x960, +7 % at 1080x1440; unfusing only one side saves little.
+  - raft-stereo (fp16): 20-55 ms on a new or revisited size is MLX buffer re-allocation; a 6000 MB cache limit helps
+    but keeps about 2.2 instead of 1.5 GB.
+  - big-lama (2026-12-05): matrix products now cover power-of-two sides and up to features 288 x 480 / area 74000
+    (`_by_matrices`). Larger images (above about 2300 px high, 3840 px wide or 4.7 MP) still build MLX FFT
+    pipelines: there the matrices cost warm time (features 256 x 384 +2 %, 500 x 75 +7 %). The decoder (ConvT
+    upsampling) holds the peak memory, not the Fourier units.
+  - Torch still imported on MLX: nninteractive only (nnfoundation 2026-12-05 and totalsegmentator v2 refs 2026-12-06 no longer do). The
+    splat families (mvsplat, depthsplat, resplat, anysplat), triposr, mapanything and matanyone no longer do (2026-12-05).
+  - CUDA was not run for any of the run's changes.
+- Cold start outside Metal compilation (2026-12-05, M1 Pro, new process, warm conversion and shader caches, compiled
+  bytecode, NumPy outputs; nine small refs: dav2-s, rtdetrv2-s, yolox-s, segformer-b0, u2netp, dinov2-s, rtmpose-t,
+  span-x4, xfeat): 0.27-0.31 s to the first result. Interpreter 20 ms, numpy 30, `import fastforks` 28, task 11-19
+  (matching 41), `mlx.core` 43, load 15-24, first call 106-155 (warm 4-56). Done (CHANGELOG): `load` parses one card
+  file, `urllib.request` and Pillow are lazy (11-24 ms; xfeat 0). No repeated weight or source hashing showed in the
+  load profiles, and none of the nine imports torch. Not changed:
+  - first call over warm (about 95-120 ms): the first `mx.eval` starts the Metal device (about 38 ms) and each cached
+    custom kernel pipeline is loaded then (about 33 ms for the first).
+  - default torch outputs add about 0.5 s (importing torch for the result tensors): 0.78-0.85 s in total.
+  - a first run after source changes converts the weights again (0.75-1 s load, torch imported).
+- Cold start follow-up (2026-12-05, M1 Pro, MLX 0.32.4, same nine refs; CHANGELOG):
+  - Done: `runtime.warm_device()` evaluates one addition on a thread during the first MLX load: 14-36 ms less to the
+    first result (medians of 9). `colmap` imports the stereo geometry at use (xfeat load 112 -> 88 ms).
+  - Not enabled: also warming the second one-off, about 37 ms at the first matrix product (the first custom kernel
+    pays about 35 ms too, and after a matrix product under 1 ms). Adding a 16 x 16 product to the thread: it ran
+    60-87 ms, past the end of most loads, and totals were equal or up to 6 ms worse than with the addition alone
+    (medians of 7). It could pay off where loads are long.
+  - `mx.clear_streams()` on a second thread breaks other threads' `new_thread_unsafe_stream` streams in MLX 0.32.4
+    ("There is no Stream(gpu, 2) in current thread"): never call it from a helper thread.
+  - Stress, no crash and no changed output: 20 s each of new warm-up threads in a loop (about 5000-15000 per run)
+    beside repeated calls (rtdetrv2-s, span-x4, xfeat, rtmpose-t, dav2-s) and repeated loads (rtdetrv2-s, span-x4,
+    xfeat).
+  - Seen on the way, the same with and without the thread: calling a loaded MLX model in a forked child segfaults
+    (since refused with an error, see "Process edges"); a first `fastforks.load` inside an `atexit` handler raised
+    (fixed, see there).
+  - Not run: other Mac generations, MLX 0.31, CUDA.
+- TotalSegmentator follow-up (2026-12-05, M1 Pro):
+  - `v3-total-small-3mm` runs on MLX (float16 and float32; five volumes of different shapes and spacings). No v3 ref
+    has a local golden file, and `test_golden.forward(m, ref, None)` asserts "volume goldens store their volume and
+    spacing": a sweep that takes its input from the golden fails there (inferred; the sweep script is not in the
+    repo). `mode="kernels"` raises BackendUnavailableError by design.
+  - `total-3mm` peak: the "1.64x" was stale (before this follow-up, 200^3 noise: footprint fp16 2774 vs MPS 2738 MB,
+    fp32 3570 vs 4819). Still reduced: `_band_conv` kept all bands of a convolution in one graph; `mx.async_eval` every
+    second band gives 1889 MB and 467 instead of 523 ms (sync `mx.eval`: 1.89 GB, no faster; head in depth slabs in
+    `_accumulate`: 0.1 GB less for 7-25 % more time, rejected).
+  - TotalSegmentator 3: the peak was `_Sums.add`'s float32 temporaries (fused now, CHANGELOG). Not enabled (trade-off):
+    `_SUMMED` 32 / 16 depth planes (before the fused add, `v3-total-small-3mm`: 488 -> 535 / 603 ms, footprint
+    3.15 -> 2.45 / 2.16 GB).
+  - First call: no extra cost for a new input size (the first call at a new size equals warm). New process: torch import
+    0.5 s (alone 154 MB footprint against 41 MB without it), other imports 0.12 s, load 0.1-0.2 s, first call 0.05-0.15 s
+    over warm with the kernels cached. Torch stays: `volume._nnunet`, `volume._mlx` and the TotalSegmentator model
+    module are written on it, so removing it is a port of the volume glue, not a contained change.
+- Memory over long varying-size runs (2026-12-06, M1 Pro, MLX 0.32.4, one process per ref, 200 calls (raft-small 750)
+  cycling 12-15 sizes of 96x128..432x576, random uint8 input; RSS / active / cache / peak MB at call 25 -> 200):
+  no leak, no code change.
+  - rtdetrv2-s-coco 410 -> 409 / 40.1 -> 40.1 / 128.2 -> 129.4 / 160 -> 161 (cache limit 128 MB);
+    depth-anything-v2-s 350 -> 353 / 48.4 -> 48.8 / 130 -> 131 / 485;
+    segformer-b0-ade20k 295 -> 299 / 6.8 / 128 -> 130 / 51 -> 56;
+    xfeat 324 -> 327 / 2.7 / 128 / 181 -> 228 (one new size at call 150, none after);
+    span-x4 411 -> 405 / 4.4 / 513 / 125 -> 136 (limit 512);
+    igev-stereo-sceneflow 369 -> 322 / 24.3 / 505 -> 516 / 546 (limit 512);
+    tapnext (4 frames) 666 -> 620 / 381 / 262 -> 262 / 1684 (limit 256).
+  - Active memory is flat for all seven (at most +0.4 MB over 175 calls: depth-anything-v2-s). Cache memory stays at
+    or under the model's `cache_mb` limit. Only `raft-small` creeps: RSS 365 -> 399 (call 200) -> 411 (call 750),
+    cache 301 -> 343 of its 1024 MB limit, active 2.2 flat, peak 54: decelerating allocator growth inside the limit
+    (by 750 calls +0.03 MB per call), not a held array; not changed.
+  - Python caches after the runs: all shape-keyed ones are `lru_cache` with a bound (`pil_taps` 16, `antialias_weights`
+    64, span `_steps` 4); sizes seen: `pil_taps` 16, `antialias_weights` 22 (tapnext). `mx.compile` retraces per
+    shape are held by MLX itself (not counted; RSS stayed flat for the compiled refs). Not run: other families, CUDA.
+- New-input-size sweep (2026-12-05, M1 Pro 16 GB; first call at a new size minus a warm call at it, kernel libraries
+  cached). Surveys of about 100-200 refs (one variant per family, weights up to 2.6 GB); most extras are 50 ms or less.
+  Fixed: antialiased bicubic in NumPy (`antialias_host`) and `grounding-dino` host tables (CHANGELOG). What is left:
+  - Measurement: on small models any idle gap of 20 ms or more before a call costs it up to 40-50 ms (`hrnet-w32`: 80-90
+    instead of 39 ms at a repeated size), so keep the GPU busy right before the new-size call; single-sample extras of
+    +/-60 ms are mostly this.
+  - Allocation-bound (a size seen before pays the same after another one): `sea-raft-s` 32 / 29 ms new / revisited
+    (revisit 24-28), `nafnet-gopro` 19-22 (18), `raft-stereo-eth3d` (revisit 65-89). Not changed.
+  - First time on the machine only (a second process at the same never-seen sizes does not pay it):
+    `monster-mix-all` 176 ms against -3, `loftr-outdoor` once up to +500 ms at a wide size (392x872: 773 against 275
+    warm; the next process 284, and other never-seen wide sizes no stall). No custom Metal kernel key is new at those
+    sizes (both models), so it is inferred to be MLX's own pipelines in the system's shader cache. Not changed.
+  - `mx.compile` retraces per shape (2026-12-05 follow-up; new processes, medians, MLX peak over the sizes):
+    - `nmrf`: fixed for the masks (CHANGELOG): the shifted-window masks are copies of their four window types. 12 new
+      sizes around 480x640, fp16: extra 28 -> 19 ms, MLX peak 1416 -> 1328 MB. The rest is mostly the retrace (about 13 ms)
+      and the `einsum` tracing of `_window_scores` (3-4 ms). Rejected: running it eagerly (warm 215 -> 254 ms).
+      `bridgedepth` has a similar `_shift_mask`: not changed. `bridgedepth-sf`, fp16: its host work and upload for
+      both masks at a new size is about 3 ms at 480x640, 7 ms at 720x1280 and 13 ms at 1088x1920 (0.25-0.6% of a call),
+      and `mlx_net.py` is a conversion source.
+    - `big-lama` (extra median 27 ms, 14-42 ms, MLX peak 334-675 MB over 7 sizes, fp16): not changed. Rejected: one
+      compiled block shared by the 18 equal blocks, weights as inputs. The trace fell from about 15 to 2 ms, but the
+      blocks' evaluation in the same call got slower: 16 sizes, first call at a new size 283 / 290 -> 277 / 285 ms
+      (noise), 24 sizes, median extra 20 -> 26-34 ms, MLX peak 644 -> 662-678 MB in two of four runs, and a reconversion.
+    - `ppocrv5-mobile` (extra 12-50 ms, median 20, 7 sizes, MLX peak 454-736 MB): not changed. The traces are about 13 ms
+      (detector 3, 2.2-2.5 per recognizer width, 4-5 widths per image), the rest allocation and NumPy; without compile
+      warm calls are slower (368 against 303 ms at 520x696), and shapeless compile does not fit the shape arithmetic in
+      the reshapes and the output shapes of the custom depthwise kernel.
+  - Rejected: caching `mlx_conv.reflect_pad`'s index arrays (40 pads in one compiled function, new sizes: 27.6 ->
+    25.1 ms; at most about 5 ms on `big-lama`).
+  - `_aa_taps` (antialiased resize taps): fixed 2026-12-06 (CHANGELOG). It built a dense `[out, in]` matrix per axis
+    (0.6 to 9 ms at a new size); `_window_taps` now writes the taps from the filter windows, byte-identical to
+    `_taps(antialias_weights(...))` (476 axis-size pairs plus `test_window_taps_are_the_dense_matrix_taps`): 0.2-0.5 ms.
+  - Re-measured 2026-12-06 (M1 Pro, loaded by other jobs, so the extras are only indicative): the new-size delay of
+    `raft-stereo-eth3d`, `sea-raft-s`, `nafnet-gopro` and `nmrf-sceneflow` is not Python work. A cProfile of a new
+    size minus the same size warm shows the extra only inside the evaluations (raft-stereo `_iteration` / `_trunk`,
+    sea-raft `run`, nafnet `_step`) and, for nmrf, about 9 ms of `mx.compile` retrace in its `__call__`: buffer
+    allocation and retrace, with no table to move to NumPy or cache. Not changed (no safe cut found).
+- Large-input sweep (2026-12-05, M1 Pro 16 GB, uint8 NumPy images, 3000x4000 against 720x1280, warm calls; features,
+  classification, retrieval, detection, depth, segmentation, pose, promptable segmentation, matting, OCR). Fixed
+  (CHANGELOG): Pillow's input resize (NumPy loop / gather per tap), OWLv2's blur, Grounding DINO's input resize. Checked,
+  not changed:
+  - `features` with `size=None` (the default) keeps the image resolution: `siglip2-b16-256` takes 22.5 s at 3000x4000
+    (grid 188x250 = 47000 tokens, 20.5 s of it in the blocks, MLX peak 1759 MiB) against 0.28 s at 720x1280 (3600
+    tokens) and 0.10 s with `size=256`. Global attention is quadratic in the tokens; MLX's fused attention already runs
+    at 3.8-3.9 TFLOP/s (GEMM 4.7), a chunked softmax and matmul by hand was slower (18 against 11 ms at 3600 tokens,
+    205 against 120 at 12288). MPS not measured.
+  - Networks that run at the image's own size by design: `yunet-n` 12 -> 121 ms (MLX peak 101 -> 1194 MiB),
+    `retinaface-mobilenet0.25` 14 -> 142 ms (47 -> 527), `ppocrv6-tiny` 21 -> 843 ms (387 -> 2352; on a noise image,
+    whose 11500 components cost 0.73 s of Python in `ocr._host.components`; fixed, see "OCR components").
+  - Outputs at the image's size: `segformer-b0` labels 34 -> 234 ms (176 ms is the fused resize + argmax of 150
+    classes), `moge-2-vits-normal` 276 -> 652 ms (resize of its maps and the NumPy post-processing at 12 MP).
+  - The other refs: at most about 130 ms more than at 720p, mostly the NumPy float conversion of the image and the
+    resize (process footprint up to about 1 GB higher). DepthFM's Pillow resize moved to the GPU in the follow-up
+    below.
+- Large-input follow-up (2026-12-05, the refs left over; 3000x4000 uint8 NumPy). Fixed (CHANGELOG): top-down pose
+  (crops from the uint8 levels), IS-Net (the full-size upload freed before the network), UniDepth V2 / UniK3D (one
+  kernel for the input rows and for the output resize), and the uint8 deinterleave of interleaved RGB images through
+  Accelerate. `metric3d-vit-large` (+67 ms, MLX peak +660 MiB): rejected evaluating the stages of `restore` and the
+  normals (separate processes: peak 2698 -> 2451 MiB but 1493 -> 1508 ms, the sync costs about 23 ms; async variants
+  saved no peak). UniDepth: rejected `lerp2` per map (peak 1535 -> 1902 MiB, the slices copy the maps) and evaluating
+  the input early (higher peak). `lingbot-depth` (at one aspect ratio: +65 ms, MLX peak +100 MiB, process footprint
+  +650 MB): not changed; no evaluation point lowered the peak, the output resize is a dense matmul of 23 ms, the rest
+  is the float32 conversion (17-23 ms), upload and input resize. The depth task converts uint8 images to float32 because
+  its results keep the image for point-cloud colours (also used by multiview and fusion): keeping uint8 would save
+  about 100 MiB of MLX peak and 20 ms on a 1 s UniDepth call, not done (prototyped 2026-12-06 and
+  rejected, see "Host image conversion" below). `depthfm-v1` (`long_side=640`, same network
+  size at 960x1280 and 3000x4000: 4.93 against 5.33 s): fixed, Pillow's resize on the GPU (CHANGELOG; 546 against
+  36 ms alone); at its native size a 12 MP image makes this Mac swap, not measured.
+- The float32 conversion of uint8 images stays in NumPy: Accelerate's `vImageConvert_Planar8toPlanarF` multiplies by
+  1/255 and is not bit for bit (378 of the 768 values of a 256-level test).
+- Cold start with warm caches (2026-12-05, M1 Pro, fp16, new process, NumPy outputs, about 190 refs: the smallest cached
+  variant per family under 700 MB, each run twice, the second counted): no swept ref imported torch, torchvision,
+  transformers, timm, scipy or diffusers. Import 0.12-0.15 s, load mostly 0.02-0.1 s, first call about 0.05-0.2 s over
+  the warm call; the long totals are warm-dominated (`cellpose-sam` 3.4 s, warm 3.2) except `sam-3d-body` (load 0.9 s,
+  weights on the external disk). Not covered: volume, refs over 700 MB, gated or missing weights, `depthsplat` and
+  `mvsplat` (need `depth_range`). Fixed: Pillow was imported with the OCR and stereo APIs. Checked, not changed:
+  - The Winograd weight transform (`kernels/conv_mlx/ops.py` `weights`) was float64 NumPy at the first call: `vgg16`
+    12 convolutions 117 ms, `raft-stereo-eth3d` 49 / 90 ms, `codeformer` 44 / 81 ms. Fixed for float16 kernels with an
+    exact Metal kernel (float16 values are multiples of 2^-24, so the integral `kron(G, G)` sums fit int64): now
+    64 / 57 / 31 ms, of which about 35 ms in `vgg16`
+    is the process's first custom pipeline. Bit for bit equal to the float64 route, signed zeros included; no cache
+    layout change (`efficientvit-sam` converts once again, `ops.py` is in its conversion sources). Rejected: 64-bit
+    division in Metal (emulated, 4x the rest of the kernel; 32-bit long division steps instead). float32 and bfloat16
+    kernels stay in NumPy (their sums do not fit int64). Not measured: the kernel's first compile on an empty shader
+    cache.
+  - float16 Winograd weights are rounded once (2026-12-05). The golden `realplksr-nomoswebphoto-x4` failed on MLX in
+    fp16 (p99 0.001820 against 0.0018, mean 0.000450) from 28d6c9b67 (exact float64 GEMM) on; before it 0.001795 /
+    0.000448, a pass with almost no room. The exact value was rounded to float32 and then to float16: a float32 tie
+    could land on the float16 midpoint and go to the farther neighbour (11 of 20.8 M entries of this net; the old
+    float64 einsum's own error happened to avoid them). Both routes now round once (NumPy: float64 -> float16; the
+    Metal kernel: round to odd at 24 bits before the cast): p99 0.001788, mean 0.000446. The p99 stays close to the
+    bound: one-step changes of 11 correctly rounded weights give 0.001788-0.001805 (6 seeds). `efficientvit-sam` converts
+    once again (`ops.py` is in its conversion sources).
+  - realplksr golden margin, analysed (2026-12-06), nothing changed: the margin is thin in fp16 only. MLX fp32 (portable
+    and kernels) is at mean 0.000000 / p99 0.000001 of the golden (cpu_atol 1.4e-06 scale); fp16 is mean 0.000446 of
+    0.00047 (5 % room) and p99 0.001788 of 0.0018 (0.7 % room), both modes. The tolerance is the fp16 GPU bound, so the
+    error is fp16 rounding spread over the 12 blocks, not one op. Attribution by monkeypatched variants (fp16 weights,
+    golden fp32): output / residual add of the tail in fp32 0.000437 / 0.001775; the whole tail conv in fp32 with fp32
+    weights 0.000431 / 0.001753; the whole residual stream kept in float32 between blocks (fp16 only inside the convs)
+    0.000438 / 0.001775. Each is about 2 % of the error, so no single stage (pixel shuffle is a reshape, GroupNorm
+    statistics and scale are already float32, the 17 x 17 row GEMMs accumulate in the GEMM's float32) carries it; the
+    rest is the rounding of fp16 activations between convs, which any fp16 port has. The variants that help cost an
+    fp32 stream (double the activation bytes) or an fp32 tail conv at 4x16 output channels for 2 % of the margin, and
+    still sit 2.5 % under the p99 bound, so none was kept. Tolerances untouched.
+  - Source libraries lost from the Metal cache also hit small models, and a sweep that runs each ref twice back to back
+    hides it: `parseq-tiny` and `ppocrv5-mobile` first call 0.09 s right after a run of itself, 0.35 s after a process
+    that built one new library, 0.57-1.1 s after more of them. Cause found, nothing changed in fastforks: it is the
+    state of this Mac's Metal cache. Non-bundled processes (every uv / venv Python) share
+    `$(getconf DARWIN_USER_CACHE_DIR)com.apple.metal`, whose `32024/libraries.data` holds 1.1 GB after the port work
+    (probably at its size limit; inferred from the sizes of the file and its predecessor). Seen there: a process that
+    adds N new source libraries loses about N of those added last by earlier processes (`parseq-tiny`: always its last
+    fused library, an int / bool one of the refine pass; replacing it would only make another one the last). The same
+    Python under a bundle id of its own (a launcher with an embedded `Info.plist`, so an empty cache), M1 Pro, fp16,
+    first call, shared -> own cache: `parseq-tiny` 0.09 -> 0.044 s, `ppocrv5-mobile` 0.09 -> 0.038 s, `yolox-tiny`
+    0.094 -> 0.052 s, `vgg16` 0.093 -> 0.052 s, and nothing was lost after another process added a library. So the
+    cold-start numbers measured with the shared cache here carry about 40-50 ms of it. Not checked: an own cache that
+    has grown large. Rejected: `mx.disable_compile()` (0.095 s after a loss, but warm `parseq-tiny` 13 -> 17 ms,
+    `ppocrv5-mobile` 10 -> 13 ms). Method: interpose `-[MTLDevice newLibraryWithSource:options:error:]` with
+    `DYLD_INSERT_LIBRARIES` and time each call. The earlier `yolox-tiny` 0.11 -> 0.19 s after such a process did not
+    show again after one new library (0.093 s).
+
+## Torch-free volume tasks (2026-12-05)
+
+nnFoundation is an array runner (`volume/models/nnfoundation/{mlx,params}.py`; `Plan` and the plans.json reader moved
+to the torch-free `volume/_plan.py`, `VolumeEncoder` has a NumPy path). Features bit for bit on CNN fp32 / fp16 and
+ViT fp16 over NumPy dtypes and several shapes and on torch CPU / MPS inputs. M1 Pro 16 GB, 128^3, new processes
+interleaved with the old code (swap in use, another busy process): start to first NumPy result CNN fp16 1.65 -> 0.96 s
+(quiet runs 1.50-1.54 -> 0.82-0.87), fp32 2.18 -> 1.19 s, ViT fp16 18.6 -> 17.3 s; footprint -160 to -170 MB. Warm
+unchanged. The per-call MLX peak of the CNN depends on how far the banded convolutions have run (fp32 1175 / 1309 /
+1443 MB, fp16 588 / 722 / 856 MB, the same values before and after): compare many calls, not one.
+
+- The input normalisation in NumPy is bit for bit torch's only with a float32 *division* by the std (600 random shapes
+  and scales, 192^3); multiplying by the reciprocal differs in most cases and was rejected. It is about 3 ms slower on
+  192^3 than torch's.
+
+## Torch-free SAM 3 image prompts (2026-12-05)
+
+`promptable_segmentation/models/sam3/{mlx,params}.py`. Every public output bit for bit the torch-boundary runner's
+(fp32 / fp16: text, exemplar, mixed and empty box sets, uint8 / float / torch CPU / torch MPS inputs, embeddings,
+batches, video with point / box / mask prompts); ROI weights, input resize and mask upsampling also compared directly.
+M1 Pro 16 GB (swap in use, other CPU-heavy processes), new processes interleaved with the old code, medians: see the
+CHANGELOG. The conversion sources changed, so `sam3` reconverts once.
+
+- Position encoding and RoPE tables: NumPy `sin` / `cos`, libm `sinf`, Accelerate `vvsinf`, float64 then rounded, and
+  MLX on CPU or GPU each differ from PyTorch's float32 (Sleef) by 1 ULP in some entries; all rejected. PyTorch computes
+  them once at conversion (`mlx_net.tables`), so a first load and every `load(weights=...)` need PyTorch. Their cache
+  key holds `net/sam3.py`'s hash: an edit there rebuilds them (with PyTorch) once.
+- Not torch-free yet: `video` (frame resize in `model.prepare`, `video.prefetch`, `video_instances`, result tensors).
+- nnInteractive still imports torch (TotalSegmentator v2 refs do not since 2026-12-06, see below): its glue (`volume/_nnunet.py`, `_resample.py`, `_post.py`,
+  the model modules; over 200 `torch.` uses) is the network's whole host side and needs a port of its own.
+
+## Process edges (2026-12-05)
+
+- `atexit`: `concurrent.futures.thread` registers a threading exit hook at import, which Python refuses once shutdown
+  began, so `fastforks/__init__.py` imports it (about 0.9 ms under `-X importtime`; every load imported it before).
+  Pools take no `submit` then: `read_images`, `_decoded` and `write_tiff` fall back to the calling thread. Rejected:
+  importing the pool lazily at each use, because torch itself imports `ThreadPoolExecutor`, so torch outputs still failed.
+- `fork`: MLX cannot be made to work in a child of a process that had imported `mlx.core` (raw MLX segfaults the same
+  way, even after only the import), so `_core/forked.py` records it in an at-fork hook and model loads / calls raise.
+  Not detected: a fork before `import fastforks` ran (analysis 2026-12-06: the missed case is parent `import mlx.core`,
+  `fork()`, child then `import fastforks`; the hook is not registered in the child, so `mlx_lost` stays False and MLX
+  segfaults as in raw MLX. No cheap reliable detection: at `import fastforks` time `"mlx.core" in sys.modules` is true
+  both for an inherited import and for a child that imported it itself after the fork (which works), and for a plain
+  user script; MLX records no pid; `multiprocessing.parent_process()` only covers multiprocessing children, not
+  `os.fork` or DataLoader-less pools, and still cannot tell inherited from fresh imports. Any heuristic would raise
+  false errors on working setups, so nothing was changed. Recommendation: keep it a documented limit (import fastforks
+  before forking, or use `spawn`); revisit only if MLX exposes a fork-safe marker). Not guarded: MLX entry points that are not models (e.g. matching
+  geometry on MLX). Seen, not fastforks': in such a child PyTorch CPU can segfault too (parent only
+  `import mlx.core`, child `Conv2d(3, 64, 3)` on 1x3x640x640: signal 11; with only NumPy imported it runs). Use `spawn`.
+
+## Cold-start sweep (2026-12-05)
+
+PyTorch blocked by a `sys.meta_path` finder (block only `torch`; blocking `find_spec` of `torchvision` and others breaks
+`registry.require`), MLX, NumPy outputs, warm conversion caches. The `dfine` case (torch at the top of `model.py`) was
+already gone: `dfine-n-coco` imports neither torch nor PIL. Earlier per-ref sweep: no torch. Task workflows (batches,
+saves, `run_many`, pairs, search, tracking, multiview, OCR, SAM 2.1 point / box) torch-free except:
+
+- Fixed: depth `intrinsics=` imported torch (and `.ply` / `.las` saves of NumPy depth results failed outright).
+- Done 2026-12-06: calibrated `rig=` stereo calls and `run_many` (`stereo/geometry/{xp,host,remap_mlx}.py`; one camera
+  math for torch and NumPy through `xp.ops`; see torch-free.md).
+- Done 2026-12-06: `stereo.from_photos` with NumPy outputs, MLX models and a sparse matcher (see torch-free.md). Open:
+  a 1080p calibrated pair was about 25 ms (9%) slower warm than with torch tensors (`_call` copies CHW to HWC for each of
+  the two models, NumPy clip and depth). The copies now run in row bands on threads (`image.interleaved`: 12.4 -> 2.3 ms
+  per call; las2-s@1 + aliked-lightglue, calibrated 279.6 -> 270.9 ms); the rest of the gap is not re-measured against
+  torch. Dense matchers still need torch (`MatchingResult.matches`).
+  Profiled 2026-12-06 (new process, M1 Pro, synthetic 1080p calibrated pair, las2-s@1 + aliked-lightglue, `max_size`
+  1280, warm best of 3, 267-274 ms): matcher 141-144, stereo model 98, `_downscale` (two antialias resizes + copy back)
+  12-16, `to_rgb_pair` 2-3, `interleaved` 2.4, `_rig` 0.1; the remaining ~10 ms is `verify` and the clip. The
+  copy/convert stages left are about 17-21 ms in all (6-8%), nearly all the resize. Tried: both photos as one batch
+  in one `antialias_bilinear` (outputs bit-identical; isolated 12.2 -> 6.0 ms) but in the full call the stage stayed
+  13.2 ms and peak RSS rose 583 -> 691 MB, so not kept. No change made.
+- Remaining, a port of its own, not done: nnInteractive. TotalSegmentator (2026-12-06): v2 refs torch-free, bit for bit (total-3mm fp16, new process 2.9 -> 2.3 s, RSS 430 -> 206 MB); v3 cubic, 839 safetensors, user weights, multi-fold, mirror still on torch. `example_inputs()` returns torch tensors on purpose (export helper).
+- A first conversion still needs torch for most families (e.g. `segformer-b0-ade20k` on a cache miss).
+
+## OCR components (2026-12-05)
+
+Rendered text pages (Arial on white / a noisy gradient, 3000x4000, 53-82 lines): `ocr._host.components` cost 67 ms of
+a 0.7-0.9 s call, nearly all in `np.pad` / `np.diff` / two 2-D `np.nonzero` over the whole map; on noise (92000
+components) 4.9 s in Python loops. Now: skip empty rows, one `flatnonzero` of the run boundaries, joins by
+`searchsorted` and min-hooking with pointer jumping, one `reduceat` for all rows: about 2 ms and 0.12 s, same lists
+(checked against the old function on 4000 random masks, snakes and the pages' own maps). Numbers: CHANGELOG.
+
+- Left, on the same pages (3000x4000, 53 lines, instrumented): the recogniser (about 240 ms including its wait), the
+  detector, and `line_crops` (about 76 ms: float64 crop coordinates on the CPU, which Metal lacks, plus the GPU
+  sampling). The torch / CUDA route's labelling (`ocr._runner.components`) was not touched.
+
+
+## Segmentation labels at large sizes (2026-12-06)
+
+- `mlx_seg` resize-and-argmax: candidate classes per 16 x 16 output tile (numbers: CHANGELOG). Kernel alone on
+  `segformer-b0` logits, M1 Pro, two steps: 3000x4000 170 -> 20 ms, 720x1280 13.3 -> 2.2 ms; one step: 12.3 -> 6.8,
+  1.75 -> 1.08 ms. 32 x 8 tiles were equal on real logits and worse when the output is smaller than the scores. Noise
+  logits (every class a candidate): two steps +7-13 %, one step 150 classes 1.5 -> 2.5 ms. Past 2048 classes every class
+  is walked (threadgroup memory).
+- Rejected: returning the labels through a NumPy view of the int32 output before the int64 conversion (12 MP: 3.3 ->
+  2.4 ms).
+- Left on a 3000x4000 `segformer-b0` call (about 113 ms): the NumPy float32 conversion of the uint8 image and its
+  upload (about 40-50 ms), the network, the kernel (about 20 ms) and the int64 labels.
+
+## MoGe on large images (2026-12-06)
+
+- `mlx_bilinear.resize_pixels` (MoGe's output maps) and `params.finish` in row bands (numbers: CHANGELOG). At 4 and 7
+  channels the kernel was `mlx_bilinear.resize` bit for bit on every MoGe network size tried (resolution levels 0, 5,
+  9, 12 image shapes, M1 Pro); one channel differs (matrix-vector rounding, up to a few ulp), and so did a 200 x 200
+  to 700 x 900 resize at several channels (not a MoGe size). Other callers of `resize` were left alone for that reason.
+- Resize alone, 720 x 960 x 7 maps: 3000x4000 143 -> 5.5 ms, 720x1280 33 -> 1.1 ms.
+- First call with a never-built kernel and new input sizes in the same process: as fast or faster than before.
+- Left on a 3000x4000 call (about 407 ms; 274 ms at 720x1280): the NumPy float32 conversion of the image (about 45 ms),
+  its upload and the dense antialias matrices of the input resize (about 40 ms more than at 720p), and `finish`. A
+  sparse input-resize kernel would round differently from the dense matrices: not done.
+
+## OCR line crops (2026-12-06)
+
+- `_mlx_host.line_crops`: coordinates on a pool of 4 threads from 2^19 crop pixels, one int16 `[3, P]` buffer
+  (numbers: CHANGELOG). 53 full-width lines (6.5 M crop pixels), `line_crops` alone: 66.6 -> 31.5 ms.
+- Rejected, measured: computing the coordinates in row bands in one thread (slower at 1-4 rows, equal at 8-16); the
+  int16 buffer interleaved `[P, 3]` (the strided narrowing writes ate the saved concatenation).
+- Not tried: coordinates in float32 pairs on the GPU with a CPU fallback near the 1/32-pixel rounding boundaries.
+
+## Host image conversion (2026-12-06)
+
+- `_core.image._unit_float`: integer images of 2^21 values or more are converted to float32 in 4 row bands on threads
+  (numbers: CHANGELOG). Alone, 3000x4000 uint8: 15.8 -> 4.9 ms; inside a model call the gain was 32-38 ms.
+- Rejected, measured: one `np.divide` pass in place of `astype` + `/=` (no faster); Accelerate's deinterleave and then
+  the division (slower, with or without threads).
+- Rejected, prototyped: uint8 levels through to the depth runners (`uint8_input`), a table lookup after UniDepth's row
+  gather. Outputs bit-identical, but `unidepth-v2-vitl14` at 3000x4000 had the same MLX peak (1414.7 MiB: the upload
+  is not alive at the peak) and the same warm time within the noise (1057-1075 against 1068-1080 ms). The earlier
+  estimate of 100 MiB no longer holds. It would also have needed uint8 handling in `DepthResult.save`, multiview and
+  fusion.
+
+## Face detectors on large images (2026-12-06)
+
+- `retinaface/mlx.decode`, `yunet/mlx.decode`: per image, only the anchors / cells passing the score threshold
+  (numbers: CHANGELOG). Compared with the full decoding on real and random head maps at 5 sizes: bit-identical.
+- Left at 3000x4000 (about 105 ms): the networks at the image's own size (about 80 ms) and the host input. MLX peak
+  (527 / 803 MiB) is the network's.
+- Survey of the same day (720x1280 -> 3000x4000, warm ms, MLX peak MiB), nothing else changed: `u2netp` 26 -> 69,
+  127 -> 228; `lineart` 87 -> 124; `teed` 15 -> 50, 156 -> 324; `pidinet` 89 -> 126; `mlsd` 40 -> 81; `yolox-tiny`
+  18 -> 51 and `rtmdet-tiny-coco` 24 -> 62, peaks unchanged (all with the threaded host conversion in).
+
+## Torch-free SAM 2.1 video (2026-12-06)
+
+- What imported torch on a warm cache: `sam2/mlx.py` `track` (`torch.from_numpy` of the tracker's arrays), `prefetch`
+  from `sam2/video.py` (now `sam2/lookahead.py`), and for SAMURAI `shared/box_kalman` (`isinstance` against the lazy
+  torch; now `arrays.is_tensor`). The tracker (`mlx_video.py`) and the video modules' skeleton were torch-free already.
+- Test: `test_torch_free.py::test_sam2_video_without_torch` (with torch against import blocked, bit-equal); the SAM 2.1
+  video and SAMURAI goldens run in `test_mlx_without_torch` too.
+- The public API tracks forward from frame-0 prompts only; there is no reverse or later-frame refinement to port.
+- Cold start numbers: CHANGELOG. Warm speed (12 frames 480x640, new processes interleaved with the old source) and
+  MLX peak unchanged: about 242 ms per frame for one object, 620-655 ms for four, 664 / 1461-1469 MiB. Single
+  runs on a busy machine varied by up to 30 %.
+- Still torch: a first conversion. (`restoration.remove` and SAM 3 `video` followed on 2026-12-06.)
+
+## Torch-free `restoration.remove` (2026-12-06)
+
+- Done: `restoration/remove_host.py` (NumPy) when the flow model and LaMa are MLX array runners; details in
+  torch-free.md. `masks`, `boxes` and `text` prompts torch-free. M1 Pro, 12 frames 240x320, `masks=`, new process,
+  median of 3: 2.94-3.18 -> 1.69-1.85 s, max RSS 641-643 -> 427-435 MB. Outputs identical to the old path on CPU
+  tensors; against MPS tensors 0.2 % of the uint8 values differ by 1 (the old path's MPS arithmetic).
+- Done 2026-12-06 (below): `pose.track_poses` / `anonymize` torch-free. Open: the torch path of `remove_objects` leaks a global
+  `set_outputs("numpy")` into its flow call (it fails with `.dim()`) when MLX is not used.
+
+## Torch-free `segment_instances` (2026-12-06)
+
+- What imported torch with MLX models and NumPy outputs: `as_frames` / `Clip` (`isinstance` against the lazy torch), the
+  detector input (`Clip` was made for `det.device`, not the array runner's `HOST`), `ByteTracker` (`.detach().cpu()`, tensor
+  results), `FrameTracks.both` / `clip_boxes` / `query` and the label-map code in `video_instances.py`. With NumPy outputs the
+  old code failed on `.detach` of a NumPy detection.
+- Now NumPy inside, tensors at the end for torch outputs; `ByteTracker.outputs` (default: `get_outputs()`) picks the
+  container. `pose.track_poses` and `pose.anonymize` followed (`track_clip(outputs="numpy")` with array runners; see torch-free.md).
+- Test: `test_torch_free.py::test_segment_instances_without_torch` (list and batch frames, hold 0 and 5, bit-equal to a
+  process with torch, tensors checked there too). Output equal to the torch route on a 8-frame 240x320 clip (18 arrays).
+- Cold start (new process, load + call, median of 5): 4.38 -> 3.73 s, max RSS 853 -> 702 MB. Dominated by the two model
+  loads and first-call kernel compiles; the call itself is unchanged.
+- No conversion cache layout change (no converter or port source edited).
+
+
+## Large-input survey, second set (2026-12-06)
+
+- M1 Pro 16 GB, MLX device, fp16 default, uint8 NumPy noise-gradient images, one new process per ref and size; first
+  call, warm (best of 2), MLX peak since load (MiB), process max RSS (MiB). Swap stayed at 2.2 GB, disk at 20 GiB free.
+  1024x1536 / 2048x3072 / 4000x6000:
+
+| ref | first (s) | warm (ms) | MLX peak | max RSS |
+|---|---|---|---|---|
+| depth-anything-v2-s | 0.64 / 0.64 / 0.69 | 68 / 80 / 131 | 571 / 661 / 999 | 486 / 972 / 2052 |
+| zipdepth-base | 1.42 / 0.60 / 0.62 | 12 / 18 / 53 | 168 / 294 / 767 | 473 / 1007 / 2819 |
+| birefnet-lite | 0.92 / 0.96 / 1.01 | 370 / 373 / 398 | 556 / 576 / 614 | 541 / 1055 / 2464 |
+| ben2 | 1.78 / 1.44 / 1.55 | 795 / 813 / 898 | 1636 / 1646 / 1744 | 563 / 1085 / 2282 |
+| inspyrenet-fast | 0.82 / 0.75 / 0.76 | 99 / 111 / 161 | 396 / 485 / 548 | 632 / 1128 / 2491 |
+| segformer-b5-ade20k | 0.32 / 0.72 / 0.77 | 158 / 174 / 234 | 347 / 361 / 528 | 1022 / 1019 / 2399 |
+| nafnet-gopro, one pass | 2.18 / skipped / skipped | 1531 | 3229 | 615 |
+| restormer-deblur, one pass | 4.69 / skipped / skipped | 3276 | 5857 | 324 |
+| nafnet-gopro, `tile=512` | 2.13 / 6.75 / 25.6 | 1535 / 6108 / 24998 | 811 / 850 / 990 | 636 / 1378 / 3227 |
+| restormer-deblur, `tile=512` | 4.37 / 15.7 / not run | 3804 / 15116 / - | 1162 / 1245 / - | 568 / 1314 / - |
+
+- Everything that resizes to a fixed network size (depth, matting, segformer) is flat to sublinear in pixels; the extra
+  is the host image and output resize (max RSS about 2.0-2.8 GB at 24 MP, a few hundred ms at most). zipdepth-base
+  has the steepest MLX peak (168 -> 767 MiB, 24 MP output maps), still small. No swap, no outliers there.
+- Outliers: the full-resolution restorers in one pass. nafnet-gopro 3229 MiB and restormer-deblur 5857 MiB at only
+  1.6 MP (about 2 and 3.7 KB per pixel, against 6 MB of input and output): 2048x3072 would need about 13 and 23 GB, so
+  both were not run beyond the medium size. `tile=512` is the existing mitigation: peak flat at 0.8-1.2 GB, time linear
+  in pixels (nafnet 1.53 -> 6.1 -> 25.0 s, restormer 3.8 -> 15.1 s), at the cost of the overlap compute
+  (restormer 3.28 s one pass against 3.80 s tiled at 1.6 MP). Not changed: an automatic tile above some area would
+  change the output (blend instead of one pass), so it cannot be bit-identical; the one-pass OOM message already names
+  `tile=512`, but on MLX nothing raises before the machine swaps. Open: whether MLX one-pass restoration above about
+  2 MP should raise (or tile, as an opt-out default) instead of allocating.
+- Follow-up (2026-12-06, one-pass peaks, M1 Pro, fp16, 1024x1536, outputs compared with `assert_array_equal` on 2 inputs
+  and on a 700x900 `tile=512` + one-pass pair): nafnet-gopro 3229 -> 2293 MiB, warm unchanged (1509-1522 vs 1506-1524 ms,
+  best of 5 interleaved x3), bit-identical. The TLC box means (float32 cumsums, ~10 full-size maps live) run in channel
+  bands (`_local_scores`, 96 MB). Banding with an extra sync after the gated map and the scores reached 1981-2059 MiB
+  but cost +2.4 % warm: not kept. restormer-deblur stays 5857 MiB: stepwise (synchronised) probes peak at only 3833 MiB;
+  the 5857 is two steps overlapping in the depth-1 `_step` pipeline. Making large steps wait for themselves (>= 64 / 128 /
+  256 MB outputs) gives 3833 / 4303 / 4303 MiB but costs +36 / +29 / +24 % warm (3240 -> 4414 / 4177 / 4021 ms; a
+  3 GB buffer cache still +19 %), so no edit. Banding the MDTA over pixel rows would change the float32 gram summation
+  order of `token_gram`, so it cannot be bit-identical.
+    Second attempt (2026-12-06): channel-banding the FFN hidden map or the qkv/depthwise stage is bit-identical but costs
+    +5-7 % warm with `slice_update`/`concatenate` assembly and only drops the peak below 5 GB with a sync per band (+9 to
+    +52 %); one extra depth-1 `_step` mid-block is already +5 %; folding the residual with `addmm` is faster (-4 %) but
+    not bit-identical and raises the peak. No float32 full-resolution copies exist to remove. Left as is.
+
+## One-pass peak survey, refs not covered before (2026-12-06)
+
+- M1 Pro 16 GB, MLX device, fp16, uint8 NumPy noise-gradient input 1024x1536, one new process per ref, first call then
+  warm (best of 2); MLX peak since load (`mx.get_peak_memory`, includes the output the call returns as float32 NumPy
+  after `np.asarray`), process max RSS. 512x768 runs first, peak extrapolated by area (x4) before the full size; hat-s-x4
+  (3075 MiB at 512x768, about 12 GB extrapolated, 9.3 s warm there) was skipped. Swap 2.1 GB and disk 22 GiB free
+  throughout. Peak / (1024*1536) in KB per pixel:
+
+| ref | output | first (s) | warm (ms) | MLX peak (MiB) | KB/pixel | max RSS (MiB) |
+|---|---|---|---|---|---|---|
+| span-x2 | 2048x3072 | 0.99 | 440 | 2326 | 1.51 | 757 |
+| realesr-general-x4v3 | 4096x6144 | 1.30 | 737 | 2439 | 1.59 | 1625 |
+| nafnet-sidd | 1024x1536 | 1.83 | 1289 | 2840 | 1.85 | 734 |
+| realplksr-nomoswebphoto-x4 | 4096x6144 | 9.64 | 9101 | 3271 | 2.13 | 1645 |
+| swinir-m-x2 | 2048x3072 | 20.4 | 19697 | 3588 | 2.34 | 842 |
+| swin2sr-x2 | 2048x3072 | 24.3 | 23515 | 4006 | 2.61 | 848 |
+| dat-light-x4 | 4096x6144 | 6.68 | 6050 | 4216 | 2.75 | 1609 |
+| restormer-sidd | 1024x1536 | 4.05 | 3222 | 5857 | 3.81 | 399 |
+
+- restormer-derain has the same architecture and the same 512x768 peak as restormer-sidd (1616 MiB, 4.21 KB/pixel), so
+  it was not run at full size; both are the known Restormer one-pass peak (5857 MiB, same as restormer-deblur, see the
+  follow-up above; tried twice, left). nafnet-sidd has no TLC, 2840 MiB, 1.85 KB/pixel, below the flag.
+- Outliers above about 2 KB/pixel: restormer-sidd (known, 3.81), dat-light-x4 (2.75), swin2sr-x2 (2.61), swinir-m-x2
+  (2.34), realplksr (2.13). The x4 refs return a 302 MB float32 output (plus the input and host copies), the x2 swin
+  refs 75 MB, so the model-side share is lower than the figure; none shows the 3.7 KB/pixel lazy-graph shape of
+  Restormer, the windowed-attention peaks scale evenly with area (swinir 1044 -> 3588 MiB for 4x area is 3.4x), and the
+  warm times (6 to 24 s) make an eval-checkpoint trial expensive to prove under 2 %. Nothing edited, no CHANGELOG entry.
+  Open if wanted: a `_step`-style checkpoint between the DAT/SwinIR residual groups (one block in flight) measured
+  against the 2 % warm limit.
+- Done (2026-12-06), bit-identical, warm not slower: the floor was whole-map conv tails and one-step DAT blocks, not the
+  groups. Group and body tails run in row bands with a halo (`banded`, 64 MB bands, a separate `_JOIN` step; fusing the
+  concat into the add left the peak unchanged), the block input is donated through a one-element list, and DAT blocks
+  are split into steps (spatial `attend(step=True)` chunks, channel qkv / q,k / attention / branches / output / FFN).
+  Peaks (MiB) / warm (ms, best of 3): swinir-m-x2 3588 -> 2998 / 19460 -> 19220-19330; swin2sr-x2 4006 -> 2982 /
+  23500 -> 22980-23100; dat-light-x4 4213 -> 3148 / 6350-6540 -> 6070-6130. Tried and not enough: scheduling depth
+  constants alone (MAP_DEPTH 0, BAND_DEPTH 1) no change; DAT mixer/FFN split only no change; DAT spatial split only
+  3856 MiB at +1.9 % warm. The DAT floor now is about 2.9 GB of persistent maps.
+
+## Batch of 4 against 4 serial calls (2026-12-06)
+
+Survey, nothing edited: is `model(batch of 4)` ever slower per image than 4 serial B=1 calls, or heavier than about
+4x in peak memory? M1 Pro, `device="mlx"`, float16 (xfeat: float32, the only dtype), one fresh process per ref, a
+`[4, 3, H, W]` tensor of the shifted synthetic bench image against four `[1, 3, H, W]` calls, best of 3 after 2
+warm-ups, `mx.get_peak_memory()` per call (the largest over the timed calls). Batched/serial is the time ratio (below
+1 is a gain from batching); memory is batched peak over serial peak (4.0 would be linear).
+
+| Ref (task) | Size | 4 serial (ms) | Batch 4 (ms) | Time ratio | Peak B=1 / B=4 (MiB) | Memory ratio |
+| --- | --- | --- | --- | --- | --- | --- |
+| depth-anything-v2-s (depth) | 266x350 | 234.3 | 209.3 | 0.89 | 482 / 1094 | 2.27 |
+| moge-2-vits-normal (depth) | 252x336 | 1017.5 | 989.6 | 0.97 | 1887 / 2789 | 1.48 |
+| dfine-n-coco (detection) | 480x640 | 43.6 | 11.8 | 0.27 | 61 / 60 | 0.99 |
+| rf-detr-n-coco (detection) | 384x384 | 70.2 | 18.0 | 0.26 | 96 / 96 | 1.00 |
+| resnet50.tv2_in1k (classification) | 224x224 | 25.8 | 15.8 | 0.61 | 76 / 156 | 2.05 |
+| convnext_tiny.fb_in1k (classification) | 224x224 | 26.7 | 17.1 | 0.64 | 74 / 131 | 1.77 |
+| dinov2-vits14 (features) | 224x224 | 26.5 | 18.0 | 0.68 | 56 / 88 | 1.56 |
+| segformer-b0-ade20k (segmentation) | 480x640 | 53.5 | 55.1 | 1.03 | 51 / 175 | 3.43 |
+| nafnet-gopro (restoration) | 256x256 | 183.9 | 182.2 | 0.99 | 344 / 344 | 1.00 |
+| restormer-deblur (restoration) | 256x256 | 587.3 | 587.3 | 1.00 | 373 / 373 | 1.00 |
+| rtmpose-t (pose) | 256x192 | 10.3 | 4.0 | 0.38 | 26 / 26 | 1.00 |
+| vitpose-plus-small (pose) | 256x192 | 31.6 | 7.5 | 0.24 | 57 / 55 | 0.97 |
+| yunet-n (face detection) | 480x640 | 11.4 | 2.9 | 0.25 | 33 / 33 | 1.00 |
+| raft-small (flow, pair) | 256x320 | 136.9 | 135.5 | 0.99 | 19 / 19 | 1.00 |
+| sea-raft-s (flow, pair) | 256x320 | 156.1 | 155.9 | 1.00 | 100 / 100 | 1.00 |
+
+- No ref is more than 10 % slower per image batched (worst: segformer-b0, +3 %, noise level) and no peak is above
+  4x B=1 (worst: segformer-b0 at 3.4x, a 175 MiB peak). Nothing to fix; nothing edited.
+- Time ratio 1.00 with the memory ratio 1.00 (NAFNet, Restormer, RAFT-small, SEA-RAFT-S) means the batch runs as one
+  image at a time (peak is one image's); that costs nothing against serial calls, a batched kernel would only be a
+  gain, not a fix.
+- The 0.25 to 0.27 ratios of the detectors and pose models are not an effect of batching alone: their time depends on
+  the number of detections (host-side decoding), and the single-image bench frame differs from the shifted copies. A
+  random `[4, 3, 480, 640]` D-FINE-n call measured 34 ms batched against 12.4 ms for one image (8.5 against 12.4 ms
+  per image).
+- Not measured: xfeat and the LightGlue matchers (the matcher takes image pairs, no float16), models above 640x480.
+
+
+### Why the four run one image at a time, and why it stays (2026-12-06)
+
+Cause, not deliberate: `Runner.batch` defaults to 1 (`_core/runner.py`), and none of the four MLX runners
+(`nafnet/mlx.py`, `restormer/mlx.py`, `flow/models/raft/mlx.py`, `flow/models/sea_raft/mlx.py`; `MlxFlow.batch = 1`
+says "one pair per call") sets `batch = None`, so `Model._batched` splits a batch into B calls. No comment or doc gives
+a memory reason. Checked by calling the network directly with a `[4, 3, H, W]` array (random input, M1 Pro, best of 3
+after 2 warm-ups, `mx.get_peak_memory()`), 4 serial calls against one batched call:
+
+| Net | dtype | 4 serial (ms) | Batch 4 (ms) | Time ratio | Peak 1 / 4 (MiB) | Equal to per-sample |
+| --- | --- | --- | --- | --- | --- | --- |
+| nafnet-gopro 256x256 | float16 | 188.4 | 168.1 | 0.89 | 301 / 566 | no (max 38.0 on noise) |
+| nafnet-gopro 256x256 | float32 | 223.5 | 248.4 | 1.11 | 444 / 1001 | no (max 0.031) |
+| restormer-deblur 256x256 | float16 | 604.7 | 561.4 | 0.93 | 347 / 1107 | no (max 0.0044) |
+| raft-small, sea-raft-s | float16 | - | - | - | - | the nets raise: batch 1 hard-wired |
+
+- NAFNet and Restormer take a batch, but a batched call is not `np.array_equal` to the per-sample one (the batched
+  GEMM / conv kernels reduce differently), the float16 NAFNet gain is 11 % and the float32 one is a loss, Restormer's
+  is 7 % at 3.2x the B=1 peak. The bar (bit-equal, >= 10 % in every dtype, peak <= 4x) is not met; `batch = 1` stays.
+- RAFT and SEA-RAFT build their coordinate grids, correlation lookup, `reshape(1, ...)` and the flow upsampling for
+  one pair (`flow[0]`, `mx.zeros((1, h, w, 2))`), so a batch fails with a concatenate shape error; batching them would
+  be a rewrite of the lookup, with no gain expected (launch-bound kernels are already large at 256x320).
+- Nothing edited in `src`.
+## Host share of small MLX calls (2026-12-06)
+
+M1 Pro, fp16, uint8 NumPy 480x640 (smooth gradient plus noise, so detectors find nothing at their default threshold and
+OCR finds no text: the post-processing share is a floor), new process each, warm best of 10 / cProfile of 10 calls
+with `mx.eval` wrapped. "net wait" is the time inside `mx.eval` (GPU wait; the stepped networks overlap their graph
+building with it); "host" is the rest of the call: input conversion and resize, graph building and uploads, decoding.
+
+| ref | warm ms | net wait ms | host ms (share) | where the host time goes |
+| --- | --- | --- | --- | --- |
+| yolox-tiny | 10.3 | 4.5 | 5.8 (56 %) | `cv2_linear_host` 2.6 (int32 gathers), graph building 1.0, `ascontiguousarray` 0.54, decode 0.75 |
+| rtmdet-tiny-coco (before) | 18.3 | 11.6 | 6.7 (37 %) | nonzero 1.5 + sigmoid 1.35 over 8400 x 80, contiguity copy 1.3, decode 0.6, graph building 1.1 |
+| rtmdet-tiny-coco (after) | 16.0 | 11.6 | 4.4 (28 %) | sigmoid + nonzero 0.9 -> see CHANGELOG |
+| yunet-n | 3.2 | 1.8 | 1.4 (44 %) | uint8 -> float32 input 0.4, graph building 0.5, decode 0.2 |
+| retinaface-mobilenet0.25 | 3.9 | 2.6 | 1.3 (33 %) | input 0.4, graph building 0.9, decode 0.24 |
+| mobilenetv4_conv_medium | 4.8 | 1.7 | 3.1 (65 %) | bicubic `antialias_host` 1.3 (GPU kernel plus its sync, bit-exact torch filter), input 0.4, `np.array` copies |
+| pplcnet-doc-ori | 3.2 | 0.6 | 2.6 (81 %) | bilinear `antialias_host` 0.9 (two float32 matmuls), input 0.4 |
+| u2netp | 22.6 | 20.5 | 2.1 (9 %) | input 0.4, graph building 1.5 |
+| segformer-b0-ade20k | 13.7 | 11.3 | 2.4 (18 %) | input 0.4, graph building 1.4, fused resize + argmax 1.7 |
+| teed | 6.9 | 6.0 | 0.9 (13 %) | network launch only |
+| ppocrv5-mobile (noise, no text) | 7.0 | 0 (inside `np.array`) | most of it is waiting in `np.array` | `det_input` 0.5, `line_crops` 0.3, boxes 0.2 |
+
+Not run: `xfeat` (portable MLX is float32 only), `rtmpose-m` / `hrnet-w32` (top-down: need person boxes).
+Fixed: RTMDet (above). Not changed: the antialias resizes of the classifiers (the bilinear rounding and bicubic kernel
+are the bit-exact contract), `cv2_linear_host` (horizontal pass first would save at most 0.6 ms of 10 on yolox-tiny),
+yolox's NHWC copy (0.54 ms, same peak trade-off as RTMDet's).
+
+### Round two: detectors, pose, OCR, depth, segmentation with real inputs (2026-12-06)
+
+Same method; inputs are the goldens' real photos (400x600 street scene with 6-9 objects, 512x512 person / face, 132x551
+text image with 12 lines), uint8 NumPy, fp16, new process, warm best of 10, cProfile of 10 calls. "net wait" is the
+time inside explicit `mx.eval` calls (the OCR, depth and top-down refs wait inside `np.array` instead). Host = warm -
+net wait, a rough upper bound (graph building included).
+
+| ref | warm ms | net wait ms | host ms (share) | where the host time goes |
+| --- | --- | --- | --- | --- |
+| yolox-s (before) | 20.8 | 9.6 | 11.2 (54 %) | `cv2_linear_host` 5.5, sigmoid of all 8400 x 80 1.4 + float32 copies, NHWC copy 1.3 |
+| yolox-s (after) | 16.4-16.6 | 9.9 | 6.6 (40 %) | `cv2_linear_host` 3.5, NHWC copy 1.3, decode of the kept cells only |
+| dfine-n-coco | 11.1 | 7.1 | 4.0 (36 %) | graph building 1.9, stable `argsort` of all 300 x 80 logits 1.6 |
+| rf-detr-n-coco | 17.6 | 13.7 | 3.9 (22 %) | `argsort` of 300 x 91 logits 1.8, backbone graph building 1.1 |
+| rf-detr-seg-n-coco | 24.2 | 19.4 | 4.8 (20 %) | mask `upsample` 1.5, `argsort` 0.5 |
+| lw-detr-tiny-coco | 18.9 | 14.0 | 4.9 (26 %) | `np.array` copies 1.0, graph building 0.6, `argsort` 0.5, `clip` 0.5 |
+| rtmo-t | 11.2 | 6.7 | 4.5 (40 %) | `letterbox` 1.6 (cv2 resize), contiguity copies 0.9 |
+| rtmpose-t (1 person box) | 3.0 | 2.5 | 0.5 (17 %) | nothing above 0.1 ms |
+| retinaface-mobilenet0.25 (1 face) | 3.8 | 2.4 | 1.4 (37 %) | graph building 0.8, `astype` 0.3, decode 0.2 |
+| ppocrv5-mobile (12 lines) | 36.5 -> 34.7 | in `np.array`: 19.4 | 17.1 -> 15.3 (47 %) | `crop_quads` 5.1, rec `argmax` 3.7, `cv2_linear_host` 3.4 -> 2.0, `min_area_rect` 1.0 |
+| zipdepth-base | 9.3 | in `np.array`: 8.5 | 0.8 (9 %) | nothing |
+| segnext-mscan-t-ade20k | 22.5 | 19.5 | 3.0 (13 %) | graph building 2.9 |
+
+Fixed (both host-only, bit-identical, CHANGELOG): YOLOX's decode on the kept cells only (as RTMDet) and
+`cv2_linear_host` (horizontal pass once per source row either vertical tap reads; `np.take` for the row gathers).
+Not changed, below 25 % avoidable: the RT-DETR-family top-k (stable `np.argsort` on all queries x classes, 1.6-1.8 ms
+= 10-14 % of dfine-n / rf-detr-n; an `argpartition` plus a tie-exact sort would be bit-identical but only pays on the
+smallest nets), OCR `crop_quads` (5 ms = 14 %, per-line warps), RTMO letterbox. Not run: `xfeat` (float32 only),
+`mediapipe-face-landmarker` (no face golden input to use).
+
+### Round three: instance segmentation, promptable, trackers, matchers, depth, classifiers, OCR (2026-12-06)
+
+Same method and inputs (goldens' real 400x600 / 512x512 photos, uint8 NumPy, fp16, new process, warm best of 10,
+cProfile of 10 calls with `mx.eval` wrapped). Host = warm - net wait (graph building included). Trackers got 8 frames of
+the 512x512 photo shifted by 2 px and 6 queries.
+
+| ref | warm ms | net wait ms | host ms (share) | where the host time goes |
+| --- | --- | --- | --- | --- |
+| mask-rcnn-r50-fpn-3x-coco (before) | 216.1 | 82.2 | 133.9 (62 %) | greedy NMS 82 (n x n overlap matrices, 5 RPN levels x 1000 boxes), `np.array` 24, stable `argsort` of the RPN objectness 14 |
+| mask-rcnn-r50-fpn-3x-coco (after) | 151.9 | 82.4 | 69.5 (46 %) | NMS 21-26, `np.array` 24, `argsort` 14 (see CHANGELOG) |
+| mobile-sam (1 point) | 60.4 | 46.0 | 14.4 (24 %) | PIL bilinear to 1024 4.7 (bit-exact contract), `encoder_input` 2.5, output copies 4 |
+| sam2.1-hiera-tiny (1 box) | 113.3 | 107.0 | 6.3 (6 %) | nothing above 1.5 |
+| tapnext (8 frames 512x512) | 940 | in `__call__` | < 5 % | GPU bound |
+| depth-anything-v2-s | 65.4 | 64.2 | 1.2 (2 %) | nothing |
+| hed | 58.7 | 60.5 (profile) | ~0 | nothing |
+| isnet-general-use | 97.2 | 83.2 | 14 (14 %) | spread, nothing above 1.5 |
+| megaloc | 34.1 | 32.5 | 1.6 (5 %) | nothing |
+| resnet18.tv_in1k | 4.5 | 3.3 (in `np.array`) | 1.2 (27 %) | `antialias_host` 0.7 (bit-exact filter, as round one) |
+| wd-vit-tagger-v3 | 46.0 | 39.3 | 6.7 (15 %) | output copies, `antialias_host` 0.2 |
+| parseq-tiny (80x600 line crop) | 8.1 | 7.8 | 0.4 (5 %) | nothing |
+| parseq-tiny (whole 871x1774 page, unrealistic) | 19.7 | 9.6 | 10 (50 %) | PIL bicubic 6.3, planar -> HWC copy 4.8 |
+| loftr-indoor | 446 | 226 + 149 in `np.array` | small | GPU bound |
+| dedode-v2-b | 1247 | 1244 | 0.3 % | GPU bound |
+
+Fixed (host-only, bit-identical, CHANGELOG): the shared greedy NMS (`pose/_host.nms`, behind `detection._nms_host`):
+each kept box against the boxes still alive, not an n x n matrix: the 10 NMS calls of a Mask R-CNN call 82.6 -> 25.8 ms,
+warm 216 -> 152 ms. The one-stage detectors and face / pose runners keep few boxes per class and are unaffected.
+Not changed: the RPN's stable `np.argsort(-obj)[:1000]` per level (14 ms = 9 % of Mask R-CNN; `argpartition` plus a
+tie-exact sort would be bit-identical, below the 20 % bar), MobileNet-SAM's PIL resize (the contract), the classifiers'
+`antialias_host`, parseq's page-size input. Not run: `xfeat` (float32 only), `efficientvit-sam` (no cached weights
+here), `alltracker` / `locotrack` / `cotracker` (the same GPU-bound shape as tapnext at 512x512), `mediapipe-*` (no
+golden input), `lightglue` / `aliked` keypoint and mutual-NN host steps (only `loftr` and `dedode` were measured, both
+GPU bound).
+
+### Round four: matchers, trackers, MediaPipe (2026-12-06)
+
+Same method and inputs as round three (goldens' real 384x512 pairs; the trackers' golden queries on `tests/synth.clip()`
+100x150 x 6 frames, and 8 frames of 512x512 where noted; uint8 NumPy, new process, warm best of 7-10). cProfile alone
+overstates the host share here: an `np.asarray` of an MLX array and a blocking `mx.async_eval` are GPU waits that
+cProfile books to the NumPy call or the caller. So each row also gives the main-thread CPU time of one call
+(`time.thread_time()`), which counts only work the Python thread did (graph building and kernel encoding included, the
+GPU wait not), and the share is that over the warm time.
+
+| ref | warm ms | main-thread CPU ms (share) | NumPy / Python part | verdict |
+| --- | --- | --- | --- | --- |
+| mediapipe-face-landmarker (1 face, fp32) (before) | 12.7 | 8.9 (70 %) | `warp` 7.2 (letterbox + landmark crop: four 3-plane fancy gathers per crop), tflite wait 5 | fixed |
+| mediapipe-face-landmarker (after) | 9.9 | - | `warp` about 4.4 (see CHANGELOG) | -22 % |
+| mediapipe-hand-landmarker (no hand in the photo) | 6.8 -> 6.0 | - | the letterbox `warp` 1.4 -> 1.1 | fixed with the above |
+| aliked-lightglue (fp16) | 117 | 21 (18 %) | maps / keypoints / describe 4.5 (4 %), rest is graph building inside `mx.eval` | below bar |
+| aliked-lightglue (2000x1500 pair) | 162 | 40 (25 %) | `_blur_matrix` Python loops 2 x 1.2 ms per image, rest graph building | below bar (4 %) |
+| disk-lightglue (fp16) | 300 | 15 (5 %) | nothing above 1 ms | below bar |
+| aliked-flexglue (fp16) | 730 | 39 (5 %) | `mx.async_eval` of the ConvNeXt blocks 61 ms per image (queue back-pressure, GPU) | below bar |
+| xfeat (fp32) | 9.9 | 3.7 (37 %) | graph building 1.6, keypoint ranking (`flatnonzero`, partition, `argsort`) 0.5, `sample_bicubic` weights 0.4, mutual NN 0.2 | below bar (about 1 ms NumPy) |
+| xfeat (2000x1500 pair, long side 1600) | 82 | 16 (19 %) | `resize_long`'s `_blur_matrix` 6 ms (7 %), the rest GPU | below bar |
+| xfeat-lighterglue (fp32) | 66 | 13 (20 %) | graph building of the 9 layers, `_dense_maps` 1.6 | below bar |
+| alltracker-tiny (fp16, 6 frames) | 3110 | 108 (3 %) | the thread is blocked in `mx.async_eval` / `mx.eval` | GPU bound |
+| alltracker-tiny (8 frames 512x512) | 3955 | - | as above (profile: 76 % "host" is that blocking) | GPU bound |
+| locotrack-s | 60 | 4.3 (7 %) | nothing | GPU bound |
+| cotracker3-online / -offline | 224 / 199 | 8 / 5 (4 / 3 %) | nothing | GPU bound |
+
+Fixed (host-only, bit-identical, CHANGELOG): the MediaPipe `warp` (`mediapipe_face/host.py`, shared by face and hand):
+row gathers from a window of just the pixels the crop reads, one weight per value, same operations and order; 608
+random crops equal as bytes, model outputs equal as bytes, face 12.7 -> 9.9 ms warm, MLX peak unchanged.
+Not changed (below the 10 % bar of avoidable NumPy work): `shared.lightglue.mlx._blur_matrix` rebuilds its antialias
+matrix in a Python double loop on every call (n x n dense matrix, 1.2 ms for 1500, 5.9 ms for 4000 samples; 3-7 % of a
+call at 2000x1500, nothing at 384x512 because no downscale happens): an `lru_cache` on `(n, f)` would be a free
+bit-identical win if wanted, but the dense n x n matmul (not bit-reproducible by a 3-tap sum without a check per
+size) is the larger cost; FlexGlue's `async_eval` wait is the ConvNeXt on the GPU; XFeat's remaining NumPy is under
+1 ms. Not run: `yolo-seg` and `rtmdet-ins` (no such model in this repository, no weights cached), `locotrack` /
+`cotracker` / `alltracker` at 512x512 beyond alltracker-tiny (the same blocked-thread shape), `mediapipe-hand-landmarker`
+with a hand in the frame (no hand golden image; the crop is covered by the random-crop comparison).
+
+### Round five: the small items round three and four left (2026-12-06)
+
+Each item is checked against the old code in the same process (`np.array_equal` on every output, the golden input plus
+random / flipped images), warm best of 15, MLX peak from `mx.get_peak_memory()` after a reset.
+
+| item | before -> after warm ms | MLX peak | bit-identity | verdict |
+| --- | --- | --- | --- | --- |
+| `lightglue.mlx._blur_matrix` cached by `(n, f)` (`resize_long`, 2000x1500 -> 1024) | 10.0 -> 6.3 | 64-89 -> 91 MB (the cache keeps about 25 MB resident; the peak of one call is the same within noise) | equal to the uncached resize on 4 sizes | done |
+| RPN stable `argsort` (Mask R-CNN fp16 / fp32; Faster R-CNN fp16 / fp32) | 153.4 -> 140.9 / 178.4 -> 160.0; 150.5 -> 137.1 / 175.9 -> 157.8 | 406 / 811 and 401 / 800 MB unchanged | boxes, scores, labels, masks equal on 5 images; `top_k_stable` equal to the stable argsort on 3000 random arrays (ties, signed zeros, NaN, inf) | done |
+| RT-DETR family top-k (`dfine-n-coco` fp16 / fp32) | 11.1 -> 9.3 / 13.1 -> 11.8 | 63 / 113 MB unchanged | outputs equal on 5 images | done |
+| RF-DETR top-k (`rf-detr-n-coco` fp16 / fp32; LW-DETR shares the change, not timed) | 17.9 -> 15.9 / 19.3 -> 18.2 | 101 / 164 MB unchanged | outputs equal on 5 images | done |
+| PP-OCR `crop_quads` (`ppocrv5-mobile`, `ppocrv5-server`) | 36.2 -> 33.0, 110.0 -> 107.2 (the crops alone 6.4 -> 3.2) | 123 / 250 MB unchanged | crops equal as bytes, golden page + 300 random pages (and chunk 1000); detections and texts equal | done |
+
+The top-k is `detection._nms_host.top_k_stable`: `np.partition` for the k-th largest value, then a stable sort of only
+the candidates at or above it, so equal scores keep the ascending-index order of the full stable sort (a NaN in the
+input falls back to the full sort). The device-side `mx.argsort` of the RT-DETR / RF-DETR two-stage selection
+(`_rtdetr_mlx._select`, `rfdetr/mlx_net.py`) is a GPU sort and untouched. `crop_quads` packs each pixel into one
+uint32 when the image is not much larger than the crops' taps (otherwise the old per-tap gather, batched over all crops),
+and the 16 taps are one gather plus an int32 `einsum`: the sums are exact integers, so the order does not matter.
+
+
+## Round six: SAM 3D Body backbone on MLX (2026-12-06)
+
+`sam-3d-body-dinov3-h@1`, MLX fp16 portable, golden photo with its one box, warm cache, M1 Pro: warm call 1657 ms best
+(1712 median of 5), MLX peak 2328 MB; deviation from the golden: vertices max 0.00056 (mean 7e-5), keypoints_3d max
+0.00051 (mean 1e-4). About three B=1 backbone passes (about 1.43 s of the 1.66 s). The run stopped on the swap guard
+(swap grew to 3.9 GB of 5.1 GB) before any change; findings below are measurements only, no code changed.
+
+| part of one backbone block (B=1, 1029 tokens, 14.76 ms) | ms | verdict |
+| --- | --- | --- |
+| qkv / proj / w12 / w3 GEMMs | 2.5 / 1.0 / 6.5 / 3.5 | 3.3-4.2 TFLOPS fp16, near the M1 Pro peak |
+| RoPE kernel + `mx.fast.scaled_dot_product_attention` | 1.8 | fused already (about 3 TFLOPS) |
+| LayerNorm (each) / SwiGLU kernel | 0.23 / 0.42 | residuals, casts, norms, SwiGLU together under 9 % of a block |
+| per-pass overhead outside the 32 blocks | about 7 ms | below bar |
+
+- Nothing in attention, norms, LayerScale (folded into the weights) or the fused RoPE / SwiGLU kernels reaches the 10 %
+  bar. A GEMM epilogue with the residual add is not available through `mx.addmm`.
+- Crop batching: B=3 costs 454 ms per crop against 478 ms at B=1 (about 5 % per crop). The two hand crops are two
+  sequential `Pipeline.features` calls; one B=2 call would save at most about 25-50 ms of 1657 (1.5-3 %), needs a
+  restructure (both hand crops before the first hand decode) and its bit-identity is unchecked. At 15 boxes the chunks
+  are `CHUNK=8` (`params.py`); larger chunks gain at most the same 5 % per crop and raise the peak. Not done.
+
+
+## Round seven: cold start and new-size delay of the body models (2026-12-06)
+
+`sam-3d-body-dinov3-h@1`, `gem-x-body@1`, `nlf-l@1`: MLX, fp16, warm conversion cache, `set_outputs("numpy")`, torch not
+imported, golden photo (512x512 uint8, its one box), fresh process per row, M1 Pro. "New size" is the same photo cut to
+512x448 after a warm call; "2 boxes" a second, shifted box on the same image (GEM-X, NLF; not run for SAM 3D Body, whose
+three passes per person would pass the 4 GB footprint). Loads are with the conversion files in the page cache; read cold
+they cost 0.3-2.7 s more (the file reads, which are the floor).
+
+| model | load before -> after (s) | first call (s) | warm (s) | new size first call | 2 boxes first / warm | MLX peak (MB) / max RSS (MB) | verdict |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| sam-3d-body-dinov3-h | 0.71-0.83 (1.18 once) -> 0.24 | 1.68-1.72 -> 1.64-1.65 (warm 1.57) | 1.570 -> 1.569 | 1.57 (no delay) | - | 2207-2220 -> 2208-2225 / 2900 -> 2290 | done |
+| gem-x-body | 0.42 -> 0.23 | 0.225 -> 0.216-0.235 (warm 0.151) | 0.151 -> 0.151 | 0.151 (no delay) | 0.278 / 0.259 (+19 ms over warm of B=2) | 1854-1863 -> 1854 / 2091 -> 2033 | done |
+| nlf-l | 0.096 (0.42 page-cold) | 0.113-0.148 (warm 0.040) | 0.040 | 0.041 (no delay) | 0.073 / 0.067 | 382 / 366 | below bar |
+
+What the load was made of (cProfile, warm page cache):
+
+- SAM 3D Body, 0.70 s: reading the two cache files 0.34 s, of which 0.28 s the 694 MB MHR file (the 660 MB dense
+  pose-corrective output layer, almost all zeros), and `host._BlockLayer.__init__` 0.22 s (a `!= 0` scan of those 660 MB
+  and the block gather). Now the conversion cache stores the layer as its blocks (`_BlockLayer.tables()`, 49 MB file,
+  layout `mhr-v2`) and `from_tables` rebuilds it; the dense weight is never read again. Load 0.24 s (0.13 s weights read,
+  0.06 s imports, the rest the two sparse rigs), max RSS 2.9 -> 2.3 GB.
+- GEM-X, 0.45 s: the SOMA rig 0.20 s (`soma_rig.read_template` 0.11 s of regex / `np.array` over the USD text, the
+  rest `build`), the three cache reads 0.10 s, imports 0.08 s, `Fitter` / `Body` 0.03 s. The rig now comes from the
+  conversion cache (`soma-rig-v1`, tagged with the hash of `soma_rig.py` and of SOMA's template and twist files, 15
+  arrays plus the twist's 10; dtype and bytes round trip equal). The earlier "about 4 s" of rig preparation is the
+  regressor solves cached in `0bb263a8a`; what was left was this 0.2 s.
+- NLF-L: only the 236 MB read (0.1 s warm); nothing host-side.
+
+Bit-identity (old code against new, fresh processes, `fastforks.set_outputs("numpy")`): SAM 3D Body, all 25 result arrays of
+the golden call and of the 512x448 call equal as bytes in 3 runs; GEM-X: the rebuilt `Rig` equals `soma_rig.load`'s in
+every field (dtype, shape, bytes) and 16 of 17 result arrays are equal as bytes in every run. `vertices` is not
+reproducible even by the unmodified code: two runs of the old code differ at 0.07 % of the values by one ulp (max 6e-8
+m), because the final `.at[].add` scatter of `mlx_soma.correctives` is an atomic add; the new code differs from the old
+by the same amount as the old from itself. Warm times and MLX peaks unchanged (table).
+
+Not changed (below the bar, or not host work):
+
+| item | what it is | verdict |
+| --- | --- | --- |
+| first call 1.65 -> 1.57 s warm (SAM), 0.22 -> 0.15 (GEM-X), 0.13 -> 0.04 (NLF) | the first backbone / EfficientNet evaluation: Metal pipeline states for each kernel shape, 5 % (SAM), 33 % (GEM-X), 70 % (NLF) of the first call; MLX does not store them across processes, and a warm-up forward moves the cost into `load` (nothing to overlap it with once the weights are read) | below bar |
+| new image size | the crops are a fixed 256 / 512 px, the image only reaches the GPU crop (GEM-X) or the host crop (SAM, NLF): no delay (0 to 2 ms) | none to fix |
+| new box count (GEM-X B=2, NLF B=2) | a new batch shape: +19 ms (GEM-X), +6 ms (NLF) over the warm call | below bar |
+| SAM 3D Body remaining load | 0.24 s: weights 0.13 s (file read), imports 0.06 s | floor |
+
+The superseded conversion file `sam-3d-body-dinov3-h-r1-352e271a6c42-mhr-v1-f32.safetensors` (694 MB) is still in
+`$FASTFORKS_CACHE/mlx/pose/sam3dbody/` (`FASTFORKS_MLX_CACHE_KEEP=1` was set); the first load with the new code converted
+`mhr-v2` (6.4 s once, needs torch) and the GEM-X rig file. A user's cache needs this one-time reconversion.
+
+## Round eight: load-time survey of every cached MLX model (2026-12-06)
+
+Method: every variant with a current conversion cache file under `$FASTFORKS_CACHE/mlx` (553 listed, 313 measured), one
+fresh process each, `fastforks.set_outputs("numpy")`, fp16 where the model has it, warm page cache, the second of two
+process runs taken; the load wall time includes the `mlx` import (about 0.04 s). A guard on `convert_cached` made a
+cache miss a skip, so nothing was converted or downloaded. 240 variants were skipped (cache file of the current source
+hash missing: rtmpose-v1 25, rtdetr-v4 17, rfdetr-detection-v2 9, grounding-dino-v1 8, cnn-repvit-v1 7, fastacv-v1 6,
+selective_igev-v1 6, others) or have a chosen-dtype file over 2.2 GB (siglip2-g16-384, anysplat, vggt, pi3,
+lingbot-map, mapanything, sam3 detector, sapiens2, gem-x f32). No source was changed in this round.
+
+Almost all measured models sit at the floor: 0.02 to 0.10 s, of which 0.04 s is the `mlx` import and the rest the lazy
+file read. Outliers (load minus file read, file read at about 2 GB/s):
+
+| model | load | file | what the time is | verdict |
+| --- | --- | --- | --- | --- |
+| totalsegmentator-v3-total-small | 0.81 s | 133 MB | `import torch` 0.45 s (top-level in `model.py`), 5 fold reads 0.22 s, Winograd weights 0.19 s | torch is needed at call time (cubic resample, `F.interpolate`): a lazy import only moves the cost to the first call |
+| nninteractive | 0.74 s | 205 MB | same: top-level torch, Winograd weights | same |
+| totalsegmentator-v3-total / -3mm / -6mm / -small-3mm | 0.61 to 0.79 s | 27 to 312 MB | same as v3-total-small | same |
+| siglip2-b16-256-text / l16-256-text | 0.55 / 0.59 s | 0.75 / 1.76 GB | `Tokenizer.from_file` about 0.5 s (262k-entry vocabulary, Rust, holds the GIL) | a background thread gave no overlap (tried, reverted); bit-identical but no win |
+| totalsegmentator-total (v2, torch-free) | 0.25 s | 0.16 s read | 5 nets: `weights3d` / `weights` 0.21 s of 0.26 s `_net` time (180 calls, one `mx.eval` each, host float64 or GPU transform) | candidate: transform once at conversion (store Winograd-domain weights) or batch the evals; touches `kernels/conv_mlx/ops.py`, which forces reconversion of every model using it, so not done offline here |
+| lineart | 0.12 s | small | `mlx_net.__init__` 0.10 s, `mlx` import 0.045 s | first-load overhead, below bar |
+| densenet121.tv_in1k | 0.12 s | small | `libnet/mlx_cnn` classic conv prep 0.09 s | below bar |
+| aanet-sceneflow | 0.09 to 0.16 s | small | mlx import 0.046 s, thaw 0.014 s | noise |
+
+Fixed: none (no outlier is both avoidable and cheap to verify offline). Best next step: store the Winograd-domain
+weights of the 3D nets in the conversion cache (saves about 0.2 s on the totalsegmentator and nnInteractive loads, at 4x
+the file size for those layers), and make the v3 torch import lazy only if a path without torch is ever added.
+
+## Round nine: interpolation, matting, depth, tracking host share (2026-12-06)
+
+No source changed: nothing found. Method as round four: MLX fp16 portable, `set_outputs("numpy")`, uint8 NumPy input
+(400x600 gradient plus noise; trackers: `tests/synth.clip` 8 frames 256x256, 3 queries; ViTMatte a disk trimap,
+MatAnyone a disk mask), fresh process, warm best of 5-7, main-thread CPU from `time.thread_time()` (graph building and
+kernel encoding included, GPU wait excluded), cProfile of 5 calls.
+
+| ref | warm ms | main-thread CPU ms (share) | where the CPU goes |
+| --- | --- | --- | --- |
+| rife-4.26 | 14 | about 1.6 (11 %) | `np.pad`, `astype` 0.2 each; nothing above 0.3 |
+| ema-vfi-small / film / gimm-vfi-r | 60 / 386 / 1117 | under 3 % | GPU bound |
+| u2netp / isnet-general-use / inspyrenet-fast | 23 / 114 / 98 | 2.7 (12 %) / 6.5 (6 %) / 12 (12 %) | graph building of the stepped blocks |
+| birefnet-lite / ben2 / vitmatte-s / matanyone | 264 / 817 / 51 / 476 | 25 (10 %) / 39 (5 %) / 4.4 (9 %) / 57 (12 %) | graph building, stepped `mx.eval` waits |
+| depth-anything-v2-l, distill-any-depth-s, da3mono-large, midas-beit-l-512, metric3d-vit-l, zoedepth-nk, unidepth-v2, video-depth-anything-s, moge-2-vitb, pointdit-b, lotus, marigold-normals, depthfm | 74 to 3211 | 2 to 7 % | GPU bound; `zipdepth-base` 9.2 ms, 1.3 CPU (14 %) |
+| tapir / bootstapir / locotrack-b / track-on2 / tapnext-pp | 110 / 171 / 78 / 706 / 1045 | 19 / 13 / 28 / 10 / 4 % | graph building (21 / 22 / 22 / 70 / 43 ms); the eval-bound `_block` / `frame_features` hold the rest |
+
+No NumPy / cv2 hot spot in any of these: the top `tottime` entries are the blocking `mx.eval` calls (stepped,
+memory-bounded pipelines; they were chosen to cap the peak). The remaining CPU is MLX graph building, which only
+`mx.compile` of the block functions could cut (risk to peak memory and bit-identity, not a host-array fix; tapir /
+locotrack-b at 20 ms of 78-110 ms would be the first candidates).
+
+First call and new input size (400x600 first, then 360x640 and 432x640 / 380x500 / 720x1280 for the interpolators):
+no per-size delay in any of them. The first call costs 50 to 100 ms over warm in the depth models (Metal pipeline
+states, plus positional tables 6-48 ms from `dinov2_table` / `bicubic_host`, rebuilt once and then reused) and does not
+repeat at a new size; the interpolators show 0 to 15 ms at a new size. A first call of 1 to 3 s (ema-vfi-small, track-on-r)
+was the cold file read of the weights, not host work (the second process was 100 ms / 760 ms).
+Not run: models needing a second input of real data (`prompt-depth-anything`, `any2full`, `omni-dc`, `lingbot-depth-dc`:
+depth prompts), `depth-pro`, `da3-giant` (memory), `alltracker` / `cotracker` (round four).
+
+## Round ten: `mx.compile` of the tracker blocks (2026-12-07, no change)
+
+Trial: cut the 20 ms of MLX graph building in `tapir` / `locotrack-b`. Setup as round nine (fp16 portable, 8 frames
+256x256, 3 queries, fresh process, 9 warm calls, `time.thread_time()`). Baseline `tapir`: warm min 110-119 ms, CPU
+19.4 ms, MLX peak 461 MB; `locotrack-b`: 80 ms, CPU 21 ms, peak 454 MB.
+
+- `tapir` mixer block as one `mx.compile`d function with the weights as inputs (the 12 equal blocks share one trace;
+  `_tconv` and `_gelu` were already compiled, the `mx.eval` between blocks kept so the peak holds): outputs
+  `np.array_equal`, peak 461 MB unchanged, but warm and CPU did not move (3 interleaved pairs, min 112.0 / 111.8 /
+  110.9 against 114.2 / 110.5 / 109.9 ms; CPU 19.4 against 19.4 ms). Reverted.
+- Why nothing is left: the elementwise pieces of both nets are already compiled; the CPU that remains is the per-sample
+  `channel_stats` / conv / pad dispatch of the stepped backbone `_block` (`mx.eval` inside, so it cannot be compiled
+  without losing the per-group memory cap) and the per-iteration grid sampling. `locotrack-b`'s profile shows
+  `frame_features` 56 ms per call (mostly the blocking evals), `track` 11, `encode` 5; no repeated pure-graph block
+  outside the stepped ones. Not tried: compiling across the `mx.eval` steps (the peak would rise, see rows 15 / "parts").
+
+## Round eleven: restoration, segmentation, promptable, flow, stereo, classification, retrieval, edges (2026-12-07)
+
+Method as round nine (MLX fp16 portable, `set_outputs("numpy")`, uint8 NumPy input from the RAFT golden's 384x512 photo
+(restoration 128x192 and 768x1024, stereo 256x384 with the golden pair, SAM-family one centre point), fresh process,
+warm best of 7, `time.thread_time()` for the main-thread CPU, cProfile of 5 calls, then the same call at a size 16 px
+smaller for the new-size delay). About 110 variants measured.
+
+| family | warm ms | main-thread CPU (share) | verdict |
+| --- | --- | --- | --- |
+| flow (raft-small / large, sea-raft-s, gmflow, memflow, memfof, flowseek-t, neuflow-v2, recover-mn, flowformer, megaflow) | 35 to 5836 | 3 to 19 ms (1 to 12 %) | graph building; `waft-a1` 53-58 ms (15-17 %) is `cspnext.run` / `mlx_vit.__call__`, blocking evals |
+| stereo (22 nets) | 12 to 1200 | 1.6 to 45 ms (3 to 28 %) | the 20-28 % ones (`fast-acvnet`, `aanet`, `rt-monster-plusplus`, `hitnet`) are 3 to 10 ms of graph building / `mx.eval` waits |
+| segmentation (13) | 12 to 1214 | 1 to 21 ms (1 to 19 %) | graph building; segformer / bisenet new size +13 / +18 ms, see below |
+| restoration (12 SR / deblur nets, 128x192) | 12 to 551 | 2 to 93 ms (4 to 19 %) | `swin_sr` `run` (hat-s 93 ms, drct 48) is kernel encoding, not host work; at 768x1024 `np.clip` of the x4 output is 25 ms of 596 (4 %) |
+| promptable (sam-vit-b, sam2.1 small / base+, edgetam, sam-hq-vit-b, mobile-sam, clipseg) | 27 to 370 | 2.5 to 16 ms (4 to 22 %) | `embed` / `predict` evals; MobileSAM as round three |
+| classification (17), retrieval (megaloc, boq), edges (6) | 3 to 74 | 1.1 to 6 ms | floor of 1.5-2 ms (`antialias_host`, `np.array`); share only high because warm is 3-5 ms |
+
+Not run: `big-lama` (needs a mask), `gfpgan` / `codeformer` (512 px minimum, face inputs), `psmnet` (241 px minimum),
+`efficientvit-sam` (float32 only, no float16 run), `insid3` (reference-image API), `seedvr2`, the features family.
+
+Found and fixed (host-only, bit-identical): the new-size delay of the models that call `shared.mlx_aa._aa_matrix`. It
+ran one Python iteration per output row (`arange`, filter, two `w.sum()`), 2.5 to 6.8 ms per axis, 5-7 ms of an 18 ms
+first call at a new size for `bisenet-face-parsing` (the profile: `_aa_matrix` 5 ms, 2048 `sum` calls). Now the rows
+of equal window length (two or three groups per call) are one 2-D block, the same elementwise weights and the same
+last-axis sums; 3856 cases `np.array_equal` against the old function (230 size pairs, align_corners, scales, bilinear and
+bicubic), 0.2 to 2.1 ms per axis, bisenet new size 18.7 -> 14.6 ms, warm and MLX peak unchanged. The copies in
+`sam2/mlx_video.py` and `sam3/net/mlx_tracker.py` (`aa_matrix`, bilinear only, per-size once) were left alone: a second
+family would have to import the shared function and list it in `uses`, for a one-time 2-3 ms.
+
+No first-call or new-size delay above 15 ms remains in these families beyond the Metal pipeline warm-up (30 to 90 ms of
+CPU on the very first call, repeating in no later call); the 1-6 s first calls (`s2m2-s`, `raft-stereo`, `megaflow`) are
+cold weight reads, not host work (`megaflow` 5.8 s warm is GPU).
+
+
+## Round twelve: peak memory, small weights and large peaks (2026-12-07, no change)
+
+Survey from the M1 Pro speed rows (`docs/data/speed/apple-m1-pro-mlx-16gb.jsonl`, fp16 portable, peak footprint minus
+load footprint), then re-measured in-process (`mx.get_peak_memory` after `mx.reset_peak_memory`, 3 warm calls, MLX active
+weights after load, outputs hashed). Families already audited (stereo, flow, restoration, TotalSegmentator) skipped.
+
+| model | input | weights MB | peak MB | warm ms |
+| --- | --- | --- | --- | --- |
+| film | 1080x1920 | 93 | 5063 | 2440 |
+| ema-vfi | 1080x1920 | 126 | 3613 | 1315 |
+| gimm-vfi-r | 1080x1920 | 39 | 2767 | 10420 |
+| resplat-base-re10k | 8 views 256x256 | 426 | 4917 | 10570 |
+| depth-pro | 994x1482 | 1809 | 4508 | 4365 |
+| nnfoundation-cnn | 200x200 | 172 | 2938 | 2247 |
+
+Tried, outputs bit-identical (`np.array_equal` / same digest), all rejected on warm time (limit 1.5 %):
+
+- film: the lazy graph per stage peaks at extract 4443, flows 5063, fuse 2466 MB; evaluating every conv gives 2529 /
+  3434 / 1855. Evaluating the finest sub-levels of `_extract` (peak of that stage 4443 -> 2842, whole call unchanged)
+  cost +2 %; evaluating the first layer of the finest predictors and the warped features in `_flows` gave 5063 -> 4690
+  MB at +1.5 % (3 interleaved pairs, 2440 -> 2477); both +2.5-3.5 %. `async_eval` in place of `eval`: no peak change.
+- resplat-base: the peak is `LowresAttn`'s 3x3 conv in the refinement (256 -> 256 channels over 8 x 256 x 256 pixels:
+  im2col transient 1.9 GB, every other stage <= 4.0 GB). One view per evaluated band: 4917 -> 4205 MB, +1.4 / +1.9 /
+  +1.4 % warm (10570 -> 10736); two views per band: 4394 MB, +1.2-1.4 %. Without an evaluation per band MLX keeps all
+  the bands' im2col buffers (no gain). Not kept.
+- depth-pro (ViT-L at 1536 px, 2.7 GB above weights) and nnfoundation-cnn were not tried: no staged tail found in the
+  first look, nnfoundation is the audited nnU-Net family; ema-vfi / gimm-vfi-r were left (peak below 3x weights + 3 GB
+  of 1080p maps).
+
+## Round thirteen: GPU time of gimm-vfi-r, film, ema-vfi (2026-12-07, no change)
+
+Per-stage `mx.eval` timing at 1088x1920 fp16 (M1 Pro, warm; scripts not kept). Result: all three are bound by MLX's
+convolution throughput; no non-fused attention, slow gather, fp32 upcast or copy was found that is worth a kernel.
+
+- gimm-vfi-r 10.4 s: `_final` (full-size decoder, 8 row bands) 6.7 s, RAFT 1.95 s (20 steps x 93 ms), flow at t 0.93 s
+  (context / residual encoders 0.52, splat 0.22, SIREN 0.19), encoders 0.5, init decoder + updates 0.32. In `_final`
+  the 27 resblocks cost 5.35 s; per band (170 rows) a resblock is 212 ms, of which the three 256 -> 256 3x3 convs
+  are 3 x 56 ms (6.9 TFLOP/s, about the chip's ceiling), the two 64-channel side convs 17 ms, the two concatenations
+  9 ms (a `slice_update` instead is 3.5 vs 4.6 ms: about 0.15 s in all, not tried end to end). RAFT's step is also
+  GEMM-bound (GRU 1 x 5 / 5 x 1 convs 11.8 ms at 3.6 TFLOP/s; the correlation windows kernel 23 ms of 93).
+- gimm-vfi-r with `conv_mlx` Winograd F(4,3) (bias + PReLU + residual fused) for the nine 256 -> 256 convs of the
+  three resblocks: warm 10.46 -> 8.96 s (-14 %), but max abs diff 0.133 (mean 0.0045, 44.5 dB) against the direct
+  conv output and the call peak 2901 -> 3093 MB. Rejected (accuracy and memory); F(2,3) was slower than the direct conv
+  on a 256 -> 256 band (56 vs 53 ms).
+- film 2.45 s: extract 0.51, flows 0.84 (predictors 0.82), fuse 1.13 s. Per-conv rates: the big fuse convs run at
+  3.5-3.8 TFLOP/s, the finest predictors' first convs (64 -> 32 at 1088x1920, 192 -> 64 at 544x960) at 1.2-2.4 TFLOP/s
+  (0.22 + 0.19 s). Tried in isolation: one conv on the concatenated pair (slower: 188 vs 171 ms, the concat itself
+  costs), Cout padded 32 -> 64 (no gain). Only a hand-written implicit-GEMM kernel for narrow Cout could win about 0.1 s.
+- ema-vfi 1.32 s: the backbone is 0.6 s eager (conv stages 0.16, attention blocks 0.04-0.06 s each at 256 / 512
+  channels); the windowed attention core itself is 7.5 / 4.2 ms per block, the rest of a block is the linears (flop
+  bound). Nothing for `mx.fast.scaled_dot_product_attention`: the motion branch shares the attention weights (one
+  product against `[v, cor]`), so a fused kernel would need the probabilities twice.
+
+## Round fourteen: cold-start / load time (2026-12-07)
+
+Method as round eight: one fresh process per variant (`mode="portable"`, `device="mlx"`, fp16 else default dtype), second
+of two runs, warm page cache, `mlx_cache.file_name` guarded so a missing current-hash file is a skip (nothing converted,
+nothing downloaded; files over 2.2 GB skipped). 625 refs: 343 measured, 272 skipped (stale or no cache file), 10 big.
+Nothing but the six TotalSegmentator v3 / nnInteractive refs imports torch (top-level in `model.py`, needed at call time).
+
+Slowest (load s): seedvr2-7b 2.7 and -3b 0.54 (`mlx_weights` reads of the streamed blocks from disk: I/O floor),
+totalsegmentator-v3 x5 0.56-0.73 and nnInteractive 0.64 (torch import, round eight), siglip2 b16 / l16 text 0.48 / 0.53
+(tokenizer, round eight), ppocrv6 medium / small / tiny 0.33 / 0.22 / 0.17 (new: see below), totalsegmentator-total 0.21
+(Winograd weights, round eight, needs `conv_mlx/ops.py`), loma-g 0.18 (724 MB file read, 0.13 s in `_read_cached`: floor),
+sam-3d-body 0.17 and gem-x-body 0.16 (floors, round seven), pi3 / megaflow / depth-pro 0.12-0.13 (file read of 1.9 GB).
+Everything else is 0.02-0.11 s.
+
+Done: `ppocrv6` was the one family that converted its weights on every load (profile: 801 `swin._cast` calls 0.2 s, 52
+reads of the parameter files 0.17 s cold); it now uses the conversion cache (see CHANGELOG). 0.17 / 0.22 / 0.33 ->
+0.057 / 0.064 / 0.075 s, outputs equal as bytes, peak unchanged, no torch. Left: the 272 refs without a current-hash file
+could not be measured offline (rtmpose-v1, rtdetr-v4, rfdetr and others as in round eight).
+
+
+## Round fifteen: the 272 refs without a current-hash cache file (2026-12-07)
+
+Of round fourteen's 272 unmeasured refs, all have their upstream weights on disk (offline, nothing downloaded); 123 are
+under 150 MB. Each of the 123 was loaded in two fresh processes (`mode="portable"`, `device="mlx"`, fp16 else default
+dtype): the first converts and writes the cache file, the second is the cached load.
+
+Second-process load: 0.017-0.089 s for all 123 (slowest: deim / dfine m, n, s 0.077-0.089, rf-detr-seg 0.055, selective-igev
+0.053, shufflenet 0.066, coatnet 0.064, hgnetv2 0.06). None above 0.1 s, none imports torch. First load (conversion): 0.3-3.8 s;
+dominated by importing torch (and `transformers` for lw-detr, cProfile of lw-detr-tiny: 1.8 s of 4.9 s under
+`transformers` import, the rest torch / torchvision / scipy imports): lw-detr 2.8-3.8, rf-detr 3.0, tiny_vit_21m_512 3.3,
+coatnet 1.7-2.6, convnext / fastvit / focalnet 2.1-2.3, most others 0.6-2.0. That is a one-time cost per cache entry and
+needs torch to read the checkpoints, so no code change: no win this round. The other 149 refs are over 150 MB and were
+not measured. The 124 measurement cache files (4.7 GB) were deleted by hand afterward. Swap stayed at 3.3-3.4 GB used.
+
+## Round sixteen: per-op GPU hunt in the depth-anything-v2 head (2026-12-07, no change)
+
+Per-stage `mx.eval` timing of the DPT head, fp16 portable, 518x700 (M1 Pro, warm best of 5; scripts not kept).
+
+| stage | dav2-s ms | dav2-l ms | rate (l) |
+| --- | --- | --- | --- |
+| encoder | 41 | 369 | GEMM bound |
+| fuse3 / 2 / 1 / 0 | 0.5 / 0.9 / 1.9 / 6.1 | 1.1 / 4.1 / 11.5 / 36.8 | unit convs 6.6 TFLOP/s |
+| out1 conv (3x3) | 2.6 | 15.3 | 4.6 TFLOP/s |
+| bilinear up h / w (full size) | 1.6 / 3.2 | 7.3 / 13.5 | bandwidth, gathers |
+| out2 conv (Cout 32) + ReLU | 3.0 | 15.6 | 1.7 TFLOP/s (s: 2.2) |
+| out3 (fp32, 32 -> 1) | 0.9 | 1.0 | |
+
+Found: the head's gather-based `resize` is the only stage far from the chip: portable 58.4 / 480 ms against 53.8 / 456
+ms with the `dpt_mlx` Metal kernel (compiled forward; 8 % / 5 % the kernels runner already has). Tried, all rejected:
+
+- `a + (b - a) * t` as an `mx.compile`d function: bit-identical and 25 % faster eager (resize 20.3 -> 15.3 ms at
+  296x400x128 -> 518x700), but the engine's forward is already compiled, so the three operations are fused there:
+  full engine 58.6 -> 59.4 ms (s), 468 -> 464 ms (l), no gain.
+- One pair-gather per axis: same as two gathers. Resize per axis as a matmul with the interpolation matrix (fp16, fp32
+  accumulation, max abs diff 0.006 on unit-variance data): faster for C >= 64 (H pass 3.1 -> 1.5 ms, W pass 6.6 -> 3.6
+  at 148x200x256) but slower for C = 32 at the W pass (2.6 -> 5.1); summed over the head about 9 ms of 468 (dav2-l, 1.9 %)
+  and about 1 ms of 58 (dav2-s), below the 3 % bar, and not bit-identical.
+- out2 conv (the narrow-Cout 3x3, 1.7 TFLOP/s) as one GEMM to 9 x 32 channels plus shifted adds: 14.3 ms against 14.7 for
+  `mx.conv2d` at Cin 128, 9.6 against 2.8 at Cin 32 (the 208 MB intermediate); no gain.
+
+Not looked at: rtdetr, rtmpose (depthwise already in `graph_mlx`), the sam-vit-b decoder. Swap stayed at 2.6-2.8 GB.
+
+## Round seventeen
+
+Per-stage `mx.eval` timing of the decoders and heads not yet covered (M1 Pro, fp16, warm; scripts not kept).
+
+Win: RT-DETRv2 / D-FINE / DEIM `_select` ran the box head on all 8400 memory rows and then took the top 300; it now runs on the gathered rows (bit-identical, `np.array_equal`, batch 2). rtdetrv2-l 51.4 -> 49.9 ms (-2.8 %), rtdetrv2-s 24.1 -> 23.7 (-1.8 %), dfine-m 28.0 -> 26.9 (-3.7 %); peak unchanged. rtdetrv2 is borderline against the 3 % bar, D-FINE / DEIM clear it. The decoder layers are latency bound (about 1.2 ms each, msda 0.35).
+
+Not wins:
+
+- RF-DETR: `_two_stage` is already gather-first, decoder layers already async-pipelined.
+- fast-acvnet (384x1248, 107 ms): `concat_stem` conv3d (1,24,96,312,32 -> 16) 15.7-17.4 ms at 1.1 TFLOP/s (16 %). Depth taps folded into channels + conv2d 15.6, three conv2d summed 17.8, K-chunked fold 15.5, plain GEMM N=16 same time as N=32; `mlx_stereo._wino3d` 106.6 vs 107.0 ms total, peak 893 -> 1026 MB, max diff 58. All rejected.
+- raft-small (448x1024, 87 ms): 12 iterations x 4.8 ms (corr 1.0), fnet 10.2, cnet 6.5. The per-iteration `mx.eval` costs most. `async_eval` -5 % but peak 190 -> 271 MB (large 197 -> 355); eval every 2 iterations 87.0 -> 84.1 ms at 448x1024 but at 1088x1920 peak 452 -> 772 MB with no speedup. Reverted.
+- rtmw-x-384 (batch 4, eager 151.6 ms): head 42.6 ms, `final_layer2` (24x18x960 -> 133, 7x7, fp32 by design) 19.7 ms at 1.1 TFLOP/s; fp32 GEMM with huge K is 33 ms against 7.4 fp16. Padded Cout, grouped split-K (3x slower), chunked sums, per-tap GEMM (17.9) and im2col (82) no better. Needs a custom fp32 kernel or an fp16 head (card rules it out). rtmpose-m head 2.4 of 18 ms.
+
+Not looked at: ViTPose head, SAM / SAM 2 mask decoder and prompt encoder (`mlx_sam_heads`).
+
+## Cold start re-measured (2026-12-08, no change)
+
+M1 Pro 16 GB, float16, one process at a time. Never built = every source library forced new (a dylib that swizzles
+`newLibraryWithSource:options:error:` and prefixes a random comment); evicted = the next run of the unchanged source
+after that one; filled = the run after. First call in s, never built / evicted / filled (warm): s2m2-s 12.8 / 8.0 /
+1.45 (1.41), rt-monster-plusplus 12.1 / 4.6 / 0.64 (0.57), mvsplat-re10k 3.9 / 2.6 / 0.57 (0.51), las2-s 4.2 / 2.5 /
+0.16 (0.12), ppocrv6-medium 5.4 / 2.6 / 0.92 (0.88), ppocrv5-mobile 4.6 / 1.8 / 0.29 (0.21), ppocrv5-server 4.3 / 2.3 /
+1.25 (1.19), mocha-v2 9.4 / 6.0 / 5.0 (5.0), recover-rn 1.8 / 0.73 / 0.39 (0.36), unidepth-v2-vitl14 2.2 / 1.3 / 0.97 (0.94).
+
+- The 200-380 ms "filled cache" extras of recover-rn, unidepth and ppocrv5-server did not reproduce (30-60 ms): they
+  were partly evicted libraries.
+- Never built, library compiles are most of the first call: an `mx.compile` library takes about 0.22 s (MLX's preamble
+  and some twenty kernel variants each), a custom kernel about 0.045 s. Most fused libraries here hold one or two ops.
+  No exact duplicate sources. Constant-only duplicates: only s2m2's two pairs (0.4 s of 12.8, left again).
+- Custom template variants: `graph_dwconv` by channel count (13-18 libraries in ppocr, las2, mocha; 0.6-0.8 s never
+  built). Not changed: the shared hot kernel of many families, and by the 2026-12-05 finding custom sources stay cached,
+  so only the very first run on a machine would gain.
+

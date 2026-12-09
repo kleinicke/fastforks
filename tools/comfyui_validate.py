@@ -48,7 +48,8 @@ WORK = Path(os.environ.get("COMFYVAL_WORK", str(Path.home() / ".cache/ff_r5_tmp/
 DATE = os.environ.get("COMFYVAL_DATE", "2026-11-27")
 RESULTS = Path(os.environ.get("COMFYVAL_RESULTS", ROOT / "results" / f"comfyui-validation-{DATE}.jsonl"))
 REPORT = RESULTS.with_suffix(".md")
-NEW = ("Calibrate", "OCR", "Features", "VideoFeatures", "Match", "Multiview", "DepthCompletion", "SfM", "VolumeSegment")
+NEW = ("Calibrate", "OCR", "Features", "VideoFeatures", "Match", "Multiview", "DepthCompletion", "SfM")
+NEW += ("VolumeSegment", "VolumeFeatures")
 NEW += (
     "TextQuery",
     "VerifyFaces",
@@ -64,7 +65,7 @@ CHANGES = (("aliked-lightglue", "homography"), ("romav1", "warp"))
 VIDEO = ("TrackSegment", "TrackPoses", "Anonymize", "RemoveObjects")  # several model dropdowns: one default case
 MAX_WEIGHTS = 8e9  # bytes: larger models are skipped (the 14 GB host cap of the unit, weights staged on the host)
 HEAVY_WEIGHTS = 2e9  # bytes: a case that may take long starts only as the first case of a process
-HEAVY_NODES = ("SfM", "VolumeSegment", "Multiview", "MultiviewMesh", "VideoScene", "VolumePost")
+HEAVY_NODES = ("SfM", "VolumeSegment", "VolumeFeatures", "Multiview", "MultiviewMesh", "VideoScene", "VolumePost")
 SFM = (("loma-b", "megaloc"), ("aliked-lightglue", "boq-dinov2"))
 GARDEN = DATA / "mipnerf360" / "garden" / "images_8"
 CT = DATA / "totalsegmentator_subset" / "s0013" / "ct.nii.gz"
@@ -465,6 +466,12 @@ def inputs(case: dict[str, Any]) -> dict[str, Any]:  # noqa: C901, PLR0911, PLR0
         return kw | {
             "volume_path": _linked(CT, "ct_s0013.nii.gz"),
             "filename_prefix": f"fastforks/labels_{case['model']}",
+        }
+    if node == "VolumeFeatures":  # a centre cube: the encoders' memory grows with the volume
+        return kw | {
+            "volume_path": _linked(CT, "ct_s0013.nii.gz"),
+            "crop_size": 96,
+            "filename_prefix": f"fastforks/features_{case['model']}",
         }
     if node in {"Depth", "Normals", "Edges", "Features", "Calibrate"}:
         kw["image"] = _image(_garden(1)[0] if node == "Calibrate" else coffee)

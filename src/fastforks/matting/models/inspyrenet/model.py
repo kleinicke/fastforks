@@ -26,7 +26,8 @@ from fastforks._core.half import fp16_accumulate, fp32_accumulate
 from fastforks._core.mlx_cast import to_float32
 from fastforks._core.patch import override
 from fastforks._core.preprocess import IMAGENET_MEAN, IMAGENET_STD
-from fastforks.kernels import image_normalize
+from fastforks._optimize import conv_ops
+from fastforks.kernels import fvm_conv, image_normalize, sr_conv, swin_attn, vit_gemm, window_norm
 from fastforks.matting._runner import Forward, Runner, scale
 from fastforks.shared import mlx_wrap, swin_v1
 from fastforks.shared.cnn_kernels import fold_bn
@@ -35,12 +36,23 @@ from fastforks.shared.swin_v1.fast import geometry_stamp
 
 from .net import InSPyReNet_SwinB
 from .net.modules.attention_module import SICA
+from .net.modules.context_module import PAA_e, PAA_kernel
+from .net.modules.decoder_module import PAA_d
 from .net.modules.layers import Conv2d
 from .params import Params
 
 if TYPE_CHECKING:
     from fastforks.matting._runner import Context
     from fastforks.shared.swin_v1.net.swin_v1 import BasicLayer
+
+
+def _conv_relu(lib: sr_conv.SrConvs, m: Conv2d, x: torch.Tensor, out: torch.Tensor | None = None) -> torch.Tensor:
+    """`relu(conv(x) + bias)` of a folded 3x3 `Conv2d` block in one `sr_conv` pass (fp16 NHWC in and out)."""
+    if out is None:
+        n, _, h, w = x.shape
+        k = m.conv.out_channels
+        out = torch.empty((n, k, h, w), device=x.device, dtype=x.dtype, memory_format=torch.channels_last)
+    return lib.conv(x, m.conv.weight, cast("torch.Tensor", m.conv.bias), out, scale=0.0)
 
 
 def _sica(
@@ -53,6 +65,8 @@ def _sica(
     the refined context are views of the conv / GEMM outputs, and only `x` and the outputs change layout. It also
     sums the context vector from the float16 inputs in a float32-accumulate GEMM.
     """
+    if nhwc:
+        x = x.contiguous()  # `_paa_nhwc`: the inputs from the channels-last context / decoder (`f.view` reads NCHW)
     b, _, h, w = x.shape
     p = torch.sigmoid(F.interpolate(smap, size=x.shape[-2:], mode="bilinear", align_corners=False)) - m.threshold
     prob = [torch.clip(p, 0, 1), torch.clip(-p, 0, 1), m.threshold - torch.abs(p)]
@@ -78,7 +92,15 @@ def _sica(
     if CTX_SCALE_ATTR in m.__dict__:  # a float16 MLX replay: its key / value convs read float16 (see `_scale_context`)
         context = context * (1 / m.__dict__[CTX_SCALE_ATTR])
     del f, pr, prob
-    if nhwc:
+    sr = m.__dict__.get(SR_ATTR) if nhwc else None
+    if sr is not None:  # x and conv_out1's output side by side in one NHWC buffer: conv_out2 reads it, no cat
+        packed = torch.empty(
+            (b, x.shape[1] + m.depth, h, w), device=x.device, dtype=x.dtype, memory_format=torch.channels_last
+        )
+        x = packed[:, : x.shape[1]].copy_(x)
+        query = _conv_relu(sr, m.conv_query[1], _conv_relu(sr, m.conv_query[0], x))  # ty: ignore[invalid-argument-type]
+        query = query.permute(0, 2, 3, 1).reshape(b, h * w, m.depth)
+    elif nhwc:
         x = x.contiguous(memory_format=torch.channels_last)
         query = m.conv_query(x).permute(0, 2, 3, 1).reshape(b, h * w, m.depth)  # a view of the NHWC output
     else:
@@ -92,6 +114,8 @@ def _sica(
     else:
         context = torch.bmm(sim, value).permute(0, 2, 1).contiguous().view(b, -1, h, w)
     del sim, value
+    if sr is not None:
+        return _sica_out(m, sr, packed, context)  # ty: ignore[possibly-unresolved-reference] - bound under the same `sr` check
     x = torch.cat([x, m.conv_out1(context)], dim=1)
     del context
     x = m.conv_out3(m.conv_out2(x))
@@ -99,7 +123,135 @@ def _sica(
     return (x.contiguous(), out.contiguous()) if nhwc else (x, out)
 
 
+def _sica_out(
+    m: SICA, sr: sr_conv.SrConvs, packed: torch.Tensor, context: torch.Tensor
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """SICA's output convs with `sr_conv`: `packed` holds `x` in front of the slice conv_out1 writes (no cat)."""
+    _conv_relu(sr, m.conv_out1, context, packed[:, -m.depth :])
+    x = _conv_relu(sr, m.conv_out3, _conv_relu(sr, m.conv_out2, packed))
+    out = m.conv_out4(x).contiguous()
+    # the next stage's context GEMM views its input in NCHW order; `forward_inspyre` drops attention0's features
+    return (x if m.__dict__.get(UNUSED_X_ATTR) else x.contiguous()), out
+
+
+def _rows(x: torch.Tensor) -> torch.Tensor:
+    """`[B * H * W, C]` rows of a channels-last `[B, C, H, W]` tensor (a view)."""
+    b, c, h, w = x.shape
+    return x.permute(0, 2, 3, 1).reshape(b * h * w, c)
+
+
+def _stacked_1x1(blocks: list[Conv2d], scales: list[float] | None = None) -> tuple[torch.Tensor, torch.Tensor]:
+    """The folded 1x1 `Conv2d` blocks' weights `[sum K, C]` and biases stacked (each times its scale) for one GEMM."""
+    ws, bs = [], []
+    for i, blk in enumerate(blocks):
+        s = 1.0 if scales is None else scales[i]
+        ws.append(blk.conv.weight.detach().float().flatten(1) * s)
+        bs.append(cast("torch.Tensor", blk.conv.bias).detach().float() * s)
+    return torch.cat(ws).half(), torch.cat(bs).half()
+
+
+def _prep_attn(m: PAA_kernel | PAA_d) -> None:
+    """Stack the `Hattn` / `Wattn` query, key and gamma-scaled value convs of `m` into one 1x1 GEMM."""
+    h, w = m.Hattn, m.Wattn
+    m.__dict__[ATTN_ATTR] = _stacked_1x1(
+        [h.query_conv, h.key_conv, w.query_conv, w.key_conv, h.value_conv, w.value_conv],
+        [1, 1, 1, 1, float(h.gamma.detach()), float(w.gamma.detach())],
+    )
+
+
+def _attn2(m: PAA_kernel | PAA_d, a: torch.Tensor) -> torch.Tensor:
+    """`m.Hattn(a) + m.Wattn(a)` of a channels-last square `a`, channels-last: `2 a + gamma_h O_h + gamma_w O_w`.
+
+    On a square map both modules attend over rows of `[C', H, W]` memory viewed as `[-1, W]`: in NHWC terms each of
+    the W "positions" is a column, its features the C' x H values. The stacked GEMM gives the four C/8 query / key
+    maps and both gamma-scaled value maps per pixel; the attention products add into `2 a` (`baddbmm`, beta 2).
+    """
+    b, c, n, n2 = a.shape
+    if n != n2:
+        msg = f"InSPyReNet kernels: the channels-last attention needs a square map, got {n} x {n2}"
+        raise ValueError(msg)
+    wz, bz = m.__dict__[ATTN_ATTR]
+    z = torch.addmm(bz, _rows(a), wz.t()).view(b, n, n, -1)
+    d = c // 8
+    qk = z[..., : 4 * d].reshape(b, n, n, 4, d).permute(0, 3, 2, 1, 4).reshape(b, 4, n, n * d)
+    out = torch.empty_like(a, memory_format=torch.channels_last)
+    o, av = out.permute(0, 2, 3, 1), a.permute(0, 2, 3, 1)
+    v = 4 * d
+    for i in range(b):
+        ah = torch.softmax(torch.mm(qk[i, 0], qk[i, 1].t()), -1)
+        aw = torch.softmax(torch.mm(qk[i, 2], qk[i, 3].t()), -1)
+        torch.baddbmm(av[i], ah.expand(n, n, n), z[i, :, :, v : v + c], beta=2, out=o[i])
+        o[i].baddbmm_(aw.expand(n, n, n), z[i, :, :, v + c : v + 2 * c])
+    return out
+
+
+def _conv_cl(m: Conv2d, x: torch.Tensor, res: torch.Tensor | None = None, act: int = 0) -> torch.Tensor:
+    """A folded `Conv2d` block on `fvm_conv` (fp16 NHWC, bias / residual / ReLU in the epilogue; no dilation)."""
+    c = m.conv
+    return conv_ops.conv_fused(x, c.weight, c.bias, res, cast("tuple[int, int]", c.padding), c.stride, act)
+
+
+def _paa_e(m: PAA_e, x: torch.Tensor) -> torch.Tensor:
+    """`PAA_e.forward` channels-last: the four input 1x1 convs and `conv_res` as two GEMMs, the branches in place.
+
+    cuDNN ran each fp16 conv of the context modules NHWC with a layout transpose in and out, the BatchNorm-folded
+    bias as one more pass, the attention value / query / key convs separately and the concat as a copy.
+    """
+    x = x.contiguous(memory_format=torch.channels_last)
+    b, _, h, w = x.shape
+    rows = _rows(x)
+    (w0, b0), (wr, br) = m.__dict__[PAA_ATTR]
+    y = torch.addmm(b0, rows, w0.t()).view(b, h, w, -1).permute(0, 3, 1, 2)  # branch0 | conv0 of branches 1-3
+    res = torch.addmm(br, rows, wr.t()).view(b, h, w, -1).permute(0, 3, 1, 2)
+    d = m.branch0.conv.out_channels
+    for i, k in enumerate((m.branch1, m.branch2, m.branch3)):
+        sl = y[:, d * (i + 1) : d * (i + 2)]
+        c3 = k.conv3.conv
+        s = _attn2(k, _conv_cl(k.conv2, _conv_cl(k.conv1, sl)))
+        sl.copy_(F.conv2d(s, c3.weight, c3.bias, c3.stride, c3.padding, c3.dilation))  # dilated: cuDNN, NHWC
+    return _conv_cl(m.conv_cat, y, res, 1)
+
+
+def _paa_d(m: PAA_d, fs: list[torch.Tensor]) -> tuple[torch.Tensor, torch.Tensor]:
+    """`PAA_d.forward` channels-last (after `_paa_e`), its two attentions as `_attn2`."""
+    fx = fs[0]
+    fs = [fx] + [F.interpolate(f, size=fx.shape[-2:], mode="bilinear", align_corners=True) for f in fs[1:]]
+    fx = torch.cat([f.contiguous(memory_format=torch.channels_last) for f in fs[::-1]], dim=1)
+    fx = _conv_cl(m.conv2, _attn2(m, _conv_cl(m.conv1, fx)))
+    fx = _conv_cl(m.conv4, _conv_cl(m.conv3, fx))
+    return fx, m.conv5(fx)
+
+
+def _paa_nhwc(net: torch.nn.Module, device: torch.device) -> None:
+    """Run the context modules (`PAA_e`) and the decoder (`PAA_d`) channels-last (`_paa_e`, `_paa_d`)."""
+    fvm_conv.load(device)
+    for m in net.modules():
+        if isinstance(m, PAA_e):
+            m.__dict__[PAA_ATTR] = (
+                _stacked_1x1([m.branch0, m.branch1.conv0, m.branch2.conv0, m.branch3.conv0]),
+                _stacked_1x1([m.conv_res]),
+            )
+            for k in (m.branch1, m.branch2, m.branch3):
+                _prep_attn(k)
+                for c in (k.conv1, k.conv2, k.conv3):
+                    c.conv.to(memory_format=torch.channels_last)
+            m.conv_cat.conv.to(memory_format=torch.channels_last)
+            override(m, _paa_e)
+        elif isinstance(m, PAA_d):
+            _prep_attn(m)
+            for c in (m.conv1, m.conv2, m.conv3, m.conv4, m.conv5):
+                c.conv.to(memory_format=torch.channels_last)
+            override(m, _paa_d)
+
+
 CTX_SCALE_ATTR = "_ff_ctx_scale"
+PAA_ATTR = "_ff_paa"  # kernels, `_paa_nhwc`: a PAA_e's stacked input / residual 1x1 GEMMs (weight, bias)
+ATTN_ATTR = "_ff_attn"  # kernels, `_paa_nhwc`: the stacked Hattn / Wattn query, key, value GEMM (weight, bias)
+UNUSED_X_ATTR = "_ff_unused_x"  # kernels: attention0, whose refined features `forward_inspyre` discards
+SR_ATTR = "_ff_sr_conv"  # kernels, float16: the loaded `sr_conv` library for the SICA 3x3 conv + ReLU blocks
+# network side from which the SICA blocks use `sr_conv` (1024, RTX 5060 Ti: 77.3 -> 60.5 ms per image); at 384 it saves
+# ~1.3 of 28 ms eager, and inspyrenet-fast runs as a measured CUDA graph admitted for its current kernel set
+SR_MIN_SIZE = 768  # fixed: a speed threshold between the two variants, not an architecture value
 CTX_SCALE = 4096.0  # fixed: float16 range; base checkpoint context sums reach 1.6e5, key / value BN variances 5.4e10
 
 
@@ -229,17 +381,32 @@ class Kernels(Portable):
     # the eval BatchNorms after the decoder convs (SICA, the context branches) were a pass each: 5 ms of 86 in the SICA
     # modules alone (1024 x 1024, RTX 5060 Ti)
     fold = True
+    # >= SR_MIN_SIZE: context modules and decoder channels-last (`_paa_nhwc`; 1024, RTX 5060 Ti: 52.5 -> 47.5 ms per
+    # 1080p image). Not at 384: inspyrenet-fast's CUDA graph is admitted by a measured profile of its current code.
+    paa_nhwc = True
 
     def __init__(self, ctx: Context) -> None:
         """Prepare the accelerated inference path on the model device."""
         super().__init__(ctx)
-        swin_v1.fast(self.net.backbone)
+        sr_size = self.dtype == torch.float16 and ctx.device.type == "cuda" and ctx.params.size >= SR_MIN_SIZE
+        fp16_cuda = self.dtype == torch.float16 and ctx.device.type == "cuda"
+        swin_v1.fast(
+            self.net.backbone,
+            gemm=vit_gemm.load(ctx.device) if sr_size else None,
+            norm=window_norm if fp16_cuda and window_norm.load(ctx.device) else None,
+            attn=swin_attn if fp16_cuda and "swin_attn" in ctx.card.kernel_libs_on(ctx.device) else None,
+        )
         if self.dtype == torch.float16:
             for m in self.net.modules():
                 if isinstance(m, SICA):
                     for conv in (m.conv_query, m.conv_out1, m.conv_out2, m.conv_out3, m.conv_out4):
                         conv.to(memory_format=torch.channels_last)
+                    if sr_size and m.depth % 8 == 0 and m.in_channel % 8 == 0:
+                        m.__dict__[SR_ATTR] = sr_conv.load(ctx.device)
                     override(m, _sica_nhwc)
+            self.net.attention0.__dict__[UNUSED_X_ATTR] = True
+        if sr_size and self.paa_nhwc:
+            _paa_nhwc(self.net, ctx.device)
         self.mean = torch.tensor(IMAGENET_MEAN, device=ctx.device)
         self.std = torch.tensor(IMAGENET_STD, device=ctx.device)
         policy = ctx.params.cuda_graph_policy

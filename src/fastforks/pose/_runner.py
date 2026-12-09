@@ -36,7 +36,7 @@ from fastforks._core.lazy import lazy
 from fastforks._core.runner import Context, NoParams
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
 
     import torch
 
@@ -50,7 +50,9 @@ __all__ = [
     "Context",
     "Forward",
     "HostTopDown",
+    "MeshRunner",
     "NoParams",
+    "Pose3DRunner",
     "Runner",
     "TopDown",
     "in_buckets",
@@ -77,7 +79,15 @@ def in_buckets(forward: Callable[[torch.Tensor], torch.Tensor], crops: torch.Ten
     for chunk in crops.split(BUCKETS[-1]):
         p = chunk.shape[0]
         bucket = next(n for n in BUCKETS if n >= p)
-        padded = chunk if bucket == p else torch.cat([chunk, chunk.new_zeros(bucket - p, *chunk.shape[1:])])
+        padded = chunk
+        if bucket != p:  # in the crops' memory layout (channels-last crops stay channels-last)
+            last = chunk.dim() == 4 and not chunk.is_contiguous()  # noqa: PLR2004 - image crops
+            layout = torch.channels_last if last else torch.contiguous_format
+            padded = torch.empty(
+                (bucket, *chunk.shape[1:]), dtype=chunk.dtype, device=chunk.device, memory_format=layout
+            )
+            padded[:p] = chunk
+            padded[p:] = 0
         outs.append(forward(padded)[:p])
     return outs[0] if len(outs) == 1 else torch.cat(outs)
 
@@ -109,6 +119,8 @@ class Runner(core.Runner):
     batch = 1
     needs_boxes: ClassVar[bool] = True
     """Top-down: the call needs one box per person (one-stage families find the people themselves)."""
+    takes_intrinsics: ClassVar[bool] = False
+    """`__call__` also takes `intrinsics` `[3, 3]` (float32 pixels, on `ctx.device`): the image's camera."""
 
     @abc.abstractmethod
     def __call__(self, image: torch.Tensor, boxes: torch.Tensor | None) -> dict[str, torch.Tensor]:
@@ -127,6 +139,28 @@ class Runner(core.Runner):
     def estimate_batch(self, images: torch.Tensor, boxes: list[torch.Tensor]) -> list[dict[str, torch.Tensor]]:
         """`__call__` on each image of `[B, 3, H, W]` with its boxes (`TopDown` or batching one-stage: one call)."""
         return [self(images[i : i + 1], b) for i, b in enumerate(boxes)]
+
+
+class Pose3DRunner(Runner):
+    """A top-down runner that also places each person in 3D.
+
+    `__call__` returns the keypoint outputs and one output per `extra_shapes` entry, `[P, *shape]`.
+
+    Attributes:
+        extra_shapes: Per-person shape of every further output.
+    """
+
+    extra_shapes: Mapping[str, tuple[int, ...]]
+
+
+class MeshRunner(Pose3DRunner):
+    """A `Pose3DRunner` that also recovers a body mesh per person (`vertices` among `extra_shapes`).
+
+    Attributes:
+        faces: `[F, 3]` int64 vertex indices of the body model's mesh, counter-clockwise seen from outside.
+    """
+
+    faces: torch.Tensor
 
 
 class TopDown(Runner):
@@ -180,9 +214,13 @@ class HostTopDown(TopDown):
         centre, size = self.regions(np.concatenate(boxes).astype(np.float32))  # ty: ignore[invalid-argument-type] - an array runner: NumPy where the base is torch-typed
         cuts = np.cumsum(counts)[:-1]
         parts = zip(np.split(centre, cuts), np.split(size, cuts), strict=True)
-        crops = np.concatenate([self.crops(images[i : i + 1], c, s) for i, (c, s) in enumerate(parts)])  # ty: ignore[invalid-argument-type] - an array runner: NumPy where the base is torch-typed
-        out = {k: np.split(v, cuts) for k, v in self.people(crops, centre, size).items()}  # ty: ignore[invalid-argument-type] - an array runner: NumPy where the base is torch-typed
+        crops = self.join([self.crops(images[i : i + 1], c, s) for i, (c, s) in enumerate(parts)])  # ty: ignore[invalid-argument-type] - an array runner: NumPy where the base is torch-typed
+        out = {k: np.split(v, cuts) for k, v in self.people(crops, centre, size).items()}
         return [{k: v[i] for k, v in out.items()} for i in range(len(counts))]  # ty: ignore[invalid-return-type] - an array runner: NumPy where the base is torch-typed
+
+    def join(self, crops: list[Any]) -> Any:  # noqa: ANN401 - the runner's crop arrays
+        """The crops of several images as one batch (a runner whose crops stay on its device overrides this)."""
+        return np.concatenate(crops)
 
     def __call__(  # ty: ignore[invalid-method-override]
         self, image: np.ndarray, boxes: np.ndarray | None

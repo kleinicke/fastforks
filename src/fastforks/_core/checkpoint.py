@@ -23,6 +23,7 @@ import re
 import sys
 import threading
 import types
+import warnings
 import zipfile
 from collections import OrderedDict, defaultdict
 from collections.abc import Mapping
@@ -225,7 +226,9 @@ def restricted_load(path: Path, extra: Mapping[tuple[str, str], object] | None =
             with path.open("rb") as f:
                 return _module({**_base(), **extra}, path).load(f)
         if not extra:  # torch's own `weights_only` unpickler is the stricter one; ours is only for the extra globals
-            return torch.load(path, map_location="cpu", mmap=not legacy, weights_only=True)
+            with warnings.catch_warnings():  # torch announces its scan of sparse tensors: nothing to act on
+                warnings.filterwarnings("ignore", "Validating sparse tensor invariants", UserWarning)
+                return torch.load(path, map_location="cpu", mmap=not legacy, weights_only=True)
         table = {**_base(), **extra}
         return torch.load(
             path, map_location="cpu", mmap=not legacy, weights_only=False, pickle_module=_module(table, path)
@@ -502,6 +505,7 @@ def load_state_dict(
         from safetensors.torch import load_file  # noqa: PLC0415 - only for safetensors weights
 
         ckpt: object = load_file(path)
+        key = None  # a safetensors file is flat: the state dict itself (also a float16 copy of a nested checkpoint)
     elif _is_npz(path):  # numpy archive (e.g. a JAX checkpoint): arrays only, no pickles
         try:
             with np.load(path, allow_pickle=False) as z:
@@ -587,10 +591,12 @@ class _ScriptUnpickler(pickle.Unpickler):
         return window[:nbytes]
 
     def find_class(self, module: str, name: str) -> Any:  # noqa: ANN401 - pickle protocol
-        if module.startswith("__torch__."):
+        if module == "__torch__" or module.startswith("__torch__."):  # a script class, top level or nested
             return _ScriptObject
         if module == "torch.jit._pickle" and name in _SCRIPT_LISTS:  # typed-list wrappers: keep the value as is
             return _script_value
+        if (module, name) == ("torch", "UInt32Storage"):  # script archives name it; torch has no such class
+            return torch.uint32
         try:
             return _base()[module, name]
         except KeyError:
@@ -602,7 +608,7 @@ class _ScriptUnpickler(pickle.Unpickler):
             msg = f"{self.name}: unexpected persistent id {pid!r}"
             raise WeightsError(msg)
         _, kind, key, _, numel = pid
-        dtype = _storage_dtypes().get(kind)
+        dtype = torch.uint32 if kind is torch.uint32 else _storage_dtypes().get(kind)
         if dtype is None:
             msg = f"{self.name}: tensor data {key!r} has an unsupported storage type {kind!r}"
             raise WeightsError(msg)

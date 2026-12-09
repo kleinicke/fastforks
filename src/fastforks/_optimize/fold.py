@@ -15,6 +15,7 @@ import torch
 from torch import fx, nn
 
 from fastforks._core.patch import base_type, is_base, override
+from fastforks.shared.bn_fold import fold_conv_bn
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator
@@ -274,11 +275,12 @@ def fold_bn_hooks(model: nn.Module, size: int = 64) -> int:  # noqa: C901, PLR09
             rv, rm = bn.running_var, bn.running_mean
             assert rv is not None  # noqa: S101 - eval BN with running stats (hooked above)
             assert rm is not None  # noqa: S101
-            sc = (bn.weight.float() if bn.affine else 1) / torch.sqrt(rv.float() + bn.eps)
-            b = (bn.bias.float() if bn.affine else 0) - rm.float() * sc
-            c.weight.data = (c.weight.float() * sc.view(-1, 1, 1, 1)).to(c.weight.dtype)
-            cb = (c.bias.float() * sc + b) if c.bias is not None else b
-            c.bias = nn.Parameter(cb.to(c.weight.dtype))
+            w, cb = fold_conv_bn(
+                c.weight, c.bias, bn.weight if bn.affine else None, bn.bias if bn.affine else None, rm, rv, bn.eps,
+                div=True, dtype_out=c.weight.dtype,
+            )  # fmt: skip
+            c.weight.data = w
+            c.bias = nn.Parameter(cb)
         act, drop = getattr(bn, "act", None), getattr(bn, "drop", None)
         if isinstance(act, nn.Module) and not isinstance(act, nn.Identity):
             r = act if not isinstance(drop, nn.Module) or isinstance(drop, nn.Identity) else nn.Sequential(drop, act)
@@ -316,11 +318,34 @@ def fold_bn_hooks(model: nn.Module, size: int = 64) -> int:  # noqa: C901, PLR09
     return n
 
 
+def _plain_bn(m: nn.Module) -> bool:
+    """A BatchNorm2d subclass that is a BN [-> activation] (timm BatchNormAct2d without dropout)."""
+    return (
+        isinstance(m, nn.BatchNorm2d)
+        and base_type(m) is not nn.BatchNorm2d
+        and isinstance(getattr(m, "drop", nn.Identity()), nn.Identity)
+        and not m._forward_hooks
+        and not m._forward_pre_hooks
+    )
+
+
+class _BnLeafTracer(fx.Tracer):
+    """Torch's default tracer, but a plain BN subclass stays one call (inlined, `F.batch_norm` is unfoldable)."""
+
+    def is_leaf_module(self, m: nn.Module, module_qualified_name: str) -> bool:
+        return _plain_bn(m) or super().is_leaf_module(m, module_qualified_name)
+
+
 class _Tracer(fx.Tracer):
     """Modules with hooks stay calls (their hooks run), as do FX_LEAVES."""
 
     def is_leaf_module(self, m: nn.Module, module_qualified_name: str) -> bool:
-        return type(m).__name__ in FX_LEAVES or hooked(m) or super().is_leaf_module(m, module_qualified_name)
+        return (
+            type(m).__name__ in FX_LEAVES
+            or hooked(m)
+            or _plain_bn(m)
+            or super().is_leaf_module(m, module_qualified_name)
+        )
 
 
 def flatten(model: nn.Module) -> fx.GraphModule | None:
@@ -407,8 +432,24 @@ def _fuse(model: fx.GraphModule) -> fx.GraphModule:
 
     if any(hooked(m) for m in model.modules()):
         return model  # the retrace below would inline modules with hooks
-    gm = fx.GraphModule(model, _trace(fx.Tracer(), model))  # as torch's fuse: the same graph, so the same fusions
+    gm = fx.GraphModule(model, _trace(_BnLeafTracer(), model))  # as torch's fuse: the same graph, so the same fusions
     modules = dict(gm.named_modules())
+    for n in list(gm.graph.nodes):  # plain BN subclasses ==> nn.BatchNorm2d [-> act] so the exact-type pattern matches
+        if n.op == "call_module" and _plain_bn(modules[str(n.target)]):
+            bn = modules[str(n.target)]
+            plain = nn.BatchNorm2d(bn.num_features, bn.eps, bn.momentum, bn.affine, bn.track_running_stats)
+            plain.load_state_dict(bn.state_dict())
+            plain.to(bn.running_mean.device).eval()
+            replace_node_module(n, modules, plain)
+            act = getattr(bn, "act", None)
+            if act is not None and not isinstance(act, nn.Identity):
+                name = f"{n.target}_act".replace(".", "_")
+                gm.add_submodule(name, act)
+                modules[name] = act
+                with gm.graph.inserting_after(n):
+                    an = gm.graph.call_module(name, (n,))
+                n.replace_all_uses_with(an)
+                an.args = (n,)
     graph = copy.deepcopy(gm.graph)
     uses = module_uses(graph)
     for pattern in _FUSE_PATTERNS:

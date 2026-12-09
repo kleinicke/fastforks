@@ -14,12 +14,15 @@ from fastforks._core.half import half_weights
 from fastforks._core.patch import override
 from fastforks._core.volume_ops import corr_windows
 from fastforks.flow._runner import Forward, Runner
+from fastforks.kernels import cudnn_hacc, dpt_fused, fs, raft_flow
 from fastforks.kernels.flow_upsample import convex
-from fastforks.shared import mlx_wrap
+from fastforks.shared import mlx_wrap, precise_conv
+from fastforks.shared.cnn_kernels import fold_bn
 
 from .net.gma import Aggregate, Attention, rearrange
 from .net.layer import ConvNextBlock
 from .net.model import MEMFOF
+from .net.resnet import BasicBlock
 from .params import Params
 
 if TYPE_CHECKING:
@@ -73,6 +76,126 @@ def _refine_in_rows(block: ConvNextBlock, image: torch.Tensor) -> torch.Tensor:
     return result
 
 
+_FUSED: list = []
+_FS: list = []
+
+
+def _dwconv(dw: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
+    """Depthwise 7 x 7 conv + bias of a channels-last fp16 map with the tiled `fs` kernel (cuDNN: ~1 ms a call)."""
+    b, c, h, w = x.shape
+    if dw.kernel_size != (7, 7) or b != 1 or c % 8 or not _FS:
+        return dw(x)
+    if not hasattr(dw, "_wt"):
+        dw._wt = dw.weight.detach().float().view(-1, 49).t().contiguous()  # noqa: SLF001 - [(ky, kx), C]
+        dw._bf = dw.bias.detach().float().contiguous()  # noqa: SLF001
+    wt, bf = dw._wt, dw._bf  # noqa: SLF001
+    out = torch.empty_like(x)
+    _FS[0].launch("dwconv7_nhwc", ((w + 31) // 32, (h + 15) // 16, c // 8), (8, 16, 1), x, wt, bf, out, h, w, c)
+    return out
+
+
+def _refine_fused(block: ConvNextBlock, image: torch.Tensor) -> torch.Tensor:
+    """`ConvNextBlock.forward` in fp16 end to end: LayerNorm, GELU MLP, layer scale and residual in GEMM epilogues.
+
+    Autocast runs the LayerNorm in fp32 and casts its output, the MLP input and the residual sum back (about 16 ms of
+    copies in the 1080 x 1920 forward); here the tensors stay fp16 and the 2048-wide hidden layer is one GEMM + GELU.
+    """
+    f = _FUSED[0]
+    ln_w, ln_b, gamma = block._fused  # noqa: SLF001 - fp16 LayerNorm parameters and fp32 layer scale  # ty: ignore[not-iterable]
+    x = image if image.dtype == torch.float16 else image.half()
+    x = x.contiguous(memory_format=torch.channels_last)
+    b, c, h, w = x.shape
+    with torch.autocast("cuda", enabled=False):
+        y = F.layer_norm(_dwconv(block.dwconv, x).permute(0, 2, 3, 1), (c,), ln_w, ln_b, block.norm.eps)
+        hid = f.gemm(y.reshape(-1, c), block.pwconv1.weight, block.pwconv1.bias, act=f.gelu)
+        res = x.permute(0, 2, 3, 1).reshape(-1, c)
+        out = f.gemm(hid, block.pwconv2.weight, block.pwconv2.bias, scale=gamma, res=res)
+        return block.final(out.view(b, h, w, c).permute(0, 3, 1, 2))
+
+
+def _hacc_block_conv(
+    conv: torch.nn.Conv2d, x: torch.Tensor, res: torch.Tensor | None, *, relu: bool = True
+) -> torch.Tensor:
+    """The fp16-accumulate conv with the bias the cuDNN plan did not fuse, the residual and the ReLU in one kernel."""
+
+    def epilogue(y: torch.Tensor, bias: torch.Tensor | None) -> None:
+        raft_flow.bias_res_relu_(y, bias, res, relu=relu)
+
+    x = x if x.dtype == torch.float16 else x.half()
+    return cudnn_hacc.conv_half_acc(
+        x,
+        conv.weight,
+        conv.bias,
+        conv.padding,  # ty: ignore[invalid-argument-type]
+        conv.stride,
+        conv.dilation,
+        fuse_bias=True,
+        epilogue=epilogue,
+    )
+
+
+def _conv_bias_act(conv: torch.nn.Conv2d, x: torch.Tensor, res: torch.Tensor | None = None) -> torch.Tensor:
+    """`relu(conv(x) + bias [+ res])`: the conv without its bias, then the rest in one kernel (same fp16 roundings).
+
+    When the card lists `pad_conv` (marked per conv at build): one fp32-accumulating fused conv with the bias, residual
+    and ReLU on the fp32 sum (one rounding instead of two).
+    """
+    if getattr(conv, "_precise", False):
+        return precise_conv.conv(x, conv.weight, conv.bias, res, conv.padding, conv.stride, 1)  # ty: ignore[invalid-argument-type]
+    out = F.conv2d(x, conv.weight, None, conv.stride, conv.padding, conv.dilation, conv.groups)
+    return raft_flow.bias_res_relu_(out, conv.bias, res)
+
+
+def _plain(block: BasicBlock, x: torch.Tensor) -> bool:
+    """Whether the block's convolutions can run as cuDNN's fused conv + bias + ReLU (fp16 channels-last, no hacc)."""
+    return (
+        x.dtype == torch.float16
+        and x.is_contiguous(memory_format=torch.channels_last)
+        and not getattr(block.conv1, "_hacc", False)
+        and not getattr(block.conv2, "_hacc", False)
+        and block.conv1.weight.dtype == torch.float16
+        and block.conv1.bias is not None
+        and block.conv2.bias is not None
+    )
+
+
+def _basic_block(block: BasicBlock, x: torch.Tensor) -> torch.Tensor:
+    """ResNet block with the unfused conv bias, the residual add and the ReLUs fused (BatchNorms folded)."""
+    identity = x if block.downsample is None else block.downsample(x)
+    if _plain(block, x):
+        return _conv_bias_act(block.conv2, _conv_bias_act(block.conv1, x), identity)
+    if getattr(block.conv1, "_hacc", False):
+        out = _hacc_block_conv(block.conv1, x, None)
+    else:
+        out = block.relu(block.bn1(block.conv1(x)))
+    if getattr(block.conv2, "_hacc", False) and identity.dtype == torch.float16:
+        return _hacc_block_conv(block.conv2, out, identity)
+    return raft_flow.bias_res_relu_(block.bn2(block.conv2(out)), None, identity)
+
+
+def _hacc_conv(conv: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
+    """`Conv2d` with fp16 accumulation (cuDNN half-compute plan), fp16 in and out."""
+    x = x if x.dtype == torch.float16 else x.half()
+    return cudnn_hacc.conv_half_acc(
+        x,
+        conv.weight,
+        conv.bias,
+        conv.padding,  # ty: ignore[invalid-argument-type]
+        conv.stride,
+        conv.dilation,
+        fuse_bias=True,
+    )
+
+
+# Cards listing `pad_conv` (local only, none yet) run the fp32-accumulate block convs on its fused conv
+# (`shared.precise_conv`) instead of a cuDNN conv + the `bias_res_relu_` pass (results/kgap_trt/memfof_precise).
+
+# 3 x 3 convolutions run with fp16 accumulation: the head convolutions and the first two feature-encoder stages. Each
+# further one (fnet stage 3, the context encoder, the update block) pushes memfof-spring over its golden tolerance
+# (mean flow diff 1.1e-3 px vs 9.9e-4).
+_HACC_PREFIX = ("init_conv", "upsample_weight.0", "flow_head.0", "fnet.resnet.layer1", "fnet.resnet.layer2")
+
+
 class _Scaled(Runner):
     """Upstream `scale_and_forward_flow`: the network sees the pair resized by `2^scale`, the flow is resized back."""
 
@@ -107,6 +230,9 @@ class Portable(_Scaled):
         super().__init__(ctx)
         self.net = _net(ctx)
         self.fp16 = ctx.dtype == "float16"
+        if ctx.device.type == "mps":  # large GMA matrices are recomputed, not retained (small ones: upstream)
+            override(self.net.att, _attention_qk)
+            override(self.net.update_block.aggregator, _aggregate_sdpa)
         if ctx.device.type == "cuda" and self.fp16:
             for block in self.net.update_block.refine:
                 override(block, _refine_in_rows)
@@ -115,6 +241,11 @@ class Portable(_Scaled):
             self.net.to(memory_format=torch.channels_last)
 
     def _flow(self, image1: torch.Tensor, image2: torch.Tensor) -> torch.Tensor:
+        pixels = image1.shape[-2] * image1.shape[-1] // 256  # of the 1/16 features
+        if image1.device.type == "mps" and pixels**2 * 4 > _GMA_MATRIX_BYTES:
+            # a float32 volume per direction would not fit unified memory (2160 x 3840: 4.2 GB each)
+            corr_fn = functools.partial(_windows_in_chunks, self.net)
+            return self.net.forward_pair(image1, image2, self.ctx.params.iters, corr_fn=corr_fn, fp16=self.fp16)
         return self.net.forward_pair(image1, image2, self.ctx.params.iters, fp16=self.fp16)
 
     def __call__(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
@@ -142,27 +273,31 @@ def _kernel_lookup(k: CubinModule, f1: torch.Tensor, f2: torch.Tensor) -> Callab
         x = F.avg_pool2d(x, 2)
         pyr.append(x.permute(0, 2, 3, 1))
     side = 4 * 81
+    scale = 1 / math.sqrt(c)
 
     def lookup(coords: torch.Tensor) -> torch.Tensor:
         xy = coords.permute(0, 2, 3, 1).contiguous()
         out = torch.empty(b, h, w, side, dtype=torch.float16, device=coords.device)
-        for i in range(b):  # one warp per pixel, 8 warps per block
-            k.launch(
-                "corr_lookup_c1024_r4",
-                (-(-h * w // 8), 1, 1),
-                (256, 1, 1),
-                a[i],
-                *(p[i] for p in pyr),
-                h,
-                w,
-                xy[i],
-                out[i],
-                side,
-                1 / math.sqrt(c),
-            )
+        for i in range(b):
+            raft_flow.corr_lookup(k, "corr_tile_c1024_r4", a[i], [p[i] for p in pyr], h, w, xy[i], out[i], side, scale)
         return out.permute(0, 3, 1, 2)
 
     return lookup
+
+
+def _fold_batchnorms(net: torch.nn.Module) -> None:
+    """Fold each ResNet BatchNorm into the convolution before it; the `bn` becomes an identity."""
+    for mod in list(net.modules()):
+        if isinstance(mod, torch.nn.Sequential):
+            for i in range(len(mod) - 1):
+                if isinstance(mod[i], torch.nn.Conv2d) and isinstance(mod[i + 1], torch.nn.BatchNorm2d):
+                    fold_bn(mod[i], mod[i + 1])  # ty: ignore[invalid-argument-type]
+                    mod[i + 1] = torch.nn.Identity()
+        for name, child in list(mod.named_children()):
+            conv = getattr(mod, "conv" + name[2:], None) if name.startswith("bn") else None
+            if isinstance(child, torch.nn.BatchNorm2d) and isinstance(conv, torch.nn.Conv2d):
+                fold_bn(conv, child)
+                setattr(mod, name, torch.nn.Identity())
 
 
 class Kernels(Portable):
@@ -171,9 +306,29 @@ class Kernels(Portable):
     def __init__(self, ctx: Context) -> None:
         """Build the network and bind the lookup kernel."""
         super().__init__(ctx)
+        _fold_batchnorms(self.net)
         half_weights(self.net)  # the encoders and each recurrent update reuse the autocast weights
-        from fastforks.kernels import raft_flow  # noqa: PLC0415 - needs the kernel library
-
+        _FUSED[:] = [dpt_fused.load(ctx.device)]
+        _FS[:] = [fs.load(ctx.device)]
+        cudnn_hacc.load(ctx.device)
+        for name, m in self.net.named_modules():
+            if isinstance(m, torch.nn.Conv2d) and m.kernel_size == (3, 3) and name.startswith(_HACC_PREFIX):
+                override(m, _hacc_conv)
+                m._hacc = True  # noqa: SLF001 - read by `_basic_block`
+        for block in self.net.update_block.refine:
+            if block.gamma is not None and block.pwconv1.in_features % 8 == 0 and block.pwconv1.out_features % 8 == 0:  # ty: ignore[unresolved-attribute, unsupported-operator]
+                block._fused = (  # noqa: SLF001  # ty: ignore[invalid-assignment]
+                    block.norm.weight.detach().half(),  # ty: ignore[call-non-callable, unresolved-attribute]
+                    block.norm.bias.detach().half(),  # ty: ignore[call-non-callable, unresolved-attribute]
+                    block.gamma.detach().float().contiguous(),  # ty: ignore[call-non-callable]
+                )
+                override(block, _refine_fused)
+        precise = "pad_conv" in ctx.card.kernel_libs_on(ctx.device) and precise_conv.available(ctx.device)
+        for m in self.net.modules():
+            if isinstance(m, BasicBlock):
+                override(m, _basic_block)
+                for conv in (m.conv1, m.conv2):
+                    conv._precise = precise and conv.dilation == (1, 1) and conv.groups == 1  # noqa: SLF001  # ty: ignore[invalid-assignment]
         self.lookup = functools.partial(_kernel_lookup, raft_flow.load(ctx.device))
         head = self.net.upsample_weight[-1]
         # Only the second 9 x 16² logits produce the forward flow returned by this task.
@@ -197,7 +352,9 @@ class Kernels(Portable):
         return Runner.module(self)
 
 
-_GMA_MATRIX_BYTES = 1 << 30  # fixed: float32 attention matrix from which the MLX pass recomputes it (memory bound)
+_GMA_MATRIX_BYTES = 1 << 30  # fixed: float32 attention matrix from which MLX and MPS recompute it (memory bound)
+_QUERY_ROWS = 4096  # fixed: queries per attention call on Apple MPS (memory bound, not numerics)
+_WINDOW_PIXELS = 2048  # fixed: pixels per correlation lookup chunk on Apple MPS (memory bound, not numerics)
 
 
 def _windows(net: MEMFOF, f1: torch.Tensor, f2: torch.Tensor) -> Callable[[torch.Tensor], torch.Tensor]:
@@ -211,6 +368,26 @@ def _windows(net: MEMFOF, f1: torch.Tensor, f2: torch.Tensor) -> Callable[[torch
         levels.append(F.avg_pool2d(levels[-1], 2))
     radius, scale = net.corr_radius, f1.shape[1] ** -0.5
     return lambda coords: corr_windows(f1, levels, coords, radius, scale)
+
+
+def _windows_in_chunks(net: MEMFOF, f1: torch.Tensor, f2: torch.Tensor) -> Callable[[torch.Tensor], torch.Tensor]:
+    """`_windows` `_WINDOW_PIXELS` pixels at a time: the eager gather holds (2r + 2)^2 features per pixel."""
+    levels = [f2]
+    for _ in range(net.corr_levels - 1):
+        levels.append(F.avg_pool2d(levels[-1], 2))
+    radius, scale = net.corr_radius, f1.shape[1] ** -0.5
+    h, w = f1.shape[-2:]
+    rows = f1.flatten(2).unsqueeze(2)
+
+    def lookup(coords: torch.Tensor) -> torch.Tensor:
+        xy = coords.flatten(2).unsqueeze(2)
+        parts = [
+            corr_windows(a, levels, c, radius, scale)
+            for a, c in zip(rows.split(_WINDOW_PIXELS, -1), xy.split(_WINDOW_PIXELS, -1), strict=True)
+        ]
+        return torch.cat(parts, -1).view(f1.shape[0], -1, h, w)
+
+    return lookup
 
 
 def _attention_qk(att: Attention, fmap: torch.Tensor) -> torch.Tensor | tuple[torch.Tensor, torch.Tensor]:
@@ -232,7 +409,11 @@ def _aggregate_sdpa(
     _, _, h, w = fmap.shape
     v = rearrange(agg.to_v(fmap), "b (h d) x y -> b h (x y) d", h=agg.heads)
     q, k = attn
-    out = F.scaled_dot_product_attention(q, k, v.to(q.dtype), scale=1.0)
+    v = v.to(q.dtype)
+    if q.device.type == "mps":  # one call materialises the whole N x N matrix there: query rows in chunks
+        out = torch.cat([F.scaled_dot_product_attention(part, k, v, scale=1.0) for part in q.split(_QUERY_ROWS, 2)], 2)
+    else:
+        out = F.scaled_dot_product_attention(q, k, v, scale=1.0)
     out = rearrange(out, "b h (x y) d -> b (h d) x y", x=h, y=w)
     if agg.project is not None:
         out = agg.project(out)

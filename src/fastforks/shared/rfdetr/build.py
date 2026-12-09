@@ -75,6 +75,35 @@ def network(a: Arch) -> torch.nn.Module:
     return cast("torch.nn.Module", build_model(SimpleNamespace(**args)))
 
 
+def channels_last_projector(net: Any) -> None:  # noqa: ANN401 - lazy vendored LWDETR API
+    """CUDA: DINOv2 feature maps as channels-last views, projector convs channels-last (weights and input).
+
+    cuDNN ran these convs NHWC behind layout transposes; the outputs stay bit-identical without the NCHW copies, the
+    LayerNorm permute copies and the transposes (kgap_trt/det_cl). The stage-entry 1x1 convs over the concatenated
+    levels (`C2f.cv1`) keep NCHW: channels-last, cuDNN picks another kernel for some of them (rf-detr-m: 1536 -> 256
+    at 36 x 36, outputs differ).
+    """
+    import torch  # noqa: PLC0415 - lazy
+
+    from .net.models.backbone.dinov2_with_windowed_attn import (  # noqa: PLC0415 - lazy vendored import
+        WindowedDinov2WithRegistersBackbone,
+    )
+    from .net.models.backbone.projector import C2f, ConvX, MultiScaleProjector  # noqa: PLC0415 - lazy vendored import
+
+    for module in net.modules():
+        if isinstance(module, WindowedDinov2WithRegistersBackbone):
+            module.channels_last_features = True
+        elif isinstance(module, MultiScaleProjector):
+            module.to(memory_format=torch.channels_last)
+            entry = {id(m.cv1) for m in module.modules() if isinstance(m, C2f)}
+            for conv in module.modules():
+                if isinstance(conv, ConvX):
+                    if id(conv) in entry:
+                        conv.to(memory_format=torch.contiguous_format)
+                    else:
+                        conv.channels_last = True
+
+
 def export_path(net: Any) -> None:  # noqa: ANN401 - lazy vendored LWDETR API
     """Select the authors' inference path (`export()`: tuple outputs, precomputed position encodings), once."""
     if net._export:  # noqa: SLF001 - upstream flag

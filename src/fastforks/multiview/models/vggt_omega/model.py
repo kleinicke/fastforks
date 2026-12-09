@@ -12,9 +12,10 @@ embed (24 blocks) and aggregator (24 frame + 24 inter-frame blocks) with fp16 we
 residual stream (upstream runs them under bf16 autocast with fp32 LayerNorms and RoPE), the k-bias mask folded into the
 qkv bias, LayerScale + residual as addcmul into the fp32 stream; DPT dense head fp16 channels-last with the two final
 1x1 convs (depth / confidence) as one fp32 linear; camera head fp32 as upstream. Kernels = `kernels`: the `fastbb`
-head-dim-64 flash kernel with fp16 accumulation, fp16-accumulate GEMMs except the MLP fc2, and the Triton fusions as
-the `vggt_omega` CUDA kernels (LayerNorm fp32 -> fp16, residual add + LayerNorm, in-place q / k LayerNorm + RoPE with
-the softmax scale folded into q: the flash kernel accumulates q k^T in fp16, unscaled q overflows on real views).
+head-dim-64 flash kernel with fp16 accumulation, fp16-accumulate `dpt_fused` GEMMs (fc1 with its GELU epilogue), and
+the Triton fusions as the `vggt_omega` CUDA kernels (LayerNorm fp32 -> fp16, residual add + LayerNorm, in-place q / k
+LayerNorm + RoPE with the softmax scale folded into q: the flash kernel accumulates q k^T in fp16, unscaled q
+overflows on real views).
 """
 
 from __future__ import annotations
@@ -22,9 +23,7 @@ from __future__ import annotations
 import contextlib
 import contextvars
 import itertools
-import math
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any
 
 import torch
 import torch.nn.functional as F
@@ -40,31 +39,15 @@ from .net.models.aggregator import slice_expand_and_flatten
 from .net.models.heads.utils import create_uv_grid, position_grid_to_embed
 from .net.models.vggt_omega import VGGTOmega
 from .net.utils.pose_enc import encoding_to_camera
+from .params import PATCH, Params, network_size
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterable, Iterator
 
     from fastforks.multiview._runner import Context
 
-PATCH = 16  # fixed: the ViT patch size
 _POS_SIZES = 20  # fixed: cache policy, head position tables: five per input size (~11 MB near 384 x 512)
 SMALL_WORK = 2.2e5  # fixed: B * N * C below this: torch SDPA (fastbb's threshold)
-
-
-@dataclass(frozen=True)
-class Params:
-    """Load options."""
-
-    area_side: int  # upstream "balanced" resolution: about (area_side / 16)^2 patches per view
-    stream: bool = False
-
-
-def network_size(h: int, w: int, area_side: int) -> tuple[int, int]:
-    """Network input size for an `h x w` image: upstream `_balanced_target_shape` (multiples of 16)."""
-    tokens = (area_side // PATCH) ** 2
-    wp = math.sqrt(tokens / (h / max(w, 1)))
-    hp = tokens / wp
-    return max(1, round(hp)) * PATCH, max(1, round(wp)) * PATCH
 
 
 def _net(ctx: Context) -> VGGTOmega:
@@ -468,20 +451,21 @@ class Portable(_Fast):
 
 
 class Kernels(_Fast):
-    """kernels: `fastbb` flash attention (fp16 accumulation), fp16-acc GEMMs (not fc2), `vggt_omega` fusions."""
+    """kernels: `fastbb` flash attention (fp16 accumulation), fp16-acc `dpt_fused` GEMMs, `vggt_omega` fusions."""
 
     gacc = True
     dense_chunk = 2  # bound full-resolution features while refining multiple views
 
     def __init__(self, ctx: Context) -> None:  # noqa: D107
         super().__init__(ctx)
-        from fastforks.kernels import fastbb  # noqa: PLC0415 - kernels only
+        from fastforks.kernels import dpt_fused, fastbb  # noqa: PLC0415 - kernels only
 
         fastbb.load(ctx.device)
         self.flash = fastbb.Flash64("hh")
         from fastforks.kernels import vggt_omega  # noqa: PLC0415 - kernels only
 
         self.kv = vggt_omega.load(ctx.device)
+        self.dpt = dpt_fused.load(ctx.device)
         self.max_c = vggt_omega.LN_MAX_C
         self.qk_rows = vggt_omega.QK_ROWS
 
@@ -550,19 +534,17 @@ class Kernels(_Fast):
         if not x.is_contiguous():
             msg = "VGGT-Omega kernels: the residual stream must be contiguous"
             raise ValueError(msg)
-        qkv = F.linear(self.ln(x, p.n1, p.eps1), p.wqkv, p.bqkv).view(b, n, 3, p.heads, c // p.heads)
-        o = F.linear(self._qk_attn(p, qkv, rope, pre), p.wp, p.bp)
+        qkv = self.dpt.gemm(self.ln(x, p.n1, p.eps1), p.wqkv, p.bqkv).view(b, n, 3, p.heads, c // p.heads)
+        o = self.dpt.gemm(self._qk_attn(p, qkv, rope, pre), p.wp, p.bp)
         del qkv
         x1 = torch.empty_like(x)
         y = torch.empty(b * n, c, device=x.device, dtype=torch.float16)
         self._ln_launch("omega_add_ln", b * n, x, o, p.g1, x1, y, p.n2[0], p.n2[1], c, p.eps2)
         del o
-        hdn = F.linear(y, p.w1, p.b1)
+        hdn = self.dpt.gemm(y, p.w1, p.b1, act=self.dpt.gelu)  # fc1 + bias + erf GELU in one epilogue
         del y
-        torch.ops.aten.gelu_(hdn)
-        torch.backends.cuda.matmul.allow_fp16_accumulation = False  # fc2 accumulates in fp32 (`nofc2`)
-        o = F.linear(hdn, p.w2, p.b2)
-        torch.backends.cuda.matmul.allow_fp16_accumulation = True
+        # fc2 accumulates in fp16 too: ETH3D (13 sets) AbsRel / a2 / a5 / a10 as with fp32 accumulation, -13 % runtime
+        o = self.dpt.gemm(hdn, p.w2, p.b2)
         return x1.addcmul_(o.view(b, n, c), p.g2)
 
     def attention(self, q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, scale: float) -> torch.Tensor:
@@ -581,41 +563,6 @@ class _Upstream(Portable):
         return self.net(x)
 
 
-class _MlxPortable(_Common):
-    """Apple MLX: the network written in MLX operations (`mlx_net`) from the checkpoint's tensors."""
-
-    dtypes = ("float32", "float16")
-    module = Runner.module  # the MLX network is not exportable
-    CACHE_MB: ClassVar[dict[str, int]] = {"*": 128}  # the buffer cache this mode asks for, by variant ('*': all)
-
-    def __init__(self, ctx: Context) -> None:
-        """The MLX network from the conversion cache (the first load converts the checkpoint's weights)."""
-        super().__init__(ctx)
-        from fastforks.shared import mlx_port  # noqa: PLC0415 - imports mlx
-
-        from . import mlx_net  # noqa: PLC0415 - imports mlx
-
-        path = ctx.weights()[0]
-        self.mlx = mlx_port.recorded(
-            ctx,
-            mlx_net.LAYOUT,
-            lambda sd: mlx_net.MlxVggtOmega(sd, ctx.dtype),
-            real=ctx.state_dict,
-            skeleton=lambda: mlx_port.header_skeleton(path),
-            sources=mlx_net.SOURCES,
-        )
-        if mb := self.CACHE_MB.get(ctx.variant.id, self.CACHE_MB.get("*", 0)):  # held while this runner lives
-            from fastforks._core.mlx import request_cache  # noqa: PLC0415 - MLX only
-
-            request_cache(self, mb)
-
-    def predict(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
-        """Images `[1, S, 3, hn, wn]` in `[0, 1]` -> upstream prediction dict (`[1, S, ...]`)."""
-        from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - imports mlx
-
-        return {k: to_torch(v)[None] for k, v in self.mlx(to_mx(x[0].float())).items()}
-
-
-RUNNERS = {"portable": Portable, "kernels": Kernels, "portable_mlx": _MlxPortable}
+RUNNERS = {"portable": Portable, "kernels": Kernels}
 # FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the graph port the hand-written network replaced
 GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(_Upstream)}

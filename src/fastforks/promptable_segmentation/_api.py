@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import numbers
 import warnings
 from dataclasses import dataclass, field, replace
@@ -9,6 +10,7 @@ from typing import TYPE_CHECKING, Any, Literal, TypeAlias, cast, overload
 
 import numpy as np
 
+from fastforks._core import arrays, registry
 from fastforks._core import model as core
 from fastforks._core.api import task_api
 from fastforks._core.arguments import typo_checked_load, warn_renamed
@@ -17,13 +19,14 @@ from fastforks._core.errors import InputError, ModelNotFoundError
 from fastforks._core.image import ImageLike, is_batch, to_rgb_batch
 from fastforks._core.instances import Instances
 from fastforks._core.lazy import lazy
+from fastforks._core.linux_graph_defaults import ConceptDecode, PromptDecode
 from fastforks._core.model import Backend, Dtype, ModeArg
 from fastforks._core.outputs import MapOutputs, NumpyOutputs
 from fastforks._core.upload import device_tensor, to_device
 
 if TYPE_CHECKING:
     import os
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Callable, Mapping, Sequence
 
     import torch
 
@@ -83,19 +86,27 @@ def _threshold(value: object) -> float:
     return float(value)
 
 
-def _boxes_tensor(t: torch.Tensor) -> torch.Tensor:
+def _boxes_tensor(t: Any) -> Any:  # noqa: ANN401 - tensor or array
     """Box prompts: no boxes (`[]` from a detector that found nothing) become `[0, 4]`; flipped boxes raise."""
-    if t.numel() == 0:
+    if _numel(t) == 0:
         return t.reshape(0, 4)
-    if t.device.type == "cpu" and t.shape[-1] == 4:  # noqa: PLR2004 - no device sync for a prompt already on the GPU
+    host = isinstance(t, np.ndarray) or t.device.type == "cpu"  # no device sync for a prompt already on the GPU
+    if host and t.shape[-1] == 4:  # noqa: PLR2004 - (x0, y0, x1, y1)
         _check_flipped(t.reshape(-1, 4))
     return t
 
 
-def _check_flipped(boxes: torch.Tensor) -> None:
+def _numel(t: Any) -> int:  # noqa: ANN401 - tensor or array
+    """The number of elements of a tensor or array."""
+    return t.size if isinstance(t, np.ndarray) else t.numel()
+
+
+def _check_flipped(boxes: Any) -> None:  # noqa: ANN401 - tensor or array
     """Raise `InputError` for a box `(x0, y0, x1, y1)` with `x1 < x0` or `y1 < y0` (a flipped box)."""
-    if bad := torch.nonzero((boxes[:, 2] < boxes[:, 0]) | (boxes[:, 3] < boxes[:, 1]))[:, 0].tolist():
-        msg = f"input_boxes are (x0, y0, x1, y1) with x1 >= x0 and y1 >= y0; box {bad[0]} is {boxes[bad[0]].tolist()}"
+    flipped = (boxes[:, 2] < boxes[:, 0]) | (boxes[:, 3] < boxes[:, 1])
+    if bool(flipped.any()):
+        bad = flipped.tolist().index(True)
+        msg = f"input_boxes are (x0, y0, x1, y1) with x1 >= x0 and y1 >= y0; box {bad} is {boxes[bad].tolist()}"
         raise InputError(msg)
 
 
@@ -269,7 +280,10 @@ class PromptableSegmentationModel(core.Model):
         Raises:
             InputError: Unsupported or too small image.
         """
-        return self._embed_tensor(self._to_batch(image))
+        emb = self._embed_tensor(self._to_batch(image))
+        if self._device is arrays.HOST and arrays.get_outputs() == "torch":  # an array runner: tensors as before
+            return replace(emb, features=arrays.convert(dict(emb.features), "torch"))
+        return emb
 
     def _to_batch(self, image: ImageLike) -> torch.Tensor:
         """`image` as a checked `[B, 3, H, W]` batch on the device."""
@@ -281,9 +295,9 @@ class PromptableSegmentationModel(core.Model):
         """The image encoder on a batch from `_to_batch`."""
         size = (int(x.shape[-2]), int(x.shape[-1]))
         b = max(1, self._runner.batch or x.shape[0])
-        with self._session():
+        with self._session(graph_input=x):
             parts = [self._runner.embed(x[i : i + b]) for i in range(0, x.shape[0], b)]
-        features = parts[0] if len(parts) == 1 else {k: torch.cat([p[k] for p in parts]) for k in parts[0]}
+        features = parts[0] if len(parts) == 1 else {k: arrays.cat([p[k] for p in parts]) for k in parts[0]}
         return ImageEmbeddings(features, size, self.variant.ref, self.backend, self.options)
 
     @overload
@@ -383,15 +397,19 @@ class PromptableSegmentationModel(core.Model):
         prompts, batched = self._prompts(given)
         # the point check reads the caller's (host) arrays: on the device copies it waited for the image encoder
         # (six host syncs), so the prompt decoder could not be launched while the encoder ran
-        host = {k: _numeric(k, given[k], _PROMPTS[k][2]) for k in ("input_points", "input_labels") if k in prompts}
+        numeric = self._numeric
+        host = {k: numeric(k, given[k], _PROMPTS[k][2]) for k in ("input_points", "input_labels") if k in prompts}
         emb = self._embedding(image)
         _check_points_in_image(host, emb.image_size)
         p = next(iter(prompts.values())).shape[0]
         if p == 0:  # an empty prompt batch (e.g. a detector found nothing): an empty result, no model run
             return self._no_masks(emb, multimask_output)
-        with self._session():
+        points_only = set(prompts) == {"input_points", "input_labels"}
+        with self._session(
+            graph_input=PromptDecode(prompts["input_points"], prompts["input_labels"]) if points_only else None
+        ):
             out = self._runner.predict(
-                dict(emb.features),
+                self._features(emb),
                 emb.image_size,
                 points=prompts.get("input_points"),
                 labels=prompts.get("input_labels"),
@@ -401,11 +419,11 @@ class PromptableSegmentationModel(core.Model):
             )
             m = out["iou_scores"].shape[-1] if "iou_scores" in out and multimask_output else 1
             self._check_outputs(out, {"pred_masks": (p, m, *self._runner.mask_size), "iou_scores": (p, m)})
-            low = out["pred_masks"].float()
+            low = arrays.float32(out["pred_masks"])
             masks = self._runner.binary_masks(low, emb.image_size)
             if (c := self._runner.low_res_clamp) is not None:
-                low = low.clamp(-c, c)
-        maps = {"masks": masks, "iou_scores": out["iou_scores"].float(), "pred_masks": low}
+                low = low.clip(-c, c)
+        maps = {"masks": masks, "iou_scores": arrays.float32(out["iou_scores"]), "pred_masks": low}
         if not batched:
             maps = {k: v[0] for k, v in maps.items()}
         return PromptableSegmentationResult(
@@ -466,12 +484,16 @@ class PromptableSegmentationModel(core.Model):
             if any(v is not None for v in (input_points, input_labels, input_boxes)):
                 msg = "video takes input_masks or input_points / input_boxes, not both"
                 raise InputError(msg)
-            m = _numeric("input_masks", input_masks, "float32")
+            m = self._numeric("input_masks", input_masks, "float32")
             batched = m.ndim == 3  # noqa: PLR2004 - [P, H, W]
             if m.ndim not in {2, 3} or tuple(m.shape[-2:]) != size:
                 msg = f"input_masks must be [P, H, W] (or [H, W]) at the frame size {size}, got {tuple(m.shape)}"
                 raise InputError(msg)
-            prompts = {"input_masks": (m if batched else m[None]).ne(0).float().to(self._device)}
+            m = m if batched else m[None]
+            if self._device is arrays.HOST:
+                prompts = {"input_masks": (m != 0).astype(np.float32)}
+            else:
+                prompts = {"input_masks": m.ne(0).float().to(self._device)}
         else:
             given = {"input_points": input_points, "input_labels": input_labels, "input_boxes": input_boxes}
             kinds = self._runner.video_prompts or self.prompts
@@ -491,21 +513,16 @@ class PromptableSegmentationModel(core.Model):
             )
         if not batched:
             out = {k: v[:, 0] for k, v in out.items()}
-        return self._move_result(
-            VideoSegmentationResult(
-                out["masks"],
-                out["pred_masks"],
-                out["object_score_logits"],
-                self.variant.ref,
-                self.backend,
-                self.options,
-            )
+        result = VideoSegmentationResult(
+            out["masks"], out["pred_masks"], out["object_score_logits"], self.variant.ref, self.backend, self.options
         )
+        return self._finish(result, arrays.get_outputs())
 
     def _frame(self, video: Sequence[ImageLike] | np.ndarray | torch.Tensor, t: int) -> torch.Tensor:
         """Frame `t` as a checked `[1, 3, H, W]` batch on the device."""
         v = video[t]
-        if isinstance(v, torch.Tensor):  # a host frame: pinned and async, not a copy that waits for the GPU
+        # a host tensor frame: pinned and async, not a copy that waits for the GPU
+        if self._device is not arrays.HOST and isinstance(v, torch.Tensor):
             v = to_device(v, self._device)
         x = self._to_batch(cast("ImageLike", v))
         if x.shape[0] != 1:
@@ -549,19 +566,30 @@ class PromptableSegmentationModel(core.Model):
         ex_boxes = _normalised(ex_boxes, size)
         emb = self._embedding(image if x is None else self._embed_tensor(x))
         h, w = emb.image_size
-        with self._session():
-            out = self._runner.selected_concepts(dict(emb.features), text, ex_boxes, ex_labels, threshold=threshold)
-            boxes = out["boxes"] * device_tensor([w, h, w, h], device=self._device, dtype=torch.float32)
+        host = self._device is arrays.HOST  # an array runner: NumPy in and out
+        with self._session(graph_input=ConceptDecode((h, w))):
+            features = self._features(emb)
+            out: dict[str, Any] = self._runner.selected_concepts(
+                features, text, ex_boxes, ex_labels, threshold=threshold
+            )
+            if host:
+                boxes: Any = out["boxes"] * np.array([w, h, w, h], np.float32)
+            else:
+                boxes = out["boxes"] * device_tensor([w, h, w, h], device=self._device, dtype=torch.float32)
             if len(boxes):
                 masks = self._runner.binary_masks(out["pred_masks"][:, None], (h, w))[:, 0]
-            else:  # nothing found: no zero-batch interpolation
+            elif host:  # nothing found: no zero-batch interpolation
+                masks = cast("Any", np.zeros((0, h, w), np.bool_))
+            else:
                 masks = torch.zeros((0, h, w), dtype=torch.bool, device=self._device)
         return ConceptSegmentationResult(boxes, out["scores"], None, masks, (), self.variant.ref, self.backend, options)
 
     def _check_exemplars(
         self, boxes: PromptLike | None, labels: PromptLike | None, text: str | None
-    ) -> tuple[torch.Tensor | None, torch.Tensor | None]:
-        """Checked exemplar boxes `[N, 4]` in pixels and labels `[N]` (long) on the CPU; `None` for no boxes.
+    ) -> tuple[Any, Any]:
+        """Checked exemplar boxes `[N, 4]` in pixels and labels `[N]` (int64) on the host; `None` for no boxes.
+
+        CPU tensors, or NumPy arrays for an array runner.
 
         Raises:
             InputError: Not a `boxes` model, bad shape / labels, more than `MAX_EXEMPLARS` boxes, a box with
@@ -572,8 +600,10 @@ class PromptableSegmentationModel(core.Model):
         if "boxes" not in self.prompts:
             msg = f"{self.variant.ref} takes no boxes prompts (takes: {sorted(self.prompts)})"
             raise InputError(msg)
-        b = _numeric("input_boxes", boxes, "float32").cpu()
-        if b.numel() == 0:  # an empty exemplar set (e.g. a detector found nothing)
+        host = self._device is arrays.HOST
+        b = self._numeric("input_boxes", boxes, "float32")
+        b = b if host else b.cpu()
+        if _numel(b) == 0:  # an empty exemplar set (e.g. a detector found nothing)
             b = b.reshape(0, 4)
         elif b.ndim == 1:
             b = b[None]
@@ -584,9 +614,11 @@ class PromptableSegmentationModel(core.Model):
         if n > MAX_EXEMPLARS:
             msg = f"at most {MAX_EXEMPLARS} exemplar boxes per call, got {n}"
             raise InputError(msg)
-        lab = None if labels is None else _exemplar_labels(labels, n)
-        if bad := torch.nonzero((b[:, 2] <= b[:, 0]) | (b[:, 3] <= b[:, 1]))[:, 0].tolist():
-            msg = f"input_boxes need x1 > x0 and y1 > y0; box {bad[0]} is {b[bad[0]].tolist()}"
+        lab = None if labels is None else _exemplar_labels(labels, n, self._numeric)
+        bad = ((b[:, 2] <= b[:, 0]) | (b[:, 3] <= b[:, 1])).tolist()
+        if True in bad:
+            i = bad.index(True)
+            msg = f"input_boxes need x1 > x0 and y1 > y0; box {i} is {b[i].tolist()}"
             raise InputError(msg)
         if n == 0:
             if text is None:
@@ -615,19 +647,25 @@ class PromptableSegmentationModel(core.Model):
         if is_batch(image):
             msg = "prompt calls take one image; use get_image_embeddings() for a batch and call once per emb[i]"
             raise InputError(msg)
-        return self.get_image_embeddings(image)
+        return self._embed_tensor(self._to_batch(image))
+
+    def _features(self, emb: ImageEmbeddings) -> dict[str, Any]:
+        """The feature maps of `emb` as the runner takes them (an array runner: NumPy, also from torch embeddings)."""
+        if self._device is arrays.HOST:
+            return {k: arrays.to_numpy(v) for k, v in emb.features.items()}
+        return dict(emb.features)
 
     def _no_masks(self, emb: ImageEmbeddings, multimask: bool) -> PromptableSegmentationResult:  # noqa: FBT001
         """The result of an empty prompt batch (`P = 0`): `[0, M, H, W]` masks, `[0, M]` scores."""
         m, (h, w), (mh, mw) = _MULTIMASK if multimask else 1, emb.image_size, self._runner.mask_size
-        return PromptableSegmentationResult(
-            torch.zeros((0, m, h, w), dtype=torch.bool, device=self._device),
-            torch.zeros((0, m), device=self._device),
-            torch.zeros((0, m, mh, mw), device=self._device),
-            self.variant.ref,
-            self.backend,
-            self.options,
-        )
+        shapes = ((0, m, h, w), (0, m), (0, m, mh, mw))
+        empty: list[Any]
+        if self._device is arrays.HOST:  # an array runner
+            empty = [np.zeros(s, t) for s, t in zip(shapes, (np.bool_, np.float32, np.float32), strict=True)]
+        else:
+            empty = [torch.zeros(shapes[0], dtype=torch.bool, device=self._device)]
+            empty += [torch.zeros(s, device=self._device) for s in shapes[1:]]
+        return PromptableSegmentationResult(*empty, self.variant.ref, self.backend, self.options)
 
     def _prompts(
         self, given: dict[str, PromptLike], kinds: frozenset[str] | None = None
@@ -652,12 +690,12 @@ class PromptableSegmentationModel(core.Model):
             if kind not in kinds:
                 msg = f"{self.variant.ref} takes no {kind} prompts (takes: {sorted(kinds)})"
                 raise InputError(msg)
-            t = _numeric(name, value, dtype)
+            t = self._numeric(name, value, dtype)
             if name == "input_boxes":
                 t = _boxes_tensor(t)
             caller[name] = tuple(t.shape)
             if name == "input_labels":
-                _check_point_labels(value)
+                _check_point_labels(value, self._device)
             if t.ndim not in {dims, dims - 1}:
                 msg = f"{name} must have {dims} (or {dims - 1}, without P) dims, got shape {tuple(t.shape)}"
                 raise InputError(msg)
@@ -671,6 +709,10 @@ class PromptableSegmentationModel(core.Model):
                 msg = f"no prompt given: input_points has no points (shape {caller['input_points']})"
                 raise InputError(msg)
         return out, True in batched
+
+    def _numeric(self, name: str, value: PromptLike, dtype: str) -> Any:  # noqa: ANN401 - tensor or array
+        """`_numeric` as the runner takes it: a tensor, or a NumPy array for an array runner (without torch)."""
+        return (_host_numeric if self._device is arrays.HOST else _numeric)(name, value, dtype)
 
     def _check_prompt_shapes(self, p: dict[str, torch.Tensor], caller: dict[str, tuple[int, ...]]) -> None:
         """Check the batched prompts `p`; errors name the shapes the caller passed (`caller`)."""
@@ -791,12 +833,12 @@ class InContextSegmentationModel(PromptableSegmentationModel):
         refs, sizes = self._references(reference_images)
         masks = _reference_masks(reference_masks, sizes, self._device)
         with self._session():
-            out = self._runner.segment_reference(emb.features["features"], refs, masks)
+            out = self._runner.segment_reference(self._features(emb)["features"], refs, masks)
             h, w = out["similarity"].shape
             self._check_outputs(out, {"masks": (h, w), "similarity": (h, w)})
             mask = self._runner.upsample(out["masks"], emb.image_size)
         return InContextSegmentationResult(
-            mask, out["similarity"].float(), self.variant.ref, self.backend, self.options
+            mask, arrays.float32(out["similarity"]), self.variant.ref, self.backend, self.options
         )
 
     def _references(
@@ -810,12 +852,13 @@ class InContextSegmentationModel(PromptableSegmentationModel):
                 msg = "reference_images is empty: pass at least one reference image"
                 raise InputError(msg)
             embs = [
-                self._checked(i) if isinstance(i, ImageEmbeddings) else self.get_image_embeddings(i) for i in images
+                self._checked(i) if isinstance(i, ImageEmbeddings) else self._embed_tensor(self._to_batch(i))
+                for i in images
             ]
         else:
-            embs = [self.get_image_embeddings(cast("ImageLike", images))]
+            embs = [self._embed_tensor(self._to_batch(cast("ImageLike", images)))]
         sizes = [e.image_size for e in embs for _ in range(len(e))]
-        return torch.cat([e.features["features"] for e in embs]), sizes
+        return arrays.cat([self._features(e)["features"] for e in embs]), sizes
 
     def _checked(self, emb: ImageEmbeddings) -> ImageEmbeddings:
         """Embeddings of this model (any count)."""
@@ -828,15 +871,16 @@ class InContextSegmentationModel(PromptableSegmentationModel):
 def _reference_masks(
     masks: PromptLike | Sequence[PromptLike], sizes: list[tuple[int, int]], device: torch.device
 ) -> list[torch.Tensor]:
-    """One `[H, W]` bool mask per reference on `device`.
+    """One `[H, W]` bool mask per reference on `device` (an array runner: NumPy).
 
     Raises:
         InputError: Not one mask per reference, or a mask not at its reference's size.
     """
+    numeric: Any = functools.partial(_host_numeric if device is arrays.HOST else _numeric, dtype="float32")
     if isinstance(masks, list | tuple) and len(masks) == len(sizes) and not all(np.isscalar(m) for m in masks):
-        items = [_numeric("reference_masks", m, "float32") for m in masks]
+        items = [numeric("reference_masks", m) for m in masks]
     else:
-        t = _numeric("reference_masks", cast("PromptLike", masks), "float32")
+        t = numeric("reference_masks", cast("PromptLike", masks))
         items = [t] if t.ndim == 2 else list(t)  # noqa: PLR2004 - [H, W]
     if len(items) != len(sizes):
         msg = f"reference_masks: {len(items)} mask(s) for {len(sizes)} reference image(s)"
@@ -845,7 +889,34 @@ def _reference_masks(
         if tuple(m.shape) != size:
             msg = f"reference_masks[{i}] must be [H, W] at its reference's size {size}, got {tuple(m.shape)}"
             raise InputError(msg)
+    if device is arrays.HOST:
+        return [np.asarray(m) != 0 for m in items]
     return [m.to(device).ne(0) for m in items]
+
+
+def _host_numeric(name: str, value: PromptLike, dtype: str) -> np.ndarray:
+    """`_numeric(name, value, dtype)` as NumPy, without torch (a tensor is copied to the host).
+
+    Raises:
+        InputError: Not numeric, complex, or not finite.
+    """
+    try:
+        a = arrays.to_numpy(value) if arrays.is_tensor(value) else np.asarray(value)
+    except (TypeError, ValueError, RuntimeError) as e:
+        msg = f"{name}: not a numeric array ({e})"
+        raise InputError(msg) from e
+    if a.dtype.kind == "c":
+        msg = f"{name} must be real, got {a.dtype}"
+        raise InputError(msg)
+    if a.dtype.kind not in "biuf":
+        msg = f"{name}: not a numeric array (dtype {a.dtype})"
+        raise InputError(msg)
+    with np.errstate(over="ignore", invalid="ignore"):  # a float64 beyond float32, NaN as int: reported below
+        a = a.astype(dtype, copy=False)
+    if not np.isfinite(a).all():
+        msg = f"{name} has non-finite values"
+        raise InputError(msg)
+    return a
 
 
 def _model_class(model: str) -> type[PromptableSegmentationModel]:
@@ -854,26 +925,30 @@ def _model_class(model: str) -> type[PromptableSegmentationModel]:
         card = core.model_card(TASK, model)
     except ModelNotFoundError:
         return PromptableSegmentationModel  # `load_model` raises the error
-    prompts = cast("type[Runner]", core.runner_class(card, card.modes[0])).prompts
+    # the MLX runner of a family with an `mlx.py` (the same prompts): reading it imports no torch
+    rcls = getattr(registry.import_mlx(card), "RUNNERS", {}).get(f"{card.modes[0]}_mlx")
+    prompts = cast("type[Runner]", rcls or core.runner_class(card, card.modes[0])).prompts
     if "reference" in prompts:
         return InContextSegmentationModel
     return ConceptSegmentationModel if "text" in prompts else PromptableSegmentationModel
 
 
-def _exemplar_labels(labels: PromptLike, n: int) -> torch.Tensor:
-    """Exemplar labels `[n]` (long, CPU) of `n` boxes.
+def _exemplar_labels(labels: PromptLike, n: int, numeric: Callable[[str, PromptLike, str], Any]) -> Any:  # noqa: ANN401
+    """Exemplar labels `[n]` (int64, on the host) of `n` boxes, converted by `numeric` (`Model._numeric`).
 
     Raises:
         InputError: Not `n` labels, or a label other than 1 / 0.
     """
-    lab = _numeric("input_boxes_labels", labels, "float32").cpu().reshape(-1)
+    lab = numeric("input_boxes_labels", labels, "float32")
+    host = isinstance(lab, np.ndarray)
+    lab = (lab if host else lab.cpu()).reshape(-1)
     if lab.shape[0] != n:
         msg = f"input_boxes_labels has {lab.shape[0]} labels for {n} boxes"
         raise InputError(msg)
     if not bool(((lab == 0) | (lab == 1)).all()):
         msg = "input_boxes_labels must be 1 (positive) or 0 (negative); pass only real boxes (no padding)"
         raise InputError(msg)
-    return lab.long()
+    return lab.astype(np.int64) if host else lab.long()
 
 
 def _upload(t: torch.Tensor, device: torch.device) -> torch.Tensor:
@@ -882,27 +957,30 @@ def _upload(t: torch.Tensor, device: torch.device) -> torch.Tensor:
     A pageable copy (`t.to("cuda")`) is a host sync per prompt array; the pinned staging block is ours (the caller may
     change `t` right away) and is reused only after the copy has run.
     """
+    if device is arrays.HOST:  # a NumPy array of an array runner
+        return t
     if device.type != "cuda" or t.device.type != "cpu":
         return t.to(device)
     return torch.empty(t.shape, dtype=t.dtype, pin_memory=True).copy_(t).to(device, non_blocking=True)
 
 
-def _check_points_in_image(prompts: dict[str, torch.Tensor], size: tuple[int, int]) -> None:
+def _check_points_in_image(prompts: Mapping[str, Any], size: tuple[int, int]) -> None:
     """Point prompts are (x, y) pixels of the image: raise for a point outside it, warn for normalised 0..1 points.
 
     Raises:
         InputError: A real point (label other than -1) outside the `H x W` image, e.g. x and y swapped.
     """
     pts, labels = prompts.get("input_points"), prompts.get("input_labels")
-    if pts is None or labels is None or not pts.numel():
+    if pts is None or labels is None or not _numel(pts):
         return
     h, w = size
     real = pts[labels != -1]
-    if not real.numel():
+    if not _numel(real):
         return
     x, y = real[:, 0], real[:, 1]
-    if bool((x < 0).any() or (x > w).any() or (y < 0).any() or (y > h).any()):
-        i = int(((x < 0) | (x > w) | (y < 0) | (y > h)).nonzero()[0])
+    outside = (x < 0) | (x > w) | (y < 0) | (y > h)
+    if bool(outside.any()):
+        i = outside.tolist().index(True)
         msg = (
             f"input_points are (x, y) in pixels of the {w} x {h} image (x right, y down); point "
             f"{real[i].tolist()} is outside it (x and y swapped?)"
@@ -915,19 +993,19 @@ def _check_points_in_image(prompts: dict[str, torch.Tensor], size: tuple[int, in
         )
 
 
-def _check_point_labels(value: PromptLike) -> None:
+def _check_point_labels(value: PromptLike, device: torch.device | None = None) -> None:
     """Point labels must be 1 (foreground), 0 (background) or -1 (padding): `.to(int64)` would truncate 0.7 and pass 2.
 
     Raises:
         InputError: Any other value.
     """
-    lab = _numeric("input_labels", value, "float32")
+    lab = (_host_numeric if device is arrays.HOST else _numeric)("input_labels", value, "float32")
     if not bool(((lab == 1) | (lab == 0) | (lab == -1)).all()):
         msg = "input_labels must be 1 (foreground), 0 (background) or -1 (padding)"
         raise InputError(msg)
 
 
-def _normalised(boxes: torch.Tensor | None, size: tuple[int, int]) -> torch.Tensor | None:
+def _normalised(boxes: Any, size: tuple[int, int]) -> Any:  # noqa: ANN401 - tensor or array
     """Exemplar boxes in pixels -> normalised by the image size (as `Sam3Processor`: x / W, y / H).
 
     Raises:
@@ -940,6 +1018,8 @@ def _normalised(boxes: torch.Tensor | None, size: tuple[int, int]) -> torch.Tens
     if bool((x < -w).any() or (x > 2 * w).any() or (y < -h).any() or (y > 2 * h).any()):
         msg = f"exemplar boxes must lie within one image size of the {w} x {h} image (x in [-W, 2W], y in [-H, 2H])"
         raise InputError(msg)
+    if isinstance(boxes, np.ndarray):
+        return boxes / np.array([w, h, w, h], np.float32)
     return boxes / torch.tensor([w, h, w, h], dtype=torch.float32)
 
 

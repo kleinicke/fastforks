@@ -9,8 +9,6 @@ and cuDNN fp16-accumulate convolutions.
 from __future__ import annotations
 
 import contextlib
-import logging
-import sys
 from typing import TYPE_CHECKING, Any, cast
 
 import torch
@@ -18,15 +16,15 @@ import torch.nn.functional as F
 from torch import nn
 
 from fastforks._core.checkpoint import check_fits
-from fastforks._core.errors import KernelUnavailableError
 from fastforks._core.half import fp16_accumulate
-from fastforks._core.patch import is_base, override
+from fastforks._core.patch import base_type, is_base, override
 from fastforks.flow._runner import Forward, Runner
-from fastforks.kernels import cudnn_hacc, flow_upsample, recover_motion, seg_conv
+from fastforks.kernels import cudnn_hacc, dpt_fused, dw_conv, flow_upsample, recover_motion
 from fastforks.shared import mlx_wrap
+from fastforks.shared.bn_fold import fold_conv_bn
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 
-from .net import BasicBlock, CNBlock, ConvNextBlock, ReCoVEr, ResNetFPN
+from .net import BasicBlock, CNBlock, ConvNextBlock, InvertedResidual, ReCoVEr, ResNetFPN, SqueezeExcitation
 from .params import Params
 
 if TYPE_CHECKING:
@@ -37,10 +35,11 @@ if TYPE_CHECKING:
 def _fold(conv: nn.Conv2d, bn: nn.BatchNorm2d) -> None:
     """`bn(conv(x))` -> `conv'(x)` (inference statistics)."""
     mean, var = cast("torch.Tensor", bn.running_mean), cast("torch.Tensor", bn.running_var)  # eval statistics
-    s = bn.weight / torch.sqrt(var + bn.eps)
-    conv.weight.data = conv.weight.data * s.view(-1, 1, 1, 1)
-    b = conv.bias.data if conv.bias is not None else torch.zeros_like(mean)
-    conv.bias = nn.Parameter((b - mean) * s + bn.bias)
+    w, b = fold_conv_bn(
+        conv.weight.data, None if conv.bias is None else conv.bias.data, bn.weight.data, bn.bias.data, mean, var,
+        bn.eps, div=True, order="centered", dtype=conv.weight.dtype,
+    )  # fmt: skip
+    conv.weight.data, conv.bias = w, nn.Parameter(b)
 
 
 def fold_batchnorms(net: nn.Module) -> int:
@@ -73,6 +72,85 @@ def _convnext_block(self: ConvNextBlock, x: torch.Tensor) -> torch.Tensor:
     y = self.dwconv(x).permute(0, 2, 3, 1)
     y = self.pwconv2(self.act(self.pwconv1(self.norm(y))))  # gamma folded into pwconv2 (`fold_layer_scales`)
     return self.final(x + y.permute(0, 3, 1, 2))
+
+
+_FUSED: list = []
+
+
+def _mlp_fused(x: torch.Tensor, y: torch.Tensor, fc1: nn.Linear, fc2: nn.Linear) -> torch.Tensor:
+    """`x + fc2(gelu(fc1(y)))` with `y` NHWC (rows contiguous) and `x` NCHW channels-last: two fused GEMMs."""
+    f = _FUSED[0]
+    b, h, w, c = y.shape
+    hid = f.gemm(y.reshape(-1, c), fc1.weight, fc1.bias, act=f.gelu)
+    res = x.permute(0, 2, 3, 1).reshape(-1, c)
+    return f.gemm(hid, fc2.weight, fc2.bias, res=res).view(b, h, w, c).permute(0, 3, 1, 2)
+
+
+def _dw_norm(conv: nn.Conv2d, norm: nn.Module, x: torch.Tensor) -> torch.Tensor:
+    """`norm(conv(x).permute(0, 2, 3, 1))`: one `dw_conv` or `recover_motion` kernel for a channels-last fp16 input."""
+    w16 = getattr(conv, "dw_w16", None)
+    if w16 is not None and x.is_contiguous(memory_format=torch.channels_last) and x.data_ptr() % 16 == 0:
+        bias = cast("torch.Tensor", conv.bias)
+        return dw_conv.dw7_layer_norm(x, w16, bias, norm.weight, norm.bias, norm.eps)  # ty: ignore[invalid-argument-type]
+    taps = getattr(conv, "dw_taps", None)
+    if taps is not None and x.is_contiguous(memory_format=torch.channels_last) and x.data_ptr() % 4 == 0:
+        return recover_motion.dwconv7_layer_norm(x, taps, cast("torch.Tensor", conv.bias), norm)
+    return norm(conv(x).permute(0, 2, 3, 1))
+
+
+def _cn_block_fused(self: CNBlock, x: torch.Tensor) -> torch.Tensor:
+    return _mlp_fused(x, _dw_norm(self.block[0], self.block[2], x), self.block[3], self.block[5])  # ty: ignore[invalid-argument-type]
+
+
+def _convnext_block_fused(self: ConvNextBlock, x: torch.Tensor) -> torch.Tensor:
+    return self.final(_mlp_fused(x, _dw_norm(self.dwconv, self.norm, x), self.pwconv1, self.pwconv2))
+
+
+@torch.no_grad()
+def _prepare_dw_norm(conv: nn.Conv2d, *, dw: bool) -> None:
+    """Give a ConvNeXt 7 x 7 depthwise conv its taps for `_dw_norm`.
+
+    fp16 `[7, 7, C]` for `dw_conv.dw7_layer_norm` if `dw` and C fits (1.6x faster at 1080x1920,
+    results/kgap_trt/rcx_dwln), else fp32 `[49, C]` for `recover_motion.dwconv7_layer_norm`.
+    """
+    c = conv.out_channels
+    if (
+        conv.groups == c == conv.in_channels
+        and conv.kernel_size == (7, 7)
+        and conv.padding == (3, 3)
+        and conv.stride == (1, 1)
+        and conv.dilation == (1, 1)
+        and conv.bias is not None
+        and c % 32 == 0
+        and c <= recover_motion.DWLN_CHANNELS
+    ):
+        if dw and c in dw_conv.LN_CHANNELS:
+            conv.register_buffer("dw_w16", conv.weight[:, 0].permute(1, 2, 0).half().contiguous(), persistent=False)
+            return
+        taps = conv.weight[:, 0].float().permute(1, 2, 0).reshape(49, c).contiguous()
+        conv.register_buffer("dw_taps", taps, persistent=False)
+
+
+def _fuse_mlps(net: nn.Module, device: torch.device, *, dw: bool = False) -> int:
+    """Route the ConvNeXt MLPs (Linear-GELU-Linear + residual) through `dpt_fused` GEMM epilogues.
+
+    The 7 x 7 depthwise conv + LayerNorm before each runs as one `recover_motion` kernel.
+    """
+    _FUSED[:] = [dpt_fused.load(device)]
+    n = 0
+    for m in net.modules():
+        if isinstance(m, CNBlock):
+            ok, fn, conv = m.block[3].in_features % 8 == 0, _cn_block_fused, m.block[0]  # ty: ignore[unsupported-operator]
+        elif isinstance(m, ConvNextBlock):
+            ok = m.pwconv1.in_features % 8 == 0 and m.pwconv1.out_features % 8 == 0
+            fn, conv = _convnext_block_fused, m.dwconv
+        else:
+            continue
+        if ok:
+            _prepare_dw_norm(conv, dw=dw)  # ty: ignore[invalid-argument-type]
+            override(m, fn)
+            n += 1
+    return n
 
 
 @torch.no_grad()
@@ -115,63 +193,83 @@ def _hacc_convs(module: nn.Module) -> int:
     return n
 
 
-_MN_DW_INPUT = (1, 64, 540, 960)
-_MN_DW_OUTPUT = (1, 64, 270, 480)
-log = logging.getLogger(__name__)
+_ACTS = {nn.ReLU: 1, nn.Hardswish: 4}  # fvm_conv epilogue codes
 
 
-def _mn_depthwise(self: nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
-    packed = cast("torch.Tensor", self.recover_depthwise_rsc)
-    if (
-        not x.is_cuda
-        or x.shape != _MN_DW_INPUT
-        or x.device != packed.device
-        or x.dtype != torch.float16
-        or not x.is_contiguous(memory_format=torch.channels_last)
-        or x.data_ptr() % 16
-    ):
-        return nn.Conv2d.forward(self, x)
-    y = torch.empty(_MN_DW_OUTPUT, device=x.device, dtype=x.dtype, memory_format=torch.channels_last)
-    if not seg_conv.load(x.device).dwconv(
-        x,
-        packed,
-        y,
-        None,
-        None,
-        padding=(1, 1),
-        stride=(2, 2),
-        dilation=(1, 1),
-        act=0,
-    ):
-        return nn.Conv2d.forward(self, x)
-    # PyTorch rounds its convolution output to half before adding the folded bias.
-    return y.add_(cast("torch.Tensor", self.bias).view(1, -1, 1, 1))
+def _fvm_layer(seq: nn.Sequential) -> tuple:
+    """A folded `_cna` (conv, Identity, act) as fvm_conv arguments: (depthwise, weight, bias, padding, stride, act)."""
+    conv = cast("nn.Conv2d", seq[0])
+    act = _ACTS[base_type(seq[2])] if len(seq) > 2 else 0  # noqa: PLR2004 - conv, folded norm, activation
+    w = conv.weight.detach()
+    dw = conv.groups > 1
+    w = w[:, 0].permute(1, 2, 0).contiguous() if dw else w.contiguous(memory_format=torch.channels_last)
+    return dw, w, cast("torch.Tensor", conv.bias).detach(), conv.padding, conv.stride, act
 
 
-def _prepare_mn_depthwise(net: ReCoVEr, ctx: Context) -> str | None:
-    """Optionally accelerate the original checkpoint's measured CUDA depthwise geometry."""
-    if (
-        sys.platform != "linux"
-        or ctx.variant.ref != "recover-mn@1"
-        or ctx.user_weights is not None
-        or ctx.user_state is not None
-        or ctx.device.type != "cuda"
-        or ctx.dtype != "float16"
-    ):
-        return None
-    if torch.cuda.get_device_capability(ctx.device) != (12, 0):
-        return None
-    try:
-        lib = seg_conv.load(ctx.device)
-    except KernelUnavailableError as exc:
-        log.info("ReCoVEr keeps its PyTorch depthwise convolution: %s", exc.reason)
-        return None
-    # The second MobileNetV3 bottleneck's stride-two grouped convolution, after batch-norm folding.
-    conv = cast("nn.Conv2d", net.get_submodule("cnet.features.2.block.1.0"))
-    w = conv.weight.detach()[:, 0].permute(1, 2, 0).contiguous()
-    conv.register_buffer("recover_depthwise_rsc", w, persistent=False)
-    override(conv, _mn_depthwise)
-    return lib.tag
+def _fvm_run(layer: tuple, x: torch.Tensor, res: torch.Tensor | None = None) -> torch.Tensor:
+    from fastforks._optimize import conv_ops  # noqa: PLC0415 - kernels only
+
+    dw, w, b, pad, stride, act = layer
+    if dw:
+        return conv_ops.dwconv(x, w, b, stride, pad, act)
+    return conv_ops.conv_fused(x, w, b, res, pad, stride, act)
+
+
+def _inverted_residual(self: InvertedResidual, x: torch.Tensor) -> torch.Tensor:
+    y, project = x, self.block[-1].fvm
+    for layer in self.block[:-1]:
+        if not isinstance(layer, SqueezeExcitation):
+            y = _fvm_run(layer.fvm, y)  # ty: ignore[invalid-argument-type]
+            continue
+        s = F.hardsigmoid(layer.fc2(F.relu(layer.fc1(y.mean((2, 3), keepdim=True)))))
+        if y.shape[0] == 1:  # the SE scale folded into the 1 x 1 projection's input channels
+            project = (*project[:1], project[1] * s, *project[2:])  # ty: ignore[not-subscriptable]
+        else:
+            y = y * s
+    return _fvm_run(project, y, x if self.residual else None)  # ty: ignore[invalid-argument-type]
+
+
+def _cna_fvm(self: nn.Sequential, x: torch.Tensor) -> torch.Tensor:
+    return _fvm_run(self.fvm, x)  # ty: ignore[invalid-argument-type]
+
+
+def _basic_block(self: BasicBlock, x: torch.Tensor) -> torch.Tensor:
+    """Both 3 x 3 convs with their ReLU on fvm_conv; `relu(identity + y)` in the projection's epilogue or one add.
+
+    The block input is a ReLU output (the stem's or the previous block's), so without a projection the final ReLU of
+    `x + y` (both >= 0) changes nothing.
+    """
+    from fastforks._optimize.conv_ops import conv_fused  # noqa: PLC0415 - kernels only
+
+    y = x
+    for conv in (self.conv1, self.conv2):
+        y = conv_fused(y, conv.weight, conv.bias, None, conv.padding, conv.stride, 1)  # ty: ignore[invalid-argument-type]
+    if self.downsample is None:
+        return y.add_(x)
+    ds = cast("nn.Conv2d", self.downsample[0])
+    return conv_fused(x, ds.weight, ds.bias, y, ds.padding, ds.stride, 1)  # ty: ignore[invalid-argument-type]
+
+
+def _fvm_resnet(net: ReCoVEr) -> None:
+    """ResNet blocks on fvm_conv (ReLU and residual in the epilogues: 2.65 -> 1.72 ms a 64-channel 540 x 960 block)."""
+    for m in net.cnet.modules():
+        if isinstance(m, BasicBlock):
+            override(m, _basic_block)
+
+
+def _fvm_mobilenet(net: ReCoVEr) -> int:
+    """MobileNetV3 blocks on fvm_conv: activations and the residual in the conv epilogues, fp32-acc depthwise."""
+    feats = cast("nn.Sequential", net.cnet.features)
+    n = 0
+    for m in feats.modules():
+        if isinstance(m, nn.Sequential) and isinstance(m[0], nn.Conv2d) and m[0].in_channels % 8 == 0:
+            m.fvm = _fvm_layer(m)  # ty: ignore[invalid-assignment]
+            n += 1
+    for m in feats.modules():
+        if isinstance(m, InvertedResidual):
+            override(m, _inverted_residual)
+    override(feats[-1], _cna_fvm)
+    return n
 
 
 class Portable(Runner):
@@ -232,6 +330,27 @@ def _motion(self: Any, flow: torch.Tensor, tile: torch.Tensor) -> torch.Tensor: 
     return recover_motion.pack(motion, tile, flow)
 
 
+def _mask(self: ReCoVEr, net: torch.Tensor) -> torch.Tensor:
+    """The 1 x 1 mask projection (0.25 folded): per image a `dpt_fused` GEMM writing NCHW, then the fp32 bias add.
+
+    That is the NCHW float32 layout `flow_upsample.convex` reads, without the cuBLAS workspace or layout copies. The
+    pixels are the GEMM's N, which `dpt_fused` needs as a multiple of 8: an odd grid (375 x 1242 -> 47 x 156) gets
+    zero pixel rows up to it, whose columns are dropped.
+    """
+    head = self.upsample_weight
+    h = head[1](head[0](net))
+    b, c, hh, ww = h.shape
+    n = hh * ww
+    hv = h.permute(0, 2, 3, 1).reshape(b, n, c)
+    if n % 8:
+        hv = F.pad(hv, (0, 0, 0, 8 - n % 8))
+    w = cast("torch.Tensor", self.mask_weight)
+    y = hv.new_empty((b, w.shape[0], hv.shape[1]))
+    for i in range(b):
+        _FUSED[0].gemm(w, hv[i], out=y[i])
+    return torch.add(y[..., :n], cast("torch.Tensor", self.mask_bias)).view(b, -1, hh, ww)
+
+
 _GRAPH_PIXELS = 1_100_000  # fixed: pairs x padded H x W; the pass's few hundred launches bound smaller calls
 _GRAPHS = 2  # fixed: graph cache policy
 
@@ -252,8 +371,17 @@ class Kernels(Portable):
             msg = "ReCoVEr kernels: no conv routed through cudnn_hacc"
             raise RuntimeError(msg)
 
-        if tag := _prepare_mn_depthwise(self.net, ctx):
-            self.extra_kernel_tags = (tag,)
+        if ctx.dtype == "float16":
+            _fuse_mlps(self.net, ctx.device, dw="dw_conv" in ctx.card.kernel_libs_on(ctx.device))
+            if ctx.params.arch == "mn":
+                _fvm_mobilenet(self.net)
+            elif ctx.params.arch == "rn":
+                _fvm_resnet(self.net)
+            proj = cast("nn.Conv2d", self.net.upsample_weight[2])
+            w, b = proj.weight.detach()[:, :, 0, 0], cast("torch.Tensor", proj.bias).detach()
+            self.net.register_buffer("mask_weight", (0.25 * w).contiguous(), persistent=False)
+            self.net.register_buffer("mask_bias", (0.25 * b.float())[:, None], persistent=False)
+            override(self.net, _mask, "mask")
         encoder = self.net.update_block.encoder
         with torch.inference_mode(), self.accumulate():
             tile = encoder.corr_term(5, 5).contiguous(memory_format=torch.channels_last)

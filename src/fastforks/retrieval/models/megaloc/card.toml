@@ -46,4 +46,4 @@ venue = "CVPRW 2025"
 [[variants]]
 id = "megaloc"
 revision = 1
-weights = [{ name = "megaloc.safetensors", size = 914577436, sha256 = "d4f9f2bcb60018f91eb6a8e061ed054fd55654e10c2569cf13841ea986ffb4f8", url = "https://huggingface.co/gberton/MegaLoc/resolve/a0f34722c4297ff787e022433799250180860af7/model.safetensors" }]
+weights = [{ name = "megaloc.safetensors", size = 914577436, sha256 = "d4f9f2bcb60018f91eb6a8e061ed054fd55654e10c2569cf13841ea986ffb4f8", url = "https://huggingface.co/gberton/MegaLoc/resolve/a0f34722c4297ff787e022433799250180860af7/model.safetensors", fp16 = { name = "megaloc-fp16.safetensors", size = 459706604, sha256 = "15c762529bed56e3ff806514661ae3a7569d4b0610cb8e364eb789c5d1c43458", url = "https://huggingface.co/fastforks/megaloc-fp16/resolve/8cff1cde43d26ba4a3f53136cb4721b386b73689/megaloc-fp16.safetensors" } }]

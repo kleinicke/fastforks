@@ -32,32 +32,32 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`convnext_large.fb_in22k`](#convnext_features) | yes | 3.23, 3.3x | 434, 0.52x |
 | [`convnext_small.fb_in22k`](#convnext_features) | yes | 1.79, 4.2x | 150, 0.6x |
 | [`convnext_tiny.fb_in22k`](#convnext_features) | yes | 1.10, 3.5x | 110, 0.65x |
-| [`dinov2-vitb14`](#dinov2) | yes | 1.50, 3.0x | 228, 0.59x |
-| [`dinov2-vitb14-reg`](#dinov2) | yes | 1.52, 2.8x | 228, 0.59x |
-| [`dinov2-vitg14`](#dinov2) | yes | 12.8, 2.7x | 2250, 0.51x |
-| [`dinov2-vitg14-reg`](#dinov2) | yes | 12.7, 2.7x | 2250, 0.51x |
-| [`dinov2-vitl14`](#dinov2) | yes | 4.62, 2.1x | 648, 0.53x |
-| [`dinov2-vitl14-reg`](#dinov2) | yes | 4.60, 2.3x | 648, 0.53x |
-| [`dinov2-vits14`](#dinov2) | yes | 0.827, 4.0x | 122, 0.92x |
-| [`dinov2-vits14-reg`](#dinov2) | yes | 0.832, 4.9x | 102, 0.77x |
+| [`dinov2-vitb14`](#dinov2) | yes | 1.59, 2.8x | 240, 0.62x |
+| [`dinov2-vitb14-reg`](#dinov2) | yes | 1.62, 2.6x | 240, 0.62x |
+| [`dinov2-vitg14`](#dinov2) | yes | 12.5, 2.7x | 2400, 0.54x |
+| [`dinov2-vitg14-reg`](#dinov2) | yes | 12.6, 2.7x | 2402, 0.55x |
+| [`dinov2-vitl14`](#dinov2) | yes | 4.71, 2.1x | 680, 0.56x |
+| [`dinov2-vitl14-reg`](#dinov2) | yes | 4.70, 2.3x | 680, 0.55x |
+| [`dinov2-vits14`](#dinov2) | yes | 0.933, 3.5x | 94, 0.71x |
+| [`dinov2-vits14-reg`](#dinov2) | yes | 0.937, 4.4x | 94, 0.71x |
 | [`dinov3-convnext-base`](#dinov3_convnext) | yes | 2.19, 3.0x | 214, 0.92x |
 | [`dinov3-convnext-large`](#dinov3_convnext) | yes | 3.61, 1.9x | 452, 1.1x |
 | [`dinov3-convnext-small`](#dinov3_convnext) | yes | 1.98 | 132, 0.79x |
 | [`dinov3-convnext-tiny`](#dinov3_convnext) | yes | 1.22 | 110, 0.86x |
-| [`dinov3-vitb16`](#dinov3) | yes | 1.36, 4.9x | 210, 1.0x |
-| [`dinov3-vith16plus`](#dinov3) | yes | 8.85, 1.8x | 1670, 0.92x |
-| [`dinov3-vitl16`](#dinov3) | yes | 3.26, 3.4x | 628, 0.98x |
-| [`dinov3-vits16`](#dinov3) | yes | 0.799, 8.1x | 68, 0.58x |
+| [`dinov3-vitb16`](#dinov3) | yes | 1.35, 5.0x | 194, 0.94x |
+| [`dinov3-vith16plus`](#dinov3) | yes | 7.83, 2.0x | 1668, 0.92x |
+| [`dinov3-vitl16`](#dinov3) | yes | 3.12, 3.6x | 640, 1.0x |
+| [`dinov3-vits16`](#dinov3) | yes | 0.863, 7.5x | 50, 0.42x |
 | [`pe-core-b16-224`](#perception_encoder) | yes | 1.47, 4.9x | 268, 0.61x |
 | [`pe-core-g14-448`](#perception_encoder) | yes | 17.0, 3.1x | 3696, 0.49x |
 | [`pe-core-l14-336`](#perception_encoder) | yes | 4.97, 3.6x | 672, 0.53x |
-| [`pe-core-s16-384`](#perception_encoder) | yes | 0.957, 7.3x | 104, 0.71x |
-| [`pe-core-t16-384`](#perception_encoder) | yes | 0.683, 9.9x | 82, 1.2x |
+| [`pe-core-s16-384`](#perception_encoder) | yes | 1.05, 6.7x | 96, 0.66x |
+| [`pe-core-t16-384`](#perception_encoder) | yes | 0.782, 8.6x | 50, 0.71x |
 | [`pe-spatial-b16-512`](#perception_encoder) | yes | 1.40, 5.0x | 248, 0.59x |
 | [`pe-spatial-g14-448`](#perception_encoder) | yes | 16.9, 3.1x | 3676, 0.5x |
 | [`pe-spatial-l14-448`](#perception_encoder) | yes | 4.87, 3.5x | 672, 0.55x |
-| [`pe-spatial-s16-512`](#perception_encoder) | yes | 0.922, 7.3x | 104, 0.72x |
-| [`pe-spatial-t16-512`](#perception_encoder) | yes | 0.666, 9.8x | 82, 1.2x |
+| [`pe-spatial-s16-512`](#perception_encoder) | yes | 1.02, 6.6x | 96, 0.67x |
+| [`pe-spatial-t16-512`](#perception_encoder) | yes | 0.771, 8.5x | 50, 0.74x |
 | [`siglip2-b16-256`](#siglip2) | yes | 1.43, 4.3x | 248, 0.57x |
 | [`siglip2-b16-512`](#siglip2) | yes | 1.44, 4.2x | 268, 0.61x |
 | [`siglip2-g16-256`](#siglip2) | yes | 10.7, 2.9x | 2312, 0.51x |
@@ -68,10 +68,10 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`siglip2-so400m14-378`](#siglip2) | yes | 4.33, 2.9x | 912, 0.5x |
 | [`siglip2-so400m16-256`](#siglip2) | yes | 4.21, 3.0x | 890, 0.49x |
 | [`siglip2-so400m16-512`](#siglip2) | yes | 4.21, 2.9x | 910, 0.5x |
-| [`tipsv2-b14`](#tipsv2) | yes | 1.49, 4.7x | 226, 0.59x |
-| [`tipsv2-l14`](#tipsv2) | yes | 4.58, 3.1x | 648, 0.53x |
-| [`vjepa2-vitg-fpc64-256`](#vjepa2) | yes | 14.2, 7.3x | 1988, 0.44x |
-| [`vjepa2-vitl-fpc64-256`](#vjepa2) | yes | 5.13, 12.6x | 626, 0.44x |
+| [`tipsv2-b14`](#tipsv2) | yes | 1.58, 4.5x | 238, 0.62x |
+| [`tipsv2-l14`](#tipsv2) | yes | 5.35, 2.7x | 658, 0.54x |
+| [`vjepa2-vitg-fpc64-256`](#vjepa2) | yes | 14.3, 7.3x | 2140, 0.47x |
+| [`vjepa2-vitl-fpc64-256`](#vjepa2) | yes | 5.32, 12.2x | 658, 0.46x |
 
 <a id="c_radio"></a>
 
@@ -99,7 +99,7 @@ Commercial use: yes.
 - Training data: NV-CC-Img-Text-Dataset (NVIDIA web image-text data, 700 M images, not released) (700 M web images (NV-CC-Img-Text-Dataset), distilled from teachers whose own training data does not carry over as terms: v3 the DFN CLIP ViT-H/14, SigLIP 2 (So400m; g for C-RADIOv3-H), DINOv2-g and SAM ViT-H; v4 SigLIP 2-g, DINOv3-7B and SAM 3)
 - Licence note: The weights are governed by the NVIDIA Open Model License Agreement, which allows commercial use (the model card: 'ready for commercial/non-commercial use'). Our code is timm's VisionTransformer plus our own walk; no NVIDIA code is vendored.
 - Options: `stream` = False (speed only), `fp16_accumulate` = False (precision only), `fp32_accumulate` = False (precision only)
-- Kernel libraries: `cudnn_hacc`, `fvm_conv`, `fvm_extra`, `fvm_mb`, `fvm_r3`
+- Kernel libraries: `cudnn_hacc`, `fastbb`, `flash80`, `fvm_conv`, `fvm_extra`, `fvm_mb`, `fvm_r3`
 - Variants: `c-radio-v3-b`, `c-radio-v3-l`, `c-radio-v3-h`, `c-radio-v3-g`, `c-radio-v4-so400m`, `c-radio-v4-h`
 - Outputs: last_hidden_state, pooler_output, hidden_states
 - Input size: any H x W >= 1, resized or padded inside the model
@@ -149,12 +149,12 @@ CPU, float32: max |diff| <= 0.0001 vs the original. GPU, float16 (the default), 
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `c-radio-v3-b` | 0.00566 / 0.02299 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120` |
-| `c-radio-v3-l` | 0.03281 / 0.14863 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120` |
-| `c-radio-v3-h` | 0.00382 / 0.01776 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120` |
-| `c-radio-v3-g` | 0.00683 / 0.03369 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120` |
-| `c-radio-v4-so400m` | 0.00571 / 0.02814 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120` |
-| `c-radio-v4-h` | 0.00377 / 0.0154 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120` |
+| `c-radio-v3-b` | 0.00566 / 0.02299 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@7d058322634d:sm_120`, `flash80@d925274bb7ea:sm_120`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120` |
+| `c-radio-v3-l` | 0.03281 / 0.14863 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@7d058322634d:sm_120`, `flash80@d925274bb7ea:sm_120`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120` |
+| `c-radio-v3-h` | 0.00382 / 0.01776 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@7d058322634d:sm_120`, `flash80@d925274bb7ea:sm_120`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120` |
+| `c-radio-v3-g` | 0.00683 / 0.03369 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@7d058322634d:sm_120`, `flash80@d925274bb7ea:sm_120`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120` |
+| `c-radio-v4-so400m` | 0.00571 / 0.02814 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@7d058322634d:sm_120`, `flash80@d925274bb7ea:sm_120`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120` |
+| `c-radio-v4-h` | 0.00377 / 0.0154 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fastbb@7d058322634d:sm_120`, `flash80@d925274bb7ea:sm_120`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120` |
 
 ### Limitations
 
@@ -329,7 +329,7 @@ Commercial use: yes.
 - Weights licence: Apache-2.0
 - Licence evidence: <https://huggingface.co/timm/convnext_base.fb_in22k/blob/9afd4146adabf1b6e861d0f1ac2e7baa7c8dd1b7/README.md>
 - Training data: ImageNet-21k / ImageNet-22k (full ImageNet, fall 2011 release)
-- Kernel libraries: `fvm_conv`, `fvm_seg`
+- Kernel libraries: `fs`, `fvm_conv`, `fvm_seg`
 - Variants: `convnext_tiny.fb_in22k`, `convnext_small.fb_in22k`, `convnext_base.fb_in22k`, `convnext_large.fb_in22k`
 - Outputs: last_hidden_state, pooler_output
 - Input size: any H x W >= 1, resized or padded inside the model
@@ -367,10 +367,10 @@ CPU, float32: max |diff| <= 8.1e-05 vs the original. GPU, float16 (the default),
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `convnext_tiny.fb_in22k` | 0.0066 / 0.03812 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@f1d064e539e1:sm_120`, `fvm_seg@739693dff3b4:sm_120` |
-| `convnext_small.fb_in22k` | 0.00726 / 0.04292 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@f1d064e539e1:sm_120`, `fvm_seg@739693dff3b4:sm_120` |
-| `convnext_base.fb_in22k` | 0.0104 / 0.06216 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@f1d064e539e1:sm_120`, `fvm_seg@739693dff3b4:sm_120` |
-| `convnext_large.fb_in22k` | 0.00787 / 0.04251 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@f1d064e539e1:sm_120`, `fvm_seg@739693dff3b4:sm_120` |
+| `convnext_tiny.fb_in22k` | 0.00694 / 0.0379 | RTX 5060 Ti, torch 2.14.1+cu130 | `fs@f6f8de2cca1e:sm_120`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_seg@739693dff3b4:sm_120` |
+| `convnext_small.fb_in22k` | 0.00743 / 0.04189 | RTX 5060 Ti, torch 2.14.1+cu130 | `fs@f6f8de2cca1e:sm_120`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_seg@739693dff3b4:sm_120` |
+| `convnext_base.fb_in22k` | 0.00977 / 0.05881 | RTX 5060 Ti, torch 2.14.1+cu130 | `fs@f6f8de2cca1e:sm_120`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_seg@739693dff3b4:sm_120` |
+| `convnext_large.fb_in22k` | 0.00776 / 0.04312 | RTX 5060 Ti, torch 2.14.1+cu130 | `fs@f6f8de2cca1e:sm_120`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_seg@739693dff3b4:sm_120` |
 
 ### Limitations
 
@@ -389,14 +389,14 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `dinov2-vits14` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3.30<br>4.40<br>2.95<br>0.827<br>2.02<br>0.601 | 121 / 132<br>160 / 166<br>79 / 98<br>80 / 122<br>111 / 140<br>141 / 160 |
-| `dinov2-vits14-reg` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 4.11<br>5.59<br>2.98<br>0.832<br>2.19<br>0.614 | 121 / 132<br>160 / 168<br>80 / 98<br>80 / 102<br>111 / 118<br>145 / 164 |
-| `dinov2-vitb14` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 6.90<br>4.50<br>2.92<br>1.50<br>2.20<br>1.30 | 371 / 386<br>530 / 548<br>205 / 226<br>208 / 228<br>240 / 266<br>367 / 384 |
-| `dinov2-vitb14-reg` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.00<br>4.30<br>2.94<br>1.52<br>2.30<br>1.33 | 371 / 386<br>530 / 548<br>207 / 226<br>208 / 228<br>240 / 246<br>399 / 402 |
-| `dinov2-vitl14` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 22.8<br>9.80<br>6.13<br>4.62<br>6.03<br>4.25 | 1205 / 1224<br>1777 / 1784<br>622 / 644<br>627 / 648<br>661 / 666<br>1235 / 1262 |
-| `dinov2-vitl14-reg` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 22.5<br>10.7<br>6.38<br>4.60<br>6.17<br>4.27 | 1205 / 1226<br>1777 / 1786<br>624 / 646<br>627 / 648<br>661 / 666<br>1237 / 1242 |
-| `dinov2-vitg14` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 86.4<br>33.9<br>18.9<br>12.8<br>18.3<br>12.0 | 4389 / 4406<br>6542 / 6548<br>2216 / 2230<br>2222 / 2250<br>2267 / 2290<br>4392 / 4410 |
-| `dinov2-vitg14-reg` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 86.6<br>34.2<br>18.7<br>12.7<br>18.3<br>12.0 | 4389 / 4406<br>6542 / 6568<br>2217 / 2228<br>2222 / 2250<br>2267 / 2290<br>4400 / 4418 |
+| `dinov2-vits14` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3.30<br>4.40<br>2.95<br>0.933<br>2.02<br>0.601 | 121 / 132<br>160 / 166<br>79 / 98<br>81 / 94<br>111 / 140<br>141 / 160 |
+| `dinov2-vits14-reg` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 4.11<br>5.59<br>2.98<br>0.937<br>2.19<br>0.614 | 121 / 132<br>160 / 168<br>80 / 98<br>81 / 94<br>111 / 118<br>145 / 164 |
+| `dinov2-vitb14` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 6.90<br>4.50<br>2.92<br>1.59<br>2.20<br>1.30 | 371 / 386<br>530 / 548<br>205 / 226<br>215 / 240<br>240 / 266<br>367 / 384 |
+| `dinov2-vitb14-reg` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.00<br>4.30<br>2.94<br>1.62<br>2.30<br>1.33 | 371 / 386<br>530 / 548<br>207 / 226<br>215 / 240<br>240 / 246<br>399 / 402 |
+| `dinov2-vitl14` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 22.8<br>9.80<br>6.13<br>4.71<br>6.03<br>4.25 | 1205 / 1224<br>1777 / 1784<br>622 / 644<br>629 / 680<br>661 / 666<br>1235 / 1262 |
+| `dinov2-vitl14-reg` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 22.5<br>10.7<br>6.38<br>4.70<br>6.17<br>4.27 | 1205 / 1226<br>1777 / 1786<br>624 / 646<br>629 / 680<br>661 / 666<br>1237 / 1242 |
+| `dinov2-vitg14` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 86.4<br>33.9<br>18.9<br>12.5<br>18.3<br>12.0 | 4389 / 4406<br>6542 / 6548<br>2216 / 2230<br>2237 / 2400<br>2267 / 2290<br>4392 / 4410 |
+| `dinov2-vitg14-reg` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 86.6<br>34.2<br>18.7<br>12.6<br>18.3<br>12.0 | 4389 / 4406<br>6542 / 6568<br>2217 / 2228<br>2237 / 2402<br>2267 / 2290<br>4400 / 4418 |
 
 <details><summary>Details</summary>
 
@@ -406,7 +406,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/facebookresearch/dinov2/blob/7764ea0/README.md (License section: code and model weights under Apache 2.0)
 - Training data: LVD-142M: 142M images retrieved from web crawls by similarity to curated datasets (ImageNet-22k/1k train, Google Landmarks, fine-grained sets), self-supervised (no labels), per the paper; not released
 - Options: `stream` = False (speed only), `fp16_accumulate` = False (precision only)
-- Kernel libraries: `fastbb`, `dpt_fused`
+- Kernel libraries: `fastbb`, `dpt_fused`, `vit_gemm`
 - Variants: `dinov2-vits14`, `dinov2-vits14-reg`, `dinov2-vitb14`, `dinov2-vitb14-reg`, `dinov2-vitl14`, `dinov2-vitl14-reg`, `dinov2-vitg14`, `dinov2-vitg14-reg`
 - Outputs: last_hidden_state, pooler_output, hidden_states
 - Input size: any H x W >= 1, resized or padded inside the model
@@ -461,14 +461,14 @@ CPU, float32: max |diff| <= 0.0001 vs the original. GPU, float16 (the default), 
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `dinov2-vits14` | 0.01036 / 0.03758 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120` |
-| `dinov2-vits14-reg` | 0.00541 / 0.0198 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120` |
-| `dinov2-vitb14` | 0.01295 / 0.05042 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120` |
-| `dinov2-vitb14-reg` | 0.01032 / 0.03738 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120` |
-| `dinov2-vitl14` | 0.01558 / 0.08667 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120` |
-| `dinov2-vitl14-reg` | 0.01356 / 0.05036 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120` |
-| `dinov2-vitg14` | 0.00785 / 0.0449 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120` |
-| `dinov2-vitg14-reg` | 0.00779 / 0.04094 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120` |
+| `dinov2-vits14` | 0.01036 / 0.03758 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `vit_gemm@e24d9aff88e4:sm_120` |
+| `dinov2-vits14-reg` | 0.00541 / 0.0198 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `vit_gemm@e24d9aff88e4:sm_120` |
+| `dinov2-vitb14` | 0.01295 / 0.05042 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `vit_gemm@e24d9aff88e4:sm_120` |
+| `dinov2-vitb14-reg` | 0.01032 / 0.03738 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `vit_gemm@e24d9aff88e4:sm_120` |
+| `dinov2-vitl14` | 0.01558 / 0.08667 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `vit_gemm@e24d9aff88e4:sm_120` |
+| `dinov2-vitl14-reg` | 0.01356 / 0.05036 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `vit_gemm@e24d9aff88e4:sm_120` |
+| `dinov2-vitg14` | 0.00785 / 0.0449 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `vit_gemm@e24d9aff88e4:sm_120` |
+| `dinov2-vitg14-reg` | 0.00779 / 0.04094 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `vit_gemm@e24d9aff88e4:sm_120` |
 
 ### Limitations
 
@@ -500,7 +500,7 @@ Commercial use: yes.
 - Licence evidence: https://huggingface.co/facebook/dinov3-convnext-tiny-pretrain-lvd1689m/blob/10d30274b4d445111e2d5bf75ac93bbd94db274b/LICENSE.md (DINOv3 License; gated: accept on Hugging Face to download)
 - Training data: distilled from the DINOv3 ViT-7B teacher on LVD-1689M (1.689B images curated from public Instagram images), self-supervised, per the paper; not released
 - Licence note: Code and weights use the DINOv3 License (Meta: attribution and conditions apply); read it before commercial use.
-- Kernel libraries: `fvm_conv`, `fvm_seg`
+- Kernel libraries: `fs`, `fvm_conv`, `fvm_seg`
 - Variants: `dinov3-convnext-tiny`, `dinov3-convnext-small`, `dinov3-convnext-base`, `dinov3-convnext-large`
 - Outputs: last_hidden_state, pooler_output
 - Input size: any H x W >= 1, resized or padded inside the model
@@ -538,10 +538,10 @@ CPU, float32: max |diff| <= 0.0001 vs the original. GPU, float16 (the default), 
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `dinov3-convnext-tiny` | 0.00491 / 0.01731 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@f1d064e539e1:sm_120`, `fvm_seg@739693dff3b4:sm_120` |
-| `dinov3-convnext-small` | 0.00412 / 0.01531 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@f1d064e539e1:sm_120`, `fvm_seg@739693dff3b4:sm_120` |
-| `dinov3-convnext-base` | 0.0054 / 0.0206 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@f1d064e539e1:sm_120`, `fvm_seg@739693dff3b4:sm_120` |
-| `dinov3-convnext-large` | 0.0057 / 0.02671 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@f1d064e539e1:sm_120`, `fvm_seg@739693dff3b4:sm_120` |
+| `dinov3-convnext-tiny` | 0.00491 / 0.01731 | RTX 5060 Ti, torch 2.14.1+cu130 | `fs@f6f8de2cca1e:sm_120`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_seg@739693dff3b4:sm_120` |
+| `dinov3-convnext-small` | 0.00412 / 0.01531 | RTX 5060 Ti, torch 2.14.1+cu130 | `fs@f6f8de2cca1e:sm_120`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_seg@739693dff3b4:sm_120` |
+| `dinov3-convnext-base` | 0.0054 / 0.0206 | RTX 5060 Ti, torch 2.14.1+cu130 | `fs@f6f8de2cca1e:sm_120`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_seg@739693dff3b4:sm_120` |
+| `dinov3-convnext-large` | 0.0057 / 0.02671 | RTX 5060 Ti, torch 2.14.1+cu130 | `fs@f6f8de2cca1e:sm_120`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_seg@739693dff3b4:sm_120` |
 
 </details>
 
@@ -555,10 +555,10 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `dinov3-vits16` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 6.47<br>6.45<br>5.19<br>0.799<br>3.24<br>0.564 | 119 / 132<br>76 / 118<br>76 / 84<br>44 / 68<br>109 / 124<br>107 / 120 |
-| `dinov3-vitb16` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 6.95<br>6.72<br>4.76<br>1.36<br>2.85<br>1.14 | 367 / 390<br>200 / 206<br>200 / 206<br>167 / 210<br>236 / 244<br>393 / 480 |
-| `dinov3-vitl16` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 19.2<br>11.2<br>10.2<br>3.26<br>6.88<br>2.98 | 1199 / 1212<br>617 / 640<br>616 / 626<br>615 / 628<br>655 / 666<br>1226 / 1418 |
-| `dinov3-vith16plus` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 48.0<br>16.0<br>14.1<br>8.85<br>13.6<br>7.86 | 3255 / 3276<br>1645 / 1816<br>1646 / 1666<br>1643 / 1670<br>1699 / 1726<br>3280 / 3628 |
+| `dinov3-vits16` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 6.47<br>6.45<br>5.19<br>0.863<br>3.24<br>0.564 | 119 / 132<br>76 / 118<br>76 / 84<br>45 / 50<br>109 / 124<br>107 / 120 |
+| `dinov3-vitb16` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 6.95<br>6.72<br>4.76<br>1.35<br>2.85<br>1.14 | 367 / 390<br>200 / 206<br>200 / 206<br>167 / 194<br>236 / 244<br>393 / 480 |
+| `dinov3-vitl16` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 19.2<br>11.2<br>10.2<br>3.12<br>6.88<br>2.98 | 1199 / 1212<br>617 / 640<br>616 / 626<br>615 / 640<br>655 / 666<br>1226 / 1418 |
+| `dinov3-vith16plus` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 48.0<br>16.0<br>14.1<br>7.83<br>13.6<br>7.86 | 3255 / 3276<br>1645 / 1816<br>1646 / 1666<br>1643 / 1668<br>1699 / 1726<br>3280 / 3628 |
 
 ### Weight streaming
 
@@ -577,7 +577,7 @@ Warm inference time and peak reserved GPU memory for the same input with both se
 - Training data: LVD-1689M: 1.689B images curated from 17B public Instagram images by retrieval / clustering, self-supervised (no labels), per the paper; not released
 - Licence note: Code and weights use the DINOv3 License (Meta: attribution and conditions apply); read it before commercial use.
 - Options: `stream` = False (speed only), `fp16_accumulate` = False (precision only)
-- Kernel libraries: `fastbb`, `dpt_fused`, `swiglu`
+- Kernel libraries: `fastbb`, `dpt_fused`, `vit_gemm`
 - Variants: `dinov3-vits16`, `dinov3-vitb16`, `dinov3-vitl16`, `dinov3-vith16plus`
 - Outputs: last_hidden_state, pooler_output, hidden_states
 - Input size: any H x W >= 1, resized or padded inside the model
@@ -615,10 +615,10 @@ CPU, float32: max |diff| <= 0.0001 vs the original. GPU, float16 (the default), 
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `dinov3-vits16` | 0.00573 / 0.01974 | RTX 5060 Ti, torch 2.10.0+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `swiglu@25fe34a2d389:sm_120` |
-| `dinov3-vitb16` | 0.00548 / 0.01964 | RTX 5060 Ti, torch 2.10.0+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `swiglu@25fe34a2d389:sm_120` |
-| `dinov3-vitl16` | 0.00794 / 0.03182 | RTX 5060 Ti, torch 2.10.0+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `swiglu@25fe34a2d389:sm_120` |
-| `dinov3-vith16plus` | 0.00635 / 0.03203 | RTX 5060 Ti, torch 2.10.0+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `swiglu@25fe34a2d389:sm_120` |
+| `dinov3-vits16` | 0.00573 / 0.01974 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `vit_gemm@e24d9aff88e4:sm_120` |
+| `dinov3-vitb16` | 0.00548 / 0.01964 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `vit_gemm@e24d9aff88e4:sm_120` |
+| `dinov3-vitl16` | 0.00794 / 0.03182 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `vit_gemm@e24d9aff88e4:sm_120` |
+| `dinov3-vith16plus` | 0.00635 / 0.03203 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `vit_gemm@e24d9aff88e4:sm_120` |
 
 ### Limitations
 
@@ -640,13 +640,13 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `pe-core-t16-384` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 6.74<br>9.04<br>4.68<br>0.683<br>2.29<br>0.432 | 58 / 80<br>68 / 70<br>48 / 56<br>53 / 82<br>78 / 96<br>79 / 88 |
-| `pe-core-s16-384` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.02<br>9.28<br>4.80<br>0.957<br>2.39<br>0.581 | 128 / 146<br>171 / 180<br>83 / 102<br>82 / 104<br>113 / 122<br>145 / 166 |
+| `pe-core-t16-384` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 6.74<br>9.04<br>4.68<br>0.782<br>2.29<br>0.432 | 58 / 80<br>68 / 70<br>48 / 56<br>47 / 50<br>78 / 96<br>79 / 88 |
+| `pe-core-s16-384` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.02<br>9.28<br>4.80<br>1.05<br>2.39<br>0.581 | 128 / 146<br>171 / 180<br>83 / 102<br>83 / 96<br>113 / 122<br>145 / 166 |
 | `pe-core-b16-224` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.14<br>9.35<br>4.97<br>1.47<br>2.50<br>1.17 | 397 / 440<br>584 / 620<br>218 / 266<br>218 / 268<br>251 / 286<br>409 / 460 |
 | `pe-core-l14-336` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 23.3<br>17.7<br>9.09<br>4.97<br>6.53<br>4.34 | 1255 / 1266<br>1848 / 1888<br>650 / 668<br>648 / 672<br>683 / 706<br>1260 / 1286 |
 | `pe-core-g14-448` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 97.7<br>52.4<br>25.7<br>17.0<br>24.5<br>15.0 | 7286 / 7490<br>10848 / 11330<br>3640 / 3670<br>3640 / 3696<br>3667 / 3690<br>7189 / 7230 |
-| `pe-spatial-t16-512` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 6.56<br>8.73<br>4.48<br>0.666<br>2.12<br>0.426 | 56 / 78<br>66 / 68<br>49 / 56<br>53 / 82<br>77 / 96<br>78 / 88 |
-| `pe-spatial-s16-512` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 6.70<br>8.79<br>4.51<br>0.922<br>2.67<br>0.580 | 121 / 144<br>161 / 178<br>81 / 100<br>78 / 104<br>110 / 120<br>142 / 144 |
+| `pe-spatial-t16-512` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 6.56<br>8.73<br>4.48<br>0.771<br>2.12<br>0.426 | 56 / 78<br>66 / 68<br>49 / 56<br>46 / 50<br>77 / 96<br>78 / 88 |
+| `pe-spatial-s16-512` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 6.70<br>8.79<br>4.51<br>1.02<br>2.67<br>0.580 | 121 / 144<br>161 / 178<br>81 / 100<br>79 / 96<br>110 / 120<br>142 / 144 |
 | `pe-spatial-b16-512` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.02<br>8.79<br>4.74<br>1.40<br>2.67<br>1.20 | 369 / 418<br>544 / 580<br>207 / 226<br>204 / 248<br>237 / 266<br>397 / 422 |
 | `pe-spatial-l14-448` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 23.0<br>17.2<br>8.84<br>4.87<br>6.59<br>4.35 | 1206 / 1216<br>1780 / 1816<br>626 / 668<br>623 / 672<br>658 / 686<br>1235 / 1284 |
 | `pe-spatial-g14-448` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 97.9<br>52.7<br>25.7<br>16.9<br>24.3<br>14.9 | 7171 / 7380<br>10688 / 11178<br>3582 / 3592<br>3583 / 3676<br>3608 / 3630<br>7136 / 7156 |
@@ -884,8 +884,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `tipsv2-b14` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.03<br>7.21<br>2.93<br>1.49<br>2.18<br>1.33 | 373 / 386<br>529 / 548<br>204 / 224<br>206 / 226<br>239 / 266<br>398 / 422 |
-| `tipsv2-l14` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 21.9<br>14.2<br>6.15<br>4.58<br>6.04<br>4.28 | 1207 / 1226<br>1776 / 1786<br>621 / 624<br>624 / 648<br>659 / 666<br>1236 / 1264 |
+| `tipsv2-b14` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.03<br>7.21<br>2.93<br>1.58<br>2.18<br>1.33 | 373 / 386<br>529 / 548<br>204 / 224<br>212 / 238<br>239 / 266<br>398 / 422 |
+| `tipsv2-l14` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 21.9<br>14.2<br>6.15<br>5.35<br>6.04<br>4.28 | 1207 / 1226<br>1776 / 1786<br>621 / 624<br>625 / 658<br>659 / 666<br>1236 / 1264 |
 
 ### Weight streaming
 
@@ -957,8 +957,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `vjepa2-vitl-fpc64-256` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 64.6<br>82.1<br>9.63<br>5.13<br>4.83<br>2.98 | 1410 / 1428<br>1410 / 1428<br>717 / 746<br>617 / 626<br>656 / 666<br>1228 / 1238 |
-| `vjepa2-vitg-fpc64-256` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 104<br>107<br>15.2<br>14.2<br>13.7<br>9.40 | 4196 / 4536<br>4196 / 4536<br>2081 / 2228<br>1969 / 1988<br>2017 / 2026<br>3931 / 3950 |
+| `vjepa2-vitl-fpc64-256` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 64.6<br>82.1<br>9.63<br>5.32<br>4.83<br>2.98 | 1410 / 1428<br>1410 / 1428<br>717 / 746<br>618 / 658<br>656 / 666<br>1228 / 1238 |
+| `vjepa2-vitg-fpc64-256` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 104<br>107<br>15.2<br>14.3<br>13.7<br>9.40 | 4196 / 4536<br>4196 / 4536<br>2081 / 2228<br>1983 / 2140<br>2017 / 2026<br>3931 / 3950 |
 
 <details><summary>Details</summary>
 

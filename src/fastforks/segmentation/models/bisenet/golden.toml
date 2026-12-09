@@ -15,13 +15,13 @@ upstream = "https://github.com/xinntao/facexlib@260620ae93990a300f4b16448df9bb45
 settings = "CPU float32, PIL bilinear 512 x 512 per channel, torch 2.14.1+cu130"
 
 [validated."bisenet-face-parsing@1"]
-kernels = ["cudnn_hacc@cudnn91501", "cutlass_conv@988138e042cb:sm_120", "igev@f075827d68c6:sm_120"]
-symbols = {"cutlass_conv" = {"fused_conv_rs" = "d627bca7d222a0d6"}, "igev" = {"affine_act" = "add1086a04da85fb", "affine_act8" = "7bf50acc36dfcf73"}}
+kernels = ["cudnn_hacc@cudnn92400", "cutlass_conv@988138e042cb:sm_120", "igev@9e0975f1e04d:sm_120"]
+symbols = {"cutlass_conv" = {"fused_conv_rs" = "d627bca7d222a0d6"}, "igev" = {"affine_act" = "add1086a04da85fb", "affine_act8" = "7bf50acc36dfcf73", "in_finish" = "0ca080f5736686b3", "in_stats8" = "1d30bf6d243cfb74"}}
 gpu = "NVIDIA GeForce RTX 5060 Ti"
-torch = "2.10.0+cu130"
-date = "2026-11-17"
-mean_px = 0.00292
-p99_px = 0.01313
+torch = "2.14.1+cu130"
+date = "2026-12-03"
+mean_px = 0.00303
+p99_px = 0.01389
 
 [validated."bisenet-face-parsing@1".windows]
 kernels = ["cudnn_hacc@cudnn92400", "cutlass_conv@5f1e101619ed:sm_120", "igev@f075827d68c6:sm_120"]

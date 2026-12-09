@@ -584,7 +584,7 @@ class MlxTrackOn:
             xp = self._inject(k, xp, c)
             t = mx.concatenate([prefix, xp], 1)
             for i in range(first, last + 1):
-                t = mlx_vit.block(a, i, t, VIT_HEADS, VIT_EPS, self.rope)
+                t = mlx_vit.block(a, i, t, VIT_HEADS, VIT_EPS, self.rope, fused=True)
             prefix, xp = t[:, :pre], t[:, pre:]
             c = self._extract(f"i{k}.ex", c, xp)
             if k == len(INTERACTIONS) - 1:

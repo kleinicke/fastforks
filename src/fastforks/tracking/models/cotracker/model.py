@@ -43,7 +43,8 @@ from torch import nn
 from fastforks._core.checkpoint import check_fits
 from fastforks._core.half import fp16_accumulate
 from fastforks._core.patch import override
-from fastforks.kernels import cotracker_corr
+from fastforks.kernels import cotracker_corr, cotracker_window
+from fastforks.kernels.locotrack_sample import instance_norm_relu
 from fastforks.shared import mlx_wrap
 from fastforks.tracking._mlx import port as mlx_port
 from fastforks.tracking._runner import Forward, Runner
@@ -59,7 +60,7 @@ if TYPE_CHECKING:
 
     from fastforks.tracking._runner import Context
 
-    from .net.blocks import AttnBlock
+    from .net.blocks import AttnBlock, BasicEncoder, ResidualBlock
     from .net.cotracker import CrossAttnBlock, EfficientUpdateFormer
 
 SIZE = (384, 512)  # fixed: upstream model_resolution (H, W), the predictor's interp_shape
@@ -68,6 +69,11 @@ SUPPORT_GRID = 6  # fixed: the offline predictor's support grid (6 x 6 frame-0 q
 THRESHOLD = {False: 0.9, True: 0.6}  # fixed: upstream predictors' visibility thresholds (offline, online)
 FRAME_CHUNK = 16  # fixed: memory chunking of the feature CNN, not an architecture value
 GELU, GELU_TANH = 5, 6  # fixed: fused-epilogue activation codes (fastforks._optimize.conv_ops)
+FAST_WINDOW = True  # fixed: implementation switch, not an architecture constant
+"""Kernels: the correlation windows from `cotracker_window` (16-byte loads, same values)."""
+FUSED_CORRELATION = False  # fixed: implementation switch, not an architecture constant
+"""Kernels: window, support GEMM and interpolation in one `cotracker_window.correlate` pass (not bit-equal: the fp32
+tensor-core sums round to fp16 in another order), so it stays off."""
 
 
 def load_weights(ctx: Context) -> dict[str, torch.Tensor]:
@@ -159,8 +165,8 @@ class Core:
         x = (video * 2 - 1).to(self.dt)
         if self.dt == torch.float16:
             x = x.contiguous(memory_format=torch.channels_last)
-        fm = self.net.fnet(x).float()
-        fm = fm * fm.square().sum(1, keepdim=True).clamp_min(1e-12).rsqrt()
+        fm = self.net.fnet(x)
+        fm = fm / torch.linalg.vector_norm(fm, dim=1, keepdim=True, dtype=torch.float32).clamp_min(1e-6)  # float32
         levels = [fm]
         for _ in range(self.net.corr_levels - 1):
             levels.append(F.avg_pool2d(levels[-1], 2, stride=2))
@@ -208,13 +214,20 @@ class Core:
             b = min(n, a + step)
             buf = torch.zeros((b - a) * s, rr * rr + self.k_pad, device=cn.device, dtype=self.dt)
             for i, f in enumerate(levels):
-                g, fr = self._window(f, frame[a:b], cn[a:b] / 2**i)  # [n, S, 8, 8, D]
-                cw = torch.matmul(g.view(b - a, s * 64, -1), sup[i][a:b]).view(b - a, s, 8, 8, rr)
-                self._lerp(cw, fr, out=buf[:, : rr * rr].view(b - a, s, 7, 7, rr))
+                self._correlate(f, frame[a:b], cn[a:b] / 2**i, sup[i][a:b], buf)
                 e = self.mlp(buf)
                 embs[a:b, :, i * e.shape[-1] : (i + 1) * e.shape[-1]] = e.view(b - a, s, -1)
-                del g, cw, e  # release this level before allocating the next window
+                del e
         return embs
+
+    def _correlate(
+        self, f: torch.Tensor, frame: torch.Tensor, c: torch.Tensor, sup: torch.Tensor, buf: torch.Tensor
+    ) -> None:
+        """Write the windows' correlations with the support `sup` `[n, D, 49]`, interpolated, into the rows `buf`."""
+        (n, s), rr = frame.shape, sup.shape[-1]
+        g, fr = self._window(f, frame, c)  # [n, S, 8, 8, D]
+        cw = torch.matmul(g.view(n, s * 64, -1), sup).view(n, s, 8, 8, rr)
+        self._lerp(cw, fr, out=buf[:, : rr * rr].view(n, s, 7, 7, rr))
 
     def refine(  # noqa: PLR0913 - the window state (levels, support, coords, vis, conf)
         self,
@@ -357,10 +370,17 @@ class _KernelCore(Core):
     correlation_rows = 8192  # bound the gathered windows and correlation MLP buffers on long clips
 
     def _window(self, feat: torch.Tensor, frame: torch.Tensor, c: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-        return cotracker_corr.window(feat, frame, c)
+        fast = cotracker_window.window(feat, frame, c) if FAST_WINDOW else None
+        return cotracker_corr.window(feat, frame, c) if fast is None else fast
 
     def _lerp(self, g: torch.Tensor, fr: torch.Tensor, out: torch.Tensor | None = None) -> torch.Tensor:
         return cotracker_corr.interpolate(g, fr, out)
+
+    def _correlate(
+        self, f: torch.Tensor, frame: torch.Tensor, c: torch.Tensor, sup: torch.Tensor, buf: torch.Tensor
+    ) -> None:
+        if not (FUSED_CORRELATION and cotracker_window.correlate(f, frame, c, sup, buf)):
+            super()._correlate(f, frame, c, sup, buf)
 
     def support(self, levels: list[torch.Tensor], qf: torch.Tensor, qxy: torch.Tensor) -> list[torch.Tensor]:
         return [cotracker_corr.support(f, qf, qxy / 2**i) for i, f in enumerate(levels)]
@@ -485,6 +505,43 @@ def _updateformer(uf: EfficientUpdateFormer, in_pad: int) -> Callable[[torch.Ten
     return forward
 
 
+def _encoder(enc: BasicEncoder) -> Callable[[torch.Tensor], torch.Tensor]:
+    """`BasicEncoder.forward` on channels-last fp16 maps: each InstanceNorm + ReLU one kernel, in place.
+
+    Every convolution but the last feeds an InstanceNorm (no affine), which removes its bias: the biases are skipped.
+    """
+    ones = {c: torch.ones(c, device=enc.conv1.weight.device) for c in (64, 128, 256)}  # not 96: 256 % 12 != 0
+    zeros = {c: torch.zeros(c, device=enc.conv1.weight.device) for c in ones}
+
+    def conv(m: nn.Module, x: torch.Tensor) -> torch.Tensor:
+        m = cast("nn.Conv2d", m)
+        return F.conv2d(x, m.weight, None, m.stride, m.padding)
+
+    def norm_relu(x: torch.Tensor) -> torch.Tensor:
+        c = x.shape[1]
+        if c not in ones:
+            return _inorm(x).relu_()
+        return instance_norm_relu(x, ones[c], zeros[c], 1e-5, inplace=True)
+
+    def block(blk: nn.Module, x: torch.Tensor) -> torch.Tensor:
+        blk = cast("ResidualBlock", blk)
+        y = norm_relu(conv(blk.conv2, norm_relu(conv(blk.conv1, x))))
+        if blk.downsample is None:  # x is a ReLU output: the sum of two non-negative maps needs no ReLU
+            return y.add_(x)
+        return y.add_(_inorm(conv(blk.downsample[0], x))).relu_()
+
+    def forward(x: torch.Tensor) -> torch.Tensor:
+        size = (x.shape[2] // enc.stride, x.shape[3] // enc.stride)
+        x = norm_relu(conv(enc.conv1, x))
+        outs = []
+        for layer in (enc.layer1, enc.layer2, enc.layer3, enc.layer4):
+            x = block(layer[1], block(layer[0], x))
+            outs.append(F.interpolate(x, size, mode="bilinear", align_corners=True))
+        return enc.conv3(norm_relu(conv(enc.conv2, torch.cat(outs, 1))))
+
+    return forward
+
+
 class Kernels(Portable):
     """The fp16 portable pass with the correlation MLP and the update transformer on fused-GEMM kernels."""
 
@@ -496,6 +553,7 @@ class Kernels(Portable):
         from fastforks._optimize.conv_ops import lin  # noqa: PLC0415 - loads the fvm_conv kernels
 
         core = self.core
+        core.net.fnet.forward = _encoder(core.net.fnet)  # ty: ignore[invalid-assignment]  # per-instance override
         core.in_pad = (-core.net.input_dim) % 8  # 1110 -> 1112
         core.temb.clear()
         core.updateformer = _updateformer(core.net.updateformer, core.in_pad)

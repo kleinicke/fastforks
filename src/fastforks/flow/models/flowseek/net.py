@@ -316,6 +316,7 @@ class FlowSeek(nn.Module):
         self.fnet = ResNetFPN(cfg, 3, wide)
         self.update_block = BasicUpdateBlock(wide, cfg.num_blocks, cfg.levels * (2 * cfg.radius + 1) ** 2)
         self.fp16 = False  # fp16 autocast for the networks (CUDA)
+        self.half_resize = False  # `_full`: resize fp16 DPT features in fp16
 
     def _amp(self, device: torch.device) -> contextlib.AbstractContextManager:
         return torch.autocast(device.type, torch.float16) if self.fp16 else contextlib.nullcontext()
@@ -339,6 +340,17 @@ class FlowSeek(nn.Module):
         path = s.refinenet1(path, rn[0])
         out = F.interpolate(s.output_conv1(path), (ph * 14, pw * 14), mode="bilinear", align_corners=True)
         return path, F.relu(s.output_conv2(out))
+
+    def _full(self, feature: torch.Tensor, h: int, w: int) -> torch.Tensor:
+        """The DPT feature resized to the image size for `merge_head`.
+
+        Upstream resizes in fp32 and autocast casts the result to fp16 for the conv; with `half_resize` an fp16 feature
+        is resized in fp16 (fp32 arithmetic, one rounding: the same values) without the fp32 map and the cast pass.
+        """
+        if self.half_resize and feature.dtype == torch.float16:
+            with torch.autocast(feature.device.type, enabled=False):
+                return F.interpolate(feature, (h, w), mode="bilinear", align_corners=False)
+        return F.interpolate(feature.float(), (h, w), mode="bilinear", align_corners=False)
 
     def forward(
         self,
@@ -367,14 +379,9 @@ class FlowSeek(nn.Module):
                 and not (torch.compiler.is_compiling() or torch.jit.is_tracing())
             ):
                 # The full-resolution FP32 resize and autocast input are both live in the merge head.
-                mono = torch.cat(
-                    [
-                        self.merge_head(F.interpolate(feature.float(), (h, w), mode="bilinear", align_corners=False))
-                        for feature in path.split(1)
-                    ]
-                )
+                mono = torch.cat([self.merge_head(self._full(feature, h, w)) for feature in path.split(1)])
             else:
-                mono = self.merge_head(F.interpolate(path.float(), (h, w), mode="bilinear", align_corners=False))
+                mono = self.merge_head(self._full(path, h, w))
         bases = motion_bases(F.interpolate(depth[:b].float(), (h, w), mode="bilinear", align_corners=False))
 
         del path, depth, small

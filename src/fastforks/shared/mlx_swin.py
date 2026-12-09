@@ -32,7 +32,6 @@ EPS = 1e-5  # Swin's LayerNorms (torch's default, transformers' layer_norm_eps)
 _ROW = """
         uint lane = thread_index_in_simdgroup;
         size_t row = size_t(threadgroup_position_in_grid.x) * SG + simdgroup_index_in_threadgroup;
-        if (row >= size_t(ROWS)) return;
 """
 
 _LN = """
@@ -59,6 +58,7 @@ _LN_GATHER = metal_kernel(
     source=_ROW
     + """
         // window row `row` = LayerNorm(x[idx[row]]), zeros where idx < 0 (padding); one simdgroup per row, float32
+        if (row >= size_t(idx_shape[0])) return;  // the row count is a shape: a template value compiles per size
         device T* o = out + row * C;
         int src = idx[row];
         float v[NPL];
@@ -84,6 +84,7 @@ _GATHER_ADD_LN = metal_kernel(
     source=_ROW
     + """
         // token `row`: hs = x + a[inv[row]] (rounded to T, as the residual is stored), out = LayerNorm(hs)
+        if (row >= size_t(inv_shape[0])) return;
         const device T* xr = x + row * C;
         const device T* ar = a + size_t(inv[row]) * C;
         device T* h = hs + row * C;
@@ -107,7 +108,7 @@ _GATHER_ADD_LN = metal_kernel(
 def _row_launch(rows: int, c: int, dtype: mx.Dtype) -> dict[str, Any]:
     sg = 8
     return {
-        "template": [("T", dtype), ("C", c), ("NPL", -(-c // 32)), ("SG", sg), ("ROWS", rows)],
+        "template": [("T", dtype), ("C", c), ("NPL", -(-c // 32)), ("SG", sg)],
         "grid": (-(-rows // sg) * 32 * sg, 1, 1),
         "threadgroup": (32 * sg, 1, 1),
     }

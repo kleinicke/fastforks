@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import operator
 import platform
 
 import pytest
@@ -12,7 +13,7 @@ from torch import fx, nn
 
 from fastforks._core.deferred_init import deferred_init
 from fastforks._core.errors import BackendUnavailableError, OptionsError
-from fastforks._optimize import COVERED, FastModel, _family, cnn, fold, optimize, patch
+from fastforks._optimize import COVERED, FastModel, _family, cnn, fold, ops, optimize, patch
 
 
 class _Tiny(nn.Module):
@@ -423,6 +424,32 @@ def test_kernel_passes_leave_a_conv_with_a_second_use_alone(second_use):
     assert gm.stem.weight.shape[1] == (3 if second_use else 8)
 
 
+class _ScaledBn(nn.Module):
+    """timm's ConvNorm + LayerScale2d: the gamma reaches the multiply through a `reshape`."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.conv = nn.Conv2d(4, 6, 1)
+        self.bn = nn.BatchNorm2d(6)
+        self.gamma = nn.Parameter(torch.randn(6) + 2)
+
+    def forward(self, x):
+        return self.gamma.reshape(1, -1, 1, 1) * self.bn(self.conv(x))
+
+
+def test_fold_layer_scale_into_a_batchnorm() -> None:
+    torch.manual_seed(0)
+    m = _ScaledBn().eval()
+    m.bn.running_mean.normal_()
+    m.bn.running_var.uniform_(0.5, 2)
+    gm = fx.symbolic_trace(copy.deepcopy(m))
+    x = torch.randn(2, 4, 5, 5)
+    with torch.inference_mode():
+        assert cnn.fold_layer_scale(gm) == 1
+        assert not any(n.target in {operator.mul, torch.mul} for n in gm.graph.nodes)
+        assert (gm(x) - m(x)).abs().max() < 1e-5
+
+
 @pytest.mark.slow
 def test_dropout_removal_recompiles_without_layer_scale() -> None:
     """A changed FX graph must remain traceable even when no LayerScale was folded."""
@@ -506,3 +533,156 @@ def test_fold_layer_scale_recompiles_after_dropping_dropouts():
     assert max(i for i in gm._lineno_map.values() if i is not None) < len(gm.graph.nodes)
     x = torch.randn(1, 3, 8, 8)
     assert torch._dynamo.explain(gm)(x).graph_break_count == 0
+
+
+def test_relpos_mlp_bias_is_cached_and_equal():
+    """timm `RelPosMlp` (CoAtNet rmlp): the cached bias equals the recomputed one and survives the FX trace."""
+    timm = pytest.importorskip("timm")
+    from fastforks._optimize import blocks  # noqa: PLC0415
+
+    net = timm.create_model("coatnet_rmlp_nano_rw_224", pretrained=False, num_classes=3).eval()
+    x = torch.randn(1, 3, 224, 224)
+    with torch.no_grad():
+        ref = net(x)
+        before = [m.get_bias() for m in net.modules() if type(m).__name__ == "RelPosMlp"]
+        n = blocks.cache_relpos_bias(net)
+        after = [m.get_bias() for m in net.modules() if type(m).__name__ == "RelPosMlp"]
+        assert n == len(before) > 0
+        assert all(torch.equal(a, b) for a, b in zip(before, after, strict=True))
+        assert torch.equal(net(x), ref)
+        blocks.uncache_relpos_bias(net)
+        assert not any("rel_bias_cached" in m._buffers for m in net.modules())
+        assert torch.equal(net(x), ref)
+
+
+def test_pad_split_convs_keeps_the_output():
+    class M(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.f = nn.Conv2d(8, 13, 1)
+
+        def forward(self, x):
+            a, b, c = torch.split(self.f(x), [4, 8, 1], 1)
+            return a.sum() + b.sum() * 2 + c.sum() * 3
+
+    m = M().eval()
+    x = torch.randn(2, 8, 5, 5)
+    ref = m(x)
+    gm = torch.fx.symbolic_trace(m)
+    assert cnn.pad_split_convs(gm) == 1
+    gm.recompile()
+    assert gm.f.out_channels == 16
+    torch.testing.assert_close(gm(x), ref)
+
+
+def test_replace_upsample_is_exact():
+    """nn.Upsample(bilinear) becomes a channels_last interpolate with identical values."""
+
+    class Net(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.up = nn.Upsample(scale_factor=2, mode="bilinear")
+
+        def forward(self, x):
+            return self.up(x) + 1
+
+    net = fx.symbolic_trace(Net())
+    x = torch.randn(2, 5, 7, 7)
+    want = net(x)
+    assert cnn.replace_upsample(net) == 1
+    net.recompile()
+    got = net(x)
+    assert torch.equal(got, want)
+    assert got.is_contiguous(memory_format=torch.channels_last)
+
+
+@pytest.mark.parametrize("cl", [False, True])
+@pytest.mark.parametrize("s", [2, 4])
+def test_fuse_upsample_add_is_exact(s, cl):
+    """add(a, nn.Upsample(nearest)(b)) becomes one broadcast add: bit-identical values, the layout of `a` kept."""
+
+    class Net(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.up = nn.Upsample(scale_factor=s, mode="nearest")
+
+        def forward(self, a, b):
+            return a + self.up(b)
+
+    net = fx.symbolic_trace(Net())
+    fmt = torch.channels_last if cl else torch.contiguous_format
+    a = torch.randn(2, 5, 8, 12).contiguous(memory_format=fmt)
+    b = torch.randn(2, 5, 8 // s, 12 // s).contiguous(memory_format=fmt)
+    want = net(a, b)
+    assert cnn.fuse_upsample_add(net) == 1
+    net.recompile()
+    got = net(a, b)
+    assert torch.equal(got, want)
+    assert got.is_contiguous(memory_format=fmt)
+
+
+def test_fuse_add_chains_is_exact():
+    """HRNet-style fuse sums (an upsample-add + ReLU; a plain add + upsample-add + ReLU) become add_chain nodes with
+    the same values; an upsample-add whose result is used twice stays."""
+
+    class Net(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.up2, self.up4 = nn.Upsample(scale_factor=2), nn.Upsample(scale_factor=4)
+
+        def forward(self, a, b, c):
+            s = a + self.up2(b)
+            y = F.relu(s + self.up4(c))
+            return F.relu(a + y + self.up2(b)), s * 2
+
+    net = fx.symbolic_trace(Net())
+    a, b, c = torch.randn(2, 8, 8, 12), torch.randn(2, 8, 4, 6), torch.randn(2, 8, 2, 3)
+    want = net(a, b, c)
+    assert cnn.fuse_upsample_add(net) == 3
+    assert cnn.fuse_add_chains(net) == 2
+    targets = [n.target for n in net.graph.nodes if n.op == "call_function"]
+    assert targets.count(cnn.add_chain) == 2
+    assert targets.count(cnn.add_upsampled) == 1
+    assert F.relu not in targets
+    got = net(a, b, c)
+    assert all(torch.equal(g, w) for g, w in zip(got, want, strict=True))
+
+
+def test_replace_maxpool_functional():
+    """F.max_pool2d with constant geometry becomes ops.maxpool; dilation / indices stay untouched."""
+    import torch.nn.functional as F  # noqa: PLC0415
+    from torch import fx  # noqa: PLC0415
+
+    from fastforks._optimize import cnn, conv_ops  # noqa: PLC0415
+
+    class Net(torch.nn.Module):
+        def forward(self, x):
+            a = F.max_pool2d(x, 3, 2, 1)
+            b = F.max_pool2d(x, 2, 1, 0, ceil_mode=True)
+            c = F.max_pool2d(x, 3, 1, 1, 2)  # dilation 2: kept
+            return a.sum() + b.sum() + c.sum()
+
+    net = Net()
+    gm = fx.symbolic_trace(net)
+    assert cnn.replace_maxpool(gm) == 2
+    targets = [n.target for n in gm.graph.nodes if n.op == "call_function"]
+    assert targets.count(conv_ops.maxpool) == 2
+    x = torch.randn(1, 8, 9, 9)
+    assert torch.equal(gm(x), net(x))
+
+
+@pytest.mark.parametrize(
+    ("c", "k", "hw", "stride", "narrow"),
+    [
+        (48, 48, (540, 960), 1, True),  # hrnet-w48 branch: 16-wide gconv2 tiles, big -> CUTLASS
+        (32, 48, (540, 960), 2, True),
+        (48, 48, (4, 64), 1, False),  # tiny: gconv2 wins
+        (48, 32, (540, 960), 1, False),  # K % 32 == 0: wide tiles
+        (48, 64, (540, 960), 1, False),
+        (32, 16, (540, 960), 1, False),  # one 16-channel tile
+    ],
+)
+def test_conv_tc_routes_narrow_tiles_to_cutlass(c, k, hw, stride, narrow) -> None:
+    x = torch.empty(1, c, *hw, device="meta")
+    w = torch.empty(k, c, 3, 3, device="meta")
+    assert ops._tc_narrow(x, w, (stride, stride)) is narrow

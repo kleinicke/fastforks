@@ -6,9 +6,12 @@ first fp16 convolution, ~85 ms for the first `masked_fill`: 300-500 ms per model
 GIL, so tiny calls of these ops in a thread overlap with the load's checkpoint reading and network building on the
 main thread; handles return to torch's per-device pools when the thread ends and the main thread reuses them.
 `start` runs once per device and process; the end of the load (and any model call) on that device ends it (`wait`:
-the running step finishes, the rest is skipped), so it never runs next to a model call (nor a CUDA graph capture), the
-loaded model's memory starts without a step's buffers, and a short load does not wait for steps its model may not
-need. An exit hook ends a warm-up still running at interpreter exit (e.g.
+the running step finishes, the rest is skipped), so it never runs next to a model call (nor a CUDA graph capture), and
+a short load does not wait for steps its model may not need. `wait` then frees what the steps left (the cuBLAS
+workspaces, cached segments) on the calling thread, so the loaded model's memory starts without them. The thread
+itself never frees them: `torch._C._cuda_clearCublasWorkspaces` frees every thread's workspace, and while a runner
+computes during its build (NLF's localizer field) that raced its cuBLASLt matmuls (CUBLAS_STATUS_INTERNAL_ERROR, wrong
+weights or an illegal address). An exit hook ends a warm-up still running at interpreter exit (e.g.
 after a failing load): a daemon thread inside a torch op at finalization ends in `std::terminate` (exit code 134).
 """
 
@@ -35,6 +38,7 @@ __all__ = ["start", "wait"]
 
 _threads: dict[int, tuple[threading.Thread, threading.Event]] = {}
 _lock = threading.Lock()
+_ran: set[int] = set()  # devices on which a step ran: `wait` frees what the steps left
 
 
 def _steps(device: torch.device) -> list[Callable[[], object]]:
@@ -65,7 +69,7 @@ def _steps(device: torch.device) -> list[Callable[[], object]]:
 
 
 def _release(device: torch.device) -> None:
-    """Free what a step left: the cuBLAS workspace of this thread's handle and the cached segments."""
+    """Free what the steps left: the cuBLAS workspaces and the cached segments (on the thread calling `wait`)."""
     torch.cuda.synchronize(device)
     # The workspace (32 MiB on recent GPUs; torch frees it the same way before a graph capture): a model that never
     # calls cuBLAS must not keep it, and one that does allocates its own on its first call.
@@ -80,8 +84,8 @@ def _ops(device: torch.device, stop: threading.Event) -> None:
         for step in _steps(device):
             if stop.is_set():
                 break
+            _ran.add(device.index)
             step()
-            _release(device)  # after each step: the model's first call (and its peak) never starts on top of it
 
 
 def _run(device: torch.device, stop: threading.Event) -> None:
@@ -103,14 +107,19 @@ def start(device: torch.device) -> None:
 
 
 def wait(device: torch.device) -> None:
-    """End the warm-up of `device` (if any): its remaining steps are skipped, the running one finishes."""
+    """End the warm-up of `device` (if any): skip the remaining steps, finish the running one, free what they left."""
     entry = _threads.get(device.index)
-    if entry is not None and entry[0].is_alive():
-        entry[1].set()
-        entry[0].join()
+    if entry is None or entry[1].is_set():
+        return
+    entry[1].set()
+    entry[0].join()
+    if device.index in _ran:  # the model's first call (and its peak) never starts on top of the steps' buffers
+        with torch.cuda.device(device):
+            _release(device)
 
 
 @atexit.register  # runs before finalization: a daemon thread taking the GIL after it exits through C++ frames
 def _end_all() -> None:
-    for index in list(_threads):
-        wait(torch.device("cuda", index))
+    for th, stop in list(_threads.values()):
+        stop.set()  # nothing freed at exit (a failed load may have left the device in an error state)
+        th.join()

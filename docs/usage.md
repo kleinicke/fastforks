@@ -30,6 +30,11 @@ space delete the folder (`fastforks download MODEL` refetches). `XDG_CACHE_HOME`
 the same file are safe but not deduplicated. Path variables expand `~`; relative paths resolve against the current
 directory.
 
+For models whose card lists a float16 copy, float16 CUDA runs download a half-size float16 copy of the weights
+(`fastforks/<model>-fp16` on Hugging Face, pinned by revision) when the float32 file is not on disk. The copy gives bit-identical
+results: the model it builds is the same as from the float32 file. A float32 file already on disk is used and cast on load, and
+`fastforks download MODEL` fetches the float32 file.
+
 | variable | meaning |
 |---|---|
 | `FASTFORKS_CACHE` | cache directory (default: the platform user cache) |
@@ -1132,7 +1137,7 @@ python tools/mlx_tune.py survey --mps && python tools/mlx_tune.py ratios   # MLX
 
 ## torch.compile, torch.export, ONNX and TensorRT
 
-Every model has `model.module()`, the traceable part of the portable model (what it covers per task: [API](api/index.md#what-modulemodule-covers); stereo and depth include scaling, padding, network and cropping) as an `nn.Module`
+Every model has `model.module()`, the traceable part of the portable model (what it covers per task: [API](api/index.md#what-modelmodule-covers); stereo and depth include scaling, padding, network and cropping) as an `nn.Module`
 (inputs and outputs as the task's runner takes and returns them; see the API pages): for stereo RGB `[B, 3, H, W]`
 float32 in `[0, 1]` for both views in, disparity `[B, H, W]` float32 out; depth one image in, its main map out. Call
 it under `torch.inference_mode()`. ONNX and TensorRT export and `TensorRTEngine` work the same way for every

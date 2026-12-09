@@ -20,7 +20,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from fastforks._core.patch import is_base, on_load, override
+from fastforks._core.patch import base_type, is_base, on_load, override
 
 from . import ops
 from .conv_ops import lin  # re-exported: `transformer.lin`
@@ -177,8 +177,13 @@ def _cnx_portable(self: _Blk, x: torch.Tensor) -> torch.Tensor:
 def _cnx_kernels(self: _Blk, x: torch.Tensor) -> torch.Tensor:
     c = self.conv_dw
     shortcut = x.contiguous(memory_format=torch.channels_last)
-    h = ops.dwconv(shortcut, self._w_rsc, c.bias, list(c.stride), list(c.padding), 0).permute(0, 2, 3, 1)
-    h = self.norm(h)
+    dw_ln = self.__dict__.get("_dw_ln")  # `dw_conv.dw7_layer_norm` (`convnext_dw_ln`)
+    if dw_ln is not None:
+        nm = self.norm
+        h = dw_ln(shortcut, self._w_rsc, c.bias, nm.weight, nm.bias, nm.eps)
+    else:
+        h = ops.dwconv(shortcut, self._w_rsc, c.bias, list(c.stride), list(c.padding), 0).permute(0, 2, 3, 1)
+        h = self.norm(h)
     h = lin(h, self._w1, self.mlp.fc1.bias, act=self._act)
     if hasattr(self, "_grn_eps"):
         h = _grn(self, h)
@@ -206,6 +211,39 @@ def patch_convnext(model: nn.Module, mode: str) -> int:
             override(blk, _cnx_portable)
         on_load(blk, _cnx_reload)
         n += 1
+    return n
+
+
+def convnext_dw_ln(model: nn.Module) -> int:
+    """Kernels ConvNeXt blocks (`patch_convnext`): the 7 x 7 depthwise conv and the LayerNorm in one `dw_conv` launch.
+
+    For runners whose card lists the `dw_conv` library (results/kgap_trt/cnx_dwln); returns the count.
+    """
+    from fastforks.kernels import dw_conv  # noqa: PLC0415 - optional kernel library
+
+    lns = (nn.LayerNorm, *(_timm("layers", "LayerNorm") or ()))  # timm's: F.layer_norm unless `_fast_norm`
+    n = 0
+    for blk in _modules(model):
+        if "_w_rsc" not in blk._buffers:
+            continue
+        c, nm = blk.conv_dw, blk.norm
+        if (
+            base_type(nm) in lns
+            and not getattr(nm, "_fast_norm", False)
+            and _own_forwards(nm)
+            and c.kernel_size == (7, 7)
+            and c.stride == (1, 1)
+            and c.padding == (3, 3)
+            and c.bias is not None
+            and c.in_channels in dw_conv.LN_CHANNELS
+            and nm.normalized_shape == (c.in_channels,)
+            and nm.weight is not None
+            and nm.bias is not None
+            and nm.weight.dtype == torch.float16
+        ):
+            dw_conv.load(c.weight.device)
+            blk._dw_ln = dw_conv.dw7_layer_norm
+            n += 1
     return n
 
 
@@ -284,9 +322,13 @@ def _vit_kernels(
     b, n, c = x.shape
     h = a.num_heads
     qkv = lin(self.norm1(x), self._w_qkv, a.qkv.bias).view(b, n, 3, h, c // h)
-    q, k, v = qkv.permute(2, 0, 3, 1, 4).unbind(0)
-    o = F.scaled_dot_product_attention(q, k, v, attn_mask=attn_mask, is_causal=is_causal, scale=a.scale)
-    o = o.transpose(1, 2).reshape(b, n, c)
+    flash = self.__dict__.get("_flash")  # a runner's (`fastbb.Flash64` (head dim 64), min tokens), set per block
+    if flash is not None and n >= flash[1] and attn_mask is None and not is_causal:
+        o = flash[0](*qkv.unbind(2), a.scale).view(b, n, c)  # views of the packed qkv, output in the proj layout
+    else:
+        q, k, v = qkv.permute(2, 0, 3, 1, 4).unbind(0)
+        o = F.scaled_dot_product_attention(q, k, v, attn_mask=attn_mask, is_causal=is_causal, scale=a.scale)
+        o = o.transpose(1, 2).reshape(b, n, c)
     x = lin(o, self._w_proj, self._b_proj, res=x)
     n2 = self.norm2
     h = n2(x) if self._ln2_w is None else F.layer_norm(x, n2.normalized_shape, self._ln2_w, self._ln2_b, n2.eps)

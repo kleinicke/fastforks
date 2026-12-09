@@ -18,6 +18,8 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
+from fastforks.shared.bn_fold import fold_conv_bn
+
 from .params import EPS, PATCH, PATCH_PAD, UPSAMPLE, Arch
 
 if TYPE_CHECKING:
@@ -103,9 +105,10 @@ class ViTPose(nn.Module):
 
 def _fold_bn(sd: dict[str, torch.Tensor], bn: str, w: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
     """A bias-free ConvTranspose2d weight `[in, out, k, k]` followed by BatchNorm `bn` -> (weight, bias), float32."""
-    s = sd[f"{bn}.weight"].double() / (sd[f"{bn}.running_var"].double() + BN_EPS).sqrt()
-    b = sd[f"{bn}.bias"].double() - sd[f"{bn}.running_mean"].double() * s
-    return (w.double() * s[None, :, None, None]).float(), b.float()
+    g, b, m, v = (sd[f"{bn}.{n}"] for n in ("weight", "bias", "running_mean", "running_var"))
+    return fold_conv_bn(
+        w, None, g, b, m, v, BN_EPS, transposed=True, dtype=torch.float64, div=True, dtype_out=torch.float32
+    )
 
 
 def convert(

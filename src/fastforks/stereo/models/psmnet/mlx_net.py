@@ -15,7 +15,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from fastforks._core.mlx import mx
+from fastforks._core.mlx import fixed_mean, mx
 from fastforks.kernels.graph_mlx.ops import upsample_soft_argmax
 from fastforks.shared import mlx_stereo
 from fastforks.shared.mlx_seg import resize
@@ -35,7 +35,8 @@ def _pool(x: mx.array, k: int) -> mx.array:
     """`AvgPool2d(k, stride=k)` of NHWC `x` (partial cells at the border dropped)."""
     n, h, w, c = x.shape
     x = x[:, : h // k * k, : w // k * k]
-    return x.reshape(n, h // k, k, w // k, k, c).mean(axis=(2, 4))
+    cells = fixed_mean(x.reshape(n, h // k, k, w // k, k, c), (2, 4))  # the cell sizes share one kernel
+    return cells.reshape(n, h // k, w // k, c)
 
 
 class MlxPSMNet:

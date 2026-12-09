@@ -48,6 +48,9 @@ class Network:
             proj = mlx_conv.Conv(b.projection, dt, scale=1 / SCALE)
             assert proj.b is not None  # noqa: S101
             proj.b = proj.b * SCALE
+            # computed here: a step's trace would take the product in, a constant-constant kernel of its own per block
+            # (one Metal library each, about 0.25 s of a first-ever call)
+            mx.eval(proj.b)
             self.steps.append(self._step(i, convs, proj, mean))
 
     @staticmethod

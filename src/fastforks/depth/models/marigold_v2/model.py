@@ -64,7 +64,7 @@ class Noise:
     def __call__(self, shape: tuple[int, ...], device: torch.device) -> torch.Tensor:
         """The noise of `shape` on `device`."""
         if (shape, device) != self.key:
-            with torch.inference_mode(mode=False):
+            with torch.inference_mode(False):
                 g = torch.Generator().manual_seed(self.seed)
                 self.z = torch.randn(shape, generator=g, dtype=torch.float32).to(device)
             self.key = (shape, device)

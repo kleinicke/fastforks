@@ -1,4 +1,4 @@
-"""LocoTrack: TF-SAME padding, the ALiBi bias, the batched CMDTop and the position encoding (no weights)."""
+"""LocoTrack: TF-SAME padding, the ALiBi bias, the batched CMDTop (module and GEMMs), the position encoding, kernels."""
 
 import math
 
@@ -6,7 +6,8 @@ import pytest
 import torch
 import torch.nn.functional as F
 
-from fastforks.kernels.locotrack_sample import neighborhood
+from fastforks.kernels.locotrack_sample import group_norm_relu, initial_heat, instance_norm_relu, neighborhood
+from fastforks.tracking.models.locotrack.model import CORR_PAD, _cmdtop
 from fastforks.tracking.models.locotrack.net.locotrack import (
     SIZE,
     CMDTop,
@@ -15,6 +16,7 @@ from fastforks.tracking.models.locotrack.net.locotrack import (
     map_coordinates_2d,
     posenc,
     same_conv,
+    soft_argmax,
 )
 
 
@@ -82,6 +84,28 @@ def test_local_sampler_matches_grid_sample(dtype: torch.dtype, *, strided: bool)
         expected = map_coordinates_2d(grid, yx.unsqueeze(3) + _offsets(device)).half()
         actual = neighborhood(grid, points)
     torch.testing.assert_close(actual, expected, rtol=0, atol=0)
+    if dtype == torch.float16:  # float32 coordinates on the fp16 grid: float32 grid_sample of the same values
+        expected = map_coordinates_2d(grid.float(), yx.unsqueeze(3) + _offsets(device)).half()
+        torch.testing.assert_close(neighborhood(grid, points, round_xy=False), expected, rtol=0, atol=2e-3)
+
+
+@pytest.mark.gpu
+def test_initial_heat_matches_autocast_path() -> None:
+    torch.manual_seed(3)
+    device = torch.device("cuda")
+    t, n = 3, 5
+    hi = torch.randn(t * n, 64, 64, device=device).half()
+    lo = torch.randn(t * n, 32, 32, device=device).half()
+    conv = torch.nn.Conv2d(2, 1, 3, padding=1).to(device).half()
+    points, stats = initial_heat(hi, lo, torch.cat([conv.weight.float().flatten(), conv.bias.float()]), t)
+    with torch.autocast("cuda", dtype=torch.float16):
+        stack = torch.cat([F.interpolate(lo[:, None], (64, 64), mode="bilinear", align_corners=False), hi[:, None]], 1)
+        pos = conv(stack).float()
+        want = torch.cat([stack.mean((2, 3)), stack.amax((2, 3)), stack.amin((2, 3))], -1)
+    heat = F.softmax(pos.reshape(t * n, -1) * 20, -1).view(t, 1, n, 64, 64).permute(1, 2, 0, 3, 4)
+    torch.testing.assert_close(stats, want, rtol=1e-5, atol=1e-5)
+    # a conv output one fp16 ulp apart (cuDNN's summation order) moves a point by ~0.02 px after the 20x softmax
+    torch.testing.assert_close(points.view(1, n, t, 2), soft_argmax(heat) * 4, rtol=0, atol=0.05)
 
 
 @pytest.mark.parametrize(("hw", "kernel", "stride"), [((8, 7), 3, 2), ((7, 7), 5, 4), ((2, 2), 2, 2), ((24, 16), 3, 1)])
@@ -92,3 +116,60 @@ def test_implicit_padding_matches_same(hw: tuple[int, int], kernel: int, stride:
     conv = same_conv(3, 8, kernel, stride)
     x = torch.randn(2, 3, *hw)
     torch.testing.assert_close(_same_conv(conv, x), conv(x))
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize(("a", "c", "b", "groups"), [(1, 64, 16, 8), (4, 64, 4, 8), (2, 128, 2, 32), (1, 128, 1, 4)])
+def test_group_norm_relu_matches_torch(a: int, c: int, b: int, groups: int) -> None:
+    torch.manual_seed(5)
+    x = (torch.randn(37, c, a, b, device="cuda") * 3 + 1).half()  # channel-major reference layout
+    gamma, beta = torch.randn(c, device="cuda").half(), torch.randn(c, device="cuda").half()
+    want = F.group_norm(x.float().view(37, c, -1), groups, gamma.float(), beta.float(), 1e-5).relu().half()
+    got = group_norm_relu(x.transpose(1, 2).contiguous().view(37, -1), (groups, gamma, beta, 1e-5), a=a)
+    torch.testing.assert_close(got.view(37, a, c, b).transpose(1, 2), want.view(37, c, a, b), rtol=0, atol=4e-3)
+
+
+_BASE, _SMALL = ((64, 128, 128), (3, 3, 2), (2, 2, 2)), ((64, 128), (5, 2), (4, 2))
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("config", [_BASE, _SMALL])
+def test_cmdtop_gemms_match_module(config: tuple[tuple[int, ...], ...]) -> None:
+    """base (first conv split per output row, the next one's rows reordered) and small (one dense GEMM)."""
+    torch.manual_seed(2)
+    m = CMDTop(*config).eval().cuda()
+    for seq in m.conv:  # non-trivial GroupNorm affine
+        torch.nn.init.normal_(seq[1].weight, 1, 0.3)
+        torch.nn.init.normal_(seq[1].bias, 0, 0.3)
+    x = torch.randn(70, 7, 7, 7, 7, device="cuda")
+    corr = F.pad(x.view(70, 49, 49), (0, CORR_PAD - 49)).half()
+    got = _cmdtop(m)(corr.view(70, -1))
+    with torch.no_grad():
+        want = m(x.half().float())
+    torch.testing.assert_close(got.float(), want, rtol=0, atol=2e-2)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize(("n", "c", "hw"), [(2, 64, (33, 47)), (3, 128, (128, 128)), (1, 256, (9, 7)), (2, 8, (5, 5))])
+def test_instance_norm_relu_matches_torch(n: int, c: int, hw: tuple[int, int]) -> None:
+    g = torch.Generator(device="cuda").manual_seed(0)
+    x = (torch.randn(n, c, *hw, device="cuda", generator=g) * 3 + 5).half()
+    x = x.contiguous(memory_format=torch.channels_last)
+    gamma = torch.randn(c, device="cuda", generator=g)
+    beta = torch.randn(c, device="cuda", generator=g)
+    want = F.relu(F.instance_norm(x.float(), weight=gamma, bias=beta, eps=1e-5))
+    got = instance_norm_relu(x, gamma, beta, 1e-5)
+    assert got.is_contiguous(memory_format=torch.channels_last)
+    assert (got.float() - want).abs().max() < 4e-3 * max(1.0, want.abs().max().item())
+    inplace = x.clone()
+    assert instance_norm_relu(inplace, gamma, beta, 1e-5, inplace=True).data_ptr() == inplace.data_ptr()
+    assert torch.equal(inplace, got)
+
+
+@pytest.mark.gpu
+def test_instance_norm_relu_rejects_uneven_lanes() -> None:
+    """96 channels: 12 lanes a pixel, 256 threads are not whole rows (the statistics pass wrote past shared memory)."""
+    x = torch.zeros(1, 96, 4, 4, device="cuda", dtype=torch.float16).contiguous(memory_format=torch.channels_last)
+    ones = torch.ones(96, device="cuda")
+    with pytest.raises(ValueError, match="C in 8"):
+        instance_norm_relu(x, ones, ones, 1e-5)

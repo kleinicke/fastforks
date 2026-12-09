@@ -1,0 +1,9 @@
+NLF (Neural Localizer Fields)
+Copyright (c) 2024 István Sárándi
+
+net.py, host.py and mlx.py are derived from isarandi/nlf (https://github.com/isarandi/nlf, commit
+29046738a8101c15dc366ab45945b45e40debf17), MIT License; its EfficientNet backbone is itself derived from torchvision,
+Copyright (c) Soumith Chintala 2016, BSD 3-Clause License (both texts in LICENSE); each file lists its changes.
+
+The weights and the canonical body constants are not included: fastforks downloads them from the repository's GitHub
+releases, which offer the models for noncommercial research use only.

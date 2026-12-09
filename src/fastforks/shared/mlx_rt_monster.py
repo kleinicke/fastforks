@@ -20,18 +20,22 @@ DINOv2 trunk and the DPT heads (`mlx_monster.prepare_dino`) and the rest (`mlx_p
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 
-from fastforks._core.mlx import mx
+from fastforks._core.mlx import mx, runtime_scalar
 from fastforks.kernels.graph_mlx.ops import bilinear_nhwc, gwc_volume, gwc_warp, linear_sample
 from fastforks.shared import mlx_convcore as cc
 from fastforks.shared import mlx_strips as st
 from fastforks.shared.depth_anything_v2 import mlx_net as dav2
 from fastforks.shared.igev_blocks import mlx_blocks as bl
+from fastforks.shared.igev_blocks.mlx_stereo import _queue
 from fastforks.shared.mlx_monster import HOST, warp
 from fastforks.shared.mlx_vit import dinov2_layers, dinov2_table
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 __all__ = ["LAYOUT", "SOURCES", "MlxRtMonster"]
 
@@ -45,6 +49,10 @@ STD = (0.229, 0.224, 0.225)
 NDISPS = (15, 13)  # the local volumes' bins (stage 1, 2) ...
 INTERVALS = (2, 1)  # ... and their spacing in pixels
 FIRST = 16  # the first stage's volume is full: `max_disp // FIRST` bins
+
+
+def _lazy(*_: object) -> None:
+    """Leave the arrays in the graph."""
 
 
 def _conv(x: mx.array, c: bl.Conv) -> mx.array:
@@ -85,15 +93,29 @@ def _conv_bands(x: mx.array, c: bl.Conv) -> mx.array:
     return mx.concatenate(outs, axis=1)
 
 
+def _total(parts: list[mx.array]) -> mx.array:
+    """The sum of the block sums, left to right, each addition outside a compiled caller's fused kernels.
+
+    Their number follows the map size: fused in, every new number built further kernels (about 0.25 s each).
+    """
+    total = parts[0]
+    for part in parts[1:]:
+        total = cc.unfused(total + part)
+    return total
+
+
 def _inorm(x: mx.array) -> mx.array:
     """`bl.inorm` of one sample without float32 copies of the map: float32 block sums, one fused normalise-and-cast."""
     c = x.shape[-1]
     flat = x.reshape(-1, c)
     rows = flat.shape[0]
     step = max(1, (st.STATS_CHUNK_MB << 20) // (4 * c))
-    blocks = [flat[i : i + step].astype(mx.float32) for i in range(0, rows, step)]
-    mean = sum(mx.sum(f, axis=0) for f in blocks) / rows
-    var = sum(mx.sum(mx.square(f - mean), axis=0) for f in blocks) / rows
+    # `unfused`: a single block's float32 copy is not merged with the cast of the pass below, whose kernel is then the
+    # same one for any number of blocks
+    blocks = [cc.unfused(flat[i : i + step]).astype(mx.float32) for i in range(0, rows, step)]
+    rows = runtime_scalar(rows, mx.float32)
+    mean = _total([mx.sum(f, axis=0) for f in blocks]) / rows
+    var = _total([mx.sum(mx.square(f - mean), axis=0) for f in blocks]) / rows
     scale = mx.rsqrt(mx.maximum(var, 0) + bl.IN_EPS)
     return st._affine_cast(flat, scale, -mean * scale).reshape(x.shape)  # noqa: SLF001
 
@@ -134,10 +156,13 @@ def _fit(mono: mx.array, gt: mx.array) -> mx.array:
 
 def _samples(disp: mx.array, nd: int, interval: int) -> mx.array:
     """`get_cur_disp_range_samples` of `[1, H, W, 1]`: the `nd` sampling disparities `[1, nd, H, W]` (float32)."""
-    w = float(disp.shape[2])
-    lo = mx.maximum(disp[..., 0] - nd / 2 * interval, 0.0)
-    hi = mx.minimum(lo + (nd - 1) * interval, w)
-    step = (hi - lo) / (nd - 1)
+    w = runtime_scalar(disp.shape[2], mx.float32)
+    d = disp[..., 0]
+    # the stage's bin counts as arrays: Python numbers are written into the compiled Metal code (one library per stage)
+    below, span, steps = (mx.full(d.shape, v, mx.float32) for v in (nd / 2 * interval, (nd - 1) * interval, nd - 1))
+    lo = mx.maximum(d - below, 0.0)
+    hi = mx.minimum(lo + span, w)
+    step = (hi - lo) / steps
     return lo[:, None] + mx.arange(nd, dtype=mx.float32).reshape(1, -1, 1, 1) * step[:, None]
 
 
@@ -148,13 +173,19 @@ def _geo_look(geo: mx.array, disp: mx.array | None, dx: mx.array, nd: int | None
         assert disp is not None  # noqa: S101 - the full volume is looked up at a disparity
         x = dx + disp.reshape(-1, 1)
     else:
-        x = mx.broadcast_to(dx + float(nd // 2), (p, dx.shape[-1]))
-    return linear_sample(geo, mx.clip(x, 0, d - 1))
+        x = mx.broadcast_to(dx + mx.full(dx.shape, nd // 2, mx.float32), (p, dx.shape[-1]))
+    return linear_sample(geo, mx.clip(x, 0, mx.full(x.shape, d - 1, x.dtype)))
 
 
 def _corr_look(corr: mx.array, coords: mx.array, disp: mx.array, dx: mx.array) -> mx.array:
     """The row correlation `[P, W]` at `x - disp + dx`, border-padded."""
-    return linear_sample(corr, mx.clip(coords - disp.reshape(-1, 1) + dx, 0, corr.shape[-1] - 1))
+    x = coords - disp.reshape(-1, 1) + dx
+    return linear_sample(corr, mx.clip(x, 0, runtime_scalar(corr.shape[-1] - 1, x.dtype)))
+
+
+def _times(x: mx.array, factor: float) -> mx.array:
+    """`x * factor` with the factor an array: a Python float is written into the compiled Metal code."""
+    return x * mx.full(x.shape, factor, x.dtype)
 
 
 def _context_up(disp: mx.array, prob: mx.array, s: int) -> mx.array:
@@ -391,14 +422,15 @@ class MlxRtMonster:
 
     @staticmethod
     def _delta(st: _Stage | _Mix, net: mx.array) -> mx.array:
-        return _conv(bl.relu(_conv(net, st.head[0])), st.head[1]).astype(mx.float32)
+        y = bl.relu(_conv(net, st.head[0]))
+        return _conv(y, bl.column_bias(st.head[1], y.shape[2])).astype(mx.float32)
 
     def _up2(self, i: int, disp: mx.array, mask_feat: mx.array, stem: mx.array) -> mx.array:
         """`_up2`: the next stage's start, `[1, 2H, 2W, 1]` of the convex up-sampling of `2 * disp`."""
         (c1, c2), head = self.up2[i]
         x = _basic(mx.concatenate([bl.basic(mask_feat, c1, transposed=True), stem], axis=-1), c2)
         prob = mx.softmax(_conv(x, head).astype(mx.float32), axis=-1)
-        return _context_up(disp[0, :, :, 0] * 2.0, prob, 2)
+        return _context_up(_times(disp[0, :, :, 0], 2.0), prob, 2)
 
     def _stage0(
         self, match_l: mx.array, match_r: mx.array, fl: mx.array, n2: mx.array, c4: mx.array, c5: mx.array,
@@ -531,7 +563,7 @@ class MlxRtMonster:
         """The convex up-sampling of a 1/4 disparity `[1, H, W, 1]` to full size."""
         x = _basic(mx.concatenate([bl.basic(mask_feat, self.spx2[0], transposed=True), stem2], axis=-1), self.spx2[1])
         prob = mx.softmax(bl.deconv(x, self.spx).astype(mx.float32), axis=-1)
-        return _context_up(disp[0, :, :, 0] * 4.0, prob, 4)
+        return _context_up(_times(disp[0, :, :, 0], 4.0), prob, 4)
 
     # the forward ----------------------------------------------------------------------------------------------------
 
@@ -544,33 +576,29 @@ class MlxRtMonster:
         big = h * w >= (
             SYNC_PIXELS_FP16 if self.dtype == mx.float16 else SYNC_PIXELS
         )  # a sync per step bounds the peak (MLX holds a command buffer's temporaries)
+        # the stages up to the 1/4 loop: waited for when big, queued one behind the other when small; in float16
+        # between the two one evaluation holds less than two queued stages
+        sync: Callable[..., object] = mx.eval if big else _queue()[0] if h * w < SYNC_PIXELS else _lazy
         feats = self._dino(raw, self.table(h0, w0))
-        if big:
-            mx.eval(feats)
+        sync(feats)
         # monocular depth of the left image, at 1/2 (up to the full size and back, as upstream), then 1/16, 1/8, 1/4
         monos = self._mono_c([t[:1] for t in feats], h0, w0, h, w)
-        if big:
-            mx.eval(monos)
+        sync(monos)
         # right view first: only its matching features (and the 1/4 ones as float32) are kept
         match_r, fr2 = self._right_c([t[1:] for t in feats], raw[1:], h0, w0, h, w)
-        if big:
-            mx.eval(match_r, fr2)
+        sync(match_r, fr2)
         match_l, fl, fml, stem2, stem4, stem8, stem16 = self._left_c([t[:1] for t in feats], raw[:1], h0, w0, h, w)
         del feats
-        if big:
-            mx.eval(match_l, fl, fml, stem2, stem4, stem8, stem16)
+        sync(match_l, fl, fml, stem2, stem4, stem8, stem16)
         nets, ctx = (
             self._context(fml, [stem4, stem8, stem16], _conv_bands) if big else self._ctx_c(fml, [stem4, stem8, stem16])
         )
         del fml, stem16
-        if big:
-            mx.eval(nets, ctx)
+        sync(nets, ctx)
         n2, disp = self._stage[0](match_l[0], match_r[0], fl[0], nets[2], ctx[4], ctx[5], monos[0], stem8)
-        if big:
-            mx.eval(n2, disp)
+        sync(n2, disp)
         n1, disp = self._stage[1](match_l[1], match_r[1], fl[1], nets[1], n2, ctx[2], ctx[3], monos[1], disp, stem4)
-        if big:
-            mx.eval(n1, disp)
+        sync(n1, disp)
         del n2, stem4, stem8
         geo_part, corr = self._s2[0](match_l[2], match_r[2], fl[2], disp)
         mono2, fl2, ctx0, n_0 = monos[2], fl[2], ctx[0:2], nets[0]

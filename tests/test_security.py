@@ -9,6 +9,8 @@ import os
 import re
 import stat
 import time
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 import numpy as np
@@ -17,6 +19,7 @@ import pytest
 from fastforks._core import checkpoint, files, kernels
 from fastforks._core.errors import KernelUnavailableError, WeightsDownloadError, WeightsError
 from fastforks._core.files import FileSpec
+from fastforks._core.redirects import HttpsRedirects
 
 needs_non_root = pytest.mark.skipif(
     hasattr(os, "geteuid") and os.geteuid() == 0, reason="permission checks do not apply to root"
@@ -73,9 +76,9 @@ class _Downgrade(http.server.BaseHTTPRequestHandler):
 
 
 def test_https_to_http_redirect_refused():
-    handler = files._HttpsRedirects()
-    req = files.urllib.request.Request("https://example.org/a")
-    with pytest.raises(files.urllib.error.HTTPError, match="refused") as e:  # fp given: py3.14 opens a tempfile else
+    handler = HttpsRedirects()
+    req = urllib.request.Request("https://example.org/a")
+    with pytest.raises(urllib.error.HTTPError, match="refused") as e:  # fp given: py3.14 opens a tempfile else
         handler.redirect_request(req, io.BytesIO(), 302, "Found", {}, "http://example.org/b")
     e.value.close()
     ok = handler.redirect_request(req, None, 302, "Found", {}, "https://example.org/b")

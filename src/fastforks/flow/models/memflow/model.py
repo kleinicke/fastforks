@@ -72,24 +72,15 @@ def _kernel_lookup(k: CubinModule, f1: torch.Tensor, f2: torch.Tensor) -> Callab
         pyr.append(x.permute(0, 2, 3, 1).contiguous())
         x = F.avg_pool2d(x, 2)
     side = LEVELS * 81
+    scale = 1 / math.sqrt(c)
+
+    from fastforks.kernels import raft_flow  # noqa: PLC0415 - needs the kernel library
 
     def lookup(coords: torch.Tensor) -> torch.Tensor:
         xy = coords.permute(0, 2, 3, 1).contiguous()
         out = torch.empty(b, h, w, side, dtype=torch.float16, device=coords.device)
-        for i in range(b):  # one warp per pixel, 8 warps per block
-            k.launch(
-                "corr_lookup_c256_r4",
-                (-(-h * w // 8), 1, 1),
-                (256, 1, 1),
-                a[i],
-                *(p[i] for p in pyr),
-                h,
-                w,
-                xy[i],
-                out[i],
-                side,
-                1 / math.sqrt(c),
-            )
+        for i in range(b):
+            raft_flow.corr_lookup(k, "corr_tile_c256_r4", a[i], [p[i] for p in pyr], h, w, xy[i], out[i], side, scale)
         return out.permute(0, 3, 1, 2).contiguous()  # NCHW: a channels-last view slows the update block's convs
 
     return lookup

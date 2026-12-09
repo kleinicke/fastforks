@@ -63,7 +63,8 @@ class MlxPortable(Runner):
 
         x = mx.array(image)
         s, (h, w) = self.ctx.params.size, x.shape[2:]
-        y = self.mlx(mm.normalise(mm.resize(x, (s, s)), self.ctx.io))
+        x = mm.normalise(mm.resize(x, (s, s)), self.ctx.io)  # rebound: the full-size upload is freed before the net
+        y = self.mlx(x)
         alpha = mm.min_max(mm.resize(y, (h, w))[:, 0], (1, 2)).astype(mx.float32)
         mx.eval(alpha)
         return {"alpha": np.array(alpha)}

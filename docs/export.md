@@ -2,7 +2,7 @@
 
 Every task exports the same way. Everything starts from `model.module()`, the traceable part of the portable model as
 an `nn.Module` (what it covers per task, and what stays in `model(...)`: the table in
-[API](api/index.md#what-modulemodule-covers)); `model.export_onnx`, `model.export_tensorrt` and `fastforks export` trace
+[API](api/index.md#what-modelmodule-covers)); `model.export_onnx`, `model.export_tensorrt` and `fastforks export` trace
 it at one fixed size and batch.
 
 ```python

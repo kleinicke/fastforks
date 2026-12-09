@@ -35,7 +35,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["dpt_fused", "cudnn_hacc", "igev", "cutlass_conv"]
+kernels = ["dpt_fused", "cudnn_hacc", "flash_hacc", "igev", "cutlass_conv"]
 
 [[papers]]
 title = "ViTMatte: Boosting Image Matting with Pretrained Plain Vision Transformers"

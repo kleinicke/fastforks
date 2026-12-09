@@ -35,9 +35,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import numpy as np
-import torch
 
 from fastforks._core.errors import WeightsError
+from fastforks._core.lazy import lazy
 from fastforks._core.mlx import attention, mx, to_mx
 from fastforks.kernels.graph_mlx import ops
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
@@ -45,7 +45,11 @@ from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping, Sequence
 
-    from fastforks.volume._nnunet import Plan
+    import torch
+
+    from fastforks.volume._plan import Plan
+else:
+    torch = lazy("torch")  # the converters only (a conversion-cache miss)
 
 CNN_LAYOUT = "nnfoundation-cnn-v1"  # the CNN's parameter layout (the conversion cache's name)
 VIT_LAYOUT = "nnfoundation-vit-v1"
@@ -174,17 +178,17 @@ def fp32_vit(k: str) -> bool:
 # --------------------------------------------------------------------------- host copies
 
 
-def _fetch(y: mx.array, shape: Sequence[int]) -> torch.Tensor:
-    """Float32 `[C, d, h, w]` host tensor of the first `shape` voxels of `y` `[1, D, H, W, C]`, in depth slabs."""
+def _fetch(y: mx.array, shape: Sequence[int]) -> np.ndarray:
+    """Float32 `[C, d, h, w]` host array of the first `shape` voxels of `y` `[1, D, H, W, C]`, in depth slabs."""
     c = y.shape[-1]
     cd, ch, cw = shape
-    out = torch.empty((c, cd, ch, cw), dtype=torch.float32)
+    out = np.empty((c, cd, ch, cw), np.float32)
     band = max(1, _SLAB_BYTES // (ch * cw * c * 4))
     for a in range(0, cd, band):
         b = min(a + band, cd)
         slab = mx.contiguous(y[0, a:b, :ch, :cw].astype(mx.float32).transpose(3, 0, 1, 2))
         mx.eval(slab)
-        out[:, a:b] = torch.from_numpy(np.asarray(slab))
+        out[:, a:b] = np.asarray(slab)
         del slab
     return out
 
@@ -276,13 +280,13 @@ class MlxResEnc:
                 y = self._block(i, j, y)
             yield y
 
-    def __call__(self, volume: torch.Tensor, shape: Sequence[int] | None = None) -> list[torch.Tensor]:
+    def __call__(self, volume: np.ndarray, shape: Sequence[int] | None = None) -> list[np.ndarray]:
         """Float32 feature maps `[C, D / s, H / s, W / s]` (cropped to `shape`, a volume's spatial size, if given).
 
-        `volume`: the normalised, padded `[1, 1, D, H, W]` input.
+        `volume`: the normalised, padded float32 `[1, 1, D, H, W]` input.
         """
         d, h, w = volume.shape[2:]
-        x = to_mx(volume.float()).reshape(1, d, h, w, 1).astype(self.dtype)
+        x = mx.array(volume).reshape(1, d, h, w, 1).astype(self.dtype)
         out = []
         for stride, y in zip(self.strides_total, self.stages(x), strict=True):
             out.append(_fetch(y, _crop(shape, stride) if shape is not None else y.shape[1:4]))
@@ -372,13 +376,13 @@ class MlxPrimus:
             mx.eval(t)
         return auto_layer_norm(t, self.p["norm.w"], self.p["norm.b"], _EPS).astype(self.dtype)
 
-    def __call__(self, volume: torch.Tensor, shape: Sequence[int] | None = None) -> list[torch.Tensor]:
+    def __call__(self, volume: np.ndarray, shape: Sequence[int] | None = None) -> list[np.ndarray]:
         """The float32 token map `[C, D / 8, H / 8, W / 8]` (cropped to `shape`, a volume's spatial size, if given).
 
-        `volume`: the normalised `[1, 1, size, size, size]` input.
+        `volume`: the normalised float32 `[1, 1, size, size, size]` input.
         """
         s, g = self.size, self.grid
-        x = to_mx(volume.float()).reshape(s, s, s).astype(self.dtype)
+        x = mx.array(volume).reshape(s, s, s).astype(self.dtype)
         t = self.tokens(x)
         crop = _crop(shape, self.patch) if shape is not None else (g, g, g)
         y = t.reshape(1, g, g, g, self.dim)

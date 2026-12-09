@@ -32,8 +32,10 @@ SIGNATURES = {
     "vol_gaussian_h": "pppiiil",
     "vol_gaussian_fix_h": "ppl",
     "vol_accum_h": "pppiiiillli",
+    "vol_head_accum_h": "pppppiiiill",
     "vol_resize_labels_h": "pppiiiiiiiiiilllfff",
     "vol_rotary_padded66_h": "ppppiilll",
+    "vol_residual_ln_h": "ppppppilf",
 }
 _ROWS = 256  # threads per stats block
 _GAUSSIAN_BLOCKS = 512  # fixed: bound the number of block minima
@@ -44,6 +46,11 @@ _ROTARY_PADDED = 72
 _ROTARY_WARPS = 8
 _WARP_SIZE = 32
 _CUDA_GRID_YZ_MAX = 65535
+_LN_MAX = 2048  # 4 floats x 32 lanes x 16 vectors per lane (vol_residual_ln_h)
+HEAD_CIN = 32  # input channels of the fused head (vol_head_accum_h)
+_HEAD_ROW = 128  # voxels per staged row chunk (threads per block)
+_HEAD_SMEM = 48 * 1024
+_HEAD_CLASSES = 40  # measured: 40 classes 2.27 -> 1.42 ms per 112^2 x 128 window, 64 classes 3.48 -> 3.78 (cuDNN wins)
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 
 
@@ -78,6 +85,42 @@ def rotary_padded66(x: torch.Tensor, sin: torch.Tensor, cos: torch.Tensor) -> to
         block = (_ROTARY_WARPS * _WARP_SIZE, 1, 1)
         load(x.device).launch("vol_rotary_padded66_h", grid, block, x, sin, cos, out, tokens, heads, *pair_strides)
     return out
+
+
+def residual_layer_norm_(
+    x: torch.Tensor, branch: torch.Tensor | None, gamma: torch.Tensor | None, norm: torch.nn.LayerNorm
+) -> torch.Tensor:
+    """`x.addcmul_(gamma, branch)` on the FP32 residual rows, then `layer_norm(x)` as FP16, in one pass.
+
+    The FP16 result is written over `branch` when one is given (no extra activation), else into a new tensor.
+
+    `x`: contiguous CUDA FP32 `[..., C]`, `C % 4 == 0`, `C <= _LN_MAX`; `branch`: FP16 like `x` or None (norm only);
+    `gamma` and the norm's affine parameters: FP16 `[C]`.
+    """
+    c = x.shape[-1] if x.ndim else 0
+    halves = [t for t in (branch, gamma, norm.weight, norm.bias) if t is not None]
+    if (
+        x.dtype != torch.float32
+        or not x.is_cuda
+        or not x.is_contiguous()
+        or c % 4
+        or not 0 < c <= _LN_MAX
+        or (branch is None) != (gamma is None)
+        or norm.weight is None
+        or norm.bias is None
+        or (branch is not None and branch.shape != x.shape)
+        or any(t.dtype != torch.float16 or t.device != x.device or not t.is_contiguous() for t in halves)
+        or any(t.shape != (c,) for t in halves if t is not branch)
+    ):
+        msg = "residual_layer_norm_ needs a contiguous CUDA FP32 [..., C % 4 == 0] residual and FP16 branch / affines"
+        raise ValueError(msg)
+    y = torch.empty(x.shape, dtype=torch.float16, device=x.device) if branch is None else branch
+    rows = x.numel() // c
+    if rows:
+        grid = ((rows + _ROTARY_WARPS - 1) // _ROTARY_WARPS, 1, 1)
+        args = (x, 0 if branch is None else branch, 0 if gamma is None else gamma, norm.weight, norm.bias, y)
+        load(x.device).launch("vol_residual_ln_h", grid, (_ROTARY_WARPS * _WARP_SIZE, 1, 1), *args, c, rows, norm.eps)
+    return y
 
 
 def normalize_ct_(
@@ -167,6 +210,61 @@ def accumulate_(out: torch.Tensor, logits: torch.Tensor, gaussian: torch.Tensor)
     load(out.device).launch(
         "vol_accum_h", *kernels.linear(count), out, logits, gaussian, channels, d, h, w, oz, oy, ox, int(packed)
     )
+
+
+def head_supported(head: torch.nn.Module) -> bool:
+    """Whether `head_accumulate_` runs this 1x1x1 convolution head faster than cuDNN (few classes: memory-bound)."""
+    return (
+        isinstance(head, torch.nn.Conv3d)
+        and head.in_channels == HEAD_CIN
+        and head.out_channels <= _HEAD_CLASSES
+        and head.kernel_size == (1, 1, 1)
+        and head.groups == 1
+        and head.bias is not None
+    )
+
+
+def head_accumulate_(
+    out: torch.Tensor, features: torch.Tensor, weight: torch.Tensor, bias: torch.Tensor, gaussian: torch.Tensor
+) -> None:
+    """`accumulate_(out, head(features), gaussian)` for a 1x1x1 head with `HEAD_CIN` inputs, without the logits.
+
+    The head's roundings are cuDNN's plus its bias add: FP32 sums rounded to FP16, then the FP16 bias added.
+    `out`: FP16 `[C, D, H, W]` with strides `(1, ., ., C)`; `features`: FP16 `[HEAD_CIN, D, H, W]` channels-last
+    contiguous; `weight`: contiguous FP32 `[C, HEAD_CIN]`; `bias`: FP16 `[C]`; `gaussian`: contiguous FP16 `[D, H, W]`.
+    """
+    c = out.shape[0] if out.ndim else 0
+    pitch = c | 1
+    smem = c * HEAD_CIN * 4 + _HEAD_ROW * pitch * 2
+    if (
+        out.ndim != 4  # noqa: PLR2004 - [C, D, H, W]
+        or not out.is_cuda
+        or out.stride(0) != 1
+        or out.stride(3) != c
+        or features.shape != (HEAD_CIN, *out.shape[1:])
+        or not features.permute(1, 2, 3, 0).is_contiguous()
+        or features.data_ptr() % _VECTOR_BYTES
+        or weight.shape != (c, HEAD_CIN)
+        or weight.dtype != torch.float32
+        or not weight.is_contiguous()
+        or bias.shape != (c,)
+        or gaussian.shape != out.shape[1:]
+        or not gaussian.is_contiguous()
+        or any(t.dtype != torch.float16 for t in (out, features, bias, gaussian))
+        or any(t.device != out.device for t in (features, weight, bias, gaussian))
+        or smem > _HEAD_SMEM
+    ):
+        msg = "head_accumulate_ needs CUDA FP16 channels-last features / output, FP32 [C, 32] weights and FP16 bias"
+        raise ValueError(msg)
+    _, d, h, w = out.shape
+    if out.numel():
+        load(out.device).launch(
+            "vol_head_accum_h",
+            (d * h, 1, 1),
+            (_HEAD_ROW, 1, 1),
+            *(out, features, weight, bias, gaussian, c, pitch, h, w, out.stride(1), out.stride(2)),
+            smem=smem,
+        )
 
 
 def resize_labels_(  # noqa: PLR0913 - source slab and destination position in their respective grids

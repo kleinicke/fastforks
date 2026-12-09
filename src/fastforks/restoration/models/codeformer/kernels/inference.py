@@ -1,10 +1,14 @@
 """Kernels inference path for CodeFormer (general: any batch, the aligned 512 x 512 crop; no per-size compilation).
 
 `prepare_kernels(net, device)` (fp32 network on `device`), then `forward_kernels(net, x, w)` (`x` in [-1, 1], fp16):
-  - pure fp16 weights and NHWC activations; every convolution of the VQGAN encoder / generator and the fusion blocks
-    through `cnn_kernels.conv_ep` (fp16-accumulate cuDNN graphs, or CUTLASS for >= 128 output channels)
+  - pure fp16 weights and NHWC activations; every convolution with multiple-of-8 input and output channels as one
+    fvm_conv implicit GEMM with its bias (and residual) in the epilogue, the 3-channel first / last convs through
+    `cnn_kernels.conv_ep` (fp16-accumulate cuDNN graphs)
   - the pre-activation `ResBlock`s as GroupNorm + SiLU, conv + bias, conv + bias + residual (the skip added in the
-    epilogue); the fusion blocks' conv + LeakyReLU runs as one epilogue each
+    epilogue)
+  - the generator's `Upsample` (nearest 2x, 3x3 conv) as one sub-pixel 2x2 conv of the low-res map (the four output
+    phases as 4C output channels, `shared.up_deconv`; 16 instead of 36 C^2 MACs per input pixel) and one
+    `sr_ops.deconv_gather` pass (interleaving + bias)
   - the 16 x 16 transformer as in portable (one SDPA call per attention); logits head, code lookup and the adaptive
     instance normalisation of the quantised features in float32
 """
@@ -17,41 +21,95 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from fastforks._core.patch import override
-from fastforks.kernels.group_silu import group_silu
+from fastforks._core.patch import is_base, override
+from fastforks._optimize.conv_ops import conv_fused
+from fastforks.kernels import fvm_conv, norm_act, sr_ops
+from fastforks.kernels.group_silu import group_silu, group_stats
 from fastforks.shared import cnn_kernels
-from fastforks.shared.cnn_kernels import CL, conv_ep
+from fastforks.shared.cnn_kernels import CL, conv_ep, epilogue
+from fastforks.shared.up_deconv import parity_weight, up_deconv_weight
 
 from ..net.codeformer_arch import calc_mean_std
-from ..net.vqgan_arch import Downsample, ResBlock
+from ..net.vqgan_arch import Downsample, ResBlock, Upsample
 
 if TYPE_CHECKING:
     from ..net import CodeFormer
 
 
+def _conv(m: nn.Conv2d, x: torch.Tensor, r: torch.Tensor | None = None) -> torch.Tensor:
+    """conv + bias (+ `r`) of a prepared conv: fvm_conv when `prepare_kernels` marked it, else `conv_ep`."""
+    if getattr(m, "_fvm", False):
+        return conv_fused(x, m.weight, m.bias, r, m.padding, m.stride, 0)
+    return conv_ep(m, x, r=r)
+
+
+def _fvm_forward(self: nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
+    return conv_fused(x, self.weight, self.bias, None, self.padding, self.stride, 0)
+
+
 def _resblock_forward(self: ResBlock, x_in: torch.Tensor) -> torch.Tensor:
     """GroupNorm -> SiLU -> conv -> GroupNorm -> SiLU -> conv, + skip (1 x 1 conv or identity), the sum in the epilogue."""
-    skip = x_in if self.in_channels == self.out_channels else conv_ep(self.conv_out, x_in)
-    x = conv_ep(self.conv1, group_silu(self.norm1, x_in, inplace=False))
-    return conv_ep(self.conv2, group_silu(self.norm2, x, inplace=True), r=skip.contiguous(memory_format=CL))
+    skip = x_in if self.in_channels == self.out_channels else _conv(self.conv_out, x_in)
+    gsilu = norm_act.group_silu if self._fast_norm else group_silu
+    x = _conv(self.conv1, gsilu(self.norm1, x_in, inplace=False))
+    return _conv(self.conv2, gsilu(self.norm2, x, inplace=True), skip.contiguous(memory_format=CL))
 
 
 def _downsample_forward(self: Downsample, x: torch.Tensor) -> torch.Tensor:
-    return conv_ep(self.conv, F.pad(x, (0, 1, 0, 1)).contiguous(memory_format=CL))
+    return _conv(self.conv, F.pad(x, (0, 1, 0, 1)).contiguous(memory_format=CL))
 
 
-def prepare_kernels(net: CodeFormer, device: torch.device) -> None:
-    """Switch `net` (fp32, eval, on `device`) to the kernels path in place.
+def _upsample_forward(self: Upsample, x: torch.Tensor) -> torch.Tensor:
+    """`conv3x3(nearest2x(x))` as the parity 2x2 conv of `x` and one gather of its four phases (bias added there)."""
+    return sr_ops.deconv_gather(conv_fused(x, self._wp, None, None, (1, 1), (1, 1), 0), self._bias)
+
+
+def _groupnorm_forward(self: nn.GroupNorm, x: torch.Tensor) -> torch.Tensor:
+    """GroupNorm of the generator's last block, in place on its channels-last map (torch's returns NCHW: a copy before the conv)."""
+    if x.shape[0] != 1 or x.dtype != torch.float16 or not x.is_contiguous(memory_format=CL) or x.shape[1] % 8:
+        return F.group_norm(x, self.num_groups, self.weight, self.bias, self.eps)
+    st = group_stats(x, self.num_groups, self.eps)  # [groups, 2] (mean, rstd)
+    w = x.shape[1] // self.num_groups
+    rstd, mean = st[:, 1].repeat_interleave(w), st[:, 0].repeat_interleave(w)
+    s = self.weight.float() * rstd
+    return epilogue(x, s.contiguous(), (self.bias.float() - mean * s).contiguous())
+
+
+def prepare_kernels(net: CodeFormer, device: torch.device, *, fast_norm: bool = False) -> None:
+    """Switch `net` (fp32, eval, on `device`) to the kernels path in place (`fast_norm`: norm_act's GroupNorm + SiLU).
 
     Raises:
         KernelUnavailableError: A kernel library is unusable on `device`.
     """
     for m in net.modules():
         if isinstance(m, ResBlock):
+            m._fast_norm = fast_norm
             override(m, _resblock_forward)
         elif isinstance(m, Downsample):
             override(m, _downsample_forward)
+        elif isinstance(m, Upsample) and m.conv.in_channels % 8 == 0 and m.conv.out_channels % 8 == 0:
+            m._wp = parity_weight(up_deconv_weight(m.conv.weight.detach().float())).half().contiguous(memory_format=CL)
+            m._bias = m.conv.bias.detach().half().contiguous()
+            m.conv = None  # its weights live on only as `_wp` (-7.7 MB resident)
+            override(m, _upsample_forward)
+    override(net.generator.blocks[-2], _groupnorm_forward)
     cnn_kernels.prepare_generic(net, device)
+    fvm_conv.load(device)
+    sr_ops.load(device)
+    if fast_norm:
+        norm_act.load(device)
+    for m in net.modules():
+        if (
+            is_base(m, nn.Conv2d)
+            and m.groups == 1
+            and tuple(m.dilation) == (1, 1)
+            and m.in_channels % 8 == 0
+            and m.out_channels % 8 == 0  # no padded output channels
+            and isinstance(m.padding, tuple)
+            and m.padding_mode == "zeros"
+        ):
+            m._fvm = True
+            override(m, _fvm_forward)
 
 
 def _adain(content: torch.Tensor, style: torch.Tensor) -> torch.Tensor:

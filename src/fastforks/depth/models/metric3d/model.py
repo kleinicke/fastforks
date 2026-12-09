@@ -19,15 +19,24 @@ from torch import nn
 
 from fastforks._core.checkpoint import load_strict
 from fastforks._core.half import fp16_accumulate, half_weights, pure_half
+from fastforks._core.kernels import linear
 from fastforks._core.patch import override
 from fastforks._core.tracing import in_onnx_export
 from fastforks.depth._runner import Forward, NoParams, Runner, scale
-from fastforks.kernels import dpt_fused
+from fastforks.kernels import cudnn_hacc, dpt_fused
+from fastforks.kernels.cutlass_conv import ConvEpiArgs
 from fastforks.kernels.fastbb import Flash64
-from fastforks.shared import mlx_wrap
+from fastforks.shared import cnn_kernels, mlx_wrap
 from fastforks.shared.depth_anything_v2.fast_vit import FastViT
 
-from .net.raft_depth_normal_dpt5 import ConvGRU, RAFTDepthNormalDPT5, Token2Feature, norm_normalize
+from .net.raft_depth_normal_dpt5 import (
+    ConvGRU,
+    LayerNorm2d,
+    RAFTDepthNormalDPT5,
+    Readout,
+    Token2Feature,
+    norm_normalize,
+)
 from .net.vit_dino_reg import Attention, Mlp, vit_large_reg
 from .params import CANONICAL_FOCAL, MAX_DEPTH, geometry
 
@@ -79,17 +88,81 @@ def _eager_cuda(x: torch.Tensor) -> bool:
 def _inference_gru(
     gru: ConvGRU, hidden: torch.Tensor, cz: torch.Tensor, cr: torch.Tensor, cq: torch.Tensor, *inputs: torch.Tensor
 ) -> torch.Tensor:
-    """Reuse the input channel buffer after its update and reset convolutions."""
+    """Reuse the input channel buffer after the merged update + reset convolution (`_merge_gate_convs`).
+
+    `cr=None` marks `cz` as the update and reset context in one buffer laid out like the merged gates (`_decode`): one
+    contiguous add over both gates instead of two strided ones.
+    """
+    if cr is None:
+        if not _eager_cuda(hidden):
+            cz, cr = cz.chunk(2, dim=1)
+        else:
+            return _gru_joint_context(gru, hidden, cz, cq, inputs)
     if not _eager_cuda(hidden):
         return ConvGRU.forward(gru, hidden, cz, cr, cq, *inputs)
-    packed = torch.cat((hidden, *inputs), dim=1)
-    update = torch.sigmoid(gru.convz(packed) + cz)
-    reset = torch.sigmoid(gru.convr(packed) + cr)
-    packed[:, : hidden.shape[1]].copy_(reset * hidden)
+    packed = _pack(hidden, inputs)
+    hc = hidden.shape[1]
+    gates = gru.convzr(packed)  # ty: ignore[call-non-callable]
+    update = torch.sigmoid(gates[:, :hc] + cz)
+    reset = torch.sigmoid(gates[:, hc:] + cr)
+    del gates
+    torch.mul(reset, hidden, out=packed[:, :hc])
     del reset
     candidate = torch.tanh(gru.convq(packed) + cq)
     del packed
+    if update.dtype == hidden.dtype == candidate.dtype:
+        return torch.lerp(hidden, candidate, update)  # (1 - z) h + z q in one pass
     return (1 - update) * hidden + update * candidate
+
+
+def _pack(hidden: torch.Tensor, inputs: tuple[torch.Tensor, ...]) -> torch.Tensor:
+    parts = (hidden, *inputs)  # channels-last buffer filled slice by slice: one layout copy, not one per conv
+    shape = (hidden.shape[0], sum(p.shape[1] for p in parts), *hidden.shape[2:])
+    packed = torch.empty(shape, dtype=hidden.dtype, device=hidden.device, memory_format=torch.channels_last)
+    start = 0
+    for part in parts:
+        packed[:, start : start + part.shape[1]].copy_(part)
+        start += part.shape[1]
+    return packed
+
+
+def _gru_joint_context(
+    gru: ConvGRU, hidden: torch.Tensor, czr: torch.Tensor, cq: torch.Tensor, inputs: tuple[torch.Tensor, ...]
+) -> torch.Tensor:
+    """`_inference_gru` with the gate context in one buffer; bit-equal (the same adds, in place and contiguous)."""
+    packed = _pack(hidden, inputs)
+    hc = hidden.shape[1]
+    gates = gru.convzr(packed).add_(czr).sigmoid_()  # ty: ignore[call-non-callable]
+    torch.mul(gates[:, hc:], hidden, out=packed[:, :hc])
+    candidate = gru.convq(packed).add_(cq).tanh_()
+    del packed
+    return torch.lerp(hidden, candidate, gates[:, :hc])
+
+
+def _merge_gate_convs(decoder: nn.Module, *, channels_last: bool) -> None:
+    """Give each ConvGRU one conv for its update and reset gates (same input: one pass over it, one launch).
+
+    Call after the weights' dtype is final. `convz` / `convr` keep their weights as views of the merged ones (no
+    second copy) for the non-eager path; `channels_last` must match the layout the convs run in.
+    """
+    fmt = torch.channels_last if channels_last else torch.contiguous_format
+    for gru in decoder.modules():
+        if isinstance(gru, ConvGRU):
+            z, r = gru.convz, gru.convr
+            w = z.weight
+            merged = nn.Conv2d(
+                z.in_channels,
+                2 * z.out_channels,
+                z.kernel_size,  # ty: ignore[invalid-argument-type]
+                padding=z.padding,  # ty: ignore[invalid-argument-type]
+                device=w.device,
+                dtype=w.dtype,
+            )
+            merged.weight.data = torch.cat([z.weight.data, r.weight.data]).contiguous(memory_format=fmt)
+            merged.bias.data = torch.cat([z.bias.data, r.bias.data])  # ty: ignore[invalid-assignment, unresolved-attribute]
+            z.weight.data, r.weight.data = merged.weight.data.split(z.out_channels)
+            z.bias.data, r.bias.data = merged.bias.data.split(z.out_channels)  # ty: ignore[invalid-assignment, unresolved-attribute]
+            gru.convzr = merged
 
 
 def _project_fine_features(readout: Token2Feature, tokens: list[torch.Tensor]) -> torch.Tensor:
@@ -187,6 +260,8 @@ class Portable(Runner):
         if self.half:  # the ViT in plain fp16, the decoder under autocast with fp16 weights (identical to fp32 weights)
             pure_half(self.net.encoder, channels_last=False)
             half_weights(self.net.decoder)
+        if ctx.device.type == "cuda":
+            _merge_gate_convs(self.net.decoder, channels_last=self.half)
 
     def _run(self, image: torch.Tensor, intrinsics: torch.Tensor | None) -> dict[str, torch.Tensor]:
         x, s, pad = _prepare(self.ctx, image)
@@ -239,6 +314,134 @@ class _ViT(FastViT):
             return self.vit.norm(t)
 
 
+_HIDDEN = 128  # fixed: the cutlass_conv GRU epilogues are built for hidden 128 (z|r conv K = 256, q conv K = 128)
+
+
+def _pad8(c: int) -> int:
+    return c + (-c) % 8
+
+
+def _fused_gru_weights(gru: ConvGRU) -> None:
+    """Weights of the fused GRU convs: each input slice (h, then the x inputs) zero-padded to 8 channels.
+
+    The CUTLASS kernels load 8 channels at a time, so gru08's 6-channel depth / confidence / normal input gets 2 zero
+    channels (its conv input buffer leaves them zero).
+    """
+    c = gru.convq.weight.shape[1]
+    widths = {2 * _HIDDEN: (_HIDDEN, _HIDDEN), 3 * _HIDDEN: (_HIDDEN,) * 3}.get(c, (_HIDDEN, c - 2 * _HIDDEN, _HIDDEN))
+    if sum(widths) != c or gru.convq.weight.shape[0] != _HIDDEN or gru.convzr.weight.shape[0] != 2 * _HIDDEN:  # ty: ignore[not-subscriptable, unresolved-attribute]
+        msg = "Metric3D kernels: unexpected ConvGRU geometry"
+        raise ValueError(msg)
+
+    def pad(w: torch.Tensor) -> torch.Tensor:
+        parts = w.split(widths, dim=1)
+        return torch.cat([F.pad(p, (0, 0, 0, 0, 0, _pad8(p.shape[1]) - p.shape[1])) for p in parts], 1).contiguous(
+            memory_format=torch.channels_last
+        )
+
+    gru.fused_widths = widths  # ty: ignore[invalid-assignment]
+    gru.fused_zr, gru.fused_q = pad(gru.convzr.weight.data), pad(gru.convq.weight.data)  # ty: ignore[invalid-argument-type, unresolved-attribute]
+
+
+class _FusedGRU:
+    """One ConvGRU level as two CUTLASS convs with the gate math in their epilogues (`cutlass_conv` modes 0 / 1).
+
+    The state `h` is updated in place. `hx = [h | x]` and `rhx = [r * h | x]` are the conv inputs, kept for the whole
+    decode: the q conv epilogue writes the new state into `h` and into `hx`, and an x input is written (into both
+    buffers) only when it changed.
+    """
+
+    def __init__(
+        self, gru: ConvGRU, h: torch.Tensor, czr: torch.Tensor, cq: torch.Tensor, zr: torch.Tensor | None = None
+    ) -> None:
+        """`czr` / `cq` get the conv biases added in place; `zr` (>= `h.numel() * 2` elements): the gate scratch."""
+        self.gru, self.h = gru, h
+        widths = [_pad8(w) for w in gru.fused_widths]  # ty: ignore[invalid-argument-type, not-iterable]
+        self.starts = [sum(widths[:i]) for i in range(len(widths))]
+        ctot, (_, _, hh, ww) = sum(widths), h.shape
+        self.hw = (hh, ww)
+        cl = torch.channels_last
+        self.hx = torch.empty((1, ctot, hh, ww), dtype=h.dtype, device=h.device, memory_format=cl).zero_()  # pads: 0
+        self.rhx = torch.zeros_like(self.hx)
+        self.hx[:, :_HIDDEN].copy_(h)
+        bzr, bq = gru.convzr.bias.view(1, -1, 1, 1), gru.convq.bias.view(1, -1, 1, 1)  # ty: ignore[call-non-callable, unresolved-attribute]
+        self.czr, self.cq = czr.add_(bzr).contiguous(memory_format=cl), cq.add_(bq).contiguous(memory_format=cl)
+        self.zr = torch.empty(2 * h.numel(), dtype=h.dtype, device=h.device) if zr is None else zr  # z | r per pixel
+        self.e0 = ConvEpiArgs(
+            0, 0, self.czr.data_ptr(), 2 * _HIDDEN, self.zr.data_ptr(), 2 * _HIDDEN, self.hx.data_ptr(), ctot,
+            self.rhx.data_ptr(),
+        )  # fmt: skip
+        self.e1 = ConvEpiArgs(
+            1, 0, self.cq.data_ptr(), _HIDDEN, self.zr.data_ptr(), 2 * _HIDDEN, h.data_ptr(), _HIDDEN, 0,
+            self.hx.data_ptr(), 0, 0, 0, 0, ctot,
+        )  # fmt: skip
+        self.cfg = cnn_kernels.fused_cfg(hh * ww)
+
+    def copy(self, slot: int, x: torch.Tensor) -> None:
+        """Write input `slot` (1 = the first x input) into both conv input buffers."""
+        c0 = self.starts[slot]
+        self.hx[:, c0 : c0 + x.shape[1]].copy_(x)
+        self.rhx[:, c0 : c0 + x.shape[1]].copy_(self.hx[:, c0 : c0 + x.shape[1]])
+
+    def into(self, slot: int, kind: str, src: torch.Tensor) -> None:
+        """Write `pool2x(src)` / `interp(src)` (RAFT's 3x3 / 2 average pool, align-corners bilinear) into `slot`."""
+        c0, c, (hh, ww) = self.starts[slot], src.shape[1], self.hw
+        k = cnn_kernels.kernels(src.device)
+        ctot = self.hx.shape[1]
+        k.launch(
+            kind + "_into2", *linear(hh * ww * c // 8), src, c, src.shape[2], src.shape[3],
+            self.hx.data_ptr() + 2 * c0, self.rhx.data_ptr() + 2 * c0, ctot, hh, ww, c,
+        )  # fmt: skip
+
+    def step(self) -> None:
+        """Update the state in place: `h <- GRU(h, x)`."""
+        g = self.gru
+        if not (
+            cnn_kernels.cutlass(self.cfg, self.hx, g.fused_zr, self.hw, self.e0)  # ty: ignore[invalid-argument-type]
+            and cnn_kernels.cutlass(self.cfg, self.rhx, g.fused_q, self.hw, self.e1)  # ty: ignore[invalid-argument-type]
+        ):
+            msg = "cutlass_conv: Metric3D GRU conv geometry not supported"
+            raise RuntimeError(msg)
+
+
+def _fused_levels(ub: Any, net: list[torch.Tensor], inp: list[list[torch.Tensor | None]]) -> list[_FusedGRU] | None:  # noqa: ANN401 - the vendored BasicMultiUpdateBlock
+    """The fused levels (gru08, gru16, gru32) on the states `net` (replaced by contiguous channels-last copies)."""
+    if net[0].shape[0] != 1 or not hasattr(ub.gru08, "fused_zr"):
+        return None
+    for i, t in enumerate(net):
+        net[i] = t.half().contiguous(memory_format=torch.channels_last)
+    grus = (ub.gru08, ub.gru16, ub.gru32)
+    zr = torch.empty(2 * max(h.numel() for h in net), dtype=torch.float16, device=net[0].device)  # levels run in turn
+    return [_FusedGRU(g, h, c[0], c[2], zr) for g, h, c in zip(grus, net, inp, strict=True)]  # ty: ignore[invalid-argument-type]
+
+
+def _iteration_fused(
+    ub: Any,  # noqa: ANN401 - the vendored BasicMultiUpdateBlock
+    lv: list[_FusedGRU],
+    net: list[torch.Tensor],
+    flow: torch.Tensor,
+    *,
+    return_mask: bool,
+) -> tuple[torch.Tensor | None, torch.Tensor]:
+    """`_iteration` on the fused levels: an x input is written once per change (p1 and p0 serve two GRU steps each)."""
+    l08, l16, l32 = lv
+    l32.into(1, "pool2x", net[1])
+    l32.step()
+    l32.step()
+    l16.copy(1, _resample(F.avg_pool2d(net[0], 3, stride=2, padding=1), net[1]))
+    l16.into(2, "interp", net[2])
+    l16.step()
+    l32.into(1, "pool2x", net[1])
+    l32.step()
+    l16.into(2, "interp", net[2])
+    l16.step()
+    l08.copy(1, flow)
+    l08.into(2, "interp", net[1])
+    l08.step()
+    mask = 0.25 * ub.mask(net[0]) if return_mask else None
+    return mask, ub.flow_head(net[0])
+
+
 def _decode(dec: Any, tokens: torch.Tensor, b: int, gh: int, gw: int) -> torch.Tensor:  # noqa: ANN401 - the vendored decoder
     """Upstream `RAFTDepthNormalDPT5.forward` (eval): depth, confidence, normal `[B, 1 + 1 + 3, H, W]`.
 
@@ -260,22 +463,123 @@ def _decode(dec: Any, tokens: torch.Tensor, b: int, gh: int, gw: int) -> torch.T
     net = [torch.tanh(x[0]) for x in cnet]
     inp = [torch.relu(x[1]) for x in cnet]
     zqr = dec.context_zqr_convs
-    inp = [list(conv(i).split(conv.out_channels // 3, dim=1)) for i, conv in zip(inp, zqr, strict=False)]
+    inp = [_gate_context(conv(i)) for i, conv in zip(inp, zqr, strict=False)]
     ub = dec.update_block
+    levels = _fused_levels(ub, net, inp)
     mask = None
     for i in range(dec.iters):
-        net = ub(net, inp, iter32=True, iter16=False, iter08=False, update=False)
-        net = ub(net, inp, iter32=True, iter16=True, iter08=False, update=False)
-        net, mask, delta = ub(net, inp, None, flow, iter32=True, iter16=True, return_mask=i + 1 == dec.iters)
+        if levels is None:
+            mask, delta = _iteration(ub, net, inp, flow, return_mask=i + 1 == dec.iters)
+        else:
+            mask, delta = _iteration_fused(ub, levels, net, flow, return_mask=i + 1 == dec.iters)
         flow = flow + delta
     up = dec.upsample_flow(flow, mask)
     depth = dec.clamp(up[:, :1] * dec.regress_scale + dec.max_val)
     return torch.cat([depth, up[:, 1:2], norm_normalize(up[:, 2:])[:, :3]], 1)
 
 
+def _resample(x: torch.Tensor, dest: torch.Tensor) -> torch.Tensor:
+    """Upstream `interp` without its float32 round trip.
+
+    Bit-equal for NCHW inputs; the channels-last fp16 kernel differs by 1 fp16 ulp on ~0.01 % of values
+    (`results/kgap_trt/metric3d_gate/resample_eq.log`), within the golden tolerance.
+    """
+    with torch.autocast("cuda", enabled=False):
+        return F.interpolate(x, dest.shape[2:], mode="bilinear", align_corners=True)
+
+
+def _iteration(
+    ub: Any,  # noqa: ANN401 - the vendored BasicMultiUpdateBlock
+    net: list[torch.Tensor],
+    inp: list[list[torch.Tensor | None]],
+    flow: torch.Tensor,
+    *,
+    return_mask: bool,
+) -> tuple[torch.Tensor | None, torch.Tensor]:
+    """One decoder iteration, `net` updated in place: upstream's three update-block calls (gru32; gru32 + gru16; all).
+
+    A pooled or resampled state is computed once while its source is unchanged: 3 pools and 4 resamples instead of 5
+    and 5.
+    """
+    pool = F.avg_pool2d  # upstream pool2x: 3x3, stride 2, padding 1
+    p1 = pool(net[1], 3, stride=2, padding=1)
+    net[2] = ub.gru32(net[2], *inp[2], p1)
+    net[2] = ub.gru32(net[2], *inp[2], p1)  # net[1] unchanged
+    p0 = _resample(pool(net[0], 3, stride=2, padding=1), net[1])
+    net[1] = ub.gru16(net[1], *inp[1], p0, _resample(net[2], net[1]))
+    net[2] = ub.gru32(net[2], *inp[2], pool(net[1], 3, stride=2, padding=1))
+    net[1] = ub.gru16(net[1], *inp[1], p0, _resample(net[2], net[1]))  # net[0] unchanged
+    net[0] = ub.gru08(net[0], *inp[0], flow, _resample(net[1], net[0]))
+    mask = 0.25 * ub.mask(net[0]) if return_mask else None
+    return mask, ub.flow_head(net[0])
+
+
+def _gate_context(c: torch.Tensor) -> list[torch.Tensor | None]:
+    """[update + reset, None, candidate] context, each contiguous like the gate convs' outputs (`_gru_joint_context`).
+
+    Upstream splits one conv output into three strided channel slices; the GRU then adds them with slow strided
+    kernels in every iteration. Made contiguous once here, before the loop.
+    """
+    n = c.shape[1] // 3
+    fmt = torch.channels_last if c.is_contiguous(memory_format=torch.channels_last) else torch.contiguous_format
+    return [c[:, : 2 * n].contiguous(memory_format=fmt), None, c[:, 2 * n :].contiguous(memory_format=fmt)]
+
+
+def _hacc_forward(self: nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
+    pad, stride = list(self.padding), list(self.stride)
+    return cudnn_hacc.conv_half_acc(x.half(), self.weight, self.bias, pad, stride, fuse_bias=True)  # ty: ignore
+
+
+def _layer_norm_nhwc(self: LayerNorm2d, x: torch.Tensor) -> torch.Tensor:
+    """Upstream `LayerNorm2d` in fp16 (fp32 statistics) on the channels-last view, without its two layout copies.
+
+    The result stays channels-last, the layout the fp16-accumulate convs read.
+    """
+    with torch.autocast("cuda", enabled=False):
+        y = F.layer_norm(x.half().permute(0, 2, 3, 1), self.normalized_shape, self.weight, self.bias, self.eps)
+    return y.permute(0, 3, 1, 2)
+
+
+def _readout_broadcast(self: Readout, x: list[torch.Tensor]) -> torch.Tensor:
+    """Upstream `Readout` (class-token path) with a broadcast add instead of adding an expanded copy."""
+    return self.act(self.project_patch(x[0]) + self.project_learn(x[1]))
+
+
+def _token2feature_nhwc(self: Token2Feature, x: list[torch.Tensor]) -> torch.Tensor:
+    """Upstream `Token2Feature` on the channels-last view of the token grid, without its NCHW copy.
+
+    The fp16-accumulate convs read channels-last, so the NCHW copy cost a second copy back. A fractional scale
+    projects before the nearest-neighbor replication (`_project_fine_features`).
+    """
+    x = self.readoper(x).permute(0, 3, 1, 2)
+    if isinstance(self.scale_factor, float):
+        return F.interpolate(self.sample(x), scale_factor=self.scale_factor, mode="nearest")
+    return self.sample(x)
+
+
+def _hacc_convs(module: nn.Module) -> int:
+    """Route the decoder's dense fp16 convs through cuDNN fp16-accumulate convs (`Conv2dLoRA` with `r = 0` is plain)."""
+    n = 0
+    for m in module.modules():
+        if (
+            isinstance(m, nn.Conv2d)
+            and getattr(m, "r", 0) == 0
+            and m.groups == 1
+            and m.dilation == (1, 1)
+            and m.padding_mode == "zeros"
+            and not isinstance(m.padding, str)
+            and m.weight.dtype == torch.float16
+        ):
+            m.weight.data = m.weight.data.contiguous(memory_format=torch.channels_last)
+            override(m, _hacc_forward)
+            n += 1
+    return n
+
+
 class Kernels(Runner):
     """fastbb ViT (flash attention, fp16-accumulating GEMMs) and the decoder under fp16 autocast.
 
+    The decoder's dense convs run as cuDNN fp16-accumulate convs.
     The decoder skips upstream's NaN-logging syncs and the upsampling of intermediate iterations.
     """
 
@@ -292,6 +596,28 @@ class Kernels(Runner):
         # autocast casts these weights to fp16 at every conv (bit-identical, ~700 copies per call: 151.6 -> 148.9 ms
         # at 994 x 1482); NCHW stays, the channels-last decoder ran slower (layout copies around its other ops)
         half_weights(self.net.decoder, channels_last=False)
+        _merge_gate_convs(self.net.decoder, channels_last=True)  # before _hacc_convs: routed, its layout (110.8 ->
+        # 109.7 ms at 994 x 1482 with the lerp epilogue, results/kgap_trt/metric3d_gru/)
+        # the 62 dense decoder convs (fp32-accumulating cuDNN kernels, ~55 ms) as fp16-accumulate convs: 144.4 ->
+        # 125.0 ms at 994 x 1482, depth mean rel diff 0.0006 (raw/2026-12-03_gap2/q3.log)
+        cudnn_hacc.load(ctx.device)
+        if _hacc_convs(self.net.decoder) == 0:
+            msg = "Metric3D kernels: no decoder conv routed through cudnn_hacc"
+            raise RuntimeError(msg)
+        # batch 1: the GRUs as CUTLASS convs with the gates in the epilogues (`_FusedGRU`)
+        cnn_kernels.load(ctx.device)
+        for gru in self.net.decoder.update_block.modules():
+            if isinstance(gru, ConvGRU):
+                _fused_gru_weights(gru)
+        for m in self.net.decoder.modules():
+            if isinstance(m, LayerNorm2d):
+                m.half()  # the fp16 input's dtype (the statistics stay fp32)
+                override(m, _layer_norm_nhwc)
+        for m in self.net.decoder.token2feature.modules():
+            if isinstance(m, Readout) and m.use_cls_token:
+                override(m, _readout_broadcast)
+            elif isinstance(m, Token2Feature):
+                override(m, _token2feature_nhwc)
 
     def __call__(self, image: torch.Tensor, intrinsics: torch.Tensor | None) -> dict[str, torch.Tensor]:
         """Metric depth, normals and confidence of a batch."""

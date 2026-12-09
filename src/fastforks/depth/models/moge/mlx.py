@@ -72,9 +72,9 @@ class MlxPortable(Runner):
             enc = mx.concatenate([feat.astype(mx.float32), mx.broadcast_to(mx.array(uv0), (b, rows, cols, 2))], -1)
             coords = mlx_refine.refine(self.refiner, coords, enc, REFINE_STEPS, DEPTH_RES)
         chans = [coords, maps["mask"]] + ([maps["normal"]] if p.normals else [])
-        full = mlx_bilinear.resize(mx.concatenate(chans, -1), (h, w))
+        full = mlx_bilinear.resize_pixels(mx.concatenate(chans, -1), (h, w))
         mx.eval(full, scale)
-        return finish(np.array(full), np.array(scale), (h, w), intrinsics, normals=p.normals)
+        return finish(np.asarray(full), np.array(scale), (h, w), intrinsics, normals=p.normals)  # a view: read only
 
 
 RUNNERS = {"portable_mlx": MlxPortable, "kernels_mlx": MlxPortable}

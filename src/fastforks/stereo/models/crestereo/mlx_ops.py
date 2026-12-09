@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from fastforks._core.mlx import mx
+from fastforks._core.mlx import fixed_mean, mx, runtime_scalar
 
 GROUPS = 4  # correlation groups (upstream AGCL)
 SEARCH = 9  # window positions: 3x3 or 1x9
@@ -21,8 +21,8 @@ def instance_norm_relu(x, add=None, eps=1e-5):
     cast of the map), the normalisation itself one multiply-add in the map's dtype.
     """
     xf = x.astype(mx.float32)
-    mean = mx.mean(xf, axis=(1, 2), keepdims=True)
-    var = mx.maximum(mx.mean(xf * xf, axis=(1, 2), keepdims=True) - mean * mean, 0)
+    mean = fixed_mean(xf, (1, 2))
+    var = mx.maximum(fixed_mean(xf * xf, (1, 2)) - mean * mean, 0)
     scale = mx.rsqrt(var + eps)
     y = x * scale.astype(x.dtype) - (mean * scale).astype(x.dtype)
     return mx.maximum(y if add is None else y + add, 0)
@@ -43,11 +43,13 @@ def sample(fmap, coords):
     x0f, y0f = mx.floor(x), mx.floor(y)
     fx, fy = x - x0f, y - y0f
     x0, y0 = x0f.astype(mx.int32), y0f.astype(mx.int32)
+    wi = runtime_scalar(w, mx.int32)  # the map's bounds as arrays: a compiled step would write numbers into its source
+    xmax, ymax = (runtime_scalar(v - 1, mx.int32) for v in (w, h))
     out = None
     for dx, dy, wt in ((0, 0, (1 - fx) * (1 - fy)), (1, 0, fx * (1 - fy)), (0, 1, (1 - fx) * fy), (1, 1, fx * fy)):
         xi, yi = x0 + dx, y0 + dy
-        ok = (xi >= 0) & (xi <= w - 1) & (yi >= 0) & (yi <= h - 1)
-        v = flat[mx.clip(yi, 0, h - 1) * w + mx.clip(xi, 0, w - 1)].astype(mx.float32) * (wt * ok)[..., None]
+        ok = (xi >= 0) & (xi <= xmax) & (yi >= 0) & (yi <= ymax)
+        v = flat[mx.clip(yi, 0, ymax) * wi + mx.clip(xi, 0, xmax)].astype(mx.float32) * (wt * ok)[..., None]
         out = v if out is None else out + v
     return out
 

@@ -40,14 +40,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeVar
 
+import numpy as np
+
 from fastforks._core import mlx_cache
 from fastforks._core.mlx import convert_cached, mx
 from fastforks.shared import mlx_skeleton
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator
-
-    import numpy as np
 
     from fastforks._core.runner import Context
 
@@ -155,7 +155,9 @@ def recorded(  # noqa: PLR0913 - the builder, both networks and the cache key
     if frozen is not None:  # the structure stored with the arrays: no torch
         tape = _Tape(found.arrays)
         try:
-            out = _run(tape, make, mlx_skeleton.thaw(frozen))
+            # the skeleton's tensors are zeros: arithmetic on them (whose result the cache replaces) must not warn
+            with np.errstate(all="ignore"):
+                out = _run(tape, make, mlx_skeleton.thaw(frozen))
         except Exception:  # noqa: BLE001 - the builder reads what `freeze` does not capture (a value): the torch skeleton
             out = None
         if out is not None:
@@ -170,6 +172,45 @@ def recorded(  # noqa: PLR0913 - the builder, both networks and the cache key
             mlx_cache.add_config(found.path, {SKELETON: mlx_skeleton.freeze(net)})
     tape = _Tape(found.arrays)
     out = _run(tape, make, net)
+    _check_taken(tape, found.arrays)
+    return out
+
+
+def cached(  # noqa: PLR0913 - the builder, both networks and the cache key
+    ctx: Context,
+    layout: str,
+    make: Callable[[Any], _T],
+    *,
+    real: Callable[[], Any],
+    skeleton: Callable[[], Any],
+    sources: tuple[Path, ...] = (),
+) -> _T:
+    """`recorded` for a builder over a network that is not a torch module: no PyTorch, no stored structure.
+
+    `real()` is the network with the checkpoint's arrays (a miss, or `load(weights=...)`); `skeleton()` the same
+    network with arrays of the right shapes and dtypes and any values (a hit: `make` reads only their shapes, every
+    value comes from the file through `tensor`).
+
+    Raises:
+        RuntimeError: The cached arrays and the builder disagree (see `tensor`).
+    """
+    built: list[_T] = []
+    islands: set[str] = set()
+
+    def build() -> tuple[dict[str, mx.array], dict[str, Any]]:
+        tape = _Tape(None)
+        built.append(_run(tape, make, real()))
+        arrays = {_key(i): a for i, a in enumerate(tape.arrays)}
+        islands.update(k for k, a in arrays.items() if a.dtype == mx.float32)
+        return arrays, {"arrays": len(arrays)}
+
+    found = convert_cached(ctx, layout, build, dtype=ctx.dtype, fp32=islands.__contains__, sources=sources)
+    if not found.hit:
+        return built[0]
+    mx.eval(list(found.arrays.values()))  # read the file now, not in the first call
+    tape = _Tape(found.arrays)
+    with np.errstate(all="ignore"):  # the skeleton's arrays are zeros: arithmetic on them (replaced by the cache)
+        out = _run(tape, make, skeleton())
     _check_taken(tape, found.arrays)
     return out
 

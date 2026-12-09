@@ -23,8 +23,10 @@ from typing import TYPE_CHECKING, ClassVar, Protocol, Self, TypeAlias, TypeVar, 
 
 import numpy as np
 
+from fastforks._core import arrays
 from fastforks._core.errors import InputError
 from fastforks._core.lazy import lazy
+from fastforks.stereo.geometry.xp import ops, quiet
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -123,9 +125,12 @@ class Camera(Protocol):
 
 
 def _to_tensor(a: np.ndarray | torch.Tensor, last: int, what: str) -> torch.Tensor:
+    """`a` as float64: a tensor, or for NumPy input without torch loaded a NumPy array (the same math, see `ops`)."""
     if isinstance(a, np.ndarray):
-        t = torch.from_numpy(np.ascontiguousarray(a, dtype=np.float64))
-    elif isinstance(a, torch.Tensor):
+        t = np.ascontiguousarray(a, dtype=np.float64)
+        if arrays.torch_module() is not None:
+            t = torch.from_numpy(t)
+    elif arrays.is_tensor(a):
         t = (a.cpu() if a.device.type == "mps" else a).to(torch.float64)  # no float64 on MPS: computed on the CPU
     else:
         msg = f"{what} must be a numpy array or torch tensor, got {type(a).__name__}"
@@ -133,35 +138,38 @@ def _to_tensor(a: np.ndarray | torch.Tensor, last: int, what: str) -> torch.Tens
     if t.ndim == 0 or t.shape[-1] != last:
         msg = f"{what} must have shape [..., {last}], got {tuple(t.shape)}"
         raise InputError(msg)
-    return t
+    return t  # ty: ignore[invalid-return-type]
 
 
 def _finish(value: torch.Tensor, valid: torch.Tensor, like: np.ndarray | torch.Tensor) -> tuple[ArrayT, ArrayT]:
-    valid = valid & torch.isfinite(value).all(-1)
-    value = torch.where(valid[..., None], value, torch.nan)
+    xp = ops(value)
+    valid = valid & xp.isfinite(value).all(-1)
+    value = xp.where(valid[..., None], value, math.nan)
     if isinstance(like, np.ndarray):
-        return value.numpy(), valid.numpy()
+        return np.asarray(value), np.asarray(valid)  # ty: ignore[invalid-return-type]
     if like.device.type == "mps":
-        return value.float().to(like.device), valid.to(like.device)  # ty: ignore[invalid-return-type]
-    return value, valid  # ty: ignore[invalid-return-type]
+        return value.float().to(like.device), valid.to(like.device)
+    return value, valid
 
 
 def _normalize(x: torch.Tensor, y: torch.Tensor, z: torch.Tensor) -> torch.Tensor:
-    ray = torch.stack([x, y, z], -1)
-    return ray / torch.linalg.vector_norm(ray, dim=-1, keepdim=True)
+    xp = ops(x)
+    ray = xp.stack([x, y, z], -1)
+    return ray / xp.norm3(ray)
 
 
 def _invert_2d(
     distort: Callable[[torch.Tensor, torch.Tensor], Pair], tx: torch.Tensor, ty: torch.Tensor
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     """Solve `distort(x, y) == (tx, ty)` per element: damped Newton from `(tx, ty)`, central-difference Jacobian."""
-    x, y = tx.clone(), ty.clone()
-    scale = _TOLERANCE * (1 + torch.hypot(tx, ty))
+    xp = ops(tx)
+    x, y = xp.clone(tx), xp.clone(ty)
+    scale = _TOLERANCE * (1 + xp.hypot(tx, ty))
     h = 1e-6
     for _ in range(_ITERATIONS):
         dx, dy = distort(x, y)
         rx, ry = dx - tx, dy - ty
-        done = ~(torch.hypot(rx, ry) > scale)  # NaN counts as done (and stays invalid)
+        done = ~(xp.hypot(rx, ry) > scale)  # NaN counts as done (and stays invalid)
         if bool(done.all()):
             break
         ax, ay = distort(x + h, y)
@@ -173,12 +181,12 @@ def _invert_2d(
         det = j00 * j11 - j01 * j10
         sx = (j11 * rx - j01 * ry) / det
         sy = (-j10 * rx + j00 * ry) / det
-        damping = 1 / torch.clamp(torch.hypot(sx, sy), min=1.0)
-        x = torch.where(done, x, x - damping * sx)
-        y = torch.where(done, y, y - damping * sy)
+        damping = 1 / xp.clamp(xp.hypot(sx, sy), min=1.0)
+        x = xp.where(done, x, x - damping * sx)
+        y = xp.where(done, y, y - damping * sy)
     dx, dy = distort(x, y)
-    ok = torch.hypot(dx - tx, dy - ty) <= scale
-    return x, y, ok & (x.abs() < 1e6) & (y.abs() < 1e6)  # noqa: PLR2004
+    ok = xp.hypot(dx - tx, dy - ty) <= scale
+    return x, y, ok & (abs(x) < 1e6) & (abs(y) < 1e6)  # noqa: PLR2004
 
 
 def _check_finite(obj: object, names: tuple[str, ...]) -> None:
@@ -303,8 +311,9 @@ class _Base:
             `(pixels [..., 2], valid [...])`, same array kind and device as `points`; pixels are NaN where invalid.
         """
         t = _to_tensor(points, 3, "points")
-        m, valid = self._project_normalized(t[..., 0], t[..., 1], t[..., 2])
-        return _finish(torch.stack([self.fx * m[0] + self.cx, self.fy * m[1] + self.cy], -1), valid, points)
+        with quiet():
+            m, valid = self._project_normalized(t[..., 0], t[..., 1], t[..., 2])
+            return _finish(ops(t).stack([self.fx * m[0] + self.cx, self.fy * m[1] + self.cy], -1), valid, points)
 
     def unproject(self, pixels: ArrayT) -> tuple[ArrayT, ArrayT]:
         """Unproject pixels to unit rays in the camera frame.
@@ -316,10 +325,11 @@ class _Base:
             `(rays [..., 3], valid [...])`, same array kind and device as `pixels`; rays are NaN where invalid.
         """
         t = _to_tensor(pixels, 2, "pixels")
-        mx = (t[..., 0] - self.cx) / self.fx
-        my = (t[..., 1] - self.cy) / self.fy
-        ray, valid = self._unproject_normalized(mx, my)
-        return _finish(ray, valid, pixels)
+        with quiet():
+            mx = (t[..., 0] - self.cx) / self.fx
+            my = (t[..., 1] - self.cy) / self.fy
+            ray, valid = self._unproject_normalized(mx, my)
+            return _finish(ray, valid, pixels)
 
     def _project_normalized(self, x: torch.Tensor, y: torch.Tensor, z: torch.Tensor) -> tuple[Pair, torch.Tensor]:
         raise NotImplementedError
@@ -338,7 +348,8 @@ class Pinhole(_Base):
         return (x / z, y / z), z > _EPS
 
     def _unproject_normalized(self, mx: torch.Tensor, my: torch.Tensor) -> Pair:
-        return _normalize(mx, my, torch.ones_like(mx)), torch.isfinite(mx) & torch.isfinite(my)
+        xp = ops(mx)
+        return _normalize(mx, my, xp.ones_like(mx)), xp.isfinite(mx) & xp.isfinite(my)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -404,12 +415,14 @@ class PinholeOpenCV(_Base):
 
     @staticmethod
     def _homography(m: np.ndarray, x: torch.Tensor, y: torch.Tensor) -> Pair:
-        w = m[2, 0] * x + m[2, 1] * y + m[2, 2]
-        return (m[0, 0] * x + m[0, 1] * y + m[0, 2]) / w, (m[1, 0] * x + m[1, 1] * y + m[1, 2]) / w
+        (a, b, c), (d, e, f), (g, h, i) = m.tolist()  # Python floats: float32 coordinates stay float32
+        w = g * x + h * y + i
+        return (a * x + b * y + c) / w, (d * x + e * y + f) / w
 
     def _project_normalized(self, x: torch.Tensor, y: torch.Tensor, z: torch.Tensor) -> tuple[Pair, torch.Tensor]:
+        xp = ops(x)
         ok = z > _EPS
-        x, y = x / torch.where(ok, z, 1.0), y / torch.where(ok, z, 1.0)
+        x, y = x / xp.where(ok, z, 1.0), y / xp.where(ok, z, 1.0)
         xd, yd = self._distort_untilted(x, y)
         if self.tx or self.ty:
             xd, yd = self._homography(self._tilt()[0], xd, yd)
@@ -417,13 +430,14 @@ class PinholeOpenCV(_Base):
         return (xd, yd), ok & (x * x + y * y <= self._fold2)
 
     def _unproject_normalized(self, mx: torch.Tensor, my: torch.Tensor) -> Pair:
+        xp = ops(mx)
         if self.tx or self.ty:
             mx, my = self._homography(self._tilt()[1], mx, my)
         if not any(self.coefficients[:12]):
-            return _normalize(mx, my, torch.ones_like(mx)), torch.isfinite(mx) & torch.isfinite(my)
+            return _normalize(mx, my, xp.ones_like(mx)), xp.isfinite(mx) & xp.isfinite(my)
         x, y, ok = _invert_2d(self._distort_untilted, mx, my)
         ok = ok & (x * x + y * y <= self._fold2)
-        return _normalize(x, y, torch.ones_like(x)), ok
+        return _normalize(x, y, xp.ones_like(x)), ok
 
 
 @functools.lru_cache(maxsize=64)
@@ -485,42 +499,45 @@ def _radial(theta: float | torch.Tensor, coefficients: tuple[float, ...]) -> flo
 
 def _invert_radial(rd: torch.Tensor, coefficients: tuple[float, ...]) -> Pair:
     """Solve `_radial(theta) == rd` on the first monotonic lobe: Newton steps kept inside a bisection bracket."""
+    xp = ops(rd)
     high, max_radius = _radial_domain(coefficients)
     if not any(coefficients):
-        return rd, (rd < _MAX_THETA) & torch.isfinite(rd)
-    lo = torch.zeros_like(rd)
-    hi = torch.full_like(rd, high)
-    theta = torch.clamp(rd, max=0.5 * high)
+        return rd, (rd < _MAX_THETA) & xp.isfinite(rd)
+    lo = xp.zeros_like(rd)
+    hi = xp.full_like(rd, high)
+    theta = xp.clamp(rd, max=0.5 * high)
     tolerance = _TOLERANCE * (1 + rd)
     for _ in range(_ITERATIONS):
-        res = torch.as_tensor(_radial(theta, coefficients)) - rd
-        done = ~(res.abs() > tolerance)  # converged (or NaN): frozen, so bisection cannot undo it
+        res = xp.as_tensor(_radial(theta, coefficients)) - rd
+        done = ~(abs(res) > tolerance)  # converged (or NaN): frozen, so bisection cannot undo it
         if bool(done.all()):
             break
-        lo = torch.where(res <= 0, theta, lo)
-        hi = torch.where(res > 0, theta, hi)
+        lo = xp.where(res <= 0, theta, lo)
+        hi = xp.where(res > 0, theta, hi)
         h = 1e-7
         slope = (_radial(theta + h, coefficients) - _radial(theta - h, coefficients)) / (2 * h)
         step = theta - res / slope
         inside = (step > lo) & (step < hi) & (slope > _EPS)
-        theta = torch.where(done, theta, torch.where(inside, step, 0.5 * (lo + hi)))
-    res = torch.as_tensor(_radial(theta, coefficients)) - rd
-    ok = (res.abs() <= tolerance) & (rd <= max_radius)
-    return torch.where(rd <= _EPS, 0.0, theta), ok
+        theta = xp.where(done, theta, xp.where(inside, step, 0.5 * (lo + hi)))
+    res = xp.as_tensor(_radial(theta, coefficients)) - rd
+    ok = (abs(res) <= tolerance) & (rd <= max_radius)
+    return xp.where(rd <= _EPS, 0.0, theta), ok
 
 
 def _fisheye_angles(x: torch.Tensor, y: torch.Tensor, z: torch.Tensor) -> tuple[torch.Tensor, Pair]:
     """Angle from the optical axis and the unit direction in the image plane (`(1, 0)` on the axis)."""
-    r = torch.hypot(x, y)
+    xp = ops(x)
+    r = xp.hypot(x, y)
     on_axis = r <= _EPS
-    safe = torch.where(on_axis, 1.0, r)
-    return torch.atan2(r, z), (torch.where(on_axis, 1.0, x / safe), torch.where(on_axis, 0.0, y / safe))
+    safe = xp.where(on_axis, 1.0, r)
+    return xp.atan2(r, z), (xp.where(on_axis, 1.0, x / safe), xp.where(on_axis, 0.0, y / safe))
 
 
 def _ray_from_angle(theta: torch.Tensor, mx: torch.Tensor, my: torch.Tensor) -> torch.Tensor:
-    r = torch.hypot(mx, my)
-    scale = torch.where(r <= _EPS, 0.0, torch.sin(theta) / torch.where(r <= _EPS, 1.0, r))
-    return torch.stack([mx * scale, my * scale, torch.cos(theta)], -1)
+    xp = ops(theta)
+    r = xp.hypot(mx, my)
+    scale = xp.where(r <= _EPS, 0.0, xp.sin(theta) / xp.where(r <= _EPS, 1.0, r))
+    return xp.stack([mx * scale, my * scale, xp.cos(theta)], -1)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -548,7 +565,8 @@ class KB4(_Base):
         return (rd * ux, rd * uy), theta <= _radial_domain(self.coefficients)[0]
 
     def _unproject_normalized(self, mx: torch.Tensor, my: torch.Tensor) -> Pair:
-        theta, ok = _invert_radial(torch.hypot(mx, my), self.coefficients)
+        xp = ops(mx)
+        theta, ok = _invert_radial(xp.hypot(mx, my), self.coefficients)
         return _ray_from_angle(theta, mx, my), ok
 
 
@@ -589,29 +607,32 @@ class Fisheye624(_Base):
         return self._tangential(rd * ux, rd * uy), theta <= _radial_domain(radial)[0]
 
     def _unproject_normalized(self, mx: torch.Tensor, my: torch.Tensor) -> Pair:
-        ok = torch.isfinite(mx) & torch.isfinite(my)
+        xp = ops(mx)
+        ok = xp.isfinite(mx) & xp.isfinite(my)
         if any(self.coefficients[6:]):
             mx, my, ok = _invert_2d(self._tangential, mx, my)
-        theta, ok_radial = _invert_radial(torch.hypot(mx, my), self.coefficients[:6])
+        theta, ok_radial = _invert_radial(xp.hypot(mx, my), self.coefficients[:6])
         return _ray_from_angle(theta, mx, my), ok & ok_radial
 
 
 def _eucm_project(
     x: torch.Tensor, y: torch.Tensor, z: torch.Tensor, alpha: float, beta: float
 ) -> tuple[Pair, torch.Tensor]:
-    rho = torch.sqrt(beta * (x * x + y * y) + z * z)
+    xp = ops(x)
+    rho = xp.sqrt(beta * (x * x + y * y) + z * z)
     norm = alpha * rho + (1 - alpha) * z
     w = (1 - alpha) / alpha if alpha > 0.5 else alpha / (1 - alpha)  # noqa: PLR2004
     return (x / norm, y / norm), (z > -w * rho) & (norm > _EPS)
 
 
 def _eucm_unproject(mx: torch.Tensor, my: torch.Tensor, alpha: float, beta: float) -> Pair:
+    xp = ops(mx)
     r2 = mx * mx + my * my
     gamma = 1 - alpha
-    ok = torch.isfinite(r2)
+    ok = xp.isfinite(r2)
     if alpha > 0.5:  # noqa: PLR2004
         ok &= r2 < 1 / ((alpha - gamma) * beta)
-    root = torch.sqrt(torch.clamp(1 - (alpha - gamma) * beta * r2, min=0.0))
+    root = xp.sqrt(xp.clamp(1 - (alpha - gamma) * beta * r2, min=0.0))
     k = (1 - alpha * alpha * beta * r2) / (alpha * root + gamma)
     return _normalize(mx, my, k), ok
 
@@ -652,8 +673,9 @@ class ThinPrismFisheye(_Base):
         return self._distort(theta * ux, theta * uy), theta <= _radial_domain(radial)[0]
 
     def _unproject_normalized(self, mx: torch.Tensor, my: torch.Tensor) -> Pair:
+        xp = ops(mx)
         u, v, ok = _invert_2d(self._distort, mx, my)
-        theta = torch.hypot(u, v)
+        theta = xp.hypot(u, v)
         return _ray_from_angle(theta, u, v), ok & (theta <= _radial_domain((self.k1, self.k2, self.k3, self.k4))[0])
 
 
@@ -730,23 +752,25 @@ class DoubleSphere(_Base):
             raise InputError(msg)
 
     def _project_normalized(self, x: torch.Tensor, y: torch.Tensor, z: torch.Tensor) -> tuple[Pair, torch.Tensor]:
+        xp = ops(x)
         xi, alpha = self.xi, self.alpha
-        d1 = torch.sqrt(x * x + y * y + z * z)
+        d1 = xp.sqrt(x * x + y * y + z * z)
         k = xi * d1 + z
-        d2 = torch.sqrt(x * x + y * y + k * k)
+        d2 = xp.sqrt(x * x + y * y + k * k)
         norm = alpha * d2 + (1 - alpha) * k
         w1 = (1 - alpha) / alpha if alpha > 0.5 else alpha / (1 - alpha)  # noqa: PLR2004
         w2 = (w1 + xi) / math.sqrt(2 * w1 * xi + xi * xi + 1)
         return (x / norm, y / norm), (z > -w2 * d1) & (norm > _EPS)
 
     def _unproject_normalized(self, mx: torch.Tensor, my: torch.Tensor) -> Pair:
+        xp = ops(mx)
         xi, alpha = self.xi, self.alpha
         r2 = mx * mx + my * my
-        ok = torch.isfinite(r2)
+        ok = xp.isfinite(r2)
         if alpha > 0.5:  # noqa: PLR2004
             ok &= r2 <= 1 / (2 * alpha - 1)
-        mz = (1 - alpha * alpha * r2) / (alpha * torch.sqrt(torch.clamp(1 - (2 * alpha - 1) * r2, min=0.0)) + 1 - alpha)
-        k = (mz * xi + torch.sqrt(torch.clamp(mz * mz + (1 - xi * xi) * r2, min=0.0))) / (mz * mz + r2)
+        mz = (1 - alpha * alpha * r2) / (alpha * xp.sqrt(xp.clamp(1 - (2 * alpha - 1) * r2, min=0.0)) + 1 - alpha)
+        k = (mz * xi + xp.sqrt(xp.clamp(mz * mz + (1 - xi * xi) * r2, min=0.0))) / (mz * mz + r2)
         return _normalize(k * mx, k * my, k * mz - xi), ok
 
 
@@ -771,16 +795,18 @@ class FOV(_Base):
             raise InputError(msg)
 
     def _project_normalized(self, x: torch.Tensor, y: torch.Tensor, z: torch.Tensor) -> tuple[Pair, torch.Tensor]:
-        r = torch.hypot(x, y)
+        xp = ops(x)
+        r = xp.hypot(x, y)
         _, (ux, uy) = _fisheye_angles(x, y, z)
-        rd = torch.atan2(2 * math.tan(self.w / 2) * r, z) / self.w
+        rd = xp.atan2(2 * math.tan(self.w / 2) * r, z) / self.w
         return (rd * ux, rd * uy), rd * self.w < _MAX_THETA
 
     def _unproject_normalized(self, mx: torch.Tensor, my: torch.Tensor) -> Pair:
-        rd = torch.hypot(mx, my)
+        xp = ops(mx)
+        rd = xp.hypot(mx, my)
         angle = rd * self.w
-        scale = torch.where(rd <= _EPS, self.w, torch.sin(angle) / torch.where(rd <= _EPS, 1.0, rd))
-        z = 2 * math.tan(self.w / 2) * torch.cos(angle)
+        scale = xp.where(rd <= _EPS, self.w, xp.sin(angle) / xp.where(rd <= _EPS, 1.0, rd))
+        z = 2 * math.tan(self.w / 2) * xp.cos(angle)
         return _normalize(mx * scale, my * scale, z), angle < _MAX_THETA
 
 
@@ -799,7 +825,8 @@ class E57Pinhole(_Base):
         return (x / -z, y / -z), z < -_EPS
 
     def _unproject_normalized(self, mx: torch.Tensor, my: torch.Tensor) -> Pair:
-        return _normalize(mx, my, -torch.ones_like(mx)), torch.isfinite(mx) & torch.isfinite(my)
+        xp = ops(mx)
+        return _normalize(mx, my, -xp.ones_like(mx)), xp.isfinite(mx) & xp.isfinite(my)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -812,13 +839,15 @@ class E57Spherical(_Base):
     model_id: ClassVar[str] = "e57-spherical"
 
     def _project_normalized(self, x: torch.Tensor, y: torch.Tensor, z: torch.Tensor) -> tuple[Pair, torch.Tensor]:
-        rho = torch.hypot(x, y)
-        return (-torch.atan2(y, x), -torch.atan2(z, rho)), rho > _EPS
+        xp = ops(x)
+        rho = xp.hypot(x, y)
+        return (-xp.atan2(y, x), -xp.atan2(z, rho)), rho > _EPS
 
     def _unproject_normalized(self, mx: torch.Tensor, my: torch.Tensor) -> Pair:
-        horizontal = torch.cos(my)
-        ray = torch.stack([horizontal * torch.cos(mx), -horizontal * torch.sin(mx), -torch.sin(my)], -1)
-        return ray, torch.isfinite(mx) & torch.isfinite(my)
+        xp = ops(mx)
+        horizontal = xp.cos(my)
+        ray = xp.stack([horizontal * xp.cos(mx), -horizontal * xp.sin(mx), -xp.sin(my)], -1)
+        return ray, xp.isfinite(mx) & xp.isfinite(my)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -828,12 +857,14 @@ class E57Cylindrical(_Base):
     model_id: ClassVar[str] = "e57-cylindrical"
 
     def _project_normalized(self, x: torch.Tensor, y: torch.Tensor, z: torch.Tensor) -> tuple[Pair, torch.Tensor]:
-        rho = torch.hypot(x, y)
+        xp = ops(x)
+        rho = xp.hypot(x, y)
         ok = rho > _EPS
-        return (-torch.atan2(y, x), -z / torch.where(ok, rho, 1.0)), ok
+        return (-xp.atan2(y, x), -z / xp.where(ok, rho, 1.0)), ok
 
     def _unproject_normalized(self, mx: torch.Tensor, my: torch.Tensor) -> Pair:
-        return _normalize(torch.cos(mx), -torch.sin(mx), -my), torch.isfinite(mx) & torch.isfinite(my)
+        xp = ops(mx)
+        return _normalize(xp.cos(mx), -xp.sin(mx), -my), xp.isfinite(mx) & xp.isfinite(my)
 
 
 MODELS: dict[str, type[_Base]] = {

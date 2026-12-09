@@ -190,7 +190,9 @@ class Network:
         p = self.p
         g = _conv(mx.maximum(z, 0), p[f"head{i}.a1"], p[f"head{i}.a1.b"])
         gate = mx.sigmoid(_conv(g, p[f"head{i}.a2"], pad=1))
-        return (gate * _gemm(z, p[f"head{i}.r"]) + p[f"head{i}.r.b"]).astype(mx.float32)
+        y = gate * _gemm(z, p[f"head{i}.r"])
+        # a size-1 bias is written into the compiled Metal code (one library per head): a column of it is an input
+        return (y + mx.full(y.shape[-2:], p[f"head{i}.r.b"].item(), y.dtype)).astype(mx.float32)
 
     def _head(self, x: mx.array, i: int) -> mx.array:
         t = self._t(x, i)

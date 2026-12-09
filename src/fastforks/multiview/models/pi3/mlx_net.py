@@ -71,7 +71,7 @@ class _Decoder:
 
 
 def _pixels(h: mx.array, head: tuple[mx.array, mx.array], hp: int, wp: int) -> mx.array:
-    """`LinearPts3d` on the patch tokens `[S, hp wp, C]` (float32): the maps `[S, hp 14, wp 14, channels]`."""
+    """`PatchHead` on the patch tokens `[S, hp wp, C]` (float32): the maps `[S, hp 14, wp 14, channels]`."""
     y = mx.addmm(head[1], h, head[0])
     s, c = y.shape[0], y.shape[-1] // (PATCH * PATCH)
     return y.reshape(s, hp, wp, c, PATCH, PATCH).transpose(0, 1, 4, 2, 5, 3).reshape(s, hp * PATCH, wp * PATCH, c)
@@ -147,7 +147,7 @@ class MlxPi3:
             side = math.isqrt(g.shape[0])
             chw = np.ascontiguousarray(g.reshape(side, side, -1).transpose(2, 0, 1))
             if (h0, w0) != (side, side):
-                chw = mlx_resize.antialias_host(chw, (h0, w0), "bicubic")
+                chw = np.array(mlx_resize.antialias_bicubic(mx.array(chw[None]), (h0, w0))[0])
             grid = chw.transpose(1, 2, 0).reshape(h0 * w0, -1) + np.array(p["pos.bias"])
             rows = [np.array(p["pos.cls"]), np.array(self.dino_reg), grid]
             return mx.array(np.concatenate(rows).astype(np.float32)).astype(self.dtype)

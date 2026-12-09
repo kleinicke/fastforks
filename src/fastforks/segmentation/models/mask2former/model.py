@@ -88,6 +88,11 @@ class Kernels(Portable):
     kernels = True
     module = Runner.module
 
+    def __init__(self, ctx: Context) -> None:
+        """Build the network; the Swin layers on the card's `vit_gemm` / gated `swin_attn`, `group_silu` GroupNorms."""
+        super().__init__(ctx)
+        self.net.use_kernel_libs(ctx.card.kernel_libs_on(ctx.device), ctx.device)
+
 
 RUNNERS = {
     "portable": Portable,

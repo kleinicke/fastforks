@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 
 __all__ = ["RUNNERS", "MlxPortable"]
 
-_LAYOUT = "rfdetr-keypoint-v1"  # the conversion cache's layout tag of `shared.rfdetr.mlx_net` (bump with its arrays)
+_LAYOUT = "rfdetr-keypoint-v2"  # the conversion cache's layout tag of `shared.rfdetr.mlx_net` (bump with its arrays)
 _MAX_SCORE = np.float32(1 - 2**-24)  # the public contract: strictly below 1
 
 

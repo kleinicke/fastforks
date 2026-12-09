@@ -16,10 +16,15 @@ import torch.nn.functional as F
 
 from fastforks._core import volume_ops  # noqa: F401 - registers `fastforks::upsample_soft_argmax`
 from fastforks._core.tracing import exporting_for_mlx
+from fastforks.kernels import stereo_regress
+
+FUSED_TAIL = True  # fixed: implementation switch, not an architecture constant
+"""`fused` (kernels): the whole tail in one `stereo_regress` kernel (each pixel keeps its `d` bilinear values in
+shared memory): 544x960 tail 10.9 -> 0.6 ms, its peak 299 -> 2 MiB (results/kgap_trt/stereo_regress)."""
 
 
-def upsample_softmax_regress(
-    cost: torch.Tensor, max_disp: int, height: int, width: int, rows: int = 128
+def upsample_softmax_regress(  # noqa: PLR0913 - the tail inputs plus the block height and the kernels switch
+    cost: torch.Tensor, max_disp: int, height: int, width: int, rows: int = 128, *, fused: bool = False
 ) -> torch.Tensor:
     """Disparity `[B, H, W]` float32 from a cost volume `[B, 1, d, h, w]` (any float dtype).
 
@@ -39,6 +44,10 @@ def upsample_softmax_regress(
     if torch.compiler.is_exporting():  # one block: a traced loop would keep the traced height's blocks
         up = F.interpolate(cost.float(), size=(max_disp, height, width), mode="trilinear", align_corners=False)
         return torch.sum(F.softmax(up.squeeze(1), dim=1) * values, 1)
+    if fused and FUSED_TAIL:
+        fast = stereo_regress.upsample_soft_argmax(cost, max_disp, height, width)
+        if fast is not None:
+            return fast
     out = torch.empty((b, height, width), device=cost.device, dtype=torch.float32)
     for y0 in range(0, height, rows):
         y1 = min(height, y0 + rows)

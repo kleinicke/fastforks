@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import functools
+import importlib.metadata
 import os
 import sys
 from typing import TYPE_CHECKING, NamedTuple
@@ -19,11 +20,13 @@ if TYPE_CHECKING:
 else:
     torch = lazy("torch")  # only CUDA admission touches it; a torch-free import must not load it
 
+_HW = 2
 _CHW = 3
 _BCHW = 4
 _RGB = 3
 _BOX_COORDINATES = 4
 _PAIR_TASKS = {"flow", "interpolation", "stereo"}
+_GUIDE_ROUTES = {"matting": "matting-trimap", "restoration": "restoration-mask", "depth": "depth-prompt"}
 _MEASURED_VRAM_CLASS = 15 << 30  # visible capacity of the measured 16 GiB board is slightly lower than 16 GiB
 
 
@@ -48,11 +51,11 @@ class PoseBoxes(NamedTuple):
     boxes: object
 
 
-class MattingTrimap(NamedTuple):
-    """Original image and trimap of a guided matting request."""
+class ImageGuide(NamedTuple):
+    """Original image and float guide map of a request: matting trimap, inpainting mask or depth prompt."""
 
     image: object
-    trimap: object
+    guide: object
 
 
 @functools.cache
@@ -157,6 +160,48 @@ def _tracking_inputs(call: VideoQueries, device: torch.device) -> tuple[TensorSi
     )
 
 
+class TextBatch(NamedTuple):
+    """Number of texts of one text-tower request (the tokens are produced inside the request)."""
+
+    count: int
+
+
+class ConceptDecode(NamedTuple):
+    """Text-concept decode of one image (the text condition is produced inside the request)."""
+
+    size: tuple[int, int]
+
+
+class PromptDecode(NamedTuple):
+    """Point prompts of a promptable-segmentation decode (device tensors; boxes / masks are not admitted)."""
+
+    points: object
+    labels: object
+
+
+def _prompt_inputs(call: PromptDecode, device: torch.device) -> tuple[TensorSignature, TensorSignature] | None:
+    points, labels = call
+    if (
+        not isinstance(points, torch.Tensor)
+        or points.device != device
+        or points.dtype != torch.float32
+        or points.ndim != _BCHW - 1
+        or not points.is_contiguous()
+        or points.storage_offset() != 0
+    ):
+        return None
+    if (
+        not isinstance(labels, torch.Tensor)
+        or labels.device != device
+        or labels.ndim != _BCHW - 2
+        or labels.shape != points.shape[:2]
+        or not labels.is_contiguous()
+        or labels.storage_offset() != 0
+    ):
+        return None
+    return ("f32-pn2-cuda-contiguous", tuple(points.shape)), (f"{labels.dtype}-pn-cuda-contiguous", tuple(labels.shape))
+
+
 def _pose_inputs(call: PoseBoxes, device: torch.device) -> tuple[TensorSignature, TensorSignature] | None:
     image, boxes = call
     if (
@@ -182,21 +227,42 @@ def _pose_inputs(call: PoseBoxes, device: torch.device) -> tuple[TensorSignature
     return ("f32-chw-contiguous", tuple(image.shape)), ("f32-p4-cuda-contiguous", tuple(boxes.shape))
 
 
-def _matting_inputs(call: MattingTrimap, device: torch.device) -> tuple[TensorSignature, TensorSignature] | None:
-    image, trimap = call
+def _guided_inputs(call: ImageGuide, device: torch.device) -> tuple[TensorSignature, TensorSignature] | None:
+    """The image and its guide: a `[1, 1, H, W]` map of the image size or a 2-D map of any size (depth prompt)."""
+    image, guide = call
     rgb = _image_tensor(image, device)
-    if rgb is None or rgb[0] != "f32-bchw-contiguous":
+    if rgb is None or rgb[0] != "f32-bchw-contiguous" or not isinstance(guide, torch.Tensor):
         return None
-    if (
-        not isinstance(trimap, torch.Tensor)
-        or trimap.device != device
-        or trimap.dtype != torch.float32
-        or trimap.shape != (1, 1, *rgb[1][-2:])
-        or not trimap.is_contiguous()
-        or trimap.storage_offset() != 0
-    ):
+    if guide.device != device or guide.dtype != torch.float32 or not guide.is_contiguous() or guide.storage_offset():
         return None
-    return rgb, ("f32-b1hw-cuda-contiguous", tuple(trimap.shape))
+    if guide.shape == (1, 1, *rgb[1][-2:]):
+        return rgb, ("f32-b1hw-cuda-contiguous", tuple(guide.shape))
+    return (rgb, ("f32-hw-cuda-contiguous", tuple(guide.shape))) if guide.dim() == _HW else None
+
+
+def _pose_key(head: tuple[str, str, str], call: PoseBoxes | torch.Tensor, device: torch.device) -> MeasuredKey | None:
+    """Top-down pose: image + boxes; one-stage pose (no boxes): the planar float image alone."""
+    boxed = isinstance(call, PoseBoxes)
+    args = _pose_inputs(call if boxed else PoseBoxes(call, torch.empty((0, _BOX_COORDINATES), device=device)), device)
+    if args is None:
+        return None
+    return (*head, "pose-boxes", args) if boxed else (*head, "pose-image", (args[0],))
+
+
+def _prompt_key(head: tuple[str, str, str], call: PromptDecode, device: torch.device) -> MeasuredKey | None:
+    args = _prompt_inputs(call, device)
+    return None if args is None else (*head, "prompt-decode", args)
+
+
+def _call_key(head: tuple[str, str, str], task: str, call: object, device: torch.device) -> MeasuredKey | None:
+    """Pose (image + boxes, or the image alone), point-prompt decodes and text-tower requests."""
+    if isinstance(call, TextBatch):
+        return (*head, "text-batch", (("text-count", (call.count,)),))
+    if isinstance(call, PromptDecode):
+        return _prompt_key(head, call, device) if task == "promptable_segmentation" else None
+    if isinstance(call, ConceptDecode):
+        return (*head, "concept-text", (("image-size", call.size),)) if task == "promptable_segmentation" else None
+    return _pose_key(head, call, device)  # ty: ignore[invalid-argument-type]
 
 
 def _workload_key(model: Model, call: object, device: torch.device) -> MeasuredKey | None:
@@ -212,12 +278,13 @@ def _workload_key(model: Model, call: object, device: torch.device) -> MeasuredK
     if isinstance(call, VideoQueries) and task == "tracking":
         args = _tracking_inputs(call, device)
         return None if args is None else (ref, mode, dtype, "tracking-video-queries", args)
-    if isinstance(call, PoseBoxes) and task == "pose":
-        args = _pose_inputs(call, device)
-        return None if args is None else (ref, mode, dtype, "pose-boxes", args)
-    if isinstance(call, MattingTrimap) and task == "matting":
-        args = _matting_inputs(call, device)
-        return None if args is None else (ref, mode, dtype, "matting-trimap", args)
+    if isinstance(call, ImageGuide) and task in _GUIDE_ROUTES:
+        args = _guided_inputs(call, device)
+        return None if args is None else (ref, mode, dtype, _GUIDE_ROUTES[task], args)
+    if isinstance(call, TextBatch | PromptDecode | ConceptDecode) or (
+        task == "pose" and isinstance(call, PoseBoxes | torch.Tensor)
+    ):
+        return _call_key((ref, mode, dtype), task, call, device)
     image = (
         None if task in _PAIR_TASKS or task == "tracking" else _image_tensor(call, device, planar=task == "detection")
     )
@@ -254,13 +321,22 @@ def _standard_torch_settings(model: Model) -> bool:
         return False
 
 
+@functools.cache
+def _installed_version(name: str) -> str | None:
+    try:
+        return importlib.metadata.version(name)
+    except importlib.metadata.PackageNotFoundError:
+        return None
+
+
 def _builder_matches(ref: str) -> bool:
     """Check the loaded model provider without importing it in the hot path."""
     if (builder := BUILDER_VERSIONS.get(ref)) is None:
         return True
     name, version = builder
-    module = sys.modules.get(name)
-    return module is not None and vars(module).get("__version__") == version
+    if (module := sys.modules.get(name)) is not None:
+        return vars(module).get("__version__") == version
+    return _installed_version(name) == version  # a cached build need not import the provider
 
 
 def allows(model: Model, call: object = None) -> bool:

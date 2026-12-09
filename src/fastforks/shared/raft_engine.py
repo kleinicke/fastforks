@@ -1,4 +1,7 @@
+# ruff: noqa: N803, N806, D102, D107, D205, D209, D403, PLR0913, PLR0917, PLR2004, C901, PLR0915, SIM108, TRY003, EM101, EM102 - the ported-kernels set of `*/models/*/kernels/**` (moved from flow/models/raft/kernels)
 """RAFT kernels engine (raft-large and raft-small): batch 1, fp16 NHWC activations, fp32 flow state.
+
+Used by the RAFT family (the whole pass) and by GIMM-VFI (`Engine.refine`: the update loop on its own features).
 
 - No correlation volume: the 4-level pyramid of RAFT is avgpool^l(corr) = corr(f1, avgpool^l(f2)) (pooling is linear),
   so only the pooled fmap2 pyramid is kept (fp16, O(HW) memory) and `corr_lookup` takes the dot products of each
@@ -20,6 +23,7 @@ from typing import TYPE_CHECKING, Any
 import torch
 
 from fastforks._core.kernels import linear
+from fastforks.kernels import raft_flow
 from fastforks.kernels.cutlass_conv import ConvEpiArgs, narrow_cfg
 
 if TYPE_CHECKING:
@@ -308,8 +312,8 @@ class Engine:
             self.in_apply(o, so, 2, x)
         return o
 
-    def encoder(self, img: torch.Tensor, enc: str) -> S:
-        """[3, H, W] float32 -> 1/8 feature map before the final 1 x 1 conv."""
+    def encoder(self, img: torch.Tensor, enc: str, taps: list[S] | None = None) -> S:
+        """[3, H, W] float32 -> 1/8 feature map before the final 1 x 1 conv; `taps` collects each layer's output."""
         _, h, w = img.shape
         x = S(self._new(h, w, 3))
         self.k.launch("prep_image", *linear(h * w), img, x.buf, h * w)
@@ -321,10 +325,14 @@ class Engine:
         for li, stride in ((1, 1), (2, 2), (3, 2)):
             x = self.block(x, f"{enc}.layer{li}.0", stride, norm=norm)
             x = self.block(x, f"{enc}.layer{li}.1", 1, norm=norm)
+            if taps is not None:
+                taps.append(x)
         return x
 
     # ---- update loop
-    def _gru_calls(self, L: dict[str, Any]) -> list[tuple[Callable[[], None], Callable[[], None] | None]]:
+    def _gru_calls(
+        self, L: dict[str, Any]
+    ) -> list[tuple[Callable[[], None], Callable[[], None] | None, Callable[[], None]]]:
         """Launchers of the GRUs (the arguments are the same every iteration: built once per call)."""
         A, B, zr = L["A"], L["B"], L["zr"]
         h, w, wide = A.shape
@@ -365,9 +373,9 @@ class Engine:
         h8, w8, p = L["h8"], L["w8"], L["p8"]
         A, B, M = L["A"], L["B"], L["M"]
         cx = self.hd + self.cc  # motion features start here in A / B
-        kname = "corr_lookup_c256_r4" if self.large else "corr_lookup_c128_r3"
-        k.launch(kname, ((p + 7) // 8, 1, 1), (256, 1, 1), L["f1"], *L["pyr"], h8, w8, L["coords"], L["look"],
-                 W.look, 1.0 / math.sqrt(self.fdim))  # fmt: skip
+        kname = "corr_tile_c256_r4" if self.large else "corr_lookup_c128_r3"
+        raft_flow.corr_lookup(k, kname, L["f1"], L["pyr"], h8, w8, L["coords"], L["look"], W.look,
+                              1.0 / math.sqrt(self.fdim))  # fmt: skip
         nc = 192 if self.large else 96
         if self.large:
             c1 = self.conv_act(S(L["look"]), "convc1", 1, out=S(L["c1"]))
@@ -411,17 +419,28 @@ class Engine:
             return torch.stack([self._run(a.contiguous(), b.contiguous()) for a, b in zip(image1, image2, strict=True)])
 
     def _run(self, image1: torch.Tensor, image2: torch.Tensor) -> torch.Tensor:
+        f1 = S(self._new(image1.shape[1] // 8, image1.shape[2] // 8, self.fdim))
+        self.conv_act(self.encoder(image1, "feature_encoder"), "feature_encoder.conv", 0, out=f1)
+        f2 = S(self._new(f1.h, f1.w, self.fdim))
+        self.conv_act(self.encoder(image2, "feature_encoder"), "feature_encoder.conv", 0, out=f2)
+        ctx = self.conv_act(self.encoder(image1, "context_encoder"), "context_encoder.conv", 0)
+        return self.refine(f1.buf, f2.buf, ctx.buf, self.iters)
+
+    def refine(self, f1: torch.Tensor, f2: torch.Tensor, ctx: torch.Tensor, iters: int) -> torch.Tensor:
+        """`iters` update steps from zero flow, then the 8x upsampling: float32 `[2, 8 h8, 8 w8]`.
+
+        `f1`, `f2`: the feature maps, `ctx`: the context encoder's output (hidden | context channels, before the
+        tanh / ReLU), all fp16 contiguous `[h8, w8, C]` with `h8, w8 >= MIN_CELLS`; `f2` is pooled in place of a
+        volume (its first level is `f2` itself, not modified).
+        """
         k, W = self.k, self.W
-        _, hh, ww = image1.shape
-        h8, w8 = hh // 8, ww // 8
+        h8, w8, _ = f1.shape
+        hh, ww = 8 * h8, 8 * w8
         p = h8 * w8
         hd, cc = self.hd, self.cc
 
-        # feature maps: f1 and the pooled f2 pyramid
-        f1 = S(self._new(h8, w8, self.fdim))
-        self.conv_act(self.encoder(image1, "feature_encoder"), "feature_encoder.conv", 0, out=f1)
-        pyr = [S(self._new(h8, w8, self.fdim))]
-        self.conv_act(self.encoder(image2, "feature_encoder"), "feature_encoder.conv", 0, out=pyr[0])
+        # the pooled f2 pyramid
+        pyr = [S(f2)]
         for _ in range(3):
             src = pyr[-1]
             dst = S(self._new(src.h // 2, src.w // 2, self.fdim))
@@ -430,17 +449,15 @@ class Engine:
             pyr.append(dst)
 
         # context -> h (tanh) and context (relu), into both GRU inputs
-        ctx = self.conv_act(self.encoder(image1, "context_encoder"), "context_encoder.conv", 0)
         wide = _up8(hd + cc + W.motion + 2)
         A, B = self._new(h8, w8, wide), self._new(h8, w8, wide)
-        self.affine(S(ctx.buf, 0, hd), None, None, 2, out=S(A, 0, hd))
-        self.affine(S(ctx.buf, hd, cc), None, None, 1, out=S(A, hd, cc), out2=S(B, hd, cc))
-        del ctx
+        self.affine(S(ctx, 0, hd), None, None, 2, out=S(A, 0, hd))
+        self.affine(S(ctx, hd, cc), None, None, 1, out=S(A, hd, cc), out2=S(B, hd, cc))
 
         coords = torch.empty(p, 2, device=self.device, dtype=torch.float32)
         k.launch("init_coords", *linear(p), coords, w8, p)
         L: dict[str, Any] = {
-            "h8": h8, "w8": w8, "p8": p, "A": A, "B": B, "coords": coords, "f1": f1.buf,
+            "h8": h8, "w8": w8, "p8": p, "A": A, "B": B, "coords": coords, "f1": f1,
             "pyr": [s.buf for s in pyr], "look": self._new(h8, w8, W.look),
             "zr": self._new(h8, w8, 2 * hd), "h": self._new(h8, w8, hd),
             "c1": self._new(h8, w8, W.w["convc1"].shape[0]) if self.large else None,
@@ -449,10 +466,10 @@ class Engine:
         }  # fmt: skip
         L["fh"] = self._new(h8, w8, W.w["fh1"].shape[0])
         L["gru"] = self._gru_calls(L)
-        for _ in range(self.iters):
+        for _ in range(iters):
             self.iteration(L)
         hstate = L["h"]
-        del L, A, B, pyr, f1
+        del L, A, B, pyr
 
         out = torch.empty(2, hh, ww, device=self.device, dtype=torch.float32)
         if self.large:

@@ -96,7 +96,8 @@ class Context:
         """Local paths of the variant's weight files: verified (downloaded if needed), or the user's."""
         if self.user_weights is not None:
             return list(self.user_weights)
-        return registry.weights(self.card, self.variant)
+        # a float16 CUDA network may get the float16 copy of a file (bit-identical after the load's cast)
+        return registry.weights(self.card, self.variant, half=self.dtype == "float16" and self.device.type == "cuda")
 
     def state_arrays(
         self,
@@ -178,6 +179,14 @@ def host(fn: Any) -> Any:  # noqa: ANN401 - any function
     """
     fn.ff_host = True
     return fn
+
+
+class RunnerFallback(Exception):  # noqa: N818 - a signal, not an error
+    """An array runner (`mlx.py`) says its constructor cannot serve this load: use `MLX_FALLBACK[<mode>_mlx]`.
+
+    For a torch-free MLX runner that covers the catalogue's own variants only; a load it does not fit (a user's
+    `weights=`, another checkpoint format) goes to the family's PyTorch-glue runner. Raised before any weight is read.
+    """
 
 
 class Runner(abc.ABC):  # noqa: B024 - abstract `__call__` is declared by each task's Runner
@@ -279,8 +288,11 @@ def _forward() -> type[torch.nn.Module]:
             fn: Callable[..., Any],
             output_names: tuple[str, ...] = (),
             query_scores: Callable[[torch.Tensor], torch.Tensor] | None = None,
+            input_names: tuple[str, ...] = (),
         ) -> None:
             """Wrap `net`; `fn` is called as `fn(net, *inputs)`. `output_names` name a tuple output in an ONNX export.
+
+            `input_names` name the inputs in an ONNX export where they are not the task's (`TaskSpec.inputs`).
 
             `query_scores` (detection transformers): `logits [B, Q, C]` -> the per-query score `[B, Q]`; the CLI's
             TensorRT check then matches the scored queries by box (an encoder top-k may pick or order them differently).
@@ -289,6 +301,7 @@ def _forward() -> type[torch.nn.Module]:
             self.net = net
             self.fn = fn
             self.output_names = output_names
+            self.input_names = input_names
             self.query_scores = query_scores
             self.training = net.training  # a new Module starts in training mode; only this flag, no recursion
 

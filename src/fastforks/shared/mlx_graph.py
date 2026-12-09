@@ -751,8 +751,8 @@ OPS[aten.any.dim] = lambda x, d, keep=False: mx.any(x, axis=d, keepdims=keep)
 OPS[aten.all.dim] = lambda x, d, keep=False: mx.all(x, axis=d, keepdims=keep)
 OPS[aten.argmax.default] = lambda x, d=None, keep=False: mx.argmax(x, axis=d, keepdims=keep)
 OPS[aten.argmin.default] = lambda x, d=None, keep=False: mx.argmin(x, axis=d, keepdims=keep)
-OPS[aten.var.correction] = lambda x, d=None, correction=None, keepdim=False: mx.var(
-    x, axis=tuple(d) if d else None, keepdims=keepdim, ddof=_ddof(correction)
+OPS[aten.var.correction] = lambda x, d=None, correction=None, keepdim=False: _wide(
+    x, lambda y: mx.var(y, axis=tuple(d) if d else None, keepdims=keepdim, ddof=_ddof(correction))
 )
 
 
@@ -2871,7 +2871,7 @@ class GraphNet:
         # out of inference mode (the call's): a forward that leaves it for its constants (`inference_mode(False)`, as
         # vitmatte's relative tables) makes the one-pass export fail on an inference tensor and take the two-pass path
         # (vitmatte-s 1080x1920 first call 4.5 -> 3.2 s); under `no_grad` the trace is the same
-        with torch.inference_mode(mode=False), torch.no_grad(), _no_op_regions(), _no_stack_traces():
+        with torch.inference_mode(False), torch.no_grad(), _no_op_regions(), _no_stack_traces():
             ep = None if TWO_PASS_EXPORT else self._export_used(args)
             if ep is None and not TWO_PASS_EXPORT:
                 ep = _export_decomposed(self.module, args)
@@ -3808,7 +3808,7 @@ class MlxModule:
                 # instead of `addmm` (tapnext: 101 of 102, so no fused bias; a float16 golden moved by 57 px)
                 continue
             # a normal tensor even in an inference-mode call: the next shape's export (out of it) lifts the stand-in
-            with torch.inference_mode(mode=False):
+            with torch.inference_mode(False):
                 stand_in = torch.zeros((), dtype=t.dtype).expand(t.shape)
             old = t.untyped_storage()
             hand_back = old.nbytes() >= _HAND_BACK_MIN and _exclusive(old) and not getattr(old, "filename", None)

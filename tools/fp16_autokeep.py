@@ -1,0 +1,275 @@
+"""Convert a weight file to float16 with the fewest float32 tensors that keep the loaded runner bit-identical.
+
+    python tools/fp16_autokeep.py OUT_DIR REF [REF ...] [--json OUT.jsonl] [--rounds 8]
+
+`tools/convert_fp16.py` rounds the float32 matrices to float16. The float16 network casts the float32 file on load, so
+this changes nothing for a tensor the runner only casts; but a runner that computes with the float32 tensor first
+(folds a norm into a convolution, repacks a kernel weight) gets other bits from a float16 file. This tool finds those
+tensors by measurement: convert, load the model on CUDA in every mode of its card from the float32 file and from the
+copy, compare every tensor the runner holds bit for bit (`fp16_identity.final_tensors(digest=True)`), add the file
+prefixes of the differing tensors to `--keep`, and repeat until all modes are identical. The result is the same copy
+`convert_fp16.py OUT --keep PREFIX ...` makes. Prints / appends one JSON row: the keep list, sizes, the saving and
+whether the result is bit-identical (`identical`), or why not.
+
+Runner paths map to file keys by module path (`runner.net._modules['a']._modules['b']...` is `a.b.`); other tensors
+(kernel-engine copies) by the names in their path. A path that maps to nothing keeps the whole top-level group of
+the file keys whose name it contains, as a last resort.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import pickle
+import re
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+import torch
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import convert_fp16
+import fp16_identity as fi
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+_MODULE = re.compile(r"\._modules\['([^']+)'\]")
+_TOKEN = re.compile(r"[A-Za-z][A-Za-z0-9]*")
+_SUFFIX = re.compile(r"(_?(w|b|weight|bias|t|s))$")
+
+
+def file_keys(src: Path) -> dict[str, str]:
+    """Key -> dtype of a safetensors file."""
+    header, _ = convert_fp16.read(src)
+    return {k: v["dtype"] for k, v in header.items() if k != "__metadata__"}
+
+
+def file_keys_bytes(src: Path) -> dict[str, int]:
+    header, _ = convert_fp16.read(src)
+    return {k: v["data_offsets"][1] - v["data_offsets"][0] for k, v in header.items() if k != "__metadata__"}
+
+
+def map_path(path: str, keys: list[str]) -> list[str]:
+    """File-key prefixes for a differing runner tensor `path` (may be empty)."""
+    names = _MODULE.findall(path)
+    cands = []
+    if path.startswith("runner.net.") and names:
+        # the module that owns the tensor, else its parent
+        cands += [".".join(names[:n]) + "." for n in (len(names), len(names) - 1) if n > 0]
+    for c in cands:
+        if any(k.startswith(c) for k in keys):
+            return [c]
+    # a kernel-engine copy: file keys that contain a word of the path as a dotted component
+    words = {_SUFFIX.sub("", t) for t in _TOKEN.findall(path.removeprefix("runner."))} - {
+        "engine", "W", "net", "w", "t", "dw", "d", "b", "s",
+    }  # fmt: skip
+    hit = sorted({k for k in keys for w in words if w and w in re.split(r"[._]", k)})
+    return [k.rsplit(".", 1)[0] + "." if "." in k else k for k in hit]
+
+
+def collapse(keep: list[str], halves: list[str]) -> list[str]:
+    """Replace prefixes by their parent while every float16-able key under the parent is kept anyway."""
+    keep = list(keep)
+    while True:
+        done = True
+        for k in keep:
+            parent = k.rstrip(".").rpartition(".")[0]
+            if not parent:
+                continue
+            parent += "."
+            if all(any(h.startswith(o) for o in keep) for h in halves if h.startswith(parent)):
+                keep = sorted({o for o in keep if not o.startswith(parent)} | {parent})
+                done = False
+                break
+        if done:
+            return keep
+
+
+def digests(ref: str, mode: str, weights: Path | None) -> dict:
+    """Digests of every tensor the runner holds.
+
+    With `FF_GPULOCK=<lock wrapper>` the load runs in a child process under that lock, so the GPU is held only for the
+    load, not for the CPU conversion between the loads.
+    """
+    lock = os.environ.get("FF_GPULOCK")
+    if not lock:
+        return _digests(ref, mode, weights)
+    with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as d:
+        out = Path(d) / "digests.pkl"
+        subprocess.run(
+            [lock, sys.executable, __file__, "--digest", ref, mode, str(weights or "-"), str(out)], check=True
+        )
+        with out.open("rb") as f:
+            return pickle.load(f)  # noqa: S301 - written by this script a moment ago
+
+
+def _digests(ref: str, mode: str, weights: Path | None) -> dict:
+    import fastforks  # noqa: PLC0415
+
+    model = fastforks.load(ref, mode=mode, device="cuda", **({"weights": str(weights)} if weights else {}))
+    try:
+        fi.materialize(model)
+        return fi.final_tensors(model, digest=True)
+    finally:
+        del model
+        torch.cuda.empty_cache()
+
+
+def _shrink(src: Path, out: Path, keep: set[str], same: Callable[[], bool], budget_s: float) -> tuple[set, list]:
+    """Drop kept prefixes that are not needed, biggest first, for at most `budget_s` seconds (the mapping over-keeps).
+
+    `same()` tells whether the file at `out` still serves bit-identical tensors. Returns the new set and its log rows.
+    """
+    t1, log = time.time(), []
+    plan = convert_fp16.convert(src, None, ())["decisions"]
+    shapes = {k: v for k, v in file_keys_bytes(src).items() if plan.get(k, (0, ""))[1] == "fp16"}
+    size = {p: sum(b for k, b in shapes.items() if k.startswith(p)) for p in keep}
+    for p in sorted(keep, key=lambda q: -size[q]):
+        if not size[p]:
+            continue
+        if time.time() - t1 > budget_s:
+            break
+        trial = keep - {p}
+        convert_fp16.convert(src, out, tuple(sorted(trial)))
+        if same():
+            keep = trial
+            log.append({"dropped": p, "bytes": size[p]})
+    return keep, log
+
+
+def autokeep(  # noqa: PLR0913 - the per-ref options of the CLI
+    ref: str, src: Path, out: Path, *, rounds: int = 8, shrink_s: float = 90, orig: tuple[int, str] | None = None
+) -> dict:
+    import fastforks  # noqa: PLC0415
+
+    modes = [m for m in ("portable", "kernels") if m in fastforks.model_card(ref).modes]
+    keys = sorted(file_keys(src))
+    t0 = time.time()
+    base = {m: digests(ref, m, None) for m in modes}
+    keep: set[str] = set()
+    log: list[dict] = []
+    for i in range(rounds):
+        conv = convert_fp16.convert(src, out, tuple(sorted(keep)))
+        bad: dict[str, list[str]] = {}
+        for m in modes:
+            bad[m] = fi.compare_digests(base[m], digests(ref, m, out))
+        n = sum(map(len, bad.values()))
+        log.append(
+            {
+                "round": i,
+                "keep": sorted(keep),
+                "differing": {m: len(v) for m, v in bad.items()},
+                "bytes": conv["out_bytes"],
+            }
+        )
+        if not n:
+            break
+        new: set[str] = set()
+        unmapped: list[str] = []
+        for p in {p for v in bad.values() for p in v}:
+            got = map_path(p, keys)
+            new.update(got) if got else unmapped.append(p)
+        new -= keep
+        if not new:
+            log[-1]["unmapped"] = sorted(unmapped)[:8]
+            break
+        keep |= new
+    else:
+        conv = convert_fp16.convert(src, out, tuple(sorted(keep)))
+        n = 1
+    identical = n == 0
+    if identical and keep and shrink_s:
+        log.append({"keep_before_shrink": sorted(keep)})
+        keep, dropped = _shrink(
+            src, out, keep, lambda: all(not fi.compare_digests(base[m], digests(ref, m, out)) for m in modes), shrink_s
+        )
+        log += dropped
+        conv = convert_fp16.convert(src, out, tuple(sorted(keep)))
+    # a prefix inside a kept prefix, or one that holds no tensor that would be float16 anyway, is redundant
+    plain = convert_fp16.convert(src, None, ())
+    halves = [k for k, (_, why) in plain["decisions"].items() if why == "fp16"]
+    final = sorted(
+        k for k in keep if any(h.startswith(k) for h in halves) and not any(o != k and k.startswith(o) for o in keep)
+    )
+    final = collapse(final, halves)
+    if keep:  # the file with the shortened list: the same tensors, a shorter `fastforks_kept_float32`
+        tmp = out.with_name(out.name + ".final")
+        convert_fp16.convert(src, tmp, tuple(final))
+        same = convert_fp16.data_sha256(tmp) == convert_fp16.data_sha256(out)
+        tmp.replace(out) if same else tmp.unlink()
+        identical &= same
+        conv = {**conv, "out_bytes": out.stat().st_size, "out_sha256": convert_fp16.sha256(out)}
+    # a pickle source: the card's file, `src` its flat copy
+    in_bytes, in_sha = orig or (conv["in_bytes"], conv["in_sha256"])
+    return {
+        "ref": ref,
+        "identical": identical,
+        "keep": final,
+        "in_bytes": in_bytes,
+        "out_bytes": conv["out_bytes"],
+        "saving": round(1 - conv["out_bytes"] / in_bytes, 4),
+        "in_sha256": in_sha,
+        "flat_sha256": conv["in_sha256"] if orig else None,
+        "out_sha256": conv["out_sha256"],
+        "counts": conv["counts"],
+        "modes": modes,
+        "rounds": log,
+        "s": round(time.time() - t0, 1),
+        "gpu": torch.cuda.get_device_name(),
+        "torch": torch.__version__,
+        "date": time.strftime("%Y-%m-%d %H:%M"),
+    }
+
+
+def weight_file(ref: str) -> Path:
+    from fastforks._core import registry  # noqa: PLC0415
+
+    for task in registry.TASKS:
+        for card, v in registry.cards(task).values():
+            if v.ref in (ref, f"{ref}@{v.revision}"):
+                (path,) = registry.weights(card, v)
+                return path
+    msg = f"no model {ref!r}"
+    raise SystemExit(msg)
+
+
+def main() -> None:
+    if sys.argv[1:2] == ["--digest"]:  # the child of `digests` under the GPU lock
+        _, _, ref, mode, weights, out = sys.argv
+        with Path(out).open("wb") as f:
+            pickle.dump(_digests(ref, mode, None if weights == "-" else Path(weights)), f)
+        return
+    ap = argparse.ArgumentParser(description=__doc__.split("\n", maxsplit=1)[0])
+    ap.add_argument("out_dir", type=Path)
+    ap.add_argument("refs", nargs="+")
+    ap.add_argument("--json", type=Path)
+    ap.add_argument("--rounds", type=int, default=8)
+    ap.add_argument(
+        "--src",
+        type=Path,
+        help="the flat float32 safetensors copy of a pickle checkpoint (tools/flatten_checkpoint.py)",
+    )
+    a = ap.parse_args()
+    a.out_dir.mkdir(parents=True, exist_ok=True)
+    ok = True
+    for ref in a.refs:
+        card_file = weight_file(ref)
+        orig = (card_file.stat().st_size, convert_fp16.sha256(card_file)) if a.src else None
+        row = autokeep(ref, a.src or card_file, a.out_dir / f"{ref}-fp16.safetensors", rounds=a.rounds, orig=orig)
+        ok &= row["identical"]
+        line = json.dumps(row)
+        print(line, flush=True)
+        if a.json:
+            with a.json.open("a") as f:
+                f.write(line + "\n")
+    sys.exit(0 if ok else 1)
+
+
+if __name__ == "__main__":
+    main()

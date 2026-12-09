@@ -110,7 +110,11 @@ def conv(layer: Any, dtype: mx.Dtype, graph: str | None = None) -> Layer:
     if layer.kernel_size == (1, 1) and stride == (1, 1) and layer.groups == 1:
         if graph in (None, "wino"):
             m = arr(w[:, :, 0, 0].t(), dtype)
-            return lambda x: x @ m + b
+            if layer.out_channels > 1:
+                return lambda x: x @ m + b
+            # one output (a person detector's class map): a size-1 bias is written into the fused kernel's source (one
+            # Metal library per head level); filled into a column inside the trace it is a kernel input
+            return lambda x: (y := x @ m) + mx.full(y.shape[-2:], b.item(), dtype)
         w1 = arr(w.permute(0, 2, 3, 1), dtype)  # one copy: the GEMM takes its transposed `[in, out]` view
         # the translator's option, read at trace time (`options`): a GEMM, or `mx.conv2d` (YOLOX, see its runners)
         return lambda x: (
@@ -246,7 +250,10 @@ def _attention(att: Any) -> Layer:
     w, b = arr(att.fc.weight[:, :, 0, 0].t(), mx.float32), arr(att.fc.bias, mx.float32)
 
     def apply(x: mx.array) -> mx.array:
-        g = mx.mean(x.astype(mx.float32), axis=(1, 2), keepdims=True) @ w + b
+        # the mean as MLX computes it (sum times 1 / count), the factor an array: a scalar is written into the fused
+        # kernel's source (one Metal library per stage, each about 0.25 s of a first-ever call)
+        inv = mx.full((x.shape[3],), 1.0 / (x.shape[1] * x.shape[2]), mx.float32)
+        g = (x.astype(mx.float32).sum(axis=(1, 2), keepdims=True) * inv) @ w + b
         return x * mx.clip(g / 6 + 0.5, 0, 1).astype(x.dtype)
 
     return apply

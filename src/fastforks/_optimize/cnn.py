@@ -16,6 +16,7 @@ import torch.nn.functional as F
 from torch import fx, nn
 
 from fastforks._core.patch import is_base, on_load
+from fastforks.shared.bn_fold import bn_scale_shift
 
 from . import ops
 from .fold import module_uses
@@ -126,10 +127,23 @@ def pad_stem(gm: fx.GraphModule) -> bool:
 # --- conv fusion ------------------------------------------------------------------------------------------------
 
 
-def fold_layer_scale(gm: fx.GraphModule) -> int:
-    """Conv2d -> mul(per-channel constant gamma)  ==>  gamma folded into the conv (timm LayerScale2d).
+def _gamma(other: object) -> object:
+    """The parameter node of a per-channel constant: `get_attr`, or its `reshape` / `view` (timm's `LayerScale2d`)."""
+    if (
+        isinstance(other, fx.Node)
+        and other.op == "call_method"
+        and other.target in {"reshape", "view"}
+        and isinstance(other.args[0], fx.Node)
+    ):
+        return other.args[0]
+    return other
 
-    Lets the following residual add fuse into the conv epilogue. Dropout calls (eval: identity) are dropped first.
+
+def fold_layer_scale(gm: fx.GraphModule) -> int:
+    """Conv2d / BatchNorm2d -> mul(per-channel constant gamma)  ==>  gamma folded into the conv / the norm's affine.
+
+    Lets the following residual add fuse into the conv epilogue (a BatchNorm2d folds into its conv later). Dropout
+    calls (eval: identity) are dropped first.
     """
     mods = _mods(gm)
     g = gm.graph
@@ -142,22 +156,25 @@ def fold_layer_scale(gm: fx.GraphModule) -> int:
     n = 0
     for node in list(g.nodes):
         m = _module(mods, node)
-        if not is_base(m, nn.Conv2d) or len(node.users) != 1:
+        conv = is_base(m, nn.Conv2d)
+        if not (conv or (is_base(m, nn.BatchNorm2d) and m.affine)) or len(node.users) != 1:
             continue
         u = next(iter(node.users))
         if not (
             u.op == "call_function" and u.target in {operator.mul, torch.mul} and len(u.args) == _BIN and not u.kwargs
         ):
             continue
-        other = u.args[1] if u.args[0] is node else u.args[0]
+        other = _gamma(u.args[1] if u.args[0] is node else u.args[0])
         if not (isinstance(other, fx.Node) and other.op == "get_attr"):
             continue
         gam = params.get(str(other.target))
-        if gam is None or gam.numel() != m.out_channels or uses[str(node.target)] != 1:
+        channels = m.out_channels if conv else m.num_features
+        if gam is None or gam.numel() != channels or uses[str(node.target)] != 1:
             continue
         with torch.no_grad():
             gv = gam.detach().reshape(-1).float()
-            m.weight.data = (m.weight.float() * gv.view(-1, 1, 1, 1)).to(m.weight.dtype)
+            scale = gv.view(-1, 1, 1, 1) if conv else gv
+            m.weight.data = (m.weight.float() * scale).to(m.weight.dtype)
             if m.bias is not None:
                 m.bias.data = (m.bias.float() * gv).to(m.bias.dtype)
         u.replace_all_uses_with(node)
@@ -209,12 +226,48 @@ def pad_conv_pairs(gm: fx.GraphModule) -> int:
     return n
 
 
+def pad_split_convs(gm: fx.GraphModule) -> int:
+    """Conv2d (out % 8 != 0) whose only user is `torch.split(.., sizes, dim=1)`: zero-pad outputs to a multiple of 8.
+
+    FocalNet's modulation projection (2C + L + 1 outputs) otherwise runs on cuDNN with a layout transform per call. The
+    split gets one more chunk for the padding, which nothing reads.
+    """
+    mods = _mods(gm)
+    uses = module_uses(gm.graph)
+    n = 0
+    for node in list(gm.graph.nodes):
+        a = _module(mods, node)
+        if not is_base(a, nn.Conv2d) or a.groups != 1 or a.out_channels % 8 == 0 or len(node.users) != 1:
+            continue
+        u = next(iter(node.users))
+        if u.op != "call_function" or u.target is not torch.functional.split or uses[str(node.target)] != 1:
+            continue
+        sizes = u.args[1] if len(u.args) > 1 else u.kwargs.get("split_size_or_sections")
+        dim = u.args[2] if len(u.args) > 2 else u.kwargs.get("dim", 0)  # noqa: PLR2004
+        if dim != 1 or not isinstance(sizes, list | tuple) or sum(sizes) != a.out_channels:
+            continue
+        c = a.out_channels
+        cp = _rup(c, 8)
+        with torch.no_grad():
+            wa = torch.zeros((cp, *a.weight.shape[1:]), dtype=a.weight.dtype, device=a.weight.device)
+            wa[:c] = a.weight
+            a.weight = nn.Parameter(wa, requires_grad=False)
+            if a.bias is not None:
+                ba = torch.zeros(cp, dtype=a.bias.dtype, device=a.bias.device)
+                ba[:c] = a.bias
+                a.bias = nn.Parameter(ba, requires_grad=False)
+        a.out_channels = cp
+        u.args = (node, [*sizes, cp - c], *u.args[2:])
+        n += 1
+    return n
+
+
 def fuse_graph(gm: fx.GraphModule) -> int:
     """Conv -> [add(other)] -> [act]  ==>  ops.conv_fused(x, w, b, other, pad, stride, act). Returns the count.
 
     LayerScales are folded before (`fold_layer_scale`, in the portable pipeline), so the residual add follows the conv.
     """
-    _flag(gm, "npad", pad_conv_pairs(gm))
+    _flag(gm, "npad", pad_conv_pairs(gm) + pad_split_convs(gm))
     _flag(gm, "raw_input", direct_stem(gm))
     _flag(gm, "pad8", False if gm.raw_input else pad_stem(gm))
     mods = _mods(gm)
@@ -292,8 +345,7 @@ def _bn_affine(m: nn.BatchNorm2d, _keys: object) -> None:
     assert rv is not None  # noqa: S101 - checked by the caller
     assert rm is not None  # noqa: S101
     with torch.no_grad():
-        sc = (m.weight.float() if m.affine else 1) / torch.sqrt(rv.float() + m.eps)
-        sh = (m.bias.float() if m.affine else 0) - rm.float() * sc
+        sc, sh = bn_scale_shift(m.weight if m.affine else None, m.bias if m.affine else None, rm, rv, m.eps, div=True)
     m.register_buffer("_sc", sc.contiguous(), persistent=False)
     m.register_buffer("_sh", sh.contiguous(), persistent=False)
 
@@ -488,17 +540,38 @@ def merge_cat_convs(gm: fx.GraphModule) -> int:  # noqa: C901, PLR0915 - one pat
     return n
 
 
+_MAX_ARGS = ("input", "kernel_size", "stride", "padding", "dilation", "ceil_mode", "return_indices")
+
+
 def replace_maxpool(gm: fx.GraphModule) -> int:
-    """nn.MaxPool2d (no dilation / indices)  ==>  ops.maxpool."""
+    """nn.MaxPool2d / F.max_pool2d (constant geometry, no dilation / indices)  ==>  ops.maxpool."""
     mods = _mods(gm)
     n = 0
     for node in list(gm.graph.nodes):
         m = _module(mods, node)
-        if not is_base(m, nn.MaxPool2d) or m.dilation not in {1, (1, 1)} or m.return_indices:
+        geo = None
+        if is_base(m, nn.MaxPool2d):
+            if m.dilation in {1, (1, 1)} and not m.return_indices:
+                geo = (m.kernel_size, m.stride if m.stride is not None else m.kernel_size, m.padding, m.ceil_mode)
+        elif node.op == "call_function" and node.target is F.max_pool2d and node.args:
+            a = dict(zip(_MAX_ARGS, node.args, strict=False))
+            a.update(node.kwargs)
+            if (
+                a.get("dilation", 1) in {1, (1, 1)}
+                and not a.get("return_indices", False)
+                and "kernel_size" in a
+                and all(not isinstance(a.get(k), fx.Node) for k in ("kernel_size", "stride", "padding", "ceil_mode"))
+            ):
+                geo = (
+                    a["kernel_size"],
+                    a.get("stride") or a["kernel_size"],
+                    a.get("padding", 0),
+                    a.get("ceil_mode", False),
+                )
+        if geo is None:
             continue
-        st = m.stride if m.stride is not None else m.kernel_size
         with gm.graph.inserting_before(node):
-            args = (node.args[0], pair(m.kernel_size), pair(st), pair(m.padding), bool(m.ceil_mode))
+            args = (node.args[0], pair(geo[0]), pair(geo[1]), pair(geo[2]), bool(geo[3]))
             new = gm.graph.call_function(ops.maxpool, args)
         node.replace_all_uses_with(new)
         gm.graph.erase_node(node)
@@ -542,6 +615,144 @@ def replace_avgpool(gm: fx.GraphModule) -> int:
         node.replace_all_uses_with(new)
         gm.graph.erase_node(node)
         n += 1
+    return n
+
+
+def upsample_cl(x: torch.Tensor, scale_factor: float, mode: str, align_corners: bool | None) -> torch.Tensor:  # noqa: FBT001
+    """Upsample on a channels_last copy (the NHWC CUDA kernel is ~25x faster than the NCHW one)."""
+    return F.interpolate(
+        x.contiguous(memory_format=torch.channels_last),
+        scale_factor=scale_factor,
+        mode=mode,
+        align_corners=align_corners,
+    )
+
+
+def replace_upsample(gm: fx.GraphModule) -> int:
+    """nn.Upsample (constant scale_factor, bilinear, 4-D)  ==>  upsample_cl."""
+    mods = _mods(gm)
+    n = 0
+    for node in list(gm.graph.nodes):
+        m = _module(mods, node)
+        if not is_base(m, nn.Upsample) or m.size is not None or m.mode != "bilinear" or m.scale_factor is None:
+            continue
+        with gm.graph.inserting_before(node):
+            new = gm.graph.call_function(upsample_cl, (node.args[0], m.scale_factor, m.mode, m.align_corners))
+        node.replace_all_uses_with(new)
+        gm.graph.erase_node(node)
+        n += 1
+    return n
+
+
+def add_upsampled(a: torch.Tensor, b: torch.Tensor, s: int) -> torch.Tensor:
+    """`a + nearest-upsample(b, s)` as one broadcast add on split views (bit-identical; ~3x less traffic in NHWC)."""
+    n, c, h, w = a.shape if a.dim() == 4 else (0, 0, 0, 0)  # noqa: PLR2004
+    if h % s or w % s or b.shape != (n, c, h // s, w // s):  # not 4-D, or not an exact multiple: the plain ops
+        return a + F.interpolate(b, scale_factor=s, mode="nearest")
+    return (a.view(n, c, h // s, s, w // s, s) + b.view(n, c, h // s, 1, w // s, 1)).reshape(n, c, h, w)
+
+
+def fuse_upsample_add(gm: fx.GraphModule) -> int:
+    """add(a, nn.Upsample(nearest, integer scale)(b)), the upsample used only there  ==>  add_upsampled(a, b, s)."""
+    mods = _mods(gm)
+    n = 0
+    for node in list(gm.graph.nodes):
+        m = _module(mods, node)
+        if not is_base(m, nn.Upsample) or m.size is not None or m.mode != "nearest" or len(node.users) != 1:
+            continue
+        s = m.scale_factor
+        u = next(iter(node.users))
+        if not isinstance(s, (int, float)) or s != int(s) or s < 2 or u.op != "call_function" or u.target not in ADDS:  # noqa: PLR2004
+            continue
+        if len(u.args) != 2 or u.kwargs or u.args[0] is u.args[1]:  # noqa: PLR2004
+            continue
+        other = u.args[1] if u.args[0] is node else u.args[0]
+        with gm.graph.inserting_before(u):
+            new = gm.graph.call_function(add_upsampled, (other, node.args[0], int(s)))
+        u.replace_all_uses_with(new)
+        gm.graph.erase_node(u)
+        gm.graph.erase_node(node)
+        n += 1
+    return n
+
+
+def add_chain(a: torch.Tensor, terms: tuple[torch.Tensor, ...], scales: tuple[int, ...], relu: bool) -> torch.Tensor:  # noqa: FBT001
+    """`relu?(((a + up(t0, s0)) + up(t1, s1)) ...)`, up = nearest by an integer s (1: a plain add).
+
+    One halo_conv `up_add` launch where it fits (gated; same bits as the chain: each add rounded to fp16 in turn),
+    else the chain's own ops.
+    """
+    from fastforks.kernels import halo_conv  # noqa: PLC0415 - a gated library: loaded by the models that opt in
+
+    if halo_conv.up_add_supported(a, terms, scales):
+        return halo_conv.up_add(a, terms, scales, relu)
+    v = a
+    for t, s in zip(terms, scales, strict=True):
+        v = add_upsampled(v, t, s) if s > 1 else v + t
+    return torch.relu(v) if relu else v
+
+
+def _add_step(node: fx.Node) -> tuple[fx.Node, fx.Node, int] | None:
+    """(accumulator, term, scale) of an out-of-place add / add_upsampled node, else None."""
+    if node.op != "call_function" or node.kwargs:
+        return None
+    a = node.args
+    if (
+        node.target is add_upsampled
+        and isinstance(a[0], fx.Node)
+        and isinstance(a[1], fx.Node)
+        and isinstance(a[2], int)
+    ):
+        return a[0], a[1], a[2]
+    if node.target not in {operator.add, torch.add} or len(a) != 2 or a[0] is a[1]:  # noqa: PLR2004
+        return None
+    x, y = a
+    if not (isinstance(x, fx.Node) and isinstance(y, fx.Node)):
+        return None
+    if _add_step(x) is None and _add_step(y) is not None and len(y.users) == 1:  # continue the chain through y
+        x, y = y, x
+    return x, y, 1
+
+
+def fuse_add_chains(gm: fx.GraphModule) -> int:
+    """Chains of add / add_upsampled nodes (single users, at most `UP_TERMS` terms) [-> ReLU]  ==>  add_chain.
+
+    halo_conv is a gated library: models whose card lists it call this after `optimize` (HRNet's fuse layers).
+    """
+    from fastforks.kernels.halo_conv import UP_TERMS  # noqa: PLC0415
+
+    g = gm.graph
+    n = 0
+    for node in list(g.nodes):
+        if node.graph is not g or _add_step(node) is None:
+            continue
+        users = list(node.users)
+        if len(users) == 1 and (step := _add_step(users[0])) is not None and step[0] is node:
+            continue  # not the chain's end
+        relu = len(users) == 1 and users[0].op == "call_function" and users[0].target in {F.relu, torch.relu}
+        relu = relu and not users[0].args[1:] and set(users[0].kwargs) <= {"inplace"}
+        chain, terms, scales, cur = [node], [], [], node
+        while True:
+            acc, t, s = _add_step(cur)  # ty: ignore[not-iterable] - checked
+            terms.append(t)
+            scales.append(s)
+            if len(terms) == UP_TERMS or _add_step(acc) is None or len(acc.users) != 1:
+                break
+            chain.append(acc)
+            cur = acc
+        if len(chain) == 1 and not relu:
+            continue
+        end = users[0] if relu else node
+        with g.inserting_before(end):
+            new = g.call_function(add_chain, (acc, tuple(reversed(terms)), tuple(reversed(scales)), relu))
+        end.replace_all_uses_with(new)
+        if relu:
+            g.erase_node(end)
+        for c in chain:
+            g.erase_node(c)
+        n += 1
+    g.lint()
+    recompile(gm)
     return n
 
 
@@ -780,6 +991,57 @@ def to_conv_tc(gm: fx.GraphModule) -> int:
                 new = g.call_function(ops.conv_tc_into, (a[0], a[1], a[2], list(a[5]), list(a[4]), a[6], a[7]))
             else:
                 new = g.call_function(ops.conv_tc, (a[0], a[1], a[2], list(a[5]), list(a[4]), a[6]))
+        node.replace_all_uses_with(new)
+        g.erase_node(node)
+        n += 1
+    g.lint()
+    recompile(gm)
+    return n
+
+
+def to_halo3(gm: fx.GraphModule) -> int:
+    """3x3 stride-1 convs with C = K in (32, 48)  ==>  ops.halo3 / halo3_into (halo_conv kernel).
+
+    halo_conv is a gated library: models whose card lists it call this after `optimize`. Same bits: conv_fused nodes
+    keep CUTLASS's order, conv_tc nodes gconv2's (or CUTLASS's where `conv_tc` itself picks it).
+    """
+    g = gm.graph
+    kinds = {
+        ops.conv_fused: (0, False),
+        ops.conv_fused_into: (0, True),
+        ops.conv_tc: (1, False),
+        ops.conv_tc_into: (1, True),
+    }
+    n = 0
+    for node in list(g.nodes):
+        if node.op != "call_function" or node.target not in kinds or node.kwargs:
+            continue
+        tc, into = kinds[node.target]
+        a = node.args
+        if tc:  # x, w, bias, stride, pad, act[, out | cfg]
+            x, wn, bias, stride, pad, act = a[:6]
+            res, extra = None, a[6:]
+        else:  # x, w, bias, res, pad, stride, act[, out | cfg]
+            x, wn, bias, res, pad, stride, act = a[:7]
+            extra = a[7:]
+        if not into and extra and extra[0] != -1:  # a pinned tile config: keep it
+            continue
+        w = attr(gm, wn)
+        if (
+            w is None
+            or w.shape[0] not in {32, 48}
+            or tuple(w.shape) != (w.shape[0], w.shape[0], 3, 3)
+            or w.dtype != torch.float16
+            or not w.is_contiguous(memory_format=torch.channels_last)
+            or tuple(stride) != (1, 1)
+            or tuple(pad) != (1, 1)
+        ):
+            continue
+        with g.inserting_before(node):
+            if into:
+                new = g.call_function(ops.halo3_into, (x, wn, bias, res, act, tc, extra[0]))
+            else:
+                new = g.call_function(ops.halo3, (x, wn, bias, res, act, tc))
         node.replace_all_uses_with(new)
         g.erase_node(node)
         n += 1

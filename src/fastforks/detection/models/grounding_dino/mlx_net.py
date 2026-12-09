@@ -3,12 +3,13 @@
 The maths of transformers' `GroundingDinoForObjectDetection` as `model.Portable.image` runs it (two-stage, every pixel
 and token valid), channels last, the run dtype unless noted:
 
-- Pixels (`pixels`): uint8 values, PyTorch's uint8 antialiased bilinear resize bit for bit (int16 fixed-point
-  taps, width then height, each pass rounded); ImageNet mean / std; float32 NHWC.
+- Pixels (`pixels`): uint8 values, PyTorch's uint8 antialiased bilinear resize bit for bit
+  (`shared.mlx_pil.torch_u8_bilinear`); ImageNet mean / std; float32 NHWC.
 - Swin backbone: the input padded to the patch, the patch convolution as one GEMM, the layers on `shared.mlx_swin`
   (transformers' Swin: pad after the LayerNorm, -100 shift mask; a map no wider than the window gets no shift), each
-  odd map zero-padded before `PatchMerging`; stages 2-4 normed. Stage 1's blocks run in two steps (attention, MLP).
-- Input projections: 1 x 1 convolutions as GEMMs, the fourth level a 3 x 3 stride-2 convolution of the stage-4 map,
+  odd map zero-padded before `PatchMerging`; the stages of the config's `out_indices` normed (2-4; the large
+  checkpoints 1-4). Stage 1's blocks run in two steps (attention, MLP).
+- Input projections: 1 x 1 convolutions as GEMMs, the last level a 3 x 3 stride-2 convolution of the stage-4 map,
   GroupNorm (32) with float32 statistics.
 - Text tower (`text`, once per query list): BERT with the phrase mask and phrase position ids, weights stored in the
   run dtype and computed in float32 (upcast layer by layer), the projection; the text position table (transformers
@@ -46,6 +47,7 @@ from fastforks._core.mlx import attention, mx
 from fastforks.kernels.graph_mlx import ops
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared import mlx_port, mlx_swin, mlx_vit
+from fastforks.shared.mlx_pil import torch_u8_bilinear
 from fastforks.shared.swin_sr import mlx_net as swin
 
 if TYPE_CHECKING:
@@ -59,9 +61,8 @@ EPS = 1e-5  # fixed: the transformer's LayerNorm / GroupNorm eps (config `layer_
 BERT_EPS = 1e-12  # fixed: BERT's LayerNorm eps
 GROUPS = 32  # fixed: the input projections' GroupNorm groups
 HEADS = 8  # fixed: deformable / decoder attention heads (config `encoder_attention_heads`, `decoder_attention_heads`)
-LEVELS, POINTS = 4, 4  # fixed: feature levels and sampling points per level
+POINTS = 4  # fixed: sampling points per level
 REF_EPS = 1e-5  # fixed: the decoder's `torch.special.logit(eps=1e-5)`
-WEIGHT_BITS = 22  # fixed: the uint8 resize's fixed-point precision limit (weights below 2^15: int16)
 VALID = (0.01, 0.99)  # fixed: proposals with a coordinate outside are invalid (`generate_encoder_output_proposals`)
 FUSION_ROWS = 8192  # tuning: vision rows per fusion chunk, two in flight (4096: leaner, 4 % slower)
 _SW = "model.backbone.conv_encoder.model."
@@ -157,49 +158,12 @@ def logit(x: mx.array, eps: float) -> mx.array:
     return mx.log(x / (1 - x))
 
 
-def aa_taps(inp: int, out: int) -> tuple[np.ndarray, np.ndarray, int]:
-    """PyTorch's uint8 antialiased bilinear resize along one axis: source indices and int16 fixed-point weights.
+def image_sine(h: int, w: int, add: np.ndarray, out: np.ndarray) -> None:
+    """Sine position embedding of an all-valid `h x w` map plus `add`, written into `out`.
 
-    `(idx [K, out] int32, w [K, out] int32, bits)`: output `i` is `(sum_k x[idx[k, i]] * w[k, i] + 2^(bits-1)) >>
-    bits`, clamped to 0..255 (`compute_index_ranges_int16_weights`: the weights of `aa_filter` in double, scaled by
-    the largest power of two (at most 2^22) that keeps the biggest one below 2^15, rounded half up; unused taps
-    weigh 0).
+    `GroundingDinoSinePositionEmbedding` (temperature 20); `add` `[256]` is the level embedding, `out` `[h * w, 256]`
+    float32.
     """
-    s = inp / out
-    support, inv = max(s, 1.0), (1.0 / s if s >= 1.0 else 1.0)
-    rows = []
-    for i in range(out):
-        c = s * (i + 0.5)
-        lo, hi = max(int(c - support + 0.5), 0), min(int(c + support + 0.5), inp)
-        wt = np.maximum(0.0, 1.0 - np.abs((np.arange(lo, hi) - c + 0.5) * inv))
-        rows.append((lo, wt / wt.sum()))
-    top = max(float(wt.max()) for _, wt in rows)
-    bits = 0
-    while bits < WEIGHT_BITS and int(0.5 + top * (1 << (bits + 1))) < (1 << 15):
-        bits += 1
-    k = max(len(wt) for _, wt in rows)
-    idx, w = np.zeros((k, out), np.int32), np.zeros((k, out), np.int32)
-    for i, (lo, wt) in enumerate(rows):
-        n = len(wt)
-        idx[:n, i] = np.arange(lo, lo + n)
-        idx[n:, i] = lo
-        w[:n, i] = np.floor(0.5 + wt * (1 << bits))
-    return idx, w, bits
-
-
-def _resize_axis(x: mx.array, taps: tuple[mx.array, mx.array, int], axis: int) -> mx.array:
-    """One pass of `aa_taps` on int32 uint8 levels along `axis` (exact integer arithmetic)."""
-    idx, w, bits = taps
-    shape = [1] * x.ndim
-    shape[axis] = w.shape[1]
-    acc = mx.full([1] * x.ndim, 1 << (bits - 1), mx.int32) if bits else mx.zeros([1] * x.ndim, mx.int32)
-    for j in range(w.shape[0]):
-        acc = acc + mx.take(x, idx[j], axis=axis) * w[j].reshape(shape)
-    return mx.clip(mx.right_shift(acc, bits), 0, 255)
-
-
-def image_sine(h: int, w: int) -> np.ndarray:
-    """`GroundingDinoSinePositionEmbedding` of an all-valid `h x w` map (temperature 20): `[h * w, 256]` float32."""
     eps, scale = np.float32(1e-6), np.float32(2 * math.pi)
     y = np.arange(1, h + 1, dtype=np.float32) / (np.float32(h) + eps) * scale
     x = np.arange(1, w + 1, dtype=np.float32) / (np.float32(w) + eps) * scale
@@ -210,10 +174,9 @@ def image_sine(h: int, w: int) -> np.ndarray:
         p = v[:, None] / dim_t
         return np.where(np.arange(128) % 2 == 0, np.sin(p), np.cos(p)).astype(np.float32)
 
-    py, px = emb(y), emb(x)
-    return np.concatenate(
-        [np.broadcast_to(py[:, None], (h, w, 128)), np.broadcast_to(px[None], (h, w, 128))], -1
-    ).reshape(h * w, 256)
+    o = out.reshape(h, w, 256)  # one buffer for all levels: concatenating copies of the table cost 5 ms a size
+    o[..., :128] = (emb(y) + add[:128])[:, None]
+    o[..., 128:] = (emb(x) + add[128:])[None]
 
 
 def text_sine_table(n: int) -> np.ndarray:
@@ -402,10 +365,12 @@ class Network:
             if p + "downsample.reduction.weight" in sd:
                 ds = (_norm(sd, p + "downsample.norm", dt), _lin(sd, p + "downsample.reduction", dt)[0])
             self.stages.append((blocks, ds))
-        self.stage_norms = {i: _norm(sd, f"{_SW}hidden_states_norms.stage{i + 1}", dt) for i in range(1, n_layers)}
+        stages = config.get("backbone_config", {}).get("out_indices") or [2, 3, 4]  # 1-based; large: 1-4
+        self.stage_norms = {i - 1: _norm(sd, f"{_SW}hidden_states_norms.stage{i}", dt) for i in stages}
+        self.levels = int(config.get("num_feature_levels", 4))
         # input projections
         self.in_proj = []
-        for lvl in range(LEVELS):
+        for lvl in range(self.levels):
             w = sd[f"model.input_proj_vision.{lvl}.0.weight"]  # [256, C, k, k]
             o, ci, kh, kw = (int(v) for v in w.shape)
             if kh == 1:
@@ -460,7 +425,6 @@ class Network:
         self.mean = mx.array(MEAN, f32)
         self.std = mx.array(STD, f32)
         self._tables: dict[tuple[tuple[int, int], ...], dict[str, Any]] = {}
-        self._resize: dict[tuple[int, int], tuple[mx.array, mx.array, int]] = {}
 
     # pre-processing
 
@@ -470,14 +434,8 @@ class Network:
         The resize is torchvision's uint8 path on the CPU (`Portable.pixels`), bit-exact: width first, then height,
         each pass rounded to uint8 levels.
         """
-        x = mx.clip(mx.round(image[0] * 255), 0, 255).astype(mx.int32)
-        for axis, out in ((2, size[1]), (1, size[0])):
-            inp = x.shape[axis]
-            if inp != out:
-                if (inp, out) not in self._resize:
-                    idx, w, bits = aa_taps(inp, out)
-                    self._resize[inp, out] = (mx.array(idx), mx.array(w), bits)
-                x = _resize_axis(x, self._resize[inp, out], axis)
+        x = mx.clip(mx.round(image * 255), 0, 255).astype(mx.uint8)
+        x = torch_u8_bilinear(x, size)[0]
         return ((x.astype(mx.float32).transpose(1, 2, 0) / 255 - self.mean) / self.std)[None]
 
     # text
@@ -510,7 +468,7 @@ class Network:
     # image
 
     def _swin(self, x: mx.array) -> list[tuple[mx.array, tuple[int, int]]]:
-        """Normalised `[1, H, W, 3]` -> the normed stage 2-4 maps `([h * w, C], (h, w))`."""
+        """Normalised `[1, H, W, 3]` -> the normed `out_indices` stage maps `([h * w, C], (h, w))`."""
         ps = self.patch
         hp, wp = -(-x.shape[1] // ps) * ps, -(-x.shape[2] // ps) * ps
         x = mx.pad(x.astype(self.dtype), [(0, 0), (0, hp - x.shape[1]), (0, wp - x.shape[2]), (0, 0)])
@@ -540,7 +498,10 @@ class Network:
         """Per input size: level positions, encoder reference points, offset normalisers, proposals."""
         if shapes not in self._tables:
             le = np.array(self.level_embed)
-            pos = np.concatenate([image_sine(h, w) + le[i] for i, (h, w) in enumerate(shapes)])
+            starts = np.cumsum([0, *(h * w for h, w in shapes)])
+            pos = np.empty((int(starts[-1]), 256), np.float32)
+            for i, (h, w) in enumerate(shapes):
+                image_sine(h, w, le[i], pos[starts[i] : starts[i + 1]])
             grids = [
                 np.stack(np.meshgrid((np.arange(w) + 0.5) / w, (np.arange(h) + 0.5) / h), -1).reshape(-1, 2)
                 for h, w in shapes
@@ -553,7 +514,7 @@ class Network:
             with np.errstate(divide="ignore"):
                 prop_logit = np.where(valid, np.log(prop / (1 - prop)), np.inf).astype(np.float32)
             tab = {
-                "pos": mx.array(pos.astype(np.float32)).astype(self.dtype),
+                "pos": mx.array(pos).astype(self.dtype),
                 "ref": mx.array(ref).reshape(1, -1, 1, 1, 1, 2),
                 "norm": mx.array(np.asarray([[w, h] for h, w in shapes], np.float32)).reshape(1, 1, 1, -1, 1, 2),
                 "proposals": mx.array(prop_logit),
@@ -590,11 +551,12 @@ class Network:
         loc: Any,
     ) -> mx.array:
         """Multi-scale deformable attention: `loc(offsets [1, Q, heads, L, P, 2])` -> sampling locations."""
-        nq, s, no = q.shape[0], value.shape[0], HEADS * LEVELS * POINTS * 2
+        levels = len(shapes)
+        nq, s, no = q.shape[0], value.shape[0], HEADS * levels * POINTS * 2
         v = _linear(value, p["value"]).reshape(1, s, HEADS, -1)
         ow = mx.addmm(p["offw"][1], q, p["offw"][0]).astype(mx.float32)
-        off = ow[:, :no].reshape(1, nq, HEADS, LEVELS, POINTS, 2)
-        aw = mx.softmax(ow[:, no:].reshape(1, nq, HEADS, -1), axis=-1).reshape(1, nq, HEADS, LEVELS, POINTS)
+        off = ow[:, :no].reshape(1, nq, HEADS, levels, POINTS, 2)
+        aw = mx.softmax(ow[:, no:].reshape(1, nq, HEADS, -1), axis=-1).reshape(1, nq, HEADS, levels, POINTS)
         return _linear(ops.msda(v, loc(off), aw, shapes)[0], p["out"])
 
     def _fusion(self, p: dict[str, Any], v: mx.array, t: mx.array) -> tuple[mx.array, mx.array]:

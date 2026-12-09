@@ -56,5 +56,5 @@ venue = "ICML 2021"
 id = "deit_base_patch16_224.fb_in1k"
 default_tag = true
 revision = 1
-weights = [{ name = "deit_base_patch16_224.fb_in1k.safetensors", size = 346284714, sha256 = "cd2da27b74ed7f68b599f16c77af3e1e80f01c75f9ad96029d22ce747a247e8e", url = "https://huggingface.co/timm/deit_base_patch16_224.fb_in1k/resolve/b78cc5532a69df6bcad9c3a8d76653fd20b31ac6/model.safetensors" }]
+weights = [{ name = "deit_base_patch16_224.fb_in1k.safetensors", size = 346284714, sha256 = "cd2da27b74ed7f68b599f16c77af3e1e80f01c75f9ad96029d22ce747a247e8e", url = "https://huggingface.co/timm/deit_base_patch16_224.fb_in1k/resolve/b78cc5532a69df6bcad9c3a8d76653fd20b31ac6/model.safetensors", fp16 = { name = "deit-base-patch16-224-fb-in1k-fp16.safetensors", size = 173699880, sha256 = "e496893493d8e0f00832eb4464b81902868efac18e934d5bd8d6044b94d5a4e4", url = "https://huggingface.co/fastforks/deit-base-patch16-224-fb-in1k-fp16/resolve/45e4811b9e68c582a0da6a35bbe0204f505f4aa1/deit-base-patch16-224-fb-in1k-fp16.safetensors" } }]
 params = { arch = "deit_base_patch16_224.fb_in1k" }

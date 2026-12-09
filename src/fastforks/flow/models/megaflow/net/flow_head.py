@@ -3,6 +3,8 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from typing import List, Dict, Tuple, Union, Optional
+from fastforks._core.layout import pixel_unshuffle
+
 from .model_utils import create_uv_grid, position_grid_to_embed
 
 class FlowFeature(nn.Module):
@@ -242,8 +244,9 @@ class FlowFeature(nn.Module):
         if self.fuse_cnn and cnn_features is not None:
 
             # Use pixel unshuffle for downsampling
-            cnn1_8 = F.pixel_unshuffle(cnn_features[0], downscale_factor=4)
-            cnn2_8 = F.pixel_unshuffle(cnn_features[1], downscale_factor=2)
+            # fastforks: channels-last features stay channels-last (no uncoalesced gather into NCHW)
+            cnn1_8 = pixel_unshuffle(cnn_features[0], 4)
+            cnn2_8 = pixel_unshuffle(cnn_features[1], 2)
             cnn_1 = custom_interpolate(cnn1_8, size=layer_1.shape[-2:], mode='bilinear', align_corners=True)
             cnn_2 = custom_interpolate(cnn2_8, size=layer_2.shape[-2:], mode='bilinear', align_corners=True)
             layer_1 = self.concat_project[0](torch.cat([cnn_1, layer_1], dim=1))

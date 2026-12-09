@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 
-from fastforks._core.mlx import mx, to_mx, to_torch
+from fastforks._core.mlx import fixed_mean, mx, to_mx, to_torch
 from fastforks.shared import mlx_port
 from fastforks.shared.mlx_convcore import conv1x1, conv1x1_ok
 from fastforks.shared.mlx_skeleton import Seq, class_name, fuse_conv_bn, is_a
@@ -285,7 +285,7 @@ def _grn(layer: Any, dtype: mx.Dtype) -> Callable:
     def apply(x: mx.array) -> mx.array:
         value = x.astype(mx.float32)
         norm = mx.sqrt(mx.sum(value * value, axis=(1, 2), keepdims=True))
-        scale = norm / (mx.mean(norm, axis=-1, keepdims=True) + eps)
+        scale = norm / (fixed_mean(norm, (-1,)) + eps)  # the stages' widths share one kernel
         return (value + bias + weight * value * scale).astype(dtype)
 
     return apply
@@ -397,7 +397,7 @@ def _gated_cnn(net: Any, dtype: mx.Dtype, *, regnet: bool) -> tuple[Callable, Ca
 
 def _mean_spatial(x: mx.array) -> mx.array:
     # The excitation gates reduce large feature maps; parallelise over pixels with MLX's native reduction.
-    return mx.mean(x.astype(mx.float32), axis=(1, 2)).astype(x.dtype)
+    return fixed_mean(x.astype(mx.float32), (1, 2))[:, 0, 0].astype(x.dtype)
 
 
 def _pool_for(mode: str) -> Callable:

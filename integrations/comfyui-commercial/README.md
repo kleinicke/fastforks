@@ -23,7 +23,8 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
 
 ## Install
 
-- ComfyUI-Manager or the Comfy registry: `comfy node install fastforks-commercial`, then restart ComfyUI.
+- This pack is not in the Comfy registry; install it from a clone (below). From the registry, install `fastforks`
+  and set `FASTFORKS_COMMERCIAL_ONLY=1` to refuse models not cleared for commercial use.
 - On Apple silicon the requirements include Apple's `mlx` (an environment marker; nothing on other platforms),
   which the `auto` and `mlx` backends use.
 - From a fastforks clone (see [docs/comfyui.md](../../docs/comfyui.md#install)): link this folder into
@@ -94,12 +95,14 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - YOLOX (tiny / S / M / L / X): `yolox-l`, `yolox-m`, `yolox-s`, `yolox-tiny`, `yolox-x`
 - **Pose**:
   - RTMPose: `dwpose-l`, `dwpose-l-384`, `dwpose-m`, `dwpose-s`, `dwpose-t`, `rtmpose-l`, `rtmpose-l-384`, `rtmpose-l-halpe26`, `rtmpose-l-halpe26-384`, `rtmpose-m`, `rtmpose-m-384`, `rtmpose-m-ap10k`, `rtmpose-m-face6`, `rtmpose-m-halpe26`, `rtmpose-m-halpe26-384`, `rtmpose-m-hand5`, `rtmpose-s`, `rtmpose-s-face6`, `rtmpose-s-halpe26`, `rtmpose-t`, `rtmpose-t-face6`, `rtmpose-t-halpe26`, `rtmpose-x-halpe26-384`, `rtmw-l`, `rtmw-l-384`, `rtmw-m`, `rtmw-x`, `rtmw-x-384`
+  - GEM-X: `gem-x-body`
   - HRNet: `hrnet-w32`, `hrnet-w32-384`, `hrnet-w48`, `hrnet-w48-384`
   - MediaPipe Face Landmarker: `mediapipe-face-landmarker`
   - MediaPipe Hand Landmarker: `mediapipe-hand-landmarker`
   - RetinaFace: `retinaface-mobilenet0.25`, `retinaface-resnet50`
   - RF-DETR Keypoint: `rf-detr-keypoint-preview`
   - RTMO: `rtmo-l`, `rtmo-m`, `rtmo-s`, `rtmo-t`
+  - SAM 3D Body: `sam-3d-body-dinov3-h`
   - ViTPose / ViTPose++: `vitpose-base`, `vitpose-base-simple`, `vitpose-plus-base`, `vitpose-plus-huge`, `vitpose-plus-large`, `vitpose-plus-small`
   - YuNet: `yunet-n`, `yunet-s`
 - **Interpolate frames**:
@@ -281,6 +284,8 @@ the fastforks pack's nodes (every model) are used: remove or disable one of them
   - MegaLoc: `megaloc`
 - **Volume segmentation**:
   - TotalSegmentator: `totalsegmentator-total`, `totalsegmentator-total-3mm`, `totalsegmentator-total-6mm`, `totalsegmentator-v3-total`, `totalsegmentator-v3-total-3mm`, `totalsegmentator-v3-total-6mm`, `totalsegmentator-v3-total-single`, `totalsegmentator-v3-total-small`, `totalsegmentator-v3-total-small-3mm`
+- **Volume features**:
+  - nnFoundation: `nnfoundation-cnn`, `nnfoundation-vit`
 - **Volume post-processing**: no model (it cleans, measures and meshes a label file)
 - **Stitch panorama**:
   - FlexGlue: `aliked-flexglue`

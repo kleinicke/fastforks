@@ -38,7 +38,7 @@ def _prepare(image: torch.Tensor, ctx: Context) -> tuple[torch.Tensor, tuple[int
     nh, nw, top, left = fit(*image.shape[-2:], gh, gw)
     x = image.float()
     if (nh, nw) != tuple(x.shape[-2:]):
-        x = F.interpolate(x * LEVELS, (nh, nw), mode="bilinear").round_().clamp_(0, LEVELS) / LEVELS
+        x = F.interpolate(x * LEVELS, (nh, nw), mode="bilinear").round_().clamp_(0.0, LEVELS) / LEVELS
     x = F.pad(x, (left, gw * PATCH - nw - left, top, gh * PATCH - nh - top))  # 0 before the normalisation
     return scale(x, ctx.io), (top, left, nh, nw)
 
@@ -56,6 +56,13 @@ def _inorm_silu_(x: torch.Tensor) -> torch.Tensor:
     a = (v.float() + IN_EPS).rsqrt()
     b = (-m.float() * a).to(x.dtype)
     return F.silu(torch.addcmul(b, x, a.to(x.dtype), out=x), inplace=True)
+
+
+def _shuffle_cl(y: torch.Tensor) -> torch.Tensor:
+    """`F.pixel_shuffle(y, 2)` of a channels-last map as one copy into channels-last (same values, no NCHW detour)."""
+    b, c4, h, w = y.shape
+    t = y.permute(0, 2, 3, 1).reshape(b, h, w, c4 // 4, 2, 2).permute(0, 1, 4, 2, 5, 3)  # [B, h, i, w, j, c]
+    return t.reshape(b, 2 * h, 2 * w, c4 // 4).permute(0, 3, 1, 2)
 
 
 def finish(n: torch.Tensor, box: tuple[int, int, int, int], size: tuple[int, ...]) -> torch.Tensor:
@@ -99,6 +106,10 @@ class Portable(Runner):
         """The decoder's InstanceNorm + SiLU."""
         return _inorm_silu_(x)
 
+    def _conv(self, x: torch.Tensor, w: torch.Tensor, bias: torch.Tensor | None) -> torch.Tensor:
+        """A decoder 3 x 3 convolution."""
+        return F.conv2d(x, w, bias, padding=1)
+
     def _normals(self, x: torch.Tensor) -> torch.Tensor:
         """Normalised float32 input -> raw normals at the input size (compute dtype, NCHW)."""
         bb = self.net.backbone
@@ -111,13 +122,11 @@ class Portable(Runner):
             t = self._block(layer, t)
         f = bb.ln1(t)[:, -gh * gw :].reshape(b, gh, gw, c).permute(0, 3, 1, 2)
         del t
-        f = self._norm_act(F.conv2d(f, *self.input_conv, padding=1))  # ty: ignore[no-matching-overload]
+        f = self._norm_act(self._conv(f, *self.input_conv))  # ty: ignore[invalid-argument-type]
         for w, bias in self.ups:
-            f = self._norm_act(
-                F.pixel_shuffle(F.conv2d(f, w, bias, padding=1), 2).contiguous(memory_format=torch.channels_last)
-            )
+            f = self._norm_act(_shuffle_cl(self._conv(f, w, bias)))
         for w, bias in self.convs:
-            f = self._norm_act(F.conv2d(f, w, bias, padding=1))
+            f = self._norm_act(self._conv(f, w, bias))
         return F.conv2d(f, *self.out)
 
     def _run(self, image: torch.Tensor) -> torch.Tensor:
@@ -146,6 +155,9 @@ class Kernels(Portable):
 
     def _norm_act(self, x: torch.Tensor) -> torch.Tensor:
         return self.fast.norm_act(x, IN_EPS)
+
+    def _conv(self, x: torch.Tensor, w: torch.Tensor, bias: torch.Tensor | None) -> torch.Tensor:
+        return self.fast.conv(x, w, bias, 1)
 
 
 RUNNERS = {"portable": Portable, "kernels": Kernels}

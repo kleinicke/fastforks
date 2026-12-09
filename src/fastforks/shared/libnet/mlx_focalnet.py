@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from fastforks._core.mlx import mx
+from fastforks._core.mlx import fixed_mean, mx
 from fastforks.shared.libnet.mlx_cnn import _chain, _conv, _linear, _mx, _norm
 from fastforks.shared.mlx_skeleton import class_name, is_a
 
@@ -53,7 +53,7 @@ def _modulation(mod: Any, dtype: mx.Dtype, gamma: Any) -> Callable:
             ctx = _gelu(conv(ctx))
             term = ctx * gates[..., level : level + 1]
             total = term if total is None else total + term
-        glob = _gelu(mx.mean(ctx.astype(mx.float32), axis=(1, 2), keepdims=True)).astype(ctx.dtype)
+        glob = _gelu(fixed_mean(ctx.astype(mx.float32), (1, 2))).astype(ctx.dtype)  # the stages share one kernel
         total = glob * gates[..., levels:] if total is None else total + glob * gates[..., levels:]
         if scale is not None:
             total = total * scale

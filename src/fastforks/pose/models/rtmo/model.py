@@ -22,16 +22,17 @@ import functools
 from typing import TYPE_CHECKING, Any, ClassVar
 
 import torch
+from torch import nn
 
 from fastforks._core.checkpoint import NUMPY_ARRAYS, latin1_encode
 from fastforks._core.upload import device_tensor
 from fastforks._optimize import optimize
 from fastforks.kernels import box_nms, cudnn_hacc, pose_warp
 from fastforks.pose._runner import Forward, Runner
-from fastforks.shared import mlx_wrap
+from fastforks.shared import mlx_wrap, precise_conv
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 
-from .net import DCC, RTMO, convert
+from .net import DCC, RTMO, Head, Neck, cells, convert
 from .params import AB_BITS, IOU_EPS, PAD, PADDING, STRIDES, WARP_BITS, Params
 
 if TYPE_CHECKING:
@@ -231,10 +232,43 @@ class _GraphedDCC:
         return self.graphs(*padded)[:p]
 
 
-class Kernels(Portable):
-    """CUDA: the CSPDarknet backbone through `fastforks._optimize` (fused conv kernels, fp16, channels-last).
+NECK_KERNELS = False  # fixed: implementation switch, not an architecture constant
+"""Kernels: the neck's convs on `pad_conv`'s fp32-accumulating fused convs (`shared.precise_conv`; the fp16-accumulate
+ones miss the rtmo-t / rtmo-s keypoint bounds), when that binary loads; False: the portable float16 modules. Off until
+the `pad_conv` binary is published (results/kgap_trt/rtmo_neck/NOTES.md)."""
+HEAD_KERNELS = False  # fixed: implementation switch, not an architecture constant
+"""Kernels: the head on the fused conv kernels; False: the portable float16 module."""
 
-    The neck and the head stay the portable float16 modules; decoding as in `Portable`.
+
+class _Fuse(nn.Module):
+    """`Neck.fuse` as a module, for `optimize`."""
+
+    def __init__(self, neck: Neck) -> None:
+        super().__init__()
+        self.neck = neck
+
+    def forward(self, f3: torch.Tensor, f4: torch.Tensor, p5: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        return self.neck.fuse(f3, f4, p5)
+
+
+class _Maps(nn.Module):
+    """`Head.maps` of one map as a module, for `optimize`: a float32 copy of only that map's layers."""
+
+    def __init__(self, head: Head, i: int) -> None:
+        super().__init__()
+        self.head = copy.deepcopy(head)
+        for name, layers in list(self.head.named_children()):
+            setattr(self.head, name, nn.ModuleList([layers[i]]))  # ty: ignore[not-subscriptable] - ModuleLists
+        self.head.float()
+
+    def forward(self, f: torch.Tensor) -> tuple[torch.Tensor, ...]:
+        return self.head.maps(0, f)
+
+
+class Kernels(Portable):
+    """CUDA: backbone, neck convs and head through `fastforks._optimize` (fused conv kernels, fp16, channels-last).
+
+    No layout copies between them; the neck's encoder layer stays the portable float16 module; decoding as `Portable`.
     """
 
     batch = 1  # the network graph is captured for one image
@@ -249,9 +283,23 @@ class Kernels(Portable):
         """The portable network, then the optimized backbone."""
         super().__init__(ctx)
         net = self.net
-        self.backbone = optimize(copy.deepcopy(net.backbone).float(), mode="kernels", device=ctx.device, family="cnn")
-        self.neck, self.head = net.neck.half(), net.head.half()
-        del net.backbone  # the optimized copy replaces it
+        fast = functools.partial(optimize, mode="kernels", device=ctx.device, family="cnn")
+        self.backbone = fast(copy.deepcopy(net.backbone).float())
+        self.neck = net.neck.half()
+        self.fuse = None
+        if NECK_KERNELS and precise_conv.available(ctx.device):
+            self.fuse = fast(_Fuse(copy.deepcopy(net.neck).float()))
+            precise_conv.rewrite(self.fuse, ctx.device)
+        self.maps = [fast(_Maps(net.head, i)) for i in range(len(STRIDES))] if HEAD_KERNELS else []
+        self.head = None if self.maps else net.head.half()
+        del net.backbone  # the optimized copies replace the portable modules
+        if self.maps:
+            del net.head
+        if self.fuse is not None:  # keep only the encoder part (`Neck.encoded`)
+            neck = self.neck
+            neck.input_proj = nn.ModuleList([nn.Identity(), nn.Identity(), neck.input_proj[2]])
+            for name in ("lateral_convs", "fpn_blocks", "downsample_convs", "pan_blocks", "projector"):
+                setattr(neck, name, nn.ModuleList())
         self.graphs = SmallShapeGraphs(
             self._dense,
             pixels=ctx.params.size**2,
@@ -280,7 +328,11 @@ class Kernels(Portable):
     def _dense(self, x: torch.Tensor) -> tuple[torch.Tensor, ...]:
         """float32 per-cell outputs of the letterboxed image `[B, 3, S, S]` in 0..255."""
         c3, c4, c5 = self.backbone.forward_native(x)
-        return tuple(t.float() for t in self.head(self.neck((c3, c4, c5))))
+        p5 = self.neck.encoded(c5)
+        feats = self.neck.fuse(c3, c4, p5) if self.fuse is None else self.fuse.forward_native(c3, c4, p5)
+        if self.head is not None:
+            return tuple(t.float() for t in self.head(feats))
+        return tuple(t.float() for t in cells([m.forward_native(f) for m, f in zip(self.maps, feats, strict=True)]))
 
 
 def extra() -> dict[tuple[str, str], object]:

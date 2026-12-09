@@ -24,12 +24,14 @@ selection and the affinity arithmetic, the channel-attention mean and band, the 
 from __future__ import annotations
 
 import math
+from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 import numpy as np
 
 from fastforks._core.mlx import attention, mx
+from fastforks.kernels.conv_mlx import ops as conv_ops
 from fastforks.kernels.graph_mlx import ops
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared import mlx_flow as mf
@@ -201,13 +203,23 @@ def _gru(values: mx.array, h: mx.array) -> mx.array:
 
 
 class _Sensory:
-    """`SensoryDeepUpdater`'s GRU: a float32 3 x 3 conv of `[g, h]`."""
+    """`SensoryDeepUpdater`'s GRU: a float32 3 x 3 conv of `[g, h]`.
+
+    The conv (512 -> 768, the widest float32 one) runs as `conv_mlx`'s F(4, 3) Winograd kernel: 5 ms against 14-22 ms
+    for `mx.conv2d` on a 68 x 120 map (M1 Pro), and its mean distance from torch CPU is half as large.
+    """
 
     def __init__(self, sd: Mapping[str, Any], p: str) -> None:
         self.transform = mf.conv(sd, f"{p}.transform", f32)
+        self._wino: mx.array | None = None  # the Winograd-domain weights, made at the first call
 
     def __call__(self, g: mx.array, h: mx.array) -> mx.array:
-        return _gru(self.transform(mx.concatenate([g.astype(f32), h], axis=-1)), h)
+        x = mx.concatenate([g.astype(f32), h], axis=-1)
+        if not conv_ops.supported(x.shape, self.transform.out):  # small maps
+            return _gru(self.transform(x), h)
+        if self._wino is None:
+            self._wino = conv_ops.weights(self.transform.w, 4, f32)
+        return _gru(conv_ops.conv3x3(x, self._wino, self.transform.b, m=4), h)
 
 
 class _MaskEncoder:
@@ -514,11 +526,55 @@ def _similarity(qa: mx.array, k2: mx.array, c: mx.array, s: mx.array) -> mx.arra
     return (qa @ k2.T - c) * s
 
 
+# One thread per row of `x`: it keeps the `K` largest values in descending order, reading four at a time (most beat
+# none of them). `out`: the row's `K`-th largest value and its maximum.
+_TOP = """
+    const uint L = x_shape[1];
+    const uint row = thread_position_in_grid.x;
+    const device float* v = x + size_t(row) * L;
+    float best[K];
+    for (uint j = 0; j < K; ++j) best[j] = -INFINITY;
+    auto keep = [&](float a) {
+        if (!(a > best[K - 1])) return;
+        uint j = K - 1;
+        for (; j > 0 && best[j - 1] < a; --j) best[j] = best[j - 1];
+        best[j] = a;
+    };
+    uint i = 0;
+    for (; i + 4 <= L; i += 4) {
+        const float4 a = float4(*reinterpret_cast<const device packed_float4*>(v + i));
+        if (any(a > float4(best[K - 1]))) { keep(a.x); keep(a.y); keep(a.z); keep(a.w); }
+    }
+    for (; i < L; ++i) keep(v[i]);
+    out[2 * row] = best[K - 1];
+    out[2 * row + 1] = best[0];
+"""
+
+
+@cache
+def _top_kernel() -> Any:  # noqa: ANN401 - an `mx.fast` kernel
+    return mx.fast.metal_kernel(name="matanyone_top", input_names=["x"], output_names=["out"], source=_TOP)
+
+
+def _kth_and_max(sim: mx.array) -> mx.array:
+    """`[N, 2]`: the `TOP_K`-th largest value and the maximum of each row of float32 `sim` `[N, L]`.
+
+    `mx.topk` sorts every row whole: three quarters of the readout at 1080 x 1920 (40800 memory tokens).
+    """
+    return _top_kernel()(
+        inputs=[mx.contiguous(sim)],
+        template=[("K", TOP_K)],
+        grid=(sim.shape[0], 1, 1),
+        threadgroup=(32, 1, 1),
+        output_shapes=[(sim.shape[0], 2)],
+        output_dtypes=[f32],
+    )[0]
+
+
 @mx.compile
 def _softmax_top(sim: mx.array, top: mx.array) -> mx.array:
-    """The softmax over the `TOP_K` largest entries of each row of `sim` (zero elsewhere); `top` their values."""
-    thr = top.min(axis=-1, keepdims=True)
-    mx_ = top.max(axis=-1, keepdims=True)
+    """The softmax over the `TOP_K` largest entries of each row of `sim` (zero elsewhere); `top`: `_kth_and_max`."""
+    thr, mx_ = top[:, :1], top[:, 1:]
     e = mx.where(sim >= thr, mx.exp(sim - mx_), 0)
     return e / e.sum(axis=-1, keepdims=True)
 
@@ -533,7 +589,7 @@ def affinity_readout(key: mx.array, selection: mx.array, bank: _Bank) -> mx.arra
     outs = []
     for i in range(0, key.shape[0], READ_TOKENS):
         sim = _similarity(qa[i : i + READ_TOKENS], bank.k2, c[i : i + READ_TOKENS], s)
-        w = _softmax_top(sim, mx.topk(sim, TOP_K, axis=-1)).astype(bank.v.dtype)
+        w = _softmax_top(sim, _kth_and_max(sim)).astype(bank.v.dtype)
         out = w @ bank.v
         if key.shape[0] > READ_TOKENS:
             mx.eval(out)  # frees this chunk's similarities before the next one's

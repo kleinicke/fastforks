@@ -458,6 +458,7 @@ def test_errors_name_the_backend_input(pack: Any) -> None:
     )
     assert info.value.library == "cutlass_conv"
     assert nodes.backend_words("padding_mode='zeros', mode='portable'") == "padding_mode='zeros', backend='portable'"
+    assert nodes.backend_words("or device='mlx' (its Apple MLX port)") == "or backend='mlx' (its Apple MLX port)"
     msg = "mode='x'"
     with pytest.raises(ValueError, match=msg), nodes.node_errors():  # not a fastforks error: unchanged
         raise ValueError(msg)
@@ -533,7 +534,7 @@ def test_unlisted_models_say_why(pack: Any, monkeypatch: pytest.MonkeyPatch) -> 
         other_task
         == "'depth-anything-v2-s' is not a model of Stereo disparity: it is listed by Depth and Refocus photo"
     )
-    assert "no node of this pack runs it" in str(cstereo.VALIDATE_INPUTS("nnfoundation-cnn"))
+    assert "no node of this pack runs it" in str(cstereo.VALIDATE_INPUTS("patchmatchnet"))
     unknown = str(cstereo.VALIDATE_INPUTS("raft-stereo-nothing"))  # only this node's ids are suggested
     assert unknown.startswith("unknown model 'raft-stereo-nothing' for Stereo disparity; did you mean raft-stereo")
     assert "tasks:" not in unknown
@@ -1108,6 +1109,59 @@ def test_backend_dropdown_is_the_same_four_entries_everywhere(pack: Any, monkeyp
         {"mode": "kernels", "device": mps, "dtype": None},  # strict: the library never runs MLX for it
         {"mode": "auto", "device": "mlx", "dtype": None},
     ]  # "mlx portable" is the cached "mlx" model
+
+
+@pytest.mark.parametrize(
+    ("device", "mlx_has_kernels", "runs_on"),
+    [("mps", True, "mlx"), ("mps", False, None), ("cuda", True, None), ("cpu", True, None)],
+)
+def test_kernels_backend_reaches_the_mlx_kernels_only_on_a_mac(
+    pack: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    device: str,
+    mlx_has_kernels: bool,  # noqa: FBT001
+    runs_on: str | None,
+) -> None:
+    """A `kernels` workflow saved on Linux or Windows runs on a Mac; every other device keeps the library's answer."""
+    nodes, mm = pack.nodes, pack.mm
+    asked: list[dict[str, Any]] = []
+
+    def fake_load(_mid: str, **kw: Any) -> Any:
+        asked.append(kw)
+        if kw["device"] != "mlx":
+            msg = "no kernels here"
+            raise nodes.fastforks.BackendUnavailableError(msg)
+        if not mlx_has_kernels:
+            msg = "no MLX kernels"
+            raise nodes.fastforks.BackendUnavailableError(msg)
+        return types.SimpleNamespace(device="mlx", backend="kernels", release_graphs=lambda: None)
+
+    monkeypatch.setattr(nodes, "_cache", nodes.OrderedDict())
+    monkeypatch.setattr(nodes.fastforks, "load", fake_load)
+    monkeypatch.setattr(nodes, "_weights_bytes", lambda _: 2**20)
+    monkeypatch.setattr(mm, "get_torch_device", lambda: torch.device(device), raising=False)
+    monkeypatch.setattr(mm, "free_memory", lambda *_, **__: [], raising=False)
+    if runs_on:
+        assert nodes.load("depth-anything-v2-s", "kernels", "auto").device == runs_on
+    else:
+        with pytest.raises(Exception, match="no kernels here"):  # the first, actionable error, not the retry's
+            nodes.load("depth-anything-v2-s", "kernels", "auto")
+    assert [(k["mode"], str(k["device"])) for k in asked] == [("kernels", device)] + (
+        [("kernels", "mlx")] if device == "mps" else []
+    )
+    if runs_on:  # a node whose dropdown has no `mlx` (the PyTorch pipelines) never gets the MLX model, cached or not
+
+        class Pipeline:
+            @classmethod
+            def INPUT_TYPES(cls) -> dict[str, Any]:  # noqa: N802
+                return {"required": {"backend": (["auto", "portable", "kernels"], {})}}
+
+        token = nodes._RUNNING.set(Pipeline)
+        try:
+            with pytest.raises(Exception, match="no kernels here"):
+                nodes.load("depth-anything-v2-s", "kernels", "auto")
+        finally:
+            nodes._RUNNING.reset(token)
 
 
 def test_cache_setup(pack: Any, tmp_path: Path) -> None:
@@ -1945,7 +1999,6 @@ NOT_IN_A_NODE = {
         ("mvsanywhere", "patchmatchnet"),
         "multi-view stereo: needs known cameras and a depth range, the scene nodes take only images",
     ),
-    **dict.fromkeys(("nnfoundation-cnn", "nnfoundation-vit"), "volume encoder: features only, no labels to write"),
 }
 
 

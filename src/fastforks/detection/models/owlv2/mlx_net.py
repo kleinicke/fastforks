@@ -1,7 +1,7 @@
 """OWLv2 on Apple MLX, hand-written from the checkpoint's tensors (no transformers network): the run dtype.
 
-- Pixels (`pixels`): the image padded to a square (bottom / right, zeros), the processor's Gaussian blur as the
-  weighted sum of shifted slices of the reflect-padded map (rows, then columns), the bilinear resize of
+- Pixels (`pixels`): the image padded to a square (bottom / right, zeros), the processor's Gaussian blur as one
+  Metal kernel per pass (rows, then columns; reflect border), the bilinear resize of
   `mlx_seg.resize`, CLIP mean / std; float32, NHWC.
 - Image tower (`image`): the patch convolution as one GEMM over the patches, the class token and the position table,
   the pre-norm, the CLIP blocks (`mlx_vit.blocks`, QuickGELU, LayerNorm eps 1e-5) in the run dtype; the post-norm,
@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from fastforks._core.mlx import mx
+from fastforks._core.mlx import metal_kernel, mx, tuning
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared import mlx_seg, mlx_vit
 from fastforks.shared.swin_sr import mlx_net as swin
@@ -65,29 +65,47 @@ def gaussian_taps(factor: float) -> np.ndarray:
     return (g / g.sum()).astype(np.float32)
 
 
-def _reflect(x: mx.array, r: int, axis: int) -> mx.array:
-    """Reflect padding by `r` (the edge not repeated) along `axis` of an NHWC map."""
-    n = x.shape[axis]
-    lo = mx.take(x, mx.array(list(range(r, 0, -1))), axis=axis)
-    hi = mx.take(x, mx.array(list(range(n - 2, n - 2 - r, -1))), axis=axis)
-    return mx.concatenate([lo, x, hi], axis=axis)
+# one thread per value of one pass over an NHWC float32 map (AXIS 1: rows, 2: columns): the taps summed in order, each
+# product rounded on its own (as MLX's multiply and add), reflect border. A kernel, not one slice per tap: those held
+# a map per tap (MLX peak 2.2 GiB for a 3000x4000 image)
+_BLUR = metal_kernel(
+    name="owlv2_blur_pass",
+    input_names=["x", "g"],
+    output_names=["out"],
+    source="""
+        #pragma clang fp contract(off)
+        #pragma clang fp reassociate(off)
+        uint i = thread_position_in_grid.x;
+        if (i >= x_shape[0] * x_shape[1] * x_shape[2] * x_shape[3]) return;
+        int H = x_shape[1], W = x_shape[2], C = x_shape[3];
+        int n = AXIS == 1 ? H : W, stride = AXIS == 1 ? W * C : C;
+        int o = AXIS == 1 ? int(i / (W * C)) % H : int(i / C) % W;
+        size_t base = size_t(i) - size_t(o) * stride;
+        int K = g_shape[0], r = K / 2;
+        float acc = x[base + size_t(abs(o - r)) * stride] * g[0];
+        for (int j = 1; j < K; ++j) {
+            int s = abs(o - r + j);
+            s = s >= n ? 2 * n - 2 - s : s;
+            acc += x[base + size_t(s) * stride] * g[j];
+        }
+        out[i] = acc;
+    """,
+)
 
 
 def blur(x: mx.array, g: Sequence[float]) -> mx.array:
-    """Separable blur of NHWC `x` with the taps `g` (reflect border): rows, then columns, float32."""
-    k = len(g)
-    r = k // 2
+    """Separable blur of NHWC float32 `x` with the odd number of taps `g` (reflect border): rows, then columns."""
+    taps, tg = mx.array(g, mx.float32), tuning().threadgroup
     for axis in (1, 2):
-        n = x.shape[axis]
-        y = _reflect(x, r, axis)
-        out = None
-        for i in range(k):
-            s = [slice(None)] * 4
-            s[axis] = slice(i, i + n)
-            t = y[tuple(s)] * g[i]
-            out = t if out is None else out + t
-        x = out if out is not None else x
-        mx.eval(x)  # one pass's taps are freed before the next starts
+        (x,) = _BLUR(
+            inputs=[x, taps],
+            template=[("AXIS", axis)],
+            grid=(-(-x.size // tg) * tg, 1, 1),
+            threadgroup=(tg, 1, 1),
+            output_shapes=[x.shape],
+            output_dtypes=[mx.float32],
+        )
+        mx.eval(x)  # one pass's input is freed before the next starts
     return x
 
 

@@ -129,7 +129,7 @@ _FILL = metal_kernel(
     source="""
         const float POOL_EPS = 1e-5f;  // POOL_EPS
         uint n = thread_position_in_grid.x;
-        if (n >= N) return;
+        if (n >= uint(xs_shape[0])) return;  // the patch count: a shape, not a template value
         float h[G * G], v[G * G], nh[G * G], nv[G * G];
         for (int i = 0; i < G * G; ++i) {
             float m = ms[n * G * G + i];
@@ -172,7 +172,7 @@ def _fill(xs: mx.array, ms: mx.array, g: int) -> mx.array:
     tg = tuning().threadgroup
     return _FILL(
         inputs=[xs, ms],
-        template=[("N", n), ("G", g)],
+        template=[("G", g)],
         grid=(-(-n // tg) * tg, 1, 1),
         threadgroup=(tg, 1, 1),
         output_shapes=[(n, g, g)],

@@ -70,6 +70,7 @@ def test_flipped_sam_box_raises():
     fake = types.SimpleNamespace(
         prompts={"points", "boxes", "masks"}, variant=types.SimpleNamespace(ref="sam"), device=torch.device("cpu")
     )
+    fake._numeric = sam._numeric  # a torch runner's prompts
     with pytest.raises(InputError, match="x1 >= x0"):
         sam.PromptableSegmentationModel._prompts(fake, {"input_boxes": [[50, 10, 20, 40]]})
     with pytest.raises(InputError, match="y1 >= y0"):

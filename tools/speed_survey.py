@@ -29,6 +29,10 @@ in a fresh process; a crash or timeout becomes a `failed` row, out of memory an 
   peak reset, median of 3 rounds x median of 5 synchronised calls.
 - mlx: the mps worker and protocol (an MLX call returns host tensors, so every call is complete when it returns);
   memory `process-footprint`, MLX's buffer cache capped as in every MLX load. Rows record the `mlx` version.
+  `first_call_s` is that of `load(...)` followed at once by the call: a load leaves Metal starting on background
+  threads, so work in between would shorten the call. The inputs are therefore in memory before the load, saved by an
+  unrecorded run right before (each MLX job runs twice). Torch is imported already (`outputs="torch"`): a program
+  that imports it nowhere else pays that import (about 0.5 s) in its first call.
 - mps: first call, MPS_WARMUP warm-up calls, median of MPS_RUNS synchronised calls; memory `process-footprint` (the
   process's lifetime peak physical footprint, `proc_pid_rusage`: model + activations in unified memory, what Activity
   Monitor shows as Memory). The MPS allocator is capped at the device's recommended working set
@@ -59,6 +63,7 @@ import os
 import platform
 import re
 import shutil
+import signal
 import statistics
 import subprocess
 import sys
@@ -90,6 +95,24 @@ SWAP_WAIT_S = 1800
 MIN_FREE_GB = float(os.environ.get("FASTFORKS_MIN_FREE_GB", "15"))
 TIMEOUT_S = 1800
 GOLDEN = "golden"  # merge_check's `input` of a golden row
+# refs the survey measures although the reference floor has no row (no CUDA measurement yet); a floor row replaces these
+NO_FLOOR = {
+    "gem-x-body": ("pose", "1080x1920"),
+    "nlf-l": ("pose", "1080x1920"),
+    "sam-3d-body-dinov3-h": ("pose", "1080x1920"),
+    **{
+        f"totalsegmentator-{v}": ("volume", "200x200")
+        for v in (
+            "total-6mm",
+            "v3-total",
+            "v3-total-3mm",
+            "v3-total-6mm",
+            "v3-total-single",
+            "v3-total-small",
+            "v3-total-small-3mm",
+        )
+    },
+}  # ref -> (task, standard input)
 _DROP = ("side", "files", "cold", "first_call_cold", "fork_key", "golden_ref", "input_kind", "fails")
 _ENV_KEYS = (
     "gpu", "gpu_cores", "arch", "os", "torch", "mlx", "cuda", "hip", "driver", "power_limit", "clocks",
@@ -115,7 +138,8 @@ def _std_inputs() -> dict[str, dict[str, str]]:
             by_ref.setdefault(r["ref"], []).append(
                 {"task": r["task"], "label": r["input"], "scene": r.get("scene", "")}
             )
-    return {
+    extra = {ref: {"task": task, "label": label, "scene": "synthetic"} for ref, (task, label) in NO_FLOOR.items()}
+    return extra | {
         ref: min(c, key=lambda i: (i["label"] != STANDARD.get(i["task"]), _px(i["label"]))) for ref, c in by_ref.items()
     }
 
@@ -276,6 +300,13 @@ def _time_local(call: Callable[[], Any], device: str) -> dict[str, Any]:
     return {"ms": round(ms, 3), "ms_min": round(min(ts), 3), "runs": runs, "first_call_s": round(first, 3)}
 
 
+def _saved_inputs(torch: Any, path: str) -> tuple[Any, ...] | None:  # noqa: ANN401
+    """The (args, kwargs, scene) the unrecorded run wrote to `path`, or None."""
+    if not path or not Path(path).is_file():
+        return None
+    return torch.load(path, weights_only=False)  # this tool's own temporary file
+
+
 def worker_local(spec: dict[str, Any]) -> int:
     """One (ref, mode, dtype) on spec["device"] (mps, mlx or cpu): a speed row, then a golden row, into spec["out"]."""
     os.environ.setdefault("PYTORCH_MPS_HIGH_WATERMARK_RATIO", "1.0")  # before torch: no allocation past the working set
@@ -299,6 +330,12 @@ def _worker_local(spec: dict[str, Any], torch: Any, merge_check: Any, gpu_lock: 
     timed = contextlib.ExitStack()  # the exclusive lock until the speed row is done, not over the golden step
     try:
         task = __import__(f"fastforks.{spec['task']}", fromlist=["load"])
+        path = spec.get("inputs_file", "")
+        saved = _saved_inputs(torch, path)
+        # A full collection with torch imported takes about 30 ms, and where one falls inside the load depends on
+        # unrelated allocations (this file run as a script or imported): beside the MLX warm-up threads it made the
+        # first call 20 ms shorter. Collect now, so that none falls there.
+        gc.collect()
         timed.enter_context(gpu_lock.timed())
         t0 = time.perf_counter()
         m = model = task.load(spec["ref"], mode=spec["mode"], device=spec["device"], dtype=spec["dtype"])
@@ -307,7 +344,9 @@ def _worker_local(spec: dict[str, Any], torch: Any, merge_check: Any, gpu_lock: 
         common["load_s"] = round(time.perf_counter() - t0, 2)
         load_peak = _footprint_peak()
         common["backend"] = {"mode": m.backend.mode, "dtype": str(m.backend.dtype), "kernels": list(m.backend.kernels)}
-        args, kw, scene = _inputs(m, spec)
+        args, kw, scene = saved or _inputs(m, spec)
+        if path and saved is None:
+            torch.save((args, kw, scene), path)
 
         def call() -> Any:  # noqa: ANN401
             with torch.inference_mode():
@@ -432,8 +471,9 @@ def detect(a: argparse.Namespace) -> int:
 
 def _status(error: str) -> str:
     low = error.lower()
-    # MPS: "Invalid buffer size: N GiB" is one allocation above the device's maximum buffer length
-    oom = ("out of memory", "outofmemoryerror", "invalid buffer size")
+    # MPS: "Invalid buffer size: N GiB" is one allocation above the device's maximum buffer length; MLX: a Metal command
+    # buffer without memory is "Insufficient Memory"
+    oom = ("out of memory", "outofmemoryerror", "invalid buffer size", "insufficient memory")
     return "oom" if any(s in low for s in oom) else "failed"
 
 
@@ -519,9 +559,20 @@ def _check_machine(dev: _devices.Device) -> dict[str, Any]:
 def _measure(
     dev: _devices.Device, job: dict[str, Any], env: dict[str, str], commit: str, timeout: float
 ) -> list[dict[str, Any]]:
-    """The worker rows of one job (in a fresh process); a crash or timeout: one error row."""
+    """The worker rows of one job (in a fresh process); a crash or timeout: one error row.
+
+    `FF_SURVEY_PRIME=1` runs the job once unrecorded right before: on Apple the first call then reads the shaders from
+    the Metal cache (a normal launch) instead of compiling them, which other jobs' runs can evict within seconds.
+    MLX jobs always do: that run saves the inputs the recorded one has in memory before it loads the model.
+    """
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp) / "rows.jsonl"
+        if dev.backend == "mlx":
+            job = {**job, "inputs_file": str(Path(tmp) / "inputs.pt")}
+        if dev.backend == "mlx" or os.environ.get("FF_SURVEY_PRIME"):
+            prime = _worker_cmd(dev, job, Path(tmp) / "prime.jsonl", commit)
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                subprocess.run(prime, env=env, timeout=timeout, check=False, capture_output=True)
         try:
             r = subprocess.run(
                 _worker_cmd(dev, job, out, commit),
@@ -532,6 +583,11 @@ def _measure(
                 text=True,
             )
             tail = f"rc={r.returncode}: " + " ".join(r.stderr.split()[-60:])
+            # a memory watchdog outside the tool that kills a worker says why in this file: the row's error, once
+            note = Path(os.environ.get("FASTFORKS_KILL_NOTE") or Path(tmp) / "none")
+            if r.returncode == -signal.SIGKILL and note.is_file():
+                tail = f"rc={r.returncode}: " + note.read_text(encoding="utf-8").strip()
+                note.unlink()
         except subprocess.TimeoutExpired:
             tail = f"timeout after {timeout:g} s"
         got = (

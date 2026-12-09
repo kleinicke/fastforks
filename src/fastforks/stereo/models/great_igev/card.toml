@@ -3,7 +3,7 @@ name = "GREAT-IGEV"
 summary = "GREAT-IGEV (Li et al. 2025): IGEV-Stereo with global attention (spatial, epipolar-row matching and volume attention) that builds an excitation-weighted cost volume, then IGEV's ConvGRU updates, 32 iterations."
 tier = "stable"
 outputs = ["disparity"]
-uses = ["cnn_kernels", "cuda_graphs", "igev_blocks", "mlx_port", "mlx_wrap", "mobilenetv2"]  # fastforks.shared modules this family imports
+uses = ["bn_fold", "cnn_kernels", "cuda_graphs", "igev_blocks", "mlx_port", "mlx_wrap", "mobilenetv2"]  # fastforks.shared modules this family imports
 
 limitations = [
   "For the Middlebury weights, the nominal TensorRT plan failed to allocate an execution context. A smaller 384 x 640 ONNX export with 32 iterations exceeded the 228-second limit both with and without ONNX optimization.",
@@ -37,7 +37,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["igev", "igevpp", "cutlass_conv", "cudnn_hacc"]
+kernels = ["igev", "igevpp", "cutlass_conv", "cudnn_hacc", "stereo_ops"]
 mps_kernels = ["stereo_metal"]
 # CUDA graphs (kernels, opt-in with `cuda_graphs=True`): batch x padded H x W <= 500k replays a CUDA graph,
 # captured on a shape's 4th call (`cudnn_hacc` plans first), at most 2 shapes per model. Off by default: the gain is

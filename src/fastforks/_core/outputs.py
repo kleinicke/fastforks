@@ -133,7 +133,8 @@ class NumpyOutputs:
                 return tuple(None if x is None else move(x) for x in v)
             if dataclasses.is_dataclass(v) and not isinstance(v, type):  # e.g. `MultiViewResult.gaussians`
                 sub = {f.name: getattr(v, f.name) for f in dataclasses.fields(v)}
-                if any(arrays.is_tensor(x) for x in sub.values()):  # not metadata (`VolumeMeta.affine`)
+                results = isinstance(v, NumpyOutputs) or getattr(v, "_holds_outputs", False)  # all arrays are outputs
+                if results or any(arrays.is_tensor(x) for x in sub.values()):  # not metadata (`VolumeMeta.affine`)
                     return dataclasses.replace(v, **{k: one(x) for k, x in sub.items()})
             return v
 

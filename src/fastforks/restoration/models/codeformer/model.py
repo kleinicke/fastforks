@@ -152,7 +152,7 @@ class Kernels(Runner):
             if isinstance(m, AttnBlock):
                 override(m, _attn)
         self.net.eval().to(ctx.device)
-        prepare_kernels(self.net, ctx.device)
+        prepare_kernels(self.net, ctx.device, fast_norm="norm_act" in ctx.card.kernel_libs_on(ctx.device))  # same bits
         self._forward = forward_kernels
         after = cudnn_hacc.capture_after()
         self.graphs = (

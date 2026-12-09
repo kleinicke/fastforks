@@ -279,7 +279,10 @@ class MlxDLNR:
     def _iteration(self, net: list[mx.array], flow: mx.array, ctx: list[mx.array], pyramid: list[mx.array]) -> Any:  # noqa: ANN401
         _, h, w, _ = flow.shape
         x = (mx.arange(w, dtype=mx.float32)[None, :, None] + flow[0]).reshape(h * w, 1)
-        corr = [ops.linear_sample(vol, x / 2**i + self.taps) for i, vol in enumerate(pyramid)]
+        # the level's factor as an array: as a Python number it is written into the Metal source, a kernel per level
+        corr = [
+            ops.linear_sample(vol, x / mx.full(x.shape, 2**i, x.dtype) + self.taps) for i, vol in enumerate(pyramid)
+        ]
         corr = mx.concatenate(corr, axis=-1).reshape(1, h, w, -1).astype(self.dtype)
         n2 = self._lstm(self.gates[2], net[2], ctx[2], self._pool(net[1]))
         n1 = self._lstm(self.gates[1], net[1], ctx[1], self._pool(net[0]), _interp(n2, net[1].shape[1:3]))

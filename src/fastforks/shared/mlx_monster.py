@@ -11,6 +11,10 @@ The maths of `stereo.models.monster.net.inference.forward_fast`, channels last:
   disparity and seven mixed updates of two GRU stacks (stereo and mono) that see each other's warp flaws and lookups;
 - REMP refines the full-resolution disparity with a small U-Net on both warps.
 
+Peak memory: one evaluation keeps all its transients, so the stages are evaluated on their own and the updates queued
+one behind the other. In float16, and in float32 from `SPLIT_PIXELS_FP32` on, the monocular head is also queued stage
+by stage and a mixed update runs as its shared inputs with the stereo stack, then the mono stack.
+
 Float32: instance-norm statistics, the softmax and regression of the initial disparity, the geometry volume and its
 lookups, the disparity states, the warps and flaws, the up-sampling and REMP's residual add. Everything else runs in the
 run dtype. Two conversion caches: the DINOv2 trunk and the DPT heads (`prepare_dino`, one flat dict) and the rest
@@ -20,15 +24,19 @@ run dtype. Two conversion caches: the DINOv2 trunk and the DPT heads (`prepare_d
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from fastforks._core.mlx import mx
+from fastforks._core.mlx import fixed_mean, mx, runtime_scalar
 from fastforks.kernels.graph_mlx.ops import bilinear_nhwc, grid_sample, gwc_volume
 from fastforks.shared.depth_anything_v2 import mlx_net as dav2
 from fastforks.shared.igev_blocks import mlx_blocks as bl
+from fastforks.shared.igev_blocks.mlx_stereo import _queue
 from fastforks.shared.mlx_vit import dinov2_layers, dinov2_table
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 __all__ = ["DINO_LAYOUT", "LAYOUT", "SOURCES", "MlxMonster", "fit", "fp32", "prepare_dino"]
 
@@ -38,6 +46,7 @@ SOURCES = (Path(__file__), Path(bl.__file__))
 GROUPS = 8  # the group-wise correlation's groups
 MIN_MONO = 1e-2  # the fit ignores monocular values below this
 MIXED = 7  # the last updates of a run are mixed (after the fit)
+SPLIT_PIXELS_FP32 = 600_000  # float32 below it: the head and mixed-update waits cost about 2 % warm for 400 MB
 
 HOST = tuple(dav2.HOST)
 
@@ -79,8 +88,9 @@ def _grid(disp: mx.array) -> mx.array:
     """The `disp_warp` sampling grid `[1, H, W, 2]` (`align_corners=False` coordinates) of a `[1, H, W, 1]` map."""
     h, w = disp.shape[1:3]
     xs = mx.arange(w, dtype=mx.float32)[None, None, :]
-    gx = 2 * ((xs - disp[..., 0]) / (w - 1)) - 1
-    gy = mx.broadcast_to((2 * (mx.arange(h, dtype=mx.float32) / (h - 1)) - 1)[None, :, None], gx.shape)
+    gx = 2 * ((xs - disp[..., 0]) / runtime_scalar(w - 1, mx.float32)) - 1
+    ys = mx.arange(h, dtype=mx.float32) / runtime_scalar(h - 1, mx.float32)
+    gy = mx.broadcast_to((2 * ys - 1)[None, :, None], gx.shape)
     return mx.stack([gx, gy], axis=-1)
 
 
@@ -182,6 +192,7 @@ class MlxMonster:
         self._volume = mx.compile(self._cost)
         self._std_step = mx.compile(self._iter_std)
         self._mix_step = mx.compile(self._iter_mix)
+        self._mix_parts = tuple(mx.compile(f) for f in (self._mix_inputs, self._mix_stereo, self._mix_mono))
 
     @staticmethod
     def _unet(u: Any, w: bl.Weights) -> dict[str, Any]:  # noqa: ANN401 - `Simple_UNet`
@@ -268,9 +279,9 @@ class MlxMonster:
         """`feat_transfer_cnet` and `context_zqr_convs`: the initial hidden states (1/4 first) and the GRU constants."""
         nets, ctx = [], []
         for i, (c, zqr) in enumerate(zip(self.cnet, self.zqr, strict=True)):
-            f = bl.conv(mx.concatenate([fml[i], stems[i]], axis=-1), c)
+            f = bl.wide_conv(mx.concatenate([fml[i], stems[i]], axis=-1), c)
             nets.append(mx.tanh(f))
-            z = bl.conv(bl.relu(bl.relu(f)), zqr)
+            z = bl.wide_conv(bl.relu(bl.relu(f)), zqr)
             k = z.shape[-1] // 3
             ctx += [z[..., : 2 * k], z[..., 2 * k :]]
         return nets, ctx
@@ -292,7 +303,8 @@ class MlxMonster:
         return bl.gru(n0, list(ctx[0:2]), x, blk.grus[0]), n1, n2
 
     def _delta(self, blk: _Block, net0: mx.array) -> mx.array:
-        return bl.conv(bl.relu(bl.conv(net0, blk.head[0])), blk.head[1]).astype(mx.float32)
+        y = bl.relu(bl.conv(net0, blk.head[0]))
+        return bl.conv(y, bl.column_bias(blk.head[1], y.shape[2])).astype(mx.float32)
 
     def _iter_std(self, *state: mx.array) -> tuple[mx.array, ...]:
         """`(*nets, disp, *ctx, *lookups)` -> `(*nets, disp)`: one IGEV update."""
@@ -337,20 +349,44 @@ class MlxMonster:
         n0, n1, n2 = self._gru_stack(blk, nets, ctx, motion)
         return n0, n1, n2, self._delta(blk, n0)
 
-    def _iter_mix(self, *state: mx.array) -> tuple[mx.array, ...]:
-        """One mixed update of both stacks: `(*nets, *nets_mono, disp, mono, *ctx, fl0, fr0, *lookups)` -> 8 states."""
-        nets, nets_m = state[0:3], state[3:6]
-        disp, mono = state[6], state[7]
-        ctx, fl0, fr0, look = state[8:14], state[14], state[15], list(state[16:])
+    def _mix_inputs(self, disp: mx.array, mono: mx.array, fl0: mx.array, fr0: mx.array, *look: mx.array) -> tuple:
+        """What both stacks of a mixed update read: the warp flaws, the lookups and both maps in the run dtype."""
         dt = self.dtype
         flaw_m = (warp(fr0, mono) - fl0).astype(dt)
         flaw_s = (warp(fr0, disp) - fl0).astype(dt)
-        geo = bl.GeoLookup.lookup(disp, look).astype(dt)
-        geo_m = bl.GeoLookup.lookup(mono, look).astype(dt)
-        dh, mh = disp.astype(dt), mono.astype(dt)
-        s0, s1, s2, delta = self._mix(self.mix_s, nets, ctx, dh, geo, flaw_s, mh, geo_m, flaw_m)
-        m0, m1, m2, delta_m = self._mix(self.mix_m, nets_m, ctx, mh, geo_m, flaw_m, dh, geo, flaw_s)
-        return s0, s1, s2, m0, m1, m2, disp + delta, mono + delta_m
+        geo = bl.GeoLookup.lookup(disp, list(look)).astype(dt)
+        geo_m = bl.GeoLookup.lookup(mono, list(look)).astype(dt)
+        return flaw_s, flaw_m, geo, geo_m, disp.astype(dt), mono.astype(dt)
+
+    def _mix_stereo(self, *x: mx.array) -> tuple[mx.array, ...]:
+        """`(*nets, disp, *_mix_inputs, *ctx)` -> the stereo stack's `(*nets, disp)`."""
+        flaw_s, flaw_m, geo, geo_m, dh, mh = x[4:10]
+        n0, n1, n2, delta = self._mix(self.mix_s, x[:3], x[10:], dh, geo, flaw_s, mh, geo_m, flaw_m)
+        return n0, n1, n2, x[3] + delta
+
+    def _mix_mono(self, *x: mx.array) -> tuple[mx.array, ...]:
+        """`(*nets_mono, mono, *_mix_inputs, *ctx)` -> the mono stack's `(*nets_mono, mono)`."""
+        flaw_s, flaw_m, geo, geo_m, dh, mh = x[4:10]
+        n0, n1, n2, delta = self._mix(self.mix_m, x[:3], x[10:], mh, geo_m, flaw_m, dh, geo, flaw_s)
+        return n0, n1, n2, x[3] + delta
+
+    def _iter_mix(self, *state: mx.array) -> tuple[mx.array, ...]:
+        """One mixed update of both stacks: `(*nets, *nets_mono, disp, mono, *ctx, fl0, fr0, *lookups)` -> 8 states."""
+        disp, mono, ctx = state[6], state[7], state[8:14]
+        shared = self._mix_inputs(disp, mono, *state[14:])
+        s = self._mix_stereo(*state[:3], disp, *shared, *ctx)
+        m = self._mix_mono(*state[3:6], mono, *shared, *ctx)
+        return (*s[:3], *m[:3], s[3], m[3])
+
+    def _mix_queued(self, state: tuple, ctx: list, tail: tuple, push: Callable[..., None]) -> tuple[mx.array, ...]:
+        """`_iter_mix` as compiled parts, each stack pushed on its own (`tail`: `fl0, fr0, *lookups`)."""
+        inputs, stereo, mono = self._mix_parts
+        shared = inputs(state[6], state[7], *tail)
+        s = stereo(*state[:3], state[6], *shared, *ctx)
+        push(*s)
+        m = mono(*state[3:6], state[7], *shared, *ctx)
+        push(*m)
+        return (*s[:3], *m[:3], s[3], m[3])
 
     # the end --------------------------------------------------------------------------------------------------------
 
@@ -374,7 +410,7 @@ class MlxMonster:
         del fm, fs
         x = _now_apply(x, r["start"])
         x = self._unet_apply(x)
-        low = x.astype(mx.float32).mean(axis=(1, 2), keepdims=True).astype(dt)
+        low = fixed_mean(x.astype(mx.float32), (1, 2)).astype(dt)
         low = mx.sigmoid(bl.conv(bl.relu(bl.conv(low, r["lfe"][0])), r["lfe"][1]))
         motif = bl.conv(bl.conv(x, r["lmc"][0]), r["lmc"][1])
         motif = mx.sigmoid(bl.conv(bl.relu(motif), r["lmc"][2]))
@@ -422,10 +458,13 @@ class MlxMonster:
         im1f, im2f = ((2 * (x / 255.0) - 1.0).transpose(0, 2, 3, 1) for x in (left, right))  # float32 NHWC
         h, w = im1f.shape[1:3]
         h0, w0 = (h * 14 // 16) // 14, (w * 14 // 16) // 14
+        split = dt == mx.float16 or h * w >= SPLIT_PIXELS_FP32
         feats = self._dino(mx.concatenate([im1f, im2f]), self.table(h0, w0))
         mx.eval(feats)
         # monocular depth of the left image, at 1/4 (up to the full size and back, as upstream)
-        depth = dav2.head(self.p, [t[:1] for t in feats], h0, w0, sigmoid=False)[..., None]
+        staged: dict[str, Any] = {"sync": _queue()[0], "band": False} if split else {}  # unbanded: the same values
+        depth = dav2.head(self.p, [t[:1] for t in feats], h0, w0, sigmoid=False, **staged)[..., None]
+        del staged  # the queue holds the head's last stage
         depth = bilinear_nhwc(depth, (h, w), (depth.shape[1] / h, depth.shape[2] / w), align=False)
         mono = bilinear_nhwc(depth, (h // 4, w // 4), (4.0, 4.0), align=False)
         del depth
@@ -459,7 +498,7 @@ class MlxMonster:
         mx.eval(nets, ctx, fl0f, fr0f)
         state = (*nets, disp)
         nets_m = tuple(nets)
-        prev = None
+        push, _ = _queue()
         for itr in range(self.iters):
             if itr <= self.iters - MIXED - 1:
                 state = self._std_step(*state[:3], state[-1], *ctx, *look)
@@ -471,11 +510,12 @@ class MlxMonster:
                         mono = scale * mono + shift
                     state = (*state[:3], *nets_m, state[-1], mono)
                     mx.eval(state)
+                if split:
+                    state = self._mix_queued(state, ctx, (fl0f, fr0f, *look), push)
+                    continue
                 state = self._mix_step(*state[:8], *ctx, fl0f, fr0f, *look)
-            mx.async_eval(state)
-            if prev is not None:
-                mx.eval(prev)
-            prev = state
+            push(*state)
+        mx.eval(state)  # else the last queued part is still in flight under the upsampling
         s0, m0, disp, mono = state[0], state[3], state[6], state[7]
         disp_up = self._upsample(disp, s0, self.mix_s.mask, stem2)
         mono_up = self._upsample(mono, m0, self.mix_m.mask, stem2)

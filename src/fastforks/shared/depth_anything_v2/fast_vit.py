@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import math
 import weakref
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import torch
 import torch.nn.functional as F
@@ -31,6 +31,7 @@ from torch import nn
 from fastforks._core.half import fp16_accumulate as _fp16_accumulate  # re-exported for the ViT families
 from fastforks._core.patch import override
 from fastforks._core.upload import retain_for_cuda_graph
+from fastforks.kernels import vit_gemm
 from fastforks.kernels.dpt_fused import DEEP_K, DptFused
 from fastforks.kernels.fastbb import Flash64
 from fastforks.shared.host_blocks import StreamedModuleList
@@ -72,14 +73,16 @@ class FastViT:
         attn: str,
         out_dtype: torch.dtype | None,
         *,
-        swiglu: bool = False,
+        swiglu: vit_gemm.VitGemm | None = None,
         cache_pos: bool = True,
         fused: DptFused | None = None,
         weight_device: torch.device | None = None,
     ) -> None:
         """Check the structure, keep the fp32 position table, convert the ViT to fp16 in place.
 
-        `swiglu`: also accept the SwiGLU FFN (DINOv2 ViT-g; `block` runs it, subclasses with their own blocks may not).
+        `swiglu`: also accept the SwiGLU FFN (DINOv2 ViT-g; `block` runs it, subclasses with their own blocks may not)
+        and run its gate / up GEMM on this `vit_gemm` library with the SiLU-gate epilogue (the packed `w12` rows are
+        reordered in place for it, so the FFN's own `forward` is not usable afterwards).
         `cache_pos`: keep the fp32 table and the interpolated tables (False: no persistent memory, the fp16 model's
         table is interpolated in fp32 on each call, as upstream on an fp16 model).
         `fused`: run the block GEMMs of large calls (`FUSED_ROWS`) with the `dpt_fused` epilogues (bias, GELU,
@@ -96,7 +99,7 @@ class FastViT:
         ]
         for b in blocks:
             mlp = b.mlp
-            if swiglu and isinstance(mlp, SwiGLUFFN):
+            if swiglu is not None and isinstance(mlp, SwiGLUFFN):
                 continue
             if not (isinstance(mlp, Mlp) and isinstance(mlp.act, nn.GELU) and mlp.act.approximate == "none"):
                 msg = f"fast ViT supports the Mlp(GELU) FFN only, got {type(mlp).__name__}"
@@ -106,6 +109,12 @@ class FastViT:
         self.pos_fp32 = vit.pos_embed.detach().float().clone() if cache_pos else torch.empty(0)
         self.vit = (vit.half() if weight_device is None else vit.to(device=weight_device, dtype=torch.float16)).eval()
         self.attn, self.out_dtype = Flash64(attn), out_dtype  # ValueError on an unknown variant
+        self.swiglu = swiglu
+        for b in blocks if swiglu is not None else ():
+            if isinstance(b.mlp, SwiGLUFFN):
+                w12 = b.mlp.w12
+                w12.weight = nn.Parameter(vit_gemm.swiglu_rows(w12.weight), requires_grad=False)
+                w12.bias = nn.Parameter(vit_gemm.swiglu_rows(w12.bias), requires_grad=False)
         self._pos: dict[tuple[int, int], torch.Tensor] = {}
         self.fused = fused
         self._scales: dict[int, torch.Tensor] = {}  # fp32 LayerScale of the fused epilogues, per LayerScale module
@@ -204,13 +213,16 @@ class FastViT:
         o = F.linear(self.attend(qkv, (c // h) ** -0.5), a.proj.weight, a.proj.bias)
         g1 = getattr(blk.ls1, "gamma", None)
         x = torch.addcmul(x, o, g1) if g1 is not None else x + o
-        if isinstance(m, SwiGLUFFN):  # silu(x1) * x2 of the packed w12 output, as upstream
-            x1, x2 = F.linear(blk.norm2(x), m.w12.weight, m.w12.bias).chunk(2, dim=-1)
-            o = F.linear(F.silu(x1) * x2, m.w3.weight, m.w3.bias)
+        if isinstance(m, SwiGLUFFN):  # silu(x1) * x2 of the packed w12 output in the GEMM epilogue
+            o = F.linear(self._swiglu(blk.norm2(x), m), m.w3.weight, m.w3.bias)
         else:
             o = F.linear(F.gelu(F.linear(blk.norm2(x), m.fc1.weight, m.fc1.bias)), m.fc2.weight, m.fc2.bias)
         g2 = getattr(blk.ls2, "gamma", None)
         return x.addcmul_(o, g2) if g2 is not None else x.add_(o)
+
+    def _swiglu(self, y: torch.Tensor, m: Any) -> torch.Tensor:  # noqa: ANN401 - duck-typed SwiGLUFFN
+        """`silu(x1) * x2` of the packed (reordered) `w12` projection of `y`."""
+        return cast("vit_gemm.VitGemm", self.swiglu).gemm(y, m.w12.weight, m.w12.bias, swiglu=True)
 
     def _scale(self, ls: Any) -> torch.Tensor | None:  # noqa: ANN401 - duck-typed LayerScale / Identity
         """The LayerScale `gamma` in fp32 on its device (the fused epilogue scales in fp32), None without LayerScale."""
@@ -231,8 +243,7 @@ class FastViT:
         x = k.gemm(self.attend(qkv, (c // h) ** -0.5), a.proj.weight, a.proj.bias, scale=self._scale(blk.ls1), res=x)
         y = blk.norm2(x)
         if isinstance(m, SwiGLUFFN):
-            x1, x2 = k.gemm(y, m.w12.weight, m.w12.bias).chunk(2, dim=-1)
-            hid, out = F.silu(x1).mul_(x2), m.w3
+            hid, out = self._swiglu(y, m), m.w3
         else:
             hid, out = k.gemm(y, m.fc1.weight, m.fc1.bias, act=k.gelu), m.fc2
         g2 = self._scale(blk.ls2)

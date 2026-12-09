@@ -90,7 +90,7 @@ class _CudaInput(torch.Tensor):
         return True
 
 
-def test_matting_graph_key_requires_both_measured_operands() -> None:
+def test_guided_graph_key_requires_both_measured_operands() -> None:
     device = torch.device("cuda:0")
     image = torch.empty((1, 3, 16, 32)).as_subclass(_CudaInput)
     trimap = torch.empty((1, 1, 16, 32)).as_subclass(_CudaInput)
@@ -103,7 +103,7 @@ def test_matting_graph_key_requires_both_measured_operands() -> None:
             card=SimpleNamespace(task="matting"),
         ),
     )
-    call = linux_graph_defaults.MattingTrimap
+    call = linux_graph_defaults.ImageGuide
     assert linux_graph_defaults._workload_key(model, call(image, trimap), device) == (
         "vitmatte-s@1",
         "kernels",
@@ -114,6 +114,17 @@ def test_matting_graph_key_requires_both_measured_operands() -> None:
     assert linux_graph_defaults._workload_key(model, call(image, offset), device) is None
     assert linux_graph_defaults._workload_key(model, call(image, trimap[..., :-1]), device) is None
     assert linux_graph_defaults._workload_key(model, call(image, torch.empty((1, 1, 16, 32))), device) is None
+    prompt = torch.empty((2, 4)).as_subclass(_CudaInput)
+    depth = cast("Model", SimpleNamespace(**{**vars(model), "card": SimpleNamespace(task="depth")}))
+    assert linux_graph_defaults._workload_key(depth, call(image, prompt), device)[3:] == (
+        "depth-prompt",
+        (("f32-bchw-contiguous", (1, 3, 16, 32)), ("f32-hw-cuda-contiguous", (2, 4))),
+    )
+    assert linux_graph_defaults._workload_key(depth, call(image, prompt[None]), device) is None
+    restoration = cast("Model", SimpleNamespace(**{**vars(model), "card": SimpleNamespace(task="restoration")}))
+    assert linux_graph_defaults._workload_key(restoration, call(image, trimap), device)[3] == "restoration-mask"
+    classify = cast("Model", SimpleNamespace(**{**vars(model), "card": SimpleNamespace(task="classification")}))
+    assert linux_graph_defaults._workload_key(classify, call(image, trimap), device) is None
 
 
 @pytest.mark.parametrize("frame_count", [2, 8])
@@ -306,6 +317,17 @@ def test_measured_graph_requires_the_loaded_model_provider(monkeypatch: pytest.M
     assert linux_graph_defaults.allows(model, image)
 
 
+def test_measured_graph_uses_installed_provider_version_when_not_imported(monkeypatch: pytest.MonkeyPatch) -> None:
+    model, image = _profile_model(monkeypatch)
+    name = "_fastforks_graph_test_installed"
+    monkeypatch.setitem(linux_graph_defaults.BUILDER_VERSIONS, model.variant.ref, (name, "1.0"))
+    versions = {name: "1.1"}
+    monkeypatch.setattr(linux_graph_defaults, "_installed_version", versions.get)
+    assert not linux_graph_defaults.allows(model, image)
+    versions[name] = "1.0"
+    assert linux_graph_defaults.allows(model, image)
+
+
 def test_windows_no_scope_keeps_legacy_and_explicit_deny_is_sticky(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(cuda_graphs.sys, "platform", "win32")
     assert graph_replay_allowed()
@@ -475,5 +497,55 @@ def test_detector_800x1344_profiles_pin_the_card_checkpoint(ref: str) -> None:
     (runtime,) = profiles
     digest = next(v for v in detection.model_card(ref).variants if v.id == ref).weights[0].sha256
     assert runtime[-1] == (digest,)
-    assert runtime[-2] == ("cudnn_hacc@cudnn92400", "fvm_conv@f1d064e539e1:sm_120")
+    assert runtime[-2] == ("cudnn_hacc@cudnn92400", "detr_ops@7cfd6c121e8f:sm_120", "fvm_conv@f1d064e539e1:sm_120")
     assert runtime[:3] == ("2.14.1+cu130", "NVIDIA GeForce RTX 5060 Ti", "native")
+
+
+def test_concept_decode_key_is_image_size_and_promptable_only() -> None:
+    model = SimpleNamespace(
+        variant=SimpleNamespace(ref="clipseg@1"),
+        backend=SimpleNamespace(mode="kernels", dtype="float16"),
+        card=SimpleNamespace(task="promptable_segmentation"),
+    )
+    device = torch.device("cpu")
+    key = linux_graph_defaults._workload_key(cast("Model", model), linux_graph_defaults.ConceptDecode((64, 96)), device)
+    assert key == ("clipseg@1", "kernels", "float16", "concept-text", (("image-size", (64, 96)),))
+    model.card.task = "detection"
+    assert (
+        linux_graph_defaults._workload_key(cast("Model", model), linux_graph_defaults.ConceptDecode((64, 96)), device)
+        is None
+    )
+
+
+def test_kernels_profiles_pin_the_card_kernel_libraries() -> None:
+    """Each measured kernels-mode profile names exactly the card's CUDA kernel libraries, at their shipped build ids.
+
+    A card that gains or drops a library, or a rebuilt library, loads another kernel set, which no longer matches the
+    pinned tuple, and the model silently loses its CUDA graphs (igev rebuild 2026-12-04; segformer, parseq, vitmatte,
+    inspyrenet-fast, mobile-sam 2026-12-06).
+    """
+    import tomllib  # noqa: PLC0415
+    from pathlib import Path  # noqa: PLC0415
+
+    from fastforks import kernels  # noqa: PLC0415
+    from fastforks._core import registry  # noqa: PLC0415
+
+    def build_id(name: str) -> str:
+        with (Path(kernels.__file__).parent / name / "manifest.toml").open("rb") as f:
+            return tomllib.load(f)["build_id"]
+
+    pinned = {t for profiles in linux_graph_defaults.APPROVED.values() for p in profiles for t in p[-2]}  # ty: ignore[not-iterable]
+    rebuilt = sorted(
+        t for t in pinned if ":" in t and t.split(":")[0] != f"{t.split('@')[0]}@{build_id(t.split('@')[0])}"
+    )
+    assert not rebuilt, rebuilt
+
+    libs = {mid: set(card.kernel_libs) for task in registry.TASKS for mid, (card, _) in registry.cards(task).items()}
+    stale = [
+        (key[0], key[3:], sorted({k.split("@")[0] for k in profile[-2]} ^ libs[key[0].split("@")[0]]))  # ty: ignore[not-iterable]
+        for key, profiles in linux_graph_defaults.APPROVED.items()
+        if key[1] == "kernels"
+        for profile in profiles
+        if {k.split("@")[0] for k in profile[-2]} != libs[key[0].split("@")[0]]  # ty: ignore[not-iterable]
+    ]
+    assert not stale, stale

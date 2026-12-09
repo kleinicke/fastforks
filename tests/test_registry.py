@@ -295,3 +295,26 @@ def test_known_asks_parsed_cards_without_reading_their_texts(monkeypatch: pytest
     assert registry.known("stereo", "monster-sceneflow")
     assert registry.known("stereo", "monster-sceneflow@1")
     assert not registry.known("stereo", "depth-anything-v2-s")
+
+
+def test_resolve_parses_only_the_card_that_names_the_id(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A `load` in a fresh process parses one card file; the entry is the one `cards` returns afterwards."""
+    registry.cards.cache_clear()
+    monkeypatch.setattr(registry, "_parsed", set())
+    entry = registry.resolve("stereo", "Monster-SceneFlow")
+    assert "stereo" not in registry._parsed
+    assert entry[1] is registry.cards("stereo")["monster-sceneflow"][1]
+    tag, tagged = next(iter(registry.default_tags("classification").items()))
+    monkeypatch.setattr(registry, "_parsed", set())
+    assert registry.resolve("classification", tag)[1] is tagged[1]
+    assert "classification" in registry._parsed  # a default tag: every card is parsed
+
+
+def test_importing_a_task_imports_no_urllib_request_or_pillow() -> None:
+    """Only downloads, URL inputs and files need them (a cold start without them is shorter)."""
+    code = (
+        "import sys, fastforks.depth, fastforks.detection, fastforks.features;"
+        "print([m for m in ('urllib.request', 'PIL.Image') if m in sys.modules])"
+    )
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    assert out.stdout.strip() == "[]"

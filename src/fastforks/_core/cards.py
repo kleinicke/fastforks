@@ -573,7 +573,7 @@ _NOT_WEIGHTS_REPOS = frozenset({"kernels", "goldens", "reference-outputs", "mirr
 
 
 def _file_spec(t: dict[str, Any], where: str, family: str) -> FileSpec:
-    _unknown_keys(t, {"name", "sha256", "size", "url", "member", "archive", "mirror"}, where)
+    _unknown_keys(t, {"name", "sha256", "size", "url", "member", "archive", "mirror", "fp16"}, where)
     member = _opt_str(t, "member", where)
     if (member is None) != ("archive" not in t):
         msg = (
@@ -596,7 +596,29 @@ def _file_spec(t: dict[str, Any], where: str, family: str) -> FileSpec:
         archive_sha256=_sha256(archive, f"{where} archive") if archive else None,
         archive_size=_get(archive, "size", int, f"{where} archive") if archive else None,
         mirror=_mirror(t.get("mirror", False), family, name, t["url"], where),
+        fp16=_fp16_spec(t["fp16"], name, member, f"{where} fp16") if "fp16" in t else None,
     )
+
+
+_FP16_URL = re.compile(r"https://huggingface\.co/fastforks/[a-z0-9]+(-[a-z0-9]+)*-fp16/resolve/[0-9a-f]{40}/[^/]+")
+
+
+def _fp16_spec(t: object, name: str, member: str | None, where: str) -> FileSpec:
+    """The float16 copy of a weight file: `{ name, size, sha256, url }`, a file of our `fastforks/<ref>-fp16` repo."""
+    if not isinstance(t, dict) or member is not None:
+        msg = f"{where}: must be a table {{ name, size, sha256, url }} of a plain (non-archive) weight file"
+        raise CardError(msg)
+    _unknown_keys(t, {"name", "sha256", "size", "url"}, where)
+    spec = FileSpec(
+        name=_get(t, "name", str, where),
+        sha256=_sha256(t, where),
+        size=_get(t, "size", int, where),
+        url=_get(t, "url", str, where),
+    )
+    if spec.name == name or not _FP16_URL.fullmatch(spec.url or ""):
+        msg = f"{where}: needs its own file name and a url pinned to a revision of a fastforks/<ref>-fp16 repo"
+        raise CardError(msg)
+    return spec
 
 
 def _mirror(value: object, family: str, name: str, url: str, where: str) -> str | None:

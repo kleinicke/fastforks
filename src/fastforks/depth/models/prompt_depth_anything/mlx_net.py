@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from fastforks._core.mlx import mx, tuning
+from fastforks._core.mlx import mx, sized_compile, tuning
 from fastforks._core.np_checkpoint import f64
 from fastforks.shared.depth_anything_v2 import mlx_net as dav2
 from fastforks.shared.depth_anything_v2.mlx_net import HOST, PATCH, head_params, levels
@@ -211,7 +211,7 @@ class Engine:
             return forward(self.p, arch, x, prompt, table, up)
 
         self.run: Callable[[mx.array, mx.array, mx.array], mx.array] = (
-            mx.compile(run) if tuning().compile_steps else run
+            sized_compile(run) if tuning().compile_steps else run
         )
         self.tables: OrderedDict[tuple[int, int], mx.array] = OrderedDict()
 

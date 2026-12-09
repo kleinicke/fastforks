@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 
+from fastforks._core import arrays
 from fastforks._core.errors import InputError
 from fastforks._core.lazy import lazy
 from fastforks.shared import box_kalman
@@ -53,7 +54,7 @@ _TRACKED, _LOST, _REMOVED = 1, 2, 3
 
 @dataclass(frozen=True)
 class ObjectTracks:
-    """The confirmed tracks of one frame (CPU tensors).
+    """The confirmed tracks of one frame (CPU tensors, or NumPy arrays with `set_outputs("numpy")`).
 
     Attributes:
         ids: `[K]` int64 track identities (from 1, unique within a tracker).
@@ -62,10 +63,10 @@ class ObjectTracks:
         labels: `[K]` int64 class of that detection, `None` for `[N, 5]` detections without classes.
     """
 
-    ids: torch.Tensor
-    boxes: torch.Tensor
-    scores: torch.Tensor
-    labels: torch.Tensor | None
+    ids: torch.Tensor | np.ndarray
+    boxes: torch.Tensor | np.ndarray
+    scores: torch.Tensor | np.ndarray
+    labels: torch.Tensor | np.ndarray | None
 
     def __len__(self) -> int:
         """Number of tracks in the frame."""
@@ -223,6 +224,7 @@ class ByteTracker:
         """
         self.track_thresh, self.match_thresh = track_thresh, match_thresh
         self.max_lost = int(frame_rate / 30.0 * track_buffer)
+        self.outputs: arrays.Outputs | None = None  # the container of the tracks (None: `get_outputs()` at each call)
         self.reset()
 
     def reset(self) -> None:
@@ -342,6 +344,13 @@ class ByteTracker:
         return self._tracks(lost)
 
     def _tracks(self, tracks: list[_Track]) -> ObjectTracks:
+        if (self.outputs or arrays.get_outputs()) == "numpy":
+            return ObjectTracks(
+                np.array([t.id for t in tracks], dtype=np.int64),
+                _boxes(tracks).astype(np.float32),
+                np.array([t.score for t in tracks], dtype=np.float32),
+                np.array([t.label for t in tracks], dtype=np.int64) if self._labelled else None,
+            )
         return ObjectTracks(
             torch.tensor([t.id for t in tracks], dtype=torch.int64),
             torch.from_numpy(_boxes(tracks).astype(np.float32)),
@@ -379,20 +388,24 @@ def _dedup(tracked: list[_Track], lost: list[_Track]) -> tuple[list[_Track], lis
     return [t for i, t in enumerate(tracked) if i not in drop_a], [t for i, t in enumerate(lost) if i not in drop_b]
 
 
+def _host(x: Any, dtype: Any = None) -> np.ndarray:  # noqa: ANN401 - a torch tensor, a NumPy array or array-like
+    """`x` as a NumPy array on the host (a torch tensor is detached and copied off its device; never imports torch)."""
+    if arrays.is_tensor(x):
+        x = x.detach().cpu()
+        return x.double().numpy() if dtype is np.float64 else x.numpy()
+    return np.asarray(x) if dtype is None else np.asarray(x, dtype=dtype)
+
+
 def _detections(detections: Any) -> tuple[np.ndarray, np.ndarray, np.ndarray]:  # noqa: ANN401 - see update
     """float64 `[N, 4]` boxes, `[N]` scores and `[N]` labels (an object array of `None` without classes)."""
     if hasattr(detections, "boxes") and hasattr(detections, "scores"):
-        boxes = detections.boxes.detach().cpu().double().numpy()
-        scores = detections.scores.detach().cpu().double().numpy()
+        boxes = _host(detections.boxes, np.float64)
+        scores = _host(detections.scores, np.float64)
         lab = getattr(detections, "labels", None)
-        labels = np.full(len(scores), None, dtype=object) if lab is None else lab.detach().cpu().numpy()
+        labels = np.full(len(scores), None, dtype=object) if lab is None else _host(lab)
     else:
         try:
-            arr = (
-                detections.detach().cpu().double().numpy()
-                if isinstance(detections, torch.Tensor)
-                else np.asarray(detections, dtype=np.float64)
-            )
+            arr = _host(detections, np.float64)
         except (TypeError, ValueError) as e:
             msg = f"detections: not a numeric array or a DetectionResult ({e})"
             raise InputError(msg) from e

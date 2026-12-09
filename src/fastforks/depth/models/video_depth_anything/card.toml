@@ -47,7 +47,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["fastbb"]
+kernels = ["fastbb", "dpt_fused"]
 
 [[papers]]
 title = "Video Depth Anything: Consistent Depth Estimation for Super-Long Videos"
@@ -60,7 +60,7 @@ id = "video-depth-anything-s"
 revision = 1
 outputs = ["inverse_depth"]
 params = { arch = "vits" }
-weights = [{ name = "video_depth_anything_vits.pth", size = 116440756, sha256 = "13379300b739e659f076a59d52e9801bd8d38c541a7e71f73bbca4dcfb013609", url = "https://huggingface.co/depth-anything/Video-Depth-Anything-Small/resolve/256875362cff76724b920335dfb4b29dd611f66e/video_depth_anything_vits.pth" }]
+weights = [{ name = "video_depth_anything_vits.pth", size = 116440756, sha256 = "13379300b739e659f076a59d52e9801bd8d38c541a7e71f73bbca4dcfb013609", url = "https://huggingface.co/depth-anything/Video-Depth-Anything-Small/resolve/256875362cff76724b920335dfb4b29dd611f66e/video_depth_anything_vits.pth", fp16 = { name = "video-depth-anything-s-fp16.safetensors", size = 81849700, sha256 = "daf9c4716aa07a1ee84faeced8cad483b5aa4cc44cb3f7e549dbe329d5d78e29", url = "https://huggingface.co/fastforks/video-depth-anything-s-fp16/resolve/ad63538d4742b9c26cb1c0458a97e8dcfcc6a9ea/video-depth-anything-s-fp16.safetensors" } }]
 
 [[variants]]
 id = "video-depth-anything-metric-s"
@@ -69,4 +69,4 @@ outputs = ["depth"]
 output = { kind = "metric" }
 params = { arch = "vits", metric = true }
 licence = { evidence = "https://huggingface.co/depth-anything/Metric-Video-Depth-Anything-Small/blob/273d090f2ce17df50c2872d82c8322c45da5b4dd/README.md (license: apache-2.0)" }
-weights = [{ name = "metric_video_depth_anything_vits.pth", size = 116444063, sha256 = "3c28432b4e1f0d7bb31cad5151b6313b49457db5aa58d82e85bfb0f8b1311b33", url = "https://huggingface.co/depth-anything/Metric-Video-Depth-Anything-Small/resolve/273d090f2ce17df50c2872d82c8322c45da5b4dd/metric_video_depth_anything_vits.pth" }]
+weights = [{ name = "metric_video_depth_anything_vits.pth", size = 116444063, sha256 = "3c28432b4e1f0d7bb31cad5151b6313b49457db5aa58d82e85bfb0f8b1311b33", url = "https://huggingface.co/depth-anything/Metric-Video-Depth-Anything-Small/resolve/273d090f2ce17df50c2872d82c8322c45da5b4dd/metric_video_depth_anything_vits.pth", fp16 = { name = "video-depth-anything-metric-s-fp16.safetensors", size = 81849684, sha256 = "faa4cefbbeb0c9dbefc34462ff0130427097e0d62e26cbcc07425cadc133863f", url = "https://huggingface.co/fastforks/video-depth-anything-metric-s-fp16/resolve/41aa9bf884735fed79ed2756fe3de970319c67b2/video-depth-anything-metric-s-fp16.safetensors" } }]

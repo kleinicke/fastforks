@@ -31,7 +31,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from fastforks._core.mlx import attention, mx, to_mx
+from fastforks._core.mlx import attention, mx
 from fastforks.kernels.graph_mlx import ops
 from fastforks.shared.mlx_sam_heads import arr, derived, linear
 from fastforks.shared.mlx_vit import gelu
@@ -39,7 +39,6 @@ from fastforks.shared.mlx_vit import gelu
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    import torch
 
 __all__ = ["MlxEncoder"]
 
@@ -203,13 +202,9 @@ class MlxEncoder:
         x = mx.conv2d(self.neck_norm(x @ self.w1), self.w2, padding=self.pad)
         return self.out_norm(x.astype(mx.float32))
 
-    def forward(self, x: mx.array) -> mx.array:
-        """`[B, H, W, 3]` -> `[B, H/16, W/16, 256]` float32 (lazy: the last part is not evaluated)."""
+    def __call__(self, x: mx.array) -> mx.array:
+        """Normalised `[B, H, W, 3]` -> `[B, H/16, W/16, 256]` float32 (lazy: the last part is not evaluated)."""
         for part in self.parts[:-1]:
             x = part(x)
             mx.eval(x)
         return self.parts[-1](x)
-
-    def __call__(self, image: torch.Tensor) -> mx.array:
-        """`[B, 3, H, W]` float32 (prepared: resized, normalised, padded) -> `[B, H/16, W/16, 256]` float32."""
-        return self.forward(to_mx(image.permute(0, 2, 3, 1)))

@@ -22,7 +22,7 @@ The fp16 and kernels paths are `mapanything/fast.py` (`FastMapAnything`): encode
 fp16 (weights, stream, attention); info sharing fp16 GEMMs / attention with an fp32 residual stream, LayerScale and
 final norm (upstream: bf16 autocast); DPT fp16 channels-last with the last 1x1 conv fp32; pose / scale heads fp32 (as
 upstream). Kernels: the `fastbb` head-dim-64 flash kernel (fp16 accumulation) in every attention, fp16-accumulate
-GEMMs in the encoder except the SwiGLU down projection (`kernels`: info sharing keeps fp32 accumulation).
+GEMMs in the encoder and info sharing (the SwiGLU in the gate / up GEMM epilogue) except the SwiGLU down projection.
 """
 
 from __future__ import annotations
@@ -30,29 +30,28 @@ from __future__ import annotations
 import contextlib
 import itertools
 import math
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any
 
 import torch
 import torch.nn.functional as F
 from torch import nn
 
-from fastforks._core import kernels
 from fastforks._core.errors import OptionsError
 from fastforks._core.half import fp16_accumulate
 from fastforks._core.mlx_cast import to_run_dtype
 from fastforks._core.upload import device_tensor
-from fastforks.kernels import map_geometry, swiglu
+from fastforks.kernels import map_geometry, vit_gemm
 from fastforks.multiview._runner import Forward, Runner
 from fastforks.shared import mlx_wrap
 from fastforks.shared.host_blocks import HostBlocks
+
+from .params import PATCH, Params, network_size
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Iterable
 
     from fastforks.multiview._runner import Context
 
-PATCH = 14  # fixed: the DINOv2 ViT-g patch size
 DIM = 1536  # fixed: the DINOv2 ViT-g width (one checkpoint)
 HEADS = 24  # fixed: the DINOv2 ViT-g heads (one checkpoint)
 MEAN = (0.485, 0.456, 0.406)  # DINOv2 input normalisation
@@ -65,21 +64,6 @@ EDGE_NORMAL_DEG = 5.0  # fixed: upstream infer() default
 EDGE_DEPTH_RTOL = 0.03  # fixed: upstream infer() default
 HIGH_RES = 1_000_000  # fixed: upstream recovers intrinsics from 5 rays above this many pixels
 SMALL_WORK = 2.2e5  # fixed: B * N * C below this: torch SDPA (fastbb's threshold)
-
-
-@dataclass(frozen=True)
-class Params:
-    """Load options."""
-
-    long_side: int  # network long side (rounded to a multiple of 14)
-    stream: bool = False
-
-
-def network_size(h: int, w: int, long_side: int) -> tuple[int, int]:
-    """Network input size for an `h x w` image: long side `long_side`, both sides multiples of 14."""
-    f = long_side / max(h, w)
-    hn, wn = (max(PATCH, round(v * f / PATCH) * PATCH) for v in (h, w))
-    return hn, wn
 
 
 # ------------------------------------------------------------------------------------- weights (checkpoint names)
@@ -406,14 +390,24 @@ def _block_dtype(name: str, dtype: torch.dtype, *, info: bool) -> torch.dtype:
     return torch.float32 if info and name.endswith(".gamma") else dtype
 
 
-def _resident(blocks: nn.ModuleList, dt: torch.dtype, dev: torch.device, *, info: bool) -> list[_Blk]:
+def _w12_order(name: str, value: torch.Tensor, *, glu_rows: bool) -> torch.Tensor:
+    """The packed SwiGLU projection in `vit_gemm.swiglu_rows` order if `glu_rows` (the fused epilogue), else as is."""
+    return vit_gemm.swiglu_rows(value) if glu_rows and name.endswith(("mlp.w12.weight", "mlp.w12.bias")) else value
+
+
+def _resident(blocks: nn.ModuleList, dt: torch.dtype, dev: torch.device, *, info: bool, glu_rows: bool) -> list[_Blk]:
     return [
-        _Blk({k: v.to(dev, _block_dtype(k, dt, info=info)).contiguous() for k, v in block.state_dict().items()})
+        _Blk(
+            {
+                k: _w12_order(k, v, glu_rows=glu_rows).to(dev, _block_dtype(k, dt, info=info)).contiguous()
+                for k, v in block.state_dict().items()
+            }
+        )
         for block in blocks
     ]
 
 
-def _host_blocks(encoder: nn.ModuleList, info: nn.ModuleList, dtype: torch.dtype) -> HostBlocks:
+def _host_blocks(encoder: nn.ModuleList, info: nn.ModuleList, dtype: torch.dtype, *, glu_rows: bool) -> HostBlocks:
     sources = {}
     layout = []
     for i, block in enumerate(itertools.chain(encoder, info)):
@@ -425,7 +419,7 @@ def _host_blocks(encoder: nn.ModuleList, info: nn.ModuleList, dtype: torch.dtype
         layout.append(spec)
 
     def fill(key: str, dst: torch.Tensor) -> None:
-        dst.copy_(sources.pop(key))
+        dst.copy_(_w12_order(key, sources.pop(key), glu_rows=glu_rows))
 
     return HostBlocks(layout, fill)
 
@@ -490,9 +484,10 @@ class _Common(Runner):
 
 
 class _Base(_Common):
-    gacc = False  # fp16-accumulate GEMMs in the encoder (except the SwiGLU w3)
+    gacc = False  # fp16-accumulate GEMMs in the encoder and info sharing
     dense_chunk = 8  # views per DPT chunk
     compact_dense_features = False
+    glu_rows = False  # w12 / b12 in `vit_gemm.swiglu_rows` order (`swiglu_in` with the fused epilogue)
 
     def __init__(self, ctx: Context) -> None:
         super().__init__(ctx)
@@ -506,9 +501,10 @@ class _Base(_Common):
         vit: Any = net.encoder.model
         info = net.info_sharing.self_attention_blocks
         self.enc_count, self.info_count = len(vit.blocks), len(info)
-        self.host = _host_blocks(vit.blocks, info, self.dt) if ctx.params.stream else None
-        self.enc = [] if self.host is not None else _resident(vit.blocks, self.dt, dev, info=False)
-        self.info = [] if self.host is not None else _resident(info, self.dt, dev, info=True)
+        rows = self.glu_rows
+        self.host = _host_blocks(vit.blocks, info, self.dt, glu_rows=rows) if ctx.params.stream else None
+        self.enc = [] if self.host is not None else _resident(vit.blocks, self.dt, dev, info=False, glu_rows=rows)
+        self.info = [] if self.host is not None else _resident(info, self.dt, dev, info=True, glu_rows=rows)
         for mod in (vit.blocks, net.info_sharing.self_attention_blocks):  # the prepared copies replace them
             for p in mod.parameters():
                 p.data = torch.empty(0, dtype=p.dtype)
@@ -532,26 +528,44 @@ class _Base(_Common):
         o = F.scaled_dot_product_attention(q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2))
         return o.transpose(1, 2).reshape(b, n, h * d)
 
+    @staticmethod
+    def linear(x: torch.Tensor, w: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
+        """`F.linear` (cuBLAS)."""
+        return F.linear(x, w, b)
+
+    def residual_linear(  # noqa: PLR0913 - the block's two residual projections
+        self,
+        x: torch.Tensor,
+        a: torch.Tensor,
+        w: torch.Tensor,
+        b: torch.Tensor,
+        g: torch.Tensor,
+        *,
+        inplace: bool = False,
+    ) -> torch.Tensor:
+        """`x + g * (a @ w^T + b)` (in place on `x` if allowed and not differentiating)."""
+        o = F.linear(a, w, b)
+        return torch.addcmul(x, o, g) if inplace is False or torch.is_grad_enabled() else x.addcmul_(o, g)
+
     def gate(self, packed: torch.Tensor) -> torch.Tensor:
         """SwiGLU with the SiLU rounded in the projection dtype before multiplication."""
         x1, x2 = packed.chunk(2, -1)
         return F.silu(x1).mul_(x2)
 
-    def block(self, p: _Blk, x: torch.Tensor, *, w3_fp32acc: bool = False) -> torch.Tensor:
+    def swiglu_in(self, x: torch.Tensor, w: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
+        """The packed gate / up projection and its SwiGLU."""
+        return self.gate(self.linear(x, w, b))
+
+    def block(self, p: _Blk, x: torch.Tensor) -> torch.Tensor:
         """One block on `x` `[B, N, C]` (stream dtype: `dt` in the encoder, fp32 in info sharing) -> a new tensor."""
         b, n, c = x.shape
         y = F.layer_norm(x.to(self.dt), (c,), *p.n1, 1e-6)
-        q, k, v = F.linear(y, p.wqkv, p.bqkv).view(b, n, 3, HEADS, c // HEADS).unbind(2)
-        x = torch.addcmul(x, F.linear(self.attention(q, k, v), p.wp, p.bp), p.g1)
+        q, k, v = self.linear(y, p.wqkv, p.bqkv).view(b, n, 3, HEADS, c // HEADS).unbind(2)
+        x = self.residual_linear(x, self.attention(q, k, v), p.wp, p.bp, p.g1)
         del q, k, v, y
-        h = self.gate(F.linear(F.layer_norm(x.to(self.dt), (c,), *p.n2, 1e-6), p.w12, p.b12))
-        if w3_fp32acc:  # "now3": the K = 4096 down projection accumulates in fp32
-            torch.backends.cuda.matmul.allow_fp16_accumulation = False
-            o = F.linear(h, p.w3, p.b3)
-            torch.backends.cuda.matmul.allow_fp16_accumulation = True
-        else:
-            o = F.linear(h, p.w3, p.b3)
-        return torch.addcmul(x, o, p.g2) if torch.is_grad_enabled() else x.addcmul_(o, p.g2)
+        h = self.swiglu_in(F.layer_norm(x.to(self.dt), (c,), *p.n2, 1e-6), p.w12, p.b12)
+        # the K = 4096 down projection too (fp16 accumulate in Kernels: ETH3D AbsRel +0.0002, -10 % runtime)
+        return self.residual_linear(x, h, p.w3, p.b3, p.g2, inplace=True)
 
     def pos_embed(self, gh: int, gw: int) -> torch.Tensor:
         """DINOv2 `interpolate_pos_encoding` (bicubic on the fp32 37 x 37 table, offset 0.1) in `dt`."""
@@ -579,7 +593,7 @@ class _Base(_Common):
         t = torch.cat([self.cls.expand(v, -1, -1), t.flatten(2).transpose(1, 2)], 1) + self.pos_embed(gh, gw)
         with _fp16_accumulate(on=self.gacc):
             for p in blocks:
-                t = self.block(p, t, w3_fp32acc=self.gacc)
+                t = self.block(p, t)
         return t
 
     def share(
@@ -596,11 +610,12 @@ class _Base(_Common):
         x = torch.cat([t.view(1, v * (n + 1), c), self.net.scale_token.view(1, 1, c)], 1)
         outs = []
         for i, p in enumerate(blocks):
-            if i % 2 == 0:  # global: all views + the scale token
-                x = self.block(p, x)
-            else:  # per view: the scale token sits out
-                y = self.block(p, x[:, :-1].reshape(v, n + 1, c))
-                x = torch.cat([y.view(1, -1, c), x[:, -1:]], 1)
+            with _fp16_accumulate(on=self.gacc):  # ETH3D AbsRel / d1.25 as with fp32 accumulation, -10 % runtime
+                if i % 2 == 0:  # global: all views + the scale token
+                    x = self.block(p, x)
+                else:  # per view: the scale token sits out
+                    y = self.block(p, x[:, :-1].reshape(v, n + 1, c))
+                    x = torch.cat([y.view(1, -1, c), x[:, -1:]], 1)
             if i == self.info_count - 1 or i in INTERMEDIATE:
                 normalized = info.norm(x)
                 if i != self.info_count - 1 and self.compact_dense_features:
@@ -737,18 +752,21 @@ class Portable(_Base):
 
 
 class Kernels(_Base):
-    """`fastbb` flash attention (fp16 accumulation) everywhere, fp16-accumulate encoder GEMMs, not w3."""
+    """`fastbb` flash attention (fp16 accumulation) everywhere, fp16-accumulate encoder / info-sharing GEMMs."""
 
     gacc = True
+    glu_rows = True
 
     compact_dense_features = True
 
     def __init__(self, ctx: Context) -> None:  # noqa: D107
         super().__init__(ctx)
-        from fastforks.kernels import fastbb  # noqa: PLC0415 - kernels only
+        from fastforks.kernels import dpt_fused, fastbb  # noqa: PLC0415 - kernels only
 
         fastbb.load(ctx.device)
-        self.activation = swiglu.load(ctx.device)
+        self.dpt = dpt_fused.load(ctx.device)
+        self._scales: dict[int, torch.Tensor] = {}
+        self.glu = vit_gemm.load(ctx.device)
         map_geometry.load(ctx.device)
         self.flash, self.check_flash64 = fastbb.Flash64("hh"), fastbb.check_flash64
 
@@ -761,13 +779,37 @@ class Kernels(_Base):
         """Accumulate the six prediction channels in FP32 directly from channels-last FP16 DPT features."""
         return map_geometry.project(y, self.head_w, self.head_b)
 
-    def gate(self, packed: torch.Tensor) -> torch.Tensor:
-        """Apply both half-precision gate operations in one kernel and discard the packed projection."""
-        width = packed.shape[-1] // 2
-        out = packed.new_empty((*packed.shape[:-1], width))
-        pairs = out.numel() // 2
-        self.activation.launch("swiglu", *kernels.linear(pairs), packed, out, width // 2, pairs)
-        return out
+    def linear(self, x: torch.Tensor, w: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
+        """The fp16-accumulate CUTLASS GEMM (8-15 % faster than cuBLAS) where cuBLAS would accumulate in fp16."""
+        if x.dtype == torch.float16 and torch.backends.cuda.matmul.allow_fp16_accumulation:
+            return self.dpt.gemm(x, w, b)
+        return F.linear(x, w, b)
+
+    def residual_linear(  # noqa: PLR0913 - the block's two residual projections
+        self,
+        x: torch.Tensor,
+        a: torch.Tensor,
+        w: torch.Tensor,
+        b: torch.Tensor,
+        g: torch.Tensor,
+        *,
+        inplace: bool = False,
+    ) -> torch.Tensor:
+        """The projection, layer scale and residual add in one GEMM epilogue (fp16 stream)."""
+        if x.dtype != torch.float16 or a.dtype != torch.float16 or torch.is_grad_enabled():
+            return super().residual_linear(x, a, w, b, g, inplace=inplace)
+        acc32 = not torch.backends.cuda.matmul.allow_fp16_accumulation
+        g32 = self._scales.get(id(g))
+        if g32 is None:
+            g32 = self._scales[id(g)] = g.float().contiguous()  # the epilogue wants fp32 [N]
+        return self.dpt.gemm(a, w, b, scale=g32, res=x, out=x if inplace else None, acc32=acc32)
+
+    def swiglu_in(self, x: torch.Tensor, w: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
+        """The gate / up GEMM with the SwiGLU in its epilogue (`vit_gemm`, fp16 accumulation; `swiglu_rows` order)."""
+        if x.dtype == torch.float16 and torch.backends.cuda.matmul.allow_fp16_accumulation:
+            return self.glu.gemm(x, w, b, swiglu=True)
+        o = F.linear(x, w, b).unflatten(-1, (-1, 2, 4))  # groups of 4 gate then 4 up columns
+        return F.silu(o[..., 0, :]).mul_(o[..., 1, :]).flatten(-2)
 
     def attention(self, q: torch.Tensor, k: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
         """`fastbb` flash64 (fp16, fp16 P.V accumulation) on strided `[B, N, heads, 64]` views; SDPA if small."""
@@ -778,43 +820,7 @@ class Kernels(_Base):
         return self.flash(q, k, v, d**-0.5).view(b, n, h * d)
 
 
-class _MlxPortable(_Common):
-    """Apple MLX: the network written in MLX operations (`mlx_net`) from the checkpoint's tensors."""
-
-    dtypes = ("float32", "float16")
-    module = Runner.module  # the MLX network is not exportable
-    CACHE_MB: ClassVar[dict[str, int]] = {"*": 128}  # the buffer cache this mode asks for, by variant ('*': all)
-
-    def __init__(self, ctx: Context) -> None:
-        """The MLX network from the conversion cache (the first load converts the checkpoint's weights)."""
-        super().__init__(ctx)
-        from fastforks.shared import mlx_port  # noqa: PLC0415 - imports mlx
-
-        from . import mlx_net  # noqa: PLC0415 - imports mlx
-
-        path = ctx.weights()[0]
-        self.mlx = mlx_port.recorded(
-            ctx,
-            mlx_net.LAYOUT,
-            lambda sd: mlx_net.MlxMapAnything(sd, ctx.dtype),
-            real=ctx.state_dict,
-            skeleton=lambda: mlx_port.header_skeleton(path),
-            sources=mlx_net.SOURCES,
-        )
-        if mb := self.CACHE_MB.get(ctx.variant.id, self.CACHE_MB.get("*", 0)):  # held while this runner lives
-            from fastforks._core.mlx import request_cache  # noqa: PLC0415 - MLX only
-
-            request_cache(self, mb)
-
-    def predict(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
-        """Images `[V, 3, h, w]` in [0, 1] (network size) -> the maps at the network size."""
-        from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - imports mlx
-
-        out = {k: to_torch(v) for k, v in self.mlx(to_mx(x.float())).items()}
-        out["mask"] = out["mask"] > 0.5  # noqa: PLR2004 - 0 / 1
-        return out
-
-
-RUNNERS = {"portable": Portable, "kernels": Kernels, "portable_mlx": _MlxPortable}
+# MLX: `mlx.RUNNERS` (torch-free)
+RUNNERS = {"portable": Portable, "kernels": Kernels}
 # FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the graph port the hand-written network replaced
 GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable, attrs=(), methods=("predict",))}

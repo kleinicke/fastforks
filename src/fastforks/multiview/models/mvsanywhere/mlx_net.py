@@ -69,6 +69,7 @@ MULTIPLE = 16  # the network size is a multiple of the ViT stride (16 after the 
 PATCH = 14
 VIT_DEPTH, VIT_HEADS, VIT_EPS = 12, 12, 1e-6
 MAX_SOURCES = 128  # the cost-volume kernel keeps the per-view terms of all sources in threadgroup memory
+MIN_SOURCE_SLOTS = 8  # smallest threadgroup-memory bucket of the kernel: up to 8 sources share one pipeline
 STEM_VIEWS = 4  # views per matching-encoder step (instance norms are per image: the chunks are exact)
 TABLES = 16  # host tables kept (several per size, least recently used dropped)
 MEAN, STD = (0.485, 0.456, 0.406), (0.229, 0.224, 0.225)  # ImageNet statistics
@@ -93,13 +94,16 @@ _CV = metal_kernel(
     source="""
         // wt: w1 [NH][NDYN], w1pn [NH], w2 [NH][NH], b2 [NH], w3 [2][NH], b3 [2] (the CUDA kernel's MlpWeights)
         threadgroup float sw[MLPF];
-        threadgroup float sgeo[K * 16];
-        threadgroup float sB[K * NH];
+        threadgroup float sgeo[KMAX * 16];
+        threadgroup float sB[KMAX * NH];
+        // KMAX is a bucket (a template count compiles a pipeline per number of sources); one source stays constant
+        const int K = KMAX == 1 ? 1 : src_shape[0];
         uint tid = thread_position_in_threadgroup.x;
         for (uint i = tid; i < MLPF; i += TGS) sw[i] = wt[i];
         for (uint i = tid; i < K * 16; i += TGS) sgeo[i] = geo[i];
         for (uint i = tid; i < K * NH; i += TGS) sB[i] = Bk[i];
         threadgroup_barrier(mem_flags::mem_threadgroup);
+        const int HH = src_shape[1], WW = src_shape[2];  // not template values: those compile a kernel per image size
         const int hw = HH * WW;
         const int p = thread_position_in_grid.x;
         if (p >= hw) return;
@@ -188,6 +192,11 @@ _CV = metal_kernel(
         out[size_t(di) * hw + p] = acc / s;
     """,
 )
+
+
+def _source_slots(k: int) -> int:
+    """The kernel's threadgroup slots for `k` sources: 1, else the next power of two from `MIN_SOURCE_SLOTS`."""
+    return 1 if k == 1 else max(MIN_SOURCE_SLOTS, 1 << (k - 1).bit_length())
 
 
 def network_size(h: int, w: int, long_side: int) -> tuple[int, int]:
@@ -315,14 +324,6 @@ def _edge(x: mx.array) -> mx.array:
     return mx.pad(x, [(0, 0), (1, 1), (1, 1), (0, 0)], mode="edge")
 
 
-def _instance(x: mx.array) -> mx.array:
-    """`InstanceNorm2d` (no affine, eps 1e-5) with float32 statistics."""
-    f = x.astype(mx.float32)
-    m = f.mean(axis=(1, 2), keepdims=True)
-    v = mx.var(f, axis=(1, 2), keepdims=True)
-    return ((f - m) * mx.rsqrt(v + 1e-5)).astype(x.dtype)
-
-
 def _maxpool(x: mx.array) -> mx.array:
     """`MaxPool2d(2, stride 1)` of NHWC maps."""
     return mx.maximum(mx.maximum(x[:, :-1, :-1], x[:, 1:, :-1]), mx.maximum(x[:, :-1, 1:], x[:, 1:, 1:]))
@@ -378,8 +379,8 @@ class _Matching:
         x = _blurpool(_maxpool(mf.relu(self.stem(x))))
         for b in self.blocks:
             x = b(x)
-        x = _leaky(_instance(self.c5(x)))
-        return _instance(self.c8(_edge(x)).astype(mx.float32))
+        x = _leaky(mf.instance_norm(self.c5(x)))
+        return mf.instance_norm(self.c8(_edge(x)).astype(mx.float32))
 
 
 def _dense(sd: Mapping[str, Any], name: str, dt: mx.Dtype) -> tuple[mx.array, mx.array]:
@@ -613,9 +614,7 @@ class MlxMvsAnywhere:
             inputs=[ray, a, curf, src, geo, bk, planes, rng, self.wt],
             template=[
                 ("T", mx.float32),
-                ("K", k),
-                ("HH", h),
-                ("WW", w),
+                ("KMAX", _source_slots(k)),
                 ("NH", NH),
                 ("NDYN", NDYN),
                 ("MLPF", MLP_FLOATS),

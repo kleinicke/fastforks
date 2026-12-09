@@ -11,20 +11,16 @@ from __future__ import annotations
 
 import sys
 from contextlib import nullcontext
-from dataclasses import dataclass
 from functools import partial
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 import torch
 import torch.nn.functional as F
 
 from fastforks._core.checkpoint import load_strict
-from fastforks._core.deferred_init import skipped_init
 from fastforks._core.upload import device_tensor
 from fastforks.kernels.dpt_fused import load as load_dpt_fused
 from fastforks.promptable_segmentation._runner import Forward, Runner
-from fastforks.promptable_segmentation._sam_mlx import PromptSide
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import GraphCache
 
@@ -34,6 +30,7 @@ from .net.image_encoder import ImageEncoderViT
 from .net.mask_decoder_hq import MaskDecoderHQ
 from .net.prompt_encoder import PromptEncoder
 from .net.transformer import TwoWayTransformer
+from .params import Params
 
 if TYPE_CHECKING:
     from fastforks.promptable_segmentation._runner import Context
@@ -42,24 +39,6 @@ PATCH = 16  # fixed: SAM's ViT patch size (all released checkpoints)
 PROMPT_DIM = 256  # fixed: SAM's prompt / mask-decoder embedding width (all released checkpoints)
 GRAPH_PROMPTS = 4  # fixed: RTX 5060 Ti: the graph takes one prompt from 4.4 to 2.6 ms; bound as EfficientViT-SAM
 GRAPHS = 4  # fixed: prompt layouts with a graph at a time (points, a box, both, with a mask)
-LAYOUT = "sam-hq-mlx-v1"  # the MLX builders' version (the conversion cache's layout tag)
-SOURCES = (
-    Path(__file__).parents[3] / "shared" / "mlx_sam.py",
-    Path(__file__).parents[3] / "shared" / "mlx_sam_heads.py",
-    Path(__file__),  # the network's structure
-)
-
-
-@dataclass(frozen=True)
-class Params:
-    """Card `[params]` + variant `params`."""
-
-    image_size: int  # encoder input side (longest image side, padded to a square)
-    window_size: int  # windowed-attention block size
-    global_attn: int  # number of global-attention blocks, evenly spaced (upstream global_attn_indexes)
-    embed_dim: int
-    depth: int
-    num_heads: int
 
 
 class Sam(torch.nn.Module):
@@ -281,64 +260,9 @@ class Kernels(_Sam):
         return (self.sam,)
 
 
-class _MlxPortable(PromptSide, Portable):
-    """Apple MLX: the image encoder and HQ feature (`mlx_sam`), the prompt encoder, HQ mask decoder and mask resize.
-
-    Nothing computes in PyTorch: the weights come from the conversion cache (no PyTorch network is built on a hit),
-    the prompts are prepared in numpy. Only the task's tensors in and out are PyTorch's.
-    """
-
-    module = Runner.module  # the MLX encoder is not exportable
-    NECK = "float32"  # the neck's two convolutions (a measured choice: `mlx_sam`'s docstring)
-
-    def __init__(self, ctx: Context) -> None:
-        """The MLX networks from the conversion cache (the first load converts the checkpoint's weights)."""
-        Runner.__init__(self, ctx)
-        from fastforks._core.mlx import DTYPES  # noqa: PLC0415 - imports mlx
-        from fastforks.shared import mlx_port, mlx_sam, mlx_sam_heads  # noqa: PLC0415 - import mlx
-
-        self.twins = mlx_sam_heads.Twins()
-        dtype = DTYPES[ctx.dtype]
-
-        def make(net: Sam) -> tuple[mlx_sam.MlxSamEncoder, mlx_sam_heads.MlxPrompts, mlx_sam_heads.MlxDecoder]:
-            neck = DTYPES[self.NECK]
-            prompts = mlx_sam_heads.MlxPrompts(net.prompt_encoder)
-            decoder = mlx_sam_heads.MlxDecoder(net.mask_decoder, prompts.dense_pe)
-            encoder = mlx_sam.MlxSamEncoder(net.image_encoder, dtype, hq=net.mask_decoder, neck_dtype=neck)
-            return encoder, prompts, decoder
-
-        def skeleton() -> Sam:
-            # Unfilled CPU tensors, not the meta device: the vendored modules would import `torch._dynamo` there.
-            with torch.device("cpu"), skipped_init():
-                return Sam(ctx.params)
-
-        self.mlx, self.mlx_prompts, self.mlx_decoder = mlx_port.recorded(
-            ctx,
-            f"{LAYOUT}-{self.NECK}",
-            make,
-            real=lambda: _sam(ctx),
-            skeleton=skeleton,
-            sources=SOURCES,
-        )
-        self.net = None
-
-    def embed(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
-        """Image embedding `[1, 256, 64, 64]` and HQ feature `[1, 32, 256, 256]`, float32."""
-        from fastforks._core.mlx import to_mx  # noqa: PLC0415 - imports mlx
-
-        x = prepare(image, self.ctx.io, self.ctx.params.image_size, exact=image.device.type == "cpu")
-        embedding, hq = self.mlx(to_mx(x.float().cpu().permute(0, 2, 3, 1)))
-        return {"image_embeddings": self.twins.tensor(embedding), "hq_features": self.twins.tensor(hq)}
-
-    def networks(self) -> tuple[torch.nn.Module, ...]:
-        """No PyTorch network."""
-        return ()
-
-
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": _MlxPortable,
 }
 # FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
 GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable, attrs=(), methods=("_enc",), net_attr="sam")}

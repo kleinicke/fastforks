@@ -18,6 +18,9 @@ from collections import deque
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, cast
 
+import numpy as np
+
+from fastforks._core import arrays
 from fastforks._core.errors import InputError
 from fastforks._core.lazy import lazy
 from fastforks._core.outputs import short_repr
@@ -28,7 +31,6 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Sequence
     from pathlib import Path
 
-    import numpy as np
     import torch
     import torch.nn.functional as tf
 
@@ -56,6 +58,8 @@ _CACHED = 8  # frames per device cache (known pixels, source frames)
 class RemovedVideo:
     """Result of `remove_objects`, on the CPU (it grows with the video length).
 
+    NumPy arrays instead of tensors with `fastforks.set_outputs("numpy")`.
+
     Attributes:
         frames: `[T, 3, H, W]` uint8 RGB at the input size, the objects removed.
         mask: `[T, H, W]` bool, the dilated object masks: the only pixels that changed.
@@ -64,9 +68,9 @@ class RemovedVideo:
         keyframes: The frames LaMa filled first and propagated from, in the order they were chosen.
     """
 
-    frames: torch.Tensor
-    mask: torch.Tensor
-    inpainted: torch.Tensor
+    frames: torch.Tensor | np.ndarray
+    mask: torch.Tensor | np.ndarray
+    inpainted: torch.Tensor | np.ndarray
     keyframes: tuple[int, ...]
 
     __repr__ = short_repr
@@ -155,6 +159,13 @@ def remove_objects(  # noqa: PLR0913 - the video, the prompt kinds and the model
         msg = f"remove_objects needs a video of at least 2 frames, got {len(frames)}"
         raise InputError(msg)
     flow_model = flow_task.load(flow, mode=mode, device=device) if isinstance(flow, str) else flow
+    lama = None
+    if getattr(flow_model, "_arrays", False):  # MLX models from a warm conversion cache: the NumPy version
+        lama = restoration.load(inpaint, mode=mode, device=device) if isinstance(inpaint, str) else inpaint
+        if getattr(lama, "_arrays", False):
+            return _remove_host(
+                frames, given[0], dilate, (flow_model, lama), max_size, (segmenter, detector, mode, device), progress
+            )
     dev = flow_model.device
     clip = Clip(frames, dev)
     t, _, h, w = clip.shape
@@ -167,9 +178,41 @@ def remove_objects(  # noqa: PLR0913 - the video, the prompt kinds and the model
         hole = torch.cat(
             [(tf.max_pool2d(to_device(hole[ids, None], dev).float(), k, 1, dilate)[:, 0] > 0).cpu() for ids in batches]
         )
-    lama = restoration.load(inpaint, mode=mode, device=dev) if isinstance(inpaint, str) else inpaint
+    if lama is None:
+        lama = restoration.load(inpaint, mode=mode, device=dev) if isinstance(inpaint, str) else inpaint
     frames_out, inpainted, keys = _remove(video, hole, (flow_model, lama), max_size, tick)
-    return RemovedVideo(frames_out, hole, inpainted, keys)
+    out = RemovedVideo(frames_out, hole, inpainted, keys)
+    if arrays.get_outputs() == "numpy":
+        return RemovedVideo(*(arrays.to_numpy(x) for x in (out.frames, out.mask, out.inpainted)), keys)
+    return out
+
+
+def _remove_host(  # noqa: PLR0913, PLR0917 - the video, the prompt, the models, where
+    frames: Sequence[ImageLike] | np.ndarray | torch.Tensor,
+    prompt: tuple[str, object],
+    dilate: int,
+    models: tuple[FlowModel, RestorationModel],
+    max_size: int | None,
+    prompts: tuple[str | PromptableSegmentationModel, str | DetectionModel, Mode, str | torch.device | None],
+    progress: Callable[[int, int], None] | None,
+) -> RemovedVideo:
+    """`remove_objects` with array runners: NumPy throughout (`remove_host.py`); torch only for torch outputs."""
+    from fastforks.depth._api import Clip  # noqa: PLC0415 - the frame loader of `DepthModel.video`
+    from fastforks.restoration import remove_host as host  # noqa: PLC0415
+
+    segmenter, detector, mode, device = prompts
+    clip = Clip(frames, arrays.HOST)  # ty: ignore[invalid-argument-type] - the host stands in for the device
+    t, _, h, w = clip.shape
+    batches = [list(range(i, min(i + _BATCH, t))) for i in range(0, t, _BATCH)]
+    video = np.concatenate([np.rint(np.asarray(clip[ids]) * np.float32(255)).astype(np.uint8) for ids in batches])
+    tick = _Progress(progress, 4 * t - 1)  # flow pairs, two sweeps, the composed frames; keyframes add a sweep each
+    hole = _masks_host(frames, prompt, (t, h, w), (segmenter, detector), mode=mode, device=device, tick=tick)
+    if dilate:
+        hole = host.dilate(hole, dilate)
+    out, inpainted, keys = host.remove(video, hole, models, max_size, tick)
+    if arrays.get_outputs() == "numpy":
+        return RemovedVideo(out, hole, inpainted, keys)
+    return RemovedVideo(*(arrays.to_torch(x) for x in (out, hole, inpainted)), keys)
 
 
 def _masks(  # noqa: PLR0913 - the prompt, the models and where they run
@@ -214,7 +257,7 @@ def _masks(  # noqa: PLR0913 - the prompt, the models and where they run
         if not bool((found.labels > 0).any()):
             msg = f"remove_objects: text={names!r} found no object in any frame; try other class names or boxes"
             raise InputError(msg)
-        return found.labels.cpu() > 0
+        return found.labels.cpu() > 0  # ty: ignore[unresolved-attribute] - torch outputs (the default)
     seg = ps.load(segmenter, mode=mode, device=device) if isinstance(segmenter, str) else segmenter
     tick.total += thw[0]
     frames = cast("Sequence[ImageLike]", _Reads(frames, tick))
@@ -225,8 +268,72 @@ def _masks(  # noqa: PLR0913 - the prompt, the models and where they run
     else:
         pts = torch.as_tensor(value, dtype=torch.float32).reshape(-1, 1, 2)
         res = seg.video(frames, input_points=pts, input_labels=torch.ones(len(pts), 1))
-    out = res.masks
+    out = torch.as_tensor(res.masks)  # an array under `fastforks.set_outputs("numpy")`
     return (out.any(1) if out.dim() == 4 else out).cpu()  # noqa: PLR2004 - [T, P, H, W]: any object
+
+
+def _masks_host(  # noqa: PLR0913 - the prompt, the models and where they run
+    frames: Sequence[ImageLike] | np.ndarray | torch.Tensor,
+    prompt: tuple[str, object],
+    thw: tuple[int, int, int],
+    models: tuple[str | PromptableSegmentationModel, str | DetectionModel],
+    *,
+    mode: Mode,
+    device: str | torch.device | None,
+    tick: _Progress,
+) -> np.ndarray:
+    """`_masks` as a `[T, H, W]` bool NumPy array (nothing here makes a tensor)."""
+    from fastforks import promptable_segmentation as ps  # noqa: PLC0415 - only for prompts
+
+    kind, value = prompt
+    segmenter, detector = models
+    shape = f"masks must be [T, H, W] = {list(thw)} (one per frame) or [H, W] of frame 0"
+    m = np.zeros(0)
+    if kind == "masks":
+        m = arrays.to_numpy(value) if arrays.is_tensor(value) else np.asarray(value)
+        if tuple(m.shape) == thw:
+            return m != 0
+        if tuple(m.shape) != thw[1:]:
+            msg = f"{shape}, got {list(m.shape)}"
+            raise InputError(msg)
+    if kind == "text":
+        names = cast("str | Sequence[str]", value)
+        tick.total += 2 * thw[0]
+        base = tick.done
+        before = arrays.set_outputs("numpy")  # the labels are read as arrays here
+        try:
+            found = ps.segment_instances(
+                frames,
+                names,
+                detector=detector,
+                segmenter=segmenter,
+                mode=mode,
+                device=device,
+                progress=lambda done, _: tick(base + done - tick.done),
+            )
+        finally:
+            arrays.set_outputs(before)
+        labels = arrays.to_numpy(found.labels)
+        if not bool((labels > 0).any()):
+            msg = f"remove_objects: text={names!r} found no object in any frame; try other class names or boxes"
+            raise InputError(msg)
+        return labels > 0
+    seg = ps.load(segmenter, mode=mode, device=device) if isinstance(segmenter, str) else segmenter
+    tick.total += thw[0]
+    frames = cast("Sequence[ImageLike]", _Reads(frames, tick))
+    before = arrays.set_outputs("numpy")
+    try:
+        if kind == "masks":
+            res = seg.video(frames, input_masks=(m != 0)[None])
+        elif kind == "boxes":
+            res = seg.video(frames, input_boxes=np.asarray(value, np.float32).reshape(-1, 4))
+        else:
+            pts = np.asarray(value, np.float32).reshape(-1, 1, 2)
+            res = seg.video(frames, input_points=pts, input_labels=np.ones((len(pts), 1), np.float32))
+    finally:
+        arrays.set_outputs(before)
+    out = arrays.to_numpy(res.masks)
+    return out.any(1) if out.ndim == 4 else out  # noqa: PLR2004 - [T, P, H, W]: any object
 
 
 def _remove(

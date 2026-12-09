@@ -6,6 +6,9 @@ track's box in its frame (one image encoding per frame, all boxes in one prompt 
 the track id per pixel (smaller objects drawn over larger ones). A track the detector misses for up to `hold`
 frames keeps its mask from its Kalman-predicted box. SAM 2's own video propagation is not used: it takes prompts on
 the first frame only, so tracks that start later would each need another pass over the video.
+
+The bookkeeping is NumPy; the result is converted to torch tensors at the end unless the outputs are NumPy
+(`fastforks.set_outputs("numpy")`), so with MLX models from a warm conversion cache the whole call imports no PyTorch.
 """
 
 from __future__ import annotations
@@ -13,16 +16,18 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
+import numpy as np
+
+from fastforks._core import arrays
 from fastforks._core.errors import InputError
 from fastforks._core.lazy import lazy
 from fastforks._core.outputs import short_repr
-from fastforks.detection._video import as_frames, clip_boxes, names_list, query, track_clip, track_rows
+from fastforks.detection._video import as_frames, clip_boxes, input_device, names_list, query, track_clip, track_rows
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
     from pathlib import Path
 
-    import numpy as np
     import torch
 
     from fastforks._core.image import ImageLike
@@ -36,7 +41,7 @@ __all__ = ["VideoInstances", "segment_instances"]
 
 @dataclass(frozen=True)
 class VideoInstances:
-    """The tracked instances of a video (on the CPU).
+    """The tracked instances of a video (on the CPU; NumPy arrays instead of tensors with `set_outputs("numpy")`).
 
     Attributes:
         labels: `[T, H, W]` label map per frame: the track id of each pixel, 0 for none. Its dtype is the smallest
@@ -50,15 +55,15 @@ class VideoInstances:
         class_names: The class names the track `labels` index (an open-vocabulary detector: the text's names).
     """
 
-    labels: torch.Tensor
+    labels: torch.Tensor | np.ndarray
     tracks: tuple[ObjectTracks, ...]
-    held: tuple[torch.Tensor, ...]
-    ids: torch.Tensor
+    held: tuple[torch.Tensor | np.ndarray, ...]
+    ids: torch.Tensor | np.ndarray
     class_names: tuple[str, ...]
 
     __repr__ = short_repr
 
-    def mask(self, track_id: int) -> torch.Tensor:
+    def mask(self, track_id: int) -> torch.Tensor | np.ndarray:
         """`[T, H, W]` bool mask of one track over the video (all False where it is not seen)."""
         return self.labels == track_id
 
@@ -132,54 +137,84 @@ def segment_instances(  # noqa: PLR0913 - the video, the prompt, the two models 
     det = detection.load(detector, mode=mode, device=device) if isinstance(detector, str) else detector
     sam = task.load(segmenter, mode=mode, device=device) if isinstance(segmenter, str) else segmenter
     text_query, keep = query(det, names)
-    clip = Clip(as_frames(frames), det.device)
+    clip = Clip(as_frames(frames), input_device(det))
     t_count, (h, w) = clip.shape[0], clip.shape[-2:]
     step = (lambda done: progress(done, 2 * t_count)) if progress is not None else None
+    outputs = arrays.get_outputs()
     per_frame = track_clip(
-        clip, det, text=text_query, keep=keep, score_threshold=score_threshold, hold=hold, progress=step, **tracker
+        clip,
+        det,
+        text=text_query,
+        keep=keep,
+        score_threshold=score_threshold,
+        hold=hold,
+        progress=step,
+        outputs="numpy",
+        **tracker,
     )
-    labels = torch.zeros(t_count, h, w, dtype=torch.uint8)  # widened when an id does not fit
+    labels = np.zeros((t_count, h, w), dtype=np.uint8)  # widened when an id does not fit
     tracks, held = [], []
     for t, ft in enumerate(per_frame):
-        both = ft.both()
+        both: Any = ft.both()  # NumPy: the tracks were asked for as arrays
         boxes, ok = clip_boxes(both.boxes, (h, w))
-        flag = torch.arange(len(both)) >= len(ft.tracks)
-        sel = ok.nonzero().flatten()
+        flag = np.arange(len(both)) >= len(ft.tracks)
+        sel = ok.nonzero()[0]
         tracks.append(_select(both, sel, boxes))
         held.append(flag[sel])
         if len(sel):
-            image = clip[[t]][0].to(sam.device)
-            masks = sam(image, input_boxes=boxes[sel].tolist(), multimask_output=False).masks[:, 0].cpu()
+            masks = _masks(sam, clip[[t]][0], boxes[sel].tolist())
             labels = _fit(labels, int(both.ids[sel].max()))
             labels[t] = _paint(masks, both.ids[sel], boxes[sel], labels.dtype)
         if step is not None:
             step(t_count + t + 1)
     class_names = tuple(names) if text_query is not None else tuple(getattr(det, "class_names", ()))
-    return VideoInstances(labels, tuple(tracks), tuple(held), _seen(labels), class_names)
+    result = VideoInstances(labels, tuple(tracks), tuple(held), _seen(labels), class_names)
+    return result if outputs == "numpy" else _as_tensors(result)
 
 
-def _select(t: ObjectTracks, sel: torch.Tensor, boxes: torch.Tensor) -> ObjectTracks:
+def _masks(sam: Any, frame: Any, boxes: list[list[float]]) -> np.ndarray:  # noqa: ANN401 - see the callers
+    """`[K, H, W]` bool masks of the box prompts in one frame (`frame` is `[3, H, W]` float32 in `[0, 1]`)."""
+    # a tensor goes to the segmenter's device; an array runner's NumPy frame is HWC
+    image = frame.to(sam.device) if arrays.is_tensor(frame) else np.ascontiguousarray(frame.transpose(1, 2, 0))
+    masks = sam(image, input_boxes=boxes, multimask_output=False).masks[:, 0]
+    return arrays.to_numpy(masks)
+
+
+def _as_tensors(r: VideoInstances) -> VideoInstances:
+    """`r` (NumPy arrays) with torch tensors, as the CPU result of a torch run."""
+    from fastforks.detection._tracks import ObjectTracks  # noqa: PLC0415 - typing import above
+
+    def t(x: Any) -> torch.Tensor:  # noqa: ANN401 - the NumPy arrays above
+        return torch.from_numpy(x)
+
+    tracks = tuple(
+        ObjectTracks(t(k.ids), t(k.boxes), t(k.scores), None if k.labels is None else t(k.labels)) for k in r.tracks
+    )
+    return VideoInstances(t(r.labels), tracks, tuple(t(h) for h in r.held), t(r.ids), r.class_names)
+
+
+def _select(t: Any, sel: np.ndarray, boxes: np.ndarray) -> ObjectTracks:  # noqa: ANN401 - NumPy `ObjectTracks`
     from fastforks.detection._tracks import ObjectTracks  # noqa: PLC0415 - typing import above
 
     return ObjectTracks(t.ids[sel], boxes[sel], t.scores[sel], None if t.labels is None else t.labels[sel])
 
 
-def _fit(labels: torch.Tensor, top: int) -> torch.Tensor:
+def _fit(labels: np.ndarray, top: int) -> np.ndarray:
     """`labels`, widened to the smallest of uint8, int16, int32, int64 that holds the id `top`."""
-    if top <= torch.iinfo(labels.dtype).max:
+    if top <= np.iinfo(labels.dtype).max:
         return labels
-    return labels.to(next(d for d in (torch.int16, torch.int32, torch.int64) if top <= torch.iinfo(d).max))
+    return labels.astype(next(d for d in (np.int16, np.int32, np.int64) if top <= np.iinfo(d).max))
 
 
-def _paint(masks: torch.Tensor, ids: torch.Tensor, boxes: torch.Tensor, dtype: torch.dtype) -> torch.Tensor:
+def _paint(masks: np.ndarray, ids: np.ndarray, boxes: np.ndarray, dtype: np.dtype | type) -> np.ndarray:
     """`[H, W]` label map: each mask painted with its id, largest box first (smaller objects stay on top)."""
     area = (boxes[:, 2] - boxes[:, 0]) * (boxes[:, 3] - boxes[:, 1])
-    out = torch.zeros(masks.shape[-2:], dtype=dtype)
-    for k in area.argsort(descending=True, stable=True).tolist():
+    out = np.zeros(masks.shape[-2:], dtype=dtype)
+    for k in np.argsort(-area, kind="stable").tolist():
         out[masks[k]] = int(ids[k])
     return out
 
 
-def _seen(labels: torch.Tensor) -> torch.Tensor:
-    ids = torch.unique(labels).to(torch.int64)
+def _seen(labels: np.ndarray) -> np.ndarray:
+    ids = np.unique(labels).astype(np.int64)
     return ids[ids != 0]

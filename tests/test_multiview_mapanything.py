@@ -3,13 +3,14 @@
 import math
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
 import torch
 
 from fastforks._core.errors import OptionsError
 from fastforks._core.kernels import linear
 from fastforks.kernels import map_geometry
-from fastforks.multiview.models.mapanything import model
+from fastforks.multiview.models.mapanything import mlx, model
 
 
 def test_stream_requires_cuda_before_checkpoint_load() -> None:
@@ -18,8 +19,28 @@ def test_stream_requires_cuda_before_checkpoint_load() -> None:
         model.Portable(ctx)  # ty: ignore[invalid-argument-type]
 
 
+def test_glu_rows_fallback_matches_packed_swiglu() -> None:
+    # Kernels keeps w12 / b12 in vit_gemm.swiglu_rows order; its non-epilogue path must undo that order.
+    gen = torch.Generator().manual_seed(3)
+    x, w, b = (torch.randn(s, generator=gen) for s in ((5, 16), (64, 16), (64,)))
+    rows = model._w12_order("3.mlp.w12.weight", w, glu_rows=True)
+    assert model._w12_order("3.mlp.w3.weight", w, glu_rows=True) is w
+    got = model.Kernels.swiglu_in(None, x, rows, model._w12_order("mlp.w12.bias", b, glu_rows=True))  # ty: ignore[invalid-argument-type]
+    gate, up = torch.nn.functional.linear(x, w, b).chunk(2, -1)
+    torch.testing.assert_close(got, torch.nn.functional.silu(gate) * up, atol=1e-6, rtol=1e-6)
+
+
+@pytest.mark.parametrize(("src", "dst"), [((392, 518), (120, 160)), ((518, 350), (301, 203)), ((14, 28), (97, 211))])
+def test_mlx_nearest_matches_torch(src: tuple[int, int], dst: tuple[int, int]) -> None:
+    # the MLX runner resizes the mask back to the input size on the host, picking torch's pixels
+    a = np.arange(2 * math.prod(src), dtype=np.float32).reshape(2, *src)
+    want = torch.nn.functional.interpolate(torch.from_numpy(a)[:, None], dst, mode="nearest")[:, 0]
+    np.testing.assert_array_equal(mlx.nearest(a, dst), want.numpy())
+
+
 @pytest.mark.gpu
-def test_staged_block_order_and_precision(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("glu_rows", [False, True])
+def test_staged_block_order_and_precision(monkeypatch: pytest.MonkeyPatch, *, glu_rows: bool) -> None:
     monkeypatch.setattr(model, "DIM", 8)
     enc = torch.nn.ModuleList([model._Block(), model._Block()])
     info = torch.nn.ModuleList([model._Block()])
@@ -27,9 +48,9 @@ def test_staged_block_order_and_precision(monkeypatch: pytest.MonkeyPatch) -> No
     for i, block in enumerate([*enc, *info]):
         # Values distinguish blocks after buffer reuse; retain sub-half precision in info-sharing LayerScale.
         block.ls1.gamma.data.fill_(i + 0.1234567)
-    host = model._host_blocks(enc, info, torch.float16)
-    resident = model._resident(enc, torch.float16, dev, info=False) + model._resident(
-        info, torch.float16, dev, info=True
+    host = model._host_blocks(enc, info, torch.float16, glu_rows=glu_rows)
+    resident = model._resident(enc, torch.float16, dev, info=False, glu_rows=glu_rows) + model._resident(
+        info, torch.float16, dev, info=True, glu_rows=glu_rows
     )
     for _ in range(2):
         for expected, state in zip(resident, host.run(dev), strict=True):

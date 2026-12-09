@@ -37,9 +37,12 @@ def test_crop_reads_the_right_pixels_above_2_pow_24_pixels():
     assert torch.equal(got[0][:, ys][:, :, xs], want)
 
 
-def test_boxes_whose_size_overflows_float32_are_rejected():
+@pytest.mark.parametrize(
+    "box", [[-3e38, -3e38, 3e38, 3e38], [-3e38, 0, 0, 10], [3e38, 0, 3e38, 10], [0, 0, float("nan"), 1]]
+)
+def test_boxes_whose_crop_overflows_float32_are_rejected(box):
     with pytest.raises(InputError, match="non-finite"):
-        _api._boxes_tensor([[-3e38, -3e38, 3e38, 3e38]], torch.device("cpu"))
+        _api._boxes_tensor([box], torch.device("cpu"))
 
 
 @pytest.mark.parametrize("labels", sorted(rtmpose.FLIP))
@@ -136,6 +139,16 @@ def test_in_buckets_runs_bucket_sized_batches_in_order(people):
     assert torch.equal(in_buckets(forward, crops), crops * 2)
     assert set(seen) <= set(BUCKETS)
     assert sum(seen) - people < BUCKETS[-1]
+
+
+@pytest.mark.parametrize("layout", [torch.channels_last, torch.contiguous_format])
+def test_in_buckets_keeps_the_crops_layout(layout):
+    # a channels-last network fed NCHW padding ran 6 ms slower (NLF kernels, 5 crops padded to 8)
+    crops = torch.rand(5, 3, 4, 6).contiguous(memory_format=layout)
+    seen = []
+    got = in_buckets(lambda x: seen.append(x.is_contiguous(memory_format=layout)) or x + 1, crops)
+    assert seen == [True]
+    assert torch.equal(got, crops + 1)
 
 
 @pytest.mark.gpu

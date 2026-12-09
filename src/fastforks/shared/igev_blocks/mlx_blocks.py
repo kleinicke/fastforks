@@ -8,7 +8,7 @@ families share:
 - `context`: the context encoder (`MultiBasicEncoder`, batch norms), per level `(net, inp)`;
 - `hourglass`: the 3-D cost aggregation with its image-feature gates (`FeatureAtt`);
 - `GeoLookup`: the combined geometry / all-pairs correlation volume and its 1-D lookups (`FastGeoEncodingVolume`);
-- `gru`: `ConvGRU` with the z / r convolutions as one, `pool2x`, `interp`.
+- `gru`: `ConvGRU` with the z / r convolutions as one (`gru_gates`, `gru_hidden`), `pool2x`, `interp`.
 
 Instance norms take float32 statistics; everything else runs in the activations' dtype.
 """
@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from fastforks._core.mlx import mx
+from fastforks._core.mlx import fixed_mean, mx
 from fastforks.kernels.graph_mlx.ops import bilinear_nhwc, depthwise, linear_sample
 from fastforks.shared import mlx_port, mlx_skeleton
 from fastforks.shared.mlx_strips import _conv_transpose3d_phases
@@ -42,6 +42,8 @@ __all__ = [
     "feature",
     "gate",
     "gru",
+    "gru_gates",
+    "gru_hidden",
     "hourglass",
     "inorm",
     "interp",
@@ -85,8 +87,8 @@ def inorm(x: mx.array) -> mx.array:
     """`nn.InstanceNorm2d/3d(affine=False)` of a channels-last map: float32 statistics, one rounding."""
     xf = x.astype(mx.float32)
     axes = tuple(range(1, x.ndim - 1))  # every spatial axis (3D volumes: D, H, W)
-    mean = xf.mean(axis=axes, keepdims=True)
-    var = mx.square(xf - mean).mean(axis=axes, keepdims=True)
+    mean = fixed_mean(xf, axes)
+    var = fixed_mean(mx.square(xf - mean), axes)
     return ((xf - mean) * mx.rsqrt(var + IN_EPS)).astype(x.dtype)
 
 
@@ -279,6 +281,29 @@ def conv(x: mx.array, c: Conv) -> mx.array:
     return mx.conv2d(x, w, stride=stride, padding=padding) + b
 
 
+def column_bias(c: Conv, width: int) -> Conv:
+    """`c` of one output channel with its bias repeated over a `width` wide output map (the same bits).
+
+    A size-1 bias is written into the compiled Metal code: one library per head instead of one for all.
+    """
+    w, b, stride, padding = c
+    return w, mx.full((width, 1), b.item(), b.dtype), stride, padding
+
+
+def wide_conv(x: mx.array, c: Conv, run: Callable[[mx.array, Conv], mx.array] = conv) -> mx.array:
+    """`run(x, c)` of a context convolution on unnormalised features: float32, saturated to `x`'s dtype's finite range.
+
+    MLX's float16 Winograd overflows in its transforms on inputs in the hundreds (even for outputs near 1) and on
+    large outputs, and the NaNs it makes spread over the whole disparity map. Context convolutions run once per pair.
+    """
+    if x.dtype == mx.float32:
+        return run(x, c)
+    w, b, stride, padding = c
+    y = run(x.astype(mx.float32), (w.astype(mx.float32), b.astype(mx.float32), stride, padding))
+    top = mx.finfo(x.dtype).max
+    return mx.clip(y, -top, top).astype(x.dtype)
+
+
 def deconv(x: mx.array, c: Conv) -> mx.array:
     """A transposed 2-D convolution (`[Cout, kh, kw, Cin]`) or 3-D one (`[Cin, Cout, kd, kh, kw]`, stride 2)."""
     w, b, stride, padding = c
@@ -402,10 +427,19 @@ def interp(x: mx.array, size: tuple[int, int]) -> mx.array:
 
 def gru(h: mx.array, ctx: list[mx.array], x: mx.array, m: tuple[Conv, Conv]) -> mx.array:
     """`ConvGRU(h, cz, cr, cq, *x)` with `x` already concatenated; `ctx[0]` is `[cz | cr]` (one array)."""
-    zr = mx.sigmoid(conv(mx.concatenate([h, x], axis=-1), m[0]) + ctx[0])
+    return gru_hidden(h, gru_gates(h, ctx[0], x, m[0]), ctx[1], x, m[1])
+
+
+def gru_gates(h: mx.array, czr: mx.array, x: mx.array, c: Conv) -> mx.array:
+    """The first half of `gru`: the gates `[z | r]`."""
+    return mx.sigmoid(conv(mx.concatenate([h, x], axis=-1), c) + czr)
+
+
+def gru_hidden(h: mx.array, zr: mx.array, cq: mx.array, x: mx.array, c: Conv) -> mx.array:
+    """The second half of `gru`: the new hidden state from the gates."""
     k = h.shape[-1]
     z, r = zr[..., :k], zr[..., k:]
-    q = mx.tanh(conv(mx.concatenate([r * h, x], axis=-1), m[1]) + ctx[1])
+    q = mx.tanh(conv(mx.concatenate([r * h, x], axis=-1), c) + cq)
     return h + z * (q - h)
 
 
@@ -462,7 +496,8 @@ class GeoLookup:
         dsp = disp.reshape(-1, 1)
         out = []
         for i in range(n):
-            sc = 1.0 / 2**i
+            # an array, not a Python float: a float is written into the compiled Metal code (one library per level)
+            sc = mx.full(dsp.shape, 1.0 / 2**i, mx.float32)
             out.append(linear_sample(geo[i], dsp * sc + dx))
             out.append(linear_sample(corr[i], coords * sc - dsp * sc + dx))
         return mx.concatenate(out, axis=1).reshape(1, h, w, -1)

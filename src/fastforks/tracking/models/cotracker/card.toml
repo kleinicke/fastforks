@@ -34,7 +34,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["fvm_conv", "cotracker_corr"]  # correlation MLP and update-transformer GEMMs with fused bias / GELU / residual epilogues, fp16 accumulation
+kernels = ["fvm_conv", "cotracker_corr", "locotrack_sample", "cotracker_window"]  # correlation MLP and update-transformer GEMMs with fused bias / GELU / residual epilogues, fused InstanceNorm + ReLU in the encoder, fp16 accumulation
 
 [[papers]]
 title = "CoTracker3: Simpler and Better Point Tracking by Pseudo-Labelling Real Videos"

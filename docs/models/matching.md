@@ -17,18 +17,18 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`dedode-v2-b`](#dedode) | yes | 189, 1.7x | 1246, 0.63x |
 | [`dedode-v2-g`](#dedode) | yes | 332, 2.0x | 1984, 0.8x |
 | [`disk-lightglue`](#lightglue) | yes | 49.2, 2.4x | 778, 0.32x |
-| [`loftr-indoor`](#loftr) | yes | 86.0, 2.8x | 806, 0.42x |
-| [`loftr-outdoor`](#loftr) | yes | 85.8, 2.8x | 806, 0.43x |
+| [`loftr-indoor`](#loftr) | yes | 61.3, 3.9x | 878, 0.46x |
+| [`loftr-outdoor`](#loftr) | yes | 61.2, 3.9x | 878, 0.47x |
 | [`loma-b`](#loma) | yes | 261, 1.5x | 1676, 0.48x |
 | [`loma-b128`](#loma) | yes | 113, 2.0x | 860, 0.51x |
 | [`loma-b64`](#loma) | yes | 103, 1.9x | 748, 0.59x |
 | [`loma-g`](#loma) | yes | 305, 1.4x | 1930, 0.47x |
 | [`loma-l`](#loma) | yes | 270, 1.5x | 1732, 0.48x |
 | [`loma-r`](#loma) | yes | 260, 1.5x | 1676, 0.48x |
-| [`romav1`](#romav1) | yes | 218, 1.8x | 1738, 0.42x |
+| [`romav1`](#romav1) | yes | 201, 1.9x | 1738, 0.42x |
 | [`romav2`](#romav2) | yes | 350, 2.1x | 2460, 0.24x |
-| [`xfeat`](#xfeat) | yes | 17.1, 0.5x | 352, 2.0x |
-| [`xfeat-lighterglue`](#xfeat) | yes | 32.8, 0.7x | 478, 1.0x |
+| [`xfeat`](#xfeat) | yes | 6.59, 1.3x | 152, 0.87x |
+| [`xfeat-lighterglue`](#xfeat) | yes | 20.0, 1.2x | 478, 1.0x |
 
 <a id="flexglue"></a>
 
@@ -149,8 +149,8 @@ CPU, float32: max |diff| <= 3e-05 vs the original. GPU, portable float32 and ker
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `aliked-lightglue` | 0.00297 / 0.00889 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@f075827d68c6:sm_120` |
-| `disk-lightglue` | 0.00909 / 0.5 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@f075827d68c6:sm_120` |
+| `aliked-lightglue` | 0.00297 / 0.00898 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120` |
+| `disk-lightglue` | 0.00933 / 0.5 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120` |
 
 ### Limitations
 
@@ -219,8 +219,8 @@ CPU, float32: max |diff| <= 0.011 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `dedode-v2-b` | 0.002 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dual_softmax@8f8c56467b1f:sm_120`, `igev@f075827d68c6:sm_120` |
-| `dedode-v2-g` | 0.002 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dual_softmax@8f8c56467b1f:sm_120`, `igev@f075827d68c6:sm_120` |
+| `dedode-v2-b` | 0.002 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dual_softmax@8f8c56467b1f:sm_120`, `igev@9e0975f1e04d:sm_120` |
+| `dedode-v2-g` | 0.002 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dual_softmax@8f8c56467b1f:sm_120`, `igev@9e0975f1e04d:sm_120` |
 
 ### Limitations
 
@@ -242,8 +242,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `loftr-outdoor` | synthetic (768x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | 241<br>110<br>85.8<br>176<br>199 (ResNetFPN with eager coarse and fine matching) | 1739 / 1870<br>733 / 944<br>734 / 806<br>1149 / 1232<br>2206 / 2958 |
-| `loftr-indoor` | synthetic (768x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | 242<br>110<br>86.0<br>71.0<br>199 (ResNetFPN with eager coarse and fine matching) | 1751 / 1910<br>740 / 944<br>740 / 806<br>634 / 684<br>2218 / 2962 |
+| `loftr-outdoor` | synthetic (768x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | 241<br>110<br>61.2<br>176<br>199 (ResNetFPN with eager coarse and fine matching) | 1739 / 1870<br>733 / 1396<br>645 / 878<br>1149 / 1232<br>2206 / 2958 |
+| `loftr-indoor` | synthetic (768x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | 242<br>110<br>61.3<br>71.0<br>199 (ResNetFPN with eager coarse and fine matching) | 1751 / 1910<br>740 / 1396<br>651 / 878<br>634 / 684<br>2218 / 2962 |
 
 <details><summary>Details</summary>
 
@@ -253,7 +253,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/zju3dv/LoFTR/blob/df7ca80f917334b94cfbe32cc2901e09a80e70a8/LICENSE ; https://huggingface.co/kornia/loftr/tree/0fb3b456cf176746709c38fa9cf80695a1c82dac
 - Training data: MegaDepth (Internet photo collections with SfM / MVS depth) (loftr-outdoor: MegaDepth. loftr-indoor: ScanNet (ScanNet terms of use: non-commercial research), README training section.)
 - Options: `long_side` = 840 (>= 0)
-- Kernel libraries: `dual_softmax`, `igev`, `cutlass_conv`, `cudnn_hacc`
+- Kernel libraries: `dual_softmax`, `igev`, `cutlass_conv`, `cudnn_hacc`, `fvm_conv`, `sr_norm`
 - Variants: `loftr-outdoor`, `loftr-indoor`
 - Public ONNX / TensorRT export is unavailable for `loftr-outdoor` (torch.export stops at a data-dependent branch (loftr.py:190)).
 - Public TensorRT export is unavailable for `loftr-indoor` (fixed 768 x 1024 TensorRT loses 5.27 AUC@20 points in FP16 and 2.58 AUC@10 points in FP32 on ScanNet).
@@ -288,8 +288,8 @@ CPU, float32: max |diff| <= 3e-05 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `loftr-outdoor` | 0.00211 / 0.01445 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dual_softmax@8f8c56467b1f:sm_120`, `igev@f075827d68c6:sm_120` |
-| `loftr-indoor` | 0.00174 / 0.01007 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dual_softmax@8f8c56467b1f:sm_120`, `igev@f075827d68c6:sm_120` |
+| `loftr-outdoor` | 0.00215 / 0.01472 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dual_softmax@8f8c56467b1f:sm_120`, `fvm_conv@f1d064e539e1:sm_120`, `igev@9e0975f1e04d:sm_120`, `sr_norm@3049893632b0:sm_120` |
+| `loftr-indoor` | 0.00166 / 0.00956 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dual_softmax@8f8c56467b1f:sm_120`, `fvm_conv@f1d064e539e1:sm_120`, `igev@9e0975f1e04d:sm_120`, `sr_norm@3049893632b0:sm_120` |
 
 ### Limitations
 
@@ -392,12 +392,12 @@ CPU, float32: max |diff| <= 0.011 vs the original. GPU, portable bfloat16 and ke
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `loma-b` | 0.00655 / 0.3415 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@f075827d68c6:sm_120`, `loma_descriptor@a249ce2993af:sm_120` |
-| `loma-b64` | 0.00728 / 0.37323 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@f075827d68c6:sm_120`, `loma_descriptor@a249ce2993af:sm_120` |
-| `loma-b128` | 0.00655 / 0.3415 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@f075827d68c6:sm_120`, `loma_descriptor@a249ce2993af:sm_120` |
-| `loma-l` | 0.00655 / 0.3415 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@f075827d68c6:sm_120`, `loma_descriptor@a249ce2993af:sm_120` |
-| `loma-g` | 0.00655 / 0.3415 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@f075827d68c6:sm_120`, `loma_descriptor@a249ce2993af:sm_120` |
-| `loma-r` | 0.00655 / 0.3415 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@f075827d68c6:sm_120`, `loma_descriptor@a249ce2993af:sm_120` |
+| `loma-b` | 0.00655 / 0.3415 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `loma_descriptor@a249ce2993af:sm_120` |
+| `loma-b64` | 0.00728 / 0.37323 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `loma_descriptor@a249ce2993af:sm_120` |
+| `loma-b128` | 0.00655 / 0.3415 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `loma_descriptor@a249ce2993af:sm_120` |
+| `loma-l` | 0.00655 / 0.3415 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `loma_descriptor@a249ce2993af:sm_120` |
+| `loma-g` | 0.00655 / 0.3415 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `loma_descriptor@a249ce2993af:sm_120` |
+| `loma-r` | 0.00655 / 0.3415 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `loma_descriptor@a249ce2993af:sm_120` |
 
 ### Limitations
 
@@ -421,7 +421,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `romav1` | synthetic (768x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 386<br>377<br>218<br>247<br>public API unavailable | 3887 / 4094<br>1597 / 1738<br>1597 / 1738<br>1348 / 1476<br>– |
+| `romav1` | synthetic (768x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 386<br>377<br>201<br>247<br>public API unavailable | 3887 / 4094<br>1597 / 1738<br>1601 / 1738<br>1348 / 1476<br>– |
 
 <details><summary>Details</summary>
 
@@ -440,7 +440,7 @@ Commercial use: yes.
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `romav1` 3000x4000 (1.9 GiB peak allocated, 2.2 reserved)
 - `romav1` 768x1024, first call: portable + torch.compile 698 s (cold Inductor cache).
 - `romav1` original 768x1024: the authors' mixed-precision option (float16); upstream RoMa v1 match, one direction; local correlation: upstream's plain-torch path (use_custom_corr off)
-- `romav1` portable 768x1024, kernels 768x1024: The matched portable and kernels runs each save 122 MiB peak allocation. Warp and certainty match bitwise on synthetic input and four MegaDepth stress pairs.
+- `romav1` portable 768x1024: The matched portable and kernels runs each save 122 MiB peak allocation. Warp and certainty match bitwise on synthetic input and four MegaDepth stress pairs.
 - `romav1` load / first call: original 6.28 s / 2.57 s, portable 2.34 s / 0.918 s, kernels 3.17 s / 1.026 s
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
 
@@ -542,8 +542,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `xfeat` | synthetic (768x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | 8.89<br>10.6<br>17.1<br>5.65<br>5.50 (standalone image CNN, eager keypoint selection and matching) | 128 / 174<br>122 / 154<br>296 / 352<br>186 / 212<br>268 / 416 |
-| `xfeat-lighterglue` | synthetic (768x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 23.6<br>31.8<br>32.8<br>16.2<br>public API unavailable | 448 / 478<br>444 / 476<br>445 / 478<br>262 / 278<br>– |
+| `xfeat` | synthetic (768x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | 8.89<br>8.14<br>6.59<br>5.65<br>5.50 (standalone image CNN, eager keypoint selection and matching) | 128 / 174<br>122 / 154<br>132 / 152<br>186 / 212<br>268 / 416 |
+| `xfeat-lighterglue` | synthetic (768x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 23.6<br>21.5<br>20.0<br>16.2<br>public API unavailable | 448 / 478<br>444 / 478<br>445 / 478<br>262 / 278<br>– |
 
 <details><summary>Details</summary>
 
@@ -555,16 +555,15 @@ Commercial use: yes.
 - Options: `max_keypoints` = 4096 (>= 1), `long_side` = 0 (>= 0)
 - Kernel libraries: `keypoint_nms`
 - Variants: `xfeat`, `xfeat-lighterglue`
-- Public ONNX / TensorRT export is unavailable for `xfeat`, `xfeat-lighterglue` (torch.export stops at a data-dependent branch (NMS / keypoint selection)).
+- Public ONNX / TensorRT export is unavailable for `xfeat` (torch.export stops at a data-dependent branch (NMS / keypoint selection)).
+- Public ONNX / TensorRT export is unavailable for `xfeat-lighterglue` (torch.export stops at the data-dependent torch.nonzero keypoint selection (net/xfeat.py lines 90 and 214, model.py line 209); a fixed-k masked selection would change the output semantics).
 - Outputs: keypoints1, keypoints2, pairs, scores
 - Input size: any H x W >= 32, padded to a multiple of 32
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `xfeat` 3000x4000 (1.0 GiB peak allocated, 1.2 reserved); `xfeat-lighterglue` 3000x4000 (1.0 GiB peak allocated, 1.2 reserved)
 - `xfeat` 768x1024, first call: portable + torch.compile 31 s (cold Inductor cache), TensorRT fp32 12 s (ONNX + engine).
 - `xfeat-lighterglue` 768x1024, first call: portable + torch.compile 40 s (cold Inductor cache).
 - `xfeat` original 768x1024: torch.autocast(float16) around the call; upstream XFeat.detectAndCompute + mnn, top_k 4096
-- `xfeat` portable 768x1024, kernels 768x1024: Convolution and BatchNorm run separately to preserve the reference pose accuracy.
 - `xfeat-lighterglue` original 768x1024: torch.autocast(float16) around the call; upstream XFeat.detectAndCompute + lighterglue, top_k 4096
-- `xfeat-lighterglue` portable 768x1024, kernels 768x1024: Convolution and BatchNorm run separately to preserve the reference pose accuracy.
 - `xfeat` load / first call: original 1.51 s / 0.629 s, portable 0.16 s / 0.74 s, kernels 0.17 s / 0.638 s
 - `xfeat-lighterglue` load / first call: original 1.46 s / 0.692 s, portable 0.25 s / 0.681 s, kernels 0.16 s / 0.727 s
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
@@ -589,8 +588,8 @@ CPU, float32: max |diff| <= 3e-05 vs the original. GPU, float32 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `xfeat` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.10.0+cu130 | `keypoint_nms@3cfcd62bc9a5:sm_120` |
-| `xfeat-lighterglue` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.10.0+cu130 | `keypoint_nms@3cfcd62bc9a5:sm_120` |
+| `xfeat` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `keypoint_nms@3197f5fcd2db:sm_120` |
+| `xfeat-lighterglue` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `keypoint_nms@3197f5fcd2db:sm_120` |
 
 ### Limitations
 
@@ -598,7 +597,7 @@ CPU, float32: max |diff| <= 3e-05 vs the original. GPU, float32 (the default), p
 - One image pair per call internally (batches run pair by pair); the keypoint counts differ per image.
 - Whole-model ONNX and TensorRT export stops at the data-dependent keypoint counts. `torch.compile` runs with graph breaks.
 - `xfeat` (mutual nearest neighbours) has no learned confidence: its scores are the descriptors' cosine similarities.
-- On CUDA, kernels uses IEEE FP32 convolutions. Portable follows PyTorch's cuDNN precision setting. Both modes returned identical keypoints, matches and scores on 32 checked MegaDepth pairs when they used the same convolution precision.
+- On CUDA, kernels uses IEEE FP32 convolutions (wide 3 x 3 ones as im2col + FP32 GEMM). Portable follows PyTorch's cuDNN precision setting. On 32 checked MegaDepth pairs, kernels kept 99.999 % of the keypoints and 99.7-100 % of the matches of portable at IEEE FP32.
 
 </details>
 

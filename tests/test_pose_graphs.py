@@ -103,7 +103,9 @@ def test_replay_matches_eager(ref: str) -> None:
     boxes = BOXES.cuda()
     with torch.inference_mode():
         want_x = r(x, boxes)  # first call: eager, with the GEMM dispatch of a capture (`graph_sized`)
-        first = r(x, boxes)  # second call: captures (3 people -> the 4 bucket)
+        for _ in range(cache._capture_after - 1):  # later on cudnn_hacc plans (`cudnn_hacc.capture_after`)
+            r(x, boxes)
+        first = r(x, boxes)  # captures (3 people -> the 4 bucket)
         assert len(cache.graphs) == 1, f"no graph captured (failed: {list(cache._failed)})"
         second = r(y, boxes)  # replay with new data
         want_y = _eager(r, y, boxes)

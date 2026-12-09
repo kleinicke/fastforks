@@ -14,16 +14,16 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 |---|---|---|---|
 | [`alltracker`](#alltracker) | yes | 213, 2.3x | 1068, 0.46x |
 | [`alltracker-tiny`](#alltracker) | yes | 217, 2.0x | 1166, 0.53x |
-| [`bootstapir`](#tapir) | yes | 191, 1.3x | 568, 0.73x |
-| [`cotracker3-offline`](#cotracker) | no | 154, 1.6x | 882, 0.36x |
-| [`cotracker3-online`](#cotracker) | no | 176, 1.9x | 888, 0.47x |
-| [`locotrack-b`](#locotrack) | yes | 109, 1.9x | 600, 0.77x |
-| [`locotrack-s`](#locotrack) | yes | 151, 1.3x | 642, 0.79x |
-| [`tapir`](#tapir) | yes | 141, 1.3x | 548, 0.95x |
-| [`tapnext`](#tapnext) | yes | 381, 2.4x | 1254, 0.66x |
+| [`bootstapir`](#tapir) | yes | 118, 2.1x | 676, 0.87x |
+| [`cotracker3-offline`](#cotracker) | no | 132, 1.9x | 1124, 0.45x |
+| [`cotracker3-online`](#cotracker) | no | 150, 2.2x | 968, 0.51x |
+| [`locotrack-b`](#locotrack) | yes | 67.0, 3.0x | 628, 0.8x |
+| [`locotrack-s`](#locotrack) | yes | 49.8, 3.9x | 604, 0.74x |
+| [`tapir`](#tapir) | yes | 87.7, 2.1x | 578, 1.0x |
+| [`tapnext`](#tapnext) | yes | 324, 2.8x | 858, 0.45x |
 | [`tapnext-pp`](#tapnext) | yes | 382, 3.9x | 1074, 0.63x |
-| [`track-on-r`](#track_on) | yes | 1064, 1.9x | 1156, 0.6x |
-| [`track-on2`](#track_on) | yes | 1073, 1.8x | 1158, 0.74x |
+| [`track-on-r`](#track_on) | yes | 804, 2.5x | 1150, 0.6x |
+| [`track-on2`](#track_on) | yes | 819, 2.4x | 1150, 0.74x |
 
 <a id="alltracker"></a>
 
@@ -107,8 +107,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `bootstapir` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 243<br>233<br>191<br>183<br>13.2 | 639 / 774<br>499 / 568<br>499 / 568<br>758 / 832<br>492 / 532 |
-| `tapir` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 187<br>182<br>141<br>131<br>6.47 | 498 / 574<br>463 / 548<br>463 / 548<br>630 / 752<br>361 / 406 |
+| `bootstapir` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 243<br>226<br>118<br>183<br>13.2 | 639 / 774<br>507 / 768<br>508 / 676<br>758 / 832<br>492 / 532 |
+| `tapir` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 187<br>174<br>87.7<br>131<br>6.47 | 498 / 574<br>456 / 668<br>457 / 578<br>630 / 752<br>361 / 406 |
 
 <details><summary>Details</summary>
 
@@ -125,7 +125,6 @@ Commercial use: yes.
 - `bootstapir` 480x854, first call: portable + torch.compile 207 s (cold Inductor cache), TensorRT fp16 65 s (ONNX + engine).
 - `tapir` 480x854, first call: portable + torch.compile 169 s (cold Inductor cache), TensorRT fp16 55 s (ONNX + engine).
 - `bootstapir` original 480x854: the authors' mixed-precision option (float16); upstream BootsTAPIR, offline (whole video); frames resized to 256 x 256
-- `bootstapir` portable 480x854, kernels 480x854: 24 frames with 256 queries. Both modes exactly match the baseline on this synthetic clip, three labeled TAP-Vid DAVIS clips and a 96-frame synthetic clip. The longer clip reserves 292 to 294 MiB less CUDA memory.
 - `tapir` original 480x854: the authors' mixed-precision option (float16); upstream TAPIR, offline (whole video); frames resized to 256 x 256
 - `bootstapir` load / first call: original 0.6 s / 0.901 s, portable 0.32 s / 0.8 s, kernels 1.14 s / 0.659 s
 - `tapir` load / first call: original 0.35 s / 0.827 s, portable 0.19 s / 0.836 s, kernels 1.13 s / 0.688 s
@@ -149,8 +148,8 @@ CPU, float32: max |diff| <= 3.5e-05 vs the original. GPU, float16 (the default),
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `bootstapir` | 0.00524 / 0.01845 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@f1d064e539e1:sm_120` |
-| `tapir` | 0.0036 / 0.01425 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@f1d064e539e1:sm_120` |
+| `bootstapir` | 0.00586 / 0.0221 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@f1d064e539e1:sm_120` |
+| `tapir` | 0.00437 / 0.01497 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@f1d064e539e1:sm_120` |
 
 ### Limitations
 
@@ -170,8 +169,8 @@ Commercial use: **no** (code: CC-BY-NC-4.0 (noncommercial); weights: CC-BY-NC-4.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `cotracker3-offline` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 244<br>162<br>154<br>135<br>25.9 | 2221 / 2480<br>755 / 882<br>757 / 882<br>755 / 902<br>519 / 586 |
-| `cotracker3-online` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 328<br>184<br>176<br>159<br>public API unavailable | 1659 / 1886<br>755 / 906<br>757 / 888<br>701 / 846<br>– |
+| `cotracker3-offline` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 244<br>159<br>132<br>135<br>25.9 | 2221 / 2480<br>756 / 1014<br>666 / 1124<br>755 / 902<br>519 / 586 |
+| `cotracker3-online` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 328<br>180<br>150<br>159<br>public API unavailable | 1659 / 1886<br>756 / 1018<br>666 / 968<br>701 / 846<br>– |
 | `cotracker3-online` | Synthetic video (8x256x256) | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>97.2<br>–<br>50.3 (fixed eight-frame graph with 16 queries) | –<br>936 / 1298<br>–<br>456 / 472 |
 
 <details><summary>Details</summary>
@@ -181,7 +180,7 @@ Commercial use: **no** (code: CC-BY-NC-4.0 (noncommercial); weights: CC-BY-NC-4.
 - Weights licence: CC-BY-NC-4.0
 - Licence evidence: https://github.com/facebookresearch/co-tracker/blob/82e02e8029753ad4ef13cf06be7f4fc5facdda4d/LICENSE.md (CC BY-NC 4.0); https://github.com/facebookresearch/co-tracker/blob/82e02e8029753ad4ef13cf06be7f4fc5facdda4d/README.md#license; https://huggingface.co/facebook/cotracker3/blob/bf55ea50d4390e1820a267f131cd6587240fb2c5/README.md (license: cc-by-nc-4.0)
 - Training data: Upstream paper: trained on synthetic Kubric MOVi-F sequences, then fine-tuned by pseudo-labelling about 15k real internet videos with other trackers (not released). No dataset entry here yet.
-- Kernel libraries: `fvm_conv`, `cotracker_corr`
+- Kernel libraries: `fvm_conv`, `cotracker_corr`, `locotrack_sample`, `cotracker_window`
 - Variants: `cotracker3-offline`, `cotracker3-online`
 - Public ONNX / TensorRT export is unavailable for `cotracker3-online` (torch.export fails (TorchExportError, step 1/3 of the ONNX export)).
 - Outputs: tracks, visibility
@@ -216,8 +215,8 @@ CPU, float32: max |diff| <= 6e-05 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `cotracker3-offline` | 0.00177 / 0.00952 | RTX 5060 Ti, torch 2.14.1+cu130 | `cotracker_corr@c06c3b3f1cd6:sm_120`, `fvm_conv@f1d064e539e1:sm_120` |
-| `cotracker3-online` | 0.00149 / 0.00738 | RTX 5060 Ti, torch 2.14.1+cu130 | `cotracker_corr@c06c3b3f1cd6:sm_120`, `fvm_conv@f1d064e539e1:sm_120` |
+| `cotracker3-offline` | 0.00146 / 0.00792 | RTX 5060 Ti, torch 2.14.1+cu130 | `cotracker_corr@c06c3b3f1cd6:sm_120`, `cotracker_window@19c4673f25d4:sm_120`, `fvm_conv@f1d064e539e1:sm_120`, `locotrack_sample@e68de553bf85:sm_120` |
+| `cotracker3-online` | 0.00172 / 0.01147 | RTX 5060 Ti, torch 2.14.1+cu130 | `cotracker_corr@c06c3b3f1cd6:sm_120`, `cotracker_window@19c4673f25d4:sm_120`, `fvm_conv@f1d064e539e1:sm_120`, `locotrack_sample@e68de553bf85:sm_120` |
 
 ### Limitations
 
@@ -239,9 +238,9 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `locotrack-b` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 203<br>189<br>109<br>82.6<br>65.8 (24 frames with 256 queries) | 719 / 784<br>535 / 596<br>507 / 600<br>1117 / 1140<br>849 / 882 |
+| `locotrack-b` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 203<br>167<br>67.0<br>78.1<br>65.8 (24 frames with 256 queries) | 719 / 784<br>538 / 698<br>412 / 628<br>830 / 916<br>849 / 882 |
 | `locotrack-b` | Synthetic video (8x480x854) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 42.6<br>40.4<br>27.2<br>17.4<br>9.16 (fixed 8-frame, 16-query tensor module)<br>6.12 (fixed 8-frame, 16-query tensor module) | 355 / 420<br>279 / 334<br>241 / 278<br>232 / 290<br>262 / 336<br>233 / 242 |
-| `locotrack-s` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 193<br>180<br>151<br>74.1<br>49.8 (24 frames with 256 queries) | 706 / 812<br>759 / 842<br>596 / 642<br>1000 / 1034<br>714 / 762 |
+| `locotrack-s` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 193<br>142<br>49.8<br>68.8<br>49.8 (24 frames with 256 queries) | 706 / 812<br>526 / 682<br>393 / 604<br>698 / 760<br>714 / 762 |
 | `locotrack-s` | Synthetic video (8x480x854) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 39.6<br>36.2<br>25.3<br>15.5<br>8.84 (fixed 8-frame, 16-query tensor module)<br>5.66 (fixed 8-frame, 16-query tensor module) | 341 / 400<br>265 / 316<br>229 / 280<br>220 / 286<br>247 / 316<br>251 / 256 |
 
 <details><summary>Details</summary>
@@ -256,12 +255,11 @@ Commercial use: yes.
 - Outputs: tracks, visibility
 - Input size: any H x W >= 32, padded to a multiple of 32
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `locotrack-b` 3000x4000 (5.5 GiB peak allocated, 5.9 reserved); `locotrack-s` 3000x4000 (5.4 GiB peak allocated, 5.8 reserved)
-- `locotrack-b` 480x854, first call: portable + torch.compile 146 s (cold Inductor cache), TensorRT fp16 170 s (ONNX + engine).
+- `locotrack-b` 480x854, first call: TensorRT fp16 170 s (ONNX + engine).
 - `locotrack-b` 8x480x854, first call: portable + torch.compile 49 s (cold Inductor cache).
-- `locotrack-s` 480x854, first call: portable + torch.compile 140 s (cold Inductor cache), TensorRT fp16 159 s (ONNX + engine).
+- `locotrack-s` 480x854, first call: TensorRT fp16 159 s (ONNX + engine).
 - `locotrack-s` 8x480x854, first call: portable + torch.compile 47 s (cold Inductor cache), TensorRT fp16 51 s (ONNX + engine).
 - `locotrack-b` original 480x854: the authors' mixed-precision option (float16); KU-CVLAB/LocoTrack@3385a233a270 forward, offline (whole video), frames resized to 256 x 256
-- `locotrack-b` portable 480x854, kernels 480x854: FP16 native model, 24 frames and 256 queried points. Earlier release of consumed tracking intermediates. Tracks and visibility matched the previous path bitwise on synthetic inputs and three DAVIS clips.
 - `locotrack-b` original (fp32) 8x480x854: Original offline forward, query chunk 64, with 256×256 frame resize and pixel coordinate conversion. FP32.
 - `locotrack-b` original 8x480x854: Original offline forward, query chunk 64, with 256×256 frame resize and pixel coordinate conversion. CUDA autocast FP16.
 - `locotrack-b` portable 8x480x854: The eager portable module on the same eight-frame, 16-query example input used for TensorRT.
@@ -294,8 +292,8 @@ CPU, float32: max |diff| <= 2.3e-05 vs the original. GPU, float16 (the default),
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `locotrack-b` | 0.00144 / 0.00531 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@f1d064e539e1:sm_120`, `locotrack_sample@0280eee25b14:sm_120` |
-| `locotrack-s` | 0.00225 / 0.01571 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@f1d064e539e1:sm_120`, `locotrack_sample@0280eee25b14:sm_120` |
+| `locotrack-b` | 0.00151 / 0.00628 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@f1d064e539e1:sm_120`, `locotrack_sample@e68de553bf85:sm_120` |
+| `locotrack-s` | 0.00177 / 0.00677 | RTX 5060 Ti, torch 2.14.1+cu130 | `fvm_conv@f1d064e539e1:sm_120`, `locotrack_sample@e68de553bf85:sm_120` |
 
 ### Limitations
 
@@ -315,7 +313,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `tapnext` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 909<br>528<br>381<br>398<br>69.4 | 1721 / 1902<br>1220 / 1294<br>1205 / 1254<br>1164 / 1272<br>1498 / 1660 |
+| `tapnext` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 909<br>528<br>324<br>398<br>69.4 | 1721 / 1902<br>1220 / 1294<br>804 / 858<br>1164 / 1272<br>1498 / 1660 |
 | `tapnext-pp` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1493<br>529<br>382<br>395<br>69.5 | 1527 / 1718<br>1028 / 1094<br>1013 / 1074<br>1164 / 1272<br>1498 / 1660 |
 
 <details><summary>Details</summary>
@@ -380,9 +378,9 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `track-on2` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1953<br>1159<br>1073<br>1075<br>public API unavailable | 1403 / 1558<br>1030 / 1190<br>975 / 1158<br>1340 / 1454<br>– |
+| `track-on2` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1953<br>1159<br>819<br>1075<br>public API unavailable | 1403 / 1558<br>1030 / 1190<br>907 / 1150<br>1340 / 1454<br>– |
 | `track-on2` | synthetic (16x256x256) | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>1092<br>–<br>961 (eight-frame encoder chunks with eager recurrent decoder, 16-frame clip) | –<br>1607 / 1930<br>–<br>1979 / 2288 |
-| `track-on-r` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2022<br>1150<br>1064<br>1066<br>public API unavailable | 1801 / 1928<br>1030 / 1190<br>975 / 1156<br>1340 / 1454<br>– |
+| `track-on-r` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2022<br>1150<br>804<br>1066<br>public API unavailable | 1801 / 1928<br>1030 / 1190<br>907 / 1150<br>1340 / 1454<br>– |
 
 <details><summary>Details</summary>
 

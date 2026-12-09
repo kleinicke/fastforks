@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from fastforks._core.mlx import mx
+from fastforks._core.mlx import fixed_mean, mx
 from fastforks.kernels.graph_mlx import ops
 from fastforks.shared import mlx_skeleton
 from fastforks.shared.swin_sr import mlx_net as swin
@@ -79,7 +79,7 @@ def _depthwise(x: mx.array, w: mx.array, b: mx.array) -> mx.array:
 
 def _channel_map(x: mx.array, p: dict[str, mx.array]) -> mx.array:
     """`channel_interaction`: `[B, H, W, C]` -> `[B, 1, 1, C]` (before the sigmoid)."""
-    a = mx.mean(x.astype(mx.float32), axis=(1, 2), keepdims=True).astype(x.dtype)
+    a = fixed_mean(x.astype(mx.float32), (1, 2)).astype(x.dtype)
     return swin.dense(swin.gelu(swin.dense(a, p["c1_w"], p["c1_b"])), p["c2_w"], p["c2_b"])
 
 
@@ -88,38 +88,38 @@ def _spatial_map(x: mx.array, p: dict[str, mx.array]) -> mx.array:
     return swin.dense(swin.gelu(swin.dense(x, p["s1_w"], p["s1_b"])), p["s2_w"], p["s2_b"])
 
 
-def _spatial(  # noqa: PLR0913 - the block's static geometry
-    x: mx.array,
-    p: dict[str, Any],
-    masks: tuple[mx.array, ...],
-    *,
-    heads: int,
-    scale: float,
-    split: tuple[int, int],
-    shift: tuple[int, int] | None,
-) -> mx.array:
-    """`Adaptive_Spatial_Attention.forward` of a normed `[B, H, W, C]` map (`p`: its arrays, q / k / v reordered)."""
-    b, h, w, c = x.shape
-    half = c // 2
-    qkv = swin.dense(x, p["qkv_w"], p["qkv_b"])  # [q0 k0 v0 q1 k1 v1]
-    v = mx.concatenate([qkv[..., 2 * half : 3 * half], qkv[..., 5 * half :]], axis=-1)
+def _spatial_windows(
+    qkv: mx.array, *, i: int, scale: float, split: tuple[int, int], shift: tuple[int, int] | None
+) -> tuple[mx.array, mx.array, mx.array]:
+    """Branch `i`'s q (scaled), k and v of the projection `qkv`, in the windows of its shape (padded, shifted)."""
+    h, w, half = qkv.shape[1], qkv.shape[2], qkv.shape[3] // 6
     s = max(split)
     pad_b, pad_r = -h % s, -w % s
     if pad_b or pad_r:
         qkv = mx.pad(qkv, ((0, 0), (0, pad_b), (0, pad_r), (0, 0)))
-    hp, wp = h + pad_b, w + pad_r
-    outs = []
-    for i, window in enumerate((split, split[::-1])):
-        part = qkv[..., 3 * half * i : 3 * half * (i + 1)]
-        sh = (0, 0) if shift is None else (shift if i == 0 else shift[::-1])
-        t = swin.windows(part, window, sh)
-        q, k, vv = t[..., :half] * scale, t[..., half : 2 * half], t[..., 2 * half :]
-        mask = masks[i] if shift is not None else None
-        o = swin.attend(q, k, vv, p["bias"][i], mask, heads=heads, row=wp // window[1])
-        outs.append(swin.unwindows(o, (b, hp, wp), window, sh))
-    att = mx.concatenate(outs, axis=-1)
-    if pad_b or pad_r:
-        att = att[:, :h, :w]
+    window = split if i == 0 else split[::-1]
+    sh = (0, 0) if shift is None else (shift if i == 0 else shift[::-1])
+    t = swin.windows(qkv[..., 3 * half * i : 3 * half * (i + 1)], window, sh)
+    return t[..., :half] * scale, t[..., half : 2 * half], t[..., 2 * half :]
+
+
+def _spatial_unwindows(
+    o: mx.array, qkv: mx.array, *, i: int, split: tuple[int, int], shift: tuple[int, int] | None
+) -> mx.array:
+    """Branch `i`'s attention output `o` (windows) back on the map of `qkv` (cut to its size)."""
+    b, h, w, _ = qkv.shape
+    s = max(split)
+    pad_b, pad_r = -h % s, -w % s
+    window = split if i == 0 else split[::-1]
+    sh = (0, 0) if shift is None else (shift if i == 0 else shift[::-1])
+    o = swin.unwindows(o, (b, h + pad_b, w + pad_r), window, sh)
+    return o[:, :h, :w] if pad_b or pad_r else o
+
+
+def _spatial_mix(qkv: mx.array, att: mx.array, p: dict[str, Any]) -> mx.array:
+    """The branches' output `att` `[B, H, W, C]` with the depthwise-conv branch of `qkv`'s values, projected."""
+    half = qkv.shape[-1] // 6
+    v = mx.concatenate([qkv[..., 2 * half : 3 * half], qkv[..., 5 * half :]], axis=-1)
     conv = swin.gelu(_depthwise(v, p["dw_w"], p["dw_b"]))
     y = att * mx.sigmoid(_channel_map(conv, p)) + mx.sigmoid(_spatial_map(att, p)) * conv
     return swin.dense(y, p["proj_w"], p["proj_b"])
@@ -132,20 +132,35 @@ def _normalized(x: mx.array) -> mx.array:
     return (y / mx.maximum(n, 1e-12)).astype(x.dtype)
 
 
-def _channel(x: mx.array, p: dict[str, Any]) -> mx.array:
-    """`Adaptive_Channel_Attention.forward` of a normed `[B, H, W, C]` map.
+def _channel_qk(qkv: mx.array, *, which: int) -> mx.array:
+    """The token-normalised q (`which` 0) or k (1) of the projection `qkv` `[B, H, W, 3C]`: `[B, N, C]`."""
+    b, h, w, c3 = qkv.shape
+    c = c3 // 3
+    return _normalized(qkv.reshape(b, h * w, c3)[..., which * c : (which + 1) * c])
+
+
+def _channel_attn(q: mx.array, k: mx.array, p: dict[str, Any]) -> mx.array:
+    """The channel attention's `[B, C, C]` matrix of the normalised `q` and `k` `[B, N, C]`.
 
     The per-head scores `q_h^T k_h` (`d x d`, summed over the tokens) are the diagonal blocks of the `C x C` product
     `q^T k`; `p["block"]` (0 within a head, -inf across) leaves only them in the softmax, so the attention is one
     block-diagonal `C x C` matrix and `attn @ v` one product on the tokens.
     """
-    b, h, w, c = x.shape
-    qkv = swin.dense(x, p["qkv_w"], p["qkv_b"]).reshape(b, h * w, 3 * c)
-    q, k, v = _normalized(qkv[..., :c]), _normalized(qkv[..., c : 2 * c]), qkv[..., 2 * c :]
     s = (q.swapaxes(1, 2) @ k).astype(mx.float32) * p["temperature"] + p["block"]
-    a = mx.softmax(s, axis=-1, precise=True).astype(x.dtype)  # [B, C, C]
+    return mx.softmax(s, axis=-1, precise=True).astype(q.dtype)
+
+
+def _channel_branches(qkv: mx.array, a: mx.array, p: dict[str, Any]) -> tuple[mx.array, mx.array]:
+    """The attention output `att` and the depthwise-conv branch `conv` of the projection `qkv`, its matrix `a`."""
+    b, h, w, c3 = qkv.shape
+    c = c3 // 3
+    v = qkv.reshape(b, h * w, c3)[..., 2 * c :]
     att = (v @ a.swapaxes(1, 2)).reshape(b, h, w, c)
-    conv = swin.gelu(_depthwise(v.reshape(b, h, w, c), p["dw_w"], p["dw_b"]))
+    return att, swin.gelu(_depthwise(v.reshape(b, h, w, c), p["dw_w"], p["dw_b"]))
+
+
+def _channel_out(att: mx.array, conv: mx.array, p: dict[str, Any]) -> mx.array:
+    """The adaptive interaction of the two branches, projected."""
     y = att * mx.sigmoid(_spatial_map(conv, p)) + conv * mx.sigmoid(_channel_map(att, p))
     return swin.dense(y, p["proj_w"], p["proj_b"])
 
@@ -166,17 +181,59 @@ def _block(
     shift: tuple[int, int] | None,
     eps: tuple[float, float, float],
 ) -> Callable[..., mx.array]:
-    """One `DATB` as a step: `(x [B, H, W, C], arrays, *masks) -> x` (`split` None: a channel block)."""
+    """One `DATB` as `(x [B, H, W, C], arrays, *masks) -> x` (`split` None: a channel block, one step).
 
-    def f(x: mx.array, p: dict[str, Any], *masks: mx.array) -> mx.array:
-        y = swin.ln(x, p["n1_w"], p["n1_b"], eps[0])
-        if split is None:
-            x = x + _channel(y, p)
-        else:
-            x = x + _spatial(y, p, masks, heads=heads, scale=scale, split=split, shift=shift)
+    A spatial block is four steps: the projection, one per window shape (the windows' copies of the projection and the
+    score chunks are alive in a branch's step only), and the rest (the depthwise-conv branch, the interaction, the
+    projection, the feed-forward): as one step they were held at once (DAT-light float16 at 1024 x 1536 peak 4213 ->
+    3856 MiB, the output unchanged).
+    """
+
+    def ffn(x: mx.array, p: dict[str, Any]) -> mx.array:
         return x + _ffn(swin.ln(x, p["n2_w"], p["n2_b"], eps[1]), p, eps[2])
 
-    return swin.stepped(f)
+    ffn_ = swin.stepped(ffn)
+    if split is None:
+        qkv_ = swin.stepped(lambda x, p: swin.dense(swin.ln(x, p["n1_w"], p["n1_b"], eps[0]), p["qkv_w"], p["qkv_b"]))
+        attn_, branches_ = swin.stepped(_channel_attn), swin.stepped(_channel_branches)
+        q_, k_ = (swin.stepped(functools.partial(_channel_qk, which=i)) for i in range(2))
+        out_ = swin.stepped(lambda x, att, conv, p: x + _channel_out(att, conv, p))
+
+        def channel(x: mx.array, p: dict[str, Any], *masks: mx.array) -> mx.array:  # noqa: ARG001 - the spatial blocks' masks
+            qkv = qkv_(x, p)
+            att, conv = branches_(qkv, attn_(q_(qkv), k_(qkv), p), p)
+            return ffn_(out_(x, att, conv, p), p)
+
+        return channel
+
+    def project(x: mx.array, p: dict[str, Any]) -> mx.array:
+        return swin.dense(swin.ln(x, p["n1_w"], p["n1_b"], eps[0]), p["qkv_w"], p["qkv_b"])
+
+    def branch(i: int) -> Callable[..., mx.array]:
+        windows_ = swin.stepped(functools.partial(_spatial_windows, i=i, scale=scale, split=split, shift=shift))
+        unwindows_ = swin.stepped(functools.partial(_spatial_unwindows, i=i, split=split, shift=shift))
+        window = split if i == 0 else split[::-1]
+
+        def f(qkv: mx.array, p: dict[str, Any], *mask: mx.array) -> mx.array:
+            q, k, v = windows_(qkv)
+            wp = qkv.shape[2] + -qkv.shape[2] % max(split)
+            o = swin.attend(q, k, v, p["bias"][i], (mask[0], mask[1]) if mask else None, heads=heads,
+                            row=wp // window[1], step=True)  # fmt: skip
+            return unwindows_(o, qkv)
+
+        return f
+
+    def rest(x: mx.array, qkv: mx.array, a0: mx.array, a1: mx.array, p: dict[str, Any]) -> mx.array:
+        return x + _spatial_mix(qkv, mx.concatenate([a0, a1], axis=-1), p)
+
+    project_, branches, rest_ = swin.stepped(project), (branch(0), branch(1)), swin.stepped(rest)
+
+    def f(x: mx.array, p: dict[str, Any], *masks: mx.array) -> mx.array:
+        qkv = project_(x, p)
+        outs = [br(qkv, p, *(masks[i] if masks else ())) for i, br in enumerate(branches)]
+        return ffn_(rest_(x, qkv, *outs, p), p)
+
+    return f
 
 
 def _shifted(rg: int, b: int) -> bool:

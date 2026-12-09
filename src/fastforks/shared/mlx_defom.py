@@ -26,7 +26,7 @@ from typing import Any
 
 import numpy as np
 
-from fastforks._core.mlx import mx
+from fastforks._core.mlx import mx, runtime_scalar
 from fastforks.kernels.graph_mlx.ops import linear_sample
 from fastforks.shared.depth_anything_v2 import mlx_net as dav2
 from fastforks.shared.igev_blocks import mlx_blocks as bl
@@ -237,7 +237,7 @@ class MlxDefom:
         x = dav2.resize(conv(x, self.cv["head.out1"]), oh, ow)
         x = mx.maximum(conv(x, self.cv["head.out2"]), 0).astype(mx.float32)
         idepth = mx.maximum((x @ p["head.out3.weight"] + p["head.out3.bias"]), 0)  # [1, oh, ow, 1]
-        return idepth / (idepth.max() + 1e-8) * IDEPTH_SCALE * ow + 0.01
+        return idepth / (idepth.max() + 1e-8) * IDEPTH_SCALE * runtime_scalar(ow, mx.float32) + 0.01
 
     def _feat_left(
         self,
@@ -307,18 +307,19 @@ class MlxDefom:
     ) -> tuple[list[mx.array], list[list[mx.array]]]:
         """The context encoder of the left image and `context_zqr_convs`: the hidden states and GRU constants."""
         c = self.cnet
+        wide = partial(bl.wide_conv, run=conv)  # on the unnormalised depth maps (values in the thousands)
         x = ((raw - mx.array(MEAN)) / mx.array(STD)).astype(self.dtype)
         x = bl.relu(conv(x, c["conv1"]))
         for layer in c["layers"][:3]:
             for b in layer:
                 x = _res(x, b, conv)
-        outs = [[conv(_res(x + bl.relu(conv(d[0], c["d"][0])), r, conv), cv) for r, cv in c["out08"]]]
+        outs = [[conv(_res(x + bl.relu(wide(d[0], c["d"][0])), r, conv), cv) for r, cv in c["out08"]]]
         for b in c["layers"][3]:
             x = _res(x, b, conv)
-        outs.append([conv(_res(x + bl.relu(conv(d[1], c["d"][1])), r, conv), cv) for r, cv in c["out16"]])
+        outs.append([conv(_res(x + bl.relu(wide(d[1], c["d"][1])), r, conv), cv) for r, cv in c["out16"]])
         for b in c["layers"][4]:
             x = _res(x, b, conv)
-        outs.append([conv(x + bl.relu(conv(d[2], c["d"][2])), cv) for cv in c["out32"]])
+        outs.append([conv(x + bl.relu(wide(d[2], c["d"][2])), cv) for cv in c["out32"]])
         nets, ctx = [], []
         for (net, inp), zqr in zip(outs, self.zqr, strict=True):
             z = conv(bl.relu(inp), zqr)
@@ -346,11 +347,16 @@ class MlxDefom:
         d = disp.reshape(-1, 1)
         if scaling:
             dx = mx.arange(-SCALE_RADIUS, SCALE_RADIUS + 1, dtype=mx.float32)[None]
-            x = mx.concatenate([dx + coords - s * d for s in SCALES], axis=1)
+            # a Python factor is written into the compiled Metal code: one library per scale instead of one for all
+            x = mx.concatenate([dx + coords - runtime_scalar(s, mx.float32) * d for s in SCALES], axis=1)
             out = linear_sample(corr[0], x)
         else:
             dx = mx.arange(-RADIUS, RADIUS + 1, dtype=mx.float32)[None]
-            out = mx.concatenate([linear_sample(c, dx + (coords - d) / 2**i) for i, c in enumerate(corr)], axis=1)
+            # the level's divisor as an array: a Python number is written into the compiled Metal code
+            at = coords - d
+            out = mx.concatenate(
+                [linear_sample(c, dx + at / mx.full(at.shape, 2**i, mx.float32)) for i, c in enumerate(corr)], axis=1
+            )
         return out.reshape(1, h, w, -1)
 
     def _iter(

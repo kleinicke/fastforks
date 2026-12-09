@@ -29,7 +29,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["deform_conv"]
+kernels = ["deform_conv", "vit_gemm", "window_norm"]
 
 [[papers]]
 title = "Bilateral Reference for High-Resolution Dichotomous Image Segmentation"
@@ -47,7 +47,7 @@ weights = [{ name = "birefnet.safetensors", size = 444473596, sha256 = "9ab37426
 id = "birefnet-lite"  # general use, Swin-T (ZhengPeng7/BiRefNet_lite)
 revision = 1
 params = { backbone = "swin_v1_t" }
-weights = [{ name = "birefnet_lite.safetensors", size = 177634392, sha256 = "4417d89795250e698c3cb0ae8df15743810065f646f48a694fdfa7ca052d0815", url = "https://huggingface.co/ZhengPeng7/BiRefNet_lite/resolve/aa62cd87eafb9cc43056d08ef3615a14628b831d/model.safetensors" }]
+weights = [{ name = "birefnet_lite.safetensors", size = 177634392, sha256 = "4417d89795250e698c3cb0ae8df15743810065f646f48a694fdfa7ca052d0815", url = "https://huggingface.co/ZhengPeng7/BiRefNet_lite/resolve/aa62cd87eafb9cc43056d08ef3615a14628b831d/model.safetensors", fp16 = { name = "birefnet_lite-fp16.safetensors", size = 89238280, sha256 = "55b96c68d2886813224b07db98d296c637da3d3487e16e117059939aac4c8865", url = "https://huggingface.co/fastforks/birefnet-lite-fp16/resolve/1c2ae6e76739de5f2bd31fa5df6605e885e339e9/birefnet_lite-fp16.safetensors" } }]
 
 [[variants]]
 id = "rmbg-2.0"  # BRIA RMBG-2.0 (briaai/RMBG-2.0): BiRefNet Swin-L trained by BRIA on licensed images; gated weights

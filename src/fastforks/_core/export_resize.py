@@ -57,7 +57,7 @@ def resampling_matrices(  # noqa: PLR0913 - the arguments of the antialiased op
     def axis(n: int, m: int, scale: float | None) -> torch.Tensor:  # [n, m]: row c = the resized basis vector e_c
         return op(torch.eye(n, dtype=torch.float64)[:, None, None, :], [1, m], align_corners, None, scale)[:, 0, 0, :]
 
-    with torch.inference_mode(mode=False), torch.no_grad():
+    with torch.inference_mode(False), torch.no_grad():
         wh, ww_t = axis(h, ho, scales[0]).t(), axis(w, wo, scales[1])
         return wh.to(device, dtype).contiguous(), ww_t.to(device, dtype).contiguous()
 
@@ -90,7 +90,7 @@ def _nearest_indices(key: tuple[Any, ...]) -> tuple[torch.Tensor, torch.Tensor]:
             x = torch.arange(n, dtype=torch.float64).view(1, 1, 1, n)
             return _ORIGINAL(x, size=(1, out), mode="nearest").reshape(-1).long().to(device)
 
-        with _disable_current_modes(), torch.inference_mode(mode=False), torch.no_grad():
+        with _disable_current_modes(), torch.inference_mode(False), torch.no_grad():
             got = axis(h, ho), axis(w, wo)
         if len(_NEAREST_CACHE) >= _CACHE_SIZE:
             del _NEAREST_CACHE[next(iter(_NEAREST_CACHE))]

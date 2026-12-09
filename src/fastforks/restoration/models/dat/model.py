@@ -294,8 +294,13 @@ def _spatial_block(  # noqa: PLR0913 - separate CUDA gate and attention mask spe
     *,
     mix: Callable = _interact,
     compact_mask: bool = False,
+    window: Callable | None = None,
 ) -> torch.Tensor:
-    """`Adaptive_Spatial_Attention.forward` with its convolutions on channels-last views (no transposed copies)."""
+    """`Adaptive_Spatial_Attention.forward` with its convolutions on channels-last views (no transposed copies).
+
+    `window(attn, qkv, into, shift)`: each branch's (shifted) window attention in one call, straight from the
+    `[3, b, h, w, c / 2]` QKV view into the output view.
+    """
     b, n, c = x.shape
     qkv = m.qkv(x).reshape(b, -1, 3, c).permute(2, 0, 1, 3)  # 3, b, hw, c
     s = max(m.split_size)
@@ -309,7 +314,12 @@ def _spatial_block(  # noqa: PLR0913 - separate CUDA gate and attention mask spe
         v = qkv[2].view(b, hp, wp, c)[:, :h, :w].permute(0, 3, 1, 2)
     half = c // 2
     heads = qkv.new_empty((b, hp, wp, c))  # both branches' outputs, written in place (upstream: a cat)
-    if (m.rg_idx % 2 == 0 and m.b_idx > 0 and (m.b_idx - 2) % 4 == 0) or (m.rg_idx % 2 != 0 and m.b_idx % 4 == 0):
+    shifted = (m.rg_idx % 2 == 0 and m.b_idx > 0 and (m.b_idx - 2) % 4 == 0) or (m.rg_idx % 2 != 0 and m.b_idx % 4 == 0)
+    if window is not None:
+        s0, s1 = m.shift_size if shifted else (0, 0)
+        for i, (channels, shift) in enumerate(((slice(None, half), (s0, s1)), (slice(half, None), (s1, s0)))):
+            window(m.attns[i], qkv[..., channels].view(3, b, hp, wp, -1), heads[..., channels], shift)
+    elif shifted:
         s0, s1 = m.shift_size
         use_compact = compact_mask or (
             x.is_cuda
@@ -516,7 +526,35 @@ def _hacc_conv(conv: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
 _HACC_MIN_CHANNELS = 64  # fixed: measured, narrower convolutions run slower through cudnn_hacc
 
 
+def _position_table(m: Spatial_Attention) -> torch.Tensor:
+    """The float32 `[heads, (2 hs - 1) (2 ws - 1)]` position bias by relative offset of `m`'s `[heads, N, N]` bias."""
+    hs, ws = m.H_sp, m.W_sp
+    bias = m.get_buffer("bias")
+    t = torch.arange(hs * ws, device=bias.device)
+    i, j = t // ws, t % ws
+    rel = (i[:, None] - i[None] + hs - 1) * (2 * ws - 1) + j[:, None] - j[None] + ws - 1
+    table = bias.new_zeros((bias.shape[0], (2 * hs - 1) * (2 * ws - 1)), dtype=torch.float32)
+    table[:, rel.flatten()] = bias.flatten(1).float()
+    if not torch.equal(table[:, rel], bias.float()):  # the bias depends on the offset only (upstream's index)
+        msg = "DAT position bias is not a function of the relative offset"
+        raise WeightsError(msg)
+    return table
+
+
+def _window_supported(m: Spatial_Attention) -> bool:
+    d, n = m.dim // m.num_heads, m.H_sp * m.W_sp
+    return d % 2 == 0 and 0 < d <= 32 and n % 64 == 0 and n <= 256 and m.W_sp % 8 == 0  # noqa: PLR2004 - kernel limits
+
+
+def _window(attn: Spatial_Attention, qkv: torch.Tensor, into: torch.Tensor, shift: tuple[int, int]) -> None:
+    dat_interaction.window_attention(qkv, attn.get_buffer("table"), into, (attn.H_sp, attn.W_sp), shift, attn.scale)
+
+
 def _cuda_spatial(m: Adaptive_Spatial_Attention, x: torch.Tensor, h: int, w: int) -> torch.Tensor:
+    return _spatial_block(m, x, h, w, mix=dat_interaction.interaction, compact_mask=True, window=_window)
+
+
+def _cuda_spatial_unfused(m: Adaptive_Spatial_Attention, x: torch.Tensor, h: int, w: int) -> torch.Tensor:
     return _spatial_block(m, x, h, w, mix=dat_interaction.interaction, compact_mask=True)
 
 
@@ -524,28 +562,11 @@ def _cuda_channel(m: Adaptive_Channel_Attention, x: torch.Tensor, h: int, w: int
     return _channel_block(m, x, h, w, mix=dat_interaction.interaction, fp32_scores=True)
 
 
-_GN_MAX_C = 96  # fixed: measured (RTX 5060 Ti), group_norm beats F.layer_norm up to 96 channels, not at 144 / 180
-_GN_MIN_ROWS = 65536  # fixed: measured, below this F.layer_norm is faster (4096 rows: 0.02 vs 0.06 ms)
-
-
-def _narrow_layer_norm(m: nn.LayerNorm, x: torch.Tensor) -> torch.Tensor:
-    """`LayerNorm` over a narrow last dim as a one-group `group_norm` of `[rows, C, 1]` (the same statistics + affine).
-
-    PyTorch's CUDA LayerNorm runs about 6x below the memory bound on short rows: DAT-light's 60 channels at 512 x 512
-    (262 144 rows) take 1.02 ms against 0.62 ms here.
-    """
-    c = m.normalized_shape[0]
-    if x.numel() // c < _GN_MIN_ROWS:
-        return F.layer_norm(x, m.normalized_shape, m.weight, m.bias, m.eps)
-    return F.group_norm(x.reshape(-1, c, 1), 1, m.weight, m.bias, m.eps).view(x.shape)
-
-
 class Kernels(Portable):
     """float16, fp16-accumulate GEMMs and dense convolutions of at least 64 channels in and out (`cudnn_hacc`).
 
     The narrower ones (DAT-light's 60-channel convolutions, the 1 x 1 convolutions of the channel interactions) were
     slower through `cudnn_hacc` (DAT-light 512 x 512: 300 ms and 2.9 GB vs 268 ms and 1.5 GB; DAT unchanged).
-    LayerNorms of at most `_GN_MAX_C` channels run as group norms (`_narrow_layer_norm`).
     """
 
     module = Runner.module  # fp16-accumulate convolutions are cuDNN plans, not exportable operators
@@ -557,7 +578,14 @@ class Kernels(Portable):
         fast_layer_norm(self.net, ctx.device)
         for m in self.net.modules():
             if isinstance(m, Adaptive_Spatial_Attention):
-                override(m, _cuda_spatial)
+                # both branches' windows in one kernel each, straight from the QKV tokens (no window, roll, padding
+                # or output copies)
+                if all(_window_supported(a) for a in m.attns):  # ty: ignore[invalid-argument-type]
+                    for a in m.attns:
+                        a.register_buffer("table", _position_table(a), persistent=False)  # ty: ignore[invalid-argument-type]
+                    override(m, _cuda_spatial)
+                else:
+                    override(m, _cuda_spatial_unfused)
             elif isinstance(m, Adaptive_Channel_Attention):
                 override(m, _cuda_channel)
             elif isinstance(m, SGFN):
@@ -568,8 +596,6 @@ class Kernels(Portable):
                 and min(m.in_channels, m.out_channels) >= _HACC_MIN_CHANNELS
             ):
                 override(m, _hacc_conv)
-            elif is_base(m, nn.LayerNorm) and len(m.normalized_shape) == 1 and m.normalized_shape[0] <= _GN_MAX_C:
-                override(m, _narrow_layer_norm)
         if self.net.upsampler == "pixelshuffle":
             stripe_pixelshuffle(self.net, self.net.upscale)
 

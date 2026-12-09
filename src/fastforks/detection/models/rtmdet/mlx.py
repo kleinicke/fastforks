@@ -89,13 +89,17 @@ class MlxPortable(Runner):
         self.levels = [(sum(cells[:i]), sum(cells[: i + 1])) for i in range(len(cells))]
 
     def _decode(self, maps: tuple[np.ndarray, ...]) -> tuple[np.ndarray, np.ndarray]:
-        """Class logits `[B, N, classes]` and boxes `[B, N, 4]` (x0, y0, x1, y1; network pixels, not clamped)."""
+        """Class logits `[B, N, classes]` and box distances `[B, N, 4]` (left, top, right, bottom; network pixels)."""
         b = maps[0].shape[0]
         logits = np.concatenate([m.reshape(b, -1, m.shape[-1]) for m in maps[0::2]], 1)
-        dist = np.concatenate([m.reshape(b, -1, m.shape[-1]) for m in maps[1::2]], 1)
+        return logits, np.concatenate([m.reshape(b, -1, m.shape[-1]) for m in maps[1::2]], 1)
+
+    def _boxes(self, dist: np.ndarray, cell: np.ndarray) -> np.ndarray:
+        """Boxes `[n, 4]` (x0, y0, x1, y1; network pixels, not clamped) of the cells `cell` of one image's distances."""
         pts, strides = self.grid
-        dist = (np.exp(dist) if self.ctx.params.exp_on_reg else dist) * strides[:, None]
-        return logits, np.concatenate((pts - dist[..., :2], pts + dist[..., 2:]), -1)
+        dist = dist[cell]
+        dist = (np.exp(dist) if self.ctx.params.exp_on_reg else dist) * strides[cell, None]
+        return np.concatenate((pts[cell] - dist[..., :2], pts[cell] + dist[..., 2:]), -1)
 
     def detect_batch(  # ty: ignore[invalid-method-override] - an array runner: NumPy in and out
         self, images: np.ndarray, score_threshold: float
@@ -108,13 +112,20 @@ class MlxPortable(Runner):
         x = (x.transpose(0, 2, 3, 1).astype(np.float32) - self.mean) / self.std
         maps = self.mlx(mx.array(np.ascontiguousarray(x)))
         mx.eval(*maps)
-        logits, boxes = self._decode(tuple(np.array(m, copy=False) for m in maps))
+        logits, dist = self._decode(tuple(np.array(m, copy=False) for m in maps))
         factors = np.array([sx, sy, sx, sy], np.float32)
+        thr = float(score_threshold)
+        floor = np.float32(np.log(thr / (1 - thr)) - 1e-3) if 0 < thr < 1 else None  # sigmoid(floor) < thr, by far
         out = []
-        for i in range(len(boxes)):
-            scores = (1 / (1 + np.exp(-logits[i]))).astype(np.float32)
-            cell, label = np.nonzero(scores >= score_threshold)
-            score = scores[cell, label]
+        for i in range(len(logits)):
+            # the sigmoid only where it can reach the threshold: a logit just below `floor` stays out, the exact test
+            # on the float32 sigmoid follows (the same scores as the sigmoid of every logit)
+            flat = logits[i].reshape(-1)
+            cand = np.flatnonzero(flat >= floor) if floor is not None else np.arange(flat.size)
+            score = (1 / (1 + np.exp(-flat[cand]))).astype(np.float32)
+            keep = score >= score_threshold
+            cand, score = cand[keep], score[keep]
+            cell, label = np.divmod(cand, logits.shape[-1])
             if len(cell) > p.nms_pre:  # only then can a level hold more than `nms_pre`
                 parts = []
                 for lo, hi in self.levels:
@@ -124,7 +135,7 @@ class MlxPortable(Runner):
                     parts.append(m)
                 sel = np.concatenate(parts)
                 cell, label, score = cell[sel], label[sel], score[sel]
-            b = np.clip(boxes[i][cell], 0, p.size) / factors
+            b = np.clip(self._boxes(dist[i], cell), 0, p.size) / factors
             ok = (b[:, 2] > b[:, 0]) & (b[:, 3] > b[:, 1])
             b, label, score = b[ok], label[ok].astype(np.int64), score[ok]
             if len(b):

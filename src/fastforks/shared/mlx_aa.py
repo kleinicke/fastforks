@@ -30,12 +30,21 @@ def _aa_matrix(
     s = aligned if align else (1.0 / scale if scale and scale > 0 else inp / out)
     support = max(s, 1.0) * (2.0 if cubic else 1.0)
     inv = 1.0 / s if s >= 1.0 else 1.0
+    c = s * (np.arange(out) + 0.5)
+    lo = np.maximum((c - support + 0.5).astype(np.int64), 0)  # `int()` truncates toward zero, as `astype` does
+    hi = np.minimum((c + support + 0.5).astype(np.int64), inp)
+    n = hi - lo
     m = np.zeros((out, inp), dtype=np.float64)
-    for i in range(out):
-        c = s * (i + 0.5)
-        lo = max(int(c - support + 0.5), 0)
-        hi = min(int(c + support + 0.5), inp)
-        t = (np.arange(lo, hi) - c + 0.5) * inv
+    # Rows of equal window length are one 2-D block: the same elementwise weights, and the same per-row sum (a
+    # contiguous last-axis reduction is the 1-D `w.sum()` of one row), so the result equals the row-by-row loop.
+    for length in np.unique(n[n > 0]):
+        rows = np.flatnonzero(n == length)
+        idx = lo[rows, None] + np.arange(length)[None, :]
+        t = (idx - c[rows, None] + 0.5) * inv
         w = _cubic(t) if cubic else np.maximum(0.0, 1.0 - np.abs(t))
-        m[i, lo:hi] = w / w.sum() if w.sum() > 0 else 0.0
+        total = w.sum(axis=1)
+        ok = total > 0.0
+        w[ok] /= total[ok, None]
+        w[~ok] = 0.0
+        m[rows[:, None], idx] = w
     return m.astype(np.float32)

@@ -299,6 +299,19 @@ def apply(p: P, k: str, x: mx.array, stride: int = 1, padding: int | tuple[int, 
     return mx.conv2d(x, w, stride=stride, padding=pad) + p[k + ".b"]
 
 
+def _apply_wide(p: P, k: str, x: mx.array) -> mx.array:
+    """`apply` on a map with the unnormalised ViT features in it: float32, saturated to `x`'s dtype's finite range.
+
+    MLX's float16 Winograd overflows in its transforms on inputs in the hundreds, and its NaNs spread over the whole
+    disparity map (`foundationstereo-vit-l` at 1024x1536). Both callers run once per pair.
+    """
+    if x.dtype == mx.float32:
+        return apply(p, k, x)
+    y = apply({n: p[n].astype(mx.float32) for n in (k + ".w", k + ".b")}, k, x.astype(mx.float32))
+    top = mx.finfo(x.dtype).max
+    return mx.clip(y, -top, top).astype(x.dtype)
+
+
 def _dw(p: P, k: str, x: mx.array) -> mx.array:
     """A depthwise convolution, 'same' padding (`[kh, kw, C]` weight)."""
     w, b = p[k + ".w"], p[k + ".b"]
@@ -413,7 +426,7 @@ def decoder(p: P, xs: list[mx.array], vit: mx.array) -> list[mx.array]:
     x16 = _up_in(p, "dec.deconv32_16", x32, x16)
     x8 = _up_in(p, "dec.deconv16_8", x16, x8)
     x4 = _up_in(p, "dec.deconv8_4", x8, x4)
-    x4 = leaky(inorm(apply(p, "conv4.0", mx.concatenate([x4, vit.astype(x4.dtype)], axis=-1))))
+    x4 = leaky(inorm(_apply_wide(p, "conv4.0", mx.concatenate([x4, vit.astype(x4.dtype)], axis=-1))))
     return [_res_in(p, "conv4.2", _res_in(p, "conv4.1", x4)), x8, x16, x32]
 
 
@@ -602,7 +615,7 @@ def context(
     """
     x = relu(apply(p, "cnet.conv1", x))
     x = _layer(p, "cnet.l3", _layer(p, "cnet.l2", _layer(p, "cnet.l1", x, 1), 2), 2)
-    x = apply(p, "cnet.conv2", mx.concatenate([x, vit.astype(x.dtype)], axis=-1))
+    x = _apply_wide(p, "cnet.conv2", mx.concatenate([x, vit.astype(x.dtype)], axis=-1))
     x = leaky(inorm(x) if inst else x)
     y = _layer(p, "cnet.l4", x, 2)
     z = _layer(p, "cnet.l5", y, 2)

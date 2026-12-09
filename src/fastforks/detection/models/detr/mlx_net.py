@@ -34,6 +34,7 @@ if TYPE_CHECKING:
 LAYOUT = "detr-v1"
 SOURCES = (Path(__file__), Path(__file__).with_name("net.py"), Path(csp.__file__), Path(swin.__file__))
 GRAPH = "portable"  # the translator's conv dispatch (`csp.conv`)
+SIZES = 8  # feature map sizes whose positional encodings are kept
 
 
 def _relu(x: mx.array) -> mx.array:
@@ -190,11 +191,14 @@ class Network:
         return logits, mx.sigmoid(y)
 
     def _pos(self, h: int, w: int) -> mx.array:
-        if (h, w) not in self.pos:
+        p = self.pos.get((h, w))
+        if p is None:
             p = mx.array(sine_position(h, w, self.d)).astype(self.dtype)[None]
             mx.eval(p)
+            if len(self.pos) >= SIZES:
+                self.pos.clear()
             self.pos[h, w] = p
-        return self.pos[h, w]
+        return p
 
     def forward(self, x: mx.array) -> tuple[mx.array, mx.array]:
         """The network on `[1, 3, h, w]` float32 (the steps)."""

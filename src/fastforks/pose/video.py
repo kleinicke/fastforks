@@ -1,5 +1,7 @@
 """Pose video: the people of a video tracked with ids, their keypoints per frame, smoothed over time.
 
+With array runners (MLX) and NumPy outputs the whole pipeline is NumPy: no PyTorch is imported.
+
 Steps: a person detector in every frame -> ByteTrack links the boxes into tracks with ids -> a top-down pose model
 on each track's box (the people of 8 frames in one call) -> a One-Euro filter per track (`tracking.filters`) on
 the keypoints, its speed term scaled by the track's box height (the same smoothing near and far from the camera).
@@ -12,19 +14,21 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, cast
 
+import numpy as np
+
+from fastforks._core import arrays
 from fastforks._core.errors import InputError
 from fastforks._core.labels import label_set
 from fastforks._core.lazy import lazy
 from fastforks._core.outputs import short_repr
-from fastforks.detection._video import BATCH, as_frames, clip_boxes, query, track_clip
-from fastforks.tracking.filters import OneEuroFilter
+from fastforks.detection._video import BATCH, as_frames, clip_boxes, input_device, model_input, query, track_clip
+from fastforks.tracking.filters import HostOneEuroFilter, OneEuroFilter
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    import numpy as np
     import torch
 
     from fastforks._core.image import ImageLike
@@ -44,6 +48,8 @@ _WHOLEBODY = 133  # COCO-WholeBody: body 0-16, feet 17-22, face 23-90, left hand
 class PoseVideo:
     """The tracked people of a video and their keypoints per frame (on the CPU).
 
+    The tensors are NumPy arrays with `fastforks.set_outputs("numpy")` (and with MLX models always torch-free).
+
     Attributes:
         ids: `[P_t]` int64 track ids per frame (a person keeps its id while tracked).
         boxes: `[P_t, 4]` float32 `(x0, y0, x1, y1)` pixel boxes per frame (the tracks' boxes the pose model used).
@@ -54,10 +60,10 @@ class PoseVideo:
         size: `(H, W)` of the frames.
     """
 
-    ids: tuple[torch.Tensor, ...]
-    boxes: tuple[torch.Tensor, ...]
-    keypoints: tuple[torch.Tensor, ...]
-    keypoint_scores: tuple[torch.Tensor, ...]
+    ids: tuple[torch.Tensor | np.ndarray, ...]
+    boxes: tuple[torch.Tensor | np.ndarray, ...]
+    keypoints: tuple[torch.Tensor | np.ndarray, ...]
+    keypoint_scores: tuple[torch.Tensor | np.ndarray, ...]
     keypoint_names: tuple[str, ...]
     skeleton: tuple[tuple[int, int], ...]
     size: tuple[int, int]
@@ -113,7 +119,11 @@ class PoseVideo:
 
 
 def openpose_people(
-    keypoints: torch.Tensor, scores: torch.Tensor, names: Sequence[str], *, threshold: float = 0.0
+    keypoints: torch.Tensor | np.ndarray,
+    scores: torch.Tensor | np.ndarray,
+    names: Sequence[str],
+    *,
+    threshold: float = 0.0,
 ) -> list[dict[str, Any]]:
     """OpenPose `people` entries of one image (`[P, K, 2]` pixels, `[P, K]` scores of a COCO-body pose model).
 
@@ -126,9 +136,11 @@ def openpose_people(
             f" ViTPose, ...); this one has {list(names[:5])}..."
         )
         raise InputError(msg)
-    xy, c = keypoints.float().cpu(), scores.float().cpu()
-    neck_xy, neck_c = (xy[:, 5] + xy[:, 6]) / 2, torch.minimum(c[:, 5], c[:, 6])
-    order = torch.tensor([max(k, 0) for k in _BODY_18])
+    host = isinstance(keypoints, np.ndarray)  # NumPy in, NumPy math (no torch)
+    xy: Any = np.asarray(keypoints, np.float32) if host else cast("torch.Tensor", keypoints).float().cpu()
+    c: Any = np.asarray(scores, np.float32) if host else cast("torch.Tensor", scores).float().cpu()
+    neck_xy, neck_c = (xy[:, 5] + xy[:, 6]) / 2, (np.minimum if host else torch.minimum)(c[:, 5], c[:, 6])
+    order: Any = np.array([max(k, 0) for k in _BODY_18]) if host else torch.tensor([max(k, 0) for k in _BODY_18])
     body_xy, body_c = xy[:, order], c[:, order]
     body_xy[:, 1], body_c[:, 1] = neck_xy, neck_c
     people = []
@@ -142,8 +154,8 @@ def openpose_people(
     return people
 
 
-def _flat(xy: torch.Tensor, c: torch.Tensor, threshold: float) -> list[float]:
-    rows = torch.cat([xy, c[:, None]], 1)
+def _flat(xy: Any, c: Any, threshold: float) -> list[float]:  # noqa: ANN401 - torch or NumPy
+    rows = (np.concatenate if isinstance(xy, np.ndarray) else torch.cat)([xy, c[:, None]], 1)
     rows[c < threshold] = 0
     return [round(v, 3) for v in rows.flatten().tolist()]
 
@@ -207,10 +219,20 @@ def track_poses(  # noqa: PLR0913 - the video, the two models, the smoothing and
         msg = f"{getattr(est, 'model', model)} finds the people itself; track_poses needs a top-down model (rtmpose-m)"
         raise InputError(msg)
     text, keep = query(det, ["person"])
-    clip = Clip(as_frames(frames), det.device)
+    clip = Clip(as_frames(frames), input_device(det))
+    host = clip.device is arrays.HOST  # an array runner: the tracks and the smoothing are NumPy
+    outputs = arrays.get_outputs()
     tracker.setdefault("frame_rate", fps)
     per_frame = track_clip(
-        clip, det, text=text, keep=keep, score_threshold=score_threshold, hold=0, progress=None, **tracker
+        clip,
+        det,
+        text=text,
+        keep=keep,
+        score_threshold=score_threshold,
+        hold=0,
+        progress=None,
+        outputs="numpy" if host else "torch",
+        **tracker,
     )
     size = (clip.shape[-2], clip.shape[-1])
     ids, boxes = [], []
@@ -221,32 +243,53 @@ def track_poses(  # noqa: PLR0913 - the video, the two models, the smoothing and
     kps, kss = [], []
     for start in range(0, len(per_frame), BATCH):
         sel = list(range(start, min(len(per_frame), start + BATCH)))
-        for r in est(clip[sel].to(est.device), boxes=[boxes[t] for t in sel]):
-            kps.append(r.keypoints.float().cpu())
-            kss.append(r.keypoint_scores.float().cpu())
+        for r in est(model_input(est, clip[sel]), boxes=[boxes[t] for t in sel]):
+            kps.append(_keypoints(r.keypoints, host=host))
+            kss.append(_keypoints(r.keypoint_scores, host=host))
     if min_cutoff is not None:
         kps = _smooth(ids, boxes, kps, fps=fps, min_cutoff=min_cutoff, beta=beta)
-    return PoseVideo(
+    result = PoseVideo(
         tuple(ids), tuple(boxes), tuple(kps), tuple(kss), tuple(est.keypoint_names), tuple(est.skeleton), tuple(size)
     )
+    return _as_tensors(result) if host and outputs != "numpy" else result
+
+
+def _keypoints(x: Any, *, host: bool) -> Any:  # noqa: ANN401 - a model output on any device
+    """A float32 CPU copy of a model output: a NumPy array (`host`) or a torch tensor."""
+    if host:
+        return np.array(arrays.to_numpy(x), dtype=np.float32)
+    return arrays.to_torch(x).float().cpu() if isinstance(x, np.ndarray) else x.float().cpu()
+
+
+def _as_tensors(r: PoseVideo) -> PoseVideo:
+    """`r` (NumPy arrays) with torch tensors, as the CPU result of a torch run."""
+
+    def t(parts: tuple[Any, ...]) -> tuple[Any, ...]:
+        return tuple(arrays.to_torch(cast("np.ndarray", p)) for p in parts)
+
+    return PoseVideo(t(r.ids), t(r.boxes), t(r.keypoints), t(r.keypoint_scores), r.keypoint_names, r.skeleton, r.size)
 
 
 def _smooth(  # noqa: PLR0913
-    ids: list[torch.Tensor],
-    boxes: list[torch.Tensor],
-    kps: list[torch.Tensor],
+    ids: list[Any],
+    boxes: list[Any],
+    kps: list[Any],
     *,
     fps: float,
     min_cutoff: float,
     beta: float,
-) -> list[torch.Tensor]:
-    """One One-Euro filter per track id, its `beta` divided by the box height each frame (scale-free speed)."""
+) -> list[Any]:
+    """One One-Euro filter per track id, its `beta` divided by the box height each frame (scale-free speed).
+
+    Torch tensors or NumPy arrays (the same float32 arithmetic, so the same results).
+    """
     filters: dict[int, OneEuroFilter] = {}
     out = []
     for t, (frame_ids, frame_boxes, frame_kps) in enumerate(zip(ids, boxes, kps, strict=True)):
-        smoothed = frame_kps.clone()
+        host = isinstance(frame_kps, np.ndarray)
+        smoothed = frame_kps.copy() if host else frame_kps.clone()
         for p, i in enumerate(frame_ids.tolist()):
-            f = filters.setdefault(i, OneEuroFilter(rate=fps, min_cutoff=min_cutoff))
+            f = filters.setdefault(i, (HostOneEuroFilter if host else OneEuroFilter)(rate=fps, min_cutoff=min_cutoff))
             f.beta = beta / max(float(frame_boxes[p, 3] - frame_boxes[p, 1]), 1.0)
             smoothed[p] = f(frame_kps[p], timestamp=t / fps)
         out.append(smoothed)

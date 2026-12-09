@@ -207,6 +207,7 @@ def load_arrays(
         head = f.read(4)
     if path.suffix == ".safetensors":
         ckpt: object = _safetensors(path)
+        key = None  # a safetensors file is flat: the state dict itself (also a float16 copy of a nested checkpoint)
     elif head[:2] == b"PK":
         ckpt = _zip(path, extra)
     else:

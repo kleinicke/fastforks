@@ -65,6 +65,7 @@ def test_fast_group_norms_routes_every_group_norm(monkeypatch):
     torch.testing.assert_close(net(x), want, rtol=1e-5, atol=1e-5)
 
 
+@pytest.mark.gpu
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA autocast")
 def test_autocast_output_is_float32_like_group_norm(monkeypatch):
     monkeypatch.setattr(gn, "MIN_NUMEL", 0)

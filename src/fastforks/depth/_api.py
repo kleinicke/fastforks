@@ -16,6 +16,7 @@ from fastforks._core.errors import InputError
 from fastforks._core.image import ImageLike, is_batch, to_rgb_batch, to_rgb_batches
 from fastforks._core.io import MAP_SUFFIXES, check_suffix, write_png_x256
 from fastforks._core.lazy import lazy
+from fastforks._core.linux_graph_defaults import ImageGuide
 from fastforks._core.model import Backend
 from fastforks._core.outputs import MapOutputs
 from fastforks._core.save import CLOUD_SUFFIXES
@@ -52,7 +53,7 @@ class Clip:
     def __init__(self, frames: Sequence[ImageLike] | np.ndarray | torch.Tensor, device: torch.device) -> None:
         """`frames` as `DepthModel.video` takes them (not empty)."""
         self.frames, self.device = frames, device
-        self.batch = isinstance(frames, np.ndarray | torch.Tensor)
+        self.batch = isinstance(frames, np.ndarray) or arrays.is_tensor(frames)
         self.first = self._convert([0])
         self.shape = (len(frames), *self.first.shape[1:])
 
@@ -69,7 +70,7 @@ class Clip:
             frames = cast("np.ndarray | torch.Tensor", self.frames)
             run = ids == list(range(ids[0], ids[0] + len(ids)))  # a window's new frames: a view, no gather copy
             x = frames[ids[0] : ids[0] + len(ids)] if run else frames[ids]
-            if isinstance(x, torch.Tensor):  # pinned and async: the GPU keeps working on the previous window
+            if arrays.is_tensor(x):  # pinned and async: the GPU keeps working on the previous window
                 x = x.numpy() if self.device is arrays.HOST else to_device(x, self.device)
             return to_rgb_batch(x, self.device)
         parts = to_rgb_batches([self.frames[i] for i in ids], self.device)
@@ -180,6 +181,7 @@ class DepthResult(MapOutputs):
             msg = "a point cloud writes points: key= and bits= are for maps (.tif / .npy / .pfm / .png)"
             raise InputError(msg)
         from fastforks.multiview import unproject  # noqa: PLC0415 - only for a result without `points`
+        from fastforks.multiview._api import _drop  # noqa: PLC0415 - with `unproject`
         from fastforks.stereo.geometry.ply import write_cloud  # noqa: PLC0415 - as `fastforks.save`
 
         points, mask, image = self.points, self.mask, self.__dict__.get("_image")
@@ -200,8 +202,8 @@ class DepthResult(MapOutputs):
             points, mask = points[0], None if mask is None else mask[0]
             image = None if image is None else image[0]
         if mask is not None:
-            points = points.masked_fill(~mask[..., None], float("nan"))
-        colors = None if image is None else image.movedim(-3, -1)
+            points = _drop(points, ~mask)
+        colors = None if image is None else _channels_last(image)
         units = "metres" if self.kind == "metric" else "arbitrary (not metric)"
         write_cloud(str(path), points, colors, max_depth=max_depth, axes=axes, frame="camera", units=units)
 
@@ -255,7 +257,8 @@ class DepthModel(core.Model):
                 self._runner, x, k, graph_input=image if intrinsics is None and prompt_depth is None else None
             )
         else:
-            maps = self._batched(self._runner, x, k, p)
+            guided = ImageGuide(image, prompt_depth) if intrinsics is None else None
+            maps = self._batched(self._runner, x, k, p, graph_input=guided)
         return self._result(maps, x, k, batched=is_batch(image))
 
     def video(self, frames: Sequence[ImageLike] | np.ndarray | torch.Tensor) -> DepthResult:
@@ -279,7 +282,7 @@ class DepthModel(core.Model):
             )
             raise InputError(msg)
         if self._runner.clip_frames and getattr(frames, "ndim", _CLIP_DIMS) == _CLIP_DIMS:
-            return self._move_result(self._clip_video(frames))
+            return self._finish(self._clip_video(frames), arrays.get_outputs())
         if isinstance(frames, np.ndarray | torch.Tensor):
             x = to_rgb_batch(frames, self._device)
         elif isinstance(frames, str | bytes) or not hasattr(frames, "__len__"):
@@ -298,7 +301,7 @@ class DepthModel(core.Model):
         self._check_size(x)
         with self._session():
             maps = self._runner(x, None)
-        return self._move_result(self._result(maps, x, None, batched=True))
+        return self._finish(self._result(maps, x, None, batched=True), arrays.get_outputs())
 
     def _clip_video(self, frames: Sequence[ImageLike] | np.ndarray | torch.Tensor) -> DepthResult:
         """`video` of a `clip_frames` runner: the frames are converted and moved to the device as it asks for them."""
@@ -419,32 +422,12 @@ class DepthModel(core.Model):
         if use == "unused":
             msg = f"{self.variant.ref} does not use camera intrinsics; call it without them"
             raise InputError(msg)
-        try:  # where the input lives (numpy / lists: checked on the CPU, no GPU sync); may share the caller's memory
-            given = k = torch.as_tensor(k, dtype=torch.float32)
-        except (TypeError, ValueError, RuntimeError) as e:
-            msg = f"intrinsics must be a [3, 3] or [B, 3, 3] array: {e}"
-            raise InputError(msg) from e
-        if tuple(k.shape[-2:]) != (3, 3) or k.ndim not in {2, 3}:
-            msg = f"intrinsics must be a [3, 3] or [B, 3, 3] array, got shape {tuple(k.shape)}"
-            raise InputError(msg)
-        k = k.reshape(-1, 3, 3)
-        if k.shape[0] == 1:
-            k = k.expand(batch, 3, 3)
-        if k.shape[0] != batch:
-            msg = f"intrinsics: expected 1 or {batch} matrices, got shape {tuple(k.shape)}"
-            raise InputError(msg)
-        host = k if k.device.type == "cpu" else k.cpu()  # one copy instead of ~10 tiny kernels and a sync on the device
-        if not bool(cameras.valid(host, "intrinsics")):
-            msg = f"intrinsics: {cameras.problem(host, 'intrinsics')}"
-            raise InputError(msg)
-        return self._own_matrices(k, given)
+        return cameras.intrinsics_input(k, batch, self._device)  # NumPy for an array runner (MLX), no torch
 
-    def _own_matrices(self, k: torch.Tensor, given: torch.Tensor) -> torch.Tensor:
-        """The validated matrices on the model's device (NumPy for an array runner such as MLX), owned by the result."""
-        if self._device is arrays.HOST:
-            return cast("torch.Tensor", k.numpy().copy())
-        k = k.to(self._device).contiguous()
-        return k.clone() if k.data_ptr() == given.data_ptr() else k  # the result owns its matrices (9 floats each)
+
+def _channels_last(image: Any) -> Any:  # noqa: ANN401 - a tensor, or the array of an array runner
+    """The input `[3, H, W]` as `[H, W, 3]` colours."""
+    return np.moveaxis(image, -3, -1) if isinstance(image, np.ndarray) else image.movedim(-3, -1)
 
 
 def bench_inputs(model: DepthModel, size: BenchSize) -> BenchInputs:

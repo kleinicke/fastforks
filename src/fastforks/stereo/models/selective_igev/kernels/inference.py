@@ -31,11 +31,12 @@ from torch import nn
 
 from fastforks._core.kernels import linear
 from fastforks._core.patch import base_type, override
+from fastforks.kernels import stereo_ops
 from fastforks.kernels.cutlass_conv import ConvEpiArgs
 from fastforks.shared import cnn_kernels
 from fastforks.shared.cnn_kernels import ACT, CL, bn_affine, conv_ep, conv_fused, cutlass, epilogue, fused_cfg
 from fastforks.shared.igev_blocks.net import extractor, submodule
-from fastforks.shared.igev_blocks.net.submodule import context_upsample, disparity_regression
+from fastforks.shared.igev_blocks.net.submodule import disparity_regression
 from fastforks.stereo._volume import gwc_volume_blocks
 
 _TAIL = 3  # cutlass_conv affine act 3: relu(res + relu(conv * s + t))
@@ -389,14 +390,14 @@ def forward_kernels(self: nn.Module, image1: torch.Tensor, image2: torch.Tensor,
         disp = disp + delta_disp.float()
 
     xspx = self.spx_2_gru(mask_feat_4, stem_2x)
-    spx_pred = F.softmax(self.spx_gru(xspx).float(), 1)
-    return context_upsample(disp * 4.0, spx_pred).unsqueeze(1)
+    return stereo_ops.convex_upsample(disp, self.spx_gru(xspx))
 
 
 # ------------------------------------------------------------------------------------------------ prepare
 def prepare_kernels(model: nn.Module, device: torch.device) -> None:
     """Load the kernel libraries for `device` and patch `model` (on `device`, eval) for forward_kernels."""
     cnn_kernels.load(device)  # raises if a library or cuDNN is unusable: no silent fallback to PyTorch convs
+    stereo_ops.load(device)
     model.eval()
     for g in (model.update_block.gru04, model.update_block.gru08, model.update_block.gru16):
         for sub in (g.small_gru, g.large_gru):

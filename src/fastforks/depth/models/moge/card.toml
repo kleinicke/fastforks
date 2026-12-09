@@ -43,7 +43,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["fastbb", "dpt_fused", "sparse_conv"]  # sparse_conv: the MoGe-3 refiner
+kernels = ["fastbb", "dpt_fused", "sparse_conv", "pad_conv"]  # sparse_conv: the MoGe-3 refiner
 mps_kernels = ["sparse_metal"]  # the MoGe-3 refiner's sparse convs (MoGe-2: the portable network as is)
 mps_dtype = "float32"  # the portable network's float16 misses the metric scale (no float32 class-token residual)
 

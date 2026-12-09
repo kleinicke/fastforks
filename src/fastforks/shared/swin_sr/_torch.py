@@ -11,7 +11,7 @@ import torch.nn.functional as F
 from torch import nn
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Mapping
 
 __all__ = [
     "DropPath",
@@ -221,17 +221,23 @@ def window_attention(  # noqa: PLR0913 - the block's projections, head count, sc
     bias: torch.Tensor,
     mask: torch.Tensor | None,
     cosine: torch.Tensor | None = None,
+    qk_norm: Callable[[torch.Tensor, torch.Tensor, int, int], None] | None = None,
 ) -> torch.Tensor:
     """Swin window attention of `[B * nW, N, C]` windows: `proj(softmax(q k^T * scale + bias (+ mask)) v)`.
 
     `bias` is `relative_bias(...)` `[nH, N, N]`. `mask` is an additive shifted-window mask `[nW, N, N]`, compact
     region labels `[nW, N]`, or None. The head dimension is `qkv`'s, optionally padded by `pad_heads`. For Swin V2,
     `cosine` is the clamped, exponentiated logit scale `[nH, 1, 1]`. It multiplies q after L2-normalisation of q
-    and k (pass `scale=1`).
+    and k (pass `scale=1`). `qk_norm(qkv, cosine, heads, d)` (kernels path) does that normalisation in place on the
+    packed projection instead.
     """
     b_, n, _ = x.shape
     d = qkv.out_features // (3 * heads)
-    q, k, v = qkv(x).reshape(b_, n, 3, heads, d).permute(2, 0, 3, 1, 4).unbind(0)
+    packed = qkv(x)
+    if cosine is not None and qk_norm is not None:
+        qk_norm(packed, cosine, heads, d)
+        cosine = None
+    q, k, v = packed.reshape(b_, n, 3, heads, d).permute(2, 0, 3, 1, 4).unbind(0)
     if cosine is not None and q.device.type == "mps":  # its fused weighted rms_norm is 3x faster than normalize
         w = q.new_full((d,), d**-0.5)  # x / sqrt(mean(x^2)) * d^-1/2 = x / |x|, float32 sums, no overflow
         q = F.rms_norm(q, (d,), w, 1e-12) * cosine.to(q.dtype)

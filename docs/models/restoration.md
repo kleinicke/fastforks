@@ -12,39 +12,39 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 
 | model | commercial | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
 |---|---|---|---|
-| [`big-lama`](#lama) | yes | 21.2, 1.8x | 284, 0.99x |
-| [`codeformer`](#codeformer) | no | 40.4, 2.1x | 496, 0.46x |
-| [`dat-2-x4`](#dat) | yes | 1037, 4.7x | 2220, 0.88x |
-| [`dat-light-x4`](#dat) | yes | 230, 9.6x | 532, 0.32x |
-| [`dat-x4`](#dat) | yes | 1209, 7.9x | 2226, 0.88x |
-| [`drct-l-x4`](#drct) | yes | 1314, 11.2x | 1790, 0.26x |
-| [`drct-x4`](#drct) | yes | 674, 11.1x | 1748, 0.44x |
-| [`gfpgan-v1.4`](#gfpgan) | yes | 18.0, 1.2x | 530, 0.79x |
-| [`hat-s-x4`](#hat) | yes | 956, 2.5x | 1888, 0.33x |
-| [`hat-x4`](#hat) | yes | 1427, 2.1x | 2470, 0.4x |
-| [`nafnet-gopro`](#nafnet) | yes | 31.3, 2.0x | 408, 0.67x |
-| [`nafnet-sidd`](#nafnet) | yes | 22.5, 3.2x | 536, 0.73x |
-| [`real-hat-gan-x4`](#hat) | yes | 1234, 2.5x | 1510, 0.25x |
-| [`realesr-general-x4v3`](#compact) | yes | 24.0, 1.8x | 164, 0.8x |
-| [`realesrgan-x2plus`](#realesrgan) | yes | 81.4, 1.6x | 234, 0.36x |
-| [`realesrgan-x4plus`](#realesrgan) | yes | 390, 1.6x | 374, 0.15x |
-| [`realesrgan-x4plus-anime-6b`](#realesrgan) | yes | 129, 1.6x | 350, 0.14x |
-| [`realplksr-nomoswebphoto-x4`](#realplksr) | yes | 130, 2.1x | 216, 0.68x |
-| [`restormer-deblur`](#restormer) | yes | 132, 1.8x | 740, 0.52x |
-| [`restormer-derain`](#restormer) | yes | 133, 1.8x | 980, 0.69x |
-| [`restormer-sidd`](#restormer) | yes | 133, 1.6x | 980, 0.69x |
-| [`seedvr2-3b`](#seedvr2) | yes | 2365, 5.6x | 3492, 0.23x |
-| [`seedvr2-7b`](#seedvr2) | yes | 2781 | 3814 |
-| [`span-x2`](#span) | yes | 14.9, 1.6x | 522, 0.81x |
-| [`span-x4`](#span) | yes | 14.6, 1.8x | 522, 0.81x |
-| [`swin2sr-x2`](#swin2sr) | yes | 721, 3.6x | 1636, 1.0x |
-| [`swin2sr-x4`](#swin2sr) | yes | 745, 3.9x | 1736, 0.8x |
-| [`swin2sr-x4-real`](#swin2sr) | yes | 751, 3.4x | 1734, 0.65x |
-| [`swinir-l-x4-real`](#swinir) | yes | 896, 4.1x | 1794, 0.65x |
-| [`swinir-m-x2`](#swinir) | yes | 553, 5.9x | 1454, 0.8x |
-| [`swinir-m-x4`](#swinir) | yes | 576, 6.1x | 1456, 0.71x |
-| [`swinir-m-x4-real`](#swinir) | yes | 584, 4.2x | 1814, 0.61x |
-| [`uvdoc`](#uvdoc) | yes | 4.17, 2.3x | 42, 0.45x |
+| [`big-lama`](#lama) | yes | 19.7, 1.9x | 284, 0.99x |
+| [`codeformer`](#codeformer) | no | 17.9, 4.8x | 578, 0.53x |
+| [`dat-2-x4`](#dat) | yes | 707, 6.9x | 1030, 0.41x |
+| [`dat-light-x4`](#dat) | yes | 104, 21.1x | 382, 0.23x |
+| [`dat-x4`](#dat) | yes | 867, 11.0x | 1126, 0.45x |
+| [`drct-l-x4`](#drct) | yes | 1175, 12.5x | 2944, 0.43x |
+| [`drct-x4`](#drct) | yes | 603, 12.4x | 2900, 0.74x |
+| [`gfpgan-v1.4`](#gfpgan) | yes | 11.4, 1.9x | 418, 0.62x |
+| [`hat-s-x4`](#hat) | yes | 594, 4.0x | 1278, 0.23x |
+| [`hat-x4`](#hat) | yes | 822, 3.7x | 1364, 0.22x |
+| [`nafnet-gopro`](#nafnet) | yes | 28.3, 2.2x | 344, 0.56x |
+| [`nafnet-sidd`](#nafnet) | yes | 22.1, 3.2x | 504, 0.69x |
+| [`real-hat-gan-x4`](#hat) | yes | 822, 3.7x | 1364, 0.22x |
+| [`realesr-general-x4v3`](#compact) | yes | 11.7, 3.6x | 136, 0.66x |
+| [`realesrgan-x2plus`](#realesrgan) | yes | 52.8, 2.4x | 298, 0.45x |
+| [`realesrgan-x4plus`](#realesrgan) | yes | 211, 3.0x | 310, 0.12x |
+| [`realesrgan-x4plus-anime-6b`](#realesrgan) | yes | 68.0, 3.0x | 286, 0.12x |
+| [`realplksr-nomoswebphoto-x4`](#realplksr) | yes | 109, 2.5x | 260, 0.81x |
+| [`restormer-deblur`](#restormer) | yes | 97.3, 2.4x | 1080, 0.76x |
+| [`restormer-derain`](#restormer) | yes | 97.3, 2.4x | 1080, 0.76x |
+| [`restormer-sidd`](#restormer) | yes | 97.3, 2.2x | 1080, 0.76x |
+| [`seedvr2-3b`](#seedvr2) | yes | 1349, 9.8x | 4376, 0.29x |
+| [`seedvr2-7b`](#seedvr2) | yes | 1810 | 4698 |
+| [`span-x2`](#span) | yes | 7.12, 3.5x | 190, 0.29x |
+| [`span-x4`](#span) | yes | 7.59, 3.6x | 190, 0.29x |
+| [`swin2sr-x2`](#swin2sr) | yes | 489, 5.3x | 1532, 0.97x |
+| [`swin2sr-x4`](#swin2sr) | yes | 511, 5.7x | 2592, 1.2x |
+| [`swin2sr-x4-real`](#swin2sr) | yes | 521, 4.9x | 1532, 0.58x |
+| [`swinir-l-x4-real`](#swinir) | yes | 804, 4.6x | 1926, 0.7x |
+| [`swinir-m-x2`](#swinir) | yes | 424, 7.7x | 1440, 0.79x |
+| [`swinir-m-x4`](#swinir) | yes | 443, 7.9x | 1440, 0.7x |
+| [`swinir-m-x4-real`](#swinir) | yes | 457, 5.4x | 1440, 0.48x |
+| [`uvdoc`](#uvdoc) | yes | 1.32, 7.2x | 66, 0.7x |
 
 <a id="lama"></a>
 
@@ -56,7 +56,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `big-lama` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 38.0<br>26.0<br>21.2<br>23.4<br>33.9 | 239 / 286<br>219 / 242<br>219 / 284<br>312 / 342<br>386 / 406 |
+| `big-lama` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 38.0<br>26.0<br>19.7<br>23.4<br>33.9 | 239 / 286<br>219 / 264<br>219 / 284<br>312 / 342<br>386 / 406 |
 
 <details><summary>Details</summary>
 
@@ -112,7 +112,7 @@ Commercial use: **no** (code: LicenseRef-noncommercial (noncommercial); weights:
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `codeformer` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 85.7<br>48.6<br>40.4<br>30.8<br>16.3 | 959 / 1090<br>512 / 638<br>432 / 496<br>407 / 458<br>593 / 642 |
+| `codeformer` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 85.7<br>48.0<br>17.9<br>30.8<br>16.3 | 959 / 1090<br>519 / 756<br>420 / 578<br>407 / 458<br>593 / 642 |
 
 <details><summary>Details</summary>
 
@@ -122,7 +122,7 @@ Commercial use: **no** (code: LicenseRef-noncommercial (noncommercial); weights:
 - Licence evidence: https://github.com/sczhou/CodeFormer/blob/b33cc7d639d6545bfcccc7e0bc6ae51f24e79c2b/LICENSE ; https://github.com/sczhou/CodeFormer/blob/b33cc7d639d6545bfcccc7e0bc6ae51f24e79c2b/README.md (weights: https://github.com/sczhou/CodeFormer/releases/tag/v0.1.0)
 - Training data: Flickr-Faces-HQ (FFHQ, 70k face images) (Paper Sec. 4.1: FFHQ (70 000 faces, resized to 512 x 512) with synthetic degradations (blur, downsampling, noise, JPEG).)
 - Options: `fidelity` = 0.5 (0.0 to 1.0; also `fidelity_weight`), `cuda_graphs` = True (speed only)
-- Kernel libraries: `igev`, `cutlass_conv`, `cudnn_hacc`, `group_silu`
+- Kernel libraries: `igev`, `cutlass_conv`, `cudnn_hacc`, `group_silu`, `fvm_conv`, `sr_ops`
 - Variants: `codeformer`
 - Outputs: image
 - Input size: any H x W >= 512, padded to a multiple of 32
@@ -148,7 +148,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `codeformer` | 0.00161 / 0.01737 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `group_silu@a8f4e21c9df2:sm_120`, `igev@f075827d68c6:sm_120` |
+| `codeformer` | 0.00182 / 0.02264 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `fvm_conv@f1d064e539e1:sm_120`, `group_silu@235de3003a5f:sm_120`, `igev@9e0975f1e04d:sm_120`, `sr_ops@bdc1ebcdeb83:sm_120` |
 
 ### Limitations
 
@@ -166,9 +166,9 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `dat-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 9564<br>1386<br>1209<br>1063<br>1001 | 2443 / 2528<br>1427 / 2246<br>1406 / 2226<br>2552 / 2606<br>9010 / 9056 |
-| `dat-2-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 4880<br>1156<br>1037<br>964<br>921 | 2436 / 2518<br>1420 / 2220<br>1399 / 2220<br>2546 / 2598<br>9001 / 9048 |
-| `dat-light-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2204<br>234<br>230<br>158<br>136 | 1606 / 1656<br>521 / 532<br>521 / 532<br>1385 / 1412<br>4144 / 4192 |
+| `dat-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 9564<br>1184<br>867<br>1063<br>1001 | 2443 / 2528<br>1284 / 2704<br>1015 / 1126<br>2552 / 2606<br>9010 / 9056 |
+| `dat-2-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 4880<br>1018<br>707<br>964<br>921 | 2436 / 2518<br>1188 / 2426<br>1008 / 1030<br>2546 / 2598<br>9001 / 9048 |
+| `dat-light-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2204<br>217<br>104<br>158<br>136 | 1606 / 1656<br>397 / 540<br>361 / 382<br>1385 / 1412<br>4144 / 4192 |
 
 <details><summary>Details</summary>
 
@@ -213,9 +213,9 @@ CPU, float32: max |diff| <= 3.6e-06 vs the original. GPU, float16 (the default),
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `dat-x4` | 0.00048 / 0.00178 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dat_interaction@66d2d34fee2e:sm_120`, `sr_norm@3049893632b0:sm_120` |
-| `dat-2-x4` | 0.00061 / 0.0023 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dat_interaction@66d2d34fee2e:sm_120`, `sr_norm@3049893632b0:sm_120` |
-| `dat-light-x4` | 0.00039 / 0.0014 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dat_interaction@66d2d34fee2e:sm_120`, `sr_norm@3049893632b0:sm_120` |
+| `dat-x4` | 0.00048 / 0.00178 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dat_interaction@d1579fe912bc:sm_120`, `sr_norm@3049893632b0:sm_120` |
+| `dat-2-x4` | 0.00061 / 0.0023 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dat_interaction@d1579fe912bc:sm_120`, `sr_norm@3049893632b0:sm_120` |
+| `dat-light-x4` | 0.0004 / 0.00141 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dat_interaction@d1579fe912bc:sm_120`, `sr_norm@3049893632b0:sm_120` |
 
 </details>
 
@@ -229,9 +229,9 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `drct-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7492<br>810<br>674<br>618<br>731 | 3359 / 3944<br>1608 / 1888<br>1560 / 1748<br>1938 / 2348<br>9684 / 9728 |
-| `drct-l-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 14651<br>1567<br>1314<br>1210<br>1412 | 5574 / 6926<br>1675 / 1950<br>1603 / 1790<br>2005 / 2410<br>2031 / 2060 |
-| `drct-l-x4` | synthetic (256x256) | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>384<br>–<br>289 | –<br>766 / 1204<br>–<br>559 / 560 |
+| `drct-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7492<br>797<br>603<br>618<br>731 | 3359 / 3944<br>1624 / 3546<br>1526 / 2900<br>1938 / 2348<br>9684 / 9728 |
+| `drct-l-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 14651<br>1553<br>1175<br>1210<br>1412 | 5574 / 6926<br>1691 / 3610<br>1569 / 2944<br>2005 / 2410<br>2031 / 2060 |
+| `drct-l-x4` | synthetic (256x256) | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>379<br>–<br>289 | –<br>643 / 1104<br>–<br>559 / 560 |
 
 <details><summary>Details</summary>
 
@@ -249,9 +249,7 @@ Commercial use: yes.
 - `drct-l-x4` 512x512, first call: portable + torch.compile 67 s (cold Inductor cache), TensorRT fp16 236 s (ONNX + engine).
 - `drct-l-x4` 256x256, first call: TensorRT fp16 222 s (ONNX + engine).
 - `drct-x4` original 512x512: .half() on 1 modules, fp16 inputs; upstream drct_model.py test, float32, no tile
-- `drct-x4` portable 512x512, kernels 512x512: FP16 native model with bounded reconstruction strips. The portable path also groups the large shifted-window biases. Outputs matched on synthetic, three aligned DIV2K crops and an odd two-image batch.
 - `drct-l-x4` original 512x512: torch.autocast(float16) around the call; upstream drct_model.py test, float32, no tile
-- `drct-l-x4` portable 512x512, kernels 512x512: FP16 native model with bounded reconstruction strips. The portable path also groups the large shifted-window biases. Outputs matched on synthetic, three aligned DIV2K crops and an odd two-image batch.
 - `drct-x4` load / first call: original 1.88 s / 8.657 s, portable 0.39 s / 1.018 s, kernels 1.32 s / 0.773 s
 - `drct-l-x4` load / first call: original 2.09 s / 15.382 s, portable 0.79 s / 1.698 s, kernels 1.84 s / 1.454 s
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
@@ -289,7 +287,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `gfpgan-v1.4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 21.9<br>21.2<br>18.0<br>12.5<br>15.8 | 563 / 670<br>505 / 528<br>473 / 530<br>360 / 428<br>609 / 644 |
+| `gfpgan-v1.4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 21.9<br>20.5<br>11.4<br>12.5<br>15.8 | 563 / 670<br>432 / 546<br>335 / 418<br>360 / 428<br>609 / 644 |
 
 <details><summary>Details</summary>
 
@@ -299,7 +297,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/TencentARC/GFPGAN/blob/7552a7791caad982045a7bbe5634bbf1cd5c8679/LICENSE ; https://github.com/TencentARC/GFPGAN/blob/7552a7791caad982045a7bbe5634bbf1cd5c8679/README.md (weights: https://github.com/TencentARC/GFPGAN/releases/tag/v1.3.0)
 - Training data: Flickr-Faces-HQ (FFHQ, 70k face images) (Paper Sec. 4.1: FFHQ (70 000 faces, resized to 512 x 512) with synthetic degradations (blur, downsampling, noise, JPEG); the StyleGAN2 prior is also trained on FFHQ.)
 - Options: `cuda_graphs` = True (speed only)
-- Kernel libraries: `cudnn_hacc`, `style_weights`
+- Kernel libraries: `cudnn_hacc`, `seg_up`, `style_weights`
 - Variants: `gfpgan-v1.4`
 - Outputs: image
 - Input size: any H x W >= 512, padded to a multiple of 32
@@ -325,7 +323,7 @@ CPU, float32: max |diff| <= 6.3e-06 vs the original. GPU, float16 (the default),
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `gfpgan-v1.4` | 0.00034 / 0.00144 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `style_weights@bfae2c2ef906:sm_120` |
+| `gfpgan-v1.4` | 0.00034 / 0.00139 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `seg_up@3e44e71200cd:sm_120`, `style_weights@bfae2c2ef906:sm_120` |
 
 ### Limitations
 
@@ -343,12 +341,12 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `hat-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3038<br>1596<br>1427<br>1185<br>962 | 5318 / 6106<br>2426 / 2590<br>2298 / 2470<br>1811 / 2750<br>2515 / 2540 |
-| `hat-x4` | synthetic (256x256) | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>346<br>–<br>217 | –<br>658 / 1002<br>–<br>681 / 682 |
-| `hat-s-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2402<br>1072<br>956<br>750<br>604 | 5018 / 5644<br>1984 / 2148<br>1856 / 1888<br>2352 / 3068<br>1915 / 1940 |
-| `hat-s-x4` | synthetic (256x256) | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>233<br>–<br>141 | –<br>531 / 782<br>–<br>533 / 534 |
-| `real-hat-gan-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3038<br>1428<br>1234<br>1185<br>961 | 5318 / 6106<br>1430 / 2070<br>1312 / 1510<br>1811 / 2750<br>2515 / 2540 |
-| `real-hat-gan-x4` | synthetic (256x256) | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>346<br>–<br>217 | –<br>658 / 1002<br>–<br>681 / 682 |
+| `hat-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3038<br>1183<br>822<br>1185<br>962 | 5318 / 6106<br>1379 / 3112<br>1044 / 1364<br>1811 / 2750<br>2515 / 2540 |
+| `hat-x4` | synthetic (256x256) | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>280<br>–<br>217 | –<br>430 / 802<br>–<br>681 / 682 |
+| `hat-s-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2402<br>862<br>594<br>750<br>604 | 5018 / 5644<br>1177 / 2592<br>818 / 1278<br>2352 / 3068<br>1915 / 1940 |
+| `hat-s-x4` | synthetic (256x256) | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>208<br>–<br>141 | –<br>361 / 788<br>–<br>533 / 534 |
+| `real-hat-gan-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3038<br>1184<br>822<br>1185<br>961 | 5318 / 6106<br>1379 / 3112<br>1044 / 1364<br>1811 / 2750<br>2515 / 2540 |
+| `real-hat-gan-x4` | synthetic (256x256) | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>280<br>–<br>217 | –<br>430 / 802<br>–<br>681 / 682 |
 
 <details><summary>Details</summary>
 
@@ -373,7 +371,6 @@ Commercial use: yes.
 - `hat-x4` original 512x512: .half() on 1 modules, fp16 inputs; upstream hat_model.py test, float32, no tile
 - `hat-s-x4` original 512x512: .half() on 1 modules, fp16 inputs; upstream hat_model.py test, float32, no tile
 - `real-hat-gan-x4` original 512x512: .half() on 1 modules, fp16 inputs; upstream hat_model.py test, float32, no tile
-- `real-hat-gan-x4` portable 512x512, kernels 512x512: Compact shifted-window labels and bounded overlapping key/value rows. Synthetic, three DIV2K outputs and an odd-sized two-image HAT-S batch matched exactly.
 - `hat-x4` load / first call: original 1.75 s / 5.422 s, portable 0.47 s / 1.809 s, kernels 1.36 s / 1.569 s
 - `hat-s-x4` load / first call: original 3.14 s / 4.407 s, portable 0.35 s / 1.268 s, kernels 1.58 s / 1.068 s
 - `real-hat-gan-x4` load / first call: original 1.96 s / 5.412 s, portable 1.24 s / 1.769 s, kernels 1.49 s / 1.562 s
@@ -416,8 +413,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `nafnet-gopro` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 63.7<br>60.4<br>31.3<br>37.3<br>52.6 | 484 / 612<br>439 / 472<br>376 / 408<br>422 / 470<br>722 / 734 |
-| `nafnet-sidd` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 71.6<br>61.1<br>22.5<br>32.3<br>24.5 | 608 / 730<br>607 / 650<br>502 / 536<br>450 / 488<br>650 / 668 |
+| `nafnet-gopro` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 63.7<br>59.9<br>28.3<br>37.3<br>52.6 | 484 / 612<br>440 / 506<br>312 / 344<br>422 / 470<br>722 / 734 |
+| `nafnet-sidd` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 71.6<br>60.1<br>22.1<br>32.3<br>24.5 | 608 / 730<br>563 / 632<br>438 / 504<br>450 / 488<br>650 / 668 |
 
 <details><summary>Details</summary>
 
@@ -436,7 +433,6 @@ Commercial use: yes.
 - `nafnet-gopro` 512x512, first call: portable + torch.compile 46 s (cold Inductor cache), TensorRT fp16 66 s (ONNX + engine).
 - `nafnet-sidd` 512x512, first call: portable + torch.compile 37 s (cold Inductor cache), TensorRT fp16 34 s (ONNX + engine).
 - `nafnet-gopro` original 512x512: .half() on 1 modules, fp16 inputs; upstream ImageRestorationModel.test, float32, NAFNetLocal (TLC)
-- `nafnet-gopro` portable 512x512: Channel-group local means and consumed decoder skips preserve the native GoPro predictions.
 - `nafnet-sidd` original 512x512: .half() on 1 modules, fp16 inputs; upstream ImageRestorationModel.test, float32
 - `nafnet-gopro` load / first call: original 1.5 s / 0.386 s, portable 0.35 s / 0.278 s, kernels 0.64 s / 0.232 s
 - `nafnet-sidd` load / first call: original 1.16 s / 0.291 s, portable 0.79 s / 0.369 s, kernels 0.7 s / 0.243 s
@@ -474,7 +470,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `realesr-general-x4v3` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 42.1<br>30.1<br>24.0<br>22.6<br>11.9 | 157 / 206<br>125 / 164<br>125 / 164<br>125 / 144<br>220 / 228 |
+| `realesr-general-x4v3` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 42.1<br>29.7<br>11.7<br>22.6<br>11.9 | 157 / 206<br>80 / 160<br>77 / 136<br>125 / 144<br>220 / 228 |
 
 <details><summary>Details</summary>
 
@@ -483,7 +479,7 @@ Commercial use: yes.
 - Weights licence: BSD-3-Clause
 - Licence evidence: https://github.com/xinntao/Real-ESRGAN/blob/a4abfb2979a7bbff3f69f58f58ae324608821e27/LICENSE ; https://github.com/xinntao/Real-ESRGAN/releases/tag/v0.2.5.0
 - Training data: DIV2K (NTIRE 2017 super-resolution, 1000 2K images), Flickr2K (2650 2K Flickr images, EDSR), OutdoorSceneTraining (OST, SFTGAN) (docs/Training.md: DF2K (DIV2K + Flickr2K) + OST HR images with Real-ESRGAN's synthetic degradations; the general v3 model's data is not named further.)
-- Kernel libraries: `cudnn_hacc`, `sr_ops`
+- Kernel libraries: `cudnn_hacc`, `sr_ops`, `sr_conv`
 - Variants: `realesr-general-x4v3`
 - Outputs: image
 - Input size: any H x W >= 1, resized or padded inside the model
@@ -509,7 +505,7 @@ CPU, float32: max |diff| <= 1e-06 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `realesr-general-x4v3` | 0.00062 / 0.00262 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `sr_ops@b9c2dca763d0:sm_120` |
+| `realesr-general-x4v3` | 0.00063 / 0.00266 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `sr_conv@131811dfa1c4:sm_120`, `sr_ops@bdc1ebcdeb83:sm_120` |
 
 </details>
 
@@ -523,9 +519,9 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `realesrgan-x4plus` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 631<br>473<br>390<br>354<br>273 | 2266 / 2496<br>292 / 354<br>324 / 374<br>1091 / 1394<br>1546 / 1594 |
-| `realesrgan-x2plus` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 128<br>97.2<br>81.4<br>85.2<br>59.7 | 592 / 656<br>200 / 234<br>200 / 234<br>323 / 394<br>476 / 500 |
-| `realesrgan-x4plus-anime-6b` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 205<br>156<br>129<br>114<br>83.1 | 2243 / 2472<br>269 / 330<br>301 / 350<br>1068 / 1370<br>1505 / 1552 |
+| `realesrgan-x4plus` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 631<br>473<br>211<br>354<br>273 | 2266 / 2496<br>293 / 502<br>293 / 310<br>1091 / 1394<br>1546 / 1594 |
+| `realesrgan-x2plus` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 128<br>97.8<br>52.8<br>85.2<br>59.7 | 592 / 656<br>184 / 270<br>184 / 298<br>323 / 394<br>476 / 500 |
+| `realesrgan-x4plus-anime-6b` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 205<br>157<br>68.0<br>114<br>83.1 | 2243 / 2472<br>269 / 478<br>269 / 286<br>1068 / 1370<br>1505 / 1552 |
 
 <details><summary>Details</summary>
 
@@ -535,7 +531,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/xinntao/Real-ESRGAN/blob/a4abfb2979a7bbff3f69f58f58ae324608821e27/LICENSE ; https://github.com/xinntao/Real-ESRGAN/releases ; https://github.com/XPixelGroup/BasicSR/blob/8d56e3a045f9fb3e1d8872f92ee4a4f07f886b0a/LICENSE.txt
 - Training data: DIV2K (NTIRE 2017 super-resolution, 1000 2K images), Flickr2K (2650 2K Flickr images, EDSR), OutdoorSceneTraining (OST, SFTGAN) (docs/Training.md: DF2K (DIV2K + Flickr2K) + OST, HR images only; the anime model: anime images (not named).)
 - Options: `cuda_graphs` = True (speed only)
-- Kernel libraries: `cudnn_hacc`, `sr_ops`
+- Kernel libraries: `cudnn_hacc`, `sr_ops`, `sr_conv`
 - Variants: `realesrgan-x4plus`, `realesrgan-x2plus`, `realesrgan-x4plus-anime-6b`
 - Outputs: image
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -544,12 +540,8 @@ Commercial use: yes.
 - `realesrgan-x2plus` 512x512, first call: portable + torch.compile 33 s (cold Inductor cache), TensorRT fp16 40 s (ONNX + engine).
 - `realesrgan-x4plus-anime-6b` 512x512, first call: portable + torch.compile 10 s (cold Inductor cache), TensorRT fp16 37 s (ONNX + engine).
 - `realesrgan-x4plus` original 512x512: the authors' mixed-precision option (float16); upstream RealESRGANer pre_pad 0, no tile, on the float image, half (the default)
-- `realesrgan-x4plus` portable 512x512: Portable releases dense-block growth activations before the final convolution. Three DIV2K crops and the synthetic image matched bitwise.
-- `realesrgan-x4plus` kernels 512x512: Uses the current shared high-resolution upsampling bands.
 - `realesrgan-x2plus` original 512x512: the authors' mixed-precision option (float16); upstream RealESRGANer pre_pad 0, no tile, on the float image, half (the default)
-- `realesrgan-x2plus` portable 512x512, kernels 512x512: Uses the current shared high-resolution upsampling bands.
 - `realesrgan-x4plus-anime-6b` original 512x512: the authors' mixed-precision option (float16); upstream RealESRGANer pre_pad 0, no tile, on the float image, half (the default)
-- `realesrgan-x4plus-anime-6b` portable 512x512, kernels 512x512: Uses the current shared high-resolution upsampling bands.
 - `realesrgan-x4plus` load / first call: original 1.62 s / 1.641 s, portable 0.2 s / 0.624 s, kernels 2.43 s / 0.435 s
 - `realesrgan-x2plus` load / first call: original 1.54 s / 0.417 s, portable 0.25 s / 0.259 s, kernels 1.26 s / 0.106 s
 - `realesrgan-x4plus-anime-6b` load / first call: original 1.3 s / 0.497 s, portable 0.1 s / 0.232 s, kernels 1.3 s / 0.148 s
@@ -573,9 +565,9 @@ CPU, float32: max |diff| <= 1e-05 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `realesrgan-x4plus` | 0.00112 / 0.00681 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `sr_ops@b9c2dca763d0:sm_120` |
-| `realesrgan-x2plus` | 0.00359 / 0.01713 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `sr_ops@b9c2dca763d0:sm_120` |
-| `realesrgan-x4plus-anime-6b` | 0.001 / 0.0078 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `sr_ops@b9c2dca763d0:sm_120` |
+| `realesrgan-x4plus` | 0.0012 / 0.00754 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `sr_conv@131811dfa1c4:sm_120`, `sr_ops@bdc1ebcdeb83:sm_120` |
+| `realesrgan-x2plus` | 0.00293 / 0.01327 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `sr_conv@131811dfa1c4:sm_120`, `sr_ops@bdc1ebcdeb83:sm_120` |
+| `realesrgan-x4plus-anime-6b` | 0.00109 / 0.00874 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `sr_conv@131811dfa1c4:sm_120`, `sr_ops@bdc1ebcdeb83:sm_120` |
 
 </details>
 
@@ -589,7 +581,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `realplksr-nomoswebphoto-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 267<br>182<br>130<br>154<br>247 | 244 / 320<br>179 / 216<br>179 / 216<br>179 / 196<br>358 / 366 |
+| `realplksr-nomoswebphoto-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 267<br>182<br>109<br>154<br>247 | 244 / 320<br>179 / 260<br>179 / 260<br>179 / 196<br>358 / 366 |
 
 <details><summary>Details</summary>
 
@@ -638,9 +630,9 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `restormer-deblur` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 234<br>183<br>132<br>143<br>162 | 1221 / 1418<br>724 / 740<br>718 / 740<br>660 / 778<br>757 / 774 |
-| `restormer-derain` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 234<br>228<br>133<br>144<br>162 | 1221 / 1418<br>850 / 1000<br>892 / 980<br>660 / 778<br>757 / 774 |
-| `restormer-sidd` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 218<br>181<br>133<br>142<br>162 | 1221 / 1416<br>850 / 920<br>892 / 980<br>660 / 778<br>757 / 774 |
+| `restormer-deblur` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 234<br>182<br>97.3<br>143<br>162 | 1221 / 1418<br>724 / 1014<br>719 / 1080<br>660 / 778<br>757 / 774 |
+| `restormer-derain` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 234<br>182<br>97.3<br>144<br>162 | 1221 / 1418<br>724 / 1014<br>719 / 1080<br>660 / 778<br>757 / 774 |
+| `restormer-sidd` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 218<br>181<br>97.3<br>142<br>162 | 1221 / 1416<br>724 / 1008<br>719 / 1080<br>660 / 778<br>757 / 774 |
 
 <details><summary>Details</summary>
 
@@ -661,8 +653,6 @@ Commercial use: yes.
 - `restormer-derain` 512x512, first call: portable + torch.compile 41 s (cold Inductor cache), TensorRT fp16 55 s (ONNX + engine).
 - `restormer-sidd` 512x512, first call: portable + torch.compile 36 s (cold Inductor cache), TensorRT fp16 60 s (ONNX + engine).
 - `restormer-deblur` original 512x512: .half() on 1 modules, fp16 inputs; upstream test.py, float32, no tile
-- `restormer-deblur` portable 512x512: Decoder feature lifetimes preserve the synthetic and labeled GoPro predictions.
-- `restormer-deblur` kernels 512x512: The fused gate releases its expanded input before output projection.
 - `restormer-derain` original 512x512: .half() on 1 modules, fp16 inputs; upstream test.py, float32, no tile
 - `restormer-sidd` original 512x512: .half() on 1 modules, fp16 inputs; upstream test.py, float32, no tile
 - `restormer-deblur` load / first call: original 0.36 s / 0.897 s, portable 0.28 s / 0.712 s, kernels 0.6 s / 0.528 s
@@ -705,9 +695,9 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `seedvr2-3b` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT bf16 | 13150<br>2365<br>2365<br>1941<br>2280 (BF16 VAE encoder and decoder with the host-streamed transformer in PyTorch) | 7598 / 15268<br>3453 / 3492<br>3453 / 3492<br>5237 / 8144<br>9068 / 9284 |
+| `seedvr2-3b` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT bf16 | 13150<br>2178<br>1349<br>1941<br>2280 (BF16 VAE encoder and decoder with the host-streamed transformer in PyTorch) | 7598 / 15268<br>3471 / 6168<br>2890 / 4376<br>5237 / 8144<br>9068 / 9284 |
 | `seedvr2-3b` | 64x64 | original<br>portable<br>kernels<br>TensorRT bf16 | –<br>–<br>–<br>46.8 | –<br>–<br>–<br>7662 / 7664 |
-| `seedvr2-7b` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT bf16 | OOM<br>2787<br>2781<br>2471 (VAE only, standalone compile)<br>2696 (BF16 VAE encoder and decoder with the host-streamed transformer in PyTorch) | –<br>3715 / 3814<br>3715 / 3814<br>5522 / 9042<br>9369 / 9860 |
+| `seedvr2-7b` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT bf16 | OOM<br>2646<br>1810<br>2471 (VAE only, standalone compile)<br>2696 (BF16 VAE encoder and decoder with the host-streamed transformer in PyTorch) | –<br>3733 / 7124<br>3153 / 4698<br>5522 / 9042<br>9369 / 9860 |
 
 ### Weight streaming
 
@@ -736,8 +726,6 @@ Warm inference time and peak reserved GPU memory for the same input with both se
 - `seedvr2-3b` 64x64, first call: TensorRT bf16 324 s (ONNX + engine).
 - `seedvr2-7b` 512x512, first call: portable + torch.compile 52 s (cold Inductor cache), TensorRT bf16 271 s (ONNX + engine).
 - `seedvr2-3b` original 512x512: load: the authors' fp32 .pth files from the page cache (read once before)
-- `seedvr2-3b` portable 512x512, kernels 512x512: Streamed unquantized BF16. Group-wise FP32 decoder normalization preserves the checked restored images bit for bit.
-- `seedvr2-7b` portable 512x512, kernels 512x512: Streamed unquantized BF16. Group-wise FP32 decoder normalization preserves the checked restored images bit for bit.
 - `seedvr2-3b` load / first call: original 96.2 s / 13.89 s, portable 2.65 s / 2.454 s, kernels 3.27 s / 2.462 s
 - `seedvr2-7b` load / first call: portable 222.77 s / 3.174 s, kernels 118.43 s / 3.176 s
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
@@ -794,8 +782,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `span-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 26.9<br>24.2<br>14.6<br>13.2<br>8.28 | 611 / 648<br>607 / 662<br>487 / 522<br>204 / 222<br>319 / 346 |
-| `span-x2` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 24.6<br>23.5<br>14.9<br>13.2<br>7.98 | 611 / 648<br>607 / 662<br>487 / 522<br>204 / 222<br>243 / 266 |
+| `span-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 26.9<br>17.6<br>7.59<br>13.2<br>8.28 | 611 / 648<br>487 / 550<br>173 / 190<br>204 / 222<br>319 / 346 |
+| `span-x2` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 24.6<br>17.0<br>7.12<br>13.2<br>7.98 | 611 / 648<br>487 / 550<br>173 / 190<br>204 / 222<br>243 / 266 |
 
 <details><summary>Details</summary>
 
@@ -804,7 +792,7 @@ Commercial use: yes.
 - Weights licence: Apache-2.0
 - Licence evidence: https://github.com/hongyuanyu/SPAN/blob/c77a5917759f09e66fbc7124220c5afc5ee221e5/LICENSE.txt ; https://github.com/hongyuanyu/SPAN/blob/c77a5917759f09e66fbc7124220c5afc5ee221e5/README.md
 - Training data: DIV2K (NTIRE 2017 super-resolution, 1000 2K images), Flickr2K (2650 2K Flickr images, EDSR) (Paper Sec. 4.1: DF2K (DIV2K + Flickr2K) HR images, bicubic-downsampled.)
-- Kernel libraries: `cudnn_hacc`, `sr_ops`
+- Kernel libraries: `cudnn_hacc`, `sr_ops`, `sr_conv`
 - Variants: `span-x4`, `span-x2`
 - Outputs: image
 - Input size: any H x W >= 4, resized or padded inside the model
@@ -834,8 +822,8 @@ CPU, float32: max |diff| <= 1e-05 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `span-x4` | 0.00074 / 0.00305 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `sr_ops@b9c2dca763d0:sm_120` |
-| `span-x2` | 0.00207 / 0.0225 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `sr_ops@b9c2dca763d0:sm_120` |
+| `span-x4` | 0.00072 / 0.003 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `sr_conv@131811dfa1c4:sm_120`, `sr_ops@bdc1ebcdeb83:sm_120` |
+| `span-x2` | 0.00159 / 0.0166 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `sr_conv@131811dfa1c4:sm_120`, `sr_ops@bdc1ebcdeb83:sm_120` |
 
 </details>
 
@@ -849,9 +837,9 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `swin2sr-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2922<br>932<br>745<br>496<br>556 | 1488 / 2160<br>1463 / 2276<br>1459 / 1736<br>1308 / 1556<br>5410 / 5470 |
-| `swin2sr-x2` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2565<br>909<br>721<br>482<br>547 | 1488 / 1578<br>1459 / 1554<br>1459 / 1636<br>1308 / 1516<br>4941 / 4997 |
-| `swin2sr-x4-real` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2527<br>960<br>751<br>508<br>562 | 2321 / 2660<br>1459 / 1556<br>1459 / 1734<br>1308 / 1556<br>5409 / 5468 |
+| `swin2sr-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2922<br>869<br>511<br>496<br>556 | 1488 / 2160<br>1464 / 2766<br>1225 / 2592<br>1308 / 1556<br>5410 / 5470 |
+| `swin2sr-x2` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2565<br>844<br>489<br>482<br>547 | 1488 / 1578<br>1464 / 1706<br>1171 / 1532<br>1308 / 1516<br>4941 / 4997 |
+| `swin2sr-x4-real` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2527<br>882<br>521<br>508<br>562 | 2321 / 2660<br>1464 / 1706<br>1171 / 1532<br>1308 / 1556<br>5409 / 5468 |
 
 <details><summary>Details</summary>
 
@@ -860,7 +848,7 @@ Commercial use: yes.
 - Weights licence: Apache-2.0
 - Licence evidence: https://github.com/mv-lab/swin2sr/blob/6f25d7689813f7dd12c5a212b638066fa71bc9e6/LICENSE ; https://github.com/mv-lab/swin2sr/releases/tag/v0.0.1
 - Training data: DIV2K (NTIRE 2017 super-resolution, 1000 2K images), Flickr2K (2650 2K Flickr images, EDSR) (README, Results: trained mainly on DIV2K and Flickr2K, setup as SwinIR (classical SR: bicubic-downsampled HR images).)
-- Kernel libraries: `cudnn_hacc`, `sr_norm`, `shift_windows`
+- Kernel libraries: `cudnn_hacc`, `sr_norm`, `shift_windows`, `qk_cosine`
 - Variants: `swin2sr-x4`, `swin2sr-x2`, `swin2sr-x4-real`
 - Outputs: image
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -871,7 +859,6 @@ Commercial use: yes.
 - `swin2sr-x4` original 512x512: .half() on 1 modules, fp16 inputs; upstream main_test_swin2sr.py, float32, no tile
 - `swin2sr-x2` original 512x512: .half() on 1 modules, fp16 inputs; upstream main_test_swin2sr.py, float32, no tile
 - `swin2sr-x4-real` original 512x512: .half() on 1 modules, fp16 inputs; upstream main_test_swin2sr.py, float32, no tile
-- `swin2sr-x4-real` portable 512x512: CUDA FP16 portable reconstruction in halo row strips. Three paired DIV2K RGB PSNR checks differ by at most 0.0000024 dB.
 - `swin2sr-x4` load / first call: original 1.63 s / 3.583 s, portable 0.48 s / 1.16 s, kernels 0.57 s / 1.023 s
 - `swin2sr-x2` load / first call: original 1.81 s / 4.125 s, portable 0.49 s / 1.154 s, kernels 0.62 s / 0.863 s
 - `swin2sr-x4-real` load / first call: original 1.89 s / 3.754 s, portable 0.47 s / 1.179 s, kernels 0.57 s / 0.882 s
@@ -895,9 +882,9 @@ CPU, float32: max |diff| <= 1.4e-05 vs the original. GPU, float16 (the default),
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `swin2sr-x4` | 0.00055 / 0.00205 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `shift_windows@d57cff0f9bed:sm_120`, `sr_norm@3049893632b0:sm_120` |
-| `swin2sr-x2` | 0.00063 / 0.00232 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `shift_windows@d57cff0f9bed:sm_120`, `sr_norm@3049893632b0:sm_120` |
-| `swin2sr-x4-real` | 0.00037 / 0.00138 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `shift_windows@d57cff0f9bed:sm_120`, `sr_norm@3049893632b0:sm_120` |
+| `swin2sr-x4` | 0.00054 / 0.00201 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `qk_cosine@d389232fae39:sm_120`, `shift_windows@d57cff0f9bed:sm_120`, `sr_norm@3049893632b0:sm_120` |
+| `swin2sr-x2` | 0.00063 / 0.00234 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `qk_cosine@d389232fae39:sm_120`, `shift_windows@d57cff0f9bed:sm_120`, `sr_norm@3049893632b0:sm_120` |
+| `swin2sr-x4-real` | 0.00037 / 0.00138 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `qk_cosine@d389232fae39:sm_120`, `shift_windows@d57cff0f9bed:sm_120`, `sr_norm@3049893632b0:sm_120` |
 
 ### Limitations
 
@@ -915,10 +902,10 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `swinir-m-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3497<br>767<br>576<br>795<br>727 | 1500 / 2058<br>1499 / 2054<br>1354 / 1456<br>1684 / 1796<br>5525 / 5604 |
-| `swinir-m-x2` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3252<br>739<br>553<br>781<br>719 | 1500 / 1818<br>1353 / 1454<br>1353 / 1454<br>1683 / 1796<br>5088 / 5144 |
-| `swinir-m-x4-real` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2462<br>1242<br>584<br>807<br>733 | 2321 / 2978<br>2387 / 3034<br>1353 / 1814<br>1683 / 1796<br>5427 / 5506 |
-| `swinir-l-x4-real` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3709<br>1218<br>896<br>1426<br>1118 | 2357 / 2746<br>1600 / 1794<br>1600 / 1794<br>2153 / 2876<br>9182 / 9282 |
+| `swinir-m-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3497<br>679<br>443<br>795<br>727 | 1500 / 2058<br>1192 / 2500<br>1192 / 1440<br>1684 / 1796<br>5525 / 5604 |
+| `swinir-m-x2` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3252<br>652<br>424<br>781<br>719 | 1500 / 1818<br>1191 / 1440<br>1191 / 1440<br>1683 / 1796<br>5088 / 5144 |
+| `swinir-m-x4-real` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2462<br>692<br>457<br>807<br>733 | 2321 / 2978<br>1191 / 1440<br>1191 / 1440<br>1683 / 1796<br>5427 / 5506 |
+| `swinir-l-x4-real` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3709<br>1072<br>804<br>1426<br>1118 | 2357 / 2746<br>1602 / 1926<br>1602 / 1926<br>2153 / 2876<br>9182 / 9282 |
 
 <details><summary>Details</summary>
 
@@ -942,7 +929,6 @@ Commercial use: yes.
 - `swinir-m-x2` original 512x512: .half() on 1 modules, fp16 inputs; upstream main_test_swinir.py, float32, no tile
 - `swinir-m-x4-real` original 512x512: .half() on 1 modules, fp16 inputs; upstream main_test_swinir.py, float32, no tile
 - `swinir-l-x4-real` original 512x512: .half() on 1 modules, fp16 inputs; upstream main_test_swinir.py, float32, no tile
-- `swinir-l-x4-real` portable 512x512, kernels 512x512: Compact shifted-window masks, verified bitwise on synthetic and labeled DIV2K outputs.
 - `swinir-m-x4` load / first call: original 2.07 s / 3.272 s, portable 0.44 s / 1.36 s, kernels 1.28 s / 0.646 s
 - `swinir-m-x2` load / first call: original 2.95 s / 4.489 s, portable 0.67 s / 0.848 s, kernels 0.43 s / 0.629 s
 - `swinir-m-x4-real` load / first call: original 2.06 s / 3.326 s, portable 0.4 s / 1.386 s, kernels 1.31 s / 0.697 s
@@ -986,7 +972,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `uvdoc` | synthetic (512x512) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 9.48<br>10.7<br>4.99<br>4.17<br>1.98<br>0.846 | 67 / 94<br>62 / 94<br>35 / 60<br>33 / 42<br>61 / 80<br>70 / 82 |
+| `uvdoc` | synthetic (512x512) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 9.48<br>10.7<br>4.96<br>1.32<br>1.98<br>0.846 | 67 / 94<br>62 / 94<br>36 / 62<br>35 / 66<br>61 / 80<br>70 / 82 |
 
 <details><summary>Details</summary>
 
@@ -995,6 +981,7 @@ Commercial use: yes.
 - Weights licence: MIT
 - Licence evidence: https://github.com/tanguymagne/UVDoc/blob/4c9b82b537057aff2526e6dd118a847cdd072e82/LICENSE ; https://github.com/tanguymagne/UVDoc/blob/4c9b82b537057aff2526e6dd118a847cdd072e82/README.md
 - Training data: Doc3D (synthetic rendered documents with 3-D shape, Stony Brook), UVDoc dataset (pseudo-photorealistic deformed documents, ETH Zurich IGL) (README / train.py: a mix of Doc3D (with the authors' added 2-D / 3-D grids) and the UVDoc dataset.)
+- Options: `cuda_graphs` = True (speed only)
 - Kernel libraries: `igev`, `cutlass_conv`, `cudnn_hacc`
 - Variants: `uvdoc`
 - Outputs: image
@@ -1011,7 +998,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `uvdoc` | 0.00176 / 0.01257 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@f075827d68c6:sm_120` |
+| `uvdoc` | 0.00184 / 0.01278 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120` |
 
 ### Limitations
 

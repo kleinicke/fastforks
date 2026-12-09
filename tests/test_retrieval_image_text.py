@@ -5,12 +5,13 @@ from __future__ import annotations
 import contextlib
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
 import torch
 
 from fastforks._core import registry
 from fastforks._core.errors import InputError
-from fastforks.retrieval import RetrievalModel
+from fastforks.retrieval import RetrievalModel, pairs, top_k
 from fastforks.retrieval._runner import Runner
 from fastforks.retrieval.models.image_text.model import Portable
 
@@ -145,3 +146,39 @@ def test_zero_shot_rejects_a_bare_label_string_and_a_template_without_slot() -> 
         m.zero_shot(img, [])
     with pytest.raises(InputError, match=r"template must contain"):
         m.zero_shot(img, ["a", "b"], template="a photo")
+
+
+class _ArrayText(_Text):
+    """`_Text` of an array runner: NumPy in and out."""
+
+    def __call__(self, image: np.ndarray) -> dict[str, np.ndarray]:  # ty: ignore[invalid-method-override]
+        return {"descriptor": image}
+
+    def encode_text(self, texts: list[str]) -> np.ndarray:  # ty: ignore[invalid-method-override]
+        return np.eye(3, dtype=np.float32)[[len(t) % 3 for t in texts]]
+
+
+@pytest.mark.parametrize("sigmoid", [False, True])
+def test_numpy_zero_shot_search_pairs_match_torch(*, sigmoid: bool) -> None:
+    """NumPy descriptors (an array runner under NumPy outputs) score, rank and pair as the torch tensors do."""
+    img = np.random.default_rng(0).random((4, 3, 1, 1), np.float32)
+    a, t = _model(_ArrayText(sigmoid=sigmoid)), _model(_Text(sigmoid=sigmoid))
+    labels = ["a", "bb", "ccc"]
+    p = a.zero_shot(img, labels, template="{}")
+    assert isinstance(p, np.ndarray)
+    assert p.dtype == np.float32
+    np.testing.assert_allclose(p, t.zero_shot(torch.from_numpy(img), labels, template="{}").numpy(), rtol=1e-6)
+    db = img.reshape(4, 3)
+    for x, y in zip(a.search("a", db, k=3), t.search("a", torch.from_numpy(db), k=3), strict=True):
+        assert isinstance(x, np.ndarray)
+        np.testing.assert_allclose(x, y.numpy(), rtol=1e-6)
+    found = pairs(db, k=2)
+    assert isinstance(found, np.ndarray)
+    np.testing.assert_array_equal(found, pairs(torch.from_numpy(db), k=2).numpy())
+    s, i = top_k(db, torch.from_numpy(db), k=1)  # a tensor on either side: a torch search
+    assert isinstance(s, torch.Tensor)
+    assert isinstance(i, torch.Tensor)
+    with pytest.raises(InputError, match="float tensor"):
+        top_k(np.arange(3))
+    with pytest.raises(InputError, match="do not match"):
+        top_k(db, np.zeros((2, 4), np.float32), k=1)

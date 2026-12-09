@@ -10,7 +10,9 @@ import torch
 from fastforks import interpolation
 from fastforks._core import registry
 from fastforks._core.bench import synthetic_pair
+from fastforks._core.cards import ModelCard
 from fastforks._core.errors import InputError
+from fastforks.interpolation.models.rife import model as rife
 from fastforks.interpolation.models.rife.model import _interpolate
 from fastforks.interpolation.models.rife.net import IFNet
 
@@ -89,3 +91,22 @@ def test_kernels_captures_its_graph(weights: Path) -> None:
     assert torch.isfinite(frames[-1]).all()
     torch.testing.assert_close(frames[-1], frames[-2], rtol=0, atol=0)  # replays
     model.release_graphs()
+
+
+@pytest.mark.gpu
+@pytest.mark.slow
+@pytest.mark.usefixtures("graph_lifecycle")
+def test_hitnet_conv_leaky_convs_match_cudnn(weights: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Card listing `hitnet_conv`: the IFBlock convs of >= 32 channels run conv + bias (+ residual) + leaky as one."""
+    if not torch.cuda.is_available():
+        pytest.skip("no CUDA")
+    a, b = synthetic_pair(256, 384, torch.device("cuda"), shift=3)
+    want = interpolation.load("rife-4.25", weights=weights, mode="kernels", device="cuda")(a, b).frame
+    libs = ModelCard.kernel_libs_on
+    monkeypatch.setattr(ModelCard, "kernel_libs_on", lambda card, device: (*libs(card, device), "hitnet_conv"))
+    model = interpolation.load("rife-4.25", weights=weights, mode="kernels", device="cuda")
+    fused = [dict(getattr(type(m), "_fastforks_methods", ())).get("forward") for m in model._runner.net.modules()]
+    assert fused.count(rife._hc_res) == sum(isinstance(m, rife.ResConv) for m in model._runner.net.modules())  # c4 32
+    assert rife._hc_leaky in fused
+    got = model(a, b).frame
+    assert (got - want).abs().mean() < 1e-3  # fp16 accumulation in both; only the summation order differs

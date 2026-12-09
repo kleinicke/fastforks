@@ -18,8 +18,8 @@ run as a dense 3x3 2D conv with the `dz = 0` weights plus sparse corrections for
 
 `SparseKernels` (kernels mode, CUDA fp16) instead keeps a neighbour table `[27, N]` per coarser level (the finest
 level's convs find the neighbours from the z bins) and runs each conv as one gather implicit GEMM
-(`fastforks.kernels.sparse_conv`, float32 accumulation) over the voxels sorted by their neighbour mask, with the
-block's SiLU / residual in its epilogue and LayerNorm + SiLU as one kernel.
+(`fastforks.kernels.sparse_conv`; float32 accumulation, at C_out >= 128 fp16 per tap summed in float32) over the voxels
+sorted by their neighbour mask, with the block's SiLU / residual in its epilogue and LayerNorm + SiLU as one kernel.
 """
 
 from __future__ import annotations
@@ -237,12 +237,19 @@ def _grid_conv(x: torch.Tensor, lv: Level, weight: torch.Tensor, bias: torch.Ten
     return out
 
 
-_CONV_TILES = {
-    "subm_conv_n32": (32, 128),
-    "subm_conv_n64": (64, 128),
-    "subm_conv_n64s3": (64, 128),
-    "subm_conv_n128": (128, 256),
+_CONV_TILES = {  # name: (BN, threads, dynamic smem bytes)
+    "subm_conv_n32": (32, 128, 0),
+    "subm_conv_n64": (64, 128, 0),
+    "subm_conv_n64s3": (64, 128, 0),
+    "subm_conv_n128": (128, 256, 0),
+    "subm_mma_n128": (128, 256, 3 * (64 * 40 + 32 * 136) * 2),
 }
+
+
+def _conv_kernel(c_out: int) -> str:
+    if c_out % 128 == 0:
+        return "subm_mma_n128"
+    return "subm_conv_n64" if c_out % 64 == 0 else "subm_conv_n32"
 
 
 class SparseKernels:
@@ -301,13 +308,13 @@ class SparseKernels:
         n, c_in = x.shape
         wt = self.wt[m]
         c_out = wt.shape[2]
-        name = self.VARIANT.get(c_out) or ("subm_conv_n64" if c_out % 64 == 0 else "subm_conv_n32")
-        bn, threads = _CONV_TILES[name]
+        name = self.VARIANT.get(c_out) or _conv_kernel(c_out)
+        bn, threads, smem = _CONV_TILES[name]
         out = res if reuse_res and res is not None else x.new_empty(n, c_out)
         grid = ((n + 63) // 64, c_out // bn, 1)
         h, w = lv.extent[:2]
         args = (x, lv.nbr, lv.perm, wt, m.bias, res, out, lv.zbins, n, c_in, c_out, int(act), h, w)
-        self.lib.launch(name, grid, (threads, 1, 1), *args)
+        self.lib.launch(name, grid, (threads, 1, 1), *args, smem=smem)
         return out
 
     def block(self, blk: nn.Module, x: torch.Tensor, lv: Level) -> torch.Tensor:

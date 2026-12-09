@@ -2,7 +2,7 @@ schema = 2
 name = "LingBot-Map"
 summary = "LingBot-Map (Robbyant, 2026): streaming 3D reconstruction. A VGGT-style aggregator (DINOv2 ViT-L patch embed, 24 frame / global attention blocks, 3D RoPE) runs causally over the views in order with a KV cache (scale frames + a sliding window), then a camera head and a DPT depth head give cameras and depth of every view."
 tier = "experimental"
-uses = ["cspnext", "depth_anything_v2", "host_blocks", "mlx_flow", "mlx_port", "mlx_resize", "mlx_vggt", "mlx_vit", "mlx_wrap", "rope2d"]  # shared modules imported directly by this family (through the VGGT family)
+uses = ["cspnext", "depth_anything_v2", "host_blocks", "mlx_flow", "mlx_resize", "mlx_vggt", "mlx_vit", "mlx_wrap", "rope2d"]  # shared modules imported directly by this family (through the VGGT family)
 outputs = ["depth", "confidence", "intrinsics", "cam_to_world"]
 limitations = [
   "On the RTX 5060 Ti reference input, stream=True reduced peak allocated memory across loading and inference from 3,591 to 2,532 MiB portable and 3,798 to 2,643 MiB kernels. Depth, confidence and camera outputs matched exactly.",
@@ -42,7 +42,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["fastbb", "cudnn_hacc"]
+kernels = ["fastbb", "cudnn_hacc", "rope_affine"]
 
 [[papers]]
 title = "LingBot-Map: Geometric Context Transformer for Streaming 3D Reconstruction"
@@ -53,4 +53,4 @@ venue = "ECCV 2026"
 [[variants]]
 id = "lingbot-map"
 revision = 1
-weights = [{ name = "lingbot-map.pt", size = 4632303465, sha256 = "ee665103348e07e6b826d529b8e61de8f413d5432a4f2e84970d6c8fd2e1cd72", url = "https://huggingface.co/robbyant/lingbot-map/resolve/e8984048a940fbdfa19909f8cc0c0ad834c1ee5a/lingbot-map.pt" }]
+weights = [{ name = "lingbot-map.pt", size = 4632303465, sha256 = "ee665103348e07e6b826d529b8e61de8f413d5432a4f2e84970d6c8fd2e1cd72", url = "https://huggingface.co/robbyant/lingbot-map/resolve/e8984048a940fbdfa19909f8cc0c0ad834c1ee5a/lingbot-map.pt", fp16 = { name = "lingbot-map-fp16.safetensors", size = 2753462312, sha256 = "b80d4d116f9f96e94d7d93427e1e1abc103f9bc227246bf0796377294d4ddd75", url = "https://huggingface.co/fastforks/lingbot-map-fp16/resolve/3fa1caeb3f5b9b29702a7bedf1a14316db98940b/lingbot-map-fp16.safetensors" } }]

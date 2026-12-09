@@ -38,6 +38,27 @@ def test_cuda_ct_normalization_preserves_rounding(dtype: torch.dtype) -> None:
 
 
 @pytest.mark.gpu
+def test_cuda_zscore_stats_match_cpu_float64() -> None:
+    x = torch.randn(3 * _nnunet._STATS_ELEMENTS // 2 + 7, generator=torch.Generator().manual_seed(3)) * 300 + 40
+    mean, std = _nnunet.zscore_stats(x.cuda())
+    d = x.double()
+    assert mean.item() == d.mean().float().item()
+    assert std == pytest.approx(float(d.std(correction=0)), rel=1e-12)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("stride", [(2, 2, 2), (1, 2, 2)])
+def test_cuda_half_avg_pool_matches_float32_views(stride: tuple[int, int, int]) -> None:
+    x = torch.randn(2, 16, 9, 10, 13, device="cuda", dtype=torch.float16)
+    x = x.contiguous(memory_format=torch.channels_last_3d)
+    pool = _nnunet._AvgPool(stride)
+    expected = pool(x.float()).half()
+    actual = pool(x)
+    assert actual.is_contiguous(memory_format=torch.channels_last_3d)
+    torch.testing.assert_close(actual, expected, atol=1e-3, rtol=1e-3)
+
+
+@pytest.mark.gpu
 def test_cuda_label_merge_maps_and_preserves_background() -> None:
     from fastforks.kernels import vol_norm  # noqa: PLC0415 - CUDA kernel only
 
@@ -71,6 +92,26 @@ def test_cuda_decoder_transpose_bands_match_full_map(stride: tuple[int, int, int
         want = _nnunet._decode_into_skip(stage, full, skip.clone(), 5)
         actual = _nnunet._decode_into_skip(stage, source, skip, 5, up=up)
     torch.testing.assert_close(actual, want, atol=0, rtol=0)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("stride", [(2, 2, 2), (1, 2, 2)])
+def test_cuda_tap_upsample_matches_transposed_conv(monkeypatch: pytest.MonkeyPatch, stride: tuple) -> None:
+    """The 1x1-conv tap scatter equals the transposed convolution (with and without bias), also into a channel slice."""
+    monkeypatch.setattr(_nnunet, "_TAPS_UP_ELEMENTS", 0)
+    kwargs = {"device": "cuda", "dtype": torch.float16, "memory_format": torch.channels_last_3d}
+    up = torch.nn.ConvTranspose3d(24, 16, stride, stride, bias=stride[0] == 2).eval().to(**kwargs)
+    gen = torch.Generator("cuda").manual_seed(5)
+    x = torch.randn(2, 24, 5, 6, 7, device="cuda", dtype=torch.float16, generator=gen)
+    x = x.contiguous(memory_format=torch.channels_last_3d)
+    with torch.inference_mode():
+        want = up(x)
+        out = torch.zeros(2, 40, *want.shape[2:], device="cuda", dtype=torch.float16)
+        out = out.contiguous(memory_format=torch.channels_last_3d)
+        torch.testing.assert_close(_nnunet._upsample(up, x), want, atol=2e-3, rtol=1e-3)
+        _nnunet._upsample(up, x, out[:, :16])
+    torch.testing.assert_close(out[:, :16], want, atol=2e-3, rtol=1e-3)
+    assert not out[:, 16:].any()
 
 
 def test_encoder_example_inputs_are_3d_volumes() -> None:
@@ -290,6 +331,29 @@ def test_fused_window_accumulation_preserves_rounding(channels: int) -> None:
     reference[window].add_(logits * weight)
     vol_norm.accumulate_(out[window], logits, weight)
     assert torch.equal(out, reference)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("classes", [19, 32])
+def test_fused_head_accumulation_matches_head_then_accumulate(classes: int) -> None:
+    """vol_head_accum_h = cuDNN 1x1 head + bias, then accumulate_ (rows longer than one staged chunk, a window)."""
+    from fastforks.kernels import vol_norm  # noqa: PLC0415 - CUDA kernel only
+
+    if not torch.cuda.is_available():
+        pytest.skip("no CUDA device")
+    torch.manual_seed(3)
+    mem = {"dtype": torch.float16, "device": "cuda"}
+    head = torch.nn.Conv3d(vol_norm.HEAD_CIN, classes, 1).to(**mem, memory_format=torch.channels_last_3d).eval()
+    assert vol_norm.head_supported(head)
+    features = torch.randn(3, 5, 131, vol_norm.HEAD_CIN, **mem).permute(3, 0, 1, 2)
+    out = torch.randn(4, 7, 140, classes, **mem).permute(3, 0, 1, 2)
+    weight = torch.rand(3, 5, 131, **mem)
+    window = (slice(None), slice(1, 4), slice(2, 7), slice(5, 136))
+    with torch.inference_mode():
+        reference = out.clone()
+        vol_norm.accumulate_(reference[window], head(features[None])[0], weight)
+        vol_norm.head_accumulate_(out[window], features, head.weight.reshape(classes, -1).float(), head.bias, weight)
+    torch.testing.assert_close(out, reference, atol=4e-3, rtol=2e-3)
 
 
 @pytest.mark.gpu
@@ -670,6 +734,15 @@ def test_nifti_round_trip(tmp_path: Path) -> None:
     assert np.array_equal(np.asarray(seg.dataobj), data % 7)
     with pytest.raises(InputError, match="shape"):
         volume.write_nifti(tmp_path / "bad.nii.gz", vol[:2], meta)
+
+
+def test_read_nifti_of_a_text_file_says_what_is_wrong(tmp_path: Path) -> None:
+    """A file named `.nii.gz` that is not NIfTI gives an `InputError` naming the file, not nibabel's bare error."""
+    pytest.importorskip("nibabel")
+    bad = tmp_path / "notes.nii.gz"
+    bad.write_text("hello")
+    with pytest.raises(InputError, match=r"notes\.nii\.gz: not a readable NIfTI file"):
+        volume.read_nifti(bad)
 
 
 def test_read_dicom_matches_nifti_convention(tmp_path: Path) -> None:

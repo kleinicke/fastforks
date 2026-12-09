@@ -107,7 +107,12 @@ def conv_of(  # noqa: PLR0913 - a Conv2d's geometry
             if mg._wino_ok(x, spec, stride, padding, dilation, groups):  # noqa: SLF001
                 t = mg._wino_tile(x)  # noqa: SLF001
                 return conv_ops.conv3x3(x, mg._wino_weights(spec, w, x.dtype, t), b, m=t)  # noqa: SLF001
-        return mg._conv2d(x, w, stride, padding, dilation, groups) + b  # noqa: SLF001
+        y = mg._conv2d(x, w, stride, padding, dilation, groups)  # noqa: SLF001
+        if o > 1:
+            return y + b
+        # one output (a side map): a size-1 bias is written into the fused kernel's source (one Metal library per side
+        # conv, each about 0.25 s of a first-ever call); filled into a column inside the trace it is a kernel input
+        return y + mx.full(y.shape[-2:], b.item(), dtype)
 
     return apply
 

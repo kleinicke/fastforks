@@ -25,7 +25,7 @@ from fastforks._core.errors import InputError, WeightsError
 from fastforks._core.half import fp16_accumulate
 from fastforks._core.mlx_cast import to_float32, to_run_dtype
 from fastforks._core.patch import is_base, override
-from fastforks.kernels import cudnn_hacc, style_weights
+from fastforks.kernels import cudnn_hacc, seg_up, style_weights
 from fastforks.restoration._runner import Crop, Forward, Runner
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import GraphCache
@@ -83,19 +83,29 @@ def _modconv(  # noqa: PLR0913, PLR0917 - style, convolution and the selected we
     w = pack(m, m.modulation(style), gain)
     if m.sample_mode == "upsample":
         x = F.interpolate(x, scale_factor=2, mode="bilinear", align_corners=False)
+    if b == 1:  # no reshape: it would give the batch a stride of C, which sends the upsampling to its NCHW kernel
+        return conv(x, w, None if bias is None else bias.to(x.dtype), m.padding, 1)
     h, wd = x.shape[-2:]
-    bias = None if bias is None else (bias.to(x.dtype) if b == 1 else bias.to(x.dtype).repeat(b))
+    bias = None if bias is None else bias.to(x.dtype).repeat(b)
     out = conv(x.reshape(1, b * c, h, wd), w, bias, m.padding, b)
     return out.reshape(b, m.out_channels, *out.shape[-2:])
 
 
 def _resblock(
-    m: ResBlock, x: torch.Tensor, conv: Callable[[torch.nn.Conv2d, torch.Tensor], torch.Tensor]
+    m: ResBlock,
+    x: torch.Tensor,
+    conv: Callable[[torch.nn.Conv2d, torch.Tensor], torch.Tensor],
+    up_add: Callable[[torch.Tensor, torch.Tensor], torch.Tensor] | None = None,
 ) -> torch.Tensor:
-    """`ResBlock.forward`; upsampling: the 1x1 skip before the bilinear upsampling (both linear, no bias)."""
+    """`ResBlock.forward`; upsampling: the 1x1 skip before the bilinear upsampling (both linear, no bias).
+
+    `up_add(z, out)`: `out + upsample(z)` of the upsampling blocks in one pass (kernels).
+    """
     out = F.leaky_relu_(conv(m.conv1, x), 0.2)
     out = F.interpolate(out, scale_factor=m.scale_factor, mode="bilinear", align_corners=False)
     out = F.leaky_relu_(conv(m.conv2, out), 0.2)
+    if m.scale_factor > 1 and up_add is not None:
+        return up_add(conv(m.skip, x), out)
     if m.scale_factor > 1:
         skip = F.interpolate(conv(m.skip, x), scale_factor=m.scale_factor, mode="bilinear", align_corners=False)
     else:
@@ -107,12 +117,20 @@ def _module_conv(m: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
     return m(x)
 
 
-def _forward(
+def _seg_up_add(z: torch.Tensor, out: torch.Tensor) -> torch.Tensor:
+    """`out += upsample(z)` (bilinear 2x, fp16 channels-last) in one `seg_up` pass."""
+    o = out.permute(0, 2, 3, 1)
+    seg_up.up_add(z.permute(0, 2, 3, 1), o, o, (o.shape[1], o.shape[2]), relu=False)
+    return out
+
+
+def _forward(  # noqa: PLR0913, PLR0917 - the network, its input and the selected ops
     m: GFPGANv1Clean,
     x: torch.Tensor,
     noise: list[torch.Tensor],
     conv: Conv,
     pack: Callable[[ModulatedConv2d, torch.Tensor, float], torch.Tensor] = _weights,
+    up_add: Callable[[torch.Tensor, torch.Tensor], torch.Tensor] | None = None,
 ) -> torch.Tensor:
     """`GFPGANv1Clean.forward(x, return_rgb=False, randomize_noise=False)[0]` (v1.3 / v1.4 configs).
 
@@ -148,7 +166,7 @@ def _forward(
         i = 2 * j + 1
         out = style_conv(convs[2 * j], out, latent[:, i], noise[i])
         # Each resolution's SFT depends only on its current U-Net feature. Consume each map as it is produced.
-        feat = _resblock(block, feat + skips.pop(), mc)  # ty: ignore[invalid-argument-type]
+        feat = _resblock(block, feat + skips.pop(), mc, up_add)  # ty: ignore[invalid-argument-type]
         second = out[:, out.shape[1] // 2 :]
         second.mul_(m.condition_scale[j](feat)).add_(m.condition_shift[j](feat))
         del second
@@ -244,7 +262,8 @@ class Kernels(Portable):
     def _eager(self, image: torch.Tensor) -> torch.Tensor:
         x = (image.to(torch.float16) * 2 - 1).contiguous(memory_format=self.fmt)
         with fp16_accumulate():
-            out = [_forward(self.net, x[i : i + 1], self.noise, _hacc, _cuda_weights) for i in range(x.shape[0])]
+            ops = (_hacc, _cuda_weights, _seg_up_add)
+            out = [_forward(self.net, x[i : i + 1], self.noise, *ops) for i in range(x.shape[0])]
         faces = out[0] if len(out) == 1 else torch.cat(out)
         return (faces.float() + 1) / 2
 

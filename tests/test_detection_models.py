@@ -52,6 +52,86 @@ def test_pil_resize_is_bit_exact(size: tuple[int, int], out: tuple[int, int], de
     np.testing.assert_array_equal(got[0].permute(1, 2, 0).cpu().numpy(), want)
 
 
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize(
+    ("channels", "dtype", "size"),
+    [
+        (64, torch.float16, (75, 101)),
+        (64, torch.float16, (400, 667)),
+        (3, torch.float16, (31, 40)),
+        (64, torch.float32, (31, 40)),
+    ],
+)
+def test_stem_max_pool_matches_pytorch(device: str, channels: int, dtype: torch.dtype, size: tuple[int, int]) -> None:
+    """`Convs.max_pool` (3 / 2 / 1, the stems of DETR, R-CNN, RT-DETRv2): `fvm_conv` on CUDA fp16, exact."""
+    _cuda(device)
+    from fastforks.detection._convs import Convs, FusedConvs  # noqa: PLC0415
+
+    gen = torch.Generator().manual_seed(channels + size[0])
+    x = torch.randn(2, channels, *size, generator=gen).to(device, dtype).contiguous(memory_format=torch.channels_last)
+    cv = object.__new__(FusedConvs) if device == "cuda" else Convs()  # only the pool: no conv libraries needed
+    got = cv.max_pool(x, 3, 2, 1)
+    assert got.dtype == dtype
+    torch.testing.assert_close(got, torch.nn.functional.max_pool2d(x, 3, 2, 1), rtol=0, atol=0)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("size", [(480, 640), (1080, 1920), (600, 1333), (800, 1333), (800, 1100)])
+@pytest.mark.parametrize("lib", [False, True])
+def test_detr_kernels_input_matches_prepare(size: tuple[int, int], lib: object) -> None:
+    """DETR kernels input (`detr_ops.prepare` + one normalising launch, or `torch_resize` from uint8 in one) = the
+    portable `prepare` cast to float16."""
+    _cuda("cuda")
+    from types import SimpleNamespace  # noqa: PLC0415
+
+    from fastforks.detection.models.detr.model import MEAN, STD, Kernels, prepare  # noqa: PLC0415
+    from fastforks.kernels import torch_resize  # noqa: PLC0415
+
+    runner = object.__new__(Kernels)
+    runner.ctx = SimpleNamespace(params=SimpleNamespace(min_size=800, max_size=1333))  # ty: ignore[invalid-assignment]
+    runner.dt, runner._resize = torch.float16, torch_resize if lib else None
+    std = torch.tensor(STD, device="cuda")
+    runner._affine = torch.cat((1 / std, -torch.tensor(MEAN, device="cuda") / std))
+    gen = torch.Generator().manual_seed(size[0])
+    levels = torch.randint(0, 256, (1, 3, *size), generator=gen, dtype=torch.uint8).cuda()
+    img = levels / 255
+    want = prepare(img, runner.ctx.params)
+    got = runner._input(levels if lib else img)
+    assert got.shape == want.shape
+    if got.dtype == torch.float32:  # not resized on both axes: the portable step
+        torch.testing.assert_close(got, want, rtol=0, atol=0)
+        return
+    assert got.dtype == torch.float16
+    assert got.is_contiguous(memory_format=torch.channels_last)
+    torch.testing.assert_close(got.float(), want, rtol=0, atol=4e-3)  # fp16 x / 255, then fp16 output rounding
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("size", [(480, 640), (1080, 1920), (600, 1333), (800, 1333), (799, 1001)])
+@pytest.mark.parametrize("lib", [False, True])
+def test_rcnn_kernels_input_is_bit_exact(size: tuple[int, int], lib: object) -> None:
+    """R-CNN kernels input (`detr_ops.prepare` rounded back to 0..255, BGR minus mean, padded; or `torch_resize` from
+    uint8 in one launch) = portable, exactly."""
+    _cuda("cuda")
+    from types import SimpleNamespace  # noqa: PLC0415
+
+    from fastforks.detection.models.rcnn.model import Kernels, prepare  # noqa: PLC0415
+    from fastforks.kernels import torch_resize  # noqa: PLC0415
+
+    runner = object.__new__(Kernels)
+    p = SimpleNamespace(min_size=800, max_size=1333, size_divisibility=32)
+    runner.ctx = SimpleNamespace(params=p)  # ty: ignore[invalid-assignment]
+    runner.dt, runner.mf, runner._resize = torch.float16, torch.channels_last, torch_resize if lib else None
+    gen = torch.Generator().manual_seed(size[0])
+    levels = torch.randint(0, 256, (1, 3, *size), generator=gen, dtype=torch.uint8).cuda()
+    img = levels / 255
+    x, want_size = prepare(img, p)  # ty: ignore[invalid-argument-type]
+    got, got_size = runner._network_input(levels if lib else img)
+    assert got_size == want_size
+    assert got.is_contiguous(memory_format=torch.channels_last)
+    torch.testing.assert_close(got, x.to(torch.float16), rtol=0, atol=0)
+
+
 def _load(ref: str, device: str, mode: Mode, **options: object) -> detection.DetectionModel:
     card, variant = registry.resolve("detection", ref)
     try:
@@ -218,6 +298,26 @@ def test_dfine_bins_and_distances():
         assert torch.allclose(distance2bbox(ref, torch.zeros(1, 4), scale), ref)  # no distance: the reference box
 
 
+def test_dfine_elan_zero_padded_channels_keep_the_output() -> None:
+    """Kernels widen D-FINE-N's 21-channel ELAN branches to 24 with zero channels: the same block output."""
+    from types import SimpleNamespace  # noqa: PLC0415
+
+    from fastforks.detection.models.dfine.net import RepNcspElan4  # noqa: PLC0415
+
+    torch.manual_seed(0)
+    m = RepNcspElan4(32, SimpleNamespace(expansion=1.34, csp_blocks=2)).eval()  # c = 21, as D-FINE-N's 128 x 0.34
+    for p in m.parameters():
+        p.data.normal_(0, 0.1)
+    x = torch.randn(1, 64, 6, 5)
+    with torch.no_grad():
+        want = m(x)
+        m.pad_channels()
+        got = m(x)
+    assert m.conv2.conv.out_channels == 24
+    assert m.conv4.conv.in_channels == 64 + 48
+    torch.testing.assert_close(got, want, rtol=1e-5, atol=1e-5)
+
+
 def test_split_kept_takes_each_images_rows_in_query_order() -> None:
     from fastforks.detection._runner import split_kept  # noqa: PLC0415
 
@@ -229,3 +329,47 @@ def test_split_kept_takes_each_images_rows_in_query_order() -> None:
     assert torch.equal(out[2]["boxes"], boxes[2, [1, 3]])
     one = split_kept(keep[:1], 5, scores=scores[:1])  # one image: the same rows
     assert one[0]["scores"].tolist() == [0.0, 2.0, 3.0]
+
+
+@pytest.mark.parametrize("channels_last", [False, True])
+@pytest.mark.parametrize("hw", [(1, 1), (3, 5), (25, 42)])
+def test_upsample2x_equals_nearest_interpolate(hw: tuple[int, int], channels_last: bool) -> None:  # noqa: FBT001 - parametrized
+    from fastforks.detection._convs import upsample2x  # noqa: PLC0415
+
+    x = torch.randn(2, 16, *hw)
+    if channels_last:
+        x = x.contiguous(memory_format=torch.channels_last)
+    y = upsample2x(x)
+    assert torch.equal(y, torch.nn.functional.interpolate(x, scale_factor=2.0, mode="nearest"))
+    if channels_last and hw != (1, 1):
+        assert y.is_contiguous(memory_format=torch.channels_last)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("depthwise", [False, True])
+@pytest.mark.parametrize(("k", "stride"), [(1, 1), (3, 1), (3, 2)])
+def test_conv_silu_matches_conv_then_silu(depthwise: bool, k: int, stride: int) -> None:  # noqa: FBT001 - parametrized
+    """`conv_silu` (fvm epilogue / depthwise kernel; RT-DETR, D-FINE) = `silu(conv(x))` of the same convs in fp16."""
+    _cuda("cuda")
+    from fastforks.detection._convs import Convs, DepthwiseConvs, FusedConvs  # noqa: PLC0415
+    from fastforks.kernels import cudnn_hacc  # noqa: PLC0415
+
+    dev = torch.device("cuda")
+    cv = (DepthwiseConvs if depthwise else FusedConvs)(cudnn_hacc.load(dev), dev)
+    torch.manual_seed(k + stride)
+    conv = torch.nn.Conv2d(64, 64, k, stride, k // 2, groups=64 if depthwise else 1)
+    conv = conv.to(dev, torch.float16, memory_format=torch.channels_last)  # as the runners prepare it
+    x = torch.randn(1, 64, 37, 50, device=dev, dtype=torch.float16).contiguous(memory_format=torch.channels_last)
+    with torch.inference_mode():
+        got, want = cv.conv_silu(conv, x), Convs.conv_silu(cv, conv, x)
+    assert got.shape == want.shape
+    torch.testing.assert_close(got, want, rtol=2e-3, atol=2e-3)
+
+
+def test_conv_add_equals_conv_plus_residual() -> None:
+    from fastforks.detection._convs import Convs  # noqa: PLC0415
+
+    c = torch.nn.Conv2d(8, 16, 3, padding=1)
+    x, res = torch.randn(1, 8, 6, 7), torch.randn(1, 16, 6, 7)
+    with torch.no_grad():
+        assert torch.equal(Convs().conv_add(c, x, res), c(x) + res)

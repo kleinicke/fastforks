@@ -42,13 +42,13 @@ gpu_p99 = 0.017
 gpu_extra = [["box_iou_scores", 9.1e-05, 9.1e-05], ["box_pred_masks", 0.0012, 0.0039], ["iou_scores", 0.0013, 0.0013]]
 
 [validated."sam-hq-vit-b@1"]
-kernels = ["dpt_fused@48e0065bb7cf:sm_120"]
-symbols = {"dpt_fused" = {"dpt_bilinear" = "56f30f2585d0318f", "dpt_conv" = "7a628bb6c93ea5c0", "dpt_gemm" = "9ae0a597c481165c", "dpt_head_dot" = "4e1fdc73e46c77bd", "dpt_patches" = "7879a4c7d44a30f9"}}
+kernels = ["dpt_fused@48e0065bb7cf:sm_120", "flash_hacc@22094ea725f8:sm_120", "sam_ops@c4b74f4e8fc4:sm_120"]
+symbols = {"dpt_fused" = {"dpt_bilinear" = "56f30f2585d0318f", "dpt_conv" = "7a628bb6c93ea5c0", "dpt_gemm" = "9ae0a597c481165c", "dpt_head_dot" = "4e1fdc73e46c77bd", "dpt_patches" = "7879a4c7d44a30f9"}, "flash_hacc" = {"flash40_m1" = "0f9f754fb264bd24", "flash40_m2" = "122e24bc8e286f3e", "flash40s_m1" = "11e90854ca165dd9", "flash40s_m2" = "9cb62e2f491b830a", "flash56_m1" = "69e15fb33fe5ecf7", "flash56_m2" = "70f6aa8607082636", "flash56s_m1" = "2b72b687a2f8b0a0", "flash56s_m2" = "6190e87fc18bdd63", "flash64_m1" = "9de2e21239291e7b", "flash64_m2" = "cf9a8544577957c7", "flash64_rp_m1" = "8f5876881245e2d7", "flash64_rp_m2" = "90f28618641c3bc5", "flash64s_m1" = "e5e631b077a75af0", "flash64s_m2" = "8f2ce269de6a06e9", "flash64s_rp_m1" = "67597718d942f7e6", "flash64s_rp_m2" = "96e6b33c84559a46", "flash72_m1" = "cb75c2ffb1a11c47", "flash72_m2" = "779bc6beb159aa77", "flash72s_m1" = "4b24b73a0e1f5f4d", "flash72s_m2" = "96e0a5a74cce73f1", "flash80_m1" = "ba8fc5287bbb2636", "flash80_m2" = "8c8105743df738e5", "flash80s_m1" = "2718681195a2929d", "flash80s_m2" = "cc098fe4315be7e5", "flash96_m1" = "2b3e90c1c2b2fa16", "flash96_m2" = "c4bcf45cc592bef5", "flash96s_m1" = "4a3fb819873363e4", "flash96s_m2" = "e2f050a8ba1cb7d5"}, "sam_ops" = {"sam_pack" = "6f748e0798859858", "sam_unpack" = "627744abe9c48016"}}
 gpu = "NVIDIA GeForce RTX 5060 Ti"
 torch = "2.14.1+cu130"
-date = "2026-11-10"
-mean_px = 0.00121
-p99_px = 0.00352
+date = "2026-12-07"
+mean_px = 0.00231
+p99_px = 0.00741
 
 [validated."sam-hq-vit-b@1".windows]
 kernels = ["dpt_fused@2d01fadafb47:sm_120"]
@@ -60,13 +60,13 @@ mean_px = 0.00288
 p99_px = 0.00957
 
 [validated."sam-hq-vit-h@1"]
-kernels = ["dpt_fused@48e0065bb7cf:sm_120"]
-symbols = {"dpt_fused" = {"dpt_bilinear" = "56f30f2585d0318f", "dpt_conv" = "7a628bb6c93ea5c0", "dpt_gemm" = "9ae0a597c481165c", "dpt_head_dot" = "4e1fdc73e46c77bd", "dpt_patches" = "7879a4c7d44a30f9"}}
+kernels = ["dpt_fused@48e0065bb7cf:sm_120", "flash_hacc@22094ea725f8:sm_120", "sam_ops@c4b74f4e8fc4:sm_120"]
+symbols = {"dpt_fused" = {"dpt_bilinear" = "56f30f2585d0318f", "dpt_conv" = "7a628bb6c93ea5c0", "dpt_gemm" = "9ae0a597c481165c", "dpt_head_dot" = "4e1fdc73e46c77bd", "dpt_patches" = "7879a4c7d44a30f9"}, "flash_hacc" = {"flash40_m1" = "0f9f754fb264bd24", "flash40_m2" = "122e24bc8e286f3e", "flash40s_m1" = "11e90854ca165dd9", "flash40s_m2" = "9cb62e2f491b830a", "flash56_m1" = "69e15fb33fe5ecf7", "flash56_m2" = "70f6aa8607082636", "flash56s_m1" = "2b72b687a2f8b0a0", "flash56s_m2" = "6190e87fc18bdd63", "flash64_m1" = "9de2e21239291e7b", "flash64_m2" = "cf9a8544577957c7", "flash64_rp_m1" = "8f5876881245e2d7", "flash64_rp_m2" = "90f28618641c3bc5", "flash64s_m1" = "e5e631b077a75af0", "flash64s_m2" = "8f2ce269de6a06e9", "flash64s_rp_m1" = "67597718d942f7e6", "flash64s_rp_m2" = "96e6b33c84559a46", "flash72_m1" = "cb75c2ffb1a11c47", "flash72_m2" = "779bc6beb159aa77", "flash72s_m1" = "4b24b73a0e1f5f4d", "flash72s_m2" = "96e0a5a74cce73f1", "flash80_m1" = "ba8fc5287bbb2636", "flash80_m2" = "8c8105743df738e5", "flash80s_m1" = "2718681195a2929d", "flash80s_m2" = "cc098fe4315be7e5", "flash96_m1" = "2b3e90c1c2b2fa16", "flash96_m2" = "c4bcf45cc592bef5", "flash96s_m1" = "4a3fb819873363e4", "flash96s_m2" = "e2f050a8ba1cb7d5"}, "sam_ops" = {"sam_pack" = "6f748e0798859858", "sam_unpack" = "627744abe9c48016"}}
 gpu = "NVIDIA GeForce RTX 5060 Ti"
 torch = "2.14.1+cu130"
-date = "2026-11-10"
-mean_px = 0.00141
-p99_px = 0.00561
+date = "2026-12-07"
+mean_px = 0.00134
+p99_px = 0.00544
 
 [validated."sam-hq-vit-h@1".windows]
 kernels = ["dpt_fused@2d01fadafb47:sm_120"]
@@ -78,13 +78,13 @@ mean_px = 0.00144
 p99_px = 0.00491
 
 [validated."sam-hq-vit-l@1"]
-kernels = ["dpt_fused@48e0065bb7cf:sm_120"]
-symbols = {"dpt_fused" = {"dpt_bilinear" = "56f30f2585d0318f", "dpt_conv" = "7a628bb6c93ea5c0", "dpt_gemm" = "9ae0a597c481165c", "dpt_head_dot" = "4e1fdc73e46c77bd", "dpt_patches" = "7879a4c7d44a30f9"}}
+kernels = ["dpt_fused@48e0065bb7cf:sm_120", "flash_hacc@22094ea725f8:sm_120", "sam_ops@c4b74f4e8fc4:sm_120"]
+symbols = {"dpt_fused" = {"dpt_bilinear" = "56f30f2585d0318f", "dpt_conv" = "7a628bb6c93ea5c0", "dpt_gemm" = "9ae0a597c481165c", "dpt_head_dot" = "4e1fdc73e46c77bd", "dpt_patches" = "7879a4c7d44a30f9"}, "flash_hacc" = {"flash40_m1" = "0f9f754fb264bd24", "flash40_m2" = "122e24bc8e286f3e", "flash40s_m1" = "11e90854ca165dd9", "flash40s_m2" = "9cb62e2f491b830a", "flash56_m1" = "69e15fb33fe5ecf7", "flash56_m2" = "70f6aa8607082636", "flash56s_m1" = "2b72b687a2f8b0a0", "flash56s_m2" = "6190e87fc18bdd63", "flash64_m1" = "9de2e21239291e7b", "flash64_m2" = "cf9a8544577957c7", "flash64_rp_m1" = "8f5876881245e2d7", "flash64_rp_m2" = "90f28618641c3bc5", "flash64s_m1" = "e5e631b077a75af0", "flash64s_m2" = "8f2ce269de6a06e9", "flash64s_rp_m1" = "67597718d942f7e6", "flash64s_rp_m2" = "96e6b33c84559a46", "flash72_m1" = "cb75c2ffb1a11c47", "flash72_m2" = "779bc6beb159aa77", "flash72s_m1" = "4b24b73a0e1f5f4d", "flash72s_m2" = "96e0a5a74cce73f1", "flash80_m1" = "ba8fc5287bbb2636", "flash80_m2" = "8c8105743df738e5", "flash80s_m1" = "2718681195a2929d", "flash80s_m2" = "cc098fe4315be7e5", "flash96_m1" = "2b3e90c1c2b2fa16", "flash96_m2" = "c4bcf45cc592bef5", "flash96s_m1" = "4a3fb819873363e4", "flash96s_m2" = "e2f050a8ba1cb7d5"}, "sam_ops" = {"sam_pack" = "6f748e0798859858", "sam_unpack" = "627744abe9c48016"}}
 gpu = "NVIDIA GeForce RTX 5060 Ti"
 torch = "2.14.1+cu130"
-date = "2026-11-10"
-mean_px = 0.00286
-p99_px = 0.0111
+date = "2026-12-07"
+mean_px = 0.00282
+p99_px = 0.00995
 
 [validated."sam-hq-vit-l@1".windows]
 kernels = ["dpt_fused@2d01fadafb47:sm_120"]

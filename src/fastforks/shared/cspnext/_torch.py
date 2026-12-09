@@ -17,6 +17,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from fastforks._core.checkpoint import check_foldable_batchnorm
+from fastforks.shared.bn_fold import fold_conv_bn
 
 from . import BN_EPS, DW_KERNEL, SPP_POOLS, STAGES
 
@@ -105,6 +106,22 @@ class CSPLayer(nn.Module):
         return self.final_conv(y)
 
 
+def chained_pools(x: torch.Tensor) -> list[torch.Tensor]:
+    """The SPP max pools (5, 9, 13; stride 1, same size) as repeated 5 x 5 pools: 9 = 5 twice, 13 = 5 three times.
+
+    The maximum over a larger window is the maximum of the 5 x 5 maxima inside it (the -inf padding never wins), so the
+    values are identical and the pooling kernel reads 25 instead of 25 + 81 + 169 taps per output.
+    """
+    k = SPP_POOLS[0]
+    pools = [F.max_pool2d(x, k, 1, k // 2)]
+    for size in SPP_POOLS[1:]:
+        y = pools[-1]
+        for _ in range((size - SPP_POOLS[len(pools) - 1]) // (k - 1)):
+            y = F.max_pool2d(y, k, 1, k // 2)
+        pools.append(y)
+    return pools
+
+
 class SPP(nn.Module):
     """SPP bottleneck: 1 x 1 conv to half, cat with max pools (stride 1, same size), 1 x 1 conv."""
 
@@ -117,7 +134,7 @@ class SPP(nn.Module):
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """conv2(cat(x, pools(x)))."""
         x = self.conv1(x)
-        return self.conv2(torch.cat([x, *(F.max_pool2d(x, k, 1, k // 2) for k in SPP_POOLS)], 1))
+        return self.conv2(torch.cat([x, *chained_pools(x)], 1))
 
 
 def blocks_of(n: int, deepen: float) -> int:
@@ -162,10 +179,10 @@ def fold_bn(sd: dict[str, torch.Tensor], eps: float = BN_EPS) -> dict[str, torch
         if k.endswith(".conv.weight"):
             p = k[: -len(".conv.weight")]
             check_foldable_batchnorm(v, sd, f"{p}.bn")
-            std = (sd[f"{p}.bn.running_var"].double() + eps).sqrt()
-            g = sd[f"{p}.bn.weight"].double() / std
-            out[k] = (v.double() * g.view(-1, 1, 1, 1)).float()
-            out[f"{p}.conv.bias"] = (sd[f"{p}.bn.bias"].double() - sd[f"{p}.bn.running_mean"].double() * g).float()
+            bn = (sd[f"{p}.bn.{n}"] for n in ("weight", "bias", "running_mean", "running_var"))
+            out[k], out[f"{p}.conv.bias"] = fold_conv_bn(
+                v, None, *bn, eps, dtype=torch.float64, div=True, dtype_out=torch.float32
+            )
         else:
             out[k] = v
     return out

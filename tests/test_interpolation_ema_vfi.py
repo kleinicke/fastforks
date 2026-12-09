@@ -15,12 +15,21 @@ from fastforks.interpolation.models.ema_vfi.model import (
     Kernels,
     Params,
     _config,
+    _depadded,
     _frame,
+    _head,
     _interpolate,
+    _pad_input,
+    _padded,
+    _rolled,
+    _staged_inputs,
     _warp,
     _warp_pair,
+    _window_index,
 )
 from fastforks.interpolation.models.ema_vfi.net import MotionFormer, MultiScaleFlow
+from fastforks.interpolation.models.ema_vfi.net.feature_extractor import window_partition, window_reverse
+from fastforks.interpolation.models.ema_vfi.net.flow_estimation import Head
 from fastforks.kernels import ema_warp
 
 if TYPE_CHECKING:
@@ -147,3 +156,79 @@ def test_refine_warped_tta_replay_matches_staged(weights: Path) -> None:
         with fp16_accumulate():
             reference = _frame(runner.net, (b, a), t, runner.cache, tta=True)
     torch.testing.assert_close(actual, reference, atol=0, rtol=0)
+
+
+@pytest.mark.parametrize(("in_planes", "in_else", "flow"), [(64, 17, 4), (128, 6, 0), (128, 17, 4)])
+def test_padded_head_input_keeps_output(in_planes: int, in_else: int, flow: int) -> None:
+    """The head's first conv zero-padded to a multiple of 8 inputs, fed zero channels, gives the same flow and mask."""
+    torch.manual_seed(0)
+    hd = Head(in_planes, 8, 16, in_else).eval()
+    motion = torch.randn(1, in_planes * 2, 6, 5)
+    xs = (torch.randn(1, in_else - flow, 48, 40),)
+    f = torch.randn(1, 4, 48, 40) if flow else None
+    fmt = torch.contiguous_format
+    with torch.no_grad():
+        want = _head(hd, motion, xs, f, fmt)
+        hd.pad_in = _pad_input(hd.conv[0][0], hd.conv[0][0].in_channels)
+        got = _head(hd, motion, xs, f, fmt)
+    assert hd.conv[0][0].in_channels % 8 == 0
+    for a, b in zip(got, want, strict=True):
+        torch.testing.assert_close(a, b, rtol=1e-5, atol=1e-5)
+
+
+@pytest.mark.parametrize(("channels", "at"), [(49, 13), (49, 49), (70, 0), (64, 5)])
+def test_pad_input_inserts_zero_channels(channels: int, at: int) -> None:
+    """A conv padded at `at` on an input with zeros inserted there gives the original conv's output."""
+    torch.manual_seed(0)
+    conv = torch.nn.Conv2d(channels, 16, 3, 2, 1)
+    x = torch.randn(1, channels, 12, 10)
+    with torch.no_grad():
+        want = conv(x)
+        pad = _pad_input(conv, at)
+        got = conv(torch.cat((x[:, :at], x.new_zeros(1, pad, 12, 10), x[:, at:]), 1))
+    assert conv.in_channels == channels + pad
+    assert conv.in_channels % 8 == 0
+    torch.testing.assert_close(got, want, rtol=1e-5, atol=1e-5)
+
+
+def test_staged_inputs_append_zero_channels_after_the_mask() -> None:
+    """The staged U-Net path feeds the padded down0 its zero channels between the mask and the flow."""
+    unet = torch.nn.Module()
+    parts = tuple(torch.ones(1, c, 4, 5) for c in (3, 3, 3, 3, 1, 4))
+    assert [x.shape[1] for x in _staged_inputs(unet, parts, torch.float32, torch.contiguous_format)] == [
+        3,
+        3,
+        3,
+        3,
+        1,
+        4,
+    ]
+    unet.pad_in = 7
+    ins = _staged_inputs(unet, parts, torch.float32, torch.contiguous_format)
+    assert [x.shape[1] for x in ins] == [3, 3, 3, 3, 8, 4]
+    assert not ins[4][:, 1:].any()
+
+
+@pytest.mark.parametrize(
+    ("h", "w", "window", "shift"),
+    [
+        (14, 21, (7, 7), (0, 0)),
+        (14, 21, (7, 7), (3, 3)),
+        (9, 12, (7, 7), (3, 3)),
+        (4, 6, (7, 7), (0, 0)),
+        (10, 13, (4, 4), (2, 2)),
+    ],
+)
+def test_window_gathers_match_partition(h: int, w: int, window: tuple[int, int], shift: tuple[int, int]) -> None:
+    """The CUDA path's token gathers equal pad + roll + window_partition and window_reverse + roll + crop."""
+    x = torch.randn(2, h, w, 5)
+    src, pad, inv = _window_index(h, w, window, shift)
+    got = x.view(2, h * w, 5).index_select(1, src)
+    if pad is not None:
+        got.index_fill_(1, pad, 0)
+    xp = _rolled(_padded(x, window), shift, -1)
+    want = window_partition(xp, window)
+    assert torch.equal(got.view(want.shape), want)
+    back = _depadded(_rolled(window_reverse(want, window, *xp.shape[1:3]), shift, 1), h, w, window)
+    assert torch.equal(got.view(2, -1, 5).index_select(1, inv).view(x.shape), back)
+    assert torch.equal(back, x)

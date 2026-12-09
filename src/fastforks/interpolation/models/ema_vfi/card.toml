@@ -3,7 +3,7 @@ name = "EMA-VFI"
 summary = "EMA-VFI (Zhang et al., CVPR 2023): video frame interpolation with inter-frame attention. A hybrid CNN and Transformer backbone; in its two window-attention stages (1/16 and 1/32 of the image) each frame attends to the other, and the attention map gives both the appearance features and motion features (the attention-weighted pixel offsets). Two heads estimate the flow to both frames and a fusion mask, a U-Net refines the blend of both warped frames. `ema-vfi` and `ema-vfi-small` are trained for the middle frame, `ema-vfi-t` and `ema-vfi-small-t` for any time in [0, 1]."
 tier = "experimental"
 outputs = ["frame"]
-uses = ["cuda_graphs", "mlx_vit", "swin_sr"]  # fastforks.shared modules this family imports
+uses = ["cuda_graphs", "mlx_vit", "swin_sr", "up_deconv"]  # fastforks.shared modules this family imports
 
 limitations = [
   "CUDA graph replay keeps a private pool and static outputs for the current shape. Use `cuda_graphs=false` to disable capture or `release_graphs()` to free the graph.",
@@ -41,7 +41,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["cudnn_hacc", "ema_warp"]  # fp16-accumulate convolutions, paired border warps with float32 interpolation
+kernels = ["cudnn_hacc", "ema_warp", "sr_ops", "fvm_conv", "fvm_extra", "fvm_mb", "fvm_r3"]  # fp16-accumulate convolutions (transposed ones as parity convs + sr_ops gather, bias + PReLU in one pass), paired border warps with float32 interpolation, the MLP depthwise 3x3 + GELU (fvm_conv)
 
 [[papers]]
 title = "Extracting Motion and Appearance via Inter-Frame Attention for Efficient Video Frame Interpolation"

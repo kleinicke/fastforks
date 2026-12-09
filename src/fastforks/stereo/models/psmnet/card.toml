@@ -3,7 +3,7 @@ name = "PSMNet"
 summary = "PSMNet (Chang and Chen 2018): spatial-pyramid features, a concatenation 3-D cost volume with three stacked 3-D hourglasses and soft-argmin regression (max disparity 192)."
 tier = "stable"
 outputs = ["disparity"]
-uses = ["cnn_kernels", "cuda_graphs", "mlx_port", "mlx_seg", "mlx_stereo", "mlx_wrap"]  # fastforks.shared modules this family imports
+uses = ["bn_fold", "cnn_kernels", "cuda_graphs", "mlx_port", "mlx_seg", "mlx_stereo", "mlx_wrap"]  # fastforks.shared modules this family imports
 
 [upstream]
 repo = "https://github.com/JiaRenChang/PSMNet"
@@ -33,7 +33,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["igev", "cutlass_conv", "cudnn_hacc"]
+kernels = ["igev", "cutlass_conv", "cudnn_hacc", "stereo_regress"]
 
 # Upstream also links KITTI 2012 / 2015 fine-tuned weights and an older (torch 0.4.1) SceneFlow model: not added.
 

@@ -31,17 +31,15 @@ import torch.nn.functional as F
 
 from fastforks._core.checkpoint import load_strict
 from fastforks._core.errors import InputError
-from fastforks._core.patch import override
 from fastforks._core.runner import Forward
 from fastforks._core.upload import device_tensor
 from fastforks.shared import mlx_wrap
-from fastforks.volume._nnunet import Norm, Plan, UNet, _ConvNormAct, _network, configuration_of, nonzero_extent
+from fastforks.volume._nnunet import Norm, Plan, UNet, nonzero_extent
 from fastforks.volume._nnunet_runner import (
     CHECKPOINT_GLOBALS,
-    _biased_conv_norm,
-    _biased_conv_norm_,
-    fused_norm_act,
+    fuse_blocks,
 )
+from fastforks.volume._plan import _network, configuration_of
 from fastforks.volume._runner import InteractiveRunner
 
 if TYPE_CHECKING:
@@ -489,19 +487,17 @@ class Kernels(Portable):
     """Portable + conv bias, InstanceNorm and LeakyReLU as one in-place kernel (`vol_norm`) on the fp16 feature maps."""
 
     def __init__(self, ctx: Context) -> None:
-        """Load `vol_norm` first, then the network."""
-        from fastforks.kernels import vol_norm  # noqa: PLC0415 - kernels only
+        """Load `vol_norm` (float16: and `cudnn_hacc`) first, then the network."""
+        from fastforks.kernels import cudnn_hacc, vol_norm  # noqa: PLC0415 - kernels only
 
         vol_norm.load(ctx.device)
+        if ctx.dtype == "float16":
+            cudnn_hacc.load(ctx.device)
         super().__init__(ctx)
 
     def _build(self, net: UNet) -> UNet:
-        for m in net.modules():
-            if isinstance(m, _ConvNormAct):
-                override(m, fused_norm_act, "norm_act")
-                if m.conv.bias is not None:  # the bias joins the norm kernel (no separate pass over the map)
-                    override(m, _biased_conv_norm)
-                    override(m, _biased_conv_norm_, "forward_")
+        half = self.ctx.dtype == "float16"
+        fuse_blocks(net, half=half, half_acc=half)
         return net
 
 

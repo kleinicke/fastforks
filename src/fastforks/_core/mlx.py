@@ -11,6 +11,7 @@ What lives here:
 - `graph_switch()`: `FASTFORKS_MLX_GRAPH=1` (diagnostics only) builds every hand-written MLX network as the
   exported-graph translation of its PyTorch network instead, as before its hand port (`tools/mlx_core_ab.py`).
 - `setup()`: caps MLX's buffer cache (unbounded by default: 10.7 GB and swap on a 16 GB Mac).
+- `warm_device()`: starts the Metal device on background threads during the first load of a process.
 - `convert_cached()` / `converted()`: the arrays of a variant in the port's layout and run dtype, converted once and
   cached as safetensors with their provenance (`fastforks._core.mlx_cache`); a hit needs neither torch nor the
   checkpoint.
@@ -34,6 +35,7 @@ import functools
 import hashlib
 import itertools
 import json
+import logging
 import os
 import platform
 import re
@@ -83,6 +85,7 @@ __all__ = [
     "cache_request_limit",
     "convert_cached",
     "converted",
+    "fixed_mean",
     "gpu",
     "graph_switch",
     "has_neural_accelerators",
@@ -90,6 +93,8 @@ __all__ = [
     "mx",
     "per_thread_cache",
     "request_cache",
+    "runtime_scalar",
+    "runtime_sizes",
     "setup",
     "source_tag",
     "to_mx",
@@ -98,6 +103,7 @@ __all__ = [
     "tuning",
     "tuning_row",
     "version",
+    "warm_device",
 ]
 
 _MB = 1 << 20
@@ -312,9 +318,59 @@ def per_thread_cache(maxsize: int) -> Callable[[Callable[_P, _R]], Callable[_P, 
     return wrap
 
 
+COMPILED_SHAPES = 16  # input shapes a `sized_compile`d function keeps traces for
+
+
+def _shapes(a: object) -> object:
+    if isinstance(a, list | tuple):
+        return tuple(map(_shapes, a))
+    return getattr(a, "shape", a)
+
+
+def sized_compile(fn: Callable[..., _R], shapes: int = COMPILED_SHAPES) -> Callable[..., _R]:
+    """`mx.compile(fn)` for a function whose input shapes follow the image size: at most `shapes` of them are kept.
+
+    MLX never drops a trace, and a trace holds the constants made inside it (resize matrices, masks): memory would grow
+    with every new image size. At the next new shape the compiled function is replaced (its traces go with it) and the
+    shapes in use trace again. Positional arguments only: arrays, lists of them, or Python scalars.
+    """
+    state: list[tuple[Callable[..., _R], set[object]]] = [(mx.compile(fn), set())]
+
+    def call(*args: object) -> _R:
+        compiled, seen = state[0]
+        key = _shapes(args)
+        if key not in seen:
+            if len(seen) >= shapes:
+                state[0] = compiled, seen = mx.compile(fn), set()
+            seen.add(key)
+        return compiled(*args)
+
+    return call
+
+
 @functools.cache
 def _shared_streams() -> tuple[Any, Any]:
     return mx.new_thread_unsafe_stream(mx.cpu), mx.new_thread_unsafe_stream(mx.gpu)
+
+
+def runtime_scalar(value: float, dtype: mx.Dtype) -> mx.array:
+    """A number that depends on the image size as a shape-(1,) array of `dtype`, safe inside `mx.compile`.
+
+    A compiled trace writes scalar constants into the generated Metal code, also those of `mx.array([value])`, so every
+    new size builds its kernels again (about 0.25 s each). The result of `mx.full` stays a runtime input of the kernel.
+    Give the dtype the Python number would take (that of the array next to it): the same bits.
+    """
+    return mx.full((1,), value, dtype)
+
+
+def fixed_mean(x: mx.array, axes: tuple[int, ...]) -> mx.array:
+    """`x.mean(axes, keepdims=True)` of a floating array, safe inside `mx.compile` over any image size.
+
+    A compiled trace writes `mean`'s reciprocal element count into the generated Metal code, so every new size builds
+    its kernels again (about 0.25 s each). Here the sum is multiplied by the count as an array: the same bits.
+    """
+    total = x.sum(axis=axes, keepdims=True)
+    return total * mx.full(total.shape, 1.0 / (x.size // total.size), total.dtype)
 
 
 @contextlib.contextmanager
@@ -411,6 +467,45 @@ def setup() -> None:
     _apply_cache_limit()
 
 
+_warm_calls = itertools.count()
+
+
+def warm_device() -> None:
+    """Start the Metal device on two background threads, once per process (every MLX load calls it).
+
+    A process's first GPU evaluation takes about 38 ms (M1 Pro) while MLX sets up the device and its kernel library,
+    and its first kernel built from source (a custom or `mx.compile` one) 20 to 40 ms more, also out of Metal's cache.
+    One thread evaluates an addition and one builds a tiny custom kernel, side by side with the rest of the load: one
+    after the other they would still run when a small model's first call starts. Each has a stream of its own, releases
+    the GIL and never changes the caller's streams. They are not daemons (interpreter exit waits for them, tens of
+    milliseconds at most) and a `fork` waits for them too. If one cannot start or its evaluation raises, the first call
+    does the work. They must not call `mx.clear_streams()`: in MLX 0.32.4 that also breaks the shared streams of other
+    threads ("There is no Stream(gpu, 2) in current thread").
+    """
+    if next(_warm_calls) or not hasattr(mx, "new_thread_unsafe_stream"):  # older MLX: global streams, left alone
+        return
+    with contextlib.suppress(Exception):  # e.g. a load during interpreter shutdown: no new threads
+        _shared_streams()
+        work = (_first_evaluation, _first_build)
+        streams = [mx.new_thread_unsafe_stream(mx.gpu) for _ in work]  # made here, not by two threads at once
+        for target, stream in zip(work, streams, strict=True):
+            thread = threading.Thread(target=target, args=(stream,), name="fastforks-mlx-warmup", daemon=False)
+            thread.start()
+            os.register_at_fork(before=thread.join)
+
+
+def _first_evaluation(stream: mx.Stream) -> None:
+    with contextlib.suppress(Exception):  # the first call meets the same error and reports it
+        mx.eval(mx.add(mx.array([1.0]), 1.0, stream=stream))
+
+
+def _first_build(stream: mx.Stream) -> None:
+    with contextlib.suppress(Exception):
+        kernel = metal_kernel(name="fastforks_warmup", input_names=["x"], output_names=["y"], source="y[0] = x[0];")
+        one = {"grid": (1, 1, 1), "threadgroup": (1, 1, 1), "output_shapes": [(1,)], "output_dtypes": [mx.float32]}
+        mx.eval(kernel(inputs=[mx.array([1.0])], stream=stream, **one))
+
+
 def source_tag(name: str, *files: Path) -> str:
     """Tag of an MLX kernel library, `name@<first 12 hex of the SHA-256 of its sources>:mlx` (as `Backend.kernels`)."""
     digest = hashlib.sha256()
@@ -422,6 +517,14 @@ def source_tag(name: str, *files: Path) -> str:
 def metal_kernel(**spec: Any) -> Callable[..., list[mx.array]]:  # noqa: ANN401 - `mx.fast.metal_kernel`'s arguments
     """`mx.fast.metal_kernel(**spec)`, typed: MLX's stubs declare the kernel object as `object`."""
     return cast("Callable[..., list[mx.array]]", mx.fast.metal_kernel(**spec))
+
+
+def runtime_sizes(*values: int) -> mx.array:
+    """The image-dependent sizes of a custom kernel as an int32 input (at least two: MLX binds one as a reference).
+
+    As template parameters every new image size compiled the kernel anew (about 0.25 s per fused Winograd conv).
+    """
+    return mx.array(values, mx.int32)
 
 
 def to_mx(t: torch.Tensor) -> mx.array:
@@ -497,7 +600,7 @@ class Converted:
         arrays: The arrays by name, as stored (lazy reads of the cache file on a hit).
         config: The port's JSON configuration stored with them ({} if it gave none).
         hit: Read from the cache (False: converted by this call).
-        path: The cache file (None: the user's weights, converted for this load only).
+        path: The cache file (None: not cached: the user's weights, or a cache that cannot be written).
     """
 
     arrays: dict[str, mx.array]
@@ -542,6 +645,22 @@ def _store(
     return out, islands
 
 
+def _read_cached(path: Path, dtype: str) -> Converted | None:
+    """The cache file `path`, None if it is another format's or damaged: converted again and replaced then."""
+    try:
+        loaded, meta = cast("tuple[dict[str, mx.array], dict[str, str]]", mx.load(str(path), return_metadata=True))
+        if meta.get("format") != mlx_cache.FORMAT or meta.get("dtype") != dtype:
+            return None
+        config = json.loads(meta.get("config", "{}"))
+    except (OSError, RuntimeError, ValueError) as e:  # truncated, overwritten or just removed
+        logging.getLogger(__name__).warning("damaged MLX cache file %s, converting again: %s", path, e)
+        return None
+    # read now: a lazy load captured by `mx.compile` is traced into the graph, which then holds its own copy of the
+    # weights beside these (eva02-large: 1.2 GB resident instead of 0.6)
+    mx.eval(loaded)
+    return Converted(dict(loaded), config, hit=True, path=path)
+
+
 def convert_cached(  # noqa: PLR0913 - the builder, its cache key and its storage options
     ctx: Context,
     layout: str,
@@ -558,7 +677,7 @@ def convert_cached(  # noqa: PLR0913 - the builder, its cache key and its storag
     its metadata holds the provenance and `build`'s configuration. A hit reads neither the checkpoint nor imports
     torch: the arrays are lazy reads of the file (memory-mapped, each read when evaluated). The user's files of
     `load(weights=...)` are converted on every load and never cached. Written atomically (a per-process temporary
-    file, then a rename).
+    file, then a rename); a cache that cannot be written (read-only, full disk) is a warning, not a failed load.
 
     Args:
         ctx: The runner's context.
@@ -571,7 +690,8 @@ def convert_cached(  # noqa: PLR0913 - the builder, its cache key and its storag
             with in float32 (RoPE angles, an attention's logit scale).
         weights: Index of the weight file `build` reads (its hash is in the file name and metadata).
         sources: Files whose contents define the layout (the port's conversion code): their hash joins the layout
-            tag, so a changed converter never reads an old file; `prune` removes the superseded one.
+            tag, so a changed converter never reads an old file. Writing the new file removes the superseded one
+            (`mlx_cache.remove_replaced`).
 
     Raises:
         ValueError: An array does not fit float16 (see `fp32`).
@@ -589,14 +709,8 @@ def convert_cached(  # noqa: PLR0913 - the builder, its cache key and its storag
     spec = ctx.variant.weights[weights]
     name = mlx_cache.file_name(ctx.variant.id, ctx.variant.revision, spec.sha256, tag, dtype)
     path = mlx_cache.cache_dir() / ctx.card.task / ctx.card.family / name
-    if path.is_file():
-        loaded, meta = cast("tuple[dict[str, mx.array], dict[str, str]]", mx.load(str(path), return_metadata=True))
-        if meta.get("format") == mlx_cache.FORMAT and meta.get("dtype") == dtype:
-            # read now: a lazy load captured by `mx.compile` is traced into the graph, which then holds its own copy
-            # of the weights beside these (eva02-large: 1.2 GB resident instead of 0.6)
-            mx.eval(loaded)
-            return Converted(dict(loaded), json.loads(meta.get("config", "{}")), hit=True, path=path)
-        del loaded  # not ours (another format): converted again below and replaced
+    if path.is_file() and (hit := _read_cached(path, dtype)) is not None:
+        return hit
     arrays, config = build()
     stored, islands = _store(dict(arrays), dtype, keep, ctx.variant.id)
     from fastforks import __version__  # noqa: PLC0415 - torch-free; only on a miss
@@ -618,14 +732,21 @@ def convert_cached(  # noqa: PLR0913 - the builder, its cache key and its storag
         "created": datetime.now(UTC).isoformat(timespec="seconds"),
         "config": json.dumps(dict(config), sort_keys=True),
     }
-    path.parent.mkdir(parents=True, exist_ok=True)
     # per process and thread; ends in the suffix `mx.save_safetensors` wants
     tmp = path.with_name(f".{os.getpid()}.{threading.get_ident()}.{path.name}")
     try:
-        mx.save_safetensors(str(tmp), stored, metadata=meta)
-        tmp.replace(path)
-    finally:
-        tmp.unlink(missing_ok=True)
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            mx.save_safetensors(str(tmp), stored, metadata=meta)
+            tmp.replace(path)
+        finally:
+            with contextlib.suppress(OSError):
+                tmp.unlink(missing_ok=True)
+    except (OSError, RuntimeError) as e:  # read-only cache, full disk (MLX raises RuntimeError): this load goes on
+        logging.getLogger(__name__).warning("could not write the MLX cache file %s, converting every load: %s", path, e)
+        return Converted(stored, dict(config), hit=False)
+    if os.environ.get(CACHE_SRC_ENV) != "0":  # a development file without the sources' hash replaces nothing
+        mlx_cache.remove_replaced(path, meta, {w.sha256 for w in ctx.variant.weights})
     return Converted(stored, dict(config), hit=False, path=path)
 
 

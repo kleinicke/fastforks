@@ -12,14 +12,14 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 
 | model | commercial | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
 |---|---|---|---|
-| [`anyline`](#anyline) | yes | 35.0 | 702 |
-| [`hed`](#hed) | yes | 8.25 | 264 |
-| [`lineart`](#lineart) | no | 15.5 | 284 |
-| [`lineart-anime`](#lineart_anime) | no | 6.50 | 244 |
-| [`lineart-coarse`](#lineart) | no | 15.4 | 284 |
+| [`anyline`](#anyline) | yes | 13.6 | 312 |
+| [`hed`](#hed) | yes | 5.22 | 224 |
+| [`lineart`](#lineart) | no | 9.91 | 304 |
+| [`lineart-anime`](#lineart_anime) | no | 4.71 | 284 |
+| [`lineart-coarse`](#lineart) | no | 9.91 | 304 |
 | [`mlsd`](#mlsd) | yes | 7.73 | 148 |
-| [`pidinet`](#pidinet) | no | 12.3 | 392 |
-| [`teed`](#teed) | yes | 3.83 | 146 |
+| [`pidinet`](#pidinet) | no | 8.78 | 302 |
+| [`teed`](#teed) | yes | 1.26 | 84 |
 
 <a id="anyline"></a>
 
@@ -31,8 +31,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `anyline` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 585<br>45.2<br>35.0<br>24.6<br>23.7 (full line map only; memory estimated) | 909 / 1002<br>648 / 702<br>648 / 702<br>508 / 548<br>625 / 632 |
-| `anyline` | synthetic (1024x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 299<br>21.0<br>18.8<br>11.6<br>12.9 (full line map only; memory estimated) | 509 / 562<br>362 / 384<br>362 / 384<br>306 / 346<br>528 / 542 |
+| `anyline` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 585<br>45.2<br>13.6<br>24.6<br>23.8 (full line map only; memory estimated) | 909 / 1002<br>648 / 702<br>252 / 312<br>511 / 832<br>unknown |
+| `anyline` | synthetic (1024x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 299<br>21.0<br>7.02<br>11.6<br>12.9 (full line map only; memory estimated) | 509 / 562<br>362 / 384<br>139 / 196<br>306 / 346<br>528 / 542 |
 
 <details><summary>Details</summary>
 
@@ -43,17 +43,15 @@ Commercial use: yes.
 - Training data: Not stated for MTEED (TheMistoAI/MistoLine `Anyline/MTEED.pth`, the TEED network).
 - Licence note: The MTEED weights use the OpenRAIL++-M licence: commercial use is allowed but with use restrictions that must be passed on; the training data terms are not checked.
 - Options: `short_side` = 1280 (>= 64; also `resolution`; also `detect_resolution`)
-- Kernel libraries: `edge_components`
+- Kernel libraries: `cv_resample`, `edge_components`, `smish`
 - Variants: `anyline`
 - Outputs: edges
 - Input size: any H x W >= 32, padded to a multiple of 32
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `anyline` 1080x1920 (0.6 GiB peak allocated, 0.7 reserved)
-- `anyline` 1080x1920, first call: portable + torch.compile 33 s (cold Inductor cache), TensorRT fp16 29 s (ONNX + engine).
 - `anyline` 1024x1024, first call: portable + torch.compile 40 s (cold Inductor cache), TensorRT fp16 30 s (ONNX + engine).
 - `anyline` original 1080x1920, original 1024x1024: torch.autocast(float16) around the call; huggingface/controlnet_aux@b1aac318b15c anyline, host OpenCV resize, float post-processing
-- `anyline` portable 1080x1920, kernels 1080x1920: Current native CUDA FP16 latency with reused fusion scratch; exact edge maps on two synthetic and three labeled BSDS inputs in each mode.
+- `anyline` portable 1080x1920: Current native CUDA FP16 latency with reused fusion scratch; exact edge maps on two synthetic and three labeled BSDS inputs in each mode.
 - `anyline` portable 1024x1024: Eager foreground-component filtering reuses its label buffer. FP16 and FP32 outputs match bitwise on the synthetic input and eight BSDS500 images.
-- `anyline` kernels 1024x1024: Existing CUDA kernel mode on one fixed input with five warm calls.
 - `anyline` load / first call: original 0.11 s / 0.622 s, portable 0.17 s / 0.053 s, kernels 0.15 s / 0.515 s (1024x1024)
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
 
@@ -74,7 +72,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `anyline` | 8e-05 / 2e-05 | RTX 5060 Ti, torch 2.10.0+cu130 | `edge_components@d6becc089ab3:sm_120` |
+| `anyline` | 8e-05 / 2e-05 | RTX 5060 Ti, torch 2.14.1+cu130 | `cv_resample@969307ab22a7:sm_120`, `edge_components@d6becc089ab3:sm_120`, `smish@255046f9f723:sm_120` |
 
 ### Limitations
 
@@ -92,8 +90,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `hed` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 38.5<br>11.3<br>8.25<br>8.25<br>4.96 | 300 / 324<br>187 / 224<br>193 / 264<br>197 / 224<br>259 / 280 |
-| `hed` | synthetic (1024x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 20.3<br>6.02<br>4.44<br>4.81<br>2.57 | 199 / 226<br>117 / 146<br>121 / 146<br>137 / 166<br>170 / 178 |
+| `hed` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 38.5<br>11.0<br>5.22<br>8.25<br>4.96 | 300 / 324<br>194 / 250<br>170 / 224<br>197 / 224<br>259 / 280 |
+| `hed` | synthetic (1024x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 20.3<br>5.97<br>3.14<br>4.81<br>2.57 | 199 / 226<br>121 / 166<br>108 / 134<br>137 / 166<br>170 / 178 |
 
 <details><summary>Details</summary>
 
@@ -103,7 +101,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/huggingface/controlnet_aux/blob/b1aac318b15c4e65a21bc516dc236ad4bf593d46/src/controlnet_aux/hed/__init__.py ; https://huggingface.co/lllyasviel/Annotators
 - Training data: Not stated for these checkpoints (lllyasviel/Annotators, ControlNet 1.1); HED (Xie and Tu) trains on BSDS500; this re-trained model states no data.
 - Options: `short_side` = 512 (>= 64; also `resolution`; also `detect_resolution`), `safe` = False
-- Kernel libraries: `igev`, `cutlass_conv`, `cudnn_hacc`
+- Kernel libraries: `cv_resample`, `fvm_conv`
 - Variants: `hed`
 - Outputs: edges
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -111,8 +109,6 @@ Commercial use: yes.
 - `hed` 1080x1920, first call: portable + torch.compile 12 s (cold Inductor cache), TensorRT fp16 14 s (ONNX + engine).
 - `hed` 1024x1024, first call: portable + torch.compile 9 s (cold Inductor cache), TensorRT fp16 12 s (ONNX + engine).
 - `hed` original 1080x1920, original 1024x1024: torch.autocast(float16) around the call; huggingface/controlnet_aux@b1aac318b15c hed, host OpenCV resize, float post-processing
-- `hed` kernels 1080x1920: Fifteen full API calls at the same standard input size as the existing portable comparison.
-- `hed` kernels 1024x1024: Existing CUDA kernel mode on one fixed input with five warm calls.
 - `hed` load / first call: original 0.24 s / 0.057 s, portable 0.18 s / 0.012 s, kernels 0.31 s / 0.12 s (1024x1024)
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
 
@@ -133,7 +129,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `hed` | 6e-05 / 0.00102 | RTX 5060 Ti, torch 2.10.0+cu130 | `cudnn_hacc@cudnn91501`, `cutlass_conv@988138e042cb:sm_120`, `igev@f075827d68c6:sm_120` |
+| `hed` | 6e-05 / 0.00098 | RTX 5060 Ti, torch 2.14.1+cu130 | `cv_resample@969307ab22a7:sm_120`, `fvm_conv@f1d064e539e1:sm_120` |
 
 </details>
 
@@ -147,10 +143,10 @@ Commercial use: **no** (weights: LicenseRef-none).
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `lineart` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 29.8<br>18.3<br>15.5<br>10.9<br>9.35 | 221 / 264<br>222 / 284<br>217 / 284<br>178 / 184<br>238 / 256 |
-| `lineart` | synthetic (1024x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 15.7<br>9.93<br>8.49<br>6.49<br>4.80 | 141 / 186<br>129 / 164<br>126 / 186<br>117 / 164<br>150 / 176 |
-| `lineart-coarse` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 30.4<br>18.3<br>15.4<br>10.8<br>9.34 | 221 / 264<br>222 / 284<br>217 / 284<br>178 / 184<br>238 / 256 |
-| `lineart-coarse` | synthetic (1024x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 15.8<br>9.92<br>8.51<br>6.49<br>4.80 | 141 / 186<br>129 / 164<br>126 / 166<br>117 / 164<br>150 / 176 |
+| `lineart` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 29.8<br>18.3<br>9.91<br>10.9<br>9.35 | 221 / 264<br>222 / 284<br>161 / 304<br>178 / 184<br>238 / 256 |
+| `lineart` | synthetic (1024x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 15.7<br>9.93<br>5.26<br>6.49<br>4.80 | 141 / 186<br>129 / 164<br>94 / 168<br>117 / 164<br>150 / 176 |
+| `lineart-coarse` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 30.4<br>18.3<br>9.91<br>10.8<br>9.34 | 221 / 264<br>222 / 284<br>161 / 304<br>178 / 184<br>238 / 256 |
+| `lineart-coarse` | synthetic (1024x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 15.8<br>9.92<br>5.26<br>6.49<br>4.80 | 141 / 186<br>129 / 164<br>94 / 168<br>117 / 164<br>150 / 176 |
 
 <details><summary>Details</summary>
 
@@ -170,11 +166,7 @@ Commercial use: **no** (weights: LicenseRef-none).
 - `lineart-coarse` 1080x1920, first call: portable + torch.compile 13 s (cold Inductor cache), TensorRT fp16 11 s (ONNX + engine).
 - `lineart-coarse` 1024x1024, first call: portable + torch.compile 10 s (cold Inductor cache), TensorRT fp16 10 s (ONNX + engine).
 - `lineart` original 1080x1920, original 1024x1024: torch.autocast(float16) around the call; huggingface/controlnet_aux@b1aac318b15c lineart, host OpenCV resize, float post-processing
-- `lineart` kernels 1080x1920: Fifteen full API calls at the same standard input size as the existing portable comparison.
-- `lineart` kernels 1024x1024: Existing CUDA kernel mode on one fixed input with five warm calls.
 - `lineart-coarse` original 1080x1920, original 1024x1024: torch.autocast(float16) around the call; huggingface/controlnet_aux@b1aac318b15c lineart, host OpenCV resize, float post-processing
-- `lineart-coarse` kernels 1080x1920: Fifteen full API calls at the same standard input size as the existing portable comparison.
-- `lineart-coarse` kernels 1024x1024: Existing CUDA kernel mode on one fixed input with five warm calls.
 - `lineart` load / first call: original 0.65 s / 0.049 s, portable 0.16 s / 0.019 s, kernels 0.28 s / 0.098 s (1024x1024)
 - `lineart-coarse` load / first call: original 0.16 s / 0.048 s, portable 0.16 s / 0.019 s, kernels 0.52 s / 0.093 s (1024x1024)
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
@@ -198,8 +190,8 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `lineart` | 0.00011 / 0.00079 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@f075827d68c6:sm_120`, `vol_norm@a4dcb5f2cf0e:sm_120` |
-| `lineart-coarse` | 0.00014 / 0.00102 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@f075827d68c6:sm_120`, `vol_norm@a4dcb5f2cf0e:sm_120` |
+| `lineart` | 0.00011 / 0.00079 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `vol_norm@e93b43fce2f2:sm_120` |
+| `lineart-coarse` | 0.00014 / 0.00102 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `vol_norm@e93b43fce2f2:sm_120` |
 
 </details>
 
@@ -213,8 +205,8 @@ Commercial use: **no** (weights: LicenseRef-none).
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `lineart-anime` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 25.2<br>8.36<br>6.50<br>4.92<br>3.74 | 407 / 448<br>241 / 284<br>217 / 244<br>229 / 252<br>379 / 402 |
-| `lineart-anime` | synthetic (1024x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 10.3<br>3.86<br>3.62<br>2.80<br>1.54 | 364 / 408<br>161 / 206<br>161 / 186<br>180 / 206<br>304 / 314 |
+| `lineart-anime` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 25.2<br>7.12<br>4.71<br>4.92<br>3.74 | 407 / 448<br>218 / 256<br>218 / 284<br>229 / 252<br>379 / 402 |
+| `lineart-anime` | synthetic (1024x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 10.3<br>3.83<br>2.62<br>2.80<br>1.54 | 364 / 408<br>162 / 210<br>162 / 182<br>180 / 206<br>304 / 314 |
 
 <details><summary>Details</summary>
 
@@ -224,7 +216,7 @@ Commercial use: **no** (weights: LicenseRef-none).
 - Licence evidence: https://github.com/huggingface/controlnet_aux/blob/b1aac318b15c4e65a21bc516dc236ad4bf593d46/src/controlnet_aux/lineart_anime/LICENSE ; https://huggingface.co/lllyasviel/Annotators
 - Training data: Not stated for these checkpoints (lllyasviel/Annotators, ControlNet 1.1); ControlNet 1.1 describes the anime line art model as trained on anime illustrations and their line drawings.
 - Options: `short_side` = 512 (>= 64; also `resolution`; also `detect_resolution`), `cuda_graphs` = True (speed only)
-- Kernel libraries: `cv_resample`
+- Kernel libraries: `cv_resample`, `vol_norm`, `sr_ops`
 - Variants: `lineart-anime`
 - Outputs: edges
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -232,8 +224,6 @@ Commercial use: **no** (weights: LicenseRef-none).
 - `lineart-anime` 1080x1920, first call: portable + torch.compile 22 s (cold Inductor cache), TensorRT fp16 17 s (ONNX + engine).
 - `lineart-anime` 1024x1024, first call: portable + torch.compile 10 s (cold Inductor cache), TensorRT fp16 13 s (ONNX + engine).
 - `lineart-anime` original 1080x1920, original 1024x1024: torch.autocast(float16) around the call; huggingface/controlnet_aux@b1aac318b15c lineart_anime, host OpenCV resize, float post-processing
-- `lineart-anime` kernels 1080x1920: Fifteen full API calls at the same standard input size as the existing portable comparison.
-- `lineart-anime` kernels 1024x1024: Existing CUDA kernel mode on one fixed input with five warm calls.
 - `lineart-anime` load / first call: original 0.74 s / 0.037 s, portable 0.82 s / 0.009 s, kernels 0.54 s / 0.126 s (1024x1024)
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
 
@@ -254,7 +244,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `lineart-anime` | 6e-05 / 0.00051 | RTX 5060 Ti, torch 2.14.1+cu130 | `cv_resample@969307ab22a7:sm_120` |
+| `lineart-anime` | 6e-05 / 0.00052 | RTX 5060 Ti, torch 2.14.1+cu130 | `cv_resample@969307ab22a7:sm_120`, `sr_ops@bdc1ebcdeb83:sm_120`, `vol_norm@e93b43fce2f2:sm_120` |
 
 </details>
 
@@ -309,7 +299,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `mlsd` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.10.0+cu130 | `cudnn_hacc@cudnn91501`, `cutlass_conv@988138e042cb:sm_120`, `igev@f075827d68c6:sm_120` |
+| `mlsd` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120` |
 
 ### Limitations
 
@@ -327,8 +317,8 @@ Commercial use: **no** (code: LicenseRef-research-only (noncommercial); weights:
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `pidinet` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 35.9<br>13.1<br>12.3<br>10.6<br>9.04 | 339 / 368<br>328 / 372<br>328 / 392<br>216 / 246<br>307 / 312 |
-| `pidinet` | synthetic (1024x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 18.5<br>6.59<br>6.37<br>5.66<br>4.50 | 199 / 236<br>186 / 228<br>186 / 228<br>166 / 190<br>187 / 200 |
+| `pidinet` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 35.9<br>13.0<br>8.78<br>10.6<br>9.04 | 339 / 368<br>331 / 388<br>259 / 302<br>216 / 246<br>307 / 312 |
+| `pidinet` | synthetic (1024x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 18.5<br>6.55<br>4.86<br>5.66<br>4.50 | 199 / 236<br>187 / 222<br>147 / 180<br>166 / 190<br>187 / 200 |
 
 <details><summary>Details</summary>
 
@@ -338,7 +328,7 @@ Commercial use: **no** (code: LicenseRef-research-only (noncommercial); weights:
 - Licence evidence: https://github.com/huggingface/controlnet_aux/blob/b1aac318b15c4e65a21bc516dc236ad4bf593d46/src/controlnet_aux/pidi/LICENSE ; https://github.com/hellozhuo/pidinet/blob/master/LICENSE ; https://huggingface.co/lllyasviel/Annotators
 - Training data: Not stated for these checkpoints (lllyasviel/Annotators, ControlNet 1.1). The file name matches the paper's table 5 BSDS500 model.
 - Options: `short_side` = 512 (>= 64; also `resolution`; also `detect_resolution`), `apply_filter` = False, `safe` = False
-- Kernel libraries: `cv_resample`
+- Kernel libraries: `cv_resample`, `fvm_conv`
 - Variants: `pidinet`
 - Outputs: edges
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -346,8 +336,6 @@ Commercial use: **no** (code: LicenseRef-research-only (noncommercial); weights:
 - `pidinet` 1080x1920, first call: portable + torch.compile 16 s (cold Inductor cache), TensorRT fp16 23 s (ONNX + engine).
 - `pidinet` 1024x1024, first call: portable + torch.compile 12 s (cold Inductor cache), TensorRT fp16 20 s (ONNX + engine).
 - `pidinet` original 1080x1920, original 1024x1024: torch.autocast(float16) around the call; huggingface/controlnet_aux@b1aac318b15c pidinet, host OpenCV resize, float post-processing
-- `pidinet` kernels 1080x1920: Fifteen full API calls at the same standard input size as the existing portable comparison.
-- `pidinet` kernels 1024x1024: Existing CUDA kernel mode on one fixed input with five warm calls.
 - `pidinet` load / first call: original 0.28 s / 0.058 s, portable 0.16 s / 0.014 s, kernels 0.17 s / 0.616 s (1024x1024)
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
 
@@ -368,7 +356,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `pidinet` | 0.00019 / 0.00192 | RTX 5060 Ti, torch 2.10.0+cu130 | `cv_resample@969307ab22a7:sm_120` |
+| `pidinet` | 0.00019 / 0.00189 | RTX 5060 Ti, torch 2.14.1+cu130 | `cv_resample@969307ab22a7:sm_120`, `fvm_conv@f1d064e539e1:sm_120` |
 
 </details>
 
@@ -382,8 +370,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `teed` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 29.6<br>4.09<br>3.83<br>1.58<br>1.95 | 149 / 184<br>122 / 146<br>122 / 146<br>103 / 146<br>180 / 186 |
-| `teed` | synthetic (1024x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 15.8<br>2.54<br>2.43<br>1.10<br>0.799 | 89 / 110<br>68 / 88<br>68 / 88<br>71 / 104<br>106 / 120 |
+| `teed` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 29.6<br>3.95<br>1.26<br>1.58<br>1.95 | 149 / 184<br>122 / 146<br>59 / 84<br>103 / 146<br>180 / 186 |
+| `teed` | synthetic (1024x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 15.8<br>2.47<br>1.21<br>1.10<br>0.799 | 89 / 110<br>68 / 88<br>32 / 46<br>71 / 104<br>106 / 120 |
 
 <details><summary>Details</summary>
 
@@ -393,7 +381,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/xavysp/TEED/blob/40fa4b1391dc6424f88989d0ca75d5b592c8681d/LICENSE ; https://github.com/xavysp/TEED/tree/40fa4b1391dc6424f88989d0ca75d5b592c8681d/checkpoints/BIPED/5
 - Training data: BIPED (Barcelona Images for Perceptual Edge Detection) (BIPED (the repository's checkpoints/BIPED folder and README); the dataset is for non-commercial use.)
 - Options: `short_side` = 512 (>= 64; also `resolution`; also `detect_resolution`), `safe_steps` = 2 (0 to 255), `cuda_graphs` = True (speed only)
-- Kernel libraries: `smish`
+- Kernel libraries: `cv_resample`, `smish`
 - Variants: `teed`
 - Outputs: edges
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -401,8 +389,6 @@ Commercial use: yes.
 - `teed` 1080x1920, first call: portable + torch.compile 14 s (cold Inductor cache), TensorRT fp16 14 s (ONNX + engine).
 - `teed` 1024x1024, first call: portable + torch.compile 9 s (cold Inductor cache), TensorRT fp16 12 s (ONNX + engine).
 - `teed` original 1080x1920, original 1024x1024: torch.autocast(float16) around the call; huggingface/controlnet_aux@b1aac318b15c teed, host OpenCV resize, float post-processing
-- `teed` kernels 1080x1920: Fifteen full API calls at the same standard input size as the existing portable comparison.
-- `teed` kernels 1024x1024: Existing CUDA kernel mode on one fixed input with five warm calls.
 - `teed` load / first call: original 0.13 s / 0.083 s, portable 0.16 s / 0.005 s, kernels 0.16 s / 0.443 s (1024x1024)
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
 
@@ -423,7 +409,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `teed` | 0.00023 / 0.00137 | RTX 5060 Ti, torch 2.10.0+cu130 | `smish@c9aaf63e6ef7:sm_120` |
+| `teed` | 0.00023 / 0.00137 | RTX 5060 Ti, torch 2.14.1+cu130 | `cv_resample@969307ab22a7:sm_120`, `smish@255046f9f723:sm_120` |
 
 </details>
 

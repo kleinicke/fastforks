@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from fastforks._core.netsize import check_network_size
+
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
@@ -34,11 +36,11 @@ def target_size(h: int, w: int, rule: Sequence[Any]) -> tuple[int, int]:
             s = rule[2] / max(h, w)
     elif kind == "eomt":
         s = rule[1] / min(h, w)
-        return round(h * s), round(w * s)
+        return check_network_size(h, w, round(h * s), round(w * s))
     else:
         msg = f"unknown resize rule {kind!r}"
         raise ValueError(msg)
-    return int(h * s + 0.5), int(w * s + 0.5)
+    return check_network_size(h, w, int(h * s + 0.5), int(w * s + 0.5))
 
 
 def eomt_windows(length: int, crop: int) -> list[int]:

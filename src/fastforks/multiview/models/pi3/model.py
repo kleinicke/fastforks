@@ -10,7 +10,7 @@ upstream's `conf` logit (upstream's demo keeps points with confidence > 0.1).
 The fp16 and kernels paths (`_Fast`): encoder and decoder in pure fp16 (no autocast); in the 36 alternating
 frame / global decoder blocks the q/k LayerNorm + 2D RoPE run as 4 full passes (affine-free group_norm over q and k,
 LN affine folded into per-token RoPE tables), the 15 head-decoder blocks apply RoPE the same way (no q/k norm); the
-patch heads (`LinearPts3d`) and the camera head run in fp32 (upstream disables autocast there). Kernels: the shared
+patch heads (`PatchHead`) and the camera head run in fp32 (upstream disables autocast there). Kernels: the shared
 fast DINOv2 encoder and the `fastbb` head-dim-64 flash kernel with fp16 accumulation, fp16-accumulate GEMMs.
 """
 
@@ -19,8 +19,7 @@ from __future__ import annotations
 import contextlib
 import functools
 import math
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any
 
 import torch
 import torch.nn.functional as F
@@ -28,7 +27,6 @@ from torch import nn
 
 from fastforks._core.errors import OptionsError
 from fastforks._core.half import fp16_accumulate
-from fastforks._core.mlx_cast import to_run_dtype
 from fastforks._core.patch import override
 from fastforks._core.upload import device_tensor
 from fastforks.multiview._runner import Forward, Runner, invert
@@ -36,37 +34,17 @@ from fastforks.multiview._weights import assign_inference_weights
 from fastforks.shared import mlx_wrap
 from fastforks.shared.depth_anything_v2 import FastViT, vit_large
 from fastforks.shared.host_blocks import StreamedModuleList
-from fastforks.shared.qk_affine import cached_qk_affine
+from fastforks.shared.qk_affine import cached_qk_affine, norm_rotate
+from fastforks.shared.rope2d import rope_forward
 
-from .net.layers.pos_embed import RoPE2D
+from .net.layers.rope import RotaryPositionEmbedding2D
 from .net.pi3 import Pi3
+from .params import PATCH, Params, network_size
 
 if TYPE_CHECKING:
     from fastforks.multiview._runner import Context
 
-PATCH = 14  # fixed: the ViT patch size
 ROPE_FREQ = 100.0  # fixed: upstream pos_type "rope100"
-
-
-@dataclass(frozen=True)
-class Params:
-    """Load options."""
-
-    pixel_limit: int  # network pixel budget (upstream PIXEL_LIMIT)
-    stream: bool = False  # stage the alternating frame/global decoder blocks from the host
-
-
-def network_size(h: int, w: int, pixel_limit: int) -> tuple[int, int]:
-    """Upstream `load_images_as_tensor`: the largest multiple-of-14 size of about `pixel_limit` pixels."""
-    s = math.sqrt(pixel_limit / (w * h))
-    wt, ht = w * s, h * s
-    k, m = round(wt / PATCH), round(ht / PATCH)
-    while (k * PATCH) * (m * PATCH) > pixel_limit:
-        if k / m > wt / ht:
-            k -= 1
-        else:
-            m -= 1
-    return max(1, m) * PATCH, max(1, k) * PATCH
 
 
 def _net(ctx: Context) -> Pi3:
@@ -154,25 +132,9 @@ class _Base(_Common):
     def __init__(self, ctx: Context) -> None:
         super().__init__(ctx)
         self.net = _net(ctx)
-        for m in self.net.modules():  # conf_decoder is a deepcopy of point_decoder: its own RoPE2D
-            if isinstance(m, RoPE2D):
-                override(m, _rope_forward)
-
-
-def _rope_forward(self: nn.Module, tokens: torch.Tensor, positions: torch.Tensor) -> torch.Tensor:
-    """Upstream `RoPE2D.forward` with a table sized by the token count, not `positions.max()`.
-
-    Positions are below the token count and a longer table has the same rows, so the result is unchanged; the
-    data-dependent size broke torch.compile / export and cost a device sync. Use with `override(rope, _rope_forward)`.
-    """
-    rope: Any = self
-    d = tokens.size(3) // 2
-    cos, sin = rope.get_cos_sin(d, tokens.size(-2) + 1, tokens.device, tokens.dtype)
-    y, x = tokens.chunk(2, dim=-1)
-    out = torch.cat(
-        (rope.apply_rope1d(y, positions[:, :, 0], cos, sin), rope.apply_rope1d(x, positions[:, :, 1], cos, sin)), -1
-    )
-    return to_run_dtype(out, tokens.dtype)  # the MLX twin's float32 tables would lift a float16 attention to float32
+        for m in self.net.modules():  # conf_decoder is a deepcopy of point_decoder: its own RoPE
+            if isinstance(m, RotaryPositionEmbedding2D):
+                override(m, rope_forward)
 
 
 @functools.cache
@@ -183,6 +145,11 @@ def _swap_index(device: torch.device) -> torch.Tensor:
 def _swap(t: torch.Tensor) -> torch.Tensor:
     """Swap the two 16-wide quarters inside each 32-wide RoPE half of the last (64) dim (y half, x half)."""
     return t.index_select(-1, _swap_index(t.device))
+
+
+def _rotate(nrm: torch.Tensor, w: torch.Tensor, bb: torch.Tensor, cos: torch.Tensor, sin: torch.Tensor) -> torch.Tensor:
+    """The q/k LayerNorm affine + RoPE on the normalised q|k: `nrm*(w*cos) + swap(nrm)*(swap(w)*sin) + bb-terms`."""
+    return torch.addcmul(torch.addcmul(bb * cos, _swap(bb), sin), nrm, w * cos).addcmul_(_swap(nrm), _swap(w) * sin)
 
 
 def _sdpa_forward(self: Any, x: torch.Tensor, attn_bias: torch.Tensor | None = None) -> torch.Tensor:  # noqa: ANN401 - vendored DINOv2 Attention
@@ -205,6 +172,7 @@ class _Fast(_Base):
     """fp16 encoder + decoder with fused q/k-norm + RoPE, fp32 patch and camera heads (see the module docstring)."""
 
     gacc = False
+    qk_fused = False  # kernels runners: rope_affine fuses the q/k group_norm into the RoPE pass
 
     def __init__(self, ctx: Context) -> None:
         super().__init__(ctx)
@@ -265,11 +233,9 @@ class _Fast(_Base):
         v = F.linear(xn, a.qkv.weight[2 * c :], a.qkv.bias[2 * c :]).view(bsz, n, nh, d)
         del xn
         if isinstance(a.q_norm, nn.LayerNorm):
-            nrm = F.group_norm(qk.view(bsz * n, 2 * nh, d), 2 * nh, None, None, a.q_norm.eps).view(bsz, n, 2, nh, d)
-            w, bb = self.qk_affine(a)
-            qk = torch.addcmul(torch.addcmul(bb * cos, _swap(bb), sin), nrm, w * cos)
-            qk = qk.addcmul_(_swap(nrm), _swap(w) * sin)
-            del nrm
+            qk = norm_rotate(
+                qk.view(bsz, n, 2, nh, d), self.qk_affine(a), tab, a.q_norm.eps, _rotate, fused=self.qk_fused
+            )
         else:  # the head decoders: RoPE only
             qk = qk.view(bsz, n, 2, nh, d)
             qk = torch.addcmul(qk * cos, _swap(qk), sin)
@@ -387,6 +353,7 @@ class Kernels(_Fast):
     """The shared fast DINOv2, `fastbb` flash attention (fp16 accumulation), fp16-accumulate GEMMs."""
 
     gacc = True
+    qk_fused = True
 
     def __init__(self, ctx: Context) -> None:  # noqa: D107
         super().__init__(ctx)
@@ -429,41 +396,6 @@ class _Upstream(Portable):
         return self.net(x)
 
 
-class _MlxPortable(_Common):
-    """Apple MLX: the network written in MLX operations (`mlx_net`) from the checkpoint's tensors."""
-
-    dtypes = ("float32", "float16")
-    module = Runner.module  # the MLX network is not exportable
-    CACHE_MB: ClassVar[dict[str, int]] = {"*": 128}  # the buffer cache this mode asks for, by variant ('*': all)
-
-    def __init__(self, ctx: Context) -> None:
-        """The MLX network from the conversion cache (the first load converts the checkpoint's weights)."""
-        super().__init__(ctx)
-        from fastforks.shared import mlx_port  # noqa: PLC0415 - imports mlx
-
-        from . import mlx_net  # noqa: PLC0415 - imports mlx
-
-        path = ctx.weights()[0]
-        self.mlx = mlx_port.recorded(
-            ctx,
-            mlx_net.LAYOUT,
-            lambda sd: mlx_net.MlxPi3(sd, ctx.dtype),
-            real=ctx.state_dict,
-            skeleton=lambda: mlx_port.header_skeleton(path),
-            sources=mlx_net.SOURCES,
-        )
-        if mb := self.CACHE_MB.get(ctx.variant.id, self.CACHE_MB.get("*", 0)):  # held while this runner lives
-            from fastforks._core.mlx import request_cache  # noqa: PLC0415 - MLX only
-
-            request_cache(self, mb)
-
-    def predict(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
-        """Images `[1, S, 3, hn, wn]` in `[0, 1]` -> upstream prediction dict (`[1, S, ...]`)."""
-        from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - imports mlx
-
-        return {k: to_torch(v)[None] for k, v in self.mlx(to_mx(x[0].float())).items()}
-
-
-RUNNERS = {"portable": Portable, "kernels": Kernels, "portable_mlx": _MlxPortable}
+RUNNERS = {"portable": Portable, "kernels": Kernels}
 # FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the graph port the hand-written network replaced
 GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(_Upstream)}

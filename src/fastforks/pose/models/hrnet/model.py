@@ -132,6 +132,11 @@ class Kernels(Portable):
         """The portable network, then its optimized version (replaces it: a second set of weights was 121 MiB)."""
         super().__init__(ctx)
         self.net = self.fast = optimize(self.net.float(), mode="kernels", device=ctx.device, family="cnn")
+        if "halo_conv" in ctx.card.kernel_libs_on(ctx.device):  # 32 / 48-channel 3x3 convs (kgap_trt/hrnet_halo)
+            from fastforks._optimize import cnn  # noqa: PLC0415 - kernels only
+
+            cnn.to_halo3(self.fast.net)  # ty: ignore[invalid-argument-type] - an fx GraphModule
+            cnn.fuse_add_chains(self.fast.net)  # ty: ignore[invalid-argument-type] - fuse-layer sums (kgap_trt/gap8)
         a: Params = ctx.params
         # The first eager crop bucket prepares its cuDNN plans when plan builds are immediate.
         direct = (

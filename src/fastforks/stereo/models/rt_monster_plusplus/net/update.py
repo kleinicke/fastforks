@@ -32,7 +32,24 @@ class ConvGRU(nn.Module):
 
     def forward(self, h, cz, cr, cq, *x_list):
 
-        x = torch.cat(x_list, dim=1)
+        if h.dim() == 4 and h.is_contiguous(memory_format=torch.channels_last) and not torch.is_grad_enabled():
+            # channels-last h with NCHW x: torch.cat would make a slow permuting copy per call (2 x 0.7 ms at 1/4 res);
+            # fill one channels-last [h, x] buffer instead and overwrite its h slice with r*h for the q conv (same values)
+            parts = [t.to(h.dtype) for t in x_list]
+            hd = h.shape[1]
+            hx = torch.empty((h.shape[0], hd + sum(t.shape[1] for t in parts), *h.shape[2:]), dtype=h.dtype,
+                             device=h.device, memory_format=torch.channels_last)
+            hx[:, :hd].copy_(h)
+            start = hd
+            for t in parts:
+                hx[:, start:start + t.shape[1]].copy_(t)
+                start += t.shape[1]
+            z = torch.sigmoid(self.convz(hx) + cz)
+            r = torch.sigmoid(self.convr(hx) + cr)
+            torch.mul(r, h, out=hx[:, :hd])
+            q = torch.tanh(self.convq(hx) + cq)
+            return (1-z) * h + z * q
+        x = torch.cat([t.to(h.dtype) for t in x_list], dim=1)  # a mixed fp16 / fp32 list: the convs round it to fp16 anyway
         hx = torch.cat([h, x], dim=1)
         z = torch.sigmoid(self.convz(hx) + cz)
         r = torch.sigmoid(self.convr(hx) + cr)
@@ -107,7 +124,7 @@ class BasicMotionEncoder(nn.Module):
 
         cor_disp = torch.cat([cor, disp_, disp_mono_], dim=1) 
         out = F.relu(self.conv(cor_disp))
-        return torch.cat([out, disp], dim=1)
+        return torch.cat([out, disp.to(out.dtype)], dim=1)  # fastforks: no fp32 promotion (the GRU convs round to fp16)
 
 def pool2x(x):
     return F.avg_pool2d(x, 3, stride=2, padding=1)
@@ -239,9 +256,9 @@ class BasicMotionEncoder_mix(nn.Module):
 
 
     def forward(self, disp, corr, flaw_stereo, disp_mono, corr_mono, flaw_mono):
-        cor = F.relu(self.convc1(torch.cat([corr, flaw_stereo], dim=1)))
+        cor = F.relu(self.convc1(torch.cat([corr.to(flaw_stereo.dtype), flaw_stereo], dim=1)))
         cor = F.relu(self.convc2(cor))
-        cor_mono = F.relu(self.convc1_mono(torch.cat([corr_mono, flaw_mono], dim=1)))
+        cor_mono = F.relu(self.convc1_mono(torch.cat([corr_mono.to(flaw_mono.dtype), flaw_mono], dim=1)))
         cor_mono = F.relu(self.convc2_mono(cor_mono))
 
         disp_ = F.relu(self.convd1(disp))
@@ -324,7 +341,7 @@ class BasicMotionEncoder_2(nn.Module):
     def forward(self, disp, corr, flaw_stereo, disp_mono, corr_mono, flaw_mono, confidence):
         cor = F.relu(self.convc1(torch.cat([corr, flaw_stereo, confidence], dim=1)))
         cor = F.relu(self.convc2(cor))
-        cor_mono = F.relu(self.convc1_mono(torch.cat([corr_mono, flaw_mono], dim=1)))
+        cor_mono = F.relu(self.convc1_mono(torch.cat([corr_mono.to(flaw_mono.dtype), flaw_mono], dim=1)))
         cor_mono = F.relu(self.convc2_mono(cor_mono))
 
         disp_ = F.relu(self.convd1(disp))
@@ -566,9 +583,9 @@ class BasicMotionEncoder_mix2(nn.Module):
 
 
     def forward(self, disp, corr, flaw_stereo, disp_mono, corr_mono, flaw_mono):
-        cor = F.relu(self.convc1(torch.cat([corr, flaw_stereo], dim=1)))
+        cor = F.relu(self.convc1(torch.cat([corr.to(flaw_stereo.dtype), flaw_stereo], dim=1)))
         cor = F.relu(self.convc2(cor))
-        cor_mono = F.relu(self.convc1_mono(torch.cat([corr_mono, flaw_mono], dim=1)))
+        cor_mono = F.relu(self.convc1_mono(torch.cat([corr_mono.to(flaw_mono.dtype), flaw_mono], dim=1)))
         cor_mono = F.relu(self.convc2_mono(cor_mono))
 
         disp_ = F.relu(self.convd1(disp))
@@ -583,4 +600,4 @@ class BasicMotionEncoder_mix2(nn.Module):
         out = F.relu(self.conv(cor_disp))
         out_mono = F.relu(self.conv_mono(cor_disp_mono))
 
-        return torch.cat([out, disp, out_mono, disp_mono], dim=1)
+        return torch.cat([out, disp.to(out.dtype), out_mono, disp_mono.to(out.dtype)], dim=1)  # fastforks: as above

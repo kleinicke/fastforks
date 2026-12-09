@@ -95,6 +95,18 @@ SCENES = {  # floor scene prefix -> left image (right: image_3 / im1; flow: the 
     "KITTI": _scene_path(DATA, "KITTI/training/image_2/000000_10.png"),
     "Middlebury": _scene_path(DATA, "Middlebury/MiddEval3/trainingH/Motorcycle/im0.png"),
 }
+# floor scene prefix -> a mediapipe-assets photo (a synthetic image has no hand / face: the call would time nothing)
+PHOTOS = {
+    "hand photo": _scene_path(DATA, "mediapipe/woman_hands.jpg"),
+    "face photo": _scene_path(DATA, "mediapipe/portrait.jpg"),
+}
+FILES = {  # floor scene prefix -> a fixed input file of the floor row (not a stereo pair or a hand / face photo)
+    "camera.png": _scene_path(DATA, "pose/sam3d/camera.png"),  # sam-3d-body-dinov3-h: skimage camera.png, golden box
+    "EdgeTAM repo": _scene_path(DATA, "segmentation/edgetam/truck.jpg"),  # edgetam: truck.jpg 1200x1800
+    "COCO val2017 000000013291.jpg": _scene_path(DATA, "coco/val2017/000000013291.jpg"),  # sapiens2-pose: one GT box
+}
+SAM3D_BOX = [0.0, 62.0, 335.0, 510.0]  # the golden's person box (tools/golden/sam3dbody.py `BOX`)
+COCO_POSE_BOX = [288.33, 138.57, 499.11, 300.42]  # the GT person box of 000000013291.jpg (sapiens2-pose floor rows)
 VIEWS = {"mapanything-apache": 9, "patchmatchnet": 5}  # multi-view scenes of the floor (other models: 8 views)
 SWAPPED = {"patchmatchnet"}  # floor input label is WxH
 STANDARD = {  # the task's standard input of docs/benchmarks.md (tools/gen_docs.py `_STD_SIZE`): compile / tensorrt rows
@@ -116,6 +128,7 @@ STANDARD = {  # the task's standard input of docs/benchmarks.md (tools/gen_docs.
     "ocr": "1080x1920",
     "edges": "1080x1920",
 }
+STD_DEFAULT = "1080x1920"  # tools/gen_docs.py `_STD_DEFAULT`: the standard input of tasks without an entry
 PROFILE_INPUT = {
     "stereo": "994x1482",
     "depth": "994x1482",
@@ -165,7 +178,7 @@ def jobs(only: Iterable[str] = (), modes: Iterable[str] = MODES) -> list[dict[st
         same = next((i for i in j["inputs"] if i["label"] == inp["label"]), None)
         if same is None:
             j["inputs"].append(inp)
-        elif scene_of(same) == "synthetic":  # one job per input; the real scene wins (one call, one row)
+        else:  # one job per input; the latest floor row's scene wins (the row `run` is compared to / replaces)
             same["scene"] = inp["scene"]
     for j in out.values():
         j["inputs"].sort(key=lambda i: _px(i["label"]))
@@ -174,7 +187,8 @@ def jobs(only: Iterable[str] = (), modes: Iterable[str] = MODES) -> list[dict[st
         if j["mode"] in want:
             found.append(j)
         if j["mode"] == "portable":
-            std = next((i for i in j["inputs"] if i["label"] == STANDARD.get(j["task"])), j["inputs"][0])
+            # the input the site shows first (tools/site_data.py `preferred`): the task's standard, else the largest
+            std = next((i for i in j["inputs"] if i["label"] == STANDARD.get(j["task"], STD_DEFAULT)), j["inputs"][-1])
             found += [{**j, "mode": m, "inputs": [std]} for m in NEW_MODES if m in want]
     return found
 
@@ -230,14 +244,65 @@ def _image(path: Path) -> Any:  # noqa: ANN401 - torch tensor (torch is imported
     return torch.from_numpy(np.asarray(Image.open(path).convert("RGB")).copy()).permute(2, 0, 1).cuda()
 
 
+def _photo(path: Path, h: int, w: int) -> Any:  # noqa: ANN401 - torch tensor
+    """The photo as a uint8 CUDA tensor `[3, h, w]`.
+
+    1080x1920 = scaled to 1080 high on a mid-grey canvas, a square label = resized to it, else as taken.
+    """
+    import numpy as np  # noqa: PLC0415
+    import torch  # noqa: PLC0415
+    from PIL import Image  # noqa: PLC0415
+
+    img = Image.open(path).convert("RGB")
+    if (h, w) == (1080, 1920):
+        big = img.resize((round(img.width * 1080 / img.height), 1080), Image.Resampling.BOX)
+        canvas = np.full((1080, 1920, 3), 127, np.uint8)
+        x0 = (1920 - big.width) // 2
+        canvas[:, x0 : x0 + big.width] = np.asarray(big)
+        arr = canvas
+    elif h == w:
+        arr = np.asarray(img.resize((w, h), Image.Resampling.BOX))
+    else:
+        arr = np.asarray(img)
+    return torch.from_numpy(arr.copy()).permute(2, 0, 1).cuda()
+
+
+def _file_inputs(path: Path, h: int, w: int, kw: dict[str, Any]) -> tuple[tuple[Any, ...], dict[str, Any]]:
+    """The floor row's own file.
+
+    sam-3d-body's camera.png (grey repeated to RGB, float [0, 1], the golden box; the permuted image is not
+    contiguous, as in results/sam3d/bench.py); edgetam's truck.jpg (uint8 as taken, the bench point prompt);
+    sapiens2-pose's COCO image (float [0, 1], its one GT box; the synthetic pose input has one box per 128 px of
+    width, three at 335x500, a different workload).
+    """
+    import numpy as np  # noqa: PLC0415
+    import torch  # noqa: PLC0415
+    from PIL import Image  # noqa: PLC0415
+
+    if path.name == "camera.png":
+        grey = np.array(Image.open(path).convert("L"))
+        image = torch.from_numpy(np.repeat(grey[..., None], 3, -1)).permute(2, 0, 1).float().div(255).cuda()
+        return (image,), {"boxes": torch.tensor([SAM3D_BOX], dtype=torch.float32).cuda()}
+    if path.name == "000000013291.jpg":
+        image = torch.from_numpy(np.asarray(Image.open(path).convert("RGB"))).permute(2, 0, 1).float().div(255).cuda()
+        return (image,), {"boxes": torch.tensor([COCO_POSE_BOX], dtype=torch.float32).cuda()}
+    return (_photo(path, h, w),), kw
+
+
 def lib_inputs(model: Any, task: str, ref: str, inp: dict[str, str]) -> tuple[tuple[Any, ...], dict[str, Any]]:  # noqa: ANN401
     """The call arguments of a floor row: the real scene image(s) it names, else the task's synthetic bench_inputs."""
     from fastforks._core.bench import BenchSize, bench_inputs  # noqa: PLC0415
 
-    h, w = (int(v) for v in inp["label"].split("x"))
+    h, w = (int(v) for v in inp["label"].split("x")[-2:])  # `HxW`; `NxHxW` labels carry the view / frame count first
     if ref in SWAPPED:
         h, w = w, h
     args, kw = bench_inputs(model, BenchSize(h, w, VIEWS.get(ref, 8)))
+    if (path := next((p for k, p in FILES.items() if inp["scene"].startswith(k)), None)) is not None and path.exists():
+        return _file_inputs(path, h, w, kw)
+    if (
+        photo := next((p for k, p in PHOTOS.items() if inp["scene"].startswith(k)), None)
+    ) is not None and photo.exists():
+        return (_photo(photo, h, w),), kw  # the floor row's photo, as tools/bench_mediapipe_{hand,face}.py `inputs`
     scene = next((p for k, p in SCENES.items() if inp["scene"].startswith(k)), None)
     if scene is not None and not scene.exists():  # the row is "synthetic" then and is compared to synthetic rows only
         print(f"note: {scene} missing ($FASTFORKS_DATA={DATA}): {ref} {inp['label']} on synthetic inputs", flush=True)
@@ -372,6 +437,11 @@ class _Capture:
             self.__dict__["_args"] = (runner, (image,), {})
         return runner.run_with_post(image, post)
 
+    @property
+    def __class__(self) -> type:  # ty: ignore[invalid-method-override]
+        """The runner's class: the task's `isinstance` checks (mesh results take `runner.faces`) see the runner."""
+        return type(self.__dict__["_runner"])
+
     def __getattr__(self, name: str) -> Any:  # noqa: ANN401
         value = getattr(self.__dict__["_runner"], name)
         return self._record(value) if name in self.METHODS else value
@@ -481,7 +551,7 @@ def speed_step(model: Any, spec: dict[str, Any], common: dict[str, Any], calls: 
     held: tuple[dict[str, Any], Callable[[], Any]] | None = None
     for n, (label, full, core) in enumerate(calls):
         scene = next((i["scene"] for i in spec["inputs"] if i["label"] == label), "")
-        real = any(scene.startswith(k) and p.exists() for k, p in SCENES.items())
+        real = any(scene.startswith(k) and p.exists() for k, p in {**SCENES, **FILES}.items())
         row = {**common, "input": label, "scene": scene if real else "synthetic", "first_call_cold": n == 0}
         try:
             if spec["side"] == "lib":
@@ -536,6 +606,9 @@ def _net_input(model: Any, task: str, full: Callable[[], Any], label: str) -> tu
         height, width = (int(side) for side in label.split("x"))
         return 1, height, width
 
+    if size := getattr(model._runner, "landmark_size", None):  # noqa: SLF001 - two-stage landmarkers: `module()` = crop net
+        return 1, size, size
+
     import torch  # noqa: PLC0415
 
     if model.card.family == "clipseg":
@@ -568,6 +641,32 @@ def _net_input(model: Any, task: str, full: Callable[[], Any], label: str) -> tu
     return n, h, w
 
 
+def _float_diff(want: Any, got: Any) -> tuple[int, int, int, float, float, float]:  # noqa: ANN401 - torch tensors
+    """`(bad, mismatch, n_finite, max_abs, sum_abs, ref_max)` of `got` against `want`.
+
+    bad = nonfinite where `want` is finite, mismatch = `want`'s nonfinite values not reproduced; the error sums run
+    over the elements finite in both. In chunks of 2**24 elements: whole-tensor masks and copies of a 1.2 GiB logit
+    map needed > 14 GiB.
+    """
+    import torch  # noqa: PLC0415
+
+    w, g = want.float().flatten(), got.float().flatten()
+    bad = mismatch = n_finite = 0
+    max_abs = sum_abs = ref_max = 0.0
+    for lo in range(0, w.numel(), 2**24):
+        wc, gc_ = w[lo : lo + 2**24], g[lo : lo + 2**24]
+        bad += (~torch.isfinite(gc_) & torch.isfinite(wc)).sum().item()
+        mismatch += ((~torch.isfinite(wc)) & ~((wc == gc_) | (torch.isnan(wc) & torch.isnan(gc_)))).sum().item()
+        finite = torch.isfinite(wc) & torch.isfinite(gc_)
+        if finite.any():
+            d = (gc_[finite] - wc[finite]).abs()
+            n_finite += d.numel()
+            max_abs = max(max_abs, d.max().item())
+            sum_abs += d.sum(dtype=torch.float64).item()
+            ref_max = max(ref_max, wc[finite].abs().max().item())
+    return bad, mismatch, n_finite, max_abs, sum_abs, ref_max
+
+
 def trt_output_diagnostics(model: Any, inputs: tuple[Any, ...], actual: dict[str, Any]) -> dict[str, Any]:  # noqa: ANN401
     """Record per-output error against eager; task-level accuracy still determines whether it is acceptable."""
     import torch  # noqa: PLC0415
@@ -594,28 +693,21 @@ def trt_output_diagnostics(model: Any, inputs: tuple[Any, ...], actual: dict[str
             unequal = (got != want).sum().item()
             result[name] = {"unequal": unequal, "elements": want.numel()}
             continue
-        w, g = want.float(), got.float()
-        bad = (~torch.isfinite(g) & torch.isfinite(w)).sum().item()
+        bad, mismatch, n_finite, max_abs, sum_abs, ref_max = _float_diff(want, got)
         if bad:
             msg = f"TensorRT output {name} has {bad} nonfinite values where eager is finite"
             raise ValueError(msg)
-        if ((~torch.isfinite(w)) & ~((w == g) | (torch.isnan(w) & torch.isnan(g)))).any():
+        if mismatch:
             msg = f"TensorRT output {name} does not match eager's nonfinite values"
             raise ValueError(msg)
-        finite = torch.isfinite(w) & torch.isfinite(g)
-        if not finite.any():
+        if not n_finite:
             msg = f"TensorRT output {name} has no finite values to compare"
             raise ValueError(msg)
-        diff = (g[finite] - w[finite]).abs()
-        result[name] = {
-            "max_abs": diff.max().item(),
-            "mean_abs": diff.mean().item(),
-            "ref_max_abs": w[finite].abs().max().item(),
-        }
+        result[name] = {"max_abs": max_abs, "mean_abs": sum_abs / n_finite, "ref_max_abs": ref_max}
     return {"status": "recorded; task accuracy not yet validated", "outputs": result}
 
 
-def trt_step(model: Any, spec: dict[str, Any], common: dict[str, Any], calls: list[Any], out: Path) -> None:  # noqa: ANN401
+def trt_step(model: Any, spec: dict[str, Any], common: dict[str, Any], calls: list[Any], out: Path) -> None:  # noqa: ANN401, PLR0915 - one measurement sequence
     """`tensorrt` mode: ONNX export and fp16 engine build of the portable model at the input, then the engine's timing.
 
     The engine runs `module()` on synthetic inputs (`example_inputs`) of the shape the timed call gives the network
@@ -658,12 +750,17 @@ def trt_step(model: Any, spec: dict[str, Any], common: dict[str, Any], calls: li
                 row[f"torch_peak_{k}_mb"] = row[f"peak_{k}_mb"]
                 row[f"peak_{k}_mb"] += row["device_mb"]
             outputs = engine.run(*inputs)
+            # free the engine's activation memory (TensorRT allocates outside torch) before the eager reference run:
+            # at 1024x2048 the fp32 reference needs > 1 GiB with only ~0.4 GiB left beside the resident engine
+            del engine
+            gc.collect()
+            torch.cuda.empty_cache()
             if all_nan(outputs) is not None:
                 _fail(row, spec, "wrong output: an engine output is all NaN")
             else:
                 row["numeric_check"] = trt_output_diagnostics(model, inputs, outputs)
             # start with an already built engine: load the engine file + the first call (cold = onnx export + build)
-            del engine
+            del outputs
             gc.collect()
             torch.cuda.empty_cache()
             t0 = time.perf_counter()
@@ -1035,6 +1132,9 @@ def check(path: Path) -> int:
             for k in ("peak_alloc_mb", "peak_reserved_mb")
             if f.get(k) and r.get(k, 0) > max(f[k] * (1 + TOL_MB), f[k] + TOL_MB_ABS)
         ]
+        new, old = (r.get("backend") or {}).get("dtype"), (f.get("backend") or {}).get("dtype")
+        if new and old and new != old:  # a dtype change is a different measurement, not a speed change
+            msgs.append(f"dtype {new} != floor {old}")
         if msgs:
             bad += 1
             print("REGRESSION", *key, "; ".join(msgs))

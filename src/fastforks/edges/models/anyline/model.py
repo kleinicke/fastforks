@@ -24,17 +24,20 @@ import torch.nn.functional as F
 from fastforks._core.patch import override
 from fastforks._core.tracing import in_onnx_export
 from fastforks._core.upload import to_device
-from fastforks.edges._runner import Forward, Runner, safe_step, to_detect, to_input
+from fastforks.edges._runner import Forward, Runner, safe_step, to_detect, to_detect_cuda, to_input
 from fastforks.kernels import edge_components
 from fastforks.shared import mlx_wrap
 from fastforks.shared.quantile import kth_smallest
 from fastforks.shared.teed import TED, edge_map
-from fastforks.shared.teed.net.Fsmish import smish
+from fastforks.shared.teed.fused import FusedTED
+from fastforks.shared.teed.net.Fsmish import smish as smish_fn
 from fastforks.shared.teed.net.ted import DoubleFusion
 
 from .params import Params
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from fastforks.edges._runner import Context
 
 SIGMA = 2.0  # fixed: upstream hard-codes guassian_sigma
@@ -131,7 +134,9 @@ def _activation(x: torch.Tensor) -> torch.Tensor:
     return x.sigmoid().add_(1).log_().tanh_().mul_(x)
 
 
-def _fuse_heads(fusion: DoubleFusion, x: torch.Tensor) -> torch.Tensor:
+def _fuse_heads(
+    fusion: DoubleFusion, x: torch.Tensor, act: Callable[[torch.Tensor], torch.Tensor] | None = None
+) -> torch.Tensor:
     """Fuse the edge heads with a smaller eager CUDA workspace."""
     if (
         not x.is_cuda
@@ -143,9 +148,10 @@ def _fuse_heads(fusion: DoubleFusion, x: torch.Tensor) -> torch.Tensor:
     ):
         return DoubleFusion.forward(fusion, x)
     # PixelShuffle(1) leaves the spatial and channel order unchanged.
-    first = fusion.DWconv1(_activation(x))
-    second = fusion.DWconv2(_activation(first))
-    return smish(second.add_(first).sum(1, keepdim=True))
+    act = act or _activation
+    first = fusion.DWconv1(act(x))
+    second = fusion.DWconv2(act(first))
+    return (smish_fn if act is _activation else act)(second.add_(first).sum(1, keepdim=True))
 
 
 class Portable(Runner):
@@ -180,10 +186,32 @@ class Portable(Runner):
 
 
 class Kernels(Portable):
-    """Apply the bounded foreground-component kernel to the original network output."""
+    """MTEED on the shared fused TED kernels (`shared.teed.fused`), the CUDA detector input, the fused components.
+
+    1080 x 1920 fp16, RTX 5060 Ti: 22.1 -> 13.6 ms (TensorRT 23.7).
+    """
 
     fused_components = True
     module = Runner.module
+
+    def __init__(self, ctx: Context) -> None:
+        """Portable's network on the fused fp16 Smish / head kernels (the same fp16 roundings)."""
+        super().__init__(ctx)
+        self.fused = (
+            FusedTED(self.net, ctx.device) if ctx.device.type == "cuda" and self.dtype == torch.float16 else None
+        )
+
+    def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
+        """`Portable.__call__` with the CUDA detector input and the fused network."""
+        if self.fused is None:
+            return super().__call__(image)
+        x = to_detect_cuda(image, self.ctx.params.short_side)
+        if x.shape[-2] % 4 or x.shape[-1] % 4:  # the fused head needs sides multiples of 4
+            base = safe_step(edge_map(self.net(x.to(self.dtype).contiguous(memory_format=torch.channels_last))), 2)
+        else:
+            base = self.fused(x, 2)
+        top = line_art(x, fused=True)
+        return {"edges": to_input(torch.where(top > 0, 1 - (1 - top) * (1 - base), base), image)}
 
 
 RUNNERS = {"portable": Portable, "kernels": Kernels}

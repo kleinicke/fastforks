@@ -285,6 +285,26 @@ def test_dilated_conv_matches_torch(  # noqa: PLR0913, PLR0917 - one geometry pe
     assert kernels.fallbacks() == {}
 
 
+@pytest.mark.parametrize("dil", [(1, 1), (3, 3)])
+def test_tuned_plan_matches_torch(conv: cudnn_hacc.CudnnHalfConv, dil: tuple[int, int]) -> None:
+    """`tune`: one timed plan per geometry (its own cache entry), ~ torch; `conv_into` writes its destination view."""
+    x, wt = _xw(64, 80, c=32, k=5)
+    pad = (2 * dil[0], 2 * dil[1])
+    want = F.conv2d(x.float(), wt.float(), None, 1, pad, dil)
+    for _ in range(2):
+        y = conv.conv(x, wt, None, pad, (1, 1), dil, tune=True)
+        torch.testing.assert_close(y.float(), want, rtol=0, atol=0.02 * float(want.abs().max()))
+    assert [k[0] for k in conv._plans] == ["conv_tuned"]
+    assert isinstance(next(iter(conv._plans.values())), cudnn_hacc._Plan)
+    if dil == (1, 1):  # conv_into: 2-D, dilation 1; a channel slice of a packed NHWC buffer
+        buf = torch.zeros(1, 64, 80, 48, device="cuda", dtype=torch.float16)
+        dest = buf[..., 8:40].permute(0, 3, 1, 2)
+        conv.conv_into(x, wt, dest, 2, 1, tune=True)
+        torch.testing.assert_close(dest.float(), want, rtol=0, atol=0.02 * float(want.abs().max()))
+        assert not buf[..., :8].any()
+        assert not buf[..., 40:].any()
+
+
 @pytest.mark.parametrize(
     ("x", "k", "pad", "stride", "out_pad"),
     [

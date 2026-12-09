@@ -59,10 +59,10 @@ venue = "ICLR 2025"
 id = "tipsv2-b14"
 revision = 1
 params = { arch = "vitb" }
-weights = [{ name = "tipsv2-b14/model.safetensors", size = 783830160, sha256 = "c19aec1a777c381cc3d351b4882c56fc3041505c8f5b97535816a92dce3d20c5", url = "https://huggingface.co/google/tipsv2-b14/resolve/ed1e4dc6b74bf3935ae099e9d5eb30fa96528454/model.safetensors" }]
+weights = [{ name = "tipsv2-b14/model.safetensors", size = 783830160, sha256 = "c19aec1a777c381cc3d351b4882c56fc3041505c8f5b97535816a92dce3d20c5", url = "https://huggingface.co/google/tipsv2-b14/resolve/ed1e4dc6b74bf3935ae099e9d5eb30fa96528454/model.safetensors", fp16 = { name = "tipsv2-b14-fp16.safetensors", size = 443185504, sha256 = "3572685610312cefb941a8abc996551079353a3115ba57d88f5afd3b27f61847", url = "https://huggingface.co/fastforks/tipsv2-b14-fp16/resolve/0e6534b38e4aabf3bce963b06e58a8e56319af1b/tipsv2-b14-fp16.safetensors" } }]
 
 [[variants]]
 id = "tipsv2-l14"
 revision = 1
 params = { arch = "vitl" }
-weights = [{ name = "tipsv2-l14/model.safetensors", size = 1951820760, sha256 = "c75707eabca655e641a6c47a59dd26b347290ceadb993b34af184e7f654c5809", url = "https://huggingface.co/google/tipsv2-l14/resolve/52847a71eb02a3082c370fbcd98cd799687bd4d0/model.safetensors" }]
+weights = [{ name = "tipsv2-l14/model.safetensors", size = 1951820760, sha256 = "c75707eabca655e641a6c47a59dd26b347290ceadb993b34af184e7f654c5809", url = "https://huggingface.co/google/tipsv2-l14/resolve/52847a71eb02a3082c370fbcd98cd799687bd4d0/model.safetensors", fp16 = { name = "tipsv2-l14-fp16.safetensors", size = 1044642504, sha256 = "3f3725f3226ded324e93419bd8333d72f121046390657b89834efb48e55553b6", url = "https://huggingface.co/fastforks/tipsv2-l14-fp16/resolve/3b27255be6b73fc91141ed52f6a5a77c81350be6/tipsv2-l14-fp16.safetensors" } }]

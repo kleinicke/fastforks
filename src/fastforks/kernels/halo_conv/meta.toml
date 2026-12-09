@@ -1,0 +1,3 @@
+# Licence and provenance of this kernel library; copied into manifest.toml (not part of the build id).
+licence = "Apache-2.0"
+derived_from = "fastforks; the accumulation order and epilogues of fvm_conv's conv_fused and fvm_r3's gconv2 (same bits)"

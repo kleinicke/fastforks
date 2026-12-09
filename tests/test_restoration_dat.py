@@ -100,3 +100,56 @@ def test_interaction_strided_tokens() -> None:
     result = interaction(channel, spatial, channel_logits, spatial_logits)
     assert result.is_contiguous()
     assert torch.equal(result, channel * channel_logits.sigmoid() + spatial * spatial_logits.sigmoid())
+
+
+def _window_reference(qkv: torch.Tensor, bias: torch.Tensor, window: tuple[int, int], shift: tuple[int, int],
+                      scale: float) -> torch.Tensor:  # fmt: skip
+    """Upstream's path in float32: roll, windows, scores + bias + calculate_mask's -100 zones, softmax, unroll."""
+    (hs, ws), (sh, sw) = window, shift
+    _, b, h, w, c = qkv.shape
+    heads = bias.shape[0]
+    x = qkv.float().roll((-sh, -sw), (2, 3)).view(3, b, h // hs, hs, w // ws, ws, heads, c // heads)
+    q, k, v = x.permute(0, 1, 2, 4, 6, 3, 5, 7).reshape(3, -1, heads, hs * ws, c // heads)
+    s = q @ k.transpose(-1, -2) * scale + bias.float()
+    if sh or sw:
+        zy = torch.zeros(h, dtype=torch.long)
+        zy[h - hs :], zy[h - sh :] = 1, 2 if sh else 1
+        zx = torch.zeros(w, dtype=torch.long)
+        zx[w - ws :], zx[w - sw :] = 1, 2 if sw else 1
+        zone = (zy[:, None] * 3 + zx[None]).view(h // hs, hs, w // ws, ws).permute(0, 2, 1, 3).reshape(-1, hs * ws)
+        mask = (zone[:, :, None] != zone[:, None, :]).float() * -100.0
+        s = s.view(b, -1, heads, hs * ws, hs * ws) + mask.to(s.device)[None, :, None]
+    y = (s.reshape(-1, heads, hs * ws, hs * ws).softmax(-1) @ v).view(b, h // hs, w // ws, heads, hs, ws, -1)
+    return y.permute(0, 1, 4, 2, 5, 3, 6).reshape(b, h, w, c).roll((sh, sw), (1, 2))
+
+
+@pytest.mark.gpu
+@pytest.mark.filterwarnings("ignore:torch.meshgrid")  # upstream Spatial_Attention, built here directly
+@pytest.mark.parametrize(
+    ("d", "window", "shift"), [(10, (8, 32), (0, 0)), (10, (32, 8), (16, 4)), (30, (8, 32), (4, 16))]
+)
+def test_window_attention(d: int, window: tuple[int, int], shift: tuple[int, int]) -> None:
+    """The fused window kernel on strided channel slices against upstream's roll / window / mask path."""
+    from fastforks.kernels.dat_interaction import window_attention  # noqa: PLC0415
+    from fastforks.restoration.models.dat.model import _position_table  # noqa: PLC0415
+    from fastforks.restoration.models.dat.net.dat_arch import Spatial_Attention  # noqa: PLC0415
+
+    torch.manual_seed(0)
+    heads, (hs, ws) = 3, window
+    c, b, h, w = heads * d, 2, 64, 96
+    attn = Spatial_Attention(
+        c, 0 if window[0] < window[1] else 1, split_size=[min(window), max(window)], num_heads=heads
+    )
+    assert (attn.H_sp, attn.W_sp) == window
+    n = hs * ws
+    i, j = torch.arange(n) // ws, torch.arange(n) % ws
+    rel = (i[:, None] - i[None] + hs - 1) * (2 * ws - 1) + j[:, None] - j[None] + ws - 1
+    attn.register_buffer("bias", torch.randn(heads, (2 * hs - 1) * (2 * ws - 1))[:, rel].half())
+    table = _position_table(attn).cuda()
+    tokens = torch.randn(b, h, w, 3, 2 * c + 2, dtype=torch.float16, device="cuda")  # the other branch's channels
+    qkv = tokens[..., 2 : c + 2].permute(3, 0, 1, 2, 4)  # [3, b, h, w, c] with the real call's strides
+    out = torch.full((b, h, w, 2 * c), float("nan"), dtype=torch.float16, device="cuda")
+    window_attention(qkv, table, out[..., c:], window, shift, d**-0.5)
+    want = _window_reference(qkv, attn.get_buffer("bias").cuda(), window, shift, d**-0.5)
+    assert out[..., :c].isnan().all()
+    torch.testing.assert_close(out[..., c:].float(), want, atol=4e-3, rtol=1e-2)

@@ -82,7 +82,7 @@ class Noise:
 
     @eager_in_compile
     def _draw(self, shape: torch.Size, device: torch.device, dtype: torch.dtype) -> tuple[torch.Tensor, ...]:
-        with torch.inference_mode(mode=False):
+        with torch.inference_mode(False):
             g = torch.Generator().manual_seed(self.seed)
             return tuple(
                 torch.randn(shape, generator=g, dtype=torch.float32).to(device, dtype) for _ in range(self.draws)

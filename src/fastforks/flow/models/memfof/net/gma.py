@@ -61,6 +61,9 @@ class Attention(nn.Module):
         ):
             # The recurrence reuses the attention weights. Normalize complete rows in place to retain one matrix.
             return softmax_rows_(sim)
+        if sim.is_cuda and sim.dtype == torch.float16 and torch.is_autocast_enabled(sim.device.type):
+            # autocast would return float32, and every recurrent update would cast the matrix back to fp16 (same values)
+            return sim.softmax(dim=-1, dtype=torch.float16)
         return sim.softmax(dim=-1)
 
 

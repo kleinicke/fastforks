@@ -18,6 +18,7 @@ score says they were not found.
 from __future__ import annotations
 
 import copy
+import weakref
 from typing import TYPE_CHECKING, Any
 
 import torch
@@ -29,7 +30,7 @@ from fastforks._core.patch import override
 from fastforks._optimize import conv_ops, ops, optimize
 from fastforks.kernels import pose_warp
 from fastforks.pose._runner import BUCKETS, Forward, Runner, TopDown, in_buckets
-from fastforks.shared import mlx_wrap
+from fastforks.shared import mlx_wrap, padded_conv, precise_conv
 from fastforks.shared.cspnext import Attention, fold_bn
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.shared.topdown import FLIP, MEAN, STD, crop, crop_boxes, fixed
@@ -126,8 +127,12 @@ class Kernels(Portable):
         trunk = Trunk(net.backbone, net.neck)
         self.backbone = optimize(copy.deepcopy(trunk), mode="kernels", device=ctx.device, family="cnn")
         if ctx.params.conv_accumulation_channels:
-            _precise_backbone(self.backbone, ctx.params.conv_accumulation_channels)
+            libs = ctx.card.kernel_libs_on(ctx.device)
+            fused = "pad_conv" in libs and precise_conv.available(ctx.device)
+            _precise_backbone(self.backbone, ctx.params.conv_accumulation_channels, fused=fused, dw="dw_conv" in libs)
         self.head = net.head.half()
+        if PAD_HEAD:
+            padded_conv.pad_out_channels(self.head)
         del net.backbone  # the optimized copy replaces it
         net.neck = None
         a: Params = ctx.params
@@ -201,6 +206,15 @@ class MetalKernels(Portable):
         return pose_metal.warp_crop(self.lib, image, x, y)
 
 
+# Cards listing `pad_conv` (local only, none yet) run the wide convs on its fp32-accumulating fused conv (bias /
+# residual / activation in the epilogue, one rounding) instead of a cuDNN conv + a bias / activation pass: RTMW-X 1080p
+# conv sum 22.5 -> 17.8 ms (results/kgap_trt/rtmw_f32conv). Cards listing `dw_conv` run the depthwise convs on its
+# unrolled kernel (same bits as fvm `dwconv`; results/kgap_trt/gap8).
+
+# id(bias) -> (ref, ones, float32 bias)
+_SHIFTS: dict[int, tuple[weakref.ref[torch.Tensor], torch.Tensor, torch.Tensor]] = {}
+
+
 def _precise_conv(  # noqa: PLR0913, PLR0917 - fused kernel signature
     x: torch.Tensor,
     w: torch.Tensor,
@@ -212,6 +226,7 @@ def _precise_conv(  # noqa: PLR0913, PLR0917 - fused kernel signature
     cfg: int = -1,
     *,
     channels: int,
+    fused: bool = False,
 ) -> torch.Tensor:
     """Wide half-input convolutions with cuDNN (float32) accumulation, then the half residual add and activation.
 
@@ -220,27 +235,62 @@ def _precise_conv(  # noqa: PLR0913, PLR0917 - fused kernel signature
     """
     if w.shape[1] < channels:
         return conv_ops.conv_fused(x, w, b, residual, padding, stride, act, cfg)
+    if fused:  # the card lists `pad_conv`
+        return precise_conv.conv(x, w, b, residual, padding, stride, act)
+    if residual is None and b is not None and w.shape[0] % 8 == 0:
+        # bias and activation in one pass over the float32-accumulated conv output (one rounding to half)
+        shift = _SHIFTS.get(id(b))
+        if shift is None or shift[0]() is not b:
+            shift = _SHIFTS[id(b)] = (weakref.ref(b), torch.ones_like(b, dtype=torch.float32), b.float())
+        y = F.conv2d(x, w, None, stride, padding).contiguous(memory_format=torch.channels_last)
+        return conv_ops.affine_act(y, shift[1], shift[2], act)
     y = F.conv2d(x, w, b, stride, padding)
     if residual is not None:
         y = y.add_(residual)
     return conv_ops._ACTS[act](y).contiguous(memory_format=torch.channels_last)  # noqa: SLF001 - shared fused-op activation codes
 
 
-def _precise_backbone(backbone: torch.nn.Module, channels: int) -> None:
+def _dw_unrolled(  # noqa: PLR0913, PLR0917 - `ops.dwconv`'s signature
+    x: torch.Tensor,
+    w_rsc: torch.Tensor,
+    bias: torch.Tensor | None,
+    stride: tuple[int, int] | list[int],
+    padding: tuple[int, int] | list[int],
+    act: int,
+) -> torch.Tensor:
+    """`ops.dwconv` on `dw_conv`'s unrolled kernel where it applies (same bits: fp32 accumulation, same tap order)."""
+    from fastforks.kernels import dw_conv  # noqa: PLC0415 - optional kernel library
+
+    st, pad = tuple(stride), tuple(padding)
+    if dw_conv.supported(x, w_rsc, st, pad):  # ty: ignore[invalid-argument-type]
+        return dw_conv.dwconv(x, w_rsc, bias, st, pad, act)  # ty: ignore[invalid-argument-type]
+    return ops.dwconv(x, w_rsc, bias, stride, padding, act)
+
+
+def _precise_backbone(backbone: torch.nn.Module, channels: int, *, fused: bool = False, dw: bool = False) -> None:
     """Apply the measured RTMW-X384 recipe before CUDA graph capture.
 
     Half accumulation moved confident wrist/elbow peaks by >100 px. Wide cuDNN convolutions and the
     float-accumulating depthwise kernel reduce golden p99 to 2.92 px without changing weights or preprocessing.
+    `dw`: the depthwise convs on `dw_conv` (same bits).
     """
+    dwconv = _dw_unrolled if dw else ops.dwconv
     for module in backbone.modules():
         if isinstance(module, torch.fx.GraphModule):
             for node in module.graph.nodes:
                 if node.op == "call_function" and node.target is ops.conv_fused:
                     node.target = _precise_conv
-                    node.kwargs = {**node.kwargs, "channels": channels}
-                if node.op == "call_function" and node.target is ops.dwconv2:
-                    node.target = ops.dwconv
+                    node.kwargs = {**node.kwargs, "channels": channels, "fused": fused}
+                if node.op == "call_function" and node.target in {ops.dwconv2, ops.dwconv}:
+                    node.target = dwconv
             module.recompile()
+
+
+PAD_HEAD = True  # fixed: implementation switch, not an architecture constant
+"""The fp16 head's 7 x 7 keypoint-map convs with channels-last weights, output channels zero-padded to a multiple of 8
+and sliced back: cuDNN's NHWC tensor-core kernels instead of its indexed fallback for 17 / 26 / 106 / 133 maps plus a
+layout transform (rtmw-l 1080p 8.33 -> 7.4 ms; results/kgap_trt/rtmw_head). RTMW's `conv_dec` (320 / 256 channels)
+keeps its NCHW weights: channels-last moved its cuDNN algorithm and an rtmw-l golden keypoint past the p99 bound."""
 
 
 def _attention_mps(self: Attention, x: torch.Tensor) -> torch.Tensor:

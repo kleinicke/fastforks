@@ -27,7 +27,7 @@ import torch.nn.functional as F
 
 from fastforks._core.mlx_cast import to_run_dtype
 from fastforks._core.mps import fence
-from fastforks.kernels import cudnn_hacc
+from fastforks.kernels import cudnn_hacc, torch_ln
 from fastforks.kernels.dpt_fused import ACT_GELU
 from fastforks.kernels.dpt_fused import load as load_dpt_fused
 from fastforks.matting._runner import Forward, Runner, scale
@@ -105,9 +105,20 @@ def _augmented(
     return qa, ka, va
 
 
-def _attend(qkv: torch.Tensor, heads: int, rel: Rel, hw: tuple[int, int], *, direct_pack: bool = False) -> torch.Tensor:
+# Dispatch thresholds: below them (the admitted 320x480 graph, bit-exact receipt) the SDPA route stays. Global blocks
+# count their tokens, windowed blocks all rows (1080p: 45 windows of 196 tokens, vitmatte-b 82.8 -> 75.7 ms).
+_RP_MIN_TOKENS = 1024  # fixed: dispatch threshold, not architecture
+_RP_WINDOW_ROWS = 2048  # fixed: dispatch threshold, not architecture
+
+
+def _attend(  # noqa: PLR0913
+    qkv: torch.Tensor, heads: int, rel: Rel, hw: tuple[int, int], *, direct_pack: bool = False, rp: bool = False
+) -> torch.Tensor:
     """Attention of packed qkv `[B, N, 3C]` -> `[B, N, C]` (before the output projection)."""
     b, n, c3 = qkv.shape
+    # fp16 scores: the LayerNorm'd ViT keeps |q.k| <= 165 at 1080p (vs SD2.1's 3e5); fp32 scores cost +3 %
+    if rp and (o := sam_attention.attend_rp(qkv, heads, rel, hw, fp16_scores=True)) is not None:
+        return o
     if sam_attention.use_biased(qkv, c3 // 3 // heads, hw):  # no flash: SDPA with a dense bias mask
         o = sam_attention.biased(qkv, heads, rel, hw)
     else:
@@ -145,17 +156,21 @@ class _Geometry:
     def __call__(self, h: int, w: int) -> tuple[torch.Tensor, list[Rel]]:
         found = self.cache.get((h, w))
         if found is None:
-            # Cache regular tensors even when the first call runs in inference mode;
-            # later traced or autograd-enabled calls may need to save them.
-            with torch.inference_mode(mode=False), torch.no_grad():
-                emb = self.net.backbone.embeddings
-                pos = emb.get_absolute_positions(emb.position_embeddings.float(), True, h, w)  # noqa: FBT003
-                onehot: dict[tuple[int, int], torch.Tensor] = {}
-                rel = [self._rel(layer, h, w, onehot) for layer in self.net.backbone.encoder.layer]
-                found = to_run_dtype(pos.to(self.device), self.dtype).contiguous(), rel  # float32 in the MLX twin
+            found = self._build(h, w)
             if type(found[0]) is torch.Tensor:  # not a traced one (an MLX export's fake tensor)
                 self.cache[h, w] = found
         return found
+
+    @torch.compiler.disable  # torch.compile cannot trace inference_mode(False)
+    def _build(self, h: int, w: int) -> tuple[torch.Tensor, list[Rel]]:
+        # Cache regular tensors even when the first call runs in inference mode;
+        # later traced or autograd-enabled calls may need to save them.
+        with torch.inference_mode(False), torch.no_grad():
+            emb = self.net.backbone.embeddings
+            pos = emb.get_absolute_positions(emb.position_embeddings.float(), True, h, w)  # noqa: FBT003
+            onehot: dict[tuple[int, int], torch.Tensor] = {}
+            rel = [self._rel(layer, h, w, onehot) for layer in self.net.backbone.encoder.layer]
+            return to_run_dtype(pos.to(self.device), self.dtype).contiguous(), rel  # float32 in the MLX twin
 
     def _rel(self, layer: Any, h: int, w: int, onehot: dict[tuple[int, int], torch.Tensor]) -> Rel:  # noqa: ANN401 - upstream VitDetLayer
         a, ws = layer.attention, int(layer.window_size)
@@ -286,6 +301,7 @@ class Kernels(_Matting):
         dev = ctx.device
         net = _cpu_net(ctx)
         self.k: DptFused = load_dpt_fused(dev)
+        self.ln = torch_ln.norm if "torch_ln" in ctx.card.kernel_libs_on(dev) else torch_ln.reference
         load_cnn(dev)
         emb = net.backbone.embeddings
         conv = emb.projection
@@ -334,12 +350,13 @@ class Kernels(_Matting):
         bw, h, w, c = x.shape
         qkv = self.k.gemm(x.reshape(-1, c), *b.qkv).view(bw, h * w, 3 * c)
         direct_pack = not b.ws and bw * h * w >= _DIRECT_PACK_ROWS
-        return _attend(qkv, b.heads, rel, (h, w), direct_pack=direct_pack).reshape(-1, c)
+        rp = bw * h * w >= _RP_WINDOW_ROWS if b.ws else h * w >= _RP_MIN_TOKENS
+        return _attend(qkv, b.heads, rel, (h, w), direct_pack=direct_pack, rp=rp).reshape(-1, c)
 
     def _layer(self, b: _FusedLayer, x: torch.Tensor, rel: Rel) -> torch.Tensor:
         k = self.k
         bs, th, tw, c = x.shape
-        y = F.layer_norm(x, (c,), *b.n1[:2], b.n1[2])
+        y = self.ln(x, *b.n1)
         if b.ws:
             y, pad_hw = _partition(y, b.ws)
             o = k.gemm(self._attention(b, y, rel), *b.proj).view(-1, b.ws, b.ws, c)
@@ -349,15 +366,15 @@ class Kernels(_Matting):
         else:
             rows = k.gemm(self._attention(b, y, rel), *b.proj, res=x.view(-1, c))
         del y
-        hid = k.gemm(F.layer_norm(rows, (c,), *b.n2[:2], b.n2[2]), *b.fc1, act=ACT_GELU)
+        hid = k.gemm(self.ln(rows, *b.n2), *b.fc1, act=ACT_GELU)
         rows = k.gemm(hid, *b.fc2, res=rows, out=rows)
         del hid
         if b.res is not None:
             w1, w2, w3, (n1, n2, n3) = b.res
-            y = F.gelu(F.layer_norm(k.gemm(rows, w1), (w1.shape[0],), *n1[:2], n1[2]))
+            y = F.gelu(self.ln(k.gemm(rows, w1), *n1))
             y = k.conv(y.view(bs, th, tw, -1).contiguous(), w2, padding=1)
-            y = F.gelu(F.layer_norm(y, (w2.shape[0],), *n2[:2], n2[2])).view(-1, w2.shape[0])
-            y = F.layer_norm(k.gemm(y, w3), (c,), *n3[:2], n3[2])
+            y = F.gelu(self.ln(y, *n2)).view(-1, w2.shape[0])
+            y = self.ln(k.gemm(y, w3), *n3)
             rows = rows.add_(y)
         return rows.view(bs, th, tw, c)
 

@@ -33,7 +33,7 @@ mlx_dtypes = ["float32", "float16"]
 [modes.kernels]
 mlx_kernels = ["conv_mlx", "graph_mlx"]  # the hand-written MLX network: the depthwise convolutions (graph_mlx), 3x3 convs (conv_mlx)
 mlx_dtypes = ["float32", "float16"]
-kernels = ["cv_resample"]
+kernels = ["cv_resample", "fvm_conv"]
 
 [[papers]]
 title = "Pixel Difference Networks for Efficient Edge Detection"

@@ -21,29 +21,31 @@ from __future__ import annotations
 
 import collections
 import contextlib
+import ctypes
+import functools
 import io
 import itertools
 import os
-import urllib.error
-import urllib.request
+import sys
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextvars import ContextVar
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeAlias, TypeGuard, cast
 
 import numpy as np
-from PIL import Image
 
 from fastforks._core import arrays
 from fastforks._core.errors import InputError
 from fastforks._core.lazy import lazy
 
 if TYPE_CHECKING:
-    from collections.abc import Generator, Iterable, Iterator, Sequence
+    from collections.abc import Callable, Generator, Iterable, Iterator, Sequence
 
     import torch
+    from PIL import Image
 else:
     torch = lazy("torch")
+    Image = lazy("PIL.Image")  # files and PIL inputs only: array inputs never import Pillow
 
 ImageLike: TypeAlias = (  # a string: importing this module does not import torch (as `depth.ArrayLike`)
     "str | os.PathLike[str] | bytes | bytearray | io.BytesIO | Image.Image | np.ndarray | torch.Tensor"
@@ -75,6 +77,14 @@ _URL_TIMEOUT_S, _URL_MAX_BYTES = 30, 100 * 2**20
 _FILE = (str, os.PathLike, bytes, bytearray, io.BytesIO)  # inputs `decode_image` reads
 _DECODERS = 8  # threads at most for the files of one call
 _pool: tuple[int, ThreadPoolExecutor] | None = None  # (pid, pool): a forked child starts its own threads
+_CONVERTERS = 4  # row bands of a large integer image converted at once on the host (`_unit_float`)
+_THREADED = 1 << 21  # values from which it is: below, handing out the bands costs what they save
+
+
+def _is_pil(img: object) -> TypeGuard[Image.Image]:
+    """Whether `img` is a PIL image (never imports Pillow: without it nothing is one)."""
+    pil = sys.modules.get("PIL.Image")
+    return pil is not None and isinstance(img, pil.Image)
 
 
 def _as_tensor(img: ImageLike, *, host: bool = False) -> Any:  # noqa: ANN401, C901 - tensor, or array with `host`
@@ -89,7 +99,7 @@ def _as_tensor(img: ImageLike, *, host: bool = False) -> Any:  # noqa: ANN401, C
     if isinstance(img, _FILE):
         return _as_tensor(decode_image(img), host=host)
     shape = tuple(getattr(img, "shape", ()))  # as the caller passed it, for the error messages
-    if isinstance(img, Image.Image):
+    if _is_pil(img):
         img = _pil_image(img)
     if type(img).__module__.partition(".")[0] == "mlx":  # an `mx.array`, without importing mlx: laid out as numpy
         img = np.array(img)
@@ -140,6 +150,9 @@ def is_url(source: object) -> TypeGuard[str]:
 
 def _download(url: str) -> bytes:
     """The body of `url` (30 s timeout, at most 100 MB); `InputError` naming the URL on any HTTP / network error."""
+    import urllib.error  # noqa: PLC0415 - URL inputs only
+    import urllib.request  # noqa: PLC0415
+
     try:
         with urllib.request.urlopen(url, timeout=_URL_TIMEOUT_S) as r:  # noqa: S310 - http(s) only, checked by is_url
             data = r.read(_URL_MAX_BYTES + 1)
@@ -209,13 +222,28 @@ def read_images(
         try:
             while True:
                 for src in itertools.islice(it, 2 * workers - len(ahead)):
-                    ahead.append(pool.submit(decode_image, src))
+                    try:
+                        ahead.append(pool.submit(decode_image, src))
+                    except RuntimeError:  # interpreter shutdown (an `atexit` handler): no new work for threads
+                        yield from (f.result() for f in ahead)
+                        ahead.clear()
+                        yield from map(decode_image, itertools.chain((src,), it))
+                        return
                 if not ahead:
                     return
                 yield ahead.popleft().result()
         finally:  # error or abandoned loop: drop what has not started
             for f in ahead:
                 f.cancel()
+
+
+def _threads() -> ThreadPoolExecutor:
+    """The process's threads for image work that releases the GIL: decoding files, converting large images."""
+    global _pool  # noqa: PLW0603 - one pool per process
+    if _pool is None or _pool[0] != os.getpid():
+        workers = min(_DECODERS, os.cpu_count() or 1)
+        _pool = os.getpid(), ThreadPoolExecutor(workers, thread_name_prefix="fastforks-decode")
+    return _pool[1]
 
 
 def _decoded(imgs: Sequence[ImageLike]) -> Sequence[ImageLike]:
@@ -226,11 +254,10 @@ def _decoded(imgs: Sequence[ImageLike]) -> Sequence[ImageLike]:
     files = [i for i, img in enumerate(imgs) if isinstance(img, _FILE)]
     if len(files) < 2:  # noqa: PLR2004 - nothing to overlap
         return imgs
-    global _pool  # noqa: PLW0603 - one pool per process
-    if _pool is None or _pool[0] != os.getpid():
-        workers = min(_DECODERS, os.cpu_count() or 1)
-        _pool = os.getpid(), ThreadPoolExecutor(workers, thread_name_prefix="fastforks-decode")
-    rest = [_pool[1].submit(decode_image, imgs[i]) for i in files[1:]]  # ty: ignore[invalid-argument-type]
+    try:
+        rest = [_threads().submit(decode_image, imgs[i]) for i in files[1:]]  # ty: ignore[invalid-argument-type]
+    except RuntimeError:  # interpreter shutdown (an `atexit` handler): the sequential path decodes
+        return imgs
     out = list(imgs)
     try:
         out[files[0]] = decode_image(imgs[files[0]])  # ty: ignore[invalid-argument-type]
@@ -540,7 +567,9 @@ def _check_ranges(bounds: Sequence[tuple[torch.Tensor, torch.Tensor] | None]) ->
         and all(lo.device == device for lo, _ in given)
         and not torch.compiler.is_compiling()
     ):
-        stats = torch.stack([torch.stack(b) for b in given])  # [n, 2]: min, max
+        stats = (
+            torch.stack(given[0])[None] if len(given) == 1 else torch.stack([torch.stack(b) for b in given])
+        )  # [n, 2]
         host = torch.empty(stats.shape, dtype=stats.dtype, pin_memory=True)
         host.copy_(stats, non_blocking=True)
         event = torch.cuda.Event()
@@ -584,10 +613,114 @@ def _to_rgb(
         if scale is None:
             msg = f"unsupported image dtype {t.dtype} (use uint8, uint16 or float in [0, 1])"
             raise InputError(msg)
-        t = t.to(device, non_blocking=lazy).to(torch.float32).div_(scale)
+        t = t.to(device, non_blocking=lazy)
+        # one launch to float32 (bit-equal to `.float().div_(scale)`: two); MPS keeps the two steps
+        t = torch.div(t, scale).float() if lazy else t.to(torch.float32).div_(scale)
     if t.shape[1] == 1:
         t = t.expand(-1, _RGB, -1, -1)
     return t.contiguous(), c, bounds
+
+
+class _VImageBuffer(ctypes.Structure):
+    _fields_ = (
+        ("data", ctypes.c_void_p),
+        ("height", ctypes.c_ulong),
+        ("width", ctypes.c_ulong),
+        ("row_bytes", ctypes.c_size_t),
+    )
+
+
+_VIMAGE_NO_TILE = 16  # `kvImageDoNotTile`: on the calling thread only
+
+
+@functools.lru_cache(maxsize=1)
+def _vimage_deinterleave() -> Callable[..., int] | None:
+    """Accelerate's `vImageConvert_RGB888toPlanar8` (every Mac has it), else `None`."""
+    if sys.platform != "darwin":
+        return None
+    try:
+        f = ctypes.CDLL("/System/Library/Frameworks/Accelerate.framework/Accelerate").vImageConvert_RGB888toPlanar8
+    except (OSError, AttributeError):
+        return None
+    f.restype = ctypes.c_ssize_t
+    f.argtypes = (*(ctypes.POINTER(_VImageBuffer),) * 4, ctypes.c_uint32)
+    return f
+
+
+def _planar_rgb8(a: np.ndarray) -> np.ndarray | None:
+    """A contiguous copy of uint8 `[B, 3, H, W]` that views interleaved RGB rows, by Accelerate; else `None`.
+
+    NumPy's strided copy takes about 12 ms for a 12 MP photo, Accelerate's deinterleave under 2.
+    """
+    if a.ndim != _BATCH_DIMS or a.shape[1] != _RGB or not a.size:
+        return None
+    b, _, h, w = a.shape
+    row = a.strides[2]
+    if a.strides[1] != 1 or a.strides[3] != _RGB or row < _RGB * w:
+        return None
+    f = _vimage_deinterleave()
+    if f is None:
+        return None
+    out = np.empty(a.shape, np.uint8)
+    for i in range(b):
+        src = _VImageBuffer(a[i, 0].ctypes.data, h, w, row)
+        planes = [_VImageBuffer(out[i, c].ctypes.data, h, w, w) for c in range(_RGB)]
+        if f(src, *planes, _VIMAGE_NO_TILE):
+            return None
+    return out
+
+
+def _unit_float(a: np.ndarray, scale: float) -> np.ndarray:
+    """The integer `[B, C, H, W]` as a contiguous float32 `a / scale`, large ones in row bands on threads.
+
+    The same values either way (each is one float32 division). A 12 MP uint8 photo takes 5 ms instead of 16.
+    """
+    s = np.float32(scale)
+    if a.size >= _THREADED:
+        out = np.empty(a.shape, np.float32)
+        rows = -(-a.shape[2] // _CONVERTERS)
+
+        def band(y: int) -> None:
+            np.divide(a[:, :, y : y + rows], s, out=out[:, :, y : y + rows], dtype=np.float32)
+
+        try:
+            rest = [_threads().submit(band, y) for y in range(rows, a.shape[2], rows)]
+        except RuntimeError:  # interpreter shutdown (an `atexit` handler): converted below
+            pass
+        else:
+            band(0)
+            for f in rest:
+                f.result()
+            return out
+    # planar in one pass: an interleaved float copy would need a second one for the contiguous result
+    out = a.astype(np.float32, order="C")
+    out /= s  # in float32, as the tensor path's `div_`
+    return out
+
+
+def interleaved(a: np.ndarray) -> np.ndarray:
+    """A `[C, H, W]` NumPy image as a contiguous `[H, W, C]`, large ones copied in row bands on threads.
+
+    No copy if its memory is interleaved already. A planar float 1080p image takes 1.5 ms instead of 7.
+    """
+    view = np.moveaxis(a, 0, -1)
+    if view.flags.c_contiguous or a.size < _THREADED:
+        return np.ascontiguousarray(view)
+    out = np.empty(view.shape, a.dtype)
+    rows = -(-a.shape[1] // _CONVERTERS)
+
+    def band(y: int) -> None:
+        for c, plane in enumerate(a):  # plane by plane: NumPy's own transposed copy is far slower
+            out[y : y + rows, :, c] = plane[y : y + rows]
+
+    try:
+        rest = [_threads().submit(band, y) for y in range(rows, a.shape[1], rows)]
+    except RuntimeError:  # interpreter shutdown (an `atexit` handler)
+        return np.ascontiguousarray(view)
+    band(0)
+    for f in rest:
+        f.result()
+    return out
 
 
 def _to_rgb_host(img: ImageLike, *, keep_uint8: bool = False) -> tuple[np.ndarray, int, tuple[float, float] | None]:
@@ -606,11 +739,11 @@ def _to_rgb_host(img: ImageLike, *, keep_uint8: bool = False) -> tuple[np.ndarra
         if scale is None:
             msg = f"unsupported image dtype {a.dtype} (use uint8, uint16 or float in [0, 1])"
             raise InputError(msg)
-        a = a.astype(np.float32)
-        a /= np.float32(scale)  # in float32, as the tensor path's `div_`
+        a = _unit_float(a, scale)
     if a.shape[1] == 1:
         a = np.broadcast_to(a, (a.shape[0], _RGB, *a.shape[2:]))
-    return np.ascontiguousarray(a), c, bounds
+    planar = _planar_rgb8(a) if a.dtype == np.uint8 else None
+    return np.ascontiguousarray(a) if planar is None else planar, c, bounds
 
 
 def is_batch(img: ImageLike) -> bool:

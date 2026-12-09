@@ -16,11 +16,11 @@ settings = "CPU float32, controlnet_aux teed in float (cv2 resize_image, no 8-bi
 options = [["safe_steps", 0]]
 
 [validated."teed@1"]
-kernels = ["smish@c9aaf63e6ef7:sm_120"]
-symbols = {"smish" = {"smish" = "669bf6da68961c89"}}
+kernels = ["cv_resample@969307ab22a7:sm_120", "smish@255046f9f723:sm_120"]
+symbols = {"cv_resample" = {"cv_area" = "93e9afa2e2469981", "cv_cubic" = "276a4219ccdf6169", "name" = "e3e109716600954f", "u8_levels" = "e3e109716600954f"}, "smish" = {"bias_act" = "88bf8c4f889aa495", "bilinear" = "f9ddc0a7f7a2e047", "pool_add_smish" = "849a82749f7ded4c", "smish" = "1f399315e390bdb3", "smish_table" = "e250281e0668e6f7", "teed_head" = "03db5e83c85e3f9b"}}
 gpu = "NVIDIA GeForce RTX 5060 Ti"
-torch = "2.10.0+cu130"
-date = "2026-11-17"
+torch = "2.14.1+cu130"
+date = "2026-12-02"
 mean_px = 0.00023
 p99_px = 0.00137
 

@@ -6,12 +6,12 @@ from typing import TYPE_CHECKING
 
 import torch
 from torch import nn
-from torch.nn.utils.fusion import fuse_conv_bn_eval
 
 from fastforks._core.mps import fence
 from fastforks._core.tracing import exporting_for_mlx
 from fastforks.kernels import cudnn_hacc
 from fastforks.shared import mlx_wrap
+from fastforks.shared.bn_fold import fuse_conv_bn
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.stereo._runner import Forward, Runner
 from fastforks.stereo._volume import concat_fn, stacked_volume
@@ -47,7 +47,7 @@ def _fold_batchnorms(module: nn.Module) -> None:
             if isinstance(conv, (nn.Conv2d, nn.Conv3d, nn.ConvTranspose3d)) and isinstance(
                 bn, (nn.BatchNorm2d, nn.BatchNorm3d)
             ):
-                seq[i] = fuse_conv_bn_eval(conv, bn, transpose=isinstance(conv, nn.ConvTranspose3d))
+                seq[i] = fuse_conv_bn(conv, bn)
                 seq[i + 1] = nn.Identity()
 
 
@@ -113,7 +113,9 @@ def forward(net: PSMNet, left: torch.Tensor, right: torch.Tensor, *, fused: bool
     cost0 = net.dres0(volume)
     del volume
     if fused:
-        return upsample_softmax_regress(_forward_kernels(net, cost0), net.maxdisp, left.shape[2], left.shape[3])
+        return upsample_softmax_regress(
+            _forward_kernels(net, cost0), net.maxdisp, left.shape[2], left.shape[3], fused=True
+        )
     cost0 = fence(net.dres1(cost0) + cost0)  # fastforks (MPS): the freed volume is reusable only once the GPU is done
     out1, pre1, post1 = net.dres2(cost0, None, None)
     out1 = out1 + cost0
@@ -169,12 +171,13 @@ class Kernels(Runner):
     def __init__(self, ctx: Context) -> None:
         """Build the network and the kernel state."""
         super().__init__(ctx)
-        from fastforks.shared.cnn_kernels import prepare_generic  # noqa: PLC0415 - needs the kernel libraries
+        from fastforks.shared.cnn_kernels import hacc_padded_deconvs, prepare_generic  # noqa: PLC0415 - kernel libraries
 
         self.net = _net(ctx, fold=False)  # prepare_generic fuses each conv + BatchNorm run into the epilogue itself
-        if not prepare_generic(self.net, ctx.device):
+        if not prepare_generic(self.net, ctx.device, dilated="seg_conv" in ctx.card.kernel_libs_on(ctx.device)):
             msg = "kernels: no conv + BatchNorm run was fused (the module tree changed)"
             raise RuntimeError(msg)
+        hacc_padded_deconvs(self.net)  # the hourglasses' upsampling convs
         self._graphs = SmallShapeGraphs(
             self._disparity,
             pixels=self._GRAPH_PIXELS,

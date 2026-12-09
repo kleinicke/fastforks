@@ -51,9 +51,9 @@ variants = ["bootstapir"]
 [[variants]]
 id = "bootstapir"  # upstream BootsTAPIR (bootstapir_checkpoint_v2.pt); TAP-Vid DAVIS first AJ 62.4 at 256 x 256 (upstream README)
 revision = 1
-weights = [{ name = "bootstapir_checkpoint_v2.pt", size = 218886140, sha256 = "8493c7a69e02c85b9382fbb3c7b8b539b36bc08ede744b9e99feb739a0129f4b", url = "https://storage.googleapis.com/dm-tapnet/bootstap/bootstapir_checkpoint_v2.pt" }]
+weights = [{ name = "bootstapir_checkpoint_v2.pt", size = 218886140, sha256 = "8493c7a69e02c85b9382fbb3c7b8b539b36bc08ede744b9e99feb739a0129f4b", url = "https://storage.googleapis.com/dm-tapnet/bootstap/bootstapir_checkpoint_v2.pt", fp16 = { name = "bootstapir-fp16.safetensors", size = 109640068, sha256 = "cea70a2539cd2e8000ac5c319af0898d24720d65b62c57482eba51fc10871810", url = "https://huggingface.co/fastforks/bootstapir-fp16/resolve/4831b5dab3bde144dbc2a5e75748142d75d6d74b/bootstapir-fp16.safetensors" } }]
 
 [[variants]]
 id = "tapir"  # upstream TAPIR (tapir_checkpoint_panning.pt, Kubric only); TAP-Vid DAVIS first AJ 58.5 at 256 x 256 (upstream README)
 revision = 1
-weights = [{ name = "tapir_checkpoint_panning.pt", size = 124348474, sha256 = "628611c656b3bd65d4a70fbf5526b62afe82d1b085ce6044685287fb78509daa", url = "https://storage.googleapis.com/dm-tapnet/tapir_checkpoint_panning.pt" }]
+weights = [{ name = "tapir_checkpoint_panning.pt", size = 124348474, sha256 = "628611c656b3bd65d4a70fbf5526b62afe82d1b085ce6044685287fb78509daa", url = "https://storage.googleapis.com/dm-tapnet/tapir_checkpoint_panning.pt", fp16 = { name = "tapir-fp16.safetensors", size = 62364772, sha256 = "8d6b5b0a4d81ba08df0852fe858a57a2af13c7850e37bbddef37321f1c6ccba7", url = "https://huggingface.co/fastforks/tapir-fp16/resolve/9d54f38da7e0faadb469e5f71baae06868accc8b/tapir-fp16.safetensors" } }]

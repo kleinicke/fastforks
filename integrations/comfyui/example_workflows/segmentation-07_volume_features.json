@@ -1,0 +1,222 @@
+{
+ "last_node_id": 5,
+ "last_link_id": 3,
+ "nodes": [
+  {
+   "id": 1,
+   "type": "MarkdownNote",
+   "pos": [
+    0,
+    -416.0
+   ],
+   "size": [
+    640,
+    246
+   ],
+   "flags": {},
+   "order": 1,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [],
+   "properties": {},
+   "widgets_values": [
+    "nnFoundation CNN features of a CT / MR volume: put a .nii / .nii.gz file (here ct.nii.gz) or a DICOM series folder into ComfyUI's input folder and type its name. The centre cube (crop_size) is encoded without resampling, so give it the spacing it was trained on (about 1 mm). Every feature level is written to one .safetensors file under output/fastforks (keys features.0 = finest ..). The preview shows axial slices of one level as a PCA colour map (similar tissue, similar colour), the JSON the shape and stride of each level."
+   ]
+  },
+  {
+   "id": 2,
+   "type": "FastforksVolumeFeatures",
+   "pos": [
+    0.0,
+    0.0
+   ],
+   "size": [
+    400,
+    400
+   ],
+   "flags": {},
+   "order": 2,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "features_path",
+     "type": "STRING",
+     "links": [
+      3
+     ],
+     "slot_index": 0
+    },
+    {
+     "name": "info",
+     "type": "STRING",
+     "links": [
+      2
+     ],
+     "slot_index": 1
+    },
+    {
+     "name": "preview",
+     "type": "IMAGE",
+     "links": [
+      1
+     ],
+     "slot_index": 2
+    }
+   ],
+   "properties": {},
+   "widgets_values": [
+    "ct.nii.gz",
+    "nnfoundation-cnn",
+    "auto",
+    "auto",
+    96,
+    "fastforks/features",
+    2,
+    4
+   ]
+  },
+  {
+   "id": 3,
+   "type": "PreviewImage",
+   "pos": [
+    480.0,
+    0.0
+   ],
+   "size": [
+    300,
+    300
+   ],
+   "flags": {},
+   "order": 3,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "images",
+     "type": "IMAGE",
+     "link": 1
+    }
+   ],
+   "outputs": [
+    {
+     "name": "images",
+     "type": "IMAGE",
+     "links": [],
+     "slot_index": 0
+    }
+   ],
+   "properties": {},
+   "widgets_values": []
+  },
+  {
+   "id": 4,
+   "type": "PreviewAny",
+   "pos": [
+    480.0,
+    520.0
+   ],
+   "size": [
+    400,
+    200
+   ],
+   "flags": {},
+   "order": 4,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "source",
+     "type": "*",
+     "link": 2
+    }
+   ],
+   "outputs": [
+    {
+     "name": "STRING",
+     "type": "STRING",
+     "links": [],
+     "slot_index": 0
+    }
+   ],
+   "properties": {},
+   "title": "levels",
+   "widgets_values": []
+  },
+  {
+   "id": 5,
+   "type": "PreviewAny",
+   "pos": [
+    480.0,
+    340.0
+   ],
+   "size": [
+    400,
+    120
+   ],
+   "flags": {},
+   "order": 5,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "source",
+     "type": "*",
+     "link": 3
+    }
+   ],
+   "outputs": [
+    {
+     "name": "STRING",
+     "type": "STRING",
+     "links": [],
+     "slot_index": 0
+    }
+   ],
+   "properties": {},
+   "title": "features file",
+   "widgets_values": []
+  }
+ ],
+ "links": [
+  [
+   1,
+   2,
+   2,
+   3,
+   0,
+   "IMAGE"
+  ],
+  [
+   2,
+   2,
+   1,
+   4,
+   0,
+   "*"
+  ],
+  [
+   3,
+   2,
+   0,
+   5,
+   0,
+   "*"
+  ]
+ ],
+ "groups": [
+  {
+   "id": 1,
+   "title": "fastforks",
+   "bounding": [
+    -30.0,
+    -90.0,
+    940.0,
+    840.0
+   ],
+   "color": "#3f789e",
+   "font_size": 24,
+   "flags": {}
+  }
+ ],
+ "config": {},
+ "extra": {},
+ "version": 0.4
+}

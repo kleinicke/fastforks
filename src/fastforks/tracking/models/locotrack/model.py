@@ -20,7 +20,7 @@ from fastforks._core.half import fp16_accumulate, fp32_accumulate, half_weights
 from fastforks._core.mlx_cast import to_float32
 from fastforks._core.patch import override
 from fastforks._core.tracing import exporting_for_mlx
-from fastforks.kernels.locotrack_sample import neighborhood
+from fastforks.kernels.locotrack_sample import group_norm_relu, initial_heat, instance_norm_relu, neighborhood
 from fastforks.tracking._mlx import port as mlx_port
 from fastforks.tracking._mlx import scale_xy
 from fastforks.tracking._runner import Forward, NoParams, Runner
@@ -28,6 +28,7 @@ from fastforks.tracking._runner import Forward, NoParams, Runner
 from .net.locotrack import (
     SIZE,
     SUPPORT,
+    BlockV2,
     CMDTop,
     Conv2dSamePadding,
     Features,
@@ -49,6 +50,7 @@ QUERY_CHUNK = 64  # fixed: upstream's inference chunk
 # the MLX export unrolls every chunk (256 bench queries: 4 x 64); 128 halves the refinement's trace, export 5.4 -> 3.4 s
 # at 4 % more warm time (256: 2.3 s, 8 %). Each query is computed on its own, so the chunk does not change the tracks.
 MLX_QUERY_CHUNK = 128  # fixed: export trace size of the MLX graph port (the hand network runs QUERY_CHUNK)
+CORR_PAD = 56  # fixed: the 49 support columns of the local correlation padded to a multiple of 8 (aligned fp16 rows)
 GELU = 5  # fixed: fused-epilogue activation code of exact GELU (fastforks._optimize.conv_ops)
 
 
@@ -179,6 +181,108 @@ def _mixer(m: PIPSTransformer) -> Callable[[torch.Tensor], torch.Tensor]:
     return forward
 
 
+def _dense(conv: torch.nn.Conv2d, shape: tuple[int, int, int]) -> tuple[torch.Tensor, tuple[int, int, int]]:
+    """The "SAME" convolution (without bias) of a `[C, H, W]` map as a float32 `[C * H * W, C' * H' * W']` matrix."""
+    n = shape[0] * shape[1] * shape[2]
+    weight = torch.nn.Parameter(conv.weight.detach().float(), requires_grad=False)
+    probe = Conv2dSamePadding(shape[0], conv.out_channels, conv.kernel_size, conv.stride, padding=0, bias=False)  # ty: ignore[invalid-argument-type]
+    probe.weight = weight
+    out = Conv2dSamePadding.forward(probe, torch.eye(n, device=weight.device).view(n, *shape))
+    return out.reshape(n, -1), cast("tuple[int, int, int]", tuple(out.shape[1:]))
+
+
+_Rows = list[tuple[int, int, torch.Tensor, torch.Tensor]]  # per output row: input columns k0:k1, weight, bias
+
+
+def _first_rows(m: torch.Tensor, bias: torch.Tensor) -> list[_Rows] | None:
+    """The first CMDTop conv per direction and output row as GEMMs over only the input rows that row reads.
+
+    `m` `[49 target, CORR_PAD support, 2, C, h, w]` (the dense map) and `bias` `[2, C, h, w]`. The first direction
+    reads the correlation as it is (rows target-major), the second its transpose (support-major, target padded to
+    CORR_PAD): in both the conv's spatial axis is the major one, so an output row reads one contiguous column range.
+    None where that does not halve the dense GEMM's work (base: 2744 x 2048 -> ~1.9 M MACs per track point; small,
+    a 5 x 5 conv with stride 4, reads 4 of 7 rows per output row).
+    """
+    s2 = SUPPORT**2
+    second = F.pad(m[:, :s2, 1].transpose(0, 1), (0, 0, 0, 0, 0, 0, 0, CORR_PAD - s2))  # [support, target, C, h, w]
+    out = []
+    for d, md in enumerate((m[:, :, 0], second)):
+        rows: _Rows = []
+        for oy in range(md.shape[-2]):
+            w = md[..., oy, :]  # [49 spatial, CORR_PAD, C, w]
+            used = w.reshape(SUPPORT, -1).abs().amax(1).nonzero().flatten().tolist()  # spatial rows this row reads
+            k0, k1 = used[0] * SUPPORT * CORR_PAD, (used[-1] + 1) * SUPPORT * CORR_PAD
+            dense = w.reshape(s2 * CORR_PAD, -1)[k0:k1].t().half().contiguous()
+            rows.append((k0, k1, dense, bias[d, :, oy, :].reshape(-1).half()))
+        out.append(rows)
+    work = sum(w.numel() for rows in out for _, _, w, _ in rows)
+    return out if 2 * work < m.numel() else None
+
+
+def _first_stage(corr: torch.Tensor, rows: list[_Rows], shape: tuple[int, int, int]) -> torch.Tensor:
+    """`[B, 49 * CORR_PAD]` correlation -> first-conv outputs `[B * 2, h * C * w]` (direction-major, then row-major).
+
+    Every GEMM writes its output row in place (strided `out`); the second direction reads the transposed correlation.
+    """
+    b, s2 = corr.shape[0], SUPPORT**2
+    c, h, w = shape
+    y = corr.new_empty(b, 2, h, c * w)
+    swapped = F.pad(corr.view(b, s2, CORR_PAD)[..., :s2].transpose(1, 2), (0, CORR_PAD - s2)).view(b, -1)
+    for d, (x, rws) in enumerate(zip((corr, swapped), rows, strict=True)):
+        for oy, (k0, k1, weight, bias) in enumerate(rws):
+            torch.addmm(bias, x[:, k0:k1], weight.t(), out=y[:, d, oy])
+    return y.view(2 * b, -1)
+
+
+def _cmdtop(cmd: CMDTop) -> Callable[[torch.Tensor], torch.Tensor]:
+    """`CMDTop` on the correlation `[B, 49 * CORR_PAD]` (target x zero-padded support) as fp16 GEMMs.
+
+    On a 7 x 7 map every "SAME" conv is a small linear map: the first one, for both directions at once (the support
+    or the target as channels), reads the correlation in its bmm layout (no permute, no cat), split per output row
+    where that skips most zeros (`_first_rows`); the later ones take both directions as one batch, the next dense
+    map's rows reordered to the first one's (row, channel, column) output. GroupNorm + ReLU run in one kernel
+    (float32 statistics, fp16 out); the GEMMs accumulate in fp32 like the convs (cuDNN).
+    """
+    seqs = [cast("torch.nn.Sequential", s) for s in cmd.conv]
+    first = cast("torch.nn.Conv2d", seqs[0][0])
+    m, shape = _dense(first, (SUPPORT**2, SUPPORT, SUPPORT))  # rows (target, support): the second direction
+    s2 = SUPPORT**2
+    swapped = m.view(s2, s2, -1).transpose(0, 1)  # rows (target, support) of the first direction (support channels)
+    m = torch.cat([swapped, m.view(s2, s2, -1)], -1)  # [target, support, 2 * C1 * h * w]
+    m = F.pad(m, (0, 0, 0, CORR_PAD - s2)).reshape(s2 * CORR_PAD, -1)
+    hw = shape[1] * shape[2]
+    bias = cast("torch.Tensor", first.bias).detach().float().repeat_interleave(hw).repeat(2)
+    rows1 = _first_rows(m.view(s2, CORR_PAD, 2, *shape), bias.view(2, *shape))
+    stage1 = (m.t().half().contiguous(), bias.half()) if rows1 is None else None
+    stages, last = [], shape
+    for seq in seqs[1:]:
+        conv = cast("torch.nn.Conv2d", seq[0])
+        m, out = _dense(conv, last)
+        if rows1 is not None and not stages:  # input rows (c, y, x) -> the split first stage's (y, c, x)
+            m = m.view(*last, -1).transpose(0, 1).reshape(m.shape)
+        b = cast("torch.Tensor", conv.bias).detach().float().repeat_interleave(out[1] * out[2])
+        stages.append((m.t().half().contiguous(), b.half()))
+        last = out
+    norms = []
+    for seq in seqs:
+        gn = cast("torch.nn.GroupNorm", seq[1])
+        norms.append((gn.num_groups, gn.weight.detach().half(), gn.bias.detach().half(), gn.eps))
+
+    def forward(corr: torch.Tensor) -> torch.Tensor:
+        b = corr.shape[0]
+        with torch.autocast("cuda", enabled=False), fp32_accumulate():
+            if stage1 is None:
+                y = group_norm_relu(_first_stage(corr, cast("list[_Rows]", rows1), shape), norms[0], a=shape[1])
+            else:
+                y = group_norm_relu(F.linear(corr, *stage1).view(2 * b, -1), norms[0])
+            for (w, bias), norm in zip(stages, norms[1:], strict=True):
+                y = group_norm_relu(F.linear(y.view(-1, w.shape[1]), w, bias), norm)
+            c, h, w_ = last
+            return y.view(b, 2 * c, h * w_).mean(-1) if h * w_ > 1 else y.view(b, 2 * c)
+
+    return forward
+
+
 def _refine(  # noqa: PLR0913, PLR0917 - same signature as LocoTrack.refine
     net: LocoTrack,
     supports: list[torch.Tensor],
@@ -193,11 +297,11 @@ def _refine(  # noqa: PLR0913, PLR0917 - same signature as LocoTrack.refine
     b, n, t, _ = points.shape
     bmm = torch.bmm if correlate is None else correlate
     corrs = []
-    for support, grid, cmdtop in zip(supports, f.grids, net.cmdtop, strict=True):
-        samples = neighborhood(grid, points).view(b * n, t * SUPPORT**2, -1)
-        query = support.reshape(b * n, SUPPORT**2, -1).transpose(1, 2)
-        corr = bmm(samples, query)
-        corrs.append(cmdtop(corr.reshape(b * n * t, SUPPORT, SUPPORT, SUPPORT, SUPPORT)).view(b, n, t, -1))
+    for support, grid, cmdtop in zip(supports, f.grids, net.cmdtop_dense, strict=True):  # ty: ignore[invalid-argument-type]
+        samples = neighborhood(grid, points, round_xy=False).view(b * n, t * SUPPORT**2, -1)
+        query = F.pad(support.reshape(b * n, SUPPORT**2, -1), (0, 0, 0, CORR_PAD - SUPPORT**2)).to(samples.dtype)
+        corr = bmm(samples, query.transpose(1, 2))  # [bn, t * 49, CORR_PAD]: aligned rows, zero padding columns
+        corrs.append(cmdtop(corr.view(b * n * t, -1)).view(b, n, t, -1))
     delta = points[..., :-1, :] - points[..., 1:, :]
     rel = torch.cat([F.pad(delta, (0, 0, 0, 1)), F.pad(-delta, (0, 0, 1, 0))], -1) / SIZE
     x = torch.cat([occ[..., None], expd[..., None], *corrs, posenc(rel)], -1)
@@ -234,12 +338,63 @@ def _same_conv(conv: Conv2dSamePadding, x: torch.Tensor) -> torch.Tensor:
     return F.conv2d(x, conv.weight, conv.bias, conv.stride, (ph // 2, pw // 2))
 
 
-def _last_corr_conv(conv: Conv2dSamePadding, x: torch.Tensor) -> torch.Tensor:
-    """The last 2x2 CMDTop filter covers the entire 2x2 input and produces one feature vector."""
-    if x.shape[-2:] != conv.kernel_size:
-        msg = "LocoTrack CMDTop final convolution must span the entire correlation feature map"
-        raise ValueError(msg)
-    return F.linear(x.flatten(1), conv.weight.flatten(1), conv.bias)[:, :, None, None]
+def _norm_relu(norm: torch.nn.InstanceNorm2d, x: torch.Tensor, *, inplace: bool = False) -> torch.Tensor:
+    """`relu(norm(x))`: the channels-last fp16 kernel (float32 statistics) where it applies.
+
+    `F.instance_norm` copies a channels-last map to NCHW and back (516 copies, 12.9 ms of 72 ms at 480 x 854).
+    """
+    c = x.shape[1]
+    if x.dtype == torch.float16 and c % 8 == 0 and c <= 256 and 256 % (c // 8) == 0:  # noqa: PLR2004
+        return instance_norm_relu(
+            x, cast("torch.Tensor", norm.weight), cast("torch.Tensor", norm.bias), norm.eps, inplace=inplace
+        )
+    return torch.relu(norm(x))
+
+
+def _block(block: BlockV2, x: torch.Tensor) -> torch.Tensor:
+    """`BlockV2.forward` on channels-last fp16 maps (the shortcut and the group outputs are never overwritten)."""
+    shortcut = x
+    x = _norm_relu(block.bn_0, x)
+    if block.proj_conv is not None:
+        shortcut = block.proj_conv(x)
+    x = _norm_relu(block.bn_1, block.conv_0(x), inplace=True)
+    return block.conv_1(x) + shortcut
+
+
+def _frame_features(net: LocoTrack, frames: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """`LocoTrack.frame_features` stored in fp16: the unit features are normalised in fp32 and rounded once.
+
+    Every consumer reads them in fp16 (the cost einsums and the local correlations under autocast); fp32 grids were
+    cast again per query chunk and held 176 MiB at 24 frames (fp16: 88 MiB).
+    """
+    out = []
+    for f in net.resnet_torch(frames.contiguous(memory_format=torch.channels_last)):
+        x = f.permute(0, 2, 3, 1)
+        norm = torch.sqrt(torch.clamp(torch.sum(torch.square(x), -1, keepdim=True), min=1e-12))
+        out.append(torch.div(x, norm, out=torch.empty_like(x, dtype=torch.float16)))
+    highest, hires, lowres = out
+    return hires, lowres, highest
+
+
+def _initial(
+    net: LocoTrack, f: Features, query: tuple[torch.Tensor, torch.Tensor], queries: torch.Tensor
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """`LocoTrack.initial` under fp16 autocast with one fused kernel from the two cost volumes to points and statistics.
+
+    The torch path spent 15.9 ms of locotrack-s's 480 x 854 bench call in ~30 small kernels per query chunk (upsample,
+    cat, conv, reductions, softmax, soft argmax); the kernel keeps its precision (fp32 upsample, statistics and softmax,
+    fp16 conv operands and output).
+    """
+    hires_q, lowres_q = query
+    cost = torch.einsum("bnc,bthwc->tbnhw", lowres_q, f.grids[1])
+    cost_hires = torch.einsum("bnc,bthwc->tbnhw", hires_q, f.grids[0])
+    t, b, n, h, w = cost_hires.shape
+    points, stats = initial_heat(cost_hires.reshape(-1, h, w), cost.reshape(-1, *cost.shape[3:]), net.heat_weight, t)  # ty: ignore[invalid-argument-type]
+    occ = to_float32(net.occ_linear(stats)).reshape(t, b, n, 2).permute(1, 2, 0, 3)
+    points = points.view(b, n, t, 2)
+    is_query = torch.round(queries[..., :1]) == torch.arange(t, device=queries.device)  # [B, N, T]
+    points = torch.where(is_query[..., None], queries[:, :, None, 1:].flip(-1), points)
+    return points, occ[..., 0], occ[..., 1]
 
 
 class Kernels(Portable):
@@ -251,9 +406,7 @@ class Kernels(Portable):
         for layer in self.net.modules():
             if isinstance(layer, Conv2dSamePadding):
                 override(layer, _same_conv)
-        for cmd in self.net.cmdtop:
-            final = cast("torch.nn.Sequential", cast("CMDTop", cmd).conv[-1])
-            override(final[0], _last_corr_conv)
+        self.net.cmdtop_dense = [_cmdtop(cast("CMDTop", cmd)) for cmd in self.net.cmdtop]  # ty: ignore[invalid-assignment]
         small = ctx.variant.ref == "locotrack-s@1" and ctx.user_weights is None and ctx.user_state is None
         override(self.net, _refine_small if small else _refine, "refine")
         mixer = self.net.torch_pips_mixer
@@ -263,6 +416,15 @@ class Kernels(Portable):
             # frame chunk and per refinement; stored in fp16 the outputs are bit-identical (480 x 854: 118 -> 116 ms,
             # 80 MiB less reserved)
             half_weights(self.net, channels_last=False)
+            self.net.resnet_torch.to(memory_format=torch.channels_last)
+            for layer in self.net.resnet_torch.modules():
+                if isinstance(layer, BlockV2):
+                    override(layer, _block)
+            conv = self.net.cost_conv
+            heat = [conv.weight.detach().float().flatten(), cast("torch.Tensor", conv.bias).detach().float()]
+            self.net.heat_weight = torch.cat(heat)  # the fp16 weights as the kernel reads them
+            override(self.net, _initial, "initial")
+            override(self.net, _frame_features, "frame_features")
 
     def __call__(
         self, frames: Callable[[int], torch.Tensor], n: int, size: tuple[int, int], queries: torch.Tensor

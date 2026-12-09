@@ -24,7 +24,6 @@ import os
 import platform
 import re
 import shutil
-import struct
 import sys
 import tempfile
 import threading
@@ -428,7 +427,7 @@ def verified_binary(manifest: KernelManifest, device: torch.device) -> tuple[byt
 
 
 # p: pointer (tensor, int address or None), i: int32, l: int64, f: float32
-_STRUCT = {"p": "P", "i": "i", "l": "q", "f": "f"}
+_CTYPES = {"p": ctypes.c_void_p, "i": ctypes.c_int32, "l": ctypes.c_int64, "f": ctypes.c_float}
 
 
 class CubinModule:
@@ -455,8 +454,11 @@ class CubinModule:
         self.tag = f"{manifest.tag}:{target}"
         self.device = device
         self.signatures = dict(signatures)
-        self._fmt = {k: "@" + "".join(_STRUCT[c] for c in s) for k, s in signatures.items()}
         self._smem: dict[str, int] = {}
+        self._local = threading.local()  # per thread: kernel -> its `PreparedLaunch` (their slots are not shared)
+        # bound once for the launch path: every attribute of the lazy `torch` module costs a lookup
+        self._get_device, self._get_stream = torch._C._cuda_getDevice, torch._C._cuda_getCurrentRawStream  # noqa: SLF001
+        self._tensor = torch.Tensor
         lib = _libcuda()
         with torch.cuda.device(device):
             torch.zeros(1, device=device)  # make torch's primary context current
@@ -482,6 +484,10 @@ class CubinModule:
         _check(status, f"cuFuncGetAttribute {kernel}")
         return v.value
 
+    def prepare(self, kernel: str) -> PreparedLaunch:
+        """A faster launcher of `kernel` for one owner (see `PreparedLaunch`)."""
+        return PreparedLaunch(self, kernel)
+
     def launch(
         self,
         kernel: str,
@@ -492,31 +498,71 @@ class CubinModule:
     ) -> None:
         """Launch `kernel` with `args` packed by its signature (tensors become their data pointers).
 
-        Straight to the driver (~3 us). Under `torch.compile` / `torch.export` the whole kernels model is one opaque op
+        Through the calling thread's `PreparedLaunch` of `kernel` (~4 us host time; packing the arguments per call
+        cost ~12 us). Under `torch.compile` / `torch.export` the whole kernels model is one opaque op
         (`fastforks.stereo._module`), so launches always run eagerly.
         """
-        current = torch._C._cuda_getDevice()  # noqa: SLF001 - raw device lookup on the launch path
-        if current != self.device.index:
-            msg = f"{self.tag}: cannot launch {kernel} on cuda:{current}; the module is bound to {self.device}"
-            raise RuntimeError(msg)
-        vals = [
-            (a.data_ptr() if isinstance(a, torch.Tensor) else int(a or 0)) if c == "p" else a
-            for c, a in zip(self.signatures[kernel], args, strict=True)
-        ]
-        buf = struct.pack(self._fmt[kernel], *vals)
-        lib = _libcuda()
-        func = self._funcs[kernel]
+        launches = self._local.__dict__
+        prepared = launches.get(kernel) or launches.setdefault(kernel, PreparedLaunch(self, kernel))
         if smem > 48 * 1024 and self._smem.get(kernel, 0) < smem:
             # CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES
-            _check(lib.cuFuncSetAttribute(func, 8, ctypes.c_int(smem)), f"cuFuncSetAttribute {kernel}")
+            status = _libcuda().cuFuncSetAttribute(self._funcs[kernel], 8, ctypes.c_int(smem))
+            _check(status, f"cuFuncSetAttribute {kernel}")
             self._smem[kernel] = smem
-        size = ctypes.c_size_t(len(buf))
-        # CU_LAUNCH_PARAM_BUFFER_POINTER, buf, CU_LAUNCH_PARAM_BUFFER_SIZE, &size, CU_LAUNCH_PARAM_END
-        extra = (ctypes.c_void_p * 5)(
-            1, ctypes.cast(ctypes.c_char_p(buf), ctypes.c_void_p).value, 2, ctypes.addressof(size), 0
-        )
-        stream = torch._C._cuda_getCurrentRawStream(current)  # noqa: SLF001 - raw handle for the verified device
-        _check(lib.cuLaunchKernel(func, *grid, *block, smem, stream, None, extra), f"launch {kernel}")
+        prepared(grid, block, *args, smem=smem)
+
+
+def param_buffer(signature: str) -> tuple[ctypes.Array, list[ctypes._SimpleCData], ctypes.c_size_t]:
+    """One contiguous kernel-parameter buffer for `signature`, laid out as `struct.pack("@" + ...)` (natural alignment).
+
+    Returns the buffer, one ctypes view per signature code (writing `.value` fills the buffer) and its size. A launch
+    passes the buffer whole (`CU_LAUNCH_PARAM_BUFFER_POINTER`), so a by-value struct spelled as its field codes (e.g.
+    mvsanywhere's `MlpWeights`, 1890 floats) arrives contiguous; per-parameter pointers would split it.
+    """
+    offsets, end = [], 0
+    for c in signature:
+        align = ctypes.alignment(_CTYPES[c])
+        offsets.append(-(-end // align) * align)
+        end = offsets[-1] + ctypes.sizeof(_CTYPES[c])
+    buf = (ctypes.c_char * max(end, 1))()
+    return buf, [_CTYPES[c].from_buffer(buf, o) for c, o in zip(signature, offsets, strict=True)], ctypes.c_size_t(end)
+
+
+class PreparedLaunch:
+    """`CubinModule.launch` of one kernel with its argument slots allocated once (~4 us host time instead of ~12 us).
+
+    For kernels launched many times per call. Not thread-safe (the slots are shared): each owner, e.g. one model
+    running under its lock, prepares its own (`CubinModule.launch` keeps one per thread). Dynamic shared memory above
+    48 KB needs the kernel's attribute raised first (`CubinModule.launch` does it).
+    """
+
+    def __init__(self, module: CubinModule, kernel: str) -> None:
+        """Allocate the slots of `kernel`'s signature."""
+        signature = module.signatures[kernel]
+        self._module, self._kernel, self._index = module, kernel, module.device.index
+        self._func = module._funcs[kernel]  # noqa: SLF001 - the same class family
+        self._cu = _libcuda().cuLaunchKernel
+        self._get_device, self._get_stream, self._tensor = module._get_device, module._get_stream, module._tensor  # noqa: SLF001
+        self._buf, slots, self._size = param_buffer(signature)
+        self._slots = [(s, c == "p") for s, c in zip(slots, signature, strict=True)]
+        # CU_LAUNCH_PARAM_BUFFER_POINTER, buffer, CU_LAUNCH_PARAM_BUFFER_SIZE, &size, CU_LAUNCH_PARAM_END
+        self._extra = (ctypes.c_void_p * 5)(1, ctypes.addressof(self._buf), 2, ctypes.addressof(self._size), 0)
+
+    def __call__(
+        self, grid: tuple[int, int, int], block: tuple[int, int, int], *args: torch.Tensor | float | None, smem: int = 0
+    ) -> None:
+        """Launch on torch's current stream, as `CubinModule.launch`."""
+        current = self._get_device()
+        if current != self._index:
+            msg = f"{self._module.tag}: cannot launch {self._kernel} on cuda:{current}; the module is bound to "
+            raise RuntimeError(msg + str(self._module.device))
+        if len(args) != len(self._slots):
+            msg = f"{self._kernel}: {len(args)} arguments for {len(self._slots)} slots"
+            raise TypeError(msg)
+        for (slot, pointer), a in zip(self._slots, args):  # noqa: B905 - length checked above
+            slot.value = (a.data_ptr() if isinstance(a, self._tensor) else int(a or 0)) if pointer else a
+        if status := self._cu(self._func, *grid, *block, smem, self._get_stream(current), None, self._extra):
+            _check(status, self._kernel)
 
 
 def current_stream() -> int:

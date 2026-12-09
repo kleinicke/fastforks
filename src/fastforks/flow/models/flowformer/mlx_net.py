@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from fastforks._core.mlx import attention, mx
+from fastforks._core.mlx import attention, fixed_mean, mx
 from fastforks.kernels.graph_mlx import ops
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared import mlx_convcore as mg
@@ -50,8 +50,8 @@ MATRIX_BYTES = 1 << 30  # float32 GMA matrix from which fused attention recomput
 def _instance(x: mx.array) -> mx.array:
     """`InstanceNorm2d` (no affine, eps 1e-5) of `[N, H, W, C]`, float32 statistics."""
     y = x.astype(mx.float32)
-    mean = y.mean(axis=(1, 2), keepdims=True)
-    var = mx.square(y - mean).mean(axis=(1, 2), keepdims=True)
+    mean = fixed_mean(y, (1, 2))
+    var = fixed_mean(mx.square(y - mean), (1, 2))
     return ((y - mean) * mx.rsqrt(var + 1e-5)).astype(x.dtype)
 
 

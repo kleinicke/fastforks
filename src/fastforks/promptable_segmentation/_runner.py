@@ -30,16 +30,21 @@ from __future__ import annotations
 import abc
 from typing import TYPE_CHECKING, Any, ClassVar
 
-import torch
+import numpy as np
 
 from fastforks._core import runner as core
+from fastforks._core.lazy import lazy
 from fastforks._core.preprocess import scale
 from fastforks._core.runner import Context, NoParams
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    import torch
+
     from fastforks._core.runner import Forward
+else:
+    torch = lazy("torch")  # an array runner (`Runner.arrays`) never uses it
 
 __all__ = ["Context", "Forward", "NoParams", "Runner", "bounded_binary_masks", "scale"]
 
@@ -179,12 +184,18 @@ class Runner(core.Runner):
         return self.select_concepts(self.segment_concept(features, text, boxes, labels), threshold)
 
     def select_concepts(self, out: dict[str, torch.Tensor], threshold: float) -> dict[str, torch.Tensor]:
-        """Validate the raw runner output and gather fresh tensors for the matching queries."""
+        """Validate the raw runner output and gather fresh tensors (or arrays) for the matching queries."""
         q = out["scores"].shape[0]
         shapes = {"scores": (q,), "boxes": (q, 4), "pred_masks": (q, *self.mask_size)}
         if (got := {k: tuple(v.shape) for k, v in out.items()}) != shapes:
             msg = f"{self.ctx.variant.ref}: runner returned {got}, expected {shapes}"
             raise RuntimeError(msg)
+        host: Any = out
+        if isinstance(host["scores"], np.ndarray):
+            s = host["scores"].astype(np.float32, copy=False)
+            keep = np.flatnonzero(s > threshold)
+            keep = keep[np.argsort(-s[keep], kind="stable")]
+            return {k: v[keep].astype(np.float32) for k, v in host.items()}
         scores = out["scores"].float()
         idx = torch.nonzero(scores > threshold)[:, 0]
         idx = idx[torch.argsort(scores[idx], descending=True)]

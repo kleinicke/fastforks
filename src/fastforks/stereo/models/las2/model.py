@@ -8,13 +8,13 @@ from typing import TYPE_CHECKING
 import torch
 import torch.nn.functional as F
 from torch import nn
-from torch.nn.utils.fusion import fuse_conv_bn_eval
 
 from fastforks._core.half import pure_half
 from fastforks._core.tracing import exporting_for_mlx
 from fastforks._core.volume_ops import gwc_volume
 from fastforks.kernels import cudnn_hacc, stereo_ops
 from fastforks.shared import mlx_wrap
+from fastforks.shared.bn_fold import fuse_conv_bn
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.stereo._runner import Crop, Forward, Runner, crop, pad_widths
 
@@ -174,10 +174,10 @@ def fold_batchnorms(net: torch.nn.Module) -> int:
             for i in range(len(m) - 1):
                 conv, bn = m[i], m[i + 1]
                 if isinstance(conv, nn.modules.conv._ConvNd) and isinstance(bn, nn.modules.batchnorm._BatchNorm):  # noqa: SLF001
-                    m[i], m[i + 1] = fuse_conv_bn_eval(conv, bn, transpose=conv.transposed), nn.Identity()
+                    m[i], m[i + 1] = fuse_conv_bn(conv, bn), nn.Identity()
                     n += 1
         elif isinstance(m, BasicConv) and m.use_bn:
-            m.conv = fuse_conv_bn_eval(m.conv, m.bn, transpose=m.conv.transposed)
+            m.conv = fuse_conv_bn(m.conv, m.bn)  # ty: ignore[invalid-assignment]
             m.use_bn = False
             del m.bn
             n += 1

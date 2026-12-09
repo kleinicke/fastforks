@@ -77,7 +77,8 @@ def ms_deform_attn_core_pytorch(
         # batch_size, n_heads, head_dim, height, width
         # height/width may be 0-d tensors when `shapes` comes from `value_spatial_shapes` (Tensor); .view(...)
         # does not accept tensor sizes, so cast to Python ints (harmless when already ints).
-        value_l_ = value_list[level_index].view(batch_size * n_heads, head_dim, int(height), int(width))
+        # reshape: `value` may be the strided transpose of the projected maps (a view for batch 1, a copy beyond)
+        value_l_ = value_list[level_index].reshape(batch_size * n_heads, head_dim, int(height), int(width))
         # batch_size, len_query, n_heads, num_points, 2
         # -> batch_size, n_heads, len_query, num_points, 2
         # -> batch_size*n_heads, len_query, num_points, 2

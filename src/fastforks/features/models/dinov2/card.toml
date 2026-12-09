@@ -37,7 +37,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["fastbb", "dpt_fused"]
+kernels = ["fastbb", "dpt_fused", "vit_gemm"]
 
 [[papers]]
 title = "DINOv2: Learning Robust Visual Features without Supervision"
@@ -49,46 +49,46 @@ venue = "TMLR 2024"
 id = "dinov2-vits14"
 revision = 1
 params = { arch = "vits", registers = 0 }
-weights = [{ name = "dinov2_vits14_pretrain.pth", size = 88283115, sha256 = "b938bf1bc15cd2ec0feacfe3a1bb553fe8ea9ca46a7e1d8d00217f29aef60cd9", url = "https://dl.fbaipublicfiles.com/dinov2/dinov2_vits14/dinov2_vits14_pretrain.pth" }]
+weights = [{ name = "dinov2_vits14_pretrain.pth", size = 88283115, sha256 = "b938bf1bc15cd2ec0feacfe3a1bb553fe8ea9ca46a7e1d8d00217f29aef60cd9", url = "https://dl.fbaipublicfiles.com/dinov2/dinov2_vits14/dinov2_vits14_pretrain.pth", fp16 = { name = "dinov2-vits14-fp16.safetensors", size = 45322728, sha256 = "22bfda8c3957bdc88770281f327eeafdb34fe184f5cc01d56892c10d179ea924", url = "https://huggingface.co/fastforks/dinov2-vits14-fp16/resolve/85cb1f4fd0ca253ad99aea00b0b0a76e938e49b3/dinov2-vits14-fp16.safetensors" } }]
 
 [[variants]]
 id = "dinov2-vits14-reg"
 revision = 1
 params = { arch = "vits", registers = 4 }
-weights = [{ name = "dinov2_vits14_reg4_pretrain.pth", size = 88291785, sha256 = "f433177089a681826f849f194ece3bb48f4d63fb38d32fc837e3dc7a4e5641fb", url = "https://dl.fbaipublicfiles.com/dinov2/dinov2_vits14/dinov2_vits14_reg4_pretrain.pth" }]
+weights = [{ name = "dinov2_vits14_reg4_pretrain.pth", size = 88291785, sha256 = "f433177089a681826f849f194ece3bb48f4d63fb38d32fc837e3dc7a4e5641fb", url = "https://dl.fbaipublicfiles.com/dinov2/dinov2_vits14/dinov2_vits14_reg4_pretrain.pth", fp16 = { name = "dinov2-vits14-reg-fp16.safetensors", size = 45325888, sha256 = "daf449cd324e82b736aac8b7815cff767635abedd3712757c2cad03aafef012f", url = "https://huggingface.co/fastforks/dinov2-vits14-reg-fp16/resolve/597c6c0214e8e02c32374ce4ffec3cff9597cbde/dinov2-vits14-reg-fp16.safetensors" } }]
 
 [[variants]]
 id = "dinov2-vitb14"
 revision = 1
 params = { arch = "vitb", registers = 0 }
-weights = [{ name = "dinov2_vitb14_pretrain.pth", size = 346378731, sha256 = "0b8b82f85de91b424aded121c7e1dcc2b7bc6d0adeea651bf73a13307fad8c73", url = "https://dl.fbaipublicfiles.com/dinov2/dinov2_vitb14/dinov2_vitb14_pretrain.pth" }]
+weights = [{ name = "dinov2_vitb14_pretrain.pth", size = 346378731, sha256 = "0b8b82f85de91b424aded121c7e1dcc2b7bc6d0adeea651bf73a13307fad8c73", url = "https://dl.fbaipublicfiles.com/dinov2/dinov2_vitb14/dinov2_vitb14_pretrain.pth", fp16 = { name = "dinov2-vitb14-fp16.safetensors", size = 175564224, sha256 = "7fe47d8403370c9817c5119ad12acffa357ce0b586f2641249fe5fa64d7addad", url = "https://huggingface.co/fastforks/dinov2-vitb14-fp16/resolve/6457bb8f6fe0f84cccc81e7f6e8c57684c0e1b4e/dinov2-vitb14-fp16.safetensors" } }]
 
 [[variants]]
 id = "dinov2-vitb14-reg"
 revision = 1
 params = { arch = "vitb", registers = 4 }
-weights = [{ name = "dinov2_vitb14_reg4_pretrain.pth", size = 346393545, sha256 = "73182a088cf94833c94b1666d1c99e02fe87e2007bff57b564fb6206e25dba71", url = "https://dl.fbaipublicfiles.com/dinov2/dinov2_vitb14/dinov2_vitb14_reg4_pretrain.pth" }]
+weights = [{ name = "dinov2_vitb14_reg4_pretrain.pth", size = 346393545, sha256 = "73182a088cf94833c94b1666d1c99e02fe87e2007bff57b564fb6206e25dba71", url = "https://dl.fbaipublicfiles.com/dinov2/dinov2_vitb14/dinov2_vitb14_reg4_pretrain.pth", fp16 = { name = "dinov2-vitb14-reg-fp16.safetensors", size = 175570456, sha256 = "2ea06088ca14f77603fd4cfe39fedf26ed376a477569af56e3b99a06e577ace9", url = "https://huggingface.co/fastforks/dinov2-vitb14-reg-fp16/resolve/25f689b47de1347e1be3853c3bdff9aeeb32b930/dinov2-vitb14-reg-fp16.safetensors" } }]
 
 [[variants]]
 id = "dinov2-vitl14"
 revision = 1
 params = { arch = "vitl", registers = 0 }
-weights = [{ name = "dinov2_vitl14_pretrain.pth", size = 1217586395, sha256 = "d5383ea8f4877b2472eb973e0fd72d557c7da5d3611bd527ceeb1d7162cbf428", url = "https://dl.fbaipublicfiles.com/dinov2/dinov2_vitl14/dinov2_vitl14_pretrain.pth" }]
+weights = [{ name = "dinov2_vitl14_pretrain.pth", size = 1217586395, sha256 = "d5383ea8f4877b2472eb973e0fd72d557c7da5d3611bd527ceeb1d7162cbf428", url = "https://dl.fbaipublicfiles.com/dinov2/dinov2_vitl14/dinov2_vitl14_pretrain.pth", fp16 = { name = "dinov2-vitl14-fp16.safetensors", size = 612321000, sha256 = "b614264ebd68ff0084f5c25c27f939071840fedd882913eefb722b58e55bbe48", url = "https://huggingface.co/fastforks/dinov2-vitl14-fp16/resolve/adc33610038e8919d26abefd1cacad2ac1e9daf2/dinov2-vitl14-fp16.safetensors" } }]
 
 [[variants]]
 id = "dinov2-vitl14-reg"
 revision = 1
 params = { arch = "vitl", registers = 4 }
-weights = [{ name = "dinov2_vitl14_reg4_pretrain.pth", size = 1217607321, sha256 = "36e4deffbaef061a2576705b0c36f93621e2ae20bf6274694821b0b492551b51", url = "https://dl.fbaipublicfiles.com/dinov2/dinov2_vitl14/dinov2_vitl14_reg4_pretrain.pth" }]
+weights = [{ name = "dinov2_vitl14_reg4_pretrain.pth", size = 1217607321, sha256 = "36e4deffbaef061a2576705b0c36f93621e2ae20bf6274694821b0b492551b51", url = "https://dl.fbaipublicfiles.com/dinov2/dinov2_vitl14/dinov2_vitl14_reg4_pretrain.pth", fp16 = { name = "dinov2-vitl14-reg-fp16.safetensors", size = 612329288, sha256 = "2c79b01f79de7e5d8e406e2c38db1da9996e6a0a793b204bcad7007e1505ba75", url = "https://huggingface.co/fastforks/dinov2-vitl14-reg-fp16/resolve/f8c5735dfc4b2698223fd8090030affab3d1bfea/dinov2-vitl14-reg-fp16.safetensors" } }]
 
 [[variants]]
 id = "dinov2-vitg14"
 revision = 1
 params = { arch = "vitg", registers = 0 }
-weights = [{ name = "dinov2_vitg14_pretrain.pth", size = 4546108579, sha256 = "baf8467e50af277596bbbafa06887c177ee899ab46033649c383577d7e9309d3", url = "https://dl.fbaipublicfiles.com/dinov2/dinov2_vitg14/dinov2_vitg14_pretrain.pth" }]
+weights = [{ name = "dinov2_vitg14_pretrain.pth", size = 4546108579, sha256 = "baf8467e50af277596bbbafa06887c177ee899ab46033649c383577d7e9309d3", url = "https://dl.fbaipublicfiles.com/dinov2/dinov2_vitg14/dinov2_vitg14_pretrain.pth", fp16 = { name = "dinov2-vitg14-fp16.safetensors", size = 2279241592, sha256 = "4b83a89ffa52bbb45e8f4393d9a464afa6e9d4f4ae23b23b43b7ce53d0f68819", url = "https://huggingface.co/fastforks/dinov2-vitg14-fp16/resolve/6845250334d4cda02ca054f67d48bd3169f89137/dinov2-vitg14-fp16.safetensors" } }]
 
 [[variants]]
 id = "dinov2-vitg14-reg"
 revision = 1
 params = { arch = "vitg", registers = 4 }
-weights = [{ name = "dinov2_vitg14_reg4_pretrain.pth", size = 4546140349, sha256 = "746ecb8c6301c645c5c855be91687d274587d6e48fdaec4a729753160b34a283", url = "https://dl.fbaipublicfiles.com/dinov2/dinov2_vitg14/dinov2_vitg14_reg4_pretrain.pth" }]
+weights = [{ name = "dinov2_vitg14_reg4_pretrain.pth", size = 4546140349, sha256 = "746ecb8c6301c645c5c855be91687d274587d6e48fdaec4a729753160b34a283", url = "https://dl.fbaipublicfiles.com/dinov2/dinov2_vitg14/dinov2_vitg14_reg4_pretrain.pth", fp16 = { name = "dinov2-vitg14-reg-fp16.safetensors", size = 2279253968, sha256 = "b4558a914e5ed1839af5d5b90a5b88d4d021b27d9d0c5cda412341ca0eeea559", url = "https://huggingface.co/fastforks/dinov2-vitg14-reg-fp16/resolve/0bf94e943dc6501de4ea6eac48c494edf429ca42/dinov2-vitg14-reg-fp16.safetensors" } }]

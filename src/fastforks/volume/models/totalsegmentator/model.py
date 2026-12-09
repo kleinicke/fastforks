@@ -16,7 +16,7 @@ interpolation before the argmax (`nnUNetPredictorStreaming(force_trilinear=True)
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -24,11 +24,12 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
-from fastforks._core.errors import CardError
 from fastforks._core.runner import host
 from fastforks.volume import _nnunet_runner as nn_runner
 from fastforks.volume._mlx import port as mlx_port
 from fastforks.volume._nnunet_runner import weight_names
+
+from .params import CUBIC, Params
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -37,38 +38,6 @@ if TYPE_CHECKING:
     from fastforks.volume._runner import Context
 
 __all__ = ["RUNNERS", "Params", "weight_names", "zoom_linear", "zoom_nearest"]
-
-
-@dataclass(frozen=True)
-class Params(nn_runner.Params):
-    """`fastforks.volume._nnunet_runner.Params` + TotalSegmentator's resampling and class list.
-
-    Attributes:
-        spacing: TotalSegmentator 2's resampling to this isotropic spacing (mm) first, or 0: none.
-        classes: Label file (one name per line, line k = label k) of the merged map, or `None`: the single part's.
-        cuda_windows: Window batch for single-network CUDA inference in kernels mode.
-        input_resampling: TotalSegmentator 3's `input_resampling`: `"cubic"` resamples the normalised image to each
-            part's plans spacing and its logits back (module docstring); `"plans"`: the plans' own resampling.
-    """
-
-    spacing: float = 0.0
-    classes: str | None = None
-    cuda_windows: int = 2
-    input_resampling: str = "plans"
-
-    def __post_init__(self) -> None:
-        """Reject an unknown input resampling, or one combined with TotalSegmentator 2's spacing change.
-
-        Raises:
-            CardError: Either.
-        """
-        if self.input_resampling not in {"plans", "cubic"} or (self.input_resampling == "cubic" and self.spacing):
-            msg = f"input_resampling {self.input_resampling!r} (spacing {self.spacing}): 'plans', or 'cubic' alone"
-            raise CardError(msg)
-
-
-# TotalSegmentator 3.1.0: `CubicInput.resampling_fn_data` and `force_trilinear=True` (no separate z) for the logits.
-CUBIC = (("resample_cubic", {}), ("resample_torch_fornnunet", {"is_seg": False, "force_separate_z": False}))
 
 
 def zoom_linear(x: torch.Tensor, shape: Sequence[int]) -> torch.Tensor:
@@ -140,7 +109,9 @@ class Kernels(Portable, nn_runner.Kernels):
             part.batch = windows
 
 
-RUNNERS = {"portable": Portable, "kernels": Kernels, "portable_mlx": mlx_port(Portable)}
+RUNNERS = {"portable": Portable, "kernels": Kernels}  # MLX: `mlx.py`, which falls back to `MLX_FALLBACK`
+# the PyTorch-glue MLX port: `mlx.py` hands over the loads it does not cover (a user's weights, folds, mirroring, ...)
+MLX_FALLBACK = {"portable_mlx": mlx_port(Portable)}
 
 # FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
 GRAPH_RUNNERS = {"portable_mlx": mlx_port(Portable, hand=False)}

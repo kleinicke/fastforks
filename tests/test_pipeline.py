@@ -275,11 +275,11 @@ def test_later_pairs_decode_after_the_first(monkeypatch):
     log: list[tuple[str, int]] = []
     host = sp._host
 
-    def read(img, what, index):
+    def read(img, what, index, **kw):
         log.append(("start", index))
         if index == 0:
             time.sleep(0.05)
-        out = host(img, what, index)
+        out = host(img, what, index, **kw)
         log.append(("end", index))
         return out
 
@@ -871,6 +871,7 @@ def test_run_many_drives_an_array_runner(tensors, tmp_path):
     np.testing.assert_array_equal(np.load(saved[0].path), _expected(lefts[0], rights[0]))
 
 
+@pytest.mark.mps
 @pytest.mark.skipif(not torch.backends.mps.is_available(), reason="needs MPS")
 def test_an_upload_off_mps_waits_for_the_values() -> None:
     """`Copies.upload` to the CPU (an array runner behind an MPS model): the host tensor holds the values at once."""

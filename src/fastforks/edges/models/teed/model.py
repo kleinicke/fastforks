@@ -14,12 +14,12 @@ from typing import TYPE_CHECKING
 
 import torch
 
-from fastforks.edges._runner import Forward, Runner, safe_step, to_detect, to_input
+from fastforks.edges._runner import Forward, Runner, safe_step, to_detect, to_detect_cuda, to_input
 from fastforks.kernels import smish
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.shared.teed import TED, edge_map
-from fastforks.shared.teed.net.Xsmish import Smish
+from fastforks.shared.teed.fused import FusedTED
 
 from .params import Params
 
@@ -69,18 +69,26 @@ GRAPH_PIXELS = 4 * 512 * 512  # fixed: a speed threshold, not the architecture
 
 
 class Kernels(Portable):
-    """Run TED's Smish activations as fused CUDA operations."""
+    """TED in channels-last fp16 with fused bias / Smish / pooling kernels and a one-kernel head.
+
+    Bias-free cuDNN convs, the bias adds fused into Smish / pooling / sum kernels, DoubleFusion + edge map + `safe_step`
+    in one kernel, the CUDA detector input and bilinear resize; the same fp16 roundings as portable. 1080 x 1920 fp16,
+    RTX 5060 Ti: 3.75 -> 1.42 ms (torch.compile 1.67 ms; results/kgap/2026-12-02_teed_uvdoc.md).
+    """
 
     module = Runner.module
 
     def __init__(self, ctx: Context) -> None:
-        """Replace module Smish calls while preserving the original graph's tensor lifetimes."""
+        """Channels-last weights (cuDNN's fp16 convs run NHWC) and the fused kernels."""
         super().__init__(ctx)
-        for name, module in list(self.net.named_modules(remove_duplicate=False)):
-            if isinstance(module, Smish):
-                self.net.set_submodule(name, smish.Activation(ctx.device))
-        forward = super()._edges
-        self.graphs = SmallShapeGraphs(forward, pixels=GRAPH_PIXELS, enabled=ctx.params.cuda_graphs)
+        self.fused = FusedTED(self.net, ctx.device)
+        self.graphs = SmallShapeGraphs(self._run, pixels=GRAPH_PIXELS, enabled=ctx.params.cuda_graphs)
+
+    def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
+        """`Portable.__call__` with the CUDA resizes."""
+        edges = self.graphs(to_detect_cuda(image, self.ctx.params.short_side))
+        h, w = image.shape[-2:]
+        return {"edges": edges if edges.shape[-2:] == (h, w) else smish.bilinear(edges, h, w)}
 
     def release_graphs(self) -> None:
         """Release the CUDA graphs and their pool."""
@@ -89,6 +97,12 @@ class Kernels(Portable):
     def _edges(self, x: torch.Tensor) -> torch.Tensor:
         """`Portable._edges`, from a CUDA graph for a small repeated shape."""
         return self.graphs(x)
+
+    def _run(self, x: torch.Tensor) -> torch.Tensor:
+        """`TED.forward` + `Portable._edges`, fused."""
+        if x.shape[-2] % 4 or x.shape[-1] % 4:  # the outputs need portable's resizes
+            return Portable._edges(self, x.contiguous(memory_format=torch.channels_last))  # noqa: SLF001
+        return self.fused(x, self.ctx.params.safe_steps)
 
 
 class _OneImage(Portable):

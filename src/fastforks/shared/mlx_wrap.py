@@ -92,7 +92,7 @@ def _lazy_twin() -> Generator[None]:
     _local.lazy = True
     try:
         # hosts such as ComfyUI build under inference mode: no version counters
-        with skipped_init() as skipped, torch.inference_mode(mode=False):
+        with skipped_init() as skipped, torch.inference_mode(False):
             yield
         for ref, version in skipped.values():
             t = ref()

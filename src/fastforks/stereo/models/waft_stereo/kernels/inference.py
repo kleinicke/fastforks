@@ -5,7 +5,7 @@ Port of our WAFT-Stereo fork's `cuda-kernels` branch (model/waft_fast.py @ 8dec3
 `prepare_kernels(model, device)`, then `forward_kernels(model, left, right)` (images `[B, 3, H, W]`, 0..255, any size):
   - LoRA adapters merged into the base weights (W + B A alpha / r, exact up to rounding), DINOv2 as the fastbb fp16 ViT (flash kernel, fp16-accumulate GEMMs)
   - the iterative ViT's attention through the same fastbb flash kernel (`timm_blocks.flash`; SDPA's cuDNN kernel
-    before)
+    before), its linears as `dpt_fused` GEMMs with bias / GELU / residual in the epilogues
   - pure fp16 weights and NHWC activations; every conv through `cnn_kernels.conv_ep` (fp16-accumulate cuDNN graphs, or CUTLASS
     with the epilogue fused for >= 128 output channels)
   - the pre-activation `resconv` blocks as InstanceNorm + SiLU in one epilogue each and conv + bias + residual in
@@ -24,7 +24,8 @@ import torch.nn.functional as F
 from torch import nn
 
 from fastforks._core.patch import is_base, override
-from fastforks.kernels import dpt_fused, stereo_warp
+from fastforks.kernels import dpt_fused, halo_conv, norm_act, stereo_warp
+from fastforks.kernels.group_silu import group_silu, group_stats
 from fastforks.shared import cnn_kernels
 from fastforks.shared.cnn_kernels import ACT, CL, conv_ep
 from fastforks.shared.depth_anything_v2 import use_fast_vit
@@ -36,6 +37,8 @@ from ..net.block import resconv
 from ..net.utils import Padder
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from ..net.dav2 import DAv2Encoder
     from ..net.dpt import ProjFeats, UpsampleFeats
     from ..net.waft import WAFT
@@ -43,21 +46,69 @@ if TYPE_CHECKING:
 _NO_AFFINE = "the kernels path implements InstanceNorm2d without affine parameters and SiLU only"
 
 
-def _in_act(x: torch.Tensor, eps: float, act: int, *, inplace: bool) -> torch.Tensor:
-    """InstanceNorm2d (no affine) + activation as one epilogue per sample; a channels-last copy unless `inplace`."""
+_UNIT_NORMS: dict[tuple[torch.device, int, float], nn.GroupNorm] = {}
+
+
+def _unit_norm(x: torch.Tensor, eps: float) -> nn.GroupNorm:
+    """A GroupNorm with one group per channel and unit weight: InstanceNorm2d for `group_silu`'s statistics + SiLU."""
+    key = (x.device, x.shape[1], eps)
+    if (norm := _UNIT_NORMS.get(key)) is None:
+        norm = nn.GroupNorm(x.shape[1], x.shape[1], eps).to(x.device, torch.float16)
+        norm.weight.data.fill_(1)
+        norm.bias.data.zero_()
+        _UNIT_NORMS[key] = norm
+    return norm
+
+
+def _in_act(
+    x: torch.Tensor, eps: float, act: int, *, inplace: bool, gsilu: Callable[..., torch.Tensor] = group_silu
+) -> torch.Tensor:
+    """InstanceNorm2d (no affine) + activation: tile statistics + one SiLU write (out of place unless `inplace`)."""
+    if (
+        act == ACT["silu"]
+        and x.dtype == torch.float16
+        and x.shape[1] % 8 == 0
+        and x.is_contiguous(memory_format=CL)
+        and x.data_ptr() % 16 == 0
+    ):
+        return gsilu(_unit_norm(x, eps), x, inplace=inplace)
     y = x if inplace else x.clone(memory_format=CL)
     for i in range(y.shape[0]):  # the epilogue's scale / shift are per channel, so one launch per sample
         cnn_kernels.instance_norm(y[i : i + 1], eps, act)
     return y
 
 
+def _in_act_conv(
+    conv: nn.Conv2d,
+    x: torch.Tensor,
+    eps: float,
+    gsilu: Callable[..., torch.Tensor],
+    *,
+    inplace: bool,
+    r: torch.Tensor | None = None,
+) -> torch.Tensor:
+    """`conv_ep(conv, _in_act(x, eps, SiLU), r=r)`; a halo_conv conv applies group_silu's IN + SiLU to its input tiles
+    instead (`halo_conv.conv3(pre=)`, the same bits), so the normalized map is not written out."""
+    if (
+        gsilu is group_silu
+        and getattr(conv, "_halo", False)
+        and x.shape[1] == halo_conv.PRE_CHANNELS
+        and x.is_contiguous(memory_format=CL)
+        and x.data_ptr() % 16 == 0
+        and halo_conv.supported(x, conv.weight, conv.stride, conv.padding)
+        and (r is None or r.shape == (x.shape[0], conv.out_channels, *x.shape[2:]))
+    ):
+        return halo_conv.conv3(x, conv.weight, conv._bias32, r, 0, 0, pre=group_stats(x, x.shape[1], eps))
+    return conv_ep(conv, _in_act(x, eps, ACT["silu"], inplace=inplace, gsilu=gsilu), r=r)
+
+
 def _resconv_forward(self: nn.Module, x: torch.Tensor) -> torch.Tensor:
     """IN -> SiLU -> conv -> IN -> SiLU -> conv, + skip."""
     n0, _, c0, n1, _, c1 = self.conv
     skip = x if isinstance(self.skip_conv, nn.Identity) else conv_ep(self.skip_conv, x)
-    y = conv_ep(c0, _in_act(x, n0.eps, ACT["silu"], inplace=False))
-    y = _in_act(y, n1.eps, ACT["silu"], inplace=True)
-    return conv_ep(c1, y, r=skip.contiguous(memory_format=CL))
+    gsilu = norm_act.group_silu if self._fast_norm else group_silu
+    y = _in_act_conv(c0, x, n0.eps, gsilu, inplace=False)
+    return _in_act_conv(c1, y, n1.eps, gsilu, inplace=True, r=skip.contiguous(memory_format=CL))
 
 
 def _mlp_conv_forward(self: nn.Module, x: torch.Tensor) -> torch.Tensor:
@@ -112,21 +163,27 @@ def _stream_dpt(model: DAv2Encoder, imgs: torch.Tensor) -> tuple[torch.Tensor, t
     return pair[:, 0], pair[:, 1], hidden
 
 
-def prepare_kernels(model: WAFT, device: torch.device) -> None:
+def prepare_kernels(model: WAFT, device: torch.device, *, fast_norm: bool = False, halo: bool = False) -> None:
     """Switch `model` (fp32, eval, on `device`) to the kernels path in place.
+
+    `fast_norm`: norm_act's IN + SiLU; `halo`: the 48-channel 3x3 convs on halo_conv (gated).
 
     Raises:
         KernelUnavailableError: A kernel library is unusable on `device`.
     """
     model.eval()
     stereo_warp.load(device)
+    if fast_norm:
+        norm_act.load(device)
     _merge_lora(model)
-    use_fast_vit(model.encoder.encoder, fused=dpt_fused.load(device))  # fp16 DINOv2 with the fastbb flash kernel
+    fused = dpt_fused.load(device)
+    use_fast_vit(model.encoder.encoder, fused=fused)  # fp16 DINOv2 with the fastbb flash kernel
     override(model.encoder, _stream_dpt)
     for m in model.modules():
         if isinstance(m, resconv):
             if not (isinstance(m.conv[1], nn.SiLU) and is_base(m.conv[0], nn.InstanceNorm2d) and not m.conv[0].affine):
                 raise ValueError(_NO_AFFINE)
+            m._fast_norm = fast_norm
             override(m, _resconv_forward)
         elif isinstance(m, Mlp) and isinstance(m.fc1, nn.Conv2d):
             override(m, _mlp_conv_forward)
@@ -139,7 +196,15 @@ def prepare_kernels(model: WAFT, device: torch.device) -> None:
         wide.bias.data = fc1.bias.data.clone()
         model.delta_proj.fc1 = wide
     cnn_kernels.prepare_generic(model, device)
-    use_flash_attention(model)  # the iterative ViT (DINOv2's blocks are not timm `Attention`s)
+    # The 48 / 96-channel convs (ResNet stages, refinement): CUTLASS narrow tiles with the bias in the epilogue instead
+    # of cuDNN + a separate affine pass (994 x 1482: 204 -> 197 ms, same peak); the Mlp's fc1 also takes its GELU.
+    cnn_kernels.fuse_narrow(model, 48)
+    if halo:  # 48-channel 3x3 convs, residual + batch 2 included (kgap_trt/waft_res)
+        cnn_kernels.use_halo(model, device)
+    for m in model.modules():
+        if isinstance(m, Mlp) and getattr(m.fc1, "_fuse", False):
+            m.fc1._wave = True  # the CUTLASS epilogue's GELU
+    use_flash_attention(model, fused=fused)  # the iterative ViT (DINOv2's blocks are not timm `Attention`s)
     # `WAFT.normalize_image`'s constants, on the device once: its `new_tensor` is a host copy per call
     model._image_mean = torch.tensor([0.485, 0.456, 0.406], device=device).view(1, 3, 1, 1)
     model._image_std = torch.tensor([0.229, 0.224, 0.225], device=device).view(1, 3, 1, 1)

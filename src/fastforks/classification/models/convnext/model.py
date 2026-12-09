@@ -39,7 +39,7 @@ class Kernels(Runner):
         """Build timm's network from the checkpoint and keep its weights as fp16 channels-last kernel operands."""
         super().__init__(ctx)
         net = cast("Any", libnet.build(ctx))
-        self.trunk = Trunk(net, ctx.device)
+        self.trunk = Trunk(net, ctx.device, dw_ln="dw_conv" in ctx.card.kernel_libs_on(ctx.device))
         head = net.head
         self.head = tuple(
             t.detach().float().to(ctx.device) for t in (head.norm.weight, head.norm.bias, head.fc.weight, head.fc.bias)

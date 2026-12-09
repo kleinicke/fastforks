@@ -90,6 +90,8 @@ def get_activation(name: str | None, inplace: bool = False) -> nn.Module:
 class ConvX(nn.Module):
     """Conv-bn module."""
 
+    channels_last = False  # fastforks: channels-last weights and input (`build.channels_last_projector`)
+
     def __init__(
         self,
         in_planes: int,
@@ -125,7 +127,7 @@ class ConvX(nn.Module):
 
     def forward(self, x: Tensor) -> Tensor:
         """forward."""
-        out = self.act(self.bn(self.conv(x.contiguous())))
+        out = self.act(self.bn(self.conv(x if self.channels_last else x.contiguous())))
         return cast(Tensor, out)
 
 

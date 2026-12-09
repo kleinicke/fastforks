@@ -7,13 +7,14 @@ A family subclasses `Portable` (its `Params`, `label`, `build`, `float_heads`) a
 
 from __future__ import annotations
 
+import contextlib
 import sys
 from typing import TYPE_CHECKING, Any
 
 import torch
 
 from fastforks._core.errors import InputError
-from fastforks._core.half import fp16_accumulate
+from fastforks._core.half import fp16_accumulate, tf32_matmul
 from fastforks._core.mlx_cast import keep_float32
 from fastforks._core.upload import device_tensor
 from fastforks.detection._convs import FusedConvs
@@ -21,7 +22,7 @@ from fastforks.detection._rtdetr import ConvBn, RepVgg
 from fastforks.detection._runner import Forward, Runner, split_kept
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import graph_replay_allowed
-from fastforks.shared.pil_resize import pil_bilinear
+from fastforks.shared.pil_resize import pil_bilinear, pil_passes
 
 if TYPE_CHECKING:
     from types import ModuleType
@@ -33,8 +34,8 @@ _SEEN = 64  # fixed: shapes counted towards a capture (GraphCache's default boun
 
 
 def prepare(image: torch.Tensor, size: int) -> torch.Tensor:
-    """`[B, 3, H, W]` RGB in `[0, 1]` -> `[B, 3, size, size]` (PIL bilinear on the uint8 image)."""
-    x = image.mul(255).round_()
+    """`[B, 3, H, W]` RGB in `[0, 1]` or uint8 levels -> `[B, 3, size, size]` (PIL bilinear on the uint8 image)."""
+    x = image.float() if image.dtype == torch.uint8 else image.mul(255).round_()
     if tuple(image.shape[-2:]) != (size, size):
         x = pil_bilinear(x, (size, size))
     return x / 255
@@ -89,8 +90,7 @@ class Portable(Runner):
         """Official postprocessor on every image of `images` `[B, 3, H, W]`, one network call."""
         p: Any = self.ctx.params
         h, w = images.shape[-2:]
-        x = prepare(images, p.size).to(self.dt).contiguous(memory_format=self.mf)
-        logits, boxes = self._forward(x)
+        logits, boxes = self._forward(self._input(images, p.size))
         scores, idx = logits.float().sigmoid().flatten(1).topk(p.num_queries)  # [B, num_queries]
         labels, query = idx % p.num_classes, idx // p.num_classes
         cx, cy, bw, bh = boxes.float().gather(1, query[..., None].expand(-1, -1, 4)).unbind(-1)
@@ -98,6 +98,10 @@ class Portable(Runner):
             [w, h, w, h], device=boxes.device, dtype=boxes.dtype
         )
         return split_kept(scores >= score_threshold, p.max_detections, boxes=out, scores=scores, labels=labels)
+
+    def _input(self, images: torch.Tensor, size: int) -> torch.Tensor:
+        """The network input: `prepare` in the compute dtype and memory format."""
+        return prepare(images, size).to(self.dt).contiguous(memory_format=self.mf)
 
     def _forward(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         return self.net(x)
@@ -119,17 +123,20 @@ def _quantise(x: torch.Tensor, label: str) -> torch.Tensor:
 
 
 class Kernels(Portable):
-    """cuDNN fused conv + ReLU (+ residual), fp16-accumulate convs (`cudnn_hacc`) and GEMMs, CUDA graph replay."""
+    """cuDNN fused convs (`cudnn_hacc`), fp16-accumulate GEMMs, CUDA graph replay, `detr_ops` input step + attention."""
 
     conv_modules: tuple[type, ...] = (ConvBn, RepVgg)  # modules whose `cv` runs their convolutions
     convs: type[FusedConvs] = FusedConvs  # how they run
-    cudnn_hacc: ModuleType  # the family's kernel library and graph cache (the family's file imports them: card checks)
+    cudnn_hacc: ModuleType  # the family's kernel libraries, graph cache (its file imports them: card checks)
+    detr_ops: ModuleType
     GraphCache: type[GraphCache]
+    # float32 heads as TF32 GEMMs: D-FINE-S 800 x 1344 2.79 -> 2.55 ms, COCO-500 mAP same (results/kgap_trt/dfine_ew)
+    tf32_heads = True
 
     def __init__(self, ctx: Context) -> None:
         """Build the network, route its convs through `cudnn_hacc` / cuDNN fused calls."""
         super().__init__(ctx)
-        cv = self.convs(self.cudnn_hacc.load(ctx.device))
+        cv = self.convs(self.cudnn_hacc.load(ctx.device), ctx.device)
         for m in self.net.modules():
             if isinstance(m, self.conv_modules):
                 m.cv = cv  # ty: ignore[invalid-assignment]
@@ -146,10 +153,28 @@ class Kernels(Portable):
             else None
         )
         self._seen: dict[tuple, int] = {}  # calls per shape until its capture
+        self._resize = None  # `torch_resize` where the card lists it: `prepare` in one launch, from uint8 images
+        if "torch_resize" in ctx.card.kernel_libs_on(ctx.device):
+            from fastforks.kernels import torch_resize  # noqa: PLC0415 - optional kernel library
+
+            self._resize = torch_resize
+            self.uint8_input = True  # ty: ignore[invalid-attribute-access] - this instance: no float32 image copy
+
+    def _input(self, images: torch.Tensor, size: int) -> torch.Tensor:
+        """`prepare` in one or two launches (bit-exact) if both axes are resized to float16; else the portable step."""
+        passes = pil_passes(images.shape, (size, size), images.device)
+        x = None
+        if self.dt == torch.float16:
+            x = self._resize.pil_cl(images, passes) if self._resize is not None else None
+            x = self.detr_ops.prepare(images, passes) if x is None else x
+        return super()._input(images, size) if x is None else x
 
     def _eager(self, x: torch.Tensor) -> torch.Tensor:
-        """Class logits and boxes as one float32 `[B, Q, classes + 4]` tensor (one graph output)."""
-        with fp16_accumulate():
+        """Class logits and boxes as one float32 `[B, Q, classes + 4]` tensor (one graph output).
+
+        The float32 heads' GEMMs run as TF32 when `tf32_heads` (the rest of the network is float16).
+        """
+        with fp16_accumulate(), tf32_matmul() if self.tf32_heads else contextlib.nullcontext():
             return torch.cat(self.net(x), dim=-1)
 
     def _forward(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:

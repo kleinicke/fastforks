@@ -7,7 +7,7 @@ As the Hugging Face `CLIPSegProcessor` + `CLIPSegForImageSegmentation` (transfor
 - image: the CLIP ViT-B/16 vision tower with its 7 x 7 position table bicubically resized to 22 x 22 (once, at load);
   only the layers up to the last extracted one (9 of 12) run, as the outputs of the others are unused
 - text: CLIP byte-level BPE (the checkpoint's vocabulary, 77 tokens), the CLIP text tower's end token, projected;
-  the embeddings of the last `_TEXT_CACHE` prompts are kept
+  the embeddings of the last `TEXT_CACHE` prompts are kept
 - decoder: the activations after layers 9, 6, 3, each reduced to 64 channels and added to the running state, FiLM by
   the text embedding before the first decoder layer, 3 post-norm transformer layers, the patch tokens back to a
   22 x 22 map, the transposed-convolution head to 352 x 352 mask logits
@@ -16,8 +16,8 @@ The API returns one instance per prompt (CLIPSeg is semantic: one mask for every
 the logits > 0, bilinearly resized to the input size; its score the highest pixel probability (sigmoid of the logits),
 so it is kept at the default threshold 0.5 exactly when the mask is not empty; its box the mask's bounding box.
 
-`portable_mlx`: the hand-written MLX network (`mlx_net`: vision tower, text tower, decoder); `FASTFORKS_MLX_GRAPH=1`
-builds the graph translation of `portable` (`GRAPH_RUNNERS`) instead.
+`portable_mlx` is the hand-written MLX runner in `mlx.py` (network: `mlx_net`); `FASTFORKS_MLX_GRAPH=1` builds the
+graph translation of `portable` (`GRAPH_RUNNERS`) instead.
 
 Portable runs the vision tower (merged qkv + SDPA), text tower and decoder in the compute dtype; kernels adds fused
 fp16 GEMMs to the vision tower and replays the vision tower and the decoder from CUDA graphs.
@@ -27,10 +27,8 @@ from __future__ import annotations
 
 import threading
 from collections import OrderedDict
-from dataclasses import dataclass
 from typing import Any
 
-import numpy as np
 import torch
 import torch.nn.functional as F
 
@@ -43,20 +41,10 @@ from fastforks.shared.clip_tokenizer import ClipTokenizer
 from fastforks.shared.cuda_graphs import GraphCache
 from fastforks.shared.seginfer import pretrained
 
-SIZE = 352  # fixed: the processor's input side (preprocessor_config.json)
-CONTEXT = 77  # fixed: CLIP text context (the text tower's position table)
+from .params import CONTEXT, SIZE, TEXT_CACHE, Params
+
 QUICK_GELU = 1.702  # fixed: QuickGELU(x) = x * sigmoid(1.702 x) = SiLU(1.702 x) / 1.702
 SILU = 3  # fixed: fused-GEMM epilogue code of SiLU (`fastforks._optimize.conv_ops`)
-_TEXT_CACHE = 16  # fixed: cache policy, prompts whose text embeddings are kept
-MLX_CACHE_MB = 128  # fixed: MLX buffer cache the hand network asks for (a sweep: 128 / 256 / 512, see the commit)
-
-
-@dataclass(frozen=True)
-class Params:
-    """Card `[params]` + variant `params` + `[options]`."""
-
-    arch: str  # transformers class
-    cuda_graphs: bool
 
 
 def box(mask: torch.Tensor) -> torch.Tensor:
@@ -127,7 +115,7 @@ class Portable(Runner):
         with self._lock:
             c = self._text.setdefault(text, c)
             self._text.move_to_end(text)
-            while len(self._text) > _TEXT_CACHE:
+            while len(self._text) > TEXT_CACHE:
                 self._text.popitem(last=False)
         return c
 
@@ -331,63 +319,10 @@ class Kernels(Portable):
             self.graphs.release()
 
 
-class _MlxPortable(Portable):
-    """Apple MLX: the vision tower, text tower and decoder written in MLX (`mlx_net`); the resize as `Portable`.
-
-    Nothing computes in PyTorch but the preprocessing resize and the mask post-processing: the weights come from the
-    conversion cache (no transformers network is built on a cache hit); the text embeddings of the latest prompts are
-    kept as in `Portable`.
-    """
-
-    module = Runner.module  # the MLX network is not exportable
-
-    def __init__(self, ctx: Context) -> None:
-        """The MLX network from the conversion cache (the first load converts the checkpoint), the tokenizer."""
-        Runner.__init__(self, ctx)
-        from fastforks._core.mlx import converted, request_cache  # noqa: PLC0415 - imports mlx
-
-        from . import mlx_net  # noqa: PLC0415 - imports mlx
-
-        self.extract = mlx_net.EXTRACT
-        p = converted(ctx, mlx_net.LAYOUT, lambda: mlx_net.prepare(ctx.state_dict(1)), weights=1, dtype=ctx.dtype)
-        self.mlx = mlx_net.MlxClipSeg(p, ctx.dtype)
-        request_cache(self, MLX_CACHE_MB)
-        paths = ctx.weights()
-        self.tokenizer = ClipTokenizer(paths[2], paths[3], context=CONTEXT)
-        self._text: OrderedDict[str, Any] = OrderedDict()
-        self._lock = threading.Lock()
-
-    def condition(self, text: str) -> Any:  # noqa: ANN401 - an mx.array
-        """The projected text embedding `[1, 512]` (compute dtype, MLX) of `text`, cached for the latest prompts."""
-        with self._lock:
-            hit = self._text.get(text)
-            if hit is not None:
-                self._text.move_to_end(text)
-                return hit
-        c = self.mlx.text(np.asarray(self.tokenizer(text)))
-        with self._lock:
-            c = self._text.setdefault(text, c)
-            self._text.move_to_end(text)
-            while len(self._text) > _TEXT_CACHE:
-                self._text.popitem(last=False)
-        return c
-
-    def embed(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
-        """The extracted vision activations `layer3`, `layer6`, `layer9`."""
-        return self.mlx.embed(self.pixels(image))
-
-    def _decode(self, features: dict[str, torch.Tensor], cond: Any) -> torch.Tensor:  # noqa: ANN401 - an mx.array
-        return self.mlx.segment(features, cond)
-
-    def networks(self) -> tuple[torch.nn.Module, ...]:
-        """No PyTorch network: every weight lives on MLX."""
-        return ()
-
-
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
-    "portable_mlx": _MlxPortable,
 }
-# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaces
+# FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network (`mlx.py`)
+# replaces
 GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable, attrs=(), methods=("embed", "decode"), net_attr="net")}

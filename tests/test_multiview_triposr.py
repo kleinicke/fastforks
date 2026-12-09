@@ -9,11 +9,13 @@ import pytest
 import torch
 from torch import nn
 
+import fastforks
 from fastforks._core.bench import BenchSize
 from fastforks._core.errors import InputError
 from fastforks.multiview import object_view
 from fastforks.multiview._api import bench_inputs
 from fastforks.multiview.models.triposr.model import RADIUS, density_grid, extract_mesh, query
+from test_torch_free import _blocked, _ok
 
 
 def _upstream_view(rgba: np.ndarray, ratio: float) -> np.ndarray:
@@ -97,3 +99,37 @@ def test_bench_inputs_clamp_the_view_count(lo: int, hi: int | None, want: int) -
     model = SimpleNamespace(_runner=SimpleNamespace(min_views=lo, max_views=hi, **cams), _device=torch.device("cpu"))
     (images,), _ = bench_inputs(model, BenchSize(32, 48))  # ty: ignore[invalid-argument-type]
     assert images.shape[0] == want
+
+
+# the child: TripoSR on MLX with NumPy outputs, torch blocked
+_CHILD = """
+import numpy as np
+import fastforks
+fastforks.set_outputs("numpy")
+m = fastforks.multiview.load("triposr", device="mlx", dtype="float32", resolution=64)
+r = m(np.load(sys.argv[1]))
+assert isinstance(r.mesh.vertices, np.ndarray) and len(r.mesh.faces) > 0
+np.savez(sys.argv[2], triplane=r.extras["triplane"], vertices=r.mesh.vertices, faces=r.mesh.faces, colors=r.mesh.colors)
+done()
+"""
+
+
+@pytest.mark.model
+@pytest.mark.mlx
+def test_mlx_runs_without_torch(tmp_path) -> None:
+    """A warm MLX run imports no torch; its NumPy mesh is the one the default torch outputs hold."""
+    pytest.importorskip("mlx.core")
+    rgba = np.zeros((96, 80, 4), np.uint8)
+    y, x = np.mgrid[:96, :80]
+    inside = ((y - 48) / 34) ** 2 + ((x - 40) / 26) ** 2 < 1
+    rgba[inside] = np.stack([(3 * x) % 256, (2 * y) % 256, np.full_like(x, 90), np.full_like(x, 255)], -1)[inside]
+    images = object_view(rgba)[None]
+    m = fastforks.multiview.load("triposr", device="mlx", dtype="float32", resolution=64)  # warms the cache
+    want = m(images)
+    np.save(tmp_path / "in.npy", images)
+    _ok(_blocked(_CHILD, str(tmp_path / "in.npy"), str(tmp_path / "out.npz")))
+    with np.load(tmp_path / "out.npz") as got:
+        np.testing.assert_array_equal(got["triplane"], want.extras["triplane"].cpu().numpy())
+        np.testing.assert_array_equal(got["vertices"], want.mesh.vertices.cpu().numpy())
+        np.testing.assert_array_equal(got["faces"], want.mesh.faces.cpu().numpy())
+        np.testing.assert_array_equal(got["colors"], want.mesh.colors.cpu().numpy())

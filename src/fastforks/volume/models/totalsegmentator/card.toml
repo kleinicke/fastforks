@@ -41,7 +41,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["vol_norm"]  # portable + InstanceNorm + LeakyReLU as one in-place kernel
+kernels = ["cudnn_hacc", "vol_norm"]  # portable + InstanceNorm + LeakyReLU in place; fp16-accumulate 3x3x3 convs
 
 [[papers]]
 title = "TotalSegmentator: Robust Segmentation of 104 Anatomic Structures in CT Images"

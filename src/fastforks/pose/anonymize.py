@@ -7,6 +7,11 @@ treated the same way, slightly dilated. `video=True` tracks the faces (ByteTrack
 detector misses for up to `hold` frames at its predicted box, so a face seen once does not flash up in single
 frames. A face the detector never finds stays visible: there is no guarantee (recall: docs/usage.md).
 Licence plates are not covered (no plate detector in fastforks yet).
+
+With an array runner as face model (MLX) the frames, the blending and the results are NumPy
+(`fastforks.shared.torch_cpu_np` holds PyTorch's CPU area / bilinear / nearest resizes and max-pool bit for bit), so no
+PyTorch is imported; the result holds NumPy arrays with `set_outputs("numpy")`, tensors otherwise.
+Torch models keep the torch path.
 """
 
 from __future__ import annotations
@@ -16,15 +21,17 @@ import warnings
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 import numpy as np
 
+from fastforks._core import arrays
 from fastforks._core.errors import InputError
 from fastforks._core.lazy import lazy
 from fastforks._core.outputs import short_repr
 from fastforks.detection._tracks import LOW_SCORE, NEW_TRACK_MARGIN, ByteTracker, box_iou
-from fastforks.detection._video import BATCH, as_frames, clip_boxes, query
+from fastforks.detection._video import BATCH, as_frames, clip_boxes, input_device, model_input, query
+from fastforks.shared.torch_cpu_np import area_resize, bilinear_resize, dilate, nearest_resize
 
 if TYPE_CHECKING:
     import torch
@@ -42,11 +49,12 @@ _FEATHER = 0.15  # of the ellipse radius: the blend ramps from 1 to 0 over the o
 _DILATE = 0.03  # of a person's shorter box side: how far the person mask is widened
 _DUPLICATE = 0.5  # IoU above which a tracked face is the same as a detected one (drawn once)
 _DETECT_SIDE = 1024  # longer side of a second detection pass on large images (faces above the anchors, ~500 px)
+_F = np.float32
 
 
 @dataclass(frozen=True)
 class Anonymized:
-    """Anonymised images and what was covered (on the CPU).
+    """Anonymised images and what was covered (on the CPU; NumPy arrays instead of tensors with `set_outputs("numpy")`).
 
     Attributes:
         images: `[T, 3, H, W]` uint8 RGB, the input with faces (and people) blurred or pixelated.
@@ -55,9 +63,9 @@ class Anonymized:
             with `video=True` including the tracked faces the detector missed).
     """
 
-    images: torch.Tensor
-    mask: torch.Tensor
-    faces: tuple[torch.Tensor, ...]
+    images: torch.Tensor | np.ndarray
+    mask: torch.Tensor | np.ndarray
+    faces: tuple[torch.Tensor | np.ndarray, ...]
 
     __repr__ = short_repr
 
@@ -137,88 +145,154 @@ def anonymize(  # noqa: PLR0913 - the images, the models and the look
         )
     person_model = detection.load(people, mode=mode, device=device) if isinstance(people, str) else people
     keep = query(person_model, ["person"]) if person_model is not None else (None, None)
-    clip = Clip(_images(images), face_model.device)
+    host = input_device(face_model) is arrays.HOST  # an array runner: NumPy frames, no torch
+    outputs = arrays.get_outputs()
+    clip = Clip(_images(images), input_device(face_model))
     size = (clip.shape[-2], clip.shape[-1])
     # every covered face starts a track: ByteTrack starts one only from track_thresh + NEW_TRACK_MARGIN
     bt = ByteTracker(track_thresh=score_threshold - NEW_TRACK_MARGIN, track_buffer=max(30, hold)) if video else None
-    out, masks, covered = [], [], []
+    if bt is not None:
+        bt.outputs = "numpy"
+    look = {"method": method, "blocks": blocks, "margin": margin}
+    out: list[Any] = []
+    masks: list[Any] = []
+    covered: list[np.ndarray] = []
     for start in range(0, clip.shape[0], BATCH):
         ids = list(range(start, min(clip.shape[0], start + BATCH)))
         x = clip[ids]
         found = _detect(face_model, x)
-        persons = person_model(x.to(person_model.device), text=keep[0]) if person_model is not None else None
+        persons = person_model(model_input(person_model, x), text=keep[0]) if person_model is not None else None
         for k, (det_boxes, det_scores) in enumerate(found):
             boxes = _face_boxes(det_boxes, det_scores, score_threshold, bt, hold)
-            frame, alpha = x[k].clone(), torch.zeros(size, device=x.device)
-            if persons is not None:
-                _cover_people(frame, alpha, persons[k], keep[1], method=method, blocks=blocks)
-            for box in _widen(boxes, margin, size):
-                _cover(frame, alpha, box, None, method=method, blocks=blocks)
-            out.append((frame * 255).round().clamp(0, 255).to(torch.uint8).cpu())
-            masks.append((alpha > 0.5).cpu())  # noqa: PLR2004
+            person = persons[k] if persons is not None else None
+            cover = _cover_frame if host else _cover_frame_torch
+            image, mask = cover(x[k], person, keep[1], boxes, size, **look)  # ty: ignore[invalid-argument-type]
+            out.append(image)
+            masks.append(mask)
             covered.append(boxes)
-    return Anonymized(torch.stack(out), torch.stack(masks), tuple(covered))
+    if host:
+        result = Anonymized(np.stack(out), np.stack(masks), tuple(covered))
+        return result if outputs == "numpy" else _as_tensors(result)
+    return Anonymized(torch.stack(out), torch.stack(masks), tuple(torch.from_numpy(b) for b in covered))
+
+
+def _as_tensors(r: Anonymized) -> Anonymized:
+    """`r` (NumPy arrays) with torch tensors, as the CPU result of a torch run."""
+    return Anonymized(
+        arrays.to_torch(cast("np.ndarray", r.images)),
+        arrays.to_torch(cast("np.ndarray", r.mask)),
+        tuple(arrays.to_torch(cast("np.ndarray", b)) for b in r.faces),
+    )
 
 
 def _images(images: Any) -> Any:  # noqa: ANN401 - see anonymize
     """A single image as a one-image list, else the frames."""
     if isinstance(images, str | Path) and Path(images).is_file():
         return [str(images)]
-    if isinstance(images, np.ndarray | torch.Tensor) and images.ndim == 3:  # noqa: PLR2004 - one HWC / CHW image
+    if (isinstance(images, np.ndarray) or arrays.is_tensor(images)) and images.ndim == 3:  # noqa: PLR2004 - HWC / CHW
         return [images]
-    if not isinstance(images, str | Path | np.ndarray | torch.Tensor | Sequence):  # PIL and other single images
-        return [images]
+    if not (isinstance(images, str | Path | np.ndarray | Sequence) or arrays.is_tensor(images)):
+        return [images]  # PIL and other single images
     return as_frames(images)
 
 
-def _detect(model: Any, x: torch.Tensor) -> list[tuple[torch.Tensor, torch.Tensor]]:  # noqa: ANN401
-    """CPU `(boxes, scores)` of the faces of each image of `x`.
+def _f32(x: Any) -> np.ndarray:  # noqa: ANN401 - a tensor or an array
+    """A float32 NumPy copy of a model output on any device."""
+    return np.array(arrays.to_numpy(x), dtype=np.float32)
+
+
+def _detect(model: Any, x: Any) -> list[tuple[np.ndarray, np.ndarray]]:  # noqa: ANN401
+    """Float32 `(boxes, scores)` of the faces of each image of `x`.
 
     Images larger than `_DETECT_SIDE` are also searched at that size (the face detectors miss or cut faces larger
     than their anchors); a face found in both is kept once, as the union of its two boxes.
     """
-    found = [(r.boxes.float().cpu(), r.scores.float().cpu()) for r in model(x)]
+    found = [(_f32(r.boxes), _f32(r.scores)) for r in model(model_input(model, x))]
     h, w = x.shape[-2:]
     scale = _DETECT_SIDE / max(h, w)
     if scale >= 1:
         return found
-    small = tf.interpolate(x, size=(max(1, round(h * scale)), max(1, round(w * scale))), mode="area")
-    back = torch.tensor([w / small.shape[-1], h / small.shape[-2]] * 2)
+    shrunk = (max(1, round(h * scale)), max(1, round(w * scale)))
+    small = area_resize(x, shrunk) if isinstance(x, np.ndarray) else tf.interpolate(x, size=shrunk, mode="area")
+    back = np.array([w / shrunk[1], h / shrunk[0]] * 2, dtype=np.float32)
     out = []
-    for (boxes, scores), r in zip(found, model(small), strict=True):
-        big, big_scores = r.boxes.float().cpu() * back, r.scores.float().cpu()
+    for (boxes, scores), r in zip(found, model(model_input(model, small)), strict=True):
+        big, big_scores = _f32(r.boxes) * back, _f32(r.scores)
         if len(boxes) and len(big):
-            best, j = torch.from_numpy(box_iou(big.double().numpy(), boxes.double().numpy())).max(1)
-            dup, j = best >= _DUPLICATE, j[best >= _DUPLICATE]
-            boxes[j, :2] = torch.minimum(boxes[j, :2], big[dup, :2])
-            boxes[j, 2:] = torch.maximum(boxes[j, 2:], big[dup, 2:])
-            scores[j] = torch.maximum(scores[j], big_scores[dup])
+            iou = box_iou(big.astype(np.float64), boxes.astype(np.float64))
+            best, j = iou.max(1), iou.argmax(1)
+            dup = best >= _DUPLICATE
+            j = j[dup]
+            boxes[j, :2] = np.minimum(boxes[j, :2], big[dup, :2])
+            boxes[j, 2:] = np.maximum(boxes[j, 2:], big[dup, 2:])
+            scores[j] = np.maximum(scores[j], big_scores[dup])
             big, big_scores = big[~dup], big_scores[~dup]
-        out.append((torch.cat([boxes, big]), torch.cat([scores, big_scores])))
+        out.append((np.concatenate([boxes, big]), np.concatenate([scores, big_scores])))
     return out
 
 
 def _face_boxes(
-    boxes: torch.Tensor, scores: torch.Tensor, threshold: float, bt: ByteTracker | None, hold: int
-) -> torch.Tensor:
-    """`[N, 4]` CPU boxes of one image's faces: the detections above `threshold`, plus tracked and held faces."""
+    boxes: np.ndarray, scores: np.ndarray, threshold: float, bt: ByteTracker | None, hold: int
+) -> np.ndarray:
+    """`[N, 4]` float32 boxes of one image's faces: the detections above `threshold`, plus tracked and held faces."""
     sure = boxes[scores >= threshold]
     if bt is None:
         return sure
-    seen = bt.update(np.concatenate([boxes.numpy(), scores[:, None].numpy()], 1))
+    seen = bt.update(np.concatenate([boxes, scores[:, None]], 1))
     for t in bt.tracked:  # a face seen once is held when missed (ByteTrack drops a new track missed next frame)
         t.activated = True
-    extra = torch.cat([seen.boxes, bt.lost_tracks(hold).boxes])
+    extra = np.concatenate([seen.boxes, bt.lost_tracks(hold).boxes])
     if len(extra) and len(sure):
-        extra = extra[torch.from_numpy(box_iou(extra.double().numpy(), sure.double().numpy()).max(1) < _DUPLICATE)]
-    return torch.cat([sure, extra])
+        extra = extra[box_iou(extra.astype(np.float64), sure.astype(np.float64)).max(1) < _DUPLICATE]
+    return np.concatenate([sure, extra])
 
 
-def _widen(boxes: torch.Tensor, margin: float, size: tuple[int, int]) -> torch.Tensor:
+def _widen(boxes: np.ndarray, margin: float, size: tuple[int, int]) -> np.ndarray:
     """Boxes grown by `margin` of their size on every side, those with no area in the image dropped (not clipped)."""
     wh = boxes[:, 2:] - boxes[:, :2]
-    grown = torch.cat([boxes[:, :2] - margin * wh, boxes[:, 2:] + margin * wh], 1)
+    m = _F(margin)
+    grown = np.concatenate([boxes[:, :2] - m * wh, boxes[:, 2:] + m * wh], 1)
     return grown[clip_boxes(grown, size)[1]]
+
+
+def _cover_frame(  # noqa: PLR0913
+    frame: np.ndarray,
+    people: Any,  # noqa: ANN401 - a DetectionResult or None
+    keep: np.ndarray | None,
+    boxes: np.ndarray,
+    size: tuple[int, int],
+    *,
+    method: str,
+    blocks: int,
+    margin: float,
+) -> tuple[np.ndarray, np.ndarray]:
+    """The uint8 `[3, H, W]` image and the bool `[H, W]` mask of one NumPy frame with its faces (and people) covered."""
+    frame, alpha = frame.copy(), np.zeros(size, _F)
+    if people is not None:
+        _cover_people_np(frame, alpha, people, keep, method=method, blocks=blocks)
+    for box in _widen(boxes, margin, size):
+        _cover_np(frame, alpha, box, None, method=method, blocks=blocks)
+    return np.clip(np.rint(frame * _F(255)), 0, 255).astype(np.uint8), alpha > 0.5  # noqa: PLR2004
+
+
+def _cover_frame_torch(  # noqa: PLR0913
+    frame: torch.Tensor,
+    people: Any,  # noqa: ANN401 - a DetectionResult or None
+    keep: np.ndarray | None,
+    boxes: np.ndarray,
+    size: tuple[int, int],
+    *,
+    method: str,
+    blocks: int,
+    margin: float,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """`_cover_frame` for a torch frame (on its device; the results on the CPU)."""
+    frame, alpha = frame.clone(), torch.zeros(size, device=frame.device)
+    if people is not None:
+        _cover_people(frame, alpha, people, keep, method=method, blocks=blocks)
+    for box in _widen(boxes, margin, size):
+        _cover(frame, alpha, torch.from_numpy(box), None, method=method, blocks=blocks)
+    return (frame * 255).round().clamp(0, 255).to(torch.uint8).cpu(), (alpha > 0.5).cpu()  # noqa: PLR2004
 
 
 def _cover(  # noqa: PLR0913
@@ -264,14 +338,14 @@ def _cover_people(  # noqa: PLR0913
     frame: torch.Tensor,
     alpha: torch.Tensor,
     det: Any,  # noqa: ANN401 - a DetectionResult
-    keep: torch.Tensor | None,
+    keep: np.ndarray | None,
     *,
     method: str,
     blocks: int,
 ) -> None:
     """Cover every "person" of a detection result: its mask (or box) dilated, cut to its box."""
     if keep is not None:
-        det = det[torch.isin(det.labels, keep.to(det.labels.device))]
+        det = det[torch.isin(det.labels, torch.as_tensor(keep, device=det.labels.device))]
     size = (frame.shape[-2], frame.shape[-1])
     boxes = det.boxes.float().to(frame.device)
     for k in range(len(det)):
@@ -288,3 +362,64 @@ def _cover_people(  # noqa: PLR0913
             m = det.masks[k, y0:y1, x0:x1].to(frame.device, torch.float32)[None, None]
             shape = tf.max_pool2d(m, 2 * r + 1, stride=1, padding=r)[0, 0]
         _cover(frame, alpha, box[0], shape, method=method, blocks=blocks)
+
+
+def _cover_np(  # noqa: PLR0913
+    frame: np.ndarray,
+    alpha: np.ndarray,
+    box: np.ndarray,
+    shape: np.ndarray | None,
+    *,
+    method: str,
+    blocks: int,
+) -> None:
+    """`_cover` for a NumPy frame: the same float32 operations in torch's CPU order, so the same bits (no torch)."""
+    bx0, by0 = math.floor(float(box[0])), math.floor(float(box[1]))
+    bx1, by1 = math.ceil(float(box[2])), math.ceil(float(box[3]))
+    x0, y0, x1, y1 = max(bx0, 0), max(by0, 0), min(bx1, frame.shape[-1]), min(by1, frame.shape[-2])
+    patch = frame[:, y0:y1, x0:x1]
+    h, w = patch.shape[-2:]
+    if h < 1 or w < 1:
+        return
+    side = min(bx1 - bx0, by1 - by0)  # the cell size of the whole box, also where the image cuts it
+    cells = (max(1, round(blocks * h / side)), max(1, round(blocks * w / side)))
+    small = area_resize(patch, cells)
+    big = bilinear_resize(small, (h, w)) if method == "blur" else nearest_resize(small, (h, w))
+    if shape is None:  # a feathered ellipse inscribed in the box
+        ys = (np.arange(y0 - by0, y1 - by0, dtype=_F) + _F(0.5)) / _F(by1 - by0) * _F(2) - _F(1)
+        xs = (np.arange(x0 - bx0, x1 - bx0, dtype=_F) + _F(0.5)) / _F(bx1 - bx0) * _F(2) - _F(1)
+        r = np.sqrt(ys[:, None] * ys[:, None] + xs[None] * xs[None])
+        a = np.clip((_F(1) - r) / _F(_FEATHER), 0, 1)
+    else:
+        a = shape.astype(_F)
+    frame[:, y0:y1, x0:x1] = a * big + (_F(1) - a) * patch
+    alpha[y0:y1, x0:x1] = np.maximum(alpha[y0:y1, x0:x1], a)
+
+
+def _cover_people_np(  # noqa: PLR0913
+    frame: np.ndarray,
+    alpha: np.ndarray,
+    det: Any,  # noqa: ANN401 - a DetectionResult (torch or NumPy)
+    keep: np.ndarray | None,
+    *,
+    method: str,
+    blocks: int,
+) -> None:
+    """`_cover_people` for a NumPy frame."""
+    labels = arrays.to_numpy(det.labels)
+    chosen = np.arange(len(labels)) if keep is None else np.flatnonzero(np.isin(labels, keep))
+    size = (frame.shape[-2], frame.shape[-1])
+    boxes = arrays.to_numpy(det.boxes).astype(_F)
+    for k in chosen.tolist():
+        w, h = float(boxes[k, 2] - boxes[k, 0]), float(boxes[k, 3] - boxes[k, 1])
+        r = max(1, round(_DILATE * min(w, h)))
+        box, ok = clip_boxes(boxes[k : k + 1] + np.array([-r, -r, r, r], _F), size)
+        if not ok[0]:
+            continue
+        x0, y0 = math.floor(float(box[0, 0])), math.floor(float(box[0, 1]))
+        x1, y1 = math.ceil(float(box[0, 2])), math.ceil(float(box[0, 3]))
+        if det.masks is None:
+            shape = np.ones((y1 - y0, x1 - x0), _F)
+        else:
+            shape = dilate(arrays.to_numpy(det.masks[k, y0:y1, x0:x1]).astype(_F), r)
+        _cover_np(frame, alpha, box[0], shape, method=method, blocks=blocks)

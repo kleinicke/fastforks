@@ -15,6 +15,7 @@ boolean option named like a stored output (MoGe `normals`) is on.
 
 from __future__ import annotations
 
+import ast
 import contextlib
 import datetime as dt
 import gc
@@ -139,6 +140,7 @@ CPU_ALSO = {
 # FASTFORKS_HEAVY_CPU_TESTS=1. The release suite still runs them on the CPU (test_export, test_batch, ...), and the GPU
 # goldens check their parity at the fp16 tolerance.
 CPU_HEAVY = {
+    "sam-3d-body-dinov3-h@1": "ViT-H+ at 512 px, three passes per person (needs about 8 GB of RAM)",
     "vggt-1b@1": "1.2 B parameters on 4 views at 392 x 518 (CPU ~200 s)",
     "nnfoundation-vit@1": "0.67 B parameter ViT on 13824 tokens (192^3 voxels, CPU ~130 s)",
     "mapanything-apache@1": "4 views at 392 x 518 (CPU ~170 s)",
@@ -335,7 +337,9 @@ def forward(m: Any, ref: str, want: dict[str, np.ndarray] | None) -> tuple[dict[
             boxes, labels = m._check_exemplars(p.get("input_boxes"), p.get("input_boxes_labels"), p.get("text"))
             boxes = _normalised(boxes, emb.image_size)
             with m._session():
-                out = m._runner.segment_concept(dict(emb.features), p.get("text"), boxes, labels)
+                out = m._runner.segment_concept(m._features(emb), p.get("text"), boxes, labels)
+            if isinstance(out["scores"], np.ndarray):  # an array runner (MLX)
+                out = {k: torch.from_numpy(np.ascontiguousarray(v)).to(m.device) for k, v in out.items()}
             q = torch.from_numpy(want[f"{prefix}mask_query"]).long().to(m.device)
             maps |= {f"{prefix}{k}": out[k] for k in ("scores", "boxes")} | {
                 f"{prefix}pred_masks": out["pred_masks"][q]
@@ -370,7 +374,9 @@ def forward(m: Any, ref: str, want: dict[str, np.ndarray] | None) -> tuple[dict[
     elif task == "pose":  # the golden's person boxes; they come back as `boxes`
         assert want is not None, "pose goldens store their input image and person boxes"
         r = m(img, boxes=want["boxes"]) if m.needs_boxes else m(img)
-        maps = {k: getattr(r, k) for k in spec("pose").standard}
+        maps = {k: getattr(r, k) for k in spec("pose").standard if getattr(r, k, None) is not None}
+        if want is not None:  # mesh models: also the outputs of their own that the golden stores
+            maps |= {k: getattr(r, k) for k in want if k != "input" and k not in maps and hasattr(r, k)}
     elif task == "tracking":  # tests/synth.py clip() and the golden's queries
         assert want is not None, "tracking goldens store their queries"
         r = m(clip(), want["queries"])
@@ -446,9 +452,10 @@ def tolerance(ref: str, mode: str | None = None) -> dict[str, float]:
     """The family's `[tolerance]`; a `[refs]` entry may override `gpu_mean`, `gpu_p99`, `gpu_extra`, `cpu_extra` and
     `cpu_outliers`.
 
-    `gpu_mean_<mode>` / `gpu_p99_<mode>` (family or ref) bound one mode only, e.g. a kernels path that is much closer to
-    the reference than portable fp16, so a bound fitted to portable would not catch a kernels regression. Sparse
-    matchers take `gpu_min_recall_<mode>` / `gpu_min_match_<mode>` the same way (a kernels path that keeps different
+    `gpu_mean_<mode>` / `gpu_p99_<mode>` / `gpu_extra_<mode>` (family or ref) bound one mode only, e.g. a kernels
+    path that is much closer to the reference than portable fp16, so a bound fitted to portable would not catch a
+    kernels regression. Sparse matchers take `gpu_min_recall_<mode>` / `gpu_min_match_<mode>` the same way (a
+    kernels path that keeps different
     keypoints than portable but matches better on the task).
     """
     own = {
@@ -457,8 +464,11 @@ def tolerance(ref: str, mode: str | None = None) -> dict[str, float]:
         if k.startswith(("gpu_mean", "gpu_p99", "gpu_extra", "cpu_extra", "cpu_outliers"))
     }
     tol = FAMILIES[FAMILY[ref]]["tolerance"] | own
-    keys = ("gpu_mean", "gpu_p99", "gpu_min_recall", "gpu_min_match")
+    keys = ("gpu_mean", "gpu_p99", "gpu_extra", "gpu_min_recall", "gpu_min_match")
     return tol | {k: tol[f"{k}_{mode}"] for k in keys if f"{k}_{mode}" in tol}
+
+
+_VERIFIED: set[tuple[str, int, int, str]] = set()  # (path, mtime, size, sha) verified in this process
 
 
 def golden(ref: str) -> dict[str, np.ndarray]:
@@ -471,8 +481,11 @@ def golden(ref: str) -> dict[str, np.ndarray]:
         if _required(ref):
             pytest.fail(why)
         pytest.skip(why)
-    data = path.read_bytes()
-    assert hashlib.sha256(data).hexdigest() == sha256, f"{path} does not match golden.toml"
+    st = path.stat()
+    key = (str(path), st.st_mtime_ns, st.st_size, sha256)
+    if key not in _VERIFIED:  # a golden is compared by up to five tests (cpu, gpu x 2, module, mlx): hash it once
+        assert hashlib.sha256(path.read_bytes()).hexdigest() == sha256, f"{path} does not match golden.toml"
+        _VERIFIED.add(key)
     with np.load(path) as z:
         return dict(z)
 
@@ -885,16 +898,51 @@ def _manifest(lib: str) -> kernels.KernelManifest | None:
     return kernels.read_manifest(path) if path.is_file() else None  # None: cuDNN libraries (tagged by version)
 
 
+def _wrapper_symbols(lib: str, symbols: set[str], text: str) -> set[str]:
+    """The `symbols` that `lib`'s Python wrappers named in `text` launch: each top-level function or class of the
+    wrapper module named there adds the symbol names it quotes and those of the module functions it calls; one that
+    launches a name it neither quotes nor picks from quoted names (an f-string) counts as all of `symbols`."""
+    path = Path(kernels.__file__).parents[1] / "kernels" / lib / "__init__.py"
+    if not path.is_file():
+        return set(symbols)
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    defs = {d.name: d for d in tree.body if isinstance(d, ast.FunctionDef | ast.ClassDef)}
+    own, calls = {}, {}
+    for name, d in defs.items():
+        nodes = list(ast.walk(d))
+        computed = any(
+            isinstance(n, ast.Call)
+            and isinstance(n.func, ast.Attribute)
+            and n.func.attr == "launch"
+            and not (n.args and isinstance(n.args[0], ast.Constant))
+            for n in nodes
+        )
+        quoted = {n.value for n in nodes if isinstance(n, ast.Constant) and n.value in symbols}
+        formatted = any(isinstance(n, ast.JoinedStr) for n in nodes)
+        own[name] = set(symbols) if computed and (formatted or not quoted) else quoted
+        calls[name] = {n.id for n in nodes if isinstance(n, ast.Name) and n.id in defs}
+    todo, seen, used = [n for n in defs if re.search(rf"\b{n}\b", text)], set(), set()
+    while todo:
+        name = todo.pop()
+        if name not in seen:
+            seen.add(name)
+            used |= own[name]
+            todo += calls[name]
+    return used
+
+
 def _used_symbols(ref: str) -> dict[str, dict[str, str]]:
     """`{lib: {symbol: hash}}` of the kernel functions the family's code names (quoted) in its own files and in the
-    `shared` modules it uses (a library the scan cannot see into, e.g. launched by a wrapper, counts as fully used);
-    the launches seen while recording are checked to be inside this set."""
+    `shared` modules it uses; for a library it names none of, the functions its wrappers named in those files and in
+    the task's own modules launch (none found: the whole library). The launches seen while recording are checked to
+    be inside this set."""
     card = API[TASK[ref]].model_card(ref)
     src = Path(kernels.__file__).parents[1]
     files = list((src / TASK[ref] / "models" / FAMILY[ref]).rglob("*.py"))
     for name in card.uses:
         mod = src / "shared" / name
         files += list(mod.rglob("*.py")) if mod.is_dir() else [mod.with_suffix(".py")]
+    text = "\n".join(f.read_text(encoding="utf-8") for f in [*files, *(src / TASK[ref]).glob("*.py")] if f.is_file())
     quoted = set(
         re.findall(r"""["'](\w+)["']""", "\n".join(f.read_text(encoding="utf-8") for f in files if f.is_file()))
     )
@@ -902,7 +950,9 @@ def _used_symbols(ref: str) -> dict[str, dict[str, str]]:
     for lib in card.kernel_libs:
         m = _manifest(lib)
         if m is not None:
-            names = {n for n in m.symbols if n in quoted} or set(m.symbols)  # not named in the family: all of them
+            names = (
+                {n for n in m.symbols if n in quoted} or _wrapper_symbols(lib, set(m.symbols), text) or set(m.symbols)
+            )
             used[lib] = {n: m.symbols[n] for n in names}
     return used
 
@@ -958,6 +1008,13 @@ def test_kernels_validated(ref):
         assert None in problems, "; ".join(p for p in problems if p)
 
 
+def test_wrapper_symbols():
+    """A library called through its Python wrappers: only the functions those wrappers launch count as used."""
+    symbols = set(_manifest("vol_norm").symbols)
+    assert _wrapper_symbols("vol_norm", symbols, "vol_norm.normalize_ct_(out, x)") == {"vol_ct_norm_f", "vol_ct_norm_h"}
+    assert _wrapper_symbols("vol_norm", symbols, "no wrapper named") == set()
+
+
 def _skip_unrecordable_on_windows(ref: str, card: Any) -> None:
     """Windows, no Windows record yet and the weights are not local: skip, as the GPU goldens that would record it do.
 
@@ -1001,6 +1058,19 @@ def test_dump_writes_valid_toml(tmp_path, monkeypatch):
     entry = {"kernels": ["lib@abc:sm_120"], "symbols": {"lib": {"k2": "22", "k1": "11"}}, "mean_px": 0.01}
     store = {"tolerance": dict(goldens.DEFAULT_TOLERANCE), "refs": {}, "validated": {"fam-a@1": entry}}
     goldens.dump("fam", store)
+    assert goldens.load("fam") == store
+
+
+def test_dump_keeps_multi_line_arrays(tmp_path, monkeypatch):
+    """A hand-written multi-line `[tolerance]` array (nlf's `gpu_extra`) stays as written (`--record` crashed on it)."""
+    monkeypatch.setattr(goldens, "SRC", tmp_path)
+    (tmp_path / "stereo" / "models" / "fam").mkdir(parents=True)
+    extra = '# per output\ngpu_extra = [\n  ["boxes", 1e-6, 1e-5],  # px\n  ["scores", 0.002, 0.005],\n]'
+    goldens.path("fam").write_text(f"[tolerance]\ncpu_atol = 0.002\n{extra}\n", encoding="utf-8")
+    store = goldens.load("fam")
+    store["validated"] = {"fam-a@1": {"kernels": ["lib@abc:sm_120"], "mean_px": 0.01}}
+    goldens.dump("fam", store)
+    assert extra in goldens.path("fam").read_text(encoding="utf-8")
     assert goldens.load("fam") == store
 
 

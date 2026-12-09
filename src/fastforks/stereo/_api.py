@@ -124,10 +124,11 @@ class StereoModel(core.Model):
                 disparity, confidence, maps, self.variant.ref, self.backend, self.options, device=self._device
             )
         view_names(views)
-        # an array runner (MLX): the calibrated path is torch (rectification maps, flips); the model runs on NumPy
-        # inside it and gives torch tensors (`outputs="torch"`, see `run_views`)
-        device = _cpu() if self._device is arrays.HOST else self._device
-        lt, rt = _as_tensor(left).to(device), _as_tensor(right).to(device)
+        if self._device is arrays.HOST and arrays.torch_module() is None:  # an array runner (MLX) without torch:
+            lt, rt = _as_tensor(left, host=True), _as_tensor(right, host=True)  # rectify and flip in NumPy / MLX
+        else:  # with torch loaded an array runner's calibrated path is torch on the CPU, the model on NumPy inside it
+            device = _cpu() if self._device is arrays.HOST else self._device
+            lt, rt = _as_tensor(left).to(device), _as_tensor(right).to(device)
         if lt.shape != rt.shape:
             msg = f"left and right images differ: {tuple(lt.shape)} vs {tuple(rt.shape)}"
             raise InputError(msg)
@@ -259,7 +260,7 @@ class StereoModel(core.Model):
 
 
 def _cpu() -> torch.device:
-    import torch  # noqa: PLC0415 - calibrated calls of an array runner only
+    import torch  # noqa: PLC0415 - calibrated calls of an array runner with torch loaded only
 
     return torch.device("cpu")
 

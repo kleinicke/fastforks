@@ -8,23 +8,26 @@ ImageNet normalisation, the fused sigmoid map `d0`, min-max normalised (`normPRE
 `portable`: upstream's modules in plain PyTorch, fp32 or fp16; in fp16 each BatchNorm is folded into its conv (some
 unnormalised conv outputs exceed the float16 range, e.g. 87 548 in `stage2d`). `kernels`: fp16 channels-last; each
 conv -> BatchNorm -> ReLU block (`REBNCONV`) is one cuDNN fp16-accumulate conv (`cudnn_hacc`), the BatchNorm folded
-into it, with the bias and the ReLU in an fp32 epilogue (`shared.cnn_kernels`).
+into it, with the bias and the ReLU in an fp32 epilogue (`shared.cnn_kernels`); where the card lists `torch_resize`,
+the pre- and post-processing resizes run there (same bits: the antialiased resize with the maximum, the normalised
+fp16 channels-last input in one more pass; the min-max with the resize back).
 """
 
 from __future__ import annotations
 
-import operator
 from typing import TYPE_CHECKING
 
 import torch
 import torch.nn.functional as F
 
 from fastforks._core.patch import override
+from fastforks._core.preprocess import mean_std
+from fastforks._optimize.cnn import replace_maxpool
 from fastforks.kernels import cudnn_hacc
-from fastforks.kernels.resize_cat import resize_cat
+from fastforks.matting._decoder import fold_residual_adds, fuse_resize_cat, tracer
 from fastforks.matting._runner import Forward, Runner, scale
 from fastforks.shared import mlx_wrap
-from fastforks.shared.cnn_kernels import ACT, CL, conv_ep, fold_bn, prepare_generic
+from fastforks.shared.cnn_kernels import ACT, CL, conv_ep, conv_relu_add, fold_bn, fuse_narrow, prepare_generic
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 
 from .net import U2NET, U2NETP
@@ -105,50 +108,24 @@ class Portable(_Matting):
         self.net.to(ctx.device, self.dtype)
 
 
-def _rebnconv(m: REBNCONV, x: torch.Tensor) -> torch.Tensor:
-    """`relu(bn(conv(x)))` as one conv (the BatchNorm folded in) with an fp32 bias + ReLU epilogue."""
-    return conv_ep(m.conv_s1, x, act=ACT["relu"])
+def _rebnconv(m: REBNCONV, x: torch.Tensor, r: torch.Tensor | None = None) -> torch.Tensor:
+    """`relu(bn(conv(x))) [+ r]` as one conv (the BatchNorm folded in) with an fp32 bias + ReLU (+ r) epilogue."""
+    return conv_ep(m.conv_s1, x, act=ACT["relu"]) if r is None else conv_relu_add(m.conv_s1, x, r)
 
 
-class _DecoderTracer(torch.fx.Tracer):
-    """Keep each fused convolution as a leaf and expose the decoder's skip connections."""
+def _alpha_only(net: torch.nn.Module, *, per_pixel: bool = False) -> torch.fx.GraphModule:
+    """Fuse resize followed by concatenation, discard the six auxiliary side-map sigmoids, max pools on `fvm_conv`.
 
-    def is_leaf_module(self, m: torch.nn.Module, module_qualified_name: str) -> bool:
-        """Preserve REBNCONV instances for the kernel epilogue."""
-        return isinstance(m, REBNCONV) or super().is_leaf_module(m, module_qualified_name)
-
-
-def _resized_for(up: object, skip: object) -> bool:
-    if not isinstance(up, torch.fx.Node) or up.target is not F.interpolate:
-        return False
-    size = up.kwargs.get("size")
-    if not isinstance(size, torch.fx.Node) or size.target is not operator.getitem or size.args[1] != slice(2, None):
-        return False
-    shape = size.args[0]
-    return bool(
-        isinstance(shape, torch.fx.Node)
-        and shape.target is getattr
-        and shape.args == (skip, "shape")
-        and up.kwargs["mode"] == "bilinear"
-        and not up.kwargs["align_corners"]
-        and not up.kwargs["antialias"]
-    )
-
-
-def _alpha_only(net: torch.nn.Module) -> torch.fx.GraphModule:
-    """Fuse resize followed by concatenation and discard the six auxiliary side-map sigmoids."""
-    graph = _DecoderTracer().trace(net)
+    Each RSU block's residual add runs in the epilogue of its last conv.
+    """
+    graph = tracer(REBNCONV).trace(net)
     for node in graph.nodes:
         if node.op == "output":
             node.args = (node.args[0][0],)  # U2NET and U2NETP return seven maps
-        elif node.target == torch.cat:
-            operands = node.args[0]
-            if isinstance(operands, (tuple, list)) and len(operands) == 2:  # noqa: PLR2004 - resized map, skip
-                up, skip = operands
-                if isinstance(up, torch.fx.Node) and _resized_for(up, skip):
-                    node.target = resize_cat
-                    node.args = (up.args[0], skip)
+    fuse_resize_cat(graph, per_pixel=per_pixel)
+    fold_residual_adds(net, graph, REBNCONV)
     traced = torch.fx.GraphModule(net, graph)
+    replace_maxpool(traced)
     graph.eliminate_dead_code()
     graph.lint()
     traced.recompile()
@@ -163,13 +140,22 @@ class Kernels(_Matting):
     def __init__(self, ctx: Context) -> None:
         """Build the network, fold each BatchNorm into its conv and the ReLU into the conv's epilogue."""
         super().__init__(ctx)
-        net = _alpha_only(_cpu_net(ctx, fold=True)).to(ctx.device)
+        per_pixel = "resize_cat_px" in ctx.card.kernel_libs_on(ctx.device)  # same bits
+        net = _alpha_only(_cpu_net(ctx, fold=True), per_pixel=per_pixel).to(ctx.device)
         for m in net.modules():
             if isinstance(m, REBNCONV):
                 override(m, _rebnconv)
-        prepare_generic(net, ctx.device)
+        prepare_generic(net, ctx.device, dilated="seg_conv" in ctx.card.kernel_libs_on(ctx.device))
+        for node in net.graph.nodes:  # RSU tails (64 channels) on CUTLASS: the residual add in its epilogue
+            if node.op == "call_module" and len(node.args) == 2:  # noqa: PLR2004 - conv input, residual
+                fuse_narrow(net.get_submodule(str(node.target)))
         self.dtype = torch.float16
         self.net = net
+        self.resize = None  # `torch_resize` where the card lists it and the network input is mean / std normalised
+        if "torch_resize" in ctx.card.kernel_libs_on(ctx.device) and (norm := mean_std(ctx.io)) is not None:
+            from fastforks.kernels import torch_resize  # noqa: PLC0415 - optional kernel library
+
+            self.resize, self.norm = torch_resize, norm
         self.graphs = SmallShapeGraphs(
             self.net,
             pixels=self.net_pixels,
@@ -185,6 +171,16 @@ class Kernels(_Matting):
 
     def _net(self, x: torch.Tensor) -> torch.Tensor:
         return self.graphs(x.contiguous(memory_format=CL))
+
+    def __call__(self, image: torch.Tensor, trimap: torch.Tensor | None) -> dict[str, torch.Tensor]:
+        """`_Matting.__call__`, its resizes on `torch_resize` (same bits) where the card lists it."""
+        tr, s = self.resize, self.ctx.params.size
+        rgb = image.dtype == torch.float32 and image.shape[1] == 3  # noqa: PLR2004 - norm_cl: float32 RGB
+        if tr is None or not (rgb and tr.antialias_supported(image, (s, s))):
+            return super().__call__(image, trimap)
+        part = torch.empty((len(image), tr.blocks((s, s))), device=image.device)
+        y = self._nets(tr.norm_cl(tr.antialias(image, (s, s), part), part, _TINY, *self.norm))
+        return {"alpha": tr.bilinear(y, image.shape[-2:], norm=tr.minmax(y, _TINY))[:, 0]}  # ty: ignore[invalid-argument-type]
 
 
 class _OneImage(Portable):

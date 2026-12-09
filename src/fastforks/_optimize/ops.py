@@ -51,6 +51,9 @@ PW_WORKSPACE = 1 << 20
 PW_MIN_MACS = 150_000_000  # cuBLASLt 1x1 conv only from this many multiply-adds (smaller: CUTLASS conv)
 PW_MAX_NARROW = 256  # ... and only if min(C, K) <= this
 TC_MAX_C = 48  # small-C KxK convs on the gconv2 kernel (cat2) up to this many input channels
+# gconv2 tiles K by 16 when K % 32 != 0 (48, 80, ...): one A pass per 16 channels; from this much work
+# (output pixels x C) the CUTLASS conv is faster (48 -> 48 3x3: 0.6-0.8x the time; results/kgap_trt/conv_tc_rule)
+TC_NARROW_MAX_WORK = 1 << 19
 STEM_K = (16, 24, 32, 40, 48, 64)  # output channels of the direct stem kernels
 
 
@@ -141,7 +144,9 @@ def conv_tc(
     act: int,
     cfg: int = -1,
 ) -> torch.Tensor:
-    """Dense conv (C % 16 == 0, K % 16 == 0) on the gconv2 kernel."""
+    """Dense conv (C % 16 == 0, K % 16 == 0) on the gconv2 kernel (CUTLASS for big K % 32 == 16 convs)."""
+    if _tc_narrow(x, w, stride):
+        return conv_fused(x, w, bias, None, pad, stride, act)
     return gconv2(x, w, bias, stride, pad, 1, act, cfg)
 
 
@@ -155,7 +160,42 @@ def conv_tc_into(
     out: torch.Tensor,
 ) -> torch.Tensor:
     """`conv_tc` written into the channel slice `out`; returns `out`."""
+    if _tc_narrow(x, w, stride):
+        return conv_fused_into(x, w, bias, None, pad, stride, act, out)
     return gconv2(x, w, bias, stride, pad, 1, act, -1, out)
+
+
+def halo3(
+    x: torch.Tensor, w: torch.Tensor, bias: torch.Tensor | None, res: torch.Tensor | None, act: int, tc: int
+) -> torch.Tensor:
+    """3x3 stride-1 conv, C = K in (32, 48), on halo_conv (gated): the bits of `conv_fused`, `tc` 1: of `conv_tc`."""
+    from fastforks.kernels import halo_conv  # noqa: PLC0415 - a gated library: loaded by the models that opt in
+
+    return halo_conv.conv3(x, w, bias, res, act, 1 if tc and not _tc_narrow(x, w, (1, 1)) else 0)
+
+
+def halo3_into(
+    x: torch.Tensor,
+    w: torch.Tensor,
+    bias: torch.Tensor | None,
+    res: torch.Tensor | None,
+    act: int,
+    tc: int,
+    out: torch.Tensor,
+) -> torch.Tensor:
+    """`halo3` written into the channel slice `out`; returns `out`."""
+    from fastforks.kernels import halo_conv  # noqa: PLC0415
+
+    return halo_conv.conv3(x, w, bias, res, act, 1 if tc and not _tc_narrow(x, w, (1, 1)) else 0, out=out)
+
+
+def _tc_narrow(x: torch.Tensor, w: torch.Tensor, stride: Sequence[int]) -> bool:
+    """gconv2 on 16-channel N tiles (K % 32 != 0, K > 16) with enough work for the CUTLASS conv to win."""
+    k = w.shape[0]
+    if k % 32 == 0 or k == 16:  # noqa: PLR2004 - one 16-channel tile
+        return False
+    n, c, h, wd = x.shape
+    return n * (h // stride[0]) * (wd // stride[1]) * c >= TC_NARROW_MAX_WORK
 
 
 def se_scale(x: torch.Tensor, s: torch.Tensor) -> torch.Tensor:

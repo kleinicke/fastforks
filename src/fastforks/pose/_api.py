@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, TypeAlias, cast
 
 import numpy as np
 
-from fastforks._core import arrays
+from fastforks._core import arrays, cameras
 from fastforks._core import model as core
 from fastforks._core.api import task_api
 from fastforks._core.bench import BenchInputs, BenchSize, input_device, synthetic_image
@@ -20,7 +20,8 @@ from fastforks._core.labels import label_set
 from fastforks._core.lazy import lazy
 from fastforks._core.linux_graph_defaults import PoseBoxes
 from fastforks._core.model import Backend
-from fastforks.pose._runner import PEOPLE
+from fastforks._core.tasks import spec
+from fastforks.pose._runner import PEOPLE, MeshRunner, Pose3DRunner
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -28,11 +29,24 @@ if TYPE_CHECKING:
     import torch
 
     from fastforks.pose._runner import Runner
+    from fastforks.stereo.geometry.mesh import Mesh
 else:
     torch = lazy("torch")
 
 
-__all__ = ["Backend", "PoseModel", "PoseResult", "list_models", "load", "model_card"]
+__all__ = [
+    "Backend",
+    "MHRPoseResult",
+    "Pose3DResult",
+    "PoseMeshResult",
+    "PoseModel",
+    "PoseResult",
+    "SOMAPoseResult",
+    "UncertainPose3DResult",
+    "list_models",
+    "load",
+    "model_card",
+]
 
 TASK = "pose"
 
@@ -78,9 +92,23 @@ SKELETONS: dict[str, tuple[tuple[int, int], ...]] = {  # limbs as keypoint index
         " 41-40 40-39 39-38 38-37"
     ),
 }
+# MHR70 (SAM 3D Body) corresponds keypoint by keypoint to the first 63 of goliath-308; the limbs stay within those
+SKELETONS["mhr-70"] = SKELETONS["goliath-308"]
+SKELETONS["smpl-24"] = _pairs(  # the SMPL kinematic tree
+    "0-1 0-2 0-3 1-4 2-5 3-6 4-7 5-8 6-9 7-10 8-11 9-12 9-13 9-14 12-15 13-16 14-17 16-18 17-19 18-20 19-21 20-22 21-23"
+)
+SKELETONS["soma-77"] = _pairs(  # SOMA-X's public joints without the virtual root, each to its parent
+    "0-1 1-2 2-3 3-4 4-5 5-6 6-7 6-8 6-9 6-10 3-11 11-12 12-13 13-14 14-15 15-16 16-17 17-18 14-19 19-20 "
+    "20-21 21-22 22-23 14-24 24-25 25-26 26-27 27-28 14-29 29-30 30-31 31-32 32-33 14-34 34-35 35-36 "
+    "36-37 37-38 3-39 39-40 40-41 41-42 42-43 43-44 44-45 45-46 42-47 47-48 48-49 49-50 50-51 42-52 52-53 "
+    "53-54 54-55 55-56 42-57 57-58 58-59 59-60 60-61 42-62 62-63 63-64 64-65 65-66 0-67 67-68 68-69 69-70 "
+    "70-71 0-72 72-73 73-74 74-75 75-76"
+)
 
 BoxesLike: TypeAlias = "torch.Tensor | np.ndarray | Sequence[Sequence[float]] | Instances"
 """Person boxes `[P, 4]` `(x0, y0, x1, y1)` in input pixels: a tensor, array, nested list, or a detection result."""
+ArrayLike: TypeAlias = "torch.Tensor | np.ndarray | Sequence[Sequence[float]] | Sequence[Sequence[Sequence[float]]]"
+"""Camera intrinsics `[3, 3]` or `[B, 3, 3]` in pixels: a tensor, array or nested list."""
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -129,11 +157,181 @@ class PoseResult(Instances):
         ]
 
 
+@dataclass(frozen=True, kw_only=True)
+class Pose3DResult(PoseResult):
+    """`PoseResult` with a 3D position per keypoint.
+
+    The 3D positions are in metres with the camera's axes (x right, y down, z forward) around the body's own origin;
+    add `translation` to place them in the camera frame. The camera is the call's `intrinsics=` (the models that take
+    them), else a pinhole with focal length `focal` and the principal point in the image centre.
+
+    Attributes:
+        keypoints_3d: `[P, K, 3]` 3D keypoints (`keypoint_names`).
+        translation: `[P, 3]` body origin in the camera frame.
+        focal: `[P]` focal length (fx) in pixels of the input image.
+    """
+
+    keypoints_3d: torch.Tensor
+    translation: torch.Tensor
+    focal: torch.Tensor
+
+    _per_instance: ClassVar[tuple[str, ...]] = (
+        *PoseResult._per_instance,  # noqa: SLF001
+        "keypoints_3d",
+        "translation",
+        "focal",
+    )
+
+    def to_list(self) -> list[dict[str, Any]]:
+        """`PoseResult.to_list` with `keypoints_3d` (`{name: (x, y, z)}`), `translation` and `focal` per person."""
+        rows = super().to_list()
+        extra = zip(self.keypoints_3d.tolist(), self.translation.tolist(), self.focal.tolist(), strict=True)
+        for row, (points, translation, focal) in zip(rows, extra, strict=True):
+            row["keypoints_3d"] = {n: tuple(xyz) for n, xyz in zip(self.keypoint_names, points, strict=True)}
+            row["translation"] = translation
+            row["focal"] = focal
+        return rows
+
+
+@dataclass(frozen=True, kw_only=True)
+class UncertainPose3DResult(Pose3DResult):
+    """`Pose3DResult` of a model that predicts how far off each keypoint may be (NLF).
+
+    The body's own origin is the pelvis (keypoint 0). `keypoint_scores` is `exp(-keypoint_uncertainties)` and
+    `scores` its mean.
+
+    Attributes:
+        keypoint_uncertainties: `[P, K]` the network's expected error of each keypoint, about metres; lower is better.
+    """
+
+    keypoint_uncertainties: torch.Tensor
+
+    _per_instance: ClassVar[tuple[str, ...]] = (
+        *Pose3DResult._per_instance,  # noqa: SLF001
+        "keypoint_uncertainties",
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class PoseMeshResult(Pose3DResult):
+    """`Pose3DResult` of a body mesh recovery model: also a 3D mesh per person.
+
+    The body model's parameters are on the subclass of its body model (`MHRPoseResult`, `SOMAPoseResult`).
+
+    Attributes:
+        vertices: `[P, V, 3]` mesh vertices, placed like `keypoints_3d`.
+        faces: `[F, 3]` int64 vertex indices of the mesh, the same for every person.
+    """
+
+    vertices: torch.Tensor
+    faces: torch.Tensor
+
+    _per_instance: ClassVar[tuple[str, ...]] = (*Pose3DResult._per_instance, "vertices")  # noqa: SLF001
+
+    def mesh(self, person: int = 0) -> Mesh:
+        """The mesh of one person in the camera frame (`vertices + translation`), to `save` as `.ply`, `.glb`, ...
+
+        Args:
+            person: Index of the person.
+
+        Raises:
+            IndexError: No such person.
+        """
+        from fastforks.stereo.geometry.mesh import Mesh  # noqa: PLC0415 - mesh results only
+
+        one = self[person]
+        if arrays.is_tensor(one.vertices):  # NumPy outputs stay NumPy (no torch)
+            one = one.to("cpu")
+        return Mesh(one.vertices[0] + one.translation[0], one.faces)
+
+
+@dataclass(frozen=True, kw_only=True)
+class MHRPoseResult(PoseMeshResult):
+    """`PoseMeshResult` with the parameters of the MHR body model (SAM 3D Body).
+
+    Attributes:
+        global_rot: `[P, 3]` root rotation (euler angles, radians).
+        body_pose: `[P, 133]` body pose parameters.
+        hand_pose: `[P, 108]` hand pose parameters, left then right.
+        scale_params: `[P, 28]` skeleton scale components.
+        shape_params: `[P, 45]` identity shape components.
+        expression_params: `[P, 72]` face expression components.
+        model_params: `[P, 204]` the parameters the body model was posed with.
+        joint_coords: `[P, J, 3]` skeleton joint positions.
+        joint_rotations: `[P, J, 3, 3]` global joint rotations.
+        hand_boxes: `[P, 2, 4]` boxes `(x0, y0, x1, y1)` of the left and right hand in input pixels.
+        hands_used: `[P, 2]` bool: whether the hand decoder's result of the left / right hand was used.
+    """
+
+    global_rot: torch.Tensor
+    body_pose: torch.Tensor
+    hand_pose: torch.Tensor
+    scale_params: torch.Tensor
+    shape_params: torch.Tensor
+    expression_params: torch.Tensor
+    model_params: torch.Tensor
+    joint_coords: torch.Tensor
+    joint_rotations: torch.Tensor
+    hand_boxes: torch.Tensor
+    hands_used: torch.Tensor
+
+    _per_instance: ClassVar[tuple[str, ...]] = (
+        *PoseMeshResult._per_instance,  # noqa: SLF001
+        "global_rot",
+        "body_pose",
+        "hand_pose",
+        "scale_params",
+        "shape_params",
+        "expression_params",
+        "model_params",
+        "joint_coords",
+        "joint_rotations",
+        "hand_boxes",
+        "hands_used",
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class SOMAPoseResult(PoseMeshResult):
+    """`PoseMeshResult` with the parameters of the SOMA body model (GEM-X).
+
+    Attributes:
+        local_rotations: `[P, 77, 3, 3]` each keypoint joint's rotation relative to its parent and SOMA's reference
+            pose; the first is the body's orientation in the camera frame.
+        shape_params: `[P, 128]` identity coefficients.
+        scale_params: `[P, 57]` skeleton scales: the global scale (always 1), then 56 bone scales.
+    """
+
+    local_rotations: torch.Tensor
+    shape_params: torch.Tensor
+    scale_params: torch.Tensor
+
+    _per_instance: ClassVar[tuple[str, ...]] = (
+        *PoseMeshResult._per_instance,  # noqa: SLF001
+        "local_rotations",
+        "shape_params",
+        "scale_params",
+    )
+
+
+# the result class of a 3D model, by the label set of its keypoints
+_RESULTS_3D: dict[str, type[Pose3DResult]] = {
+    "mhr-70": MHRPoseResult,
+    "smpl-24": UncertainPose3DResult,
+    "soma-77": SOMAPoseResult,
+}
+
+
 class PoseModel(core.Model):
     """A loaded pose estimator. Call it with an image (or a batch) and, for top-down models, the person boxes.
 
+    3D models return `Pose3DResult`s: body mesh recovery ones `PoseMeshResult`s (`MHRPoseResult`, `SOMAPoseResult`),
+    NLF `UncertainPose3DResult`s.
+
     `module()` (portable) is the network on person crops: RGB `[B, 3, h, w]` in `[0, 1]` at the network size (e.g.
-    256x192) -> heatmaps `[B, K, h / 4, w / 4]`; the cropping and the keypoint decoding are not part of it.
+    256x192) -> heatmaps `[B, K, h / 4, w / 4]`; the cropping and the keypoint decoding are not part of it. Mesh
+    models return their network's outputs instead (GEM-X: SOMA parameters, with CLIFF box features `[B, 3]` as a
+    second input; SAM 3D Body: the backbone's crop features), the body model stays outside.
 
     Besides the attributes of `fastforks.Model`:
 
@@ -144,9 +342,10 @@ class PoseModel(core.Model):
     """
 
     _list_images = 1
-    _per_input = ("boxes",)
+    _per_input = ("boxes", "intrinsics")
 
     _runner: Runner
+    _extra: Mapping[str, tuple[int, ...]]  # per-person shapes of the 3D outputs (`Pose3DRunner`), else empty
 
     def __init__(self, runner: Runner, backend: Backend, options: Mapping[str, Any]) -> None:
         """Wrap a runner (built by `load`)."""
@@ -154,10 +353,24 @@ class PoseModel(core.Model):
         names = self.variant.output_info["label_set"]
         self.keypoint_names = label_set(names)
         self.skeleton = SKELETONS[names]  # a new label set comes with its limbs
+        self._result_3d = _RESULTS_3D.get(names)  # and a new 3D model with its result class
         self.needs_boxes = runner.needs_boxes
+        self._extra = runner.extra_shapes if isinstance(runner, Pose3DRunner) else {}
+
+    def example_inputs(
+        self, height: int | None = None, width: int | None = None, *, batch: int = 1
+    ) -> tuple[torch.Tensor, ...]:
+        """Example crops for `module()`, plus the runner's further inputs (`example_extras`: GEM-X's CLIFF features)."""
+        crops = super().example_inputs(height, width, batch=batch)
+        extras = getattr(self._runner, "example_extras", None)
+        return crops if extras is None else (*crops, *extras(crops[0]))
 
     def __call__(
-        self, image: ImageLike, *, boxes: BoxesLike | Sequence[BoxesLike] | None = None
+        self,
+        image: ImageLike,
+        *,
+        boxes: BoxesLike | Sequence[BoxesLike] | None = None,
+        intrinsics: ArrayLike | None = None,
     ) -> PoseResult | list[PoseResult]:
         """Estimate the keypoints of the people in an image.
 
@@ -166,21 +379,30 @@ class PoseModel(core.Model):
             boxes: Top-down models: one box per person, `[P, 4]` `(x0, y0, x1, y1)` in input pixels (a tensor, array,
                 list, or a `fastforks.detection` result); a batch takes a list with one per image. `[]` (no people)
                 gives an empty result.
+            intrinsics: The camera of 3D models that place people in it (SAM 3D Body, GEM-X): `[3, 3]` pixel matrix
+                `[[fx, s, cx], [0, fy, cy], [0, 0, 1]]` (OpenCV), one for all images, or `[B, 3, 3]` one per image of
+                a batch (a list of images takes a list). `None`: the model's default camera (see its card).
 
         Returns:
             One `PoseResult` (the people in box order); a batch (BHWC / BCHW) gives a list with one per image.
 
         Raises:
-            InputError: Unsupported image, missing, malformed or flipped boxes, or boxes for a model that finds the
-                people itself.
+            InputError: Unsupported image, missing, malformed or flipped boxes, boxes for a model that finds the
+                people itself, or invalid intrinsics or intrinsics for a model that takes none.
         """
-        x = to_rgb_batch(image, self._device)
+        x = to_rgb_batch(image, self._device, keep_uint8=self._runner.uint8_input)
         batch = is_batch(image)
         per_image = self._boxes(boxes, x.shape[0], batch=batch)
-        if self._runner.batch == 1 or x.shape[0] == 1:
+        cams = self._intrinsics(intrinsics, x.shape[0])
+        if self._runner.batch == 1 or x.shape[0] == 1 or cams is not None:
             box_input = PoseBoxes(image, boxes) if not batch and arrays.is_tensor(boxes) else None
-            outs = [
-                self._raw(x[i : i + 1], b, graph_input=image if b is None else box_input)
+            outs = [  # the camera is graph data (copied into the captured inputs), not part of the workload
+                self._raw(
+                    x[i : i + 1],
+                    b,
+                    graph_input=image if b is None else box_input,
+                    intrinsics=None if cams is None else cams[i],
+                )
                 for i, b in enumerate(per_image)
             ]
         elif not self.needs_boxes:
@@ -189,6 +411,15 @@ class PoseModel(core.Model):
             outs = self._raw_batch(x, per_image)
         results = [self._result(out, b) for out, b in zip(outs, per_image, strict=True)]
         return results if batch else results[0]
+
+    def _intrinsics(self, k: ArrayLike | None, n: int) -> torch.Tensor | None:
+        """The checked cameras `[n, 3, 3]` of a call (NumPy for an array runner), or `None` for the default."""
+        if k is None:
+            return None
+        if not self._runner.takes_intrinsics:
+            msg = f"{self.variant.ref} does not use camera intrinsics; call it without them"
+            raise InputError(msg)
+        return cameras.intrinsics_input(k, n, self._device)
 
     def _boxes(self, boxes: Any, n: int, *, batch: bool) -> list[torch.Tensor | None]:  # noqa: ANN401
         if not self.needs_boxes:
@@ -214,22 +445,32 @@ class PoseModel(core.Model):
 
     def _empty(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
         k = len(self.keypoint_names)
+        shapes: dict[str, tuple[int, ...]] = {"keypoints": (k, 2), "keypoint_scores": (k,), "scores": (), **self._extra}
+        bools = spec(TASK).bool_outputs
         if self._arrays:
             return {  # ty: ignore[invalid-return-type] - an array runner: NumPy where the base is torch-typed
-                "keypoints": np.zeros((0, k, 2), np.float32),
-                "keypoint_scores": np.zeros((0, k), np.float32),
-                "scores": np.zeros(0, np.float32),
+                name: np.zeros((0, *shape), bool if name in bools else np.float32) for name, shape in shapes.items()
             }
-        return {"keypoints": x.new_zeros(0, k, 2), "keypoint_scores": x.new_zeros(0, k), "scores": x.new_zeros(0)}
+        return {
+            name: x.new_zeros((0, *shape), dtype=torch.bool if name in bools else torch.float32)
+            for name, shape in shapes.items()
+        }
 
     def _raw(
-        self, x: torch.Tensor, boxes: torch.Tensor | None, *, graph_input: object = None
+        self,
+        x: torch.Tensor,
+        boxes: torch.Tensor | None,
+        *,
+        graph_input: object = None,
+        intrinsics: torch.Tensor | None = None,
     ) -> dict[str, torch.Tensor]:
         if boxes is not None and boxes.shape[0] == 0:
             return self._empty(x)
         _check_fractions(x, boxes)
         with self._session(graph_input=graph_input):
-            return self._runner(x, boxes)
+            if intrinsics is None:
+                return self._runner(x, boxes)
+            return self._runner(x, boxes, intrinsics=intrinsics)  # ty: ignore[unknown-argument] - `takes_intrinsics`
 
     def _raw_images(self, x: torch.Tensor) -> list[dict[str, torch.Tensor]]:
         """A one-stage runner on a batch: `batch` images per `estimate_batch` call (`None`: as `batch_pixels` allow)."""
@@ -268,26 +509,38 @@ class PoseModel(core.Model):
         k = len(self.keypoint_names)
         p = out["keypoints"].shape[0]
         shapes = {"keypoints": (p, k, 2), "keypoint_scores": (p, k), "boxes": (p, 4), "scores": (p,)}
+        shapes |= {name: (p, *shape) for name, shape in self._extra.items()}
         out = self._check_outputs(out, shapes)
-        return PoseResult(
-            keypoints=out["keypoints"],
-            keypoint_scores=out["keypoint_scores"],
-            boxes=out["boxes"] if boxes is None else _copy(boxes),  # not the caller's (a view of their input)
-            scores=out["scores"],
-            keypoint_names=self.keypoint_names,
-            skeleton=self.skeleton,
-            model=self.variant.ref,
-            backend=self.backend,
-            options=self.options,
-        )
+        fields: dict[str, Any] = {
+            "keypoints": out["keypoints"],
+            "keypoint_scores": out["keypoint_scores"],
+            "boxes": out["boxes"] if boxes is None else _copy(boxes),  # not the caller's (a view of their input)
+            "scores": out["scores"],
+            "keypoint_names": self.keypoint_names,
+            "skeleton": self.skeleton,
+            "model": self.variant.ref,
+            "backend": self.backend,
+            "options": self.options,
+        }
+        if not self._extra:
+            return PoseResult(**fields)
+        fields |= {name: out[name] for name in self._extra}
+        if isinstance(self._runner, MeshRunner):
+            fields["faces"] = _copy(self._runner.faces)  # the result owns its arrays
+        return cast("type[Pose3DResult]", self._result_3d)(**fields)
 
 
 def _copy(boxes: Any) -> Any:  # noqa: ANN401 - tensor or array
     return boxes.copy() if isinstance(boxes, np.ndarray) else boxes.clone()
 
 
+_BOX_LIMIT = 1e18  # far beyond any image; crop centres, padded sizes and areas stay finite in float32
+
+
 def _check_fractions(x: torch.Tensor, boxes: torch.Tensor | None) -> None:
-    if boxes is not None and min(x.shape[-2:]) >= 32 and float(boxes.max()) <= 1:  # noqa: PLR2004 - fractions
+    if boxes is None or min(x.shape[-2:]) < 32:  # noqa: PLR2004 - tiny images have such boxes
+        return
+    if float(boxes.min()) >= -1 and float(boxes.max()) <= 1:  # fractions (a normalised detector output)
         warnings.warn(
             "all boxes are <= 1: they are pixels of the image, not fractions (multiply by the width / height)",
             stacklevel=5,
@@ -319,10 +572,9 @@ def _boxes_tensor(value: Any, device: torch.device) -> torch.Tensor:  # noqa: AN
         msg = f"boxes must be a real [P, 4] array (x0, y0, x1, y1), got {t.dtype} {list(t.shape)}"
         raise InputError(msg)
     t = t.astype(np.float32)
-    with np.errstate(over="ignore", invalid="ignore"):
-        if not np.isfinite(t).all() or not np.isfinite(t[:, 2:] - t[:, :2]).all():
-            msg = "boxes has non-finite values (or a width / height that overflows float32)"
-            raise InputError(msg)
+    if not (np.abs(t) < _BOX_LIMIT).all():  # NaN compares false
+        msg = f"boxes has non-finite values or values beyond +-{_BOX_LIMIT:g} (padding the crop would overflow)"
+        raise InputError(msg)
     if bad := np.flatnonzero((t[:, 2] < t[:, 0]) | (t[:, 3] < t[:, 1])).tolist():
         msg = f"boxes are (x0, y0, x1, y1) with x1 >= x0 and y1 >= y0; box {bad[0]} is {t[bad[0]].tolist()}"
         raise InputError(msg)

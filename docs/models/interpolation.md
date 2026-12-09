@@ -12,16 +12,16 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 
 | model | commercial | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
 |---|---|---|---|
-| [`ema-vfi`](#ema_vfi) | yes | 185, 1.6x | 2102, 0.49x |
-| [`ema-vfi-small`](#ema_vfi) | yes | 84.4, 1.4x | 1914, 0.8x |
-| [`ema-vfi-small-t`](#ema_vfi) | yes | 84.3, 1.4x | 1914, 0.8x |
-| [`ema-vfi-t`](#ema_vfi) | yes | 207, 1.4x | 3566, 0.83x |
-| [`film`](#film) | yes | 328, 1.4x | 2942, 0.83x |
-| [`gimm-vfi-r`](#gimm_vfi) | no | 1521 | 5282 |
-| [`gimm-vfi-r-p`](#gimm_vfi) | no | 1520 | 5282 |
-| [`rife-4.25`](#rife) | yes | 21.9, 1.1x | 636, 0.55x |
-| [`rife-4.25-lite`](#rife) | yes | 19.4, 1.1x | 596, 0.49x |
-| [`rife-4.26`](#rife) | yes | 22.0, 1.1x | 636, 0.55x |
+| [`ema-vfi`](#ema_vfi) | yes | 125, 2.4x | 2560, 0.6x |
+| [`ema-vfi-small`](#ema_vfi) | yes | 47.5, 2.6x | 1638, 0.69x |
+| [`ema-vfi-small-t`](#ema_vfi) | yes | 47.5, 2.4x | 1638, 0.69x |
+| [`ema-vfi-t`](#ema_vfi) | yes | 126, 2.3x | 2560, 0.6x |
+| [`film`](#film) | yes | 201, 2.3x | 3454, 0.97x |
+| [`gimm-vfi-r`](#gimm_vfi) | no | 850 | 4956 |
+| [`gimm-vfi-r-p`](#gimm_vfi) | no | 851 | 4956 |
+| [`rife-4.25`](#rife) | yes | 18.3, 1.3x | 686, 0.59x |
+| [`rife-4.25-lite`](#rife) | yes | 14.6, 1.5x | 656, 0.54x |
+| [`rife-4.26`](#rife) | yes | 18.3, 1.3x | 686, 0.59x |
 
 <a id="ema_vfi"></a>
 
@@ -33,10 +33,10 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `ema-vfi` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 296<br>233<br>185<br>165<br>124 | 3940 / 4290<br>1659 / 2082<br>1659 / 2102<br>3325 / 3542<br>1719 / 1786 |
-| `ema-vfi-small` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 121<br>89.4<br>84.4<br>59.6<br>43.7 | 2272 / 2384<br>1614 / 1792<br>271 / 1914<br>1809 / 1890<br>1018 / 1110 |
-| `ema-vfi-t` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 287<br>233<br>207<br>165<br>125 | 3940 / 4290<br>2827 / 3184<br>368 / 3566<br>3325 / 3702<br>1719 / 1766 |
-| `ema-vfi-small-t` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 114<br>89.4<br>84.3<br>59.8<br>43.4 | 2272 / 2384<br>1614 / 1792<br>271 / 1914<br>1809 / 1890<br>1018 / 1110 |
+| `ema-vfi` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 296<br>225<br>125<br>165<br>124 | 3940 / 4290<br>1681 / 3300<br>1610 / 2560<br>3325 / 3542<br>1719 / 1786 |
+| `ema-vfi-small` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 121<br>85.8<br>47.5<br>59.6<br>43.7 | 2272 / 2384<br>1022 / 1904<br>1010 / 1638<br>1809 / 1890<br>1018 / 1110 |
+| `ema-vfi-t` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 287<br>225<br>126<br>165<br>125 | 3940 / 4290<br>1681 / 3300<br>1610 / 2560<br>3325 / 3702<br>1719 / 1766 |
+| `ema-vfi-small-t` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 114<br>85.7<br>47.5<br>59.8<br>43.4 | 2272 / 2384<br>1022 / 1904<br>1010 / 1638<br>1809 / 1890<br>1018 / 1110 |
 
 <details><summary>Details</summary>
 
@@ -46,7 +46,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/MCG-NJU/EMA-VFI/blob/75b6f6a889e695df875e103374040d47a4cfac7c/LICENSE ; https://github.com/MCG-NJU/EMA-VFI/blob/75b6f6a889e695df875e103374040d47a4cfac7c/README.md (checkpoints: https://drive.google.com/drive/folders/16jUa3HkQ85Z5lb5gce1yoaWkP-rdCd0o)
 - Training data: Vimeo-90K (septuplets / triplets for frame interpolation) (README: the fixed-time models train on Vimeo-90K triplets (train.py); the arbitrary-time `_t` models are evaluated on 4x / 8x benchmarks, their training data is not stated (the paper: Vimeo-90K septuplets).)
 - Options: `cuda_graphs` = True (speed only), `tta` = False
-- Kernel libraries: `cudnn_hacc`, `ema_warp`
+- Kernel libraries: `cudnn_hacc`, `ema_warp`, `sr_ops`, `fvm_conv`, `fvm_extra`, `fvm_mb`, `fvm_r3`
 - Variants: `ema-vfi`, `ema-vfi-small`, `ema-vfi-t`, `ema-vfi-small-t`
 - Outputs: frame
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -56,7 +56,6 @@ Commercial use: yes.
 - `ema-vfi-t` 1080x1920, first call: portable + torch.compile 85 s (cold Inductor cache), TensorRT fp16 92 s (ONNX + engine).
 - `ema-vfi-small-t` 1080x1920, first call: portable + torch.compile 78 s (cold Inductor cache), TensorRT fp16 69 s (ONNX + engine).
 - `ema-vfi` original 1080x1920: torch.autocast(float16) around the call; upstream MultiScaleFlow as Model.inference (no TTA), timestep 0.5, BGR, replicate pad to 32
-- `ema-vfi` portable 1080x1920, kernels 1080x1920: FP16 native path with reused attention and flow buffers. Synthetic and three labeled DAVIS outputs match the previous path bitwise.
 - `ema-vfi-small` original 1080x1920: torch.autocast(float16) around the call; upstream MultiScaleFlow as Model.inference (no TTA), timestep 0.5, BGR, replicate pad to 32
 - `ema-vfi-t` original 1080x1920: torch.autocast(float16) around the call; upstream MultiScaleFlow as Model.inference (no TTA), timestep 0.5, BGR, replicate pad to 32
 - `ema-vfi-small-t` original 1080x1920: torch.autocast(float16) around the call; upstream MultiScaleFlow as Model.inference (no TTA), timestep 0.5, BGR, replicate pad to 32
@@ -85,10 +84,10 @@ CPU, float32: max |diff| <= 5e-05 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `ema-vfi` | 0.00019 / 0.00066 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `ema_warp@4974d6834555:sm_120` |
-| `ema-vfi-small` | 0.00018 / 0.00058 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `ema_warp@4974d6834555:sm_120` |
-| `ema-vfi-t` | 0.00019 / 0.00073 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `ema_warp@4974d6834555:sm_120` |
-| `ema-vfi-small-t` | 0.00018 / 0.0006 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `ema_warp@4974d6834555:sm_120` |
+| `ema-vfi` | 0.00018 / 0.00061 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `ema_warp@4974d6834555:sm_120`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `sr_ops@bdc1ebcdeb83:sm_120` |
+| `ema-vfi-small` | 0.00018 / 0.00058 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `ema_warp@4974d6834555:sm_120`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `sr_ops@bdc1ebcdeb83:sm_120` |
+| `ema-vfi-t` | 0.0002 / 0.0008 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `ema_warp@4974d6834555:sm_120`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `sr_ops@bdc1ebcdeb83:sm_120` |
+| `ema-vfi-small-t` | 0.00019 / 0.00065 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `ema_warp@4974d6834555:sm_120`, `fvm_conv@f1d064e539e1:sm_120`, `fvm_extra@3208ce525a91:sm_120`, `fvm_mb@720dd3f29bf7:sm_120`, `fvm_r3@f54eb890e23c:sm_120`, `sr_ops@bdc1ebcdeb83:sm_120` |
 
 ### Limitations
 
@@ -106,7 +105,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `film` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 464<br>412<br>328<br>332<br>189 | 2953 / 3556<br>2397 / 2702<br>2397 / 2942<br>2666 / 3192<br>2658 / 2658 |
+| `film` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 464<br>412<br>201<br>332<br>189 | 2953 / 3556<br>2397 / 2702<br>1966 / 3454<br>2666 / 3192<br>2658 / 2658 |
 
 <details><summary>Details</summary>
 
@@ -116,14 +115,14 @@ Commercial use: yes.
 - Licence evidence: https://github.com/dajes/frame-interpolation-pytorch/blob/33bf477ea2c65a2ed1b5f2280ee1f02be06910e8/LICENSE ; https://github.com/dajes/frame-interpolation-pytorch/releases/tag/v1.0.2 ; https://github.com/google-research/frame-interpolation/blob/69f8708f08e62c2edf46a27616a4bfcf083e2076/README.md
 - Training data: Vimeo-90K (septuplets / triplets for frame interpolation) (google-research/frame-interpolation README "Datasets": Vimeo-90K triplets are the training set (film_net-Style.gin).)
 - Options: `cuda_graphs` = True (speed only)
-- Kernel libraries: `cudnn_hacc`, `ema_warp`
+- Kernel libraries: `cudnn_hacc`, `ema_warp`, `sr_conv`
 - Variants: `film`
 - Outputs: frame
 - Input size: any H x W >= 64, padded to a multiple of 64
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `film` 1988x2880 (13.0 GiB peak allocated, 15.3 reserved)
 - `film` 1080x1920, first call: portable + torch.compile 41 s (cold Inductor cache), TensorRT fp16 203 s (ONNX + engine).
 - `film` original 1080x1920: the authors' mixed-precision option (float16); the TorchScript release as inference.py, dt 0.5, zero pad to 64 (centred), --fp16: model.half()
-- `film` portable 1080x1920, kernels 1080x1920: FP16 native path with compact CUDA tap indices and shorter warp and fusion buffer lifetimes. Synthetic, three labeled DAVIS clips and an odd two-item input matched the previous output bitwise.
+- `film` portable 1080x1920: FP16 native path with compact CUDA tap indices and shorter warp and fusion buffer lifetimes. Synthetic, three labeled DAVIS clips and an odd two-item input matched the previous output bitwise.
 - `film` load / first call: original 0.29 s / 0.946 s, portable 0.43 s / 0.418 s, kernels 0.65 s / 0.334 s
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
 
@@ -144,7 +143,7 @@ CPU, float32: max |diff| <= 5e-05 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `film` | 0.00024 / 0.00099 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `ema_warp@4974d6834555:sm_120` |
+| `film` | 0.00024 / 0.00099 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `ema_warp@4974d6834555:sm_120`, `sr_conv@131811dfa1c4:sm_120` |
 
 </details>
 
@@ -158,9 +157,9 @@ Commercial use: **no** (code: LicenseRef-noncommercial (noncommercial); weights:
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `gimm-vfi-r` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | OOM<br>2528<br>1521<br>1498<br>public API unavailable | –<br>5394 / 6518<br>4511 / 5282<br>12051 / 12880<br>– |
-| `gimm-vfi-r-p` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | OOM<br>2528<br>1520<br>1498<br>fails: unsupported: the exported graph has a scatter_add node (redu | –<br>5394 / 6518<br>4511 / 5282<br>12051 / 12880<br>– |
-| `gimm-vfi-r-p` | synthetic (480x854) | original<br>portable<br>kernels<br>TensorRT fp32 | 498<br>467<br>289<br>1190 (RAFT feature and context encoders with eager flow update and synthesis) | 2820 / 3246<br>1574 / 1674<br>1388 / 1598<br>3592 / 6000 |
+| `gimm-vfi-r` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | OOM<br>2509<br>850<br>1498<br>public API unavailable | –<br>5409 / 6224<br>3330 / 4956<br>12051 / 12880<br>– |
+| `gimm-vfi-r-p` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | OOM<br>2510<br>851<br>1498<br>fails: unsupported: the exported graph has a scatter_add node (redu | –<br>5409 / 6224<br>3330 / 4956<br>12051 / 12880<br>– |
+| `gimm-vfi-r-p` | synthetic (480x854) | original<br>portable<br>kernels<br>TensorRT fp32 | 498<br>382<br>164<br>1190 (RAFT feature and context encoders with eager flow update and synthesis) | 2820 / 3246<br>1330 / 2282<br>1253 / 1690<br>3592 / 6000 |
 
 <details><summary>Details</summary>
 
@@ -170,19 +169,15 @@ Commercial use: **no** (code: LicenseRef-noncommercial (noncommercial); weights:
 - Licence evidence: https://github.com/GSeanCDAT/GIMM-VFI/blob/dbc56449994a3c2e045d46fd46bed570239913f8/LICENSE ; https://github.com/GSeanCDAT/GIMM-VFI/blob/dbc56449994a3c2e045d46fd46bed570239913f8/README.md (weights: https://huggingface.co/GSean/GIMM-VFI)
 - Training data: Vimeo-90K (septuplets / triplets for frame interpolation) (configs/gimmvfi/gimmvfi_r_arb.yaml: Vimeo-90K septuplets with arbitrary-time targets; the RAFT flow estimator starts from the raft-things checkpoint (FlyingChairs + FlyingThings3D).)
 - Options: `cuda_graphs` = True (speed only)
-- Kernel libraries: `raft_flow`, `cudnn_hacc`, `ema_warp`, `gimm_splat`
+- Kernel libraries: `raft_flow`, `cudnn_hacc`, `cutlass_conv`, `ema_warp`, `gimm_splat`, `sr_conv`, `sr_ops`
 - Variants: `gimm-vfi-r`, `gimm-vfi-r-p`
-- Public TensorRT export is unavailable for `gimm-vfi-r` (the full FP32 engine diverges on pixels; the fixed RAFT encoder stage also loses 0.094 dB PSNR on one of 172 DAVIS triplets).
+- Public TensorRT export is unavailable for `gimm-vfi-r` (the full FP32 engine diverges on pixels; the fixed RAFT encoder stage also loses 0.094 dB PSNR on one of 172 DAVIS triplets. TensorRT 11.4 parses the scatter-add splat and builds at 512 x 960, but at 1080 x 1920 the Myelin autotuner asks for a 21.3 GB buffer (Error 9, User allocator error allocating 21309161472-byte buffer) and no implementation is found for the ForeignNode; optimization levels 1 and 3, workspaces of 1 to 4 GiB and no aux streams did not change it).
 - Outputs: frame
 - Input size: any H x W >= 128, padded to a multiple of 32
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `gimm-vfi-r` 1024x2048 (13.4 GiB peak allocated, 14.5 reserved); `gimm-vfi-r-p` 1024x2048 (13.0 GiB peak allocated, 14.2 reserved)
 - `gimm-vfi-r` 1080x1920, first call: portable + torch.compile 307 s (cold Inductor cache).
 - `gimm-vfi-r-p` 1080x1920, first call: portable + torch.compile 307 s (cold Inductor cache).
 - `gimm-vfi-r-p` 480x854, first call: TensorRT fp32 17 s (ONNX + engine).
-- `gimm-vfi-r` portable 1080x1920: Releases consumed full-resolution fusion and flow buffers. Both checkpoints gave bitwise-identical results using matched softsplat activations.
-- `gimm-vfi-r` kernels 1080x1920: One RAFT feature-encoder pass supplies both directions. The deterministic 480x854 output matched exactly and paired DAVIS PSNR changes stay below 0.00004 dB.
-- `gimm-vfi-r-p` portable 1080x1920: Releases consumed full-resolution fusion and flow buffers. Both checkpoints gave bitwise-identical results using matched softsplat activations.
-- `gimm-vfi-r-p` kernels 1080x1920: Current shared RAFT input feature encoding and final-only upsampling masks.
 - `gimm-vfi-r-p` original 480x854: torch.autocast(float16) around the call; upstream GIMMVFI_R forward as video_Nx.py, time 0.5, ds_factor 1.0, replicate pad to 32, cupy softsplat
 - `gimm-vfi-r` load / first call: original 2.05 s / 1.336 s (480x854), portable 0.27 s / 2.622 s, kernels 0.59 s / 1.631 s
 - `gimm-vfi-r-p` load / first call: original 2.96 s / 1.438 s (480x854), portable 0.27 s / 0.997 s (480x854), kernels 0.58 s / 0.684 s (480x854)
@@ -207,8 +202,8 @@ CPU, float32: max |diff| <= 5e-05 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `gimm-vfi-r` | 6e-05 / 0.00046 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `ema_warp@4974d6834555:sm_120`, `gimm_splat@f7d0093919e2:sm_120`, `raft_flow@639b3b16ea48:sm_120` |
-| `gimm-vfi-r-p` | 5e-05 / 0.00029 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `ema_warp@4974d6834555:sm_120`, `gimm_splat@f7d0093919e2:sm_120`, `raft_flow@639b3b16ea48:sm_120` |
+| `gimm-vfi-r` | 7e-05 / 0.00049 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `ema_warp@4974d6834555:sm_120`, `gimm_splat@f7d0093919e2:sm_120`, `raft_flow@65ccfc926459:sm_120`, `sr_conv@131811dfa1c4:sm_120`, `sr_ops@bdc1ebcdeb83:sm_120` |
+| `gimm-vfi-r-p` | 6e-05 / 0.00034 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `ema_warp@4974d6834555:sm_120`, `gimm_splat@f7d0093919e2:sm_120`, `raft_flow@65ccfc926459:sm_120`, `sr_conv@131811dfa1c4:sm_120`, `sr_ops@bdc1ebcdeb83:sm_120` |
 
 ### Limitations
 
@@ -228,9 +223,9 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `rife-4.25` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 24.5<br>25.0<br>21.9<br>44.9<br>17.6 | 987 / 1154<br>570 / 616<br>561 / 636<br>1094 / 1234<br>696 / 714 |
-| `rife-4.26` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 24.2<br>25.0<br>22.0<br>44.5<br>17.6 | 1004 / 1154<br>570 / 616<br>561 / 636<br>1094 / 1234<br>696 / 714 |
-| `rife-4.25-lite` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 21.3<br>21.1<br>19.4<br>42.3<br>14.1 | 1012 / 1214<br>551 / 616<br>545 / 596<br>1061 / 1374<br>696 / 714 |
+| `rife-4.25` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 24.5<br>23.4<br>18.3<br>44.9<br>17.6 | 987 / 1154<br>610 / 654<br>581 / 686<br>1094 / 1234<br>696 / 714 |
+| `rife-4.26` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 24.2<br>23.4<br>18.3<br>44.5<br>17.6 | 1004 / 1154<br>610 / 654<br>581 / 686<br>1094 / 1234<br>696 / 714 |
+| `rife-4.25-lite` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 21.3<br>19.0<br>14.6<br>42.3<br>14.1 | 1012 / 1214<br>576 / 624<br>564 / 656<br>1061 / 1374<br>696 / 714 |
 
 <details><summary>Details</summary>
 
@@ -249,11 +244,8 @@ Commercial use: yes.
 - `rife-4.26` 1080x1920, first call: portable + torch.compile 35 s (cold Inductor cache), TensorRT fp16 55 s (ONNX + engine).
 - `rife-4.25-lite` 1080x1920, first call: portable + torch.compile 35 s (cold Inductor cache), TensorRT fp16 50 s (ONNX + engine).
 - `rife-4.25` original 1080x1920: the authors' mixed-precision option (float16); upstream Practical-RIFE Model.inference, timestep 0.5, zero pad to 128, inference_video.py --fp16: half default dtype, model and input
-- `rife-4.25` portable 1080x1920, kernels 1080x1920: Releases the high-resolution input at each refinement block after its strided stem.
 - `rife-4.26` original 1080x1920: the authors' mixed-precision option (float16); upstream Practical-RIFE Model.inference, timestep 0.5, zero pad to 128, inference_video.py --fp16: half default dtype, model and input
-- `rife-4.26` portable 1080x1920, kernels 1080x1920: Releases the high-resolution input at each refinement block after its strided stem.
 - `rife-4.25-lite` original 1080x1920: the authors' mixed-precision option (float16); upstream Practical-RIFE Model.inference, timestep 0.5, zero pad to 128, inference_video.py --fp16: half default dtype, model and input
-- `rife-4.25-lite` portable 1080x1920, kernels 1080x1920: Releases the high-resolution input at each refinement block after its strided stem.
 - `rife-4.25` load / first call: original 1.42 s / 0.265 s, portable 0.16 s / 0.447 s, kernels 1.5 s / 0.203 s
 - `rife-4.26` load / first call: original 0.18 s / 0.046 s, portable 0.16 s / 0.334 s, kernels 0.29 s / 0.215 s
 - `rife-4.25-lite` load / first call: original 0.18 s / 0.12 s, portable 0.24 s / 0.273 s, kernels 0.6 s / 0.195 s

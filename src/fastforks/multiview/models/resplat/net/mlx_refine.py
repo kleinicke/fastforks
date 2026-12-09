@@ -30,7 +30,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from fastforks._core import mlx as mlx_core
-from fastforks._core.mlx import metal_kernel, mx
+from fastforks._core.mlx import metal_kernel, mx, runtime_sizes
 from fastforks.shared import mlx_flow as mf
 
 if TYPE_CHECKING:
@@ -61,11 +61,13 @@ _RENDER_CONSTS = (
 _PROJECT = metal_kernel(
     name="resplat_project",
     header=_RENDER_CONSTS,
-    input_names=["means", "scales", "rot", "opac", "sh", "src_r", "w2c", "kin", "cam", "nf"],
+    input_names=["means", "scales", "rot", "opac", "sh", "src_r", "w2c", "kin", "cam", "nf", "dims"],
     output_names=["depth", "data", "rect"],
     source="""
         // one thread: Gaussian i in view v (render.py `_project` and the SH colour)
         uint i = thread_position_in_grid.x, v = thread_position_in_grid.y;
+        // image, tile grid, Gaussians per view: runtime values (template values compile a kernel per image size)
+        const int H = dims[0], W = dims[1], TW = dims[2], TH = dims[3], NPV = dims[4];
         int n = means_shape[0];
         if (int(i) >= n) return;
         size_t o = size_t(v) * n + i;
@@ -110,8 +112,8 @@ _PROJECT = metal_kernel(
             for (int s = 0; s < 3; ++s) t1[r][s] = rv[r][0] * w[0][s] + rv[r][1] * w[1][s] + rv[r][2] * w[2][s];
         for (int r = 0; r < 3; ++r)
             for (int s = 0; s < 3; ++s) cc[r][s] = t1[r][0] * rv[s][0] + t1[r][1] * rv[s][1] + t1[r][2] * rv[s][2];
-        const device float* kv = kin + 4 * v;
-        float fx = kv[0], fy = kv[1], cx = kv[2], cy = kv[3];
+        // indexed, not a pointer: the 4 values of a single view are bound as `constant`
+        float fx = kin[4 * v], fy = kin[4 * v + 1], cx = kin[4 * v + 2], cy = kin[4 * v + 3];
         float tfx = 0.5f * float(W) / fx, tfy = 0.5f * float(H) / fy;
         float tx = z * clamp(x / z, -(cx / fx + 0.3f * tfx), (float(W) - cx) / fx + 0.3f * tfx);
         float ty = z * clamp(y / z, -(cy / fy + 0.3f * tfy), (float(H) - cy) / fy + 0.3f * tfy);
@@ -168,11 +170,12 @@ _PROJECT = metal_kernel(
 
 _ISECT = metal_kernel(
     name="resplat_isect",
-    input_names=["order", "rect", "off"],
+    input_names=["order", "rect", "off", "dims"],
     output_names=["keys"],
     source="""
         // one thread: the depth-rank r Gaussian of view v writes one key per touched tile
         uint r = thread_position_in_grid.x, v = thread_position_in_grid.y;
+        const int TW = dims[2], TH = dims[3];
         int n = order_shape[1];
         if (int(r) >= n) return;
         size_t o = size_t(v) * n + r;
@@ -189,12 +192,13 @@ _ISECT = metal_kernel(
 _RASTER = metal_kernel(
     name="resplat_raster",
     header=_RENDER_CONSTS,
-    input_names=["keys", "ranges", "order", "data"],
+    input_names=["keys", "ranges", "order", "data", "dims"],
     output_names=["image"],
     source="""
         // one threadgroup: one 16 x 16 tile of view v; one thread: one pixel, composited front to back
         uint2 gp = thread_position_in_grid.xy;
         uint v = thread_position_in_grid.z;
+        const int TW = dims[2], TH = dims[3];
         uint2 tg = threadgroup_position_in_grid.xy;
         uint lid = thread_position_in_threadgroup.y * TILE + thread_position_in_threadgroup.x;
         int n = order_shape[1];
@@ -334,9 +338,7 @@ def render(
     n = vs * npv
     tw, th = -(-w // TILE), -(-h // TILE)
     v = cams["w2c"].shape[0]
-    consts = [
-        ("H", h), ("W", w), ("TW", tw), ("TH", th), ("NPV", npv), ("TILE", TILE),
-    ]  # fmt: skip
+    dims = runtime_sizes(h, w, tw, th, npv)
     depth, data, rect = _PROJECT(
         inputs=[
             means.reshape(n, 3),
@@ -349,8 +351,9 @@ def render(
             cams["kin"],
             cams["cam"],
             cams["nf"],
+            dims,
         ],
-        template=consts,
+        template=[("TILE", TILE)],
         grid=(n, v, 1),
         threadgroup=(256, 1, 1),
         output_shapes=[(v, n), (v, n, 9), (v, n, 4)],
@@ -364,8 +367,8 @@ def render(
     tiles = v * tw * th
     if total:
         (keys,) = _ISECT(
-            inputs=[order, rect, (end - cnt).astype(mx.int64)],
-            template=[("TW", tw), ("TH", th), ("KT", kt)],
+            inputs=[order, rect, (end - cnt).astype(mx.int64), dims],
+            template=[("KT", kt)],
             grid=(n, v, 1),
             threadgroup=(256, 1, 1),
             output_shapes=[(total,)],
@@ -380,8 +383,8 @@ def render(
     hi = mx.cumsum(per)
     ranges = mx.stack((hi - per, hi), -1)
     (image,) = _RASTER(
-        inputs=[keys, ranges, order, data],
-        template=[("TW", tw), ("TH", th), ("TILE", TILE), ("KT", kt)],
+        inputs=[keys, ranges, order, data, dims],
+        template=[("TILE", TILE), ("KT", kt)],
         grid=(tw * TILE, th * TILE, v),
         threadgroup=(TILE, TILE, 1),
         output_shapes=[(v, th * TILE, tw * TILE, 3)],

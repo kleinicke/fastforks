@@ -26,10 +26,8 @@ fp16; kernels adds cuDNN fp16-accumulate convs and fp16-accumulate GEMMs. The Ga
 from __future__ import annotations
 
 import functools
-import math
 from collections.abc import Callable
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import torch
@@ -46,31 +44,42 @@ from fastforks._core.volume_ops import warp_dot
 from fastforks.kernels import mvsplat_corr
 from fastforks.kernels.cudnn_hacc import conv_half_acc
 from fastforks.multiview._runner import Forward, Runner, f64, invert, project_harmonics
+from fastforks.multiview._swin import swin_transformer, window_attention
 from fastforks.shared import mlx_wrap
-from fastforks.shared.group_norm import fast_group_norms
+from fastforks.shared.group_norm import fast_group_norms, fuse_group_silu
+from fastforks.shared.instance_norm import fuse_unimatch_encoder
 
-from .net.backbone.multiview_transformer import MultiViewFeatureTransformer
+from .harmonics import polynomials
+from .net.backbone.multiview_transformer import (
+    MultiViewFeatureTransformer,
+    TransformerLayer,
+    generate_shift_window_attn_mask,
+)
 from .net.backbone.unimatch.backbone import CNNEncoder
 from .net.backbone.unimatch.position import PositionEmbeddingSine
 from .net.backbone.unimatch.utils import merge_splits, split_feature
 from .net.costvolume.ldm_unet.unet import QKVAttentionLegacy, UNetModel
+from .params import (
+    CANDIDATES,
+    FEATURES,
+    MEAN,
+    NEAR,
+    RAW_DIM,
+    SCALE_MAX,
+    SCALE_MIN,
+    SH,
+    SH_DEGREE,
+    SPLITS,
+    STD,
+    Params,
+    network_size,
+)
 
 if TYPE_CHECKING:
     import contextlib
 
     from fastforks.multiview._runner import Context
 
-MULTIPLE = 16  # fixed: 1/4 features, 2 x 2 attention splits, the U-Nets' downsamplings
-FEATURES = 128  # fixed: the released config (d_feature)
-CANDIDATES = 128  # fixed: inverse-depth candidates (num_depth_candidates)
-SPLITS = 2  # fixed: multiview_trans_attn_split
-SH_DEGREE = 4  # fixed: the released config (gaussian_adapter.sh_degree)
-SH = (SH_DEGREE + 1) ** 2  # fixed: SH coefficients per channel
-RAW_DIM = 2 + 3 + 4 + 3 * SH  # fixed: pixel offset, scales, rotation (x y z w), SH
-SCALE_MIN, SCALE_MAX = 0.5, 15.0  # fixed: gaussian_scale_min / max
-NEAR = 1.0  # fixed: the scene is scaled so that near = 1 (upstream's re10k training bounds: near 1, far 100)
-MEAN = (0.485, 0.456, 0.406)  # fixed: ImageNet normalisation of the UniMatch backbone
-STD = (0.229, 0.224, 0.225)
 DEPTH_CHUNK = 32  # fixed: a memory bound (depth candidates warped at once, [V, C, D, h, w] volume)
 
 
@@ -80,19 +89,6 @@ Accumulate = Callable[[torch.Tensor, torch.Tensor, torch.Tensor, int], None]  # 
 def cuda_accumulate(feat: torch.Tensor, grid: torch.Tensor, out: torch.Tensor, offset: int) -> None:
     """`mvsplat_corr.accumulate` with the grid in the features' (CUDA autocast) precision, as `grid_sample` takes it."""
     mvsplat_corr.accumulate(feat, grid.to(feat.dtype), out, offset)
-
-
-@dataclass(frozen=True)
-class Params:
-    """Load options."""
-
-    long_side: int  # network long side (both sides rounded to multiples of 16)
-
-
-def network_size(h: int, w: int, long_side: int) -> tuple[int, int]:
-    """Network input size for an `h x w` image: long side `long_side`, both sides multiples of 16."""
-    s = long_side / max(h, w)
-    return (max(MULTIPLE, round(h * s / MULTIPLE) * MULTIPLE), max(MULTIPLE, round(w * s / MULTIPLE) * MULTIPLE))
 
 
 def _unet(channels: int, attention: tuple[int, ...], mult: tuple[int, ...]) -> UNetModel:
@@ -293,35 +289,8 @@ def normalized_intrinsics(k: torch.Tensor, h: int, w: int) -> torch.Tensor:
 
 
 def _y(d: torch.Tensor) -> list[torch.Tensor]:
-    """`e3nn`'s real spherical harmonics of degrees 1-4 (component normalisation) of unit vectors `[..., 3]`."""
-    x, y, z = d.unbind(-1)
-    r2, r3, r5, r6, r7 = (math.sqrt(n) for n in (2, 3, 5, 6, 7))
-    r14, r15, r21, r42, r70, r105, r168, r210 = (math.sqrt(n) for n in (14, 15, 21, 42, 70, 105, 168, 210))
-    y2, x2z2 = y * y, x * x + z * z
-    s2 = (r15 * x * z, r15 * x * y, r5 * (y2 - x2z2 / 2), r15 * y * z, r15 / 2 * (z * z - x * x))
-    s3 = (
-        r42 / 6 * (s2[0] * z + s2[4] * x),
-        r7 * s2[0] * y,
-        r168 / 8 * (4 * y2 - x2z2) * x,
-        r7 / 2 * y * (2 * y2 - 3 * x2z2),
-        r168 / 8 * z * (4 * y2 - x2z2),
-        r7 * s2[4] * y,
-        r42 / 6 * (s2[4] * z - s2[0] * x),
-    )
-    s4 = (
-        3 / 4 * r2 * (s3[0] * z + s3[6] * x),
-        3 / 4 * s3[0] * y + 3 / 8 * r6 * s3[1] * z + 3 / 8 * r6 * s3[5] * x,
-        -3 / 56 * r14 * s3[0] * z + 3 / 14 * r21 * s3[1] * y + 3 / 56 * r210 * s3[2] * z + 3 / 56 * r210 * s3[4] * x
-        + 3 / 56 * r14 * s3[6] * x,
-        -3 / 56 * r42 * s3[1] * z + 3 / 28 * r105 * s3[2] * y + 3 / 28 * r70 * s3[3] * x + 3 / 56 * r42 * s3[5] * x,
-        -3 / 28 * r42 * s3[2] * x + 3 / 7 * r7 * s3[3] * y - 3 / 28 * r42 * s3[4] * z,
-        -3 / 56 * r42 * s3[1] * x + 3 / 28 * r70 * s3[3] * z + 3 / 28 * r105 * s3[4] * y - 3 / 56 * r42 * s3[5] * z,
-        -3 / 56 * r14 * s3[0] * x - 3 / 56 * r210 * s3[2] * x + 3 / 56 * r210 * s3[4] * z + 3 / 14 * r21 * s3[5] * y
-        - 3 / 56 * r14 * s3[6] * z,
-        -3 / 8 * r6 * s3[1] * x + 3 / 8 * r6 * s3[5] * z + 3 / 4 * s3[6] * y,
-        3 / 4 * r2 * (-s3[0] * x + s3[6] * z),
-    )  # fmt: skip
-    return [torch.stack((r3 * x, r3 * y, r3 * z), -1), *(torch.stack(s, -1) for s in (s2, s3, s4))]
+    """`harmonics.polynomials` of unit vectors `[..., 3]`."""
+    return polynomials(d, torch.stack)
 
 
 def _directions() -> tuple[torch.Tensor, list[torch.Tensor]]:
@@ -517,18 +486,42 @@ def _hacc_convs(module: nn.Module) -> int:
     return n
 
 
+def _transformer_forward(
+    self: MultiViewFeatureTransformer, multi_view_features: list[torch.Tensor], attn_num_splits: int
+) -> list[torch.Tensor]:
+    """`MultiViewFeatureTransformer.forward` (swin): no `[N * B, N - 1, L, C]` key / value stacks per layer."""
+    _, _, h, w = multi_view_features[0].shape
+    if attn_num_splits != SPLITS:
+        msg = f"MVSplat kernels: {attn_num_splits} attention splits, built for {SPLITS}"
+        raise ValueError(msg)
+    hs, ws = h // SPLITS, w // SPLITS
+    mask = generate_shift_window_attn_mask(
+        input_resolution=(h, w), window_size_h=hs, window_size_w=ws, shift_size_h=hs // 2, shift_size_w=ws // 2,
+        device=multi_view_features[0].device,
+    )  # fmt: skip
+    return swin_transformer(self.layers, multi_view_features, num_splits=SPLITS, mask=mask)
+
+
 class Kernels(_Base):
-    """fp16: cuDNN fp16-accumulate convs and fp16-accumulate GEMMs."""
+    """fp16: cuDNN fp16-accumulate convs, fp16-accumulate GEMMs, the swin windows as one fused attention."""
 
     def __init__(self, ctx: Context) -> None:  # noqa: D107
         super().__init__(ctx)
-        from fastforks.kernels import cudnn_hacc  # noqa: PLC0415 - kernels only
+        from fastforks.kernels import cudnn_hacc, group_silu  # noqa: PLC0415 - kernels only
 
         cudnn_hacc.load(ctx.device)
         self.net.fused_correlation = cuda_accumulate
+        fuse_unimatch_encoder(self.net)  # the CNN's instance norms + ReLU / residual tails on fastbb, NHWC
+        group_silu.load(ctx.device)
+        fuse_group_silu(self.net)  # the refiner UNet's GroupNorm + SiLU pairs, fp16 NHWC in one pass
         if _hacc_convs(self.net) == 0:
             msg = "MVSplat kernels: no conv routed through cudnn_hacc"
             raise RuntimeError(msg)
+        for layer in self.net.modules():
+            if isinstance(layer, TransformerLayer):
+                override(layer, window_attention, "window_attention")
+            elif isinstance(layer, MultiViewFeatureTransformer):
+                override(layer, _transformer_forward)
 
     def forward(
         self, images: torch.Tensor, intrinsics: torch.Tensor, cam_to_world: torch.Tensor, depth_range: torch.Tensor
@@ -554,93 +547,7 @@ class MetalKernels(Portable):
         return Runner.module(self)
 
 
-class _MlxPortable(Runner):
-    """Apple MLX: the network written in MLX operations and Metal kernels (`mlx_net`) from the checkpoint's tensors."""
-
-    intrinsics = "required"
-    cam_to_world = "required"
-    depth_range = "required"
-    per_view = True
-    min_views = 2
-    batch = None
-    Params = Params
-    dtypes = ("float32", "float16")
-    module = Runner.module  # the MLX network is not exportable
-    CACHE_MB: ClassVar[dict[str, int]] = {"*": 128}  # the buffer cache this mode asks for, by variant ('*': all)
-
-    def __init__(self, ctx: Context) -> None:
-        """The MLX network from the conversion cache (the first load converts the checkpoint's weights)."""
-        super().__init__(ctx)
-        from fastforks.shared import mlx_port  # noqa: PLC0415 - imports mlx
-
-        from . import mlx_net  # noqa: PLC0415 - imports mlx
-
-        def encoder() -> dict[str, Any]:
-            sd = ctx.state_dict(key="state_dict")
-            return {k.removeprefix("encoder."): v for k, v in sd.items() if k.startswith("encoder.")}
-
-        self.mlx = mlx_port.recorded(
-            ctx,
-            mlx_net.LAYOUT,
-            lambda sd: mlx_net.MlxMvsplat(sd, ctx.dtype),
-            real=encoder,
-            skeleton=encoder,
-            sources=mlx_net.SOURCES,
-        )
-        if mb := self.CACHE_MB.get(ctx.variant.id, self.CACHE_MB.get("*", 0)):  # held while this runner lives
-            from fastforks._core.mlx import request_cache  # noqa: PLC0415 - MLX only
-
-            request_cache(self, mb)
-
-    def __call__(
-        self,
-        images: torch.Tensor,
-        intrinsics: torch.Tensor | None,
-        cam_to_world: torch.Tensor | None,
-        depth_range: torch.Tensor | None,
-    ) -> dict[str, torch.Tensor]:
-        """`_Base.forward` with the network in MLX: depth and confidence of every view and the scene's Gaussians."""
-        if intrinsics is None or cam_to_world is None or depth_range is None:  # the core checks required inputs
-            msg = "MVSplat needs intrinsics, cam_to_world and depth_range"
-            raise RuntimeError(msg)
-        from fastforks._core.mlx import to_mx, to_torch  # noqa: PLC0415 - imports mlx
-
-        n, _, h0, w0 = images.shape
-        hn, wn = network_size(h0, w0, self.ctx.params.long_side)
-        x = images.float()
-        if (hn, wn) != (h0, w0):
-            x = F.interpolate(x, (hn, wn), mode="bicubic", align_corners=False, antialias=True).clamp(0, 1)
-        k = normalized_intrinsics(intrinsics, h0, w0)
-        c2w = cam_to_world.float()
-        s = NEAR / depth_range[0].float()  # the network is not scale invariant: depth residuals in 1 / scene units
-        net_c2w = c2w.clone()
-        net_c2w[:, :3, 3] *= s
-        near, far = (depth_range[i].float().mul(s).expand(n) for i in (0, 1))
-        depth, prob, opacity, raw = self.mlx(
-            to_mx(x.contiguous()),
-            k.double().numpy(),
-            net_c2w.double().numpy(),
-            near.double().numpy(),
-            far.double().numpy(),
-        )
-        depth = to_torch(depth) / s
-        raw = to_torch(raw).permute(0, 3, 1, 2)
-
-        def up(t: torch.Tensor) -> torch.Tensor:
-            return F.interpolate(t.float(), (h0, w0), mode="bilinear", align_corners=False)[:, 0]
-
-        return {"depth": up(depth[:, None]), "confidence": up(to_torch(prob)[:, None])} | gaussians(
-            raw, depth, to_torch(opacity), k, c2w
-        )
-
-
-RUNNERS = {
-    "portable": Portable,
-    "kernels": Kernels,
-    "kernels_mps": MetalKernels,
-    "portable_mlx": _MlxPortable,
-    "kernels_mlx": _MlxPortable,
-}
+RUNNERS = {"portable": Portable, "kernels": Kernels, "kernels_mps": MetalKernels}  # MLX: `mlx.RUNNERS` (torch-free)
 # FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the graph port the hand-written network replaced
 _Mlx = mlx_wrap.port(Portable, kernels_fp16_only=True)
 GRAPH_RUNNERS = {"portable_mlx": _Mlx, "kernels_mlx": _Mlx}

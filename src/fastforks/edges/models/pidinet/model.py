@@ -7,6 +7,10 @@ detect size (`edges._runner.to_detect`), BGR, divided by 255; the fused (last) s
 
 `portable`: the pixel-difference convolutions converted to plain 3x3 / 5x5 depthwise convolutions at load
 (`PDCBlock_converted`, the authors' re-parameterization; the same function), fp32 or fp16 (channels-last on CUDA).
+`kernels` (fp16 CUDA): channels zero-padded to multiples of 8 (60 -> 64, 120 -> 128, 240 -> 256), each depthwise conv
+and its ReLU one `fvm_conv` dwconv, each 1x1 conv with its residual add in the epilogue (`conv_fused`), the attention
+applied to the 1-channel MapReduce output instead of the 24-channel map (network at 512 x 896 11.69 -> 8.20 ms,
+RTX 5060 Ti).
 
 `portable_mlx` / `kernels_mlx`: the hand-written MLX network (`mlx_net`); `FASTFORKS_MLX_GRAPH=1` builds the graph
 translation of `portable` (`GRAPH_RUNNERS`) instead.
@@ -17,7 +21,9 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import torch
+import torch.nn.functional as F
 
+from fastforks._optimize import conv_ops
 from fastforks.edges._runner import Forward, Runner, safe_step, to_detect, to_detect_cuda, to_input
 from fastforks.shared import mlx_wrap
 
@@ -81,24 +87,103 @@ class Portable(Runner):
         x = self._detect(image, self.ctx.params.short_side).flip(1) / 255  # upstream feeds BGR
         if self.cl:
             x = x.contiguous(memory_format=torch.channels_last)
-        edge = self.net(x.to(self.dtype))[-1][:, 0].float()
+        edge = self._edge(x.to(self.dtype))[:, 0].float()
         if self.ctx.params.apply_filter:
             edge = (edge > 0.5).float()  # noqa: PLR2004 - upstream's threshold
         if self.ctx.params.safe:
             edge = safe_step(edge)
         return {"edges": to_input(edge, image)}
 
+    def _edge(self, x: torch.Tensor) -> torch.Tensor:
+        """The fused sigmoid map `[B, 1, H, W]` of the BGR input `x` in [0, 1]."""
+        return self.net(x)[-1]
+
     def module(self) -> torch.nn.Module:
         """The network with its pre- and post-processing: `[B, 3, H, W]` in `[0, 1]` -> edges `[B, H, W]`."""
         return Forward(self.net, lambda _net, image: self(image)["edges"])
 
 
+_CL = torch.channels_last
+
+
+def _pad(w: torch.Tensor | None, *sizes: int) -> torch.Tensor | None:
+    """`w` zero-padded to `sizes` in its leading dimensions (channels-last if 4-D)."""
+    if w is None:
+        return None
+    out = w.new_zeros(*sizes, *w.shape[len(sizes) :])
+    out[tuple(slice(n) for n in w.shape[: len(sizes)])] = w
+    return out.contiguous(memory_format=_CL) if out.dim() == 4 else out  # noqa: PLR2004 - conv weights
+
+
+def _up8(c: int) -> int:
+    return -(-c // 8) * 8
+
+
+class _Net:
+    """PiDiNet's fused map on `fvm_conv` (fp16, channels padded to multiples of 8; the padding stays zero)."""
+
+    def __init__(self, net: PiDiNet) -> None:
+        """Padded copies of `net`'s weights."""
+        w = net.init_block.weight
+        self.init = (_pad(w, _up8(w.shape[0])), net.init_block.padding)
+        self.blocks = []
+        for name in ("block1_1", "block1_2", "block1_3", *(f"block{s}_{j}" for s in (2, 3, 4) for j in range(1, 5))):
+            b = getattr(net, name)
+            ci, co = _up8(b.conv1.weight.shape[0]), _up8(b.conv2.weight.shape[0])
+            dw = _pad(b.conv1.weight[:, 0], ci).permute(1, 2, 0).contiguous()  # [R, S, C]  # ty: ignore[unresolved-attribute]
+            sc = (_pad(b.shortcut.weight, co, ci), _pad(b.shortcut.bias, co)) if b.stride > 1 else None
+            self.blocks.append((dw, b.conv1.padding, _pad(b.conv2.weight, co, ci), sc))
+        self.branches = []
+        for cd, sa, mr in zip(net.dilations, net.attentions, net.conv_reduces, strict=True):
+            w1 = cd.conv1.weight  # ty: ignore[unresolved-attribute]
+            dil = [
+                (c.weight.contiguous(memory_format=_CL), c.padding, c.dilation)  # ty: ignore[call-non-callable, unresolved-attribute]
+                for c in (cd.conv2_1, cd.conv2_2, cd.conv2_3, cd.conv2_4)
+            ]
+            self.branches.append((_pad(w1, w1.shape[0], _up8(w1.shape[1])), cd.conv1.bias, dil, sa, mr.conv))  # ty: ignore[invalid-argument-type, not-subscriptable, unresolved-attribute]
+        self.classifier = net.classifier
+
+    def __call__(self, x: torch.Tensor) -> torch.Tensor:
+        """The fused sigmoid map `[B, 1, H, W]` of the fp16 BGR input `x` in [0, 1]."""
+        size = x.shape[2:]
+        x = F.conv2d(x.contiguous(memory_format=_CL), self.init[0], None, 1, self.init[1])  # ty: ignore[no-matching-overload]
+        feats = []
+        for dw, pad, w2, sc in self.blocks:
+            if sc is not None:  # stride 2: max pool, 1x1 shortcut
+                feats.append(x)
+                x = conv_ops.maxpool(x, (2, 2), (2, 2), (0, 0))
+            y = conv_ops.dwconv(x, dw, None, (1, 1), pad, 1)  # + ReLU
+            res = x if sc is None else conv_ops.conv_fused(x, *sc, None, (0, 0), (1, 1), 0)  # ty: ignore[invalid-argument-type]
+            x = conv_ops.conv_fused(y, w2, None, res, (0, 0), (1, 1), 0)  # ty: ignore[invalid-argument-type]
+        feats.append(x)
+        maps = []
+        for xi, (w1, b1, dil, sa, reduce) in zip(feats, self.branches, strict=True):  # CDCM, CSAM, MapReduce
+            h = conv_ops.conv_fused(F.relu(xi), w1, b1, None, (0, 0), (1, 1), 0)  # ty: ignore[invalid-argument-type]
+            s = F.conv2d(h, dil[0][0], None, 1, dil[0][1], dil[0][2])  # ty: ignore[no-matching-overload]
+            for w, p, d in dil[1:]:
+                s += F.conv2d(h, w, None, 1, p, d)  # ty: ignore[no-matching-overload]
+            att = torch.sigmoid(sa.conv2(sa.conv1(F.relu(s))))  # ty: ignore[call-non-callable]
+            e = F.conv2d(s, reduce.weight).mul_(att).add_(reduce.bias.view(1, -1, 1, 1))  # reduce(s * att)  # ty: ignore[call-non-callable, no-matching-overload, unresolved-attribute]
+            maps.append(F.interpolate(e, size, mode="bilinear", align_corners=False))
+        return torch.sigmoid(self.classifier(torch.cat(maps, 1)))
+
+
 class Kernels(Portable):
-    """Use fused OpenCV-compatible edge preprocessing on CUDA."""
+    """Fused OpenCV-compatible edge preprocessing on CUDA; fp16 CUDA: the network on `fvm_conv` (`_Net`)."""
 
     module = Runner.module
 
     _detect = staticmethod(to_detect_cuda)
+
+    def __init__(self, ctx: Context) -> None:
+        """The network, and its `fvm_conv` form for fp16 CUDA."""
+        super().__init__(ctx)
+        with torch.no_grad():
+            self.fast = _Net(self.net) if self.dtype == torch.float16 and self.cl else None
+
+    def _edge(self, x: torch.Tensor) -> torch.Tensor:
+        """`Portable._edge`, on `fvm_conv` for fp16 CUDA."""
+        return super()._edge(x) if self.fast is None else self.fast(x)
 
 
 RUNNERS = {"portable": Portable, "kernels": Kernels}

@@ -1,18 +1,19 @@
 """Sapiens2 fp16 kernels.
 
 The attention input (q / k RMSNorm, RoPE, repeated key / value heads) and the decoder's InstanceNorm + SiLU, with the
-roundings of the portable path.
+roundings of the portable path. `FastBlocks` runs the block GEMMs on `vit_gemm` (fp16 accumulation, the residual,
+LayerScale and SwiGLU in the GEMM epilogues) and the attention on fastbb `Flash64`.
 """
 
 from pathlib import Path
 from typing import Any
 
 import torch
-import torch.nn.functional as F
 from torch import nn
 
-from fastforks._core.kernels import CubinModule, cubin_library, linear
-from fastforks.kernels import swiglu
+from fastforks._core.kernels import CubinModule, cubin_library, half_rate_fp32_acc, linear
+from fastforks.kernels import cudnn_hacc, vit_gemm
+from fastforks.kernels.fastbb import Flash64
 
 SIGNATURES = {
     "qkv_prep": "ppppppppiiiifl",
@@ -71,7 +72,10 @@ class FastBlocks:
     """The fused fp16 transformer block and decoder normalisation of the Sapiens2 families (any `Backbone`).
 
     Packs each block's q / k / v projections into one matrix (the originals become views of it), so one GEMM
-    produces all three; `block` is `Layer.forward` with the fused steps and `norm_act` is InstanceNorm + SiLU.
+    produces all three, and reorders the SwiGLU gate / up rows in place for the `vit_gemm` epilogue (the block's own
+    `ffn.forward` is not usable afterwards); `block` is `Layer.forward` with the fused steps and `norm_act` is
+    InstanceNorm + SiLU; `deconv` / `conv` run the decoder convolutions with fp16 accumulation on GeForce cards
+    (cuDNN, twice the fp32-accumulate rate there; each is followed by an InstanceNorm).
     """
 
     def __init__(
@@ -83,9 +87,10 @@ class FastBlocks:
         eps: float,
     ) -> None:
         """Load the kernels and pack the projections of `blocks` (their weights must be fp16 on `device`)."""
-        self.ops, self.swiglu = load(device), swiglu.load(device)
+        self.ops, self.vit, self.flash = load(device), vit_gemm.load(device), Flash64("hh")
         self.sin, self.cos = (t.contiguous() for t in rope)
         self.extra, self.eps = extra, eps
+        self.hacc = half_rate_fp32_acc(device)
         for layer in blocks:
             a: Any = layer.attn
             if a.wq.weight.shape[0] // a.heads != HEAD_DIM:
@@ -98,24 +103,37 @@ class FastBlocks:
             for m, w, bias in zip(parts, a.wqkv.split(sizes), a.bqkv.split(sizes), strict=True):
                 m.weight = nn.Parameter(w, requires_grad=False)  # views of the packed matrix
                 m.bias = nn.Parameter(bias, requires_grad=False)
+            a.gamma32 = a.gamma.weight.float().contiguous()
+            w12: Any = layer.ffn.w12  # ty: ignore[unresolved-attribute]
+            w12.weight = nn.Parameter(vit_gemm.swiglu_rows(w12.weight), requires_grad=False)
+            w12.bias = nn.Parameter(vit_gemm.swiglu_rows(w12.bias), requires_grad=False)
 
     def block(self, layer: Any, t: torch.Tensor) -> torch.Tensor:  # noqa: ANN401 - a `Layer` of any Sapiens2 `net`
         """`Layer.forward` of one block with the fused steps (`t` is not modified)."""
         a, f = layer.attn, layer.ffn
         b, n, c = t.shape
-        qkv = F.linear(layer.ln1(t), a.wqkv, a.bqkv)
+        qkv = self.vit.gemm(layer.ln1(t), a.wqkv, a.bqkv)
         q, k, v = qkv_prep(
             self.ops, qkv, a.q_norm.weight, a.k_norm.weight, self.sin, self.cos, a.heads, a.kv, self.extra, self.eps
         )
         del qkv
-        o = F.scaled_dot_product_attention(q, k, v).transpose(1, 2).reshape(b, n, c)
-        t = t.addcmul(a.proj(o), a.gamma.weight)
-        packed = F.linear(layer.ln2(t), f.w12.weight, f.w12.bias)
-        hidden = packed.new_empty((b, n, packed.shape[-1] // 2))
-        pairs = hidden.numel() // 2
-        self.swiglu.launch("swiglu", *linear(pairs), packed, hidden, hidden.shape[-1] // 2, pairs)
-        return t.add_(f.w3(hidden))
+        o = self.flash(q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2), HEAD_DIM**-0.5).view(b, n, c)
+        t = self.vit.gemm(o, a.proj.weight, a.proj.bias, scale=a.gamma32, res=t)
+        hidden = self.vit.gemm(layer.ln2(t), f.w12.weight, f.w12.bias, swiglu=True)
+        return self.vit.gemm(hidden, f.w3.weight, f.w3.bias, res=t, out=t)
 
     def norm_act(self, x: torch.Tensor, eps: float) -> torch.Tensor:
         """The decoder's InstanceNorm + SiLU of a channels-last map, in place."""
         return inorm_silu_(self.ops, x, eps)
+
+    def deconv(self, x: torch.Tensor, w: torch.Tensor) -> torch.Tensor:
+        """The decoder's transposed convolution (stride 2, padding 1) of a channels-last map."""
+        if self.hacc:
+            return cudnn_hacc.deconv_half_acc(x, w, (1, 1), (2, 2))
+        return torch.nn.functional.conv_transpose2d(x, w, None, 2, 1)
+
+    def conv(self, x: torch.Tensor, w: torch.Tensor, bias: torch.Tensor | None, pad: int = 0) -> torch.Tensor:
+        """A decoder convolution (stride 1) of a channels-last map."""
+        if self.hacc:
+            return cudnn_hacc.conv_half_acc(x, w, bias, (pad, pad), (1, 1))
+        return torch.nn.functional.conv2d(x, w, bias, padding=pad)
