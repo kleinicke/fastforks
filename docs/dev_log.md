@@ -66,9 +66,23 @@ growth blocks are 212-308 wide, no kernel), peak reserved down up to 34 %; error
 25 model files had their own `Conv2d` override around `cudnn_hacc.conv_half_acc` (`_hacc_conv` / `_hacc_forward`)
 and 6 of them the same router (`_hacc_convs`, md5-identical; lingbot_map and resplat imported theirs from vggt /
 depthsplat). They are now `cudnn_hacc.module_conv` (bias added after the conv), `module_conv_fused_bias` (bias in
-cuDNN's conv + bias plan) and `route_convs(module, *, fuse_bias=False)` (every fp16 groups-1, dilation-1,
-zero-numeric-padding conv, weight channels-last). Each family keeps the bias variant it measured as faster; the
+cuDNN's conv + bias plan) and `route_convs(module)` (every fp16 groups-1, dilation-1, zero-numeric-padding conv,
+weight channels-last). Each family keeps the bias variant it measured as faster; the
 input cast `x.half()` is a no-op for fp16. Bit-identical: the kernels-mode goldens of all 27 affected families pass unchanged,
 `test_route_convs_runs_the_plain_convs_as_module_conv` checks the helpers against the old direct call. Left as they
 are: restormer (fuses only 1x1), film ("same" padding), gimm_vfi (reflect padding), metric3d's router (LoRA convs
 with `r == 0`), `_optimize/fold.py` (BN-fold workstream).
+
+## Wider Swin MLP kernels, HAT OCAB, bias in the conv plan (2026-12-09)
+
+`swin_mlp` now also covers DRCT's dense growth widths 212 / 244 / 276 / 308 (padded to 224 / 256 / 288 / 320, warps
+8 / 6 / 5 / 4 to fit 99 KB of shared memory). From C 224 up the A rows are reloaded from shared memory per k step
+(`AREG` false) instead of held in registers: it frees registers (C 240 3.74 -> 3.61 ms; C 192 keeps registers, 2.22
+vs 2.35); C 320 sums fc2 in fp32 (the fp16 sums spill). Per width vs the unfused MLP: 1.10-1.81x, 547-794 -> 109-159
+MB. HAT's OCAB (the overlapping cross-attention block) runs its MLP half on the same kernel; `residual_mlp_`'s
+fallback no longer calls `drop_path`, which OCAB lacks. Kernels mode: DRCT -5.1 / -5.3 %, HAT -1.8 / -2.0 %,
+SwinIR-L -1.4 % (peak alloc DRCT +10 / +19 MB of padded weights, reserved HAT -78 MB). The bias in cuDNN's conv plan
+was A/B-measured for every `module_conv` family (A1 / B / A2): faster for all 8 `route_convs` families (anysplat,
+mvsplat, megaflow, vggt, lingbot-map -0.8..-2.5 %; depthsplat, recover, resplat already fused), so `route_convs`
+always fuses; geocalib was 3.8 % faster but moved its focal length 0.2 % (golden fails), nafnet mixed, span / dat /
+realesr-general no gain: they keep the bias after the conv. results/kopt_2026-12-09/swin_mlp_wide.md.

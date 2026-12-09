@@ -27,7 +27,7 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`gmflow-scale2-regrefine6-things`](#gmflow) | yes | 4.915 | 754, 2.9x | 1724, 0.2x |
 | [`gmflow-scale2-sintel`](#gmflow) | yes | 1.975 † | 451, 3.6x | 1684, 0.2x |
 | [`gmflow-scale2-things`](#gmflow) | yes | 6.747 | 451, 3.5x | 1684, 0.2x |
-| [`megaflow`](#megaflow) | yes | 1.714 † | 619, 2.6x | 2890, 0.33x |
+| [`megaflow`](#megaflow) | yes | 1.714 † | 610, 2.6x | 2726, 0.31x |
 | [`memflow`](#memflow) | yes | 4.103 | 504, 6.2x | 2324, 0.15x |
 | [`memflow-kitti`](#memflow) | yes | 0.600 † | 504, 6.4x | 2324, 0.15x |
 | [`memflow-sintel`](#memflow) | yes | 1.218 † | 504, 6.4x | 2324, 0.15x |
@@ -366,7 +366,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `megaflow` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1588<br>1022<br>619<br>917<br>677 | 8230 / 8786<br>2633 / 3050<br>2646 / 2890<br>2611 / 2886<br>9265 / 9300 |
+| `megaflow` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1588<br>1022<br>610<br>917<br>677 | 8230 / 8786<br>2633 / 3050<br>2642 / 2726<br>2611 / 2886<br>9265 / 9300 |
 
 <details><summary>Details</summary>
 

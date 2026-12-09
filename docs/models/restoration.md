@@ -17,11 +17,11 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`dat-2-x4`](#dat) | yes | 707, 6.9x | 1030, 0.41x |
 | [`dat-light-x4`](#dat) | yes | 104, 21.1x | 382, 0.23x |
 | [`dat-x4`](#dat) | yes | 867, 11.0x | 1126, 0.45x |
-| [`drct-l-x4`](#drct) | yes | 1149, 12.8x | 1674, 0.24x |
-| [`drct-x4`](#drct) | yes | 590, 12.7x | 1630, 0.41x |
+| [`drct-l-x4`](#drct) | yes | 1088, 13.5x | 1694, 0.24x |
+| [`drct-x4`](#drct) | yes | 560, 13.4x | 1640, 0.42x |
 | [`gfpgan-v1.4`](#gfpgan) | yes | 11.4, 1.9x | 418, 0.62x |
-| [`hat-s-x4`](#hat) | yes | 528, 4.6x | 914, 0.16x |
-| [`hat-x4`](#hat) | yes | 746, 4.1x | 1164, 0.19x |
+| [`hat-s-x4`](#hat) | yes | 517, 4.6x | 836, 0.15x |
+| [`hat-x4`](#hat) | yes | 733, 4.1x | 1086, 0.18x |
 | [`nafnet-gopro`](#nafnet) | yes | 28.3, 2.2x | 344, 0.56x |
 | [`nafnet-sidd`](#nafnet) | yes | 22.1, 3.2x | 504, 0.69x |
 | [`real-hat-gan-x4`](#hat) | yes | 745, 4.1x | 1164, 0.19x |
@@ -40,9 +40,9 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`swin2sr-x2`](#swin2sr) | yes | 401, 6.4x | 1364, 0.86x |
 | [`swin2sr-x4`](#swin2sr) | yes | 425, 6.9x | 1746, 0.81x |
 | [`swin2sr-x4-real`](#swin2sr) | yes | 433, 5.8x | 1366, 0.51x |
-| [`swinir-l-x4-real`](#swinir) | yes | 677, 5.5x | 1358, 0.49x |
+| [`swinir-l-x4-real`](#swinir) | yes | 667, 5.6x | 1358, 0.49x |
 | [`swinir-m-x2`](#swinir) | yes | 342, 9.5x | 966, 0.53x |
-| [`swinir-m-x4`](#swinir) | yes | 361, 9.7x | 966, 0.47x |
+| [`swinir-m-x4`](#swinir) | yes | 360, 9.7x | 966, 0.47x |
 | [`swinir-m-x4-real`](#swinir) | yes | 374, 6.6x | 966, 0.32x |
 | [`uvdoc`](#uvdoc) | yes | 1.32, 7.2x | 66, 0.7x |
 
@@ -229,8 +229,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `drct-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7492<br>797<br>590<br>618<br>731 | 3359 / 3944<br>1624 / 3546<br>1527 / 1630<br>1938 / 2348<br>9684 / 9728 |
-| `drct-l-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 14651<br>1553<br>1149<br>1210<br>1412 | 5574 / 6926<br>1691 / 3610<br>1572 / 1674<br>2005 / 2410<br>2031 / 2060 |
+| `drct-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7492<br>797<br>560<br>618<br>731 | 3359 / 3944<br>1624 / 3546<br>1537 / 1640<br>1938 / 2348<br>9684 / 9728 |
+| `drct-l-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 14651<br>1553<br>1088<br>1210<br>1412 | 5574 / 6926<br>1691 / 3610<br>1591 / 1694<br>2005 / 2410<br>2031 / 2060 |
 | `drct-l-x4` | synthetic (256x256) | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>379<br>–<br>289 | –<br>643 / 1104<br>–<br>559 / 560 |
 
 <details><summary>Details</summary>
@@ -272,8 +272,8 @@ CPU, float32: max |diff| <= 2e-06 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `drct-x4` | 0.00044 / 0.00159 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `shift_windows@d57cff0f9bed:sm_120`, `sr_norm@3049893632b0:sm_120`, `swin_mlp@f0043017a56f:sm_120` |
-| `drct-l-x4` | 0.00047 / 0.00175 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `shift_windows@d57cff0f9bed:sm_120`, `sr_norm@3049893632b0:sm_120`, `swin_mlp@f0043017a56f:sm_120` |
+| `drct-x4` | 0.00044 / 0.00159 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `shift_windows@d57cff0f9bed:sm_120`, `sr_norm@3049893632b0:sm_120`, `swin_mlp@7ab943334b64:sm_120` |
+| `drct-l-x4` | 0.00047 / 0.00175 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `shift_windows@d57cff0f9bed:sm_120`, `sr_norm@3049893632b0:sm_120`, `swin_mlp@7ab943334b64:sm_120` |
 
 </details>
 
@@ -341,9 +341,9 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `hat-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3038<br>1183<br>746<br>1185<br>962 | 5318 / 6106<br>1379 / 3112<br>1053 / 1164<br>1811 / 2750<br>2515 / 2540 |
+| `hat-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3038<br>1183<br>733<br>1185<br>962 | 5318 / 6106<br>1379 / 3112<br>1055 / 1086<br>1811 / 2750<br>2515 / 2540 |
 | `hat-x4` | synthetic (256x256) | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>280<br>–<br>217 | –<br>430 / 802<br>–<br>681 / 682 |
-| `hat-s-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2402<br>862<br>528<br>750<br>604 | 5018 / 5644<br>1177 / 2592<br>824 / 914<br>2352 / 3068<br>1915 / 1940 |
+| `hat-s-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2402<br>862<br>517<br>750<br>604 | 5018 / 5644<br>1177 / 2592<br>825 / 836<br>2352 / 3068<br>1915 / 1940 |
 | `hat-s-x4` | synthetic (256x256) | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>208<br>–<br>141 | –<br>361 / 788<br>–<br>533 / 534 |
 | `real-hat-gan-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3038<br>1184<br>745<br>1185<br>961 | 5318 / 6106<br>1379 / 3112<br>1053 / 1164<br>1811 / 2750<br>2515 / 2540 |
 | `real-hat-gan-x4` | synthetic (256x256) | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>280<br>–<br>217 | –<br>430 / 802<br>–<br>681 / 682 |
@@ -397,9 +397,9 @@ CPU, float32: max |diff| <= 3e-06 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `hat-x4` | 0.00055 / 0.00206 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `shift_windows@d57cff0f9bed:sm_120`, `sr_norm@3049893632b0:sm_120`, `swin_mlp@f0043017a56f:sm_120` |
-| `hat-s-x4` | 0.0005 / 0.00183 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `shift_windows@d57cff0f9bed:sm_120`, `sr_norm@3049893632b0:sm_120`, `swin_mlp@f0043017a56f:sm_120` |
-| `real-hat-gan-x4` | 0.00045 / 0.00159 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `shift_windows@d57cff0f9bed:sm_120`, `sr_norm@3049893632b0:sm_120`, `swin_mlp@f0043017a56f:sm_120` |
+| `hat-x4` | 0.00055 / 0.00205 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `shift_windows@d57cff0f9bed:sm_120`, `sr_norm@3049893632b0:sm_120`, `swin_mlp@7ab943334b64:sm_120` |
+| `hat-s-x4` | 0.0005 / 0.00184 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `shift_windows@d57cff0f9bed:sm_120`, `sr_norm@3049893632b0:sm_120`, `swin_mlp@7ab943334b64:sm_120` |
+| `real-hat-gan-x4` | 0.00044 / 0.00158 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `shift_windows@d57cff0f9bed:sm_120`, `sr_norm@3049893632b0:sm_120`, `swin_mlp@7ab943334b64:sm_120` |
 
 </details>
 
@@ -882,9 +882,9 @@ CPU, float32: max |diff| <= 1.4e-05 vs the original. GPU, float16 (the default),
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `swin2sr-x4` | 0.00054 / 0.00201 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `qk_cosine@d389232fae39:sm_120`, `shift_windows@d57cff0f9bed:sm_120`, `sr_norm@3049893632b0:sm_120`, `swin_mlp@f0043017a56f:sm_120` |
-| `swin2sr-x2` | 0.00063 / 0.00232 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `qk_cosine@d389232fae39:sm_120`, `shift_windows@d57cff0f9bed:sm_120`, `sr_norm@3049893632b0:sm_120`, `swin_mlp@f0043017a56f:sm_120` |
-| `swin2sr-x4-real` | 0.00037 / 0.00135 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `qk_cosine@d389232fae39:sm_120`, `shift_windows@d57cff0f9bed:sm_120`, `sr_norm@3049893632b0:sm_120`, `swin_mlp@f0043017a56f:sm_120` |
+| `swin2sr-x4` | 0.00054 / 0.00201 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `qk_cosine@d389232fae39:sm_120`, `shift_windows@d57cff0f9bed:sm_120`, `sr_norm@3049893632b0:sm_120`, `swin_mlp@7ab943334b64:sm_120` |
+| `swin2sr-x2` | 0.00063 / 0.00232 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `qk_cosine@d389232fae39:sm_120`, `shift_windows@d57cff0f9bed:sm_120`, `sr_norm@3049893632b0:sm_120`, `swin_mlp@7ab943334b64:sm_120` |
+| `swin2sr-x4-real` | 0.00037 / 0.00135 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `qk_cosine@d389232fae39:sm_120`, `shift_windows@d57cff0f9bed:sm_120`, `sr_norm@3049893632b0:sm_120`, `swin_mlp@7ab943334b64:sm_120` |
 
 ### Limitations
 
@@ -902,10 +902,10 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `swinir-m-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3497<br>679<br>361<br>795<br>727 | 1500 / 2058<br>1192 / 2500<br>947 / 966<br>1684 / 1796<br>5525 / 5604 |
+| `swinir-m-x4` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3497<br>679<br>360<br>795<br>727 | 1500 / 2058<br>1192 / 2500<br>947 / 966<br>1684 / 1796<br>5525 / 5604 |
 | `swinir-m-x2` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3252<br>652<br>342<br>781<br>719 | 1500 / 1818<br>1191 / 1440<br>947 / 966<br>1683 / 1796<br>5088 / 5144 |
 | `swinir-m-x4-real` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2462<br>692<br>374<br>807<br>733 | 2321 / 2978<br>1191 / 1440<br>947 / 966<br>1683 / 1796<br>5427 / 5506 |
-| `swinir-l-x4-real` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3709<br>1072<br>677<br>1426<br>1118 | 2357 / 2746<br>1602 / 1926<br>1286 / 1358<br>2153 / 2876<br>9182 / 9282 |
+| `swinir-l-x4-real` | synthetic (512x512) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3709<br>1072<br>667<br>1426<br>1118 | 2357 / 2746<br>1602 / 1926<br>1286 / 1358<br>2153 / 2876<br>9182 / 9282 |
 
 <details><summary>Details</summary>
 
@@ -955,10 +955,10 @@ CPU, float32: max |diff| <= 1.4e-05 vs the original. GPU, float16 (the default),
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `swinir-m-x4` | 0.00052 / 0.00191 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `shift_windows@d57cff0f9bed:sm_120`, `sr_norm@3049893632b0:sm_120`, `swin_mlp@f0043017a56f:sm_120` |
-| `swinir-m-x2` | 0.00038 / 0.00137 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `shift_windows@d57cff0f9bed:sm_120`, `sr_norm@3049893632b0:sm_120`, `swin_mlp@f0043017a56f:sm_120` |
-| `swinir-m-x4-real` | 0.00127 / 0.00501 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `shift_windows@d57cff0f9bed:sm_120`, `sr_norm@3049893632b0:sm_120`, `swin_mlp@f0043017a56f:sm_120` |
-| `swinir-l-x4-real` | 0.00082 / 0.00403 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `shift_windows@d57cff0f9bed:sm_120`, `sr_norm@3049893632b0:sm_120`, `swin_mlp@f0043017a56f:sm_120` |
+| `swinir-m-x4` | 0.00052 / 0.00191 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `shift_windows@d57cff0f9bed:sm_120`, `sr_norm@3049893632b0:sm_120`, `swin_mlp@7ab943334b64:sm_120` |
+| `swinir-m-x2` | 0.00038 / 0.00137 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `shift_windows@d57cff0f9bed:sm_120`, `sr_norm@3049893632b0:sm_120`, `swin_mlp@7ab943334b64:sm_120` |
+| `swinir-m-x4-real` | 0.00127 / 0.00501 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `shift_windows@d57cff0f9bed:sm_120`, `sr_norm@3049893632b0:sm_120`, `swin_mlp@7ab943334b64:sm_120` |
+| `swinir-l-x4-real` | 0.00082 / 0.00403 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `shift_windows@d57cff0f9bed:sm_120`, `sr_norm@3049893632b0:sm_120`, `swin_mlp@7ab943334b64:sm_120` |
 
 </details>
 
