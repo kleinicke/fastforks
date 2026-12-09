@@ -370,12 +370,13 @@ def _module_file(name: str) -> Path | None:
 
 
 def _task_helpers(task: str, files: list[Path]) -> list[Path]:
-    """The task's own helper modules (`fastforks.<task>._*`) that `files` import, transitively."""
+    """The task's own helper modules (`fastforks.<task>._*`) and the other families' modules it may import
+    (`CROSS_FAMILY_IMPORTS`: MonSter++ runs MonSter's kernels forward) that `files` import, transitively."""
     found: list[Path] = []
     queue = list(files)
     while queue:
         for m in imported_modules(queue.pop()):
-            f = _module_file(m) if m.startswith(f"fastforks.{task}._") else None
+            f = _module_file(m) if m.startswith((f"fastforks.{task}._", f"fastforks.{task}.models.")) else None
             if f is not None and f not in found and f not in files:
                 found.append(f)
                 queue.append(f)

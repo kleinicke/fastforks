@@ -173,8 +173,10 @@ the golden input, not the held-tensor identity of autokeep (the runner holds fp3
 | edgetam | 15 % | 0.025 | 0.019 |
 | sam2.1-hiera-tiny / large | 5 % / 1 % | within golden | within golden |
 
-Only vitmatte-s is output-identical in both modes (103.3 -> 52.1 MB); it is not held-tensor identical, so it is a
-policy decision, not part of the package.
+Only vitmatte-s is output-identical in both modes (103.3 -> 52.1 MB, -50 %); it is not held-tensor identical.
+Policy question for the user (not in the upload package): may a copy that is output-identical on the golden input in
+every mode, but not held-tensor identical (the runner holds fp16-rounded conv / linear weights where it held fp32),
+be served as `FileSpec.fp16`? If yes, vitmatte-s is the one candidate (`autocast_probe.py convert`).
 
 ## Upload package (prepared, not uploaded)
 

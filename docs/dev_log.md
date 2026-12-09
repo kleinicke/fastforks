@@ -278,7 +278,7 @@ uv_before/uv_after.jsonl, uv_build_bench).
 Both agents' changes on dev/v0.4.2 (kernels work and the BN-fold work) checked together at 7ccec06b2: the CPU side
 (`select_tests.py main HEAD` families plus the repo-wide rule tests) found two rule-test failures, fixed in 546792cb5
 (GPU lock taken from `--lock` / `FF_GPU_LOCK`, missing `mlx` marks); the GPU goldens of the families both agents touched
-(373 ids, chunks of 40 under gpulock) gave 371 passed, 2 skipped (nlf-l: its golden file is not in the golden store),
+(373 ids, chunks of 40 under the GPU lock) gave 371 passed, 2 skipped (nlf-l: its golden file is not in the golden store),
 0 failed. Later commits (shared stereo tail, flow ops, MoGe uv tables) ran their own family goldens. Results:
 results/kopt_2026-12-09/integ/.
 

@@ -604,7 +604,7 @@ def test_download_dry_run_and_check_handle_noncommercial_weights(monkeypatch, ca
 def test_info_shows_option_bounds_and_auto_choice(capsys):
     assert cli.main(["info", "igev-stereo-sceneflow"]) == 0
     assert "iters=32 (>= 1)" in capsys.readouterr().out
-    assert cli.main(["info", "segformer-b0-ade20k"]) == 0
+    assert cli.main(["info", "u2netp"]) == 0  # in auto_portable.json
     assert "auto: portable on CUDA" in capsys.readouterr().out
 
 
