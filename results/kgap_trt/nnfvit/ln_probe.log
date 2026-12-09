@@ -1,6 +1,0 @@
-C=1056 fp16 affine: diff max 0.00e+00 mean 0.00e+00 exact 1.0000
-C=1056 float32 path 0.761 ms, fp16 0.154 ms
-C=1056 fp32 in -> fp16 out: 0.526 ms
-C=2816 fp16 affine: diff max 0.00e+00 mean 0.00e+00 exact 1.0000
-C=2816 float32 path 2.034 ms, fp16 0.409 ms
-C=2816 fp32 in -> fp16 out: 1.402 ms

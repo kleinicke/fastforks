@@ -1,4 +1,0 @@
-{"side": "before", "ref": "locotrack-b", "input": "480x854", "ms": 67.296, "rounds": [67.296, 67.31, 67.288], "first_call_s": 0.456, "load_s": 0.91, "resident_mib": 161, "peak_over_resident_mib": 251.4}
-{"side": "after", "ref": "locotrack-b", "input": "480x854", "ms": 67.343, "rounds": [67.343, 67.359, 67.339], "first_call_s": 0.338, "load_s": 0.46, "resident_mib": 161, "peak_over_resident_mib": 251.4}
-{"side": "before", "ref": "locotrack-s", "input": "480x854", "ms": 50.103, "rounds": [50.076, 50.103, 50.233], "first_call_s": 0.326, "load_s": 0.55, "resident_mib": 141, "peak_over_resident_mib": 251.4}
-{"side": "after", "ref": "locotrack-s", "input": "480x854", "ms": 50.084, "rounds": [50.084, 50.078, 50.09], "first_call_s": 0.324, "load_s": 0.44, "resident_mib": 141, "peak_over_resident_mib": 251.4}

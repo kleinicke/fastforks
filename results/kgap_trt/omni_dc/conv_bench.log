@@ -1,4 +1,0 @@
-64->64 1008x1488 | conv 7.056 | conv+b+relu 11.014 | fused_relu 11.948 | conv+b+add+relu 13.925 | fused_add_relu 12.541 | maxdiff 4.77e-06 / 5.01e-06 | cl True True
-128->128 504x744 | conv 5.782 | conv+b+relu 7.745 | fused_relu 5.868 | conv+b+add+relu 9.198 | fused_add_relu 6.031 | maxdiff 7.15e-06 / 7.63e-06 | cl True True
-64->64 504x744 | conv 1.768 | conv+b+relu 2.753 | fused_relu 2.999 | conv+b+add+relu 3.488 | fused_add_relu 3.148 | maxdiff 3.81e-06 / 4.05e-06 | cl True True
-128->64 1008x1488 | conv 13.567 | conv+b+relu 17.490 | fused_relu 23.203 | conv+b+add+relu 20.393 | fused_add_relu 23.751 | maxdiff 7.63e-06 / 7.63e-06 | cl True True

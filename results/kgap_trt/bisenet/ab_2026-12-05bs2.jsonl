@@ -1,2 +1,0 @@
-{"side": "before", "ref": "bisenet-face-parsing", "input": "1024x2048", "ms": 2.36, "rounds": [2.36, 2.361, 2.356], "first_call_s": 0.111, "load_s": 0.34, "resident_mib": 50, "peak_over_resident_mib": 128.5}
-{"side": "after", "ref": "bisenet-face-parsing", "input": "1024x2048", "ms": 3.034, "rounds": [3.037, 3.034, 3.034], "first_call_s": 0.076, "load_s": 0.3, "resident_mib": 50, "peak_over_resident_mib": 41.5}

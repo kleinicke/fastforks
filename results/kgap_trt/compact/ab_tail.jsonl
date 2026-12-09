@@ -1,4 +1,0 @@
-{"side": "before", "ref": "realesr-general-x4v3", "input": "512x512", "ms": 12.999, "rounds": [12.904, 12.999, 13.275], "first_call_s": 0.052, "load_s": 0.25, "resident_mib": 5, "peak_over_resident_mib": 168.0}
-{"side": "after", "ref": "realesr-general-x4v3", "input": "512x512", "ms": 12.726, "rounds": [12.596, 12.726, 13.168], "first_call_s": 0.028, "load_s": 0.21, "resident_mib": 5, "peak_over_resident_mib": 120.0}
-{"side": "before", "ref": "span-x4", "input": "512x512", "ms": 9.462, "rounds": [9.387, 9.462, 9.467], "first_call_s": 0.058, "load_s": 0.22, "resident_mib": 4, "peak_over_resident_mib": 313.5}
-{"side": "after", "ref": "span-x4", "input": "512x512", "ms": 9.192, "rounds": [9.171, 9.221, 9.192], "first_call_s": 0.057, "load_s": 0.23, "resident_mib": 4, "peak_over_resident_mib": 313.5}

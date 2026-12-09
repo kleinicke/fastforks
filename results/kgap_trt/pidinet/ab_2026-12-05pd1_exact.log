@@ -1,3 +1,0 @@
-/home/florian/.cache/ff_r5_tmp/la_out/pidinet_1080x1920_before.pt vs /home/florian/.cache/ff_r5_tmp/la_out/pidinet_1080x1920_after.pt: max 2.108e-03 mean 4.611e-05 p99 3.675e-04
-/home/florian/.cache/ff_r5_tmp/la_out/pidinet_1024x1024_before.pt vs /home/florian/.cache/ff_r5_tmp/la_out/pidinet_1024x1024_after.pt: max 2.136e-03 mean 4.847e-05 p99 4.082e-04
-/home/florian/.cache/ff_r5_tmp/la_out/pidinet_480x640_before.pt vs /home/florian/.cache/ff_r5_tmp/la_out/pidinet_480x640_after.pt: max 2.426e-03 mean 1.229e-04 p99 8.496e-04

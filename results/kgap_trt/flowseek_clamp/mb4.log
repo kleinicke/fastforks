@@ -1,5 +1,0 @@
-(1, 64, 1080, 1920, 96, 2)   cur1 1.692 fvm1 1.274 cut1 1.162 cur3 2.448 fvm3 1.994 cut3 1.254 | maxdiff fvm1 0.0137 cut1 0.0137 fvm3 0.0137 cut3 0.0137
-(1, 96, 540, 960, 128, 2)    cur1 0.535 fvm1 0.405 cut1 0.464 cur3 0.787 fvm3 0.643 cut3 0.518 | maxdiff fvm1 0 cut1 0 fvm3 0 cut3 0
-(1, 256, 135, 240, 256, 1)   cur1 0.467 fvm1 0.463 cut1 0.462 cur3 0.519 fvm3 0.534 cut3 0.482 | maxdiff fvm1 0 cut1 0 fvm3 0 cut3 0
-(1, 256, 135, 240, 192, 1)   cur1 0.387 fvm1 0.388 cut1 0.458 cur3 0.434 fvm3 0.426 cut3 0.477 | maxdiff fvm1 0.0127 cut1 0.0127 fvm3 0.0137 cut3 0.0137
-(1, 128, 135, 240, 64, 1)    cur1 0.082 fvm1 0.078 cut1 0.082 cur3 0.087 fvm3 0.082 cut3 0.082 | maxdiff fvm1 0.00781 cut1 0.00781 fvm3 0.00781 cut3 0.00781

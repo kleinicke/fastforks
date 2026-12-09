@@ -1,3 +1,0 @@
-/home/florian/.cache/ff_r5_tmp/la_out/marigold-depth-v1-1_994x1482_before.pt vs /home/florian/.cache/ff_r5_tmp/la_out/marigold-depth-v1-1_994x1482_after.pt: max 7.759e-03 mean 2.523e-04 p99 1.096e-03
-/home/florian/.cache/ff_r5_tmp/la_out/lotus-normal-d-v1-1_994x1482_before.pt vs /home/florian/.cache/ff_r5_tmp/la_out/lotus-normal-d-v1-1_994x1482_after.pt: max 3.021e-03 mean 1.734e-04 p99 7.898e-04
-/home/florian/.cache/ff_r5_tmp/la_out/stablenormal-turbo_994x1482_before.pt vs /home/florian/.cache/ff_r5_tmp/la_out/stablenormal-turbo_994x1482_after.pt: max 1.113e-02 mean 4.625e-04 p99 2.366e-03

@@ -1,2 +1,0 @@
-{"side": "before", "ref": "cotracker3-online", "input": "480x854", "ms": 172.569, "rounds": [172.569, 172.569, 172.599], "first_call_s": 0.404, "load_s": 0.6, "resident_mib": 168, "peak_over_resident_mib": 497.2}
-{"side": "after", "ref": "cotracker3-online", "input": "480x854", "ms": 169.314, "rounds": [169.314, 169.136, 169.322], "first_call_s": 0.394, "load_s": 0.46, "resident_mib": 168, "peak_over_resident_mib": 497.2}

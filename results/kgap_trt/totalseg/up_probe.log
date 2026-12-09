@@ -1,6 +1,0 @@
-1x64->32 (64, 64, 64) s=(2, 2, 2): max err vs fp32 cuDNN 9.71e-04 taps 9.71e-04, channels-last True, equal to cuDNN True; new map 2.227 -> 1.345 ms; into concat slice 2.959 -> 1.354 ms
-1x128->64 (32, 32, 32) s=(2, 2, 2): max err vs fp32 cuDNN 9.74e-04 taps 9.74e-04, channels-last True, equal to cuDNN True; new map 0.903 -> 0.381 ms; into concat slice 1.081 -> 0.383 ms
-2x64->32 (48, 48, 48) s=(2, 2, 2): max err vs fp32 cuDNN 9.53e-04 taps 9.53e-04, channels-last True, equal to cuDNN True; new map 1.886 -> 1.137 ms; into concat slice 2.503 -> 1.143 ms
-1x64->32 (40, 48, 48) s=(1, 2, 2): max err vs fp32 cuDNN 1.63e-03 taps 1.63e-03, channels-last True, equal to cuDNN True; new map 0.224 -> 0.227 ms; into concat slice 0.349 -> 0.235 ms
-1x320->256 (8, 8, 8) s=(2, 2, 2): max err vs fp32 cuDNN 7.52e-04 taps 7.52e-04, channels-last True, equal to cuDNN True; new map 0.058 -> 0.084 ms; into concat slice 0.072 -> 0.082 ms
-1x256->128 (16, 16, 16) s=(2, 2, 2): max err vs fp32 cuDNN 9.70e-04 taps 9.70e-04, channels-last True, equal to cuDNN True; new map 0.109 -> 0.131 ms; into concat slice 0.130 -> 0.132 ms

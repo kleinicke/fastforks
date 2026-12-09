@@ -1,2 +1,0 @@
-{"side": "before", "ref": "nninteractive", "mode": "portable", "input": "200x200", "ms": 210.641, "rounds": [210.393, 210.641, 210.736], "first_call_s": 0.415, "load_s": 0.65, "resident_mib": 201, "peak_over_resident_mib": 1830.1}
-{"side": "after", "ref": "nninteractive", "mode": "portable", "input": "200x200", "ms": 203.923, "rounds": [203.828, 203.923, 203.961], "first_call_s": 0.409, "load_s": 0.56, "resident_mib": 201, "peak_over_resident_mib": 1830.1}

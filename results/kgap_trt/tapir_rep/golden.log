@@ -1,6 +1,0 @@
-## goldens f01f1d447+tapir_rep 2026-12-07 14:06:06
-tests/test_golden.py::test_gpu[bootstapir@1-portable] PASSED             [ 25%]
-tests/test_golden.py::test_gpu[bootstapir@1-kernels] PASSED              [ 50%]
-tests/test_golden.py::test_gpu[tapir@1-portable] PASSED                  [ 75%]
-tests/test_golden.py::test_gpu[tapir@1-kernels] PASSED                   [100%]
-====================== 4 passed, 3457 deselected in 9.31s ======================

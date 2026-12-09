@@ -1,7 +1,0 @@
-## mb e9927584d 2026-12-07 13:39:12 NVIDIA GeForce RTX 5060 Ti
-{"info": {"cnn0": [[2, 64, 540, 960], false, true], "cnn1": [[2, 128, 270, 480], false, true], "l1": [[2, 256, 76, 136], false, true], "l2": [[2, 512, 76, 136], false, true]}, "w_cl": true}
-{"var": "base", "ms": 14.095, "peak_mb": 2533, "same": true, "maxdiff": 0.0, "out_cl": [true, true]}
-{"var": "nchw", "ms": 11.354, "peak_mb": 2723, "same": true, "maxdiff": 0.0, "out_cl": [true, true]}
-{"var": "nchw_cl", "ms": 10.431, "peak_mb": 2683, "same": true, "maxdiff": 0.0, "out_cl": [true, true]}
-{"var": "clu", "ms": 3.296, "peak_mb": 2493, "same": true, "maxdiff": 0.0, "out_cl": [true, true]}
-{"var": "base", "ms": 14.097, "peak_mb": 2533, "same": true, "maxdiff": 0.0, "out_cl": [true, true]}

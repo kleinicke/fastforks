@@ -1,4 +1,0 @@
-/home/florian/.cache/ff_r5_tmp/la_out/recover-mn_1080x1920_before.pt vs /home/florian/.cache/ff_r5_tmp/la_out/recover-mn_1080x1920_after.pt: max 1.451e-02 mean 1.724e-03 p99 6.209e-03
-/home/florian/.cache/ff_r5_tmp/la_out/recover-mn_544x960_before.pt vs /home/florian/.cache/ff_r5_tmp/la_out/recover-mn_544x960_after.pt: max 1.328e-02 mean 1.872e-03 p99 7.348e-03
-/home/florian/.cache/ff_r5_tmp/la_out/recover-rn_1080x1920_before.pt vs /home/florian/.cache/ff_r5_tmp/la_out/recover-rn_1080x1920_after.pt: max 3.767e-04 mean 5.982e-07 p99 6.676e-06
-/home/florian/.cache/ff_r5_tmp/la_out/recover-cx_1080x1920_before.pt vs /home/florian/.cache/ff_r5_tmp/la_out/recover-cx_1080x1920_after.pt: max 8.535e-05 mean 5.425e-07 p99 2.861e-06
