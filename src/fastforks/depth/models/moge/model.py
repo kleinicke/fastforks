@@ -495,9 +495,8 @@ class _FusedStack:
                 else:
                     _, wg, bg, s = pre
                     padded = _pad(k.gemm(x, wg, bg, shuffle=(h, w, s, s)), relu=False)
-                res = next(adds)
-                # A head owns its projections and can overwrite them. The neck reads cached tables.
-                x = self._conv(padded, c, res=res, out=res if outputs is None else None)
+                res = next(adds)  # per call (a head's projections, the neck's uv tables): written in place
+                x = self._conv(padded, c, res=res, out=res)
                 del padded, res
         return x
 
@@ -531,7 +530,7 @@ class _FusedStack:
                     padded = pk.gemm(x, wg, bg, shuffle=(h, w, s, s))
                 res = next(adds)
                 px = padded.new_empty((*padded.shape[:3], c[0].shape[0]))
-                x = pk.conv(padded, *c, res=res, out=res if outputs is None else None, y2=px)
+                x = pk.conv(padded, *c, res=res, out=res, y2=px)
                 del padded, res
         return x
 
@@ -616,13 +615,17 @@ class _MoGeViT(FusedViT):
 def neck_inputs(neck: ConvStack, device: torch.device) -> tuple[torch.Tensor, list[tuple[torch.Tensor, torch.Tensor]]]:
     """A neck's level-0 input conv without its uv channels, and the uv channels' convs per level.
 
-    Returns the fp16 `[C_out, C_feat]` weight on `device` and per level (weight `[C_out, 2]`, bias) in float32 on the
-    CPU, for `uv_tables`.
+    Returns the fp16 `[C_out, C_feat]` weight and per level (weight `[C_out, 2]`, bias) in float32, all on `device`,
+    for `uv_tables`.
     """
     ib = neck.input_blocks
     w0 = ib[0].get_parameter("weight").detach()[:, :, 0, 0]
     uv = [
-        (m.get_parameter("weight").detach()[:, -2:, 0, 0].float(), m.get_parameter("bias").detach().float()) for m in ib
+        (
+            m.get_parameter("weight").detach()[:, -2:, 0, 0].float().to(device),
+            m.get_parameter("bias").detach().float().to(device),
+        )
+        for m in ib
     ]
     return w0[:, :-2].half().contiguous().to(device), uv
 
@@ -630,20 +633,22 @@ def neck_inputs(neck: ConvStack, device: torch.device) -> tuple[torch.Tensor, li
 def uv_tables(
     neck_uv: Sequence[tuple[torch.Tensor, torch.Tensor]], size: tuple[int, int], a: float, b: int, device: torch.device
 ) -> list[torch.Tensor]:
-    """Per level: the neck input conv of the view-plane uv (+ bias) as an fp16 NHWC `[B, h, w, C]` table.
+    """Per level: the neck input conv of the view-plane uv (+ bias) as a fresh fp16 NHWC `[B, h, w, C]` table.
 
-    `size`: the token grid (rows, cols); `a`: the image aspect ratio (width / height); `b`: the batch size.
+    `size`: the token grid (rows, cols); `a`: the image aspect ratio (width / height); `b`: the batch size. Built per
+    call on the device (one write pass, `bias + u * w_u + v * w_v`): the neck's level convs then write their output
+    into the table they add, so no table outlives the call (cached, they held 108 MiB at 994 x 1482 and their own
+    output maps on top).
     """
     rows, cols = size
     out = []
     for i, (w, bias) in enumerate(neck_uv):
-        uv = view_plane_uv(cols << i, rows << i, a, "cpu")
-        t = torch.addmm(bias, uv.reshape(-1, 2), w.t()).half().view(1, rows << i, cols << i, -1)
-        out.append(t.expand(b, -1, -1, -1).contiguous().to(device))
+        u, v = _plane_axes(cols << i, rows << i, a, device)
+        t = torch.empty((b, rows << i, cols << i, w.shape[0]), device=device, dtype=torch.float16)
+        torch.add(torch.addcmul(bias, u[:, None], w[:, 0]), v[:, None, None] * w[:, 1], out=t[0])
+        t[1:] = t[0]
+        out.append(t)
     return out
-
-
-_UV_SIZES = 2  # fixed: cache policy, view-plane tables: ~115 MB per input size (3600 tokens); video always hits
 
 
 class Kernels(Runner):
@@ -680,19 +685,6 @@ class Kernels(Runner):
         self.refiner = net.refiner.half().to(dev) if net.refiner is not None else None
         if self.refiner is not None:
             self.refiner.kern = SparseKernels(sparse_conv.load(dev), self.refiner)
-        self._uv: dict[tuple[int, int, float, int], list[torch.Tensor]] = {}
-
-    def _uv_tables(self, rows: int, cols: int, a: float, b: int) -> list[torch.Tensor]:
-        """Per level: the neck input conv of the view-plane uv (+ bias) as an fp16 NHWC `[B, h, w, C]` table.
-
-        Keyed by the aspect too: inputs of one token grid differ in aspect (384 x 576 and 400 x 596: 49 x 73 tokens).
-        """
-        key = (rows, cols, a, b)
-        if key not in self._uv:
-            if len(self._uv) >= _UV_SIZES:
-                del self._uv[next(iter(self._uv))]
-            self._uv[key] = uv_tables(self.neck_uv, (rows, cols), a, b, self.ctx.device)
-        return self._uv[key]
 
     @torch.inference_mode()
     def __call__(self, image: torch.Tensor, intrinsics: torch.Tensor | None) -> dict[str, torch.Tensor]:
@@ -712,8 +704,8 @@ class Kernels(Runner):
                 k.gemm(t, wp, res=f0, out=f0)
                 del t
             del feats
-            uv = self._uv_tables(rows, cols, a, b)
-            levels = self.neck.levels(k.gemm(f0, self.neck_wf, res=uv[0]).view(b, rows, cols, -1), uv)
+            uv = uv_tables(self.neck_uv, (rows, cols), a, b, image.device)
+            levels = self.neck.levels(k.gemm(f0, self.neck_wf, res=uv[0], out=uv[0]), uv)
             coords = self.heads["points_head"].head(levels).permute(0, 3, 1, 2)
             mask = self.heads["mask_head"].head(levels).permute(0, 3, 1, 2)
             normal = self.heads["normal_head"].head(levels).permute(0, 3, 1, 2) if p.normals else None

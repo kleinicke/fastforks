@@ -251,3 +251,19 @@ calls (9 ms each; second call 42 ms), GeoCalib portable 1.89 s, 1.33 s in 306 co
 paths). The cost is cuDNN's per-shape heuristics / plan build plus lazy kernel loading (benchmark mode is off), so
 the portable path keeps it (upstream pays the same); no change.
 `results/kopt_2026-12-09/survey2/fc/`.
+
+## MoGe / LingBot-Depth view-plane uv tables built per call (2026-12-09)
+
+Survey of peak-memory outliers: MoGe-2 ViT-S kernels peaked above portable (710 vs 530 MiB allocated at 994x1482). The
+largest owner between calls was the cached per-size view-plane uv tables of the neck (108 MiB, fp16 NHWC per level),
+and the neck's level convs wrote their outputs into new maps next to them. The tables are now built on the device
+per call (`bias + u * w_u + v * w_v`, one broadcast write per level) and the neck's convs write in place into the
+table they add, as the heads already did; LingBot-Depth (same neck) shares the change and keeps only its position
+tables cached. Kernels mode, 994x1482, before -> after: MoGe-2 ViT-S 26.78 -> 28.00 ms, peak 710 -> 495 MiB
+allocated (768 -> 588 reserved), first call at a new size 0.113 -> 0.028 s; ViT-L 70.5 -> 71.4 ms, 1310 -> 1086 MiB;
+MoGe-3 ViT-L 139.1 -> 140.7 ms, 1416 -> 1304 MiB; LingBot-Depth 159.5 -> 160.4 ms, 1236 -> 1124 MiB. The build costs
+0.9 ms of GPU time (PyTorch's broadcast add runs at ~140 GB/s; a split fp16 GEMM, a flat 2-D `addcmul` and fp16 parts
+were not faster or not closer to the fp32 reference); all rows stay under the speed floor (`speed_check check`: 0
+regressions); kernels goldens of MoGe-2 S/B/L, MoGe-3 and LingBot-Depth pass. Tables differ from the old CPU `addmm` in
+<= 1 fp16 ulp (8.8k of 37M values). Results: results/kopt_2026-12-09/survey2/mem/ (persist_owner, peak_owner,
+uv_before/uv_after.jsonl, uv_build_bench).
