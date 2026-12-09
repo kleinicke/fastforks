@@ -676,7 +676,7 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`tipsv2-b14`](../models/features.md#tipsv2) | 20.7 | 19.1 | unsupported | – | – | 426 | – |
 | [`tipsv2-l14`](../models/features.md#tipsv2) | 73.6 | 57.8 | unsupported | – | – | 843 | – |
 | [`vjepa2-vitg-fpc64-256`](../models/features.md#vjepa2) | 176 | 153 | unsupported | – | – | 2215 | – |
-| [`vjepa2-vitl-fpc64-256`](../models/features.md#vjepa2) | 60.6 | 53.8 | unsupported | – | – | 849 | – |
+| [`vjepa2-vitl-fpc64-256`](../models/features.md#vjepa2) | 51.4 | 45.3 | unsupported | – | – | 837 | – |
 
 Note: the MLX port has no kernels mode (card mlx_dtypes).
 

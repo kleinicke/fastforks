@@ -1260,3 +1260,10 @@ after that one; filled = the run after. First call in s, never built / evicted /
   its activation, so the resblock's `c5` and the last lateral stay unfused. Band size: 2^17 / 1.5 x 2^17 / 2^18 / 2.5 x 2^18
   px 3.87 / 3.78 / 3.88 / 3.78 s, peak 1801 / 1801 / 2095 / 2572 MB (1.5 x 2^17 would lower the peak 14 % and is within
   noise on time; not changed). RAFT GRU as one explicit GEMM: at most 1 ms of 42 per step.
+
+### Dead ends found while ranking MLX vs MPS (2026-12-09, M1 Pro 16 GB)
+
+- GEMM with M = 196-200 tokens costs the same as M = 256 (K = 1024, N = 4096: 0.482 vs 0.474 ms; 1024 x 1024: 0.166 vs 0.180 ms); the transposed form `W^T @ x^T` gains nothing. Odd token counts are not a ViT cost.
+- SDPA head dims 72 and 96 are already fused and fast (H = 16, L = 196: 0.091 ms at D = 72, padding to the next fused size 0.096 ms plus the copies): no attention fix there.
+- CodeFormer (portable float16, 512 x 512, 227 ms) is conv-bound by block: the 64-channel 512 x 512 ResBlocks (enc 14.8 ms each, gen 25 / 17 ms) and the Up at 512 (25.8 ms) run at 2.3-3 TFLOP/s, the fuse blocks at ~5; `kernels` (185 ms) already beats MPS (195 ms).
+- Won: V-JEPA 2 `fused=True` (`rope_qkv`), 48.8 -> 45.0 ms (see CHANGELOG). Its siglip2-l16 sibling (same size and token count) is 44.8 ms, so the remaining gap to it is closed.
