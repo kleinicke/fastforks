@@ -1190,8 +1190,24 @@ after that one; filled = the run after. First call in s, never built / evicted /
   would rebuild the swin_sr caches once; not worth it. MegaFlow's `put` casts float64 to float32 the same way: no gain
   expected (read bound), unchanged. The `mmap`ed tensors make `np.ascontiguousarray` time page-fault disk reads, so a
   per-tensor profile shows the read, not the cast. A scratch cache's first weights locate SHA-verifies the file
-  (1.9-2.7 s); a real cache has the stamp, so ignore that in a fresh-dir measurement. Lead: the first call of
-  `megaflow` on random 768x1024 images takes about 6.5 s (shader compile plus first-use allocation?), not investigated.
+  (1.9-2.7 s); a real cache has the stamp, so ignore that in a fresh-dir measurement.
+
+- First call and new-size call of the optical-flow / multi-frame ports (2026-12-09, M1 Pro 16 GB, float16, filled
+  conversion and shader caches, new process per run, a priming run first, then synthetic `bench_inputs`; each size timed
+  twice in one process). The 6.5 s first call of `megaflow` at 768x1024 is the call itself, not a delay: warm 6.40-6.46 s,
+  first call 6.55 / 6.63 / 6.78 s (+0.1 to +0.35 s). Phases of a call (eval after each stage, 768x1024): DINOv2 blocks
+  1.58 s, aggregator 3.92 s, update iterations 0.64, CNN 0.12, rest 0.2; the first call adds the host tables (DINO
+  position table 0.05, position embeddings 0.04, rope 0.004) and about 0.1-0.2 s of first-use work in the stages (CNN
+  +0.01). A new size costs nothing extra (576x768 first = warm 6.07 s; 640x1280 4.13 s and 1088x1920 6.06 s first = warm
+  to 0.01 s apart): `sized_compile` traces and the Metal pipelines are shared across sizes; only the tables are rebuilt
+  per grid (0.03-0.05 s dino, 0.025-0.04 s pos). `TABLES = 8` holds one grid size (seven entries each), so alternating
+  between sizes rebuilds them on every call (+0.1 s); widening it is below the 0.5 s / 15 % bar, not changed. Same check,
+  first minus warm / first call at a new size minus warm: `waft-a1` +0.03 / 0, `memfof-sintel` +0.05 / 0, `memflow`
+  +0.03 / 0, `flowformer-small-things` +0.01 / 0, `ema-vfi` +0.03 / 0, `romav1` +0.07 / 0, `track-on-r` +0.06 / 0,
+  `tapnext` +0.02 / 0. The survey's large `first_call_s - warm` of these rows (memfof +2.3 s, waft-a1 +1.1 s, film, cotracker3,
+  track-on-r) is the shader-library eviction of the previous model (`waft-a1`'s first run after another model: 2.6 s,
+  the next 1.39 s). Nothing to fix; the large warm time of `megaflow` (aggregator 3.9 s at 768x1024) is the open lead, not
+  a first-call one.
 
 - Fused q/k norm + rotary (`mlx_vit.norm_rope_qkv`, 2026-12-09, M1 Pro 16 GB, float16). Headroom of the unfused chain in
   a block: DA3-giant 6-9 %, DA3-large 7 %, VGGT 10-18 %, Sapiens2-1b 8 % (kernel alone 0.4-1.4 ms vs 2-12 ms; 20-40 %
