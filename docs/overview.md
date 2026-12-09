@@ -445,15 +445,15 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | [`mask-rcnn-r50-fpn-3x-coco`](models/detection.md#detectron2-mask--faster-r-cnn-r50-fpn) | yes | 43.5 (800x1344) | 23.5 | 14.9 | 2.9x vs original (800x1344) | 357 |
 | [`rf-detr-seg-2xl-coco`](models/detection.md#rf-detr-n--s--m--l-detection-seg-n-to-2xl) | yes | 25.6 (800x1344) | 19.7 | 15.5 | 1.6x vs original (800x1344) | 210 |
 | [`owlv2-b16`](models/detection.md#owlv2-open-vocabulary-clip-b16-and-l14) | yes | 92.3 (800x1344) | 30.9 | 23.8 | 3.9x vs original (800x1344) | 427 |
-| [`mm-grounding-dino-tiny`](models/detection.md#grounding-dino-mm-grounding-dino-and-llmdet-open-vocabulary-swin-t--b--l) | yes | 202.0 (800x1344) | 103.5 | 80.4 | 2.5x vs original (800x1344) | 994 |
-| [`grounding-dino-tiny`](models/detection.md#grounding-dino-mm-grounding-dino-and-llmdet-open-vocabulary-swin-t--b--l) | yes | 198.9 (800x1344) | 103.5 | 80.4 | 2.5x vs original (800x1344) | 993 |
+| [`mm-grounding-dino-tiny`](models/detection.md#grounding-dino-mm-grounding-dino-and-llmdet-open-vocabulary-swin-t--b--l) | yes | 202.0 (800x1344) | 95.1 | 72.1 | 2.8x vs original (800x1344) | 866 |
+| [`grounding-dino-tiny`](models/detection.md#grounding-dino-mm-grounding-dino-and-llmdet-open-vocabulary-swin-t--b--l) | yes | 198.9 (800x1344) | 95.1 | 72.1 | 2.8x vs original (800x1344) | 865 |
 | [`llmdet-tiny`](models/detection.md#grounding-dino-mm-grounding-dino-and-llmdet-open-vocabulary-swin-t--b--l) | yes | 201.2 (800x1344) | 103.3 | 80.5 | 2.5x vs original (800x1344) | 994 |
+| [`grounding-dino-base`](models/detection.md#grounding-dino-mm-grounding-dino-and-llmdet-open-vocabulary-swin-t--b--l) | yes | 229.8 (800x1344) | 117.6 | 94.3 | 2.4x vs original (800x1344) | 1009 |
 | [`mm-grounding-dino-base`](models/detection.md#grounding-dino-mm-grounding-dino-and-llmdet-open-vocabulary-swin-t--b--l) | yes | 232.5 (800x1344) | 125.3 | 102.6 | 2.3x vs original (800x1344) | 1113 |
 | [`llmdet-base`](models/detection.md#grounding-dino-mm-grounding-dino-and-llmdet-open-vocabulary-swin-t--b--l) | yes | 228.8 (800x1344) | 125.8 | 102.7 | 2.2x vs original (800x1344) | 1113 |
-| [`grounding-dino-base`](models/detection.md#grounding-dino-mm-grounding-dino-and-llmdet-open-vocabulary-swin-t--b--l) | yes | 229.8 (800x1344) | 125.8 | 102.7 | 2.2x vs original (800x1344) | 1112 |
 | [`owlv2-l14`](models/detection.md#owlv2-open-vocabulary-clip-b16-and-l14) | yes | 211.7 (800x1344) | 155.6 | 109.8 | 1.9x vs original (800x1344) | 1037 |
+| [`llmdet-large`](models/detection.md#grounding-dino-mm-grounding-dino-and-llmdet-open-vocabulary-swin-t--b--l) | yes | 849.2 (800x1344) | 415.4 | 308.3 | 2.8x vs original (800x1344) | 1996 |
 | [`mm-grounding-dino-large`](models/detection.md#grounding-dino-mm-grounding-dino-and-llmdet-open-vocabulary-swin-t--b--l) | yes | 849.1 (800x1344) | 451.6 | 343.3 | 2.5x vs original (800x1344) | 2508 |
-| [`llmdet-large`](models/detection.md#grounding-dino-mm-grounding-dino-and-llmdet-open-vocabulary-swin-t--b--l) | yes | 849.2 (800x1344) | 450.7 | 343.4 | 2.5x vs original (800x1344) | 2508 |
 | [`cellpose-sam`](models/detection.md#cellpose-sam) | yes | – | 2518.6 | 1453.6 (2048x2048) | 1.7x vs portable | 1418 |
 
 ## Ocr
@@ -467,11 +467,11 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 |---|---|---|---|---|---|---|
 | [`parseq-tiny`](models/ocr.md#parseq-scene-text-recognition) | yes | – | 7.7 | 1.6 (32x128) | 4.9x vs portable | 46 |
 | [`parseq`](models/ocr.md#parseq-scene-text-recognition) | yes | – | 8.1 | 2.5 (32x128) | 3.2x vs portable | 84 |
-| [`ppocrv6-tiny`](models/ocr.md#pp-ocrv6-tiny--small--medium) | yes | 203.3 (1080x1920) | 40.9 | 18.2 | 11.2x vs original (1080x1920) | 129 |
-| [`ppocrv6-small`](models/ocr.md#pp-ocrv6-tiny--small--medium) | yes | 385.8 (1080x1920) | 78.6 | 32.3 | 12.0x vs original (1080x1920) | 172 |
-| [`ppocrv5-mobile`](models/ocr.md#pp-ocrv5-server--mobile) | yes | 418.3 (1080x1920) | 101.9 | 34.3 | 12.2x vs original (1080x1920) | 233 |
-| [`ppocrv6-medium`](models/ocr.md#pp-ocrv6-tiny--small--medium) | yes | 490.4 (1080x1920) | 215.1 | 70.6 | 6.9x vs original (1080x1920) | 352 |
-| [`ppocrv5-server`](models/ocr.md#pp-ocrv5-server--mobile) | yes | 762.4 (1080x1920) | 241.3 | 85.4 | 8.9x vs original (1080x1920) | 478 |
+| [`ppocrv6-tiny`](models/ocr.md#pp-ocrv6-tiny--small--medium) | yes | 203.3 (1080x1920) | 40.9 | 17.6 | 11.5x vs original (1080x1920) | 129 |
+| [`ppocrv6-small`](models/ocr.md#pp-ocrv6-tiny--small--medium) | yes | 385.8 (1080x1920) | 78.6 | 32.0 | 12.1x vs original (1080x1920) | 172 |
+| [`ppocrv5-mobile`](models/ocr.md#pp-ocrv5-server--mobile) | yes | 418.3 (1080x1920) | 101.9 | 33.8 | 12.4x vs original (1080x1920) | 233 |
+| [`ppocrv6-medium`](models/ocr.md#pp-ocrv6-tiny--small--medium) | yes | 490.4 (1080x1920) | 215.1 | 70.7 | 6.9x vs original (1080x1920) | 351 |
+| [`ppocrv5-server`](models/ocr.md#pp-ocrv5-server--mobile) | yes | 762.4 (1080x1920) | 241.3 | 85.2 | 8.9x vs original (1080x1920) | 474 |
 
 ## Pose
 

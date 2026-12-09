@@ -16,7 +16,7 @@ import fastforks
 from fastforks import InputError
 from fastforks._core import image as image_mod
 from fastforks._core.image import interleaved, to_rgb_batch, unbatch
-from fastforks._core.upload import device_tensor
+from fastforks._core.upload import device_tensor, to_host
 from fastforks.stereo import pipeline
 
 CPU = torch.device("cpu")
@@ -372,6 +372,20 @@ def test_device_tensor_matches_torch_tensor() -> None:
         got = device_tensor(data, device="cpu", dtype=dtype)
         assert got.dtype == want.dtype
         assert torch.equal(got, want)
+
+
+@pytest.mark.parametrize(
+    "device", ["cpu", pytest.param("cuda", marks=pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA"))]
+)
+def test_to_host_matches_cpu(device: str) -> None:
+    """`to_host`: the `.cpu()` values and dtypes of mixed tensors (CUDA ones via pinned buffers, one wait)."""
+    ts = (torch.arange(6, dtype=torch.float16, device=device).view(2, 3), torch.tensor([3, -1], device=device))
+    got = to_host(*ts)
+    for g, t in zip(got, ts, strict=True):
+        assert g.device.type == "cpu"
+        assert g.dtype == t.dtype
+        assert torch.equal(g, t.cpu())
+        assert g.is_pinned() == (device == "cuda")
 
 
 def test_unbatch_keeps_zero_dim_numpy_arrays() -> None:

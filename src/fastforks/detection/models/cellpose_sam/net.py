@@ -14,7 +14,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from fastforks.shared.sam_attention import Rel, attend
+from fastforks.shared.sam_attention import Rel, attend, onehot_keys
 
 from .params import DEPTH, DIM, HEADS, NECK, NOUT, PATCH, TILE, TOKENS  # noqa: F401
 
@@ -89,12 +89,6 @@ def rel_pos(table: torch.Tensor, side: int) -> torch.Tensor:
     return table[idx.to(table.device)]
 
 
-def onehot_keys(side: int, device: torch.device, dtype: torch.dtype) -> torch.Tensor:
-    """`[side^2, 2 side]`: key `(kh, kw)` has a 1 in columns `kh` and `side + kw` (`sam_attention.augmented`)."""
-    eye = torch.eye(side, device=device, dtype=dtype)
-    return torch.cat([eye.repeat_interleave(side, 0), eye.repeat(side, 1)], 1)
-
-
 class CellposeSAM(nn.Module):
     """`[B, 3, 256, 256]` normalised tiles -> float32 `[B, 3, 256, 256]` (`dy`, `dx`, cell-probability logit)."""
 
@@ -109,7 +103,7 @@ class CellposeSAM(nn.Module):
         """Build the relative-position tables (float32 resize, then the weights' dtype); call after moving."""
         p = self.encoder.pos_embed
         with torch.no_grad():
-            onehot = onehot_keys(TOKENS, p.device, p.dtype)
+            onehot = onehot_keys(TOKENS, TOKENS, p.device, p.dtype)
             self.rel = [
                 (
                     rel_pos(b.attn.rel_pos_h.float(), TOKENS).to(p.dtype),  # ty: ignore[invalid-argument-type, unresolved-attribute]

@@ -145,3 +145,39 @@ keep their forward, their own update block where it differs (igev_plusplus, sele
 heads) and their strip size. `test_kernels_blocks_are_shared_not_copied` AST-hashes every top-level def of >= 5 lines
 in the families' kernels code and fails on a new identical copy outside a short documented allowlist. All 27 GPU
 goldens of the 7 families pass (kernels); speed unchanged (`results/kopt_2026-12-09/dedup/`).
+
+## OCR: pinned device-to-host reads (2026-12-09)
+
+`_core.upload.to_host(*tensors)`: the reverse of `to_device`, CUDA tensors copied into pinned buffers asynchronously
+and waited for once (a pageable copy of a full-image map costs ~1 ms more and every `.cpu()` syncs on its own). Used
+by the OCR detection post-processing (probability map, component rows) and the CTC decode; `_core.instances` too.
+A/B (kernels, 2 rounds, medians): ppocrv5-server 85.56 -> 85.36 ms, v5-mobile 34.09 -> 33.79, v6-medium 70.94 -> 70.61,
+v6-small 32.63 -> 32.00, v6-tiny 17.93 -> 17.63 (0.2-1.9 %); peak alloc unchanged, first call unchanged. Goldens pass;
+`test_to_host_matches_cpu`. `results/kopt_2026-12-09/ocr/`.
+
+## Grounding DINO: bi-attention as two SDPA calls (2026-12-09)
+
+The fusion layer's vision<->text bi-attention materialised the [heads, 13k vision, text] weights in both directions
+(plus the max-subtract, clamps and a transpose copy). It is now two `scaled_dot_product_attention` calls on the same
+projections (padding masks negated to SDPA's polarity), for all 4 Grounding-DINO-style families (one override of the
+HF / MM bi-attention modules). A/B (2 rounds, medians, old -> new): grounding-dino-tiny 800x1344 kernels 80.4 -> 72.1 ms
+(-10 %), portable 103.5 -> 95.0 (-8 %), peak alloc 987 -> 865 MB; grounding-dino-base kernels 102.7 -> 94.4 (-8 %),
+1105 -> 1009 MB; llmdet-large kernels 343.3 -> 308.3 (-10 %), portable 450.8 -> 415.4, 2484 -> 1996 MB; reserved
+-120..-900 MB; first call unchanged. Precision: score p99 against the fp32 golden is fp16 rounding noise (0.013-0.041
+across equivalent fp16 orderings); mm-grounding-dino-tiny kernels moved 0.0161 -> 0.0287 (bound 0.025) while its
+portable and mm-gdino-base kernels improved. SDPA in fp32 (0.0135) costs 30-45 % (text side only: +25 %, and worse,
+0.041), so kernels mode of that ref got a documented score bound 0.032 (`gpu_extra_kernels`). All 16 gdino goldens
+pass. `results/kopt_2026-12-09/gdino/`.
+
+## SAM prompt nets and other shared code no longer copied (2026-12-09)
+
+The SAM prompt encoder / two-way transformer / mask decoder / common blocks were vendored 3x (sam, sam_hq,
+efficientvit_sam) next to `shared.sam_prompt.net`, which holds the identical files; the families import the shared
+ones (header notes the import). Also unified onto the shared copy: SAM pre-processing and mask decoding
+(`shared.sam_prompt`), window partition / one-hot keys / attention (`shared.sam_attention`, also cellpose_sam), the
+CLIP tokenizer (sam3, torch + MLX), RAFT's engine constant `S` (raft_stereo, sea_raft kernels), CSPNeXt `ConvAct`
+(rtmo), and the Sapiens2 ViT backbone (sapiens2_normal imports it from sapiens2 segmentation, a shared `Vit` arch
+dataclass; params stay torch-free). ~620 lines less. `test_family_code_does_not_copy_shared_code` fails on a family
+file equal to a `shared/` file (>= 10 lines) or a top-level def of >= 5 lines equal to a shared def (outside vendored
+`net/` dirs; one MLX allowlist entry). Goldens of all touched families pass (kernels + portable), outputs unchanged.
+`results/kopt_2026-12-09/dedup2/`.

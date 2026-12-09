@@ -125,6 +125,38 @@ def _attention_forward(  # noqa: PLR0913, PLR0917 - transformers' signature
     return self.output_proj(result), weights
 
 
+def _bi_attention_forward(
+    self: Any,  # noqa: ANN401 - upstream attention module
+    vision_features: torch.Tensor,
+    text_features: torch.Tensor,
+    vision_attention_mask: torch.Tensor | None = None,
+    text_attention_mask: torch.Tensor | None = None,
+) -> tuple[tuple[torch.Tensor, None], tuple[torch.Tensor, None]]:
+    """Upstream `BiMultiHeadAttention.forward` (fusion layer, image <-> text) as two SDPA calls.
+
+    Upstream builds the `[heads, image tokens, text tokens]` logits once, softmaxes them over the text tokens (image
+    queries) and, transposed and copied, over the image tokens (text queries), with its head reshapes as copies too:
+    at 800 x 1333 about 5 ms of copies and passes per image. The same two attentions run fused here (`q` already
+    scaled, so `scale=1`). Upstream's max subtraction and +-50000 clamp only guard its float16 logits; softmax is
+    shift-invariant, and SDPA accumulates the logits in float32. The attention weights are not returned (`None`).
+    """
+    b, nv, _ = vision_features.shape
+    nt = text_features.shape[1]
+    h, d = self.num_heads, self.head_dim
+    qv = (self.vision_proj(vision_features) * self.scale).view(b, nv, h, d).transpose(1, 2)
+    vv = self.values_vision_proj(vision_features).view(b, nv, h, d).transpose(1, 2)
+    kt = self.text_proj(text_features).view(b, nt, h, d).transpose(1, 2)
+    vt = self.values_text_proj(text_features).view(b, nt, h, d).transpose(1, 2)
+    # upstream masks: True = padding; SDPA's boolean masks: True = attend
+    mt = None if text_attention_mask is None else ~text_attention_mask[:, None, None, :]
+    mv = None if vision_attention_mask is None else ~vision_attention_mask[:, None, None, :]
+    ov = F.scaled_dot_product_attention(qv, kt, vt, attn_mask=mt, scale=1.0)
+    ot = F.scaled_dot_product_attention(kt, qv, vv, attn_mask=mv, scale=1.0)
+    ov = self.out_vision_proj(ov.transpose(1, 2).reshape(b, nv, self.embed_dim))
+    ot = self.out_text_proj(ot.transpose(1, 2).reshape(b, nt, self.embed_dim))
+    return (ov, None), (ot, None)
+
+
 class Portable(Runner):
     """transformers' network in the compute dtype (text tower float32, once per query list), heads float32."""
 
@@ -147,7 +179,7 @@ class Portable(Runner):
         m.query_position_embeddings.to(self.dt)
         m.level_embed.data = m.level_embed.data.to(self.dt)
         self.net = net
-        for mod in net.modules():  # fastforks: the shared per-level deformable sampling (no stack of the samples)
+        for mod in net.modules():  # fastforks: shared deformable sampling (no stack of the samples), SDPA fusion
             if type(mod).__name__ == "MultiScaleDeformableAttention":
                 mod.forward = _msda
             elif type(mod).__name__ in {
@@ -155,6 +187,8 @@ class Portable(Runner):
                 "MMGroundingDinoMultiscaleDeformableAttention",
             }:
                 override(mod, _attention_forward)
+            elif type(mod).__name__ in {"GroundingDinoBiMultiHeadAttention", "MMGroundingDinoBiMultiHeadAttention"}:
+                override(mod, _bi_attention_forward)
         self.head = net.bbox_embed[-1]
         # shared with the decoder (the same module, or tied weights since transformers 5.2x): a float copy
         if any(p.dtype != torch.float32 for p in self.head.parameters()):

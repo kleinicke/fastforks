@@ -26,6 +26,7 @@ import torch
 from fastforks._core.kernels import linear
 from fastforks.kernels import raft_flow
 from fastforks.kernels.cutlass_conv import ConvEpiArgs, narrow_cfg
+from fastforks.shared.raft_engine import S
 
 if TYPE_CHECKING:
     from fastforks._core.kernels import CubinModule
@@ -37,33 +38,6 @@ if TYPE_CHECKING:
 _BIG = 10000  # fixed: pixel count from which the 128 x 128 CUTLASS tiles fill the GPU
 DW_TX, DW_ROWS = 8, 4  # fixed: dwconv7_ln's pixels per thread and rows per block (raft_flow_kernels.cu)
 BN_EPS, LN_EPS = 1e-5, 1e-6  # fixed: upstream nn.BatchNorm2d default, ConvNextBlock's LayerNorm
-
-
-class S:
-    """Channel slice [c0, c0 + c) of an NHWC buffer [H, W, Ctot] (fp16, contiguous)."""
-
-    __slots__ = ("buf", "c", "c0", "ctot", "h", "w")
-
-    def __init__(self, buf: torch.Tensor, c0: int = 0, c: int | None = None) -> None:
-        self.buf, self.c0 = buf, c0
-        self.h, self.w, self.ctot = buf.shape
-        self.c = self.ctot - c0 if c is None else c
-
-    @property
-    def ptr(self) -> int:
-        return self.buf.data_ptr() + 2 * self.c0
-
-    @property
-    def p(self) -> int:
-        return self.h * self.w
-
-    @property
-    def full(self) -> bool:
-        return self.c0 == 0 and self.c == self.ctot
-
-    def t4(self) -> torch.Tensor:
-        """Strided `[1, C, H, W]` view of the slice (no copy)."""
-        return self.buf[:, :, self.c0 : self.c0 + self.c].permute(2, 0, 1)[None]
 
 
 def _krsc(w: torch.Tensor, device: torch.device) -> torch.Tensor:

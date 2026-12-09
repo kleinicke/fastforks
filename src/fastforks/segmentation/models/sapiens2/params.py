@@ -13,19 +13,25 @@ KERNEL = 4  # fixed: SegHead deconv kernel (stride 2, padding 1)
 
 
 @dataclass(frozen=True)
-class Arch:
-    """Network shape (card `[params]`)."""
+class Vit:
+    """Backbone shape (shared by the Sapiens2 segmentation, pose and normal families)."""
 
     embed_dim: int
     depth: int
     num_heads: int
     grid: tuple[int, int]  # token grid of the network input (input size / 16)
+
+
+@dataclass(frozen=True)
+class Arch(Vit):
+    """Network shape (card `[params]`)."""
+
     deconv: tuple[int, ...]  # decode head transposed-conv widths
     convs: tuple[int, ...]  # decode head 1 x 1 conv widths
     num_classes: int
 
 
-def kv_heads(a: Arch, i: int) -> int:
+def kv_heads(a: Vit, i: int) -> int:
     """KV heads of block `i`."""
     return a.num_heads if i < MHSA_EDGE or i >= a.depth - MHSA_EDGE else a.num_heads // 2
 

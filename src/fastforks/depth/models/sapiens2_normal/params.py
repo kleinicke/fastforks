@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from fastforks.segmentation.models.sapiens2.params import PATCH, Vit
+
 IN_EPS = 1e-5  # fixed: torch InstanceNorm2d default (NormalHead norm)
-PATCH = 16  # fixed: patch size of every Sapiens2 ViT
 SHUFFLE = 2  # fixed: NormalHead PixelShuffle factor per upsampling block
 LEVELS = 255.0  # fixed: upstream resizes the uint8 image (levels 0..255)
 NORM_EPS = 1e-8  # fixed: vis_normal.py clamps the norm before the division
@@ -13,13 +14,9 @@ _CAMERA = (1.0, -1.0, -1.0)  # fixed: Sapiens2's (x right, y up, z to the viewer
 
 
 @dataclass(frozen=True)
-class Arch:
+class Arch(Vit):
     """Network shape (card `[params]`)."""
 
-    embed_dim: int
-    depth: int
-    num_heads: int
-    grid: tuple[int, int]  # token grid of the network input (input size / 16)
     upsample: tuple[int, ...]  # decode head upsampling-block widths (after the PixelShuffle)
     convs: tuple[int, ...]  # decode head 3 x 3 conv widths
 

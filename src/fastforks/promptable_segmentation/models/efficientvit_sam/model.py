@@ -26,15 +26,16 @@ from fastforks._optimize import optimize
 from fastforks.promptable_segmentation._runner import Forward, Runner
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import GraphCache, SmallShapeGraphs
+from fastforks.shared.sam_prompt import decode, prepare, preprocess_shape
+from fastforks.shared.sam_prompt.net.mask_decoder import MaskDecoder
+from fastforks.shared.sam_prompt.net.prompt_encoder import PromptEncoder
+from fastforks.shared.sam_prompt.net.transformer import TwoWayTransformer
 
-from .fast import Trunk, decode, prepare, preprocess_shape, tensor_eps, wide_points
+from .fast import Trunk, tensor_eps, wide_points
 from .net.backbone import EfficientViTLargeBackbone
 from .net.norm import set_norm_eps
 from .net.ops import LiteMLA
 from .net.sam import EfficientViTSamImageEncoder, SamNeck
-from .net.segment_anything.mask_decoder import MaskDecoder
-from .net.segment_anything.prompt_encoder import PromptEncoder
-from .net.segment_anything.transformer import TwoWayTransformer
 from .params import Params
 
 if TYPE_CHECKING:

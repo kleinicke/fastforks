@@ -830,7 +830,6 @@ def test_fp16_repos_match_the_cards():
 # Identical kernels blocks still copied between two families, with the reason they stay copies. Remove an entry when
 # the copies move to shared code; a new copy fails the test below.
 _KERNELS_COPIES = {
-    ("S", ("raft_stereo", "sea_raft")): "a 25-line schedule constant table; the families have no shared module",
     ("_swap", ("bridgedepth", "nmrf")): "a 10-line helper; the families have no shared module",
     # MonSter / MonSter++: their REMP warps (vendored `net.inference.warp`) and motion fills differ, so the same text
     # binds different functions
@@ -855,4 +854,47 @@ def test_kernels_blocks_are_shared_not_copied():
     assert copies == set(_KERNELS_COPIES), (
         f"new copies (move to shared code): {sorted(copies - set(_KERNELS_COPIES))}; "
         f"gone (drop from _KERNELS_COPIES): {sorted(set(_KERNELS_COPIES) - copies)}"
+    )
+
+
+_SHARED_COPIES = {
+    ("flow/models/megaflow/mlx_net.py", "_cubic"): "MLX: binds MegaFlow's own MLX ops; not testable on the Linux CI",
+}
+
+
+def _top_defs(path: Path) -> list[tuple[str, str]]:
+    """(AST dump, name) of the top-level functions / classes of 5+ lines in `path`."""
+    return [
+        (ast.dump(n, annotate_fields=False), n.name)
+        for n in ast.parse(path.read_text(encoding="utf-8")).body
+        if isinstance(n, ast.FunctionDef | ast.ClassDef) and n.end_lineno - n.lineno >= 4
+    ]
+
+
+def _body(path: Path) -> str:
+    """The source without `# fastforks:` header lines (vendored-file provenance)."""
+    lines = path.read_text(encoding="utf-8").splitlines()
+    return "\n".join(x for x in lines if not x.startswith("# fastforks:")).strip()
+
+
+def test_family_code_does_not_copy_shared_code():
+    """A family copy of shared code drifts (SAM's prompt nets were vendored three times, its input handling and window
+    attention twice; SAM 3's CLIP tokenizer, the RAFT schedule table, RTMO's ConvAct once): a family file equal to a
+    shared file (ignoring `# fastforks:` header lines), or a top-level function / class of 5+ lines equal to a shared
+    one (outside vendored `net/` trees), imports the shared one instead, or goes into `_SHARED_COPIES` with the reason.
+    """
+    shared = sorted((SRC / "shared").rglob("*.py"))
+    # package `__init__`s re-export their own package's modules: equal text, different code
+    files = {b: p for p in shared if (b := _body(p)).count("\n") >= 10 and p.name != "__init__.py"}
+    defs = {d for p in shared for d, _ in _top_defs(p)}
+    copies = set()
+    for path in sorted(SRC.glob("*/models/*/**/*.py")):
+        rel = path.relative_to(SRC)
+        if _body(path) in files:
+            copies.add((rel.as_posix(), "<file>"))
+        if "net" not in rel.parts[3:-1]:
+            copies |= {(rel.as_posix(), n) for d, n in _top_defs(path) if d in defs}
+    assert copies == set(_SHARED_COPIES), (
+        f"new copies of shared code (import it): {sorted(copies - set(_SHARED_COPIES))}; "
+        f"gone (drop from _SHARED_COPIES): {sorted(set(_SHARED_COPIES) - copies)}"
     )

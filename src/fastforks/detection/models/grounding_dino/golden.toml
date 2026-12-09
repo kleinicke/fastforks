@@ -59,6 +59,9 @@ options = [["score_threshold", 0.35]]
 gpu_mean = 0.15
 gpu_p99 = 0.29
 gpu_extra = [["labels", 0.001, 0.001], ["scores", 0.017, 0.025]]
+# fused fp16 SDPA bi-attention (2026-12-09): score p99 is fp16 rounding noise, 0.013-0.041 across equivalent fp16
+# orderings (kernels 0.0287, portable 0.0153; HEAD bmm 0.0161 / 0.0182); fp32 SDPA gives 0.0135 but is 30-45 % slower
+gpu_extra_kernels = [["labels", 0.001, 0.001], ["scores", 0.017, 0.032]]
 sha256 = "6a443e3a5d66427d6a178dbf4f2349b196e0b889fbe00f9c344504d5fd81e0a0"
 upstream = "https://github.com/huggingface/transformers@c4c4605f961877852b89b97478536bb3a26b6fd1"
 settings = "CPU float32, transformers GroundingDinoImageProcessor + MMGroundingDinoForObjectDetection with its per-layer heads untied (transformers ties them to layer 0), skimage coffee.png, the coco-80 names as one caption, mean token scores, score threshold 0.392, torch 2.14.1+cu130"

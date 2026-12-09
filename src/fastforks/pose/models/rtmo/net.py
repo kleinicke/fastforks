@@ -26,7 +26,7 @@ from fastforks._core.checkpoint import check_foldable_batchnorm
 from fastforks._core.mlx_cast import to_float32
 from fastforks._core.tracing import exporting_for_mlx
 from fastforks.shared.bn_fold import fold_conv_bn
-from fastforks.shared.cspnext._torch import chained_pools
+from fastforks.shared.cspnext._torch import ConvAct, chained_pools
 
 from .params import (
     BINS,
@@ -50,19 +50,6 @@ from .params import (
     TEMPERATURE,
     Arch,
 )
-
-
-class ConvAct(nn.Module):
-    """mmcv `ConvModule` with its BatchNorm folded: conv (with the folded bias) + SiLU."""
-
-    def __init__(self, cin: int, cout: int, k: int, stride: int = 1, groups: int = 1) -> None:
-        """A `k x k` conv with `k // 2` padding."""
-        super().__init__()
-        self.conv = nn.Conv2d(cin, cout, k, stride, k // 2, groups=groups)
-
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        """SiLU(conv(x)) (traced by `fastforks._optimize` as a conv module + SiLU)."""
-        return F.silu(self.conv(x))
 
 
 class Stem(nn.Module):

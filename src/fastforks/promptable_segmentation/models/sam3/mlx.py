@@ -22,9 +22,9 @@ from fastforks._core.errors import InputError, OptionsError
 from fastforks._core.preprocess import scale_host
 from fastforks._core.runner import host
 from fastforks.promptable_segmentation._runner import Runner
+from fastforks.shared.clip_tokenizer import ClipTokenizer
 
 from .params import CONTEXT, GRID, MASK, ROI, SIZE, VISUAL, Params
-from .tokenizer import ClipTokenizer
 
 if TYPE_CHECKING:
     from collections.abc import Callable

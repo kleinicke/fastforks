@@ -9,6 +9,9 @@ Inside a CUDA graph capture an upload becomes a copy node that every replay repe
 staging buffer must outlive the graph instead: `capture_uploads` collects those buffers for the capturing code to keep
 with its graph (`fastforks.shared.cuda_graphs` does), and an upload in a capture without it raises.
 Immutable device lookup tables borrowed from a cache may use the same owner without a copy.
+
+The other direction, `to_host`, reads device tensors back through pinned buffers with one wait for all of them:
+a pageable copy of a full-image map costs about 1 ms more and every `.cpu()` waits on its own.
 """
 
 from __future__ import annotations
@@ -95,3 +98,21 @@ def to_device(t: torch.Tensor, device: torch.device | str) -> torch.Tensor:
     if device.type != "cuda" or t.device.type != "cpu" or torch.compiler.is_compiling() or torch.jit.is_tracing():
         return t.to(device)
     return _staged(t.pin_memory()).to(device, non_blocking=True)
+
+
+def to_host(*tensors: torch.Tensor) -> tuple[torch.Tensor, ...]:
+    """`t.cpu()` of each tensor; CUDA tensors through pinned buffers, copied asynchronously and waited for once.
+
+    The returned CPU tensors live in page-locked memory (back in PyTorch's caching host allocator when freed).
+    """
+    out = []
+    wait = False
+    for t in tensors:
+        if t.device.type != "cuda":
+            out.append(t.cpu())
+            continue
+        out.append(torch.empty(t.shape, dtype=t.dtype, pin_memory=True).copy_(t, non_blocking=True))
+        wait = True
+    if wait:
+        torch.cuda.current_stream().synchronize()
+    return tuple(out)
