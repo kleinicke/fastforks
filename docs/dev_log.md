@@ -317,3 +317,19 @@ behaviour change; one wrapped retinaface line restored to a readable comment); M
 admission refactor its unit tests and the big-lama graph replay on the pins' runtime (19.87 ms). Repo-wide rule tests
 plus graph / speed-floor tests: 3088 passed, 67 skipped. No GPU golden rerun needed for this batch.
 results/kopt_2026-12-09/integ/.
+
+## CUDA graph pins on default host settings: threads and OMP do not matter (2026-12-09)
+
+Why the pins require OMP_NUM_THREADS=4, one torch thread and the native allocator: the policy admits a graph only on
+the exact host runtime its receipt was measured on (`tools/graph_profile.py` pins one torch thread; the receipts record
+the env), i.e. timing validity, not correctness; the allocator also selects a different capture path
+(`_native_or_pooled`). Measured 8 pinned families (clipseg, big-lama, mobile-sam, geocalib, retinaface, rtmo-s,
+resnet50, d-fine-s; raft-small 375x1242 unpinned as control), kernels mode, graph on vs off, in 7 host runtimes: the
+pins', torch defaults (OMP unset, 8 threads), each of OMP / threads / expandable_segments changed alone, and
+cudaMallocAsync. Outputs are bitwise identical to eager in every case; the graph speed-up is the same in all native
+runtimes (clipseg 4.41 -> 2.78, big-lama 28.3 -> 19.9, geocalib 51.5 -> 29.0, d-fine-s 8.78 -> 2.43, rtmo-s 5.59 ->
+2.83 ms on defaults), cumulative time to request 15 is lower in every runtime, and expandable_segments changes
+neither speed nor parity (reserved equal or lower). cudaMallocAsync: same parity and speed-up but +150..400 MB
+reserved with graphs. So only the allocator matters (for memory); OMP and the torch thread count do not. Policy
+unchanged here; proposal on branch dev/v0.4.2-graph-defaults.
+results/kopt_2026-12-09/graphhost/ (table.txt).
