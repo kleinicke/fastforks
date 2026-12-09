@@ -48,7 +48,7 @@ def _block(sd: Mapping[str, Any], b: str, dt: mx.Dtype, heads: int) -> dict[str,
     rows = np.concatenate([s * c + h * d + head for s in (0, 1) for h in range(heads)] + [np.arange(2 * c, 3 * c)])
 
     def take(k: str) -> np.ndarray:
-        return mf.np64(sd[f"{b}.{k}"])
+        return mf.np32(sd[f"{b}.{k}"])
 
     for name in ("norm1", "norm2"):
         for kind in ("weight", "bias"):

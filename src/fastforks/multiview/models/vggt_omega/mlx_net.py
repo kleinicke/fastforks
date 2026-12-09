@@ -77,7 +77,7 @@ def _block(sd: Mapping[str, Any], b: str, o: str, dt: mx.Dtype, out: dict[str, m
     hidden = int(sd[f"{b}.mlp.fc1.weight"].shape[0])
 
     def take(k: str) -> np.ndarray:
-        return mf.np64(sd[f"{b}.{k}"])
+        return mf.np32(sd[f"{b}.{k}"])
 
     for name in ("norm1", "norm2"):
         for kind in ("weight", "bias"):
@@ -201,8 +201,8 @@ class _Up:
         """Convert `name`'s `[in, out, k, k]` weight."""
         i, o, k, _ = (int(n) for n in sd[f"{name}.weight"].shape)
         self.k = k
-        self.w = mf.put((i, k * k * o), dt, lambda: mf.np64(sd[f"{name}.weight"]).transpose(0, 2, 3, 1).reshape(i, -1))
-        self.b = mf.put((k * k * o,), dt, lambda: np.tile(mf.np64(sd[f"{name}.bias"]), k * k))
+        self.w = mf.put((i, k * k * o), dt, lambda: mf.np32(sd[f"{name}.weight"]).transpose(0, 2, 3, 1).reshape(i, -1))
+        self.b = mf.put((k * k * o,), dt, lambda: np.tile(mf.np32(sd[f"{name}.bias"]), k * k))
 
     def __call__(self, x: mx.array) -> mx.array:
         """`[N, H, W, in]` -> `[N, k H, k W, out]`."""
@@ -224,8 +224,8 @@ class _Dense:
         """Convert `dense_head.*`."""
         p = "dense_head"
         c = int(sd[f"{p}.norm.weight"].shape[0])
-        self.nw = mf.put((c,), dt, lambda: mf.np64(sd[f"{p}.norm.weight"]))
-        self.nb = mf.put((c,), dt, lambda: mf.np64(sd[f"{p}.norm.bias"]))
+        self.nw = mf.put((c,), dt, lambda: mf.np32(sd[f"{p}.norm.weight"]))
+        self.nb = mf.put((c,), dt, lambda: mf.np32(sd[f"{p}.norm.bias"]))
         self.proj = [mf.conv(sd, f"{p}.projects.{i}", dt) for i in range(4)]
         self.up = [_Up(sd, f"{p}.resize_layers.{i}", dt) for i in (0, 1)]
         self.down = mf.conv(sd, f"{p}.resize_layers.3", dt, stride=2, padding=1)
@@ -250,10 +250,10 @@ class _Dense:
         self.w3 = mf.put(
             (k, 2 * o),
             f32,
-            lambda: np.concatenate([mf.np64(sd[f"{p}.{n}.weight"])[:, :, 0, 0] for n in ("proj", "proj_conf")]).T,
+            lambda: np.concatenate([mf.np32(sd[f"{p}.{n}.weight"])[:, :, 0, 0] for n in ("proj", "proj_conf")]).T,
         )
         self.b3 = mf.put(
-            (2 * o,), f32, lambda: np.concatenate([mf.np64(sd[f"{p}.{n}.bias"]) for n in ("proj", "proj_conf")])
+            (2 * o,), f32, lambda: np.concatenate([mf.np32(sd[f"{p}.{n}.bias"]) for n in ("proj", "proj_conf")])
         )
         self.dims = [c.out for c in self.proj]
         self.fused = int(sd[f"{p}.scratch.layer1_rn.weight"].shape[0])
@@ -324,7 +324,7 @@ class _Camera:
         self.trunk = _chain(sd, f"{p}.trunk", 4, dt)
         self.steps = _Blocks(self.trunk, 4)
         self.norms = {
-            f"{n}.{k}": mf.put((c,), f32, lambda key=f"{p}.{n}.{k}": mf.np64(sd[key]))
+            f"{n}.{k}": mf.put((c,), f32, lambda key=f"{p}.{n}.{k}": mf.np32(sd[key]))
             for n in ("token_norm", "trunk_norm")
             for k in ("weight", "bias")
         }
@@ -332,8 +332,8 @@ class _Camera:
         def linear(name: str) -> tuple[mx.array, mx.array]:
             o, i = (int(n) for n in sd[f"{name}.weight"].shape)
             return (
-                mf.put((i, o), f32, lambda: mf.np64(sd[f"{name}.weight"]).T),
-                mf.put((o,), f32, lambda: mf.np64(sd[f"{name}.bias"])),
+                mf.put((i, o), f32, lambda: mf.np32(sd[f"{name}.weight"]).T),
+                mf.put((o,), f32, lambda: mf.np32(sd[f"{name}.bias"])),
             )
 
         self.fc1, self.fc2 = linear(f"{p}.camera_branch.0"), linear(f"{p}.camera_branch.2")
@@ -419,7 +419,7 @@ class MlxVggtOmega:
         c = int(sd[f"{p}.cls_token"].shape[-1])
 
         def take(k: str) -> np.ndarray:
-            return mf.np64(sd[k])
+            return mf.np32(sd[k])
 
         self.patch_w = mf.put(
             (PATCH * PATCH * 3, c),

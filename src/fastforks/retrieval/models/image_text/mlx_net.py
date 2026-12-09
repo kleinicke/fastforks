@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from fastforks._core.mlx import convert_cached, mx
+from fastforks._core.np_checkpoint import np32
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared import mlx_vit
 
@@ -47,6 +48,11 @@ ACT = {"clip": quick_gelu, "siglip": mlx_vit.gelu_tanh}
 
 
 def _np(state: dict[str, torch.Tensor], key: str) -> np.ndarray:
+    """The tensor as float32 (at most 32 bit; `_put` stores float32) or float64; `_np64` for matrix products."""
+    return np32(state[key])
+
+
+def _np64(state: dict[str, torch.Tensor], key: str) -> np.ndarray:
     return state[key].detach().double().numpy()
 
 
@@ -99,9 +105,9 @@ def prepare(state: dict[str, Any], kind: str) -> dict[str, mx.array]:
     else:
         _put(out, "v.table", pos + _np(state, v + "embeddings.patch_embedding.bias"))
         h = v + "head."
-        w, b = _np(state, h + "attention.in_proj_weight"), _np(state, h + "attention.in_proj_bias")
+        w, b = _np64(state, h + "attention.in_proj_weight"), _np64(state, h + "attention.in_proj_bias")
         c = w.shape[1]
-        probe = _np(state, h + "probe").reshape(c)
+        probe = _np64(state, h + "probe").reshape(c)
         _put(out, "v.head.q", w[:c] @ probe + b[:c])  # the probe's query: one vector
         _put(out, "v.head.kv.weight", w[c:].T)
         _put(out, "v.head.kv.bias", b[c:])

@@ -108,8 +108,8 @@ class _Up:
         """Convert `name`'s `[in, out, 2, 2]` weight."""
         i, o, k, _ = (int(n) for n in sd[f"{name}.weight"].shape)
         self.k = k
-        self.w = mf.put((i, k * k * o), dt, lambda: mf.np64(sd[f"{name}.weight"]).transpose(0, 2, 3, 1).reshape(i, -1))
-        self.b = mf.put((k * k * o,), dt, lambda: np.tile(mf.np64(sd[f"{name}.bias"]), k * k))
+        self.w = mf.put((i, k * k * o), dt, lambda: mf.np32(sd[f"{name}.weight"]).transpose(0, 2, 3, 1).reshape(i, -1))
+        self.b = mf.put((k * k * o,), dt, lambda: np.tile(mf.np32(sd[f"{name}.bias"]), k * k))
 
     def __call__(self, x: mx.array) -> mx.array:
         """`[N, H, W, in]` -> `[N, 2 H, 2 W, out]`."""
@@ -124,7 +124,7 @@ def _unshuffle_conv(sd: Mapping[str, Any], name: str, dt: mx.Dtype, k: int, cin:
     o = int(sd[f"{name}.weight"].shape[0])
 
     def wt() -> np.ndarray:
-        w = mf.np64(sd[f"{name}.weight"])[:, : cin * k * k, 0, 0].reshape(o, cin, k, k)
+        w = mf.np32(sd[f"{name}.weight"])[:, : cin * k * k, 0, 0].reshape(o, cin, k, k)
         return w.transpose(0, 2, 3, 1).reshape(o, -1)
 
     return mf.Conv(mf.put((o, k * k * cin), dt, wt), mx.zeros((o,), dt), k, 0, patch=k)
@@ -188,8 +188,8 @@ class _Head:
         """Convert `flow_head.*`."""
         p = "flow_head"
         c = int(sd[f"{p}.norm.weight"].shape[0])
-        self.nw = mf.put((c,), dt, lambda: mf.np64(sd[f"{p}.norm.weight"]))
-        self.nb = mf.put((c,), dt, lambda: mf.np64(sd[f"{p}.norm.bias"]))
+        self.nw = mf.put((c,), dt, lambda: mf.np32(sd[f"{p}.norm.weight"]))
+        self.nb = mf.put((c,), dt, lambda: mf.np32(sd[f"{p}.norm.bias"]))
         self.proj = [mf.conv(sd, f"{p}.projects.{i}", dt) for i in range(4)]
         self.up = [_Up(sd, f"{p}.resize_layers.{i}", dt) for i in (0, 1)]
         self.down = mf.conv(sd, f"{p}.resize_layers.3", dt, stride=2, padding=1)
@@ -248,9 +248,9 @@ class MlxMegaFlow:
         self.cnn = _CNN(sd, dt)
         self.dino = sdh.vit(sd, "patch_embed", dt, table=False)
         c = int(sd["patch_embed.cls_token"].shape[-1])
-        self.dino_reg = mf.put((REGISTERS, c), mx.float32, lambda: mf.np64(sd["patch_embed.register_tokens"])[0])
+        self.dino_reg = mf.put((REGISTERS, c), mx.float32, lambda: mf.np32(sd["patch_embed.register_tokens"])[0])
         self.dino_blocks = Stepped(self.dino, depth_of(self.dino), HEADS, DINO_EPS)
-        self.reg = mf.put((2, REGISTERS, c), dt, lambda: mf.np64(sd["register_token"])[0])
+        self.reg = mf.put((2, REGISTERS, c), dt, lambda: mf.np32(sd["register_token"])[0])
         depth = max(LAYERS) + 1
         self.agg = mlx_vggt.Aggregator(sd, dt, heads=HEADS, depth=depth, fused=True)
         self.head = _Head(sd, dt)

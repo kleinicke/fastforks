@@ -31,6 +31,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from fastforks._core.mlx import mx
+from fastforks._core.np_checkpoint import np32
 from fastforks.kernels.graph_mlx import ops
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared import mlx_convcore as cc
@@ -55,6 +56,7 @@ __all__ = [
     "gelu",
     "grid",
     "linear",
+    "np32",
     "np64",
     "options",
     "put",
@@ -281,8 +283,8 @@ def linear(sd: Mapping[str, Any], name: str, dtype: mx.Dtype, *, scale: Any = No
     def factor() -> np.ndarray:
         return np.ones(o) if scale is None else np64(sd[scale]).reshape(o)
 
-    w = put((o, i), dtype, lambda: np64(sd[f"{name}.weight"]) * factor()[:, None])
-    b = put((o,), dtype, lambda: np64(sd[f"{name}.bias"]) * factor())
+    w = put((o, i), dtype, lambda: np32(sd[f"{name}.weight"]) * factor()[:, None])
+    b = put((o,), dtype, lambda: np32(sd[f"{name}.bias"]) * factor())
     return w, b
 
 
@@ -301,8 +303,8 @@ class ConvNext:
         """Convert the block `p` of `sd`."""
         c = int(sd[f"{p}.dwconv.weight"].shape[0])
         self.dw = depthwise(sd, f"{p}.dwconv", dtype)
-        self.lw = put((c,), dtype, lambda: np64(sd[f"{p}.norm.weight"]))
-        self.lb = put((c,), dtype, lambda: np64(sd[f"{p}.norm.bias"]))
+        self.lw = put((c,), dtype, lambda: np32(sd[f"{p}.norm.weight"]))
+        self.lb = put((c,), dtype, lambda: np32(sd[f"{p}.norm.bias"]))
         self.w1, self.b1 = linear(sd, f"{p}.pwconv1", dtype)
         self.w2, self.b2 = linear(sd, f"{p}.pwconv2", dtype, scale=f"{p}.gamma")
         self.final = conv(sd, f"{p}.final", dtype)

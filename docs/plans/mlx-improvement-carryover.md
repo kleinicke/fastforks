@@ -1214,7 +1214,7 @@ after that one; filled = the run after. First call in s, never built / evicted /
   (2026-12-09, M1 Pro 16 GB, external disk capped at about 0.84 GB/s). Every miss has a floor of read time plus write
   time; they are near it already. Sapiens2: read about 7 s, convert ~1 s beyond the read, write about 4 s. Kept: the
   cache write on a background thread (`_core/mlx.py`, CHANGELOG): the write overlaps the first call (MLX's save
-  releases the GIL), -2.5 to -4 s per miss. Tried and left: skipping the float64 copy in `swin_sr.mlx_net.arr` for
+  releases the GIL), -2.5 to -4 s per miss. Tried and left (done later with `np32`, see above): skipping the float64 copy in `swin_sr.mlx_net.arr` for
   Sapiens2 (`.float()` instead of `.double()`, bit-identical, 493 arrays): about 1 s of the non-write part, but inside
   the noise of the miss (4 sync pairs 11.1-12.7 s vs 9.9-11.7 s with one 20 s outlier from disk contention) and it
   would rebuild the swin_sr caches once; not worth it. MegaFlow's `put` casts float64 to float32 the same way: no gain
@@ -1397,8 +1397,10 @@ after that one; filled = the run after. First call in s, never built / evicted /
   model +0.6 s = evicted libraries and a cold file). Miss, `sam-vit-h` (cProfile of the load, 2.4 s warm page cache,
   async write 1.0 s after): `np.ascontiguousarray` of the float64 copy `arr` made of each tensor 1.0 s, `convert` 0.27,
   torch import 0.35, the rest the checkpoint. Fixed: float32 tensors go over directly (`mlx_sam_heads._numpy`), see
-  the CHANGELOG. Open, same pattern (`.double().cpu().numpy()` then a float32 copy) in about 130 other converters,
-  worth 0.1-0.4 s per GB of checkpoint on a miss each; not touched (each changes its own cache key).
+  the CHANGELOG. Same pattern in the shared helpers and the large ports: fixed with `np32` (`_core/np_checkpoint.py`),
+  bit-identical, see the CHANGELOG (also the `swin_sr` `arr` skip tried below). Open: ports under 1 GB, and the converters whose
+  float64 is load-bearing (BN folds, matmul / einsum of two tensors, `* python_float` scaling: zoedepth, metric3d scale,
+  DAv2 head, video_depth_anything, the `mlx_swin_net.np64` family): float32 there is not bit-identical.
 
 ### Dead ends found while ranking MLX vs MPS (2026-12-09, M1 Pro 16 GB)
 

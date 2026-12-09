@@ -102,8 +102,8 @@ class _Up:
         """Convert `name`'s `[in, out, k, k]` weight."""
         i, o, k, _ = (int(n) for n in sd[f"{name}.weight"].shape)
         self.k = k
-        self.w = mf.put((i, k * k * o), dt, lambda: mf.np64(sd[f"{name}.weight"]).transpose(0, 2, 3, 1).reshape(i, -1))
-        self.b = mf.put((k * k * o,), dt, lambda: np.tile(mf.np64(sd[f"{name}.bias"]), k * k))
+        self.w = mf.put((i, k * k * o), dt, lambda: mf.np32(sd[f"{name}.weight"]).transpose(0, 2, 3, 1).reshape(i, -1))
+        self.b = mf.put((k * k * o,), dt, lambda: np.tile(mf.np32(sd[f"{name}.bias"]), k * k))
 
     def __call__(self, x: mx.array) -> mx.array:
         """`[N, H, W, in]` -> `[N, k H, k W, out]`."""
@@ -128,8 +128,8 @@ class _Head:
     def __init__(self, sd: Mapping[str, Any], p: str, dt: mx.Dtype) -> None:
         """Convert `p.*`."""
         c = int(sd[f"{p}.norm.weight"].shape[0])
-        self.nw = mf.put((c,), dt, lambda: mf.np64(sd[f"{p}.norm.weight"]))
-        self.nb = mf.put((c,), dt, lambda: mf.np64(sd[f"{p}.norm.bias"]))
+        self.nw = mf.put((c,), dt, lambda: mf.np32(sd[f"{p}.norm.weight"]))
+        self.nb = mf.put((c,), dt, lambda: mf.np32(sd[f"{p}.norm.bias"]))
         self.proj = [mf.conv(sd, f"{p}.projects.{i}", dt) for i in range(4)]
         self.up = [_Up(sd, f"{p}.resize_layers.{i}", dt) for i in (0, 1)]
         self.down = mf.conv(sd, f"{p}.resize_layers.3", dt, stride=2, padding=1)
@@ -152,8 +152,8 @@ class _Head:
         self.out2 = mf.conv(sd, f"{s}.output_conv2.0", dt)
         o, k = (int(n) for n in sd[f"{s}.output_conv2.2.weight"].shape[:2])
         f32 = mx.float32  # the last 1 x 1 conv: float32 (as upstream's fp16 path)
-        self.w3 = mf.put((k, o), f32, lambda: mf.np64(sd[f"{s}.output_conv2.2.weight"])[:, :, 0, 0].T)
-        self.b3 = mf.put((o,), f32, lambda: mf.np64(sd[f"{s}.output_conv2.2.bias"]))
+        self.w3 = mf.put((k, o), f32, lambda: mf.np32(sd[f"{s}.output_conv2.2.weight"])[:, :, 0, 0].T)
+        self.b3 = mf.put((o,), f32, lambda: mf.np32(sd[f"{s}.output_conv2.2.bias"]))
         self.dims = [c.out for c in self.proj]
         # `GSHead.input_merger`: Conv(3, 128, 7) + ReLU of the images, added to the fused features
         self.merger = mf.conv(sd, f"{p}.input_merger.0", dt) if f"{p}.input_merger.0.weight" in sd else None
@@ -235,7 +235,7 @@ class _Camera:
         self.trunk = sdh.blocks(sd, f"{p}.trunk", dt)
         self.steps = Stepped(self.trunk, depth_of(self.trunk), HEADS, 1e-5)
         self.norms = {
-            f"{n}.{k}": mf.put((c,), f32, lambda key=f"{p}.{n}.{k}": mf.np64(sd[key]))
+            f"{n}.{k}": mf.put((c,), f32, lambda key=f"{p}.{n}.{k}": mf.np32(sd[key]))
             for n in ("token_norm", "trunk_norm")
             for k in ("weight", "bias")
         }
@@ -243,11 +243,11 @@ class _Camera:
         def linear(name: str) -> tuple[mx.array, mx.array]:
             o, i = (int(n) for n in sd[f"{name}.weight"].shape)
             return (
-                mf.put((i, o), f32, lambda: mf.np64(sd[f"{name}.weight"]).T),
-                mf.put((o,), f32, lambda: mf.np64(sd[f"{name}.bias"])),
+                mf.put((i, o), f32, lambda: mf.np32(sd[f"{name}.weight"]).T),
+                mf.put((o,), f32, lambda: mf.np32(sd[f"{name}.bias"])),
             )
 
-        self.empty = mf.put((9,), f32, lambda: mf.np64(sd[f"{p}.empty_pose_tokens"]).reshape(9))
+        self.empty = mf.put((9,), f32, lambda: mf.np32(sd[f"{p}.empty_pose_tokens"]).reshape(9))
         self.embed = linear(f"{p}.embed_pose")
         self.mod = linear(f"{p}.poseLN_modulation.1")
         self.fc1, self.fc2 = linear(f"{p}.pose_branch.fc1"), linear(f"{p}.pose_branch.fc2")
@@ -282,13 +282,13 @@ class MlxAnySplat:
         p = "aggregator"
         self.dino = sdh.vit(sd, f"{p}.patch_embed", dt, table=False)
         c = int(sd[f"{p}.patch_embed.cls_token"].shape[-1])
-        self.dino_reg = mf.put((REGISTERS, c), f32, lambda: mf.np64(sd[f"{p}.patch_embed.register_tokens"])[0])
+        self.dino_reg = mf.put((REGISTERS, c), f32, lambda: mf.np32(sd[f"{p}.patch_embed.register_tokens"])[0])
         self.dino_blocks = Stepped(self.dino, depth_of(self.dino), HEADS, DINO_EPS)
         self.special = mf.put(  # row 0: the first view's camera and register tokens, row 1: every other view's
             (2, SPECIAL, c),
             dt,
             lambda: np.concatenate(
-                [mf.np64(sd[f"{p}.camera_token"])[0], mf.np64(sd[f"{p}.register_token"])[0]], axis=1
+                [mf.np32(sd[f"{p}.camera_token"])[0], mf.np32(sd[f"{p}.register_token"])[0]], axis=1
             ),
         )
         self.agg = mlx_vggt.Aggregator(

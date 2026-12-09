@@ -27,7 +27,7 @@ import numpy as np
 from fastforks._core import mlx as mlx_core
 from fastforks._core.lazy import lazy
 from fastforks._core.mlx import mx, to_mx, to_torch
-from fastforks._core.np_checkpoint import f64
+from fastforks._core.np_checkpoint import np32
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared.mlx_port import tap
 
@@ -514,7 +514,7 @@ def transformer_params(state: dict[str, torch.Tensor], dtype: mx.Dtype | None = 
     out: dict[str, mx.array] = {}
 
     def take(k: str) -> np.ndarray:
-        return f64(state.pop(k))
+        return np32(state.pop(k))
 
     put = _putter(out, dtype)
 
@@ -551,7 +551,7 @@ def dinov2_params(state: dict[str, Any], patch: int, dtype: mx.Dtype | None = No
     out: dict[str, mx.array] = {}
 
     def take(k: str) -> np.ndarray:
-        return f64(state.pop(k))
+        return np32(state.pop(k))
 
     put = _putter(out, dtype)
 

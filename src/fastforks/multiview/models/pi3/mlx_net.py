@@ -51,8 +51,8 @@ TABLES = 8  # position tables kept (one per grid and view count, least recently 
 def _linear(sd: Mapping[str, Any], name: str, dt: mx.Dtype) -> tuple[mx.array, mx.array]:
     """`nn.Linear` `name` as (weight `[in, out]`, bias) in `dt`."""
     o, i = (int(n) for n in sd[f"{name}.weight"].shape)
-    w = mf.put((i, o), dt, lambda: mf.np64(sd[f"{name}.weight"]).T)
-    return w, mf.put((o,), dt, lambda: mf.np64(sd[f"{name}.bias"]))
+    w = mf.put((i, o), dt, lambda: mf.np32(sd[f"{name}.weight"]).T)
+    return w, mf.put((o,), dt, lambda: mf.np32(sd[f"{name}.bias"]))
 
 
 class _Decoder:
@@ -101,11 +101,11 @@ class MlxPi3:
         f32 = mx.float32
         self.dino = sdh.vit(sd, "encoder", dt, table=False)
         c = int(sd["encoder.cls_token"].shape[-1])
-        self.dino_reg = mf.put((REGISTERS, c), f32, lambda: mf.np64(sd["encoder.register_tokens"])[0])
+        self.dino_reg = mf.put((REGISTERS, c), f32, lambda: mf.np32(sd["encoder.register_tokens"])[0])
         self.dino_blocks = Stepped(self.dino, depth_of(self.dino), HEADS, EPS)
-        self.reg = mf.put((SPECIAL, c), dt, lambda: mf.np64(sd["register_token"])[0, 0])
-        self.mean = mf.put((3,), f32, lambda: mf.np64(sd["image_mean"]).reshape(3))
-        self.std = mf.put((3,), f32, lambda: mf.np64(sd["image_std"]).reshape(3))
+        self.reg = mf.put((SPECIAL, c), dt, lambda: mf.np32(sd["register_token"])[0, 0])
+        self.mean = mf.put((3,), f32, lambda: mf.np32(sd["image_mean"]).reshape(3))
+        self.std = mf.put((3,), f32, lambda: mf.np32(sd["image_std"]).reshape(3))
         depth = 0
         while f"decoder.{2 * depth + 1}.norm1.weight" in sd:
             depth += 1

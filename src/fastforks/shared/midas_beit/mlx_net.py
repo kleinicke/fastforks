@@ -27,7 +27,7 @@ import numpy as np
 
 from fastforks._core import mlx as mlx_core
 from fastforks._core.mlx import mx
-from fastforks._core.np_checkpoint import f64
+from fastforks._core.np_checkpoint import f64, np32
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared.mlx_port import tap
 from fastforks.shared.mlx_vit import gelu, patches
@@ -54,7 +54,7 @@ def prepare(state: dict[str, Any], prefix: str = "") -> dict[str, mx.array]:
     """Checkpoint tensors (MiDaS names, `prefix` + key) -> the float32 arrays of `Engine`; takes them out of `state`."""
 
     def take(k: str) -> np.ndarray:
-        return f64(state.pop(prefix + k))
+        return np32(state.pop(prefix + k))
 
     out: dict[str, mx.array] = {}
 
