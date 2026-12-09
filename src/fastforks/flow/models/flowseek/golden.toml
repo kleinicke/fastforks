@@ -34,13 +34,13 @@ mean_px = 0.00308
 p99_px = 0.01398
 
 [validated."flowseek-t-things-notartan@1".windows]
-kernels = ["flow_upsample@5eca8c1a6d3b:sm_120", "flowseek_corr@a93d9888c1a2:sm_120"]
-symbols = {"flow_upsample" = {"convex" = "5b88fdc76d913071"}, "flowseek_corr" = {"lookup" = "dbb373817acd22d5"}}
+kernels = ["cudnn_hacc@cudnn92400", "dpt_fused@2d01fadafb47:sm_120", "flow_upsample@5eca8c1a6d3b:sm_120", "flowseek_corr@a93d9888c1a2:sm_120", "raft_flow@65ccfc926459:sm_120"]
+symbols = {"dpt_fused" = {"dpt_bilinear" = "002b566d86232c23", "dpt_conv" = "9ab96917f55ef94f", "dpt_gemm" = "5dc50cf17f0f1c83", "dpt_head_dot" = "b8da75530ebd7d20", "dpt_patches" = "28aba0fa764b44f6"}, "flow_upsample" = {"convex" = "5b88fdc76d913071"}, "flowseek_corr" = {"lookup" = "dbb373817acd22d5"}, "raft_flow" = {"affine_act" = "1d000cb6b0f72c19", "avgpool2" = "55159a8445b5ed07", "bias_res_relu8" = "c8b5faf3a49b74d9", "convflow1" = "dc79aa30a076c613", "corr_lookup_c1024_r4" = "ca562726738e78e9", "corr_lookup_c128_r3" = "aba6f2c30c06edd6", "corr_lookup_c128_r4_l1" = "cf76be6f12ada442", "corr_lookup_c256_r4" = "46a125361faa5c21", "corr_lookup_flowformer" = "f7a7304c74859deb", "corr_tile_c1024_r4" = "5b35dfb0a182ca28", "corr_tile_c256_r4" = "f5e01f2f3c230354", "dwconv7_ln_384" = "f1b0b894d14d7acf", "flow_head_out_128" = "b35294ccf79934ee", "flow_head_out_256" = "f0c6dfcfaa7f83e0", "gru_update" = "44bbe2c33bae0b71", "gru_zr" = "beb0273e908c09cd", "in_apply" = "5cd53809f3b1564a", "in_stats_final" = "9362b3dc2bcbaec2", "in_stats_partial" = "a09f192c23549fc6", "init_coords" = "95cb69ef67eaf7da", "prep_image" = "fdd91bb949077c4f", "upsample_bilinear" = "2252d3d475ff58cb", "upsample_convex" = "d6ba8a6c5b0cb0ee", "write_flow" = "4531e01c67b29484"}}
 gpu = "NVIDIA GeForce RTX 5060 Ti"
 torch = "2.14.1+cu130"
-date = "2026-11-20"
-mean_px = 0.00225
-p99_px = 0.0105
+date = "2026-12-09"
+mean_px = 0.0031
+p99_px = 0.01415
 
 [validated."flowseek-t-things@1"]
 kernels = ["cudnn_hacc@cudnn92400", "dpt_fused@48e0065bb7cf:sm_120", "flow_upsample@5eca8c1a6d3b:sm_120", "flowseek_corr@a93d9888c1a2:sm_120", "raft_flow@65ccfc926459:sm_120"]
@@ -52,13 +52,13 @@ mean_px = 0.0044
 p99_px = 0.01967
 
 [validated."flowseek-t-things@1".windows]
-kernels = ["flow_upsample@5eca8c1a6d3b:sm_120", "flowseek_corr@a93d9888c1a2:sm_120"]
-symbols = {"flow_upsample" = {"convex" = "5b88fdc76d913071"}, "flowseek_corr" = {"lookup" = "dbb373817acd22d5"}}
+kernels = ["cudnn_hacc@cudnn92400", "dpt_fused@2d01fadafb47:sm_120", "flow_upsample@5eca8c1a6d3b:sm_120", "flowseek_corr@a93d9888c1a2:sm_120", "raft_flow@65ccfc926459:sm_120"]
+symbols = {"dpt_fused" = {"dpt_bilinear" = "002b566d86232c23", "dpt_conv" = "9ab96917f55ef94f", "dpt_gemm" = "5dc50cf17f0f1c83", "dpt_head_dot" = "b8da75530ebd7d20", "dpt_patches" = "28aba0fa764b44f6"}, "flow_upsample" = {"convex" = "5b88fdc76d913071"}, "flowseek_corr" = {"lookup" = "dbb373817acd22d5"}, "raft_flow" = {"affine_act" = "1d000cb6b0f72c19", "avgpool2" = "55159a8445b5ed07", "bias_res_relu8" = "c8b5faf3a49b74d9", "convflow1" = "dc79aa30a076c613", "corr_lookup_c1024_r4" = "ca562726738e78e9", "corr_lookup_c128_r3" = "aba6f2c30c06edd6", "corr_lookup_c128_r4_l1" = "cf76be6f12ada442", "corr_lookup_c256_r4" = "46a125361faa5c21", "corr_lookup_flowformer" = "f7a7304c74859deb", "corr_tile_c1024_r4" = "5b35dfb0a182ca28", "corr_tile_c256_r4" = "f5e01f2f3c230354", "dwconv7_ln_384" = "f1b0b894d14d7acf", "flow_head_out_128" = "b35294ccf79934ee", "flow_head_out_256" = "f0c6dfcfaa7f83e0", "gru_update" = "44bbe2c33bae0b71", "gru_zr" = "beb0273e908c09cd", "in_apply" = "5cd53809f3b1564a", "in_stats_final" = "9362b3dc2bcbaec2", "in_stats_partial" = "a09f192c23549fc6", "init_coords" = "95cb69ef67eaf7da", "prep_image" = "fdd91bb949077c4f", "upsample_bilinear" = "2252d3d475ff58cb", "upsample_convex" = "d6ba8a6c5b0cb0ee", "write_flow" = "4531e01c67b29484"}}
 gpu = "NVIDIA GeForce RTX 5060 Ti"
 torch = "2.14.1+cu130"
-date = "2026-11-20"
-mean_px = 0.00429
-p99_px = 0.01761
+date = "2026-12-09"
+mean_px = 0.00454
+p99_px = 0.02049
 
 [validated."flowseek-t@1"]
 kernels = ["cudnn_hacc@cudnn92400", "dpt_fused@48e0065bb7cf:sm_120", "flow_upsample@5eca8c1a6d3b:sm_120", "flowseek_corr@a93d9888c1a2:sm_120", "raft_flow@65ccfc926459:sm_120"]
@@ -70,10 +70,10 @@ mean_px = 0.00691
 p99_px = 0.04024
 
 [validated."flowseek-t@1".windows]
-kernels = ["flow_upsample@5eca8c1a6d3b:sm_120", "flowseek_corr@a93d9888c1a2:sm_120"]
-symbols = {"flow_upsample" = {"convex" = "5b88fdc76d913071"}, "flowseek_corr" = {"lookup" = "dbb373817acd22d5"}}
+kernels = ["cudnn_hacc@cudnn92400", "dpt_fused@2d01fadafb47:sm_120", "flow_upsample@5eca8c1a6d3b:sm_120", "flowseek_corr@a93d9888c1a2:sm_120", "raft_flow@65ccfc926459:sm_120"]
+symbols = {"dpt_fused" = {"dpt_bilinear" = "002b566d86232c23", "dpt_conv" = "9ab96917f55ef94f", "dpt_gemm" = "5dc50cf17f0f1c83", "dpt_head_dot" = "b8da75530ebd7d20", "dpt_patches" = "28aba0fa764b44f6"}, "flow_upsample" = {"convex" = "5b88fdc76d913071"}, "flowseek_corr" = {"lookup" = "dbb373817acd22d5"}, "raft_flow" = {"affine_act" = "1d000cb6b0f72c19", "avgpool2" = "55159a8445b5ed07", "bias_res_relu8" = "c8b5faf3a49b74d9", "convflow1" = "dc79aa30a076c613", "corr_lookup_c1024_r4" = "ca562726738e78e9", "corr_lookup_c128_r3" = "aba6f2c30c06edd6", "corr_lookup_c128_r4_l1" = "cf76be6f12ada442", "corr_lookup_c256_r4" = "46a125361faa5c21", "corr_lookup_flowformer" = "f7a7304c74859deb", "corr_tile_c1024_r4" = "5b35dfb0a182ca28", "corr_tile_c256_r4" = "f5e01f2f3c230354", "dwconv7_ln_384" = "f1b0b894d14d7acf", "flow_head_out_128" = "b35294ccf79934ee", "flow_head_out_256" = "f0c6dfcfaa7f83e0", "gru_update" = "44bbe2c33bae0b71", "gru_zr" = "beb0273e908c09cd", "in_apply" = "5cd53809f3b1564a", "in_stats_final" = "9362b3dc2bcbaec2", "in_stats_partial" = "a09f192c23549fc6", "init_coords" = "95cb69ef67eaf7da", "prep_image" = "fdd91bb949077c4f", "upsample_bilinear" = "2252d3d475ff58cb", "upsample_convex" = "d6ba8a6c5b0cb0ee", "write_flow" = "4531e01c67b29484"}}
 gpu = "NVIDIA GeForce RTX 5060 Ti"
 torch = "2.14.1+cu130"
-date = "2026-11-20"
-mean_px = 0.00511
-p99_px = 0.02728
+date = "2026-12-09"
+mean_px = 0.00709
+p99_px = 0.03963
