@@ -61,18 +61,18 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`rtdetrv4-m-coco`](#dfine) | yes | 3.49, 9.0x | 152, 0.6x |
 | [`rtdetrv4-s-coco`](#dfine) | yes | 2.46, 10.7x | 130, 0.71x |
 | [`rtdetrv4-x-coco`](#dfine) | yes | 6.85, 6.6x | 280, 0.56x |
-| [`rtmdet-l-coco`](#rtmdet) | yes | 4.86, 4.0x | 374, 1.2x |
-| [`rtmdet-m-coco`](#rtmdet) | yes | 3.77, 3.9x | 224, 1.1x |
-| [`rtmdet-m-person`](#rtmdet) | yes | 3.41, 4.1x | 224, 1.1x |
-| [`rtmdet-nano-person`](#rtmdet) | yes | 1.46, 8.8x | 48, 1.6x |
-| [`rtmdet-s-coco`](#rtmdet) | yes | 2.26, 5.3x | 126, 1.4x |
-| [`rtmdet-tiny-coco`](#rtmdet) | yes | 2.14, 5.0x | 106, 1.7x |
-| [`rtmdet-x-coco`](#rtmdet) | yes | 7.92, 3.1x | 396, 0.76x |
-| [`yolox-l`](#yolox) | yes | 4.39, 3.4x | 322, 1.1x |
-| [`yolox-m`](#yolox) | yes | 3.02, 4.1x | 228, 1.4x |
-| [`yolox-s`](#yolox) | yes | 2.00, 5.2x | 120, 1.3x |
-| [`yolox-tiny`](#yolox) | yes | 1.50, 6.5x | 92, 1.6x |
-| [`yolox-x`](#yolox) | yes | 7.27, 2.4x | 392, 0.78x |
+| [`rtmdet-l-coco`](#rtmdet) | yes | 4.82, 4.0x | 302, 0.96x |
+| [`rtmdet-m-coco`](#rtmdet) | yes | 3.73, 3.9x | 172, 0.87x |
+| [`rtmdet-m-person`](#rtmdet) | yes | 3.38, 4.2x | 172, 0.87x |
+| [`rtmdet-nano-person`](#rtmdet) | yes | 1.42, 9.1x | 44, 1.5x |
+| [`rtmdet-s-coco`](#rtmdet) | yes | 2.22, 5.4x | 112, 1.2x |
+| [`rtmdet-tiny-coco`](#rtmdet) | yes | 2.12, 5.0x | 80, 1.2x |
+| [`rtmdet-x-coco`](#rtmdet) | yes | 7.90, 3.1x | 300, 0.58x |
+| [`yolox-l`](#yolox) | yes | 4.34, 3.5x | 250, 0.84x |
+| [`yolox-m`](#yolox) | yes | 2.99, 4.1x | 176, 1.1x |
+| [`yolox-s`](#yolox) | yes | 1.96, 5.3x | 108, 1.2x |
+| [`yolox-tiny`](#yolox) | yes | 1.47, 6.6x | 80, 1.4x |
+| [`yolox-x`](#yolox) | yes | 7.22, 2.4x | 286, 0.57x |
 
 <a id="cellpose_sam"></a>
 
@@ -878,13 +878,13 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `rtmdet-tiny-coco` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 10.7<br>13.8<br>5.87<br>2.14<br>3.43<br>0.962 | 73 / 96<br>48 / 64<br>36 / 50<br>29 / 106<br>64 / 94<br>80 / 122 |
-| `rtmdet-s-coco` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 12.1<br>14.5<br>6.08<br>2.26<br>3.56<br>1.19 | 86 / 106<br>73 / 92<br>49 / 80<br>40 / 126<br>76 / 98<br>93 / 130 |
-| `rtmdet-m-coco` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 14.7<br>17.8<br>7.67<br>3.77<br>4.78<br>2.39 | 168 / 200<br>168 / 198<br>93 / 112<br>77 / 224<br>115 / 130<br>156 / 212 |
-| `rtmdet-l-coco` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 19.5<br>20.4<br>9.55<br>4.86<br>10.6<br>3.59 | 295 / 316<br>332 / 356<br>173 / 224<br>159 / 374<br>178 / 226<br>283 / 318 |
-| `rtmdet-x-coco` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 32.2<br>24.2<br>12.8<br>7.92<br>11.8<br>6.17 | 480 / 518<br>585 / 604<br>258 / 288<br>242 / 396<br>271 / 292<br>471 / 504 |
-| `rtmdet-nano-person` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 12.9<br>16.0<br>7.45<br>1.46<br>4.23<br>0.769 | 14 / 30<br>12 / 30<br>9 / 22<br>9 / 48<br>48 / 64<br>49 / 58 |
-| `rtmdet-m-person` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 14.1<br>16.3<br>7.29<br>3.41<br>4.44<br>2.38 | 168 / 200<br>168 / 198<br>93 / 112<br>77 / 224<br>115 / 128<br>153 / 190 |
+| `rtmdet-tiny-coco` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 10.7<br>13.8<br>5.87<br>2.12<br>3.43<br>0.962 | 73 / 96<br>48 / 64<br>36 / 50<br>29 / 80<br>64 / 94<br>80 / 122 |
+| `rtmdet-s-coco` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 12.1<br>14.5<br>6.08<br>2.22<br>3.56<br>1.19 | 86 / 106<br>73 / 92<br>49 / 80<br>39 / 112<br>76 / 98<br>93 / 130 |
+| `rtmdet-m-coco` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 14.7<br>17.8<br>7.67<br>3.73<br>4.78<br>2.39 | 168 / 200<br>168 / 198<br>93 / 112<br>78 / 172<br>115 / 130<br>156 / 212 |
+| `rtmdet-l-coco` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 19.5<br>20.4<br>9.55<br>4.82<br>10.6<br>3.59 | 295 / 316<br>332 / 356<br>173 / 224<br>158 / 302<br>178 / 226<br>283 / 318 |
+| `rtmdet-x-coco` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 32.2<br>24.2<br>12.8<br>7.90<br>11.8<br>6.17 | 480 / 518<br>585 / 604<br>258 / 288<br>237 / 300<br>271 / 292<br>471 / 504 |
+| `rtmdet-nano-person` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 12.9<br>16.0<br>7.45<br>1.42<br>4.23<br>0.769 | 14 / 30<br>12 / 30<br>9 / 22<br>9 / 44<br>48 / 64<br>49 / 58 |
+| `rtmdet-m-person` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 14.1<br>16.3<br>7.29<br>3.38<br>4.44<br>2.38 | 168 / 200<br>168 / 198<br>93 / 112<br>78 / 172<br>115 / 128<br>153 / 190 |
 
 <details><summary>Details</summary>
 
@@ -980,11 +980,11 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `yolox-tiny` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 9.79<br>5.29<br>1.50<br>2.87<br>0.561 | 32 / 58<br>24 / 50<br>25 / 92<br>58 / 94<br>62 / 90 |
-| `yolox-s` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 10.4<br>5.38<br>2.00<br>2.95<br>1.02 | 67 / 90<br>51 / 80<br>43 / 120<br>74 / 96<br>86 / 126 |
-| `yolox-m` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 12.4<br>6.16<br>3.02<br>3.70<br>2.03 | 142 / 160<br>88 / 112<br>78 / 228<br>111 / 132<br>152 / 194 |
-| `yolox-l` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 15.1<br>7.91<br>4.39<br>6.15<br>3.10 | 265 / 298<br>157 / 184<br>145 / 322<br>173 / 208<br>279 / 324 |
-| `yolox-x` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 17.2<br>11.3<br>7.27<br>11.3<br>5.28 | 450 / 504<br>250 / 288<br>245 / 392<br>265 / 296<br>432 / 478 |
+| `yolox-tiny` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 9.79<br>5.29<br>1.47<br>2.87<br>0.561 | 32 / 58<br>24 / 50<br>25 / 80<br>58 / 94<br>62 / 90 |
+| `yolox-s` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 10.4<br>5.38<br>1.96<br>2.95<br>1.02 | 67 / 90<br>51 / 80<br>44 / 108<br>74 / 96<br>86 / 126 |
+| `yolox-m` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 12.4<br>6.16<br>2.99<br>3.70<br>2.03 | 142 / 160<br>88 / 112<br>79 / 176<br>111 / 132<br>152 / 194 |
+| `yolox-l` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 15.1<br>7.91<br>4.34<br>6.15<br>3.10 | 265 / 298<br>157 / 184<br>142 / 250<br>173 / 208<br>279 / 324 |
+| `yolox-x` | synthetic (800x1344) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 17.2<br>11.3<br>7.22<br>11.3<br>5.28 | 450 / 504<br>250 / 288<br>243 / 286<br>265 / 296<br>432 / 478 |
 
 <details><summary>Details</summary>
 
