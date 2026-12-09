@@ -1199,6 +1199,23 @@ after that one; filled = the run after. First call in s, never built / evicted /
   the beginning of the first call instead of at load gave the same first call (0.83 / 1.69 s), so it stays at load.
   The surveys import torch in the worker before the load, so their `first_call_s` rows cannot show this and were not
   re-measured.
+- First-call gap sweep after the background torch import (2026-12-09, M1 Pro 16 GB, float16, new process per run, run
+  twice: the first run after another model's evicts shader libraries and is discarded; the survey's `first_call_s -
+  warm` ranking (cfnet, nmrf, bridgedepth, cotracker3, llmdet, film, triposr, rt-monster, mvsplat and
+  foundationstereo-vit-s kernels rows, video-depth-anything-s; kernels rows of 2026-11-21/25 are stale) is mostly that
+  eviction: with filled caches the first call minus warm is 0.01-0.11 s everywhere (nmrf-sceneflow +0.09, cfnet
+  +0.01, bridgedepth-sf +0.11, video-depth-anything-s +0.03, cotracker3-offline +0.08, llmdet-large +0.10, film 0,
+  triposr +0.09, mvsplat-re10k kernels +0.05, foundationstereo-vit-s kernels +0.1, rt-monster-plusplus kernels
+  +0.06; small models yolox-tiny / shvit / focalnet / zipdepth 0.04-0.05) and a first call at 3/4 of the size equals
+  warm. Found and fixed: `hrnet-w48-fcn-ade20k` kernels, 189 `conv_ops.weights` calls each ending in `mx.eval` (0.7 ms
+  of GPU round trip; 139 ms of host time in the first call): lazy, first call 0.225 -> 0.178 s (CHANGELOG). The same
+  without the eval for every caller made `raft-stereo-eth3d` kernels 2-3 % slower warm (2.36 -> 2.42 s), so it is a
+  flag only `mmseg` uses; `shared/mlx_convcore` showed nothing to gain (`vgg16` first call 0.05 s either way), `fcn-r101`
+  unchanged. Left, not fixed: `pe-core-g14-448` (3.8 GB float16, load 4.6 s) first call 0.3-1.1 s against warm 0.25
+  s, varying run to run (0.3 / 0.7 / 0.75 / 0.5 in the same state; trace 10 ms, a first call at 112x112 costs 0.21 s
+  and the next size +13 ms, so not pipelines or tracing; a touch of every weight before the call gave 0.33-0.57 s):
+  looks like the weights' residency / page state on this memory-tight Mac, not code; the survey's 60 s load and 6.9 s
+  float32 first call are swap.
 - SAM 3D Body, both hands in one backbone call and one decoder pass (float16, one person): 1563 -> 1514 ms (-3 %), MLX
   peak +3 to +6 %. Not built.
 - GIMM-VFI-R, concat / slice_update lead: about 2 % of the residual blocks (the gain there was the Winograd decoder).

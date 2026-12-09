@@ -329,7 +329,7 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`eomt-l-dinov2-ade20k`](../models/segmentation.md#eomt) | 553 | 467 | – | – | – | 2366 | – |
 | [`eomt-l-dinov3-ade20k`](../models/segmentation.md#eomt) | 547 | 459 | – | – | – | 2439 | – |
 | [`fcn-r101-d8-ade20k`](../models/segmentation.md#mmseg) | 497 | 367 | 499 | 370 | 1.0x | 1046 | 1047 |
-| [`hrnet-w48-fcn-ade20k`](../models/segmentation.md#mmseg) | 196 | 161 | 262 | 234 | 0.7x | 746 | 1500 |
+| [`hrnet-w48-fcn-ade20k`](../models/segmentation.md#mmseg) | 196 | 161 | 186 | 130 | 1.2x | 746 | 935 |
 | [`mask2former-swinl-ade20k`](../models/segmentation.md#mask2former) | 673 | 594 | unsupported | – | – | 2054 | – |
 | [`oneformer-swinl-ade20k`](../models/segmentation.md#oneformer) | 878 | 780 | unsupported | – | – | 1898 | – |
 | [`pspnet-r101-d8-ade20k`](../models/segmentation.md#mmseg) | 378 | 379 | 498 | 376 | 1.0x | 1605 | 1553 |
