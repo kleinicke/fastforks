@@ -787,6 +787,7 @@ def convert_cached(  # noqa: PLR0913 - the builder, its cache key and its storag
         return Converted(stored, dict(config), hit=False, path=path)
     # The write (2-5 s for a few GB on an external disk) overlaps the caller's first call; MLX's save releases the GIL.
     # Non-daemon: a process that ends right after the load still finishes the file. A load of the same file waits.
+    mx.eval(list(stored.values()))  # the writer only reads evaluated arrays: no graph is evaluated on two threads
     writer = threading.Thread(target=_write_cache, args=(path, stored, meta, ctx), name="mlx-cache-write")
     with _writers_lock:
         _writers[path] = writer
