@@ -67,3 +67,15 @@ fused, so `route_convs` always fuses (commit c3545f1b0, `speed_route.sh`):
 | vggt-1b | 336x518 | 415.8 -> 405.6 (-2.5 %) | 3517/4124 -> 3507/3694 | 0.69 -> 0.627 |
 | vggt-omega-1b-512 | 336x518 | 382.6 -> 381.6 (-0.3 %) | 3002/3186 -> 2996/3090 | 0.659 -> 0.702 |
 | lingbot-map | 480x640 | 456.3 -> 452.5 (-0.8 %) | 3879/5222 -> 3868/4050 | 0.847 -> 0.7 |
+
+Third A/B (`ab_fuse_bias3.sh`, `ab_fuse3_*.jsonl`), the other `module_conv` families: lw-detr-medium-coco 8.90 / 8.81 /
+8.79 ms (-0.4 %, noise 0.8 %), anycalib-pinhole 27.40 / 27.27 / 27.16 (-0.1 %), swinir-m-x4 360.50 / 362.79 / 359.97
+(+0.7 %), drct-x4 559.70 / 558.22 / 560.04 (-0.3 %), swin2sr-x4 424.82 / 426.46 / 424.66 (+0.4 %): no gain, they keep
+`module_conv`.
+
+## C 144 (HAT-S) spill (`bench_144.sh`, `gpu_tests_144.sh`, `speed_144.jsonl`)
+
+270400 rows, ms (two runs equal to 0.002 ms): w12 AREG 1 (old, 104 B spill) 1.455, w12 AREG 0 1.481, w8 AREG 1 1.561,
+w12 ACC2 0 1.611, **w16 AREG 0 1.389** (-4.5 %, 172 B spill, 99 KB shared memory exactly), same error (max 0.00425).
+Adopted (lib `swin_mlp@c2e2c51e29bc`, swin goldens re-recorded). hat-s-x4 512x512: 517.3 -> 516.8 ms (core 518.7 -> 513.7),
+peak 825/836 MB unchanged, first call 0.751 -> 0.74 s.

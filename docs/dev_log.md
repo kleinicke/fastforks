@@ -89,6 +89,8 @@ realesr-general no gain: they keep the bias after the conv. results/kopt_2026-12
 `cudnn_hacc.module_deconv` (transposed conv, bias after) replaces the identical `_hacc_deconv` of RIFE and EMA-VFI and
 the MiDaS-BEiT / ZoeDepth branch; gfpgan's `_hacc_module` is `module_conv_fused_bias` (goldens unchanged).
 
+HAT-S (C 144) went from 12 warps with the A rows in registers to 16 warps reloading them (exactly 99 KB): 1.46 -> 1.39 ms per MLP at 270400 rows, hat-s-x4 517.3 -> 516.8 ms.
+
 ## Pre-folded float16 copies (2026-12-09)
 
 `dev/v0.4.2-fold`: `tools/fp16_autokeep.py --fold` stores the BatchNorm folds both modes make through

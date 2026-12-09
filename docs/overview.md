@@ -823,7 +823,7 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | [`swin2sr-x2`](models/restoration.md#swin2sr) | yes | 2565.1 (512x512) | 843.8 | 400.9 | 6.4x vs original (512x512) | 1178 |
 | [`swin2sr-x4`](models/restoration.md#swin2sr) | yes | 2921.9 (512x512) | 868.8 | 425.2 | 6.9x vs original (512x512) | 1234 |
 | [`swin2sr-x4-real`](models/restoration.md#swin2sr) | yes | 2527.2 (512x512) | 881.8 | 432.7 | 5.8x vs original (512x512) | 1178 |
-| [`hat-s-x4`](models/restoration.md#hat) | yes | 2401.8 (512x512) | 862.2 | 517.3 | 4.6x vs original (512x512) | 825 |
+| [`hat-s-x4`](models/restoration.md#hat) | yes | 2401.8 (512x512) | 862.2 | 516.8 | 4.6x vs original (512x512) | 825 |
 | [`drct-x4`](models/restoration.md#drct) | yes | 7491.7 (512x512) | 797.0 | 559.9 | 13.4x vs original (512x512) | 1537 |
 | [`swinir-l-x4-real`](models/restoration.md#swinir) | yes | 3709.3 (512x512) | 1071.6 | 667.3 | 5.6x vs original (512x512) | 1286 |
 | [`dat-2-x4`](models/restoration.md#dat) | yes | 4880.3 (512x512) | 1018.2 | 706.9 | 6.9x vs original (512x512) | 1008 |
