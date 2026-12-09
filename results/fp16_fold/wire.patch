@@ -1,0 +1,357 @@
+diff --git a/src/fastforks/classification/models/efficientformer/card.toml b/src/fastforks/classification/models/efficientformer/card.toml
+index 647f8677a..39dbe897c 100644
+--- a/src/fastforks/classification/models/efficientformer/card.toml
++++ b/src/fastforks/classification/models/efficientformer/card.toml
+@@ -58,7 +58,7 @@ venue = "NeurIPS 2022"
+ id = "efficientformer_l1.snap_dist_in1k"
+ default_tag = true
+ revision = 1
+-weights = [{ name = "efficientformer_l1.snap_dist_in1k.safetensors", size = 49335032, sha256 = "dab9ad0e328fe94a9c155497dc3f46cb456ae0223e19184d377e03adc3e3e08e", url = "https://huggingface.co/timm/efficientformer_l1.snap_dist_in1k/resolve/8738a58190800aaf5995f453b05f643df453a565/model.safetensors" }]
++weights = [{ name = "efficientformer_l1.snap_dist_in1k.safetensors", size = 49335032, sha256 = "dab9ad0e328fe94a9c155497dc3f46cb456ae0223e19184d377e03adc3e3e08e", url = "https://huggingface.co/timm/efficientformer_l1.snap_dist_in1k/resolve/8738a58190800aaf5995f453b05f643df453a565/model.safetensors", fp16 = { name = "efficientformer-l1-snap-dist-in1k-fp16.safetensors", size = 33450528, sha256 = "0050e0eecd93b3475086dad7d0cb6e1abfbadd6d2ead0c52009430a64e712d25", url = "https://huggingface.co/fastforks/efficientformer-l1-snap-dist-in1k-fp16/resolve/REVISION/efficientformer-l1-snap-dist-in1k-fp16.safetensors" } }]
+ params = { arch = "efficientformer_l1.snap_dist_in1k" }
+ licence = { evidence = "https://huggingface.co/timm/efficientformer_l1.snap_dist_in1k/blob/8738a58190800aaf5995f453b05f643df453a565/README.md" }
+ 
+@@ -66,7 +66,7 @@ licence = { evidence = "https://huggingface.co/timm/efficientformer_l1.snap_dist
+ id = "efficientformer_l3.snap_dist_in1k"
+ default_tag = true
+ revision = 1
+-weights = [{ name = "efficientformer_l3.snap_dist_in1k.safetensors", size = 125981408, sha256 = "ab0c5bfd7c1863e6b7625a08615d0ea88b6acb978d30fdd0fbb24e2e12da3e2a", url = "https://huggingface.co/timm/efficientformer_l3.snap_dist_in1k/resolve/ca929ef48f056232098ad9226a69e4c29a00cc46/model.safetensors" }]
++weights = [{ name = "efficientformer_l3.snap_dist_in1k.safetensors", size = 125981408, sha256 = "ab0c5bfd7c1863e6b7625a08615d0ea88b6acb978d30fdd0fbb24e2e12da3e2a", url = "https://huggingface.co/timm/efficientformer_l3.snap_dist_in1k/resolve/ca929ef48f056232098ad9226a69e4c29a00cc46/model.safetensors", fp16 = { name = "efficientformer-l3-snap-dist-in1k-fp16.safetensors", size = 88114904, sha256 = "40135e8f8776a2ba0178f8912a7fd2857f23e619aaf954daaedca1d4c9e6adf2", url = "https://huggingface.co/fastforks/efficientformer-l3-snap-dist-in1k-fp16/resolve/REVISION/efficientformer-l3-snap-dist-in1k-fp16.safetensors" } }]
+ params = { arch = "efficientformer_l3.snap_dist_in1k" }
+ licence = { evidence = "https://huggingface.co/timm/efficientformer_l3.snap_dist_in1k/blob/ca929ef48f056232098ad9226a69e4c29a00cc46/README.md" }
+ 
+@@ -74,6 +74,6 @@ licence = { evidence = "https://huggingface.co/timm/efficientformer_l3.snap_dist
+ id = "efficientformer_l7.snap_dist_in1k"
+ default_tag = true
+ revision = 1
+-weights = [{ name = "efficientformer_l7.snap_dist_in1k.safetensors", size = 329495568, sha256 = "c497103536ff7d140713aea3d5122100f791e74c3f4fa132e471848b160b3d68", url = "https://huggingface.co/timm/efficientformer_l7.snap_dist_in1k/resolve/f9689bcd000eaeaf0d80ce3c5c353494af2d661a/model.safetensors", fp16 = { name = "efficientformer-l7-snap-dist-in1k-fp16.safetensors", size = 250927208, sha256 = "b7a580fb765d80e861abf084a380627ed2d1230e7d113df10cd04b7676a83e75", url = "https://huggingface.co/fastforks/efficientformer-l7-snap-dist-in1k-fp16/resolve/e358c45fd1745290056c967732cd8580bb9d6e83/efficientformer-l7-snap-dist-in1k-fp16.safetensors" } }]
++weights = [{ name = "efficientformer_l7.snap_dist_in1k.safetensors", size = 329495568, sha256 = "c497103536ff7d140713aea3d5122100f791e74c3f4fa132e471848b160b3d68", url = "https://huggingface.co/timm/efficientformer_l7.snap_dist_in1k/resolve/f9689bcd000eaeaf0d80ce3c5c353494af2d661a/model.safetensors", fp16 = { name = "efficientformer-l7-snap-dist-in1k-fp16.safetensors", size = 239982000, sha256 = "44efe6ea5d970fe0c096f6662ff8187172ddffbd90f47eb598876eaf774d7a1c", url = "https://huggingface.co/fastforks/efficientformer-l7-snap-dist-in1k-fp16/resolve/REVISION/efficientformer-l7-snap-dist-in1k-fp16.safetensors" } }]
+ params = { arch = "efficientformer_l7.snap_dist_in1k" }
+ licence = { evidence = "https://huggingface.co/timm/efficientformer_l7.snap_dist_in1k/blob/f9689bcd000eaeaf0d80ce3c5c353494af2d661a/README.md" }
+diff --git a/src/fastforks/classification/models/efficientvit/card.toml b/src/fastforks/classification/models/efficientvit/card.toml
+index ac76056fa..aca4f2822 100644
+--- a/src/fastforks/classification/models/efficientvit/card.toml
++++ b/src/fastforks/classification/models/efficientvit/card.toml
+@@ -58,5 +58,5 @@ venue = "ICCV 2023"
+ id = "efficientvit_b2.r288_in1k"
+ default_tag = true
+ revision = 1
+-weights = [{ name = "efficientvit_b2.r288_in1k.safetensors", size = 97473592, sha256 = "f5726851b5c55fab49f8302a79c3a898814e11bc20df76cc23cab28ae15c7328", url = "https://huggingface.co/timm/efficientvit_b2.r288_in1k/resolve/891530d0c5a400dd2d4549c81d433661b192abe1/model.safetensors", fp16 = { name = "efficientvit-b2-r288-in1k-fp16.safetensors", size = 64747176, sha256 = "2299a429b5f93453f8dbb7ba8182c47400c42e11858c0f7019732ab4671e31b8", url = "https://huggingface.co/fastforks/efficientvit-b2-r288-in1k-fp16/resolve/8dd1202f18a0be815ddbb71a00e1d52060df5edd/efficientvit-b2-r288-in1k-fp16.safetensors" } }]
++weights = [{ name = "efficientvit_b2.r288_in1k.safetensors", size = 97473592, sha256 = "f5726851b5c55fab49f8302a79c3a898814e11bc20df76cc23cab28ae15c7328", url = "https://huggingface.co/timm/efficientvit_b2.r288_in1k/resolve/891530d0c5a400dd2d4549c81d433661b192abe1/model.safetensors", fp16 = { name = "efficientvit-b2-r288-in1k-fp16.safetensors", size = 48757360, sha256 = "580e2d646e0372434dfe5d34945c2748f8c22ef37a0ee17083c5782595609187", url = "https://huggingface.co/fastforks/efficientvit-b2-r288-in1k-fp16/resolve/REVISION/efficientvit-b2-r288-in1k-fp16.safetensors" } }]
+ params = { arch = "efficientvit_b2.r288_in1k" }
+diff --git a/src/fastforks/classification/models/hgnetv2/card.toml b/src/fastforks/classification/models/hgnetv2/card.toml
+index 6e5627f45..7b0c8c05f 100644
+--- a/src/fastforks/classification/models/hgnetv2/card.toml
++++ b/src/fastforks/classification/models/hgnetv2/card.toml
+@@ -73,7 +73,7 @@ licence = { evidence = "https://huggingface.co/timm/hgnetv2_b1.ssld_stage2_ft_in
+ id = "hgnetv2_b2.ssld_stage2_ft_in1k"
+ default_tag = true
+ revision = 1
+-weights = [{ name = "hgnetv2_b2.ssld_stage2_ft_in1k.safetensors", size = 45040952, sha256 = "184700043cfb108f74b88537344f37ab97060d2e47afe1485c823e551b85655a", url = "https://huggingface.co/timm/hgnetv2_b2.ssld_stage2_ft_in1k/resolve/7a3092bc87118c7974bb9000b1eb6d9c560f8f75/model.safetensors", fp16 = { name = "hgnetv2-b2-ssld-stage2-ft-in1k-fp16.safetensors", size = 34654376, sha256 = "56c088347fbab7162b749341ddb501d933b3db6aac426313383d269eed9ae886", url = "https://huggingface.co/fastforks/hgnetv2-b2-ssld-stage2-ft-in1k-fp16/resolve/8e1feb03d3d89ebbcfa90949131de761a4b868fe/hgnetv2-b2-ssld-stage2-ft-in1k-fp16.safetensors" } }]
++weights = [{ name = "hgnetv2_b2.ssld_stage2_ft_in1k.safetensors", size = 45040952, sha256 = "184700043cfb108f74b88537344f37ab97060d2e47afe1485c823e551b85655a", url = "https://huggingface.co/timm/hgnetv2_b2.ssld_stage2_ft_in1k/resolve/7a3092bc87118c7974bb9000b1eb6d9c560f8f75/model.safetensors", fp16 = { name = "hgnetv2-b2-ssld-stage2-ft-in1k-fp16.safetensors", size = 22475648, sha256 = "1311c7a8202d7a7f1ee953ac06708c5fed0e70bb35acb2e664186e4df4f50ac3", url = "https://huggingface.co/fastforks/hgnetv2-b2-ssld-stage2-ft-in1k-fp16/resolve/REVISION/hgnetv2-b2-ssld-stage2-ft-in1k-fp16.safetensors" } }]
+ params = { arch = "hgnetv2_b2.ssld_stage2_ft_in1k" }
+ licence = { evidence = "https://huggingface.co/timm/hgnetv2_b2.ssld_stage2_ft_in1k/blob/7a3092bc87118c7974bb9000b1eb6d9c560f8f75/README.md" }
+ 
+@@ -81,7 +81,7 @@ licence = { evidence = "https://huggingface.co/timm/hgnetv2_b2.ssld_stage2_ft_in
+ id = "hgnetv2_b3.ssld_stage2_ft_in1k"
+ default_tag = true
+ revision = 1
+-weights = [{ name = "hgnetv2_b3.ssld_stage2_ft_in1k.safetensors", size = 65364096, sha256 = "f9769b32ab1f6a4f127821f5776f6a19b736149af4f3ec22bab339748bf2dac7", url = "https://huggingface.co/timm/hgnetv2_b3.ssld_stage2_ft_in1k/resolve/1aac877b3ea55ab0f06d57cad9889d1e601bd472/model.safetensors", fp16 = { name = "hgnetv2-b3-ssld-stage2-ft-in1k-fp16.safetensors", size = 52880464, sha256 = "20308781ca6f6670c2c656fdfd5024df6b0e3cd745e485f187f1b0d2f02fad98", url = "https://huggingface.co/fastforks/hgnetv2-b3-ssld-stage2-ft-in1k-fp16/resolve/0c862a3093ef9551d9a1d387bf4eaee89e1acfcd/hgnetv2-b3-ssld-stage2-ft-in1k-fp16.safetensors" } }]
++weights = [{ name = "hgnetv2_b3.ssld_stage2_ft_in1k.safetensors", size = 65364096, sha256 = "f9769b32ab1f6a4f127821f5776f6a19b736149af4f3ec22bab339748bf2dac7", url = "https://huggingface.co/timm/hgnetv2_b3.ssld_stage2_ft_in1k/resolve/1aac877b3ea55ab0f06d57cad9889d1e601bd472/model.safetensors", fp16 = { name = "hgnetv2-b3-ssld-stage2-ft-in1k-fp16.safetensors", size = 32622392, sha256 = "8c5a7c28d242b8924587671c379aa3a1e7f6d0b69a5ed92d9c9f08c0e1ff6b10", url = "https://huggingface.co/fastforks/hgnetv2-b3-ssld-stage2-ft-in1k-fp16/resolve/REVISION/hgnetv2-b3-ssld-stage2-ft-in1k-fp16.safetensors" } }]
+ params = { arch = "hgnetv2_b3.ssld_stage2_ft_in1k" }
+ licence = { evidence = "https://huggingface.co/timm/hgnetv2_b3.ssld_stage2_ft_in1k/blob/1aac877b3ea55ab0f06d57cad9889d1e601bd472/README.md" }
+ 
+@@ -89,7 +89,7 @@ licence = { evidence = "https://huggingface.co/timm/hgnetv2_b3.ssld_stage2_ft_in
+ id = "hgnetv2_b4.ssld_stage2_ft_in1k"
+ default_tag = true
+ revision = 1
+-weights = [{ name = "hgnetv2_b4.ssld_stage2_ft_in1k.safetensors", size = 79423192, sha256 = "8d05f750c5301cd5c7d5139ae2417d13711da2c6ab067653579848bf31dcbeba", url = "https://huggingface.co/timm/hgnetv2_b4.ssld_stage2_ft_in1k/resolve/3c808d9d9d9873ed5e37b00509ba2a4882e816e8/model.safetensors", fp16 = { name = "hgnetv2-b4-ssld-stage2-ft-in1k-fp16.safetensors", size = 66939664, sha256 = "ddc5b0c82eae4c0dff0b343ebdf292d8765016fca6261c75ce93ef02a0530c8e", url = "https://huggingface.co/fastforks/hgnetv2-b4-ssld-stage2-ft-in1k-fp16/resolve/369e3d1665fc16c0c0f2c263736f0caf0f707b79/hgnetv2-b4-ssld-stage2-ft-in1k-fp16.safetensors" } }]
++weights = [{ name = "hgnetv2_b4.ssld_stage2_ft_in1k.safetensors", size = 79423192, sha256 = "8d05f750c5301cd5c7d5139ae2417d13711da2c6ab067653579848bf31dcbeba", url = "https://huggingface.co/timm/hgnetv2_b4.ssld_stage2_ft_in1k/resolve/3c808d9d9d9873ed5e37b00509ba2a4882e816e8/model.safetensors", fp16 = { name = "hgnetv2-b4-ssld-stage2-ft-in1k-fp16.safetensors", size = 39625616, sha256 = "85df57a73b58b983a5feddfebd87d1e89d5df5f2ff6d6588e178472f1fd00434", url = "https://huggingface.co/fastforks/hgnetv2-b4-ssld-stage2-ft-in1k-fp16/resolve/REVISION/hgnetv2-b4-ssld-stage2-ft-in1k-fp16.safetensors" } }]
+ params = { arch = "hgnetv2_b4.ssld_stage2_ft_in1k" }
+ licence = { evidence = "https://huggingface.co/timm/hgnetv2_b4.ssld_stage2_ft_in1k/blob/3c808d9d9d9873ed5e37b00509ba2a4882e816e8/README.md" }
+ 
+@@ -97,7 +97,7 @@ licence = { evidence = "https://huggingface.co/timm/hgnetv2_b4.ssld_stage2_ft_in
+ id = "hgnetv2_b5.ssld_stage2_ft_in1k"
+ default_tag = true
+ revision = 1
+-weights = [{ name = "hgnetv2_b5.ssld_stage2_ft_in1k.safetensors", size = 158740080, sha256 = "839782a6a43c68f93821ebed03795fb3d38989a208acd1011e7e61dceb9d2693", url = "https://huggingface.co/timm/hgnetv2_b5.ssld_stage2_ft_in1k/resolve/1321384995445be1032080fb612996dcf7c5fc81/model.safetensors" }]
++weights = [{ name = "hgnetv2_b5.ssld_stage2_ft_in1k.safetensors", size = 158740080, sha256 = "839782a6a43c68f93821ebed03795fb3d38989a208acd1011e7e61dceb9d2693", url = "https://huggingface.co/timm/hgnetv2_b5.ssld_stage2_ft_in1k/resolve/1321384995445be1032080fb612996dcf7c5fc81/model.safetensors", fp16 = { name = "hgnetv2-b5-ssld-stage2-ft-in1k-fp16.safetensors", size = 79189528, sha256 = "06520a5e515a69ecf30ec30d9d1516a97d4f46a0af726e8701e753334a91776e", url = "https://huggingface.co/fastforks/hgnetv2-b5-ssld-stage2-ft-in1k-fp16/resolve/REVISION/hgnetv2-b5-ssld-stage2-ft-in1k-fp16.safetensors" } }]
+ params = { arch = "hgnetv2_b5.ssld_stage2_ft_in1k" }
+ licence = { evidence = "https://huggingface.co/timm/hgnetv2_b5.ssld_stage2_ft_in1k/blob/1321384995445be1032080fb612996dcf7c5fc81/README.md" }
+ 
+@@ -105,6 +105,6 @@ licence = { evidence = "https://huggingface.co/timm/hgnetv2_b5.ssld_stage2_ft_in
+ id = "hgnetv2_b6.ssld_stage2_ft_in1k"
+ default_tag = true
+ revision = 1
+-weights = [{ name = "hgnetv2_b6.ssld_stage2_ft_in1k.safetensors", size = 301811400, sha256 = "4febffb69be0dfa0773d15f1c800bdb51d220b9b6d1271ffe7567f815e68a745", url = "https://huggingface.co/timm/hgnetv2_b6.ssld_stage2_ft_in1k/resolve/d394602b2adabf26b3067ca070478686684e898f/model.safetensors" }]
++weights = [{ name = "hgnetv2_b6.ssld_stage2_ft_in1k.safetensors", size = 301811400, sha256 = "4febffb69be0dfa0773d15f1c800bdb51d220b9b6d1271ffe7567f815e68a745", url = "https://huggingface.co/timm/hgnetv2_b6.ssld_stage2_ft_in1k/resolve/d394602b2adabf26b3067ca070478686684e898f/model.safetensors", fp16 = { name = "hgnetv2-b6-ssld-stage2-ft-in1k-fp16.safetensors", size = 150581744, sha256 = "3ee64bf5b4e548cface2494a6b85b4022709230a5ae98599404a10479bd9e85b", url = "https://huggingface.co/fastforks/hgnetv2-b6-ssld-stage2-ft-in1k-fp16/resolve/REVISION/hgnetv2-b6-ssld-stage2-ft-in1k-fp16.safetensors" } }]
+ params = { arch = "hgnetv2_b6.ssld_stage2_ft_in1k" }
+ licence = { evidence = "https://huggingface.co/timm/hgnetv2_b6.ssld_stage2_ft_in1k/blob/d394602b2adabf26b3067ca070478686684e898f/README.md" }
+diff --git a/src/fastforks/detection/models/dfine/card.toml b/src/fastforks/detection/models/dfine/card.toml
+index 01e072d24..b955b66f8 100644
+--- a/src/fastforks/detection/models/dfine/card.toml
++++ b/src/fastforks/detection/models/dfine/card.toml
+@@ -88,25 +88,25 @@ weights = [{ name = "dfine-nano-coco.safetensors", size = 15278996, sha256 = "19
+ id = "dfine-s-coco"
+ revision = 1
+ params = { stem = [16, 16], mid = [16, 32, 64, 128], out = [64, 256, 512, 1024], blocks = [1, 1, 2, 1], layers = 3, lab = true, csp_blocks = 1, expansion = 0.5, dec_layers = 3 }
+-weights = [{ name = "dfine-small-coco.safetensors", size = 41497620, sha256 = "a144baff3a27bfd538fe37b11fa8d4fca5744b8c054b5301e7c699a1379cd18f", url = "https://huggingface.co/ustc-community/dfine-small-coco/resolve/f79e65b5fbb33ceb9d3ebba042955d7410c608f8/model.safetensors", fp16 = { name = "dfine-s-coco-fp16.safetensors", size = 31063644, sha256 = "1ed0b00da9bd45f81c4a55185f2e83be18c2e1690a34f7c8db8977aad91a1894", url = "https://huggingface.co/fastforks/dfine-s-coco-fp16/resolve/22d85a912709cb208186f0d45300801a1960bd5e/dfine-s-coco-fp16.safetensors" } }]
++weights = [{ name = "dfine-small-coco.safetensors", size = 41497620, sha256 = "a144baff3a27bfd538fe37b11fa8d4fca5744b8c054b5301e7c699a1379cd18f", url = "https://huggingface.co/ustc-community/dfine-small-coco/resolve/f79e65b5fbb33ceb9d3ebba042955d7410c608f8/model.safetensors", fp16 = { name = "dfine-s-coco-fp16.safetensors", size = 24148260, sha256 = "941c312361126f72231bb4698e27939a2b1fd802c7000cb82b701a56c0b77c0a", url = "https://huggingface.co/fastforks/dfine-s-coco-fp16/resolve/REVISION/dfine-s-coco-fp16.safetensors" } }]
+ 
+ [[variants]]
+ id = "dfine-m-coco"
+ revision = 1
+ params = { stem = [24, 32], mid = [32, 64, 128, 256], out = [96, 384, 768, 1536], blocks = [1, 1, 3, 1], layers = 4, lab = true, csp_blocks = 2, dec_layers = 4 }
+-weights = [{ name = "dfine-medium-coco.safetensors", size = 78699728, sha256 = "5a53154fb87af91ad1ca3081599f21423a5681c46b613e15f2ff556837b02634", url = "https://huggingface.co/ustc-community/dfine-medium-coco/resolve/4ab9f5e466432f4fcf9a9a023da6aa5ecc9c9829/model.safetensors", fp16 = { name = "dfine-m-coco-fp16.safetensors", size = 65647936, sha256 = "baf4b3ead25f45933e3c17a1a9c1902d4a923e97e5e6520b18112d017decdbfb", url = "https://huggingface.co/fastforks/dfine-m-coco-fp16/resolve/a871c77c89ba634dac799c6978a7a162bfbd7208/dfine-m-coco-fp16.safetensors" } }]
++weights = [{ name = "dfine-medium-coco.safetensors", size = 78699728, sha256 = "5a53154fb87af91ad1ca3081599f21423a5681c46b613e15f2ff556837b02634", url = "https://huggingface.co/ustc-community/dfine-medium-coco/resolve/4ab9f5e466432f4fcf9a9a023da6aa5ecc9c9829/model.safetensors", fp16 = { name = "dfine-m-coco-fp16.safetensors", size = 51304536, sha256 = "11cccdf5a8a63208e4c4449c3a26ce36a728b0d226dff5b3100fe55ac62bd053", url = "https://huggingface.co/fastforks/dfine-m-coco-fp16/resolve/REVISION/dfine-m-coco-fp16.safetensors" } }]
+ 
+ [[variants]]
+ id = "dfine-l-coco"
+ revision = 1
+ params = { stem = [32, 48], mid = [48, 96, 192, 384], out = [128, 512, 1024, 2048], blocks = [1, 1, 3, 1], layers = 6, csp_blocks = 3, dec_layers = 6 }
+-weights = [{ name = "dfine-large-coco.safetensors", size = 125618504, sha256 = "4e9d77ba937ab6eb8537b183c1c05372262daaa552e7682d721417042e24a8dc", url = "https://huggingface.co/ustc-community/dfine-large-coco/resolve/aa8f8211545e4cff5adf52ea512f9ac74a9824ec/model.safetensors" }]
++weights = [{ name = "dfine-large-coco.safetensors", size = 125618504, sha256 = "4e9d77ba937ab6eb8537b183c1c05372262daaa552e7682d721417042e24a8dc", url = "https://huggingface.co/ustc-community/dfine-large-coco/resolve/aa8f8211545e4cff5adf52ea512f9ac74a9824ec/model.safetensors", fp16 = { name = "dfine-l-coco-fp16.safetensors", size = 89962144, sha256 = "4e9f65f7122317f14969979d824c36bd217e16b204fc022bc5732882d78c438d", url = "https://huggingface.co/fastforks/dfine-l-coco-fp16/resolve/REVISION/dfine-l-coco-fp16.safetensors" } }]
+ 
+ [[variants]]
+ id = "dfine-x-coco"
+ revision = 1
+ params = { stem = [32, 64], mid = [64, 128, 256, 512], out = [128, 512, 1024, 2048], blocks = [1, 2, 5, 2], layers = 6, enc_dim = 384, enc_ffn = 2048, csp_blocks = 3, dec_layers = 6, reg_scale = 8.0 }
+-weights = [{ name = "dfine-xlarge-coco.safetensors", size = 251619400, sha256 = "3ac6ea37c6c995ed65a10beeda703249e97aac1bb40bda18cfaa1c2f6cdca4c5", url = "https://huggingface.co/ustc-community/dfine-xlarge-coco/resolve/ea4f6be7350bbe3c199ec6febc74168346cb5a68/model.safetensors" }]
++weights = [{ name = "dfine-xlarge-coco.safetensors", size = 251619400, sha256 = "3ac6ea37c6c995ed65a10beeda703249e97aac1bb40bda18cfaa1c2f6cdca4c5", url = "https://huggingface.co/ustc-community/dfine-xlarge-coco/resolve/ea4f6be7350bbe3c199ec6febc74168346cb5a68/model.safetensors", fp16 = { name = "dfine-x-coco-fp16.safetensors", size = 182855056, sha256 = "80c82c8d9741c70e7940c382f4649ebe1a167d69c8ad93e192bdb8c918dafcfb", url = "https://huggingface.co/fastforks/dfine-x-coco-fp16/resolve/REVISION/dfine-x-coco-fp16.safetensors" } }]
+ 
+ [[variants]]
+ id = "deim-n-coco"
+diff --git a/src/fastforks/promptable_segmentation/models/efficientvit_sam/card.toml b/src/fastforks/promptable_segmentation/models/efficientvit_sam/card.toml
+index c046ff797..251f9dbf8 100644
+--- a/src/fastforks/promptable_segmentation/models/efficientvit_sam/card.toml
++++ b/src/fastforks/promptable_segmentation/models/efficientvit_sam/card.toml
+@@ -49,25 +49,25 @@ venue = "CVPR 2024 Workshop (Efficient Large Vision Models)"
+ id = "efficientvit-sam-l0"
+ revision = 1
+ params = { arch = "l0", input_size = 512 }
+-weights = [{ name = "efficientvit_sam_l0.pt", size = 139410184, sha256 = "c4f994b01a16d48bcf2fbbb089448cfbf58fae5811edfa8113c953b8b8cc64b8", url = "https://huggingface.co/mit-han-lab/efficientvit-sam/resolve/a2f0c5929196a13ef1ffc9338d3f9e482e1e0e68/efficientvit_sam_l0.pt", fp16 = { name = "efficientvit-sam-l0-fp16.safetensors", size = 117301688, sha256 = "7899f50826dabae1d3ce41e3f61e5da342a3e65802269e6984febe594e8054ea", url = "https://huggingface.co/fastforks/efficientvit-sam-l0-fp16/resolve/0c5024c8ea97f6ded8a1af939f5a35e6f6190b56/efficientvit-sam-l0-fp16.safetensors" } }]
++weights = [{ name = "efficientvit_sam_l0.pt", size = 139410184, sha256 = "c4f994b01a16d48bcf2fbbb089448cfbf58fae5811edfa8113c953b8b8cc64b8", url = "https://huggingface.co/mit-han-lab/efficientvit-sam/resolve/a2f0c5929196a13ef1ffc9338d3f9e482e1e0e68/efficientvit_sam_l0.pt", fp16 = { name = "efficientvit-sam-l0-fp16.safetensors", size = 95917104, sha256 = "bebf661050905e70b76c746b14d44197e3ce0cfb532683d45a344f99069cdeba", url = "https://huggingface.co/fastforks/efficientvit-sam-l0-fp16/resolve/REVISION/efficientvit-sam-l0-fp16.safetensors" } }]
+ 
+ [[variants]]
+ id = "efficientvit-sam-l1"
+ revision = 1
+ params = { arch = "l1", input_size = 512 }
+-weights = [{ name = "efficientvit_sam_l1.pt", size = 190916834, sha256 = "fa151df2b9b96896accd505470755cdd293a4c50cdabac95478f3fbd86d9152b", url = "https://huggingface.co/mit-han-lab/efficientvit-sam/resolve/a2f0c5929196a13ef1ffc9338d3f9e482e1e0e68/efficientvit_sam_l1.pt", fp16 = { name = "efficientvit-sam-l1-fp16.safetensors", size = 160919688, sha256 = "8b6418d13f146484b937f801c73eefd5c10cb962969d8e0858c9aa01ceaceece", url = "https://huggingface.co/fastforks/efficientvit-sam-l1-fp16/resolve/b7f3763beb629e187870efa91e625057f3677567/efficientvit-sam-l1-fp16.safetensors" } }]
++weights = [{ name = "efficientvit_sam_l1.pt", size = 190916834, sha256 = "fa151df2b9b96896accd505470755cdd293a4c50cdabac95478f3fbd86d9152b", url = "https://huggingface.co/mit-han-lab/efficientvit-sam/resolve/a2f0c5929196a13ef1ffc9338d3f9e482e1e0e68/efficientvit_sam_l1.pt", fp16 = { name = "efficientvit-sam-l1-fp16.safetensors", size = 140260296, sha256 = "c2ec810b42340150d580fbdd4282900afe9fd9e45a29c5d793136291189c1b7b", url = "https://huggingface.co/fastforks/efficientvit-sam-l1-fp16/resolve/REVISION/efficientvit-sam-l1-fp16.safetensors" } }]
+ 
+ [[variants]]
+ id = "efficientvit-sam-l2"
+ revision = 1
+ params = { arch = "l2", input_size = 512 }
+-weights = [{ name = "efficientvit_sam_l2.pt", size = 245724244, sha256 = "d4bfd842224cbb99de09acc3325e81ac5b7e8725c8fbdab152305e5d934bfe4a", url = "https://huggingface.co/mit-han-lab/efficientvit-sam/resolve/a2f0c5929196a13ef1ffc9338d3f9e482e1e0e68/efficientvit_sam_l2.pt" }]
++weights = [{ name = "efficientvit_sam_l2.pt", size = 245724244, sha256 = "d4bfd842224cbb99de09acc3325e81ac5b7e8725c8fbdab152305e5d934bfe4a", url = "https://huggingface.co/mit-han-lab/efficientvit-sam/resolve/a2f0c5929196a13ef1ffc9338d3f9e482e1e0e68/efficientvit_sam_l2.pt", fp16 = { name = "efficientvit-sam-l2-fp16.safetensors", size = 198110664, sha256 = "1a321bf3affbc94a16d3e98b1fa79e9aafda36bc3a2336e4992586193fc1659a", url = "https://huggingface.co/fastforks/efficientvit-sam-l2-fp16/resolve/REVISION/efficientvit-sam-l2-fp16.safetensors" } }]
+ 
+ [[variants]]
+ id = "efficientvit-sam-xl0"
+ revision = 1
+ params = { arch = "xl0", input_size = 1024 }
+-weights = [{ name = "efficientvit_sam_xl0.pt", size = 468211343, sha256 = "9bc2f87bd23d6e6d1f7b5beff910f98835c7c333fac73e695bac0bec685968f8", url = "https://huggingface.co/mit-han-lab/efficientvit-sam/resolve/a2f0c5929196a13ef1ffc9338d3f9e482e1e0e68/efficientvit_sam_xl0.pt" }]
++weights = [{ name = "efficientvit_sam_xl0.pt", size = 468211343, sha256 = "9bc2f87bd23d6e6d1f7b5beff910f98835c7c333fac73e695bac0bec685968f8", url = "https://huggingface.co/mit-han-lab/efficientvit-sam/resolve/a2f0c5929196a13ef1ffc9338d3f9e482e1e0e68/efficientvit_sam_xl0.pt", fp16 = { name = "efficientvit-sam-xl0-fp16.safetensors", size = 335653680, sha256 = "eb82ffc06bd74a21dac105ed79fc845ceaf399e3e0e74882f714b2e0addd94f0", url = "https://huggingface.co/fastforks/efficientvit-sam-xl0-fp16/resolve/REVISION/efficientvit-sam-xl0-fp16.safetensors" } }]
+ 
+ [[variants]]
+ id = "efficientvit-sam-xl1"
+diff --git a/tools/fp16_repos.toml b/tools/fp16_repos.toml
+index a29ed5cea..90084acd3 100644
+--- a/tools/fp16_repos.toml
++++ b/tools/fp16_repos.toml
+@@ -30,18 +30,20 @@ keep = ["upsample1.", "upsample2."]
+ file = { "ben2-fp16.safetensors" = "4b9625508302278bda89d343f8b21f9e8b554536d039da7cb04b7337d958ba6a" }
+ 
+ [dfine-s-coco-fp16]
+-revision = "22d85a912709cb208186f0d45300801a1960bd5e"
++revision = "REVISION"
+ licence = "Apache-2.0"
+ source = "a144baff3a27bfd538fe37b11fa8d4fca5744b8c054b5301e7c699a1379cd18f"
+-keep = ["model.backbone.", "model.encoder.downsample_convs.", "model.encoder.fpn_blocks.", "model.encoder.lateral_convs.", "model.encoder.pan_blocks.", "model.encoder_input_proj."]
+-file = { "dfine-s-coco-fp16.safetensors" = "1ed0b00da9bd45f81c4a55185f2e83be18c2e1690a34f7c8db8977aad91a1894" }
++keep = ["model.backbone.model.encoder.stages.0.", "model.backbone.model.encoder.stages.1.", "model.backbone.model.encoder.stages.2.blocks.0.layers.", "model.backbone.model.encoder.stages.2.blocks.1.layers.", "model.backbone.model.encoder.stages.2.downsample.", "model.backbone.model.encoder.stages.3.blocks.0.layers.", "model.backbone.model.encoder.stages.3.downsample.", "model.decoder.layers.0.encoder_attn.", "model.decoder.layers.1.encoder_attn.", "model.decoder.layers.2.encoder_attn.", "model.encoder.downsample_convs.0.", "model.encoder.downsample_convs.1.conv2.", "model.encoder.encoder.0.layers.0.self_attn.out_proj.", "model.encoder.encoder.0.layers.0.self_attn.q_proj.", "model.encoder.encoder.0.layers.0.self_attn.v_proj.", "model.encoder.fpn_blocks.0.conv2.", "model.encoder.fpn_blocks.0.conv3.", "model.encoder.fpn_blocks.0.csp_rep1.", "model.encoder.fpn_blocks.0.csp_rep2.", "model.encoder.fpn_blocks.1.conv2.", "model.encoder.fpn_blocks.1.conv3.", "model.encoder.fpn_blocks.1.csp_rep1.", "model.encoder.fpn_blocks.1.csp_rep2.", "model.encoder.lateral_convs.", "model.encoder.pan_blocks.0.conv2.", "model.encoder.pan_blocks.0.conv3.", "model.encoder.pan_blocks.0.csp_rep1.", "model.encoder.pan_blocks.0.csp_rep2.", "model.encoder.pan_blocks.1.conv2.", "model.encoder.pan_blocks.1.conv3.", "model.encoder.pan_blocks.1.csp_rep1.", "model.encoder.pan_blocks.1.csp_rep2."]
++folded = 99
++file = { "dfine-s-coco-fp16.safetensors" = "941c312361126f72231bb4698e27939a2b1fd802c7000cb82b701a56c0b77c0a" }
+ 
+ [dfine-m-coco-fp16]
+-revision = "a871c77c89ba634dac799c6978a7a162bfbd7208"
++revision = "REVISION"
+ licence = "Apache-2.0"
+ source = "5a53154fb87af91ad1ca3081599f21423a5681c46b613e15f2ff556837b02634"
+-keep = ["model.backbone.", "model.encoder.downsample_convs.", "model.encoder.fpn_blocks.", "model.encoder.lateral_convs.", "model.encoder.pan_blocks.", "model.encoder_input_proj."]
+-file = { "dfine-m-coco-fp16.safetensors" = "baf4b3ead25f45933e3c17a1a9c1902d4a923e97e5e6520b18112d017decdbfb" }
++keep = ["model.backbone.model.encoder.stages.0.", "model.backbone.model.encoder.stages.1.", "model.backbone.model.encoder.stages.2.blocks.0.layers.", "model.backbone.model.encoder.stages.2.blocks.1.layers.", "model.backbone.model.encoder.stages.2.blocks.2.layers.", "model.backbone.model.encoder.stages.2.downsample.", "model.backbone.model.encoder.stages.3.blocks.0.layers.0.conv2.", "model.backbone.model.encoder.stages.3.blocks.0.layers.1.", "model.backbone.model.encoder.stages.3.blocks.0.layers.2.", "model.backbone.model.encoder.stages.3.blocks.0.layers.3.", "model.backbone.model.encoder.stages.3.downsample.", "model.decoder.layers.0.encoder_attn.", "model.decoder.layers.1.encoder_attn.", "model.decoder.layers.2.encoder_attn.", "model.decoder.layers.3.encoder_attn.", "model.encoder.downsample_convs.", "model.encoder.encoder.0.layers.0.self_attn.", "model.encoder.fpn_blocks.0.conv2.", "model.encoder.fpn_blocks.0.conv3.", "model.encoder.fpn_blocks.0.csp_rep1.", "model.encoder.fpn_blocks.0.csp_rep2.", "model.encoder.fpn_blocks.1.conv2.", "model.encoder.fpn_blocks.1.conv3.", "model.encoder.fpn_blocks.1.csp_rep1.", "model.encoder.fpn_blocks.1.csp_rep2.", "model.encoder.lateral_convs.", "model.encoder.pan_blocks.0.conv2.", "model.encoder.pan_blocks.0.csp_rep1.", "model.encoder.pan_blocks.0.csp_rep2.", "model.encoder.pan_blocks.1.conv2.", "model.encoder.pan_blocks.1.conv3.", "model.encoder.pan_blocks.1.csp_rep1.", "model.encoder.pan_blocks.1.csp_rep2.", "model.encoder_input_proj.0."]
++folded = 133
++file = { "dfine-m-coco-fp16.safetensors" = "11cccdf5a8a63208e4c4449c3a26ce36a728b0d226dff5b3100fe55ac62bd053" }
+ 
+ [tipsv2-l14-fp16]
+ revision = "3b27255be6b73fc91141ed52f6a5a77c81350be6"
+@@ -203,11 +205,12 @@ source = "aa56bd9f500f5c5dc3ae1daf9c600c3cd1c347baaf92047ba5ed9db2d53778ab"
+ file = { "pe-spatial-b16-512-fp16.safetensors" = "f4b394bb9ccf713936ef672787dd9a0b239b3bb0036eff9b070c9222031f6576" }
+ 
+ [efficientformer-l7-snap-dist-in1k-fp16]
+-revision = "e358c45fd1745290056c967732cd8580bb9d6e83"
++revision = "REVISION"
+ licence = "Apache-2.0"
+ source = "c497103536ff7d140713aea3d5122100f791e74c3f4fa132e471848b160b3d68"
+-keep = ["stages.0.", "stages.1.", "stages.2.", "stages.3.blocks.1.token_mixer.", "stages.3.blocks.2.token_mixer.", "stages.3.blocks.3.token_mixer.", "stages.3.blocks.4.token_mixer.", "stages.3.blocks.5.token_mixer.", "stages.3.blocks.6.token_mixer.", "stages.3.blocks.7.token_mixer.", "stages.3.blocks.8.token_mixer.", "stages.3.downsample.", "stem."]
+-file = { "efficientformer-l7-snap-dist-in1k-fp16.safetensors" = "b7a580fb765d80e861abf084a380627ed2d1230e7d113df10cd04b7676a83e75" }
++keep = ["stages.0.", "stages.1.blocks.", "stages.2.blocks.", "stages.3.blocks.2.mlp.", "stages.3.blocks.3.mlp.fc1.", "stages.3.blocks.4.mlp.fc2.", "stages.3.blocks.6.mlp.fc1.", "stages.3.blocks.8.mlp.fc1."]
++folded = 65
++file = { "efficientformer-l7-snap-dist-in1k-fp16.safetensors" = "44efe6ea5d970fe0c096f6662ff8187172ddffbd90f47eb598876eaf774d7a1c" }
+ 
+ [coatnet-2-rw-224-sw-in12k-ft-in1k-fp16]
+ revision = "87944dfef47bfad092588059fa239a16bf359ae0"
+@@ -285,11 +288,11 @@ keep = ["stages.0.blocks.0.conv1_1x1.", "stages.0.blocks.1.conv1_1x1.", "stages.
+ file = { "coatnet-0-rw-224-sw-in1k-fp16.safetensors" = "6406840e33df735c906fc6df54d840d99c8a9724129458b2c34245457673f0e7" }
+ 
+ [efficientvit-b2-r288-in1k-fp16]
+-revision = "8dd1202f18a0be815ddbb71a00e1d52060df5edd"
++revision = "REVISION"
+ licence = "Apache-2.0"
+ source = "f5726851b5c55fab49f8302a79c3a898814e11bc20df76cc23cab28ae15c7328"
+-keep = ["head.in_conv.", "stages.0.", "stages.1.", "stages.2.blocks.0.main.depth_conv.", "stages.2.blocks.0.main.point_conv.", "stages.2.blocks.1.context_module.main.proj.", "stages.2.blocks.1.local_module.main.depth_conv.", "stages.2.blocks.1.local_module.main.point_conv.", "stages.2.blocks.2.context_module.main.aggreg.0.0.", "stages.2.blocks.2.context_module.main.proj.", "stages.2.blocks.2.local_module.main.depth_conv.", "stages.2.blocks.2.local_module.main.point_conv.", "stages.2.blocks.3.context_module.main.proj.", "stages.2.blocks.3.local_module.main.depth_conv.", "stages.2.blocks.3.local_module.main.point_conv.", "stages.2.blocks.4.context_module.main.aggreg.0.0.", "stages.2.blocks.4.context_module.main.proj.", "stages.2.blocks.4.local_module.main.depth_conv.", "stages.2.blocks.4.local_module.main.point_conv.", "stages.3.blocks.0.main.depth_conv.", "stages.3.blocks.0.main.point_conv.", "stages.3.blocks.1.context_module.main.proj.", "stages.3.blocks.1.local_module.main.depth_conv.", "stages.3.blocks.1.local_module.main.point_conv.", "stages.3.blocks.2.context_module.main.proj.", "stages.3.blocks.2.local_module.main.depth_conv.", "stages.3.blocks.2.local_module.main.point_conv.", "stages.3.blocks.3.context_module.main.proj.", "stages.3.blocks.3.local_module.main.depth_conv.", "stages.3.blocks.3.local_module.main.point_conv.", "stages.3.blocks.4.context_module.main.proj.", "stages.3.blocks.4.local_module.main.depth_conv.", "stages.3.blocks.4.local_module.main.point_conv.", "stages.3.blocks.5.context_module.main.proj.", "stages.3.blocks.5.local_module.main.depth_conv.", "stages.3.blocks.5.local_module.main.point_conv.", "stages.3.blocks.6.context_module.main.proj.", "stages.3.blocks.6.local_module.main.depth_conv.", "stages.3.blocks.6.local_module.main.point_conv.", "stem."]
+-file = { "efficientvit-b2-r288-in1k-fp16.safetensors" = "2299a429b5f93453f8dbb7ba8182c47400c42e11858c0f7019732ab4671e31b8" }
++folded = 47
++file = { "efficientvit-b2-r288-in1k-fp16.safetensors" = "580e2d646e0372434dfe5d34945c2748f8c22ef37a0ee17083c5782595609187" }
+ 
+ [pe-core-s16-384-fp16]
+ revision = "533b2e0843505427ae46af24dac3620a08d87ae3"
+@@ -325,18 +328,18 @@ keep = ["head.", "patch_embed.", "stages.0.", "stages.1.blocks.0.local_conv.", "
+ file = { "tiny-vit-21m-224-dist-in22k-ft-in1k-fp16.safetensors" = "e965a15682311bd6c43cefd696b49a28767dbb158b8f6183930cc96bf29b6b6c" }
+ 
+ [hgnetv2-b4-ssld-stage2-ft-in1k-fp16]
+-revision = "369e3d1665fc16c0c0f2c263736f0caf0f707b79"
++revision = "REVISION"
+ licence = "Apache-2.0"
+ source = "8d05f750c5301cd5c7d5139ae2417d13711da2c6ab067653579848bf31dcbeba"
+-keep = ["stages.", "stem."]
+-file = { "hgnetv2-b4-ssld-stage2-ft-in1k-fp16.safetensors" = "ddc5b0c82eae4c0dff0b343ebdf292d8765016fca6261c75ce93ef02a0530c8e" }
++folded = 80
++file = { "hgnetv2-b4-ssld-stage2-ft-in1k-fp16.safetensors" = "85df57a73b58b983a5feddfebd87d1e89d5df5f2ff6d6588e178472f1fd00434" }
+ 
+ [hgnetv2-b3-ssld-stage2-ft-in1k-fp16]
+-revision = "0c862a3093ef9551d9a1d387bf4eaee89e1acfcd"
++revision = "REVISION"
+ licence = "Apache-2.0"
+ source = "f9769b32ab1f6a4f127821f5776f6a19b736149af4f3ec22bab339748bf2dac7"
+-keep = ["stages.", "stem."]
+-file = { "hgnetv2-b3-ssld-stage2-ft-in1k-fp16.safetensors" = "20308781ca6f6670c2c656fdfd5024df6b0e3cd745e485f187f1b0d2f02fad98" }
++folded = 70
++file = { "hgnetv2-b3-ssld-stage2-ft-in1k-fp16.safetensors" = "8c5a7c28d242b8924587671c379aa3a1e7f6d0b69a5ed92d9c9f08c0e1ff6b10" }
+ 
+ [coatnet-nano-rw-224-sw-in1k-fp16]
+ revision = "13ee155283ada1a470380b94f1e6cb2a816e86f8"
+@@ -353,11 +356,11 @@ keep = ["stages.0.blocks.0.conv1_1x1.", "stages.0.blocks.0.conv2_kxk.", "stages.
+ file = { "coatnet-rmlp-nano-rw-224-sw-in1k-fp16.safetensors" = "1851a8a476a596adeb95640e5ed686f1edf80da8ae61b1a77f4d64ac2c4777f8" }
+ 
+ [hgnetv2-b2-ssld-stage2-ft-in1k-fp16]
+-revision = "8e1feb03d3d89ebbcfa90949131de761a4b868fe"
++revision = "REVISION"
+ licence = "Apache-2.0"
+ source = "184700043cfb108f74b88537344f37ab97060d2e47afe1485c823e551b85655a"
+-keep = ["stages.", "stem."]
+-file = { "hgnetv2-b2-ssld-stage2-ft-in1k-fp16.safetensors" = "56c088347fbab7162b749341ddb501d933b3db6aac426313383d269eed9ae886" }
++folded = 60
++file = { "hgnetv2-b2-ssld-stage2-ft-in1k-fp16.safetensors" = "1311c7a8202d7a7f1ee953ac06708c5fed0e70bb35acb2e664186e4df4f50ac3" }
+ 
+ [tiny-vit-11m-224-dist-in22k-ft-in1k-fp16]
+ revision = "18a9d59c5f62ac6322748ac5e0bbc6b3aa9f6a10"
+@@ -418,11 +421,12 @@ source = "628611c656b3bd65d4a70fbf5526b62afe82d1b085ce6044685287fb78509daa"
+ file = { "tapir-fp16.safetensors" = "8d6b5b0a4d81ba08df0852fe858a57a2af13c7850e37bbddef37321f1c6ccba7" }
+ 
+ [efficientvit-sam-l0-fp16]
+-revision = "0c5024c8ea97f6ded8a1af939f5a35e6f6190b56"
++revision = "REVISION"
+ licence = "Apache-2.0"
+ source = "c4f994b01a16d48bcf2fbbb089448cfbf58fae5811edfa8113c953b8b8cc64b8"
+-keep = ["image_encoder.backbone.stages.0.", "image_encoder.backbone.stages.1.", "image_encoder.backbone.stages.2.", "image_encoder.backbone.stages.3.", "image_encoder.backbone.stages.4.op_list.0.main.depth_conv.", "image_encoder.backbone.stages.4.op_list.0.main.point_conv.", "image_encoder.backbone.stages.4.op_list.1.context_module.main.aggreg.", "image_encoder.backbone.stages.4.op_list.1.context_module.main.proj.", "image_encoder.backbone.stages.4.op_list.1.local_module.main.depth_conv.", "image_encoder.backbone.stages.4.op_list.1.local_module.main.point_conv.", "image_encoder.backbone.stages.4.op_list.2.context_module.main.aggreg.", "image_encoder.backbone.stages.4.op_list.2.context_module.main.proj.", "image_encoder.backbone.stages.4.op_list.2.local_module.main.depth_conv.", "image_encoder.backbone.stages.4.op_list.2.local_module.main.point_conv.", "image_encoder.backbone.stages.4.op_list.3.context_module.main.aggreg.", "image_encoder.backbone.stages.4.op_list.3.context_module.main.proj.", "image_encoder.backbone.stages.4.op_list.3.local_module.main.depth_conv.", "image_encoder.backbone.stages.4.op_list.3.local_module.main.point_conv.", "image_encoder.backbone.stages.4.op_list.4.context_module.main.aggreg.", "image_encoder.backbone.stages.4.op_list.4.context_module.main.proj.", "image_encoder.backbone.stages.4.op_list.4.local_module.main.depth_conv.", "image_encoder.backbone.stages.4.op_list.4.local_module.main.point_conv.", "image_encoder.neck.", "mask_decoder.", "prompt_encoder."]
+-file = { "efficientvit-sam-l0-fp16.safetensors" = "7899f50826dabae1d3ce41e3f61e5da342a3e65802269e6984febe594e8054ea" }
++keep = ["image_encoder.backbone.stages.0.", "image_encoder.backbone.stages.1.", "image_encoder.backbone.stages.2.op_list.0.", "image_encoder.backbone.stages.2.op_list.1.main.point_conv.", "image_encoder.backbone.stages.3.", "image_encoder.backbone.stages.4.op_list.0.main.depth_conv.", "image_encoder.backbone.stages.4.op_list.1.context_module.main.aggreg.", "image_encoder.backbone.stages.4.op_list.1.context_module.main.proj.", "image_encoder.backbone.stages.4.op_list.1.local_module.main.depth_conv.", "image_encoder.backbone.stages.4.op_list.2.context_module.main.aggreg.", "image_encoder.backbone.stages.4.op_list.2.context_module.main.proj.", "image_encoder.backbone.stages.4.op_list.2.local_module.main.depth_conv.", "image_encoder.backbone.stages.4.op_list.3.context_module.main.aggreg.", "image_encoder.backbone.stages.4.op_list.3.context_module.main.proj.", "image_encoder.backbone.stages.4.op_list.3.local_module.main.depth_conv.", "image_encoder.backbone.stages.4.op_list.4.context_module.main.aggreg.", "image_encoder.backbone.stages.4.op_list.4.context_module.main.proj.", "image_encoder.backbone.stages.4.op_list.4.local_module.main.depth_conv.", "image_encoder.neck.input_ops.", "image_encoder.neck.middle.op_list.0.main.point_conv.", "image_encoder.neck.middle.op_list.1.", "image_encoder.neck.middle.op_list.2.", "image_encoder.neck.middle.op_list.3.", "image_encoder.neck.output_ops.", "mask_decoder.", "prompt_encoder."]
++folded = 36
++file = { "efficientvit-sam-l0-fp16.safetensors" = "bebf661050905e70b76c746b14d44197e3ce0cfb532683d45a344f99069cdeba" }
+ 
+ [depthsplat-small-re10k-fp16]
+ revision = "a1dee53530ec6967a4bab33e5dcc32b9114cc668"
+@@ -431,11 +435,12 @@ source = "cfeab6b10077ad9bd4097b82b029737221bfbbbd3b4dfca5fc0feaf860276506"
+ file = { "depthsplat-small-re10k-fp16.safetensors" = "72e3330ab159f98a068522d82a656853decda0fe99c752946b231af77140fdc1" }
+ 
+ [efficientvit-sam-l1-fp16]
+-revision = "b7f3763beb629e187870efa91e625057f3677567"
++revision = "REVISION"
+ licence = "Apache-2.0"
+ source = "fa151df2b9b96896accd505470755cdd293a4c50cdabac95478f3fbd86d9152b"
+-keep = ["image_encoder.backbone.stages.0.", "image_encoder.backbone.stages.1.", "image_encoder.backbone.stages.2.", "image_encoder.backbone.stages.3.", "image_encoder.backbone.stages.4.op_list.0.main.depth_conv.", "image_encoder.backbone.stages.4.op_list.0.main.point_conv.", "image_encoder.backbone.stages.4.op_list.1.context_module.main.aggreg.", "image_encoder.backbone.stages.4.op_list.1.context_module.main.proj.", "image_encoder.backbone.stages.4.op_list.1.local_module.main.depth_conv.", "image_encoder.backbone.stages.4.op_list.1.local_module.main.point_conv.", "image_encoder.backbone.stages.4.op_list.2.context_module.main.aggreg.", "image_encoder.backbone.stages.4.op_list.2.context_module.main.proj.", "image_encoder.backbone.stages.4.op_list.2.local_module.main.depth_conv.", "image_encoder.backbone.stages.4.op_list.2.local_module.main.point_conv.", "image_encoder.backbone.stages.4.op_list.3.context_module.main.aggreg.", "image_encoder.backbone.stages.4.op_list.3.context_module.main.proj.", "image_encoder.backbone.stages.4.op_list.3.local_module.main.depth_conv.", "image_encoder.backbone.stages.4.op_list.3.local_module.main.point_conv.", "image_encoder.backbone.stages.4.op_list.4.context_module.main.aggreg.", "image_encoder.backbone.stages.4.op_list.4.context_module.main.proj.", "image_encoder.backbone.stages.4.op_list.4.local_module.main.depth_conv.", "image_encoder.backbone.stages.4.op_list.4.local_module.main.point_conv.", "image_encoder.backbone.stages.4.op_list.5.context_module.", "image_encoder.backbone.stages.4.op_list.5.local_module.main.depth_conv.", "image_encoder.backbone.stages.4.op_list.5.local_module.main.point_conv.", "image_encoder.backbone.stages.4.op_list.6.context_module.main.aggreg.", "image_encoder.backbone.stages.4.op_list.6.context_module.main.proj.", "image_encoder.backbone.stages.4.op_list.6.local_module.main.depth_conv.", "image_encoder.backbone.stages.4.op_list.6.local_module.main.point_conv.", "image_encoder.neck.", "mask_decoder.", "prompt_encoder."]
+-file = { "efficientvit-sam-l1-fp16.safetensors" = "8b6418d13f146484b937f801c73eefd5c10cb962969d8e0858c9aa01ceaceece" }
++keep = ["image_encoder.backbone.stages.0.", "image_encoder.backbone.stages.1.", "image_encoder.backbone.stages.2.", "image_encoder.backbone.stages.3.", "image_encoder.backbone.stages.4.op_list.0.main.depth_conv.", "image_encoder.backbone.stages.4.op_list.1.context_module.", "image_encoder.backbone.stages.4.op_list.1.local_module.main.depth_conv.", "image_encoder.backbone.stages.4.op_list.2.context_module.main.aggreg.", "image_encoder.backbone.stages.4.op_list.2.context_module.main.proj.", "image_encoder.backbone.stages.4.op_list.2.local_module.main.depth_conv.", "image_encoder.backbone.stages.4.op_list.3.context_module.main.aggreg.", "image_encoder.backbone.stages.4.op_list.3.context_module.main.proj.", "image_encoder.backbone.stages.4.op_list.3.local_module.main.depth_conv.", "image_encoder.backbone.stages.4.op_list.4.context_module.", "image_encoder.backbone.stages.4.op_list.4.local_module.main.depth_conv.", "image_encoder.backbone.stages.4.op_list.5.context_module.", "image_encoder.backbone.stages.4.op_list.5.local_module.main.depth_conv.", "image_encoder.backbone.stages.4.op_list.6.context_module.", "image_encoder.backbone.stages.4.op_list.6.local_module.main.depth_conv.", "image_encoder.neck.", "mask_decoder.", "prompt_encoder."]
++folded = 50
++file = { "efficientvit-sam-l1-fp16.safetensors" = "c2ec810b42340150d580fbdd4282900afe9fd9e45a29c5d793136291189c1b7b" }
+ 
+ [bootstapir-fp16]
+ revision = "4831b5dab3bde144dbc2a5e75748142d75d6d74b"
+@@ -540,3 +545,65 @@ revision = "a9bdf1f323aed7b0048132d59f13084a0aef2bf4"
+ licence = "Apache-2.0"
+ source = "a0a499d4a7c6d35bb5f11aa2b076eaacde06e66a08176eb3b3d362d80eb91bd8"
+ file = { "pe-core-g14-448-fp16.safetensors" = "465dc778fbcc737be76d551ed5e66b84239c99defe14a4c21fdfe7ea1649eb5e" }
++
++[efficientformer-l1-snap-dist-in1k-fp16]
++revision = "REVISION"
++licence = "Apache-2.0"
++source = "dab9ad0e328fe94a9c155497dc3f46cb456ae0223e19184d377e03adc3e3e08e"
++keep = ["stages.0.", "stages.1.blocks.", "stages.2.blocks.0.mlp.fc2.", "stages.2.blocks.1.mlp.fc2.", "stages.2.blocks.2.", "stages.2.blocks.3.", "stages.2.blocks.4.mlp.fc2.", "stages.2.blocks.5.", "stages.3.blocks.0.mlp.fc2.", "stages.3.blocks.1.mlp.fc2.", "stages.3.blocks.2.mlp.fc2."]
++folded = 33
++file = { "efficientformer-l1-snap-dist-in1k-fp16.safetensors" = "0050e0eecd93b3475086dad7d0cb6e1abfbadd6d2ead0c52009430a64e712d25" }
++
++[efficientformer-l3-snap-dist-in1k-fp16]
++revision = "REVISION"
++licence = "Apache-2.0"
++source = "ab0c5bfd7c1863e6b7625a08615d0ea88b6acb978d30fdd0fbb24e2e12da3e2a"
++keep = ["stages.0.", "stages.1.blocks.", "stages.2.blocks.", "stages.3.blocks.0.mlp.fc2.", "stages.3.blocks.1.mlp.fc2."]
++folded = 49
++file = { "efficientformer-l3-snap-dist-in1k-fp16.safetensors" = "40135e8f8776a2ba0178f8912a7fd2857f23e619aaf954daaedca1d4c9e6adf2" }
++
++[hgnetv2-b5-ssld-stage2-ft-in1k-fp16]
++revision = "REVISION"
++licence = "Apache-2.0"
++source = "839782a6a43c68f93821ebed03795fb3d38989a208acd1011e7e61dceb9d2693"
++folded = 130
++file = { "hgnetv2-b5-ssld-stage2-ft-in1k-fp16.safetensors" = "06520a5e515a69ecf30ec30d9d1516a97d4f46a0af726e8701e753334a91776e" }
++
++[hgnetv2-b6-ssld-stage2-ft-in1k-fp16]
++revision = "REVISION"
++licence = "Apache-2.0"
++source = "4febffb69be0dfa0773d15f1c800bdb51d220b9b6d1271ffe7567f815e68a745"
++folded = 174
++file = { "hgnetv2-b6-ssld-stage2-ft-in1k-fp16.safetensors" = "3ee64bf5b4e548cface2494a6b85b4022709230a5ae98599404a10479bd9e85b" }
++
++[dfine-l-coco-fp16]
++revision = "REVISION"
++licence = "Apache-2.0"
++source = "4e9d77ba937ab6eb8537b183c1c05372262daaa552e7682d721417042e24a8dc"
++keep = ["model.backbone.model.encoder.stages.0.", "model.backbone.model.encoder.stages.1.", "model.backbone.model.encoder.stages.2.blocks.0.layers.", "model.backbone.model.encoder.stages.2.blocks.1.aggregation.1.", "model.backbone.model.encoder.stages.2.blocks.1.layers.", "model.backbone.model.encoder.stages.2.blocks.2.layers.", "model.backbone.model.encoder.stages.2.downsample.", "model.backbone.model.encoder.stages.3.blocks.0.layers.", "model.backbone.model.encoder.stages.3.downsample.", "model.decoder.layers.0.encoder_attn.", "model.decoder.layers.1.encoder_attn.", "model.decoder.layers.2.encoder_attn.", "model.decoder.layers.3.encoder_attn.", "model.decoder.layers.4.encoder_attn.", "model.decoder.layers.5.encoder_attn.", "model.encoder.", "model.encoder_input_proj."]
++folded = 169
++file = { "dfine-l-coco-fp16.safetensors" = "4e9f65f7122317f14969979d824c36bd217e16b204fc022bc5732882d78c438d" }
++
++[dfine-x-coco-fp16]
++revision = "REVISION"
++licence = "Apache-2.0"
++source = "3ac6ea37c6c995ed65a10beeda703249e97aac1bb40bda18cfaa1c2f6cdca4c5"
++keep = ["model.backbone.model.encoder.stages.0.", "model.backbone.model.encoder.stages.1.blocks.0.", "model.backbone.model.encoder.stages.1.blocks.1.aggregation.", "model.backbone.model.encoder.stages.1.blocks.1.layers.1.", "model.backbone.model.encoder.stages.1.blocks.1.layers.2.", "model.backbone.model.encoder.stages.1.blocks.1.layers.3.", "model.backbone.model.encoder.stages.1.blocks.1.layers.4.", "model.backbone.model.encoder.stages.1.blocks.1.layers.5.", "model.backbone.model.encoder.stages.1.downsample.", "model.backbone.model.encoder.stages.2.blocks.0.aggregation.1.", "model.backbone.model.encoder.stages.2.blocks.0.layers.", "model.backbone.model.encoder.stages.2.blocks.1.aggregation.1.", "model.backbone.model.encoder.stages.2.blocks.1.layers.", "model.backbone.model.encoder.stages.2.blocks.2.aggregation.1.", "model.backbone.model.encoder.stages.2.blocks.2.layers.", "model.backbone.model.encoder.stages.2.blocks.3.aggregation.1.", "model.backbone.model.encoder.stages.2.blocks.3.layers.", "model.backbone.model.encoder.stages.2.blocks.4.aggregation.1.", "model.backbone.model.encoder.stages.2.blocks.4.layers.", "model.backbone.model.encoder.stages.2.downsample.", "model.backbone.model.encoder.stages.3.blocks.0.layers.", "model.backbone.model.encoder.stages.3.blocks.1.layers.0.conv2.", "model.backbone.model.encoder.stages.3.blocks.1.layers.1.", "model.backbone.model.encoder.stages.3.blocks.1.layers.2.", "model.backbone.model.encoder.stages.3.blocks.1.layers.3.", "model.backbone.model.encoder.stages.3.blocks.1.layers.4.", "model.backbone.model.encoder.stages.3.blocks.1.layers.5.", "model.backbone.model.encoder.stages.3.downsample.", "model.decoder.layers.0.encoder_attn.", "model.decoder.layers.1.encoder_attn.", "model.decoder.layers.2.encoder_attn.", "model.decoder.layers.3.encoder_attn.", "model.decoder.layers.4.encoder_attn.", "model.decoder.layers.5.encoder_attn.", "model.encoder.downsample_convs.", "model.encoder.encoder.0.layers.0.self_attn.", "model.encoder.fpn_blocks.0.", "model.encoder.fpn_blocks.1.conv2.", "model.encoder.fpn_blocks.1.conv3.", "model.encoder.fpn_blocks.1.conv4.", "model.encoder.fpn_blocks.1.csp_rep1.", "model.encoder.fpn_blocks.1.csp_rep2.", "model.encoder.lateral_convs.", "model.encoder.pan_blocks.0.conv2.", "model.encoder.pan_blocks.0.conv3.", "model.encoder.pan_blocks.0.conv4.", "model.encoder.pan_blocks.0.csp_rep1.", "model.encoder.pan_blocks.0.csp_rep2.", "model.encoder.pan_blocks.1.conv2.", "model.encoder.pan_blocks.1.conv3.", "model.encoder.pan_blocks.1.conv4.", "model.encoder.pan_blocks.1.csp_rep1.", "model.encoder.pan_blocks.1.csp_rep2.", "model.encoder_input_proj.0.", "model.encoder_input_proj.1."]
++folded = 222
++file = { "dfine-x-coco-fp16.safetensors" = "80c82c8d9741c70e7940c382f4649ebe1a167d69c8ad93e192bdb8c918dafcfb" }
++
++[efficientvit-sam-l2-fp16]
++revision = "REVISION"
++licence = "Apache-2.0"
++source = "d4bfd842224cbb99de09acc3325e81ac5b7e8725c8fbdab152305e5d934bfe4a"
++keep = ["image_encoder.backbone.stages.0.", "image_encoder.backbone.stages.1.", "image_encoder.backbone.stages.2.", "image_encoder.backbone.stages.3.", "image_encoder.backbone.stages.4.op_list.0.main.depth_conv.", "image_encoder.backbone.stages.4.op_list.0.main.inverted_conv.", "image_encoder.backbone.stages.4.op_list.1.context_module.", "image_encoder.backbone.stages.4.op_list.1.local_module.main.depth_conv.", "image_encoder.backbone.stages.4.op_list.2.context_module.", "image_encoder.backbone.stages.4.op_list.2.local_module.main.depth_conv.", "image_encoder.backbone.stages.4.op_list.3.context_module.", "image_encoder.backbone.stages.4.op_list.3.local_module.main.depth_conv.", "image_encoder.backbone.stages.4.op_list.4.context_module.", "image_encoder.backbone.stages.4.op_list.4.local_module.main.depth_conv.", "image_encoder.backbone.stages.4.op_list.4.local_module.main.point_conv.", "image_encoder.backbone.stages.4.op_list.5.context_module.", "image_encoder.backbone.stages.4.op_list.5.local_module.main.depth_conv.", "image_encoder.backbone.stages.4.op_list.5.local_module.main.inverted_conv.", "image_encoder.backbone.stages.4.op_list.6.context_module.", "image_encoder.backbone.stages.4.op_list.6.local_module.main.depth_conv.", "image_encoder.backbone.stages.4.op_list.7.context_module.", "image_encoder.backbone.stages.4.op_list.7.local_module.main.depth_conv.", "image_encoder.backbone.stages.4.op_list.7.local_module.main.inverted_conv.", "image_encoder.backbone.stages.4.op_list.8.context_module.", "image_encoder.backbone.stages.4.op_list.8.local_module.main.depth_conv.", "image_encoder.neck.", "mask_decoder.", "prompt_encoder."]
++folded = 68
++file = { "efficientvit-sam-l2-fp16.safetensors" = "1a321bf3affbc94a16d3e98b1fa79e9aafda36bc3a2336e4992586193fc1659a" }
++
++[efficientvit-sam-xl0-fp16]
++revision = "REVISION"
++licence = "Apache-2.0"
++source = "9bc2f87bd23d6e6d1f7b5beff910f98835c7c333fac73e695bac0bec685968f8"
++keep = ["image_encoder.backbone.stages.0.", "image_encoder.backbone.stages.1.", "image_encoder.backbone.stages.2.", "image_encoder.backbone.stages.3.", "image_encoder.backbone.stages.4.", "image_encoder.backbone.stages.5.op_list.0.main.depth_conv.", "image_encoder.backbone.stages.5.op_list.1.context_module.main.aggreg.", "image_encoder.backbone.stages.5.op_list.1.context_module.main.proj.", "image_encoder.backbone.stages.5.op_list.1.local_module.main.depth_conv.", "image_encoder.backbone.stages.5.op_list.2.context_module.main.aggreg.", "image_encoder.backbone.stages.5.op_list.2.context_module.main.proj.", "image_encoder.backbone.stages.5.op_list.2.local_module.main.depth_conv.", "image_encoder.backbone.stages.5.op_list.3.context_module.main.aggreg.", "image_encoder.backbone.stages.5.op_list.3.context_module.main.proj.", "image_encoder.backbone.stages.5.op_list.3.local_module.main.depth_conv.", "image_encoder.neck.", "mask_decoder.", "prompt_encoder."]
++folded = 44
++file = { "efficientvit-sam-xl0-fp16.safetensors" = "eb82ffc06bd74a21dac105ed79fc845ceaf399e3e0e74882f714b2e0addd94f0" }
