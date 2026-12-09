@@ -21,12 +21,12 @@ import torch
 import torch.nn.functional as F
 
 from fastforks._core.checkpoint import load_strict
-from fastforks._core.errors import InputError, WeightsError
+from fastforks._core.errors import WeightsError
 from fastforks._core.half import fp16_accumulate
 from fastforks._core.mlx_cast import to_float32, to_run_dtype
 from fastforks._core.patch import is_base, override
 from fastforks.kernels import cudnn_hacc, seg_up, style_weights
-from fastforks.restoration._runner import Crop, Forward, Runner
+from fastforks.restoration._runner import Crop, Forward, Runner, aligned_face
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import GraphCache
 
@@ -203,12 +203,7 @@ class Portable(Runner):
 
     def pad(self, x: torch.Tensor) -> tuple[torch.Tensor, Crop]:
         """No padding: the network takes exactly the aligned `size` x `size` face crop."""
-        h, w = x.shape[-2:]
-        n = self.ctx.params.size
-        if (h, w) != (n, n):
-            msg = f"GFPGAN restores an aligned {n} x {n} face crop, got {h} x {w} (resize or align the face first)"
-            raise InputError(msg)
-        return x, Crop(0, 0, h, w)
+        return aligned_face(x, self.ctx.params.size, "GFPGAN")
 
     def _run(self, image: torch.Tensor) -> torch.Tensor:
         x = (image.to(getattr(torch, self.ctx.dtype)) * 2 - 1).contiguous(memory_format=self.fmt)

@@ -25,6 +25,7 @@ from fastforks.promptable_segmentation._runner import Forward, Runner
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import GraphCache
 from fastforks.shared.frame_prefetch import prefetch
+from fastforks.shared.host_copies import HostCopies
 
 from .fast import Neck, neck, pos_embed, prepare, trunk
 from .fused import FusedEncoder
@@ -35,7 +36,7 @@ from .net.position_encoding import PositionEmbeddingSine
 from .net.prompt_encoder import PromptEncoder
 from .net.transformer import Attention, TwoWayTransformer
 from .params import LOGIT_CLAMP, PATCH_STRIDE, PROMPT_DIM, STABILITY, STRIDE, Params
-from .video import VIDEO_KEYS, HostCopies, Tracker, VideoModules, resize_frame
+from .video import VIDEO_KEYS, Tracker, VideoModules, resize_frame
 
 if TYPE_CHECKING:
     from collections.abc import Callable

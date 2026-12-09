@@ -13,10 +13,12 @@ import torch
 from fastforks._core.checkpoint import load_strict
 from fastforks._core.preprocess import IMAGENET_MEAN, IMAGENET_STD
 from fastforks.shared import mlx_wrap
-from fastforks.stereo._runner import Forward, Runner
+from fastforks.stereo._runner import Forward, IgevMetal, Runner
 
+from .net.geometry import FastGeoEncodingVolume
 from .net.inference import fold_for_inference, forward_fast
 from .net.monster import Monster
+from .net.update import ConvGRU
 from .params import Params
 
 if TYPE_CHECKING:
@@ -130,24 +132,10 @@ class Kernels(Runner):
         return {"disparity": self._forward(self.net, left, right, iters=self.ctx.params.iters)[:, 0]}
 
 
-class MetalKernels(Portable):
+class MetalKernels(IgevMetal, Portable):
     """Apple MPS: the portable network with Metal kernels for the geometry / correlation lookup and the ConvGRUs."""
 
-    module = Runner.module  # the Metal kernels are not exportable
-
-    def __init__(self, ctx: Context) -> None:
-        """Build the network and switch it to the Metal kernels."""
-        super().__init__(ctx)
-        from fastforks._core import mps  # noqa: PLC0415 - MPS only
-
-        mps.adapt(self.net)  # the faster / fp16-capable transposed convolutions, as for the portable runner
-        from fastforks.kernels import stereo_metal  # noqa: PLC0415 - needs the kernel library
-        from fastforks.kernels.stereo_metal.modules import patch_igev  # noqa: PLC0415
-
-        from .net.geometry import FastGeoEncodingVolume  # noqa: PLC0415
-        from .net.update import ConvGRU  # noqa: PLC0415
-
-        patch_igev(self.net, FastGeoEncodingVolume, ConvGRU, stereo_metal.load(ctx.device))
+    geo, gru = FastGeoEncodingVolume, ConvGRU
 
 
 RUNNERS = {

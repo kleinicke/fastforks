@@ -19,10 +19,9 @@ import torch
 import torch.nn.functional as F
 
 from fastforks._core.checkpoint import load_strict
-from fastforks._core.errors import InputError
 from fastforks._core.patch import override
 from fastforks.kernels import cudnn_hacc
-from fastforks.restoration._runner import Crop, Forward, Runner
+from fastforks.restoration._runner import Crop, Forward, Runner, aligned_face
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import GraphCache
 
@@ -113,12 +112,7 @@ class Portable(Runner):
 
     def pad(self, x: torch.Tensor) -> tuple[torch.Tensor, Crop]:
         """No padding: the network takes exactly the aligned `size` x `size` face crop."""
-        h, w = x.shape[-2:]
-        n = self.ctx.params.size
-        if (h, w) != (n, n):
-            msg = f"CodeFormer restores an aligned {n} x {n} face crop, got {h} x {w} (resize or align the face first)"
-            raise InputError(msg)
-        return x, Crop(0, 0, h, w)
+        return aligned_face(x, self.ctx.params.size, "CodeFormer")
 
     def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         """The restored face in [0, 1] (the network works in [-1, 1])."""

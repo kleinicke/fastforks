@@ -38,6 +38,7 @@ from PIL import Image
 
 from fastforks._core.checkpoint import load_strict
 from fastforks.shared import box_kalman
+from fastforks.shared.host_copies import to_device
 
 from .net.memory_attention import MemoryAttention, MemoryAttentionLayer
 from .net.memory_encoder import CXBlock, Fuser, MaskDownSampler, MemoryEncoder
@@ -154,15 +155,6 @@ def fill_holes(low: torch.Tensor, max_area: int = FILL_HOLE_AREA) -> torch.Tenso
     return torch.where(hole, HOLE_SCORE, low)
 
 
-def to_device(values: list[int], device: torch.device) -> torch.Tensor:
-    """A small int64 tensor of `values` on `device`.
-
-    On a GPU via pinned memory: no host sync (a pageable copy, `torch.tensor(..., device=cuda)`, waits for the stream).
-    """
-    x = torch.tensor(values)
-    return x.pin_memory().to(device, non_blocking=True) if device.type == "cuda" else x.to(device)
-
-
 def resize_frame(frame: torch.Tensor, size: int) -> torch.Tensor:
     """`[1, 3, H, W]` RGB in `[0, 1]` -> `[1, 3, size, size]` as upstream `load_video_frames` (PIL bicubic, uint8).
 
@@ -177,51 +169,6 @@ def resize_frame(frame: torch.Tensor, size: int) -> torch.Tensor:
         return torch.from_numpy(np.asarray(img, np.float32) / 255).permute(2, 0, 1)[None]
     x = F.interpolate(x, (size, size), mode="bicubic", align_corners=False, antialias=True)
     return x.round().clamp(0, 255) / 255
-
-
-class HostCopies:
-    """Device tensors -> host tensors `out[name][t]` without blocking the host.
-
-    Through a ring of pinned buffers, each drained (its copy waited for) when it is reused; `flush` drains all. CPU
-    tensors are copied at once.
-    """
-
-    def __init__(self, out: dict[str, torch.Tensor], depth: int = 2) -> None:
-        """Targets `out` (name -> `[T, ...]` host tensor); `depth` frames in flight."""
-        self.out = out
-        self.ring: list[tuple[int, dict[str, torch.Tensor], torch.cuda.Event] | None] = [None] * depth
-        self.bufs: list[dict[str, torch.Tensor]] = [{} for _ in range(depth)]
-        self.n = 0
-
-    def put(self, t: int, **xs: torch.Tensor) -> None:
-        """`out[name][t] = x` for each `name=x`, once the copy is done (at the latest at `flush`)."""
-        if not next(iter(xs.values())).is_cuda:
-            for k, x in xs.items():
-                self.out[k][t] = x
-            return
-        i, self.n = self.n % len(self.ring), self.n + 1
-        self._drain(i)
-        bufs = self.bufs[i]
-        for k, x in xs.items():
-            if k not in bufs or bufs[k].shape != x.shape or bufs[k].dtype != x.dtype:
-                bufs[k] = torch.empty(x.shape, dtype=x.dtype, pin_memory=True)
-            bufs[k].copy_(x, non_blocking=True)
-        done = torch.cuda.Event()
-        done.record()
-        self.ring[i] = (t, bufs, done)
-
-    def _drain(self, i: int) -> None:
-        if (slot := self.ring[i]) is not None:
-            t, bufs, done = slot
-            done.synchronize()
-            for k, b in bufs.items():
-                self.out[k][t] = b
-            self.ring[i] = None
-
-    def flush(self) -> None:
-        """Wait for the copies in flight and write them."""
-        for j in range(len(self.ring)):
-            self._drain((self.n + j) % len(self.ring))
 
 
 class Tracker:

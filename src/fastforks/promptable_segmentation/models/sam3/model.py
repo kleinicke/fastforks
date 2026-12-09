@@ -45,7 +45,9 @@ from fastforks.promptable_segmentation._runner import Context, Forward, Runner, 
 from fastforks.shared import mlx_wrap
 from fastforks.shared.clip_tokenizer import ClipTokenizer
 from fastforks.shared.cuda_graphs import GraphCache, graph_replay_allowed
+from fastforks.shared.frame_prefetch import prefetch
 from fastforks.shared.host_blocks import StreamedModuleList
+from fastforks.shared.host_copies import HostCopies
 
 from .net.sam3 import (
     UNUSED,
@@ -65,7 +67,7 @@ from .net.sam3 import (
 )
 from .net.tracker import TrackerModel
 from .params import BOX_BUCKET, CONTEXT, GRID, MASK, SIZE, VISUAL, WINDOW, Params
-from .video import HostCopies, Tracker, prefetch
+from .video import Tracker
 
 if TYPE_CHECKING:
     from collections.abc import Callable

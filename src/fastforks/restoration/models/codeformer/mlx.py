@@ -4,8 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, ClassVar
 
-from fastforks._core.errors import InputError
-from fastforks.restoration._runner import Crop, Runner
+from fastforks.restoration._runner import Crop, Runner, aligned_face
 
 from .params import Params
 
@@ -62,12 +61,7 @@ class MlxPortable(Runner):
 
     def pad(self, x: np.ndarray) -> tuple[np.ndarray, Crop]:
         """No padding: the network takes exactly the aligned `size` x `size` face crop."""
-        h, w = x.shape[-2:]
-        n = self.ctx.params.size
-        if (h, w) != (n, n):
-            msg = f"CodeFormer restores an aligned {n} x {n} face crop, got {h} x {w} (resize or align the face first)"
-            raise InputError(msg)
-        return x, Crop(0, 0, h, w)
+        return aligned_face(x, self.ctx.params.size, "CodeFormer")
 
     def __call__(self, image: np.ndarray) -> dict[str, np.ndarray]:  # ty: ignore[invalid-method-override] - an array runner
         """The restored batch."""

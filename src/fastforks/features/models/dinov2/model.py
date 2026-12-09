@@ -132,13 +132,14 @@ class Portable(Runner):
     dtypes = ("float32", "float16")
     batch = None
     Params = Params
+    network = staticmethod(_network)  # TIPSv2 (same ViT) swaps the checkpoint / position interpolation
 
     def __init__(self, ctx: Context) -> None:
         """Build the network."""
         super().__init__(ctx)
         self.half = ctx.dtype == "float16"
         self.acc = self.half and ctx.params.fp16_accumulate
-        net = _network(ctx)
+        net = self.network(ctx)
         weight_device = _giant_weight_device(ctx) if self.half else None
         if self.half:  # fp16 weights (no per-call autocast casts); the position table stays fp32, as upstream uses it
             pos = net.pos_embed.detach().clone()
@@ -177,13 +178,13 @@ class Portable(Runner):
         return out
 
     def __call__(self, image: torch.Tensor, layers: tuple[int, ...]) -> dict[str, torch.Tensor]:
-        """Features of a resized, normalised batch."""
+        """Features of a resized, preprocessed batch."""
         return self._run(image, layers)
 
     def module(self) -> torch.nn.Module:
-        """The network: normalised `[B, 3, h, w]` (sides multiples of 14) -> `last_hidden_state` `[B, N, C]`."""
+        """The network: a preprocessed `[B, 3, h, w]` (sides multiples of 14) -> `last_hidden_state` `[B, N, C]`."""
         if self.ctx.params.stream:
-            msg = "Export requires resident DINOv2 weights; reload with stream=False"
+            msg = "Export requires resident weights; reload with stream=False"
             raise NotImplementedError(msg)
         return Forward(self.net, lambda _net, x: self._run(x, ())["last_hidden_state"])
 
@@ -212,14 +213,16 @@ class Kernels(Runner):
 
     batch = None
     Params = Params
+    network = staticmethod(_network)
+    fast_vit = FastViT
 
     def __init__(self, ctx: Context) -> None:
         """Build the network on the CPU and install its fp16 weights."""
         super().__init__(ctx)
-        vit = _network(ctx)
+        vit = self.network(ctx)
         _init(self, vit)
         weight_device = _giant_weight_device(ctx)
-        self.fast = FastViT(
+        self.fast = self.fast_vit(
             vit,
             _KERNELS_ATTN[ctx.params.arch],
             None,
@@ -259,7 +262,7 @@ class Kernels(Runner):
         self.graphs.release()
 
     def __call__(self, image: torch.Tensor, layers: tuple[int, ...]) -> dict[str, torch.Tensor]:
-        """Features of a resized, normalised batch."""
+        """Features of a resized, preprocessed batch."""
         if layers:
             last, hs = self._run(image, layers)
             last = last.float()

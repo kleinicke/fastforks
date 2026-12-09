@@ -22,11 +22,12 @@ float32; the memory modules in the compute dtype.
 
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING
 
 import torch
 import torch.nn.functional as F
+
+from fastforks.shared.host_copies import to_device
 
 from .net.sam3 import GRID, grid_position_encoding
 from .net.tracker import (
@@ -41,71 +42,13 @@ from .net.tracker import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Iterator
+    from collections.abc import Callable, Iterable
 
 MAX_PTRS = 16  # fixed: object pointers in memory attention (max_object_pointers_in_encoder)
 MEM_SCALE, MEM_BIAS = 20.0, -10.0  # fixed: sigmoid_scale / bias_for_mem_enc (also the mask-as-output logits)
 NO_OBJ = -1024.0  # fixed: upstream NO_OBJ_SCORE
 LOW = 288  # fixed: low-resolution mask side (prompt_encoder.mask_input_size)
 MEM_SIZE = 4 * LOW  # fixed: memory-encoder mask side (1152)
-
-
-def to_device(values: list[int], device: torch.device) -> torch.Tensor:
-    """A small int64 tensor of `values` on `device` (on a GPU via pinned memory: no host sync)."""
-    x = torch.tensor(values)
-    return x.pin_memory().to(device, non_blocking=True) if device.type == "cuda" else x.to(device)
-
-
-def prefetch(load: Callable[[int], torch.Tensor], n: int) -> Iterator[torch.Tensor]:
-    """`load(0) ... load(n - 1)`, each loaded in a worker thread while the caller works on the previous one."""
-    with ThreadPoolExecutor(1) as pool:
-        nxt = pool.submit(load, 0)
-        for t in range(n):
-            x = nxt.result()
-            if t + 1 < n:
-                nxt = pool.submit(load, t + 1)
-            yield x
-
-
-class HostCopies:
-    """Device tensors -> host tensors `out[name][t]` without blocking the host (a ring of pinned buffers)."""
-
-    def __init__(self, out: dict[str, torch.Tensor], depth: int = 2) -> None:
-        """Targets `out` (name -> `[T, ...]` host tensor); `depth` frames in flight."""
-        self.out = out
-        self.ring: list[tuple[int, dict[str, torch.Tensor], torch.cuda.Event] | None] = [None] * depth
-        self.bufs: list[dict[str, torch.Tensor]] = [{} for _ in range(depth)]
-        self.n = 0
-
-    def put(self, t: int, **xs: torch.Tensor) -> None:
-        """`out[name][t] = x` for each `name=x`, once the copy is done (at the latest at `flush`)."""
-        if not next(iter(xs.values())).is_cuda:
-            for k, x in xs.items():
-                self.out[k][t] = x
-            return
-        i, self.n = self.n % len(self.ring), self.n + 1
-        self._drain(i)
-        bufs = self.bufs[i]
-        for k, x in xs.items():
-            if k not in bufs or bufs[k].shape != x.shape or bufs[k].dtype != x.dtype:
-                bufs[k] = torch.empty(x.shape, dtype=x.dtype, pin_memory=True)
-            bufs[k].copy_(x, non_blocking=True)
-        done = torch.cuda.Event()
-        done.record()
-        self.ring[i] = (t, bufs, done)
-
-    def _drain(self, i: int) -> None:
-        if (slot := self.ring[i]) is not None:
-            t, bufs, done = slot
-            done.synchronize()
-            for k, b in bufs.items():
-                self.out[k][t] = b
-            self.ring[i] = None
-
-    def flush(self) -> None:
-        """Wait for the copies in flight and write them."""
-        for j in range(len(self.ring)):
-            self._drain((self.n + j) % len(self.ring))
 
 
 class Tracker:

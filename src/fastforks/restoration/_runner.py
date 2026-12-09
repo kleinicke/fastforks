@@ -41,6 +41,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Literal
 import numpy as np
 
 from fastforks._core import runner as core
+from fastforks._core.errors import InputError
 from fastforks._core.preprocess import Crop, crop, pad_to, pad_to_host, scale
 from fastforks._core.runner import Context, NoParams
 
@@ -51,7 +52,7 @@ if TYPE_CHECKING:
 
     from fastforks._core.runner import Forward
 
-__all__ = ["Context", "Crop", "Forward", "NoParams", "Runner", "crop", "pad_to", "scale"]
+__all__ = ["Context", "Crop", "Forward", "NoParams", "Runner", "aligned_face", "crop", "pad_to", "scale"]
 
 
 def __getattr__(name: str) -> object:
@@ -115,3 +116,12 @@ class Runner(core.Runner):
             NotImplementedError: The backend has no exportable module.
         """
         return super().module()
+
+
+def aligned_face(x: Any, n: int, family: str) -> tuple[Any, Crop]:  # noqa: ANN401 - a tensor or a NumPy array
+    """No padding (a face family's `pad`): the network takes exactly the aligned `n` x `n` face crop `x`."""
+    h, w = x.shape[-2:]
+    if (h, w) != (n, n):
+        msg = f"{family} restores an aligned {n} x {n} face crop, got {h} x {w} (resize or align the face first)"
+        raise InputError(msg)
+    return x, Crop(0, 0, h, w)
