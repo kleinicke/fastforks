@@ -33,9 +33,10 @@ from fastforks._core.errors import (
     MissingDependencyError,
     install_hint,
 )
+from fastforks._core.half import graph_sized
 from fastforks._core.runner import Runner
 from fastforks._optimize import HACC_PIX, optimize
-from fastforks.shared.cuda_graphs import SmallShapeGraphs
+from fastforks.shared.cuda_graphs import SmallShapeGraphs, graph_replay_allowed
 
 from . import Params, mlx_runner
 
@@ -323,7 +324,9 @@ class Kernels(_LibRunner):
     """Our kernels through `fastforks._optimize` (fp16-accumulate convolutions, fused epilogues and attention).
 
     A repeated small batch (`_GRAPH_PIXELS`) replays a CUDA graph (`fastforks.shared.cuda_graphs`): the eager forward is
-    launch-bound there. The output is a fresh tensor per call; `release_graphs()` frees the graphs and their pool.
+    launch-bound there. A small call admitted for graphs, eager or captured, runs its token GEMMs of at most
+    `conv_ops.LIN_GRAPH_ROWS` rows on cuBLAS (`graph_sized`: faster in a replay), so replays and the eager first call
+    agree. The output is a fresh tensor per call; `release_graphs()` frees the graphs and their pool.
     """
 
     _graph_capture_warmup = True
@@ -345,7 +348,9 @@ class Kernels(_LibRunner):
 
     def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         """Logits `[B, classes]` of a transformed batch (a CUDA graph replay for small repeated batches)."""
-        return {"logits": self._graphs(image)}
+        small = image.is_cuda and image.shape[0] * image.shape[-2] * image.shape[-1] <= _GRAPH_PIXELS
+        with graph_sized() if small and graph_replay_allowed() else contextlib.nullcontext():
+            return {"logits": self._graphs(image)}
 
 
 class CNNKernels(Kernels):

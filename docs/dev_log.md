@@ -119,3 +119,29 @@ and peak memory unchanged (6 refs, both modes). Not uploaded: files, sha256 and 
 `results/fp16_fold/manifest.jsonl` (README there). Limits: kernels-only or portable-only folds and families with
 their own fold arithmetic stay at runtime; folding can lose where an fp16-exact conv must stay float32
 (efficientvit-sam-xl1, skipped).
+## ViT classifiers: cuBLAS token GEMMs in graph replays (2026-12-09)
+
+Why the plain ViTs gained nothing from kernels mode: at classifier sizes (197 tokens x batch 1-8) their time is the
+token GEMMs, and in GPU time our fused CUTLASS linear (bias + activation epilogue) is 5-30 % slower than cuBLAS below
+about 800 rows (`results/kopt_2026-12-09/vit/gemm_bench.jsonl`, all ViT-B / L widths); eagerly the fused kernel still
+wins on launch count, in a CUDA graph replay launches are free. `graph_sized()` (cuBLAS for token GEMMs up to
+`LIN_GRAPH_ROWS`) was used only by `libnet.features`; the classifier runner (`libnet._torch.Kernels`) now enters it for
+every small call admitted for graphs, eager or captured, so replays and the eager first call agree. A/B (kernels,
+graph runtime, 2 rounds, batch 1 224 px): deit / vit_base augreg2 / falconsai 1.72 -> 1.47 ms (-15 %), swin_base 2.23
+-> 2.10 (-6 %), dinov2_vitl14_lc 5.03 -> 4.89 (-3 %), CNN / hybrid classifiers unchanged (+-0.8 %, efficientvit_b2
+1.175 -> 1.184 within its floor); peak alloc +3-5 MB, reserved and first call unchanged. A threshold change for the
+eager path (fused vs cuBLAS by rows x width) gained 0.35 % in the fit and was not made. Goldens pass in the default and
+the graph runtime. `results/kopt_2026-12-09/vit/`.
+
+## IGEV kernels blocks shared (2026-12-09)
+
+The 7 IGEV-derived stereo families (igev_stereo, selective_igev, igev_plusplus, great_igev, monster, monster_plusplus,
+mocha_stereo) each carried copies of the same kernels-path blocks (BasicConv / BasicConv_IN / ResidualBlock forwards,
+the strip-wise context stem, GeoLookup, the ConvGRU, context preparation, motion encoder, update block; ~1160 lines).
+They now live once in `shared/cnn_kernels/igev.py` (same licence and source as `cnn_kernels`: our IGEV fork's
+cuda-kernels branch), with the variant that drifted ahead kept: the ConvGRU with the fused fill parts and a non-fused
+fallback (selective_igev's copy lacked the fill path; MonSter's was its batch-1 path, identical there). The families
+keep their forward, their own update block where it differs (igev_plusplus, selective_igev, monster's warp-bound
+heads) and their strip size. `test_kernels_blocks_are_shared_not_copied` AST-hashes every top-level def of >= 5 lines
+in the families' kernels code and fails on a new identical copy outside a short documented allowlist. All 27 GPU
+goldens of the 7 families pass (kernels); speed unchanged (`results/kopt_2026-12-09/dedup/`).

@@ -311,6 +311,10 @@ runtime-evaluated-base-classes = []
   "RUF059",                                 # unpacked shapes kept for readability
   "S101", "PT018", "RUF005", "B007", "B905", "RUF007", "PLW0108", "E731", "PLR0402", "E741",  # FoundationStereo port
 ]
+# The IGEV kernels blocks shared by the IGEV-derived families (moved from their kernels/ copies): the same set.
+"src/fastforks/shared/cnn_kernels/igev.py" = [
+  "N806", "D", "PLR0913", "PLR0917", "PLR2004", "FBT001", "FBT002", "SLF001", "ARG001", "TRY003", "EM101", "EM102",
+]
 
 # --------------------------------------------------------------------------------------------- ty
 [tool.ty.environment]
