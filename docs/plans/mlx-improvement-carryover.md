@@ -1202,3 +1202,14 @@ after that one; filled = the run after. First call in s, never built / evicted /
 - IGEV++ float32 rows, 7.9 s (2026-11-26) vs about 9 s (12-08): not shown to be a regression. The five checkpoints share
   one network, and rows recorded at one commit (59ec22c18, portable) range from 7.2 to 9.8 s. Compare float32 changes only
   with interleaved runs; not re-measured.
+- GIMM-VFI-R again (736x1280, float16, call 3.82-3.89 s, peak 2165 MB; per stage: encoders 0.25 s, RAFT 0.90 (20 x 42 ms:
+  corr windows 10, GRU convs 19 at 3 TFLOP/s, rest 13), flow at t 0.47 (cnn encoders 0.24, SIREN 0.11), init decoder 0.08,
+  updates 0.09, `_final` 2.2 s: the nine wide convs per band run at the 4.4 TFLOP/s `mx.matmul` ceiling, the four bands
+  recompute 19 % halo rows). Not kept: every other 3x3 conv with 16+ channels on the F(4,3) kernel (alone 1.3-3x faster
+  than `mx.conv2d`: 64 -> 64 side convs 6.9 -> 3.8 ms, 64 -> 32 24 -> 7.4), outputs as close to float32 as before
+  (80.5 -> 80.8 dB). Whole call by group, interleaved: encoders `ce` +0.8 %, peak +1.0 GB; `rc` -1 %, +390 MB;
+  `fd.u` +0.3 %, +530 MB; 64-channel side convs -2 %, +136 MB; init decoder -2 %; RAFT + updates -0.5 %; best set
+  (side + init + RAFT + updates) -3.0 / -3.4 % (med / min), peak +6 %: not clear enough. The kernel adds a residual after
+  its activation, so the resblock's `c5` and the last lateral stay unfused. Band size: 2^17 / 1.5 x 2^17 / 2^18 / 2.5 x 2^18
+  px 3.87 / 3.78 / 3.88 / 3.78 s, peak 1801 / 1801 / 2095 / 2572 MB (1.5 x 2^17 would lower the peak 14 % and is within
+  noise on time; not changed). RAFT GRU as one explicit GEMM: at most 1 ms of 42 per step.
