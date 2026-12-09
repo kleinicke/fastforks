@@ -1408,3 +1408,27 @@ after that one; filled = the run after. First call in s, never built / evicted /
 - SDPA head dims 72 and 96 are already fused and fast (H = 16, L = 196: 0.091 ms at D = 72, padding to the next fused size 0.096 ms plus the copies): no attention fix there.
 - CodeFormer (portable float16, 512 x 512, 227 ms) is conv-bound by block: the 64-channel 512 x 512 ResBlocks (enc 14.8 ms each, gen 25 / 17 ms) and the Up at 512 (25.8 ms) run at 2.3-3 TFLOP/s, the fuse blocks at ~5; `kernels` (185 ms) already beats MPS (195 ms).
 - Won: V-JEPA 2 `fused=True` (`rope_qkv`), 48.8 -> 45.0 ms (see CHANGELOG). Its siglip2-l16 sibling (same size and token count) is 44.8 ms, so the remaining gap to it is closed.
+
+## MLX golden sweep 2026-12-09
+
+Every `tests/test_golden.py::test_mlx` ref plus the MLX test files, run on dev/v0.4.2 at ec094f052 after the day's shared-file
+changes (np32, `norm_rope_qkv`, unfolded Sapiens2 conv, async cache write, the `_taps` removal), M1 Pro 16 GB, one process at a time.
+
+- `test_mlx`: 625 refs collected, 582 ran against a local golden: 580 passed (every mode and dtype the card declares), 2 not
+  run (below), 43 skipped (no golden file in `FASTFORKS_GOLDEN_PATH`). `test_mlx_graph_switch[yolox-tiny]` (`--slow`) passed.
+  No numeric regression in any of the 580.
+- Skipped, no golden file on this Mac (NOT run, so the day's changes are unverified there): `cellpose-sam`, `clip-*-openai-text`
+  (3), `docling-figure-classifier`, `edgetam`, `llmdet-*` (3), `lvface-*` (4), `mediapipe-*` (2), `mm-grounding-dino-large`,
+  `pplcnet-doc-ori`, `ppocrv6-*` (3), `rtdetrv4-*` (4), `sapiens2-{normal,pose,seg}-{0.4b,1b}` (6, among them the unfolded-conv
+  `sapiens2-normal`), `siglip2-{b16,l16}-256-text`, `totalsegmentator-v3-*` (5), `triposr`, `uvdoc`, `vjepa2-vitg/vitl-fpc64-256`,
+  `zipdepth-base(-npu)`. Their unit tests (`test_*sapiens2*`, `test_mlx_validated`) pass.
+- Not run, stale local golden: `gem-x-body@1` (golden.toml re-pinned in 3d4a5bc92, 2026-12-08) and `sam-3d-body-dinov3-h@1`
+  (05a412e7d, 2026-12-07): the files on the volume (2 Dec) fail the sha256 check against `golden.toml`. They need the
+  re-generated goldens copied over; this is not a code failure.
+- MLX unit tests (`tests/test_mlx*.py`, `test_*_mlx.py`, `--slow`, ~950 tests): all pass except two stale tests, fixed here:
+  `test_omni_dc_mlx::test_bilinear_matrix_matches_torch` (5 cases; `mlx_net.bilinear_matrix` went with d0f4ec2d8, now
+  `torch_cpu_np.linear_matrix`; dd59611fd) and `test_mlx::test_mlx_dinov2_engine_matches_torch` (2 cases; `dinov2.model._pos_embed`
+  moved to `fast_vit.pos_table` in 7ccec06b2; 30a4b3fed). Test-only edits, no hashed source touched, no cache rebuild.
+  `test_mlx_hand_shapes.py` alone takes 26 min (99 tests, CPU references); give it its own call.
+- The hashed-source edits of the day rebuilt the conversion caches during the sweep (expected); `cache mlx --prune --dry-run`
+  afterwards: 138 stale files, 119702 MB, not pruned.
