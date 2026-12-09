@@ -37,7 +37,10 @@ def _reference(block: _Block, x: torch.Tensor, *, post: bool) -> torch.Tensor:
 
 
 @pytest.mark.gpu
-@pytest.mark.parametrize(("c", "post"), [(144, False), (180, False), (240, False), (180, True)])
+@pytest.mark.parametrize(
+    ("c", "post"),
+    [(144, False), (180, False), (212, False), (240, False), (244, False), (276, False), (308, False), (180, True)],
+)
 @torch.inference_mode()
 def test_fused_mlp_matches_module_path(c: int, post: bool) -> None:  # noqa: FBT001 - parametrized
     torch.manual_seed(c)
@@ -67,3 +70,18 @@ def test_attach_declines_uncovered_blocks() -> None:
     block.mlp.act = nn.GELU(approximate="tanh")
     assert not fused_mlp.attach(block)
     assert not fused_mlp.attached(block)
+
+
+@pytest.mark.gpu
+@torch.inference_mode()
+def test_block_without_drop_path() -> None:
+    """HAT's OCAB has no `drop_path`: the module-call fallback and the kernel both run it."""
+    block = _Block(180).cuda().half().eval()
+    del block.drop_path
+    x = torch.randn(300, 180, device="cuda").half()
+    with fp16_accumulate():
+        expected = x + block.mlp(block.norm2(x))
+        assert torch.equal(fused_mlp.residual_mlp_(block, x.clone()), expected)
+        assert fused_mlp.attach(block)
+        fused = fused_mlp.residual_mlp_(block, x.clone())
+    torch.testing.assert_close(fused, expected, rtol=0, atol=0.02 * float(expected.abs().max()))

@@ -47,7 +47,7 @@ from fastforks.shared.swin_sr import (
     stripe_pixelshuffle,
     window_attention,
 )
-from fastforks.shared.swin_sr.fused_mlp import attach, residual_mlp_
+from fastforks.shared.swin_sr.fused_mlp import attach, attached, residual_mlp_
 from fastforks.shared.swin_sr.window_tiles import (
     QKV_TILE_BYTES,
     WINDOW_STREAM_BYTES,
@@ -163,7 +163,7 @@ def _ocab(m: OCAB, x: torch.Tensor, x_size: tuple[int, int], rpi: torch.Tensor) 
         out = attention(q, kv[0], kv[1], bias, m.scale).transpose(1, 2)
     x = window_reverse(out.reshape(-1, ws, ws, c), ws, h, w).view(b, h * w, c)
     x = m.proj(x) + shortcut
-    return x + m.mlp(m.norm2(x))
+    return residual_mlp_(m, x) if attached(m) else x + m.mlp(m.norm2(x))
 
 
 def _ocab_stripes(m: OCAB, x: torch.Tensor, size: tuple[int, int]) -> torch.Tensor:
@@ -193,9 +193,8 @@ def _ocab_stripes(m: OCAB, x: torch.Tensor, size: tuple[int, int]) -> torch.Tens
             tile = window_reverse(attended.view(-1, ws, ws, c), ws, stop - start, width).view(1, stop - start, width, c)
             del attended
             tile = m.proj(tile).add_(image[n : n + 1, start:stop])
-            updated = m.mlp(m.norm2(tile)).add_(tile)
-            out[n : n + 1, start:stop].copy_(updated)
-            del tile, updated
+            out[n : n + 1, start:stop].copy_(residual_mlp_(m, tile))
+            del tile
     return out.view_as(x)
 
 
@@ -455,6 +454,7 @@ class Kernels(Portable):
                 attach(m)
             elif isinstance(m, OCAB):
                 override(m, _cuda_ocab)
+                attach(m)
             if isinstance(m, CAB):
                 _pad_cab(m)
             if is_base(m, torch.nn.Conv2d):

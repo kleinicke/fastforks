@@ -525,7 +525,7 @@ class Kernels(_Fast):
         gs = self.net.gaussian_param_head
         convs = [self.net.depth_head, *(m for name, m in gs.named_children() if name != "input_merger")]
         # input_merger (3 input channels) stays on cuDNN's default
-        if sum(cudnn_hacc.route_convs(m) for m in convs) == 0:
+        if sum(cudnn_hacc.route_convs(m, fuse_bias=True) for m in convs) == 0:
             msg = "AnySplat kernels: no DPT conv routed through cudnn_hacc"
             raise RuntimeError(msg)
 

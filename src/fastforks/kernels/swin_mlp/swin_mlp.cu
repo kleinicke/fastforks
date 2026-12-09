@@ -52,8 +52,9 @@ __device__ __forceinline__ __half gelu16(float v) {  // v: the fp16-rounded line
 }
 
 // CP: fc1 K (C rounded up to 16), N2: fc2 output rows (C rounded up to 16), HC: hidden chunk (16 or 32),
-// WARPS: 16 rows each (the tile is 16 * WARPS rows)
-template <int CP, int N2, int HC, int WARPS, bool POST, int ACC2>
+// WARPS: 16 rows each (the tile is 16 * WARPS rows), AREG: hold the A fragments of fc1 in registers for every chunk
+// (false: reload them from shared memory per chunk, which frees KT * 4 registers for the wide fc2 accumulators)
+template <int CP, int N2, int HC, int WARPS, bool POST, int ACC2, bool AREG>
 __device__ __forceinline__ void mlp_tile(const __half* __restrict__ x, __half* y, long long M, int C, int HP,
                                          const __half* __restrict__ w1, const float* __restrict__ b1,
                                          const __half* __restrict__ w2, const float* __restrict__ b2,
@@ -103,11 +104,12 @@ __device__ __forceinline__ void mlp_tile(const __half* __restrict__ x, __half* y
     cp_async_wait0();
     __syncwarp();
     if constexpr (!POST) {  // LayerNorm in place, one row per warp step
+        constexpr int U = (CP / 4 + 31) / 32;  // 4-column groups per lane
         for (int r = 0; r < 16; ++r) {
-            float v[2][4];
+            float v[U][4];
             float s = 0.f;
 #pragma unroll
-            for (int u = 0; u < 2; ++u) {
+            for (int u = 0; u < U; ++u) {
                 const int q = lane + 32 * u;
                 if (q < cv) {
                     const uint2 raw = *reinterpret_cast<const uint2*>(sw + r * SA + 4 * q);
@@ -123,7 +125,7 @@ __device__ __forceinline__ void mlp_tile(const __half* __restrict__ x, __half* y
             const float mean = s / C;
             float q2 = 0.f;
 #pragma unroll
-            for (int u = 0; u < 2; ++u)
+            for (int u = 0; u < U; ++u)
                 if (lane + 32 * u < cv)
 #pragma unroll
                     for (int e = 0; e < 4; ++e) q2 += (v[u][e] - mean) * (v[u][e] - mean);
@@ -131,7 +133,7 @@ __device__ __forceinline__ void mlp_tile(const __half* __restrict__ x, __half* y
             for (int o = 16; o; o >>= 1) q2 += __shfl_xor_sync(0xffffffffu, q2, o);
             const float rstd = rsqrtf(q2 / C + eps);
 #pragma unroll
-            for (int u = 0; u < 2; ++u) {
+            for (int u = 0; u < U; ++u) {
                 const int q = lane + 32 * u;
                 if (q < cv) {
                     __half o[4];
@@ -144,12 +146,12 @@ __device__ __forceinline__ void mlp_tile(const __half* __restrict__ x, __half* y
         }
         __syncwarp();
     }
-    // A fragments of the warp's 16 rows, held for every chunk
-    uint32_t af[KT][4];
-    {
-        const int a_row = lane & 15, a_k = (lane >> 4) * 8;
+    // A fragments of the warp's 16 rows, held for every chunk (AREG) or reloaded per chunk
+    const uint32_t a_addr = smem_u32(sw + (lane & 15) * SA + (lane >> 4) * 8);
+    uint32_t af[AREG ? KT : 1][4];
+    if constexpr (AREG) {
 #pragma unroll
-        for (int kk = 0; kk < KT; ++kk) ldsm_x4(smem_u32(sw + a_row * SA + kk * 16 + a_k), af[kk][0], af[kk][1], af[kk][2], af[kk][3]);
+        for (int kk = 0; kk < KT; ++kk) ldsm_x4(a_addr + kk * 32, af[kk][0], af[kk][1], af[kk][2], af[kk][3]);
     }
 
     float acc[NT2][4];
@@ -177,12 +179,14 @@ __device__ __forceinline__ void mlp_tile(const __half* __restrict__ x, __half* y
         for (int n = 0; n < NT1; ++n) h1[n][0] = h1[n][1] = 0u;
 #pragma unroll
         for (int kk = 0; kk < KT; ++kk) {
+            const uint32_t* a = af[AREG ? kk : 0];
+            if constexpr (!AREG) ldsm_x4(a_addr + kk * 32, af[0][0], af[0][1], af[0][2], af[0][3]);
 #pragma unroll
             for (int np = 0; np < NT1 / 2; ++np) {
                 uint32_t b0, b1v, b2v, b3;
                 ldsm_x4(smem_u32(s1 + (np * 16 + b_n) * SW1 + kk * 16 + b_k), b0, b1v, b2v, b3);
-                mma_f16(h1[2 * np], af[kk], b0, b1v);
-                mma_f16(h1[2 * np + 1], af[kk], b2v, b3);
+                mma_f16(h1[2 * np], a, b0, b1v);
+                mma_f16(h1[2 * np + 1], a, b2v, b3);
             }
         }
         // bias + GELU -> A fragments of fc2 (tile pair 2s, 2s + 1 = k16 step s)
@@ -282,18 +286,26 @@ __device__ __forceinline__ void mlp_tile(const __half* __restrict__ x, __half* y
     }
 }
 
-#define SWIN_MLP(NAME, CP, N2, HC, WARPS, POST, ACC2)                                                                \
+#define SWIN_MLP(NAME, CP, N2, HC, WARPS, POST, ACC2, AREG)                                                          \
     extern "C" __global__ void __launch_bounds__(32 * WARPS) NAME(                                                    \
         const __half* x, __half* y, long long M, int C, int HP, const __half* w1, const float* b1, const __half* w2, \
         const float* b2, const float* gam, const float* bet, float eps) {                                            \
-        mlp_tile<CP, N2, HC, WARPS, POST, ACC2>(x, y, M, C, HP, w1, b1, w2, b2, gam, bet, eps);                      \
+        mlp_tile<CP, N2, HC, WARPS, POST, ACC2, AREG>(x, y, M, C, HP, w1, b1, w2, b2, gam, bet, eps);                \
     }
 
-// widths: HAT-S 144, SwinIR-M / HAT / DRCT / Swin2SR 180, SwinIR-L 240 (experiment: _w<warps>_c<chunk>)
-// fc2 sums 4 chunks (k = 64) in fp16 per fp32 add. C 180, RTX 5060 Ti, 270400 rows: 1 / 2 / 4 / 8 chunks per add or
-// fp32 mma 2.40 / 2.30 / 2.23 / 2.20 / 2.51 ms. Warps per block: the fastest that fit 99 KB of shared memory
-// (C 144: 12 2.3 % faster than 16, whose fp32 sums spill; C 240: 7 > 6 > 4).
-SWIN_MLP(swin_mlp_pre_144, 144, 144, 16, 12, false, 4)
-SWIN_MLP(swin_mlp_pre_192, 192, 192, 16, 8, false, 4)
-SWIN_MLP(swin_mlp_pre_240, 240, 240, 16, 7, false, 4)
-SWIN_MLP(swin_mlp_post_192, 192, 192, 16, 8, true, 4)
+// widths: HAT-S 144, SwinIR-M / HAT / DRCT / Swin2SR 180, SwinIR-L 240, DRCT's dense growth 212 / 244 / 276 / 308
+// (padded to 224 / 256 / 288 / 320). fc2 sums 4 chunks (k = 64) in fp16 per fp32 add. C 180, RTX 5060 Ti, 270400 rows:
+// 1 / 2 / 4 / 8 chunks per add or fp32 mma 2.40 / 2.30 / 2.23 / 2.20 / 2.51 ms. Warps per block: the fastest that fit
+// 99 KB of shared memory (C 144: 12 2.3 % faster than 16, whose fp32 sums spill; C 240: 7 > 6 > 4). AREG: the A rows
+// stay in registers (C 192: 2.22 vs 2.35 ms) or are reloaded from shared memory per k step, which frees registers from
+// C 224 up (C 240 3.61 vs 3.74 ms; C 224 2.99 vs 3.02). C 320: fp32 fc2 sums (ACC2 0), the fp16 ones spill (8.21 vs
+// 8.81 ms). 270400 rows vs the unfused fp16-accumulate MLP (results/kopt_2026-12-09/swin_mlp_wide.md): C 212 2.99 vs
+// 5.42, 244 4.43 vs 6.14, 276 6.63 vs 7.90, 308 8.21 vs 9.03 ms; 547-794 -> 109-159 MB.
+SWIN_MLP(swin_mlp_pre_144, 144, 144, 16, 12, false, 4, true)
+SWIN_MLP(swin_mlp_pre_192, 192, 192, 16, 8, false, 4, true)
+SWIN_MLP(swin_mlp_pre_224, 224, 224, 16, 8, false, 4, false)
+SWIN_MLP(swin_mlp_pre_240, 240, 240, 16, 7, false, 4, false)
+SWIN_MLP(swin_mlp_pre_256, 256, 256, 16, 6, false, 4, false)
+SWIN_MLP(swin_mlp_pre_288, 288, 288, 16, 5, false, 4, false)
+SWIN_MLP(swin_mlp_pre_320, 320, 320, 16, 4, false, 0, false)
+SWIN_MLP(swin_mlp_post_192, 192, 192, 16, 8, true, 4, true)

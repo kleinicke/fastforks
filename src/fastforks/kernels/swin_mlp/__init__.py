@@ -14,10 +14,13 @@ import torch
 from fastforks._core.kernels import cubin_library
 
 # C -> padded fc1 K / fc2 rows
-WIDTHS = {144: 144, 180: 192, 240: 240}
+WIDTHS = {144: 144, 180: 192, 212: 224, 240: 240, 244: 256, 276: 288, 308: 320}
 _HC = 16  # hidden chunk (columns of fc1 per step)
 # kernel -> warps per block (16 rows each)
-CONFIGS = {"swin_mlp_pre_144": 12, "swin_mlp_pre_192": 8, "swin_mlp_pre_240": 7, "swin_mlp_post_192": 8}
+CONFIGS = {
+    "swin_mlp_pre_144": 12, "swin_mlp_pre_192": 8, "swin_mlp_pre_224": 8, "swin_mlp_pre_240": 7,
+    "swin_mlp_pre_256": 6, "swin_mlp_pre_288": 5, "swin_mlp_pre_320": 4, "swin_mlp_post_192": 8,
+}  # fmt: skip
 _NAMES = list(CONFIGS)
 # p: pointer, l: int64, i: int32, f: float (the extern "C" kernels in swin_mlp.cu)
 SIGNATURES = dict.fromkeys(_NAMES, "ppliippppppf")
