@@ -1456,3 +1456,20 @@ Note: the re-measured survey rows run with a primed shader cache, so `first_call
 re-measured warm values are 3-8 % above the old rows (shared Mac noise plus the ~2 %).
 Generic lead: count the fused libraries per family (interposer on `newLibraryWithSource`) for the other families with a large
 first call minus warm, and make the stages whose fused chains buy < ~2 % warm eager.
+
+## rt-monster-plusplus: fewer fused Metal libraries (2026-12-09)
+
+Same lead on the other families. Data (speed rows, first call minus warm, excluding s2m2): `foundationstereo-vit-s` (stale
+2026-11-21 row), `pe-core-g14-448` (lazy-load effect, not libraries), `mvsplat-re10k` (stale kernels rows), `rt-monster-plusplus`
+(+2.2 to 2.3 s), `memfof`, `bridgedepth`, `nmrf` (+1.9 to 2.1 s). Library counts with a scratch `newLibraryWithSource`
+interposer that appends a nonce to the source (so the OS shader cache never hits; ~0.19 s per library), 994x1482 float16,
+first call with none built / warm: `rt-monster-plusplus-mix-all` 67 libraries 12.5-13.2 s / 0.59 s, `bridgedepth-sf` 46 / 13.6 s /
+3.3 s, `cfnet-sceneflow` (float32) 42 / 10.7 s / 3.0 s, `nmrf-sceneflow` 33 / 8.4 s / 1.3 s (one compiled whole forward: no stage to
+split). Picked `rt-monster-plusplus` (most libraries, a long list of separately compiled stages).
+Ablation (one stage eager, libraries): trunk `_dino` -3, `_mono` -3, stage 0 -4, `_motion_mix` -4, the rest 0 to -1.
+Kept: trunk, stage 0 and `_motion_mix` eager: 67 -> 56 libraries, never-built first call 12.5 -> 9.8 s (float16), warm
+(interleaved, 4 rounds of 7 calls, new process each) 994x1482 float16 0.609 -> 0.614 s (+0.8 %), 480x640 float16 0.1245 -> 0.1268 s
+(+1.8 %), 994x1482 float32 0.869 -> 0.887 s (+2.1 %, 7 fewer libraries, little gain), MLX peak unchanged (1058 / 343 / 1311 MB).
+Dead ends: everything eager (26 libraries, never-built first call 3.0 s, -10 s) is +4.8 % warm at 994x1482 float16 and +1-2 % at
+480x640; trunk + mono + stage 0 + `_motion_mix` + `_up4` +2.2 %; `_right` / `_left` / `_context` / `_stage1` eager give no library
+reduction (one or two more) and some warm cost. Not tried: `bridgedepth` / `cfnet` (46 / 42 libraries), a follow-up with the same method.
