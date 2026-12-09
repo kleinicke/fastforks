@@ -309,3 +309,11 @@ mobile-sam (203 vs 171) are their admitted CUDA graph pools: on the pins' host r
 floor memory, 0 regressions, while speed_check's default env runs them eagerly (4.4 / 9.1-9.3 ms, now flagged
 `graph_host: mismatch`). coatnet_rmlp_2 (+83 MB) is a BN-fold site, left to its owner.
 results/kopt_2026-12-09/marimem/.
+
+## Integration check after the lint / Metric3D / speed_check batch (2026-12-09)
+
+The lint commit's source changes are comments, docstrings, line wraps and `lru_cache(maxsize=None)` -> `cache` (no
+behaviour change; one wrapped retinaface line restored to a readable comment); Metric3D ran its goldens, the graph
+admission refactor its unit tests and the big-lama graph replay on the pins' runtime (19.87 ms). Repo-wide rule tests
+plus graph / speed-floor tests: 3088 passed, 67 skipped. No GPU golden rerun needed for this batch.
+results/kopt_2026-12-09/integ/.
