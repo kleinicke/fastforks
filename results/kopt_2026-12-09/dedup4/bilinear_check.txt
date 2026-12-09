@@ -1,0 +1,4 @@
+bilinear_check.py (CPU torch, 225 size pairs, run 2026-12-09):
+FMA-index variant (torch_cpu_np.linear_taps/linear_matrix): 0 mismatches (align_corners False and True)
+old float32 copies: 112 mismatches (False), 0 (True)
+old float64 copy (geocalib host): 156 (False) / 160 (True)

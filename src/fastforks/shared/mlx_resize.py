@@ -34,7 +34,7 @@ from typing import TYPE_CHECKING, Literal
 import numpy as np
 
 from fastforks._core.mlx import metal_kernel, mx, tuning
-from fastforks.shared.torch_cpu_np import linear_taps
+from fastforks.shared.torch_cpu_np import fma32, linear_taps
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
@@ -44,19 +44,14 @@ _F32 = np.float32
 _SMALL = 128  # torch's bilinear: outputs with OH + OW <= 128 run its channels-last kernel
 
 
-def _fma(a: np.ndarray | np.floating, b: np.ndarray | np.floating, c: np.ndarray | np.floating) -> np.ndarray:
-    """float32 `a * b + c` (the float64 product of two float32 values is exact)."""
-    return np.asarray(np.asarray(a, np.float64) * b + c, np.float32)
-
-
 def _cc1(x: np.ndarray) -> np.ndarray:
     """Torch's `cubic_convolution1` (`|x| <= 1`)."""
-    return _fma(_fma(_F32(_A + 2), x, -_F32(_A + 3)) * x, x, _F32(1))
+    return fma32(fma32(_F32(_A + 2), x, -_F32(_A + 3)) * x, x, _F32(1))
 
 
 def _cc2(x: np.ndarray) -> np.ndarray:
     """Torch's `cubic_convolution2` (`1 < |x| < 2`)."""
-    return _fma(_fma(_fma(_A, x, -_F32(5) * _A), x, _F32(8) * _A), x, -_F32(4) * _A)
+    return fma32(fma32(fma32(_A, x, -_F32(5) * _A), x, _F32(8) * _A), x, -_F32(4) * _A)
 
 
 def cubic_taps(n_in: int, n_out: int, scale: float | None = None) -> tuple[np.ndarray, np.ndarray]:
@@ -65,7 +60,7 @@ def cubic_taps(n_in: int, n_out: int, scale: float | None = None) -> tuple[np.nd
     `scale`: torch's `scale_factor` for this axis (`None`: by size).
     """
     s = _F32(1.0 / scale) if scale else _F32(n_in) / _F32(n_out)
-    real = _fma(np.full(n_out, s), np.arange(n_out, dtype=np.float32) + _F32(0.5), _F32(-0.5))
+    real = fma32(np.full(n_out, s), np.arange(n_out, dtype=np.float32) + _F32(0.5), _F32(-0.5))
     i = np.floor(real)
     t = (real - i).astype(np.float32)
     i = i.astype(np.int64)
@@ -73,15 +68,6 @@ def cubic_taps(n_in: int, n_out: int, scale: float | None = None) -> tuple[np.nd
     w = np.stack([_cc2(t + _F32(1)), _cc1(t), _cc1(u), _cc2(u + _F32(1))])
     idx = np.stack([np.clip(i + k, 0, n_in - 1) for k in (-1, 0, 1, 2)])
     return idx, w
-
-
-def linear_taps_aligned(n_in: int, n_out: int) -> tuple[np.ndarray, np.ndarray]:
-    """Bilinear (`align_corners=True`) taps of one axis: source indices `[2, n_out]` and their float32 weights."""
-    s = _F32(n_in - 1) / _F32(n_out - 1) if n_out > 1 else _F32(0)
-    real = s * np.arange(n_out, dtype=np.float32)
-    i0 = np.minimum(np.floor(real).astype(np.int64), n_in - 1)
-    l1 = (real - i0).astype(np.float32)
-    return np.stack([i0, np.minimum(i0 + 1, n_in - 1)]), np.stack([_F32(1) - l1, l1])
 
 
 # one thread per output value of `[N * C, OH, OW]`; rows summed first (x taps), then the rows (y taps), as torch
@@ -273,13 +259,8 @@ def matrix_positive(x: mx.array, taps_y: tuple[mx.array, mx.array], taps_x: tupl
 
 def bilinear_aligned(x: mx.array, size: Sequence[int]) -> mx.array:
     """`F.interpolate(x, size, mode="bilinear", align_corners=True)` of `[N, C, H, W]` (float32)."""
-    taps = (linear_taps_aligned(x.shape[2], int(size[0])), linear_taps_aligned(x.shape[3], int(size[1])))
+    taps = tuple(linear_taps(n, int(o), align_corners=True) for n, o in zip(x.shape[2:], size, strict=True))
     return _run(_BILINEAR, x, size, taps, [], [("SMALL", int(size[0]) + int(size[1]) <= _SMALL)])
-
-
-def _fma(a: np.ndarray | np.float32, b: np.ndarray, c: np.ndarray | np.float32) -> np.ndarray:
-    """`a * b + c` rounded once to float32 (the float32 product is exact in float64)."""
-    return np.asarray(np.float64(a) * np.float64(b) + np.float64(c), np.float32)
 
 
 def _sum_in_order(k: np.ndarray) -> np.ndarray:
@@ -314,8 +295,8 @@ def _aa_windows(
             total = _sum_in_order(k) if in_order else k.sum(axis=1, dtype=np.float32)
         else:  # the polynomials as torch's compiled kernel evaluates them: fused multiply-adds, summed in order
             a = f(-0.5)
-            k1 = _fma(_fma(a + f(2), t, -(a + f(3))) * t, t, f(1))
-            k2 = _fma(_fma(_fma(a, t, -f(5) * a), t, f(8) * a), t, -f(4) * a)
+            k1 = fma32(fma32(a + f(2), t, -(a + f(3))) * t, t, f(1))
+            k2 = fma32(fma32(fma32(a, t, -f(5) * a), t, f(8) * a), t, -f(4) * a)
             k = np.where(t < f(1), k1, np.where(t < f(2), k2, f(0))).astype(np.float32)
             total = _sum_in_order(k)
         yield rows, cols, k / total[:, None]

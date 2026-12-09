@@ -1,0 +1,21 @@
+== depth-anything-v2-s
+== depth-anything-v2-l
+== da3mono-large
+== dfine-s-coco
+== rtdetrv2-s-coco
+== sam2.1-hiera-large
+== birefnet
+== rmbg-2.0
+== sea-raft-s
+== raft-small
+== dwpose-l
+== rtmo-s
+== realesrgan-x4plus
+== resnet50.tv2_in1k
+== dinov2-vitb14
+== segformer-b5-ade20k
+== rife-4.25
+== lineart
+downloading kernel files, starting with https://huggingface.co/fastforks/kernels/resolve/main/vol_norm/vol_norm-e93b43fce2f2-sm_120.fatbin, 304 KB (a model has several kernel libraries: more files follow) (once; cached in /home/florian/.cache/fastforks/blobs/sha256/29)
+== big-lama
+== mobile-sam

@@ -8,7 +8,7 @@ Built only from existing logs; no suite, model load or GPU job was run for this 
 Sources: `~/.cache/ff_r5_tmp/ffcpu_par1208.log` (CPU, 4 xdist workers, 30 min 26 s: 8 711 passed, 6 516 skipped,
 2 failed), `runs/release_1130/gpu_full.log` (serial chunked GPU suite, 25 400 s summed pytest time),
 `runs/release_1208/gpu_par*.log` + `~/.cache/ff_gpu_suite/run_*/` (parallel GPU suite, partial, still running),
-`results/2026-11-30_full_suites_v031.md`.
+the maintainers' full-suite notes of 2026-11-30 (v0.3.1, results archive).
 
 ## 0. Data limits
 

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -17,7 +17,6 @@ from fastforks._core.lazy import lazy
 from fastforks._core.linux_graph_defaults import ImageGuide
 from fastforks._core.model import Backend
 from fastforks._core.outputs import MapOutputs, NumpyOutputs
-from fastforks._core.upload import to_device
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -162,18 +161,6 @@ class MattingModel(core.Model):
             out = self._runner.track(frame, n, size, m[0, 0])
         result = VideoMattingResult(out["alpha"], self.variant.ref, self.backend, self.options)
         return self._finish(result, arrays.get_outputs())
-
-    def _frame(self, video: Sequence[ImageLike] | np.ndarray | torch.Tensor, t: int) -> torch.Tensor:
-        """Frame `t` as a checked `[1, 3, H, W]` batch on the device."""
-        v = video[t]
-        if self._device is not arrays.HOST and arrays.is_tensor(v):  # pinned and async: no wait for queued frames
-            v = to_device(v, self._device)
-        x = to_rgb_batch(cast("ImageLike", v), self._device)
-        if x.shape[0] != 1:
-            msg = f"video frame {t} is a batch of {x.shape[0]} images; pass one image per frame"
-            raise InputError(msg)
-        self._check_size(x)
-        return x
 
     def _guide(self, trimap: ImageLike | None, mask: ImageLike | None, x: torch.Tensor) -> torch.Tensor | None:
         """The trimap or mask the runner requires as `[B, 1, H, W]` float32 (mask: binary), checked against `x`."""

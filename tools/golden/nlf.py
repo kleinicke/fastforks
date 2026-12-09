@@ -138,7 +138,19 @@ def estimate(host: type, weights: dict[str, torch.Tensor], images: torch.Tensor,
     """Upstream's pose estimate of `images` `[N, 3, H, W]` uint8 and `boxes` (per image `[P, 5]` x, y, w, h, score)."""
     with torch.inference_mode():
         return host()._estimate_poses_batched(  # noqa: SLF001 - upstream's pipeline
-            images, boxes, weights, None, None, None, None, 55.0, 64, 1, 1, 25.0, False  # noqa: FBT003
+            images,
+            boxes,
+            weights,
+            None,
+            None,
+            None,
+            None,
+            55.0,
+            64,
+            1,
+            1,
+            25.0,
+            False,  # noqa: FBT003
         )
 
 

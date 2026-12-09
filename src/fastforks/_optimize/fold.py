@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import functools
 import itertools
 import logging
 import threading
@@ -73,8 +74,23 @@ def _timm_fuse(m: nn.Module) -> bool:
     return type(m).__module__.startswith("timm.") and callable(getattr(type(m), "fuse", None))
 
 
+def _conv_bn(m: nn.Module) -> bool:
+    """A timm `Sequential(conv, BatchNorm)` with `fuse()` (RepViT / SHViT / TinyViT ConvNorm)."""
+    match list(m) if _timm_fuse(m) and isinstance(m, nn.Sequential) else None:
+        case [nn.Conv2d(), nn.BatchNorm2d()]:
+            return True
+    return False
+
+
 def reparam(model: nn.Module) -> bool:
-    """Re-parameterize timm blocks (FastViT / MobileOne: `reparameterize` / `switch_to_deploy`; RepViT: `fuse`)."""
+    """Re-parameterize timm blocks (FastViT / MobileOne: `reparameterize` / `switch_to_deploy`; RepViT: `fuse`).
+
+    A conv-BatchNorm `fuse()` folds with the core (`fuse_conv_bn`, also where a block's `fuse()` calls it): a pre-folded
+    file's stand-ins are exact there, and `fp16_autokeep --fold` sees the fold.
+    """
+    for m in model.modules():
+        if _conv_bn(m):
+            m.fuse = functools.partial(fuse_conv_bn, m[0], m[1])
     if any(hasattr(m, "reparameterize") or hasattr(m, "switch_to_deploy") or _timm_fuse(m) for m in model.modules()):
         _reparam_tree(model)
         return True
@@ -330,7 +346,7 @@ def _plain_bn(m: nn.Module) -> bool:
 
 
 class _BnLeafTracer(fx.Tracer):
-    """torch's default tracer, but a plain BN subclass stays one call (it would inline as `F.batch_norm`, unfoldable)."""
+    """torch's default tracer, but a plain BN subclass stays one call (inlined as `F.batch_norm` it is unfoldable)."""
 
     def is_leaf_module(self, m: nn.Module, module_qualified_name: str) -> bool:
         return _plain_bn(m) or super().is_leaf_module(m, module_qualified_name)
@@ -340,7 +356,12 @@ class _Tracer(fx.Tracer):
     """Modules with hooks stay calls (their hooks run), as do FX_LEAVES."""
 
     def is_leaf_module(self, m: nn.Module, module_qualified_name: str) -> bool:
-        return type(m).__name__ in FX_LEAVES or hooked(m) or _plain_bn(m) or super().is_leaf_module(m, module_qualified_name)
+        return (
+            type(m).__name__ in FX_LEAVES
+            or hooked(m)
+            or _plain_bn(m)
+            or super().is_leaf_module(m, module_qualified_name)
+        )
 
 
 def flatten(model: nn.Module) -> fx.GraphModule | None:

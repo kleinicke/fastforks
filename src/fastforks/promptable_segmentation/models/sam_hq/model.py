@@ -15,20 +15,19 @@ from functools import partial
 from typing import TYPE_CHECKING
 
 import torch
-import torch.nn.functional as F
 
 from fastforks._core.checkpoint import load_strict
-from fastforks._core.upload import device_tensor
 from fastforks.kernels.dpt_fused import load as load_dpt_fused
 from fastforks.promptable_segmentation._runner import Forward, Runner
+from fastforks.promptable_segmentation.models.sam.fast import encode_early, rel_tables
+from fastforks.promptable_segmentation.models.sam.fused import FusedEncoder
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import GraphCache
-from fastforks.shared.sam_prompt import prepare, preprocess_shape
+from fastforks.shared.sam_prompt import postprocess_masks, prepare, scale_prompts
 from fastforks.shared.sam_prompt.net.prompt_encoder import PromptEncoder
 from fastforks.shared.sam_prompt.net.transformer import TwoWayTransformer
 
-from .fast import decode, encode, hq_features, rel_tables, select
-from .fused import FusedEncoder
+from .fast import decode, hq_features, select
 from .net.image_encoder import ImageEncoderViT
 from .net.mask_decoder_hq import MaskDecoderHQ
 from .params import Params
@@ -122,13 +121,9 @@ class _Sam(Runner):
         multimask: bool,
     ) -> dict[str, torch.Tensor]:
         """Upstream `SamPredictor.predict_torch` (prompts scaled like `ResizeLongestSide.apply_coords`)."""
-        (h, w), s = size, self.ctx.params.image_size
-        nh, nw = preprocess_shape(h, w, s)
-        dev = self.ctx.device
-        f64 = torch.device("cpu") if dev.type == "mps" else dev  # MPS has no float64
-        xy = device_tensor([nw / w, nh / h], device=f64, dtype=torch.float64)
-        pts = None if points is None or labels is None else ((points.to(f64).double() * xy).float().to(dev), labels)
-        box = None if boxes is None else (boxes.view(-1, 2, 2).to(f64).double() * xy).float().view(-1, 4).to(dev)
+        pts, box = scale_prompts(
+            points, labels, boxes, size=size, long_side=self.ctx.params.image_size, device=self.ctx.device
+        )
         all_masks, iou = self._decode(features["image_embeddings"], features["hq_features"], pts, box, masks)
         low, score = select(all_masks, iou, multimask=multimask)
         return {"pred_masks": low, "iou_scores": score}
@@ -148,10 +143,7 @@ class _Sam(Runner):
 
     def upsample(self, pred_masks: torch.Tensor, size: tuple[int, int]) -> torch.Tensor:
         """Upstream `Sam.postprocess_masks`."""
-        s = self.ctx.params.image_size
-        nh, nw = preprocess_shape(*size, s)
-        m = F.interpolate(pred_masks, (s, s), mode="bilinear", align_corners=False)[..., :nh, :nw]
-        return F.interpolate(m, size, mode="bilinear", align_corners=False)
+        return postprocess_masks(pred_masks, size, self.ctx.params.image_size)
 
 
 class Portable(_Sam):
@@ -176,11 +168,11 @@ class Portable(_Sam):
 
     def _encode(self, image: torch.Tensor, *, exact: bool) -> tuple[torch.Tensor, torch.Tensor]:
         x = prepare(image, self.ctx.io, self.ctx.params.image_size, exact=exact)
-        embedding, early = encode(self.sam.image_encoder, x, self.rel)
+        embedding, early = encode_early(self.sam.image_encoder, x, self.rel)
         return embedding, hq_features(self.sam.mask_decoder, embedding, early)
 
     def _enc(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-        embedding, early = encode(self.sam.image_encoder, x, self.rel)
+        embedding, early = encode_early(self.sam.image_encoder, x, self.rel)
         return embedding, hq_features(self.sam.mask_decoder, embedding, early)
 
     def embed(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
@@ -216,7 +208,7 @@ class Kernels(_Sam):
         """Build on the CPU, convert the encoder, move the float32 prompt side to the device."""
         super().__init__(ctx)
         sam = _sam(ctx)
-        self.encoder = FusedEncoder(sam.image_encoder, ctx.device, load_dpt_fused(ctx.device))
+        self.encoder = FusedEncoder(sam.image_encoder, ctx.device, load_dpt_fused(ctx.device), early=True)
         del sam.image_encoder
         self.sam = sam.to(ctx.device)
         self.cache = GraphCache(self._graph_forward, graphs=GRAPHS, share_inputs=(0, 1))
@@ -224,7 +216,7 @@ class Kernels(_Sam):
     def embed(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         """Image embedding `[1, 256, 64, 64]` and HQ feature `[1, 32, 256, 256]`, float32."""
         x = prepare(image, self.ctx.io, self.ctx.params.image_size, exact=False)
-        embedding, early = self.encoder(x)
+        embedding, early = self.encoder.encode_early(x)
         return {"image_embeddings": embedding, "hq_features": hq_features(self.sam.mask_decoder, embedding, early)}
 
     def _decode(

@@ -1,0 +1,98 @@
+### rtmo-s
+         1655023 function calls (1598850 primitive calls) in 2.031 seconds
+
+   Ordered by: cumulative time
+   List reduced from 5474 to 40 due to restriction <40>
+
+   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+       12    0.000    0.000    1.174    0.098 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/_jit_internal.py:1047(_overload)
+        1    0.000    0.000    0.519    0.519 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/nn/__init__.py:1(<module>)
+        1    0.000    0.000    0.504    0.504 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/nn/modules/__init__.py:1(<module>)
+        1    0.000    0.000    0.370    0.370 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/pose/models/rtmo/model.py:282(__init__)
+        1    0.000    0.000    0.212    0.212 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/_optimize/__init__.py:379(optimize)
+        1    0.000    0.000    0.209    0.209 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/_core/model.py:1765(_kernel_tags)
+        8    0.000    0.000    0.209    0.026 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/_core/model.py:1772(<genexpr>)
+        1    0.000    0.000    0.208    0.208 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/_optimize/__init__.py:462(_optimize)
+  911/910    0.001    0.000    0.206    0.000 <frozen importlib._bootstrap>:806(module_from_spec)
+        9    0.000    0.000    0.191    0.021 <frozen importlib._bootstrap_external>:1319(create_module)
+        9    0.191    0.021    0.191    0.021 {built-in method _imp.create_dynamic}
+        3    0.000    0.000    0.166    0.055 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/nn/modules/module.py:1204(half)
+   243/53    0.001    0.000    0.156    0.003 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/_ops.py:379(fallthrough)
+        1    0.002    0.002    0.137    0.137 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/pose/models/rtmo/model.py:127(__init__)
+      288    0.001    0.000    0.127    0.000 /home/florian/.local/share/uv/python/cpython-3.13.16-linux-x86_64-gnu/lib/python3.13/dataclasses.py:1343(wrap)
+      288    0.009    0.000    0.126    0.000 /home/florian/.local/share/uv/python/cpython-3.13.16-linux-x86_64-gnu/lib/python3.13/dataclasses.py:929(_process_class)
+      116    0.001    0.000    0.118    0.001 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/_library/custom_ops.py:741(_register_to_dispatcher)
+        1    0.000    0.000    0.117    0.117 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/nn/modules/linear.py:1(<module>)
+        1    0.000    0.000    0.116    0.116 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/nn/functional.py:1(<module>)
+      116    0.001    0.000    0.115    0.001 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/_library/custom_ops.py:793(_register_adinplaceorview_dispatcher_impl)
+      886    0.005    0.000    0.113    0.000 <frozen importlib._bootstrap_external>:1094(get_code)
+        1    0.000    0.000    0.111    0.111 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/fx/passes/__init__.py:1(<module>)
+    777/9    0.005    0.000    0.108    0.012 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/nn/modules/module.py:930(_apply)
+       10    0.000    0.000    0.107    0.011 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/cuda/__init__.py:209(is_available)
+       15    0.107    0.007    0.107    0.007 {built-in method torch._C._cuda_getDeviceCount}
+      116    0.000    0.000    0.106    0.001 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/_library/custom_ops.py:789(_register_autograd_dispatcher_impl)
+      121    0.000    0.000    0.102    0.001 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/library.py:330(_register_fake)
+      121    0.002    0.000    0.102    0.001 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/_library/fake_impl.py:38(register)
+        2    0.000    0.000    0.101    0.051 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/_core/kernels.py:590(load)
+        2    0.000    0.000    0.101    0.050 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/_core/kernels.py:586(_load)
+       18    0.000    0.000    0.100    0.006 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/_core/warmup.py:47(t)
+        2    0.000    0.000    0.100    0.050 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/_core/kernels.py:440(__init__)
+        2    0.000    0.000    0.098    0.049 /home/florian/.local/share/uv/python/cpython-3.13.16-linux-x86_64-gnu/lib/python3.13/pathlib/_abc.py:621(read_bytes)
+       18    0.096    0.005    0.096    0.005 {built-in method torch.ones}
+        1    0.000    0.000    0.096    0.096 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/kernels/cudnn_hacc/__init__.py:788(load)
+        1    0.000    0.000    0.096    0.096 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/kernels/cudnn_hacc/__init__.py:758(_self_test)
+      121    0.000    0.000    0.089    0.001 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/_library/utils.py:36(get_source)
+      121    0.001    0.000    0.089    0.001 /home/florian/.local/share/uv/python/cpython-3.13.16-linux-x86_64-gnu/lib/python3.13/inspect.py:1677(getframeinfo)
+        1    0.000    0.000    0.089    0.089 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/__init__.py:393(_load_global_deps)
+        1    0.000    0.000    0.088    0.088 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/__init__.py:351(_preload_cuda_deps)
+
+
+### dfine-s-coco
+         1402329 function calls (1366186 primitive calls) in 1.765 seconds
+
+   Ordered by: cumulative time
+   List reduced from 5126 to 40 due to restriction <40>
+
+   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+       12    0.000    0.000    1.160    0.097 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/_jit_internal.py:1047(_overload)
+        1    0.000    0.000    0.514    0.514 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/nn/__init__.py:1(<module>)
+        1    0.000    0.000    0.500    0.500 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/nn/modules/__init__.py:1(<module>)
+        6    0.089    0.015    0.210    0.035 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/_core/warmup.py:47(t)
+  922/921    0.001    0.000    0.207    0.000 <frozen importlib._bootstrap>:806(module_from_spec)
+        1    0.000    0.000    0.196    0.196 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/_core/model.py:1765(_kernel_tags)
+        4    0.000    0.000    0.196    0.049 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/_core/model.py:1772(<genexpr>)
+       10    0.000    0.000    0.192    0.019 <frozen importlib._bootstrap_external>:1319(create_module)
+       10    0.191    0.019    0.192    0.019 {built-in method _imp.create_dynamic}
+        2    0.000    0.000    0.190    0.095 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/kernels/cudnn_hacc/__init__.py:788(load)
+        1    0.000    0.000    0.189    0.189 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/kernels/cudnn_hacc/__init__.py:758(_self_test)
+   243/53    0.001    0.000    0.155    0.003 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/_ops.py:379(fallthrough)
+        1    0.000    0.000    0.147    0.147 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/detection/models/dfine/model.py:75(__init__)
+        1    0.000    0.000    0.136    0.136 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/detection/_rtdetr_runner.py:136(__init__)
+        1    0.000    0.000    0.134    0.134 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/detection/_rtdetr_runner.py:52(__init__)
+      298    0.001    0.000    0.133    0.000 /home/florian/.local/share/uv/python/cpython-3.13.16-linux-x86_64-gnu/lib/python3.13/dataclasses.py:1343(wrap)
+      298    0.009    0.000    0.133    0.000 /home/florian/.local/share/uv/python/cpython-3.13.16-linux-x86_64-gnu/lib/python3.13/dataclasses.py:929(_process_class)
+        1    0.000    0.000    0.116    0.116 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/nn/modules/linear.py:1(<module>)
+        1    0.000    0.000    0.115    0.115 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/nn/functional.py:1(<module>)
+      896    0.005    0.000    0.112    0.000 <frozen importlib._bootstrap_external>:1094(get_code)
+        1    0.000    0.000    0.111    0.111 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/fx/passes/__init__.py:1(<module>)
+      116    0.001    0.000    0.110    0.001 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/_library/custom_ops.py:741(_register_to_dispatcher)
+        5    0.000    0.000    0.108    0.022 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/cuda/__init__.py:209(is_available)
+       10    0.108    0.011    0.108    0.011 {built-in method torch._C._cuda_getDeviceCount}
+      116    0.001    0.000    0.107    0.001 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/_library/custom_ops.py:793(_register_adinplaceorview_dispatcher_impl)
+        1    0.000    0.000    0.106    0.106 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/detection/models/dfine/model.py:42(build)
+        1    0.002    0.002    0.106    0.106 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/detection/models/dfine/net.py:615(load_network)
+      116    0.000    0.000    0.102    0.001 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/_library/custom_ops.py:789(_register_autograd_dispatcher_impl)
+      121    0.000    0.000    0.101    0.001 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/library.py:330(_register_fake)
+      121    0.001    0.000    0.101    0.001 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/_library/fake_impl.py:38(register)
+2119/2085    0.020    0.000    0.090    0.000 {built-in method builtins.__build_class__}
+      121    0.000    0.000    0.089    0.001 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/_library/utils.py:36(get_source)
+      121    0.001    0.000    0.089    0.001 /home/florian/.local/share/uv/python/cpython-3.13.16-linux-x86_64-gnu/lib/python3.13/inspect.py:1677(getframeinfo)
+        1    0.000    0.000    0.087    0.087 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/__init__.py:393(_load_global_deps)
+      151    0.001    0.000    0.087    0.001 /home/florian/.local/share/uv/python/cpython-3.13.16-linux-x86_64-gnu/lib/python3.13/inspect.py:1063(findsource)
+        1    0.000    0.000    0.086    0.086 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/__init__.py:351(_preload_cuda_deps)
+       17    0.000    0.000    0.086    0.005 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/__init__.py:333(_preload_cuda_lib)
+  374/372    0.004    0.000    0.082    0.000 /home/florian/.local/share/uv/python/cpython-3.13.16-linux-x86_64-gnu/lib/python3.13/inspect.py:1011(getmodule)
+        5    0.000    0.000    0.079    0.016 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/library.py:1268(register)
+      298    0.003    0.000    0.075    0.000 /home/florian/.local/share/uv/python/cpython-3.13.16-linux-x86_64-gnu/lib/python3.13/dataclasses.py:470(add_fns_to_class)
+
+

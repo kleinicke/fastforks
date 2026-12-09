@@ -5,7 +5,7 @@ from __future__ import annotations
 import functools
 import warnings
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -14,12 +14,11 @@ from fastforks._core import model as core
 from fastforks._core.api import task_api
 from fastforks._core.bench import BenchInputs, BenchSize, input_device, synthetic_image
 from fastforks._core.errors import InputError
-from fastforks._core.image import ImageLike, deferred_ranges, to_rgb_batch
+from fastforks._core.image import ImageLike, deferred_ranges
 from fastforks._core.lazy import lazy
 from fastforks._core.linux_graph_defaults import VideoQueries
 from fastforks._core.model import Backend
 from fastforks._core.outputs import NumpyOutputs
-from fastforks._core.upload import to_device
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -168,20 +167,6 @@ class TrackingModel(core.Model):
         if single:
             maps = {k: v[:, 0] for k, v in maps.items()}
         return TrackingResult(maps["tracks"], maps.get("visibility"), self.variant.ref, self.backend, self.options)
-
-    def _frame(self, video: Sequence[ImageLike] | np.ndarray | torch.Tensor, t: int) -> torch.Tensor:
-        """Frame `t` as a checked `[1, 3, H, W]` batch on the device."""
-        v = video[t]
-        if self._device is not arrays.HOST and arrays.is_tensor(
-            v
-        ):  # a host frame: pinned and async, not a copy that waits for the GPU
-            v = to_device(v, self._device)
-        x = to_rgb_batch(cast("ImageLike", v), self._device)
-        if x.shape[0] != 1:
-            msg = f"video frame {t} is a batch of {x.shape[0]} images; pass one image per frame"
-            raise InputError(msg)
-        self._check_size(x)
-        return x
 
 
 def _queries(queries: Any, n: int) -> tuple[np.ndarray, bool]:  # noqa: ANN401 - array-like

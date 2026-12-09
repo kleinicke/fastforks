@@ -36,8 +36,8 @@ def _fold(conv: nn.Conv2d, bn: nn.BatchNorm2d) -> None:
     """`bn(conv(x))` -> `conv'(x)` (inference statistics)."""
     mean, var = cast("torch.Tensor", bn.running_mean), cast("torch.Tensor", bn.running_var)  # eval statistics
     w, b = fold_conv_bn(
-        conv.weight.data, None if conv.bias is None else conv.bias.data, bn.weight.data, bn.bias.data, mean, var, bn.eps, div=True, order="centered",
-        dtype=conv.weight.dtype,
+        conv.weight.data, None if conv.bias is None else conv.bias.data, bn.weight.data, bn.bias.data, mean, var,
+        bn.eps, div=True, order="centered", dtype=conv.weight.dtype,
     )  # fmt: skip
     conv.weight.data, conv.bias = w, nn.Parameter(b)
 

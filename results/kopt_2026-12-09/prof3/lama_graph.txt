@@ -1,0 +1,14 @@
+== lib big-lama kernels 14:37:24
+speed_check: big-lama has CUDA graph pins, not for this host runtime
+USDT:2026-12-09 14:37:30 713357:713357 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-09 14:37:30 713357:713357 SyncActivityProfilerHandler.cpp:46] profiler_stop
+{"side": "lib", "ref": "big-lama", "task": "restoration", "mode": "kernels", "gpu": "NVIDIA GeForce RTX 5060 Ti", "torch": "2.14.1+cu130", "date": "2026-12-09", "protocol": "first call, 3 warm-up, peak reset, median of 3 rounds x median of 5", "cold": true, "torch_import_s": 0.94, "cuda_init_s": 0.1
+== lib big-lama kernels 14:37:33
+USDT:2026-12-09 14:37:40 713848:713848 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-09 14:37:40 713848:713848 SyncActivityProfilerHandler.cpp:46] profiler_stop
+{"side": "lib", "ref": "big-lama", "task": "restoration", "mode": "kernels", "gpu": "NVIDIA GeForce RTX 5060 Ti", "torch": "2.14.1+cu130", "date": "2026-12-09", "protocol": "first call, 3 warm-up, peak reset, median of 3 rounds x median of 5", "cold": true, "torch_import_s": 0.0, "cuda_init_s": 0.13
+== lama_default
+REGRESSION big-lama kernels 512x512 ms 28.06 > floor 19.71 x 1.050; graph pins not admitted on this host runtime (see _graph_host_mismatch)
+1 regressions, 0 error rows
+== lama_graphenv
+0 regressions, 0 error rows

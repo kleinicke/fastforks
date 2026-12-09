@@ -4,6 +4,8 @@
 - input: upstream `ResizeLongestSide` (PIL bilinear on uint8, longest side `long_side`), normalise, zero-pad
   bottom-right to a square. On the CPU PIL itself resizes (bit-exact); elsewhere `pil_bilinear` (separable antialiased
   passes with uint8 rounding in between, like PIL).
+- prompts / masks: upstream `ResizeLongestSide.apply_coords` / `apply_boxes` (`scale_prompts`) and
+  `Sam.postprocess_masks` (`postprocess_masks`).
 - `decode`: upstream `PromptEncoder.forward` + `MaskDecoder.predict_masks` without host read-backs, so a CUDA graph
   can capture it (`fastforks.shared.cuda_graphs`).
 """
@@ -18,6 +20,7 @@ import torch.nn.functional as F
 from PIL import Image
 
 from fastforks._core.preprocess import scale
+from fastforks._core.upload import device_tensor
 
 if TYPE_CHECKING:
     from fastforks._core.cards import Io
@@ -30,6 +33,35 @@ def preprocess_shape(h: int, w: int, long_side: int) -> tuple[int, int]:
     """Upstream `ResizeLongestSide.get_preprocess_shape`: `(h, w)` scaled so the longer side is `long_side`."""
     s = long_side / max(h, w)
     return int(h * s + 0.5), int(w * s + 0.5)
+
+
+def scale_prompts(  # noqa: PLR0913 - one argument per prompt kind
+    points: torch.Tensor | None,
+    labels: torch.Tensor | None,
+    boxes: torch.Tensor | None,
+    *,
+    size: tuple[int, int],
+    long_side: int,
+    device: torch.device,
+) -> tuple[tuple[torch.Tensor, torch.Tensor] | None, torch.Tensor | None]:
+    """Upstream `ResizeLongestSide.apply_coords` / `apply_boxes`: input-pixel prompts -> the `long_side` frame.
+
+    The products in float64 like upstream's NumPy (on the CPU for MPS, which has no float64), then float32 on `device`.
+    Returns `(points, labels)` (None without both) and boxes `[N, 4]`.
+    """
+    (h, w), (nh, nw) = size, preprocess_shape(*size, long_side)
+    f64 = torch.device("cpu") if device.type == "mps" else device
+    xy = device_tensor([nw / w, nh / h], device=f64, dtype=torch.float64)
+    pts = None if points is None or labels is None else ((points.to(f64).double() * xy).float().to(device), labels)
+    box = None if boxes is None else (boxes.view(-1, 2, 2).to(f64).double() * xy).float().view(-1, 4).to(device)
+    return pts, box
+
+
+def postprocess_masks(pred_masks: torch.Tensor, size: tuple[int, int], long_side: int) -> torch.Tensor:
+    """Upstream `Sam.postprocess_masks`: low-res masks -> the padded square, crop, -> the input `size` (bilinear)."""
+    nh, nw = preprocess_shape(*size, long_side)
+    m = F.interpolate(pred_masks, (long_side, long_side), mode="bilinear", align_corners=False)[..., :nh, :nw]
+    return F.interpolate(m, size, mode="bilinear", align_corners=False)
 
 
 def pil_bilinear(x: torch.Tensor, size: tuple[int, int]) -> torch.Tensor:

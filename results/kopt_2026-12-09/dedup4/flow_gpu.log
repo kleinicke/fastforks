@@ -1,0 +1,44 @@
+== head 546792cb5 dirty 24 2026-12-09 13:47:38
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v042k
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5, xdist-3.8.0
+collecting ... collected 34 items
+
+tests/test_golden.py::test_gpu[flowseek-t-things-notartan@1-kernels] PASSED [  2%]
+tests/test_golden.py::test_gpu[flowseek-t-things-notartan@1-portable] PASSED [  5%]
+tests/test_golden.py::test_gpu[flowseek-t-things@1-kernels] PASSED       [  8%]
+tests/test_golden.py::test_gpu[flowseek-t-things@1-portable] PASSED      [ 11%]
+tests/test_golden.py::test_gpu[flowseek-t@1-kernels] PASSED              [ 14%]
+tests/test_golden.py::test_gpu[flowseek-t@1-portable] PASSED             [ 17%]
+tests/test_golden.py::test_gpu[raft-large-kitti@1-kernels] PASSED        [ 20%]
+tests/test_golden.py::test_gpu[raft-large-kitti@1-portable] PASSED       [ 23%]
+tests/test_golden.py::test_gpu[raft-large-things@1-kernels] PASSED       [ 26%]
+tests/test_golden.py::test_gpu[raft-large-things@1-portable] PASSED      [ 29%]
+tests/test_golden.py::test_gpu[raft-large@1-kernels] PASSED              [ 32%]
+tests/test_golden.py::test_gpu[raft-large@1-portable] PASSED             [ 35%]
+tests/test_golden.py::test_gpu[raft-small@1-kernels] PASSED              [ 38%]
+tests/test_golden.py::test_gpu[raft-small@1-portable] PASSED             [ 41%]
+tests/test_golden.py::test_gpu[recover-cx@1-kernels] PASSED              [ 44%]
+tests/test_golden.py::test_gpu[recover-cx@1-portable] PASSED             [ 47%]
+tests/test_golden.py::test_gpu[recover-mn@1-kernels] PASSED              [ 50%]
+tests/test_golden.py::test_gpu[recover-mn@1-portable] PASSED             [ 52%]
+tests/test_golden.py::test_gpu[recover-rn@1-kernels] PASSED              [ 55%]
+tests/test_golden.py::test_gpu[recover-rn@1-portable] PASSED             [ 58%]
+tests/test_golden.py::test_gpu[sea-raft-m-kitti@1-kernels] PASSED        [ 61%]
+tests/test_golden.py::test_gpu[sea-raft-m-kitti@1-portable] PASSED       [ 64%]
+tests/test_golden.py::test_gpu[sea-raft-m-spring@1-kernels] PASSED       [ 67%]
+tests/test_golden.py::test_gpu[sea-raft-m-spring@1-portable] PASSED      [ 70%]
+tests/test_golden.py::test_gpu[sea-raft-m-things@1-kernels] PASSED       [ 73%]
+tests/test_golden.py::test_gpu[sea-raft-m-things@1-portable] PASSED      [ 76%]
+tests/test_golden.py::test_gpu[sea-raft-m@1-kernels] PASSED              [ 79%]
+tests/test_golden.py::test_gpu[sea-raft-m@1-portable] PASSED             [ 82%]
+tests/test_golden.py::test_gpu[sea-raft-s-kitti@1-kernels] PASSED        [ 85%]
+tests/test_golden.py::test_gpu[sea-raft-s-kitti@1-portable] PASSED       [ 88%]
+tests/test_golden.py::test_gpu[sea-raft-s-spring@1-kernels] PASSED       [ 91%]
+tests/test_golden.py::test_gpu[sea-raft-s-spring@1-portable] PASSED      [ 94%]
+tests/test_golden.py::test_gpu[sea-raft-s@1-kernels] PASSED              [ 97%]
+tests/test_golden.py::test_gpu[sea-raft-s@1-portable] PASSED             [100%]
+
+============================= 34 passed in 12.65s ==============================

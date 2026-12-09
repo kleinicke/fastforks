@@ -1,5 +1,6 @@
 """Stack query and key normalization parameters for fused rotary attention."""
 
+import functools
 from collections.abc import Callable
 from typing import Any
 
@@ -7,6 +8,31 @@ import torch
 import torch.nn.functional as F
 
 Rotate = Callable[[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor], torch.Tensor]
+
+
+@functools.cache
+def _swap_index(device: torch.device) -> torch.Tensor:
+    return torch.tensor([*range(16, 32), *range(16), *range(48, 64), *range(32, 48)], device=device)
+
+
+def rope_swap(t: torch.Tensor) -> torch.Tensor:
+    """Swap the two 16-wide quarters inside each 32-wide RoPE half of the last (64) dim (y half, x half).
+
+    An `index_select`, not `flip`: MPS's flip of the `[..., 2, 2, 16]` view is ~70x slower (torch 2.14).
+    """
+    index = _swap_index.__wrapped__(t.device) if torch.compiler.is_compiling() else _swap_index(t.device)
+    return t.index_select(-1, index)
+
+
+def qk_rotate(
+    nrm: torch.Tensor, w: torch.Tensor, bb: torch.Tensor, cos: torch.Tensor, sin: torch.Tensor, /
+) -> torch.Tensor:
+    """The q/k LayerNorm affine + 2D RoPE on the normalised q|k: `nrm*(w*cos) + swap(nrm)*(swap(w)*sin) + bb-terms`.
+
+    `sin` carries the rotation sign (VGGT / Pi3 / AnySplat / MegaFlow tables); `norm_rotate`'s two-step path.
+    """
+    y = torch.addcmul(bb * cos, rope_swap(bb), sin)
+    return torch.addcmul(y, nrm, w * cos).addcmul_(rope_swap(nrm), rope_swap(w) * sin)
 
 
 def cached_qk_affine(

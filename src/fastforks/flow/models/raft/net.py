@@ -30,6 +30,7 @@ from torch import nn
 from fastforks._core.export_sampling import export_bilinear
 from fastforks._core.sampling import grid_sample
 from fastforks._core.tracing import in_onnx_export
+from fastforks.flow._raft import convex_upsample
 
 FACTOR = 8  # fixed: the encoders downsample by 8 (three stride-2 stages)
 
@@ -322,13 +323,10 @@ def _lookup(pyramid: list[torch.Tensor], coords: torch.Tensor, radius: int) -> t
 
 def _upsample(flow: torch.Tensor, mask: torch.Tensor | None) -> torch.Tensor:
     """Flow at 1/8 -> full resolution: convex combination of 3 x 3 neighbours, or bilinear without a mask."""
-    b, c, h, w = flow.shape
+    h, w = flow.shape[-2:]
     if mask is None:
         return FACTOR * F.interpolate(flow, size=(h * FACTOR, w * FACTOR), mode="bilinear", align_corners=True)
-    m = torch.softmax(mask.view(b, 1, 9, FACTOR, FACTOR, h, w), dim=2)
-    up = F.unfold(FACTOR * flow, kernel_size=3, padding=1).view(b, c, 9, 1, 1, h, w)
-    up = torch.sum(m * up, dim=2)
-    return up.permute(0, 1, 4, 2, 5, 3).reshape(b, c, h * FACTOR, w * FACTOR)
+    return convex_upsample(flow, mask, FACTOR)
 
 
 class RAFT(nn.Module):

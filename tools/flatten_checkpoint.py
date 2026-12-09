@@ -5,8 +5,8 @@
 The file is read with `torch.load(weights_only=True)`: only tensors and plain containers are unpickled, nothing is
 executed. `--key` names the entry that holds the state dict (several for nested entries, e.g. `--key ema --key module`),
 `--strip` is the prefix removed from every key (the `DataParallel` `module.`); these are the arguments the fastforks
-loader of the model passes (`Runner.state_dict`). The output holds the tensors under their (stripped) names; tensors that
-share storage are written as separate copies. Deterministic. `tools/convert_fp16.py` then makes the float16 copy.
+loader of the model passes (`Runner.state_dict`). The output holds the tensors under their (stripped) names; tensors
+that share storage are written as separate copies. Deterministic. `tools/convert_fp16.py` then makes the float16 copy.
 Prints one JSON line.
 """
 

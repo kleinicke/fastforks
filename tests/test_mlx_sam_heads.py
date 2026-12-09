@@ -165,7 +165,7 @@ def test_cache_hit_needs_no_torch_network(ref: str, monkeypatch: pytest.MonkeyPa
 
     _load(ref, monkeypatch)  # converts if needed
     gc.collect()
-    real = mlx_port._run  # noqa: SLF001
+    real = mlx_port._run
     replayed: list[bool] = []
 
     def run(tape: Any, make: Any, net: Any) -> Any:

@@ -11,6 +11,8 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from fastforks.shared.torch_cpu_np import linear_matrix
+
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
@@ -49,22 +51,9 @@ def _blur_matrix(n: int, sigma: float) -> np.ndarray:
     return out
 
 
-def _bilinear_matrix(n_in: int, n_out: int) -> np.ndarray:
-    """`[n_out, n_in]` matrix of PyTorch's bilinear `interpolate` (`align_corners=False`, no antialiasing)."""
-    src = np.maximum((np.arange(n_out, dtype=np.float64) + 0.5) * (n_in / n_out) - 0.5, 0.0)
-    i0 = np.minimum(src.astype(np.int64), n_in - 1)
-    i1 = np.minimum(i0 + 1, n_in - 1)
-    t = (src - i0).astype(F32)
-    m = np.zeros((n_out, n_in), F32)
-    rows = np.arange(n_out)
-    np.add.at(m, (rows, i0), 1.0 - t)
-    np.add.at(m, (rows, i1), t)
-    return m
-
-
 def _axis(n: int, target: int) -> np.ndarray:
     """One axis of the resize: kornia's antialiasing blur (only when shrinking), then the bilinear resample."""
-    m = _bilinear_matrix(n, target)
+    m = linear_matrix(n, target)
     factor = n / target
     if factor > 1 and n > 1:
         m = m @ _blur_matrix(n, max((factor - 1.0) / 2.0, 0.001))

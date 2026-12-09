@@ -3947,6 +3947,7 @@ def test_mlx_sam_encoder_input_on_the_gpu_matches_host(shape):
         np.testing.assert_array_equal(got, encoder_input(given, runner.ctx.io, 512))
 
 
+@pytest.mark.mlx
 @pytest.mark.parametrize("size", [(251, 333), (1080, 1920), (3000, 97), (40, 50)])
 def test_mlx_sam_foreground_kernels_match_the_thresholded_resize(size):
     """The one-kernel mask foreground (SAM, SAM 2) is the float32 resize `> 0` bit for bit."""
@@ -3965,3 +3966,43 @@ def test_mlx_sam_foreground_kernels_match_the_thresholded_resize(size):
             np.array(matrix_positive(x, *_mask_taps(256, 1024, size))), np.array(postprocess(x, size, 1024) > 0)
         )
         np.testing.assert_array_equal(np.array(bilinear_positive(x, size)), np.array(bilinear(x, size) > 0))
+
+
+@pytest.mark.mlx
+@pytest.mark.parametrize("dtype", ["float16", "float32"])
+@pytest.mark.parametrize("shape", [(6, 5, 8, 12), (17, 9, 40, 24), (2, 8, 8, 16, 16)])
+def test_mlx_unfolded_conv3x3_matches_conv2d(dtype, shape):
+    """`mlx_unfold.conv3x3` (a GEMM of the unfolded map) is `mx.conv2d` with padding 1 up to the accumulation order."""
+    mx = pytest.importorskip("mlx.core")
+    if not mx.metal.is_available():
+        pytest.skip("needs Apple Metal")
+    from fastforks.shared import mlx_unfold  # noqa: PLC0415
+
+    dt = getattr(mx, dtype)
+    *lead, h, w, cin, cout = shape  # the leading batch dimension is optional
+    rng = np.random.default_rng(h * w + cin)
+    x = mx.array(rng.standard_normal((*lead, h, w, cin)).astype(np.float32)).astype(dt)
+    k = mx.array((rng.standard_normal((cout, 3, 3, cin)) / np.sqrt(9 * cin)).astype(np.float32)).astype(dt)
+    want = mx.conv2d(x.reshape(-1, h, w, cin), k, padding=1).reshape(*lead, h, w, cout)
+    got = mlx_unfold.conv3x3(x, mlx_unfold.unfold_weight(k))
+    assert got.shape == want.shape
+    assert got.dtype == dt
+    got, want = np.array(got.astype(mx.float32)), np.array(want.astype(mx.float32))
+    np.testing.assert_allclose(
+        got, want, rtol=1e-4 if dtype == "float32" else 2e-2, atol=1e-5 if dtype == "float32" else 2e-2
+    )
+
+
+@pytest.mark.mlx
+def test_mlx_unfolded_conv3x3_size_rule():
+    pytest.importorskip("mlx.core")
+    from fastforks.shared.mlx_unfold import worth  # noqa: PLC0415
+
+    assert worth(64, 48, 1536, 3072)  # Sapiens2 normals' head on the token grid
+    assert worth(64, 48, 1536, 1536)
+    assert worth(80, 60, 1024, 1024)  # no Winograd for 1024+ channels
+    assert not worth(128, 96, 768, 2048)  # large map: conv2d is as fast or faster
+    assert not worth(64, 64, 768, 768)  # MLX's Winograd path
+    assert not worth(64, 48, 1024, 64)  # narrow output
+    assert not worth(64, 48, 128, 128)
+    assert not worth(64, 64, 1536, 1536, 4)  # float32: the unfolded map would pass the memory cap

@@ -17,8 +17,6 @@ fast DINOv2 encoder and the `fastbb` head-dim-64 flash kernel with fp16 accumula
 from __future__ import annotations
 
 import contextlib
-import functools
-import math
 from typing import TYPE_CHECKING, Any
 
 import torch
@@ -34,7 +32,7 @@ from fastforks.multiview._weights import assign_inference_weights
 from fastforks.shared import mlx_wrap
 from fastforks.shared.depth_anything_v2 import FastViT, vit_large
 from fastforks.shared.host_blocks import StreamedModuleList
-from fastforks.shared.qk_affine import cached_qk_affine, norm_rotate
+from fastforks.shared.qk_affine import cached_qk_affine, norm_rotate, qk_rotate, rope_swap
 from fastforks.shared.rope2d import rope_forward
 
 from .net.layers.rope import RotaryPositionEmbedding2D
@@ -137,21 +135,6 @@ class _Base(_Common):
                 override(m, rope_forward)
 
 
-@functools.cache
-def _swap_index(device: torch.device) -> torch.Tensor:
-    return torch.tensor([*range(16, 32), *range(16), *range(48, 64), *range(32, 48)], device=device)
-
-
-def _swap(t: torch.Tensor) -> torch.Tensor:
-    """Swap the two 16-wide quarters inside each 32-wide RoPE half of the last (64) dim (y half, x half)."""
-    return t.index_select(-1, _swap_index(t.device))
-
-
-def _rotate(nrm: torch.Tensor, w: torch.Tensor, bb: torch.Tensor, cos: torch.Tensor, sin: torch.Tensor) -> torch.Tensor:
-    """The q/k LayerNorm affine + RoPE on the normalised q|k: `nrm*(w*cos) + swap(nrm)*(swap(w)*sin) + bb-terms`."""
-    return torch.addcmul(torch.addcmul(bb * cos, _swap(bb), sin), nrm, w * cos).addcmul_(_swap(nrm), _swap(w) * sin)
-
-
 def _sdpa_forward(self: Any, x: torch.Tensor, attn_bias: torch.Tensor | None = None) -> torch.Tensor:  # noqa: ANN401 - vendored DINOv2 Attention
     """The encoder's `MemEffAttention` without xFormers, as SDPA (upstream: explicit softmax(q k^T) v)."""
     del attn_bias
@@ -234,11 +217,11 @@ class _Fast(_Base):
         del xn
         if isinstance(a.q_norm, nn.LayerNorm):
             qk = norm_rotate(
-                qk.view(bsz, n, 2, nh, d), self.qk_affine(a), tab, a.q_norm.eps, _rotate, fused=self.qk_fused
+                qk.view(bsz, n, 2, nh, d), self.qk_affine(a), tab, a.q_norm.eps, qk_rotate, fused=self.qk_fused
             )
         else:  # the head decoders: RoPE only
             qk = qk.view(bsz, n, 2, nh, d)
-            qk = torch.addcmul(qk * cos, _swap(qk), sin)
+            qk = torch.addcmul(qk * cos, rope_swap(qk), sin)
         o = F.linear(self.attention(qk[:, :, 0], qk[:, :, 1], v, a.scale), a.proj.weight, a.proj.bias)
         del qk, v
         x = torch.addcmul(x, o, blk.ls1.gamma) if hasattr(blk.ls1, "gamma") else x + o
@@ -331,24 +314,6 @@ class Portable(_Fast):
         return Forward(self.net, lambda _net, *inputs: self.forward(*inputs))
 
 
-class _Encoder(FastViT):
-    """The shared fast DINOv2 path with upstream's position interpolation (`size=`: interpolate_offset 0)."""
-
-    def interpolate_pos(self, h0: int, w0: int) -> torch.Tensor:
-        """Upstream `interpolate_pos_encoding` (interpolate_offset 0: output size), fp32."""
-        vit, pe = self.vit, self.pos_fp32.to(self.vit.pos_embed.device)
-        m = int(math.sqrt(pe.shape[1] - 1))
-        if m * m == h0 * w0 and h0 == w0:
-            return pe
-        p = F.interpolate(
-            pe[:, 1:].reshape(1, m, m, -1).permute(0, 3, 1, 2),
-            size=(h0, w0),
-            mode="bicubic",
-            antialias=vit.interpolate_antialias,
-        )
-        return torch.cat([pe[:, :1], p.permute(0, 2, 3, 1).flatten(1, 2)], 1)
-
-
 class Kernels(_Fast):
     """The shared fast DINOv2, `fastbb` flash attention (fp16 accumulation), fp16-accumulate GEMMs."""
 
@@ -374,7 +339,7 @@ class Kernels(_Fast):
             )
         del vit.mask_token  # Pi3's encoder removes the unused masking token.
         vit.load_state_dict(enc.state_dict(), strict=True, assign=True)
-        self.encoder = _Encoder(vit.eval(), "hh", None)
+        self.encoder = FastViT(vit.eval(), "hh", None)
         self.net.encoder = nn.Identity().eval()  # the fast copy owns the weights now
 
     def patch_tokens(self, x: torch.Tensor) -> torch.Tensor:

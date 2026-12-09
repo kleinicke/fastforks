@@ -1,0 +1,111 @@
+da3mono-large kernels: load 3.75 s
+         1753231 function calls (1710256 primitive calls) in 3.725 seconds
+
+   Ordered by: cumulative time
+   List reduced from 5625 to 28 due to restriction <28>
+
+   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+      225    0.005    0.000   26.427    0.117 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/distributed/tensor/_ops/single_dim_strategy.py:627(_resolve_foreach_elementwise_overload)
+      901    0.002    0.000    7.990    0.009 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/distributed/tensor/_ops/autogen.py:337(_find_foreach_variants)
+      165    0.003    0.000    2.139    0.013 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/library.py:441(impl)
+        1    0.000    0.000    1.403    1.403 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/depth/models/depth_anything_3/model.py:413(__init__)
+      861    1.401    0.002    1.401    0.002 {method 'to' of 'torch._C.TensorBase' objects}
+        3    0.000    0.000    1.400    0.467 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/nn/modules/module.py:1259(to)
+   1013/4    0.006    0.000    1.400    0.350 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/nn/modules/module.py:930(_apply)
+      748    0.000    0.000    1.385    0.002 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/nn/modules/module.py:1365(convert)
+    44/27    0.002    0.000    0.861    0.032 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/library.py:272(define)
+        1    0.000    0.000    0.831    0.831 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/distributed/tensor/__init__.py:1(<module>)
+        1    0.000    0.000    0.829    0.829 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/distributed/tensor/_ops/__init__.py:1(<module>)
+        1    0.001    0.001    0.829    0.829 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/distributed/tensor/_ops/autogen.py:509(auto_register_op_variants)
+        1    0.000    0.000    0.731    0.731 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/_core/runner.py:131(state_dict)
+        1    0.000    0.000    0.729    0.729 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/_core/checkpoint.py:581(load_state_dict)
+        1    0.015    0.015    0.724    0.724 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/safetensors/torch.py:328(load_file)
+        1    0.008    0.008    0.709    0.709 {method 'get_tensors' of 'builtins.safe_open' objects}
+      812    0.702    0.001    0.702    0.001 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/storage.py:477(__getitem__)
+        1    0.000    0.000    0.463    0.463 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/_dynamo/exc.py:1(<module>)
+        1    0.000    0.000    0.461    0.461 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/_dynamo/utils.py:1(<module>)
+        1    0.000    0.000    0.456    0.456 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/utils/_triton.py:36(has_triton_package)
+        1    0.000    0.000    0.331    0.331 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/fx/experimental/symbolic_shapes.py:1(<module>)
+        1    0.000    0.000    0.294    0.294 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/depth/models/depth_anything_3/model.py:556(__init__)
+       30    0.003    0.000    0.280    0.009 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/depth/models/depth_anything_v2/fused.py:36(_conv)
+       60    0.275    0.005    0.275    0.005 {method 'half' of 'torch._C.TensorBase' objects}
+      388    0.001    0.000    0.171    0.000 /home/florian/.local/share/uv/python/cpython-3.13.16-linux-x86_64-gnu/lib/python3.13/dataclasses.py:1343(wrap)
+      910    0.005    0.000    0.170    0.000 <frozen importlib._bootstrap_external>:1094(get_code)
+      388    0.012    0.000    0.170    0.000 /home/florian/.local/share/uv/python/cpython-3.13.16-linux-x86_64-gnu/lib/python3.13/dataclasses.py:929(_process_class)
+2468/2412    0.032    0.000    0.154    0.000 {built-in method builtins.__build_class__}
+
+
+da3mono-large portable: load 1.53 s
+         1745778 function calls (1702810 primitive calls) in 1.511 seconds
+
+   Ordered by: cumulative time
+   List reduced from 5538 to 28 due to restriction <28>
+
+   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+      225    0.005    0.000   26.581    0.118 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/distributed/tensor/_ops/single_dim_strategy.py:627(_resolve_foreach_elementwise_overload)
+      901    0.002    0.000    7.905    0.009 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/distributed/tensor/_ops/autogen.py:337(_find_foreach_variants)
+      165    0.003    0.000    2.130    0.013 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/library.py:441(impl)
+    44/27    0.002    0.000    0.856    0.032 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/library.py:272(define)
+        1    0.000    0.000    0.821    0.821 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/distributed/tensor/__init__.py:1(<module>)
+        1    0.000    0.000    0.818    0.818 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/distributed/tensor/_ops/__init__.py:1(<module>)
+        1    0.000    0.000    0.818    0.818 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/distributed/tensor/_ops/autogen.py:509(auto_register_op_variants)
+        1    0.000    0.000    0.452    0.452 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/_dynamo/exc.py:1(<module>)
+        1    0.001    0.001    0.446    0.446 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/_dynamo/utils.py:1(<module>)
+        1    0.000    0.000    0.291    0.291 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/sympy/__init__.py:1(<module>)
+   1182/6    0.007    0.000    0.231    0.039 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/nn/modules/module.py:930(_apply)
+        2    0.000    0.000    0.206    0.103 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/nn/modules/module.py:1259(to)
+      470    0.000    0.000    0.196    0.000 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/nn/modules/module.py:1365(convert)
+      470    0.196    0.000    0.196    0.000 {method 'to' of 'torch._C.TensorBase' objects}
+      388    0.001    0.000    0.173    0.000 /home/florian/.local/share/uv/python/cpython-3.13.16-linux-x86_64-gnu/lib/python3.13/dataclasses.py:1343(wrap)
+      388    0.012    0.000    0.172    0.000 /home/florian/.local/share/uv/python/cpython-3.13.16-linux-x86_64-gnu/lib/python3.13/dataclasses.py:929(_process_class)
+      910    0.005    0.000    0.162    0.000 <frozen importlib._bootstrap_external>:1094(get_code)
+2466/2410    0.032    0.000    0.153    0.000 {built-in method builtins.__build_class__}
+        1    0.000    0.000    0.147    0.147 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/sympy/polys/__init__.py:1(<module>)
+        1    0.000    0.000    0.117    0.117 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/distributed/tensor/_ops/_conv_ops.py:1(<module>)
+      388    0.000    0.000    0.111    0.000 /home/florian/.local/share/uv/python/cpython-3.13.16-linux-x86_64-gnu/lib/python3.13/dataclasses.py:1326(dataclass)
+      910    0.008    0.000    0.111    0.000 <frozen importlib._bootstrap_external>:779(_compile_bytecode)
+     12/8    0.000    0.000    0.105    0.013 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/_library/custom_ops.py:741(_register_to_dispatcher)
+     12/8    0.000    0.000    0.105    0.013 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/_library/custom_ops.py:793(_register_adinplaceorview_dispatcher_impl)
+        1    0.000    0.000    0.104    0.104 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/distributed/tensor/_dtensor_spec.py:1(<module>)
+      910    0.101    0.000    0.101    0.000 {built-in method marshal.loads}
+       20    0.000    0.000    0.100    0.005 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/_library/custom_ops.py:789(_register_autograd_dispatcher_impl)
+        1    0.000    0.000    0.098    0.098 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/utils/_triton.py:36(has_triton_package)
+
+
+da3mono-large kernels: load 1.48 s
+         1750962 function calls (1707987 primitive calls) in 1.442 seconds
+
+   Ordered by: cumulative time
+   List reduced from 5625 to 28 due to restriction <28>
+
+   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+      225    0.005    0.000   26.279    0.117 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/distributed/tensor/_ops/single_dim_strategy.py:627(_resolve_foreach_elementwise_overload)
+      901    0.002    0.000    7.927    0.009 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/distributed/tensor/_ops/autogen.py:337(_find_foreach_variants)
+      165    0.003    0.000    2.140    0.013 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/library.py:441(impl)
+    44/27    0.002    0.000    0.860    0.032 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/library.py:272(define)
+        1    0.000    0.000    0.827    0.827 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/distributed/tensor/__init__.py:1(<module>)
+        1    0.000    0.000    0.824    0.824 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/distributed/tensor/_ops/__init__.py:1(<module>)
+        1    0.001    0.001    0.824    0.824 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/distributed/tensor/_ops/autogen.py:509(auto_register_op_variants)
+        1    0.000    0.000    0.461    0.461 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/_dynamo/exc.py:1(<module>)
+        1    0.000    0.000    0.328    0.328 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/fx/experimental/symbolic_shapes.py:1(<module>)
+2468/2412    0.032    0.000    0.181    0.000 {built-in method builtins.__build_class__}
+      910    0.005    0.000    0.174    0.000 <frozen importlib._bootstrap_external>:1094(get_code)
+      388    0.001    0.000    0.170    0.000 /home/florian/.local/share/uv/python/cpython-3.13.16-linux-x86_64-gnu/lib/python3.13/dataclasses.py:1343(wrap)
+      388    0.012    0.000    0.169    0.000 /home/florian/.local/share/uv/python/cpython-3.13.16-linux-x86_64-gnu/lib/python3.13/dataclasses.py:929(_process_class)
+        1    0.000    0.000    0.151    0.151 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/sympy/polys/__init__.py:1(<module>)
+        3    0.000    0.000    0.122    0.041 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/nn/modules/module.py:1259(to)
+   1013/4    0.005    0.000    0.122    0.030 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/nn/modules/module.py:930(_apply)
+      910    0.012    0.000    0.118    0.000 <frozen importlib._bootstrap_external>:779(_compile_bytecode)
+      861    0.118    0.000    0.118    0.000 {method 'to' of 'torch._C.TensorBase' objects}
+        1    0.000    0.000    0.118    0.118 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/depth/models/depth_anything_3/model.py:413(__init__)
+        1    0.000    0.000    0.116    0.116 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/distributed/tensor/_ops/_conv_ops.py:1(<module>)
+      748    0.000    0.000    0.109    0.000 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/nn/modules/module.py:1365(convert)
+      388    0.000    0.000    0.109    0.000 /home/florian/.local/share/uv/python/cpython-3.13.16-linux-x86_64-gnu/lib/python3.13/dataclasses.py:1326(dataclass)
+     12/8    0.000    0.000    0.107    0.013 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/_library/custom_ops.py:741(_register_to_dispatcher)
+     12/8    0.000    0.000    0.107    0.013 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/_library/custom_ops.py:793(_register_adinplaceorview_dispatcher_impl)
+      910    0.105    0.000    0.105    0.000 {built-in method marshal.loads}
+        1    0.000    0.000    0.103    0.103 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/_dynamo/utils.py:1(<module>)
+        1    0.000    0.000    0.103    0.103 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/distributed/tensor/_dtensor_spec.py:1(<module>)
+        1    0.000    0.000    0.101    0.101 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/utils/_triton.py:36(has_triton_package)
+
+

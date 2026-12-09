@@ -1,0 +1,4 @@
+{"ref": "rtmo-s", "load_start_s": 0.111, "load_s": 1.531, "steps_done": 5, "of": 11, "step_end_s": [1.38, 1.4, 1.501, 1.607, 1.641]}
+{"ref": "rtdetrv2-s-coco", "load_start_s": 0.102, "load_s": 1.439, "steps_done": 3, "of": 11, "step_end_s": [1.42, 1.442, 1.54]}
+{"ref": "dfine-s-coco", "load_start_s": 0.102, "load_s": 1.397, "steps_done": 3, "of": 11, "step_end_s": [1.384, 1.402, 1.498]}
+{"ref": "birefnet", "load_start_s": 0.101, "load_s": 1.664, "steps_done": 3, "of": 11, "step_end_s": [1.431, 1.654, 1.763]}

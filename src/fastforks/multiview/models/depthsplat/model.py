@@ -39,7 +39,15 @@ from fastforks._core.half import fp16_accumulate
 from fastforks._core.patch import override
 from fastforks._core.upload import device_tensor, to_device
 from fastforks.kernels import depthsplat_corr
-from fastforks.multiview._runner import Forward, Runner, f64, invert, project_harmonics
+from fastforks.multiview._runner import (
+    Forward,
+    Runner,
+    f64,
+    invert,
+    matrix_quaternion,
+    project_harmonics,
+    quaternion_product,
+)
 from fastforks.multiview._swin import swin_transformer, window_attention
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import GraphCache
@@ -173,36 +181,6 @@ def sh_rotation(r: torch.Tensor) -> torch.Tensor:
     harmonics = _y2((r @ s).transpose(1, 2))  # [V, N, 5]
     d[:, 4:9, 4:9] = project_harmonics(harmonics, p)
     return d
-
-
-def matrix_quaternion(r: torch.Tensor) -> torch.Tensor:
-    """Rotation matrices `[..., 3, 3]` -> unit quaternions `[..., 4]` `(w, x, y, z)` (use float64 for accuracy)."""
-    m = r.flatten(-2).unbind(-1)
-
-    def sign(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:  # copysign (no ONNX conversion of `signbit`)
-        return torch.where(b < 0, -a, a)
-
-    w = (1 + m[0] + m[4] + m[8]).clamp_min(0).sqrt()
-    x = sign((1 + m[0] - m[4] - m[8]).clamp_min(0).sqrt(), m[7] - m[5])
-    y = sign((1 - m[0] + m[4] - m[8]).clamp_min(0).sqrt(), m[2] - m[6])
-    z = sign((1 - m[0] - m[4] + m[8]).clamp_min(0).sqrt(), m[3] - m[1])
-    q = torch.stack((w, x, y, z), -1)
-    return q / q.norm(dim=-1, keepdim=True)
-
-
-def quaternion_product(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
-    """Hamilton product of `(w, x, y, z)` quaternions (`a b`: rotation `b`, then `a`)."""
-    aw, ax, ay, az = a.unbind(-1)
-    bw, bx, by, bz = b.unbind(-1)
-    return torch.stack(
-        (
-            aw * bw - ax * bx - ay * by - az * bz,
-            aw * bx + ax * bw + ay * bz - az * by,
-            aw * by - ax * bz + ay * bw + az * bx,
-            aw * bz + ax * by - ay * bx + az * bw,
-        ),
-        -1,
-    )
 
 
 def gaussians(

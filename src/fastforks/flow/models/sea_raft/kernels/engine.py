@@ -26,7 +26,10 @@ import torch
 from fastforks._core.kernels import linear
 from fastforks.kernels import raft_flow
 from fastforks.kernels.cutlass_conv import ConvEpiArgs, narrow_cfg
+from fastforks.shared.bn_fold import fold_conv_bn
 from fastforks.shared.raft_engine import S
+
+from ..model import FOLD
 
 if TYPE_CHECKING:
     from fastforks._core.kernels import CubinModule
@@ -38,6 +41,7 @@ if TYPE_CHECKING:
 _BIG = 10000  # fixed: pixel count from which the 128 x 128 CUTLASS tiles fill the GPU
 DW_TX, DW_ROWS = 8, 4  # fixed: dwconv7_ln's pixels per thread and rows per block (raft_flow_kernels.cu)
 BN_EPS, LN_EPS = 1e-5, 1e-6  # fixed: upstream nn.BatchNorm2d default, ConvNextBlock's LayerNorm
+_BN = ("weight", "bias", "running_mean", "running_var")
 
 
 def _krsc(w: torch.Tensor, device: torch.device) -> torch.Tensor:
@@ -59,27 +63,26 @@ def _up8(n: int) -> int:
 
 
 class Weights:
-    """Inference weights from a SEA-RAFT state dict: KRSC fp16 conv weights, BatchNorm folded into per-channel fp32
-    scale `s` / shift `t`, conv biases as `t`; the ConvNeXt blocks' tail folded into one 1 x 1 conv."""
+    """Inference weights from a SEA-RAFT state dict: KRSC fp16 conv weights (BatchNorms folded in), conv biases as
+    per-channel fp32 shift `t`; the ConvNeXt blocks' tail folded into one 1 x 1 conv."""
 
     def __init__(self, sd: dict[str, torch.Tensor], cfg: Config, device: torch.device) -> None:
         sd = {k: v.double() for k, v in sd.items()}  # folds in float64, stored as fp16 / fp32
         self.w: dict[str, torch.Tensor] = {}
-        self.s: dict[str, torch.Tensor] = {}
         self.t: dict[str, torch.Tensor] = {}
         dev = device
 
-        def put(name: str, w: torch.Tensor, b: torch.Tensor, s: torch.Tensor | None = None) -> None:
+        def put(name: str, w: torch.Tensor, b: torch.Tensor) -> None:
             self.w[name] = _krsc(w, dev)
             self.t[name] = b.float().to(dev).contiguous()
-            if s is not None:
-                self.s[name] = s.float().to(dev).contiguous()
 
         def conv_bn(name: str, conv: str, bn: str, cin: int | None = None) -> None:
-            """BN(conv(x) + b) = conv(x) * s + ((b - mean) * s + beta)."""
-            w, b = sd[conv + ".weight"], sd[conv + ".bias"]
-            s = sd[bn + ".weight"] / torch.sqrt(sd[bn + ".running_var"] + BN_EPS)
-            put(name, w if cin is None else _pad_in(w, cin), (b - sd[bn + ".running_mean"]) * s + sd[bn + ".bias"], s)
+            """BN(conv(x) + b) as one conv, folded as the portable runner's (`model.FOLD`)."""
+            w, b = fold_conv_bn(
+                sd[conv + ".weight"], sd[conv + ".bias"], *(sd[f"{bn}.{k}"] for k in _BN), BN_EPS,
+                dtype_out=torch.float32, **FOLD,
+            )  # fmt: skip
+            put(name, w if cin is None else _pad_in(w, cin), b)
 
         def conv(name: str, key: str, cin: int | None = None) -> None:
             w = sd[key + ".weight"]
@@ -182,7 +185,7 @@ class Engine:
         )  # fmt: skip
 
     def conv_act(self, x: S, name: str, mode: int, stride: int = 1, out: S | None = None, r: S | None = None) -> S:
-        """act(conv(x) * s + t): one fused-epilogue CUTLASS conv where the operands allow it, else cuDNN + affine_act.
+        """act(conv(x) + t): one fused-epilogue CUTLASS conv where the operands allow it, else cuDNN + affine_act.
 
         mode: 0 none, 1 ReLU, 3 ReLU(ReLU(.) + r), 4 GELU (CUTLASS only)."""
         w = self.W.w[name]
@@ -191,14 +194,14 @@ class Engine:
         o = S(self._new(ho, wo, kk)) if out is None else out
         if o.c != kk or (o.h, o.w) != (ho, wo):
             raise ValueError(f"{name}: output slice {o.h}x{o.w}x{o.c} does not fit {ho}x{wo}x{kk}")
-        s, t = self.W.s.get(name), self.W.t.get(name)
+        t = self.W.t[name]
         key = (name, x.h, x.w, stride)  # the refusal depends on the geometry, not only on the layer
         if x.full and c == x.c and c % 8 == 0 and key not in self._unfusable:
             p = ho * wo
             cfg = narrow_cfg(p, kk, x.buf.device) if kk < 128 else (0 if p >= _BIG else 1)
             e = ConvEpiArgs(
                 2, mode, 0 if r is None else r.ptr, 0 if r is None else r.ctot, o.ptr, o.ctot, None, 0, None, None,
-                None if s is None else s.data_ptr(), None if t is None else t.data_ptr(), None, 0,
+                None, t.data_ptr(), None, 0,
             )  # fmt: skip
             if self.fused.conv(cfg, x.buf, w, (x.h, x.w), e, stride=stride):
                 return o
@@ -209,7 +212,7 @@ class Engine:
         if mode == 4:  # GELU exists only in the CUTLASS epilogue
             raise RuntimeError(f"{name}: CUTLASS does not take this conv and affine_act has no GELU")
         y = self.conv(x, name, stride)
-        self.affine(y, s, t, mode, out=o, r=r)
+        self.affine(y, None, t, mode, out=o, r=r)
         return o
 
     # ---- encoders

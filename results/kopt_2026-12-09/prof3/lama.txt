@@ -1,0 +1,59 @@
+USDT:2026-12-09 14:33:36 705908:705908 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-09 14:33:37 705908:705908 SyncActivityProfilerHandler.cpp:46] profiler_stop
+kernels full call 27.76 ms
+graphs: {'_share_inputs': (), '_capture_after': 3, '_capture_warmup': False, '_max': 1, '_stale': 64, '_seen_max': 64, '_calls': 0, '_pool': None, '_pool_device': None, '_stream': None, '_lock': <unlocked _thread.lock object at 0x72df9230dcd0>}
+entries 0 seen {}
+----------------------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+                                                                  Name    Self CPU %      Self CPU   CPU total %     CPU total  CPU time avg     Self CUDA   Self CUDA %    CUDA total  CUDA time avg    # of Calls  
+----------------------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+                                                      cudaLaunchKernel        22.13%      15.378ms        22.13%      15.378ms       5.734us       0.000us         0.00%       0.000us       0.000us          2682  
+                                                           aten::empty         9.98%       6.932ms        10.03%       6.969ms       4.476us       0.000us         0.00%       0.000us       0.000us          1557  
+                                                           aten::copy_         7.85%       5.451ms        18.91%      13.139ms      11.346us       6.417ms        10.77%       6.417ms       5.541us          1158  
+                                                             aten::add         5.77%       4.011ms         9.34%       6.491ms      14.424us       4.173ms         7.01%       4.173ms       9.273us           450  
+                                                        cuLaunchKernel         5.19%       3.602ms         5.19%       3.602ms       5.559us      39.458us         0.07%      39.458us       0.061us           648  
+                                                   cudaLaunchKernelExC         4.24%       2.946ms         4.24%       2.946ms       8.613us     317.247us         0.53%     317.247us       0.928us           342  
+                                               aten::cudnn_convolution         4.17%       2.896ms         6.89%       4.784ms      44.292us       7.920ms        13.30%       7.920ms      73.333us           108  
+                                                      aten::clamp_min_         3.49%       2.426ms         7.10%       4.929ms      10.810us       2.099ms         3.52%       2.099ms       4.603us           456  
+                                                             aten::mul         2.64%       1.831ms         4.37%       3.036ms      13.491us     920.476us         1.55%     920.476us       4.091us           225  
+                                               Activity Buffer Request         2.51%       1.746ms         2.51%       1.746ms       1.746ms       0.000us         0.00%       0.000us       0.000us             1  
+                                                 cudaDeviceSynchronize         2.15%       1.491ms         2.15%       1.491ms     745.739us       0.000us         0.00%       0.000us       0.000us             2  
+                                                        aten::_fft_c2r         2.12%       1.470ms        11.28%       7.840ms      72.589us       7.493ms        12.58%       8.299ms      76.842us           108  
+                                                        aten::_fft_r2c         2.11%       1.469ms         8.52%       5.922ms      54.832us       4.397ms         7.38%       4.853ms      44.935us           108  
+                                                           aten::slice         2.11%       1.468ms         3.23%       2.245ms       1.266us       0.000us         0.00%       0.000us       0.000us          1773  
+                                                       cudaMemcpyAsync         2.05%       1.422ms         2.05%       1.422ms      11.285us       0.000us         0.00%       0.000us       0.000us           126  
+                                                      aten::as_strided         1.77%       1.228ms         1.77%       1.228ms       0.495us       0.000us         0.00%       0.000us       0.000us          2481  
+                                                   aten::empty_strided         1.76%       1.220ms         1.76%       1.220ms       4.901us       0.000us         0.00%       0.000us       0.000us           249  
+                                                 cudaFuncGetAttributes         1.75%       1.217ms         1.75%       1.217ms       3.623us     248.672us         0.42%     248.672us       0.740us           336  
+----------------------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+Self CPU time total: 69.473ms
+Self CUDA time total: 59.557ms
+
+USDT:2026-12-09 14:33:41 705907:705907 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-09 14:33:41 705907:705907 SyncActivityProfilerHandler.cpp:46] profiler_stop
+portable full call 26.07 ms
+graphs: None
+----------------------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+                                                                  Name    Self CPU %      Self CPU   CPU total %     CPU total  CPU time avg     Self CUDA   Self CUDA %    CUDA total  CUDA time avg    # of Calls  
+----------------------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+                                                      cudaLaunchKernel        23.03%      20.121ms        23.03%      20.121ms       5.646us       0.000us         0.00%       0.000us       0.000us          3564  
+                                               aten::cudnn_convolution        16.09%      14.063ms        24.02%      20.990ms      31.517us      42.797ms        55.61%      42.797ms      64.261us           666  
+                                                           aten::copy_         6.17%       5.388ms        14.79%      12.922ms      11.159us       6.416ms         8.34%       6.416ms       5.540us          1158  
+                                                            aten::add_         5.28%       4.611ms         9.51%       8.308ms      12.308us       5.911ms         7.68%       5.911ms       8.757us           675  
+                                                    aten::_convolution         4.43%       3.869ms        40.57%      35.444ms      52.510us       0.000us         0.00%      51.310ms      76.014us           675  
+                                                           aten::empty         3.88%       3.387ms         3.92%       3.422ms       3.840us       0.000us         0.00%       0.000us       0.000us           891  
+                                                             aten::add         3.64%       3.182ms         6.24%       5.454ms      12.120us       4.146ms         5.39%       4.146ms       9.213us           450  
+                                                      aten::clamp_min_         2.29%       2.004ms         5.06%       4.424ms       9.701us       2.081ms         2.70%       2.081ms       4.564us           456  
+                                                        cuLaunchKernel         2.18%       1.902ms         2.18%       1.902ms       4.402us       0.000us         0.00%       0.000us       0.000us           432  
+                                                             aten::mul         2.15%       1.876ms         3.51%       3.070ms      13.646us     918.520us         1.19%     918.520us       4.082us           225  
+                                                 cudaDeviceSynchronize         2.09%       1.826ms         2.09%       1.826ms     913.200us       0.000us         0.00%       0.000us       0.000us             2  
+                                               Activity Buffer Request         2.02%       1.767ms         2.02%       1.767ms       1.767ms       0.000us         0.00%       0.000us       0.000us             1  
+                                                   cudaLaunchKernelExC         1.94%       1.698ms         1.94%       1.698ms       7.257us       0.000us         0.00%       0.000us       0.000us           234  
+                                                           aten::slice         1.93%       1.685ms         2.75%       2.401ms       1.354us       0.000us         0.00%       0.000us       0.000us          1773  
+                                                         aten::reshape         1.76%       1.534ms         6.00%       5.241ms       4.734us       0.000us         0.00%       1.502ms       1.357us          1107  
+                                                        aten::_fft_c2r         1.73%       1.512ms         9.11%       7.963ms      73.732us       7.460ms         9.69%       8.264ms      76.522us           108  
+                                                        aten::_fft_r2c         1.73%       1.509ms         6.84%       5.978ms      55.351us       4.392ms         5.71%       4.847ms      44.878us           108  
+                                                            aten::view         1.71%       1.491ms         1.71%       1.491ms       1.905us       0.000us         0.00%       0.000us       0.000us           783  
+----------------------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+Self CPU time total: 87.375ms
+Self CUDA time total: 76.955ms
+

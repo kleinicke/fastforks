@@ -1,0 +1,20 @@
+== head f5bfca443 2026-12-09 13:52:14
+== moge-2-vits-normal kernels 994x1482: before call 229 MiB, peak 605 MiB
+replayed peak 604 MiB; call-time tensors live at the peak:
+     112.3 MiB  kernels/pad_conv/__init__.py:186 bilinear
+     104.8 MiB  kernels/pad_conv/__init__.py:113 conv
+      91.7 MiB  kernels/dpt_fused/__init__.py:207 gemm
+      56.1 MiB  depth/models/moge/model.py:533 _run_levels_padded
+      10.5 MiB  depth/models/moge/model.py:551 head
+       0.0 MiB  _core/kernels.py:806 add
+       0.0 MiB  /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/nn/functional.py:2993 layer_norm
+== moge-2-vits-normal portable 994x1482: before call 121 MiB, peak 536 MiB
+replayed peak 534 MiB; call-time tensors live at the peak:
+     122.3 MiB  depth/models/moge/net.py:93 forward
+     111.8 MiB  depth/models/moge/net.py:88 forward
+      97.8 MiB  depth/models/moge/net.py:35 forward
+      61.1 MiB  /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/nn/modules/conv.py:560 _conv_forward
+       9.3 MiB  depth/models/moge/model.py:61 view_plane_uv
+       5.2 MiB  /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/nn/functional.py:2993 layer_norm
+       2.6 MiB  depth/models/moge/model.py:341 _trunk
+       2.6 MiB  depth/models/moge/net.py:130 forward

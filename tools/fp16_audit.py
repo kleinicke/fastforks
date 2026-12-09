@@ -17,16 +17,20 @@ import importlib
 import json
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 import torch
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
 
 FLOOR = Path(__file__).resolve().parents[1] / "docs" / "data" / "speed.jsonl"
 CONFIGS = (("portable32", "portable", torch.float32), ("portable16", "portable", None), ("kernels16", "kernels", None))
 
 
 def _floor() -> dict[str, tuple[str, int, int, int]]:
-    """ref -> (task, h, w, params-ish rank) of the kernels floor row on the 5060 Ti, smallest ms first."""
+    """Map ref -> (task, h, w, params-ish rank) of the kernels floor row on the 5060 Ti, smallest ms first."""
     best: dict[str, tuple[float, str, int, int]] = {}
     for line in FLOOR.read_text().splitlines():
         r = json.loads(line)
@@ -38,6 +42,16 @@ def _floor() -> dict[str, tuple[str, int, int, int]]:
     return {k: (v[1], v[2], v[3], int(v[0] * 1000)) for k, v in best.items()}
 
 
+def _children(x: object) -> Iterable[object]:
+    if isinstance(x, dict):
+        return x.values()
+    if isinstance(x, (list, tuple)):
+        return x
+    if dataclasses.is_dataclass(x) and not isinstance(x, type):
+        return [getattr(x, f.name) for f in dataclasses.fields(x)]
+    return vars(x).values() if hasattr(x, "__dict__") else ()
+
+
 def _flat(x: object, out: list[torch.Tensor]) -> None:
     if isinstance(x, torch.Tensor):
         if x.is_floating_point():
@@ -45,17 +59,8 @@ def _flat(x: object, out: list[torch.Tensor]) -> None:
     elif isinstance(x, np.ndarray):
         if x.dtype.kind == "f":
             out.append(torch.from_numpy(x.astype(np.float32)))
-    elif isinstance(x, dict):
-        for v in x.values():
-            _flat(v, out)
-    elif isinstance(x, (list, tuple)):
-        for v in x:
-            _flat(v, out)
-    elif dataclasses.is_dataclass(x) and not isinstance(x, type):
-        for f in dataclasses.fields(x):
-            _flat(getattr(x, f.name), out)
-    elif hasattr(x, "__dict__"):
-        for v in vars(x).values():
+    else:
+        for v in _children(x):
             _flat(v, out)
 
 
@@ -77,9 +82,12 @@ def _list() -> None:
         print(task, family, ref, h, w)
 
 
-def _row(ref: str, task: str, cfg: str, mode: str, dtype: torch.dtype | None, h: int, w: int, ref_out: list | None) -> dict:
+def _row(
+    ref: str, task: str, config: tuple[str, str, torch.dtype | None], hw: tuple[int, int], ref_out: list | None
+) -> dict:
     from fastforks._core.bench import BenchSize, bench_inputs  # noqa: PLC0415
 
+    (cfg, mode, dtype), (h, w) = config, hw
     rec: dict = {"ref": ref, "task": task, "config": cfg, "hw": [h, w]}
     model = None
     try:
@@ -127,8 +135,9 @@ def _run(args: argparse.Namespace) -> int:
             if h * w > args.max_px:
                 continue
             ref_out = None
-            for cfg, mode, dtype in CONFIGS:
-                rec = _row(ref, task, cfg, mode, dtype, h, w, ref_out)
+            for config in CONFIGS:
+                cfg = config[0]
+                rec = _row(ref, task, config, (h, w), ref_out)
                 outs = rec.pop("_outs", None)
                 if cfg == "portable32":
                     ref_out = outs

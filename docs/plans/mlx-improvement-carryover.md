@@ -1180,6 +1180,36 @@ after that one; filled = the run after. First call in s, never built / evicted /
 
 ## Tried and left (2026-12-08, M1 Pro 16 GB)
 
+- Unfolded 3 x 3 GEMM (`shared/mlx_unfold.py`) on other ports (2026-12-09, M1 Pro 16 GB). Micro-benchmark, float16,
+  median of 8 after 2 warm-ups, `mx.conv2d` ms / unfolded ms (ratio above 1: unfolded wins):
+
+  | map (pixels) | channels in -> out | conv2d | unfolded | ratio |
+  | --- | --- | --- | --- | --- |
+  | 64x48 (3072) | 256 -> 256 | | | 0.99-1.13 |
+  | 64x48 | 384 -> 384 / 512 -> 512 / 768 -> 768 | | | 1.20 / 1.24 / 1.27 |
+  | 64x48 | 1024 -> 1024 | 17.9 | 13.6 | 1.31 |
+  | 64x48 | 1536 -> 1536 | 50.5 | 35.5 | 1.42 |
+  | 64x48 | 1024 -> 128 / 1024 -> 64 | 2.53 / 1.40 | 2.67 / 1.72 | 0.95 / 0.82 |
+  | 44x76 (3344) | 1024 -> 1024 / 1024 -> 2048 | 19.5 / 39.9 | 15.0 / 29.4 | 1.30 / 1.36 |
+  | 64x64 (4096) | 384-768 channels (Winograd) | | | 0.68-0.83 |
+  | 64x64 | 1024 -> 1024 / 1536 -> 1536 | 36.3 / 99.4 | 18.1 / 47.4 | 2.01 / 2.10 |
+  | 96x64 (6144) | 1024 -> 1024 / 1536 -> 1536 | | | 1.43 / 1.44 |
+  | 80x60 (4800) | 1024 -> 1024 | 33.5 | 20.9 | 1.60 |
+  | 96x96 (9216) | 1024 -> 1024 / 1536 -> 1536 | 37.5 / 108.6 | 40.0 / 109.3 | 0.94 / 0.99 |
+  | 128x96 (12288) | 256-1536 channels | | | 0.43-0.85 |
+
+  Crossover: unfolded wins up to 3072 pixels from 384 channels in and 256 out, and up to 6144 pixels from 1024 channels
+  in and out (no Winograd there); it loses from about 4000 pixels with up to 768 channels (MLX's Winograd), on 9216+
+  pixels, with narrow outputs, and its 9x input memory is capped at 192 MiB (`worth`). Traced `mx.conv2d` of 62 ports
+  (fp16 portable, survey inputs; compiled graphs count once per trace; monster, foundationstereo, lingbot-map, pi3,
+  resplat, seedvr2, restoration, SD2-based and tracking ports not traced: large maps, outside the rule). None reaches
+  the 3 % bar: `metric3d-vit-large` 2.1 % (six 1024 -> 1024 convs on 44x76, 19.5 -> 15.1 ms each), `da3-large` 0.6 %,
+  `hrnet-w48-fcn` 0.5 %, `sapiens2-normal-0.4b` 0.4 % (its 128x96 768 -> 2048 conv is 82.6 vs 77.6 ms, outside the rule),
+  `unidepth` / `unik3d` 0.4 %, `mvsanywhere` 0.3 %, `omni-dc` 0.2 %, the rest 0 %. Sapiens2 seg / pose and Sapiens
+  heads have no 3 x 3 (per-phase transposed-conv GEMMs, 1 x 1); mmseg / UPerNet / DeepLab, SAM neck, maskformer pixel
+  decoder, flow and stereo ports have 256-channel or Winograd-sized maps. Not wired, nothing re-measured; the helper
+  keeps the Sapiens2 head (bit-identical to the inline version it replaced).
+
 - First-load (miss) phases of `sapiens2-seg-1b`, `megaflow`, `s2m2-xl`, `sapiens-seg-1b-goliath`, `sam-vit-h`
   (2026-12-09, M1 Pro 16 GB, external disk capped at about 0.84 GB/s). Every miss has a floor of read time plus write
   time; they are near it already. Sapiens2: read about 7 s, convert ~1 s beyond the read, write about 4 s. Kept: the
@@ -1340,6 +1370,35 @@ after that one; filled = the run after. First call in s, never built / evicted /
   its activation, so the resblock's `c5` and the last lateral stay unfused. Band size: 2^17 / 1.5 x 2^17 / 2^18 / 2.5 x 2^18
   px 3.87 / 3.78 / 3.88 / 3.78 s, peak 1801 / 1801 / 2095 / 2572 MB (1.5 x 2^17 would lower the peak 14 % and is within
   noise on time; not changed). RAFT GRU as one explicit GEMM: at most 1 ms of 42 per step.
+- Ranking of the survey rows against MPS (2026-12-09, M1 Pro 16 GB, matched mode and dtype): MLX is slower than MPS only
+  for the conv-bound Real-ESRGAN / SPAN / retinaface rows and for stale or noisy kernel rows; the memory excess rows are
+  mostly survey artifacts. Checked and left: `igev-plusplus-middlebury` kernels float16 7.75 s (survey row, 12-09): a
+  new-process run now gives kernels 5.43 s, portable 5.44 s (the other four checkpoints 5.4-5.6 s), so the row was
+  noise. `dinov2-vitl14-reg` float16 peak 2138 vs MPS 1566 MB: a cache-hit run now has 799 MB at load and 850 MB after
+  the calls (the row included a conversion). `sapiens2-normal-1b` peak 6147 vs 4677 MB: same, 3160 MB at load, 4681 MB
+  after the calls with a filled cache, equal to MPS (the row's load peak 4787 MB was a conversion). The Sapiens2
+  backbone is at the matmul ceiling (block 69.4 ms = qkv 9.7 + SDPA 15.4 + proj 3.4 + w12 25.7 + w3 12.9 + SwiGLU 2.1 ms,
+  all GEMMs at 4.5 TFLOP/s, SDPA 3.8), so only the head (0.52 s of 3.2 s) had slack: see the CHANGELOG (the two 3 x 3
+  convs on the 64 x 48 map as unfolded GEMMs, 151 -> 56 ms and 50 -> 29 ms; kept). The taps / unfolded form is slower
+  than `mx.conv2d` for maps of 12k pixels and more (128x96, 768 -> 2048: 81 vs 76 ms, 256x192, 512 -> 1024: 43 vs 106
+  ms; MLX's conv wins by Winograd there), so `IM2COL_PIXELS = 4096` keeps it to the two layers on the token grid.
+- `realplksr-nomoswebphoto-x4` float16 512x512 peak (1843 MB vs MPS 1368), 2026-12-09: the peak is the buffer cache the
+  runner asks for (`CACHE_MB = 1024`; MLX's own peak is 871 MB), a time / memory trade, not a leak. Warm / process peak
+  by cache limit (float16, new process): 1024 MB 904 ms / 1890 MB, 896 MB 934 / 1827, 768 MB 950 / 1824, 640 MB 956 /
+  1764, 512 MB 1138 / 1660, 256 MB 1161 / 1390. The cliff below 640 MB is the working set of the Winograd transients;
+  `FF_BAND_MB` 48 / 96 (smaller transformed bands, mx peak 801 / 871 MB) did not move it (640 MB: 1080 / 957 ms, 512 MB:
+  1121 / 1145 ms). 640 MB would be -6.7 % peak for +5.8 % time: not taken (neither equal speed nor a clear win).
+- Cold start / new-size ranking, conversion-cache miss and hit (2026-12-09, M1 Pro 16 GB, float16; the external volume had
+  20 MB free, so scratch caches and pytest temp went to the internal disk, with `stamps/` copied so the checkpoint hash
+  stamp was not recomputed: without it `sam-vit-h` spent 3.05 s of 5.8 s hashing the 2.5 GB file once). Hit: every load
+  is at the disk's 0.84 GB/s read floor, first call minus warm 0.01-0.11 s with filled caches (rows above), nothing
+  to do. New size: `romav2` portable float16 survey row (second shape 5.86 s vs 5.44) was noise: it resizes to a fixed
+  internal size, 768x1024 / 576x768 / 480x640 all 5.30-5.37 s, first call +0.09-0.11 s (the first run after another
+  model +0.6 s = evicted libraries and a cold file). Miss, `sam-vit-h` (cProfile of the load, 2.4 s warm page cache,
+  async write 1.0 s after): `np.ascontiguousarray` of the float64 copy `arr` made of each tensor 1.0 s, `convert` 0.27,
+  torch import 0.35, the rest the checkpoint. Fixed: float32 tensors go over directly (`mlx_sam_heads._numpy`), see
+  the CHANGELOG. Open, same pattern (`.double().cpu().numpy()` then a float32 copy) in about 130 other converters,
+  worth 0.1-0.4 s per GB of checkpoint on a miss each; not touched (each changes its own cache key).
 
 ### Dead ends found while ranking MLX vs MPS (2026-12-09, M1 Pro 16 GB)
 

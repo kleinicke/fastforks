@@ -28,7 +28,7 @@ CASES = {  # name: (module factory, input channels)
 }
 
 
-def _bn(conv: nn.Module, affine: bool = True) -> nn.Module:
+def _bn(conv: nn.Module, *, affine: bool = True) -> nn.Module:
     n = conv.out_channels
     bn = (nn.BatchNorm3d if isinstance(conv, (nn.Conv3d, nn.ConvTranspose3d)) else nn.BatchNorm2d)(n, affine=affine)
     g = torch.Generator().manual_seed(n)
@@ -49,13 +49,13 @@ def _core(conv: nn.Module, bn: nn.Module, **kw):
     )  # fmt: skip
 
 
-def _shape(conv: nn.Module, w: torch.Tensor, groups_ok: bool = False) -> tuple[int, ...]:
+def _shape(conv: nn.Module, w: torch.Tensor) -> tuple[int, ...]:
     if isinstance(conv, (nn.ConvTranspose2d, nn.ConvTranspose3d)):
         return (1, -1) + (1,) * (w.dim() - 2)  # (Cin, Cout / groups, k...): right for groups == 1 only
     return (-1,) + (1,) * (w.dim() - 1)
 
 
-def _generic(conv: nn.Module, bn: nn.Module, dt: torch.dtype, div: bool, centered: bool):
+def _generic(conv: nn.Module, bn: nn.Module, dt: torch.dtype, *, div: bool, centered: bool):
     """Verbatim op order of the shipped folds (foundationstereo, _optimize/fold, defom, raft_stereo, recover, ...)."""
     g, beta, m, v = (t.to(dt) for t in (bn.weight.data, bn.bias.data, bn.running_mean, bn.running_var))
     s = g / torch.sqrt(v + bn.eps) if div else g * torch.rsqrt(v + bn.eps)
@@ -76,7 +76,7 @@ def _fold64(conv: nn.Module, bn: nn.Module):
 
 
 def _detection(conv: nn.Module, bn: nn.Module):
-    """detection/_fold.py: float64 `g * rsqrt(v + eps)`, no conv bias, `w.double() * s` rounded once to the weight dtype."""
+    """detection/_fold.py: float64 `g * rsqrt(v + eps)`, no conv bias, `w.double() * s`, rounded once."""
     from fastforks.detection._fold import fold_bn_into  # noqa: PLC0415
 
     sd = {f"bn.{k}": v for k, v in bn.state_dict().items()} | {"conv.weight": conv.weight.data}
@@ -103,53 +103,53 @@ KINDS_ALL = list(CASES)
 KINDS_PLAIN = ["conv", "conv_nobias", "depthwise", "grouped", "conv3d"]
 VARIANTS = {
     "f32_rsqrt_shift": (
-        dict(),
-        lambda c, b: _generic(c, b, torch.float32, False, False),
+        {},
+        lambda c, b: _generic(c, b, torch.float32, div=False, centered=False),
         [k for k in KINDS_ALL if "grouped" not in k or k == "grouped"],
         torch.float32,
     ),
     "f32_div_shift": (
-        dict(div=True),
-        lambda c, b: _generic(c, b, torch.float32, True, False),
+        {"div": True},
+        lambda c, b: _generic(c, b, torch.float32, div=True, centered=False),
         KINDS_PLAIN,
         torch.float32,
     ),
     "f32_rsqrt_centered": (
-        dict(order="centered"),
-        lambda c, b: _generic(c, b, torch.float32, False, True),
+        {"order": "centered"},
+        lambda c, b: _generic(c, b, torch.float32, div=False, centered=True),
         KINDS_PLAIN,
         torch.float32,
     ),
     "f32_div_centered": (
-        dict(div=True, order="centered"),
-        lambda c, b: _generic(c, b, torch.float32, True, True),
+        {"div": True, "order": "centered"},
+        lambda c, b: _generic(c, b, torch.float32, div=True, centered=True),
         KINDS_PLAIN,
         torch.float32,
     ),
     "f64_div_shift": (
-        dict(dtype=torch.float64, div=True),
-        lambda c, b: _generic(c, b, torch.float64, True, False),
+        {"dtype": torch.float64, "div": True},
+        lambda c, b: _generic(c, b, torch.float64, div=True, centered=False),
         KINDS_PLAIN,
         torch.float64,
     ),
     "f64_rsqrt_shift": (
-        dict(dtype=torch.float64),
-        lambda c, b: _generic(c, b, torch.float64, False, False),
+        {"dtype": torch.float64},
+        lambda c, b: _generic(c, b, torch.float64, div=False, centered=False),
         KINDS_PLAIN,
         torch.float64,
     ),
     "torch_fuse": (
-        dict(order="torch"),
+        {"order": "torch"},
         _torch_fuse,
         [k for k in KINDS_ALL if k != "convT_grouped"],
         torch.float32,
     ),  # torch fails on grouped ConvTranspose
 }
 REAL = {  # shipped function called as is: (kwargs of the core, function, convs)
-    "blocks._fold64": (dict(dtype=torch.float64, div=True), _fold64, ["conv", "conv_nobias", "depthwise", "grouped"]),
-    "detection.fold_bn_into": (dict(dtype=torch.float64), _detection, ["conv_nobias", "depthwise"]),
-    "recover._fold": (dict(div=True, order="centered"), _recover, ["conv", "conv_nobias"]),
-    "cnn_kernels.fold_bn": (dict(), _cnn_kernels, ["conv", "conv_nobias", "depthwise", "grouped"]),
+    "blocks._fold64": ({"dtype": torch.float64, "div": True}, _fold64, ["conv", "conv_nobias", "depthwise", "grouped"]),
+    "detection.fold_bn_into": ({"dtype": torch.float64}, _detection, ["conv_nobias", "depthwise"]),
+    "recover._fold": ({"div": True, "order": "centered"}, _recover, ["conv", "conv_nobias"]),
+    "cnn_kernels.fold_bn": ({}, _cnn_kernels, ["conv", "conv_nobias", "depthwise", "grouped"]),
 }
 
 
@@ -225,7 +225,7 @@ def test_real_shipped_function(name: str, kind: str) -> None:
 
 
 def test_rsqrt_is_one_over_sqrt_on_cpu() -> None:
-    """The reference text (numpy / MLX `1 / sqrt` in the same dtype) equals torch CPU rsqrt: the CPU fold is portable."""
+    """The reference text (numpy / MLX `1 / sqrt` in the same dtype) equals CPU rsqrt: the CPU fold is portable."""
     import numpy as np  # noqa: PLC0415
 
     for dt in (np.float32, np.float64):
@@ -239,7 +239,7 @@ def test_equals_eval_bn(name: str) -> None:
     torch.manual_seed(1)
     for affine in (True, False):
         conv = CASES[name]().eval()
-        bn = _bn(conv, affine)
+        bn = _bn(conv, affine=affine)
         w, b = _core(conv, bn)
         x = torch.randn(2, conv.in_channels, *([9] * (3 if "3d" in name else 2)))
         with torch.no_grad():
@@ -265,16 +265,17 @@ _AFFINE_BN = [True, False]
 
 @pytest.mark.parametrize("affine", _AFFINE_BN)
 @pytest.mark.parametrize("name", [k for k in CASES if k != "convT_grouped"])
-def test_fuse_conv_bn_is_torch_fuse_conv_bn_eval(name: str, affine: bool) -> None:
+def test_fuse_conv_bn_is_torch_fuse_conv_bn_eval(name: str, *, affine: bool) -> None:
     """`fuse_conv_bn` replaced `fuse_conv_bn_eval` / `fuse_conv_bn_weights` (module, dtype, grads, f16 cast).
 
-    psmnet, cas_gwcnet, las2, lwdetr, nlf; 2026-12-09: cfnet, dat, dedode, loma, romav1, romav2, omni_dc, zipdepth, mmseg.
+    psmnet, cas_gwcnet, las2, lwdetr, nlf; 2026-12-09: cfnet, dat, dedode, loma, romav1, romav2, omni_dc, zipdepth,
+    mmseg.
     """
     from fastforks.shared.bn_fold import fuse_conv_bn  # noqa: PLC0415
 
     torch.manual_seed(0)
     conv = CASES[name]().eval()
-    bn = _bn(conv, affine)
+    bn = _bn(conv, affine=affine)
     transposed = isinstance(conv, (nn.ConvTranspose2d, nn.ConvTranspose3d))
     ref = fuse_conv_bn_eval(conv, bn, transpose=transposed)
     new = fuse_conv_bn(conv, bn)
@@ -288,7 +289,7 @@ def test_fuse_conv_bn_is_torch_fuse_conv_bn_eval(name: str, affine: bool) -> Non
 
 
 def test_defom_fold_is_old_code() -> None:
-    """defom_stereo kernels `_fold`: float32 `g / sqrt`, shift order, rounded once to the conv dtype (conv bias or not)."""
+    """defom_stereo kernels `_fold`: float32 `g / sqrt`, shift order, rounded once to the conv dtype (any conv bias)."""
     import copy  # noqa: PLC0415
 
     from fastforks.stereo.models.defom_stereo.kernels.encoder import _fold  # noqa: PLC0415
@@ -296,7 +297,7 @@ def test_defom_fold_is_old_code() -> None:
     for kind, affine in [("conv", True), ("conv_nobias", True), ("conv", False), ("conv_nobias", False)]:
         torch.manual_seed(0)
         conv = CASES[kind]()
-        bn = _bn(conv, affine)
+        bn = _bn(conv, affine=affine)
         with torch.no_grad():  # the pre-switch code, verbatim
             s = (bn.weight.float() if bn.affine else 1) / torch.sqrt(bn.running_var.float() + bn.eps)
             b = (bn.bias.float() if bn.affine else 0) - bn.running_mean.float() * s
@@ -374,7 +375,7 @@ def test_igev_bn_affine_is_old_code(family: str) -> None:
     except ImportError as e:
         pytest.skip(str(e))
     bn = _rand_bn(37)
-    s, t = mod._bn_affine(bn)  # noqa: SLF001
+    s, t = mod._bn_affine(bn)
     s0 = bn.weight.float() * torch.rsqrt(bn.running_var.float() + bn.eps)
     assert torch.equal(s, s0)
     assert torch.equal(t, bn.bias.float() - bn.running_mean.float() * s0)
@@ -403,7 +404,7 @@ def test_zipdepth_bn_affine_is_old_code() -> None:
 
 
 @pytest.mark.parametrize("own", [False, True])
-def test_rtmo_fold_is_old_code(own: bool) -> None:
+def test_rtmo_fold_is_old_code(*, own: bool) -> None:
     from fastforks.pose.models.rtmo import net  # noqa: PLC0415
 
     torch.manual_seed(1)
@@ -412,7 +413,7 @@ def test_rtmo_fold_is_old_code(own: bool) -> None:
         w = torch.randn(shape)
         cb = torch.randn(8) if own else None
         sd = {f"x.{k}": v for k, v in bn_mod.state_dict().items()}
-        w2, b2 = net._fold(w, sd, "x", 1e-5, cb)  # noqa: SLF001
+        w2, b2 = net._fold(w, sd, "x", 1e-5, cb)
         scale = sd["x.weight"].double() / (sd["x.running_var"].double() + 1e-5).sqrt()
         bias = sd["x.bias"].double() - sd["x.running_mean"].double() * scale
         if cb is not None:
@@ -427,7 +428,7 @@ def test_vitpose_fold_bn_is_old_code() -> None:
     bn_mod = _rand_bn(8)
     w = torch.randn(5, 8, 4, 4)  # ConvTranspose2d: (in, out, k, k)
     sd = {f"x.{k}": v for k, v in bn_mod.state_dict().items()}
-    w2, b2 = net._fold_bn(sd, "x", w)  # noqa: SLF001
+    w2, b2 = net._fold_bn(sd, "x", w)
     s = sd["x.weight"].double() / (sd["x.running_var"].double() + net.BN_EPS).sqrt()
     assert torch.equal(w2, (w.double() * s[None, :, None, None]).float())
     assert torch.equal(b2, (sd["x.bias"].double() - sd["x.running_mean"].double() * s).float())
@@ -448,7 +449,7 @@ def test_rcnn_fold_frozen_bn_is_old_code(dtype: torch.dtype) -> None:
 
 
 @pytest.mark.parametrize("transposed", [False, True])
-def test_patchmatchnet_fold_is_old_code(transposed: bool) -> None:
+def test_patchmatchnet_fold_is_old_code(*, transposed: bool) -> None:
     from fastforks.multiview.models.patchmatchnet.model import _fold  # noqa: PLC0415
 
     bn = _rand_bn(8)
@@ -472,7 +473,7 @@ def test_ppocrv5_bn_scale_shift_is_old_code() -> None:
 
 
 @pytest.mark.parametrize("bias", [False, True])
-def test_litemla_fold_is_old_code(bias: bool) -> None:
+def test_litemla_fold_is_old_code(*, bias: bool) -> None:
     """`FastLiteMLA` proj fold (_optimize/blocks.py, 2026-12-09 on the core): float32 `g / sqrt`, centered, to fp16."""
     from timm.models.efficientvit_mit import LiteMLA  # noqa: PLC0415
 
@@ -492,13 +493,70 @@ def test_litemla_fold_is_old_code(bias: bool) -> None:
     assert torch.equal(f.b_p, b.half())
 
 
+@pytest.mark.parametrize("kind", KINDS_ALL)
+@pytest.mark.parametrize("kw", [{}, {"dtype": torch.float64, "div": True, "order": "centered"}, {"order": "torch"}])
+def test_fold_bn_in_place(kind: str, kw: dict) -> None:
+    """`bn_fold.fold_bn`: the core's (w', b') in the conv (bias added if missing); the BatchNorm an exact identity."""
+    from fastforks.shared.bn_fold import fold_bn  # noqa: PLC0415
+
+    torch.manual_seed(0)
+    conv = CASES[kind]()
+    bn = _bn(conv)
+    w, b = _core(conv, bn, dtype_out=torch.float32, **kw)
+    fold_bn(conv, bn, **kw)
+    assert torch.equal(conv.weight.data, w)
+    assert torch.equal(conv.bias.data, b)
+    x = torch.randn(2, bn.num_features, *[3] * (w.dim() - 2))
+    assert torch.equal(bn(x), x)
+    conv, beta = CASES[kind](), torch.randn(bn.num_features)  # a pre-folded file's stand-in: b' = b + beta, not aliased
+    bn.running_mean.fill_(-0.0), bn.running_var.fill_(1), bn.weight.data.fill_(1), bn.bias.data.copy_(beta)
+    b = beta if conv.bias is None else conv.bias.data + beta
+    fold_bn(conv, bn, **kw)
+    assert torch.equal(conv.bias.data, b)
+
+
+def test_timm_conv_norm_fuse_is_the_core() -> None:
+    """`_optimize.fold.reparam`: a timm conv-BatchNorm `fuse()` (also called inside RepVggDw.fuse) folds with the core
+    (`fuse_conv_bn`), within float32 rounding of timm's own; a pre-folded file's stand-in fuses to the conv exactly."""
+    import copy  # noqa: PLC0415
+    import functools  # noqa: PLC0415
+
+    from timm.models.repvit import ConvNorm, RepVggDw  # noqa: PLC0415
+
+    from fastforks._optimize.fold import reparam  # noqa: PLC0415
+    from fastforks.shared.bn_fold import fuse_conv_bn  # noqa: PLC0415
+
+    torch.manual_seed(0)
+    m = RepVggDw(16, 3).eval()
+    m.conv.bn = _rand_bn(16)
+    m.bn = _rand_bn(16)
+    timm_fused, core = copy.deepcopy(m).fuse(), copy.deepcopy(m)
+    core.conv.fuse = functools.partial(fuse_conv_bn, core.conv.c, core.conv.bn)
+    core = core.fuse()
+    x = torch.randn(1, 16, 8, 8)
+    y = m(x)
+    root = nn.Sequential(m)
+    assert reparam(root)
+    assert torch.equal(root[0].weight, core.weight)
+    assert torch.equal(root[0].bias, core.bias)
+    torch.testing.assert_close(core.weight, timm_fused.weight, rtol=1e-5, atol=1e-6)
+    torch.testing.assert_close(root(x), y, rtol=1e-5, atol=1e-5)
+    s = ConvNorm(16, 16, 3, 1, 1).eval()
+    s[1].running_mean.fill_(-0.0)  # stand-in: gamma 1, var 1, mean -0.0, beta = b'
+    s[1].bias.data.normal_()
+    root = nn.Sequential(s)
+    reparam(root)
+    assert torch.equal(root[0].weight, s[0].weight)
+    assert torch.equal(root[0].bias, s[1].bias)
+
+
 def test_fold_tool_writes_a_file_that_folds_to_the_same_tensors(tmp_path) -> None:
     """tools/fp16_autokeep.py --fold: recorded folds (one conv with, one without bias; the runtime swaps `.data` after
     the fold) are found in the file, written without the BatchNorms and read back to the same folded tensors."""
-    import fp16_autokeep as ak  # noqa: PLC0415 - tools/, on the test path
     from safetensors import safe_open  # noqa: PLC0415
     from safetensors.torch import save_file  # noqa: PLC0415
 
+    import fp16_autokeep as ak  # noqa: PLC0415 - tools/, on the test path
     from fastforks.shared import bn_fold  # noqa: PLC0415
 
     def net() -> nn.Sequential:
@@ -524,11 +582,11 @@ def test_fold_tool_writes_a_file_that_folds_to_the_same_tensors(tmp_path) -> Non
             out += [w, b]
         return out
 
-    bn_fold._record = []  # noqa: SLF001
+    bn_fold._record = []
     try:
         want = folded(load_state_dict(src))
     finally:
-        records, bn_fold._record = bn_fold._record, None  # noqa: SLF001
+        records, bn_fold._record = bn_fold._record, None
     folds = ak.match_folds(records, load_state_dict(src))
     assert folds.keys() == {"1", "3"}
     assert (folds["1"]["b"], folds["3"]["b"]) == ("0.bias", None)
@@ -549,7 +607,7 @@ def test_fold_tool_writes_a_file_that_folds_to_the_same_tensors(tmp_path) -> Non
     ],
 )
 def test_fold_tool_keeps_the_smaller_identical_copy(tmp_path, folded, plain, choice) -> None:
-    """tools/fp16_autokeep.py --fold: a folded copy is written only when bit-identical and smaller than the unfolded one."""
+    """tools/fp16_autokeep.py --fold: a folded copy is kept only if bit-identical and smaller than the unfolded one."""
     import fp16_autokeep as ak  # noqa: PLC0415 - tools/, on the test path
 
     out, alt = tmp_path / "x-fp16.safetensors", tmp_path / "x-unfolded-fp16.safetensors"

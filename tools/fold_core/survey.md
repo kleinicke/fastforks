@@ -137,8 +137,22 @@ Left as they are (reason):
 - Epilogue scale/shift engines (raft_stereo / sea_raft kernels, `shared/raft_engine`, dinov2_linear and segformer f64 head
   folds): centered `g / sqrt` s/t, no core variant; they ignore stand-ins, so `fp16_autokeep --fold` never pre-folds
   their BatchNorms (its per-mode digest check drops them).
-- coatnet: kernels-only fold of a pre-activation BN (BN before the conv: input side); portable runs the BN. las2:
-  portable folds, kernels keeps the BN as an epilogue s/t (`FusedConvBN`). Pre-folding either needs equal numerics in
-  both modes (a kernels change in shared cnn_kernels, not bit-identical), so they stay unfolded in files.
+- coatnet: kernels-only fold of a pre-activation BN (BN before the conv: input side); portable runs the BN. A
+  pre-folded file needs an input-side core variant and `match_folds` support for it.
+
+Both modes fold through the core (second block, 2026-12-09; goldens pass in both modes, small fp32 / fp16 rounding
+changes within the golden tolerances):
+- memfof: `_fold_batchnorms` (core `fold_bn`) moved from Kernels into Portable.
+- sea-raft: Portable folds the encoder BatchNorms (`fold_bn`, f64 `g / sqrt`, centered = the engine's old arithmetic);
+  the kernels engine folds through `fold_conv_bn` with the same `FOLD` (w' rounded f64 -> f32 -> f16, was f64 -> f16)
+  and applies `conv + t` (no `s` in the epilogue).
+- las2: kernels folds the BatchNorms in place first (`fold_batchnorms(keep_bn=True)`, the portable arithmetic), so
+  `FusedConvBN` sees identity BNs.
+- timm `ConvNorm`-style `Sequential(conv, BatchNorm)` with `fuse()` (repvit, shvit, tinyvit): `_optimize.fold.reparam`
+  points `fuse` at `bn_fold.fuse_conv_bn` (also used by RepVggDw / SHViT Residual fuse).
+- `bn_fold.fold_bn` (moved from cnn_kernels) is the in-place fold; a stand-in BN's beta is copied (it was returned
+  as the same tensor, which the identity reset then zeroed: a pre-folded bias-less conv lost its shift; no prepared file goes through `fold_bn`).
+memfof and sea-raft still get no float16 copy: their portable mode runs fp32 weights under autocast, so a float16 file
+cannot serve identical tensors (sea-raft-m: 0.2 % saving with every conv kept).
 - lvface (Linear-BN-Linear-BN head into one Linear, input side) and lama `_fold` (one BN over a sum of convs): not a
   single conv+BN output fold; same arithmetic as `bn_scale_shift(div=True)`, no file-size gain.

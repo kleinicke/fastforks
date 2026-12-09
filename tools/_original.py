@@ -1048,16 +1048,14 @@ def _vitpose(a: Any, full: str) -> Any:  # noqa: ANN401
     return call
 
 
-def _nlf(a: Any, full: str, fp16: bool) -> Any:  # noqa: FBT001  # noqa: ANN401
+def _nlf(a: Any, full: str, fp16: bool) -> Any:  # noqa: ANN401, FBT001 - the adapter's build(ref, fp16) signature
     """Upstream's crop model and `_estimate_poses_batched` (`tools/golden/nlf.py`, `FF_NLF_REPO`), network float32.
 
-    The image is uint8 CHW on the GPU; the author's crop warp, network, decode and absolute reconstruction are inside the
-    timed call; the localizer field's weights are evaluated once at build (as upstream). The multi-person TorchScript
-    (AGPL detector, SMPL fitting) is not used: the boxes are given.
+    The image is uint8 CHW on the GPU; the author's crop warp, network, decode and absolute reconstruction are inside
+    the timed call; the localizer field's weights are evaluated once at build (as upstream). The multi-person
+    TorchScript (AGPL detector, SMPL fitting) is not used: the boxes are given.
     """
     import tempfile  # noqa: PLC0415
-
-    import torch  # noqa: PLC0415
 
     from fastforks._core import registry  # noqa: PLC0415
 
@@ -1081,7 +1079,10 @@ def _nlf(a: Any, full: str, fp16: bool) -> Any:  # noqa: FBT001  # noqa: ANN401
         crop.half()
         weights = {k: v.half() for k, v in weights.items()}
         precision = "float16 (network and field weights)"
-    a.note = f"upstream crop warp + EfficientNetV2-L ({precision}) + decode + reconstruction (tools/golden/nlf.py), boxes given"
+    a.note = (
+        f"upstream crop warp + EfficientNetV2-L ({precision}) + decode + reconstruction (tools/golden/nlf.py), "
+        "boxes given"
+    )
 
     def call(image: Any, boxes: Any) -> Any:  # noqa: ANN401 - uint8 CHW CUDA tensor, [P, 5] xywh + score
         return g.estimate(host, weights, image[None], [boxes])

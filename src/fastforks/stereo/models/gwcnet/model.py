@@ -11,13 +11,13 @@ from fastforks._core.tracing import exporting_for_mlx
 from fastforks.kernels import cfnet_volume, cudnn_hacc
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
+from fastforks.stereo._regress import upsample_softmax_regress
 from fastforks.stereo._runner import Forward, Runner
 from fastforks.stereo._volume import stacked_volume
 
 from .net.gwcnet import GwcNet
 from .net.submodule import groupwise_correlation
 from .params import Params
-from .regress import upsample_softmax_regress
 
 if TYPE_CHECKING:
     from fastforks.stereo._runner import Context

@@ -441,7 +441,8 @@ def _decode(dec: Any, tokens: torch.Tensor, b: int, gh: int, gw: int) -> torch.T
     """Upstream `RAFTDepthNormalDPT5.forward` (eval): depth, confidence, normal `[B, 1 + 1 + 3, H, W]`.
 
     Without the NaN / Inf logging (each check is a device sync) and without upsampling the intermediate iterations
-    (only the last one is returned).
+    (only the last one is returned). Each stage's inputs are dropped once read: the peak is the final upsampling,
+    where upstream still holds the encoder features, the context and the GRU states.
     """
     r, c = dec.num_register_tokens, dec.in_channels[0]
     feats = [[tokens[:, 1 + r :].view(b, gh, gw, c), tokens[:, : 1 + r].reshape(b, 1, 1, c * (1 + r))]] * 4
@@ -455,8 +456,10 @@ def _decode(dec: Any, tokens: torch.Tensor, b: int, gh: int, gw: int) -> torch.T
     flow = torch.cat((depth, ref[:, -2:-1], normal), dim=1).float()
 
     cnet = dec.context_feature_encoder(enc[::-1])
+    del feats, enc, ref, fm, prob
     net = [torch.tanh(x[0]) for x in cnet]
     inp = [torch.relu(x[1]) for x in cnet]
+    del cnet
     zqr = dec.context_zqr_convs
     inp = [_gate_context(conv(i)) for i, conv in zip(inp, zqr, strict=False)]
     ub = dec.update_block
@@ -468,6 +471,7 @@ def _decode(dec: Any, tokens: torch.Tensor, b: int, gh: int, gw: int) -> torch.T
         else:
             mask, delta = _iteration_fused(ub, levels, net, flow, return_mask=i + 1 == dec.iters)
         flow = flow + delta
+    del levels, net, inp
     up = dec.upsample_flow(flow, mask)
     depth = dec.clamp(up[:, :1] * dec.regress_scale + dec.max_val)
     return torch.cat([depth, up[:, 1:2], norm_normalize(up[:, 2:])[:, :3]], 1)

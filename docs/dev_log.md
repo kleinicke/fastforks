@@ -37,7 +37,7 @@ Read: `files.locate(half=)`, `tools/convert_fp16.py`, `flatten_checkpoint.py`, `
   card hashes are unchanged, only new conversions use the new layout. mlx is not installable here: checked by header.
 - Fallbacks: float16 copy missing / failed download / bad hash -> logged, float32 file (`test_fp16_weights.py`);
   offline never fetches the copy; sizes and SHA-256 are verified for every file (stamp cache for repeats).
-- 2026-12-08 — `dev/v0.4.1`: parallel CPU suite: `FF_WORKERS=4 review/cpu_tests.sh <worktree> <unit> [args]` runs pytest-xdist (`-n 4 --dist loadgroup`, still one 20 GB unit and one cpuslot, OMP/MKL threads 16/N); `tests/conftest.py` puts every ref block of a `LOAD_ONCE` module in one `xdist_group` (each model loads once) and every other module in one group per module; `FF_DESELECT_FILE=<file of node ids>` skips tests that already passed in an earlier run. Measured with the slow tests: 15 240 tests (8711 passed, 6529 skipped, 2 failed) in 30 min 26 s on 4 workers vs about 1.5 h serial (and the serial run had only reached 12 % in that time); worker RSS up to 5.6 GB, cgroup anon about 11-12 GB of the 20 GB cap, no OOM. The run came after a stopped serial run: its 3987 passed/skipped tests (7b465ee84) were deselected, not rerun; later changes (e826585d7 test-only, xdist/conftest/script, nlf grid_sample) cannot affect them except via the conftest hook. Failures: nlf `F.grid_sample` now uses the shared sampler (lint test); gem-x-body@1 golden file in `golden/` is the CPU self-reference from d117dc1fb while `golden.toml` has the sha of the NVIDIA-code golden (merge ec8459c32): needs regenerating from NVIDIA's code, open.
+- 2026-12-08 — `dev/v0.4.1`: parallel CPU suite: `FF_WORKERS=4 review/cpu_tests.sh <worktree> <unit> [args]` runs pytest-xdist (`-n 4 --dist loadgroup`, still one 20 GB unit and one CPU slot, OMP/MKL threads 16/N); `tests/conftest.py` puts every ref block of a `LOAD_ONCE` module in one `xdist_group` (each model loads once) and every other module in one group per module; `FF_DESELECT_FILE=<file of node ids>` skips tests that already passed in an earlier run. Measured with the slow tests: 15 240 tests (8711 passed, 6529 skipped, 2 failed) in 30 min 26 s on 4 workers vs about 1.5 h serial (and the serial run had only reached 12 % in that time); worker RSS up to 5.6 GB, cgroup anon about 11-12 GB of the 20 GB cap, no OOM. The run came after a stopped serial run: its 3987 passed/skipped tests (7b465ee84) were deselected, not rerun; later changes (e826585d7 test-only, xdist/conftest/script, nlf grid_sample) cannot affect them except via the conftest hook. Failures: nlf `F.grid_sample` now uses the shared sampler (lint test); gem-x-body@1 golden file in `golden/` is the CPU self-reference from d117dc1fb while `golden.toml` has the sha of the NVIDIA-code golden (merge ec8459c32): needs regenerating from NVIDIA's code, open.
 
 ## GPU suite runner (2026-12-08)
 
@@ -46,7 +46,7 @@ Read: `files.locate(half=)`, `tools/convert_fp16.py`, `flatten_checkpoint.py`, `
 SSD). Small tests run in up to 6 pytest processes at once (VRAM budget 11 GB, RAM guard 21 GB, threads = cores/workers);
 big refs (> 3 GB peak, from `peak_reserved_mb` in `docs/data/*.jsonl`) and timed / measured tests (files using
 perf_counter, peak-memory or graph APIs, plus `tools/gpu_suite_classes.toml`) run one at a time afterwards; whatever failed
-in parallel is rerun alone (`DIFF-PASSED` = failed parallel, passes alone). One `shared/bin/gpulock` per group of ~4 min.
+in parallel is rerun alone (`DIFF-PASSED` = failed parallel, passes alone). One GPU lock per group of ~4 min.
 The log has one `PASSED|FAILED|ERROR|SKIPPED <nodeid>` line per test plus unit/group lines with peak RAM / VRAM;
 units are sized by estimated seconds (`--times`/`--skip-done` logs give seconds per test, `--chunk-sec` 150) and get a timeout of 3x their estimate (min 420 s, max 1800 s); a timed-out test is `TIMEOUT`, not a failure, and is rerun alone with its measured time. Correctness-only files (`correctness_files` in the toml) run big refs in the parallel lane with a capped VRAM estimate. `--skip-done LOG` (repeatable) resumes (a bare `tests/x.py` line skips the file). `--dry-run` prints the classification.
 
@@ -119,7 +119,12 @@ and peak memory unchanged (6 refs, both modes). Not uploaded: files, sha256 and 
 `results/fp16_fold/manifest.jsonl` (README there). The tool also makes the unfolded float16 copy and keeps
 the smaller one (`choice` in the manifest): folding can lose where an fp16-exact conv must stay float32. The torch
 `fuse_conv_bn_eval` / `fuse_conv_bn_weights` users and the LiteMLA kernels fold now go through the shared core
-(bit-identical); kernels-only or portable-only folds (coatnet, las2) and the s/t-epilogue engines stay at runtime.
+(bit-identical). Follow-up: memfof, sea-raft (its kernels `conv_bn`), las2 and timm's ConvNorm `fuse` (repvit, shvit)
+fold through the core in both modes (`bn_scale_shift` no longer aliases a float32 beta: memfof's folds had failed);
+repvit (9 refs, -16..-24 %) and shvit (4, -41..-47 %) pass the 15 % bar (13 new files, 420 MB), las2 ~1 %, memfof and
+sea-raft (autocast) < 0.3 %; goldens 102/102, verify 26/26 max |diff| 0, runtime speed and peak memory unchanged.
+coatnet_rmlp_2 has no portable fold; its kernels "+83 MB over portable" is the relative-position bias cache
+(138.6 MB, both modes) measured against a portable floor row from before the cache (now kernels 406 < portable 435 MB).
 
 ## ViT classifiers: cuBLAS token GEMMs in graph replays (2026-12-09)
 
@@ -195,3 +200,159 @@ sample): its float32 7-channel path is slower than `grid_sample` (0.8 ms per sid
 fp16 input: -94 MB peak, but 19.5 vs 18.8 ms (the warp kernel and the timestep / flow / mask slice writes). Kept as
 is; a dedicated warp-into-block-input kernel (both sides, all 28 channels in one pass) would be the next step.
 `results/kopt_2026-12-09/rife/` (ab.sh, prof_k.py).
+
+## Drifted near-duplicates across families unified (2026-12-09)
+
+Identical-AST scan of top-level defs across families (`results/kopt_2026-12-09/dedup3/scan.py`), each copy moved onto
+the better variant with a general test; outputs bit-identical unless noted.
+- ViT position table: VGGT, Pi3, AnySplat, MegaFlow, DINOv2, UniDepth V2, UniK3D overrode `FastViT.interpolate_pos`
+  for DINOv2's offset-0 rule (bicubic by size); `fast_vit.pos_table` covers both offsets (`test_fast_vit_pos`: exact
+  vs both upstream variants; only TIPSv2's bilinear rule may override).
+- MonSter++ kernels: its 240-line copy of MonSter's forward / prepare (six identical blocks) is now MonSter's,
+  parametrized by the IGEV++ GWC volume and the family's own `net` modules. A/B 6 cases max |diff| 0; speed
+  (kernels, 3 refs x 2 sizes, new/old/new/old) equal or faster (MonSter++ large 634.5 vs 639.4 ms), peak equal.
+- SAM prompt frame: `shared.sam_prompt.scale_prompts` / `postprocess_masks` replace 4 copies (SAM, SAM-HQ,
+  MobileSAM, EfficientViT-SAM); exact vs upstream `ResizeLongestSide` / `postprocess_masks` (`test_sam_prompt_scale`).
+- SAM-HQ encoders: `sam_hq/fused.py` (a copy of SAM's fused encoder) and its portable `encode` deleted; SAM's
+  `FusedEncoder(early=True)` / `fast.encode_early` also return the first global block's output
+  (`test_sam_hq_encoder`: vs upstream HQ `ImageEncoderViT`).
+- MoCha: its `_motion_encoder` copy -> `shared.cnn_kernels.igev.motion_encoder_fast`.
+- Video frames: tracking / matting / promptable video `_frame` copies -> `core.Model._frame` (`keep_uint8` for SAM
+  2-style uint8 runners; `test_video_frame`).
+- RoPE q/k affine: `_swap_index` / `_swap` / rotate in VGGT, Pi3, AnySplat, MegaFlow -> `shared.qk_affine.rope_swap`
+  / `qk_rotate` (VGGT's compile-safe index; `test_qk_affine` vs rotate-half RoPE2D).
+- Splat quaternions: `matrix_quaternion` / `quaternion_product` (DepthSplat, MVSplat; ReSplat imported DepthSplat's)
+  -> `multiview/_runner.py`; `test_family_code_does_not_copy_shared_code` now also scans `_core/` and task-level
+  `*/_*.py` modules.
+Goldens (kernels + portable) of all touched families pass (98 golden tests). Kept as a copy: bridgedepth / nmrf `_swap`
+(`_KERNELS_COPIES`, documented there).
+`results/kopt_2026-12-09/dedup3/`.
+
+## Stereo regression tail and bilinear weight matrices shared (2026-12-09)
+
+Drift cleanup, second round (each onto the better variant, general test).
+- Stereo eval tail: the three row-chunked "trilinear upsample -> softmax -> regression" copies (GwcNet, PSMNet,
+  CasGwcNet `regress.py`) -> `stereo/_regress.upsample_softmax_regress(cost, values: int | Tensor, ...)`. Index and
+  per-pixel hypotheses bit-identical (GPU, fp16 + fp32, fused and chunked); CasGwcNet stage 1 (uniform `[1, D, 1, 1]`
+  hypotheses) now takes the GEMV branch PSMNet / GwcNet used instead of `sum(p * values)`: max |diff| 9.2e-5 px
+  (rel 4.8e-7), tail 12.98 -> 11.24 ms at 544x960, extra peak equal (164.8 MiB). `test_chunked_tail_matches_the_full_upsample`
+  (factors x block heights x index / uniform / per-pixel vs one full upsample); 10 goldens pass.
+- Bilinear weight matrices: StableNormal / Marigold normals `_bilinear_weights`, OMNI-DC MLX `bilinear_matrix`,
+  GeoCalib host `_bilinear_matrix` (float64), `mlx_bilinear._taps` and `mlx_resize.linear_taps_aligned` ->
+  `torch_cpu_np.linear_matrix` / `linear_taps(align_corners=)` with torch's single-rounding source index: every entry
+  equals torch's weight bit for bit (225 size pairs: the float32 copies differed in 112, the float64 one in 156/160,
+  `test_linear_matrix_holds_torchs_bilinear_weights`). GeoCalib's host numerics move to torch's; goldens of the four
+  families pass. `mlx_resize`'s two double-rounding `_fma` (one shadowed the other) -> `torch_cpu_np.fma32`: antialias
+  and bicubic tap tables unchanged on 81 size pairs (`fma_check.py`).
+- RAFT-style flow pieces: the convex upsampling (RAFT, SEA-RAFT, FlowSeek, ReCoVER) and SEA-RAFT's bilinear
+  correlation pyramid + window lookup (SEA-RAFT, FlowSeek) -> `flow/_raft.py`, FlowSeek's variant (no unused halving
+  after the last level); same ops otherwise. `test_flow_raft_ops` (vs the direct definitions); 34 goldens pass.
+`results/kopt_2026-12-09/dedup4/`.
+
+## First-call outliers: cuDNN plan building (2026-12-09)
+
+cProfile of the cold first call (1080x1920): PP-OCRv6 tiny portable 2.58 s, of which 2.06 s in 231 `torch.conv2d`
+calls (9 ms each; second call 42 ms), GeoCalib portable 1.89 s, 1.33 s in 306 convs; kernels mode 0.18 s (its own conv
+paths). The cost is cuDNN's per-shape heuristics / plan build plus lazy kernel loading (benchmark mode is off), so
+the portable path keeps it (upstream pays the same); no change.
+`results/kopt_2026-12-09/survey2/fc/`.
+
+## MoGe / LingBot-Depth view-plane uv tables built per call (2026-12-09)
+
+Survey of peak-memory outliers: MoGe-2 ViT-S kernels peaked above portable (710 vs 530 MiB allocated at 994x1482). The
+largest owner between calls was the cached per-size view-plane uv tables of the neck (108 MiB, fp16 NHWC per level),
+and the neck's level convs wrote their outputs into new maps next to them. The tables are now built on the device
+per call (`bias + u * w_u + v * w_v`, one broadcast write per level) and the neck's convs write in place into the
+table they add, as the heads already did; LingBot-Depth (same neck) shares the change and keeps only its position
+tables cached. Kernels mode, 994x1482, before -> after: MoGe-2 ViT-S 26.78 -> 28.00 ms, peak 710 -> 495 MiB
+allocated (768 -> 588 reserved), first call at a new size 0.113 -> 0.028 s; ViT-L 70.5 -> 71.4 ms, 1310 -> 1086 MiB;
+MoGe-3 ViT-L 139.1 -> 140.7 ms, 1416 -> 1304 MiB; LingBot-Depth 159.5 -> 160.4 ms, 1236 -> 1124 MiB. The build costs
+0.9 ms of GPU time (PyTorch's broadcast add runs at ~140 GB/s; a split fp16 GEMM, a flat 2-D `addcmul` and fp16 parts
+were not faster or not closer to the fp32 reference); all rows stay under the speed floor (`speed_check check`: 0
+regressions); kernels goldens of MoGe-2 S/B/L, MoGe-3 and LingBot-Depth pass. Tables differ from the old CPU `addmm` in
+<= 1 fp16 ulp (8.8k of 37M values). Results: results/kopt_2026-12-09/survey2/mem/ (persist_owner, peak_owner,
+uv_before/uv_after.jsonl, uv_build_bench).
+
+## Integration check of the merged dev/v0.4.2 head (2026-12-09)
+
+Both agents' changes on dev/v0.4.2 (kernels work and the BN-fold work) checked together at 7ccec06b2: the CPU side
+(`select_tests.py main HEAD` families plus the repo-wide rule tests) found two rule-test failures, fixed in 546792cb5
+(GPU lock taken from `--lock` / `FF_GPU_LOCK`, missing `mlx` marks); the GPU goldens of the families both agents touched
+(373 ids, chunks of 40 under gpulock) gave 371 passed, 2 skipped (nlf-l: its golden file is not in the golden store),
+0 failed. Later commits (shared stereo tail, flow ops, MoGe uv tables) ran their own family goldens. Results:
+results/kopt_2026-12-09/integ/.
+
+## Lint debt to zero outside the BN-fold files (2026-12-09)
+
+`uv run --frozen ruff check` / `ruff format --check` (ruff 0.17.2, the CI commands) are clean on dev/v0.4.2 except the files the BN-fold workstream edits (`tests/test_bn_fold_core.py` 44, `tools/fold_core/measure.py` 39, `tools/fp16_autokeep.py` 13, `_optimize/blocks.py` 8, `tools/fp16_audit.py` 5 + format, `_optimize/fold.py` 2 + format, `tools/convert_fp16.py` 1) and `review/run_scripts/padreport.py` (22 + format). `torch.inference_mode` is an allowed boolean-positional call in pyproject (FBT003; positional because dynamo rejects `mode=`), so the per-site noqas went away; modules that import torch lazily keep a reasoned noqa (ruff cannot resolve the name there). `tools/gpu_suite.py`: docstrings, `TIMEOUT_RC` / `MAX_STALLS` constants, `main` split into `split_serial` / `run_suite`, the dead `serial` argument of `make_units` (both branches of its `min` term were `10**6`) removed, `git rev-parse` without a shell; `make_units` and `load_times` give identical results to the old file (synthetic ids, three release_1208 suite logs). `tools/speed_check.py`: the chunked float comparison of `trt_output_diagnostics` is its own `_float_diff`, the unused `args` of `_file_inputs` dropped. The rest are line wraps, docstring summaries, two test imports moved to the top, one unused import. No behaviour change; 3153 passed, 124 skipped on the touched modules' tests plus the rule tests.
+results/kopt_2026-12-09/lint/
+
+## Metric3D kernels decode: drop dead intermediates before the final upsampling (2026-12-09)
+The kernels-mode Metric3D ViT-L per-call peak was +106 MiB over portable (peak trace: at `upsample_flow` the encoder token maps, the raw and gated context, and the fused GRU state buffers were still referenced by `_decode` locals). `_decode` now deletes them once read; no numeric change (both goldens pass). Per-call peak over the built model at 518x770: kernels 447 -> 307 MiB (portable 341); speed_check peak_alloc 1248 -> 1100 MB, reserved 1372 -> 1186 MB at the same speed (91.0 ms vs floor 90.0, within noise; `check` 0 regressions). Also: the ruff listing on origin/dev/v0.4.1 (not pushed there).
+results/kopt_2026-12-09/vitmem/ (m3d_after.txt, m3d_golden.txt, m3d_speed.jsonl), results/kopt_2026-12-09/lint/v041_ruff.txt
+
+## Profile of popular kernels families; load-time outliers; speed_check flags un-admitted graph pins (2026-12-09)
+
+A kernels speed_check with profiles of ten popular families (grounding-dino-tiny, birefnet, sam3, depth-pro,
+realesrgan-x4plus, loftr-outdoor, sam2.1-hiera-large, depth-anything-v2-l, gmflow regrefine6, big-lama) found them
+GPU-bound and within their floors except big-lama (28.1 vs 19.7 ms). That was the measuring host, not the code: its
+CUDA graph pin admits replay only on the profiles' host runtime (OMP_NUM_THREADS=4, one torch thread, native
+allocator); speed_check's default env runs it eagerly. On that runtime it measures 19.87 ms, peak alloc 219 MB (floor
+19.71 ms / 219 MB). speed_check now marks such rows (`graph_host: mismatch`, from the new
+`linux_graph_defaults.host_runtime`, which `allows` uses too) and `check` names the cause on a regression; a test
+checks every profile is a host runtime plus resources. The 2026-12-07 kernels `load_s` outliers (da3-giant 109 s,
+sapiens2-pose-1b 40 s) are page-cache / HDD-blob artifacts: 5.1 / 1.9 s cold / warm for da3, 1.4 s warm for sapiens2,
+warm kernels load equal to portable; no code change, re-measure in the final pass.
+results/kopt_2026-12-09/prof3/, results/kopt_2026-12-09/startup/.
+
+## Kernels-above-portable memory outliers re-measured: stale floors, graph pools (2026-12-09)
+
+Screen of the floor for kernels rows whose peak allocation exceeds portable by > 10 % and 30 MB, re-measured now:
+Marigold V2 518x770 kernels 792 MB = portable (floor 882; per-stage probe: encode / DiT / decode peaks equal, the
+DiT 581 vs 619 MiB lower in kernels); MoGe-2 and Metric3D were fixed earlier today; clipseg (374 vs 330) and
+mobile-sam (203 vs 171) are their admitted CUDA graph pools: on the pins' host runtime 2.77 / 6.94-7.28 ms at the
+floor memory, 0 regressions, while speed_check's default env runs them eagerly (4.4 / 9.1-9.3 ms, now flagged
+`graph_host: mismatch`). coatnet_rmlp_2 (+83 MB) is a BN-fold site, left to its owner.
+results/kopt_2026-12-09/marimem/.
+
+## Integration check after the lint / Metric3D / speed_check batch (2026-12-09)
+
+The lint commit's source changes are comments, docstrings, line wraps and `lru_cache(maxsize=None)` -> `cache` (no
+behaviour change; one wrapped retinaface line restored to a readable comment); Metric3D ran its goldens, the graph
+admission refactor its unit tests and the big-lama graph replay on the pins' runtime (19.87 ms). Repo-wide rule tests
+plus graph / speed-floor tests: 3088 passed, 67 skipped. No GPU golden rerun needed for this batch.
+results/kopt_2026-12-09/integ/.
+
+## CUDA graph pins on default host settings: threads and OMP do not matter (2026-12-09)
+
+Why the pins require OMP_NUM_THREADS=4, one torch thread and the native allocator: the policy admits a graph only on
+the exact host runtime its receipt was measured on (`tools/graph_profile.py` pins one torch thread; the receipts record
+the env), i.e. timing validity, not correctness; the allocator also selects a different capture path
+(`_native_or_pooled`). Measured 8 pinned families (clipseg, big-lama, mobile-sam, geocalib, retinaface, rtmo-s,
+resnet50, d-fine-s; raft-small 375x1242 unpinned as control), kernels mode, graph on vs off, in 7 host runtimes: the
+pins', torch defaults (OMP unset, 8 threads), each of OMP / threads / expandable_segments changed alone, and
+cudaMallocAsync. Outputs are bitwise identical to eager in every case; the graph speed-up is the same in all native
+runtimes (clipseg 4.41 -> 2.78, big-lama 28.3 -> 19.9, geocalib 51.5 -> 29.0, d-fine-s 8.78 -> 2.43, rtmo-s 5.59 ->
+2.83 ms on defaults), cumulative time to request 15 is lower in every runtime, and expandable_segments changes
+neither speed nor parity (reserved a few MB either way; d-fine-s +20 MB in speed_check). cudaMallocAsync: same parity and speed-up but +150..400 MB
+reserved with graphs. So only the allocator matters (for memory); OMP and the torch thread count do not. Policy
+unchanged here; proposal (diff, numbers, risks) on branch dev/v0.4.2-graph-defaults: graphhost/proposal.txt there.
+results/kopt_2026-12-09/graphhost/ (table.txt).
+
+## `mode="auto"` kept 17 fast-kernel models on portable: stale fixed-size cells (2026-12-09)
+
+A default user (`load(ref)`, default torch threads and allocator, fp16) of dfine-s-coco got portable at 11.5 ms while
+kernels run 8.7 ms eager (2.44 ms with the pinned graph). auto_portable.json takes the median of portable/kernels over
+the fixed-size table of docs/benchmarks.md plus the speed rows; the 2026-12-04 fixed-size cells (kernels about equal to
+portable, older kernels code) outvoted the current speed rows. All 32 listed models re-measured with tools/bench_sizes.py
+(default env, `--fresh mode`, 480x640 + 1080x1920; segformer-b0 all four sizes) and the cells replaced: kernels are
+1.28-1.41x faster for the 16 dfine/deim/rtdetrv4 models (first call 393 vs 886 ms for dfine-s), 1.20x for
+cotracker3-offline, segformer-b0-ade20k 1.13-7.4x with a quarter of the memory (12 MP 8.3 ms / 462 MiB vs 61.8 ms /
+2232 MiB), u2net, u2net-human-seg and rf-detr-seg-s 1.05-1.06x; regenerated, 15 models stay portable (lw-detr, rf-detr
+det/keypoint, geocalib, anycalib, lvface-t, u2netp, the ViT taggers: 0.97-1.04x eager on defaults), also on Windows.
+results/kopt_2026-12-09/userfirst/ (modes_table.txt, sizes.jsonl; rows.jsonl: first-call/new-size probe of 20 popular refs).
+
+## First call under default settings: CUDA context next to the torch import (2026-12-09)
+
+The 250-400 ms first calls (rtmo-s, rtdetrv2/dfine, birefnet) are lazy CUDA module loading of torch op translation units (10-43 ms each: pow, vector_norm, topk, flip, addcmul, ...), cuDNN's depthwise fp16 start-up (~150 ms) and cuFFT (~130 ms); cudnn.benchmark is off, so no autotune, and the steady state starts with the second call. big-lama's 279 ms at a new size did not reproduce (66-69 ms vs 64 steady). The load warm-up only started after the torch import inside `load` (~0.9 s when torch was not imported first) and spent its first ~250 ms on the context. `warmup.prime` now creates the CUDA primary context through the driver in a thread next to that import (torch's runtime reuses it; a load that resolves elsewhere releases it): loads 0.12-0.21 s shorter on 10 models, first call, steady speed and peaks unchanged; nothing changes when torch is imported before `load`. Extending/reordering the warm-up steps (depthwise conv, reductions first) cut first calls by 50-300 ms but lengthened loads by more (driver contention), so it was dropped. `mode="auto"` on a fresh default env picks kernels for segformer-b0-ade20k, cotracker3-offline, u2net and rtdetrv4-s-coco and portable for lw-detr-small-coco, as auto_portable.json says.
+Results: `results/kopt_2026-12-09/firstcall/summary.txt`

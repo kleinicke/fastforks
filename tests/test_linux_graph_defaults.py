@@ -549,3 +549,14 @@ def test_kernels_profiles_pin_the_card_kernel_libraries() -> None:
         if {k.split("@")[0] for k in profile[-2]} != libs[key[0].split("@")[0]]
     ]
     assert not stale, stale
+
+
+def test_every_profile_is_a_host_runtime_plus_resources(monkeypatch: pytest.MonkeyPatch) -> None:
+    """`allows` and speed_check's host-mismatch flag both compare `host_runtime` with each profile's head."""
+    monkeypatch.setattr(linux_graph_defaults, "_gpu_name", lambda _dev: "test GPU")
+    monkeypatch.setattr(torch.cuda, "get_allocator_backend", lambda: "native")
+    host = linux_graph_defaults.host_runtime(torch.device("cuda"))
+    for key, profiles in linux_graph_defaults.APPROVED.items():
+        for profile in profiles:
+            assert len(profile) == len(host) + 2, key
+            assert all(isinstance(r, tuple) for r in profile[len(host) :]), key

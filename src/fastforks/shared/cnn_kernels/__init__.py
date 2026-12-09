@@ -31,7 +31,7 @@ from fastforks.kernels import cudnn_hacc, cutlass_conv, halo_conv, seg_conv
 from fastforks.kernels import igev as igev_kernels
 from fastforks.kernels.cudnn_hacc import conv_half_acc, deconv_half_acc
 from fastforks.kernels.cutlass_conv import ConvEpiArgs, narrow_cfg
-from fastforks.shared.bn_fold import bn_scale_shift
+from fastforks.shared.bn_fold import bn_scale_shift, fold_bn  # noqa: F401 - fold_bn: re-exported (callers import it here)
 from fastforks.shared.up_deconv import up_deconv_weight
 
 if TYPE_CHECKING:
@@ -407,20 +407,6 @@ def bn_affine(bn: Patched, conv: Patched = None) -> tuple[torch.Tensor, torch.Te
     if conv is not None and conv.bias is not None:
         t = t + conv.bias.float() * s
     return s.contiguous(), t.contiguous()
-
-
-def fold_bn(conv: nn.Conv2d, bn: nn.BatchNorm2d) -> None:
-    """Fold an eval BatchNorm into the conv before it, in place (call before the fp16 cast; `bn` is then a no-op).
-
-    The conv then outputs the BatchNorm's scale: an unnormalised conv output can exceed float16 where the normalised
-    one does not, also when `conv_ep` applies the BatchNorm in its epilogue (the raw conv is stored as float16 first).
-    """
-    s, t = bn_affine(bn, conv)
-    with torch.no_grad():
-        conv.weight.mul_(s.to(conv.weight.dtype).view(-1, *[1] * (conv.weight.dim() - 1)))
-    conv.bias = nn.Parameter(t.to(conv.weight.dtype))
-    for name, v in (("running_mean", 0.0), ("running_var", 1.0 - bn.eps), ("weight", 1.0), ("bias", 0.0)):
-        getattr(bn, name).data.fill_(v)
 
 
 _STATS_CHUNK_BYTES = 1 << 25  # fp32 temporary of one statistics pass: 32 MiB

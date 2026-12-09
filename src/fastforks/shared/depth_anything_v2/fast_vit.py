@@ -64,6 +64,24 @@ def _streamed_fast_block(block: torch.nn.Module, x: torch.Tensor, fast: FastViT)
     return fast.block(block, x)
 
 
+def pos_table(vit: Any, table: torch.Tensor, h0: int, w0: int) -> torch.Tensor:  # noqa: ANN401 - DINOv2 module
+    """Upstream DINOv2 `interpolate_pos_encoding` of the fp32 `table` `[1, 1 + M * M, C]` for an `h0 x w0` grid.
+
+    Bicubic by scale factor `(h0 + offset) / M` with `vit.interpolate_offset` (0.1: the original DINOv2), by output
+    size with offset 0 (the register models and the families derived from them: VGGT, Pi3, UniDepth, ...).
+    """
+    n = table.shape[1] - 1
+    m = math.isqrt(n)
+    if n == h0 * w0 and h0 == w0:
+        return table
+    off = vit.interpolate_offset
+    kw: dict[str, Any] = {"scale_factor": ((h0 + off) / m, (w0 + off) / m)} if off else {"size": (h0, w0)}
+    p = F.interpolate(
+        table[:, 1:].reshape(1, m, m, -1).permute(0, 3, 1, 2), mode="bicubic", antialias=vit.interpolate_antialias, **kw
+    )
+    return torch.cat([table[:, :1], p.permute(0, 2, 3, 1).flatten(1, 2)], 1)
+
+
 class FastViT:
     """The fast `get_intermediate_layers` of one ViT (see `use_fast_vit`)."""
 
@@ -147,18 +165,9 @@ class FastViT:
     def interpolate_pos(self, h0: int, w0: int) -> torch.Tensor:
         """The fp32 position table for an `h0 x w0` patch grid, as upstream `interpolate_pos_encoding`."""
         vit = self.vit
-        pe = self.pos_fp32.to(vit.pos_embed.device) if self.cache_pos else vit.pos_embed.float()
-        n = pe.shape[1] - 1
-        m = int(math.sqrt(n))
-        if n == h0 * w0 and h0 == w0:
-            return pe
-        p = F.interpolate(
-            pe[:, 1:].reshape(1, m, m, -1).permute(0, 3, 1, 2),
-            scale_factor=((h0 + vit.interpolate_offset) / m, (w0 + vit.interpolate_offset) / m),
-            mode="bicubic",
-            antialias=vit.interpolate_antialias,
+        return pos_table(
+            vit, self.pos_fp32.to(vit.pos_embed.device) if self.cache_pos else vit.pos_embed.float(), h0, w0
         )
-        return torch.cat([pe[:, :1], p.permute(0, 2, 3, 1).flatten(1, 2)], 1)
 
     def stage_blocks(self, device: torch.device) -> StreamedModuleList:
         """Keep packed blocks on the host and transfer their weights for each forward."""

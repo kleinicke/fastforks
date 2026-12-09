@@ -35,6 +35,7 @@ fold of the original file (an unfolded stand-in computes `x / sqrt(1 + eps) + be
 from __future__ import annotations
 
 import copy
+from typing import Any
 
 import torch
 from torch import nn
@@ -66,7 +67,7 @@ def bn_scale_shift(  # noqa: PLR0913 - four tensors + eps + switches
     v = var.to(dtype) + eps
     one = 1 if gamma is None else gamma.to(dtype)
     if stand_in(gamma, mean, var):
-        return torch.ones_like(v), v.new_zeros(v.shape) if beta is None else beta.to(dtype)
+        return torch.ones_like(v), v.new_zeros(v.shape) if beta is None else beta.to(dtype, copy=True)  # no alias
     s = one / torch.sqrt(v) if div else one * torch.rsqrt(v)
     t = mean.to(dtype) * s
     return s, (-t if beta is None else beta.to(dtype) - t)
@@ -114,7 +115,8 @@ def fold_conv_bn(  # noqa: PLR0913, PLR0917 - the BatchNorm's five tensors + eps
     w, b = w.to(out), b.to(out)
     if _record is not None:
         keep = [None if t is None else t.detach().to("cpu", copy=True) for t in (weight, bias, gamma, beta, mean, var)]
-        _record.append({"in": tuple(keep), "out": (w.detach().cpu(), b.detach().cpu())})  # copies: callers swap .data
+        out_ = tuple(t.detach().to("cpu", copy=True) for t in (w, b))
+        _record.append({"in": tuple(keep), "out": out_})  # copies: callers swap .data or update in place
     return w, b
 
 
@@ -135,3 +137,24 @@ def fuse_conv_bn(conv: nn.Module, bn: nn.Module) -> nn.Module:
     fused.weight = nn.Parameter(w.detach(), conv.weight.requires_grad)
     fused.bias = nn.Parameter(b.detach(), conv.weight.requires_grad)
     return fused
+
+
+def fold_bn(conv: nn.Module, bn: nn.Module, **arith: Any) -> None:  # noqa: ANN401 - fold_conv_bn's keywords
+    """Fold the eval BatchNorm `bn` into the conv (or ConvTranspose) before it, in place; `bn` is then a no-op.
+
+    `arith`: `fold_conv_bn`'s `dtype` / `div` / `order` (default: the core arithmetic); the result is stored in the conv
+    weight's dtype (call before the fp16 cast). The conv then outputs the BatchNorm's scale: an unnormalised conv output
+    can exceed float16 where the normalised one does not, also when `conv_ep` applies the BatchNorm in its epilogue (the
+    raw conv is stored as float16 first). `bn` becomes mean 0, var 1 - eps, gamma 1, beta 0: an identity in PyTorch, and
+    scale 1 / shift 0 for a kernel fusion that still reads it (`bn_scale_shift`).
+    """
+    w, b = fold_conv_bn(
+        conv.weight, conv.bias, bn.weight, bn.bias, bn.running_mean, bn.running_var, bn.eps,
+        transposed=isinstance(conv, nn.modules.conv._ConvTransposeNd), groups=conv.groups,  # noqa: SLF001
+        dtype_out=conv.weight.dtype, **arith,
+    )  # fmt: skip
+    with torch.no_grad():
+        conv.weight.copy_(w)
+    conv.bias = nn.Parameter(b)
+    for name, v in (("running_mean", 0.0), ("running_var", 1.0 - bn.eps), ("weight", 1.0), ("bias", 0.0)):
+        getattr(bn, name).data.fill_(v)

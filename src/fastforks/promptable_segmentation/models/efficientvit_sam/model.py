@@ -16,17 +16,15 @@ from typing import TYPE_CHECKING, Any, cast
 from weakref import ReferenceType, ref
 
 import torch
-import torch.nn.functional as F
 from torch import fx
 
 from fastforks._core.checkpoint import load_strict
 from fastforks._core.mlx_cast import to_float32
-from fastforks._core.upload import device_tensor
 from fastforks._optimize import optimize
 from fastforks.promptable_segmentation._runner import Forward, Runner
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import GraphCache, SmallShapeGraphs
-from fastforks.shared.sam_prompt import decode, prepare, preprocess_shape
+from fastforks.shared.sam_prompt import decode, postprocess_masks, prepare, scale_prompts
 from fastforks.shared.sam_prompt.net.mask_decoder import MaskDecoder
 from fastforks.shared.sam_prompt.net.prompt_encoder import PromptEncoder
 from fastforks.shared.sam_prompt.net.transformer import TwoWayTransformer
@@ -165,13 +163,9 @@ class _Sam(Runner):
         multimask: bool,
     ) -> dict[str, torch.Tensor]:
         """Upstream `EfficientViTSamPredictor.predict_torch` (prompts scaled like its `apply_coords`)."""
-        (h, w), s = size, self.ctx.params.image_size
-        nh, nw = preprocess_shape(h, w, s)
-        dev = self.ctx.device
-        f64 = torch.device("cpu") if dev.type == "mps" else dev  # MPS has no float64
-        xy = device_tensor([nw / w, nh / h], device=f64, dtype=torch.float64)
-        pts = None if points is None or labels is None else ((points.to(f64).double() * xy).float().to(dev), labels)
-        box = None if boxes is None else (boxes.view(-1, 2, 2).to(f64).double() * xy).float().view(-1, 4).to(dev)
+        pts, box = scale_prompts(
+            points, labels, boxes, size=size, long_side=self.ctx.params.image_size, device=self.ctx.device
+        )
         low, iou = self._decode(features["image_embeddings"], pts, box, masks)
         keep = slice(1, None) if multimask else slice(0, 1)  # upstream `MaskDecoder.forward`
         return {"pred_masks": low[:, keep], "iou_scores": iou[:, keep]}
@@ -190,10 +184,7 @@ class _Sam(Runner):
 
     def upsample(self, pred_masks: torch.Tensor, size: tuple[int, int]) -> torch.Tensor:
         """Upstream `EfficientViTSam.postprocess_masks`."""
-        s = self.ctx.params.image_size
-        nh, nw = preprocess_shape(*size, s)
-        m = F.interpolate(pred_masks, (s, s), mode="bilinear", align_corners=False)[..., :nh, :nw]
-        return F.interpolate(m, size, mode="bilinear", align_corners=False)
+        return postprocess_masks(pred_masks, size, self.ctx.params.image_size)
 
     def networks(self) -> tuple[torch.nn.Module, ...]:
         """The whole model: the optimised encoder trunk, its norm, prompt encoder and mask decoder."""

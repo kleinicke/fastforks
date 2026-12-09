@@ -1,0 +1,37 @@
+== portable anycalib-pinhole cotracker3-offline deim-l-coco deim-n-coco
+== kernels anycalib-pinhole cotracker3-offline deim-l-coco deim-n-coco
+downloading kernel files, starting with https://huggingface.co/fastforks/kernels/resolve/main/cotracker_window/cotracker_window-19c4673f25d4-sm_120.fatbin, 38 KB (a model has several kernel libraries: more files follow) (once; cached in /home/florian/.cache/fastforks/blobs/sha256/66)
+== portable deim-s-coco deim-x-coco dfine-l-coco dfine-m-coco
+== kernels deim-s-coco deim-x-coco dfine-l-coco dfine-m-coco
+== portable dfine-s-coco dfine-x-coco geocalib-pinhole lvface-t
+== kernels dfine-s-coco dfine-x-coco geocalib-pinhole lvface-t
+== portable lw-detr-large-coco lw-detr-medium-coco lw-detr-small-coco lw-detr-tiny-coco
+== kernels lw-detr-large-coco lw-detr-medium-coco lw-detr-small-coco lw-detr-tiny-coco
+== portable rf-detr-keypoint-preview rf-detr-l-coco rf-detr-m-coco rf-detr-s-coco
+[2026-12-09 15:10:30] [WARNING] rf-detr - Using a different number of positional encodings than DINOv2, which means we're not loading DINOv2 backbone weights. This is not a problem if finetuning a pretrained RF-DETR model.
+[2026-12-09 15:10:30] [WARNING] rf-detr - Using patch size 12 instead of 14, which means we're not loading DINOv2 backbone weights. This is not a problem if finetuning a pretrained RF-DETR model.
+[2026-12-09 15:10:31] [WARNING] rf-detr - Using a different number of positional encodings than DINOv2, which means we're not loading DINOv2 backbone weights. This is not a problem if finetuning a pretrained RF-DETR model.
+[2026-12-09 15:10:31] [WARNING] rf-detr - Using patch size 16 instead of 14, which means we're not loading DINOv2 backbone weights. This is not a problem if finetuning a pretrained RF-DETR model.
+[2026-12-09 15:10:32] [WARNING] rf-detr - Using a different number of positional encodings than DINOv2, which means we're not loading DINOv2 backbone weights. This is not a problem if finetuning a pretrained RF-DETR model.
+[2026-12-09 15:10:32] [WARNING] rf-detr - Using patch size 16 instead of 14, which means we're not loading DINOv2 backbone weights. This is not a problem if finetuning a pretrained RF-DETR model.
+[2026-12-09 15:10:33] [WARNING] rf-detr - Using a different number of positional encodings than DINOv2, which means we're not loading DINOv2 backbone weights. This is not a problem if finetuning a pretrained RF-DETR model.
+[2026-12-09 15:10:33] [WARNING] rf-detr - Using patch size 16 instead of 14, which means we're not loading DINOv2 backbone weights. This is not a problem if finetuning a pretrained RF-DETR model.
+== kernels rf-detr-keypoint-preview rf-detr-l-coco rf-detr-m-coco rf-detr-s-coco
+[2026-12-09 15:10:42] [WARNING] rf-detr - Using a different number of positional encodings than DINOv2, which means we're not loading DINOv2 backbone weights. This is not a problem if finetuning a pretrained RF-DETR model.
+[2026-12-09 15:10:42] [WARNING] rf-detr - Using patch size 12 instead of 14, which means we're not loading DINOv2 backbone weights. This is not a problem if finetuning a pretrained RF-DETR model.
+[2026-12-09 15:10:43] [WARNING] rf-detr - Using a different number of positional encodings than DINOv2, which means we're not loading DINOv2 backbone weights. This is not a problem if finetuning a pretrained RF-DETR model.
+[2026-12-09 15:10:43] [WARNING] rf-detr - Using patch size 16 instead of 14, which means we're not loading DINOv2 backbone weights. This is not a problem if finetuning a pretrained RF-DETR model.
+[2026-12-09 15:10:44] [WARNING] rf-detr - Using a different number of positional encodings than DINOv2, which means we're not loading DINOv2 backbone weights. This is not a problem if finetuning a pretrained RF-DETR model.
+[2026-12-09 15:10:44] [WARNING] rf-detr - Using patch size 16 instead of 14, which means we're not loading DINOv2 backbone weights. This is not a problem if finetuning a pretrained RF-DETR model.
+[2026-12-09 15:10:44] [WARNING] rf-detr - Using a different number of positional encodings than DINOv2, which means we're not loading DINOv2 backbone weights. This is not a problem if finetuning a pretrained RF-DETR model.
+[2026-12-09 15:10:44] [WARNING] rf-detr - Using patch size 16 instead of 14, which means we're not loading DINOv2 backbone weights. This is not a problem if finetuning a pretrained RF-DETR model.
+== portable rf-detr-seg-s-coco rtdetrv4-l-coco rtdetrv4-m-coco rtdetrv4-s-coco
+[2026-12-09 15:10:53] [WARNING] rf-detr - Using a different number of positional encodings than DINOv2, which means we're not loading DINOv2 backbone weights. This is not a problem if finetuning a pretrained RF-DETR model.
+[2026-12-09 15:10:53] [WARNING] rf-detr - Using patch size 12 instead of 14, which means we're not loading DINOv2 backbone weights. This is not a problem if finetuning a pretrained RF-DETR model.
+== kernels rf-detr-seg-s-coco rtdetrv4-l-coco rtdetrv4-m-coco rtdetrv4-s-coco
+[2026-12-09 15:11:06] [WARNING] rf-detr - Using a different number of positional encodings than DINOv2, which means we're not loading DINOv2 backbone weights. This is not a problem if finetuning a pretrained RF-DETR model.
+[2026-12-09 15:11:06] [WARNING] rf-detr - Using patch size 12 instead of 14, which means we're not loading DINOv2 backbone weights. This is not a problem if finetuning a pretrained RF-DETR model.
+== portable rtdetrv4-x-coco segformer-b0-ade20k u2net u2net-human-seg
+== kernels rtdetrv4-x-coco segformer-b0-ade20k u2net u2net-human-seg
+== portable u2netp vit_so400m_patch14_siglip_378.webli_ft_in1k wd-vit-large-tagger-v3 wd-vit-tagger-v3
+== kernels u2netp vit_so400m_patch14_siglip_378.webli_ft_in1k wd-vit-large-tagger-v3 wd-vit-tagger-v3

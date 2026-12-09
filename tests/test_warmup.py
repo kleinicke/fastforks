@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import sys
 import threading
 import time
 
@@ -73,3 +74,26 @@ def test_the_ops_run_on_the_gpu() -> None:
     warmup._ops(torch.device("cuda", 0), threading.Event())
     a = torch.ones(8, 8, device="cuda", dtype=torch.float16)
     assert (a @ a).eq(8).all()
+
+
+def test_prime_creates_the_context_of_the_load_device_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    retained, released = [], []
+    monkeypatch.setattr(warmup, "_primes", {})
+    monkeypatch.setattr(warmup, "_cuda_torch", lambda: True)
+    monkeypatch.setattr(warmup, "_retain", lambda index, out: (retained.append(index), out.append(index)))
+    driver = type("Driver", (), {"cuDevicePrimaryCtxRelease_v2": staticmethod(released.append)})
+    monkeypatch.setattr(warmup, "_driver", driver)
+    warmup.prime("cuda:1")  # torch is imported here: a torch set up first may have created contexts itself
+    assert not retained
+    monkeypatch.delitem(sys.modules, "torch")
+    for device in ("cpu", "mps", "mlx", "cuda:x", torch.device("cuda")):
+        warmup.prime(device)
+    assert not retained
+    warmup.prime(" CUDA:1 ")
+    warmup.prime("cuda:1")  # once per device
+    warmup.primed(torch.device("cuda", 1))
+    assert (retained, released) == ([1], [])  # the load's own context stays (torch uses it)
+    warmup.prime(None)  # the default: device 0
+    warmup.primed(torch.device("cpu"))  # a CPU load releases it
+    assert (retained, released) == ([1, 0], [0])
+    assert not warmup._primes

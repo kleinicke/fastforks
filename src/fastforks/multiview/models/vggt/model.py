@@ -18,7 +18,6 @@ from __future__ import annotations
 import contextlib
 import functools
 import itertools
-import math
 from typing import TYPE_CHECKING, Any
 
 import torch
@@ -36,7 +35,7 @@ from fastforks.multiview._weights import assign_inference_weights
 from fastforks.shared import mlx_wrap
 from fastforks.shared.depth_anything_v2 import FastViT, vit_large
 from fastforks.shared.host_blocks import StreamedModuleList
-from fastforks.shared.qk_affine import cached_qk_affine, norm_rotate
+from fastforks.shared.qk_affine import cached_qk_affine, norm_rotate, qk_rotate
 from fastforks.shared.rope2d import rope_forward
 
 from .net.heads.camera_head import CameraHead
@@ -185,20 +184,6 @@ class _FP32Out(nn.Module):
         return self.m(x.float())
 
 
-@functools.cache
-def _swap_index(device: torch.device) -> torch.Tensor:
-    return torch.tensor([*range(16, 32), *range(16), *range(48, 64), *range(32, 48)], device=device)
-
-
-def _swap(t: torch.Tensor) -> torch.Tensor:
-    """Swap the two 16-wide quarters inside each 32-wide RoPE half of the last (64) dim.
-
-    An `index_select`, not `flip`: MPS's flip of the `[..., 2, 2, 16]` view is ~70x slower (torch 2.14).
-    """
-    index = _swap_index.__wrapped__(t.device) if torch.compiler.is_compiling() else _swap_index(t.device)
-    return t.index_select(-1, index)
-
-
 def _fp16_accumulate(*, on: bool) -> contextlib.AbstractContextManager[None]:
     return fp16_accumulate() if on else contextlib.nullcontext()
 
@@ -260,12 +245,7 @@ class _Fast(_Base):
         # in the run dtype: the MLX twin's float32 tables would lift a float16 replay to float32
         return to_run_dtype(cos, self.dt)[:, :, None, None], to_run_dtype(sin, self.dt)[:, :, None, None]
 
-    @staticmethod
-    def rotate(
-        nrm: torch.Tensor, w: torch.Tensor, bb: torch.Tensor, cos: torch.Tensor, sin: torch.Tensor, /
-    ) -> torch.Tensor:
-        """Apply the query/key LayerNorm parameters and 2D rotary embeddings."""
-        return torch.addcmul(torch.addcmul(bb * cos, _swap(bb), sin), nrm, w * cos).addcmul_(_swap(nrm), _swap(w) * sin)
+    rotate = staticmethod(qk_rotate)
 
     def block(self, blk: Any, x: torch.Tensor, tab: tuple[torch.Tensor, torch.Tensor]) -> torch.Tensor:  # noqa: ANN401 - vendored Block
         """One aggregator block: q/k LayerNorm + RoPE as `n*(w*cos) + swap(n)*(swap(w)*sin) + (b*cos + swap(b)*sin)`."""
@@ -411,25 +391,7 @@ class MetalKernels(Portable):
         return x.addcmul_(o, blk.ls2.gamma)
 
 
-class _PatchEmbed(FastViT):
-    """The shared fast DINOv2 path, with upstream VGGT's position interpolation (`size=` instead of `scale_factor=`)."""
-
-    def interpolate_pos(self, h0: int, w0: int) -> torch.Tensor:
-        """Upstream `interpolate_pos_encoding` (interpolate_offset 0: output size), fp32."""
-        vit, pe = self.vit, self.pos_fp32.to(self.vit.pos_embed.device)
-        m = int(math.sqrt(pe.shape[1] - 1))
-        if m * m == h0 * w0 and h0 == w0:
-            return pe
-        p = F.interpolate(
-            pe[:, 1:].reshape(1, m, m, -1).permute(0, 3, 1, 2),
-            size=(h0, w0),
-            mode="bicubic",
-            antialias=vit.interpolate_antialias,
-        )
-        return torch.cat([pe[:, :1], p.permute(0, 2, 3, 1).flatten(1, 2)], 1)
-
-
-def fast_patch_embed(pe: nn.Module, attn: str) -> _PatchEmbed:
+def fast_patch_embed(pe: nn.Module, attn: str) -> FastViT:
     """The aggregator's DINOv2 (ViT-L/14, 4 registers) rebuilt as the shared ViT -> fast fp16 path (`fastbb` flash)."""
     with torch.device("meta"):
         vit = vit_large(
@@ -442,7 +404,7 @@ def fast_patch_embed(pe: nn.Module, attn: str) -> _PatchEmbed:
             init_values=1.0,
         )
     vit.load_state_dict(pe.state_dict(), strict=True, assign=True)
-    return _PatchEmbed(vit.eval(), attn, None)
+    return FastViT(vit.eval(), attn, None)
 
 
 class Kernels(_Fast):

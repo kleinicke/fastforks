@@ -5,6 +5,7 @@ violation fails too, so the list shrinks with each fix. Re-measuring against the
 `python tools/speed_check.py run --out rows.jsonl --check` (see CONTRIBUTING.md).
 """
 
+import importlib
 import json
 from argparse import Namespace
 from subprocess import CompletedProcess
@@ -401,8 +402,6 @@ def test_check_flags_a_dtype_change_against_the_floor(monkeypatch, tmp_path, cap
 
 def test_portable_floor_rows_use_the_cards_default_dtype():
     """The headline portable row is the dtype a user gets on CUDA (card `cuda_dtype`), same as kernels/original rows."""
-    import importlib
-
     bad = []
     for (ref, mode, inp), r in speed_check._floor_index().items():
         got = (r.get("backend") or {}).get("dtype")

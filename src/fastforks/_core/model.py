@@ -47,13 +47,14 @@ from fastforks._core.errors import (
     WeightsError,
 )
 from fastforks._core.files import stamped
-from fastforks._core.image import late_ranges
+from fastforks._core.image import late_ranges, to_rgb_batch
 from fastforks._core.kernels import begin_call, checked, cuda_device
 from fastforks._core.lazy import after_import, lazy
 from fastforks._core.outputs import NumpyOutputs
 from fastforks._core.runner import Context, Runner, RunnerFallback
 from fastforks._core.sizes import SizeRange, size_range
 from fastforks._core.tasks import spec
+from fastforks._core.upload import to_device
 from fastforks.shared import sdpa
 from fastforks.shared.arena import compact_runner
 from fastforks.shared.cuda_graphs import graph_replay_allowed, graph_request
@@ -62,10 +63,12 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterator, Sequence
     from typing import Self
 
+    import numpy as np
     import torch
 
     from fastforks._core.cards import Commercial, Mode, ModelCard, Tier, Variant
     from fastforks._core.export import SizeBounds
+    from fastforks._core.image import ImageLike
 else:
     torch = lazy("torch")
 
@@ -904,6 +907,20 @@ class Model:
             )
             raise InputError(msg)
 
+    def _frame(
+        self, video: Sequence[ImageLike] | np.ndarray | torch.Tensor, t: int, *, keep_uint8: bool = False
+    ) -> torch.Tensor:
+        """Frame `t` of a video (a frame sequence, `[T, ...]` array or tensor) as a checked `[1, 3, H, W]` batch."""
+        v = video[t]
+        if self._device is not arrays.HOST and arrays.is_tensor(v):  # pinned and async: no wait for queued frames
+            v = to_device(v, self._device)
+        x = to_rgb_batch(cast("ImageLike", v), self._device, keep_uint8=keep_uint8)
+        if x.shape[0] != 1:
+            msg = f"video frame {t} is a batch of {x.shape[0]} images; pass one image per frame"
+            raise InputError(msg)
+        self._check_size(x)
+        return x
+
     def _batched(
         self, fn: Callable[..., dict[str, torch.Tensor]], *inputs: torch.Tensor | None, graph_input: object = None
     ) -> dict[str, torch.Tensor]:
@@ -1187,7 +1204,10 @@ def load_variant(  # noqa: C901, PLR0912, PLR0913, PLR0915 - the arguments of `l
     require_available(variant, "load")
     fp32, want = _check_args(mode, dtype)  # every argument is checked before `weights` logs its warning
     on_mlx = isinstance(device, str) and device.strip().lower() == MLX  # "MLX" too
+    if not on_mlx:
+        warmup.prime(device)  # the CUDA context starts next to the torch import of `resolve_device`
     dev = arrays.device("cpu") if on_mlx else resolve_device(device, card)
+    warmup.primed(dev)
     opts = check_options(card, {} if options is None else options, variant.ref)
     files = None if weights is None else user_weights(variant, weights, log)
     if state is not None and files is None:

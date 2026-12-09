@@ -124,3 +124,14 @@ def test_dilate_equals_max_pool() -> None:
         m = (rng.random((40, 61)) > 0.9).astype(F)
         want = tf.max_pool2d(torch.from_numpy(m)[None, None], 2 * r + 1, stride=1, padding=r)[0, 0].numpy()
         np.testing.assert_array_equal(ops.dilate(m, r), want)
+
+
+@pytest.mark.parametrize("align_corners", [False, True])
+def test_linear_matrix_holds_torchs_bilinear_weights(*, align_corners: bool) -> None:
+    """Every entry is torch's bilinear weight bit for bit (the copies it replaced were off by an ulp)."""
+    for n_in in (1, 2, 3, 13, 37, 97, 255, 518, 1080):
+        for n_out in (1, 3, 14, 64, 224, 480, 994, 1920):
+            eye = torch.eye(n_in).view(n_in, 1, n_in, 1)
+            want = tf.interpolate(eye, size=(n_out, 1), mode="bilinear", align_corners=align_corners)
+            got = ops.linear_matrix(n_in, n_out, align_corners=align_corners)
+            np.testing.assert_array_equal(got, want.view(n_in, n_out).T.numpy(), err_msg=f"{n_in} -> {n_out}")

@@ -29,6 +29,7 @@ from fastforks.shared.cnn_kernels import ACT, CL, bn_affine, conv_ep
 from fastforks.shared.cnn_kernels.igev import (
     GeoLookup,
     basic_conv_in_forward,
+    motion_encoder_fast,
     prepare_basic_conv,
     prepare_resblock,
 )
@@ -112,25 +113,13 @@ def _lstm(g: nn.Module, h: torch.Tensor, ctx: torch.Tensor, parts: Sequence[Any]
     return h
 
 
-def _motion_encoder(self: nn.Module, disp: torch.Tensor, corr: torch.Tensor) -> torch.Tensor:
-    cor = conv_ep(self.convc1, corr, act=ACT["relu"])
-    cor = conv_ep(self.convc2, cor, act=ACT["relu"])
-    d = conv_ep(self.convd1, disp, act=ACT["relu"])
-    d = conv_ep(self.convd2, d, act=ACT["relu"])
-    out = conv_ep(self.conv, torch.cat([cor, d], 1), act=ACT["relu"], keep_pad=True)  # 127 outputs padded to 128
-    if out.shape[1] == self.conv.out_channels + 1:
-        out[:, -1:].copy_(disp)  # == torch.cat([out, disp], 1) without the copy
-        return out
-    return torch.cat([out[:, : self.conv.out_channels], disp], 1).contiguous(memory_format=CL)
-
-
 def update_block(
     blk: nn.Module, net: nn.Module, ctx: Sequence[Any], corr: torch.Tensor, disp: torch.Tensor, compute_mask: bool
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """LSTMMultiUpdateBlock.forward (3 levels, test mode); net updated in place."""
     _lstm(blk.lstm16, net[2], ctx[2], [("pool2x_into", net[1])])
     _lstm(blk.lstm08, net[1], ctx[1], [("pool2x_into", net[0]), ("interp_into", net[2])])
-    mf = _motion_encoder(blk.encoder, disp, corr)
+    mf = motion_encoder_fast(blk.encoder, disp, corr)
     _lstm(blk.lstm04, net[0], ctx[0], [mf, ("interp_into", net[1])])
     del mf
     d = conv_ep(blk.disp_head.conv1, net[0], act=ACT["relu"])

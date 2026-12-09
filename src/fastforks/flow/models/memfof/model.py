@@ -17,7 +17,7 @@ from fastforks.flow._runner import Forward, Runner
 from fastforks.kernels import cudnn_hacc, dpt_fused, fs, raft_flow
 from fastforks.kernels.flow_upsample import convex
 from fastforks.shared import mlx_wrap, precise_conv
-from fastforks.shared.cnn_kernels import fold_bn
+from fastforks.shared.bn_fold import fold_bn
 
 from .net.gma import Aggregate, Attention, rearrange
 from .net.layer import ConvNextBlock
@@ -199,7 +199,10 @@ class _Scaled(Runner):
 
 
 class Portable(_Scaled):
-    """Plain PyTorch; on CUDA in fp16 the encoders and the update block run under autocast, the correlation in fp32."""
+    """Plain PyTorch; on CUDA in fp16 the encoders and the update block run under autocast, the correlation in fp32.
+
+    The ResNet BatchNorms are folded (`fold_bn`, as in kernels: a pre-folded float16 file serves both modes).
+    """
 
     dtypes = ("float32", "float16")
     Params = Params
@@ -208,6 +211,7 @@ class Portable(_Scaled):
         """Build the network."""
         super().__init__(ctx)
         self.net = _net(ctx)
+        _fold_batchnorms(self.net)
         self.fp16 = ctx.dtype == "float16"
         if ctx.device.type == "mps":  # large GMA matrices are recomputed, not retained (small ones: upstream)
             override(self.net.att, _attention_qk)
@@ -285,7 +289,6 @@ class Kernels(Portable):
     def __init__(self, ctx: Context) -> None:
         """Build the network and bind the lookup kernel."""
         super().__init__(ctx)
-        _fold_batchnorms(self.net)
         half_weights(self.net)  # the encoders and each recurrent update reuse the autocast weights
         _FUSED[:] = [dpt_fused.load(ctx.device)]
         _FS[:] = [fs.load(ctx.device)]
