@@ -62,7 +62,8 @@ def _loaded(ref: str, mode: str, want: dict) -> tuple[dict[str, torch.Tensor], d
 @pytest.mark.gpu
 @pytest.mark.parametrize("mode", ["portable", "kernels"])
 @pytest.mark.parametrize(("ref", "family", "task"), WIRED)
-def test_float16_copy_is_bit_identical(ref, family, task, mode, tmp_path, monkeypatch):  # noqa: PLR0913, PLR0917
+def test_float16_copy_is_bit_identical(ref, family, task, mode, tmp_path, monkeypatch, request):  # noqa: PLR0913, PLR0917
+    request.addfinalizer(lambda: shutil.rmtree(tmp_path, ignore_errors=True))  # copies + cache are up to GBs per case
     if not torch.cuda.is_available():
         pytest.skip("no CUDA")
     card = tg.API[tg.TASK[ref]].model_card(ref)
