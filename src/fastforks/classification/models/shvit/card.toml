@@ -58,7 +58,7 @@ venue = "CVPR 2024"
 id = "shvit_s1.in1k"
 default_tag = true
 revision = 1
-weights = [{ name = "shvit_s1.in1k.safetensors", size = 25548128, sha256 = "ba604812c7952d9b9c90fc0790651bfc669df573ca3d3bfdbdaec619a3986fad", url = "https://huggingface.co/timm/shvit_s1.in1k/resolve/d5c0c27b0d05c630284a3946882590e4054f1108/model.safetensors" }]
+weights = [{ name = "shvit_s1.in1k.safetensors", size = 25548128, sha256 = "ba604812c7952d9b9c90fc0790651bfc669df573ca3d3bfdbdaec619a3986fad", url = "https://huggingface.co/timm/shvit_s1.in1k/resolve/d5c0c27b0d05c630284a3946882590e4054f1108/model.safetensors", fp16 = { name = "shvit-s1-in1k-fp16.safetensors", size = 13958808, sha256 = "210d1054125d5bd5415a76725b79d8a393138ab3aabb6be227d8b4fba866d2ee", url = "https://huggingface.co/fastforks/shvit-s1-in1k-fp16/resolve/27199c7686b2172ab71b6af922d88992330c7b3c/shvit-s1-in1k-fp16.safetensors" } }]
 params = { arch = "shvit_s1.in1k" }
 licence = { evidence = "https://huggingface.co/timm/shvit_s1.in1k/blob/d5c0c27b0d05c630284a3946882590e4054f1108/README.md" }
 
@@ -66,7 +66,7 @@ licence = { evidence = "https://huggingface.co/timm/shvit_s1.in1k/blob/d5c0c27b0
 id = "shvit_s2.in1k"
 default_tag = true
 revision = 1
-weights = [{ name = "shvit_s2.in1k.safetensors", size = 46215656, sha256 = "7a8861fe040a552ce75cf8d2dd7c443a69d51c56e8e5cc5d1219aa50677d0cee", url = "https://huggingface.co/timm/shvit_s2.in1k/resolve/1b0e0f54e61c235a0f28856f272d01849c4dcb8d/model.safetensors" }]
+weights = [{ name = "shvit_s2.in1k.safetensors", size = 46215656, sha256 = "7a8861fe040a552ce75cf8d2dd7c443a69d51c56e8e5cc5d1219aa50677d0cee", url = "https://huggingface.co/timm/shvit_s2.in1k/resolve/1b0e0f54e61c235a0f28856f272d01849c4dcb8d/model.safetensors", fp16 = { name = "shvit-s2-in1k-fp16.safetensors", size = 24420488, sha256 = "378f9830bbffa8e5bc93ced35f643c7f8a7b36858f752562b465cb779f45aec8", url = "https://huggingface.co/fastforks/shvit-s2-in1k-fp16/resolve/29fd32d963bf35dc6a69fb6172583bbed06151a2/shvit-s2-in1k-fp16.safetensors" } }]
 params = { arch = "shvit_s2.in1k" }
 licence = { evidence = "https://huggingface.co/timm/shvit_s2.in1k/blob/1b0e0f54e61c235a0f28856f272d01849c4dcb8d/README.md" }
 
@@ -74,7 +74,7 @@ licence = { evidence = "https://huggingface.co/timm/shvit_s2.in1k/blob/1b0e0f54e
 id = "shvit_s3.in1k"
 default_tag = true
 revision = 1
-weights = [{ name = "shvit_s3.in1k.safetensors", size = 57315548, sha256 = "1d34510f19259c4ea7840e63fa4ed69d0160478c310eeb8bbd092c4e38ca41f1", url = "https://huggingface.co/timm/shvit_s3.in1k/resolve/021d87dd22cca70bd292683940a0d48fea5a732f/model.safetensors" }]
+weights = [{ name = "shvit_s3.in1k.safetensors", size = 57315548, sha256 = "1d34510f19259c4ea7840e63fa4ed69d0160478c310eeb8bbd092c4e38ca41f1", url = "https://huggingface.co/timm/shvit_s3.in1k/resolve/021d87dd22cca70bd292683940a0d48fea5a732f/model.safetensors", fp16 = { name = "shvit-s3-in1k-fp16.safetensors", size = 32744326, sha256 = "b58c72a0b9c3cbfe5994e418f40147f6b16b337bf0bb232e2c6e169e406a0be7", url = "https://huggingface.co/fastforks/shvit-s3-in1k-fp16/resolve/427ddea381bbbe4dc92f034b93ea3b117e479af7/shvit-s3-in1k-fp16.safetensors" } }]
 params = { arch = "shvit_s3.in1k" }
 licence = { evidence = "https://huggingface.co/timm/shvit_s3.in1k/blob/021d87dd22cca70bd292683940a0d48fea5a732f/README.md" }
 
@@ -82,7 +82,7 @@ licence = { evidence = "https://huggingface.co/timm/shvit_s3.in1k/blob/021d87dd2
 id = "shvit_s4.in1k"
 default_tag = true
 revision = 1
-weights = [{ name = "shvit_s4.in1k.safetensors", size = 66756656, sha256 = "5be4002f0bb6bde3bd57774b91357d5687f43b4dd780c71fd59c1523938f1b47", url = "https://huggingface.co/timm/shvit_s4.in1k/resolve/8b5efda6975183c2f9ec01e6d482d0fb0dcd0998/model.safetensors" }]
+weights = [{ name = "shvit_s4.in1k.safetensors", size = 66756656, sha256 = "5be4002f0bb6bde3bd57774b91357d5687f43b4dd780c71fd59c1523938f1b47", url = "https://huggingface.co/timm/shvit_s4.in1k/resolve/8b5efda6975183c2f9ec01e6d482d0fb0dcd0998/model.safetensors", fp16 = { name = "shvit-s4-in1k-fp16.safetensors", size = 39119456, sha256 = "93f72a76ea75df1841730e86f7d22892f160b639cecadc3741cf001178f8141d", url = "https://huggingface.co/fastforks/shvit-s4-in1k-fp16/resolve/240531c9da8d61015a7e91e1a267c36118c16e3e/shvit-s4-in1k-fp16.safetensors" } }]
 params = { arch = "shvit_s4.in1k" }
 licence = { evidence = "https://huggingface.co/timm/shvit_s4.in1k/blob/8b5efda6975183c2f9ec01e6d482d0fb0dcd0998/README.md" }
 io = { resize = 292, crop = 256 }
