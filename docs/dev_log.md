@@ -181,3 +181,15 @@ dataclass; params stay torch-free). ~620 lines less. `test_family_code_does_not_
 file equal to a `shared/` file (>= 10 lines) or a top-level def of >= 5 lines equal to a shared def (outside vendored
 `net/` dirs; one MLX allowlist entry). Goldens of all touched families pass (kernels + portable), outputs unchanged.
 `results/kopt_2026-12-09/dedup2/`.
+
+## RIFE kernels: `ema_warp` warps and side-major block inputs tried, not kept (2026-12-09)
+
+Profile (rife-4.25 kernels 1080p, eager): of 18.7 ms GPU, the float32 `grid_sample` warps take 3.3 ms (full
+resolution 2 x 1.0 ms + frame 0.6), the grids' `addcdiv` 0.7, the block input's channels-last copy 0.7 and the slice
+copies into it ~1 ms. Tried: (a) the full-resolution warps on `ema_warp` (same bilinear border align-corners
+sample): its float32 7-channel path is slower than `grid_sample` (0.8 ms per side, also with channels-last sources);
+(b) channels-last block inputs: the 1-4 channel slice writes become strided (+2.2 ms with upstream's channel order);
+(c) side-major inputs (conv0 weights permuted) with the full-resolution warp written straight into the channels-last
+fp16 input: -94 MB peak, but 19.5 vs 18.8 ms (the warp kernel and the timestep / flow / mask slice writes). Kept as
+is; a dedicated warp-into-block-input kernel (both sides, all 28 channels in one pass) would be the next step.
+`results/kopt_2026-12-09/rife/` (ab.sh, prof_k.py).
