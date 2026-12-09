@@ -343,7 +343,7 @@ class Kernels(Portable):
     def __init__(self, ctx: Context) -> None:
         """Build the network and route its dense convolutions through `cudnn_hacc`."""
         super().__init__(ctx)
-        if cudnn_hacc.route_convs(self.net, fuse_bias=True) == 0:
+        if cudnn_hacc.route_convs(self.net) == 0:
             msg = "ReCoVEr kernels: no conv routed through cudnn_hacc"
             raise RuntimeError(msg)
 

@@ -422,7 +422,7 @@ class Kernels(_Fast):
         net: Any = self.net
         self.patch_embed = _fast_patch_embed(net.patch_embed, "hh")
         net.patch_embed = nn.Identity().eval()  # the fast copy owns the weights now
-        if sum(cudnn_hacc.route_convs(m, fuse_bias=True) for m in (net.flow_head, net.backbone)) == 0:
+        if sum(cudnn_hacc.route_convs(m) for m in (net.flow_head, net.backbone)) == 0:
             msg = "MegaFlow kernels: no conv routed through cudnn_hacc"
             raise RuntimeError(msg)
         c1 = net.refine.encoder.convc1  # the kernel's window is x-offset major: transpose the input channels

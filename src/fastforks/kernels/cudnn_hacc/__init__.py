@@ -830,13 +830,12 @@ def module_conv_fused_bias(conv: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tens
     return conv_half_acc(x.half(), conv.weight, conv.bias, conv.padding, conv.stride, conv.dilation, fuse_bias=True)  # ty: ignore[invalid-argument-type]
 
 
-def route_convs(module: torch.nn.Module, *, fuse_bias: bool = False) -> int:
-    """Route the plain fp16 `Conv2d`s of `module` through `module_conv`; returns how many.
+def route_convs(module: torch.nn.Module) -> int:
+    """Route the plain fp16 `Conv2d`s of `module` through `module_conv_fused_bias`; returns how many.
 
-    Plain: groups 1, dilation 1, zero numeric padding. `fuse_bias` uses `module_conv_fused_bias`. Their weights go
-    channels-last.
+    Plain: groups 1, dilation 1, zero numeric padding. Their weights go channels-last. The bias in the plan measured
+    0.8-2.1 % faster than bias-after for every family on this router (results/kopt_2026-12-09/swin_mlp_wide.md).
     """
-    forward = module_conv_fused_bias if fuse_bias else module_conv
     n = 0
     for m in module.modules():
         if (
@@ -848,6 +847,6 @@ def route_convs(module: torch.nn.Module, *, fuse_bias: bool = False) -> int:
             and m.weight.dtype == torch.float16
         ):
             m.weight.data = m.weight.data.contiguous(memory_format=torch.channels_last)
-            override(m, forward)
+            override(m, module_conv_fused_bias)
             n += 1
     return n

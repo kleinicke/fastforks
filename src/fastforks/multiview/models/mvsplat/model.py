@@ -491,7 +491,7 @@ class Kernels(_Base):
         fuse_unimatch_encoder(self.net)  # the CNN's instance norms + ReLU / residual tails on fastbb, NHWC
         group_silu.load(ctx.device)
         fuse_group_silu(self.net)  # the refiner UNet's GroupNorm + SiLU pairs, fp16 NHWC in one pass
-        if cudnn_hacc.route_convs(self.net, fuse_bias=True) == 0:
+        if cudnn_hacc.route_convs(self.net) == 0:
             msg = "MVSplat kernels: no conv routed through cudnn_hacc"
             raise RuntimeError(msg)
         for layer in self.net.modules():

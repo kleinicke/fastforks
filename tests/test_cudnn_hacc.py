@@ -458,9 +458,8 @@ def test_bias_in_the_plan_matches_conv_then_add(  # noqa: PLR0913, PLR0917 - one
     torch.testing.assert_close(conv.conv(xt, wt, b.float(), pad, stride, fuse_bias=True), want, rtol=0, atol=0.01)
 
 
-@pytest.mark.parametrize("fuse_bias", [False, True])
-def test_route_convs_runs_the_plain_convs_as_module_conv(conv: cudnn_hacc.CudnnHalfConv, fuse_bias: bool) -> None:  # noqa: FBT001 - parametrized
-    """`route_convs` overrides exactly the plain fp16 convs with `module_conv(_fused_bias)`, bit-identical to the
+def test_route_convs_runs_the_plain_convs_as_module_conv(conv: cudnn_hacc.CudnnHalfConv) -> None:
+    """`route_convs` overrides exactly the plain fp16 convs with `module_conv_fused_bias`, bit-identical to the
     direct `conv_half_acc` call the model files made before (fp32 input cast to fp16)."""
     del conv  # the CUDA skip + self-test
     torch.manual_seed(0)
@@ -471,7 +470,7 @@ def test_route_convs_runs_the_plain_convs_as_module_conv(conv: cudnn_hacc.CudnnH
         torch.nn.Conv2d(32, 32, 3, padding=1, padding_mode="reflect"),
     ]
     net = torch.nn.Sequential(plain, strided, *skipped).cuda().half()
-    assert cudnn_hacc.route_convs(net, fuse_bias=fuse_bias) == 2
+    assert cudnn_hacc.route_convs(net) == 2
     assert all(type(m) is torch.nn.Conv2d for m in skipped)
     assert all(type(m) is not torch.nn.Conv2d for m in (plain, strided))
     x = torch.randn(1, 16, 37, 41, device="cuda")
@@ -483,7 +482,7 @@ def test_route_convs_runs_the_plain_convs_as_module_conv(conv: cudnn_hacc.CudnnH
                 m.bias,
                 list(m.padding),
                 list(m.stride),
-                fuse_bias=fuse_bias,  # ty: ignore[invalid-argument-type]
+                fuse_bias=True,
             )
             assert torch.equal(m(x), want)
             assert m.weight.is_contiguous(memory_format=CL)
