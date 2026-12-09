@@ -217,7 +217,7 @@ class Kernels(Portable):
         for m in self.net.modules():
             if is_base(m, torch.nn.Conv2d) and m.groups == 1 and m.padding_mode == "zeros" and m.padding != "same":
                 m.weight.data = m.weight.data.contiguous(memory_format=torch.channels_last)
-                override(m, cudnn_hacc.module_conv)
+                override(m, cudnn_hacc.module_conv_fused_bias)
         after = cudnn_hacc.capture_after()
         self.graphs = (
             GraphCache(

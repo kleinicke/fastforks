@@ -84,10 +84,23 @@ fallback no longer calls `drop_path`, which OCAB lacks. Kernels mode: DRCT -5.1 
 SwinIR-L -1.4 % (peak alloc DRCT +10 / +19 MB of padded weights, reserved HAT -78 MB). The bias in cuDNN's conv plan
 was A/B-measured for every `module_conv` family (A1 / B / A2): faster for all 8 `route_convs` families (anysplat,
 mvsplat, megaflow, vggt, lingbot-map -0.8..-2.5 %; depthsplat, recover, resplat already fused), so `route_convs`
-always fuses; geocalib was 3.8 % faster but moved its focal length 0.2 % (golden fails), nafnet mixed, span / dat /
+always fuses; geocalib was 3.8 % faster but moved its focal length 0.2 % (golden fails; fixed below), nafnet mixed, span / dat /
 realesr-general no gain: they keep the bias after the conv. results/kopt_2026-12-09/swin_mlp_wide.md.
 `cudnn_hacc.module_deconv` (transposed conv, bias after) replaces the identical `_hacc_deconv` of RIFE and EMA-VFI and
 the MiDaS-BEiT / ZoeDepth branch; gfpgan's `_hacc_module` is `module_conv_fused_bias` (goldens unchanged).
+
+GeoCalib's golden failure with the bias in the plan was not a bug in the fused path but cuDNN's engine choice: for
+channel counts off the multiple of 8 (its 64 -> 1 1x1 heads, the 3 -> 64 3x3 stem) the heuristic's first conv + bias
+engine (39 resp. 11) sums in plain fp16 and is slower than the plain plan's engine (64 -> 1 at 320 x 480: mean error
+0.0101 vs 0.0082, 0.117 vs 0.062 ms; 3 -> 64: 0.0056 vs 0.0036, 0.305 vs 0.141 ms); aligned shapes are bit-identical
+or equally accurate across the engines. `CudnnHalfConv.conv` now fuses only when both channel counts are multiples of
+8 (the rest add the bias after the conv), which holds for every family (`test_bias_not_fused_for_channels_off_the_multiple_of_8`).
+GeoCalib now uses `module_conv_fused_bias`: golden passes (focal 873.41 as before), 30.6 -> 29.0 ms at 1080 x 1920
+(graph replayed, 2 A/B rounds), memory and first call unchanged; the other fused families' goldens and speed are
+unchanged (vggt, anysplat, mvsplat, megaflow, lingbot within 0.4 %). Note for A/Bs: rows of refs with an admitted
+CUDA graph (`_measured_graphs`) must be measured on the profiles' host runtime (OMP_NUM_THREADS=4, one torch thread,
+native allocator: `results/kgap2/graphenv`), else the graph is not admitted (geocalib ~51 ms eager vs 29 ms).
+results/kopt_2026-12-09/geocalib/.
 
 HAT-S (C 144) went from 12 warps with the A rows in registers to 16 warps reloading them (exactly 99 KB): 1.46 -> 1.39 ms per MLP at 270400 rows, hat-s-x4 517.3 -> 516.8 ms.
 
