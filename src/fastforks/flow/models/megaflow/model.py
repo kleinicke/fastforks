@@ -27,7 +27,7 @@ from torch import nn
 
 from fastforks._core.checkpoint import check_fits, load_strict
 from fastforks._core.half import fp16_accumulate
-from fastforks._core.patch import is_base, override
+from fastforks._core.patch import override
 from fastforks._core.sampling import grid_sample
 from fastforks._core.upload import device_tensor
 from fastforks.flow._runner import Forward, Runner
@@ -371,30 +371,6 @@ def _fast_patch_embed(pe: nn.Module, attn: str) -> _PatchEmbed:
     return _PatchEmbed(vit.eval(), attn, None)
 
 
-def _hacc_forward(self: nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
-    from fastforks.kernels.cudnn_hacc import conv_half_acc  # noqa: PLC0415 - kernels only
-
-    return conv_half_acc(x.half(), self.weight, self.bias, list(self.padding), list(self.stride))  # ty: ignore
-
-
-def _hacc_convs(module: nn.Module) -> int:
-    """Route every fp16 Conv2d (groups 1, dilation 1, zero padding) through cuDNN fp16-accumulate convs."""
-    n = 0
-    for m in module.modules():
-        if (
-            is_base(m, nn.Conv2d)
-            and m.groups == 1
-            and m.dilation == (1, 1)
-            and m.padding_mode == "zeros"
-            and not isinstance(m.padding, str)
-            and m.weight.dtype == torch.float16
-        ):
-            m.weight.data = m.weight.data.contiguous(memory_format=torch.channels_last)
-            override(m, _hacc_forward)
-            n += 1
-    return n
-
-
 def _kernel_lookup(k: CubinModule, f0: torch.Tensor, f1: torch.Tensor) -> Callable[[torch.Tensor], torch.Tensor]:
     """The 9 x 9 correlation window computed on the fly by `raft_flow`'s lookup: O(HW) memory, no window tensor.
 
@@ -446,7 +422,7 @@ class Kernels(_Fast):
         net: Any = self.net
         self.patch_embed = _fast_patch_embed(net.patch_embed, "hh")
         net.patch_embed = nn.Identity().eval()  # the fast copy owns the weights now
-        if sum(_hacc_convs(m) for m in (net.flow_head, net.backbone)) == 0:
+        if sum(cudnn_hacc.route_convs(m) for m in (net.flow_head, net.backbone)) == 0:
             msg = "MegaFlow kernels: no conv routed through cudnn_hacc"
             raise RuntimeError(msg)
         c1 = net.refine.encoder.convc1  # the kernel's window is x-offset major: transpose the input channels

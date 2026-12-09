@@ -520,11 +520,6 @@ def _gate_context(c: torch.Tensor) -> list[torch.Tensor | None]:
     return [c[:, : 2 * n].contiguous(memory_format=fmt), None, c[:, 2 * n :].contiguous(memory_format=fmt)]
 
 
-def _hacc_forward(self: nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
-    pad, stride = list(self.padding), list(self.stride)
-    return cudnn_hacc.conv_half_acc(x.half(), self.weight, self.bias, pad, stride, fuse_bias=True)  # ty: ignore
-
-
 def _layer_norm_nhwc(self: LayerNorm2d, x: torch.Tensor) -> torch.Tensor:
     """Upstream `LayerNorm2d` in fp16 (fp32 statistics) on the channels-last view, without its two layout copies.
 
@@ -566,7 +561,7 @@ def _hacc_convs(module: nn.Module) -> int:
             and m.weight.dtype == torch.float16
         ):
             m.weight.data = m.weight.data.contiguous(memory_format=torch.channels_last)
-            override(m, _hacc_forward)
+            override(m, cudnn_hacc.module_conv_fused_bias)
             n += 1
     return n
 

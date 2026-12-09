@@ -205,6 +205,7 @@ Each family's kernels backend needs these libraries; `fastforks env` shows wheth
 | `stereo_regress` | cas_gwcnet, gwcnet, psmnet |
 | `stereo_warp` | monster, monster_plusplus, waft_stereo |
 | `style_weights` | gfpgan |
+| `swin_mlp` | drct, hat, swin2sr, swinir |
 | `tapnext_state` | tapnext |
 | `triposr_ops` | triposr |
 | `vggt_omega` | vggt_omega |

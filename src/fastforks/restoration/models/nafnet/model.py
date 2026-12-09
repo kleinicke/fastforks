@@ -233,10 +233,6 @@ class Portable(Runner):
         return Forward(self.net, lambda net, image: net(image.to(dtype).contiguous(memory_format=fmt)))
 
 
-def _hacc_conv(conv: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
-    return cudnn_hacc.conv_half_acc(x, conv.weight, conv.bias, conv.padding, conv.stride, conv.dilation)  # ty: ignore[invalid-argument-type]
-
-
 def _gated_block(m: NAFBlock, inp: torch.Tensor) -> torch.Tensor:
     x = m.conv1(_norm(inp, m.norm1.eps))
     x = nafnet_gate.depthwise_gate(x, m.gate_weight, m.conv2.bias)  # ty: ignore[invalid-argument-type]
@@ -397,7 +393,7 @@ class Kernels(Portable):
                 else:
                     override(m, _fused_block)
             elif is_base(m, torch.nn.Conv2d) and m.groups == 1:
-                override(m, _hacc_conv)
+                override(m, cudnn_hacc.module_conv)
 
         if fused is not None:
             for i, stage in enumerate(self.net.ups):

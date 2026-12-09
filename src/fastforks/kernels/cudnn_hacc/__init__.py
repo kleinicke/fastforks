@@ -65,6 +65,7 @@ import torch.nn.functional as F
 
 from fastforks._core.errors import KernelUnavailableError
 from fastforks._core.kernels import call_index, cuda_device, current_stream, note_fallback, shared_library
+from fastforks._core.patch import is_base, override
 from fastforks.kernels.cudnn_hacc import _backend
 
 if TYPE_CHECKING:
@@ -817,3 +818,36 @@ def conv_half_acc(  # noqa: PLR0913, PLR0917 - the conv geometry
 ) -> torch.Tensor:
     """`CudnnHalfConv.conv` of the process-wide instance."""
     return _instance().conv(x, w, b, padding, stride, dilation, fuse_bias=fuse_bias, epilogue=epilogue, tune=tune)
+
+
+def module_conv(conv: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
+    """`conv(x)` as `conv_half_acc` on `x.half()` (its bias added after the conv), for `override(conv, module_conv)`."""
+    return conv_half_acc(x.half(), conv.weight, conv.bias, conv.padding, conv.stride, conv.dilation)  # ty: ignore[invalid-argument-type]
+
+
+def module_conv_fused_bias(conv: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
+    """`module_conv` with the bias inside cuDNN's conv + bias plan (faster where cuDNN has such a plan)."""
+    return conv_half_acc(x.half(), conv.weight, conv.bias, conv.padding, conv.stride, conv.dilation, fuse_bias=True)  # ty: ignore[invalid-argument-type]
+
+
+def route_convs(module: torch.nn.Module, *, fuse_bias: bool = False) -> int:
+    """Route the plain fp16 `Conv2d`s of `module` through `module_conv`; returns how many.
+
+    Plain: groups 1, dilation 1, zero numeric padding. `fuse_bias` uses `module_conv_fused_bias`. Their weights go
+    channels-last.
+    """
+    forward = module_conv_fused_bias if fuse_bias else module_conv
+    n = 0
+    for m in module.modules():
+        if (
+            is_base(m, torch.nn.Conv2d)
+            and m.groups == 1
+            and m.dilation == (1, 1)
+            and m.padding_mode == "zeros"
+            and not isinstance(m.padding, str)
+            and m.weight.dtype == torch.float16
+        ):
+            m.weight.data = m.weight.data.contiguous(memory_format=torch.channels_last)
+            override(m, forward)
+            n += 1
+    return n

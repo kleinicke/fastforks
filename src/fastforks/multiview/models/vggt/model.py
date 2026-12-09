@@ -28,10 +28,9 @@ from torch import nn
 from fastforks._core.errors import OptionsError
 from fastforks._core.half import fp16_accumulate
 from fastforks._core.mlx_cast import to_run_dtype
-from fastforks._core.patch import is_base, override
+from fastforks._core.patch import override
 from fastforks._core.upload import device_tensor
 from fastforks.kernels import vggt_rotary
-from fastforks.kernels.cudnn_hacc import conv_half_acc
 from fastforks.multiview._runner import Forward, Runner, invert
 from fastforks.multiview._weights import assign_inference_weights
 from fastforks.shared import mlx_wrap
@@ -446,28 +445,6 @@ def fast_patch_embed(pe: nn.Module, attn: str) -> _PatchEmbed:
     return _PatchEmbed(vit.eval(), attn, None)
 
 
-def _hacc_forward(self: nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
-    return conv_half_acc(x.half(), self.weight, self.bias, list(self.padding), list(self.stride))  # ty: ignore
-
-
-def _hacc_convs(module: nn.Module) -> int:
-    """Route every fp16 Conv2d (groups 1, dilation 1, zero padding) through cuDNN fp16-accumulate convs."""
-    n = 0
-    for m in module.modules():
-        if (
-            is_base(m, nn.Conv2d)
-            and m.groups == 1
-            and m.dilation == (1, 1)
-            and m.padding_mode == "zeros"
-            and not isinstance(m.padding, str)
-            and m.weight.dtype == torch.float16
-        ):
-            m.weight.data = m.weight.data.contiguous(memory_format=torch.channels_last)
-            override(m, _hacc_forward)
-            n += 1
-    return n
-
-
 class Kernels(_Fast):
     """`fastbb` flash attention (fp16 accumulation), fp16-accumulate GEMMs, cuDNN half-acc DPT convs."""
 
@@ -485,7 +462,7 @@ class Kernels(_Fast):
         agg: Any = self.net.aggregator
         self.patch_embed = fast_patch_embed(agg.patch_embed, "hh")
         agg.patch_embed = nn.Identity().eval()  # the fast copy owns the weights now
-        if sum(_hacc_convs(h) for h in (self.net.depth_head, self.net.point_head)) == 0:
+        if sum(cudnn_hacc.route_convs(h) for h in (self.net.depth_head, self.net.point_head)) == 0:
             msg = "VGGT kernels: no DPT conv routed through cudnn_hacc"
             raise RuntimeError(msg)
 

@@ -166,14 +166,6 @@ def _basic_block(block: BasicBlock, x: torch.Tensor) -> torch.Tensor:
     return raft_flow.bias_res_relu_(block.bn2(block.conv2(out)), None, identity)
 
 
-def _hacc_conv(conv: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
-    """`Conv2d` with fp16 accumulation (cuDNN half-compute plan), fp16 in and out."""
-    x = x if x.dtype == torch.float16 else x.half()
-    return cudnn_hacc.conv_half_acc(  # ty: ignore[invalid-argument-type]
-        x, conv.weight, conv.bias, conv.padding, conv.stride, conv.dilation, fuse_bias=True
-    )
-
-
 # Cards listing `pad_conv` (local only, none yet) run the fp32-accumulate block convs on its fused conv
 # (`shared.precise_conv`) instead of a cuDNN conv + the `bias_res_relu_` pass (results/kgap_trt/memfof_precise).
 
@@ -300,7 +292,7 @@ class Kernels(Portable):
         cudnn_hacc.load(ctx.device)
         for name, m in self.net.named_modules():
             if isinstance(m, torch.nn.Conv2d) and m.kernel_size == (3, 3) and name.startswith(_HACC_PREFIX):
-                override(m, _hacc_conv)
+                override(m, cudnn_hacc.module_conv_fused_bias)
                 m._hacc = True  # noqa: SLF001 - read by `_basic_block`
         for block in self.net.update_block.refine:
             if block.gamma is not None and block.pwconv1.in_features % 8 == 0 and block.pwconv1.out_features % 8 == 0:

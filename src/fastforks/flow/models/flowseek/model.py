@@ -137,14 +137,6 @@ def _update_half(
     return net
 
 
-def _hacc_conv(conv: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
-    """`Conv2d` with fp16 accumulation (cuDNN half-compute plan), fp16 in and out, the bias in the epilogue."""
-    x = x if x.dtype == torch.float16 else x.half()
-    return cudnn_hacc.conv_half_acc(  # ty: ignore[invalid-argument-type]
-        x, conv.weight, conv.bias, conv.padding, conv.stride, conv.dilation, fuse_bias=True
-    )
-
-
 def _basic_block(block: BasicBlock, x: torch.Tensor) -> torch.Tensor:
     """`BasicBlock.forward` (BatchNorms folded) with the residual add and the last ReLU in one in-place pass."""
     y = block.relu(block.conv2(block.relu(block.conv1(x))))
@@ -229,7 +221,7 @@ class Kernels(Portable):
         cudnn_hacc.load(ctx.device)
         for m in self.net.modules():
             if isinstance(m, torch.nn.Conv2d) and m.kernel_size == (3, 3):
-                override(m, _hacc_conv)
+                override(m, cudnn_hacc.module_conv_fused_bias)
         libs = ctx.card.kernel_libs_on(ctx.device)
         if "fvm_conv" in libs:  # conv + bias + ReLU in one launch
             _use_fvm(self.net, ctx.device, cutlass="cutlass_conv" in libs)

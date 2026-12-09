@@ -1,0 +1,81 @@
+"""A Swin block's MLP half (LayerNorm, fc1, GELU, fc2, residual) in one in-place kernel (`swin_mlp.cu`).
+
+`prepare` pads and lays out the weights once (`Prepared`); `mlp_` runs `x += fc2(gelu(fc1(norm(x))))` (pre-norm) or
+`x += norm(fc2(gelu(fc1(x))))` (post-norm) on contiguous fp16 rows. Widths with a kernel: `WIDTHS` (C, padded K).
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import NamedTuple
+
+import torch
+
+from fastforks._core.kernels import cubin_library
+
+# C -> padded fc1 K / fc2 rows
+WIDTHS = {144: 144, 180: 192, 240: 240}
+_HC = 16  # hidden chunk (columns of fc1 per step)
+# kernel -> warps per block (16 rows each)
+CONFIGS = {"swin_mlp_pre_144": 12, "swin_mlp_pre_192": 8, "swin_mlp_pre_240": 7, "swin_mlp_post_192": 8}
+_NAMES = list(CONFIGS)
+# p: pointer, l: int64, i: int32, f: float (the extern "C" kernels in swin_mlp.cu)
+SIGNATURES = dict.fromkeys(_NAMES, "ppliippppppf")
+load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
+
+
+class Prepared(NamedTuple):
+    """Padded weights of one MLP (+ its LayerNorm) and the kernel that runs them."""
+
+    kernel: str
+    rows: int  # rows per block
+    smem: int
+    hidden: int  # padded hidden width (multiple of the chunk)
+    w1: torch.Tensor  # [HP, CP] fp16
+    b1: torch.Tensor  # [HP] fp32
+    w2: torch.Tensor  # [HP / HC, CP, HC] fp16 (chunk-major)
+    b2: torch.Tensor  # [C] fp32
+    gamma: torch.Tensor  # [C] fp32
+    beta: torch.Tensor  # [C] fp32
+    eps: float
+
+
+def supported(channels: int, *, post: bool = False) -> bool:
+    """Whether a kernel covers C = `channels` (any hidden width, padded to the chunk)."""
+    return f"swin_mlp_{'post' if post else 'pre'}_{WIDTHS.get(channels)}" in CONFIGS
+
+
+def prepare(fc1: torch.nn.Linear, fc2: torch.nn.Linear, norm: torch.nn.LayerNorm, *, post: bool = False) -> Prepared:
+    """Pad the weights of `fc2(gelu(fc1(.)))` and `norm` for the kernel (same device, fp16 weights)."""
+    c, h = fc1.in_features, fc1.out_features
+    cp = WIDTHS[c]
+    kernel = f"swin_mlp_{'post' if post else 'pre'}_{cp}"
+    warps, hc = CONFIGS[kernel], _HC
+    hp = -(-h // hc) * hc
+    dev = fc1.weight.device
+    w1 = torch.zeros(hp, cp, dtype=torch.float16, device=dev)
+    w1[:h, :c] = fc1.weight.detach()
+    b1 = torch.zeros(hp, dtype=torch.float32, device=dev)
+    if fc1.bias is not None:
+        b1[:h] = fc1.bias.detach().float()
+    w2 = torch.zeros(cp, hp, dtype=torch.float16, device=dev)
+    w2[:c, :h] = fc2.weight.detach()
+    w2 = w2.view(cp, hp // hc, hc).transpose(0, 1).contiguous()
+    b2 = fc2.bias.detach().float().contiguous() if fc2.bias is not None else torch.zeros(c, device=dev)
+    smem = 2 * (16 * warps * (cp + 8) + 2 * hc * (cp + 8) + 2 * cp * (hc + 8))
+    return Prepared(
+        kernel, 16 * warps, smem, hp, w1, b1, w2, b2,
+        norm.weight.detach().float().contiguous(), norm.bias.detach().float().contiguous(), float(norm.eps),
+    )  # fmt: skip
+
+
+def mlp_(x: torch.Tensor, p: Prepared) -> torch.Tensor:
+    """`x += mlp` in place on contiguous fp16 CUDA rows [..., C] (8-byte aligned); returns `x`."""
+    c = x.shape[-1]
+    m = x.numel() // c if c else 0
+    if m:
+        load(x.device).launch(
+            p.kernel, (-(-m // p.rows), 1, 1), (2 * p.rows, 1, 1),
+            x, x, m, c, p.hidden, p.w1, p.b1, p.w2, p.b2, p.gamma, p.beta, p.eps, smem=p.smem,
+        )  # fmt: skip
+    return x

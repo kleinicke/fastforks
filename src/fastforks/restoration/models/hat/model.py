@@ -47,6 +47,7 @@ from fastforks.shared.swin_sr import (
     stripe_pixelshuffle,
     window_attention,
 )
+from fastforks.shared.swin_sr.fused_mlp import attach, residual_mlp_
 from fastforks.shared.swin_sr.window_tiles import (
     QKV_TILE_BYTES,
     WINDOW_STREAM_BYTES,
@@ -281,12 +282,6 @@ class Portable(Runner):
         return Forward(self.net, lambda net, image: net(image.to(dtype)))
 
 
-def _hacc_conv(conv: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
-    # the bias inside cuDNN's conv + bias plan: hat-s-x4 512^2 691 -> 671 ms, vs fp32 mean 4.06e-4 -> 4.13e-4
-    # (DAT's convs gained nothing: 1045 -> 1047 ms)
-    return cudnn_hacc.conv_half_acc(x, conv.weight, conv.bias, conv.padding, conv.stride, conv.dilation, fuse_bias=True)  # ty: ignore[invalid-argument-type]
-
-
 _CHANNEL_ALIGN = 8  # fixed: cuDNN pads NHWC fp16 convolutions to multiples of 8 channels with an extra copy
 
 
@@ -392,7 +387,7 @@ def _hat_window_epilogue(m: HAB, x: torch.Tensor, size: tuple[int, int]) -> torc
                     m.conv_scale,
                     count,
                 )
-                out.add_(m.mlp(m.norm2(out)))
+                residual_mlp_(m, out)
                 # Shifted windows partition the raster; later gathers never read these values.
                 library.launch(
                     "scatter_windows2",
@@ -424,7 +419,7 @@ def _shifted_block(
     del normalized
     x = reverse_residual(att, x, conv, x_size, window=m.window_size, shift=m.shift_size, scale=m.conv_scale)
     del att, conv
-    return m.mlp(m.norm2(x)).add_(x)
+    return residual_mlp_(m, x)
 
 
 _SHALLOW_RECOMPUTE_BYTES = 512 << 20
@@ -457,12 +452,15 @@ class Kernels(Portable):
         for m in list(self.net.modules()):
             if isinstance(m, HAB):
                 override(m, _shifted_block)
+                attach(m)
             elif isinstance(m, OCAB):
                 override(m, _cuda_ocab)
             if isinstance(m, CAB):
                 _pad_cab(m)
             if is_base(m, torch.nn.Conv2d):
-                override(m, _hacc_conv)
+                # the bias inside cuDNN's conv + bias plan: hat-s-x4 512^2 691 -> 671 ms, fp32 mean 4.06e-4 -> 4.13e-4
+                # (DAT's convs gained nothing: 1045 -> 1047 ms)
+                override(m, cudnn_hacc.module_conv_fused_bias)
         if self.net.upsampler == "pixelshuffle":
             stripe_pixelshuffle(self.net, self.net.upscale)
 
