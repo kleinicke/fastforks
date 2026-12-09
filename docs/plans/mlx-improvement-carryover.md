@@ -1296,6 +1296,14 @@ after that one; filled = the run after. First call in s, never built / evicted /
   and the next size +13 ms, so not pipelines or tracing; a touch of every weight before the call gave 0.33-0.57 s):
   looks like the weights' residency / page state on this memory-tight Mac, not code; the survey's 60 s load and 6.9 s
   float32 first call are swap.
+- MegaFlow aggregator (2026-12-09, M1 Pro 16 GB, float16, 768x1024, 3472 tokens per frame, 6944 global). Block times alone
+  (frame / global): 64.5 / 90.2 ms with `fused=True` against 69.1 / 94.5 ms before; per piece (frame): qkv GEMM 9.6 ms
+  (4.5 TFLOP/s), SDPA 25.7 (3.85 TFLOP/s; global 51.2), proj 3.4, fc1 / fc2 12.6 each, GELU 1.35, norms 0.4, q/k norm
+  + rope kernel 0.9. The aggregator is 15.5 TFLOP at 3.9-4.0 TFLOP/s, the same rate as the DINOv2 blocks (4.2), so it
+  is GEMM / SDPA bound near the ~4.4 ceiling; the only slack was the unfused q/k norm + rotation (-0.22 s per call).
+  Kept (CHANGELOG): 6.38 -> 6.14 s (-3.8 %, 4 interleaved pairs), peak 3863 MB equal, 70.5 dB. No other attention
+  kernel exists in the repo for fp16 D = 64 (`mlx_core.attention` forwards to the same fast SDPA), so nothing else
+  left in the aggregator; the remaining lead is the DINOv2 / aggregator GEMM rate itself.
 - SAM 3D Body, both hands in one backbone call and one decoder pass (float16, one person): 1563 -> 1514 ms (-3 %), MLX
   peak +3 to +6 %. Not built.
 - GIMM-VFI-R, concat / slice_update lead: about 2 % of the residual blocks (the gain there was the Winograd decoder).

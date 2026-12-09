@@ -11,7 +11,7 @@
 | software | macOS 27, mlx 0.32.4, torch 2.14 |
 | torch (rows) | 2.14.1 |
 | measured | 2026-11-19 to 2026-12-09 |
-| rows | 1916 in `docs/data/speed/apple-m1-pro-mlx-16gb.jsonl` |
+| rows | 1917 in `docs/data/speed/apple-m1-pro-mlx-16gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -788,7 +788,7 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`gmflow-scale2-regrefine6-things`](../models/flow.md#gmflow) | 6595 | 4635 | unsupported | 2983 |
 | [`gmflow-scale2-sintel`](../models/flow.md#gmflow) | 5082 | 3614 | unsupported | 2915 |
 | [`gmflow-scale2-things`](../models/flow.md#gmflow) | 5247 | 3703 | unsupported | 2908 |
-| [`megaflow`](../models/flow.md#megaflow) | 7815 | 6124 | – | 3961 |
+| [`megaflow`](../models/flow.md#megaflow) | 6796 | 5487 | unsupported | 3951 |
 | [`memflow`](../models/flow.md#memflow) | 8300 | 5868 | unsupported | 3671 |
 | [`memflow-kitti`](../models/flow.md#memflow) | 8283 | 5941 | unsupported | 3675 |
 | [`memflow-sintel`](../models/flow.md#memflow) | 8264 | 5771 | unsupported | 3668 |
