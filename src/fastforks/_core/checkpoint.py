@@ -369,14 +369,39 @@ def load_mapped_safetensors(
     return state
 
 
+_read_ahead_lock = threading.Lock()
+_read_ahead_threads: dict[Path, threading.Thread] = {}  # the read-ahead of each file this process started
+
+
+def _read_through(path: Path, key: Callable[[str], object]) -> None:
+    """Read `path` into the page cache: a safetensors file tensor by tensor in `key` order, else front to back."""
+    try:
+        with path.open("rb", buffering=0) as f:
+            buf = bytearray(_PREFETCH_CHUNK)
+            spans = [(0, path.stat().st_size)]  # a torch zip (memory-mapped, in file order) or a pickle
+            if _is_safetensors(path):
+                base, entries = _safetensors_header(f, path)
+                spans = [(base + e[2], base + e[3]) for _, e in sorted(entries.items(), key=lambda kv: key(kv[0]))]
+            for start, end in spans:
+                pos = start
+                while pos < end:
+                    got = os.preadv(f.fileno(), [memoryview(buf)[: min(_PREFETCH_CHUNK, end - pos)]], pos)
+                    if not got:
+                        return
+                    pos += got
+    except (OSError, ValueError, WeightsError):
+        return
+
+
 def read_ahead(path: Path, order: Callable[[str], object] | None = None) -> threading.Thread:
-    """Start a daemon thread that reads the safetensors file `path` into the page cache, tensor by tensor.
+    """Start a daemon thread that reads the checkpoint `path` into the page cache (a safetensors file tensor by tensor).
 
     For a conversion that visits the memory-mapped tensors in a known order (`order`: tensor name -> sort key, default
     the names naturally sorted, `blocks.2` before `blocks.10`): the disk reads while the converting thread computes,
     instead of one after the other (PE G/14, 7.5 GB at about 0.84 GB/s off an external disk, is 9 s of the first
-    load's 25). Only a hint: a file that is no safetensors file, an unreadable one or a failed read ends the thread.
+    load's 25). Another format is read front to back. Only a hint: an unreadable file or a failed read ends the thread.
     The pages are file cache the system evicts at will, so the process's own footprint does not grow.
+    A second call for a file whose thread still runs returns that thread (the port and its network both ask).
     """
 
     def key(name: str) -> object:
@@ -384,26 +409,12 @@ def read_ahead(path: Path, order: Callable[[str], object] | None = None) -> thre
             return order(name)
         return [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", name)]
 
-    def run() -> None:
-        try:
-            with path.open("rb", buffering=0) as f:
-                if not _is_safetensors(path):
-                    return
-                base, entries = _safetensors_header(f, path)
-                buf = bytearray(_PREFETCH_CHUNK)
-                for name in sorted(entries, key=key):
-                    _, _, start, end = entries[name]
-                    pos = base + start
-                    while pos < base + end:
-                        got = os.preadv(f.fileno(), [memoryview(buf)[: min(_PREFETCH_CHUNK, base + end - pos)]], pos)
-                        if not got:
-                            return
-                        pos += got
-        except (OSError, ValueError, WeightsError):
-            return
-
-    thread = threading.Thread(target=run, name="fastforks-read-ahead", daemon=True)
-    thread.start()
+    thread = threading.Thread(target=_read_through, args=(path, key), name="fastforks-read-ahead", daemon=True)
+    with _read_ahead_lock:
+        if (started := _read_ahead_threads.get(path)) is not None and started.is_alive():
+            return started
+        _read_ahead_threads[path] = thread
+        thread.start()
     return thread
 
 

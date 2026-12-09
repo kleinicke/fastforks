@@ -325,3 +325,23 @@ def test_safetensors_reader_refuses_truncated_and_foreign_files(tmp_path):
     other.write_bytes(b"\xff" * 64)
     with pytest.raises(WeightsError, match="not a safetensors file"):
         SafetensorsReader(other)
+
+
+def test_read_ahead_reads_a_plain_file_and_shares_the_thread(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = tmp_path / "weights.pth"
+    path.write_bytes(b"x" * (3 << 20))
+    seen: list[int] = []
+    gate = __import__("threading").Event()
+
+    def through(p, key) -> None:
+        seen.append(1)
+        gate.wait(5)
+
+    monkeypatch.setattr(checkpoint, "_read_through", through)
+    first = checkpoint.read_ahead(path)
+    assert checkpoint.read_ahead(path) is first  # one read at a time per file
+    gate.set()
+    first.join(5)
+    assert seen == [1]
+    monkeypatch.undo()
+    checkpoint.read_ahead(path).join(5)  # the real front-to-back read ends without an error

@@ -661,6 +661,29 @@ def _read_cached(path: Path, dtype: str) -> Converted | None:
     return Converted(dict(loaded), config, hit=True, path=path)
 
 
+_READ_AHEAD_MIN_BYTES = 256 << 20  # fixed: a smaller checkpoint is read in well under a second
+
+
+def _read_ahead(ctx: Context) -> None:
+    """On a miss: read the variant's one large checkpoint into the page cache while the conversion runs.
+
+    Only a hint (`checkpoint.read_ahead`): the converter then finds the memory-mapped tensors resident instead of
+    faulting them in one small read after another (a 1.6 GB `.pth` off an external disk: 13 s of first load, 4 s
+    with the sequential read alongside). Not for a user's weights or state, several weight files (which one is read
+    is the builder's) or a small file.
+    """
+    try:
+        if ctx.user_state is not None or ctx.user_weights is not None:
+            return
+        files = ctx.variant.weights
+        if len(files) == 1 and (files[0].size or 0) >= _READ_AHEAD_MIN_BYTES:
+            from fastforks._core.checkpoint import read_ahead  # noqa: PLC0415 - a miss only
+
+            read_ahead(ctx.weights()[0])
+    except Exception:  # noqa: BLE001 - a hint: the builder reports a missing or unreadable file itself
+        return
+
+
 def convert_cached(  # noqa: PLR0913 - the builder, its cache key and its storage options
     ctx: Context,
     layout: str,
@@ -711,6 +734,7 @@ def convert_cached(  # noqa: PLR0913 - the builder, its cache key and its storag
     path = mlx_cache.cache_dir() / ctx.card.task / ctx.card.family / name
     if path.is_file() and (hit := _read_cached(path, dtype)) is not None:
         return hit
+    _read_ahead(ctx)
     arrays, config = build()
     stored, islands = _store(dict(arrays), dtype, keep, ctx.variant.id)
     from fastforks import __version__  # noqa: PLC0415 - torch-free; only on a miss
