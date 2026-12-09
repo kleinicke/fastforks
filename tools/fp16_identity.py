@@ -60,8 +60,11 @@ def materialize(model: object) -> None:
     Without it a float16 copy is measured on the image path only, and a tensor only the lazy part computes with in
     float32 (SAM 2.1's `obj_ptr_proj`, `maskmem_tpos_enc`, ...) is rounded to float16 unnoticed.
     """
+    runner = model._runner  # noqa: SLF001
+    if not getattr(runner, "video", True):  # image-only variants of a video family (EdgeTAM) build no such state
+        return
     for name in LAZY:
-        build = getattr(model._runner, name, None)  # noqa: SLF001
+        build = getattr(runner, name, None)
         if callable(build):
             build()
 
