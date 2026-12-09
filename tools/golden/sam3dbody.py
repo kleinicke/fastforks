@@ -1,4 +1,5 @@
 """SAM 3D Body golden from Meta's code, run on a Mac (MPS float32, MHR on the CPU).
+
 `SAM3D_GOLDEN_DEVICE=cpu` runs everything on the CPU.
 
 Reference: `facebookresearch/sam-3d-body` at `COMMIT` with its backbone from `facebookresearch/dinov3` at
@@ -191,7 +192,8 @@ def main() -> None:
         family="sam3dbody",
         upstream=f"{UPSTREAM}@{COMMIT}",
         patch=None,
-        settings=f"{DEVICE.upper()} float32 (MHR TorchScript on the CPU), DINOv3 code facebookresearch/dinov3@{DINOV3_COMMIT[:12]}, "
+        settings=f"{DEVICE.upper()} float32 (MHR TorchScript on the CPU), "
+        f"DINOv3 code facebookresearch/dinov3@{DINOV3_COMMIT[:12]}, "
         f"OpenCV {cv2.__version__}, skimage camera.png, 1 box, torch {torch.__version__}; Mac shims in the tool",
         task="pose",
     )

@@ -173,6 +173,9 @@ ignore = [
 [tool.ruff.lint.pydocstyle]
 convention = "google"
 
+[tool.ruff.lint.flake8-boolean-trap]
+extend-allowed-calls = ["torch.inference_mode"]  # positional: dynamo rejects `mode=` (tests/test_inference_mode_positional.py)
+
 [tool.ruff.lint.flake8-type-checking]
 runtime-evaluated-base-classes = []
 

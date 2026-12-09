@@ -321,7 +321,7 @@ def _standard_torch_settings(model: Model) -> bool:
         return False
 
 
-@functools.lru_cache(maxsize=None)
+@functools.cache
 def _installed_version(name: str) -> str | None:
     try:
         return importlib.metadata.version(name)

@@ -134,7 +134,7 @@ def deferred_init() -> Generator[None]:
     _install()
     _local.pending = pending
     try:
-        with torch.inference_mode(False):
+        with torch.inference_mode(False):  # noqa: FBT003 - positional: dynamo rejects `mode=`; lazy torch hides the allowed call from ruff
             yield
     finally:
         del _local.pending

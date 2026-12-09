@@ -148,7 +148,10 @@ _BISENET_FACE_PARSING: _Resources = (
     _IGEV_KERNELS,
     ("468e13ca13a9b43cc0881a9f99083a430e9c0a38abd935431d1c28ee94b26567",),
 )
-_PSMNET: _Resources = ((*_IGEV_KERNELS, "stereo_regress@bbb6c0b528b5:sm_120"), ("eb3029f7ed5e62eae26dff42e3e5a44d47f014292ff680c7d76adca4749a9113",))
+_PSMNET: _Resources = (
+    (*_IGEV_KERNELS, "stereo_regress@bbb6c0b528b5:sm_120"),
+    ("eb3029f7ed5e62eae26dff42e3e5a44d47f014292ff680c7d76adca4749a9113",),
+)
 _S2M2_S: _Resources = (
     ("cudnn_hacc@cudnn92400", "s2m2@73d0d3fa70d2:sm_120", "s2m2_cutlass@3aec99821257:sm_120"),
     ("93f7177d8159d6666506df3abb0cdd75473614fab0e39f25e397acade0f9e241",),

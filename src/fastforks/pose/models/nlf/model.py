@@ -90,7 +90,7 @@ class Portable(Pose3DRunner):
         nodes, eigenvalues, joints = (np.load(p, allow_pickle=False) for p in ctx.weights()[1:4])
         field = field.to(ctx.device).eval()
         points = torch.from_numpy(np.ascontiguousarray(joints, np.float32)).to(ctx.device)
-        with torch.inference_mode(False):  # noqa: FBT003 - clones: `module()` runs outside inference mode
+        with torch.inference_mode(False):  # clones: `module()` runs outside inference mode
             self.weights, self.biases = (t.clone() for t in field(points, nodes, eigenvalues))
         fold_batch_norms(network.eval())  # in float32, then the requested dtype
         self.net = network.to(ctx.device, ctx.torch_dtype)

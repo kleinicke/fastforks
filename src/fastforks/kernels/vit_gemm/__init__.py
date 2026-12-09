@@ -2,10 +2,10 @@
 
 The `dpt_fused` GEMM (`(acc + bias) * scale + res`) plus epilogues that finish a DINOv3 block's packed GEMMs
 in registers: `swiglu` (the gate / up GEMM writes `silu(gate) * up` directly; `geglu` with the exact GELU, the SD2
-UNet's feed-forward), `gelu` (a Linear + exact GELU, the Swin MLP's fc1) and `rope` (the qkv GEMM writes q / k already rotated, q also scaled). Both read weight rows in an
-interleaved order (`swiglu_rows`, `rope_rows`);
-the results equal the separate `swiglu` and fastbb `rope_qk_h` kernels on the plain GEMM. A problem the kernels
-cannot run raises `ValueError` (no fallback).
+UNet's feed-forward), `gelu` (a Linear + exact GELU, the Swin MLP's fc1) and `rope` (the qkv GEMM writes q / k
+already rotated, q also scaled). Both read weight rows in an interleaved order (`swiglu_rows`, `rope_rows`); the
+results equal the separate `swiglu` and fastbb `rope_qk_h` kernels on the plain GEMM. A problem the kernels cannot
+run raises `ValueError` (no fallback).
 """
 
 from __future__ import annotations

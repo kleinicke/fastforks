@@ -10,7 +10,7 @@ from fastforks import matching
 from fastforks._core import registry
 from fastforks.matching.models.romav1 import model as family
 from fastforks.matching.models.romav1.net.local_correlation import local_correlation
-from fastforks.matching.models.romav1.net.roma import cls_to_flow_refine, grid
+from fastforks.matching.models.romav1.net.roma import ConvRefiner, cls_to_flow_refine, grid
 
 
 def test_card() -> None:
@@ -93,8 +93,6 @@ def test_cuda_refiner_correlation(channels: int, radius: int) -> None:
 
 def test_padded_refiner_width_is_exact() -> None:
     """Zero channels pad the refiner to a multiple of 8 without changing its output (cuDNN pads odd widths per call)."""
-    from fastforks.matching.models.romav1.net.roma import ConvRefiner
-
     torch.manual_seed(0)
     refiner = ConvRefiner(2 * 6 + 5, 5, None, hidden_blocks=2).eval()  # width 17
     for m in refiner.modules():

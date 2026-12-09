@@ -10,9 +10,12 @@ Run in a clean venv (`py -3.12 -m venv v && v\Scripts\activate`), never in an ex
    ```python
    import torch
    from fastforks import depth, stereo, matching, segmentation, classification, detection
-   m = depth.load("depth-anything-v2-s", mode="portable"); k = depth.load("depth-anything-v2-s", mode="kernels")
+
+   m = depth.load("depth-anything-v2-s", mode="portable")
+   k = depth.load("depth-anything-v2-s", mode="kernels")
    x = torch.rand(3, 518, 518).cuda()
-   a, b = m(x).inverse_depth, k(x).inverse_depth; print((a - b).abs().max())   # small (see the card's tolerance)
+   a, b = m(x).inverse_depth, k(x).inverse_depth
+   print((a - b).abs().max())  # small (see the card's tolerance)
    ```
    Repeat with `stereo.load("igev-stereo-sceneflow")` (left, right), `matching.load("romav2")`,
    `segmentation.load("segformer-b0-ade20k")`, `classification.load("resnet50.tv2_in1k")`,

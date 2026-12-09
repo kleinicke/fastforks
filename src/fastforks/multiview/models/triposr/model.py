@@ -52,7 +52,7 @@ def _linear(i: int, o: int, *, bias: bool = True) -> nn.Linear:
 
 def _attend(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, heads: int) -> torch.Tensor:
     b, n, c = q.shape
-    if _FLASH and q.dtype == torch.float16 and q.shape == k.shape and c == heads * 64 and n >= _FLASH_MIN:  # noqa: PLR2004
+    if _FLASH and q.dtype == torch.float16 and q.shape == k.shape and c == heads * 64 and n >= _FLASH_MIN:
         return _FLASH[0](*(t.reshape(b, n, heads, 64) for t in (q, k, v)), 0.125).reshape(b, n, c)
     q, k, v = (t.reshape(b, -1, heads, c // heads).transpose(1, 2) for t in (q, k, v))
     return F.scaled_dot_product_attention(q, k, v).transpose(1, 2).reshape(b, n, c)
@@ -391,8 +391,10 @@ def fuse_epilogues(net: TripoSRNet) -> None:
 
 
 class Kernels(Portable):
-    """fp16: portable's triplane network on fused GEMMs (`dpt_fused`, `vit_gemm`: the residuals, the ViT's GELU and
-    the blocks' GEGLU in the GEMM epilogues); the grid decoder as one fused kernel (`kernels.triposr_ops.grid_mlp`).
+    """fp16: portable's triplane network on fused GEMMs and the grid decoder as one fused kernel.
+
+    The GEMMs are `dpt_fused` and `vit_gemm` (the residuals, the ViT's GELU and the blocks' GEGLU in the GEMM
+    epilogues); the grid decoder is `kernels.triposr_ops.grid_mlp`.
 
     The per-plane first layer stays `plane_maps` (fp32); the SiLU, the eight 64 x 64 hidden layers and the density
     row of every grid point run in registers on the tensor cores instead of eight memory-bound GEMM + SiLU passes over

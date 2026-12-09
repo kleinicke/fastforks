@@ -435,7 +435,7 @@ def _refine_forward(self: BasicUpdateBlock, net, inp, corr, flow, *, upsample=Tr
 
 
 def _encoder_forward(self: Any, x: torch.Tensor) -> list[torch.Tensor]:  # noqa: ANN401 - a torch module, typed dynamically
-    """`CNNEncoder.forward` in fp16 channels-last with the stem ReLU inside its instance-norm pass (autocast's dtypes)."""
+    """`CNNEncoder.forward` in fp16 channels-last, the stem ReLU inside its instance-norm pass (autocast's dtypes)."""
     x = instance_norm(self.norm1, self.conv1(x.half().contiguous(memory_format=CL)), RELU, inplace=True)
     x = self.conv2(self.layer3(self.layer2(self.layer1(x))))
     return [x] if self.num_branch == 1 else self.trident_conv([x] * self.num_branch)
