@@ -114,7 +114,7 @@ def _blk(w: dict[str, mx.array], x: mx.array, rope: tuple[mx.array, mx.array] | 
     dt = w[p + "qkv.weight"].dtype
     norm = (w[p + "qk_norm.weight"], w[p + "qk_norm.bias"]) if p + "qk_norm.weight" in w else None
     h = auto_layer_norm(x, w[p + "norm1.weight"], w[p + "norm1.bias"], EPS).astype(dt)
-    h = attention(mx.addmm(w[p + "qkv.bias"], h, w[p + "qkv.weight"]), HEADS, rope, norm)
+    h = attention(mx.addmm(w[p + "qkv.bias"], h, w[p + "qkv.weight"]), HEADS, rope, norm, fused=True)
     h = mx.addmm(w[p + "proj.bias"], h, w[p + "proj.weight"]).astype(mx.float32)
     x = x + (h * w[p + "ls1"] if p + "ls1" in w else h)
     h = auto_layer_norm(x, w[p + "norm2.weight"], w[p + "norm2.bias"], EPS).astype(dt)

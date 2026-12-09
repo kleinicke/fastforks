@@ -192,7 +192,7 @@ def _tokens(  # noqa: PLR0913, PLR0917 - the backbone's pieces
         if i == cfg.alt:
             t = mx.concatenate([mx.broadcast_to(p["camera"], (t.shape[0], 1, t.shape[2])), t[:, 1:]], axis=1)
         everywhere = i >= cfg.alt and i % 2 == 1  # a global block
-        t = block(p, i, t, heads, EPS, None if i < cfg.alt else (glob if everywhere else local))
+        t = block(p, i, t, heads, EPS, None if i < cfg.alt else (glob if everywhere else local), fused=True)
         if not everywhere:
             last = t
         if i in cfg.layers:

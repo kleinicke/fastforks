@@ -3810,6 +3810,89 @@ def test_fused_vit_block_matches_mlx_ops(dtype, atol, case):
 
 
 @pytest.mark.mlx
+@pytest.mark.parametrize("dtype", ["float32", "float16"])
+@pytest.mark.parametrize("case", [(2, 16, 64), (1, 4, 72), (3, 8, 96), (1, 6, 128), (2, 24, 64)])  # batch, heads, d
+def test_norm_rope_qkv_matches_mlx_ops(dtype, case):
+    """`mlx_vit.norm_rope_qkv` (the LayerNorm of q and k and the rotation in one Metal pass) against the MLX ops it
+    replaces, on a float32 reference: v is exact, q and k as close as the unfused chain (float16) or within float32
+    rounding."""
+    pytest.importorskip("mlx.core")
+    import mlx.core as mx  # noqa: PLC0415 - optional (the mlx extra)
+
+    from fastforks.shared import mlx_vit  # noqa: PLC0415
+
+    batch, heads, d = case
+    rng = np.random.default_rng(5)
+    n, c = 37, heads * d
+    dt = getattr(mx, dtype)
+
+    def r(*shape, s=1.0):
+        return mx.array((rng.standard_normal(shape) * s).astype(np.float32))
+
+    qkv32 = r(batch, n, 3 * c, s=2.0) + 1.0  # a mean offset: the statistics subtract it
+    angle = r(n, d // 2)
+    cos, sin = (mx.concatenate([f(angle)] * 2, axis=-1) for f in (mx.cos, mx.sin))
+    norm = (1 + r(2, d, s=0.1), r(2, d, s=0.1))
+    qkv = qkv32.astype(dt)
+
+    def chain(x, tables):
+        t = x.reshape(batch, n, 3, heads, d).transpose(2, 0, 3, 1, 4)
+        y = t[:2].astype(mx.float32)
+        y = y - mx.mean(y, axis=-1, keepdims=True)
+        y = y * mx.rsqrt(mx.mean(y * y, axis=-1, keepdims=True) + 1e-5)
+        y = y * norm[0].reshape(2, 1, 1, 1, d) + norm[1].reshape(2, 1, 1, 1, d)
+        return mlx_vit.rotate(y[0], *tables), mlx_vit.rotate(y[1], *tables), t[2]
+
+    want = chain(qkv32, (cos, sin))
+    old = chain(qkv, (cos.astype(dt), sin.astype(dt)))
+    got = mlx_vit.norm_rope_qkv(qkv, cos.astype(dt), sin.astype(dt), heads, norm)
+    assert all(g.dtype == dt and g.shape == (batch, heads, n, d) for g in got)
+    for g, o, w in zip(got[:2], old[:2], want[:2], strict=True):
+        err, old_err = (float(mx.abs(a.astype(mx.float32) - w).max()) for a in (g, o))
+        assert err <= (1.25 * old_err + 1e-3 if dtype == "float16" else 1e-5)
+    assert bool(mx.array_equal(got[2], old[2].astype(dt)))
+
+
+@pytest.mark.mlx
+@pytest.mark.parametrize("dtype", ["float32", "float16"])
+@pytest.mark.parametrize("heads", [(8, 8), (8, 4), (6, 3)])  # q heads, k / v heads (Sapiens2's grouped-query blocks)
+def test_norm_rope_qkv_rms_bfloat16_matches_sapiens2_ops(dtype, heads):
+    """`norm_rope_qkv(rms=True, bf16=True)` against Sapiens2's block ops (RMSNorm of q and k, the rotation in
+    bfloat16 as upstream, grouped k / v heads): the same values up to one bfloat16 step on a few elements."""
+    pytest.importorskip("mlx.core")
+    import mlx.core as mx  # noqa: PLC0415 - optional (the mlx extra)
+
+    from fastforks.shared import mlx_vit  # noqa: PLC0415
+
+    h, hk = heads
+    d, batch, n = 64, 2, 41
+    dt = getattr(mx, dtype)
+    rng = np.random.default_rng(6)
+
+    def r(*shape, s=1.0):
+        return mx.array((rng.standard_normal(shape) * s).astype(np.float32))
+
+    qkv = r(batch, n, (h + 2 * hk) * d, s=2.0).astype(dt)
+    angle = r(n, d // 2)
+    sin, cos = (mx.concatenate([f(angle)] * 2, axis=-1).astype(mx.bfloat16) for f in (mx.sin, mx.cos))
+    qw, kw = (1 + r(d, s=0.1)).astype(dt), (1 + r(d, s=0.1)).astype(dt)
+    q, k, v = mx.split(qkv, [h * d, (h + hk) * d], axis=-1)
+    q = mx.fast.rms_norm(q.reshape(batch, n, h, d), qw, 1e-6).transpose(0, 2, 1, 3)
+    k = mx.fast.rms_norm(k.reshape(batch, n, hk, d), kw, 1e-6).transpose(0, 2, 1, 3)
+    want = (
+        mlx_vit.rotate(q.astype(mx.bfloat16), cos, sin).astype(dt),
+        mlx_vit.rotate(k.astype(mx.bfloat16), cos, sin).astype(dt),
+        v.reshape(batch, n, hk, d).transpose(0, 2, 1, 3),
+    )
+    got = mlx_vit.norm_rope_qkv(qkv, cos, sin, h, (mx.stack([qw, kw]), None), 1e-6, rms=True, bf16=True)
+    for g, w in zip(got, want, strict=True):
+        assert g.shape == w.shape
+        diff = mx.abs(g.astype(mx.float32) - w.astype(mx.float32))
+        assert float(diff.max()) <= 0.07  # one bfloat16 step at |x| < 8
+        assert float((diff > 0).astype(mx.float32).mean()) <= 0.001  # a rare double-rounding flip
+
+
+@pytest.mark.mlx
 @pytest.mark.parametrize("shape", [(1, 800, 1344), (2, 333, 517), (1, 640, 1000), (1, 1500, 700), (1, 97, 2111)])
 def test_mlx_pil_bilinear_matches_host(shape):
     """`shared.mlx_pil` (the RT-DETR / D-FINE / DETR / R-CNN input resize on the GPU) is `shared.pil_resize_host`

@@ -11,7 +11,7 @@
 | software | macOS 27, mlx 0.32.4, torch 2.14 |
 | torch (rows) | 2.14.1 |
 | measured | 2026-11-19 to 2026-12-09 |
-| rows | 1914 in `docs/data/speed/apple-m1-pro-mlx-16gb.jsonl` |
+| rows | 1916 in `docs/data/speed/apple-m1-pro-mlx-16gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -114,8 +114,8 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`any2full-b`](../models/depth.md#any2full) | 374 | 274 | – | – | – | – | 1037 | – |
 | [`any2full-l`](../models/depth.md#any2full) | 985 | 746 | – | unsupported | – | – | 1745 | – |
 | [`any2full-s`](../models/depth.md#any2full) | 158 | 121 | – | unsupported | – | – | 674 | – |
-| [`da3-giant-1.1`](../models/depth.md#depth_anything_3) | 830 | 658 | – | unsupported | – | – | 3209 | – |
-| [`da3-large-1.1`](../models/depth.md#depth_anything_3) | 310 | 260 | – | unsupported | – | – | 1578 | – |
+| [`da3-giant-1.1`](../models/depth.md#depth_anything_3) | 753 | 607 | – | unsupported | – | – | 3193 | – |
+| [`da3-large-1.1`](../models/depth.md#depth_anything_3) | 288 | 241 | – | unsupported | – | – | 1558 | – |
 | [`da3metric-large`](../models/depth.md#depth_anything_3) | 289 | 243 | – | unsupported | – | – | 1532 | – |
 | [`da3mono-large`](../models/depth.md#depth_anything_3) | 289 | 242 | – | unsupported | – | – | 1541 | – |
 | [`da3nested-giant-large-1.1`](../models/depth.md#depth_anything_3) | 1125 | 884 | – | unsupported | – | – | 3884 | – |
@@ -734,8 +734,8 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`mapanything-apache`](../models/multiview.md#mapanything) | 7377 | 5979 | – | – | – | 3626 | – |
 | [`mvsplat-re10k`](../models/multiview.md#mvsplat) | 783 | 507 | 1375 | 973 | 0.5x | 1324 | 2848 |
 | [`pi3`](../models/multiview.md#pi3) | 9882 | 7618 | – | – | – | 2894 | – |
-| [`vggt-1b`](../models/multiview.md#vggt) | 7245 | 5678 | unsupported | – | – | 3978 | – |
-| [`vggt-omega-1b-512`](../models/multiview.md#vggt_omega) | 7348 | 5871 | – | – | – | 3517 | – |
+| [`vggt-1b`](../models/multiview.md#vggt) | 6939 | 5465 | unsupported | – | – | 3899 | – |
+| [`vggt-omega-1b-512`](../models/multiview.md#vggt_omega) | 7081 | 5638 | unsupported | – | – | 3464 | – |
 
 Note: the MLX port has no kernels mode (card mlx_dtypes).
 
@@ -755,9 +755,11 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 
 ### Multiview, synthetic, 480x640
 
-| model | time (ms): portable fp32 | portable fp16 | peak memory (MiB, process footprint, fastest dtype): portable |
-|---|---|---|---|
-| [`lingbot-map`](../models/multiview.md#lingbot_map) | 8296 | 6522 | 3709 |
+| model | time (ms): portable fp32 | portable fp16 | kernels fp32 | peak memory (MiB, process footprint, fastest dtype): portable |
+|---|---|---|---|---|
+| [`lingbot-map`](../models/multiview.md#lingbot_map) | 7969 | 6169 | unsupported | 3638 |
+
+Note: the MLX port has no kernels mode (card mlx_dtypes).
 
 ### Multiview, synthetic, 1536x1024
 

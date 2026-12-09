@@ -272,7 +272,12 @@ class MlxVggt:
             ),
         )
         self.agg = mlx_vggt.Aggregator(
-            sd, dt, heads=HEADS, depth=DEPTH, names=lambda i: (f"{p}.frame_blocks.{i}", f"{p}.global_blocks.{i}")
+            sd,
+            dt,
+            heads=HEADS,
+            depth=DEPTH,
+            names=lambda i: (f"{p}.frame_blocks.{i}", f"{p}.global_blocks.{i}"),
+            fused=True,
         )
         self.camera = _Camera(sd, dt)
         self.depth = _Head(sd, "depth_head", dt)

@@ -1180,6 +1180,14 @@ after that one; filled = the run after. First call in s, never built / evicted /
 
 ## Tried and left (2026-12-08, M1 Pro 16 GB)
 
+- Fused q/k norm + rotary (`mlx_vit.norm_rope_qkv`, 2026-12-09, M1 Pro 16 GB, float16). Headroom of the unfused chain in
+  a block: DA3-giant 6-9 %, DA3-large 7 %, VGGT 10-18 %, Sapiens2-1b 8 % (kernel alone 0.4-1.4 ms vs 2-12 ms; 20-40 %
+  slower than `rope_qkv`, the price of the norm statistics). Kept: DA3, VGGT-1B, VGGT-Omega, LingBot-Map (CHANGELOG).
+  Not kept: Sapiens2-1b 1024x768 (RMSNorm of q/k, bfloat16 rotation, grouped k/v heads; kernel modes `rms`, `bf16` and
+  GQA exist and are unit-tested, the block wiring was reverted): 3.29 -> 3.25 s, -1.2 % median over 4 pairs (the
+  `mx.compile`d block already fuses the chain), peak +0-2 %. `pointdit` not wired: same compiled float32 chain, the
+  expected gain is below the bar. A thread-serial kernel (one thread per head) was correct but 3x slower than one thread
+  per rotary pair with threadgroup-memory statistics.
 - Fused `rope_qkv` for the other RoPE ViT ports (2026-12-09, M1 Pro 16 GB, float16, new process per run, interleaved
   old / new, 10 warm calls each; the V-JEPA 2 change applied elsewhere). Kept: Perception Encoder and the EVA02
   `libnet` classifiers (see the CHANGELOG). Not kept, below the 3 % bar: `pi3` 336x518 7.61 -> 7.56 s (-0.7 %, only
