@@ -45,7 +45,7 @@ These terms apply to every device:
 ## Other devices
 
 - [Apple M1 Pro 16 GB](devices/apple-m1-pro-16gb.md) (mps): 625 models, 2413 rows, measured 2026-11-06 to 2026-12-08.
-- [Apple M1 Pro 16 GB (MLX, fp16)](devices/apple-m1-pro-mlx-16gb.md) (mlx): 625 models, 1921 rows, measured 2026-11-19 to 2026-12-09.
+- [Apple M1 Pro 16 GB (MLX, fp16)](devices/apple-m1-pro-mlx-16gb.md) (mlx): 625 models, 1922 rows, measured 2026-11-19 to 2026-12-09.
 - [NVIDIA L4](devices/l4-22gb.md) (cuda): 577 models, 1154 rows, measured 2026-11-07 to 2026-11-29.
 - [NVIDIA L40S](devices/l40s-44gb.md) (cuda): 577 models, 1154 rows, measured 2026-11-07 to 2026-11-30.
 - [NVIDIA A10](devices/a10-22gb.md) (cuda): 577 models, 1154 rows, measured 2026-11-07 to 2026-11-30.

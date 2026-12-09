@@ -20,22 +20,39 @@ from fastforks.shared.swin_sr import mlx_net as swin
 
 from .params import SHUFFLE
 
-LAYOUT = "sapiens2-normal-v1"
+LAYOUT = "sapiens2-normal-v2"
+_OHWI_DIMS = 4  # a conv weight `[out, 3, 3, in]` (not unfolded)
+IM2COL_PIXELS = 4096  # a 3 x 3 conv whose map has at most this many pixels is one GEMM of the unfolded input
 SOURCES = (*core.SOURCES, Path(__file__), Path(__file__).with_name("net.py"))
 _R = SHUFFLE
 
 
-def _conv3(m: Any, dtype: mx.Dtype, *, shuffle: bool = False) -> mx.array:
-    """A 3 x 3 conv weight as `[out, 3, 3, in]` (`shuffle`: output channels (c, i, j) -> (i, j, c))."""
+def _conv3(m: Any, dtype: mx.Dtype, *, shuffle: bool = False, unfolded: bool = False) -> mx.array:
+    """A 3 x 3 conv weight as `[out, 3, 3, in]` (`shuffle`: output channels (c, i, j) -> (i, j, c)).
+
+    `unfolded`: as `[9 in, out]`, the rows in (row, column, channel) order of `_conv3x3`'s unfolded input.
+    """
     o, i = m.weight.shape[:2]
 
     def make() -> Any:
         w = m.weight.detach().double().numpy()
         if shuffle:
             w = w.reshape(o // _R**2, _R, _R, i, 3, 3).transpose(1, 2, 0, 3, 4, 5).reshape(o, i, 3, 3)
-        return w.transpose(0, 2, 3, 1)
+        return w.transpose(2, 3, 1, 0).reshape(9 * i, o) if unfolded else w.transpose(0, 2, 3, 1)
 
-    return swin.derived((o, 3, 3, i), dtype, make)
+    return swin.derived((9 * i, o) if unfolded else (o, 3, 3, i), dtype, make)
+
+
+def _conv3x3(x: mx.array, w: mx.array) -> mx.array:
+    """3 x 3 conv, zero padding 1, of one map `[H, W, C]` with `_conv3(unfolded=True)` weights -> `[H, W, out]`.
+
+    `mx.conv2d` runs a map of a few thousand pixels at 1.7 TFLOP/s (64 x 48 x 1536 -> 3072: 151 ms); the unfolded input
+    (9 x the map, 85 MB there) against the weight is one GEMM at about 4.4 (56 ms), accumulated in float32 once.
+    """
+    h, wd, c = x.shape
+    xp = mx.pad(x, [(1, 1), (1, 1), (0, 0)])
+    cols = mx.concatenate([xp[i : i + h, j : j + wd] for i in range(3) for j in range(3)], axis=-1)
+    return (cols.reshape(h * wd, 9 * c) @ w).reshape(h, wd, -1)
 
 
 def _shuffled_bias(m: Any, dtype: mx.Dtype) -> mx.array:
@@ -83,13 +100,22 @@ def shuffle_norm_silu(x: mx.array, bias: mx.array) -> mx.array:
     )[0]  # fmt: skip
 
 
+def _conv(x: mx.array, w: mx.array) -> mx.array:
+    """3 x 3 conv, zero padding 1, of one map `[H, W, C]`: unfolded GEMM weights (2 dims) or `[out, 3, 3, in]`."""
+    return mx.conv2d(x[None], w, padding=1)[0] if w.ndim == _OHWI_DIMS else _conv3x3(x, w)
+
+
 class Head:
     """The `NormalHead` of one loaded network (weights in the run dtype)."""
 
-    def __init__(self, head: Any, dtype: mx.Dtype) -> None:
-        """The layers of the torch head (or its meta skeleton on a cache hit)."""
-        self.input = _conv3(head.input_conv[0], dtype)
-        self.ups = [(_conv3(m, dtype, shuffle=True), _shuffled_bias(m, dtype)) for m in head.ups]
+    def __init__(self, head: Any, dtype: mx.Dtype, grid: tuple[int, int]) -> None:
+        """The layers of the torch head (or its meta skeleton on a cache hit); `grid`: the backbone's token grid."""
+        small = [grid[0] * grid[1] * 4**k <= IM2COL_PIXELS for k in range(len(head.ups) + 1)]  # map of layer k
+        self.input = _conv3(head.input_conv[0], dtype, unfolded=small[0])
+        self.ups = [
+            (_conv3(m, dtype, shuffle=True, unfolded=small[k]), _shuffled_bias(m, dtype))
+            for k, m in enumerate(head.ups)
+        ]
         self.convs = [_conv3(m, dtype) for m in head.convs]
         out = head.conv_normal
         self.out = swin.derived(
@@ -99,10 +125,10 @@ class Head:
 
     def __call__(self, f: mx.array) -> mx.array:
         """One image's feature map `[gh, gw, C]` -> raw normals `[16 gh, 16 gw, 3]` (lazy)."""
-        f = core.inorm_silu(mx.conv2d(f[None], self.input, padding=1)[0])
+        f = core.inorm_silu(_conv(f, self.input))
         mx.eval(f)
         for w, b in self.ups:
-            f = shuffle_norm_silu(mx.conv2d(f[None], w, padding=1)[0], b)
+            f = shuffle_norm_silu(_conv(f, w), b)
             mx.eval(f)
         for w in self.convs:
             f = core.inorm_silu(mx.conv2d(f[None], w, padding=1)[0])
@@ -118,7 +144,7 @@ class Network:
         """The arrays of the torch `Sapiens2` (or its meta skeleton on a cache hit)."""
         dt = getattr(mx, dtype)
         self.backbone = core.Backbone(net.backbone, dt, grid)
-        self.head = Head(net.decode_head, dt)
+        self.head = Head(net.decode_head, dt, grid)
 
     def __call__(self, x: mx.array) -> mx.array:
         """Raw normals in the run dtype (lazy), one image's decoder at a time."""
