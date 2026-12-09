@@ -3119,7 +3119,7 @@ Every model, `portable` and `kernels`, on a synthetic input of the size in the c
 on the 16 GB GPU. Fixed-input models (classification, DINO features) run only at their native size: see their speed table above. The 12 MP column probes the largest size
 that fits. Depth-anything-v2, midas-dpt-beit-large-512 and zoedepth-nk resize to their working resolution: time depends on the aspect ratio, not the input pixels (12 MP is 4:3, so it is faster than 1080p at 16:9). Measured 2026-10/11 on main at the time; the fixed-input table and the GREAT-IGEV and IGEV++ rows are from 2026-11-03, and the other columns have not been re-measured since.
 
-Rows at the end of the table (added 2026-12-04, RTX 5060 Ti) were measured only at 480x640 and 1080x1920 (`-` = not run).
+Rows at the end of the table (added 2026-12-04, RTX 5060 Ti) were measured only at 480x640 and 1080x1920 (`-` = not run). The rows of the models `mode="auto"` had kept on `portable` were re-measured 2026-12-09 (default torch threads and allocator, `--fresh mode`; segformer-b0-ade20k at all four sizes, the others at 480x640 and 1080x1920); their other cells are older.
 
 <!-- sizes:begin (tools/bench_sizes.py docs) -->
 Cells: median ms / peak allocated MiB / peak reserved MiB (incl. weights). OOM = out of memory; SKIPPED =
@@ -3304,8 +3304,8 @@ size is outside the model's range).
 | sapiens-seg-0.3b-goliath | kernels | 92.6 ms / 1621 / 1960 | 93.5 ms / 1627 / 1964 | 95.2 ms / 1641 / 1950 | 107.5 ms / 2254 / 3302 |
 | sapiens-seg-1b-goliath | portable | 274.9 ms / 3238 / 3718 | 275.7 ms / 3245 / 3734 | 277.0 ms / 3259 / 3730 | 289.7 ms / 3869 / 5076 |
 | sapiens-seg-1b-goliath | kernels | 185.7 ms / 3238 / 3718 | 186.6 ms / 3245 / 3734 | 187.6 ms / 3259 / 3730 | 199.5 ms / 3869 / 5076 |
-| segformer-b0-ade20k | portable | 7.5 ms / 237 / 290 | 11.9 ms / 454 / 518 | 18.5 ms / 798 / 864 | 74.7 ms / 3888 / 4048 |
-| segformer-b0-ade20k | kernels | 7.3 ms / 237 / 290 | 11.6 ms / 454 / 518 | 18.2 ms / 798 / 864 | 74.5 ms / 3888 / 4048 |
+| segformer-b0-ade20k | portable | 5.6 ms / 238 / 288 | 7.9 ms / 260 / 320 | 11.2 ms / 242 / 284 | 61.8 ms / 1997 / 2232 |
+| segformer-b0-ade20k | kernels | 4.9 ms / 69 / 88 | 5.0 ms / 82 / 104 | 5.1 ms / 112 / 120 | 8.3 ms / 454 / 462 |
 | segformer-b5-ade20k | portable | 28.3 ms / 469 / 668 | 36.7 ms / 707 / 958 | 43.4 ms / 1050 / 1304 | 96.1 ms / 4063 / 4380 |
 | segformer-b5-ade20k | kernels | 26.6 ms / 470 / 668 | 33.7 ms / 708 / 958 | 40.4 ms / 1051 / 1304 | 94.4 ms / 4064 / 4380 |
 | sam-vit-b | portable | 48.6 ms / 367 / 482 | 48.6 ms / 374 / 482 | 49.0 ms / 387 / 484 | - |
@@ -3422,8 +3422,8 @@ size is outside the model's range).
 | any2full-l | kernels | 36.9 ms / 1004 / 1202 | - | 50.3 ms / 1092 / 1308 | - |
 | any2full-s | portable | 12.1 ms / 250 / 298 | - | 14.6 ms / 318 / 358 | - |
 | any2full-s | kernels | 9.4 ms / 157 / 232 | - | 10.4 ms / 195 / 276 | - |
-| anycalib-pinhole | portable | 28.2 ms / 693 / 704 | - | 28.6 ms / 712 / 746 | - |
-| anycalib-pinhole | kernels | 27.9 ms / 692 / 718 | - | 27.7 ms / 710 / 768 | - |
+| anycalib-pinhole | portable | 28.9 ms / 693 / 704 | - | 28.8 ms / 723 / 746 | - |
+| anycalib-pinhole | kernels | 27.6 ms / 692 / 718 | - | 27.7 ms / 725 / 768 | - |
 | ben2 | portable | 108.5 ms / 1157 / 1814 | - | 108.9 ms / 1177 / 1822 | - |
 | ben2 | kernels | 70.4 ms / 937 / 1092 | - | 70.6 ms / 958 / 1124 | - |
 | big-lama | portable | 32.2 ms / 238 / 314 | - | 213.1 ms / 988 / 1328 | - |
@@ -3468,28 +3468,28 @@ size is outside the model's range).
 | dedode-v2-b | kernels | 159.7 ms / 965 / 1470 | - | 159.7 ms / 1006 / 1560 | - |
 | dedode-v2-g | portable | 380.1 ms / 1754 / 2954 | - | 380.0 ms / 1794 / 3012 | - |
 | dedode-v2-g | kernels | 303.1 ms / 1556 / 2148 | - | 303.3 ms / 1596 / 2314 | - |
-| deim-l-coco | portable | 16.2 ms / 145 / 172 | - | 16.3 ms / 187 / 242 | - |
-| deim-l-coco | kernels | 15.9 ms / 146 / 172 | - | 15.7 ms / 172 / 224 | - |
+| deim-l-coco | portable | 16.5 ms / 145 / 172 | - | 16.6 ms / 187 / 242 | - |
+| deim-l-coco | kernels | 12.2 ms / 144 / 160 | - | 12.2 ms / 170 / 198 | - |
 | deim-m-coco | portable | 13.5 ms / 119 / 134 | - | 14.2 ms / 165 / 186 | - |
 | deim-m-coco | kernels | 13.5 ms / 120 / 136 | - | 13.5 ms / 145 / 166 | - |
-| deim-n-coco | portable | 10.2 ms / 68 / 82 | - | 10.2 ms / 134 / 144 | - |
-| deim-n-coco | kernels | 10.0 ms / 69 / 82 | - | 9.8 ms / 94 / 120 | - |
-| deim-s-coco | portable | 11.1 ms / 97 / 116 | - | 11.3 ms / 147 / 156 | - |
-| deim-s-coco | kernels | 11.2 ms / 97 / 116 | - | 10.9 ms / 124 / 134 | - |
-| deim-x-coco | portable | 18.5 ms / 221 / 254 | - | 18.8 ms / 248 / 294 | - |
-| deim-x-coco | kernels | 18.4 ms / 223 / 254 | - | 18.4 ms / 248 / 270 | - |
+| deim-n-coco | portable | 10.2 ms / 68 / 82 | - | 10.4 ms / 134 / 144 | - |
+| deim-n-coco | kernels | 7.9 ms / 62 / 88 | - | 7.8 ms / 112 / 118 | - |
+| deim-s-coco | portable | 11.3 ms / 97 / 116 | - | 11.4 ms / 147 / 156 | - |
+| deim-s-coco | kernels | 8.8 ms / 95 / 122 | - | 8.6 ms / 126 / 152 | - |
+| deim-x-coco | portable | 18.7 ms / 221 / 254 | - | 19.0 ms / 248 / 294 | - |
+| deim-x-coco | kernels | 13.7 ms / 216 / 236 | - | 13.7 ms / 241 / 266 | - |
 | depthfm-v1 | portable | 910.8 ms / 4428 / 6978 | - | 7564.5 ms (n=3) / 6020 / 8156 | - |
 | depthfm-v1 | kernels | 354.6 ms / 3669 / 3954 | - | 3406.3 ms (n=3) / 4311 / 5106 | - |
-| dfine-l-coco | portable | 16.3 ms / 145 / 172 | - | 16.4 ms / 187 / 242 | - |
-| dfine-l-coco | kernels | 15.9 ms / 146 / 172 | - | 15.8 ms / 172 / 224 | - |
-| dfine-m-coco | portable | 13.5 ms / 119 / 134 | - | 13.8 ms / 165 / 186 | - |
-| dfine-m-coco | kernels | 13.4 ms / 120 / 136 | - | 13.2 ms / 145 / 166 | - |
+| dfine-l-coco | portable | 16.2 ms / 145 / 172 | - | 16.4 ms / 187 / 242 | - |
+| dfine-l-coco | kernels | 12.4 ms / 144 / 160 | - | 12.2 ms / 170 / 198 | - |
+| dfine-m-coco | portable | 13.6 ms / 119 / 134 | - | 13.8 ms / 165 / 186 | - |
+| dfine-m-coco | kernels | 10.4 ms / 112 / 134 | - | 10.3 ms / 144 / 166 | - |
 | dfine-n-coco | portable | 10.1 ms / 68 / 82 | - | 10.4 ms / 134 / 144 | - |
 | dfine-n-coco | kernels | 10.0 ms / 69 / 82 | - | 9.8 ms / 94 / 120 | - |
-| dfine-s-coco | portable | 11.1 ms / 97 / 116 | - | 11.2 ms / 147 / 156 | - |
-| dfine-s-coco | kernels | 11.2 ms / 97 / 116 | - | 11.1 ms / 124 / 134 | - |
-| dfine-x-coco | portable | 18.6 ms / 221 / 254 | - | 18.7 ms / 248 / 294 | - |
-| dfine-x-coco | kernels | 19.0 ms / 223 / 256 | - | 18.6 ms / 248 / 270 | - |
+| dfine-s-coco | portable | 11.4 ms / 97 / 116 | - | 11.6 ms / 147 / 156 | - |
+| dfine-s-coco | kernels | 8.7 ms / 95 / 122 | - | 8.5 ms / 126 / 152 | - |
+| dfine-x-coco | portable | 18.9 ms / 221 / 254 | - | 19.1 ms / 248 / 294 | - |
+| dfine-x-coco | kernels | 13.7 ms / 216 / 236 | - | 13.5 ms / 241 / 266 | - |
 | disk-lightglue | portable | 116.2 ms / 1942 / 2654 | - | 90.4 ms / 1518 / 2052 | - |
 | disk-lightglue | kernels | 45.0 ms / 726 / 844 | - | 37.2 ms / 608 / 834 | - |
 | drct-l-x4 | portable | 1807.2 ms / 1957 / 4234 | - | OOM | - |
@@ -3506,8 +3506,8 @@ size is outside the model's range).
 | dwpose-s | kernels | 3.0 ms / 79 / 102 | - | 3.0 ms / 129 / 174 | - |
 | dwpose-t | portable | 4.5 ms / 62 / 84 | - | 4.5 ms / 113 / 156 | - |
 | dwpose-t | kernels | 2.8 ms / 70 / 104 | - | 2.8 ms / 116 / 154 | - |
-| geocalib-pinhole | portable | 47.8 ms / 251 / 294 | - | 52.4 ms / 321 / 366 | - |
-| geocalib-pinhole | kernels | 49.7 ms / 219 / 276 | - | 53.1 ms / 282 / 328 | - |
+| geocalib-pinhole | portable | 47.9 ms / 251 / 294 | - | 52.7 ms / 321 / 366 | - |
+| geocalib-pinhole | kernels | 48.5 ms / 219 / 276 | - | 51.0 ms / 282 / 328 | - |
 | gfpgan-v1.4 | portable | - | - | input error | - |
 | gfpgan-v1.4 | kernels | - | - | input error | - |
 | grounding-dino-base | portable | 102.4 ms / 1020 / 1320 | - | 114.8 ms / 1101 / 1486 | - |
@@ -3564,12 +3564,12 @@ size is outside the model's range).
 | lotus-normal-d-v1-1 | kernels | 128.8 ms / 2482 / 3028 | - | 96.6 ms / 2283 / 2432 | - |
 | lotus-normal-g-v1-1 | portable | 299.9 ms / 2733 / 3228 | - | 226.4 ms / 2539 / 2964 | - |
 | lotus-normal-g-v1-1 | kernels | 128.7 ms / 2482 / 3028 | - | 96.8 ms / 2283 / 2432 | - |
-| lw-detr-large-coco | portable | 10.2 ms / 203 / 230 | - | 10.0 ms / 229 / 262 | - |
+| lw-detr-large-coco | portable | 10.1 ms / 203 / 230 | - | 10.1 ms / 229 / 262 | - |
 | lw-detr-large-coco | kernels | 10.4 ms / 190 / 224 | - | 10.4 ms / 218 / 246 | - |
-| lw-detr-medium-coco | portable | 8.9 ms / 126 / 150 | - | 8.8 ms / 165 / 180 | - |
-| lw-detr-medium-coco | kernels | 8.8 ms / 126 / 150 | - | 8.8 ms / 165 / 182 | - |
-| lw-detr-small-coco | portable | 8.8 ms / 85 / 112 | - | 8.8 ms / 138 / 162 | - |
-| lw-detr-small-coco | kernels | 8.9 ms / 85 / 112 | - | 8.9 ms / 138 / 162 | - |
+| lw-detr-medium-coco | portable | 8.7 ms / 126 / 150 | - | 8.7 ms / 165 / 180 | - |
+| lw-detr-medium-coco | kernels | 9.0 ms / 126 / 150 | - | 8.9 ms / 165 / 182 | - |
+| lw-detr-small-coco | portable | 8.9 ms / 85 / 112 | - | 8.9 ms / 138 / 162 | - |
+| lw-detr-small-coco | kernels | 9.0 ms / 85 / 112 | - | 9.0 ms / 138 / 162 | - |
 | lw-detr-tiny-coco | portable | 7.4 ms / 78 / 106 | - | 7.4 ms / 133 / 160 | - |
 | lw-detr-tiny-coco | kernels | 7.5 ms / 78 / 106 | - | 7.5 ms / 133 / 160 | - |
 | lw-detr-xlarge-coco | portable | 12.1 ms / 349 / 386 | - | 12.4 ms / 375 / 398 | - |
@@ -3612,16 +3612,16 @@ size is outside the model's range).
 | retinaface-mobilenet0.25 | kernels | 3.0 ms / 18 / 28 | - | 3.0 ms / 106 / 130 | - |
 | retinaface-resnet50 | portable | 5.0 ms / 198 / 224 | - | 23.9 ms / 413 / 466 | - |
 | retinaface-resnet50 | kernels | 3.2 ms / 195 / 224 | - | 11.2 ms / 386 / 482 | - |
-| rf-detr-keypoint-preview | portable | 16.3 ms / 157 / 200 | - | 15.8 ms / 178 / 212 | - |
-| rf-detr-keypoint-preview | kernels | 16.7 ms / 157 / 200 | - | 16.5 ms / 178 / 212 | - |
-| rf-detr-l-coco | portable | 10.7 ms / 140 / 158 | - | 10.7 ms / 165 / 188 | - |
-| rf-detr-l-coco | kernels | 10.6 ms / 140 / 162 | - | 10.5 ms / 165 / 192 | - |
-| rf-detr-m-coco | portable | 10.7 ms / 126 / 148 | - | 10.7 ms / 151 / 200 | - |
-| rf-detr-m-coco | kernels | 10.7 ms / 126 / 152 | - | 10.6 ms / 151 / 204 | - |
+| rf-detr-keypoint-preview | portable | 15.4 ms / 157 / 200 | - | 15.4 ms / 182 / 212 | - |
+| rf-detr-keypoint-preview | kernels | 15.9 ms / 157 / 200 | - | 15.9 ms / 182 / 212 | - |
+| rf-detr-l-coco | portable | 10.5 ms / 140 / 158 | - | 10.4 ms / 170 / 188 | - |
+| rf-detr-l-coco | kernels | 10.3 ms / 140 / 160 | - | 10.3 ms / 170 / 192 | - |
+| rf-detr-m-coco | portable | 10.5 ms / 126 / 150 | - | 10.5 ms / 168 / 202 | - |
+| rf-detr-m-coco | kernels | 10.3 ms / 126 / 154 | - | 10.3 ms / 168 / 206 | - |
 | rf-detr-n-coco | portable | 9.7 ms / 106 / 114 | - | 9.6 ms / 131 / 186 | - |
 | rf-detr-n-coco | kernels | 9.1 ms / 106 / 116 | - | 9.2 ms / 131 / 186 | - |
-| rf-detr-s-coco | portable | 10.0 ms / 117 / 144 | - | 10.1 ms / 143 / 196 | - |
-| rf-detr-s-coco | kernels | 9.8 ms / 117 / 148 | - | 10.0 ms / 143 / 198 | - |
+| rf-detr-s-coco | portable | 9.8 ms / 117 / 144 | - | 9.8 ms / 165 / 196 | - |
+| rf-detr-s-coco | kernels | 9.7 ms / 117 / 148 | - | 9.7 ms / 165 / 198 | - |
 | rf-detr-seg-2xl-coco | portable | 20.4 ms / 199 / 360 | - | 20.3 ms / 224 / 384 | - |
 | rf-detr-seg-2xl-coco | kernels | 16.0 ms / 199 / 364 | - | 16.0 ms / 223 / 386 | - |
 | rf-detr-seg-l-coco | portable | 13.9 ms / 140 / 160 | - | 13.9 ms / 166 / 192 | - |
@@ -3630,8 +3630,8 @@ size is outside the model's range).
 | rf-detr-seg-m-coco | kernels | 12.7 ms / 131 / 156 | - | 12.6 ms / 156 / 206 | - |
 | rf-detr-seg-n-coco | portable | 11.7 ms / 115 / 140 | - | 11.7 ms / 140 / 192 | - |
 | rf-detr-seg-n-coco | kernels | 11.1 ms / 115 / 142 | - | 11.3 ms / 140 / 194 | - |
-| rf-detr-seg-s-coco | portable | 11.7 ms / 122 / 152 | - | 11.7 ms / 147 / 202 | - |
-| rf-detr-seg-s-coco | kernels | 11.4 ms / 122 / 156 | - | 11.3 ms / 147 / 206 | - |
+| rf-detr-seg-s-coco | portable | 11.5 ms / 122 / 152 | - | 11.5 ms / 169 / 202 | - |
+| rf-detr-seg-s-coco | kernels | 10.9 ms / 122 / 156 | - | 10.9 ms / 169 / 206 | - |
 | rf-detr-seg-xl-coco | portable | 16.9 ms / 167 / 220 | - | 16.9 ms / 193 / 254 | - |
 | rf-detr-seg-xl-coco | kernels | 14.1 ms / 167 / 236 | - | 14.2 ms / 194 / 254 | - |
 | rmbg-2.0 | portable | 119.0 ms / 989 / 1260 | - | 119.2 ms / 1009 / 1260 | - |
@@ -3640,14 +3640,14 @@ size is outside the model's range).
 | romav1 | kernels | 201.9 ms / 1601 / 1888 | - | 202.7 ms / 1641 / 1940 | - |
 | romav2 | portable | 544.4 ms / 1993 / 3370 | - | 546.3 ms / 2034 / 3404 | - |
 | romav2 | kernels | 343.6 ms / 1592 / 2524 | - | 344.4 ms / 1632 / 2558 | - |
-| rtdetrv4-l-coco | portable | 16.1 ms / 145 / 172 | - | 16.4 ms / 187 / 242 | - |
-| rtdetrv4-l-coco | kernels | 15.9 ms / 146 / 172 | - | 15.7 ms / 172 / 224 | - |
-| rtdetrv4-m-coco | portable | 13.7 ms / 119 / 134 | - | 13.6 ms / 165 / 186 | - |
-| rtdetrv4-m-coco | kernels | 13.6 ms / 120 / 136 | - | 13.3 ms / 145 / 166 | - |
-| rtdetrv4-s-coco | portable | 11.3 ms / 97 / 116 | - | 11.3 ms / 147 / 158 | - |
-| rtdetrv4-s-coco | kernels | 11.2 ms / 97 / 116 | - | 11.1 ms / 124 / 134 | - |
-| rtdetrv4-x-coco | portable | 18.6 ms / 221 / 254 | - | 18.9 ms / 248 / 294 | - |
-| rtdetrv4-x-coco | kernels | 18.6 ms / 223 / 254 | - | 18.3 ms / 248 / 270 | - |
+| rtdetrv4-l-coco | portable | 16.5 ms / 145 / 172 | - | 16.6 ms / 187 / 242 | - |
+| rtdetrv4-l-coco | kernels | 12.5 ms / 144 / 160 | - | 12.3 ms / 170 / 198 | - |
+| rtdetrv4-m-coco | portable | 13.8 ms / 119 / 134 | - | 14.0 ms / 165 / 186 | - |
+| rtdetrv4-m-coco | kernels | 10.3 ms / 112 / 134 | - | 10.2 ms / 144 / 166 | - |
+| rtdetrv4-s-coco | portable | 11.3 ms / 97 / 116 | - | 11.5 ms / 147 / 158 | - |
+| rtdetrv4-s-coco | kernels | 8.7 ms / 95 / 122 | - | 8.5 ms / 126 / 152 | - |
+| rtdetrv4-x-coco | portable | 18.5 ms / 221 / 254 | - | 18.7 ms / 248 / 294 | - |
+| rtdetrv4-x-coco | kernels | 13.6 ms / 216 / 236 | - | 13.4 ms / 241 / 268 | - |
 | rtmdet-l-coco | portable | 9.2 ms / 171 / 218 | - | 9.4 ms / 183 / 228 | - |
 | rtmdet-l-coco | kernels | 5.7 ms / 156 / 306 | - | 5.9 ms / 189 / 376 | - |
 | rtmdet-m-coco | portable | 7.3 ms / 91 / 112 | - | 7.5 ms / 124 / 144 | - |
@@ -3752,12 +3752,12 @@ size is outside the model's range).
 | tipsv2-b14 | kernels | 7.0 ms / 206 / 222 | - | 87.4 ms / 392 / 474 | - |
 | tipsv2-l14 | portable | 29.9 ms / 659 / 688 | - | 399.1 ms / 891 / 1042 | - |
 | tipsv2-l14 | kernels | 19.1 ms / 664 / 674 | - | 239.4 ms / 914 / 990 | - |
-| u2net | portable | 8.6 ms / 220 / 246 | - | 8.7 ms / 240 / 278 | - |
-| u2net | kernels | 8.3 ms / 140 / 178 | - | 8.6 ms / 161 / 236 | - |
-| u2net-human-seg | portable | 8.6 ms / 220 / 246 | - | 8.6 ms / 240 / 278 | - |
-| u2net-human-seg | kernels | 8.6 ms / 140 / 178 | - | 8.6 ms / 161 / 236 | - |
-| u2netp | portable | 8.4 ms / 118 / 148 | - | 8.3 ms / 139 / 180 | - |
-| u2netp | kernels | 8.8 ms / 51 / 90 | - | 8.8 ms / 75 / 148 | - |
+| u2net | portable | 8.8 ms / 220 / 246 | - | 8.8 ms / 240 / 278 | - |
+| u2net | kernels | 8.3 ms / 140 / 178 | - | 8.4 ms / 161 / 236 | - |
+| u2net-human-seg | portable | 8.7 ms / 220 / 246 | - | 8.8 ms / 240 / 278 | - |
+| u2net-human-seg | kernels | 8.2 ms / 140 / 176 | - | 8.3 ms / 161 / 234 | - |
+| u2netp | portable | 8.5 ms / 118 / 148 | - | 8.5 ms / 139 / 180 | - |
+| u2netp | kernels | 8.3 ms / 52 / 90 | - | 8.4 ms / 75 / 108 | - |
 | uvdoc | portable | 5.0 ms / 35 / 62 | - | 5.3 ms / 99 / 118 | - |
 | uvdoc | kernels | 2.8 ms / 37 / 62 | - | 3.1 ms / 87 / 94 | - |
 | vitmatte-b | portable | 16.4 ms / 391 / 486 | - | 178.1 ms / 715 / 1240 | - |
@@ -3845,8 +3845,8 @@ size is outside the model's range).
 | triposr | kernels | 86.8 ms / 1043 / 1204 | - | 87.5 ms / 1076 / 1214 | - |
 | alltracker | portable | 400.5 ms / 858 / 1632 | - | 405.1 ms / 1344 / 2244 | - |
 | alltracker | kernels | 228.9 ms / 973 / 1372 | - | 233.0 ms / 1458 / 2004 | - |
-| cotracker3-offline | portable | 160.4 ms / 728 / 1004 | - | 164.6 ms / 1213 / 1492 | - |
-| cotracker3-offline | kernels | 164.0 ms / 731 / 994 | - | 168.2 ms / 1216 / 1482 | - |
+| cotracker3-offline | portable | 158.9 ms / 728 / 1004 | - | 163.1 ms / 1213 / 1416 | - |
+| cotracker3-offline | kernels | 131.5 ms / 638 / 958 | - | 135.7 ms / 1123 / 1286 | - |
 | locotrack-s | portable | 141.6 ms / 496 / 642 | - | 148.5 ms / 1025 / 1638 | - |
 | locotrack-s | kernels | 49.8 ms / 365 / 592 | - | 56.9 ms / 1023 / 1470 | - |
 | tapir | portable | 174.6 ms / 427 / 636 | - | 181.4 ms / 1055 / 1536 | - |

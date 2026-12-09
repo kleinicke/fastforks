@@ -333,3 +333,16 @@ neither speed nor parity (reserved a few MB either way; d-fine-s +20 MB in speed
 reserved with graphs. So only the allocator matters (for memory); OMP and the torch thread count do not. Policy
 unchanged here; proposal (diff, numbers, risks) on branch dev/v0.4.2-graph-defaults: graphhost/proposal.txt there.
 results/kopt_2026-12-09/graphhost/ (table.txt).
+
+## `mode="auto"` kept 17 fast-kernel models on portable: stale fixed-size cells (2026-12-09)
+
+A default user (`load(ref)`, default torch threads and allocator, fp16) of dfine-s-coco got portable at 11.5 ms while
+kernels run 8.7 ms eager (2.44 ms with the pinned graph). auto_portable.json takes the median of portable/kernels over
+the fixed-size table of docs/benchmarks.md plus the speed rows; the 2026-12-04 fixed-size cells (kernels about equal to
+portable, older kernels code) outvoted the current speed rows. All 32 listed models re-measured with tools/bench_sizes.py
+(default env, `--fresh mode`, 480x640 + 1080x1920; segformer-b0 all four sizes) and the cells replaced: kernels are
+1.28-1.41x faster for the 16 dfine/deim/rtdetrv4 models (first call 393 vs 886 ms for dfine-s), 1.20x for
+cotracker3-offline, segformer-b0-ade20k 1.13-7.4x with a quarter of the memory (12 MP 8.3 ms / 462 MiB vs 61.8 ms /
+2232 MiB), u2net, u2net-human-seg and rf-detr-seg-s 1.05-1.06x; regenerated, 15 models stay portable (lw-detr, rf-detr
+det/keypoint, geocalib, anycalib, lvface-t, u2netp, the ViT taggers: 0.97-1.04x eager on defaults), also on Windows.
+results/kopt_2026-12-09/userfirst/ (modes_table.txt, sizes.jsonl; rows.jsonl: first-call/new-size probe of 20 popular refs).
