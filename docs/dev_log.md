@@ -195,3 +195,30 @@ sample): its float32 7-channel path is slower than `grid_sample` (0.8 ms per sid
 fp16 input: -94 MB peak, but 19.5 vs 18.8 ms (the warp kernel and the timestep / flow / mask slice writes). Kept as
 is; a dedicated warp-into-block-input kernel (both sides, all 28 channels in one pass) would be the next step.
 `results/kopt_2026-12-09/rife/` (ab.sh, prof_k.py).
+
+## Drifted near-duplicates across families unified (2026-12-09)
+
+Identical-AST scan of top-level defs across families (`results/kopt_2026-12-09/dedup3/scan.py`), each copy moved onto
+the better variant with a general test; outputs bit-identical unless noted.
+- ViT position table: VGGT, Pi3, AnySplat, MegaFlow, DINOv2, UniDepth V2, UniK3D overrode `FastViT.interpolate_pos`
+  for DINOv2's offset-0 rule (bicubic by size); `fast_vit.pos_table` covers both offsets (`test_fast_vit_pos`: exact
+  vs both upstream variants; only TIPSv2's bilinear rule may override).
+- MonSter++ kernels: its 240-line copy of MonSter's forward / prepare (six identical blocks) is now MonSter's,
+  parametrized by the IGEV++ GWC volume and the family's own `net` modules. A/B 6 cases max |diff| 0; speed
+  (kernels, 3 refs x 2 sizes, new/old/new/old) equal or faster (MonSter++ large 634.5 vs 639.4 ms), peak equal.
+- SAM prompt frame: `shared.sam_prompt.scale_prompts` / `postprocess_masks` replace 4 copies (SAM, SAM-HQ,
+  MobileSAM, EfficientViT-SAM); exact vs upstream `ResizeLongestSide` / `postprocess_masks` (`test_sam_prompt_scale`).
+- SAM-HQ encoders: `sam_hq/fused.py` (a copy of SAM's fused encoder) and its portable `encode` deleted; SAM's
+  `FusedEncoder(early=True)` / `fast.encode_early` also return the first global block's output
+  (`test_sam_hq_encoder`: vs upstream HQ `ImageEncoderViT`).
+- MoCha: its `_motion_encoder` copy -> `shared.cnn_kernels.igev.motion_encoder_fast`.
+- Video frames: tracking / matting / promptable video `_frame` copies -> `core.Model._frame` (`keep_uint8` for SAM
+  2-style uint8 runners; `test_video_frame`).
+- RoPE q/k affine: `_swap_index` / `_swap` / rotate in VGGT, Pi3, AnySplat, MegaFlow -> `shared.qk_affine.rope_swap`
+  / `qk_rotate` (VGGT's compile-safe index; `test_qk_affine` vs rotate-half RoPE2D).
+- Splat quaternions: `matrix_quaternion` / `quaternion_product` (DepthSplat, MVSplat; ReSplat imported DepthSplat's)
+  -> `multiview/_runner.py`; `test_family_code_does_not_copy_shared_code` now also scans `_core/` and task-level
+  `*/_*.py` modules.
+Goldens (kernels + portable) of all touched families pass (98 golden tests). Kept as a copy: bridgedepth / nmrf `_swap`
+(`_KERNELS_COPIES`, documented there).
+`results/kopt_2026-12-09/dedup3/`.

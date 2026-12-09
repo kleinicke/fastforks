@@ -22,7 +22,7 @@ from fastforks._core.lazy import lazy
 from fastforks._core.linux_graph_defaults import ConceptDecode, PromptDecode
 from fastforks._core.model import Backend, Dtype, ModeArg
 from fastforks._core.outputs import MapOutputs, NumpyOutputs
-from fastforks._core.upload import device_tensor, to_device
+from fastforks._core.upload import device_tensor
 
 if TYPE_CHECKING:
     import os
@@ -470,11 +470,11 @@ class PromptableSegmentationModel(core.Model):
         if n == 0:
             msg = "video has no frames"
             raise InputError(msg)
-        first = self._frame(frames, 0)
+        first = self._frame(frames, 0, keep_uint8=self._runner.uint8_input)
         size = (int(first.shape[-2]), int(first.shape[-1]))
 
         def frame(t: int) -> torch.Tensor:
-            x = first if t == 0 else self._frame(frames, t)
+            x = first if t == 0 else self._frame(frames, t, keep_uint8=self._runner.uint8_input)
             if tuple(x.shape[-2:]) != size:
                 msg = f"video frames must have one size: frame 0 is {size}, frame {t} is {tuple(x.shape[-2:])}"
                 raise InputError(msg)
@@ -517,18 +517,6 @@ class PromptableSegmentationModel(core.Model):
             out["masks"], out["pred_masks"], out["object_score_logits"], self.variant.ref, self.backend, self.options
         )
         return self._finish(result, arrays.get_outputs())
-
-    def _frame(self, video: Sequence[ImageLike] | np.ndarray | torch.Tensor, t: int) -> torch.Tensor:
-        """Frame `t` as a checked `[1, 3, H, W]` batch on the device."""
-        v = video[t]
-        # a host tensor frame: pinned and async, not a copy that waits for the GPU
-        if self._device is not arrays.HOST and isinstance(v, torch.Tensor):
-            v = to_device(v, self._device)
-        x = self._to_batch(cast("ImageLike", v))
-        if x.shape[0] != 1:
-            msg = f"video frame {t} is a batch of {x.shape[0]} images; pass one image per frame"
-            raise InputError(msg)
-        return x
 
     def _concept(
         self,

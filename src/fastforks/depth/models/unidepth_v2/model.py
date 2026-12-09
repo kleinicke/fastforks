@@ -146,21 +146,6 @@ class _ViT(FastViT):
         super().__init__(vit, attn, None, fused=fused)
         self.vit = vit
 
-    def interpolate_pos(self, h0: int, w0: int) -> torch.Tensor:
-        """Upstream `interpolate_pos_encoding` for an `h0 x w0` grid (bicubic in fp32, by output size)."""
-        vit, pe = self.vit, self.pos_fp32.to(self.vit.pos_embed.device)
-        n = pe.shape[1] - 1
-        m = round(n**0.5)
-        if n == h0 * w0 and h0 == w0:
-            return pe
-        p = F.interpolate(
-            pe[:, 1:].reshape(1, m, m, -1).permute(0, 3, 1, 2),
-            size=(h0, w0),
-            mode="bicubic",
-            antialias=vit.interpolate_antialias,
-        )
-        return torch.cat([pe[:, :1], p.permute(0, 2, 3, 1).flatten(1, 2)], 1)
-
     def tokens(self, x: torch.Tensor) -> torch.Tensor:
         """Patch tokens + cls token + positions, fp16."""
         vit = self.vit

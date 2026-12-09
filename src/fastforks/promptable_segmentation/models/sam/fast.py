@@ -9,7 +9,8 @@
   the same head dim so the flash kernel takes it), never materialising the N x N attention matrix; without flash
   (Windows) the blocks run SDPA with a chunked dense bias mask instead (`shared.sam_attention`: faster than cuDNN or
   the efficient backend on the augmented form). The neck's `LayerNorm2d`s run channels-last through `F.layer_norm`
-  (float32 statistics for float16 activations).
+  (float32 statistics for float16 activations). `encode_early` also returns the first global-attention block's output
+  (HQ-SAM's early feature).
 """
 
 from __future__ import annotations
@@ -38,6 +39,24 @@ def encode(enc: Any, x: torch.Tensor, rel: list[Rel]) -> torch.Tensor:  # noqa: 
 
     `rel`: per block, `rel_tables` for its window (the input is always the padded square, so they are fixed).
     """
+    return _encode(enc, x, rel, early=False)[0]
+
+
+def encode_early(enc: Any, x: torch.Tensor, rel: list[Rel]) -> tuple[torch.Tensor, torch.Tensor]:  # noqa: ANN401 - upstream ImageEncoderViT
+    """`encode`, plus the first global-attention block's output `[B, S/16, S/16, C]` in the encoder's dtype.
+
+    HQ-SAM's `ImageEncoderViT.forward` returns every global block's output; its HQ decoder reads only the first
+    (`interm_embeddings[0]`).
+    """
+    y, early = _encode(enc, x, rel, early=True)
+    if early is None:
+        msg = "HQ-SAM needs a global-attention block (its early feature)"
+        raise ValueError(msg)
+    return y, early
+
+
+def _encode(enc: Any, x: torch.Tensor, rel: list[Rel], *, early: bool) -> tuple[torch.Tensor, torch.Tensor | None]:  # noqa: ANN401 - upstream ImageEncoderViT
+    first = None
     x = enc.patch_embed(x.to(enc.pos_embed.dtype))
     x = x + enc.pos_embed
     for blk, r in zip(enc.blocks, rel, strict=True):
@@ -51,9 +70,11 @@ def encode(enc: Any, x: torch.Tensor, rel: list[Rel]) -> torch.Tensor:  # noqa: 
             y = attention(blk, y, r)
         x = shortcut + y
         x = x + blk.mlp(blk.norm2(x))
+        if early and first is None and blk.window_size == 0:
+            first = x
     n = enc.neck  # conv 1x1, LayerNorm2d, conv 3x3, LayerNorm2d
     y = F.linear(x, n[0].weight.flatten(1))
     y = F.layer_norm(y, (y.shape[-1],), n[1].weight, n[1].bias, n[1].eps)
     y = n[2](y.permute(0, 3, 1, 2))
     y = F.layer_norm(y.permute(0, 2, 3, 1), (y.shape[1],), n[3].weight, n[3].bias, n[3].eps)
-    return y.float().permute(0, 3, 1, 2).contiguous()
+    return y.float().permute(0, 3, 1, 2).contiguous(), first

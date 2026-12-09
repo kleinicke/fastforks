@@ -34,7 +34,7 @@ from fastforks.flow._runner import Forward, Runner
 from fastforks.kernels import vggt_rotary
 from fastforks.shared import mlx_wrap
 from fastforks.shared.depth_anything_v2 import FastViT, vit_large
-from fastforks.shared.qk_affine import cached_qk_affine, norm_rotate
+from fastforks.shared.qk_affine import cached_qk_affine, norm_rotate, qk_rotate
 
 from .net.megaflow import MegaFlow, slice_expand_and_flatten
 from .net.model_utils import create_uv_grid, position_grid_to_embed, upsample_flow_with_mask
@@ -66,16 +66,6 @@ def _net(ctx: Context) -> MegaFlow:
         return net.eval().requires_grad_(requires_grad=False).to(device=ctx.device, dtype=torch.float16)
     net.load_state_dict(sd)
     return net.eval().requires_grad_(requires_grad=False).to(ctx.device)
-
-
-@functools.cache
-def _swap_index(device: torch.device) -> torch.Tensor:
-    return torch.tensor([*range(16, 32), *range(16), *range(48, 64), *range(32, 48)], device=device)
-
-
-def _swap(t: torch.Tensor) -> torch.Tensor:
-    """Swap the two 16-wide quarters inside each 32-wide RoPE half of the last (64) dim."""
-    return t.index_select(-1, _swap_index(t.device))
 
 
 def _pos_embed(self: nn.Module, x: torch.Tensor, W: int, H: int, ratio: float = 0.1) -> torch.Tensor:  # noqa: N803 - upstream names
@@ -210,13 +200,7 @@ class _Fast(Runner):
         sin = torch.cat([F.embedding(q[..., 0], sc), F.embedding(q[..., 1], sc)], -1) * sgn
         return cos[:, :, None, None], sin[:, :, None, None]
 
-    @staticmethod
-    def rotate(
-        norm: torch.Tensor, weight: torch.Tensor, bias: torch.Tensor, cosine: torch.Tensor, sine: torch.Tensor
-    ) -> torch.Tensor:
-        """Apply the query and key norm affine and rotate with the cached spatial tables."""
-        y = torch.addcmul(bias * cosine, _swap(bias), sine)
-        return torch.addcmul(y, norm, weight * cosine).addcmul_(_swap(norm), _swap(weight) * sine)
+    rotate = staticmethod(qk_rotate)
 
     def block(self, blk: Any, x: torch.Tensor, tab: tuple[torch.Tensor, torch.Tensor]) -> torch.Tensor:  # noqa: ANN401 - vendored Block
         """One aggregator block: q/k LayerNorm + RoPE as `n*(w*cos) + swap(n)*(swap(w)*sin) + (b*cos + swap(b)*sin)`."""
@@ -337,25 +321,7 @@ class Portable(_Fast):
         return Forward(self.net, lambda _net, image1, image2: self.forward(image1, image2))
 
 
-class _PatchEmbed(FastViT):
-    """The shared fast DINOv2 path with upstream's position interpolation (`size=` instead of `scale_factor=`)."""
-
-    def interpolate_pos(self, h0: int, w0: int) -> torch.Tensor:
-        """Upstream `interpolate_pos_encoding` (interpolate_offset 0: output size), fp32."""
-        vit, pe = self.vit, self.pos_fp32.to(self.vit.pos_embed.device)
-        m = int(math.sqrt(pe.shape[1] - 1))
-        if m * m == h0 * w0 and h0 == w0:
-            return pe
-        p = F.interpolate(
-            pe[:, 1:].reshape(1, m, m, -1).permute(0, 3, 1, 2),
-            size=(h0, w0),
-            mode="bicubic",
-            antialias=vit.interpolate_antialias,
-        )
-        return torch.cat([pe[:, :1], p.permute(0, 2, 3, 1).flatten(1, 2)], 1)
-
-
-def _fast_patch_embed(pe: nn.Module, attn: str) -> _PatchEmbed:
+def _fast_patch_embed(pe: nn.Module, attn: str) -> FastViT:
     """The aggregator's DINOv2 (ViT-L/14, 4 registers) rebuilt as the shared ViT -> fast fp16 path (`fastbb` flash)."""
     with torch.device("meta"):
         vit = vit_large(
@@ -368,7 +334,7 @@ def _fast_patch_embed(pe: nn.Module, attn: str) -> _PatchEmbed:
             init_values=1.0,
         )
     vit.load_state_dict(pe.state_dict(), strict=True, assign=True)
-    return _PatchEmbed(vit.eval(), attn, None)
+    return FastViT(vit.eval(), attn, None)
 
 
 def _kernel_lookup(k: CubinModule, f0: torch.Tensor, f1: torch.Tensor) -> Callable[[torch.Tensor], torch.Tensor]:

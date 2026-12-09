@@ -13,7 +13,6 @@ Outputs follow Hugging Face `Dinov2Model`: `hidden_states[0]` = embeddings (patc
 from __future__ import annotations
 
 import contextlib
-import math
 from typing import TYPE_CHECKING, Any
 from unittest import mock
 
@@ -27,7 +26,7 @@ from fastforks.features._runner import Forward, Runner
 from fastforks.kernels import dpt_fused, vit_gemm
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.shared.depth_anything_v2 import FastViT, vit_base, vit_giant2, vit_large, vit_small
-from fastforks.shared.depth_anything_v2.fast_vit import _fp16_accumulate
+from fastforks.shared.depth_anything_v2.fast_vit import _fp16_accumulate, pos_table
 from fastforks.shared.depth_anything_v2.net.dinov2 import DinoVisionTransformer
 from fastforks.shared.depth_anything_v2.net.dinov2_layers import SwiGLUFFN
 from fastforks.shared.host_blocks import StreamedModuleList
@@ -56,26 +55,10 @@ def _vit(p: Params) -> Any:  # noqa: ANN401 - vendored DinoVisionTransformer
     )
 
 
-def _pos_embed(vit: Any, table: torch.Tensor, h0: int, w0: int) -> torch.Tensor:  # noqa: ANN401 - DINOv2 module
-    """Upstream 7764ea0 `interpolate_pos_encoding` of the fp32 `table` `[1, 1 + M * M, C]` for an `h0 x w0` grid."""
-    n = table.shape[1] - 1
-    m = int(math.sqrt(n))
-    if n == h0 * w0 and h0 == w0:
-        return table
-    off = vit.interpolate_offset
-    kw: dict[str, Any] = (
-        {"scale_factor": ((h0 + off) / m, (w0 + off) / m)} if off else {"size": (h0, w0)}
-    )  # upstream's (w0, h0) are (rows, columns)
-    p = F.interpolate(
-        table[:, 1:].reshape(1, m, m, -1).permute(0, 3, 1, 2), mode="bicubic", antialias=vit.interpolate_antialias, **kw
-    )
-    return torch.cat([table[:, :1], p.permute(0, 2, 3, 1).flatten(1, 2)], 1)
-
-
 def _interpolate_pos_encoding(self: Any, x: torch.Tensor, w: int, h: int) -> torch.Tensor:  # noqa: ANN401 - DINOv2 module
     """Replacement of the vendored method (same arguments: `w` / `h` = input rows / columns)."""
     ps = self.patch_size
-    return _pos_embed(self, self.pos_embed.float(), w // ps, h // ps).to(x.dtype)
+    return pos_table(self, self.pos_embed.float(), w // ps, h // ps).to(x.dtype)
 
 
 class _Vit(DinoVisionTransformer):
@@ -205,14 +188,6 @@ class Portable(Runner):
         return Forward(self.net, lambda _net, x: self._run(x, ())["last_hidden_state"])
 
 
-class _FastDinov2(FastViT):
-    """`FastViT` with upstream 7764ea0's position interpolation (offset 0: by grid size)."""
-
-    def interpolate_pos(self, h0: int, w0: int) -> torch.Tensor:
-        """The fp32 position table of an `h0 x w0` patch grid."""
-        return _pos_embed(self.vit, self.pos_fp32.to(self.vit.pos_embed.device), h0, w0)
-
-
 # flash attention precision per size (fastbb `flash64_*`): "hh" = fp16 q k^T + p v accumulation (fastest), "fh" =
 # fp32 q k^T. 006 rel-L2 of the patch tokens vs fp32 at 1022 px: hh S 0.006 / B 0.021 / L 0.007 / g 0.012, fh B 0.008,
 # g 0.007; ViT-B and ViT-g use fh (B: as Depth Anything V2's kernels encoder).
@@ -244,7 +219,7 @@ class Kernels(Runner):
         vit = _network(ctx)
         _init(self, vit)
         weight_device = _giant_weight_device(ctx)
-        self.fast = _FastDinov2(
+        self.fast = FastViT(
             vit,
             _KERNELS_ATTN[ctx.params.arch],
             None,

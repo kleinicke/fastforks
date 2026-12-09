@@ -38,14 +38,12 @@ from fastforks._core.half import fp16_accumulate
 from fastforks._core.patch import override
 from fastforks._core.upload import device_tensor
 from fastforks.kernels import cudnn_hacc, depthsplat_corr, knn_attention
-from fastforks.multiview._runner import Forward, Runner, f64, invert
+from fastforks.multiview._runner import Forward, Runner, f64, invert, matrix_quaternion, quaternion_product
 from fastforks.multiview._weights import assign_inference_weights
 from fastforks.multiview.models.depthsplat.model import (
     _chunked_cost_volume,
     _fused_cost_volume,
-    matrix_quaternion,
     normalized_intrinsics,
-    quaternion_product,
 )
 from fastforks.shared import mlx_wrap
 from fastforks.shared.depth_anything_v2 import use_fast_vit

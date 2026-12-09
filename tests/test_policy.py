@@ -117,6 +117,10 @@ CROSS_FAMILY_IMPORTS |= {
 CROSS_FAMILY_IMPORTS |= {
     f"pose/models/sapiens2_pose/{file}.py": "fastforks.segmentation.models.sapiens2" for file in ("model", "net")
 }
+# MonSter++ is MonSter's code (same authors; our forks share the kernels code): it runs MonSter's kernels forward.
+CROSS_FAMILY_IMPORTS["stereo/models/monster_plusplus/kernels/inference.py"] = "fastforks.stereo.models.monster.kernels"
+# HQ-SAM is SAM's ViT-B/L/H with an HQ mask decoder (its encoder returns one more feature): it runs SAM's encoders.
+CROSS_FAMILY_IMPORTS["promptable_segmentation/models/sam_hq/model.py"] = "fastforks.promptable_segmentation.models.sam"
 TORCH_LOAD = {"depth/models/midas/model.py", "depth/models/zoedepth/model.py"}  # per-family checkpoint loaders
 UNDOCUMENTED_CONSTANTS = {
     ("depth/models/depth_anything_3/model.py", "PATCH"),
@@ -831,12 +835,6 @@ def test_fp16_repos_match_the_cards():
 # the copies move to shared code; a new copy fails the test below.
 _KERNELS_COPIES = {
     ("_swap", ("bridgedepth", "nmrf")): "a 10-line helper; the families have no shared module",
-    # MonSter / MonSter++: their REMP warps (vendored `net.inference.warp`) and motion fills differ, so the same text
-    # binds different functions
-    **{
-        (n, ("monster", "monster_plusplus")): "REMP / mixed updates bind each family's own warp and motion fill"
-        for n in ("_heads", "_update_fast", "_update_mix_fast", "_corr_flaw", "_cbr", "remp_fast")
-    },
 }
 
 
@@ -883,7 +881,8 @@ def test_family_code_does_not_copy_shared_code():
     shared file (ignoring `# fastforks:` header lines), or a top-level function / class of 5+ lines equal to a shared
     one (outside vendored `net/` trees), imports the shared one instead, or goes into `_SHARED_COPIES` with the reason.
     """
-    shared = sorted((SRC / "shared").rglob("*.py"))
+    # `shared/`, `_core/` and the task-level modules (`multiview/_runner.py`: the splat families' quaternion helpers)
+    shared = sorted([*(SRC / "shared").rglob("*.py"), *SRC.glob("_core/*.py"), *SRC.glob("*/_*.py")])
     # package `__init__`s re-export their own package's modules: equal text, different code
     files = {b: p for p in shared if (b := _body(p)).count("\n") >= 10 and p.name != "__init__.py"}
     defs = {d for p in shared for d, _ in _top_defs(p)}
