@@ -66,11 +66,18 @@ class _Shaped:
         self.shape = shape
 
 
+def _numpy(t: torch.Tensor) -> np.ndarray:
+    """`t` as a host array: float32 for a floating tensor of at most 32 bits (exact, no float64 pass), else float64."""
+    t = t.detach()
+    narrow = t.is_floating_point() and t.element_size() <= 4  # noqa: PLR2004 - bytes
+    return (t.float() if narrow else t.double()).cpu().numpy()
+
+
 def arr(t: torch.Tensor | np.ndarray, dtype: mx.Dtype = F32) -> mx.array:
     """A weight as an evaluated MLX array of `dtype` (`mlx_port.tensor`: the cached one when a load replays)."""
 
     def convert() -> mx.array:
-        v = t if isinstance(t, np.ndarray) else t.detach().double().cpu().numpy()
+        v = t if isinstance(t, np.ndarray) else _numpy(t)
         a = mx.array(np.ascontiguousarray(v, dtype=np.float32)).astype(dtype)
         mx.eval(a)
         return a

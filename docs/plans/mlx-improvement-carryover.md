@@ -1388,6 +1388,17 @@ after that one; filled = the run after. First call in s, never built / evicted /
   1764, 512 MB 1138 / 1660, 256 MB 1161 / 1390. The cliff below 640 MB is the working set of the Winograd transients;
   `FF_BAND_MB` 48 / 96 (smaller transformed bands, mx peak 801 / 871 MB) did not move it (640 MB: 1080 / 957 ms, 512 MB:
   1121 / 1145 ms). 640 MB would be -6.7 % peak for +5.8 % time: not taken (neither equal speed nor a clear win).
+- Cold start / new-size ranking, conversion-cache miss and hit (2026-12-09, M1 Pro 16 GB, float16; the external volume had
+  20 MB free, so scratch caches and pytest temp went to the internal disk, with `stamps/` copied so the checkpoint hash
+  stamp was not recomputed: without it `sam-vit-h` spent 3.05 s of 5.8 s hashing the 2.5 GB file once). Hit: every load
+  is at the disk's 0.84 GB/s read floor, first call minus warm 0.01-0.11 s with filled caches (rows above), nothing
+  to do. New size: `romav2` portable float16 survey row (second shape 5.86 s vs 5.44) was noise: it resizes to a fixed
+  internal size, 768x1024 / 576x768 / 480x640 all 5.30-5.37 s, first call +0.09-0.11 s (the first run after another
+  model +0.6 s = evicted libraries and a cold file). Miss, `sam-vit-h` (cProfile of the load, 2.4 s warm page cache,
+  async write 1.0 s after): `np.ascontiguousarray` of the float64 copy `arr` made of each tensor 1.0 s, `convert` 0.27,
+  torch import 0.35, the rest the checkpoint. Fixed: float32 tensors go over directly (`mlx_sam_heads._numpy`), see
+  the CHANGELOG. Open, same pattern (`.double().cpu().numpy()` then a float32 copy) in about 130 other converters,
+  worth 0.1-0.4 s per GB of checkpoint on a miss each; not touched (each changes its own cache key).
 
 ### Dead ends found while ranking MLX vs MPS (2026-12-09, M1 Pro 16 GB)
 
