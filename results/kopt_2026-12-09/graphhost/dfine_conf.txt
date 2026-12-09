@@ -1,0 +1,10 @@
+== backend:native
+0 regressions, 0 error rows
+== expandable_segments:True
+REGRESSION dfine-s-coco kernels 800x1344 peak_reserved_mb 150 > floor 130
+1 regressions, 0 error rows
+== backend:native
+0 regressions, 0 error rows
+== expandable_segments:True
+REGRESSION dfine-s-coco kernels 800x1344 peak_reserved_mb 150 > floor 130
+1 regressions, 0 error rows

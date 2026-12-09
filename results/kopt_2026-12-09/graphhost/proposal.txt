@@ -1,0 +1,55 @@
+Proposal: admit the shipped Linux CUDA graph profiles on default torch settings (branch dev/v0.4.2-graph-defaults)
+2026-12-09, RTX 5060 Ti 16 GB, torch 2.14.1+cu130, driver 595.99.02. Not merged into dev/v0.4.2.
+
+Problem
+  The profiles in `_measured_graphs.APPROVED` carry the host runtime of their receipts, including OMP_NUM_THREADS="4"
+  and torch.get_num_threads() == 1 (tools/graph_profile.py pins one thread). A user with default torch settings
+  (OMP unset, torch threads = physical cores) matches none of the 349 keys / 279 refs, so every pinned workload runs
+  eagerly for them: clipseg 4.4 vs 2.8 ms, big-lama 28.3 vs 19.9, geocalib 51.5 vs 29.0, d-fine-s 8.8 vs 2.4.
+
+Why the pins require these settings
+  Timing validity only: the policy admits a graph where the receipt shows a lower cumulative time by request 15 on
+  the exact recorded host runtime. Nothing in the code depends on the thread count for correctness. The allocator is
+  different: it selects the capture path (`cuda_graphs._native_or_pooled`) and changes graph memory, so it stays.
+
+Evidence (probe.py / run.sh / table.txt; 8 pinned families, kernels mode, graph on vs off, own process per config)
+  Configs: pins (OMP=4, 1 thread), default (OMP unset, 8 threads), each of OMP-unset / threads-default /
+  expandable_segments changed alone, default+expandable, default+cudaMallocAsync.
+  - Outputs: max |graph - eager| = 0.0 in all 56 graph runs (bitwise identical).
+  - Steady ms, eager -> graph, default vs pins:
+      clipseg 1024        4.41 -> 2.78  | 4.38 -> 2.78
+      big-lama 512        28.29 -> 19.87 | 27.99 -> 19.88
+      mobile-sam 1024     9.12 -> 6.97  | 9.18 -> 6.99
+      geocalib 1080p      51.53 -> 28.97 | 51.49 -> 29.00
+      retinaface-mn 1080p 2.91 -> 1.90  | 2.88 -> 1.90
+      rtmo-s 1080p        5.59 -> 2.83  | 5.58 -> 2.85
+      resnet50 224        1.65 -> 0.90  | 1.62 -> 0.90
+      d-fine-s 800x1344   8.78 -> 2.43  | 8.76 -> 2.44
+    Thread / OMP settings move graph times by <= 0.06 ms; the sum of requests 1-15 is lower with the graph in every
+    config (the policy criterion).
+  - Memory: identical across thread settings. expandable_segments: same speed; peak allocated equal; reserved a few
+    MB either way (speed_check d-fine-s: 150 vs 130 MB). cudaMallocAsync: same speed-up and parity but +150..400 MB
+    reserved with the graph, so async stays restricted to its own receipts.
+  - Branch check (tools/speed_check.py run, default threads, speed_check's default expandable_segments): all 8
+    graph-admitted at floor speed (clipseg 2.78, big-lama 19.91, mobile-sam 6.90, geocalib 28.86, retinaface 1.90,
+    rtmo-s 2.84, resnet50 0.90, d-fine-s 2.42 ms); 1 flag: d-fine-s reserved 150 > floor 130 (expandable only;
+    backend:native gives 130, branch_speed.txt, dfine_conf.txt). Unit + rule tests: 2904 passed, 61 skipped.
+
+Diff (2 commits on dev/v0.4.2-graph-defaults; `git diff dev/v0.4.2...dev/v0.4.2-graph-defaults`)
+  1. Thread counts leave the host runtime: `host_runtime` drops OMP_NUM_THREADS and torch.get_num_threads();
+     `_measured_graphs` host constants drop their last two fields; `_TORCH_214_ASYNC_FOUR_THREADS` merges into
+     `_TORCH_214_ASYNC` (deduplicated). 344 of 349 keys (276 refs) then admit on a default native-allocator host.
+  2. Optional, separable: `expandable_segments:True` (and `backend:<allocator>`) is dropped from the allocator
+     settings before matching (`_alloc_setting`), so users / tools that set it keep the graphs.
+
+Risks
+  - Margins were measured on one 16-core host; with many busy CPU threads (default = all cores) a CPU-bound eager
+    pre/post step may slow, but graph replay is not CPU-thread dependent and was identical here (8 vs 1 vs 4 threads).
+    Hosts with few cores are not measured; the VRAM >= 15 GiB / GPU name / torch version gates are unchanged.
+  - Graph memory now reaches default users: peak reserved +20..150 MB per graph-admitted workload (e.g. geocalib
+    366 -> 512, mobile-sam 214 -> 314, resnet50 122 -> 186 MB over 36 requests); allocated -29..+37 MB. The same
+    cost pinned-host users already pay; `cuda_graphs=False` opts out.
+  - Commit 2: +20 MB reserved for d-fine-s under expandable_segments; the speed floor rows (measured with
+    backend:native) flag it when speed_check runs with its default expandable conf.
+  - Receipts and the docs still describe "measured host runtime"; the thread fields are then documented as not
+    part of admission (docstrings updated).

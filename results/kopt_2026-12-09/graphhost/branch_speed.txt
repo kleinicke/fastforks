@@ -1,0 +1,36 @@
+== lib resnet50.tv2_in1k kernels 15:00:37
+USDT:2026-12-09 15:00:41 765586:765586 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-09 15:00:41 765586:765586 SyncActivityProfilerHandler.cpp:46] profiler_stop
+{"side": "lib", "ref": "resnet50.tv2_in1k", "task": "classification", "mode": "kernels", "gpu": "NVIDIA GeForce RTX 5060 Ti", "torch": "2.14.1+cu130", "date": "2026-12-09", "protocol": "first call, 3 warm-up, peak reset, median of 3 rounds x median of 5", "cold": true, "torch_import_s": 0.94, "cuda_
+== lib dfine-s-coco kernels 15:00:42
+USDT:2026-12-09 15:00:50 766379:766379 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-09 15:00:50 766379:766379 SyncActivityProfilerHandler.cpp:46] profiler_stop
+{"side": "lib", "ref": "dfine-s-coco", "task": "detection", "mode": "kernels", "gpu": "NVIDIA GeForce RTX 5060 Ti", "torch": "2.14.1+cu130", "date": "2026-12-09", "protocol": "first call, 3 warm-up, peak reset, median of 3 rounds x median of 5", "cold": true, "torch_import_s": 0.94, "cuda_init_s": 0
+== lib mobile-sam kernels 15:00:51
+{"side": "lib", "ref": "mobile-sam", "task": "promptable_segmentation", "mode": "kernels", "gpu": "NVIDIA GeForce RTX 5060 Ti", "torch": "2.14.1+cu130", "date": "2026-12-09", "protocol": "first call, 3 warm-up, peak reset, median of 3 rounds x median of 5", "cold": true, "torch_import_s": 0.97, "cud
+USDT:2026-12-09 15:00:59 766810:766810 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-09 15:00:59 766810:766810 SyncActivityProfilerHandler.cpp:46] profiler_stop
+{"side": "lib", "ref": "mobile-sam", "task": "promptable_segmentation", "mode": "kernels", "gpu": "NVIDIA GeForce RTX 5060 Ti", "torch": "2.14.1+cu130", "date": "2026-12-09", "protocol": "first call, 3 warm-up, peak reset, median of 3 rounds x median of 5", "cold": true, "torch_import_s": 0.97, "cud
+== lib rtmo-s kernels 15:01:00
+USDT:2026-12-09 15:01:07 767372:767372 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-09 15:01:07 767372:767372 SyncActivityProfilerHandler.cpp:46] profiler_stop
+{"side": "lib", "ref": "rtmo-s", "task": "pose", "mode": "kernels", "gpu": "NVIDIA GeForce RTX 5060 Ti", "torch": "2.14.1+cu130", "date": "2026-12-09", "protocol": "first call, 3 warm-up, peak reset, median of 3 rounds x median of 5", "cold": true, "torch_import_s": 0.93, "cuda_init_s": 0.15, "commi
+== lib retinaface-mobilenet0.25 kernels 15:01:08
+USDT:2026-12-09 15:01:15 767894:767894 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-09 15:01:15 767894:767894 SyncActivityProfilerHandler.cpp:46] profiler_stop
+{"side": "lib", "ref": "retinaface-mobilenet0.25", "task": "pose", "mode": "kernels", "gpu": "NVIDIA GeForce RTX 5060 Ti", "torch": "2.14.1+cu130", "date": "2026-12-09", "protocol": "first call, 3 warm-up, peak reset, median of 3 rounds x median of 5", "cold": true, "torch_import_s": 0.93, "cuda_ini
+== lib clipseg kernels 15:01:16
+{"side": "lib", "ref": "clipseg", "task": "promptable_segmentation", "mode": "kernels", "gpu": "NVIDIA GeForce RTX 5060 Ti", "torch": "2.14.1+cu130", "date": "2026-12-09", "protocol": "first call, 3 warm-up, peak reset, median of 3 rounds x median of 5", "cold": true, "torch_import_s": 0.94, "cuda_i
+USDT:2026-12-09 15:01:25 768362:768362 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-09 15:01:25 768362:768362 SyncActivityProfilerHandler.cpp:46] profiler_stop
+{"side": "lib", "ref": "clipseg", "task": "promptable_segmentation", "mode": "kernels", "gpu": "NVIDIA GeForce RTX 5060 Ti", "torch": "2.14.1+cu130", "date": "2026-12-09", "protocol": "first call, 3 warm-up, peak reset, median of 3 rounds x median of 5", "cold": true, "torch_import_s": 0.94, "cuda_i
+== lib big-lama kernels 15:01:26
+USDT:2026-12-09 15:01:34 769039:769039 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-09 15:01:34 769039:769039 SyncActivityProfilerHandler.cpp:46] profiler_stop
+{"side": "lib", "ref": "big-lama", "task": "restoration", "mode": "kernels", "gpu": "NVIDIA GeForce RTX 5060 Ti", "torch": "2.14.1+cu130", "date": "2026-12-09", "protocol": "first call, 3 warm-up, peak reset, median of 3 rounds x median of 5", "cold": true, "torch_import_s": 0.94, "cuda_init_s": 0.1
+== lib geocalib-pinhole kernels 15:01:35
+USDT:2026-12-09 15:01:44 769588:769588 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-09 15:01:44 769588:769588 SyncActivityProfilerHandler.cpp:46] profiler_stop
+{"side": "lib", "ref": "geocalib-pinhole", "task": "calibration", "mode": "kernels", "gpu": "NVIDIA GeForce RTX 5060 Ti", "torch": "2.14.1+cu130", "date": "2026-12-09", "protocol": "first call, 3 warm-up, peak reset, median of 3 rounds x median of 5", "cold": true, "torch_import_s": 0.95, "cuda_init
+REGRESSION dfine-s-coco kernels 800x1344 peak_reserved_mb 150 > floor 130
+1 regressions, 0 error rows
