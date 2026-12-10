@@ -59,3 +59,16 @@ not repeated. Registry metadata `integrations/comfyui/pyproject.toml` is at 0.4.
 The `## 0.4.1 (2026-12-10)` section of CHANGELOG.md, plus: "The full CPU suite was not rerun on the final commit (its
 last commits since the full run are lint, Windows validation data and repository hygiene only); the rule tests, lint,
 the GPU goldens of the changed families and the URL checks passed on it."
+
+## CI fix after main 2928f0be2 (run 48433854586)
+- py3.14 `test_docs.py::test_model_pages_current`: docs/models/{pose,features}.md were stale since golden.toml
+  re-records (e.g. 3d4a5bc92, GEM-X CPU self-reference) were committed without `tools/gen_docs.py`; regenerated.
+  Not caused by the results/ trim (gen_docs reads src golden.toml).
+- py3.11 + torch 2.8 `test_torch_cpu_np.py::test_bilinear_resize_equals_torch`: a torch-version difference, not a
+  regression. Same x86 AVX2 machine: torch 2.8.0 and 2.9.1 fail (max abs 3.4e-4 on values 0..255, 0.03-0.5 % of
+  elements), 2.10.0 / 2.11.0 / 2.13.0 / 2.14.1 pass; the NumPy twin follows torch >= 2.10. Test: atol 1e-3 for
+  torch < 2.10.
+- `test_volume_host.py::test_fma`: `math.fma` is Python >= 3.13; skipped below.
+- Checks: torch 2.8 / py3.11 venv and torch 2.9.1: both files 45 passed, 1 skipped; project venv `cpu_tests.sh --light
+  --slow` test_docs + test_torch_cpu_np + test_volume_host + test_policy + test_contract: 3016 passed; ruff format /
+  ruff check / ty / `gen_docs.py --check` clean.

@@ -363,7 +363,7 @@ Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 
 
 ### Parity
 
-CPU, float32: max |diff| <= 8.1e-05 vs the original. GPU, float16 (the default), portable and kernels: mean |diff| <= 1.6 % and p99 <= 9.4 % of the reference's median |value| (absolute error of the output `last_hidden_state`).
+CPU, float32: max |diff| <= 8.1e-05 vs the original. GPU, float16 (the default), portable and kernels: mean |diff| <= 1.6 % and p99 <= 10 % of the reference's median |value| (absolute error of the output `last_hidden_state`).
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
