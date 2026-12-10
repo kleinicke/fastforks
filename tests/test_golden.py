@@ -133,6 +133,7 @@ CPU_ALSO = {
     "rtmo-l@1": "CSPRep blocks without the 1 x 1 output conv (smallest: with it)",
     "rtmpose-t-face6@1": "1 : 1 crop, 106 keypoints (smallest: 3 : 4 crop, 17)",
     "rtmw-m@1": "RTMW: PAFPN neck and two-scale head (smallest: backbone and SimCC head only)",
+    "sam3.1@1": "the native facebookresearch/sam3 checkpoint, renamed on load (smallest: transformers keys)",
     "moge-3-vitl@1": "MoGe version 3 (smallest: version 2)",
     "resnet50.tv2_in1k@1": "bottleneck blocks (smallest: ResNet-18, basic blocks)",
 }

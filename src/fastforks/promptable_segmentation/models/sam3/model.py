@@ -49,6 +49,7 @@ from fastforks.shared.frame_prefetch import prefetch
 from fastforks.shared.host_blocks import StreamedModuleList
 from fastforks.shared.host_copies import HostCopies
 
+from .native import detector_state, is_native
 from .net.sam3 import (
     UNUSED,
     Attention,
@@ -115,8 +116,9 @@ def _detector_state(path: Path, expected: set[str]) -> dict[str, torch.Tensor]:
 
 def load_net(ctx: Context) -> Sam3:
     """`build()` with the checkpoint's detector weights (CPU, float32; the tracker's keys are skipped)."""
-    split = _mapped_detector(ctx)
-    sd = None if split else {k.removeprefix(PREFIX): v for k, v in ctx.state_dict(0, strip="").items()}
+    sd = None if _mapped_detector(ctx) else ctx.state_dict(0, strip="")
+    if sd is not None:  # a native facebookresearch/sam3 file (SAM 3.1) or the transformers one
+        sd = detector_state(sd) if is_native(sd) else {k.removeprefix(PREFIX): v for k, v in sd.items()}
     with torch.device("meta"):
         net = build()
     if sd is None:
@@ -129,6 +131,9 @@ def load_tracker(ctx: Context) -> tuple[TrackerModel, Neck]:
     """The video tracker (`tracker_model.*`) and its neck (`tracker_neck.*`; CPU, float32)."""
     sd = ctx.state_dict(0, strip="")
     what = f"{ctx.variant.ref} checkpoint"
+    if is_native(sd):
+        msg = f"{what}: `video` needs the transformers SAM 3 tracker; SAM 3.1's multiplex tracker is not ported yet"
+        raise OptionsError(msg)
     with torch.device("meta"):
         tracker, neck = TrackerModel(), Neck(1024, 256)
     for mod, prefix, unused in ((tracker, TRACKER[0], ()), (neck, TRACKER[1], TRACKER_UNUSED)):

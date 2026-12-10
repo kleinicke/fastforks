@@ -14,6 +14,7 @@ limitations = [
   "On the RTX 5060 Ti, streaming the same 18-frame, 800 × 600 clip with two objects reduced peak allocated memory from 2,304 to 1,482 MiB portable and 2,047 to 1,224 MiB kernels. The masks and scores matched the corresponding resident run exactly.",
   "stream=True stages the image encoder from pinned host memory once per embedded frame. Text and prompt heads remain resident, and further prompts on an existing embedding reuse that frame. Image encoder export requires stream=False.",
   "Kernels keep CUDA graphs: their private pool and static outputs stay reserved, so peak reserved is ~300 MiB above portable (peak allocated is not); `cuda_graphs=false` or `release_graphs()` frees it.",
+  "`sam3.1` is the image detector with SAM 3.1's weights, read from Meta's native checkpoint (the gated `facebook/sam3.1` download). It has no `video` yet: SAM 3.1's multiplex tracker is a separate port. MLX reads only the `sam3` safetensors file.",
 ]
 
 [upstream]
@@ -64,3 +65,13 @@ weights = [
   { name = "vocab.json", size = 862328, sha256 = "5047b556ce86ccaf6aa22b3ffccfc52d391ea4accdab9c2f2407da5b742d4363", url = "https://huggingface.co/facebook/sam3/resolve/3c879f39826c281e95690f02c7821c4de09afae7/vocab.json" },
   { name = "merges.txt", size = 524619, sha256 = "9fd691f7c8039210e0fced15865466c65820d09b63988b0174bfe25de299051a", url = "https://huggingface.co/facebook/sam3/resolve/3c879f39826c281e95690f02c7821c4de09afae7/merges.txt" },
 ]
+
+[[variants]]
+id = "sam3.1"  # SAM 3.1 (Meta, 2026-03): the image detector with SAM 3.1's weights, read from the native checkpoint (`native.py`)
+revision = 1
+weights = [
+  { name = "sam3.1_multiplex.pt", size = 3502755717, sha256 = "0567debeec80ba4ac6369540c6c248025283cb3ff2b92827509e57e2b3541cb6", url = "https://huggingface.co/facebook/sam3.1/resolve/daa63191845a41281374e725f4c9e51c7a824460/sam3.1_multiplex.pt" },
+  { name = "vocab.json", size = 862328, sha256 = "5047b556ce86ccaf6aa22b3ffccfc52d391ea4accdab9c2f2407da5b742d4363", url = "https://huggingface.co/facebook/sam3.1/resolve/daa63191845a41281374e725f4c9e51c7a824460/vocab.json" },
+  { name = "merges.txt", size = 524619, sha256 = "9fd691f7c8039210e0fced15865466c65820d09b63988b0174bfe25de299051a", url = "https://huggingface.co/facebook/sam3.1/resolve/daa63191845a41281374e725f4c9e51c7a824460/merges.txt" },
+]
+licence = { evidence = "https://huggingface.co/facebook/sam3.1/blob/daa63191845a41281374e725f4c9e51c7a824460/LICENSE (the SAM License, byte-identical to facebook/sam3's); the weights are gated: download them from Meta's Hugging Face repo after accepting the licence and point FASTFORKS_WEIGHTS_PATH at the local copy; fastforks never mirrors them" }
