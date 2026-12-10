@@ -1,0 +1,28 @@
+name: Publish to Comfy Registry
+# Manual: publishes integrations/comfyui (the version in its pyproject.toml) with `comfy node publish`. Publish to PyPI
+# first: the pack depends on that fastforks release. Needs the repository secret REGISTRY_ACCESS_TOKEN (an API key of
+# the registry publisher).
+#   gh workflow run publish-comfyui.yml -f ref=v0.4.1
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Tag, branch or commit to publish (default: the branch the run starts from)"
+        required: false
+permissions:
+  contents: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+      - uses: astral-sh/setup-uv@v7
+      - name: Publish
+        working-directory: integrations/comfyui
+        env:
+          REGISTRY_ACCESS_TOKEN: ${{ secrets.REGISTRY_ACCESS_TOKEN }}
+        run: |
+          if [ -z "$REGISTRY_ACCESS_TOKEN" ]; then echo "::error::secret REGISTRY_ACCESS_TOKEN is not set"; exit 1; fi
+          uvx --from comfy-cli comfy --skip-prompt --no-enable-telemetry node publish --token "$REGISTRY_ACCESS_TOKEN"
