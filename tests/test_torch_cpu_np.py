@@ -105,7 +105,10 @@ def test_bilinear_resize_equals_torch(channels: int) -> None:
         oh, ow = (int(v) for v in rng.integers(1, 25, 2))
         small = rng.random((channels, oh, ow), dtype=F) * F(255)
         want = tf.interpolate(torch.from_numpy(small)[None], size=(h, w), mode="bilinear", align_corners=False)[0]
-        _assert_torch_equal(ops.bilinear_resize(small, (h, w)), want.numpy())
+        if torch.__version__ < "2.10":  # older torch rounds the weights differently: up to ~3e-4 off on 0..255
+            np.testing.assert_allclose(ops.bilinear_resize(small, (h, w)), want.numpy(), rtol=0, atol=1e-3)
+        else:
+            _assert_torch_equal(ops.bilinear_resize(small, (h, w)), want.numpy())
 
 
 def test_nearest_resize_equals_torch() -> None:

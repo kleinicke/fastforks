@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import sys
 
 import numpy as np
 import pytest
@@ -14,6 +15,7 @@ from fastforks.volume._plan import Norm
 from fastforks.volume.models.totalsegmentator.model import zoom_linear, zoom_nearest
 
 
+@pytest.mark.skipif(sys.version_info < (3, 13), reason="math.fma needs Python 3.13")
 def test_fma():
     rng = np.random.default_rng(0)
     a, b, c = (rng.standard_normal(2000) * 10.0 ** rng.integers(-3, 4, 2000) for _ in range(3))
