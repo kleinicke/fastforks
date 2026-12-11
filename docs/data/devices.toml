@@ -119,3 +119,11 @@ match = "NVIDIA GeForce RTX 5060 Ti"
 memory = "16 GB GDDR7"
 details = "Blackwell, sm_120, the reference card, WDDM driver model"
 software = "Windows 11, torch 2.14.1+cu130, cuda 13.0, cuDNN 9.24, driver 610.88"
+
+[jetson-orin-nano-super-8gb]
+name = "Jetson Orin Nano Super 8 GB"
+backend = "cuda"
+match = "Orin"
+memory = "8 GB unified"
+details = "Ampere, sm_87, 6-core Arm CPU, 25 W power mode"
+software = "JetPack 6 (L4T 36.4.7), torch 2.11, CUDA 12.6 kernels, cuDNN 9.3"

@@ -10,6 +10,7 @@ The library is the `libcudnn.so.9` PyTorch loaded (one cuDNN per process); the c
 from __future__ import annotations
 
 import ctypes
+import platform
 import sys
 import threading
 from typing import TYPE_CHECKING
@@ -49,7 +50,9 @@ RUNTIME_COMPILATION = 0
 _NOTES = 32
 _KNOB_TYPES = 64  # > CUDNN_KNOB_TYPE_COUNTS (46 in cuDNN 9.24)
 _STATUS_NOT_SUPPORTED = 3000
-MIN_VERSION = 91000  # 9.10.0: the oldest cuDNN run (9.10.2, 9.19.0, 9.24.0); torch >= 2.8 wheels ship >= 9.10
+# The oldest cuDNN run: 9.10.2 on x86-64 (also 9.19.0, 9.24.0; torch >= 2.8 wheels ship >= 9.10), 9.3.0 on aarch64
+# (JetPack 6's system cuDNN, the one Jetson torch builds load).
+MIN_VERSION = 90300 if platform.machine() == "aarch64" else 91000
 
 _VP = ctypes.c_void_p
 _I64 = ctypes.c_int64

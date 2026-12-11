@@ -172,7 +172,7 @@ class CudnnHalfConv:
                 raise KernelUnavailableError(
                     _NAME,
                     f"needs cuDNN >= {_backend.version_str(_backend.MIN_VERSION)}, torch loaded cuDNN "
-                    f"{_backend.version_str(v)}: install a newer torch (or nvidia-cudnn-cu12/13 9.10+)",
+                    f"{_backend.version_str(v)}: install a newer torch (or its nvidia-cudnn-cu12/13 wheel)",
                 )
             self.handle = _backend.create_handle()
             self.tag = f"cudnn_hacc@cudnn{v}"
