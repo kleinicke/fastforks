@@ -154,12 +154,14 @@ def test_kernel_licences(lib):
         assert read_manifest(lib / "manifest.toml").licence == meta["licence"], "stale manifest: run build_kernels"
 
 
-# manifest.toml, and manifest.windows.toml for a library with a Windows build (a DLL, or a cubin with large parameters)
-MANIFESTS = sorted(p for lib in BUILT for p in (lib / "manifest.toml", lib / "manifest.windows.toml") if p.is_file())
+# manifest.toml, manifest.windows.toml for a library with a Windows build (a DLL, or a cubin with large parameters) and
+# manifest.aarch64.toml for the Jetson build (the sm_87 target only)
+_MANIFEST_NAMES = ("manifest.toml", "manifest.windows.toml", "manifest.aarch64.toml")
+MANIFESTS = sorted(p for lib in BUILT for name in _MANIFEST_NAMES if (p := lib / name).is_file())
 
 
 def _manifest_id(path: Path) -> str:
-    return path.parent.name + ("-windows" if path.name == "manifest.windows.toml" else "")
+    return path.parent.name + path.name.removeprefix("manifest").removesuffix(".toml").replace(".", "-")
 
 
 @pytest.mark.parametrize("path", MANIFESTS, ids=_manifest_id)
@@ -177,7 +179,7 @@ def test_manifest_is_current(path):
     assert m.name == lib.name
     assert m.licence == tomllib.loads((lib / "meta.toml").read_text(encoding="utf-8"))["licence"]
     assert (m.system == "windows") == (path.name == "manifest.windows.toml")
-    assert sorted(m.files) == sorted(cfg["targets"])
+    assert sorted(m.files) == (["sm_87"] if path.name == "manifest.aarch64.toml" else sorted(cfg["targets"]))
     assert all(f.name.startswith(f"{lib.name}-{m.build_id}-") for f in m.files.values())
 
 

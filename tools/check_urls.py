@@ -58,8 +58,9 @@ def files(*, kernels_only: bool = False) -> Iterator[tuple[str, FileSpec]]:
                 for spec in variant.weights
                 if spec.mirror is not None
             )
-    # the Windows builds too (`manifest.windows.toml`): a release must not name a DLL that was never uploaded
-    for path in sorted([*KERNELS.glob("*/manifest.toml"), *KERNELS.glob("*/manifest.windows.toml")]):
+    # the Windows and Jetson builds too: a release must not name a binary that was never uploaded
+    names = ("manifest.toml", "manifest.windows.toml", "manifest.aarch64.toml")
+    for path in sorted(p for name in names for p in KERNELS.glob(f"*/{name}")):
         main = read_manifest(path)
         for m in filter(None, (main, main.compat)):
             yield from ((f"{m.tag}:{target}", spec) for target, spec in m.files.items() if spec.url is not None)
