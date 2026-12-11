@@ -28,12 +28,12 @@ import sys
 import tempfile
 import threading
 import time
-import tomllib
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, TypeVar
 
+from fastforks._core.compat import tomllib
 from fastforks._core.errors import CardError, KernelUnavailableError, WeightsError
 from fastforks._core.files import FileSpec, cache_root, locate, read_caches, search_path
 from fastforks._core.lazy import lazy

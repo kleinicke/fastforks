@@ -15,8 +15,12 @@ from __future__ import annotations
 
 import json
 import sys
-import tomllib
 from pathlib import Path
+
+if sys.version_info >= (3, 11):
+    import tomllib
+else:  # Python 3.10: fastforks-core depends on tomli there
+    import tomli as tomllib
 
 import numpy as np
 

@@ -220,7 +220,7 @@ def symbol_hashes(source_texts: Iterable[str], names: Iterable[str], environment
 
 def library_symbols(lib_dir: Path, build_toml: str, toolchain: Mapping[str, str]) -> dict[str, str]:
     """`symbol_hashes` of the library in `lib_dir` (its `build.toml` text and the manifest's `[toolchain]`)."""
-    import tomllib  # noqa: PLC0415 - only the build tools and tests need it
+    from fastforks._core.compat import tomllib  # noqa: PLC0415 - only the build tools and tests need it
 
     cfg = tomllib.loads(build_toml)
     texts = [(lib_dir / s).read_text(encoding="utf-8") for s in cfg["sources"]]

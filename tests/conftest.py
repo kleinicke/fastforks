@@ -8,6 +8,11 @@ from pathlib import Path
 
 import pytest
 
+if sys.version_info < (3, 11):  # the tests (and the tools they import) read TOML with the 3.11 module name
+    import tomli
+
+    sys.modules["tomllib"] = tomli
+
 from fastforks._core import files, registry
 from fastforks._core.errors import BackendUnavailableError
 

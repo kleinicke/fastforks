@@ -33,6 +33,7 @@ from fastforks._core import arrays, forked, linux_graph_defaults, mps, registry,
 from fastforks._core.arguments import bind_error, warn_renamed
 from fastforks._core.cards import Dtype, planned_reason, require_available
 from fastforks._core.checkpoint import mismatch_details, torch_mismatch
+from fastforks._core.compat import add_note
 from fastforks._core.deferred_init import deferred_init, float32_default
 from fastforks._core.errors import (
     ArgumentError,
@@ -61,12 +62,12 @@ from fastforks.shared.cuda_graphs import graph_replay_allowed, graph_request
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterator, Sequence
-    from typing import Self
 
     import numpy as np
     import torch
 
     from fastforks._core.cards import Commercial, Mode, ModelCard, Tier, Variant
+    from fastforks._core.compat import Self
     from fastforks._core.export import SizeBounds
     from fastforks._core.image import ImageLike
 else:
@@ -668,7 +669,7 @@ class Model:
                         _drop_trace_frames(e)
                         if name in untried:
                             self.__class__ = base  # under the model lock: calls run in `_session`
-                            e.add_note(f"fastforks: {ref} runs eager again; compile() retries with other arguments")
+                            add_note(e, f"fastforks: {ref} runs eager again; compile() retries with other arguments")
                         raise
                     except BaseException as e:
                         _drop_trace_frames(e)

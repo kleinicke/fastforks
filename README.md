@@ -135,7 +135,7 @@ Gated weights (e.g. DINOv3): accept the licence on the model's Hugging Face page
 `huggingface_hub.login()` in Python), and load the model; the download goes through `huggingface_hub`. fastforks never
 handles your Hugging Face token.
 
-Requirements: Python >= 3.11 and PyTorch >= 2.8. Metal kernels run on Apple silicon (see the usage guide). The CUDA kernels need Linux or Windows on x86-64, an NVIDIA GPU of compute
+Requirements: Python >= 3.10 and PyTorch >= 2.8. Metal kernels run on Apple silicon (see the usage guide). The CUDA kernels need Linux or Windows on x86-64, an NVIDIA GPU of compute
 capability 8.0 or newer (RTX 30 series, A100 and later) and a driver >= 570. So far it is tested only on an
 RTX 5060 Ti: `fastforks env` shows what your GPU would use, and
 [Other GPUs](https://fastforks.dev/other-gpus) explains how to measure it and send

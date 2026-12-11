@@ -43,6 +43,10 @@ OPTIONAL = {
     },
     # a dependency of transformers: the SigLIP 2 tokenizer.json
     "tokenizers": {"retrieval/models/image_text/common.py"},
+    # TOML before / after Python 3.11, and a type-only import (3.11's `Self`)
+    "tomllib": {"_core/compat.py"},
+    "tomli": {"_core/compat.py"},
+    "typing_extensions": {"_core/compat.py"},
     "laspy": {"stereo/geometry/ply.py"},  # .las / .laz point clouds (dependencies, imported in this module only)
     "lazrs": {"stereo/geometry/ply.py"},
     "pycolmap": {"matching/sfm.py"},  # `sfm.reconstruct` (the `sfm` extra)

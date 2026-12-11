@@ -12,7 +12,7 @@ import json
 import numbers
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, ClassVar, Self
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from fastforks._core import arrays
 from fastforks._core.errors import InputError
@@ -26,6 +26,7 @@ if TYPE_CHECKING:
 
     import torch
 
+    from fastforks._core.compat import Self
     from fastforks._core.model import Backend
 else:
     torch = lazy("torch")

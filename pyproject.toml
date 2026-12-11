@@ -6,7 +6,7 @@ readme = "README.md"
 license = "Apache-2.0 AND BSD-3-Clause AND MIT"  # + shared/cnn_kernels (MIT) and the CUTLASS-linked kernels (BSD-3-Clause); tests/test_policy.py checks
 license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md", "src/fastforks/shared/*/LICENSE*"]
 authors = [{ name = "Florian Nick", email = "coding@f-kleinicke.de" }]
-requires-python = ">=3.11"
+requires-python = ">=3.10"
 keywords = [
   "computer-vision", "pytorch", "inference", "cuda", "metal", "stereo-matching", "depth-estimation",
   "segment-anything", "dinov2", "dinov3", "object-detection", "semantic-segmentation", "image-classification",
@@ -16,6 +16,7 @@ classifiers = [
   "Intended Audience :: Science/Research",
   "Programming Language :: Python :: 3",
   "Programming Language :: Python :: 3 :: Only",
+  "Programming Language :: Python :: 3.10",
   "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
   "Programming Language :: Python :: 3.13",
@@ -42,6 +43,7 @@ dependencies = [
   "pillow>=10.1",
   "platformdirs>=4.2",
   "safetensors>=0.4",
+  "tomli>=2; python_version < '3.11'",  # `tomllib` (stdlib from 3.11)
   "torch>=2.8",
 ]
 
@@ -84,21 +86,22 @@ Issues = "https://github.com/kleinicke/fastforks/issues"
 dev = [
   "huggingface-hub==2.4.0",  # tests of the gated-download path (optional at run time)
   "opencv-python-headless>=4.10",  # tests only: oracle for fastforks.stereo.geometry
-  "pre-commit==4.7.0",
+  "pre-commit==4.7.0; python_version >= '3.11'",
   "pytest==9.1.1",
   "pytest-xdist==3.8.0",
   "ruff==0.17.2",
   "ty==0.0.91",
 ]
 docs = [
-  "mkdocs-material==9.8.0",
-  "mkdocstrings-python==2.0.10",
+  "mkdocs-material==9.8.0; python_version >= '3.11'",
+  "mkdocstrings-python==2.0.10; python_version >= '3.11'",
 ]
 # Exactly one torch flavour: CPU wheels (CI) or CUDA 13.0 wheels (GPU development).
 cpu = ["torch>=2.8", "torchvision>=0.23"]
 cu130 = ["torch>=2.10", "torchvision>=0.25"]
 # Vision model libraries for the classification / segmentation families and fastforks.patch() tests.
-vision = ["timm==1.0.30", "transformers==5.19.0", "scipy==1.17.1"]
+vision = ["timm==1.0.30", "transformers==5.19.0",
+  "scipy==1.17.1; python_version >= '3.11'", "scipy==1.15.3; python_version < '3.11'"]
 # Export checks: ONNX export + onnxruntime parity (CPU suite), TensorRT engines (GPU checks, CUDA 13 torch).
 export = ["onnx==1.23.2", "onnxscript==0.7.2", "onnxruntime==1.23.2"]
 trt = ["tensorrt-cu13==11.4.0.106"]
@@ -150,7 +153,7 @@ explicit = true
 # --------------------------------------------------------------------------------------------- ruff
 [tool.ruff]
 line-length = 120
-target-version = "py311"
+target-version = "py310"
 src = ["src", "tests", "tools"]
 
 [tool.ruff.format]
@@ -166,9 +169,14 @@ ignore = [
   # Conflict with each other: D203/D213 are already deselected by the google convention below.
   # Unfit for ML code: `import torch.nn.functional as F` is the universal convention.
   "N812",
+  # A `try` in a loop costs nothing from 3.11 on; ruff flags it only because 3.10 is the oldest target.
+  "PERF203",
   # Preview-only copyright header rule; licence headers are handled per vendored file.
   "CPY001",
 ]
+
+[tool.ruff.lint.isort]
+extra-standard-library = ["tomllib"]  # 3.11 stdlib; ruff sorts it as third-party for py310
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"
@@ -322,7 +330,7 @@ runtime-evaluated-base-classes = []
 
 # --------------------------------------------------------------------------------------------- ty
 [tool.ty.environment]
-python-version = "3.11"
+python-version = "3.10"
 extra-paths = ["tests", "tools", "tools/golden"]  # tests/synth.py (shared with tools/golden), tools imported by tests, `_common`
 
 [tool.ty.src]
@@ -331,6 +339,7 @@ include = ["src", "tests", "tools", "integrations"]
 [tool.ty.analysis]
 # Optional extras the CI lint job does not install, and upstream reference trees put on sys.path at run time.
 allowed-unresolved-imports = [
+  "tomllib",  # 3.11 stdlib: tests and tools use it (tests/conftest.py maps it to tomli on 3.10)
   "timm", "timm.**", "transformers", "transformers.**", "scipy", "scipy.**", "onnx", "onnx_ir", "onnxruntime",
   "tensorrt", "pydicom", "pydicom.**", "nibabel", "nibabel.**", "promptda", "nvidia", "nvidia.**", "promptda.**", "laspy", "lazrs", "pycocotools", "pycocotools.**", "depth_anything_v2.**", "s2m2.**",
   "fvcore.**",  # SPAN's `__main__` FLOP count

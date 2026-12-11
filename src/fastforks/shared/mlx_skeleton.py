@@ -20,13 +20,15 @@ from __future__ import annotations
 
 import dataclasses
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any, Self
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
 if TYPE_CHECKING:
     import builtins
     from collections.abc import Iterator
+
+    from fastforks._core.compat import Self
 
 __all__ = ["Fn", "Node", "Seq", "Shape", "class_name", "freeze", "fuse_conv_bn", "is_a", "thaw"]
 

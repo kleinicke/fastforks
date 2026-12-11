@@ -48,8 +48,12 @@ import subprocess
 import sys
 import threading
 import time
-import tomllib
 from pathlib import Path
+
+if sys.version_info >= (3, 11):
+    import tomllib
+else:  # Python 3.10: fastforks-core depends on tomli there
+    import tomli as tomllib
 
 import modal  # ty: ignore[unresolved-import] - not a project dependency: `uvx modal` brings it
 

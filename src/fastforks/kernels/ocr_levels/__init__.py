@@ -169,7 +169,7 @@ def depthwise_nhwc(  # noqa: PLR0913 - the conv's operands, geometry and epilogu
         return None
     if out is None:
         out = torch.empty(b, c, p, q, dtype=x.dtype, device=x.device, memory_format=torch.channels_last)
-    name, rows = _DW[k, *stride]
+    name, rows = _DW[(k, *stride)]
     total = b * -(-p // rows) * ((q + 7) // 8) * (c // 2)
     fa, fc = affine or (1.0, 0.0)
     load(x.device).launch(

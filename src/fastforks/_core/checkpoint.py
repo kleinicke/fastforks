@@ -28,7 +28,7 @@ import zipfile
 from collections import OrderedDict, defaultdict
 from collections.abc import Mapping
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Self
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -47,6 +47,8 @@ if TYPE_CHECKING:
     from typing import BinaryIO
 
     import torch
+
+    from fastforks._core.compat import Self
 else:
     torch = lazy("torch")
 

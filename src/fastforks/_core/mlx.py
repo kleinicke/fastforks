@@ -43,7 +43,7 @@ import re
 import threading
 import weakref
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, ParamSpec, TypeVar, cast
 
 import numpy as np
@@ -777,7 +777,7 @@ def convert_cached(  # noqa: PLR0913 - the builder, its cache key and its storag
         "fp32": json.dumps(islands),
         "fastforks": __version__,
         "mlx": version(),
-        "created": datetime.now(UTC).isoformat(timespec="seconds"),
+        "created": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "config": json.dumps(dict(config), sort_keys=True),
     }
     sync = os.environ.get(CACHE_SYNC_ENV) == "1"

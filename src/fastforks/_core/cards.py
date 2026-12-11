@@ -11,12 +11,12 @@ from __future__ import annotations
 import dataclasses
 import importlib.metadata
 import re
-import tomllib
 from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple, TypeVar, get_args
 
 from fastforks._core import licences, tasks
+from fastforks._core.compat import tomllib
 from fastforks._core.errors import BackendUnavailableError, CardError, install_hint
 from fastforks._core.files import MIRROR_URL, WEIGHTS_REPO_URL, FileSpec
 from fastforks._core.labels import label_set

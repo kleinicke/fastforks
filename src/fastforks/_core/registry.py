@@ -13,13 +13,13 @@ import importlib.metadata
 import importlib.resources
 import importlib.util
 import re
-import tomllib
 from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING, get_args
 
 from fastforks._core import licences
 from fastforks._core.cards import LIBRARY_EXTRA, LIBRARY_SPEC, Commercial, ModelCard, Tier, Variant, read_card
+from fastforks._core.compat import tomllib
 from fastforks._core.errors import (
     BackendUnavailableError,
     CardError,
@@ -34,8 +34,13 @@ from fastforks._core.files import env_flag, locate, present
 from fastforks._core.tasks import TASK_SPECS
 
 if TYPE_CHECKING:
+    import sys
     from collections.abc import Generator, Mapping, Sequence
-    from importlib.resources.abc import Traversable
+
+    if sys.version_info >= (3, 11):
+        from importlib.resources.abc import Traversable
+    else:
+        from importlib.abc import Traversable
     from types import ModuleType
 
 

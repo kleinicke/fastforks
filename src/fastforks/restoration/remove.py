@@ -537,7 +537,9 @@ class _Chains:
         for i in swept:
             self.ids[d][i] = rows[i, 1:].nonzero()[:, 0].tolist()
 
-    def _valid(self, d: int, late: tuple[int, *tuple[torch.Tensor, ...]], uses: torch.Tensor) -> None:
+    def _valid(
+        self, d: int, late: tuple[int, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor], uses: torch.Tensor
+    ) -> None:
         """`valid[d, i]`, its source frames `uses[i]` and `left[i]`.
 
         `late`: frame i, its chains (working size) and the source frames in them (`_present`, read on the host).

@@ -8,11 +8,12 @@ import importlib.util
 import types
 import warnings
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, ClassVar, assert_type, get_args
+from typing import TYPE_CHECKING, Any, ClassVar, get_args
 
 import numpy as np
 import pytest
 import torch
+from typing_extensions import assert_type  # `typing.assert_type` is 3.11
 
 from fastforks import (
     BackendUnavailableError,
