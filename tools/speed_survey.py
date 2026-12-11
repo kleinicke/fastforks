@@ -473,7 +473,15 @@ def _status(error: str) -> str:
     low = error.lower()
     # MPS: "Invalid buffer size: N GiB" is one allocation above the device's maximum buffer length; MLX: a Metal command
     # buffer without memory is "Insufficient Memory"
-    oom = ("out of memory", "outofmemoryerror", "invalid buffer size", "insufficient memory")
+    # Jetson (Tegra has no NVML): an allocation that does not fit trips the allocator's NVML query instead of raising
+    # OutOfMemoryError
+    oom = (
+        "out of memory",
+        "outofmemoryerror",
+        "invalid buffer size",
+        "insufficient memory",
+        "nvml_success == r internal assert",
+    )
     return "oom" if any(s in low for s in oom) else "failed"
 
 
