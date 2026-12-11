@@ -33,6 +33,10 @@ geometry's plan of the slab's winning engine and knobs (timed in full if it has 
 at 128^3 tunes in ~0.14 instead of ~1 s and runs 4.2 instead of 10 ms (first plan; torch: 5.6 ms). A slab geometry
 is timed once per depth-slab family; a 16-slice slab is timed with one run per plan (its runs take milliseconds).
 
+cuDNN older than 9.10 (JetPack 6's 9.3 on a Jetson Orin): cuDNN's first heuristic plan is poor there, so every conv
+is tuned as with `tune=True` (a bias is added after the conv, not in a conv + bias plan): realplksr at 512 x 512 runs
+1.03 s instead of 2.75 s (portable: 2.21 s). Transposed convs are tuned the same way.
+
 Per-shape dispatch: by default (`BUILD_AFTER = 0`) a geometry (shapes + strides) gets its plan on its first call, so
 every call of a model returns the same output, the first call at a new size included (it pays the plan builds: ~1-13
 ms for a stereo net, twice that through ctypes). With `BUILD_AFTER = n > 0` (a module setting read on every model
@@ -85,6 +89,7 @@ _SEEN_MAX = 4096  # geometries remembered as seen (LRU)
 _PACKS = 16  # variant packs kept per plan (a geometry used at several places of a model: one per place)
 TUNE_REPS = 2  # timed runs per plan of a tuned geometry (after one warm-up run; a depth slab: 1, its runs take ms)
 TUNE_SLACK = 1.05  # a tuned geometry keeps the first plan in heuristic order at most this much slower than the fastest
+_TUNE_ALL_BELOW = 91000  # cuDNN older than this (JetPack 6's 9.3): every conv is tuned, see the module docstring
 TUNE_DEPTH = 16  # a deeper tuned 3D conv is timed on its first this many output slices (module docstring)
 _X, _W, _Y, _B, _V = 1, 2, 3, 4, 5  # tensor uids of a conv graph (bias, the conv's virtual output before the bias)
 
@@ -176,6 +181,7 @@ class CudnnHalfConv:
                 )
             self.handle = _backend.create_handle()
             self.tag = f"cudnn_hacc@cudnn{v}"
+            self._tune_all = v < _TUNE_ALL_BELOW
         except (OSError, AttributeError, _backend.CudnnError) as e:
             raise KernelUnavailableError(_NAME, f"cuDNN 9's backend API is not usable: {e}") from e
         self._builder = _builder()
@@ -508,6 +514,7 @@ class CudnnHalfConv:
 
         `tune`: the geometry's plan is the fastest one timed on its first call (module docstring; no bias plan).
         """
+        tune = tune or self._tune_all
         mf = _memory_format(x.dim())
         x = x.contiguous(memory_format=mf)
         dil = tuple(dilation or (1,) * (w.dim() - 2))
@@ -569,7 +576,16 @@ class CudnnHalfConv:
         _check_inputs(x, w)
         op = tuple(output_padding or (0,) * (w.dim() - 2))
         key = ("dgrad", x.shape, w.shape, w.stride(), tuple(padding), tuple(stride), op, x.device.index)
-        e = self._plan(key, lambda: self._build(x, w, None, padding, stride, dgrad=True, output_padding=op))
+
+        def scratch() -> tuple[torch.Tensor, torch.Tensor] | None:  # a tuned plan's timing output
+            if not self._tune_all:
+                return None
+            shape = _out_shape(x, w, padding, stride, dgrad=True, output_padding=op)
+            return x, torch.empty(shape, device=x.device, dtype=x.dtype, memory_format=mf)
+
+        e = self._plan(
+            key, lambda: self._build(x, w, None, padding, stride, dgrad=True, output_padding=op, tune=scratch())
+        )
         if not isinstance(e, _Plan):
             deconv = F.conv_transpose2d if x.dim() == 4 else F.conv_transpose3d  # noqa: PLR2004 - NCHW
             return deconv(x, w, None, stride, padding, op).contiguous(memory_format=mf)
@@ -587,6 +603,7 @@ class CudnnHalfConv:
         `conv` (timed writing `y`).
         """
         _check_inputs(x, w)
+        tune = tune or self._tune_all
         pad, st = (padding, padding), (stride, stride)
         shape = tuple(_out_shape(x, w, pad, st, dgrad=False))
         if (y.shape, y.dtype, y.device) != (shape, x.dtype, x.device):

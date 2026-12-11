@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, cast
 
 import torch
 import torch.nn.functional as F
+from torch.nn.attention import SDPBackend, sdpa_kernel
 
 from fastforks._core.checkpoint import check_fits
 from fastforks._core.half import fp16_accumulate
@@ -41,6 +42,8 @@ from .net.alltracker import (
     upsample,
 )
 from .params import Params
+
+_ORIN = (8, 7)  # Jetson Orin's compute capability
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -284,12 +287,15 @@ def _cnblock1d(m: CNBlock1d) -> Callable[[torch.Tensor, int], torch.Tensor]:
     """`CNBlock1d.forward` with the projections and the MLP as fused GEMMs (fp16; one q / k / v GEMM).
 
     The attention over the 16 frames runs as two batched GEMMs and a softmax (the attention scale folded into the
-    q projection): at 16 tokens and head size 16 that is 6x faster than the flash / memory-efficient SDPA kernels.
+    q projection): at 16 tokens and head size 16 that is 6x faster than the flash / memory-efficient SDPA kernels. On a
+    Jetson Orin (sm_87) it is the other way round: cuBLAS 12.6 runs these batches of 16 x 16 GEMMs as strided gemv
+    kernels (1.9 s of a 4.1 s call at 480 x 854), the memory-efficient SDPA kernel does the attention in 0.25 s.
     """
     from fastforks._optimize.conv_ops import lin  # noqa: PLC0415 - loads the fvm_conv kernels (kernels mode only)
 
     blk = m.block
     at, mlp, heads = blk.attn, blk.mlp, blk.attn.heads
+    sdpa = torch.cuda.get_device_capability(at.to_q.weight.device) == _ORIN
     scale = (at.to_q.out_features // heads) ** -0.5
     wqkv = _w(torch.cat([at.to_q.weight * scale, at.to_kv.weight]))
     bqkv = _b(torch.cat([at.to_q.bias * scale, at.to_kv.bias]))
@@ -304,7 +310,13 @@ def _cnblock1d(m: CNBlock1d) -> Callable[[torch.Tensor, int], torch.Tensor]:
         t = x.half().reshape(bs // s, s, c, h * w).permute(0, 3, 1, 2).reshape(-1, s, c)  # (b h w) s c
         n = t.shape[0]
         qkv = lin(F.layer_norm(t, (c,), eps=blk.norm1.eps), wqkv, bqkv).view(n, s, 3, heads, -1).permute(2, 0, 3, 1, 4)
-        a = ((qkv[0] @ qkv[1].transpose(-1, -2)).softmax(-1) @ qkv[2]).transpose(1, 2).reshape(n, s, c)
+        if sdpa:
+            q, k, v = (z.contiguous() for z in qkv)
+            with sdpa_kernel(SDPBackend.EFFICIENT_ATTENTION):
+                a = F.scaled_dot_product_attention(q, k, v, scale=1.0)
+        else:
+            a = (qkv[0] @ qkv[1].transpose(-1, -2)).softmax(-1) @ qkv[2]
+        a = a.transpose(1, 2).reshape(n, s, c)
         y = lin(a, wo, bo, res=t)
         y = lin(lin(F.layer_norm(y, (c,), eps=blk.norm2.eps), w1, b1, act=GELU_TANH), w2, b2, res=y)
         t = torch.addcmul(t, ls, y)
