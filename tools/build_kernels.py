@@ -13,6 +13,9 @@ On Windows x64 it builds the `shared` libraries as DLLs into `manifest.windows.t
 Linux and load on Windows too, except one with a kernel parameter over 4 KB. Its parameter metadata (`.nv.info`)
 differs by host OS, and the Windows driver rejects a Linux-built one (`CUDA_ERROR_INVALID_IMAGE`). Such a library gets
 a Windows cubin build: name it explicitly on Windows (it is rebuilt by default once it has a `manifest.windows.toml`).
+On aarch64 Linux (Jetson) it builds every library for the Orin's sm_87 into `manifest.aarch64.toml`, with the
+JetPack toolkit: `--cuda-home /usr/local/cuda`.
+
 It needs the MSVC build tools (Visual Studio 2022 Build Tools, C++ workload),
 found through vswhere; `--ccbin` is unused there. The DLLs link the CUDA runtime and the C runtime statically (/MT),
 export only the `extern "C"` API (a .def file) and are linked with /Brepro (no time stamps).
@@ -24,6 +27,7 @@ import argparse
 import hashlib
 import json
 import os
+import platform
 import re
 import shutil
 import subprocess
@@ -46,6 +50,8 @@ URL = "https://huggingface.co/fastforks/kernels/resolve/main/{lib}/{file}"
 # 4: compile from STAGE (nvcc names internal-linkage symbols after the absolute source path)
 RECIPE = "4"
 WINDOWS = sys.platform == "win32"
+JETSON = sys.platform == "linux" and platform.machine() == "aarch64"
+JETSON_TARGETS = ["sm_87"]  # every Jetson Orin
 # Fixed, so every checkout compiles the same source path; build_lib refuses it unless it is ours and private.
 STAGE = Path(r"C:\fastforks-build" if WINDOWS else "/tmp/fastforks-build")  # noqa: S108 - owner (and mode) checked
 # Windows stand-ins for POSIX headers some sources include (`<dlfcn.h>`): on the include path of the DLL builds that
@@ -142,6 +148,8 @@ def msvc_env() -> dict[str, str]:
 
 def manifest_name() -> str:
     """The manifest a build writes: a Windows build (DLL, or cubin) has its own, next to the Linux one."""
+    if JETSON:
+        return "manifest.aarch64.toml"
     return "manifest.windows.toml" if WINDOWS else "manifest.toml"
 
 
@@ -376,7 +384,9 @@ def build_lib(  # noqa: PLR0913, PLR0917 - internal helper, all inputs needed
     out_dir = ROOT / "build" / "kernels" / name
     out_dir.mkdir(parents=True, exist_ok=True)
     ext = ".fatbin" if cfg["kind"] == "cubin" else ".dll" if WINDOWS else ".so"
-    files = {t: out_dir / f"{name}-{build_id}-{t}{ext}" for t in cfg["targets"]}
+    targets = JETSON_TARGETS if JETSON else cfg["targets"]
+    suffix = "-aarch64" if JETSON and cfg["kind"] == "shared" else ""
+    files = {t: out_dir / f"{name}-{build_id}-{t}{suffix}{ext}" for t in targets}
     tools = os.pathsep.join(str(d) for d in (cuda / "bin", cuda / "nvvm" / "bin"))
     if WINDOWS:  # module-definition file: the DLL's exports (the import library is not written)
         exports = out_dir / f".{name}-{build_id}.def"
@@ -404,7 +414,7 @@ def build_lib(  # noqa: PLR0913, PLR0917 - internal helper, all inputs needed
         tmp.replace(files[target])
 
     with ThreadPoolExecutor(jobs) as pool:
-        list(pool.map(one, cfg["targets"]))
+        list(pool.map(one, targets))
     exports.unlink()
     meta = tomllib.loads((lib_dir / "meta.toml").read_text(encoding="utf-8"))
     lines = [
@@ -414,7 +424,7 @@ def build_lib(  # noqa: PLR0913, PLR0917 - internal helper, all inputs needed
         f'toolkit = "{tk}"',
         f'sources_sha256 = "{src.hexdigest()}"  # build.toml + sources, checked by the tests',
         f'kind = "{cfg["kind"]}"',
-        *(['os = "windows"'] if WINDOWS else []),
+        *(['os = "windows"'] if WINDOWS else ['os = "linux-aarch64"'] if JETSON else []),
         f'url = "{URL}"',
         f"licence = {json.dumps(meta['licence'])}",
         f"derived_from = {json.dumps(meta['derived_from'])}",

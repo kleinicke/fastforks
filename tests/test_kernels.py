@@ -370,7 +370,8 @@ def test_cuda_device_passthrough():
     [
         ({"hip": "6.4"}, "NVIDIA CUDA only; torch .* is ROCm/HIP"),
         ({"platform": "darwin", "machine": "arm64"}, r"built for Linux and Windows x86-64, not darwin arm64"),
-        ({"machine": "aarch64"}, r"built for Linux and Windows x86-64, not linux aarch64"),
+        ({"machine": "aarch64"}, r"no aarch64 \(Jetson\) build yet"),
+        ({"machine": "riscv64"}, r"built for Linux and Windows x86-64, not linux riscv64"),
         ({"platform": "win32", "machine": "ARM64"}, r"built for Linux and Windows x86-64, not win32 ARM64"),
         ({"platform": "win32", "machine": "AMD64", "kind": "shared"}, r"Linux \.so .*only cubin kernel libraries"),
     ],
@@ -400,7 +401,13 @@ def test_cubin_libraries_pass_the_platform_gate(monkeypatch, os_name, machine):
 
 @pytest.mark.parametrize(
     ("os_name", "system", "ok"),
-    [("linux", "linux", True), ("linux", "windows", False), ("win32", "linux", False), ("win32", "windows", True)],
+    [
+        ("linux", "linux", True),
+        ("linux", "windows", False),
+        ("linux", "linux-aarch64", False),
+        ("win32", "linux", False),
+        ("win32", "windows", True),
+    ],
 )
 def test_shared_libraries_load_only_on_their_os(monkeypatch, os_name, system, ok):
     """A `shared` library is a host binary: the .so build runs on Linux, the DLL build (os = "windows") on Windows."""
@@ -408,6 +415,22 @@ def test_shared_libraries_load_only_on_their_os(monkeypatch, os_name, system, ok
     monkeypatch.setattr(kernels.platform, "machine", lambda: "AMD64" if os_name == "win32" else "x86_64")
     m = dataclasses.replace(read_manifest(BUILT[0] / "manifest.toml"), kind="shared", system=system)
     assert (kernels.platform_reason(m) is None) == ok
+
+
+@pytest.mark.parametrize("kind", ["cubin", "shared"])
+def test_aarch64_loads_only_its_own_builds(monkeypatch, tmp_path, kind):
+    """A Jetson takes `manifest.aarch64.toml` and refuses the x86-64 builds, cubins included (their toolkit is newer
+    than JetPack's driver)."""
+    monkeypatch.setattr(kernels.sys, "platform", "linux")
+    monkeypatch.setattr(kernels.platform, "machine", lambda: "aarch64")
+    x86 = tmp_path / "manifest.toml"
+    assert kernels.platform_manifest(x86) == x86
+    own = tmp_path / "manifest.aarch64.toml"
+    own.touch()
+    assert kernels.platform_manifest(x86) == own
+    m = dataclasses.replace(read_manifest(BUILT[0] / "manifest.toml"), kind=kind)
+    assert kernels.platform_reason(m) is not None
+    assert kernels.platform_reason(dataclasses.replace(m, system="linux-aarch64")) is None
 
 
 def _windows_manifest(tmp_path, kind="shared", name="manifest.windows.toml"):

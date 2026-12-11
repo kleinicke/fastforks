@@ -66,9 +66,10 @@ class KernelManifest:
         symbols: Hash per exported function (code, what it calls, build settings); equal hashes across builds mean
             the function compiles to the same code, so a validation of it carries over.
         compat: Build of the same sources with an older toolkit (`manifest.compat.toml`), for older drivers.
-        system: OS the build was made on: `"linux"` (`manifest.toml`) or `"windows"` (`manifest.windows.toml`). A
-            shared build runs on its own OS only. A Linux cubin build runs on both, and a Windows cubin build on
-            Windows only (`platform_manifest`).
+        system: Host the build was made on: `"linux"` (x86-64, `manifest.toml`), `"windows"`
+            (`manifest.windows.toml`) or `"linux-aarch64"` (Jetson, `manifest.aarch64.toml`). A shared build runs on
+            its own host only. A Linux x86-64 cubin build also runs on Windows, a Windows cubin build on Windows only
+            (`platform_manifest`).
     """
 
     name: str
@@ -79,7 +80,7 @@ class KernelManifest:
     licence: str = "unknown"
     symbols: Mapping[str, str] = field(default_factory=dict)
     compat: KernelManifest | None = None
-    system: Literal["linux", "windows"] = "linux"
+    system: Literal["linux", "windows", "linux-aarch64"] = "linux"
 
     @property
     def tag(self) -> str:
@@ -108,7 +109,7 @@ def read_manifest(path: Path) -> KernelManifest:
         compat = path.with_name(path.name.removesuffix(".toml") + ".compat.toml")
         if (
             kind not in ("cubin", "shared")
-            or system not in ("linux", "windows")
+            or system not in ("linux", "windows", "linux-aarch64")
             or not all(_TARGET.fullmatch(t) for t in files)
         ):
             raise ValueError(kind, system)  # noqa: TRY301 - reported as a CardError below
@@ -160,7 +161,15 @@ def _libcuda_path() -> str:
         return _system_lib(DRIVER_LIB, (os.path.join(os.environ.get("SYSTEMROOT", r"C:\Windows"), "System32"),))  # noqa: PTH118
     return _system_lib(
         "libcuda.so.1",
-        ("/usr/lib/x86_64-linux-gnu", "/usr/lib64", "/usr/lib", "/lib/x86_64-linux-gnu", "/usr/lib/wsl/lib"),
+        (
+            "/usr/lib/x86_64-linux-gnu",
+            "/usr/lib/aarch64-linux-gnu/nvidia",  # Jetson (L4T)
+            "/usr/lib/aarch64-linux-gnu",
+            "/usr/lib64",
+            "/usr/lib",
+            "/lib/x86_64-linux-gnu",
+            "/usr/lib/wsl/lib",
+        ),
     )
 
 
@@ -265,18 +274,22 @@ def for_driver(manifest: KernelManifest, driver: tuple[int, int] | None = None) 
     return c
 
 
-def _host() -> Literal["linux", "windows"] | None:
-    """The OS of this machine if kernel builds exist for it (x86-64 Linux or Windows), else None."""
+def _host() -> Literal["linux", "windows", "linux-aarch64"] | None:
+    """The host of this machine if kernel builds exist for it (x86-64 Linux or Windows, aarch64 Linux), else None."""
     machine = platform.machine()
     if sys.platform == "linux" and machine == "x86_64":
         return "linux"
+    if sys.platform == "linux" and machine == "aarch64":
+        return "linux-aarch64"
     if sys.platform == "win32" and machine.lower() == "amd64":
         return "windows"
     return None
 
 
 def platform_manifest(path: Path) -> Path:
-    """The manifest of `path`'s library for this OS: `manifest.windows.toml` on Windows if the library has one.
+    """The manifest of `path`'s library for this host (a Windows or Jetson one if the library has it).
+
+    That is `manifest.windows.toml` on Windows and `manifest.aarch64.toml` on aarch64 Linux.
 
     A cubin is a GPU binary, loaded by the driver API (`nvcuda.dll` / `libcuda.so.1`) the same way on every OS, so a
     cubin library usually has one manifest. The exception is a kernel parameter over 4 KB: its parameter metadata
@@ -284,28 +297,33 @@ def platform_manifest(path: Path) -> Path:
     build. A shared library's host code is a Linux `.so` (`manifest.toml`) or a Windows DLL (`manifest.windows.toml`),
     built separately.
     """
-    if _host() == "windows":
-        win = path.with_name("manifest.windows.toml")
-        if win.is_file():
-            return win
+    name = {"windows": "manifest.windows.toml", "linux-aarch64": "manifest.aarch64.toml"}.get(_host() or "")
+    if name:
+        own = path.with_name(name)
+        if own.is_file():
+            return own
     return path
 
 
 def platform_reason(manifest: KernelManifest) -> str | None:
     """Why `manifest`'s binaries cannot run on this OS / CPU, or None.
 
-    Linux x86-64 and Windows x64 run Linux cubin builds and the builds of their own OS (`platform_manifest`).
+    Linux x86-64 and Windows x64 run Linux cubin builds and the builds of their own OS; aarch64 Linux runs its own
+    builds only (`platform_manifest`).
     """
     host = _host()
-    if host is not None and (manifest.system == host or (manifest.kind == "cubin" and manifest.system == "linux")):
+    portable_cubin = host == "windows" and manifest.kind == "cubin" and manifest.system == "linux"
+    if host is not None and (manifest.system == host or portable_cubin):
         return None
+    if host == "linux-aarch64":
+        return "this library has no aarch64 (Jetson) build yet (manifest.aarch64.toml)"
     if host == "windows":
         return (
             "this library is a Linux .so and has no Windows DLL build yet (manifest.windows.toml); on Windows only"
             " cubin kernel libraries and DLL builds run"
         )
     if host == "linux":
-        return "this manifest is a Windows build; Linux loads manifest.toml"
+        return f"this manifest is a {manifest.system} build; x86-64 Linux loads manifest.toml"
     machine = platform.machine()
     return f"the kernels are built for Linux and Windows x86-64, not {sys.platform} {machine}"
 

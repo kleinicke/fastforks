@@ -14,6 +14,7 @@ The tests on that OS compare with it (`platform_golden`); everything else, toler
 from __future__ import annotations
 
 import json
+import platform
 import sys
 from pathlib import Path
 
@@ -36,12 +37,15 @@ HEADER = """\
 DEFAULT_TOLERANCE = {"cpu_atol": 2e-3, "gpu_mean": 0.02, "gpu_p99": 0.25}
 # Per-OS records inside a `[validated."<ref>"]` entry, as `[validated."<ref>".<os>]` sub-tables: a Windows GPU run
 # validates the Windows DLL builds of the `shared` kernel libraries (manifest.windows.toml) next to the Linux record,
-# which stays the entry's own keys. The same sub-tables in `[refs."<ref>"]`: a per-OS golden file.
-OS_SLOTS = ("windows",)
+# which stays the entry's own keys. `aarch64` is the same for a Jetson run (manifest.aarch64.toml builds).
+# The same sub-tables in `[refs."<ref>"]`: a per-OS golden file.
+OS_SLOTS = ("windows", "aarch64")
 
 
 def os_slot() -> str | None:
-    """The OS slot of this platform (`"windows"` on win32), or None (Linux, macOS: the entries' own keys)."""
+    """This platform's slot (`"windows"`, `"aarch64"`), or None (x86-64 Linux and macOS use the entries' own keys)."""
+    if sys.platform == "linux" and platform.machine() == "aarch64":
+        return "aarch64"
     return "windows" if sys.platform == "win32" else None
 
 

@@ -95,7 +95,7 @@ Case = tuple[str, Any]  # (name, size: (h, w) or feature size int or photo index
 
 
 def now() -> str:
-    return dt.datetime.now(dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def api(task: str) -> Any:

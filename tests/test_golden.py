@@ -797,13 +797,13 @@ def test_gpu(ref, mode, request, monkeypatch):
             "symbols": symbols,
             "gpu": torch.cuda.get_device_name(),
             "torch": torch.__version__,
-            "date": dt.datetime.now(dt.UTC).date().isoformat(),
+            "date": dt.datetime.now(dt.timezone.utc).date().isoformat(),
             "mean_px": round(float(err.mean()), 5),
             "p99_px": round(float(np.percentile(err, 99)), 5),
         }
         old = store["validated"].get(ref, {})
-        if sys.platform == "win32":  # the Windows record: its own slot, the Linux one stays
-            store["validated"][ref] = old | {"windows": rec}
+        if slot := goldens.os_slot():  # a Windows or Jetson record: its own slot, the Linux one stays
+            store["validated"][ref] = old | {slot: rec}
         else:  # the Linux record: the entry's own keys, other OS slots stay
             store["validated"][ref] = rec | {k: old[k] for k in goldens.OS_SLOTS if k in old}
         goldens.dump(FAMILY[ref], store, TASK[ref])

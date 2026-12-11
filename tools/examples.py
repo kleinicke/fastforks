@@ -967,7 +967,7 @@ def main() -> int:
 
 
 def _today() -> str:
-    return dt.datetime.now(dt.UTC).date().isoformat()
+    return dt.datetime.now(dt.timezone.utc).date().isoformat()
 
 
 if __name__ == "__main__":
