@@ -9,6 +9,7 @@ import functools
 import itertools
 import logging
 import threading
+import warnings
 from collections import Counter
 from typing import TYPE_CHECKING
 
@@ -443,7 +444,9 @@ def _fuse(model: fx.GraphModule) -> fx.GraphModule:
 
     Not Linear + BatchNorm1d: for [N, C, L] input the BN normalizes axis 1, the Linear acts on the last.
     """
-    from torch.fx.experimental.optimization import matches_module_pattern, replace_node_module  # noqa: PLC0415
+    with warnings.catch_warnings():  # torch 2.11: its import warns (torch.jit), an error under -W error = no fold
+        warnings.simplefilter("ignore", DeprecationWarning)
+        from torch.fx.experimental.optimization import matches_module_pattern, replace_node_module  # noqa: PLC0415
 
     if any(hooked(m) for m in model.modules()):
         return model  # the retrace below would inline modules with hooks
