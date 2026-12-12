@@ -424,8 +424,18 @@ def _float_copy(mod: torch.nn.Module) -> torch.nn.Module:
     return copy.deepcopy(mod).float()
 
 
+def _linear_relu(self: Any, x: torch.Tensor) -> torch.Tensor:  # noqa: ANN401 - nn.Linear
+    """`relu(fc1(x))` with the bias and the ReLU in the cuBLASLt epilogue (inference only).
+
+    The epilogue rounds `acc + bias` once and clamps, which equals clamping after the rounding, so the separate pass
+    over the [tokens, 2048] activation goes.
+    """
+    rows = x.reshape(-1, x.shape[-1])
+    return torch._addmm_activation(self.bias, rows, self.weight.t()).view(*x.shape[:-1], -1)  # noqa: SLF001
+
+
 class Kernels(Portable):
-    """Fuse all levels of bilinear sampling and the weighted reduction in one CUDA launch; the fusion softmax."""
+    """Fused multi-scale sampling and fusion softmax kernels; FFN ReLUs in the GEMM epilogue."""
 
     module = Runner.module
 
@@ -438,6 +448,11 @@ class Kernels(Portable):
                 mod.forward = msda.sample
             elif type(mod).__name__ in {"GroundingDinoBiMultiHeadAttention", "MMGroundingDinoBiMultiHeadAttention"}:
                 override(mod, _bi_attention_kernels)
+            elif type(mod).__name__.endswith(("DeformableLayer", "DecoderLayer")) and isinstance(
+                mod.activation_fn, torch.nn.ReLU
+            ):
+                override(mod.fc1, _linear_relu)
+                mod.activation_fn = torch.nn.Identity()
 
 
 RUNNERS = {
