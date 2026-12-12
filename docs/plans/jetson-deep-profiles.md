@@ -194,6 +194,15 @@ its card); switching the others measured no wall change.
     1.04 ms for that call, 28.7 ms -> ~5 ms over the 10 calls (528.6 -> 505.1 ms). Jetson build only so far.
   - Left: vit_gemm 137, cuBLAS 87, deform conv 68 ms (GEMM-bound); `cat` 20 ms (22 calls); per-conv bias `add_`s
     ~22 ms (cuDNN 9.3 has no conv + bias plans on the Orin; folding them needs our own conv epilogue).
+- Orin lesson: torch's channels-last <-> NCHW copies run at ~10 GB/s here (CL -> NCHW `[1, 64, 1024, 1024]`: 24 ms,
+  NCHW -> CL: 10.6 ms) and `upsample_bilinear2d_nhwc` at ~6 GB/s. A channels-last network should never touch NCHW.
+- InSPyReNet 371 -> 307 ms (-17 %, goldens pass): Swin outputs as channels-last views (371 -> 354), `res` and the
+  decoder resizes on `bilinear_cl`, SICA outputs left channels-last, and the SICA context GEMM (upstream views `x` in
+  NCHW memory order as `[n, C]` rows) read straight from the channels-last rows: with `n = C * q` it is a sum of
+  `q` `[C, C]` blocks, one batched GEMM + a float32 sum (`_context`; 354 -> 307).
+- BEN2 478 -> 407 ms (-15 %, goldens pass): `bilinear_cl` for the decoder resizes (28 ms in 5 NHWC upsamples; 478 ->
+  456), Swin outputs as views (-> 432), `patches2image` on channel runs instead of a transpose to NCHW (-> 422), MCRM
+  writes its output channels-last (-> 407).
 
 ## Gated kernel libraries on the Orin (A/B, card list + one library)
 
