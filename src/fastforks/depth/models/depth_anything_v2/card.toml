@@ -48,7 +48,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["fastbb", "dpt_fused"]
+kernels = ["fastbb", "dpt_fused", "torch_ln"]
 # CUDA graphs (kernels): the ~120-launch pass is launch-bound on Windows at the default short side; batch x network
 # H x W <= 640k (and batch x image H x W <= 2048 x 2048) replays a CUDA graph, captured on a shape's 2nd call, at most 2
 # shapes per model (Windows RTX 5060 Ti, ViT-S, ms: 512x512 5.3 -> 3.1, 994x1482 5.4 -> 4.8; ViT-B / L are GPU-bound,

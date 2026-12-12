@@ -45,7 +45,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["cudnn_hacc"]  # fp16-accumulate convs (patch embedding, projector), fp16-accumulate GEMMs, one CUDA graph per input shape
+kernels = ["cudnn_hacc", "torch_ln"]  # fp16-accumulate convs (patch embedding, projector), fp16-accumulate GEMMs, one CUDA graph per input shape
 
 [output]
 label_set = "coco-80"
