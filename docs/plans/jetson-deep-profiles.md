@@ -213,12 +213,33 @@ its card); switching the others measured no wall change.
 | convnext_tiny 224x224 | dw_conv | 11.0 ms | 10.7 ms | max diff 4.3e-3 |
 | rtmpose-t 1080x1920 | dw_conv | 13.0 ms | 13.0 ms | bit-equal |
 | ben2 1080x1920 (+ swin_attn) | attn128 | 476.3 ms | 480.9 ms | max diff 2.0e-2 |
+| video-depth-anything-s 480x640 | frame_attn | 366 ms | 148 ms (-60 %) | goldens pass (4/4) |
 
 - Switched on: halo_conv in the HRNet card, dw_conv in the D-FINE card (Orin GPU goldens pass for all 10
   variants). attn128 stays off: its desktop gain is GeForce's half-rate fp32-accumulate mma, which the Orin
   doesn't have. ConvNeXt / RTMPose: no worthwhile change.
 - Bookkeeping: `test_kernels_validated` fails for the newly listed libraries until the x86 goldens are
   re-run with `--record` for birefnet, ben2, inspyrenet, hrnet and dfine.
+
+## Video Depth Anything-S (480x640 video, 32-frame windows)
+
+- Before: 366 ms per window, of which flash attention 106 ms. The temporal heads have head size 8 / 24 / 48
+  over 32 frames. Flash pads 8 and 24 to 32 (70 ms in the two head-size-8 calls). On top of that come
+  91 generic elementwise kernels (108 ms: layout copies, GEGLU, adds) and LayerNorm over 64 channels
+  (32 ms in 3 calls).
+- A one-warp-per-(position, head) attention kernel took it to 274 ms. The kgap gated `frame_attn` path
+  (LOG 214/215) runs the whole motion module on NHWC rows (attention, LayerNorm + encoding, GEGLU) and
+  reaches 148 ms. Enabled in the card (`3a50e7cb8`); the separate kernel was dropped.
+- Left: fp32-accumulate FusedGemm 64x64 at 62 ms (96 calls), the motion modules' GEMMs.
+
+## ALIKED + LightGlue (720x1280 pair) / YOLOX-S (720x1280)
+
+- aliked-lightglue: 140 ms, GPU busy 80 %. The fp32 parts (bilinear upsample 11 ms, fp32 NHWC convs 11 ms,
+  depthwise, max-pool) are the score head and descriptors. They stay fp32 on purpose: fp16 there costs
+  1.3 AUC@5. The idle time is in the adaptive-depth matcher, whose shapes vary per pair, so no graph covers
+  it. No change.
+- yolox-s: eager 17.9 ms is launch-bound (GPU 10.7 ms); the admitted CUDA graph is 13.5 ms, output
+  identical. Already covered.
 
 ## D-FINE-n COCO (800x1344, detection)
 
