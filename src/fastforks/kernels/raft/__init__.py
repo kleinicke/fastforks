@@ -21,7 +21,7 @@ SIGNATURES = {
     "corr_gemm": "pppif",
     "affine_act": "pipipipppiliipi",
     "gru_zr": "ppppil",
-    "flow_head_out_br": "ppiippp",
+    "flow_head_out_br_run": "ppiippp",
     "pool2x_dual": "piiippiiii",
     "interp_dual": "piiippiiii",
     "gru_update": "ppppipl",

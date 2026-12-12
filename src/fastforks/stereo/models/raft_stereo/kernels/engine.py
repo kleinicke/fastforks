@@ -425,9 +425,10 @@ class Engine:
 
     def flow_head(self, L: dict[str, Any]) -> None:
         self.conv(S(L["h0"]), "fh1", out=S(L["fh"]))  # bias + ReLU fused into the output kernel
-        grid = ((L["p2"] * 32 + 255) // 256, 1, 1)
+        runs = L["h2"] * ((L["w2"] + 15) // 16)  # fixed: FH_RUN pixels of a row per warp (raft_kernels.cu)
+        grid = ((runs * 32 + 255) // 256, 1, 1)
         self.k.launch(
-            "flow_head_out_br", grid, (256, 1, 1), L["fh"], self.W.t["fh1"], L["h2"], L["w2"], self.W.fh2_w,
+            "flow_head_out_br_run", grid, (256, 1, 1), L["fh"], self.W.t["fh1"], L["h2"], L["w2"], self.W.fh2_w,
             self.W.fh2_b, L["coords"],
         )  # fmt: skip
 

@@ -241,6 +241,10 @@ its card); switching the others measured no wall change.
 - HitNet `upsample_hyp` (2x tile upsampling, six calls) was ~10 small torch kernels each (muls, adds, a permute
   copy, nearest interpolate, cat); now one kernel, bit-equal (no fma contraction). eth3d 480x640 43.9 -> 41.1 ms,
   middlebury-d400 85.1 -> 83.6 ms. A vectorized fp16 path in `cat_cl` gave nothing (the fp32 parts dominate): not kept.
+- RAFT-Stereo middlebury 480x640 (409 ms): ~80% is cutlass / cuDNN implicit-GEMM convs (GRUs at 3 scales, 32
+  iterations, ~4 TFLOP/s fp16 with fp32 accumulation). `flow_head_out_br` (the 256 -> 1 3x3 head, a warp per pixel,
+  9 reads of each 512-byte fh pixel) was 19 ms: now a warp per 16-pixel row run (3 reads per pixel, same sum order,
+  output bit-equal), 409.1 -> 399.6 ms; goldens 3 passed. Needs a raft manifest rebuild + `--record` on x86.
 
 ## YuNet / RTMO (720x1280, rejected tweaks)
 

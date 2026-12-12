@@ -627,30 +627,61 @@ extern "C" __global__ void gru_update(const __half* __restrict__ q, const __half
     }
 }
 
-// General path: flow_head_out with the hidden layer's bias + ReLU fused (fh = raw conv output, b1: fp32 [256]).
-extern "C" __global__ void flow_head_out_br(const __half* __restrict__ fh, const float* __restrict__ b1, int H, int W,
-                                            const __half* __restrict__ w, const __half* __restrict__ b,
-                                            float* __restrict__ coords_x) {
+// General path: flow_head_out with the hidden layer's bias + ReLU fused (fh = raw conv output, b1: fp32 [256]). One
+// warp per run of FH_RUN pixels of a row: each fh pixel is read once per kernel row (3x, not 9x as with a warp per
+// pixel). Same tap order (dy outer, dx inner) and per-lane channel order as the per-pixel version: bit-equal.
+#define FH_RUN 16
+extern "C" __global__ void flow_head_out_br_run(const __half* __restrict__ fh, const float* __restrict__ b1, int H,
+                                                int W, const __half* __restrict__ w, const __half* __restrict__ b,
+                                                float* __restrict__ coords_x) {
     int lane = threadIdx.x & 31;
-    long long p = ((long long)blockIdx.x * blockDim.x + threadIdx.x) >> 5;
-    if (p >= (long long)H * W) return;
-    int y = (int)(p / W), x = (int)(p % W);
+    const int runs = (W + FH_RUN - 1) / FH_RUN;
+    long long r = ((long long)blockIdx.x * blockDim.x + threadIdx.x) >> 5;
+    if (r >= (long long)H * runs) return;
+    const int y = (int)(r / runs), x0 = (int)(r % runs) * FH_RUN;
     float bb[8];
 #pragma unroll
     for (int k = 0; k < 8; ++k) bb[k] = b1[lane * 8 + k];
-    float acc = 0.f;
+    float acc[FH_RUN];
 #pragma unroll
-    for (int t = 0; t < 9; ++t) {
-        int ny = y + t / 3 - 1, nx = x + t % 3 - 1;
-        if (ny < 0 || ny >= H || nx < 0 || nx >= W) continue;
-        uint4 fv = *reinterpret_cast<const uint4*>(fh + ((long long)ny * W + nx) * 256 + lane * 8);
-        uint4 wv = *reinterpret_cast<const uint4*>(w + t * 256 + lane * 8);
-        const __half *f8 = reinterpret_cast<const __half*>(&fv), *w8 = reinterpret_cast<const __half*>(&wv);
+    for (int i = 0; i < FH_RUN; ++i) acc[i] = 0.f;
 #pragma unroll
-        for (int k = 0; k < 8; ++k)
-            acc += __half2float(__float2half(fmaxf(__half2float(f8[k]) + bb[k], 0.f))) * __half2float(w8[k]);
+    for (int dy = 0; dy < 3; ++dy) {
+        const int ny = y + dy - 1;
+        if (ny < 0 || ny >= H) continue;
+        float wf[3][8];
+#pragma unroll
+        for (int dx = 0; dx < 3; ++dx) {
+            uint4 wv = *reinterpret_cast<const uint4*>(w + (dy * 3 + dx) * 256 + lane * 8);
+            const __half* w8 = reinterpret_cast<const __half*>(&wv);
+#pragma unroll
+            for (int k = 0; k < 8; ++k) wf[dx][k] = __half2float(w8[k]);
+        }
+#pragma unroll
+        for (int c = 0; c < FH_RUN + 2; ++c) {  // column nx = x0 - 1 + c feeds pixels x = nx - dx + 1
+            const int nx = x0 - 1 + c;
+            if (nx < 0 || nx >= W) continue;
+            uint4 fv = *reinterpret_cast<const uint4*>(fh + ((long long)ny * W + nx) * 256 + lane * 8);
+            const __half* f8 = reinterpret_cast<const __half*>(&fv);
+            float f[8];
+#pragma unroll
+            for (int k = 0; k < 8; ++k) f[k] = __half2float(__float2half(fmaxf(__half2float(f8[k]) + bb[k], 0.f)));
+#pragma unroll
+            for (int dx = 2; dx >= 0; --dx) {  // pixel i = c - dx: its taps arrive in dx order across columns
+                const int i = c - dx;
+                if (i < 0 || i >= FH_RUN) continue;
+#pragma unroll
+                for (int k = 0; k < 8; ++k) acc[i] += f[k] * wf[dx][k];
+            }
+        }
     }
 #pragma unroll
-    for (int o = 16; o > 0; o >>= 1) acc += __shfl_xor_sync(0xffffffffu, acc, o);
-    if (lane == 0) coords_x[p] += __half2float(__float2half(acc + __half2float(b[0])));
+    for (int i = 0; i < FH_RUN; ++i) {
+#pragma unroll
+        for (int o = 16; o > 0; o >>= 1) acc[i] += __shfl_xor_sync(0xffffffffu, acc[i], o);
+    }
+    if (lane == 0) {
+        for (int i = 0; i < FH_RUN && x0 + i < W; ++i)
+            coords_x[(long long)y * W + x0 + i] += __half2float(__float2half(acc[i] + __half2float(b[0])));
+    }
 }
