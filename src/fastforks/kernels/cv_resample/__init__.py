@@ -1,4 +1,4 @@
-"""CUDA resampling with the same coefficient tables as portable edge preprocessing."""
+"""CUDA resampling with the same coefficient tables as portable edge preprocessing, and small edge-model kernels."""
 
 import functools
 from pathlib import Path
@@ -15,6 +15,7 @@ SIGNATURES = {
     "cv_cubic_lv": "ppppppppiiiiiil",
     "blur17_h": "pppiii",
     "blur17_v_min": "ppppiiii",
+    "conv7_to1_sigmoid": "ppppiii",
     "u8_levels": "ppl",
 }
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
@@ -100,4 +101,25 @@ def blur_minus_min(x: torch.Tensor, taps: torch.Tensor) -> torch.Tensor:
     lib = load(x.device)
     lib.launch("blur17_h", ((w + 127) // 128, b * c * h, 1), (128, 1, 1), x, taps, hb, b * c, h, w)
     lib.launch("blur17_v_min", ((w + 127) // 128, b * h, 1), (128, 1, 1), hb, x, taps, out, b, c, h, w)
+    return out
+
+
+# conv7_to1_sigmoid's input channels, reflection pad and outputs per 8-lane group (kStrip): fixed in the kernel
+_HEAD_CHANNELS, _HEAD_PAD, _HEAD_STRIP = 64, 3, 8
+
+
+def conv7_to1_sigmoid(x: torch.Tensor, weight: torch.Tensor, bias: torch.Tensor) -> torch.Tensor:
+    """`sigmoid(conv2d(reflection_pad(x, 3), weight) + bias)` of fp16 `[B, 64, H, W]`: `[B, 1, H, W]` fp16.
+
+    `weight`: the float32 `[49 * 64]` taps (row-major dy, dx, then channel), `bias`: one float32. One kernel instead
+    of a pad and cuDNN's 64 -> 1 conv (a 128-wide output tile for one channel): line art at 512 x 896 on the Jetson
+    Orin ~16 ms in cuDNN.
+    """
+    b, c, h, w = x.shape
+    if c != _HEAD_CHANNELS or x.dtype != torch.float16 or min(h, w) <= _HEAD_PAD:
+        msg = f"conv7_to1_sigmoid: fp16 [B, 64, H >= 4, W >= 4], got {x.dtype} {tuple(x.shape)}"
+        raise ValueError(msg)
+    x = x.contiguous(memory_format=torch.channels_last)
+    out = x.new_empty((b, 1, h, w))
+    load(x.device).launch("conv7_to1_sigmoid", *linear(b * h * -(-w // _HEAD_STRIP) * 8), x, weight, bias, out, b, h, w)
     return out

@@ -14,7 +14,9 @@ from typing import TYPE_CHECKING
 
 import torch
 
+from fastforks._core.patch import override
 from fastforks.edges._runner import Forward, Runner, to_detect, to_input
+from fastforks.kernels import cv_resample
 from fastforks.kernels.vol_norm import prepare_image_norms
 from fastforks.shared import cnn_kernels, mlx_wrap
 
@@ -62,6 +64,19 @@ class Kernels(Portable):
         cnn_kernels.load(ctx.device)
         cnn_kernels.prepare_convs(self.net)
         cnn_kernels.patch_reflection_pads(self.net)
+        head = self.net.model4
+        conv = head[1]
+        if (
+            ctx.device.type == "cuda"
+            and isinstance(head[-1], torch.nn.Sigmoid)
+            and conv.out_channels == 1
+            and conv.weight.shape[1:] == (64, 7, 7)
+        ):
+            # prepare_convs zero-pads the fp16 weights to 8 output channels: the first is the conv's
+            weight = conv.weight[:1].detach().float().permute(0, 2, 3, 1).reshape(-1).contiguous()
+            bias = conv.bias[:1].detach().float().contiguous()
+            # pad + 64 -> 1 7x7 conv + sigmoid in one kernel (512 x 896, Jetson Orin: cuDNN ~16 ms)
+            override(head, lambda _head, x: cv_resample.conv7_to1_sigmoid(x, weight, bias))
 
 
 RUNNERS = {"portable": Portable, "kernels": Kernels}

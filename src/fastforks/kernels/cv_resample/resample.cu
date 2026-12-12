@@ -1,5 +1,6 @@
 #include <stdint.h>
 #include <math.h>
+#include <cuda_fp16.h>
 
 template<typename T>
 __device__ void resize(const float* src, const int64_t* xs, const T* wx, const int64_t* ys,
@@ -98,6 +99,74 @@ extern "C" __global__ void blur17_v_min(const float* hb, const float* x, const f
         m = fminf(m, v - x[(plane + row) * w + col]);
     }
     out[(int64_t)line * w + col] = fminf(255.f, fmaxf(0.f, m));
+}
+
+// Line art's output layer: ReflectionPad2d(3) + Conv2d(64 -> 1, 7x7) + bias + Sigmoid of a channels-last fp16 map
+// `x` [b, h, w, 64]; `wt` the float32 weights [49 taps][64 channels], `bias` one float. An 8-lane group computes a
+// strip of kStrip outputs along a row, each lane 8 channels (one 16-byte load per input pixel, coalesced): per kernel
+// row the 7 x 8 weights sit in registers and each of the kStrip + 6 input pixels feeds up to 7 outputs. fp32 sums,
+// a shuffle reduction; the conv rounded to fp16 (cuDNN's output), the sigmoid of that in fp32 rounded to fp16.
+// out [b, h, w] fp16.
+constexpr int kStrip = 8;
+
+extern "C" __global__ void conv7_to1_sigmoid(const __half* x, const float* wt, const float* bias, __half* out, int b,
+                                             int h, int w) {
+    __shared__ float ws[49 * 64];
+    for (int i = threadIdx.x; i < 49 * 64; i += blockDim.x) ws[i] = wt[i];
+    __syncthreads();
+    const int strips = (w + kStrip - 1) / kStrip;
+    const int64_t count = int64_t(b) * h * strips;
+    const int64_t mine = (int64_t(blockIdx.x) * blockDim.x + threadIdx.x) >> 3;
+    const int64_t strip = mine < count ? mine : count - 1;  // the tail lanes compute a copy: full-warp shuffles
+    const int lane = threadIdx.x & 7;
+    const int x0 = int(strip % strips) * kStrip;
+    const int64_t r = strip / strips;  // image * h + row
+    const int oy = int(r % h);
+    const __half* img = x + (r / h) * h * w * 64 + lane * 8;
+    float acc[kStrip];
+#pragma unroll
+    for (int o = 0; o < kStrip; ++o) acc[o] = 0.f;
+    for (int dy = 0; dy < 7; ++dy) {
+        const __half* line = img + int64_t(reflect101(oy - 3 + dy, h)) * w * 64;
+        float wk[7][8];
+#pragma unroll
+        for (int dx = 0; dx < 7; ++dx) {
+            const float4* q = reinterpret_cast<const float4*>(ws + (dy * 7 + dx) * 64 + lane * 8);
+            const float4 a = q[0], c = q[1];
+            wk[dx][0] = a.x, wk[dx][1] = a.y, wk[dx][2] = a.z, wk[dx][3] = a.w;
+            wk[dx][4] = c.x, wk[dx][5] = c.y, wk[dx][6] = c.z, wk[dx][7] = c.w;
+        }
+#pragma unroll
+        for (int k = 0; k < kStrip + 6; ++k) {
+            const int ix = reflect101(min(x0 - 3 + k, w + 2), w);
+            const uint4 v = __ldg(reinterpret_cast<const uint4*>(line + int64_t(ix) * 64));
+            const __half2* hv = reinterpret_cast<const __half2*>(&v);
+            float f[8];
+#pragma unroll
+            for (int j = 0; j < 4; ++j) {
+                const float2 t = __half22float2(hv[j]);
+                f[2 * j] = t.x, f[2 * j + 1] = t.y;
+            }
+#pragma unroll
+            for (int dx = 0; dx < 7; ++dx) {
+                const int o = k - dx;
+                if (o < 0 || o >= kStrip) continue;
+#pragma unroll
+                for (int j = 0; j < 8; ++j) acc[o] = fmaf(f[j], wk[dx][j], acc[o]);
+            }
+        }
+    }
+#pragma unroll
+    for (int o = 0; o < kStrip; ++o) {
+        float v = acc[o];
+        v += __shfl_xor_sync(0xffffffffu, v, 4);
+        v += __shfl_xor_sync(0xffffffffu, v, 2);
+        v += __shfl_xor_sync(0xffffffffu, v, 1);
+        if (lane == o && mine < count && x0 + o < w) {
+            const float conv = __half2float(__float2half_rn(v + bias[0]));
+            out[r * w + x0 + o] = __float2half_rn(1.f / (1.f + expf(-conv)));
+        }
+    }
 }
 
 extern "C" __global__ void u8_levels(const float* src, float* dst, int64_t count) {

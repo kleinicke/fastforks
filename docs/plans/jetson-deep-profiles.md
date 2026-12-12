@@ -157,6 +157,16 @@ its card); switching the others measured no wall change.
 - Left: teed_head 13.5, bias_act 12.5 (x11), cuDNN fp16 fprop 8.6 (x7), dgrad (upsampling) 7.7.
 - Goldens (kernels: anyline, lineart, teed, pidinet, hed, mlsd) pass on the Orin.
 
+## Realistic Lineart (1080x1920 image, 512x896 network input)
+
+- 82.5 -> 71.2 ms wall. The output layer (reflect pad 3 + Conv2d 64 -> 1, 7x7 + sigmoid) ran as a pad and cuDNN's
+  fp16-accumulate fprop with a 128-wide output tile for one channel (zero-padded to 8): ~9.5 ms + pad + sigmoid.
+  `cv_resample.conv7_to1_sigmoid`: one kernel, 8 lanes x 8 channels per 8-pixel row strip, weights in registers per
+  kernel row, fp32 sums: 4.1 ms, and closer to an fp32 reference than cuDNN (max |diff| 3.4e-4 vs 3.7e-4).
+- Left: CUTLASS fused 3x3 convs 20.3 (x8, the residual blocks), the 3 -> 64 7x7 input conv in cuDNN 6.5, the
+  instance norms 9.4, dgrad (upsampling) 6.3 + a 3.3 ms layout fold.
+- Goldens (kernels: lineart, lineart-coarse, lineart_anime, anyline) pass on the Orin.
+
 ## D-FINE-n COCO (800x1344, detection)
 
 - 37.1 ms wall, GPU busy 9.7 ms (26 %), 429 kernels: launch-bound. The CUDA graph replay measures 10.1 ms
