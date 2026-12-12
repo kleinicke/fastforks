@@ -40,6 +40,11 @@ embeddings, open-vocabulary detection.
   ms, nt 6 4.8 -> 3.8 ms; batch 2 29.1 -> 16.5 ms. Under 65536 image x text tokens SDPA stays (launch-bound).
 - After: wall 388 ms (-31 % from 564); 480x640 317 ms. Left by op: FFN ReLU on [22223, 2048] 11.4 ms, residual
   adds 8.6, value masked_fill 8.1, Swin window copies and rolls ~20, LayerNorm 47.
+- FFN ReLU in the cuBLASLt epilogue (`_addmm_activation`, encoder and decoder fc1): 388 -> 376 ms.
+- `torch_ln` for every LayerNorm (same bits; one warp a row instead of a block): LayerNorm 47 -> 9 ms, 376 -> 350.
+- Swin backbone through `maskformer.patch_swin` (one gather for pad / roll / partition and back, LayerNorm + gather
+  and gather + residual + LayerNorm in `fvm_seg`): rolls and window copies gone, 350 -> 311 ms (-45 % from 564).
+  Left: cuBLAS GEMMs 112 ms, deform_sample8 33, layout copies 29, adds 12, fusion_probs 10, Swin SDPA 9.
 
 ## Other clean profiles (warm, kernels mode, CUDA graphs where approved)
 
