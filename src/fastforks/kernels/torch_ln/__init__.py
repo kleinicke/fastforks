@@ -70,11 +70,19 @@ def _forward(mod: nn.LayerNorm, x: torch.Tensor) -> torch.Tensor:
     return norm(x, mod.weight, mod.bias, mod.eps)
 
 
+def _plain(cls: type, mod: nn.Module) -> bool:
+    """`nn.LayerNorm`, or timm's subclass without `_fast_norm` (its forward is then `F.layer_norm` alone)."""
+    if cls is nn.LayerNorm:
+        return True
+    timm = f"{cls.__module__}.{cls.__qualname__}" == "timm.layers.norm.LayerNorm"
+    return timm and not getattr(mod, "_fast_norm", True)
+
+
 def patch(root: object) -> int:
     """Route every plain last-dim `nn.LayerNorm` reachable from `root` through `norm` (same bits); their count.
 
     Walks modules, dicts, lists, tuples and the attributes of fastforks objects (a runner keeps its networks in any
-    attribute). Subclasses and modules whose forward is already overridden keep their own forward.
+    attribute). Other subclasses and modules whose forward is already overridden keep their own forward.
     """
     seen: set[int] = set()
     todo, count = [root], 0
@@ -86,9 +94,12 @@ def patch(root: object) -> int:
         if isinstance(obj, nn.Module):
             for mod in obj.modules():
                 seen.add(id(mod))
-                plain = base_type(mod) is nn.LayerNorm and not hasattr(type(mod), "_fastforks_base")  # no override
+                plain = _plain(base_type(mod), mod) and not hasattr(type(mod), "_fastforks_base")  # no override
                 if plain and len(mod.normalized_shape) == 1:
                     override(mod, _forward)
+                    count += 1
+                if getattr(mod, "_ln2_w", None) is not None:  # folded norm2 of a fused ViT block
+                    mod.__dict__["_ln_norm"] = norm
                     count += 1
         elif isinstance(obj, dict):
             todo.extend(obj.values())

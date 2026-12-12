@@ -331,9 +331,16 @@ def _vit_kernels(
         o = o.transpose(1, 2).reshape(b, n, c)
     x = lin(o, self._w_proj, self._b_proj, res=x)
     n2 = self.norm2
-    h = n2(x) if self._ln2_w is None else F.layer_norm(x, n2.normalized_shape, self._ln2_w, self._ln2_b, n2.eps)
+    if self._ln2_w is None:
+        h = n2(x)
+    else:  # folded norm2 affine; `_ln_norm`: `torch_ln.norm` when the card lists it (same bits)
+        h = self.__dict__.get("_ln_norm", _layer_norm)(x, self._ln2_w, self._ln2_b, n2.eps)
     y = lin(h, self._w_fc1, self._b_fc1, act=self._act)
     return lin(y, self._w_fc2, self._b_fc2, res=x)
+
+
+def _layer_norm(x: torch.Tensor, w: torch.Tensor, b: torch.Tensor, eps: float) -> torch.Tensor:
+    return F.layer_norm(x, x.shape[-1:], w, b, eps)
 
 
 def _vit_act(mod: _Blk) -> int:

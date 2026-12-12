@@ -39,7 +39,7 @@ from fastforks.shared.host_blocks import StreamedModuleList
 from fastforks.shared.topdown import dark_step
 
 from .net import Block, ViTPose, convert
-from .params import CLIP, EPS, PADDING, PATCH, PATCH_PAD, RADIUS, SIGMA, Arch, Params
+from .params import CLIP, PADDING, PATCH, PATCH_PAD, RADIUS, SIGMA, Arch, Params
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -216,12 +216,12 @@ def _block(
 
     bsz, n, c = x.shape
     h = b.heads
-    y = F.layer_norm(x, (c,), b.norm1.weight, b.norm1.bias, EPS)
+    y = b.norm1(x)  # `torch_ln` when the card lists it
     w_qkv, w_proj, w_fc1, w_fc2 = w
     q, k, v = lin(y, w_qkv, b.qkv.bias).view(bsz, n, 3, h, c // h).permute(2, 0, 3, 1, 4).unbind(0)
     o = (attn or F.scaled_dot_product_attention)(q, k, v).transpose(1, 2).reshape(bsz, n, c)
     x = lin(o, w_proj, b.proj.bias, res=x)
-    y = lin(F.layer_norm(x, (c,), b.norm2.weight, b.norm2.bias, EPS), w_fc1, b.fc1.bias, act=GELU)
+    y = lin(b.norm2(x), w_fc1, b.fc1.bias, act=GELU)
     return lin(y, w_fc2, b.fc2.bias, res=x)
 
 
