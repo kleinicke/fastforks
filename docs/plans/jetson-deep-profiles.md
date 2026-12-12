@@ -387,6 +387,17 @@ its card); switching the others measured no wall change.
 | matanyone (8 frames) | 746.3 | 87 % | elementwise 112 (1074 calls), tf32 convs 50, cuDNN BN 38 (223 calls), grouped conv 38 | host-bound, BN not folded, tf32 convs |
 | zoedepth-nk | 460.4 | 101 % | cuBLAS 68+33, elementwise 59, mem-eff attention 49, fp32 bilinear 41, index 35 | fp32 upsample, attention on mem-eff path |
 
+Done (2026-12-13):
+
+- CoTracker3: `FUSED_CORRELATION` on (window + support GEMM + interpolation in one `cotracker_window.correlate` pass;
+  the sm75 64x64 GEMM, `interpolate` and `gather8` go). Offline 919.8 -> 739.6 ms, goldens pass. Rows: offline
+  portable 1150.7 / kernels 740.4 ms, online 1311.7 / 857.9 ms.
+- ZoeDepth: BEiT relative position bias cached per block (`midas_beit.cache_bias`; the index gather was ~1.5 ms per
+  block) 460.4 -> 424.8 ms; the attractor/log-binomial embedding upsamples in fp16 instead of autocast's fp32 (two
+  128-channel 384x512 maps at 20 ms each) 415.8 ms; those and the DPT fusion upsamples on `bilinear_cl` (PyTorch's
+  fp16 NHWC kernel was 61 ms over 10 calls) 364.5 ms. Left: the attractor loop in fp32 (`b_prev` comes out of
+  softplus as fp32; sub/addcmul/addcdiv 53 + 22 ms) and `probs * b_centers` 15 ms.
+
 ## YuNet / RTMO (720x1280, rejected tweaks)
 
 - YuNet: the fused expand + depthwise `xdw_kernel` is 4.1 of 7.5 ms. Output tile sweep (default 8):
