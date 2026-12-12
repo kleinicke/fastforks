@@ -205,6 +205,31 @@ its card); switching the others measured no wall change.
 - 37.1 ms wall, GPU busy 9.7 ms (26 %), 429 kernels: launch-bound. The CUDA graph replay measures 10.1 ms
   (identical outputs) and goes into the Orin's graph entries.
 
+## Typical Jetson workloads, survey 2 (eager, kernels mode, 2026-12-12)
+
+| Model | Input | Wall ms | GPU busy ms | Top costs | Graph row (eager -> graph) |
+|---|---|---|---|---|---|
+| resnet50.tv2_in1k | 224x224 | 8.7 | 2.9 | fused convs (fp16 + fp32-accumulate) | none yet: add to the final pass |
+| efficientnet_b0.tv_in1k | 224x224 | 15.8 | 2.4 | 136 launches, host-bound | 15.9 -> 3.4 |
+| mobilenet_v3_large.tv2_in1k | 224x224 | 11.2 | 1.5 | 92 launches, host-bound | 11.2 -> 2.7 |
+| rtmdet-tiny-coco | 720x1280 | 18.7 | 10.9 | fused convs 5.6, gconv 0.7, CSP cat copies 0.8 | 18.6 -> 14.9 (800x1344) |
+| fast-acvnet-plus-kitti15 | 384x1248 | 105.8 | 105.7 | 3D convs 16.3, BN+act 14.0, legacy cuDNN 3D dgrad 10.9 (2 calls), `weighted` 9.9, sort 6.7 | |
+| hitnet-eth3d | 480x640 | 50.4 | 47.2 | fused convs 25.6, `init_cost_f16` 6.3 (5 calls), `cat_cl` 3.0 | |
+| raft-stereo-middlebury | 480x640 | 407.3 | 425.2 | GRU / encoder convs ~355 | |
+| foundationstereo-vit-s | 480x640 | 2423.5 | 2407.3 | fused convs 1428 (640 calls), Fused3 186, mlp_gelu_res 125 | |
+
+- The classifiers spend ~110 us of host time per launch on the Orin's CPU: graph replay is a 4-5x win there,
+  far more than any kernel work.
+
+## YuNet / RTMO (720x1280, rejected tweaks)
+
+- YuNet: the fused expand + depthwise `xdw_kernel` is 4.1 of 7.5 ms. Output tile sweep (default 8):
+  yunet-n 7.58 (8) / 12.21 (4) / 8.56 (6) / 8.00 (12) / 7.66 ms (16); yunet-s 6.88 / 10.03 / 7.28 / 6.84 /
+  6.49 ms. The default is best for -n; -s gains 0.4 ms at 16, not worth a per-model tile table.
+- RTMO: the head on fused conv kernels (`HEAD_KERNELS`) rtmo-t 29.15 -> 29.94 ms, rtmo-s 25.92 -> 24.47 ms:
+  mixed, left off. The grouped head convs (`[104, 13, 3, 3]`, cuDNN's `implicit_convolve_sgemm`, 1.2 ms over
+  48 calls) and the float32 DCC GEMMs are small; both models are launch-bound, so the gain is graph replay.
+
 ## Golden misses on the Orin (same values on the old kernels, so not from this work)
 
 xfeat portable (keypoint recall 0.9969 vs 0.999: TF32 cuDNN; kernels mode runs IEEE FP32 and passes),

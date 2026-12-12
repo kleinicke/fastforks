@@ -169,7 +169,8 @@ def forward(net: Net, left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
         del cost
     att_prob = F.softmax(att, dim=2)
     del att
-    ind = att_prob.sort(2, descending=True)[1][:, :, :TOP_K].sort(2)[0]
+    # top-k over a last dim instead of a full sort (Orin 384x1248: 9.0 -> 5.6 ms); ties among underflowed zeros may pick other indices (docs/plans/jetson-deep-profiles.md)
+    ind = att_prob.movedim(2, -1).topk(TOP_K, dim=-1)[1].sort(-1)[0].movedim(-1, 2).contiguous()
     att_topk = torch.gather(att_prob, 2, ind)
     del att_prob
     samples = ind.squeeze(1).float()
