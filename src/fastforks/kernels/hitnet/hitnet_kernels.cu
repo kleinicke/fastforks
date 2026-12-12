@@ -5,34 +5,6 @@
 template <typename T> __device__ __forceinline__ float ld(const T* p);
 template <> __device__ __forceinline__ float ld<__half>(const __half* p) { return __half2float(*p); }
 
-// Level init: lt [N,h,w,16], rt [N,h,Wr,16] (NHWC). cost(d) = sum_c |lt(x) - rt(clip(4x+1-d))|, argmin over d
-// (first minimum, like TF ArgMin). out_d / out_c: [N,h,w] fp32.
-template <typename T>
-__device__ void init_cost_impl(const T* __restrict__ lt, const T* __restrict__ rt, int N, int h, int w, int Wr, int D,
-                               float* __restrict__ out_d, float* __restrict__ out_c) {
-  int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i >= N * h * w) return;
-  int x = i % w, y = (i / w) % h, n = i / (w * h);
-  float l[16];
-  const T* lp = lt + (size_t)i * 16;
-#pragma unroll
-  for (int c = 0; c < 16; c++) l[c] = ld(lp + c);
-  const T* rrow = rt + ((size_t)n * h + y) * Wr * 16;
-  float best = 3.4e38f;
-  int bd = 0;
-  for (int d = 0; d < D; d++) {
-    int xi = 4 * x + 1 - d;
-    xi = xi < 0 ? 0 : (xi > Wr - 1 ? Wr - 1 : xi);
-    const T* rp = rrow + (size_t)xi * 16;
-    float s = 0.f;
-#pragma unroll
-    for (int c = 0; c < 16; c++) s += fabsf(l[c] - ld(rp + c));
-    if (s < best) { best = s; bd = d; }
-  }
-  out_d[i] = (float)bd;
-  out_c[i] = best;
-}
-
 // Tile SAD features of one hypothesis: hyp [N,Hh,h,w] fp32 NCHW (channels 0..2 = d, dx, dy; hstride = channel stride),
 // fl / fr [N,H,W,C] NHWC with H = 4h, W = 4w. out [N,64,h,w] fp32 NCHW, channel = by*16 + bx*4 + k,
 // k: 0 sum|fl|, 1..3 SAD at offsets +1, 0, -1 of x - d_pixel.
@@ -138,8 +110,57 @@ __device__ void ref_sad_impl(const float* __restrict__ d, long hn, const T* __re
   op[2 * cs] = s[2];
 }
 
-extern "C" __global__ void init_cost_f16(const __half* lt, const __half* rt, int N, int h, int w, int Wr, int D, float* od, float* oc) {
-  init_cost_impl<__half>(lt, rt, N, h, w, Wr, D, od, oc);
+// Level init: lt [N,h,w,16], rt [N,h,Wr,16] (NHWC). cost(d) = sum_c |lt(x) - rt(clip(4x+1-d))|, argmin over d
+// (first minimum, like TF ArgMin). out_d / out_c: [N,h,w] fp32. Grid (ceil(w / blockDim.x), h, N): the block's
+// right-row segment sits in shared memory, position p (right x = clip(4 x0 + 1 - (D - 1) + p)) at byte
+// p * 32 + (p / 4) * 16, so threads 4 positions apart hit distinct banks (Orin: hitnet-eth3d 480x640 49.2 -> 43.9 ms,
+// bit-equal to the per-thread global-memory loop it replaced).
+extern "C" __global__ void init_cost_smem_f16(const __half* __restrict__ lt, const __half* __restrict__ rt, int N, int h,
+                                              int w, int Wr, int D, float* __restrict__ out_d, float* __restrict__ out_c) {
+  extern __shared__ __align__(16) unsigned char seg[];
+  int x0 = blockIdx.x * blockDim.x, y = blockIdx.y, n = blockIdx.z;
+  int s0 = 4 * x0 + 1 - (D - 1);
+  int L = 4 * (blockDim.x - 1) + D;
+  const __half* rrow = rt + ((size_t)n * h + y) * Wr * 16;
+  for (int t = threadIdx.x; t < 2 * L; t += blockDim.x) {
+    int p = t >> 1, xi = s0 + p;
+    xi = xi < 0 ? 0 : (xi > Wr - 1 ? Wr - 1 : xi);
+    *(uint4*)(seg + p * 32 + (p >> 2) * 16 + (t & 1) * 16) = *(const uint4*)(rrow + (size_t)xi * 16 + (t & 1) * 8);
+  }
+  __syncthreads();
+  int x = x0 + threadIdx.x;
+  if (x >= w) return;
+  size_t i = ((size_t)n * h + y) * w + x;
+  float l[16];
+  const __half* lp = lt + i * 16;
+#pragma unroll
+  for (int c = 0; c < 16; c++) l[c] = __half2float(lp[c]);
+  float best = 3.4e38f;
+  int bd = 0;
+  int base = 4 * threadIdx.x + D - 1;  // segment position of d = 0
+  for (int d = 0; d < D; d++) {
+    int p = base - d;
+    const uint4* rp = (const uint4*)(seg + p * 32 + (p >> 2) * 16);
+    uint4 a = rp[0], b = rp[1];
+    const __half2* ha = (const __half2*)&a;
+    const __half2* hb = (const __half2*)&b;
+    float s = 0.f;
+#pragma unroll
+    for (int c = 0; c < 4; c++) {
+      float2 f = __half22float2(ha[c]);
+      s += fabsf(l[2 * c] - f.x);
+      s += fabsf(l[2 * c + 1] - f.y);
+    }
+#pragma unroll
+    for (int c = 0; c < 4; c++) {
+      float2 f = __half22float2(hb[c]);
+      s += fabsf(l[8 + 2 * c] - f.x);
+      s += fabsf(l[8 + 2 * c + 1] - f.y);
+    }
+    if (s < best) { best = s; bd = d; }
+  }
+  out_d[i] = (float)bd;
+  out_c[i] = best;
 }
 extern "C" __global__ void tile_sad_f16(const float* hyp, long long hn, long long hc, const __half* fl, const __half* fr, int N, int h, int w, int C,
                              float* out, long long on) {

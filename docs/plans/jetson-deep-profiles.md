@@ -229,8 +229,15 @@ its card); switching the others measured no wall change.
   picks its legacy `convolveNd_dgrad_float_engine` for one output channel (5.4 ms a call, 2 calls). Kernels mode
   now runs it as one 3x3x3 conv to the 8 output phases + a shuffle (microbench 3.9 -> 0.5 ms). Whole call
   fast-acvnet-plus-kitti15 102.4 -> 92.2 ms, generalization 101.1 -> 97.7 ms; fp16 sum order differs (mean
-  |diff| 2e-4 px, max 0.25 px). Orin kernels goldens: 8 passed. Other one-channel 3D deconvs (PSMNet, CFNet,
-  GwcNet-style hourglasses) likely hit the same engine: check them.
+  |diff| 2e-4 px, max 0.25 px). Orin kernels goldens: 8 passed. The only other one-channel 3D deconv in the
+  stereo nets is AANet's `trans_conv5` (kernel 3), left as is.
+- HitNet `init_cost`: each thread looped over D disparities reading 16 fp16 values per step from global memory at a
+  128-byte stride. Now the block's right-row segment sits in bank-padded shared memory (16-byte loads, same fp32 sum
+  order, bit-equal; matches the torch reference exactly on all levels). Block 64 / 128 / 256: 45.3 / 43.9 / 44.2 ms.
+  hitnet-eth3d 480x640 49.2 -> 43.9 ms, 720x1280 139.0 -> 120.9 ms; hitnet-middlebury-d400 480x640 99.4 -> 85.1 ms.
+  The kernel is a new symbol (`init_cost_smem_f16`): the x86 hitnet manifest needs a rebuild + `--record` (kernels
+  mode there fails loudly on the missing symbol until then). Orin goldens: eth3d passes; middlebury-d400 misses
+  (mean |diff| 0.190 > 0.15) with the old kernel too: an Orin golden miss, not this change.
 
 ## YuNet / RTMO (720x1280, rejected tweaks)
 

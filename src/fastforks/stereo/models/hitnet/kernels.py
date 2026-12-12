@@ -29,6 +29,7 @@ if TYPE_CHECKING:
     from fastforks._core.kernels import CubinModule
 
 BLOCK = 256  # fixed: threads per block of the element-wise kernels
+INIT_BLOCK = 128  # fixed: init_cost pixels per block (one row segment); Orin: 64 45.3, 128 43.9, 256 44.2 ms
 IMG_MAXC = 32  # img_conv3: at most this many output channels (hitnet_kernels.cu IMG_MAXC)
 CAT_PARTS = 4  # cat_cl: at most this many parts (hitnet_kernels.cu CAT_PARTS)
 DECONV_SMEM = 96 << 10  # deconv2x2: its fp16 weights (4 C K halves) live in shared memory
@@ -206,7 +207,12 @@ class KernelsHITNet:
         _need(rt_, torch.float16, "init_cost", HYP)
         d = torch.empty(n, 1, h, w, device=lt.device, dtype=torch.float32)
         c = torch.empty_like(d)
-        self.k.launch("init_cost_f16", *_grid(n * h * w), lt_, rt_, n, h, w, rt.shape[3], max_disp, d, c)
+        bx = INIT_BLOCK  # one row segment of the right embedding in shared memory, bank-padded (hitnet_kernels.cu)
+        seg = 4 * (bx - 1) + max_disp
+        self.k.launch(
+            "init_cost_smem_f16", ((w + bx - 1) // bx, h, n), (bx, 1, 1), lt_, rt_, n, h, w, rt.shape[3], max_disp,
+            d, c, smem=seg * 32 + (seg // 4 + 1) * 16,
+        )  # fmt: skip
         return d, c
 
     def tile_sad(self, hyp: torch.Tensor, fl_: torch.Tensor, fr_: torch.Tensor) -> torch.Tensor:

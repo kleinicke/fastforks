@@ -12,7 +12,7 @@ from fastforks._core.kernels import cubin_library
 
 # p: pointer, i: int32, l: int64, f: float32 (must match the extern "C" kernels in hitnet_kernels.cu)
 SIGNATURES = {
-    "init_cost_f16": "ppiiiiipp",
+    "init_cost_smem_f16": "ppiiiiipp",
     "tile_sad_f16": "pllppiiiipl",
     "ref_sad_f16": "plppiiiifp",
     "img_conv3": "ppiiiiiffippipplll",
