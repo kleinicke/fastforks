@@ -25,7 +25,7 @@ from fastforks._core.errors import WeightsError
 from fastforks._core.half import fp16_accumulate
 from fastforks._core.mlx_cast import to_float32, to_run_dtype
 from fastforks._core.patch import is_base, override
-from fastforks.kernels import cudnn_hacc, seg_up, style_weights
+from fastforks.kernels import cudnn_hacc, dpt_fused, seg_up, style_weights
 from fastforks.restoration._runner import Crop, Forward, Runner, aligned_face
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import GraphCache
@@ -42,6 +42,27 @@ if TYPE_CHECKING:
     from .net.gfpganv1_clean_arch import ResBlock
 
     Conv = Callable[..., torch.Tensor]
+
+
+def _bilinear(x: torch.Tensor, scale: float) -> torch.Tensor:
+    return F.interpolate(x, scale_factor=scale, mode="bilinear", align_corners=False)
+
+
+def _nhwc_bilinear(k: dpt_fused.DptFused) -> Callable[[torch.Tensor, float], torch.Tensor]:
+    """`_bilinear` of fp16 channels-last maps with 8 | C as `dpt_fused`'s NHWC kernel (PyTorch's arithmetic).
+
+    Orin: PyTorch's channels-last bilinear kernel ran 41 ms of a 124 ms face (13.6 ms for one 128 x 256^2 -> 512^2).
+    The 3-channel RGB skip stays on PyTorch.
+    """
+
+    def up(x: torch.Tensor, scale: float) -> torch.Tensor:
+        h, w = x.shape[-2:]
+        nhwc = x.permute(0, 2, 3, 1)
+        if x.shape[1] % 8 or x.dtype != torch.float16 or not nhwc.is_contiguous():
+            return _bilinear(x, scale)
+        return k.bilinear(nhwc, (int(h * scale), int(w * scale)), align_corners=False).permute(0, 3, 1, 2)
+
+    return up
 
 
 def _torch_conv(x: torch.Tensor, w: torch.Tensor, b: torch.Tensor | None, padding: int, groups: int) -> torch.Tensor:
@@ -77,12 +98,13 @@ def _modconv(  # noqa: PLR0913, PLR0917 - style, convolution and the selected we
     bias: torch.Tensor | None,
     conv: Conv,
     pack: Callable[[ModulatedConv2d, torch.Tensor, float], torch.Tensor],
+    interp: Callable[[torch.Tensor, float], torch.Tensor] = _bilinear,
 ) -> torch.Tensor:
     """Modulated convolution for a group per face (the CUDA weight kernel takes one face)."""
     b, c = x.shape[:2]
     w = pack(m, m.modulation(style), gain)
     if m.sample_mode == "upsample":
-        x = F.interpolate(x, scale_factor=2, mode="bilinear", align_corners=False)
+        x = interp(x, 2)
     if b == 1:  # no reshape: it would give the batch a stride of C, which sends the upsampling to its NCHW kernel
         return conv(x, w, None if bias is None else bias.to(x.dtype), m.padding, 1)
     h, wd = x.shape[-2:]
@@ -96,20 +118,17 @@ def _resblock(
     x: torch.Tensor,
     conv: Callable[[torch.nn.Conv2d, torch.Tensor], torch.Tensor],
     up_add: Callable[[torch.Tensor, torch.Tensor], torch.Tensor] | None = None,
+    interp: Callable[[torch.Tensor, float], torch.Tensor] = _bilinear,
 ) -> torch.Tensor:
     """`ResBlock.forward`; upsampling: the 1x1 skip before the bilinear upsampling (both linear, no bias).
 
     `up_add(z, out)`: `out + upsample(z)` of the upsampling blocks in one pass (kernels).
     """
     out = F.leaky_relu_(conv(m.conv1, x), 0.2)
-    out = F.interpolate(out, scale_factor=m.scale_factor, mode="bilinear", align_corners=False)
-    out = F.leaky_relu_(conv(m.conv2, out), 0.2)
+    out = F.leaky_relu_(conv(m.conv2, interp(out, m.scale_factor)), 0.2)
     if m.scale_factor > 1 and up_add is not None:
         return up_add(conv(m.skip, x), out)
-    if m.scale_factor > 1:
-        skip = F.interpolate(conv(m.skip, x), scale_factor=m.scale_factor, mode="bilinear", align_corners=False)
-    else:
-        skip = conv(m.skip, F.interpolate(x, scale_factor=m.scale_factor, mode="bilinear", align_corners=False))
+    skip = interp(conv(m.skip, x), m.scale_factor) if m.scale_factor > 1 else conv(m.skip, interp(x, m.scale_factor))
     return out + skip
 
 
@@ -131,6 +150,7 @@ def _forward(  # noqa: PLR0913, PLR0917 - the network, its input and the selecte
     conv: Conv,
     pack: Callable[[ModulatedConv2d, torch.Tensor, float], torch.Tensor] = _weights,
     up_add: Callable[[torch.Tensor, torch.Tensor], torch.Tensor] | None = None,
+    interp: Callable[[torch.Tensor, float], torch.Tensor] = _bilinear,
 ) -> torch.Tensor:
     """`GFPGANv1Clean.forward(x, return_rgb=False, randomize_noise=False)[0]` (v1.3 / v1.4 configs).
 
@@ -141,7 +161,7 @@ def _forward(  # noqa: PLR0913, PLR0917 - the network, its input and the selecte
     feat = F.leaky_relu_(m.conv_body_first(x), 0.2)
     skips = []
     for block in m.conv_body_down:
-        feat = _resblock(block, feat, mc)  # ty: ignore[invalid-argument-type]
+        feat = _resblock(block, feat, mc, interp=interp)  # ty: ignore[invalid-argument-type]
         skips.append(feat)
     feat = F.leaky_relu_(m.final_conv(feat), 0.2)
     latent = m.final_linear(feat.flatten(1)).view(feat.shape[0], -1, m.num_style_feat)
@@ -149,14 +169,14 @@ def _forward(  # noqa: PLR0913, PLR0917 - the network, its input and the selecte
     sqrt2 = 2**0.5
 
     def style_conv(sc: Any, out: torch.Tensor, style: torch.Tensor, n: torch.Tensor) -> torch.Tensor:  # noqa: ANN401
-        out = _modconv(sc.modulated_conv, out, style, sqrt2, sc.bias.view(-1), conv, pack)
+        out = _modconv(sc.modulated_conv, out, style, sqrt2, sc.bias.view(-1), conv, pack, interp)
         return F.leaky_relu_(out.add_(n), 0.2)
 
     def to_rgb(tr: Any, out: torch.Tensor, style: torch.Tensor, skip: torch.Tensor | None) -> torch.Tensor:  # noqa: ANN401
-        out = _modconv(tr.modulated_conv, out, style, 1.0, tr.bias.view(-1), conv, pack)
+        out = _modconv(tr.modulated_conv, out, style, 1.0, tr.bias.view(-1), conv, pack, interp)
         if skip is None:
             return out
-        return out.add_(F.interpolate(skip, scale_factor=2, mode="bilinear", align_corners=False))
+        return out.add_(interp(skip, 2))
 
     out = d.constant_input.weight.repeat(latent.shape[0], 1, 1, 1)
     out = style_conv(d.style_conv1, out, latent[:, 0], noise[0])
@@ -166,7 +186,7 @@ def _forward(  # noqa: PLR0913, PLR0917 - the network, its input and the selecte
         i = 2 * j + 1
         out = style_conv(convs[2 * j], out, latent[:, i], noise[i])
         # Each resolution's SFT depends only on its current U-Net feature. Consume each map as it is produced.
-        feat = _resblock(block, feat + skips.pop(), mc, up_add)  # ty: ignore[invalid-argument-type]
+        feat = _resblock(block, feat + skips.pop(), mc, up_add, interp)  # ty: ignore[invalid-argument-type]
         second = out[:, out.shape[1] // 2 :]
         second.mul_(m.condition_scale[j](feat)).add_(m.condition_shift[j](feat))
         del second
@@ -237,6 +257,7 @@ class Kernels(Portable):
         """Build the network and route its convolutions through `cudnn_hacc`."""
         super().__init__(ctx)
         cudnn_hacc.load(ctx.device)
+        self.interp = _nhwc_bilinear(dpt_fused.load(ctx.device))
         for m in self.net.modules():
             if isinstance(m, ModulatedConv2d):
                 weight = m.weight[0].detach().contiguous(memory_format=torch.channels_last)
@@ -254,7 +275,7 @@ class Kernels(Portable):
         x = (image.to(torch.float16) * 2 - 1).contiguous(memory_format=self.fmt)
         with fp16_accumulate():
             ops = (_hacc, _cuda_weights, _seg_up_add)
-            out = [_forward(self.net, x[i : i + 1], self.noise, *ops) for i in range(x.shape[0])]
+            out = [_forward(self.net, x[i : i + 1], self.noise, *ops, self.interp) for i in range(x.shape[0])]
         faces = out[0] if len(out) == 1 else torch.cat(out)
         return (faces.float() + 1) / 2
 

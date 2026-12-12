@@ -276,6 +276,10 @@ its card); switching the others measured no wall change.
   spectrum (204.2 -> 211.6 ms: cuDNN's fp32 1x1 beats the sgemm). Left: cuFFT r2c / c2r 58 ms, fp32 1x1 sgemm 10.
 - OWLv2-B16 960x960 (160.6 ms): flash 58 + fused GEMMs 72, the float32 heads' three `ampere_sgemm` 10 ms each. The
   heads now run TF32 GEMMs in kernels mode (float32 kept for the rest): 158.7 -> 151.6 ms, golden passed.
+- GFPGAN-v1.4 512x512 (123.7 ms): PyTorch's channels-last `upsample_bilinear2d` was 41.4 ms (28 calls, 13.6 ms for
+  one 128 x 256^2 map, about a tenth of the bandwidth). The 8 | C maps now go through `dpt_fused`'s NHWC bilinear
+  kernel (same arithmetic): 123.7 -> 96.9 ms, golden passed. Left: about 29 ms of bias / noise adds after the
+  modulated convs (fusable into the conv epilogue later).
 
 ## YuNet / RTMO (720x1280, rejected tweaks)
 
