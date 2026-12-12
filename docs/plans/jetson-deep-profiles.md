@@ -133,6 +133,24 @@ its card); switching the others measured no wall change.
   converts, adds and extra fragment registers cost more than the faster MMAs save. A variant that converted after
   every 16-deep step took 29.8 ms.
 
+## Real-ESRGAN general x4v3 (512x512 -> 2048x2048, upscaling)
+
+- 110.9 ms, GPU 100 % busy, 93 % of it in the 33 `sr_conv` 3x3 convs (64 -> 64 channels, fp16 accumulation),
+  6.3 TFLOPS.
+- Tile sweep of one 64 -> 64 conv at 512 x 512 (ms): cfg 4 (128x64, the RTX 5060 Ti pick) 3.05, cfg 9 2.68,
+  cfg 7 (256x64, 64x32 warps, 3 stages) 2.55, cfg 5 2.99, cfg 6 3.44. The Orin now takes cfg 7 for 33 to 64
+  output channels from 128 x 128 pixels (cfg 4 and 7 sum in the same order: bit-identical). Model 110.9 -> 97.4 ms.
+- The 32-channel growth convs (RRDBNet) at 256 x 256: cfg 1 (K tile 64) 1.24 ms vs the picked cfg 2 1.40 ms at
+  192 -> 32. Not switched: cfg 1 rounds differently from cfg 2, which the goldens were recorded with.
+- Goldens (kernels: realesr, span, film, gimm, inspyrenet, compact) pass. `test_sr_conv_every_tile_matches_conv_leaky
+  [256-128-0.2]` fails on the Orin before and after: cfg 8 (256 channels, untouched) is off by 0.0112 on 1 of 4.2 M
+  elements against the test's 0.01 (fp16 accumulation).
+
+## D-FINE-n COCO (800x1344, detection)
+
+- 37.1 ms wall, GPU busy 9.7 ms (26 %), 429 kernels: launch-bound. The CUDA graph replay measures 10.1 ms
+  (identical outputs) and goes into the Orin's graph entries.
+
 ## Golden misses on the Orin (same values on the old kernels, so not from this work)
 
 xfeat portable (keypoint recall 0.9969 vs 0.999: TF32 cuDNN; kernels mode runs IEEE FP32 and passes),
