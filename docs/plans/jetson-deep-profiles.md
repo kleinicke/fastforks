@@ -333,6 +333,25 @@ its card); switching the others measured no wall change.
   a register-prefetched two-stage pipeline in dynamic shared memory (158 registers, one block per SM, 64 ms).
   ncu after: tensor pipe 15 % active, stalls spread over global loads / barriers / fixed latency: the next step
   is an ldmatrix + mma.sync core (WMMA costs about 20 instructions per HMMA here).
+- ViTMatte-S 1080x1920 (403 ms): the decoder's x2 bilinear upsamples ran PyTorch's channels-last interpolate, then
+  a `cat` with the skip. They now go through `bilinear_cl.cat_resized`, written straight into the concatenation's
+  channel slice (an output pixel stride): 403 -> 307 ms. Needs the x86 / Windows bilinear_cl rebuild.
+- Big-LaMa 1080x1920 (object removal at camera size; 1456 ms): 1421 kernels, cuFFT plus ~40 % layout and
+  elementwise traffic around it.
+  1. `fft_layout`: Fourier units on NCHW planes, the spectral 1x1's real / imaginary interleave folded into a
+     (1, 2)-stride kernel: 1456 -> 1021 ms.
+  2. The spectral 1x1 as an fp16 GEMM (fp32 accumulation; spectra scaled by 1/16 into fp16 range, exact) between
+     transposing layout passes; one-pass `reflect_pad_cl`; SpectralTransform's `x + fu(x)` in the last layout
+     pass: -> ~875 ms.
+  3. The two FFTs' "ortho" scaling folded into those passes; bias + ReLU of the first conv, the downsamplings and
+     the decoder in one vectorised pass (`bias_relu_cl`: PyTorch's channels-last broadcast `add_` is unvectorised,
+     13 ms at 64 x 1080p); the decoder deconvs on `cudnn_hacc` (torch's cuDNN deconv wraps NHWC layout passes:
+     55 -> 17 ms for the last); the upstream `+ 0` of the absent global branch dropped; spectral conv1 through
+     `torch._addmm_activation` (cuBLASLt ReLU epilogue, bit-equal): -> 735 ms.
+  Same error against portable fp32 throughout (noise input max 0.051, mean 3.8e-4); goldens passed. Rejected: the
+  deconvs as 2x2 phase convs (slower: 13 / 11 / 15 vs 17 / 9 / 8 ms). Left: the two 7x7 convs (first 4 -> 64 38 ms,
+  last 64 -> 3 52 ms; cuDNN gains nothing from padded channels), cuFFT ~130 ms, the irfft clone 23 ms.
+  Needs the x86 / Windows fft_layout rebuild.
 
 ## YuNet / RTMO (720x1280, rejected tweaks)
 
