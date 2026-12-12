@@ -46,13 +46,65 @@ embeddings, open-vocabulary detection.
   and gather + residual + LayerNorm in `fvm_seg`): rolls and window copies gone, 350 -> 311 ms (-45 % from 564).
   Left: cuBLAS GEMMs 112 ms, deform_sample8 33, layout copies 29, adds 12, fusion_probs 10, Swin SDPA 9.
 
+## Fused GEMM epilogues (all CUTLASS libraries)
+
+- Nsight Compute, dpt_fused GEMM 4096x1536x384: ours 747 us vs stock CUTLASS 583 us at the same tile, grid,
+  registers and occupancy, but 8.78M vs 5.34M instructions. The epilogue tested `bias` / `scale` / `res` / `res2`
+  and switched on the activation per element, and computed the ReLU copy `o2` always.
+- Each test now runs once per 8 channels and `o2` only when stored: 6.72M instructions, 600-617 us. Same per-element
+  operation order, so bit-identical (842 dpt_fused / vit_gemm cases; pad_conv, seg_conv, hitnet_conv, ffs_cutlass
+  bitwise equal on moge-2, segnext, hitnet-eth3d, fast-foundationstereo). Done in dpt_fused, vit_gemm, pad_conv,
+  seg_conv, hitnet_conv, ffs_cutlass, fvm_conv.
+- With the fixed epilogue the 128x128 tile wins every ViT shape (`integrated_gemm_cfg`: smaller tiles only when
+  128x128 gives fewer tiles than SMs). We now beat cuBLAS at 1024x3072x768 (0.54 vs 0.79 ms) and trail it by 15-20 %
+  at 4096x1536x384 and 16384x768x192.
+- `lin` (fvm_conv token GEMMs) on the Orin: the per-shape timing now also tries tile configs 0, 3 and 6 besides
+  the shape rule's pick (`_TIMED_CFGS`).
+
+## Attention: flash_hacc vs SDPA on the Orin
+
+| Shape [B, H, N, d] | flash_hacc ms | SDPA ms |
+|---|---|---|
+| SAM 2 window 196 tokens, d 96 | 0.44 | 0.34 |
+| SAM 2 global 1024, d 96 | 0.48 | 0.36 |
+| SAM 2 global 4096, d 96 | 3.37 | 2.58 |
+| ViTPose-B 192, d 64 | 0.14 | 0.10 |
+| 1x12x1024, d 64 | 0.49 | 0.38 |
+| 1x12x4096, d 64 | 7.11 | 5.54 |
+
+SDPA wins from 128 keys at every head dim (and is the more accurate); flash_hacc wins only on 16-64-key windows.
+SAM 2 runs SDPA from 128 keys on integrated GPUs. ViTPose's base-simple path already uses SDPA (no flash_hacc in
+its card); switching the others measured no wall change.
+
+## SAM 2.1 hiera-tiny (480x640)
+
+- Wall 85.5 -> 78.6 ms (fused-GEMM epilogue + tile rule, SDPA for the 128+ key windows).
+- Left: strided elementwise / copy kernels 6.7 ms, half-precision reductions 2.9 ms.
+
+## ViTPose-B simple (1080x1920 image, 15 people: the speed survey's workload)
+
+- Before: wall 104 ms, GPU 102: cuBLAS GEMMs 59.4, one NHWC bilinear upsample 14.8 (the simple decoder's 4x on
+  768 channels), the 3x3 head conv 3.5, flash 6.0, GELU 5.5, residual adds 3.6.
+- Simple decoder as GEMMs (`_simple_head`): upsample and conv are linear, so the conv's 9 taps run first as one
+  1x1 GEMM on the 16x12 grid (768 -> 153 channels), then the upsample, tap shift and zero padding contract as two
+  small matrices per axis. 16.7 -> 0.9 ms; the golden passes. 104 -> 87 ms.
+- Token GEMMs on the fused kernel with the timed tile choice (qkv and proj on cfg 0, fc2 on 256x128): GELU and
+  residual adds folded into the epilogues. 87 -> 80 ms (-23 % in all).
+- At 256x192 (one crop) the network is launch-bound (25 ms wall, 10 ms GPU); CUDA graphs replay only approved
+  exact workloads on Linux.
+
+## Golden misses on the Orin (same values on the old kernels, so not from this work)
+
+depth-anything-v2-metric-hypersim-s (depth mean |diff| 0.00117 vs 0.0011), megaloc (descriptor 0.0219 vs 0.021),
+sam-hq-vit-b (pred_masks 0.00370 vs 0.0036). Tolerances left unchanged.
+
 ## Other clean profiles (warm, kernels mode, CUDA graphs where approved)
 
 | Model | Input | Wall ms | GPU busy ms | Top costs |
 |---|---|---|---|---|
 | yolox-tiny | 640x640 | 17.0 | 6.1 | fused convs; launch-bound |
 | yolox-tiny | 480x640 | 16.3 | 5.8 | fused convs |
-| vitpose-base-simple | 256x192 | 26.1 | 9.9 | cuBLAS 4.8, one bilinear upsample 0.9 |
+| vitpose-base-simple | 256x192 | 24.3 | 9.6 | cuBLAS 4.8, one bilinear upsample 0.9 (before `_simple_head`) |
 | dinov2-vits14 | 224x224 | 14.2 | 4.2 | launch-bound |
 | rtdetrv2-s-coco | 480x640 | 29.7 | 20.1 | fp32-accumulate fused convs 5.4 (23 calls) |
 | rf-detr-n-coco | 480x640 | 42.4 | 11.7 | launch-bound (27 % busy) |

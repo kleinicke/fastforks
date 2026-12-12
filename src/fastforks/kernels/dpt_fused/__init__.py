@@ -120,7 +120,7 @@ class DptFused:
             return -(-m // tm) * -(-n // tn)
 
         if self.integrated:
-            return integrated_gemm_cfg(m, n, k, self.sms)
+            return integrated_gemm_cfg(m, n, self.sms)
         if act == ACT_GELU and self.full_rate:
             return 2
         if self.full_rate and act != ACT_GELU_TANH and k >= 1024 and tiles(128, 256) >= 4 * self.sms:  # noqa: PLR2004

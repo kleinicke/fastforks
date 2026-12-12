@@ -79,17 +79,29 @@ struct Visitor {
             *reinterpret_cast<float4*>(tv) = __ldg(reinterpret_cast<const float4*>(a.t + n));
             *reinterpret_cast<float4*>(tv + 4) = __ldg(reinterpret_cast<const float4*>(a.t + n + 4));
         }
-        const __half* rv = reinterpret_cast<const __half*>(&pr[frag_idx]);
+        float v[8];
+#pragma unroll
+        for (int k = 0; k < 8; ++k) v[k] = __half2float(av[k]);
+        if (a.s) {  // each test once per 8 channels, not per element (Orin: the per-element tests cost 20 % of a GEMM)
+#pragma unroll
+            for (int k = 0; k < 8; ++k) v[k] *= sv[k];
+        }
+        if (a.t) {
+#pragma unroll
+            for (int k = 0; k < 8; ++k) v[k] += tv[k];
+        }
+        if (a.res) {
+            const __half* rv = reinterpret_cast<const __half*>(&pr[frag_idx]);
+#pragma unroll
+            for (int k = 0; k < 8; ++k) v[k] += __half2float(rv[k]);
+        }
+        if (a.act == 1) {
+#pragma unroll
+            for (int k = 0; k < 8; ++k) v[k] = fmaxf(v[k], 0.f);
+        }
         __align__(16) __half o[8];
 #pragma unroll
-        for (int k = 0; k < 8; ++k) {
-            float v = __half2float(av[k]);
-            if (a.s) v *= sv[k];
-            if (a.t) v += tv[k];
-            if (a.res) v += __half2float(rv[k]);
-            if (a.act == 1) v = fmaxf(v, 0.f);
-            o[k] = __float2half(v);
-        }
+        for (int k = 0; k < 8; ++k) o[k] = __float2half(v[k]);
         *reinterpret_cast<uint4*>(a.y + p * a.ldy + n) = *reinterpret_cast<const uint4*>(o);
     }
 };

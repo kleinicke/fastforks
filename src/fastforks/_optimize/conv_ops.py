@@ -445,7 +445,7 @@ def lin(
     (in a replayed CUDA graph the launches cost nothing and cuBLAS wins there; `shared.libnet.features.Kernels`
     enters it for every call small enough for a graph, eager or captured, so the two agree); inside
     `fastforks._core.half.cublas_gemms()` every GEMM does. cuBLAS accumulates as the caller's flag says. On a Jetson
-    Orin every other shape is timed once both ways and runs the faster (`_cublas_faster`).
+    Orin every other shape is timed once on cuBLAS and a few fused tile configs and runs the fastest (`_timed_cfg`).
     """
     sh = x.shape
     k = sh[-1]
@@ -459,14 +459,20 @@ def lin(
         # cuBLAS: faster there (coarse fused tile grid; no launch cost in a graph), or asked for; accumulates as
         # the cuBLAS flag says (fp16 inside `fp16_accumulate`). A dispatch, not a fallback.
         return _lin_cublas(x, w4, b, res, act)
-    if x.is_cuda and _lin_timed(x.device) and _cublas_faster(x, w4, b, res, act):
-        return _lin_cublas(x, w4, b, res, act)
+    if x.is_cuda and _lin_timed(x.device):
+        cfg = _timed_cfg(x, w4, b, res, act)
+        return _lin_cublas(x, w4, b, res, act) if cfg == _CUBLAS else _lin_fused(x, w4, b, res, act, cfg)
     return _lin_fused(x, w4, b, res, act)
 
 
 _LIN_TIMED = {(8, 7)}  # compute capabilities whose GEMM path is timed per shape (`lin`): Jetson Orin
 _TIMED: dict[int, bool] = {}
-_CHOICE: dict[tuple[int, ...], bool] = {}  # (device, rows, K, N, bias, residual, act) -> cuBLAS faster
+_CHOICE: dict[tuple[int, ...], int] = {}  # (device, rows, K, N, bias, residual, act) -> fused tile cfg or _CUBLAS
+_CUBLAS = -2
+# Fused tile configs timed besides the shape rule's (-1): 128x128 on 64x64 warps, 64x128, 256x128. Orin Nano, ViT-B
+# GEMMs of 2880 rows (ms, fp32 accumulation; rule / best / cuBLAS + epilogue): qkv 1.50 / 1.09 (cfg 0) / 1.31,
+# proj 0.57 / 0.45 (cfg 0) / 0.58, fc1 + GELU 2.35 / 1.89 (cfg 3) / 1.69, fc2 1.93 / 1.33 (cfg 6) / 1.71.
+_TIMED_CFGS = (-1, 0, 3, 6)
 
 
 def _lin_timed(dev: torch.device) -> bool:
@@ -476,14 +482,13 @@ def _lin_timed(dev: torch.device) -> bool:
     return _TIMED[i]
 
 
-def _cublas_faster(
-    x: torch.Tensor, w4: torch.Tensor, b: torch.Tensor | None, res: torch.Tensor | None, act: int
-) -> bool:
-    """Whether cuBLAS + epilogue beats the fused GEMM at this shape: timed on its first call, then cached.
+def _timed_cfg(x: torch.Tensor, w4: torch.Tensor, b: torch.Tensor | None, res: torch.Tensor | None, act: int) -> int:
+    """The fastest of cuBLAS + epilogue (`_CUBLAS`) and the fused GEMM's `_TIMED_CFGS` at this shape.
 
-    On a Jetson Orin fp32 accumulation runs at the fp16-accumulate rate, so the fused kernel's only edge is the
-    epilogue launch it saves, and cuBLAS's tile choice wins at some shapes and loses at others with no size rule
-    (ViT-B GEMMs: from 0.47x to 1.42x). During a CUDA graph capture an untimed shape keeps the fused kernel.
+    Timed on the shape's first call, then cached. On a Jetson Orin fp32 accumulation runs at the fp16-accumulate
+    rate, so the fused kernel's only edge is the epilogue launch it saves, and both cuBLAS's and the shape rule's tile
+    choices win at some shapes and lose at others with no size rule (ViT-B GEMMs: from 0.47x to 1.42x). During a CUDA
+    graph capture an untimed shape keeps the fused kernel on the shape rule's tile.
     """
     dev = x.device.index if x.device.index is not None else torch.cuda.current_device()
     k = x.shape[-1]
@@ -492,7 +497,7 @@ def _cublas_faster(
     if hit is not None:
         return hit
     if torch.cuda.is_current_stream_capturing():
-        return False
+        return -1
 
     def ms(f: Callable[[], torch.Tensor]) -> float:
         f()
@@ -504,14 +509,14 @@ def _cublas_faster(
         e.synchronize()
         return s.elapsed_time(e)
 
-    fused = ms(lambda: _lin_fused(x, w4, b, res, act))
-    cublas = ms(lambda: _lin_cublas(x, w4, b, res, act))
-    _CHOICE[key] = cublas < fused
+    times = {c: ms(lambda c=c: _lin_fused(x, w4, b, res, act, c)) for c in _TIMED_CFGS}
+    times[_CUBLAS] = ms(lambda: _lin_cublas(x, w4, b, res, act))
+    _CHOICE[key] = min(times, key=times.__getitem__)
     return _CHOICE[key]
 
 
 def _lin_fused(
-    x: torch.Tensor, w4: torch.Tensor, b: torch.Tensor | None, res: torch.Tensor | None, act: int
+    x: torch.Tensor, w4: torch.Tensor, b: torch.Tensor | None, res: torch.Tensor | None, act: int, cfg: int = -1
 ) -> torch.Tensor:
     sh = x.shape
     k = sh[-1]
@@ -529,7 +534,7 @@ def _lin_fused(
         and (res is None or (res.dtype is _HALF and res.is_contiguous() and res.numel() == m * kk))
     ):
         y = torch.empty((m, kk), dtype=_HALF, device=x.device)
-        cfg = acc32_cfg(-1, k, x.device)
+        cfg = acc32_cfg(cfg, k, x.device)
         rc = _conv(x).conv_fused(
             cfg,
             x2.data_ptr(),
@@ -556,5 +561,5 @@ def _lin_fused(
         _check(rc, f"fvm_conv conv_fused cfg {cfg} x {(1, k, m, 1)} w {tuple(w4.shape)}")
         return y.view(*sh[:-1], kk)
     r = None if res is None else res.reshape(m, -1).view(1, m, 1, -1).permute(0, 3, 1, 2)
-    y = conv_fused(x2.view(1, m, 1, k).permute(0, 3, 1, 2), w4, b, r, [0, 0], [1, 1], act)
+    y = conv_fused(x2.view(1, m, 1, k).permute(0, 3, 1, 2), w4, b, r, [0, 0], [1, 1], act, cfg)
     return y.permute(0, 2, 3, 1).reshape(*sh[:-1], -1)

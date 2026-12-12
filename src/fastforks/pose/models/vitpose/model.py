@@ -39,7 +39,7 @@ from fastforks.shared.host_blocks import StreamedModuleList
 from fastforks.shared.topdown import dark_step
 
 from .net import Block, ViTPose, convert
-from .params import CLIP, PADDING, PATCH, PATCH_PAD, RADIUS, SIGMA, Arch, Params
+from .params import CLIP, PADDING, PATCH, PATCH_PAD, RADIUS, SIGMA, UPSAMPLE, Arch, Params
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -205,6 +205,33 @@ def _w4(w: torch.Tensor) -> torch.Tensor:
     return w.detach().half().reshape(*w.shape, 1, 1).contiguous(memory_format=torch.channels_last)
 
 
+def _shifted_upsample(n: int, device: torch.device) -> torch.Tensor:
+    """`[3, n * UPSAMPLE, n]`: the 1-D bilinear upsample (align_corners False) as a matrix, its rows shifted by tap - 1.
+
+    Rows outside the map are zero: the 3 x 3 conv's zero padding of the upsampled map.
+    """
+    eye = torch.eye(n, device=device)[None]
+    u = F.interpolate(eye, scale_factor=UPSAMPLE, mode="linear", align_corners=False)[0].t()
+    z = F.pad(u, (0, 0, 1, 1))
+    return torch.stack([z[t : t + n * UPSAMPLE] for t in range(3)])
+
+
+def _simple_head(
+    f: torch.Tensor, w: torch.Tensor, a: torch.Tensor, b: torch.Tensor, bias: torch.Tensor
+) -> torch.Tensor:
+    """The simple decoder (ReLU, 4x bilinear upsample, 3 x 3 conv) of a channels-last `[P, C, gh, gw]` map, float32.
+
+    Both the upsample and the conv are linear, so the conv's 9 taps run first as one 1 x 1 GEMM on the coarse grid
+    (`w`: `[C, K * 9]`) and the upsample + tap shift + zero padding contract as `a` (rows `[3, 4 gh, gh]`) and `b`
+    (columns `[3, 4 gw, gw]`). Orin Nano, 15 crops of ViT-B: 0.9 ms vs 16.7 ms (the NHWC upsample alone: 13 ms).
+    """
+    p, _, gh, gw = f.shape
+    k = bias.shape[1]
+    y = (f.permute(0, 2, 3, 1).relu() @ w).float().view(p, gh, gw, k, 3, 3)
+    z = torch.einsum("phwkyx,xjw->pkyhj", y, b)
+    return torch.einsum("pkyhj,yih->pkij", z, a) + bias
+
+
 def _block(
     b: Block, w: tuple[torch.Tensor, ...], x: torch.Tensor, attn: Callable[..., torch.Tensor] | None = None
 ) -> torch.Tensor:
@@ -264,6 +291,13 @@ class Kernels(Portable):
 
             cudnn_hacc.load(ctx.device)
             after = cudnn_hacc.capture_after()
+        head = self.net.head
+        self.simple: tuple[torch.Tensor, ...] | None = None
+        if not self.deconvs and isinstance(head[1], torch.nn.Upsample):  # `_simple_head`
+            conv, dev = head[2], ctx.device
+            w9 = conv.weight.detach().half().permute(0, 2, 3, 1).reshape(conv.out_channels * 9, -1)
+            a, b = _shifted_upsample(self.net.gh, dev), _shifted_upsample(self.net.gw, dev)
+            self.simple = (w9.t().contiguous(), a, b, conv.bias.detach().float().view(1, -1, 1, 1))
         self.graphs = SmallShapeGraphs(
             self._decoded,
             pixels=BUCKETS[-1] * ctx.params.height * ctx.params.width,
@@ -285,6 +319,8 @@ class Kernels(Portable):
 
     def _head(self, f: torch.Tensor) -> torch.Tensor:
         """The decoder on `cudnn_hacc` deconvolutions (+ bias, ReLU) when on, else the module's."""
+        if self.simple is not None:
+            return _simple_head(f, *self.simple)
         if not self.deconvs:
             return self.net.head(f)
         from fastforks.kernels.cudnn_hacc import deconv_half_acc  # noqa: PLC0415 - kernels only

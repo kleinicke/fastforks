@@ -87,14 +87,28 @@ struct Visitor {
         __align__(16) __half bv[8];
         if (a.bias) *reinterpret_cast<uint4*>(bv) = __ldg(reinterpret_cast<const uint4*>(a.bias + n));
         const __half* rv = reinterpret_cast<const __half*>(&pr[frag_idx]);
+        // each test once per 8 channels, not per element (Orin: the per-element tests cost 20 % of a GEMM)
+        float v[8];
+#pragma unroll
+        for (int k = 0; k < 8; ++k) v[k] = float(acc[k]);
+        if (a.bias) {
+#pragma unroll
+            for (int k = 0; k < 8; ++k) v[k] += __half2float(bv[k]);
+        }
+        if (a.res) {
+#pragma unroll
+            for (int k = 0; k < 8; ++k) v[k] += __half2float(rv[k]);
+        }
+        switch (a.act) {
+#define FVM_ACT(c) \
+    case c:        \
+        _Pragma("unroll") for (int k = 0; k < 8; ++k) v[k] = act_f(v[k], c); break;
+            FVM_ACT(1) FVM_ACT(2) FVM_ACT(3) FVM_ACT(4) FVM_ACT(5) FVM_ACT(6)
+#undef FVM_ACT
+        }
         __align__(16) __half o[8];
 #pragma unroll
-        for (int k = 0; k < 8; ++k) {
-            float v = float(acc[k]);
-            if (a.bias) v += __half2float(bv[k]);
-            if (a.res) v += __half2float(rv[k]);
-            o[k] = __float2half(act_f(v, a.act));
-        }
+        for (int k = 0; k < 8; ++k) o[k] = __float2half(v[k]);
         *reinterpret_cast<uint4*>(a.y + p * a.ldy + n) = *reinterpret_cast<const uint4*>(o);
     }
 };

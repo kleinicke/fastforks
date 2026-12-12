@@ -140,28 +140,59 @@ struct Visitor {
         long long p = co.row();
         int n = co.column();
         if (p >= M || n >= N) return;
-        __align__(16) __half bv[8];
-        if (a.bias) *reinterpret_cast<uint4*>(bv) = __ldg(reinterpret_cast<const uint4*>(a.bias + n));
-        float sv[8];
+        float v[8];
+#pragma unroll
+        for (int k = 0; k < 8; ++k) v[k] = float(acc[k]);
+        if (a.bias) {  // each test once per 8 channels, not per element (Orin: the per-element tests cost 20 % of a GEMM)
+            __align__(16) __half bv[8];
+            *reinterpret_cast<uint4*>(bv) = __ldg(reinterpret_cast<const uint4*>(a.bias + n));
+#pragma unroll
+            for (int k = 0; k < 8; ++k) v[k] += __half2float(bv[k]);
+        }
         if (a.scale) {
             float4 s0 = __ldg(reinterpret_cast<const float4*>(a.scale + n));
             float4 s1 = __ldg(reinterpret_cast<const float4*>(a.scale + n) + 1);
-            sv[0] = s0.x; sv[1] = s0.y; sv[2] = s0.z; sv[3] = s0.w; sv[4] = s1.x; sv[5] = s1.y; sv[6] = s1.z; sv[7] = s1.w;
+            v[0] *= s0.x; v[1] *= s0.y; v[2] *= s0.z; v[3] *= s0.w; v[4] *= s1.x; v[5] *= s1.y; v[6] *= s1.z; v[7] *= s1.w;
         }
-        const __half* rv = reinterpret_cast<const __half*>(&pr[frag_idx]);
-        const __half* rv2 = reinterpret_cast<const __half*>(&pr2[frag_idx]);
-        __align__(16) __half o[8];
-        __align__(16) __half o2[8];
+        if (a.res) {
+            const __half* rv = reinterpret_cast<const __half*>(&pr[frag_idx]);
 #pragma unroll
-        for (int k = 0; k < 8; ++k) {
-            float v = float(acc[k]);
-            if (a.bias) v += __half2float(bv[k]);
-            if (a.scale) v *= sv[k];
-            if (a.res) v += __half2float(rv[k]);
-            if (a.res2) v += __half2float(rv2[k]);
-            o[k] = __float2half(act_f(v, a.act));
-            o2[k] = __hmax(o[k], __float2half(0.f));
+            for (int k = 0; k < 8; ++k) v[k] += __half2float(rv[k]);
         }
+        if (a.res2) {
+            const __half* rv2 = reinterpret_cast<const __half*>(&pr2[frag_idx]);
+#pragma unroll
+            for (int k = 0; k < 8; ++k) v[k] += __half2float(rv2[k]);
+        }
+        switch (a.act) {  // a constant activation per unrolled loop
+            case 1:
+#pragma unroll
+                for (int k = 0; k < 8; ++k) v[k] = act_f(v[k], 1);
+                break;
+            case 2:
+#pragma unroll
+                for (int k = 0; k < 8; ++k) v[k] = act_f(v[k], 2);
+                break;
+            case 3:
+#pragma unroll
+                for (int k = 0; k < 8; ++k) v[k] = act_f(v[k], 3);
+                break;
+            case 4:
+#pragma unroll
+                for (int k = 0; k < 8; ++k) v[k] = act_f(v[k], 4);
+                break;
+            case 5:
+#pragma unroll
+                for (int k = 0; k < 8; ++k) v[k] = act_f(v[k], 5);
+                break;
+            case 6:
+#pragma unroll
+                for (int k = 0; k < 8; ++k) v[k] = act_f(v[k], 6);
+                break;
+        }
+        __align__(16) __half o[8];
+#pragma unroll
+        for (int k = 0; k < 8; ++k) o[k] = __float2half(v[k]);
         long long q = p;
         int c = n;
         if (a.sh > 0) {  // deconvolution pixel shuffle
@@ -179,6 +210,9 @@ struct Visitor {
         else
             *reinterpret_cast<uint4*>(a.y + q * a.ldy + c) = ov;
         if (a.y2) {
+            __align__(16) __half o2[8];
+#pragma unroll
+            for (int k = 0; k < 8; ++k) o2[k] = __hmax(o[k], __float2half(0.f));
             uint4 ov2 = *reinterpret_cast<const uint4*>(o2);
             if (a.pad & 2)
                 store_pad(a.y2, p, n, a.ldy2, a.ph, a.pw, ov2);

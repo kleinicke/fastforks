@@ -110,23 +110,68 @@ struct Visitor {
             dst = (((nb * a.Do + zo) * a.Ho + yo) * a.Wo + xo) * a.ldy;
         }
         const __half* av = reinterpret_cast<const __half*>(&acc);
-        __align__(16) __half bv[8];
-        if (a.bias) *reinterpret_cast<uint4*>(bv) = __ldg(reinterpret_cast<const uint4*>(a.bias + n));
-        const __half* rv = reinterpret_cast<const __half*>(&pr[frag_idx]);
-        __align__(16) __half gv[8];
-        if (a.gate)
+        float v[8];
+#pragma unroll
+        for (int k = 0; k < 8; ++k) v[k] = __half2float(av[k]);
+        if (a.bias) {  // each test once per 8 channels, not per element (Orin: the per-element tests cost 20 % of a GEMM)
+            __align__(16) __half bv[8];
+            *reinterpret_cast<uint4*>(bv) = __ldg(reinterpret_cast<const uint4*>(a.bias + n));
+#pragma unroll
+            for (int k = 0; k < 8; ++k) v[k] += __half2float(bv[k]);
+        }
+        if (a.res) {
+            const __half* rv = reinterpret_cast<const __half*>(&pr[frag_idx]);
+#pragma unroll
+            for (int k = 0; k < 8; ++k) v[k] += __half2float(rv[k]);
+        }
+        switch (a.act) {  // a constant activation per unrolled loop
+            case 1:
+#pragma unroll
+                for (int k = 0; k < 8; ++k) v[k] = act_f(v[k], 1);
+                break;
+            case 2:
+#pragma unroll
+                for (int k = 0; k < 8; ++k) v[k] = act_f(v[k], 2);
+                break;
+            case 3:
+#pragma unroll
+                for (int k = 0; k < 8; ++k) v[k] = act_f(v[k], 3);
+                break;
+            case 4:
+#pragma unroll
+                for (int k = 0; k < 8; ++k) v[k] = act_f(v[k], 4);
+                break;
+            case 5:
+#pragma unroll
+                for (int k = 0; k < 8; ++k) v[k] = act_f(v[k], 5);
+                break;
+            case 6:
+#pragma unroll
+                for (int k = 0; k < 8; ++k) v[k] = act_f(v[k], 6);
+                break;
+            case 7:
+#pragma unroll
+                for (int k = 0; k < 8; ++k) v[k] = act_f(v[k], 7);
+                break;
+            case 8:
+#pragma unroll
+                for (int k = 0; k < 8; ++k) v[k] = act_f(v[k], 8);
+                break;
+            case 9:
+#pragma unroll
+                for (int k = 0; k < 8; ++k) v[k] = act_f(v[k], 9);
+                break;
+        }
+        if (a.gate) {
+            __align__(16) __half gv[8];
             *reinterpret_cast<uint4*>(gv) =
                 __ldg(reinterpret_cast<const uint4*>(a.gate + ((p / a.gZPQ) * a.gPQ + p % a.gPQ) * N + n));
+#pragma unroll
+            for (int k = 0; k < 8; ++k) v[k] *= __half2float(gv[k]);
+        }
         __align__(16) __half o[8];
 #pragma unroll
-        for (int k = 0; k < 8; ++k) {
-            float v = __half2float(av[k]);
-            if (a.bias) v += __half2float(bv[k]);
-            if (a.res) v += __half2float(rv[k]);
-            v = act_f(v, a.act);
-            if (a.gate) v *= __half2float(gv[k]);
-            o[k] = __float2half(v);
-        }
+        for (int k = 0; k < 8; ++k) o[k] = __float2half(v[k]);
         *reinterpret_cast<uint4*>(a.y + dst + n) = *reinterpret_cast<const uint4*>(o);
     }
 };

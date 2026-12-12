@@ -237,18 +237,18 @@ def half_rate_fp32_acc(device: torch.device) -> bool:
     return "geforce" in torch.cuda.get_device_name(cuda_device(device)).lower()
 
 
-def integrated_gemm_cfg(m: int, n: int, k: int, sms: int) -> int:
+def integrated_gemm_cfg(m: int, n: int, sms: int) -> int:
     """Tile of the fused fp16 GEMMs (`dpt_fused`, `vit_gemm`: 0 128x128, 2 128x64, 3 64x64) on an integrated GPU.
 
-    Orin Nano (8 SMs, sweep of SAM 2 Hiera / ViT-B shapes): 128x256 is 2x slower everywhere; shallow (K <= 192) or
-    narrow (N <= 192) GEMMs 4-37 % faster in 128x64 tiles; else 128x128 (equal or up to 30 % faster). Same bits: every
-    tile reduces K in the same order.
+    Orin Nano (8 SMs, sweep of SAM 2 Hiera / ViT-B / DINOv2 shapes, K 96 ... 3072): 128x128 is the fastest tile
+    everywhere (128x64 7-30 % slower, 64x64 25-60 %, 128x256 up to 2x) once a wave of 128x128 tiles fills the SMs;
+    below that the smaller tiles keep every SM busy. Same bits: every tile reduces K in the same order.
     """
 
     def tiles(tm: int, tn: int) -> int:
         return -(-m // tm) * -(-n // tn)
 
-    if k <= 192 or n <= 192 or tiles(128, 128) < 2 * sms:  # noqa: PLR2004
+    if tiles(128, 128) < sms:
         return 2 if tiles(128, 64) >= sms else 3
     return 0
 

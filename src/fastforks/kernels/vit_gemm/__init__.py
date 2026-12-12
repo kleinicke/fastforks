@@ -114,7 +114,7 @@ class VitGemm:
             return -(-m // tm) * -(-n // tn)
 
         if self.integrated:
-            return integrated_gemm_cfg(m, n, k, self.sms)
+            return integrated_gemm_cfg(m, n, self.sms)
         if self.full_rate and k >= 1024 and tiles(128, 256) >= 4 * self.sms:  # noqa: PLR2004
             return 4
         if tiles(128, 128) >= 2 * self.sms:
