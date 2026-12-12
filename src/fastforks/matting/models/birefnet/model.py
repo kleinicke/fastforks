@@ -129,6 +129,9 @@ class Kernels(_Matting):
         window_norm.load(ctx.device)
         attn = swin_attn if "swin_attn" in ctx.card.kernel_libs_on(ctx.device) else None
         swin_v1.fast(self.net.bb, gemm=vit_gemm.load(ctx.device), norm=window_norm, attn=attn)
+        # the stage outputs as channels-last views: the multi-scale cats and the decoder convs read them without
+        # an NCHW round trip (1080p Orin Nano: ~25 ms of layout copies)
+        self.net.bb._out_channels_last = True  # noqa: SLF001
         for m in self.net.modules():
             if isinstance(m, _ASPPModuleDeformable):
                 m._w, m._s, m._t = (v.to(ctx.device) for v in (m._w, m._s, m._t))  # noqa: SLF001
