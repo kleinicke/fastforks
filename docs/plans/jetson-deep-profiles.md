@@ -280,6 +280,12 @@ its card); switching the others measured no wall change.
   one 128 x 256^2 map, about a tenth of the bandwidth). The 8 | C maps now go through `dpt_fused`'s NHWC bilinear
   kernel (same arithmetic): 123.7 -> 96.9 ms, golden passed. Left: about 29 ms of bias / noise adds after the
   modulated convs (fusable into the conv epilogue later).
+- SAM-ViT-B 1080x1920 (210.7 ms, GPU 99 % busy): fused GEMMs 76 (9 TFLOPS), global-block flash with relative
+  positions 51 (4 TFLOPS), `sam_pack` 31.3 (8 windowed blocks). sam_pack ran the 12 x 28 relative dot products per
+  token in 8-column chunks: 48 busy threads of 128, the rest idle in the same warps, and 32 KB of static shared
+  memory (5 blocks per SM). Now one thread per dot product into shared memory, then the 16-byte stores; shared memory
+  sized per call (8 KB here): 31.3 -> 9.9 ms, model 210.7 -> 189.5 ms. Same fp32 summation order (sam-vit-b golden
+  passes; sam-hq-vit-b keeps its earlier 0.00370 miss).
 - BiRefNet-lite 1024x1024 (309 ms): the deformable ASPP's `deform_conv_fwd` was 96 ms over 20 calls, 58 ms of it
   the 7x7 at 256^2 (64 -> 256 channels, 105 GFLOP, 1.8 TFLOPS). With 128 x 128 tiles every pixel was sampled twice
   (once per 128 output channels). New `deform_conv_fwd_n256` for O > 128: 64 x 256 tiles, 2 x 4 warps of 32 x 64

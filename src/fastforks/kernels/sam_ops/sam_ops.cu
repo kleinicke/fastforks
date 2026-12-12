@@ -6,29 +6,43 @@
 #include <cuda_fp16.h>
 #include <stdint.h>
 
-#define SAM_MAX_C 2048        // heads * d
-#define SAM_MAX_SLAB 6144     // (wh + ww) * (d / 2 + 1) half2 words
 
-// One block per window token (all heads): its q row and the Rh[qy] / Rw[qx] slabs in shared memory (slab rows padded
-// to an odd word stride), then one thread per (head, column) of the three operand rows.
+// One block per window token (all heads): its q row, the Rh[qy] / Rw[qx] slabs (rows padded to an odd word stride) and
+// the heads * (wh + ww) relative dot products (one thread each) in dynamic shared memory; then one thread per
+// (head, 8 columns) of the three operand rows. Shared floats: heads * d + heads * (wh + ww) + (wh + ww) * (d / 2 + 1).
 extern "C" __global__ void __launch_bounds__(256) sam_pack(
     const __half* qkv, const __half* bias, const __half* rh, const __half* rw, __half* qa, __half* ka, __half* va,
     int gh, int gw, int wh, int ww, int nww, int heads, int d, int dp, float scale) {
-    __shared__ float qs[SAM_MAX_C];
-    __shared__ __half2 slab[SAM_MAX_SLAB];
+    extern __shared__ float sm[];
     const int n = wh * ww;
     const long long tok = blockIdx.x;
     const int win = (int)(tok / n), i = (int)(tok % n);
     const int ly = i / ww, lx = i % ww;
     const int gy = (win / nww) * wh + ly, gx = (win % nww) * ww + lx;
-    const int c = heads * d, d2 = d / 2, rs = d2 + 1;
+    const int c = heads * d, d2 = d / 2, rs = d2 + 1, nr = wh + ww;
+    float* qs = sm;
+    float* rel = sm + c;
+    __half2* slab = reinterpret_cast<__half2*>(rel + heads * nr);
     const __half* src = (gy < gh && gx < gw) ? qkv + ((long long)gy * gw + gx) * 3 * c : bias;
     for (int j = threadIdx.x; j < c; j += blockDim.x) qs[j] = __half2float(src[j]);
     const __half2* rh2 = reinterpret_cast<const __half2*>(rh + (long long)ly * wh * d);
     const __half2* rw2 = reinterpret_cast<const __half2*>(rw + (long long)lx * ww * d);
-    for (int j = threadIdx.x; j < (wh + ww) * d2; j += blockDim.x) {
+    for (int j = threadIdx.x; j < nr * d2; j += blockDim.x) {
         const int r = j / d2, e = j % d2;
         slab[r * rs + e] = r < wh ? rh2[j] : rw2[j - wh * d2];
+    }
+    __syncthreads();
+    for (int t = threadIdx.x; t < heads * nr; t += blockDim.x) {
+        const int head = t / nr, r = t - head * nr;
+        const float2* qh = reinterpret_cast<const float2*>(qs + head * d);
+        const __half2* sr = slab + r * rs;
+        float a = 0.f;
+        for (int j = 0; j < d2; ++j) {
+            const float2 qq = qh[j];
+            const float2 f = __half22float2(sr[j]);
+            a = fmaf(qq.x, f.x, fmaf(qq.y, f.y, a));
+        }
+        rel[t] = a;
     }
     __syncthreads();
     const long long base = ((long long)win * heads * n + i) * dp;  // head 0
@@ -47,27 +61,13 @@ extern "C" __global__ void __launch_bounds__(256) sam_pack(
             kv = *reinterpret_cast<const uint4*>(src + c + head * d + col0);
             vv = *reinterpret_cast<const uint4*>(src + 2 * c + head * d + col0);
         } else {
-            float acc[8];
-            int r0 = col0 - d;
-#pragma unroll
-            for (int e = 0; e < 8; ++e) acc[e] = 0.f;
-            const float2* qh = reinterpret_cast<const float2*>(qs + head * d);
-            for (int j = 0; j < d2; ++j) {
-                const float2 qq = qh[j];
-#pragma unroll
-                for (int e = 0; e < 8; ++e) {
-                    if (r0 + e < wh + ww) {
-                        const float2 f = __half22float2(slab[(r0 + e) * rs + j]);
-                        acc[e] = fmaf(qq.x, f.x, fmaf(qq.y, f.y, acc[e]));
-                    }
-                }
-            }
+            const int r0 = col0 - d;
 #pragma unroll
             for (int e = 0; e < 8; ++e) {
                 const int r = r0 + e;
-                const bool rel = r < wh + ww;
-                q[e] = __float2half(rel ? acc[e] : 0.f);
-                k[e] = __float2half(rel && r == (r < wh ? ly : wh + lx) ? 1.f : 0.f);
+                const bool in = r < nr;
+                q[e] = __float2half(in ? rel[head * nr + r] : 0.f);
+                k[e] = __float2half(in && r == (r < wh ? ly : wh + lx) ? 1.f : 0.f);
                 v[e] = __float2half(0.f);
             }
         }
