@@ -18,9 +18,9 @@ import torch
 
 from fastforks._core.checkpoint import Inert, config_globals, load_strict
 from fastforks._core.half import fp16_accumulate
-from fastforks._core.patch import is_base, override
+from fastforks._core.patch import base_type, is_base, override
 from fastforks._core.preprocess import Crop, pad_widths
-from fastforks.kernels import cudnn_hacc, hitnet_conv
+from fastforks.kernels import cudnn_hacc, fft_layout, hitnet_conv
 from fastforks.restoration._runner import Forward, Runner
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import GraphCache
@@ -128,6 +128,38 @@ def _fused_ffc(m: FFC_BN_ACT, x: tuple[torch.Tensor, torch.Tensor]) -> tuple[tor
     return out_l, out_g
 
 
+def _fourier_unit(m: FourierUnit, x: torch.Tensor) -> torch.Tensor:
+    """`FourierUnit.forward`'s float32 block on NCHW planes (`fft_layout`), several times faster cuFFT transforms.
+
+    The FFT's interleaved (c, h * w2, 2) output is the spectral 1x1 conv's input as is: a (1, 2) kernel at stride
+    (1, 2) over it is that conv with the real / imaginary channel interleave folded into the weights (no copy).
+    Upstream permutes to channels c * 2 + real / imag and back around the conv (1080p Orin Nano big-lama with this
+    unit: 1456 -> 1021 ms).
+    """
+    if not x.is_contiguous(memory_format=torch.channels_last):
+        return base_type(m).forward(m, x)
+    b, c, h, w = x.shape
+    f = torch.view_as_real(torch.fft.rfftn(fft_layout.to_planes(x), dim=(-2, -1), norm="ortho"))  # (b, c, h, w2, 2)
+    w2 = f.shape[-2]
+    y = torch.nn.functional.conv2d(f.view(b, c, h * w2, 2), m.fft_weight, stride=(1, 2))  # (b, 2c, h * w2, 1)
+    f = fft_layout.interleave_bias_relu(y.view(b, -1, h, w2), m.fft_bias)
+    out = torch.fft.irfftn(torch.view_as_complex(f), s=(h, w), dim=(-2, -1), norm="ortho")
+    return fft_layout.to_channels_last(out)
+
+
+def _route_fourier_units(net: torch.nn.Module) -> None:
+    """Run each Fourier unit (BatchNorm folded, ReLU) through `_fourier_unit`."""
+    for m in net.modules():
+        if isinstance(m, FourierUnit) and isinstance(m.bn, torch.nn.Identity) and isinstance(m.relu, torch.nn.ReLU):
+            conv = m.conv_layer
+            o, i = conv.weight.shape[:2]
+            m.fft_weight = conv.weight.detach().float().reshape(o, i // 2, 1, 2).contiguous()
+            m.fft_bias = (
+                conv.bias.detach().float() if conv.bias is not None else conv.weight.new_zeros(o, dtype=torch.float32)
+            )
+            override(m, _fourier_unit)
+
+
 class Kernels(Portable):
     """float16, channels-last, fp16-accumulate convolutions (`cudnn_hacc`), a CUDA graph per input shape."""
 
@@ -160,6 +192,9 @@ class Kernels(Portable):
             if is_base(m, torch.nn.Conv2d) and m.weight.dtype == torch.float16 and m.groups == 1:
                 # the bias in the conv's cuDNN graph, not a separate pass (1024^2: 79.0 -> 75.3 ms, the golden passes)
                 override(m, cudnn_hacc.module_conv_fused_bias)
+        if "fft_layout" in ctx.card.kernel_libs_on(ctx.device) and ctx.dtype == "float16":
+            fft_layout.load(ctx.device)
+            _route_fourier_units(self.net)
         after = cudnn_hacc.capture_after()
         self.graphs = (
             GraphCache(self._eager, graphs=1, capture_after=after, capture_warmup=cudnn_hacc.BUILD_AFTER > 0)
