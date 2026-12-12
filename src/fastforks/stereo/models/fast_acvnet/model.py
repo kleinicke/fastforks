@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 from typing import TYPE_CHECKING
 
 import torch
@@ -20,6 +21,8 @@ from .net.submodule import BasicConv, context_upsample, disparity_regression, di
 from .params import Params
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from fastforks.stereo._runner import Context
 
 Net = Fast_ACVNet | Fast_ACVNet_plus
@@ -225,6 +228,48 @@ class Portable(_FastACVRunner):
         return Forward(self.net, forward)
 
 
+def _phase_deconv(deconv: torch.nn.ConvTranspose3d) -> Callable[[torch.Tensor], torch.Tensor]:
+    """A one-channel ConvTranspose3d (kernel 4, stride 2, padding 1) as one 3x3x3 conv to 8 phases + a shuffle.
+
+    cuDNN runs the one-channel 3D deconvolution on its legacy engine (Orin 384x1248: 5.4 ms a call, the phase conv
+    0.5-0.7 ms). Output phase r of a dimension reads input taps m-1, m, m+1 with kernel taps (3, 1, -) for r = 0
+    and (-, 2, 0) for r = 1.
+    """
+    w = deconv.weight.detach().float()  # (Cin, 1, 4, 4, 4)
+    taps = {0: ((0, 3), (1, 1)), 1: ((1, 2), (2, 0))}  # phase -> (window position, kernel tap)
+    phases = w.new_zeros(2, 2, 2, w.shape[0], 3, 3, 3)
+    for rd, rh, rw in itertools.product((0, 1), repeat=3):
+        for (jd, kd), (jh, kh), (jw, kw) in itertools.product(taps[rd], taps[rh], taps[rw]):
+            phases[rd, rh, rw, :, jd, jh, jw] = w[:, 0, kd, kh, kw]
+    weight = phases.reshape(8, w.shape[0], 3, 3, 3)
+    cache: dict[torch.dtype, torch.Tensor] = {}
+
+    def forward(x: torch.Tensor) -> torch.Tensor:
+        wx = cache.get(x.dtype)
+        if wx is None:
+            wx = cache[x.dtype] = weight.to(x.dtype).contiguous(memory_format=torch.channels_last_3d)
+        y = F.conv3d(x, wx, padding=1)
+        n, _, d, h, w_ = y.shape
+        return y.view(n, 2, 2, 2, d, h, w_).permute(0, 4, 1, 5, 2, 6, 3).reshape(n, 1, 2 * d, 2 * h, 2 * w_)
+
+    return forward
+
+
+def _one_channel_deconv(conv: torch.nn.Module) -> bool:
+    """The hourglasses' last upsample: ConvTranspose3d to one channel, kernel 4, stride 2, padding 1."""
+    return (
+        isinstance(conv, torch.nn.ConvTranspose3d)
+        and conv.out_channels == 1
+        and conv.groups == 1
+        and conv.bias is None
+        and conv.kernel_size == (4, 4, 4)
+        and conv.stride == (2, 2, 2)
+        and conv.padding == (1, 1, 1)
+        and conv.output_padding == (0, 0, 0)
+        and conv.dilation == (1, 1, 1)
+    )
+
+
 _GRAPH_PIXELS = 1_000_000  # fixed: batch x padded H x W; launch-bound up to KITTI 375x1242, measured
 # Windows (RTX 5060 Ti, eager -> graph): 544x960 18.7 -> 11.4 ms, 720x1280 24.0 -> 21.6 ms (reserved 626 -> 448 MiB)
 _GRAPHS = 2  # fixed: graph cache policy
@@ -253,6 +298,9 @@ class Kernels(_FastACVRunner):
         if not cnn_kernels.prepare_generic(self.net, ctx.device):
             msg = "kernels: no conv + BatchNorm run was fused (the module tree changed)"
             raise RuntimeError(msg)
+        for m in self.net.modules():  # after prepare_generic, which routes the deconvolutions through cuDNN
+            if isinstance(m, BasicConv) and _one_channel_deconv(m.conv):
+                m.conv.forward = _phase_deconv(m.conv)  # ty: ignore[invalid-assignment]  # per-instance override
         self.net._cl3d = True  # noqa: SLF001  # ty: ignore[invalid-assignment]  # channels-last 3D volumes
         self._graphs = SmallShapeGraphs(
             lambda left, right: forward(self.net, left, right),
