@@ -23,7 +23,7 @@ from torch import nn
 from fastforks.kernels import hitnet, hitnet_conv
 from fastforks.kernels.hitnet_conv import FusedConv
 
-from .net.hitnet import HYP, HITNet, LevelInit, LevelProp, Refinement, ResBlock, ResNet, upsample_hyp
+from .net.hitnet import HYP, HITNet, LevelInit, LevelProp, Refinement, ResBlock, ResNet
 
 if TYPE_CHECKING:
     from fastforks._core.kernels import CubinModule
@@ -277,6 +277,16 @@ class KernelsHITNet:
             return hyp[:, 0:1] + self.resnet(mod.refiner, x, first=True).float()
         return hyp + self.resnet(mod.refiner, x).float()
 
+    def upsample_hyp(self, hyp: torch.Tensor, dmul: float, coef: float) -> torch.Tensor:
+        """`upsample_hyp` (2x tile upsampling of a float32 hypothesis) as one kernel, bit-equal."""
+        if hyp.dtype != torch.float32 or not hyp.is_contiguous() or hyp.shape[1] < 3:  # noqa: PLR2004 - d, dx, dy
+            msg = f"hitnet upsample_hyp: {tuple(hyp.shape)} {hyp.dtype} contiguous={hyp.is_contiguous()}"
+            raise RuntimeError(msg)
+        n, c, h, w = hyp.shape
+        out = torch.empty(n, c, 2 * h, 2 * w, device=hyp.device, dtype=torch.float32)
+        self.k.launch("upsample_hyp", *_grid(n * 4 * h * w), hyp, out, n, c, h, w, dmul, coef)
+        return out
+
     def __call__(
         self, left: torch.Tensor, right: torch.Tensor, size: tuple[int, int], pads: tuple[float, float]
     ) -> torch.Tensor:
@@ -294,11 +304,11 @@ class KernelsHITNet:
             hyp = torch.empty(0)
             for k in range(len(net.init)):
                 hi = self.init(k, fl[k], fr[k], None if k < 2 else fl[k - 2])  # noqa: PLR2004 - fixed: first two levels
-                hyp = self.prop(k, [hi] if k == 0 else [hi, upsample_hyp(hyp, 2.0, 2.0)], fl_[k], fr_[k])
+                hyp = self.prop(k, [hi] if k == 0 else [hi, self.upsample_hyp(hyp, 2.0, 2.0)], fl_[k], fr_[k])
             base = len(net.init) - 3  # fixed: refinement r works at scale 2 - r
             for r in range(len(net.refine)):
                 last = r == len(net.refine) - 1
                 hyp = self.refine(r, hyp, (fl[base + r], fr_[base + r], fl_[base + r]), last=last)
                 if not last:
-                    hyp = upsample_hyp(hyp, 1.0, 0.5)
+                    hyp = self.upsample_hyp(hyp, 1.0, 0.5)
         return hyp[:, 0:1]

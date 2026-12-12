@@ -1,4 +1,4 @@
-"""HITNet kernels (`hitnet_kernels.cu`): level-init cost, tile / warp SAD, feature head, channels-last concatenation.
+"""HITNet kernels (`hitnet_kernels.cu`): level-init cost, tile / warp SAD, feature head, concatenation, tile upsampling.
 
 The warps follow TensorFlow `warp_1d` (clipped linear interpolation along the row) with float32 accumulation; feature
 maps are NHWC float16.
@@ -18,6 +18,7 @@ SIGNATURES = {
     "img_conv3": "ppiiiiiffippipplll",
     "deconv2x2": "piiiippipllliipilll",
     "cat_cl": "piiii" + "piillll" * 4,
+    "upsample_hyp": "ppiiiiff",
 }
 
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)

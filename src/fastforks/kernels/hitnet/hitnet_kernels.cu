@@ -382,3 +382,24 @@ extern "C" __global__ void cat_cl(__half* __restrict__ out, int N, int H, int W,
     }
   }
 }
+
+// upsample_hyp: hyp [N, C, h, w] fp32 (contiguous) -> out [N, C, 2h, 2w]. Channel 0 of child (by, bx) is
+// dmul d + coef (sx dx + sy dy) with sx = 2 bx - 1, sy = 2 by - 1 (d, dx, dy = channels 0..2); channels 1.. nearest.
+// Same rounding steps as the torch reference (no fma contraction), so bit-equal.
+extern "C" __global__ void upsample_hyp(const float* __restrict__ hyp, float* __restrict__ out, int N, int C, int h,
+                                        int w, float dmul, float coef) {
+  const int W2 = 2 * w, H2 = 2 * h;
+  const long long P = (long long)N * H2 * W2;
+  const long long hw = (long long)h * w, HW2 = (long long)H2 * W2;
+  for (long long p = blockIdx.x * (long long)blockDim.x + threadIdx.x; p < P;
+       p += (long long)gridDim.x * blockDim.x) {
+    const int X = (int)(p % W2), Y = (int)((p / W2) % H2);
+    const long long b = p / HW2;
+    const float* src = hyp + b * C * hw + (long long)(Y >> 1) * w + (X >> 1);
+    float* dst = out + b * C * HW2 + (long long)Y * W2 + X;
+    const float sx = (X & 1) ? 1.f : -1.f, sy = (Y & 1) ? 1.f : -1.f;
+    const float d = src[0], dx = src[hw], dy = src[2 * hw];
+    dst[0] = __fadd_rn(__fmul_rn(dmul, d), __fmul_rn(coef, __fadd_rn(__fmul_rn(sx, dx), __fmul_rn(sy, dy))));
+    for (int c = 1; c < C; ++c) dst[c * HW2] = src[c * hw];
+  }
+}

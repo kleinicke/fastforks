@@ -238,6 +238,9 @@ its card); switching the others measured no wall change.
   The kernel is a new symbol (`init_cost_smem_f16`): the x86 hitnet manifest needs a rebuild + `--record` (kernels
   mode there fails loudly on the missing symbol until then). Orin goldens: eth3d passes; middlebury-d400 misses
   (mean |diff| 0.190 > 0.15) with the old kernel too: an Orin golden miss, not this change.
+- HitNet `upsample_hyp` (2x tile upsampling, six calls) was ~10 small torch kernels each (muls, adds, a permute
+  copy, nearest interpolate, cat); now one kernel, bit-equal (no fma contraction). eth3d 480x640 43.9 -> 41.1 ms,
+  middlebury-d400 85.1 -> 83.6 ms. A vectorized fp16 path in `cat_cl` gave nothing (the fp32 parts dominate): not kept.
 
 ## YuNet / RTMO (720x1280, rejected tweaks)
 
