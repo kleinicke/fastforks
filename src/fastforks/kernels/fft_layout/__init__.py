@@ -2,12 +2,15 @@
 
 cuFFT transforms contiguous NCHW planes several times faster than strided channels-last tensors, but PyTorch's
 transposing copies between the two (and the de-interleave the spectral 1x1 conv needs) are slow on small GPUs: in
-LaMa's Fourier unit on the Orin Nano they cost more than the FFTs. These passes only move and cast (same bits).
+LaMa's Fourier unit on the Orin Nano they cost more than the FFTs. These passes move and cast with PyTorch's bits,
+except the GEMM rows: fp16 spectra instead of a TF32 conv (the same 10-bit mantissa, 7x faster on the Orin Nano).
 
 - `to_planes`: fp16 channels-last -> fp32 NCHW, `x.float().contiguous()`.
 - `to_channels_last`: fp32 NCHW -> fp16 channels-last, `y.half().contiguous(memory_format=torch.channels_last)`.
-- `interleave_bias_relu`: a conv's planar (b, 2c, ...) output, channel `2 * k + r` (r: real, imaginary), to
-  interleaved (b, c, ..., 2) with `relu(v + bias)`, ready for `torch.view_as_complex`.
+- `to_channels_last(y, res)`: `res + y.half()` in the same pass (the add's bits).
+- `reflect_pad`: `F.pad(x, (p,) * 4, mode="reflect")` of fp16 channels-last in one pass (8-channel groups).
+- `spectrum_to_rows` / `rows_to_spectrum`: a complex64 (b, c, h, w) spectrum to fp16 (b, h, w, 2c) GEMM rows (scaled
+  by a power of two) and back with bias + ReLU: the spectral 1x1 conv as an fp16 GEMM (fp32 accumulation).
 """
 
 from pathlib import Path
@@ -16,7 +19,13 @@ import torch
 
 from fastforks._core.kernels import cubin_library
 
-SIGNATURES = {"cl_to_planes": "ppii", "planes_to_cl": "ppii", "interleave_bias_relu": "pppii"}
+SIGNATURES = {
+    "cl_to_planes": "ppii",
+    "planes_to_cl": "pppii",
+    "reflect_pad_cl": "ppiiii",
+    "spectrum_to_rows": "ppiif",
+    "rows_to_spectrum": "pppiif",
+}
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 
 _TILE, _ROWS, _THREADS = 32, 8, 256
@@ -47,27 +56,50 @@ def to_planes(x: torch.Tensor) -> torch.Tensor:
     return out
 
 
-def to_channels_last(y: torch.Tensor) -> torch.Tensor:
-    """`y.half().contiguous(memory_format=torch.channels_last)` for a CUDA fp32 contiguous NCHW `y`."""
+def to_channels_last(y: torch.Tensor, res: torch.Tensor | None = None) -> torch.Tensor:
+    """`y.half().contiguous(memory_format=torch.channels_last)` for a CUDA fp32 contiguous NCHW `y` (`+ res` after)."""
     _need(y.is_cuda and y.dtype == torch.float32 and y.is_contiguous(), "to_channels_last takes contiguous CUDA fp32")
     n, c, h, w = y.shape
+    if res is not None:
+        _need(res.shape == y.shape and res.dtype == torch.float16, "to_channels_last: res is fp16 of y's shape")
+        _need(res.is_contiguous(memory_format=torch.channels_last), "to_channels_last: res is channels-last")
     out = torch.empty((n, c, h, w), device=y.device, dtype=torch.float16, memory_format=torch.channels_last)
-    load(y.device).launch("planes_to_cl", _tiles(h * w, c, n), (_TILE, _ROWS, 1), y, out, h * w, c)
+    load(y.device).launch("planes_to_cl", _tiles(h * w, c, n), (_TILE, _ROWS, 1), y, res, out, h * w, c)
     return out
 
 
-def interleave_bias_relu(y: torch.Tensor, bias: torch.Tensor) -> torch.Tensor:
-    """`relu(y + bias)` of a contiguous fp32 (b, 2c, *spatial) as (b, c, *spatial, 2): channel 2k + r -> [k, ..., r]."""
-    _need(
-        y.is_cuda and y.dtype == torch.float32 and y.is_contiguous(), "interleave_bias_relu takes contiguous CUDA fp32"
-    )
-    _need(bias.dtype == torch.float32 and bias.numel() == y.shape[1], "interleave_bias_relu: one fp32 bias per channel")
-    n, c2, *spatial = y.shape
-    p = y[0, 0].numel()
-    if n > _GRID_Y or c2 // 2 > _GRID_Y:
-        msg = f"fft_layout: {n} x {c2} is past the kernel's grid"
+def reflect_pad(x: torch.Tensor, p: int) -> torch.Tensor:
+    """`F.pad(x, (p, p, p, p), mode="reflect")` of a CUDA fp16 channels-last `x` with channels a multiple of 8."""
+    _need(x.is_cuda and x.dtype == torch.float16, "reflect_pad takes CUDA fp16")
+    _need(x.is_contiguous(memory_format=torch.channels_last), "reflect_pad takes a channels-last tensor")
+    n, c, h, w = x.shape
+    _need(c % 8 == 0 and 0 < p < min(h, w), "reflect_pad: channels a multiple of 8, 0 < pad < height, width")
+    ho, wo = h + 2 * p, w + 2 * p
+    if n > _GRID_Y or ho > _GRID_Y:
+        msg = f"fft_layout: {n} x {ho} is past the kernel's grid"
         raise ValueError(msg)
-    out = torch.empty((n, c2 // 2, *spatial, 2), device=y.device, dtype=torch.float32)
-    grid = (-(-p // _THREADS), c2 // 2, n)
-    load(y.device).launch("interleave_bias_relu", grid, (_THREADS, 1, 1), y, out, bias.contiguous(), p, c2 // 2)
+    out = torch.empty((n, c, ho, wo), device=x.device, dtype=torch.float16, memory_format=torch.channels_last)
+    grid = (-(-wo * c // 8 // _THREADS), ho, n)
+    load(x.device).launch("reflect_pad_cl", grid, (_THREADS, 1, 1), x, out, h, w, c // 8, p)
+    return out
+
+
+def spectrum_to_rows(f: torch.Tensor, scale: float) -> torch.Tensor:
+    """fp16 `(f * scale)` of a contiguous CUDA complex64 (b, c, h, w) as (b, h, w, 2c): channel 2k + re / im."""
+    _need(f.is_cuda and f.dtype == torch.complex64 and f.is_contiguous(), "spectrum_to_rows takes contiguous complex64")
+    n, c, h, w = f.shape
+    out = torch.empty((n, h, w, 2 * c), device=f.device, dtype=torch.float16)
+    load(f.device).launch("spectrum_to_rows", _tiles(h * w, c, n), (_TILE, _ROWS, 1), f, out, h * w, c, scale)
+    return out
+
+
+def rows_to_spectrum(y: torch.Tensor, bias: torch.Tensor, scale: float) -> torch.Tensor:
+    """`relu(y * scale + bias)` of contiguous fp16 rows (b, h, w, 2c) as a complex64 (b, c, h, w) spectrum."""
+    _need(y.is_cuda and y.dtype == torch.float16 and y.is_contiguous(), "rows_to_spectrum takes contiguous CUDA fp16")
+    n, h, w, c2 = y.shape
+    _need(bias.dtype == torch.float32 and bias.numel() == c2, "rows_to_spectrum: one fp32 bias per channel")
+    c = c2 // 2
+    out = torch.empty((n, c, h, w), device=y.device, dtype=torch.complex64)
+    grid = _tiles(h * w, c, n)
+    load(y.device).launch("rows_to_spectrum", grid, (_TILE, _ROWS, 1), y, out, bias.contiguous(), h * w, c, scale)
     return out

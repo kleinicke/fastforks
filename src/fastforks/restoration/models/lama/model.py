@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING
 import torch
 
 from fastforks._core.checkpoint import Inert, config_globals, load_strict
-from fastforks._core.half import fp16_accumulate
+from fastforks._core.half import fp16_accumulate, fp32_accumulate
 from fastforks._core.patch import base_type, is_base, override
 from fastforks._core.preprocess import Crop, pad_widths
 from fastforks.kernels import cudnn_hacc, fft_layout, hitnet_conv
@@ -26,7 +26,7 @@ from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import GraphCache
 
 from .net import FFCResNetGenerator
-from .net.ffc import FFC_BN_ACT, FourierUnit, SpectralTransform, fold_batchnorm, reflect_pad
+from .net.ffc import FFC, FFC_BN_ACT, FourierUnit, ReflectionPad, SpectralTransform, fold_batchnorm, reflect_pad
 from .params import Params
 
 if TYPE_CHECKING:
@@ -119,45 +119,90 @@ def _fused_ffc(m: FFC_BN_ACT, x: tuple[torch.Tensor, torch.Tensor]) -> tuple[tor
     """
     f = m.ffc
     x_l, x_g = x
-    p_l = reflect_pad(x_l, f.padding)
+    p_l = m.pad(x_l, f.padding)
     act = m.ffc_act
-    out_l = m.fused_l(p_l, res=f.convg2l(reflect_pad(x_g, f.padding)), act=act)
+    out_l = m.fused_l(p_l, res=f.convg2l(m.pad(x_g, f.padding)), act=act)
     out_g = m.fused_g(p_l, res=f.convg2g(x_g), act=act)
     if act != hitnet_conv.ACT_RELU:  # a build without the ReLU epilogue (`HitnetConv.acts`)
         out_l, out_g = out_l.relu_(), out_g.relu_()
     return out_l, out_g
 
 
-def _fourier_unit(m: FourierUnit, x: torch.Tensor) -> torch.Tensor:
-    """`FourierUnit.forward`'s float32 block on NCHW planes (`fft_layout`), several times faster cuFFT transforms.
+def _fast_pad(x: torch.Tensor, p: int) -> torch.Tensor:
+    """`reflect_pad` in one pass (`fft_layout.reflect_pad`) where it applies: fp16 channels-last, channels % 8 == 0."""
+    if (
+        0 < p < min(x.shape[-2:])
+        and x.dtype == torch.float16
+        and x.shape[1] % 8 == 0
+        and x.is_contiguous(memory_format=torch.channels_last)
+    ):
+        return fft_layout.reflect_pad(x, p)
+    return reflect_pad(x, p)  # the 4-channel network input, 0-padding convs
 
-    The FFT's interleaved (c, h * w2, 2) output is the spectral 1x1 conv's input as is: a (1, 2) kernel at stride
-    (1, 2) over it is that conv with the real / imaginary channel interleave folded into the weights (no copy).
-    Upstream permutes to channels c * 2 + real / imag and back around the conv (1080p Orin Nano big-lama with this
-    unit: 1456 -> 1021 ms).
+
+def _ffc(f: FFC, x: torch.Tensor | tuple[torch.Tensor, torch.Tensor]) -> tuple[torch.Tensor, torch.Tensor]:
+    """`FFC.forward` with `_fast_pad` (the downsampling convs; the ResNet blocks run `_fused_ffc`)."""
+    x_l, x_g = x if type(x) is tuple else (x, 0)
+    out_xl, out_xg = 0, 0
+    p_l = _fast_pad(x_l, f.padding)
+    p_g = _fast_pad(x_g, f.padding) if torch.is_tensor(x_g) and isinstance(f.convg2l, torch.nn.Conv2d) else x_g
+    if f.ratio_gout != 1:
+        out_xl = f.convl2l(p_l) + f.convg2l(p_g)
+    if f.ratio_gout != 0:
+        out_xg = f.convl2g(p_l) + f.convg2g(x_g)
+    return out_xl, out_xg
+
+
+def _spectral_transform(m: SpectralTransform, x: torch.Tensor) -> torch.Tensor:
+    """`conv2(x + fu(x))` with the add in the Fourier unit's last layout pass (`fft_layout.to_channels_last`)."""
+    x = m.conv1(x)
+    return m.conv2(_fourier_unit(m.fu, x, res=x))
+
+
+# the spectrum enters the fp16 GEMM divided by this (exact): 1080p spectra peak near 5.5e3 (noise input), fp16 at 6.5e4
+_SPECTRUM_SCALE = 16.0
+
+
+def _fourier_unit(m: FourierUnit, x: torch.Tensor, res: torch.Tensor | None = None) -> torch.Tensor:
+    """`FourierUnit.forward` on NCHW planes (`fft_layout`): cuFFT several times faster than on channels-last maps.
+
+    The spectral 1x1 conv runs as an fp16 GEMM with fp32 accumulation over (pixel, 2c) rows instead of a TF32 conv
+    (same 10-bit mantissa; spectra scaled by 1 / `_SPECTRUM_SCALE` against overflow); `res` (SpectralTransform's
+    `x + fu(x)`) is added in the last layout pass. 1080p Orin Nano big-lama: 1456 -> 865-886 ms with `_route_fft_layout`.
     """
     if not x.is_contiguous(memory_format=torch.channels_last):
-        return base_type(m).forward(m, x)
-    b, c, h, w = x.shape
-    f = torch.view_as_real(torch.fft.rfftn(fft_layout.to_planes(x), dim=(-2, -1), norm="ortho"))  # (b, c, h, w2, 2)
-    w2 = f.shape[-2]
-    y = torch.nn.functional.conv2d(f.view(b, c, h * w2, 2), m.fft_weight, stride=(1, 2))  # (b, 2c, h * w2, 1)
-    f = fft_layout.interleave_bias_relu(y.view(b, -1, h, w2), m.fft_bias)
-    out = torch.fft.irfftn(torch.view_as_complex(f), s=(h, w), dim=(-2, -1), norm="ortho")
-    return fft_layout.to_channels_last(out)
+        y = base_type(m).forward(m, x)
+        return y if res is None else res + y
+    c, h, w = x.shape[1:]
+    f = torch.fft.rfftn(fft_layout.to_planes(x), dim=(-2, -1), norm="ortho")  # (b, c, h, w2) complex64
+    rows = fft_layout.spectrum_to_rows(f, 1 / _SPECTRUM_SCALE)  # (b, h, w2, 2c) fp16
+    with fp32_accumulate():
+        y = torch.mm(rows.view(-1, 2 * c), m.fft_weight.t())
+    f = fft_layout.rows_to_spectrum(y.view(*rows.shape[:3], -1), m.fft_bias, _SPECTRUM_SCALE)
+    out = torch.fft.irfftn(f, s=(h, w), dim=(-2, -1), norm="ortho")
+    return fft_layout.to_channels_last(out, res)
 
 
-def _route_fourier_units(net: torch.nn.Module) -> None:
-    """Run each Fourier unit (BatchNorm folded, ReLU) through `_fourier_unit`."""
+def _route_fft_layout(net: torch.nn.Module) -> None:
+    """Fourier units (BatchNorm folded, ReLU) through `_fourier_unit`, the reflect pads through `_fast_pad`."""
     for m in net.modules():
+        if isinstance(m, FFC_BN_ACT) and hasattr(m, "fused_l"):
+            m.pad = _fast_pad
+        elif isinstance(m, FFC):
+            override(m, _ffc)
+        elif isinstance(m, ReflectionPad):
+            override(m, lambda pad, x: _fast_pad(x, pad.p))
         if isinstance(m, FourierUnit) and isinstance(m.bn, torch.nn.Identity) and isinstance(m.relu, torch.nn.ReLU):
             conv = m.conv_layer
             o, i = conv.weight.shape[:2]
-            m.fft_weight = conv.weight.detach().float().reshape(o, i // 2, 1, 2).contiguous()
+            m.fft_weight = conv.weight.detach().reshape(o, i).half()
             m.fft_bias = (
                 conv.bias.detach().float() if conv.bias is not None else conv.weight.new_zeros(o, dtype=torch.float32)
             )
             override(m, _fourier_unit)
+    for m in net.modules():
+        if isinstance(m, SpectralTransform) and hasattr(m.fu, "fft_weight"):
+            override(m, _spectral_transform)
 
 
 class Kernels(Portable):
@@ -187,6 +232,7 @@ class Kernels(Portable):
                     m.fused_g = hitnet_conv.FusedConv(f.convl2g, lib)
                     relu = lib.acts >> hitnet_conv.ACT_RELU & 1
                     m.ffc_act = hitnet_conv.ACT_RELU if relu else hitnet_conv.ACT_NONE
+                    m.pad = reflect_pad
                     override(m, _fused_ffc)
         for m in self.net.modules():
             if is_base(m, torch.nn.Conv2d) and m.weight.dtype == torch.float16 and m.groups == 1:
@@ -194,7 +240,7 @@ class Kernels(Portable):
                 override(m, cudnn_hacc.module_conv_fused_bias)
         if "fft_layout" in ctx.card.kernel_libs_on(ctx.device) and ctx.dtype == "float16":
             fft_layout.load(ctx.device)
-            _route_fourier_units(self.net)
+            _route_fft_layout(self.net)
         after = cudnn_hacc.capture_after()
         self.graphs = (
             GraphCache(self._eager, graphs=1, capture_after=after, capture_warmup=cudnn_hacc.BUILD_AFTER > 0)

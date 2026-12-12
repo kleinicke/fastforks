@@ -7,10 +7,15 @@
 // (one rounding to fp16 in `planes_to_cl`, as `Tensor.half()`), the bias + ReLU being the fp32 ops PyTorch runs.
 //
 // cl_to_planes: fp16 (b, p, c) (channels-last pixels) -> fp32 (b, c, p) (NCHW planes), 32 x 32 shared-memory tiles.
-// planes_to_cl: fp32 (b, c, p) -> fp16 (b, p, c), the reverse.
+// planes_to_cl: fp32 (b, c, p) -> fp16 (b, p, c), the reverse; with `res` (fp16 (b, p, c), else null) it stores
+//   `res + y.half()` as PyTorch's fp16 add does (both widened to fp32, one rounding): SpectralTransform's `x + fu(x)`.
 //   grid (ceil(c / 32), ceil(p / 32), b), block (32, 8).
-// interleave_bias_relu: fp32 (b, c, 2, p) -> (b, c, p, 2) with `relu(v + bias[2 * ch + k])` (k: real, imaginary),
-//   the 1x1 spectral conv's planar output back to interleaved complex for cuFFT. grid (ceil(p / 256), c, b), block 256.
+// spectrum_to_rows: complex64 (b, c, p) -> half2 (b, p, c) times `scale` (a power of two: exact): the rfft's
+//   spectrum as the rows of the spectral 1x1 conv's GEMM (input channel 2 * ch + re / im, as upstream's permute).
+// rows_to_spectrum: half2 (b, p, c) (the GEMM's output rows) -> complex64 (b, c, p) with `relu(v * scale + bias)`.
+//   Both: 32 x 32 shared-memory tiles of 8-byte elements, grid (ceil(c / 32), ceil(p / 32), b), block (32, 8).
+// reflect_pad_cl: `F.pad(x, (p, p, p, p), mode="reflect")` of fp16 channels-last x (c % 8 == 0) in one pass, 8 channels
+//   (16 bytes) a thread; PyTorch's slice-copy version takes five strided passes. grid (ceil(wo * c / 8 / 256), ho, b).
 
 #define TILE 32
 #define ROWS 8
@@ -30,7 +35,8 @@ extern "C" __global__ void cl_to_planes(const __half* __restrict__ in, float* __
     }
 }
 
-extern "C" __global__ void planes_to_cl(const float* __restrict__ in, __half* __restrict__ out, int p, int c) {
+extern "C" __global__ void planes_to_cl(const float* __restrict__ in, const __half* __restrict__ res,
+                                        __half* __restrict__ out, int p, int c) {
     __shared__ float tile[TILE][TILE + 1];
     const int64_t base = (int64_t)blockIdx.z * p * c;
     const int c0 = blockIdx.x * TILE, p0 = blockIdx.y * TILE;
@@ -41,18 +47,63 @@ extern "C" __global__ void planes_to_cl(const float* __restrict__ in, __half* __
     __syncthreads();
     for (int i = threadIdx.y; i < TILE; i += ROWS) {
         const int pp = p0 + i, cc = c0 + threadIdx.x;
-        if (pp < p && cc < c) out[base + (int64_t)pp * c + cc] = __float2half_rn(tile[threadIdx.x][i]);
+        if (pp < p && cc < c) {
+            const int64_t o = base + (int64_t)pp * c + cc;
+            const __half y = __float2half_rn(tile[threadIdx.x][i]);
+            out[o] = res ? __float2half_rn(__half2float(res[o]) + __half2float(y)) : y;
+        }
     }
 }
 
 __device__ __forceinline__ float relu(float v) { return v < 0.f ? 0.f : v; }  // NaN passes, as torch.relu
 
-extern "C" __global__ void interleave_bias_relu(const float* __restrict__ in, float2* __restrict__ out,
-                                                const float* __restrict__ bias, int p, int c) {
-    const int pp = blockIdx.x * blockDim.x + threadIdx.x;
-    if (pp >= p) return;
-    const int ch = blockIdx.y;
-    const int64_t bc = (int64_t)blockIdx.z * c + ch;
-    const float* src = in + bc * 2 * p;
-    out[bc * p + pp] = make_float2(relu(src[pp] + bias[2 * ch]), relu(src[p + pp] + bias[2 * ch + 1]));
+extern "C" __global__ void spectrum_to_rows(const float2* __restrict__ in, __half2* __restrict__ out, int p, int c,
+                                            float scale) {
+    __shared__ float2 tile[TILE][TILE + 1];
+    const int64_t base = (int64_t)blockIdx.z * p * c;
+    const int c0 = blockIdx.x * TILE, p0 = blockIdx.y * TILE;
+    for (int i = threadIdx.y; i < TILE; i += ROWS) {
+        const int cc = c0 + i, pp = p0 + threadIdx.x;
+        if (pp < p && cc < c) tile[i][threadIdx.x] = in[base + (int64_t)cc * p + pp];
+    }
+    __syncthreads();
+    for (int i = threadIdx.y; i < TILE; i += ROWS) {
+        const int pp = p0 + i, cc = c0 + threadIdx.x;
+        if (pp < p && cc < c) {
+            const float2 v = tile[threadIdx.x][i];
+            out[base + (int64_t)pp * c + cc] = __floats2half2_rn(v.x * scale, v.y * scale);
+        }
+    }
+}
+
+extern "C" __global__ void rows_to_spectrum(const __half2* __restrict__ in, float2* __restrict__ out,
+                                            const float* __restrict__ bias, int p, int c, float scale) {
+    __shared__ float2 tile[TILE][TILE + 1];
+    const int64_t base = (int64_t)blockIdx.z * p * c;
+    const int c0 = blockIdx.x * TILE, p0 = blockIdx.y * TILE;
+    for (int i = threadIdx.y; i < TILE; i += ROWS) {
+        const int pp = p0 + i, cc = c0 + threadIdx.x;
+        if (pp < p && cc < c) tile[i][threadIdx.x] = __half22float2(in[base + (int64_t)pp * c + cc]);
+    }
+    __syncthreads();
+    for (int i = threadIdx.y; i < TILE; i += ROWS) {
+        const int cc = c0 + i, pp = p0 + threadIdx.x;
+        if (pp < p && cc < c) {
+            const float2 v = tile[threadIdx.x][i];
+            out[base + (int64_t)cc * p + pp] =
+                make_float2(relu(v.x * scale + bias[2 * cc]), relu(v.y * scale + bias[2 * cc + 1]));
+        }
+    }
+}
+
+__device__ __forceinline__ int reflect(int i, int n) { return i < 0 ? -i : (i >= n ? 2 * n - 2 - i : i); }
+
+extern "C" __global__ void reflect_pad_cl(const uint4* __restrict__ in, uint4* __restrict__ out, int h, int w, int c8,
+                                          int p) {
+    const int wo = w + 2 * p, i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= wo * c8) return;
+    const int oy = blockIdx.y, ox = i / c8, cv = i - ox * c8;
+    const int iy = reflect(oy - p, h), ix = reflect(ox - p, w);
+    const int64_t b = blockIdx.z;
+    out[((b * (h + 2 * p) + oy) * wo + ox) * c8 + cv] = __ldg(in + ((b * h + iy) * w + ix) * c8 + cv);
 }
