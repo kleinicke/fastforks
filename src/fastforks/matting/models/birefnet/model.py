@@ -20,13 +20,13 @@ import torch.nn.functional as F
 from fastforks._core.errors import BackendUnavailableError
 from fastforks._core.half import fp16_accumulate
 from fastforks._core.patch import override
+from fastforks.kernels import bilinear_cl, swin_attn, vit_gemm, window_norm
 from fastforks.kernels import deform_conv as deform_kernels
-from fastforks.kernels import swin_attn, vit_gemm, window_norm
 from fastforks.matting._runner import Forward, Runner, scale
 from fastforks.shared import mlx_wrap, swin_v1
 from fastforks.shared.cnn_kernels import CL, Patched, bn_affine
 
-from .net.birefnet import BiRefNet
+from .net.birefnet import INTERPOLATE, BiRefNet
 from .net.modules.aspp import _ASPPModuleDeformable
 from .params import Params
 
@@ -132,13 +132,20 @@ class Kernels(_Matting):
         # the stage outputs as channels-last views: the multi-scale cats and the decoder convs read them without
         # an NCHW round trip (1080p Orin Nano: ~25 ms of layout copies)
         self.net.bb._out_channels_last = True  # noqa: SLF001
+        # the fp16 channels-last resizes on 16-byte channel packs, same bits as PyTorch's NHWC kernel (1080p Orin
+        # Nano: 529 -> 505 ms)
+        bilinear_cl.load(ctx.device)
         for m in self.net.modules():
             if isinstance(m, _ASPPModuleDeformable):
                 m._w, m._s, m._t = (v.to(ctx.device) for v in (m._w, m._s, m._t))  # noqa: SLF001
 
     def _net(self, x: torch.Tensor) -> torch.Tensor:
-        with fp16_accumulate():  # the Swin qkv / projection GEMMs
-            return self.net(x)[-1]
+        token = INTERPOLATE.set(bilinear_cl.interpolate)
+        try:
+            with fp16_accumulate():  # the Swin qkv / projection GEMMs
+                return self.net(x)[-1]
+        finally:
+            INTERPOLATE.reset(token)
 
 
 RUNNERS = {
