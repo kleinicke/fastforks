@@ -91,13 +91,38 @@ def predict(mean: A, cov: A) -> tuple[A, A]:
     return mean @ f.T, f @ cov @ f.T + q
 
 
+def _spd_solve(s: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
+    """`S^-1 B` for `[N, k, k]` symmetric positive definite `S` and `[N, k, m]` `B`: Cholesky in tensor ops.
+
+    k is 4 (the measurement): a few dozen tiny kernels, on any device, without `torch.linalg` (its CUDA solvers need
+    the full cuSOLVER, missing from JetPack 6's: `cusolverDnXsyevBatched`). float64: equal to LU to ~1e-15.
+    """
+    k = s.shape[-1]
+    low: list[list[torch.Tensor]] = [[] for _ in range(k)]  # low[i][j] = L[:, i, j], j <= i
+    for i in range(k):
+        for j in range(i + 1):
+            acc = s[:, i, j] - sum((low[i][p] * low[j][p] for p in range(j)), torch.zeros_like(s[:, i, j]))
+            low[i].append(acc.sqrt() if i == j else acc / low[j][j])
+    y: list[torch.Tensor] = []  # L y = B
+    for i in range(k):
+        y.append(
+            (b[:, i] - sum((low[i][p][:, None] * y[p] for p in range(i)), torch.zeros_like(b[:, i])))
+            / low[i][i][:, None]
+        )
+    x: list[torch.Tensor] = [y[0]] * k  # L^T x = y
+    for i in reversed(range(k)):
+        rest = sum((low[p][i][:, None] * x[p] for p in range(i + 1, k)), torch.zeros_like(b[:, i]))
+        x[i] = (y[i] - rest) / low[i][i][:, None]
+    return torch.stack(x, 1)
+
+
 def update(mean: A, cov: A, xyah: A) -> tuple[A, A]:
     """Correct the states with `[N, 4]` measurements (one per track)."""
     r = _diag(_std(mean[:, 3], POSITION, 1e-1))
     s = cov[:, :4, :4] + r  # innovation covariance H P H^T + R (H picks the first four)
     pht = cov[:, :, :4]  # P H^T
     ht = pht.swapaxes(1, 2)
-    sol: Any = torch.linalg.solve_ex(s, ht)[0] if is_tensor(s) else np.linalg.solve(s, ht)
+    sol: Any = _spd_solve(s, ht) if is_tensor(s) else np.linalg.solve(s, ht)
     gain = sol.swapaxes(1, 2)  # P H^T S^-1 (S symmetric)
     mean = mean + (gain @ (xyah - mean[:, :4])[:, :, None])[:, :, 0]
     return mean, cov - gain @ s @ gain.swapaxes(1, 2)
