@@ -23,13 +23,13 @@
 
 using namespace nvcuda;
 
-#define TM 128  // output pixels per block: every warp owns 16 pixels x all TN columns
-#define TN 128
+// 8 warps as WM rows x 8 / WM columns of warp tiles of 16 * FR pixels x 16 * FC channels: block tile TM x TN =
+// 16 * FR * WM x 16 * FC * 8 / WM. deform_conv_fwd: 128 x 128 (8 x 1 warps of 16 x 128); deform_conv_fwd_n256:
+// 64 x 256 (2 x 4 warps of 32 x 64: each pixel sampled once for 256 output channels, 6 fragment loads per 8 MMAs).
 #define KC 32
 #define NT 256
 #define DGMAX 4
 #define LDA (KC + 8)
-#define LDB (TN + 8)
 
 struct __align__(16) Tap {
   int i[4];    // pixel index (b * H + y) * W + x of the corners 00, 01, 10, 11 (0 if outside)
@@ -46,17 +46,20 @@ __device__ __forceinline__ void fma8(float* acc, uint4 v, float wt) {
   }
 }
 
+template <int TM, int TN>
 struct Tiles {
   __half a[TM * LDA];
-  __half b[KC * LDB];
+  __half b[KC * (TN + 8)];
 };
 
-extern "C" __global__ void __launch_bounds__(NT) deform_conv_fwd(
+template <int WM, int FR, int FC>
+__device__ __forceinline__ void deform_conv_body(
     const __half* __restrict__ x, const __half* __restrict__ om, const __half* __restrict__ w,
     const float* __restrict__ s, const float* __restrict__ t, __half* __restrict__ y, int B, int H, int W, int C,
     int xps, int Ho, int Wo, int omps, int O, int Op, int yps, int sh, int sw, int ph, int pw, int dh, int dw, int kh,
     int kw, int dg, int modulated, float mscale, int act) {
-  __shared__ __align__(32) Tiles sm;
+  constexpr int TM = 16 * FR * WM, TN = 16 * FC * (8 / WM), LDB = TN + 8;
+  __shared__ __align__(32) Tiles<TM, TN> sm;
   __shared__ Tap taps[TM * DGMAX];
   __shared__ __align__(32) float stage[8][16 * 16];
 
@@ -65,12 +68,16 @@ extern "C" __global__ void __launch_bounds__(NT) deform_conv_fwd(
   const long long P = (long long)B * Ho * Wo;
   const long long p0 = (long long)blockIdx.x * TM;
   const int n0 = blockIdx.y * TN;
-  const int nf = min(TN, Op - n0) >> 4;  // column fragments
   const int warp = threadIdx.x >> 5, lane = threadIdx.x & 31;
+  const int wm = warp % WM, wn = warp / WM;     // warp tile row, column
+  const int nfb = min(TN, Op - n0) >> 4;         // column fragments of the block
+  const int nf = max(0, min(FC, nfb - wn * FC));  // ... of this warp
 
-  wmma::fragment<wmma::accumulator, 16, 16, 16, float> acc[8];
+  wmma::fragment<wmma::accumulator, 16, 16, 16, float> acc[FR][FC];
 #pragma unroll
-  for (int j = 0; j < 8; ++j) wmma::fill_fragment(acc[j], 0.f);
+  for (int r = 0; r < FR; ++r)
+#pragma unroll
+    for (int j = 0; j < FC; ++j) wmma::fill_fragment(acc[r][j], 0.f);
 
   for (int tap = 0; tap < K; ++tap) {
     __syncthreads();
@@ -130,7 +137,7 @@ extern "C" __global__ void __launch_bounds__(NT) deform_conv_fwd(
         for (int q = 0; q < 4; ++q) h[q] = __floats2half2_rn(a8[2 * q], a8[2 * q + 1]);
         *reinterpret_cast<uint4*>(&sm.a[pl * LDA + v * 8]) = pk;
       }
-      const int nvb = nf * 2;
+      const int nvb = nfb * 2;
       const __half* wt = w + (long long)(tap * C + c0) * Op + n0;
       for (int e = threadIdx.x; e < kc * nvb; e += NT) {
         const int r = e / nvb, v = e - r * nvb;
@@ -139,14 +146,16 @@ extern "C" __global__ void __launch_bounds__(NT) deform_conv_fwd(
       }
       __syncthreads();
       for (int kk = 0; kk < kc; kk += 16) {
-        wmma::fragment<wmma::matrix_a, 16, 16, 16, __half, wmma::row_major> fa;
-        wmma::load_matrix_sync(fa, &sm.a[warp * 16 * LDA + kk], LDA);
+        wmma::fragment<wmma::matrix_a, 16, 16, 16, __half, wmma::row_major> fa[FR];
 #pragma unroll
-        for (int j = 0; j < 8; ++j) {
+        for (int r = 0; r < FR; ++r) wmma::load_matrix_sync(fa[r], &sm.a[(wm * FR + r) * 16 * LDA + kk], LDA);
+#pragma unroll
+        for (int j = 0; j < FC; ++j) {
           if (j < nf) {
             wmma::fragment<wmma::matrix_b, 16, 16, 16, __half, wmma::row_major> fb;
-            wmma::load_matrix_sync(fb, &sm.b[kk * LDB + j * 16], LDB);
-            wmma::mma_sync(acc[j], fa, fb, acc[j]);
+            wmma::load_matrix_sync(fb, &sm.b[kk * LDB + (wn * FC + j) * 16], LDB);
+#pragma unroll
+            for (int r = 0; r < FR; ++r) wmma::mma_sync(acc[r][j], fa[r], fb, acc[r][j]);
           }
         }
       }
@@ -155,14 +164,15 @@ extern "C" __global__ void __launch_bounds__(NT) deform_conv_fwd(
 
   // epilogue: per warp, one 16 x 16 fragment at a time; lane -> row lane / 2, columns (lane & 1) * 8 .. + 8
   const int row = lane >> 1, cb = (lane & 1) * 8;
-  const long long p = p0 + warp * 16 + row;
   const bool vec = (O % 8 == 0) && (yps % 8 == 0) && ((reinterpret_cast<uintptr_t>(y) & 15) == 0);
 #pragma unroll
-  for (int j = 0; j < 8; ++j) {
-    if (j >= nf) break;
-    wmma::store_matrix_sync(stage[warp], acc[j], 16, wmma::mem_row_major);
+  for (int fj = 0; fj < FR * FC; ++fj) {
+    const int r = fj / FC, j = fj % FC;
+    if (j >= nf) continue;
+    const long long p = p0 + (wm * FR + r) * 16 + row;
+    wmma::store_matrix_sync(stage[warp], acc[r][j], 16, wmma::mem_row_major);
     __syncwarp();
-    const int nb = n0 + j * 16 + cb;
+    const int nb = n0 + (wn * FC + j) * 16 + cb;
     if (p < P && nb < O) {
       float f[8];
 #pragma unroll
@@ -187,3 +197,14 @@ extern "C" __global__ void __launch_bounds__(NT) deform_conv_fwd(
     __syncwarp();
   }
 }
+
+#define DEFORM_ARGS                                                                                                   \
+  const __half *__restrict__ x, const __half *__restrict__ om, const __half *__restrict__ w,                          \
+      const float *__restrict__ s, const float *__restrict__ t, __half *__restrict__ y, int B, int H, int W, int C,   \
+      int xps, int Ho, int Wo, int omps, int O, int Op, int yps, int sh, int sw, int ph, int pw, int dh, int dw,      \
+      int kh, int kw, int dg, int modulated, float mscale, int act
+#define DEFORM_PASS \
+  x, om, w, s, t, y, B, H, W, C, xps, Ho, Wo, omps, O, Op, yps, sh, sw, ph, pw, dh, dw, kh, kw, dg, modulated, mscale, act
+
+extern "C" __global__ void __launch_bounds__(NT) deform_conv_fwd(DEFORM_ARGS) { deform_conv_body<8, 1, 8>(DEFORM_PASS); }
+extern "C" __global__ void __launch_bounds__(NT) deform_conv_fwd_n256(DEFORM_ARGS) { deform_conv_body<2, 2, 4>(DEFORM_PASS); }

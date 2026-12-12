@@ -13,8 +13,9 @@ import torch
 from fastforks._core.kernels import cubin_library
 
 # p: pointer, i: int32, l: int64, f: float32 (must match the extern "C" kernel in deform_conv.cu)
-SIGNATURES = {"deform_conv_fwd": "pppppp" + "i" * 21 + "fi"}
-TM, TN = 128, 128  # output pixels / channels per block
+_ARGS = "pppppp" + "i" * 21 + "fi"
+SIGNATURES = {"deform_conv_fwd": _ARGS, "deform_conv_fwd_n256": _ARGS}
+TM, TN = 128, 128  # output pixels / channels per block (`_n256`, O > 128: 64 x 256, each pixel sampled once)
 DG_MAX = 4
 ACT_NONE, ACT_RELU = 0, 1
 
@@ -108,9 +109,12 @@ def deform_conv(  # noqa: PLR0913, PLR0917 - conv geometry and epilogue
         raise ValueError(msg)
     y = torch.empty((b, out_channels, ho, wo), device=x.device, dtype=torch.float16, memory_format=torch.channels_last)
     if y.numel():
-        grid = (-(-b * ho * wo // TM), -(-op // TN), 1)
-        load(x.device).launch(
-            "deform_conv_fwd", grid, (256, 1, 1),
+        lib = load(x.device)
+        wide = op > TN and "deform_conv_fwd_n256" in lib.symbols  # builds before it: the 128 x 128 kernel
+        tm, tn = (TM // 2, 2 * TN) if wide else (TM, TN)
+        grid = (-(-b * ho * wo // tm), -(-op // tn), 1)
+        lib.launch(
+            "deform_conv_fwd_n256" if wide else "deform_conv_fwd", grid, (256, 1, 1),
             x, om, w, s, t, y, b, h, wd, c, xps, ho, wo, omps, out_channels, op, out_channels,
             *stride, *padding, *dilation, kh, kw, dg,
             int(mask_scale is not None), float(mask_scale or 0.0), act,

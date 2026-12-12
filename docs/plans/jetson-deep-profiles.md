@@ -280,6 +280,14 @@ its card); switching the others measured no wall change.
   one 128 x 256^2 map, about a tenth of the bandwidth). The 8 | C maps now go through `dpt_fused`'s NHWC bilinear
   kernel (same arithmetic): 123.7 -> 96.9 ms, golden passed. Left: about 29 ms of bias / noise adds after the
   modulated convs (fusable into the conv epilogue later).
+- BiRefNet-lite 1024x1024 (309 ms): the deformable ASPP's `deform_conv_fwd` was 96 ms over 20 calls, 58 ms of it
+  the 7x7 at 256^2 (64 -> 256 channels, 105 GFLOP, 1.8 TFLOPS). With 128 x 128 tiles every pixel was sampled twice
+  (once per 128 output channels). New `deform_conv_fwd_n256` for O > 128: 64 x 256 tiles, 2 x 4 warps of 32 x 64
+  (6 fragment loads per 8 MMAs, was 9): 96.3 -> 68.2 ms, model 309 -> 281 ms, output bit-identical, goldens
+  birefnet / -lite / ben2 / aanet x2 / aliked x2 passed. Rejected: 128 x 256 tiles (spills, 51 ms for the 7x7);
+  a register-prefetched two-stage pipeline in dynamic shared memory (158 registers, one block per SM, 64 ms).
+  ncu after: tensor pipe 15 % active, stalls spread over global loads / barriers / fixed latency: the next step
+  is an ldmatrix + mma.sync core (WMMA costs about 20 instructions per HMMA here).
 
 ## YuNet / RTMO (720x1280, rejected tweaks)
 

@@ -504,10 +504,17 @@ class CubinModule:
             _check_load(res, f"cuModuleLoadData {manifest.files[target].name}", manifest.name, device)
             self._funcs = {}
             for k in signatures:
+                if manifest.symbols and k not in manifest.symbols:  # a kernel newer than this build: not loaded
+                    continue
                 f = ctypes.c_void_p()
                 res = lib.cuModuleGetFunction(ctypes.byref(f), module, k.encode())
                 _check_load(res, f"cuModuleGetFunction {k}", manifest.name, device)
                 self._funcs[k] = f
+
+    @property
+    def symbols(self) -> frozenset[str]:
+        """The kernels this build has (`signatures` minus those its manifest does not list)."""
+        return frozenset(self._funcs)
 
     def max_threads(self, kernel: str) -> int:
         """Largest block size `kernel` launches with on this device (its register use can keep it below 1024)."""
