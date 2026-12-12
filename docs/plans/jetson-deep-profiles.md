@@ -249,6 +249,16 @@ its card); switching the others measured no wall change.
   conv_hr's bias as a broadcast `add_` (3 ms per 464 x 1024 band) plus `leaky_relu_`: now cuDNN's bias plan or
   `sr_ops.bias_activation` as the conv epilogue, output bit-equal. x4plus 400.6 -> 393.8 ms, anime-6b 132.1 -> 125.3
   ms. Python only, no rebuild.
+- RIFE 4.25 1080x1920 (163.5 ms, 720p 75.0): the encoder's 16 -> 4 ConvTranspose2d ran as cuDNN's dgrad plan, 11 ms
+  per frame (a 128 x 32 tile for 4 output channels); now its 2x2 parity conv (`parity_weight`) + one strided add
+  (the parities are linear offsets in a channels-last result), 13.6 -> 3.3 ms per call, same error against fp32.
+  The IFBlock `lastconv` (transposed conv + PixelShuffle(2)) as one view of its parity conv, bit-equal to deconv +
+  shuffle. `hitnet_conv` switched on in the card (desktop gain was 2 %, the Orin's 9-13 %). 1080p 163.5 -> 117.9 ms,
+  720p 75.0 -> 53.9 ms; goldens 3 passed, rife tests 9 passed. Needs an x86 golden `--record` (hitnet_conv now
+  listed). Tried, not kept: a channels-last block input (1080p 117.9 -> 120.5), the Head's 16-channel bias +
+  LeakyReLU in the conv epilogue (117.5, noise). Left: fp32 warps (grid_sample 9.1 + addcdiv 3.8 ms), the
+  full-resolution block input cast to channels-last 7.8 ms.
+- SEA-RAFT-S 480x640 (73.8 ms): 81 % fused CUTLASS convs, `dwconv7_ln_384` 5.1, corr 3.5: clean, left.
 
 ## YuNet / RTMO (720x1280, rejected tweaks)
 

@@ -25,6 +25,7 @@ from fastforks._core.sampling import grid_sample
 from fastforks.interpolation._runner import Forward, Runner
 from fastforks.kernels import cudnn_hacc, hitnet_conv
 from fastforks.shared.cuda_graphs import GraphCache
+from fastforks.shared.up_deconv import parity_weight
 
 from .net import IFNet
 from .net.IFNet_HDv3 import ResConv
@@ -311,6 +312,61 @@ def _leaky_convs(net: torch.nn.Module) -> None:
             override(m, _hc_leaky)
 
 
+def _parity_fits(m: torch.nn.ConvTranspose2d) -> bool:
+    return (
+        m.kernel_size == (4, 4)
+        and m.stride == (2, 2)
+        and m.padding == (1, 1)
+        and m.output_padding == (0, 0)
+        and m.dilation == (1, 1)
+        and m.groups == 1
+        and m.bias is not None
+        and m.in_channels % 8 == 0
+        and (4 * m.out_channels) % 8 == 0
+    )
+
+
+def _parity_conv(m: torch.nn.ConvTranspose2d, x: torch.Tensor) -> tuple[torch.Tensor, int, int, int, int]:
+    """The 2x2 parity conv (`parity_weight`) of the stride-2 4x4 transposed conv `m`: `z` and its N, K, H, W."""
+    z = cudnn_hacc.conv_half_acc(x.half(), m.parity, None, (1, 1), (1, 1))
+    n, k4, h1, w1 = z.shape
+    if z.stride(1) != 1:
+        msg = "Expected a channels-last parity conv output"
+        raise ValueError(msg)
+    return z, n, k4 // 4, h1 - 1, w1 - 1
+
+
+def _parity_deconv(m: torch.nn.ConvTranspose2d, x: torch.Tensor) -> torch.Tensor:
+    """The stride-2 4x4 transposed conv as its 2x2 parity conv + one strided copy with the bias.
+
+    Parity `(a, b)` of output pixel `(i, j)` is channel `(2a + b) K + o` of the parity conv at `(i + a, j + b)`: in a
+    channels-last `z` that offset is linear in `a` and `b`, so one `[N, K, H, 2, W, 2]` view of `z` is the output.
+    """
+    z, n, k, h, w = _parity_conv(m, x)
+    sn, _, sh, sw = z.stride()
+    v = z.as_strided((n, k, h, 2, w, 2), (sn, 1, sh, 2 * k + sh, sw, k + sw))
+    y = torch.empty((n, k, 2 * h, 2 * w), device=z.device, dtype=z.dtype, memory_format=torch.channels_last)
+    torch.add(v, cast("torch.Tensor", m.bias).detach().view(1, k, 1, 1, 1, 1), out=y.view(n, k, h, 2, w, 2))
+    return y
+
+
+def _parity_deconv_shuffle(m: torch.nn.Sequential, x: torch.Tensor) -> torch.Tensor:
+    """`PixelShuffle(2)(deconv(x))` (IFBlock `lastconv`): `_parity_deconv`'s view with the shuffle folded in.
+
+    Output pixel `(4i + 2a + p, 4j + 2b + q)` of channel `c` is parity conv channel `(2a + b) K + 4c + 2p + q` at
+    `(i + a, j + b)`: one `[N, K / 4, H, 2, 2, W, 2, 2]` view, written as contiguous NCHW (its consumers slice it).
+    """
+    d = cast("torch.nn.ConvTranspose2d", m[0])
+    z, n, k, h, w = _parity_conv(d, x)
+    sn, _, sh, sw = z.stride()
+    c = k // 4
+    v = z.as_strided((n, c, h, 2, 2, w, 2, 2), (sn, 4, sh, 2 * k + sh, 2, sw, k + sw, 1))
+    y = torch.empty((n, c, 4 * h, 4 * w), device=z.device, dtype=z.dtype)
+    bias = cast("torch.Tensor", d.bias).detach().view(1, c, 1, 1, 2, 1, 1, 2)
+    torch.add(v, bias, out=y.view(n, c, h, 2, 2, w, 2, 2))
+    return y
+
+
 def _fold_res_convs(net: torch.nn.Module) -> None:
     """Fold each `ResConv`'s `beta` into its conv's weight and bias (`conv(x) * beta` -> `conv'(x)`)."""
     for m in net.modules():
@@ -338,10 +394,28 @@ class Kernels(Portable):
         # the 3-channel stem convs stay cuDNN's: `cudnn_hacc` runs them as a generic implicit GEMM (RTX 5060 Ti 1080p:
         # 0.63 ms for the two, 18.66 -> 18.24 ms per frame)
         for m in self.net.modules():
-            if isinstance(m, torch.nn.Conv2d) and base_type(m) is torch.nn.Conv2d and m.in_channels >= 8:  # noqa: PLR2004
+            if (
+                isinstance(m, torch.nn.Sequential)
+                and len(m) == 2  # noqa: PLR2004 - IFBlock `lastconv`: ConvTranspose2d, PixelShuffle(2)
+                and isinstance(m[0], torch.nn.ConvTranspose2d)
+                and _parity_fits(m[0])
+                and m[0].out_channels % 4 == 0
+                and isinstance(m[1], torch.nn.PixelShuffle)
+                and m[1].upscale_factor == 2  # noqa: PLR2004
+            ):
+                # the shuffle folded into the parity gather: 1080p 3.4 + 4.4 ms -> one pass
+                m[0].parity = parity_weight(m[0].weight.data)
+                override(m, _parity_deconv_shuffle)
+            elif isinstance(m, torch.nn.Conv2d) and base_type(m) is torch.nn.Conv2d and m.in_channels >= 8:  # noqa: PLR2004
                 m.weight.data = m.weight.data.contiguous(memory_format=torch.channels_last)
                 override(m, cudnn_hacc.module_conv_fused_bias)
             elif isinstance(m, torch.nn.ConvTranspose2d) and base_type(m) is torch.nn.ConvTranspose2d:
+                if _parity_fits(m):
+                    # the encoder's 16 -> 4 transposed conv: cuDNN's dgrad plan took 11 ms per frame at 1080p on the
+                    # Orin (a 128 x 32 tile for 4 output channels)
+                    m.parity = parity_weight(m.weight.data)
+                    override(m, _parity_deconv)
+                    continue
                 m.weight.data = m.weight.data.contiguous(memory_format=torch.channels_last)
                 override(m, cudnn_hacc.module_deconv)
         if "hitnet_conv" in ctx.card.kernel_libs_on(ctx.device) and ctx.dtype == "float16":
