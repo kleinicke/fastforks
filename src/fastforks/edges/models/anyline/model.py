@@ -25,7 +25,7 @@ from fastforks._core.patch import override
 from fastforks._core.tracing import in_onnx_export
 from fastforks._core.upload import to_device
 from fastforks.edges._runner import Forward, Runner, safe_step, to_detect, to_detect_cuda, to_input
-from fastforks.kernels import edge_components
+from fastforks.kernels import cv_resample, edge_components
 from fastforks.shared import mlx_wrap
 from fastforks.shared.quantile import kth_smallest
 from fastforks.shared.teed import TED, edge_map
@@ -43,14 +43,20 @@ if TYPE_CHECKING:
 SIGMA = 2.0  # fixed: upstream hard-codes guassian_sigma
 TAPS = 17  # fixed: OpenCV's float32 kernel size for SIGMA: round(sigma * 4 * 2 + 1) | 1
 THRESHOLD = 3  # fixed: upstream hard-codes intensity_threshold
+_MAX_GRID_Y = 65535  # cv_resample.blur_minus_min launches one block row per image row
 MIN_PIXELS = 12  # fixed: upstream remove_small_objects(min_size=36) on 3 identical channels with connectivity 1
+
+
+def _taps(device: torch.device) -> torch.Tensor:
+    """The 17 float32 weights of OpenCV's Gaussian kernel for SIGMA on `device`."""
+    t = torch.arange(TAPS, dtype=torch.float64) - TAPS // 2  # float64 on the CPU: MPS has none
+    k = torch.exp(-(t**2) / (2 * SIGMA**2))
+    return to_device((k / k.sum()).float(), device)
 
 
 def gaussian_blur(x: torch.Tensor) -> torch.Tensor:
     """OpenCV `GaussianBlur(x, (0, 0), 2.0)` of `[B, C, H, W]` float32 (separable, reflect-101 border)."""
-    t = torch.arange(TAPS, dtype=torch.float64) - TAPS // 2  # float64 on the CPU: MPS has none
-    k = torch.exp(-(t**2) / (2 * SIGMA**2))
-    k = to_device((k / k.sum()).float(), x.device)
+    k = _taps(x.device)
     c, p = x.shape[1], TAPS // 2
     x = F.conv2d(F.pad(x, (p, p, 0, 0), mode="reflect"), k.view(1, 1, 1, -1).expand(c, 1, 1, TAPS), groups=c)
     return F.conv2d(F.pad(x, (0, 0, p, p), mode="reflect"), k.view(1, 1, -1, 1).expand(c, 1, TAPS, 1), groups=c)
@@ -115,7 +121,13 @@ def remove_small(fg: torch.Tensor, min_pixels: int = MIN_PIXELS) -> torch.Tensor
 def line_art(x: torch.Tensor, *, fused: bool = False) -> torch.Tensor:
     """controlnet_aux `lineart_standard` levels of `[B, 3, h, w]` 0..255 floats with the specks removed, in `[0, 1]`."""
     x = x.float()
-    intensity = (gaussian_blur(x) - x).amin(1).clamp_(0, 255)
+    b, c, h, w = x.shape
+    if fused and x.is_cuda and b * max(c, 1) * h <= _MAX_GRID_Y and min(h, w) > TAPS // 2:
+        # the blur, difference, channel minimum and clamp in two kernels, bit for bit (1080p -> 1280 x 2276 on the
+        # Jetson Orin: PyTorch's generic depthwise convs + pads ~21 ms)
+        intensity = cv_resample.blur_minus_min(x, _taps(x.device))
+    else:
+        intensity = (gaussian_blur(x) - x).amin(1).clamp_(0, 255)
     med = median_above(intensity.flatten(1), THRESHOLD).nan_to_num(16).clamp(min=16)
     lin = (intensity / med[:, None, None] * 127).clamp_(0, 255).floor_()
     mask = edge_components.keep_twelve(lin > 0) if fused else remove_small(lin > 0)

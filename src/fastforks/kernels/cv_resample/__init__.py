@@ -9,7 +9,14 @@ from fastforks._core.kernels import cubin_library, linear
 from fastforks.shared.cv2_resize import Kind, _area, _cubic
 
 _SIGNATURE = "ppppppiiiiiiil"
-SIGNATURES = {"cv_cubic": _SIGNATURE, "cv_area": _SIGNATURE, "u8_levels": "ppl"}
+SIGNATURES = {
+    "cv_cubic": _SIGNATURE,
+    "cv_area": _SIGNATURE,
+    "cv_cubic_lv": "ppppppppiiiiiil",
+    "blur17_h": "pppiii",
+    "blur17_v_min": "ppppiiii",
+    "u8_levels": "ppl",
+}
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 
 
@@ -19,12 +26,38 @@ def _tables(n: int, out: int, kind: Kind, device: torch.device) -> tuple[torch.T
     return idx.to(device), weights.to(device)
 
 
+@functools.lru_cache(maxsize=64)
+def _float_weights(n: int, out: int, device: torch.device) -> torch.Tensor:
+    return _tables(n, out, "cubic", device)[1].float()
+
+
 def resize(x: torch.Tensor, h: int, w: int, kind: Kind, *, levels: bool = True) -> torch.Tensor:
     """Apply horizontal and vertical taps without materializing tap-expanded images."""
     b, c, height, width = x.shape
     ix, wx = _tables(width, w, kind, x.device)
     iy, wy = _tables(height, h, kind, x.device)
     out = x.new_empty((b, c, h, w), dtype=torch.float32)
+    if kind == "cubic" and levels:  # float32 sums, float64 near rounding ties: cv_cubic's levels
+        load(x.device).launch(
+            "cv_cubic_lv",
+            *linear(out.numel()),
+            x.float().contiguous(),
+            ix,
+            wx,
+            iy,
+            wy,
+            _float_weights(width, w, x.device),
+            _float_weights(height, h, x.device),
+            out,
+            height,
+            width,
+            h,
+            w,
+            ix.shape[1],
+            iy.shape[1],
+            out.numel(),
+        )
+        return out
     rounding = int(levels) * (1 + int(kind == "area" and width % w == 0 and height % h == 0))
     load(x.device).launch(
         "cv_" + kind,
@@ -52,4 +85,19 @@ def image_levels(image: torch.Tensor) -> torch.Tensor:
     x = image.float().contiguous()
     out = torch.empty_like(x)
     load(x.device).launch("u8_levels", *linear(x.numel()), x, out, x.numel())
+    return out
+
+
+def blur_minus_min(x: torch.Tensor, taps: torch.Tensor) -> torch.Tensor:
+    """`(gaussian(x) - x).amin(1).clamp(0, 255)` of `[B, C, H, W]` float32, `taps`: the 17 float32 blur weights.
+
+    The blur as `F.conv2d(F.pad(x, reflect), taps, groups=C)` along each axis on CUDA float32, bit for bit.
+    """
+    b, c, h, w = x.shape
+    x = x.contiguous()
+    hb = torch.empty_like(x)
+    out = x.new_empty((b, h, w))
+    lib = load(x.device)
+    lib.launch("blur17_h", ((w + 127) // 128, b * c * h, 1), (128, 1, 1), x, taps, hb, b * c, h, w)
+    lib.launch("blur17_v_min", ((w + 127) // 128, b * h, 1), (128, 1, 1), hb, x, taps, out, b, c, h, w)
     return out

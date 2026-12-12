@@ -146,6 +146,17 @@ its card); switching the others measured no wall change.
   [256-128-0.2]` fails on the Orin before and after: cfg 8 (256 channels, untouched) is off by 0.0112 on 1 of 4.2 M
   elements against the test's 0.01 (fp16 accumulation).
 
+## Anyline (1080x1920, edges + line art; also teed / pidinet / hed / lineart_anime inputs)
+
+- 128.9 -> 77.2 ms wall. The two biggest costs were float64 and PyTorch's generic fp32 depthwise conv:
+  - `cv_cubic` (the OpenCV-exact cubic resize to the detect size) summed in double: 43.7 ms. `cv_cubic_lv` sums in
+    fp32 (error <= ~4e-4) and redoes the double sum only within 2e-3 of a .5 tie, so it rounds to the same level:
+    9.0 ms, bit-identical on random and smooth inputs at 5 sizes (incl. exact 2x).
+  - the line art's 17-tap Gaussian (`F.pad(reflect)` + depthwise `F.conv2d` per axis) - x, channel min, clamp:
+    21.9 ms in 7 kernels. `cv_resample.blur_minus_min`: two kernels in PyTorch's fma order, 6.0 ms, bit-identical.
+- Left: teed_head 13.5, bias_act 12.5 (x11), cuDNN fp16 fprop 8.6 (x7), dgrad (upsampling) 7.7.
+- Goldens (kernels: anyline, lineart, teed, pidinet, hed, mlsd) pass on the Orin.
+
 ## D-FINE-n COCO (800x1344, detection)
 
 - 37.1 ms wall, GPU busy 9.7 ms (26 %), 429 kernels: launch-bound. The CUDA graph replay measures 10.1 ms
