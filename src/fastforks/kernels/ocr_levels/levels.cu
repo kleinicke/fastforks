@@ -253,40 +253,52 @@ __device__ __forceinline__ void lin_taps(int n_in, int n_out, int d, bool rows, 
 // NHWC (the channels-last recogniser's layout; fp16 = PyTorch's `.to(half)` of the float32 value).
 template <typename T, bool NHWC>
 __device__ __forceinline__ void rec_lines(const long long* __restrict__ meta, T* __restrict__ out, int width) {
+    // one thread per output column x of line blockIdx.y: its column taps once, the 48 row taps once per block
     const long long* m = meta + 7 * blockIdx.y;
     const unsigned char* src = reinterpret_cast<const unsigned char*>(m[0]);
     const long long cs = m[1], ys = m[2], xs = m[3];
-    const int h = (int)m[4], w = (int)m[5], rw = (int)m[6], n = 3 * 48 * width;
-    T* o = out + (long long)blockIdx.y * n;
-    for (int i = blockIdx.x * blockDim.x + threadIdx.x; i < n; i += gridDim.x * blockDim.x) {
-        const int x = NHWC ? (i / 3) % width : i % width, y = NHWC ? i / (3 * width) : (i / width) % 48,
-                  c = NHWC ? i % 3 : i / (48 * width);
-        if (x >= rw) {
-            o[i] = T(0.f);
-            continue;
-        }
+    const int h = (int)m[4], w = (int)m[5], rw = (int)m[6];
+    const bool same = h == 48 && w == rw, half = h == 96 && w == 2 * rw;
+    __shared__ int ry0[48], ry1[48], rb0[48], rb1[48];
+    if (!same && !half && threadIdx.x < 48) {
+        int y0, y1, b0, b1;
+        lin_taps(h, 48, threadIdx.x, true, y0, y1, b0, b1);
+        ry0[threadIdx.x] = y0, ry1[threadIdx.x] = y1, rb0[threadIdx.x] = b0, rb1[threadIdx.x] = b1;
+    }
+    __syncthreads();
+    T* o = out + (long long)blockIdx.y * 3 * 48 * width;
+    const int x = blockIdx.x * blockDim.x + threadIdx.x;
+    if (x >= width) return;
+    const auto at = [&](int c, int y) -> T& { return NHWC ? o[(y * width + x) * 3 + c] : o[(c * 48 + y) * width + x]; };
+    if (x >= rw) {
+        for (int c = 0; c < 3; ++c)
+            for (int y = 0; y < 48; ++y) at(c, y) = T(0.f);
+        return;
+    }
+    int x0 = 0, x1 = 0, a0 = 0, a1 = 0;
+    if (!same && !half) lin_taps(w, rw, x, false, x0, x1, a0, a1);
+    for (int c = 0; c < 3; ++c) {
         const unsigned char* p = src + c * cs;
-        int level;
-        if (h == 48 && w == rw) {
-            level = p[y * ys + x * xs];
-        } else if (h == 96 && w == 2 * rw) {
-            const unsigned char* q = p + 2 * y * ys + 2 * x * xs;
-            level = (q[0] + q[xs] + q[ys] + q[ys + xs] + 2) >> 2;
-        } else {
-            int x0, x1, a0, a1, y0, y1, b0, b1;
-            lin_taps(w, rw, x, false, x0, x1, a0, a1);
-            lin_taps(h, 48, y, true, y0, y1, b0, b1);
-            const unsigned char *r0 = p + y0 * ys, *r1 = p + y1 * ys;
-            const int t0 = (((r0[x0 * xs] * a0 + r0[x1 * xs] * a1) >> 4) * b0) >> 16;
-            const int t1 = (((r1[x0 * xs] * a0 + r1[x1 * xs] * a1) >> 4) * b1) >> 16;
-            level = (t0 + t1 + 2) >> 2;
-        }
-        // PyTorch CUDA divides by a scalar as a product with its float reciprocal (`x / 255` = `x * (1 / 255)`)
-        const float v = __fmul_rn(__fsub_rn(__fmul_rn((float)(level & 255), 1.f / 255.f), 0.5f), 2.f);
-        if constexpr (sizeof(T) == 2) {
-            o[i] = __float2half_rn(v);
-        } else {
-            o[i] = v;
+        for (int y = 0; y < 48; ++y) {
+            int level;
+            if (same) {
+                level = p[y * ys + x * xs];
+            } else if (half) {
+                const unsigned char* q = p + 2 * y * ys + 2 * x * xs;
+                level = (q[0] + q[xs] + q[ys] + q[ys + xs] + 2) >> 2;
+            } else {
+                const unsigned char *r0 = p + ry0[y] * ys, *r1 = p + ry1[y] * ys;
+                const int t0 = (((r0[x0 * xs] * a0 + r0[x1 * xs] * a1) >> 4) * rb0[y]) >> 16;
+                const int t1 = (((r1[x0 * xs] * a0 + r1[x1 * xs] * a1) >> 4) * rb1[y]) >> 16;
+                level = (t0 + t1 + 2) >> 2;
+            }
+            // PyTorch CUDA divides by a scalar as a product with its float reciprocal (`x / 255` = `x * (1 / 255)`)
+            const float v = __fmul_rn(__fsub_rn(__fmul_rn((float)(level & 255), 1.f / 255.f), 0.5f), 2.f);
+            if constexpr (sizeof(T) == 2) {
+                at(c, y) = __float2half_rn(v);
+            } else {
+                at(c, y) = v;
+            }
         }
     }
 }

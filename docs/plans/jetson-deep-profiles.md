@@ -280,13 +280,25 @@ its card); switching the others measured no wall change.
   one 128 x 256^2 map, about a tenth of the bandwidth). The 8 | C maps now go through `dpt_fused`'s NHWC bilinear
   kernel (same arithmetic): 123.7 -> 96.9 ms, golden passed. Left: about 29 ms of bias / noise adds after the
   modulated convs (fusable into the conv epilogue later).
+- Depth Anything V2-S (robot depth): 518x518 21.5 ms, 1080x1920 41.8 ms, GPU 95-98 % busy. Token GEMMs 14.6 ms at
+  ~7.2 TFLOPS and `flash64_r1_hh` 13.8 ms at ~8 TFLOPS (2442 tokens, 12 layers), against the ~9 TFLOPS the fused
+  GEMMs reach on this board: near its ceiling. A CUDA graph gains nothing (21.5 -> 21.0 ms).
+- D-FINE-S / -N 640x640 (detection): GPU busy only 15.0 / 8.8 ms of 43.8 / 37.4 ms wall (465 / 423 launches). The
+  graph is there but Linux replays it only for measured (ref, input) pairs, and the Orin rows held dfine-n at
+  800x1344 only. With the graph: S 43.8 -> 15.5 ms, N 37.9 -> 9.5 ms. D-FINE N/S/M at 480x640, 720x1280, 1080x1920
+  and 800x1344 queued in `graphs.jsonl` for the Sunday emit. Any camera size outside the profiled set stays eager
+  on Linux (2.8-4x slower here), which is worth a look in the admission policy.
 - PP-OCRv5-mobile 1080x1920 (234 ms, GPU 91 % busy): `dw_nhwc5_f16` 43 ms (x31) was latency-bound on its global
   loads (ncu: long_scoreboard stalls, 33 % occupancy at 103 registers). Each input row is now loaded one row ahead and
   the index math is 32-bit: 6x240x12x673 2.28 -> 1.87 ms, bit-identical. The CTC classifier (18385 classes) is padded
   to 18392 with zero weights and a -inf bias, so cuBLAS takes its aligned fp16 GEMM (4.3 -> 2.5 ms per line batch).
-  Model 234 -> 221.5 ms, server 762 -> 747 ms; goldens pass. Left: fp32-accumulate fused convs in the server
-  (334 ms), the SE `mul` / `avg_pool` elementwise (12.5 ms mobile, 52.5 ms server), `rec_lines_f16` 16.8 ms.
-  x86 / Windows ocr_levels need a rebuild.
+  `rec_lines` (the recogniser batch: OpenCV linear resize + normalise) computed both OpenCV taps, in fp64, for each
+  of its 3 x 48 x width outputs; one thread per column now takes its column taps once and the block's 48 row taps
+  from shared memory: six 61x1900 -> 48x2700 lines 4.77 -> 0.27 ms (16.8 -> ~1 ms per page), bit-identical.
+  Model 234 -> 205.6 ms, server 762 -> ~730 ms; goldens pass. Left: the SE `mul` / `avg_pool` elementwise (12.5 ms
+  mobile, 52.5 ms server). The server's fp32-accumulating conv configs are not the cost they look like: fp16
+  accumulation there gives 730.6 -> 701.8 ms only (Orin's tensor cores accumulate fp32 at nearly the fp16 rate),
+  not worth the precision. x86 / Windows ocr_levels need a rebuild.
 - SAM-ViT-B 1080x1920 (210.7 ms, GPU 99 % busy): fused GEMMs 76 (9 TFLOPS), global-block flash with relative
   positions 51 (4 TFLOPS), `sam_pack` 31.3 (8 windowed blocks). sam_pack ran the 12 x 28 relative dot products per
   token in 8-column chunks: 48 busy threads of 128, the rest idle in the same warps, and 32 KB of static shared

@@ -364,8 +364,8 @@ def rec_lines(
     else:
         out = torch.empty(b, 3, 48, width, dtype=dtype, device=dev)
         name = "rec_lines_f16" if dtype == torch.float16 else "rec_lines"
-    grid = (min(max((3 * 48 * width + 255) // 256, 1), 1024), b, 1)
-    load(dev).launch(name, grid, (256, 1, 1), device_tensor(meta, dtype=torch.int64, device=dev), out, width)
+    grid = ((width + 127) // 128, b, 1)  # one thread per output column
+    load(dev).launch(name, grid, (128, 1, 1), device_tensor(meta, dtype=torch.int64, device=dev), out, width)
     return out
 
 
