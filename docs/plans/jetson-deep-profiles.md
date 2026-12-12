@@ -167,6 +167,14 @@ its card); switching the others measured no wall change.
   instance norms 9.4, dgrad (upsampling) 6.3 + a 3.3 ms layout fold.
 - Goldens (kernels: lineart, lineart-coarse, lineart_anime, anyline) pass on the Orin.
 
+## RT-DETRv2-S COCO (720x1280 image, 640x640 network input)
+
+- 28.3 ms wall, GPU busy 18.2 ms (64 %): launch-bound. The "fp32-accumulate" `fused_conv_kernel<Fused<float>>`
+  (5.15 ms over 23 convs) is cuDNN's runtime-fused conv; on the Orin fp32 accumulation runs at the fp16 rate
+  (`cudnn_hacc._FP32_ARCH`), so it costs nothing over half accumulation.
+- The default run measures the same 28.2 ms because no Orin graph entry is committed yet: graph replay is the gain
+  here (as for D-FINE / RF-DETR / YOLOX), and it lands with the re-measured graph rows of the final pass.
+
 ## D-FINE-n COCO (800x1344, detection)
 
 - 37.1 ms wall, GPU busy 9.7 ms (26 %), 429 kernels: launch-bound. The CUDA graph replay measures 10.1 ms
