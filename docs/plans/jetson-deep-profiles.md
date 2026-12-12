@@ -280,6 +280,13 @@ its card); switching the others measured no wall change.
   one 128 x 256^2 map, about a tenth of the bandwidth). The 8 | C maps now go through `dpt_fused`'s NHWC bilinear
   kernel (same arithmetic): 123.7 -> 96.9 ms, golden passed. Left: about 29 ms of bias / noise adds after the
   modulated convs (fusable into the conv epilogue later).
+- PP-OCRv5-mobile 1080x1920 (234 ms, GPU 91 % busy): `dw_nhwc5_f16` 43 ms (x31) was latency-bound on its global
+  loads (ncu: long_scoreboard stalls, 33 % occupancy at 103 registers). Each input row is now loaded one row ahead and
+  the index math is 32-bit: 6x240x12x673 2.28 -> 1.87 ms, bit-identical. The CTC classifier (18385 classes) is padded
+  to 18392 with zero weights and a -inf bias, so cuBLAS takes its aligned fp16 GEMM (4.3 -> 2.5 ms per line batch).
+  Model 234 -> 221.5 ms, server 762 -> 747 ms; goldens pass. Left: fp32-accumulate fused convs in the server
+  (334 ms), the SE `mul` / `avg_pool` elementwise (12.5 ms mobile, 52.5 ms server), `rec_lines_f16` 16.8 ms.
+  x86 / Windows ocr_levels need a rebuild.
 - SAM-ViT-B 1080x1920 (210.7 ms, GPU 99 % busy): fused GEMMs 76 (9 TFLOPS), global-block flash with relative
   positions 51 (4 TFLOPS), `sam_pack` 31.3 (8 windowed blocks). sam_pack ran the 12 x 28 relative dot products per
   token in 8-column chunks: 48 busy threads of 128, the rest idle in the same warps, and 32 KB of static shared

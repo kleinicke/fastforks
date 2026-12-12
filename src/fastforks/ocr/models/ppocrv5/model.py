@@ -755,6 +755,25 @@ class _FvmDBHead(torch.nn.Module):
         return out
 
 
+def _pad_classes(head: torch.nn.Module) -> None:
+    """Pad the CTC classifier to a multiple of 8 classes: zero weights and a -inf bias (zero probability, never best).
+
+    `softmax_best` of the padded logits is that of the unpadded ones; cuBLAS takes its 16-byte aligned fp16 GEMM
+    instead of the align1 one (Orin, 2016 x 120 -> 18385 classes: 4.3 -> 2.5 ms per line batch).
+    """
+    fc = head.fc
+    k = fc.out_features
+    if k % 8 == 0:
+        return
+    pad = torch.nn.Linear(fc.in_features, k + -k % 8, device=fc.weight.device, dtype=fc.weight.dtype)
+    with torch.no_grad():
+        pad.weight.zero_()
+        pad.weight[:k] = fc.weight
+        pad.bias.fill_(float("-inf"))
+        pad.bias[:k] = fc.bias
+    head.fc = pad
+
+
 class Kernels(Portable):
     """Run the convolution blocks with fused CUDA kernels; the mobile networks' affine blocks folded (`fold_affine`).
 
@@ -795,6 +814,8 @@ class Kernels(Portable):
                 self.det.head = _FvmDBHead(self.det.head)  # ty: ignore[invalid-assignment]
         self.det_graphs = SmallShapeGraphs(super()._detect, pixels=_DETECTOR_GRAPH_PIXELS)
         self.rec.head.logits = True  # the softmax and the greedy step in one pass (`_ctc_best`)
+        if self.dtype == torch.float16 and ctx.device.type == "cuda":
+            _pad_classes(self.rec.head)
         self.rec_graphs = SmallShapeGraphs(super()._recognise, pixels=2**22)
 
     _levels = staticmethod(ocr_levels.levels)
