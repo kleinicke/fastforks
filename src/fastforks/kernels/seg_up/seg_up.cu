@@ -371,6 +371,60 @@ __device__ void up_argmax_rows(const T* __restrict__ s, long long* __restrict__ 
     }
 }
 
+// argmax over all classes of one output pixel from its NT x NT source pixels q, class pairs from global memory
+template <typename T, int NT>
+__device__ __forceinline__ int argmax_pairs(const T* (&q)[NT][NT], int C, const Taps& ty, const Taps& tx) {
+    float best = -INFINITY;
+    int arg = 0;
+    int c = 0;
+    for (; c + 1 < C; c += 2) {
+        float rx[NT], ry[NT];
+#pragma unroll
+        for (int ky = 0; ky < NT; ++ky) {
+            float2 a = ld2(q[ky][0] + c), e = ld2(q[ky][1] + c);
+            float vx = __fmul_rn(tx.w[0], a.x), vy = __fmul_rn(tx.w[0], a.y);
+            vx = fmaf(tx.w[1], e.x, vx);
+            vy = fmaf(tx.w[1], e.y, vy);
+            if (NT == 3) {
+                float2 g = ld2(q[ky][NT - 1] + c);
+                vx = fmaf(tx.w[NT - 1], g.x, vx);
+                vy = fmaf(tx.w[NT - 1], g.y, vy);
+            }
+            rx[ky] = vx;
+            ry[ky] = vy;
+        }
+        float vx = __fmul_rn(ty.w[0], rx[0]), vy = __fmul_rn(ty.w[0], ry[0]);
+        vx = fmaf(ty.w[1], rx[1], vx);
+        vy = fmaf(ty.w[1], ry[1], vy);
+        if (NT == 3) {
+            vx = fmaf(ty.w[NT - 1], rx[NT - 1], vx);
+            vy = fmaf(ty.w[NT - 1], ry[NT - 1], vy);
+        }
+        if (better(vx, best)) {
+            best = vx;
+            arg = c;
+        }
+        if (better(vy, best)) {
+            best = vy;
+            arg = c + 1;
+        }
+    }
+    if (c < C) {  // odd C: the last class alone
+        float r[NT];
+#pragma unroll
+        for (int ky = 0; ky < NT; ++ky) {
+            float v = __fmul_rn(tx.w[0], ld(q[ky][0] + c));
+            v = fmaf(tx.w[1], ld(q[ky][1] + c), v);
+            r[ky] = NT == 3 ? fmaf(tx.w[NT - 1], ld(q[ky][NT - 1] + c), v) : v;
+        }
+        float v = __fmul_rn(ty.w[0], r[0]);
+        v = fmaf(ty.w[1], r[1], v);
+        if (NT == 3) v = fmaf(ty.w[NT - 1], r[NT - 1], v);
+        if (better(v, best)) arg = c;
+    }
+    return arg;
+}
+
 // Labels, pixel variant for channels-last scores (class pairs adjacent in memory and aligned; the caller checks): one
 // thread per output pixel reads the classes of its 2 x 2 (two steps: 3 x 3) source pixels in half2 / float2 pairs
 // straight from global memory (neighbouring output pixels share source pixels: L1 hits), the same fp32 operations in
@@ -390,53 +444,133 @@ __device__ void up_argmax_pix(const T* __restrict__ s, long long* __restrict__ o
         for (int ky = 0; ky < NT; ++ky)
 #pragma unroll
             for (int kx = 0; kx < NT; ++kx) q[ky][kx] = s + b * sb + ty.i[ky] * sy + tx.i[kx] * sx;
+        out[i] = argmax_pairs<T, NT>(q, C, ty, tx);
+    }
+}
+
+// Labels with exact class pruning (integrated GPUs, where the full per-class pass is ALU-bound: SegFormer 150 classes
+// 720 x 1280 on Orin 11 ms). Every output pixel's 1 or 2 resize steps are a convex combination (weights >= 0, sum 1)
+// of the scores in the NT x NT source window starting at its first taps (ty.i[0], tx.i[0]), so a class whose largest
+// score there is below another class's smallest cannot be the argmax. `up_prune_*` (one warp per source cell, lanes
+// over classes): L = max over classes of the window minimum, then the classes whose window maximum reaches L - margin
+// (2e-4 * the largest |score| in the window: far above the fp32 rounding of the 9-tap sum), in ascending order, at
+// most PK of them; more classes, or a non-finite score in the window: -1 (all classes). cand: int16
+// [B * h * w, PK + 1], slot 0 the count. `up_argmax_c*`: one thread per output pixel evaluates only its cell's
+// candidates with `interp` (the same fp32 operations in the same order as the other kernels: bit-identical labels).
+constexpr int PK = 15;
+
+template <typename T, int NT>
+__device__ void up_prune(const T* __restrict__ s, short* __restrict__ cand, int B, int C, int h, int w, long long sb,
+                         long long sc, long long sy, long long sx) {
+    int lane = threadIdx.x & 31;
+    long long n = (long long)B * h * w;
+    long long warps = (long long)gridDim.x * (blockDim.x >> 5);
+    for (long long i = (blockIdx.x * (long long)blockDim.x + threadIdx.x) >> 5; i < n; i += warps) {  // warp per cell
+        int x = (int)(i % w);
+        long long t = i / w;
+        int y = (int)(t % h);
+        int b = (int)(t / h);
+        long long ro[NT], co[NT];
+#pragma unroll
+        for (int k = 0; k < NT; ++k) {
+            ro[k] = min(y + k, h - 1) * sy;
+            co[k] = min(x + k, w - 1) * sx;
+        }
+        const T* p = s + b * sb;
+        float lo = -INFINITY, ab = 0.f;
+        bool finite = true;
+        for (int c = lane; c < C; c += 32) {  // lanes over classes: coalesced for channels-last scores
+            const T* q = p + c * sc;
+            float mn = INFINITY;
+#pragma unroll
+            for (int ky = 0; ky < NT; ++ky)
+#pragma unroll
+                for (int kx = 0; kx < NT; ++kx) {
+                    float v = ld(q + ro[ky] + co[kx]);
+                    finite = finite && isfinite(v);
+                    mn = fminf(mn, v);
+                    ab = fmaxf(ab, fabsf(v));
+                }
+            lo = fmaxf(lo, mn);
+        }
+#pragma unroll
+        for (int d = 16; d; d >>= 1) {
+            lo = fmaxf(lo, __shfl_xor_sync(0xffffffffu, lo, d));
+            ab = fmaxf(ab, __shfl_xor_sync(0xffffffffu, ab, d));
+        }
+        finite = __all_sync(0xffffffffu, finite);
+        float cut = lo - 2e-4f * ab;
+        short* o = cand + i * (PK + 1);
+        int cnt = 0;
+        for (int c0 = 0; c0 < C && finite && cnt <= PK; c0 += 32) {  // warp-uniform loop
+            int c = c0 + lane;
+            float mx = -INFINITY;
+            if (c < C) {
+                const T* q = p + c * sc;
+#pragma unroll
+                for (int ky = 0; ky < NT; ++ky)
+#pragma unroll
+                    for (int kx = 0; kx < NT; ++kx) mx = fmaxf(mx, ld(q + ro[ky] + co[kx]));
+            }
+            bool keep = c < C && mx >= cut;
+            unsigned m = __ballot_sync(0xffffffffu, keep);
+            int pos = cnt + __popc(m & ((1u << lane) - 1u));
+            if (keep && pos < PK) o[1 + pos] = (short)c;
+            cnt += __popc(m);
+        }
+        if (lane == 0) o[0] = (short)(finite && cnt <= PK ? cnt : -1);
+    }
+}
+
+template <typename T, int NT>
+__device__ void up_argmax_cand(const T* __restrict__ s, long long* __restrict__ out, const short* __restrict__ cand,
+                               int B, int C, int h, int w, int M, int N, int H, int W, int steps, long long sb,
+                               long long sc, long long sy, long long sx) {
+    // channels-last scores, pairs aligned: the all-classes fallback reads class pairs (as `up_argmax_pix`)
+    bool pairs = sc == 1 && ((sx | sy | sb) & 1) == 0 && ((uintptr_t)s % (2 * sizeof(T))) == 0;
+    long long n = (long long)B * H * W;
+    for (long long i = blockIdx.x * (long long)blockDim.x + threadIdx.x; i < n; i += (long long)gridDim.x * blockDim.x) {
+        int x = (int)(i % W);
+        long long t = i / W;
+        int y = (int)(t % H);
+        int b = (int)(t / H);
+        Taps ty = taps(y, h, M, H, steps), tx = taps(x, w, N, W, steps);
+        long long ro[3], co[3];
+#pragma unroll
+        for (int k = 0; k < 3; ++k) {
+            ro[k] = ty.i[k] * sy;
+            co[k] = tx.i[k] * sx;
+        }
+        const T* p = s + b * sb;
+        const short* o = cand + (((long long)b * h + ty.i[0]) * w + tx.i[0]) * (PK + 1);
+        int cnt = __ldg(o);
         float best = -INFINITY;
         int arg = 0;
-        int c = 0;
-        for (; c + 1 < C; c += 2) {
-            float rx[NT], ry[NT];
+        if (cnt < 0 && pairs) {
+            const T* q[NT][NT];
 #pragma unroll
-            for (int ky = 0; ky < NT; ++ky) {
-                float2 a = ld2(q[ky][0] + c), e = ld2(q[ky][1] + c);
-                float vx = __fmul_rn(tx.w[0], a.x), vy = __fmul_rn(tx.w[0], a.y);
-                vx = fmaf(tx.w[1], e.x, vx);
-                vy = fmaf(tx.w[1], e.y, vy);
-                if (NT == 3) {
-                    float2 g = ld2(q[ky][NT - 1] + c);
-                    vx = fmaf(tx.w[NT - 1], g.x, vx);
-                    vy = fmaf(tx.w[NT - 1], g.y, vy);
+            for (int ky = 0; ky < NT; ++ky)
+#pragma unroll
+                for (int kx = 0; kx < NT; ++kx) q[ky][kx] = p + ro[ky] + co[kx];
+            arg = argmax_pairs<T, NT>(q, C, ty, tx);
+        } else if (cnt < 0) {
+            for (int c = 0; c < C; ++c) {
+                float v = interp<NT>(p + c * sc, ro, ty, co, tx);
+                if (better(v, best)) {
+                    best = v;
+                    arg = c;
                 }
-                rx[ky] = vx;
-                ry[ky] = vy;
             }
-            float vx = __fmul_rn(ty.w[0], rx[0]), vy = __fmul_rn(ty.w[0], ry[0]);
-            vx = fmaf(ty.w[1], rx[1], vx);
-            vy = fmaf(ty.w[1], ry[1], vy);
-            if (NT == 3) {
-                vx = fmaf(ty.w[NT - 1], rx[NT - 1], vx);
-                vy = fmaf(ty.w[NT - 1], ry[NT - 1], vy);
+        } else {
+            arg = __ldg(o + 1);
+            for (int k = 0; k < cnt; ++k) {
+                int c = __ldg(o + 1 + k);
+                float v = interp<NT>(p + c * sc, ro, ty, co, tx);
+                if (better(v, best)) {
+                    best = v;
+                    arg = c;
+                }
             }
-            if (better(vx, best)) {
-                best = vx;
-                arg = c;
-            }
-            if (better(vy, best)) {
-                best = vy;
-                arg = c + 1;
-            }
-        }
-        if (c < C) {  // odd C: the last class alone
-            float r[NT];
-#pragma unroll
-            for (int ky = 0; ky < NT; ++ky) {
-                float v = __fmul_rn(tx.w[0], ld(q[ky][0] + c));
-                v = fmaf(tx.w[1], ld(q[ky][1] + c), v);
-                r[ky] = NT == 3 ? fmaf(tx.w[NT - 1], ld(q[ky][NT - 1] + c), v) : v;
-            }
-            float v = __fmul_rn(ty.w[0], r[0]);
-            v = fmaf(ty.w[1], r[1], v);
-            if (NT == 3) v = fmaf(ty.w[NT - 1], r[NT - 1], v);
-            if (better(v, best)) arg = c;
         }
         out[i] = arg;
     }
@@ -466,6 +600,23 @@ extern "C" __global__ void __launch_bounds__(128) up_argmax_rf(UP_ARGS(float)) {
     else up_argmax_pix<T, 3>(s, (long long*)out, B, C, h, w, M, N, H, W, steps, sb, sy, sx);
 extern "C" __global__ void up_argmax_ph(UP_ARGS(__half)) { UP_PIX(__half) }
 extern "C" __global__ void up_argmax_pf(UP_ARGS(float)) { UP_PIX(float) }
+#define PRUNE(T) \
+    if (steps == 1) up_prune<T, 2>(s, (short*)cand, B, C, h, w, sb, sc, sy, sx); \
+    else up_prune<T, 3>(s, (short*)cand, B, C, h, w, sb, sc, sy, sx);
+#define PRUNE_ARGS(T) const T *__restrict__ s, void *__restrict__ cand, int B, int C, int h, int w, int steps, \
+                      long long sb, long long sc, long long sy, long long sx
+extern "C" __global__ void up_prune_h(PRUNE_ARGS(__half)) { PRUNE(__half) }
+extern "C" __global__ void up_prune_f(PRUNE_ARGS(float)) { PRUNE(float) }
+#define UP_CAND(T) \
+    if (steps == 1) up_argmax_cand<T, 2>(s, (long long*)out, (const short*)cand, B, C, h, w, M, N, H, W, steps, sb, \
+                                         sc, sy, sx); \
+    else up_argmax_cand<T, 3>(s, (long long*)out, (const short*)cand, B, C, h, w, M, N, H, W, steps, sb, sc, sy, sx);
+extern "C" __global__ void up_argmax_ch(const __half* __restrict__ s, void* __restrict__ out, const void* cand, int B,
+                                        int C, int h, int w, int M, int N, int H, int W, int steps, long long sb,
+                                        long long sc, long long sy, long long sx) { UP_CAND(__half) }
+extern "C" __global__ void up_argmax_cf(const float* __restrict__ s, void* __restrict__ out, const void* cand, int B,
+                                        int C, int h, int w, int M, int N, int H, int W, int steps, long long sb,
+                                        long long sc, long long sy, long long sx) { UP_CAND(float) }
 extern "C" __global__ void up_h(UP_ARGS(__half)) { UP_DISPATCH(__half) }
 extern "C" __global__ void up_f(UP_ARGS(float)) { UP_DISPATCH(float) }
 

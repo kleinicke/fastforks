@@ -3,6 +3,8 @@
 `up_argmax_h` / `_f`: per-pixel class of the scores resized through one or two bilinear steps (PyTorch
 `upsample_bilinear2d`, align_corners=False), without the full-resolution scores (tiles through shared memory;
 `up_argmax_rh` / `_rf`: two steps, rows; `up_argmax_ph` / `_pf`: channels-last scores, one thread per pixel).
+`up_prune_*` + `up_argmax_c*`: exact class pruning (per source cell, the classes that can win anywhere in its
+window, at most `PRUNE_K`), then the argmax over those (integrated GPUs, where the full pass is ALU-bound).
 `up_h` / `_f`: the resized scores themselves (float32 NCHW), with the same per-pixel math, so the labels-only call
 equals the argmax of the logits call.
 `up_add_h` / `up_add8_h` (via `up_add`): `relu?(base + resize(z))` in fp16 NHWC, the HRNet fuse-layer and SegFormer
@@ -30,12 +32,17 @@ SIGNATURES = {
     "up_argmax_rf": _SIG,
     "up_argmax_ph": _SIG,
     "up_argmax_pf": _SIG,
+    "up_argmax_ch": "ppp" + "iiiiiiiii" + "llll",
+    "up_argmax_cf": "ppp" + "iiiiiiiii" + "llll",
+    "up_prune_h": "pp" + "iiiii" + "llll",
+    "up_prune_f": "pp" + "iiiii" + "llll",
     "up_h": _SIG,
     "up_f": _SIG,
     "up_add_h": "ppp" + "i" * 10,
     "up_add8_h": "ppp" + "i" * 10,
 }
 
+PRUNE_K = 15  # candidates per source cell of up_prune_* (seg_up.cu PK)
 _V8 = 8  # channels per thread of up_add8_h
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 

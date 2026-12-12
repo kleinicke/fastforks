@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import functools
 import re
 import sys
 from typing import TYPE_CHECKING
@@ -258,6 +259,15 @@ def _fused(scores: torch.Tensor, sizes: Sequence[Sequence[int]]) -> bool:
 _PIX_ARGMAX = {1}
 
 
+@functools.cache
+def _prune(device: torch.device) -> bool:
+    """Exact class pruning before the argmax (`up_prune_*`): integrated GPUs, where the full pass is ALU-bound.
+
+    measured: Orin, SegFormer-b0 150 fp16 classes 128 x 228 -> 512 x 910 -> 720 x 1280: 2.37 vs 11.0 ms.
+    """
+    return torch.cuda.get_device_properties(device).is_integrated
+
+
 def _launch(scores: torch.Tensor, sizes: Sequence[Sequence[int]], *, argmax: bool) -> torch.Tensor:
     from fastforks.kernels import seg_up  # noqa: PLC0415 - kernels backend only
 
@@ -271,6 +281,14 @@ def _launch(scores: torch.Tensor, sizes: Sequence[Sequence[int]], *, argmax: boo
     args = (scores, out, b, c, h, w, m, n, oh, ow, len(sizes), *scores.stride())
     sb, _, sy, sx = scores.stride()
     pairs = scores.stride(1) == 1 and (sb | sy | sx) % 2 == 0 and scores.data_ptr() % (2 * scores.element_size()) == 0
+    if argmax and c > seg_up.PRUNE_K and _prune(scores.device):  # candidates per source cell, then their argmax
+        cand = torch.empty((b * h * w, seg_up.PRUNE_K + 1), device=scores.device, dtype=torch.int16)
+        lib = seg_up.load(scores.device)
+        lib.launch(
+            "up_prune_" + dt, *kernels.linear(b * h * w * 32), scores, cand, b, c, h, w, len(sizes), *scores.stride()
+        )
+        lib.launch("up_argmax_c" + dt, *kernels.linear(b * oh * ow), scores, out, cand, *args[2:])
+        return out
     if not argmax:  # one thread per pixel
         grid = kernels.linear(b * oh * ow)
         name = "up_" + dt

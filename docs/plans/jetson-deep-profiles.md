@@ -102,6 +102,17 @@ its card); switching the others measured no wall change.
 - Integrated GPUs unfold only from 128 channels: 51.7 -> 44.9 ms, golden passes. Left: cuDNN 5x5 / small convs
   9 ms, the descriptor sgemm 4.5, bn_relu 3.3.
 
+## SegFormer-b0 ADE20K (720x1280 labels, 150 classes)
+
+- 31.8 ms wall, 25.9 ms GPU; the fused upsample + argmax (`up_argmax_rh`) alone 11.0 ms: 150 classes x 4 taps per
+  output pixel, ALU-bound on 8 SMs.
+- Exact class pruning on integrated GPUs (`up_prune_*` + `up_argmax_c*`): per source cell, the classes whose
+  window maximum reaches the best window minimum (less a 2e-4 relative margin for the fp32 rounding) are the only
+  ones that can win anywhere in the cell; mostly 1-5 of 150. Labels bit-identical (0 pixels differ); cells with more
+  than 15 candidates or non-finite scores take the full pass.
+- 720p 11.0 -> 2.37 ms, 1080p 14.9 -> 3.59 ms. Worst case (random scores, every cell overflows) 13.3 / 26.3 ms.
+  Segmentation goldens (kernels mode) 16 passed.
+
 ## Golden misses on the Orin (same values on the old kernels, so not from this work)
 
 xfeat portable (keypoint recall 0.9969 vs 0.999: TF32 cuDNN; kernels mode runs IEEE FP32 and passes),
