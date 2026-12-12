@@ -118,6 +118,10 @@ its card); switching the others measured no wall change.
 - 380 ms; the warp-per-pixel 9 x 9 lookup (`corr_lookup_c128_r4_l1`) 86 ms over 9 calls.
 - The tensor-core tile lookup RAFT-large uses, instantiated for one level, C = 128, radius 4
   (`corr_tile_c128_r4_l1`): 378 -> 317 ms, goldens 3 passed. Needs a raft_flow manifest rebuild + `--record`.
+- MegaFlow takes the same kernel: 540x960 pair 2795 -> 2727 ms (DINOv2-bound); its flow moves by mean 0.0002 /
+  max 0.0034 px (no MegaFlow golden on the Jetson: the x86 `--record` run checks it). MegaFlow on the Orin
+  intermittently dies on PyTorch's `NVML_SUCCESS == r` allocator assert (a failed cudaMalloc; NVML is absent on
+  Jetson), old lookup and new alike.
 
 ## Golden misses on the Orin (same values on the old kernels, so not from this work)
 
