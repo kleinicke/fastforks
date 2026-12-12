@@ -12,12 +12,16 @@ class _SwinB(SwinTransformer):
     def forward(self, x):
         x = self.patch_embed(x)
         wh, ww = x.size(2), x.size(3)
-        outs = [x.contiguous()]
+        # fastforks: `_out_channels_last` (kernels, channels-last context modules) returns the outputs as channels-last
+        # views of the patch embedding / NHWC tokens: the context modules read them channels-last anyway
+        cl = getattr(self, "_out_channels_last", False)
+        outs = [x if cl else x.contiguous()]
         x = x.flatten(2).transpose(1, 2)
         for i, layer in enumerate(self.layers):
             x_out, h, w, x, wh, ww = layer(x, wh, ww)
             x_out = getattr(self, f"norm{i}")(x_out)
-            outs.append(x_out.view(-1, h, w, self.num_features[i]).permute(0, 3, 1, 2).contiguous())
+            out = x_out.view(-1, h, w, self.num_features[i]).permute(0, 3, 1, 2)
+            outs.append(out if cl else out.contiguous())
         return tuple(outs)
 
 
