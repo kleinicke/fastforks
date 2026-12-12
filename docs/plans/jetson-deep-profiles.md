@@ -184,6 +184,22 @@ its card); switching the others measured no wall change.
   cards: BiRefNet 693.8 -> 590.3 ms (-14.9 %), BEN2 538.5 -> 476.8 ms (-11.5 %), peak reserved unchanged. Orin
   goldens pass (birefnet, ben2, inspyrenet); rmbg-2.0's weights are gated on Hugging Face, same network as birefnet.
 
+## Gated kernel libraries on the Orin (A/B, card list + one library)
+
+| model, input | library | base | with library | output |
+|---|---|---|---|---|
+| hrnet-w32 1080x1920 | halo_conv | 66.8 ms | 60.1 ms (-10 %) | bit-equal |
+| dfine-n-coco 800x1344 | dw_conv | 37.8 ms | 37.3 ms (-1.3 %) | bit-equal |
+| convnext_tiny 224x224 | dw_conv | 11.0 ms | 10.7 ms | max diff 4.3e-3 |
+| rtmpose-t 1080x1920 | dw_conv | 13.0 ms | 13.0 ms | bit-equal |
+| ben2 1080x1920 (+ swin_attn) | attn128 | 476.3 ms | 480.9 ms | max diff 2.0e-2 |
+
+- Switched on: halo_conv in the HRNet card, dw_conv in the D-FINE card (Orin GPU goldens pass for all 10
+  variants). attn128 stays off: its desktop gain is GeForce's half-rate fp32-accumulate mma, which the Orin
+  doesn't have. ConvNeXt / RTMPose: no worthwhile change.
+- Bookkeeping: `test_kernels_validated` fails for the newly listed libraries until the x86 goldens are
+  re-run with `--record` for birefnet, ben2, inspyrenet, hrnet and dfine.
+
 ## D-FINE-n COCO (800x1344, detection)
 
 - 37.1 ms wall, GPU busy 9.7 ms (26 %), 429 kernels: launch-bound. The CUDA graph replay measures 10.1 ms
