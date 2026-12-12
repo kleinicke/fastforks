@@ -245,6 +245,10 @@ its card); switching the others measured no wall change.
   iterations, ~4 TFLOP/s fp16 with fp32 accumulation). `flow_head_out_br` (the 256 -> 1 3x3 head, a warp per pixel,
   9 reads of each 512-byte fh pixel) was 19 ms: now a warp per 16-pixel row run (3 reads per pixel, same sum order,
   output bit-equal), 409.1 -> 399.6 ms; goldens 3 passed. Needs a raft manifest rebuild + `--record` on x86.
+- Real-ESRGAN x4plus 256x256 (400 ms): the sr_conv trunk is 364 ms (~6 TFLOP/s). The full-resolution tail ran
+  conv_hr's bias as a broadcast `add_` (3 ms per 464 x 1024 band) plus `leaky_relu_`: now cuDNN's bias plan or
+  `sr_ops.bias_activation` as the conv epilogue, output bit-equal. x4plus 400.6 -> 393.8 ms, anime-6b 132.1 -> 125.3
+  ms. Python only, no rebuild.
 
 ## YuNet / RTMO (720x1280, rejected tweaks)
 

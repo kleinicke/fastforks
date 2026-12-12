@@ -47,7 +47,21 @@ def _upsample(m: RRDBNet, feature: torch.Tensor, ups: _Ups | None = None) -> tor
         y = feature
         for w, b in ups:
             y = sr_ops.deconv_gather(cudnn_hacc.conv_half_acc(y, w, None, (1, 1), (1, 1)), b, leaky=True)
+        # conv_hr's bias (where cuDNN's plan has none) and LeakyReLU in one pass: the broadcast add_ alone took 3 ms
+        # per 64-channel 464 x 1024 band on the Orin; same fp16 roundings as add_ + leaky_relu_
+        c = m.conv_hr
+        y = cudnn_hacc.conv_half_acc(
+            y, c.weight, c.bias, c.padding, c.stride, c.dilation, fuse_bias=True, epilogue=_bias_lrelu
+        )
+        return m.conv_last(y)
     return m.conv_last(m.lrelu(m.conv_hr(y)))
+
+
+def _bias_lrelu(y: torch.Tensor, bias: torch.Tensor | None) -> None:
+    if bias is None:
+        F.leaky_relu_(y, 0.2)
+    else:
+        sr_ops.bias_activation(y, bias)
 
 
 def _upsample_stripes(m: RRDBNet, feature: torch.Tensor, ups: _Ups | None = None) -> torch.Tensor:
