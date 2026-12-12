@@ -35,7 +35,9 @@ is timed once per depth-slab family; a 16-slice slab is timed with one run per p
 
 cuDNN older than 9.10 (JetPack 6's 9.3 on a Jetson Orin): cuDNN's first heuristic plan is poor there, so every conv
 is tuned as with `tune=True` (a bias is added after the conv, not in a conv + bias plan): realplksr at 512 x 512 runs
-1.03 s instead of 2.75 s (portable: 2.21 s). Transposed convs are tuned the same way.
+1.03 s instead of 2.75 s (portable: 2.21 s). Transposed convs are tuned the same way. The tuned plan of a conv or
+transposed conv is then also timed against torch's own conv, which runs the geometry where it is faster (fp32
+accumulation costs nothing extra on Orin; `_torch_wins`).
 
 Per-shape dispatch: by default (`BUILD_AFTER = 0`) a geometry (shapes + strides) gets its plan on its first call, so
 every call of a model returns the same output, the first call at a new size included (it pays the plan builds: ~1-13
@@ -195,6 +197,8 @@ class CudnnHalfConv:
         self._stream = -1  # the stream the handle is bound to
         # the handle's stream binding + execute, and the plan caches, are shared by all threads
         self._lock = threading.Lock()
+        # tune-all hosts: geometry -> torch's conv timed faster than the tuned plan (Jetson Orin, see the docstring)
+        self._torch_faster: dict[tuple[Any, ...], bool] = {}
 
     def _build(  # noqa: PLR0913 - one geometry: shapes, output strides, padding, stride, dilation, kind
         self,
@@ -450,6 +454,35 @@ class CudnnHalfConv:
             note_fallback("cudnn_hacc", f"{key[0]} {' '.join(map(str, key[1:3]))}")
         return e
 
+    def _torch_wins(
+        self, key: tuple[Any, ...], e: _Plan, x: torch.Tensor, w: torch.Tensor, run_torch: Callable[[], object]
+    ) -> bool:
+        """Tune-all hosts: True if torch's conv of `key` was timed faster than its tuned plan (timed once per geometry).
+
+        On a Jetson Orin fp32 accumulation runs at the fp16 rate, so the half-accumulate plans gain nothing over
+        cuDNN's own conv, and torch's picks are faster for some geometries: RIFE 4.25 at 1080p took 183 ms with every
+        conv as a plan, 166 ms with torch's convs. Under CUDA graph capture an untimed geometry keeps its plan.
+        """
+        if (won := self._torch_faster.get(key)) is not None:
+            return won
+        if torch.cuda.is_current_stream_capturing():
+            return False
+        y = torch.empty(e.out_shape, device=x.device, dtype=x.dtype, memory_format=_memory_format(x.dim()))
+        stream = torch.cuda.current_stream()
+        times = []
+        for run in (lambda: self._execute(e, x, w, y), run_torch):
+            run()  # warm-up (torch's first call picks its algorithm)
+            start, end = torch.cuda.Event(enable_timing=True), torch.cuda.Event(enable_timing=True)
+            start.record(stream)
+            for _ in range(TUNE_REPS):
+                run()
+            end.record(stream)
+            times.append((start, end))
+        end.synchronize()
+        plan_ms, torch_ms = (s.elapsed_time(e) for s, e in times)
+        won = self._torch_faster[key] = torch_ms < plan_ms
+        return won
+
     def _defer(self, key: tuple[Any, ...]) -> bool:
         """Count one call of a geometry without a plan; True: run it as a torch convolution this time."""
         if BUILD_AFTER <= 0 or torch.cuda.is_current_stream_capturing():
@@ -541,6 +574,12 @@ class CudnnHalfConv:
         geometry = (x.shape, w.shape, w.stride(), tuple(padding), tuple(stride), dil, x.device.index)
         key = ("conv_bias" if fuse else "conv_tuned" if tune else "conv", *geometry)
         e = self._plan(key, lambda: self._build(x, w, None, padding, stride, dilation=dil, bias=fuse, tune=scratch()))
+        if (
+            isinstance(e, _Plan)
+            and self._tune_all
+            and self._torch_wins(key, e, x, w, lambda: _torch_conv(x, w, None, padding, stride, dil))
+        ):
+            e = None
         if not isinstance(e, _Plan):
             y = _torch_conv(x, w, b, padding, stride, dil).contiguous(memory_format=mf)
             if epilogue is not None:
@@ -586,8 +625,14 @@ class CudnnHalfConv:
         e = self._plan(
             key, lambda: self._build(x, w, None, padding, stride, dgrad=True, output_padding=op, tune=scratch())
         )
+        deconv = F.conv_transpose2d if x.dim() == 4 else F.conv_transpose3d  # noqa: PLR2004 - NCHW
+        if (
+            isinstance(e, _Plan)
+            and self._tune_all
+            and self._torch_wins(key, e, x, w, lambda: deconv(x, w, None, stride, padding, op))
+        ):
+            e = None
         if not isinstance(e, _Plan):
-            deconv = F.conv_transpose2d if x.dim() == 4 else F.conv_transpose3d  # noqa: PLR2004 - NCHW
             return deconv(x, w, None, stride, padding, op).contiguous(memory_format=mf)
         y = torch.empty(e.out_shape, device=x.device, dtype=x.dtype, memory_format=mf)
         self._execute(e, x, w, y)

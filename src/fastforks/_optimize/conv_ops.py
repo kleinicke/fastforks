@@ -19,7 +19,7 @@ from fastforks._core.kernels import current_stream, note_fallback
 from fastforks.kernels import fvm_conv
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
     from fastforks.kernels.fvm_conv import FvmLibrary
 
@@ -427,7 +427,8 @@ def lin(
     `fastforks._core.half.graph_sized()` a GEMM of at most `LIN_GRAPH_ROWS` rows runs as `F.linear` + epilogue
     (in a replayed CUDA graph the launches cost nothing and cuBLAS wins there; `shared.libnet.features.Kernels`
     enters it for every call small enough for a graph, eager or captured, so the two agree); inside
-    `fastforks._core.half.cublas_gemms()` every GEMM does. cuBLAS accumulates as the caller's flag says.
+    `fastforks._core.half.cublas_gemms()` every GEMM does. cuBLAS accumulates as the caller's flag says. On a Jetson
+    Orin every other shape is timed once both ways and runs the faster (`_cublas_faster`).
     """
     sh = x.shape
     k = sh[-1]
@@ -441,6 +442,64 @@ def lin(
         # cuBLAS: faster there (coarse fused tile grid; no launch cost in a graph), or asked for; accumulates as
         # the cuBLAS flag says (fp16 inside `fp16_accumulate`). A dispatch, not a fallback.
         return _lin_cublas(x, w4, b, res, act)
+    if x.is_cuda and _lin_timed(x.device) and _cublas_faster(x, w4, b, res, act):
+        return _lin_cublas(x, w4, b, res, act)
+    return _lin_fused(x, w4, b, res, act)
+
+
+_LIN_TIMED = {(8, 7)}  # compute capabilities whose GEMM path is timed per shape (`lin`): Jetson Orin
+_TIMED: dict[int, bool] = {}
+_CHOICE: dict[tuple[int, ...], bool] = {}  # (device, rows, K, N, bias, residual, act) -> cuBLAS faster
+
+
+def _lin_timed(dev: torch.device) -> bool:
+    i = dev.index if dev.index is not None else torch.cuda.current_device()
+    if i not in _TIMED:
+        _TIMED[i] = torch.cuda.get_device_capability(i) in _LIN_TIMED
+    return _TIMED[i]
+
+
+def _cublas_faster(
+    x: torch.Tensor, w4: torch.Tensor, b: torch.Tensor | None, res: torch.Tensor | None, act: int
+) -> bool:
+    """Whether cuBLAS + epilogue beats the fused GEMM at this shape: timed on its first call, then cached.
+
+    On a Jetson Orin fp32 accumulation runs at the fp16-accumulate rate, so the fused kernel's only edge is the
+    epilogue launch it saves, and cuBLAS's tile choice wins at some shapes and loses at others with no size rule
+    (ViT-B GEMMs: from 0.47x to 1.42x). During a CUDA graph capture an untimed shape keeps the fused kernel.
+    """
+    dev = x.device.index if x.device.index is not None else torch.cuda.current_device()
+    k = x.shape[-1]
+    key = (dev, x.numel() // k, k, w4.shape[0], b is not None, res is not None, act)
+    hit = _CHOICE.get(key)
+    if hit is not None:
+        return hit
+    if torch.cuda.is_current_stream_capturing():
+        return False
+
+    def ms(f: Callable[[], torch.Tensor]) -> float:
+        f()
+        s, e = torch.cuda.Event(enable_timing=True), torch.cuda.Event(enable_timing=True)
+        s.record()
+        for _ in range(3):
+            f()
+        e.record()
+        e.synchronize()
+        return s.elapsed_time(e)
+
+    fused = ms(lambda: _lin_fused(x, w4, b, res, act))
+    cublas = ms(lambda: _lin_cublas(x, w4, b, res, act))
+    _CHOICE[key] = cublas < fused
+    return _CHOICE[key]
+
+
+def _lin_fused(
+    x: torch.Tensor, w4: torch.Tensor, b: torch.Tensor | None, res: torch.Tensor | None, act: int
+) -> torch.Tensor:
+    sh = x.shape
+    k = sh[-1]
+    x2 = x.reshape(-1, k)
+    m = x2.shape[0]
     kk = w4.shape[0]
     if (  # the common case (contiguous fp16 rows, channels-last 1x1 weight): the fused conv on the rows directly
         k != _C8

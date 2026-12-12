@@ -28,6 +28,13 @@ def conv() -> cudnn_hacc.CudnnHalfConv:
 
 
 @pytest.fixture
+def untuned(conv: cudnn_hacc.CudnnHalfConv) -> cudnn_hacc.CudnnHalfConv:
+    """`conv` with cuDNN's first plans, as on cuDNN >= 9.10 (an older cuDNN tunes every conv and fuses no bias)."""
+    conv._tune_all = False
+    return conv
+
+
+@pytest.fixture
 def deferred(monkeypatch: pytest.MonkeyPatch) -> None:
     """The optional deferral: a new geometry runs on torch in its first 3 model calls."""
     monkeypatch.setattr(cudnn_hacc, "BUILD_AFTER", 3)
@@ -410,6 +417,7 @@ def test_no_workspace_stays_resident() -> None:
     cudnn_hacc.load(torch.device("cuda"))
     gc.collect()
     torch.cuda.empty_cache()
+    torch.ones(8, 8, device="cuda") @ torch.ones(8, 8, device="cuda")  # cuBLAS's own workspace (torch's 1x1 convs)
     base = torch.cuda.memory_allocated()
     a = stereo.load("las2-s@1", mode="kernels", device="cuda")
     a(*(torch.rand(1, 3, 384, 640, device="cuda") for _ in range(2)))
@@ -430,7 +438,7 @@ def test_no_workspace_stays_resident() -> None:
     ],
 )
 def test_bias_in_the_plan_matches_conv_then_add(  # noqa: PLR0913, PLR0917 - one geometry per case
-    conv: cudnn_hacc.CudnnHalfConv,
+    untuned: cudnn_hacc.CudnnHalfConv,
     x: tuple[int, ...],
     k: int,
     r: int,
@@ -438,6 +446,7 @@ def test_bias_in_the_plan_matches_conv_then_add(  # noqa: PLR0913, PLR0917 - one
     stride: tuple[int, ...],
 ) -> None:
     """`fuse_bias`: an fp16 bias added in a conv + bias plan ~ the conv plan followed by an fp16 `add_`."""
+    conv = untuned
     nd = len(x) - 2
     mf = CL if nd == 2 else torch.channels_last_3d
     g = torch.Generator("cuda").manual_seed(2)
@@ -449,7 +458,8 @@ def test_bias_in_the_plan_matches_conv_then_add(  # noqa: PLR0913, PLR0917 - one
     fused = [e for key, e in conv._plans.items() if key[0] == "conv_bias"]
     assert len(fused) == 1
     assert isinstance(fused[0], cudnn_hacc._Plan)
-    if nd == 2:  # cuDNN has precompiled conv + bias plans for 2-D convs
+    # cuDNN has precompiled conv + bias plans for 2-D convs (9.3, JetPack 6's, has none: conv plan + `add_`)
+    if nd == 2 and cudnn_hacc._backend.version() >= cudnn_hacc._TUNE_ALL_BELOW:
         assert fused[0].bias
     want = conv.conv(xt, wt, b, pad, stride)  # the conv plan, then `add_`
     assert [key[0] for key in conv._plans] == ["conv_bias", "conv"]
@@ -462,10 +472,11 @@ def test_bias_in_the_plan_matches_conv_then_add(  # noqa: PLR0913, PLR0917 - one
 @pytest.mark.parametrize(("cin", "cout", "r"), [(64, 1, 1), (32, 1, 1), (3, 64, 3), (64, 4, 3)])
 @torch.inference_mode()
 def test_bias_not_fused_for_channels_off_the_multiple_of_8(
-    conv: cudnn_hacc.CudnnHalfConv, cin: int, cout: int, r: int
+    untuned: cudnn_hacc.CudnnHalfConv, cin: int, cout: int, r: int
 ) -> None:
     """cuDNN's conv + bias engines for such channel counts sum in plain fp16 (2-3x the conv plan's error, GeoCalib's
     golden failed): `fuse_bias` runs them as the conv plan + `add_`, bit-identical to the unfused call."""
+    conv = untuned
     g = torch.Generator("cuda").manual_seed(3)
     xt = (2 * torch.randn((1, cin, 96, 128), device="cuda", generator=g)).half().contiguous(memory_format=CL)
     wt = torch.randn((cout, cin, r, r), device="cuda", generator=g).half().contiguous(memory_format=CL)
