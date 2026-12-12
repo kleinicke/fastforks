@@ -6,7 +6,10 @@ import torch
 
 from fastforks._core.kernels import cubin_library, linear
 
-SIGNATURES = {"deform_sample": "ppppppiiiiiil"}
+SIGNATURES = {"deform_sample": "ppppppiiiiiil", "deform_sample8": "ppppppiiiiiil"}
+_VEC = 8  # channels per lane of deform_sample8
+_VEC_LEVELS = 8
+_VEC_INDEX = 1 << 30
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 
 
@@ -34,13 +37,21 @@ def sample(value, shapes, shapes_list, start, loc, weights, step):  # noqa: ANN0
     out = value.new_empty((batch, queries, heads * channels))
     if not out.numel():
         return out
+    value, loc = value.contiguous(), loc.contiguous()
+    # Same operations per channel either way (bit-identical): 8 channels per lane where the layout allows
+    vec = (
+        channels % _VEC == 0
+        and levels <= _VEC_LEVELS
+        and value.data_ptr() % 16 == 0
+        and max(out.numel(), loc.numel()) < _VEC_INDEX
+    )
     load(value.device).launch(
-        "deform_sample",
-        *linear(out.numel()),
-        value.contiguous(),
+        "deform_sample8" if vec else "deform_sample",
+        *(linear(out.numel() // _VEC, 128) if vec else linear(out.numel())),
+        value,
         shapes.contiguous(),
         start.contiguous(),
-        loc.contiguous(),
+        loc,
         weights.contiguous(),
         out,
         length,

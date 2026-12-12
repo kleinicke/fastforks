@@ -740,7 +740,8 @@ def test_convex_flow_upsampling(factor):
 
 
 @pytest.mark.gpu
-def test_multiscale_deformable_sampling():
+@pytest.mark.parametrize("channels", [12, 16, 32])  # 12: the per-channel kernel; 16, 32: deform_sample8
+def test_multiscale_deformable_sampling(channels):
     if not torch.cuda.is_available():
         pytest.skip("no CUDA")
     module = importlib.import_module("fastforks.kernels.msda")
@@ -750,7 +751,7 @@ def test_multiscale_deformable_sampling():
     sizes = shapes.prod(1)
     starts = torch.cat((sizes.new_zeros(1), sizes.cumsum(0)[:-1]))
     args = {"dtype": torch.float16, "device": "cuda"}
-    value = torch.randn(2, sum(h * w for h, w in levels), 4, 16, **args)
+    value = torch.randn(2, sum(h * w for h, w in levels), 4, channels, **args)
     locations = torch.rand(2, 19, 4, len(levels), 4, 2, **args) * 1.2 - 0.1
     weights = torch.randn(2, 19, 4, len(levels), 4, **args)
     weights = weights.flatten(-2).softmax(-1).reshape_as(weights)
