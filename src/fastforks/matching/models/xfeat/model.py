@@ -122,15 +122,17 @@ class Portable(Runner):
         return Forward(self.net, lambda net, image1, image2: net(image1, image2))
 
 
-def _conv_step(conv: nn.Conv2d) -> tuple[int, torch.Tensor, nn.Conv2d]:
-    """How `_dense` runs `conv` at IEEE FP32: cuDNN, im2col + GEMM (wide 3 x 3), or a GEMM (1 x 1)."""
+def _conv_step(conv: nn.Conv2d, wide: int) -> tuple[int, torch.Tensor, nn.Conv2d]:
+    """How `_dense` runs `conv` at IEEE FP32: cuDNN, im2col + GEMM (3 x 3 from `wide` channels), or a GEMM (1 x 1)."""
     plain = conv.stride == conv.dilation == (1, 1) and conv.groups == 1
     if plain and conv.kernel_size == (1, 1) and conv.padding == (0, 0):
         return _GEMM, conv.weight.reshape(conv.out_channels, -1), conv
     # cuDNN's heuristic picks 0.15-1.2 ms FP32 algorithms with 29-217 MB workspace for these 3 x 3 convolutions;
     # im2col + an FP32 GEMM is 2-7x faster and closer to FP64 (results/xfeat_kspeed/alts.jsonl). Below 64 channels
-    # the im2col buffer outgrows cuDNN's direct kernels at high resolution.
-    if plain and conv.kernel_size == (3, 3) and conv.padding == (1, 1) and conv.in_channels >= 64:  # noqa: PLR2004
+    # the im2col buffer outgrows cuDNN's direct kernels at high resolution. Jetson Orin (768 x 1024): cuDNN's FP32
+    # Winograd runs the 64-channel ones 3x faster at the same error against FP64 (1/8 scale 0.53 vs 1.56 ms), but
+    # picks FFT for the 128-channel ones (2.67 vs 0.34 ms).
+    if plain and conv.kernel_size == (3, 3) and conv.padding == (1, 1) and conv.in_channels >= wide:
         return _UNFOLD, conv.weight.reshape(conv.out_channels, -1), conv
     return _CUDNN, conv.weight, conv
 
@@ -139,16 +141,16 @@ _CUDNN, _GEMM, _UNFOLD = range(3)
 _Step = tuple[tuple[int, torch.Tensor, nn.Conv2d], BasicLayer | None, bool]
 
 
-def _steps(block: nn.Sequential) -> list[_Step]:
+def _steps(block: nn.Sequential, wide: int) -> list[_Step]:
     """(convolution, its BasicLayer for BatchNorm + ReLU, sigmoid) per layer of one XFeat block."""
     out: list[_Step] = []
     for layer in block:
         if isinstance(layer, BasicLayer):
             conv, bn, _ = layer.layer
             layer.register_buffer("invstd", (bn.running_var + bn.eps).sqrt().reciprocal(), persistent=False)
-            out.append((_conv_step(conv), layer, False))
+            out.append((_conv_step(conv, wide), layer, False))
         elif isinstance(layer, nn.Conv2d):
-            out.append((_conv_step(layer), None, False))
+            out.append((_conv_step(layer, wide), None, False))
         elif isinstance(layer, nn.Sigmoid):
             out.append((*out.pop()[:2], True))
         elif not isinstance(layer, nn.AvgPool2d):
@@ -221,7 +223,9 @@ class Kernels(Portable):
         extractor = self.net.xfeat
         net = extractor.net
         blocks = "skip1 block1 block2 block3 block4 block5 block_fusion heatmap_head keypoint_head"
-        net.steps = {name: _steps(getattr(net, name)) for name in blocks.split()}
+        dev = torch.device(ctx.device)
+        wide = 128 if dev.type == "cuda" and torch.cuda.get_device_properties(dev).is_integrated else 64
+        net.steps = {name: _steps(getattr(net, name), wide) for name in blocks.split()}
         net.bn_relu = keypoint_nms.BnRelu(ctx.device)
         override(net, _dense)
         # Linux replays the graph only where linux_graph_defaults admits the measured workload.

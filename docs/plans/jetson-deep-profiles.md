@@ -93,8 +93,18 @@ its card); switching the others measured no wall change.
 - At 256x192 (one crop) the network is launch-bound (25 ms wall, 10 ms GPU); CUDA graphs replay only approved
   exact workloads on Linux.
 
+## XFeat (768x1024 pair, feature matching)
+
+- The stored rows (kernels 79.5 vs portable 72.0 ms) are stale: now kernels 51.7, portable 54.5.
+- Kernels mode runs IEEE FP32 (TF32 flips keypoints) with the wide 3x3 convs as im2col + sgemm: 14 calls 13.3 ms.
+  Per layer on the Orin: 64 channels at 1/8 and 1/16 scale 1.56 / 0.42 ms unfolded vs 0.53 / 0.15 ms in cuDNN's
+  FP32 Winograd (same error against FP64); 128 channels at 1/32 0.34 ms unfolded vs 2.67 ms (cuDNN picks FFT).
+- Integrated GPUs unfold only from 128 channels: 51.7 -> 44.9 ms, golden passes. Left: cuDNN 5x5 / small convs
+  9 ms, the descriptor sgemm 4.5, bn_relu 3.3.
+
 ## Golden misses on the Orin (same values on the old kernels, so not from this work)
 
+xfeat portable (keypoint recall 0.9969 vs 0.999: TF32 cuDNN; kernels mode runs IEEE FP32 and passes),
 depth-anything-v2-metric-hypersim-s (depth mean |diff| 0.00117 vs 0.0011), megaloc (descriptor 0.0219 vs 0.021),
 sam-hq-vit-b (pred_masks 0.00370 vs 0.0036). Tolerances left unchanged.
 
