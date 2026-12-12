@@ -45,6 +45,15 @@ def test_reflect_pad(shape: tuple[int, ...], p: int) -> None:
     assert torch.equal(out, torch.nn.functional.pad(x, (p,) * 4, mode="reflect"))
 
 
+@pytest.mark.parametrize("shape", [(1, 64, 37, 53), (2, 8, 5, 3)])
+def test_bias_relu(shape: tuple[int, ...]) -> None:
+    torch.manual_seed(0)
+    x = torch.randn(shape, device="cuda").half().contiguous(memory_format=torch.channels_last)
+    bias = torch.randn(shape[1], device="cuda").half()
+    want = x.clone().add_(bias.view(1, -1, 1, 1)).relu_()
+    assert torch.equal(fft_layout.bias_relu_(x, bias), want)
+
+
 def test_rejects_wrong_layout() -> None:
     x = torch.randn(1, 8, 4, 4, device="cuda").half()  # NCHW, not channels-last
     with pytest.raises(ValueError, match="channels-last"):
@@ -63,3 +72,5 @@ def test_spectrum_rows_round_trip(shape: tuple[int, ...]) -> None:
     out = fft_layout.rows_to_spectrum(rows, bias, 16.0)
     want = (rows.float() * 16 + bias).relu().view(b, h, w, c, 2).permute(0, 3, 1, 2, 4).contiguous()
     assert torch.equal(torch.view_as_real(out), want)
+    post = fft_layout.rows_to_spectrum(rows, bias, 16.0, 0.25)  # a power of two: exact
+    assert torch.equal(torch.view_as_real(post), want * 0.25)

@@ -12,10 +12,14 @@
 //   grid (ceil(c / 32), ceil(p / 32), b), block (32, 8).
 // spectrum_to_rows: complex64 (b, c, p) -> half2 (b, p, c) times `scale` (a power of two: exact): the rfft's
 //   spectrum as the rows of the spectral 1x1 conv's GEMM (input channel 2 * ch + re / im, as upstream's permute).
-// rows_to_spectrum: half2 (b, p, c) (the GEMM's output rows) -> complex64 (b, c, p) with `relu(v * scale + bias)`.
+// rows_to_spectrum: half2 (b, p, c) (the GEMM's output rows) -> complex64 (b, c, p) with `relu(v * scale + bias) * post`
+//   (post > 0: an unnormalised inverse FFT's 1 / sqrt(n)).
 //   Both: 32 x 32 shared-memory tiles of 8-byte elements, grid (ceil(c / 32), ceil(p / 32), b), block (32, 8).
 // reflect_pad_cl: `F.pad(x, (p, p, p, p), mode="reflect")` of fp16 channels-last x (c % 8 == 0) in one pass, 8 channels
 //   (16 bytes) a thread; PyTorch's slice-copy version takes five strided passes. grid (ceil(wo * c / 8 / 256), ho, b).
+// bias_relu_cl: in place `relu(x + bias)` of fp16 channels-last x (c % 8 == 0), fp16 bias [c]: PyTorch's `add_` then
+//   `relu_` bits (one fp32 add, one rounding, the max) in one vectorised pass instead of a broadcasting add (which
+//   PyTorch runs unvectorised on channels-last maps) and a ReLU. Grid-stride over the 8-channel groups.
 
 #define TILE 32
 #define ROWS 8
@@ -77,7 +81,7 @@ extern "C" __global__ void spectrum_to_rows(const float2* __restrict__ in, __hal
 }
 
 extern "C" __global__ void rows_to_spectrum(const __half2* __restrict__ in, float2* __restrict__ out,
-                                            const float* __restrict__ bias, int p, int c, float scale) {
+                                            const float* __restrict__ bias, int p, int c, float scale, float post) {
     __shared__ float2 tile[TILE][TILE + 1];
     const int64_t base = (int64_t)blockIdx.z * p * c;
     const int c0 = blockIdx.x * TILE, p0 = blockIdx.y * TILE;
@@ -91,7 +95,7 @@ extern "C" __global__ void rows_to_spectrum(const __half2* __restrict__ in, floa
         if (pp < p && cc < c) {
             const float2 v = tile[threadIdx.x][i];
             out[base + (int64_t)cc * p + pp] =
-                make_float2(relu(v.x * scale + bias[2 * cc]), relu(v.y * scale + bias[2 * cc + 1]));
+                make_float2(relu(v.x * scale + bias[2 * cc]) * post, relu(v.y * scale + bias[2 * cc + 1]) * post);
         }
     }
 }
@@ -106,4 +110,19 @@ extern "C" __global__ void reflect_pad_cl(const uint4* __restrict__ in, uint4* _
     const int iy = reflect(oy - p, h), ix = reflect(ox - p, w);
     const int64_t b = blockIdx.z;
     out[((b * (h + 2 * p) + oy) * wo + ox) * c8 + cv] = __ldg(in + ((b * h + iy) * w + ix) * c8 + cv);
+}
+
+extern "C" __global__ void bias_relu_cl(uint4* __restrict__ x, const uint4* __restrict__ bias, int64_t n8, int c8) {
+    for (int64_t i = int64_t(blockIdx.x) * blockDim.x + threadIdx.x; i < n8; i += int64_t(gridDim.x) * blockDim.x) {
+        uint4 v = x[i];
+        const uint4 b = __ldg(bias + i % c8);
+        __half2* hv = reinterpret_cast<__half2*>(&v);
+        const __half2* hb = reinterpret_cast<const __half2*>(&b);
+#pragma unroll
+        for (int j = 0; j < 4; ++j) {
+            const float2 a = __half22float2(hv[j]), c = __half22float2(hb[j]);
+            hv[j] = __floats2half2_rn(fmaxf(a.x + c.x, 0.f), fmaxf(a.y + c.y, 0.f));
+        }
+        x[i] = v;
+    }
 }

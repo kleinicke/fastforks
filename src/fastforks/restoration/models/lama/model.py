@@ -153,9 +153,60 @@ def _ffc(f: FFC, x: torch.Tensor | tuple[torch.Tensor, torch.Tensor]) -> tuple[t
     return out_xl, out_xg
 
 
+def _bias_relu(y: torch.Tensor, bias: torch.Tensor | None, act: torch.nn.Module) -> torch.Tensor:
+    """`act(y + bias)`: one vectorised pass (`fft_layout.bias_relu_`) for a ReLU on fp16 channels-last maps."""
+    if (
+        bias is not None
+        and isinstance(act, torch.nn.ReLU)
+        and y.dtype == torch.float16
+        and y.shape[1] % 8 == 0
+        and y.is_contiguous(memory_format=torch.channels_last)
+    ):
+        return fft_layout.bias_relu_(y, bias)
+    if bias is not None:
+        y = y.add_(bias.view(1, -1, 1, 1))
+    return act(y)
+
+
+def _ffc_bn_act(m: FFC_BN_ACT, x: torch.Tensor | tuple[torch.Tensor, int]) -> tuple[torch.Tensor | int, ...]:
+    """The first conv and the downsamplings (no global input; BatchNorm folded): conv, then bias + ReLU in one pass.
+
+    Upstream adds the (absent) global branch's 0, the folded bias, and applies the ReLU in three passes, the bias add
+    unvectorised on channels-last maps (the 64-channel full-resolution first conv: 24.5 -> 5.5 ms on the Orin Nano).
+    """
+    f = m.ffc
+    x_l = x[0] if type(x) is tuple else x
+    p = _fast_pad(x_l, f.padding)
+    out = []
+    for conv, act in ((f.convl2l, m.act_l), (f.convl2g, m.act_g)):
+        if not isinstance(conv, torch.nn.Conv2d):
+            out.append(0)  # no output channels on this side: upstream's 0
+            continue
+        y = cudnn_hacc.conv_half_acc(p, conv.weight, None, conv.padding, conv.stride, conv.dilation)  # ty: ignore[invalid-argument-type]
+        out.append(_bias_relu(y, conv.bias, act))
+    return tuple(out)
+
+
+def _deconv(deconv: torch.nn.ConvTranspose2d, x: torch.Tensor) -> torch.Tensor:
+    """A decoder upsampling (BatchNorm folded) + its ReLU: `cudnn_hacc`'s deconv, then bias + ReLU in one pass.
+
+    PyTorch's cuDNN deconv adds layout passes around the conv (the 540 -> 1080 one: 55 -> 17 ms on the Orin Nano).
+    """
+    y = cudnn_hacc.deconv_half_acc(x, deconv.weight, deconv.padding, deconv.stride, deconv.output_padding)  # ty: ignore[invalid-argument-type]
+    return _bias_relu(y, deconv.bias, deconv.relu)
+
+
 def _spectral_transform(m: SpectralTransform, x: torch.Tensor) -> torch.Tensor:
-    """`conv2(x + fu(x))` with the add in the Fourier unit's last layout pass (`fft_layout.to_channels_last`)."""
-    x = m.conv1(x)
+    """`conv2(x + fu(x))` with the add in the Fourier unit's last layout pass (`fft_layout.to_channels_last`).
+
+    conv1 (1x1, BatchNorm folded, ReLU) is one GEMM with cuBLASLt's bias + ReLU epilogue (same bits as addmm + relu).
+    """
+    if hasattr(m, "conv1_wt") and x.is_contiguous(memory_format=torch.channels_last):
+        b, c, h, w = x.shape
+        y = torch._addmm_activation(m.conv1[0].bias, x.permute(0, 2, 3, 1).reshape(-1, c), m.conv1_wt)  # noqa: SLF001
+        x = y.view(b, h, w, -1).permute(0, 3, 1, 2)
+    else:
+        x = m.conv1(x)
     return m.conv2(_fourier_unit(m.fu, x, res=x))
 
 
@@ -168,18 +219,20 @@ def _fourier_unit(m: FourierUnit, x: torch.Tensor, res: torch.Tensor | None = No
 
     The spectral 1x1 conv runs as an fp16 GEMM with fp32 accumulation over (pixel, 2c) rows instead of a TF32 conv
     (same 10-bit mantissa; spectra scaled by 1 / `_SPECTRUM_SCALE` against overflow); `res` (SpectralTransform's
-    `x + fu(x)`) is added in the last layout pass. 1080p Orin Nano big-lama: 1456 -> 865-886 ms with `_route_fft_layout`.
+    `x + fu(x)`) is added in the last layout pass, and the FFTs' "ortho" scaling is folded into the layout passes.
+    1080p Orin Nano big-lama: 1456 -> 735 ms with `_route_fft_layout` and `_route_epilogues`.
     """
     if not x.is_contiguous(memory_format=torch.channels_last):
         y = base_type(m).forward(m, x)
         return y if res is None else res + y
     c, h, w = x.shape[1:]
-    f = torch.fft.rfftn(fft_layout.to_planes(x), dim=(-2, -1), norm="ortho")  # (b, c, h, w2) complex64
-    rows = fft_layout.spectrum_to_rows(f, 1 / _SPECTRUM_SCALE)  # (b, h, w2, 2c) fp16
+    norm = (h * w) ** -0.5  # "ortho" on both FFTs, folded into the layout passes (no extra scaling kernels)
+    f = torch.fft.rfftn(fft_layout.to_planes(x), dim=(-2, -1), norm="backward")  # (b, c, h, w2) complex64, unscaled
+    rows = fft_layout.spectrum_to_rows(f, norm / _SPECTRUM_SCALE)  # (b, h, w2, 2c) fp16
     with fp32_accumulate():
         y = torch.mm(rows.view(-1, 2 * c), m.fft_weight.t())
-    f = fft_layout.rows_to_spectrum(y.view(*rows.shape[:3], -1), m.fft_bias, _SPECTRUM_SCALE)
-    out = torch.fft.irfftn(f, s=(h, w), dim=(-2, -1), norm="ortho")
+    f = fft_layout.rows_to_spectrum(y.view(*rows.shape[:3], -1), m.fft_bias, _SPECTRUM_SCALE, norm)
+    out = torch.fft.irfftn(f, s=(h, w), dim=(-2, -1), norm="forward")  # unscaled
     return fft_layout.to_channels_last(out, res)
 
 
@@ -203,6 +256,39 @@ def _route_fft_layout(net: torch.nn.Module) -> None:
     for m in net.modules():
         if isinstance(m, SpectralTransform) and hasattr(m.fu, "fft_weight"):
             override(m, _spectral_transform)
+
+
+def _route_epilogues(net: torch.nn.Module) -> None:
+    """Bias + ReLU of the plain convs in one pass (`_ffc_bn_act`, `_deconv`), spectral conv1s with a ReLU epilogue."""
+    for m in net.modules():
+        if (
+            isinstance(m, FFC_BN_ACT)
+            and not hasattr(m, "fused_l")
+            and m.ffc.global_in_num == 0
+            and isinstance(m.bn_l, torch.nn.Identity)
+            and isinstance(m.bn_g, torch.nn.Identity)
+        ):
+            override(m, _ffc_bn_act)
+        elif (
+            isinstance(m, SpectralTransform)
+            and isinstance(m.conv1[1], torch.nn.Identity)
+            and isinstance(m.conv1[2], torch.nn.ReLU)
+            and m.conv1[0].bias is not None
+            and m.conv1[0].weight.dtype == torch.float16
+        ):
+            w = m.conv1[0].weight
+            m.conv1_wt = w.detach().reshape(w.shape[0], -1).t()
+    seq = net.model
+    for i, layer in enumerate(seq):
+        if (
+            isinstance(layer, torch.nn.ConvTranspose2d)
+            and layer.weight.dtype == torch.float16
+            and isinstance(seq[i + 1], torch.nn.Identity)
+            and isinstance(seq[i + 2], torch.nn.ReLU)
+        ):
+            layer.relu = seq[i + 2]
+            seq[i + 2] = torch.nn.Identity()  # in `_deconv`
+            override(layer, _deconv)
 
 
 class Kernels(Portable):
@@ -241,6 +327,7 @@ class Kernels(Portable):
         if "fft_layout" in ctx.card.kernel_libs_on(ctx.device) and ctx.dtype == "float16":
             fft_layout.load(ctx.device)
             _route_fft_layout(self.net)
+            _route_epilogues(self.net)
         after = cudnn_hacc.capture_after()
         self.graphs = (
             GraphCache(self._eager, graphs=1, capture_after=after, capture_warmup=cudnn_hacc.BUILD_AFTER > 0)
