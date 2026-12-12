@@ -213,6 +213,11 @@ its card); switching the others measured no wall change.
 | convnext_tiny 224x224 | dw_conv | 11.0 ms | 10.7 ms | max diff 4.3e-3 |
 | rtmpose-t 1080x1920 | dw_conv | 13.0 ms | 13.0 ms | bit-equal |
 | ben2 1080x1920 (+ swin_attn) | attn128 | 476.3 ms | 480.9 ms | max diff 2.0e-2 |
+| codeformer 512x512 | norm_act | 155.5 ms | 141.4 ms (-9 %) | same bits, golden passes |
+| waft-stereo-s 480x640 | norm_act | 266.0 ms | 252.4 ms (-5 %) | goldens pass (s, b) |
+| isnet-general-use 1080x1920 | torch_resize | 66.5 ms | 63.3 ms (-5 %) | goldens pass (isnet, general-use) |
+| detr-r50-coco 720x1280 | torch_resize | 41.2 ms | 39.2 ms (-5 %) | goldens pass (r50, r101) |
+| resnet50 720x1280 | torch_resize | 7.6 ms | 8.0 ms | not enabled |
 | video-depth-anything-s 480x640 | frame_attn | 366 ms | 148 ms (-60 %) | goldens pass (4/4) |
 
 - Switched on: halo_conv in the HRNet card, dw_conv in the D-FINE card (Orin GPU goldens pass for all 10
