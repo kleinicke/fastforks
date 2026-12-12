@@ -183,6 +183,17 @@ its card); switching the others measured no wall change.
 - The gated `swin_attn` library (LOG 205: bias + shift mask inside one flash-style kernel) is now on in the three
   cards: BiRefNet 693.8 -> 590.3 ms (-14.9 %), BEN2 538.5 -> 476.8 ms (-11.5 %), peak reserved unchanged. Orin
   goldens pass (birefnet, ben2, inspyrenet); rmbg-2.0's weights are gated on Hugging Face, same network as birefnet.
+- Second pass (2026-12-12), BiRefNet 562 -> 505 ms, all three same bits as before:
+  - ASPP global pool: the 1x1 -> HxW `align_corners` upsample is a broadcast, materialised in the branch's layout so
+    `torch.cat` keeps its batched path (562.3 -> 555.4 ms).
+  - The Swin stage outputs stayed NCHW (`.permute(...).contiguous()`), so every multi-scale cat fed the CL convs
+    an NCHW tensor and cuDNN copied it back (`[1,384,256,256]` 11.6 ms, `[1,768,128,128]` 6.9 ms, ...). Kernels mode
+    now keeps them as channels-last views (555.4 -> 528.6 ms).
+  - PyTorch's `upsample_bilinear2d_nhwc` moved ~6 GB/s (one thread per half): `[1,384,128,128]` -> 256² 9.6 ms.
+    New `bilinear_cl` library (16-byte channel packs, same arithmetic, bit-equal in both `align_corners` modes):
+    1.04 ms for that call, 28.7 ms -> ~5 ms over the 10 calls (528.6 -> 505.1 ms). Jetson build only so far.
+  - Left: vit_gemm 137, cuBLAS 87, deform conv 68 ms (GEMM-bound); `cat` 20 ms (22 calls); per-conv bias `add_`s
+    ~22 ms (cuDNN 9.3 has no conv + bias plans on the Orin; folding them needs our own conv epilogue).
 
 ## Gated kernel libraries on the Orin (A/B, card list + one library)
 
