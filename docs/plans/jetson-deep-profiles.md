@@ -341,8 +341,37 @@ sam-hq-vit-b (pred_masks 0.00370 vs 0.0036). Tolerances left unchanged.
 | rf-detr-n-coco | 480x640 | 42.4 | 11.7 | launch-bound (27 % busy) |
 | clip-b16-openai | 224x224 | 20.2 | 7.5 | cuBLAS 4.8 |
 | siglip2-b16-256 | 224x224 | 16.1 | 7.9 | GEMMs |
-| sam2.1-hiera-tiny | 1024x1024 | 94.7 | 92.8 | fused GEMMs ~43, flash 15.6, elementwise 6.6, fp32 antialiased upsample 2.2 |
+| sam2.1-hiera-tiny | 1024x1024 | 78.5 | 76.8 | fused GEMMs 32.1, flash 13.1 (7.8 of it the three global 4096-token layers), elementwise 6.6, window `amax` pools 2.5 |
 | rtmpose-t | 1080x1920 | 16.7 | 11.7 | person crop + SimCC heads |
+| rf-detr-s-coco | 720x1280 | 46.4 | 17.2 | launch-bound (37 % busy); cuBLAS 6.6, elementwise 1.7, flash 1.6 |
+| clip-b16-openai | 480x640 (1200 tokens) | 38.4 | 37.4 | linears ~8 TFLOPS, flash ~7: at the board's ceiling |
+| ppocrv5-server | 1080x1920 | 730 | | fused convs; residual adds on [6, 1024, 6, ~680] 19 ms per page, at bandwidth (fusing them post-ReLU into the `fvm_conv` epilogue would save ~12 ms: needs a residual-after-act mode and a residual stride) |
+
+| sea-raft-s | 720x1280 pair | 161.5 | 161.2 | fused convs 127 for 783 GFLOP (~6.2 TFLOPS), `dwconv7_ln` 12.9, correlation 10.3: compute-bound |
+| rtmpose-m | 720x1280 | 25.8 | 23.7 | fused convs 14 (9 of the 22 fp32-accumulating), depthwise 2.3 |
+
+Graph profiles of popular camera workloads (eager -> graph ms, `~/graphs.jsonl`, 2026-12-12; they reach the
+policy with the Sunday `--emit`):
+
+| Model | 480x640 | 720x1280 |
+|---|---|---|
+| rf-detr-m-coco | 51.1 -> 22.2 | 49.8 -> 22.2 |
+| rf-detr-seg-n-coco | 52.5 -> 16.2 | 52.1 -> 16.2 |
+| rf-detr-seg-s-coco | 53.2 -> 21.4 | 55.3 -> 21.4 |
+| rtdetrv4-s-coco | 41.4 -> 16.5 | 40.9 -> 15.8 |
+| lw-detr-small-coco | 44.8 -> 19.6 | 42.2 -> 20.3 |
+| rtmo-s | 29.6 -> 19.3 | 26.2 -> 16.4 |
+| rtmdet-s-coco | 19.2 -> 14.1 | 19.3 -> 14.5 |
+| retinaface-mobilenet0.25 | 14.5 -> 3.9 | 14.7 -> 8.1 |
+| rtmpose-m / dwpose-m | 15.9 / 16.7 (graph -1 ms) | 25.7 / 27.9 (same) |
+| vitpose-plus-small | 24.4 -> 22.6 | 37.6 -> 36.7 |
+| yolox-m | 21.3 (same) | 22.1 (same) |
+| ppocrv5-mobile | 106 (same) | 176 (same) |
+| sea-raft-s | 73.9 (same) | 161.5 (same) |
+| sam2.1-hiera-small | 88.8 (same) | 89.3 (same) |
+
+The transformer detectors are launch-bound on the Orin (2.3-3.3x from the graph); the conv and ViT models
+below them are GPU-bound.
 
 Launch-bound rows (GPU busy well under wall) gain from CUDA graphs; graph rows for these models at 480x640,
 720x1280 and 1080x1920 were measured on 2026-12-12 (`~/graph_typical.py`).
