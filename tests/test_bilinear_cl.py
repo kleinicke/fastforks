@@ -40,3 +40,25 @@ def test_unsupported_goes_to_torch(dev: torch.device) -> None:
     x = torch.randn(1, 6, 9, 11, device=dev).half()
     for kw in ({"mode": "bilinear", "align_corners": True}, {"mode": "nearest"}):
         assert torch.equal(bilinear_cl.interpolate(x, (17, 5), **kw), F.interpolate(x, (17, 5), **kw))
+
+
+@pytest.mark.parametrize(
+    ("skip", "x"),
+    [
+        ((1, 64, 144, 256), (1, 128, 72, 128)),  # ViTMatte's x2 fusion stage
+        ((2, 16, 37, 53), (2, 24, 19, 27)),  # odd sizes, batch 2
+        ((1, 8, 10, 12), (1, 8, 10, 12)),  # same size: a copy
+        ((1, 6, 20, 24), (1, 8, 10, 12)),  # skip channels % 8 != 0: PyTorch
+    ],
+)
+def test_cat_resized(dev: torch.device, skip: tuple[int, ...], x: tuple[int, ...]) -> None:
+    """`cat_resized` equals `cat([skip, interpolate(x, skip's size)])` bit for bit, channels-last."""
+    from fastforks.kernels import bilinear_cl  # noqa: PLC0415
+
+    g = torch.Generator(device=dev).manual_seed(0)
+    s = torch.randn(skip, device=dev, generator=g).half().contiguous(memory_format=torch.channels_last)
+    y = torch.randn(x, device=dev, generator=g).half().contiguous(memory_format=torch.channels_last)
+    ref = torch.cat([s, F.interpolate(y, skip[-2:], mode="bilinear", align_corners=False)], 1)
+    out = bilinear_cl.cat_resized(s, y)
+    assert out.is_contiguous(memory_format=torch.channels_last)
+    assert torch.equal(out, ref)

@@ -6,6 +6,8 @@
 // batch), so the source coordinates come once per pixel without index divisions and every load / store is 16 bytes.
 // The arithmetic is that of upsample_bilinear2d_nhwc_out_frame (area_pixel_compute_source_index, fp32 lambdas,
 // `h0l * (w0l * a + w1l * b) + h1l * (w0l * c + w1l * d)`, one rounding to fp16), `rh` / `rw` the host's fp32 scales.
+// `out_packs`: the output's pixel stride in packs (`packs` for a whole tensor, more for a channel slice of a wider
+// channels-last tensor, as when the resize writes into a concatenation).
 
 __device__ __forceinline__ float src_index(float scale, int dst, int align) {
     if (align) return scale * dst;
@@ -14,7 +16,7 @@ __device__ __forceinline__ float src_index(float scale, int dst, int align) {
 }
 
 extern "C" __global__ void bilinear_cl(const uint4* __restrict__ input, uint4* __restrict__ out, int h, int w, int oh,
-                                       int ow, int packs, float rh, float rw, int align) {
+                                       int ow, int packs, float rh, float rw, int align, int out_packs) {
     const int rows = blockDim.x / packs;
     const int pack = threadIdx.x % packs;
     const int ox = blockIdx.x * rows + threadIdx.x / packs;
@@ -41,5 +43,5 @@ extern "C" __global__ void bilinear_cl(const uint4* __restrict__ input, uint4* _
         const float vy = h0l * (w0l * fa.y + w1l * fb.y) + h1l * (w0l * fc.y + w1l * fd.y);
         hr2[i] = __floats2half2_rn(vx, vy);
     }
-    out[(((int64_t)n * oh + oy) * ow + ox) * packs + pack] = r;
+    out[(((int64_t)n * oh + oy) * ow + ox) * out_packs + pack] = r;
 }

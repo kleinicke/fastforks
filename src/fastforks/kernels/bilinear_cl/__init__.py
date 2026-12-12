@@ -14,7 +14,7 @@ import torch.nn.functional as F  # noqa: N812
 
 from fastforks._core.kernels import cubin_library
 
-SIGNATURES = {"bilinear_cl": "ppiiiiiffi"}
+SIGNATURES = {"bilinear_cl": "ppiiiiiffii"}
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 
 
@@ -55,10 +55,34 @@ def interpolate(
     oh, ow = (size, size) if isinstance(size, int) else (int(size[0]), int(size[1]))
     if (oh, ow) == (h, w) or oh > 65535:  # noqa: PLR2004 - PyTorch copies a same-size resize; grid.y
         return F.interpolate(x, size, scale_factor, mode, align_corners)
-    ac = bool(align_corners)
     out = torch.empty((n, c, oh, ow), dtype=x.dtype, device=x.device, memory_format=torch.channels_last)
+    return _launch(x, out, bool(align_corners))
+
+
+def _launch(x: torch.Tensor, out: torch.Tensor, ac: bool) -> torch.Tensor:  # noqa: FBT001
+    n, c, h, w = x.shape
+    oh, ow = out.shape[-2:]
     packs = c // 8
     rows = max(1, 256 // packs)
-    args = (x, out, h, w, oh, ow, packs, _scale(h, oh, ac), _scale(w, ow, ac), int(ac))
+    args = (x, out, h, w, oh, ow, packs, _scale(h, oh, ac), _scale(w, ow, ac), int(ac), out.stride(3) // 8)
     load(x.device).launch("bilinear_cl", (-(-ow // rows), oh, n), (rows * packs, 1, 1), *args)
+    return out
+
+
+def cat_resized(skip: torch.Tensor, x: torch.Tensor, *, align_corners: bool = False) -> torch.Tensor:
+    """`torch.cat([skip, F.interpolate(x, skip's size, mode="bilinear")], 1)`, channels-last, resized in place.
+
+    `skip` is copied into the first channels; the resize writes its channels straight into the rest (no resized
+    temporary, no second copy). Otherwise (skip channels % 8 != 0, ...) `interpolate` and a PyTorch `cat`.
+    """
+    n, k, oh, ow = skip.shape
+    if not (supported(x) and k % 8 == 0 and skip.dtype == x.dtype and x.shape[0] == n and oh <= 65535):  # noqa: PLR2004 - grid.y
+        up = interpolate(x, (oh, ow), mode="bilinear", align_corners=align_corners)
+        return torch.cat([skip, up], 1).contiguous(memory_format=torch.channels_last)
+    out = torch.empty((n, k + x.shape[1], oh, ow), dtype=x.dtype, device=x.device, memory_format=torch.channels_last)
+    out[:, :k].copy_(skip)
+    if (oh, ow) == x.shape[-2:]:  # PyTorch copies a same-size resize
+        out[:, k:].copy_(x)
+        return out
+    _launch(x, out[:, k:], align_corners)
     return out
