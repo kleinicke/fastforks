@@ -71,9 +71,9 @@ FRAME_CHUNK = 16  # fixed: memory chunking of the feature CNN, not an architectu
 GELU, GELU_TANH = 5, 6  # fixed: fused-epilogue activation codes (fastforks._optimize.conv_ops)
 FAST_WINDOW = True  # fixed: implementation switch, not an architecture constant
 """Kernels: the correlation windows from `cotracker_window` (16-byte loads, same values)."""
-FUSED_CORRELATION = False  # fixed: implementation switch, not an architecture constant
+FUSED_CORRELATION = True  # fixed: implementation switch, not an architecture constant
 """Kernels: window, support GEMM and interpolation in one `cotracker_window.correlate` pass (not bit-equal: the fp32
-tensor-core sums round to fp16 in another order), so it stays off."""
+tensor-core sums round to fp16 in another order; within the goldens). Orin Nano offline 480x640: 920 -> 740 ms."""
 
 
 def load_weights(ctx: Context) -> dict[str, torch.Tensor]:
