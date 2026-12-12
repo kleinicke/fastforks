@@ -33,7 +33,7 @@ mlx_dtypes = ["float32", "float16"]
 [modes.kernels]
 mlx_kernels = ["conv_mlx"]
 mlx_dtypes = ["float32", "float16"]
-kernels = ["resize_cat", "cudnn_hacc", "igev", "cutlass_conv", "fvm_conv"]  # conv + BatchNorm + ReLU blocks as one conv with an fp32 epilogue; max pools (fvm_conv)
+kernels = ["resize_cat", "resize_cat_px", "cudnn_hacc", "igev", "cutlass_conv", "fvm_conv"]  # decoder resize + skip concat one 16-byte pack a thread (resize_cat_px, same bits; Orin 1080p isnet 77 -> 66 ms); conv + BN + ReLU blocks as one conv, fp32 epilogue; max pools (fvm_conv)
 
 [[papers]]
 title = "Highly Accurate Dichotomous Image Segmentation"
