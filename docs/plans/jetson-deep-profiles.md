@@ -175,6 +175,15 @@ its card); switching the others measured no wall change.
 - The default run measures the same 28.2 ms because no Orin graph entry is committed yet: graph replay is the gain
   here (as for D-FINE / RF-DETR / YOLOX), and it lands with the re-measured graph rows of the final pass.
 
+## BiRefNet / BEN2 / InSPyReNet (1080x1920, background removal)
+
+- BiRefNet 693.8 ms, GPU-bound (101 % busy): Swin-L window attention through SDPA's memory-efficient kernel
+  (~95 ms) plus the materialised `[nW, nH, 144, 144]` bias + shift-mask sums (~22 ms), vit_gemm 138 ms, deform conv
+  95 ms, layout copies ~27 ms.
+- The gated `swin_attn` library (LOG 205: bias + shift mask inside one flash-style kernel) is now on in the three
+  cards: BiRefNet 693.8 -> 590.3 ms (-14.9 %), BEN2 538.5 -> 476.8 ms (-11.5 %), peak reserved unchanged. Orin
+  goldens pass (birefnet, ben2, inspyrenet); rmbg-2.0's weights are gated on Hugging Face, same network as birefnet.
+
 ## D-FINE-n COCO (800x1344, detection)
 
 - 37.1 ms wall, GPU busy 9.7 ms (26 %), 429 kernels: launch-bound. The CUDA graph replay measures 10.1 ms
