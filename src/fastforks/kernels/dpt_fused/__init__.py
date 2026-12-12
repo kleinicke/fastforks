@@ -72,6 +72,7 @@ class DptFused:
     Attributes:
         tag: `name@build_id:target`.
         sms: Number of SMs of the device (tile rule).
+        integrated: A Jetson-class GPU sharing the host's memory (its own tile rule, `gemm_cfg`).
         full_rate: The card runs fp32-accumulate tensor-core math at full rate (datacenter / pro cards, not GeForce).
         gelu: The GELU epilogue for this card: `ACT_GELU_TANH` on full-rate cards, which are power-capped and gain
             3-11 % end to end from its far fewer instructions (L4, A10); `ACT_GELU` (erf) on GeForce, where the tanh
@@ -87,7 +88,9 @@ class DptFused:
             KernelUnavailableError: No usable binary for this GPU / driver.
         """
         self.lib, self.tag = shared_library(Path(__file__).with_name("manifest.toml"), device)
-        self.sms = torch.cuda.get_device_properties(device).multi_processor_count
+        props = torch.cuda.get_device_properties(device)
+        self.sms = props.multi_processor_count
+        self.integrated = bool(props.is_integrated)
         self.full_rate = not half_rate_fp32_acc(device)
         self.gelu = ACT_GELU_TANH if self.full_rate else ACT_GELU
         e = ctypes.POINTER(EpiArgs)
@@ -116,6 +119,12 @@ class DptFused:
         def tiles(tm: int, tn: int) -> int:
             return -(-m // tm) * -(-n // tn)
 
+        if self.integrated:
+            # Orin Nano (8 SMs, sweep of the SAM 2 Hiera / ViT-B shapes): 128x256 is 2x slower everywhere; shallow
+            # (K <= 192) or narrow (N <= 192) GEMMs 4-37 % faster in 128x64 tiles; else 128x128 (equal or up to 30 %).
+            if k <= 192 or n <= 192 or tiles(128, 128) < 2 * self.sms:  # noqa: PLR2004
+                return 2 if tiles(128, 64) >= self.sms else 3
+            return 0
         if act == ACT_GELU and self.full_rate:
             return 2
         if self.full_rate and act != ACT_GELU_TANH and k >= 1024 and tiles(128, 256) >= 4 * self.sms:  # noqa: PLR2004
