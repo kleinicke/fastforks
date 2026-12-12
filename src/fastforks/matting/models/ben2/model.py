@@ -22,13 +22,13 @@ import torch
 import torch.nn.functional as F
 
 from fastforks._core.half import fp16_accumulate
-from fastforks.kernels import attn128, cudnn_hacc, swin_attn, vit_gemm, window_norm
+from fastforks.kernels import attn128, bilinear_cl, cudnn_hacc, swin_attn, vit_gemm, window_norm
 from fastforks.matting._runner import Forward, Runner, scale
 from fastforks.shared import mlx_wrap, swin_v1
 from fastforks.shared.cnn_kernels import CL, prepare_generic, up_deconv
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 
-from .net.ben2 import BEN_Base
+from .net.ben2 import INTERPOLATE, BEN_Base
 from .params import Params
 
 if TYPE_CHECKING:
@@ -117,8 +117,10 @@ class Kernels(_Matting):
         net.up_deconv1, net.up_deconv2 = up_deconv(net.upsample1[0]), up_deconv(net.upsample2[0])
         prepare_generic(net, ctx.device)  # no BatchNorm to fuse: convs + InstanceNorms
         window_norm.load(ctx.device)
+        bilinear_cl.load(ctx.device)  # the decoder's channels-last bilinear resizes (`_eager`)
         attn = swin_attn if "swin_attn" in ctx.card.kernel_libs_on(ctx.device) else None
         swin_v1.fast(net.backbone, sdpa_auto=_SWIN_SDPA, gemm=vit_gemm.load(ctx.device), norm=window_norm, attn=attn)
+        net.backbone._out_channels_last = True  # noqa: SLF001 - the decoder convs read the Swin outputs channels-last
         if "attn128" in ctx.card.kernel_libs_on(ctx.device):  # the decoder's single-head d = 128 cross-attention
             for m in net.modules():
                 if isinstance(m, torch.nn.MultiheadAttention) and m.embed_dim == attn128.HEAD_DIM and m.num_heads == 1:
@@ -133,7 +135,11 @@ class Kernels(_Matting):
         )
 
     def _eager(self, x: torch.Tensor) -> torch.Tensor:
-        return self.net(x.contiguous(memory_format=CL))
+        token = INTERPOLATE.set(bilinear_cl.interpolate)
+        try:
+            return self.net(x.contiguous(memory_format=CL))
+        finally:
+            INTERPOLATE.reset(token)
 
     def _net(self, x: torch.Tensor) -> torch.Tensor:
         with fp16_accumulate():  # the Swin and decoder GEMMs (1080p 102 -> 96 ms, golden error unchanged)
