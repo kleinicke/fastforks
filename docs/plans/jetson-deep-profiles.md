@@ -220,6 +220,17 @@ its card); switching the others measured no wall change.
 
 - The classifiers spend ~110 us of host time per launch on the Orin's CPU: graph replay is a 4-5x win there,
   far more than any kernel work.
+- Fast-ACVNet top-24 attention candidates: `topk` over a last dim instead of a full sort (sort 9.0 -> 5.6 ms in a
+  384x1248 microbench; the top-2 regression keeps its sort, `topk(2)` was slower: 1.4 vs 3.2 ms). Whole call
+  fast-acvnet-plus-kitti15 105.4 -> 102.3 ms, generalization 104.3 -> 101.1 ms. Not bit-equal (max 0.03 / 0.05 px):
+  probabilities that underflow to 0 tie at the top-24 boundary, and sort / topk break ties differently (upstream's
+  unstable sort doesn't define the order either). Orin goldens: 16 passed (portable + kernels).
+- Fast-ACVNet hourglass `conv1_up` (ConvTranspose3d 16 -> 1 channel, kernel 4, stride 2, input 24x48x156): cuDNN
+  picks its legacy `convolveNd_dgrad_float_engine` for one output channel (5.4 ms a call, 2 calls). Kernels mode
+  now runs it as one 3x3x3 conv to the 8 output phases + a shuffle (microbench 3.9 -> 0.5 ms). Whole call
+  fast-acvnet-plus-kitti15 102.4 -> 92.2 ms, generalization 101.1 -> 97.7 ms; fp16 sum order differs (mean
+  |diff| 2e-4 px, max 0.25 px). Orin kernels goldens: 8 passed. Other one-channel 3D deconvs (PSMNet, CFNet,
+  GwcNet-style hourglasses) likely hit the same engine: check them.
 
 ## YuNet / RTMO (720x1280, rejected tweaks)
 
