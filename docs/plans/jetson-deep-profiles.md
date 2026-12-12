@@ -258,6 +258,12 @@ its card); switching the others measured no wall change.
   listed). Tried, not kept: a channels-last block input (1080p 117.9 -> 120.5), the Head's 16-channel bias +
   LeakyReLU in the conv epilogue (117.5, noise). Left: fp32 warps (grid_sample 9.1 + addcdiv 3.8 ms), the
   full-resolution block input cast to channels-last 7.8 ms.
+- EMA-VFI small 720x1280 (178.5 ms): on tune-all hosts a geometry where torch's conv beats the plan ran as
+  PyTorch's cuDNN conv + its own bias `add_`, then the model's bias + PReLU epilogue got no bias and ran as
+  `prelu` + `copy_` (12 ms for the 16-channel full-resolution ConvBlock). `cudnn_hacc.conv` now hands the bias to the
+  epilogue for non-pointwise torch convs: 178.5 -> 165.1 ms; goldens of every epilogue user (ema-vfi, gimm-vfi,
+  memfof, realesrgan, span) 16 passed. Left: 23 `cat`s 15 ms (U-Net skips, head inputs).
+- ViTPose-B 1080x1920 (85.7 ms): 84 % fused GEMMs + flash attention, the deconv head 4 ms: left.
 - SEA-RAFT-S 480x640 (73.8 ms): 81 % fused CUTLASS convs, `dwconv7_ln_384` 5.1, corr 3.5: clean, left.
 
 ## YuNet / RTMO (720x1280, rejected tweaks)

@@ -598,9 +598,12 @@ class CudnnHalfConv:
         ):
             e = None
         if not isinstance(e, _Plan):
-            y = _torch_conv(x, w, b, padding, stride, dil).contiguous(memory_format=mf)
+            # an epilogue takes the bias of a torch conv too (PyTorch's cuDNN conv adds it in a pass of its own; a
+            # pointwise GEMM fuses it): EMA-VFI's 16-channel full-resolution conv + PReLU on the Orin, 4 -> 2 passes
+            late = epilogue is not None and b is not None and not _pointwise(x, w, padding, stride)
+            y = _torch_conv(x, w, None if late else b, padding, stride, dil).contiguous(memory_format=mf)
             if epilogue is not None:
-                epilogue(y, None)
+                epilogue(y, b if late else None)
             return y
         y = torch.empty(e.out_shape, device=x.device, dtype=x.dtype, memory_format=mf)
         self._execute(e, x, w, y, b if e.bias else None)
