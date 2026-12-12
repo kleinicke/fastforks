@@ -519,6 +519,12 @@ extern "C" __global__ void __launch_bounds__(256) corr_lookup_c128_r4_l1(const _
                                                                          float scale) {
     corr_lookup_body<128, 4, 1, __half, false>(f1, l0, l0, l0, l0, h0, w0, coords, out, ostride, scale);
 }
+// Its tiled (tensor-core) variant: grid (ceil(w0 / 8), ceil(h0 / 4)), 256 threads, CORR_TILE_SMEM bytes.
+extern "C" __global__ void __launch_bounds__(256, 2) corr_tile_c128_r4_l1(const __half* f1, const __half* l0, int h0, int w0,
+                                                                        const float* coords, __half* out, int ostride,
+                                                                        float scale) {
+    corr_tile_body<128, 4, 1>(f1, l0, l0, l0, l0, h0, w0, coords, out, ostride, scale);
+}
 
 // ---------------------------------------------------------------------------------------------------------------
 // FlowFormer Small: one fp32 level with the integer dot products rounded to fp16 before resampling.

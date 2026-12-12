@@ -60,9 +60,14 @@ class Portable(Runner):
 def _kernel_lookup(k: CubinModule, features: torch.Tensor) -> Callable[[torch.Tensor], torch.Tensor]:
     """The 9 x 9 window of the correlation computed on the fly by `raft_flow`'s lookup: O(HW) memory, no volume.
 
+    `corr_tile_c128_r4_l1`: 8 x 4 pixels per block as one tensor-core GEMM over their shared window (one warp per pixel
+    where the windows spread); measured: Orin, 1080x1920 pair, 378 ms with the warp-per-pixel lookup vs 317 ms.
+
     Same operands as the portable path (the fp16 features), fp32 sums and bilinear weights; the window is written in
     fp16, which the refinement convolutions cast it to anyway.
     """
+    from fastforks.kernels.raft_flow import CORR_TILE_SMEM  # noqa: PLC0415 - needs the kernel library
+
     f0, f1 = (f.to(torch.float16).permute(0, 2, 3, 1).contiguous() for f in features.chunk(2, dim=0))
     b, h, w, c = f0.shape
     side = (2 * RADIUS + 1) ** 2
@@ -70,10 +75,10 @@ def _kernel_lookup(k: CubinModule, features: torch.Tensor) -> Callable[[torch.Te
     def lookup(flow: torch.Tensor) -> torch.Tensor:
         coords = (_grid(flow) + flow).permute(0, 2, 3, 1).contiguous()
         out = torch.empty(b, h, w, side, dtype=torch.float16, device=flow.device)
-        for i in range(b):  # one warp per pixel, 8 warps per block
+        for i in range(b):
             k.launch(
-                "corr_lookup_c128_r4_l1",
-                (-(-h * w // 8), 1, 1),
+                "corr_tile_c128_r4_l1",
+                (-(-w // 8), -(-h // 4), 1),
                 (256, 1, 1),
                 f0[i],
                 f1[i],
@@ -83,6 +88,7 @@ def _kernel_lookup(k: CubinModule, features: torch.Tensor) -> Callable[[torch.Te
                 out[i],
                 side,
                 1 / math.sqrt(c),
+                smem=CORR_TILE_SMEM,
             )
         return out.permute(0, 3, 1, 2)
 

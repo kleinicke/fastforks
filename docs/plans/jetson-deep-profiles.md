@@ -113,6 +113,12 @@ its card); switching the others measured no wall change.
 - 720p 11.0 -> 2.37 ms, 1080p 14.9 -> 3.59 ms. Worst case (random scores, every cell overflows) 13.3 / 26.3 ms.
   Segmentation goldens (kernels mode) 16 passed.
 
+## NeuFlow v2 (1080x1920 pair, optical flow)
+
+- 380 ms; the warp-per-pixel 9 x 9 lookup (`corr_lookup_c128_r4_l1`) 86 ms over 9 calls.
+- The tensor-core tile lookup RAFT-large uses, instantiated for one level, C = 128, radius 4
+  (`corr_tile_c128_r4_l1`): 378 -> 317 ms, goldens 3 passed. Needs a raft_flow manifest rebuild + `--record`.
+
 ## Golden misses on the Orin (same values on the old kernels, so not from this work)
 
 xfeat portable (keypoint recall 0.9969 vs 0.999: TF32 cuDNN; kernels mode runs IEEE FP32 and passes),

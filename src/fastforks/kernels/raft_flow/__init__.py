@@ -34,6 +34,7 @@ SIGNATURES = {
     "corr_tile_c1024_r4": "pppppiippif",
     "corr_lookup_flowformer": "ppiipp",
     "corr_lookup_c128_r4_l1": "ppiippif",
+    "corr_tile_c128_r4_l1": "ppiippif",
     "init_coords": "pil",
     "write_flow": "pilppii",
     "convflow1": "piipppi",
