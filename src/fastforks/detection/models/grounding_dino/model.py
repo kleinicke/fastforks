@@ -35,7 +35,7 @@ from fastforks._core.upload import device_tensor
 from fastforks.detection._attention import deformable_sample
 from fastforks.detection._runner import Forward, Runner
 from fastforks.kernels import msda
-from fastforks.shared import mlx_wrap
+from fastforks.shared import maskformer, mlx_wrap
 from fastforks.shared.bert_tokenizer import BertTokenizer
 from fastforks.shared.seginfer import pretrained
 
@@ -435,7 +435,7 @@ def _linear_relu(self: Any, x: torch.Tensor) -> torch.Tensor:  # noqa: ANN401 - 
 
 
 class Kernels(Portable):
-    """Fused multi-scale sampling and fusion softmax kernels; FFN ReLUs in the GEMM epilogue."""
+    """Fused multi-scale sampling and fusion softmax kernels, Swin gathers; FFN ReLUs in the GEMM epilogue."""
 
     module = Runner.module
 
@@ -443,6 +443,7 @@ class Kernels(Portable):
         """Prepare the portable network and replace its multi-scale sampler."""
         super().__init__(ctx)
         msda.load(ctx.device)
+        maskformer.patch_swin(self.net, kernels=True)  # gathers for pad / roll / partition, LayerNorms in fvm_seg
         for mod in self.net.modules():
             if type(mod).__name__ == "MultiScaleDeformableAttention":
                 mod.forward = msda.sample

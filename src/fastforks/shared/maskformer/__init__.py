@@ -586,24 +586,40 @@ def _sine_position_embedding(
     return to_run_dtype(_upstream_sine_position_embedding(self, shape, device, dtype, mask), dtype)
 
 
+def patch_swin(model: _Hf, *, kernels: bool) -> None:
+    """The Swin layers and `SwinBackbone` of a transformers model through the gathers above (`fvm_seg` with `kernels`).
+
+    `kernels` needs fp16 CUDA inputs at run time (else the torch gathers) and an even channel count (checked here).
+    """
+    for m in model.modules():
+        if type(m).__name__ == "SwinLayer":
+            _patch_swin_layer(m, kernels=kernels)
+        elif type(m).__name__ == "SwinBackbone":
+            override(m, _swin_backbone)
+
+
+def _patch_swin_layer(m: _Hf, *, kernels: bool) -> None:
+    if kernels:
+        _even(m, "channel count", int(m.layernorm_before.normalized_shape[0]))
+    a = m.attention
+    qkv_b = [a.q_proj.bias, a.k_proj.bias, a.v_proj.bias]
+    bufs = {
+        "ff_qkv_w": torch.cat([a.q_proj.weight, a.k_proj.weight, a.v_proj.weight]),
+        "ff_qkv_b": torch.cat(qkv_b) if all(v is not None for v in qkv_b) else None,
+        "ff_rpb": a.relative_position_bias(),  # [1, heads, T, T], weights only
+    }
+    for k, v in bufs.items():
+        a.register_buffer(k, None if v is None else v.detach(), persistent=False)
+    _patch(
+        m, _swin_layer, ff_window=int(m.window_size), ff_shift=int(m.shift_size), ff_kernels=kernels,
+        ff_gemm=None, ff_attn=None,
+    )  # fmt: skip
+
+
 def _patch_backbone_and_decoder(model: _Hf, *, kernels: bool) -> None:
     for m in model.modules():
         if type(m).__name__ == "SwinLayer":
-            if kernels:
-                _even(m, "channel count", int(m.layernorm_before.normalized_shape[0]))
-            a = m.attention
-            qkv_b = [a.q_proj.bias, a.k_proj.bias, a.v_proj.bias]
-            bufs = {
-                "ff_qkv_w": torch.cat([a.q_proj.weight, a.k_proj.weight, a.v_proj.weight]),
-                "ff_qkv_b": torch.cat(qkv_b) if all(v is not None for v in qkv_b) else None,
-                "ff_rpb": a.relative_position_bias(),  # [1, heads, T, T], weights only
-            }
-            for k, v in bufs.items():
-                a.register_buffer(k, None if v is None else v.detach(), persistent=False)
-            _patch(
-                m, _swin_layer, ff_window=int(m.window_size), ff_shift=int(m.shift_size), ff_kernels=kernels,
-                ff_gemm=None, ff_attn=None,
-            )  # fmt: skip
+            _patch_swin_layer(m, kernels=kernels)
         elif type(m).__name__.endswith("PixelDecoderEncoderMultiscaleDeformableAttention"):
             if kernels:
                 _even(m, "head dim", int(m.d_model) // int(m.n_heads))
