@@ -16,7 +16,7 @@ from pathlib import Path
 
 import torch
 
-from fastforks._core.kernels import cuda_device, current_stream, half_rate_fp32_acc, shared_library
+from fastforks._core.kernels import cuda_device, current_stream, half_rate_fp32_acc, integrated_gemm_cfg, shared_library
 
 _P = ctypes.c_void_p
 _I = ctypes.c_int
@@ -86,6 +86,7 @@ class VitGemm:
     Attributes:
         tag: `name@build_id:target`.
         sms: Number of SMs of the device (tile rule).
+        integrated: A Jetson-class GPU (`integrated_gemm_cfg`).
         full_rate: The card runs fp32-accumulate tensor-core math at full rate (datacenter / pro cards, not GeForce).
     """
 
@@ -96,7 +97,9 @@ class VitGemm:
             KernelUnavailableError: No usable binary for this GPU / driver.
         """
         self.lib, self.tag = shared_library(Path(__file__).with_name("manifest.toml"), device)
-        self.sms = torch.cuda.get_device_properties(device).multi_processor_count
+        props = torch.cuda.get_device_properties(device)
+        self.sms = props.multi_processor_count
+        self.integrated = bool(props.is_integrated)
         self.full_rate = not half_rate_fp32_acc(device)
         self.lib.vit_gemm.argtypes = [_I, _I, _I, _I, _P, _I, _P, ctypes.POINTER(EpiArgs), _P]
 
@@ -110,6 +113,8 @@ class VitGemm:
         def tiles(tm: int, tn: int) -> int:
             return -(-m // tm) * -(-n // tn)
 
+        if self.integrated:
+            return integrated_gemm_cfg(m, n, k, self.sms)
         if self.full_rate and k >= 1024 and tiles(128, 256) >= 4 * self.sms:  # noqa: PLR2004
             return 4
         if tiles(128, 128) >= 2 * self.sms:

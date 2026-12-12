@@ -14,7 +14,7 @@ from pathlib import Path
 
 import torch
 
-from fastforks._core.kernels import cuda_device, current_stream, half_rate_fp32_acc, shared_library
+from fastforks._core.kernels import cuda_device, current_stream, half_rate_fp32_acc, integrated_gemm_cfg, shared_library
 
 ACT_NONE, ACT_RELU, ACT_GELU, ACT_GELU_TANH = 0, 1, 5, 6
 """Epilogue activations; `ACT_GELU` is the exact (erf) GELU, `ACT_GELU_TANH` its tanh form (`tanh.approx.f32`). Models
@@ -120,11 +120,7 @@ class DptFused:
             return -(-m // tm) * -(-n // tn)
 
         if self.integrated:
-            # Orin Nano (8 SMs, sweep of the SAM 2 Hiera / ViT-B shapes): 128x256 is 2x slower everywhere; shallow
-            # (K <= 192) or narrow (N <= 192) GEMMs 4-37 % faster in 128x64 tiles; else 128x128 (equal or up to 30 %).
-            if k <= 192 or n <= 192 or tiles(128, 128) < 2 * self.sms:  # noqa: PLR2004
-                return 2 if tiles(128, 64) >= self.sms else 3
-            return 0
+            return integrated_gemm_cfg(m, n, k, self.sms)
         if act == ACT_GELU and self.full_rate:
             return 2
         if self.full_rate and act != ACT_GELU_TANH and k >= 1024 and tiles(128, 256) >= 4 * self.sms:  # noqa: PLR2004
