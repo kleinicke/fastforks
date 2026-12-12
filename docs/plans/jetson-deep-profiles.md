@@ -379,6 +379,14 @@ its card); switching the others measured no wall change.
   last 64 -> 3 52 ms; cuDNN gains nothing from padded channels), cuFFT ~130 ms, the irfft clone 23 ms.
   Needs the x86 / Windows fft_layout rebuild.
 
+## CoTracker3 / MatAnyone / ZoeDepth (480x640, first profiles, 2026-12-12)
+
+| model | wall (ms) | GPU busy | top costs | lead |
+|---|---|---|---|---|
+| cotracker3-offline (8 frames) | 919.8 | 101 % | CUTLASS h1688 GEMM 64x64 99 (24 calls), `interpolate` 83, fused convs 82, cuBLAS 79, `gather8` 62, flash 60 | sm75 GEMM tile on sm87; correlation sampling |
+| matanyone (8 frames) | 746.3 | 87 % | elementwise 112 (1074 calls), tf32 convs 50, cuDNN BN 38 (223 calls), grouped conv 38 | host-bound, BN not folded, tf32 convs |
+| zoedepth-nk | 460.4 | 101 % | cuBLAS 68+33, elementwise 59, mem-eff attention 49, fp32 bilinear 41, index 35 | fp32 upsample, attention on mem-eff path |
+
 ## YuNet / RTMO (720x1280, rejected tweaks)
 
 - YuNet: the fused expand + depthwise `xdw_kernel` is 4.1 of 7.5 ms. Output tile sweep (default 8):
