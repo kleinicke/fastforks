@@ -39,7 +39,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["cudnn_hacc"]  # fp16-accumulate convolutions, channels-last, CUDA graphs
+kernels = ["cudnn_hacc", "hitnet_conv"]  # fp16-accumulate convolutions, channels-last, CUDA graphs; the ResNet blocks' local convs + bias + the other branch in one kernel
 
 [[papers]]
 title = "Resolution-robust Large Mask Inpainting with Fourier Convolutions"

@@ -288,6 +288,15 @@ class Kernels(Portable):
         y = lin(lay.layer_norm2(x), lay.ff_k_1, lay.ff_k_b1, act=SILU)
         return lin(y, lay.ff_k_2, m.fc2.bias, res=x)
 
+    def heads(self, t: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+        """The float32 heads with TF32 GEMMs (Orin 960^2: three fp32 GEMMs of 10 ms each)."""
+        old = torch.backends.cuda.matmul.allow_tf32
+        torch.backends.cuda.matmul.allow_tf32 = True
+        try:
+            return super().heads(t)
+        finally:
+            torch.backends.cuda.matmul.allow_tf32 = old
+
     def _joined(self, x: torch.Tensor) -> torch.Tensor:
         """`image` as one float32 tensor `[B, P, D + 6]` (one graph output)."""
         with fp16_accumulate():

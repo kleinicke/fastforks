@@ -1,8 +1,9 @@
-// HITNet convolutions: conv + bias (+ residual) + LeakyReLU(0.2) as one CUTLASS implicit-GEMM kernel (sm_80-style
+// HITNet convolutions: conv + bias (+ residual) + LeakyReLU(0.2) or ReLU as one CUTLASS implicit-GEMM kernel (sm_80-style
 // mma.sync, fp16 accumulation), dilation supported (analytic iterator for dilated convolutions). The problem size is a
 // runtime argument: nothing is compiled or tuned per input size, one shared library per target (tools/build_kernels.py).
 // Origin: our HITNet fork (exp 003 hitnet-official efe9fb7, csrc/fused_conv.cu), itself a trimmed copy of exp 006
-// fastbb/csrc/fused_conv.cu (exp 008 clf_fast), with the torch glue removed; only activations 0 (none) and 7 (LeakyReLU 0.2).
+// fastbb/csrc/fused_conv.cu (exp 008 clf_fast), with the torch glue removed; activations 0 (none), 1 (ReLU, LaMa) and
+// 7 (LeakyReLU 0.2).
 //
 //   y = act(conv(x, w) + bias[k] (+ res[n, p, q, k]))     x, res, y: NHWC fp16, w: KRSC fp16, C % 8 == 0 and K % 8 == 0
 #include <cuda_fp16.h>
@@ -26,7 +27,9 @@ struct EpiArgs {
     int ldy;
 };
 
-__device__ __forceinline__ float act_f(float v, int act) { return act == 7 ? (v > 0.f ? v : 0.2f * v) : v; }
+__device__ __forceinline__ float act_f(float v, int act) {
+    return act == 7 ? (v > 0.f ? v : 0.2f * v) : act == 1 ? fmaxf(v, 0.f) : v;
+}
 
 template <class OutIt>
 struct Visitor {
@@ -84,9 +87,9 @@ struct Visitor {
 #pragma unroll
             for (int k = 0; k < 8; ++k) v[k] += __half2float(rv[k]);
         }
-        if (a.act == 7) {
+        if (a.act) {
 #pragma unroll
-            for (int k = 0; k < 8; ++k) v[k] = act_f(v[k], 7);
+            for (int k = 0; k < 8; ++k) v[k] = act_f(v[k], a.act);
         }
         __align__(16) __half o[8];
 #pragma unroll
@@ -219,6 +222,9 @@ static int pick(long long M, int K, int dil) {
 
 // Returns 0 (ran), 1 (geometry not supported by the tile config), -1 (unknown config), or 2 / 3 (CUDA error).
 // cfg < 0: pick by the fixed rule. x [N,H,W,C], w [K,R,S,C], res / y [N,P,Q,K] (all fp16, packed); bias [K] or null.
+// The activations this build implements, as a bit mask (bit `act`); builds without it know only 0 and 7.
+extern "C" int hitnet_conv_acts() { return 1 << 0 | 1 << 1 | 1 << 7; }
+
 extern "C" int hitnet_conv(int cfg, const void* x, const void* w, int N, int H, int W, int C, int K, int R, int S, int ph,
                            int pw, int sh, int sw, int dh, int dw, const void* bias, const void* res, void* y, int act,
                            void* stream) {

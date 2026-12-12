@@ -265,6 +265,17 @@ its card); switching the others measured no wall change.
   memfof, realesrgan, span) 16 passed. Left: 23 `cat`s 15 ms (U-Net skips, head inputs).
 - ViTPose-B 1080x1920 (85.7 ms): 84 % fused GEMMs + flash attention, the deconv head 4 ms: left.
 - SEA-RAFT-S 480x640 (73.8 ms): 81 % fused CUTLASS convs, `dwconv7_ln_384` 5.1, corr 3.5: clean, left.
+- Big-LaMa 512x512 (224.4 ms, 1024x1024 870.3): 1421 kernels, a third elementwise around the 18 FFC ResNet blocks
+  (tune-all plans leave the folded BatchNorm's shift as an `add_` per conv, the two branch convs summed by `add`,
+  then `clamp_min_`). Now each block FFC's local and global outputs are one `hitnet_conv` launch each:
+  `relu(conv(local) + bias + other branch)` (residual input = the global-to-local conv / the spectral transform),
+  and the fold's all-zero biases are dropped. `hitnet_conv` gained a ReLU epilogue (act 1) and a
+  `hitnet_conv_acts()` mask (older builds: a separate ReLU). 512x512 224.4 -> 204.0 ms, 1024x1024 870.3 -> 809.9;
+  goldens big-lama, hitnet-eth3d, aanet, rife, ema-vfi passed (hitnet-middlebury-d400: the known miss). Needs the
+  x86 / Windows hitnet_conv rebuild. Tried, not kept: the Fourier unit's 1x1 conv as one `addmm` on the NHWC
+  spectrum (204.2 -> 211.6 ms: cuDNN's fp32 1x1 beats the sgemm). Left: cuFFT r2c / c2r 58 ms, fp32 1x1 sgemm 10.
+- OWLv2-B16 960x960 (160.6 ms): flash 58 + fused GEMMs 72, the float32 heads' three `ampere_sgemm` 10 ms each. The
+  heads now run TF32 GEMMs in kernels mode (float32 kept for the rest): 158.7 -> 151.6 ms, golden passed.
 
 ## YuNet / RTMO (720x1280, rejected tweaks)
 

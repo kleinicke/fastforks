@@ -20,13 +20,13 @@ from fastforks._core.checkpoint import Inert, config_globals, load_strict
 from fastforks._core.half import fp16_accumulate
 from fastforks._core.patch import is_base, override
 from fastforks._core.preprocess import Crop, pad_widths
-from fastforks.kernels import cudnn_hacc
+from fastforks.kernels import cudnn_hacc, hitnet_conv
 from fastforks.restoration._runner import Forward, Runner
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import GraphCache
 
 from .net import FFCResNetGenerator
-from .net.ffc import FourierUnit, fold_batchnorm
+from .net.ffc import FFC_BN_ACT, FourierUnit, SpectralTransform, fold_batchnorm, reflect_pad
 from .params import Params
 
 if TYPE_CHECKING:
@@ -104,6 +104,30 @@ class Portable(Runner):
         return Forward(self.net, lambda _net, image: self._inpaint(image))
 
 
+def _drop_zero_biases(net: torch.nn.Module) -> None:
+    """The BatchNorm fold leaves an all-zero bias on each conv after the first of a sum: drop it (an `add_` each)."""
+    for m in net.modules():
+        if is_base(m, torch.nn.Conv2d) and m.bias is not None and not m.bias.detach().any():
+            m.bias = None
+
+
+def _fused_ffc(m: FFC_BN_ACT, x: tuple[torch.Tensor, torch.Tensor]) -> tuple[torch.Tensor, torch.Tensor]:
+    """A ResNet block's `FFC_BN_ACT` (3x3, local + global): each output `relu(conv(local) + bias + other)`.
+
+    `other` is the global-to-local conv (local output) or the spectral transform (global output); upstream sums the two
+    convolutions, then adds the folded BatchNorm's shift and applies the ReLU in separate passes.
+    """
+    f = m.ffc
+    x_l, x_g = x
+    p_l = reflect_pad(x_l, f.padding)
+    act = m.ffc_act
+    out_l = m.fused_l(p_l, res=f.convg2l(reflect_pad(x_g, f.padding)), act=act)
+    out_g = m.fused_g(p_l, res=f.convg2g(x_g), act=act)
+    if act != hitnet_conv.ACT_RELU:  # a build without the ReLU epilogue (`HitnetConv.acts`)
+        out_l, out_g = out_l.relu_(), out_g.relu_()
+    return out_l, out_g
+
+
 class Kernels(Portable):
     """float16, channels-last, fp16-accumulate convolutions (`cudnn_hacc`), a CUDA graph per input shape."""
 
@@ -113,6 +137,25 @@ class Kernels(Portable):
         """Build the generator, route its half-precision convolutions through `cudnn_hacc`, set up the graphs."""
         super().__init__(ctx)
         cudnn_hacc.load(ctx.device)
+        _drop_zero_biases(self.net)
+        if "hitnet_conv" in ctx.card.kernel_libs_on(ctx.device) and ctx.dtype == "float16":
+            lib = hitnet_conv.load(ctx.device)
+            for m in self.net.modules():
+                f = getattr(m, "ffc", None)
+                if (
+                    isinstance(m, FFC_BN_ACT)
+                    and f is not None
+                    and isinstance(f.convl2l, torch.nn.Conv2d)
+                    and isinstance(f.convg2l, torch.nn.Conv2d)
+                    and isinstance(f.convl2g, torch.nn.Conv2d)
+                    and isinstance(f.convg2g, SpectralTransform)
+                    and f.convl2l.stride == (1, 1)
+                ):
+                    m.fused_l = hitnet_conv.FusedConv(f.convl2l, lib)
+                    m.fused_g = hitnet_conv.FusedConv(f.convl2g, lib)
+                    relu = lib.acts >> hitnet_conv.ACT_RELU & 1
+                    m.ffc_act = hitnet_conv.ACT_RELU if relu else hitnet_conv.ACT_NONE
+                    override(m, _fused_ffc)
         for m in self.net.modules():
             if is_base(m, torch.nn.Conv2d) and m.weight.dtype == torch.float16 and m.groups == 1:
                 # the bias in the conv's cuDNN graph, not a separate pass (1024^2: 79.0 -> 75.3 ms, the golden passes)

@@ -1,4 +1,4 @@
-"""Fused CUTLASS convolutions for HITNet: conv + bias (+ residual) + LeakyReLU(0.2), with dilation (`hitnet_conv.cu`).
+"""Fused CUTLASS convolutions: conv + bias (+ residual) + LeakyReLU(0.2) or ReLU, with dilation (`hitnet_conv.cu`).
 
 fp16 accumulation; the problem size is a runtime argument (nothing is compiled or tuned per input size).
 """
@@ -18,6 +18,7 @@ if TYPE_CHECKING:
     from torch import nn
 
 ACT_NONE = 0
+ACT_RELU = 1
 ACT_LEAKY = 7  # LeakyReLU(0.2)
 _MAX_BYTES = 1 << 31  # CUTLASS implicit GEMM: every tensor < 2 GiB (`can_implement`)
 
@@ -46,6 +47,8 @@ class HitnetConv:
             ctypes.c_int,
             ctypes.c_void_p,
         ]
+        acts = getattr(self.lib, "hitnet_conv_acts", None)  # older builds: none and LeakyReLU only
+        self.acts = acts() if acts is not None else 1 << ACT_NONE | 1 << ACT_LEAKY
 
     def conv(  # noqa: PLR0913, PLR0917 - the kernel's argument list
         self,
@@ -84,6 +87,9 @@ class HitnetConv:
             or not bias.is_contiguous()
         ):
             msg = f"hitnet_conv: needs channels-last fp16 with 8 | C, K; got {tuple(x.shape)} * {tuple(w.shape)}"
+            raise RuntimeError(msg)
+        if not self.acts >> act & 1:
+            msg = f"hitnet_conv: activation {act} is not in this build ({self.tag}); rebuild the library"
             raise RuntimeError(msg)
         if max(t.numel() for t in (x, y)) * 2 >= _MAX_BYTES:
             if n == 1:
@@ -149,12 +155,12 @@ class FusedConv:
         self,
         x: torch.Tensor,
         *,
-        leaky: bool = True,
+        act: int = ACT_LEAKY,
         res: torch.Tensor | None = None,
         padding: tuple[int, int] | None = None,
         stride: tuple[int, int] | None = None,
     ) -> torch.Tensor:
-        """`lrelu(conv(x) + res)` (`leaky`) or `conv(x) + res`, float16, channels-last."""
+        """`act(conv(x) + res)` (`ACT_LEAKY`, `ACT_RELU` or `ACT_NONE`), float16, channels-last."""
         pad = self.padding if padding is None else padding
         st = self.stride if stride is None else stride
         x = x.half().contiguous(memory_format=torch.channels_last)
@@ -166,7 +172,7 @@ class FusedConv:
             n, self.w.shape[0], p, q, device=x.device, dtype=torch.float16, memory_format=torch.channels_last
         )
         rr = None if res is None else res.half().contiguous(memory_format=torch.channels_last)
-        self.lib.conv(x, self.w, self.b, rr, y, pad, st, self.dilation, ACT_LEAKY if leaky else ACT_NONE)
+        self.lib.conv(x, self.w, self.b, rr, y, pad, st, self.dilation, act)
         return y if self.k == y.shape[1] else y[:, : self.k]
 
 

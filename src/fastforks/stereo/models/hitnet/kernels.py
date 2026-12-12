@@ -137,7 +137,7 @@ class KernelsHITNet:
         for r in net.res:
             block = cast("ResBlock", r)
             x = self.fc(block.conv2)(self.fc(block.conv1)(x), res=x)
-        return (self.fc_first if first else self.fc)(net.convn)(x, leaky=False)
+        return (self.fc_first if first else self.fc)(net.convn)(x, act=hitnet_conv.ACT_NONE)
 
     def deconv_into(self, i: int, x: torch.Tensor, out: torch.Tensor, skip: torch.Tensor | None = None) -> None:
         """`out[:, :K] = lrelu(conv_upsample[i](x))` cropped to `out`, `out[:, K:] = skip` (channels-last buffers)."""
