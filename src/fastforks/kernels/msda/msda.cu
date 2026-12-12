@@ -1,4 +1,5 @@
 #include <cuda_fp16.h>
+#include <math.h>
 #include <stdint.h>
 
 // One lane per value channel. All channels of a head share offsets and attention weights.
@@ -100,5 +101,72 @@ extern "C" __global__ void deform_sample8(const half* value, const int64_t* shap
         #pragma unroll
         for (int c = 0; c < V2; ++c) o.h[c] = __halves2half2(total[2*c], total[2*c+1]);
         reinterpret_cast<Vec*>(out)[i] = o;
+    }
+}
+
+// Grounding DINO fusion layer (image <-> text attention) from one fp16 logits matrix s [bh, rows (image tokens),
+// cols (text tokens, padded to a multiple of 8, <= 256)]. Image queries softmax each row over the text tokens;
+// text queries softmax each column over the image tokens. Both in float from the fp16 logits, as torch's softmax
+// over upstream's float16 logits. Masks are bool, True = padding: tmask [b, cols], vmask [b, rows].
+
+// Column (text query) softmax statistics, one block per (chunk of 256 rows, bh), one lane per column pair:
+// partial running max / sum of exp over the chunk's unmasked rows -> part [bh, chunks, cols] float2.
+extern "C" __global__ void fusion_col_stats(const half* s, const bool* vmask, float2* part, int rows, int cols,
+    int heads) {
+    const int bh = blockIdx.y, b = bh / heads, chunk = blockIdx.x, c2 = threadIdx.x, pairs = cols >> 1;
+    if (c2 >= pairs) return;
+    const half2* row = reinterpret_cast<const half2*>(s + (int64_t)bh * rows * cols) + c2;
+    float m0 = -INFINITY, m1 = -INFINITY, s0 = 0.f, s1 = 0.f;
+    const int end = min(rows, (chunk + 1) * 256);
+    for (int r = chunk * 256; r < end; ++r) {
+        if (vmask[(int64_t)b * rows + r]) continue;
+        float2 x = __half22float2(row[(int64_t)r * pairs]);
+        if (x.x > m0) { s0 = s0 * expf(m0 - x.x) + 1.f; m0 = x.x; } else s0 += expf(x.x - m0);
+        if (x.y > m1) { s1 = s1 * expf(m1 - x.y) + 1.f; m1 = x.y; } else s1 += expf(x.y - m1);
+    }
+    float2* out = part + ((int64_t)bh * gridDim.x + chunk) * cols + 2 * c2;
+    out[0] = make_float2(m0, s0);
+    out[1] = make_float2(m1, s1);
+}
+
+// One warp per row: the row softmax over the unmasked text tokens, written over s, and the column probabilities
+// pt = exp(s - lse[column]) (0 on masked image rows) for the text queries. lse [bh, cols] float.
+extern "C" __global__ void fusion_probs(half* s, half* pt, const float* lse, const bool* tmask, const bool* vmask,
+    int rows, int cols, int heads, int total_rows) {
+    const int lane = threadIdx.x & 31, row = blockIdx.x * (blockDim.x >> 5) + (threadIdx.x >> 5);
+    if (row >= total_rows) return;
+    const int bh = row / rows, r = row - bh * rows, b = bh / heads, pairs = cols >> 1;
+    half2* sr = reinterpret_cast<half2*>(s + (int64_t)row * cols);
+    half2* pr = reinterpret_cast<half2*>(pt + (int64_t)row * cols);
+    const float2* l2 = reinterpret_cast<const float2*>(lse + (int64_t)bh * cols);
+    const bool* tm = tmask + (int64_t)b * cols;
+    const bool vm = vmask[(int64_t)b * rows + r];
+    float2 x[4];
+    float mx = -INFINITY;
+    #pragma unroll
+    for (int j = 0; j < 4; ++j) {
+        int c2 = lane + 32 * j;
+        x[j] = make_float2(-INFINITY, -INFINITY);
+        if (c2 < pairs) {
+            float2 v = __half22float2(sr[c2]);
+            float2 l = l2[c2];
+            pr[c2] = vm ? __float2half2_rn(0.f) : __floats2half2_rn(expf(v.x - l.x), expf(v.y - l.y));
+            x[j] = make_float2(tm[2 * c2] ? -INFINITY : v.x, tm[2 * c2 + 1] ? -INFINITY : v.y);
+            mx = fmaxf(mx, fmaxf(x[j].x, x[j].y));
+        }
+    }
+    for (int o = 16; o; o >>= 1) mx = fmaxf(mx, __shfl_xor_sync(0xffffffff, mx, o));
+    float sum = 0.f;
+    #pragma unroll
+    for (int j = 0; j < 4; ++j) {
+        x[j].x = expf(x[j].x - mx); x[j].y = expf(x[j].y - mx);
+        if (lane + 32 * j < pairs) sum += x[j].x + x[j].y;
+    }
+    for (int o = 16; o; o >>= 1) sum += __shfl_xor_sync(0xffffffff, sum, o);
+    const float inv = 1.f / sum;
+    #pragma unroll
+    for (int j = 0; j < 4; ++j) {
+        int c2 = lane + 32 * j;
+        if (c2 < pairs) sr[c2] = __floats2half2_rn(x[j].x * inv, x[j].y * inv);
     }
 }

@@ -33,6 +33,13 @@ embeddings, open-vocabulary detection.
   than 8, and so was 16.
 - After: wall 433 ms (-23 %). deform_sample 33 ms. Left: GEMMs 94, encoder self-attention (fmha 32x128) 91,
   elementwise 48, LayerNorm 47, roll 12.
+- Fusion cross-attention (`msda.fusion`, kernels mode): SDPA's fused kernel runs the 256-wide heads with few text
+  tokens at a quarter of cuBLAS's rate. Now one fp16 logits GEMM (as upstream), `fusion_col_stats` (online max/sum
+  per text column, image chunks of 256), `fusion_probs` (one warp per image row: the text-side probabilities and
+  the row softmax in place), then two GEMMs. Batch > 1 runs per image. Per layer at 800x1344: nt 195 15.5 -> 7.5
+  ms, nt 6 4.8 -> 3.8 ms; batch 2 29.1 -> 16.5 ms. Under 65536 image x text tokens SDPA stays (launch-bound).
+- After: wall 388 ms (-31 % from 564); 480x640 317 ms. Left by op: FFN ReLU on [22223, 2048] 11.4 ms, residual
+  adds 8.6, value masked_fill 8.1, Swin window copies and rolls ~20, LayerNorm 47.
 
 ## Other clean profiles (warm, kernels mode, CUDA graphs where approved)
 

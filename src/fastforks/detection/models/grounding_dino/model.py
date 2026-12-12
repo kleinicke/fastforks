@@ -157,6 +157,36 @@ def _bi_attention_forward(
     return (ov, None), (ot, None)
 
 
+_FUSION_MIN = 1 << 16  # image x (padded) text tokens from which the fused fusion softmax beats SDPA (Orin Nano)
+
+
+def _bi_attention_kernels(
+    self: Any,  # noqa: ANN401 - upstream attention module
+    vision_features: torch.Tensor,
+    text_features: torch.Tensor,
+    vision_attention_mask: torch.Tensor | None = None,
+    text_attention_mask: torch.Tensor | None = None,
+) -> tuple[tuple[torch.Tensor, None], tuple[torch.Tensor, None]]:
+    """`_bi_attention_forward` from one float16 logits GEMM and `msda.fusion`'s two softmaxes, as upstream.
+
+    SDPA's fused kernel runs the 256-wide heads with few text tokens at about a quarter of cuBLAS's rate (Orin Nano,
+    800 x 1344 and the COCO caption: 15.0 -> 7.5 ms a layer). Small problems keep SDPA (launch-bound there).
+    """
+    nv, nt = vision_features.shape[1], text_features.shape[1]
+    if vision_features.dtype != torch.float16 or nv * (-(-nt // 8) * 8) < _FUSION_MIN:
+        return _bi_attention_forward(self, vision_features, text_features, vision_attention_mask, text_attention_mask)
+    ov, ot = msda.fusion(
+        self.vision_proj(vision_features) * self.scale,
+        self.text_proj(text_features),
+        self.values_text_proj(text_features),
+        self.values_vision_proj(vision_features),
+        text_attention_mask,
+        vision_attention_mask,
+        self.num_heads,
+    )
+    return (self.out_vision_proj(ov), None), (self.out_text_proj(ot), None)
+
+
 class Portable(Runner):
     """transformers' network in the compute dtype (text tower float32, once per query list), heads float32."""
 
@@ -395,7 +425,7 @@ def _float_copy(mod: torch.nn.Module) -> torch.nn.Module:
 
 
 class Kernels(Portable):
-    """Fuse all levels of bilinear sampling and the weighted reduction in one CUDA launch."""
+    """Fuse all levels of bilinear sampling and the weighted reduction in one CUDA launch; the fusion softmax."""
 
     module = Runner.module
 
@@ -406,6 +436,8 @@ class Kernels(Portable):
         for mod in self.net.modules():
             if type(mod).__name__ == "MultiScaleDeformableAttention":
                 mod.forward = msda.sample
+            elif type(mod).__name__ in {"GroundingDinoBiMultiHeadAttention", "MMGroundingDinoBiMultiHeadAttention"}:
+                override(mod, _bi_attention_kernels)
 
 
 RUNNERS = {

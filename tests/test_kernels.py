@@ -761,6 +761,32 @@ def test_multiscale_deformable_sampling(channels):
 
 
 @pytest.mark.gpu
+def test_grounding_dino_fusion_softmax():
+    """`msda.fusion` (float16 logits, as upstream) against float64 attention, with text and image padding."""
+    if not torch.cuda.is_available():
+        pytest.skip("no CUDA")
+    module = importlib.import_module("fastforks.kernels.msda")
+    generator = torch.Generator(device="cuda").manual_seed(3)
+    b, nv, nt, heads, d = 2, 700, 13, 4, 32
+    x = {n: torch.randn(b, nv if n in "qw" else nt, heads * d, device="cuda", generator=generator) for n in "qkvw"}
+    x["q"] *= d**-0.5
+    text_pad = torch.zeros(b, nt, dtype=torch.bool, device="cuda")
+    text_pad[0, 10:] = True
+    image_pad = torch.zeros(b, nv, dtype=torch.bool, device="cuda")
+    image_pad[1, 600:] = True
+
+    def split(t):
+        return t.double().view(b, t.shape[1], heads, d).transpose(1, 2)
+
+    s = split(x["q"]) @ split(x["k"]).transpose(-1, -2)
+    image = s.masked_fill(text_pad[:, None, None], float("-inf")).softmax(-1) @ split(x["v"])
+    text = s.masked_fill(image_pad[:, None, :, None], float("-inf")).softmax(-2).transpose(-1, -2) @ split(x["w"])
+    got = module.fusion(*(x[n].half() for n in "qkvw"), text_pad, image_pad, heads)
+    for g, want in zip(got, (image, text), strict=True):
+        torch.testing.assert_close(g.double(), want.transpose(1, 2).reshape(g.shape), atol=4e-3, rtol=4e-3)
+
+
+@pytest.mark.gpu
 def test_prepared_launch_matches_torch():
     """A prepared launch (XFeat BatchNorm + ReLU) reuses its argument slots across tensors and keeps the rounding."""
     if not torch.cuda.is_available():
