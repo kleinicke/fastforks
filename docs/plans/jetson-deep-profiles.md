@@ -123,6 +123,16 @@ its card); switching the others measured no wall change.
   intermittently dies on PyTorch's `NVML_SUCCESS == r` allocator assert (a failed cudaMalloc; NVML is absent on
   Jetson), old lookup and new alike.
 
+## RetinaFace-ResNet50 (1080x1920, face detection)
+
+- 79.8 ms, GPU 99 % busy. fvm_conv with fp32 accumulation (the Orin's `acc32_cfg` from a reduction of 576)
+  34.4 ms over 37 calls, fp16-accumulate fvm_conv 24.7 ms, cuBLAS h16816 GEMMs 7.4 ms, nearest upsample 3.3 ms.
+- Tried and dropped: hybrid accumulation in the fp32 configs. Each 32-deep K-tile summed by fp16-accumulating
+  mma.sync, and the tiles added in fp32 (a warp operator holding fp16 fragments, swapped into CUTLASS's multistage
+  mainloop). The 128x128 configs took 20.2 -> 22.3 ms, 128x64 8.1 -> 8.6 ms and 64x128 6.2 -> 6.3 ms. The
+  converts, adds and extra fragment registers cost more than the faster MMAs save. A variant that converted after
+  every 16-deep step took 29.8 ms.
+
 ## Golden misses on the Orin (same values on the old kernels, so not from this work)
 
 xfeat portable (keypoint recall 0.9969 vs 0.999: TF32 cuDNN; kernels mode runs IEEE FP32 and passes),
