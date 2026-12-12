@@ -254,10 +254,14 @@ def conv_descs(  # noqa: PLR0913 - the weight and conv geometry
     dilation: Sequence[int],
     uid: int,
     cache: dict[tuple[object, ...], Desc] | None = None,
+    fp32: bool = False,
 ) -> tuple[Desc, Desc]:
-    """The finalized weight tensor and conv descriptors of `op_graph`, from `cache` if it has them."""
+    """The finalized weight tensor and conv descriptors of `op_graph`, from `cache` if it has them.
+
+    `fp32`: FLOAT compute (fp32 accumulation) instead of HALF, for GPUs where it runs at the fp16 rate.
+    """
     wkey = ("w", uid, tuple(w[0]), tuple(w[1]))
-    ckey = ("conv", tuple(padding), tuple(stride), tuple(dilation))
+    ckey = ("conv", tuple(padding), tuple(stride), tuple(dilation), fp32)
     wt = cache.get(wkey) if cache is not None else None
     if wt is None:
         wt = _tensor(uid, *w)
@@ -265,7 +269,8 @@ def conv_descs(  # noqa: PLR0913 - the weight and conv geometry
             cache[wkey] = wt
     cd = cache.get(ckey) if cache is not None else None
     if cd is None:
-        cd = Desc(_CONVOLUTION).ints(_CONV_DIMS, [len(padding)]).enum(_CONV_COMP_TYPE, _T_DATA_TYPE, _HALF)
+        cd = Desc(_CONVOLUTION).ints(_CONV_DIMS, [len(padding)])
+        cd.enum(_CONV_COMP_TYPE, _T_DATA_TYPE, _FLOAT if fp32 else _HALF)
         cd.enum(_CONV_MODE, _T_CONVOLUTION_MODE, _CROSS_CORRELATION).ints(_CONV_DILATIONS, dilation)
         cd.ints(_CONV_STRIDES, stride).ints(_CONV_PRE_PAD, padding).ints(_CONV_POST_PAD, padding).finalize()
         if cache is not None:
@@ -286,8 +291,11 @@ def op_graph(  # noqa: PLR0913 - one conv: three tensors, padding, stride, dilat
     dgrad: bool,
     cache: dict[tuple[object, ...], Desc] | None = None,
     bias: tuple[int, int] | None = None,
+    fp32: bool = False,
 ) -> Desc:
     """The finalized operation graph of one half-compute conv (`dgrad`: the transposed conv `x -> y`), groups 1.
+
+    `fp32`: FLOAT compute instead (`conv_descs`).
 
     `cache` (the caller's, bounded by it) keeps the weight tensor and conv descriptors, which do not change with the
     input size: a finalized descriptor may be referenced by any number of graphs.
@@ -310,7 +318,7 @@ def op_graph(  # noqa: PLR0913 - one conv: three tensors, padding, stride, dilat
                 cache["pw", _PW_ADD] = add
         add_op = Desc(_OP_POINTWISE).desc(_OPPW_DESC, add).desc(_OPPW_X, yt).desc(_OPPW_B, bt).desc(_OPPW_Y, out)
         add_op.finalize()
-    wt, cd = conv_descs(w=w, padding=padding, stride=stride, dilation=dilation, uid=uids[1], cache=cache)
+    wt, cd = conv_descs(w=w, padding=padding, stride=stride, dilation=dilation, uid=uids[1], cache=cache, fp32=fp32)
     one, zero = ctypes.c_float(1.0), ctypes.c_float(0.0)
     if dgrad:  # the data gradient: dy = the transposed conv's input, dx = its output
         op = Desc(_OP_CONV_BWD_DATA).desc(_BWD_DESC, cd).desc(_BWD_W, wt).desc(_BWD_DY, xt).desc(_BWD_DX, yt)

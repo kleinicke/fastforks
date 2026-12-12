@@ -61,6 +61,22 @@ def tile_cfg(m: int, k: int, c: int, taps: int, device: torch.device) -> int:
     return 7 if -(-m // 64) * t >= (1.25 if taps == 1 else 1.5) * sms else 2
 
 
+_ACC32_ARCH = (8, 7)  # Jetson Orin: the fvm_conv build with fp32-accumulating configs
+# Orin fp16 accumulation drifts past the goldens from ~1152 products (retinaface); 576 keeps them,
+# and the fp32 configs cost within noise there (yolox-tiny 640 fused: 12.4 ms either way).
+ACC32_MIN = 576
+_ACC32: list[bool | None] = [None] * _MAX_DEVICES
+
+
+def acc32_cfg(cfg: int, reduction: int, device: torch.device) -> int:
+    """`cfg` + 64 (fp32 accumulation) for a reduction of at least `ACC32_MIN` products on a Jetson Orin, else `cfg`."""
+    d = device.index or 0
+    on = _ACC32[d]
+    if on is None:
+        on = _ACC32[d] = torch.cuda.get_device_capability(d) == _ACC32_ARCH
+    return cfg + 64 if on and reduction >= ACC32_MIN else cfg
+
+
 def _check(rc: int, what: str) -> None:
     if rc:
         msg = f"{what} failed (rc {rc})"
@@ -197,6 +213,7 @@ def _conv_impl(
         raise ValueError(msg)
     if cfg < 0:
         cfg = tile_cfg(n * p * q, k, c, r * s, x.device)
+    cfg = acc32_cfg(cfg, c * r * s, x.device)
     rc = _conv(x).conv_fused(
         cfg,
         x.data_ptr(),
@@ -512,8 +529,9 @@ def _lin_fused(
         and (res is None or (res.dtype is _HALF and res.is_contiguous() and res.numel() == m * kk))
     ):
         y = torch.empty((m, kk), dtype=_HALF, device=x.device)
+        cfg = acc32_cfg(-1, k, x.device)
         rc = _conv(x).conv_fused(
-            -1,
+            cfg,
             x2.data_ptr(),
             w4.data_ptr(),
             _p(b),
@@ -535,7 +553,7 @@ def _lin_fused(
             kk,
             current_stream(),
         )
-        _check(rc, f"fvm_conv conv_fused cfg -1 x {(1, k, m, 1)} w {tuple(w4.shape)}")
+        _check(rc, f"fvm_conv conv_fused cfg {cfg} x {(1, k, m, 1)} w {tuple(w4.shape)}")
         return y.view(*sh[:-1], kk)
     r = None if res is None else res.reshape(m, -1).view(1, m, 1, -1).permute(0, 3, 1, 2)
     y = conv_fused(x2.view(1, m, 1, k).permute(0, 3, 1, 2), w4, b, r, [0, 0], [1, 1], act)

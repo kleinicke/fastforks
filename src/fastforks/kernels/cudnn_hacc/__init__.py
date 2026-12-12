@@ -37,7 +37,9 @@ cuDNN older than 9.10 (JetPack 6's 9.3 on a Jetson Orin): cuDNN's first heuristi
 is tuned as with `tune=True` (a bias is added after the conv, not in a conv + bias plan): realplksr at 512 x 512 runs
 1.03 s instead of 2.75 s (portable: 2.21 s). Transposed convs are tuned the same way. The tuned plan of a conv or
 transposed conv is then also timed against torch's own conv, which runs the geometry where it is faster (fp32
-accumulation costs nothing extra on Orin; `_torch_wins`).
+accumulation costs nothing extra on Orin; `_torch_wins`). So on Orin the plans compute in FLOAT, not HALF: the same
+speed (rtdetrv2-s, isnet, fast-acvnet, crestereo, rife within +-2 %), and fp16 accumulation moved bisenet's face
+parsing logits past their golden there.
 
 Per-shape dispatch: by default (`BUILD_AFTER = 0`) a geometry (shapes + strides) gets its plan on its first call, so
 every call of a model returns the same output, the first call at a new size included (it pays the plan builds: ~1-13
@@ -91,6 +93,8 @@ _SEEN_MAX = 4096  # geometries remembered as seen (LRU)
 _PACKS = 16  # variant packs kept per plan (a geometry used at several places of a model: one per place)
 TUNE_REPS = 2  # timed runs per plan of a tuned geometry (after one warm-up run; a depth slab: 1, its runs take ms)
 TUNE_SLACK = 1.05  # a tuned geometry keeps the first plan in heuristic order at most this much slower than the fastest
+_FP32_ARCH = (8, 7)  # Jetson Orin: fp32 accumulation runs at the fp16 rate, so its convs compute in FLOAT
+_FP32: dict[int, bool] = {}
 _TUNE_ALL_BELOW = 91000  # cuDNN older than this (JetPack 6's 9.3): every conv is tuned, see the module docstring
 TUNE_DEPTH = 16  # a deeper tuned 3D conv is timed on its first this many output slices (module docstring)
 _X, _W, _Y, _B, _V = 1, 2, 3, 4, 5  # tensor uids of a conv graph (bias, the conv's virtual output before the bias)
@@ -101,6 +105,15 @@ class _Defer:
 
 
 _DEFER = _Defer()
+
+
+def _fp32(device: torch.device) -> bool:
+    """Whether `device`'s convs compute in FLOAT: a Jetson Orin (`_FP32_ARCH`), where it is free (module docstring)."""
+    d = cuda_device(device).index
+    on = _FP32.get(d)
+    if on is None:
+        on = _FP32[d] = torch.cuda.get_device_capability(d) == _FP32_ARCH
+    return on
 
 
 def _bias_configs(graph: _backend.Desc) -> Iterator[_backend.Desc]:
@@ -241,6 +254,7 @@ class CudnnHalfConv:
                 dilation=dil,
                 uid=_W,
                 cache=self._descs,
+                fp32=_fp32(x.device),
             )
             if self._builder is not None and tune is None:  # the first heuristic config in one native call (same plan)
                 r = self._builder.plan(
@@ -260,6 +274,7 @@ class CudnnHalfConv:
                 uids=(_X, _W, _Y),
                 dgrad=dgrad,
                 cache=self._descs,
+                fp32=_fp32(x.device),
             )
         except _backend.CudnnError as e:  # no half-compute graph for this geometry
             log.debug("cudnn_hacc: no half-compute graph for %s * %s: %s", tuple(x.shape), tuple(w.shape), e)
@@ -308,6 +323,7 @@ class CudnnHalfConv:
                     uids=(_X, _W, _Y),
                     dgrad=False,
                     cache=self._descs,
+                    fp32=_fp32(x.device),
                 )
             except _backend.CudnnError:
                 return None
@@ -396,6 +412,7 @@ class CudnnHalfConv:
                 uids=(_X, _W, _Y),
                 dgrad=False,
                 cache=self._descs,
+                fp32=_fp32(x.device),
                 bias=(_B, _V),
             )
             for cfg in _bias_configs(g):

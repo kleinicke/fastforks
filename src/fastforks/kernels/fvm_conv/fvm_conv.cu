@@ -1,7 +1,10 @@
 // Fused convolutions and NHWC helper kernels for classification CNNs (CUTLASS 2.x implicit GEMM, sm_80-style
 // mma.sync, fp16 accumulation). Ported from fast-vision-models `fused_conv.cu` (exp 008): the kernel bodies are
-// unchanged; the torch host functions became `extern "C"` launchers (pointers, sizes, stream -> status), and the
-// Python wrapper (`__init__.py`) does the checks, allocations and layout handling the torch host code did.
+// unchanged but for the accumulator type, now a template parameter; the torch host functions became `extern "C"`
+// launchers (pointers, sizes, stream -> status), and the Python wrapper (`__init__.py`) does the checks, allocations
+// and layout handling the torch host code did. The Jetson build (aarch64) also has fp32-accumulating instances
+// (`fvm_conv_fused` config + 64; Orin runs them at about half the speed): `conv_ops` picks them for long reductions,
+// where fp16 sums drifted outside the YOLOX / RTMPose golden tolerances.
 //
 //   y = act(conv(x, w) + bias[k] (+ res[n, p, q, k]))        x, res, y: NHWC (= channels-last NCHW) fp16, w: KRSC fp16
 //   act: 0 none, 1 relu, 2 relu6, 3 silu, 4 hardswish, 5 gelu(erf), 6 gelu(tanh)
@@ -40,13 +43,13 @@ __device__ __forceinline__ float act_f(float v, int act) {
     return v;
 }
 
-template <class OutIt>
+template <class OutIt, class Acc>
 struct Visitor {
     static int const kIterations = OutIt::kIterations;
     static int const kElementsPerAccess = OutIt::kElementsPerAccess;
     static_assert(kElementsPerAccess == 8, "8 channels per access");
-    using ElementAccumulator = Hf;
-    using AccumulatorFragment = cutlass::Array<Hf, kElementsPerAccess>;
+    using ElementAccumulator = Acc;
+    using AccumulatorFragment = cutlass::Array<Acc, kElementsPerAccess>;
     using ThreadMap = typename OutIt::ThreadMap;
     struct SharedStorage {};
     static int const kFrags = ThreadMap::Iterations::kCount;
@@ -81,14 +84,13 @@ struct Visitor {
         long long p = co.row();
         int n = co.column();
         if (p >= M || n >= N) return;
-        const __half* av = reinterpret_cast<const __half*>(&acc);
         __align__(16) __half bv[8];
         if (a.bias) *reinterpret_cast<uint4*>(bv) = __ldg(reinterpret_cast<const uint4*>(a.bias + n));
         const __half* rv = reinterpret_cast<const __half*>(&pr[frag_idx]);
         __align__(16) __half o[8];
 #pragma unroll
         for (int k = 0; k < 8; ++k) {
-            float v = __half2float(av[k]);
+            float v = float(acc[k]);
             if (a.bias) v += __half2float(bv[k]);
             if (a.res) v += __half2float(rv[k]);
             o[k] = __float2half(act_f(v, a.act));
@@ -97,17 +99,18 @@ struct Visitor {
     }
 };
 
-template <class TB, class WS, int Stages, int Swz,
+template <class Acc, class TB, class WS, int Stages, int Swz,
           cutlass::conv::IteratorAlgorithm Alg = cutlass::conv::IteratorAlgorithm::kOptimized>
 struct Fused {
-    using EpiOp = cutlass::epilogue::thread::LinearCombination<Hf, 8, Hf, Hf>;  // only shapes the epilogue
+    using EpiOp = cutlass::epilogue::thread::LinearCombination<Hf, 8, Acc, Acc>;  // only shapes the epilogue
     using Base = typename cutlass::conv::kernel::DefaultConv2dFprop<
-        Hf, NHWC, Hf, NHWC, Hf, NHWC, Hf, cutlass::arch::OpClassTensorOp, cutlass::arch::Sm80, TB, WS,
+        Hf, NHWC, Hf, NHWC, Hf, NHWC, Acc, cutlass::arch::OpClassTensorOp, cutlass::arch::Sm80, TB, WS,
         cutlass::gemm::GemmShape<16, 8, 16>, EpiOp, cutlass::gemm::threadblock::GemmIdentityThreadblockSwizzle<Swz>, Stages,
         cutlass::arch::OpMultiplyAdd, Alg>::Kernel;
     using Mma = typename Base::Mma;
     using OutIt = typename Base::Epilogue::OutputTileIterator;
-    using V = Visitor<OutIt>;
+    using V = Visitor<OutIt, Acc>;
+    using Accumulator = Acc;
     using Epilogue = typename cutlass::epilogue::threadblock::EpilogueWithVisitorFromExistingEpilogue<
         V, typename Base::Epilogue>::Epilogue;
     union SharedStorage {
@@ -164,7 +167,7 @@ static int run(cutlass::conv::Conv2dProblemSize const& p, const void* x, const v
     NHWC xl(cutlass::make_Coord(int(lx), int(lx * p.W), int(lx * p.W * p.H)));
     typename Base::Arguments args(p, {(Hf*)x, xl}, {(Hf*)w, NHWC::packed({p.K, p.R, p.S, p.C})},
                                   {nullptr, NHWC::packed({p.N, p.P, p.Q, p.K})}, {nullptr, NHWC::packed({p.N, p.P, p.Q, p.K})},
-                                  {Hf(1), Hf(0)});
+                                  {typename F::Accumulator(1), typename F::Accumulator(0)});
     if (cutlass::conv::device::ImplicitGemmConvolution<Base>::can_implement(args) != cutlass::Status::kSuccess) return 1;
     typename F::Params P{typename Base::Params(args, nullptr), e};
     typename Base::ThreadblockSwizzle sw;
@@ -179,29 +182,30 @@ static int run(cutlass::conv::Conv2dProblemSize const& p, const void* x, const v
 template <int M, int N, int K>
 using GS = cutlass::gemm::GemmShape<M, N, K>;
 
+template <class A>
 static int dispatch(int cfg, cutlass::conv::Conv2dProblemSize const& p, const void* x, const void* w, EpiArgs const& e,
                     cudaStream_t s) {
     switch (cfg) {
-        case 0: return run<Fused<GS<128, 128, 32>, GS<64, 64, 32>, 3, 4>>(p, x, w, e, s);
-        case 1: return run<Fused<GS<128, 64, 32>, GS<64, 32, 32>, 4, 4>>(p, x, w, e, s);
-        case 2: return run<Fused<GS<64, 64, 32>, GS<32, 32, 32>, 5, 1>>(p, x, w, e, s);
-        case 3: return run<Fused<GS<64, 128, 32>, GS<32, 64, 32>, 4, 4>>(p, x, w, e, s);
-        case 4: return run<Fused<GS<128, 128, 32>, GS<32, 64, 32>, 4, 4>>(p, x, w, e, s);
-        case 5: return run<Fused<GS<128, 256, 32>, GS<64, 64, 32>, 3, 4>>(p, x, w, e, s);
-        case 6: return run<Fused<GS<256, 128, 32>, GS<64, 64, 32>, 3, 4>>(p, x, w, e, s);
-        case 7: return run<Fused<GS<64, 128, 32>, GS<32, 32, 32>, 4, 4>>(p, x, w, e, s);
-        case 8: return run<Fused<GS<128, 128, 32>, GS<32, 64, 32>, 3, 4>>(p, x, w, e, s);
-        case 9: return run<Fused<GS<128, 64, 32>, GS<32, 32, 32>, 4, 4>>(p, x, w, e, s);
+        case 0: return run<Fused<A, GS<128, 128, 32>, GS<64, 64, 32>, 3, 4>>(p, x, w, e, s);
+        case 1: return run<Fused<A, GS<128, 64, 32>, GS<64, 32, 32>, 4, 4>>(p, x, w, e, s);
+        case 2: return run<Fused<A, GS<64, 64, 32>, GS<32, 32, 32>, 5, 1>>(p, x, w, e, s);
+        case 3: return run<Fused<A, GS<64, 128, 32>, GS<32, 64, 32>, 4, 4>>(p, x, w, e, s);
+        case 4: return run<Fused<A, GS<128, 128, 32>, GS<32, 64, 32>, 4, 4>>(p, x, w, e, s);
+        case 5: return run<Fused<A, GS<128, 256, 32>, GS<64, 64, 32>, 3, 4>>(p, x, w, e, s);
+        case 6: return run<Fused<A, GS<256, 128, 32>, GS<64, 64, 32>, 3, 4>>(p, x, w, e, s);
+        case 7: return run<Fused<A, GS<64, 128, 32>, GS<32, 32, 32>, 4, 4>>(p, x, w, e, s);
+        case 8: return run<Fused<A, GS<128, 128, 32>, GS<32, 64, 32>, 3, 4>>(p, x, w, e, s);
+        case 9: return run<Fused<A, GS<128, 64, 32>, GS<32, 32, 32>, 4, 4>>(p, x, w, e, s);
         // stem (C == 8, zero-padded RGB): fixed-channels iterator, no wasted K
-        case 10: return run<Fused<GS<128, 64, 32>, GS<32, 32, 32>, 4, 4, cutlass::conv::IteratorAlgorithm::kFixedChannels>>(p, x, w, e, s);
-        case 11: return run<Fused<GS<128, 128, 32>, GS<32, 64, 32>, 3, 4, cutlass::conv::IteratorAlgorithm::kFixedChannels>>(p, x, w, e, s);
-        case 12: return run<Fused<GS<64, 64, 32>, GS<32, 32, 32>, 4, 1, cutlass::conv::IteratorAlgorithm::kFixedChannels>>(p, x, w, e, s);
+        case 10: return run<Fused<A, GS<128, 64, 32>, GS<32, 32, 32>, 4, 4, cutlass::conv::IteratorAlgorithm::kFixedChannels>>(p, x, w, e, s);
+        case 11: return run<Fused<A, GS<128, 128, 32>, GS<32, 64, 32>, 3, 4, cutlass::conv::IteratorAlgorithm::kFixedChannels>>(p, x, w, e, s);
+        case 12: return run<Fused<A, GS<64, 64, 32>, GS<32, 32, 32>, 4, 1, cutlass::conv::IteratorAlgorithm::kFixedChannels>>(p, x, w, e, s);
         // narrow-K (output channel) tiles for mobile nets (K = 16 .. 160)
-        case 13: return run<Fused<GS<128, 32, 32>, GS<32, 32, 32>, 4, 4>>(p, x, w, e, s);
-        case 14: return run<Fused<GS<64, 64, 32>, GS<32, 32, 32>, 3, 4>>(p, x, w, e, s);
-        case 15: return run<Fused<GS<256, 32, 32>, GS<64, 32, 32>, 3, 4>>(p, x, w, e, s);
-        case 16: return run<Fused<GS<128, 32, 64>, GS<32, 32, 64>, 3, 4>>(p, x, w, e, s);
-        case 17: return run<Fused<GS<128, 96, 32>, GS<32, 32, 32>, 3, 4>>(p, x, w, e, s);
+        case 13: return run<Fused<A, GS<128, 32, 32>, GS<32, 32, 32>, 4, 4>>(p, x, w, e, s);
+        case 14: return run<Fused<A, GS<64, 64, 32>, GS<32, 32, 32>, 3, 4>>(p, x, w, e, s);
+        case 15: return run<Fused<A, GS<256, 32, 32>, GS<64, 32, 32>, 3, 4>>(p, x, w, e, s);
+        case 16: return run<Fused<A, GS<128, 32, 64>, GS<32, 32, 64>, 3, 4>>(p, x, w, e, s);
+        case 17: return run<Fused<A, GS<128, 96, 32>, GS<32, 32, 32>, 3, 4>>(p, x, w, e, s);
     }
     return -1;
 }
@@ -422,8 +426,15 @@ extern "C" int fvm_conv_fused(int cfg, const void* x, const void* w, const void*
     cutlass::conv::Conv2dProblemSize p({N, H, W, C}, {K, R, S, C}, {ph, ph, pw, pw}, {sh, sw}, {1, 1}, {N, P, Q, K},
                                        cutlass::conv::Mode::kCrossCorrelation, 1);
     EpiArgs e{(const __half*)bias, (const __half*)res, (__half*)y, act, ldy > 0 ? ldy : K, ldx};
+    bool acc32 = cfg >= 63;  // cfg + 64: fp32 accumulation (the Jetson build only)
+    if (acc32) cfg -= 64;
     if (cfg < 0) cfg = pick((long long)N * P * Q, K, C, sm_count());
-    return dispatch(cfg, p, x, w, e, st);
+#if defined(__aarch64__)
+    if (acc32) return dispatch<float>(cfg, p, x, w, e, st);
+#else
+    if (acc32) return -1;
+#endif
+    return dispatch<Hf>(cfg, p, x, w, e, st);
 }
 
 // x [N, H, W, 8] fp16, wt [K/8][R][S][8 in][8 out], bias [K] or null, y [N, P, Q, K]
