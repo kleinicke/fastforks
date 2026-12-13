@@ -428,6 +428,8 @@ cards. Rows (7b4336d14):
 |---|---|---|
 | dinov3-vits16 | 16.6 ms | 12.4 ms |
 | dinov3-convnext-tiny | 13.9 ms | 9.7 ms |
+| pointdit-b-512 (no golden) | 239.8 ms | 164.8 ms |
+| insid3-vitl16 (d1afa3ad5) | 1492.3 ms | 1156.2 ms |
 
 - insid3-vitl16 ran out of memory while loading. It moved the 1.2 GB checkpoint to the device, but the DINOv3 CUDA
   runners fold and pack on the host (`_state` copies it back), so on the Orin's shared memory that copy was dead weight
@@ -435,7 +437,8 @@ cards. Rows (7b4336d14):
   GB), and both modes load.
 - Its one-time SVD (1024 x 4096 features of a black image) then failed in `dlopen` like GeoCalib's (JetPack 6's
   cuSOLVER 11.6 lacks `cusolverDnXsyevBatched`; the pip 11.7 fails on sm_87, see below): on integrated CUDA it now
-  runs on the host, as on MPS.
+  runs on the host, as on MPS. Goldens pass in both modes (the golden file came from the Ubuntu box, hash as
+  `golden.toml`).
 
 ## RAFT-family flow at 1080p without the all-pairs volume (portable, 2026-12-13)
 
