@@ -20,6 +20,7 @@ from __future__ import annotations
 import contextlib
 import itertools
 import math
+import weakref
 from typing import TYPE_CHECKING, Any, cast
 
 import torch
@@ -31,7 +32,8 @@ from fastforks._core.mlx_cast import to_float32, to_run_dtype
 from fastforks._core.patch import override
 from fastforks._core.runner import host
 from fastforks._core.upload import to_device
-from fastforks.kernels import image_normalize, seg_up
+from fastforks._optimize import conv_ops
+from fastforks.kernels import fvm_conv, image_normalize, seg_up
 from fastforks.matting._runner import Runner
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
@@ -40,13 +42,14 @@ from .net.inference.image_feature_store import ImageFeatureStore
 from .net.inference.inference_core import InferenceCore
 from .net.inference.memory_manager import MemoryManager
 from .net.model.big_modules import MaskDecoder
+from .net.model.group_modules import GroupResBlock
 from .net.model.matanyone import MatAnyone
-from .net.model.modules import MaskUpsampleBlock, SensoryUpdater_fullscale, _recurrent_update
+from .net.model.modules import DecoderFeatureProcessor, MaskUpsampleBlock, SensoryUpdater_fullscale, _recurrent_update
 from .net.model.transformer.positional_encoding import PositionalEncoding
 from .params import Params
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable, Iterator, Sequence
 
     from fastforks.matting._runner import Context
 
@@ -460,6 +463,105 @@ def _upsample_block(m: MaskUpsampleBlock, in_g: torch.Tensor, skip_f: torch.Tens
     return m.out_conv(g.view(b, k, *g.shape[-3:]), consume_input=True)
 
 
+def _fvm_ok(c: torch.nn.Module) -> bool:
+    """Whether `fvm_conv`'s implicit-GEMM conv runs `c`: a dense undilated fp16 conv, channels in multiples of 8."""
+    return (
+        isinstance(c, torch.nn.Conv2d)
+        and c.groups == 1
+        and c.dilation == (1, 1)
+        and c.in_channels % 8 == 0
+        and c.out_channels % 8 == 0
+        and c.weight.dtype == torch.float16
+        and c.bias is not None
+    )
+
+
+def _pair(padding: str | tuple[int, ...]) -> tuple[int, int]:
+    return cast("tuple[int, int]", padding)
+
+
+def _fvm(c: torch.nn.Conv2d, x: torch.Tensor, act: int, res: torch.Tensor | None = None) -> torch.Tensor:
+    """act(conv(x) + bias (+ res)) in one `fvm_conv` pass (cuDNN added the bias in a second pass over the output)."""
+    return conv_ops.conv_fused(x, c.weight, c.bias, res, _pair(c.padding), c.stride, act)
+
+
+_FVM_MIN_OUT = 32
+"""Narrower outputs stay on cuDNN: `fvm_conv`'s 64-wide output tiles ran the 16-channel full-size block 2x slower."""
+
+
+def _group_res_block(m: GroupResBlock, g: torch.Tensor, *, consume_input: bool = False) -> torch.Tensor:
+    """`GroupResBlock.forward` without the separate bias and ReLU passes.
+
+    conv1 is cuDNN's fused conv + bias + ReLU. From `_FVM_MIN_OUT` output channels conv2 adds its bias and the residual
+    in its `fvm_conv` pass; below, conv2 runs without bias on cuDNN and its bias joins the 1 x 1 projection's, so one
+    addition of the residual is left. Orin Nano per frame step at 480 x 640: 11.8 -> 8.8 ms over the four blocks.
+    """
+    ds = m.downsample
+    identity = isinstance(ds, torch.nn.Identity)
+    if g.dtype != torch.float16 or not (_fvm_ok(m.conv1) and _fvm_ok(m.conv2) and (identity or _fvm_ok(ds))):
+        return type(m).forward(m, g, consume_input=consume_input)
+    b, k = g.shape[:2]
+    x = g.flatten(0, 1)
+    c1, c2 = m.conv1, m.conv2
+    wide = c2.out_channels >= _FVM_MIN_OUT
+    if identity:
+        residual = x
+    elif wide:
+        residual = _fvm(ds, x, 0)
+    else:
+        bias = m.__dict__.get("_ff_bias")
+        if bias is None:
+            bias = m.__dict__["_ff_bias"] = (ds.bias.float() + c2.bias.float()).half()
+        residual = F.conv2d(x, ds.weight, bias)
+    project_first = consume_input and not identity
+    y = torch.cudnn_convolution_relu(
+        F.relu(x, inplace=project_first), c1.weight, c1.bias, c1.stride, _pair(c1.padding), c1.dilation, 1
+    )
+    if wide:
+        y = _fvm(c2, y, 0, residual)
+    elif identity:
+        y = F.conv2d(y, c2.weight, c2.bias, c2.stride, c2.padding).add_(residual)
+    else:
+        y = F.conv2d(y, c2.weight, None, c2.stride, c2.padding).add_(residual)
+    return y.view(b, k, *y.shape[1:])
+
+
+def _feature_transforms(m: DecoderFeatureProcessor, features: Sequence[torch.Tensor]) -> list[torch.Tensor]:
+    """`DecoderFeatureProcessor.forward`, reused while the encoder features are the same tensors.
+
+    The bias rides in the `fvm_conv` pass (cuDNN added it in a second pass: 0.31-1.37 -> 0.22-0.46 ms per transform).
+
+    An image is a one-frame video stepped 11 times over one set of encoder features: the 1 x 1 transforms ran on the
+    same maps at every step (Orin Nano 480 x 640: 64 channels at full size among them). The cache lives for one call
+    (`Kernels` drops it), where the feature store's maps are not written in place.
+    """
+    features = list(features)
+    cached = m.__dict__.get("_ff_cache")
+    if cached is not None and all(r() is f for r, f in zip(cached[0], features, strict=True)):
+        return cached[1]
+    outs = [
+        _fvm(c, x, 0) if x.dtype == torch.float16 and _fvm_ok(c) else c(x)
+        for x, c in zip(features, m.transforms, strict=True)
+    ]
+    m.__dict__["_ff_cache"] = ([weakref.ref(f) for f in features], outs)
+    return outs
+
+
+_FLOAT32_LAYERS = frozenset({"transform", "pred_seg", "pred_mat", "feature_pred", "weights_pred"})
+"""Layers upstream runs with autocast off (sensory GRU transforms, the logit heads, the object summarizer's heads)."""
+
+
+def _half_autocast_weights(net: torch.nn.Module) -> None:
+    """Store the conv and linear weights autocast casts to float16 on every call as float16 (same values, in place).
+
+    The autocast weight cache only keeps casts of parameters that require grad, so each frame step re-cast every
+    weight (Orin Nano 480x640, 8 frames: ~1070 copy kernels, 112 ms). `_FLOAT32_LAYERS` keep float32.
+    """
+    for name, m in net.named_modules():
+        if isinstance(m, (torch.nn.Conv2d, torch.nn.Linear)) and _FLOAT32_LAYERS.isdisjoint(name.split(".")):
+            m.half()
+
+
 class Kernels(Portable):
     """Fused image normalisation before the frame encoder; the decoder's upsampling in float16 (`_upsample_block`).
 
@@ -478,6 +580,13 @@ class Kernels(Portable):
             if isinstance(block, MaskUpsampleBlock):
                 override(block, _upsample_block)
         override(self.net.mask_decoder.sensory_update, _sensory_update)
+        if ctx.dtype == "float16":
+            _half_autocast_weights(self.net)
+            fvm_conv.load(ctx.device)
+            for block in self.net.modules():
+                if isinstance(block, GroupResBlock):
+                    override(block, _group_res_block)
+            override(self.net.mask_decoder.decoder_feat_proc, _feature_transforms)
         self._graphs = SmallShapeGraphs(
             self._matte,
             pixels=self._GRAPH_PIXELS,
@@ -488,7 +597,10 @@ class Kernels(Portable):
         )
 
     def _matte(self, image: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
-        return super().__call__(image, mask)["alpha"]
+        try:
+            return super().__call__(image, mask)["alpha"]
+        finally:
+            self.net.mask_decoder.decoder_feat_proc.__dict__.pop("_ff_cache", None)
 
     @host
     def __call__(self, image: torch.Tensor, trimap: torch.Tensor | None) -> dict[str, torch.Tensor]:
@@ -503,7 +615,10 @@ class Kernels(Portable):
         """Compute the video alpha through the stateful inference loop."""
         # A video can replace positional tables read by the one-image graph.
         self.release_graphs()
-        return super().track(frames, n_frames, size, mask)
+        try:
+            return super().track(frames, n_frames, size, mask)
+        finally:
+            self.net.mask_decoder.decoder_feat_proc.__dict__.pop("_ff_cache", None)
 
     def release_graphs(self) -> None:
         """Free the CUDA graph and its memory pool."""

@@ -397,6 +397,13 @@ Done (2026-12-13):
   128-channel 384x512 maps at 20 ms each) 415.8 ms; those and the DPT fusion upsamples on `bilinear_cl` (PyTorch's
   fp16 NHWC kernel was 61 ms over 10 calls) 364.5 ms. Left: the attractor loop in fp32 (`b_prev` comes out of
   softplus as fp32; sub/addcmul/addcdiv 53 + 22 ms) and `probs * b_centers` 15 ms.
+- MatAnyone (480x640, 11 steps): conv and linear weights stored fp16 (autocast re-cast every weight each step:
+  ~1070 copies) 746.3 -> 663.0 ms wall; decoder res blocks without the separate bias/ReLU passes (conv1 on cuDNN's
+  fused conv + bias + ReLU, conv2 + bias + residual in one `fvm_conv` pass from 32 output channels; the 16-channel
+  full-size block stays on cuDNN, fvm_conv ran it 2x slower) and the 1 x 1 decoder feature transforms run once per
+  image instead of per step: GPU busy 631 -> 538 ms. Left at 480x640: host-bound eager loop (wall ~650 ms, graphs
+  off in the profile), the fp32 tf32 sensory GRU convs 50 ms, unfolded BN in both encoders 38 ms (223 calls), the
+  grouped direct conv 38 ms.
 
 ## YuNet / RTMO (720x1280, rejected tweaks)
 
