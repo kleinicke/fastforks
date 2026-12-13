@@ -184,7 +184,8 @@ class Kernels(_MegaLoc):
 
         super().__init__(ctx)
         vit, agg = _networks(ctx)
-        self.fast = FastViT(vit, "fh", None, fused=dpt_fused.load(ctx.device))  # ViT-B: fp32 q k^T
+        # ViT-B: fp32 q k^T; exact GELU (the tanh form of full-rate cards moves the descriptor past the golden)
+        self.fast = FastViT(vit, "fh", None, fused=dpt_fused.load(ctx.device), gelu=dpt_fused.ACT_GELU)
         self.staged = self.fast.stage_blocks(ctx.device) if ctx.params.stream else None
         self.fast.vit, self.fast.pos_fp32 = vit.to(ctx.device), self.fast.pos_fp32.to(ctx.device)
         self.agg = agg.half().to(ctx.device)
