@@ -477,7 +477,22 @@ All eager CUDA only, decided from free memory (`_core.memory.fits_free_memory`),
 - The solves are tiny (3 x 3 to 5 x 5 per batch item): `_core.small_linalg` (closed-form 2 x 2 inverse, unrolled
   Cholesky solve, same failure flags; float64 CPU check 1e-13) and AnyCalib's existing elementwise solve
   (`solve_small_export`) now run on CUDA. Goldens and the calibration tests pass in both modes.
-- geocalib-pinhole 325 / 379 ms (portable / kernels), anycalib-pinhole 231 / 226 ms (no golden for it).
+- geocalib-pinhole 325 / 379 ms (portable / kernels), anycalib-pinhole 231 / 226 ms.
+- AnyCalib kernels missed its golden on the Orin (intrinsics mean 0.79 px, tolerance 0.094). Bisect: graphs and
+  `cudnn_hacc` change nothing, the `dpt_fused` ViT GEMMs move it (0.19 without them). The Orin's name is not GeForce,
+  so `dpt_fused` took the full-rate tanh GELU; with `ACT_GELU` (erf) the mean is 0.032 (portable 0.072). AnyCalib now
+  takes erf on every card, as depth-pro and UniK3D (40974ae9d): golden passes, kernels 228 ms.
+- Its 1080p call is ~64 ms network + ~165 ms camera fit, which is host-bound (3,300 launches, 76 ms GPU): the
+  admitted graph replays it in 128 ms (224 eager, bit-identical; row added to `~/graphs.jsonl` for the `--emit`).
+
+## EoMT-L kernels slower than portable (2026-12-13)
+
+- kernels 340 vs portable 320 ms: the fused `seg_up` upsample + argmax took the integrated-GPU class pruning
+  (top-k candidates per source cell, then their argmax) at a 4x upscale (512 x 1024 -> 1024 x 2048): 92 ms against
+  20 ms for the full pass. The pruning pays per source cell, so it only wins at large upscales.
+- Measured on EoMT-L scores of real ADE20K / KITTI photos average-pooled to the source size (labels identical in
+  every case): 64x prune 6.7 vs full 15.2 ms, 16x 23.7 vs 17.4, 4x 91.9 vs 20.2. The pruning now needs a 24x
+  upscale (SegFormer's 32x keeps it); 360a8b149: EoMT-L kernels 267 ms (portable 320), golden passes.
 
 ## GIMM-VFI-R portable at 1080p (2026-12-13)
 
