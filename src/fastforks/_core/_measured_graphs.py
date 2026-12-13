@@ -3671,43 +3671,43 @@ _ORIN_NANO: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         ),
         _TORCH_211_ORIN,
     ),
-    # lw-detr-tiny-coco 800x1344 (2026-12-12): 36.536 -> 16.636 ms (2.20x), peak reserved 104 -> 128 MiB.
-    ("lw-detr-tiny-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
-        (
-            ("cudnn_hacc@cudnn90300",),
-            (
-                "71b79e99f9bf606fc4085ae9df856aa81d452ddce4266942256f98106b4e3552",
-                "42dece9592febf9a340a660014710507cbfa50d04b5dd9b67c5514a9978813e6",
-            ),
-        ),
-        _TORCH_211_ORIN,
-    ),
-    # lw-detr-tiny-coco 480x640 (2026-12-12): 35.698 -> 15.631 ms (2.28x), peak reserved 76 -> 100 MiB.
-    ("lw-detr-tiny-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (480, 640)): _profiles(
-        (
-            ("cudnn_hacc@cudnn90300",),
-            (
-                "71b79e99f9bf606fc4085ae9df856aa81d452ddce4266942256f98106b4e3552",
-                "42dece9592febf9a340a660014710507cbfa50d04b5dd9b67c5514a9978813e6",
-            ),
-        ),
-        _TORCH_211_ORIN,
-    ),
-    # lw-detr-tiny-coco 720x1280 (2026-12-12): 36.096 -> 16.158 ms (2.23x), peak reserved 82 -> 118 MiB.
-    ("lw-detr-tiny-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (720, 1280)): _profiles(
-        (
-            ("cudnn_hacc@cudnn90300",),
-            (
-                "71b79e99f9bf606fc4085ae9df856aa81d452ddce4266942256f98106b4e3552",
-                "42dece9592febf9a340a660014710507cbfa50d04b5dd9b67c5514a9978813e6",
-            ),
-        ),
-        _TORCH_211_ORIN,
-    ),
-    # lw-detr-tiny-coco 1080x1920 (2026-12-12): 35.908 -> 17.548 ms (2.05x), peak reserved 154 -> 154 MiB.
+    # lw-detr-tiny-coco 1080x1920 (2026-12-13): 36.480 -> 17.096 ms (2.13x), peak reserved 154 -> 154 MiB.
     ("lw-detr-tiny-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (1080, 1920)): _profiles(
         (
-            ("cudnn_hacc@cudnn90300",),
+            ("cudnn_hacc@cudnn90300", "torch_ln@3b6bb6d1c902:sm_87"),
+            (
+                "71b79e99f9bf606fc4085ae9df856aa81d452ddce4266942256f98106b4e3552",
+                "42dece9592febf9a340a660014710507cbfa50d04b5dd9b67c5514a9978813e6",
+            ),
+        ),
+        _TORCH_211_ORIN,
+    ),
+    # lw-detr-tiny-coco 480x640 (2026-12-13): 37.413 -> 15.097 ms (2.48x), peak reserved 76 -> 100 MiB.
+    ("lw-detr-tiny-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (480, 640)): _profiles(
+        (
+            ("cudnn_hacc@cudnn90300", "torch_ln@3b6bb6d1c902:sm_87"),
+            (
+                "71b79e99f9bf606fc4085ae9df856aa81d452ddce4266942256f98106b4e3552",
+                "42dece9592febf9a340a660014710507cbfa50d04b5dd9b67c5514a9978813e6",
+            ),
+        ),
+        _TORCH_211_ORIN,
+    ),
+    # lw-detr-tiny-coco 720x1280 (2026-12-13): 37.624 -> 15.684 ms (2.40x), peak reserved 82 -> 118 MiB.
+    ("lw-detr-tiny-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (720, 1280)): _profiles(
+        (
+            ("cudnn_hacc@cudnn90300", "torch_ln@3b6bb6d1c902:sm_87"),
+            (
+                "71b79e99f9bf606fc4085ae9df856aa81d452ddce4266942256f98106b4e3552",
+                "42dece9592febf9a340a660014710507cbfa50d04b5dd9b67c5514a9978813e6",
+            ),
+        ),
+        _TORCH_211_ORIN,
+    ),
+    # lw-detr-tiny-coco 800x1344 (2026-12-13): 36.443 -> 15.943 ms (2.29x), peak reserved 104 -> 128 MiB.
+    ("lw-detr-tiny-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
+        (
+            ("cudnn_hacc@cudnn90300", "torch_ln@3b6bb6d1c902:sm_87"),
             (
                 "71b79e99f9bf606fc4085ae9df856aa81d452ddce4266942256f98106b4e3552",
                 "42dece9592febf9a340a660014710507cbfa50d04b5dd9b67c5514a9978813e6",
@@ -3747,7 +3747,7 @@ _ORIN_NANO: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         ),
         _TORCH_211_ORIN,
     ),
-    # rf-detr-keypoint-preview 1080x1920 (2026-12-12): 75.720 -> 49.503 ms (1.53x), peak reserved 202 -> 216 MiB.
+    # rf-detr-keypoint-preview 1080x1920 (2026-12-13): 77.472 -> 46.093 ms (1.68x), peak reserved 202 -> 216 MiB.
     (
         "rf-detr-keypoint-preview@1",
         "kernels",
@@ -3756,12 +3756,12 @@ _ORIN_NANO: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         (("f32-chw-contiguous", (3, 1080, 1920)),),
     ): _profiles(
         (
-            ("fastbb@5b37161647d8:sm_87", "rfdetr_input@90cb9c5e35c6:sm_87"),
+            ("fastbb@5b37161647d8:sm_87", "rfdetr_input@90cb9c5e35c6:sm_87", "torch_ln@3b6bb6d1c902:sm_87"),
             ("2b70ddf51d2b9e026b340030c7d9bd2cdca2532d081ec16fce8d1695b0ce6d98",),
         ),
         _TORCH_211_ORIN,
     ),
-    # rf-detr-keypoint-preview 480x640 (2026-12-12): 75.774 -> 49.243 ms (1.54x), peak reserved 170 -> 192 MiB.
+    # rf-detr-keypoint-preview 480x640 (2026-12-13): 77.559 -> 46.005 ms (1.69x), peak reserved 170 -> 192 MiB.
     (
         "rf-detr-keypoint-preview@1",
         "kernels",
@@ -3770,12 +3770,12 @@ _ORIN_NANO: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         (("f32-chw-contiguous", (3, 480, 640)),),
     ): _profiles(
         (
-            ("fastbb@5b37161647d8:sm_87", "rfdetr_input@90cb9c5e35c6:sm_87"),
+            ("fastbb@5b37161647d8:sm_87", "rfdetr_input@90cb9c5e35c6:sm_87", "torch_ln@3b6bb6d1c902:sm_87"),
             ("2b70ddf51d2b9e026b340030c7d9bd2cdca2532d081ec16fce8d1695b0ce6d98",),
         ),
         _TORCH_211_ORIN,
     ),
-    # rf-detr-keypoint-preview 720x1280 (2026-12-12): 75.984 -> 49.123 ms (1.55x), peak reserved 174 -> 216 MiB.
+    # rf-detr-keypoint-preview 720x1280 (2026-12-13): 78.247 -> 46.091 ms (1.70x), peak reserved 174 -> 216 MiB.
     (
         "rf-detr-keypoint-preview@1",
         "kernels",
@@ -3784,7 +3784,7 @@ _ORIN_NANO: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         (("f32-chw-contiguous", (3, 720, 1280)),),
     ): _profiles(
         (
-            ("fastbb@5b37161647d8:sm_87", "rfdetr_input@90cb9c5e35c6:sm_87"),
+            ("fastbb@5b37161647d8:sm_87", "rfdetr_input@90cb9c5e35c6:sm_87", "torch_ln@3b6bb6d1c902:sm_87"),
             ("2b70ddf51d2b9e026b340030c7d9bd2cdca2532d081ec16fce8d1695b0ce6d98",),
         ),
         _TORCH_211_ORIN,
