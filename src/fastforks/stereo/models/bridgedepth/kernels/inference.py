@@ -21,7 +21,7 @@ from torch import nn
 
 from fastforks._core.errors import BackendUnavailableError
 from fastforks._core.patch import override
-from fastforks.kernels import fastbb
+from fastforks.kernels import fastbb, torch_ln
 from fastforks.shared.depth_anything_v2 import use_fast_vit
 from fastforks.shared.instance_norm import fuse_nmrf_encoder
 
@@ -113,6 +113,13 @@ def _out_conv_forward(conv: nn.Conv2d, input: torch.Tensor) -> torch.Tensor:  # 
     return nn.Conv2d.forward(conv, input)
 
 
+def _ln16_forward(mod: LN16, x: torch.Tensor) -> torch.Tensor:
+    """`LN16` over the last dim through `torch_ln` (the same bits; ATen's kernel: 6 ms for [93744, 128] on Orin)."""
+    if x.dtype != torch.float16:
+        return LN16.forward(mod, x)
+    return torch_ln.norm(x, mod.weight, mod.bias, mod.eps)
+
+
 @torch.no_grad()
 def prepare_kernels(model: BridgeDepth, device: torch.device, *, stage_on_cpu: bool = False) -> BridgeDepth:
     """The portable float16 preparation plus the fused window attention and the fp16 DINOv2.
@@ -153,6 +160,11 @@ def prepare_kernels(model: BridgeDepth, device: torch.device, *, stage_on_cpu: b
         model.to(device)
         # The helper is not a registered submodule. Move its preserved float32 table explicitly.
         fast.pos_fp32 = fast.pos_fp32.to(device)
+    if device.type == "cuda":
+        torch_ln.load(device)
+        for m in model.modules():
+            if isinstance(m, LN16) and not m.chw:
+                override(m, _ln16_forward)
     if sys.platform == "linux" and device.type == "cuda":
         out_conv = model.mono.depth_head.scratch.refinenet1.out_conv
         override(out_conv, _out_conv_forward)
