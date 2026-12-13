@@ -363,6 +363,26 @@ chooses.
 
 `fastforks bench MODEL` times all of this on your machine (see below).
 
+## Keeping streamed weights on the GPU
+
+For CUDA models supporting `stream=True`, you can spend part of the free GPU memory on a weight cache.
+This helps repeated inference when copying transformer weights from host memory takes longer than the computation.
+
+```python
+import fastforks
+
+model = fastforks.load("dinov3-vitl16", device="cuda", mode="kernels", stream=True)
+kept_bytes = model.cache_streamed_weights(256)  # one 256 MiB budget for the entire model
+features = model(image)  # first call uploads the selected weights
+more_features = model(other_image)  # reuses them
+model.cache_streamed_weights(0)  # release the cached weights
+```
+
+Set the budget before CUDA graph capture. The call returns the number of bytes selected in whole blocks.
+Each call replaces the previous budget, including the SeedVR2 `keep` option. Models with no streamed
+CUDA blocks return zero. The host copy stays available. Leave GPU memory for upload buffers, other weights,
+activations, outputs and other processes. If the budget is too large, inference can run out of memory.
+
 ## Compute dtype: `dtype`
 
 - `None` (default): the model's tested precision (`fastforks info MODEL`): float16 / bfloat16 on CUDA where the model supports it,

@@ -70,6 +70,7 @@ if TYPE_CHECKING:
     from fastforks._core.compat import Self
     from fastforks._core.export import SizeBounds
     from fastforks._core.image import ImageLike
+    from fastforks.shared.host_blocks import HostBlocks
 else:
     torch = lazy("torch")
 
@@ -526,6 +527,7 @@ class Model:
         self.device = "cpu" if self._arrays else runner.ctx.device
         self.weights = runner.ctx.user_weights
         self._runner = runner
+        self._streamed_blocks: list[HostBlocks] = []
         self._lock = threading.Lock()
         self._pid = os.getpid()  # loaded in this process; see `_warn_if_forked`
         self._fork_warned = False
@@ -717,6 +719,26 @@ class Model:
     def size_range(self) -> SizeRange:
         """Input sizes this model accepts: min size, pad multiple, fixed size, and the largest size measured."""
         return size_range(self.variant, self.card)
+
+    def cache_streamed_weights(self, cache_mb: int) -> int:
+        """Keep up to `cache_mb` MiB of streamed CUDA transformer weights on the GPU. Return the selected bytes.
+
+        Use after loading a model with `stream=True` and before CUDA graph capture. The next call uploads the
+        selected blocks once. Calling again replaces the budget, including a SeedVR2 `keep` setting. Zero
+        resumes streaming every block. Models without streamed CUDA blocks return zero.
+
+        This budget covers retained weights only. Leave room for the rest of the model, upload buffers,
+        activations and other GPU users. Selecting too much memory can cause a CUDA out-of-memory error.
+        """
+        if not isinstance(cache_mb, int) or isinstance(cache_mb, bool) or cache_mb < 0:
+            msg = "cache_mb must be a non-negative integer number of MiB"
+            raise ValueError(msg)
+        if not self._streamed_blocks:
+            return 0
+        from fastforks.shared.host_blocks import cache_weights  # noqa: PLC0415 - torch CUDA runners only
+
+        with _GPU_CALLS, self._lock:
+            return cache_weights(self._streamed_blocks, cache_mb << 20)
 
     def release_graphs(self) -> None:
         """Free the CUDA graphs a kernels runner keeps for small input shapes (RT-MonSter++, DINOv3); else a no-op."""
@@ -1808,7 +1830,14 @@ def _build(  # noqa: PLR0913 - the resolved arguments of `load_model`
     dtype = compute_dtype(card, rcls, mode, device, fp32=fp32, want=want)
     params = make_params(rcls.Params, card, variant, options)
     ctx = Context(card, variant, mode, device, dtype, params, tags, weights, state)
-    runner = _construct(rcls, ctx)
+    groups = []
+    if device.type == "cuda":
+        from fastforks.shared.host_blocks import collect_blocks  # noqa: PLC0415 - torch CUDA runners only
+
+        with collect_blocks() as groups:
+            runner = _construct(rcls, ctx)
+    else:
+        runner = _construct(rcls, ctx)
     if mode == "kernels" and device.type == "cuda":
         claim_kernels_device(device)
         if "torch_ln" in card.kernel_libs_on(device):  # every plain fp16 LayerNorm in one read of the row, same bits
@@ -1829,6 +1858,7 @@ def _build(  # noqa: PLR0913 - the resolved arguments of `load_model`
         weights=() if weights else tuple(f.sha256 for f in variant.weights),
     )
     model = cls(runner, backend, options)
+    model._streamed_blocks = groups
     _settle(device)
     return model
 

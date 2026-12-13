@@ -231,6 +231,7 @@ def fastforks._core.export.TensorRTEngine.run(self, *inputs: 'torch.Tensor', **n
 def fastforks._core.instances.Instances.cpu(self) -> 'Self'
 def fastforks._core.instances.Instances.save(self, path: 'str | Path') -> 'None'
 def fastforks._core.instances.Instances.to_list(self) -> 'list[dict[str, Any]]'
+def fastforks._core.model.Model.cache_streamed_weights(self, cache_mb: 'int') -> 'int'
 def fastforks._core.model.Model.compile(self, **kwargs: 'Any') -> 'Self'
 def fastforks._core.model.Model.example_inputs(self, height: 'int | None' = None, width: 'int | None' = None, *, batch: 'int' = 1) -> 'tuple[torch.Tensor, ...]'
 def fastforks._core.model.Model.export_onnx(self, path: 'str | Path', height: 'int | None' = None, width: 'int | None' = None, *, batch: 'int' = 1, size_range: 'SizeBounds | None' = None) -> 'Path'

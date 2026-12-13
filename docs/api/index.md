@@ -71,7 +71,7 @@ and the task's extra methods; the options after `*` and the result classes are o
 | volume | `volume, *, spacing, meta` | `VolumeResult` | `networks()` |
 
 All models also have `module()`, `example_inputs()`, `compile()`, `export_onnx()`, `export_tensorrt()`, `warmup()`,
-`size_range()`, `export_size()` and `release_graphs()` (see `fastforks.Model` above).
+`size_range()`, `export_size()`, `cache_streamed_weights()` and `release_graphs()` (see `fastforks.Model` above).
 
 ## What `model.module()` covers
 

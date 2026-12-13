@@ -36,7 +36,7 @@ def test_streamed_blocks_match_across_sizes(mode: str, family: str, ffn: str, mo
         ffn_layer=ffn,
         num_register_tokens=1 if family == "tipsv2" else 4,
     ).eval()
-    monkeypatch.setattr(model, "_network", lambda _ctx: copy.deepcopy(vit))
+    monkeypatch.setattr(model.RUNNERS[mode], "network", staticmethod(lambda _ctx: copy.deepcopy(vit)))
     runners = [
         model.RUNNERS[mode](
             SimpleNamespace(  # ty: ignore[invalid-argument-type]
