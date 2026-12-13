@@ -216,7 +216,7 @@ Each family's kernels backend needs these libraries; `fastforks env` shows wheth
 | `swin_attn` | ben2, birefnet, inspyrenet |
 | `swin_mlp` | drct, hat, swin2sr, swinir |
 | `tapnext_state` | tapnext |
-| `torch_ln` | clip, depth_anything_v2, dinov2, flexglue, grounding_dino, lwdetr, rfdetr, rfdetr_keypoint, segformer, siglip2, vitpose |
+| `torch_ln` | bridgedepth, clip, depth_anything_v2, dinov2, flexglue, grounding_dino, lwdetr, nmrf, rfdetr, rfdetr_keypoint, segformer, siglip2, vitpose |
 | `torch_resize` | detr, isnet |
 | `triposr_ops` | triposr |
 | `vggt_omega` | vggt_omega |

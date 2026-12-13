@@ -179,7 +179,7 @@ Commercial use: **no** (weights: CC-BY-NC-4.0).
   - `bridgedepth-rvc-pretrain`: Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa), NVIDIA Falling Things (FAT), CREStereo synthetic stereo dataset (Megvii), TartanAir, MPI Sintel stereo, not stated by the authors (configs/rvc_pretrain.yaml: Scene Flow, Falling Things, CREStereo, TartanAir, CARLA high-res, Sintel, Virtual KITTI 2 (started from l_sf, Scene Flow); README recommends it for in-the-wild use)
 - Licence note: The weights embed Depth Anything V2 weights released under CC-BY-NC-4.0, so they are non-commercial even though the code is MIT.
 - Options: `cuda_graphs` = True (speed only)
-- Kernel libraries: `fastbb`
+- Kernel libraries: `fastbb`, `torch_ln`
 - Variants: `bridgedepth-sf`, `bridgedepth-rvc-pretrain`
 - Public TensorRT export is unavailable for `bridgedepth-sf` (TensorRT 11.4 still fails the Myelin tactic check at 994 x 1482).
 - Public TensorRT export is unavailable for `bridgedepth-rvc-pretrain` (TensorRT 11.4 still fails the Myelin tactic check at 994 x 1482 and 375 x 1242).
@@ -1429,7 +1429,7 @@ Commercial use: yes.
 - Licence evidence: <https://github.com/aeolusguan/NMRF/blob/a50bd8f407ae481c38f95cf141e1b5256e962cb7/README.md#L103>
 - Training data: Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa)
 - Options: `cuda_graphs` = True (speed only)
-- Kernel libraries: `fastbb`
+- Kernel libraries: `fastbb`, `torch_ln`
 - Variants: `nmrf-sceneflow`
 - Outputs: disparity
 - Input size: any H x W >= 9, padded to a multiple of 8

@@ -24,7 +24,7 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | model | time (ms): portable fp16 | portable bf16 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, allocated / reserved, fastest dtype): portable | kernels |
 |---|---|---|---|---|---|---|
 | [`aanet-sceneflow`](../models/stereo.md#aanet) | 867 | – | 578 | 1.5x | 816 / 1080 | 506 / 882 |
-| [`bridgedepth-sf`](../models/stereo.md#bridgedepth) | 2776 | – | 2468 | 1.1x | 2265 / 2724 | 1440 / 1728 |
+| [`bridgedepth-sf`](../models/stereo.md#bridgedepth) | 2776 | – | 2279 | 1.2x | 2265 / 2724 | 1440 / 1728 |
 | [`c-foundationstereo-s`](../models/stereo.md#c_foundationstereo) | 28086 | – | 13334 | 2.1x | 3194 / 4062 | 2205 / 3902 |
 | [`cas-gwcnet-gc-sceneflow`](../models/stereo.md#cas_gwcnet) | 3229 | – | 1281 | 2.5x | 2093 / 4428 | 1480 / 2554 |
 | [`cfnet-sceneflow`](../models/stereo.md#cfnet) | 3169 | – | 1113 | 2.8x | 1823 / 2496 | 1004 / 1444 |
@@ -39,7 +39,7 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | [`igev-stereo-sceneflow`](../models/stereo.md#igev_stereo) | 4892 | – | 2292 | 2.1x | 1205 / 1484 | 803 / 1162 |
 | [`las2-s`](../models/stereo.md#las2) | 226 | – | 107 | 2.1x | 535 / 606 | 226 / 354 |
 | [`mocha-v1-sceneflow`](../models/stereo.md#mocha_stereo) | 7739 | – | 3899 | 2.0x | 1603 / 1924 | 1376 / 1686 |
-| [`nmrf-sceneflow`](../models/stereo.md#nmrf) | 1562 | – | 1309 | 1.2x | 1146 / 1500 | 717 / 908 |
+| [`nmrf-sceneflow`](../models/stereo.md#nmrf) | 1562 | – | 1186 | 1.3x | 1146 / 1500 | 717 / 908 |
 | [`psmnet-sceneflow`](../models/stereo.md#psmnet) | 3285 | – | 980 | 3.4x | 1892 / 2870 | 1824 / 2030 |
 | [`raft-stereo-middlebury`](../models/stereo.md#raft_stereo) | 4268 | – | 2004 | 2.1x | 1354 / 1668 | 724 / 754 |
 | [`rt-monster-plusplus-mix-all`](../models/stereo.md#rt_monster_plusplus) | 782 | – | 416 | 1.9x | 1038 / 1250 | 876 / 1052 |
