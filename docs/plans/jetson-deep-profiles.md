@@ -628,3 +628,11 @@ predated 0585e95cd) and the 158 affected rows are re-profiled.
   128 ms, lw-detr-tiny 800x1344 35.4 -> 16.0, parseq 32x128 39.1 -> 7.6, dinov2-vits14 14.4 -> 4.7, gfpgan 96.6 -> 86.9.
 - Ten rows were profiled before their card gained a kernel library (LW-DETR-tiny and RF-DETR keypoint: `torch_ln`;
   RIFE, big-lama, lineart): `--emit` now leaves such rows out and lists them as stale (`+lib` / `-lib`).
+- Package drift refuses admission too: the 12-13 profile of FocalNet-T and CoAtNet-nano ran while the venv had timm
+  1.0.32 (cards pin 1.0.30), so no graph was held. Re-profiled with the pins (21703cb6a): FocalNet-T 224 27.0 ->
+  7.6 ms, CoAtNet-nano 21.4 -> 5.3 ms (both launch-bound, GPU busy ~25 %). MobileNetV2 224, DINOv2-S 480x640,
+  V-JEPA 2-L 224 and SEA-RAFT-S 480x640 hold no graph or gain nothing (6.8, 19.1, 32.1, 74.0 ms either way).
+- Lead, not shipped: BiSeNet kernels with the channels-last logits resized by `seg_up` (SegFormer's `fused`) instead
+  of `.contiguous()` + same-size bilinear + float cast: 16.2 -> 14.2 ms eager at 512, goldens pass. Declaring
+  `seg_up` changes the resource key, so the three sm_120 graph approvals (512 x 512 1.65x) would lapse; ship it
+  together with a re-profile on the CUDA box (and the Orin's 512 x 512, 480 x 640, 720 x 1280).
