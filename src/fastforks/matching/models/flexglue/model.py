@@ -232,7 +232,7 @@ def _self16(block: SelfBlock, x: torch.Tensor, encoding: torch.Tensor) -> torch.
     qkv = block.Wqkv(x)
     q, k, v = qkv.unflatten(-1, (block.num_heads, -1, 3)).unbind(-1)
     q, k = _ln16(block.q_norm, q), _ln16(block.k_norm, k)
-    encoding = encoding.transpose(-3, -2)
+    encoding = encoding.transpose(-3, -2).half()  # float16 products: the float32 ones were rounded to float16 next
     q, k = apply_rotary(encoding, q), apply_rotary(encoding, k)
     message = block.out_proj(attention(q, k, v.contiguous()))
     return x + _ffn16(block.ffn, torch.cat([x.half(), _ln16(block.message_norm, message)], -1))
