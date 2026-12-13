@@ -138,7 +138,7 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | [`fcn-r101-d8-ade20k`](../models/segmentation.md#mmseg) | 272 | 156 | 1.7x | 330 / 568 | 292 / 362 |
 | [`mask2former-swinl-ade20k`](../models/segmentation.md#mask2former) | 804 | 429 | 1.9x | 1047 / 1610 | 898 / 1228 |
 | [`oneformer-swinl-ade20k`](../models/segmentation.md#oneformer) | 1061 | 596 | 1.8x | 1752 / 2338 | 1658 / 1938 |
-| [`sapiens-seg-0.3b-goliath`](../models/segmentation.md#sapiens) | 693 | 604 | 1.1x | 1267 / 1540 | 1555 / 1804 |
+| [`sapiens-seg-0.3b-goliath`](../models/segmentation.md#sapiens) | 693 | 555 | 1.2x | 1267 / 1540 | 1555 / 1804 |
 | [`segformer-b0-ade20k`](../models/segmentation.md#segformer) | 98.8 | 20.4 | 4.9x | 225 / 266 | 84 / 158 |
 | [`segnext-mscan-t-ade20k`](../models/segmentation.md#segnext) | 144 | 48.3 | 3.0x | 217 / 248 | 88 / 114 |
 

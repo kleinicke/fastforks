@@ -409,7 +409,7 @@ Commercial use: **no** (code: CC-BY-NC-4.0 (noncommercial); weights: CC-BY-NC-4.
 - Licence evidence: <https://huggingface.co/facebook/sapiens-seg-1b-torchscript/blob/584504252a6d2a27ea6560927811db734ee42332/README.md>
 - Training data: MAE pretraining on Humans-300M (Meta-internal, not released); segmentation fine-tuning on Goliath body-part annotations (Meta, not released)
 - Options: `stream` = False (speed only)
-- Kernel libraries: `dpt_fused`, `fastbb`, `cudnn_hacc`, `affine_silu`, `seg_up`
+- Kernel libraries: `dpt_fused`, `fastbb`, `cudnn_hacc`, `affine_silu`, `seg_up`, `torch_ln`
 - Variants: `sapiens-seg-0.3b-goliath`, `sapiens-seg-1b-goliath`
 - Outputs: logits; label_set: `goliath-28`
 - Input size: any H x W >= 32, padded to a multiple of 32
