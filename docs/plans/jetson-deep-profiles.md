@@ -397,6 +397,9 @@ Done (2026-12-13):
   128-channel 384x512 maps at 20 ms each) 415.8 ms; those and the DPT fusion upsamples on `bilinear_cl` (PyTorch's
   fp16 NHWC kernel was 61 ms over 10 calls) 364.5 ms. Left: the attractor loop in fp32 (`b_prev` comes out of
   softplus as fp32; sub/addcmul/addcdiv 53 + 22 ms) and `probs * b_centers` 15 ms.
+- ZoeDepth attractors (f2f514e6a): every attractor of a layer in one `zoe_attractor` pass (a thread per pixel, its
+  attractors in registers, float32 in PyTorch's rounding order: 1 ulp from the loop). Per layer 1.6-3.5 ms -> 0.14-1.0
+  ms; goldens pass; row: kernels 364.5 -> 332.3 ms. Jetson-only manifest for now: joins the x86/Windows `--record` rebuild list.
 - MatAnyone (480x640, 11 steps): conv and linear weights stored fp16 (autocast re-cast every weight each step:
   ~1070 copies) 746.3 -> 663.0 ms wall; decoder res blocks without the separate bias/ReLU passes (conv1 on cuDNN's
   fused conv + bias + ReLU, conv2 + bias + residual in one `fvm_conv` pass from 32 output channels; the 16-channel
@@ -404,6 +407,11 @@ Done (2026-12-13):
   image instead of per step: GPU busy 631 -> 538 ms. Left at 480x640: host-bound eager loop (wall ~650 ms, graphs
   off in the profile), the fp32 tf32 sensory GRU convs 50 ms, unfolded BN in both encoders 38 ms (223 calls), the
   grouped direct conv 38 ms.
+
+## DEFOM-Stereo ViT-L (2026-12-13)
+
+Out of memory in both modes before the RAFT-family window lookups (next section). At f2f514e6a, 994x1482: portable
+7615.8 ms, kernels 4639.9 ms (bfloat16 weights 1.47 GB; 1080x1920 portable peak 3677 MB). No golden on the Jetson.
 
 ## RAFT-family flow at 1080p without the all-pairs volume (portable, 2026-12-13)
 
@@ -458,7 +466,8 @@ and desktop GPUs keep the old path:
 - `res_conv` (5 convs) in `_banded` row bands when six full-size activations won't fit; `_banded` halves its bands
   while one band (about 8x its input) won't fit: the final decoder runs 256 K-pixel bands (1 M ran out with 4.4 GB
   free, cuDNN's workspace included).
-- 1080x1920 portable peak 3514 MB. Unit tests and the 4 goldens pass.
+- 1080x1920 portable peak 3514 MB. Unit tests and the 4 goldens pass. Rows (10e674a94): portable 34969 ms (was out
+  of memory; the windows sample the features per iteration), kernels 6507 ms.
 
 ## YuNet / RTMO (720x1280, rejected tweaks)
 
