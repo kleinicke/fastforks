@@ -268,6 +268,13 @@ def _prune(device: torch.device) -> bool:
     return torch.cuda.get_device_properties(device).is_integrated
 
 
+# measured: output pixels per source pixel below which the pruning loses (Orin Nano, 150 fp16 classes, EoMT-L scores of
+# ADE20K / KITTI photos average-pooled to the source size, prune vs full pass, labels identical): 64x 6.7 vs 15.2 ms,
+# 16x 23.7 vs 17.4 ms, 4x (EoMT-L itself, 512 x 1024 -> 1024 x 2048) 91.9 vs 20.2 ms; the pruning pass costs per
+# source cell. SegFormer (32x, above) keeps it
+_PRUNE_MIN_UPSCALE = 24
+
+
 def _launch(scores: torch.Tensor, sizes: Sequence[Sequence[int]], *, argmax: bool) -> torch.Tensor:
     from fastforks.kernels import seg_up  # noqa: PLC0415 - kernels backend only
 
@@ -281,7 +288,8 @@ def _launch(scores: torch.Tensor, sizes: Sequence[Sequence[int]], *, argmax: boo
     args = (scores, out, b, c, h, w, m, n, oh, ow, len(sizes), *scores.stride())
     sb, _, sy, sx = scores.stride()
     pairs = scores.stride(1) == 1 and (sb | sy | sx) % 2 == 0 and scores.data_ptr() % (2 * scores.element_size()) == 0
-    if argmax and c > seg_up.PRUNE_K and _prune(scores.device):  # candidates per source cell, then their argmax
+    prune = argmax and c > seg_up.PRUNE_K and oh * ow >= _PRUNE_MIN_UPSCALE * h * w and _prune(scores.device)
+    if prune:  # candidates per source cell, then their argmax
         cand = torch.empty((b * h * w, seg_up.PRUNE_K + 1), device=scores.device, dtype=torch.int16)
         lib = seg_up.load(scores.device)
         lib.launch(
