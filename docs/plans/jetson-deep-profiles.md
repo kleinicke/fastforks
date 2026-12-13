@@ -636,3 +636,22 @@ predated 0585e95cd) and the 158 affected rows are re-profiled.
   of `.contiguous()` + same-size bilinear + float cast: 16.2 -> 14.2 ms eager at 512, goldens pass. Declaring
   `seg_up` changes the resource key, so the three sm_120 graph approvals (512 x 512 1.65x) would lapse; ship it
   together with a re-profile on the CUDA box (and the Orin's 512 x 512, 480 x 640, 720 x 1280).
+
+## Kernels-mode fixes from the low-ratio list (2026-12-13)
+
+- ALIKED + FlexGlue (aliked-flexglue, 1024x1024 pair): autocast ran the matcher's LayerNorms in fp32 over strided
+  q/k (C = 64, 0.7 ms a call). The fp16 blocks with `torch_ln` take kernels from 815 to 658 ms (portable 870). The
+  remaining cost is flash attention (132 ms) and GEMMs (115 ms); next lead is LN + rotary fused over the strided qkv.
+  The card gained `torch_ln`, so the CUDA box needs a `--record` of FlexGlue's validated libraries.
+- GeoCalib-pinhole: launch-bound (102 ms GPU gap) for lack of Orin graph approvals. Admitted at 480x640 and
+  1080x1920: 318 -> 213 ms at 1080p.
+- LoMa-B (768x1024 pair), kernels 1784 -> ~1590 ms:
+  - the DaD detector's VGG11 convs through DeDoDe's `prepare` (fused fp16 conv + bias, as DeDoDe's kernels mode),
+    no longer bf16 autocast with a separate bias add: -70 ms;
+  - the DINOv2 position table computed once per size (the bicubic resize of `[1, 1024, 37, 37]` is 21 ms a call
+    on the Orin): -30 ms;
+  - the fp16 channels-last bilinear upsamples between decoder scales through `seg_up.up_add` onto zeros (ATen's
+    NHWC kernel: 25 ms for 196 -> 392 at 256 channels; 137 -> 25 ms over the pair). The card gained `seg_up`.
+  What is left is the ViT-L itself (GEMMs ~460 ms, flash attention 247 ms) and the descriptor convs (~470 ms).
+- Dead ends: ViT GEMMs at 257 rows (CLS + 16 x 16) gain nothing from re-tiling, cuBLAS already picks the best
+  128 x 128 tile. BoQ: the fp32 aggregator still misses at 0.0289, so the error comes from the FastViT backbone.

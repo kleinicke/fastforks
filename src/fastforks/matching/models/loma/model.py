@@ -28,10 +28,10 @@ from torch import nn
 
 from fastforks._core.checkpoint import load_strict
 from fastforks._core.deferred_init import skipped_init
-from fastforks._core.patch import override
+from fastforks._core.patch import base_type, override
 from fastforks._core.tracing import in_onnx_export
 from fastforks._core.upload import device_tensor
-from fastforks.kernels import loma_descriptor
+from fastforks.kernels import loma_descriptor, seg_up
 from fastforks.matching._dedode_kernels import prepare
 from fastforks.matching._runner import Forward, Runner
 from fastforks.shared import mlx_wrap
@@ -271,21 +271,34 @@ class Portable(Runner):
 
 
 class Kernels(Portable):
-    """Accelerate the DeDoDe descriptor convolutions while preserving detector precision."""
+    """The DaD detector and DeDoDe descriptor convolutions as fused fp16 kernels (DeDoDe's), the logits float32."""
 
     module = Runner.module
 
     def __init__(self, ctx: Context) -> None:
-        """Prepare the loaded descriptor for CUDA."""
+        """Prepare the loaded detector and descriptor for CUDA."""
         super().__init__(ctx)
+        prepare(self.net.detector, ctx.device)
         prepare(self.net.descriptor, ctx.device)
         # These weights are consumed under autocast. Store them once in the inference dtype.
-        for network in (self.net.detector, self.net.matcher):
-            for layer in network.modules():
-                if isinstance(layer, (nn.Conv2d, nn.Linear)):
-                    layer.to(self.net.amp)
+        for layer in self.net.matcher.modules():
+            if isinstance(layer, (nn.Conv2d, nn.Linear)):
+                layer.to(self.net.amp)
         override(self.net.detector, _detector_logits)
         override(self.net, _sample_descriptor, "_descriptions")
+        if self.net.dinov2 is not None:
+            override(self.net.dinov2, _cached_pos_encoding, "interpolate_pos_encoding")
+
+
+def _cached_pos_encoding(vit: nn.Module, x: torch.Tensor, w: int, h: int) -> torch.Tensor:
+    """The upstream position table of a token count and image size, computed once (21 ms on Orin)."""
+    key = (x.shape[1], w, h, x.dtype, x.device)
+    cache = vit.__dict__.setdefault("_pos_cache", {})
+    table = cache.get(key)
+    if table is None:
+        cache.clear()  # one size at a time
+        table = cache[key] = base_type(vit).interpolate_pos_encoding(vit, x, w, h)
+    return table
 
 
 def _deferred_descriptor(network: Descriptor, image: torch.Tensor) -> torch.Tensor:
@@ -331,13 +344,26 @@ def _detector_logits(detector: Detector, image: torch.Tensor) -> torch.Tensor:
         if features:
             size = sizes[-2 - i]
             logits = F.interpolate(logits, size, mode="bicubic", align_corners=False)
-            context = F.interpolate(context, size, mode="bilinear", align_corners=False)
+            context = _bilinear(context, size)
     assert logits is not None  # noqa: S101 - each supported detector has a nonempty decoder
     return logits
 
 
 def _sample_descriptor(net: Matcher, image: torch.Tensor, keypoints: torch.Tensor) -> torch.Tensor:
-    return dedode_sparse.sample(net.descriptor, image, keypoints, blend=loma_descriptor.blend)
+    return dedode_sparse.sample(net.descriptor, image, keypoints, blend=loma_descriptor.blend, resize=_bilinear)
+
+
+def _bilinear(x: torch.Tensor, size: tuple[int, int]) -> torch.Tensor:
+    """`F.interpolate(x, size, mode="bilinear")` of an fp16 map, upsampled: seg_up's `up_add` onto zeros.
+
+    The resize is rounded once to fp16 as ATen's; ATen's channels-last kernel takes 25 ms for the 196 -> 392
+    256-channel step on Orin, this one about 2.
+    """
+    b, c = x.shape[:2]
+    z = x.contiguous(memory_format=torch.channels_last).permute(0, 2, 3, 1)
+    out = torch.zeros((b, *size, c), dtype=x.dtype, device=x.device)
+    seg_up.up_add(z, out, out, tuple(size), relu=False)
+    return out.permute(0, 3, 1, 2)
 
 
 RUNNERS = {
