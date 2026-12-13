@@ -314,6 +314,16 @@ def _decode(head: DPT | DualDPT, feats: list[torch.Tensor], ph: int, pw: int) ->
     return p
 
 
+def _half_branch(br: _Branch) -> None:
+    """Pure fp16 backbone + head (no autocast), the last output convs in fp32."""
+    br.backbone.half()
+    br.head.half().to(memory_format=torch.channels_last)
+    s: Any = br.head.scratch
+    for name in ("output_conv2", "sky_output_conv2"):
+        if hasattr(s, name):
+            getattr(s, name)[-1].float()
+
+
 class Portable(Runner):
     """The upstream modules with fused SDPA attention: float32, or float16 (channels-last head; last convs float32)."""
 
@@ -340,25 +350,22 @@ class Portable(Runner):
         if ctx.params.stream and ctx.device.type != "cuda":
             msg = "stream=True requires CUDA for host-to-device block transfers"
             raise OptionsError(msg)
-        self.net = _net(ctx, "cpu" if ctx.params.stream else ctx.device)
+        self.half = ctx.dtype == "float16"
+        # float16: cast on the host and upload once (an Orin Nano ran out of memory holding the float32 copy too)
+        on_host = ctx.params.stream or (self.half and ctx.device.type == "cuda")
+        self.net = _net(ctx, "cpu" if on_host else ctx.device)
         for br in self._branches():
             rope: Any = br.backbone.pretrained.rope
             if rope is not None:
                 override(rope, rope_forward)
-        self.half = ctx.dtype == "float16"
         if self.half:
-            for br in self._branches():  # pure fp16 backbone + head (no autocast), the last output convs in fp32
-                br.backbone.half()
-                br.head.half().to(memory_format=torch.channels_last)
-                s: Any = br.head.scratch
-                for name in ("output_conv2", "sky_output_conv2"):
-                    if hasattr(s, name):
-                        getattr(s, name)[-1].float()
-
+            for br in self._branches():
+                _half_branch(br)
         if ctx.params.stream:
             for br in self._branches():
                 vit: Any = br.backbone.pretrained
                 vit.blocks = StreamedModuleList(vit.blocks, ctx.device)
+        if on_host:
             self.net.to(ctx.device)
 
     def _branches(self) -> list[_Branch]:

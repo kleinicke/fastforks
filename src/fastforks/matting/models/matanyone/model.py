@@ -36,16 +36,18 @@ from fastforks._optimize import conv_ops
 from fastforks.kernels import fvm_conv, image_normalize, seg_up
 from fastforks.matting._runner import Runner
 from fastforks.shared import mlx_wrap
+from fastforks.shared.bn_fold import fold_bn
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 
 from .net.inference.image_feature_store import ImageFeatureStore
 from .net.inference.inference_core import InferenceCore
 from .net.inference.memory_manager import MemoryManager
-from .net.model.big_modules import MaskDecoder
+from .net.model.big_modules import MaskDecoder, UncertPred
 from .net.model.group_modules import GroupResBlock
 from .net.model.matanyone import MatAnyone
 from .net.model.modules import DecoderFeatureProcessor, MaskUpsampleBlock, SensoryUpdater_fullscale, _recurrent_update
 from .net.model.transformer.positional_encoding import PositionalEncoding
+from .net.model.utils.resnet import BasicBlock, Bottleneck
 from .params import Params
 
 if TYPE_CHECKING:
@@ -562,6 +564,28 @@ def _half_autocast_weights(net: torch.nn.Module) -> None:
             m.half()
 
 
+def _fold_batchnorms(net: MatAnyone) -> None:
+    """Fold every eval BatchNorm into the conv before it (both ResNet encoders, the uncertainty head), in place.
+
+    The BatchNorms become `nn.Identity`: 1080 x 1920 on an Orin Nano, 223 BatchNorm calls a frame step (38 ms).
+    """
+    pairs: list[tuple[str, str]] = []
+    for m in net.modules():
+        if isinstance(m, (BasicBlock, Bottleneck)):
+            pairs += [(f"conv{i}", f"bn{i}") for i in (1, 2, 3) if hasattr(m, f"bn{i}")]
+            if m.downsample is not None:
+                fold_bn(m.downsample[0], m.downsample[1])
+                m.downsample[1] = torch.nn.Identity()
+        elif isinstance(m, UncertPred):
+            pairs = [("conv1x1_v2", "bn1"), ("conv3x3", "bn2")]
+        elif m is net.pixel_encoder or m is net.mask_encoder:
+            pairs = [("conv1", "bn1")]
+        for conv, bn in pairs:
+            fold_bn(getattr(m, conv), getattr(m, bn))
+            setattr(m, bn, torch.nn.Identity())
+        pairs = []
+
+
 class Kernels(Portable):
     """Fused image normalisation before the frame encoder; the decoder's upsampling in float16 (`_upsample_block`).
 
@@ -580,6 +604,7 @@ class Kernels(Portable):
             if isinstance(block, MaskUpsampleBlock):
                 override(block, _upsample_block)
         override(self.net.mask_decoder.sensory_update, _sensory_update)
+        _fold_batchnorms(self.net)
         if ctx.dtype == "float16":
             _half_autocast_weights(self.net)
             fvm_conv.load(ctx.device)
