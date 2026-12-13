@@ -547,6 +547,21 @@ All golden misses in the speed rows (latest row per model and mode, 2026-12-13),
 - Not numeric: sam2.1-hiera-tiny (`dlopen` of torch's linalg library: the cuSOLVER gap above),
   unidepth-v2-vitl14 (the allocator's NVML assert), track-on2 (gated DINOv3 weights not in the cache).
 
+Final sweep at 1e0da7a0e (2026-12-13, 144 models, portable + kernels) and the follow-up:
+- efficientvit-sam-l0 kernels had regressed since 958ee162b (iou_scores p99 0.0075 vs 0.007, the same on every
+  run). Feeding the portable embedding to the kernels decoder gives identical outputs, so the encoder was the
+  source. Neither the timed `lin` choice (cuBLAS off, fp32 epilogue, timing off) nor cudnn_hacc's torch-vs-plan
+  timing changed it. fvm_conv's fp32-accumulating configs below 576 products fixed it: `ACC32_MIN = 1` (every
+  reduction) passes, and 16 fvm_conv models remeasured within noise (evsam-l0 42.6 -> 44.9 ms, the rest +-4 %).
+  144 passed too; 288 did not (mean 0.0047), so there is no clean size threshold.
+- megaloc kernels: exact GELU in the fused ViT-B passes. On the Orin `dpt_fused.full_rate` picks the tanh form.
+  Fused ViTs with tanh GELU that pass anyway: depth-anything-v2-s, any2full, prompt-depth-anything-s,
+  video-depth-anything-s.
+- boq-dinov2 kernels failed at every Jetson commit (descriptor mean 0.0292 vs 0.026). Exact GELU, fp32 cuBLAS
+  accumulation and the untimed `lin` path each leave 0.0292 unchanged.
+- track-on2 needs the gated DINOv3 ViT-S+ weights. A copy from the Ubuntu box goes in `FASTFORKS_WEIGHTS_PATH`.
+- flowformer-small-chairs portable runs past the 900 s per-run limit.
+
 ## Other clean profiles (warm, kernels mode, CUDA graphs where approved)
 
 | Model | Input | Wall ms | GPU busy ms | Top costs |
