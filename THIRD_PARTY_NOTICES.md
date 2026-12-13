@@ -254,3 +254,8 @@ CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
 ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 POSSIBILITY OF SUCH DAMAGE.
 ```
+
+## LoopMap
+
+LoopMap code and weights use the FAIR Noncommercial Research License. The license is included in
+`src/fastforks/multiview/models/loopmap/LICENSE`. The checkpoint requires separate access from Meta.

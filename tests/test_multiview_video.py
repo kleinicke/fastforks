@@ -1,6 +1,7 @@
 """`multiview.keyframes` / `video_scene`: sharp frames at the set motion; windows chained back into one Sim(3) frame."""
 
 import math
+import weakref
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -85,6 +86,57 @@ def test_video_scene_chains_windows():
     assert res.kind == "scale_invariant"
     assert float(res.__dict__["_image"][8, 0, 0, 0]) == pytest.approx(0.0)  # view 8: kept from the first window
     assert float(res.__dict__["_image"][12, 0, 0, 0]) == pytest.approx(0.07)
+
+
+def test_video_releases_the_previous_window_before_predicting_the_next():
+    class WatchingModel(_Model):
+        previous = None
+
+        def __call__(self, frames):
+            assert self.previous is None or self.previous() is None
+            result = super().__call__(frames)
+            self.previous = weakref.ref(result)
+            return result
+
+    c2w, depth = _scene(9)
+    model = WatchingModel(c2w, depth)
+    result = multiview.video_scene(model, list(range(9)), step=None, window=4, overlap=2)  # ty: ignore[invalid-argument-type]
+    assert result.views == tuple(range(9))
+    assert len(model.calls) == 4
+
+
+@pytest.mark.parametrize(("width", "overlap"), [(2, 1), (4, 1), (4, 2), (4, 3), (8, 7)])
+@pytest.mark.parametrize("extra", range(1, 17))
+def test_overlapping_image_features_keep_the_original_encoder_batch(width: int, overlap: int, extra: int):
+    total = width + extra
+    inputs = torch.arange(total)
+    encoded = []
+
+    def load(start: int) -> torch.Tensor:
+        return inputs[start : start + width]
+
+    def encode(x: torch.Tensor) -> torch.Tensor:
+        assert len(x) == width
+        encoded.append(x.tolist())
+        return x.square()
+
+    cache = _video._WindowTokens(total, width, load, encode)
+    for start in _video._starts(total, width, overlap):
+        got = cache.window(start, load(start))
+        assert torch.equal(got, load(start).square())
+        assert len(cache.blocks) <= 2
+    assert len(encoded) == math.ceil(total / width)
+
+
+def test_lingbot_video_uses_its_causal_forward():
+    from fastforks.multiview.models.lingbot_map.model import Portable  # noqa: PLC0415
+
+    c2w, depth = _scene(7)
+    model = _Model(c2w, depth)
+    model._runner = object.__new__(Portable)  # exercise real runner dispatch without the checkpoint
+    res = multiview.video_scene(model, list(range(7)), step=None, window=4, overlap=2)  # ty: ignore[invalid-argument-type]
+    assert [ids[0] for ids in model.calls] == [0, 2, 3]
+    torch.testing.assert_close(res.depth, depth)
 
 
 def test_video_scene_errors(tmp_path):

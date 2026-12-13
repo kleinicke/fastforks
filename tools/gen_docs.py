@@ -1357,6 +1357,8 @@ def parity_text(card: ModelCard, tol: dict) -> str:
         if dts["portable"] == dts["kernels"]
         else f"GPU, portable {dts['portable']} and kernels {dts['kernels']} (the defaults)"
     )
+    if "kernels" not in card.modes:
+        gpu = f"GPU, portable {card.portable_cuda_dtype}"
     of = " of the reference's median |value|" if tol.get("relative") else ""
     of += "" if px else f" (absolute error of the output `{card.outputs[0]}`)"
     return (
@@ -1394,6 +1396,11 @@ def _parity(card: ModelCard) -> list[str]:
             gpu = rec["gpu"].removeprefix("NVIDIA GeForce ") + ", torch " + rec["torch"]
             kernels = ", ".join(f"`{k}`" for k in rec["kernels"])
             lines.append(f"| `{v.id}` | {rec['mean_px']} / {rec['p99_px']} | {gpu} | {kernels} |")
+    if any(entry.get("fixture") for entry in store["refs"].values()):
+        lines[3:3] = [
+            "The reference uses untrained parameters to check the architecture. Trained-weight parity is pending.",
+            "",
+        ]
     return lines
 
 

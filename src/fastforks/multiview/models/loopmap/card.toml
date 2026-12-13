@@ -1,0 +1,41 @@
+schema = 2
+name = "LoopMap"
+summary = "Recurrent structure from motion from unposed views. LoopMap encodes images once and refines the shared latent geometry until its adaptive stopping rule fires."
+tier = "experimental"
+uses = []
+outputs = ["depth", "intrinsics", "cam_to_world"]
+limitations = [
+  "The official checkpoint requires approved access to facebook/loopmap on Hugging Face. The seeded reference checks implementation parity only. Quality and speed with the trained weights have not been verified.",
+  "CUDA defaults to the upstream BF16 autocast. Use offload=True to trade transfer time for lower device memory. Offload disables cross-scene feature reuse.",
+]
+[output]
+kind = "scale_invariant"
+[upstream]
+repo = "https://github.com/facebookresearch/loopmap"
+commit = "c9000a8307def5920f118fdb3dc70438f164d3f6"
+[licence]
+code = "LicenseRef-FAIR-Noncommercial-Research"
+weights = "LicenseRef-FAIR-Noncommercial-Research"
+files = ["LICENSE"]
+training_data = ["unstated"]
+training_note = "Initialised from VGGT-Omega."
+evidence = "https://github.com/facebookresearch/loopmap/blob/c9000a8307def5920f118fdb3dc70438f164d3f6/LICENSE"
+[io]
+input = "0-1"
+pad = "none"
+[options]
+long_side = { default = 512, min = 16 }
+max_steps = { default = 32, min = 1 }
+cutoff = { default = 0.2, min = 0.0 }
+offload = { default = false, effect = "speed" }
+[modes.portable]
+cuda_dtype = "bfloat16"
+[[papers]]
+title = "Structure-from-Motion by Looping a Feedforward Transformer"
+url = "https://arxiv.org/abs/2612.10865"
+date = "2026-12-10"
+venue = "arXiv"
+[[variants]]
+id = "loopmap"
+revision = 1
+weights = [{ name = "model.safetensors", size = 4584798212, sha256 = "7ac34169981e2846142595f1a4080a22134b68b6a9e8f41e391d103ed3621e57", url = "https://huggingface.co/facebook/loopmap/resolve/62fda9617533dc0da792a8ac0062b5fb86dfd051/model.safetensors" }]

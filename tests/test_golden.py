@@ -24,9 +24,10 @@ import importlib.util
 import os
 import re
 import sys
+import tempfile
 import warnings
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pytest
@@ -64,6 +65,9 @@ from fastforks._core.tasks import spec
 from fastforks.kernels import cudnn_hacc
 from fastforks.promptable_segmentation._api import _normalised
 from synth import clip, clip_prompts, concepts, image, pair, prompt_kwargs, prompts, scene, size, texts
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 FAMILIES = goldens.load_all(registry.TASKS)
 GOLDEN = {ref: e for fam in FAMILIES.values() for ref, e in fam["refs"].items()}
@@ -234,6 +238,33 @@ def options(ref: str, want: dict[str, np.ndarray]) -> dict[str, Any]:
     return dict(rows) | {k: True for k in want if isinstance(card.options.get(k), bool)}
 
 
+def _fixture_metadata(ref: str) -> dict[str, str]:
+    """Distinguish kernel validation on untrained parameters from validation on a released checkpoint."""
+    return {"fixture": GOLDEN[ref]["fixture"]} if "fixture" in GOLDEN[ref] else {}
+
+
+@contextlib.contextmanager
+def _reference_weights(ref: str) -> Iterator[dict[str, Path]]:
+    """Supply synthetic weights only for explicitly labeled untrained references, never in the public loader."""
+    fixture = GOLDEN[ref].get("fixture")
+    if fixture is None:
+        yield {}
+        return
+    if (ref, fixture) != ("loopmap@1", "loopmap-seed-127"):
+        msg = f"Unknown reference fixture {fixture!r} for {ref}"
+        raise ValueError(msg)
+
+    from safetensors.torch import save_file  # noqa: PLC0415
+
+    from fastforks.multiview.models.loopmap.net import LoopMap  # noqa: PLC0415
+    from loopmap_fixture import seeded_loopmap  # noqa: PLC0415
+
+    with tempfile.TemporaryDirectory() as folder:
+        checkpoint = Path(folder) / "seeded.safetensors"
+        save_file(seeded_loopmap(LoopMap).state_dict(), str(checkpoint))
+        yield {"weights": checkpoint}
+
+
 def run(  # noqa: PLR0913 - the golden run's settings
     ref: str,
     *,
@@ -250,8 +281,12 @@ def run(  # noqa: PLR0913 - the golden run's settings
     `built`: a second call with every `cudnn_hacc` plan built at once (the first call of a new size runs torch
     convolutions; see `fastforks.kernels.cudnn_hacc`).
     """
-    m = API[TASK[ref]].load(ref, mode=mode, device=device, dtype=dtype, **(opts or {}))
-    return calls_of(m, ref, want, built=built)
+    with _reference_weights(ref) as weights:
+        m = API[TASK[ref]].load(ref, mode=mode, device=device, dtype=dtype, **weights, **(opts or {}))
+        try:
+            return calls_of(m, ref, want, built=built)
+        finally:
+            del m
 
 
 def calls_of(
@@ -801,6 +836,7 @@ def test_gpu(ref, mode, request, monkeypatch):
             "mean_px": round(float(err.mean()), 5),
             "p99_px": round(float(np.percentile(err, 99)), 5),
         }
+        rec.update(_fixture_metadata(ref))
         old = store["validated"].get(ref, {})
         if slot := goldens.os_slot():  # a Windows or Jetson record: its own slot, the Linux one stays
             store["validated"][ref] = old | {slot: rec}
@@ -996,6 +1032,7 @@ def test_kernels_validated(ref):
         return
     records = goldens.validated_records(FAMILIES[FAMILY[ref]]["validated"].get(ref, {}))
     assert records, f"{ref}: max never validated; run the GPU goldens with --record"
+    assert all(r.get("fixture") == GOLDEN[ref].get("fixture") for r in records), f"{ref}: reference weights changed"
     manifests = {lib: _manifest(lib) for lib in card.kernel_libs}  # the ones this OS loads (Windows: DLL builds)
     if sys.platform == "win32" and any(m is not None and kernels.platform_reason(m) for m in manifests.values()):
         return  # a library has no Windows build yet (a Linux .so): kernels mode cannot run here, nothing to validate

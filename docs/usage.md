@@ -283,6 +283,25 @@ Each task has its own module: `fastforks.stereo`, `fastforks.flow`, `fastforks.d
 PatchmatchNet return the reference view only. AnySplat also returns 3D Gaussians: `result.gaussians.save("scene.ply")`
 writes a standard 3DGS PLY. See the [API pages](api/index.md) for every result's fields.
 
+LoopMap requires the non-commercial model package and approved access to
+[facebook/loopmap](https://huggingface.co/facebook/loopmap). Once approved, sign in with `hf auth login`
+and set `FASTFORKS_NONCOMMERCIAL=1` for the download. FastForks loads Meta's pinned checkpoint via
+`huggingface_hub`. You can also pass your local checkpoint with `weights=...`.
+
+```python
+from fastforks import multiview
+
+model = multiview.load("loopmap", device="cuda", mode="portable")
+images = ["a.jpg", "b.jpg", "c.jpg", "d.jpg"]
+for scene in model.reconstruct_groups(images, [(0, 1, 2), (1, 2, 3)], cache_mb=128):
+    print(scene.depth.shape, scene.cam_to_world.shape)
+```
+
+Groups can overlap in any order. Each group estimates its own cameras. The cache holds independent image
+features for this iterator only. Use `cache_mb=0` to disable reuse. Load with `offload=True` to move intermediate
+features to host memory instead. The seeded test reference uses no trained weights and never enters model loading
+outside the tests.
+
 Every result has `.to(device)` and `.cpu()` (same type, so `save`, `top`, ... keep working; tensors already there are not copied), and `.numpy()` for a dict of arrays.
 
 Load once, call many times: weights and (for `kernels`) kernels are loaded by `load`, so a call only runs the network.

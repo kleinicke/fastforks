@@ -3,6 +3,16 @@
 import torch
 
 
+def pack_autocast_projections(net: torch.nn.Module) -> None:
+    """Set checkpoint target dtypes for linear and convolution operands in a BF16 autocast region."""
+    for layer in net.modules():
+        if isinstance(layer, (torch.nn.Linear, torch.nn.Conv2d)):
+            layer.weight.data = layer.weight.detach().to(torch.bfloat16)
+            if layer.bias is not None and not hasattr(layer, "bias_mask"):
+                # Masked projections multiply their bias by the mask in FP32 before autocast.
+                layer.bias.data = layer.bias.detach().to(torch.bfloat16)
+
+
 def assign_inference_weights(
     net: torch.nn.Module, state: dict[str, torch.Tensor], device: torch.device, half_prefixes: tuple[str, ...]
 ) -> None:

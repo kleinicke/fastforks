@@ -271,6 +271,9 @@ runtime-evaluated-base-classes = []
 "src/fastforks/multiview/models/vggt_omega/net/models/layers/{utils,vision_transformer}.py" = [
   "G004", "BLE001", "NPY002", "PTH100", "S110", "S603", "S607",
 ]
+# LoopMap's upstream annotations, stopping criterion name, and DINOv3 log messages.
+"src/fastforks/multiview/models/loopmap/net/{adaptive_stopping,memory_efficient_inference,loopmap}.py" = ["TC001", "TC003", "S105"]
+"src/fastforks/multiview/models/loopmap/net/layers/vision_transformer.py" = ["G004"]
 # GeoCalib: upstream logging f-strings, lambdas over loop variables (called in the loop), `int | float` hints.
 "src/fastforks/calibration/models/geocalib/net/*.py" = ["G003", "G004", "B023", "RUF015", "PYI041"]
 # MatAnyone: upstream logging f-strings / `log.warn` and a `__del__` leak warning without stacklevel.

@@ -41,10 +41,16 @@ from fastforks._core.runner import Context, NoParams
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from typing import Protocol
 
     import torch
 
     from fastforks._core.runner import Forward
+
+    class ViewEncoder(Protocol):
+        def resize(self, images: torch.Tensor) -> tuple[torch.Tensor, int, int]: ...
+        def encode_views(self, images: torch.Tensor) -> torch.Tensor: ...
+
 else:
     torch = lazy("torch")
 

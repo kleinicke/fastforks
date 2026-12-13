@@ -383,6 +383,7 @@ def fastforks.model_card(model: 'str') -> 'ModelCard'
 def fastforks.multiview.MultiViewKind(*args, **kwargs)
 def fastforks.multiview._api.MultiViewModel.__call__(self, images: 'Images', *, intrinsics: 'ArrayLike | None' = None, cam_to_world: 'ArrayLike | None' = None, reference: 'int | Sequence[int]' = 0, depth_range: 'tuple[float, float] | None' = None) -> 'MultiViewResult'
 def fastforks.multiview._api.MultiViewModel.example_inputs(self, height: 'int | None' = None, width: 'int | None' = None, *, batch: 'int' = 1) -> 'tuple[torch.Tensor, ...]'
+def fastforks.multiview._api.MultiViewModel.reconstruct_groups(self, images: 'Images', groups: 'Sequence[Sequence[int]]', *, cache_mb: 'float' = 512.0) -> 'Iterator[MultiViewResult]'
 def fastforks.multiview._api.MultiViewResult.save(self, path: 'str | Path', key: 'str | None' = None, bits: 'int | None' = None, *, view: 'int | None' = None, max_depth: 'float | None' = None, axes: 'str' = 'opencv') -> 'None'
 def fastforks.multiview._api.MultiViewResult.save_scene(self, folder: 'str | Path', format: 'SceneFormat', *, image_names: 'Sequence[str | os.PathLike[str]] | None' = None, max_points: 'int | None' = 100000) -> 'None'
 def fastforks.multiview._gaussians.Gaussians.save(self, path: 'str | os.PathLike[str]') -> 'None'
@@ -1532,6 +1533,10 @@ option multiview.lingbot_map.long_side
 option multiview.lingbot_map.scale_frames
 option multiview.lingbot_map.stream
 option multiview.lingbot_map.window
+option multiview.loopmap.cutoff
+option multiview.loopmap.long_side
+option multiview.loopmap.max_steps
+option multiview.loopmap.offload
 option multiview.mapanything.long_side aliases resolution
 option multiview.mapanything.stream
 option multiview.mvsanywhere.cuda_graphs

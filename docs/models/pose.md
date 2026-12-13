@@ -501,7 +501,7 @@ Measured on NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 7c774f5fe,
 
 ### Parity
 
-CPU, float32: max |diff| <= 0.05 vs the original. GPU, float16 (the default), portable and kernels: mean |diff| <= 0.05 and p99 <= 0.15 (absolute error of the output `keypoints`).
+CPU, float32: max |diff| <= 0.05 vs the original. GPU, portable float16: mean |diff| <= 0.05 and p99 <= 0.15 (absolute error of the output `keypoints`).
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
@@ -560,7 +560,7 @@ Measured on NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 7c774f5fe,
 
 ### Parity
 
-CPU, float32: max |diff| <= 0.2 vs the original. GPU, float16 (the default), portable and kernels: mean |diff| <= 0.08 and p99 <= 0.3 (absolute error of the output `keypoints`).
+CPU, float32: max |diff| <= 0.2 vs the original. GPU, portable float16: mean |diff| <= 0.08 and p99 <= 0.3 (absolute error of the output `keypoints`).
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|

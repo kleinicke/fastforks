@@ -31,7 +31,7 @@ from fastforks.multiview._scene import SceneFormat, save_scene
 from fastforks.stereo.geometry.mesh import Mesh
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Iterator, Mapping
     from pathlib import Path
 
     import torch
@@ -394,6 +394,49 @@ class MultiViewModel(core.Model):
         for name, given in (("intrinsics", k), ("cam_to_world", c2w)):
             if given is not None and name not in out:
                 out[name] = given[idx] if isinstance(given, np.ndarray) else given[idx.to(given.device)]
+        images_for_output = x if views == tuple(range(n)) else x[idx]
+        return self._result(out, views, images_for_output, gaussians=gaussians, mesh=mesh)
+
+    def reconstruct_groups(
+        self, images: Images, groups: Sequence[Sequence[int]], *, cache_mb: float = 512.0
+    ) -> Iterator[MultiViewResult]:
+        """Reconstruct overlapping groups of still images, reusing independent image features where possible.
+
+        Each result is one ordinary RGB reconstruction in group order, with view numbers local to the group.
+        Its first view sets its camera frame. Groups need no temporal order. Camera and depth priors are omitted.
+        Keep the images unchanged while iterating. The encoder can read ahead by up to one group width.
+
+        Args:
+            images: Single images or an image batch as in `model(images)`, all of one size.
+            groups: Ordered groups of indices into `images`. Consecutive groups of the same length can share work.
+            cache_mb: MiB for retained patch features between groups. The current call and outputs use additional
+                memory. Zero disables reuse. LoopMap supports reuse when offload is disabled.
+                Other runners process each group independently.
+        """
+        from fastforks.multiview._groups import reconstruct  # noqa: PLC0415 - load the cache only on demand
+
+        return reconstruct(self, images, groups, cache_mb)
+
+    def _predict_views(
+        self, predict: Callable[[torch.Tensor], dict[str, torch.Tensor]], images: Images
+    ) -> MultiViewResult:
+        """Build an unconditioned scene with the runner's selected output heads."""
+        x = self._images(images)
+        with self._session():
+            maps = predict(x)
+        views = tuple(range(len(x)))
+        out = self._check(maps, len(x), (x.shape[-2], x.shape[-1]))
+        return self._result(out, views, x)
+
+    def _result(
+        self,
+        out: dict[str, torch.Tensor],
+        views: tuple[int, ...],
+        images: torch.Tensor,
+        *,
+        gaussians: Gaussians | None = None,
+        mesh: Mesh | None = None,
+    ) -> MultiViewResult:
         result = MultiViewResult(
             **{name: out.pop(name, None) for name in _STANDARD if name not in {"gaussians", "mesh"}},
             extras=out,
@@ -405,7 +448,7 @@ class MultiViewModel(core.Model):
             gaussians=gaussians,
             mesh=mesh,
         )
-        object.__setattr__(result, "_image", x if views == tuple(range(n)) else x[idx])  # not a field: save colours
+        object.__setattr__(result, "_image", images)  # not a field: save colours
         return result
 
     def example_inputs(

@@ -1,0 +1,146 @@
+"""LoopMap fixed-step inference and camera reordering on a small architecture."""
+
+from functools import partial
+
+import pytest
+import torch
+from safetensors.torch import save_file
+
+from fastforks import multiview
+from fastforks.multiview._weights import assign_inference_weights, pack_autocast_projections
+from fastforks.multiview.models.loopmap import model as port
+from fastforks.multiview.models.loopmap.net.layers.attention import LinearKMaskedBias
+
+
+@pytest.mark.parametrize("steps", [1, 3])
+def test_fixed_step_outputs_match_the_upstream_loop(tmp_path, monkeypatch, steps):
+    build = partial(
+        port.LoopMap,
+        patch_size=16,
+        embed_dim=64,
+        depth=4,
+        num_heads=4,
+        register_attention_block_indices=[1],
+        cached_layer_indices=(0, 1, 2, 3),
+    )
+    with torch.random.fork_rng(devices=[]):
+        torch.manual_seed(17)
+        reference = build().eval()
+        with torch.no_grad():
+            for name, parameter in reference.named_parameters():
+                if name.endswith(".gamma"):
+                    parameter.fill_(0.1)
+            reference.token_fusion.weight.add_(0.05 * torch.randn_like(reference.token_fusion.weight))
+            camera_out = [layer for layer in reference.camera_head.modules() if isinstance(layer, torch.nn.Linear)][-1]
+            camera_out.bias[3] += 1
+            camera_out.bias[7:9] += 1
+        images = torch.rand(3, 3, 32, 48)
+    path = tmp_path / "weights.safetensors"
+    save_file(reference.state_dict(), path)
+    monkeypatch.setattr(port, "LoopMap", build)
+    model = multiview.load("loopmap", device="cpu", weights=path, long_side=48, max_steps=steps, cutoff=0.0)
+    order = [2, 0, 1]
+    result = model(images, reference=2)
+    with torch.inference_mode():
+        expected = reference(images[order][None], stopping=port.AdaptiveStoppingConfig(max_steps=steps, cutoff=0.0))
+    torch.testing.assert_close(result.depth[order], expected.depth[0])
+    torch.testing.assert_close(result.cam_to_world[2], torch.eye(4), atol=1e-5, rtol=0)
+
+    # Reordering the same views reuses patches but must rebuild the camera and register tokens.
+    groups = [(0, 1, 2), (2, 0, 1), (2, 1, 0)]
+    with torch.inference_mode():
+        uncached = model.reconstruct_groups(images, groups, cache_mb=0)
+        cached = model.reconstruct_groups(images, groups, cache_mb=1)
+        for actual, baseline in zip(cached, uncached, strict=True):
+            for name in ("depth", "intrinsics", "cam_to_world"):
+                torch.testing.assert_close(getattr(actual, name), getattr(baseline, name), atol=0, rtol=0)
+
+    # Image-only patch tokens can be stored in input order. Rebuild the first-view camera and register
+    # tokens when the same images are used in another order, in both fixed and adaptive refinement.
+    runner = model._runner
+    assert isinstance(runner, port.Portable)
+    with torch.inference_mode():
+        patches = runner.net.image_encoder(images[None])
+        for cutoff in (0.0, 0.25):
+            runner.stopping = port.AdaptiveStoppingConfig(max_steps=steps, cutoff=cutoff)
+            normal = runner(images[order])
+            cached = runner._predict(images[order], encode=lambda _batch: patches[order])
+            for key, value in normal.items():
+                torch.testing.assert_close(cached[key], value, atol=0, rtol=0)
+
+
+def test_packing_preserves_masked_bias_arithmetic_and_norm_precision():
+    def network():
+        return torch.nn.Sequential(torch.nn.Linear(8, 8), torch.nn.LayerNorm(8), LinearKMaskedBias(8, 24))
+
+    source = network().state_dict()
+    source["2.bias_mask"].fill_(0.75)
+    with torch.device("meta"):
+        target = network()
+    pack_autocast_projections(target)
+    assign_inference_weights(target, source.copy(), torch.device("cpu"), ())
+    for name, actual in target.state_dict().items():
+        dtype = torch.bfloat16 if name in {"0.weight", "0.bias", "2.weight"} else torch.float32
+        assert torch.equal(actual, source[name].to(dtype))
+        assert actual.dtype == dtype
+
+
+def test_offload_retains_requested_decodes_before_stopping_is_possible(monkeypatch):
+    with torch.random.fork_rng(devices=[]):
+        torch.manual_seed(307)
+        net = port.LoopMap(
+            embed_dim=64, depth=4, num_heads=4, register_attention_block_indices=[1], cached_layer_indices=(0, 1, 2, 3)
+        ).eval()
+    net.memory_efficient_inference = port.MemoryEfficientInference(host_offload_above_patches=0)
+    images = torch.rand(1, 2, 3, 32, 48, generator=torch.Generator().manual_seed(307))
+    cfg = port.AdaptiveStoppingConfig(max_steps=4, cutoff=100.0, patience=2)
+    modes = []
+    refine = net.refine_latent_once
+
+    def observe(*args, retained_outputs="dense"):
+        modes.append(retained_outputs)
+        return refine(*args, retained_outputs=retained_outputs)
+
+    with torch.inference_mode():
+        monkeypatch.setattr(net, "refine_latent_once", observe)
+        actual = net(images, stopping=cfg, decode_steps=[1])
+        assert modes[:3] == ["dense", "none", "dense"]
+        monkeypatch.setattr(net, "refine_latent_once", lambda *args, **_kwargs: refine(*args, retained_outputs="dense"))
+        baseline = net(images, stopping=cfg, decode_steps=[1])
+    assert actual.stop_steps == baseline.stop_steps
+    for a, b in zip(
+        (actual.depth, actual.pose_enc, actual.signals, *actual.decoded[1]),
+        (baseline.depth, baseline.pose_enc, baseline.signals, *baseline.decoded[1]),
+        strict=True,
+    ):
+        torch.testing.assert_close(a, b, atol=0, rtol=0)
+
+
+@pytest.mark.gpu
+def test_offloaded_step_preserves_cached_prefix_and_latent():
+    with torch.random.fork_rng(devices=[]):
+        torch.manual_seed(127)
+        net = port.LoopMap(
+            embed_dim=64, depth=4, num_heads=4, register_attention_block_indices=[1], cached_layer_indices=(0, 1, 2, 3)
+        ).eval()
+    net.memory_efficient_inference = port.MemoryEfficientInference(host_offload_above_patches=0)
+    net.cuda()
+    with torch.inference_mode(), torch.cuda.stream(torch.cuda.Stream()):
+        images = torch.rand(1, 2, 3, 32, 48, device="cuda")
+        replay = net.initialize_latent_state(images)
+        original = replay.original_tokens.clone()
+        latent = None
+        for keep in ("none", "dense", "camera"):
+            expected, start, reference = net.refine_latent_once(images, replay, latent, retained_outputs=keep)
+            actual, prefix, latent = port._offloaded_step(net, images, replay, latent, retained_outputs=keep)
+            assert prefix == start
+            assert latent.device.type == "cpu"
+            torch.testing.assert_close(latent, reference, rtol=0, atol=0)
+            for x, y in zip(actual, expected, strict=True):
+                if y is None:
+                    assert x is None
+                else:
+                    assert x is not None
+                    assert x.device == y.device
+                    torch.testing.assert_close(x, y, rtol=0, atol=0)
+            assert torch.equal(original, replay.original_tokens)
