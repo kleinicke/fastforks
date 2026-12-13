@@ -11,7 +11,9 @@ import torch.nn.functional as F
 
 from fastforks._core import mps
 from fastforks._core.checkpoint import check_fits
+from fastforks._core.memory import fits_free_memory
 from fastforks._core.patch import base_type, override
+from fastforks._core.tracing import in_onnx_export
 from fastforks._core.volume_ops import corr_windows
 from fastforks.flow._runner import Forward, Runner
 from fastforks.kernels import flow_upsample, raft_flow
@@ -66,6 +68,7 @@ class Portable(Runner):
         self.net.eval().to(ctx.device)
         self.net.memory_decoder.update_block.gru.fuse()
         self.fp16 = ctx.dtype == "float16"
+        self.deferred = ctx.device.type == "mps"  # the volume's memory-bound forms (`_defer_volume`)
         if ctx.device.type == "mps":
             # 1080 x 1920 on a 16 GB Mac: upstream's volume and its patch embeddings are single 8 and 16 GiB buffers
             _defer_volume(self.net)
@@ -73,6 +76,13 @@ class Portable(Runner):
 
     def __call__(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
         """Return the full-resolution flow, excluding upstream's low-resolution auxiliary flow."""
+        if not self.deferred and image1.is_cuda and not in_onnx_export() and not torch.compiler.is_compiling():
+            cells = (image1.shape[-2] // 8) * (image1.shape[-1] // 8)
+            # The float32 volume and its patch embeddings (twice its size) won't fit: the memory-bound forms from
+            # now on (Orin Nano, 1080 x 1920: a 4.2 GB volume)
+            if not fits_free_memory(3 * 4 * image1.shape[0] * cells * cells, image1.device):
+                _defer_volume(self.net)
+                self.deferred = True
         return {"flow": _forward(self.net, image1, image2, fp16=self.fp16)}
 
     def module(self) -> torch.nn.Module:
@@ -442,6 +452,7 @@ class Kernels(Portable):
     def __init__(self, ctx: Context) -> None:
         """Run the motion encoder and GMA values in float16 and fuse the last prediction's upsampling."""
         super().__init__(ctx)
+        self.deferred = True  # no volume: `_Volume`
         gru = self.net.get_submodule("memory_decoder.update_block.gru")
         for name in ("convzr1", "convq1", "convzr2", "convq2"):
             gru.get_submodule(name).half().to(memory_format=torch.channels_last)
@@ -502,11 +513,13 @@ def _encode_mlx(m: CostPerceiverEncoder, vol: _Volume, data: dict, context: torc
     Upstream's patch embedding (`PatchEmbed._embed`) in the run dtype; no volume (4 GiB at 1080 x 1920) and none of the
     `[H W, patches, 2 C]` embeddings (8 GiB) is held whole.
     """
-    f1, f2 = vol.f1, vol.f2
+    pe = m.patch_embed
+    # the embedding's dtype: on CUDA, `_corr` keeps the features in float16 (portable defers big volumes)
+    dtype = next(pe.parameters()).dtype
+    f1, f2 = vol.f1.to(dtype), vol.f2.to(dtype)
     b, _, h, w = f2.shape
     n, k = h * w, m.cfg.cost_latent_token_num
     data["cost_maps"] = vol
-    pe = m.patch_embed
     pad = (0, -w % pe.patch_size, 0, -h % pe.patch_size)
     parts, size = [], None
     for i in range(b):
@@ -584,7 +597,9 @@ class _Mlx(Portable):
     def __init__(self, ctx: Context) -> None:
         """Load the network and swap the volume and the GMA matrix for their memory-bound forms."""
         super().__init__(ctx)
-        _defer_volume(self.net)
+        if not self.deferred:
+            _defer_volume(self.net)
+            self.deferred = True
 
 
 RUNNERS = {

@@ -18,6 +18,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
+from fastforks._core.memory import fits_free_memory
 from fastforks._core.sampling import grid_sample
 from fastforks._core.tracing import in_onnx_export
 
@@ -69,14 +70,6 @@ def corr_lookup(pyramid: list[torch.Tensor], coords: torch.Tensor, radius: int) 
 
 
 WINDOW_CHUNK_BYTES = 256 << 20  # fixed: the gathered fmap2 rows of one chunk of pixels in `_patch_windows`
-
-
-def volume_fits(nbytes: int, device: torch.device) -> bool:
-    """Whether `nbytes` more fit on `device`: CUDA's free memory (less 10 %) plus the allocator's cached free blocks."""
-    if device.type != "cuda":
-        return True
-    free, _ = torch.cuda.mem_get_info(device)
-    return nbytes <= int(free * 0.9) + torch.cuda.memory_reserved(device) - torch.cuda.memory_allocated(device)
 
 
 def window_corr(
@@ -168,7 +161,7 @@ def _patch_windows(f1: torch.Tensor, f2: torch.Tensor, xy: torch.Tensor, radius:
 
 
 def volume_wont_fit(fmap1: torch.Tensor, fmap2: torch.Tensor, levels: int) -> bool:
-    """`corr="auto"`: whether the all-pairs pyramid of fmap1 with fmap2 halved per level would not fit (`volume_fits`).
+    """`corr="auto"`: whether the pyramid of fmap1 with fmap2 halved per level would not fit in free device memory.
 
     Never while exporting or compiling (the volume path is the traced one).
     """
@@ -176,7 +169,7 @@ def volume_wont_fit(fmap1: torch.Tensor, fmap2: torch.Tensor, levels: int) -> bo
         return False
     b, _, h, w = fmap1.shape
     cells = sum((fmap2.shape[-2] >> i) * (fmap2.shape[-1] >> i) for i in range(levels))
-    return not volume_fits(b * h * w * cells * fmap1.element_size(), fmap1.device)
+    return not fits_free_memory(b * h * w * cells * fmap1.element_size(), fmap1.device)
 
 
 def window_lookup(  # noqa: PLR0913 - the maps, the pyramid and its two options
@@ -206,7 +199,7 @@ def window_lookup(  # noqa: PLR0913 - the maps, the pyramid and its two options
     if keep_fitting:  # coarsest first: the small levels' volumes, only the big ones windowed
         b, _, h, w = fmap1.shape
         for level in reversed(range(levels)):
-            if not volume_fits(b * h * w * maps[level][0, 0].numel() * fmap1.element_size(), fmap1.device):
+            if not fits_free_memory(b * h * w * maps[level][0, 0].numel() * fmap1.element_size(), fmap1.device):
                 break
             volumes[level] = level_volume(fmap1, maps[level])
     return lambda coords: window_corr(fmap1, maps, coords, radius, volumes)

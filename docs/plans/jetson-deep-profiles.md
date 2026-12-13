@@ -420,6 +420,21 @@ Done (2026-12-13):
 - Known flake: `test_flow_memflow.py::test_kernel_lookup_matches_portable[135-240-1]` failed once in the full flow
   test run and passes alone (the CorrBlock reference vs the raft_flow kernel; not touched here).
 
+## Portable OOMs fixed by chunking only when it won't fit (2026-12-13)
+
+All eager CUDA only, decided from free memory (`_core.memory.fits_free_memory`), the maths unchanged (CPU: diff 0):
+- DRCT-x4 (512x512) and EMA-VFI (1080p): window attention in chunks of windows that never cross an image, so the
+  shifted-window mask rows stay aligned (`_core.memory.window_chunks`). DRCT's autocast keeps four fp32
+  `[1024 windows, 6 heads, 256, 256]` copies (1.6 GB each). Peaks now 1602 / 1653 MB.
+- GMFlow-scale1 (1080p): the global matching's `[HW, HW]` scores in query rows (`_global_flow_in_rows`), and the
+  swin SDPA chunked over queries on CUDA too (sm_87's fallback materialises the scores). Peak 4245 MB.
+- FlowFormer-small (1080p, float32): portable defers the 4.2 GB volume to the memory-bound forms (`_defer_volume`,
+  as MPS) when volume + embeddings won't fit; `corr_windows` gathers per 256 MB pixel chunk (was 3.3 GB at once);
+  `mps.attention` (GMA) in query blocks on CUDA too when the scores won't fit. Peak 1680 MB.
+- Goldens (36, portable + kernels: gmflow, flowformer, drct, ema-vfi) pass. Known, not from this:
+  `test_flow_gmflow.py::test_cuda_single_head_attention_onnx` fails on the Jetson with HEAD's attention too (ONNX
+  decomposition error of its exporter).
+
 ## YuNet / RTMO (720x1280, rejected tweaks)
 
 - YuNet: the fused expand + depthwise `xdw_kernel` is 4.1 of 7.5 ms. Output tile sweep (default 8):

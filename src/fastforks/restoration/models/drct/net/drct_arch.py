@@ -6,6 +6,7 @@ import torch
 import torch.nn as nn
 import torch.utils.checkpoint as checkpoint
 
+from fastforks._core.memory import window_chunks  # fastforks: window chunks when the scores won't fit
 from fastforks.shared.swin_sr import to_2tuple, trunc_normal_  # fastforks: BasicSR-free (registry, einops unused)
 
 def drop_path(x, drop_prob: float = 0., training: bool = False):
@@ -179,6 +180,11 @@ class WindowAttention(nn.Module):
             mask: (0/-inf) mask with shape of (num_windows, Wh*Ww, Wh*Ww) or None
         """
         B_, N, C = x.shape
+        # fastforks: windows in chunks when their scores won't fit (eager CUDA). Autocast keeps up to four fp32
+        # copies [windows, heads, N, N] (scores + bias, + mask, softmax): 1.6 GB each for 1024 windows (512 px)
+        chunks = window_chunks(B_, B_ if mask is None else mask.shape[0], 16 * self.num_heads * N * N, x.device)
+        if chunks is not None:
+            return torch.cat([self.forward(x[a:b], None if mask is None else mask[w:w + b - a]) for a, b, w in chunks])
         qkv = self.qkv(x).reshape(B_, N, 3, self.num_heads, C // self.num_heads).permute(2, 0, 3, 1, 4)
         q, k, v = qkv[0], qkv[1], qkv[2]  # make torchscript happy (cannot use tensor as tuple)
 

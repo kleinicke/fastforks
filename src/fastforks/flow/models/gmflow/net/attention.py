@@ -1,6 +1,7 @@
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
+from fastforks._core.memory import fits_free_memory  # fastforks: chunked scores on CUDA
 from fastforks._core.mlx_cast import to_run_dtype  # fastforks: run-dtype casts on MLX
 
 from .utils import split_feature, merge_splits, split_feature_1d, merge_splits_1d
@@ -27,12 +28,13 @@ def sdpa(q, k, v, attn_mask=None):
                 scores = scores + mask
             out.append(torch.matmul(torch.softmax(scores, dim=-1), v))
         return torch.cat(out, dim=-2)
-    if q.device.type == "mps" and not torch.compiler.is_compiling() and not torch.jit.is_tracing():
+    if q.device.type in ("mps", "cuda") and not torch.compiler.is_compiling() and not torch.jit.is_tracing():
         # fastforks: MPS SDPA writes the [B, L, M] scores (4 GB for the global matching at 1080p), so chunk the
         # queries to at most 256 MiB of scores per call (it holds five copies): rows are independent, the maths
-        # is unchanged
-        rows = max(1, (1 << 28) // (q.numel() // (q.size(-2) * q.size(-1)) * k.size(-2) * q.element_size()))
-        if rows < q.size(-2):
+        # is unchanged. CUDA too when the scores would not fit (sm_87's fallback kernels materialise them).
+        scores = q.numel() // (q.size(-2) * q.size(-1)) * k.size(-2) * q.element_size()
+        rows = max(1, (1 << 28) // scores)
+        if rows < q.size(-2) and (q.device.type == "mps" or not fits_free_memory(5 * scores * q.size(-2), q.device)):
             return torch.cat([
                 sdpa(q[..., start:start + rows, :], k, v,
                      attn_mask if attn_mask is None or attn_mask.size(-2) == 1
