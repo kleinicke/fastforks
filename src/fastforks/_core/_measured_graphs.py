@@ -5293,6 +5293,34 @@ _ORIN_NANO: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         (("fvm_conv@ceb960b5dd29:sm_87",), ("a55910bb0b99c8c5e641cb9206e810b269690ad94e8a2ef08c827c4679391a65",)),
         _TORCH_211_ORIN,
     ),
+    # coatnet_nano_rw_224.sw_in1k 224x224 (12-13): 21.352 -> 5.268 ms (4.05x), peak reserved 68 -> 130 MiB.
+    ("coatnet_nano_rw_224.sw_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (
+            (
+                "cudnn_hacc@cudnn90300",
+                "fvm_conv@ceb960b5dd29:sm_87",
+                "fvm_extra@f4ed85605d3f:sm_87",
+                "fvm_mb@055dee27c530:sm_87",
+                "fvm_r3@f82678bf82e5:sm_87",
+            ),
+            ("555f9ea6286c8c2aed425a96fd6f2b00308e3974e318b6daf3918e81c1838a6e",),
+        ),
+        _TORCH_211_ORIN,
+    ),
+    # focalnet_tiny_srf.ms_in1k 224x224 (12-13): 27.004 -> 7.620 ms (3.54x), peak reserved 102 -> 154 MiB.
+    ("focalnet_tiny_srf.ms_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (
+            (
+                "cudnn_hacc@cudnn90300",
+                "fvm_conv@ceb960b5dd29:sm_87",
+                "fvm_extra@f4ed85605d3f:sm_87",
+                "fvm_mb@055dee27c530:sm_87",
+                "fvm_r3@f82678bf82e5:sm_87",
+            ),
+            ("fc5ae22ca9759f171412c54b6a866c0ca704946c5a92a011638fa6d2a052ce62",),
+        ),
+        _TORCH_211_ORIN,
+    ),
 }
 
 for _key, _orin in _ORIN_NANO.items():
