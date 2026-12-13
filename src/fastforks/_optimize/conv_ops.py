@@ -62,9 +62,10 @@ def tile_cfg(m: int, k: int, c: int, taps: int, device: torch.device) -> int:
 
 
 _ACC32_ARCH = (8, 7)  # Jetson Orin: the fvm_conv build with fp32-accumulating configs
-# Orin fp16 accumulation drifts past the goldens from ~1152 products (retinaface); 576 keeps them,
-# and the fp32 configs cost within noise there (yolox-tiny 640 fused: 12.4 ms either way).
-ACC32_MIN = 576
+# Every reduction: Orin fp16 accumulation drifts past the goldens from ~1152 products (retinaface), and smaller
+# reductions still add up over a deep net (EfficientViT-SAM-L0 with 576: iou_scores p99 0.0075 vs 0.007; with 1 it
+# passes). The fp32 configs cost within noise there (yolox-tiny 640 fused: 12.4 ms either way).
+ACC32_MIN = 1
 _ACC32: list[bool | None] = [None] * _MAX_DEVICES
 
 
