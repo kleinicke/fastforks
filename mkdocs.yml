@@ -32,6 +32,7 @@ nav:
       - NVIDIA L4: devices/l4-22gb.md
       - NVIDIA L40S: devices/l40s-44gb.md
       - NVIDIA RTX PRO 6000: devices/rtx-pro-6000-96gb.md
+      - Jetson Orin Nano Super 8 GB: devices/jetson-orin-nano-super-8gb.md
   - Other GPUs: OTHER_GPUS.md
   - API:
       - fastforks: api/index.md

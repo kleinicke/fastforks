@@ -114,6 +114,7 @@ Each family's kernels backend needs these libraries; `fastforks env` shows wheth
 |---|---|
 | `acv_volume` | fast_acvnet |
 | `affine_silu` | sapiens |
+| `bilinear_cl` | ben2, birefnet, inspyrenet, vitmatte, zoedepth |
 | `box_nms` | retinaface, rtmo, yunet |
 | `cascade_volume` | cas_gwcnet |
 | `cellpose_ops` | cellpose_sam |
@@ -124,36 +125,40 @@ Each family's kernels backend needs these libraries; `fastforks env` shows wheth
 | `crestereo` | crestereo |
 | `cudnn_hacc` | aanet, alexnet, anycalib, anysplat, ben2, bisenet, c_foundationstereo, c_radio, cas_gwcnet, cfnet, clip, coatnet, codeformer, compact, convnextv2, crestereo, dat, davit, dedode, defom_stereo, deit, densenet, depthfm, depthsplat, detr, dfine, dinov2_linear_cls, dlnr, document_figure, drct, edgetam, efficientformer, efficientformerv2, efficientnet, efficientnetv2, efficientvit, ema_vfi, eva02, fast_acvnet, fastvit, film, flowseek, focalnet, foundationstereo, geocalib, gfpgan, gimm_vfi, great_igev, gwcnet, hat, hgnetv2, hrnet, igev_plusplus, igev_stereo, inception_v3, isnet, lama, las2, lightglue, lineart, lingbot_map, loftr, loma, lotus, lwdetr, marigold, marigold_normals, megaflow, memfof, metric3d, midas, mlsd, mmseg, mobilenetv1, mobilenetv2, mobilenetv3, mobilenetv4, mocha_stereo, monster, monster_plusplus, mvsanywhere, mvsplat, nafnet, nninteractive, nsfw_vit, perception_encoder, pplcnet, ppocrv5, psmnet, raft, raft_stereo, rcnn, realesrgan, realplksr, recover, regnet, repvit, resnet, resplat, restormer, retinaface, rife, rt_monster_plusplus, rtdetrv2, rtmdet, rtmo, rtmpose, s2m2, sam3, sapiens, sapiens2, sapiens2_normal, sapiens2_pose, sea_raft, segformer, selective_igev, shufflenetv2, shvit, siglip, siglip2, span, squeezenet, stablenormal, starnet, swin, swin2sr, swinir, totalsegmentator, u2net, unidepth_v2, uvdoc, vgg, vggt, vit, vitmatte, waft, waft_stereo, wd_tagger, yolox, yunet, zoedepth |
 | `cutlass_conv` | aanet, ben2, bisenet, c_foundationstereo, cas_gwcnet, cfnet, codeformer, crestereo, dedode, defom_stereo, dlnr, fast_acvnet, gimm_vfi, great_igev, gwcnet, igev_plusplus, igev_stereo, isnet, las2, lightglue, lineart, loftr, loma, metric3d, mlsd, mmseg, mocha_stereo, monster, monster_plusplus, mvsanywhere, ppocrv5, psmnet, raft, raft_stereo, rt_monster_plusplus, sea_raft, selective_igev, u2net, uvdoc, vitmatte, waft, waft_stereo |
-| `cv_resample` | anyline, hed, lineart_anime, pidinet, teed |
+| `cv_resample` | anyline, hed, lineart, lineart_anime, pidinet, teed |
 | `dat_interaction` | dat |
 | `deform_conv` | aanet, birefnet |
 | `depthsplat_corr` | depthsplat, resplat |
 | `detr_ops` | detr, dfine, rcnn, rtdetrv2 |
-| `dpt_fused` | any2full, anycalib, anysplat, boq, cellpose_sam, defom_stereo, depth_anything_3, depth_anything_v2, depth_pro, dinov2, dinov2_linear, dinov3, flowseek, gemx, insid3, lingbot_depth, mapanything, megaloc, memfof, metric3d, moge, monster, monster_plusplus, mvsanywhere, nafnet, omni_dc, pointdit, prompt_depth_anything, recover, sam, sam2, sam3, sam3dbody, sam_hq, sapiens, tipsv2, track_on, triposr, unidepth_v2, unik3d, vggt_omega, video_depth_anything, vitmatte, vjepa2, waft, waft_stereo |
+| `dpt_fused` | any2full, anycalib, anysplat, boq, cellpose_sam, defom_stereo, depth_anything_3, depth_anything_v2, depth_pro, dinov2, dinov2_linear, dinov3, flowseek, gemx, gfpgan, insid3, lingbot_depth, mapanything, megaloc, memfof, metric3d, moge, monster, monster_plusplus, mvsanywhere, nafnet, omni_dc, pointdit, prompt_depth_anything, recover, sam, sam2, sam3, sam3dbody, sam_hq, sapiens, tipsv2, track_on, triposr, unidepth_v2, unik3d, vggt_omega, video_depth_anything, vitmatte, vjepa2, waft, waft_stereo |
 | `dpt_resize` | depth_anything_3 |
 | `dual_softmax` | dedode, loftr |
+| `dw_conv` | dfine |
 | `edge_components` | anyline |
 | `ema_warp` | ema_vfi, film, gimm_vfi |
 | `fastbb` | any2full, anycalib, anysplat, boq, bridgedepth, c_foundationstereo, c_radio, crestereo, defom_stereo, depth_anything_3, depth_anything_v2, depth_pro, depthsplat, dinov2, dinov2_linear, dinov3, dlnr, eomt, flowformer, foundationstereo, gemx, gmflow, insid3, lingbot_depth, lingbot_map, mapanything, megaflow, megaloc, metric3d, moge, monster, monster_plusplus, mvsanywhere, mvsplat, nmrf, omni_dc, pi3, pointdit, prompt_depth_anything, resplat, restormer, rfdetr, rfdetr_keypoint, romav1, rt_monster_plusplus, sam3, sam3dbody, sapiens, sapiens2, sapiens2_normal, sapiens2_pose, tipsv2, track_on, triposr, unidepth_v2, unik3d, vggt, vggt_omega, video_depth_anything, vjepa2, waft, waft_stereo |
 | `ffs_cutlass` | c_foundationstereo |
+| `fft_layout` | lama |
 | `flash80` | c_radio |
 | `flash_hacc` | cellpose_sam, depthfm, lotus, marigold, marigold_normals, nnfoundation, sam, sam2, sam_hq, stablenormal, vitmatte |
 | `flow_upsample` | flowformer, flowseek, gmflow, memfof, recover |
 | `flowseek_corr` | flowseek |
+| `frame_attn` | video_depth_anything |
 | `fs` | c_foundationstereo, convnext, convnext_features, dinov3_convnext, foundationstereo, memfof |
 | `fs_cutlass` | c_foundationstereo, foundationstereo |
-| `fvm_conv` | alexnet, alltracker, c_radio, clip, clipseg, coatnet, codeformer, convnext, convnext_features, convnextv2, cotracker, davit, deit, densenet, detr, dfine, dinov2_linear_cls, dinov3_convnext, document_figure, edgetam, efficientformer, efficientformerv2, efficientnet, efficientnetv2, efficientvit, efficientvit_sam, ema_vfi, eva02, fastvit, focalnet, hed, hgnetv2, hrnet, image_text, inception_v3, inspyrenet, isnet, locotrack, loftr, lvface, mobile_sam, mobilenetv1, mobilenetv2, mobilenetv3, mobilenetv4, nlf, nsfw_vit, owlv2, perception_encoder, pidinet, pplcnet, ppocrv5, ppocrv6, rcnn, recover, regnet, repvit, resnet, retinaface, rfdetr, rtdetrv2, rtmdet, rtmo, rtmpose, segformer, segnext, shufflenetv2, shvit, siglip, siglip2, squeezenet, starnet, swin, tapir, tapnext, tinyvit, u2net, vgg, vit, vitpose, wd_tagger, yolox, yunet, zipdepth |
+| `fvm_conv` | alexnet, alltracker, c_radio, clip, clipseg, coatnet, codeformer, convnext, convnext_features, convnextv2, cotracker, davit, deit, densenet, detr, dfine, dinov2_linear_cls, dinov3_convnext, document_figure, edgetam, efficientformer, efficientformerv2, efficientnet, efficientnetv2, efficientvit, efficientvit_sam, ema_vfi, eva02, fastvit, focalnet, hed, hgnetv2, hrnet, image_text, inception_v3, inspyrenet, isnet, locotrack, loftr, lvface, matanyone, mobile_sam, mobilenetv1, mobilenetv2, mobilenetv3, mobilenetv4, nlf, nsfw_vit, owlv2, perception_encoder, pidinet, pplcnet, ppocrv5, ppocrv6, rcnn, recover, regnet, repvit, resnet, retinaface, rfdetr, rtdetrv2, rtmdet, rtmo, rtmpose, segformer, segnext, shufflenetv2, shvit, siglip, siglip2, squeezenet, starnet, swin, tapir, tapnext, tinyvit, u2net, vgg, vit, vitpose, wd_tagger, yolox, yunet, zipdepth |
 | `fvm_extra` | alexnet, c_radio, clip, coatnet, convnextv2, davit, deit, densenet, dinov2_linear_cls, document_figure, edgetam, efficientformer, efficientformerv2, efficientnet, efficientnetv2, efficientvit, efficientvit_sam, ema_vfi, eva02, fastvit, focalnet, hgnetv2, hrnet, inception_v3, mobile_sam, mobilenetv1, mobilenetv2, mobilenetv3, mobilenetv4, nlf, nsfw_vit, perception_encoder, pplcnet, regnet, repvit, resnet, retinaface, rtmdet, rtmo, rtmpose, segformer, segnext, shufflenetv2, shvit, siglip, siglip2, squeezenet, starnet, swin, vgg, vit, wd_tagger, yolox, yunet |
 | `fvm_mb` | alexnet, c_radio, clip, coatnet, convnextv2, davit, deit, densenet, dinov2_linear_cls, document_figure, edgetam, efficientformer, efficientformerv2, efficientnet, efficientnetv2, efficientvit, efficientvit_sam, ema_vfi, eva02, fastvit, focalnet, hgnetv2, hrnet, inception_v3, mobile_sam, mobilenetv1, mobilenetv2, mobilenetv3, mobilenetv4, nlf, nsfw_vit, perception_encoder, pplcnet, regnet, repvit, resnet, retinaface, rtmdet, rtmo, rtmpose, segformer, segnext, shufflenetv2, shvit, siglip, siglip2, squeezenet, starnet, swin, vgg, vit, wd_tagger, yolox, yunet |
 | `fvm_r3` | alexnet, c_radio, clip, coatnet, convnextv2, davit, deit, densenet, dinov2_linear_cls, document_figure, edgetam, efficientformer, efficientformerv2, efficientnet, efficientnetv2, efficientvit, efficientvit_sam, ema_vfi, eva02, fastvit, focalnet, hgnetv2, hrnet, inception_v3, mobile_sam, mobilenetv1, mobilenetv2, mobilenetv3, mobilenetv4, nlf, nsfw_vit, perception_encoder, pplcnet, regnet, repvit, resnet, retinaface, rtmdet, rtmo, rtmpose, segformer, segnext, shufflenetv2, shvit, siglip, siglip2, squeezenet, starnet, swin, vgg, vit, wd_tagger, yolox, yunet |
-| `fvm_seg` | convnext, convnext_features, dinov3_convnext, mask2former, oneformer |
+| `fvm_seg` | convnext, convnext_features, dinov3_convnext, grounding_dino, mask2former, oneformer |
 | `gimm_splat` | gimm_vfi |
 | `gmflow` | gmflow |
 | `gmflow_match` | gmflow |
 | `group_silu` | codeformer, depthfm, depthsplat, lotus, marigold, marigold_normals, mask2former, mvsplat, oneformer, stablenormal, waft_stereo |
 | `gsraster` | resplat |
+| `halo_conv` | hrnet |
 | `hitnet` | hitnet |
-| `hitnet_conv` | hitnet |
+| `hitnet_conv` | hitnet, lama, rife |
 | `igev` | aanet, ben2, bisenet, c_foundationstereo, cas_gwcnet, cfnet, codeformer, crestereo, dedode, defom_stereo, dlnr, fast_acvnet, great_igev, gwcnet, igev_plusplus, igev_stereo, isnet, las2, lightglue, lineart, loftr, loma, metric3d, mlsd, mmseg, mocha_stereo, monster, monster_plusplus, mvsanywhere, ppocrv5, psmnet, rt_monster_plusplus, selective_igev, u2net, uvdoc, vitmatte, waft, waft_stereo |
 | `igevpp` | great_igev, igev_plusplus, monster_plusplus |
 | `image_normalize` | flexglue, inspyrenet, matanyone |
@@ -170,6 +175,7 @@ Each family's kernels backend needs these libraries; `fastforks env` shows wheth
 | `mvsplat_corr` | mvsplat |
 | `nafnet_gate` | nafnet |
 | `nf4` | marigold_v2, seedvr2 |
+| `norm_act` | codeformer, waft_stereo |
 | `ocr_levels` | ppocrv5, ppocrv6 |
 | `omni_cg` | omni_dc |
 | `pad_conv` | moge |
@@ -183,6 +189,7 @@ Each family's kernels backend needs these libraries; `fastforks env` shows wheth
 | `raft_flow` | flowformer, flowseek, gimm_vfi, megaflow, memflow, memfof, neuflow_v2, raft, sea_raft |
 | `recover_motion` | recover |
 | `resize_cat` | isnet, u2net |
+| `resize_cat_px` | isnet, u2net |
 | `rfdetr_input` | rfdetr, rfdetr_keypoint |
 | `romav2` | romav1, romav2 |
 | `rope_affine` | anysplat, lingbot_map, megaflow, pi3, vggt |
@@ -205,8 +212,11 @@ Each family's kernels backend needs these libraries; `fastforks env` shows wheth
 | `stereo_regress` | cas_gwcnet, gwcnet, psmnet |
 | `stereo_warp` | monster, monster_plusplus, waft_stereo |
 | `style_weights` | gfpgan |
+| `swin_attn` | ben2, birefnet, inspyrenet |
 | `swin_mlp` | drct, hat, swin2sr, swinir |
 | `tapnext_state` | tapnext |
+| `torch_ln` | clip, depth_anything_v2, dinov2, grounding_dino, lwdetr, rfdetr, rfdetr_keypoint, segformer, siglip2, vitpose |
+| `torch_resize` | detr, isnet |
 | `triposr_ops` | triposr |
 | `vggt_omega` | vggt_omega |
 | `vggt_rotary` | megaflow, vggt |
@@ -214,6 +224,7 @@ Each family's kernels backend needs these libraries; `fastforks env` shows wheth
 | `vjepa2_ops` | vjepa2 |
 | `vol_norm` | lineart, lineart_anime, nnfoundation, nninteractive, totalsegmentator |
 | `window_norm` | ben2, birefnet, inspyrenet, parseq, sam2, segformer |
+| `zoe_attractor` | zoedepth |
 <!-- libraries:end -->
 
 ## Check your setup

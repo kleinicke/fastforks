@@ -9,7 +9,7 @@ Measured on one RTX 5060 Ti 16 GB at the size in each section header (median of 
 - commercial use: `yes` only if the code and the weights licence both allow it.
 - Accuracy is a check on public images, not a leaderboard: † = trained on that data, ? = training data not stated; the most-accurate picks skip both. Best trade-off = the fastest model within 1.25x of the lowest error.
 - Peak memory = the kernels run's peak allocated GPU memory (CUDA, weights included); the model pages' summary tables list peak reserved (what the caching allocator holds, larger). – = not measured.
-- Other devices: [Apple M1 Pro 16 GB](devices/apple-m1-pro-16gb.md), [Apple M1 Pro 16 GB (MLX, fp16)](devices/apple-m1-pro-mlx-16gb.md), [NVIDIA L4](devices/l4-22gb.md), [NVIDIA L40S](devices/l40s-44gb.md), [NVIDIA A10](devices/a10-22gb.md), [NVIDIA A100-SXM4-40GB](devices/a100-sxm4-40gb.md), [NVIDIA RTX PRO 6000](devices/rtx-pro-6000-96gb.md); [across devices](benchmarks.md#other-devices).
+- Other devices: [Apple M1 Pro 16 GB](devices/apple-m1-pro-16gb.md), [Apple M1 Pro 16 GB (MLX, fp16)](devices/apple-m1-pro-mlx-16gb.md), [NVIDIA L4](devices/l4-22gb.md), [NVIDIA L40S](devices/l40s-44gb.md), [NVIDIA A10](devices/a10-22gb.md), [NVIDIA A100-SXM4-40GB](devices/a100-sxm4-40gb.md), [NVIDIA RTX PRO 6000](devices/rtx-pro-6000-96gb.md), [Jetson Orin Nano Super 8 GB](devices/jetson-orin-nano-super-8gb.md); [across devices](benchmarks.md#other-devices).
 
 ## Stereo
 
@@ -357,7 +357,7 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 
 ## Promptable segmentation
 
-20 models; size 1024x1024.
+21 models; size 1024x1024.
 
 - Fastest: [`clipseg`](models/promptable_segmentation.md#clipseg-text-prompted-segmentation-clip-b16) (2.8 ms).
 - Fastest commercially usable: [`clipseg`](models/promptable_segmentation.md#clipseg-text-prompted-segmentation-clip-b16) (2.8 ms).
@@ -381,6 +381,7 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | [`sam-vit-l`](models/promptable_segmentation.md#segment-anything-sam) | yes | 197.2 (1024x1024) | 109.5 | 56.9 | 3.5x vs original (1024x1024) | 781 |
 | [`sam-hq-vit-l`](models/promptable_segmentation.md#hq-sam) | yes | 201.9 (1024x1024) | 111.7 | 59.3 | 3.4x vs original (1024x1024) | 794 |
 | [`sam3`](models/promptable_segmentation.md#segment-anything-3-sam-3-image--video-tracker) | yes | 253.5 (1024x1024) | 172.1 | 98.7 | 2.6x vs original (1024x1024) | 1896 |
+| [`sam3.1`](models/promptable_segmentation.md#segment-anything-3-sam-3-image--video-tracker) | yes | – | 168.2 | 98.8 | 1.7x vs portable | 1868 |
 | [`sam-vit-h`](models/promptable_segmentation.md#segment-anything-sam) | yes | 306.5 (1024x1024) | 206.9 | 122.5 | 2.5x vs original (1024x1024) | 1458 |
 | [`sam-hq-vit-h`](models/promptable_segmentation.md#hq-sam) | yes | 311.0 (1024x1024) | 209.5 | 124.9 | 2.5x vs original (1024x1024) | 1474 |
 | [`insid3-vitl16`](models/promptable_segmentation.md#insid3) | yes | 713.5 (1024x1024) | 254.9 | 140.7 | 5.1x vs original (1024x1024) | 986 |
