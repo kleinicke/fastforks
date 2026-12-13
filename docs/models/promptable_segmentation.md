@@ -587,7 +587,7 @@ Warm inference time and peak reserved GPU memory for the same input with both se
 - Variants: `sam3`, `sam3.1`
 - Outputs: boxes, scores, masks
 - Input size: any H x W >= 1, resized inside to the fixed encoder input 1008x1008 (the default export size)
-- Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `sam3` 1080x1920 (1.9 GiB peak allocated, 2.1 reserved); `sam3.1` not measured yet
+- Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `sam3` 1080x1920 (1.9 GiB peak allocated, 2.1 reserved); `sam3.1` 1080x1920 (1.8 GiB peak allocated, 2.0 reserved)
 - `sam3` 1024x1024, first call: portable + torch.compile 67 s (cold Inductor cache), TensorRT fp16 54 s (ONNX + engine).
 - `sam3` original 1024x1024: Transformers FP16 weights, FP16 inputs; original adapter casting hooks; 500-image COCO accuracy checked
 - `sam3` load / first call: original 1.35 s / 0.256 s, portable 3.85 s / 0.299 s, kernels 1.19 s / 0.273 s
