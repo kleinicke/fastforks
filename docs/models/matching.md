@@ -51,7 +51,7 @@ Commercial use: yes.
 - Training data: FlexGlue: the README states no training data and the training code is not released (see the paper). The DINOv3 ConvNeXt-B backbone was pretrained on LVD-1689M (Meta, not released); ALIKED was trained on MegaDepth.
 - Licence note: The checkpoint includes the DINOv3 ConvNeXt-B backbone weights (`extractor.backbone.*`): the DINOv3 License (Meta: attribution and conditions apply) covers them; read it before commercial use.
 - Options: `max_keypoints` = 2048 (>= 1), `long_side` = 1024 (>= 0), `size` = 512 (>= 32), `cuda_graphs` = False (speed only)
-- Kernel libraries: `image_normalize`
+- Kernel libraries: `image_normalize`, `torch_ln`
 - Variants: `aliked-flexglue`
 - Outputs: keypoints1, keypoints2, pairs, scores
 - Input size: any H x W >= 32, padded to a multiple of 32
