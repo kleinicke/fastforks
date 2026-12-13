@@ -534,6 +534,16 @@ All golden misses in the speed rows (latest row per model and mode, 2026-12-13),
   modes), rtmdet-tiny kernels (8 detections, golden 9).
 - Near the bound: bootstapir, boq-dinov2, dedode-v2-b, efficientvit-sam-l0 portable, flowseek-t, loftr-outdoor,
   mobile-sam, retinaface-resnet50, rtmo-t (both modes), rtmpose-t, shvit_s1 (both modes), tapnext.
+- Triage (2026-12-13): the Orin's venv had drifted to timm 1.0.32 and transformers 5.20.2 (the test pins are
+  1.0.30 / 5.19.0); pinned back with `uv pip install`. timm 1.0.32 pads HGNetV2's stem max-pool with -inf instead
+  of 0 (an upstream fix: the learnable affine can make the stem negative), which moves hgnetv2_b0's logits by 0.062
+  on any device, CPU included. With the pins hgnetv2_b0 and owlv2-b16 pass in both modes. Users on timm >= 1.0.32
+  get hgnetv2_b0 logits outside the golden tolerance: a pin or a regenerated golden is the maintainer's call.
+  nafnet-gopro kernels stays at p99 1.0 (bound 0.88): the golden is a 101x151 synthetic image whose output
+  saturates, so pixels flip whole between 0 and 1 at the clamp. 2.5% flip in kernels mode, 1.8% in portable, and
+  p99 jumps to 1.0 once more than 1% flip. Neither fp32 accumulation (cudnn_hacc off: 58 vs 63 ms at 256x256, no
+  gain) nor the GeForce `dpt_fused` path changes that. rtmo-t (scores p99 0.00496 vs 0.0048, boxes 0.00033 vs
+  0.00031) and lw-detr-tiny portable (boxes 0.2376 vs 0.23) stay just over their bounds.
 - Not numeric: sam2.1-hiera-tiny (`dlopen` of torch's linalg library: the cuSOLVER gap above),
   unidepth-v2-vitl14 (the allocator's NVML assert), track-on2 (gated DINOv3 weights not in the cache).
 
