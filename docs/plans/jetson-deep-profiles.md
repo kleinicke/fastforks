@@ -527,6 +527,16 @@ xfeat portable (keypoint recall 0.9969 vs 0.999: TF32 cuDNN; kernels mode runs I
 depth-anything-v2-metric-hypersim-s (depth mean |diff| 0.00117 vs 0.0011), megaloc (descriptor 0.0219 vs 0.021),
 sam-hq-vit-b (pred_masks 0.00370 vs 0.0036). Tolerances left unchanged.
 
+All golden misses in the speed rows (latest row per model and mode, 2026-12-13), to triage on the Orin:
+- Far over the bound (real differences to find): yolox-tiny kernels (boxes mean 0.27), lw-detr-tiny portable
+  (boxes 0.24), owlv2-b16 kernels (boxes 0.17), nafnet-gopro kernels (image p99 0.90), hgnetv2_b0 portable and
+  kernels (logits mean 0.061; the 5060 Ti's portable fp16 is 0.0053, so the Orin's fp16 path differs in both
+  modes), rtmdet-tiny kernels (8 detections, golden 9).
+- Near the bound: bootstapir, boq-dinov2, dedode-v2-b, efficientvit-sam-l0 portable, flowseek-t, loftr-outdoor,
+  mobile-sam, retinaface-resnet50, rtmo-t (both modes), rtmpose-t, shvit_s1 (both modes), tapnext.
+- Not numeric: sam2.1-hiera-tiny (`dlopen` of torch's linalg library: the cuSOLVER gap above),
+  unidepth-v2-vitl14 (the allocator's NVML assert), track-on2 (gated DINOv3 weights not in the cache).
+
 ## Other clean profiles (warm, kernels mode, CUDA graphs where approved)
 
 | Model | Input | Wall ms | GPU busy ms | Top costs |
