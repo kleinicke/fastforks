@@ -76,9 +76,9 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | [`alexnet.tv_in1k`](../models/classification.md#alexnet) | 5.80 | 3.15 | 1.8x | 129 / 306 | 129 / 330 |
 | [`coatnet_nano_rw_224.sw_in1k`](../models/classification.md#coatnet) | 34.3 | 22.5 | 1.5x | 54 / 68 | 54 / 68 |
 | [`convnext_tiny.fb_in1k`](../models/classification.md#convnext) | 17.1 | 5.61 | 3.0x | 77 / 130 | 74 / 116 |
-| [`convnextv2_base.fcmae_ft_in22k_in1k`](../models/classification.md#convnextv2) | 52.4 | 43.5 | 1.2x | 190 / 272 | 193 / 274 |
+| [`convnextv2_base.fcmae_ft_in22k_in1k`](../models/classification.md#convnextv2) | 50.4 | 14.7 | 3.4x | 190 / 272 | 193 / 298 |
 | [`davit_tiny.msft_in1k`](../models/classification.md#davit) | 29.7 | 6.77 | 4.4x | 77 / 140 | 74 / 162 |
-| [`deit_base_patch16_224.fb_in1k`](../models/classification.md#deit) | 15.0 | 15.3 | 1.0x | 191 / 348 | 187 / 206 |
+| [`deit_base_patch16_224.fb_in1k`](../models/classification.md#deit) | 14.6 | 8.56 | 1.7x | 191 / 348 | 188 / 232 |
 | [`densenet121.tv_in1k`](../models/classification.md#densenet) | 49.9 | 5.16 | 9.7x | 30 / 50 | 28 / 84 |
 | [`dinov2_vitl14_lc`](../models/classification.md#dinov2_linear_cls) | 31.4 | 31.5 | 1.0x | 602 / 704 | 603 / 646 |
 | [`docling-figure-classifier-v2.5`](../models/classification.md#document_figure) | 25.0 | 3.17 | 7.9x | 23 / 44 | 20 / 50 |
@@ -88,7 +88,7 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | [`efficientnet_v2_s.tv_in1k`](../models/classification.md#efficientnetv2) | 52.4 | 9.45 | 5.5x | 59 / 72 | 59 / 98 |
 | [`efficientvit_b2.r288_in1k`](../models/classification.md#efficientvit) | 40.5 | 5.74 | 7.1x | 64 / 86 | 62 / 110 |
 | [`eva02_large_patch14_448.mim_m38m_ft_in22k_in1k`](../models/classification.md#eva02) | 189 | 114 | 1.7x | 637 / 738 | 634 / 818 |
-| [`falconsai-nsfw-vit`](../models/classification.md#nsfw_vit) | 15.5 | 15.1 | 1.0x | 190 / 346 | 186 / 208 |
+| [`falconsai-nsfw-vit`](../models/classification.md#nsfw_vit) | 13.9 | 8.38 | 1.7x | 190 / 346 | 186 / 212 |
 | [`focalnet_tiny_srf.ms_in1k`](../models/classification.md#focalnet) | 37.5 | 28.3 | 1.3x | 74 / 100 | 71 / 102 |
 | [`hgnetv2_b0.ssld_stage2_ft_in1k`](../models/classification.md#hgnetv2) | 19.1 (golden fail) | 2.53 (golden fail) | – | – | – |
 | [`inception_v3.tv_in1k`](../models/classification.md#inception_v3) | 26.9 | 5.70 | 4.7x | 99 / 128 | 96 / 132 |
@@ -104,10 +104,10 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | [`shvit_s1.in1k`](../models/classification.md#shvit) | 32.0 (golden fail) | 2.47 | – | – | 24 / 46 |
 | [`squeezenet1_1.tv_in1k`](../models/classification.md#squeezenet) | 9.64 | 1.73 | 5.6x | 7 / 28 | 8 / 14 |
 | [`starnet_s1.in1k`](../models/classification.md#starnet) | 20.8 | 2.60 | 8.0x | 18 / 34 | 18 / 42 |
-| [`swin_base_patch4_window7_224.ms_in22k_ft_in1k`](../models/classification.md#swin) | 51.4 | 33.1 | 1.6x | 196 / 292 | 201 / 218 |
+| [`swin_base_patch4_window7_224.ms_in22k_ft_in1k`](../models/classification.md#swin) | 48.1 | 11.4 | 4.2x | 196 / 292 | 204 / 240 |
 | [`tiny_vit_5m_224.dist_in22k_ft_in1k`](../models/classification.md#tinyvit) | 23.3 | 4.02 | 5.8x | 29 / 42 | 26 / 62 |
 | [`vgg16.tv_in1k`](../models/classification.md#vgg) | 14.8 | 13.7 | 1.1x | 289 / 656 | 287 / 656 |
-| [`vit_base_patch16_224.augreg2_in21k_ft_in1k`](../models/classification.md#vit) | 15.3 | 15.2 | 1.0x | 191 / 348 | 187 / 206 |
+| [`vit_base_patch16_224.augreg2_in21k_ft_in1k`](../models/classification.md#vit) | 14.3 | 8.58 | 1.7x | 191 / 348 | 188 / 232 |
 
 ### Classification, synthetic, 256x256
 
@@ -119,7 +119,7 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 
 | model | time (ms): portable fp16 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, allocated / reserved, fastest dtype): portable | kernels |
 |---|---|---|---|---|---|
-| [`wd-vit-tagger-v3`](../models/classification.md#wd_tagger) | 27.8 | 30.8 | 0.9x | 227 / 342 | 220 / 238 |
+| [`wd-vit-tagger-v3`](../models/classification.md#wd_tagger) | 27.8 | 26.5 | 1.1x | 227 / 342 | 222 / 238 |
 
 ## Segmentation
 
@@ -307,7 +307,7 @@ Note: the card has no kernels mode.
 | model | time (ms): portable fp16 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, allocated / reserved, fastest dtype): portable | kernels |
 |---|---|---|---|---|---|
 | [`anycalib-pinhole`](../models/calibration.md#anycalib) | 227 | 128 | 1.8x | 685 / 726 | 688 / 776 |
-| [`geocalib-pinhole`](../models/calibration.md#geocalib) | 325 | 379 | 0.9x | 298 / 386 | 259 / 328 |
+| [`geocalib-pinhole`](../models/calibration.md#geocalib) | 326 | 318 | 1.0x | 298 / 386 | 261 / 330 |
 
 ## Multiview
 
