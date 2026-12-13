@@ -514,10 +514,9 @@ def test_detector_800x1344_profiles_pin_the_card_checkpoint(ref: str) -> None:
 
     key = (f"{ref}@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344))
     profiles = linux_graph_defaults.APPROVED[key]
-    assert len(profiles) == 1
-    (runtime,) = profiles
     digest = next(v for v in detection.model_card(ref).variants if v.id == ref).weights[0].sha256
-    assert runtime[-1] == (digest,)
+    assert all(runtime[-1] == (digest,) for runtime in profiles)
+    (runtime,) = (r for r in profiles if r[1] == "NVIDIA GeForce RTX 5060 Ti")
     assert runtime[-2] == ("cudnn_hacc@cudnn92400", "detr_ops@7cfd6c121e8f:sm_120", "fvm_conv@f1d064e539e1:sm_120")
     assert runtime[:3] == ("2.14.1+cu130", "NVIDIA GeForce RTX 5060 Ti", "native")
 

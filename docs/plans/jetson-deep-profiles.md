@@ -584,4 +584,12 @@ Out of memory under capture: ema-vfi and film 1080x1920, loma-b 768x1024, unidep
 
 96f6afc37 admits 21 of them (the Orin at its own 7 GiB VRAM class). The other 94 pin the Jetson's `fvm_conv` /
 `fvm_r3` builds, compiled from uncommitted sources (PP-LCNetV3's post-activation affine, exact GELU in `fvm_r3`);
-they go in once those land with rebuilt x86/Windows/aarch64 manifests: re-run `--emit` on `~/graphs.jsonl`.
+instead the Jetson went back to the committed sources (`fvm_conv` rebuilt as d5dbf57f8: the aarch64 manifest
+predated 0585e95cd) and the 158 affected rows are re-profiled.
+
+- Graphs did not replay in the speed survey: `~/remeasure.sh` exported `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:False`,
+  part of the host runtime key (the profiles record it unset). It now exports it empty (`host_runtime` reads `""` as
+  unset; `speed_check`'s `setdefault` keeps it). Kernels rows with graphs (d94523ec3): anycalib-pinhole 1080p 225 ->
+  128 ms, lw-detr-tiny 800x1344 35.4 -> 16.0, parseq 32x128 39.1 -> 7.6, dinov2-vits14 14.4 -> 4.7, gfpgan 96.6 -> 86.9.
+- Ten rows were profiled before their card gained a kernel library (LW-DETR-tiny and RF-DETR keypoint: `torch_ln`;
+  RIFE, big-lama, lineart): `--emit` now leaves such rows out and lists them as stale (`+lib` / `-lib`).
