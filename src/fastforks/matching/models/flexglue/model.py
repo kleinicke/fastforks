@@ -28,7 +28,7 @@ from torch import nn
 from fastforks._core.half import half_weights
 from fastforks._core.patch import override
 from fastforks._core.upload import device_tensor
-from fastforks.kernels import image_normalize
+from fastforks.kernels import image_normalize, torch_ln
 from fastforks.matching._runner import Forward, Runner
 from fastforks.shared import mlx_wrap
 from fastforks.shared.aliked import ALIKED, lazy
@@ -37,7 +37,16 @@ from fastforks.shared.deform_conv import modulated_deform_conv
 from fastforks.shared.lightglue import resize_long
 
 from .net.descriptor import Descriptor
-from .net.flexglue import FlexGlueNet, inside, mutual_nn, sq_dist_gemm
+from .net.flexglue import (
+    CrossBlock,
+    FlexGlueNet,
+    SelfBlock,
+    apply_rotary,
+    attention,
+    inside,
+    mutual_nn,
+    sq_dist_gemm,
+)
 from .params import ALIKED_NMS, ALIKED_THRESHOLD, STRIDE, Params
 
 if TYPE_CHECKING:
@@ -201,6 +210,48 @@ def _descriptor_forward(descriptor: Descriptor, image: torch.Tensor) -> torch.Te
     return descriptor.head(descriptor.backbone(x)).contiguous()
 
 
+def _ln16(mod: nn.LayerNorm, x: torch.Tensor) -> torch.Tensor:
+    """`mod(x)` on a float16 `x` in float16 (`torch_ln`, float32 statistics) instead of autocast's float32 copy.
+
+    Autocast runs LayerNorm in float32: a float32 copy of `x`, PyTorch's one-block-a-row kernel (idle for the 64-wide
+    q / k rows) and a float32 output the next op casts back. The weights are the float16 roundings of the float32 ones.
+    """
+    w = mod.__dict__.get("_w16")
+    if w is None:
+        w = mod.__dict__["_w16"] = (mod.weight.half(), mod.bias.half())
+    return torch_ln.layer_norm(x.contiguous(), *w, mod.eps)
+
+
+def _ffn16(ffn: nn.Sequential, x: torch.Tensor) -> torch.Tensor:
+    """`ffn(x)` (Linear, LayerNorm, GELU, Linear) with the LayerNorm and GELU in float16."""
+    return ffn[3](F.gelu(_ln16(ffn[1], ffn[0](x))))
+
+
+def _self16(block: SelfBlock, x: torch.Tensor, encoding: torch.Tensor) -> torch.Tensor:
+    """`SelfBlock.forward` under float16 autocast with the float16 norms of `_ln16`."""
+    qkv = block.Wqkv(x)
+    q, k, v = qkv.unflatten(-1, (block.num_heads, -1, 3)).unbind(-1)
+    q, k = _ln16(block.q_norm, q), _ln16(block.k_norm, k)
+    encoding = encoding.transpose(-3, -2)
+    q, k = apply_rotary(encoding, q), apply_rotary(encoding, k)
+    message = block.out_proj(attention(q, k, v.contiguous()))
+    return x + _ffn16(block.ffn, torch.cat([x.half(), _ln16(block.message_norm, message)], -1))
+
+
+def _cross16(block: CrossBlock, x0: torch.Tensor, x1: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    """`CrossBlock.forward` under float16 autocast with the float16 norms of `_ln16`."""
+    qk0, qk1, v0, v1 = (
+        t.unflatten(-1, (block.num_heads, -1))
+        for t in (block.to_qk(x0), block.to_qk(x1), block.to_v(x0), block.to_v(x1))
+    )
+    qk0, qk1 = _ln16(block.qk_norm, qk0), _ln16(block.qk_norm, qk1)
+    m0 = block.to_out(attention(qk0, qk1, v1))
+    m1 = block.to_out(attention(qk1, qk0, v0))
+    x0 = x0 + _ffn16(block.ffn, torch.cat([x0.half(), _ln16(block.message_norm, m0)], -1))
+    x1 = x1 + _ffn16(block.ffn, torch.cat([x1.half(), _ln16(block.message_norm, m1)], -1))
+    return x0, x1
+
+
 class Kernels(Portable):
     """Fuse the descriptor input normalization, capture repeated feature grids, ALIKED's score head per level.
 
@@ -219,6 +270,9 @@ class Kernels(Portable):
             # run only under float16 autocast, which recast their requires_grad=False fp32 weights on every call
             half_weights(descriptor, channels_last=False)
             half_weights(self.net.matcher.transformers, channels_last=False)
+            for layer in self.net.matcher.transformers:
+                override(layer.self_attn, _self16)
+                override(layer.cross_attn, _cross16)
         override(descriptor, _descriptor_forward)
         lazy.install(self.net.extractor)
         self.graphs = None
