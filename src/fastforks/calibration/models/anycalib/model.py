@@ -241,7 +241,8 @@ class Kernels(_AnyCalib):
         super().__init__(ctx)
         net = build(ctx)
         mean, std = net.image_mean, net.image_std
-        self.fast = FastViT(net.vit, "hh", None, fused=dpt_fused.load(ctx.device))  # converts the ViT to fp16
+        # erf GELU on every card: the tanh form moves the focal length past the golden (Orin Nano: mean 0.79 vs 0.03 px)
+        self.fast = FastViT(net.vit, "hh", None, fused=dpt_fused.load(ctx.device), gelu=dpt_fused.ACT_GELU)
         net.decoder.half()
         net.head.half()
         self.net = net.to(ctx.device)

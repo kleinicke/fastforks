@@ -95,6 +95,7 @@ class FastViT:
         cache_pos: bool = True,
         fused: DptFused | None = None,
         weight_device: torch.device | None = None,
+        gelu: int | None = None,
     ) -> None:
         """Check the structure, keep the fp32 position table, convert the ViT to fp16 in place.
 
@@ -106,6 +107,7 @@ class FastViT:
         `fused`: run the block GEMMs of large calls (`FUSED_ROWS`) with the `dpt_fused` epilogues (bias, GELU,
         LayerScale in fp32 + residual, in place): fewer launches, no FFN-output temporaries.
         `weight_device`: convert and transfer each tensor in one operation for a resident model.
+        `gelu`: the fused FFN epilogue (default `fused.gelu`, the card's; `ACT_GELU` for outputs the tanh form biases).
         """
         if vit.embed_dim % vit.num_heads or vit.embed_dim // vit.num_heads != HEAD_DIM:
             msg = f"fast ViT needs head_dim {HEAD_DIM}, got {vit.embed_dim}/{vit.num_heads}"
@@ -135,6 +137,7 @@ class FastViT:
                 w12.bias = nn.Parameter(vit_gemm.swiglu_rows(w12.bias), requires_grad=False)
         self._pos: dict[tuple[int, int], torch.Tensor] = {}
         self.fused = fused
+        self.gelu = gelu
         self._scales: dict[int, torch.Tensor] = {}  # fp32 LayerScale of the fused epilogues, per LayerScale module
 
     @property
@@ -254,7 +257,7 @@ class FastViT:
         if isinstance(m, SwiGLUFFN):
             hid, out = self._swiglu(y, m), m.w3
         else:
-            hid, out = k.gemm(y, m.fc1.weight, m.fc1.bias, act=k.gelu), m.fc2
+            hid, out = k.gemm(y, m.fc1.weight, m.fc1.bias, act=k.gelu if self.gelu is None else self.gelu), m.fc2
         g2 = self._scale(blk.ls2)
         if out.in_features >= DEEP_K and g2 is not None:
             return x.addcmul_(F.linear(hid, out.weight, out.bias), blk.ls2.gamma)
