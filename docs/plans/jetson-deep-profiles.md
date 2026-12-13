@@ -433,10 +433,9 @@ cards. Rows (7b4336d14):
   runners fold and pack on the host (`_state` copies it back), so on the Orin's shared memory that copy was dead weight
   through both encoder builds. The state now stays on the host on CUDA (free memory at the second upload: 1.1 -> 3.2
   GB), and both modes load.
-- **Blocked by the Jetson's cuSOLVER.** INSID3's one-time SVD, and the SAM2.1-tiny goldens, fail with
-  `libtorch_cuda_linalg.so: undefined symbol: cusolverDnXsyevBatched_bufferSize`. The torch 2.11 wheel needs cuSOLVER
-  11.7 (CUDA 12.6 Update 3); JetPack 6.2 ships 11.6.4. Every CUDA `torch.linalg` call fails on this box. Installing
-  the matching `nvidia-cusolver-cu12==11.7.1.2` library (via `LD_LIBRARY_PATH`) needs the user's go-ahead.
+- Its one-time SVD (1024 x 4096 features of a black image) then failed in `dlopen` like GeoCalib's (JetPack 6's
+  cuSOLVER 11.6 lacks `cusolverDnXsyevBatched`; the pip 11.7 fails on sm_87, see below): on integrated CUDA it now
+  runs on the host, as on MPS.
 
 ## RAFT-family flow at 1080p without the all-pairs volume (portable, 2026-12-13)
 

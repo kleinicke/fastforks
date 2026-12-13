@@ -156,7 +156,11 @@ class Portable(Runner):
             self.encoder = encoder(mode=self.encoder_mode, dtype=ctx.dtype if self.encoder_mode == "portable" else None)
         del state
         z = e - e.mean(1, keepdim=True)
-        on_cpu = z.device.type == "mps"  # MPS runs an SVD this size on the CPU anyway, with a warning
+        # MPS runs an SVD this size on the CPU anyway, with a warning. Integrated CUDA (Jetson): torch's CUDA linalg
+        # library does not load against JetPack 6's cuSOLVER (`_core.small_linalg`); once per load, so on the host
+        on_cpu = z.device.type == "mps" or (
+            z.device.type == "cuda" and torch.cuda.get_device_properties(z.device).is_integrated
+        )
         u = torch.linalg.svd(z.cpu() if on_cpu else z, full_matrices=False)[0][:, : p.svd_components].to(z.device)
         self.p_perp = torch.eye(u.shape[0], device=ctx.device) - u @ u.T
 
