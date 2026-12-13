@@ -4,6 +4,8 @@ import torch
 import torch.nn.functional as F
 from torch import Tensor
 
+from fastforks._core.small_linalg import inv2x2_ex  # fastforks: no cuSOLVER on CUDA
+
 from . import utils as ut  # fastforks: vendored package-relative imports
 from .camera_base import BaseCamera
 from .manifolds import Unit3
@@ -233,7 +235,8 @@ class Pinhole(BaseCamera):
             e_covs = propagate_tangent_covs(
                 bearings, proj, covs.clamp(torch.finfo(covs.dtype).eps)
             )
-            Ws, info = torch.linalg.inv_ex(e_covs)
+            # fastforks: closed form on CUDA (no cuSOLVER; missing on JetPack 6)
+            Ws, info = inv2x2_ex(e_covs) if e_covs.is_cuda else torch.linalg.inv_ex(e_covs)
             valid = valid & (info == 0)
         else:
             Ws = None
