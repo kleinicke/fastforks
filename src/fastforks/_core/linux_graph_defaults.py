@@ -28,6 +28,8 @@ _BOX_COORDINATES = 4
 _PAIR_TASKS = {"flow", "interpolation", "stereo"}
 _GUIDE_ROUTES = {"matting": "matting-trimap", "restoration": "restoration-mask", "depth": "depth-prompt"}
 _MEASURED_VRAM_CLASS = 15 << 30  # visible capacity of the measured 16 GiB board is slightly lower than 16 GiB
+# Boards whose own profiles were measured at a smaller capacity: Jetson Orin Nano 8 GB shows 7.44 GiB (shared memory)
+_BOARD_VRAM_CLASS = {"Orin": 7 << 30}
 
 
 class ImagePair(NamedTuple):
@@ -347,7 +349,7 @@ def host_runtime(device: torch.device) -> tuple[object, ...]:
     allocator = torch.cuda.get_allocator_backend()
     settings = (os.getenv("PYTORCH_ALLOC_CONF"), os.getenv("PYTORCH_CUDA_ALLOC_CONF"))
     backend_only = f"backend:{allocator}"
-    if all(setting in (None, backend_only) for setting in settings):
+    if all(setting in (None, "", backend_only) for setting in settings):  # "": torch reads it as unset
         settings = (None, None)
     return (
         str(torch.__version__),
@@ -386,4 +388,5 @@ def allows(model: Model, call: object = None) -> bool:
     ):
         return False
     runtime = (*host_runtime(device), tuple(sorted(model.backend.kernels)), model.backend.weights)
-    return runtime in profiles and _standard_torch_settings(model) and _gpu_memory(device) >= _MEASURED_VRAM_CLASS
+    vram_class = _BOARD_VRAM_CLASS.get(_gpu_name(device), _MEASURED_VRAM_CLASS)
+    return runtime in profiles and _standard_torch_settings(model) and _gpu_memory(device) >= vram_class

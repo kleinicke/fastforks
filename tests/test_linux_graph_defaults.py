@@ -303,6 +303,27 @@ def test_lower_vram_board_with_matching_name_stays_eager(monkeypatch: pytest.Mon
     assert not linux_graph_defaults.allows(model, image)
 
 
+def test_board_vram_class_admits_a_measured_8gb_orin(monkeypatch: pytest.MonkeyPatch) -> None:
+    model, image = _profile_model(monkeypatch)
+    orin = {k: tuple((r[0], "Orin", *r[2:]) for r in v) for k, v in linux_graph_defaults.APPROVED.items()}
+    monkeypatch.setattr(linux_graph_defaults, "APPROVED", orin)
+    monkeypatch.setattr(linux_graph_defaults, "_gpu_name", lambda _dev: "Orin")
+    monkeypatch.setattr(linux_graph_defaults, "_gpu_memory", lambda _dev: 7_988_666_368)  # 7.44 GiB visible
+    assert linux_graph_defaults.allows(model, image)
+    monkeypatch.setattr(linux_graph_defaults, "_gpu_memory", lambda _dev: 3_900_000_000)  # 4 GB Orin Nano
+    assert not linux_graph_defaults.allows(model, image)
+
+
+def test_empty_allocator_setting_counts_as_unset(monkeypatch: pytest.MonkeyPatch) -> None:
+    model, image = _profile_model(monkeypatch)
+
+    def empty_alloc(key: str, default: str | None = None) -> str | None:
+        return "" if key == "PYTORCH_CUDA_ALLOC_CONF" else default
+
+    monkeypatch.setattr(linux_graph_defaults.os, "getenv", empty_alloc)
+    assert linux_graph_defaults.allows(model, image)
+
+
 def test_measured_graph_requires_the_loaded_model_provider(monkeypatch: pytest.MonkeyPatch) -> None:
     model, image = _profile_model(monkeypatch)
     name = "_fastforks_graph_test_provider"
@@ -530,13 +551,16 @@ def test_kernels_profiles_pin_the_card_kernel_libraries() -> None:
     from fastforks import kernels  # noqa: PLC0415
     from fastforks._core import registry  # noqa: PLC0415
 
-    def build_id(name: str) -> str:
-        with (Path(kernels.__file__).parent / name / "manifest.toml").open("rb") as f:
+    def build_id(name: str, target: str) -> str:  # the Jetson builds (sm_87) have their own manifest
+        manifest = "manifest.aarch64.toml" if target == "sm_87" else "manifest.toml"
+        with (Path(kernels.__file__).parent / name / manifest).open("rb") as f:
             return tomllib.load(f)["build_id"]
 
     pinned = {t for profiles in linux_graph_defaults.APPROVED.values() for p in profiles for t in p[-2]}
     rebuilt = sorted(
-        t for t in pinned if ":" in t and t.split(":")[0] != f"{t.split('@')[0]}@{build_id(t.split('@')[0])}"
+        t
+        for t in pinned
+        if ":" in t and t.split(":")[0] != f"{t.split('@')[0]}@{build_id(t.split('@')[0], t.split(':')[1])}"
     )
     assert not rebuilt, rebuilt
 
