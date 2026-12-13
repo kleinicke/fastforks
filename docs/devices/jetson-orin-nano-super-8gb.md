@@ -307,7 +307,7 @@ Note: the card has no kernels mode.
 | model | time (ms): portable fp16 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, allocated / reserved, fastest dtype): portable | kernels |
 |---|---|---|---|---|---|
 | [`anycalib-pinhole`](../models/calibration.md#anycalib) | 227 | 128 | 1.8x | 685 / 726 | 688 / 776 |
-| [`geocalib-pinhole`](../models/calibration.md#geocalib) | 326 | 318 | 1.0x | 298 / 386 | 261 / 330 |
+| [`geocalib-pinhole`](../models/calibration.md#geocalib) | 326 | 213 | 1.5x | 298 / 386 | 261 / 454 |
 
 ## Multiview
 

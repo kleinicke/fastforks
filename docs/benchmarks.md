@@ -578,7 +578,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | model | Apple M1 Pro 16 GB | Apple M1 Pro 16 GB (MLX, fp16) | NVIDIA L4 | NVIDIA L40S | NVIDIA A10 | Jetson Orin Nano Super 8 GB |
 |---|---|---|---|---|---|---|
 | [`anycalib-pinhole`](models/calibration.md#anycalib) | 266 ms · portable fp32 | 212 ms · portable fp16 | 47.7 ms · portable fp16 | 33.5 ms · portable fp16 | 27.2 ms · portable fp16 | 128 ms · kernels fp16 |
-| [`geocalib-pinhole`](models/calibration.md#geocalib) | 427 ms · portable fp16 | 212 ms · portable fp16 | 76.6 ms · portable fp16 | 56.0 ms · portable fp16 | 35.0 ms · kernels fp16 | 318 ms · kernels fp16 |
+| [`geocalib-pinhole`](models/calibration.md#geocalib) | 427 ms · portable fp16 | 212 ms · portable fp16 | 76.6 ms · portable fp16 | 56.0 ms · portable fp16 | 35.0 ms · kernels fp16 | 213 ms · kernels fp16 |
 
 #### Flow, 1080x1920
 
