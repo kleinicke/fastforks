@@ -74,7 +74,7 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | model | time (ms): portable fp16 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, allocated / reserved, fastest dtype): portable | kernels |
 |---|---|---|---|---|---|
 | [`alexnet.tv_in1k`](../models/classification.md#alexnet) | 4.55 | 3.13 | 1.5x | 129 / 306 | 129 / 330 |
-| [`coatnet_nano_rw_224.sw_in1k`](../models/classification.md#coatnet) | 32.2 | 21.8 | 1.5x | 56 / 66 | 54 / 68 |
+| [`coatnet_nano_rw_224.sw_in1k`](../models/classification.md#coatnet) | 32.2 | 5.27 | 6.1x | 56 / 66 | 48 / 94 |
 | [`convnext_tiny.fb_in1k`](../models/classification.md#convnext) | 15.5 | 5.64 | 2.8x | 77 / 130 | 74 / 116 |
 | [`convnextv2_base.fcmae_ft_in22k_in1k`](../models/classification.md#convnextv2) | 50.4 | 14.7 | 3.4x | 190 / 272 | 193 / 298 |
 | [`davit_tiny.msft_in1k`](../models/classification.md#davit) | 27.4 | 6.76 | 4.1x | 77 / 140 | 74 / 162 |
@@ -89,7 +89,7 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | [`efficientvit_b2.r288_in1k`](../models/classification.md#efficientvit) | 37.8 | 5.72 | 6.6x | 64 / 86 | 62 / 110 |
 | [`eva02_large_patch14_448.mim_m38m_ft_in22k_in1k`](../models/classification.md#eva02) | 189 | 114 | 1.7x | 637 / 738 | 634 / 818 |
 | [`falconsai-nsfw-vit`](../models/classification.md#nsfw_vit) | 13.9 | 8.38 | 1.7x | 190 / 346 | 186 / 212 |
-| [`focalnet_tiny_srf.ms_in1k`](../models/classification.md#focalnet) | 33.5 | 25.6 | 1.3x | 74 / 100 | 71 / 102 |
+| [`focalnet_tiny_srf.ms_in1k`](../models/classification.md#focalnet) | 33.5 | 7.55 | 4.4x | 74 / 100 | 68 / 124 |
 | [`hgnetv2_b0.ssld_stage2_ft_in1k`](../models/classification.md#hgnetv2) | 18.1 | 2.51 | 7.2x | 25 / 30 | 24 / 54 |
 | [`inception_v3.tv_in1k`](../models/classification.md#inception_v3) | 26.2 | 5.70 | 4.6x | 99 / 128 | 96 / 132 |
 | [`mobilenet_v2.tv2_in1k`](../models/classification.md#mobilenetv2) | 14.9 | 6.11 | 2.4x | 20 / 32 | 19 / 30 |
@@ -336,7 +336,7 @@ Note: the card has no kernels mode.
 
 | model | time (ms): portable fp32 | portable fp16 | kernels fp32 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, allocated / reserved, fastest dtype): portable | kernels |
 |---|---|---|---|---|---|---|---|
-| [`flowformer-small-chairs`](../models/flow.md#flowformer) | failed | – | 10829 | – | – | – | 1190 / 1776 |
+| [`flowformer-small-chairs`](../models/flow.md#flowformer) | 77061 | – | 10829 | – | 7.1x | 1679 / 4486 | 1190 / 1776 |
 | [`flowseek-t`](../models/flow.md#flowseek) | – | 2303 | – | 1249 | 1.8x | 2132 / 2674 | 744 / 1216 |
 | [`gmflow-scale1-things`](../models/flow.md#gmflow) | – | 9187 | – | 1266 | 7.3x | 4245 / 4576 | 556 / 650 |
 | [`memflow`](../models/flow.md#memflow) | – | 7965 | – | 4004 | 2.0x | 1982 / 2488 | 1826 / 2232 |
@@ -373,7 +373,7 @@ Note: the card has no kernels mode.
 | [`cotracker3-online`](../models/tracking.md#cotracker) | 1312 | 858 | 1.5x | 732 / 990 | 643 / 880 |
 | [`locotrack-b`](../models/tracking.md#locotrack) | 1480 | 529 | 2.8x | 515 / 698 | 389 / 636 |
 | [`tapnext`](../models/tracking.md#tapnext) | 4005 | 2738 | 1.5x | 1055 / 1112 | 785 / 844 |
-| [`track-on2`](../models/tracking.md#track_on) | failed | failed | – | – | – |
+| [`track-on2`](../models/tracking.md#track_on) | 8208 | 6572 | 1.2x | 1009 / 1398 | 884 / 1222 |
 
 ## Interpolation
 
