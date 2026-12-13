@@ -5321,6 +5321,16 @@ _ORIN_NANO: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         ),
         _TORCH_211_ORIN,
     ),
+    # geocalib-pinhole 1080x1920 (12-13): 317.659 -> 211.358 ms (1.50x), peak reserved 330 -> 474 MiB.
+    ("geocalib-pinhole@1", "kernels", "float16", "f32-bchw-contiguous", (1080, 1920)): _profiles(
+        (("cudnn_hacc@cudnn90300",), ("86d6aeacd8bbd974c59ce39f61854e00d36911c732ad89be471476fd708722ac",)),
+        _TORCH_211_ORIN,
+    ),
+    # geocalib-pinhole 480x640 (12-13): 297.275 -> 159.368 ms (1.87x), peak reserved 250 -> 330 MiB.
+    ("geocalib-pinhole@1", "kernels", "float16", "f32-bchw-contiguous", (480, 640)): _profiles(
+        (("cudnn_hacc@cudnn90300",), ("86d6aeacd8bbd974c59ce39f61854e00d36911c732ad89be471476fd708722ac",)),
+        _TORCH_211_ORIN,
+    ),
 }
 
 for _key, _orin in _ORIN_NANO.items():
