@@ -717,6 +717,12 @@ differ from single calls in the last bits.
 
 ## Video stabilisation
 
+For consecutive optical flow, pass two overlapping views of the same clip, for example
+`model(frames[:-1], frames[1:]).flow`. With Linux CUDA kernels, RAFT, SEA-RAFT, GMFlow and WAFT can reuse
+image features inside that call. Use a torch batch or a contiguous NumPy batch. Each flow still uses both
+images, and no features survive the call. For a long clip, use chunks that overlap by one frame to bound
+input and output memory. The cache holds a fixed number of feature maps regardless of clip length.
+
 `flow.stabilize` steadies a shaky video: optical flow between consecutive frames gives the camera motion, the
 camera path is smoothed over time and every frame is warped onto the smooth path.
 

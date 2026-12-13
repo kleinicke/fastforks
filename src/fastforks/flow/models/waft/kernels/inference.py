@@ -16,6 +16,7 @@ Same recipe as WAFT-Stereo's: `prepare_kernels(net, device)`, then `forward_kern
 
 from __future__ import annotations
 
+from itertools import chain
 from typing import TYPE_CHECKING
 
 import torch
@@ -24,6 +25,7 @@ from torch import nn
 
 from fastforks._core.patch import override
 from fastforks._core.sampling import grid_sample
+from fastforks.flow._runner import encoded_pairs
 from fastforks.kernels import dpt_fused
 from fastforks.shared import cnn_kernels
 from fastforks.shared.cnn_kernels import ACT, CL, conv_ep, fold_bn
@@ -36,6 +38,8 @@ from ..net.utils import Padder, coords_grid
 from ..net.waft_a1 import resconv
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable, Iterator
+
     from ..net import ViTWarpV8
 
 PAD_MULTIPLE = 112  # fixed: the combined patch-size constraint of the two ViTs
@@ -150,8 +154,31 @@ def _warp(features: torch.Tensor, coords: torch.Tensor, flow: torch.Tensor) -> t
 @torch.no_grad()
 def forward_kernels(net: ViTWarpV8, image1: torch.Tensor, image2: torch.Tensor, iters: int) -> torch.Tensor:
     """Flow `[B, 2, H, W]` of a pair in 0..255; the same math as `ViTWarpV8.forward` (last iteration)."""
-    image1, image2 = net.normalize_image(image1), net.normalize_image(image2)
     padder = Padder(image1.shape, factor=PAD_MULTIPLE)
+    return _decode(net, *_encode(net, image1, image2, padder), padder, iters)
+
+
+def adjacent(net: ViTWarpV8, iters: int, frames: Iterable[torch.Tensor]) -> Iterator[torch.Tensor]:
+    """Reuse the DINO and CNN image maps. Compute joint recurrent states from scratch."""
+    remaining = iter(frames)
+    first = next(remaining)
+    padder = Padder(first.shape, factor=PAD_MULTIPLE)
+
+    def encode(a: torch.Tensor, b: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        return _encode(net, a, b, padder)
+
+    # The two maps share their allocation. Save only the second across the next DINO pass.
+    inputs = chain((first,), remaining)
+    del first
+    for left, right in encoded_pairs(inputs, encode, torch.clone):
+        yield _decode(net, left, right, padder, iters)[0]
+        del left, right
+
+
+def _encode(
+    net: ViTWarpV8, image1: torch.Tensor, image2: torch.Tensor, padder: Padder
+) -> tuple[torch.Tensor, torch.Tensor]:
+    image1, image2 = net.normalize_image(image1), net.normalize_image(image2)
     image1, image2 = padder.pad(image1), padder.pad(image2)
     n, _, h, w = image1.shape
     device = image1.device
@@ -171,6 +198,13 @@ def forward_kernels(net: ViTWarpV8, image1: torch.Tensor, image2: torch.Tensor, 
     features = _features(net, inputs)
     fmap1, fmap2 = net.fmap_conv(torch.cat([features, da_2x], dim=1).contiguous(memory_format=CL)).split(n)
     del features, da_2x
+    return fmap1, fmap2
+
+
+def _decode(net: ViTWarpV8, fmap1: torch.Tensor, fmap2: torch.Tensor, padder: Padder, iters: int) -> torch.Tensor:
+    n, _, hh, ww = fmap1.shape
+    h, w = 2 * hh, 2 * ww
+    device = fmap1.device
     hidden = net.hidden_conv(torch.cat([fmap1, fmap2], dim=1).contiguous(memory_format=CL))
     fmap2_f32 = fmap2.float()
     flow = torch.zeros(n, 2, h // 2, w // 2, device=device)

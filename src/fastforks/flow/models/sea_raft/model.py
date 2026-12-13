@@ -121,6 +121,8 @@ class Kernels(_Scaled):
             sd, net.cfg, d, raft_flow.load(d), cutlass_conv.load(d), cudnn_hacc.load(d), ctx.params.iters
         )
 
+        self.adjacent = self.engine.adjacent
+
     def __call__(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
         """Flow of a padded batch, pair by pair."""
         return {"flow": self.engine(image1, image2)}

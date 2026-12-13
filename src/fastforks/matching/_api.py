@@ -386,13 +386,14 @@ class MatchingModel(core.Model):
         The results equal `model(images[i], images[j])` bit for bit and come in the order of `pairs`. The per-image
         parts are kept on the device while later pairs need them, within `cache_mb`: over it, the image whose next
         pair is furthest away is dropped and computed again when that pair comes (list each image's pairs close
-        together to avoid it). Families without a per-image part just run the pairs.
+        together to avoid it). RoMa v2's CUDA kernels also reuse refinement features when space remains
+        after the descriptors. Families without a per-image part just run the pairs.
 
         Args:
             images: The image set (any `ImageLike`, single images; files are decoded once, in background threads
                 ahead of their pairs, and kept in host memory while later pairs need them).
             pairs: `(i, j)` indices into `images`: match image `i` into image `j`.
-            cache_mb: Device memory for the kept per-image parts, in MB (RoMa v2: 19.5 MB per image; the two images
+            cache_mb: Device memory for the kept parts, in MB (RoMa v2: 19.5 MB per descriptor at 800 px; the images
                 of the running pair come on top).
 
         Yields:
@@ -512,7 +513,7 @@ class MatchingModel(core.Model):
         d2 = cache.get(pair[1], lambda: self._runner.describe(image2))  # ty: ignore[invalid-argument-type]
         if d1 is None:
             return self._runner(image1, image2)  # ty: ignore[invalid-argument-type] - not lazy without `describe`
-        return self._runner.match(image1, image2, (d1, d2))  # ty: ignore[invalid-argument-type]
+        return self._runner.match_cached(image1, image2, (d1, d2), cache, pair)
 
     def _checked(self, image: ImageLike) -> torch.Tensor:
         """`image` on the device as `[1, 3, H, W]`, its size checked."""

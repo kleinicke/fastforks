@@ -80,6 +80,7 @@ class Kernels(Runner):
             sd, d, raft_flow.load(d), cutlass_conv.load(d), cudnn_hacc.load(d), ctx.params.iters,
             large=ctx.params.size == "large",
         )  # fmt: skip
+        self.adjacent = self.engine.adjacent
         self._graphs = SmallShapeGraphs(
             self.engine,
             pixels=_GRAPH_PIXELS,

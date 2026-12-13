@@ -31,6 +31,7 @@ if TYPE_CHECKING:
     import torch
 
     from fastforks._core.runner import Forward
+    from fastforks.matching._pairs import PairCache
 
 __all__ = ["Context", "Forward", "NoParams", "Runner", "scale"]
 
@@ -79,6 +80,18 @@ class Runner(core.Runner):
     def match(self, image1: torch.Tensor, image2: torch.Tensor, described: tuple[Any, Any]) -> dict[str, torch.Tensor]:
         """`__call__(image1, image2)`, bit-identical, from the two images' `describe` results."""
         raise NotImplementedError
+
+    @core.host
+    def match_cached(
+        self,
+        image1: torch.Tensor,
+        image2: torch.Tensor,
+        described: tuple[Any, Any],
+        cache: PairCache,  # noqa: ARG002 - optional stages
+        pair: tuple[int, int],  # noqa: ARG002 - optional stages
+    ) -> dict[str, torch.Tensor]:
+        """Match a pair, optionally reusing additional per-image stages in the same budget."""
+        return self.match(image1, image2, described)
 
     matches_many = False
     """Whether `match_many` is implemented: `match_pairs` then matches `_AT_ONCE_WINDOW` pairs per call with it."""

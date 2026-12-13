@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 import math
+from itertools import pairwise
 from typing import TYPE_CHECKING, Any
 
 import torch
@@ -32,6 +33,8 @@ from fastforks.shared.raft_engine import S
 from ..model import FOLD
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable, Iterator
+
     from fastforks._core.kernels import CubinModule
     from fastforks.kernels.cudnn_hacc import CudnnHalfConv
     from fastforks.kernels.cutlass_conv import FusedConvs
@@ -295,7 +298,13 @@ class Engine:
             raise ValueError(f"need H and W as multiples of 8 of at least {8 * cells} px, got {hh}x{ww}")
         return hh, ww
 
-    def _run(self, image1: torch.Tensor, image2: torch.Tensor) -> torch.Tensor:
+    def adjacent(self, frames: Iterable[torch.Tensor]) -> Iterator[torch.Tensor]:
+        """Flow of successive prepared frames. Keep one independent feature map inside this call."""
+        previous: list[S] = []
+        for a, b in pairwise(frames):
+            yield self._run(a[0].contiguous(), b[0].contiguous(), previous)
+
+    def _run(self, image1: torch.Tensor, image2: torch.Tensor, previous: list[S] | None = None) -> torch.Tensor:
         k, W, dim = self.k, self.W, self.cfg.dim
         hh, ww = self._check(image1, image2)
         h8, w8 = hh // 8, ww // 8
@@ -303,8 +312,10 @@ class Engine:
 
         # Keep the compact context features during feature encoding; allocate the recurrent state afterwards.
         context = self.encoder(self._input(image1, image2), "cnet")
-        f1 = self.encoder(self._input(image1), "fnet")
+        f1 = previous.pop() if previous else self.encoder(self._input(image1), "fnet")
         pyr = [self.encoder(self._input(image2), "fnet")]
+        if previous is not None:
+            previous.append(pyr[0])
         A = self._new(h8, w8, self.wide)
         self.conv_act(context, "init", 0, out=S(A, 0, 2 * dim))
         del context

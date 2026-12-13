@@ -24,7 +24,7 @@ from fastforks._core.checkpoint import check_fits
 from fastforks._core.mlx_cast import to_float32, to_run_dtype
 from fastforks._core.patch import override
 from fastforks._core.upload import retain_for_cuda_graph
-from fastforks.flow._runner import Forward, Runner
+from fastforks.flow._runner import Forward, Runner, encoded_pairs
 from fastforks.kernels import flow_upsample, gmflow, gmflow_match
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cnn_kernels import CL
@@ -41,6 +41,8 @@ from .params import REFINE_RADIUS, SCALES, Params
 from .windows import window_orders
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable, Iterator
+
     from fastforks.flow._runner import Context
 
     from .net.attention import SelfAttnPropagation
@@ -209,16 +211,28 @@ def _propagate_strips(
     return out
 
 
-def forward(  # noqa: PLR0913, PLR0915 - network, image pair and its per-scale inference pipeline
+def forward(  # noqa: PLR0913 - network, image pair and its per-scale inference pipeline
     net: UniMatch, image1: torch.Tensor, image2: torch.Tensor, params: Params, *, fp16: bool, fused: bool = False
 ) -> torch.Tensor:
     """Flow `[B, 2, H, W]` of an ImageNet-normalised pair (H, W multiples of the card's padding)."""
+    with torch.autocast(image1.device.type, torch.float16) if fp16 else contextlib.nullcontext():
+        features1, features2 = net.extract_feature(image1, image2)
+    return _decode(net, features1, features2, params, fp16=fp16, fused=fused)
+
+
+def _decode(  # noqa: PLR0913, PLR0915 - original per-scale decoder
+    net: UniMatch,
+    features1: list[torch.Tensor],
+    features2: list[torch.Tensor],
+    params: Params,
+    *,
+    fp16: bool,
+    fused: bool,
+) -> torch.Tensor:
     attention = functools.partial(_chunked, fused_expectation=params.scales == 1) if fused else attend
     upsample = flow_upsample.convex if fused else upsample_flow_with_mask
-    amp = torch.autocast(image1.device.type, torch.float16) if fp16 else contextlib.nullcontext()
-    with amp:
-        features1, features2 = net.extract_feature(image1, image2)  # low to high resolution
-    flow = raw1 = raw2 = feature1 = image1.new_zeros(())  # set per scale
+    amp = torch.autocast(features1[0].device.type, torch.float16) if fp16 else contextlib.nullcontext()
+    flow = raw1 = raw2 = feature1 = features1[0].new_zeros((), dtype=torch.float32)  # set per scale
     for index, (splits, corr_radius, prop_radius) in enumerate(SCALES[params.scales]):
         feature1, feature2 = features1[index].float(), features2[index].float()
         if params.refine and not fused:
@@ -481,6 +495,17 @@ class Kernels(Portable):
 
     def _flow(self, image1: torch.Tensor, image2: torch.Tensor) -> torch.Tensor:
         return self._graphs(image1, image2)
+
+    def adjacent(self, frames: Iterable[torch.Tensor]) -> Iterator[torch.Tensor]:
+        """Only the multi-scale backbone is independent of the other frame."""
+
+        def encode(a: torch.Tensor, b: torch.Tensor) -> tuple[list[torch.Tensor], list[torch.Tensor]]:
+            with torch.autocast(a.device.type, torch.float16, enabled=self.fp16):
+                return self.net.extract_feature(a, b)
+
+        for first, second in encoded_pairs(frames, encode):
+            yield _decode(self.net, first, second, self.ctx.params, fp16=self.fp16, fused=True)[0]
+            del first, second
 
     def release_graphs(self) -> None:
         """Free the CUDA graphs and their memory pool on the device."""

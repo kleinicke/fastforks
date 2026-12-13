@@ -237,3 +237,55 @@ def test_match_pairs_rejects_bad_indices(monkeypatch):
 def test_nbytes_counts_numpy_arrays():
     value = {"a": np.zeros((2, 4), np.float32), "b": [np.zeros(3, np.uint8)]}
     assert nbytes(value) == 32 + 3
+
+
+def test_extra_stages_share_one_budget_and_expire_on_last_use() -> None:
+    cache = PairCache([(0, 1), (0, 2), (2, 1)], 40)
+    for i in (0, 1):
+        cache.get(i, lambda: torch.zeros(1))
+    value = cache.stage(0, 16, lambda: torch.ones(8))
+    assert cache.bytes == 40
+    cache.stage(1, 16, lambda: torch.ones(8))
+    assert cache.bytes == 40
+    cache.done((0, 1))
+    assert cache.stage(0, 16, lambda: torch.zeros(8)) is value
+    assert cache.bytes == 8
+    cache.get(2, lambda: torch.zeros(1))
+    cache.stage(2, 16, lambda: torch.ones(7))
+    assert cache.bytes == 40
+    cache.done((0, 2))
+    cache.done((2, 1))
+    assert cache.bytes == 0
+
+
+def test_descriptors_displace_stages_but_never_the_reverse() -> None:
+    cache = PairCache([(0, 1), (1, 2), (0, 1)], 40)
+    for i in (0, 1):
+        cache.get(i, lambda: torch.zeros(1))
+    cache.stage(0, 32, lambda: torch.ones(8))
+    cache.done((0, 1))
+    cache.get(2, lambda: torch.zeros(1))
+    assert cache.bytes == 12
+    assert set(cache.kept) == {0, 1, 2}
+    assert not cache.stage(0, 32, lambda: torch.zeros(8)).any()
+    cache.done((1, 2))
+    cache.done((0, 1))
+    assert cache.bytes == 0
+
+
+def test_stages_prefer_earlier_reuse() -> None:
+    pairs = [(0, 1), (2, 3), (2, 3), (1, 0)]
+    cache = PairCache(pairs, 40)
+    for i in (0, 1):
+        cache.get(i, lambda: torch.zeros(1))
+    cache.stage(0, 32, lambda: torch.zeros(6))
+    cache.done(pairs[0])
+    for i in (2, 3):
+        cache.get(i, lambda: torch.zeros(1))
+    selected = cache.stage(2, 32, lambda: torch.ones(6))
+    cache.done(pairs[1])
+    assert cache.bytes == 40
+    assert cache.stage(2, 32, lambda: torch.zeros(6)) is selected
+    cache.done(pairs[2])
+    cache.done(pairs[3])
+    assert cache.bytes == 0
