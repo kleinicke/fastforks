@@ -11,7 +11,7 @@
 | software | JetPack 6 (L4T 36.4.7), torch 2.11, CUDA 12.6 kernels, cuDNN 9.3 |
 | torch (rows) | 2.11.0 |
 | measured | 2026-12-11 to 2026-12-13 |
-| rows | 390 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
+| rows | 400 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -64,7 +64,7 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | [`unidepth-v2-vitl14`](../models/depth.md#unidepth_v2) | 612 (golden fail) | 506 (golden fail) | – | – | – |
 | [`unik3d-vitl`](../models/depth.md#unik3d) | 688 | 516 | 1.3x | 1042 / 1240 | 962 / 1246 |
 | [`video-depth-anything-s`](../models/depth.md#video_depth_anything) | 1310 | 167 | 7.8x | 1060 / 1752 | 469 / 618 |
-| [`zipdepth-base`](../models/depth.md#zipdepth) | 18.5 | 12.6 | 1.5x | 69 / 102 | 63 / 90 |
+| [`zipdepth-base`](../models/depth.md#zipdepth) | 18.5 | 9.68 | 1.9x | 69 / 102 | 65 / 134 |
 | [`zoedepth-nk`](../models/depth.md#zoedepth) | 801 | 332 | 2.4x | 1823 / 1972 | 2054 / 2366 |
 
 ## Classification
@@ -73,39 +73,39 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 
 | model | time (ms): portable fp16 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, allocated / reserved, fastest dtype): portable | kernels |
 |---|---|---|---|---|---|
-| [`alexnet.tv_in1k`](../models/classification.md#alexnet) | 5.80 | 4.76 | 1.2x | 129 / 306 | 129 / 306 |
+| [`alexnet.tv_in1k`](../models/classification.md#alexnet) | 5.80 | 3.15 | 1.8x | 129 / 306 | 129 / 330 |
 | [`coatnet_nano_rw_224.sw_in1k`](../models/classification.md#coatnet) | 34.3 | 22.5 | 1.5x | 54 / 68 | 54 / 68 |
-| [`convnext_tiny.fb_in1k`](../models/classification.md#convnext) | 17.1 | 11.9 | 1.4x | 77 / 130 | 72 / 90 |
+| [`convnext_tiny.fb_in1k`](../models/classification.md#convnext) | 17.1 | 5.61 | 3.0x | 77 / 130 | 74 / 116 |
 | [`convnextv2_base.fcmae_ft_in22k_in1k`](../models/classification.md#convnextv2) | 52.4 | 43.5 | 1.2x | 190 / 272 | 193 / 274 |
-| [`davit_tiny.msft_in1k`](../models/classification.md#davit) | 29.7 | 28.1 | 1.1x | 77 / 140 | 74 / 136 |
+| [`davit_tiny.msft_in1k`](../models/classification.md#davit) | 29.7 | 6.77 | 4.4x | 77 / 140 | 74 / 162 |
 | [`deit_base_patch16_224.fb_in1k`](../models/classification.md#deit) | 15.0 | 15.3 | 1.0x | 191 / 348 | 187 / 206 |
-| [`densenet121.tv_in1k`](../models/classification.md#densenet) | 49.9 | 23.8 | 2.1x | 30 / 50 | 30 / 52 |
+| [`densenet121.tv_in1k`](../models/classification.md#densenet) | 49.9 | 5.16 | 9.7x | 30 / 50 | 28 / 84 |
 | [`dinov2_vitl14_lc`](../models/classification.md#dinov2_linear_cls) | 31.4 | 31.5 | 1.0x | 602 / 704 | 603 / 646 |
-| [`docling-figure-classifier-v2.5`](../models/classification.md#document_figure) | 25.0 | 15.5 | 1.6x | 23 / 44 | 23 / 44 |
-| [`efficientformer_l1.snap_dist_in1k`](../models/classification.md#efficientformer) | 16.8 | 12.9 | 1.3x | 70 / 104 | 69 / 104 |
-| [`efficientformerv2_s0.snap_dist_in1k`](../models/classification.md#efficientformerv2) | 28.1 | 21.7 | 1.3x | 21 / 54 | 21 / 54 |
-| [`efficientnet_b0.tv_in1k`](../models/classification.md#efficientnet) | 27.6 | 16.7 | 1.7x | 25 / 36 | 25 / 36 |
-| [`efficientnet_v2_s.tv_in1k`](../models/classification.md#efficientnetv2) | 52.4 | 35.6 | 1.5x | 59 / 72 | 59 / 72 |
-| [`efficientvit_b2.r288_in1k`](../models/classification.md#efficientvit) | 40.5 | 15.1 | 2.7x | 64 / 86 | 62 / 86 |
+| [`docling-figure-classifier-v2.5`](../models/classification.md#document_figure) | 25.0 | 3.17 | 7.9x | 23 / 44 | 20 / 50 |
+| [`efficientformer_l1.snap_dist_in1k`](../models/classification.md#efficientformer) | 16.8 | 2.93 | 5.7x | 70 / 104 | 70 / 130 |
+| [`efficientformerv2_s0.snap_dist_in1k`](../models/classification.md#efficientformerv2) | 28.1 | 3.08 | 9.1x | 21 / 54 | 21 / 64 |
+| [`efficientnet_b0.tv_in1k`](../models/classification.md#efficientnet) | 27.6 | 3.13 | 8.8x | 25 / 36 | 23 / 64 |
+| [`efficientnet_v2_s.tv_in1k`](../models/classification.md#efficientnetv2) | 52.4 | 9.45 | 5.5x | 59 / 72 | 59 / 98 |
+| [`efficientvit_b2.r288_in1k`](../models/classification.md#efficientvit) | 40.5 | 5.74 | 7.1x | 64 / 86 | 62 / 110 |
 | [`eva02_large_patch14_448.mim_m38m_ft_in22k_in1k`](../models/classification.md#eva02) | 189 | 114 | 1.7x | 637 / 738 | 634 / 818 |
 | [`falconsai-nsfw-vit`](../models/classification.md#nsfw_vit) | 15.5 | 15.1 | 1.0x | 190 / 346 | 186 / 208 |
 | [`focalnet_tiny_srf.ms_in1k`](../models/classification.md#focalnet) | 37.5 | 28.3 | 1.3x | 74 / 100 | 71 / 102 |
-| [`hgnetv2_b0.ssld_stage2_ft_in1k`](../models/classification.md#hgnetv2) | 19.1 (golden fail) | 13.6 (golden fail) | – | – | – |
-| [`inception_v3.tv_in1k`](../models/classification.md#inception_v3) | 26.9 | 14.3 | 1.9x | 99 / 128 | 97 / 108 |
+| [`hgnetv2_b0.ssld_stage2_ft_in1k`](../models/classification.md#hgnetv2) | 19.1 (golden fail) | 2.53 (golden fail) | – | – | – |
+| [`inception_v3.tv_in1k`](../models/classification.md#inception_v3) | 26.9 | 5.70 | 4.7x | 99 / 128 | 96 / 132 |
 | [`mobilenet_v2.tv2_in1k`](../models/classification.md#mobilenetv2) | 15.6 | 6.52 | 2.4x | 20 / 32 | 19 / 30 |
-| [`mobilenet_v3_large.tv2_in1k`](../models/classification.md#mobilenetv3) | 19.7 | 11.7 | 1.7x | 23 / 52 | 22 / 50 |
-| [`mobilenetv1_100.ra4_e3600_r224_in1k`](../models/classification.md#mobilenetv1) | 9.48 | 4.84 | 2.0x | 21 / 30 | 20 / 30 |
-| [`mobilenetv4_conv_medium.e500_r256_in1k`](../models/classification.md#mobilenetv4) | 19.9 | 10.8 | 1.8x | 31 / 62 | 31 / 62 |
-| [`pplcnet-doc-ori`](../models/classification.md#pplcnet) | 9.92 | 5.86 | 1.7x | 15 / 28 | 15 / 28 |
-| [`regnety_160.tv2_in1k`](../models/classification.md#regnet) | 37.3 | 19.8 | 1.9x | 192 / 244 | 184 / 248 |
-| [`repvit_m0_9.dist_300e_in1k`](../models/classification.md#repvit) | 27.6 | 16.6 | 1.7x | 22 / 36 | 21 / 36 |
-| [`resnet18.tv_in1k`](../models/classification.md#resnet) | 7.62 | 5.35 | 1.4x | 36 / 48 | 35 / 48 |
-| [`shufflenet_v2_x1_0.tv_in1k`](../models/classification.md#shufflenetv2) | 19.3 | 7.74 | 2.5x | 16 / 28 | 31 / 34 |
-| [`shvit_s1.in1k`](../models/classification.md#shvit) | 32.0 (golden fail) | 21.7 (golden fail) | – | – | – |
-| [`squeezenet1_1.tv_in1k`](../models/classification.md#squeezenet) | 9.64 | 3.99 | 2.4x | 7 / 28 | 7 / 8 |
-| [`starnet_s1.in1k`](../models/classification.md#starnet) | 20.8 | 13.6 | 1.5x | 18 / 34 | 18 / 34 |
+| [`mobilenet_v3_large.tv2_in1k`](../models/classification.md#mobilenetv3) | 19.7 | 2.37 | 8.3x | 23 / 52 | 23 / 78 |
+| [`mobilenetv1_100.ra4_e3600_r224_in1k`](../models/classification.md#mobilenetv1) | 9.48 | 1.97 | 4.8x | 21 / 30 | 20 / 54 |
+| [`mobilenetv4_conv_medium.e500_r256_in1k`](../models/classification.md#mobilenetv4) | 19.9 | 2.79 | 7.2x | 31 / 62 | 32 / 86 |
+| [`pplcnet-doc-ori`](../models/classification.md#pplcnet) | 9.92 | 1.78 | 5.6x | 15 / 28 | 16 / 52 |
+| [`regnety_160.tv2_in1k`](../models/classification.md#regnet) | 37.3 | 10.2 | 3.7x | 192 / 244 | 179 / 274 |
+| [`repvit_m0_9.dist_300e_in1k`](../models/classification.md#repvit) | 27.6 | 2.96 | 9.3x | 22 / 36 | 22 / 40 |
+| [`resnet18.tv_in1k`](../models/classification.md#resnet) | 7.62 | 2.44 | 3.1x | 36 / 48 | 35 / 98 |
+| [`shufflenet_v2_x1_0.tv_in1k`](../models/classification.md#shufflenetv2) | 19.3 | 3.19 | 6.0x | 16 / 28 | 32 / 58 |
+| [`shvit_s1.in1k`](../models/classification.md#shvit) | 32.0 (golden fail) | 2.47 | – | – | 24 / 46 |
+| [`squeezenet1_1.tv_in1k`](../models/classification.md#squeezenet) | 9.64 | 1.73 | 5.6x | 7 / 28 | 8 / 14 |
+| [`starnet_s1.in1k`](../models/classification.md#starnet) | 20.8 | 2.60 | 8.0x | 18 / 34 | 18 / 42 |
 | [`swin_base_patch4_window7_224.ms_in22k_ft_in1k`](../models/classification.md#swin) | 51.4 | 33.1 | 1.6x | 196 / 292 | 201 / 218 |
-| [`tiny_vit_5m_224.dist_in22k_ft_in1k`](../models/classification.md#tinyvit) | 23.3 | 15.9 | 1.5x | 29 / 42 | 27 / 38 |
+| [`tiny_vit_5m_224.dist_in22k_ft_in1k`](../models/classification.md#tinyvit) | 23.3 | 4.02 | 5.8x | 29 / 42 | 26 / 62 |
 | [`vgg16.tv_in1k`](../models/classification.md#vgg) | 14.8 | 13.7 | 1.1x | 289 / 656 | 287 / 656 |
 | [`vit_base_patch16_224.augreg2_in21k_ft_in1k`](../models/classification.md#vit) | 15.3 | 15.2 | 1.0x | 191 / 348 | 187 / 206 |
 
@@ -113,7 +113,7 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 
 | model | time (ms): portable fp16 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, allocated / reserved, fastest dtype): portable | kernels |
 |---|---|---|---|---|---|
-| [`fastvit_sa24.apple_dist_in1k`](../models/classification.md#fastvit) | 29.4 | 19.1 | 1.5x | 63 / 86 | 62 / 86 |
+| [`fastvit_sa24.apple_dist_in1k`](../models/classification.md#fastvit) | 29.4 | 5.67 | 5.2x | 63 / 86 | 61 / 110 |
 
 ### Classification, synthetic, 448x448
 
@@ -139,7 +139,7 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | [`mask2former-swinl-ade20k`](../models/segmentation.md#mask2former) | 810 | 434 | 1.9x | 1047 / 1610 | 898 / 1228 |
 | [`oneformer-swinl-ade20k`](../models/segmentation.md#oneformer) | 1061 | 596 | 1.8x | 1752 / 2338 | 1658 / 1938 |
 | [`sapiens-seg-0.3b-goliath`](../models/segmentation.md#sapiens) | 693 | 604 | 1.1x | 1267 / 1540 | 1555 / 1804 |
-| [`segformer-b0-ade20k`](../models/segmentation.md#segformer) | 102 | 24.5 | 4.1x | 225 / 236 | 77 / 118 |
+| [`segformer-b0-ade20k`](../models/segmentation.md#segformer) | 102 | 20.4 | 5.0x | 225 / 236 | 84 / 158 |
 | [`segnext-mscan-t-ade20k`](../models/segmentation.md#segnext) | 145 | 65.4 | 2.2x | 217 / 258 | 87 / 120 |
 
 ## Matting
@@ -154,7 +154,7 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | [`isnet`](../models/matting.md#isnet) | – | 63.6 | – | – | 223 / 322 |
 | [`isnet-general-use`](../models/matting.md#isnet) | 130 | 63.5 | 2.1x | 500 / 510 | 223 / 322 |
 | [`matanyone`](../models/matting.md#matanyone) | 5796 | 3258 | 1.8x | 2062 / 2684 | 1405 / 1816 |
-| [`u2net`](../models/matting.md#u2net) | 52.2 | 39.5 | 1.3x | 240 / 278 | 160 / 216 |
+| [`u2net`](../models/matting.md#u2net) | 52.2 | 29.3 | 1.8x | 240 / 278 | 173 / 238 |
 | [`vitmatte-s`](../models/matting.md#vitmatte) | 632 | 469 | 1.3x | 573 / 914 | 602 / 852 |
 
 ## Edges
@@ -200,16 +200,25 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 |---|---|---|---|---|---|
 | [`detr-r101-coco`](../models/detection.md#detr) | – | 66.8 | – | – | 217 / 254 |
 | [`detr-r50-coco`](../models/detection.md#detr) | 88.1 | 42.7 | 2.1x | 261 / 320 | 180 / 218 |
-| [`dfine-n-coco`](../models/detection.md#dfine) | 53.7 | 43.0 | 1.2x | 69 / 94 | 51 / 76 |
+| [`dfine-m-coco`](../models/detection.md#dfine) | – | 24.3 | – | – | 100 / 142 |
+| [`dfine-n-coco`](../models/detection.md#dfine) | 53.7 | 9.83 | 5.5x | 69 / 94 | 41 / 90 |
+| [`dfine-s-coco`](../models/detection.md#dfine) | – | 15.8 | – | – | 82 / 122 |
 | [`grounding-dino-tiny`](../models/detection.md#grounding_dino) | 792 | 527 | 1.5x | 844 / 1118 | 844 / 1118 |
-| [`lw-detr-small-coco`](../models/detection.md#lwdetr) | – | 43.2 | – | – | 77 / 116 |
+| [`lw-detr-small-coco`](../models/detection.md#lwdetr) | – | 20.7 | – | – | 82 / 140 |
 | [`lw-detr-tiny-coco`](../models/detection.md#lwdetr) | 35.8 (golden fail) | 16.0 | – | – | 77 / 114 |
 | [`mask-rcnn-r50-fpn-3x-coco`](../models/detection.md#rcnn) | 173 | 143 | 1.2x | 334 / 430 | 335 / 414 |
 | [`owlv2-b16`](../models/detection.md#owlv2) | 190 | 182 (golden fail) | – | 409 / 466 | – |
-| [`rf-detr-n-coco`](../models/detection.md#rfdetr) | 48.8 | 48.7 | 1.0x | 95 / 116 | 95 / 118 |
-| [`rtdetrv2-s-coco`](../models/detection.md#rtdetrv2) | 42.6 | 33.2 | 1.3x | 104 / 128 | 105 / 126 |
-| [`rtmdet-tiny-coco`](../models/detection.md#rtmdet) | 29.2 | 23.1 (golden fail) | – | 36 / 56 | – |
-| [`yolox-tiny`](../models/detection.md#yolox) | 29.0 | 19.8 (golden fail) | – | 22 / 36 | – |
+| [`rf-detr-m-coco`](../models/detection.md#rfdetr) | – | 22.5 | – | – | 115 / 160 |
+| [`rf-detr-n-coco`](../models/detection.md#rfdetr) | 48.8 | 11.3 | 4.3x | 95 / 116 | 95 / 124 |
+| [`rf-detr-s-coco`](../models/detection.md#rfdetr) | – | 17.1 | – | – | 107 / 134 |
+| [`rf-detr-seg-n-coco`](../models/detection.md#rfdetr) | – | 16.2 | – | – | 102 / 148 |
+| [`rf-detr-seg-s-coco`](../models/detection.md#rfdetr) | – | 21.3 | – | – | 109 / 162 |
+| [`rtdetrv2-s-coco`](../models/detection.md#rtdetrv2) | 42.6 | 18.7 | 2.3x | 104 / 128 | 108 / 140 |
+| [`rtdetrv4-s-coco`](../models/detection.md#dfine) | – | 15.8 | – | – | 82 / 120 |
+| [`rtmdet-s-coco`](../models/detection.md#rtmdet) | – | 15.8 | – | – | 40 / 114 |
+| [`rtmdet-tiny-coco`](../models/detection.md#rtmdet) | 29.2 | 14.5 | 2.0x | 36 / 56 | 30 / 96 |
+| [`yolox-s`](../models/detection.md#yolox) | – | 13.8 | – | – | 41 / 110 |
+| [`yolox-tiny`](../models/detection.md#yolox) | 29.0 | 7.60 | 3.8x | 22 / 36 | 22 / 96 |
 
 ## Ocr
 
@@ -257,10 +266,11 @@ Note: the card has no kernels mode.
 | [`hrnet-w32`](../models/pose.md#hrnet) | 118 | 73.1 | 1.6x | 196 / 240 | 161 / 224 |
 | [`retinaface-resnet50`](../models/pose.md#retinaface) | 154 | 99.1 (golden fail) | – | 411 / 456 | – |
 | [`rf-detr-keypoint-preview`](../models/pose.md#rfdetr_keypoint) | 79.4 | 46.4 | 1.7x | 153 / 194 | 153 / 218 |
-| [`rtmo-t`](../models/pose.md#rtmo) | 32.9 (golden fail) | 28.7 (golden fail) | – | – | – |
+| [`rtmo-s`](../models/pose.md#rtmo) | – | 16.2 | – | – | 81 / 130 |
+| [`rtmo-t`](../models/pose.md#rtmo) | 32.9 (golden fail) | 10.1 (golden fail) | – | – | – |
 | [`rtmpose-t`](../models/pose.md#rtmpose) | 35.1 | 16.4 (golden fail) | – | 76 / 110 | – |
 | [`vitpose-base-simple`](../models/pose.md#vitpose) | 118 | 120 | 1.0x | 298 / 372 | 300 / 350 |
-| [`yunet-n`](../models/pose.md#yunet) | 33.0 | 23.0 | 1.4x | 96 / 126 | 80 / 106 |
+| [`yunet-n`](../models/pose.md#yunet) | 33.0 | 14.7 | 2.2x | 96 / 126 | 80 / 86 |
 
 ## Features
 
@@ -268,14 +278,14 @@ Note: the card has no kernels mode.
 
 | model | time (ms): portable fp16 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, allocated / reserved, fastest dtype): portable | kernels |
 |---|---|---|---|---|---|
-| [`c-radio-v3-b`](../models/features.md#c_radio) | 15.9 | 16.0 | 1.0x | 223 / 396 | 220 / 256 |
-| [`clip-b16-openai`](../models/features.md#clip) | 17.5 | 16.3 | 1.1x | 193 / 368 | 187 / 208 |
-| [`convnext_tiny.fb_in22k`](../models/features.md#convnext_features) | 16.2 | 11.0 | 1.5x | 75 / 130 | 69 / 90 |
+| [`c-radio-v3-b`](../models/features.md#c_radio) | 15.9 | 8.64 | 1.8x | 223 / 396 | 220 / 256 |
+| [`clip-b16-openai`](../models/features.md#clip) | 17.5 | 8.09 | 2.2x | 193 / 368 | 187 / 236 |
+| [`convnext_tiny.fb_in22k`](../models/features.md#convnext_features) | 16.2 | 5.41 | 3.0x | 75 / 130 | 71 / 116 |
 | [`dinov2-vits14`](../models/features.md#dinov2) | 15.1 | 4.68 | 3.2x | 56 / 60 | 58 / 84 |
 | [`dinov3-convnext-tiny`](../models/features.md#dinov3_convnext) | 13.9 | 9.65 | 1.4x | 70 / 90 | 71 / 90 |
 | [`dinov3-vits16`](../models/features.md#dinov3) | 16.6 | 12.4 | 1.3x | 54 / 68 | 44 / 46 |
-| [`pe-core-t16-384`](../models/features.md#perception_encoder) | 23.4 | 19.6 | 1.2x | 24 / 36 | 24 / 36 |
-| [`siglip2-b16-256`](../models/features.md#siglip2) | 15.5 | 16.1 | 1.0x | 205 / 368 | 200 / 208 |
+| [`pe-core-t16-384`](../models/features.md#perception_encoder) | 23.4 | 2.98 | 7.8x | 24 / 36 | 24 / 42 |
+| [`siglip2-b16-256`](../models/features.md#siglip2) | 15.5 | 8.40 | 1.8x | 205 / 368 | 200 / 232 |
 | [`tipsv2-b14`](../models/features.md#tipsv2) | 13.9 | 10.8 | 1.3x | 187 / 206 | 190 / 232 |
 | [`vjepa2-vitl-fpc64-256`](../models/features.md#vjepa2) | 41.9 | 32.1 | 1.3x | 599 / 628 | 595 / 628 |
 
@@ -286,8 +296,8 @@ Note: the card has no kernels mode.
 | model | time (ms): portable fp16 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, allocated / reserved, fastest dtype): portable | kernels |
 |---|---|---|---|---|---|
 | [`boq-dinov2`](../models/retrieval.md#boq) | 32.9 | 22.2 (golden fail) | – | 215 / 234 | – |
-| [`clip-b32-openai-text`](../models/retrieval.md#image_text) | 19.4 | 14.3 | 1.4x | 318 / 342 | 312 / 362 |
-| [`lvface-t`](../models/retrieval.md#lvface) | 16.0 | 14.7 | 1.1x | 50 / 60 | 51 / 60 |
+| [`clip-b32-openai-text`](../models/retrieval.md#image_text) | 19.4 | 7.48 | 2.6x | 318 / 342 | 311 / 384 |
+| [`lvface-t`](../models/retrieval.md#lvface) | 16.0 | 3.04 | 5.3x | 50 / 60 | 51 / 84 |
 | [`megaloc`](../models/retrieval.md#megaloc) | 36.2 | 25.6 (golden fail) | – | 468 / 480 | – |
 
 ## Calibration
