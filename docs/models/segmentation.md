@@ -253,7 +253,7 @@ Commercial use: yes.
 - Training data: LVD-142M (DINOv2's curated web-image set, not released), ADE20K (SceneParsing, 150 classes)
   - `eomt-l-dinov3-ade20k`: ADE20K (SceneParsing, 150 classes) (fine-tuned from Meta's DINOv3 ViT-L/16 (pre-trained on LVD-1689M, not in datasets.toml; the DINOv3 weights are under the DINOv3 License); the EoMT model card says MIT)
 - Licence note: The eomt-l-dinov3-ade20k checkpoint is fine-tuned from DINOv3, so it also carries the DINOv3 License (redistribution must include its text); that licence does not exclude commercial use.
-- Kernel libraries: `fastbb`, `seg_up`
+- Kernel libraries: `fastbb`, `seg_up`, `dpt_fused`
 - Variants: `eomt-l-dinov2-ade20k`, `eomt-l-dinov3-ade20k`
 - Outputs: logits; label_set: `ade20k-150`
 - Input size: any H x W >= 1, resized or padded inside the model

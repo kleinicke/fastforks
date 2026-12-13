@@ -134,7 +134,7 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | model | time (ms): portable fp16 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, allocated / reserved, fastest dtype): portable | kernels |
 |---|---|---|---|---|---|
 | [`dinov2-s-linear-ade20k`](../models/segmentation.md#dinov2_linear) | 142 | 104 | 1.4x | 470 / 532 | 473 / 518 |
-| [`eomt-l-dinov2-ade20k`](../models/segmentation.md#eomt) | 320 | 267 | 1.2x | 1335 / 1646 | 937 / 1290 |
+| [`eomt-l-dinov2-ade20k`](../models/segmentation.md#eomt) | 309 | 251 | 1.2x | 1335 / 1646 | 936 / 1272 |
 | [`fcn-r101-d8-ade20k`](../models/segmentation.md#mmseg) | 272 | 156 | 1.7x | 330 / 568 | 292 / 362 |
 | [`mask2former-swinl-ade20k`](../models/segmentation.md#mask2former) | 804 | 429 | 1.9x | 1047 / 1610 | 898 / 1228 |
 | [`oneformer-swinl-ade20k`](../models/segmentation.md#oneformer) | 1061 | 596 | 1.8x | 1752 / 2338 | 1658 / 1938 |
