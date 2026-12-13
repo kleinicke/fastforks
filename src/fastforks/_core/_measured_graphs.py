@@ -3613,7 +3613,7 @@ _ORIN_NANO: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         ),
         _TORCH_211_ORIN,
     ),
-    # bisenet-face-parsing 512x512 (2026-12-12): 16.017 -> 14.030 ms (1.14x), peak reserved 90 -> 114 MiB.
+    # bisenet-face-parsing 512x512 (12-12): 16.017 -> 14.030 ms (1.14x), peak reserved 90 -> 114 MiB.
     ("bisenet-face-parsing@1", "kernels", "float16", "f32-bchw-contiguous", (512, 512)): _profiles(
         (
             ("cudnn_hacc@cudnn90300", "cutlass_conv@954ef2492f4c:sm_87", "igev@c667aeac5bd3:sm_87"),
@@ -3621,7 +3621,7 @@ _ORIN_NANO: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         ),
         _TORCH_211_ORIN,
     ),
-    # bisenet-face-parsing 480x640 (2026-12-12): 16.881 -> 15.072 ms (1.12x), peak reserved 92 -> 114 MiB.
+    # bisenet-face-parsing 480x640 (12-12): 16.881 -> 15.072 ms (1.12x), peak reserved 92 -> 114 MiB.
     ("bisenet-face-parsing@1", "kernels", "float16", "f32-bchw-contiguous", (480, 640)): _profiles(
         (
             ("cudnn_hacc@cudnn90300", "cutlass_conv@954ef2492f4c:sm_87", "igev@c667aeac5bd3:sm_87"),
@@ -3629,7 +3629,7 @@ _ORIN_NANO: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         ),
         _TORCH_211_ORIN,
     ),
-    # bisenet-face-parsing 720x1280 (2026-12-12): 18.161 -> 16.992 ms (1.07x), peak reserved 142 -> 152 MiB.
+    # bisenet-face-parsing 720x1280 (12-12): 18.161 -> 16.992 ms (1.07x), peak reserved 142 -> 152 MiB.
     ("bisenet-face-parsing@1", "kernels", "float16", "f32-bchw-contiguous", (720, 1280)): _profiles(
         (
             ("cudnn_hacc@cudnn90300", "cutlass_conv@954ef2492f4c:sm_87", "igev@c667aeac5bd3:sm_87"),
@@ -3722,6 +3722,21 @@ _ORIN_NANO: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         ),
         _TORCH_211_ORIN,
     ),
+    # convnextv2_base.fcmae_ft_in22k_in1k 224x224 (12-13): 44.851 -> 14.754 ms (3.04x), peak reserved 274 -> 298 MiB.
+    # graph_sized cuBLAS GEMMs, not bit-identical: max |diff| 0.00879; goldens pass.
+    ("convnextv2_base.fcmae_ft_in22k_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (
+            (
+                "cudnn_hacc@cudnn90300",
+                "fvm_conv@ceb960b5dd29:sm_87",
+                "fvm_extra@f4ed85605d3f:sm_87",
+                "fvm_mb@055dee27c530:sm_87",
+                "fvm_r3@f82678bf82e5:sm_87",
+            ),
+            ("3b04d2fd7f5268b706210542bd6b6833ad75d6a5e4612a1ae34e8414dbd50b81",),
+        ),
+        _TORCH_211_ORIN,
+    ),
     # davit_tiny.msft_in1k 224x224 (12-13): 25.468 -> 6.771 ms (3.76x), peak reserved 136 -> 168 MiB.
     ("davit_tiny.msft_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
         (
@@ -3733,6 +3748,21 @@ _ORIN_NANO: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
                 "fvm_r3@f82678bf82e5:sm_87",
             ),
             ("085937207d2e51c1d1e0a3ee5f3156994cce718dc02aef7fa8cec502784adda8",),
+        ),
+        _TORCH_211_ORIN,
+    ),
+    # deit_base_patch16_224.fb_in1k 224x224 (12-13): 14.240 -> 8.510 ms (1.67x), peak reserved 208 -> 234 MiB.
+    # graph_sized cuBLAS GEMMs, not bit-identical: max |diff| 0.0156; goldens pass.
+    ("deit_base_patch16_224.fb_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (
+            (
+                "cudnn_hacc@cudnn90300",
+                "fvm_conv@ceb960b5dd29:sm_87",
+                "fvm_extra@f4ed85605d3f:sm_87",
+                "fvm_mb@055dee27c530:sm_87",
+                "fvm_r3@f82678bf82e5:sm_87",
+            ),
+            ("cd2da27b74ed7f68b599f16c77af3e1e80f01c75f9ad96029d22ce747a247e8e",),
         ),
         _TORCH_211_ORIN,
     ),
@@ -4003,6 +4033,21 @@ _ORIN_NANO: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         ),
         _TORCH_211_ORIN,
     ),
+    # falconsai-nsfw-vit 224x224 (12-13): 12.696 -> 8.375 ms (1.52x), peak reserved 206 -> 212 MiB.
+    # graph_sized cuBLAS GEMMs, not bit-identical: max |diff| 0.00391; goldens pass.
+    ("falconsai-nsfw-vit@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (
+            (
+                "cudnn_hacc@cudnn90300",
+                "fvm_conv@ceb960b5dd29:sm_87",
+                "fvm_extra@f4ed85605d3f:sm_87",
+                "fvm_mb@055dee27c530:sm_87",
+                "fvm_r3@f82678bf82e5:sm_87",
+            ),
+            ("97b2ce64ec146884b37f98ee7944ca4891aa72f6827dc0cb10684a1cbecd5830",),
+        ),
+        _TORCH_211_ORIN,
+    ),
     # fastvit_sa24.apple_dist_in1k 256x256 (12-13): 16.004 -> 5.696 ms (2.81x), peak reserved 86 -> 138 MiB.
     ("fastvit_sa24.apple_dist_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (256, 256)): _profiles(
         (
@@ -4063,7 +4108,7 @@ _ORIN_NANO: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         (("fvm_conv@ceb960b5dd29:sm_87",), ("1f5b73d6f7a18e431d95d2ccabb4d00dca2a6f2004eb74de2c5788d386cb59ec",)),
         _TORCH_211_ORIN,
     ),
-    # lw-detr-small-coco 480x640 (2026-12-12): 44.834 -> 19.630 ms (2.28x), peak reserved 80 -> 106 MiB.
+    # lw-detr-small-coco 480x640 (12-12): 44.834 -> 19.630 ms (2.28x), peak reserved 80 -> 106 MiB.
     ("lw-detr-small-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (480, 640)): _profiles(
         (
             ("cudnn_hacc@cudnn90300", "torch_ln@3b6bb6d1c902:sm_87"),
@@ -4074,7 +4119,7 @@ _ORIN_NANO: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         ),
         _TORCH_211_ORIN,
     ),
-    # lw-detr-small-coco 720x1280 (2026-12-12): 42.177 -> 20.284 ms (2.08x), peak reserved 108 -> 136 MiB.
+    # lw-detr-small-coco 720x1280 (12-12): 42.177 -> 20.284 ms (2.08x), peak reserved 108 -> 136 MiB.
     ("lw-detr-small-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (720, 1280)): _profiles(
         (
             ("cudnn_hacc@cudnn90300", "torch_ln@3b6bb6d1c902:sm_87"),
@@ -4182,7 +4227,7 @@ _ORIN_NANO: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         ),
         _TORCH_211_ORIN,
     ),
-    # parseq 32x128 (2026-12-12): 39.605 -> 7.559 ms (5.24x), peak reserved 80 -> 126 MiB.
+    # parseq 32x128 (12-12): 39.605 -> 7.559 ms (5.24x), peak reserved 80 -> 126 MiB.
     ("parseq@1", "kernels", "float16", "u8-chw-rgb-interleaved", (32, 128)): _profiles(
         (
             ("pil_resample@12b8d696657f:sm_87", "window_norm@b5c8f77dd41d:sm_87"),
@@ -4190,7 +4235,7 @@ _ORIN_NANO: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         ),
         _TORCH_211_ORIN,
     ),
-    # parseq 480x640 (2026-12-12): 39.954 -> 7.801 ms (5.12x), peak reserved 82 -> 128 MiB.
+    # parseq 480x640 (12-12): 39.954 -> 7.801 ms (5.12x), peak reserved 82 -> 128 MiB.
     ("parseq@1", "kernels", "float16", "u8-chw-rgb-interleaved", (480, 640)): _profiles(
         (
             ("pil_resample@12b8d696657f:sm_87", "window_norm@b5c8f77dd41d:sm_87"),
@@ -4198,7 +4243,7 @@ _ORIN_NANO: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         ),
         _TORCH_211_ORIN,
     ),
-    # parseq 720x1280 (2026-12-12): 37.273 -> 8.705 ms (4.28x), peak reserved 80 -> 126 MiB.
+    # parseq 720x1280 (12-12): 37.273 -> 8.705 ms (4.28x), peak reserved 80 -> 126 MiB.
     ("parseq@1", "kernels", "float16", "u8-chw-rgb-interleaved", (720, 1280)): _profiles(
         (
             ("pil_resample@12b8d696657f:sm_87", "window_norm@b5c8f77dd41d:sm_87"),
@@ -4206,7 +4251,7 @@ _ORIN_NANO: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         ),
         _TORCH_211_ORIN,
     ),
-    # parseq 1080x1920 (2026-12-12): 37.082 -> 9.953 ms (3.73x), peak reserved 80 -> 126 MiB.
+    # parseq 1080x1920 (12-12): 37.082 -> 9.953 ms (3.73x), peak reserved 80 -> 126 MiB.
     ("parseq@1", "kernels", "float16", "u8-chw-rgb-interleaved", (1080, 1920)): _profiles(
         (
             ("pil_resample@12b8d696657f:sm_87", "window_norm@b5c8f77dd41d:sm_87"),
@@ -5022,6 +5067,28 @@ _ORIN_NANO: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         ),
         _TORCH_211_ORIN,
     ),
+    # swin_base_patch4_window7_224.ms_in22k_ft_in1k 224x224 (12-13): 34.597 -> 11.506 ms (3.01x),
+    # peak reserved 218 -> 242 MiB.
+    # graph_sized cuBLAS GEMMs, not bit-identical: max |diff| 0.0254; goldens pass.
+    (
+        "swin_base_patch4_window7_224.ms_in22k_ft_in1k@1",
+        "kernels",
+        "float16",
+        "f32-bchw-contiguous",
+        (224, 224),
+    ): _profiles(
+        (
+            (
+                "cudnn_hacc@cudnn90300",
+                "fvm_conv@ceb960b5dd29:sm_87",
+                "fvm_extra@f4ed85605d3f:sm_87",
+                "fvm_mb@055dee27c530:sm_87",
+                "fvm_r3@f82678bf82e5:sm_87",
+            ),
+            ("c5d8c5ec47726ea2f4fd2b60954972ffe9d765f2c166812ffc2b1d61eef02cb8",),
+        ),
+        _TORCH_211_ORIN,
+    ),
     # tiny_vit_5m_224.dist_in22k_ft_in1k 224x224 (12-13): 14.884 -> 3.849 ms (3.87x), peak reserved 40 -> 64 MiB.
     ("tiny_vit_5m_224.dist_in22k_ft_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
         (("fvm_conv@ceb960b5dd29:sm_87",), ("6887cbcb87b340515b477b1582bdada6a7cafff15720dd1a9c102b3aaa579c82",)),
@@ -5050,11 +5117,33 @@ _ORIN_NANO: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         ),
         _TORCH_211_ORIN,
     ),
-    # uvdoc 512x512 (2026-12-12): 13.138 -> 8.201 ms (1.60x), peak reserved 62 -> 68 MiB.
+    # uvdoc 512x512 (12-12): 13.138 -> 8.201 ms (1.60x), peak reserved 62 -> 68 MiB.
     ("uvdoc@1", "kernels", "float16", "f32-bchw-contiguous", (512, 512)): _profiles(
         (
             ("cudnn_hacc@cudnn90300", "cutlass_conv@954ef2492f4c:sm_87", "igev@c667aeac5bd3:sm_87"),
             ("7e90861b8a516eb4bc51f84bd889cb77275743d2d1d3ca8091951ec9f2b7da23",),
+        ),
+        _TORCH_211_ORIN,
+    ),
+    # vit_base_patch16_224.augreg2_in21k_ft_in1k 224x224 (12-13): 13.512 -> 8.575 ms (1.58x),
+    # peak reserved 208 -> 234 MiB.
+    # graph_sized cuBLAS GEMMs, not bit-identical: max |diff| 0.0234; goldens pass.
+    (
+        "vit_base_patch16_224.augreg2_in21k_ft_in1k@1",
+        "kernels",
+        "float16",
+        "f32-bchw-contiguous",
+        (224, 224),
+    ): _profiles(
+        (
+            (
+                "cudnn_hacc@cudnn90300",
+                "fvm_conv@ceb960b5dd29:sm_87",
+                "fvm_extra@f4ed85605d3f:sm_87",
+                "fvm_mb@055dee27c530:sm_87",
+                "fvm_r3@f82678bf82e5:sm_87",
+            ),
+            ("32aa17d6e17b43500f531d5f6dc9bc93e56ed8841b8a75682e1bb295d722405b",),
         ),
         _TORCH_211_ORIN,
     ),

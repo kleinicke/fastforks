@@ -203,9 +203,12 @@ def _stale(row: dict[str, Any], ids: dict[str, str], libs: dict[str, set[str]]) 
     return stale
 
 
-def emit(path: str, device: str) -> None:
+def emit(path: str, device: str, accept: frozenset[str] = frozenset()) -> None:
     """`_measured_graphs.py` entries of the winners in `path`: bit-identical outputs, a graph held, >= 5% faster.
 
+    `accept` (`REF@HxW`) admits winners whose outputs differ from the graphs-off run, after their goldens passed with
+    the graph: a runner may change its dispatch when graphs are allowed (`libnet`'s `graph_sized`: token GEMMs of at
+    most `conv_ops.LIN_GRAPH_ROWS` rows on cuBLAS, eager first call and replays alike), so bits differ by design.
     Rows measured with a kernel build that is no longer the current one are left out and listed on stderr (re-run
     them: the batch skips only the pairs still in the file).
     """
@@ -226,13 +229,14 @@ def emit(path: str, device: str) -> None:
     print("_ORIN_NANO: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {")
     for r in sorted(rows, key=lambda r: r["ref"]):
         e, g = r["eager"], r["graph"]
-        if not (r["identical"] and g["graphs_held"] and g["admitted"] and g["ms"] <= MIN_GAIN * e["ms"]):
+        accepted = f"{r['ref']}@{r['input']}" in accept
+        if not ((r["identical"] or accepted) and g["graphs_held"] and g["admitted"] and g["ms"] <= MIN_GAIN * e["ms"]):
             continue
         kernels, weights = (tuple(v) for v in r["resources"])
         note = (
             f"{r['ref']} {r['input']} on {device} ({r['date']}). Deltas: {e['ms']:.3f} -> {g['ms']:.3f} ms "
             f"({e['ms'] / g['ms']:.2f}x), peak reserved {e['peak_reserved_mb']} -> {g['peak_reserved_mb']} MiB, "
-            "bit-identical."
+            + ("bit-identical." if r["identical"] else f"max |diff| {r['max_abs_diff']:.3g} (dispatch), goldens pass.")
         )
         print(f"    # {note}")
         for key in r["keys"]:
@@ -246,9 +250,10 @@ def main() -> None:
     ap.add_argument("input", nargs="?")
     ap.add_argument("--out")
     ap.add_argument("--emit", metavar="DEVICE", help="REF is a rows file: print the APPROVED entries of its winners")
+    ap.add_argument("--accept", nargs="*", default=[], help="--emit: REF@HxW winners whose goldens passed with graphs")
     a = ap.parse_args()
     if a.emit:
-        emit(a.ref, a.emit)
+        emit(a.ref, a.emit, frozenset(a.accept))
         return
     h, w = (int(v) for v in a.input.split("x"))
     if a.ref in SWAPPED:
