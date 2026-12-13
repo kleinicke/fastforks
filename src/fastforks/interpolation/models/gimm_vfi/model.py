@@ -27,10 +27,12 @@ import torch
 import torch.nn.functional as F
 
 from fastforks._core.checkpoint import check_fits
+from fastforks._core.memory import fits_free_memory
 from fastforks._core.mps import release
 from fastforks._core.patch import base_type, override
 from fastforks._core.sampling import grid_sample
 from fastforks._core.tracing import exporting_for_mlx, in_onnx_export
+from fastforks.flow._raft import volume_wont_fit, window_lookup
 from fastforks.interpolation._runner import Forward, Runner
 from fastforks.kernels import cudnn_hacc, ema_warp, gimm_splat
 from fastforks.shared import mlx_wrap
@@ -123,7 +125,9 @@ class _VolumeCorr:
 
     def __init__(self, f1: torch.Tensor, f2: torch.Tensor) -> None:
         b, c, h, w = f1.shape
-        vol = torch.matmul(f1.reshape(b, c, h * w).transpose(1, 2), f2.reshape(b, c, h * w)) / math.sqrt(c)
+        vol = torch.matmul(f1.reshape(b, c, h * w).transpose(1, 2), f2.reshape(b, c, h * w)).div_(
+            math.sqrt(c)
+        )  # in place
         self.shape = (b, h, w)
         self.pyramid = [vol.reshape(b * h * w, 1, h, w)]
         for _ in range(LEVELS - 1):
@@ -157,10 +161,42 @@ class _VolumeCorr:
         return torch.cat(out, -1).permute(0, 3, 1, 2).contiguous().float()
 
 
+def _portable_corr(f1: torch.Tensor, f2: torch.Tensor) -> Callable[[torch.Tensor], torch.Tensor]:
+    """Portable lookups: `_VolumeCorr`, or its windows from the features when the pyramid won't fit in free memory.
+
+    The volume's levels are 2 x 2 average pools over f2's pixels, so a level is f1 against f2 pooled the same way
+    (`window_lookup(pool="avg")`: 1080p's 4.2 GB float32 volume does not fit the Orin Nano); same window order.
+    """
+    if not volume_wont_fit(f1, f2, LEVELS):
+        return _VolumeCorr(f1, f2)
+    return _window_corr(f1, f2)
+
+
+def _window_corr(f1: torch.Tensor, f2: torch.Tensor) -> Callable[[torch.Tensor], torch.Tensor]:
+    """`_VolumeCorr`'s windows from the features (`window_lookup(pool="avg")`), float32 as the volume's lookups."""
+    windows = window_lookup(f1, f2, LEVELS, RADIUS, pool="avg")  # no coarse volumes: 1 GB at level 1 on the Orin
+    return lambda coords: windows(coords.float()).float()
+
+
+def _pair_wont_fit(f0: torch.Tensor, f1: torch.Tensor) -> bool:
+    """Whether the bidirectional pair's two pyramids won't fit in free CUDA memory (eager only).
+
+    The pair is sampled once, so its windows cost about one lookup; the Orin Nano at 1080p: a 2 GB float16 volume
+    whose freed segments the full-size decoder then cannot reuse.
+    """
+    if not f0.is_cuda or torch.compiler.is_compiling() or torch.jit.is_tracing() or in_onnx_export():
+        return False
+    tokens = f0.shape[0] * f0.shape[-2] * f0.shape[-1]
+    return not fits_free_memory(2 * tokens * f1.shape[-2] * f1.shape[-1] * f0.element_size() * 4 // 3, f0.device)
+
+
 def _bidir(make: Callable[[torch.Tensor, torch.Tensor], Callable[[torch.Tensor], torch.Tensor]]) -> Callable:
     """Upstream `BidirCorrBlock(f0, f1)`: its transposed pyramid is the correlation of `f1` against pooled `f0`."""
 
     def corr(f0: torch.Tensor, f1: torch.Tensor) -> Callable[[torch.Tensor, torch.Tensor], tuple[torch.Tensor, ...]]:
+        if make is _portable_corr and _pair_wont_fit(f0, f1):
+            fwd, bwd = _window_corr(f0, f1), _window_corr(f1, f0)
+            return lambda c0, c1: (fwd(c0), bwd(c1))
         fwd = make(f0, f1)
         capture = torch.compiler.is_compiling() or torch.jit.is_tracing()
         if (
@@ -450,8 +486,11 @@ def _predict_flow(  # noqa: PLR0913 - the network, flow and coordinate inputs, a
         and lat.shape[0] * lat.shape[-2] * lat.shape[-1] > _FUSION_MIN_PIXELS
     ):
         del lat0, lat1
-        for layer in net.res_conv:
-            res = layer(res)
+        if fits_free_memory(6 * res.numel() * res.element_size(), res.device):  # the LateralBlock: x, 2 convs, sum
+            for layer in net.res_conv:
+                res = layer(res)
+        else:  # the Orin Nano at 1080p: row bands (5 convs, within `HALO`; reflect padding only at the image edges)
+            res = _banded(net.res_conv, res)
     else:
         res = net.res_conv(res)
         del lat0, lat1
@@ -503,7 +542,7 @@ def _interpolate(  # noqa: PLR0913 - the network, the pair, the time, the params
         f10, feats1 = _raft(raft, raft_inputs[1], (fnet1, fnet0), p.iters, make)
     del raft_inputs
     release(fnet0)  # MPS: return RAFT's cached volumes before the bidirectional pair is built
-    corr_fn = _bidir(make)(net.amt_fproj(fnet0), net.amt_fproj(fnet1))
+    proj0, proj1 = net.amt_fproj(fnet0), net.amt_fproj(fnet1)
     del fnet0, fnet1
     features0 = [net.amt_second_last_cproj(feats0[0]), net.amt_last_cproj(feats0[1])]
     features1 = [net.amt_second_last_cproj(feats1[0]), net.amt_last_cproj(feats1[1])]
@@ -515,9 +554,18 @@ def _interpolate(  # noqa: PLR0913 - the network, the pair, the time, the params
     if full is not None:
         h, w = int(full.shape[-2] * p.ds_factor), int(full.shape[-1] * p.ds_factor)  # upstream's upsample_ratio
     flow_t = _predict_flow(
-        net, normal, _coords(b, h, w, t), t, flows, portable=make is _VolumeCorr, reuse_splat_buffer=reuse_splat_buffer
+        net,
+        normal,
+        _coords(b, h, w, t),
+        t,
+        flows,
+        portable=make in (_VolumeCorr, _portable_corr),
+        reuse_splat_buffer=reuse_splat_buffer,
     )
     flow_t = unnormalize_flow(flow_t, scalers).squeeze(2)
+    # fastforks: the bidirectional pair after the flow decoder, not alive beside it (1080p: 4.5 GB of float16 pyramids)
+    corr_fn = _bidir(make)(proj0, proj1)
+    del proj0, proj1
     return net.frame_synthesize(xs, flow_t, features0, features1, corr_fn, t.reshape(-1, 1, 1, 1), full_img=full)[0]
 
 
@@ -528,6 +576,10 @@ def _banded(block: torch.nn.Module, x: torch.Tensor, band_pixels: int = BAND_PIX
     one pass), so the bands are the one-pass result; the full-size 256-channel activations never exist at once.
     """
     h, w = x.shape[-2:]
+    # fastforks: halve the bands while one band's activations (about 8 of the input's size, cuDNN's workspace
+    # included) won't fit: the Orin Nano at 1080p runs 256 K-pixel bands (1 M: out of memory)
+    while band_pixels > 1 << 16 and not fits_free_memory(8 * band_pixels * x.shape[1] * x.element_size(), x.device):
+        band_pixels //= 2
     band = max(band_pixels // w, HALO)
     if h <= band + 2 * HALO:
         return block(x)
@@ -755,7 +807,7 @@ class Portable(Runner):
         """Build the network."""
         super().__init__(ctx)
         self.net = _net(ctx)
-        self.make: Callable = _VolumeCorr
+        self.make: Callable = _portable_corr
         self._reuse_splat_buffer = False
         self.graphs: SmallShapeGraphs | None = None  # kernels only: portable stays the eager reference network
 

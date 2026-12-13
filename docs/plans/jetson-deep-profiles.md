@@ -435,6 +435,31 @@ All eager CUDA only, decided from free memory (`_core.memory.fits_free_memory`),
   `test_flow_gmflow.py::test_cuda_single_head_attention_onnx` fails on the Jetson with HEAD's attention too (ONNX
   decomposition error of its exporter).
 
+## GeoCalib / AnyCalib without cuSOLVER (2026-12-13)
+
+- torch's linalg library asks cuSOLVER for `cusolverDnXsyevBatched` (missing in JetPack 6's cuSOLVER 11.6), so any
+  `torch.linalg` call on CUDA failed in `dlopen`; the pip cuSOLVER 11.7 loads but its kernels fail on sm_87.
+- The solves are tiny (3 x 3 to 5 x 5 per batch item): `_core.small_linalg` (closed-form 2 x 2 inverse, unrolled
+  Cholesky solve, same failure flags; float64 CPU check 1e-13) and AnyCalib's existing elementwise solve
+  (`solve_small_export`) now run on CUDA. Goldens and the calibration tests pass in both modes.
+- geocalib-pinhole 325 / 379 ms (portable / kernels), anycalib-pinhole 231 / 226 ms (no golden for it).
+
+## GIMM-VFI-R portable at 1080p (2026-12-13)
+
+Portable ran out of memory four times in a row; each fix is decided from free memory, so small inputs (the goldens)
+and desktop GPUs keep the old path:
+- RAFT's all-pairs volume (135 x 240 tokens: 4.2 GB float32): `flow._raft.window_lookup(pool="avg")` when the
+  pyramid won't fit (GIMM pools the volume 2 x 2 over f2's pixels, which is f1 against average-pooled f2); same
+  window order, 1e-5 against `_VolumeCorr` on CPU. No coarse volumes: level 1's 1 GB passed `fits_free_memory` and
+  then failed (the allocator's cached bytes are fragmented).
+- The bidirectional pair was built before the flow decoder and kept 4.5 GB of float16 pyramids alive beside it: now
+  built after it (same ops). It is sampled once, so when two pyramids won't fit its windows come from the features
+  too (`_pair_wont_fit`); its volume's `/ sqrt(c)` is in place (was a second 2 GB copy).
+- `res_conv` (5 convs) in `_banded` row bands when six full-size activations won't fit; `_banded` halves its bands
+  while one band (about 8x its input) won't fit: the final decoder runs 256 K-pixel bands (1 M ran out with 4.4 GB
+  free, cuDNN's workspace included).
+- 1080x1920 portable peak 3514 MB. Unit tests and the 4 goldens pass.
+
 ## YuNet / RTMO (720x1280, rejected tweaks)
 
 - YuNet: the fused expand + depthwise `xdw_kernel` is 4.1 of 7.5 ms. Output tile sweep (default 8):
