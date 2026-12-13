@@ -268,11 +268,12 @@ def _prune(device: torch.device) -> bool:
     return torch.cuda.get_device_properties(device).is_integrated
 
 
-# measured: output pixels per source pixel below which the pruning loses (Orin Nano, 150 fp16 classes, EoMT-L scores of
-# ADE20K / KITTI photos average-pooled to the source size, prune vs full pass, labels identical): 64x 6.7 vs 15.2 ms,
-# 16x 23.7 vs 17.4 ms, 4x (EoMT-L itself, 512 x 1024 -> 1024 x 2048) 91.9 vs 20.2 ms; the pruning pass costs per
-# source cell. SegFormer (32x, above) keeps it
-_PRUNE_MIN_UPSCALE = 24
+# measured: output pixels per source pixel below which the pruning loses (Orin Nano, 150 fp16 classes, same labels).
+# The pruning pass costs per source cell and pays off with peaked scores: SegFormer-b0 logits end to end 480 x 640 (14x)
+# 21.4 vs 27.0 ms without it, 720 x 1280 (32x) and 1080 x 1920 (71x) equal; EoMT-L's summed query probabilities
+# (flat, many near-equal classes) at its own 4x (512 x 1024 -> 1024 x 2048) 91.9 vs 20.2 ms, pooled to 16x 23.7 vs
+# 17.4, to 64x 6.7 vs 15.2 ms
+_PRUNE_MIN_UPSCALE = 8
 
 
 def _launch(scores: torch.Tensor, sizes: Sequence[Sequence[int]], *, argmax: bool) -> torch.Tensor:
