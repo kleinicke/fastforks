@@ -573,3 +573,15 @@ below them are GPU-bound.
 
 Launch-bound rows (GPU busy well under wall) gain from CUDA graphs; graph rows for these models at 480x640,
 720x1280 and 1080x1920 were measured on 2026-12-12 (`~/graph_typical.py`).
+
+## CUDA graph admission on the Orin (2026-12-13)
+
+Graphs replay only for measured workloads (`_core/_measured_graphs.APPROVED`, keyed by host runtime). The existing
+entries are RTX 5060 Ti / torch 2.14, so nothing replayed on the Orin. `tools/graph_profile_device.py` over every
+kernels row (275 workloads, the 178 measured with an older kernel build re-run): 115 winners (bit-identical, graph
+held, >= 5 % faster), e.g. AnyCalib 1080p 224 -> 128 ms, D-FINE-n 39 -> 10 ms, LW-DETR-tiny 36.5 -> 16.6 ms.
+Out of memory under capture: ema-vfi and film 1080x1920, loma-b 768x1024, unidepth-v2-vitl14 994x1482.
+
+96f6afc37 admits 21 of them (the Orin at its own 7 GiB VRAM class). The other 94 pin the Jetson's `fvm_conv` /
+`fvm_r3` builds, compiled from uncommitted sources (PP-LCNetV3's post-activation affine, exact GELU in `fvm_r3`);
+they go in once those land with rebuilt x86/Windows/aarch64 manifests: re-run `--emit` on `~/graphs.jsonl`.
