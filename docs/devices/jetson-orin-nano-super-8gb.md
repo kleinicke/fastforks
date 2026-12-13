@@ -10,7 +10,7 @@
 | hardware | Ampere, sm_87, 6-core Arm CPU, 25 W power mode |
 | software | JetPack 6 (L4T 36.4.7), torch 2.11, CUDA 12.6 kernels, cuDNN 9.3 |
 | torch (rows) | 2.11.0 |
-| measured | 2026-12-13 to 2026-12-13 |
+| measured | 2026-12-13 to 2026-12-14 |
 | rows | 400 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
@@ -357,7 +357,7 @@ Note: the card has no kernels mode.
 | [`aliked-lightglue`](../models/matching.md#lightglue) | 247 | – | – | – | 171 | – | 1.4x | 1278 / 1424 | 281 / 372 |
 | [`dedode-v2-b`](../models/matching.md#dedode) | – | 1812 | – | – | 1248 (golden fail) | – | – | 1143 / 2208 | – |
 | [`loftr-outdoor`](../models/matching.md#loftr) | – | 717 | – | – | 470 | – | 1.5x | 712 / 1416 | 623 / 898 |
-| [`loma-b`](../models/matching.md#loma) | – | – | 2107 | – | 1785 | – | 1.2x | 1523 / 2420 | 1115 / 1492 |
+| [`loma-b`](../models/matching.md#loma) | – | – | 2107 | – | 1587 | – | 1.3x | 1523 / 2420 | 1121 / 1396 |
 | [`romav2`](../models/matching.md#romav2) | – | – | 4523 | – | – | 2296 | 2.0x | 1982 / 2696 | 1578 / 2352 |
 | [`xfeat`](../models/matching.md#xfeat) | 54.2 (golden fail) | – | – | 44.5 | – | – | – | – | 98 / 148 |
 
