@@ -164,6 +164,8 @@ class Portable(Runner):
         # TAO's own AMP switch: fp16 autocast inside the network's AUTOCAST blocks, the GRU lookups in fp32
         cast("_Args", self.net.args)["mixed_precision"] = ctx.device.type == "cuda" and ctx.dtype == "float16"
         prepare_portable(self.net, channels_last=ctx.device.type == "cuda", mps=ctx.device.type == "mps")
+        # fused attention: the eager DINOv2 q k^T of a 994 x 1482 pair ran the Orin Nano out of memory (as DEFOM's)
+        sdpa_attention(self.net)
         if ctx.device.type == "mps" and ctx.dtype == "float16":
             mps_half(self.net)
 
