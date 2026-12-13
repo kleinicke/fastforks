@@ -491,8 +491,9 @@ All eager CUDA only, decided from free memory (`_core.memory.fits_free_memory`),
   (top-k candidates per source cell, then their argmax) at a 4x upscale (512 x 1024 -> 1024 x 2048): 92 ms against
   20 ms for the full pass. The pruning pays per source cell, so it only wins at large upscales.
 - Measured on EoMT-L scores of real ADE20K / KITTI photos average-pooled to the source size (labels identical in
-  every case): 64x prune 6.7 vs full 15.2 ms, 16x 23.7 vs 17.4, 4x 91.9 vs 20.2. The pruning now needs a 24x
-  upscale (SegFormer's 32x keeps it); 360a8b149: EoMT-L kernels 267 ms (portable 320), golden passes.
+  every case): 64x prune 6.7 vs full 15.2 ms, 16x 23.7 vs 17.4, 4x 91.9 vs 20.2. SegFormer-b0's peaked logits
+  prune far better (480 x 640, 14x: 21.4 vs 27.0 ms end to end), so the pruning now needs an 8x upscale
+  (2043ad324). EoMT-L kernels 267 ms (portable 320), golden passes.
 
 ## GIMM-VFI-R portable at 1080p (2026-12-13)
 
