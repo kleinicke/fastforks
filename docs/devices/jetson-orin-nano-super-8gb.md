@@ -90,7 +90,7 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | [`eva02_large_patch14_448.mim_m38m_ft_in22k_in1k`](../models/classification.md#eva02) | 189 | 114 | 1.7x | 637 / 738 | 634 / 818 |
 | [`falconsai-nsfw-vit`](../models/classification.md#nsfw_vit) | 13.9 | 8.38 | 1.7x | 190 / 346 | 186 / 212 |
 | [`focalnet_tiny_srf.ms_in1k`](../models/classification.md#focalnet) | 37.5 | 28.3 | 1.3x | 74 / 100 | 71 / 102 |
-| [`hgnetv2_b0.ssld_stage2_ft_in1k`](../models/classification.md#hgnetv2) | 19.1 (golden fail) | 2.53 (golden fail) | – | – | – |
+| [`hgnetv2_b0.ssld_stage2_ft_in1k`](../models/classification.md#hgnetv2) | 18.1 | 2.51 | 7.2x | 25 / 30 | 24 / 54 |
 | [`inception_v3.tv_in1k`](../models/classification.md#inception_v3) | 26.9 | 5.70 | 4.7x | 99 / 128 | 96 / 132 |
 | [`mobilenet_v2.tv2_in1k`](../models/classification.md#mobilenetv2) | 15.6 | 6.52 | 2.4x | 20 / 32 | 19 / 30 |
 | [`mobilenet_v3_large.tv2_in1k`](../models/classification.md#mobilenetv3) | 19.7 | 2.37 | 8.3x | 23 / 52 | 23 / 78 |
@@ -207,7 +207,7 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | [`lw-detr-small-coco`](../models/detection.md#lwdetr) | – | 20.7 | – | – | 82 / 140 |
 | [`lw-detr-tiny-coco`](../models/detection.md#lwdetr) | 35.8 (golden fail) | 16.0 | – | – | 77 / 114 |
 | [`mask-rcnn-r50-fpn-3x-coco`](../models/detection.md#rcnn) | 173 | 143 | 1.2x | 334 / 430 | 335 / 414 |
-| [`owlv2-b16`](../models/detection.md#owlv2) | 190 | 182 (golden fail) | – | 409 / 466 | – |
+| [`owlv2-b16`](../models/detection.md#owlv2) | 191 | 159 | 1.2x | 409 / 466 | 429 / 480 |
 | [`rf-detr-m-coco`](../models/detection.md#rfdetr) | – | 22.5 | – | – | 115 / 160 |
 | [`rf-detr-n-coco`](../models/detection.md#rfdetr) | 48.8 | 11.3 | 4.3x | 95 / 116 | 95 / 124 |
 | [`rf-detr-s-coco`](../models/detection.md#rfdetr) | – | 17.1 | – | – | 107 / 134 |
@@ -269,7 +269,7 @@ Note: the card has no kernels mode.
 | [`rtmo-s`](../models/pose.md#rtmo) | – | 16.2 | – | – | 81 / 130 |
 | [`rtmo-t`](../models/pose.md#rtmo) | 32.9 (golden fail) | 10.1 (golden fail) | – | – | – |
 | [`rtmpose-t`](../models/pose.md#rtmpose) | 35.1 | 16.4 (golden fail) | – | 76 / 110 | – |
-| [`vitpose-base-simple`](../models/pose.md#vitpose) | 118 | 120 | 1.0x | 298 / 372 | 300 / 350 |
+| [`vitpose-base-simple`](../models/pose.md#vitpose) | 118 | 79.6 | 1.5x | 298 / 372 | 296 / 318 |
 | [`yunet-n`](../models/pose.md#yunet) | 33.0 | 14.7 | 2.2x | 96 / 126 | 80 / 86 |
 
 ## Features
@@ -384,7 +384,7 @@ Note: the card has no kernels mode.
 | [`ema-vfi`](../models/interpolation.md#ema_vfi) | 1557 | 1019 | 1.5x | 1653 / 3790 | 1582 / 1940 |
 | [`film`](../models/interpolation.md#film) | 2632 | 1804 | 1.5x | 2399 / 3242 | 1964 / 2750 |
 | [`gimm-vfi-r`](../models/interpolation.md#gimm_vfi) | 34969 | 6507 | 5.4x | 3512 / 4108 | 3295 / 4480 |
-| [`rife-4.25`](../models/interpolation.md#rife) | 166 | 166 | 1.0x | 610 / 654 | 844 / 968 |
+| [`rife-4.25`](../models/interpolation.md#rife) | 165 | 118 | 1.4x | 610 / 654 | 590 / 704 |
 
 ## Restoration
 
@@ -392,7 +392,7 @@ Note: the card has no kernels mode.
 
 | model | time (ms): portable fp16 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, allocated / reserved, fastest dtype): portable | kernels |
 |---|---|---|---|---|---|
-| [`big-lama`](../models/restoration.md#lama) | 234 | 228 | 1.0x | 219 / 314 | 219 / 314 |
+| [`big-lama`](../models/restoration.md#lama) | 234 | 98.7 | 2.4x | 219 / 314 | 286 / 364 |
 | [`codeformer`](../models/restoration.md#codeformer) | 300 | 141 | 2.1x | 495 / 796 | 396 / 496 |
 | [`dat-x4`](../models/restoration.md#dat) | 8043 | 6572 | 1.2x | 1262 / 2160 | 992 / 1096 |
 | [`drct-x4`](../models/restoration.md#drct) | 5587 | 4556 | 1.2x | 1602 / 3536 | 1516 / 1938 |
