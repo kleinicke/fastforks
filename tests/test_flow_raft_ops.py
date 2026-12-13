@@ -42,3 +42,28 @@ def test_corr_lookup_reads_the_pyramid_at_integer_offsets() -> None:
             for dy in range(-radius, radius + 1):
                 i = (dx + radius) * side + (dy + radius)
                 torch.testing.assert_close(windows[0, i, y, x], want0[0, y, x, y + dy, x + dx], rtol=1e-5, atol=1e-5)
+
+
+@pytest.mark.parametrize(("h", "w"), [(24, 32), (9, 8)])
+def test_window_corr_is_the_pyramid_lookup(h: int, w: int) -> None:
+    """Without the volume (patch gathers) and with per-level volumes: `corr_lookup` over `corr_pyramid`'s windows.
+
+    Off-grid centres, some outside the map (zeros padding), and at 9 x 8 levels down to 1 x 1 (grid_sample's rule).
+    """
+    from fastforks.flow._raft import level_volume, window_corr, window_lookup  # noqa: PLC0415
+
+    torch.manual_seed(0)
+    b, c, levels, radius = 2, 16, 4, 4
+    fmap1, fmap2 = torch.randn(b, c, h, w), torch.randn(b, c, h, w)
+    coords = torch.rand(b, 2, h, w) * torch.tensor([w + 6.0, h + 6.0]).view(1, 2, 1, 1) - 3
+    maps = [fmap2]
+    for _ in range(levels - 1):
+        maps.append(F.interpolate(maps[-1], scale_factor=0.5, mode="bilinear", align_corners=False))
+    volumes = {level: level_volume(fmap1, maps[level]) for level in range(levels)}
+    with_volumes = window_corr(fmap1, maps, coords, radius, volumes)
+    windowed = window_lookup(fmap1, fmap2, levels, radius)(coords)
+    torch.testing.assert_close(windowed, with_volumes, rtol=1e-5, atol=1e-5)
+    if min(h, w) >> (levels - 1) > 1:  # corr_lookup divides by (size - 1)
+        torch.testing.assert_close(
+            corr_lookup(corr_pyramid(fmap1, fmap2, levels), coords, radius), windowed, rtol=1e-5, atol=1e-5
+        )

@@ -80,6 +80,7 @@ class Portable(_Scaled):
         self.net.load_state_dict(sd)
         _fold_batchnorms(self.net)
         self.net.fp16 = ctx.dtype == "float16"
+        self.net.corr = ctx.params.corr
         self.net.eval().to(ctx.device)
         # Channels-last on CUDA: -10 % (cuDNN's NHWC convolutions without layout copies; RAFT is slower this way).
         self.layout = torch.channels_last if ctx.device.type == "cuda" else torch.contiguous_format

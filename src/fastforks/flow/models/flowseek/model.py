@@ -49,6 +49,7 @@ class Portable(Runner):
         # fused attention, upstream's maths (1080x1920 kernels 146.4 -> 135.6 ms; results/kgap_trt/flowseek_vit)
         sdpa_attention(self.net.dav2)
         self.net.fp16 = ctx.dtype == "float16"
+        self.net.corr = ctx.params.corr
         self.net.eval().to(ctx.device)
         if ctx.device.type == "cuda" and self.net.fp16:
             # channels-last weights: cuDNN's fp16 kernels skip the NCHW<->NHWC conversion around each conv

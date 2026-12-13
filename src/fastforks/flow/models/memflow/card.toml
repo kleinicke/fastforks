@@ -32,6 +32,7 @@ min_size = 128  # 1/8 features with a 4-level pyramid: the coarsest level needs 
 pad = { multiple = 8, mode = "centre", fill = "replicate" }  # upstream InputPadder ('sintel' mode)
 
 [options]
+corr = { default = "auto", choices = ["auto", "volume", "window"], effect = "speed" }  # portable: "window" computes each lookup window from the feature maps (no all-pairs volume: O(HW) memory, slower); "auto" does so when the fp32 volume won't fit in free device memory (Orin Nano 8 GB at 1080p)
 cuda_graphs = { default = true, effect = "speed" }  # kernels: reuse one CUDA graph for small repeated shapes
 iters = { default = 15, min = 1 }  # flow updates (upstream val_decoder_depth 15 in every config; fewer trade accuracy for speed, its Fig. 1)
 

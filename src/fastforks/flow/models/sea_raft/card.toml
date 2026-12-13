@@ -26,6 +26,7 @@ pad = { multiple = 8, mode = "centre", fill = "replicate" }  # upstream InputPad
 
 [options]
 iters = { default = 4, min = 1 }  # flow updates after the initial regression (upstream config/eval: 4; its "L" uses 12)
+corr = { default = "auto", choices = ["auto", "volume", "window"], effect = "speed" }  # portable: "window" computes each lookup window from the feature maps (no all-pairs volume: O(HW) memory, slower); "auto" does so when the fp32 volume won't fit in free device memory (Orin Nano 8 GB at 1080p)
 
 [params]
 size = "medium"

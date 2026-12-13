@@ -40,8 +40,7 @@ from fastforks.flow._raft import (
     conv3x3,
     convex_upsample,
     coords_grid,
-    corr_lookup,
-    corr_pyramid,
+    pyramid_lookup,
 )
 from fastforks.shared.depth_anything_v2 import DepthAnythingV2
 
@@ -142,6 +141,7 @@ class FlowSeek(nn.Module):
         self.fnet = ResNetFPN(cfg, 3, wide)
         self.update_block = BasicUpdateBlock(wide, cfg.num_blocks, cfg.levels * (2 * cfg.radius + 1) ** 2)
         self.fp16 = False  # fp16 autocast for the networks (CUDA)
+        self.corr = "volume"  # `pyramid_lookup`'s corr without `corr_fn`: "volume", "window" or "auto"
         self.half_resize = False  # `_full`: resize fp16 DPT features in fp16
 
     def _amp(self, device: torch.device) -> contextlib.AbstractContextManager:
@@ -229,19 +229,22 @@ class FlowSeek(nn.Module):
         fmap1, fmap2 = (fmaps.float() if corr_fn is None else fmaps).chunk(2, dim=0)
         del fmaps, mono, both, mean, std
         release(fmap1)  # MPS: the encoders' cached buffers (5 GiB at 1080p) are of no use to the correlation volume
-        pyramid = corr_pyramid(fmap1, fmap2, cfg.levels) if corr_fn is None else []
-        lookup = corr_fn(fmap1, fmap2) if corr_fn is not None else None
+        lookup = (
+            corr_fn(fmap1, fmap2)
+            if corr_fn is not None
+            else pyramid_lookup(fmap1, fmap2, cfg.levels, cfg.radius, self.corr)
+        )
         grid = coords_grid(b, fmap1.shape[-2], fmap1.shape[-1], device)
         del fmap1, fmap2
         for _ in range(iters):
-            corr = lookup(grid + flow) if lookup is not None else corr_lookup(pyramid, grid + flow, cfg.radius)
+            corr = lookup(grid + flow)
             with self._amp(device):
                 net = self.update_block(net, context, corr, flow)
                 del corr
                 delta = self.flow_head(net)[:, :2]
             flow = flow + delta.float()
             del delta
-        del pyramid, lookup, grid, context
+        del lookup, grid, context
         with self._amp(device):
             mask = 0.25 * self.upsample_weight(net)
         up = upsample(flow, mask.float())

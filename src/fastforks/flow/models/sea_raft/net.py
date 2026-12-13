@@ -35,8 +35,7 @@ from fastforks.flow._raft import (
     conv3x3,
     convex_upsample,
     coords_grid,
-    corr_lookup,
-    corr_pyramid,
+    pyramid_lookup,
 )
 
 FACTOR = 8  # fixed: the encoders downsample by 8 (three stride-2 stages)
@@ -82,6 +81,7 @@ class SEARAFT(nn.Module):
         self.fnet = ResNetFPN(cfg, 3, 2 * dim)
         self.update_block = BasicUpdateBlock(dim, cfg.num_blocks, cfg.levels * (2 * cfg.radius + 1) ** 2)
         self.fp16 = False  # fp16 autocast for the encoders and the update block (CUDA)
+        self.corr = "volume"  # `pyramid_lookup`'s corr: "volume", "window" or "auto"
 
     def _amp(self, device: torch.device) -> contextlib.AbstractContextManager:
         return torch.autocast(device.type, torch.float16) if self.fp16 else contextlib.nullcontext()
@@ -97,17 +97,17 @@ class SEARAFT(nn.Module):
         # `.float()` keeps the correlation in float16 on MLX: float32 there costs ~4 GB and ~25% of the time at 1080p
         # for a golden gain of 0.00169 -> 0.00164 (spring, tol 0.002)
         fmap1, fmap2 = fmaps.float().chunk(2, dim=0)
-        pyramid = corr_pyramid(fmap1, fmap2, cfg.levels)
+        lookup = pyramid_lookup(fmap1, fmap2, cfg.levels, cfg.radius, self.corr)
         del fmaps, fmap1, fmap2
         grid = coords_grid(b, h // FACTOR, w // FACTOR, image1.device)
         for _ in range(iters):
-            corr = corr_lookup(pyramid, grid + flow, cfg.radius)
+            corr = lookup(grid + flow)
             with self._amp(image1.device):
                 net = self.update_block(net, context, corr, flow)
                 delta = self.flow_head(net)[:, :2]
             flow = flow + to_float32(delta)
             del corr
-        del pyramid
+        del lookup
         with self._amp(image1.device):
             mask = 0.25 * self.upsample_weight(net)
         return convex_upsample(flow, to_float32(mask), FACTOR)

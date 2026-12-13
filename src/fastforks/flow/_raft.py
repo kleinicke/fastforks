@@ -2,7 +2,8 @@
 
 `convex_upsample`: RAFT's learned 3x3 convex upsampling (RAFT, SEA-RAFT, FlowSeek, ReCoVER). `corr_pyramid` /
 `corr_lookup`: SEA-RAFT's correlation pyramid (fmap2 halved bilinearly per level, not the pooled volume of RAFT) and
-its window lookup (SEA-RAFT, FlowSeek). The kernels modes replace them with `flow_upsample.convex` and the fused
+its window lookup (SEA-RAFT, FlowSeek); `window_corr` the same windows without the volume (RAFT, MemFlow, SEA-RAFT,
+FlowSeek when the volume does not fit). The kernels modes replace them with `flow_upsample.convex` and the fused
 correlation lookups. `coords_grid`: the pixel grid (RAFT, SEA-RAFT, FlowSeek, MemFlow, MegaFlow). SEA-RAFT's network
 modules with upstream's parameter names: `ResNetFPN` and `BasicUpdateBlock` (SEA-RAFT, FlowSeek), `ConvNextBlock`
 (also ReCoVER).
@@ -11,13 +12,17 @@ modules with upstream's parameter names: `ResNetFPN` and `BasicUpdateBlock` (SEA
 from __future__ import annotations
 
 import math
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 import torch
 import torch.nn.functional as F
 from torch import nn
 
 from fastforks._core.sampling import grid_sample
+from fastforks._core.tracing import in_onnx_export
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 
 def convex_upsample(flow: torch.Tensor, mask: torch.Tensor, factor: int = 8) -> torch.Tensor:
@@ -61,6 +66,171 @@ def corr_lookup(pyramid: list[torch.Tensor], coords: torch.Tensor, radius: int) 
         grid = torch.cat([2 * gx / (cw - 1) - 1, 2 * gy / (ch - 1) - 1], dim=-1)
         out.append(grid_sample(corr, grid, align_corners=True).view(b, h, w, -1))
     return torch.cat(out, dim=-1).permute(0, 3, 1, 2).contiguous()
+
+
+WINDOW_CHUNK_BYTES = 256 << 20  # fixed: the gathered fmap2 rows of one chunk of pixels in `_patch_windows`
+
+
+def volume_fits(nbytes: int, device: torch.device) -> bool:
+    """Whether `nbytes` more fit on `device`: CUDA's free memory (less 10 %) plus the allocator's cached free blocks."""
+    if device.type != "cuda":
+        return True
+    free, _ = torch.cuda.mem_get_info(device)
+    return nbytes <= int(free * 0.9) + torch.cuda.memory_reserved(device) - torch.cuda.memory_allocated(device)
+
+
+def window_corr(
+    fmap1: torch.Tensor,
+    fmap2s: list[torch.Tensor],
+    coords: torch.Tensor,
+    radius: int,
+    volumes: dict[int, torch.Tensor] | None = None,
+) -> torch.Tensor:
+    """`corr_lookup` over the correlation of fmap1 with each map of `fmap2s`, without the all-pairs volume.
+
+    Sampling is linear, so a window of the volume (bilinear, zeros outside) is fmap1 dotted with fmap2 sampled at the
+    window's points, and a level pooled or halved over fmap2's pixels is the correlation with fmap2 pooled or halved
+    the same way: the same values in O(h w) memory (RAFT-large at 1080p: no 5.6 GB fp32 pyramid), slower than the
+    lookup in the volume (`_patch_windows`). `fmap2s`: the per-level fmap2 `[B, C, h_l, w_l]` (RAFT: average-pooled,
+    SEA-RAFT: halved bilinearly); `coords` `[B, 2, h, w]` (x, y) at level 0, halved per level.
+    `volumes`: levels whose volume `[B h w, 1, h_l, w_l]` is at hand (`level_volume`), looked up there.
+    Returns `[B, levels * (2r + 1)^2, h, w]`, `corr_lookup`'s layout.
+    """
+    b, c, h, w = fmap1.shape
+    n = h * w
+    side = 2 * radius + 1
+    k = side * side
+    out = fmap1.new_empty((b, len(fmap2s), k, n))
+    f1 = (fmap1 / math.sqrt(c)).reshape(b, c, n).transpose(1, 2)  # [B, n, C]
+    xy = coords.permute(0, 2, 3, 1).reshape(b, n, 2)
+    for level, f2 in enumerate(fmap2s):
+        if volumes is not None and level in volumes:
+            out[:, level] = _volume_windows(volumes[level], xy / 2**level, radius).view(b, n, k).transpose(1, 2)
+        else:
+            out[:, level] = _patch_windows(f1, f2, xy / 2**level, radius)
+    return out.view(b, len(fmap2s) * k, h, w)
+
+
+def _window_grid(xy: torch.Tensor, radius: int, size: tuple[int, int]) -> torch.Tensor:
+    """`corr_lookup`'s sampling grid around `xy` `[..., 2]` on a `size` (h, w) map -> `[..., k, 2]`, align_corners."""
+    side = 2 * radius + 1
+    d = torch.linspace(-radius, radius, side, device=xy.device, dtype=xy.dtype)
+    da, db = torch.meshgrid(d, d, indexing="ij")
+    delta = torch.stack([da, db], dim=-1).view(side * side, 2)  # corr_lookup's window order
+    # a 1-pixel axis: any finite coordinate samples its one row / column (RAFT leaves it unnormalised)
+    h, w = size
+    norm = torch.tensor([2 / max(w - 1, 1), 2 / max(h - 1, 1)], device=xy.device, dtype=xy.dtype)
+    return (xy[..., None, :] + delta) * norm - 1
+
+
+def _volume_windows(volume: torch.Tensor, xy: torch.Tensor, radius: int) -> torch.Tensor:
+    """The windows around `xy` `[B, n, 2]` in one level's volume `[B n, 1, h_l, w_l]` -> `[B n, 1, 1, k]`."""
+    grid = _window_grid(xy, radius, volume.shape[-2:]).flatten(0, 1)[:, None]
+    return grid_sample(volume, grid, align_corners=True)
+
+
+def _patch_windows(f1: torch.Tensor, f2: torch.Tensor, xy: torch.Tensor, radius: int) -> torch.Tensor:
+    """The windows of one level from fmap1 `[B, n, C]` (over sqrt(C)) and its fmap2 `[B, C, h_l, w_l]` -> `[B, k, n]`.
+
+    The (2r+1)^2 points of a window share one sub-pixel offset, so its bilinear samples blend the dot products at the
+    (2r+2)^2 whole pixels under it with that offset's four weights: row gathers of fmap2 (zeros outside, as
+    grid_sample's padding) instead of 4 taps per point. Pixels go in chunks of about `WINDOW_CHUNK_BYTES` of rows.
+    """
+    b, n, c = f1.shape
+    hh, ww = f2.shape[-2:]
+    side = 2 * radius + 1
+    p = side + 1
+    rows = torch.cat([f2.reshape(b, c, hh * ww).transpose(1, 2), f2.new_zeros(b, 1, c)], dim=1)  # last: outside
+    corner = (xy - radius).floor()
+    frac = xy - radius - corner
+    corner = corner.long()
+    # a 1-pixel axis: grid_sample (align_corners) samples its one row / column at any coordinate
+    if ww == 1:
+        corner[..., 0], frac[..., 0] = 0, 0
+    if hh == 1:
+        corner[..., 1], frac[..., 1] = 0, 0
+    offs = torch.arange(p, device=f1.device)
+    out = f1.new_empty((b, side * side, n))
+    step = max(1, WINDOW_CHUNK_BYTES // (b * p * p * c * f1.element_size()))
+    for s in range(0, n, step):
+        m = min(n, s + step) - s
+        ix = (corner[:, s : s + m, 0, None] + (offs if ww > 1 else 0 * offs))[:, :, :, None].expand(b, m, p, p)
+        iy = (corner[:, s : s + m, 1, None] + (offs if hh > 1 else 0 * offs))[:, :, None, :].expand(b, m, p, p)
+        inside = (ix >= 0) & (ix < ww) & (iy >= 0) & (iy < hh)
+        index = torch.where(inside, iy * ww + ix, hh * ww).reshape(b, m * p * p, 1).expand(-1, -1, c)
+        dots = torch.matmul(torch.gather(rows, 1, index).view(b, m, p * p, c), f1[:, s : s + m, :, None])
+        dots = dots.view(b, m, p, p)  # [B, m, x, y]
+        fx, fy = frac[:, s : s + m, 0, None, None], frac[:, s : s + m, 1, None, None]
+        top = dots[:, :, :-1, :-1] * (1 - fx) + dots[:, :, 1:, :-1] * fx
+        bottom = dots[:, :, :-1, 1:] * (1 - fx) + dots[:, :, 1:, 1:] * fx
+        out[:, :, s : s + m] = (top * (1 - fy) + bottom * fy).reshape(b, m, side * side).transpose(1, 2)
+    return out
+
+
+def volume_wont_fit(fmap1: torch.Tensor, fmap2: torch.Tensor, levels: int) -> bool:
+    """`corr="auto"`: whether the all-pairs pyramid of fmap1 with fmap2 halved per level would not fit (`volume_fits`).
+
+    Never while exporting or compiling (the volume path is the traced one).
+    """
+    if in_onnx_export() or torch.compiler.is_compiling() or torch.jit.is_tracing():
+        return False
+    b, _, h, w = fmap1.shape
+    cells = sum((fmap2.shape[-2] >> i) * (fmap2.shape[-1] >> i) for i in range(levels))
+    return not volume_fits(b * h * w * cells * fmap1.element_size(), fmap1.device)
+
+
+def window_lookup(  # noqa: PLR0913 - the maps, the pyramid and its two options
+    fmap1: torch.Tensor,
+    fmap2: torch.Tensor,
+    levels: int,
+    radius: int,
+    *,
+    pool: str = "bilinear",
+    keep_fitting: bool = False,
+) -> Callable[[torch.Tensor], torch.Tensor]:
+    """The windows of the correlation pyramid by `window_corr`, as a function of the coordinates.
+
+    `pool`: how the volume's levels shrink over fmap2's pixels, so how fmap2 shrinks here: "bilinear" (halved,
+    `corr_pyramid`: SEA-RAFT, FlowSeek) or "avg" (2 x 2 average pooling: RAFT, MemFlow). `keep_fitting`: build the
+    volumes of the coarse levels that fit (`corr="auto"`: each windowed level costs as much as the finest).
+    """
+    maps = [fmap2]
+    for _ in range(levels - 1):
+        prev = maps[-1]
+        maps.append(
+            F.avg_pool2d(prev, kernel_size=2, stride=2)
+            if pool == "avg"
+            else F.interpolate(prev, scale_factor=0.5, mode="bilinear", align_corners=False)
+        )
+    volumes: dict[int, torch.Tensor] = {}
+    if keep_fitting:  # coarsest first: the small levels' volumes, only the big ones windowed
+        b, _, h, w = fmap1.shape
+        for level in reversed(range(levels)):
+            if not volume_fits(b * h * w * maps[level][0, 0].numel() * fmap1.element_size(), fmap1.device):
+                break
+            volumes[level] = level_volume(fmap1, maps[level])
+    return lambda coords: window_corr(fmap1, maps, coords, radius, volumes)
+
+
+def level_volume(fmap1: torch.Tensor, fmap2: torch.Tensor) -> torch.Tensor:
+    """The correlation volume of fmap1 with one level's fmap2 over sqrt(C), `[B h w, 1, h_l, w_l]` (`window_corr`)."""
+    b, c, h, w = fmap1.shape
+    vol = torch.bmm((fmap1 / math.sqrt(c)).reshape(b, c, h * w).transpose(1, 2), fmap2.reshape(b, c, -1))
+    return vol.view(b * h * w, 1, *fmap2.shape[-2:])
+
+
+def pyramid_lookup(
+    fmap1: torch.Tensor, fmap2: torch.Tensor, levels: int, radius: int, corr: str = "volume"
+) -> Callable[[torch.Tensor], torch.Tensor]:
+    """`corr_lookup` over `corr_pyramid(fmap1, fmap2, levels)` as a function of the coordinates.
+
+    `corr`: "volume" builds the pyramid; "window" keeps fmap1 and the halved fmap2 (`window_lookup`); "auto" picks
+    "window" when the pyramid would not fit (`volume_wont_fit`). Dropping the lookup frees the pyramid or the maps.
+    """
+    if corr == "window" or (corr == "auto" and volume_wont_fit(fmap1, fmap2, levels)):
+        return window_lookup(fmap1, fmap2, levels, radius, keep_fitting=corr == "auto")
+    pyramid = corr_pyramid(fmap1, fmap2, levels)
+    return lambda coords: corr_lookup(pyramid, coords, radius)
 
 
 class EncoderConfig(Protocol):

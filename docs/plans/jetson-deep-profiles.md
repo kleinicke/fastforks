@@ -405,6 +405,21 @@ Done (2026-12-13):
   off in the profile), the fp32 tf32 sensory GRU convs 50 ms, unfolded BN in both encoders 38 ms (223 calls), the
   grouped direct conv 38 ms.
 
+## RAFT-family flow at 1080p without the all-pairs volume (portable, 2026-12-13)
+
+- RAFT-large, SEA-RAFT-M, FlowSeek-T and MemFlow ran out of memory in portable at 1080x1920: the fp32 all-pairs
+  pyramid is 5.6 GB (RAFT-large) on the 8 GB Orin. New `corr` option (default "auto"): when the pyramid won't fit
+  in free memory, the coarse levels whose volume fits are built (coarsest first) and the rest are computed per
+  lookup from the feature maps (`flow._raft.window_corr`): pooling or halving the volume over fmap2's pixels equals
+  correlating with pooled or halved fmap2, and the 9 x 9 window points share one sub-pixel offset, so a window is
+  the dot products at the 10 x 10 whole pixels under it blended with four weights (row gathers, 4x faster than
+  grid_sample's taps). Same values as the volume (unit test: 1e-5). Goldens use the volume (it fits).
+- 1080p, warm, peak: raft-large 3.06 s / 1.9 GB, sea-raft-m 1.60 s / 2.0 GB, flowseek-t 2.32 s / 2.1 GB, memflow
+  7.98 s / 2.0 GB (all windows via grid_sample first: 23.8 / 4.6 / 6.9 / 33.9 s; with coarse volumes: 8.4 / 2.1 /
+  3.1 / 14.6 s).
+- Known flake: `test_flow_memflow.py::test_kernel_lookup_matches_portable[135-240-1]` failed once in the full flow
+  test run and passes alone (the CorrBlock reference vs the raft_flow kernel; not touched here).
+
 ## YuNet / RTMO (720x1280, rejected tweaks)
 
 - YuNet: the fused expand + depthwise `xdw_kernel` is 4.1 of 7.5 ms. Output tile sweep (default 8):

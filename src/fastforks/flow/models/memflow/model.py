@@ -43,6 +43,7 @@ class Portable(Runner):
         """Build the network."""
         super().__init__(ctx)
         self.net = _net(ctx)
+        self.net.corr = ctx.params.corr
         self.fp16 = ctx.dtype == "float16"
 
     def _flow(self, image1: torch.Tensor, image2: torch.Tensor) -> torch.Tensor:

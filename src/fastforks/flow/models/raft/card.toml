@@ -34,6 +34,7 @@ pad = { multiple = 8, mode = "centre", fill = "replicate" }  # upstream RAFT Inp
 
 [options]
 iters = { default = 12, min = 1 }  # flow updates (torchvision's num_flow_updates)
+corr = { default = "auto", choices = ["auto", "volume", "window"], effect = "speed" }  # portable: "window" computes each lookup window from the feature maps (no all-pairs volume: O(HW) memory, slower); "auto" does so when the fp32 volume won't fit in free device memory (Orin Nano 8 GB at 1080p)
 cuda_graphs = { default = true, effect = "speed" }  # kernels: replay a CUDA graph for small repeated shapes (false: eager, no extra memory)
 
 [params]
