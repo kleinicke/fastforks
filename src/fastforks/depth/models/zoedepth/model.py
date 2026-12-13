@@ -19,7 +19,7 @@ from fastforks._core.errors import InputError
 from fastforks._core.patch import override
 from fastforks._core.upload import device_tensor
 from fastforks.depth._runner import Forward, Runner
-from fastforks.kernels import bilinear_cl, cudnn_hacc
+from fastforks.kernels import bilinear_cl, cudnn_hacc, zoe_attractor
 from fastforks.shared import mlx_wrap
 from fastforks.shared.midas_beit import HEAD_SCALE, dpt_beit_large, scale_head, use_sdpa_attention
 from fastforks.shared.midas_beit import load as load_state
@@ -182,6 +182,10 @@ def _attract(
         x = x + prev_b_embedding
     a = self._net(x)
     b = F.interpolate(b_prev, a.shape[-2:], mode="bilinear", align_corners=True)
+    scale = 1 / self.n_attractors if self.kind == "mean" else 1
+    new = zoe_attractor.attract(a, b, scale)  # one pass (float32 inputs: softplus leaves autocast in float32)
+    if new is not None:
+        return new, new
     dt = torch.promote_types(a.dtype, b.dtype)
     d, t, delta = torch.empty_like(b, dtype=dt), torch.empty_like(b, dtype=dt), torch.zeros_like(b)
     one = torch.ones((), device=b.device, dtype=dt)
@@ -189,7 +193,7 @@ def _attract(
         torch.sub(a[:, i : i + 1], b, out=d)
         torch.addcmul(one, d, d, value=300, out=t)
         delta.addcdiv_(d, t)
-    new = torch.add(b, delta, alpha=1 / self.n_attractors if self.kind == "mean" else 1)
+    new = torch.add(b, delta, alpha=scale)
     return new, new
 
 
@@ -232,7 +236,7 @@ class Kernels(Runner):
 
     The NK head runs under fp16 autocast with upstream's memory-efficient attractor loop (faster and smaller than the
     vectorised path on an RTX 5060 Ti: 88.6 vs 97.8 ms, 1733 vs 2392 MiB peak on a 1482 x 994 image), three tensor
-    passes per attractor (`_attract`: 78.4 -> 69.4 ms).
+    passes per attractor (`_attract`: 78.4 -> 69.4 ms); all attractors of a layer in one `zoe_attractor` pass.
     """
 
     batch = 1
@@ -243,6 +247,7 @@ class Kernels(Runner):
         super().__init__(ctx)
         cudnn_hacc.load(ctx.device)
         bilinear_cl.load(ctx.device)
+        zoe_attractor.load(ctx.device)
         self.net = _net(ctx)
         to_kernels(self.net.core.core)
         n = 0
