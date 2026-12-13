@@ -160,12 +160,15 @@ class Portable(Runner):
         """Build the network."""
         super().__init__(ctx)
         _check(ctx)
-        self.net = _net(ctx).to(ctx.device)
-        sdpa_attention(self.net)
+        self.net = _net(ctx)
         self.half = ctx.dtype == "float16"
         if self.half:  # fp16 encoder, fp16 decoder weights under autocast (no per-call weight casts)
+            # cast on the host, upload once (an Orin Nano ran out of memory holding the float32 copy too)
             pure_half(self.net.pixel_encoder, channels_last=False)
             half_weights(self.net.pixel_decoder)
+        self.net.to(ctx.device)
+        sdpa_attention(self.net)
+        if self.half:
             for m in self.net.pixel_decoder.modules():
                 if isinstance(m, nn.Conv2d) and m.padding_mode == "reflect" and m.padding == (1, 1):
                     override(m, _refl_conv)
