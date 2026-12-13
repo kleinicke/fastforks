@@ -413,6 +413,31 @@ Done (2026-12-13):
 Out of memory in both modes before the RAFT-family window lookups (next section). At f2f514e6a, 994x1482: portable
 7615.8 ms, kernels 4639.9 ms (bfloat16 weights 1.47 GB; 1080x1920 portable peak 3677 MB). No golden on the Jetson.
 
+## C-FoundationStereo-S portable (2026-12-13)
+
+Out of memory in DINOv2's eager attention (`q k^T` and its softmax at 994x1482); portable now switches it to SDPA
+(`sdpa_attention`, as kernels and DEFOM already do). Peak 3194 MB; goldens pass. Row (7b4336d14): portable 28085.7 ms
+(kernels 13333.9 ms).
+
+## Gated DINOv3 models (2026-12-13)
+
+The gated checkpoints were copied from the Ubuntu box into `~/gated` (`FASTFORKS_WEIGHTS_PATH`); every sha256 matches the
+cards. Rows (7b4336d14):
+
+| model | portable | kernels |
+|---|---|---|
+| dinov3-vits16 | 16.6 ms | 12.4 ms |
+| dinov3-convnext-tiny | 13.9 ms | 9.7 ms |
+
+- insid3-vitl16 ran out of memory while loading. It moved the 1.2 GB checkpoint to the device, but the DINOv3 CUDA
+  runners fold and pack on the host (`_state` copies it back), so on the Orin's shared memory that copy was dead weight
+  through both encoder builds. The state now stays on the host on CUDA (free memory at the second upload: 1.1 -> 3.2
+  GB), and both modes load.
+- **Blocked by the Jetson's cuSOLVER.** INSID3's one-time SVD, and the SAM2.1-tiny goldens, fail with
+  `libtorch_cuda_linalg.so: undefined symbol: cusolverDnXsyevBatched_bufferSize`. The torch 2.11 wheel needs cuSOLVER
+  11.7 (CUDA 12.6 Update 3); JetPack 6.2 ships 11.6.4. Every CUDA `torch.linalg` call fails on this box. Installing
+  the matching `nvidia-cusolver-cu12==11.7.1.2` library (via `LD_LIBRARY_PATH`) needs the user's go-ahead.
+
 ## RAFT-family flow at 1080p without the all-pairs volume (portable, 2026-12-13)
 
 - RAFT-large, SEA-RAFT-M, FlowSeek-T and MemFlow ran out of memory in portable at 1080x1920: the fp32 all-pairs

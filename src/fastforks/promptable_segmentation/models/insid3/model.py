@@ -135,7 +135,10 @@ class Portable(Runner):
         self.size = (p.image_size, p.image_size)
         card, variant = registry.resolve(TASK, p.encoder)
         path = ctx.weights()[0]
-        state = {k: v.to(ctx.device) for k, v in ctx.state_dict(strip="").items()}
+        # CUDA: the features runners fold and pack on the host and upload once, so a device copy would only be read
+        # back (and held 1.2 GB of an 8 GB Orin Nano's shared memory through both builds)
+        home = torch.device("cpu") if ctx.device.type == "cuda" else ctx.device
+        state = {k: v.to(home) for k, v in ctx.state_dict(strip="").items()}
         encoder = functools.partial(
             load_variant,
             TASK,
