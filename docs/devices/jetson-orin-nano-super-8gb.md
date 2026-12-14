@@ -238,11 +238,17 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 
 ## Pose
 
+### Pose, face photo (mediapipe-assets portrait.jpg), 256x256
+
+| model | time (ms): portable fp16 | peak memory (MiB, allocated / reserved, fastest dtype): portable |
+|---|---|---|
+| [`mediapipe-face-landmarker`](../models/pose.md#mediapipe_face) | 8.88 | 7 / 54 |
+
 ### Pose, synthetic, 256x256
 
-| model | time (ms): portable fp16 | kernels fp32 | peak memory (MiB, allocated / reserved, fastest dtype): portable |
-|---|---|---|---|
-| [`mediapipe-face-landmarker`](../models/pose.md#mediapipe_face) | 12.0 | unsupported | 7 / 54 |
+| model | time (ms): kernels fp32 |
+|---|---|
+| [`mediapipe-face-landmarker`](../models/pose.md#mediapipe_face) | unsupported |
 
 Note: the card has no kernels mode.
 
@@ -252,11 +258,17 @@ Note: the card has no kernels mode.
 |---|---|---|---|---|---|
 | [`nlf-l`](../models/pose.md#nlf) | 266 | 116 | 2.3x | 580 / 688 | 286 / 400 |
 
+### Pose, hand photo (mediapipe-assets woman_hands.jpg, 640x960
+
+| model | time (ms): portable fp16 | peak memory (MiB, allocated / reserved, fastest dtype): portable |
+|---|---|---|
+| [`mediapipe-hand-landmarker`](../models/pose.md#mediapipe_hand) | 12.7 | 43 / 86 |
+
 ### Pose, synthetic, 640x960
 
-| model | time (ms): portable fp16 | kernels fp32 | peak memory (MiB, allocated / reserved, fastest dtype): portable |
-|---|---|---|---|
-| [`mediapipe-hand-landmarker`](../models/pose.md#mediapipe_hand) | 6.33 | unsupported | 17 / 36 |
+| model | time (ms): kernels fp32 |
+|---|---|
+| [`mediapipe-hand-landmarker`](../models/pose.md#mediapipe_hand) | unsupported |
 
 Note: the card has no kernels mode.
 
