@@ -45,10 +45,14 @@ def test_conv_bands(monkeypatch, up):
 
 @pytest.mark.gpu
 @pytest.mark.slow
-def test_independent_images_share_uploads(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("stream", [True, False])
+def test_independent_images_share_expansions(monkeypatch: pytest.MonkeyPatch, *, stream: bool) -> None:
     """Resizing and exact masking must match separate public calls, even for a short final group."""
+    free = torch.cuda.mem_get_info()[0] + torch.cuda.memory_reserved() - torch.cuda.memory_allocated()
+    if not stream and free < 11 * 2**30:
+        pytest.skip("Resident Marigold V2 needs room for all 60 blocks")
     model = fastforks.depth.load(
-        "marigold-v2-depth", mode="kernels", device="cuda", stream=True, long_side=128, exact_mask=True
+        "marigold-v2-depth", mode="kernels", device="cuda", stream=stream, long_side=128, exact_mask=True
     )
     images = torch.rand(5, 3, 321, 481, generator=torch.Generator().manual_seed(7))
     expansions = 0
@@ -75,5 +79,8 @@ def test_independent_images_share_uploads(monkeypatch: pytest.MonkeyPatch) -> No
 
     monkeypatch.setattr(host_blocks.HostBlocks, "_upload", track)
     assert torch.equal(serial, model(images).depth)
-    assert len(uploads) == 2 * len(model._streamed_blocks[0])
+    if stream:
+        assert len(uploads) == 2 * len(model._streamed_blocks[0])
+    else:
+        assert not uploads
     assert expansions == 2 * per_image

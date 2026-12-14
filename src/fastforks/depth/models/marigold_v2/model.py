@@ -32,7 +32,7 @@ from .net.nf4 import NF4Linear
 from .params import HEAD_DIM, HEADS, LATENT_CHANNELS, VAE_SCALE, Params, network_size
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterable
 
     from fastforks.depth._runner import Context
 
@@ -203,11 +203,8 @@ def _group_block(block: Block, states: list[_State], freq: torch.Tensor) -> None
 
 
 def _independent(net: Net, images: torch.Tensor, params: Params, noise: Noise) -> torch.Tensor:
-    """Share the transformer transfer while preserving each image's VAE sample and attention."""
+    """Share weight expansion and any host transfers while preserving independent samples and attention."""
     dit = net.dit
-    if dit.host is None:
-        msg = "Marigold interleaving requires streamed weights"
-        raise ValueError(msg)
     net.lut()
     height, width = network_size(*images.shape[-2:], params.long_side)
     h, w = height // VAE_SCALE, width // VAE_SCALE
@@ -230,10 +227,13 @@ def _independent(net: Net, images: torch.Tensor, params: Params, noise: Noise) -
         patches = pred.view(1, hp, wp, LATENT_CHANNELS, PATCH, PATCH)
         return latent - patches.permute(0, 3, 1, 4, 2, 5).reshape_as(latent)
 
-    blocks = (
-        Block(t, i, last=i == dit.n - 1, fused=dit.fused, exact_mask=dit.exact_mask)
-        for i, t in enumerate(dit.host.run(images.device))
-    )
+    if dit.host is None:
+        blocks = cast("Iterable[Block]", dit.blocks)
+    else:
+        blocks = (
+            Block(t, i, last=i == dit.n - 1, fused=dit.fused, exact_mask=dit.exact_mask)
+            for i, t in enumerate(dit.host.run(images.device))
+        )
     return torch.cat(
         interleave(
             images.split(1),
@@ -268,7 +268,7 @@ class Kernels(Runner):
             return {"depth": infer(self.net, image, params, self.noise)}
         # Bound token states by the actual VAE input, including long_side upscaling or downscaling.
         h, w = network_size(*image.shape[-2:], params.long_side)
-        count = max(1, min(4, GROUP_PIXELS // (h * w))) if self.net.dit.host is not None else 1
+        count = max(1, min(4, GROUP_PIXELS // (h * w)))
         outputs = [
             _independent(self.net, x, params, self.noise) if x.shape[0] > 1 else infer(self.net, x, params, self.noise)
             for x in image.split(count)
