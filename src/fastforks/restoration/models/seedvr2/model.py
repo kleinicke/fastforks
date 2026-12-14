@@ -35,14 +35,18 @@ from fastforks._core.model import eager_in_compile
 from fastforks._core.patch import override
 from fastforks.kernels import nf4
 from fastforks.restoration._runner import Forward, Runner
+from fastforks.shared.host_blocks import GROUP_PIXELS, interleave
 from fastforks.shared.nf4 import code as nf4_code
 
 from .net import BF, LATENT, SPATIAL, Net
 from .net import load as build_net
+from .net.dit import Plan, rms_affine
 from .net.vae import CausalConv3d, ResnetBlock3D, State, Upsample3D
 from .params import Params
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from fastforks.restoration._runner import Context
 
 
@@ -71,13 +75,76 @@ class Noise:
         return self.eps, self.z
 
 
-def infer(net: Net, image: torch.Tensor, scale: int, noise: Noise) -> torch.Tensor:
-    """One frame `[1, 3, H, W]` in `[0, 1]` (`scale x` H and W multiples of 16) -> `[1, 3, scale H, scale W]`."""
+def _input(image: torch.Tensor, scale: int) -> torch.Tensor:
     h, w = image.shape[-2] * scale, image.shape[-1] * scale
     x = F.interpolate(image, (h, w), mode="bicubic", align_corners=False, antialias=True).clamp_(0.0, 1.0)
-    eps, z = noise((1, h // SPATIAL, w // SPATIAL), x.device)
-    y = net((x * 2.0 - 1.0).to(BF), eps, z)
+    return (x * 2.0 - 1.0).to(BF)
+
+
+def _output(y: torch.Tensor) -> torch.Tensor:
     return y.float().clamp_(-1.0, 1.0).mul_(0.5).add_(0.5)
+
+
+def infer(net: Net, image: torch.Tensor, scale: int, noise: Noise) -> torch.Tensor:
+    """One frame in [0, 1]. Its padded output size is a multiple of 16."""
+    x = _input(image, scale)
+    eps, z = noise((1, x.shape[-2] // SPATIAL, x.shape[-1] // SPATIAL), x.device)
+    return _output(net(x, eps, z))
+
+
+_Frame = tuple[torch.Tensor, torch.Tensor, torch.Tensor, tuple[Plan, Plan]]
+
+
+def _independent(net: Net, images: list[torch.Tensor], scale: int, noise: Noise) -> list[torch.Tensor]:
+    """Amortize block uploads over independent single frames, without temporal attention or batched GEMMs.
+
+    Keep only the token states between blocks. The VAE and the transformer's workspaces see one image
+    at a time. Every frame uses the same two seeded noise tensors as a separate public call.
+    """
+    dit = net.dit
+
+    def enter(image: torch.Tensor) -> _Frame:
+        h, w = image.shape[-2] * scale // SPATIAL, image.shape[-1] * scale // SPATIAL
+        eps, z = noise((1, h, w), image.device)
+        plans = dit._plans((1, h // 2, w // 2), image.device)  # noqa: SLF001 - exact window grids for this frame
+        latent = net.encode(_input(image, scale), eps)
+        x = torch.cat((z, latent, torch.ones_like(latent[..., :1])), -1)
+        c = x.shape[-1]
+        tokens = x.view(1, h // 2, 2, w // 2, 2, c).permute(0, 1, 3, 2, 4, 5).reshape(-1, 4 * c)
+        return (
+            F.linear(tokens, dit.get_buffer("vid_in_proj_weight"), dit.get_buffer("vid_in_proj_bias")),
+            dit.get_buffer("txt"),
+            z,
+            plans,
+        )
+
+    def step(i: int, weights: Mapping[str, torch.Tensor], frames: list[_Frame]) -> None:
+        for j, (vid, txt, z, plans) in enumerate(frames):
+            next_vid, next_txt = dit.block(i, weights, vid, txt, plans[i % 2])
+            frames[j] = next_vid, next_txt, z, plans
+
+    def leave(frame: _Frame) -> torch.Tensor:
+        vid, _, z, _ = frame
+        h, w = z.shape[1:3]
+        size = (1, h // 2, w // 2)
+        if dit.cfg.out_norm:
+            vid = (
+                rms_affine(vid, dit.get_buffer("vid_out_norm"))
+                .mul_(dit.consts.get_buffer("out_scale"))
+                .add_(dit.consts.get_buffer("out_shift"))
+            )
+        out = F.linear(vid, dit.get_buffer("vid_out_proj_weight"), dit.get_buffer("vid_out_proj_bias"))
+        pred = out.view(*size, 2, 2, LATENT).permute(0, 1, 3, 2, 4, 5).reshape(1, h, w, LATENT)
+        return (z.float() - pred.float()).to(BF)
+
+    return interleave(
+        images,
+        dit._block_tensors(images[0].device),  # noqa: SLF001 - consume views before advancing
+        enter=enter,
+        step=step,
+        leave=leave,
+        decode=lambda x: _output(net.decode(x)),
+    )
 
 
 def _announce(ctx: Context) -> None:
@@ -156,9 +223,10 @@ def _banded_upsample(m: Upsample3D, x: torch.Tensor, state: State) -> torch.Tens
 
 
 class Kernels(Runner):
-    """Portable with the VAE's time kernels folded (one frame per call) and the NF4 expansion as one fused kernel."""
+    """Fold the VAE time kernels for independent frames and fuse the NF4 expansion."""
 
-    batch = 1
+    batch = None
+    batch_pixels = GROUP_PIXELS
     Params = Params
 
     def __init__(self, ctx: Context) -> None:
@@ -166,6 +234,8 @@ class Kernels(Runner):
         super().__init__(ctx)
         _announce(ctx)
         self.net = _build(ctx)
+        if ctx.params.stream and ctx.params.quant == "none" and ctx.device.type == "cuda":
+            self.tile_batch = 8
         # This reduces the native allocator's VAE peak. On cudaMallocAsync, the changed lifetime also changed
         # the full-resolution output during validation, so preserve the original evaluation order there.
         early_release = (
@@ -192,8 +262,29 @@ class Kernels(Runner):
         self.noise = Noise(ctx.params.seed)
 
     def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
-        """The restored frame, `scale x` the (padded) input size."""
-        return {"image": infer(self.net, image, self.ctx.params.scale, self.noise)}
+        """Restore independent images in the same order as the input."""
+        scale = self.ctx.params.scale
+        if image.shape[0] == 1:
+            return {"image": infer(self.net, image, scale, self.noise)}
+        return {"image": torch.cat(self.run_tiles(list(image.split(1))))}
+
+    def run_tiles(self, tiles: list[torch.Tensor]) -> list[torch.Tensor]:
+        """Bound each upload group by the padded shapes, including shorter edge tiles."""
+        result = []
+        start = pixels = 0
+        for i, tile in enumerate(tiles):
+            area = tile.shape[-2] * tile.shape[-1]
+            if i > start and (i - start == self.tile_batch or pixels + area > GROUP_PIXELS):
+                result.extend(self._group(tiles[start:i]))
+                start, pixels = i, 0
+            pixels += area
+        return result + self._group(tiles[start:])
+
+    def _group(self, tiles: list[torch.Tensor]) -> list[torch.Tensor]:
+        scale = self.ctx.params.scale
+        if len(tiles) == 1:
+            return [infer(self.net, tiles[0], scale, self.noise)]
+        return _independent(self.net, tiles, scale, self.noise)
 
 
 class _Dequant:

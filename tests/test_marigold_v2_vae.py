@@ -4,7 +4,10 @@ import pytest
 import torch
 import torch.nn.functional as F
 
+import fastforks.depth
 from fastforks.depth.models.marigold_v2.net import vae as V
+from fastforks.depth.models.marigold_v2.net.nf4 import NF4Linear
+from fastforks.shared import host_blocks
 
 
 def _vae(c: int, *, bands: bool) -> V.VAE2D:
@@ -38,3 +41,39 @@ def test_conv_bands(monkeypatch, up):
     got = _vae(8, bands=True)
     got.load_state_dict(full.state_dict())
     torch.testing.assert_close(got.conv(x, "c", up=up), ref, rtol=1e-2, atol=1e-2)
+
+
+@pytest.mark.gpu
+@pytest.mark.slow
+def test_independent_images_share_uploads(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Resizing and exact masking must match separate public calls, even for a short final group."""
+    model = fastforks.depth.load(
+        "marigold-v2-depth", mode="kernels", device="cuda", stream=True, long_side=128, exact_mask=True
+    )
+    images = torch.rand(5, 3, 321, 481, generator=torch.Generator().manual_seed(7))
+    expansions = 0
+    dequant = NF4Linear.dequant
+    assert dequant is not None
+
+    def track_expansion(layer: NF4Linear) -> torch.Tensor:
+        nonlocal expansions
+        if layer is not model._runner.net.dit.img_in:
+            expansions += 1
+        return dequant(layer)
+
+    monkeypatch.setattr(NF4Linear, "dequant", track_expansion)
+    serial = torch.stack([model(image).depth for image in images])
+    per_image = expansions // len(images)
+    assert per_image > 0
+    expansions = 0
+    uploads = []
+    upload = host_blocks.HostBlocks._upload
+
+    def track(group: host_blocks.HostBlocks, i: int, j: int) -> None:
+        uploads.append(i)
+        upload(group, i, j)
+
+    monkeypatch.setattr(host_blocks.HostBlocks, "_upload", track)
+    assert torch.equal(serial, model(images).depth)
+    assert len(uploads) == 2 * len(model._streamed_blocks[0])
+    assert expansions == 2 * per_image

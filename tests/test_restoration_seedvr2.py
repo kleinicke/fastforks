@@ -219,3 +219,61 @@ def test_group_norm_in_bf16_matches_the_float32_norm_rounded(frames: int) -> Non
         ]
         expected = F.silu(torch.stack(frame, 2))
     torch.testing.assert_close(actual, expected, atol=1e-6, rtol=2**-7)  # one bf16 rounding
+
+
+@pytest.mark.parametrize("batch", [1, 2, 4])
+@pytest.mark.parametrize("pixels", [None, 2 * 64 * 64, 1])
+def test_shared_tile_groups_keep_order(batch: int, pixels: int | None) -> None:
+    """Edge tiles retain their shape and row-major blending order."""
+    x = torch.arange(batch * 3 * 101 * 225).reshape(batch, 3, 101, 225)
+    groups = []
+
+    def run(tiles):
+        groups.append([tuple(t.shape) for t in tiles])
+        return tiles
+
+    class Tiles:
+        _runner = SimpleNamespace(tile_batch=4, batch_pixels=pixels, run_tiles=run)
+        _tiles = fastforks.restoration.RestorationModel._tiles
+
+        def _pass(self, part):
+            return part
+
+        def _prepare_pass(self, part):
+            return part, lambda y: y
+
+    packed = list(Tiles()._tiles(x, 64))
+    if batch == 1 and pixels != 1:
+        assert any(len(set(g)) > 1 for g in groups)
+        assert all(len(g) <= 4 and (not pixels or sum(h * w for _, _, h, w in g) <= pixels) for g in groups)
+    else:
+        assert not groups
+    Tiles._runner.tile_batch = 1
+    serial = list(Tiles()._tiles(x, 64))
+    for (a, b, y), (i, j, expected) in zip(packed, serial, strict=True):
+        assert (a, b) == (i, j)
+        assert torch.equal(y, expected)
+
+
+@pytest.mark.gpu
+@pytest.mark.slow
+def test_independent_images_share_uploads(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Independent images and tiles use the same noise and attention as one public call per image."""
+    model = fastforks.restoration.load("seedvr2-3b", mode="kernels", device="cuda", stream=True)
+    x = torch.rand(3, 3, 55, 71, generator=torch.Generator().manual_seed(7))
+    serial = torch.stack([model(image).image for image in x])
+    count = 0
+    upload = host_blocks.HostBlocks._upload
+
+    def track(group: host_blocks.HostBlocks, i: int, j: int) -> None:
+        nonlocal count
+        count += 1
+        upload(group, i, j)
+
+    monkeypatch.setattr(host_blocks.HostBlocks, "_upload", track)
+    assert torch.equal(serial, model(x).image)
+    assert count == len(model._streamed_blocks[0])
+    wide = torch.cat(list(x), dim=-1)
+    tiled = model(wide, tile=64).image
+    monkeypatch.setattr(model._runner, "tile_batch", 1)
+    assert torch.equal(tiled, model(wide, tile=64).image)

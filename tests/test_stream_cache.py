@@ -7,7 +7,7 @@ import pytest
 import torch
 
 from fastforks._core.model import Model
-from fastforks.shared.host_blocks import HostBlocks, StreamedModuleList, cache_weights, collect_blocks
+from fastforks.shared.host_blocks import HostBlocks, StreamedModuleList, cache_weights, collect_blocks, interleave
 
 
 def _group(sizes: list[int], pinned: int) -> HostBlocks:
@@ -167,3 +167,36 @@ def test_cached_block_views_follow_the_upload_buffers() -> None:
     group.captured = True
     with pytest.raises(RuntimeError, match="graph"):
         group.keep(sum(sizes))
+
+
+def test_interleave_consumes_views_before_next_upload() -> None:
+    """A later upload overwrites the same slot. Every image must finish using it first."""
+    images = torch.arange(5).reshape(5, 1)
+    events = []
+
+    def blocks():
+        slot = torch.empty(1, dtype=torch.int64)
+        for i in range(3):
+            events.append(("upload", i))
+            yield slot.fill_(i + 1)
+        slot.zero_()
+
+    def step(i: int, weight: torch.Tensor, states: list[torch.Tensor]) -> None:
+        for j, x in enumerate(states):
+            events.append(("step", i))
+            states[j] = x * 10 + weight
+
+    def leave(x: torch.Tensor) -> torch.Tensor:
+        events.append(("project", 0))
+        return x
+
+    def decode(x: torch.Tensor) -> torch.Tensor:
+        events.append(("decode", 0))
+        return x
+
+    result = torch.cat(interleave(images.split(1), blocks(), enter=torch.clone, step=step, leave=leave, decode=decode))
+    assert torch.equal(result, images * 1000 + 123)
+    expected = []
+    for i in range(3):
+        expected.extend([("upload", i), *[("step", i)] * 5])
+    assert events == expected + [("project", 0)] * 5 + [("decode", 0)] * 5

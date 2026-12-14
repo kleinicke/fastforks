@@ -68,6 +68,9 @@ class Runner(core.Runner):
             it needs a mask; `__call__` gets it as a 4th input channel.
     """
 
+    # Opt in to packing neighboring tiles in the image batch. The API also
+    # applies the runner's pixel budget and preserves the order of blending.
+    tile_batch: int = 1
     mask: ClassVar[Literal["unused", "required"]] = "unused"
 
     @classmethod
@@ -95,6 +98,10 @@ class Runner(core.Runner):
         Returns:
             `{"image": [B, 3, scale * H, scale * W]}` (any float dtype) in the input's value range.
         """
+
+    def run_tiles(self, tiles: list[torch.Tensor]) -> list[torch.Tensor]:
+        """Run independent padded tiles in order. Only runners opting into tile_batch receive groups."""
+        return [self(tile)["image"] for tile in tiles]
 
     def run_with_post(self, image: torch.Tensor, post: Callable[[torch.Tensor], torch.Tensor]) -> torch.Tensor:
         """Run a batch and apply its output transform, which returns a new tensor."""

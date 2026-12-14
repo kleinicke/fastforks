@@ -23,7 +23,7 @@ import sys
 import threading
 import weakref
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar, TypeVar
 
 import torch
 
@@ -32,6 +32,34 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("fastforks")
 ALIGN = 256  # bytes: start of every tensor in the packed buffers
+GROUP_PIXELS = 4 * 256 * 384  # fixed: bound token states kept across streamed blocks for independent image groups
+
+
+_State = TypeVar("_State")
+_Block = TypeVar("_Block")
+
+
+def interleave(  # noqa: PLR0913 - inputs, weights and four stages
+    images: Iterable[torch.Tensor],
+    blocks: Iterable[_Block],
+    *,
+    enter: Callable[[torch.Tensor], _State],
+    step: Callable[[int, _Block, list[_State]], None],
+    leave: Callable[[_State], torch.Tensor],
+    decode: Callable[[torch.Tensor], torch.Tensor],
+) -> list[torch.Tensor]:
+    """Run a bounded group of independent images during one traversal of streamed weights.
+
+    Each block's views are valid only until the iterator advances. Consume them for all images before
+    requesting the next block. Keep attention and the two autoencoder passes single-image, and release
+    every transformer state before decoding the first latent. The runner bounds group size by image area.
+    """
+    states = [enter(x) for x in images]
+    for i, block in enumerate(blocks):
+        step(i, block, states)
+    latents = [leave(state) for state in states]
+    del states
+    return [decode(x) for x in latents]
 
 
 def _up(n: int) -> int:

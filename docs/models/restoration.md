@@ -758,7 +758,7 @@ CPU, float32: max |diff| <= 0.02 vs the original. GPU, bfloat16 (the default), p
 ### Limitations
 
 - Generative restoration: the output depends on `seed` (one CPU generator draws the VAE posterior noise and the diffusion noise, upstream's default 666); other seeds give other plausible details.
-- One frame per call: the clip mode of the original (temporal attention over 4n + 1 frames) is not used by this image API.
+- With streamed BF16 weights, the CUDA kernels runner shares one transformer upload across up to eight independent frames or adjacent tiles within a pixel budget. Each frame keeps its own attention and seeded noise. This image API omits temporal attention.
 - The input is padded on the bottom and right (replicate) so that `scale x` its size is a multiple of 16, and the output cropped back; the original centre-crops the resized frame to a multiple of 16 instead.
 - No colour fix: the authors' scripts optionally match the output colours to the input with StableSR's wavelet reconstruction (non-commercial code), which is not included.
 - The 3 B model needs ~7 GB for its weights plus the VAE's activations (~14 GB peak at 960 x 1696 output); `stream=False` keeps them resident; by default (`stream=True`, CUDA) they stay in ~6.6 GB of page-locked host RAM (~9 GB peak at that size).
