@@ -5,7 +5,7 @@ tier = "experimental"
 uses = []
 outputs = ["depth", "intrinsics", "cam_to_world"]
 limitations = [
-  "The official checkpoint requires approved access to facebook/loopmap on Hugging Face. The seeded reference checks implementation parity only. Quality and speed with the trained weights have not been verified.",
+  "The official checkpoint requires approved access to facebook/loopmap on Hugging Face. The reference uses the released checkpoint and the default adaptive stopping rule.",
   "CUDA defaults to the upstream BF16 autocast. Use offload=True to trade transfer time for lower device memory. Offload disables cross-scene feature reuse.",
 ]
 [output]

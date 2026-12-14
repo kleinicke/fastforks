@@ -224,8 +224,6 @@ Speed and memory not measured for: `loopmap`.
 
 ### Parity
 
-The reference uses untrained parameters to check the architecture. Trained-weight parity is pending.
-
 CPU, float32: max |diff| <= 0.002 vs the original. GPU, portable bfloat16: mean |diff| <= 0.02 and p99 <= 0.25 (absolute error of the output `depth`).
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
@@ -234,7 +232,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, portable bfloat16: mean 
 
 ### Limitations
 
-- The official checkpoint requires approved access to facebook/loopmap on Hugging Face. The seeded reference checks implementation parity only. Quality and speed with the trained weights have not been verified.
+- The official checkpoint requires approved access to facebook/loopmap on Hugging Face. The reference uses the released checkpoint and the default adaptive stopping rule.
 - CUDA defaults to the upstream BF16 autocast. Use offload=True to trade transfer time for lower device memory. Offload disables cross-scene feature reuse.
 
 </details>

@@ -1,9 +1,7 @@
 """Generate a LoopMap reference with the pinned Meta code.
 
-    FASTFORKS_GOLDEN_PATH=... python tools/golden/loopmap.py LOOPMAP_CHECKOUT --seeded
     FASTFORKS_GOLDEN_PATH=... python tools/golden/loopmap.py LOOPMAP_CHECKOUT model.safetensors
 
-The seeded reference tests the full architecture independently of access to the released weights.
 Use an authorized official checkpoint for the default resolution, stopping rule and trained-weight parity.
 """
 
@@ -17,7 +15,6 @@ import torch.nn.functional as F
 from _common import reference_tree, write
 
 import goldens
-from loopmap_fixture import seeded_loopmap
 from synth import scene
 
 UPSTREAM = "https://github.com/facebookresearch/loopmap"
@@ -32,10 +29,9 @@ def main() -> None:
     from loopmap.models import LoopMap  # noqa: PLC0415
     from loopmap.models.adaptive_stopping import AdaptiveStoppingConfig  # noqa: PLC0415
 
-    seeded = sys.argv[2] == "--seeded"
-    net = seeded_loopmap(LoopMap) if seeded else LoopMap.from_checkpoint(Path(sys.argv[2]))
-    side = 96 if seeded else 512
-    stopping = AdaptiveStoppingConfig(max_steps=3, cutoff=0.0) if seeded else AdaptiveStoppingConfig()
+    net = LoopMap.from_checkpoint(Path(sys.argv[2]))
+    side = 512
+    stopping = AdaptiveStoppingConfig()
     images = torch.from_numpy(scene()["images"]).permute(0, 3, 1, 2).float() / 255
     h, w = images.shape[-2:]
     hn, wn = inference_size_hw(h, w, long_side=side)
@@ -58,7 +54,7 @@ def main() -> None:
         upstream=f"{UPSTREAM}@{REF_COMMIT}",
         patch=None,
         settings=(
-            f"{'Seeded architecture only (untrained)' if seeded else 'Official checkpoint'}, "
+            "Official checkpoint, "
             f"CPU float32, 4 views, long side {side}, steps {out.stop_steps}, torch {torch.__version__}"
         ),
     )
@@ -66,12 +62,8 @@ def main() -> None:
     store = goldens.load("loopmap", "multiview")
     entry = store["refs"]["loopmap@1"]
     entry["gated"] = True
-    if seeded:
-        entry["fixture"] = "loopmap-seed-127"
-        entry["options"] = [["long_side", side], ["max_steps", 3], ["cutoff", 0.0]]
-    else:
-        entry.pop("options", None)
-        entry.pop("fixture", None)
+    entry.pop("options", None)
+    entry.pop("fixture", None)
     goldens.dump("loopmap", store, "multiview")
 
 

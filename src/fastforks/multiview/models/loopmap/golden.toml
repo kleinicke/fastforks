@@ -10,9 +10,7 @@ gpu_mean = 0.02
 gpu_p99 = 0.25
 
 [refs."loopmap@1"]
-sha256 = "624d0224e76212650342555ae954209502c5c1a92949aad2483382b6477818d0"
+sha256 = "1fa2e08efeff580c783212a2868859e2c9c5358652f631c685921e4cb8c346b2"
 upstream = "https://github.com/facebookresearch/loopmap@c9000a8307def5920f118fdb3dc70438f164d3f6"
-settings = "Seeded architecture only (untrained), CPU float32, 4 views, long side 96, steps [3], torch 2.14.1+cu130"
+settings = "Official checkpoint, CPU float32, 4 views, long side 512, steps [7], torch 2.14.1+cu130"
 gated = true
-fixture = "loopmap-seed-127"
-options = [["long_side", 96], ["max_steps", 3], ["cutoff", 0.0]]

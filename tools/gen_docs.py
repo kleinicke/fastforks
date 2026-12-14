@@ -1396,11 +1396,6 @@ def _parity(card: ModelCard) -> list[str]:
             gpu = rec["gpu"].removeprefix("NVIDIA GeForce ") + ", torch " + rec["torch"]
             kernels = ", ".join(f"`{k}`" for k in rec["kernels"])
             lines.append(f"| `{v.id}` | {rec['mean_px']} / {rec['p99_px']} | {gpu} | {kernels} |")
-    if any(entry.get("fixture") for entry in store["refs"].values()):
-        lines[3:3] = [
-            "The reference uses untrained parameters to check the architecture. Trained-weight parity is pending.",
-            "",
-        ]
     return lines
 
 
