@@ -643,7 +643,7 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 
 ## Multiview
 
-14 models; each at its own benchmark input (views x size in Benchmarks).
+15 models; each at its own benchmark input (views x size in Benchmarks).
 
 - Fastest: [`patchmatchnet`](models/multiview.md#patchmatchnet) (29.1 ms).
 - Fastest commercially usable: [`patchmatchnet`](models/multiview.md#patchmatchnet) (29.1 ms).
@@ -664,6 +664,7 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | [`pi3`](models/multiview.md#pi3) | no | 1056.6 (336x518) | 826.2 | 510.9 | 2.1x vs original (336x518) | 2218 |
 | [`resplat-base-re10k`](models/multiview.md#resplat) | no | 2520.8 (480x640) | 6868.2 | 1116.7 | 2.3x vs original (480x640) | 4078 |
 | [`loopmap`](models/multiview.md#loopmap) | no | – | – | – | – | – |
+| [`pi3x`](models/multiview.md#pi3x) | no | – | – | – | – | – |
 
 ## Flow
 

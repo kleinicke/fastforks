@@ -27,15 +27,16 @@ from fastforks._core.errors import OptionsError
 from fastforks._core.half import fp16_accumulate
 from fastforks._core.patch import override
 from fastforks._core.upload import device_tensor
-from fastforks.multiview._runner import Forward, Runner, invert
+from fastforks.multiview._pi3 import outputs
+from fastforks.multiview._runner import Forward, Runner
 from fastforks.multiview._weights import assign_inference_weights
 from fastforks.shared import mlx_wrap
 from fastforks.shared.depth_anything_v2 import FastViT, vit_large
 from fastforks.shared.host_blocks import StreamedModuleList
+from fastforks.shared.pi3.net.rope import RotaryPositionEmbedding2D
 from fastforks.shared.qk_affine import cached_qk_affine, norm_rotate, qk_rotate, rope_swap
 from fastforks.shared.rope2d import rope_forward
 
-from .net.layers.rope import RotaryPositionEmbedding2D
 from .net.pi3 import Pi3
 from .params import PATCH, Params, network_size
 
@@ -58,25 +59,6 @@ def _net(ctx: Context) -> Pi3:
         net = Pi3()
         net.load_state_dict(ctx.state_dict(), strict=True)
     return net.eval().requires_grad_(requires_grad=False)
-
-
-def outputs(pred: dict[str, torch.Tensor], hn: int, wn: int, h0: int, w0: int) -> dict[str, torch.Tensor]:
-    """Upstream predictions `[1, S, hn, wn, C]` -> the runner's maps at `h0 x w0`, in the frame of view 0."""
-
-    def up(x: torch.Tensor) -> torch.Tensor:  # [S, hn, wn, C] -> [S, C, h0, w0]
-        x = x.float().permute(0, 3, 1, 2)
-        return x if (hn, wn) == (h0, w0) else F.interpolate(x, (h0, w0), mode="bilinear", align_corners=False)
-
-    c2w = pred["camera_poses"][0].float()
-    to0 = invert(c2w[:1])  # world -> camera 0
-    pts = pred["points"][0].float()
-    pts = torch.einsum("ij,shwj->shwi", to0[0, :3, :3], pts) + to0[0, :3, 3]
-    return {
-        "depth": up(pred["local_points"][0][..., 2:])[:, 0],
-        "confidence": torch.sigmoid(up(pred["conf"][0])[:, 0]),
-        "world_points": up(pts).permute(0, 2, 3, 1).contiguous(),
-        "cam_to_world": to0 @ c2w,
-    }
 
 
 class _Common(Runner):

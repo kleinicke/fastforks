@@ -18,7 +18,7 @@ from torch.utils.checkpoint import checkpoint
 from torch.nn.init import trunc_normal_
 
 from ..layers import Mlp, PatchEmbed, SwiGLUFFNFused, MemEffAttention, NestedTensorBlock as Block
-from ...layers.attention import FlashAttention
+from ...attention import FlashAttention
 
 
 # logger = logging.getLogger("dinov2")

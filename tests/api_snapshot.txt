@@ -382,7 +382,7 @@ def fastforks.matting.load(model: 'str', *, mode: 'ModeArg' = 'auto', device: 's
 def fastforks.matting.model_card(model: 'str') -> 'ModelCard'
 def fastforks.model_card(model: 'str') -> 'ModelCard'
 def fastforks.multiview.MultiViewKind(*args, **kwargs)
-def fastforks.multiview._api.MultiViewModel.__call__(self, images: 'Images', *, intrinsics: 'ArrayLike | None' = None, cam_to_world: 'ArrayLike | None' = None, reference: 'int | Sequence[int]' = 0, depth_range: 'tuple[float, float] | None' = None) -> 'MultiViewResult'
+def fastforks.multiview._api.MultiViewModel.__call__(self, images: 'Images', *, intrinsics: 'ArrayLike | None' = None, cam_to_world: 'ArrayLike | None' = None, reference: 'int | Sequence[int]' = 0, depth_range: 'tuple[float, float] | None' = None, depths: 'ArrayLike | None' = None) -> 'MultiViewResult'
 def fastforks.multiview._api.MultiViewModel.example_inputs(self, height: 'int | None' = None, width: 'int | None' = None, *, batch: 'int' = 1) -> 'tuple[torch.Tensor, ...]'
 def fastforks.multiview._api.MultiViewModel.reconstruct_groups(self, images: 'Images', groups: 'Sequence[Sequence[int]]', *, cache_mb: 'float' = 512.0) -> 'Iterator[MultiViewResult]'
 def fastforks.multiview._api.MultiViewResult.save(self, path: 'str | Path', key: 'str | None' = None, bits: 'int | None' = None, *, view: 'int | None' = None, max_depth: 'float | None' = None, axes: 'str' = 'opencv') -> 'None'
@@ -1548,6 +1548,8 @@ option multiview.mvsplat.long_side
 option multiview.patchmatchnet.cuda_graphs
 option multiview.pi3.pixel_limit
 option multiview.pi3.stream
+option multiview.pi3x.head_chunk_size
+option multiview.pi3x.pixel_limit
 option multiview.resplat.iters aliases refine
 option multiview.resplat.long_side
 option multiview.triposr.resolution

@@ -283,6 +283,23 @@ Each task has its own module: `fastforks.stereo`, `fastforks.flow`, `fastforks.d
 PatchmatchNet return the reference view only. AnySplat also returns 3D Gaussians: `result.gaussians.save("scene.ply")`
 writes a standard 3DGS PLY. See the [API pages](api/index.md) for every result's fields.
 
+Pi3X works with RGB alone. You can also supply camera intrinsics, camera-to-world poses or z-depth maps
+as priors. Use the non-commercial model package and set `FASTFORKS_NONCOMMERCIAL=1` for the weights.
+
+```python
+from fastforks import multiview
+
+model = multiview.load("pi3x", device="cuda", mode="portable", head_chunk_size=2)
+images = ["a.jpg", "b.jpg", "c.jpg"]
+scene = model(images)
+print(scene.depth.shape, scene.cam_to_world.shape)
+```
+
+For depth priors, pass `model(images, depths=z)` with a finite, nonnegative array of shape
+`[views, height, width]` at the input resolution. Use zero for missing pixels. Pi3X refines supplied
+poses and estimates the scene scale. Check the scale against known distances before taking measurements.
+Smaller `head_chunk_size` values limit the number of views decoded together.
+
 LoopMap requires the non-commercial model package and approved access to
 [facebook/loopmap](https://huggingface.co/facebook/loopmap). Once approved, sign in with `hf auth login`
 and set `FASTFORKS_NONCOMMERCIAL=1` for the download. FastForks loads Meta's pinned checkpoint via

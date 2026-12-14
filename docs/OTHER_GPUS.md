@@ -81,10 +81,10 @@ there (`device="mps"` still tries, and an op MPS lacks raises).
 | raft_stereo | fp16 | fp16 | fp32/fp16 | stereo_metal fp16 | fp32/fp16 | conv_mlx, graph_mlx fp32/fp16 |
 | gemx, nlf, sam3dbody | fp32 | fp16 | fp32/fp16 | - | fp32/fp16 | - |
 | flowformer | fp32 | fp32 | fp32/fp16 | - | fp32/fp16 | - |
+| loopmap, pi3x | bf16 | - | - | - | - | - |
 | seedvr2 | bf16 | bf16 | - | - | bf16/fp16 | - |
 | lightglue | fp32 | fp16 | fp32 | - | fp32/fp16 | - |
 | xfeat | fp32 | fp32 | fp32 | - | fp32 | - |
-| loopmap | bf16 | - | - | - | - | - |
 | marigold_v2 | bf16 | bf16 | - | - | bf16 | - |
 | romav2 | bf16 | bf16 | fp32 | roma_metal fp32 | fp32/fp16 | roma_mlx, dpt_mlx, graph_mlx fp32/fp16 |
 | defom_stereo | bf16 | fp16 | fp32 | stereo_metal fp16 | fp32/fp16 | - |

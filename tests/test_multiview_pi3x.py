@@ -1,0 +1,68 @@
+"""Public Pi3X geometric priors, exercised without downloading the large checkpoint."""
+
+from types import SimpleNamespace
+
+import pytest
+import torch
+from safetensors.torch import save_file
+
+from fastforks import multiview
+from fastforks._core.errors import InputError
+from fastforks.multiview.models.pi3x import model as port
+
+
+class _DepthEcho(torch.nn.Module):
+    def __init__(self, **_options):
+        super().__init__()
+        self.rope = SimpleNamespace()
+        self.register_buffer("anchor", torch.zeros(1))
+
+    def forward(self, _images, **priors):
+        self.priors = priors
+        depth = priors["depths"][..., None]
+        points = depth.expand(*depth.shape[:-1], 3)
+        return {"points": points, "local_points": points, "conf": depth, "camera_poses": priors["poses"]}
+
+
+def test_public_depth_priors_follow_the_reference_order(tmp_path, monkeypatch):
+    monkeypatch.setattr(port, "Pi3X", _DepthEcho)
+    weights = tmp_path / "weights.safetensors"
+    save_file({"anchor": torch.zeros(1)}, weights)
+    model = multiview.load("pi3x", device="cpu", pixel_limit=28 * 42, weights=weights)
+    images = torch.zeros(3, 3, 28, 42)
+    depths = torch.arange(3.0)[:, None, None].expand(3, 28, 42)
+    k = torch.tensor([[42.0, 0, 20.5], [0, 42, 13.5], [0, 0, 1]]).repeat(3, 1, 1)
+    k[:, 0, 0] += torch.arange(3)
+    poses = torch.eye(4, dtype=torch.float64).repeat(3, 1, 1)
+    poses[:, 0, 3] = 100_000_000.0 + torch.arange(3, dtype=torch.float64) * 0.125
+    result = model(images, depths=depths, intrinsics=k, cam_to_world=poses, reference=2)
+    order = [2, 0, 1]
+    priors = model._runner.net.priors
+    torch.testing.assert_close(priors["depths"][0], depths[order])
+    torch.testing.assert_close(priors["mask_add_depth"][0], torch.tensor([True, False, True]))
+    torch.testing.assert_close(priors["intrinsics"][0, :, 0, 0], k[order, 0, 0])
+    torch.testing.assert_close(priors["poses"][0, :, 0, 3], torch.tensor([0.0, -0.25, -0.125]))
+    torch.testing.assert_close(result.depth, depths)
+    assert result.views == (0, 1, 2)
+    for invalid in (depths[:, :-1], -torch.ones_like(depths), torch.full_like(depths, float("nan"))):
+        with pytest.raises(InputError, match="depths"):
+            model(images, depths=invalid)
+
+
+def test_recover_intrinsics_in_input_pixel_coordinates():
+    from fastforks.multiview.models.pi3x.model import _camera_intrinsics  # noqa: PLC0415
+
+    h, w = 42, 70
+    y, x = torch.meshgrid(torch.arange(h), torch.arange(w), indexing="ij")
+    depth = 1 + x.float() / w + y.float() / h
+    local = torch.stack(((x - (w - 1) / 2) * depth / 49, (y - (h - 1) / 2) * depth / 37, depth), dim=-1)[None]
+    expected = torch.tensor([[[98.0, 0, 69.5], [0, 111.0, 62.5], [0, 0, 1.0]]])
+    torch.testing.assert_close(_camera_intrinsics(local, h * 3, w * 2), expected)
+
+
+def test_pose_projection_allows_one_patch_per_camera():
+    from fastforks.multiview.models.pi3x.net.layers.prope import _apply_tiled_projmat  # noqa: PLC0415
+
+    values = torch.arange(64, dtype=torch.float32).reshape(1, 2, 4, 8)
+    transforms = torch.eye(4).expand(1, 4, 4, 4)
+    torch.testing.assert_close(_apply_tiled_projmat(values, transforms), values)

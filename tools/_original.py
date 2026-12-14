@@ -44,6 +44,7 @@ BF16 = {
     "romav2",
     "anysplat",
     "pi3",
+    "pi3x",
     "insid3",
     "megaflow",
     "pointdit",
@@ -2348,7 +2349,7 @@ def _anysplat(a: Any, full: str, fp16: bool) -> Any:  # noqa: ANN401, FBT001 - a
 
 
 def _pi3(a: Any, full: str, fp16: bool) -> Any:  # noqa: ANN401, FBT001 - adapter signature
-    """Upstream `Pi3` as `tools/golden/pi3.py` (the runner's resizing, PIXEL_LIMIT 255000).
+    """Upstream Pi3 or Pi3X with the default 255,000-pixel network budget.
 
     `FF_PI3_REPO`: a checkout with the pinned commit. fp16 = the authors' bf16 autocast around the whole forward (their
     `example.py`).
@@ -2357,15 +2358,16 @@ def _pi3(a: Any, full: str, fp16: bool) -> Any:  # noqa: ANN401, FBT001 - adapte
 
     from fastforks._core import registry  # noqa: PLC0415
 
-    g = _golden("pi3")
     card, variant = registry.resolve("multiview", full)
+    g = _golden(card.family)
     (weights,) = registry.weights(card, variant)
     net = g.network(Path(os.environ["FF_PI3_REPO"]), Path(weights)).cuda()
-    a.note = f"yyfz/Pi3@{g.REF_COMMIT[:12]} Pi3.forward, PIXEL_LIMIT {g.PIXEL_LIMIT}"
+    a.COMMIT = g.REF_COMMIT
+    a.note = f"yyfz/Pi3@{g.REF_COMMIT[:12]} {card.family}.forward, PIXEL_LIMIT 255000"
 
     def call(images: Any, *_: Any) -> Any:  # noqa: ANN401 - [V, 3, H, W] uint8 (bench) or float 0-1 (eval); no cameras
         x = images.float() / 255 if images.dtype == torch.uint8 else images.float()
-        return g.predict(net, x, bf16=fp16)["depth"]
+        return g.predict(net, x, bf16=fp16, pixel_limit=255000)["depth"]
 
     return call
 
@@ -2978,6 +2980,7 @@ LOCAL = {  # family -> adapter where the bench has none or a local one wins (flo
     "matanyone": _LocalMatteMask("matting", _matanyone, ((1080, 1920),)),
     "anysplat": _LocalFp16("multiview", _anysplat, ((336, 518),)),
     "pi3": _LocalFp16("multiview", _pi3, ((336, 518),)),
+    "pi3x": _LocalFp16("multiview", _pi3, ((336, 518), (480, 640), (1080, 1920))),
     "depthsplat": _LocalCameras("multiview", _depthsplat, ((336, 518),)),
     "mvsplat": _LocalCameras("multiview", _mvsplat, ((336, 518),)),
     "resplat": _LocalCameras("multiview", _resplat, ((480, 640),)),

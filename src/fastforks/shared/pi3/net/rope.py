@@ -81,6 +81,7 @@ class RotaryPositionEmbedding2D(nn.Module):
     def __init__(self, frequency: float = 100.0, scaling_factor: float = 1.0):
         """Initializes the 2D RoPE module."""
         super().__init__()
+        self.grid_limit: int | None = None
         self.base_frequency = frequency
         self.scaling_factor = scaling_factor
         self.frequency_cache: Dict[Tuple, Tuple[torch.Tensor, torch.Tensor]] = {}
@@ -184,7 +185,13 @@ class RotaryPositionEmbedding2D(nn.Module):
         feature_dim = tokens.size(-1) // 2
 
         # Get frequency components
-        max_position = int(positions.max()) + 1
+        # FastForks export: grid coordinates never exceed the number of patch tokens.
+        if self.grid_limit is not None:
+            max_position = min(self.grid_limit, tokens.size(-2) + 1)
+        elif torch.compiler.is_compiling():
+            max_position = tokens.size(-2) + 1
+        else:
+            max_position = int(positions.max()) + 1
         cos_comp, sin_comp = self._compute_frequency_components(
             feature_dim, max_position, tokens.device, tokens.dtype
         )

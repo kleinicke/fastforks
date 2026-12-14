@@ -329,7 +329,7 @@ class MultiViewModel(core.Model):
 
     _runner: Runner
 
-    def __call__(
+    def __call__(  # noqa: PLR0913 - independent scene priors
         self,
         images: Images,
         *,
@@ -337,6 +337,7 @@ class MultiViewModel(core.Model):
         cam_to_world: ArrayLike | None = None,
         reference: int | Sequence[int] = 0,
         depth_range: tuple[float, float] | None = None,
+        depths: ArrayLike | None = None,
     ) -> MultiViewResult:
         """Estimate depth (and whatever else the model produces) for the views of one scene.
 
@@ -347,6 +348,7 @@ class MultiViewModel(core.Model):
             cam_to_world: `[N, 4, 4]` camera-to-world matrices, OpenCV camera axes, any world frame and unit.
             reference: Calibrated MVS (reference-only models): the view(s) to predict, each from all other views.
                 Models that predict every view: the view whose camera frame is the world frame of estimated cameras.
+            depths: Optional per-view z-depth priors `[N,H,W]` for Pi3X. Zero marks missing depth.
             depth_range: `(near, far)` depth search range in the units of `cam_to_world`, for models that use one.
 
         Returns:
@@ -374,7 +376,10 @@ class MultiViewModel(core.Model):
         refs = self._references(reference, n)
         with self._session():
             # per-scene work (e.g. the features of every view) once for several references; for one, a plain call
-            predict = (r.scene if len(refs) > 1 else partial(Runner.scene, r))(x, k, run_c2w, rng)
+            if depths is None:
+                predict = (r.scene if len(refs) > 1 else partial(Runner.scene, r))(x, k, run_c2w, rng)
+            else:
+                predict = self._conditioned_scene(x, k, run_c2w, depths)
             outs = []
             gaussians = mesh = None
             for ref in refs:
@@ -493,6 +498,32 @@ class MultiViewModel(core.Model):
             x = arrays.cat(views)
         self._check_size(x)
         return x
+
+    def _conditioned_scene(
+        self, x: torch.Tensor, k: torch.Tensor | None, poses: torch.Tensor | None, depths: ArrayLike
+    ) -> Callable[[torch.Tensor | None], dict[str, torch.Tensor]]:
+        """Validate depth priors once, then reorder them with the views for each reference."""
+        conditioned = getattr(self._runner, "with_depth", None)
+        if conditioned is None:
+            msg = f"{self.variant.ref} does not accept depth priors"
+            raise InputError(msg)
+        try:
+            priors = torch.as_tensor(depths, dtype=torch.float32, device=x.device)
+        except (RuntimeError, ValueError, TypeError) as e:
+            msg = f"invalid depth priors: {e}"
+            raise InputError(msg) from e
+        if priors.shape != (len(x), *x.shape[-2:]) or not (torch.isfinite(priors) & (priors >= 0)).all():
+            msg = "depths must contain finite nonnegative [N,H,W] z-depths at the input resolution"
+            raise InputError(msg)
+
+        def predict(order: torch.Tensor | None) -> dict[str, torch.Tensor]:
+            if order is None:
+                return conditioned(x, k, poses, priors)
+            return conditioned(
+                x[order], None if k is None else k[order], None if poses is None else poses[order], priors[order]
+            )
+
+        return predict
 
     def _camera(  # noqa: PLR0913 - the camera input, its contract and the image size
         self,

@@ -1,0 +1,36 @@
+schema = 2
+name = "Pi3X"
+summary = "Pi3X reconstructs approximate metric geometry from RGB views, with optional camera and depth priors. The model predicts per-view point maps, confidences and camera poses."
+tier = "experimental"
+uses = ["pi3"]
+outputs = ["depth", "confidence", "world_points", "intrinsics", "cam_to_world"]
+limitations = ["Metric scale is a learned estimate. On 22 DTU scans, the upstream checkpoint and FastForks both required scene rescaling for accurate absolute depth. Camera poses are conditioning inputs and the model refines them."]
+[output]
+kind = "metric"
+[upstream]
+repo = "https://github.com/yyfz/Pi3"
+commit = "a65e87ee9fb84ee4fd7a15ff8d8a26d16119da99"
+[licence]
+code = "BSD-3-Clause"
+weights = "CC-BY-NC-4.0"
+files = ["LICENSE", "LICENSE-Apache-2.0"]
+training_data = ["unstated"]
+training_note = "The upstream README restricts the weights to non-commercial use because of the training datasets."
+evidence = "https://github.com/yyfz/Pi3/blob/a65e87ee9fb84ee4fd7a15ff8d8a26d16119da99/README.md#-license"
+[io]
+input = "0-1"
+pad = "none"
+[options]
+pixel_limit = { default = 255000, min = 196 }
+head_chunk_size = { default = 64, min = 1, effect = "speed" }
+[modes.portable]
+cuda_dtype = "bfloat16"
+[[papers]]
+title = "π³: Permutation-Equivariant Visual Geometry Learning"
+url = "https://arxiv.org/abs/2507.13347"
+date = "2025-07-17"
+venue = "ICLR 2026"
+[[variants]]
+id = "pi3x"
+revision = 1
+weights = [{ name = "model.safetensors", size = 5440325620, sha256 = "69972d6e1c4492cb4d737a84fe940e357087d81c52f5c9b7c160b49c1f41669a", url = "https://huggingface.co/yyfz233/Pi3X/resolve/bb1deea4d7423de5b30691739cb451a3f57dc1d5/model.safetensors" }]

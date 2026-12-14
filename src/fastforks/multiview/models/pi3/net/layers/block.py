@@ -15,10 +15,10 @@ import warnings
 import torch
 from torch import nn, Tensor
 
-from .attention import Attention, MemEffAttention, CrossAttentionRope, MemEffCrossAttentionRope, FlashAttentionRope
-from ..dinov2.layers.drop_path import DropPath
-from ..dinov2.layers.layer_scale import LayerScale
-from ..dinov2.layers.mlp import Mlp
+from fastforks.shared.pi3.net.attention import Attention, MemEffAttention, CrossAttentionRope, MemEffCrossAttentionRope, FlashAttentionRope
+from fastforks.shared.pi3.net.dinov2.layers.drop_path import DropPath
+from fastforks.shared.pi3.net.dinov2.layers.layer_scale import LayerScale
+from fastforks.shared.pi3.net.dinov2.layers.mlp import Mlp
 
 
 XFORMERS_AVAILABLE = False  # fastforks: xFormers import removed (its branches are unused)
