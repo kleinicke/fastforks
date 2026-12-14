@@ -158,7 +158,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | [`distill-any-depth-b`](models/depth.md#depth_anything_v2) | – | 199 ms · portable fp16 | 170 ms · kernels fp16 | 15.5 ms · kernels fp16 | 4.65 ms · kernels fp16 | 13.2 ms · kernels fp16 | – | – | – |
 | [`distill-any-depth-l`](models/depth.md#depth_anything_v2) | – | 580 ms · portable fp16 | 540 ms · portable fp16 | 45.1 ms · kernels fp16 | 13.9 ms · kernels fp16 | 38.9 ms · kernels fp16 | – | – | – |
 | [`distill-any-depth-s`](models/depth.md#depth_anything_v2) | – | 79.3 ms · portable fp16 | 66.9 ms · kernels fp16 | 9.70 ms · portable fp16 | 6.57 ms · portable fp16 | 7.89 ms · portable fp16 | – | – | – |
-| [`lingbot-depth`](models/depth.md#lingbot_depth) | – | 3363 ms · portable fp32 | 2751 ms · portable fp16 | 233 ms · kernels fp16 | 66.7 ms · kernels fp16 | 189 ms · kernels fp16 | – | – | 1332 ms · kernels fp16 |
+| [`lingbot-depth`](models/depth.md#lingbot_depth) | – | 3363 ms · portable fp32 | 2751 ms · portable fp16 | 233 ms · kernels fp16 | 66.7 ms · kernels fp16 | 189 ms · kernels fp16 | – | – | 1317 ms · kernels fp16 |
 | [`lingbot-depth-dc`](models/depth.md#lingbot_depth) | – | 3363 ms · portable fp32 | 2701 ms · portable fp16 | 232 ms · kernels fp16 | 65.6 ms · kernels fp16 | 190 ms · kernels fp16 | – | – | – |
 | [`lotus-normal-d-v1-1`](models/depth.md#lotus) | – | 1634 ms · portable fp16 | 1287 ms · portable fp16 | 215 ms · kernels fp16 | 61.2 ms · kernels fp16 | 153 ms · kernels fp16 | – | – | – |
 | [`lotus-normal-g-v1-1`](models/depth.md#lotus) | – | 1461 ms · portable fp16 | 1375 ms · portable fp16 | 214 ms · kernels fp16 | 61.7 ms · kernels fp16 | 153 ms · kernels fp16 | – | – | – |

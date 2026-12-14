@@ -57,7 +57,7 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | [`any2full-s`](../models/depth.md#any2full) | 95.9 | 70.2 | 1.4x | 258 / 310 | 169 / 242 |
 | [`da3mono-large`](../models/depth.md#depth_anything_3) | 163 | 113 | 1.4x | 767 / 842 | 755 / 878 |
 | [`depth-anything-v2-s`](../models/depth.md#depth_anything_v2) | 59.6 | 32.0 | 1.9x | 221 / 264 | 139 / 192 |
-| [`lingbot-depth`](../models/depth.md#lingbot_depth) | 1623 | 1332 | 1.2x | 1490 / 1738 | 1112 / 1180 |
+| [`lingbot-depth`](../models/depth.md#lingbot_depth) | 1623 | 1317 | 1.2x | 1490 / 1738 | 1112 / 1180 |
 | [`moge-2-vits-normal`](../models/depth.md#moge) | 411 | 207 | 2.0x | 512 / 804 | 475 / 614 |
 | [`pointdit-b-512`](../models/depth.md#pointdit) | 240 | 165 | 1.5x | 435 / 488 | 423 / 508 |
 | [`prompt-depth-anything-s`](../models/depth.md#prompt_depth_anything) | 114 | 81.4 | 1.4x | 282 / 400 | 223 / 366 |
