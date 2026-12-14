@@ -74,7 +74,7 @@ from typing import TYPE_CHECKING, Any
 
 import _devices
 import merge_rows
-from speed_check import SCENES, STANDARD, SWAPPED, VIEWS, _commit, _px, floor_rows
+from speed_check import PHOTOS, SCENES, STANDARD, SWAPPED, VIEWS, _commit, _photo, _px, floor_rows
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
@@ -236,11 +236,14 @@ def _inputs(model: Any, job: dict[str, Any]) -> tuple[tuple[Any, ...], dict[str,
     if job["ref"] in SWAPPED:
         h, w = w, h
     args, kw = bench_inputs(model, BenchSize(h, w, VIEWS.get(job["ref"], 8)))
+    host = str(model._device)  # noqa: SLF001 - mps or cpu; on MLX the images stay on the CPU
+    photo = next((p for k, p in PHOTOS.items() if job["scene"].startswith(k)), None)
+    if photo is not None and photo.exists():
+        return (_photo(photo, h, w, host),), kw, job["scene"]  # as speed_check.lib_inputs
     scene = next((p for k, p in SCENES.items() if job["scene"].startswith(k)), None)
     if scene is None or not scene.exists():
         return args, kw, "synthetic"
     right = Path(str(scene).replace("image_2", "image_3").replace("im0", "im1"))
-    host = str(model._device)  # noqa: SLF001 - mps or cpu; on MLX the images stay on the CPU
     images = (_image(scene, host), _image(right, host)) if job["task"] == "stereo" else (_image(scene, host),)
     return images, kw, job["scene"]
 

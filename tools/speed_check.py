@@ -248,8 +248,8 @@ def _image(path: Path) -> Any:  # noqa: ANN401 - torch tensor (torch is imported
     return torch.from_numpy(np.asarray(Image.open(path).convert("RGB")).copy()).permute(2, 0, 1).cuda()
 
 
-def _photo(path: Path, h: int, w: int) -> Any:  # noqa: ANN401 - torch tensor
-    """The photo as a uint8 CUDA tensor `[3, h, w]`.
+def _photo(path: Path, h: int, w: int, device: str = "cuda") -> Any:  # noqa: ANN401 - torch tensor
+    """The photo as a uint8 tensor `[3, h, w]` on `device`.
 
     1080x1920 = scaled to 1080 high on a mid-grey canvas, a square label = resized to it, else as taken.
     """
@@ -268,7 +268,7 @@ def _photo(path: Path, h: int, w: int) -> Any:  # noqa: ANN401 - torch tensor
         arr = np.asarray(img.resize((w, h), Image.Resampling.BOX))
     else:
         arr = np.asarray(img)
-    return torch.from_numpy(arr.copy()).permute(2, 0, 1).cuda()
+    return torch.from_numpy(arr.copy()).permute(2, 0, 1).to(device)
 
 
 def _file_inputs(path: Path, h: int, w: int, kw: dict[str, Any]) -> tuple[tuple[Any, ...], dict[str, Any]]:
@@ -555,7 +555,7 @@ def speed_step(model: Any, spec: dict[str, Any], common: dict[str, Any], calls: 
     held: tuple[dict[str, Any], Callable[[], Any]] | None = None
     for n, (label, full, core) in enumerate(calls):
         scene = next((i["scene"] for i in spec["inputs"] if i["label"] == label), "")
-        real = any(scene.startswith(k) and p.exists() for k, p in {**SCENES, **FILES}.items())
+        real = any(scene.startswith(k) and p.exists() for k, p in {**SCENES, **FILES, **PHOTOS}.items())
         row = {**common, "input": label, "scene": scene if real else "synthetic", "first_call_cold": n == 0}
         try:
             if spec["side"] == "lib":
