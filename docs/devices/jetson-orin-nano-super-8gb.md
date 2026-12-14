@@ -11,7 +11,7 @@
 | software | JetPack 6 (L4T 36.4.7), torch 2.11, CUDA 12.6 kernels, cuDNN 9.3 |
 | torch (rows) | 2.11.0 |
 | measured | 2026-12-13 to 2026-12-14 |
-| rows | 400 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
+| rows | 402 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -57,6 +57,7 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | [`any2full-s`](../models/depth.md#any2full) | 95.9 | 70.2 | 1.4x | 258 / 310 | 169 / 242 |
 | [`da3mono-large`](../models/depth.md#depth_anything_3) | 163 | 113 | 1.4x | 767 / 842 | 755 / 878 |
 | [`depth-anything-v2-s`](../models/depth.md#depth_anything_v2) | 59.6 | 32.0 | 1.9x | 221 / 264 | 139 / 192 |
+| [`depth-pro`](../models/depth.md#depth_pro) | 2892 | 2323 | 1.2x | 3020 / 3246 | 2197 / 2472 |
 | [`lingbot-depth`](../models/depth.md#lingbot_depth) | 1623 | 1317 | 1.2x | 1490 / 1738 | 1112 / 1180 |
 | [`moge-2-vits-normal`](../models/depth.md#moge) | 411 | 207 | 2.0x | 512 / 804 | 475 / 614 |
 | [`pointdit-b-512`](../models/depth.md#pointdit) | 240 | 165 | 1.5x | 435 / 488 | 423 / 508 |
