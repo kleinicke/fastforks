@@ -11,7 +11,7 @@
 | software | JetPack 6 (L4T 36.4.7), torch 2.11, CUDA 12.6 kernels, cuDNN 9.3 |
 | torch (rows) | 2.11.0 |
 | measured | 2026-12-13 to 2026-12-14 |
-| rows | 402 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
+| rows | 416 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -45,7 +45,7 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | [`rt-monster-plusplus-mix-all`](../models/stereo.md#rt_monster_plusplus) | 782 | – | 416 | 1.9x | 1038 / 1250 | 876 / 1052 |
 | [`s2m2-s`](../models/stereo.md#s2m2) | 2069 | – | 939 | 2.2x | 1662 / 1908 | 740 / 1352 |
 | [`selective-igev-sceneflow`](../models/stereo.md#selective_igev) | 6265 | – | 2752 | 2.3x | 1205 / 1504 | 800 / 1164 |
-| [`waft-stereo-b`](../models/stereo.md#waft_stereo) | – | – | 2064 | – | – | 1307 / 1624 |
+| [`waft-stereo-b`](../models/stereo.md#waft_stereo) | 7784 | – | 2064 | 3.8x | 2989 / 4070 | 1307 / 1624 |
 | [`waft-stereo-s`](../models/stereo.md#waft_stereo) | 4637 | – | 1474 | 3.1x | 1587 / 1916 | 844 / 1050 |
 
 ## Depth
@@ -152,7 +152,7 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | [`ben2`](../models/matting.md#ben2) | 744 | 408 | 1.8x | 1154 / 2058 | 936 / 1058 |
 | [`birefnet`](../models/matting.md#birefnet) | 907 | 506 | 1.8x | 987 / 1260 | 1055 / 1114 |
 | [`inspyrenet`](../models/matting.md#inspyrenet) | 706 | 307 | 2.3x | 1138 / 1898 | 1056 / 1480 |
-| [`isnet`](../models/matting.md#isnet) | – | 63.6 | – | – | 223 / 322 |
+| [`isnet`](../models/matting.md#isnet) | 130 | 63.6 | 2.0x | 500 / 510 | 223 / 322 |
 | [`isnet-general-use`](../models/matting.md#isnet) | 129 | 63.5 | 2.0x | 500 / 510 | 223 / 322 |
 | [`matanyone`](../models/matting.md#matanyone) | 5796 | 3258 | 1.8x | 2062 / 2684 | 1405 / 1816 |
 | [`u2net`](../models/matting.md#u2net) | 52.0 | 29.3 | 1.8x | 240 / 278 | 173 / 238 |
@@ -199,26 +199,26 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 
 | model | time (ms): portable fp16 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, allocated / reserved, fastest dtype): portable | kernels |
 |---|---|---|---|---|---|
-| [`detr-r101-coco`](../models/detection.md#detr) | – | 66.8 | – | – | 217 / 254 |
+| [`detr-r101-coco`](../models/detection.md#detr) | 124 | 66.8 | 1.9x | 298 / 358 | 217 / 254 |
 | [`detr-r50-coco`](../models/detection.md#detr) | 87.8 | 42.3 | 2.1x | 261 / 320 | 180 / 218 |
-| [`dfine-m-coco`](../models/detection.md#dfine) | – | 24.3 | – | – | 100 / 142 |
+| [`dfine-m-coco`](../models/detection.md#dfine) | 68.1 | 24.3 | 2.8x | 107 / 144 | 100 / 142 |
 | [`dfine-n-coco`](../models/detection.md#dfine) | 48.9 | 9.80 | 5.0x | 69 / 92 | 41 / 90 |
-| [`dfine-s-coco`](../models/detection.md#dfine) | – | 15.8 | – | – | 82 / 122 |
+| [`dfine-s-coco`](../models/detection.md#dfine) | 54.4 | 15.8 | 3.4x | 85 / 126 | 82 / 122 |
 | [`grounding-dino-tiny`](../models/detection.md#grounding_dino) | 786 | 311 | 2.5x | 844 / 1118 | 847 / 1074 |
-| [`lw-detr-small-coco`](../models/detection.md#lwdetr) | – | 20.7 | – | – | 82 / 140 |
+| [`lw-detr-small-coco`](../models/detection.md#lwdetr) | 41.4 | 20.7 | 2.0x | 77 / 116 | 82 / 140 |
 | [`lw-detr-tiny-coco`](../models/detection.md#lwdetr) | 34.3 (golden fail) | 15.9 | – | – | 77 / 114 |
 | [`mask-rcnn-r50-fpn-3x-coco`](../models/detection.md#rcnn) | 165 | 123 | 1.3x | 334 / 430 | 335 / 414 |
 | [`owlv2-b16`](../models/detection.md#owlv2) | 191 | 159 | 1.2x | 409 / 466 | 429 / 480 |
-| [`rf-detr-m-coco`](../models/detection.md#rfdetr) | – | 22.5 | – | – | 115 / 160 |
+| [`rf-detr-m-coco`](../models/detection.md#rfdetr) | 49.4 | 22.5 | 2.2x | 115 / 134 | 115 / 160 |
 | [`rf-detr-n-coco`](../models/detection.md#rfdetr) | 44.5 | 11.3 | 3.9x | 95 / 116 | 95 / 124 |
-| [`rf-detr-s-coco`](../models/detection.md#rfdetr) | – | 17.1 | – | – | 107 / 134 |
-| [`rf-detr-seg-n-coco`](../models/detection.md#rfdetr) | – | 16.2 | – | – | 102 / 148 |
-| [`rf-detr-seg-s-coco`](../models/detection.md#rfdetr) | – | 21.3 | – | – | 109 / 162 |
+| [`rf-detr-s-coco`](../models/detection.md#rfdetr) | 48.9 | 17.1 | 2.9x | 107 / 126 | 107 / 134 |
+| [`rf-detr-seg-n-coco`](../models/detection.md#rfdetr) | 56.4 | 16.2 | 3.5x | 102 / 124 | 102 / 148 |
+| [`rf-detr-seg-s-coco`](../models/detection.md#rfdetr) | 62.4 | 21.3 | 2.9x | 110 / 134 | 109 / 162 |
 | [`rtdetrv2-s-coco`](../models/detection.md#rtdetrv2) | 39.9 | 18.6 | 2.1x | 105 / 150 | 108 / 140 |
-| [`rtdetrv4-s-coco`](../models/detection.md#dfine) | – | 15.8 | – | – | 82 / 120 |
-| [`rtmdet-s-coco`](../models/detection.md#rtmdet) | – | 15.8 | – | – | 40 / 114 |
+| [`rtdetrv4-s-coco`](../models/detection.md#dfine) | 55.0 | 15.8 | 3.5x | 85 / 126 | 82 / 120 |
+| [`rtmdet-s-coco`](../models/detection.md#rtmdet) | 30.4 | 15.8 | 1.9x | 49 / 82 | 40 / 114 |
 | [`rtmdet-tiny-coco`](../models/detection.md#rtmdet) | 28.0 | 14.9 | 1.9x | 36 / 56 | 30 / 96 |
-| [`yolox-s`](../models/detection.md#yolox) | – | 13.8 | – | – | 41 / 110 |
+| [`yolox-s`](../models/detection.md#yolox) | 25.7 | 13.8 | 1.9x | 47 / 60 | 41 / 110 |
 | [`yolox-tiny`](../models/detection.md#yolox) | 26.4 | 7.87 | 3.4x | 22 / 36 | 22 / 96 |
 
 ## Ocr
@@ -279,7 +279,7 @@ Note: the card has no kernels mode.
 | [`hrnet-w32`](../models/pose.md#hrnet) | 117 | 59.7 | 2.0x | 196 / 240 | 161 / 224 |
 | [`retinaface-resnet50`](../models/pose.md#retinaface) | 152 | 79.1 | 1.9x | 411 / 456 | 384 / 476 |
 | [`rf-detr-keypoint-preview`](../models/pose.md#rfdetr_keypoint) | 71.8 | 46.1 | 1.6x | 153 / 194 | 153 / 218 |
-| [`rtmo-s`](../models/pose.md#rtmo) | – | 16.2 | – | – | 81 / 130 |
+| [`rtmo-s`](../models/pose.md#rtmo) | 30.2 | 16.2 | 1.9x | 120 / 160 | 81 / 130 |
 | [`rtmo-t`](../models/pose.md#rtmo) | 30.7 (golden fail) | 10.5 (golden fail) | – | – | – |
 | [`rtmpose-t`](../models/pose.md#rtmpose) | 23.1 | 13.5 | 1.7x | 77 / 94 | 82 / 94 |
 | [`vitpose-base-simple`](../models/pose.md#vitpose) | 118 | 79.6 | 1.5x | 298 / 372 | 296 / 318 |
