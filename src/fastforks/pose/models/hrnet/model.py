@@ -19,15 +19,14 @@ score says they were not found.
 
 from __future__ import annotations
 
-import sys
 from typing import TYPE_CHECKING, Any
 
 import torch
 
 from fastforks._core.checkpoint import NUMPY_ARRAYS, Inert, latin1_encode, numeric_scalar
 from fastforks._optimize import optimize
-from fastforks.kernels import cudnn_hacc, pose_warp
-from fastforks.pose._runner import BUCKETS, Forward, TopDown, in_buckets
+from fastforks.kernels import pose_warp
+from fastforks.pose._runner import BUCKETS, Forward, TopDown, direct_capture, in_buckets
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.shared.topdown import FLIP, MEAN, STD, crop, crop_boxes
@@ -122,8 +121,8 @@ class Portable(TopDown):
 class Kernels(Portable):
     """CUDA: the network through `fastforks._optimize` (fp16, channels-last, fp16-accumulating convs for big batches).
 
-    Normalisation, the network and decoding replay as one CUDA graph per person bucket (`BUCKETS`, zero crops pad a
-    batch up; `cuda_graphs = false`: eager). Cropping and the mapping back run eagerly.
+    The network and decoding can replay as one CUDA graph per crop batch size (`in_buckets`).
+    With `cuda_graphs = false` the runner stays eager. Cropping and the mapping back always run eagerly.
     """
 
     crop = staticmethod(pose_warp.crop)
@@ -138,20 +137,11 @@ class Kernels(Portable):
             cnn.to_halo3(self.fast.net)  # ty: ignore[invalid-argument-type] - an fx GraphModule
             cnn.fuse_add_chains(self.fast.net)  # ty: ignore[invalid-argument-type] - fuse-layer sums (kgap_trt/gap8)
         a: Params = ctx.params
-        # The first eager crop bucket prepares its cuDNN plans when plan builds are immediate.
-        direct = (
-            sys.platform == "linux"
-            and ctx.variant.ref == "hrnet-w48-384@1"
-            and ctx.user_weights is None
-            and ctx.user_state is None
-            and not a.flip_test
-            and cudnn_hacc.BUILD_AFTER == 0
-        )
         self.graphs = SmallShapeGraphs(
             self._decoded,
             pixels=BUCKETS[-1] * a.height * a.width,
             enabled=a.cuda_graphs,
-            capture_warmup=not direct,
+            capture_warmup=not direct_capture(ctx),
         )
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
@@ -168,7 +158,7 @@ class Kernels(Portable):
         self.graphs.release()
 
     def people(self, crops: torch.Tensor, centre: torch.Tensor, size: torch.Tensor) -> dict[str, torch.Tensor]:
-        """The graphed network and decoding per person bucket, mapped back to the input."""
+        """The graphed network and decoding per crop batch size, mapped back to the input."""
         out = in_buckets(self.graphs, crops)
         kp = out[..., :2] * (size / self.net_size)[:, None] + (centre - size * 0.5)[:, None]
         score = out[..., 2]

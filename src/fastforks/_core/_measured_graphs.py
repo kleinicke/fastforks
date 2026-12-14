@@ -156,10 +156,6 @@ _HITNET_MIDDLEBURY: _Resources = (
     ("hitnet@45145b49dcb1:sm_120", "hitnet_conv@e5637e8a93cf:sm_120"),
     ("cc386fbb3181932e9ca9ac77f4a7bafc16f605ee490d5a0466b22f3df5e77fb0",),
 )
-_RTMPOSE_T: _Resources = (
-    (*_FVM_KERNELS, "pose_warp@1589e39c4cb2:sm_120"),
-    ("026a1439c5695f74f2e6e744427fc8190b57d630923eb772c1e9b4409a036f2f",),
-)
 _EFFICIENTFORMERV2_L: _Resources = (_FVM_KERNELS, ("a92de90055b116562f85322e596494829e54d86c56471652e3c07ed39957c92a",))
 
 
@@ -247,6 +243,85 @@ _DEIM_X_COCO_KERNELS = (
     "fvm_conv@f1d064e539e1:sm_120",
 )
 _RIFE_4_26_KERNELS = ("cudnn_hacc@cudnn92400", "hitnet_conv@e5637e8a93cf:sm_120")
+
+
+_RTMPOSE_KERNELS = (*_FVM_KERNELS, "pose_warp@1589e39c4cb2:sm_120")
+_VITPOSE_KERNELS = ("fvm_conv@f1d064e539e1:sm_120", "torch_ln@14774effda82:sm_120")
+_DWPOSE_L_384_CROPS: _Resources = (
+    _RTMPOSE_KERNELS,
+    ("2438fd992e6561cb559defa6448c7464457c3a3ef20e372a524f34a15af40706",),
+)
+_TORCH_214_NATIVE_OMP_UNSET_THREADS_8: _HostRuntime = (
+    "2.14.1+cu130",
+    _RTX_5060_TI,
+    "native",
+    None,
+    None,
+    None,
+    None,
+    8,
+)
+_TORCH_214_NATIVE_OMP_2_THREADS_2: _HostRuntime = ("2.14.1+cu130", _RTX_5060_TI, "native", None, None, None, "2", 2)
+_DWPOSE_S_CROPS: _Resources = (
+    _RTMPOSE_KERNELS,
+    ("3fd922c87ac2fb1f3b5045d73c6c697843922ecae6088002752e1cd48779a5fc",),
+)
+_DWPOSE_T_CROPS: _Resources = (
+    _RTMPOSE_KERNELS,
+    ("dcf277bf6ba4563d5ce7b1bede0f78fd5fcd518128b8f38cdf3d74e100addc51",),
+)
+_HRNET_W32_CROPS: _Resources = (
+    _HRNET_W32_KERNELS,
+    ("81c58e403a1ba13a741eb02ba790b5b78bff2a45a9390feebf875f43b8502c8f",),
+)
+_RTMPOSE_M_HALPE26_CROPS: _Resources = (
+    _RTMPOSE_KERNELS,
+    ("4d3e73ddd31222b7b0db36caeda396af1d7630c3b5a60451bdfa99a79e8dbb90",),
+)
+_RTMPOSE_M_CROPS: _Resources = (
+    _RTMPOSE_KERNELS,
+    ("e48f03d0cfe1285ee8b6d3457ac3ce33a4594a92b080053ab1ec4a7e300975f2",),
+)
+_RTMPOSE_S_FACE6_CROPS: _Resources = (
+    _RTMPOSE_KERNELS,
+    ("d779fdefe9e74ce87aa0bccbc57954067cb789ef591c956a15d630a7887774c8",),
+)
+_RTMPOSE_S_HALPE26_CROPS: _Resources = (
+    _RTMPOSE_KERNELS,
+    ("7f1341650e9360d737dc7cb29193296625f2e93f9fba40850b13407b0d1e817c",),
+)
+_RTMPOSE_S_CROPS: _Resources = (
+    _RTMPOSE_KERNELS,
+    ("acd4a1efd8f01669cadd699ce0cceeebfc0f57a008074858e0d3063110c73c94",),
+)
+_RTMPOSE_T_FACE6_CROPS: _Resources = (
+    _RTMPOSE_KERNELS,
+    ("df79d9a59eeec3583350bea89d4b59667ed4445d9eb6586344b143ab26f02147",),
+)
+_RTMPOSE_T_HALPE26_CROPS: _Resources = (
+    _RTMPOSE_KERNELS,
+    ("6020f8a6746639c0144eb979df0be0baa707af428d0e20a2db8991cf7452e5d6",),
+)
+_RTMPOSE_T_CROPS: _Resources = (
+    _RTMPOSE_KERNELS,
+    ("026a1439c5695f74f2e6e744427fc8190b57d630923eb772c1e9b4409a036f2f",),
+)
+_RTMW_M_CROPS: _Resources = (
+    _RTMPOSE_KERNELS,
+    ("6c481e4f9d3bed228984cf274289378151332ac7932812ad16de77749ae2cfaf",),
+)
+_VITPOSE_BASE_SIMPLE_CROPS: _Resources = (
+    _VITPOSE_KERNELS,
+    ("85375373893ddd3641f3912821073e53f5435f9e966e1dca59d004454bfe4fdf",),
+)
+_VITPOSE_BASE_CROPS: _Resources = (
+    _VITPOSE_KERNELS,
+    ("cd9a4e6cefc33c51ddcc32dd509fc4114b5845256463a69a10ea2dfde402b2f8",),
+)
+_VITPOSE_PLUS_SMALL_CROPS: _Resources = (
+    _VITPOSE_KERNELS,
+    ("f7bad8ed09eeeb2a7de6b38faaa8a88d07838e23e9c06a2a782099bca7467cb9",),
+)
 
 
 def _profiles(resources: _Resources, *runtimes: _HostRuntime) -> tuple[_Profile, ...]:
@@ -721,81 +796,15 @@ APPROVED: dict[MeasuredKey, tuple[_Profile, ...]] = {
     ("docling-figure-classifier-v2.5@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
         (_FVM_KERNELS, ("6bf1e44d6bce316dcade6eb9929d8f8d23b6e8d9d29062b3b4011cff87c7c3cd",)), _TORCH_214_NATIVE
     ),
-    # rtmpose-t-face6@1 1080x1920. Deltas: -0.503 ms (2.879 -> 2.376; res 184 -> 212 MB).
-    # Rows in the maintainers' log: kgap/ga_batch.jsonl
-    (
-        "rtmpose-t-face6@1",
-        "kernels",
-        "float16",
-        "pose-boxes",
-        (("f32-chw-contiguous", (3, 1080, 1920)), ("f32-p4-cuda-contiguous", (15, 4))),
-    ): _profiles(
-        (
-            (
-                "cudnn_hacc@cudnn92400",
-                "fvm_conv@f1d064e539e1:sm_120",
-                "fvm_extra@3208ce525a91:sm_120",
-                "fvm_mb@720dd3f29bf7:sm_120",
-                "fvm_r3@f54eb890e23c:sm_120",
-                "pose_warp@1589e39c4cb2:sm_120",
-            ),
-            ("df79d9a59eeec3583350bea89d4b59667ed4445d9eb6586344b143ab26f02147",),
-        ),
-        _TORCH_214_NATIVE,
-    ),
     # focalnet_base_srf.ms_in1k@1 224x224. Deltas: -6.368 ms (11.467 -> 5.099; res 298 -> 460 MB).
     # Rows in the maintainers' log: kgap/ga_batch.jsonl
     ("focalnet_base_srf.ms_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
         (_FVM_KERNELS, ("05a7ff7cda7eeb0e9d37f4949fea9dbda64f754ed55bb7465b929c49b32fb155",)), _TORCH_214_NATIVE
     ),
-    # rtmpose-t-halpe26@1 1080x1920. Deltas: -0.984 ms (2.863 -> 1.879; res 154 -> 186 MB).
-    # Rows in the maintainers' log: kgap/ga_batch.jsonl
-    (
-        "rtmpose-t-halpe26@1",
-        "kernels",
-        "float16",
-        "pose-boxes",
-        (("f32-chw-contiguous", (3, 1080, 1920)), ("f32-p4-cuda-contiguous", (15, 4))),
-    ): _profiles(
-        (
-            (
-                "cudnn_hacc@cudnn92400",
-                "fvm_conv@f1d064e539e1:sm_120",
-                "fvm_extra@3208ce525a91:sm_120",
-                "fvm_mb@720dd3f29bf7:sm_120",
-                "fvm_r3@f54eb890e23c:sm_120",
-                "pose_warp@1589e39c4cb2:sm_120",
-            ),
-            ("6020f8a6746639c0144eb979df0be0baa707af428d0e20a2db8991cf7452e5d6",),
-        ),
-        _TORCH_214_NATIVE,
-    ),
     # zipdepth-base-npu@1 994x1482. Deltas: -1.131 ms (2.340 -> 1.209; res 118 -> 146 MB).
     # Rows in the maintainers' log: kgap/ga_batch.jsonl
     ("zipdepth-base-npu@1", "kernels", "float16", "f32-bchw-contiguous", (994, 1482)): _profiles(
         (("fvm_conv@f1d064e539e1:sm_120",), ("627c04fda584133ead4310074884a4a037061b4c01ba86e73e492ea30fab570d",)),
-        _TORCH_214_NATIVE,
-    ),
-    # rtmpose-s-face6@1 1080x1920. Deltas: -0.561 ms (3.066 -> 2.505; res 216 -> 250 MB).
-    # Rows in the maintainers' log: kgap/ga_batch.jsonl
-    (
-        "rtmpose-s-face6@1",
-        "kernels",
-        "float16",
-        "pose-boxes",
-        (("f32-chw-contiguous", (3, 1080, 1920)), ("f32-p4-cuda-contiguous", (15, 4))),
-    ): _profiles(
-        (
-            (
-                "cudnn_hacc@cudnn92400",
-                "fvm_conv@f1d064e539e1:sm_120",
-                "fvm_extra@3208ce525a91:sm_120",
-                "fvm_mb@720dd3f29bf7:sm_120",
-                "fvm_r3@f54eb890e23c:sm_120",
-                "pose_warp@1589e39c4cb2:sm_120",
-            ),
-            ("d779fdefe9e74ce87aa0bccbc57954067cb789ef591c956a15d630a7887774c8",),
-        ),
         _TORCH_214_NATIVE,
     ),
     # focalnet_base_lrf.ms_in1k@1 224x224. Deltas: -6.740 ms (12.290 -> 5.550; res 300 -> 464 MB).
@@ -812,116 +821,6 @@ APPROVED: dict[MeasuredKey, tuple[_Profile, ...]] = {
                 "3580978602f309c3554508dd85d4fe09b73a7e0d80d7f9e63258f5b72c390c69",
                 "e8d6e7c5d264507e40e58a655779059d616b20d7441ea22047d829eb3931989c",
             ),
-        ),
-        _TORCH_214_NATIVE,
-    ),
-    # dwpose-s@1 1080x1920. Deltas: -0.774 ms (3.042 -> 2.268; res 176 -> 198 MB).
-    # Rows in the maintainers' log: kgap/ga_batch.jsonl
-    (
-        "dwpose-s@1",
-        "kernels",
-        "float16",
-        "pose-boxes",
-        (("f32-chw-contiguous", (3, 1080, 1920)), ("f32-p4-cuda-contiguous", (15, 4))),
-    ): _profiles(
-        (
-            (
-                "cudnn_hacc@cudnn92400",
-                "fvm_conv@f1d064e539e1:sm_120",
-                "fvm_extra@3208ce525a91:sm_120",
-                "fvm_mb@720dd3f29bf7:sm_120",
-                "fvm_r3@f54eb890e23c:sm_120",
-                "pose_warp@1589e39c4cb2:sm_120",
-            ),
-            ("3fd922c87ac2fb1f3b5045d73c6c697843922ecae6088002752e1cd48779a5fc",),
-        ),
-        _TORCH_214_NATIVE,
-    ),
-    # rtmpose-s@1 1080x1920. Deltas: -1.030 ms (3.044 -> 2.014; res 160 -> 210 MB).
-    # Rows in the maintainers' log: kgap/ga_batch.jsonl
-    (
-        "rtmpose-s@1",
-        "kernels",
-        "float16",
-        "pose-boxes",
-        (("f32-chw-contiguous", (3, 1080, 1920)), ("f32-p4-cuda-contiguous", (15, 4))),
-    ): _profiles(
-        (
-            (
-                "cudnn_hacc@cudnn92400",
-                "fvm_conv@f1d064e539e1:sm_120",
-                "fvm_extra@3208ce525a91:sm_120",
-                "fvm_mb@720dd3f29bf7:sm_120",
-                "fvm_r3@f54eb890e23c:sm_120",
-                "pose_warp@1589e39c4cb2:sm_120",
-            ),
-            ("acd4a1efd8f01669cadd699ce0cceeebfc0f57a008074858e0d3063110c73c94",),
-        ),
-        _TORCH_214_NATIVE,
-    ),
-    # rtmpose-m@1 1080x1920. Deltas: 3.588 -> 3.002 ms (peak alloc 147 -> 111 MiB), bit-identical.
-    # Rows in the maintainers' log: kgap_trt/LOG.md (149)
-    (
-        "rtmpose-m@1",
-        "kernels",
-        "float16",
-        "pose-boxes",
-        (("f32-chw-contiguous", (3, 1080, 1920)), ("f32-p4-cuda-contiguous", (15, 4))),
-    ): _profiles(
-        (
-            (
-                "cudnn_hacc@cudnn92400",
-                "fvm_conv@f1d064e539e1:sm_120",
-                "fvm_extra@3208ce525a91:sm_120",
-                "fvm_mb@720dd3f29bf7:sm_120",
-                "fvm_r3@f54eb890e23c:sm_120",
-                "pose_warp@1589e39c4cb2:sm_120",
-            ),
-            ("e48f03d0cfe1285ee8b6d3457ac3ce33a4594a92b080053ab1ec4a7e300975f2",),
-        ),
-        _TORCH_214_NATIVE,
-    ),
-    # rtmpose-m-halpe26@1 1080x1920. Deltas: 3.592 -> 3.017 ms (peak alloc 148 -> 111 MiB), bit-identical.
-    # Rows in the maintainers' log: kgap_trt/LOG.md (149)
-    (
-        "rtmpose-m-halpe26@1",
-        "kernels",
-        "float16",
-        "pose-boxes",
-        (("f32-chw-contiguous", (3, 1080, 1920)), ("f32-p4-cuda-contiguous", (15, 4))),
-    ): _profiles(
-        (
-            (
-                "cudnn_hacc@cudnn92400",
-                "fvm_conv@f1d064e539e1:sm_120",
-                "fvm_extra@3208ce525a91:sm_120",
-                "fvm_mb@720dd3f29bf7:sm_120",
-                "fvm_r3@f54eb890e23c:sm_120",
-                "pose_warp@1589e39c4cb2:sm_120",
-            ),
-            ("4d3e73ddd31222b7b0db36caeda396af1d7630c3b5a60451bdfa99a79e8dbb90",),
-        ),
-        _TORCH_214_NATIVE,
-    ),
-    # rtmpose-s-halpe26@1 1080x1920. Deltas: -1.022 ms (3.036 -> 2.014; res 166 -> 210 MB).
-    # Rows in the maintainers' log: kgap/ga_batch.jsonl
-    (
-        "rtmpose-s-halpe26@1",
-        "kernels",
-        "float16",
-        "pose-boxes",
-        (("f32-chw-contiguous", (3, 1080, 1920)), ("f32-p4-cuda-contiguous", (15, 4))),
-    ): _profiles(
-        (
-            (
-                "cudnn_hacc@cudnn92400",
-                "fvm_conv@f1d064e539e1:sm_120",
-                "fvm_extra@3208ce525a91:sm_120",
-                "fvm_mb@720dd3f29bf7:sm_120",
-                "fvm_r3@f54eb890e23c:sm_120",
-                "pose_warp@1589e39c4cb2:sm_120",
-            ),
-            ("7f1341650e9360d737dc7cb29193296625f2e93f9fba40850b13407b0d1e817c",),
         ),
         _TORCH_214_NATIVE,
     ),
@@ -942,28 +841,6 @@ APPROVED: dict[MeasuredKey, tuple[_Profile, ...]] = {
     ),
     ("rf-detr-seg-n-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
         (_RF_DETR_SEG_XL_COCO_KERNELS, ("a44613a4ecd6b5ba61a62002c600b0b6cb7a9da2936a45317ec4b62c635fb99b",)),
-        _TORCH_214_NATIVE,
-    ),
-    # dwpose-t@1 1080x1920. Deltas: -0.707 ms (2.814 -> 2.107; res 154 -> 180 MB).
-    # Rows in the maintainers' log: kgap/ga_batch.jsonl
-    (
-        "dwpose-t@1",
-        "kernels",
-        "float16",
-        "pose-boxes",
-        (("f32-chw-contiguous", (3, 1080, 1920)), ("f32-p4-cuda-contiguous", (15, 4))),
-    ): _profiles(
-        (
-            (
-                "cudnn_hacc@cudnn92400",
-                "fvm_conv@f1d064e539e1:sm_120",
-                "fvm_extra@3208ce525a91:sm_120",
-                "fvm_mb@720dd3f29bf7:sm_120",
-                "fvm_r3@f54eb890e23c:sm_120",
-                "pose_warp@1589e39c4cb2:sm_120",
-            ),
-            ("dcf277bf6ba4563d5ce7b1bede0f78fd5fcd518128b8f38cdf3d74e100addc51",),
-        ),
         _TORCH_214_NATIVE,
     ),
     # coatnet_2_rw_224.sw_in12k_ft_in1k@1 224x224. Deltas: -6.223 ms (10.347 -> 4.124; res 232 -> 436 MB).
@@ -998,28 +875,6 @@ APPROVED: dict[MeasuredKey, tuple[_Profile, ...]] = {
     # Rows in the maintainers' log: kgap/ga_batch.jsonl
     ("shvit_s4.in1k@1", "kernels", "float16", "f32-bchw-contiguous", (256, 256)): _profiles(
         (_FVM_KERNELS, ("5be4002f0bb6bde3bd57774b91357d5687f43b4dd780c71fd59c1523938f1b47",)), _TORCH_214_NATIVE
-    ),
-    # rtmpose-t@1 1080x1920. Deltas: -0.969 ms (2.841 -> 1.872; res 154 -> 186 MB).
-    # Rows in the maintainers' log: kgap/ga_batch.jsonl
-    (
-        "rtmpose-t@1",
-        "kernels",
-        "float16",
-        "pose-boxes",
-        (("f32-chw-contiguous", (3, 1080, 1920)), ("f32-p4-cuda-contiguous", (15, 4))),
-    ): _profiles(
-        (
-            (
-                "cudnn_hacc@cudnn92400",
-                "fvm_conv@f1d064e539e1:sm_120",
-                "fvm_extra@3208ce525a91:sm_120",
-                "fvm_mb@720dd3f29bf7:sm_120",
-                "fvm_r3@f54eb890e23c:sm_120",
-                "pose_warp@1589e39c4cb2:sm_120",
-            ),
-            ("026a1439c5695f74f2e6e744427fc8190b57d630923eb772c1e9b4409a036f2f",),
-        ),
-        _TORCH_214_NATIVE,
     ),
     # focalnet_tiny_lrf.ms_in1k@1 224x224. Deltas: -3.999 ms (6.510 -> 2.511; res 130 -> 204 MB).
     # Rows in the maintainers' log: kgap/ga_batch.jsonl
@@ -1183,15 +1038,6 @@ APPROVED: dict[MeasuredKey, tuple[_Profile, ...]] = {
         "stereo-pair",
         (("f32-bchw-contiguous", (1, 3, 384, 640)), ("f32-bchw-contiguous", (1, 3, 384, 640))),
     ): _profiles(_HITNET_MIDDLEBURY, _TORCH_214_ASYNC),
-    # RTMPose-T, five person boxes. Request-15 deltas: -15.324, -10.711, -10.343, -12.267 ms.
-    # Receipt SHA-256 c973de6f90dc63d64c6f0b89b4a2f584282a63cae54d6a51639bc11a41486a21.
-    (
-        "rtmpose-t@1",
-        "kernels",
-        "float16",
-        "pose-boxes",
-        (("f32-chw-contiguous", (3, 480, 640)), ("f32-p4-cuda-contiguous", (5, 4))),
-    ): _profiles(_RTMPOSE_T, _TORCH_214_NATIVE),
     # NeuFlow v2 Things. Request-15 deltas: -95.982, -79.328 ms.
     # Receipt SHA-256 a4895ec1f3b4361f427dcef3a1f73103870c0b4ad44691690aa8026c03d7b3dc.
     (
@@ -2856,15 +2702,6 @@ APPROVED: dict[MeasuredKey, tuple[_Profile, ...]] = {
     ): _profiles(
         (_FVM_BINARIES, ("d4bfd842224cbb99de09acc3325e81ac5b7e8725c8fbdab152305e5d934bfe4a",)), _TORCH_214_NATIVE
     ),
-    (
-        "hrnet-w32@1",
-        "kernels",
-        "float16",
-        "pose-boxes",
-        (("f32-chw-contiguous", (3, 1080, 1920)), ("f32-p4-cuda-contiguous", (15, 4))),
-    ): _profiles(
-        (_HRNET_W32_KERNELS, ("81c58e403a1ba13a741eb02ba790b5b78bff2a45a9390feebf875f43b8502c8f",)), _TORCH_214_NATIVE
-    ),
     # any2full-s@1 994x1482 + 1/8 depth prompt. Deltas: 9.739 -> 8.07 ms (1.21x), peak alloc 182 -> 167 MiB.
     (
         "any2full-s@1",
@@ -3049,6 +2886,433 @@ APPROVED: dict[MeasuredKey, tuple[_Profile, ...]] = {
         ),
         _TORCH_214_NATIVE,
     ),
+    # Top-down crops checked in both orders, then in repeated 15-request public runs.
+    # Exact replay and lower steady and cumulative latency.
+    # Receipt SHA-256 f25b80afe30d35224ed2c20d08917ca16df3842b15321fecefc38d4589b29d66.
+    (
+        "dwpose-l-384@1",
+        "kernels",
+        "float16",
+        "pose-boxes",
+        (("f32-chw-contiguous", (3, 720, 1280)), ("f32-p4-cuda-contiguous", (1, 4))),
+    ): _profiles(
+        _DWPOSE_L_384_CROPS, _TORCH_214_NATIVE_OMP_UNSET_THREADS_8, _TORCH_214_NATIVE_OMP_2_THREADS_2, _TORCH_214_NATIVE
+    ),
+    (
+        "dwpose-l-384@1",
+        "kernels",
+        "float16",
+        "pose-boxes",
+        (("f32-chw-contiguous", (3, 1080, 1920)), ("f32-p4-cuda-contiguous", (1, 4))),
+    ): _profiles(
+        _DWPOSE_L_384_CROPS, _TORCH_214_NATIVE_OMP_UNSET_THREADS_8, _TORCH_214_NATIVE_OMP_2_THREADS_2, _TORCH_214_NATIVE
+    ),
+    (
+        "dwpose-s@1",
+        "kernels",
+        "float16",
+        "pose-boxes",
+        (("f32-chw-contiguous", (3, 1080, 1920)), ("f32-p4-cuda-contiguous", (15, 4))),
+    ): _profiles(
+        _DWPOSE_S_CROPS, _TORCH_214_NATIVE, _TORCH_214_NATIVE_OMP_UNSET_THREADS_8, _TORCH_214_NATIVE_OMP_2_THREADS_2
+    ),
+    (
+        "dwpose-t@1",
+        "kernels",
+        "float16",
+        "pose-boxes",
+        (("f32-chw-contiguous", (3, 1080, 1920)), ("f32-p4-cuda-contiguous", (15, 4))),
+    ): _profiles(
+        _DWPOSE_T_CROPS, _TORCH_214_NATIVE, _TORCH_214_NATIVE_OMP_UNSET_THREADS_8, _TORCH_214_NATIVE_OMP_2_THREADS_2
+    ),
+    (
+        "hrnet-w32@1",
+        "kernels",
+        "float16",
+        "pose-boxes",
+        (("f32-chw-contiguous", (3, 720, 1280)), ("f32-p4-cuda-contiguous", (1, 4))),
+    ): _profiles(
+        _HRNET_W32_CROPS, _TORCH_214_NATIVE_OMP_UNSET_THREADS_8, _TORCH_214_NATIVE_OMP_2_THREADS_2, _TORCH_214_NATIVE
+    ),
+    (
+        "hrnet-w32@1",
+        "kernels",
+        "float16",
+        "pose-boxes",
+        (("f32-chw-contiguous", (3, 720, 1280)), ("f32-p4-cuda-contiguous", (5, 4))),
+    ): _profiles(
+        _HRNET_W32_CROPS, _TORCH_214_NATIVE_OMP_UNSET_THREADS_8, _TORCH_214_NATIVE_OMP_2_THREADS_2, _TORCH_214_NATIVE
+    ),
+    (
+        "hrnet-w32@1",
+        "kernels",
+        "float16",
+        "pose-boxes",
+        (("f32-chw-contiguous", (3, 720, 1280)), ("f32-p4-cuda-contiguous", (10, 4))),
+    ): _profiles(
+        _HRNET_W32_CROPS, _TORCH_214_NATIVE_OMP_UNSET_THREADS_8, _TORCH_214_NATIVE_OMP_2_THREADS_2, _TORCH_214_NATIVE
+    ),
+    (
+        "hrnet-w32@1",
+        "kernels",
+        "float16",
+        "pose-boxes",
+        (("f32-chw-contiguous", (3, 1080, 1920)), ("f32-p4-cuda-contiguous", (1, 4))),
+    ): _profiles(
+        _HRNET_W32_CROPS, _TORCH_214_NATIVE_OMP_UNSET_THREADS_8, _TORCH_214_NATIVE_OMP_2_THREADS_2, _TORCH_214_NATIVE
+    ),
+    (
+        "hrnet-w32@1",
+        "kernels",
+        "float16",
+        "pose-boxes",
+        (("f32-chw-contiguous", (3, 1080, 1920)), ("f32-p4-cuda-contiguous", (3, 4))),
+    ): _profiles(_HRNET_W32_CROPS, _TORCH_214_NATIVE),
+    (
+        "hrnet-w32@1",
+        "kernels",
+        "float16",
+        "pose-boxes",
+        (("f32-chw-contiguous", (3, 1080, 1920)), ("f32-p4-cuda-contiguous", (5, 4))),
+    ): _profiles(
+        _HRNET_W32_CROPS, _TORCH_214_NATIVE_OMP_UNSET_THREADS_8, _TORCH_214_NATIVE_OMP_2_THREADS_2, _TORCH_214_NATIVE
+    ),
+    (
+        "hrnet-w32@1",
+        "kernels",
+        "float16",
+        "pose-boxes",
+        (("f32-chw-contiguous", (3, 1080, 1920)), ("f32-p4-cuda-contiguous", (10, 4))),
+    ): _profiles(_HRNET_W32_CROPS, _TORCH_214_NATIVE),
+    (
+        "hrnet-w32@1",
+        "kernels",
+        "float16",
+        "pose-boxes",
+        (("f32-chw-contiguous", (3, 1080, 1920)), ("f32-p4-cuda-contiguous", (15, 4))),
+    ): _profiles(_HRNET_W32_CROPS, _TORCH_214_NATIVE),
+    (
+        "rtmpose-m-halpe26@1",
+        "kernels",
+        "float16",
+        "pose-boxes",
+        (("f32-chw-contiguous", (3, 1080, 1920)), ("f32-p4-cuda-contiguous", (15, 4))),
+    ): _profiles(_RTMPOSE_M_HALPE26_CROPS, _TORCH_214_NATIVE),
+    (
+        "rtmpose-m@1",
+        "kernels",
+        "float16",
+        "pose-boxes",
+        (("f32-chw-contiguous", (3, 720, 1280)), ("f32-p4-cuda-contiguous", (1, 4))),
+    ): _profiles(
+        _RTMPOSE_M_CROPS, _TORCH_214_NATIVE_OMP_UNSET_THREADS_8, _TORCH_214_NATIVE_OMP_2_THREADS_2, _TORCH_214_NATIVE
+    ),
+    (
+        "rtmpose-m@1",
+        "kernels",
+        "float16",
+        "pose-boxes",
+        (("f32-chw-contiguous", (3, 720, 1280)), ("f32-p4-cuda-contiguous", (5, 4))),
+    ): _profiles(
+        _RTMPOSE_M_CROPS, _TORCH_214_NATIVE_OMP_UNSET_THREADS_8, _TORCH_214_NATIVE_OMP_2_THREADS_2, _TORCH_214_NATIVE
+    ),
+    (
+        "rtmpose-m@1",
+        "kernels",
+        "float16",
+        "pose-boxes",
+        (("f32-chw-contiguous", (3, 720, 1280)), ("f32-p4-cuda-contiguous", (10, 4))),
+    ): _profiles(_RTMPOSE_M_CROPS, _TORCH_214_NATIVE_OMP_2_THREADS_2),
+    (
+        "rtmpose-m@1",
+        "kernels",
+        "float16",
+        "pose-boxes",
+        (("f32-chw-contiguous", (3, 1080, 1920)), ("f32-p4-cuda-contiguous", (1, 4))),
+    ): _profiles(
+        _RTMPOSE_M_CROPS, _TORCH_214_NATIVE_OMP_UNSET_THREADS_8, _TORCH_214_NATIVE_OMP_2_THREADS_2, _TORCH_214_NATIVE
+    ),
+    (
+        "rtmpose-m@1",
+        "kernels",
+        "float16",
+        "pose-boxes",
+        (("f32-chw-contiguous", (3, 1080, 1920)), ("f32-p4-cuda-contiguous", (3, 4))),
+    ): _profiles(_RTMPOSE_M_CROPS, _TORCH_214_NATIVE),
+    (
+        "rtmpose-m@1",
+        "kernels",
+        "float16",
+        "pose-boxes",
+        (("f32-chw-contiguous", (3, 1080, 1920)), ("f32-p4-cuda-contiguous", (5, 4))),
+    ): _profiles(
+        _RTMPOSE_M_CROPS, _TORCH_214_NATIVE_OMP_UNSET_THREADS_8, _TORCH_214_NATIVE_OMP_2_THREADS_2, _TORCH_214_NATIVE
+    ),
+    (
+        "rtmpose-m@1",
+        "kernels",
+        "float16",
+        "pose-boxes",
+        (("f32-chw-contiguous", (3, 1080, 1920)), ("f32-p4-cuda-contiguous", (10, 4))),
+    ): _profiles(_RTMPOSE_M_CROPS, _TORCH_214_NATIVE),
+    (
+        "rtmpose-m@1",
+        "kernels",
+        "float16",
+        "pose-boxes",
+        (("f32-chw-contiguous", (3, 1080, 1920)), ("f32-p4-cuda-contiguous", (15, 4))),
+    ): _profiles(_RTMPOSE_M_CROPS, _TORCH_214_NATIVE),
+    (
+        "rtmpose-s-face6@1",
+        "kernels",
+        "float16",
+        "pose-boxes",
+        (("f32-chw-contiguous", (3, 1080, 1920)), ("f32-p4-cuda-contiguous", (15, 4))),
+    ): _profiles(_RTMPOSE_S_FACE6_CROPS, _TORCH_214_NATIVE),
+    (
+        "rtmpose-s-halpe26@1",
+        "kernels",
+        "float16",
+        "pose-boxes",
+        (("f32-chw-contiguous", (3, 1080, 1920)), ("f32-p4-cuda-contiguous", (15, 4))),
+    ): _profiles(
+        _RTMPOSE_S_HALPE26_CROPS,
+        _TORCH_214_NATIVE,
+        _TORCH_214_NATIVE_OMP_UNSET_THREADS_8,
+        _TORCH_214_NATIVE_OMP_2_THREADS_2,
+    ),
+    (
+        "rtmpose-s@1",
+        "kernels",
+        "float16",
+        "pose-boxes",
+        (("f32-chw-contiguous", (3, 1080, 1920)), ("f32-p4-cuda-contiguous", (1, 4))),
+    ): _profiles(_RTMPOSE_S_CROPS, _TORCH_214_NATIVE),
+    (
+        "rtmpose-s@1",
+        "kernels",
+        "float16",
+        "pose-boxes",
+        (("f32-chw-contiguous", (3, 1080, 1920)), ("f32-p4-cuda-contiguous", (3, 4))),
+    ): _profiles(_RTMPOSE_S_CROPS, _TORCH_214_NATIVE),
+    (
+        "rtmpose-s@1",
+        "kernels",
+        "float16",
+        "pose-boxes",
+        (("f32-chw-contiguous", (3, 1080, 1920)), ("f32-p4-cuda-contiguous", (5, 4))),
+    ): _profiles(_RTMPOSE_S_CROPS, _TORCH_214_NATIVE),
+    (
+        "rtmpose-s@1",
+        "kernels",
+        "float16",
+        "pose-boxes",
+        (("f32-chw-contiguous", (3, 1080, 1920)), ("f32-p4-cuda-contiguous", (10, 4))),
+    ): _profiles(_RTMPOSE_S_CROPS, _TORCH_214_NATIVE),
+    (
+        "rtmpose-s@1",
+        "kernels",
+        "float16",
+        "pose-boxes",
+        (("f32-chw-contiguous", (3, 1080, 1920)), ("f32-p4-cuda-contiguous", (15, 4))),
+    ): _profiles(
+        _RTMPOSE_S_CROPS, _TORCH_214_NATIVE, _TORCH_214_NATIVE_OMP_UNSET_THREADS_8, _TORCH_214_NATIVE_OMP_2_THREADS_2
+    ),
+    (
+        "rtmpose-t-face6@1",
+        "kernels",
+        "float16",
+        "pose-boxes",
+        (("f32-chw-contiguous", (3, 1080, 1920)), ("f32-p4-cuda-contiguous", (15, 4))),
+    ): _profiles(_RTMPOSE_T_FACE6_CROPS, _TORCH_214_NATIVE),
+    (
+        "rtmpose-t-halpe26@1",
+        "kernels",
+        "float16",
+        "pose-boxes",
+        (("f32-chw-contiguous", (3, 1080, 1920)), ("f32-p4-cuda-contiguous", (15, 4))),
+    ): _profiles(
+        _RTMPOSE_T_HALPE26_CROPS,
+        _TORCH_214_NATIVE,
+        _TORCH_214_NATIVE_OMP_UNSET_THREADS_8,
+        _TORCH_214_NATIVE_OMP_2_THREADS_2,
+    ),
+    (
+        "rtmpose-t@1",
+        "kernels",
+        "float16",
+        "pose-boxes",
+        (("f32-chw-contiguous", (3, 480, 640)), ("f32-p4-cuda-contiguous", (5, 4))),
+    ): _profiles(
+        _RTMPOSE_T_CROPS, _TORCH_214_NATIVE, _TORCH_214_NATIVE_OMP_UNSET_THREADS_8, _TORCH_214_NATIVE_OMP_2_THREADS_2
+    ),
+    (
+        "rtmpose-t@1",
+        "kernels",
+        "float16",
+        "pose-boxes",
+        (("f32-chw-contiguous", (3, 720, 1280)), ("f32-p4-cuda-contiguous", (1, 4))),
+    ): _profiles(
+        _RTMPOSE_T_CROPS, _TORCH_214_NATIVE_OMP_UNSET_THREADS_8, _TORCH_214_NATIVE_OMP_2_THREADS_2, _TORCH_214_NATIVE
+    ),
+    (
+        "rtmpose-t@1",
+        "kernels",
+        "float16",
+        "pose-boxes",
+        (("f32-chw-contiguous", (3, 720, 1280)), ("f32-p4-cuda-contiguous", (5, 4))),
+    ): _profiles(
+        _RTMPOSE_T_CROPS, _TORCH_214_NATIVE_OMP_UNSET_THREADS_8, _TORCH_214_NATIVE_OMP_2_THREADS_2, _TORCH_214_NATIVE
+    ),
+    (
+        "rtmpose-t@1",
+        "kernels",
+        "float16",
+        "pose-boxes",
+        (("f32-chw-contiguous", (3, 720, 1280)), ("f32-p4-cuda-contiguous", (10, 4))),
+    ): _profiles(
+        _RTMPOSE_T_CROPS, _TORCH_214_NATIVE_OMP_UNSET_THREADS_8, _TORCH_214_NATIVE_OMP_2_THREADS_2, _TORCH_214_NATIVE
+    ),
+    (
+        "rtmpose-t@1",
+        "kernels",
+        "float16",
+        "pose-boxes",
+        (("f32-chw-contiguous", (3, 1080, 1920)), ("f32-p4-cuda-contiguous", (1, 4))),
+    ): _profiles(
+        _RTMPOSE_T_CROPS, _TORCH_214_NATIVE_OMP_UNSET_THREADS_8, _TORCH_214_NATIVE_OMP_2_THREADS_2, _TORCH_214_NATIVE
+    ),
+    (
+        "rtmpose-t@1",
+        "kernels",
+        "float16",
+        "pose-boxes",
+        (("f32-chw-contiguous", (3, 1080, 1920)), ("f32-p4-cuda-contiguous", (3, 4))),
+    ): _profiles(_RTMPOSE_T_CROPS, _TORCH_214_NATIVE),
+    (
+        "rtmpose-t@1",
+        "kernels",
+        "float16",
+        "pose-boxes",
+        (("f32-chw-contiguous", (3, 1080, 1920)), ("f32-p4-cuda-contiguous", (5, 4))),
+    ): _profiles(
+        _RTMPOSE_T_CROPS, _TORCH_214_NATIVE_OMP_UNSET_THREADS_8, _TORCH_214_NATIVE_OMP_2_THREADS_2, _TORCH_214_NATIVE
+    ),
+    (
+        "rtmpose-t@1",
+        "kernels",
+        "float16",
+        "pose-boxes",
+        (("f32-chw-contiguous", (3, 1080, 1920)), ("f32-p4-cuda-contiguous", (10, 4))),
+    ): _profiles(_RTMPOSE_T_CROPS, _TORCH_214_NATIVE),
+    (
+        "rtmpose-t@1",
+        "kernels",
+        "float16",
+        "pose-boxes",
+        (("f32-chw-contiguous", (3, 1080, 1920)), ("f32-p4-cuda-contiguous", (15, 4))),
+    ): _profiles(
+        _RTMPOSE_T_CROPS, _TORCH_214_NATIVE, _TORCH_214_NATIVE_OMP_UNSET_THREADS_8, _TORCH_214_NATIVE_OMP_2_THREADS_2
+    ),
+    (
+        "rtmw-m@1",
+        "kernels",
+        "float16",
+        "pose-boxes",
+        (("f32-chw-contiguous", (3, 720, 1280)), ("f32-p4-cuda-contiguous", (1, 4))),
+    ): _profiles(
+        _RTMW_M_CROPS, _TORCH_214_NATIVE_OMP_UNSET_THREADS_8, _TORCH_214_NATIVE_OMP_2_THREADS_2, _TORCH_214_NATIVE
+    ),
+    (
+        "rtmw-m@1",
+        "kernels",
+        "float16",
+        "pose-boxes",
+        (("f32-chw-contiguous", (3, 720, 1280)), ("f32-p4-cuda-contiguous", (5, 4))),
+    ): _profiles(
+        _RTMW_M_CROPS, _TORCH_214_NATIVE_OMP_UNSET_THREADS_8, _TORCH_214_NATIVE_OMP_2_THREADS_2, _TORCH_214_NATIVE
+    ),
+    (
+        "rtmw-m@1",
+        "kernels",
+        "float16",
+        "pose-boxes",
+        (("f32-chw-contiguous", (3, 1080, 1920)), ("f32-p4-cuda-contiguous", (1, 4))),
+    ): _profiles(
+        _RTMW_M_CROPS, _TORCH_214_NATIVE_OMP_UNSET_THREADS_8, _TORCH_214_NATIVE_OMP_2_THREADS_2, _TORCH_214_NATIVE
+    ),
+    (
+        "rtmw-m@1",
+        "kernels",
+        "float16",
+        "pose-boxes",
+        (("f32-chw-contiguous", (3, 1080, 1920)), ("f32-p4-cuda-contiguous", (5, 4))),
+    ): _profiles(
+        _RTMW_M_CROPS, _TORCH_214_NATIVE_OMP_UNSET_THREADS_8, _TORCH_214_NATIVE_OMP_2_THREADS_2, _TORCH_214_NATIVE
+    ),
+    (
+        "vitpose-base-simple@1",
+        "kernels",
+        "float16",
+        "pose-boxes",
+        (("f32-chw-contiguous", (3, 1080, 1920)), ("f32-p4-cuda-contiguous", (1, 4))),
+    ): _profiles(_VITPOSE_BASE_SIMPLE_CROPS, _TORCH_214_NATIVE),
+    (
+        "vitpose-base-simple@1",
+        "kernels",
+        "float16",
+        "pose-boxes",
+        (("f32-chw-contiguous", (3, 1080, 1920)), ("f32-p4-cuda-contiguous", (3, 4))),
+    ): _profiles(_VITPOSE_BASE_SIMPLE_CROPS, _TORCH_214_NATIVE),
+    (
+        "vitpose-base-simple@1",
+        "kernels",
+        "float16",
+        "pose-boxes",
+        (("f32-chw-contiguous", (3, 1080, 1920)), ("f32-p4-cuda-contiguous", (5, 4))),
+    ): _profiles(_VITPOSE_BASE_SIMPLE_CROPS, _TORCH_214_NATIVE),
+    (
+        "vitpose-base@1",
+        "kernels",
+        "float16",
+        "pose-boxes",
+        (("f32-chw-contiguous", (3, 1080, 1920)), ("f32-p4-cuda-contiguous", (1, 4))),
+    ): _profiles(_VITPOSE_BASE_CROPS, _TORCH_214_NATIVE),
+    (
+        "vitpose-base@1",
+        "kernels",
+        "float16",
+        "pose-boxes",
+        (("f32-chw-contiguous", (3, 1080, 1920)), ("f32-p4-cuda-contiguous", (3, 4))),
+    ): _profiles(_VITPOSE_BASE_CROPS, _TORCH_214_NATIVE),
+    (
+        "vitpose-plus-small@1",
+        "kernels",
+        "float16",
+        "pose-boxes",
+        (("f32-chw-contiguous", (3, 1080, 1920)), ("f32-p4-cuda-contiguous", (1, 4))),
+    ): _profiles(_VITPOSE_PLUS_SMALL_CROPS, _TORCH_214_NATIVE),
+    (
+        "vitpose-plus-small@1",
+        "kernels",
+        "float16",
+        "pose-boxes",
+        (("f32-chw-contiguous", (3, 1080, 1920)), ("f32-p4-cuda-contiguous", (3, 4))),
+    ): _profiles(_VITPOSE_PLUS_SMALL_CROPS, _TORCH_214_NATIVE),
+    (
+        "vitpose-plus-small@1",
+        "kernels",
+        "float16",
+        "pose-boxes",
+        (("f32-chw-contiguous", (3, 1080, 1920)), ("f32-p4-cuda-contiguous", (5, 4))),
+    ): _profiles(_VITPOSE_PLUS_SMALL_CROPS, _TORCH_214_NATIVE),
+    (
+        "vitpose-plus-small@1",
+        "kernels",
+        "float16",
+        "pose-boxes",
+        (("f32-chw-contiguous", (3, 1080, 1920)), ("f32-p4-cuda-contiguous", (10, 4))),
+    ): _profiles(_VITPOSE_PLUS_SMALL_CROPS, _TORCH_214_NATIVE),
 }
 
 # Jetson Orin Nano Super 8 GB (25 W, clocks pinned), torch 2.11, measured with tools/graph_profile_device.py: each

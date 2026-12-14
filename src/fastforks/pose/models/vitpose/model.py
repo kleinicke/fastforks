@@ -32,7 +32,7 @@ from fastforks._core.half import cublas_gemms, fp16_accumulate
 from fastforks._core.patch import override
 from fastforks._core.preprocess import IMAGENET_MEAN, IMAGENET_STD
 from fastforks._core.sampling import grid_sample
-from fastforks.pose._runner import BUCKETS, Forward, Runner, TopDown, in_buckets
+from fastforks.pose._runner import BUCKETS, Forward, Runner, TopDown, direct_capture, in_buckets
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.shared.host_blocks import StreamedModuleList
@@ -49,8 +49,6 @@ if TYPE_CHECKING:
 UPSAMPLE_OUT = 4  # fixed: architecture (heatmaps at 1/4 of the network input)
 GELU = 5  # fixed: fused-GEMM epilogue code of the exact (erf) GELU (`fastforks._optimize.transformer`)
 _MAPPED_CHECKPOINTS = frozenset(("vitpose-plus-large@1", "vitpose-plus-huge@1"))
-# kernels: people per call padded to the next of these, so a CUDA graph per bucket serves every count up to the last
-# (the calls are launch bound there: 192 tokens per person); more people run eagerly in one batch
 
 
 def crop_boxes(boxes: torch.Tensor, height: int, width: int) -> tuple[torch.Tensor, torch.Tensor]:
@@ -259,11 +257,11 @@ def _staged_kernel_block(block: Block, x: torch.Tensor) -> torch.Tensor:
 
 
 class Kernels(Portable):
-    """Our kernels: fused fp16 GEMMs, flash attention, a CUDA graph per person bucket.
+    """Our kernels: fused fp16 GEMMs, flash attention, a CUDA graph per crop batch size.
 
     fvm_conv token GEMMs with bias / GELU / residual epilogues (fp16 accumulation; option `fp32_accumulate`: cuBLAS
     with fp32), flash attention, the cuDNN fp16 channels-last decoder; network + heatmap decoding replay from a CUDA
-    graph per person bucket (`BUCKETS`). Cropping and the mapping to the image run eagerly (one launch each).
+    graph per crop batch size (`in_buckets`). Cropping and the mapping to the image run eagerly (one launch each).
     """
 
     def __init__(self, ctx: Context) -> None:
@@ -284,17 +282,29 @@ class Kernels(Portable):
             if b0.qkv.in_features // b0.heads in flash_hacc.NATIVE_DIMS:
                 flash_hacc.load(ctx.device)
                 self.attn = functools.partial(flash_hacc.attention, tiles=1)
-        self.deconvs = isinstance(self.net.head[0], torch.nn.ConvTranspose2d) and "cudnn_hacc" in libs
+        self.deconvs = []
         after = 1
-        if self.deconvs:  # the classic decoder's deconvolutions with fp16 accumulation
+        head = self.net.head
+        if isinstance(head[0], torch.nn.ConvTranspose2d) and "cudnn_hacc" in libs:
             from fastforks.kernels import cudnn_hacc  # noqa: PLC0415 - kernels only
 
+            for layer in (head[0], head[2]):
+                if (
+                    not isinstance(layer, torch.nn.ConvTranspose2d)
+                    or layer.bias is None
+                    or isinstance(layer.padding, str)
+                ):
+                    msg = "ViTPose classic decoder needs two biased deconvolutions with numeric padding"
+                    raise ValueError(msg)
+                self.deconvs.append((layer.weight, layer.bias[:, None, None], layer.padding, layer.stride))
             cudnn_hacc.load(ctx.device)
             after = cudnn_hacc.capture_after()
-        head = self.net.head
         self.simple: tuple[torch.Tensor, ...] | None = None
         if not self.deconvs and isinstance(head[1], torch.nn.Upsample):  # `_simple_head`
             conv, dev = head[2], ctx.device
+            if not isinstance(conv, torch.nn.Conv2d) or conv.bias is None:
+                msg = "ViTPose simple decoder needs a biased output convolution"
+                raise ValueError(msg)
             w9 = conv.weight.detach().half().permute(0, 2, 3, 1).reshape(conv.out_channels * 9, -1)
             a, b = _shifted_upsample(self.net.gh, dev), _shifted_upsample(self.net.gw, dev)
             self.simple = (w9.t().contiguous(), a, b, conv.bias.detach().float().view(1, -1, 1, 1))
@@ -303,6 +313,7 @@ class Kernels(Portable):
             pixels=BUCKETS[-1] * ctx.params.height * ctx.params.width,
             enabled=not ctx.params.stream,
             capture_after=after,
+            capture_warmup=not direct_capture(ctx),
         )
 
     def _tokens(self, crops: torch.Tensor) -> torch.Tensor:
@@ -325,10 +336,9 @@ class Kernels(Portable):
             return self.net.head(f)
         from fastforks.kernels.cudnn_hacc import deconv_half_acc  # noqa: PLC0415 - kernels only
 
-        head = self.net.head
-        for m in (head[0], head[2]):
-            f = deconv_half_acc(f, m.weight, m.padding, m.stride).add_(m.bias[:, None, None]).relu_()
-        return head[4](f)
+        for weight, bias, padding, stride in self.deconvs:
+            f = deconv_half_acc(f, weight, padding, stride).add_(bias).relu_()
+        return self.net.head[4](f)
 
     def _decoded(self, crops: torch.Tensor) -> torch.Tensor:
         """`[P, K, 3]` float32 (x, y in heatmap pixels after DARK, score) of crops in [0, 1] at the network size."""
@@ -350,7 +360,7 @@ class Kernels(Portable):
         self.graphs.release()
 
     def people(self, crops: torch.Tensor, centre: torch.Tensor, size: torch.Tensor) -> dict[str, torch.Tensor]:
-        """The graphed network and decoding per person bucket, mapped back to the input."""
+        """The graphed network and decoding per crop batch size, mapped back to the input."""
         a: Params = self.ctx.params
         out = in_buckets(self.graphs, crops)
         h, w = a.height // UPSAMPLE_OUT, a.width // UPSAMPLE_OUT

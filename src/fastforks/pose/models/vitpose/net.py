@@ -69,7 +69,7 @@ class ViTPose(nn.Module):
         self.blocks = nn.ModuleList(Block(a) for _ in range(a.depth))
         self.norm = nn.LayerNorm(a.dim, eps=EPS)
         if a.decoder == "classic":
-            self.head: nn.Module = nn.Sequential(
+            self.head = nn.Sequential(
                 nn.ConvTranspose2d(a.dim, DECONV, 4, 2, 1),
                 nn.ReLU(),
                 nn.ConvTranspose2d(DECONV, DECONV, 4, 2, 1),

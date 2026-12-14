@@ -28,7 +28,7 @@ from fastforks._core.half import fp16_accumulate
 from fastforks._core.patch import override
 from fastforks._optimize import conv_ops, ops, optimize
 from fastforks.kernels import pose_warp
-from fastforks.pose._runner import BUCKETS, Forward, Runner, TopDown, in_buckets
+from fastforks.pose._runner import BUCKETS, Forward, Runner, TopDown, direct_capture, in_buckets
 from fastforks.shared import mlx_wrap, padded_conv, precise_conv
 from fastforks.shared.cspnext import Attention, fold_bn
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
@@ -115,8 +115,8 @@ class Kernels(Portable):
 
     The CSPNeXt backbone (RTMW: with its neck) runs through `fastforks._optimize` (fused conv + SiLU / residual /
     concat kernels, fp16, channels-last), the SimCC head in fp16 with fp16-accumulating GEMMs, and the crops ->
-    logits -> argmax path as one CUDA graph per person bucket (`BUCKETS`, zero crops pad a batch up). Cropping and the
-    mapping back run eagerly.
+    logits -> argmax path as one CUDA graph per crop batch size (`in_buckets`). Cropping and the mapping back
+    run eagerly.
     """
 
     def __init__(self, ctx: Context) -> None:
@@ -135,7 +135,9 @@ class Kernels(Portable):
         del net.backbone  # optimized in place
         net.neck = None
         a: Params = ctx.params
-        self.graphs = SmallShapeGraphs(self._decoded, pixels=BUCKETS[-1] * a.height * a.width)
+        self.graphs = SmallShapeGraphs(
+            self._decoded, pixels=BUCKETS[-1] * a.height * a.width, capture_warmup=not direct_capture(ctx)
+        )
 
     def _decoded(self, crops: torch.Tensor) -> torch.Tensor:
         """`[P, K, 3]` float32 (x, y in network input pixels, score) of crops `[P, 3, h, w]` in 0..255."""
@@ -160,7 +162,7 @@ class Kernels(Portable):
         return pose_warp.crop(image, centre, size, self.ctx.params.height, self.ctx.params.width)
 
     def people(self, crops: torch.Tensor, centre: torch.Tensor, size: torch.Tensor) -> dict[str, torch.Tensor]:
-        """The graphed network and decoding per person bucket, mapped back to the input."""
+        """The graphed network and decoding per crop batch size, mapped back to the input."""
         out = in_buckets(self.graphs, crops)
         kp = out[..., :2] * (size / self.net_size)[:, None] + (centre - size * 0.5)[:, None]
         score = out[..., 2]
@@ -261,7 +263,7 @@ def _dw_unrolled(  # noqa: PLR0913, PLR0917 - `ops.dwconv`'s signature
     from fastforks.kernels import dw_conv  # noqa: PLC0415 - optional kernel library
 
     st, pad = tuple(stride), tuple(padding)
-    if dw_conv.supported(x, w_rsc, st, pad):
+    if len(st) == 2 and len(pad) == 2 and dw_conv.supported(x, w_rsc, st, pad):  # noqa: PLR2004 - 2D convolution
         return dw_conv.dwconv(x, w_rsc, bias, st, pad, act)
     return ops.dwconv(x, w_rsc, bias, stride, padding, act)
 
