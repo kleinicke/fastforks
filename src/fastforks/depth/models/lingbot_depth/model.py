@@ -231,7 +231,7 @@ class Kernels(Runner):
         wd[:, :kin] = dp.weight.detach().reshape(c, kin)
         self.w_depth, self.b_depth = wd.to(dev), dp.get_parameter("bias").detach().half().to(dev)
         del vit.depth_patch_embed
-        self.vit = FusedViT(vit, dev, k, res32=True)
+        self.vit = FusedViT(vit, dev, k, attn="ff", res32=True)  # fp32 softmax flash: fastest from ~5k tokens (Orin)
         proj = enc.output_projections[0]
         self.proj = proj.get_parameter("weight").detach()[:, :, 0, 0].half().contiguous().to(dev)
         self.proj_b = proj.get_parameter("bias").detach().float().to(dev)
