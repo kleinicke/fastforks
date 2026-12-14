@@ -168,8 +168,11 @@ def attend_rp(
         return None
     rh, rw, _ = rel
     q, k, v = (t.transpose(1, 2) for t in qkv.view(b, n, 3, nh, d).unbind(2))
-    r_q = q.transpose(1, 2).reshape(b, h, w, nh, d)
-    rel_h = torch.einsum("bhwnc,hkc->bnhwk", r_q, rh).reshape(b, nh, n, h)
+    # q copied once to `[B, h, w, heads, d]`; the height terms as one bmm per (image, row) written in the token-major
+    # layout the kernel reads through its strides (the einsum copied q twice and its output once; same bits).
+    r_q = q.transpose(1, 2).reshape(b, h, w, nh, d).contiguous()
+    rh_t = rh.transpose(1, 2).expand(b, h, d, rh.shape[1]).reshape(b * h, d, rh.shape[1])
+    rel_h = torch.bmm(r_q.view(b * h, w * nh, d), rh_t).view(b, n, nh, -1).transpose(1, 2)
     rel_w = torch.einsum("bhwnc,wkc->bnhwk", r_q, rw).reshape(b, nh, n, w)
     try:
         o = flash_hacc.attention_rp(q, k, v, rel_h, rel_w, w, fp16_scores=fp16_scores)
