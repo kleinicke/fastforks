@@ -299,6 +299,7 @@ class _ViT(FastViT):
         self.attn, self.out_dtype = Flash64(attn), None
         self._pos = {}
         self.fused, self._scales = fused, {}
+        self.gelu, self.swiglu = None, None  # FastViT's defaults: the card's erf GELU epilogue, no SwiGLU blocks
 
     def features(self, x: torch.Tensor) -> torch.Tensor:
         """Normed final tokens (cls, registers, patches), fp16: upstream `forward_features` (`multi_output` off)."""
