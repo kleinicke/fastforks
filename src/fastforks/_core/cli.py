@@ -312,6 +312,12 @@ def _parse_arch(text: str) -> tuple[int, int]:
     return int(m[1] or m[3]), int(m[2] or m[4])
 
 
+def _kernel_manifest(lib: str) -> Path:
+    from fastforks._core.kernels import platform_manifest  # noqa: PLC0415 - imports torch
+
+    return platform_manifest(Path(str(importlib.resources.files("fastforks.kernels") / lib / "manifest.toml")))
+
+
 def _kernel_files(lib: str, *, archs: Sequence[str], all_archs: bool) -> list[tuple[str, FileSpec]]:
     """`(tag:target, file)` pairs to fetch; libraries without a manifest (e.g. cuDNN-backed) have no binaries.
 
@@ -320,16 +326,15 @@ def _kernel_files(lib: str, *, archs: Sequence[str], all_archs: bool) -> list[tu
     """
     from fastforks._core.kernels import (  # noqa: PLC0415 - imports torch
         for_driver,
-        platform_manifest,
         platform_reason,
         read_manifest,
         select_target,
     )
 
-    path = Path(str(importlib.resources.files("fastforks.kernels") / lib / "manifest.toml"))
+    path = _kernel_manifest(lib)
     if not path.is_file():
         return []
-    manifest = read_manifest(platform_manifest(path))
+    manifest = read_manifest(path)
     builds = [manifest] if manifest.compat is None else [manifest, manifest.compat]
     if all_archs:
         return [(f"{m.tag}:{t}", f) for m in builds for t, f in m.files.items()]
@@ -883,12 +888,12 @@ def _stereo_run(args: argparse.Namespace) -> int:
 
 def _kernel_status(lib: str, arch: tuple[int, int] | None, driver: tuple[int, int] | None, cudnn: str) -> str:
     """Which binary of `lib` kernels would use on a GPU of compute capability `arch`, and whether it is local."""
-    path = Path(str(importlib.resources.files("fastforks.kernels") / lib / "manifest.toml"))
+    path = _kernel_manifest(lib)
     if lib == "cudnn_hacc":  # cuDNN runs the convs; its binary only builds the plans faster (ctypes without it)
         builder = _binary_status(lib, path, arch, driver) if path.is_file() else "none"
         return f"cuDNN plans via the cuDNN backend API ({cudnn}); plan builder: {builder}"
     if not path.is_file():
-        return f"no binaries: cuDNN plans via the cuDNN backend API ({cudnn})"
+        return "no kernel build for this host"
     return _binary_status(lib, path, arch, driver)
 
 
@@ -896,13 +901,12 @@ def _binary_status(lib: str, path: Path, arch: tuple[int, int] | None, driver: t
     from fastforks._core.kernels import (  # noqa: PLC0415 - imports torch
         KERNEL_PATH_ENV,
         for_driver,
-        platform_manifest,
         platform_reason,
         read_manifest,
         select_target,
     )
 
-    full = read_manifest(platform_manifest(path))
+    full = read_manifest(path)
     manifest = full if driver is None else for_driver(full, driver)
     if reason := platform_reason(manifest):
         return f"unusable here: {reason}"

@@ -321,6 +321,16 @@ def platform_manifest(path: Path) -> Path:
     return path
 
 
+def _load_manifest(path: Path) -> KernelManifest:
+    """An OS-specific build can ship before the default x86-64 build."""
+    selected = platform_manifest(path)
+    try:
+        return read_manifest(selected)
+    except FileNotFoundError as e:
+        msg = f"no kernel build for {sys.platform} {platform.machine()} ({selected.name} missing)"
+        raise KernelUnavailableError(path.parent.name, msg) from e
+
+
 def platform_reason(manifest: KernelManifest) -> str | None:
     """Why `manifest`'s binaries cannot run on this OS / CPU, or None.
 
@@ -626,7 +636,7 @@ def cubin_library(manifest: Path, signatures: Mapping[str, str]) -> Callable[[to
 
     @functools.cache
     def _load(device: torch.device) -> CubinModule:
-        return CubinModule(read_manifest(platform_manifest(manifest)), device, signatures)
+        return CubinModule(_load_manifest(manifest), device, signatures)
 
     def load(device: torch.device) -> CubinModule:
         """Load the library on `device` (once per device).
@@ -732,7 +742,7 @@ def shared_library(manifest: Path, device: torch.device) -> tuple[ctypes.CDLL, s
     Raises:
         KernelUnavailableError: No usable binary for this GPU / driver / OS, or the library does not load.
     """
-    m = for_driver(read_manifest(platform_manifest(manifest)))
+    m = for_driver(_load_manifest(manifest))
     image, path, target = verified_binary(m, device)
     try:
         # a shared or writable location loads the verified bytes, not the file name (no check-to-load race)

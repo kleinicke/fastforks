@@ -15,13 +15,13 @@ upstream = "https://github.com/advimman/lama@786f5936b27fb3dacd2b1ad799e4de968ea
 settings = "CPU float32, upstream FFCResNetGenerator (big-lama config), predict.py padding (symmetric to 8), mask > 0, masked image + mask, paste-back, crop, no uint8 rounding; tests/synth.py image(101, 151) + tools/golden/lama.py mask(); torch 2.14.1+cu130"
 
 [validated."big-lama@1"]
-kernels = ["cudnn_hacc@cudnn92400"]
-symbols = {}
+kernels = ["cudnn_hacc@cudnn92400", "fft_layout@8d0ed286fcc0:sm_120", "hitnet_conv@e5637e8a93cf:sm_120"]
+symbols = {"fft_layout" = {"bias_relu_cl" = "e876b337f7c94289", "cl_to_planes" = "b83b7c3ea0ac9b88", "planes_to_cl" = "cd99fdf597b17b8a", "reflect_pad_cl" = "83ef70d88cf47a3f", "rows_to_spectrum" = "5090321d746963ec", "spectrum_to_rows" = "34d2df55da2fc79f"}, "hitnet_conv" = {"hitnet_conv" = "0b5e44f3038cfba6"}}
 gpu = "NVIDIA GeForce RTX 5060 Ti"
 torch = "2.14.1+cu130"
-date = "2026-11-14"
-mean_px = 0.00022
-p99_px = 0.00403
+date = "2026-12-14"
+mean_px = 0.00024
+p99_px = 0.00442
 
 [validated."big-lama@1".windows]
 kernels = ["cudnn_hacc@cudnn92400"]

@@ -442,6 +442,19 @@ def _windows_manifest(tmp_path, kind="shared", name="manifest.windows.toml"):
     return tmp_path / name
 
 
+def test_host_without_a_build_reports_kernel_unavailable(monkeypatch, tmp_path):
+    """Missing host builds should let auto choose, while explicit kernels still fail."""
+    monkeypatch.setattr(kernels, "_host", lambda: "linux")
+    _windows_manifest(tmp_path)
+    path = tmp_path / "manifest.toml"
+    device = torch.device("cuda:0")
+    with pytest.raises(KernelUnavailableError, match="no kernel build") as error:
+        kernels.cubin_library(path, {})(device)
+    assert error.value.library == tmp_path.name
+    with pytest.raises(KernelUnavailableError, match="no kernel build"):
+        kernels.shared_library(path, device)
+
+
 def test_windows_manifest_is_read_and_preferred_on_windows(monkeypatch, tmp_path):
     """`manifest.windows.toml` (os = "windows", a DLL build) is what Windows loads next to `manifest.toml`; Linux keeps
     `manifest.toml`, and a library without a Windows build keeps its Linux manifest (rejected by the platform gate)."""

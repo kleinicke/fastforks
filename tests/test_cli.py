@@ -482,6 +482,29 @@ def test_bench_mps_memory_line(monkeypatch: pytest.MonkeyPatch, capsys: pytest.C
     assert "allocated" not in out
 
 
+def test_host_only_manifest_download_and_status(monkeypatch, tmp_path):
+    from fastforks._core import kernels  # noqa: PLC0415
+
+    lib = tmp_path / "jetson"
+    lib.mkdir()
+    manifest = lib / "manifest.aarch64.toml"
+    manifest.write_text(
+        'name = "jetson"\nbuild_id = "abc"\ntoolkit = "12.6"\nkind = "cubin"\nos = "linux-aarch64"\n'
+        'url = "https://example.com/{file}"\n[files.sm_87]\nname = "jet.cubin"\nsha256 = "'
+        + "a" * 64
+        + '"\nsize = 32\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(cli.importlib.resources, "files", lambda _name: tmp_path)
+    monkeypatch.setattr(kernels, "_host", lambda: "linux-aarch64")
+    files = cli._kernel_files("jetson", archs=["sm_87"], all_archs=False)
+    assert [f.name for _, f in files] == ["jet.cubin"]
+    assert "sm_87" in cli._kernel_status("jetson", None, None, "")
+    monkeypatch.setattr(kernels, "_host", lambda: "linux")
+    assert cli._kernel_files("jetson", archs=[], all_archs=True) == []
+    assert "no kernel build" in cli._kernel_status("jetson", None, None, "")
+
+
 def _fake_kernel_files(monkeypatch):
     from fastforks._core.files import FileSpec  # noqa: PLC0415
 
