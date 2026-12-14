@@ -192,7 +192,7 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 
 | model | time (ms): portable fp16 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, allocated / reserved, fastest dtype): portable | kernels |
 |---|---|---|---|---|---|
-| [`cellpose-sam`](../models/detection.md#cellpose_sam) | 1053 | 821 | 1.3x | 778 / 900 | 712 / 770 |
+| [`cellpose-sam`](../models/detection.md#cellpose_sam) | 1053 | 819 | 1.3x | 778 / 900 | 712 / 790 |
 
 ### Detection, synthetic, 800x1344
 
