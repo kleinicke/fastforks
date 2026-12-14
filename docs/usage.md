@@ -298,7 +298,10 @@ for scene in model.reconstruct_groups(images, [(0, 1, 2), (1, 2, 3)], cache_mb=1
 ```
 
 Groups can overlap in any order. Each group estimates its own cameras. The cache holds independent image
-features for this iterator only. Use `cache_mb=0` to disable reuse.
+features for this iterator only. Use `cache_mb=0` to disable reuse. The resident CUDA kernels for VGGT and
+VGGT-Omega can also reuse image features across groups and overlapping video windows. VGGT skips the
+point head when stitching video windows because alignment needs only depth and cameras. Ordinary scene
+calls and `reconstruct_groups` still compute the full outputs.
 
 For larger LoopMap scenes, try `chunk_tokens=16384` to split the encoder, frame blocks and attention queries
 into smaller batches on the GPU. If you still need more space, add `offload=True` to keep image tokens, the

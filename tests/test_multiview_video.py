@@ -197,3 +197,13 @@ def test_keyframes_step_is_relative_on_small_frames():
     big = _texture(80, 200)
     frames = [big[:, 8:56, t : t + 64] for t in range(40)]  # 64 px wide, 1 px per frame: step 0.1 = 6.4 px
     assert 5 <= len(multiview.keyframes(frames, step=0.1)) <= 7  # 39 px of motion / 6.4
+
+
+def test_compiled_video_uses_full_runner() -> None:
+    model = _Model(*_scene(9))
+    model._runner._ff_eager = object()
+    model._runner.encoded_video_window = object()
+    model._runner.video_window = object()
+    result = multiview.video_scene(model, list(range(9)), step=None, window=4, overlap=2)  # ty: ignore[invalid-argument-type]
+    assert result.views == tuple(range(9))
+    assert model.calls == [list(range(i, i + 4)) for i in (0, 2, 4, 5)]

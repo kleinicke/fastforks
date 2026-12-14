@@ -223,6 +223,9 @@ def _window_predictor(
     model: MultiViewModel, starts: list[int], total: int, width: int, frames_at: Callable[[int], list[ImageLike]]
 ) -> Callable[[int, list[ImageLike]], MultiViewResult]:
     runner = model._runner  # noqa: SLF001 - task adapter
+    if hasattr(runner, "_ff_eager"):
+        # The compile bridge owns the complete call, including the output heads.
+        return lambda _lo, frames: model(frames)
     encoded = getattr(runner, "encoded_video_window", None)
     encoder = cast("ViewEncoder", runner)
     if encoded is not None and getattr(runner, "staged", None) is None and (total + width - 1) // width < len(starts):

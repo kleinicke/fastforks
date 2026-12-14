@@ -410,8 +410,8 @@ class MultiViewModel(core.Model):
             images: Single images or an image batch as in `model(images)`, all of one size.
             groups: Ordered groups of indices into `images`. Consecutive groups of the same length can share work.
             cache_mb: MiB for retained patch features between groups. The current call and outputs use additional
-                memory. Zero disables reuse. LoopMap supports reuse when offload is disabled.
-                Other runners process each group independently.
+                memory. Zero disables reuse. Resident VGGT and VGGT-Omega CUDA kernels support
+                reuse, as does LoopMap without chunking or offload. Other runners process each group independently.
         """
         from fastforks.multiview._groups import reconstruct  # noqa: PLC0415 - load the cache only on demand
 
