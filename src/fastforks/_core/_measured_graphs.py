@@ -7,6 +7,9 @@ MeasuredKey: TypeAlias = tuple[str, str, str, str, tuple[int, int] | tuple[Tenso
 
 _HostRuntime: TypeAlias = tuple[str, str, str, str | None, str | None, str | None, str | None, int]
 _Resources: TypeAlias = tuple[tuple[str, ...], tuple[str, ...]]
+_Profile: TypeAlias = tuple[
+    str, str, str, str | None, str | None, str | None, str | None, int, tuple[str, ...], tuple[str, ...]
+]
 
 _RTX_5060_TI = "NVIDIA GeForce RTX 5060 Ti"
 
@@ -46,7 +49,6 @@ _FVM_KERNELS = ("cudnn_hacc@cudnn92400", *_FVM_BINARIES)
 _DETR_OPS = "detr_ops@7cfd6c121e8f:sm_120"  # RT-DETR / D-FINE / DEIM / RT-DETRv4 (with cudnn_hacc and fvm_conv)
 _YUNET_KERNELS = ("box_nms@daa010d75e1a:sm_120", *_FVM_KERNELS)
 _TAPNEXT_KERNELS = ("fvm_conv@f1d064e539e1:sm_120", "tapnext_state@be3777b468c9:sm_120")
-_RIFE_KERNELS = ("cudnn_hacc@cudnn92400",)
 _RAFT_CUDA_KERNELS = ("cutlass_conv@988138e042cb:sm_120", "raft_flow@65ccfc926459:sm_120")
 _RAFT_KERNELS = ("cudnn_hacc@cudnn92400", *_RAFT_CUDA_KERNELS)
 _CRESTEREO_KERNELS = (
@@ -59,13 +61,6 @@ _CRESTEREO_KERNELS = (
 _DINOV3_CONVNEXT_KERNELS = ("fs@f6f8de2cca1e:sm_120", "fvm_conv@f1d064e539e1:sm_120", "fvm_seg@739693dff3b4:sm_120")
 _IGEV_KERNELS = ("cudnn_hacc@cudnn92400", "cutlass_conv@988138e042cb:sm_120", "igev@9e0975f1e04d:sm_120")
 # u2net-class nets launch igev's affine/act kernels (shipped build 9e0975f1e04d) and fvm_conv max pools.
-_U2NET_KERNELS = (
-    "cudnn_hacc@cudnn92400",
-    "cutlass_conv@988138e042cb:sm_120",
-    "fvm_conv@f1d064e539e1:sm_120",
-    "igev@9e0975f1e04d:sm_120",
-    "resize_cat@60f9273249a3:sm_120",
-)
 
 _MOBILENET_V2: _Resources = (_FVM_KERNELS, ("7ebf99e03e254b273379b23edca7ec0da9f48273b23a332b93c1c99d49e86e8f",))
 _YUNET_N: _Resources = (_YUNET_KERNELS, ("9c7c9e14a4d60e57491d77e4d8b0d451bd834f300e05c0dea7fd1f6533817b06",))
@@ -76,9 +71,6 @@ _RETINAFACE_MOBILENET: _Resources = (
 )
 _TAPNEXT: _Resources = (_TAPNEXT_KERNELS, ("19de6b1495555c2afb4b56e823a3f3c2fd7236eea05c53d98feab3cccd1b4a28",))
 _TAPNEXT_PP: _Resources = (_TAPNEXT_KERNELS, ("cb96a43444ccb4fbdb25d800b88c7ba196179a526e78f01b021a16b1c1eff6da",))
-_RIFE_425_LITE: _Resources = (_RIFE_KERNELS, ("81cdba223fe72a120130cc8552e5d2ecac824259d406f0c15323b3decf96b8b1",))
-_RIFE_425: _Resources = (_RIFE_KERNELS, ("6615790efd627772917205db291f51cd392528a157ecbb2ecaeec3bff8eb6de2",))
-_RIFE_426: _Resources = (_RIFE_KERNELS, ("45c7f74156704769dc9f85cfcaf8552e1e926f9399dcfa3a553dee88fac6f53f",))
 _RAFT_SMALL_WEIGHTS = ("01064c6dba73b0fc9fc8edf772248560a00a3acfd62ac6677e9eeebad9680e27",)
 _RAFT_SMALL: _Resources = (_RAFT_KERNELS, _RAFT_SMALL_WEIGHTS)
 _RAFT_LARGE: _Resources = (_RAFT_KERNELS, ("ff5fadd56d26b40647388883af1547351ea17868b765c05b27231e72dd16a322",))
@@ -156,11 +148,6 @@ _S2M2_S: _Resources = (
     ("cudnn_hacc@cudnn92400", "s2m2@73d0d3fa70d2:sm_120", "s2m2_cutlass@3aec99821257:sm_120"),
     ("93f7177d8159d6666506df3abb0cdd75473614fab0e39f25e397acade0f9e241",),
 )
-_U2NETP: _Resources = (
-    _U2NET_KERNELS,
-    ("e7567cde013fb64813973ce6e1ecc25a80c05c3ca7adbc5a54f3c3d90991b854",),
-)
-_U2NET: _Resources = (_U2NET_KERNELS, ("10025a17f49cd3208afc342b589890e402ee63123d6f2d289a4a0903695cce58",))
 _NAFNET_GOPRO: _Resources = (
     ("cudnn_hacc@cudnn92400", "dpt_fused@48e0065bb7cf:sm_120", "nafnet_gate@95f8dd127200:sm_120"),
     ("329d3ab4077b8d6b7ff61de376e483714667960bf85be027bf4335cda701196f",),
@@ -174,17 +161,7 @@ _RTMPOSE_T: _Resources = (
     ("026a1439c5695f74f2e6e744427fc8190b57d630923eb772c1e9b4409a036f2f",),
 )
 _EFFICIENTFORMERV2_L: _Resources = (_FVM_KERNELS, ("a92de90055b116562f85322e596494829e54d86c56471652e3c07ed39957c92a",))
-_SEGFORMER_B5_FACE: _Resources = (
-    (*_FVM_KERNELS, "seg_up@3e44e71200cd:sm_120", "window_norm@acfae19bd347:sm_120"),
-    (
-        "01d82e818569beda6aec804642e34ce187bed43326337d52ce370ff015964d68",
-        "c2bec795a8c243db71bd95be538fd62559003566466c71237e45c99b920f4b62",
-    ),
-)
 
-_VITMATTE_KERNELS = tuple(sorted((*_IGEV_KERNELS, "dpt_fused@48e0065bb7cf:sm_120", "flash_hacc@22094ea725f8:sm_120")))
-_VITMATTE_BASE: _Resources = (_VITMATTE_KERNELS, ("b2521bcc4b719fb24611c39605b6642162fd7502e69b3cc846506ca921757b41",))
-_VITMATTE_SMALL: _Resources = (_VITMATTE_KERNELS, ("bda9289db1bb6762d978b42d1c62ae3f34daf7497171a347a1d09657efd788cb",))
 
 _ANYCALIB_KERNELS = ("cudnn_hacc@cudnn92400", "dpt_fused@48e0065bb7cf:sm_120", "fastbb@7d058322634d:sm_120")
 _GEOCALIB_KERNELS = ("cudnn_hacc@cudnn92400",)
@@ -195,7 +172,84 @@ _ZIPDEPTH_BASE: _Resources = (
 )
 
 
-def _profiles(resources: _Resources, *runtimes: _HostRuntime) -> tuple[tuple[object, ...], ...]:
+_HRNET_W32_KERNELS = (
+    "cudnn_hacc@cudnn92400",
+    "fvm_conv@f1d064e539e1:sm_120",
+    "fvm_extra@3208ce525a91:sm_120",
+    "fvm_mb@720dd3f29bf7:sm_120",
+    "fvm_r3@f54eb890e23c:sm_120",
+    "halo_conv@3d82be92645c:sm_120",
+    "pose_warp@1589e39c4cb2:sm_120",
+)
+_SEGFORMER_B5_ADE20K_KERNELS = (
+    "cudnn_hacc@cudnn92400",
+    "fvm_conv@f1d064e539e1:sm_120",
+    "fvm_extra@3208ce525a91:sm_120",
+    "fvm_mb@720dd3f29bf7:sm_120",
+    "fvm_r3@f54eb890e23c:sm_120",
+    "seg_up@3e44e71200cd:sm_120",
+    "torch_ln@14774effda82:sm_120",
+    "window_norm@acfae19bd347:sm_120",
+)
+_GFPGAN_V1_4_KERNELS = (
+    "cudnn_hacc@cudnn92400",
+    "dpt_fused@48e0065bb7cf:sm_120",
+    "seg_up@3e44e71200cd:sm_120",
+    "style_weights@bfae2c2ef906:sm_120",
+)
+_CLIP_L14_LAION2B_KERNELS = (
+    "cudnn_hacc@cudnn92400",
+    "fvm_conv@f1d064e539e1:sm_120",
+    "fvm_extra@3208ce525a91:sm_120",
+    "fvm_mb@720dd3f29bf7:sm_120",
+    "fvm_r3@f54eb890e23c:sm_120",
+    "torch_ln@14774effda82:sm_120",
+)
+_RF_DETR_KEYPOINT_PREVIEW_KERNELS = (
+    "fastbb@7d058322634d:sm_120",
+    "rfdetr_input@fc544cee4666:sm_120",
+    "torch_ln@14774effda82:sm_120",
+)
+_CODEFORMER_KERNELS = (
+    "cudnn_hacc@cudnn92400",
+    "cutlass_conv@988138e042cb:sm_120",
+    "fvm_conv@f1d064e539e1:sm_120",
+    "group_silu@235de3003a5f:sm_120",
+    "igev@9e0975f1e04d:sm_120",
+    "norm_act@6a420aa945f0:sm_120",
+    "sr_ops@bdc1ebcdeb83:sm_120",
+)
+_LW_DETR_XLARGE_COCO_KERNELS = ("cudnn_hacc@cudnn92400", "torch_ln@14774effda82:sm_120")
+_DINOV2_VITL14_REG_KERNELS = (
+    "dpt_fused@48e0065bb7cf:sm_120",
+    "fastbb@7d058322634d:sm_120",
+    "torch_ln@14774effda82:sm_120",
+    "vit_gemm@e24d9aff88e4:sm_120",
+)
+_RF_DETR_SEG_XL_COCO_KERNELS = (
+    "fastbb@7d058322634d:sm_120",
+    "fvm_conv@f1d064e539e1:sm_120",
+    "rfdetr_input@fc544cee4666:sm_120",
+    "torch_ln@14774effda82:sm_120",
+)
+_U2NET_MEASURED_KERNELS = (
+    "cudnn_hacc@cudnn92400",
+    "cutlass_conv@988138e042cb:sm_120",
+    "fvm_conv@f1d064e539e1:sm_120",
+    "igev@9e0975f1e04d:sm_120",
+    "resize_cat@60f9273249a3:sm_120",
+    "resize_cat_px@68b5e0762d81:sm_120",
+)
+_DEIM_X_COCO_KERNELS = (
+    "cudnn_hacc@cudnn92400",
+    "detr_ops@7cfd6c121e8f:sm_120",
+    "dw_conv@2342402ab706:sm_120",
+    "fvm_conv@f1d064e539e1:sm_120",
+)
+_RIFE_4_26_KERNELS = ("cudnn_hacc@cudnn92400", "hitnet_conv@e5637e8a93cf:sm_120")
+
+
+def _profiles(resources: _Resources, *runtimes: _HostRuntime) -> tuple[_Profile, ...]:
     """Expand measured host and model data into the existing lookup tuple."""
     return tuple((*runtime, *resources) for runtime in runtimes)
 
@@ -256,7 +310,10 @@ BUILDER_VERSIONS: dict[str, tuple[str, str]] = {
 # Receipt SHA-256 d979397d5056b431158fadd0bfc6efaa39ff82e6e8574484de64e5b1ea14d374. NVIDIA driver 595.99.02.
 # yunet-s@1 u8-chw-rgb-interleaved 480x640, cudaMallocAsync, 4 CPU threads. Request-15 deltas: -7.934, -3.811 ms.
 # Receipt SHA-256 cdd6af5d1fe8cff45e850a83ae2b4850152031965e8a113cce71cd58b1447490. NVIDIA driver 595.99.02.
-APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
+# Rechecked changed SM120 library sets in both run orders and over 15 public requests.
+# Only exact replays with lower steady and cumulative latency are retained.
+# Receipt SHA-256 bfad8183944e6a2fa2650b83505ef6bf8bf9b00394cb9eb80e0034a2785c92b3.
+APPROVED: dict[MeasuredKey, tuple[_Profile, ...]] = {
     # CoAtNet-0, cudaMallocAsync and timm 1.0.30. Request-15 deltas: -131.281, -54.484, -52.479, -52.651 ms.
     # Receipt SHA-256 c0e13510b384d70f2522f4033fab75d96fc7f1a58c42a0fb342a6735362bd446.
     # Receipt SHA-256 6f244a835b203a3063bc6790f09de10eea09fa7d05df3e5ca8f41401e8bd6812.
@@ -326,8 +383,6 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         "tracking-video-queries",
         (("f32-tchw-cuda-contiguous", (48, 3, 1080, 1920)), ("f32-q3-cuda-contiguous", (256, 3))),
     ): _profiles(_TAPNEXT_PP, _TORCH_214_ASYNC_TRITON_FUSION, _TORCH_214_ASYNC),
-    # rife-4.25-lite@1 native 384x512 midpoint. Request-15 deltas: -73.780, -66.692 ms.
-    # Receipt SHA-256 f1017a4099985e0b113885c84d5230da8373177d9e8c6dc414a205003c4272f7.
     (
         "rife-4.25-lite@1",
         "kernels",
@@ -335,14 +390,10 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         "interpolation-midpoint-pair",
         (("f32-bchw-contiguous", (1, 3, 384, 512)), ("f32-bchw-contiguous", (1, 3, 384, 512))),
     ): _profiles(
-        _RIFE_425_LITE,
+        (_RIFE_4_26_KERNELS, ("81cdba223fe72a120130cc8552e5d2ecac824259d406f0c15323b3decf96b8b1",)),
         _TORCH_214_NATIVE,
-        # cudaMallocAsync. Request-15 deltas: -71.544, -63.465 ms.
-        # Receipt SHA-256 f354455ac995545dc0366179689012afac20e058ac6ffce66df00f3c6fff81b2.
         _TORCH_214_ASYNC,
     ),
-    # rife-4.25@1 native 384x512 midpoint. Request-15 deltas: -72.846, -65.045 ms.
-    # Receipt SHA-256 fdedd72f8e4247764a8056cfe3a9571e2beb61d68a7c1db671371c254b322083.
     (
         "rife-4.25@1",
         "kernels",
@@ -350,14 +401,10 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         "interpolation-midpoint-pair",
         (("f32-bchw-contiguous", (1, 3, 384, 512)), ("f32-bchw-contiguous", (1, 3, 384, 512))),
     ): _profiles(
-        _RIFE_425,
+        (_RIFE_4_26_KERNELS, ("6615790efd627772917205db291f51cd392528a157ecbb2ecaeec3bff8eb6de2",)),
         _TORCH_214_NATIVE,
-        # cudaMallocAsync. Request-15 deltas: -38.921, -62.616 ms.
-        # Receipt SHA-256 701da9ddd9164476ec9da9562801d33e2b8001431b645c9e7882bad3b371b82b.
         _TORCH_214_ASYNC,
     ),
-    # rife-4.26@1 native 384x512 midpoint. Request-15 deltas: -68.623, -64.815 ms.
-    # Receipt SHA-256 40d2536f1757b35c83f3e4a6dc522f60635025b014c5dd8d07975362557d668a.
     (
         "rife-4.26@1",
         "kernels",
@@ -365,34 +412,20 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         "interpolation-midpoint-pair",
         (("f32-bchw-contiguous", (1, 3, 384, 512)), ("f32-bchw-contiguous", (1, 3, 384, 512))),
     ): _profiles(
-        _RIFE_426,
+        (_RIFE_4_26_KERNELS, ("45c7f74156704769dc9f85cfcaf8552e1e926f9399dcfa3a553dee88fac6f53f",)),
         _TORCH_214_NATIVE,
-        # cudaMallocAsync. Request-15 deltas: -43.639, -59.427 ms.
-        # Receipt SHA-256 cf934ce54c639c2dfa5936ee6d1972b2587fd62fc207ccc15111415f62ca6386.
         _TORCH_214_ASYNC,
     ),
-    # RIFE 4.26, ComfyUI 0.46 two-frame RGB input. Public payoff by request 6-9, node by request 4.
-    # Public receipt SHA-256 1de4dbc0abc6f428302b298694a5a6b0fe98262a6a09ea954ad770586322ed6a.
-    # Public receipt SHA-256 add18d54d40f60fcba029ffadc42ffe1639d0f8f99cee22bf00408a43286eef1.
-    # Node receipt SHA-256 accd3c63dfa0d10f1b83066bbd4629190dd30d48ff7345fa9f5cc12d392f071b.
-    # Node receipt SHA-256 4beb281295e7d60323ac28fd6969c345979db2dfc30bf97fd06a80c0d142c4d6.
     (
         "rife-4.26@1",
         "kernels",
         "float16",
         "interpolation-midpoint-pair",
         (("f32-bchw-adjacent-rgb-pair", (1, 3, 384, 512)), ("f32-bchw-adjacent-rgb-pair", (1, 3, 384, 512))),
-    ): _profiles(_RIFE_426, _TORCH_214_ASYNC_FOUR_THREADS),
-    # RIFE 4.26, eight-frame ComfyUI window. All four pairs paid back on request 2.
-    # Receipt SHA-256 7d65fc5bf1c1b1bf78616ae6bed0f4eaa2fca961344accf77061b88ddd780500.
-    # Receipt SHA-256 66e897fe2fb5a70b4804ada18c99b222d91061f67e7c9d0d5b6353e6a600c783.
-    (
-        "rife-4.26@1",
-        "kernels",
-        "float16",
-        "interpolation-midpoint-pair",
-        (("f32-bchw-adjacent-rgb-pair", (7, 3, 384, 512)), ("f32-bchw-adjacent-rgb-pair", (7, 3, 384, 512))),
-    ): _profiles(_RIFE_426, _TORCH_214_ASYNC_FOUR_THREADS),
+    ): _profiles(
+        (_RIFE_4_26_KERNELS, ("45c7f74156704769dc9f85cfcaf8552e1e926f9399dcfa3a553dee88fac6f53f",)),
+        _TORCH_214_ASYNC_FOUR_THREADS,
+    ),
     # raft-small@1 default policy. Verified comparison receipts follow.
     # SHA-256 7313aa80840ac7fc447c3e031271d68f446e1ba3ec3df116e4861f4b7d80b474.
     # SHA-256 2c490f272a41aae54a01ef8e907f6ba4baeb93a25da3a41d4a6a64faeff62d23.
@@ -575,167 +608,68 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         "stereo-pair",
         (("f32-bchw-contiguous", (1, 3, 384, 640)), ("f32-bchw-contiguous", (1, 3, 384, 640))),
     ): _profiles(_S2M2_S, _TORCH_214_NATIVE),
-    # U2NetP. Request-15 deltas: -92.701, -88.629 ms.
-    # Receipt SHA-256 c6cb651abf7a53c0525398406b9b3f49983680e271a5d6f1d8359e53dfd54b07.
-    ("u2netp@1", "kernels", "float16", "f32-bchw-contiguous", (512, 768)): _profiles(_U2NETP, _TORCH_214_NATIVE),
-    # U2NetP 1080p. Request-15 deltas: -58.907, -58.595 ms.
-    # Receipt SHA-256 d7aa4fb7d54a1f1f5c4e5739e3c50efef91a2ecb28738cdfea173927f8413d2a.
-    ("u2netp@1", "kernels", "float16", "f32-bchw-contiguous", (1080, 1920)): _profiles(_U2NETP, _TORCH_214_NATIVE),
-    # U2Net. Request-15 deltas: -39.335, -39.627 ms.
-    # Receipt SHA-256 c14c19ac6ea92626198f17c526dbcc5f03591e436b2f8494ed301b49dddb365a.
-    ("u2net@1", "kernels", "float16", "f32-bchw-contiguous", (512, 768)): _profiles(_U2NET, _TORCH_214_NATIVE),
-    # dfine-m-coco@1 native planar 480x640. Request-15 deltas: -24.769, -105.105 ms.
-    # Receipt SHA-256 f022e2098fe9f0a68d006a99f8fe963917cab52dddcde2d8137a49fa0d36f8b3.
+    ("u2netp@1", "kernels", "float16", "f32-bchw-contiguous", (512, 768)): _profiles(
+        (_U2NET_MEASURED_KERNELS, ("e7567cde013fb64813973ce6e1ecc25a80c05c3ca7adbc5a54f3c3d90991b854",)),
+        _TORCH_214_NATIVE,
+    ),
+    ("u2netp@1", "kernels", "float16", "f32-bchw-contiguous", (1080, 1920)): _profiles(
+        (_U2NET_MEASURED_KERNELS, ("e7567cde013fb64813973ce6e1ecc25a80c05c3ca7adbc5a54f3c3d90991b854",)),
+        _TORCH_214_NATIVE,
+    ),
+    ("u2net@1", "kernels", "float16", "f32-bchw-contiguous", (512, 768)): _profiles(
+        (_U2NET_MEASURED_KERNELS, ("10025a17f49cd3208afc342b589890e402ee63123d6f2d289a4a0903695cce58",)),
+        _TORCH_214_NATIVE,
+    ),
     ("dfine-m-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (480, 640)): _profiles(
-        (
-            ("cudnn_hacc@cudnn92400", _DETR_OPS, _FVM_BINARIES[0]),
-            ("5a53154fb87af91ad1ca3081599f21423a5681c46b613e15f2ff556837b02634",),
-        ),
-        _TORCH_214_NATIVE,
+        (_DEIM_X_COCO_KERNELS, ("5a53154fb87af91ad1ca3081599f21423a5681c46b613e15f2ff556837b02634",)), _TORCH_214_NATIVE
     ),
-    # dfine-n-coco@1 native planar 480x640. Request-15 deltas: -86.269, -150.660 ms.
-    # Receipt SHA-256 da7a6d0ba5994b545b2a45f1d3c933bc43153ae9a0f7be6ff3690fe9e3b9b9ab.
     ("dfine-n-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (480, 640)): _profiles(
-        (
-            ("cudnn_hacc@cudnn92400", _DETR_OPS, _FVM_BINARIES[0]),
-            ("19e06bdc873da819920a8d373b879721a5b9759d822f8213220bb09abbdab58b",),
-        ),
-        _TORCH_214_NATIVE,
+        (_DEIM_X_COCO_KERNELS, ("19e06bdc873da819920a8d373b879721a5b9759d822f8213220bb09abbdab58b",)), _TORCH_214_NATIVE
     ),
-    # dfine-n-coco@1 native planar 800x1344. Measured deltas: -8.508 ms.
-    # Rows in the maintainers' log: 2026-12-01_graph_800x1344_detectors.jsonl
     ("dfine-n-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
-        (
-            ("cudnn_hacc@cudnn92400", _DETR_OPS, _FVM_BINARIES[0]),
-            ("19e06bdc873da819920a8d373b879721a5b9759d822f8213220bb09abbdab58b",),
-        ),
-        _TORCH_214_NATIVE,
+        (_DEIM_X_COCO_KERNELS, ("19e06bdc873da819920a8d373b879721a5b9759d822f8213220bb09abbdab58b",)), _TORCH_214_NATIVE
     ),
-    # dfine-s-coco@1 native planar 800x1344. Measured deltas: -8.816 ms.
-    # Rows in the maintainers' log: 2026-12-01_graph_800x1344_detectors.jsonl
     ("dfine-s-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
-        (
-            ("cudnn_hacc@cudnn92400", _DETR_OPS, _FVM_BINARIES[0]),
-            ("a144baff3a27bfd538fe37b11fa8d4fca5744b8c054b5301e7c699a1379cd18f",),
-        ),
-        _TORCH_214_NATIVE,
+        (_DEIM_X_COCO_KERNELS, ("a144baff3a27bfd538fe37b11fa8d4fca5744b8c054b5301e7c699a1379cd18f",)), _TORCH_214_NATIVE
     ),
-    # dfine-m-coco@1 native planar 800x1344. Measured deltas: -10.227 ms.
-    # Rows in the maintainers' log: 2026-12-01_graph_800x1344_detectors.jsonl
     ("dfine-m-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
-        (
-            ("cudnn_hacc@cudnn92400", _DETR_OPS, _FVM_BINARIES[0]),
-            ("5a53154fb87af91ad1ca3081599f21423a5681c46b613e15f2ff556837b02634",),
-        ),
-        _TORCH_214_NATIVE,
+        (_DEIM_X_COCO_KERNELS, ("5a53154fb87af91ad1ca3081599f21423a5681c46b613e15f2ff556837b02634",)), _TORCH_214_NATIVE
     ),
-    # dfine-l-coco@1 native planar 800x1344. Measured deltas: -11.885 ms.
-    # Rows in the maintainers' log: 2026-12-01_graph_800x1344_detectors.jsonl
     ("dfine-l-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
-        (
-            ("cudnn_hacc@cudnn92400", _DETR_OPS, _FVM_BINARIES[0]),
-            ("4e9d77ba937ab6eb8537b183c1c05372262daaa552e7682d721417042e24a8dc",),
-        ),
-        _TORCH_214_NATIVE,
+        (_DEIM_X_COCO_KERNELS, ("4e9d77ba937ab6eb8537b183c1c05372262daaa552e7682d721417042e24a8dc",)), _TORCH_214_NATIVE
     ),
-    # dfine-x-coco@1 native planar 800x1344. Measured deltas: -11.203 ms.
-    # Rows in the maintainers' log: 2026-12-01_graph_800x1344_detectors.jsonl
     ("dfine-x-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
-        (
-            ("cudnn_hacc@cudnn92400", _DETR_OPS, _FVM_BINARIES[0]),
-            ("3ac6ea37c6c995ed65a10beeda703249e97aac1bb40bda18cfaa1c2f6cdca4c5",),
-        ),
-        _TORCH_214_NATIVE,
+        (_DEIM_X_COCO_KERNELS, ("3ac6ea37c6c995ed65a10beeda703249e97aac1bb40bda18cfaa1c2f6cdca4c5",)), _TORCH_214_NATIVE
     ),
-    # rtdetrv4-s-coco@1 native planar 800x1344. Measured deltas: -8.579 ms.
-    # Rows in the maintainers' log: 2026-12-01_graph_800x1344_detectors.jsonl
     ("rtdetrv4-s-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
-        (
-            ("cudnn_hacc@cudnn92400", _DETR_OPS, _FVM_BINARIES[0]),
-            ("238a3f6537bf3b75b55e73f91f9d4cec8d21259b4908b3f21896f3e038b5a3ee",),
-        ),
-        _TORCH_214_NATIVE,
+        (_DEIM_X_COCO_KERNELS, ("238a3f6537bf3b75b55e73f91f9d4cec8d21259b4908b3f21896f3e038b5a3ee",)), _TORCH_214_NATIVE
     ),
-    # rtdetrv4-m-coco@1 native planar 800x1344. Measured deltas: -10.182 ms.
-    # Rows in the maintainers' log: 2026-12-01_graph_800x1344_detectors.jsonl
     ("rtdetrv4-m-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
-        (
-            ("cudnn_hacc@cudnn92400", _DETR_OPS, _FVM_BINARIES[0]),
-            ("8f1bd54437e9a227dc41ff3f65986f15097a4aab27e6a4e944c845e441f27501",),
-        ),
-        _TORCH_214_NATIVE,
+        (_DEIM_X_COCO_KERNELS, ("8f1bd54437e9a227dc41ff3f65986f15097a4aab27e6a4e944c845e441f27501",)), _TORCH_214_NATIVE
     ),
-    # rtdetrv4-l-coco@1 native planar 800x1344. Measured deltas: -11.721 ms.
-    # Rows in the maintainers' log: 2026-12-01_graph_800x1344_detectors.jsonl
     ("rtdetrv4-l-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
-        (
-            ("cudnn_hacc@cudnn92400", _DETR_OPS, _FVM_BINARIES[0]),
-            ("935c691dbd4f282a6a4ba59a57d77f13ad6963411dbb1b29615a72af2452f6e1",),
-        ),
-        _TORCH_214_NATIVE,
+        (_DEIM_X_COCO_KERNELS, ("935c691dbd4f282a6a4ba59a57d77f13ad6963411dbb1b29615a72af2452f6e1",)), _TORCH_214_NATIVE
     ),
-    # rtdetrv4-x-coco@1 native planar 800x1344. Measured deltas: -11.147 ms.
-    # Rows in the maintainers' log: 2026-12-01_graph_800x1344_detectors.jsonl
     ("rtdetrv4-x-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
-        (
-            ("cudnn_hacc@cudnn92400", _DETR_OPS, _FVM_BINARIES[0]),
-            ("2925ec2e53d48e6141db8601c8656566219e696cd63bf8d6955190cae6bfd3f9",),
-        ),
-        _TORCH_214_NATIVE,
+        (_DEIM_X_COCO_KERNELS, ("2925ec2e53d48e6141db8601c8656566219e696cd63bf8d6955190cae6bfd3f9",)), _TORCH_214_NATIVE
     ),
-    # deim-m-coco@1 native planar 480x640. Request-15 deltas: -96.379, -97.494 ms.
-    # Receipt SHA-256 6d951d0a21b91e1704b0daf5961f934b534ee9a226416a7f8a4e2827eb408ecc.
     ("deim-m-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (480, 640)): _profiles(
-        (
-            ("cudnn_hacc@cudnn92400", _DETR_OPS, _FVM_BINARIES[0]),
-            ("2b6cd0582a4aa711f583982057b7fb0f3daebdd98e4dc168824714014c3219bc",),
-        ),
-        _TORCH_214_NATIVE,
+        (_DEIM_X_COCO_KERNELS, ("2b6cd0582a4aa711f583982057b7fb0f3daebdd98e4dc168824714014c3219bc",)), _TORCH_214_NATIVE
     ),
-    # deim-n-coco@1 native planar 800x1344. Deltas: -8.473 ms (10.955 -> 2.482; res 124 -> 160 MB).
-    # Rows in the maintainers' log: kgap/ga_det.jsonl
     ("deim-n-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
-        (
-            ("cudnn_hacc@cudnn92400", _DETR_OPS, _FVM_BINARIES[0]),
-            ("8536a97a57bad2951cb4679e8578be225e4a19db678ab568a44e538f4f0fc917",),
-        ),
-        _TORCH_214_NATIVE,
+        (_DEIM_X_COCO_KERNELS, ("8536a97a57bad2951cb4679e8578be225e4a19db678ab568a44e538f4f0fc917",)), _TORCH_214_NATIVE
     ),
-    # deim-s-coco@1 native planar 800x1344. Deltas: -8.734 ms (12.451 -> 3.717; res 138 -> 194 MB).
-    # Rows in the maintainers' log: kgap/ga_det.jsonl
     ("deim-s-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
-        (
-            ("cudnn_hacc@cudnn92400", _DETR_OPS, _FVM_BINARIES[0]),
-            ("a089c9eb798f8a0322e05f757fe8e8188eee34aa578788a35ec253bcec8a6b38",),
-        ),
-        _TORCH_214_NATIVE,
+        (_DEIM_X_COCO_KERNELS, ("a089c9eb798f8a0322e05f757fe8e8188eee34aa578788a35ec253bcec8a6b38",)), _TORCH_214_NATIVE
     ),
-    # deim-m-coco@1 native planar 800x1344. Deltas: -10.049 ms (15.118 -> 5.069; res 156 -> 218 MB).
-    # Rows in the maintainers' log: kgap/ga_det.jsonl
     ("deim-m-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
-        (
-            ("cudnn_hacc@cudnn92400", _DETR_OPS, _FVM_BINARIES[0]),
-            ("2b6cd0582a4aa711f583982057b7fb0f3daebdd98e4dc168824714014c3219bc",),
-        ),
-        _TORCH_214_NATIVE,
+        (_DEIM_X_COCO_KERNELS, ("2b6cd0582a4aa711f583982057b7fb0f3daebdd98e4dc168824714014c3219bc",)), _TORCH_214_NATIVE
     ),
-    # deim-l-coco@1 native planar 800x1344. Deltas: -12.192 ms (18.684 -> 6.492; res 194 -> 222 MB).
-    # Rows in the maintainers' log: kgap/ga_det.jsonl
     ("deim-l-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
-        (
-            ("cudnn_hacc@cudnn92400", _DETR_OPS, _FVM_BINARIES[0]),
-            ("a9ac1f9bf51a41a7ec02c373c85e0109f84908dde11d80759b43248dcb638baa",),
-        ),
-        _TORCH_214_NATIVE,
+        (_DEIM_X_COCO_KERNELS, ("a9ac1f9bf51a41a7ec02c373c85e0109f84908dde11d80759b43248dcb638baa",)), _TORCH_214_NATIVE
     ),
-    # deim-x-coco@1 native planar 800x1344. Deltas: -11.517 ms (21.029 -> 9.512; res 260 -> 314 MB).
-    # Rows in the maintainers' log: kgap/ga_det.jsonl
     ("deim-x-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
-        (
-            ("cudnn_hacc@cudnn92400", _DETR_OPS, _FVM_BINARIES[0]),
-            ("e729436f96d95e78dbf67452bf3fb654cd5bed37de43067f5cf0aafb24d0fc7a",),
-        ),
-        _TORCH_214_NATIVE,
+        (_DEIM_X_COCO_KERNELS, ("e729436f96d95e78dbf67452bf3fb654cd5bed37de43067f5cf0aafb24d0fc7a",)), _TORCH_214_NATIVE
     ),
     # rtdetrv2-s-coco@1 native planar 800x1344. Deltas: -3.583 ms (6.655 -> 3.072; res 176 -> 200 MB).
     # Rows in the maintainers' log: raw/2026-12-03_detr/ab3.jsonl
@@ -1006,17 +940,8 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
     ("yolox-tiny@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
         (_FVM_KERNELS, ("9de513de589ac98bb92d3bca53b5af7b9acfa9b0bacb831f7999d0f7afaee8f0",)), _TORCH_214_NATIVE
     ),
-    # rf-detr-seg-n-coco@1 800x1344. Deltas: -8.039 ms (11.570 -> 3.531; res 164 -> 194 MB).
-    # Rows in the maintainers' log: kgap/ga_batch.jsonl
     ("rf-detr-seg-n-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
-        (
-            (
-                "fastbb@7d058322634d:sm_120",
-                "fvm_conv@f1d064e539e1:sm_120",
-                "rfdetr_input@fc544cee4666:sm_120",
-            ),
-            ("a44613a4ecd6b5ba61a62002c600b0b6cb7a9da2936a45317ec4b62c635fb99b",),
-        ),
+        (_RF_DETR_SEG_XL_COCO_KERNELS, ("a44613a4ecd6b5ba61a62002c600b0b6cb7a9da2936a45317ec4b62c635fb99b",)),
         _TORCH_214_NATIVE,
     ),
     # dwpose-t@1 1080x1920. Deltas: -0.707 ms (2.814 -> 2.107; res 154 -> 180 MB).
@@ -1051,30 +976,12 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
     ("coatnet_rmlp_2_rw_224.sw_in12k_ft_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
         (_FVM_KERNELS, ("8558fd38c0c67be0425f3ca19752a7baa4356314940fa4954633a6395a97d973",)), _TORCH_214_NATIVE
     ),
-    # rf-detr-seg-m-coco@1 800x1344. Deltas: -7.723 ms (12.938 -> 5.215; res 176 -> 242 MB).
-    # Rows in the maintainers' log: kgap/ga_batch.jsonl
     ("rf-detr-seg-m-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
-        (
-            (
-                "fastbb@7d058322634d:sm_120",
-                "fvm_conv@f1d064e539e1:sm_120",
-                "rfdetr_input@fc544cee4666:sm_120",
-            ),
-            ("3ad325094735f431aee9962a8d204d68eb5bfc393d53e7e836e70998fef5ea58",),
-        ),
+        (_RF_DETR_SEG_XL_COCO_KERNELS, ("3ad325094735f431aee9962a8d204d68eb5bfc393d53e7e836e70998fef5ea58",)),
         _TORCH_214_NATIVE,
     ),
-    # rf-detr-seg-l-coco@1 800x1344. Deltas: -6.161 ms (12.584 -> 6.423; res 184 -> 216 MB).
-    # Rows in the maintainers' log: kgap/ga_batch.jsonl
     ("rf-detr-seg-l-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
-        (
-            (
-                "fastbb@7d058322634d:sm_120",
-                "fvm_conv@f1d064e539e1:sm_120",
-                "rfdetr_input@fc544cee4666:sm_120",
-            ),
-            ("ca7b7c630ba22496067cc4f034c4e70c8e47fd7adcea04c3a49aa8c1755cbe6b",),
-        ),
+        (_RF_DETR_SEG_XL_COCO_KERNELS, ("ca7b7c630ba22496067cc4f034c4e70c8e47fd7adcea04c3a49aa8c1755cbe6b",)),
         _TORCH_214_NATIVE,
     ),
     # coatnet_rmlp_2_rw_224.sw_in1k@1 224x224. Deltas: -6.905 ms (10.423 -> 3.518; res 264 -> 494 MB).
@@ -1119,17 +1026,8 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
     ("focalnet_tiny_lrf.ms_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
         (_FVM_KERNELS, ("f5f73a0b0430482a825f5b035925eef88df92f3ffe6ae4a0e81e71cf504c0a53",)), _TORCH_214_NATIVE
     ),
-    # rf-detr-seg-s-coco@1 800x1344. Deltas: -7.477 ms (11.615 -> 4.138; res 176 -> 202 MB).
-    # Rows in the maintainers' log: kgap/ga_batch.jsonl
     ("rf-detr-seg-s-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
-        (
-            (
-                "fastbb@7d058322634d:sm_120",
-                "fvm_conv@f1d064e539e1:sm_120",
-                "rfdetr_input@fc544cee4666:sm_120",
-            ),
-            ("6de3da31b2572cac214a1c76cce4a92a13966d56390ac2b3a3de9a8dc2b2bca3",),
-        ),
+        (_RF_DETR_SEG_XL_COCO_KERNELS, ("6de3da31b2572cac214a1c76cce4a92a13966d56390ac2b3a3de9a8dc2b2bca3",)),
         _TORCH_214_NATIVE,
     ),
     # focalnet_tiny_srf.ms_in1k@1 224x224. Deltas: -3.839 ms (6.133 -> 2.294; res 130 -> 202 MB).
@@ -1152,17 +1050,8 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
     ("efficientformerv2_s2.snap_dist_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
         (_FVM_KERNELS, ("c46c28768173ee0e518b7cd94af1e832cb88d2115068a81386c08650cc22a24f",)), _TORCH_214_NATIVE
     ),
-    # rf-detr-l-coco@1 800x1344. Deltas: -5.694 ms (10.784 -> 5.090; res 182 -> 216 MB).
-    # Rows in the maintainers' log: kgap/ga_batch.jsonl
     ("rf-detr-l-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
-        (
-            (
-                "fastbb@7d058322634d:sm_120",
-                "fvm_conv@f1d064e539e1:sm_120",
-                "rfdetr_input@fc544cee4666:sm_120",
-            ),
-            ("0f4e20e19a99c0f8a62b5685f57f6c8b5c371c59081feda6752a0561a79ccf38",),
-        ),
+        (_RF_DETR_SEG_XL_COCO_KERNELS, ("0f4e20e19a99c0f8a62b5685f57f6c8b5c371c59081feda6752a0561a79ccf38",)),
         _TORCH_214_NATIVE,
     ),
     # coatnet_1_rw_224.sw_in1k@1 224x224. Deltas: -7.511 ms (10.507 -> 2.996; res 198 -> 324 MB).
@@ -1180,11 +1069,9 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
     ("rtmdet-nano-person@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
         (_FVM_KERNELS, ("05d8511e7b3fabc62e27d2f624179e004ad14ee63a86ca9d9d22c88f3db0eee1",)), _TORCH_214_NATIVE
     ),
-    # lw-detr-small-coco@1 800x1344. Deltas: -6.306 ms (9.117 -> 2.811; res 132 -> 166 MB).
-    # Rows in the maintainers' log: kgap/ga_batch.jsonl
     ("lw-detr-small-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
         (
-            ("cudnn_hacc@cudnn92400",),
+            _LW_DETR_XLARGE_COCO_KERNELS,
             (
                 "0fda7252545d44e6b4f0ab10a8388f1565e3411e6c70cd38a137dcb866a0bbf2",
                 "152597c899b33e07f929e501d2f3d9c87825b17170031632e33dceed172673b0",
@@ -1192,11 +1079,9 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         ),
         _TORCH_214_NATIVE,
     ),
-    # lw-detr-tiny-coco@1 800x1344. Deltas: -5.424 ms (7.631 -> 2.207; res 120 -> 160 MB).
-    # Rows in the maintainers' log: kgap/ga_batch.jsonl
     ("lw-detr-tiny-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
         (
-            ("cudnn_hacc@cudnn92400",),
+            _LW_DETR_XLARGE_COCO_KERNELS,
             (
                 "71b79e99f9bf606fc4085ae9df856aa81d452ddce4266942256f98106b4e3552",
                 "42dece9592febf9a340a660014710507cbfa50d04b5dd9b67c5514a9978813e6",
@@ -1204,17 +1089,8 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         ),
         _TORCH_214_NATIVE,
     ),
-    # rf-detr-n-coco@1 800x1344. Deltas: -7.217 ms (9.400 -> 2.183; res 156 -> 206 MB).
-    # Rows in the maintainers' log: kgap/ga_batch.jsonl
     ("rf-detr-n-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
-        (
-            (
-                "fastbb@7d058322634d:sm_120",
-                "fvm_conv@f1d064e539e1:sm_120",
-                "rfdetr_input@fc544cee4666:sm_120",
-            ),
-            ("d8d6b9ee57d4d0ed2b1f305163624712a0532cb7bce0c747317984fc5457440d",),
-        ),
+        (_RF_DETR_SEG_XL_COCO_KERNELS, ("d8d6b9ee57d4d0ed2b1f305163624712a0532cb7bce0c747317984fc5457440d",)),
         _TORCH_214_NATIVE,
     ),
     # coatnet_rmlp_1_rw2_224.sw_in12k_ft_in1k@1 224x224. Deltas: -7.017 ms (9.842 -> 2.825; res 230 -> 338 MB).
@@ -1222,17 +1098,8 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
     ("coatnet_rmlp_1_rw2_224.sw_in12k_ft_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
         (_FVM_KERNELS, ("12e9f7a9707028b2125f03c389f80d8d3202dd830b381f309a9f28c7a3eeb59f",)), _TORCH_214_NATIVE
     ),
-    # rf-detr-m-coco@1 800x1344. Deltas: -7.062 ms (10.682 -> 3.620; res 174 -> 218 MB).
-    # Rows in the maintainers' log: kgap/ga_batch.jsonl
     ("rf-detr-m-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
-        (
-            (
-                "fastbb@7d058322634d:sm_120",
-                "fvm_conv@f1d064e539e1:sm_120",
-                "rfdetr_input@fc544cee4666:sm_120",
-            ),
-            ("749ff6071828aaffac63e204c4f4135ed3d6cdae4d702e086c360edc3b5768c8",),
-        ),
+        (_RF_DETR_SEG_XL_COCO_KERNELS, ("749ff6071828aaffac63e204c4f4135ed3d6cdae4d702e086c360edc3b5768c8",)),
         _TORCH_214_NATIVE,
     ),
     # coatnet_nano_rw_224.sw_in1k@1 224x224. Deltas: -5.371 ms (7.119 -> 1.748; res 94 -> 154 MB).
@@ -1245,17 +1112,8 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
     ("rtmdet-m-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
         (_FVM_KERNELS, ("229f527ca88498e8894a778a62a878a322b4a3ea2cae09ea537d34b7e907792b",)), _TORCH_214_NATIVE
     ),
-    # rf-detr-s-coco@1 800x1344. Deltas: -6.835 ms (9.946 -> 3.111; res 168 -> 216 MB).
-    # Rows in the maintainers' log: kgap/ga_batch.jsonl
     ("rf-detr-s-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
-        (
-            (
-                "fastbb@7d058322634d:sm_120",
-                "fvm_conv@f1d064e539e1:sm_120",
-                "rfdetr_input@fc544cee4666:sm_120",
-            ),
-            ("d81979a9213a2109345158ce9232668df4c1ae52e9b8db3f2ec0a8cbad959b33",),
-        ),
+        (_RF_DETR_SEG_XL_COCO_KERNELS, ("d81979a9213a2109345158ce9232668df4c1ae52e9b8db3f2ec0a8cbad959b33",)),
         _TORCH_214_NATIVE,
     ),
     # efficientformerv2_s1.snap_dist_in1k@1 224x224. Deltas: -6.146 ms (7.661 -> 1.515; res 82 -> 110 MB).
@@ -1283,42 +1141,29 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
     ("efficientformerv2_l.snap_dist_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (1080, 1920)): _profiles(
         _EFFICIENTFORMERV2_L, _TORCH_214_NATIVE
     ),
-    # SegFormer B5 face parsing. Request-15 deltas: -101.861, -105.848 ms.
-    # Receipt SHA-256 9da39708f0b18a57014e8bf764ef5652277cace64c330a919e0313a58caa649d.
     ("segformer-b5-face-parsing@1", "kernels", "float16", "f32-bchw-contiguous", (1080, 1920)): _profiles(
-        _SEGFORMER_B5_FACE, _TORCH_214_NATIVE
+        (
+            _SEGFORMER_B5_ADE20K_KERNELS,
+            (
+                "01d82e818569beda6aec804642e34ce187bed43326337d52ce370ff015964d68",
+                "c2bec795a8c243db71bd95be538fd62559003566466c71237e45c99b920f4b62",
+            ),
+        ),
+        _TORCH_214_NATIVE,
     ),
     # mlsd@1 native 384x576. Request-15 deltas: -33.515, -25.224 ms.
     # Receipt SHA-256 749ca6efa34639ab891d508d4eaf92eab100b615562dfcc5798be5c747c00425.
     ("mlsd@1", "kernels", "float16", "f32-bchw-contiguous", (384, 576)): _profiles(
         (_IGEV_KERNELS, ("5696f168eb2c30d4374bbfd45436f7415bb4d88da29bea97eea0101520fba082",)), _TORCH_214_NATIVE
     ),
-    # u2net-human-seg@1 native 1080x1920. Request-15 deltas: -25.245, -42.496 ms.
-    # Receipt SHA-256 6d33dff729a1334e6312114f79a4db9c90e3344bcc5c33e82a39831ef878e2e2.
     ("u2net-human-seg@1", "kernels", "float16", "f32-bchw-contiguous", (1080, 1920)): _profiles(
-        (_U2NET_KERNELS, ("13f0396e3f6fbc1d7ab55a8558640bef306a59b9110a5c595eb949ff69cf2414",)), _TORCH_214_NATIVE
+        (_U2NET_MEASURED_KERNELS, ("13f0396e3f6fbc1d7ab55a8558640bef306a59b9110a5c595eb949ff69cf2414",)),
+        _TORCH_214_NATIVE,
     ),
-    # u2net@1 native 1080x1920. Request-15 deltas: -43.820, -43.698 ms.
-    # Receipt SHA-256 5dac1d13f13e811ccc17eb8bc24a3a4ecbc7014f4c6c0294cfc2b00281985ecb.
-    ("u2net@1", "kernels", "float16", "f32-bchw-contiguous", (1080, 1920)): _profiles(_U2NET, _TORCH_214_NATIVE),
-    # vitmatte-b@1 native RGB+trimap 320x480. Request-15 deltas: -35.591, -25.441 ms.
-    # Receipt SHA-256 fc1479d47ae6c4260a748a2b3a8fc5a08b0b9b9538170f0b6f3b292434cf7624.
-    (
-        "vitmatte-b@1",
-        "kernels",
-        "float16",
-        "matting-trimap",
-        (("f32-bchw-contiguous", (1, 3, 320, 480)), ("f32-b1hw-cuda-contiguous", (1, 1, 320, 480))),
-    ): _profiles(_VITMATTE_BASE, _TORCH_214_NATIVE),
-    # vitmatte-s@1 native RGB+trimap 320x480. Request-15 deltas: -58.005, -56.656 ms.
-    # Receipt SHA-256 0c25de3ee798bab758b7cc7bdbec6a9ea34a811dd72aed91ecb401867af02b43.
-    (
-        "vitmatte-s@1",
-        "kernels",
-        "float16",
-        "matting-trimap",
-        (("f32-bchw-contiguous", (1, 3, 320, 480)), ("f32-b1hw-cuda-contiguous", (1, 1, 320, 480))),
-    ): _profiles(_VITMATTE_SMALL, _TORCH_214_NATIVE),
+    ("u2net@1", "kernels", "float16", "f32-bchw-contiguous", (1080, 1920)): _profiles(
+        (_U2NET_MEASURED_KERNELS, ("10025a17f49cd3208afc342b589890e402ee63123d6f2d289a4a0903695cce58",)),
+        _TORCH_214_NATIVE,
+    ),
     # SegNeXt MSCAN-S 1080p. Request-15 deltas: -108.928, -14.113 ms.
     # Receipt SHA-256 d9da8dcc671d775f3c42c9ca03a8e9935e59d41981b25d13034b7b8318309a2e.
     ("segnext-mscan-s-ade20k@1", "kernels", "float16", "f32-bchw-contiguous", (1080, 1920)): _profiles(
@@ -1389,22 +1234,6 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
     ("uvdoc@1", "kernels", "float16", "f32-bchw-contiguous", (512, 512)): _profiles(
         (_IGEV_KERNELS, ("7e90861b8a516eb4bc51f84bd889cb77275743d2d1d3ca8091951ec9f2b7da23",)), _TORCH_214_NATIVE
     ),
-    # InSPyReNet Fast native 1080p. Request-15 deltas: -595.223, -224.158, -161.579, -233.921 ms.
-    # ABBA receipt SHA-256 be54d67860b0252d5419f6707589e04410dff82cc6764a803558b11bea483d75.
-    # BAAB receipt SHA-256 7be1f9e10a4cfcfee79698ba03c24b4e46c66c8ab9ceb1d02cbb00516ea92bfa.
-    ("inspyrenet-fast@1", "kernels", "float16", "f32-bchw-contiguous", (1080, 1920)): _profiles(
-        (
-            (
-                "fvm_conv@f1d064e539e1:sm_120",
-                "image_normalize@592f5511307a:sm_120",
-                "sr_conv@131811dfa1c4:sm_120",
-                "vit_gemm@e24d9aff88e4:sm_120",
-                "window_norm@acfae19bd347:sm_120",
-            ),
-            ("e61ed7e85763dd83a796e1d650ea78604fff524121750858c54a6b560ac58c82",),
-        ),
-        _TORCH_214_NATIVE,
-    ),
     # lvface-t@1 native. Measured deltas: 480x640 -2.680 ms (3.433 -> 0.753; reserved 92 -> 92 MB);
     # 112x112 -2.663 ms (3.412 -> 0.749; reserved 72 -> 72 MB).
     # Rows in the maintainers' log: kgap2/lvface_graph_admit.jsonl
@@ -1459,75 +1288,28 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         (("fvm_conv@f1d064e539e1:sm_120",), ("627c04fda584133ead4310074884a4a037061b4c01ba86e73e492ea30fab570d",)),
         _TORCH_214_NATIVE,
     ),
-    # rf-detr-seg-{n,s,m,l,xl}-coco@1 1080x1920. Deltas: n -8.071 ms (11.586 -> 3.515), s -7.401 (11.519 -> 4.118),
-    # m -7.576 (12.759 -> 5.183), l -5.929 (12.307 -> 6.378), xl -4.087 (14.242 -> 10.155); bit-identical.
-    # Rows in the maintainers' log: kgap/ga_batch6.jsonl
     ("rf-detr-seg-n-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (1080, 1920)): _profiles(
-        (
-            (
-                "fastbb@7d058322634d:sm_120",
-                "fvm_conv@f1d064e539e1:sm_120",
-                "rfdetr_input@fc544cee4666:sm_120",
-            ),
-            ("a44613a4ecd6b5ba61a62002c600b0b6cb7a9da2936a45317ec4b62c635fb99b",),
-        ),
+        (_RF_DETR_SEG_XL_COCO_KERNELS, ("a44613a4ecd6b5ba61a62002c600b0b6cb7a9da2936a45317ec4b62c635fb99b",)),
         _TORCH_214_NATIVE,
     ),
     ("rf-detr-seg-s-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (1080, 1920)): _profiles(
-        (
-            (
-                "fastbb@7d058322634d:sm_120",
-                "fvm_conv@f1d064e539e1:sm_120",
-                "rfdetr_input@fc544cee4666:sm_120",
-            ),
-            ("6de3da31b2572cac214a1c76cce4a92a13966d56390ac2b3a3de9a8dc2b2bca3",),
-        ),
+        (_RF_DETR_SEG_XL_COCO_KERNELS, ("6de3da31b2572cac214a1c76cce4a92a13966d56390ac2b3a3de9a8dc2b2bca3",)),
         _TORCH_214_NATIVE,
     ),
     ("rf-detr-seg-m-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (1080, 1920)): _profiles(
-        (
-            (
-                "fastbb@7d058322634d:sm_120",
-                "fvm_conv@f1d064e539e1:sm_120",
-                "rfdetr_input@fc544cee4666:sm_120",
-            ),
-            ("3ad325094735f431aee9962a8d204d68eb5bfc393d53e7e836e70998fef5ea58",),
-        ),
+        (_RF_DETR_SEG_XL_COCO_KERNELS, ("3ad325094735f431aee9962a8d204d68eb5bfc393d53e7e836e70998fef5ea58",)),
         _TORCH_214_NATIVE,
     ),
     ("rf-detr-seg-l-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (1080, 1920)): _profiles(
-        (
-            (
-                "fastbb@7d058322634d:sm_120",
-                "fvm_conv@f1d064e539e1:sm_120",
-                "rfdetr_input@fc544cee4666:sm_120",
-            ),
-            ("ca7b7c630ba22496067cc4f034c4e70c8e47fd7adcea04c3a49aa8c1755cbe6b",),
-        ),
+        (_RF_DETR_SEG_XL_COCO_KERNELS, ("ca7b7c630ba22496067cc4f034c4e70c8e47fd7adcea04c3a49aa8c1755cbe6b",)),
         _TORCH_214_NATIVE,
     ),
     ("rf-detr-seg-xl-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (1080, 1920)): _profiles(
-        (
-            (
-                "fastbb@7d058322634d:sm_120",
-                "fvm_conv@f1d064e539e1:sm_120",
-                "rfdetr_input@fc544cee4666:sm_120",
-            ),
-            ("77d67f2b8033fbb25e23f29c22c02a8f677b3939687e9a1a5fdde3765f33f423",),
-        ),
+        (_RF_DETR_SEG_XL_COCO_KERNELS, ("77d67f2b8033fbb25e23f29c22c02a8f677b3939687e9a1a5fdde3765f33f423",)),
         _TORCH_214_NATIVE,
     ),
-    # rf-detr-seg-xl-coco@1 800x1344. Deltas: -3.908 ms (14.066 -> 10.158; res 244 -> 294 MB); bit-identical incl.
-    # masks (bench input and 8 COCO val images). Rows in the maintainers' log: kgap_trt/det_gap/pins.jsonl
     ("rf-detr-seg-xl-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
-        (
-            (
-                "fastbb@7d058322634d:sm_120",
-                "fvm_conv@f1d064e539e1:sm_120",
-                "rfdetr_input@fc544cee4666:sm_120",
-            ),
-            ("77d67f2b8033fbb25e23f29c22c02a8f677b3939687e9a1a5fdde3765f33f423",),
-        ),
+        (_RF_DETR_SEG_XL_COCO_KERNELS, ("77d67f2b8033fbb25e23f29c22c02a8f677b3939687e9a1a5fdde3765f33f423",)),
         _TORCH_214_NATIVE,
     ),
     # 1080x1920, bit-identical. Rows in the maintainers' log: kgap/ga_batch8.jsonl
@@ -1562,19 +1344,9 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
     ("efficientformerv2_l.snap_dist_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
         (_FVM_KERNELS, ("a92de90055b116562f85322e596494829e54d86c56471652e3c07ed39957c92a",)), _TORCH_214_NATIVE
     ),
-    # segformer-b5-face-parsing@1 1024x2048. Deltas: -9.690 ms (19.239 -> 9.549; res 278 -> 404 MB).
-    # Rows in the maintainers' log: kgap/ga_batch2.jsonl
     ("segformer-b5-face-parsing@1", "kernels", "float16", "f32-bchw-contiguous", (1024, 2048)): _profiles(
         (
-            (
-                "cudnn_hacc@cudnn92400",
-                "fvm_conv@f1d064e539e1:sm_120",
-                "fvm_extra@3208ce525a91:sm_120",
-                "fvm_mb@720dd3f29bf7:sm_120",
-                "fvm_r3@f54eb890e23c:sm_120",
-                "seg_up@3e44e71200cd:sm_120",
-                "window_norm@acfae19bd347:sm_120",
-            ),
+            _SEGFORMER_B5_ADE20K_KERNELS,
             (
                 "01d82e818569beda6aec804642e34ce187bed43326337d52ce370ff015964d68",
                 "c2bec795a8c243db71bd95be538fd62559003566466c71237e45c99b920f4b62",
@@ -1582,19 +1354,9 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         ),
         _TORCH_214_NATIVE,
     ),
-    # segformer-b5-face-parsing@1 512x512. Deltas: -9.812 ms (19.128 -> 9.316; res 268 -> 362 MB).
-    # Rows in the maintainers' log: kgap/ga_batch2.jsonl
     ("segformer-b5-face-parsing@1", "kernels", "float16", "f32-bchw-contiguous", (512, 512)): _profiles(
         (
-            (
-                "cudnn_hacc@cudnn92400",
-                "fvm_conv@f1d064e539e1:sm_120",
-                "fvm_extra@3208ce525a91:sm_120",
-                "fvm_mb@720dd3f29bf7:sm_120",
-                "fvm_r3@f54eb890e23c:sm_120",
-                "seg_up@3e44e71200cd:sm_120",
-                "window_norm@acfae19bd347:sm_120",
-            ),
+            _SEGFORMER_B5_ADE20K_KERNELS,
             (
                 "01d82e818569beda6aec804642e34ce187bed43326337d52ce370ff015964d68",
                 "c2bec795a8c243db71bd95be538fd62559003566466c71237e45c99b920f4b62",
@@ -2009,91 +1771,33 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
     ("efficientnet_b0.tv_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
         (_FVM_KERNELS, ("7f5810bc96def8f7552d5b7e68d53c4786f81167d28291b21c0d90e1fca14934",)), _TORCH_214_NATIVE
     ),
-    # DINOv2 ViT-S/14 (vit_gemm). Measured deltas: native -2.116 ms (3.068 -> 0.952; reserved 92 -> 96 MB);
-    # cudaMallocAsync -2.418 ms (3.388 -> 0.970; reserved 96 -> 160 MB). Outputs identical.
-    # Rows in the maintainers' log: raw/2026-12-03_vitfam/graph_admit.jsonl
     ("dinov2-vits14@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
-        (
-            ("dpt_fused@48e0065bb7cf:sm_120", "fastbb@7d058322634d:sm_120", "vit_gemm@e24d9aff88e4:sm_120"),
-            ("b938bf1bc15cd2ec0feacfe3a1bb553fe8ea9ca46a7e1d8d00217f29aef60cd9",),
-        ),
+        (_DINOV2_VITL14_REG_KERNELS, ("b938bf1bc15cd2ec0feacfe3a1bb553fe8ea9ca46a7e1d8d00217f29aef60cd9",)),
         _TORCH_214_NATIVE,
         _TORCH_214_ASYNC,
     ),
-    # DINOv2 ViT-S/14 + registers. Measured deltas: native -2.121 ms (3.059 -> 0.938; reserved 92 -> 94 MB);
-    # cudaMallocAsync -2.415 ms (3.376 -> 0.961; reserved 96 -> 160 MB). Outputs identical.
-    # Rows in the maintainers' log: raw/2026-12-03_vitfam/graph_admit.jsonl
     ("dinov2-vits14-reg@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
-        (
-            ("dpt_fused@48e0065bb7cf:sm_120", "fastbb@7d058322634d:sm_120", "vit_gemm@e24d9aff88e4:sm_120"),
-            ("f433177089a681826f849f194ece3bb48f4d63fb38d32fc837e3dc7a4e5641fb",),
-        ),
+        (_DINOV2_VITL14_REG_KERNELS, ("f433177089a681826f849f194ece3bb48f4d63fb38d32fc837e3dc7a4e5641fb",)),
         _TORCH_214_NATIVE,
         _TORCH_214_ASYNC,
     ),
-    # DINOv2 ViT-B/14 (vit_gemm). Measured deltas: native -1.418 ms (3.029 -> 1.611; reserved 218 -> 242 MB);
-    # cudaMallocAsync -1.682 ms (3.317 -> 1.635; reserved 224 -> 288 MB). Outputs identical.
-    # Rows in the maintainers' log: raw/2026-12-03_vitfam/graph_admit.jsonl
     ("dinov2-vitb14@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
-        (
-            ("dpt_fused@48e0065bb7cf:sm_120", "fastbb@7d058322634d:sm_120", "vit_gemm@e24d9aff88e4:sm_120"),
-            ("0b8b82f85de91b424aded121c7e1dcc2b7bc6d0adeea651bf73a13307fad8c73",),
-        ),
+        (_DINOV2_VITL14_REG_KERNELS, ("0b8b82f85de91b424aded121c7e1dcc2b7bc6d0adeea651bf73a13307fad8c73",)),
         _TORCH_214_NATIVE,
         _TORCH_214_ASYNC,
     ),
-    # DINOv2 ViT-B/14 + registers. Measured deltas: native -1.404 ms (3.031 -> 1.627; reserved 238 -> 242 MB);
-    # cudaMallocAsync -1.701 ms (3.353 -> 1.652; reserved 224 -> 288 MB). Outputs identical.
-    # Rows in the maintainers' log: raw/2026-12-03_vitfam/graph_admit.jsonl
     ("dinov2-vitb14-reg@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
-        (
-            ("dpt_fused@48e0065bb7cf:sm_120", "fastbb@7d058322634d:sm_120", "vit_gemm@e24d9aff88e4:sm_120"),
-            ("73182a088cf94833c94b1666d1c99e02fe87e2007bff57b564fb6206e25dba71",),
-        ),
+        (_DINOV2_VITL14_REG_KERNELS, ("73182a088cf94833c94b1666d1c99e02fe87e2007bff57b564fb6206e25dba71",)),
         _TORCH_214_NATIVE,
         _TORCH_214_ASYNC,
     ),
-    # DINOv2 ViT-L/14 (vit_gemm). Measured deltas: native -0.782 ms (5.510 -> 4.728; reserved 658 -> 680 MB);
-    # cudaMallocAsync -1.335 ms (6.081 -> 4.746; reserved 640 -> 704 MB). Outputs identical.
-    # Rows in the maintainers' log: raw/2026-12-03_vitfam/graph_admit.jsonl
     ("dinov2-vitl14@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
-        (
-            ("dpt_fused@48e0065bb7cf:sm_120", "fastbb@7d058322634d:sm_120", "vit_gemm@e24d9aff88e4:sm_120"),
-            ("d5383ea8f4877b2472eb973e0fd72d557c7da5d3611bd527ceeb1d7162cbf428",),
-        ),
+        (_DINOV2_VITL14_REG_KERNELS, ("d5383ea8f4877b2472eb973e0fd72d557c7da5d3611bd527ceeb1d7162cbf428",)),
         _TORCH_214_NATIVE,
         _TORCH_214_ASYNC,
     ),
-    # DINOv2 ViT-L/14 + registers. Measured deltas: native -0.762 ms (5.468 -> 4.706; reserved 658 -> 680 MB);
-    # cudaMallocAsync -1.360 ms (6.092 -> 4.732; reserved 640 -> 704 MB). Outputs identical.
-    # Rows in the maintainers' log: raw/2026-12-03_vitfam/graph_admit.jsonl
     ("dinov2-vitl14-reg@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
-        (
-            ("dpt_fused@48e0065bb7cf:sm_120", "fastbb@7d058322634d:sm_120", "vit_gemm@e24d9aff88e4:sm_120"),
-            ("36e4deffbaef061a2576705b0c36f93621e2ae20bf6274694821b0b492551b51",),
-        ),
-        _TORCH_214_NATIVE,
-        _TORCH_214_ASYNC,
-    ),
-    # DINOv2 ViT-g/14 (vit_gemm). Measured deltas: native -0.196 ms (12.714 -> 12.518; reserved 2380 -> 2408 MB);
-    # cudaMallocAsync -0.219 ms (12.752 -> 12.533; reserved 2240 -> 2368 MB). Outputs identical.
-    # Rows in the maintainers' log: raw/2026-12-03_vitfam/graph_admit.jsonl
-    ("dinov2-vitg14@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
-        (
-            ("dpt_fused@48e0065bb7cf:sm_120", "fastbb@7d058322634d:sm_120", "vit_gemm@e24d9aff88e4:sm_120"),
-            ("baf8467e50af277596bbbafa06887c177ee899ab46033649c383577d7e9309d3",),
-        ),
-        _TORCH_214_NATIVE,
-        _TORCH_214_ASYNC,
-    ),
-    # DINOv2 ViT-g/14 + registers. Measured deltas: native -0.242 ms (12.766 -> 12.524; reserved 2400 -> 2410 MB);
-    # cudaMallocAsync -0.244 ms (12.787 -> 12.543; reserved 2240 -> 2368 MB). Outputs identical.
-    # Rows in the maintainers' log: raw/2026-12-03_vitfam/graph_admit.jsonl
-    ("dinov2-vitg14-reg@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
-        (
-            ("dpt_fused@48e0065bb7cf:sm_120", "fastbb@7d058322634d:sm_120", "vit_gemm@e24d9aff88e4:sm_120"),
-            ("746ecb8c6301c645c5c855be91687d274587d6e48fdaec4a729753160b34a283",),
-        ),
+        (_DINOV2_VITL14_REG_KERNELS, ("36e4deffbaef061a2576705b0c36f93621e2ae20bf6274694821b0b492551b51",)),
         _TORCH_214_NATIVE,
         _TORCH_214_ASYNC,
     ),
@@ -2129,11 +1833,9 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         ),
         _TORCH_214_NATIVE,
     ),
-    # lw-detr-large-coco@1 800x1344. Deltas: -5.111 ms (10.760 -> 5.649; res 236 -> 302 MB).
-    # Rows in the maintainers' log: kgap/ga_batch5.jsonl
     ("lw-detr-large-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
         (
-            ("cudnn_hacc@cudnn92400",),
+            _LW_DETR_XLARGE_COCO_KERNELS,
             (
                 "4ce0d981459da716bc4b883a5d5d7dab437396c40f2d57722af20fa1edc09351",
                 "c9d4a1066e29df42e9bbe81cdaf0cd877c0d500e90c50d5cfbbf606f23f4ac5c",
@@ -2141,11 +1843,9 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         ),
         _TORCH_214_NATIVE,
     ),
-    # lw-detr-medium-coco@1 800x1344. Deltas: -5.277 ms (9.118 -> 3.841; res 152 -> 204 MB).
-    # Rows in the maintainers' log: kgap/ga_batch5.jsonl
     ("lw-detr-medium-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
         (
-            ("cudnn_hacc@cudnn92400",),
+            _LW_DETR_XLARGE_COCO_KERNELS,
             (
                 "d04681b8a578091d2e6a0087e5aa5dd6ec3e08b39927c1bc4515df2c00b502f3",
                 "1707a8b1112d469f8edea743604f9ee4c6c8a3d13be1f54e5853e07cce61e16c",
@@ -2153,11 +1853,9 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         ),
         _TORCH_214_NATIVE,
     ),
-    # lw-detr-xlarge-coco@1 800x1344. Deltas: -1.582 ms (11.069 -> 9.487; res 372 -> 440 MB).
-    # Rows in the maintainers' log: kgap/ga_batch5.jsonl
     ("lw-detr-xlarge-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
         (
-            ("cudnn_hacc@cudnn92400",),
+            _LW_DETR_XLARGE_COCO_KERNELS,
             (
                 "a2d2679802faab8c918eed6f6b333516fd2db45491c3fb9664d53510bc0206f3",
                 "2918313e50816fe9a9593e7f90a945b645c96492cdd2214002b15217b43979db",
@@ -2190,21 +1888,8 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         _TORCH_214_NATIVE,
         _TORCH_214_ASYNC,
     ),
-    # codeformer@1 512x512. Deltas: -5.357 ms (29.105 -> 23.748; res 496 -> 592 MB).
-    # Rows in the maintainers' log: kgap/ga_kg4.jsonl
     ("codeformer@1", "kernels", "float16", "f32-bchw-contiguous", (512, 512)): _profiles(
-        (
-            (
-                "cudnn_hacc@cudnn92400",
-                "cutlass_conv@988138e042cb:sm_120",
-                "fvm_conv@f1d064e539e1:sm_120",
-                "group_silu@235de3003a5f:sm_120",
-                "igev@9e0975f1e04d:sm_120",
-                "sr_ops@bdc1ebcdeb83:sm_120",
-            ),
-            ("1009e537e0c2a07d4cabce6355f53cb66767cd4b4297ec7a4a64ca4b8a5684b7",),
-        ),
-        _TORCH_214_NATIVE,
+        (_CODEFORMER_KERNELS, ("1009e537e0c2a07d4cabce6355f53cb66767cd4b4297ec7a4a64ca4b8a5684b7",)), _TORCH_214_NATIVE
     ),
     # rtmo-t@1 1080x1920. Deltas: -3.482 ms (5.794 -> 2.312; res 138 -> 122 MB).
     # Rows in the maintainers' log: kgap/ga_rtmo.jsonl
@@ -2274,8 +1959,6 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         ),
         _TORCH_214_NATIVE,
     ),
-    # rf-detr-keypoint-preview@1 1080x1920. Deltas: 16.681 -> 8.292 ms (host-bound, ~1000 launches), bit-identical.
-    # Rows in the maintainers' log: kgap_trt/LOG.md (148)
     (
         "rf-detr-keypoint-preview@1",
         "kernels",
@@ -2283,10 +1966,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         "pose-image",
         (("f32-chw-contiguous", (3, 1080, 1920)),),
     ): _profiles(
-        (
-            ("fastbb@7d058322634d:sm_120", "rfdetr_input@fc544cee4666:sm_120"),
-            ("2b70ddf51d2b9e026b340030c7d9bd2cdca2532d081ec16fce8d1695b0ce6d98",),
-        ),
+        (_RF_DETR_KEYPOINT_PREVIEW_KERNELS, ("2b70ddf51d2b9e026b340030c7d9bd2cdca2532d081ec16fce8d1695b0ce6d98",)),
         _TORCH_214_NATIVE,
     ),
     # mobile-sam@1 1024x1024. Deltas: -2.099 ms (9.201 -> 7.102).
@@ -2701,34 +2381,12 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         ),
         _TORCH_214_NATIVE,
     ),
-    # clip-b16-openai@1 224x224. Deltas: 3.171 -> 1.453 ms (graphs 2.18x, bit-identical).
-    # Rows in the maintainers' log: kgap_trt/LOG.md (Item 11)
     ("clip-b16-openai@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
-        (
-            (
-                "cudnn_hacc@cudnn92400",
-                "fvm_conv@f1d064e539e1:sm_120",
-                "fvm_extra@3208ce525a91:sm_120",
-                "fvm_mb@720dd3f29bf7:sm_120",
-                "fvm_r3@f54eb890e23c:sm_120",
-            ),
-            ("4b8699299b1e8997753c64b052ba32031449d5d853f55a039148560ee02b820f",),
-        ),
+        (_CLIP_L14_LAION2B_KERNELS, ("4b8699299b1e8997753c64b052ba32031449d5d853f55a039148560ee02b820f",)),
         _TORCH_214_NATIVE,
     ),
-    # clip-b16-laion2b@1 224x224. Deltas: 3.221 -> 1.460 ms (graphs 2.21x, bit-identical).
-    # Rows in the maintainers' log: kgap_trt/LOG.md (Item 11)
     ("clip-b16-laion2b@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
-        (
-            (
-                "cudnn_hacc@cudnn92400",
-                "fvm_conv@f1d064e539e1:sm_120",
-                "fvm_extra@3208ce525a91:sm_120",
-                "fvm_mb@720dd3f29bf7:sm_120",
-                "fvm_r3@f54eb890e23c:sm_120",
-            ),
-            ("35fcf20089626ce1534aa3d4d8d97a02ca79e171a1735d0c8d58e150eded9ad5",),
-        ),
+        (_CLIP_L14_LAION2B_KERNELS, ("35fcf20089626ce1534aa3d4d8d97a02ca79e171a1735d0c8d58e150eded9ad5",)),
         _TORCH_214_NATIVE,
     ),
     # c-radio-v3-b@1 224x224. Deltas: 3.189 -> 1.462 ms (graphs 2.18x, bit-identical).
@@ -2763,34 +2421,12 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         ),
         _TORCH_214_NATIVE,
     ),
-    # siglip2-b16-256@1 224x224. Deltas: 3.478 -> 1.531 ms (graphs 2.27x, bit-identical).
-    # Rows in the maintainers' log: kgap_trt/LOG.md (Item 11)
     ("siglip2-b16-256@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
-        (
-            (
-                "cudnn_hacc@cudnn92400",
-                "fvm_conv@f1d064e539e1:sm_120",
-                "fvm_extra@3208ce525a91:sm_120",
-                "fvm_mb@720dd3f29bf7:sm_120",
-                "fvm_r3@f54eb890e23c:sm_120",
-            ),
-            ("13ab9d238865f89b14005c5e92a099add04cbfab331a64245acab813509cb2b0",),
-        ),
+        (_CLIP_L14_LAION2B_KERNELS, ("13ab9d238865f89b14005c5e92a099add04cbfab331a64245acab813509cb2b0",)),
         _TORCH_214_NATIVE,
     ),
-    # siglip2-b16-512@1 224x224. Deltas: 3.529 -> 1.527 ms (graphs 2.31x, bit-identical).
-    # Rows in the maintainers' log: kgap_trt/LOG.md (Item 11)
     ("siglip2-b16-512@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
-        (
-            (
-                "cudnn_hacc@cudnn92400",
-                "fvm_conv@f1d064e539e1:sm_120",
-                "fvm_extra@3208ce525a91:sm_120",
-                "fvm_mb@720dd3f29bf7:sm_120",
-                "fvm_r3@f54eb890e23c:sm_120",
-            ),
-            ("dc3df9f40f64583d3f037fd8f08bf55768f520f3ee7db954d965f55f8b2ac7a2",),
-        ),
+        (_CLIP_L14_LAION2B_KERNELS, ("dc3df9f40f64583d3f037fd8f08bf55768f520f3ee7db954d965f55f8b2ac7a2",)),
         _TORCH_214_NATIVE,
     ),
     # pe-core-b16-224@1 224x224. Deltas: 3.976 -> 1.561 ms (graphs 2.55x, bit-identical).
@@ -2875,49 +2511,17 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         ),
         _TORCH_214_NATIVE,
     ),
-    # siglip2-l16-512@1 224x224. Deltas: 6.101 -> 3.419 ms (graphs 1.78x, bit-identical).
-    # Rows in the maintainers' log: kgap_trt/LOG.md (Item 11)
     ("siglip2-l16-512@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
-        (
-            (
-                "cudnn_hacc@cudnn92400",
-                "fvm_conv@f1d064e539e1:sm_120",
-                "fvm_extra@3208ce525a91:sm_120",
-                "fvm_mb@720dd3f29bf7:sm_120",
-                "fvm_r3@f54eb890e23c:sm_120",
-            ),
-            ("d4176258770229ff56e6ec4235111b3238a470bc6f73e0b4d5d9a05857f0d192",),
-        ),
+        (_CLIP_L14_LAION2B_KERNELS, ("d4176258770229ff56e6ec4235111b3238a470bc6f73e0b4d5d9a05857f0d192",)),
         _TORCH_214_NATIVE,
     ),
-    # siglip2-l16-256@1 224x224. Deltas: 6.119 -> 3.430 ms (graphs 1.78x, bit-identical).
-    # Rows in the maintainers' log: kgap_trt/LOG.md (Item 11)
     ("siglip2-l16-256@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
-        (
-            (
-                "cudnn_hacc@cudnn92400",
-                "fvm_conv@f1d064e539e1:sm_120",
-                "fvm_extra@3208ce525a91:sm_120",
-                "fvm_mb@720dd3f29bf7:sm_120",
-                "fvm_r3@f54eb890e23c:sm_120",
-            ),
-            ("ffe422ca7824ec263dc6bac74806f3bb458a18ff6258eb7d01b918a4dc11907b",),
-        ),
+        (_CLIP_L14_LAION2B_KERNELS, ("ffe422ca7824ec263dc6bac74806f3bb458a18ff6258eb7d01b918a4dc11907b",)),
         _TORCH_214_NATIVE,
     ),
-    # segformer-b2-clothes@1 1024x2048. Deltas: 6.369 -> 3.512 ms (graphs 1.81x, bit-identical).
-    # Rows in the maintainers' log: kgap_trt/LOG.md (Item 11)
     ("segformer-b2-clothes@1", "kernels", "float16", "f32-bchw-contiguous", (1024, 2048)): _profiles(
         (
-            (
-                "cudnn_hacc@cudnn92400",
-                "fvm_conv@f1d064e539e1:sm_120",
-                "fvm_extra@3208ce525a91:sm_120",
-                "fvm_mb@720dd3f29bf7:sm_120",
-                "fvm_r3@f54eb890e23c:sm_120",
-                "seg_up@3e44e71200cd:sm_120",
-                "window_norm@acfae19bd347:sm_120",
-            ),
+            _SEGFORMER_B5_ADE20K_KERNELS,
             (
                 "4b5127ca00fe61187b6cc6c232c9e19326ed228683f8f5c221790be9cc196a6e",
                 "8f86fd90c567afd4370b3cc3a7e81ed767a632b2832a738331af660acc0c4c68",
@@ -2925,19 +2529,9 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         ),
         _TORCH_214_NATIVE,
     ),
-    # segformer-b2-clothes@1 512x512. Deltas: 7.441 -> 2.812 ms (graphs 2.65x, bit-identical).
-    # Rows in the maintainers' log: kgap_trt/LOG.md (160)
     ("segformer-b2-clothes@1", "kernels", "float16", "f32-bchw-contiguous", (512, 512)): _profiles(
         (
-            (
-                "cudnn_hacc@cudnn92400",
-                "fvm_conv@f1d064e539e1:sm_120",
-                "fvm_extra@3208ce525a91:sm_120",
-                "fvm_mb@720dd3f29bf7:sm_120",
-                "fvm_r3@f54eb890e23c:sm_120",
-                "seg_up@3e44e71200cd:sm_120",
-                "window_norm@acfae19bd347:sm_120",
-            ),
+            _SEGFORMER_B5_ADE20K_KERNELS,
             (
                 "4b5127ca00fe61187b6cc6c232c9e19326ed228683f8f5c221790be9cc196a6e",
                 "8f86fd90c567afd4370b3cc3a7e81ed767a632b2832a738331af660acc0c4c68",
@@ -2962,139 +2556,40 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         ),
         _TORCH_214_NATIVE,
     ),
-    # siglip2-so400m16-256@1 224x224. Deltas: 6.853 -> 4.315 ms (graphs 1.59x, bit-identical).
-    # Rows in the maintainers' log: kgap_trt/LOG.md (Item 11)
     ("siglip2-so400m16-256@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
-        (
-            (
-                "cudnn_hacc@cudnn92400",
-                "fvm_conv@f1d064e539e1:sm_120",
-                "fvm_extra@3208ce525a91:sm_120",
-                "fvm_mb@720dd3f29bf7:sm_120",
-                "fvm_r3@f54eb890e23c:sm_120",
-            ),
-            ("68c976f5691fd6a20187da6b3c6132601dba52242c349acf8534c64b99ab2b96",),
-        ),
+        (_CLIP_L14_LAION2B_KERNELS, ("68c976f5691fd6a20187da6b3c6132601dba52242c349acf8534c64b99ab2b96",)),
         _TORCH_214_NATIVE,
     ),
-    # siglip2-so400m16-512@1 224x224. Deltas: 6.783 -> 4.309 ms (graphs 1.57x, bit-identical).
-    # Rows in the maintainers' log: kgap_trt/LOG.md (Item 11)
     ("siglip2-so400m16-512@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
-        (
-            (
-                "cudnn_hacc@cudnn92400",
-                "fvm_conv@f1d064e539e1:sm_120",
-                "fvm_extra@3208ce525a91:sm_120",
-                "fvm_mb@720dd3f29bf7:sm_120",
-                "fvm_r3@f54eb890e23c:sm_120",
-            ),
-            ("8e937c5c827ae7a5b79cadf66524f7eaa9ffeb8562364f5dd9a7db6874d643bc",),
-        ),
+        (_CLIP_L14_LAION2B_KERNELS, ("8e937c5c827ae7a5b79cadf66524f7eaa9ffeb8562364f5dd9a7db6874d643bc",)),
         _TORCH_214_NATIVE,
     ),
-    # siglip2-so400m14-224@1 224x224. Deltas: 7.670 -> 4.470 ms (graphs 1.72x, bit-identical).
-    # Rows in the maintainers' log: kgap_trt/LOG.md (Item 11)
     ("siglip2-so400m14-224@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
-        (
-            (
-                "cudnn_hacc@cudnn92400",
-                "fvm_conv@f1d064e539e1:sm_120",
-                "fvm_extra@3208ce525a91:sm_120",
-                "fvm_mb@720dd3f29bf7:sm_120",
-                "fvm_r3@f54eb890e23c:sm_120",
-            ),
-            ("1c079ddc4d7fc5875c3e0dcc8f7f33bdd00453d7e1c6362a3787e5c24121b454",),
-        ),
+        (_CLIP_L14_LAION2B_KERNELS, ("1c079ddc4d7fc5875c3e0dcc8f7f33bdd00453d7e1c6362a3787e5c24121b454",)),
         _TORCH_214_NATIVE,
     ),
-    # siglip2-so400m14-378@1 224x224. Deltas: 6.871 -> 4.477 ms (graphs 1.53x, bit-identical).
-    # Rows in the maintainers' log: kgap_trt/LOG.md (Item 11)
     ("siglip2-so400m14-378@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
-        (
-            (
-                "cudnn_hacc@cudnn92400",
-                "fvm_conv@f1d064e539e1:sm_120",
-                "fvm_extra@3208ce525a91:sm_120",
-                "fvm_mb@720dd3f29bf7:sm_120",
-                "fvm_r3@f54eb890e23c:sm_120",
-            ),
-            ("03e8de52efb04d9c570d697df5ff38e5d5a9d811c655a03b61012bf2a62ea83f",),
-        ),
+        (_CLIP_L14_LAION2B_KERNELS, ("03e8de52efb04d9c570d697df5ff38e5d5a9d811c655a03b61012bf2a62ea83f",)),
         _TORCH_214_NATIVE,
     ),
-    # clip-l14-336-openai@1 224x224. Deltas: 5.815 -> 4.907 ms (graphs 1.19x, bit-identical).
-    # Rows in the maintainers' log: kgap_trt/LOG.md (Item 11)
     ("clip-l14-336-openai@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
-        (
-            (
-                "cudnn_hacc@cudnn92400",
-                "fvm_conv@f1d064e539e1:sm_120",
-                "fvm_extra@3208ce525a91:sm_120",
-                "fvm_mb@720dd3f29bf7:sm_120",
-                "fvm_r3@f54eb890e23c:sm_120",
-            ),
-            ("18012c7809644a2614981b737de7a550d2bd244751678dad1eaaaffad0c4930a",),
-        ),
+        (_CLIP_L14_LAION2B_KERNELS, ("18012c7809644a2614981b737de7a550d2bd244751678dad1eaaaffad0c4930a",)),
         _TORCH_214_NATIVE,
     ),
-    # clip-l14-openai@1 224x224. Deltas: 5.775 -> 4.881 ms (graphs 1.18x, bit-identical).
-    # Rows in the maintainers' log: kgap_trt/LOG.md (Item 11)
     ("clip-l14-openai@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
-        (
-            (
-                "cudnn_hacc@cudnn92400",
-                "fvm_conv@f1d064e539e1:sm_120",
-                "fvm_extra@3208ce525a91:sm_120",
-                "fvm_mb@720dd3f29bf7:sm_120",
-                "fvm_r3@f54eb890e23c:sm_120",
-            ),
-            ("9ce2e8a8ebfff3793d7d375ad6d3c35cb9aebf3de7ace0fc7308accab7cd207e",),
-        ),
+        (_CLIP_L14_LAION2B_KERNELS, ("9ce2e8a8ebfff3793d7d375ad6d3c35cb9aebf3de7ace0fc7308accab7cd207e",)),
         _TORCH_214_NATIVE,
     ),
-    # clip-l14-datacompxl@1 224x224. Deltas: 5.933 -> 4.894 ms (graphs 1.21x, bit-identical).
-    # Rows in the maintainers' log: kgap_trt/LOG.md (Item 11)
     ("clip-l14-datacompxl@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
-        (
-            (
-                "cudnn_hacc@cudnn92400",
-                "fvm_conv@f1d064e539e1:sm_120",
-                "fvm_extra@3208ce525a91:sm_120",
-                "fvm_mb@720dd3f29bf7:sm_120",
-                "fvm_r3@f54eb890e23c:sm_120",
-            ),
-            ("b63e3d1bc90abdd14bcc3e4b7eef772dd9972fa3619e9be2f83b06d6cda0f8c6",),
-        ),
+        (_CLIP_L14_LAION2B_KERNELS, ("b63e3d1bc90abdd14bcc3e4b7eef772dd9972fa3619e9be2f83b06d6cda0f8c6",)),
         _TORCH_214_NATIVE,
     ),
-    # clip-l14-dfn2b@1 224x224. Deltas: 5.821 -> 4.881 ms (graphs 1.19x, bit-identical).
-    # Rows in the maintainers' log: kgap_trt/LOG.md (Item 11)
     ("clip-l14-dfn2b@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
-        (
-            (
-                "cudnn_hacc@cudnn92400",
-                "fvm_conv@f1d064e539e1:sm_120",
-                "fvm_extra@3208ce525a91:sm_120",
-                "fvm_mb@720dd3f29bf7:sm_120",
-                "fvm_r3@f54eb890e23c:sm_120",
-            ),
-            ("7a20e7340404cb03ae1e21cae8afaf3f8db6407cf37b85b589a5c9d06272413e",),
-        ),
+        (_CLIP_L14_LAION2B_KERNELS, ("7a20e7340404cb03ae1e21cae8afaf3f8db6407cf37b85b589a5c9d06272413e",)),
         _TORCH_214_NATIVE,
     ),
-    # clip-l14-laion2b@1 224x224. Deltas: 5.860 -> 4.890 ms (graphs 1.20x, bit-identical).
-    # Rows in the maintainers' log: kgap_trt/LOG.md (Item 11)
     ("clip-l14-laion2b@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
-        (
-            (
-                "cudnn_hacc@cudnn92400",
-                "fvm_conv@f1d064e539e1:sm_120",
-                "fvm_extra@3208ce525a91:sm_120",
-                "fvm_mb@720dd3f29bf7:sm_120",
-                "fvm_r3@f54eb890e23c:sm_120",
-            ),
-            ("e7204b9868d12f1bd6a515e1af86480f6ff48b8162a7c0a4f67b871719d95dcc",),
-        ),
+        (_CLIP_L14_LAION2B_KERNELS, ("e7204b9868d12f1bd6a515e1af86480f6ff48b8162a7c0a4f67b871719d95dcc",)),
         _TORCH_214_NATIVE,
     ),
     # pe-spatial-l14-448@1 224x224. Deltas: 6.812 -> 4.994 ms (graphs 1.36x, bit-identical).
@@ -3161,18 +2656,8 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         ),
         _TORCH_214_NATIVE,
     ),
-    # gfpgan-v1.4@1 512x512. Deltas: 16.302 -> 13.985 ms (graphs 1.17x, bit-identical).
-    # Rows in the maintainers' log: kgap_trt/LOG.md (Item 11)
     ("gfpgan-v1.4@1", "kernels", "float16", "f32-bchw-contiguous", (512, 512)): _profiles(
-        (
-            (
-                "cudnn_hacc@cudnn92400",
-                "seg_up@3e44e71200cd:sm_120",
-                "style_weights@bfae2c2ef906:sm_120",
-            ),
-            ("e2cd4703ab14f4d01fd1383a8a8b266f9a5833dacee8e6a79d3bf21a1b6be5ad",),
-        ),
-        _TORCH_214_NATIVE,
+        (_GFPGAN_V1_4_KERNELS, ("e2cd4703ab14f4d01fd1383a8a8b266f9a5833dacee8e6a79d3bf21a1b6be5ad",)), _TORCH_214_NATIVE
     ),
     # clipseg 1024x1024 (image encoder). Deltas: 4.907 -> 2.825 ms for both graphs (1.6-1.75x, bit-identical).
     # Rows in the maintainers' log: kgap_trt/LOG.md (Item 13)
@@ -3286,12 +2771,9 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         ),
         _TORCH_214_NATIVE,
     ),
-    # Host-bound kernels refs (graph sweep 2026-12-06, graph vs eager bit-identical, deltas with real admission).
-    # Rows in the maintainers' log: kgap_trt/LOG.md (150), kgap_trt/rescan/GRAPH_SWEEP_2026-12-06.md
-    # segformer-b0-ade20k@1 1024x2048. Deltas: 5.151 -> 2.932 ms.
     ("segformer-b0-ade20k@1", "kernels", "float16", "f32-bchw-contiguous", (1024, 2048)): _profiles(
         (
-            (*_FVM_KERNELS, "seg_up@3e44e71200cd:sm_120", "window_norm@acfae19bd347:sm_120"),
+            _SEGFORMER_B5_ADE20K_KERNELS,
             (
                 "209caa9091e4632f7c8883c11170cd08ad29af68b23c09590aa4a5befb1a2a7f",
                 "6ae39addd01de6b1b8bde2cf677d43a5cd733424b8d186de3f95d1c51fee23f9",
@@ -3299,10 +2781,9 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         ),
         _TORCH_214_NATIVE,
     ),
-    # segformer-b0-ade20k@1 512x512. Deltas: 4.241 -> 1.334 ms.
     ("segformer-b0-ade20k@1", "kernels", "float16", "f32-bchw-contiguous", (512, 512)): _profiles(
         (
-            (*_FVM_KERNELS, "seg_up@3e44e71200cd:sm_120", "window_norm@acfae19bd347:sm_120"),
+            _SEGFORMER_B5_ADE20K_KERNELS,
             (
                 "209caa9091e4632f7c8883c11170cd08ad29af68b23c09590aa4a5befb1a2a7f",
                 "6ae39addd01de6b1b8bde2cf677d43a5cd733424b8d186de3f95d1c51fee23f9",
@@ -3310,10 +2791,9 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         ),
         _TORCH_214_NATIVE,
     ),
-    # segformer-b5-ade20k@1 512x512. Deltas: 23.447 -> 11.082 ms.
     ("segformer-b5-ade20k@1", "kernels", "float16", "f32-bchw-contiguous", (512, 512)): _profiles(
         (
-            (*_FVM_KERNELS, "seg_up@3e44e71200cd:sm_120", "window_norm@acfae19bd347:sm_120"),
+            _SEGFORMER_B5_ADE20K_KERNELS,
             (
                 "083fbb6bc7ce4a2fc54bdb08686943cc5a72d14b32e81187b6ae12a58092bc13",
                 "a3dbf2d7a9912203078f304d88df8cfee9fd752ca2d2413f82036bdb02c5e7df",
@@ -3376,7 +2856,6 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
     ): _profiles(
         (_FVM_BINARIES, ("d4bfd842224cbb99de09acc3325e81ac5b7e8725c8fbdab152305e5d934bfe4a",)), _TORCH_214_NATIVE
     ),
-    # hrnet-w32@1 1080x1920 (15 boxes). Deltas: 9.545 -> 8.436 ms (1.13x), peak alloc 194 -> 113 MiB, less reserved.
     (
         "hrnet-w32@1",
         "kernels",
@@ -3384,11 +2863,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
         "pose-boxes",
         (("f32-chw-contiguous", (3, 1080, 1920)), ("f32-p4-cuda-contiguous", (15, 4))),
     ): _profiles(
-        (
-            (*_FVM_KERNELS, "pose_warp@1589e39c4cb2:sm_120"),
-            ("81c58e403a1ba13a741eb02ba790b5b78bff2a45a9390feebf875f43b8502c8f",),
-        ),
-        _TORCH_214_NATIVE,
+        (_HRNET_W32_KERNELS, ("81c58e403a1ba13a741eb02ba790b5b78bff2a45a9390feebf875f43b8502c8f",)), _TORCH_214_NATIVE
     ),
     # any2full-s@1 994x1482 + 1/8 depth prompt. Deltas: 9.739 -> 8.07 ms (1.21x), peak alloc 182 -> 167 MiB.
     (
@@ -3402,17 +2877,6 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
             ("dpt_fused@48e0065bb7cf:sm_120", "fastbb@7d058322634d:sm_120"),
             ("c797e3b93a1b520033cb7d11a9d6a313326dc48c1ead0c4b417ac6570c95a03b",),
         ),
-        _TORCH_214_NATIVE,
-    ),
-    # big-lama@1 512x512 + mask. Deltas: 28.719 -> 19.725 ms (1.46x), peak alloc 254 -> 137 MiB.
-    (
-        "big-lama@1",
-        "kernels",
-        "float16",
-        "restoration-mask",
-        (("f32-bchw-contiguous", (1, 3, 512, 512)), ("f32-b1hw-cuda-contiguous", (1, 1, 512, 512))),
-    ): _profiles(
-        (("cudnn_hacc@cudnn92400",), ("fccb7adffd53ec0974ee5503c3731c2c2f1e7e07856fd9228cdcc0b46fd5d423",)),
         _TORCH_214_NATIVE,
     ),
     # Floor inputs of the 2026-12-07 re-measure (graphs had run there before 1485ab052 made them opt-in).
@@ -3590,7 +3054,7 @@ APPROVED: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
 # Jetson Orin Nano Super 8 GB (25 W, clocks pinned), torch 2.11, measured with tools/graph_profile_device.py: each
 # entry replays bit-identical outputs and is at least 5 % faster than eager. Comments: eager -> graph ms, peak reserved.
 _TORCH_211_ORIN: _HostRuntime = ("2.11.0", "Orin", "native", None, None, None, None, 6)
-_ORIN_NANO: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {
+_ORIN_NANO: dict[MeasuredKey, tuple[_Profile, ...]] = {
     # alexnet.tv_in1k 224x224 (12-13): 3.804 -> 3.331 ms (1.14x), peak reserved 306 -> 186 MiB.
     ("alexnet.tv_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
         (

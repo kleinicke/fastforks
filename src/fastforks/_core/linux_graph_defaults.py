@@ -204,8 +204,7 @@ def _prompt_inputs(call: PromptDecode, device: torch.device) -> tuple[TensorSign
     return ("f32-pn2-cuda-contiguous", tuple(points.shape)), (f"{labels.dtype}-pn-cuda-contiguous", tuple(labels.shape))
 
 
-def _pose_inputs(call: PoseBoxes, device: torch.device) -> tuple[TensorSignature, TensorSignature] | None:
-    image, boxes = call
+def _pose_image(image: object, device: torch.device) -> TensorSignature | None:
     if (
         not isinstance(image, torch.Tensor)
         or image.device != device
@@ -216,6 +215,10 @@ def _pose_inputs(call: PoseBoxes, device: torch.device) -> tuple[TensorSignature
         or image.storage_offset() != 0
     ):
         return None
+    return "f32-chw-contiguous", tuple(image.shape)
+
+
+def _pose_boxes(boxes: object, device: torch.device) -> TensorSignature | None:
     if (
         not isinstance(boxes, torch.Tensor)
         or boxes.device != device
@@ -226,7 +229,7 @@ def _pose_inputs(call: PoseBoxes, device: torch.device) -> tuple[TensorSignature
         or boxes.storage_offset() != 0
     ):
         return None
-    return ("f32-chw-contiguous", tuple(image.shape)), ("f32-p4-cuda-contiguous", tuple(boxes.shape))
+    return "f32-p4-cuda-contiguous", tuple(boxes.shape)
 
 
 def _guided_inputs(call: ImageGuide, device: torch.device) -> tuple[TensorSignature, TensorSignature] | None:
@@ -242,13 +245,27 @@ def _guided_inputs(call: ImageGuide, device: torch.device) -> tuple[TensorSignat
     return (rgb, ("f32-hw-cuda-contiguous", tuple(guide.shape))) if guide.dim() == _HW else None
 
 
-def _pose_key(head: tuple[str, str, str], call: PoseBoxes | torch.Tensor, device: torch.device) -> MeasuredKey | None:
-    """Top-down pose: image + boxes; one-stage pose (no boxes): the planar float image alone."""
-    boxed = isinstance(call, PoseBoxes)
-    args = _pose_inputs(call if boxed else PoseBoxes(call, torch.empty((0, _BOX_COORDINATES), device=device)), device)
-    if args is None:
+def _image_key(
+    head: tuple[str, str, str], call: object, device: torch.device, *, planar: bool = False
+) -> MeasuredKey | None:
+    image = _image_tensor(call, device, planar=planar)
+    if image is None:
         return None
-    return (*head, "pose-boxes", args) if boxed else (*head, "pose-image", (args[0],))
+    layout, shape = image
+    return *head, layout, (shape[-2], shape[-1])
+
+
+def _pose_key(head: tuple[str, str, str], call: PoseBoxes | torch.Tensor, device: torch.device) -> MeasuredKey | None:
+    """Keep CHW pose profiles separate from ordinary single-image layouts."""
+    if isinstance(call, PoseBoxes):
+        image = _pose_image(call.image, device)
+        boxes = _pose_boxes(call.boxes, device)
+        return None if image is None or boxes is None else (*head, "pose-boxes", (image, boxes))
+    planar = _pose_image(call, device)
+    if planar is not None:
+        return (*head, "pose-image", (planar,))
+    # One-stage models also have measurements for BCHW float and interleaved CHW bytes.
+    return _image_key(head, call, device)
 
 
 def _prompt_key(head: tuple[str, str, str], call: PromptDecode, device: torch.device) -> MeasuredKey | None:
@@ -287,13 +304,9 @@ def _workload_key(model: Model, call: object, device: torch.device) -> MeasuredK
         task == "pose" and isinstance(call, PoseBoxes | torch.Tensor)
     ):
         return _call_key((ref, mode, dtype), task, call, device)
-    image = (
-        None if task in _PAIR_TASKS or task == "tracking" else _image_tensor(call, device, planar=task == "detection")
-    )
-    if image is None:
+    if task in _PAIR_TASKS or task == "tracking":
         return None
-    layout, shape = image
-    return ref, mode, dtype, layout, (shape[-2], shape[-1])
+    return _image_key((ref, mode, dtype), call, device, planar=task == "detection")
 
 
 def _standard_torch_settings(model: Model) -> bool:
@@ -376,12 +389,12 @@ def allows(model: Model, call: object = None) -> bool:
     ):
         return False
     device = model._device  # noqa: SLF001 - the runner's device
-    if device.type != "cuda":
+    if device.type != "cuda" or (key := _workload_key(model, call, device)) is None:
         return False
-    key = _workload_key(model, call, device)
-    profiles = APPROVED.get(key) if key is not None else None
+    profiles = APPROVED.get(key)
+    local = tuned.get(key) if (tuned := getattr(model, "_tuned_graphs", None)) else None
     if (
-        profiles is None
+        (profiles is None and local is None)
         or hasattr(model._runner, "_ff_eager")  # noqa: SLF001 - the runner's compile bridge
         or os.getenv("FASTFORKS_ARENA") == "1"
         or not _builder_matches(model.variant.ref)
@@ -389,4 +402,7 @@ def allows(model: Model, call: object = None) -> bool:
         return False
     runtime = (*host_runtime(device), tuple(sorted(model.backend.kernels)), model.backend.weights)
     vram_class = _BOARD_VRAM_CLASS.get(_gpu_name(device), _MEASURED_VRAM_CLASS)
-    return runtime in profiles and _standard_torch_settings(model) and _gpu_memory(device) >= vram_class
+    # Local measurements are per loaded model on its own device. The shipped
+    # profiles additionally require the memory class of the measurement board.
+    measured = runtime == local or (profiles is not None and runtime in profiles and _gpu_memory(device) >= vram_class)
+    return measured and _standard_torch_settings(model)

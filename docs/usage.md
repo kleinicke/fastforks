@@ -732,6 +732,23 @@ is lower by request 15, including the first eager request and graph capture. Eli
 GPU and its memory capacity, CUDA runtime, allocator, Torch backend settings, and input layout and size. Other
 requests run eagerly. Where a model exposes `cuda_graphs`, setting it to `False` keeps inference eager.
 
+For a long stream at one size, you can measure replay locally on a Linux NVIDIA GPU. Run the check once at
+startup, while the GPU is idle. For example, with DINOv3 and a batch of one float32 RGB image on CUDA,
+
+```python
+import fastforks
+
+model = fastforks.load("dinov3-vits16", mode="kernels", device="cuda")
+qualified = model.tune_cuda_graphs(288, 288)
+result = model(image)  # contiguous [1, 3, 288, 288] on the same GPU
+```
+
+The check compares ordinary model calls on three synthetic images, using the input layout of `fastforks bench`.
+It requires matching tensor outputs, actual replay and at least 5% lower time in both 15-request trials and
+in steady use. The tuning work itself costs extra. Use this for many requests, allowing memory for the graph.
+The check frees previous graphs. Local decisions stay on this model instance and expire with it. Changing
+the runtime or layout prevents reuse. A `False` result leaves the shipped defaults in effect.
+
 Keep the loaded model and the frame size fixed when measuring repeated requests. Record the first request at
 each size separately because memory planning and cuDNN plan creation can slow it down. For a Linux workload
 that qualifies for replay, capture happens on a later request. Report that request separately from steady replay.

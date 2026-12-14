@@ -66,6 +66,7 @@ if TYPE_CHECKING:
     import numpy as np
     import torch
 
+    from fastforks._core._measured_graphs import MeasuredKey
     from fastforks._core.cards import Commercial, Mode, ModelCard, Tier, Variant
     from fastforks._core.compat import Self
     from fastforks._core.export import SizeBounds
@@ -528,6 +529,7 @@ class Model:
         self.weights = runner.ctx.user_weights
         self._runner = runner
         self._streamed_blocks: list[HostBlocks] = []
+        self._tuned_graphs: dict[MeasuredKey, tuple[object, ...]] = {}
         self._lock = threading.Lock()
         self._pid = os.getpid()  # loaded in this process; see `_warn_if_forked`
         self._fork_warned = False
@@ -739,6 +741,23 @@ class Model:
 
         with _GPU_CALLS, self._lock:
             return cache_weights(self._streamed_blocks, cache_mb << 20)
+
+    def tune_cuda_graphs(self, height: int, width: int) -> bool:
+        """Test CUDA graph replay for a repeated image size on this Linux GPU. Return whether it qualified.
+
+        Call at startup on an idle GPU. This runs multiple groups of 15 synthetic requests, frees existing graphs
+        and can allocate additional GPU memory. It uses the same inputs as `fastforks bench`, with three different
+        images. Only the matching input layout, model instance and runtime can use the result. Unchanged default
+        profiles still apply independently.
+
+        An unsupported model or platform returns False. An invalid image size can raise the usual inference error.
+        """
+        if sys.platform != "linux" or self._arrays or self._device.type != "cuda" or torch.version.hip:
+            return False
+        from fastforks._core._graph_tuning import tune  # noqa: PLC0415 - opt-in calibration only
+
+        with _GPU_CALLS, torch.cuda.device(self._device), torch.inference_mode():
+            return tune(self, height, width)
 
     def release_graphs(self) -> None:
         """Free the CUDA graphs a kernels runner keeps for small input shapes (RT-MonSter++, DINOv3); else a no-op."""

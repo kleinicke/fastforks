@@ -14,7 +14,7 @@ import pytest
 import torch
 
 from fastforks._core.upload import retain_for_cuda_graph
-from fastforks.shared.cuda_graphs import GraphCache, graph_request
+from fastforks.shared.cuda_graphs import GraphCache, count_replays, graph_request
 
 pytestmark = [pytest.mark.gpu, pytest.mark.usefixtures("graph_lifecycle")]
 
@@ -237,6 +237,20 @@ def test_graph_keeps_an_evicted_lookup_table_until_release():
     assert reference() is None
     assert torch.equal(actual, expected)
     assert torch.equal(held, expected)
+
+
+def test_replay_measurement_counts_only_executed_graphs():
+    cache = GraphCache(lambda x: x + 1)
+    x = torch.arange(8.0, device="cuda")
+    with count_replays() as outer:
+        assert cache.run("k", x) is None
+        assert outer == [0]
+        with count_replays() as inner:
+            assert torch.equal(cache.run("k", x), x + 1)
+        assert outer == [0]
+        assert torch.equal(cache.run("k", x + 1), x + 2)
+    assert inner == outer == [1]
+    cache.release()
 
 
 def test_structured_outputs_replay_fresh_copies():
