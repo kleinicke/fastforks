@@ -435,6 +435,10 @@ def test_card_kernels_match_imports(task):
     Metal runner that AlexNet never calls. GPU parity tests separately check the libraries actually launched for
     each exercised input, including CUDA graph capture and cuDNN half-accumulate calls.
     """
+    # The CUDA loader patches the constructed runner for card-gated kernels (e.g. torch_ln).
+    # These imports are possible even when no individual family imports the library directly.
+    loader = (SRC / "_core" / "model.py").read_text(encoding="utf-8")
+    patches = {name for name in _GATED.findall(loader) if f'import_module("fastforks.kernels.{name}").patch(' in loader}
     libs = {p.name for p in (SRC / "kernels").iterdir() if (p / "__init__.py").is_file()}
     cards = {card.family: card for card, _ in registry.cards(task).values()}
     for card in cards.values():
@@ -481,7 +485,9 @@ def test_card_kernels_match_imports(task):
         # a card enables it by listing it, so an unlisted one is not a missing declaration. So is one whose every call
         # sits behind an off switch (`FAST_WINDOW = False`: an unpublished binary).
         gated = {m for p in family for m in _GATED.findall(p.read_text(encoding="utf-8"))} | _switched_off(family)
-        _kernel_import_bounds(card.family, set(card.kernel_libs), (direct & cuda) - gated, cuda | via)
+        _kernel_import_bounds(
+            card.family, set(card.kernel_libs), (direct & cuda) - gated, cuda | via | (patches & libs)
+        )
         _kernel_import_bounds(card.family, set(card.mps_kernel_libs), direct & metal, metal)
         # A hand-written MLX network (AANet, DLNR, HITNet) calls the `graph_mlx` ops from its portable runner
         # too: without an MLX kernels mode there is no kernels list for them to go in.

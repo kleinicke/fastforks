@@ -12,7 +12,7 @@ stay float32 (cuFFT's half precision needs power-of-two sizes).
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import torch
 
@@ -33,6 +33,25 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from fastforks.restoration._runner import Context
+
+    # Attributes installed by the CUDA routing passes on individual modules.
+    class _FusedFFC(FFC_BN_ACT):
+        fused_l: hitnet_conv.FusedConv
+        fused_g: hitnet_conv.FusedConv
+        ffc_act: int
+        pad: Callable[[torch.Tensor, int], torch.Tensor]
+
+    class _Spectral(SpectralTransform):
+        conv1_wt: torch.Tensor
+        fu: _Fourier
+
+    class _Fourier(FourierUnit):
+        fft_weight: torch.Tensor
+        fft_bias: torch.Tensor
+
+    class _Deconv(torch.nn.ConvTranspose2d):
+        relu: torch.nn.ReLU
+
 
 # Lightning checkpoint: the hyper-parameters are OmegaConf containers, the callbacks Lightning's
 _GLOBALS = {**config_globals(), ("pytorch_lightning.callbacks.model_checkpoint", "ModelCheckpoint"): Inert}
@@ -111,7 +130,7 @@ def _drop_zero_biases(net: torch.nn.Module) -> None:
             m.bias = None
 
 
-def _fused_ffc(m: FFC_BN_ACT, x: tuple[torch.Tensor, torch.Tensor]) -> tuple[torch.Tensor, torch.Tensor]:
+def _fused_ffc(m: _FusedFFC, x: tuple[torch.Tensor, torch.Tensor]) -> tuple[torch.Tensor, torch.Tensor]:
     """A ResNet block's `FFC_BN_ACT` (3x3, local + global): each output `relu(conv(local) + bias + other)`.
 
     `other` is the global-to-local conv (local output) or the spectral transform (global output); upstream sums the two
@@ -140,9 +159,11 @@ def _fast_pad(x: torch.Tensor, p: int) -> torch.Tensor:
     return reflect_pad(x, p)  # the 4-channel network input, 0-padding convs
 
 
-def _ffc(f: FFC, x: torch.Tensor | tuple[torch.Tensor, torch.Tensor]) -> tuple[torch.Tensor, torch.Tensor]:
+def _ffc(
+    f: FFC, x: torch.Tensor | tuple[torch.Tensor, torch.Tensor | int]
+) -> tuple[torch.Tensor | int, torch.Tensor | int]:
     """`FFC.forward` with `_fast_pad` (the downsampling convs; the ResNet blocks run `_fused_ffc`)."""
-    x_l, x_g = x if type(x) is tuple else (x, 0)
+    x_l, x_g = x if isinstance(x, tuple) else (x, 0)
     out_xl, out_xg = 0, 0
     p_l = _fast_pad(x_l, f.padding)
     p_g = _fast_pad(x_g, f.padding) if torch.is_tensor(x_g) and isinstance(f.convg2l, torch.nn.Conv2d) else x_g
@@ -175,19 +196,19 @@ def _ffc_bn_act(m: FFC_BN_ACT, x: torch.Tensor | tuple[torch.Tensor, int]) -> tu
     unvectorised on channels-last maps (the 64-channel full-resolution first conv: 24.5 -> 5.5 ms on the Orin Nano).
     """
     f = m.ffc
-    x_l = x[0] if type(x) is tuple else x
+    x_l = x[0] if isinstance(x, tuple) else x
     p = _fast_pad(x_l, f.padding)
     out = []
     for conv, act in ((f.convl2l, m.act_l), (f.convl2g, m.act_g)):
         if not isinstance(conv, torch.nn.Conv2d):
             out.append(0)  # no output channels on this side: upstream's 0
             continue
-        y = cudnn_hacc.conv_half_acc(p, conv.weight, None, conv.padding, conv.stride, conv.dilation)  # ty: ignore[invalid-argument-type]
+        y = cudnn_hacc.conv_half_acc(p, conv.weight, None, conv.padding, conv.stride, conv.dilation)
         out.append(_bias_relu(y, conv.bias, act))
     return tuple(out)
 
 
-def _deconv(deconv: torch.nn.ConvTranspose2d, x: torch.Tensor) -> torch.Tensor:
+def _deconv(deconv: _Deconv, x: torch.Tensor) -> torch.Tensor:
     """A decoder upsampling (BatchNorm folded) + its ReLU: `cudnn_hacc`'s deconv, then bias + ReLU in one pass.
 
     PyTorch's cuDNN deconv adds layout passes around the conv (the 540 -> 1080 one: 55 -> 17 ms on the Orin Nano).
@@ -196,14 +217,16 @@ def _deconv(deconv: torch.nn.ConvTranspose2d, x: torch.Tensor) -> torch.Tensor:
     return _bias_relu(y, deconv.bias, deconv.relu)
 
 
-def _spectral_transform(m: SpectralTransform, x: torch.Tensor) -> torch.Tensor:
+def _spectral_transform(m: _Spectral, x: torch.Tensor) -> torch.Tensor:
     """`conv2(x + fu(x))` with the add in the Fourier unit's last layout pass (`fft_layout.to_channels_last`).
 
     conv1 (1x1, BatchNorm folded, ReLU) is one GEMM with cuBLASLt's bias + ReLU epilogue (same bits as addmm + relu).
     """
     if hasattr(m, "conv1_wt") and x.is_contiguous(memory_format=torch.channels_last):
         b, c, h, w = x.shape
-        y = torch._addmm_activation(m.conv1[0].bias, x.permute(0, 2, 3, 1).reshape(-1, c), m.conv1_wt)  # noqa: SLF001
+        y = torch._addmm_activation(  # noqa: SLF001
+            cast("torch.Tensor", m.conv1[0].bias), x.permute(0, 2, 3, 1).reshape(-1, c), m.conv1_wt
+        )
         x = y.view(b, h, w, -1).permute(0, 3, 1, 2)
     else:
         x = m.conv1(x)
@@ -211,10 +234,10 @@ def _spectral_transform(m: SpectralTransform, x: torch.Tensor) -> torch.Tensor:
 
 
 # the spectrum enters the fp16 GEMM divided by this (exact): 1080p spectra peak near 5.5e3 (noise input), fp16 at 6.5e4
-_SPECTRUM_SCALE = 16.0
+_SPECTRUM_SCALE = 16.0  # fixed: exact power-of-two scaling for the fp16 spectrum GEMM
 
 
-def _fourier_unit(m: FourierUnit, x: torch.Tensor, res: torch.Tensor | None = None) -> torch.Tensor:
+def _fourier_unit(m: _Fourier, x: torch.Tensor, res: torch.Tensor | None = None) -> torch.Tensor:
     """`FourierUnit.forward` on NCHW planes (`fft_layout`): cuFFT several times faster than on channels-last maps.
 
     The spectral 1x1 conv runs as an fp16 GEMM with fp32 accumulation over (pixel, 2c) rows instead of a TF32 conv
@@ -240,7 +263,7 @@ def _route_fft_layout(net: torch.nn.Module) -> None:
     """Fourier units (BatchNorm folded, ReLU) through `_fourier_unit`, the reflect pads through `_fast_pad`."""
     for m in net.modules():
         if isinstance(m, FFC_BN_ACT) and hasattr(m, "fused_l"):
-            m.pad = _fast_pad
+            cast("_FusedFFC", m).pad = _fast_pad
         elif isinstance(m, FFC):
             override(m, _ffc)
         elif isinstance(m, ReflectionPad):
@@ -248,6 +271,7 @@ def _route_fft_layout(net: torch.nn.Module) -> None:
         if isinstance(m, FourierUnit) and isinstance(m.bn, torch.nn.Identity) and isinstance(m.relu, torch.nn.ReLU):
             conv = m.conv_layer
             o, i = conv.weight.shape[:2]
+            m = cast("_Fourier", m)
             m.fft_weight = conv.weight.detach().reshape(o, i).half()
             m.fft_bias = (
                 conv.bias.detach().float() if conv.bias is not None else conv.weight.new_zeros(o, dtype=torch.float32)
@@ -258,7 +282,7 @@ def _route_fft_layout(net: torch.nn.Module) -> None:
             override(m, _spectral_transform)
 
 
-def _route_epilogues(net: torch.nn.Module) -> None:
+def _route_epilogues(net: FFCResNetGenerator) -> None:
     """Bias + ReLU of the plain convs in one pass (`_ffc_bn_act`, `_deconv`), spectral conv1s with a ReLU epilogue."""
     for m in net.modules():
         if (
@@ -276,8 +300,8 @@ def _route_epilogues(net: torch.nn.Module) -> None:
             and m.conv1[0].bias is not None
             and m.conv1[0].weight.dtype == torch.float16
         ):
-            w = m.conv1[0].weight
-            m.conv1_wt = w.detach().reshape(w.shape[0], -1).t()
+            w = cast("torch.Tensor", m.conv1[0].weight)
+            cast("_Spectral", m).conv1_wt = w.detach().reshape(w.shape[0], -1).t()
     seq = net.model
     for i, layer in enumerate(seq):
         if (
@@ -286,7 +310,7 @@ def _route_epilogues(net: torch.nn.Module) -> None:
             and isinstance(seq[i + 1], torch.nn.Identity)
             and isinstance(seq[i + 2], torch.nn.ReLU)
         ):
-            layer.relu = seq[i + 2]
+            cast("_Deconv", layer).relu = cast("torch.nn.ReLU", seq[i + 2])
             seq[i + 2] = torch.nn.Identity()  # in `_deconv`
             override(layer, _deconv)
 
@@ -314,6 +338,7 @@ class Kernels(Portable):
                     and isinstance(f.convg2g, SpectralTransform)
                     and f.convl2l.stride == (1, 1)
                 ):
+                    m = cast("_FusedFFC", m)
                     m.fused_l = hitnet_conv.FusedConv(f.convl2l, lib)
                     m.fused_g = hitnet_conv.FusedConv(f.convl2g, lib)
                     relu = lib.acts >> hitnet_conv.ACT_RELU & 1
