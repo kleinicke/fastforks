@@ -6,7 +6,8 @@ uses = []
 outputs = ["depth", "intrinsics", "cam_to_world"]
 limitations = [
   "The official checkpoint requires approved access to facebook/loopmap on Hugging Face. The reference uses the released checkpoint and the default adaptive stopping rule.",
-  "CUDA defaults to the upstream BF16 autocast. Use offload=True to trade transfer time for lower device memory. Offload disables cross-scene feature reuse.",
+  "CUDA defaults to the upstream BF16 autocast. For large scenes, set chunk_tokens to at least 8192 to bound temporary work on the device. Smaller chunks can change rounding.",
+  "offload=True also moves cached features to host memory. With chunk_tokens=0 (default), offload uses 65536 tokens and ordinary inference runs without chunking. Both memory-saving modes disable cross-scene feature reuse.",
 ]
 [output]
 kind = "scale_invariant"
@@ -28,6 +29,7 @@ long_side = { default = 512, min = 16 }
 max_steps = { default = 32, min = 1 }
 cutoff = { default = 0.2, min = 0.0 }
 offload = { default = false, effect = "speed" }
+chunk_tokens = { default = 0, min = 0, effect = "speed" }
 [modes.portable]
 cuda_dtype = "bfloat16"
 [[papers]]

@@ -1533,6 +1533,7 @@ option multiview.lingbot_map.long_side
 option multiview.lingbot_map.scale_frames
 option multiview.lingbot_map.stream
 option multiview.lingbot_map.window
+option multiview.loopmap.chunk_tokens
 option multiview.loopmap.cutoff
 option multiview.loopmap.long_side
 option multiview.loopmap.max_steps

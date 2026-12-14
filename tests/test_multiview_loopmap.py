@@ -12,8 +12,8 @@ from fastforks.multiview.models.loopmap import model as port
 from fastforks.multiview.models.loopmap.net.layers.attention import LinearKMaskedBias
 
 
-@pytest.mark.parametrize("steps", [1, 3])
-def test_fixed_step_outputs_match_the_upstream_loop(tmp_path, monkeypatch, steps):
+@pytest.mark.parametrize(("steps", "chunk_tokens"), [(1, 0), (3, 0), (3, 8192)])
+def test_fixed_step_outputs_match_the_upstream_loop(tmp_path, monkeypatch, steps, chunk_tokens):
     build = partial(
         port.LoopMap,
         patch_size=16,
@@ -38,7 +38,13 @@ def test_fixed_step_outputs_match_the_upstream_loop(tmp_path, monkeypatch, steps
     path = tmp_path / "weights.safetensors"
     save_file(reference.state_dict(), path)
     monkeypatch.setattr(port, "LoopMap", build)
-    model = multiview.load("loopmap", device="cpu", weights=path, long_side=48, max_steps=steps, cutoff=0.0)
+    model = multiview.load(
+        "loopmap", device="cpu", weights=path, long_side=48, max_steps=steps, cutoff=0.0, chunk_tokens=chunk_tokens
+    )
+    if chunk_tokens:
+        reference.memory_efficient_inference = port.MemoryEfficientInference(chunk_tokens=chunk_tokens)
+        assert model._runner.encoded_scene is None
+        assert model._runner.encoded_video_window is None
     order = [2, 0, 1]
     result = model(images, reference=2)
     with torch.inference_mode():
@@ -54,6 +60,9 @@ def test_fixed_step_outputs_match_the_upstream_loop(tmp_path, monkeypatch, steps
         for actual, baseline in zip(cached, uncached, strict=True):
             for name in ("depth", "intrinsics", "cam_to_world"):
                 torch.testing.assert_close(getattr(actual, name), getattr(baseline, name), atol=0, rtol=0)
+
+    if chunk_tokens:
+        return
 
     # Image-only patch tokens can be stored in input order. Rebuild the first-view camera and register
     # tokens when the same images are used in another order, in both fixed and adaptive refinement.
@@ -144,3 +153,19 @@ def test_offloaded_step_preserves_cached_prefix_and_latent():
                     assert x.device == y.device
                     torch.testing.assert_close(x, y, rtol=0, atol=0)
             assert torch.equal(original, replay.original_tokens)
+
+
+def test_loopmap_memory_schedules() -> None:
+    base = (512, 32, 0.2)
+    assert port.Params(*base, offload=False, chunk_tokens=0).schedule() is None
+    for offload in (False, True):
+        for chunk in (8192, 16384, 65536):
+            config = port.Params(*base, offload=offload, chunk_tokens=chunk).schedule()
+            assert config is not None
+            assert config.chunk_tokens == chunk
+            assert config.offloads(1) == offload
+        with pytest.raises(port.OptionsError, match="8192"):
+            port.Params(*base, offload=offload, chunk_tokens=8191).schedule()
+    assert port.Params(*base, offload=True, chunk_tokens=0).schedule() == port.MemoryEfficientInference(
+        host_offload_above_patches=0
+    )

@@ -298,9 +298,16 @@ for scene in model.reconstruct_groups(images, [(0, 1, 2), (1, 2, 3)], cache_mb=1
 ```
 
 Groups can overlap in any order. Each group estimates its own cameras. The cache holds independent image
-features for this iterator only. Use `cache_mb=0` to disable reuse. Load with `offload=True` to move intermediate
-features to host memory instead. The seeded test reference uses no trained weights and never enters model loading
-outside the tests.
+features for this iterator only. Use `cache_mb=0` to disable reuse.
+
+For larger LoopMap scenes, try `chunk_tokens=16384` to split the encoder, frame blocks and attention queries
+into smaller batches on the GPU. If you still need more space, add `offload=True` to keep image tokens, the
+latent state and cached dense features in system RAM. Transfers cost time. The weights, active features and
+global attention keys and values still use GPU memory.
+
+The default `chunk_tokens=0` runs ordinary inference, or uses 65,536 tokens when offloading. Explicit chunk
+sizes must be at least 8,192. Changing chunk size can affect rounding. Both memory-saving modes disable
+feature reuse between groups and video windows.
 
 Every result has `.to(device)` and `.cpu()` (same type, so `save`, `top`, ... keep working; tensors already there are not copied), and `.numpy()` for a dict of arrays.
 

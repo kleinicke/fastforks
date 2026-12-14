@@ -16,7 +16,12 @@ from .net import LoopMap
 from .net.adaptive_stopping import AdaptiveStoppingConfig
 from .net.camera import encoding_to_camera
 from .net.loopmap import LatentReplayInputs
-from .net.memory_efficient_inference import MemoryEfficientInference, RetainedOutputs, run_register_block
+from .net.memory_efficient_inference import (
+    MIN_CHUNK_TOKENS,
+    MemoryEfficientInference,
+    RetainedOutputs,
+    run_register_block,
+)
 
 
 @dataclass(frozen=True)
@@ -27,6 +32,19 @@ class Params:
     max_steps: int
     cutoff: float
     offload: bool
+    chunk_tokens: int
+
+    def schedule(self) -> MemoryEfficientInference | None:
+        """Choose ordinary inference, device-only chunking or chunking with host storage."""
+        if self.chunk_tokens and self.chunk_tokens < MIN_CHUNK_TOKENS:
+            msg = f"LoopMap chunk_tokens must be zero or at least {MIN_CHUNK_TOKENS}"
+            raise OptionsError(msg)
+        if not (self.chunk_tokens or self.offload):
+            return None
+        return MemoryEfficientInference(
+            chunk_tokens=self.chunk_tokens or MemoryEfficientInference().chunk_tokens,
+            host_offload_above_patches=0 if self.offload else None,
+        )
 
 
 class Portable(Runner):
@@ -41,6 +59,7 @@ class Portable(Runner):
         if ctx.params.long_side % 16:
             msg = "LoopMap long_side must be a multiple of 16"
             raise OptionsError(msg)
+        schedule = ctx.params.schedule()
         self.stopping = AdaptiveStoppingConfig(max_steps=ctx.params.max_steps, cutoff=ctx.params.cutoff)
         with torch.device("meta"):
             self.net = LoopMap()
@@ -57,10 +76,9 @@ class Portable(Runner):
         else:
             self.net.load_state_dict(state, strict=True, assign=True)
         self.net.to(ctx.device).eval().requires_grad_(requires_grad=False)
-        if ctx.params.offload:
-            self.net.memory_efficient_inference = MemoryEfficientInference(host_offload_above_patches=0)
-            if ctx.device.type == "cuda":
-                override(self.net, _offloaded_step, "refine_latent_once")
+        self.net.memory_efficient_inference = schedule
+        if ctx.params.offload and ctx.device.type == "cuda":
+            override(self.net, _offloaded_step, "refine_latent_once")
 
     def __call__(
         self,
@@ -135,8 +153,8 @@ class Portable(Runner):
 
     @property
     def encoded_scene(self) -> Callable[..., dict[str, torch.Tensor]] | None:
-        """Only resident inference can retain the image encoder outputs."""
-        return None if self.ctx.params.offload else self._predict
+        """Chunked encoders must not materialize a full group to populate the feature cache."""
+        return self._predict if self.net.memory_efficient_inference is None else None
 
     encoded_video_window = encoded_scene
 
