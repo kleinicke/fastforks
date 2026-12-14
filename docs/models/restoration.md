@@ -92,7 +92,7 @@ CPU, float32: max |diff| <= 1e-05 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `big-lama` | 0.00022 / 0.00403 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400` |
+| `big-lama` | 0.00024 / 0.00442 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fft_layout@8d0ed286fcc0:sm_120`, `hitnet_conv@e5637e8a93cf:sm_120` |
 
 ### Limitations
 
