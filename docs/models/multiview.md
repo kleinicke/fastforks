@@ -217,11 +217,11 @@ Speed and memory not measured for: `loopmap`.
 - Licence evidence: <https://github.com/facebookresearch/loopmap/blob/c9000a8307def5920f118fdb3dc70438f164d3f6/LICENSE>
 - Training data: Initialised from VGGT-Omega.
 - Options: `long_side` = 512 (>= 16), `max_steps` = 32 (>= 1), `cutoff` = 0.2 (>= 0.0), `offload` = False (speed only), `chunk_tokens` = 0 (>= 0; speed only)
-- Kernel libraries: none (no kernels backend)
+- Kernel libraries: none (The LoopMap rotary and projection CUDA kernels are not distributed with this version. Use portable mode.)
 - Variants: `loopmap`
 - Outputs: depth, intrinsics, cam_to_world; kind: `scale_invariant`
 - Input size: any H x W >= 1, resized or padded inside the model
-- Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `loopmap` not measured yet
+- Tested up to (portable, bf16, RTX 5060 Ti 16 GB): `loopmap` 3000x4000 (4.9 GiB peak allocated, 5.5 reserved)
 
 ### Parity
 
@@ -555,11 +555,11 @@ Speed and memory not measured for: `pi3x`.
 - Licence evidence: <https://github.com/yyfz/Pi3/blob/a65e87ee9fb84ee4fd7a15ff8d8a26d16119da99/README.md#-license>
 - Training data: The upstream README restricts the weights to non-commercial use because of the training datasets.
 - Options: `pixel_limit` = 255000 (>= 196), `head_chunk_size` = 64 (>= 1; speed only)
-- Kernel libraries: none (no kernels backend)
+- Kernel libraries: none (The Pi3X rotary and dense head CUDA kernels are not distributed with this version. Use portable mode.)
 - Variants: `pi3x`
 - Outputs: depth, confidence, world_points, intrinsics, cam_to_world; kind: `metric`
 - Input size: any H x W >= 1, resized or padded inside the model
-- Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `pi3x` not measured yet
+- Tested up to (portable, bf16, RTX 5060 Ti 16 GB): `pi3x` 3000x4000 (5.9 GiB peak allocated, 10.1 reserved)
 
 ### Parity
 

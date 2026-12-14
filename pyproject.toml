@@ -261,8 +261,12 @@ runtime-evaluated-base-classes = []
 # functions (dead code).
 "src/fastforks/multiview/models/{vggt,anysplat}/net/layers/{attention,block}.py" = ["F821"]
 "src/fastforks/flow/models/megaflow/net/layers/{attention,block}.py" = ["F821"]
-"src/fastforks/multiview/models/pi3/net/layers/{attention,block}.py" = ["F821"]  # same, Pi3 (and its DINOv2)
-"src/fastforks/multiview/models/pi3/net/dinov2/layers/{attention,block}.py" = ["F821"]
+# Pi3 and Pi3X include dormant upstream xFormers paths.
+"src/fastforks/multiview/models/pi3/net/layers/block.py" = ["F821"]
+"src/fastforks/shared/pi3/net/{attention.py,dinov2/layers/{attention,block}.py}" = ["F821"]
+"src/fastforks/multiview/models/pi3x/net/layers/attention.py" = ["F821"]
+"src/fastforks/multiview/models/pi3x/net/layers/block.py" = ["F821", "RUF003"]
+"src/fastforks/multiview/models/pi3x/net/layers/prope.py" = ["RUF003"]
 "src/fastforks/multiview/models/mvsplat/net/costvolume/ldm_unet/unet.py" = ["PLW0127"]  # upstream self-assignment
 # EfficientViT-SAM: upstream's `EfficientViTBlock` names a `GLUMBConv` it never defines (branch unused by the SAM
 # encoders); `build_kwargs_from_config` loops over dict keys.

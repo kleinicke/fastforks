@@ -25,6 +25,9 @@ pixel_limit = { default = 255000, min = 196 }
 head_chunk_size = { default = 64, min = 1, effect = "speed" }
 [modes.portable]
 cuda_dtype = "bfloat16"
+[modes.kernels]
+status = "none"
+reason = "The Pi3X rotary and dense head CUDA kernels are not distributed with this version. Use portable mode."
 [[papers]]
 title = "π³: Permutation-Equivariant Visual Geometry Learning"
 url = "https://arxiv.org/abs/2507.13347"

@@ -809,7 +809,7 @@ Warm inference time and peak reserved GPU memory for the same input with both se
 - Public ONNX / TensorRT export is unavailable for `marigold-v2-depth` (the NF4 transformer expands its weights per call; no ONNX path yet).
 - Outputs: depth; kind: `affine_invariant_log`
 - Input size: any H x W >= 1, resized or padded inside the model
-- Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `marigold-v2-depth` 1988x2880 (12.8 GiB peak allocated, 13.5 reserved)
+- Tested up to (portable, bf16, RTX 5060 Ti 16 GB): `marigold-v2-depth` 1988x2880 (12.8 GiB peak allocated, 13.5 reserved)
 - `marigold-v2-depth` 994x1482, first call: portable + torch.compile 141 s (cold Inductor cache).
 - `marigold-v2-depth` 480x640, first call: TensorRT bf16 137 s (ONNX + engine).
 - `marigold-v2-depth` portable 480x640: Portable baseline recorded in the same archived timing run as the TensorRT profile at this input size.

@@ -45,7 +45,6 @@ def test_tested_max_and_not_measured():
 
 # refs without a measured largest size, with the reason (cards never say "not measured" for anything else)
 UNMEASURED: dict[str, str] = {  # ref: why it has no tested size
-    "loopmap": "official checkpoint requires approved access from Meta",
     **dict.fromkeys(
         [
             "totalsegmentator-total-6mm",
@@ -77,6 +76,16 @@ def test_card_lines_cover_every_variant():
     lines = card_size_lines(card)
     assert lines[0].startswith("- Input size:")
     assert all(f"`{v.id}`" in lines[-1] for v in card.variants)
+
+
+@pytest.mark.parametrize(("dtype", "label"), [("float32", "fp32"), ("float16", "fp16"), ("bfloat16", "bf16")])
+def test_size_measurements_use_the_portable_cuda_dtype(dtype, label):
+    from dataclasses import replace  # noqa: PLC0415
+
+    card, _ = registry.resolve_any("pi3x")
+    for heading in (True, False):
+        lines = card_size_lines(replace(card, portable_cuda_dtype=dtype), heading=heading)
+        assert f"(portable, {label}," in lines[-1]
 
 
 def _stub(  # noqa: PLR0913 - a stub with the fields the tests vary

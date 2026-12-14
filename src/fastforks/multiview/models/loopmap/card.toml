@@ -32,6 +32,9 @@ offload = { default = false, effect = "speed" }
 chunk_tokens = { default = 0, min = 0, effect = "speed" }
 [modes.portable]
 cuda_dtype = "bfloat16"
+[modes.kernels]
+status = "none"
+reason = "The LoopMap rotary and projection CUDA kernels are not distributed with this version. Use portable mode."
 [[papers]]
 title = "Structure-from-Motion by Looping a Feedforward Transformer"
 url = "https://arxiv.org/abs/2612.10865"

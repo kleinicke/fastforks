@@ -25,7 +25,7 @@ MODULES = {
     "vggt": "fastforks.multiview.models.vggt.net.layers.rope",
     "anysplat": "fastforks.multiview.models.anysplat.net.layers.rope",
     "megaflow": "fastforks.flow.models.megaflow.net.layers.rope",
-    "pi3": "fastforks.multiview.models.pi3.net.layers.rope",
+    "pi3": "fastforks.shared.pi3.net.rope",
 }
 H, W = 4, 6
 

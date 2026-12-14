@@ -358,7 +358,7 @@ Commercial use: yes.
 - Variants: `gem-x-body`
 - Outputs: keypoints, keypoint_scores, boxes, scores, keypoints_3d, vertices, translation, focal, local_rotations, shape_params, scale_params; label_set: `soma-77`
 - Input size: any H x W >= 32, padded to a multiple of 32
-- Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `gem-x-body` not measured yet
+- Tested up to (portable, fp32, RTX 5060 Ti 16 GB): `gem-x-body` not measured yet
 - `gem-x-body` 1080x1920, first call: portable + torch.compile 37 s (cold Inductor cache), TensorRT fp16 62 s (ONNX + engine).
 - `gem-x-body` 360x640, first call: portable + torch.compile 29 s (cold Inductor cache), TensorRT fp16 70 s (ONNX + engine).
 - `gem-x-body` load / first call: portable 4.47 s / 0.886 s, kernels 4.42 s / 0.156 s
@@ -599,7 +599,7 @@ Commercial use: **no** (weights: LicenseRef-noncommercial).
 - Variants: `nlf-l`
 - Outputs: keypoints, keypoint_scores, boxes, scores, keypoints_3d, translation, focal, keypoint_uncertainties; label_set: `smpl-24`
 - Input size: any H x W >= 32, padded to a multiple of 32
-- Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `nlf-l` not measured yet
+- Tested up to (portable, fp32, RTX 5060 Ti 16 GB): `nlf-l` not measured yet
 - `nlf-l` 1080x1920, first call: portable + torch.compile 15 s (cold Inductor cache), TensorRT fp16 38 s (ONNX + engine).
 - `nlf-l` 360x640, first call: portable + torch.compile 23 s (cold Inductor cache), TensorRT fp16 37 s (ONNX + engine).
 - `nlf-l` original 1080x1920, original 360x640: the authors' mixed-precision option (float16); upstream crop warp + EfficientNetV2-L (float16 (network and field weights)) + decode + reconstruction (tools/reference/nlf.py), boxes given
@@ -855,7 +855,7 @@ Commercial use: yes.
 - Variants: `sam-3d-body-dinov3-h`
 - Outputs: keypoints, keypoint_scores, boxes, scores, keypoints_3d, vertices, translation, focal, global_rot, body_pose, hand_pose, scale_params, shape_params, expression_params, model_params, joint_coords, joint_rotations, hand_boxes, hands_used; label_set: `mhr-70`
 - Input size: any H x W >= 32, padded to a multiple of 32
-- Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `sam-3d-body-dinov3-h` not measured yet
+- Tested up to (portable, fp32, RTX 5060 Ti 16 GB): `sam-3d-body-dinov3-h` not measured yet
 - `sam-3d-body-dinov3-h` 512x512, first call: portable + torch.compile 22 s (cold Inductor cache), TensorRT fp16 44 s (ONNX + engine).
 - `sam-3d-body-dinov3-h` original (fp32) 512x512: torch 2.14.1+cu130; original code, whole process_one_image call (host crop, network, MHR on the GPU); backbone dtype torch.float32; DINOv3 builder from the dinov3 checkout, training-only imports stubbed
 - `sam-3d-body-dinov3-h` original 512x512: torch 2.14.1+cu130; original code, whole process_one_image call (host crop, network, MHR on the GPU); backbone dtype torch.bfloat16; DINOv3 builder from the dinov3 checkout, training-only imports stubbed

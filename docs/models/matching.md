@@ -117,7 +117,7 @@ Commercial use: yes.
 - Public ONNX / TensorRT export is unavailable for `disk-lightglue` (torch.export fails on the variable keypoint counts).
 - Outputs: keypoints1, keypoints2, pairs, scores
 - Input size: any H x W >= 32, padded to a multiple of 32
-- Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `aliked-lightglue` 3000x4000 (1.5 GiB peak allocated, 2.0 reserved); `disk-lightglue` 3000x4000 (2.2 GiB peak allocated, 2.9 reserved)
+- Tested up to (portable, fp32, RTX 5060 Ti 16 GB): `aliked-lightglue` 3000x4000 (1.5 GiB peak allocated, 2.0 reserved); `disk-lightglue` 3000x4000 (2.2 GiB peak allocated, 2.9 reserved)
 - `aliked-lightglue` 768x1024, first call: portable + torch.compile 31 s (cold Inductor cache), TensorRT fp32 26 s (ONNX + engine).
 - `disk-lightglue` 768x1024, first call: portable + torch.compile 21 s (cold Inductor cache).
 - `aliked-lightglue` original 768x1024: the authors' mixed-precision option (float16); upstream match_pair aliked + LightGlue, resize 1024
@@ -331,7 +331,7 @@ Commercial use: yes.
 - Public TensorRT export is unavailable for `loma-b` (the bundled BF16 build reduces relative pose AUC@5 by 9.87 points on 50 MegaDepth pairs; use ONNX export and a separate engine build).
 - Outputs: keypoints1, keypoints2, pairs, scores
 - Input size: any H x W >= 32, padded to a multiple of 32
-- Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `loma-b` 3000x4000 (2.4 GiB peak allocated, 3.6 reserved); `loma-b64` 3000x4000 (1.1 GiB peak allocated, 1.4 reserved); `loma-b128` 3000x4000 (1.1 GiB peak allocated, 1.4 reserved); `loma-l` 3000x4000 (2.1 GiB peak allocated, 2.8 reserved); `loma-g` 3000x4000 (2.6 GiB peak allocated, 3.3 reserved); `loma-r` 3000x4000 (2.0 GiB peak allocated, 2.7 reserved)
+- Tested up to (portable, bf16, RTX 5060 Ti 16 GB): `loma-b` 3000x4000 (2.4 GiB peak allocated, 3.6 reserved); `loma-b64` 3000x4000 (1.1 GiB peak allocated, 1.4 reserved); `loma-b128` 3000x4000 (1.1 GiB peak allocated, 1.4 reserved); `loma-l` 3000x4000 (2.1 GiB peak allocated, 2.8 reserved); `loma-g` 3000x4000 (2.6 GiB peak allocated, 3.3 reserved); `loma-r` 3000x4000 (2.0 GiB peak allocated, 2.7 reserved)
 - `loma-b` 768x1024, first call: portable + torch.compile 143 s (cold Inductor cache), TensorRT bf16 176 s (ONNX + engine).
 - `loma-b64` 768x1024, first call: portable + torch.compile 87 s (cold Inductor cache), TensorRT bf16 102 s (ONNX + engine).
 - `loma-b128` 768x1024, first call: portable + torch.compile 86 s (cold Inductor cache), TensorRT bf16 103 s (ONNX + engine).
@@ -497,7 +497,7 @@ Commercial use: yes.
 - Variants: `romav2`
 - Outputs: warp, certainty
 - Input size: any H x W >= 32, padded to a multiple of 32
-- Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `romav2` 3000x4000 (2.9 GiB peak allocated, 4.7 reserved)
+- Tested up to (portable, bf16, RTX 5060 Ti 16 GB): `romav2` 3000x4000 (2.9 GiB peak allocated, 4.7 reserved)
 - `romav2` 768x1024, first call: portable + torch.compile 360 s (cold Inductor cache), TensorRT fp16 185 s (ONNX + engine).
 - `romav2` original (fp32) 768x1024: upstream RoMaV2.match; local correlation: upstream's plain-torch path (no fused-local-corr)
 - `romav2` original 768x1024: the authors' mixed-precision option (bfloat16); upstream RoMaV2.match; local correlation: upstream's plain-torch path (no fused-local-corr)
@@ -558,7 +558,7 @@ Commercial use: yes.
 - Public ONNX / TensorRT export is unavailable for `xfeat-lighterglue` (torch.export stops at the data-dependent torch.nonzero keypoint selection (net/xfeat.py lines 90 and 214, model.py line 209); a fixed-k masked selection would change the output semantics).
 - Outputs: keypoints1, keypoints2, pairs, scores
 - Input size: any H x W >= 32, padded to a multiple of 32
-- Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `xfeat` 3000x4000 (1.0 GiB peak allocated, 1.2 reserved); `xfeat-lighterglue` 3000x4000 (1.0 GiB peak allocated, 1.2 reserved)
+- Tested up to (portable, fp32, RTX 5060 Ti 16 GB): `xfeat` 3000x4000 (1.0 GiB peak allocated, 1.2 reserved); `xfeat-lighterglue` 3000x4000 (1.0 GiB peak allocated, 1.2 reserved)
 - `xfeat` 768x1024, first call: portable + torch.compile 31 s (cold Inductor cache), TensorRT fp32 12 s (ONNX + engine).
 - `xfeat-lighterglue` 768x1024, first call: portable + torch.compile 40 s (cold Inductor cache).
 - `xfeat` original 768x1024: torch.autocast(float16) around the call; upstream XFeat.detectAndCompute + mnn, top_k 4096

@@ -284,7 +284,8 @@ PatchmatchNet return the reference view only. AnySplat also returns 3D Gaussians
 writes a standard 3DGS PLY. See the [API pages](api/index.md) for every result's fields.
 
 Pi3X works with RGB alone. You can also supply camera intrinsics, camera-to-world poses or z-depth maps
-as priors. Use the non-commercial model package and set `FASTFORKS_NONCOMMERCIAL=1` for the weights.
+as priors. The Pi3X code ships in `fastforks-core`. Its checkpoint is for noncommercial use.
+Set `FASTFORKS_NONCOMMERCIAL=1` to allow the download.
 
 ```python
 from fastforks import multiview
