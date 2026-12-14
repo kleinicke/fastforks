@@ -85,6 +85,16 @@ def _net(ctx: Context, *, assign: bool = False) -> FoundationStereo:
     return net.eval().to(ctx.device)
 
 
+def _assign(ctx: Context) -> bool:
+    """Assign the published ViT-L checkpoint (no second large CPU copy: the Orin Nano's 8 GB froze at load)."""
+    return (
+        ctx.device.type == "cuda"
+        and ctx.params.encoder == "vitl"
+        and ctx.user_weights is None
+        and ctx.user_state is None
+    )
+
+
 class Portable(Runner):
     """Plain PyTorch: folded BatchNorm, pure fp16 (CUDA, MPS) or fp32 weights, NHWC on CUDA, strip-wise cost volume."""
 
@@ -96,7 +106,7 @@ class Portable(Runner):
     def __init__(self, ctx: Context) -> None:
         """Build the network."""
         super().__init__(ctx)
-        self.net = _net(ctx)
+        self.net = _net(ctx, assign=_assign(ctx))
         cuda = ctx.device.type == "cuda"
         prepare_inference(self.net, Opts(half=ctx.dtype == "float16", cl=cuda))
 
@@ -143,14 +153,7 @@ class Kernels(Runner):
         super().__init__(ctx)
         from .kernels.inference import forward_kernels, prepare_kernels  # noqa: PLC0415 - needs the kernel libraries
 
-        # Assigning the published ViT-L checkpoint avoids a second large CPU allocation.
-        assign = (
-            ctx.device.type == "cuda"
-            and ctx.params.encoder == "vitl"
-            and ctx.user_weights is None
-            and ctx.user_state is None
-        )
-        self.net = _net(ctx, assign=assign)
+        self.net = _net(ctx, assign=_assign(ctx))
         prepare_kernels(self.net, ctx.device)
         self._forward = forward_kernels
 
