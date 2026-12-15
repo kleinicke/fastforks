@@ -169,3 +169,48 @@ def test_loopmap_memory_schedules() -> None:
     assert port.Params(*base, offload=True, chunk_tokens=0).schedule() == port.MemoryEfficientInference(
         host_offload_above_patches=0
     )
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("offload", [False, True])
+def test_chunked_step_reuses_first_projection(*, offload: bool) -> None:
+    from fastforks.multiview.models.loopmap.net.layers.aggregator import Aggregator  # noqa: PLC0415
+
+    if not torch.cuda.is_available() or not torch.cuda.is_bf16_supported():
+        pytest.skip("CUDA BF16 required")
+    with torch.device("meta"):
+        net = port.LoopMap()
+    # Only the aggregator and token fusion participate in a replay step. Keep real block
+    # widths and a partial second query chunk, including a cached register layer.
+    with torch.inference_mode(), torch.cuda.stream(torch.cuda.Stream()):
+        net.aggregator = Aggregator(depth=2, register_attention_block_indices=[1], cached_layer_indices=(0, 1)).cuda()
+        net.aggregator.use_bf16 = True
+        pack_autocast_projections(net.aggregator)
+        net.token_fusion = torch.nn.Linear(2048, 1024, device="cuda")
+        net.memory_efficient_inference = port.MemoryEfficientInference(
+            chunk_tokens=8192, host_offload_above_patches=0 if offload else None
+        )
+        net.eval()
+        for name, parameter in net.aggregator.named_parameters():
+            if name.endswith(".gamma"):
+                parameter.fill_(0.1)
+        images = torch.empty(1, 16, 3, 256, 512, device="cuda")
+        tokens = torch.randn(1, 16, 512 + net.patch_token_start, 1024, device="cpu" if offload else "cuda")
+        original = tokens.clone()
+        replay = port.LatentReplayInputs(tokens)
+        latent = None
+        for keep in ("none", "dense"):
+            expected, start, reference = net.refine_latent_once(images, replay, latent, retained_outputs=keep)
+            calls = []
+            qkv = net.aggregator.inter_frame_blocks[0].attn.qkv
+            hook = qkv.register_forward_hook(lambda _layer, args, _out, target=calls: target.append(args[0].shape[1]))
+            try:
+                actual, prefix, latent = port._chunked_step(net, images, replay, latent, retained_outputs=keep)
+            finally:
+                hook.remove()
+            assert calls == [272, 8192, 272]
+            assert start == prefix
+            torch.testing.assert_close(latent, reference, rtol=0, atol=0)
+            for x, y in zip(actual, expected, strict=True):
+                torch.testing.assert_close(x, y, rtol=0, atol=0)
+            assert torch.equal(original, tokens)

@@ -77,7 +77,9 @@ class Portable(Runner):
             self.net.load_state_dict(state, strict=True, assign=True)
         self.net.to(ctx.device).eval().requires_grad_(requires_grad=False)
         self.net.memory_efficient_inference = schedule
-        if ctx.params.offload and ctx.device.type == "cuda":
+        if schedule is not None and ctx.device.type == "cuda" and ctx.dtype == "bfloat16":
+            override(self.net, _chunked_step, "refine_latent_once")
+        elif ctx.params.offload and ctx.device.type == "cuda":
             override(self.net, _offloaded_step, "refine_latent_once")
 
     def __call__(
@@ -161,6 +163,39 @@ class Portable(Runner):
     def encode_views(self, images: torch.Tensor) -> torch.Tensor:
         """Return the independent patch features; retain no cross-window state on the runner."""
         return self.net.image_encoder(images)
+
+
+def _chunked_step(
+    net: LoopMap,
+    images: torch.Tensor,
+    replay_inputs: LatentReplayInputs,
+    latent_state: torch.Tensor | None,
+    retained_outputs: RetainedOutputs = "dense",
+) -> tuple[list[torch.Tensor | None], int, torch.Tensor]:
+    """Use bounded global blocks for the standard single-scene inference schedule."""
+    config = net.memory_efficient_inference
+    original = replay_inputs.original_tokens
+    if (
+        config is None
+        or torch.compiler.is_compiling()
+        or net.training
+        or net.aggregator.training
+        or torch.is_grad_enabled()
+        or net.sequence_parallel_inference is not None
+        or retained_outputs not in ("dense", "none")
+        or not images.is_cuda
+        or images.shape[0] != 1
+        or original.shape[:2] != images.shape[:2]
+        or original.shape[-1] != net.embed_dim
+        or original.dtype != torch.float32
+        or not net.aggregator.use_bf16
+        or original.shape[1] * original.shape[2] <= config.chunk_tokens
+        or (latent_state is not None and (latent_state.shape != original.shape or latent_state.dtype != torch.float32))
+    ):
+        return _offloaded_step(net, images, replay_inputs, latent_state, retained_outputs)
+    from ._chunked import refine  # noqa: PLC0415 - chunked inference only
+
+    return refine(net, images, original, latent_state, dense=retained_outputs == "dense")
 
 
 def _offloaded_step(
