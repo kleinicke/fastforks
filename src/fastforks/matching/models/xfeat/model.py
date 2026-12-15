@@ -11,6 +11,7 @@ Returns both keypoint sets, the index pairs of the matches and their scores. Flo
 
 from __future__ import annotations
 
+import contextlib
 from typing import TYPE_CHECKING
 
 import torch
@@ -31,6 +32,8 @@ from .net.xfeat import XFeat
 from .params import LIGHTERGLUE, Params
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from fastforks.matching._runner import Context
 
 
@@ -103,10 +106,22 @@ def load_matcher(ctx: Context, device: torch.device | str | None = None) -> Matc
     return net.eval().requires_grad_(requires_grad=False).to(device or ctx.device)
 
 
+@contextlib.contextmanager
+def _ieee_fp32() -> Iterator[None]:
+    """Run cuDNN convolutions and cuBLAS GEMMs at IEEE FP32 in the block (PyTorch's default: TF32 convolutions)."""
+    cudnn_tf32, cublas_tf32 = torch.backends.cudnn.allow_tf32, torch.backends.cuda.matmul.allow_tf32
+    torch.backends.cudnn.allow_tf32 = torch.backends.cuda.matmul.allow_tf32 = False
+    try:
+        yield
+    finally:
+        torch.backends.cudnn.allow_tf32, torch.backends.cuda.matmul.allow_tf32 = cudnn_tf32, cublas_tf32
+
+
 class Portable(Runner):
-    """Plain PyTorch, float32."""
+    """Plain PyTorch, float32 (IEEE: XFeat's score threshold changes keypoint membership at TF32 precision)."""
 
     Params = Params
+    ieee = True  # the call runs in `_ieee_fp32` (CUDA float32 recall 0.9969 with TF32, golden floor 0.999)
 
     def __init__(self, ctx: Context) -> None:
         """Build the networks."""
@@ -115,7 +130,8 @@ class Portable(Runner):
 
     def __call__(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
         """Keypoints of both images, the index pairs of their matches and the match scores."""
-        return self.net(image1, image2)
+        with _ieee_fp32() if self.ieee else contextlib.nullcontext():
+            return self.net(image1, image2)
 
     def module(self) -> torch.nn.Module:
         """Extractor and matcher (data-dependent keypoint counts: compiles with graph breaks, does not export)."""
@@ -180,9 +196,7 @@ def _dense(net: XFeatModel, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor
     """`XFeatModel.forward` with every convolution at IEEE FP32 and BatchNorm + ReLU fused, in few host calls."""
     # XFeat's score threshold changes keypoint membership at TF32 convolution precision.
     steps, f = net.steps, net.bn_relu
-    cudnn_tf32, cublas_tf32 = torch.backends.cudnn.allow_tf32, torch.backends.cuda.matmul.allow_tf32
-    torch.backends.cudnn.allow_tf32 = torch.backends.cuda.matmul.allow_tf32 = False
-    try:
+    with _ieee_fp32():
         x = x.mean(dim=1, keepdim=True)
         # One-channel InstanceNorm: PyTorch reduces each plane in one block (0.24 ms at 768 x 1024), var_mean in many.
         var, mean = torch.var_mean(x, dim=(-2, -1), keepdim=True, correction=0)
@@ -201,8 +215,6 @@ def _dense(net: XFeatModel, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor
         del fused
         heatmap = _run(steps["heatmap_head"], feats, f)
         keypoints = _run(steps["keypoint_head"], net._unfold2d(x, ws=8), f)  # noqa: SLF001 - upstream helper
-    finally:
-        torch.backends.cudnn.allow_tf32, torch.backends.cuda.matmul.allow_tf32 = cudnn_tf32, cublas_tf32
     return feats, keypoints, heatmap
 
 
@@ -216,6 +228,7 @@ class Kernels(Portable):
     """IEEE FP32 dense extractor with fused BatchNorm + ReLU (captured where admitted), fused threshold + maxima."""
 
     module = Runner.module
+    ieee = False  # `_dense` runs the extractor at IEEE FP32; the matcher keeps PyTorch's defaults
 
     def __init__(self, ctx: Context) -> None:
         """Keep descriptors and scores in the original float32 precision."""
