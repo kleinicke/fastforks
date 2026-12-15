@@ -67,9 +67,9 @@ sfm = ["pycolmap>=3.11"]
 codes = ["tapirscan>=1.5"]
 # `device="mlx"`: Apple's MLX runs the families that have a port (card `mlx_dtypes`) on Apple-silicon GPUs.
 mlx = ["mlx>=0.30; sys_platform == 'darwin' and platform_machine == 'arm64'"]
-# Every optional library at once (not TensorRT: CUDA-version specific; not MLX: Apple-silicon only); the `fastforks`
-# metapackage is this plus `nc`.
-libs = ["fastforks-core[timm,torchvision,transformers,onnx]"]
+# Every optional library at once (not TensorRT: CUDA-version specific); MLX comes with it on Apple silicon only (the
+# marker of the `mlx` extra skips it elsewhere); the `fastforks` metapackage is this plus `nc`.
+libs = ["fastforks-core[timm,torchvision,transformers,onnx,mlx]"]
 
 [project.scripts]
 fastforks = "fastforks._core.cli:main"
