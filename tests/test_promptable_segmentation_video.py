@@ -17,6 +17,7 @@ from PIL import Image
 
 from fastforks import InputError, WeightsError, promptable_segmentation
 from fastforks._core import registry
+from fastforks.promptable_segmentation.models.sam2 import model as sam2_model
 from fastforks.promptable_segmentation.models.sam2 import video
 from fastforks.promptable_segmentation.models.sam2.video import (
     MAX_PTRS,
@@ -381,3 +382,41 @@ def test_spatial_embeddings_replay(ref: str, mode: str, device: str) -> None:
         actual = model.video(stored, **clip_prompts()[prompt])
         for name in ("masks", "pred_masks", "object_score_logits"):
             torch.testing.assert_close(getattr(expected, name), getattr(actual, name), rtol=0, atol=0)
+
+
+@pytest.mark.parametrize(("key", "ndim"), [("image_embed", 1), ("raw", 2)])
+def test_sam2_feature_layout(key: str, ndim: int) -> None:
+    """Flat caches from earlier encoders must replay without a second no-memory addition."""
+    frame = {
+        key: torch.randn(1, 256, 2, 2),
+        "feat_s1": torch.randn(1, 64, 4, 4),
+        "feat_s0": torch.randn(1, 32, 8, 8),
+    }
+    packed = sam2_model._pack_frame(frame)
+    assert packed.ndim == ndim
+    torch.testing.assert_close(packed.flatten(), torch.cat([x.flatten() for x in frame.values()]))
+    torch.testing.assert_close(sam2_model._unpack_frame(packed, 2), frame, rtol=0, atol=0)
+
+
+def test_frame_normalization_uses_byte_levels() -> None:
+    """Compare every possible level with the upstream double-precision normalization."""
+    pixels = np.arange(256, dtype=np.uint8).reshape(16, 16, 1)
+    rgb = np.concatenate((pixels, 255 - pixels, pixels[::-1]), axis=-1)
+    x = torch.from_numpy(rgb).permute(2, 0, 1)[None]
+    mean = torch.tensor([0.485, 0.456, 0.406]).view(3, 1, 1)
+    std = torch.tensor([0.229, 0.224, 0.225]).view(3, 1, 1)
+    levels = torch.arange(256, dtype=torch.float64) / 255
+    table = ((levels - mean) / std).float().view(3, -1).numpy()
+    actual = resize_frame(x.float() / 255, 16, table)
+    torch.testing.assert_close(actual, ((x.double() / 255 - mean) / std).float(), rtol=0, atol=0)
+
+
+@pytest.mark.parametrize(("heads", "width", "tokens"), [(8, 16, 7), (8, 32, 61), (1, 256, 72)])
+def test_samurai_attention_cpu(heads: int, width: int, tokens: int) -> None:
+    """The CPU SAMURAI fork uses math SDPA for both the prompt decoder and memory bank."""
+    gen = torch.Generator().manual_seed(7)
+    q, k, v = (torch.randn(2, n, heads, width, generator=gen).transpose(1, 2) for n in (520, tokens, tokens))
+    with torch.nn.attention.sdpa_kernel(torch.nn.attention.SDPBackend.MATH):
+        expected = torch.nn.functional.scaled_dot_product_attention(q, k, v)
+    actual = video._math_attention(q, k, v)
+    torch.testing.assert_close(actual, expected, rtol=1e-5, atol=1e-6)

@@ -6,7 +6,7 @@ import torch
 import torch.nn.functional as F
 
 
-def _rotate_(projection: torch.Tensor, phase: torch.Tensor, spatial: int) -> None:
+def rotate_projection_(projection: torch.Tensor, phase: torch.Tensor, spatial: int) -> None:
     """Rotate a disposable [batch, tokens, channels] projection in place, keeping pointer rows intact."""
     period, pairs = phase.shape
     # Broadcast the same complex table over memory frames and heads. Only the active
@@ -26,8 +26,8 @@ def spatial_attention(
     The query is one grid. Keys contain one or more matching grids followed by unrotated pointer tokens.
     Projection widths are the head count times twice the width of the complex phase table.
     """
-    _rotate_(q, phase, q.shape[1])
-    _rotate_(k, phase, k.shape[1] - pointers)
+    rotate_projection_(q, phase, q.shape[1])
+    rotate_projection_(k, phase, k.shape[1] - pointers)
     width = phase.shape[1] * 2
     q, k, v = (t.unflatten(-1, (-1, width)).transpose(1, 2) for t in (q, k, v))
     if q.shape[0] != k.shape[0]:

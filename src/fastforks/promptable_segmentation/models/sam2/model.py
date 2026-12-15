@@ -10,6 +10,7 @@ it is unstable (upstream `dynamic_multimask_via_stability`).
 
 from __future__ import annotations
 
+import copy
 import sys
 from dataclasses import replace
 from typing import TYPE_CHECKING
@@ -18,6 +19,7 @@ import torch
 import torch.nn.functional as F
 
 from fastforks._core.patch import base_type, override
+from fastforks._core.preprocess import scale
 from fastforks._core.runner import host
 from fastforks.kernels.dpt_fused import load as load_dpt_fused
 from fastforks.promptable_segmentation._runner import Forward, Runner, StoredVideoFrames
@@ -35,7 +37,7 @@ from .net.position_encoding import PositionEmbeddingSine
 from .net.prompt_encoder import PromptEncoder
 from .net.transformer import Attention, RoPEAttention, TwoWayTransformer
 from .params import LOGIT_CLAMP, PATCH_STRIDE, PROMPT_DIM, STABILITY, STRIDE, Params
-from .video import VIDEO_KEYS, Tracker, VideoModules, memory_attention, resize_frame
+from .video import VIDEO_KEYS, Tracker, VideoModules, memory_attention, resize_frame, samurai_attention
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -128,6 +130,26 @@ def _neck_linear(x: torch.Tensor, weight: torch.Tensor, bias: torch.Tensor) -> t
     return F.linear(x.to(weight.dtype), weight, bias)
 
 
+def _pack_frame(features: dict[str, torch.Tensor]) -> torch.Tensor:
+    """Store the three float32 levels in one contiguous buffer per frame."""
+    raw = "raw" in features
+    mid = features["raw" if raw else "image_embed"]
+    packed = torch.cat((mid.flatten(), features["feat_s1"].flatten(), features["feat_s0"].flatten()))
+    # Preserve the frame axis only for raw features. Existing flat buffers, including
+    # those from a compiled image encoder, already include the no-memory embedding.
+    return packed.unsqueeze(0) if raw else packed
+
+
+def _unpack_frame(x: torch.Tensor, side: int) -> dict[str, torch.Tensor]:
+    area = side * side
+    mid, s1, s0 = x.flatten().split((PROMPT_DIM * area, 64 * 4 * area, 32 * 16 * area))
+    return {
+        "image_embed" if x.ndim == 1 else "raw": mid.view(1, PROMPT_DIM, side, side),
+        "feat_s1": s1.view(1, 64, 2 * side, 2 * side),
+        "feat_s0": s0.view(1, 32, 4 * side, 4 * side),
+    }
+
+
 class _Sam2(Runner):
     """The prompt side, shared by both backends (float32, upstream modules)."""
 
@@ -138,6 +160,7 @@ class _Sam2(Runner):
     net: Sam2Image
     no_mem: torch.Tensor  # [256] float32 on the device
     _video: Tracker | None = None
+    _cpu_laterals: torch.nn.ModuleList | None = None
 
     def predict(  # noqa: PLR0913 - one argument per prompt kind
         self,
@@ -220,6 +243,13 @@ class _Sam2(Runner):
                         layer.freqs_cis = layer.freqs_cis.to(ctx.device)
                         override(layer, memory_attention)
             dec = self.net.sam_mask_decoder
+            if ctx.device.type == "cpu" and ctx.params.samurai:
+                # The SAMURAI fork disables Flash Attention on CPU. Keep the image decoder
+                # unchanged and share its weights with the tracking copy.
+                dec = copy.deepcopy(dec, {id(p): p for p in dec.parameters()})
+                for layer in (*mods.memory_attention.modules(), *dec.modules()):
+                    if isinstance(layer, Attention):
+                        override(layer, samurai_attention)
             self._video = Tracker(
                 mods, self.net.sam_prompt_encoder, dec, self.no_mem, ctx.torch_dtype, ctx.params.image_size
             )
@@ -233,20 +263,18 @@ class _Sam2(Runner):
         self, frames: Callable[[int], torch.Tensor], n_frames: int
     ) -> Iterator[dict[str, torch.Tensor]]:
         size = self.ctx.params.image_size
-        side = size // STRIDE
-        area = side * side
+        cpu = self._cpu_laterals is not None and type(self).embed is Portable.embed
+        table = None
+        if cpu and not isinstance(frames, StoredVideoFrames):
+            # PIL returns byte levels. The original loader normalizes in double before
+            # casting to float. Tabulate the 256 possible values instead of widening frames.
+            values = torch.arange(256, dtype=torch.float64).view(1, 1, 1, -1) / 255
+            table = scale(values, self.ctx.io).float().view(3, -1).numpy()
         for x in prefetch_tensors(frames, n_frames, self.ctx.device):
             if isinstance(frames, StoredVideoFrames):
-                # Store the three projected levels in one contiguous buffer per frame.
-                # All levels use float32 even when Hiera runs in half precision.
-                mid, s1, s0 = x.split((PROMPT_DIM * area, 64 * 4 * area, 32 * 16 * area))
-                yield {
-                    "image_embed": mid.view(1, PROMPT_DIM, side, side),
-                    "feat_s1": s1.view(1, 64, 2 * side, 2 * side),
-                    "feat_s0": s0.view(1, 32, 4 * side, 4 * side),
-                }
+                yield _unpack_frame(x, size // STRIDE)
             else:
-                yield self._video_embed(resize_frame(x, size))
+                yield self._video_embed(resize_frame(x, size, table))
 
     @host
     def embed_video(
@@ -256,8 +284,7 @@ class _Sam2(Runner):
         if text:
             raise NotImplementedError
         levels = self._video_features(frames, n_frames)
-        packed = (torch.cat([f[k].flatten() for k in ("image_embed", "feat_s1", "feat_s0")]) for f in levels)
-        return store_frames(packed, n_frames, self.ctx.device)
+        return store_frames(map(_pack_frame, levels), n_frames, self.ctx.device)
 
     @host
     def track(  # noqa: PLR0913 - one argument per prompt kind
@@ -325,6 +352,10 @@ class Portable(_Sam2):
         self.neck = n.to(ctx.device, ctx.torch_dtype)
         # Retain only the original coarse weights on the CPU; upload them on the first SAMURAI frame.
         self._video_neck: Neck | None = replace(self.neck, top=n.top, mid=n.mid) if _samurai_coarse_fp32(ctx) else None
+        if ctx.device.type == "cpu" and ctx.torch_dtype == torch.float32:
+            lateral = net.image_encoder.neck.convs
+            if isinstance(lateral, torch.nn.ModuleList):
+                self._cpu_laterals = lateral
         self.no_mem = self.neck.no_mem
         del net.image_encoder
         self.net = net.to(ctx.device)
@@ -338,7 +369,16 @@ class Portable(_Sam2):
         return self._encode(image)
 
     def _video_embed(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
-        """Widen the two coarse FPN projections used by the portable SAMURAI video path."""
+        """Keep CPU memory features before fusion. Widen coarse SAMURAI projections on CUDA."""
+        if isinstance(self._cpu_laterals, torch.nn.ModuleList) and type(self).embed is Portable.embed:
+            # Tracking reuses the coarse feature before adding the no-memory embedding.
+            # Folding the lateral projections or subtracting the embedding after the
+            # fact changes rounding enough to flip bfloat16 memory entries on CPU.
+            f0, f1, f2, f3 = (x.permute(0, 3, 1, 2) for x in trunk(self.trunk, image, self.pos))
+            top, mid, proj1, proj0 = self._cpu_laterals
+            raw = mid(f2) + F.interpolate(top(f3), scale_factor=2.0, mode="nearest")
+            dec = self.net.sam_mask_decoder
+            return {"raw": raw.contiguous(), "feat_s1": dec.conv_s1(proj1(f1)), "feat_s0": dec.conv_s0(proj0(f0))}
         n = self._video_neck
         # Honor a replacement encoder, including the runner subclass created by `Model.compile`.
         if n is None or type(self).embed is not Portable.embed:

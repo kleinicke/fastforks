@@ -39,13 +39,13 @@ from PIL import Image
 from fastforks._core.checkpoint import load_strict
 from fastforks.shared import box_kalman
 from fastforks.shared.host_copies import to_device
-from fastforks.shared.spatial_rope import spatial_attention
+from fastforks.shared.spatial_rope import rotate_projection_, spatial_attention
 
 from .net.memory_attention import MemoryAttention, MemoryAttentionLayer
 from .net.memory_encoder import CXBlock, Fuser, MaskDownSampler, MemoryEncoder
 from .net.position_encoding import PositionEmbeddingSine
 from .net.sam2_utils import MLP, get_1d_sine_pe
-from .net.transformer import RoPEAttention
+from .net.transformer import Attention, RoPEAttention
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
@@ -84,6 +84,41 @@ def memory_attention(
     """One memory attention layer on the fixed Hiera grid, in inference mode."""
     out = spatial_attention(layer.q_proj(q), layer.k_proj(k), layer.v_proj(v), layer.freqs_cis, num_k_exclude_rope)
     return layer.out_proj(out)
+
+
+def _math_attention(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
+    """CPU SAMURAI attention in reference reduction order with a reusable block of scores.
+
+    Scale both operands as math SDPA does. Reuse up to 64 MiB of scores across query
+    blocks instead of materializing a full matrix per object and a second one for softmax.
+    """
+    factor = q.shape[-1] ** -0.25
+    q, kt = q * factor, (k * factor).transpose(-1, -2)
+    # Keep whole tiles of the 4096-row grid. An odd tail can change the CPU
+    # GEMM reduction and cross a rounding boundary in the next bfloat16 memory.
+    row_bytes = (k.numel() // k.shape[-1]) * k.element_size()
+    capacity = max(1, (64 * 1024**2) // row_bytes)
+    rows = min(512, 1 << (capacity.bit_length() - 1), q.shape[-2])
+    out = torch.empty_like(q, memory_format=torch.contiguous_format)
+    block = q.new_empty(*q.shape[:-2], rows, k.shape[-2])
+    for part, dest in zip(q.split(rows, dim=-2), out.split(rows, dim=-2), strict=True):
+        scores = block[..., : part.shape[-2], :]
+        torch.matmul(part, kt, out=scores)
+        torch.softmax(scores, -1, out=scores)
+        torch.matmul(scores, v, out=dest)
+    return out
+
+
+def samurai_attention(
+    layer: Attention, q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, num_k_exclude_rope: int = 0
+) -> torch.Tensor:
+    """CPU-only prompt and memory attention for the SAMURAI predictor."""
+    q, k, v = layer.q_proj(q), layer.k_proj(k), layer.v_proj(v)
+    if isinstance(layer, RoPEAttention):
+        rotate_projection_(q, layer.freqs_cis, q.shape[1])
+        rotate_projection_(k, layer.freqs_cis, k.shape[1] - num_k_exclude_rope)
+    q, k, v = (t.unflatten(-1, (layer.num_heads, -1)).transpose(1, 2) for t in (q, k, v))
+    return layer.out_proj(_math_attention(q, k, v).transpose(1, 2).flatten(2))
 
 
 class VideoModules(torch.nn.Module):
@@ -164,17 +199,21 @@ def fill_holes(low: torch.Tensor, max_area: int = FILL_HOLE_AREA) -> torch.Tenso
     return torch.where(hole, HOLE_SCORE, low)
 
 
-def resize_frame(frame: torch.Tensor, size: int) -> torch.Tensor:
+def resize_frame(frame: torch.Tensor, size: int, table: np.ndarray | None = None) -> torch.Tensor:
     """`[1, 3, H, W]` RGB in `[0, 1]` -> `[1, 3, size, size]` as upstream `load_video_frames` (PIL bicubic, uint8).
 
     CPU: PIL itself (exact; torch's uint8 bicubic rounds ~0.3 % of the pixels 1-2 levels apart, which moves the
-    logits by up to ~0.2). Other devices: float bicubic, rounded to uint8 levels.
+    logits by up to ~0.2). A supplied table maps each channel's byte levels to normalized CPU inputs.
+    Other devices use float bicubic rounded to uint8 levels.
     """
     x = (frame * 255).round().clamp(0, 255)
     if x.device.type == "cpu":
         img = Image.fromarray(x[0].to(torch.uint8).permute(1, 2, 0).numpy()).resize(
             (size, size), Image.Resampling.BICUBIC
         )
+        if table is not None:
+            pixels = np.asarray(img)
+            return torch.from_numpy(np.stack([v[pixels[..., i]] for i, v in enumerate(table)]))[None]
         return torch.from_numpy(np.asarray(img, np.float32) / 255).permute(2, 0, 1)[None]
     x = F.interpolate(x, (size, size), mode="bicubic", align_corners=False, antialias=True)
     return x.round().clamp(0, 255) / 255
@@ -351,6 +390,22 @@ class Tracker:
         )
         return out.permute(1, 2, 0).reshape(p, c, h, w).float()
 
+    def frame_features(
+        self, f: dict[str, torch.Tensor], p: int, t: int
+    ) -> tuple[torch.Tensor, torch.Tensor, list[torch.Tensor]]:
+        """Expand one frame for the objects. Frame zero also needs a prompt input."""
+        s1 = f["feat_s1"]
+        if "raw" in f:
+            # CPU Hiera keeps the original mid-level features for the memory encoder.
+            raw = f["raw"].expand(p, -1, -1, -1)
+            pix = raw.contiguous(memory_format=torch.channels_last) + self.no_mem if t == 0 else raw
+            s1 = s1.contiguous(memory_format=torch.channels_last)
+        else:
+            pix = f["image_embed"].expand(p, -1, -1, -1)
+            raw = pix - self.no_mem
+        hr = [f["feat_s0"].expand(p, -1, -1, -1), s1.expand(p, -1, -1, -1)]
+        return raw, pix, hr
+
     def run(  # noqa: PLR0913 - one argument per prompt kind
         self,
         frames: Iterable[dict[str, torch.Tensor]],
@@ -371,9 +426,7 @@ class Tracker:
         p = next(x for x in (coords, mask) if x is not None).shape[0]
         motion = None if kf_weight is None else Motion(p, kf_weight, self.no_mem.device)
         for t, f in enumerate(frames):
-            pix = f["image_embed"].expand(p, -1, -1, -1)
-            raw = pix - self.no_mem
-            hr = [f["feat_s0"].expand(p, -1, -1, -1), f["feat_s1"].expand(p, -1, -1, -1)]
+            raw, pix, hr = self.frame_features(f, p, t)
             if t == 0:
                 if mask is not None:
                     low, ptr, obj = self.mask_as_output(raw, hr, mask)
