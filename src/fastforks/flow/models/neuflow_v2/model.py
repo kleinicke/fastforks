@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import functools
-import math
 from typing import TYPE_CHECKING
 
 import torch
@@ -13,7 +12,7 @@ from fastforks.flow._runner import Forward, Runner
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 
-from .net import RADIUS, NeuFlow, _grid
+from .net import NeuFlow
 from .params import Params
 
 if TYPE_CHECKING:
@@ -60,39 +59,15 @@ class Portable(Runner):
 def _kernel_lookup(k: CubinModule, features: torch.Tensor) -> Callable[[torch.Tensor], torch.Tensor]:
     """The 9 x 9 window of the correlation computed on the fly by `raft_flow`'s lookup: O(HW) memory, no volume.
 
-    `corr_tile_c128_r4_l1`: 8 x 4 pixels per block as one tensor-core GEMM over their shared window (one warp per pixel
+    On supported builds 8 x 4 pixels share a tensor-core GEMM over their window (one warp per pixel
     where the windows spread); measured: Orin, 1080x1920 pair, 378 ms with the warp-per-pixel lookup vs 317 ms.
 
     Same operands as the portable path (the fp16 features), fp32 sums and bilinear weights; the window is written in
     fp16, which the refinement convolutions cast it to anyway.
     """
-    from fastforks.kernels.raft_flow import CORR_TILE_SMEM  # noqa: PLC0415 - needs the kernel library
+    from fastforks.kernels.raft_flow import single_level_lookup  # noqa: PLC0415 - kernels only
 
-    f0, f1 = (f.to(torch.float16).permute(0, 2, 3, 1).contiguous() for f in features.chunk(2, dim=0))
-    b, h, w, c = f0.shape
-    side = (2 * RADIUS + 1) ** 2
-
-    def lookup(flow: torch.Tensor) -> torch.Tensor:
-        coords = (_grid(flow) + flow).permute(0, 2, 3, 1).contiguous()
-        out = torch.empty(b, h, w, side, dtype=torch.float16, device=flow.device)
-        for i in range(b):
-            k.launch(
-                "corr_tile_c128_r4_l1",
-                (-(-w // 8), -(-h // 4), 1),
-                (256, 1, 1),
-                f0[i],
-                f1[i],
-                h,
-                w,
-                coords[i],
-                out[i],
-                side,
-                1 / math.sqrt(c),
-                smem=CORR_TILE_SMEM,
-            )
-        return out.permute(0, 3, 1, 2)
-
-    return lookup
+    return single_level_lookup(k, *features.chunk(2, dim=0))
 
 
 _GRAPH_PIXELS = 1_000_000  # fixed: batch x padded H x W; launch-bound up to 544x960, 720x1280 still gains 6 %

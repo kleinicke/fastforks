@@ -1,6 +1,6 @@
 """Fused CUTLASS convolutions: conv + bias (+ residual) + LeakyReLU(0.2) or ReLU, with dilation (`hitnet_conv.cu`).
 
-fp16 accumulation; the problem size is a runtime argument (nothing is compiled or tuned per input size).
+Accumulation is fp16 or fp32. The problem size is a runtime argument (nothing is compiled or tuned per input size).
 """
 
 from __future__ import annotations
@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import torch
+import torch.nn.functional as F
 
 from fastforks._core.kernels import cuda_device, current_stream, shared_library
 
@@ -174,6 +175,20 @@ class FusedConv:
         pad = self.padding if padding is None else padding
         st = self.stride if stride is None else stride
         x = x.half().contiguous(memory_format=torch.channels_last)
+        if self.acc32 and not self.lib.acc32:
+            # Older HITNet builds have no FP32 accumulator. Use the cuDNN path
+            # with FP16 operands, preserving the padded channels and activation.
+            y = F.conv2d(x, self.w, self.b, st, pad, self.dilation)
+            if res is not None:
+                y.add_(res.half())
+            if act == ACT_LEAKY:
+                F.leaky_relu(y, 0.2, inplace=True)
+            elif act == ACT_RELU:
+                y.relu_()
+            elif act != ACT_NONE:
+                msg = f"hitnet_conv: unsupported activation {act}"
+                raise ValueError(msg)
+            return y[:, : self.k]
         n, _, h, wd = x.shape
         r, s = self.w.shape[2:]
         p = (h + 2 * pad[0] - self.dilation[0] * (r - 1) - 1) // st[0] + 1

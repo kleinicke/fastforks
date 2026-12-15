@@ -69,8 +69,11 @@ class Kernels(Portable):
         if (
             ctx.device.type == "cuda"
             and isinstance(head[-1], torch.nn.Sigmoid)
+            and isinstance(conv, torch.nn.Conv2d)
+            and conv.bias is not None
             and conv.out_channels == 1
             and conv.weight.shape[1:] == (64, 7, 7)
+            and "conv7_to1_sigmoid" in cv_resample.load(ctx.device).symbols
         ):
             # prepare_convs zero-pads the fp16 weights to 8 output channels: the first is the conv's
             weight = conv.weight[:1].detach().float().permute(0, 2, 3, 1).reshape(-1).contiguous()

@@ -122,7 +122,13 @@ def line_art(x: torch.Tensor, *, fused: bool = False) -> torch.Tensor:
     """controlnet_aux `lineart_standard` levels of `[B, 3, h, w]` 0..255 floats with the specks removed, in `[0, 1]`."""
     x = x.float()
     b, c, h, w = x.shape
-    if fused and x.is_cuda and b * max(c, 1) * h <= _MAX_GRID_Y and min(h, w) > TAPS // 2:
+    if (
+        fused
+        and x.is_cuda
+        and b * max(c, 1) * h <= _MAX_GRID_Y
+        and min(h, w) > TAPS // 2
+        and {"blur17_h", "blur17_v_min"} <= cv_resample.load(x.device).symbols
+    ):
         # the blur, difference, channel minimum and clamp in two kernels, bit for bit (1080p -> 1280 x 2276 on the
         # Jetson Orin: PyTorch's generic depthwise convs + pads ~21 ms)
         intensity = cv_resample.blur_minus_min(x, _taps(x.device))

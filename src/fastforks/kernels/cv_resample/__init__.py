@@ -38,8 +38,10 @@ def resize(x: torch.Tensor, h: int, w: int, kind: Kind, *, levels: bool = True) 
     ix, wx = _tables(width, w, kind, x.device)
     iy, wy = _tables(height, h, kind, x.device)
     out = x.new_empty((b, c, h, w), dtype=torch.float32)
-    if kind == "cubic" and levels:  # float32 sums, float64 near rounding ties: cv_cubic's levels
-        load(x.device).launch(
+    lib = load(x.device)
+    # The original cubic kernel also rounds levels. Newer builds optimize that case.
+    if kind == "cubic" and levels and "cv_cubic_lv" in lib.symbols:
+        lib.launch(
             "cv_cubic_lv",
             *linear(out.numel()),
             x.float().contiguous(),
@@ -60,7 +62,7 @@ def resize(x: torch.Tensor, h: int, w: int, kind: Kind, *, levels: bool = True) 
         )
         return out
     rounding = int(levels) * (1 + int(kind == "area" and width % w == 0 and height % h == 0))
-    load(x.device).launch(
+    lib.launch(
         "cv_" + kind,
         *linear(out.numel()),
         x.float().contiguous(),

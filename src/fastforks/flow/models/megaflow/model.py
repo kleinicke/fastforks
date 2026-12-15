@@ -334,33 +334,9 @@ def _kernel_lookup(k: CubinModule, f0: torch.Tensor, f1: torch.Tensor) -> Callab
     fp16 features, fp32 sums and bilinear weights (zero outside, as upstream's grid_sample); the window is written in
     fp16 in the kernel's channel order (x offset major), which the transposed `convc1` input channels absorb.
     """
-    from fastforks.kernels.raft_flow import CORR_TILE_SMEM  # noqa: PLC0415 - needs the kernel library
+    from fastforks.kernels.raft_flow import single_level_lookup  # noqa: PLC0415 - kernels only
 
-    a, o = (f.half().permute(0, 2, 3, 1).contiguous() for f in (f0, f1))
-    b, h, w, c = a.shape
-    side = (2 * RADIUS + 1) ** 2
-
-    def lookup(flow: torch.Tensor) -> torch.Tensor:
-        coords = (coords_grid(b, h, w, flow.device) + flow).permute(0, 2, 3, 1).contiguous()
-        out = torch.empty(b, h, w, side, dtype=torch.float16, device=flow.device)
-        for i in range(b):  # 8 x 4 pixels per block: one tensor-core GEMM over their shared window
-            k.launch(
-                "corr_tile_c128_r4_l1",
-                (-(-w // 8), -(-h // 4), 1),
-                (256, 1, 1),
-                a[i],
-                o[i],
-                h,
-                w,
-                coords[i],
-                out[i],
-                side,
-                1 / math.sqrt(c),
-                smem=CORR_TILE_SMEM,
-            )
-        return out.permute(0, 3, 1, 2)  # channels-last NCHW view
-
-    return lookup
+    return single_level_lookup(k, f0, f1)
 
 
 class Kernels(_Fast):
