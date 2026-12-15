@@ -293,9 +293,9 @@ Note: the card has no kernels mode.
 
 ### Pose, synthetic, 512x512
 
-| model | time (ms): portable fp32 | kernels fp16 |
-|---|---|---|
-| [`sam-3d-body-dinov3-h`](../models/pose.md#sam3dbody) | OOM | OOM |
+| model | time (ms): portable fp32 | kernels fp16 | peak memory (MiB, allocated / reserved, fastest dtype): kernels |
+|---|---|---|---|
+| [`sam-3d-body-dinov3-h`](../models/pose.md#sam3dbody) | OOM | 3202 | 2305 / 2652 |
 
 ### Pose, hand photo (mediapipe-assets woman_hands.jpg, 640x960
 
@@ -377,9 +377,9 @@ Note: the card has no kernels mode.
 | [`depthsplat-small-re10k`](../models/multiview.md#depthsplat) | 929 | 579 | 1.6x | 747 / 1196 | 546 / 1190 |
 | [`mapanything-apache`](../models/multiview.md#mapanything) | 3334 | OOM | – | 3253 / 3940 | – |
 | [`mvsplat-re10k`](../models/multiview.md#mvsplat) | 1583 | 929 | 1.7x | 905 / 1474 | 991 / 1240 |
-| [`pi3`](../models/multiview.md#pi3) | failed | failed | – | – | – |
+| [`pi3`](../models/multiview.md#pi3) | 5064 | OOM | – | 2188 / 2398 | – |
 | [`vggt-1b`](../models/multiview.md#vggt) | failed | failed | – | – | – |
-| [`vggt-omega-1b-512`](../models/multiview.md#vggt_omega) | failed | failed | – | – | – |
+| [`vggt-omega-1b-512`](../models/multiview.md#vggt_omega) | 4644 | 2993 | 1.6x | 3116 / 3456 | 2958 / 3070 |
 
 ### Multiview, synthetic, 512x512
 
