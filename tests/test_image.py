@@ -430,3 +430,21 @@ def test_interleaved(size: tuple[int, int], dtype: type) -> None:
     assert out.dtype == dtype
     np.testing.assert_array_equal(out, np.moveaxis(planar, 0, -1))
     assert np.shares_memory(interleaved(np.moveaxis(out, -1, 0)), out)  # interleaved memory: no copy
+
+
+@pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.gpu)])
+@pytest.mark.parametrize("dtype", [np.uint8, np.uint16])
+@pytest.mark.parametrize("channels", [1, 3, 4])
+def test_integer_conversion_matches_interleaved_division(device: str, dtype: type, channels: int) -> None:
+    """Every integer level, even with dropped alpha, on a batch of non-square images."""
+    if device == "cuda" and not torch.cuda.is_available():
+        pytest.skip("CUDA required")
+    values = np.arange(65536, dtype=np.int32).astype(dtype).reshape(2, 128, 256)
+    images = np.stack([np.roll(values, i, axis=2) for i in range(channels)], axis=-1)
+    target = torch.device(device)
+    x = torch.from_numpy(images).permute(0, 3, 1, 2)[:, :3].to(target)
+    expected = torch.div(x, float(np.iinfo(dtype).max)).float().expand(-1, 3, -1, -1)
+    for source in (images, x, x.contiguous()):
+        got = to_rgb_batch(source, target)
+        assert got.is_contiguous()
+        torch.testing.assert_close(got, expected, rtol=0, atol=0)

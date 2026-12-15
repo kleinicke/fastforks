@@ -35,6 +35,7 @@ from fastforks.kernels import vit_gemm
 from fastforks.kernels.dpt_fused import DEEP_K, DptFused
 from fastforks.kernels.fastbb import Flash64
 from fastforks.shared.host_blocks import StreamedModuleList
+from fastforks.shared.patches import positioned_tokens
 
 from .net.dinov2_layers.mlp import Mlp
 from .net.dinov2_layers.swiglu_ffn import SwiGLUFFN
@@ -194,14 +195,11 @@ class FastViT:
     def tokens(self, x: torch.Tensor) -> torch.Tensor:
         """Patch tokens + cls (+ register) tokens + positions, fp16."""
         vit = self.vit
-        b, _, h, w = x.shape
+        h, w = x.shape[-2:]
         ps = vit.patch_size
-        t = vit.patch_embed(x.half())
-        t = torch.cat([vit.cls_token.expand(b, -1, -1), t], 1)
-        t = t + self.pos_embed(h // ps, w // ps)
-        if vit.register_tokens is not None:
-            t = torch.cat([t[:, :1], vit.register_tokens.expand(b, -1, -1), t[:, 1:]], 1)
-        return t
+        return positioned_tokens(
+            vit.patch_embed(x.half()), vit.cls_token, self.pos_embed(h // ps, w // ps), vit.register_tokens
+        )
 
     def attend(self, qkv: torch.Tensor, scale: float) -> torch.Tensor:
         """softmax(q k^T * scale) v of the packed qkv `[B, N, 3, H, 64]` -> `[B, N, H * 64]` (the flash kernel)."""

@@ -38,6 +38,7 @@ from fastforks.depth._runner import Forward, Runner, scale
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cv2_resize import cv2_resize
 from fastforks.shared.host_blocks import StreamedModuleList
+from fastforks.shared.patches import positioned_tokens
 from fastforks.shared.quantile import kth_smallest
 from fastforks.shared.rope2d import rope_forward
 
@@ -522,7 +523,7 @@ class _FastBackbone:
         outs, cam = [], None
         with torch.autocast("cuda", enabled=False), fp16_accumulate():
             t = vit.patch_embed(x.half())
-            t = torch.cat([vit.cls_token.expand(t.shape[0], -1, -1), t], 1) + self.pos_embed(h0, w0)
+            t = positioned_tokens(t, vit.cls_token, self.pos_embed(h0, w0))
             local = t
             for i, blk in enumerate(vit.blocks):
                 if i == self.alt:
