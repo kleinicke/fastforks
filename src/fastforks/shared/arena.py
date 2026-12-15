@@ -93,12 +93,8 @@ def compact(module: nn.Module, min_bytes: int | None = None) -> nn.Module:  # no
     return module
 
 
-def upload(module: nn.Module, device: torch.device) -> nn.Module:
-    """Upload a dense CPU inference module directly into one aligned CUDA allocation.
-
-    Copy each storage once and reconstruct its registered views, including tied parameters.
-    This avoids keeping individually allocated CUDA weights alongside a compacted copy.
-    """
+def _storage_groups(module: nn.Module) -> dict[int, list[tuple[nn.Module, str, torch.Tensor, bool]]]:
+    """The module's parameters and buffers by host storage: (owner, name, tensor, is a parameter)."""
     groups: dict[int, list[tuple[nn.Module, str, torch.Tensor, bool]]] = {}
     for owner in module.modules():
         for param, entries in ((True, owner._parameters), (False, owner._buffers)):  # noqa: SLF001
@@ -109,7 +105,19 @@ def upload(module: nn.Module, device: torch.device) -> nn.Module:
                     msg = "Direct arena upload requires dense CPU parameters and buffers"
                     raise ValueError(msg)
                 groups.setdefault(tensor.untyped_storage()._cdata, []).append((owner, name, tensor, param))  # noqa: SLF001
+    return groups
 
+
+def upload(module: nn.Module, device: torch.device) -> nn.Module:
+    """Upload a dense CPU inference module directly into one aligned CUDA allocation.
+
+    Copy each storage once and reconstruct its registered views, including tied parameters.
+    This avoids keeping individually allocated CUDA weights alongside a compacted copy.
+    """
+    groups = _storage_groups(module)
+    if device.type == "cuda" and torch.cuda.get_device_properties(device).is_integrated:
+        _upload_each(groups, device)
+        return module
     sizes = [items[0][2].untyped_storage().nbytes() for items in groups.values()]
     arena = torch.empty(sum(-(-n // _ALIGN) * _ALIGN for n in sizes), device=device, dtype=torch.uint8)
     offset = 0
@@ -135,6 +143,36 @@ def upload(module: nn.Module, device: torch.device) -> nn.Module:
                     owner._buffers[name] = moved[id(tensor)]  # noqa: SLF001
             offset += -(-nbytes // _ALIGN) * _ALIGN
     return module
+
+
+def _upload_each(groups: dict[int, list[tuple[nn.Module, str, torch.Tensor, bool]]], device: torch.device) -> None:
+    """Integrated GPUs (Jetson): one allocation per storage, each host storage released as soon as it is copied.
+
+    Host and GPU share the RAM there: one arena beside the whole host copy held the weights twice (SAM 3D Body's ViT-H
+    ran the Orin Nano's 7.6 GB out at load).
+    """
+    with torch.no_grad():
+        while groups:
+            _, items = groups.popitem()
+            storage = items[0][2].untyped_storage()
+            nbytes = storage.nbytes()
+            dest = torch.empty(nbytes, dtype=torch.uint8, device=device)
+            dest.copy_(torch.empty(0, dtype=torch.uint8, device="cpu").set_(storage, 0, (nbytes,)))  # ty: ignore[no-matching-overload]
+            del storage
+            moved: dict[int, torch.Tensor] = {}  # per storage: tied parameters share one view
+            for owner, name, tensor, param in items:
+                if id(tensor) not in moved:
+                    view = dest.view(tensor.dtype).as_strided(tensor.shape, tensor.stride(), tensor.storage_offset())
+                    moved[id(tensor)] = (
+                        nn.Parameter(view, requires_grad=tensor.requires_grad)
+                        if isinstance(tensor, nn.Parameter)
+                        else view
+                    )
+                if param:
+                    owner._parameters[name] = moved[id(tensor)]  # noqa: SLF001  # ty: ignore[invalid-assignment]
+                else:
+                    owner._buffers[name] = moved[id(tensor)]  # noqa: SLF001
+            del items, moved, tensor
 
 
 def compact_runner(runner: object) -> None:

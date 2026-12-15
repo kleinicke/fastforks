@@ -45,11 +45,17 @@ def _backbone(
     with torch.device("meta"):
         vit = DINOv3ViT(CONFIGS[ARCH])
     scale = _STREAM_SCALE if dtype == torch.float16 else 1.0
-    vit = vit.load(backbone_state(sd), scale, what, dtype).eval().pack()
+    state = backbone_state(sd)
+    # Orin Nano (host and GPU share 7.6 GB): the checkpoint's tensors (memory-mapped) tensor by tensor to the GPU, cast
+    # and packed there; the float32 cast and the merged copies on the host ran it out at load
+    integrated = device.type == "cuda" and torch.cuda.get_device_properties(device).is_integrated
+    stored = next(v.dtype for v in state.values() if v.is_floating_point()) if integrated else dtype
+    vit = vit.load(state, scale, what, stored).eval()
+    vit = vit.to(device, dtype).pack() if integrated else vit.pack()
     if epilogues:
         vit = epilogue_rows(vit)
     vit.periods = backbone_periods(sd)
-    if device.type == "cuda":
+    if device.type == "cuda" and not integrated:
         upload(vit, device)
         return vit
     return vit.to(device)
