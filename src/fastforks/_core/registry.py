@@ -388,6 +388,7 @@ def variant_card(card: ModelCard, variant: Variant) -> ModelCard:
         variant_ref=variant.ref,
         modes=modes,
         kernel_libs=() if reason else card.kernel_libs,
+        kernel_targets=MappingProxyType({}) if reason else card.kernel_targets,
         mps_kernel_libs=() if reason else card.mps_kernel_libs,
         no_kernels_reason=reason or card.no_kernels_reason,
     )

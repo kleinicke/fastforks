@@ -664,7 +664,10 @@ def test_stereo_run_size_reads_calibration_without_image_size(monkeypatch, capsy
     assert cli.main([*argv, "--size", "720x1280", "--focal", "650"]) == 1  # stops after the rig was read with the size
     assert isinstance(seen["rig"], StereoRig)
     assert seen["focal"] == 650
-    assert cli.main(["stereo", "run", left, right, "--model", "x", "--out", "o", "--size", "720x1280"]) == 1
+    assert (
+        cli.main(["stereo", "run", left, right, "--model", "x", "--out", str(tmp_path / "o"), "--size", "720x1280"])
+        == 1
+    )
     assert "pass --rig" in capsys.readouterr().err
 
 
@@ -725,3 +728,36 @@ def test_version_flag(capsys):
 def test_list_task_name_as_pattern_points_to_the_task_flag(capsys):
     assert cli.main(["list", "depth"]) == 0
     assert "fastforks list --task depth" in capsys.readouterr().err
+
+
+def test_conditional_download_requests_per_target(monkeypatch):
+    monkeypatch.setattr(sys, "platform", "linux")
+    entries = [registry.resolve_any("clip-b16-openai")]
+    requests = dict(cli._kernel_requests(entries, ["sm_87", "12.0", "121"], all_archs=False))
+    assert requests["torch_ln"] == ["sm_87", "12.0", "121"]
+    assert requests["flash_hacc"] == ["12.0"]
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(torch.cuda, "get_device_capability", lambda: (8, 7))
+    requests = dict(cli._kernel_requests(entries, [], all_archs=False))
+    assert requests["torch_ln"] == []
+    assert "flash_hacc" not in requests
+    assert dict(cli._kernel_requests(entries, [], all_archs=True))["flash_hacc"] == ["sm_120"]
+    mixed = [*entries, registry.resolve_any("cellpose-sam")]
+    assert dict(cli._kernel_requests(mixed, [], all_archs=True))["flash_hacc"] == []
+    monkeypatch.setattr(sys, "platform", "win32")
+    assert "flash_hacc" not in dict(cli._kernel_requests(entries, ["120"], all_archs=False))
+    assert "flash_hacc" not in dict(cli._kernel_requests(entries, [], all_archs=True))
+
+
+def test_all_archs_only_includes_relevant_conditional_binaries(monkeypatch, capsys):
+    from fastforks._core import kernels  # noqa: PLC0415
+
+    monkeypatch.setattr(kernels, "_host", lambda: "linux")
+    monkeypatch.setattr(sys, "platform", "linux")
+    assert cli.main(["download", "clip-b16-openai", "--kernels-only", "--all-archs", "--dry-run"]) == 0
+    flash = [line for line in capsys.readouterr().out.splitlines() if line.startswith("flash_hacc@")]
+    assert flash
+    assert all(":sm_120:" in line for line in flash)
+    monkeypatch.setattr(kernels, "_host", lambda: "linux-aarch64")
+    assert cli.main(["download", "clip-b16-openai", "--kernels-only", "--all-archs", "--dry-run"]) == 0
+    assert "flash_hacc@" not in capsys.readouterr().out

@@ -319,3 +319,47 @@ def test_papers_and_official(data):
     d["upstream"]["official"][0]["reason"] = ""
     with pytest.raises(CardError, match="reason"):
         parse(d)
+
+
+def test_kernel_targets_match_the_device_before_binary_compatibility(data, monkeypatch):
+    import torch  # noqa: PLC0415
+
+    data["modes"]["kernels"]["kernel_targets"] = {"s2m2_cutlass": ["linux:sm_120", "win32:sm_89"]}
+    card = parse(data)
+    other = ("s2m2", "cudnn_hacc")
+    assert card.cuda_kernel_libs((12, 0), platform="linux") == card.kernel_libs
+    assert card.cuda_kernel_libs((12, 1), platform="linux") == other
+    assert card.cuda_kernel_libs((12, 0), platform="win32") == other
+    assert card.cuda_kernel_libs((8, 9), platform="win32") == card.kernel_libs
+    assert card.cuda_kernel_libs((8, 7), platform="linux") == other
+    seen = []
+    monkeypatch.setattr(torch.cuda, "get_device_capability", lambda dev: seen.append(dev) or (8, 7))
+    assert card.kernel_libs_on(torch.device("mps")) == card.mps_kernel_libs
+    assert card.kernel_libs_on(torch.device("cuda:1")) == other
+    assert seen == [torch.device("cuda:1")]
+    variant = dataclasses.replace(card.variants[0], planned={"kernels": "unavailable"})
+    assert not registry.variant_card(card, variant).kernel_targets
+
+
+def test_kernel_targets_exposed_in_contract():
+    card, variant = registry.resolve_any("clip-b16-openai")
+    resolved = registry.variant_card(card, variant)
+    assert resolved.contract().to_dict()["modes"]["kernels"]["kernel_targets"] == {"flash_hacc": ["linux:sm_120"]}
+
+
+@pytest.mark.parametrize(
+    "invalid",
+    [
+        "linux:sm_120",
+        {"unknown": ["linux:sm_120"]},
+        {"s2m2": []},
+        {"s2m2": ["linux:sm_120", "linux:sm_120"]},
+        {"s2m2": ["sm_120"]},
+        {"s2m2": ["linux:sm_90a"]},
+        {"s2m2": ["linux:sm_120"], "s2m2_cutlass": ["linux:sm_120"], "cudnn_hacc": ["linux:sm_120"]},
+    ],
+)
+def test_malformed_kernel_targets(data, invalid):
+    data["modes"]["kernels"]["kernel_targets"] = invalid
+    with pytest.raises(CardError, match="kernel_targets"):
+        parse(data)

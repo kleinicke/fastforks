@@ -228,3 +228,66 @@ def test_timm_build_shares_the_state_dict() -> None:
         assert cls(state_dict=theirs).to_dict()["state_dict"]["w"] is not theirs["w"]  # another config: copied
     assert cls.to_dict is original
     assert all(torch.equal(v, net.state_dict()[k]) for k, v in sd.items())
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize(
+    ("arch", "width", "tiles"),
+    [(ARCHS[0], 64, 1), (ARCHS[1], 80, 2), (ARCHS[2], 72, 1), (ARCHS[3], 64, 1), (ARCHS[4], 96, 2)],
+)
+def test_tower_attention_on_long_grids_only(arch: str, width: int, tiles: int, monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace  # noqa: PLC0415
+
+    from fastforks import features  # noqa: PLC0415
+    from fastforks.features.models.perception_encoder.model import Kernels as PEKernels  # noqa: PLC0415
+    from fastforks.kernels import flash_hacc  # noqa: PLC0415
+    from fastforks.shared.libnet.features import Params, TowerKernels  # noqa: PLC0415
+
+    device = torch.device("cuda")
+    pe = arch in ARCHS[3:]
+    runner = PEKernels if pe else TowerKernels
+    card = features.model_card("pe-core-b16-224" if pe else "clip-b16-openai")
+    if "flash_hacc" not in card.kernel_libs_on(device):
+        pytest.skip("No image tower specialization on this target")
+    torch.manual_seed(7)
+    tiny = pe and width == 64
+    heads = 3 if tiny else 2
+    threshold = 3072 if tiny else 2048 if pe else 1024
+    net = timm.create_model(
+        arch, img_size=64, depth=2, embed_dim=heads * width, num_heads=heads, num_classes=0, dynamic_img_size=True
+    ).eval()
+    monkeypatch.setattr(runner, "network", lambda _self, _ctx: copy.deepcopy(net))
+    calls = []
+    attention = flash_hacc.attention
+
+    def observed(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, **kwargs: Any) -> torch.Tensor:
+        calls.append((q.size(2), kwargs))
+        return attention(q, k, v, **kwargs)
+
+    monkeypatch.setattr(flash_hacc, "attention", observed)
+
+    def make(*, stream: bool = False, fp32: bool = False, custom: bool = False) -> Any:
+        ctx = SimpleNamespace(
+            card=card,
+            user_state={} if custom else None,
+            user_weights=None,
+            mode="kernels",
+            device=device,
+            dtype="float16",
+            torch_dtype=torch.float16,
+            params=Params("timm", arch, fp16_accumulate=False, fp32_accumulate=fp32, stream=stream),
+        )
+        return runner(ctx)  # ty: ignore[invalid-argument-type]
+
+    with torch.inference_mode():
+        resident, streamed = make(), make(stream=True)
+        x = torch.randn(2, 3, threshold // 2, 512, device=device)
+        resident(x[:, :, :-16], (1,))
+        make(fp32=True)(x, (1,))
+        reference = make(custom=True)(x, (1,))
+        assert not calls
+        expected = resident(x, (1,))
+        actual = streamed(x, (1,))
+        assert calls == [(threshold + resident.num_prefix_tokens, {"tiles": tiles})] * 4
+        torch.testing.assert_close(actual, expected, rtol=0, atol=0)
+        torch.testing.assert_close(expected["last_hidden_state"], reference["last_hidden_state"], rtol=0.01, atol=0.01)

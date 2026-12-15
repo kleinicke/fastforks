@@ -312,6 +312,22 @@ def _vit_portable(
     return x.addcmul_(o, g) if g is not None else x.add_(o)
 
 
+def _tower_values(
+    block: _Blk, qkv: tuple[torch.Tensor, ...], mask: torch.Tensor | None, *, causal: bool
+) -> torch.Tensor:
+    """Attend over [batch, token, head, channel] views, with or without a preceding rotary operation."""
+    q, k, v = qkv
+    b, n, h, d = v.shape
+    scale = block.attn.scale
+    flash = block.__dict__.get("_flash")  # (runner's packed attention, minimum token count)
+    if flash is not None and n >= flash[1] and mask is None and not causal:
+        return flash[0](q, k, v, scale).view(b, n, h * d)
+    out = F.scaled_dot_product_attention(
+        q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2), attn_mask=mask, is_causal=causal, scale=scale
+    )
+    return out.transpose(1, 2).reshape(b, n, h * d)
+
+
 def _vit_kernels(
     self: _Blk,
     x: torch.Tensor,
@@ -322,13 +338,7 @@ def _vit_kernels(
     b, n, c = x.shape
     h = a.num_heads
     qkv = lin(self.norm1(x), self._w_qkv, a.qkv.bias).view(b, n, 3, h, c // h)
-    flash = self.__dict__.get("_flash")  # a runner's (`fastbb.Flash64` (head dim 64), min tokens), set per block
-    if flash is not None and n >= flash[1] and attn_mask is None and not is_causal:
-        o = flash[0](*qkv.unbind(2), a.scale).view(b, n, c)  # views of the packed qkv, output in the proj layout
-    else:
-        q, k, v = qkv.permute(2, 0, 3, 1, 4).unbind(0)
-        o = F.scaled_dot_product_attention(q, k, v, attn_mask=attn_mask, is_causal=is_causal, scale=a.scale)
-        o = o.transpose(1, 2).reshape(b, n, c)
+    o = _tower_values(self, qkv.unbind(2), attn_mask, causal=is_causal)
     x = lin(o, self._w_proj, self._b_proj, res=x)
     n2 = self.norm2
     if self._ln2_w is None:
@@ -811,10 +821,8 @@ def _pe_kernels(
     else:
         q, k = qkv[..., :c].reshape(b, n, h, d), qkv[..., c : 2 * c].reshape(b, n, h, d)
     v = qkv.view(b, n, 3, h, d)[:, :, 2]
-    o = F.scaled_dot_product_attention(
-        q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2), attn_mask=attn_mask, is_causal=is_causal, scale=a.scale
-    )
-    x = lin(o.transpose(1, 2).reshape(b, n, c), self._w_proj, self._b_proj, res=x)
+    o = _tower_values(self, (q, k, v), attn_mask, causal=is_causal)
+    x = lin(o, self._w_proj, self._b_proj, res=x)
     y = lin(self.norm2(x), self._w_fc1, self.mlp.fc1.bias, act=self._act)
     return lin(y, self._w_fc2, self._b_fc2, res=x)
 

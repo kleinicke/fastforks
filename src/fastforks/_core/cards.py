@@ -11,6 +11,7 @@ from __future__ import annotations
 import dataclasses
 import importlib.metadata
 import re
+import sys
 from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple, TypeVar, get_args
@@ -251,6 +252,12 @@ class Variant:
         return f"{self.id}@{self.revision}"
 
 
+def kernel_label(card: ModelCard, lib: str, label: str) -> str:
+    """Append any target restriction to a library or family name in the CLI and documentation."""
+    targets = card.kernel_targets.get(lib)
+    return f"{label} ({', '.join(targets)})" if targets else label
+
+
 @dataclass(frozen=True)
 class ModelCard:
     """Metadata of a model family (all variants share code; licence entries may differ per variant).
@@ -283,7 +290,8 @@ class ModelCard:
         portable_mps_dtypes: Dtypes of the portable backend validated on Apple MPS (card `[modes.portable]
             mps_dtypes`, float32 first: the default); empty if the family is not validated on MPS.
         kernels_dtype: Main compute dtype of the kernels backend (on Apple MPS: `mps_kernels_dtype` if set).
-        kernel_libs: Kernel libraries the kernels backend needs on CUDA (empty if kernels is unsupported).
+        kernel_libs: All CUDA libraries used by the kernels backend (empty if kernels is unsupported).
+        kernel_targets: Optional per-library restrictions to specific platforms and CUDA compute capabilities.
         mps_kernel_libs: Metal kernel libraries of the kernels backend on Apple MPS (card `[modes.kernels]
             mps_kernels`); empty if kernels does not run there.
         mps_kernels_dtype: The kernels backend's dtype on Apple MPS if it differs from `kernels_dtype` (card
@@ -355,6 +363,7 @@ class ModelCard:
     option_aliases: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({}))
     option_renamed: frozenset[str] = frozenset()
     variant_ref: str | None = None
+    kernel_targets: Mapping[str, tuple[str, ...]] = field(default_factory=lambda: MappingProxyType({}))
 
     def option_bounds(self, name: str) -> str:
         """The allowed values of option `name` in words, e.g. `"0 to 9"`, `">= 1"`, `"one of 1, 2"`.
@@ -387,6 +396,21 @@ class ModelCard:
 
         return resolve(self)
 
+    def cuda_kernel_libs(self, arch: tuple[int, int], *, platform: str | None = None) -> tuple[str, ...]:
+        """Resolve the CUDA libraries without querying or initializing a GPU.
+
+        Args:
+            arch: Exact compute capability (major, minor) of the device, before binary compatibility matching.
+            platform: Target Python platform (defaults to the running interpreter's `sys.platform`).
+
+        Returns:
+            The CUDA libraries used on this target, in card order.
+        """
+        if not self.kernel_targets:
+            return self.kernel_libs
+        target = f"{platform or sys.platform}:sm_{arch[0]}{arch[1]}"
+        return tuple(n for n in self.kernel_libs if n not in self.kernel_targets or target in self.kernel_targets[n])
+
     def kernel_libs_on(self, device: torch.device) -> tuple[str, ...]:
         """The kernel libraries of the kernels backend on `device`.
 
@@ -396,6 +420,10 @@ class ModelCard:
         Returns:
             The Metal libraries on Apple MPS, else the CUDA ones.
         """
+        if device.type == "cuda" and self.kernel_targets:
+            import torch  # noqa: PLC0415 - only the runtime device path needs PyTorch
+
+            return self.cuda_kernel_libs(torch.cuda.get_device_capability(device))
         return self.mps_kernel_libs if device.type == "mps" else self.kernel_libs
 
     def kernels_dtype_on(self, device: torch.device) -> Dtype:
@@ -455,7 +483,11 @@ class ModelCard:
             f"  original  {self.upstream} @ {self.upstream_commit}",
             f"  licence   code {lic.code}; weights {licences.describe_weights(lic.weights, lic.code)}",
             f"  modes     {', '.join(self.modes)}"
-            + (f" (kernel libs: {', '.join(self.kernel_libs)})" if self.kernel_libs else "")
+            + (
+                f" (kernel libs: {', '.join(kernel_label(self, k, k) for k in self.kernel_libs)})"
+                if self.kernel_libs
+                else ""
+            )
             + (f" (on Apple MPS: {', '.join(self.mps_kernel_libs)})" if self.mps_kernel_libs else ""),
             *([f"  mlx       {self._mlx_summary()}"] if self.portable_mlx_dtypes else []),
             f"  outputs   {', '.join(self.outputs)}",
@@ -759,6 +791,7 @@ def parse_card(data: dict[str, Any], *, family: str, task: str, where: str) -> M
     modes_t = _get(data, "modes", dict, where)
     max_t = _get(modes_t, "kernels", dict, f"{where} [modes.kernels]") if "kernels" in modes_t else {}
     no_kernels_reason = _no_kernels_reason(max_t, f"{where} [modes.kernels]")
+    kernel_libs = _str_tuple(max_t.get("kernels", []), f"{where} [modes.kernels] kernels")
     modes = tuple(_literal(m, Mode, f"{where} [modes]") for m in modes_t if not (m == "kernels" and no_kernels_reason))
     if "portable" not in modes:
         msg = f"{where}: every model needs a portable backend"
@@ -848,7 +881,8 @@ def parse_card(data: dict[str, Any], *, family: str, task: str, where: str) -> M
         modes=modes,
         portable_cuda_dtype=cuda_dtype,
         kernels_dtype=_literal(max_t.get("dtype", "float16"), Dtype, f"{where} [modes.kernels]"),
-        kernel_libs=_str_tuple(max_t.get("kernels", []), f"{where} [modes.kernels] kernels"),
+        kernel_libs=kernel_libs,
+        kernel_targets=_kernel_targets(max_t, kernel_libs, f"{where} [modes.kernels]"),
         outputs=outputs,
         variants=tuple(variants),
         output_info=output_info,
@@ -952,10 +986,37 @@ def _dtype_list(
     return dtypes
 
 
+def _kernel_targets(table: dict[str, Any], libs: tuple[str, ...], where: str) -> Mapping[str, tuple[str, ...]]:
+    """Restrict optional fast paths only. Every target must still have a kernels backend."""
+    key = "kernel_targets"
+    raw = _get(table, key, dict, where) if key in table else {}
+    _unknown_keys(raw, set(libs), f"{where} {key}")
+    if raw and not set(libs).difference(raw):
+        msg = f"{where} {key}: at least one kernel library must be unconditional"
+        raise CardError(msg)
+    targets = {}
+    for lib, items in raw.items():
+        name = f"{where} {key}.{lib}"
+        values = _str_tuple(items, name)
+        if (
+            not values
+            or len(set(values)) != len(values)
+            or any(not re.fullmatch(r"(linux|win32):sm_[1-9][0-9]{1,2}", v) for v in values)
+        ):
+            msg = f"{name}: expected unique CUDA targets, e.g. ['linux:sm_120']"
+            raise CardError(msg)
+        targets[lib] = values
+    return MappingProxyType(targets)
+
+
 def _no_kernels_reason(max_t: dict[str, Any], where: str) -> str:
     """`[modes.kernels]`: either a backend (`kernels`, `dtype`) or `status = "none"` with the measured `reason`."""
     if "status" not in max_t:
-        _unknown_keys(max_t, {"kernels", "dtype", "mps_kernels", "mps_dtype", "mlx_kernels", "mlx_dtypes"}, where)
+        _unknown_keys(
+            max_t,
+            {"kernels", "kernel_targets", "dtype", "mps_kernels", "mps_dtype", "mlx_kernels", "mlx_dtypes"},
+            where,
+        )
         return ""
     _unknown_keys(max_t, {"status", "reason"}, where)
     if max_t["status"] != "none" or not isinstance(max_t.get("reason"), str) or not max_t["reason"].strip():

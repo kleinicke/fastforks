@@ -40,7 +40,7 @@ if TYPE_CHECKING:
     from fastforks._optimize import FastModel
     from fastforks.features._runner import Context
 
-__all__ = ["Kernels", "MetalKernels", "Params", "Portable"]
+__all__ = ["Kernels", "MetalKernels", "Params", "Portable", "TowerKernels"]
 
 _TABLES = 8  # fixed: cache policy, resampled position / RoPE tables kept (the most recently used patch grids)
 # CUDA graphs (kernels) while the call is CPU launch bound: up to this many activations B * N * C (ViT-B up to ~460 px,
@@ -328,6 +328,48 @@ class Kernels(_TimmFeatures):
         p, c = self.patch, self.hidden_size
         n = self.num_prefix_tokens + (image.shape[-2] // p) * (image.shape[-1] // p)
         return {"last_hidden_state": j[:, : n * c].view(-1, n, c), "pooler_output": j[:, n * c :]}
+
+
+_TOWER_TILES = {64: 1, 72: 1, 80: 2, 96: 2}  # measured attention tile counts by head width
+
+
+def _tower_attention(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, scale: float) -> torch.Tensor:
+    """Read the three packed projections as views. Keep QK scores in float32."""
+    from fastforks.kernels import flash_hacc  # noqa: PLC0415 - CUDA only
+
+    d = q.shape[-1]
+    if scale != d**-0.5:
+        msg = "Image tower flash attention requires standard head scaling"
+        raise ValueError(msg)
+    out = flash_hacc.attention(q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2), tiles=_TOWER_TILES[d])
+    return out.transpose(1, 2)
+
+
+class TowerKernels(Kernels):
+    """Image towers with mixed accumulation for long patch sequences on GeForce SM120."""
+
+    def _flash_min_tokens(self, head_dim: int) -> int | None:
+        """CLIP and SigLIP 2. Keep the 96-wide SigLIP 2 Giant on SDPA."""
+        return 1024 if head_dim in (64, 72, 80) else None
+
+    def __init__(self, ctx: Context) -> None:
+        """Install the same packed attention on resident blocks and on the shells of streamed blocks."""
+        super().__init__(ctx)
+        if (
+            ctx.params.fp32_accumulate
+            or ctx.user_weights is not None
+            or ctx.user_state is not None
+            or ctx.device.type != "cuda"
+            or "flash_hacc" not in ctx.card.kernel_libs_on(ctx.device)
+        ):
+            return
+        blocks = self.net.blocks.shells if self.stream else self.net.blocks
+        for block in blocks:
+            a = block.attn
+            d = self.hidden_size // a.num_heads
+            threshold = self._flash_min_tokens(d)
+            if threshold is not None and a.scale == d**-0.5:
+                block._flash = (_tower_attention, threshold)  # noqa: SLF001 - optimizer's packed QKV hook
 
 
 class MetalKernels(Portable):

@@ -220,6 +220,7 @@ cli fastforks stereo run: left
 cli fastforks stereo run: right
 cli fastforks: --version
 def fastforks._core.cards.ModelCard.contract(self) -> 'Contract'
+def fastforks._core.cards.ModelCard.cuda_kernel_libs(self, arch: 'tuple[int, int]', *, platform: 'str | None' = None) -> 'tuple[str, ...]'
 def fastforks._core.cards.ModelCard.kernel_libs_on(self, device: 'torch.device') -> 'tuple[str, ...]'
 def fastforks._core.cards.ModelCard.kernels_dtype_on(self, device: 'torch.device') -> 'Dtype'
 def fastforks._core.cards.ModelCard.mlx_dtypes(self, mode: 'Mode') -> 'tuple[Dtype, ...]'
@@ -568,6 +569,7 @@ def fastforks.volume.write_nifti(path: 'str | os.PathLike[str]', labels: 'np.nda
 field fastforks._core.cards.ModelCard.family: str
 field fastforks._core.cards.ModelCard.io: Io
 field fastforks._core.cards.ModelCard.kernel_libs: tuple[str, ...]
+field fastforks._core.cards.ModelCard.kernel_targets: Mapping[str, tuple[str, ...]]
 field fastforks._core.cards.ModelCard.kernels_dtype: Dtype
 field fastforks._core.cards.ModelCard.kernels_mlx_dtypes: tuple[Dtype, ...]
 field fastforks._core.cards.ModelCard.licence: Licence

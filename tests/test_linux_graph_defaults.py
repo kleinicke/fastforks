@@ -592,14 +592,20 @@ def test_kernels_profiles_pin_the_card_kernel_libraries() -> None:
     )
     assert not rebuilt, rebuilt
 
-    libs = {mid: set(card.kernel_libs) for task in registry.TASKS for mid, (card, _) in registry.cards(task).items()}
-    stale = [
-        (key[0], key[3:], sorted({k.split("@")[0] for k in profile[-2]} ^ libs[key[0].split("@")[0]]))
-        for key, profiles in linux_graph_defaults.APPROVED.items()
-        if key[1] == "kernels"
-        for profile in profiles
-        if {k.split("@")[0] for k in profile[-2]} != libs[key[0].split("@")[0]]
-    ]
+    cards = {mid: card for task in registry.TASKS for mid, (card, _) in registry.cards(task).items()}
+    stale = []
+    for key, profiles in linux_graph_defaults.APPROVED.items():
+        if key[1] != "kernels":
+            continue
+        card = cards[key[0].split("@")[0]]
+        for profile in profiles:
+            libs = card.kernel_libs
+            if card.kernel_targets:
+                # Match the measured GPU, never the CPU test host or a compatible (lower SM) binary.
+                cap = {"Orin": (8, 7), "NVIDIA GeForce RTX 5060 Ti": (12, 0)}[profile[1]]
+                libs = card.cuda_kernel_libs(cap, platform="linux")
+            if diff := {k.split("@")[0] for k in profile[-2]} ^ set(libs):
+                stale.append((key[0], key[3:], sorted(diff)))
     assert not stale, stale
 
 

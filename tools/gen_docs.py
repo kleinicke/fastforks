@@ -29,7 +29,7 @@ else:  # Python 3.10: fastforks-core depends on tomli there
 import _devices
 import goldens
 from fastforks._core import licences, registry
-from fastforks._core.cards import planned_reason
+from fastforks._core.cards import kernel_label, planned_reason
 from fastforks._core.sizes import card_size_lines
 from fastforks._core.tasks import spec
 
@@ -1856,7 +1856,7 @@ def render(task: str, *, cold_rows: dict[str, list[dict]] | None = None) -> str:
             ),
             *(f"- Licence note: {n}" for n in card.licence_notes),
             *([f"- Options: {', '.join(_option(card, k) for k in card.options)}"] if card.options else []),
-            f"- Kernel libraries: {', '.join(f'`{k}`' for k in card.kernel_libs) or 'none'}"
+            f"- Kernel libraries: {', '.join(kernel_label(card, k, f'`{k}`') for k in card.kernel_libs) or 'none'}"
             + (
                 f" ({card.no_kernels_reason})"
                 if card.no_kernels_reason
@@ -2418,7 +2418,7 @@ def _libs_block() -> str:
     for task in registry.TASKS:
         for card, _ in registry.cards(task).values():
             for lib in card.kernel_libs:
-                fams.setdefault(lib, set()).add(card.family)
+                fams.setdefault(lib, set()).add(kernel_label(card, lib, card.family))
     rows = [f"| `{lib}` | {', '.join(sorted(f))} |" for lib, f in sorted(fams.items())]
     return "\n".join(
         [

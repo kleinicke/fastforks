@@ -778,9 +778,12 @@ def test_gpu(ref, mode, request, monkeypatch):
         ref, mode=mode, device="cuda", opts=options(ref, want), want=want, built=gpu_built(ref, mode)
     )
     err = gpu_parity(ref, mode, want, calls, backend)
-    _declared_launches(ref, set(API[TASK[ref]].model_card(ref).kernel_libs), used_libraries)
+    card = API[TASK[ref]].model_card(ref)
+    declared = set(card.kernel_libs_on(torch.device("cuda")))
+    _declared_launches(ref, declared, used_libraries)
     if record:
-        symbols = _used_symbols(ref)
+        # A run without a target-specific library provides no evidence for that library's symbols.
+        symbols = {k: v for k, v in _used_symbols(ref).items() if k in declared}
         for lib in {x.split(":")[0] for x in launched if x.split(":")[1] not in symbols.get(x.split(":")[0], {})}:
             # launched through a library wrapper or an f-string the scan cannot see: count the whole library; a launched
             # function without a manifest hash (e.g. a macro-generated export) drops the library's hashes, so its exact
@@ -802,10 +805,8 @@ def test_gpu(ref, mode, request, monkeypatch):
             "p99_px": round(float(np.percentile(err, 99)), 5),
         }
         old = store["validated"].get(ref, {})
-        if slot := goldens.os_slot():  # a Windows or Jetson record: its own slot, the Linux one stays
-            store["validated"][ref] = old | {slot: rec}
-        else:  # the Linux record: the entry's own keys, other OS slots stay
-            store["validated"][ref] = rec | {k: old[k] for k in goldens.OS_SLOTS if k in old}
+        subset = torch.cuda.get_device_capability() if declared != set(card.kernel_libs) else None
+        store["validated"][ref] = goldens.record_validation(old, rec, subset=subset)
         goldens.dump(FAMILY[ref], store, TASK[ref])
 
 
@@ -1072,6 +1073,25 @@ def test_dump_keeps_multi_line_arrays(tmp_path, monkeypatch):
     store["validated"] = {"fam-a@1": {"kernels": ["lib@abc:sm_120"], "mean_px": 0.01}}
     goldens.dump("fam", store)
     assert extra in goldens.path("fam").read_text(encoding="utf-8")
+    assert goldens.load("fam") == store
+
+
+def test_subset_validation_preserves_full_run_and_other_targets(tmp_path, monkeypatch):
+    monkeypatch.setattr(goldens, "SRC", tmp_path)
+    (tmp_path / "stereo" / "models" / "fam").mkdir(parents=True)
+    full = {"kernels": ["lib@a:sm_120", "special@b:sm_120"]}
+    narrower = {"kernels": ["lib@a:sm_89"]}
+    other = {"kernels": ["lib@c:sm_87"]}
+    monkeypatch.setattr(goldens, "os_slot", lambda: None)
+    entry = goldens.record_validation(full, narrower, subset=(8, 9))
+    monkeypatch.setattr(goldens, "os_slot", lambda: "aarch64")
+    entry = goldens.record_validation(entry, other, subset=(8, 7))
+    monkeypatch.setattr(goldens, "os_slot", lambda: None)
+    assert goldens.record_validation(entry, full) == entry
+    assert entry["aarch64"] == other
+    assert goldens.validated_records(entry) == [full, other, narrower]
+    store = {"tolerance": dict(goldens.DEFAULT_TOLERANCE), "refs": {}, "validated": {"fam@1": entry}}
+    goldens.dump("fam", store)
     assert goldens.load("fam") == store
 
 

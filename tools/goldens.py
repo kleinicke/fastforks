@@ -143,6 +143,21 @@ def _parses(text: str) -> bool:
     return True
 
 
+def record_slots(entry: dict) -> tuple[str, ...]:
+    """Subtables for OS builds and GPU runs that use only a subset of a family's CUDA libraries."""
+    return (*OS_SLOTS, *sorted(k for k in entry if k.startswith("target_")))
+
+
+def record_validation(entry: dict, record: dict, *, subset: tuple[int, int] | None = None) -> dict:
+    """Keep the other targets' validation records, including the default full-library Linux run."""
+    slot = os_slot()
+    if subset is not None and slot is None:
+        slot = f"target_linux_sm_{subset[0]}{subset[1]}"
+    if slot:
+        return entry | {slot: record}
+    return record | {k: entry[k] for k in record_slots(entry) if k in entry}
+
+
 def dump(family: str, data: dict, task: str = "stereo") -> None:
     """Write a family's file (sorted, stable formatting; comments and unchanged lines are kept)."""
     p = path(family, task)
@@ -160,7 +175,7 @@ def dump(family: str, data: dict, task: str = "stereo") -> None:
     for section in ("refs", "validated"):
         for ref in sorted(data[section]):
             entry = data[section][ref]
-            slots = {k: entry[k] for k in OS_SLOTS if k in entry}
+            slots = {k: entry[k] for k in record_slots(entry) if k in entry}
             lines += ["", *table(f'[{section}."{ref}"]', {k: v for k, v in entry.items() if k not in slots})]
             for k, v in slots.items():
                 lines += ["", *table(f'[{section}."{ref}".{k}]', v)]
@@ -168,6 +183,7 @@ def dump(family: str, data: dict, task: str = "stereo") -> None:
 
 
 def validated_records(entry: dict) -> list[dict]:
-    """The records of a `[validated."<ref>"]` entry: the Linux one (the entry's own keys, if any), then per-OS ones."""
-    own = {k: v for k, v in entry.items() if k not in OS_SLOTS}
-    return ([own] if own else []) + [entry[k] for k in OS_SLOTS if k in entry]
+    """The default Linux validation record, if any, followed by the other targets."""
+    slots = record_slots(entry)
+    own = {k: v for k, v in entry.items() if k not in slots}
+    return ([own] if own else []) + [entry[k] for k in slots if k in entry]
