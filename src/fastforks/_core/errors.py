@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.metadata
 from typing import Any
 
 
@@ -110,10 +111,19 @@ class WeightsHashError(WeightsError):
 
 
 def install_hint(*extras: str, upgrade: bool = False) -> str:
-    """The pip command that installs `extras` (`upgrade`: replacing an unsupported version), for error messages."""
+    """The pip command that installs `extras` (`upgrade`: replacing an unsupported version), for error messages.
+
+    It names the package the user installed: `fastforks` (every model; its extras are the core's) or `fastforks-core`.
+    """
     u = "-U " if upgrade else ""
-    pick = " ".join(f"'fastforks-core[{e}]'" for e in extras)
-    return (
-        f"pip install {u}{pick} (or 'pip install fastforks' for everything;"
-        f" from a git checkout: pip install {u}-e '.[{','.join(extras)}]')"
-    )
+    pick = " ".join(f"'{installed_package()}[{e}]'" for e in extras)
+    return f"pip install {u}{pick} (from a git checkout: pip install {u}-e '.[{','.join(extras)}]')"
+
+
+def installed_package() -> str:
+    """`fastforks` when the metapackage is installed, else `fastforks-core`."""
+    try:
+        importlib.metadata.version("fastforks")
+    except importlib.metadata.PackageNotFoundError:
+        return "fastforks-core"
+    return "fastforks"

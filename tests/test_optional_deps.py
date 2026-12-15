@@ -179,8 +179,8 @@ def test_load_without_the_library_fails_before_weights(task, family, monkeypatch
     with pytest.raises(BackendUnavailableError) as e:
         importlib.import_module(f"fastforks.{task}").load(variant.id, mode="portable", device="cpu")
     msg = str(e.value)
-    assert all(f"fastforks-core[{x}]" in msg for x in card.extras), msg
-    assert "pip install fastforks' for everything" in msg
+    assert all(f"[{x}]'" in msg for x in card.extras), msg
+    assert "fastforks-core[" in msg or "fastforks[" in msg, msg
     assert f"from a git checkout: pip install -e '.[{','.join(card.extras)}]'" in msg  # TM-4
     cause = e.value.__cause__  # an import error naming the library: conftest skips such tests instead of failing them
     assert isinstance(cause, ImportError), cause
@@ -401,14 +401,18 @@ def test_fastforks_metapackage_installs_everything_but_tensorrt(build_dists):
     text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     core = tomllib.loads(build_dists.core_pyproject(text, dists, "1.2.3"))["project"]
     assert "all" not in core["optional-dependencies"]  # `pip install fastforks` is "everything"
-    # libs: every library extra and ONNX export; TensorRT stays opt-in (CUDA-version specific)
-    libs = [*sorted(set(LIBRARY_EXTRA.values())), "onnx"]
+    # libs: every library extra, ONNX export and MLX (Apple silicon only, by marker); TensorRT stays opt-in
+    libs = [*sorted(set(LIBRARY_EXTRA.values())), "onnx", "mlx"]
     assert core["optional-dependencies"]["libs"] == [f"fastforks-core[{','.join(libs)}]"]
     meta = tomllib.loads(build_dists.meta_pyproject(text, dists, "1.2.3"))
     picks = ",".join([*(n.removeprefix("fastforks-") for n in dists), "libs"])
     assert meta["project"]["name"] == "fastforks"
     assert meta["project"]["dependencies"] == [f"fastforks-core[{picks}]==1.2.3"]
-    assert meta["project"]["optional-dependencies"] == {"tensorrt": ["fastforks-core[tensorrt]==1.2.3"]}
+    extras = meta["project"]["optional-dependencies"]  # the core's extras, so `fastforks[sfm]` works (hints name them)
+    assert extras["tensorrt"] == ["fastforks-core[tensorrt]==1.2.3"]
+    assert {"mlx", "sfm", "nifti", "dicom", "codes", "onnx", "nc"} <= set(extras)
+    assert "libs" not in extras
+    assert all(v == [f"fastforks-core[{k}]==1.2.3"] for k, v in extras.items())
     assert meta["tool"]["hatch"]["build"]["targets"]["wheel"] == {"bypass-selection": True}
 
 
@@ -416,8 +420,25 @@ def test_export_names_the_missing_onnx_libraries(monkeypatch):
     from fastforks._core import export  # noqa: PLC0415
 
     monkeypatch.setitem(sys.modules, "onnx_ir", None)
-    with pytest.raises(BackendUnavailableError, match=r"fastforks-core\[onnx\].*pip install fastforks"):
+    with pytest.raises(BackendUnavailableError, match=r"fastforks-core\[onnx\]"):
         export._fix_folded_weight_casts(None)
     monkeypatch.setitem(sys.modules, "tensorrt", None)
-    with pytest.raises(BackendUnavailableError, match=r"fastforks-core\[tensorrt\].*pip install fastforks"):
+    with pytest.raises(BackendUnavailableError, match=r"fastforks-core\[tensorrt\]"):
         export._tensorrt()
+
+
+def test_install_hint_names_the_installed_package(monkeypatch):
+    from fastforks._core import errors  # noqa: PLC0415
+
+    def installed(has_meta):
+        def version(name):
+            if name != "fastforks" or not has_meta:
+                raise errors.importlib.metadata.PackageNotFoundError(name)
+            return "0"
+
+        return version
+
+    monkeypatch.setattr(errors.importlib.metadata, "version", installed(has_meta=True))
+    assert errors.install_hint("sfm").startswith("pip install 'fastforks[sfm]'")
+    monkeypatch.setattr(errors.importlib.metadata, "version", installed(has_meta=False))
+    assert errors.install_hint("sfm", "codes").startswith("pip install 'fastforks-core[sfm]' 'fastforks-core[codes]'")
