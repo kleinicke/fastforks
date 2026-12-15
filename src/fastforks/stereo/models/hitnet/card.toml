@@ -40,6 +40,7 @@ refine_sad_scale = []  # per refinement stage; 0: no warp SAD
 pad_multiple = 64  # the graph pads below and to the right to this multiple
 pad_value = 0.0  # input padding of the left image in the network's [-1, 1] input units
 pad_value_right = 0.0  # same for the right image
+conv_acc32 = false  # kernels: fused convolutions accumulate in fp32 (Middlebury: fp16 sums fail the golden, 0.19 px)
 
 [options]
 cuda_graphs = { default = true, effect = "speed" }  # kernels: replay a CUDA graph for small repeated shapes (false: eager, no extra memory)
@@ -80,4 +81,4 @@ id = "hitnet-middlebury-d400"
 revision = 1
 weights = [{ name = "middlebury_d400.pb", size = 7663483, sha256 = "cc386fbb3181932e9ca9ac77f4a7bafc16f605ee490d5a0466b22f3df5e77fb0", url = "https://s3.ap-northeast-2.wasabisys.com/pinto-model-zoo/142_HITNET/resources.tar.gz", member = "middlebury_d400.pb", archive = { size = 440098687, sha256 = "6adb1ed9f226ed1682c4dec7b667cf4e3f81f71ac468a29635dd4c6578dd2da5" } }]
 licence = { training_data = ["middlebury"], training_note = "trained for half-resolution Middlebury images (README); any pre-training data is not stated by the authors" }
-params = { in_ch = 3, channels = [32, 40, 48, 56, 64, 72], disparities = [12, 25, 50, 100, 200, 400], refine_channels = [32, 32, 32], refine_dilations = [[1, 2, 4, 8, 1, 1], [1, 2, 4, 8, 1, 1], [1, 2, 4, 8, 1, 1]], refine_sad_scale = [0.25, 0.5, 1.0], pad_multiple = 128, pad_value = -1.0, pad_value_right = 1.0 }
+params = { in_ch = 3, channels = [32, 40, 48, 56, 64, 72], disparities = [12, 25, 50, 100, 200, 400], refine_channels = [32, 32, 32], refine_dilations = [[1, 2, 4, 8, 1, 1], [1, 2, 4, 8, 1, 1], [1, 2, 4, 8, 1, 1]], refine_sad_scale = [0.25, 0.5, 1.0], pad_multiple = 128, pad_value = -1.0, pad_value_right = 1.0, conv_acc32 = true }

@@ -1,5 +1,5 @@
 // HITNet convolutions: conv + bias (+ residual) + LeakyReLU(0.2) or ReLU as one CUTLASS implicit-GEMM kernel (sm_80-style
-// mma.sync, fp16 accumulation), dilation supported (analytic iterator for dilated convolutions). The problem size is a
+// mma.sync, fp16 accumulation; configs + ACC32 accumulate in fp32), dilation supported (analytic iterator for dilated convolutions). The problem size is a
 // runtime argument: nothing is compiled or tuned per input size, one shared library per target (tools/build_kernels.py).
 // Origin: our HITNet fork (exp 003 hitnet-official efe9fb7, csrc/fused_conv.cu), itself a trimmed copy of exp 006
 // fastbb/csrc/fused_conv.cu (exp 008 clf_fast), with the torch glue removed; activations 0 (none), 1 (ReLU, LaMa) and
@@ -31,13 +31,13 @@ __device__ __forceinline__ float act_f(float v, int act) {
     return act == 7 ? (v > 0.f ? v : 0.2f * v) : act == 1 ? fmaxf(v, 0.f) : v;
 }
 
-template <class OutIt>
+template <class OutIt, class Acc>
 struct Visitor {
     static int const kIterations = OutIt::kIterations;
     static int const kElementsPerAccess = OutIt::kElementsPerAccess;
     static_assert(kElementsPerAccess == 8, "8 channels per access");
-    using ElementAccumulator = Hf;
-    using AccumulatorFragment = cutlass::Array<Hf, kElementsPerAccess>;
+    using ElementAccumulator = Acc;
+    using AccumulatorFragment = cutlass::Array<Acc, kElementsPerAccess>;
     using ThreadMap = typename OutIt::ThreadMap;
     struct SharedStorage {};
     static int const kFrags = ThreadMap::Iterations::kCount;
@@ -72,10 +72,9 @@ struct Visitor {
         long long p = co.row();
         int n = co.column();
         if (p >= M || n >= N) return;
-        const __half* av = reinterpret_cast<const __half*>(&acc);
         float v[8];
 #pragma unroll
-        for (int k = 0; k < 8; ++k) v[k] = __half2float(av[k]);
+        for (int k = 0; k < 8; ++k) v[k] = float(acc[k]);
         if (a.bias) {  // each test once per 8 channels, not per element (Orin: the per-element tests cost 20 % of a GEMM)
             __align__(16) __half bv[8];
             *reinterpret_cast<uint4*>(bv) = __ldg(reinterpret_cast<const uint4*>(a.bias + n));
@@ -98,17 +97,17 @@ struct Visitor {
     }
 };
 
-template <class TB, class WS, int Stages, int Swz,
+template <class Acc, class TB, class WS, int Stages, int Swz,
           cutlass::conv::IteratorAlgorithm Alg = cutlass::conv::IteratorAlgorithm::kOptimized>
 struct Fused {
-    using EpiOp = cutlass::epilogue::thread::LinearCombination<Hf, 8, Hf, Hf>;  // only shapes the epilogue
+    using EpiOp = cutlass::epilogue::thread::LinearCombination<Hf, 8, Acc, Hf>;  // only shapes the epilogue
     using Base = typename cutlass::conv::kernel::DefaultConv2dFprop<
-        Hf, NHWC, Hf, NHWC, Hf, NHWC, Hf, cutlass::arch::OpClassTensorOp, cutlass::arch::Sm80, TB, WS,
+        Hf, NHWC, Hf, NHWC, Hf, NHWC, Acc, cutlass::arch::OpClassTensorOp, cutlass::arch::Sm80, TB, WS,
         cutlass::gemm::GemmShape<16, 8, 16>, EpiOp, cutlass::gemm::threadblock::GemmIdentityThreadblockSwizzle<Swz>, Stages,
         cutlass::arch::OpMultiplyAdd, Alg>::Kernel;
     using Mma = typename Base::Mma;
     using OutIt = typename Base::Epilogue::OutputTileIterator;
-    using V = Visitor<OutIt>;
+    using V = Visitor<OutIt, Acc>;
     using Epilogue = typename cutlass::epilogue::threadblock::EpilogueWithVisitorFromExistingEpilogue<
         V, typename Base::Epilogue>::Epilogue;
     union SharedStorage {
@@ -179,21 +178,31 @@ template <int M, int N, int K>
 using GS = cutlass::gemm::GemmShape<M, N, K>;
 using cutlass::conv::IteratorAlgorithm;
 
-static int dispatch(int cfg, cutlass::conv::Conv2dProblemSize const& p, const void* x, const void* w, EpiArgs const& e,
-                    cudaStream_t s) {
+template <class A>
+static int dispatch_acc(int cfg, cutlass::conv::Conv2dProblemSize const& p, const void* x, const void* w,
+                        EpiArgs const& e, cudaStream_t s) {
     switch (cfg) {
-        case 2: return run<Fused<GS<64, 64, 32>, GS<32, 32, 32>, 5, 1>>(p, x, w, e, s);
-        case 7: return run<Fused<GS<64, 128, 32>, GS<32, 32, 32>, 4, 4>>(p, x, w, e, s);
-        case 8: return run<Fused<GS<128, 128, 32>, GS<32, 64, 32>, 3, 4>>(p, x, w, e, s);
-        case 9: return run<Fused<GS<128, 64, 32>, GS<32, 32, 32>, 4, 4>>(p, x, w, e, s);
-        case 13: return run<Fused<GS<128, 32, 32>, GS<32, 32, 32>, 4, 4>>(p, x, w, e, s);
-        case 15: return run<Fused<GS<256, 32, 32>, GS<64, 32, 32>, 3, 4>>(p, x, w, e, s);
+        case 2: return run<Fused<A, GS<64, 64, 32>, GS<32, 32, 32>, 5, 1>>(p, x, w, e, s);
+        case 7: return run<Fused<A, GS<64, 128, 32>, GS<32, 32, 32>, 4, 4>>(p, x, w, e, s);
+        case 8: return run<Fused<A, GS<128, 128, 32>, GS<32, 64, 32>, 3, 4>>(p, x, w, e, s);
+        case 9: return run<Fused<A, GS<128, 64, 32>, GS<32, 32, 32>, 4, 4>>(p, x, w, e, s);
+        case 13: return run<Fused<A, GS<128, 32, 32>, GS<32, 32, 32>, 4, 4>>(p, x, w, e, s);
+        case 15: return run<Fused<A, GS<256, 32, 32>, GS<64, 32, 32>, 3, 4>>(p, x, w, e, s);
         // dilated convs: analytic iterator
-        case 102: return run<Fused<GS<64, 64, 32>, GS<32, 32, 32>, 4, 1, IteratorAlgorithm::kAnalytic>>(p, x, w, e, s);
-        case 109: return run<Fused<GS<128, 64, 32>, GS<32, 32, 32>, 4, 4, IteratorAlgorithm::kAnalytic>>(p, x, w, e, s);
-        case 113: return run<Fused<GS<128, 32, 32>, GS<32, 32, 32>, 4, 4, IteratorAlgorithm::kAnalytic>>(p, x, w, e, s);
+        case 102: return run<Fused<A, GS<64, 64, 32>, GS<32, 32, 32>, 4, 1, IteratorAlgorithm::kAnalytic>>(p, x, w, e, s);
+        case 109: return run<Fused<A, GS<128, 64, 32>, GS<32, 32, 32>, 4, 4, IteratorAlgorithm::kAnalytic>>(p, x, w, e, s);
+        case 113: return run<Fused<A, GS<128, 32, 32>, GS<32, 32, 32>, 4, 4, IteratorAlgorithm::kAnalytic>>(p, x, w, e, s);
     }
     return -1;
+}
+
+// cfg + ACC32: the same tile config accumulating in fp32 (deep, wide convolutions whose fp16 sums drift, HITNet
+// Middlebury: mean |disparity diff| to TensorFlow 0.19 -> 0.07 px)
+constexpr int ACC32 = 1000;
+
+static int dispatch(int cfg, cutlass::conv::Conv2dProblemSize const& p, const void* x, const void* w, EpiArgs const& e,
+                    cudaStream_t s) {
+    return cfg >= ACC32 ? dispatch_acc<float>(cfg - ACC32, p, x, w, e, s) : dispatch_acc<Hf>(cfg, p, x, w, e, s);
 }
 
 static int sm_count() {
@@ -221,9 +230,11 @@ static int pick(long long M, int K, int dil) {
 }
 
 // Returns 0 (ran), 1 (geometry not supported by the tile config), -1 (unknown config), or 2 / 3 (CUDA error).
-// cfg < 0: pick by the fixed rule. x [N,H,W,C], w [K,R,S,C], res / y [N,P,Q,K] (all fp16, packed); bias [K] or null.
+// cfg < 0: pick by the fixed rule (fp16 accumulation). x [N,H,W,C], w [K,R,S,C], res / y [N,P,Q,K] (all fp16, packed); bias [K] or null.
 // The activations this build implements, as a bit mask (bit `act`); builds without it know only 0 and 7.
 extern "C" int hitnet_conv_acts() { return 1 << 0 | 1 << 1 | 1 << 7; }
+// The accumulators this build implements, as a bit mask (1: fp16, 2: fp32 through cfg + ACC32); builds without it: fp16.
+extern "C" int hitnet_conv_accs() { return 1 | 2; }
 
 extern "C" int hitnet_conv(int cfg, const void* x, const void* w, int N, int H, int W, int C, int K, int R, int S, int ph,
                            int pw, int sh, int sw, int dh, int dw, const void* bias, const void* res, void* y, int act,

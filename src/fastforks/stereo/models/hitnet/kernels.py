@@ -82,9 +82,13 @@ def _grid(total: int) -> tuple[tuple[int, int, int], tuple[int, int, int]]:
 class KernelsHITNet:
     """The network of a `HITNet` on the fused kernels."""
 
-    def __init__(self, net: HITNet, device: torch.device) -> None:
-        """Load the kernel libraries for `device` (raises `KernelUnavailableError` when there is no binary)."""
+    def __init__(self, net: HITNet, device: torch.device, *, acc32: bool = False) -> None:
+        """Load the kernel libraries for `device`; `acc32`: the fused convolutions accumulate in fp32.
+
+        Raises `KernelUnavailableError` when there is no binary.
+        """
         self.net = net
+        self.acc32 = acc32
         self.k: CubinModule = hitnet.load(device)
         self.lib = hitnet_conv.load(device)
         self._conv: dict[int, FusedConv] = {}
@@ -120,14 +124,14 @@ class KernelsHITNet:
         conv = cast("nn.Conv2d", conv)
         f = self._conv.get(id(conv))
         if f is None:
-            f = self._conv[id(conv)] = FusedConv(conv, self.lib)
+            f = self._conv[id(conv)] = FusedConv(conv, self.lib, acc32=self.acc32)
         return f
 
     def fc_first(self, conv: nn.Module) -> FusedConv:
         """The fused wrapper of `conv` cut to its first output channel (built once)."""
         f = self._first.get(id(conv))
         if f is None:
-            f = self._first[id(conv)] = FusedConv(cast("nn.Conv2d", conv), self.lib, out=1)
+            f = self._first[id(conv)] = FusedConv(cast("nn.Conv2d", conv), self.lib, out=1, acc32=self.acc32)
         return f
 
     def resnet(self, net: nn.Module, x: torch.Tensor, *, first: bool = False) -> torch.Tensor:
