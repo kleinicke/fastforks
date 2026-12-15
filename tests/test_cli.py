@@ -525,6 +525,8 @@ def test_download_kernels_only_fetches_no_weights(monkeypatch, capsys):
     out = capsys.readouterr().out
     assert "licence" not in out
     assert ":sm_89: 1 MB" in out
+    # The fixture returns one shared blob under several library names.
+    assert "CUDA kernels (empty cache): 1 unique file, 1.049 MB" in out
     assert seen
 
 
@@ -534,6 +536,15 @@ def test_download_kernels_only_restricts_to_named_models(monkeypatch, capsys):
     assert cli.main(["download", "hitnet-eth3d", "--kernels-only", "--arch", "sm_89", "--dry-run"]) == 0
     assert seen == sorted(card.kernel_libs)
     capsys.readouterr()
+
+
+def test_kernel_summary_preserves_unknown_sizes():
+    from fastforks._core.files import FileSpec  # noqa: PLC0415
+
+    first = FileSpec(name="a.so", sha256="0" * 64, size=1_500_000, url="u")
+    second = FileSpec(name="b.so", sha256="1" * 64, size=None, url="v")
+    plan = [("a", "sm_80", first), ("b", "sm_80", second), ("a", "sm_86", first)]
+    assert cli._kernel_summary(plan) == "CUDA kernels (empty cache): 2 unique files, 1.500 MB known (unknown sizes: 1)"
 
 
 def test_download_kernels_only_check_is_offline(monkeypatch, capsys):

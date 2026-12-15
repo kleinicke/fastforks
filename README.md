@@ -127,9 +127,10 @@ uv pip install -e '.[libs]'                      # or pip install -e '.[libs]'; 
 `fastforks-core`. Weights with a non-commercial licence (S2M2, FoundationStereo, but also `bridgedepth-sf` with
 permissive code) are never downloaded unless you set `FASTFORKS_NONCOMMERCIAL=1`; `weights=PATH` uses a copy you have.
 A model whose library is missing fails in `load` with the extra to install. Weights and kernels are downloaded on first use
-into `~/.cache/fastforks` and checked against a recorded SHA-256; `fastforks download MODEL` fetches them ahead of
-time, and the [Docker guide](https://fastforks.dev/docker) covers offline machines
-and Docker images. Weights you already have are used in place: files in the Hugging Face hub cache (e.g. from
+into `~/.cache/fastforks` and checked against a recorded SHA-256. Run `fastforks download MODEL --kernels` to
+fetch both ahead of time. For CUDA binaries alone, use `--kernels-only`. Add `--dry-run` to see the total size
+before downloading. The [Docker guide](https://fastforks.dev/docker) covers offline machines and images.
+Weights you already have are used in place: files in the Hugging Face hub cache (e.g. from
 `hf download`) or in a directory on `FASTFORKS_WEIGHTS_PATH`, or one file passed as `load(..., weights=PATH)`.
 Gated weights (e.g. DINOv3): accept the licence on the model's Hugging Face page, log in (`hf auth login`, or
 `huggingface_hub.login()` in Python), and load the model; the download goes through `huggingface_hub`. fastforks never

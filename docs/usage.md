@@ -573,8 +573,10 @@ model = stereo.load("igev-stereo-sceneflow", weights="runs/igev_finetuned.pth") 
   the download size (the archive, once) and licence classes. `FASTFORKS_OFFLINE=1` (or `HF_HUB_OFFLINE=1`)
   forbids every download; a missing file then raises an error naming it and the command that fetches it. For
   containers see [Docker images](docker.md).
-  `fastforks download --kernels-only --all-archs` fetches every kernel binary (~240 MiB; one GPU target ~34 MiB)
-  without weights; the files land in `FASTFORKS_CACHE` (default: the platform user cache, `~/.cache/fastforks` on
+  `fastforks download MODEL --kernels-only --arch sm_120 --dry-run` lists the CUDA binaries and their total size
+  in an empty cache. Shared files count once. Omit `--dry-run` to fetch them without weights. Omit `MODEL` for all
+  installed models. Use `--all-archs` instead of `--arch sm_120` for all GPU targets on this platform.
+  Files land in `FASTFORKS_CACHE` (default: the platform user cache, `~/.cache/fastforks` on
   Linux). The cache is content-addressed (`blobs/sha256/<ab>/<sha256>`; lookups use that path). Next to it,
   `<family>/<file name as on the card>` (kernels: `<lib>/<lib>-<hash>-<arch>.fatbin`) are relative symlinks to the blobs,
   so the folder is browsable and has the `FASTFORKS_WEIGHTS_PATH` / `FASTFORKS_KERNEL_PATH` layout (the cache folder

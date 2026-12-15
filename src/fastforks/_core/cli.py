@@ -450,6 +450,8 @@ def _download(args: argparse.Namespace) -> int:
         missing = [] if args.kernels_only else _weights(args, entries)
         for lib, tag, spec in plan:
             missing += _kernel(args, lib, tag, spec)
+    if args.dry_run and plan:
+        print(_kernel_summary(plan))
     for line in missing:
         print(f"MISSING {line}", file=sys.stderr)
     return 1 if missing else 0
@@ -524,6 +526,16 @@ def _cache_mlx(args: argparse.Namespace) -> int:
     for line in mlx_cache.table(mlx_cache.entries(), models):
         print(line)
     return 0
+
+
+def _kernel_summary(plan: Sequence[tuple[str, str, FileSpec]]) -> str:
+    """Size of an empty kernel cache populated with this plan, deduplicated like the blob store."""
+    blobs = {spec.sha256: spec.size for _, _, spec in plan}
+    known = sum(size for size in blobs.values() if size is not None)
+    unknown = sum(size is None for size in blobs.values())
+    suffix = f" known (unknown sizes: {unknown})" if unknown else ""
+    files = "file" if len(blobs) == 1 else "files"
+    return f"CUDA kernels (empty cache): {len(blobs)} unique {files}, {known / 1e6:.3f} MB{suffix}"
 
 
 def _size_text(n: int) -> str:
