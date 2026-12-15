@@ -40,7 +40,7 @@ from fastforks.shared.nf4 import code as nf4_code
 
 from .net import BF, LATENT, SPATIAL, Net
 from .net import load as build_net
-from .net.dit import Plan, rms_affine
+from .net.dit import Plan, Transformer, rms, rms_affine
 from .net.vae import CausalConv3d, ResnetBlock3D, State, Upsample3D
 from .params import Params
 
@@ -95,8 +95,49 @@ def infer(net: Net, image: torch.Tensor, scale: int, noise: Noise) -> torch.Tens
 _Frame = tuple[torch.Tensor, torch.Tensor, torch.Tensor, tuple[Plan, Plan]]
 
 
+def _nf4_group(
+    dit: Transformer, i: int, weights: Mapping[str, torch.Tensor], frames: list[_Frame], dequant: _Dequant
+) -> None:
+    """Share one phase of a quantized block at a time across independent frames.
+
+    Keep video and text updates in their original precision. The last layer reads text
+    only for attention, and the 3B transformer shares later projections across modalities.
+    """
+    last = i == dit.cfg.layers - 1
+    c = dit.consts
+    attention = dequant.expand(weights, "attn.")
+    vs, vc, vg = c.get(i, "vid", 0)
+    for j, (vid, txt, z, plans) in enumerate(frames):
+        ta = rms(txt)
+        if not (last and dit.cfg.last_vid_only):
+            ts, tc, _ = c.get(i, "txt", 0)
+            ta.mul_(tc).add_(ts)
+        vo, to = dit.attention(attention, rms(vid).mul_(vc).add_(vs), ta, plans[i % 2], last=last)
+        next_txt = txt
+        if to is not None:
+            next_txt = to.mul_(c.get(i, "txt", 0)[2]).add_(txt)
+        frames[j] = vo.mul_(vg).add_(vid), next_txt, z, plans
+    del attention
+
+    shared = i >= dit.cfg.mm_layers
+    mlp = dequant.expand(weights, "mlp.all." if shared else "mlp.vid.")
+    vs, vc, vg = c.get(i, "vid", 1)
+    for j, (vid, txt, z, plans) in enumerate(frames):
+        vo = dit.mlp(mlp, rms(vid).mul_(vc).add_(vs), "vid")
+        frames[j] = vo.mul_(vg).add_(vid), txt, z, plans
+    if last:
+        return
+    if not shared:
+        del mlp
+        mlp = dequant.expand(weights, "mlp.txt.")
+    ts, tc, tg = c.get(i, "txt", 1)
+    for j, (vid, txt, z, plans) in enumerate(frames):
+        to = dit.mlp(mlp, rms(txt).mul_(tc).add_(ts), "txt")
+        frames[j] = vid, to.mul_(tg).add_(txt), z, plans
+
+
 def _independent(net: Net, images: list[torch.Tensor], scale: int, noise: Noise) -> list[torch.Tensor]:
-    """Amortize block uploads over independent single frames, without temporal attention or batched GEMMs.
+    """Share block uploads and NF4 expansions across independent frames, without temporal attention or batched GEMMs.
 
     Keep only the token states between blocks. The VAE and the transformer's workspaces see one image
     at a time. Every frame uses the same two seeded noise tensors as a separate public call.
@@ -119,6 +160,9 @@ def _independent(net: Net, images: list[torch.Tensor], scale: int, noise: Noise)
         )
 
     def step(i: int, weights: Mapping[str, torch.Tensor], frames: list[_Frame]) -> None:
+        if isinstance(dit.dequant, _Dequant) and (len(frames) > 1 or i >= dit.cfg.mm_layers):
+            _nf4_group(dit, i, weights, frames, dit.dequant)
+            return
         for j, (vid, txt, z, plans) in enumerate(frames):
             next_vid, next_txt = dit.block(i, weights, vid, txt, plans[i % 2])
             frames[j] = next_vid, next_txt, z, plans
@@ -234,7 +278,7 @@ class Kernels(Runner):
         super().__init__(ctx)
         _announce(ctx)
         self.net = _build(ctx)
-        if ctx.params.stream and ctx.params.quant == "none" and ctx.device.type == "cuda":
+        if (ctx.params.stream or ctx.params.quant == "nf4") and ctx.device.type == "cuda":
             self.tile_batch = 8
         # This reduces the native allocator's VAE peak. On cudaMallocAsync, the changed lifetime also changed
         # the full-resolution output during validation, so preserve the original evaluation order there.
@@ -264,12 +308,12 @@ class Kernels(Runner):
     def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         """Restore independent images in the same order as the input."""
         scale = self.ctx.params.scale
-        if image.shape[0] == 1:
+        if image.shape[0] == 1 and not self._share_single():
             return {"image": infer(self.net, image, scale, self.noise)}
         return {"image": torch.cat(self.run_tiles(list(image.split(1))))}
 
     def run_tiles(self, tiles: list[torch.Tensor]) -> list[torch.Tensor]:
-        """Bound each upload group by the padded shapes, including shorter edge tiles."""
+        """Bound each group by the padded shapes, including shorter edge tiles."""
         result = []
         start = pixels = 0
         for i, tile in enumerate(tiles):
@@ -280,9 +324,13 @@ class Kernels(Runner):
             pixels += area
         return result + self._group(tiles[start:])
 
+    def _share_single(self) -> bool:
+        dit = self.net.dit
+        return isinstance(dit.dequant, _Dequant) and dit.cfg.mm_layers < dit.cfg.layers
+
     def _group(self, tiles: list[torch.Tensor]) -> list[torch.Tensor]:
         scale = self.ctx.params.scale
-        if len(tiles) == 1:
+        if len(tiles) == 1 and not self._share_single():
             return [infer(self.net, tiles[0], scale, self.noise)]
         return _independent(self.net, tiles, scale, self.noise)
 
@@ -296,6 +344,18 @@ class _Dequant:
     def __init__(self, device: torch.device) -> None:
         self.code = nf4_code(device)
         self.pool: dict[int, torch.Tensor] = {}
+
+    def expand(self, weights: Mapping[str, torch.Tensor], prefix: str) -> dict[str, torch.Tensor]:
+        """Expand the requested projections once. Each needs its own buffer while the group uses it."""
+        result = dict(weights)
+        for key, q in weights.items():
+            if key.startswith(prefix) and key.endswith(".q"):
+                name = key.removesuffix(".q")
+                scale = weights[name + ".absmax"]
+                out = torch.empty(q.numel() * 2, dtype=BF, device=q.device)
+                nf4.dequant(q, scale, self.code, out)
+                result[name + ".weight"] = out.view(scale.shape[0], -1)
+        return result
 
     def __call__(self, q: torch.Tensor, absmax: torch.Tensor) -> torch.Tensor:
         n = q.numel() * 2

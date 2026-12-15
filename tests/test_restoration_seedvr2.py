@@ -277,3 +277,36 @@ def test_independent_images_share_uploads(monkeypatch: pytest.MonkeyPatch) -> No
     tiled = model(wide, tile=64).image
     monkeypatch.setattr(model._runner, "tile_batch", 1)
     assert torch.equal(tiled, model(wide, tile=64).image)
+
+
+@pytest.mark.gpu
+@pytest.mark.slow
+@pytest.mark.parametrize(("variant", "stream"), [("seedvr2-3b", True), ("seedvr2-7b", False)])
+def test_nf4_group_reuses_expansions(variant: str, *, stream: bool, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Compare the public batch and uneven tiles to individual NF4 calls, including a nondefault seed."""
+    from fastforks.kernels import nf4 as cuda_nf4  # noqa: PLC0415
+
+    model = fastforks.restoration.load(variant, mode="kernels", device="cuda", stream=stream, quant="nf4", seed=17)
+    x = torch.rand(3, 3, 55, 71, generator=torch.Generator().manual_seed(7))
+    calls = 0
+    expand = cuda_nf4.dequant
+
+    def track(q: torch.Tensor, absmax: torch.Tensor, code: torch.Tensor, out: torch.Tensor) -> torch.Tensor:
+        nonlocal calls
+        calls += 1
+        return expand(q, absmax, code, out)
+
+    monkeypatch.setattr(cuda_nf4, "dequant", track)
+    grouped = model(x).image
+    count = calls
+    calls = 0
+    with monkeypatch.context() as serial:
+        serial.setattr(model._runner, "_share_single", lambda: False)
+        expected = torch.stack([model(image).image for image in x])
+    assert 0 < count < calls
+    torch.testing.assert_close(grouped, expected, rtol=0, atol=0)
+    wide = torch.cat(list(x), dim=-1)
+    tiled = model(wide, tile=64).image
+    monkeypatch.setattr(model._runner, "tile_batch", 1)
+    monkeypatch.setattr(model._runner, "_share_single", lambda: False)
+    torch.testing.assert_close(tiled, model(wide, tile=64).image, rtol=0, atol=0)
