@@ -33,9 +33,9 @@ from .net.image_encoder import FpnNeck, ImageEncoder
 from .net.mask_decoder import MaskDecoder
 from .net.position_encoding import PositionEmbeddingSine
 from .net.prompt_encoder import PromptEncoder
-from .net.transformer import Attention, TwoWayTransformer
+from .net.transformer import Attention, RoPEAttention, TwoWayTransformer
 from .params import LOGIT_CLAMP, PATCH_STRIDE, PROMPT_DIM, STABILITY, STRIDE, Params
-from .video import VIDEO_KEYS, Tracker, VideoModules, resize_frame
+from .video import VIDEO_KEYS, Tracker, VideoModules, memory_attention, resize_frame
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -214,6 +214,11 @@ class _Sam2(Runner):
             ).to(ctx.device)
             mods.memory_attention.to(ctx.torch_dtype)
             mods.memory_encoder.to(ctx.torch_dtype)
+            if ctx.device.type == "cuda" and ctx.torch_dtype == torch.float16:
+                for layer in mods.memory_attention.modules():
+                    if isinstance(layer, RoPEAttention):
+                        layer.freqs_cis = layer.freqs_cis.to(ctx.device)
+                        override(layer, memory_attention)
             dec = self.net.sam_mask_decoder
             self._video = Tracker(
                 mods, self.net.sam_prompt_encoder, dec, self.no_mem, ctx.torch_dtype, ctx.params.image_size

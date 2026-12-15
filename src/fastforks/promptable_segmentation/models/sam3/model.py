@@ -57,11 +57,12 @@ from fastforks.shared.frame_prefetch import prefetch_tensors
 from fastforks.shared.host_blocks import StreamedModuleList
 from fastforks.shared.host_copies import HostCopies, store_frames
 from fastforks.shared.pil_resize import pil_bilinear
+from fastforks.shared.spatial_rope import spatial_attention
 from fastforks.shared.text_cache import TextCache
 
 from .host_masks import sparse_foreground
 from .native import detector_state, is_native, multiplex_state
-from .net.multiplex import MultiplexTrackerModel
+from .net.multiplex import MemoryLayer, MultiplexTrackerModel
 from .net.sam3 import (
     UNUSED,
     Attention,
@@ -218,6 +219,18 @@ def _session_image(image: torch.Tensor, dtype: torch.dtype) -> torch.Tensor:
     """Pillow byte resize and normalization used by text-prompted video sessions."""
     byte = image if image.dtype == torch.uint8 else (image * 255).round().to(torch.uint8)
     return pil_bilinear(byte, (SIZE, SIZE)).float().div_(255).half().sub_(0.5).mul_(2).to(dtype)
+
+
+def _spatial_cross(  # noqa: PLR0913, PLR0917 - MemoryLayer.cross
+    q: torch.Tensor,
+    image_keys: torch.Tensor,
+    memory_keys: torch.Tensor,
+    pos: torch.Tensor,
+    value: torch.Tensor,
+    rope: torch.Tensor,
+    pointers: int,
+) -> torch.Tensor:
+    return spatial_attention(q, image_keys + memory_keys + pos, value, rope, pointers)
 
 
 class _Sam3(Runner):
@@ -389,6 +402,11 @@ class _Sam3(Runner):
             for neck, weights in zip(necks, (interactive, propagation), strict=True):
                 load_strict(neck, weights, what, assign=True)
             engine = MultiplexTracker(model.float().to(ctx.device).eval(), bf16_positions=self.multiplex_bf16)
+            if self.multiplex_bf16:
+                for layer in model.memory_attention.layers:
+                    if isinstance(layer, MemoryLayer):
+                        layer.attend = spatial_attention
+                        layer.cross = _spatial_cross
             engine.mask_logits = self._supplied_logits
             self._multiplex = (
                 engine,

@@ -39,6 +39,7 @@ from PIL import Image
 from fastforks._core.checkpoint import load_strict
 from fastforks.shared import box_kalman
 from fastforks.shared.host_copies import to_device
+from fastforks.shared.spatial_rope import spatial_attention
 
 from .net.memory_attention import MemoryAttention, MemoryAttentionLayer
 from .net.memory_encoder import CXBlock, Fuser, MaskDownSampler, MemoryEncoder
@@ -75,6 +76,14 @@ VIDEO_KEYS = (
     "obj_ptr_proj.",
     "obj_ptr_tpos_proj.",
 )
+
+
+def memory_attention(
+    layer: RoPEAttention, q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, num_k_exclude_rope: int = 0
+) -> torch.Tensor:
+    """One memory attention layer on the fixed Hiera grid, in inference mode."""
+    out = spatial_attention(layer.q_proj(q), layer.k_proj(k), layer.v_proj(v), layer.freqs_cis, num_k_exclude_rope)
+    return layer.out_proj(out)
 
 
 class VideoModules(torch.nn.Module):
