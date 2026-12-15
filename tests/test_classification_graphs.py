@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from typing import Any
 
 import pytest
@@ -9,6 +10,7 @@ import torch
 
 from fastforks import classification
 from fastforks._core.errors import WeightsError
+from fastforks.shared.cuda_graphs import graph_request
 
 # fx-traced CNNs (including StarNet), ViT (fused attention), Swin (window masks), TinyViT (its own kernels runner)
 REFS = ["mobilenet_v2.tv2_in1k@1", "vit_base_patch16_224.augreg2_in21k_ft_in1k@1",
@@ -67,3 +69,35 @@ def test_replay_matches_eager(ref: str) -> None:
     model.release_graphs()
     assert not g.cache.graphs
     torch.testing.assert_close(r(x)["logits"], eager, rtol=0, atol=0)
+
+
+@pytest.mark.usefixtures("graph_lifecycle")
+def test_vit_disabled_replay_matches_capture() -> None:
+    """The graph eligibility of an input must not change single-image ViT logits on SM120."""
+    if sys.platform != "linux" or not torch.cuda.is_available() or torch.cuda.get_device_capability() != (12, 0):
+        pytest.skip("needs SM120")
+    runner = _load("vit_base_patch16_224.augreg2_in21k_ft_in1k@1")._runner
+    x = torch.randn(1, 3, 224, 224, device="cuda", generator=torch.Generator("cuda").manual_seed(7))
+    with graph_request(allow_replay=False):
+        eager = runner(x)["logits"]
+    runner(x)
+    replay = runner(x)["logits"]
+    assert runner._graphs.cache.graphs
+    torch.testing.assert_close(replay, eager, rtol=0, atol=0)
+
+
+@pytest.mark.parametrize("ref", ["resnet18.tv_in1k@1", "resnet50.tv2_in1k@1", "resnet152.tv2_in1k@1", *REFS[:2]])
+def test_large_classification_resize(ref: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The measured single-crop path keeps the same results as torch at both input sizes."""
+    if sys.platform != "linux" or not torch.cuda.is_available() or torch.cuda.get_device_capability() != (12, 0):
+        pytest.skip("needs SM120")
+    model = _load(ref)
+    active = not ref.startswith("resnet152.")
+    assert (model._resize is not None) == active
+    for h, w in [(480, 640), (2160, 3840)]:
+        image = torch.rand(3, h, w, device="cuda", generator=torch.Generator("cuda").manual_seed(7))
+        with monkeypatch.context() as patch:
+            patch.setattr(model, "_resize", None)
+            expected = model(image).logits.clone()
+        actual = model(image).logits
+        torch.testing.assert_close(actual, expected, rtol=0, atol=0)

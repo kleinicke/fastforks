@@ -334,6 +334,14 @@ class Kernels(_LibRunner):
     def __init__(self, ctx: Context) -> None:
         """Build and optimise the network; set up the graph cache."""
         super().__init__(ctx)
+        # ViT-B/16: switching to cuBLAS at capture changes the last bits of the logits. Use the same
+        # faster replay GEMMs for the single-crop eager baseline, including when replay is disabled.
+        self._single_cublas = (
+            ctx.card.family == "vit"
+            and sys.platform == "linux"
+            and ctx.device.type == "cuda"
+            and torch.cuda.get_device_capability(ctx.device) == (12, 0)
+        )
         if "dw_conv" in ctx.card.kernel_libs_on(ctx.device):  # ConvNeXt dwconv + LayerNorm in one launch
             from fastforks._optimize.transformer import convnext_dw_ln  # noqa: PLC0415
 
@@ -349,7 +357,11 @@ class Kernels(_LibRunner):
     def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         """Logits `[B, classes]` of a transformed batch (a CUDA graph replay for small repeated batches)."""
         small = image.is_cuda and image.shape[0] * image.shape[-2] * image.shape[-1] <= _GRAPH_PIXELS
-        with graph_sized() if small and graph_replay_allowed() else contextlib.nullcontext():
+        with (
+            graph_sized()
+            if small and (graph_replay_allowed() or (self._single_cublas and image.shape[0] == 1))
+            else contextlib.nullcontext()
+        ):
             return {"logits": self._graphs(image)}
 
 

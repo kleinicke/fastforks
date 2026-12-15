@@ -474,6 +474,14 @@ def test_torch_resize(dev, seed):
         x = (_randn(g, r.choice((1, 2)), 3, r.randint(60, 1400), r.randint(60, 1400)) * 0.3 + 0.5).to(dev)
         got = resize_crop_scale_kernel(x, io, torch_resize)
         assert got is None or _same(got, scale(resize_crop(x, io), io).contiguous()), (io, x.shape)
+        # Patch-aligned features use the entire non-square destination, even with a classifier crop on the card.
+        target = (224, 336)
+        got = resize_crop_scale_kernel(x, io, torch_resize, target=target)
+        ref = F.interpolate(x, target, mode=io.interpolation, antialias=True)
+        if io.interpolation == "bicubic":
+            ref = ref.clamp(0, 1)
+        assert got is None or _same(got, scale(ref, io)), (io, x.shape)
+        assert resize_crop_scale_kernel(x, io, torch_resize, target=tuple(x.shape[-2:])) is None
 
 
 @pytest.mark.parametrize("seed", SEEDS)

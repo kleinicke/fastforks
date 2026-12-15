@@ -439,6 +439,13 @@ def test_card_kernels_match_imports(task):
     # These imports are possible even when no individual family imports the library directly.
     loader = (SRC / "_core" / "model.py").read_text(encoding="utf-8")
     patches = {name for name in _GATED.findall(loader) if f'import_module("fastforks.kernels.{name}").patch(' in loader}
+    # A task can also dispatch its input conversion before the family runner is called.
+    # Require both a card check and a real import in that task's API.
+    api = SRC / task / "_api.py"
+    modules = imported_modules(api)
+    patches |= {
+        name for name in _GATED.findall(api.read_text(encoding="utf-8")) if f"fastforks.kernels.{name}" in modules
+    }
     libs = {p.name for p in (SRC / "kernels").iterdir() if (p / "__init__.py").is_file()}
     cards = {card.family: card for card, _ in registry.cards(task).values()}
     for card in cards.values():
