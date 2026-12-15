@@ -7,7 +7,14 @@ import pytest
 import torch
 
 from fastforks._core.model import Model
-from fastforks.shared.host_blocks import HostBlocks, StreamedModuleList, cache_weights, collect_blocks, interleave
+from fastforks.shared.host_blocks import (
+    HostBlocks,
+    StreamedModuleList,
+    cache_weights,
+    collect_blocks,
+    image_groups,
+    interleave,
+)
 
 
 def _group(sizes: list[int], pinned: int) -> HostBlocks:
@@ -200,3 +207,15 @@ def test_interleave_consumes_views_before_next_upload() -> None:
     for i in range(3):
         expected.extend([("upload", i), *[("step", i)] * 5])
     assert events == expected + [("project", 0)] * 5 + [("decode", 0)] * 5
+
+
+@pytest.mark.parametrize(
+    ("batch", "pixels", "expected"),
+    [(1, 200, [1]), (2, 200, [1, 1]), (5, 20, [5]), (9, 10, [5, 4]), (17, 10, [6, 6, 5]), (7, 24, [4, 3])],
+)
+def test_image_groups_preserve_order_and_bound_peak(batch: int, pixels: int, expected: list[int]) -> None:
+    images = torch.arange(batch)
+    groups = image_groups(images, pixels=pixels, budget=100)
+    assert [len(g) for g in groups] == expected
+    assert all(g.untyped_storage().data_ptr() == images.untyped_storage().data_ptr() for g in groups)
+    assert torch.equal(torch.cat(groups), images)

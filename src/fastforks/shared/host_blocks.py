@@ -32,11 +32,27 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("fastforks")
 ALIGN = 256  # bytes: start of every tensor in the packed buffers
-GROUP_PIXELS = 4 * 256 * 384  # fixed: bound token states kept across streamed blocks for independent image groups
+# Bound live per-image states across passes through the transformer. Count
+# Marigold pixels after resizing and SeedVR2 pixels after padding, before upscaling.
+GROUP_PIXELS = 8 * 256 * 384
 
 
 _State = TypeVar("_State")
 _Block = TypeVar("_Block")
+
+
+def image_groups(
+    images: torch.Tensor, *, pixels: int, budget: int = GROUP_PIXELS, limit: int = 8
+) -> tuple[torch.Tensor, ...]:
+    """Balance same-size images across the fewest traversals permitted by both limits.
+
+    The caller supplies pixels per image after resizing. A single oversized image
+    runs alone. For nine small images, groups of five and four use the same two
+    weight passes as eight and one, with fewer live activations at the peak.
+    """
+    capacity = max(1, min(limit, budget // pixels))
+    passes = max(1, (images.shape[0] + capacity - 1) // capacity)
+    return torch.tensor_split(images, passes)
 
 
 def interleave(  # noqa: PLR0913 - inputs, weights and four stages

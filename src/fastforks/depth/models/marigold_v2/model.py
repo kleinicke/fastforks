@@ -24,7 +24,7 @@ from fastforks._core.model import eager_in_compile
 from fastforks._core.runner import host
 from fastforks.depth._runner import Forward, Runner
 from fastforks.kernels import nf4
-from fastforks.shared.host_blocks import GROUP_PIXELS, interleave
+from fastforks.shared.host_blocks import image_groups, interleave
 
 from .net import BF, PATCH, Block, Net
 from .net import load as build_net
@@ -268,10 +268,10 @@ class Kernels(Runner):
             return {"depth": infer(self.net, image, params, self.noise)}
         # Bound token states by the actual VAE input, including long_side upscaling or downscaling.
         h, w = network_size(*image.shape[-2:], params.long_side)
-        count = max(1, min(4, GROUP_PIXELS // (h * w)))
+        groups = image_groups(image, pixels=h * w)
         outputs = [
             _independent(self.net, x, params, self.noise) if x.shape[0] > 1 else infer(self.net, x, params, self.noise)
-            for x in image.split(count)
+            for x in groups
         ]
         return {"depth": outputs[0] if len(outputs) == 1 else torch.cat(outputs)}
 

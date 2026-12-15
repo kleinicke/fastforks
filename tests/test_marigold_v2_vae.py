@@ -54,7 +54,7 @@ def test_independent_images_share_expansions(monkeypatch: pytest.MonkeyPatch, *,
     model = fastforks.depth.load(
         "marigold-v2-depth", mode="kernels", device="cuda", stream=stream, long_side=128, exact_mask=True
     )
-    images = torch.rand(5, 3, 321, 481, generator=torch.Generator().manual_seed(7))
+    images = torch.rand(9, 3, 321, 481, generator=torch.Generator().manual_seed(7))
     expansions = 0
     dequant = NF4Linear.dequant
     assert dequant is not None
@@ -78,6 +78,11 @@ def test_independent_images_share_expansions(monkeypatch: pytest.MonkeyPatch, *,
         upload(group, i, j)
 
     monkeypatch.setattr(host_blocks.HostBlocks, "_upload", track)
+    assert torch.equal(serial[:5], model(images[:5]).depth)
+    assert expansions == per_image
+    assert len(uploads) == (len(model._streamed_blocks[0]) if stream else 0)
+    expansions = 0
+    uploads.clear()
     assert torch.equal(serial, model(images).depth)
     if stream:
         assert len(uploads) == 2 * len(model._streamed_blocks[0])

@@ -255,6 +255,28 @@ def test_shared_tile_groups_keep_order(batch: int, pixels: int | None) -> None:
         assert torch.equal(y, expected)
 
 
+def test_seedvr2_groups_bound_padded_pixels() -> None:
+    """Pack a pair that benefits from reuse, respect exact capacity and isolate oversized tiles."""
+    from fastforks.restoration.models.seedvr2.model import Kernels  # noqa: PLC0415
+
+    sizes = [(384, 640), (384, 640), (384, 768), (1024, 1024), *[(32, 32)] * 9]
+    tiles = [torch.empty(1, 3, h, w, device="meta") for h, w in sizes]
+    groups = []
+
+    class Recorder:
+        tile_batch = 8
+        run_tiles = Kernels.run_tiles
+
+        def _group(self, parts):
+            groups.append(len(parts))
+            return parts
+
+    assert Kernels.batch_pixels == 2 * 384 * 640 + 384 * 768
+    result = Recorder().run_tiles(tiles)
+    assert groups == [3, 1, 8, 1]
+    assert all(x is y for x, y in zip(tiles, result, strict=True))
+
+
 @pytest.mark.gpu
 @pytest.mark.slow
 def test_independent_images_share_uploads(monkeypatch: pytest.MonkeyPatch) -> None:
