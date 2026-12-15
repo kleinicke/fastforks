@@ -64,13 +64,17 @@ class BodyPose:
         with torch.device("meta"):
             backbone = DINOv3ViT(CONFIGS[ARCH])
         scale = _STREAM_SCALE if dtype == torch.float16 else 1.0
-        backbone.load(backbone_state(sd), scale, what, dtype).eval().pack()
+        backbone.load(backbone_state(sd), scale, what, dtype).eval()
         backbone.periods = backbone_periods(sd)
-        if device.type == "cuda":
-            upload(backbone, device)
+        if device.type == "cuda" and torch.cuda.get_device_properties(device).is_integrated:
+            # Orin Nano: tensor by tensor from the memory-mapped checkpoint, packed on the GPU (packing on the host
+            # first held a second 3 GB copy beside the GPU's and ran its 7.6 GB out at load)
+            self.backbone = backbone.to(device).pack()
+        elif device.type == "cuda":
+            upload(backbone.pack(), device)
             self.backbone = backbone
         else:
-            self.backbone = backbone.to(device)
+            self.backbone = backbone.pack().to(device)
 
     def network(self, crops: torch.Tensor, cliff: torch.Tensor) -> net.GemBody:
         """Normalised crops `[B, 3, 256, 256]` and their CLIFF features `[B, 3]` (`host.cliff_features`): a forward."""
