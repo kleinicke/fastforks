@@ -9,6 +9,8 @@ from fastforks._core.lazy import lazy
 if TYPE_CHECKING:
     import torch
     from torch import nn
+
+    _Group = list[tuple[nn.Module, str, torch.Tensor, bool]]
 else:
     torch = lazy("torch")
     nn = lazy("torch.nn")
@@ -44,7 +46,7 @@ def compact(module: nn.Module, min_bytes: int | None = None) -> nn.Module:  # no
         `module`.
     """
     min_bytes = _MIN_BYTES if min_bytes is None else min_bytes
-    users: dict[int, list[tuple[nn.Module, str, torch.Tensor, bool]]] = {}  # storage pointer -> the tensors viewing it
+    users: dict[int, _Group] = {}  # storage pointer -> the tensors viewing it
     seen: set[int] = set()
     for mod in module.modules():
         for name, t in (*mod._parameters.items(), *mod._buffers.items()):  # noqa: SLF001 - the tensor registries
@@ -93,9 +95,9 @@ def compact(module: nn.Module, min_bytes: int | None = None) -> nn.Module:  # no
     return module
 
 
-def _storage_groups(module: nn.Module) -> dict[int, list[tuple[nn.Module, str, torch.Tensor, bool]]]:
+def _storage_groups(module: nn.Module) -> dict[int, _Group]:
     """The module's parameters and buffers by host storage: (owner, name, tensor, is a parameter)."""
-    groups: dict[int, list[tuple[nn.Module, str, torch.Tensor, bool]]] = {}
+    groups: dict[int, _Group] = {}
     for owner in module.modules():
         for param, entries in ((True, owner._parameters), (False, owner._buffers)):  # noqa: SLF001
             for name, tensor in entries.items():
@@ -121,58 +123,44 @@ def upload(module: nn.Module, device: torch.device) -> nn.Module:
     sizes = [items[0][2].untyped_storage().nbytes() for items in groups.values()]
     arena = torch.empty(sum(-(-n // _ALIGN) * _ALIGN for n in sizes), device=device, dtype=torch.uint8)
     offset = 0
-    moved: dict[int, torch.Tensor] = {}
     with torch.no_grad():
         for items, nbytes in zip(groups.values(), sizes, strict=True):
-            storage = items[0][2].untyped_storage()
-            source = torch.empty(0, dtype=torch.uint8, device="cpu").set_(storage, 0, (nbytes,))  # ty: ignore[no-matching-overload]
-            dest = arena.narrow(0, offset, nbytes)
-            dest.copy_(source, non_blocking=True)
-            for owner, name, tensor, param in items:
-                if id(tensor) not in moved:
-                    start = offset // tensor.element_size() + tensor.storage_offset()
-                    view = arena.view(tensor.dtype).as_strided(tensor.shape, tensor.stride(), start)
-                    moved[id(tensor)] = (
-                        nn.Parameter(view, requires_grad=tensor.requires_grad)
-                        if isinstance(tensor, nn.Parameter)
-                        else view
-                    )
-                if param:
-                    owner._parameters[name] = moved[id(tensor)]  # noqa: SLF001  # ty: ignore[invalid-assignment]
-                else:
-                    owner._buffers[name] = moved[id(tensor)]  # noqa: SLF001
+            _copy_storage(items, arena.narrow(0, offset, nbytes), non_blocking=True)
             offset += -(-nbytes // _ALIGN) * _ALIGN
     return module
 
 
-def _upload_each(groups: dict[int, list[tuple[nn.Module, str, torch.Tensor, bool]]], device: torch.device) -> None:
-    """Integrated GPUs (Jetson): one allocation per storage, each host storage released as soon as it is copied.
+def _copy_storage(items: _Group, dest: torch.Tensor, *, non_blocking: bool) -> None:
+    """Copy one host storage and recreate tied weights and strided buffers in its aligned byte range."""
+    storage = items[0][2].untyped_storage()
+    source = torch.empty(0, dtype=torch.uint8, device="cpu").set_(storage, 0, (dest.numel(),))  # ty: ignore[no-matching-overload]
+    dest.copy_(source, non_blocking=non_blocking)
+    moved: dict[int, torch.Tensor] = {}
+    for owner, name, tensor, param in items:
+        if id(tensor) not in moved:
+            # A wider view can share a byte storage with a final partial element.
+            size = tensor.element_size()
+            aligned = dest if dest.numel() % size == 0 else dest[: -(dest.numel() % size)]
+            start = dest.storage_offset() // size + tensor.storage_offset()
+            view = aligned.view(tensor.dtype).as_strided(tensor.shape, tensor.stride(), start)
+            moved[id(tensor)] = (
+                nn.Parameter(view, requires_grad=tensor.requires_grad) if isinstance(tensor, nn.Parameter) else view
+            )
+        if param:
+            owner._parameters[name] = moved[id(tensor)]  # noqa: SLF001  # ty: ignore[invalid-assignment]
+        else:
+            owner._buffers[name] = moved[id(tensor)]  # noqa: SLF001
 
-    Host and GPU share the RAM there: one arena beside the whole host copy held the weights twice (SAM 3D Body's ViT-H
-    ran the Orin Nano's 7.6 GB out at load).
-    """
+
+def _upload_each(groups: dict[int, _Group], device: torch.device) -> None:
+    """Integrated GPUs share host RAM. Release each original storage before allocating the next copy."""
     with torch.no_grad():
         while groups:
             _, items = groups.popitem()
-            storage = items[0][2].untyped_storage()
-            nbytes = storage.nbytes()
+            nbytes = items[0][2].untyped_storage().nbytes()
             dest = torch.empty(nbytes, dtype=torch.uint8, device=device)
-            dest.copy_(torch.empty(0, dtype=torch.uint8, device="cpu").set_(storage, 0, (nbytes,)))  # ty: ignore[no-matching-overload]
-            del storage
-            moved: dict[int, torch.Tensor] = {}  # per storage: tied parameters share one view
-            for owner, name, tensor, param in items:
-                if id(tensor) not in moved:
-                    view = dest.view(tensor.dtype).as_strided(tensor.shape, tensor.stride(), tensor.storage_offset())
-                    moved[id(tensor)] = (
-                        nn.Parameter(view, requires_grad=tensor.requires_grad)
-                        if isinstance(tensor, nn.Parameter)
-                        else view
-                    )
-                if param:
-                    owner._parameters[name] = moved[id(tensor)]  # noqa: SLF001  # ty: ignore[invalid-assignment]
-                else:
-                    owner._buffers[name] = moved[id(tensor)]  # noqa: SLF001
-            del items, moved, tensor
+            _copy_storage(items, dest, non_blocking=False)
+            del items
 
 
 def compact_runner(runner: object) -> None:

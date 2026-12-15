@@ -82,13 +82,13 @@ class Portable(MeshRunner):
         del sd
         mhr = self._make_mhr(ctx.state_dict(1, strip=""), ctx.device)
         self.backbone = backbone
-        self.nets = (heads, getattr(backbone, "net", backbone))
+        self.nets = (heads, backbone if isinstance(backbone, torch.nn.Module) else backbone.net)
         encode = lambda x: self._encode(x)  # noqa: E731, PLW0108 - late bound: compile() swaps in a compiled `_encode`
         self.estimator = Estimator(heads, encode, mhr, ctx.device, ctx.torch_dtype)
         self.faces = mhr.faces
         self.extra_shapes = mesh_shapes(mhr.base_shape.shape[0], mhr.offsets.shape[0])
 
-    def _make_backbone(self, sd: dict[str, torch.Tensor], what: str, ctx: Context) -> torch.nn.Module:
+    def _make_backbone(self, sd: dict[str, torch.Tensor], what: str, ctx: Context) -> torch.nn.Module | _FastBackbone:
         return _backbone(sd, what, ctx.device, ctx.torch_dtype)
 
     def _make_mhr(self, sd: dict[str, torch.Tensor], device: torch.device) -> MHR:
@@ -109,7 +109,7 @@ class Portable(MeshRunner):
         def fn(_net: torch.nn.Module, crops: torch.Tensor) -> torch.Tensor:
             return est.embed((crops - est.mean) / est.std)
 
-        parts = torch.nn.ModuleList((self.backbone, est.net.prompt_encoder))
+        parts = torch.nn.ModuleList((self.nets[1], est.net.prompt_encoder))
         return Forward(parts, fn, output_names=("embeddings",))
 
     def _encode(self, x: torch.Tensor) -> torch.Tensor:
@@ -144,6 +144,7 @@ class _FastBackbone(DinoKernels):
             for i in range(cfg.num_layers)
         ]
         self.net = _backbone(sd, what, device, torch.float16, epilogues=True)
+        assert self.net.periods is not None  # noqa: S101 - _backbone installs the checkpoint periods
         self.periods = self.net.periods.to(device)
         self.cfg, self.attn = cfg, Flash64(_KERNELS_ATTN[ARCH])
         self.kernels = load_kernels(device)

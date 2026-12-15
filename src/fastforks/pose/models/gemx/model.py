@@ -7,7 +7,7 @@ camera; the SOMA body model (`soma`) poses the 77 joints and the mesh.
 from __future__ import annotations
 
 import dataclasses
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import numpy as np
 import torch
@@ -158,7 +158,7 @@ class Portable(MeshRunner):
             k = host.cameras(size[1], size[0], len(chunk), given)
             crops = (
                 cuda.prepare(pixels, chunk, self.ctx.device)
-                if cuda_crops
+                if isinstance(pixels, torch.Tensor)
                 else torch.from_numpy(host.prepare(pixels, chunk))
             )
             cliff = torch.from_numpy(host.cliff_features(chunk, k)).to(self.ctx.device)
@@ -182,7 +182,7 @@ class Kernels(Portable):
         if isinstance(self.body.fit, cuda.GpuFitter):
             self.body.fit.fast = cuda.FAST_FIT
         for layer in self.pose.head.layers:
-            layer.folded = FOLD_HEAD
+            cast("net._Layer", layer).folded = FOLD_HEAD  # noqa: SLF001 - Head.layers stores the private decoder blocks
 
     def _kernels(self, ctx: Context) -> Context:
         """The context itself: `BodyPose` swaps in DINOv3's parameters."""
