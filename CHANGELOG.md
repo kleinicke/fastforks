@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.2 (2026-12-16)
+
+Packaging only; no model or kernel code changed.
+
+- `pip install fastforks` now also installs Apple's MLX on Apple silicon (the `libs` extra includes `mlx`, skipped elsewhere by its platform marker), so `device="mlx"` works without the `fastforks-core[mlx]` extra.
+- The `fastforks` package has the same extras as `fastforks-core`, so `pip install "fastforks[sfm]"` (and `nifti`, `dicom`, `codes`, ...) works.
+- A missing optional library's error names the package you installed (`fastforks[...]` or `fastforks-core[...]`); the NIfTI and DICOM messages use the same hint.
+
 ## 0.4.1 (2026-12-10)
 
 - Float16 CUDA runs download a half-size float16 copy of the weights where the card lists one (83 weight files in 32
