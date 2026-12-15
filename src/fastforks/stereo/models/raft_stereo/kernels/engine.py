@@ -169,6 +169,7 @@ class Engine:
         self.W = Weights(sd, device)
         self.iters = iters
         self.k, self.fused, self.convs = k, fused, convs
+        self._flow_runs = "flow_head_out_br_run" in k.symbols
         self.side = side_stream(device, driver_owned=True)
         self._unfusable: set[str] = set()  # convs whose geometry the CUTLASS kernel rejected: cuDNN from then on
 
@@ -425,10 +426,16 @@ class Engine:
 
     def flow_head(self, L: dict[str, Any]) -> None:
         self.conv(S(L["h0"]), "fh1", out=S(L["fh"]))  # bias + ReLU fused into the output kernel
-        runs = L["h2"] * ((L["w2"] + 15) // 16)  # fixed: FH_RUN pixels of a row per warp (raft_kernels.cu)
-        grid = ((runs * 32 + 255) // 256, 1, 1)
+        # The earlier build assigns a warp to each pixel. The new launch covers 16-pixel row runs.
+        if self._flow_runs:
+            name = "flow_head_out_br_run"
+            warps = L["h2"] * ((L["w2"] + 15) // 16)
+        else:
+            name = "flow_head_out_br"
+            warps = L["p2"]
+        grid = ((warps * 32 + 255) // 256, 1, 1)
         self.k.launch(
-            "flow_head_out_br_run", grid, (256, 1, 1), L["fh"], self.W.t["fh1"], L["h2"], L["w2"], self.W.fh2_w,
+            name, grid, (256, 1, 1), L["fh"], self.W.t["fh1"], L["h2"], L["w2"], self.W.fh2_w,
             self.W.fh2_b, L["coords"],
         )  # fmt: skip
 

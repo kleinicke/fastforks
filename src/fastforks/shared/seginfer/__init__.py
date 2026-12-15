@@ -290,9 +290,9 @@ def _launch(scores: torch.Tensor, sizes: Sequence[Sequence[int]], *, argmax: boo
     sb, _, sy, sx = scores.stride()
     pairs = scores.stride(1) == 1 and (sb | sy | sx) % 2 == 0 and scores.data_ptr() % (2 * scores.element_size()) == 0
     prune = argmax and c > seg_up.PRUNE_K and oh * ow >= _PRUNE_MIN_UPSCALE * h * w and _prune(scores.device)
-    if prune:  # candidates per source cell, then their argmax
+    lib = seg_up.load(scores.device)
+    if prune and {"up_prune_" + dt, "up_argmax_c" + dt} <= lib.symbols:  # candidates per source cell, then their argmax
         cand = torch.empty((b * h * w, seg_up.PRUNE_K + 1), device=scores.device, dtype=torch.int16)
-        lib = seg_up.load(scores.device)
         lib.launch(
             "up_prune_" + dt, *kernels.linear(b * h * w * 32), scores, cand, b, c, h, w, len(sizes), *scores.stride()
         )
@@ -310,7 +310,7 @@ def _launch(scores: torch.Tensor, sizes: Sequence[Sequence[int]], *, argmax: boo
     else:  # one 256-thread block per 32 x 8 output tile (seg_up.cu)
         grid = kernels.linear(b * -(-oh // 8) * -(-ow // 32) * 256)
         name = "up_argmax_" + dt
-    seg_up.load(scores.device).launch(name, *grid, *args)
+    lib.launch(name, *grid, *args)
     return out
 
 

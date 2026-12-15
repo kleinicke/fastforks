@@ -23,7 +23,7 @@ from torch import nn
 from fastforks.kernels import hitnet, hitnet_conv
 from fastforks.kernels.hitnet_conv import FusedConv
 
-from .net.hitnet import HYP, HITNet, LevelInit, LevelProp, Refinement, ResBlock, ResNet
+from .net.hitnet import HYP, HITNet, LevelInit, LevelProp, Refinement, ResBlock, ResNet, upsample_hyp
 
 if TYPE_CHECKING:
     from fastforks._core.kernels import CubinModule
@@ -207,6 +207,9 @@ class KernelsHITNet:
         _need(rt_, torch.float16, "init_cost", HYP)
         d = torch.empty(n, 1, h, w, device=lt.device, dtype=torch.float32)
         c = torch.empty_like(d)
+        if "init_cost_smem_f16" not in self.k.symbols:
+            self.k.launch("init_cost_f16", *_grid(n * h * w), lt_, rt_, n, h, w, rt.shape[3], max_disp, d, c)
+            return d, c
         bx = INIT_BLOCK  # one row segment of the right embedding in shared memory, bank-padded (hitnet_kernels.cu)
         seg = 4 * (bx - 1) + max_disp
         self.k.launch(
@@ -282,6 +285,8 @@ class KernelsHITNet:
         if hyp.dtype != torch.float32 or not hyp.is_contiguous() or hyp.shape[1] < 3:  # noqa: PLR2004 - d, dx, dy
             msg = f"hitnet upsample_hyp: {tuple(hyp.shape)} {hyp.dtype} contiguous={hyp.is_contiguous()}"
             raise RuntimeError(msg)
+        if "upsample_hyp" not in self.k.symbols:
+            return upsample_hyp(hyp, dmul, coef)
         n, c, h, w = hyp.shape
         out = torch.empty(n, c, 2 * h, 2 * w, device=hyp.device, dtype=torch.float32)
         self.k.launch("upsample_hyp", *_grid(n * 4 * h * w), hyp, out, n, c, h, w, dmul, coef)

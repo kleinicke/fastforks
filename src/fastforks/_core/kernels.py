@@ -521,7 +521,7 @@ class CubinModule:
                 _check_load(res, f"cuModuleGetFunction {k}", manifest.name, device)
                 self._funcs[k] = f
 
-    @property
+    @functools.cached_property
     def symbols(self) -> frozenset[str]:
         """The kernels this build has (`signatures` minus those its manifest does not list)."""
         return frozenset(self._funcs)
@@ -590,6 +590,9 @@ class PreparedLaunch:
     def __init__(self, module: CubinModule, kernel: str) -> None:
         """Allocate the slots of `kernel`'s signature."""
         signature = module.signatures[kernel]
+        if kernel not in module.symbols:
+            msg = f"{module.tag} does not export {kernel!r}. Check the selected build and its manifest."
+            raise KernelUnavailableError(module.tag.partition("@")[0], msg)
         self._module, self._kernel, self._index = module, kernel, module.device.index
         self._func = module._funcs[kernel]  # noqa: SLF001 - the same class family
         self._cu = _libcuda().cuLaunchKernel

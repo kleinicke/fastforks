@@ -47,13 +47,15 @@ def sample(value, shapes, shapes_list, start, loc, weights, step):  # noqa: ANN0
         return out
     value, loc = value.contiguous(), loc.contiguous()
     # Same operations per channel either way (bit-identical): 8 channels per lane where the layout allows
+    lib = load(value.device)
     vec = (
         channels % _VEC == 0
         and levels <= _VEC_LEVELS
+        and "deform_sample8" in lib.symbols
         and value.data_ptr() % 16 == 0
         and max(out.numel(), loc.numel()) < _VEC_INDEX
     )
-    load(value.device).launch(
+    lib.launch(
         "deform_sample8" if vec else "deform_sample",
         *(linear(out.numel() // _VEC, 128) if vec else linear(out.numel())),
         value,
@@ -86,7 +88,8 @@ def fusion(  # noqa: PLR0913, PLR0917 - the four projections and two masks of th
 
     q / image_values `[B, image tokens, heads * d]` (q already scaled), k / text_values `[B, text tokens, heads * d]`,
     masks True = padding. Returns the image `[B, image tokens, heads * d]` and text `[B, text tokens, heads * d]`
-    outputs. The logits are one GEMM `[B, heads, image, text]` (text padded to a multiple of 8); image queries
+    outputs. A build with only the sampler uses two SDPA calls. With both softmax kernels the logits
+    are one GEMM `[B, heads, image, text]` (text padded to a multiple of 8); image queries
     softmax its rows over the text tokens, text queries its columns over the image tokens (both in float).
     """
     b, nv, width = q.shape
@@ -96,6 +99,21 @@ def fusion(  # noqa: PLR0913, PLR0917 - the four projections and two masks of th
     if q.dtype != torch.float16 or not q.is_cuda or ntp > _FUSION_TEXT or width != heads * d or d % 8:
         msg = "The fused fusion softmax needs CUDA fp16, at most 256 text tokens and a head size divisible by 8"
         raise ValueError(msg)
+    lib = load(q.device)
+
+    def split(t: torch.Tensor) -> torch.Tensor:
+        return t.view(b, t.shape[1], heads, d).transpose(1, 2)
+
+    # The published desktop sampler predates the two softmax kernels. Use the same two attentions as
+    # Grounding DINO's small-input path on that build, without materialising a dense logits matrix.
+    if not {"fusion_col_stats", "fusion_probs"} <= lib.symbols:
+        mt = None if text_pad is None else ~text_pad.bool()[:, None, None, :]
+        mv = None if image_pad is None else ~image_pad.bool()[:, None, None, :]
+        qv, kt = split(q), split(k)
+        ov = F.scaled_dot_product_attention(qv, kt, split(text_values), attn_mask=mt, scale=1.0)
+        ot = F.scaled_dot_product_attention(kt, qv, split(image_values), attn_mask=mv, scale=1.0)
+        return ov.transpose(1, 2).reshape(b, nv, width), ot.transpose(1, 2).reshape(b, nt, width)
+
     if b > 1:  # per image: heads and batch strides of one image fold into one batched GEMM, of several not
         parts = [
             fusion(
@@ -115,13 +133,9 @@ def fusion(  # noqa: PLR0913, PLR0917 - the four projections and two masks of th
     tmask = F.pad(tmask, (0, ntp - nt), value=True).contiguous()
     vmask = q.new_zeros((b, nv), dtype=torch.bool) if image_pad is None else image_pad.to(torch.bool).contiguous()
 
-    def split(t: torch.Tensor) -> torch.Tensor:
-        return t.view(b, t.shape[1], heads, d).transpose(1, 2)
-
     s = torch.matmul(split(q), split(k).transpose(-1, -2))  # [B, heads, image, text]
     chunks = -(-nv // _FUSION_CHUNK)
     part = s.new_empty((b * heads, chunks, ntp, 2), dtype=torch.float32)
-    lib = load(q.device)
     lib.launch("fusion_col_stats", (chunks, b * heads, 1), (128, 1, 1), s, vmask, part, nv, ntp, heads)
     top = part[..., 0].amax(1, keepdim=True)
     lse = (top + (part[..., 1] * (part[..., 0] - top).exp()).sum(1, keepdim=True).log()).squeeze(1).contiguous()

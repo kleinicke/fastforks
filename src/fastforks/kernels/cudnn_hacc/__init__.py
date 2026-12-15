@@ -668,7 +668,6 @@ class CudnnHalfConv:
         `conv` (timed writing `y`).
         """
         _check_inputs(x, w)
-        tune = tune or self._tune_all
         pad, st = (padding, padding), (stride, stride)
         shape = tuple(_out_shape(x, w, pad, st, dgrad=False))
         if (y.shape, y.dtype, y.device) != (shape, x.dtype, x.device):
@@ -677,6 +676,7 @@ class CudnnHalfConv:
                 f"got {tuple(y.shape)} {y.dtype} on {y.device}"
             )
             raise ValueError(msg)
+        tune = tune or self._tune_all
         key = ("conv_into", x.shape, w.shape, x.stride(), w.stride(), y.stride(), padding, stride, x.device.index, tune)
         timing = (x, y) if tune else None
         e = self._plan(key, lambda: self._build(x, w, y.stride(), pad, st, y_shape=y.shape, tune=timing))

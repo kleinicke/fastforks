@@ -21,4 +21,6 @@ SIGNATURES = {
     "upsample_hyp": "ppiiiiff",
 }
 
-load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
+# The previous desktop export has the same argument layout. CubinModule loads only symbols in the selected build.
+_PREVIOUS = {"init_cost_f16": SIGNATURES["init_cost_smem_f16"]}
+load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES | _PREVIOUS)

@@ -774,11 +774,16 @@ def test_multiscale_deformable_sampling(channels):
 
 
 @pytest.mark.gpu
-def test_grounding_dino_fusion_softmax():
+@pytest.mark.parametrize("sampler_only", [False, True])
+def test_grounding_dino_fusion_softmax(monkeypatch, sampler_only):
     """`msda.fusion` (float16 logits, as upstream) against float64 attention, with text and image padding."""
     if not torch.cuda.is_available():
         pytest.skip("no CUDA")
     module = importlib.import_module("fastforks.kernels.msda")
+    if sampler_only:
+        from types import SimpleNamespace  # noqa: PLC0415
+
+        monkeypatch.setattr(module, "load", lambda _: SimpleNamespace(symbols={"deform_sample"}))
     generator = torch.Generator(device="cuda").manual_seed(3)
     b, nv, nt, heads, d = 2, 700, 13, 4, 32
     x = {n: torch.randn(b, nv if n in "qw" else nt, heads * d, device="cuda", generator=generator) for n in "qkvw"}

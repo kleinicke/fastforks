@@ -27,4 +27,6 @@ SIGNATURES = {
     "gru_update": "ppppipl",
 }
 
-load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
+# The previous desktop export has the same argument layout. CubinModule loads only symbols in the selected build.
+_PREVIOUS = {"flow_head_out_br": SIGNATURES["flow_head_out_br_run"]}
+load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES | _PREVIOUS)
