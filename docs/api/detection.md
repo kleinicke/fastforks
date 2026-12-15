@@ -19,6 +19,12 @@ A batch (BHWC / BCHW) gives a `list[DetectionResult]`; lists of images are not a
 of detections, `result.to_list()` one plain dict per detection, `result.cpu()` the result on the host (through
 pinned buffers: faster than `.cpu()` on each field for full-image masks).
 
+For independent searches on the same image, pass the class lists to an open-vocabulary detector together.
+For example, `animals, vehicles = model.detect_queries(image, [["dog", "cat"], ["car", "bus"]])` returns the
+same detections and per-group label indices as two calls with `text=`. OWLv2 can share the image embeddings and
+box predictions. Grounding DINO shares its visual backbone and runs its text-conditioned layers for each group.
+The optional `score_threshold` applies to every group.
+
 The NMS / ROIAlign operators come from torchvision (`pip install 'fastforks-core[torchvision]'`); without it `load` raises
 `BackendUnavailableError`.
 

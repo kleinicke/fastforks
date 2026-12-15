@@ -31,6 +31,7 @@ from fastforks._core.upload import device_tensor
 from fastforks.retrieval._runner import Forward, Runner, scale
 from fastforks.shared.cuda_graphs import GraphCache, graph_replay_allowed
 from fastforks.shared.seginfer import pretrained
+from fastforks.shared.text_cache import TextCache
 
 from .common import TEXT_BATCH, Params, Texts
 
@@ -38,6 +39,7 @@ if TYPE_CHECKING:
     from fastforks.retrieval._runner import Context
 
 _TEXT_LENGTHS = (16, 32)  # fixed: token widths a text batch is padded to for graph replay (then the context)
+_MAX_CACHED_CHARACTERS = 16_384
 
 
 def _tensor(x: Any) -> torch.Tensor:  # noqa: ANN401 - a tensor or a transformers output holding the pooled features
@@ -58,6 +60,7 @@ class Portable(Texts, Runner):
         super().__init__(ctx)
         self.net: Any = pretrained(ctx, config=0, weights=1).to(ctx.device, ctx.torch_dtype)
         self._tokenizer()
+        self._text_cache = TextCache[tuple[str, ...], torch.Tensor](ctx.device, size=4)
         self.scale = float(self.net.logit_scale.exp())
         self.bias = float(self.net.logit_bias) if self.sigmoid else 0.0
 
@@ -102,9 +105,18 @@ class Portable(Texts, Runner):
     @host  # tokenizer and a loop over text batches; the network call `_text_features` is compiled
     def encode_text(self, texts: list[str]) -> torch.Tensor:
         """Unit text embeddings `[N, dim]` float32 of `texts`."""
-        return torch.cat(
-            [self._text_features(self.tokens(texts[i : i + TEXT_BATCH])) for i in range(0, len(texts), TEXT_BATCH)]
-        )
+        batches = []
+        for i in range(0, len(texts), TEXT_BATCH):
+            group = tuple(texts[i : i + TEXT_BATCH])
+            # Bound retained key storage as well as the number and size of the embeddings.
+            if sum(map(len, group)) <= _MAX_CACHED_CHARACTERS:
+                batches.append(self._text_cache.get(group, self._encode_group))
+            else:
+                batches.append(self._encode_group(group))
+        return torch.cat(batches)  # callers may mutate the result; the cached embeddings stay private
+
+    def _encode_group(self, texts: tuple[str, ...]) -> torch.Tensor:
+        return self._text_features(self.tokens(list(texts)))
 
     def module(self) -> torch.nn.Module:
         """The image tower with its pre-processing: `[B, 3, H, W]` in `[0, 1]` -> descriptors `[B, dim]`."""

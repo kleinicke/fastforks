@@ -75,3 +75,35 @@ def test_text_input_checks() -> None:
     m._runner = SimpleNamespace(open_vocabulary=False)
     with pytest.raises(InputError, match="fixed label set"):
         m._queries(["cat"])
+
+
+@pytest.mark.parametrize("queries", [[], "cat", ["cat"], [[]], [["cat", " "]], [None]])
+def test_detect_queries_validates_groups(queries) -> None:
+    model = object.__new__(DetectionModel)
+    model._runner = SimpleNamespace(open_vocabulary=True)
+    with pytest.raises(InputError):
+        model.detect_queries(None, queries)
+
+
+def test_detect_queries_reuses_vision_and_preserves_group_labels(monkeypatch: pytest.MonkeyPatch) -> None:
+    runner = _runner()
+    image = torch.zeros(1, 3, 64, 64)
+    groups = [("dog", "cat"), ("cat",), ("cat", "dog"), ("dog", "cat")]
+    calls = []
+
+    def visual(x):
+        calls.append(x.shape)
+        return torch.eye(2)[None], torch.zeros(1, 2, 1), torch.ones(1, 2, 1), torch.full((1, 2, 4), 0.5)
+
+    def queries(names):
+        return torch.eye(2)[[0 if name == "dog" else 1 for name in names]]
+
+    monkeypatch.setattr(runner, "_image", visual)
+    monkeypatch.setattr(runner, "queries", queries)
+    got = runner.detect_queries(image, 0.5, groups)
+    assert calls == [image.shape]
+    for names, result in zip(groups, got, strict=True):
+        expected = runner(image, 0.5, text=names)
+        torch.testing.assert_close(result, expected, rtol=0, atol=0)
+    assert got[1]["labels"].tolist() == [0]
+    assert got[0]["labels"].tolist() == got[2]["labels"].flip(0).tolist()

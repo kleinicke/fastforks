@@ -18,8 +18,6 @@ each a box in image pixels.
 from __future__ import annotations
 
 import math
-import threading
-from collections import OrderedDict
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -38,6 +36,7 @@ from fastforks.kernels import msda
 from fastforks.shared import maskformer, mlx_wrap
 from fastforks.shared.bert_tokenizer import BertTokenizer
 from fastforks.shared.seginfer import pretrained
+from fastforks.shared.text_cache import TextCache
 
 from .params import LONG, MEAN, SEPARATORS, SHORT, STD, Params, phrase_masks, target_size  # noqa: F401
 from .params import TEXT_CACHE as _TEXT_CACHE
@@ -157,6 +156,11 @@ def _bi_attention_forward(
     return (ov, None), (ot, None)
 
 
+_Vision = tuple[
+    torch.Tensor, torch.Tensor, torch.Tensor, list[tuple[int, int]], torch.Tensor, torch.Tensor, torch.Tensor
+]
+
+
 _FUSION_MIN = 1 << 16  # image x (padded) text tokens from which the fused fusion softmax beats SDPA (Orin Nano)
 
 
@@ -192,8 +196,9 @@ class Portable(Runner):
 
     dtypes = ("float32", "float16")
     Params = Params
+    uint8_input = True
     open_vocabulary = True
-    compiled_methods = ("image",)  # `Model.compile()`: backbone, encoder, decoder, heads (not the text cache)
+    compiled_methods = ("_visual_features", "_condition")  # shared backbone and text-conditioned transformer
 
     def __init__(self, ctx: Context) -> None:
         """Build the network from the variant's config and weights; the tokenizer; the default (label set) queries."""
@@ -231,8 +236,7 @@ class Portable(Runner):
         self.separators = {self.tokenizer.vocab[s] for s in SEPARATORS}
         self.max_len = net.config.max_text_len
         self.default = tuple(label_set(ctx.variant.output_info["label_set"]))
-        self._text: OrderedDict[tuple[str, ...], Text] = OrderedDict()
-        self._lock = threading.Lock()
+        self._text = TextCache[tuple[str, ...], Text](ctx.device, _TEXT_CACHE)
 
     def caption(self, names: tuple[str, ...]) -> tuple[list[int], torch.Tensor]:
         """Token ids of `" . ".join(names) + " ."` and each name's token map `[C, T]` (rows sum to 1)."""
@@ -257,11 +261,9 @@ class Portable(Runner):
 
     def queries(self, names: tuple[str, ...]) -> Text:
         """Text features of `names` (cached for the `_TEXT_CACHE` latest lists)."""
-        with self._lock:
-            hit = self._text.get(names)
-            if hit is not None:
-                self._text.move_to_end(names)
-                return hit
+        return self._text.get(names, self._encode_text)
+
+    def _encode_text(self, names: tuple[str, ...]) -> Text:
         ids, classes = self.caption(names)
         att_np, pos_np = phrase_masks(ids, self.separators)
         dev = self.ctx.device
@@ -271,24 +273,18 @@ class Portable(Runner):
         with torch.no_grad():
             h = m.text_backbone(i, att[:, None], torch.zeros_like(i), pos).last_hidden_state
             feat = m.text_projection(h).to(self.dt)
-        text = Text(feat, torch.ones_like(i, dtype=torch.bool), att, pos, classes.to(dev))
-        with self._lock:
-            text = self._text.setdefault(names, text)
-            self._text.move_to_end(names)
-            while len(self._text) > _TEXT_CACHE:
-                self._text.popitem(last=False)
-        return text
+        return Text(feat, torch.ones_like(i, dtype=torch.bool), att, pos, classes.to(dev))
 
     def pixels(self, image: torch.Tensor) -> torch.Tensor:
         """`[1, 3, H, W]` in [0, 1] -> the normalised network input (module docstring), float32."""
         size = target_size(*image.shape[-2:])
-        x = (image.float() * 255).round().clamp(0, 255)
+        x = image if image.dtype == torch.uint8 else (image.float() * 255).round().clamp_(0, 255)
         if size != tuple(x.shape[-2:]):
             if x.device.type == "cpu":  # torchvision's uint8 path: torch's integer antialiasing kernel (CPU only)
                 x = F.interpolate(x.to(torch.uint8), size=size, mode="bilinear", align_corners=False, antialias=True)
             else:  # torchvision elsewhere: float, rounded back to uint8 values
                 x = (
-                    F.interpolate(x, size=size, mode="bilinear", align_corners=False, antialias=True)
+                    F.interpolate(x.float(), size=size, mode="bilinear", align_corners=False, antialias=True)
                     .round()
                     .clamp(0, 255)
                 )
@@ -302,11 +298,13 @@ class Portable(Runner):
         `GroundingDinoModel.forward` + the last decoder layer's heads of `GroundingDinoForObjectDetection.forward`
         (two-stage, all pixels and tokens valid).
         """
+        return self._condition(self._visual_features(x), feat, att, pos)
+
+    def _visual_features(self, x: torch.Tensor) -> _Vision:
+        """Encode and project the image pyramid before the first text-dependent attention."""
         m = self.net.model
         b = x.shape[0]
         x = x.to(self.dt)
-        feat, att, pos = feat.expand(b, -1, -1), att.expand(b, -1, -1), pos.expand(b, -1)
-        tmask = torch.ones(feat.shape[:2], dtype=torch.bool, device=x.device)
         pmask = torch.ones((b, *x.shape[-2:]), dtype=torch.long, device=x.device)
         vis, poss = m.backbone(x, pmask)
         del pmask
@@ -330,7 +328,16 @@ class Portable(Runner):
         sh = device_tensor(shapes, dtype=torch.long, device=x.device)
         start = torch.cat((sh.new_zeros((1,)), sh.prod(1).cumsum(0)[:-1]))
         ratios = torch.ones((b, len(shapes), 2), dtype=src.dtype, device=x.device)
-        del x
+        return src, mflat, lpos, shapes, sh, start, ratios
+
+    def _condition(
+        self, vision: _Vision, feat: torch.Tensor, att: torch.Tensor, pos: torch.Tensor
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        m = self.net.model
+        src, mflat, lpos, shapes, sh, start, ratios = vision
+        b = src.shape[0]
+        feat, att, pos = feat.expand(b, -1, -1), att.expand(b, -1, -1), pos.expand(b, -1)
+        tmask = torch.ones(feat.shape[:2], dtype=torch.bool, device=src.device)
         enc = m.encoder(
             vision_features=src,
             vision_attention_mask=~mflat,
@@ -404,6 +411,25 @@ class Portable(Runner):
         """Detections of `text` (default: the card's label set) in one image."""
         t = self.queries(self.default if text is None else text)
         logits, boxes = self._image(self.pixels(image), t)
+        return self._detections(logits, boxes, t, (image.shape[-2], image.shape[-1]), score_threshold)
+
+    @host
+    def detect_queries(
+        self, image: torch.Tensor, score_threshold: float, groups: list[tuple[str, ...]]
+    ) -> list[dict[str, torch.Tensor]]:
+        """Share the Swin pyramid while preserving the joint image-text transformer for each caption."""
+        vision = self._visual_features(self.pixels(image))
+        size = (image.shape[-2], image.shape[-1])
+        outputs = []
+        for names in groups:
+            t = self.queries(names)
+            logits, boxes = self._condition(vision, t.features, t.attention, t.positions)
+            outputs.append(self._detections(logits, boxes, t, size, score_threshold))
+        return outputs
+
+    def _detections(
+        self, logits: torch.Tensor, boxes: torch.Tensor, t: Text, size: tuple[int, int], score_threshold: float
+    ) -> dict[str, torch.Tensor]:
         prob = logits[0].sigmoid() @ t.classes.T  # [Q, C]
         n = prob.shape[1]
         k = min(self.ctx.params.max_detections, prob.numel())
@@ -411,7 +437,7 @@ class Portable(Runner):
         keep = scores > score_threshold
         scores, flat = scores[keep], flat[keep]
         cx, cy, bw, bh = boxes[0][flat // n].unbind(-1)
-        h, w = image.shape[-2:]
+        h, w = size
         out = torch.stack((cx - bw / 2, cy - bh / 2, cx + bw / 2, cy + bh / 2), -1) * device_tensor(
             [w, h, w, h], device=boxes.device, dtype=boxes.dtype
         )
@@ -460,5 +486,13 @@ RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
 }
+
+
+class _Graph(Portable):
+    """The exported MLX graph wraps the complete image and text network for a single query group."""
+
+    detect_queries = Runner.detect_queries
+
+
 # FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
-GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable, attrs=(), methods=("image",))}
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(_Graph, attrs=(), methods=("image",))}

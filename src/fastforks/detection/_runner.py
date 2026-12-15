@@ -69,6 +69,12 @@ class Runner(core.Runner):
             `[N, H, W]` bool (mask families).
         """
 
+    def detect_queries(
+        self, image: torch.Tensor, score_threshold: float, groups: list[tuple[str, ...]]
+    ) -> list[dict[str, torch.Tensor]]:
+        """Detect independent open-vocabulary groups in one image; families can reuse their visual features."""
+        return [self(image, score_threshold, text=names) for names in groups]  # ty: ignore[unknown-argument]
+
     def detect_batch(self, images: torch.Tensor, score_threshold: float) -> list[dict[str, torch.Tensor]]:
         """`__call__` for every image of `images` `[B, 3, H, W]`; runners with `batch != 1` batch the network call."""
         return [self(images[i : i + 1], score_threshold) for i in range(images.shape[0])]

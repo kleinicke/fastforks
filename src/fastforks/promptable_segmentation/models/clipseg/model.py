@@ -25,8 +25,6 @@ fp16 GEMMs to the vision tower and replays the vision tower and the decoder from
 
 from __future__ import annotations
 
-import threading
-from collections import OrderedDict
 from typing import Any
 
 import torch
@@ -40,6 +38,7 @@ from fastforks.shared import mlx_wrap
 from fastforks.shared.clip_tokenizer import ClipTokenizer
 from fastforks.shared.cuda_graphs import GraphCache
 from fastforks.shared.seginfer import pretrained
+from fastforks.shared.text_cache import TextCache
 
 from .params import CONTEXT, SIZE, TEXT_CACHE, Params
 
@@ -98,26 +97,17 @@ class Portable(Runner):
             lay.register_buffer("ff_bqkv", bqkv.detach(), persistent=False)
             del a.q_proj, a.k_proj, a.v_proj  # the merged qkv replaces them
         self.tokenizer = ClipTokenizer(paths[2], paths[3], context=CONTEXT)
-        self._text: OrderedDict[str, torch.Tensor] = OrderedDict()
-        self._lock = threading.Lock()
+        self._text = TextCache[str, torch.Tensor](ctx.device, TEXT_CACHE)
 
     def condition(self, text: str) -> torch.Tensor:
         """The projected text embedding `[1, 512]` (compute dtype) of `text`, cached for the latest prompts."""
-        with self._lock:
-            hit = self._text.get(text)
-            if hit is not None:
-                self._text.move_to_end(text)
-                return hit
+        return self._text.get(text, self._encode_text)
+
+    def _encode_text(self, text: str) -> torch.Tensor:
         ids = device_tensor([self.tokenizer(text)], device=self.ctx.device)
         clip = self.net.clip
         with torch.no_grad():
-            c = clip.text_projection(clip.text_model(input_ids=ids).pooler_output)
-        with self._lock:
-            c = self._text.setdefault(text, c)
-            self._text.move_to_end(text)
-            while len(self._text) > TEXT_CACHE:
-                self._text.popitem(last=False)
-        return c
+            return clip.text_projection(clip.text_model(input_ids=ids).pooler_output)
 
     def pixels(self, image: torch.Tensor) -> torch.Tensor:
         """`[1, 3, H, W]` in [0, 1] -> the normalised network input `[1, 3, 352, 352]` float32 (module docstring)."""
