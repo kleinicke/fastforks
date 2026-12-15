@@ -199,6 +199,11 @@ def meta_pyproject(text: str, dists: dict, version: str) -> str:
         msg = "pyproject.toml has no `libs` extra (every optional library), which the metapackage installs"
         raise ValueError(msg)
     picks = ",".join([*(name.removeprefix("fastforks-") for name in dists), "libs"])
+    # The same extras as fastforks-core, so `pip install "fastforks[sfm]"` works (what the install hints name).
+    extras = sorted(
+        {*project["optional-dependencies"], *(name.removeprefix("fastforks-") for name in dists)} - {"libs"}
+    )
+    extra_lines = "\n".join(f'{e} = ["{CORE}[{e}]=={version}"]' for e in extras)
     tables = (", ".join(f"{k} = {json.dumps(v)}" for k, v in a.items()) for a in project["authors"])
     authors = ", ".join("{" + x + "}" for x in tables)  # TOML inline tables
     return f"""\
@@ -216,7 +221,7 @@ classifiers = {json.dumps(project["classifiers"])}
 dependencies = ["{CORE}[{picks}]=={version}"]
 
 [project.optional-dependencies]
-tensorrt = ["{CORE}[tensorrt]=={version}"]
+{extra_lines}
 
 {_urls(project)}
 [build-system]

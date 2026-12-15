@@ -84,8 +84,9 @@ Install PyTorch for your platform first ([pytorch.org](https://pytorch.org/get-s
 build you have, CUDA or CPU-only. Then:
 
 ```
-pip install fastforks                            # everything: all models + timm, torchvision, transformers, ONNX
-pip install "fastforks[tensorrt]"                # everything + TensorRT export
+pip install fastforks                            # all models + timm, torchvision, transformers, ONNX, and MLX on Apple silicon
+pip install "fastforks[tensorrt]"                # + TensorRT export (NVIDIA only)
+pip install "fastforks[sfm,nifti,dicom,codes]"   # + COLMAP mapper, NIfTI / DICOM volumes, barcode / QR scanning
 
 pip install fastforks-core                       # lean: every model whose code licence is permissive, no extra libraries
 pip install "fastforks-core[nc]"                 # + models with non-commercial or GPL code (S2M2, FoundationStereo, MonSter, ...)

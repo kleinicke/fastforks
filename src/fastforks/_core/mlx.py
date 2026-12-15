@@ -1,7 +1,8 @@
 """Apple MLX backend (`load(..., device="mlx")`): the one module that imports `mlx`.
 
-MLX is an optional extra (`pip install 'fastforks[mlx]'`, Apple silicon only). Importing this module without it raises
-`MissingDependencyError`; the families' MLX code imports `mx` from here, and only when a model is loaded on `"mlx"`.
+MLX comes with `pip install fastforks` on Apple silicon (the `mlx` extra of `fastforks-core` otherwise). Importing
+this module without it raises `MissingDependencyError`; the families' MLX code imports `mx` from here, and only when a
+model is loaded on `"mlx"`.
 
 What lives here:
 - `mx`: `mlx.core`.

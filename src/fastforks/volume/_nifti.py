@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from fastforks._core.errors import InputError, MissingDependencyError
+from fastforks._core.errors import InputError, MissingDependencyError, install_hint
 from fastforks._core.outputs import short_repr
 
 if TYPE_CHECKING:
@@ -41,7 +41,7 @@ def _nib() -> Any:  # noqa: ANN401 - the nibabel module
     try:
         import nibabel  # noqa: PLC0415 - optional
     except ImportError as e:
-        msg = "reading and writing NIfTI files needs nibabel: pip install 'fastforks-core[nifti]'"
+        msg = f"reading and writing NIfTI files needs nibabel: {install_hint('nifti')}"
         raise MissingDependencyError(msg) from e
     return nibabel
 
@@ -98,7 +98,7 @@ def read_dicom(path: str | os.PathLike[str]) -> tuple[np.ndarray, VolumeMeta]:
     try:
         import pydicom  # noqa: PLC0415 - optional
     except ImportError as e:
-        msg = "reading DICOM needs pydicom: pip install 'fastforks-core[dicom]'"
+        msg = f"reading DICOM needs pydicom: {install_hint('dicom')}"
         raise MissingDependencyError(msg) from e
     root = os.fspath(path)
     files = sorted(str(f) for f in Path(root).iterdir()) if os.path.isdir(root) else [root]  # noqa: PTH112
