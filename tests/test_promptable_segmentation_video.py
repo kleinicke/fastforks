@@ -344,3 +344,40 @@ def test_supplied_masks_remove_overlap_across_batches(monkeypatch, size: tuple[i
     expected = video31._resize(torch.where(exclusive, -video31.NO_OBJ, video31.NO_OBJ), (288, 288), antialias=True)
     monkeypatch.setattr(video31, "_MASK_LOGIT_PIXELS", 2 * size[0] * size[1])
     torch.testing.assert_close(video31.supplied_mask_logits(masks, size), expected, atol=0, rtol=0)
+
+
+@pytest.mark.slow
+@pytest.mark.model
+@pytest.mark.parametrize(
+    ("ref", "mode", "device"),
+    [
+        ("sam2.1-hiera-tiny", "portable", "cpu"),
+        pytest.param("sam2.1-hiera-small", "portable", "cuda", marks=pytest.mark.gpu),
+        pytest.param("sam2.1-hiera-tiny", "kernels", "cuda", marks=pytest.mark.gpu),
+        pytest.param("sam3", "portable", "cuda", marks=pytest.mark.gpu),
+        pytest.param("sam3", "kernels", "cuda", marks=pytest.mark.gpu),
+    ],
+)
+def test_spatial_embeddings_replay(ref: str, mode: str, device: str) -> None:
+    if device == "cuda" and not torch.cuda.is_available():
+        pytest.skip("needs CUDA")
+    card, variant = registry.resolve("promptable_segmentation", ref)
+    try:
+        registry.weights(card, variant, allow_download=False)
+    except WeightsError as error:
+        pytest.skip(str(error))
+    model = promptable_segmentation.load(ref, mode=mode, device=device)
+    frames = clip(2)
+    with pytest.raises(InputError, match="text video prompts"):
+        model.get_video_embeddings(frames, prompts="text")
+    stored = model.get_video_embeddings(frames)
+    assert len(stored) == len(frames)
+    for feature in stored.features:
+        assert feature.device.type == "cpu"
+        assert not feature.is_pinned()
+        assert feature.untyped_storage().nbytes() == feature.numel() * feature.element_size()
+    for prompt in ("video_", "video_box_"):
+        expected = model.video(frames, **clip_prompts()[prompt])
+        actual = model.video(stored, **clip_prompts()[prompt])
+        for name in ("masks", "pred_masks", "object_score_logits"):
+            torch.testing.assert_close(getattr(expected, name), getattr(actual, name), rtol=0, atol=0)

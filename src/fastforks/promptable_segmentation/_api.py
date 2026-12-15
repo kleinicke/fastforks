@@ -471,17 +471,24 @@ class PromptableSegmentationModel(core.Model):
         *,
         prompts: Literal["spatial", "text"] = "spatial",
     ) -> VideoEmbeddings:
-        """Encode a SAM 3.1 clip once for repeated video prompts.
+        """Encode a SAM 2, SAM 3 or SAM 3.1 clip once for repeated video prompts.
 
-        Use spatial features for point, box and mask prompts with `video`, or text features with `concept_video`.
+        Use spatial features for `video`, or SAM 3.1 text features for `concept_video`.
         These modes follow the respective predictor's frame preprocessing. Features live in host memory for the
-        lifetime of the returned object and require about 10 MiB per frame for the float16 CUDA backend.
+        lifetime of the returned object. Budget 16 MiB per frame for SAM 2 or about 10 MiB for SAM 3 and
+        SAM 3.1 with the float16 CUDA backend.
         """
         if not self._runner.video_embeddings:
             msg = f"{self.variant.ref} on {self.backend} does not support reusable video embeddings"
             raise InputError(msg)
         if prompts not in ("spatial", "text"):
             msg = "video embedding prompts must be 'spatial' or 'text'"
+            raise InputError(msg)
+        if prompts == "text" and not self._runner.text_video:
+            msg = f"{self.variant.ref} does not support text video prompts"
+            raise InputError(msg)
+        if isinstance(frames, VideoEmbeddings):
+            msg = "get_video_embeddings expects raw frames"
             raise InputError(msg)
         frame, count, size = self._video_frames(frames)
         with self._session():

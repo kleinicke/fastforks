@@ -20,11 +20,11 @@ import torch.nn.functional as F
 from fastforks._core.patch import base_type, override
 from fastforks._core.runner import host
 from fastforks.kernels.dpt_fused import load as load_dpt_fused
-from fastforks.promptable_segmentation._runner import Forward, Runner
+from fastforks.promptable_segmentation._runner import Forward, Runner, StoredVideoFrames
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import GraphCache
-from fastforks.shared.frame_prefetch import prefetch
-from fastforks.shared.host_copies import HostCopies
+from fastforks.shared.frame_prefetch import prefetch_tensors
+from fastforks.shared.host_copies import HostCopies, store_frames
 
 from .fast import Neck, neck, pos_embed, prepare, trunk
 from .fused import FusedEncoder
@@ -38,7 +38,7 @@ from .params import LOGIT_CLAMP, PATCH_STRIDE, PROMPT_DIM, STABILITY, STRIDE, Pa
 from .video import VIDEO_KEYS, Tracker, VideoModules, resize_frame
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
 
     from fastforks.promptable_segmentation._runner import Context
 
@@ -224,6 +224,36 @@ class _Sam2(Runner):
         """Encode a resized video frame through the ordinary image path."""
         return self.embed(image)
 
+    def _video_features(
+        self, frames: Callable[[int], torch.Tensor], n_frames: int
+    ) -> Iterator[dict[str, torch.Tensor]]:
+        size = self.ctx.params.image_size
+        side = size // STRIDE
+        area = side * side
+        for x in prefetch_tensors(frames, n_frames, self.ctx.device):
+            if isinstance(frames, StoredVideoFrames):
+                # Store the three projected levels in one contiguous buffer per frame.
+                # All levels use float32 even when Hiera runs in half precision.
+                mid, s1, s0 = x.split((PROMPT_DIM * area, 64 * 4 * area, 32 * 16 * area))
+                yield {
+                    "image_embed": mid.view(1, PROMPT_DIM, side, side),
+                    "feat_s1": s1.view(1, 64, 2 * side, 2 * side),
+                    "feat_s0": s0.view(1, 32, 4 * side, 4 * side),
+                }
+            else:
+                yield self._video_embed(resize_frame(x, size))
+
+    @host
+    def embed_video(
+        self, frames: Callable[[int], torch.Tensor], n_frames: int, *, text: bool
+    ) -> tuple[torch.Tensor, ...]:
+        """Retain the projected video features without keeping the per-frame CUDA allocations."""
+        if text:
+            raise NotImplementedError
+        levels = self._video_features(frames, n_frames)
+        packed = (torch.cat([f[k].flatten() for k in ("image_embed", "feat_s1", "feat_s0")]) for f in levels)
+        return store_frames(packed, n_frames, self.ctx.device)
+
     @host
     def track(  # noqa: PLR0913 - one argument per prompt kind
         self,
@@ -265,7 +295,7 @@ class _Sam2(Runner):
         def emit(t: int, low: torch.Tensor, obj: torch.Tensor) -> None:
             host.put(t, masks=self.upsample(low, size)[:, 0] > 0, pred_masks=low[:, 0], object_score_logits=obj[:, 0])
 
-        feats = (self._video_embed(resize_frame(x, s)) for x in prefetch(frames, n_frames))
+        feats = self._video_features(frames, n_frames)
         kf = self.ctx.params.kf_score_weight if self.ctx.params.samurai else None
         tracker.run(feats, n_frames, coords=coords, labels=labs, mask=mask, emit=emit, kf_weight=kf)
         host.flush()
@@ -276,6 +306,8 @@ class Portable(_Sam2):
     """Plain PyTorch: upstream Hiera blocks, the folded neck; float16 image encoder on CUDA."""
 
     dtypes = ("float32", "float16")
+
+    video_embeddings = True
 
     def __init__(self, ctx: Context) -> None:
         """Build the network; the image encoder in the compute dtype."""
@@ -400,6 +432,8 @@ class Kernels(GraphedDecode):
     With `cuda_graphs` the decoder replays one CUDA graph per prompt layout up to `GRAPH_PROMPTS` prompts.
     `cuda_graphs_encoder` also enables an encoder graph, for workloads that benefit from keeping its workspace.
     """
+
+    video_embeddings = True
 
     def __init__(self, ctx: Context) -> None:
         """Build on the CPU, convert the encoder, move the float32 prompt side to the device."""

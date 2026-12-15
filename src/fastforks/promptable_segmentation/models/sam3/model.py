@@ -55,7 +55,7 @@ from fastforks.shared.clip_tokenizer import ClipTokenizer
 from fastforks.shared.cuda_graphs import GraphCache, graph_replay_allowed
 from fastforks.shared.frame_prefetch import prefetch_tensors
 from fastforks.shared.host_blocks import StreamedModuleList
-from fastforks.shared.host_copies import HostCopies
+from fastforks.shared.host_copies import HostCopies, store_frames
 from fastforks.shared.pil_resize import pil_bilinear
 from fastforks.shared.text_cache import TextCache
 
@@ -220,22 +220,6 @@ def _session_image(image: torch.Tensor, dtype: torch.dtype) -> torch.Tensor:
     return pil_bilinear(byte, (SIZE, SIZE)).float().div_(255).half().sub_(0.5).mul_(2).to(dtype)
 
 
-class _TrunkCopies(HostCopies):
-    """Retain independently owned, pageable feature tensors while reusing two pinned transfer buffers."""
-
-    def __init__(self) -> None:
-        super().__init__({})
-        self.frames: list[torch.Tensor] = []
-
-    def append(self, trunk: torch.Tensor) -> None:
-        index = len(self.frames)
-        self.frames.append(torch.empty_like(trunk, device="cpu"))
-        self.put_owned(index, trunk=trunk)
-
-    def _write_frame(self, t: int, bufs: dict[str, torch.Tensor]) -> None:
-        self.frames[t].copy_(bufs["trunk"])
-
-
 class _Sam3(Runner):
     """Text and / or exemplar-box prompt -> all instances; the detector heads in float32 (shared by both backends)."""
 
@@ -259,7 +243,7 @@ class _Sam3(Runner):
             raise OptionsError(msg)
         files = ctx.weights()
         self.text_video = ctx.variant.ref == "sam3.1@1"
-        self.video_embeddings = self.text_video
+        self.video_embeddings = True
         self.tokenizer = ClipTokenizer(files[1], files[2], CONTEXT)
         self._text = TextCache[str, torch.Tensor](ctx.device, 32)
         self.pos = grid_position_encoding(GRID, GRID, ctx.device)
@@ -417,10 +401,6 @@ class _Sam3(Runner):
         """The tracker neck as the backend runs it."""
         raise NotImplementedError
 
-    def _track_embed(self, image: torch.Tensor, neck: object) -> list[torch.Tensor]:
-        """Frame `[1, 3, H, W]` -> the tracker neck's levels 288 / 144 / 72."""
-        return self._track_levels(self._track_trunk(image), neck)
-
     @staticmethod
     def session_memory(low: torch.Tensor) -> SessionMasks:
         """Prepare per-frame mask memory for the active multiplex groups."""
@@ -457,7 +437,13 @@ class _Sam3(Runner):
         self, frames: Callable[[int], torch.Tensor], n_frames: int, *, text: bool
     ) -> Iterator[torch.Tensor]:
         values = prefetch_tensors(frames, n_frames, self.ctx.device)
-        return values if isinstance(frames, StoredVideoFrames) else self._track_trunks(values, session=text)
+        if isinstance(frames, StoredVideoFrames):
+            return values
+        # SAM 3 uses single-frame projections for its object scores. Keep the same
+        # accumulation order whether the features are retained or consumed immediately.
+        if not self.text_video:
+            return (self._track_trunk(frame) for frame in values)
+        return self._track_trunks(values, session=text)
 
     @host
     def embed_video(
@@ -465,13 +451,7 @@ class _Sam3(Runner):
     ) -> tuple[torch.Tensor, ...]:
         """Retain the per-frame trunk outputs in host memory, preserving their execution dtype."""
         trunks = self._video_trunks(frames, n_frames, text=text)
-        if self.ctx.device.type != "cuda" or n_frames < 2:  # noqa: PLR2004 - overlap requires another frame
-            return tuple(trunk.cpu() for trunk in trunks)
-        copies = _TrunkCopies()
-        for trunk in trunks:
-            copies.append(trunk)
-        copies.flush()
-        return tuple(copies.frames)
+        return store_frames(trunks, n_frames, self.ctx.device)
 
     @host
     def track_concept(
@@ -651,12 +631,12 @@ class _Sam3(Runner):
         md = tracker.m.mask_decoder
 
         def feats(x: torch.Tensor) -> dict[str, torch.Tensor]:
-            l0, l1, l2 = self._track_embed(x, neck)
+            l0, l1, l2 = self._track_levels(x, neck)
             # Cast each feature just before projection so the two full-resolution fp32 maps never overlap.
             return {"feat_s0": md.conv_s0(l0.float()), "feat_s1": md.conv_s1(l1.float()), "raw": l2.float()}
 
         tracker.run(
-            (feats(x) for x in prefetch_tensors(frames, n_frames, self.ctx.device)),
+            (feats(x) for x in self._video_trunks(frames, n_frames, text=False)),
             n_frames,
             coords=coords,
             labels=labs,

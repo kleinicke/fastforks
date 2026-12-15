@@ -58,9 +58,10 @@ for frame in model.concept_video(frames, text="swan", max_objects=32):
     scores = frame.scores           # detection confidence per object
 ```
 
-When prompting the same clip repeatedly, SAM 3.1 can reuse the visual encoder output. The PyTorch backends
-store the frame features in host memory while the embedding is in scope. The CUDA float16 backend uses about
-10 MiB per frame. Choose the prompt mode when encoding because the two predictors resize frames differently.
+SAM 2.1, SAM 3 and SAM 3.1 on PyTorch can reuse the visual encoder output for repeated spatial prompts.
+SAM 3.1 also supports text prompts with separate preprocessing. Features live in host memory while you retain
+the embedding. Allow 16 MiB per frame for SAM 2.1 or about 10 MiB for SAM 3 and SAM 3.1 in CUDA float16.
+For a single request, pass the frames directly to `video` to avoid retaining the clip.
 
 ```python
 clip = model.get_video_embeddings(frames, prompts="text")

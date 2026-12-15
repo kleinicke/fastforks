@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import torch
 
-__all__ = ["HostCopies", "to_device"]
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+
+__all__ = ["HostCopies", "store_frames", "to_device"]
 
 
 def to_device(values: list[int], device: torch.device) -> torch.Tensor:
@@ -78,3 +83,30 @@ class HostCopies:
         """Wait for the copies in flight and write them."""
         for j in range(len(self.ring)):
             self._drain((self.n + j) % len(self.ring))
+
+
+class _FrameCopies(HostCopies):
+    """Retain independently owned, pageable feature tensors while reusing two pinned transfer buffers."""
+
+    def __init__(self) -> None:
+        super().__init__({})
+        self.frames: list[torch.Tensor] = []
+
+    def append(self, features: torch.Tensor) -> None:
+        index = len(self.frames)
+        self.frames.append(torch.empty_like(features, device="cpu"))
+        self.put_owned(index, features=features)
+
+    def _write_frame(self, t: int, bufs: dict[str, torch.Tensor]) -> None:
+        self.frames[t].copy_(bufs["features"])
+
+
+def store_frames(frames: Iterable[torch.Tensor], count: int, device: torch.device) -> tuple[torch.Tensor, ...]:
+    """Collect independently owned video features on the host with bounded transfer buffers."""
+    if device.type != "cuda" or count < 2:  # noqa: PLR2004 - overlap requires another frame
+        return tuple(frame.cpu() for frame in frames)
+    copies = _FrameCopies()
+    for frame in frames:
+        copies.append(frame)
+    copies.flush()
+    return tuple(copies.frames)
