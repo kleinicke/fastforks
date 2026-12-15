@@ -242,7 +242,7 @@ class DepthModel(core.Model):
                 that does not use them, or missing for one that needs them; the same for `prompt_depth`, or a
                 dense `prompt_depth` that is not a finite, positive map.
         """
-        x = to_rgb_batch(image, self._device)
+        x = to_rgb_batch(image, self._device, keep_uint8=self._runner.uint8_input)
         self._check_size(x)
         if self._runner.video and x.shape[0] > 1:
             warnings.warn(

@@ -145,6 +145,21 @@ def _resize_size(h: int, w: int, io: Io) -> tuple[int, int]:
     return (io.resize, max(1, int(w * io.resize / h))) if h <= w else (max(1, int(h * io.resize / w)), io.resize)
 
 
+def resize_levels(image: torch.Tensor, size: tuple[int, int], *, cubic: bool = False) -> torch.Tensor:
+    """Resize RGB on the 0-255 scale for models trained with byte inputs. Return float32 levels.
+
+    On CPU use the integer antialiasing filter. On other devices resize in float32 and round the
+    result. Keep byte inputs intact until the resize so there is no full-size float round trip.
+    """
+    x = image if image.dtype == torch.uint8 else (image.float() * 255).round().clamp_(0, 255)
+    if x.shape[-2:] == size:
+        return x.float()
+    cpu = x.device.type == "cpu"
+    pixels = x.to(torch.uint8) if cpu else x.float()
+    y = F.interpolate(pixels, size, mode="bicubic" if cubic else "bilinear", antialias=True, align_corners=False)
+    return y.float() if cpu else y.round().clamp_(0, 255)
+
+
 def resize_crop_scale_kernel(x: torch.Tensor, io: Io, lib: Any) -> torch.Tensor | None:  # noqa: ANN401 - kernel module
     """`scale(resize_crop(x, io), io)` with `torch_resize.resize_crop` (`lib`), same bits.
 

@@ -32,6 +32,7 @@ import torch.nn.functional as F
 
 from fastforks._core.errors import InputError
 from fastforks._core.half import fp16_accumulate
+from fastforks._core.preprocess import resize_levels
 from fastforks._core.upload import device_tensor
 from fastforks.promptable_segmentation._runner import Context, Forward, Runner, scale
 from fastforks.shared import mlx_wrap
@@ -62,6 +63,7 @@ class Portable(Runner):
     """transformers' network; vision tower (merged qkv + SDPA), text tower and decoder in the compute dtype."""
 
     dtypes = ("float32", "float16")
+    uint8_input = True
     Params = Params
     prompts = frozenset({"text"})
     mask_size = (SIZE, SIZE)
@@ -111,12 +113,7 @@ class Portable(Runner):
 
     def pixels(self, image: torch.Tensor) -> torch.Tensor:
         """`[1, 3, H, W]` in [0, 1] -> the normalised network input `[1, 3, 352, 352]` float32 (module docstring)."""
-        u = (image.float() * 255).round()
-        if image.device.type == "cpu":
-            x = F.interpolate(u.to(torch.uint8), (SIZE, SIZE), mode="bilinear", antialias=True, align_corners=False)
-        else:
-            x = F.interpolate(u, (SIZE, SIZE), mode="bilinear", antialias=True, align_corners=False).round()
-        return scale(x.float().clamp(0, 255) / 255, self.ctx.io)
+        return scale(resize_levels(image, (SIZE, SIZE)) / 255, self.ctx.io)
 
     def layer(self, lay: Any, x: torch.Tensor) -> torch.Tensor:  # noqa: ANN401 - a CLIPSegEncoderLayer
         """`CLIPSegEncoderLayer.forward` (pre-norm) with one qkv GEMM and SDPA."""

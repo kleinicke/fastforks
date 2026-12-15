@@ -141,15 +141,15 @@ def _net(ctx: Context, device: torch.device | str | None = None) -> _Net:
 
 
 def _prepare(ctx: Context, image: torch.Tensor) -> torch.Tensor:
-    """`[B, 3, H, W]` in `[0, 1]` -> resized, normalised network input (float32), as upstream's uint8 OpenCV steps."""
+    """Resize and normalize byte or unit-range RGB with the upstream OpenCV steps."""
     h, w = image.shape[-2:]
     (h1, w1), (h2, w2) = network_size(h, w, ctx.params.long_side)
-    x = (image * 255).round()
+    x = image if image.dtype == torch.uint8 else (image * 255).round()
     if (h1, w1) != (h, w):
         x = cv2_resize(x, h1, w1, "cubic" if ctx.params.long_side > max(h, w) else "area")
     if (h2, w2) != (h1, w1):
         x = cv2_resize(x, h2, w2, "cubic" if h2 > h1 or w2 > w1 else "area")
-    return scale(x / 255, ctx.io)
+    return scale(x.float() / 255, ctx.io)
 
 
 # ------------------------------------------------------------------------------------------------ post-processing
@@ -330,6 +330,7 @@ class Portable(Runner):
 
     dtypes = ("float32", "float16")
     batch = None
+    uint8_input = True
     Params = Params
     intrinsics = "optional"  # Metric; set per variant in __init__
 
@@ -724,6 +725,7 @@ class Kernels(Runner):
     """
 
     batch = None
+    uint8_input = True
     Params = Params
     intrinsics = "optional"  # Metric; set per variant in __init__
 

@@ -83,7 +83,7 @@ class RetrievalModel(core.Model):
         Raises:
             InputError: Unsupported or too small image.
         """
-        x = to_rgb_batch(image, self._device)
+        x = to_rgb_batch(image, self._device, keep_uint8=self._runner.uint8_input)
         self._check_size(x)
 
         def run(chunk: torch.Tensor) -> dict[str, torch.Tensor]:

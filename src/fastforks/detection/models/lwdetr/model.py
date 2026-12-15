@@ -15,10 +15,10 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import torch
-import torch.nn.functional as F
 
 from fastforks._core.half import fp16_accumulate
 from fastforks._core.patch import is_base, override
+from fastforks._core.preprocess import resize_levels
 from fastforks._core.upload import device_tensor
 from fastforks.detection._runner import Forward, Runner, split_kept
 from fastforks.kernels import cudnn_hacc
@@ -41,12 +41,7 @@ def class_map(num_ids: int) -> torch.Tensor:
 
 def square(image: torch.Tensor, size: int) -> torch.Tensor:
     """`[B, 3, H, W]` in [0, 1] -> `[B, 3, size, size]` uint8 values as float32 (the processor's resize)."""
-    x = (image.float() * 255).round().clamp(0, 255)
-    if tuple(x.shape[-2:]) == (size, size):
-        return x
-    if x.device.type == "cpu":  # torchvision's uint8 path: torch's integer antialiasing kernel (CPU only)
-        return F.interpolate(x.to(torch.uint8), size=(size, size), mode="bilinear", antialias=True).float()
-    return F.interpolate(x, size=(size, size), mode="bilinear", antialias=True).round().clamp(0, 255)
+    return resize_levels(image, (size, size))
 
 
 def fold_batch_norms(net: torch.nn.Module) -> int:
@@ -131,6 +126,7 @@ class Portable(Runner):
     dtypes = ("float32", "float16")
     batch = None  # `detect_batch`: a batch of images in one network call
     compiled_methods = ("__call__", "detect_batch")
+    uint8_input = True
     Params = Params
 
     def __init__(self, ctx: Context) -> None:

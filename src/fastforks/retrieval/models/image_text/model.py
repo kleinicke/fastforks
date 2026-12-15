@@ -26,6 +26,7 @@ import torch.nn.functional as F
 
 from fastforks._core.half import fp16_accumulate
 from fastforks._core.patch import override
+from fastforks._core.preprocess import resize_levels
 from fastforks._core.runner import host
 from fastforks._core.upload import device_tensor
 from fastforks.retrieval._runner import Forward, Runner, scale
@@ -49,6 +50,7 @@ def _tensor(x: Any) -> torch.Tensor:  # noqa: ANN401 - a tensor or a transformer
 class Portable(Texts, Runner):
     """transformers' network in the compute dtype (SDPA attention)."""
 
+    uint8_input = True
     Params = Params
     dtypes = ("float32", "float16")
     batch = None
@@ -69,19 +71,15 @@ class Portable(Texts, Runner):
         s = self.ctx.params.size
         h, w = image.shape[-2:]
         if self.sigmoid:
-            size, mode = (s, s), "bilinear"
+            size = (s, s)
         else:
             short = min(h, w)
-            size, mode = (max(s, int(s * h / short)), max(s, int(s * w / short))), "bicubic"
-        u = (image.float() * 255).round()
-        if image.device.type == "cpu":
-            x = F.interpolate(u.to(torch.uint8), size, mode=mode, antialias=True, align_corners=False)
-        else:
-            x = F.interpolate(u, size, mode=mode, antialias=True, align_corners=False).round()
+            size = (max(s, int(s * h / short)), max(s, int(s * w / short)))
+        x = resize_levels(image, size, cubic=not self.sigmoid)
         if not self.sigmoid:  # centre crop
             top, left = (size[0] - s) // 2, (size[1] - s) // 2
             x = x[..., top : top + s, left : left + s]
-        return scale(x.float().clamp(0, 255) / 255, self.ctx.io)
+        return scale(x / 255, self.ctx.io)
 
     def _features(self, image: torch.Tensor) -> torch.Tensor:
         x = self.pixels(image).to(self.ctx.torch_dtype)

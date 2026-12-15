@@ -209,7 +209,7 @@ class Runner(abc.ABC):  # noqa: B024 - abstract `__call__` is declared by each t
             `FASTFORKS_SDPA=auto` where PyTorch has no flash (`fastforks.shared.sdpa`); `None`: the shared policy.
         uint8_input: The task API passes uint8 images on as uint8 `[B, 3, H, W]` (levels 0..255) instead of float32 in
             `[0, 1]` (other inputs stay float32): for families that resize the 8-bit levels themselves, so no full-size
-            float32 copy is made (detection).
+            float32 round trip is needed.
         arrays: `"numpy"`: the runner takes and returns NumPy arrays (`[B, 3, H, W]` float32 images on the host)
             instead of torch tensors, so a call never imports torch (MLX ports; `fastforks._core.arrays`). The task
             API then prepares the images and post-processes the outputs with NumPy.

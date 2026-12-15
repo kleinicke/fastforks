@@ -28,6 +28,7 @@ from fastforks._core.errors import InputError
 from fastforks._core.labels import label_set
 from fastforks._core.mlx_cast import to_float32
 from fastforks._core.patch import base_type, override
+from fastforks._core.preprocess import resize_levels
 from fastforks._core.runner import host
 from fastforks._core.upload import device_tensor
 from fastforks.detection._attention import deformable_sample
@@ -278,17 +279,7 @@ class Portable(Runner):
     def pixels(self, image: torch.Tensor) -> torch.Tensor:
         """`[1, 3, H, W]` in [0, 1] -> the normalised network input (module docstring), float32."""
         size = target_size(*image.shape[-2:])
-        x = image if image.dtype == torch.uint8 else (image.float() * 255).round().clamp_(0, 255)
-        if size != tuple(x.shape[-2:]):
-            if x.device.type == "cpu":  # torchvision's uint8 path: torch's integer antialiasing kernel (CPU only)
-                x = F.interpolate(x.to(torch.uint8), size=size, mode="bilinear", align_corners=False, antialias=True)
-            else:  # torchvision elsewhere: float, rounded back to uint8 values
-                x = (
-                    F.interpolate(x.float(), size=size, mode="bilinear", align_corners=False, antialias=True)
-                    .round()
-                    .clamp(0, 255)
-                )
-        return (x.float() / 255 - self.mean) / self.std
+        return (resize_levels(image, size) / 255 - self.mean) / self.std
 
     def image(
         self, x: torch.Tensor, feat: torch.Tensor, att: torch.Tensor, pos: torch.Tensor
