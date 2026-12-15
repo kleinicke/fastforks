@@ -22,6 +22,17 @@ r = model("kitchen.jpg", input_boxes=[[40, 60, 120, 150]])  # every object like 
 r = model("kitchen.jpg", text="mug", input_boxes=[[40, 60, 120, 150], [300, 80, 380, 170]], input_boxes_labels=[1, 0])
 ```
 
+SAM 3.1 can track a text concept throughout a clip, including instances that enter after the first frame.
+Each frame contains stable object IDs, scores, normalized XYWH boxes and boolean masks at the original resolution.
+
+```python
+model = ps.load("sam3.1", mode="kernels")
+tracks = model.concept_video(frames, text="mug", max_objects=16)
+for frame in tracks:
+    for object_id, mask in zip(frame.ids, frame.masks, strict=True):
+        process_mask(object_id, mask)
+```
+
 INSID3 segments in a target image what reference masks mark in reference images (`InContextModelId`,
 `InContextSegmentationModel`, `InContextSegmentationResult`):
 
@@ -51,6 +62,7 @@ from fastforks.promptable_segmentation._api import (
     ConceptModelId,
     ConceptSegmentationModel,
     ConceptSegmentationResult,
+    ConceptVideoFrame,
     ImageEmbeddings,
     InContextModelId,
     InContextSegmentationModel,
@@ -58,6 +70,7 @@ from fastforks.promptable_segmentation._api import (
     PromptableSegmentationModel,
     PromptableSegmentationResult,
     PromptLike,
+    VideoEmbeddings,
     VideoSegmentationResult,
     list_models,
     load,
@@ -69,6 +82,7 @@ __all__ = [
     "ConceptModelId",
     "ConceptSegmentationModel",
     "ConceptSegmentationResult",
+    "ConceptVideoFrame",
     "ImageEmbeddings",
     "InContextModelId",
     "InContextSegmentationModel",
@@ -76,6 +90,7 @@ __all__ = [
     "PromptLike",
     "PromptableSegmentationModel",
     "PromptableSegmentationResult",
+    "VideoEmbeddings",
     "VideoInstances",
     "VideoSegmentationResult",
     "list_models",

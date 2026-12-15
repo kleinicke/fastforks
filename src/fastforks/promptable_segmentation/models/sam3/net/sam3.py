@@ -174,6 +174,31 @@ class Mlp(nn.Module):
         return self.fc2(self.act(self.fc1(x)))
 
 
+def rotate_visual_pairs(pairs: torch.Tensor, cos: torch.Tensor, sin: torch.Tensor) -> torch.Tensor:
+    """Apply the pairwise rotary tables to both packed projections."""
+    if (
+        pairs.device.type != "cpu"
+        or pairs.dtype != torch.float32
+        or torch.compiler.is_compiling()
+        or torch.jit.is_tracing()
+        or torch.is_grad_enabled()
+    ):
+        return torch.addcmul(pairs * cos, pairs.flip(-1), sin).flatten(-2)
+    # A full-size flipped projection and two 40 MiB products exceed the CPU cache.
+    # Work in window-sized spans, preserving addcmul's rounded multiply and fused addition.
+    out = torch.empty_like(pairs, memory_format=torch.contiguous_format)
+    block = 576
+    for start in range(0, pairs.shape[1], block):
+        span = slice(start, start + block)
+        c = cos[span, ..., 0]
+        s_neg, s_pos = sin[span].unbind(-1)
+        for src, dst in zip(pairs.unbind(), out.unbind(), strict=True):
+            a, b = src[span].unbind(-1)
+            torch.addcmul(a * c, b, s_neg, out=dst[span, ..., 0])
+            torch.addcmul(b * c, a, s_pos, out=dst[span, ..., 1])
+    return out.flatten(-2)
+
+
 class RopeAttention(nn.Module):
     """ViT self-attention with axial RoPE, q / k / v as one packed projection after `pack()` (checkpoint: three)."""
 
@@ -199,7 +224,7 @@ class RopeAttention(nn.Module):
         b, n, c = x.shape
         qkv = self.qkv(x).view(b, n, 3, self.heads, -1, 2)
         qk = qkv[:, :, :2]
-        qk = torch.addcmul(qk * cos, qk.flip(-1), sin).flatten(-2)  # (x0, x1) -> (x0 c - x1 s, x1 c + x0 s)
+        qk = rotate_visual_pairs(qk, cos, sin)  # (x0, x1) -> (x0 c - x1 s, x1 c + x0 s)
         v = qkv[:, :, 2].flatten(-2)
         o = F.scaled_dot_product_attention(qk[:, :, 0].transpose(1, 2), qk[:, :, 1].transpose(1, 2), v.transpose(1, 2))
         return self.o_proj(o.transpose(1, 2).reshape(b, n, c))
@@ -217,10 +242,17 @@ class ViTLayer(nn.Module):
         self.layer_norm2 = nn.LayerNorm(dim, eps=1e-6)
         self.mlp = Mlp(dim, mlp, "gelu")
 
-    def forward(self, x: torch.Tensor, cos: torch.Tensor, sin: torch.Tensor) -> torch.Tensor:
+    def forward(self, x: torch.Tensor, cos: torch.Tensor, sin: torch.Tensor, *, fuse_mlp: bool = False) -> torch.Tensor:
         """Tokens `[B, N, C]` (windowed layers: one window per batch entry, `ViT.forward` partitions)."""
         x = x + self.attention(self.layer_norm1(x), cos, sin)
-        return x + self.mlp(self.layer_norm2(x))
+        norm = self.layer_norm2(x)
+        if fuse_mlp:
+            # oneDNN applies exact GELU and the output residual in the two GEMM epilogues.
+            fc1, fc2 = self.mlp.fc1, self.mlp.fc2
+            linear = torch.ops.mkldnn._linear_pointwise
+            hidden = linear(norm.flatten(0, 1), fc1.weight, fc1.bias, "gelu", [], "none")
+            return linear.binary(hidden, x.flatten(0, 1), fc2.weight, fc2.bias, "add").reshape_as(x)
+        return x + self.mlp(norm)
 
 
 class PatchEmbeddings(nn.Module):
@@ -257,19 +289,23 @@ class ViT(nn.Module):
     ) -> None:
         """Untrained trunk."""
         super().__init__()
+        self.cpu_fused_mlp = False
         self.patch = patch
         self.embeddings = Embeddings(dim, patch, window)
         self.layer_norm = nn.LayerNorm(dim, eps=1e-6)
         self.windows = tuple(0 if i in globals_ else window for i in range(depth))
         self.layers = nn.ModuleList(ViTLayer(dim, heads, mlp, size) for size in self.windows)
 
-    def pack(self) -> None:
-        """`RopeAttention.pack` in every layer."""
+    def pack(self, *, cpu_fused_mlp: bool = False) -> None:
+        """Pack attention projections and select the CPU MLP implementation for each layer."""
+        self.cpu_fused_mlp = cpu_fused_mlp
         for m in self.modules():
             if isinstance(m, RopeAttention):
                 m.pack()
 
-    def forward(self, pixels: torch.Tensor, ropes: dict[int, tuple[torch.Tensor, torch.Tensor]]) -> torch.Tensor:
+    def forward(
+        self, pixels: torch.Tensor, ropes: dict[int, tuple[torch.Tensor, torch.Tensor]], *, allow_fused_mlp: bool = True
+    ) -> torch.Tensor:
         """`[B, 3, H, W]` normalised -> `[B, H/14, W/14, C]` (`ropes`: window size or 0 -> `rope_pairs`)."""
         proj = self.embeddings.patch_embeddings.projection
         x = proj(pixels.to(proj.weight.dtype)).permute(0, 2, 3, 1)
@@ -285,10 +321,21 @@ class ViT(nn.Module):
             return z.view(b, k, j, s, s, c).permute(0, 1, 3, 2, 4, 5).reshape(b, h * w, c)
 
         x, windowed = x.reshape(b, h * w, c), False  # the residual stays in window order between global layers
+        fuse_mlp = (
+            self.cpu_fused_mlp
+            and allow_fused_mlp
+            and x.device.type == "cpu"
+            and x.dtype == torch.float32
+            and not torch.compiler.is_compiling()
+            and torch.get_num_threads() > 1
+            and torch.backends.mkldnn.enabled
+            and not torch.is_grad_enabled()
+            and not torch.is_autocast_enabled("cpu")
+        )
         for layer, size in zip(self.layers, self.windows, strict=True):
             if bool(size) != windowed:
                 x, windowed = (part(x) if size else unpart(x)), bool(size)
-            x = layer(x, *ropes[size])
+            x = layer(x, *ropes[size], fuse_mlp=fuse_mlp)
         return (unpart(x) if windowed else x).view(b, h, w, c)
 
 
@@ -493,6 +540,12 @@ class PromptVisionLayer(nn.Module):
         self.self_attn, self.cross_attn = Attention(), Attention()
         self.mlp = Mlp(DIM, 2048, "relu")
 
+    def attend_image(self, image: torch.Tensor, position: torch.Tensor) -> torch.Tensor:
+        """Prompt-independent image self-attention and its residual."""
+        h = self.layer_norm1(image)
+        hp = h + position
+        return image + self.self_attn(hp, hp, h)
+
 
 class GeometryEncoder(nn.Module):
     """`Sam3GeometryEncoder`: exemplar boxes (if any) and a CLS token, attending to the 72 x 72 image level."""
@@ -555,13 +608,16 @@ class DetrEncoder(nn.Module):
         self.layers = nn.ModuleList(PromptVisionLayer() for _ in range(depth))
 
     def forward(
-        self, x: torch.Tensor, pos: torch.Tensor, prompt: torch.Tensor, prompt_bias: torch.Tensor | None = None
+        self,
+        x: torch.Tensor,
+        pos: torch.Tensor,
+        prompt: torch.Tensor,
+        prompt_bias: torch.Tensor | None = None,
+        first_image: torch.Tensor | None = None,
     ) -> torch.Tensor:
         """`x`, `pos` `[B, N, C]`, `prompt [B, T, C]`, `prompt_bias [B, 1, 1, T]` (padding mask) -> `[B, N, C]`."""
-        for layer in self.layers:
-            h = layer.layer_norm1(x)
-            hp = h + pos
-            x = x + layer.self_attn(hp, hp, h)
+        for i, layer in enumerate(self.layers):
+            x = first_image if i == 0 and first_image is not None else layer.attend_image(x, pos)
             x = x + layer.cross_attn(layer.layer_norm2(x), prompt, prompt, prompt_bias)
             x = x + layer.mlp(layer.layer_norm3(x))
         return x
@@ -616,14 +672,8 @@ class DetrDecoder(nn.Module):
         self.box_rpb_embed_x = DecoderMLP((2, DIM, DETR_HEADS))
         self.box_rpb_embed_y = DecoderMLP((2, DIM, DETR_HEADS))
 
-    def rpb(self, ref: torch.Tensor, h: int, w: int) -> torch.Tensor:
-        """Box relative-position bias `[B, heads, 1 + Q, h * w]` (zero row for the presence token; log mode).
-
-        In the image cross-attention's dtype: the float32 sums are rounded on store, as its `bias.to(dt)` would, without
-        a float32 bias and its copy (float16 at 1024: 50 -> 17 MB a layer, -0.6 ms a call).
-        """
-        b, q, _ = ref.shape
-        dt = self.layers[0].vision_cross_attn.q_proj.weight.dtype
+    def rpb_axes(self, ref: torch.Tensor, h: int, w: int) -> tuple[torch.Tensor, torch.Tensor]:
+        """Per-axis learned box biases before the addition over the 2-D grid."""
         xyxy = cxcywh_to_xyxy(ref)
         ch = torch.arange(0, h, device=ref.device, dtype=ref.dtype) / h
         cw = torch.arange(0, w, device=ref.device, dtype=ref.dtype) / w
@@ -636,6 +686,17 @@ class DetrDecoder(nn.Module):
 
         ey = self.box_rpb_embed_y(log(dy)).permute(0, 3, 1, 2)  # [B, heads, Q, h]
         ex = self.box_rpb_embed_x(log(dx)).permute(0, 3, 1, 2)
+        return ex, ey
+
+    def rpb(self, ref: torch.Tensor, h: int, w: int) -> torch.Tensor:
+        """Box relative-position bias `[B, heads, 1 + Q, h * w]` (zero row for the presence token; log mode).
+
+        In the image cross-attention's dtype: the float32 sums are rounded on store, as its `bias.to(dt)` would, without
+        a float32 bias and its copy (float16 at 1024: 50 -> 17 MB a layer, -0.6 ms a call).
+        """
+        b, q, _ = ref.shape
+        dt = self.layers[0].vision_cross_attn.q_proj.weight.dtype
+        ex, ey = self.rpb_axes(ref, h, w)
         m = torch.zeros(b, ey.shape[1], 1 + q, h * w, device=ref.device, dtype=dt)  # dense: SDPA's fused kernels
         dst = m[:, :, 1:].unflatten(-1, (h, w))
         if m.device.type == "mps" and dt != ey.dtype:  # Metal has no float32 -> float16 add into `out`
@@ -758,6 +819,7 @@ class MaskDecoder(nn.Module):
         encoded: torch.Tensor,
         prompt: torch.Tensor,
         prompt_bias: torch.Tensor | None = None,
+        keep: torch.Tensor | None = None,
     ) -> torch.Tensor:
         """Mask logits `[B, Q, h_0, w_0]` (`fpn` fine to coarse; `encoded` replaces the coarsest level)."""
         e = encoded + self.prompt_cross_attn(self.prompt_cross_attn_norm(encoded), prompt, prompt, prompt_bias)
@@ -765,7 +827,22 @@ class MaskDecoder(nn.Module):
         h, w = fpn[-1].shape[-2:]
         pix = self.pixel_decoder([*fpn[:-1], e.transpose(1, 2).reshape(b, c, h, w)])
         inst = self.instance_projection(pix)
-        return torch.einsum("bqc,bchw->bqhw", self.mask_embedder(queries), inst)
+        weights = self.mask_embedder(queries)
+        if keep is not None:
+            weights = weights.index_select(1, keep)
+        return torch.einsum("bqc,bchw->bqhw", weights, inst)
+
+
+class DetectorQueries(NamedTuple):
+    """Detector outputs before mask projection, shared by image and video inference."""
+
+    logits: torch.Tensor
+    presence: torch.Tensor
+    boxes: torch.Tensor
+    queries: torch.Tensor
+    encoded: torch.Tensor
+    prompt: torch.Tensor
+    bias: torch.Tensor | None
 
 
 class Sam3(nn.Module):
@@ -787,6 +864,49 @@ class Sam3(nn.Module):
         """Token ids `[B, T]` (real tokens only) -> projected text features `[B, T, 256]`."""
         return self.text_projection(self.text_encoder.text_model(ids))
 
+    def score_queries(
+        self,
+        top: torch.Tensor,
+        pos: torch.Tensor,
+        text: torch.Tensor,
+        text_valid: torch.Tensor | None = None,
+        exemplars: Exemplars | None = None,
+        *,
+        text_geometry: torch.Tensor | None = None,
+        first_image: torch.Tensor | None = None,
+    ) -> DetectorQueries:
+        """Score every query using the coarsest image level."""
+        b, _, h, w = top.shape
+        vision = top.flatten(2).transpose(1, 2).float()
+        p = pos.flatten(2).transpose(1, 2).expand(b, -1, -1)
+        geometry = text_geometry if exemplars is None else None
+        if geometry is None:
+            geometry = self.geometry_encoder(vision, p, exemplars)
+        prompt = torch.cat([text, geometry], dim=1)
+        valid = bias = None
+        box_valid = None if exemplars is None else exemplars.valid
+        if text_valid is not None or box_valid is not None:  # the CLS token is always valid: no row is fully masked
+            ones = text.new_ones(b, prompt.shape[1])
+            parts = [ones[:, : text.shape[1]] if text_valid is None else text_valid]
+            if exemplars is not None:
+                parts.append(ones[:, : exemplars.boxes.shape[1]] if box_valid is None else box_valid)
+            valid = torch.cat([*parts, ones[:, :1]], dim=1)
+            bias = mask_bias(valid)
+        dt = self.detr_encoder.layers[0].mlp.fc1.weight.dtype
+        encoded = self.detr_encoder(vision.to(dt), p.to(dt), prompt.to(dt), bias, first_image).float()
+        queries, boxes, presence = self.detr_decoder(encoded, p, prompt, (h, w), bias)
+        logits = self.dot_product_scoring(queries, prompt, valid)
+        return DetectorQueries(logits, presence, cxcywh_to_xyxy(boxes), queries, encoded, prompt, bias)
+
+    def project_masks(
+        self, state: DetectorQueries, fpn: list[torch.Tensor], keep: torch.Tensor | None = None
+    ) -> torch.Tensor:
+        """Decode the requested mask projections after the scores are known."""
+        dt = self.mask_decoder.instance_projection.weight.dtype
+        return self.mask_decoder(
+            state.queries.to(dt), [f.to(dt) for f in fpn], state.encoded.to(dt), state.prompt.to(dt), state.bias, keep
+        ).float()
+
     def detect(
         self,
         fpn: list[torch.Tensor],
@@ -796,6 +916,8 @@ class Sam3(nn.Module):
         exemplars: Exemplars | None = None,
         *,
         skip_masks_below: float | None = None,
+        text_geometry: torch.Tensor | None = None,
+        first_image: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
         """Logits `[B, Q]`, presence `[B, 1]`, boxes `[B, Q, 4]` (normalised xyxy), mask logits `[B, Q, 288, 288]`.
 
@@ -808,31 +930,22 @@ class Sam3(nn.Module):
             text: `prompt` output, `[B, T, 256]` float32.
             text_valid: `[B, T]` float32, 1 for a real token and 0 for padding after `eot`; `None`: no padding.
             exemplars: Exemplar boxes (transformers `input_boxes`), or `None`.
-            skip_masks_below: For eager scoring, return zero queries if no score exceeds this threshold.
+            skip_masks_below: For a single eager image, decode masks only for queries above this threshold.
+            text_geometry: Optional no-box geometry from a reusable embedding.
+            first_image: First image self-attention result from a reusable embedding.
         """
-        top = fpn[-1]
-        b, _, h, w = top.shape
-        vision = top.flatten(2).transpose(1, 2).float()
-        p = pos.flatten(2).transpose(1, 2).expand(b, -1, -1)
-        geometry = self.geometry_encoder(vision, p, exemplars)
-        prompt = torch.cat([text, geometry], dim=1)
-        valid = bias = None
-        box_valid = None if exemplars is None else exemplars.valid
-        if text_valid is not None or box_valid is not None:  # the CLS token is always valid: no row is fully masked
-            ones = text.new_ones(b, prompt.shape[1])
-            parts = [ones[:, : text.shape[1]] if text_valid is None else text_valid]
-            if exemplars is not None:
-                parts.append(ones[:, : exemplars.boxes.shape[1]] if box_valid is None else box_valid)
-            valid = torch.cat([*parts, ones[:, :1]], dim=1)
-            bias = mask_bias(valid)
-        dt = self.detr_encoder.layers[0].mlp.fc1.weight.dtype
-        encoded = self.detr_encoder(vision.to(dt), p.to(dt), prompt.to(dt), bias).float()
-        queries, boxes, presence = self.detr_decoder(encoded, p, prompt, (h, w), bias)
-        logits = self.dot_product_scoring(queries, prompt, valid)
-        if skip_masks_below is not None and not bool((logits.sigmoid() * presence.sigmoid() > skip_masks_below).any()):
-            masks = logits.new_empty((b, 0, *fpn[0].shape[-2:]))
-            return logits[:, :0], presence, boxes[:, :0], masks
-        dt = self.mask_decoder.instance_projection.weight.dtype
-        fpn = [f.to(dt) for f in fpn]
-        masks = self.mask_decoder(queries.to(dt), fpn, encoded.to(dt), prompt.to(dt), bias).float()
-        return logits, presence, cxcywh_to_xyxy(boxes), masks
+        state = self.score_queries(
+            fpn[-1], pos, text, text_valid, exemplars, text_geometry=text_geometry, first_image=first_image
+        )
+        logits, presence, boxes = state.logits, state.presence, state.boxes
+        keep = None
+        if skip_masks_below is not None:
+            passing = logits.sigmoid() * presence.sigmoid() > skip_masks_below
+            if logits.shape[0] == 1:
+                keep = passing[0].nonzero().flatten()
+                logits, boxes = logits.index_select(1, keep), boxes.index_select(1, keep)
+                if not len(keep):
+                    return logits, presence, boxes, logits.new_empty((1, 0, *fpn[0].shape[-2:]))
+            elif not bool(passing.any()):
+                return logits[:, :0], presence, boxes[:, :0], logits.new_empty((logits.shape[0], 0, *fpn[0].shape[-2:]))
+        return logits, presence, boxes, self.project_masks(state, fpn, keep)

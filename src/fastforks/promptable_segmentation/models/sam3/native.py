@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 
     import torch
 
-__all__ = ["detector_state", "is_native"]
+__all__ = ["detector_state", "is_native", "multiplex_state"]
 
 DETECTOR = "detector."  # native detector key prefix (the tracker's is `tracker.`)
 _DROP = re.compile(  # native detector tensors the transformers checkpoint does not have
@@ -166,3 +166,29 @@ def detector_state(state: Mapping[str, torch.Tensor]) -> dict[str, torch.Tensor]
         else:
             out[name] = tensor
     return out
+
+
+def multiplex_state(
+    state: Mapping[str, torch.Tensor],
+) -> tuple[dict[str, torch.Tensor], dict[str, torch.Tensor], dict[str, torch.Tensor]]:
+    """Select the native SAM 3.1 tracker and its two necks without copying tensor storage."""
+    tracker = {
+        k.removeprefix("tracker.model.")
+        .replace("transformer.encoder.", "memory_attention.", 1)
+        .replace(".mlp.lin1.", ".mlp.layers.0.")
+        .replace(".mlp.lin2.", ".mlp.layers.1."): v
+        for k, v in state.items()
+        if k.startswith("tracker.model.")
+    }
+
+    def neck(name: str) -> dict[str, torch.Tensor]:
+        prefix = f"detector.backbone.vision_backbone.{name}_convs."
+        out = {}
+        for k, v in state.items():
+            if k.startswith(prefix):
+                key = hf_name("backbone.vision_backbone.convs." + k.removeprefix(prefix))
+                if key is not None:
+                    out[key.removeprefix("vision_encoder.neck.")] = v
+        return out
+
+    return tracker, neck("interactive"), neck("propagation")

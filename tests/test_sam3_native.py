@@ -10,7 +10,7 @@ import torch
 
 from fastforks._core.checkpoint import load_state_dict
 from fastforks.promptable_segmentation.models.sam3.model import PREFIX
-from fastforks.promptable_segmentation.models.sam3.native import detector_state, hf_name, is_native
+from fastforks.promptable_segmentation.models.sam3.native import detector_state, hf_name, is_native, multiplex_state
 
 
 @pytest.mark.parametrize(
@@ -66,3 +66,25 @@ def test_sam3_native_file_equals_the_transformers_detector() -> None:
     assert (sorted(got.keys() - ref.keys()), sorted(ref.keys() - got.keys())) == ([], [])
     bad = [k for k, v in ref.items() if not torch.equal(got[k], v)]
     assert not bad
+
+
+def test_multiplex_tracker_and_necks_select_disjoint_native_weights() -> None:
+    weight, interactive, propagation = (torch.randn(3, 4) for _ in range(3))
+    prefix = "detector.backbone.vision_backbone."
+    state = {
+        "tracker.model.transformer.encoder.layers.2.linear1.weight": weight,
+        "tracker.model.sam_mask_decoder.transformer.layers.0.mlp.lin2.weight": weight,
+        f"{prefix}interactive_convs.1.dconv_2x2_1.bias": interactive,
+        f"{prefix}propagation_convs.1.dconv_2x2_1.bias": propagation,
+        f"{prefix}convs.1.dconv_2x2_1.bias": weight,
+    }
+    tracker, init, prop = multiplex_state(state)
+    assert set(tracker) == {
+        "memory_attention.layers.2.linear1.weight",
+        "sam_mask_decoder.transformer.layers.0.mlp.layers.1.weight",
+    }
+    assert all(t is weight for t in tracker.values())
+    key = "fpn_layers.1.scale_layers.2.bias"
+    assert init.keys() == prop.keys() == {key}
+    assert init[key] is interactive
+    assert prop[key] is propagation

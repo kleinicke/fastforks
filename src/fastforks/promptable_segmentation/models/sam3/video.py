@@ -40,11 +40,11 @@ from .net.tracker import (
     memory_position_encoding,
     rope_tables,
 )
+from .params import MAX_PTRS, history_frames
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
 
-MAX_PTRS = 16  # fixed: object pointers in memory attention (max_object_pointers_in_encoder)
 MEM_SCALE, MEM_BIAS = 20.0, -10.0  # fixed: sigmoid_scale / bias_for_mem_enc (also the mask-as-output logits)
 NO_OBJ = -1024.0  # fixed: upstream NO_OBJ_SCORE
 LOW = 288  # fixed: low-resolution mask side (prompt_encoder.mask_input_size)
@@ -126,11 +126,12 @@ class Tracker:
         dt = self.dtype
         tpos = self.m.memory_temporal_positional_encoding.to(dt)[:, 0]  # [7, 1, 64]
         mems, poss = [], []
-        for k, age in [(0, NUM_MASKMEM), *((k, t - k) for k in range(max(1, t - NUM_MASKMEM + 1), t))]:
+        history, ptr_frames = history_frames(t, n_frames)
+        for k in history:
+            age = t - k if k else NUM_MASKMEM
             mems.append(memories[k].to(dt).flatten(2).transpose(1, 2))  # [P, HW, 64]
             poss.append((self.mem_pos + tpos[age - 1]).expand(p, -1, -1))
         max_ptrs = min(n_frames, MAX_PTRS)
-        ptr_frames = [0, *(t - d for d in range(1, max_ptrs) if t - d >= 1)]  # frame 0, then the most recent first
         rel = to_device([t - k for k in ptr_frames], raw.device)
         n, split = len(ptr_frames), c // MEM_DIM
         ptrs = torch.stack([pointers[k] for k in ptr_frames])  # [n, P, 256]

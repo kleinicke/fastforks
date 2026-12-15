@@ -12,12 +12,15 @@ __all__ = [
     "GRID",
     "HEAD",
     "MASK",
+    "MAX_PTRS",
+    "NUM_MASKMEM",
     "ROI",
     "SIZE",
     "UNUSED",
     "VISUAL",
     "WINDOW",
     "Params",
+    "history_frames",
 ]
 
 SIZE = 1008  # fixed: SAM 3 input side (upstream Sam3Processor resolution)
@@ -29,6 +32,8 @@ DIM = 256  # fixed: detector width
 DETR_HEADS = 8  # fixed: heads of every 256-wide attention
 CONTEXT = 32  # fixed: SAM 3's CLIP text context length
 MASK = 288  # fixed: mask-logit side (the 4x neck level)
+NUM_MASKMEM = 7  # conditioning frame and the six most recent spatial memories
+MAX_PTRS = 16  # maximum number of object pointers in memory attention
 BOX_BUCKET = 16  # fixed: kernels pads 1-16 exemplar boxes to this count (more run without a CUDA graph)
 VISUAL = "visual"  # fixed: the text of a boxes-only prompt (upstream Sam3Processor)
 UNUSED = (  # checkpoint keys (after `detector_model.`) this port does not load
@@ -38,6 +43,13 @@ UNUSED = (  # checkpoint keys (after `detector_model.`) this port does not load
     "mask_decoder.pixel_decoder.conv_layers.2.",  # third upsampling stage: only two run for three levels
     "mask_decoder.pixel_decoder.norms.2.",
 )
+
+
+def history_frames(frame: int, n_frames: int) -> tuple[list[int], list[int]]:
+    """Collect frame zero, then spatial memories oldest first and object pointers newest first."""
+    spatial = [0, *range(max(1, frame - NUM_MASKMEM + 1), frame)]
+    pointers = [0, *range(frame - 1, max(0, frame - min(n_frames, MAX_PTRS)), -1)]
+    return spatial, pointers
 
 
 @dataclass(frozen=True)

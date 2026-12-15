@@ -92,11 +92,13 @@ class fastforks.pose.anonymize.Anonymized(builtins.object)
 class fastforks.pose.video.PoseVideo(builtins.object)
 class fastforks.promptable_segmentation._api.ConceptSegmentationModel(fastforks.promptable_segmentation._api.PromptableSegmentationModel)
 class fastforks.promptable_segmentation._api.ConceptSegmentationResult(fastforks._core.instances.Instances)
+class fastforks.promptable_segmentation._api.ConceptVideoFrame(fastforks._core.outputs.NumpyOutputs)
 class fastforks.promptable_segmentation._api.ImageEmbeddings(builtins.object)
 class fastforks.promptable_segmentation._api.InContextSegmentationModel(fastforks.promptable_segmentation._api.PromptableSegmentationModel)
 class fastforks.promptable_segmentation._api.InContextSegmentationResult(fastforks._core.outputs.MapOutputs)
 class fastforks.promptable_segmentation._api.PromptableSegmentationModel(fastforks._core.model.Model)
 class fastforks.promptable_segmentation._api.PromptableSegmentationResult(fastforks._core.outputs.MapOutputs)
+class fastforks.promptable_segmentation._api.VideoEmbeddings(builtins.object)
 class fastforks.promptable_segmentation._api.VideoSegmentationResult(fastforks._core.outputs.NumpyOutputs)
 class fastforks.promptable_segmentation.video_instances.VideoInstances(builtins.object)
 class fastforks.restoration._api.RestorationModel(fastforks._core.model.Model)
@@ -424,11 +426,13 @@ def fastforks.pose.video.PoseVideo.to_list(self) -> 'list[list[dict[str, Any]]]'
 def fastforks.promptable_segmentation.ConceptModelId(*args, **kwargs)
 def fastforks.promptable_segmentation.InContextModelId(*args, **kwargs)
 def fastforks.promptable_segmentation._api.ConceptSegmentationModel.__call__(self, image: 'ImageLike | ImageEmbeddings', *, input_points: 'PromptLike | None' = None, input_labels: 'PromptLike | None' = None, input_boxes: 'PromptLike | None' = None, input_masks: 'PromptLike | None' = None, multimask_output: 'bool' = True, text: 'str | None' = None, input_boxes_labels: 'PromptLike | None' = None, score_threshold: 'float | None' = None, threshold: 'float | None' = None) -> 'ConceptSegmentationResult'
+def fastforks.promptable_segmentation._api.ConceptSegmentationModel.concept_video(self, frames: 'Sequence[ImageLike] | np.ndarray | torch.Tensor | VideoEmbeddings', *, text: 'str', max_objects: 'int' = 16) -> 'tuple[ConceptVideoFrame, ...]'
 def fastforks.promptable_segmentation._api.ConceptSegmentationModel.example_inputs(self, height: 'int | None' = None, width: 'int | None' = None, *, batch: 'int' = 1) -> 'tuple[torch.Tensor, ...]'
 def fastforks.promptable_segmentation._api.InContextSegmentationModel.__call__(self, image: 'ImageLike | ImageEmbeddings', *, reference_images: 'ImageLike | ImageEmbeddings | Sequence[ImageLike]', reference_masks: 'PromptLike | Sequence[PromptLike]') -> 'InContextSegmentationResult'
 def fastforks.promptable_segmentation._api.PromptableSegmentationModel.__call__(self, image: 'ImageLike | ImageEmbeddings', *, input_points: 'PromptLike | None' = None, input_labels: 'PromptLike | None' = None, input_boxes: 'PromptLike | None' = None, input_masks: 'PromptLike | None' = None, multimask_output: 'bool' = True, text: 'str | None' = None, input_boxes_labels: 'PromptLike | None' = None, score_threshold: 'float | None' = None, threshold: 'float | None' = None) -> 'PromptableSegmentationResult | ConceptSegmentationResult'
 def fastforks.promptable_segmentation._api.PromptableSegmentationModel.get_image_embeddings(self, image: 'ImageLike') -> 'ImageEmbeddings'
-def fastforks.promptable_segmentation._api.PromptableSegmentationModel.video(self, frames: 'Sequence[ImageLike] | np.ndarray | torch.Tensor', *, input_points: 'PromptLike | None' = None, input_labels: 'PromptLike | None' = None, input_boxes: 'PromptLike | None' = None, input_masks: 'PromptLike | None' = None) -> 'VideoSegmentationResult'
+def fastforks.promptable_segmentation._api.PromptableSegmentationModel.get_video_embeddings(self, frames: 'Sequence[ImageLike] | np.ndarray | torch.Tensor', *, prompts: "Literal['spatial', 'text']" = 'spatial') -> 'VideoEmbeddings'
+def fastforks.promptable_segmentation._api.PromptableSegmentationModel.video(self, frames: 'Sequence[ImageLike] | np.ndarray | torch.Tensor | VideoEmbeddings', *, input_points: 'PromptLike | None' = None, input_labels: 'PromptLike | None' = None, input_boxes: 'PromptLike | None' = None, input_masks: 'PromptLike | None' = None) -> 'VideoSegmentationResult'
 def fastforks.promptable_segmentation.list_models(filter: 'str | Sequence[str]' = '*', *, exclude_filters: 'str | Sequence[str]' = (), commercial: 'Commercial | None' = None, tier: 'Tier | None' = None, family: 'str | None' = None, runnable: 'bool | None' = None) -> 'list[str]'
 def fastforks.promptable_segmentation.load(model: 'str', *, mode: 'ModeArg' = 'auto', device: 'str | torch.device | None' = None, dtype: 'Dtype | torch.dtype | None' = None, weights: 'str | os.PathLike[str] | None' = None, **options: 'object') -> 'PromptableSegmentationModel'
 def fastforks.promptable_segmentation.model_card(model: 'str') -> 'ModelCard'
@@ -948,6 +952,10 @@ field fastforks.pose.video.PoseVideo.keypoint_scores: tuple[torch.Tensor | np.nd
 field fastforks.pose.video.PoseVideo.keypoints: tuple[torch.Tensor | np.ndarray, ...]
 field fastforks.pose.video.PoseVideo.size: tuple[int, int]
 field fastforks.pose.video.PoseVideo.skeleton: tuple[tuple[int, int], ...]
+field fastforks.promptable_segmentation._api.ConceptVideoFrame.boxes_xywh: torch.Tensor
+field fastforks.promptable_segmentation._api.ConceptVideoFrame.ids: torch.Tensor
+field fastforks.promptable_segmentation._api.ConceptVideoFrame.masks: torch.Tensor
+field fastforks.promptable_segmentation._api.ConceptVideoFrame.scores: torch.Tensor
 field fastforks.promptable_segmentation._api.ImageEmbeddings.backend: Backend
 field fastforks.promptable_segmentation._api.ImageEmbeddings.features: Mapping[str, torch.Tensor]
 field fastforks.promptable_segmentation._api.ImageEmbeddings.image_size: tuple[int, int]
@@ -964,6 +972,12 @@ field fastforks.promptable_segmentation._api.PromptableSegmentationResult.masks:
 field fastforks.promptable_segmentation._api.PromptableSegmentationResult.model: str
 field fastforks.promptable_segmentation._api.PromptableSegmentationResult.options: Mapping[str, Any]
 field fastforks.promptable_segmentation._api.PromptableSegmentationResult.pred_masks: torch.Tensor
+field fastforks.promptable_segmentation._api.VideoEmbeddings.backend: Backend
+field fastforks.promptable_segmentation._api.VideoEmbeddings.features: tuple[torch.Tensor, ...]
+field fastforks.promptable_segmentation._api.VideoEmbeddings.image_size: tuple[int, int]
+field fastforks.promptable_segmentation._api.VideoEmbeddings.model: str
+field fastforks.promptable_segmentation._api.VideoEmbeddings.options: Mapping[str, Any]
+field fastforks.promptable_segmentation._api.VideoEmbeddings.prompts: Literal['spatial', 'text']
 field fastforks.promptable_segmentation._api.VideoSegmentationResult.backend: Backend
 field fastforks.promptable_segmentation._api.VideoSegmentationResult.masks: torch.Tensor
 field fastforks.promptable_segmentation._api.VideoSegmentationResult.model: str
@@ -1303,12 +1317,14 @@ name fastforks.pose.SOMAPoseResult = class fastforks.pose._api.SOMAPoseResult
 name fastforks.pose.UncertainPose3DResult = class fastforks.pose._api.UncertainPose3DResult
 name fastforks.promptable_segmentation.ConceptSegmentationModel = class fastforks.promptable_segmentation._api.ConceptSegmentationModel
 name fastforks.promptable_segmentation.ConceptSegmentationResult = class fastforks.promptable_segmentation._api.ConceptSegmentationResult
+name fastforks.promptable_segmentation.ConceptVideoFrame = class fastforks.promptable_segmentation._api.ConceptVideoFrame
 name fastforks.promptable_segmentation.ImageEmbeddings = class fastforks.promptable_segmentation._api.ImageEmbeddings
 name fastforks.promptable_segmentation.InContextSegmentationModel = class fastforks.promptable_segmentation._api.InContextSegmentationModel
 name fastforks.promptable_segmentation.InContextSegmentationResult = class fastforks.promptable_segmentation._api.InContextSegmentationResult
 name fastforks.promptable_segmentation.PromptLike
 name fastforks.promptable_segmentation.PromptableSegmentationModel = class fastforks.promptable_segmentation._api.PromptableSegmentationModel
 name fastforks.promptable_segmentation.PromptableSegmentationResult = class fastforks.promptable_segmentation._api.PromptableSegmentationResult
+name fastforks.promptable_segmentation.VideoEmbeddings = class fastforks.promptable_segmentation._api.VideoEmbeddings
 name fastforks.promptable_segmentation.VideoInstances = class fastforks.promptable_segmentation.video_instances.VideoInstances
 name fastforks.promptable_segmentation.VideoSegmentationResult = class fastforks.promptable_segmentation._api.VideoSegmentationResult
 name fastforks.restoration.CleanPlate = class fastforks.restoration.plate.CleanPlate

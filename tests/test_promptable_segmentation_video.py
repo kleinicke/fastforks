@@ -27,7 +27,8 @@ from fastforks.promptable_segmentation.models.sam2.video import (
     fill_holes,
     resize_frame,
 )
-from synth import clip, clip_prompts
+from fastforks.promptable_segmentation.models.sam3 import video31
+from synth import clip, clip_prompts, multiplex_clip
 
 
 def _fill_holes_scipy(low: np.ndarray, max_area: int = 8) -> np.ndarray:
@@ -161,6 +162,8 @@ def test_track_input_errors() -> None:
         m.video([frames[0], frames[1][:50]], **point)
     with pytest.raises(InputError, match="not both"):
         m.video(frames, input_masks=np.ones((100, 150)), **point)
+    with pytest.raises(InputError, match="non-finite"):
+        m.video(frames, input_masks=np.full((100, 150), np.nan))
     with pytest.raises(InputError, match="frame size"):
         m.video(frames, input_masks=np.ones((50, 150)))
 
@@ -195,26 +198,32 @@ def test_track_device_memory_is_bounded(mode: str) -> None:
 
 # SAM 3 tracker: `tools/golden/sam3_video.py` (transformers Sam3TrackerVideoModel, CPU float32); its own golden file,
 # so the image golden `sam3@1` keeps its hash. Bounds: 1.5 x the worst measured |diff| (CPU, GPU mean / p99).
-SAM3_VIDEO = "sam3-video@1"
 SAM3_VIDEO_SHA256 = "19d1fe1052172fb7df6a8904c8c78d6bbdadc8e99b00e664a096a9eac9df7232"
 SAM3_CPU_ATOL = {"pred_masks": 0.017, "object_score_logits": 1e-4}
 SAM3_GPU = {"portable": (0.19, 0.99), "kernels": (0.2, 1.0)}  # pred_masks |diff| (mean, p99): 1.5x measured, fp16
 
 
 def _sam3_video(mode: str, device: str) -> tuple[Any, dict[str, np.ndarray]]:
+    return _reference_video("sam3", SAM3_VIDEO_SHA256, mode, device)
+
+
+def _reference_video(
+    ref: str, sha: str, mode: str, device: str, *, dtype: str | None = None
+) -> tuple[Any, dict[str, np.ndarray]]:
+    fixture = f"{ref}-video@1"
     root = os.environ.get("FASTFORKS_GOLDEN_PATH")
-    path = Path(root or ".") / f"{SAM3_VIDEO}.npz"
+    path = Path(root or ".") / f"{fixture}.npz"
     if not root or not path.is_file():
-        pytest.skip(f"golden {SAM3_VIDEO} not available (set FASTFORKS_GOLDEN_PATH)")
-    data = path.read_bytes()
-    assert hashlib.sha256(data).hexdigest() == SAM3_VIDEO_SHA256, f"{path} does not match SAM3_VIDEO_SHA256"
-    card, variant = registry.resolve("promptable_segmentation", "sam3")
+        pytest.skip(f"golden {fixture} not available (set FASTFORKS_GOLDEN_PATH)")
+    with path.open("rb") as f:
+        assert hashlib.file_digest(f, "sha256").hexdigest() == sha, f"{path} does not match the recorded SHA-256"
+    card, variant = registry.resolve("promptable_segmentation", ref)
     try:
         registry.weights(card, variant, allow_download=False)
     except WeightsError as e:
-        pytest.skip(f"sam3: gated weights not available locally: {e}")
+        pytest.skip(f"{ref}: gated weights not available locally: {e}")
     with np.load(path) as z:
-        return promptable_segmentation.load("sam3", mode=mode, device=device), dict(z)
+        return promptable_segmentation.load(ref, mode=mode, device=device, dtype=dtype), dict(z)
 
 
 @pytest.mark.slow
@@ -242,3 +251,96 @@ def test_sam3_track_gpu_matches_reference(mode: str) -> None:
         d = (r.pred_masks.float() - torch.from_numpy(want[prefix + "pred_masks"]).view(r.pred_masks.shape)).abs()
         assert d.mean().item() <= mean, (prefix, d.mean().item())
         assert d.flatten().quantile(0.99).item() <= p99, (prefix, d.flatten().quantile(0.99).item())
+
+
+# Upstream fp32, TF32 disabled. See tools/golden/sam31_video.py.
+SAM31_VIDEO_SHA256 = "d998438b6b6be1215fcea57b5a54966032b22c67be95d21635d5b736014303e6"
+
+
+@pytest.mark.slow
+@pytest.mark.model
+@pytest.mark.parametrize(
+    ("device", "mode"),
+    [
+        ("cpu", "portable"),
+        pytest.param("cuda", "portable", marks=pytest.mark.gpu),
+        pytest.param("cuda", "kernels", marks=pytest.mark.gpu),
+    ],
+)
+def test_sam31_multiplex_matches_reference(device: str, mode: str) -> None:
+    """Single prompts, singleton point buckets and a densely packed mask batch crossing the 16-slot boundary."""
+    model, ref = _reference_video("sam3.1", SAM31_VIDEO_SHA256, mode, device)
+    for prefix, frames, prompts in _multiplex_cases():
+        got = model.video(frames, **prompts)
+        first = model.video(frames[:1], **prompts)
+        if "input_masks" in prompts:
+            binary = torch.as_tensor(prompts["input_masks"], device=device).bool()
+            for values in (binary, binary.byte() * 255, binary.float() * -2):
+                typed = model.video(frames[:1], input_masks=values)
+                for key in ("masks", "pred_masks", "object_score_logits"):
+                    torch.testing.assert_close(getattr(typed, key), getattr(first, key), rtol=0, atol=0)
+        for key in ("masks", "pred_masks", "object_score_logits"):
+            torch.testing.assert_close(getattr(first, key), getattr(got, key)[:1], rtol=0, atol=0)
+        _assert_multiplex_reference(got, ref, prefix)
+
+
+def _multiplex_cases() -> list:
+    cases = [(prefix, clip(), kw) for prefix, kw in clip_prompts().items()]
+    frames, _, centres = multiplex_clip(3)
+    cases.append(("multi3pt_", frames, {"input_points": centres[:, None].tolist(), "input_labels": [[1]] * 3}))
+    frames, masks, _ = multiplex_clip(20)
+    cases.append(("multi20_", frames, {"input_masks": masks}))
+    return cases
+
+
+def _assert_multiplex_reference(got: Any, ref: dict[str, np.ndarray], prefix: str) -> None:
+    low = np.asarray(got.pred_masks, dtype=np.float32)
+    expected = ref[prefix + "pred_masks"]
+    assert low.shape == expected.shape
+    union = ((low > 0) | (expected > 0)).sum(axis=(-1, -2))
+    intersection = ((low > 0) & (expected > 0)).sum(axis=(-1, -2))
+    iou = np.divide(intersection, union, out=np.ones_like(union, dtype=float), where=union > 0)
+    # Worst object/frame on RTX 5060 Ti: 0.979 IoU, 0.17 absolute score error.
+    assert iou.min() >= 0.97, (prefix, iou.min())
+    assert iou.mean() >= 0.995, (prefix, iou.mean())
+    np.testing.assert_allclose(
+        np.asarray(got.object_score_logits), ref[prefix + "object_score_logits"], atol=0.25, rtol=0
+    )
+    if got.masks.ndim == 4:
+        assert np.asarray(got.masks).sum(1).max() <= 1
+
+
+@pytest.mark.gpu
+def test_frame_prefetch_orders_cuda_work_on_the_callers_stream() -> None:
+    from fastforks.shared.frame_prefetch import prefetch_tensors  # noqa: PLC0415 - CUDA prefetch test
+
+    device = torch.device("cuda", torch.cuda.current_device())
+    caller = torch.cuda.Stream(device=device)
+    with torch.cuda.stream(caller):
+        source = torch.zeros((3, 4096), device=device)
+        output = torch.empty_like(source)
+        torch.cuda._sleep(25_000_000)  # delay a write to CUDA input
+        source.fill_(6)
+
+        def load(t: int) -> torch.Tensor:
+            torch.cuda._sleep(25_000_000)  # delay the worker stream's write
+            return source[t] + 1
+
+        for t, frame in enumerate(prefetch_tensors(load, len(source), device)):
+            output[t].copy_(frame)
+        assert torch.all(output == 7)
+
+
+@pytest.mark.parametrize("size", [(9, 17), (13, 19)])
+def test_supplied_masks_remove_overlap_across_batches(monkeypatch, size: tuple[int, int]) -> None:
+    masks = torch.zeros(5, 1, 9, 17)
+    masks[0, :, 1:6, 3:8] = 1
+    masks[1, :, :4, :4] = 1
+    masks[3] = masks[0]
+    masks[4, :, 2:8, 0:7] = 0.6
+    source = masks if masks.shape[-2:] == size else video31._resize(masks, size, antialias=True)
+    supplied = source > 0.5
+    exclusive = supplied & (supplied.sum(0) == 1)
+    expected = video31._resize(torch.where(exclusive, -video31.NO_OBJ, video31.NO_OBJ), (288, 288), antialias=True)
+    monkeypatch.setattr(video31, "_MASK_LOGIT_PIXELS", 2 * size[0] * size[1])
+    torch.testing.assert_close(video31.supplied_mask_logits(masks, size), expected, atol=0, rtol=0)

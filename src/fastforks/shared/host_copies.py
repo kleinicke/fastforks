@@ -28,6 +28,7 @@ class HostCopies:
         self.out = out
         self.ring: list[tuple[int, dict[str, torch.Tensor], torch.cuda.Event] | None] = [None] * depth
         self.bufs: list[dict[str, torch.Tensor]] = [{} for _ in range(depth)]
+        self.copy_stream: torch.cuda.Stream | None = None
         self.n = 0
 
     def put(self, t: int, **xs: torch.Tensor) -> None:
@@ -47,13 +48,31 @@ class HostCopies:
         done.record()
         self.ring[i] = (t, bufs, done)
 
+    def put_owned(self, t: int, **xs: torch.Tensor) -> None:
+        """Copy frame outputs on a side stream. The caller must leave their storage unmodified."""
+        first = next(iter(xs.values()))
+        if not first.is_cuda:
+            self.put(t, **xs)
+            return
+        if self.copy_stream is None:
+            self.copy_stream = torch.cuda.Stream(device=first.device)
+        stream = self.copy_stream
+        stream.wait_stream(torch.cuda.current_stream(first.device))
+        with torch.cuda.stream(stream):
+            self.put(t, **xs)
+        for x in xs.values():
+            x.record_stream(stream)
+
     def _drain(self, i: int) -> None:
         if (slot := self.ring[i]) is not None:
             t, bufs, done = slot
             done.synchronize()
-            for k, b in bufs.items():
-                self.out[k][t] = b
+            self._write_frame(t, bufs)
             self.ring[i] = None
+
+    def _write_frame(self, t: int, bufs: dict[str, torch.Tensor]) -> None:
+        for k, b in bufs.items():
+            self.out[k][t] = b
 
     def flush(self) -> None:
         """Wait for the copies in flight and write them."""
