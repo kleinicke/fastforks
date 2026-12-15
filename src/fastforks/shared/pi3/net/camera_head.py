@@ -1,4 +1,5 @@
 import torch
+from fastforks._core.small_linalg import host_linalg  # fastforks
 import torch.nn as nn
 from copy import deepcopy
 import torch.nn.functional as F
@@ -83,8 +84,12 @@ class CameraHead(nn.Module):
         if m.dim() < 3:
             m = m.reshape((-1, 3, 3))
         m_transpose = torch.transpose(torch.nn.functional.normalize(m, p=2, dim=-1), dim0=-1, dim1=-2)
-        u, s, v = torch.svd(m_transpose)
+        # fastforks: the per-frame 3 x 3 SVD on the host on integrated GPUs (the Jetson's cuSOLVER does not load)
+        host = host_linalg(m_transpose.device)
+        u, s, v = torch.svd(m_transpose.cpu() if host else m_transpose)
         det = torch.det(torch.matmul(v, u.transpose(-2, -1)))
+        if host:
+            u, v, det = (t.to(m_transpose.device) for t in (u, v, det))
         # Check orientation reflection.
         r = torch.matmul(
             torch.cat([v[:, :, :-1], v[:, :, -1:] * det.view(-1, 1, 1)], dim=2),

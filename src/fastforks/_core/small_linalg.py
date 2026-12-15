@@ -7,9 +7,30 @@ Orin, JetPack 6: `cusolverDnXsyevBatched` missing).
 
 from __future__ import annotations
 
+import functools
+
 import torch
 
 _TINY = 1e-30  # floor under a non-positive pivot: the system is reported as failed (`info`), its step is not used
+
+
+@functools.lru_cache(maxsize=8)
+def host_linalg(device: torch.device) -> bool:
+    """Whether factorisations on `device` run on the host: CUDA integrated GPUs.
+
+    On the Jetson, JetPack's cuSOLVER is older than torch's, so torch's CUDA linalg library does not load. Decided by
+    the device, not by trying the GPU first.
+    """
+    return device.type == "cuda" and torch.cuda.get_device_properties(device).is_integrated
+
+
+def det3x3(a: torch.Tensor) -> torch.Tensor:
+    """`torch.linalg.det` of `[..., 3, 3]` by cofactor expansion along the first row."""
+    return (
+        a[..., 0, 0] * (a[..., 1, 1] * a[..., 2, 2] - a[..., 1, 2] * a[..., 2, 1])
+        - a[..., 0, 1] * (a[..., 1, 0] * a[..., 2, 2] - a[..., 1, 2] * a[..., 2, 0])
+        + a[..., 0, 2] * (a[..., 1, 0] * a[..., 2, 1] - a[..., 1, 1] * a[..., 2, 0])
+    )
 
 
 def inv2x2_ex(a: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
