@@ -310,10 +310,13 @@ def stage_weights(out: Path, *, standin: bool = False) -> list[str]:
     return ids
 
 
+# `library_name: fastforks`: without it the hub takes the `kernels` tag for the huggingface/kernels library, whose
+# download counter only counts `_ops.py` requests, so the config.json HEAD of `files.count_download` never counted.
 KERNELS_CARD = """\
 ---
 license: other
 license_name: per-library
+library_name: fastforks
 tags: [cuda, kernels, fastforks, fastforks-kernels]
 ---
 # fastforks kernels
