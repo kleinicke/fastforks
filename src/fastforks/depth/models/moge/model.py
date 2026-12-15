@@ -76,8 +76,9 @@ def _nearest_index(n: int, m: int, device: torch.device | str) -> torch.Tensor:
 
 
 def _net(ctx: Context) -> MoGeNet:
-    net = MoGeNet(ctx.params.arch, ctx.params.version)
-    net.load_state_dict(ctx.state_dict(key="model", extra={}))
+    with ctx.checkpoint_build() as apply_state:
+        net = MoGeNet(ctx.params.arch, ctx.params.version)
+        apply_state(net, ctx.state_dict(key="model", extra={}))
     return net.eval()
 
 

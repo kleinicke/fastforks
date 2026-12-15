@@ -17,7 +17,6 @@ from typing import TYPE_CHECKING
 import torch
 import torch.nn.functional as F
 
-from fastforks._core.checkpoint import load_strict
 from fastforks._core.patch import base_type, override
 from fastforks._core.runner import host
 from fastforks.kernels.dpt_fused import load as load_dpt_fused
@@ -105,8 +104,9 @@ class Sam2Image(torch.nn.Module):
 
 
 def _net(ctx: Context) -> Sam2Image:
-    net = Sam2Image(ctx.params)
-    load_strict(net, ctx.state_dict(key="model"), f"{ctx.variant.ref} checkpoint", unused=VIDEO)
+    with ctx.checkpoint_build(unused=VIDEO) as apply_state:
+        net = Sam2Image(ctx.params)
+        apply_state(net, ctx.state_dict(key="model"))
     return net.eval()
 
 

@@ -92,10 +92,11 @@ def _cpu_net(ctx: Context) -> DepthAnythingV2:
     """The network on the CPU in float32; a metric head ends in a sigmoid (upstream `metric_depth` DPTHead)."""
     from fastforks.shared.depth_anything_v2 import DepthAnythingV2  # noqa: PLC0415 - torch runners only
 
-    net = DepthAnythingV2(encoder=ctx.params.arch, **_CONFIGS[ctx.params.arch])
+    with ctx.checkpoint_build() as apply_state:
+        net = DepthAnythingV2(encoder=ctx.params.arch, **_CONFIGS[ctx.params.arch])
+        apply_state(net, _state_dict(ctx))
     if ctx.params.max_depth > 0:
         net.depth_head.scratch.output_conv2[3] = nn.Sigmoid()  # the shared net's final ReLU is then a no-op
-    net.load_state_dict(_state_dict(ctx))
     return net.eval()
 
 

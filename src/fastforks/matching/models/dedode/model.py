@@ -130,11 +130,12 @@ class Matcher(nn.Module):
 def load_matcher(ctx: Context, *, kernels: bool = False) -> Matcher:
     """The matcher with the variant's weights (detector, descriptor, DINOv2 for -G), eval, on `ctx.device`."""
     p = ctx.params
-    net = Matcher(p)
-    net.detector.load_state_dict(ctx.state_dict(0), strict=True)
-    net.descriptor.load_state_dict(ctx.state_dict(1), strict=True)
-    if net.dinov2 is not None:
-        net.dinov2.load_state_dict(ctx.state_dict(2), strict=True)
+    with ctx.checkpoint_build() as apply_state:
+        net = Matcher(p)
+        apply_state(net.detector, ctx.state_dict(0))
+        apply_state(net.descriptor, ctx.state_dict(1))
+        if net.dinov2 is not None:
+            apply_state(net.dinov2, ctx.state_dict(2))
     net.eval().requires_grad_(requires_grad=False).to(ctx.device)
     if net.dinov2 is not None:
         sdpa_attention(net.dinov2)  # upstream's DINOv2 attention is `scaled_dot_product_attention`

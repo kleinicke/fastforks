@@ -26,6 +26,7 @@ RUNNERS = {"portable": Portable, "kernels": Kernels}
 from __future__ import annotations
 
 import abc
+import contextlib
 import functools
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
@@ -35,7 +36,7 @@ from fastforks._core.errors import WeightsError
 from fastforks._core.lazy import lazy
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable, Generator, Mapping
     from pathlib import Path
 
     import numpy as np
@@ -77,6 +78,39 @@ class Context:
     kernels: tuple[str, ...] = ()
     user_weights: tuple[Path, ...] | None = None
     user_state: Mapping[str, torch.Tensor] | None = None
+
+    @contextlib.contextmanager
+    def checkpoint_build(
+        self, *, unused: tuple[str, ...] = ()
+    ) -> Generator[Callable[[torch.nn.Module, Mapping[str, torch.Tensor]], None]]:
+        """Yield a strict loader for a network fully covered by its checkpoints.
+
+        On CUDA, avoid filling temporary CPU parameters before replacing them with the
+        released weights. Reject any untouched random parameter, even one the architecture
+        omits from the state dict. For other devices and user weights, keep the original
+        initialization and copy semantics. Scope this to construction and loading only.
+        """
+        from fastforks._core.checkpoint import load_strict  # noqa: PLC0415 - torch runners only
+        from fastforks._core.deferred_init import skipped_init  # noqa: PLC0415 - torch runners only
+
+        assign = self.device.type == "cuda" and self.user_weights is None and self.user_state is None
+
+        def load(module: torch.nn.Module, state: Mapping[str, torch.Tensor]) -> None:
+            if assign or unused:
+                load_strict(module, state, f"{self.variant.ref} checkpoint", unused=unused, assign=assign)
+            else:
+                module.load_state_dict(state)
+
+        if not assign:
+            yield load
+            return
+        with skipped_init() as skipped, torch.inference_mode(False):  # noqa: FBT003 - positional for dynamo
+            yield load
+        for ref, version in skipped.values():
+            param = ref()
+            if param is not None and param._version == version:  # noqa: SLF001 - see skipped_init
+                msg = f"{self.variant.ref} checkpoint left an uninitialized tensor of shape {tuple(param.shape)}"
+                raise WeightsError(msg)
 
     def drop_state(self) -> None:
         """Forget `user_state` once the runner is built: the model must not keep the read checkpoint alive."""
