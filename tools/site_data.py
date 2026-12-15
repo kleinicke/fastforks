@@ -595,12 +595,15 @@ def _example(v: Variant, rows: dict[str, dict[str, Any]]) -> dict[str, Any] | No
         return None
     _, title, credit, licence, source = examples.INPUTS[r["input"]]
     views = 2 if r["task"] in {"stereo", "flow", "multiview", "matching", "interpolation"} else 1
-    inputs = [f"/examples/inputs/{r['input']}{'-right' if i else ''}.webp" for i in range(views)]
+    views = r.get("views", views)
+    stem = r.get("input_file", r["input"])
+    inputs = [f"/examples/inputs/{stem}{'-right' if i else ''}.webp" for i in range(views)]
     return {
         "image": None if r["task"] == "classification" else f"/examples/{v.id}.webp",
         "input": {"name": r["input"], "title": title, "credit": credit, "licence": licence, "source": source},
         "inputs": inputs,
-        **{k: r[k] for k in _EXAMPLE_KEEP if k in r},
+        # Retrieval scores are cosine similarities printed in the output, not classifier probabilities.
+        **{k: r[k] for k in _EXAMPLE_KEEP if k in r and (k != "top" or r["task"] == "classification")},
     }
 
 

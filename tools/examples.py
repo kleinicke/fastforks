@@ -1,17 +1,17 @@
-"""Example outputs for the website's model cards: one fixed, freely licensed input per task through every variant.
+"""Example outputs for the website's model cards: fixed inputs suited to each task and model.
 
     python tools/examples.py TASK [REF,...] --out DIR [--mode auto] [--device cuda] [--force]
 
 Needs scikit-image (its sample images are the inputs). Writes `DIR/<ref>.webp` (the rendered output; classification
-has none, its top five are the example) and `DIR/inputs/<input>.webp`, and appends one row per ref to
+has none, its rankings are the example) and `DIR/inputs/<input>.webp`, and appends one row per ref to
 `docs/data/examples.jsonl` (latest row per ref wins): `ref`, `task`, `input`, `mode`, `dtype`, `device`, `date`, plus
-per task `top` (classification: five `[class, probability]`), `classes` (segmentation: the largest classes and their
-share of the image), `certain` (matching: share of pixels of the first view with
+per task `top` (classification: up to five `[class, probability]`), `classes` (segmentation: the largest classes and
+their share of the image), `certain` (matching: share of pixels of the first view with
 certainty above 0.5), `objects` (detection: `[class, score]` above `SCORE`) or `prompt` (promptable segmentation).
 Failures are rows with `error`. Refs that already have an image and a row are skipped unless `--force`.
 
-Inputs (see `INPUTS`): scikit-image's public-domain / CC0 photos, and its downscaled Middlebury 2014 motorcycle pair
-for stereo, flow, matching and multi-view (calibrated multi-view models get the pair's published calibration).
+See `INPUTS` for credits. Most examples use scikit-image samples. Set FASTFORKS_DATA for the hand
+image (mediapipe/Hand_-_Fingers.jpg) and TotalSegmentator CT (totalsegmentator_subset/s0013/ct.nii.gz).
 """
 
 from __future__ import annotations
@@ -166,6 +166,47 @@ INPUTS |= {
         "https://doi.org/10.5281/zenodo.6802613",
     ),
 }
+INPUTS |= {
+    "coffee-object": ("coffee", "Coffee cup and saucer on grey", "Rachel Michetti", "CC0", _SK),
+    "text-gallery": ("", "Nine sample photos ranked by a text query", _SKCRED, "public domain / CC0", _SK),
+    "aligned-face": (
+        "astronaut",
+        "Astronaut, aligned 112 px crop",
+        "NASA",
+        "public domain",
+        "https://flic.kr/p/r9qvLn",
+    ),
+    "page-curved": ("page", "Scanned page with synthetic curvature", "scikit-image", "CC0", _SK),
+    "video-pan": (
+        "astronaut",
+        "Eight-frame pan over the astronaut photo (first frame shown)",
+        "NASA",
+        "public domain",
+        "https://flic.kr/p/r9qvLn",
+    ),
+    "bars": (
+        "",
+        "Bar chart of monthly rainfall (synthetic data)",
+        "FastForks",
+        "generated",
+        "https://github.com/kleinicke/fastforks/blob/dev/v0.4.2/tools/examples.py",
+    ),
+    "page-90": ("page", "Scanned page rotated 90° clockwise", "scikit-image", "CC0", _SK),
+    "hand-photo": (
+        "",
+        "Hand and fingers",
+        "Coolgirly88, via Wikimedia Commons",
+        "public domain",
+        "https://commons.wikimedia.org/wiki/File:Hand_-_Fingers.jpg",
+    ),
+    "glands": (
+        "immunohistochemistry",
+        "Immunohistochemical staining of colonic glands",
+        "CMMI",
+        "no known copyright restrictions",
+        _SK,
+    ),
+}
 TASK_INPUT = {
     "classification": "chelsea",
     "features": "chelsea",
@@ -190,6 +231,23 @@ TASK_INPUT = {
 }
 # Variants that need a task-specific subject or text crop.
 INPUT_OF = {
+    "triposr": "coffee-object",
+    "vjepa2-vitl-fpc64-256": "video-pan",
+    "vjepa2-vitg-fpc64-256": "video-pan",
+    "rtdetrv4-l-coco": "chelsea",
+    "rtdetrv4-m-coco": "chelsea",
+    "rtdetrv4-s-coco": "chelsea",
+    "rtdetrv4-x-coco": "chelsea",
+    "uvdoc": "page-curved",
+    "docling-figure-classifier-v2.5": "bars",
+    "pplcnet-doc-ori": "page-90",
+    "cellpose-sam": "glands",
+    "mediapipe-face-landmarker": "astronaut-face",
+    "mediapipe-hand-landmarker": "hand-photo",
+    "sapiens2-normal-0.4b": "astronaut",
+    "sapiens2-normal-1b": "astronaut",
+    "sapiens2-seg-0.4b": "astronaut",
+    "sapiens2-seg-1b": "astronaut",
     "bisenet-face-parsing": "astronaut-face",
     "sapiens-seg-0.3b-goliath": "astronaut",
     "sapiens-seg-1b-goliath": "astronaut",
@@ -251,9 +309,74 @@ def _pan(img: np.ndarray, n: int, dx: int, dy: int, size: tuple[int, int]) -> li
     return [np.ascontiguousarray(img[i * dy : i * dy + h, i * dx : i * dx + w]) for i in range(n)]
 
 
+def _bars() -> np.ndarray:
+    chart = Image.new("RGB", (560, 380), "white")
+    draw = ImageDraw.Draw(chart)
+    draw.text((55, 18), "Monthly rainfall (mm)", fill="#142b44", font=_font(23))
+    for value in range(0, 101, 20):
+        y = 326 - 2.5 * value
+        draw.line((55, y, 530, y), fill="#d4dce4", width=2)
+        draw.text((45, y), str(value), anchor="rm", fill="#142b44", font=_font(16))
+    for i, (month, mm) in enumerate(
+        zip(("Jan", "Feb", "Mar", "Apr", "May", "Jun"), (38, 54, 46, 83, 91, 67), strict=True)
+    ):
+        x = i * 79 + 94
+        draw.rectangle((x - 25, 326 - 2.5 * mm, x + 25, 326), fill="#2479ba")
+        draw.text((x, 346), month, anchor="mm", fill="#142b44", font=_font(17))
+    return np.asarray(chart)
+
+
+def _curved_page() -> np.ndarray:
+    page = _up(_sk("page"), 2)
+    height, width = page.shape[:2]
+    shift = np.rint(24 * np.cos(np.linspace(-np.pi, np.pi, width))).astype(int)
+    return page[(np.arange(height)[:, None] + shift).clip(0, height - 1), np.arange(width)]
+
+
+def _coffee_object() -> np.ndarray:
+    from fastforks.multiview import object_view  # noqa: PLC0415
+
+    photo = _sk("coffee")
+    mask = Image.new("L", (photo.shape[1], photo.shape[0]))
+    draw = ImageDraw.Draw(mask)
+    draw.ellipse((76, 52, 479, 390), fill=255)  # saucer
+    draw.ellipse((173, 18, 408, 209), fill=255)  # cup
+    draw.rounded_rectangle((394, 67, 422, 124), radius=12, fill=255)  # spoon
+    return object_view(photo, alpha=np.array(mask))
+
+
+def _contact_sheet(gallery: list[np.ndarray]) -> np.ndarray:
+    canvas = Image.new("RGB", (600, 450), "#16212e")
+    for i, g in enumerate(gallery):
+        tile = Image.fromarray(g)
+        tile.thumbnail((196, 146))
+        canvas.paste(tile, (200 * (i % 3) + (200 - tile.width) // 2, 150 * (i // 3) + (150 - tile.height) // 2))
+    return np.asarray(canvas)
+
+
+def _special_input(name: str) -> np.ndarray:  # noqa: PLR0911 - one return per input kind
+    if name == "coffee-object":
+        return _coffee_object()
+    if name == "text-gallery":
+        return _contact_sheet([_sk(n) for n in GALLERY])
+    if name == "aligned-face":
+        return np.ascontiguousarray(_sk("astronaut")[52:164, 168:280])
+    if name == "page-curved":
+        return _curved_page()
+    if name == "bars":
+        return _bars()
+    if name == "page-90":
+        return np.ascontiguousarray(np.rot90(_sk("page"), -1))
+    with Image.open(DATA / "mediapipe" / "Hand_-_Fingers.jpg") as photo:
+        photo.thumbnail((MAX_WIDTH, MAX_WIDTH), Image.Resampling.LANCZOS)
+        return np.asarray(photo.convert("RGB"))
+
+
 def _images(name: str) -> list[np.ndarray]:  # noqa: PLR0911 - one return per input kind
     from skimage import data  # noqa: PLC0415  # ty: ignore[unresolved-import] - tool-only dependency
 
+    if name in {"bars", "page-90", "hand-photo", "aligned-face", "page-curved", "coffee-object", "text-gallery"}:
+        return [_special_input(name)]
     if name == "astronaut-face":
         x0, y0, x1, y1 = FACE
         return [_up(_sk("astronaut")[y0:y1, x0:x1], 2.56)]
@@ -263,6 +386,8 @@ def _images(name: str) -> list[np.ndarray]:  # noqa: PLR0911 - one return per in
         return [_up(_sk("page"), 3)[20:100]]
     if name == "coffee-pan":
         return _pan(_sk("coffee"), 2, 24, 0, (400, 576))
+    if name == "video-pan":
+        return [_up(frame, 256 / 456) for frame in _pan(_sk("astronaut"), 8, 6, 2, (456, 456))]
     if name == "astronaut-pan":
         return _pan(_sk("astronaut"), 8, 6, 2, (456, 456))
     if name == "gallery":
@@ -402,7 +527,33 @@ def _flow(model: Any, imgs: list[np.ndarray]) -> tuple[np.ndarray, dict[str, Any
     return flow_colour(_np(model(imgs[0], imgs[1]).flow)), {}
 
 
+def _mesh_views(mesh: Any) -> np.ndarray:  # noqa: ANN401
+    """Two orthographic projections of the actual vertex-coloured mesh, far triangles first."""
+    xyz = _np(mesh.vertices).copy()
+    faces = mesh.faces.cpu().numpy()
+    if not len(faces):
+        msg = "no triangles reconstructed"
+        raise ValueError(msg)
+    colours = _np(mesh.colors)[faces].mean(1).round().astype(np.uint8)
+    xyz -= (xyz.max(0) + xyz.min(0)) / 2
+    canvas = Image.new("RGB", (1280, 640), "#e8edf2")
+    draw = ImageDraw.Draw(canvas)
+    for i, angle in enumerate(np.deg2rad([10, 65])):
+        x, y, z = xyz.T
+        u = np.cos(angle) * y - np.sin(angle) * x
+        depth = np.cos(angle) * x + np.sin(angle) * y
+        xy = np.stack([u, -z], 1)
+        xy = xy * (288 / np.abs(xy).max()) + [320 + i * 640, 320]
+        triangles = xy[faces].reshape(-1, 6)
+        for j in np.argsort(depth[faces].mean(1)):
+            draw.polygon(triangles[j].tolist(), fill=tuple(colours[j].tolist()))
+    return np.asarray(canvas)
+
+
 def _multiview(model: Any, imgs: list[np.ndarray]) -> tuple[np.ndarray, dict[str, Any]]:  # noqa: ANN401
+    if model.variant.id == "triposr":
+        mesh = model(imgs).mesh
+        return _mesh_views(mesh), {"views": 1, "layout": "Two views of one reconstructed mesh"}
     runner = model._runner  # noqa: SLF001 - which cameras the model requires
     kw: dict[str, Any] = {}
     if runner.intrinsics == "required":
@@ -457,16 +608,23 @@ def _classification(model: Any, imgs: list[np.ndarray]) -> tuple[None, dict[str,
 
 
 def _features(model: Any, imgs: list[np.ndarray]) -> tuple[np.ndarray, dict[str, Any]]:  # noqa: ANN401
-    r = model(imgs[0])
+    r = model.video(imgs) if len(imgs) > 1 else model(imgs[0])
     gh, gw = r.grid
-    tokens = r.last_hidden_state[-gh * gw :].float()
+    frames = r.grid_t or 1
+    tokens = r.last_hidden_state[-frames * gh * gw :].float()
     x = tokens - tokens.mean(0)
     _, _, v = torch.linalg.svd(x, full_matrices=False)
-    pcs = _np(x @ v[:3].T).reshape(gh, gw, 3)
+    # For clips, use one PCA basis across time so the first and last token frames can be compared.
+    pcs = _np(x @ v[:3].T).reshape(frames, gh, gw, 3)
+    pcs = np.concatenate([pcs[0], pcs[-1]], 1) if frames > 1 else pcs[0]
     rgb = np.stack([np.clip(_normalise(pcs[..., i]), 0, 1) for i in range(3)], -1)
     h, w = imgs[0].shape[:2]
     small = Image.fromarray((rgb * 255).astype(np.uint8))
-    return np.asarray(small.resize((w, h), Image.Resampling.BICUBIC)), {"grid": [gh, gw]}
+    info: dict[str, Any] = {"grid": [gh, gw]}
+    if frames > 1:
+        w *= 2
+        info["layout"] = "First and last token frames of the clip, shared PCA colours"
+    return np.asarray(small.resize((w, h), Image.Resampling.BICUBIC)), info
 
 
 def _segmentation(model: Any, imgs: list[np.ndarray]) -> tuple[np.ndarray, dict[str, Any]]:  # noqa: ANN401
@@ -506,6 +664,14 @@ def _instances(
 def _detection(model: Any, imgs: list[np.ndarray]) -> tuple[np.ndarray, dict[str, Any]]:  # noqa: ANN401
     vocab = model.open_vocabulary
     r = model(imgs[0], text=OPEN_VOCAB) if vocab else model(imgs[0])
+    if model.variant.id == "cellpose-sam":
+        # Boxes and labels obscure a dense microscopy field. Colour each accepted mask instead.
+        out = imgs[0].copy()
+        keep = np.flatnonzero(_np(r.scores) >= SCORE)
+        for i in keep:
+            mask = _np(r.masks[i]) > 0
+            out[mask] = 0.4 * out[mask] + 0.6 * np.asarray(palette(int(i)))
+        return out, {"layout": f"{len(keep)} cell masks, coloured by instance"}
     out, objects = _instances(imgs[0], r, _np(r.scores) >= SCORE)
     return out, {"objects": objects, **({"prompt": "text " + ", ".join(f'"{t}"' for t in OPEN_VOCAB)} if vocab else {})}
 
@@ -518,12 +684,13 @@ def _promptable(model: Any, imgs: list[np.ndarray]) -> tuple[np.ndarray, dict[st
         r = model(imgs[0], text=CONCEPT)
         out, objects = _instances(imgs[0], r, _np(r.scores) >= SCORE, CONCEPT)
         return out, {"prompt": f'text "{CONCEPT}"', "objects": objects}
-    r = model(imgs[0], input_points=[list(POINT)], input_labels=[1])
+    point = (290.0, 150.0) if model.variant.id == "edgetam" else POINT
+    r = model(imgs[0], input_points=[list(point)], input_labels=[1])
     best = int(torch.argmax(r.iou_scores))
     out = _blend(imgs[0], _np(r.masks[best]) > 0, (64, 160, 255), 0.55)
     pil = Image.fromarray(out)
     draw = ImageDraw.Draw(pil)
-    x, y = POINT
+    x, y = point
     draw.ellipse((x - 7, y - 7, x + 7, y + 7), fill=(255, 220, 0), outline=(0, 0, 0), width=2)
     return np.asarray(pil), {"prompt": "one foreground point", "iou": round(float(r.iou_scores[best]), 3)}
 
@@ -654,8 +821,11 @@ def _degrade(ref: str, scale: int, face: bool) -> tuple[np.ndarray, np.ndarray, 
     return clean, small, "astronaut-lowres", {}
 
 
-def _restoration(model: Any, imgs: list[np.ndarray]) -> tuple[np.ndarray, dict[str, Any]]:  # noqa: ANN401, ARG001 - the clean image is built from the variant
+def _restoration(model: Any, imgs: list[np.ndarray]) -> tuple[np.ndarray, dict[str, Any]]:  # noqa: ANN401
     ref = model.variant.id
+    if ref == "uvdoc":
+        rectified = _np(model(imgs[0]).image).transpose(1, 2, 0)
+        return _rgb(rectified), {"layout": "rectified document"}
     face = any(k in ref for k in ("gfpgan", "codeformer"))
     _clean, low, name, kw = _degrade(ref, model.scale, face)
     if name == "astronaut-lowres" and model.scale in (2, 4):
@@ -672,9 +842,43 @@ def _restoration(model: Any, imgs: list[np.ndarray]) -> tuple[np.ndarray, dict[s
     }
 
 
+def _ranked(model: Any, image: np.ndarray) -> tuple[np.ndarray, dict[str, Any]]:  # noqa: ANN401
+    from fastforks.retrieval import top_k  # noqa: PLC0415
+
+    if model.variant.id.endswith("-text"):
+        prompt = "a cup of coffee on a table"
+        query = model.encode_text(prompt)
+        gallery = [_sk(n) for n in GALLERY]
+        names = GALLERY
+    else:
+        # Measure stability on one aligned crop, without assigning anyone an identity.
+        prompt = "Same face crop under different degradations"
+        query = model(image).descriptor
+        names = ["greyscale", "mirrored", "low resolution"]
+        gallery = [_rgb(image.mean(2).astype(np.uint8)), np.ascontiguousarray(image[:, ::-1]), _up(_up(image, 0.25), 4)]
+    descriptors = torch.stack([model(g).descriptor for g in gallery])
+    scores, indices = top_k(query, descriptors, k=3)
+    canvas = Image.new("RGB", (630, 248), "#16212e")
+    draw = ImageDraw.Draw(canvas)
+    draw.text((16, 13), prompt, fill="white", font=_font(20))
+    top = []
+    for rank, (i, score) in enumerate(zip(indices[0].tolist(), scores[0].tolist(), strict=True)):
+        tile = Image.fromarray(gallery[i])
+        tile.thumbnail((200, 150))
+        x = 210 * rank
+        canvas.paste(tile, (x + (210 - tile.width) // 2, 46 + (150 - tile.height) // 2))
+        draw.text(
+            (x + 105, 220), f"{names[i].replace('_', ' ')}  {score:.3f}", anchor="mm", fill="white", font=_font(16)
+        )
+        top.append([names[i], round(score, 3)])
+    return np.asarray(canvas), {"top": top, "prompt": prompt, "layout": "Top three by cosine similarity"}
+
+
 def _retrieval(model: Any, imgs: list[np.ndarray]) -> tuple[np.ndarray, dict[str, Any]]:  # noqa: ANN401
     from fastforks.retrieval import top_k  # noqa: PLC0415
 
+    if model.variant.id.endswith("-text") or model.variant.id.startswith("lvface-"):
+        return _ranked(model, imgs[0])
     gallery = [_sk(n) for n in GALLERY]
     q = model(imgs[0]).descriptor
     db = torch.stack([model(g).descriptor for g in gallery])
@@ -844,6 +1048,8 @@ def _volume(model: Any, imgs: list[np.ndarray]) -> tuple[np.ndarray, dict[str, A
     ]
     return out, {
         **extra,
+        # The slices are chosen from each prediction. Never overwrite another model's matching input.
+        "input_file": f"ct-s0013-{model.variant.id}",
         "_inputs": [plain],
         "classes_litres": top,
         "labels_found": len(ids),
@@ -894,14 +1100,26 @@ def _done() -> set[str]:
 
 def _inputs_for(task: str, ref: str) -> tuple[str, list[np.ndarray]]:
     name = INPUT_OF.get(ref, TASK_INPUT[task])
+    if task == "retrieval":
+        if ref.endswith("-text"):
+            name = "text-gallery"
+        elif ref.startswith("lvface-"):
+            name = "aligned-face"
     return name, _images(name)
 
 
 def _save_inputs(out: Path, name: str, imgs: list[np.ndarray]) -> None:
-    for i, img in enumerate(imgs[:2]):
+    for i, img in enumerate(imgs[:1] if name == "video-pan" else imgs[:2]):
         target = out / "inputs" / f"{name}{'-right' if i else ''}.webp"
         if not target.exists():
             _save(img, target)
+
+
+def _variant_ids(task: str, refs: str) -> list[str]:
+    """Use the same checkpoint ids as site_data even for a short architecture name or a revision pin."""
+    from fastforks._core import registry  # noqa: PLC0415
+
+    return list(dict.fromkeys(registry.resolve(task, ref.strip())[1].id for ref in refs.split(",")))
 
 
 def main() -> int:
@@ -917,7 +1135,7 @@ def main() -> int:
 
     start = time.monotonic()
     api = importlib.import_module(f"fastforks.{a.task}")
-    refs = a.refs.split(",") if a.refs else api.list_models()
+    refs = _variant_ids(a.task, a.refs) if a.refs else api.list_models()
     done = _done()
     inflight = a.out / f".inflight-{a.task}"
     if inflight.exists():  # the previous step was killed (time limit) on this variant: record it, do not retry
@@ -947,8 +1165,9 @@ def main() -> int:
             model = api.load(ref, mode=a.mode, device=a.device)
             with torch.inference_mode():
                 img, extra = RENDER[a.task](model, imgs)
+            stem = extra.get("input_file", extra.get("input", name))
             for i, inp in enumerate(extra.pop("_inputs", [])):
-                _save(inp, a.out / "inputs" / f"{extra.get('input', name)}{'-right' if i else ''}.webp")
+                _save(inp, a.out / "inputs" / f"{stem}{'-right' if i else ''}.webp")
             if img is not None:
                 _save(img, target)
             row |= {"mode": model.backend.mode, "dtype": str(model.backend.dtype), **extra}

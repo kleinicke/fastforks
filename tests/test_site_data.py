@@ -666,3 +666,35 @@ def test_speed_scene_uses_visible_rows_and_retains_conflicting_timings(monkeypat
     (profile,) = site_data._speed(variant, card.task, source)["inputs"]
     assert "mixed_scenes" not in profile
     assert profile["scene"] == "synthetic"
+
+
+def test_classifier_examples_resolve_aliases_and_have_no_output_image():
+    import examples  # noqa: PLC0415
+
+    _, v = registry.resolve("classification", "alexnet")
+    assert examples._variant_ids("classification", f"alexnet, {v.id},{v.ref}") == [v.id]
+    ex = site_data._example(v, site_data._examples())
+    assert ex
+    assert ex["image"] is None
+    assert len(ex["top"]) == 5
+    assert ex["inputs"] == ["/examples/inputs/chelsea.webp"]
+
+
+def test_example_input_views_and_slices():
+    def example(task, ref, name, **extra):
+        _, variant = registry.resolve(task, ref)
+        row = {"task": task, "input": name, **extra}
+        result = site_data._example(variant, {ref: row})
+        assert result
+        return result
+
+    obj = example("multiview", "triposr", "coffee-object", views=1)
+    assert obj["inputs"] == ["/examples/inputs/coffee-object.webp"]
+    pair = example("multiview", "pi3x", "motorcycle")
+    assert pair["inputs"] == ["/examples/inputs/motorcycle.webp", "/examples/inputs/motorcycle-right.webp"]
+    scan = example("volume", "totalsegmentator-v3-total", "ct-s0013", input_file="ct-s0013-totalsegmentator-v3-total")
+    assert scan["inputs"] == ["/examples/inputs/ct-s0013-totalsegmentator-v3-total.webp"]
+    assert scan["input"]["licence"] == "CC-BY-4.0"
+    ranked = example("retrieval", "clip-b16-openai-text", "text-gallery", top=[["coffee", 0.3]])
+    assert ranked["image"]
+    assert "top" not in ranked
