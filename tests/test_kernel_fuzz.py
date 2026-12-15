@@ -1701,3 +1701,29 @@ def test_conv_dilated(dev, seed):
             got = cnn_kernels.conv_ep(conv, a, s, t, act, r=rr)
             assert got.shape == want.shape
             assert bool(((got.float() - want).abs() <= tol).all()), (n, c, k, ks, dil, pad, stride, h, w, act)
+
+
+def test_torch_resize_table_stream_and_capture(dev):
+    table = torch_resize._table
+    cache = torch_resize._stream_table
+    cache.cache_clear()
+    a, b = torch.cuda.Stream(device=dev), torch.cuda.Stream(device=dev)
+    with torch.cuda.stream(a):
+        weights, _, _ = table(931, 257, torch.float32, dev)
+    with torch.cuda.stream(b):
+        other, _, _ = table(931, 257, torch.float32, dev)
+    torch.cuda.synchronize(dev)
+    assert weights.data_ptr() != other.data_ptr()
+    assert torch.equal(weights, other)
+    graph = torch.cuda.CUDAGraph()
+    before = cache.cache_info()
+    with torch.cuda.graph(graph, stream=b):
+        recorded, _, _ = table(931, 257, torch.float32, dev)
+        result = recorded.clone()
+    assert cache.cache_info() == before
+    for width in range(500, 500 + torch_resize._TABLE_CACHE_SIZE + 1):
+        table(width, 257, torch.float32, dev)
+    assert cache.cache_info().currsize == torch_resize._TABLE_CACHE_SIZE
+    graph.replay()
+    torch.cuda.synchronize(dev)
+    assert torch.equal(result, weights)
