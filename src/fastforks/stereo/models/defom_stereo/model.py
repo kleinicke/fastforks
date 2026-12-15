@@ -43,8 +43,9 @@ def _skeleton(ctx: Context, *, mixed_precision: bool = False) -> DEFOMStereo:
 
 
 def _net(ctx: Context, *, mixed_precision: bool = False) -> DEFOMStereo:
-    net = _skeleton(ctx, mixed_precision=mixed_precision)
-    net.load_state_dict(ctx.state_dict())
+    with ctx.checkpoint_build() as apply_state:
+        net = _skeleton(ctx, mixed_precision=mixed_precision)
+        apply_state(net, ctx.state_dict())
     return net.to(ctx.device)
 
 

@@ -12,7 +12,7 @@ fused `deform_conv` kernel (fp32 sampling and accumulation, no column buffer).
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import torch
 import torch.nn.functional as F
@@ -31,12 +31,16 @@ from .net.modules.aspp import _ASPPModuleDeformable
 from .params import Params
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+    from contextvars import ContextVar
+
     from fastforks.matting._runner import Context
 
 
 def _cpu_net(ctx: Context) -> BiRefNet:
-    net = BiRefNet(ctx.params.backbone)
-    net.load_state_dict(ctx.state_dict())
+    with ctx.checkpoint_build() as apply_state:
+        net = BiRefNet(ctx.params.backbone)
+        apply_state(net, ctx.state_dict())
     return net.eval()
 
 
@@ -140,12 +144,14 @@ class Kernels(_Matting):
                 m._w, m._s, m._t = (v.to(ctx.device) for v in (m._w, m._s, m._t))  # noqa: SLF001
 
     def _net(self, x: torch.Tensor) -> torch.Tensor:
-        token = INTERPOLATE.set(bilinear_cl.interpolate)
+        # The decoder only calls the common bilinear subset of the two signatures.
+        resize = cast("ContextVar[Callable[..., torch.Tensor]]", INTERPOLATE)
+        token = resize.set(bilinear_cl.interpolate)
         try:
             with fp16_accumulate():  # the Swin qkv / projection GEMMs
                 return self.net(x)[-1]
         finally:
-            INTERPOLATE.reset(token)
+            resize.reset(token)
 
 
 RUNNERS = {

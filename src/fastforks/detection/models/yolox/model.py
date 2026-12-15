@@ -179,8 +179,9 @@ class Kernels(Portable):
 
 def _network(ctx: Context) -> YOLOX:
     """The float32 CPU network with the checkpoint, its batch norms folded."""
-    net = YOLOX(ctx.params)
-    net.load_state_dict(convert(ctx.state_dict(key="model", strip="")))
+    with ctx.checkpoint_build() as apply_state:
+        net = YOLOX(ctx.params)
+        apply_state(net, convert(ctx.state_dict(key="model", strip="")))
     return net.eval()
 
 

@@ -113,7 +113,7 @@ def pad_refiner_width(refiner: ConvRefiner) -> None:
     6 % of the 768x1024 time); the extra channels stay zero (zero weights and biases, ReLU(0) = 0), so the output
     is unchanged.
     """
-    width = refiner.block1[0].in_channels
+    width = cast("nn.Conv2d", refiner.block1[0]).in_channels
     pad = -width % 8
     if not pad:
         return
@@ -135,7 +135,8 @@ def pad_refiner_width(refiner: ConvRefiner) -> None:
         conv.out_channels = out
 
     for block in (refiner.block1, *refiner.hidden_blocks):
-        dw, pw = block[0], block[3]
+        layers = cast("nn.Sequential", block)
+        dw, pw = cast("nn.Conv2d", layers[0]), cast("nn.Conv2d", layers[3])
         widen(dw, rows=w)
         dw.groups = w
         dw.in_channels = w
@@ -159,10 +160,11 @@ class Portable(Runner):
                 f"not {p.coarse_size}, {p.fine_size}"
             )
             raise ValueError(msg)
-        net = RoMa(dinov2())
-        sd = ctx.state_dict(0) | {f"encoder.dinov2.{k}": v for k, v in ctx.state_dict(1).items()}
-        check_fits(net.state_dict(), sd, f"{ctx.variant.ref} checkpoints")
-        net.load_state_dict(sd)
+        with ctx.checkpoint_build() as apply_state:
+            net = RoMa(dinov2())
+            sd = ctx.state_dict(0) | {f"encoder.dinov2.{k}": v for k, v in ctx.state_dict(1).items()}
+            check_fits(net.state_dict(), sd, f"{ctx.variant.ref} checkpoints")
+            apply_state(net, sd)
         net.eval().requires_grad_(requires_grad=False).to(ctx.device)
         if ctx.dtype == "float16":
             amp = torch.float16
@@ -202,7 +204,8 @@ class Kernels(Portable):
                 refiner.correlate = correlate_roma1
         if ctx.device.type == "cuda":
             for refiner in self.net.decoder.conv_refiner.values():
-                pad_refiner_width(refiner)
+                if isinstance(refiner, ConvRefiner):
+                    pad_refiner_width(refiner)
         vit = cast("DinoVisionTransformer", self.net.encoder.dinov2)
         use_fast_vit(vit, attn="hh", cache_pos=False)  # upstream: the fp16 table
 

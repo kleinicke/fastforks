@@ -81,14 +81,15 @@ class Context:
 
     @contextlib.contextmanager
     def checkpoint_build(
-        self, *, unused: tuple[str, ...] = ()
+        self, *, unused: tuple[str, ...] = (), checked: bool = False
     ) -> Generator[Callable[[torch.nn.Module, Mapping[str, torch.Tensor]], None]]:
         """Yield a strict loader for a network fully covered by its checkpoints.
 
         On CUDA, avoid filling temporary CPU parameters before replacing them with the
         released weights. Reject any untouched random parameter, even one the architecture
         omits from the state dict. For other devices and user weights, keep the original
-        initialization and copy semantics. Scope this to construction and loading only.
+        initialization and copy semantics. Use `checked` to retain `load_strict` checks
+        on those paths too. Scope this to construction and loading only.
         """
         from fastforks._core.checkpoint import load_strict  # noqa: PLC0415 - torch runners only
         from fastforks._core.deferred_init import skipped_init  # noqa: PLC0415 - torch runners only
@@ -96,7 +97,7 @@ class Context:
         assign = self.device.type == "cuda" and self.user_weights is None and self.user_state is None
 
         def load(module: torch.nn.Module, state: Mapping[str, torch.Tensor]) -> None:
-            if assign or unused:
+            if assign or checked or unused:
                 load_strict(module, state, f"{self.variant.ref} checkpoint", unused=unused, assign=assign)
             else:
                 module.load_state_dict(state)

@@ -20,7 +20,6 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from fastforks._core.checkpoint import load_strict
 from fastforks._core.half import fp16_accumulate, fp32_accumulate, graph_sized
 from fastforks.retrieval._runner import Forward, Runner, scale
 from fastforks.shared import mlx_wrap
@@ -139,8 +138,9 @@ def _skeleton(p: Params) -> LVFaceNet:
 
 def _network(ctx: Context) -> LVFaceNet:
     """The upstream network with the checkpoint (float32, CPU)."""
-    net = _skeleton(ctx.params)
-    load_strict(net, ctx.state_dict(), f"{ctx.variant.ref} checkpoint")
+    with ctx.checkpoint_build(checked=True) as apply_state:
+        net = _skeleton(ctx.params)
+        apply_state(net, ctx.state_dict())
     return net.eval()
 
 

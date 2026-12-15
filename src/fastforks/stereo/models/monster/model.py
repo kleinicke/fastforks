@@ -35,8 +35,9 @@ def _skeleton(ctx: Context) -> Monster:
 
 
 def _net(ctx: Context) -> Monster:
-    net = _skeleton(ctx)
-    net.load_state_dict(ctx.state_dict())
+    with ctx.checkpoint_build() as apply_state:
+        net = _skeleton(ctx)
+        apply_state(net, ctx.state_dict())
     return net.to(ctx.device)
 
 

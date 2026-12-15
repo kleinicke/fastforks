@@ -149,3 +149,18 @@ def test_checkpoint_build_rejects_unfilled_and_missing_parameters():
         _net = torch.nn.Linear(3, 3)
     with pytest.raises(CheckpointMismatchError, match="bias"), _build_context().checkpoint_build() as load:
         load(torch.nn.Linear(3, 3), {"weight": torch.eye(3)})
+
+
+@pytest.mark.parametrize("device", ["cpu", "cuda"])
+def test_checked_checkpoint_build_keeps_user_weight_checks(device):
+    from fastforks._core.errors import CheckpointMismatchError  # noqa: PLC0415
+
+    ctx = _build_context(device, user_state={})
+    w = torch.eye(3)
+    with ctx.checkpoint_build(checked=True) as load:
+        net = torch.nn.Linear(3, 3, bias=False)
+        load(net, {"net.weight": w})
+    assert net.weight.data_ptr() != w.data_ptr()
+    assert torch.equal(net.weight, w)
+    with pytest.raises(CheckpointMismatchError, match="bias"), ctx.checkpoint_build(checked=True) as load:
+        load(torch.nn.Linear(3, 3), {"weight": w})
