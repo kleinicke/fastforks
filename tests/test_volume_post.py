@@ -46,6 +46,36 @@ def test_components_match_scipy(connectivity):
     assert not bool(parts[~torch.as_tensor(mask)].any())
 
 
+@pytest.mark.parametrize("connectivity", [6, 18, 26])
+@pytest.mark.parametrize("shape", [(1, 21, 33), (9, 1, 13), (11, 13, 1), (6, 9, 14)])
+def test_run_labels_match_raster_order_on_strided_masks(connectivity, shape):
+    ndimage = pytest.importorskip("scipy.ndimage")
+    rng = np.random.default_rng(connectivity)
+    structure = ndimage.generate_binary_structure(3, {6: 1, 18: 2, 26: 3}[connectivity])
+    for density in (0.05, 0.4, 0.9, 1.0):
+        mask = torch.from_numpy(rng.random(shape[::-1]) < density).permute(2, 1, 0)
+        ref, count = ndimage.label(mask.numpy(), structure)
+        sizes = np.bincount(ref.ravel())[1:]
+        rank = np.zeros(count + 1, np.int32)
+        rank[np.argsort(-sizes, kind="stable") + 1] = np.arange(1, count + 1)
+        np.testing.assert_array_equal(volume.connected_components(mask, connectivity).numpy(), rank[ref])
+
+
+def test_run_boundaries_and_bridges():
+    # The first long run joins three islands. Opposite edges of adjacent rows and slices must never wrap.
+    mask = np.zeros((2, 4, 9), bool)
+    mask[0, 0, ::4] = True
+    mask[0, 1, :] = True
+    mask[0, 3, 2] = mask[1, 0, 2] = mask[1, 2, -1] = mask[1, 3, 0] = True
+    parts = volume.connected_components(mask, 6)
+    assert parts[0, 0, ::4].tolist() == [1, 1, 1]
+    assert parts[0, 1].tolist() == [1] * 9
+    assert parts[0, 3, 2] == 2
+    assert parts[1, 0, 2] == 3
+    assert parts[1, 2, -1] == 4
+    assert parts[1, 3, 0] == 5
+
+
 def test_components_long_snake_and_errors():
     mask = np.zeros((3, 40, 40), bool)
     mask[1, ::2, :] = True  # rows joined at alternating ends: one part with a path of ~800 voxels
