@@ -11,7 +11,7 @@
 | software | JetPack 6 (L4T 36.4.7), torch 2.11, CUDA 12.6 kernels, cuDNN 9.3 |
 | torch (rows) | 2.11.0 |
 | measured | 2026-12-13 to 2026-12-16 |
-| rows | 604 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
+| rows | 614 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -47,6 +47,7 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | [`hitnet-middlebury-d400`](../models/stereo.md#hitnet) | 1371 | – | 397 | 3.5x | 1701 / 3220 | 1207 / 1600 |
 | [`igev-plusplus-sceneflow`](../models/stereo.md#igev_plusplus) | 7317 | – | 3186 | 2.3x | 1562 / 2122 | 963 / 1476 |
 | [`igev-stereo-sceneflow`](../models/stereo.md#igev_stereo) | 4892 | – | 2292 | 2.1x | 1205 / 1484 | 803 / 1162 |
+| [`las2-m`](../models/stereo.md#las2) | 285 | – | 146 | 2.0x | 552 / 624 | 235 / 370 |
 | [`las2-s`](../models/stereo.md#las2) | 226 | – | 107 | 2.1x | 535 / 606 | 226 / 354 |
 | [`mocha-v1-sceneflow`](../models/stereo.md#mocha_stereo) | 7739 | – | 3899 | 2.0x | 1603 / 1924 | 1376 / 1686 |
 | [`monster-plusplus-mix-all`](../models/stereo.md#monster_plusplus) | 12623 | – | 5043 | 2.5x | 2165 / 2604 | 1856 / 2166 |
@@ -133,8 +134,8 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | [`repvit_m0_9.dist_450e_in1k`](../models/classification.md#repvit) | 25.8 | 2.94 | 8.8x | 22 / 36 | 22 / 40 |
 | [`repvit_m1_0.dist_300e_in1k`](../models/classification.md#repvit) | 26.5 | 3.08 | 8.6x | 25 / 40 | 25 / 42 |
 | [`repvit_m1_0.dist_450e_in1k`](../models/classification.md#repvit) | 26.6 | 3.07 | 8.6x | 25 / 40 | 25 / 42 |
-| [`repvit_m1_1.dist_300e_in1k`](../models/classification.md#repvit) | 24.7 | 14.4 | 1.7x | 28 / 44 | 28 / 42 |
-| [`repvit_m1_1.dist_450e_in1k`](../models/classification.md#repvit) | 25.1 | 14.5 | 1.7x | 28 / 44 | 28 / 42 |
+| [`repvit_m1_1.dist_300e_in1k`](../models/classification.md#repvit) | 24.7 | 3.04 | 8.1x | 28 / 44 | 28 / 46 |
+| [`repvit_m1_1.dist_450e_in1k`](../models/classification.md#repvit) | 25.1 | 3.07 | 8.2x | 28 / 44 | 28 / 46 |
 | [`resnet18.tv_in1k`](../models/classification.md#resnet) | 7.22 | 2.29 | 3.2x | 38 / 74 | 35 / 98 |
 | [`shufflenet_v2_x1_0.tv_in1k`](../models/classification.md#shufflenetv2) | 17.9 | 3.15 | 5.7x | 16 / 28 | 32 / 58 |
 | [`shvit_s1.in1k`](../models/classification.md#shvit) | 29.0 (golden fail) | 2.48 | – | – | 24 / 46 |
@@ -144,6 +145,7 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | [`starnet_s3.in1k`](../models/classification.md#starnet) | 21.0 | 2.85 | 7.4x | 24 / 42 | 24 / 48 |
 | [`starnet_s4.in1k`](../models/classification.md#starnet) | 27.6 | 3.47 | 8.0x | 27 / 44 | 27 / 48 |
 | [`swin_base_patch4_window7_224.ms_in22k_ft_in1k`](../models/classification.md#swin) | 48.1 | 11.4 | 4.2x | 196 / 292 | 204 / 240 |
+| [`tiny_vit_11m_224.dist_in22k_ft_in1k`](../models/classification.md#tinyvit) | 21.6 | 4.31 | 5.0x | 42 / 66 | 38 / 66 |
 | [`tiny_vit_5m_224.dist_in22k_ft_in1k`](../models/classification.md#tinyvit) | 21.3 | 3.95 | 5.4x | 29 / 44 | 26 / 62 |
 | [`vgg16.tv_in1k`](../models/classification.md#vgg) | 11.8 | 9.68 | 1.2x | 289 / 656 | 287 / 656 |
 | [`vit_base_patch16_224.augreg2_in21k_ft_in1k`](../models/classification.md#vit) | 14.3 | 8.58 | 1.7x | 191 / 348 | 188 / 232 |
@@ -250,6 +252,7 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | model | time (ms): portable fp16 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, allocated / reserved, fastest dtype): portable | kernels |
 |---|---|---|---|---|---|
 | [`deim-n-coco`](../models/detection.md#dfine) | 48.2 | 9.83 | 4.9x | 69 / 92 | 41 / 90 |
+| [`deim-s-coco`](../models/detection.md#dfine) | 55.1 | 16.2 | 3.4x | 85 / 126 | 82 / 120 |
 | [`detr-r101-coco`](../models/detection.md#detr) | 124 | 66.8 | 1.9x | 298 / 358 | 217 / 254 |
 | [`detr-r50-coco`](../models/detection.md#detr) | 87.8 | 42.3 | 2.1x | 261 / 320 | 180 / 218 |
 | [`dfine-m-coco`](../models/detection.md#dfine) | 68.1 | 24.3 | 2.8x | 107 / 144 | 100 / 142 |
@@ -452,7 +455,7 @@ Note: the card has no kernels mode.
 |---|---|---|---|---|---|---|---|
 | [`flowformer-small-chairs`](../models/flow.md#flowformer) | 77061 | – | 10829 | – | 7.1x | 1679 / 4486 | 1190 / 1776 |
 | [`flowformer-small-sintel`](../models/flow.md#flowformer) | 34808 | – | 10808 | – | 3.2x | 1531 / 4262 | 1190 / 1776 |
-| [`flowformer-small-things`](../models/flow.md#flowformer) | 77076 | – | 10818 | – | 7.1x | 1680 / 3688 | 1190 / 1776 |
+| [`flowformer-small-things`](../models/flow.md#flowformer) | 34794 | – | 10818 | – | 3.2x | 1527 / 3464 | 1190 / 1776 |
 | [`flowseek-t`](../models/flow.md#flowseek) | – | 2303 | – | 1249 | 1.8x | 2132 / 2674 | 744 / 1216 |
 | [`gmflow-scale1-mixdata`](../models/flow.md#gmflow) | – | 2452 | – | 1265 | 1.9x | 1935 / 2538 | 556 / 650 |
 | [`gmflow-scale1-things`](../models/flow.md#gmflow) | – | 2452 | – | 1266 | 1.9x | 1935 / 2538 | 556 / 650 |
@@ -469,6 +472,8 @@ Note: the card has no kernels mode.
 | [`memflow-sintel`](../models/flow.md#memflow) | – | 7971 | – | 4008 | 2.0x | 1982 / 2488 | 1826 / 2232 |
 | [`memfof`](../models/flow.md#memfof) | – | 2253 | – | 1375 | 1.6x | 1546 / 1962 | 732 / 960 |
 | [`neuflow-v2`](../models/flow.md#neuflow_v2) | – | 417 | – | 341 | 1.2x | 2307 / 2674 | 468 / 640 |
+| [`neuflow-v2-sintel`](../models/flow.md#neuflow_v2) | – | 418 | – | 335 | 1.2x | 2307 / 2674 | 468 / 640 |
+| [`neuflow-v2-things`](../models/flow.md#neuflow_v2) | – | 417 | – | 341 | 1.2x | 2307 / 2674 | 468 / 640 |
 | [`raft-large`](../models/flow.md#raft) | – | 3061 | – | 461 | 6.6x | 1890 / 2260 | 330 / 354 |
 | [`raft-large-kitti`](../models/flow.md#raft) | – | 3061 | – | 459 | 6.7x | 1890 / 2260 | 330 / 354 |
 | [`raft-large-things`](../models/flow.md#raft) | – | 3063 | – | 461 | 6.6x | 1890 / 2260 | 330 / 354 |
