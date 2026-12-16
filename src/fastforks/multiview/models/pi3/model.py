@@ -16,7 +16,6 @@ fast DINOv2 encoder and the `fastbb` head-dim-64 flash kernel with fp16 accumula
 
 from __future__ import annotations
 
-import contextlib
 from typing import TYPE_CHECKING, Any
 
 import torch
@@ -137,7 +136,6 @@ def _staged_block(
 class _Fast(_Base):
     """fp16 encoder + decoder with fused q/k-norm + RoPE, fp32 patch and camera heads (see the module docstring)."""
 
-    gacc = False
     qk_fused = False  # kernels runners: rope_affine fuses the q/k group_norm into the RoPE pass
 
     def __init__(self, ctx: Context) -> None:
@@ -227,7 +225,7 @@ class _Fast(_Base):
         net: Any = self.net
         b, s, _, hn, wn = x.shape
         hp, wp = hn // PATCH, wn // PATCH
-        with torch.autocast("cuda", enabled=False), _fp16_accumulate(on=self.gacc):
+        with torch.autocast("cuda", enabled=False):
             xn = ((x - net.image_mean[None]) / net.image_std[None]).view(b * s, 3, hn, wn).to(self.dt)
             pt = self.patch_tokens(xn)
             del xn
@@ -273,10 +271,6 @@ class _Fast(_Base):
         return {"points": pts, "local_points": local, "conf": conf, "camera_poses": poses}
 
 
-def _fp16_accumulate(*, on: bool) -> contextlib.AbstractContextManager[None]:
-    return fp16_accumulate() if on else contextlib.nullcontext()
-
-
 class Portable(_Fast):
     """Plain PyTorch: float32 = upstream modules (SDPA in the encoder); float16 (CUDA) = the fused fp16 path."""
 
@@ -300,7 +294,6 @@ class Portable(_Fast):
 class Kernels(_Fast):
     """The shared fast DINOv2, `fastbb` flash attention (fp16 accumulation), fp16-accumulate GEMMs."""
 
-    gacc = True
     qk_fused = True
 
     def __init__(self, ctx: Context) -> None:  # noqa: D107
@@ -324,6 +317,11 @@ class Kernels(_Fast):
         vit.load_state_dict(enc.state_dict(), strict=True, assign=True)
         self.encoder = FastViT(vit.eval(), "hh", None)
         self.net.encoder = nn.Identity().eval()  # the fast copy owns the weights now
+
+    def predict(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
+        """Keep the kernels-only accumulation context out of the portable decoder loop traced by Dynamo."""
+        with fp16_accumulate():
+            return super().predict(x)
 
     def patch_tokens(self, x: torch.Tensor) -> torch.Tensor:
         """The shared fast DINOv2 (`FastViT`) on Pi3's encoder weights."""

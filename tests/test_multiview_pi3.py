@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import pytest
 import torch
 
+from fastforks import multiview
 from fastforks._core.errors import OptionsError
 from fastforks.multiview.models.pi3.model import Params, _net
 from fastforks.shared.pi3.resize import network_size
@@ -51,3 +52,19 @@ def test_exported_camera_rotation_tied_optima() -> None:
     torch.testing.assert_close(actual @ actual.mT, torch.eye(3).expand_as(actual))
     torch.testing.assert_close(torch.linalg.det(actual), torch.ones(3))
     torch.testing.assert_close((matrices * actual).sum((1, 2)), torch.tensor([1.0, 0, 1]))
+
+
+@pytest.mark.model
+@pytest.mark.gpu
+@pytest.mark.slow
+def test_portable_fp16_decoder_compiles() -> None:
+    """Trace the decoder loop under autocast, including the branches that collect the last two layers."""
+    if not torch.cuda.is_available():
+        pytest.skip("needs CUDA")
+    model = multiview.load("pi3", mode="portable", device="cuda", pixel_limit=112 * 168)
+    (images,) = model.example_inputs(112, 168, batch=2)
+    want = model(images)
+    model.compile(backend="eager")
+    got = model(images)
+    torch.testing.assert_close(got.depth, want.depth)
+    torch.testing.assert_close(got.cam_to_world, want.cam_to_world)
