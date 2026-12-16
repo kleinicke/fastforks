@@ -203,7 +203,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 ## LoopMap
 
-Recurrent structure from motion from unposed views. LoopMap encodes images once and refines the shared latent geometry until its adaptive stopping rule fires.
+LoopMap (Meta) estimates camera poses, intrinsics and depth from overlapping photos. It refines the scene until the predictions stabilize or it reaches the step limit. The non-commercial weights require approval.
 
 Commercial use: **no** (code: LicenseRef-FAIR-Noncommercial-Research (noncommercial); weights: LicenseRef-FAIR-Noncommercial-Research).
 
@@ -540,7 +540,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 ## Pi3X
 
-Pi3X reconstructs approximate metric geometry from RGB views, with optional camera and depth priors. The model predicts per-view point maps, confidences and camera poses.
+Pi3X reconstructs camera poses and 3D points from photos. You can supply known camera parameters or depth measurements to guide the reconstruction. The weights are for non-commercial use.
 
 Commercial use: **no** (weights: CC-BY-NC-4.0).
 

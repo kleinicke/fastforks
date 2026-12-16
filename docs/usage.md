@@ -288,6 +288,7 @@ as priors. The Pi3X code ships in `fastforks-core`. Its checkpoint is for noncom
 Set `FASTFORKS_NONCOMMERCIAL=1` to allow the download.
 
 ```python
+# Set FASTFORKS_NONCOMMERCIAL=1 for the Pi3X checkpoint download.
 from fastforks import multiview
 
 model = multiview.load("pi3x", device="cuda", mode="portable", head_chunk_size=2)
@@ -307,6 +308,8 @@ and set `FASTFORKS_NONCOMMERCIAL=1` for the download. FastForks loads Meta's pin
 `huggingface_hub`. You can also pass your local checkpoint with `weights=...`.
 
 ```python
+# needs: pip install "fastforks-core[nc]"
+# After Meta approves access, sign in with hf auth login and set FASTFORKS_NONCOMMERCIAL=1.
 from fastforks import multiview
 
 model = multiview.load("loopmap", device="cuda", mode="portable")

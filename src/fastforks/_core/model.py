@@ -731,6 +731,9 @@ class Model:
 
         This budget covers retained weights only. Leave room for the rest of the model, upload buffers,
         activations and other GPU users. Selecting too much memory can cause a CUDA out-of-memory error.
+
+        Args:
+            cache_mb: Maximum weight storage in MiB. Use zero to release cached blocks.
         """
         if not isinstance(cache_mb, int) or isinstance(cache_mb, bool) or cache_mb < 0:
             msg = "cache_mb must be a non-negative integer number of MiB"
@@ -751,6 +754,10 @@ class Model:
         profiles still apply independently.
 
         An unsupported model or platform returns False. An invalid image size can raise the usual inference error.
+
+        Args:
+            height: Input image height in pixels.
+            width: Input image width in pixels.
         """
         if sys.platform != "linux" or self._arrays or self._device.type != "cuda" or torch.version.hip:
             return False
