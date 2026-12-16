@@ -660,7 +660,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | [`cotracker3-offline`](models/tracking.md#cotracker) | 1528 ms · portable fp32 | 1113 ms · portable fp16 | 201 ms · portable fp16 | 61.2 ms · portable fp16 | 150 ms · portable fp16 | 740 ms · kernels fp16 |
 | [`cotracker3-online`](models/tracking.md#cotracker) | 1829 ms · portable fp32 | 1216 ms · portable fp16 | 222 ms · portable fp16 | 111 ms · portable fp16 | 169 ms · portable fp16 | 858 ms · kernels fp16 |
 | [`locotrack-b`](models/tracking.md#locotrack) | 1786 ms · portable fp32 | 767 ms · portable fp16 | 130 ms · kernels fp16 | 73.9 ms · kernels fp16 | 129 ms · kernels fp16 | 529 ms · kernels fp16 |
-| [`locotrack-s`](models/tracking.md#locotrack) | 1781 ms · portable fp32 | 553 ms · portable fp16 | 103 ms · kernels fp16 | 64.0 ms · kernels fp16 | 90.9 ms · kernels fp16 | 387 ms · kernels fp16 |
+| [`locotrack-s`](models/tracking.md#locotrack) | 1781 ms · portable fp32 | 553 ms · portable fp16 | 103 ms · kernels fp16 | 64.0 ms · kernels fp16 | 90.9 ms · kernels fp16 | 352 ms · kernels fp16 |
 | [`tapir`](models/tracking.md#tapir) | 1356 ms · portable fp32 | 973 ms · portable fp16 | 168 ms · kernels fp16 | 84.9 ms · kernels fp16 | 452 ms · portable fp16 | – |
 | [`tapnext`](models/tracking.md#tapnext) | 5855 ms · portable fp32 | 3588 ms · portable fp16 | 674 ms · portable fp16 | 468 ms · portable fp16 | 599 ms · portable fp16 | 2738 ms · kernels fp16 |
 | [`tapnext-pp`](models/tracking.md#tapnext) | 5610 ms · portable fp32 | 3587 ms · portable fp16 | 700 ms · portable fp16 | 477 ms · portable fp16 | 598 ms · portable fp16 | – |
