@@ -35,10 +35,11 @@ from fastforks.shared.cnn_kernels import CL
 
 from ..net.aanet import AANet
 from ..net.aggregation import AdaptiveAggregationModule
-from ..net.deform import DeformConv2d, DeformSimpleBottleneck, SimpleBottleneck
+from ..net.deform import DeformBottleneck, DeformConv2d, DeformSimpleBottleneck, SimpleBottleneck
 from ..net.estimation import DisparityEstimation
 from ..net.feature import BasicBlock, BasicConv, FeaturePyramidNetwork
 from ..net.refinement import HourglassRefinement, StereoDRNetRefinement
+from ..net.resnet import Bottleneck
 from ..net.warp import normalize_coords
 
 
@@ -98,10 +99,13 @@ def _deform_forward(self: cnn_kernels.Patched, x: torch.Tensor) -> torch.Tensor:
 
 
 def _prepare_bottleneck(m: cnn_kernels.Patched) -> None:
-    """Fold the BatchNorms of a (deformable) bottleneck into conv epilogues (call while the model is fp32)."""
+    """Fold the BatchNorms of a (deformable) bottleneck into conv epilogues (call while the model is fp32).
+
+    Also the feature ResNet's bottlenecks (Orin 994x1482: their BatchNorm, ReLU and residual passes took ~60 ms).
+    """
     m._a1 = cnn_kernels.bn_affine(m.bn1, m.conv1)
     m._a3 = cnn_kernels.bn_affine(m.bn3, m.conv3)
-    if isinstance(m, DeformSimpleBottleneck):  # bn2 + ReLU in the deform_conv epilogue
+    if isinstance(m, (DeformSimpleBottleneck, DeformBottleneck)):  # bn2 + ReLU in the deform_conv epilogue
         m._a2 = None
         m.conv2._s, m.conv2._t = cnn_kernels.bn_affine(m.bn2, m.conv2.deform_conv)
         m.conv2._act = deform_kernels.ACT_RELU
@@ -294,7 +298,9 @@ def prepare_kernels(net: AANet, device: torch.device, *, leaky_blocks: bool = Fa
                 m.offset_conv = _dense(m.offset_conv)
             _prepare_deform(m)
     for m in net.modules():
-        if isinstance(m, (SimpleBottleneck, DeformSimpleBottleneck)) and is_base(m.relu, nn.ReLU):
+        if isinstance(m, (SimpleBottleneck, DeformSimpleBottleneck, Bottleneck, DeformBottleneck)) and is_base(
+            m.relu, nn.ReLU
+        ):
             _prepare_bottleneck(m)
         elif isinstance(m, DisparityEstimation):
             override(m, _estimation_forward)
