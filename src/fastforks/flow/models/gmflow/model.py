@@ -25,7 +25,7 @@ from fastforks._core.mlx_cast import to_float32, to_run_dtype
 from fastforks._core.patch import override
 from fastforks._core.upload import retain_for_cuda_graph
 from fastforks.flow._runner import Forward, Runner, encoded_pairs
-from fastforks.kernels import flow_upsample, gmflow, gmflow_match, raft_flow
+from fastforks.kernels import fastbb, flow_upsample, gmflow, gmflow_match, raft_flow
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cnn_kernels import CL
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
@@ -404,10 +404,37 @@ def _window_layer(
             qa, ka, va = (x[:, part].unflatten(1, (count, size)) for x in (q, k, v))
             message[:, part].unflatten(1, (count, size)).copy_(F.scaled_dot_product_attention(qa, ka, va)[..., :c])
     del q, k, v
-    message = layer.norm1(layer.merge(message.view(b, n, c)))
+    message = layer.merge(message.view(b, n, c))
     if layer.no_ffn:
-        return source + message
-    return layer._add_feed_forward(source, message)  # noqa: SLF001 - upstream's CUDA float32 inference branch
+        return source + layer.norm1(message)
+    if message.dtype != torch.float16:  # a float32 run: upstream's float32 branch
+        return layer._add_feed_forward(source, layer.norm1(message))  # noqa: SLF001 - upstream's inference branch
+    return _feed_forward(layer, source, inputs[0], message)
+
+
+def _feed_forward(
+    layer: Any,  # noqa: ANN401 - a vendored TransformerLayer
+    source: torch.Tensor,
+    low: torch.Tensor,
+    message: torch.Tensor,
+) -> torch.Tensor:
+    """Upstream's `source + norm2(mlp(cat(source, norm1(message))))` with `norm1` and the concatenation in fp16.
+
+    Autocast's `norm1` writes float32 that the concatenation keeps and the MLP's first projection casts back to fp16:
+    `fastbb.ln_lastdim` (fp32 statistics) writes the fp16 values directly and the MLP takes `cat(low, norm1)` with
+    `low` the fp16 source the projections already read. Orin 1080p: 352 ms of float32 LayerNorms over 84 calls,
+    a third of them this one. `norm2` and the float32 residual stay upstream's.
+    """
+    norm = layer.norm1
+    message = fastbb.ln_lastdim(message.contiguous(), norm.weight, norm.bias, norm.eps, bias_free=False)
+    step = max(128, (2**25 // (source.shape[0] * layer.mlp[0].out_features)) // 128 * 128)
+    result = torch.empty_like(source)
+    for start in range(0, source.shape[1], step):
+        part = slice(start, min(start + step, source.shape[1]))
+        update = layer.mlp(torch.cat((low[:, part], message[:, part]), dim=-1))
+        torch.add(source[:, part], layer.norm2(update), out=result[:, part])
+        del update
+    return result
 
 
 def _window_transformer(
