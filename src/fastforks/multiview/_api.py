@@ -15,7 +15,7 @@ from fastforks._core import model as core
 from fastforks._core.api import task_api
 from fastforks._core.bench import BenchInputs, BenchSize, input_device, synthetic_image
 from fastforks._core.errors import CardError, InputError
-from fastforks._core.image import ImageLike, to_rgb_batch, to_rgb_batches
+from fastforks._core.image import ImageLike, to_rgb_batch, to_rgb_stack
 from fastforks._core.io import MAP_SUFFIXES, check_suffix, write_map
 from fastforks._core.lazy import lazy
 from fastforks._core.model import Backend
@@ -348,6 +348,12 @@ def _drop(points: Any, where: Any) -> Any:  # noqa: ANN401 - tensors or arrays
     return points.masked_fill(where[..., None].to(points.device), float("nan"))  # float64: CPU points
 
 
+def _check_views(shapes: list[tuple[int, ...]]) -> None:
+    if any(shape[0] != 1 or shape != shapes[0] for shape in shapes):
+        msg = f"the views of a scene must be single images of one size, got {shapes}"
+        raise InputError(msg)
+
+
 class MultiViewModel(core.Model):
     """A loaded multi-view depth model. Call it with the views of one scene (and the cameras the model uses).
 
@@ -517,12 +523,7 @@ class MultiViewModel(core.Model):
             if not images:
                 msg = "a scene needs at least one image"
                 raise InputError(msg)
-            views = to_rgb_batches(images, self._device)  # one host sync for all range checks
-            sizes = {tuple(v.shape[1:]) for v in views}
-            if any(v.shape[0] != 1 for v in views) or len(sizes) != 1:
-                msg = f"the views of a scene must be single images of one size, got {[tuple(v.shape) for v in views]}"
-                raise InputError(msg)
-            x = arrays.cat(views)
+            x = to_rgb_stack(images, self._device, _check_views)
         self._check_size(x)
         return x
 

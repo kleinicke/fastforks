@@ -30,6 +30,34 @@ def test_numpy_hwc_uint8():
     torch.testing.assert_close(t[0], torch.from_numpy(RGB).permute(2, 0, 1).float() / 255)
 
 
+@pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.gpu)])
+def test_stack_byte_photos(device, tmp_path):
+    if device == "cuda" and not torch.cuda.is_available():
+        pytest.skip("no CUDA")
+    target = torch.device(device)
+    rgb = np.arange(19 * 23 * 3, dtype=np.uint8).reshape(19, 23, 3)
+    path = tmp_path / "photo.png"
+    Image.fromarray(rgb).save(path)
+    rgb.flags.writeable = False
+    frames = [path, rgb[:, ::-1], path, rgb]
+    want = torch.cat(image_mod.to_rgb_batches(frames, target))
+    seen = []
+    got = image_mod.to_rgb_stack(frames, target, seen.extend)
+    assert seen == [(1, 3, 19, 23)] * len(frames)
+    assert got.is_contiguous()
+    torch.testing.assert_close(got, want, rtol=0, atol=0)
+
+
+def test_stack_mixed_inputs_and_ranges():
+    frames = [RGB, RGB[..., 0], np.zeros((2, 2, 3, 4), dtype=np.float32)]
+    seen = []
+    got = image_mod.to_rgb_stack(frames, CPU, seen.extend)
+    assert seen == [(1, 3, 2, 3), (1, 3, 2, 3), (2, 3, 2, 3)]
+    torch.testing.assert_close(got, torch.cat(image_mod.to_rgb_batches(frames, CPU)), rtol=0, atol=0)
+    with pytest.raises(InputError, match="float images must be finite"):
+        image_mod.to_rgb_stack([RGB, RGB.astype(np.float32)], CPU, seen.extend)
+
+
 def test_layouts_agree(tmp_path):
     ref = to_rgb_batch(RGB, CPU)
     path = tmp_path / "x.png"

@@ -13,7 +13,7 @@ from fastforks._core import model as core
 from fastforks._core.api import task_api
 from fastforks._core.bench import BenchInputs, BenchSize, input_device, synthetic_image
 from fastforks._core.errors import InputError
-from fastforks._core.image import ImageLike, is_batch, to_rgb_batch, to_rgb_batches
+from fastforks._core.image import ImageLike, is_batch, to_rgb_batch, to_rgb_stack
 from fastforks._core.io import MAP_SUFFIXES, check_suffix, write_png_x256
 from fastforks._core.lazy import lazy
 from fastforks._core.linux_graph_defaults import ImageGuide
@@ -42,6 +42,17 @@ _VECTOR_MAPS = ("points", "normals")
 _MAP_DIMS = 2
 _CLIP_DIMS = 4  # a `[T, H, W, C]` / `[T, C, H, W]` frame batch (a sequence of frames has no `ndim`)
 ArrayLike: TypeAlias = "torch.Tensor | np.ndarray | Sequence[Sequence[float]] | Sequence[Sequence[Sequence[float]]]"
+
+
+def _check_frames(
+    shapes: list[tuple[int, ...]], ids: list[int] | None = None, size: tuple[int, ...] | None = None
+) -> None:
+    expected = shapes[0][-2:] if size is None else size
+    for i, shape in enumerate(shapes):
+        if shape[0] != 1 or shape[-2:] != expected:
+            t = i if ids is None else ids[i]
+            msg = f"video frame {t} has shape {shape}; frames must be single images of one size"
+            raise InputError(msg)
 
 
 class Clip:
@@ -73,14 +84,8 @@ class Clip:
             if arrays.is_tensor(x):  # pinned and async: the GPU keeps working on the previous window
                 x = x.numpy() if self.device is arrays.HOST else to_device(x, self.device)
             return to_rgb_batch(x, self.device)
-        parts = to_rgb_batches([self.frames[i] for i in ids], self.device)
-        for t, f in zip(ids, parts, strict=True):
-            if f.shape[0] != 1 or (t and f.shape[-2:] != self.first.shape[-2:]):
-                msg = f"video frame {t} has shape {tuple(f.shape)}; frames must be single images of one size"
-                raise InputError(msg)
-        if self.device is arrays.HOST:  # an array runner: NumPy frames
-            return cast("torch.Tensor", np.concatenate(parts) if len(parts) > 1 else parts[0])
-        return torch.cat(parts) if len(parts) > 1 else parts[0]
+        size = None if ids == [0] else tuple(self.first.shape[-2:])
+        return to_rgb_stack([self.frames[i] for i in ids], self.device, lambda shapes: _check_frames(shapes, ids, size))
 
 
 @dataclass(frozen=True)
@@ -289,15 +294,10 @@ class DepthModel(core.Model):
             msg = f"frames must be a sequence of frames or a [T, ...] frame batch, got {type(frames).__name__}"
             raise InputError(msg)
         else:
-            parts = [to_rgb_batch(f, self._device) for f in frames]
-            if not parts:
+            if len(frames) == 0:
                 msg = "video has no frames"
                 raise InputError(msg)
-            for t, f in enumerate(parts):
-                if f.shape[0] != 1 or f.shape[-2:] != parts[0].shape[-2:]:
-                    msg = f"video frame {t} has shape {tuple(f.shape)}; frames must be single images of one size"
-                    raise InputError(msg)
-            x = torch.cat(parts)
+            x = to_rgb_stack(frames, self._device, _check_frames)
         self._check_size(x)
         with self._session():
             maps = self._runner(x, None)

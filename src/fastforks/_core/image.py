@@ -443,6 +443,48 @@ def to_rgb_batches(imgs: Sequence[ImageLike], device: torch.device) -> list[torc
     return [t for t, _, _ in conv]
 
 
+def _rgb8_photos(imgs: Sequence[ImageLike]) -> TypeGuard[Sequence[np.ndarray]]:
+    first = imgs[0]
+    return (
+        isinstance(first, np.ndarray)
+        and first.ndim == _RGB
+        and first.shape[-1] == _RGB
+        and first.size > 0
+        and all(isinstance(x, np.ndarray) and x.dtype == np.uint8 and x.shape == first.shape for x in imgs)
+    )
+
+
+def to_rgb_stack(
+    imgs: Sequence[ImageLike], device: torch.device, check: Callable[[list[tuple[int, ...]]], None]
+) -> torch.Tensor:
+    """Join a nonempty image sequence after its task checks the individual BCHW shapes.
+
+    For equally sized byte RGB photos, convert each into its final slice. This avoids keeping a second
+    float stack alive during concatenation. Other inputs share the usual conversion and range checks.
+    """
+    decoded = _decoded(imgs)
+    if (
+        len(decoded) > 1
+        and device is not arrays.HOST
+        and device.type in ("cpu", "cuda")
+        and _rgb8_photos(decoded)
+        and torch.get_default_dtype() == torch.float32
+    ):
+        shape = (1, _RGB, *decoded[0].shape[:2])
+        check([shape] * len(decoded))
+        out = torch.empty((len(decoded), *shape[1:]), dtype=torch.float32, device=device)
+        for i, img in enumerate(decoded):
+            frame = _as_tensor(img)
+            if device.type == "cuda":
+                torch.div(frame.to(device, non_blocking=True), 255.0, out=out[i : i + 1])
+            else:
+                out[i : i + 1].copy_(frame).div_(255.0)
+        return out
+    parts = to_rgb_batches(decoded, device)
+    check([tuple(t.shape) for t in parts])
+    return arrays.cat(parts) if len(parts) > 1 else parts[0]
+
+
 def to_rgb_pair(
     left: ImageLike, right: ImageLike, device: torch.device, names: tuple[str, str] = ("left", "right")
 ) -> tuple[torch.Tensor, torch.Tensor]:
