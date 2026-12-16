@@ -457,15 +457,19 @@ def instance_stats(x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
     return torch.cat([m for _, m in parts], 1), torch.cat([v for v, _ in parts], 1)
 
 
-def instance_norm(x: torch.Tensor, eps: float, act: int = 0) -> torch.Tensor:
-    """`act(InstanceNorm(x))` (no affine) in place on a channels-last `x`, one epilogue per sample."""
+def instance_affine(x: torch.Tensor, eps: float) -> tuple[torch.Tensor, torch.Tensor]:
+    """InstanceNorm's per-sample, per-channel `(rstd, -mean * rstd)` (no affine) of a channels-last `x`, fp32."""
     got = _stats_kernel(x, eps)
     if got is not None:
-        rstd, shift = got
-    else:
-        mean, var = instance_stats(x)
-        rstd = torch.rsqrt(var + eps)
-        shift = -mean * rstd
+        return got
+    mean, var = instance_stats(x)
+    rstd = torch.rsqrt(var + eps)
+    return rstd, -mean * rstd
+
+
+def instance_norm(x: torch.Tensor, eps: float, act: int = 0) -> torch.Tensor:
+    """`act(InstanceNorm(x))` (no affine) in place on a channels-last `x`, one epilogue per sample."""
+    rstd, shift = instance_affine(x, eps)
     if x.shape[0] == 1:
         return epilogue(x, rstd.view(-1).contiguous(), shift.view(-1).contiguous(), act)
     for i in range(x.shape[0]):  # the epilogue's scale / shift are per channel

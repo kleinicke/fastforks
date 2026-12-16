@@ -2,9 +2,10 @@
 
 The U-Net is 16 convolutions (5 x 5, up to 129 output channels) with InstanceNorm + PReLU in front of each, 70 % of
 the DISK extractor's time in fp32 (TF32 implicit GEMM). Here the weights are fp16 NHWC, every convolution is a
-fp16-accumulate cuDNN graph (CUTLASS for >= 128 output channels) with the bias in the epilogue, and InstanceNorm is one
-per-channel scale / shift epilogue (fp32 statistics, in place). The first convolution (3 input channels) gets its input
-padded to 8 channels. Detection (NMS, top-k) and the descriptor lookup stay float32, as in portable.
+fp16-accumulate cuDNN graph (CUTLASS for >= 128 output channels) with the bias in the epilogue, and InstanceNorm
+(fp32 statistics) and the PReLU are one in-place pass over the map (`norm_act`). The first convolution (3 input
+channels) gets its input padded to 8 channels. Detection (NMS, top-k) and the descriptor lookup stay float32, as in
+portable.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from fastforks._core.patch import override
+from fastforks.kernels import norm_act
 from fastforks.shared import cnn_kernels
 from fastforks.shared.cnn_kernels import CL, conv_ep
 
@@ -29,8 +31,10 @@ def _conv_forward(self: Conv, x: torch.Tensor) -> torch.Tensor:
     """`conv(prelu(instance_norm(x)))` (norm and gate skipped in the first block) of a channels-last fp16 `x`."""
     norm, nonl, _, conv = self
     if isinstance(norm, nn.InstanceNorm2d):
-        x = cnn_kernels.instance_norm(x, norm.eps)
-        x = F.prelu(x, nonl.weight)
+        rstd, shift = cnn_kernels.instance_affine(x, norm.eps)
+        slopes = nonl.weight.float()  # what torch's fp16 prelu multiplies by
+        if not norm_act.instance_norm_prelu_(x, rstd.view(-1).contiguous(), shift.view(-1).contiguous(), slopes):
+            x = F.prelu(cnn_kernels.instance_norm(x, norm.eps), nonl.weight)  # older builds
     return conv_ep(conv, x)
 
 
