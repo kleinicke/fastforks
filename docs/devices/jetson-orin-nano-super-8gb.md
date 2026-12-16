@@ -454,8 +454,8 @@ Note: the card has no kernels mode.
 | model | time (ms): portable fp32 | portable fp16 | kernels fp32 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, allocated / reserved, fastest dtype): portable | kernels |
 |---|---|---|---|---|---|---|---|
 | [`flowformer-small-chairs`](../models/flow.md#flowformer) | 77061 | – | 10829 | – | 7.1x | 1679 / 4486 | 1190 / 1776 |
-| [`flowformer-small-sintel`](../models/flow.md#flowformer) | 34808 | – | 9920 | – | 3.5x | 1531 / 4262 | 1190 / 1954 |
-| [`flowformer-small-things`](../models/flow.md#flowformer) | 34794 | – | 9934 | – | 3.5x | 1527 / 3464 | 1190 / 1954 |
+| [`flowformer-small-sintel`](../models/flow.md#flowformer) | 34808 | – | 9467 | – | 3.7x | 1531 / 4262 | 1184 / 1954 |
+| [`flowformer-small-things`](../models/flow.md#flowformer) | 34794 | – | 9468 | – | 3.7x | 1527 / 3464 | 1184 / 1954 |
 | [`flowseek-t`](../models/flow.md#flowseek) | – | 2303 | – | 1249 | 1.8x | 2132 / 2674 | 744 / 1216 |
 | [`gmflow-scale1-mixdata`](../models/flow.md#gmflow) | – | 2452 | – | 1227 | 2.0x | 1935 / 2538 | 556 / 650 |
 | [`gmflow-scale1-things`](../models/flow.md#gmflow) | – | 2452 | – | 1228 | 2.0x | 1935 / 2538 | 556 / 650 |
