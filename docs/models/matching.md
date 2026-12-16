@@ -19,16 +19,16 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`disk-lightglue`](#lightglue) | yes | 49.2, 2.4x | 778, 0.32x |
 | [`loftr-indoor`](#loftr) | yes | 61.3, 3.9x | 878, 0.46x |
 | [`loftr-outdoor`](#loftr) | yes | 61.2, 3.9x | 878, 0.47x |
-| [`loma-b`](#loma) | yes | 261, 1.5x | 1676, 0.48x |
-| [`loma-b128`](#loma) | yes | 113, 2.0x | 860, 0.51x |
-| [`loma-b64`](#loma) | yes | 103, 1.9x | 748, 0.59x |
-| [`loma-g`](#loma) | yes | 305, 1.4x | 1930, 0.47x |
-| [`loma-l`](#loma) | yes | 270, 1.5x | 1732, 0.48x |
-| [`loma-r`](#loma) | yes | 260, 1.5x | 1676, 0.48x |
+| [`loma-b`](#loma) | yes | 183, 2.1x | 1230, 0.35x |
+| [`loma-b128`](#loma) | yes | 93.8, 2.4x | 546, 0.32x |
+| [`loma-b64`](#loma) | yes | 84.8, 2.3x | 542, 0.42x |
+| [`loma-g`](#loma) | yes | 229, 1.9x | 1566, 0.38x |
+| [`loma-l`](#loma) | yes | 193, 2.0x | 1282, 0.35x |
+| [`loma-r`](#loma) | yes | 183, 2.1x | 1230, 0.35x |
 | [`romav1`](#romav1) | yes | 201, 1.9x | 1738, 0.42x |
 | [`romav2`](#romav2) | yes | 350, 2.1x | 2460, 0.24x |
 | [`xfeat`](#xfeat) | yes | 6.59, 1.3x | 152, 0.87x |
-| [`xfeat-lighterglue`](#xfeat) | yes | 19.8, 1.2x | 536, 1.1x |
+| [`xfeat-lighterglue`](#xfeat) | yes | 19.8, 1.2x | 478, 1.0x |
 
 <a id="flexglue"></a>
 
@@ -311,12 +311,12 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `loma-b` | synthetic (768x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT bf16 | 1039<br>383<br>308<br>261<br>287<br>326 (standalone build) | 4174 / 4992<br>1853 / 3494<br>1547 / 2546<br>1177 / 1676<br>2870 / 3258<br>1986 / 2010 |
-| `loma-b64` | synthetic (768x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT bf16 | 316<br>196<br>129<br>103<br>102<br>109 | 1322 / 1730<br>938 / 1276<br>854 / 1210<br>511 / 748<br>1230 / 1356<br>1010 / 1034 |
-| `loma-b128` | synthetic (768x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT bf16 | 369<br>222<br>150<br>113<br>124<br>144 | 2001 / 2534<br>962 / 1696<br>879 / 1232<br>543 / 860<br>1398 / 1800<br>1062 / 1066 |
-| `loma-l` | synthetic (768x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT bf16 | 1088<br>393<br>318<br>270<br>298<br>336 (standalone build) | 4314 / 5132<br>1993 / 3628<br>1685 / 2680<br>1249 / 1732<br>3006 / 3194<br>2042 / 2066 |
-| `loma-g` | synthetic (768x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT bf16 | 1238<br>433<br>357<br>305<br>331<br>366 | 4851 / 5732<br>2529 / 4076<br>2223 / 3204<br>1518 / 1930<br>3547 / 3890<br>2298 / 2322 |
-| `loma-r` | synthetic (768x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT bf16 | 1036<br>383<br>308<br>260<br>287<br>326 | 4174 / 4992<br>1853 / 3494<br>1547 / 2546<br>1177 / 1676<br>2870 / 3256<br>1986 / 2010 |
+| `loma-b` | synthetic (768x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT bf16 | 1039<br>383<br>308<br>183<br>287<br>326 (standalone build) | 4174 / 4992<br>1853 / 3494<br>1547 / 2546<br>1139 / 1230<br>2870 / 3258<br>1986 / 2010 |
+| `loma-b64` | synthetic (768x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT bf16 | 316<br>196<br>129<br>84.8<br>102<br>109 | 1322 / 1730<br>938 / 1276<br>854 / 1210<br>472 / 542<br>1230 / 1356<br>1010 / 1034 |
+| `loma-b128` | synthetic (768x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT bf16 | 369<br>222<br>150<br>93.8<br>124<br>144 | 2001 / 2534<br>962 / 1696<br>879 / 1232<br>484 / 546<br>1398 / 1800<br>1062 / 1066 |
+| `loma-l` | synthetic (768x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT bf16 | 1088<br>393<br>318<br>193<br>298<br>336 (standalone build) | 4314 / 5132<br>1993 / 3628<br>1685 / 2680<br>1207 / 1282<br>3006 / 3194<br>2042 / 2066 |
+| `loma-g` | synthetic (768x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT bf16 | 1238<br>433<br>357<br>229<br>331<br>366 | 4851 / 5732<br>2529 / 4076<br>2223 / 3204<br>1477 / 1566<br>3547 / 3890<br>2298 / 2322 |
+| `loma-r` | synthetic (768x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT bf16 | 1036<br>383<br>308<br>183<br>287<br>326 | 4174 / 4992<br>1853 / 3494<br>1547 / 2546<br>1139 / 1230<br>2870 / 3256<br>1986 / 2010 |
 
 <details><summary>Details</summary>
 
@@ -340,22 +340,28 @@ Commercial use: yes.
 - `loma-r` 768x1024, first call: portable + torch.compile 142 s (cold Inductor cache), TensorRT bf16 175 s (ONNX + engine).
 - `loma-b` original (fp32) 768x1024: Original LoMa on the same synthetic pair with 2,048 keypoints per image. FP32 with mixed precision disabled.
 - `loma-b` original 768x1024: Original LoMa on the same synthetic pair with 2,048 keypoints per image. Authors' BF16 mixed precision on Ampere and later.
-- `loma-b` portable 768x1024, kernels 768x1024: Full matching API on one synthetic 768 × 1024 pair with 2,048 keypoints per image.
+- `loma-b` portable 768x1024: Full matching API on one synthetic 768 × 1024 pair with 2,048 keypoints per image.
+- `loma-b` kernels 768x1024: Measured on the candidate merged as 33a8e321e.
 - `loma-b64` original (fp32) 768x1024: Original LoMa on the same synthetic pair with 2,048 keypoints per image. FP32 with mixed precision disabled.
 - `loma-b64` original 768x1024: Original LoMa on the same synthetic pair with 2,048 keypoints per image. Authors' BF16 mixed precision on Ampere and later.
-- `loma-b64` portable 768x1024, kernels 768x1024: Full matching API on one synthetic 768 × 1024 pair with 2,048 keypoints per image.
+- `loma-b64` portable 768x1024: Full matching API on one synthetic 768 × 1024 pair with 2,048 keypoints per image.
+- `loma-b64` kernels 768x1024: Measured on the candidate merged as 33a8e321e.
 - `loma-b128` original (fp32) 768x1024: Original LoMa on the same synthetic pair with 2,048 keypoints per image. FP32 with mixed precision disabled.
 - `loma-b128` original 768x1024: Original LoMa on the same synthetic pair with 2,048 keypoints per image. Authors' BF16 mixed precision on Ampere and later.
-- `loma-b128` portable 768x1024, kernels 768x1024: Full matching API on one synthetic 768 × 1024 pair with 2,048 keypoints per image.
+- `loma-b128` portable 768x1024: Full matching API on one synthetic 768 × 1024 pair with 2,048 keypoints per image.
+- `loma-b128` kernels 768x1024: Measured on the candidate merged as 33a8e321e.
 - `loma-l` original (fp32) 768x1024: Original LoMa on the same synthetic pair with 2,048 keypoints per image. FP32 with mixed precision disabled.
 - `loma-l` original 768x1024: Original LoMa on the same synthetic pair with 2,048 keypoints per image. Authors' BF16 mixed precision on Ampere and later.
-- `loma-l` portable 768x1024, kernels 768x1024: Full matching API on one synthetic 768 × 1024 pair with 2,048 keypoints per image.
+- `loma-l` portable 768x1024: Full matching API on one synthetic 768 × 1024 pair with 2,048 keypoints per image.
+- `loma-l` kernels 768x1024: Measured on the candidate merged as 33a8e321e.
 - `loma-g` original (fp32) 768x1024: Original LoMa on the same synthetic pair with 2,048 keypoints per image. FP32 with mixed precision disabled.
 - `loma-g` original 768x1024: Original LoMa on the same synthetic pair with 2,048 keypoints per image. Authors' BF16 mixed precision on Ampere and later.
-- `loma-g` portable 768x1024, kernels 768x1024: Full matching API on one synthetic 768 × 1024 pair with 2,048 keypoints per image.
+- `loma-g` portable 768x1024: Full matching API on one synthetic 768 × 1024 pair with 2,048 keypoints per image.
+- `loma-g` kernels 768x1024: Measured on the candidate merged as 33a8e321e.
 - `loma-r` original (fp32) 768x1024: Original LoMa on the same synthetic pair with 2,048 keypoints per image. FP32 with mixed precision disabled.
 - `loma-r` original 768x1024: Original LoMa on the same synthetic pair with 2,048 keypoints per image. Authors' BF16 mixed precision on Ampere and later.
-- `loma-r` portable 768x1024, kernels 768x1024: Full matching API on one synthetic 768 × 1024 pair with 2,048 keypoints per image.
+- `loma-r` portable 768x1024: Full matching API on one synthetic 768 × 1024 pair with 2,048 keypoints per image.
+- `loma-r` kernels 768x1024: Measured on the candidate merged as 33a8e321e.
 - `loma-b` load / first call: original 8.0709 s / 0.7796 s, portable 2.53 s / 1.269 s, kernels 1.61 s / 0.757 s
 - `loma-b64` load / first call: original 3.5803 s / 0.9006 s, portable 0.28 s / 0.759 s, kernels 0.91 s / 0.651 s
 - `loma-b128` load / first call: original 3.7091 s / 0.9045 s, portable 0.52 s / 0.636 s, kernels 0.85 s / 0.662 s
@@ -370,20 +376,26 @@ Dense matchers: 5000 matches per pair sampled from the warp by certainty (upstre
 
 | variant | dataset | original fp32 | original fp16 | portable | portable fp32 | kernels | TensorRT | note |
 |---|---|---|---|---|---|---|---|---|
+| `loma-b` | MegaDepth-1500, relative pose AUC@5 / @10 / @20 degrees |  |  |  |  | 54.0 / 70.6 / 82.6 |  |  |
 | `loma-b` | MegaDepth-1500, 300 pairs at 768 x 1024, pose AUC@5 / @10 / @20 | 55.1 / 71.2 / 82.2 | 54.9 / 71.7 / 83.1 | 58.1 / 73.5 / 84.2 |  | 57.2 / 73.8 / 84.8 | 56.9 / 73.1 / 84.2 |  |
 | `loma-b` | MegaDepth-1500, every 5th pair, relative pose AUC@5 / @10 / @20 degrees | 54.5 / 71.6 / 83.7 | 55.6 / 72.2 / 84.2 | 54.3 / 71.3 / 83.6 | 56.2 / 72.7 / 84.1 | 54.7 / 71.8 / 83.9 |  |  |
+| `loma-b64` | MegaDepth-1500, relative pose AUC@5 / @10 / @20 degrees |  |  |  |  | 55.1 / 71.2 / 83.2 |  |  |
 | `loma-b64` | MegaDepth-1500, 300 pairs at 768 x 1024, pose AUC@5 / @10 / @20 | 56.4 / 72.1 / 83.1 | 57.1 / 72.7 / 83.3 | 54.8 / 71.4 / 83.2 |  | 56.0 / 71.6 / 83.2 | 58.4 / 74.4 / 84.4 |  |
 | `loma-b64` | MegaDepth-1500, every 5th pair, relative pose AUC@5 / @10 / @20 degrees | 57.0 / 73.6 / 84.8 | 56.2 / 73.2 / 84.4 | 56.9 / 72.8 / 84.5 | 54.9 / 71.5 / 83.1 | 57.3 / 72.5 / 83.6 |  |  |
+| `loma-b128` | MegaDepth-1500, relative pose AUC@5 / @10 / @20 degrees |  |  |  |  | 55.3 / 71.4 / 83.2 |  |  |
 | `loma-b128` | MegaDepth-1500, 300 pairs at 768 x 1024, pose AUC@5 / @10 / @20 | 58.8 / 73.6 / 84.2 | 56.6 / 72.5 / 83.8 | 53.0 / 70.2 / 82.1 |  | 54.9 / 71.8 / 84.0 | 55.6 / 71.5 / 82.7 |  |
 | `loma-b128` | MegaDepth-1500, every 5th pair, relative pose AUC@5 / @10 / @20 degrees | 55.4 / 71.7 / 82.7 | 56.3 / 73.7 / 85.4 | 56.1 / 72.9 / 84.5 | 56.2 / 72.0 / 83.7 | 57.7 / 74.1 / 85.4 |  |  |
+| `loma-l` | MegaDepth-1500, relative pose AUC@5 / @10 / @20 degrees |  |  |  |  | 55.0 / 71.1 / 83.1 |  |  |
 | `loma-l` | MegaDepth-1500, 300 pairs at 768 x 1024, pose AUC@5 / @10 / @20 | 55.4 / 71.8 / 83.2 | 55.2 / 71.3 / 83.2 | 57.1 / 72.9 / 83.8 |  | 59.9 / 76.0 / 86.2 | 55.3 / 72.6 / 83.9 |  |
 | `loma-l` | MegaDepth-1500, every 5th pair, relative pose AUC@5 / @10 / @20 degrees | 54.3 / 70.9 / 83.3 | 55.6 / 72.1 / 84.1 | 56.4 / 74.3 / 85.6 | 57.1 / 72.9 / 84.6 | 56.4 / 73.9 / 85.2 |  |  |
+| `loma-g` | MegaDepth-1500, relative pose AUC@5 / @10 / @20 degrees |  |  |  |  | 54.3 / 70.6 / 82.7 |  |  |
 | `loma-g` | MegaDepth-1500, 300 pairs at 768 x 1024, pose AUC@5 / @10 / @20 | 56.8 / 73.0 / 84.5 | 59.5 / 74.8 / 85.2 | 56.8 / 72.6 / 84.0 |  | 56.9 / 73.0 / 83.9 | 56.7 / 72.4 / 83.3 |  |
 | `loma-g` | MegaDepth-1500, every 5th pair, relative pose AUC@5 / @10 / @20 degrees | 59.1 / 74.1 / 84.5 | 55.5 / 71.5 / 83.0 | 57.3 / 73.6 / 84.3 | 58.8 / 74.6 / 85.3 | 56.1 / 72.8 / 84.4 |  |  |
+| `loma-r` | MegaDepth-1500, relative pose AUC@5 / @10 / @20 degrees |  |  |  |  | 53.2 / 69.8 / 82.2 |  |  |
 | `loma-r` | MegaDepth-1500, 300 pairs at 768 x 1024, pose AUC@5 / @10 / @20 | 54.9 / 70.5 / 82.1 | 56.9 / 72.9 / 84.1 | 55.7 / 72.5 / 84.4 |  | 54.5 / 70.4 / 83.1 | 55.3 / 71.0 / 82.6 |  |
 | `loma-r` | MegaDepth-1500, every 5th pair, relative pose AUC@5 / @10 / @20 degrees | 57.1 / 72.6 / 84.1 | 54.1 / 70.6 / 82.9 | 56.6 / 72.1 / 83.3 | 56.9 / 72.4 / 83.6 | 54.7 / 70.7 / 83.1 |  |  |
 
-Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 32e2e81e9 / 3e1db914b7468c48e59db7f2461bc37e582be1da / 4475282a / ba3a401e / c4a792fe, 2026-11-18 to 2026-11-25; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 32e2e81e9, 2026-11-20; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 379b86e4b / 3e1db914b7468c48e59db7f2461bc37e582be1da / 8630e98f1 / cb6c4aae6, 2026-11-20 to 2026-11-25; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 4475282a / ba3a401e / c4a792fe, 2026-11-18.
+Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 32e2e81e9 / 3e1db914b7468c48e59db7f2461bc37e582be1da / 4475282a / ba3a401e / c4a792fe, 2026-11-18 to 2026-11-25; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 32e2e81e9, 2026-11-20; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 33a8e321e / 379b86e4b / 3e1db914b7468c48e59db7f2461bc37e582be1da / 8630e98f1 / cb6c4aae6, 2026-11-20 to 2026-12-16; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 4475282a / ba3a401e / c4a792fe, 2026-11-18.
 
 ### Parity
 
@@ -543,7 +555,7 @@ Commercial use: yes.
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
 | `xfeat` | synthetic (768x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | 8.89<br>8.14<br>6.59<br>5.65<br>5.50 (standalone image CNN, eager keypoint selection and matching) | 128 / 174<br>122 / 154<br>132 / 152<br>186 / 212<br>268 / 416 |
-| `xfeat-lighterglue` | synthetic (768x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 23.6<br>21.8<br>19.8<br>16.2<br>public API unavailable | 448 / 478<br>445 / 508<br>446 / 536<br>262 / 278<br>– |
+| `xfeat-lighterglue` | synthetic (768x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 23.6<br>21.8<br>19.8<br>16.2<br>public API unavailable | 448 / 478<br>445 / 508<br>445 / 478<br>262 / 278<br>– |
 
 <details><summary>Details</summary>
 
@@ -577,10 +589,10 @@ Dense matchers: 5000 matches per pair sampled from the warp by certainty (upstre
 | `xfeat` | MegaDepth-1500, relative pose AUC@5 / @10 / @20 degrees |  |  | 26.2 / 42.2 / 57.5 |  |  |  |  |
 | `xfeat` | MegaDepth-1500, 300 pairs at 768 x 1024, pose AUC@5 / @10 / @20 |  |  |  | 27.4 / 43.7 / 59.5 |  | 27.9 / 44.3 / 60.0 |  |
 | `xfeat` | MegaDepth-1500, every 5th pair, relative pose AUC@5 / @10 / @20 degrees | 29.1 / 46.1 / 60.8 | 28.4 / 44.6 / 60.1 | 29.1 / 46.1 / 60.8 |  | 26.8 / 43.0 / 59.2 |  |  |
-| `xfeat-lighterglue` | MegaDepth-1500, relative pose AUC@5 / @10 / @20 degrees |  |  | 39.7 / 57.5 / 72.8 |  |  |  |  |
+| `xfeat-lighterglue` | MegaDepth-1500, relative pose AUC@5 / @10 / @20 degrees |  |  | 39.7 / 57.5 / 72.8 |  | 39.1 / 57.1 / 72.5 |  |  |
 | `xfeat-lighterglue` | MegaDepth-1500, every 5th pair, relative pose AUC@5 / @10 / @20 degrees | 42.0 / 59.4 / 74.3 | 42.7 / 60.1 / 74.1 | 42.0 / 59.4 / 74.3 |  | 40.9 / 58.8 / 73.1 |  |  |
 
-Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 7b65b918f / a1d55d1286e64f01e35fbf172487755e5a8a7bc4 / ec7b1307+port/p1-match, 2026-11-12 to 2026-11-20; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 7243b9b8, 2026-11-19; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 78a59767f / 7b65b918f, 2026-11-20; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 7243b9b8, 2026-11-19.
+Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 7b65b918f / a1d55d1286e64f01e35fbf172487755e5a8a7bc4 / ec7b1307+port/p1-match, 2026-11-12 to 2026-11-20; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 7243b9b8, 2026-11-19; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 317f3ca55 / 78a59767f / 7b65b918f, 2026-11-20 to 2026-12-16; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 7243b9b8, 2026-11-19.
 
 ### Parity
 

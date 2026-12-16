@@ -656,15 +656,15 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | [`triposr`](models/multiview.md#triposr) | yes | 1628.1 (512x512) | 359.4 | 80.9 (512x512) | 4.4x vs portable | 1048 |
 | [`mvsplat-re10k`](models/multiview.md#mvsplat) | yes | 370.6 (8x512x640) | 144.3 | 110.8 | 3.3x vs original (8x512x640) | 1169 |
 | [`resplat-small-dl3dv`](models/multiview.md#resplat) | yes | 557.0 (8x512x640) | 906.4 | 335.4 | 1.7x vs original (8x512x640) | 1179 |
-| [`vggt-omega-1b-512`](models/multiview.md#vggt-omega) | no | 913.5 (8x512x640) | 732.5 | 384.4 | 2.4x vs original (8x512x640) | 2987 |
-| [`anysplat`](models/multiview.md#anysplat) | no | 947.9 (8x512x640) | 646.6 | 395.4 | 2.4x vs original (8x512x640) | 4363 |
+| [`vggt-omega-1b-512`](models/multiview.md#vggt-omega) | no | 913.5 (8x512x640) | 697.3 | 384.4 | 2.4x vs original (8x512x640) | 2987 |
+| [`anysplat`](models/multiview.md#anysplat) | no | 947.9 (8x512x640) | 639.9 | 392.0 | 2.4x vs original (8x512x640) | 4363 |
 | [`mapanything-apache`](models/multiview.md#mapanything) | yes | 2202.6 (8x512x640) | 735.4 | 447.0 | 4.9x vs original (8x512x640) | 3373 |
-| [`lingbot-map`](models/multiview.md#lingbot-map) | yes | 1076.3 (8x512x640) | 792.9 | 489.6 | 2.2x vs original (8x512x640) | 3953 |
-| [`pi3`](models/multiview.md#pi3) | no | 1019.0 (8x512x640) | 828.3 | 512.6 | 2.0x vs original (8x512x640) | 2232 |
-| [`vggt-1b`](models/multiview.md#vggt) | no | 1253.6 (8x512x640) | 862.2 | 541.2 | 2.3x vs original (8x512x640) | 3733 |
+| [`lingbot-map`](models/multiview.md#lingbot-map) | yes | 1076.3 (8x512x640) | 790.2 | 489.6 | 2.2x vs original (8x512x640) | 3953 |
+| [`pi3`](models/multiview.md#pi3) | no | 1019.0 (8x512x640) | 820.5 | 512.6 | 2.0x vs original (8x512x640) | 2232 |
+| [`vggt-1b`](models/multiview.md#vggt) | no | 1253.6 (8x512x640) | 854.5 | 541.2 | 2.3x vs original (8x512x640) | 3733 |
 | [`resplat-base-re10k`](models/multiview.md#resplat) | no | 2834.0 (8x512x640) | 2418.7 | 1217.6 | 2.3x vs original (8x512x640) | 4368 |
-| [`pi3x`](models/multiview.md#pi3x) | no | 1389.3 (8x512x640) | 1358.0 | – | – | – |
-| [`loopmap`](models/multiview.md#loopmap) | no | 2878.0 (8x512x640) | 2806.5 | – | – | – |
+| [`pi3x`](models/multiview.md#pi3x) | no | 1389.3 (8x512x640) | 1334.1 | – | – | – |
+| [`loopmap`](models/multiview.md#loopmap) | no | 2878.0 (8x512x640) | 2563.3 | – | – | – |
 
 ## Flow
 
@@ -735,20 +735,20 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | model | commercial use | original time (ms, its size) | portable time (ms) | kernels time (ms) | kernels speed-up | kernels peak memory (MiB, allocated) |
 |---|---|---|---|---|---|---|
 | [`xfeat`](models/matching.md#xfeat) | yes | 8.9 (768x1024) | 8.1 | 6.6 | 1.3x vs original (768x1024) | 132 |
-| [`xfeat-lighterglue`](models/matching.md#xfeat) | yes | 23.6 (768x1024) | 21.8 | 19.8 | 1.2x vs original (768x1024) | 446 |
+| [`xfeat-lighterglue`](models/matching.md#xfeat) | yes | 23.6 (768x1024) | 21.8 | 19.8 | 1.2x vs original (768x1024) | 445 |
 | [`aliked-lightglue`](models/matching.md#lightglue) | yes | 41.8 (768x1024) | 40.6 | 35.1 | 1.2x vs original (768x1024) | 1238 |
 | [`disk-lightglue`](models/matching.md#lightglue) | yes | 116.7 (768x1024) | 116.3 | 49.2 | 2.4x vs original (768x1024) | 736 |
 | [`loftr-outdoor`](models/matching.md#loftr) | yes | 241.5 (768x1024) | 109.7 | 61.2 | 3.9x vs original (768x1024) | 645 |
 | [`loftr-indoor`](models/matching.md#loftr) | yes | 241.6 (768x1024) | 110.0 | 61.3 | 3.9x vs original (768x1024) | 651 |
-| [`loma-b64`](models/matching.md#loma) | yes | 196.0 (768x1024) | 129.1 | 102.6 | 1.9x vs original (768x1024) | 511 |
+| [`loma-b64`](models/matching.md#loma) | yes | 196.0 (768x1024) | 129.1 | 84.8 | 2.3x vs original (768x1024) | 472 |
+| [`loma-b128`](models/matching.md#loma) | yes | 222.0 (768x1024) | 149.7 | 93.8 | 2.4x vs original (768x1024) | 484 |
 | [`aliked-flexglue`](models/matching.md#flexglue) | yes | 347.6 (768x1024) | 121.1 | 111.5 | 3.1x vs original (768x1024) | 549 |
-| [`loma-b128`](models/matching.md#loma) | yes | 222.0 (768x1024) | 149.7 | 113.3 | 2.0x vs original (768x1024) | 543 |
+| [`loma-b`](models/matching.md#loma) | yes | 382.6 (768x1024) | 308.4 | 182.7 | 2.1x vs original (768x1024) | 1139 |
+| [`loma-r`](models/matching.md#loma) | yes | 382.8 (768x1024) | 307.7 | 182.8 | 2.1x vs original (768x1024) | 1139 |
 | [`dedode-v2-b`](models/matching.md#dedode-v2) | yes | 318.5 (768x1024) | 236.1 | 189.4 | 1.7x vs original (768x1024) | 1197 |
+| [`loma-l`](models/matching.md#loma) | yes | 393.4 (768x1024) | 318.1 | 193.4 | 2.0x vs original (768x1024) | 1207 |
 | [`romav1`](models/matching.md#roma) | yes | 385.8 (768x1024) | 377.2 | 200.9 | 1.9x vs original (768x1024) | 1601 |
-| [`loma-r`](models/matching.md#loma) | yes | 382.8 (768x1024) | 307.7 | 260.1 | 1.5x vs original (768x1024) | 1177 |
-| [`loma-b`](models/matching.md#loma) | yes | 382.6 (768x1024) | 308.4 | 261.2 | 1.5x vs original (768x1024) | 1177 |
-| [`loma-l`](models/matching.md#loma) | yes | 393.4 (768x1024) | 318.1 | 270.4 | 1.5x vs original (768x1024) | 1249 |
-| [`loma-g`](models/matching.md#loma) | yes | 432.7 (768x1024) | 357.4 | 305.3 | 1.4x vs original (768x1024) | 1518 |
+| [`loma-g`](models/matching.md#loma) | yes | 432.7 (768x1024) | 357.4 | 229.4 | 1.9x vs original (768x1024) | 1477 |
 | [`dedode-v2-g`](models/matching.md#dedode-v2) | yes | 665.5 (768x1024) | 379.2 | 331.9 | 2.0x vs original (768x1024) | 1787 |
 | [`romav2`](models/matching.md#roma-v2) | yes | 740.9 (768x1024) | 550.2 | 349.6 | 2.1x vs original (768x1024) | 1890 |
 

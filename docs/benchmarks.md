@@ -1548,21 +1548,21 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 
 | model | input | time (ms): original fp32 | original | portable | kernels | kernels speed-up: vs original | vs portable | peak memory (MiB, allocated / reserved): original | portable | kernels |
 |---|---|---|---|---|---|---|---|---|---|---|
-| anysplat | 8x512x640 | 2365 | 948 | 647 | 395 | 2.4x | 1.6x | 9122 / 9656 | 4356 / 4554 | 4363 / 4574 |
+| anysplat | 8x512x640 | 2365 | 948 | 640 | 392 | 2.4x | 1.6x | 9122 / 9656 | 4356 / 4554 | 4363 / 4574 |
 | depthsplat-small-re10k | 8x512x640 | 235 | 175 | 117 | 77.8 | 2.3x | 1.5x | 7139 / 7372 | 969 / 1106 | 681 / 846 |
-| lingbot-map | 8x512x640 | 3299 | 1076 | 793 | 490 | 2.2x | 1.6x | 7043 / 7594 | 3979 / 4050 | 3953 / 4110 |
-| loopmap | 8x512x640 | 8977 | 2878 | 2806 | – | – | – | 5544 / 5632 | 3813 / 3912 | – |
+| lingbot-map | 8x512x640 | 3299 | 1076 | 790 | 490 | 2.2x | 1.6x | 7043 / 7594 | 3979 / 4050 | 3953 / 4110 |
+| loopmap | 8x512x640 | 8977 | 2878 | 2563 | – | – | – | 5544 / 5632 | 3813 / 3912 | – |
 | mapanything-apache | 8x512x640 | 3344 | 2203 | 735 | 447 | 4.9x | 1.6x | 10609 / 11394 | 3486 / 3930 | 3373 / 3868 |
 | mvsanywhere | 8x512x640 | 315 | 232 | 114 | 41.6 | 5.6x | 2.7x | 1561 / 1654 | 764 / 924 | 630 / 700 |
 | mvsplat-re10k | 8x512x640 | 470 | 371 | 144 | 111 | 3.3x | 1.3x | 3711 / 3782 | 1195 / 1440 | 1169 / 1440 |
 | patchmatchnet | 8x512x640 | 71.4 | 67.2 | 45.8 | 9.50 | 7.1x | 4.8x | 307 / 396 | 291 / 372 | 237 / 292 |
-| pi3 | 8x512x640 | 3622 | 1019 | 828 | 513 | 2.0x | 1.6x | 5937 / 6016 | 2224 / 2274 | 2232 / 2314 |
-| pi3x | 8x512x640 | 3995 | 1389 | 1358 | – | – | – | 9406 / 9636 | 5000 / 5114 | – |
+| pi3 | 8x512x640 | 3622 | 1019 | 820 | 513 | 2.0x | 1.6x | 5937 / 6016 | 2224 / 2274 | 2232 / 2314 |
+| pi3x | 8x512x640 | 3995 | 1389 | 1334 | – | – | – | 9406 / 9636 | 5000 / 5134 | – |
 | resplat-base-re10k | 8x512x640 | OOM | 2834 | 2419 | 1218 | 2.3x | 2.0x | 10902 / 13684 | 4457 / 5874 | 4368 / 5084 |
 | resplat-small-dl3dv | 8x512x640 | 942 | 557 | 906 | 335 | 1.7x | 2.7x | 5623 / 5858 | 1195 / 1340 | 1179 / 1308 |
 | triposr | 512x512 | – | – | 359 | 80.9 | – | 4.4x | – | 1626 / 1906 | 1048 / 1156 |
-| vggt-1b | 8x512x640 | 3446 | 1254 | 862 | 541 | 2.3x | 1.6x | 9231 / 9818 | 3726 / 3952 | 3733 / 3972 |
-| vggt-omega-1b-512 | 8x512x640 | 2680 | 914 | 733 | 384 | 2.4x | 1.9x | 7515 / 7674 | 3146 / 3292 | 2987 / 3030 |
+| vggt-1b | 8x512x640 | 3446 | 1254 | 855 | 541 | 2.3x | 1.6x | 9231 / 9818 | 3726 / 3952 | 3733 / 3972 |
+| vggt-omega-1b-512 | 8x512x640 | 2680 | 914 | 697 | 384 | 2.4x | 1.8x | 7515 / 7674 | 3146 / 3312 | 2987 / 3030 |
 
 Each depth model receives eight 512 x 640 RGB images and may resize them internally. TripoSR reconstructs a mesh from one image. LoopMap uses BF16 by default. Its FP32 control disables both upstream autocast regions.
 
@@ -1640,16 +1640,16 @@ Each depth model receives eight 512 x 640 RGB images and may resize them interna
 | disk-lightglue | – | 117 | 116 | 49.2 | 2.4x | 2.4x | 1955 / 2412 | 1950 / 2400 | 736 / 778 |
 | loftr-indoor | – | 242 | 110 | 61.3 | 3.9x | 1.8x | 1751 / 1910 | 740 / 1396 | 651 / 878 |
 | loftr-outdoor | – | 241 | 110 | 61.2 | 3.9x | 1.8x | 1739 / 1870 | 733 / 1396 | 645 / 878 |
-| loma-b | 1039 | 383 | 308 | 261 | 1.5x | 1.2x | 1853 / 3494 | 1547 / 2546 | 1177 / 1676 |
-| loma-b128 | 369 | 222 | 150 | 113 | 2.0x | 1.3x | 962 / 1696 | 879 / 1232 | 543 / 860 |
-| loma-b64 | 316 | 196 | 129 | 103 | 1.9x | 1.3x | 938 / 1276 | 854 / 1210 | 511 / 748 |
-| loma-g | 1238 | 433 | 357 | 305 | 1.4x | 1.2x | 2529 / 4076 | 2223 / 3204 | 1518 / 1930 |
-| loma-l | 1088 | 393 | 318 | 270 | 1.5x | 1.2x | 1993 / 3628 | 1685 / 2680 | 1249 / 1732 |
-| loma-r | 1036 | 383 | 308 | 260 | 1.5x | 1.2x | 1853 / 3494 | 1547 / 2546 | 1177 / 1676 |
+| loma-b | 1039 | 383 | 308 | 183 | 2.1x | 1.7x | 1853 / 3494 | 1547 / 2546 | 1139 / 1230 |
+| loma-b128 | 369 | 222 | 150 | 93.8 | 2.4x | 1.6x | 962 / 1696 | 879 / 1232 | 484 / 546 |
+| loma-b64 | 316 | 196 | 129 | 84.8 | 2.3x | 1.5x | 938 / 1276 | 854 / 1210 | 472 / 542 |
+| loma-g | 1238 | 433 | 357 | 229 | 1.9x | 1.6x | 2529 / 4076 | 2223 / 3204 | 1477 / 1566 |
+| loma-l | 1088 | 393 | 318 | 193 | 2.0x | 1.6x | 1993 / 3628 | 1685 / 2680 | 1207 / 1282 |
+| loma-r | 1036 | 383 | 308 | 183 | 2.1x | 1.7x | 1853 / 3494 | 1547 / 2546 | 1139 / 1230 |
 | romav1 | – | 386 | 377 | 201 | 1.9x | 1.9x | 3887 / 4094 | 1597 / 1738 | 1601 / 1738 |
 | romav2 | 1412 | 741 | 550 | 350 | 2.1x | 1.6x | 9881 / 10124 | 1989 / 2476 | 1890 / 2460 |
 | xfeat | – | 8.89 | 8.14 | 6.59 | 1.3x | 1.2x | 128 / 174 | 122 / 154 | 132 / 152 |
-| xfeat-lighterglue | – | 23.6 | 21.8 | 19.8 | 1.2x | 1.1x | 448 / 478 | 445 / 508 | 446 / 536 |
+| xfeat-lighterglue | – | 23.6 | 21.8 | 19.8 | 1.2x | 1.1x | 448 / 478 | 445 / 508 | 445 / 478 |
 
 ### Tracking, synthetic, 480x854
 
@@ -2241,13 +2241,13 @@ load: from the load call until the model is on the GPU; first call: the whole fi
 | anysplat | 8.38 | 4.71 (336x518) | 4.04 (336x518) | 2.21 | 0.89 (336x518) | 0.71 (336x518) |
 | depthsplat-small-re10k | 5.02 | 0.22 (336x518) | 1.47 (336x518) | 2.04 | 0.97 (336x518) | 0.71 (336x518) |
 | lingbot-map | 74.27 | 6.58 (480x640) | 5.69 (480x640) | 6.47 | 1.08 (480x640) | 0.84 (480x640) |
-| loopmap | 35.00 | 26.40 | – | 3.38 | 3.07 | – |
+| loopmap | 35.00 | 3.99 | – | 3.38 | 2.95 | – |
 | mapanything-apache | 8.95 | 1.53 (336x518) | 0.92 (336x518) | 2.85 | 1.03 (336x518) | 0.88 (336x518) |
 | mvsanywhere | 13.85 | 0.93 (448x672) | 1.76 (448x672) | 1.57 | 0.72 (448x672) | 0.48 (448x672) |
 | mvsplat-re10k | 5.62 | 0.15 (336x518) | 1.27 (336x518) | 3.53 | 1.02 (336x518) | 0.69 (336x518) |
 | patchmatchnet | 2.72 | 0.16 (1536x1024) | 0.17 (1536x1024) | 0.85 | 0.86 (1536x1024) | 0.56 (1536x1024) |
 | pi3 | 10.93 | 3.46 (336x518) | 3.78 (336x518) | 1.56 | 1.28 (336x518) | 0.70 (336x518) |
-| pi3x | 34.94 | 27.62 | – | 3.27 | 1.99 | – |
+| pi3x | 34.94 | 1.84 | – | 3.27 | 2.36 | – |
 | resplat-base-re10k | 5.22 | 0.90 (480x640) | 3.30 (480x640) | 3.69 | 7.76 (480x640) | 1.98 (480x640) |
 | resplat-small-dl3dv | 3.18 | 0.72 (480x640) | 3.88 (480x640) | 2.67 | 2.51 (480x640) | 2.84 (480x640) |
 | triposr | 11.06 (512x512) | 6.71 (512x512) | 1.09 (512x512) | 3.25 (512x512) | 0.82 (512x512) | 0.46 (512x512) |
@@ -2928,12 +2928,12 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | geocalib-pinhole | 1080x1920 | 53.4 ms | 73.1 ms | public API unavailable | 29.0 ms | 28.4 s | – | 321 / 366 | 246 / 300 | 282 / 494 | – |
 | geocalib-pinhole | 1920x1440 | 53.5 ms | – | 109 ms, fp32 engine (field predictor only, standalone build) | – | – | 42.9 s | 279 / 324 | – | – | 540 / 558 |
 | anysplat | 336x518 | 506 ms | 427 ms | 314 ms | 311 ms | 80.3 s | 215 s | 4041 / 5020 | 4137 / 4694 | 4039 / 4214 | 7629 / 7674 |
-| anysplat | 8x512x640 | 647 ms | 560 ms | 405 ms (full exported module, 8 views) | 395 ms | 106 s | 193 s | 4356 / 4554 | 5212 / 5392 | 4363 / 4574 | 5013 / 5022 |
+| anysplat | 8x512x640 | 640 ms | 560 ms | 405 ms (full exported module, 8 views) | 392 ms | 106 s | 193 s | 4356 / 4554 | 5212 / 5392 | 4363 / 4574 | 5013 / 5022 |
 | depthsplat-small-re10k | 336x518 | 117 ms | 82.2 ms | 86.4 ms | 58.4 ms | 80.0 s | 224 s | 769 / 1102 | 5432 / 5526 | 549 / 1074 | 3148 / 3194 |
 | depthsplat-small-re10k | 8x512x640 | 117 ms | 95.7 ms | 39.6 ms (full exported module, 8 views) | 77.8 ms | 95.2 s | 196 s | 969 / 1106 | 723 / 816 | 681 / 846 | 1224 / 1234 |
 | lingbot-map | 480x640 | 735 ms | 657 ms | 489 ms | 452 ms | 71.0 s | 181 s | 3902 / 5222 | 3339 / 3468 | 3868 / 4050 | 6280 / 6338 |
-| lingbot-map | 8x512x640 | 793 ms | 717 ms | 531 ms (full exported module, 8 views) | 490 ms | 56.4 s | 168 s | 3979 / 4050 | 3385 / 3508 | 3953 / 4110 | 3696 / 3708 |
-| loopmap | 8x512x640 | 2806 ms | 2055 ms | – | – | 137 s | – | 3813 / 3912 | 3546 / 3870 | – | – |
+| lingbot-map | 8x512x640 | 790 ms | 717 ms | 531 ms (full exported module, 8 views) | 490 ms | 56.4 s | 168 s | 3979 / 4050 | 3385 / 3508 | 3953 / 4110 | 3696 / 3708 |
+| loopmap | 8x512x640 | 2563 ms | 2055 ms | – | – | 137 s | – | 3813 / 3912 | 3546 / 3870 | – | – |
 | mapanything-apache | 336x518 | 637 ms | 596 ms | 367 ms | 388 ms | 46.2 s | 137 s | 3252 / 3652 | 3347 / 3792 | 3177 / 3814 | 6220 / 6248 |
 | mapanything-apache | 8x512x640 | 735 ms | 684 ms | 421 ms (full exported module, 8 views) | 447 ms | 38.9 s | 120 s | 3486 / 3930 | 3610 / 4190 | 3373 / 3868 | 4333 / 4352 |
 | mvsanywhere | 448x672 | 92.5 ms | 70.8 ms | 75.4 ms (standalone build) | 33.8 ms | 153 s | 217 s | 735 / 1118 | 818 / 860 | 618 / 726 | 1581 / 1658 |
@@ -2943,9 +2943,9 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | patchmatchnet | 1536x1024 | 201 ms | 175 ms | 51.0 ms | 29.1 ms | 29.4 s | 82.1 s | 1040 / 1478 | 1798 / 1888 | 651 / 754 | 1073 / 1106 |
 | patchmatchnet | 8x512x640 | 45.8 ms | 39.2 ms | 13.1 ms (full exported module, 8 views) | 9.50 ms | 36.5 s | 128 s | 291 / 372 | 478 / 534 | 237 / 292 | 317 / 326 |
 | pi3 | 336x518 | 826 ms | 752 ms | – | 511 ms | 55.6 s | – | 2210 / 2326 | 2205 / 2334 | 2218 / 2346 | – |
-| pi3 | 8x512x640 | 828 ms | 766 ms | 558 ms (RGB tensor to depth, confidence, points and camera outputs, 8 views) | 513 ms | 48.9 s | 146 s | 2224 / 2274 | 2220 / 2314 | 2232 / 2314 | 2244 / 2266 |
+| pi3 | 8x512x640 | 820 ms | 766 ms | 558 ms (RGB tensor to depth, confidence, points and camera outputs, 8 views) | 513 ms | 48.9 s | 146 s | 2224 / 2274 | 2220 / 2314 | 2232 / 2314 | 2244 / 2266 |
 | pi3 | 8x336x518 | 826 ms | – | 556 ms (RGB tensor to depth, confidence, points and camera outputs, 8 views) | – | – | 141 s | 2210 / 2326 | – | – | 2168 / 2188 |
-| pi3x | 8x512x640 | 1358 ms | 1056 ms | 1030 ms, bf16 engine (RGB tensor to depth, confidence, points and camera outputs, 8 views) | – | 106 s | 308 s | 5000 / 5114 | 5019 / 5814 | – | 3792 / 3814 |
+| pi3x | 8x512x640 | 1334 ms | 1056 ms | 1030 ms, bf16 engine (RGB tensor to depth, confidence, points and camera outputs, 8 views) | – | 106 s | 308 s | 5000 / 5134 | 5019 / 5814 | – | 3792 / 3814 |
 | resplat-base-re10k | 480x640 | 2273 ms | 7098 ms (standalone Gaussian initialization and recurrent refinement heads, eager rendering and geometry) | fails: unsupported: the full model cannot be exported (the Gaussian | 1117 ms | 12.6 s | – | 4150 / 5794 | 4656 / 7630 | 4078 / 5946 | – |
 | resplat-base-re10k | 8x512x640 | 2419 ms | 1798 ms | – | 1218 ms | 171 s | – | 4457 / 5874 | 4770 / 5494 | 4368 / 5084 | – |
 | resplat-base-re10k | 256x256 | 1049 ms | – | 1028 ms (Gaussian initialization and refinement heads with eager depth and rendering) | – | – | – | 1863 / 2680 | – | – | 2173 / 2988 |
@@ -2954,9 +2954,9 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | resplat-small-dl3dv | 256x448 | 1254 ms | – | 1362 ms (Gaussian initialization and refinement heads with eager depth and rendering) | – | – | – | 902 / 1568 | – | – | 1367 / 1800 |
 | triposr | 512x512 | 359 ms | 279 ms | 43.1 ms | 80.9 ms | 46.9 s | 74.5 s | 1626 / 1906 | 1768 / 1844 | 1048 / 1156 | 1810 / 1834 |
 | vggt-1b | 336x518 | 655 ms | 557 ms | 424 ms | 406 ms | 74.3 s | 199 s | 3510 / 4106 | 3611 / 3856 | 3507 / 3694 | 6421 / 6472 |
-| vggt-1b | 8x512x640 | 862 ms | 753 ms | 564 ms (full exported module, 8 views) | 541 ms | 70.1 s | 188 s | 3726 / 3952 | 3852 / 4170 | 3733 / 3972 | 3984 / 3996 |
+| vggt-1b | 8x512x640 | 855 ms | 753 ms | 564 ms (full exported module, 8 views) | 541 ms | 70.1 s | 188 s | 3726 / 3952 | 3852 / 4170 | 3733 / 3972 | 3984 / 3996 |
 | vggt-omega-1b-512 | 336x518 | 729 ms | 589 ms | 377 ms | 382 ms | 65.7 s | 187 s | 3140 / 3572 | 3082 / 3154 | 2996 / 3090 | 5657 / 5766 |
-| vggt-omega-1b-512 | 8x512x640 | 733 ms | 598 ms | 382 ms (full exported module, 8 views) | 384 ms | 64.6 s | 197 s | 3146 / 3292 | 3097 / 3150 | 2987 / 3030 | 3048 / 3060 |
+| vggt-omega-1b-512 | 8x512x640 | 697 ms | 598 ms | 382 ms (full exported module, 8 views) | 384 ms | 64.6 s | 197 s | 3146 / 3312 | 3097 / 3150 | 2987 / 3030 | 3048 / 3060 |
 | flowformer-small-chairs | 1080x1920 | 4006 ms | 3498 ms | fails: unsupported: TensorRT 11 build at 1080x1920 needs a 20 GB My | 1361 ms | 104 s | – | 8780 / 8960 | 10137 / 10216 | 1213 / 1786 | – |
 | flowformer-small-chairs | 375x1242 | 338 ms | 250 ms | 202 ms | 139 ms | 98.7 s | 118 s | 744 / 838 | 2438 / 3196 | 299 / 462 | 2087 / 2138 |
 | flowformer-small-sintel | 1080x1920 | 4003 ms | 3500 ms | fails: unsupported: TensorRT 11 build at 1080x1920 needs a 20 GB My | 1361 ms | 103 s | – | 8780 / 8960 | 10137 / 10216 | 1213 / 1786 | – |
@@ -3033,16 +3033,16 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | disk-lightglue | 768x1024 | 116 ms | 113 ms | public API unavailable | 49.2 ms | 21.4 s | – | 1950 / 2400 | 1375 / 1502 | 736 / 778 | – |
 | loftr-indoor | 768x1024 | 110 ms | 71.0 ms | 199 ms, fp32 engine (ResNetFPN with eager coarse and fine matching) | 61.3 ms | 30.2 s | 26.4 s | 740 / 1396 | 634 / 684 | 651 / 878 | 2218 / 2962 |
 | loftr-outdoor | 768x1024 | 110 ms | 176 ms | 199 ms, fp32 engine (ResNetFPN with eager coarse and fine matching) | 61.2 ms | 33.3 s | 26.2 s | 733 / 1396 | 1149 / 1232 | 645 / 878 | 2206 / 2958 |
-| loma-b | 768x1024 | 308 ms | 287 ms | 326 ms, bf16 engine (standalone build) | 261 ms | 143 s | 176 s | 1547 / 2546 | 2870 / 3258 | 1177 / 1676 | 1986 / 2010 |
-| loma-b128 | 768x1024 | 150 ms | 124 ms | 144 ms, bf16 engine | 113 ms | 86.5 s | 103 s | 879 / 1232 | 1398 / 1800 | 543 / 860 | 1062 / 1066 |
-| loma-b64 | 768x1024 | 129 ms | 102 ms | 109 ms, bf16 engine | 103 ms | 86.6 s | 102 s | 854 / 1210 | 1230 / 1356 | 511 / 748 | 1010 / 1034 |
-| loma-g | 768x1024 | 357 ms | 331 ms | 366 ms, bf16 engine | 305 ms | 131 s | 171 s | 2223 / 3204 | 3547 / 3890 | 1518 / 1930 | 2298 / 2322 |
-| loma-l | 768x1024 | 318 ms | 298 ms | 336 ms, bf16 engine (standalone build) | 270 ms | 134 s | 157 s | 1685 / 2680 | 3006 / 3194 | 1249 / 1732 | 2042 / 2066 |
-| loma-r | 768x1024 | 308 ms | 287 ms | 326 ms, bf16 engine | 260 ms | 142 s | 175 s | 1547 / 2546 | 2870 / 3256 | 1177 / 1676 | 1986 / 2010 |
+| loma-b | 768x1024 | 308 ms | 287 ms | 326 ms, bf16 engine (standalone build) | 183 ms | 143 s | 176 s | 1547 / 2546 | 2870 / 3258 | 1139 / 1230 | 1986 / 2010 |
+| loma-b128 | 768x1024 | 150 ms | 124 ms | 144 ms, bf16 engine | 93.8 ms | 86.5 s | 103 s | 879 / 1232 | 1398 / 1800 | 484 / 546 | 1062 / 1066 |
+| loma-b64 | 768x1024 | 129 ms | 102 ms | 109 ms, bf16 engine | 84.8 ms | 86.6 s | 102 s | 854 / 1210 | 1230 / 1356 | 472 / 542 | 1010 / 1034 |
+| loma-g | 768x1024 | 357 ms | 331 ms | 366 ms, bf16 engine | 229 ms | 131 s | 171 s | 2223 / 3204 | 3547 / 3890 | 1477 / 1566 | 2298 / 2322 |
+| loma-l | 768x1024 | 318 ms | 298 ms | 336 ms, bf16 engine (standalone build) | 193 ms | 134 s | 157 s | 1685 / 2680 | 3006 / 3194 | 1207 / 1282 | 2042 / 2066 |
+| loma-r | 768x1024 | 308 ms | 287 ms | 326 ms, bf16 engine | 183 ms | 142 s | 175 s | 1547 / 2546 | 2870 / 3256 | 1139 / 1230 | 1986 / 2010 |
 | romav1 | 768x1024 | 377 ms | 247 ms | public API unavailable | 201 ms | 698 s | – | 1597 / 1738 | 1348 / 1476 | 1601 / 1738 | – |
 | romav2 | 768x1024 | 550 ms | 723 ms | 353 ms | 350 ms | 360 s | 185 s | 1989 / 2476 | 3030 / 3144 | 1890 / 2460 | 6694 / 6740 |
 | xfeat | 768x1024 | 8.14 ms | 5.65 ms | 5.50 ms, fp32 engine (standalone image CNN, eager keypoint selection and matching) | 6.59 ms | 30.8 s | 11.8 s | 122 / 154 | 186 / 212 | 132 / 152 | 268 / 416 |
-| xfeat-lighterglue | 768x1024 | 21.8 ms | 16.2 ms | public API unavailable | 19.8 ms | 39.7 s | – | 445 / 508 | 262 / 278 | 446 / 536 | – |
+| xfeat-lighterglue | 768x1024 | 21.8 ms | 16.2 ms | public API unavailable | 19.8 ms | 39.7 s | – | 445 / 508 | 262 / 278 | 445 / 478 | – |
 | alltracker | 480x854 | 385 ms | 284 ms | public API unavailable | 213 ms | 105 s | – | 885 / 998 | 1273 / 1358 | 967 / 1068 | – |
 | alltracker | 16x256x256 | 412 ms | – | fails: unsupported: torch.export stops at the data-dependent loop o | – | – | – | 1438 / 2512 | – | – | – |
 | alltracker-tiny | 480x854 | 330 ms | 229 ms | public API unavailable | 217 ms | 103 s | – | 919 / 1178 | 1198 / 1338 | 978 / 1166 | – |

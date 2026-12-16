@@ -12,7 +12,7 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 
 | model | commercial | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
 |---|---|---|---|
-| [`anysplat`](#anysplat) | no | 395, 2.4x | 4574, 0.58x |
+| [`anysplat`](#anysplat) | no | 392, 2.4x | 4574, 0.58x |
 | [`depthsplat-small-re10k`](#depthsplat) | yes | 77.8, 2.3x | 846, 0.11x |
 | [`lingbot-map`](#lingbot_map) | yes | 490, 2.2x | 4110, 0.54x |
 | [`loopmap`](#loopmap) | no | no kernels | no kernels |
@@ -39,7 +39,7 @@ Commercial use: **no** (weights: CC-BY-NC-4.0).
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
 | `anysplat` | synthetic (336x518) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 741<br>506<br>311<br>427<br>314 | 8931 / 9394<br>4041 / 5020<br>4039 / 4214<br>4137 / 4694<br>7629 / 7674 |
-| `anysplat` | synthetic (8x512x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2365<br>948<br>647<br>395<br>560<br>405 (full exported module, 8 views) | 7391 / 7874<br>9122 / 9656<br>4356 / 4554<br>4363 / 4574<br>5212 / 5392<br>5013 / 5022 |
+| `anysplat` | synthetic (8x512x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2365<br>948<br>640<br>392<br>560<br>405 (full exported module, 8 views) | 7391 / 7874<br>9122 / 9656<br>4356 / 4554<br>4363 / 4574<br>5212 / 5392<br>5013 / 5022 |
 
 <details><summary>Details</summary>
 
@@ -63,7 +63,6 @@ Commercial use: **no** (weights: CC-BY-NC-4.0).
 - `anysplat` original 336x518: the authors' mixed-precision option (bfloat16); InternRobotics/AnySplat@5f5e208a7dd5 EncoderAnySplat inference, long side 448, voxel_size 0.002
 - `anysplat` original (fp32) 8x512x640: InternRobotics/AnySplat@5f5e208a7dd5 EncoderAnySplat inference, long side 448, voxel_size 0.002 (8x512x640 float RGB profile)
 - `anysplat` original 8x512x640: the authors' mixed-precision option (bfloat16); InternRobotics/AnySplat@5f5e208a7dd5 EncoderAnySplat inference, long side 448, voxel_size 0.002 (8x512x640 float RGB profile)
-- `anysplat` portable 8x512x640, kernels 8x512x640: Timed with explicit eight-view inputs as in the b229c95f5 benchmark harness.
 - `anysplat` load / first call: original 8.38 s / 2.212 s, portable 4.71 s / 0.891 s (336x518), kernels 4.04 s / 0.708 s (336x518)
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
 
@@ -75,7 +74,7 @@ Commercial use: **no** (weights: CC-BY-NC-4.0).
 |---|---|---|---|---|---|---|---|---|---|
 | `anysplat` | DTU scans 1, 9, 24, 33, 75, view 24 + 7 sources, AbsRel / delta1 % | 0.0108 / 99.93 | 0.0108 / 99.93 | 0.0109 / 99.93 | 0.0108 / 99.93 | 0.0109 / 99.94 | 0.0109 / 99.93 | 0.0106 / 99.94 |  |
 
-Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 5adcb1f65 / 62af007c, 2026-11-12 to 2026-12-16; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 62af007c, 2026-11-12; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 5adcb1f65 / 62af007c, 2026-11-12 to 2026-12-16; compile: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks a108a4ef4, 2026-12-16; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks a108a4ef4, 2026-12-16.
+Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 04dadafe4 / 62af007c, 2026-11-12 to 2026-12-16; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 62af007c, 2026-11-12; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 04dadafe4 / 62af007c, 2026-11-12 to 2026-12-16; compile: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks a108a4ef4, 2026-12-16; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks a108a4ef4, 2026-12-16.
 
 ### Parity
 
@@ -163,7 +162,7 @@ Commercial use: yes.
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
 | `lingbot-map` | synthetic (480x640) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 993<br>735<br>452<br>657<br>489 | 7141 / 7672<br>3902 / 5222<br>3868 / 4050<br>3339 / 3468<br>6280 / 6338 |
-| `lingbot-map` | synthetic (8x512x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3299<br>1076<br>793<br>490<br>717<br>531 (full exported module, 8 views) | 10033 / 10556<br>7043 / 7594<br>3979 / 4050<br>3953 / 4110<br>3385 / 3508<br>3696 / 3708 |
+| `lingbot-map` | synthetic (8x512x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3299<br>1076<br>790<br>490<br>717<br>531 (full exported module, 8 views) | 10033 / 10556<br>7043 / 7594<br>3979 / 4050<br>3953 / 4110<br>3385 / 3508<br>3696 / 3708 |
 
 <details><summary>Details</summary>
 
@@ -183,7 +182,8 @@ Commercial use: yes.
 - `lingbot-map` original 480x640: the authors' mixed-precision option (bfloat16); upstream GCTStream.inference_streaming (demo defaults, SDPA), bfloat16 aggregator
 - `lingbot-map` original (fp32) 8x512x640: upstream GCTStream.inference_streaming (demo defaults, SDPA), float32 (8x512x640 float RGB profile)
 - `lingbot-map` original 8x512x640: the authors' mixed-precision option (bfloat16); upstream GCTStream.inference_streaming (demo defaults, SDPA), bfloat16 aggregator (8x512x640 float RGB profile)
-- `lingbot-map` portable 8x512x640, kernels 8x512x640: Timed with explicit eight-view inputs as in the b229c95f5 benchmark harness.
+- `lingbot-map` portable 8x512x640: Measured on the candidate merged as ccd5818c0.
+- `lingbot-map` kernels 8x512x640: Timed with explicit eight-view inputs as in the b229c95f5 benchmark harness.
 - `lingbot-map` load / first call: original 74.27 s / 6.475 s, portable 6.58 s / 1.077 s (480x640), kernels 5.69 s / 0.843 s (480x640)
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
 
@@ -196,7 +196,7 @@ Commercial use: yes.
 | `lingbot-map` | DTU scans 1, 9, 24, 33, 75, view 24 + 7 sources, AbsRel / delta1 % | 0.0304 / 97.30 | 0.0305 / 97.28 | 0.0304 / 97.30 | 0.0304 / 97.32 | 0.0304 / 97.30 | 0.0301 / 97.38 |  |
 | `lingbot-map` | DTU (five scans), view 24 + 7 sources at 480 x 640, AbsRel / delta1 % |  | 0.0292 / 97.80 |  |  | 0.0293 / 97.81 |  |  |
 
-Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 5adcb1f65 / 68b2f345 / f984d9b6, 2026-11-16 to 2026-12-16; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 30c7a8e9, 2026-11-17; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 5adcb1f65 / 68b2f345, 2026-11-16 to 2026-12-16; compile: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks a108a4ef4 / f984d9b6, 2026-11-18 to 2026-12-16; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks a108a4ef4, 2026-12-16.
+Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 68b2f345 / ccd5818c0 / f984d9b6, 2026-11-16 to 2026-12-16; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 30c7a8e9, 2026-11-17; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 5adcb1f65 / 68b2f345, 2026-11-16 to 2026-12-16; compile: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks a108a4ef4 / f984d9b6, 2026-11-18 to 2026-12-16; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks a108a4ef4, 2026-12-16.
 
 ### Parity
 
@@ -225,7 +225,7 @@ Commercial use: **no** (code: LicenseRef-FAIR-Noncommercial-Research (noncommerc
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `loopmap` | synthetic (8x512x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile | 8977<br>2878<br>2806<br>no kernels<br>2055 | 5544 / 5652<br>5544 / 5632<br>3813 / 3912<br>no kernels<br>3546 / 3870 |
+| `loopmap` | synthetic (8x512x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile | 8977<br>2878<br>2563<br>no kernels<br>2055 | 5544 / 5652<br>5544 / 5632<br>3813 / 3912<br>no kernels<br>3546 / 3870 |
 
 <details><summary>Details</summary>
 
@@ -244,7 +244,8 @@ Commercial use: **no** (code: LicenseRef-FAIR-Noncommercial-Research (noncommerc
 - `loopmap` 8x512x640, first call: portable + torch.compile 137 s (cold Inductor cache).
 - `loopmap` original (fp32) 8x512x640: facebookresearch/loopmap@c9000a8307de, FP32 control with both CUDA autocasts disabled, adaptive stopping, long side 512 (8x512x640 float RGB profile)
 - `loopmap` original 8x512x640: the authors' mixed-precision option (bfloat16); facebookresearch/loopmap@c9000a8307de, default CUDA BF16 autocast, adaptive stopping, long side 512 (8x512x640 float RGB profile)
-- `loopmap` load / first call: original 35.0 s / 3.38 s, portable 26.4 s / 3.066 s
+- `loopmap` portable 8x512x640: Measured on the candidate merged as 7850b9a7f.
+- `loopmap` load / first call: original 35.0 s / 3.38 s, portable 3.99 s / 2.948 s
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
 
 ### Measured
@@ -255,7 +256,7 @@ Commercial use: **no** (code: LicenseRef-FAIR-Noncommercial-Research (noncommerc
 |---|---|---|---|---|---|---|---|
 | `loopmap` | DTU scans 1, 9, 24, 33, 75, view 24 + 7 sources, AbsRel / delta1 % | 0.0051 / 99.89 | 0.0051 / 99.89 | 0.0050 / 99.90 | 0.0051 / 99.89 | 0.0050 / 99.90 |  |
 
-Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 5521071e3, 2026-12-15; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 12c801074, 2026-12-15; compile: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks d2ca679b6, 2026-12-16.
+Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 7850b9a7f, 2026-12-16; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 12c801074, 2026-12-15; compile: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks d2ca679b6, 2026-12-16.
 
 ### Parity
 
@@ -532,7 +533,7 @@ Commercial use: **no** (weights: CC-BY-NC-4.0).
 |---|---|---|---|---|
 | `pi3` | synthetic (336x518) | original<br>portable<br>kernels<br>portable + torch.compile | 1057<br>826<br>511<br>752 | 5926 / 6016<br>2210 / 2326<br>2218 / 2346<br>2205 / 2334 |
 | `pi3` | synthetic (8x336x518) | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>826<br>–<br>556 (RGB tensor to depth, confidence, points and camera outputs, 8 views) | –<br>2210 / 2326<br>–<br>2168 / 2188 |
-| `pi3` | synthetic (8x512x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3622<br>1019<br>828<br>513<br>766<br>558 (RGB tensor to depth, confidence, points and camera outputs, 8 views) | 4368 / 4456<br>5937 / 6016<br>2224 / 2274<br>2232 / 2314<br>2220 / 2314<br>2244 / 2266 |
+| `pi3` | synthetic (8x512x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3622<br>1019<br>820<br>513<br>766<br>558 (RGB tensor to depth, confidence, points and camera outputs, 8 views) | 4368 / 4456<br>5937 / 6016<br>2224 / 2274<br>2232 / 2314<br>2220 / 2314<br>2244 / 2266 |
 
 ### Weight streaming
 
@@ -563,7 +564,8 @@ Warm inference time and peak reserved GPU memory for the same input with both se
 - `pi3` original 336x518: the authors' mixed-precision option (bfloat16); yyfz/Pi3@9fa3ddb3f8d5 Pi3.forward, PIXEL_LIMIT 255000
 - `pi3` original (fp32) 8x512x640: yyfz/Pi3@9fa3ddb3f8d5 pi3.forward, PIXEL_LIMIT 255000 (8x512x640 float RGB profile)
 - `pi3` original 8x512x640: the authors' mixed-precision option (bfloat16); yyfz/Pi3@9fa3ddb3f8d5 pi3.forward, PIXEL_LIMIT 255000 (8x512x640 float RGB profile)
-- `pi3` portable 8x512x640, kernels 8x512x640: Timed with explicit eight-view inputs as in the b229c95f5 benchmark harness.
+- `pi3` portable 8x512x640: Measured on the candidate merged as ccd5818c0.
+- `pi3` kernels 8x512x640: Timed with explicit eight-view inputs as in the b229c95f5 benchmark harness.
 - `pi3` load / first call: original 10.93 s / 1.559 s, portable 3.46 s / 1.284 s (336x518), kernels 3.78 s / 0.7 s (336x518)
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
 
@@ -576,7 +578,7 @@ Warm inference time and peak reserved GPU memory for the same input with both se
 | `pi3` | DTU scans 1, 9, 24, 33, 75, view 24 + 7 sources, AbsRel / delta1 % | 0.0070 / 99.94 | 0.0071 / 99.94 | 0.0070 / 99.94 | 0.0070 / 99.94 | 0.0070 / 99.94 | 0.0070 / 99.94 | 0.0070 / 99.94 |  |
 | `pi3` | DTU (five scans), view 24 + 7 sources at 336 x 518, AbsRel |  |  | 0.01356 |  |  |  | 0.01359 |  |
 
-Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 28db82cb / 5adcb1f65 / 6fbc44a2f, 2026-11-13 to 2026-12-16; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 30c7a8e9, 2026-11-17; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 28db82cb / d2ca679b6, 2026-11-13 to 2026-12-15; compile: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks df75aaede, 2026-12-16; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 6fbc44a2f / ffa2956fc, 2026-11-19 to 2026-12-16.
+Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 28db82cb / 6fbc44a2f / ccd5818c0, 2026-11-13 to 2026-12-16; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 30c7a8e9, 2026-11-17; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 28db82cb / d2ca679b6, 2026-11-13 to 2026-12-15; compile: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks df75aaede, 2026-12-16; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 6fbc44a2f / ffa2956fc, 2026-11-19 to 2026-12-16.
 
 ### Parity
 
@@ -604,7 +606,7 @@ Commercial use: **no** (weights: CC-BY-NC-4.0).
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `pi3x` | synthetic (8x512x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT bf16 | 3995<br>1389<br>1358<br>no kernels<br>1056<br>1030 (RGB tensor to depth, confidence, points and camera outputs, 8 views) | 7562 / 7804<br>9406 / 9636<br>5000 / 5114<br>no kernels<br>5019 / 5814<br>3792 / 3814 |
+| `pi3x` | synthetic (8x512x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT bf16 | 3995<br>1389<br>1334<br>no kernels<br>1056<br>1030 (RGB tensor to depth, confidence, points and camera outputs, 8 views) | 7562 / 7804<br>9406 / 9636<br>5000 / 5134<br>no kernels<br>5019 / 5814<br>3792 / 3814 |
 
 <details><summary>Details</summary>
 
@@ -623,7 +625,8 @@ Commercial use: **no** (weights: CC-BY-NC-4.0).
 - `pi3x` 8x512x640, first call: portable + torch.compile 106 s (cold Inductor cache), TensorRT bf16 308 s (ONNX + engine).
 - `pi3x` original (fp32) 8x512x640: yyfz/Pi3@a65e87ee9fb8 pi3x.forward, PIXEL_LIMIT 255000 (8x512x640 float RGB profile)
 - `pi3x` original 8x512x640: the authors' mixed-precision option (bfloat16); yyfz/Pi3@a65e87ee9fb8 pi3x.forward, PIXEL_LIMIT 255000 (8x512x640 float RGB profile)
-- `pi3x` load / first call: original 34.94 s / 3.271 s, portable 27.62 s / 1.99 s
+- `pi3x` portable 8x512x640: Measured on the candidate merged as 7850b9a7f.
+- `pi3x` load / first call: original 34.94 s / 3.271 s, portable 1.84 s / 2.361 s
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
 
 ### Measured
@@ -634,7 +637,7 @@ Commercial use: **no** (weights: CC-BY-NC-4.0).
 |---|---|---|---|---|---|---|---|---|
 | `pi3x` | DTU scans 1, 9, 24, 33, 75, view 24 + 7 sources, AbsRel / delta1 % | 0.0113 / 99.90 | 0.0114 / 99.90 | 0.0114 / 99.90 | 0.0113 / 99.90 | 0.0114 / 99.90 | 0.0113 / 99.90 |  |
 
-Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 12c801074, 2026-12-15; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 12c801074, 2026-12-15; compile: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks d2ca679b6, 2026-12-15; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks ffa2956fc, 2026-12-16.
+Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 7850b9a7f, 2026-12-16; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 12c801074, 2026-12-15; compile: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks d2ca679b6, 2026-12-15; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks ffa2956fc, 2026-12-16.
 
 ### Parity
 
@@ -793,7 +796,7 @@ Commercial use: **no** (weights: CC-BY-NC-4.0).
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
 | `vggt-1b` | synthetic (336x518) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2502<br>965<br>655<br>406<br>557<br>424 | 6958 / 7358<br>8688 / 9158<br>3510 / 4106<br>3507 / 3694<br>3611 / 3856<br>6421 / 6472 |
-| `vggt-1b` | synthetic (8x512x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3446<br>1254<br>862<br>541<br>753<br>564 (full exported module, 8 views) | 7501 / 7896<br>9231 / 9818<br>3726 / 3952<br>3733 / 3972<br>3852 / 4170<br>3984 / 3996 |
+| `vggt-1b` | synthetic (8x512x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3446<br>1254<br>855<br>541<br>753<br>564 (full exported module, 8 views) | 7501 / 7896<br>9231 / 9818<br>3726 / 3952<br>3733 / 3972<br>3852 / 4170<br>3984 / 3996 |
 
 <details><summary>Details</summary>
 
@@ -815,7 +818,8 @@ Commercial use: **no** (weights: CC-BY-NC-4.0).
 - `vggt-1b` original 336x518: original default (README / demo): torch.autocast(bfloat16)
 - `vggt-1b` original (fp32) 8x512x640:  (8x512x640 float RGB profile)
 - `vggt-1b` original 8x512x640: the authors' mixed-precision option (bfloat16) (8x512x640 float RGB profile)
-- `vggt-1b` portable 8x512x640, kernels 8x512x640: Timed with explicit eight-view inputs as in the b229c95f5 benchmark harness.
+- `vggt-1b` portable 8x512x640: Measured on the candidate merged as ccd5818c0.
+- `vggt-1b` kernels 8x512x640: Timed with explicit eight-view inputs as in the b229c95f5 benchmark harness.
 - `vggt-1b` load / first call: original 24.52 s / 2.339 s, portable 6.78 s / 1.025 s (336x518), kernels 7.03 s / 0.751 s (336x518)
 - Protocol, median of 5 after 3 warm-up, uint8 CUDA input (synthetic for bench_inputs sizes), card defaults; gc before each load; peak = max over the first call and the timed calls
 
@@ -827,7 +831,7 @@ Commercial use: **no** (weights: CC-BY-NC-4.0).
 |---|---|---|---|---|---|---|---|---|---|
 | `vggt-1b` | DTU scans 1, 9, 24, 33, 75, view 24 + 7 sources, AbsRel / delta1 % | 0.0026 / 99.94 | 0.0027 / 99.94 | 0.0026 / 99.94 | 0.0026 / 99.94 | 0.0026 / 99.94 | 0.0026 / 99.94 | 0.0027 / 99.94 |  |
 
-Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks  / 5adcb1f65, 2026-11-06 to 2026-12-16; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 30c7a8e9, 2026-11-17; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks  / d2ca679b6, 2026-11-06 to 2026-12-15; compile: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks a108a4ef4, 2026-12-16; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks a108a4ef4, 2026-12-16.
+Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks  / ccd5818c0, 2026-11-06 to 2026-12-16; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 30c7a8e9, 2026-11-17; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks  / d2ca679b6, 2026-11-06 to 2026-12-15; compile: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks a108a4ef4, 2026-12-16; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks a108a4ef4, 2026-12-16.
 
 ### Parity
 
@@ -854,7 +858,7 @@ Commercial use: **no** (code: LicenseRef-FAIR-Noncommercial-Research (noncommerc
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
 | `vggt-omega-1b-512` | synthetic (336x518) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2650<br>906<br>729<br>382<br>589<br>377 | 5765 / 5912<br>7495 / 7654<br>3140 / 3572<br>2996 / 3090<br>3082 / 3154<br>5657 / 5766 |
-| `vggt-omega-1b-512` | synthetic (8x512x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2680<br>914<br>733<br>384<br>598<br>382 (full exported module, 8 views) | 5784 / 5912<br>7515 / 7674<br>3146 / 3292<br>2987 / 3030<br>3097 / 3150<br>3048 / 3060 |
+| `vggt-omega-1b-512` | synthetic (8x512x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2680<br>914<br>697<br>384<br>598<br>382 (full exported module, 8 views) | 5784 / 5912<br>7515 / 7674<br>3146 / 3312<br>2987 / 3030<br>3097 / 3150<br>3048 / 3060 |
 
 <details><summary>Details</summary>
 
@@ -876,7 +880,8 @@ Commercial use: **no** (code: LicenseRef-FAIR-Noncommercial-Research (noncommerc
 - `vggt-omega-1b-512` original 336x518: original default VGGTOmega(autocast=True): bfloat16 aggregator, float32 heads
 - `vggt-omega-1b-512` original (fp32) 8x512x640:  (8x512x640 float RGB profile)
 - `vggt-omega-1b-512` original 8x512x640: the authors' mixed-precision option (bfloat16) (8x512x640 float RGB profile)
-- `vggt-omega-1b-512` portable 8x512x640, kernels 8x512x640: Timed with explicit eight-view inputs as in the b229c95f5 benchmark harness.
+- `vggt-omega-1b-512` portable 8x512x640: Measured on the candidate merged as 7850b9a7f.
+- `vggt-omega-1b-512` kernels 8x512x640: Timed with explicit eight-view inputs as in the b229c95f5 benchmark harness.
 - `vggt-omega-1b-512` load / first call: original 24.25 s / 1.281 s, portable 2.18 s / 0.947 s (336x518), kernels 5.24 s / 0.752 s (336x518)
 - Protocol, median of 9 after 3 warm-up, uint8 CUDA input (synthetic for bench_inputs sizes), card defaults; gc before each load; peak = max over the first call and the timed calls
 
@@ -888,7 +893,7 @@ Commercial use: **no** (code: LicenseRef-FAIR-Noncommercial-Research (noncommerc
 |---|---|---|---|---|---|---|---|---|---|
 | `vggt-omega-1b-512` | DTU scans 1, 9, 24, 33, 75, view 24 + 7 sources, AbsRel / delta1 % | 0.0050 / 99.93 | 0.0051 / 99.93 | 0.0050 / 99.93 | 0.0050 / 99.93 | 0.0050 / 99.93 | 0.0050 / 99.93 | 0.0051 / 99.93 |  |
 
-Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks  / 5adcb1f65, 2026-11-06 to 2026-12-16; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 30c7a8e9, 2026-11-18; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks  / d2ca679b6, 2026-11-06 to 2026-12-16; compile: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks a108a4ef4, 2026-12-16; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks a108a4ef4, 2026-12-16.
+Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks  / 7850b9a7f, 2026-11-06 to 2026-12-16; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 30c7a8e9, 2026-11-18; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks  / d2ca679b6, 2026-11-06 to 2026-12-16; compile: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks a108a4ef4, 2026-12-16; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks a108a4ef4, 2026-12-16.
 
 ### Parity
 
