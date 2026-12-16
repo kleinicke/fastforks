@@ -47,7 +47,7 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | [`hitnet-middlebury-d400`](../models/stereo.md#hitnet) | 1371 | – | 397 | 3.5x | 1701 / 3220 | 1207 / 1600 |
 | [`igev-plusplus-sceneflow`](../models/stereo.md#igev_plusplus) | 7317 | – | 3186 | 2.3x | 1562 / 2122 | 963 / 1476 |
 | [`igev-stereo-sceneflow`](../models/stereo.md#igev_stereo) | 4892 | – | 2292 | 2.1x | 1205 / 1484 | 803 / 1162 |
-| [`las2-m`](../models/stereo.md#las2) | 285 | – | 146 | 2.0x | 552 / 624 | 235 / 370 |
+| [`las2-m`](../models/stereo.md#las2) | 285 | – | 141 | 2.0x | 552 / 624 | 207 / 274 |
 | [`las2-s`](../models/stereo.md#las2) | 226 | – | 107 | 2.1x | 535 / 606 | 226 / 354 |
 | [`mocha-v1-sceneflow`](../models/stereo.md#mocha_stereo) | 7739 | – | 3899 | 2.0x | 1603 / 1924 | 1376 / 1686 |
 | [`monster-plusplus-mix-all`](../models/stereo.md#monster_plusplus) | 12623 | – | 5043 | 2.5x | 2165 / 2604 | 1856 / 2166 |
@@ -454,8 +454,8 @@ Note: the card has no kernels mode.
 | model | time (ms): portable fp32 | portable fp16 | kernels fp32 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, allocated / reserved, fastest dtype): portable | kernels |
 |---|---|---|---|---|---|---|---|
 | [`flowformer-small-chairs`](../models/flow.md#flowformer) | 77061 | – | 10829 | – | 7.1x | 1679 / 4486 | 1190 / 1776 |
-| [`flowformer-small-sintel`](../models/flow.md#flowformer) | 34808 | – | 9467 | – | 3.7x | 1531 / 4262 | 1184 / 1954 |
-| [`flowformer-small-things`](../models/flow.md#flowformer) | 34794 | – | 9468 | – | 3.7x | 1527 / 3464 | 1184 / 1954 |
+| [`flowformer-small-sintel`](../models/flow.md#flowformer) | 34808 | – | 8744 | – | 4.0x | 1531 / 4262 | 1184 / 1850 |
+| [`flowformer-small-things`](../models/flow.md#flowformer) | 34794 | – | 8757 | – | 4.0x | 1527 / 3464 | 1184 / 1850 |
 | [`flowseek-t`](../models/flow.md#flowseek) | – | 2303 | – | 1249 | 1.8x | 2132 / 2674 | 744 / 1216 |
 | [`gmflow-scale1-mixdata`](../models/flow.md#gmflow) | – | 2452 | – | 1227 | 2.0x | 1935 / 2538 | 556 / 650 |
 | [`gmflow-scale1-things`](../models/flow.md#gmflow) | – | 2452 | – | 1228 | 2.0x | 1935 / 2538 | 556 / 650 |
