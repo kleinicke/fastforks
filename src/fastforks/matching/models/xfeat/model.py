@@ -129,6 +129,17 @@ def _ieee_fp32() -> Generator[None]:
         torch.backends.cudnn.allow_tf32, torch.backends.cuda.matmul.allow_tf32 = cudnn_tf32, cublas_tf32
 
 
+@contextlib.contextmanager
+def _tf32_matmul() -> Generator[None]:
+    """Float32 cuBLAS GEMMs at TF32 in the block (LighterGlue's projections and MLPs: Orin, sgemm -> TF32 cores)."""
+    before = torch.backends.cuda.matmul.allow_tf32
+    torch.backends.cuda.matmul.allow_tf32 = True
+    try:
+        yield
+    finally:
+        torch.backends.cuda.matmul.allow_tf32 = before
+
+
 class Portable(FeatureMatcher):
     """Plain PyTorch, float32 (IEEE: XFeat's score threshold changes keypoint membership at TF32 precision)."""
 
@@ -278,6 +289,16 @@ class Kernels(Portable):
     def release_graphs(self) -> None:
         """Release captured extractor graphs."""
         self.graphs.release()
+
+    def __call__(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
+        """`Portable.__call__`, LighterGlue's GEMMs at TF32 (the extractor stays IEEE: `_dense`; NN matching too)."""
+        with _tf32_matmul() if self.net.matcher is not None else contextlib.nullcontext():
+            return self.net(image1, image2)
+
+    def match(self, image1: torch.Tensor, image2: torch.Tensor, described: tuple[Any, Any]) -> dict[str, torch.Tensor]:
+        """Match cached features with the matcher's GEMMs at TF32, as `__call__`."""
+        with _tf32_matmul() if self.net.matcher is not None else contextlib.nullcontext():
+            return super(Portable, self).match(image1, image2, described)
 
 
 RUNNERS = {
