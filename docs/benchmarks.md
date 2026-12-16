@@ -51,7 +51,7 @@ These terms apply to every device:
 - [NVIDIA A10](devices/a10-22gb.md) (cuda): 577 models, 1154 rows, measured 2026-11-07 to 2026-11-30.
 - [NVIDIA A100-SXM4-40GB](devices/a100-sxm4-40gb.md) (cuda): 116 models, 232 rows, measured 2026-11-07 to 2026-11-08.
 - [NVIDIA RTX PRO 6000](devices/rtx-pro-6000-96gb.md) (cuda): 173 models, 346 rows, measured 2026-11-08 to 2026-11-08.
-- [Jetson Orin Nano Super 8 GB](devices/jetson-orin-nano-super-8gb.md) (cuda): 313 models, 626 rows, measured 2026-12-13 to 2026-12-16.
+- [Jetson Orin Nano Super 8 GB](devices/jetson-orin-nano-super-8gb.md) (cuda): 315 models, 630 rows, measured 2026-12-13 to 2026-12-16.
 
 ### Across devices
 
@@ -99,8 +99,8 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | [`igev-plusplus-middlebury`](models/stereo.md#igev_plusplus) | – | 5571 ms · kernels fp16 | 5641 ms · portable fp16 | 565 ms · kernels fp16 | 174 ms · kernels fp16 | 461 ms · kernels fp16 | – | 104 ms · kernels fp16 | – |
 | [`igev-plusplus-sceneflow`](models/stereo.md#igev_plusplus) | – | 6135 ms · kernels fp16 | 5421 ms · kernels fp16 | 547 ms · kernels fp16 | 177 ms · kernels fp16 | 463 ms · kernels fp16 | 186 ms · kernels fp16 | 104 ms · kernels fp16 | 3186 ms · kernels fp16 |
 | [`igev-stereo-eth3d`](models/stereo.md#igev_stereo) | 288 ms · kernels fp16 | 3998 ms · kernels fp16 | 3323 ms · portable fp16 | 439 ms · kernels fp16 | 130 ms · kernels fp16 | 336 ms · kernels fp16 | – | 72.6 ms · kernels fp16 | – |
-| [`igev-stereo-kitti12`](models/stereo.md#igev_stereo) | 288 ms · kernels fp16 | 4006 ms · kernels fp16 | 3319 ms · portable fp16 | 438 ms · kernels fp16 | 129 ms · kernels fp16 | 336 ms · kernels fp16 | – | 72.2 ms · kernels fp16 | – |
-| [`igev-stereo-kitti15`](models/stereo.md#igev_stereo) | 288 ms · kernels fp16 | 4008 ms · kernels fp16 | 3277 ms · portable fp16 | 444 ms · kernels fp16 | 130 ms · kernels fp16 | 336 ms · kernels fp16 | – | 72.3 ms · kernels fp16 | – |
+| [`igev-stereo-kitti12`](models/stereo.md#igev_stereo) | 288 ms · kernels fp16 | 4006 ms · kernels fp16 | 3319 ms · portable fp16 | 438 ms · kernels fp16 | 129 ms · kernels fp16 | 336 ms · kernels fp16 | – | 72.2 ms · kernels fp16 | 2224 ms · kernels fp16 |
+| [`igev-stereo-kitti15`](models/stereo.md#igev_stereo) | 288 ms · kernels fp16 | 4008 ms · kernels fp16 | 3277 ms · portable fp16 | 444 ms · kernels fp16 | 130 ms · kernels fp16 | 336 ms · kernels fp16 | – | 72.3 ms · kernels fp16 | 2224 ms · kernels fp16 |
 | [`igev-stereo-middlebury`](models/stereo.md#igev_stereo) | 288 ms · kernels fp16 | 4007 ms · kernels fp16 | 3284 ms · portable fp16 | 435 ms · kernels fp16 | 130 ms · kernels fp16 | 336 ms · kernels fp16 | – | 72.6 ms · kernels fp16 | – |
 | [`igev-stereo-sceneflow`](models/stereo.md#igev_stereo) | 288 ms · kernels fp16 | 4001 ms · kernels fp16 | 3328 ms · portable fp16 | 430 ms · kernels fp16 | 134 ms · kernels fp16 | 349 ms · kernels fp16 | 137 ms · kernels fp16 | 72.6 ms · kernels fp16 | 2292 ms · kernels fp16 |
 | [`las2-h`](models/stereo.md#las2) | – | 588 ms · portable fp16 | 451 ms · portable fp16 | 77.0 ms · kernels fp16 | 36.3 ms · kernels fp16 | 65.1 ms · kernels fp16 | 38.3 ms · kernels fp16 | 15.5 ms · kernels fp16 | 442 ms · kernels fp16 |
@@ -584,9 +584,9 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 
 | model | Apple M1 Pro 16 GB | Apple M1 Pro 16 GB (MLX, fp16) | NVIDIA L4 | NVIDIA L40S | NVIDIA A10 | Jetson Orin Nano Super 8 GB |
 |---|---|---|---|---|---|---|
-| [`flowformer-small-chairs`](models/flow.md#flowformer) | 17074 ms · portable fp16 | 11873 ms · portable fp16 | 2137 ms · kernels fp32 | 658 ms · kernels fp32 | 1464 ms · kernels fp32 | 7693 ms · kernels fp32 |
-| [`flowformer-small-sintel`](models/flow.md#flowformer) | 17045 ms · portable fp16 | 13111 ms · portable fp16 | 2137 ms · kernels fp32 | 661 ms · kernels fp32 | 1460 ms · kernels fp32 | 7700 ms · kernels fp32 |
-| [`flowformer-small-things`](models/flow.md#flowformer) | 17023 ms · portable fp16 | 12179 ms · portable fp16 | 2127 ms · kernels fp32 | 655 ms · kernels fp32 | 1468 ms · kernels fp32 | 7705 ms · kernels fp32 |
+| [`flowformer-small-chairs`](models/flow.md#flowformer) | 17074 ms · portable fp16 | 11873 ms · portable fp16 | 2137 ms · kernels fp32 | 658 ms · kernels fp32 | 1464 ms · kernels fp32 | 7223 ms · kernels fp32 |
+| [`flowformer-small-sintel`](models/flow.md#flowformer) | 17045 ms · portable fp16 | 13111 ms · portable fp16 | 2137 ms · kernels fp32 | 661 ms · kernels fp32 | 1460 ms · kernels fp32 | 7210 ms · kernels fp32 |
+| [`flowformer-small-things`](models/flow.md#flowformer) | 17023 ms · portable fp16 | 12179 ms · portable fp16 | 2127 ms · kernels fp32 | 655 ms · kernels fp32 | 1468 ms · kernels fp32 | 7210 ms · kernels fp32 |
 | [`flowseek-t`](models/flow.md#flowseek) | 2756 ms · portable fp16 | 1363 ms · portable fp16 | 309 ms · kernels fp16 | 87.8 ms · kernels fp16 | 218 ms · kernels fp16 | 1249 ms · kernels fp16 |
 | [`flowseek-t-things`](models/flow.md#flowseek) | 2703 ms · portable fp32 | 1360 ms · portable fp16 | 305 ms · kernels fp16 | 87.0 ms · kernels fp16 | 219 ms · kernels fp16 | – |
 | [`flowseek-t-things-notartan`](models/flow.md#flowseek) | 2694 ms · portable fp32 | 1396 ms · portable fp16 | 308 ms · kernels fp16 | 87.2 ms · kernels fp16 | 219 ms · kernels fp16 | – |
