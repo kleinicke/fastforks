@@ -11,7 +11,7 @@ runs in the context dtype; the coarse and fine similarities, the dual-softmax an
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import torch
 import torch.nn.functional as F
@@ -19,9 +19,11 @@ from torch import nn
 
 from fastforks._core.errors import InputError
 from fastforks._core.patch import override
+from fastforks._core.runner import host
 from fastforks._core.upload import device_tensor
 from fastforks._optimize.conv_ops import conv_fused
 from fastforks.kernels import dual_softmax, fvm_conv
+from fastforks.matching._pairs import with_features
 from fastforks.matching._runner import Forward, Runner
 from fastforks.shared import cnn_kernels, mlx_wrap
 from fastforks.shared.cnn_kernels import conv_ep
@@ -31,7 +33,10 @@ from .net.loftr import BasicBlock, FinePreprocess, LocalFeatureTransformer, LoFT
 from .params import DIVISOR, GRAY, Params, resized_size
 
 if TYPE_CHECKING:
+    from fastforks.matching._pairs import PairCache
     from fastforks.matching._runner import Context
+
+Prepared = tuple[torch.Tensor, torch.Tensor]
 
 
 class Matcher(nn.Module):
@@ -60,10 +65,15 @@ class Matcher(nn.Module):
 
     def forward(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
         """The pair's matches (batch 1)."""
-        (g1, s1), (g2, s2) = self.prepare(image1), self.prepare(image2)
-        out = self.loftr(g1, g2)
+        return self.match(self.loftr, self.prepare(image1), self.prepare(image2))
+
+    @staticmethod
+    def match(net: LoFTR, first: Prepared, second: Prepared) -> dict[str, torch.Tensor]:
+        """Restore matched keypoints to the two original pixel grids."""
+        (g1, s1), (g2, s2) = first, second
+        out = net(g1, g2)
         n = out["confidence"].shape[0]
-        idx = torch.arange(n, device=image1.device)
+        idx = torch.arange(n, device=g1.device)
         return {
             "keypoints1": out["keypoints0"] * s1,
             "keypoints2": out["keypoints1"] * s2,
@@ -98,6 +108,45 @@ class Portable(Runner):
         """The matched points of both images, their index pairs and confidences."""
         return self.net(image1, image2)
 
+    match_reads_images = False
+
+    def describe(self, image: torch.Tensor) -> Prepared:
+        """Grayscale input and coordinate scale, shared by all pairs containing this image."""
+        return self.net.prepare(image)
+
+    def match(self, image1: torch.Tensor, image2: torch.Tensor, described: tuple[Prepared, Prepared]) -> dict:
+        """Match two prepared images."""
+        del image1, image2
+        return self.net.match(self.net.loftr, *described)
+
+    @host
+    def match_cached(
+        self,
+        image1: torch.Tensor,
+        image2: torch.Tensor,
+        described: tuple[Prepared, Prepared],
+        cache: PairCache,
+        pair: tuple[int, int],
+    ) -> dict[str, torch.Tensor]:
+        """Keep separate features for the joint and single-image backbone calls."""
+        if cache.limit <= 0 or hasattr(self, "_ff_eager"):
+            return self.match(image1, image2, described)
+        net = self.net.loftr
+
+        def features(x: torch.Tensor, y: torch.Tensor) -> tuple[torch.Tensor, ...]:
+            def together() -> tuple[Prepared, Prepared]:
+                c0, c1, f0, f1 = net.features(x, y)
+                return (c0.clone(), f0.clone()), (c1.clone(), f1.clone())
+
+            if x.shape == y.shape:
+                (c0, f0), (c1, f1) = cache.paired_stage(pair, 2, together)
+            else:
+                c0, f0 = cache.stage(pair[0], 1, lambda: net.backbone(x))
+                c1, f1 = cache.stage(pair[1], 1, lambda: net.backbone(y))
+            return c0, c1, f0, f1
+
+        return self.net.match(with_features(net, features), *described)
+
     def module(self) -> torch.nn.Module:
         """The matcher (data-dependent match counts: compiles with graph breaks, does not export)."""
         return Forward(self.net, lambda net, image1, image2: net(image1, image2))
@@ -108,12 +157,13 @@ def _fpn_forward(self: ResNetFPN_8_2, x: torch.Tensor) -> tuple[torch.Tensor, to
     return self._pyramid(conv_ep(self.conv1, x, *self.conv1.__dict__["_affine"], cnn_kernels.ACT["relu"]))
 
 
-def _fvm_prepare(conv: nn.Conv2d, bn: nn.Module | None = None) -> None:
+def _fvm_prepare(conv: nn.Module, bn: nn.Module | None = None) -> None:
     """Fold `bn` into `conv` in place (fp32 math) as fvm_conv's fp16 channels-last weight and bias.
 
     The 196-wide maps are zero-padded to 200 channels on both sides (zero weights and bias: the padded channels stay
     zero through ReLU, LeakyReLU and the residuals).
     """
+    conv = cast("nn.Conv2d", conv)
     w = conv.weight.detach().float()
     b = conv.bias.detach().float() if conv.bias is not None else w.new_zeros(w.shape[0])
     if bn is not None:
@@ -125,8 +175,9 @@ def _fvm_prepare(conv: nn.Conv2d, bn: nn.Module | None = None) -> None:
     conv.bias = nn.Parameter(F.pad(b, (0, -k % 8)).half(), requires_grad=False)
 
 
-def _fvm(conv: nn.Conv2d, x: torch.Tensor, act: int, res: torch.Tensor | None = None) -> torch.Tensor:
-    return conv_fused(x, conv.weight, conv.bias, res, conv.padding, conv.stride, act)
+def _fvm(conv: nn.Module, x: torch.Tensor, act: int, res: torch.Tensor | None = None) -> torch.Tensor:
+    conv = cast("nn.Conv2d", conv)
+    return conv_fused(x, conv.weight, conv.bias, res, cast("tuple[int, int]", conv.padding), conv.stride, act)
 
 
 def _block_fvm(self: BasicBlock, x: torch.Tensor) -> torch.Tensor:
@@ -227,9 +278,9 @@ def _layer_pm(layer: LoFTREncoderLayer, x: torch.Tensor, src: torch.Tensor) -> t
     """`LoFTREncoderLayer.forward` on `[S, n, C]` (the MLP's input cat as two GEMMs)."""
     c = x.shape[-1]
     msg = layer.norm1(F.linear(_attention_pm(layer, x, src), layer.merge.weight)).view(-1, c)
-    w1 = layer.mlp[0].weight
+    w1 = cast("nn.Linear", layer.mlp[0]).weight
     hid = torch.addmm(F.linear(x.view(-1, c), w1[:, :c]), msg, w1[:, c:].t()).relu_()
-    return layer.norm2(F.linear(hid, layer.mlp[2].weight)).view_as(x).add_(x)
+    return layer.norm2(F.linear(hid, cast("nn.Linear", layer.mlp[2]).weight)).view_as(x).add_(x)
 
 
 def _fine_transformer_pm(
@@ -237,7 +288,8 @@ def _fine_transformer_pm(
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """`LocalFeatureTransformer.forward` on `[n, S, C]` views of position-major windows."""
     a, b = feat0.transpose(0, 1).contiguous(), feat1.transpose(0, 1).contiguous()
-    for layer, name in zip(self.layers, self.layer_names, strict=True):
+    for block, name in zip(self.layers, self.layer_names, strict=True):
+        layer = cast("LoFTREncoderLayer", block)
         if name == "self":
             a, b = _layer_pm(layer, a, a), _layer_pm(layer, b, b)
         else:
@@ -249,7 +301,8 @@ def _fine_transformer_pm(
 def _prepare_fine_pm(net: LoFTR) -> None:
     """The fine layers' `[v / S | 1 / S | 0]` projections per head (S = W x W, the upstream scaling of v)."""
     s = net.fine_preprocess.W**2
-    for layer in net.loftr_fine.layers:
+    for block in net.loftr_fine.layers:
+        layer = cast("LoFTREncoderLayer", block)
         wv = layer.v_proj.weight.detach()
         c, h = wv.shape[1], layer.nhead
         d = c // h

@@ -28,8 +28,10 @@ import torch.nn.functional as F
 from torch import nn
 
 from fastforks._core.checkpoint import check_fits
+from fastforks._core.runner import host
 from fastforks._core.upload import device_tensor
 from fastforks.kernels.romav2 import correlate_roma1
+from fastforks.matching._pairs import with_features
 from fastforks.matching._runner import Forward, Runner
 from fastforks.shared import mlx_wrap
 from fastforks.shared.bn_fold import fuse_conv_bn
@@ -40,6 +42,7 @@ from .net.roma import ConvRefiner, RoMa, TransformerDecoder, imagenet
 from .params import FINE_MULTIPLE, PATCH, Params
 
 if TYPE_CHECKING:
+    from fastforks.matching._pairs import PairCache
     from fastforks.matching._runner import Context
 
 
@@ -52,6 +55,13 @@ def resize(img: torch.Tensor, size: int) -> torch.Tensor:
 def forward(net: RoMa, image1: torch.Tensor, image2: torch.Tensor, params: Params) -> dict[str, torch.Tensor]:
     """`{"warp": [B, 2, H1, W1], "certainty": [B, H1, W1]}` of `[0, 1]` RGB `[B, 3, H1, W1]`, `[B, 3, H2, W2]`."""
     a, b = resize(image1, params.coarse_size), resize(image2, params.coarse_size)
+    return _match(net, image1, image2, params, (a, b))
+
+
+def _match(
+    net: RoMa, image1: torch.Tensor, image2: torch.Tensor, params: Params, described: tuple[torch.Tensor, torch.Tensor]
+) -> dict[str, torch.Tensor]:
+    a, b = described
     fine = params.fine_size > 0
     a_hi = resize(image1, params.fine_size) if fine else None
     b_hi = resize(image2, params.fine_size) if fine else None
@@ -186,6 +196,47 @@ class Portable(Runner):
     def __call__(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
         """Warp and certainty of a batch."""
         return forward(self.net, image1, image2, self.ctx.params)
+
+    def describe(self, image: torch.Tensor) -> torch.Tensor:
+        """Resize each image to the DINOv2 grid once."""
+        return resize(image, self.ctx.params.coarse_size)
+
+    def match(
+        self, image1: torch.Tensor, image2: torch.Tensor, described: tuple[torch.Tensor, torch.Tensor]
+    ) -> dict[str, torch.Tensor]:
+        """Match with prepared coarse inputs."""
+        return _match(self.net, image1, image2, self.ctx.params, described)
+
+    @host
+    def match_cached(
+        self,
+        image1: torch.Tensor,
+        image2: torch.Tensor,
+        described: tuple[torch.Tensor, torch.Tensor],
+        cache: PairCache,
+        pair: tuple[int, int],
+    ) -> dict[str, torch.Tensor]:
+        """Reuse the DINOv2 patch descriptors without retaining the high-resolution pyramids."""
+        if cache.limit <= 0 or hasattr(self, "_ff_eager"):
+            return self.match(image1, image2, described)
+        net = self.net
+
+        def features(x: torch.Tensor, upsample: bool = False) -> tuple[dict, dict]:  # noqa: FBT001, FBT002
+            if upsample:
+                return net.features(x, upsample=True)
+
+            def descriptors() -> tuple[torch.Tensor, torch.Tensor]:
+                a, b = net.encoder.describe(x).chunk(2)
+                return a.clone(), b.clone()
+
+            first, second = cache.paired_stage(pair, 0, descriptors)
+            pyramid = net.encoder.cnn(x)
+            left = {s: f[:1] for s, f in pyramid.items()}
+            right = {s: f[1:] for s, f in pyramid.items()}
+            left[16], right[16] = first, second
+            return left, right
+
+        return _match(with_features(net, features), image1, image2, self.ctx.params, described)
 
     def module(self) -> torch.nn.Module:
         """The network with the resizing; returns `{"warp", "certainty"}`."""

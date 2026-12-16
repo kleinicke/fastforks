@@ -7,7 +7,8 @@ import torch
 
 from fastforks import matching
 from fastforks._core import registry
-from fastforks.matching.models.loftr.model import Matcher, Params, resized_size
+from fastforks.matching._pairs import PairCache
+from fastforks.matching.models.loftr.model import Matcher, Params, Portable, resized_size
 from fastforks.matching.models.loftr.net.loftr import FinePreprocess, LocalFeatureTransformer, sine_encoding
 
 
@@ -55,3 +56,28 @@ def test_fine_windows_support_empty_matches(indices: list[int]) -> None:
     transformer = LocalFeatureTransformer(4, 1, ("self", "cross"))
     left, right = transformer(left, right)
     assert left.shape == right.shape == (len(indices), 9, 4)
+
+
+@pytest.mark.parametrize("budget", [0, 40_000, 4_000_000])
+@torch.inference_mode()
+def test_loftr_reuse_keeps_backbone_batch_size(budget: int) -> None:
+    torch.manual_seed(130)
+    runner = Portable.__new__(Portable)
+    runner.net = Matcher(Params(temp_bug_fix=True, border_rm=0, threshold=0, long_side=0)).eval()
+    images = [torch.rand(1, 3, 32, w) for w in (48, 48, 64)]
+    pairs = [(0, 1), (0, 2), (1, 0), (2, 0), (0, 0)]
+    expected = [runner(images[i], images[j]) for i, j in pairs]
+    batches = []
+    runner.net.loftr.backbone.register_forward_pre_hook(lambda _, args: batches.append(args[0].shape[0]))
+    cache = PairCache(pairs, budget)
+    for i, (a, b) in enumerate(pairs):
+        first = cache.get(a, lambda index=a: runner.describe(images[index]))
+        second = cache.get(b, lambda index=b: runner.describe(images[index]))
+        result = runner.match_cached(images[a], images[b], (first, second), cache, (a, b))
+        torch.testing.assert_close(result, expected[i], rtol=0, atol=0)
+        cache.done((a, b))
+        assert cache.bytes <= budget
+    assert cache.bytes == 0
+    if budget == 4_000_000:
+        assert batches == [2, 1, 1]
+    assert "features" not in vars(runner.net.loftr)

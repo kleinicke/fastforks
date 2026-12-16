@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import copy
 from concurrent.futures import Future, ThreadPoolExecutor
 from typing import TYPE_CHECKING, Any, TypeVar
 
@@ -35,6 +36,13 @@ def nbytes(value: object) -> int:
     if isinstance(value, dict):
         value = list(value.values())
     return sum(nbytes(v) for v in value) if isinstance(value, (list, tuple)) else 0
+
+
+def with_features(net: _T, features: Callable[..., Any]) -> _T:
+    """Bind a feature reader to one invocation, leaving the shared network and its weights untouched."""
+    local = copy.copy(net)
+    local.features = features  # ty: ignore[unresolved-attribute] - the two matchers expose different signatures
+    return local
 
 
 class PairCache:
@@ -108,6 +116,25 @@ class PairCache:
         self.bytes += size
         self._stage_bytes += size
         return value
+
+    def paired_stage(self, pair: tuple[int, int], level: int, compute: Callable[[], tuple[_T, _T]]) -> tuple[_T, _T]:
+        """Cache the two independent results of a batched backbone without changing its batch size.
+
+        Some convolution algorithms round differently at batch one. On a miss run the normal pair once.
+        Each returned half must own its storage so that one entry cannot retain the evicted half.
+        """
+        both = None
+
+        def missing(side: int) -> _T:
+            nonlocal both
+            if both is None:
+                both = compute()
+            return both[side]
+
+        first = self.stage(pair[0], level, lambda: missing(0))
+        # A final cache hit releases the entry immediately. A self-pair can still read the local result.
+        second = first if pair[0] == pair[1] else self.stage(pair[1], level, lambda: missing(1))
+        return first, second
 
     def done(self, pair: tuple[int, int]) -> None:
         """After the next pair of the list: free its images without later pairs, then down to the limit."""
