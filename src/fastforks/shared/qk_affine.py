@@ -7,6 +7,8 @@ from typing import Any
 import torch
 import torch.nn.functional as F
 
+from fastforks.shared.rope2d import add_swapped_, eager_rotation
+
 Rotate = Callable[[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor], torch.Tensor]
 
 
@@ -32,7 +34,12 @@ def qk_rotate(
     `sin` carries the rotation sign (VGGT / Pi3 / AnySplat / MegaFlow tables); `norm_rotate`'s two-step path.
     """
     y = torch.addcmul(bb * cos, rope_swap(bb), sin)
-    return torch.addcmul(y, nrm, w * cos).addcmul_(rope_swap(nrm), rope_swap(w) * sin)
+    out = torch.addcmul(y, nrm, w * cos)
+    if eager_rotation(nrm):
+        scale = rope_swap(w) * sin
+        add_swapped_(out.unflatten(-1, (2, 32)), nrm.unflatten(-1, (2, 32)), scale.unflatten(-1, (2, 32)))
+        return out
+    return out.addcmul_(rope_swap(nrm), rope_swap(w) * sin)
 
 
 def cached_qk_affine(

@@ -23,6 +23,13 @@ def rope_forward(self: nn.Module, tokens: torch.Tensor, positions: torch.Tensor)
     rope: Any = self
     d = tokens.size(-1) // 2
     cc, sc = rope._compute_frequency_components(d, tokens.size(-2) + 1, tokens.device, tokens.dtype)  # noqa: SLF001
+    if eager_rotation(tokens) and cc.dtype == tokens.dtype == sc.dtype:
+        # Gather both coordinates in one operation per table. Keep each product
+        # and the final addcmul in the same precision as the unsplit expression.
+        x = tokens.unflatten(-1, (2, d))
+        out = x * F.embedding(positions, cc)[:, None]
+        add_swapped_(out, x, F.embedding(positions, sc)[:, None], first_sign=-1)
+        return out.flatten(-2)
     sc = torch.cat((-sc[:, : d // 2], sc[:, d // 2 :]), -1)
     cos, sin = (torch.cat((F.embedding(positions[..., 0], t), F.embedding(positions[..., 1], t)), -1) for t in (cc, sc))
     swapped = tokens.unflatten(-1, (2, 2, d // 2)).flip(-2).flatten(-3)
@@ -55,3 +62,16 @@ def rotate_halves_(x: torch.Tensor, sin: torch.Tensor, cos: torch.Tensor) -> Non
     x.mul_(cos)
     left.sub_(from_right)
     right.add_(from_left)
+
+
+def add_swapped_(out: torch.Tensor, x: torch.Tensor, scale: torch.Tensor, *, first_sign: int = 1) -> None:
+    """Add the exchanged halves times scale without materializing a swapped projection.
+
+    Caller supplies independent output storage and separates the two coordinate axes.
+    Signed tables already contain the negation on the first half.
+    """
+    left, right = out.chunk(2, dim=-1)
+    first, second = x.chunk(2, dim=-1)
+    a, b = scale.chunk(2, dim=-1)
+    left.addcmul_(second, a, value=first_sign)
+    right.addcmul_(first, b)

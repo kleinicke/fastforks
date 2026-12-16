@@ -6,7 +6,9 @@ import pytest
 import torch
 from torch import nn
 
+from fastforks.shared.pi3.net.rope import RotaryPositionEmbedding2D
 from fastforks.shared.qk_affine import cached_qk_affine, qk_rotate, rope_swap
+from fastforks.shared.rope2d import add_swapped_, rope_forward
 
 
 class _NormPair(nn.Module):
@@ -74,3 +76,43 @@ def test_no_family_copies_rope_swap() -> None:
     root = Path(fastforks.__file__).parent
     copies = sorted(str(p.relative_to(root)) for p in root.rglob("*.py") if "def _swap_index(" in p.read_text())
     assert copies == ["shared/qk_affine.py"], f"use `fastforks.shared.qk_affine.rope_swap` / `qk_rotate`: {copies}"
+
+
+@pytest.mark.parametrize("sign", [1, -1])
+def test_add_swapped_independent_scale_halves(sign: int) -> None:
+    x = torch.randn(2, 7, 3, 2, 32)
+    scale = torch.randn(2, 7, 1, 2, 32)
+    out = torch.randn_like(x)
+    a, b = x.chunk(2, -1)
+    expected = torch.addcmul(out, torch.cat((sign * b, a), -1), scale)
+    add_swapped_(out, x, scale, first_sign=sign)
+    assert torch.equal(out, expected)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("dtype", [torch.float16, torch.bfloat16])
+@torch.inference_mode()
+def test_rotary_grid_exact_addcmul(dtype: torch.dtype) -> None:
+    layer = RotaryPositionEmbedding2D(frequency=100)
+    x = torch.randn(2, 1031, 3, 64, device="cuda", dtype=dtype).transpose(1, 2)
+    positions = torch.randint(0, 40, (2, 1031, 2), device="cuda")
+    original = x.clone()
+    cos, sin = layer._compute_frequency_components(32, 1032, x.device, x.dtype)
+    sin = torch.cat((-sin[:, :16], sin[:, 16:]), -1)
+    c, s = (table[positions].flatten(-2)[:, None] for table in (cos, sin))
+    expected = torch.addcmul(x * c, rope_swap(x), s)
+    actual = rope_forward(layer, x, positions)
+    assert torch.equal(actual, expected)
+    assert torch.equal(x, original)
+
+
+@pytest.mark.gpu
+@torch.inference_mode()
+def test_affine_keeps_signed_addcmul() -> None:
+    nrm, w, b, cos, sin = (
+        torch.randn(shape, device="cuda", dtype=torch.float16)
+        for shape in ((2, 1025, 2, 5, 64), (2, 1, 64), (2, 1, 64), (2, 1025, 1, 1, 64), (2, 1025, 1, 1, 64))
+    )
+    y = torch.addcmul(b * cos, rope_swap(b), sin)
+    expected = torch.addcmul(y, nrm, w * cos).addcmul_(rope_swap(nrm), rope_swap(w) * sin)
+    assert torch.equal(qk_rotate(nrm, w, b, cos, sin), expected)
