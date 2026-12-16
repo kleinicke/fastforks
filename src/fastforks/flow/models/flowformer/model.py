@@ -111,6 +111,11 @@ def _gru_fp32_state(gru: SepConvGRU, h: torch.Tensor, x: torch.Tensor) -> torch.
 def _gru_hx(gru: SepConvGRU, h: torch.Tensor, hx: torch.Tensor) -> torch.Tensor:
     """`_gru_fp32_state` on its `[h | x]` buffer with `x` already in place (the first `h.shape[1]` channels free)."""
     hd = h.shape[1]
+    hx[:, :hd] = h
+    if (z := flow_upsample.gru_state(gru.convzr1(hx), h, hx)) is not None:  # fused gates (older builds: below)
+        h = flow_upsample.gru_blend(gru.convq1(hx), z, h, hx)
+        z = flow_upsample.gru_state(gru.convzr2(hx), h, hx)
+        return flow_upsample.gru_blend(gru.convq2(hx), cast("torch.Tensor", z), h, None)
     for gate_name, candidate in (("convzr1", gru.convq1), ("convzr2", gru.convq2)):
         gate = cast("torch.nn.Conv2d", getattr(gru, gate_name))
         hx[:, :hd] = h
