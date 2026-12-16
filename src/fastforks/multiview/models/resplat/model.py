@@ -48,7 +48,7 @@ from fastforks.multiview.models.depthsplat.model import (
 from fastforks.shared import mlx_wrap
 from fastforks.shared.depth_anything_v2 import use_fast_vit
 
-from .neighbours import neighbours
+from .neighbours import compiled_neighbours, neighbours
 from .net.mv_unimatch import MultiViewUniMatch
 from .net.point_transformer import (
     CHUNK,
@@ -525,8 +525,10 @@ class _Base(_Common):
 
 def _portable_knn(k: int, points: torch.Tensor) -> torch.Tensor:
     """Keep the original small-cloud, tracing and export paths."""
-    if torch.compiler.is_compiling() or torch.jit.is_tracing() or len(points) < 4096:
+    if torch.compiler.is_exporting() or torch.jit.is_tracing() or len(points) < 4096:
         return knn_query(k, points)
+    if torch.compiler.is_compiling():
+        return compiled_neighbours(k, points)
     return neighbours(k, points)
 
 

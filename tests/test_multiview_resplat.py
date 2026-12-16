@@ -73,6 +73,21 @@ def test_box_knn_matches_exhaustive_search(device: str, k: int, monkeypatch: pyt
 
 
 @pytest.mark.slow
+@pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.gpu)])
+@torch.inference_mode()
+def test_compiled_knn(device: str) -> None:
+    """Trace the search across different query distributions, including ties and a partial last leaf."""
+    compiled = torch.compile(model._portable_knn, backend="eager", fullgraph=True)
+    gen = torch.Generator().manual_seed(415)
+    for count in (4097, 8192, 4097):
+        points = torch.randn(count, 3, generator=gen, device="cpu").to(device)
+        if count == 8192:
+            points[:90] = 0
+        expected = model._portable_knn(8, points)
+        torch.testing.assert_close(compiled(8, points), expected, atol=0, rtol=0)
+
+
+@pytest.mark.slow
 def test_exported_knn_matches_exact_distances() -> None:
     class KNN(torch.nn.Module):
         def forward(self, points: torch.Tensor) -> torch.Tensor:

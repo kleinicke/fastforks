@@ -95,3 +95,13 @@ def neighbours(k: int, points: torch.Tensor) -> torch.Tensor:
             d = (points[None] - points[ids, None]).square_().sum(-1)
             result[ids] = d.topk(k, dim=1, largest=False).indices
         return result[: len(points)]
+
+
+# The query batches and their retry counts depend on the scene. The result always has N rows and k
+# columns. Show Inductor just that shape so it need not unroll the search or recompile for each cloud.
+compiled_neighbours = torch.library.custom_op("fastforks::resplat_neighbours", mutates_args=())(neighbours)
+
+
+@compiled_neighbours.register_fake
+def _(k: int, points: torch.Tensor) -> torch.Tensor:
+    return points.new_empty((points.shape[0], k), dtype=torch.long)
