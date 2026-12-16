@@ -214,3 +214,38 @@ def test_chunked_step_reuses_first_projection(*, offload: bool) -> None:
             for x, y in zip(actual, expected, strict=True):
                 torch.testing.assert_close(x, y, rtol=0, atol=0)
             assert torch.equal(original, tokens)
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float16, torch.bfloat16])
+def test_rotate_disposable_suffix(dtype):
+    """Independent sine halves, noncontiguous storage and untouched prefix tokens."""
+    x = torch.randn(2, 67, 4, 64, dtype=dtype).transpose(1, 2)
+    prefix = 3
+    before = x.clone()
+    sin, cos = torch.randn(2, 64, 64, dtype=dtype)
+    left, right = before[:, :, prefix:].chunk(2, -1)
+    target = before[:, :, prefix:] * cos + torch.cat((-right, left), -1) * sin
+    port.rotate_halves_(x[:, :, prefix:], sin, cos)
+    torch.testing.assert_close(x[:, :, :prefix], before[:, :, :prefix], rtol=0, atol=0)
+    torch.testing.assert_close(x[:, :, prefix:], target, rtol=0, atol=0)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("norm", [False, True])
+@pytest.mark.parametrize("dtype", [None, torch.bfloat16, torch.float32])
+@torch.inference_mode()
+def test_portable_attention_prepares_bf16_without_changing_projections(dtype, *, norm):
+    """The SDPA inputs match ordinary autocast with and without normalization or patch rotation."""
+    if not torch.cuda.is_bf16_supported():
+        pytest.skip("requires BF16")
+    layer = port.SelfAttention(256, 4, use_qk_norm=norm, device="cuda").cuda().eval()
+    packed = torch.randn(3, 197, 3, 4, 64, dtype=torch.bfloat16, device="cuda")
+    original = packed.clone()
+    q, k, _ = packed.permute(2, 0, 3, 1, 4).unbind()
+    rope = tuple(torch.randn(2, 192, 64, dtype=dtype, device="cuda")) if dtype is not None else None
+    with torch.autocast("cuda", dtype=torch.bfloat16):
+        want = layer.attention_qk(q, k, rope)
+        got = port._portable_qk(layer, q, k, rope)
+    torch.testing.assert_close(packed, original, rtol=0, atol=0)
+    for x, y in zip(want, got, strict=True):
+        torch.testing.assert_close(y, x.bfloat16(), rtol=0, atol=0)

@@ -9,12 +9,15 @@ import torch.nn.functional as F
 
 from fastforks._core.errors import OptionsError
 from fastforks._core.patch import override
+from fastforks._core.tracing import in_onnx_export
 from fastforks.multiview._runner import Context, Forward, Runner, invert
 from fastforks.multiview._weights import assign_inference_weights, pack_autocast_projections
+from fastforks.shared.rope2d import rotate_halves_
 
 from .net import LoopMap
 from .net.adaptive_stopping import AdaptiveStoppingConfig
 from .net.camera import encoding_to_camera
+from .net.layers.attention import SelfAttention
 from .net.loopmap import LatentReplayInputs
 from .net.memory_efficient_inference import (
     MIN_CHUNK_TOKENS,
@@ -77,6 +80,10 @@ class Portable(Runner):
             self.net.load_state_dict(state, strict=True, assign=True)
         self.net.to(ctx.device).eval().requires_grad_(requires_grad=False)
         self.net.memory_efficient_inference = schedule
+        if ctx.device.type == "cuda" and ctx.dtype == "bfloat16":
+            for layer in self.net.modules():
+                if isinstance(layer, SelfAttention):
+                    override(layer, _portable_qk, "attention_qk")
         if schedule is not None and ctx.device.type == "cuda" and ctx.dtype == "bfloat16":
             override(self.net, _chunked_step, "refine_latent_once")
         elif ctx.params.offload and ctx.device.type == "cuda":
@@ -163,6 +170,40 @@ class Portable(Runner):
     def encode_views(self, images: torch.Tensor) -> torch.Tensor:
         """Return the independent patch features; retain no cross-window state on the runner."""
         return self.net.image_encoder(images)
+
+
+def _projection(
+    x: torch.Tensor, norm: torch.nn.Module | None, rope: tuple[torch.Tensor, torch.Tensor] | None
+) -> torch.Tensor:
+    """Normalize in token order, rotate the patch suffix and pass the result to BF16 SDPA."""
+    if norm is not None:
+        # Keep adjacent heads together when LayerNorm materializes its input from the packed QKV.
+        x = norm(x.transpose(1, 2)).transpose(1, 2)
+    if rope is not None:
+        sin, cos = rope
+        # The normalization output is private. Without normalization, never mutate an input QKV view.
+        x = x.to(sin.dtype, copy=norm is None and x.dtype == sin.dtype)
+        rotate_halves_(x[:, :, x.shape[-2] - sin.shape[-2] :], sin, cos)
+    return x.bfloat16()
+
+
+def _portable_qk(
+    layer: SelfAttention, q: torch.Tensor, k: torch.Tensor, rope: tuple[torch.Tensor, torch.Tensor] | None
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Prepare one operand at a time so Q can be narrowed before expanding K."""
+    if (
+        torch.compiler.is_compiling()
+        or torch.jit.is_tracing()
+        or in_onnx_export()
+        or torch.is_grad_enabled()
+        or not q.is_cuda
+        or q.dtype != torch.bfloat16
+        or k.dtype != torch.bfloat16
+        or not torch.is_autocast_enabled("cuda")
+        or torch.get_autocast_dtype("cuda") != torch.bfloat16
+    ):
+        return SelfAttention.attention_qk(layer, q, k, rope)
+    return _projection(q, layer.q_norm, rope), _projection(k, layer.k_norm, rope)
 
 
 def _chunked_step(

@@ -27,3 +27,18 @@ def rope_forward(self: nn.Module, tokens: torch.Tensor, positions: torch.Tensor)
     swapped = tokens.unflatten(-1, (2, 2, d // 2)).flip(-2).flatten(-3)
     out = torch.addcmul(tokens * cos[:, None], swapped, sin[:, None])
     return to_run_dtype(out, tokens.dtype)  # the MLX twin's float32 tables would lift a float16 attention to float32
+
+
+def rotate_halves_(x: torch.Tensor, sin: torch.Tensor, cos: torch.Tensor) -> None:
+    """Rotate a disposable projection, preserving separate product rounding and the table's two halves.
+
+    The caller selects the spatial rows of a fresh tensor. Prefix tokens need no concatenation. Broadcasting
+    also supports an extra grid axis when each coordinate rotates its own part of the head.
+    """
+    left, right = x.chunk(2, dim=-1)
+    first, second = sin.chunk(2, dim=-1)
+    # Save both cross terms before writing into the original storage.
+    from_left, from_right = left * second, right * first
+    x.mul_(cos)
+    left.sub_(from_right)
+    right.add_(from_left)
