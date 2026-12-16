@@ -272,7 +272,7 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | [`rf-detr-seg-n-coco`](../models/detection.md#rfdetr) | 56.4 | 16.2 | 3.5x | 102 / 124 | 102 / 148 |
 | [`rf-detr-seg-s-coco`](../models/detection.md#rfdetr) | 62.4 | 21.3 | 2.9x | 110 / 134 | 109 / 162 |
 | [`rtdetrv2-s-coco`](../models/detection.md#rtdetrv2) | 39.9 | 18.6 | 2.1x | 105 / 150 | 108 / 140 |
-| [`rtdetrv4-s-coco`](../models/detection.md#dfine) | 55.0 | 15.8 | 3.5x | 85 / 126 | 82 / 120 |
+| [`rtdetrv4-s-coco`](../models/detection.md#dfine) | 55.6 | 16.2 | 3.4x | 85 / 126 | 82 / 120 |
 | [`rtmdet-nano-person`](../models/detection.md#rtmdet) | 36.1 | 6.04 | 6.0x | 9 / 22 | 9 / 46 |
 | [`rtmdet-s-coco`](../models/detection.md#rtmdet) | 30.4 | 15.8 | 1.9x | 49 / 82 | 40 / 114 |
 | [`rtmdet-tiny-coco`](../models/detection.md#rtmdet) | 28.0 | 14.9 | 1.9x | 36 / 56 | 30 / 96 |
