@@ -11,7 +11,7 @@
 | software | JetPack 6 (L4T 36.4.7), torch 2.11, CUDA 12.6 kernels, cuDNN 9.3 |
 | torch (rows) | 2.11.0 |
 | measured | 2026-12-13 to 2026-12-16 |
-| rows | 518 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
+| rows | 528 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -131,7 +131,7 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | [`shvit_s1.in1k`](../models/classification.md#shvit) | 29.0 (golden fail) | 2.48 | – | – | 24 / 46 |
 | [`squeezenet1_1.tv_in1k`](../models/classification.md#squeezenet) | 9.05 | 1.72 | 5.3x | 7 / 28 | 8 / 14 |
 | [`starnet_s1.in1k`](../models/classification.md#starnet) | 19.3 | 2.62 | 7.4x | 18 / 36 | 18 / 42 |
-| [`starnet_s2.in1k`](../models/classification.md#starnet) | 15.0 | 11.1 | 1.4x | 20 / 34 | 20 / 34 |
+| [`starnet_s2.in1k`](../models/classification.md#starnet) | 15.0 | 2.39 | 6.3x | 20 / 34 | 19 / 40 |
 | [`swin_base_patch4_window7_224.ms_in22k_ft_in1k`](../models/classification.md#swin) | 48.1 | 11.4 | 4.2x | 196 / 292 | 204 / 240 |
 | [`tiny_vit_5m_224.dist_in22k_ft_in1k`](../models/classification.md#tinyvit) | 21.3 | 3.95 | 5.4x | 29 / 44 | 26 / 62 |
 | [`vgg16.tv_in1k`](../models/classification.md#vgg) | 11.8 | 9.68 | 1.2x | 289 / 656 | 287 / 656 |
@@ -143,7 +143,7 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | model | time (ms): portable fp16 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, allocated / reserved, fastest dtype): portable | kernels |
 |---|---|---|---|---|---|
 | [`fastvit_sa24.apple_dist_in1k`](../models/classification.md#fastvit) | 28.7 | 5.65 | 5.1x | 63 / 86 | 61 / 110 |
-| [`fastvit_t8.apple_dist_in1k`](../models/classification.md#fastvit) | 13.3 | 8.16 | 1.6x | 23 / 34 | 22 / 34 |
+| [`fastvit_t8.apple_dist_in1k`](../models/classification.md#fastvit) | 13.3 | 2.95 | 4.5x | 23 / 34 | 22 / 58 |
 
 ### Classification, synthetic, 448x448
 
@@ -191,7 +191,7 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | [`isnet-general-use`](../models/matting.md#isnet) | 129 | 63.5 | 2.0x | 500 / 510 | 223 / 322 |
 | [`matanyone`](../models/matting.md#matanyone) | 5796 | 3258 | 1.8x | 2062 / 2684 | 1405 / 1816 |
 | [`u2net`](../models/matting.md#u2net) | 52.0 | 29.3 | 1.8x | 240 / 278 | 173 / 238 |
-| [`u2netp`](../models/matting.md#u2net) | 47.7 | 40.3 | 1.2x | 139 / 178 | 84 / 108 |
+| [`u2netp`](../models/matting.md#u2net) | 47.7 | 15.7 | 3.0x | 139 / 178 | 84 / 126 |
 | [`vitmatte-s`](../models/matting.md#vitmatte) | 629 | 307 | 2.1x | 573 / 914 | 602 / 728 |
 
 ## Edges
@@ -237,6 +237,7 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 
 | model | time (ms): portable fp16 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, allocated / reserved, fastest dtype): portable | kernels |
 |---|---|---|---|---|---|
+| [`deim-n-coco`](../models/detection.md#dfine) | 48.2 | 38.8 | 1.2x | 69 / 92 | 51 / 64 |
 | [`detr-r101-coco`](../models/detection.md#detr) | 124 | 66.8 | 1.9x | 298 / 358 | 217 / 254 |
 | [`detr-r50-coco`](../models/detection.md#detr) | 87.8 | 42.3 | 2.1x | 261 / 320 | 180 / 218 |
 | [`dfine-m-coco`](../models/detection.md#dfine) | 68.1 | 24.3 | 2.8x | 107 / 144 | 100 / 142 |
@@ -254,7 +255,7 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | [`rf-detr-seg-s-coco`](../models/detection.md#rfdetr) | 62.4 | 21.3 | 2.9x | 110 / 134 | 109 / 162 |
 | [`rtdetrv2-s-coco`](../models/detection.md#rtdetrv2) | 39.9 | 18.6 | 2.1x | 105 / 150 | 108 / 140 |
 | [`rtdetrv4-s-coco`](../models/detection.md#dfine) | 55.0 | 15.8 | 3.5x | 85 / 126 | 82 / 120 |
-| [`rtmdet-nano-person`](../models/detection.md#rtmdet) | 36.1 | 23.8 | 1.5x | 9 / 22 | 9 / 22 |
+| [`rtmdet-nano-person`](../models/detection.md#rtmdet) | 36.1 | 6.00 | 6.0x | 9 / 22 | 9 / 46 |
 | [`rtmdet-s-coco`](../models/detection.md#rtmdet) | 30.4 | 15.8 | 1.9x | 49 / 82 | 40 / 114 |
 | [`rtmdet-tiny-coco`](../models/detection.md#rtmdet) | 28.0 | 14.9 | 1.9x | 36 / 56 | 30 / 96 |
 | [`yolox-s`](../models/detection.md#yolox) | 25.7 | 13.8 | 1.9x | 47 / 60 | 41 / 110 |
@@ -430,7 +431,11 @@ Note: the card has no kernels mode.
 |---|---|---|---|---|---|---|---|
 | [`flowformer-small-chairs`](../models/flow.md#flowformer) | 77061 | – | 10829 | – | 7.1x | 1679 / 4486 | 1190 / 1776 |
 | [`flowseek-t`](../models/flow.md#flowseek) | – | 2303 | – | 1249 | 1.8x | 2132 / 2674 | 744 / 1216 |
+| [`gmflow-scale1-mixdata`](../models/flow.md#gmflow) | – | 9220 | – | 1266 | 7.3x | 4245 / 4576 | 556 / 650 |
 | [`gmflow-scale1-things`](../models/flow.md#gmflow) | – | 9187 | – | 1266 | 7.3x | 4245 / 4576 | 556 / 650 |
+| [`gmflow-scale2-mixdata`](../models/flow.md#gmflow) | – | OOM | – | 3351 | – | – | 1267 / 1684 |
+| [`gmflow-scale2-sintel`](../models/flow.md#gmflow) | – | OOM | – | 3350 | – | – | 1267 / 1684 |
+| [`gmflow-scale2-things`](../models/flow.md#gmflow) | – | OOM | – | 3350 | – | – | 1267 / 1684 |
 | [`megaflow`](../models/flow.md#megaflow) | – | 7455 | – | 4381 | 1.7x | 2609 / 3020 | 2619 / 2890 |
 | [`memflow`](../models/flow.md#memflow) | – | 7965 | – | 4004 | 2.0x | 1982 / 2488 | 1826 / 2232 |
 | [`memfof`](../models/flow.md#memfof) | – | 2253 | – | 1375 | 1.6x | 1546 / 1962 | 732 / 960 |
