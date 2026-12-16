@@ -64,8 +64,11 @@ def forward_fast(net: LiteAnyStereoV2, pair: torch.Tensor, max_disp: int, k: Cub
     volume = las2_kernels.corr_volume(k, features_left[0], features_right[0], max_disp // 4)
     cv = net.cost_agg(volume, features_left)
     disp = stereo_ops.soft_argmax(k, cv)  # softmax + disparity_regression
-    xspx = net.refine_3(net.refine_2(net.refine_1(features_left[0]), net.stem_2(left)))
-    return stereo_ops.spx_upsample(k, disp, xspx, 4.0)  # context_upsample(disp * 4, softmax(xspx))
+    xspx = net.refine_2(net.refine_1(features_left[0]), net.stem_2(left))
+    spx = net.__dict__.get("_spx_weights")  # `refine_3` fused into the upsampling (`Kernels`, builds that have it)
+    if spx is not None:
+        return stereo_ops.spx_deconv_upsample(k, disp, xspx, spx, 4.0)
+    return stereo_ops.spx_upsample(k, disp, net.refine_3(xspx), 4.0)  # context_upsample(disp * 4, softmax(xspx))
 
 
 def gwc_volume_fast(k: CubinModule, left: torch.Tensor, right: torch.Tensor, depth: int, groups: int) -> torch.Tensor:
@@ -139,8 +142,11 @@ def forward_fast_h(net: LiteAnyStereoH, pair: torch.Tensor, iters: int, k: Cubin
             mask=i == iters - 1,
         )
         disp = disp + delta_disp.float()
-    xspx = net.spx_gru(net.spx_2_gru(mask_feat_4, stem_2x))
-    return stereo_ops.spx_upsample(k, disp, xspx, 4.0)
+    xspx = net.spx_2_gru(mask_feat_4, stem_2x)
+    spx = net.__dict__.get("_spx_weights")  # `spx_gru` fused into the upsampling (`Kernels`, builds that have it)
+    if spx is not None:
+        return stereo_ops.spx_deconv_upsample(k, disp, xspx, spx, 4.0)
+    return stereo_ops.spx_upsample(k, disp, net.spx_gru(xspx), 4.0)
 
 
 def gwc_volume_einsum(left: torch.Tensor, right: torch.Tensor, depth: int, groups: int) -> torch.Tensor:
@@ -272,12 +278,18 @@ class Kernels(Runner):
 
         self.net = _net(ctx)
         fold_batchnorms(self.net, keep_bn=True)  # as portable (a pre-folded file serves both); epilogues scale by 1
-        if isinstance(self.net, LiteAnyStereoH):  # the 9 superpixel weights: a 16-channel transposed conv
-            net: Patched = self.net
-            net.spx_gru = pad_deconv_out(net.spx_gru)
+        # the 9 superpixel weights: a 16-channel transposed conv, its logits made in the upsampling kernel where the
+        # build has it (no padded 9-channel map at full resolution)
+        net: Patched = self.net
+        h_net = isinstance(net, LiteAnyStereoH)
+        spx = net.spx_gru if h_net else net.refine_3.block[0]
+        if stereo_ops.has_spx_deconv(stereo_ops.load(ctx.device)):
+            net.__dict__["_spx_weights"] = stereo_ops.spx_deconv_weights(spx)
+        if h_net:
+            net.spx_gru = pad_deconv_out(spx)
             las2_kernels.prepare_update(net.update_block)
         else:
-            self.net.refine_3.block[0] = pad_deconv_out(self.net.refine_3.block[0])
+            net.refine_3.block[0] = pad_deconv_out(spx)
         self.kernels = las2_kernels.prepare(self.net, ctx.device)  # before prepare_generic: keeps fp32 line weights
         prepare_generic(self.net, ctx.device)
         fuse_selective(self.net)  # CUTLASS only for the MLP expansions (+ GELU) and strided convs

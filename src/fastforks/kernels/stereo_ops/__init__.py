@@ -18,6 +18,7 @@ SIGNATURES = {
     "dw_line": "pppppliiiiii",
     "soft_argmax": "ppliiilllli",
     "spx_upsample": "pppliiillllf",
+    "spx_deconv_upsample": "pppppliiiiiif",
     "norm_pad_pair": "ppppliiiiiifi",
 }
 
@@ -27,6 +28,7 @@ CL = torch.channels_last
 _TILE = 32  # corr_volume: pixels x disparities per block (stereo_ops.cu CT)
 _MAX_ROWS = 65535  # corr_volume: one grid row per feature row
 _TOPK_MAX = 8  # soft_argmax (stereo_ops.cu TOPK_MAX)
+_SPX_J = 4  # spx_deconv_upsample: outputs per thread (stereo_ops.cu SPX_J)
 
 
 def _nhwc(x: torch.Tensor) -> torch.Tensor:
@@ -151,6 +153,85 @@ def spx_upsample(k: CubinModule, low: torch.Tensor, logits: torch.Tensor, scale:
     sn, sk, sy, sx = logits.stride()
     p = out.numel()
     k.launch("spx_upsample", *linear(p), low, logits, out, p, h, w, f, sn, sk, sy, sx, scale)
+    return out
+
+
+def has_spx_deconv(k: CubinModule) -> bool:
+    """Whether this build has `spx_deconv_upsample` (builds before it do not list it)."""
+    return "spx_deconv_upsample" in k.symbols
+
+
+def spx_deconv_weights(deconv: torch.nn.ConvTranspose2d) -> tuple[torch.Tensor, torch.Tensor]:
+    """`spx_deconv_upsample`'s float32 `[4, 4, C, 9]` weight and `[9]` bias of a `ConvTranspose2d(C, 9, 4, 2, 1)`.
+
+    A transposed conv without a bias gets zeros.
+
+    Raises:
+        RuntimeError: Not a 4 x 4, stride-2, padding-1 transposed conv to 9 channels with `C % 8 == 0`.
+    """
+    w, b = deconv.weight.detach(), deconv.bias
+    if (
+        deconv.groups != 1
+        or tuple(w.shape[1:]) != (9, 4, 4)
+        or w.shape[0] % 8
+        or (deconv.stride, deconv.padding, deconv.output_padding, deconv.dilation) != ((2, 2), (1, 1), (0, 0), (1, 1))
+    ):
+        msg = f"spx_deconv_weights: unsupported {deconv}"
+        raise RuntimeError(msg)
+    bias = w.new_zeros(9) if b is None else b.detach()
+    return w.float().permute(2, 3, 0, 1).contiguous(), bias.float().contiguous()
+
+
+def spx_deconv_upsample(
+    k: CubinModule, low: torch.Tensor, x: torch.Tensor, weights: tuple[torch.Tensor, torch.Tensor], scale: float = 1.0
+) -> torch.Tensor:
+    """`spx_upsample(low, deconv(x), scale)` in one pass: the 9 logits made per output pixel, never stored.
+
+    `x` fp16 `[N, C, h2, w2]` (made channels-last), `weights` from `spx_deconv_weights`, `low` float32 `[N, 1, h, w]`
+    with `2 h2` and `2 w2` the same multiple of `h` and `w`; returns float32 `[N, 2 h2, 2 w2]`.
+
+    Raises:
+        RuntimeError: Wrong dtypes or shapes.
+    """
+    x = _nhwc(x)
+    wt, bias = weights
+    n, c, h2, w2 = x.shape
+    h, w = low.shape[-2:]
+    f = 2 * h2 // h if h else 0
+    if (
+        low.dtype != torch.float32
+        or tuple(low.shape[:2]) != (n, 1)
+        or tuple(wt.shape) != (4, 4, c, 9)
+        or f < 1
+        or (2 * h2, 2 * w2) != (h * f, w * f)
+        or x.data_ptr() % 16
+    ):
+        msg = f"spx_deconv_upsample: low {tuple(low.shape)} {low.dtype}, x {tuple(x.shape)}, weight {tuple(wt.shape)}"
+        raise RuntimeError(msg)
+    low = low.contiguous()
+    out = torch.empty(n, 2 * h2, 2 * w2, device=x.device, dtype=torch.float32)
+    p = n * 2 * h2 * 2 * -(-w2 // _SPX_J)  # work items: one per row, column parity and group of `_SPX_J` columns
+    (blocks, _, _), block = linear(p)
+    smem = wt.numel() * 4
+    k.launch(
+        "spx_deconv_upsample",
+        (min(blocks, 1024), 1, 1),
+        block,
+        x,
+        wt,
+        bias,
+        low,
+        out,
+        p,
+        c,
+        h2,
+        w2,
+        h,
+        w,
+        f,
+        scale,
+        smem=smem,
+    )
     return out
 
 
