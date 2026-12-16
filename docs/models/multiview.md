@@ -474,7 +474,7 @@ Commercial use: yes.
 - Training data: DTU Robot Image Data Sets (MVS 2014) (The released checkpoint (checkpoints/params_000007.ckpt) is trained on DTU (README); the paper evaluates it zero-shot on Tanks and Temples and ETH3D)
 - Licence note: The code is MIT; the checkpoint ships in the repository without a licence of its own (MIT assumed) and is trained on DTU, whose terms of use are not stated.
 - Options: `cuda_graphs` = True (speed only)
-- Kernel libraries: `patchmatchnet`
+- Kernel libraries: `patchmatchnet`, `seg_up`
 - Variants: `patchmatchnet`
 - Outputs: depth, confidence; kind: `metric`
 - Input size: any H x W >= 5, resized or padded inside the model
