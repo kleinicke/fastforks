@@ -10,8 +10,8 @@
 | hardware | Ampere, sm_87, 6-core Arm CPU, 25 W power mode |
 | software | JetPack 6 (L4T 36.4.7), torch 2.11, CUDA 12.6 kernels, cuDNN 9.3 |
 | torch (rows) | 2.11.0 |
-| measured | 2026-12-13 to 2026-12-15 |
-| rows | 510 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
+| measured | 2026-12-13 to 2026-12-16 |
+| rows | 512 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -31,13 +31,14 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | [`crestereo-eth3d`](../models/stereo.md#crestereo) | 4617 | – | 1705 | 2.7x | 784 / 1096 | 616 / 842 |
 | [`defom-stereo-vitl-sceneflow`](../models/stereo.md#defom_stereo) | – | 7617 | 4626 | 1.6x | 3095 / 3674 | 2390 / 2916 |
 | [`dlnr-sceneflow`](../models/stereo.md#dlnr) | 2569 | – | 1571 | 1.6x | 1483 / 3350 | 836 / 1422 |
-| [`fast-acvnet-generalization`](../models/stereo.md#fast_acvnet) | 438 | – | 308 | 1.4x | 666 / 1066 | 517 / 642 |
-| [`fast-acvnet-kitti12`](../models/stereo.md#fast_acvnet) | 438 | – | 308 | 1.4x | 666 / 1066 | 517 / 644 |
-| [`fast-acvnet-kitti15`](../models/stereo.md#fast_acvnet) | 438 | – | 308 | 1.4x | 666 / 1066 | 517 / 642 |
-| [`fast-acvnet-plus-generalization`](../models/stereo.md#fast_acvnet) | 458 | – | 286 | 1.6x | 665 / 1068 | 515 / 642 |
-| [`fast-acvnet-plus-kitti15`](../models/stereo.md#fast_acvnet) | 461 | – | 287 | 1.6x | 665 / 1068 | 515 / 642 |
-| [`fast-acvnet-plus-sceneflow`](../models/stereo.md#fast_acvnet) | 459 | – | 288 | 1.6x | 665 / 1068 | 515 / 642 |
-| [`fast-acvnet-sceneflow`](../models/stereo.md#fast_acvnet) | 438 | – | 309 | 1.4x | 666 / 1066 | 517 / 644 |
+| [`fast-acvnet-generalization`](../models/stereo.md#fast_acvnet) | 438 | – | 283 | 1.5x | 666 / 1066 | 517 / 642 |
+| [`fast-acvnet-kitti12`](../models/stereo.md#fast_acvnet) | 438 | – | 284 | 1.5x | 666 / 1066 | 517 / 644 |
+| [`fast-acvnet-kitti15`](../models/stereo.md#fast_acvnet) | 438 | – | 284 | 1.5x | 666 / 1066 | 517 / 642 |
+| [`fast-acvnet-plus-generalization`](../models/stereo.md#fast_acvnet) | 458 | – | 262 | 1.8x | 665 / 1068 | 515 / 642 |
+| [`fast-acvnet-plus-kitti12`](../models/stereo.md#fast_acvnet) | 461 | – | 262 | 1.8x | 665 / 1068 | 515 / 642 |
+| [`fast-acvnet-plus-kitti15`](../models/stereo.md#fast_acvnet) | 461 | – | 262 | 1.8x | 665 / 1068 | 515 / 642 |
+| [`fast-acvnet-plus-sceneflow`](../models/stereo.md#fast_acvnet) | 459 | – | 263 | 1.7x | 665 / 1068 | 515 / 642 |
+| [`fast-acvnet-sceneflow`](../models/stereo.md#fast_acvnet) | 438 | – | 284 | 1.5x | 666 / 1066 | 517 / 642 |
 | [`foundationstereo-vit-l`](../models/stereo.md#foundationstereo) | 18510 | – | 15201 | 1.2x | 2402 / 3320 | 2301 / 2926 |
 | [`great-igev-sceneflow`](../models/stereo.md#great_igev) | 7687 | – | 3208 | 2.4x | 1370 / 2576 | 1342 / 2012 |
 | [`gwcnet-gc-sceneflow`](../models/stereo.md#gwcnet) | 2422 | – | 1026 | 2.4x | 1801 / 2856 | 1801 / 2208 |
