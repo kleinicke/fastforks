@@ -468,8 +468,8 @@ Note: the card has no kernels mode.
 | [`gmflow-scale2-things`](../models/flow.md#gmflow) | – | 5550 | – | 2891 | 1.9x | 2815 / 3558 | 1267 / 1428 |
 | [`megaflow`](../models/flow.md#megaflow) | – | 7455 | – | 4381 | 1.7x | 2609 / 3020 | 2619 / 2890 |
 | [`memflow`](../models/flow.md#memflow) | – | 7965 | – | 4004 | 2.0x | 1982 / 2488 | 1826 / 2232 |
-| [`memflow-kitti`](../models/flow.md#memflow) | – | 7970 | – | 3762 | 2.1x | 1982 / 2488 | 1826 / 2232 |
-| [`memflow-sintel`](../models/flow.md#memflow) | – | 7971 | – | 3764 | 2.1x | 1982 / 2488 | 1826 / 2232 |
+| [`memflow-kitti`](../models/flow.md#memflow) | – | 7970 | – | 3658 | 2.2x | 1982 / 2488 | 1827 / 2232 |
+| [`memflow-sintel`](../models/flow.md#memflow) | – | 7971 | – | 3665 | 2.2x | 1982 / 2488 | 1827 / 2232 |
 | [`memfof`](../models/flow.md#memfof) | – | 2253 | – | 1375 | 1.6x | 1546 / 1962 | 732 / 960 |
 | [`neuflow-v2`](../models/flow.md#neuflow_v2) | – | 417 | – | 341 | 1.2x | 2307 / 2674 | 468 / 640 |
 | [`neuflow-v2-sintel`](../models/flow.md#neuflow_v2) | – | 418 | – | 335 | 1.2x | 2307 / 2674 | 468 / 640 |
