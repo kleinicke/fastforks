@@ -276,7 +276,7 @@ class _Embed:
     ffn0_bias: torch.Tensor  # fp32
     ffn2: tuple[torch.Tensor, torch.Tensor]  # `ffn_with_coord.2` as a linear, fp16
     norm: tuple[torch.Tensor, torch.Tensor]  # the LayerNorm's weight and bias, fp32 (`fastbb.ln_lastdim`)
-    s2d: tuple[torch.Tensor, torch.Tensor] | None = None  # integrated GPUs: conv0 space-to-depth, conv1 NCHW weights
+    s2d: tuple[torch.Tensor, torch.Tensor] | None = None  # integrated GPUs: conv0, conv1 as space-to-depth 3 x 3
     position: dict[tuple[int, int], torch.Tensor] = field(default_factory=dict)  # `_patch_position`, per grid
 
 
@@ -355,35 +355,54 @@ def _integrated(device: torch.device) -> bool:
 
 
 def _s2d_weights(conv0: torch.nn.Conv2d, conv1: torch.nn.Conv2d) -> tuple[torch.Tensor, torch.Tensor]:
-    """`proj`'s first conv as a 3 x 3 conv over the space-to-depth input, and its second conv's weight NCHW.
+    """`proj`'s first two convs (6 x 6, stride 2, padding 2) as 3 x 3 convs over space-to-depth inputs, channels last.
 
-    The 6 x 6 stride-2 conv over 1 channel becomes `[O, 4, 3, 3]` over `pixel_unshuffle(2)` of the padded input: tap
-    `(2 i + a, 2 j + b)` goes to channel `2 a + b`, tap `(i, j)`.
+    Tap `(2 i + a, 2 j + b)` of channel `c` goes to input channel `(2 a + b) C + c`, tap `(i, j)`: the channel order of
+    `_s2d_input`'s `[.., 2, 2, C]` pixels (for conv0, `C` = 1, also `pixel_unshuffle`'s).
     """
-    w = conv0.weight.detach()
-    o, c = w.shape[:2]
-    assert (conv0.stride, conv0.kernel_size, conv0.padding) == ((2, 2), (6, 6), (2, 2))  # noqa: S101 - patch 8
-    w0 = w.reshape(o, c, 3, 2, 3, 2).permute(0, 1, 3, 5, 2, 4).reshape(o, c * 4, 3, 3).contiguous()
-    return w0, conv1.weight.detach().contiguous()
+    out = []
+    for conv in (conv0, conv1):
+        assert (conv.stride, conv.kernel_size, conv.padding) == ((2, 2), (6, 6), (2, 2))  # noqa: S101 - patch 8
+        w = conv.weight.detach()
+        o, c = w.shape[:2]
+        w = w.reshape(o, c, 3, 2, 3, 2).permute(0, 3, 5, 1, 2, 4).reshape(o, 4 * c, 3, 3)
+        out.append(w.contiguous(memory_format=torch.channels_last))
+    return out[0], out[1]
+
+
+def _s2d_input(y: torch.Tensor) -> torch.Tensor:
+    """`pixel_unshuffle(2)` of `y` zero-padded by 2 (plus 1 at an odd bottom / right), channels last, one copy.
+
+    The padding is one whole 2 x 2 cell, so the padded map is a zeroed `[B, H / 2 + 2, W / 2 + 2, 4 C]` buffer whose
+    inner cells take `y` as a strided view.
+    """
+    b, c, h, w = y.shape
+    he, we = h + h % 2, w + w % 2
+    if (he, we) != (h, w):
+        y = F.pad(y, (0, we - w, 0, he - h))
+    hu, wu = he // 2 + 2, we // 2 + 2
+    u = y.new_zeros(b, hu, wu, 4 * c)
+    cells = u.view(b, hu, wu, 2, 2, c).permute(0, 1, 3, 2, 4, 5)  # [B, H / 2, 2, W / 2, 2, C]
+    cells[:, 1 : hu - 1, :, 1 : wu - 1].copy_(y.permute(0, 2, 3, 1).reshape(b, he // 2, 2, we // 2, 2, c))
+    return u.permute(0, 3, 1, 2)
 
 
 def _proj01_integrated(
     x: torch.Tensor, s2d: tuple[torch.Tensor, torch.Tensor], conv0: torch.nn.Conv2d, conv1: torch.nn.Conv2d
 ) -> torch.Tensor:
-    """`proj`'s first two convs + ReLU on integrated GPUs, NCHW (Orin, 1080p, 1024 maps: all three convs 230 -> 96 ms).
+    """`proj`'s first two convs + ReLU on integrated GPUs (Orin, 1080p, 1024 maps: all three convs 230 -> 73 ms).
 
-    cuDNN runs the 1-channel 6 x 6 stride-2 conv at 133 ms; as a stride-1 3 x 3 conv over the 2 x 2 space-to-depth of
-    the padded maps it takes 25 ms (the same products, summed in another order). The second conv is faster NCHW
-    (48 vs 74 ms channels last); the third reads channels last (14 vs 21 ms).
+    cuDNN runs the 6 x 6 stride-2 convs slowly (conv0, 1 channel: 133 ms; conv1: 44 ms NCHW, 65 ms channels last); as
+    stride-1 3 x 3 convs over the 2 x 2 space-to-depth of their padded inputs, channels last, they take 25 and 15 ms
+    (the same products, summed in another order). The third conv reads channels last (14 vs 21 ms).
     """
     h, w = x.shape[-2:]
     xp = F.pad(x.half(), (2, 2 + w % 2, 2, 2 + h % 2))  # even sides for the unshuffle; the extra row / column unread
-    y = torch.cudnn_convolution_relu(F.pixel_unshuffle(xp, 2), s2d[0], conv0.bias, (1, 1), (0, 0), (1, 1), 1)
-    y = y[:, :, : (h - 2) // 2 + 1, : (w - 2) // 2 + 1]
-    y = torch.cudnn_convolution_relu(
-        y, s2d[1], conv1.bias, conv1.stride, cast("tuple[int, int]", conv1.padding), (1, 1), 1
-    )
-    return y.contiguous(memory_format=torch.channels_last)
+    u = F.pixel_unshuffle(xp, 2).contiguous(memory_format=torch.channels_last)
+    y = torch.cudnn_convolution_relu(u, s2d[0], conv0.bias, (1, 1), (0, 0), (1, 1), 1)
+    h, w = (h - 2) // 2 + 1, (w - 2) // 2 + 1
+    y = torch.cudnn_convolution_relu(_s2d_input(y[:, :, :h, :w]), s2d[1], conv1.bias, (1, 1), (0, 0), (1, 1), 1)
+    return y[:, :, : (h - 2) // 2 + 1, : (w - 2) // 2 + 1]
 
 
 def _broad_attention(att: BroadMultiHeadAttention, q: torch.Tensor, k: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
