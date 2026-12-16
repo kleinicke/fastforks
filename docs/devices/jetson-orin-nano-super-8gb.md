@@ -24,7 +24,7 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | model | time (ms): portable fp16 | portable bf16 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, allocated / reserved, fastest dtype): portable | kernels |
 |---|---|---|---|---|---|---|
 | [`aanet-plus-sceneflow`](../models/stereo.md#aanet) | 1342 | – | 557 | 2.4x | 1109 / 1420 | 707 / 1104 |
-| [`aanet-sceneflow`](../models/stereo.md#aanet) | 867 | – | 522 | 1.7x | 816 / 1080 | 506 / 882 |
+| [`aanet-sceneflow`](../models/stereo.md#aanet) | 867 | – | 439 | 2.0x | 816 / 1080 | 507 / 882 |
 | [`bridgedepth-sf`](../models/stereo.md#bridgedepth) | 2776 | – | 2279 | 1.2x | 2265 / 2724 | 1440 / 1728 |
 | [`c-foundationstereo-s`](../models/stereo.md#c_foundationstereo) | 28086 | – | 13334 | 2.1x | 3194 / 4062 | 2205 / 3902 |
 | [`cas-gwcnet-gc-sceneflow`](../models/stereo.md#cas_gwcnet) | 3229 | – | 1281 | 2.5x | 2093 / 4428 | 1480 / 2554 |

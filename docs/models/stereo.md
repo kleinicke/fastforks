@@ -108,7 +108,7 @@ Commercial use: yes.
 - Licence evidence: <https://github.com/haofeixu/aanet/blob/8d0d747e69bbdba43e2578b60ad7df63ba7fdac2/LICENSE>
 - Training data: Freiburg SceneFlow (FlyingThings3D, Driving, Monkaa)
 - Options: `cuda_graphs` = True (speed only)
-- Kernel libraries: `deform_conv`, `igev`, `cutlass_conv`, `cudnn_hacc`
+- Kernel libraries: `deform_conv`, `igev`, `cutlass_conv`, `cudnn_hacc`, `hitnet_conv`
 - Variants: `aanet-sceneflow`, `aanet-plus-sceneflow`
 - Outputs: disparity
 - Input size:
