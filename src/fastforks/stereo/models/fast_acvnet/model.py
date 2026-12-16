@@ -172,10 +172,15 @@ def forward(net: Net, left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
         del cost
     att_prob = F.softmax(att, dim=2)
     del att
-    # top-k over a last dim, not a full sort (Orin 384x1248: 9.0 -> 5.6 ms); ties among underflowed zeros may pick
-    # other indices than the sort did (docs/plans/jetson-deep-profiles.md)
-    ind = att_prob.movedim(2, -1).topk(TOP_K, dim=-1)[1].sort(-1)[0].movedim(-1, 2).contiguous()
-    att_topk = torch.gather(att_prob, 2, ind)
+    # kernels: candidate selection, top-2 regression and the superpixel upsample as one pass each (Orin 994x1482:
+    # topk + sorts + softmax + upsample glue 45 ms). Ties among underflowed zeros may pick other indices than a
+    # sort, see docs/plans/jetson-deep-profiles.md.
+    heads = fmt3 == torch.channels_last_3d and acv_volume.has_heads(p.device)
+    if heads:
+        ind, att_topk = acv_volume.topk_sorted(att_prob, TOP_K)
+    else:  # top-k over a last dim, not a full sort (Orin 384x1248: 9.0 -> 5.6 ms)
+        ind = att_prob.movedim(2, -1).topk(TOP_K, dim=-1)[1].sort(-1)[0].movedim(-1, 2).contiguous()
+        att_topk = torch.gather(att_prob, 2, ind)
     del att_prob
     samples = ind.squeeze(1).float()
     concat = net.concat_feature(feats[0])
@@ -191,7 +196,10 @@ def forward(net: Net, left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
     volume = net.concat_feature_att_4(net.concat_stem(volume), fl[0])
     cost = net.hourglass(volume, fl)
     del volume
-    spx = F.softmax(to_float32(net.spx(net.spx_2(net.spx_4(fl[0]), stem_2x))), 1)
+    logits = net.spx(net.spx_2(net.spx_4(fl[0]), stem_2x))
+    if heads:
+        return acv_volume.context_up(logits, acv_volume.regress_top2(cost, ind))
+    spx = F.softmax(to_float32(logits), 1)
     pred = regression_topk(to_float32(cost.squeeze(1)), samples, 2)
     return context_upsample(pred, spx) * 4
 

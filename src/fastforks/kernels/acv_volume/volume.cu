@@ -113,3 +113,86 @@ extern "C" __global__ void weighted(const half* features, const long long* dispa
         }
     }
 }
+
+// The `k` largest of a pixel's `depth` (<= 64) attention probabilities [N, depth, HW], indices ascending (one thread
+// per pixel; an index is kept if fewer than `k` values beat it, equal values ranked by index): torch.topk + sort of
+// the indices + gather in one pass.
+extern "C" __global__ void topk_sorted(const float* __restrict__ prob, long long* __restrict__ ind,
+                                       float* __restrict__ val, int n, int depth, int k, int hw) {
+    int t = blockIdx.x * blockDim.x + threadIdx.x;
+    if (t >= n) return;
+    int bi = t / hw, p = t - bi * hw;
+    const float* src = prob + static_cast<long long>(bi) * depth * hw + p;
+    long long* oi = ind + static_cast<long long>(bi) * k * hw + p;
+    float* ov = val + static_cast<long long>(bi) * k * hw + p;
+    float v[64];
+    for (int d = 0; d < depth; ++d) v[d] = src[static_cast<long long>(d) * hw];
+    int o = 0;
+    for (int i = 0; i < depth && o < k; ++i) {
+        float x = v[i];
+        int r = 0;
+        for (int j = 0; j < depth; ++j) r += (v[j] > x) | ((v[j] == x) & (j < i));
+        if (r < k) {
+            oi[static_cast<long long>(o) * hw] = i;
+            ov[static_cast<long long>(o) * hw] = x;
+            ++o;
+        }
+    }
+}
+
+// upstream regression_topk(cost, samples, 2): the two largest costs of a pixel's `k` [N, k, HW] (fp16), their
+// softmax, and the expected disparity of their sample indices; `pred` [N, HW] float32.
+extern "C" __global__ void regress_top2(const half* __restrict__ cost, const long long* __restrict__ ind,
+                                        float* __restrict__ pred, int n, int k, int hw) {
+    int t = blockIdx.x * blockDim.x + threadIdx.x;
+    if (t >= n) return;
+    int bi = t / hw, p = t - bi * hw;
+    const half* c = cost + static_cast<long long>(bi) * k * hw + p;
+    const long long* s = ind + static_cast<long long>(bi) * k * hw + p;
+    float m0 = -INFINITY, m1 = -INFINITY;
+    int i0 = 0, i1 = 1;
+    for (int d = 0; d < k; ++d) {
+        float x = __half2float(c[static_cast<long long>(d) * hw]);
+        if (x > m0) {
+            m1 = m0, i1 = i0, m0 = x, i0 = d;
+        } else if (x > m1) {
+            m1 = x, i1 = d;
+        }
+    }
+    float e = expf(m1 - m0), sum = 1.f + e;
+    pred[t] = float(s[static_cast<long long>(i0) * hw]) * (1.f / sum) + float(s[static_cast<long long>(i1) * hw]) * (e / sum);
+}
+
+// upstream context_upsample(pred, softmax(logits, 1)) * 4: each full-resolution pixel's 9 superpixel logits
+// (fp16, channels last [B, 4h, 4w, 9]) softmaxed and applied to the 3 x 3 low-resolution disparities around it
+// (zero outside); `low` [B, h, w] and `out` [B, 4h, 4w] float32.
+extern "C" __global__ void context_up(const half* __restrict__ logits, const float* __restrict__ low,
+                                      float* __restrict__ out, int b, int h, int w) {
+    int W = 4 * w, H = 4 * h;
+    int x = blockIdx.x * blockDim.x + threadIdx.x, y = blockIdx.y, bi = blockIdx.z;
+    if (x >= W) return;
+    long long pix = (static_cast<long long>(bi) * H + y) * W + x;
+    const half* l = logits + pix * 9;
+    float v[9], m = -INFINITY;
+#pragma unroll
+    for (int c = 0; c < 9; ++c) {
+        v[c] = __half2float(l[c]);
+        m = fmaxf(m, v[c]);
+    }
+    float sum = 0.f;
+#pragma unroll
+    for (int c = 0; c < 9; ++c) {
+        v[c] = expf(v[c] - m);
+        sum += v[c];
+    }
+    int ly = y >> 2, lx = x >> 2;
+    const float* base = low + static_cast<long long>(bi) * h * w;
+    float acc = 0.f;
+#pragma unroll
+    for (int c = 0; c < 9; ++c) {
+        int yy = ly + c / 3 - 1, xx = lx + c % 3 - 1;
+        float d = (yy >= 0 && yy < h && xx >= 0 && xx < w) ? base[static_cast<long long>(yy) * w + xx] : 0.f;
+        acc += (v[c] / sum) * d;
+    }
+    out[pix] = acc * 4.f;
+}
