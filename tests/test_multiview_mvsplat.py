@@ -11,6 +11,7 @@ from fastforks.multiview._swin import window_attention
 from fastforks.multiview.models.mvsplat.model import (
     MultiViewFeatureTransformer,
     TransformerLayer,
+    _portable_transformer,
     _poses,
     _transformer_forward,
 )
@@ -45,6 +46,23 @@ def test_harmonic_projection_matches_matrix_product(channels: int, dtype: torch.
 
 
 @pytest.mark.gpu
+@pytest.mark.parametrize("scalar_maps", [False, True])
+def test_points_behind_neighbour_sample_zero(*, scalar_maps: bool) -> None:
+    """With a negative target depth and lateral translation the projected grid overflows fp16."""
+    from fastforks.multiview.models.mvsplat.model import correlation  # noqa: PLC0415
+
+    feat = torch.ones(2, 32, 8, 8, device="cuda", dtype=torch.float16)
+    camera = torch.eye(4, device="cuda").repeat(2, 1, 1)
+    camera[1, 0, 3], camera[1, 2, 3] = 100.0, 2.0
+    intrinsics = torch.eye(3, device="cuda").repeat(2, 1, 1)
+    intrinsics[:, 0, 0] = 8.0
+    disp = torch.ones(2, 4, device="cuda")
+    with torch.autocast("cuda", dtype=torch.float16):
+        costs = correlation(feat, intrinsics, camera, disp, dtype=torch.float16, scalar_maps=scalar_maps)
+    torch.testing.assert_close(costs, torch.zeros_like(costs), atol=0, rtol=0)
+
+
+@pytest.mark.gpu
 @pytest.mark.parametrize("views", [2, 3])
 def test_fused_plane_sweep(views: int) -> None:
     from fastforks.multiview.models.mvsplat.model import correlation, cuda_accumulate  # noqa: PLC0415
@@ -60,7 +78,13 @@ def test_fused_plane_sweep(views: int) -> None:
     with torch.autocast("cuda", dtype=torch.float16):
         expected = correlation(feat, intrinsics, camera, disp, dtype=torch.float16)
         actual = correlation(feat, intrinsics, camera, disp, dtype=torch.float16, fused=cuda_accumulate)
+        scalar = correlation(feat, intrinsics, camera, disp, dtype=torch.float16, scalar_maps=True)
     torch.testing.assert_close(actual, expected, rtol=2e-5, atol=5e-6)
+    # The alternative uses fp32 dot products and interpolation. Compare it to the same projections
+    # with a float sample and multiply, keeping the camera grid in the original autocast precision.
+    with torch.autocast("cuda", dtype=torch.float16):
+        fp32 = correlation(feat, intrinsics, camera, disp, dtype=torch.float32)
+    torch.testing.assert_close(scalar, fp32, rtol=2e-5, atol=5e-6)
 
 
 @pytest.mark.mps
@@ -97,6 +121,9 @@ def test_kernels_transformer_matches_upstream() -> None:
     views = [torch.randn(2, 32, 8, 12) for _ in range(3)]
     with torch.no_grad():
         want = net(views, attn_num_splits=2)
+        override(net, _portable_transformer)
+        portable = net(views, attn_num_splits=2)
+        torch.testing.assert_close(portable, want, rtol=0, atol=0)
         for layer in net.modules():
             if isinstance(layer, TransformerLayer):
                 override(layer, window_attention, "window_attention")

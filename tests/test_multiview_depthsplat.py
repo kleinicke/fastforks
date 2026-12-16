@@ -13,6 +13,7 @@ from fastforks._core import registry
 from fastforks._core.bench import BenchSize, bench_inputs
 from fastforks._core.errors import WeightsError
 from fastforks._core.patch import override
+from fastforks.multiview import _plane_sweep
 from fastforks.multiview._gaussians import pop_gaussians
 from fastforks.multiview._swin import window_attention
 from fastforks.multiview.models.depthsplat import model
@@ -166,7 +167,36 @@ def test_plane_sweep_matches_grid_sample(dtype: torch.dtype, neighbors: int, *, 
     with torch.autocast("cuda", dtype=torch.float16):
         want = reference_cost_volume(ref, targets, k, poses, depth, grid_sample_disable_cudnn=True)
         got = model._fused_cost_volume(None, ref, targets, k, poses, depth, _grid_sample_disable_cudnn=True)  # ty: ignore[invalid-argument-type]
+        with torch.no_grad():
+            portable = model._chunked_cost_volume(
+                None,
+                ref,
+                targets,
+                k,
+                poses,
+                depth,
+                grid_sample_disable_cudnn=True,  # ty: ignore[invalid-argument-type]
+            )
+    torch.testing.assert_close(portable, want, atol=3e-5, rtol=3e-5)
     torch.testing.assert_close(got, want, atol=3e-5, rtol=3e-5)
+
+
+@pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.gpu)])
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float16])
+def test_sampled_costs(device: str, dtype: torch.dtype, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Cover partial blocks, subpixel interpolation, out-of-bounds samples and singleton depth axes."""
+    gen = torch.Generator().manual_seed(7)
+    v, c, h, w = 3, 32, 7, 11
+    monkeypatch.setattr(_plane_sweep, "_MAP_BYTES", 4 * v * h * w * 9)
+    q, k = [torch.randn(v, c, h, w, generator=gen).to(device, dtype) for _ in range(2)]
+    for depths in [1, 9]:
+        grid = (torch.rand(v, depths, h * w, 2, generator=gen) * 3 - 1.5).to(device, dtype)
+        warped = torch.nn.functional.grid_sample(
+            k.float(), grid.float().view(v, depths * h, w, 2), align_corners=True
+        ).view(v, c, depths, h, w)
+        want = (warped * q[:, :, None]).sum(1)
+        got = _plane_sweep.sample_costs(q, k, grid)
+        torch.testing.assert_close(got, want, atol=2e-5, rtol=2e-5)
 
 
 def test_chunked_plane_sweep(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -210,6 +240,9 @@ def test_kernels_transformer_matches_upstream(*, nearest: bool) -> None:
     nn_matrix = torch.stack([torch.randperm(4) for _ in range(8)]).view(2, 4, 4)[..., :3] if nearest else None
     with torch.no_grad():
         want = net(views, attn_num_splits=2, nn_matrix=nn_matrix)
+        override(net, model._portable_transformer)
+        portable = net(views, attn_num_splits=2, nn_matrix=nn_matrix)
+        torch.testing.assert_close(portable, want, rtol=0, atol=0)
         for layer in net.modules():
             if isinstance(layer, TransformerLayer):
                 override(layer, window_attention, "window_attention")

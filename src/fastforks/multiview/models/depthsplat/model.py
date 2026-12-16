@@ -37,8 +37,10 @@ from torch import nn
 
 from fastforks._core.half import fp16_accumulate
 from fastforks._core.patch import override
+from fastforks._core.tracing import in_onnx_export
 from fastforks._core.upload import device_tensor, to_device
 from fastforks.kernels import depthsplat_corr
+from fastforks.multiview._plane_sweep import sample_costs, use_cost_maps
 from fastforks.multiview._runner import (
     Forward,
     Runner,
@@ -48,7 +50,7 @@ from fastforks.multiview._runner import (
     project_harmonics,
     quaternion_product,
 )
-from fastforks.multiview._swin import swin_transformer, window_attention
+from fastforks.multiview._swin import CrossAttention, reuse_projections, swin_transformer, window_attention
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import GraphCache
 from fastforks.shared.depth_anything_v2 import use_fast_vit
@@ -310,6 +312,24 @@ def _chunked_cost_volume(  # noqa: PLR0913, PLR0917 - MultiViewUniMatch hook
     grid_sample_disable_cudnn: bool,  # noqa: FBT001
 ) -> torch.Tensor:
     """Bound portable sampling workspace by slicing the depth axis before warping the target features."""
+    # The half-input variant rounds each warped feature and product before summation. Keep that
+    # rounding for the half variant and use the linear rearrangement for the float feature maps.
+    if ref.dtype == targets.dtype == torch.float32 and use_cost_maps(ref, candidates.shape[1]):
+        b, neighbors, channels, h, w = targets.shape
+        if in_onnx_export():
+            # Project all neighbours together as in the original network. TensorRT 11.4 cannot
+            # build the per-neighbour slices of the camera matrices in this graph.
+            camera = k.unsqueeze(1).expand(-1, neighbors, -1, -1).flatten(0, 1)
+            depth = candidates.unsqueeze(1).expand(-1, neighbors, -1, h, w).flatten(0, 1)
+            grid = projected_grid(camera, poses.flatten(0, 1), depth, h, w)
+            queries = ref.unsqueeze(1).expand_as(targets).flatten(0, 1)
+            costs = sample_costs(queries, targets.flatten(0, 1), grid) / channels**0.5
+            return costs.unflatten(0, (b, neighbors)).mean(1)
+        scores = []
+        for i in range(neighbors):
+            grid = projected_grid(k, poses[:, i], candidates, h, w)
+            scores.append(sample_costs(ref, targets[:, i], grid) / channels**0.5)
+        return torch.stack(scores, 1).mean(1)
     # grid_sample and the subsequent multiply each produce this many bytes per depth plane.
     bytes_per_plane = targets.numel() * targets.element_size()
     chunk = max(1, _PORTABLE_WARP_BYTES // bytes_per_plane)
@@ -342,6 +362,8 @@ class Portable(_Base):
     def __init__(self, ctx: Context) -> None:  # noqa: D107
         super().__init__(ctx)
         override(self.net.depth_predictor, _chunked_cost_volume, "cost_volume")
+        if self.half and ctx.device.type == "cuda":
+            override(self.net.depth_predictor.transformer, _portable_transformer)
 
     def module(self) -> torch.nn.Module:
         """The network with its input handling: the runner's inputs -> the maps and Gaussians of `__call__`."""
@@ -368,11 +390,31 @@ def _fused_cost_volume(
     return out
 
 
+def _portable_transformer(
+    self: MultiViewFeatureTransformer,
+    multi_view_features: list[torch.Tensor],
+    attn_num_splits: int,
+    nn_matrix: torch.Tensor | None = None,
+) -> list[torch.Tensor]:
+    """Project the keys and values before gathering nearest views, retaining the original softmax."""
+    # Use the same window-first mask layout as MVSplat on export. TensorRT 11.4
+    # otherwise changes shifted cross-attention scores on multi-view inputs.
+    if in_onnx_export():
+        return _transformer_forward(self, multi_view_features, attn_num_splits, nn_matrix, cross="sdpa")
+    if not reuse_projections(len(multi_view_features)):
+        return MultiViewFeatureTransformer.forward(
+            self, multi_view_features, attn_num_splits=attn_num_splits, nn_matrix=nn_matrix
+        )
+    return _transformer_forward(self, multi_view_features, attn_num_splits, nn_matrix, cross="matmul")
+
+
 def _transformer_forward(
     self: MultiViewFeatureTransformer,
     multi_view_features: list[torch.Tensor],
     attn_num_splits: int,
     nn_matrix: torch.Tensor | None = None,
+    *,
+    cross: CrossAttention = "fused",
 ) -> list[torch.Tensor]:
     """`MultiViewFeatureTransformer.forward` (swin): no `[N * B, m, L, C]` neighbour key / value stacks per layer."""
     _, _, h, w = multi_view_features[0].shape
@@ -382,7 +424,9 @@ def _transformer_forward(
         device=multi_view_features[0].device,
     )  # fmt: skip
     layers = self.layers
-    return swin_transformer(layers, multi_view_features, num_splits=attn_num_splits, mask=mask, nn_matrix=nn_matrix)
+    return swin_transformer(
+        layers, multi_view_features, num_splits=attn_num_splits, mask=mask, nn_matrix=nn_matrix, cross=cross
+    )
 
 
 class Kernels(_Base):

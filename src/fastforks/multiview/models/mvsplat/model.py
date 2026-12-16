@@ -38,10 +38,11 @@ from fastforks._core.half import fp16_accumulate
 from fastforks._core.mlx_cast import to_run_dtype
 from fastforks._core.patch import override
 from fastforks._core.sampling import grid_sample
-from fastforks._core.tracing import exporting_for_mlx
+from fastforks._core.tracing import exporting_for_mlx, in_onnx_export
 from fastforks._core.upload import device_tensor, to_device
 from fastforks._core.volume_ops import warp_dot
 from fastforks.kernels import mvsplat_corr
+from fastforks.multiview._plane_sweep import sample_costs, use_cost_maps
 from fastforks.multiview._runner import (
     Forward,
     Runner,
@@ -51,7 +52,7 @@ from fastforks.multiview._runner import (
     project_harmonics,
     quaternion_product,
 )
-from fastforks.multiview._swin import swin_transformer, window_attention
+from fastforks.multiview._swin import CrossAttention, reuse_projections, swin_transformer, window_attention
 from fastforks.shared import mlx_wrap
 from fastforks.shared.group_norm import fast_group_norms, fuse_group_silu
 from fastforks.shared.instance_norm import fuse_unimatch_encoder
@@ -171,6 +172,7 @@ def correlation(  # noqa: PLR0913 - camera geometry and execution precision
     *,
     dtype: torch.dtype,
     fused: Accumulate | None = None,
+    scalar_maps: bool = False,
 ) -> torch.Tensor:
     """Upstream's plane-sweep cost volume, averaged over all other views.
 
@@ -180,6 +182,8 @@ def correlation(  # noqa: PLR0913 - camera geometry and execution precision
         c2w: `[V, 4, 4]` camera-to-world.
         disp: `[V, D]` inverse-depth candidates.
         dtype: dtype of the projected grid and input features.
+        scalar_maps: sample scalar dot products in float32. Leave off for a reference that rounds the
+            interpolated features and products to the feature dtype before reducing.
         fused: sample and accumulate in one kernel, `(features, fp32 grid, volume, offset)` (`cuda_accumulate`, or
             `mvsplat_metal.accumulate` bound to its library): channels-last features, offset 1 writes the volume.
 
@@ -214,6 +218,13 @@ def correlation(  # noqa: PLR0913 - camera geometry and execution precision
             out = out + warp_dot(feat, feat.roll(-i, 0), g)
             continue
         other = feat.roll(-i, 0)  # view j against view (j + i) % V
+        if feat.is_cuda and feat.dtype == torch.float16:
+            # Points behind the other camera can overflow the half grid. cuDNN interpolates
+            # infinite coordinates as NaNs. Beyond ±3 even a two-pixel axis samples only zero.
+            g = g.clamp(-4, 4)
+        if scalar_maps:
+            out = out + sample_costs(feat, other, g.to(feat.dtype))
+            continue
         for j in range(0, d, DEPTH_CHUNK):
             gj = g[:, j : j + DEPTH_CHUNK].reshape(v, -1, w, 2).to(feat.dtype)
             warped = grid_sample(other, gj, mode="bilinear", padding_mode="zeros", align_corners=True)
@@ -260,7 +271,10 @@ class Net(nn.Module):
         lo, hi = 1.0 / far.float(), 1.0 / near.float()
         disp = lo[:, None] + torch.linspace(0.0, 1.0, CANDIDATES, device=feat.device)[None] * (hi - lo)[:, None]
         head: Any = p.depth_head_lowres[0]
-        costs = correlation(feat, k, c2w, disp, dtype=head.weight.dtype, fused=self.fused_correlation)
+        scalar_maps = self.fused_correlation is None and use_cost_maps(feat, CANDIDATES)
+        costs = correlation(
+            feat, k, c2w, disp, dtype=head.weight.dtype, fused=self.fused_correlation, scalar_maps=scalar_maps
+        )
         corr = torch.cat((to_run_dtype(costs, feat.dtype), feat), 1)  # .to: a no-op in the float32 MLX twin
         del costs
         corr = p.corr_refine_net(corr) + p.regressor_residual(corr)
@@ -436,13 +450,31 @@ class _Base(Runner):
 class Portable(_Base):
     """Plain PyTorch: float32 = upstream modules; float16 (CUDA) = fp16 weights under autocast."""
 
+    def __init__(self, ctx: Context) -> None:  # noqa: D107
+        super().__init__(ctx)
+        if self.half and ctx.device.type == "cuda":
+            override(self.net.backbone.transformer, _portable_transformer)
+
     def module(self) -> torch.nn.Module:
         """The network with its input handling: the runner's inputs -> the maps and Gaussians of `__call__`."""
         return Forward(self.net, lambda _net, *inputs: self.forward(*inputs))
 
 
-def _transformer_forward(
+def _portable_transformer(
     self: MultiViewFeatureTransformer, multi_view_features: list[torch.Tensor], attn_num_splits: int
+) -> list[torch.Tensor]:
+    """Project each view once during CUDA inference. Export with independent masks per window."""
+    if not reuse_projections(len(multi_view_features)) and not in_onnx_export():
+        return MultiViewFeatureTransformer.forward(self, multi_view_features, attn_num_splits=attn_num_splits)
+    return _transformer_forward(self, multi_view_features, attn_num_splits, cross="sdpa")
+
+
+def _transformer_forward(
+    self: MultiViewFeatureTransformer,
+    multi_view_features: list[torch.Tensor],
+    attn_num_splits: int,
+    *,
+    cross: CrossAttention = "fused",
 ) -> list[torch.Tensor]:
     """`MultiViewFeatureTransformer.forward` (swin): no `[N * B, N - 1, L, C]` key / value stacks per layer."""
     _, _, h, w = multi_view_features[0].shape
@@ -454,7 +486,7 @@ def _transformer_forward(
         input_resolution=(h, w), window_size_h=hs, window_size_w=ws, shift_size_h=hs // 2, shift_size_w=ws // 2,
         device=multi_view_features[0].device,
     )  # fmt: skip
-    return swin_transformer(self.layers, multi_view_features, num_splits=SPLITS, mask=mask)
+    return swin_transformer(self.layers, multi_view_features, num_splits=SPLITS, mask=mask, cross=cross)
 
 
 class Kernels(_Base):

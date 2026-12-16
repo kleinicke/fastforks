@@ -1,15 +1,32 @@
-"""UniMatch's single-head (shifted) split-window attention as one fused attention (DepthSplat, MVSplat kernels)."""
+"""UniMatch's single-head (shifted) split-window attention with one key/value projection per view."""
 
 from __future__ import annotations
+
+from typing import TYPE_CHECKING, Literal, cast
 
 import torch
 import torch.nn.functional as F
 from torch.nn.attention import SDPBackend, sdpa_kernel
 
+from fastforks._core.tracing import in_onnx_export
 from fastforks.shared import sdpa
+
+if TYPE_CHECKING:
+    from .models.depthsplat.net import mv_transformer as depth
+    from .models.mvsplat.net.backbone import multiview_transformer as mv
+
+    Block = depth.TransformerBlock | mv.TransformerBlock
+    Layer = depth.TransformerLayer | mv.TransformerLayer
+
+CrossAttention = Literal["fused", "sdpa", "matmul"]
 
 # the shift mask: cuDNN where it supports the call (sm_120, [8, 4, 640, 4480] fp16: 1.29 ms, memory-efficient 3.04 ms)
 _MASKED = (SDPBackend.CUDNN_ATTENTION, SDPBackend.EFFICIENT_ATTENTION, SDPBackend.MATH)
+
+
+def reuse_projections(views: int) -> bool:
+    """A two-view pair has only one neighbour per view, so no projections are repeated."""
+    return views - 1 > 1 and not (torch.compiler.is_compiling() or torch.jit.is_tracing() or torch.is_grad_enabled())
 
 
 def _compute_dtype(x: torch.Tensor) -> torch.dtype:
@@ -24,6 +41,30 @@ def window_pixels(h: int, w: int, s: int, shift: bool, device: torch.device) -> 
     return (y.view(s, 1, hs, 1) * w + x.view(1, s, 1, ws)).flatten()
 
 
+def _pixel_attention(
+    q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, mask: torch.Tensor | None, cross: CrossAttention
+) -> torch.Tensor:
+    """Preserve each portable network's attention arithmetic and pixel-major key order."""
+    scale = q.shape[-1] ** 0.5
+    if cross == "sdpa":
+        if mask is not None and in_onnx_export():
+            # TensorRT 11.4 can produce NaNs with a per-window bias broadcast over the batch.
+            # Put windows on the batch axis and broadcast across views on the head axis instead.
+            y = F.scaled_dot_product_attention(
+                q.transpose(0, 1),
+                k.transpose(0, 1),
+                v.transpose(0, 1),
+                attn_mask=mask.transpose(0, 1),
+                scale=1 / scale,
+            )
+            return y.transpose(0, 1)
+        return F.scaled_dot_product_attention(q, k, v, attn_mask=mask, scale=1 / scale)
+    scores = (q @ k.transpose(-1, -2).contiguous()) / scale
+    if mask is not None:
+        scores += mask
+    return scores.softmax(-1) @ v
+
+
 def window_attention(  # noqa: PLR0913 - `single_head_split_window_attention`'s arguments
     _layer: torch.nn.Module,
     q: torch.Tensor,
@@ -36,10 +77,11 @@ def window_attention(  # noqa: PLR0913 - `single_head_split_window_attention`'s 
     w: int,
     attn_mask: torch.Tensor | None,
     rows: torch.Tensor | None = None,
+    cross: CrossAttention = "fused",
 ) -> torch.Tensor:
-    """`single_head_split_window_attention` (a `TransformerLayer.window_attention` override): no score tensor.
+    """`single_head_split_window_attention` (a `TransformerLayer.window_attention` override).
 
-    The windows are the heads. Roll and window split are one gather per tensor; the keys are gathered neighbour-major
+    The windows are the heads. One gather rolls and splits each tensor. The fused path gathers keys neighbour-major
     (softmax does not depend on the key order) with the shift mask's columns in the same order (upstream repeats the
     mask per neighbour over its pixel-major keys: key `p * m + n` gets column `(p * m + n) % L`). `rows` `[B, m]`:
     query row `r` attends to the rows `rows[r]` of `k` / `v` `[R, L, C]` (cross attention without stacked copies).
@@ -52,10 +94,16 @@ def window_attention(  # noqa: PLR0913 - `single_head_split_window_attention`'s 
     m = rows.shape[1]
     pix = window_pixels(h, w, s, with_shift, q.device)
     flat = (torch.arange(b, device=q.device).view(b, 1) * hw + pix).flatten()
-    keys = (rows.view(b, 1, m, 1) * hw + pix.view(1, s * s, 1, n)).flatten()
+    if cross == "fused":
+        keys = (rows.view(b, 1, m, 1) * hw + pix.view(1, s * s, 1, n)).flatten()
+    else:
+        keys = (pix.view(1, s * s, n, 1) + rows.view(b, 1, 1, m) * hw).flatten()
     q = q.reshape(b * hw, c).index_select(0, flat).view(b, s * s, n, c)
     k, v = (t.reshape(-1, c).index_select(0, keys).view(b, s * s, m * n, c) for t in (k, v))
-    if with_shift and attn_mask is not None:
+    if cross != "fused":
+        bias = attn_mask.repeat(1, 1, m)[None] if with_shift and attn_mask is not None else None
+        att = _pixel_attention(q, k, v, bias, cross)
+    elif with_shift and attn_mask is not None:
         cols = (torch.arange(n, device=q.device).view(1, n) * m + torch.arange(m, device=q.device).view(m, 1)) % n
         mask = attn_mask.to(_compute_dtype(q)).index_select(2, cols.flatten())[None]
         with sdpa_kernel(list(sdpa.backends() or _MASKED), set_priority=True):
@@ -67,20 +115,21 @@ def window_attention(  # noqa: PLR0913 - `single_head_split_window_attention`'s 
     return out
 
 
-def _cross_attention_ffn(layer: torch.nn.Module, source: torch.Tensor, target: torch.Tensor, kw: dict) -> torch.Tensor:
+def _cross_attention_ffn(layer: Layer, source: torch.Tensor, target: torch.Tensor, kw: dict) -> torch.Tensor:
     """Swin cross attention + FFN: query row `r` attends to rows `kw["rows"][r]` of `target` (the block's input)."""
     k, v = layer.k_proj(target), layer.v_proj(target)  # once per view, not once per view and neighbour
     message = window_attention(layer, layer.q_proj(source), k, v, with_shift=layer.with_shift, **kw)
     return source + layer.norm2(layer.mlp(torch.cat([source, layer.norm1(layer.merge(message))], dim=-1)))
 
 
-def swin_transformer(
+def swin_transformer(  # noqa: PLR0913 - two networks share this window layout
     layers: torch.nn.ModuleList,
     features: list[torch.Tensor],
     *,
     num_splits: int,
     mask: torch.Tensor,
     nn_matrix: torch.Tensor | None = None,
+    cross: CrossAttention = "fused",
 ) -> list[torch.Tensor]:
     """UniMatch's single-head swin `MultiViewFeatureTransformer` layers without `[N * B, N - 1, L, C]` key stacks.
 
@@ -97,8 +146,9 @@ def swin_transformer(
     rows = (nb * b + torch.arange(b, device=device).view(1, b, 1)).flatten(0, 1)
     x = torch.cat(features).flatten(2).transpose(1, 2)  # [N * B, L, C]
     mask = mask.to(_compute_dtype(x))  # once, not per window attention
-    kw = {"num_splits": num_splits, "h": h, "w": w, "attn_mask": mask, "rows": rows}
-    for block in layers:
+    kw = {"num_splits": num_splits, "h": h, "w": w, "attn_mask": mask, "rows": rows, "cross": cross}
+    for layer in layers:
+        block = cast("Block", layer)
         y = block.self_attn(x, x, height=h, width=w, shifted_window_attn_mask=mask, attn_num_splits=num_splits)
         x = _cross_attention_ffn(block.cross_attn_ffn, y, x, kw)
     return list(x.view(views * b, h, w, c).permute(0, 3, 1, 2).chunk(views))
