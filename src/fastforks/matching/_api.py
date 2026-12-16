@@ -162,13 +162,14 @@ class MatchingResult(NumpyOutputs):
         else:
             c = self.certainty.reshape(b, h * w)
             weight = torch.where(c > threshold, 1.0, c)
-        n = min(n, int((weight > 0).sum(1).min()), _MAX_MATCHES)
+        available = h * w if self.certainty is None else int((weight > 0).sum(1).min())
+        n = min(n, available, _MAX_MATCHES)
         if n < 1:
             msg = "no pixel of the first image has a certainty above zero"
             raise InputError(msg)
         gen = torch.Generator(warp.device).manual_seed(seed)
         if balanced:
-            m = min(4 * n, int((weight > 0).sum(1).min()))
+            m = min(4 * n, available)
             cand = _draw(weight, m, gen)  # [B, 4 n]
             xy = torch.cat((torch.stack((cand % w, cand // w), -1).float(), _at(warp, cand)), -1)
             density = _density(xy / device_tensor([w, h, w, h], device=warp.device) * 2 - 1)
@@ -221,7 +222,7 @@ class MatchingResult(NumpyOutputs):
         return _verify(points1, points2, scores, k1, k2, threshold, mode)
 
 
-_MAX_MATCHES = 100_000  # cap of `matches`' `n`: the density balancing draws 4 n candidates (a 1.6 GB matrix at the cap)
+_MAX_MATCHES = 100_000  # density balancing draws up to four times as many candidates
 _MIN_DENSITY = 10.0  # upstream RoMa: candidates with fewer close neighbours are (nearly) never drawn
 _DENSITY_REFERENCES = 2048  # points the density is estimated from
 
@@ -245,12 +246,29 @@ def _density(x: torch.Tensor, std: float = 0.1) -> torch.Tensor:
     """Upstream RoMa's `kde`: Gaussian kernel density `[B, n]` of `x` `[B, n, 4]`, from `_DENSITY_REFERENCES` of them.
 
     The kernel sum runs over every `n / _DENSITY_REFERENCES`-th point (the points come in random order) and is scaled
-    back: linear in `n` instead of upstream's `n^2` (4 ms and 175 MB instead of 29 ms and 320 MB for 20 000 points on
-    an RTX 5060 Ti, the same pose accuracy).
+    back to the full count. Only the query dimension is split, so each sum sees the same references in order.
     """
     x = x.half() if x.is_cuda else x.float()
     step = max(1, x.shape[1] // _DENSITY_REFERENCES)
-    return (-(torch.cdist(x, x[:, ::step]) ** 2) / (2 * std**2)).exp().sum(-1) * step
+    ref = x[:, ::step]
+    # The direct CUDA distance kernel does not accept half precision for small point sets.
+    mode = "use_mm_for_euclid_dist" if x.is_cuda else "use_mm_for_euclid_dist_if_necessary"
+    denom = 2 * std**2
+    if torch.is_grad_enabled() and x.requires_grad:
+        return (-(torch.cdist(x, ref, compute_mode=mode) ** 2) / denom).exp().sum(-1) * step
+
+    def density(q: torch.Tensor) -> torch.Tensor:
+        return torch.cdist(q, ref, compute_mode=mode).square_().div_(-denom).exp_().sum(-1)
+
+    # Target a 16 MiB distance matrix. Keep the 16-byte alignment of each original row
+    # for half reductions, including the first row of each batch element.
+    batch, n = x.shape[:2]
+    width = ref.shape[1]
+    if x.is_cuda and batch and width and (batch == 1 or n * width % 8 == 0):
+        rows = max(1, (16 << 20) // (2 * batch * width * 128)) * 128
+        if n > rows:
+            return torch.cat([density(q) for q in x.split(rows, dim=1)], dim=1) * step
+    return density(x) * step
 
 
 @dataclass(frozen=True)
