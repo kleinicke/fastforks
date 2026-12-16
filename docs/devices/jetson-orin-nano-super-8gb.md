@@ -11,7 +11,7 @@
 | software | JetPack 6 (L4T 36.4.7), torch 2.11, CUDA 12.6 kernels, cuDNN 9.3 |
 | torch (rows) | 2.11.0 |
 | measured | 2026-12-13 to 2026-12-16 |
-| rows | 638 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
+| rows | 640 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -481,8 +481,8 @@ Note: the card has no kernels mode.
 | [`memflow-sintel`](../models/flow.md#memflow) | – | 7971 | – | 3262 | 2.4x | 1982 / 2488 | 1668 / 2232 |
 | [`memfof`](../models/flow.md#memfof) | – | 2253 | – | 1375 | 1.6x | 1546 / 1962 | 732 / 960 |
 | [`neuflow-v2`](../models/flow.md#neuflow_v2) | – | 417 | – | 341 | 1.2x | 2307 / 2674 | 468 / 640 |
-| [`neuflow-v2-sintel`](../models/flow.md#neuflow_v2) | – | 415 | – | 304 | 1.4x | 2307 / 2674 | 468 / 640 |
-| [`neuflow-v2-things`](../models/flow.md#neuflow_v2) | – | 415 | – | 305 | 1.4x | 2307 / 2674 | 468 / 640 |
+| [`neuflow-v2-sintel`](../models/flow.md#neuflow_v2) | – | 415 | – | 296 | 1.4x | 2307 / 2674 | 468 / 608 |
+| [`neuflow-v2-things`](../models/flow.md#neuflow_v2) | – | 415 | – | 297 | 1.4x | 2307 / 2674 | 468 / 608 |
 | [`raft-large`](../models/flow.md#raft) | – | 3061 | – | 461 | 6.6x | 1890 / 2260 | 330 / 354 |
 | [`raft-large-kitti`](../models/flow.md#raft) | – | 3061 | – | 461 | 6.6x | 1890 / 2260 | 330 / 354 |
 | [`raft-large-things`](../models/flow.md#raft) | – | 3063 | – | 463 | 6.6x | 1890 / 2260 | 330 / 354 |
@@ -503,6 +503,7 @@ Note: the card has no kernels mode.
 | [`aliked-flexglue`](../models/matching.md#flexglue) | – | 870 | – | – | 658 | – | 1.3x | 1404 / 1496 | 517 / 754 |
 | [`aliked-lightglue`](../models/matching.md#lightglue) | 247 | – | – | – | 171 | – | 1.4x | 1278 / 1424 | 281 / 372 |
 | [`dedode-v2-b`](../models/matching.md#dedode) | – | 1812 | – | – | 1248 (golden fail) | – | – | 1143 / 2208 | – |
+| [`disk-lightglue`](../models/matching.md#lightglue) | 536 | – | – | – | 358 | – | 1.5x | 1929 / 2602 | 714 / 896 |
 | [`loftr-indoor`](../models/matching.md#loftr) | – | 722 | – | – | 475 | – | 1.5x | 717 / 1416 | 628 / 900 |
 | [`loftr-outdoor`](../models/matching.md#loftr) | – | 717 | – | – | 470 | – | 1.5x | 712 / 1416 | 623 / 898 |
 | [`loma-b`](../models/matching.md#loma) | – | – | 2107 | – | 1587 | – | 1.3x | 1523 / 2420 | 1121 / 1396 |
