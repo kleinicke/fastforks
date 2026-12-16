@@ -108,14 +108,25 @@ def _gru_fp32_state(gru: SepConvGRU, h: torch.Tensor, x: torch.Tensor) -> torch.
     return _gru_hx(gru, h, hx)
 
 
+def _unbiased(conv: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
+    """`conv(x)` before its bias: cuDNN adds a bias as a separate pass, which the next kernel takes over."""
+    return conv._conv_forward(x, conv.weight, None)  # noqa: SLF001 - torch's own padding-mode handling
+
+
+def _conv_relu(conv: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
+    """`relu(conv(x))` with the bias and the relu as one pass (`raft_flow.bias_res_relu_`, the same fp16 roundings)."""
+    return raft_flow.bias_res_relu_(_unbiased(conv, x), conv.bias)
+
+
 def _gru_hx(gru: SepConvGRU, h: torch.Tensor, hx: torch.Tensor) -> torch.Tensor:
     """`_gru_fp32_state` on its `[h | x]` buffer with `x` already in place (the first `h.shape[1]` channels free)."""
     hd = h.shape[1]
     hx[:, :hd] = h
-    if (z := flow_upsample.gru_state(gru.convzr1(hx), h, hx)) is not None:  # fused gates (older builds: below)
-        h = flow_upsample.gru_blend(gru.convq1(hx), z, h, hx)
-        z = flow_upsample.gru_state(gru.convzr2(hx), h, hx)
-        return flow_upsample.gru_blend(gru.convq2(hx), cast("torch.Tensor", z), h, None)
+    # fused gates, the convs' bias passes in them (older builds: below)
+    if (z := flow_upsample.gru_state(_unbiased(gru.convzr1, hx), gru.convzr1.bias, h, hx)) is not None:
+        h = flow_upsample.gru_blend(_unbiased(gru.convq1, hx), gru.convq1.bias, z, h, hx)
+        z = flow_upsample.gru_state(_unbiased(gru.convzr2, hx), gru.convzr2.bias, h, hx)
+        return flow_upsample.gru_blend(_unbiased(gru.convq2, hx), gru.convq2.bias, cast("torch.Tensor", z), h, None)
     for gate_name, candidate in (("convzr1", gru.convq1), ("convzr2", gru.convq2)):
         gate = cast("torch.nn.Conv2d", getattr(gru, gate_name))
         hx[:, :hd] = h
@@ -173,9 +184,9 @@ def _motion_encoder(enc: BasicMotionEncoder, flow: torch.Tensor, corr: torch.Ten
     `convf1` stays float32: the flow it reads reaches hundreds of pixels at 1080p, where float16 steps are 1/8 px.
     The features come out float32 channels last (`_update_block` copies them into the GRU buffer).
     """
-    cor = torch.relu_(enc.convc2(torch.relu_(enc.convc1(_half_cl(corr)))))
-    flo = torch.relu_(enc.convf2(_half_cl(torch.relu_(enc.convf1(flow)))))
-    out = torch.relu_(enc.conv(torch.cat([cor, flo], dim=1)))
+    cor = _conv_relu(enc.convc2, _conv_relu(enc.convc1, _half_cl(corr)))
+    flo = _conv_relu(enc.convf2, _half_cl(torch.relu_(enc.convf1(flow))))
+    out = _conv_relu(enc.conv, torch.cat([cor, flo], dim=1))
     return torch.cat([out.float(), flow.contiguous(memory_format=torch.channels_last)], dim=1)  # channels last
 
 

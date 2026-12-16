@@ -6,7 +6,7 @@ import torch
 
 from fastforks._core.kernels import cubin_library, linear
 
-SIGNATURES = {"convex": "pppiiil", "broad_attn_h8i4d4": "ppppi", "gru_gate": "pppplii", "gru_blend": "ppppplii"}
+SIGNATURES = {"convex": "pppiiil", "broad_attn_h8i4d4": "ppppi", "gru_gate": "ppppplii", "gru_blend": "pppppplii"}
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 
 
@@ -61,11 +61,11 @@ def _channels_last(t: torch.Tensor, dtype: torch.dtype) -> bool:
     return t.is_cuda and t.dtype == dtype and t.dim() == 4 and t.is_contiguous(memory_format=torch.channels_last)  # noqa: PLR2004 - NCHW
 
 
-def gru_state(gate: torch.Tensor, h: torch.Tensor, hx: torch.Tensor) -> torch.Tensor | None:
+def gru_state(gate: torch.Tensor, bias: torch.Tensor | None, h: torch.Tensor, hx: torch.Tensor) -> torch.Tensor | None:
     """A float32-state GRU's gates (channels last): `z = sigmoid(gate[:, :hd])` returned, `fp16(r h)` into `hx[:, :hd]`.
 
-    `gate` fp16 `[B, 2 hd, H, W]`, `h` fp32 `[B, hd, H, W]`, `hx` the fp16 `[h | x]` buffer. None where the kernel
-    does not apply (other layouts, a build without it).
+    `gate` fp16 `[B, 2 hd, H, W]` (its conv's fp16 `bias` not yet added, or None), `h` fp32 `[B, hd, H, W]`, `hx` the
+    fp16 `[h | x]` buffer. None where the kernel does not apply (other layouts, a build without it).
     """
     b, hd, height, width = h.shape
     if not (
@@ -75,6 +75,7 @@ def gru_state(gate: torch.Tensor, h: torch.Tensor, hx: torch.Tensor) -> torch.Te
         and gate.shape == (b, 2 * hd, height, width)
         and hx.shape[0] == b
         and hx.shape[2:] == h.shape[2:]
+        and (bias is None or (bias.dtype == torch.float16 and bias.shape == (2 * hd,) and bias.is_contiguous()))
     ):
         return None
     library = load(h.device)
@@ -82,13 +83,22 @@ def gru_state(gate: torch.Tensor, h: torch.Tensor, hx: torch.Tensor) -> torch.Te
         return None
     z = torch.empty_like(h)
     count = h.numel()
-    library.launch("gru_gate", *linear(count), gate, h, hx, z, count, hd, hx.shape[1])
+    library.launch("gru_gate", *linear(count), gate, bias if bias is not None else 0, h, hx, z, count, hd, hx.shape[1])
     return z
 
 
-def gru_blend(candidate: torch.Tensor, z: torch.Tensor, h: torch.Tensor, hx: torch.Tensor | None) -> torch.Tensor:
-    """`lerp(h, tanh(candidate), z)` in float32 (after `gru_state`), also cast into `hx[:, :hd]` when given."""
-    if not _channels_last(candidate, torch.float16) or candidate.shape != h.shape:
+def gru_blend(
+    candidate: torch.Tensor, bias: torch.Tensor | None, z: torch.Tensor, h: torch.Tensor, hx: torch.Tensor | None
+) -> torch.Tensor:
+    """`lerp(h, tanh(candidate + bias), z)` in float32 (after `gru_state`), also cast into `hx[:, :hd]` when given."""
+    if (
+        not _channels_last(candidate, torch.float16)
+        or candidate.shape != h.shape
+        or (
+            bias is not None
+            and (bias.dtype != torch.float16 or bias.shape != (h.shape[1],) or not bias.is_contiguous())
+        )
+    ):
         msg = "Expected the fp16 channels-last candidate of the GRU state"
         raise ValueError(msg)
     out = torch.empty_like(h)
@@ -97,6 +107,7 @@ def gru_blend(candidate: torch.Tensor, z: torch.Tensor, h: torch.Tensor, hx: tor
         "gru_blend",
         *linear(count),
         candidate,
+        bias if bias is not None else 0,
         z,
         h,
         out,
