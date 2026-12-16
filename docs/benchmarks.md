@@ -51,7 +51,7 @@ These terms apply to every device:
 - [NVIDIA A10](devices/a10-22gb.md) (cuda): 577 models, 1154 rows, measured 2026-11-07 to 2026-11-30.
 - [NVIDIA A100-SXM4-40GB](devices/a100-sxm4-40gb.md) (cuda): 116 models, 232 rows, measured 2026-11-07 to 2026-11-08.
 - [NVIDIA RTX PRO 6000](devices/rtx-pro-6000-96gb.md) (cuda): 173 models, 346 rows, measured 2026-11-08 to 2026-11-08.
-- [Jetson Orin Nano Super 8 GB](devices/jetson-orin-nano-super-8gb.md) (cuda): 318 models, 636 rows, measured 2026-12-13 to 2026-12-16.
+- [Jetson Orin Nano Super 8 GB](devices/jetson-orin-nano-super-8gb.md) (cuda): 319 models, 638 rows, measured 2026-12-13 to 2026-12-16.
 
 ### Across devices
 
@@ -591,14 +591,14 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | [`flowseek-t-things`](models/flow.md#flowseek) | 2703 ms · portable fp32 | 1360 ms · portable fp16 | 305 ms · kernels fp16 | 87.0 ms · kernels fp16 | 219 ms · kernels fp16 | – |
 | [`flowseek-t-things-notartan`](models/flow.md#flowseek) | 2694 ms · portable fp32 | 1396 ms · portable fp16 | 308 ms · kernels fp16 | 87.2 ms · kernels fp16 | 219 ms · kernels fp16 | – |
 | [`gmflow-scale1-mixdata`](models/flow.md#gmflow) | 2904 ms · portable fp16 | 1792 ms · portable fp16 | 343 ms · kernels fp16 | 101 ms · kernels fp16 | 250 ms · kernels fp16 | 1169 ms · kernels fp16 |
-| [`gmflow-scale1-things`](models/flow.md#gmflow) | 2756 ms · portable fp16 | 1799 ms · portable fp16 | 347 ms · kernels fp16 | 101 ms · kernels fp16 | 250 ms · kernels fp16 | 1169 ms · kernels fp16 |
-| [`gmflow-scale2-mixdata`](models/flow.md#gmflow) | 6039 ms · portable fp16 | 3496 ms · portable fp16 | 773 ms · kernels fp16 | 219 ms · kernels fp16 | 537 ms · kernels fp16 | 2406 ms · kernels fp16 |
-| [`gmflow-scale2-regrefine6-kitti`](models/flow.md#gmflow) | 10998 ms · portable fp16 | 4416 ms · portable fp16 | 1156 ms · kernels fp16 | 340 ms · kernels fp16 | 816 ms · kernels fp16 | 3079 ms · kernels fp16 |
-| [`gmflow-scale2-regrefine6-mixdata`](models/flow.md#gmflow) | 11156 ms · portable fp16 | 4521 ms · portable fp16 | 1154 ms · kernels fp16 | 340 ms · kernels fp16 | 816 ms · kernels fp16 | 3080 ms · kernels fp16 |
-| [`gmflow-scale2-regrefine6-sintelft`](models/flow.md#gmflow) | 10867 ms · portable fp16 | 4650 ms · portable fp16 | 1154 ms · kernels fp16 | 342 ms · kernels fp16 | 818 ms · kernels fp16 | 3079 ms · kernels fp16 |
-| [`gmflow-scale2-regrefine6-things`](models/flow.md#gmflow) | 11300 ms · portable fp16 | 4635 ms · portable fp16 | 1150 ms · kernels fp16 | 343 ms · kernels fp16 | 815 ms · kernels fp16 | 3077 ms · kernels fp16 |
-| [`gmflow-scale2-sintel`](models/flow.md#gmflow) | 5725 ms · portable fp16 | 3614 ms · portable fp16 | 766 ms · kernels fp16 | 222 ms · kernels fp16 | 539 ms · kernels fp16 | 2407 ms · kernels fp16 |
-| [`gmflow-scale2-things`](models/flow.md#gmflow) | 5982 ms · portable fp16 | 3703 ms · portable fp16 | 764 ms · kernels fp16 | 221 ms · kernels fp16 | 535 ms · kernels fp16 | 2405 ms · kernels fp16 |
+| [`gmflow-scale1-things`](models/flow.md#gmflow) | 2756 ms · portable fp16 | 1799 ms · portable fp16 | 347 ms · kernels fp16 | 101 ms · kernels fp16 | 250 ms · kernels fp16 | 1168 ms · kernels fp16 |
+| [`gmflow-scale2-mixdata`](models/flow.md#gmflow) | 6039 ms · portable fp16 | 3496 ms · portable fp16 | 773 ms · kernels fp16 | 219 ms · kernels fp16 | 537 ms · kernels fp16 | 2203 ms · kernels fp16 |
+| [`gmflow-scale2-regrefine6-kitti`](models/flow.md#gmflow) | 10998 ms · portable fp16 | 4416 ms · portable fp16 | 1156 ms · kernels fp16 | 340 ms · kernels fp16 | 816 ms · kernels fp16 | 2876 ms · kernels fp16 |
+| [`gmflow-scale2-regrefine6-mixdata`](models/flow.md#gmflow) | 11156 ms · portable fp16 | 4521 ms · portable fp16 | 1154 ms · kernels fp16 | 340 ms · kernels fp16 | 816 ms · kernels fp16 | 2875 ms · kernels fp16 |
+| [`gmflow-scale2-regrefine6-sintelft`](models/flow.md#gmflow) | 10867 ms · portable fp16 | 4650 ms · portable fp16 | 1154 ms · kernels fp16 | 342 ms · kernels fp16 | 818 ms · kernels fp16 | 2876 ms · kernels fp16 |
+| [`gmflow-scale2-regrefine6-things`](models/flow.md#gmflow) | 11300 ms · portable fp16 | 4635 ms · portable fp16 | 1150 ms · kernels fp16 | 343 ms · kernels fp16 | 815 ms · kernels fp16 | 2874 ms · kernels fp16 |
+| [`gmflow-scale2-sintel`](models/flow.md#gmflow) | 5725 ms · portable fp16 | 3614 ms · portable fp16 | 766 ms · kernels fp16 | 222 ms · kernels fp16 | 539 ms · kernels fp16 | 2204 ms · kernels fp16 |
+| [`gmflow-scale2-things`](models/flow.md#gmflow) | 5982 ms · portable fp16 | 3703 ms · portable fp16 | 764 ms · kernels fp16 | 221 ms · kernels fp16 | 535 ms · kernels fp16 | 2202 ms · kernels fp16 |
 | [`megaflow`](models/flow.md#megaflow) | 11141 ms · portable fp16 | 5487 ms · portable fp16 | 1055 ms · kernels fp16 | 291 ms · kernels fp16 | 900 ms · kernels fp16 | 4381 ms · kernels fp16 |
 | [`memflow`](models/flow.md#memflow) | 10016 ms · portable fp32 | 5868 ms · portable fp16 | 720 ms · kernels fp16 | 198 ms · kernels fp16 | 696 ms · kernels fp16 | 4004 ms · kernels fp16 |
 | [`memflow-kitti`](models/flow.md#memflow) | 9826 ms · portable fp32 | 5941 ms · portable fp16 | 710 ms · kernels fp16 | 193 ms · kernels fp16 | 691 ms · kernels fp16 | 3265 ms · kernels fp16 |
@@ -641,7 +641,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | [`loftr-outdoor`](models/matching.md#loftr) | 723 ms · portable fp16 | 475 ms · portable fp16 | 123 ms · kernels fp16 | 35.7 ms · kernels fp16 | 90.6 ms · kernels fp16 | 470 ms · kernels fp16 |
 | [`loma-b`](models/matching.md#loma) | 3041 ms · portable fp32 | 2423 ms · portable fp16 | 305 ms · kernels fp16 | 79.9 ms · kernels fp16 | 236 ms · kernels fp16 | 1587 ms · kernels fp16 |
 | [`loma-b128`](models/matching.md#loma) | 1065 ms · portable fp32 | 912 ms · portable fp16 | 151 ms · kernels fp16 | 39.3 ms · kernels fp16 | 120 ms · kernels fp16 | – |
-| [`loma-b64`](models/matching.md#loma) | 917 ms · portable fp32 | 772 ms · portable fp16 | 136 ms · kernels fp16 | 35.4 ms · kernels fp16 | 108 ms · kernels fp16 | – |
+| [`loma-b64`](models/matching.md#loma) | 917 ms · portable fp32 | 772 ms · portable fp16 | 136 ms · kernels fp16 | 35.4 ms · kernels fp16 | 108 ms · kernels fp16 | 693 ms · kernels fp16 |
 | [`loma-g`](models/matching.md#loma) | 3628 ms · portable fp32 | 2897 ms · portable fp16 | 359 ms · kernels fp16 | 89.8 ms · kernels fp16 | 278 ms · kernels fp16 | – |
 | [`loma-l`](models/matching.md#loma) | 3178 ms · portable fp32 | 2649 ms · portable fp16 | 315 ms · kernels fp16 | 81.2 ms · kernels fp16 | 247 ms · kernels fp16 | – |
 | [`loma-r`](models/matching.md#loma) | 3076 ms · portable fp32 | 2418 ms · portable fp16 | 304 ms · kernels fp16 | 79.3 ms · kernels fp16 | 235 ms · kernels fp16 | – |

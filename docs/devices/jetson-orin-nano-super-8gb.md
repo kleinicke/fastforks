@@ -11,7 +11,7 @@
 | software | JetPack 6 (L4T 36.4.7), torch 2.11, CUDA 12.6 kernels, cuDNN 9.3 |
 | torch (rows) | 2.11.0 |
 | measured | 2026-12-13 to 2026-12-16 |
-| rows | 636 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
+| rows | 638 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -467,14 +467,14 @@ Note: the card has no kernels mode.
 | [`flowformer-small-things`](../models/flow.md#flowformer) | 34794 | – | 6965 | – | 5.0x | 1527 / 3464 | 1184 / 1800 |
 | [`flowseek-t`](../models/flow.md#flowseek) | – | 2303 | – | 1249 | 1.8x | 2132 / 2674 | 744 / 1216 |
 | [`gmflow-scale1-mixdata`](../models/flow.md#gmflow) | – | 2452 | – | 1169 | 2.1x | 1935 / 2538 | 556 / 650 |
-| [`gmflow-scale1-things`](../models/flow.md#gmflow) | – | 2452 | – | 1169 | 2.1x | 1935 / 2538 | 556 / 650 |
-| [`gmflow-scale2-mixdata`](../models/flow.md#gmflow) | – | 5553 | – | 2406 | 2.3x | 2815 / 2968 | 1251 / 1364 |
-| [`gmflow-scale2-regrefine6-kitti`](../models/flow.md#gmflow) | – | 9837 | – | 3079 | 3.2x | 2952 / 3566 | 1265 / 1374 |
-| [`gmflow-scale2-regrefine6-mixdata`](../models/flow.md#gmflow) | – | 9840 | – | 3080 | 3.2x | 2952 / 3566 | 1265 / 1374 |
-| [`gmflow-scale2-regrefine6-sintelft`](../models/flow.md#gmflow) | – | 9840 | – | 3079 | 3.2x | 2952 / 3566 | 1265 / 1374 |
-| [`gmflow-scale2-regrefine6-things`](../models/flow.md#gmflow) | – | 9848 | – | 3077 | 3.2x | 2952 / 3566 | 1265 / 1374 |
-| [`gmflow-scale2-sintel`](../models/flow.md#gmflow) | – | 5548 | – | 2407 | 2.3x | 2815 / 3558 | 1251 / 1364 |
-| [`gmflow-scale2-things`](../models/flow.md#gmflow) | – | 5550 | – | 2405 | 2.3x | 2815 / 3558 | 1251 / 1364 |
+| [`gmflow-scale1-things`](../models/flow.md#gmflow) | – | 2452 | – | 1168 | 2.1x | 1935 / 2538 | 556 / 650 |
+| [`gmflow-scale2-mixdata`](../models/flow.md#gmflow) | – | 5553 | – | 2203 | 2.5x | 2815 / 2968 | 1251 / 1362 |
+| [`gmflow-scale2-regrefine6-kitti`](../models/flow.md#gmflow) | – | 9837 | – | 2876 | 3.4x | 2952 / 3566 | 1265 / 1374 |
+| [`gmflow-scale2-regrefine6-mixdata`](../models/flow.md#gmflow) | – | 9840 | – | 2875 | 3.4x | 2952 / 3566 | 1265 / 1374 |
+| [`gmflow-scale2-regrefine6-sintelft`](../models/flow.md#gmflow) | – | 9840 | – | 2876 | 3.4x | 2952 / 3566 | 1265 / 1374 |
+| [`gmflow-scale2-regrefine6-things`](../models/flow.md#gmflow) | – | 9848 | – | 2874 | 3.4x | 2952 / 3566 | 1265 / 1374 |
+| [`gmflow-scale2-sintel`](../models/flow.md#gmflow) | – | 5548 | – | 2204 | 2.5x | 2815 / 3558 | 1251 / 1362 |
+| [`gmflow-scale2-things`](../models/flow.md#gmflow) | – | 5550 | – | 2202 | 2.5x | 2815 / 3558 | 1251 / 1362 |
 | [`megaflow`](../models/flow.md#megaflow) | – | 7455 | – | 4381 | 1.7x | 2609 / 3020 | 2619 / 2890 |
 | [`memflow`](../models/flow.md#memflow) | – | 7965 | – | 4004 | 2.0x | 1982 / 2488 | 1826 / 2232 |
 | [`memflow-kitti`](../models/flow.md#memflow) | – | 7970 | – | 3265 | 2.4x | 1982 / 2488 | 1668 / 2232 |
@@ -506,6 +506,7 @@ Note: the card has no kernels mode.
 | [`loftr-indoor`](../models/matching.md#loftr) | – | 722 | – | – | 475 | – | 1.5x | 717 / 1416 | 628 / 900 |
 | [`loftr-outdoor`](../models/matching.md#loftr) | – | 717 | – | – | 470 | – | 1.5x | 712 / 1416 | 623 / 898 |
 | [`loma-b`](../models/matching.md#loma) | – | – | 2107 | – | 1587 | – | 1.3x | 1523 / 2420 | 1121 / 1396 |
+| [`loma-b64`](../models/matching.md#loma) | – | – | 1050 | – | 693 | – | 1.5x | 834 / 1180 | 450 / 662 |
 | [`romav1`](../models/matching.md#romav1) | – | 2959 | – | – | 1563 | – | 1.9x | 1586 / 2006 | 1486 / 1786 |
 | [`romav2`](../models/matching.md#romav2) | – | – | 4523 | – | – | 2296 | 2.0x | 1982 / 2696 | 1578 / 2352 |
 | [`xfeat`](../models/matching.md#xfeat) | 69.3 | – | – | 44.5 | – | – | 1.6x | 121 / 148 | 98 / 148 |
