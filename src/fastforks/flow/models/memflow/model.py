@@ -12,6 +12,7 @@ import torch.nn.functional as F
 from fastforks._core.checkpoint import check_fits
 from fastforks._core.patch import override
 from fastforks.flow._runner import Forward, Runner
+from fastforks.kernels import dw_conv
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 
@@ -87,6 +88,7 @@ def _kernel_lookup(k: CubinModule, f1: torch.Tensor, f2: torch.Tensor) -> Callab
     return lookup
 
 
+_GELU = 5  # fixed: dw_conv's act code of the exact (erf) GELU
 _FFT_MIN_KERNEL = 15  # fixed: the motion encoder's and flow head's depthwise kernels (the 7 x 7 ones gain nothing)
 _FFT_CHANNELS = 64  # fixed: channels per cuFFT batch (1080p, 256 x 15 x 15: 0.96 ms vs 1.16 at 128, 1.87 at 32)
 # fixed: float16 readout softmax matrix rows kept across the iterations (the rest are fused attention in each one)
@@ -162,32 +164,78 @@ def _pointwise_fits(m: torch.nn.Conv2d) -> bool:
     )
 
 
+def _cols(x: torch.Tensor, i: int) -> torch.Tensor:
+    """Image `i` of an NCHW or channels-last map as a `[C, H * W]` matrix view (transposed rows when channels-last)."""
+    _, c, h, w = x.shape
+    if x.is_contiguous(memory_format=torch.channels_last) and not x.is_contiguous():
+        return x[i].permute(1, 2, 0).reshape(h * w, c).t()
+    return x[i].reshape(c, h * w)
+
+
 def _pointwise(conv: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
     """The 1 x 1 conv as one GEMM per image on the NCHW layout: `bias + W @ x[C, H * W]` in the weights' dtype.
 
     cuDNN runs a fp16 NCHW conv in NHWC: it transposes the input and the output of each of the ~35 pointwise convs of
     every update (1080p: 92 of 744 ms). cuBLAS takes the `[C, H * W]` view as it is, with the same fp32 accumulation
-    and one rounding of `W @ x + b` (the bias is the GEMM's accumulator input).
+    and one rounding of `W @ x + b` (the bias is the GEMM's accumulator input). A channels-last input (after the
+    update block's 7 x 7 depthwise conv) is the transposed operand; the output stays NCHW.
     """
     b, c, h, w = x.shape
     weight = conv.weight.detach().view(conv.out_channels, c)
     out = torch.empty((b, conv.out_channels, h, w), dtype=weight.dtype, device=x.device)
     with torch.autocast(x.device.type, enabled=False):  # the weights are already in the autocast dtype
         for i in range(b):
-            x2d = x[i].reshape(c, h * w).to(weight.dtype)
+            x2d = _cols(x, i).to(weight.dtype)
             torch.addmm(cast("torch.Tensor", conv.bias).detach()[:, None], weight, x2d, out=out[i].view(-1, h * w))
     return out
 
 
-def _gelu_residual(conv: torch.nn.Conv2d, x: torch.Tensor, h: torch.Tensor) -> torch.Tensor:
-    """`gelu(x + conv(h))` for a 1 x 1 conv: `x + bias` is the GEMMs' accumulator input, the GELU runs in place."""
+def _gelu_residual(
+    conv: torch.nn.Conv2d, x: torch.Tensor, h: torch.Tensor, *, channels_last: bool = False
+) -> torch.Tensor:
+    """`gelu(x + conv(h))` for a 1 x 1 conv: `x + bias` is the GEMMs' accumulator input, the GELU runs in place.
+
+    `channels_last` (or a channels-last `x`) writes the sum channels-last: the bias add is the layout change, and the
+    GEMM computes the transposed product `h^T W^T` into the `[H * W, C]` rows.
+    """
     b, c, hh, ww = h.shape
     weight = conv.weight.detach().view(conv.out_channels, c)
-    out = torch.add(x, cast("torch.Tensor", conv.bias).detach()[:, None, None]).to(weight.dtype)
+    nhwc = channels_last or (x.is_contiguous(memory_format=torch.channels_last) and not x.is_contiguous())
+    out = torch.empty(
+        (b, conv.out_channels, hh, ww),
+        dtype=weight.dtype,
+        device=x.device,
+        memory_format=torch.channels_last if nhwc else torch.contiguous_format,
+    )
+    torch.add(x, cast("torch.Tensor", conv.bias).detach()[:, None, None], out=out)
     with torch.autocast(x.device.type, enabled=False):  # the weights are already in the autocast dtype
         for i in range(b):
-            out[i].view(-1, hh * ww).addmm_(weight, h[i].reshape(c, hh * ww).to(weight.dtype))
+            cols = _cols(h, i).to(weight.dtype)
+            if nhwc:
+                out[i].permute(1, 2, 0).view(hh * ww, -1).addmm_(cols.t(), weight.t())
+            else:
+                out[i].view(-1, hh * ww).addmm_(weight, cols)
     return torch.ops.aten.gelu_(out)
+
+
+def _dw7(conv: torch.nn.Conv2d) -> torch.Tensor | None:
+    """The `[7, 7, C]` taps of a 7 x 7 depthwise conv with its residual folded in (centre + 1), for `dw_conv`.
+
+    `gelu(x + conv(x))` is then one channels-last launch (`dw_conv`, exact GELU, fp32 sums, one rounding) instead of
+    cuDNN's NCHW depthwise conv, an add and a GELU: Orin, the update block's 512 x 135 x 240 map, 22 ms for the conv
+    alone vs 5 ms. Only where `dw_conv` loads (not every build ships it).
+    """
+    taps = conv.__dict__.get("_dw7")
+    if taps is None:
+        try:
+            dw_conv.load(conv.weight.device)
+        except (OSError, RuntimeError):  # no dw_conv binary for this device: the NCHW path
+            conv.__dict__["_dw7"] = False
+            return None
+        w = conv.weight.detach().float().view(-1, 7, 7).permute(1, 2, 0).clone()
+        w[3, 3] += 1
+        taps = conv.__dict__["_dw7"] = w.to(conv.weight.dtype).contiguous()
+    return taps if isinstance(taps, torch.Tensor) else None
 
 
 def _pcblock(m: PCBlock, x: torch.Tensor) -> torch.Tensor:
@@ -199,9 +247,14 @@ def _pcblock(m: PCBlock, x: torch.Tensor) -> torch.Tensor:
     """
     conv1, conv2, conv3, conv4 = (cast("torch.nn.Conv2d", c) for c in (m.ffn1[0], m.ffn1[2], m.ffn2[0], m.ffn2[2]))
     x = x.to(m.pw.weight.dtype)
-    x = _gelu_residual(conv2, x, torch.ops.aten.gelu_(conv1(x)))
+    dw7 = [_dw7(c) for c in m.conv_list if cast("torch.nn.Conv2d", c).kernel_size == (7, 7)]
+    x = _gelu_residual(conv2, x, torch.ops.aten.gelu_(conv1(x)), channels_last=any(t is not None for t in dw7))
     for module in m.conv_list:
         conv = cast("torch.nn.Conv2d", module)
+        taps = _dw7(conv) if conv.kernel_size == (7, 7) else None
+        if taps is not None:
+            x = dw_conv.dwconv(x, taps, cast("torch.Tensor", conv.bias).detach(), (1, 1), (3, 3), act=_GELU)
+            continue
         if conv.kernel_size == (1, 1):  # depthwise: a per-channel scale
             scale = conv.__dict__.get("_scale")
             if scale is None:
