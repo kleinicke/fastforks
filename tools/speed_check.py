@@ -27,7 +27,11 @@ task's standard input (`STANDARD`, else its smallest), `model.compile()` on port
 with empty Inductor / Triton caches, so `first_call_s` = `compile_s` is the cold compile; warm `ms`, peaks as above) and
 the fp16 TensorRT engine of the portable model (`tensorrt`: `onnx_export_s`, `engine_build_s`, warm `ms` of
 `TensorRTEngine` on synthetic inputs of the timed call's network input shape, `device_mb` = device memory the engine
-holds after loading and running it). A failure (error, build failure, timeout) becomes a row with
+holds after loading and running it). The export worker exits before a second worker builds and times the engine.
+The first-call and warmed peaks add the engine's resident memory to the PyTorch peaks, excluding the exporting
+model and avoiding double counting the PyTorch pool. The workers share the timeout and a temporary directory
+with the ONNX graph, example inputs and eager outputs. Use --force to remeasure older rows for the same model.
+A failure (error, build failure, timeout) becomes a row with
 `fails: <short reason>`, not a crash.
 
 Rows are keyed by (ref, mode, input, code hash): the hash covers the fastforks source files the job imported, the
@@ -678,6 +682,11 @@ def _float_diff(want: Any, got: Any) -> tuple[int, int, int, float, float, float
 
 def trt_output_diagnostics(model: Any, inputs: tuple[Any, ...], actual: dict[str, Any]) -> dict[str, Any]:  # noqa: ANN401
     """Record per-output error against eager; task-level accuracy still determines whether it is acceptable."""
+    return _trt_compare(_trt_reference(model, inputs), actual)
+
+
+def _trt_reference(model: Any, inputs: tuple[Any, ...]) -> dict[str, Any]:  # noqa: ANN401
+    """Retain eager outputs on the host while the engine runs without the eager model."""
     import torch  # noqa: PLC0415
 
     from fastforks._core.export import flat_outputs, output_names  # noqa: PLC0415
@@ -686,12 +695,18 @@ def trt_output_diagnostics(model: Any, inputs: tuple[Any, ...], actual: dict[str
     with torch.inference_mode():
         expected = module(*inputs)
     names = output_names(model, module, expected)
+    return {name: x.detach().cpu() for name, x in zip(names, flat_outputs(expected), strict=True)}
+
+
+def _trt_compare(expected: dict[str, Any], actual: dict[str, Any]) -> dict[str, Any]:
+    """Compare every output after releasing the engine."""
+    names = list(expected)
     if set(names) != set(actual):
         msg = f"TensorRT output names {sorted(actual)} differ from eager {sorted(names)}"
         raise ValueError(msg)
     result = {}
-    for name, want in zip(names, flat_outputs(expected), strict=True):
-        got = actual[name]
+    for name, want in expected.items():
+        got = actual[name].detach().cpu()
         if want.shape != got.shape:
             msg = f"TensorRT output {name} shape {tuple(got.shape)} differs from eager {tuple(want.shape)}"
             raise ValueError(msg)
@@ -716,23 +731,36 @@ def trt_output_diagnostics(model: Any, inputs: tuple[Any, ...], actual: dict[str
     return {"status": "recorded; task accuracy not yet validated", "outputs": result}
 
 
-def trt_step(model: Any, spec: dict[str, Any], common: dict[str, Any], calls: list[Any], out: Path) -> None:  # noqa: ANN401, PLR0915 - one measurement sequence
-    """`tensorrt` mode: ONNX export and fp16 engine build of the portable model at the input, then the engine's timing.
-
-    The engine runs `module()` on synthetic inputs (`example_inputs`) of the shape the timed call gives the network
-    (`_net_input`: the classifier crop, the scene's views). `device_mb` = device memory taken by loading the engine and
-    running it (TensorRT allocates outside torch); `peak_*_mb` = `device_mb` + the torch-side peak (kept in
-    `torch_peak_*_mb`).
-    """
-    import tempfile  # noqa: PLC0415
-
+def _device_available() -> int:
+    """Free bytes plus the PyTorch allocator's reservation, to isolate non-PyTorch memory changes."""
     import torch  # noqa: PLC0415
 
-    from fastforks._core.export import TensorRTEngine, all_nan, build_tensorrt  # noqa: PLC0415
+    _sync()
+    return torch.cuda.mem_get_info()[0] + torch.cuda.memory_reserved()
+
+
+def _trt_peaks(row: dict[str, Any], before: int, after: int) -> None:
+    """Add resident TensorRT memory once to both first-call and warmed PyTorch peaks."""
+    row["device_mb"] = max(0, round((before - after) / 2**20))
+    for phase in ("first_", ""):
+        for k in ("alloc", "reserved"):
+            key = f"peak_{phase}{k}_mb"
+            row[f"torch_{key}"] = row[key]
+            row[key] += row["device_mb"]
+
+
+def trt_step(model: Any, spec: dict[str, Any], common: dict[str, Any], calls: list[Any], out: Path) -> None:  # noqa: ANN401
+    """Write the ONNX graph and exact example inputs before the export process exits.
+
+    ONNX export can retain model parameters beyond the last eager call. Build and measure in another
+    worker so those allocations neither count towards the engine peak nor limit the available workspace.
+    """
+    import torch  # noqa: PLC0415
 
     label = spec["inputs"][0]["label"]
     row = {**common, "input": label, "scene": "synthetic", "first_call_cold": True}
     try:
+        tmp = Path(spec["trt_dir"])
         n, h, w = _net_input(model, spec["task"], calls[0][1], label)
         if f"{h}x{w}" != label:
             row["net_input"] = f"{h}x{w}"
@@ -740,49 +768,64 @@ def trt_step(model: Any, spec: dict[str, Any], common: dict[str, Any], calls: li
             row["views"] = n
         inputs = model.example_inputs(h, w, batch=n)
         row.update(_sequence_scope(spec["task"], inputs, exported=True))
-        with tempfile.TemporaryDirectory(prefix="ff-trt-") as tmp:
-            t0 = time.perf_counter()
-            onnx = model.export_onnx(Path(tmp) / "model.onnx", h, w, batch=n)
-            row["onnx_export_s"] = round(time.perf_counter() - t0, 1)
-            t0 = time.perf_counter()
-            engine_path = build_tensorrt(onnx, Path(tmp) / "model.engine")
-            row["engine_build_s"] = round(time.perf_counter() - t0, 1)
-            row["engine_mb"] = round(engine_path.stat().st_size / 2**20)
-            gc.collect()
-            torch.cuda.empty_cache()
-            free0 = torch.cuda.mem_get_info()[0]
-            engine = TensorRTEngine(engine_path)
-            row |= measure(lambda e=engine: e(*inputs))
-            row["device_mb"] = round((free0 - torch.cuda.mem_get_info()[0]) / 2**20)
-            # peak = engine memory + torch-side peak (the allocator does not see the engine's memory)
-            for k in ("alloc", "reserved"):
-                row[f"torch_peak_{k}_mb"] = row[f"peak_{k}_mb"]
-                row[f"peak_{k}_mb"] += row["device_mb"]
-            outputs = engine.run(*inputs)
-            # free the engine's activation memory (TensorRT allocates outside torch) before the eager reference run:
-            # at 1024x2048 the fp32 reference needs > 1 GiB with only ~0.4 GiB left beside the resident engine
-            del engine
-            gc.collect()
-            torch.cuda.empty_cache()
-            if all_nan(outputs) is not None:
-                _fail(row, spec, "wrong output: an engine output is all NaN")
-            else:
-                row["numeric_check"] = trt_output_diagnostics(model, inputs, outputs)
-            # start with an already built engine: load the engine file + the first call (cold = onnx export + build)
-            del outputs
-            gc.collect()
-            torch.cuda.empty_cache()
-            t0 = time.perf_counter()
-            again = TensorRTEngine(engine_path)
-            row["engine_load_s"] = round(time.perf_counter() - t0, 3)
-            t0 = time.perf_counter()
-            again.run(*inputs)
-            _sync()
-            row["engine_first_call_s"] = round(time.perf_counter() - t0, 3)
-            del again
-    except Exception as e:  # noqa: BLE001 - recorded as a failed row
+        t0 = time.perf_counter()
+        model.export_onnx(tmp / "model.onnx", h, w, batch=n)
+        row["onnx_export_s"] = round(time.perf_counter() - t0, 1)
+        torch.save(tuple(x.detach().cpu() for x in inputs), tmp / "inputs.pt")
+        torch.save(_trt_reference(model, inputs), tmp / "reference.pt")
+        (tmp / "job.json").write_text(json.dumps(row), encoding="utf-8")
+    except Exception as e:  # noqa: BLE001 - record export failures without starting the engine worker
         _fail(row, spec, f"{type(e).__name__}: {e}")
-    _append(out, row)
+        _append(out, row)
+
+
+def _trt_engine(spec: dict[str, Any]) -> int:
+    """Build and time only the exported graph, using the inputs saved by the export worker."""
+    import torch  # noqa: PLC0415
+
+    from fastforks._core.export import TensorRTEngine, all_nan, build_tensorrt  # noqa: PLC0415
+
+    tmp = Path(spec["trt_dir"])
+    row = json.loads((tmp / "job.json").read_text(encoding="utf-8"))
+    try:
+        torch.manual_seed(0)
+        inputs = torch.load(tmp / "inputs.pt", map_location="cuda", weights_only=True)
+        t0 = time.perf_counter()
+        engine_path = build_tensorrt(tmp / "model.onnx", tmp / "model.engine")
+        row["engine_build_s"] = round(time.perf_counter() - t0, 1)
+        row["engine_mb"] = round(engine_path.stat().st_size / 2**20)
+        gc.collect()
+        torch.cuda.empty_cache()
+        row["memory_protocol"] = "isolated engine, PyTorch peak plus resident non-PyTorch memory"
+        row["pre_engine_alloc_mb"] = round(torch.cuda.memory_allocated() / 2**20)
+        before = _device_available()
+        engine = TensorRTEngine(engine_path)
+        row |= measure(lambda e=engine: e(*inputs))
+        _trt_peaks(row, before, _device_available())
+        outputs = engine.run(*inputs)
+        del engine
+        gc.collect()
+        torch.cuda.empty_cache()
+        if all_nan(outputs) is not None:
+            _fail(row, spec, "wrong output: an engine output is all NaN")
+        else:
+            expected = torch.load(tmp / "reference.pt", map_location="cpu", weights_only=True)
+            row["numeric_check"] = _trt_compare(expected, outputs)
+            del expected
+        del outputs
+        gc.collect()
+        torch.cuda.empty_cache()
+        t0 = time.perf_counter()
+        again = TensorRTEngine(engine_path)
+        row["engine_load_s"] = round(time.perf_counter() - t0, 3)
+        t0 = time.perf_counter()
+        again.run(*inputs)
+        _sync()
+        row["engine_first_call_s"] = round(time.perf_counter() - t0, 3)
+    except Exception as e:  # noqa: BLE001 - record engine failures with the original export metadata
+        _fail(row, spec, f"{type(e).__name__}: {e}")
+    _append(Path(spec["out"]), row)
+    return 0
 
 
 def _short(name: str) -> str:
@@ -914,6 +957,8 @@ def _graph_host_mismatch(model: Model) -> bool:
 
 def worker(spec: dict[str, Any]) -> int:
     os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
+    if spec.get("trt_engine"):
+        return _trt_engine(spec)
     t0 = time.perf_counter()
     import torch  # noqa: PLC0415
 
@@ -1041,8 +1086,23 @@ def _warm_start(a: argparse.Namespace, spec: dict[str, Any], cmd: list[str], env
     a.out.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
 
 
+def _run_worker(spec: dict[str, Any], cmd: list[str], env: dict[str, str], timeout: float) -> int:
+    """A single deadline and the same command prefix for export and standalone TensorRT inference."""
+    if spec["mode"] != "tensorrt" or spec.get("trace") or spec["side"] != "lib":
+        return subprocess.run(cmd, env=env, timeout=timeout, check=False).returncode
+    with tempfile.TemporaryDirectory(prefix="ff-trt-") as tmp:
+        start = time.monotonic()
+        export = {**spec, "trt_dir": tmp}
+        rc = subprocess.run([*cmd[:-1], json.dumps(export)], env=env, timeout=timeout, check=False).returncode
+        if rc or not (Path(tmp) / "job.json").is_file():
+            return rc
+        timing = {**export, "trt_engine": True}
+        remaining = max(0.0, timeout - (time.monotonic() - start))
+        return subprocess.run([*cmd[:-1], json.dumps(timing)], env=env, timeout=remaining, check=False).returncode
+
+
 def _launch(a: argparse.Namespace, spec: dict[str, Any], cmd: list[str], env: dict[str, str]) -> None:
-    """One worker of `spec`; a crash or timeout without a row becomes an error row (`fails` for compile / tensorrt)."""
+    """Launch a job and record a crash or timeout without a row as a failure."""
     prebuilt = getattr(
         a, "cache_dir", ""
     )  # a cache filled by an earlier (unlocked) cold run: this start is the warm one
@@ -1052,7 +1112,7 @@ def _launch(a: argparse.Namespace, spec: dict[str, Any], cmd: list[str], env: di
     cache_keep = cache if getattr(a, "warm_start", False) and not prebuilt else ""  # kept for the warm-cache start
     before = len(read_rows(a.out))
     try:
-        rc = subprocess.run(cmd, env=env, timeout=a.timeout, check=False).returncode
+        rc = _run_worker(spec, cmd, env, a.timeout)
     except subprocess.TimeoutExpired:
         rc = "timeout"
     finally:
