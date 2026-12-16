@@ -414,3 +414,28 @@ def test_cpu_byte_resize_filters_each_channel_independently(channels: int, *, cu
     actual = resize(byte, size)
     assert actual.dtype == torch.float32
     assert torch.equal(actual, expected)
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("budget", [1, 2000, 10_000_000])
+def test_rcnn_cropped_masks_match_dense_grid(device: str, budget: int, monkeypatch: pytest.MonkeyPatch) -> None:
+    from fastforks.detection.models.rcnn import model as rcnn  # noqa: PLC0415
+
+    _cuda(device)
+    monkeypatch.setattr(rcnn, "_CROP_PIXELS", budget)
+    generator = torch.Generator().manual_seed(4103)
+    h, w = 67, 117
+    boxes = torch.rand(41, 2, 2, generator=generator).sort(1).values.mul_(torch.tensor([w, h])).flatten(1)
+    boxes[:5] = torch.tensor([[0, 0, w, h], [0.5, 1, w - 0.5, h], [1, 2, 1.01, 2.2], [31, 1, 32, h], [39, 65, w, h]])
+    boxes = boxes.to(device)
+    probs = torch.rand(len(boxes), 1, 28, 28, generator=generator).to(device)
+    probs[:5] = 1
+    probs[5] = 0.5
+    expected = rcnn._paste(probs, boxes, h, w, skip_empty=False)[0] >= 0.5
+    got = torch.zeros_like(expected)
+    rcnn._paste_crops(probs, boxes, got)
+    assert torch.equal(got, expected)
+    if device == "cuda":
+        monkeypatch.setattr(rcnn, "_DENSE_PIXELS", 1)
+        assert torch.equal(rcnn.paste_masks(probs, boxes, (h, w)), expected)
+    assert rcnn.paste_masks(probs[:0], boxes[:0], (h, w)).shape == (0, h, w)
