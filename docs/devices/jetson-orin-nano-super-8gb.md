@@ -513,8 +513,8 @@ Note: the card has no kernels mode.
 | [`bootstapir`](../models/tracking.md#tapir) | 2153 | 1025 | 2.1x | 484 / 708 | 485 / 698 |
 | [`cotracker3-offline`](../models/tracking.md#cotracker) | 1151 | 740 | 1.6x | 732 / 986 | 644 / 880 |
 | [`cotracker3-online`](../models/tracking.md#cotracker) | 1312 | 858 | 1.5x | 732 / 990 | 643 / 880 |
-| [`locotrack-b`](../models/tracking.md#locotrack) | 1480 | 529 | 2.8x | 515 / 698 | 389 / 636 |
-| [`locotrack-s`](../models/tracking.md#locotrack) | 1173 | 298 | 3.9x | 503 / 684 | 370 / 626 |
+| [`locotrack-b`](../models/tracking.md#locotrack) | 1480 | failed | – | 515 / 698 | – |
+| [`locotrack-s`](../models/tracking.md#locotrack) | 1173 | 287 | 4.1x | 503 / 684 | 370 / 626 |
 | [`tapnext`](../models/tracking.md#tapnext) | 4005 | 2738 | 1.5x | 1055 / 1112 | 785 / 844 |
 | [`track-on2`](../models/tracking.md#track_on) | 8208 | 6572 | 1.2x | 1009 / 1398 | 884 / 1222 |
 
