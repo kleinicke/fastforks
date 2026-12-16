@@ -27,7 +27,7 @@ from fastforks._core.errors import OptionsError
 from fastforks._core.half import fp16_accumulate
 from fastforks._core.patch import override
 from fastforks._core.upload import device_tensor
-from fastforks.multiview._pi3 import outputs
+from fastforks.multiview._pi3 import camera_rotation, outputs
 from fastforks.multiview._runner import Forward, Runner
 from fastforks.multiview._weights import assign_inference_weights
 from fastforks.shared import mlx_wrap
@@ -112,6 +112,7 @@ class _Base(_Common):
     def __init__(self, ctx: Context) -> None:
         super().__init__(ctx)
         self.net = _net(ctx)
+        override(self.net.camera_head, camera_rotation, "svd_orthogonalize")
         for m in self.net.modules():  # conf_decoder is a deepcopy of point_decoder: its own RoPE
             if isinstance(m, RotaryPositionEmbedding2D):
                 override(m, rope_forward)

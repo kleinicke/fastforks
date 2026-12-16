@@ -6,7 +6,7 @@ import torch
 import torch.nn.functional as F
 
 from fastforks._core.patch import override
-from fastforks.multiview._pi3 import outputs
+from fastforks.multiview._pi3 import camera_rotation, outputs
 from fastforks.multiview._runner import Context, Forward, Runner
 from fastforks.multiview._weights import assign_inference_weights, pack_autocast_projections
 from fastforks.shared.pi3.resize import PATCH, network_size
@@ -47,6 +47,7 @@ class Portable(Runner):
         if (ctx.device.type, ctx.dtype) in {("cpu", "float32"), ("cuda", "bfloat16")}:
             override(self.net, _observed_depth_tokens, "depth_tokens")
         self.net.eval().requires_grad_(requires_grad=False)
+        override(self.net.camera_head, camera_rotation, "svd_orthogonalize")
 
     def resize(self, images: torch.Tensor) -> tuple[torch.Tensor, int, int]:
         """Resize each RGB view to the network patch grid."""

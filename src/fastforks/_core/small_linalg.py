@@ -7,14 +7,14 @@ Orin, JetPack 6: `cusolverDnXsyevBatched` missing).
 
 from __future__ import annotations
 
-import functools
-
 import torch
+
+from fastforks._core.model import constant_in_compile
 
 _TINY = 1e-30  # floor under a non-positive pivot: the system is reported as failed (`info`), its step is not used
 
 
-@functools.lru_cache(maxsize=8)
+@constant_in_compile
 def host_linalg(device: torch.device) -> bool:
     """Whether factorisations on `device` run on the host: CUDA integrated GPUs.
 

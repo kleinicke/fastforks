@@ -15,6 +15,7 @@ class _DepthEcho(torch.nn.Module):
     def __init__(self, **_options):
         super().__init__()
         self.rope = SimpleNamespace()
+        self.camera_head = torch.nn.Identity()
         self.register_buffer("anchor", torch.zeros(1))
 
     def forward(self, _images, **priors):

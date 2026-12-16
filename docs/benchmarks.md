@@ -2927,7 +2927,7 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | mvsanywhere | 448x672 | 92.5 ms | 70.8 ms | 75.4 ms (standalone build) | 33.8 ms | 153 s | 217 s | 735 / 1118 | 818 / 860 | 618 / 726 | 1581 / 1658 |
 | mvsplat-re10k | 336x518 | 171 ms | 115 ms | 106 ms | 81.7 ms | 102 s | 241 s | 927 / 1516 | 2762 / 2810 | 905 / 1116 | 4953 / 4972 |
 | patchmatchnet | 1536x1024 | 201 ms | 175 ms | 51.0 ms | 29.1 ms | 29.4 s | 82.1 s | 1040 / 1478 | 1798 / 1888 | 651 / 754 | 1073 / 1106 |
-| pi3 | 336x518 | 826 ms | 752 ms | public API unavailable | 511 ms | 55.6 s | – | 2210 / 2326 | 2205 / 2334 | 2218 / 2346 | – |
+| pi3 | 336x518 | 826 ms | 752 ms | fails: ONNX export: conversion failed | 511 ms | 55.6 s | – | 2210 / 2326 | 2205 / 2334 | 2218 / 2346 | – |
 | pi3 | 8x512x640 | – | – | 735 ms (DINOv2 encoder with eager scene decoding, 8 views) | – | – | 53.8 s | – | – | – | 2586 / 2976 |
 | pi3 | 8x336x518 | 826 ms | – | 691 ms (34 decoder blocks with eager encoder and output heads, 8 views) | – | – | 58.0 s | 2210 / 2326 | – | – | 2600 / 2952 |
 | resplat-base-re10k | 480x640 | 6868 ms | 7098 ms (standalone Gaussian initialization and recurrent refinement heads, eager rendering and geometry) | fails: unsupported: the full model cannot be exported (the Gaussian | 1117 ms | 12.6 s | – | 4336 / 5596 | 4656 / 7630 | 4078 / 5946 | – |
