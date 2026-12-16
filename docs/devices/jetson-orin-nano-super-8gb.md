@@ -454,8 +454,8 @@ Note: the card has no kernels mode.
 | model | time (ms): portable fp32 | portable fp16 | kernels fp32 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, allocated / reserved, fastest dtype): portable | kernels |
 |---|---|---|---|---|---|---|---|
 | [`flowformer-small-chairs`](../models/flow.md#flowformer) | 77061 | – | 10829 | – | 7.1x | 1679 / 4486 | 1190 / 1776 |
-| [`flowformer-small-sintel`](../models/flow.md#flowformer) | 34808 | – | 10808 | – | 3.2x | 1531 / 4262 | 1190 / 1776 |
-| [`flowformer-small-things`](../models/flow.md#flowformer) | 34794 | – | 10818 | – | 3.2x | 1527 / 3464 | 1190 / 1776 |
+| [`flowformer-small-sintel`](../models/flow.md#flowformer) | 34808 | – | 10512 | – | 3.3x | 1531 / 4262 | 1190 / 1954 |
+| [`flowformer-small-things`](../models/flow.md#flowformer) | 34794 | – | 10512 | – | 3.3x | 1527 / 3464 | 1190 / 1954 |
 | [`flowseek-t`](../models/flow.md#flowseek) | – | 2303 | – | 1249 | 1.8x | 2132 / 2674 | 744 / 1216 |
 | [`gmflow-scale1-mixdata`](../models/flow.md#gmflow) | – | 2452 | – | 1227 | 2.0x | 1935 / 2538 | 556 / 650 |
 | [`gmflow-scale1-things`](../models/flow.md#gmflow) | – | 2452 | – | 1228 | 2.0x | 1935 / 2538 | 556 / 650 |
@@ -477,7 +477,7 @@ Note: the card has no kernels mode.
 | [`raft-large`](../models/flow.md#raft) | – | 3061 | – | 461 | 6.6x | 1890 / 2260 | 330 / 354 |
 | [`raft-large-kitti`](../models/flow.md#raft) | – | 3061 | – | 459 | 6.7x | 1890 / 2260 | 330 / 354 |
 | [`raft-large-things`](../models/flow.md#raft) | – | 3063 | – | 461 | 6.6x | 1890 / 2260 | 330 / 354 |
-| [`raft-small`](../models/flow.md#raft) | – | 1386 | – | 454 | 3.1x | 1787 / 1964 | 208 / 220 |
+| [`raft-small`](../models/flow.md#raft) | – | 1386 | – | 234 | 5.9x | 1787 / 1964 | 208 / 220 |
 | [`recover-cx`](../models/flow.md#recover) | – | 710 | – | 478 | 1.5x | 716 / 1000 | 575 / 690 |
 | [`sea-raft-m`](../models/flow.md#sea_raft) | – | 1594 | – | 513 | 3.1x | 2004 / 2590 | 335 / 398 |
 | [`sea-raft-s`](../models/flow.md#sea_raft) | – | 1341 | – | 355 | 3.8x | 1963 / 2544 | 314 / 376 |
