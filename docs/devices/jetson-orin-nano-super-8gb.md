@@ -11,7 +11,7 @@
 | software | JetPack 6 (L4T 36.4.7), torch 2.11, CUDA 12.6 kernels, cuDNN 9.3 |
 | torch (rows) | 2.11.0 |
 | measured | 2026-12-13 to 2026-12-16 |
-| rows | 618 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
+| rows | 620 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -23,7 +23,7 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 
 | model | time (ms): portable fp16 | portable bf16 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, allocated / reserved, fastest dtype): portable | kernels |
 |---|---|---|---|---|---|---|
-| [`aanet-plus-sceneflow`](../models/stereo.md#aanet) | 1342 | – | 452 | 3.0x | 1109 / 1420 | 707 / 1076 |
+| [`aanet-plus-sceneflow`](../models/stereo.md#aanet) | 1342 | – | 453 | 3.0x | 1109 / 1420 | 707 / 1076 |
 | [`aanet-sceneflow`](../models/stereo.md#aanet) | 867 | – | 356 | 2.4x | 816 / 1080 | 507 / 882 |
 | [`bridgedepth-sf`](../models/stereo.md#bridgedepth) | 2776 | – | 2279 | 1.2x | 2265 / 2724 | 1440 / 1728 |
 | [`c-foundationstereo-s`](../models/stereo.md#c_foundationstereo) | 28086 | – | 13334 | 2.1x | 3194 / 4062 | 2205 / 3902 |
@@ -140,6 +140,7 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | [`resnet18.tv_in1k`](../models/classification.md#resnet) | 7.22 | 2.29 | 3.2x | 38 / 74 | 35 / 98 |
 | [`shufflenet_v2_x1_0.tv_in1k`](../models/classification.md#shufflenetv2) | 17.9 | 3.15 | 5.7x | 16 / 28 | 32 / 58 |
 | [`shvit_s1.in1k`](../models/classification.md#shvit) | 29.0 (golden fail) | 2.48 | – | – | 24 / 46 |
+| [`shvit_s2.in1k`](../models/classification.md#shvit) | 30.3 | 26.2 | 1.2x | 33 / 48 | 34 / 48 |
 | [`squeezenet1_1.tv_in1k`](../models/classification.md#squeezenet) | 9.05 | 1.72 | 5.3x | 7 / 28 | 8 / 14 |
 | [`starnet_s1.in1k`](../models/classification.md#starnet) | 19.3 | 2.62 | 7.4x | 18 / 36 | 18 / 42 |
 | [`starnet_s2.in1k`](../models/classification.md#starnet) | 15.0 | 2.39 | 6.3x | 20 / 34 | 19 / 40 |
@@ -474,7 +475,7 @@ Note: the card has no kernels mode.
 | [`memfof`](../models/flow.md#memfof) | – | 2253 | – | 1375 | 1.6x | 1546 / 1962 | 732 / 960 |
 | [`neuflow-v2`](../models/flow.md#neuflow_v2) | – | 417 | – | 341 | 1.2x | 2307 / 2674 | 468 / 640 |
 | [`neuflow-v2-sintel`](../models/flow.md#neuflow_v2) | – | 418 | – | 307 | 1.4x | 2307 / 2674 | 468 / 640 |
-| [`neuflow-v2-things`](../models/flow.md#neuflow_v2) | – | 417 | – | 308 | 1.4x | 2307 / 2674 | 468 / 640 |
+| [`neuflow-v2-things`](../models/flow.md#neuflow_v2) | – | 415 | – | 305 | 1.4x | 2307 / 2674 | 468 / 640 |
 | [`raft-large`](../models/flow.md#raft) | – | 3061 | – | 461 | 6.6x | 1890 / 2260 | 330 / 354 |
 | [`raft-large-kitti`](../models/flow.md#raft) | – | 3061 | – | 461 | 6.6x | 1890 / 2260 | 330 / 354 |
 | [`raft-large-things`](../models/flow.md#raft) | – | 3063 | – | 463 | 6.6x | 1890 / 2260 | 330 / 354 |
