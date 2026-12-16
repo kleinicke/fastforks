@@ -22,7 +22,7 @@ from fastforks.detection._rtdetr import ConvBn, RepVgg
 from fastforks.detection._runner import Forward, Runner, split_kept
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import graph_replay_allowed
-from fastforks.shared.pil_resize import pil_bilinear, pil_passes
+from fastforks.shared.pil_resize import pil_passes, resize_rgb_levels
 
 if TYPE_CHECKING:
     from types import ModuleType
@@ -35,14 +35,13 @@ _SEEN = 64  # fixed: shapes counted towards a capture (GraphCache's default boun
 
 def prepare(image: torch.Tensor, size: int) -> torch.Tensor:
     """`[B, 3, H, W]` RGB in `[0, 1]` or uint8 levels -> `[B, 3, size, size]` (PIL bilinear on the uint8 image)."""
-    x = image.float() if image.dtype == torch.uint8 else image.mul(255).round_()
-    if tuple(image.shape[-2:]) != (size, size):
-        x = pil_bilinear(x, (size, size))
-    return x / 255
+    return resize_rgb_levels(image, (size, size)) / 255
 
 
 class Portable(Runner):
     """Plain PyTorch; float16 backbone, encoder and decoder layers on CUDA (a family sets the hooks above)."""
+
+    uint8_input = True
 
     dtypes = ("float32", "float16")
     batch = None  # `detect_batch`: a batch of images in one network call
@@ -125,6 +124,7 @@ def _quantise(x: torch.Tensor, label: str) -> torch.Tensor:
 class Kernels(Portable):
     """cuDNN fused convs (`cudnn_hacc`), fp16-accumulate GEMMs, CUDA graph replay, `detr_ops` input step + attention."""
 
+    uint8_input = False
     conv_modules: tuple[type, ...] = (ConvBn, RepVgg)  # modules whose `cv` runs their convolutions
     convs: type[FusedConvs] = FusedConvs  # how they run
     cudnn_hacc: ModuleType  # the family's kernel libraries, graph cache (its file imports them: card checks)

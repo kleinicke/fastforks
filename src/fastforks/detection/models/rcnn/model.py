@@ -37,7 +37,7 @@ from fastforks.detection._ops import ops
 from fastforks.detection._runner import Forward, Runner
 from fastforks.kernels import cudnn_hacc, detr_ops
 from fastforks.shared import mlx_wrap
-from fastforks.shared.pil_resize import pil_bilinear, pil_passes
+from fastforks.shared.pil_resize import pil_passes, resize_rgb_levels
 
 from .net import Rcnn, fold_frozen_bn
 from .params import (
@@ -60,11 +60,9 @@ if TYPE_CHECKING:
 
 
 def prepare(image: torch.Tensor, p: Params) -> tuple[torch.Tensor, tuple[int, int]]:
-    """`[1, 3, H, W]` RGB in `[0, 1]` -> the padded BGR network input (float32) and the resized `(h, w)`."""
+    """`[1, 3, H, W]` RGB uint8 or floats in `[0, 1]` -> padded float32 BGR and resized `(h, w)`."""
     size = resized_size(*image.shape[-2:], p.min_size, p.max_size)
-    x = image.mul(255).round_()
-    if size != tuple(image.shape[-2:]):
-        x = pil_bilinear(x, size)
+    x = resize_rgb_levels(image, size)
     return normalise(x, p), size
 
 
@@ -389,6 +387,8 @@ class _Rcnn(_Select):
 
 class Portable(_Rcnn):
     """Plain PyTorch + torchvision operators; float16 convs / FCs on CUDA."""
+
+    uint8_input = True
 
     def __init__(self, ctx: Context) -> None:
         """Build the network."""

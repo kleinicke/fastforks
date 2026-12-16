@@ -137,11 +137,9 @@ def network_size(h: int, w: int, res: int) -> tuple[int, int]:
 def prepare(image: torch.Tensor, res: int) -> torch.Tensor:
     """`[1, 3, H, W]` in `[0, 1]` -> network input in `[-1, 1]` (float32)."""
     size = network_size(*image.shape[-2:], res)
-    from fastforks.shared.pil_resize import pil_bilinear  # noqa: PLC0415 - torch
+    from fastforks.shared.pil_resize import resize_rgb_levels  # noqa: PLC0415 - torch
 
-    rgb = image.float().mul(255).round_()  # upstream reads 8-bit images
-    if size != tuple(image.shape[-2:]):
-        rgb = pil_bilinear(rgb, size)
+    rgb = resize_rgb_levels(image if image.dtype == torch.uint8 else image.float(), size)
     return rgb / 127.5 - 1.0
 
 
@@ -177,6 +175,7 @@ class Portable(Runner):
     """Plain PyTorch (SDPA attention): float32, or float16 weights and activations (upstream's fp16 autocast)."""
 
     dtypes = ("float32", "float16")
+    uint8_input = True
     batch = 1  # the ensemble and its seeded noise are per image
     Params = Params
 
@@ -234,6 +233,7 @@ def _fast_class() -> type:
 class Kernels(Runner):
     """float16 channels-last, cuDNN fp16-accumulate convs, constants of the prompt and the flow times computed once."""
 
+    uint8_input = True
     batch = 1
     Params = Params
 
