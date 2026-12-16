@@ -51,6 +51,27 @@ def test_knn_matches_exact_distances() -> None:
         assert torch.equal(d.gather(1, knn_query(8, p, rows=32, pool=pool, margin=margin)).sort(1)[0], want)
 
 
+@pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.gpu)])
+@pytest.mark.parametrize("k", [8, 16])
+def test_box_knn_matches_exhaustive_search(device: str, k: int, monkeypatch: pytest.MonkeyPatch) -> None:
+    from fastforks.multiview.models.resplat import neighbours as search  # noqa: PLC0415
+
+    # Force retries and small working sets on a non-power-of-two input with ties and separated clusters.
+    monkeypatch.setattr(search, "_LEAF_SIZE", 16)
+    monkeypatch.setattr(search, "_CANDIDATE_LEAVES", 3)
+    monkeypatch.setattr(search, "_RETRY_LEAVES", 5)
+    monkeypatch.setattr(search, "_DISTANCE_BUDGET", 32768)
+    gen = torch.Generator().manual_seed(941)
+    points = torch.randn(1031, 3, generator=gen)
+    points[:500] = points[:500] * 1e-3 + 50
+    points[-25:] = 0
+    points = points.to(device)
+    d = (points[:, None] - points[None]).square().sum(-1)
+    indices = search.neighbours(k, points)
+    assert torch.all(indices.sort(1).values.diff(dim=1) > 0)
+    assert torch.equal(d.gather(1, indices), d.topk(k, largest=False).values)
+
+
 @pytest.mark.slow
 def test_exported_knn_matches_exact_distances() -> None:
     class KNN(torch.nn.Module):
@@ -94,6 +115,29 @@ def test_render_single_gaussian() -> None:
         32, 32, 0.01, 100.0,
     )  # fmt: skip
     torch.testing.assert_close(img[0, :, 16, 16], torch.tensor([0.7, 0.4, 0.8]) * 0.99, atol=5e-3, rtol=0)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("visible", [True, False])
+@torch.inference_mode()
+def test_cuda_render_matches_reference(*, visible: bool) -> None:
+    """Partial tiles, empty tiles, several chunks in the same tile and a non-square view."""
+    gen = torch.Generator().manual_seed(7)
+    n = 221
+    means = torch.randn(n, 3, generator=gen) * 0.1
+    means[:, 2] += 2 if visible else -2
+    roots = torch.randn(n, 3, 3, generator=gen) * 0.03
+    args = (
+        means,
+        roots @ roots.mT,
+        torch.rand(n, generator=gen),
+        torch.randn(n, 3, 16, generator=gen),
+        torch.eye(4)[None],
+        torch.tensor([[[1.0, 0, 0.5], [0, 1.0, 0.5], [0, 0, 1]]]),
+    )
+    want = render.render(*args, 35, 57, 0.01, 100.0)
+    got = render.render(*(t.cuda() for t in args), 35, 57, 0.01, 100.0)
+    torch.testing.assert_close(got.cpu(), want, rtol=1e-4, atol=1e-4)
 
 
 @pytest.mark.gpu
