@@ -130,10 +130,10 @@ def _ieee_fp32() -> Generator[None]:
 
 
 @contextlib.contextmanager
-def _tf32_matmul() -> Generator[None]:
-    """Float32 cuBLAS GEMMs at TF32 in the block (LighterGlue's projections and MLPs: Orin, sgemm -> TF32 cores)."""
+def _matcher_matmul(*, integrated: bool) -> Generator[None]:
+    """Use TF32 for LighterGlue on integrated GPUs. Desktop TF32 can change assignments beyond tolerance."""
     before = torch.backends.cuda.matmul.allow_tf32
-    torch.backends.cuda.matmul.allow_tf32 = True
+    torch.backends.cuda.matmul.allow_tf32 = integrated
     try:
         yield
     finally:
@@ -267,7 +267,7 @@ class Kernels(Portable):
     """IEEE FP32 dense extractor with fused BatchNorm + ReLU (captured where admitted), fused threshold + maxima."""
 
     module = Runner.module
-    ieee = False  # `_dense` runs the extractor at IEEE FP32; the matcher keeps PyTorch's defaults
+    ieee = False  # `_dense` controls extractor precision independently of the matcher
 
     def __init__(self, ctx: Context) -> None:
         """Keep descriptors and scores in the original float32 precision."""
@@ -276,7 +276,8 @@ class Kernels(Portable):
         net = extractor.net
         blocks = "skip1 block1 block2 block3 block4 block5 block_fusion heatmap_head keypoint_head"
         dev = torch.device(ctx.device)
-        wide = 128 if dev.type == "cuda" and torch.cuda.get_device_properties(dev).is_integrated else 64
+        self.integrated = dev.type == "cuda" and bool(torch.cuda.get_device_properties(dev).is_integrated)
+        wide = 128 if self.integrated else 64
         net.steps = {name: _steps(getattr(net, name), wide) for name in blocks.split()}
         net.bn_relu = keypoint_nms.BnRelu(ctx.device)
         override(net, _dense)
@@ -294,13 +295,13 @@ class Kernels(Portable):
         self.graphs.release()
 
     def __call__(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
-        """`Portable.__call__`, LighterGlue's GEMMs at TF32 (the extractor stays IEEE: `_dense`; NN matching too)."""
-        with _tf32_matmul() if self.net.matcher is not None else contextlib.nullcontext():
+        """Use the same LighterGlue precision for standalone and cached pairs."""
+        with _matcher_matmul(integrated=self.integrated) if self.net.matcher is not None else contextlib.nullcontext():
             return self.net(image1, image2)
 
     def match(self, image1: torch.Tensor, image2: torch.Tensor, described: tuple[Any, Any]) -> dict[str, torch.Tensor]:
-        """Match cached features with the matcher's GEMMs at TF32, as `__call__`."""
-        with _tf32_matmul() if self.net.matcher is not None else contextlib.nullcontext():
+        """Apply the standalone matcher precision to cached features."""
+        with _matcher_matmul(integrated=self.integrated) if self.net.matcher is not None else contextlib.nullcontext():
             return super(Portable, self).match(image1, image2, described)
 
 

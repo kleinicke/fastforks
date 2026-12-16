@@ -589,7 +589,7 @@ CPU, float32: max |diff| <= 3e-05 vs the original. GPU, float32 (the default), p
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
 | `xfeat` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `keypoint_nms@3197f5fcd2db:sm_120` |
-| `xfeat-lighterglue` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `keypoint_nms@3197f5fcd2db:sm_120` |
+| `xfeat-lighterglue` | 0.0 / 0.0 | RTX 5060 Ti, torch 2.14.1+cu130 | `dual_softmax@8f8c56467b1f:sm_120`, `keypoint_nms@3197f5fcd2db:sm_120` |
 
 ### Limitations
 

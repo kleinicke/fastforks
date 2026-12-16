@@ -9,7 +9,7 @@ import torch
 
 from fastforks import matching
 from fastforks._core import registry
-from fastforks.matching.models.xfeat.model import Matcher, Portable
+from fastforks.matching.models.xfeat.model import Matcher, Portable, _matcher_matmul
 from fastforks.matching.models.xfeat.net.xfeat import XFeat
 from fastforks.matching.models.xfeat.params import LIGHTERGLUE, Params
 from fastforks.shared.lightglue.net.lightglue import LightGlue
@@ -161,3 +161,15 @@ def test_mlx_lighterglue_matches_module(seed: int, width: float, depth: float) -
     assert (width == 0.95) == (int(want["prune0"].min()) == net.conf.n_layers)  # the smaller width prunes points
     torch.testing.assert_close(torch.from_numpy(pairs), want["matches"][0])
     torch.testing.assert_close(torch.from_numpy(scores), want["scores"][0], rtol=1e-3, atol=0)
+
+
+@pytest.mark.parametrize("integrated", [True, False])
+def test_lighterglue_restores_matmul_precision(*, integrated: bool) -> None:
+    before = torch.backends.cuda.matmul.allow_tf32
+    try:
+        torch.backends.cuda.matmul.allow_tf32 = not integrated
+        with _matcher_matmul(integrated=integrated):
+            assert torch.backends.cuda.matmul.allow_tf32 == integrated
+        assert torch.backends.cuda.matmul.allow_tf32 != integrated
+    finally:
+        torch.backends.cuda.matmul.allow_tf32 = before
