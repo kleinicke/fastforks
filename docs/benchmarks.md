@@ -51,7 +51,7 @@ These terms apply to every device:
 - [NVIDIA A10](devices/a10-22gb.md) (cuda): 577 models, 1154 rows, measured 2026-11-07 to 2026-11-30.
 - [NVIDIA A100-SXM4-40GB](devices/a100-sxm4-40gb.md) (cuda): 116 models, 232 rows, measured 2026-11-07 to 2026-11-08.
 - [NVIDIA RTX PRO 6000](devices/rtx-pro-6000-96gb.md) (cuda): 173 models, 346 rows, measured 2026-11-08 to 2026-11-08.
-- [Jetson Orin Nano Super 8 GB](devices/jetson-orin-nano-super-8gb.md) (cuda): 264 models, 528 rows, measured 2026-12-13 to 2026-12-16.
+- [Jetson Orin Nano Super 8 GB](devices/jetson-orin-nano-super-8gb.md) (cuda): 267 models, 533 rows, measured 2026-12-13 to 2026-12-16.
 
 ### Across devices
 
@@ -475,7 +475,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | [`rtmpose-s-face6`](models/pose.md#rtmpose) | 32.8 ms · kernels fp32 | 27.3 ms · portable fp16 | 3.24 ms · kernels fp16 | 1.85 ms · kernels fp16 | 3.04 ms · kernels fp16 | – |
 | [`rtmpose-s-halpe26`](models/pose.md#rtmpose) | 26.9 ms · kernels fp32 | 19.0 ms · portable fp16 | 2.55 ms · kernels fp16 | 1.65 ms · kernels fp16 | 2.38 ms · kernels fp16 | – |
 | [`rtmpose-t`](models/pose.md#rtmpose) | 20.9 ms · kernels fp32 | 16.1 ms · portable fp16 | 7.63 ms · portable fp16 | 5.65 ms · portable fp16 | 4.49 ms · portable fp16 | 13.5 ms · kernels fp16 |
-| [`rtmpose-t-face6`](models/pose.md#rtmpose) | 26.5 ms · kernels fp32 | 20.4 ms · portable fp16 | 2.95 ms · kernels fp16 | 1.77 ms · kernels fp16 | 2.77 ms · kernels fp16 | – |
+| [`rtmpose-t-face6`](models/pose.md#rtmpose) | 26.5 ms · kernels fp32 | 20.4 ms · portable fp16 | 2.95 ms · kernels fp16 | 1.77 ms · kernels fp16 | 2.77 ms · kernels fp16 | 18.7 ms · kernels fp16 |
 | [`rtmpose-t-halpe26`](models/pose.md#rtmpose) | 21.7 ms · kernels fp32 | 16.1 ms · portable fp16 | 2.50 ms · kernels fp16 | 1.59 ms · kernels fp16 | 2.22 ms · kernels fp16 | 13.6 ms · kernels fp16 |
 | [`rtmpose-x-halpe26-384`](models/pose.md#rtmpose) | 219 ms · portable fp16 | 165 ms · portable fp16 | 23.5 ms · kernels fp16 | 9.57 ms · portable fp16 | 20.4 ms · kernels fp16 | – |
 | [`rtmw-l`](models/pose.md#rtmpose) | 125 ms · portable fp16 | 108 ms · portable fp16 | 9.90 ms · kernels fp16 | 4.32 ms · kernels fp16 | 14.7 ms · portable fp16 | – |
@@ -590,9 +590,9 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | [`flowseek-t`](models/flow.md#flowseek) | 2756 ms · portable fp16 | 1363 ms · portable fp16 | 309 ms · kernels fp16 | 87.8 ms · kernels fp16 | 218 ms · kernels fp16 | 1249 ms · kernels fp16 |
 | [`flowseek-t-things`](models/flow.md#flowseek) | 2703 ms · portable fp32 | 1360 ms · portable fp16 | 305 ms · kernels fp16 | 87.0 ms · kernels fp16 | 219 ms · kernels fp16 | – |
 | [`flowseek-t-things-notartan`](models/flow.md#flowseek) | 2694 ms · portable fp32 | 1396 ms · portable fp16 | 308 ms · kernels fp16 | 87.2 ms · kernels fp16 | 219 ms · kernels fp16 | – |
-| [`gmflow-scale1-mixdata`](models/flow.md#gmflow) | 2904 ms · portable fp16 | 1792 ms · portable fp16 | 343 ms · kernels fp16 | 101 ms · kernels fp16 | 250 ms · kernels fp16 | 1266 ms · kernels fp16 |
+| [`gmflow-scale1-mixdata`](models/flow.md#gmflow) | 2904 ms · portable fp16 | 1792 ms · portable fp16 | 343 ms · kernels fp16 | 101 ms · kernels fp16 | 250 ms · kernels fp16 | 1265 ms · kernels fp16 |
 | [`gmflow-scale1-things`](models/flow.md#gmflow) | 2756 ms · portable fp16 | 1799 ms · portable fp16 | 347 ms · kernels fp16 | 101 ms · kernels fp16 | 250 ms · kernels fp16 | 1266 ms · kernels fp16 |
-| [`gmflow-scale2-mixdata`](models/flow.md#gmflow) | 6039 ms · portable fp16 | 3496 ms · portable fp16 | 773 ms · kernels fp16 | 219 ms · kernels fp16 | 537 ms · kernels fp16 | 3351 ms · kernels fp16 |
+| [`gmflow-scale2-mixdata`](models/flow.md#gmflow) | 6039 ms · portable fp16 | 3496 ms · portable fp16 | 773 ms · kernels fp16 | 219 ms · kernels fp16 | 537 ms · kernels fp16 | 3352 ms · kernels fp16 |
 | [`gmflow-scale2-regrefine6-kitti`](models/flow.md#gmflow) | 10998 ms · portable fp16 | 4416 ms · portable fp16 | 1156 ms · kernels fp16 | 340 ms · kernels fp16 | 816 ms · kernels fp16 | – |
 | [`gmflow-scale2-regrefine6-mixdata`](models/flow.md#gmflow) | 11156 ms · portable fp16 | 4521 ms · portable fp16 | 1154 ms · kernels fp16 | 340 ms · kernels fp16 | 816 ms · kernels fp16 | – |
 | [`gmflow-scale2-regrefine6-sintelft`](models/flow.md#gmflow) | 10867 ms · portable fp16 | 4650 ms · portable fp16 | 1154 ms · kernels fp16 | 342 ms · kernels fp16 | 818 ms · kernels fp16 | – |
@@ -611,8 +611,8 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | [`neuflow-v2-sintel`](models/flow.md#neuflow_v2) | 721 ms · portable fp16 | 427 ms · portable fp16 | 60.5 ms · kernels fp16 | 17.8 ms · kernels fp16 | 57.0 ms · kernels fp16 | – |
 | [`neuflow-v2-things`](models/flow.md#neuflow_v2) | 739 ms · portable fp16 | 454 ms · portable fp16 | 61.1 ms · kernels fp16 | 17.8 ms · kernels fp16 | 57.0 ms · kernels fp16 | – |
 | [`raft-large`](models/flow.md#raft) | 1351 ms · kernels fp16 | 974 ms · portable fp16 | 156 ms · kernels fp16 | 45.3 ms · kernels fp16 | 198 ms · kernels fp16 | 461 ms · kernels fp16 |
-| [`raft-large-kitti`](models/flow.md#raft) | 1349 ms · kernels fp16 | 933 ms · portable fp16 | 152 ms · kernels fp16 | 45.6 ms · kernels fp16 | 197 ms · kernels fp16 | – |
-| [`raft-large-things`](models/flow.md#raft) | 1348 ms · kernels fp16 | 986 ms · portable fp16 | 152 ms · kernels fp16 | 45.9 ms · kernels fp16 | 200 ms · kernels fp16 | – |
+| [`raft-large-kitti`](models/flow.md#raft) | 1349 ms · kernels fp16 | 933 ms · portable fp16 | 152 ms · kernels fp16 | 45.6 ms · kernels fp16 | 197 ms · kernels fp16 | 1052 ms · kernels fp16 |
+| [`raft-large-things`](models/flow.md#raft) | 1348 ms · kernels fp16 | 986 ms · portable fp16 | 152 ms · kernels fp16 | 45.9 ms · kernels fp16 | 200 ms · kernels fp16 | 3063 ms · portable fp16 |
 | [`raft-small`](models/flow.md#raft) | 386 ms · kernels fp16 | 334 ms · portable fp16 | 63.6 ms · kernels fp16 | 24.3 ms · kernels fp16 | 81.0 ms · kernels fp16 | 454 ms · kernels fp16 |
 | [`recover-cx`](models/flow.md#recover) | 853 ms · portable fp16 | 784 ms · portable fp16 | 119 ms · kernels fp16 | 31.0 ms · kernels fp16 | 84.3 ms · kernels fp16 | 478 ms · kernels fp16 |
 | [`recover-mn`](models/flow.md#recover) | 347 ms · portable fp16 | 269 ms · portable fp16 | 49.3 ms · kernels fp16 | 13.6 ms · kernels fp16 | 37.5 ms · kernels fp16 | – |

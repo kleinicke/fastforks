@@ -11,7 +11,7 @@
 | software | JetPack 6 (L4T 36.4.7), torch 2.11, CUDA 12.6 kernels, cuDNN 9.3 |
 | torch (rows) | 2.11.0 |
 | measured | 2026-12-13 to 2026-12-16 |
-| rows | 528 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
+| rows | 533 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -337,6 +337,7 @@ Note: the card has no kernels mode.
 | [`rtmo-s`](../models/pose.md#rtmo) | 30.2 | 16.2 | 1.9x | 120 / 160 | 81 / 130 |
 | [`rtmo-t`](../models/pose.md#rtmo) | 30.7 (golden fail) | 10.5 (golden fail) | – | – | – |
 | [`rtmpose-t`](../models/pose.md#rtmpose) | 23.1 | 13.5 | 1.7x | 77 / 94 | 82 / 94 |
+| [`rtmpose-t-face6`](../models/pose.md#rtmpose) | 31.2 | 18.7 | 1.7x | 94 / 112 | 98 / 118 |
 | [`rtmpose-t-halpe26`](../models/pose.md#rtmpose) | 23.6 | 13.6 | 1.7x | 78 / 94 | 82 / 94 |
 | [`vitpose-base-simple`](../models/pose.md#vitpose) | 118 | 79.6 | 1.5x | 298 / 372 | 296 / 318 |
 | [`yunet-n`](../models/pose.md#yunet) | 27.9 | 14.6 | 1.9x | 96 / 114 | 80 / 86 |
@@ -431,16 +432,18 @@ Note: the card has no kernels mode.
 |---|---|---|---|---|---|---|---|
 | [`flowformer-small-chairs`](../models/flow.md#flowformer) | 77061 | – | 10829 | – | 7.1x | 1679 / 4486 | 1190 / 1776 |
 | [`flowseek-t`](../models/flow.md#flowseek) | – | 2303 | – | 1249 | 1.8x | 2132 / 2674 | 744 / 1216 |
-| [`gmflow-scale1-mixdata`](../models/flow.md#gmflow) | – | 9220 | – | 1266 | 7.3x | 4245 / 4576 | 556 / 650 |
+| [`gmflow-scale1-mixdata`](../models/flow.md#gmflow) | – | 2452 | – | 1265 | 1.9x | 1935 / 2538 | 556 / 650 |
 | [`gmflow-scale1-things`](../models/flow.md#gmflow) | – | 9187 | – | 1266 | 7.3x | 4245 / 4576 | 556 / 650 |
-| [`gmflow-scale2-mixdata`](../models/flow.md#gmflow) | – | OOM | – | 3351 | – | – | 1267 / 1684 |
-| [`gmflow-scale2-sintel`](../models/flow.md#gmflow) | – | OOM | – | 3350 | – | – | 1267 / 1684 |
-| [`gmflow-scale2-things`](../models/flow.md#gmflow) | – | OOM | – | 3350 | – | – | 1267 / 1684 |
+| [`gmflow-scale2-mixdata`](../models/flow.md#gmflow) | – | 5553 | – | 3352 | 1.7x | 2815 / 2968 | 1267 / 1684 |
+| [`gmflow-scale2-sintel`](../models/flow.md#gmflow) | – | 5548 | – | 3350 | 1.7x | 2815 / 3558 | 1267 / 1684 |
+| [`gmflow-scale2-things`](../models/flow.md#gmflow) | – | 5550 | – | 3350 | 1.7x | 2815 / 3558 | 1267 / 1684 |
 | [`megaflow`](../models/flow.md#megaflow) | – | 7455 | – | 4381 | 1.7x | 2609 / 3020 | 2619 / 2890 |
 | [`memflow`](../models/flow.md#memflow) | – | 7965 | – | 4004 | 2.0x | 1982 / 2488 | 1826 / 2232 |
 | [`memfof`](../models/flow.md#memfof) | – | 2253 | – | 1375 | 1.6x | 1546 / 1962 | 732 / 960 |
 | [`neuflow-v2`](../models/flow.md#neuflow_v2) | – | 417 | – | 341 | 1.2x | 2307 / 2674 | 468 / 640 |
 | [`raft-large`](../models/flow.md#raft) | – | 3061 | – | 461 | 6.6x | 1890 / 2260 | 330 / 354 |
+| [`raft-large-kitti`](../models/flow.md#raft) | – | 3061 | – | 1052 | 2.9x | 1890 / 2260 | 330 / 354 |
+| [`raft-large-things`](../models/flow.md#raft) | – | 3063 | – | – | – | 1890 / 2260 | – |
 | [`raft-small`](../models/flow.md#raft) | – | 1386 | – | 454 | 3.1x | 1787 / 1964 | 208 / 220 |
 | [`recover-cx`](../models/flow.md#recover) | – | 710 | – | 478 | 1.5x | 716 / 1000 | 575 / 690 |
 | [`sea-raft-m`](../models/flow.md#sea_raft) | – | 1594 | – | 513 | 3.1x | 2004 / 2590 | 335 / 398 |
