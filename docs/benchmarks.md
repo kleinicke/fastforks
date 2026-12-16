@@ -336,7 +336,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | [`lineart`](models/edges.md#lineart) | 96.8 ms · portable fp16 | 83.4 ms · portable fp16 | 70.8 ms · kernels fp16 |
 | [`lineart-anime`](models/edges.md#lineart_anime) | 79.2 ms · portable fp16 | 61.1 ms · portable fp16 | 29.9 ms · kernels fp16 |
 | [`lineart-coarse`](models/edges.md#lineart) | 96.9 ms · portable fp16 | 83.5 ms · portable fp16 | 71.1 ms · kernels fp16 |
-| [`mlsd`](models/edges.md#mlsd) | 57.6 ms · portable fp16 | 40.6 ms · portable fp16 | 40.6 ms · kernels fp16 |
+| [`mlsd`](models/edges.md#mlsd) | 57.6 ms · portable fp16 | 40.6 ms · portable fp16 | 35.3 ms · kernels fp16 |
 | [`pidinet`](models/edges.md#pidinet) | 104 ms · portable fp16 | 88.9 ms · kernels fp16 | 66.2 ms · kernels fp16 |
 | [`teed`](models/edges.md#teed) | 23.0 ms · portable fp16 | 14.0 ms · portable fp16 | 10.9 ms · kernels fp16 |
 
@@ -377,7 +377,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | [`detr-r101-coco`](models/detection.md#detr) | 13.7 ms · kernels fp16 | 153 ms · portable fp16 | 119 ms · portable fp16 | 12.8 ms · kernels fp16 | 9.91 ms · kernels fp16 | 11.6 ms · kernels fp16 | 10.6 ms · kernels fp16 | 3.52 ms · kernels fp16 | 66.8 ms · kernels fp16 |
 | [`detr-r50-coco`](models/detection.md#detr) | 9.93 ms · kernels fp16 | 105 ms · portable fp16 | 75.8 ms · portable fp16 | 11.8 ms · kernels fp16 | 8.21 ms · kernels fp16 | 8.64 ms · kernels fp16 | 8.82 ms · kernels fp16 | 3.14 ms · kernels fp16 | 42.3 ms · kernels fp16 |
 | [`dfine-l-coco`](models/detection.md#dfine) | – | 71.0 ms · portable fp16 | 41.3 ms · portable fp16 | 9.47 ms · kernels fp16 | 5.16 ms · kernels fp16 | 9.48 ms · kernels fp16 | 9.36 ms · kernels fp16 | 4.23 ms · kernels fp16 | – |
-| [`dfine-m-coco`](models/detection.md#dfine) | – | 56.6 ms · portable fp16 | 31.1 ms · portable fp16 | 6.01 ms · kernels fp16 | 3.50 ms · kernels fp16 | 6.19 ms · kernels fp16 | – | 3.30 ms · kernels fp16 | 24.3 ms · kernels fp16 |
+| [`dfine-m-coco`](models/detection.md#dfine) | – | 56.6 ms · portable fp16 | 31.1 ms · portable fp16 | 6.01 ms · kernels fp16 | 3.50 ms · kernels fp16 | 6.19 ms · kernels fp16 | – | 3.30 ms · kernels fp16 | 24.9 ms · kernels fp16 |
 | [`dfine-n-coco`](models/detection.md#dfine) | – | 25.2 ms · portable fp16 | 10.0 ms · portable fp16 | 3.45 ms · kernels fp16 | 2.41 ms · kernels fp16 | 3.68 ms · kernels fp16 | 4.06 ms · kernels fp16 | 1.89 ms · kernels fp16 | 9.82 ms · kernels fp16 |
 | [`dfine-s-coco`](models/detection.md#dfine) | – | 41.0 ms · portable fp16 | 17.0 ms · portable fp16 | 4.53 ms · kernels fp16 | 2.91 ms · kernels fp16 | 4.72 ms · kernels fp16 | – | 2.37 ms · kernels fp16 | 16.3 ms · kernels fp16 |
 | [`dfine-x-coco`](models/detection.md#dfine) | – | 101 ms · portable fp16 | 71.3 ms · portable fp16 | 14.8 ms · kernels fp16 | 6.81 ms · kernels fp16 | 14.4 ms · kernels fp16 | 13.1 ms · kernels fp16 | 6.05 ms · kernels fp16 | – |

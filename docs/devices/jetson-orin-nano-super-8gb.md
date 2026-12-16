@@ -221,7 +221,7 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | [`lineart`](../models/edges.md#lineart) | 136 | 70.8 | 1.9x | 223 / 382 | 223 / 316 |
 | [`lineart-anime`](../models/edges.md#lineart_anime) | 57.4 | 29.9 | 1.9x | 220 / 260 | 218 / 266 |
 | [`lineart-coarse`](../models/edges.md#lineart) | 137 | 71.1 | 1.9x | 223 / 382 | 223 / 316 |
-| [`mlsd`](../models/edges.md#mlsd) | 53.1 | 40.6 | 1.3x | 133 / 208 | 142 / 230 |
+| [`mlsd`](../models/edges.md#mlsd) | 53.1 | 35.3 | 1.5x | 133 / 208 | 142 / 204 |
 | [`pidinet`](../models/edges.md#pidinet) | 96.5 | 66.2 | 1.5x | 331 / 390 | 259 / 302 |
 | [`teed`](../models/edges.md#teed) | 36.8 | 10.9 | 3.4x | 124 / 168 | 56 / 72 |
 
@@ -257,7 +257,7 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | [`deim-s-coco`](../models/detection.md#dfine) | 55.1 | 16.2 | 3.4x | 85 / 126 | 82 / 120 |
 | [`detr-r101-coco`](../models/detection.md#detr) | 124 | 66.8 | 1.9x | 298 / 358 | 217 / 254 |
 | [`detr-r50-coco`](../models/detection.md#detr) | 87.8 | 42.3 | 2.1x | 261 / 320 | 180 / 218 |
-| [`dfine-m-coco`](../models/detection.md#dfine) | 68.1 | 24.3 | 2.8x | 107 / 144 | 100 / 142 |
+| [`dfine-m-coco`](../models/detection.md#dfine) | 68.1 | 24.9 | 2.7x | 107 / 144 | 100 / 140 |
 | [`dfine-n-coco`](../models/detection.md#dfine) | 48.9 | 9.82 | 5.0x | 69 / 92 | 41 / 90 |
 | [`dfine-s-coco`](../models/detection.md#dfine) | 54.4 | 16.3 | 3.3x | 85 / 126 | 82 / 122 |
 | [`grounding-dino-tiny`](../models/detection.md#grounding_dino) | 786 | 311 | 2.5x | 844 / 1118 | 847 / 1074 |
