@@ -460,10 +460,10 @@ Note: the card has no kernels mode.
 | [`gmflow-scale1-mixdata`](../models/flow.md#gmflow) | – | 2452 | – | 1265 | 1.9x | 1935 / 2538 | 556 / 650 |
 | [`gmflow-scale1-things`](../models/flow.md#gmflow) | – | 2452 | – | 1266 | 1.9x | 1935 / 2538 | 556 / 650 |
 | [`gmflow-scale2-mixdata`](../models/flow.md#gmflow) | – | 5553 | – | 2892 | 1.9x | 2815 / 2968 | 1267 / 1428 |
-| [`gmflow-scale2-regrefine6-kitti`](../models/flow.md#gmflow) | – | 9837 | – | 5070 | 1.9x | 2952 / 3566 | 1278 / 1436 |
-| [`gmflow-scale2-regrefine6-mixdata`](../models/flow.md#gmflow) | – | 9840 | – | 5072 | 1.9x | 2952 / 3566 | 1278 / 1436 |
-| [`gmflow-scale2-regrefine6-sintelft`](../models/flow.md#gmflow) | – | 9840 | – | 5072 | 1.9x | 2952 / 3566 | 1278 / 1436 |
-| [`gmflow-scale2-regrefine6-things`](../models/flow.md#gmflow) | – | 9848 | – | 5073 | 1.9x | 2952 / 3566 | 1278 / 1436 |
+| [`gmflow-scale2-regrefine6-kitti`](../models/flow.md#gmflow) | – | 9837 | – | 3765 | 2.6x | 2952 / 3566 | 1278 / 1436 |
+| [`gmflow-scale2-regrefine6-mixdata`](../models/flow.md#gmflow) | – | 9840 | – | 3766 | 2.6x | 2952 / 3566 | 1278 / 1436 |
+| [`gmflow-scale2-regrefine6-sintelft`](../models/flow.md#gmflow) | – | 9840 | – | 3765 | 2.6x | 2952 / 3566 | 1278 / 1436 |
+| [`gmflow-scale2-regrefine6-things`](../models/flow.md#gmflow) | – | 9848 | – | 3763 | 2.6x | 2952 / 3566 | 1278 / 1436 |
 | [`gmflow-scale2-sintel`](../models/flow.md#gmflow) | – | 5548 | – | 2892 | 1.9x | 2815 / 3558 | 1267 / 1428 |
 | [`gmflow-scale2-things`](../models/flow.md#gmflow) | – | 5550 | – | 2891 | 1.9x | 2815 / 3558 | 1267 / 1428 |
 | [`megaflow`](../models/flow.md#megaflow) | – | 7455 | – | 4381 | 1.7x | 2609 / 3020 | 2619 / 2890 |
