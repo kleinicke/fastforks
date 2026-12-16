@@ -11,7 +11,7 @@
 | software | JetPack 6 (L4T 36.4.7), torch 2.11, CUDA 12.6 kernels, cuDNN 9.3 |
 | torch (rows) | 2.11.0 |
 | measured | 2026-12-13 to 2026-12-16 |
-| rows | 620 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
+| rows | 624 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -54,6 +54,7 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | [`monster-sceneflow`](../models/stereo.md#monster) | 12070 | – | 4905 | 2.5x | 1923 / 2250 | 1860 / 2192 |
 | [`nmrf-sceneflow`](../models/stereo.md#nmrf) | 1562 | – | 1186 | 1.3x | 1146 / 1500 | 717 / 908 |
 | [`psmnet-sceneflow`](../models/stereo.md#psmnet) | 3285 | – | 980 | 3.4x | 1892 / 2870 | 1824 / 2030 |
+| [`raft-stereo-eth3d`](../models/stereo.md#raft_stereo) | failed | – | failed | – | – | – |
 | [`raft-stereo-middlebury`](../models/stereo.md#raft_stereo) | 4268 | – | 2004 | 2.1x | 1354 / 1668 | 724 / 754 |
 | [`rt-monster-plusplus-mix-all`](../models/stereo.md#rt_monster_plusplus) | 782 | – | 416 | 1.9x | 1038 / 1250 | 876 / 1052 |
 | [`s2m2-s`](../models/stereo.md#s2m2) | 2069 | – | 939 | 2.2x | 1662 / 1908 | 740 / 1352 |
@@ -455,19 +456,19 @@ Note: the card has no kernels mode.
 
 | model | time (ms): portable fp32 | portable fp16 | kernels fp32 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, allocated / reserved, fastest dtype): portable | kernels |
 |---|---|---|---|---|---|---|---|
-| [`flowformer-small-chairs`](../models/flow.md#flowformer) | 77061 | – | 10829 | – | 7.1x | 1679 / 4486 | 1190 / 1776 |
-| [`flowformer-small-sintel`](../models/flow.md#flowformer) | 34808 | – | 8744 | – | 4.0x | 1531 / 4262 | 1184 / 1850 |
-| [`flowformer-small-things`](../models/flow.md#flowformer) | 34794 | – | 8757 | – | 4.0x | 1527 / 3464 | 1184 / 1850 |
+| [`flowformer-small-chairs`](../models/flow.md#flowformer) | 77061 | – | 8039 | – | 9.6x | 1679 / 4486 | 1184 / 1800 |
+| [`flowformer-small-sintel`](../models/flow.md#flowformer) | 34808 | – | 8036 | – | 4.3x | 1531 / 4262 | 1184 / 1800 |
+| [`flowformer-small-things`](../models/flow.md#flowformer) | 34794 | – | 8033 | – | 4.3x | 1527 / 3464 | 1184 / 1800 |
 | [`flowseek-t`](../models/flow.md#flowseek) | – | 2303 | – | 1249 | 1.8x | 2132 / 2674 | 744 / 1216 |
-| [`gmflow-scale1-mixdata`](../models/flow.md#gmflow) | – | 2452 | – | 1227 | 2.0x | 1935 / 2538 | 556 / 650 |
-| [`gmflow-scale1-things`](../models/flow.md#gmflow) | – | 2452 | – | 1228 | 2.0x | 1935 / 2538 | 556 / 650 |
-| [`gmflow-scale2-mixdata`](../models/flow.md#gmflow) | – | 5553 | – | 2699 | 2.1x | 2815 / 2968 | 1251 / 1364 |
-| [`gmflow-scale2-regrefine6-kitti`](../models/flow.md#gmflow) | – | 9837 | – | 3572 | 2.8x | 2952 / 3566 | 1262 / 1372 |
-| [`gmflow-scale2-regrefine6-mixdata`](../models/flow.md#gmflow) | – | 9840 | – | 3574 | 2.8x | 2952 / 3566 | 1262 / 1372 |
-| [`gmflow-scale2-regrefine6-sintelft`](../models/flow.md#gmflow) | – | 9840 | – | 3572 | 2.8x | 2952 / 3566 | 1262 / 1372 |
-| [`gmflow-scale2-regrefine6-things`](../models/flow.md#gmflow) | – | 9848 | – | 3572 | 2.8x | 2952 / 3566 | 1262 / 1372 |
-| [`gmflow-scale2-sintel`](../models/flow.md#gmflow) | – | 5548 | – | 2699 | 2.1x | 2815 / 3558 | 1251 / 1364 |
-| [`gmflow-scale2-things`](../models/flow.md#gmflow) | – | 5550 | – | 2699 | 2.1x | 2815 / 3558 | 1251 / 1364 |
+| [`gmflow-scale1-mixdata`](../models/flow.md#gmflow) | – | 2452 | – | 1169 | 2.1x | 1935 / 2538 | 556 / 650 |
+| [`gmflow-scale1-things`](../models/flow.md#gmflow) | – | 2452 | – | 1169 | 2.1x | 1935 / 2538 | 556 / 650 |
+| [`gmflow-scale2-mixdata`](../models/flow.md#gmflow) | – | 5553 | – | 2406 | 2.3x | 2815 / 2968 | 1251 / 1364 |
+| [`gmflow-scale2-regrefine6-kitti`](../models/flow.md#gmflow) | – | 9837 | – | 3278 | 3.0x | 2952 / 3566 | 1262 / 1372 |
+| [`gmflow-scale2-regrefine6-mixdata`](../models/flow.md#gmflow) | – | 9840 | – | 3280 | 3.0x | 2952 / 3566 | 1262 / 1372 |
+| [`gmflow-scale2-regrefine6-sintelft`](../models/flow.md#gmflow) | – | 9840 | – | 3280 | 3.0x | 2952 / 3566 | 1262 / 1372 |
+| [`gmflow-scale2-regrefine6-things`](../models/flow.md#gmflow) | – | 9848 | – | 3278 | 3.0x | 2952 / 3566 | 1262 / 1372 |
+| [`gmflow-scale2-sintel`](../models/flow.md#gmflow) | – | 5548 | – | 2407 | 2.3x | 2815 / 3558 | 1251 / 1364 |
+| [`gmflow-scale2-things`](../models/flow.md#gmflow) | – | 5550 | – | 2405 | 2.3x | 2815 / 3558 | 1251 / 1364 |
 | [`megaflow`](../models/flow.md#megaflow) | – | 7455 | – | 4381 | 1.7x | 2609 / 3020 | 2619 / 2890 |
 | [`memflow`](../models/flow.md#memflow) | – | 7965 | – | 4004 | 2.0x | 1982 / 2488 | 1826 / 2232 |
 | [`memflow-kitti`](../models/flow.md#memflow) | – | 7970 | – | 3265 | 2.4x | 1982 / 2488 | 1668 / 2232 |
@@ -496,6 +497,7 @@ Note: the card has no kernels mode.
 | [`aliked-flexglue`](../models/matching.md#flexglue) | – | 870 | – | – | 658 | – | 1.3x | 1404 / 1496 | 517 / 754 |
 | [`aliked-lightglue`](../models/matching.md#lightglue) | 247 | – | – | – | 171 | – | 1.4x | 1278 / 1424 | 281 / 372 |
 | [`dedode-v2-b`](../models/matching.md#dedode) | – | 1812 | – | – | 1248 (golden fail) | – | – | 1143 / 2208 | – |
+| [`loftr-indoor`](../models/matching.md#loftr) | – | 722 | – | – | 475 | – | 1.5x | 717 / 1416 | 628 / 900 |
 | [`loftr-outdoor`](../models/matching.md#loftr) | – | 717 | – | – | 470 | – | 1.5x | 712 / 1416 | 623 / 898 |
 | [`loma-b`](../models/matching.md#loma) | – | – | 2107 | – | 1587 | – | 1.3x | 1523 / 2420 | 1121 / 1396 |
 | [`romav1`](../models/matching.md#romav1) | – | 2959 | – | – | 1563 | – | 1.9x | 1586 / 2006 | 1486 / 1786 |
