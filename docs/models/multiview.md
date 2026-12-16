@@ -39,7 +39,7 @@ Commercial use: **no** (weights: CC-BY-NC-4.0).
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
 | `anysplat` | synthetic (336x518) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 741<br>506<br>311<br>427<br>314 | 8931 / 9394<br>4041 / 5020<br>4039 / 4214<br>4137 / 4694<br>7629 / 7674 |
-| `anysplat` | synthetic (8x512x640) | original (fp32)<br>original<br>portable<br>kernels | 2365<br>948<br>647<br>395 | 7391 / 7874<br>9122 / 9656<br>4356 / 4554<br>4363 / 4574 |
+| `anysplat` | synthetic (8x512x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2365<br>948<br>647<br>395<br>560<br>405 (full exported module, 8 views) | 7391 / 7874<br>9122 / 9656<br>4356 / 4554<br>4363 / 4574<br>5212 / 5392<br>5013 / 5022 |
 
 <details><summary>Details</summary>
 
@@ -59,6 +59,7 @@ Commercial use: **no** (weights: CC-BY-NC-4.0).
 - Input size: any H x W >= 1, resized or padded inside the model
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `anysplat` 3000x4000 (6.5 GiB peak allocated, 9.4 reserved)
 - `anysplat` 336x518, first call: portable + torch.compile 80 s (cold Inductor cache), TensorRT fp16 215 s (ONNX + engine).
+- `anysplat` 8x512x640, first call: portable + torch.compile 106 s (cold Inductor cache), TensorRT fp16 193 s (ONNX + engine).
 - `anysplat` original 336x518: the authors' mixed-precision option (bfloat16); InternRobotics/AnySplat@5f5e208a7dd5 EncoderAnySplat inference, long side 448, voxel_size 0.002
 - `anysplat` original (fp32) 8x512x640: InternRobotics/AnySplat@5f5e208a7dd5 EncoderAnySplat inference, long side 448, voxel_size 0.002 (8x512x640 float RGB profile)
 - `anysplat` original 8x512x640: the authors' mixed-precision option (bfloat16); InternRobotics/AnySplat@5f5e208a7dd5 EncoderAnySplat inference, long side 448, voxel_size 0.002 (8x512x640 float RGB profile)
@@ -70,11 +71,11 @@ Commercial use: **no** (weights: CC-BY-NC-4.0).
 
 640x512 crops, the 7 most co-visible views as sources. Ground truth is depth rendered from the structured-light points. AbsRel / delta1 over GT pixels, after per-image median scaling unless the model takes the cameras (calibrated MVS, error in mm). PatchMatchNet, DepthSplat, MVSplat and ReSplat receive the 425-935 mm depth range. MVSAnywhere derives its range from the camera baselines. Original = the original code named under Details, same checkpoint and protocol.
 
-| variant | dataset | original fp32 | original fp16 | portable | portable fp32 | kernels | note |
-|---|---|---|---|---|---|---|---|
-| `anysplat` | DTU scans 1, 9, 24, 33, 75, view 24 + 7 sources, AbsRel / delta1 % | 0.0108 / 99.93 | 0.0108 / 99.93 | 0.0109 / 99.93 | 0.0108 / 99.93 | 0.0109 / 99.94 |  |
+| variant | dataset | original fp32 | original fp16 | portable | portable fp32 | kernels | portable + torch.compile | TensorRT | note |
+|---|---|---|---|---|---|---|---|---|---|
+| `anysplat` | DTU scans 1, 9, 24, 33, 75, view 24 + 7 sources, AbsRel / delta1 % | 0.0108 / 99.93 | 0.0108 / 99.93 | 0.0109 / 99.93 | 0.0108 / 99.93 | 0.0109 / 99.94 | 0.0109 / 99.93 | 0.0106 / 99.94 |  |
 
-Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 5adcb1f65 / 62af007c, 2026-11-12 to 2026-12-16; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 62af007c, 2026-11-12; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 5adcb1f65 / 62af007c, 2026-11-12 to 2026-12-16.
+Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 5adcb1f65 / 62af007c, 2026-11-12 to 2026-12-16; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 62af007c, 2026-11-12; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 5adcb1f65 / 62af007c, 2026-11-12 to 2026-12-16; compile: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks a108a4ef4, 2026-12-16; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks a108a4ef4, 2026-12-16.
 
 ### Parity
 
@@ -101,7 +102,7 @@ Commercial use: yes.
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
 | `depthsplat-small-re10k` | synthetic (336x518) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 126<br>117<br>58.4<br>82.2<br>86.4 | 5694 / 5892<br>769 / 1102<br>549 / 1074<br>5432 / 5526<br>3148 / 3194 |
-| `depthsplat-small-re10k` | synthetic (8x512x640) | original (fp32)<br>original<br>portable<br>kernels | 235<br>175<br>164<br>77.8 | 7264 / 7556<br>7139 / 7372<br>969 / 1118<br>681 / 846 |
+| `depthsplat-small-re10k` | synthetic (8x512x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 235<br>175<br>117<br>77.8<br>95.7<br>39.6 (full exported module, 8 views) | 7264 / 7556<br>7139 / 7372<br>969 / 1106<br>681 / 846<br>723 / 816<br>1224 / 1234 |
 
 <details><summary>Details</summary>
 
@@ -118,10 +119,12 @@ Commercial use: yes.
 - Input size: any H x W >= 1, resized or padded inside the model
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `depthsplat-small-re10k` 3000x4000 (7.4 GiB peak allocated, 8.6 reserved)
 - `depthsplat-small-re10k` 336x518, first call: portable + torch.compile 80 s (cold Inductor cache), TensorRT fp16 224 s (ONNX + engine).
+- `depthsplat-small-re10k` 8x512x640, first call: portable + torch.compile 95 s (cold Inductor cache), TensorRT fp16 196 s (ONNX + engine).
 - `depthsplat-small-re10k` original 336x518: the authors' mixed-precision option (float16); cvg/depthsplat@2dad25a7b9ba EncoderDepthSplat, long side 256
 - `depthsplat-small-re10k` original (fp32) 8x512x640: cvg/depthsplat@2dad25a7b9ba EncoderDepthSplat, long side 256 (8x512x640 float RGB profile)
 - `depthsplat-small-re10k` original 8x512x640: torch.autocast(float16) around the encoder; cvg/depthsplat@2dad25a7b9ba EncoderDepthSplat, long side 256 (8x512x640 float RGB profile)
-- `depthsplat-small-re10k` portable 8x512x640, kernels 8x512x640: Timed with explicit eight-view inputs as in the b229c95f5 benchmark harness.
+- `depthsplat-small-re10k` portable 8x512x640: Timed before merging 4d759b647, using the same execution path.
+- `depthsplat-small-re10k` kernels 8x512x640: Timed with explicit eight-view inputs as in the b229c95f5 benchmark harness.
 - `depthsplat-small-re10k` load / first call: original 5.02 s / 2.04 s, portable 0.22 s / 0.968 s (336x518), kernels 1.47 s / 0.71 s (336x518)
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
 
@@ -129,11 +132,11 @@ Commercial use: yes.
 
 640x512 crops, the 7 most co-visible views as sources. Ground truth is depth rendered from the structured-light points. AbsRel / delta1 over GT pixels, after per-image median scaling unless the model takes the cameras (calibrated MVS, error in mm). PatchMatchNet, DepthSplat, MVSplat and ReSplat receive the 425-935 mm depth range. MVSAnywhere derives its range from the camera baselines. Original = the original code named under Details, same checkpoint and protocol.
 
-| variant | dataset | original fp32 | original fp16 | portable | portable fp32 | kernels | note |
-|---|---|---|---|---|---|---|---|
-| `depthsplat-small-re10k` | DTU scans 1, 9, 24, 33, 75, view 24 + 7 sources, AbsRel / delta1 % / MAE mm | 0.0992 / 98.72 / 66.52 | 0.0974 / 98.69 / 65.37 | 0.0977 / 98.70 / 65.53 | 0.0992 / 98.72 / 66.52 | 0.0976 / 98.70 / 65.51 |  |
+| variant | dataset | original fp32 | original fp16 | portable | portable fp32 | kernels | portable + torch.compile | TensorRT | note |
+|---|---|---|---|---|---|---|---|---|---|
+| `depthsplat-small-re10k` | DTU scans 1, 9, 24, 33, 75, view 24 + 7 sources, AbsRel / delta1 % / MAE mm | 0.0992 / 98.72 / 66.52 | 0.0974 / 98.69 / 65.37 | 0.0977 / 98.70 / 65.53 | 0.0992 / 98.72 / 66.52 | 0.0976 / 98.70 / 65.51 | 0.0977 / 98.70 / 65.53 | 0.0984 / 98.70 / 66.00 |  |
 
-Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 5adcb1f65 / 62af007c, 2026-11-12 to 2026-12-16; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 62af007c, 2026-11-12; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 5adcb1f65 / 62af007c, 2026-11-12 to 2026-12-16.
+Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 4d759b647 / 62af007c, 2026-11-12 to 2026-12-16; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 62af007c, 2026-11-12; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 5adcb1f65 / 62af007c, 2026-11-12 to 2026-12-16; compile: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 4d759b647, 2026-12-16; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 4d759b647, 2026-12-16.
 
 ### Parity
 
@@ -160,7 +163,7 @@ Commercial use: yes.
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
 | `lingbot-map` | synthetic (480x640) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 993<br>735<br>452<br>657<br>489 | 7141 / 7672<br>3902 / 5222<br>3868 / 4050<br>3339 / 3468<br>6280 / 6338 |
-| `lingbot-map` | synthetic (8x512x640) | original (fp32)<br>original<br>portable<br>kernels | 3299<br>1076<br>793<br>490 | 10033 / 10556<br>7043 / 7594<br>3979 / 4050<br>3953 / 4110 |
+| `lingbot-map` | synthetic (8x512x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3299<br>1076<br>793<br>490<br>717<br>531 (full exported module, 8 views) | 10033 / 10556<br>7043 / 7594<br>3979 / 4050<br>3953 / 4110<br>3385 / 3508<br>3696 / 3708 |
 
 <details><summary>Details</summary>
 
@@ -176,6 +179,7 @@ Commercial use: yes.
 - Input size: any H x W >= 1, resized or padded inside the model
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `lingbot-map` 3000x4000 (5.5 GiB peak allocated, 6.8 reserved)
 - `lingbot-map` 480x640, first call: portable + torch.compile 71 s (cold Inductor cache), TensorRT fp16 181 s (ONNX + engine).
+- `lingbot-map` 8x512x640, first call: portable + torch.compile 56 s (cold Inductor cache), TensorRT fp16 168 s (ONNX + engine).
 - `lingbot-map` original 480x640: the authors' mixed-precision option (bfloat16); upstream GCTStream.inference_streaming (demo defaults, SDPA), bfloat16 aggregator
 - `lingbot-map` original (fp32) 8x512x640: upstream GCTStream.inference_streaming (demo defaults, SDPA), float32 (8x512x640 float RGB profile)
 - `lingbot-map` original 8x512x640: the authors' mixed-precision option (bfloat16); upstream GCTStream.inference_streaming (demo defaults, SDPA), bfloat16 aggregator (8x512x640 float RGB profile)
@@ -187,12 +191,12 @@ Commercial use: yes.
 
 640x512 crops, the 7 most co-visible views as sources. Ground truth is depth rendered from the structured-light points. AbsRel / delta1 over GT pixels, after per-image median scaling unless the model takes the cameras (calibrated MVS, error in mm). PatchMatchNet, DepthSplat, MVSplat and ReSplat receive the 425-935 mm depth range. MVSAnywhere derives its range from the camera baselines. Scans 1, 9, 24, 33 and 75. Use view 24 and its seven best paired views, resize to 480 x 640, and align the reference depth by median scale before averaging the scans. Original = the original code named under Details, same checkpoint and protocol.
 
-| variant | dataset | original fp32 | portable | portable fp32 | kernels | portable + torch.compile | note |
-|---|---|---|---|---|---|---|---|
-| `lingbot-map` | DTU scans 1, 9, 24, 33, 75, view 24 + 7 sources, AbsRel / delta1 % | 0.0304 / 97.30 | 0.0305 / 97.28 | 0.0304 / 97.30 | 0.0304 / 97.32 |  |  |
-| `lingbot-map` | DTU (five scans), view 24 + 7 sources at 480 x 640, AbsRel / delta1 % |  | 0.0292 / 97.80 |  |  | 0.0293 / 97.81 |  |
+| variant | dataset | original fp32 | portable | portable fp32 | kernels | portable + torch.compile | TensorRT | note |
+|---|---|---|---|---|---|---|---|---|
+| `lingbot-map` | DTU scans 1, 9, 24, 33, 75, view 24 + 7 sources, AbsRel / delta1 % | 0.0304 / 97.30 | 0.0305 / 97.28 | 0.0304 / 97.30 | 0.0304 / 97.32 | 0.0304 / 97.30 | 0.0301 / 97.38 |  |
+| `lingbot-map` | DTU (five scans), view 24 + 7 sources at 480 x 640, AbsRel / delta1 % |  | 0.0292 / 97.80 |  |  | 0.0293 / 97.81 |  |  |
 
-Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 5adcb1f65 / 68b2f345 / f984d9b6, 2026-11-16 to 2026-12-16; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 30c7a8e9, 2026-11-17; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 5adcb1f65 / 68b2f345, 2026-11-16 to 2026-12-16; compile: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks f984d9b6, 2026-11-18.
+Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 5adcb1f65 / 68b2f345 / f984d9b6, 2026-11-16 to 2026-12-16; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 30c7a8e9, 2026-11-17; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 5adcb1f65 / 68b2f345, 2026-11-16 to 2026-12-16; compile: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks a108a4ef4 / f984d9b6, 2026-11-18 to 2026-12-16; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks a108a4ef4, 2026-12-16.
 
 ### Parity
 
@@ -280,7 +284,7 @@ Commercial use: yes.
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
 | `mapanything-apache` | synthetic (336x518) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2875<br>1967<br>637<br>388<br>596<br>367 | 8064 / 8672<br>10227 / 10952<br>3252 / 3652<br>3177 / 3814<br>3347 / 3792<br>6220 / 6248 |
-| `mapanything-apache` | synthetic (8x512x640) | original (fp32)<br>original<br>portable<br>kernels | 3344<br>2203<br>735<br>447 | 8446 / 9114<br>10609 / 11394<br>3486 / 3930<br>3373 / 3868 |
+| `mapanything-apache` | synthetic (8x512x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3344<br>2203<br>735<br>447<br>684<br>421 (full exported module, 8 views) | 8446 / 9114<br>10609 / 11394<br>3486 / 3930<br>3373 / 3868<br>3610 / 4190<br>4333 / 4352 |
 
 <details><summary>Details</summary>
 
@@ -298,6 +302,7 @@ Commercial use: yes.
 - Input size: any H x W >= 1, resized or padded inside the model
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `mapanything-apache` 3000x4000 (7.1 GiB peak allocated, 9.2 reserved)
 - `mapanything-apache` 336x518, first call: portable + torch.compile 46 s (cold Inductor cache), TensorRT fp16 137 s (ONNX + engine).
+- `mapanything-apache` 8x512x640, first call: portable + torch.compile 39 s (cold Inductor cache), TensorRT fp16 120 s (ONNX + engine).
 - `mapanything-apache` original (fp32) 336x518: float32 (the authors' autocast off)
 - `mapanything-apache` original 336x518: original default MapAnything.infer(use_amp=True, amp_dtype='bf16')
 - `mapanything-apache` portable 336x518: Nine-view standard benchmark. Eight-view paired synthetic and three DTU outputs remained bitwise identical.
@@ -311,11 +316,11 @@ Commercial use: yes.
 
 640x512 crops, the 7 most co-visible views as sources. Ground truth is depth rendered from the structured-light points. AbsRel / delta1 over GT pixels, after per-image median scaling unless the model takes the cameras (calibrated MVS, error in mm). PatchMatchNet, DepthSplat, MVSplat and ReSplat receive the 425-935 mm depth range. MVSAnywhere derives its range from the camera baselines. Original = the original code named under Details, same checkpoint and protocol.
 
-| variant | dataset | original fp32 | original fp16 | portable | portable fp32 | kernels | note |
-|---|---|---|---|---|---|---|---|
-| `mapanything-apache` | DTU scans 1, 9, 24, 33, 75, view 24 + 7 sources, AbsRel / delta1 % | 0.0875 / 93.23 | 0.0877 / 93.22 | 0.0875 / 93.23 | 0.0875 / 93.23 | 0.0875 / 93.22 |  |
+| variant | dataset | original fp32 | original fp16 | portable | portable fp32 | kernels | portable + torch.compile | TensorRT | note |
+|---|---|---|---|---|---|---|---|---|---|
+| `mapanything-apache` | DTU scans 1, 9, 24, 33, 75, view 24 + 7 sources, AbsRel / delta1 % | 0.0875 / 93.23 | 0.0877 / 93.22 | 0.0875 / 93.23 | 0.0875 / 93.23 | 0.0875 / 93.22 | 0.0875 / 93.23 | 0.0876 / 93.22 |  |
 
-Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks  / 5adcb1f65, 2026-11-06 to 2026-12-16; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 30c7a8e9, 2026-11-17; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks  / 5adcb1f65, 2026-11-06 to 2026-12-16.
+Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks  / 5adcb1f65, 2026-11-06 to 2026-12-16; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 30c7a8e9, 2026-11-17; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks  / 5adcb1f65, 2026-11-06 to 2026-12-16; compile: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks a108a4ef4, 2026-12-16; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks a108a4ef4, 2026-12-16.
 
 ### Parity
 
@@ -342,7 +347,7 @@ Commercial use: **no** (code: LicenseRef-noncommercial AND CC-BY-NC-SA-4.0 (nonc
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
 | `mvsanywhere` | synthetic (448x672) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 273<br>219<br>92.5<br>33.8<br>70.8<br>75.4 (standalone build) | 1441 / 1500<br>1504 / 1576<br>735 / 1118<br>618 / 726<br>818 / 860<br>1581 / 1658 |
-| `mvsanywhere` | synthetic (8x512x640) | original (fp32)<br>original<br>portable<br>kernels | 315<br>232<br>114<br>41.6 | 1556 / 1620<br>1561 / 1654<br>764 / 924<br>630 / 700 |
+| `mvsanywhere` | synthetic (8x512x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 315<br>232<br>114<br>41.6<br>85.9<br>90.1 (full exported module, 8 views) | 1556 / 1620<br>1561 / 1654<br>764 / 924<br>630 / 700<br>851 / 900<br>1745 / 1754 |
 
 <details><summary>Details</summary>
 
@@ -359,6 +364,7 @@ Commercial use: **no** (code: LicenseRef-noncommercial AND CC-BY-NC-SA-4.0 (nonc
 - Input size: any H x W >= 1, resized or padded inside the model
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `mvsanywhere` 3000x4000 (3.0 GiB peak allocated, 4.2 reserved)
 - `mvsanywhere` 448x672, first call: portable + torch.compile 153 s (cold Inductor cache), TensorRT fp16 217 s (ONNX + engine).
+- `mvsanywhere` 8x512x640, first call: portable + torch.compile 141 s (cold Inductor cache), TensorRT fp16 193 s (ONNX + engine).
 - `mvsanywhere` original 448x672: torch.autocast(float16) around the call
 - `mvsanywhere` original (fp32) 8x512x640:  (8x512x640 float RGB profile)
 - `mvsanywhere` original 8x512x640: torch.autocast(float16) around the call (8x512x640 float RGB profile)
@@ -370,13 +376,13 @@ Commercial use: **no** (code: LicenseRef-noncommercial AND CC-BY-NC-SA-4.0 (nonc
 
 640x512 crops, the 7 most co-visible views as sources. Ground truth is depth rendered from the structured-light points. AbsRel / delta1 over GT pixels, after per-image median scaling unless the model takes the cameras (calibrated MVS, error in mm). PatchMatchNet, DepthSplat, MVSplat and ReSplat receive the 425-935 mm depth range. MVSAnywhere derives its range from the camera baselines. Scans 1, 9, 24, 33 and 75. Resize view 24 and its seven paired views to 448 x 672 with scaled camera intrinsics. Both modes use the camera-baseline depth range. Depth is resized back to the target before scoring valid pixels. Scans 1, 9, 24, 33 and 75. Resize view 24 and its seven paired views to 448 x 672 with scaled intrinsics. Both FP16 modes use the camera-baseline depth range. Depth is resized back to the target before scoring valid pixels. Original = the original code named under Details, same checkpoint and protocol.
 
-| variant | dataset | original fp32 | original fp16 | portable | portable fp32 | kernels | TensorRT | note |
-|---|---|---|---|---|---|---|---|---|
-| `mvsanywhere` | DTU scans 1, 9, 24, 33, 75, view 24 + 7 sources, AbsRel / delta1 % / MAE mm | 0.0077 / 99.82 / 5.57 | 0.0110 / 99.84 / 7.85 | 0.0078 / 99.82 / 5.60 | 0.0077 / 99.82 / 5.57 | 0.0077 / 99.82 / 5.59 |  |  |
-| `mvsanywhere` | DTU, view 24 + 7 sources at 448 x 672, AbsRel / delta1 % / MAE mm / MAE mm |  |  |  | 0.0109 / 99.54 / 7.66 |  | 0.0109 / 99.53 / 7.68 |  |
-| `mvsanywhere` | DTU FP16, view 24 + 7 sources at 448 x 672, AbsRel / delta1 % / MAE mm / MAE mm |  |  | 0.0110 / 99.53 / 7.69 |  |  | 0.0110 / 99.53 / 7.68 |  |
+| variant | dataset | original fp32 | original fp16 | portable | portable fp32 | kernels | portable + torch.compile | TensorRT | note |
+|---|---|---|---|---|---|---|---|---|---|
+| `mvsanywhere` | DTU scans 1, 9, 24, 33, 75, view 24 + 7 sources, AbsRel / delta1 % / MAE mm | 0.0077 / 99.82 / 5.57 | 0.0110 / 99.84 / 7.85 | 0.0078 / 99.82 / 5.60 | 0.0077 / 99.82 / 5.57 | 0.0077 / 99.82 / 5.59 | 0.0077 / 99.82 / 5.59 | 0.0079 / 99.82 / 5.69 |  |
+| `mvsanywhere` | DTU, view 24 + 7 sources at 448 x 672, AbsRel / delta1 % / MAE mm / MAE mm |  |  |  | 0.0109 / 99.54 / 7.66 |  |  | 0.0109 / 99.53 / 7.68 |  |
+| `mvsanywhere` | DTU FP16, view 24 + 7 sources at 448 x 672, AbsRel / delta1 % / MAE mm / MAE mm |  |  | 0.0110 / 99.53 / 7.69 |  |  |  | 0.0110 / 99.53 / 7.68 |  |
 
-Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 555d7b79 / 5adcb1f65 / a771576b, 2026-11-06 to 2026-12-16; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 555d7b79 / a771576b, 2026-11-06 to 2026-11-18; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 555d7b79 / 5adcb1f65, 2026-11-06 to 2026-12-16; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks a771576b, 2026-11-18.
+Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 555d7b79 / 5adcb1f65 / a771576b, 2026-11-06 to 2026-12-16; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 555d7b79 / a771576b, 2026-11-06 to 2026-11-18; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 555d7b79 / 5adcb1f65, 2026-11-06 to 2026-12-16; compile: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks a108a4ef4, 2026-12-16; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks a108a4ef4 / a771576b, 2026-11-18 to 2026-12-16.
 
 ### Parity
 
@@ -403,7 +409,7 @@ Commercial use: yes.
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
 | `mvsplat-re10k` | synthetic (336x518) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 279<br>171<br>81.7<br>115<br>106 | 2889 / 4160<br>927 / 1516<br>905 / 1116<br>2762 / 2810<br>4953 / 4972 |
-| `mvsplat-re10k` | synthetic (8x512x640) | original (fp32)<br>original<br>portable<br>kernels | 470<br>371<br>235<br>111 | 3742 / 3782<br>3711 / 3782<br>1195 / 1440<br>1169 / 1440 |
+| `mvsplat-re10k` | synthetic (8x512x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 470<br>371<br>144<br>111<br>146<br>61.2 (full exported module, 8 views) | 3742 / 3782<br>3711 / 3782<br>1195 / 1440<br>1169 / 1440<br>2768 / 2810<br>2952 / 2964 |
 
 <details><summary>Details</summary>
 
@@ -420,10 +426,12 @@ Commercial use: yes.
 - Input size: any H x W >= 1, resized or padded inside the model
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `mvsplat-re10k` 3000x4000 (3.2 GiB peak allocated, 4.4 reserved)
 - `mvsplat-re10k` 336x518, first call: portable + torch.compile 102 s (cold Inductor cache), TensorRT fp16 241 s (ONNX + engine).
+- `mvsplat-re10k` 8x512x640, first call: portable + torch.compile 102 s (cold Inductor cache), TensorRT fp16 204 s (ONNX + engine).
 - `mvsplat-re10k` original 336x518: the authors' mixed-precision option (float16); donydchen/mvsplat@01f9a28edb5e EncoderCostVolume, long side 256
 - `mvsplat-re10k` original (fp32) 8x512x640: donydchen/mvsplat@01f9a28edb5e EncoderCostVolume, long side 256 (8x512x640 float RGB profile)
 - `mvsplat-re10k` original 8x512x640: torch.autocast(float16) around the encoder; donydchen/mvsplat@01f9a28edb5e EncoderCostVolume, long side 256 (8x512x640 float RGB profile)
-- `mvsplat-re10k` portable 8x512x640, kernels 8x512x640: Timed with explicit eight-view inputs as in the b229c95f5 benchmark harness.
+- `mvsplat-re10k` portable 8x512x640: Timed before merging 4d759b647, using the same execution path.
+- `mvsplat-re10k` kernels 8x512x640: Timed with explicit eight-view inputs as in the b229c95f5 benchmark harness.
 - `mvsplat-re10k` load / first call: original 5.62 s / 3.527 s, portable 0.15 s / 1.019 s (336x518), kernels 1.27 s / 0.693 s (336x518)
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
 
@@ -431,12 +439,12 @@ Commercial use: yes.
 
 640x512 crops, the 7 most co-visible views as sources. Ground truth is depth rendered from the structured-light points. AbsRel / delta1 over GT pixels, after per-image median scaling unless the model takes the cameras (calibrated MVS, error in mm). PatchMatchNet, DepthSplat, MVSplat and ReSplat receive the 425-935 mm depth range. MVSAnywhere derives its range from the camera baselines. Eight calibrated input views at 336 x 518 per scan. Portable and TensorRT Gaussians are rendered with gsplat at the same held-out camera. RGB PSNR against that camera's DTU image is averaged over the five scans. Original = the original code named under Details, same checkpoint and protocol.
 
-| variant | dataset | original fp32 | original fp16 | portable | portable fp32 | kernels | TensorRT | note |
-|---|---|---|---|---|---|---|---|---|
-| `mvsplat-re10k` | DTU scans 1, 9, 24, 33, 75, view 24 + 7 sources, AbsRel / delta1 % / MAE mm | 0.0438 / 97.31 / 31.17 | 0.0439 / 97.30 / 31.21 | 0.0438 / 97.31 / 31.16 | 0.0438 / 97.31 / 31.17 | 0.0438 / 97.31 / 31.16 |  |  |
-| `mvsplat-re10k` | DTU scans 1, 9, 24, 33, 75, held-out view 13, RGB PSNR |  |  | 10.971 |  |  | 10.992 |  |
+| variant | dataset | original fp32 | original fp16 | portable | portable fp32 | kernels | portable + torch.compile | TensorRT | note |
+|---|---|---|---|---|---|---|---|---|---|
+| `mvsplat-re10k` | DTU scans 1, 9, 24, 33, 75, view 24 + 7 sources, AbsRel / delta1 % / MAE mm | 0.0438 / 97.31 / 31.17 | 0.0439 / 97.30 / 31.21 | 0.0438 / 97.31 / 31.16 | 0.0438 / 97.31 / 31.17 | 0.0438 / 97.31 / 31.16 | 0.0438 / 97.31 / 31.16 | 0.0438 / 97.31 / 31.16 |  |
+| `mvsplat-re10k` | DTU scans 1, 9, 24, 33, 75, held-out view 13, RGB PSNR |  |  | 10.971 |  |  |  | 10.992 |  |
 
-Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 28db82cb / 3bf0bac7 / 5adcb1f65, 2026-11-13 to 2026-12-16; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 30c7a8e9, 2026-11-17; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 28db82cb / 5adcb1f65, 2026-11-13 to 2026-12-16; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 3bf0bac7, 2026-11-18.
+Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 28db82cb / 3bf0bac7 / 4d759b647, 2026-11-13 to 2026-12-16; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 30c7a8e9, 2026-11-17; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 28db82cb / 5adcb1f65, 2026-11-13 to 2026-12-16; compile: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 4d759b647, 2026-12-16; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 3bf0bac7 / 4d759b647, 2026-11-18 to 2026-12-16.
 
 ### Parity
 
@@ -463,7 +471,7 @@ Commercial use: yes.
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
 | `patchmatchnet` | synthetic (1536x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 248<br>220<br>201<br>29.1<br>175<br>51.0 | 1330 / 1412<br>1228 / 1272<br>1040 / 1478<br>651 / 754<br>1798 / 1888<br>1073 / 1106 |
-| `patchmatchnet` | synthetic (8x512x640) | original (fp32)<br>original<br>portable<br>kernels | 71.4<br>67.2<br>45.8<br>9.50 | 341 / 372<br>307 / 396<br>291 / 372<br>237 / 292 |
+| `patchmatchnet` | synthetic (8x512x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 71.4<br>67.2<br>45.8<br>9.50<br>39.2<br>13.1 (full exported module, 8 views) | 341 / 372<br>307 / 396<br>291 / 372<br>237 / 292<br>478 / 534<br>317 / 326 |
 
 <details><summary>Details</summary>
 
@@ -480,6 +488,7 @@ Commercial use: yes.
 - Input size: any H x W >= 5, resized or padded inside the model
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `patchmatchnet` 1988x2880 (7.9 GiB peak allocated, 9.4 reserved)
 - `patchmatchnet` 1536x1024, first call: portable + torch.compile 29 s (cold Inductor cache), TensorRT fp16 82 s (ONNX + engine).
+- `patchmatchnet` 8x512x640, first call: portable + torch.compile 36 s (cold Inductor cache), TensorRT fp16 128 s (ONNX + engine).
 - `patchmatchnet` original 1536x1024: torch.autocast(fp16) around the forward
 - `patchmatchnet` original (fp32) 8x512x640:  (8x512x640 float RGB profile)
 - `patchmatchnet` original 8x512x640: torch.autocast(float16) around the call (8x512x640 float RGB profile)
@@ -491,11 +500,11 @@ Commercial use: yes.
 
 640x512 crops, the 7 most co-visible views as sources. Ground truth is depth rendered from the structured-light points. AbsRel / delta1 over GT pixels, after per-image median scaling unless the model takes the cameras (calibrated MVS, error in mm). PatchMatchNet, DepthSplat, MVSplat and ReSplat receive the 425-935 mm depth range. MVSAnywhere derives its range from the camera baselines. Original = the original code named under Details, same checkpoint and protocol.
 
-| variant | dataset | original fp32 | original fp16 | portable | portable fp32 | kernels | note |
-|---|---|---|---|---|---|---|---|
-| `patchmatchnet` | DTU scans 1, 9, 24, 33, 75, view 24 + 7 sources, AbsRel / delta1 % / MAE mm | 0.0087 / 99.52 / 7.03 | fails (LinAlgError: linalg.inv) | 0.0087 / 99.52 / 7.08 | 0.0087 / 99.52 / 7.08 | 0.0087 / 99.52 / 7.08 |  |
+| variant | dataset | original fp32 | original fp16 | portable | portable fp32 | kernels | portable + torch.compile | TensorRT | note |
+|---|---|---|---|---|---|---|---|---|---|
+| `patchmatchnet` | DTU scans 1, 9, 24, 33, 75, view 24 + 7 sources, AbsRel / delta1 % / MAE mm | 0.0087 / 99.52 / 7.03 | fails (LinAlgError: linalg.inv) | 0.0087 / 99.52 / 7.08 | 0.0087 / 99.52 / 7.08 | 0.0087 / 99.52 / 7.08 | 0.0087 / 99.51 / 7.08 | 0.0087 / 99.52 / 7.06 |  |
 
-Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks  / 5adcb1f65, 2026-11-06 to 2026-12-16; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 30c7a8e9, 2026-11-17; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks  / 5adcb1f65, 2026-11-06 to 2026-12-16.
+Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks  / 5adcb1f65, 2026-11-06 to 2026-12-16; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 30c7a8e9, 2026-11-17; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks  / 5adcb1f65, 2026-11-06 to 2026-12-16; compile: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks a108a4ef4, 2026-12-16; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks a108a4ef4, 2026-12-16.
 
 ### Parity
 
@@ -523,7 +532,7 @@ Commercial use: **no** (weights: CC-BY-NC-4.0).
 |---|---|---|---|---|
 | `pi3` | synthetic (336x518) | original<br>portable<br>kernels<br>portable + torch.compile | 1057<br>826<br>511<br>752 | 5926 / 6016<br>2210 / 2326<br>2218 / 2346<br>2205 / 2334 |
 | `pi3` | synthetic (8x336x518) | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>826<br>–<br>556 (RGB tensor to depth, confidence, points and camera outputs, 8 views) | –<br>2210 / 2326<br>–<br>2168 / 2188 |
-| `pi3` | synthetic (8x512x640) | original (fp32)<br>original<br>portable<br>kernels<br>TensorRT fp16 | 3622<br>1019<br>828<br>513<br>558 (RGB tensor to depth, confidence, points and camera outputs, 8 views) | 4368 / 4456<br>5937 / 6016<br>2224 / 2274<br>2232 / 2314<br>2244 / 2266 |
+| `pi3` | synthetic (8x512x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3622<br>1019<br>828<br>513<br>766<br>558 (RGB tensor to depth, confidence, points and camera outputs, 8 views) | 4368 / 4456<br>5937 / 6016<br>2224 / 2274<br>2232 / 2314<br>2220 / 2314<br>2244 / 2266 |
 
 ### Weight streaming
 
@@ -550,7 +559,7 @@ Warm inference time and peak reserved GPU memory for the same input with both se
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `pi3` 3000x4000 (4.8 GiB peak allocated, 6.5 reserved)
 - `pi3` 336x518, first call: portable + torch.compile 56 s (cold Inductor cache).
 - `pi3` 8x336x518, first call: TensorRT fp16 141 s (ONNX + engine).
-- `pi3` 8x512x640, first call: TensorRT fp16 146 s (ONNX + engine).
+- `pi3` 8x512x640, first call: portable + torch.compile 49 s (cold Inductor cache), TensorRT fp16 146 s (ONNX + engine).
 - `pi3` original 336x518: the authors' mixed-precision option (bfloat16); yyfz/Pi3@9fa3ddb3f8d5 Pi3.forward, PIXEL_LIMIT 255000
 - `pi3` original (fp32) 8x512x640: yyfz/Pi3@9fa3ddb3f8d5 pi3.forward, PIXEL_LIMIT 255000 (8x512x640 float RGB profile)
 - `pi3` original 8x512x640: the authors' mixed-precision option (bfloat16); yyfz/Pi3@9fa3ddb3f8d5 pi3.forward, PIXEL_LIMIT 255000 (8x512x640 float RGB profile)
@@ -562,12 +571,12 @@ Warm inference time and peak reserved GPU memory for the same input with both se
 
 640x512 crops, the 7 most co-visible views as sources. Ground truth is depth rendered from the structured-light points. AbsRel / delta1 over GT pixels, after per-image median scaling unless the model takes the cameras (calibrated MVS, error in mm). PatchMatchNet, DepthSplat, MVSplat and ReSplat receive the 425-935 mm depth range. MVSAnywhere derives its range from the camera baselines. Resize the eight DTU images to 336 x 518 and the reference depth with nearest-neighbor sampling. Align the predicted depth by median scale on valid reference pixels before averaging AbsRel over the five scans. Original = the original code named under Details, same checkpoint and protocol.
 
-| variant | dataset | original fp32 | original fp16 | portable | portable fp32 | kernels | TensorRT | note |
-|---|---|---|---|---|---|---|---|---|
-| `pi3` | DTU scans 1, 9, 24, 33, 75, view 24 + 7 sources, AbsRel / delta1 % | 0.0070 / 99.94 | 0.0071 / 99.94 | 0.0070 / 99.94 | 0.0070 / 99.94 | 0.0070 / 99.94 | 0.0070 / 99.94 |  |
-| `pi3` | DTU (five scans), view 24 + 7 sources at 336 x 518, AbsRel |  |  | 0.01356 |  |  | 0.01359 |  |
+| variant | dataset | original fp32 | original fp16 | portable | portable fp32 | kernels | portable + torch.compile | TensorRT | note |
+|---|---|---|---|---|---|---|---|---|---|
+| `pi3` | DTU scans 1, 9, 24, 33, 75, view 24 + 7 sources, AbsRel / delta1 % | 0.0070 / 99.94 | 0.0071 / 99.94 | 0.0070 / 99.94 | 0.0070 / 99.94 | 0.0070 / 99.94 | 0.0070 / 99.94 | 0.0070 / 99.94 |  |
+| `pi3` | DTU (five scans), view 24 + 7 sources at 336 x 518, AbsRel |  |  | 0.01356 |  |  |  | 0.01359 |  |
 
-Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 28db82cb / 5adcb1f65 / 6fbc44a2f, 2026-11-13 to 2026-12-16; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 30c7a8e9, 2026-11-17; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 28db82cb / d2ca679b6, 2026-11-13 to 2026-12-15; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 6fbc44a2f / ffa2956fc, 2026-11-19 to 2026-12-16.
+Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 28db82cb / 5adcb1f65 / 6fbc44a2f, 2026-11-13 to 2026-12-16; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 30c7a8e9, 2026-11-17; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 28db82cb / d2ca679b6, 2026-11-13 to 2026-12-15; compile: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks df75aaede, 2026-12-16; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 6fbc44a2f / ffa2956fc, 2026-11-19 to 2026-12-16.
 
 ### Parity
 
@@ -653,10 +662,10 @@ Commercial use: `resplat-small-dl3dv`: yes; `resplat-base-re10k`: **no** (weight
 |---|---|---|---|---|
 | `resplat-small-dl3dv` | synthetic (256x448) | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>1254<br>–<br>1362 (Gaussian initialization and refinement heads with eager depth and rendering) | –<br>902 / 1568<br>–<br>1367 / 1800 |
 | `resplat-small-dl3dv` | synthetic (480x640) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 493<br>824<br>299<br>1538<br>public API unavailable | 5148 / 5376<br>1103 / 1238<br>1102 / 2088<br>4995 / 5138<br>– |
-| `resplat-small-dl3dv` | synthetic (8x512x640) | original (fp32)<br>original<br>portable<br>kernels | 942<br>557<br>934<br>335 | 5681 / 5918<br>5623 / 5858<br>1195 / 1340<br>1179 / 1308 |
+| `resplat-small-dl3dv` | synthetic (8x512x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile | 942<br>557<br>906<br>335<br>500 | 5681 / 5918<br>5623 / 5858<br>1195 / 1340<br>1179 / 1308<br>1059 / 1158 |
 | `resplat-base-re10k` | synthetic (256x256) | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>1049<br>–<br>1028 (Gaussian initialization and refinement heads with eager depth and rendering) | –<br>1863 / 2680<br>–<br>2173 / 2988 |
 | `resplat-base-re10k` | synthetic (480x640) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2521<br>2273<br>1117<br>7098 (standalone Gaussian initialization and recurrent refinement heads, eager rendering and geometry)<br>fails: unsupported: the full model cannot be exported (the Gaussian | 10139 / 12684<br>4150 / 5794<br>4078 / 5946<br>4656 / 7630<br>– |
-| `resplat-base-re10k` | synthetic (8x512x640) | original (fp32)<br>original<br>portable<br>kernels | OOM<br>2834<br>2457<br>1218 | –<br>10902 / 13684<br>4457 / 5876<br>4368 / 5084 |
+| `resplat-base-re10k` | synthetic (8x512x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile | OOM<br>2834<br>2419<br>1218<br>1798 | –<br>10902 / 13684<br>4457 / 5874<br>4368 / 5084<br>4770 / 5494 |
 
 <details><summary>Details</summary>
 
@@ -676,14 +685,18 @@ Commercial use: `resplat-small-dl3dv`: yes; `resplat-base-re10k`: **no** (weight
 - Input size: any H x W >= 1, resized or padded inside the model
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `resplat-small-dl3dv` 3000x4000 (5.9 GiB peak allocated, 7.0 reserved); `resplat-base-re10k` 3000x4000 (7.8 GiB peak allocated, 11.2 reserved)
 - `resplat-small-dl3dv` 480x640, first call: portable + torch.compile 243 s (cold Inductor cache).
+- `resplat-small-dl3dv` 8x512x640, first call: portable + torch.compile 152 s (cold Inductor cache).
 - `resplat-base-re10k` 480x640, first call: portable + torch.compile 13 s (cold Inductor cache).
+- `resplat-base-re10k` 8x512x640, first call: portable + torch.compile 171 s (cold Inductor cache).
 - `resplat-small-dl3dv` original 480x640: the authors' mixed-precision option (bfloat16); cvg/resplat@cae7ddc4cdbd EncoderReSplat, pointops + gsplat extensions, 2 refinement steps, released bfloat16 autocast
 - `resplat-small-dl3dv` original (fp32) 8x512x640: cvg/resplat@cae7ddc4cdbd EncoderReSplat, pointops + gsplat extensions, 2 refinement steps, float32 (8x512x640 float RGB profile)
 - `resplat-small-dl3dv` original 8x512x640: the authors' mixed-precision option (bfloat16); cvg/resplat@cae7ddc4cdbd EncoderReSplat, pointops + gsplat extensions, 2 refinement steps, released bfloat16 autocast (8x512x640 float RGB profile)
+- `resplat-small-dl3dv` portable 8x512x640: Timed before merging 4d759b647, using the same execution path.
 - `resplat-small-dl3dv` kernels 8x512x640: Timed with explicit eight-view inputs as in the b229c95f5 benchmark harness.
 - `resplat-base-re10k` portable 256x256: Portable baseline recorded in the same archived timing run as the TensorRT profile at this input size.
 - `resplat-base-re10k` original 480x640: the authors' mixed-precision option (bfloat16); cvg/resplat@cae7ddc4cdbd EncoderReSplat, pointops + gsplat extensions, 2 refinement steps, released bfloat16 autocast
 - `resplat-base-re10k` original 8x512x640: the authors' mixed-precision option (bfloat16); cvg/resplat@cae7ddc4cdbd EncoderReSplat, pointops + gsplat extensions, 2 refinement steps, released bfloat16 autocast (8x512x640 float RGB profile)
+- `resplat-base-re10k` portable 8x512x640: Timed before merging 4d759b647, using the same execution path.
 - `resplat-base-re10k` kernels 8x512x640: Timed with explicit eight-view inputs as in the b229c95f5 benchmark harness.
 - `resplat-small-dl3dv` load / first call: original 3.18 s / 2.668 s, portable 0.72 s / 2.51 s (480x640), kernels 3.88 s / 2.839 s (480x640)
 - `resplat-base-re10k` load / first call: original 5.22 s / 3.689 s, portable 0.9 s / 7.756 s (480x640), kernels 3.3 s / 1.98 s (480x640)
@@ -695,12 +708,12 @@ Commercial use: `resplat-small-dl3dv`: yes; `resplat-base-re10k`: **no** (weight
 
 | variant | dataset | original fp32 | portable | portable fp32 | kernels | portable + torch.compile | TensorRT | note |
 |---|---|---|---|---|---|---|---|---|
-| `resplat-small-dl3dv` | DTU scans 1, 9, 24, 33, 75, view 24 + 7 sources, AbsRel / delta1 % / MAE mm |  | 0.4233 / 10.62 / 270.85 | 0.4233 / 10.62 / 270.85 | 0.4233 / 10.62 / 270.85 |  |  |  |
+| `resplat-small-dl3dv` | DTU scans 1, 9, 24, 33, 75, view 24 + 7 sources, AbsRel / delta1 % / MAE mm |  | 0.4233 / 10.62 / 270.85 | 0.4233 / 10.62 / 270.85 | 0.4233 / 10.62 / 270.85 | 0.4233 / 10.62 / 270.85 |  |  |
 | `resplat-small-dl3dv` | RealEstate10K example scenes, 8 context views, RGB PSNR / SSIM | 26.11 / 0.8697 | 25.97 / 0.8687 | 26.11 / 0.8697 | 26.10 / 0.8694 |  | 25.97 / 0.8687 |  |
-| `resplat-base-re10k` | DTU scans 1, 9, 24, 33, 75, view 24 + 7 sources, AbsRel / delta1 % / MAE mm |  | 0.1396 / 98.14 / 92.15 | 0.1396 / 98.14 / 92.13 | 0.1395 / 98.14 / 92.11 |  |  |  |
+| `resplat-base-re10k` | DTU scans 1, 9, 24, 33, 75, view 24 + 7 sources, AbsRel / delta1 % / MAE mm |  | 0.1396 / 98.14 / 92.15 | 0.1396 / 98.14 / 92.13 | 0.1395 / 98.14 / 92.11 | 0.1395 / 98.13 / 92.12 |  |  |
 | `resplat-base-re10k` | RealEstate10K example scenes, 2 context views, RGB PSNR / SSIM | 23.42 / 0.8652 | 23.37 / 0.8645 | 23.42 / 0.8652 | 23.41 / 0.8649 | 23.37 / 0.8645 | 23.37 / 0.8645 |  |
 
-Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 7243b9b8 / b5a27d4b9 / ba3a401ed257abd8034e2963090c05de3ba0ee80 / d9dd51e1, 2026-11-18 to 2026-12-16; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 30c7a8e9 / ba3a401ed257abd8034e2963090c05de3ba0ee80, 2026-11-18; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 5adcb1f65 / 67dbea00e02ea913e5a290c05ec6290bd6b0adfd, 2026-11-20 to 2026-12-16; compile: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks d9dd51e1, 2026-11-18; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 7243b9b8, 2026-11-19.
+Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 4d759b647 / 7243b9b8 / ba3a401ed257abd8034e2963090c05de3ba0ee80 / d9dd51e1, 2026-11-18 to 2026-12-16; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 30c7a8e9 / ba3a401ed257abd8034e2963090c05de3ba0ee80, 2026-11-18; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 5adcb1f65 / 67dbea00e02ea913e5a290c05ec6290bd6b0adfd, 2026-11-20 to 2026-12-16; compile: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks d323fb5a5 / d9dd51e1, 2026-11-18 to 2026-12-16; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 7243b9b8, 2026-11-19.
 
 ### Parity
 
@@ -780,7 +793,7 @@ Commercial use: **no** (weights: CC-BY-NC-4.0).
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
 | `vggt-1b` | synthetic (336x518) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2502<br>965<br>655<br>406<br>557<br>424 | 6958 / 7358<br>8688 / 9158<br>3510 / 4106<br>3507 / 3694<br>3611 / 3856<br>6421 / 6472 |
-| `vggt-1b` | synthetic (8x512x640) | original (fp32)<br>original<br>portable<br>kernels | 3446<br>1254<br>862<br>541 | 7501 / 7896<br>9231 / 9818<br>3726 / 3952<br>3733 / 3972 |
+| `vggt-1b` | synthetic (8x512x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3446<br>1254<br>862<br>541<br>753<br>564 (full exported module, 8 views) | 7501 / 7896<br>9231 / 9818<br>3726 / 3952<br>3733 / 3972<br>3852 / 4170<br>3984 / 3996 |
 
 <details><summary>Details</summary>
 
@@ -797,6 +810,7 @@ Commercial use: **no** (weights: CC-BY-NC-4.0).
 - Input size: any H x W >= 1, resized or padded inside the model
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `vggt-1b` 3000x4000 (8.0 GiB peak allocated, 10.1 reserved)
 - `vggt-1b` 336x518, first call: portable + torch.compile 74 s (cold Inductor cache), TensorRT fp16 199 s (ONNX + engine).
+- `vggt-1b` 8x512x640, first call: portable + torch.compile 70 s (cold Inductor cache), TensorRT fp16 188 s (ONNX + engine).
 - `vggt-1b` original (fp32) 336x518: float32 (the authors' autocast off)
 - `vggt-1b` original 336x518: original default (README / demo): torch.autocast(bfloat16)
 - `vggt-1b` original (fp32) 8x512x640:  (8x512x640 float RGB profile)
@@ -809,11 +823,11 @@ Commercial use: **no** (weights: CC-BY-NC-4.0).
 
 640x512 crops, the 7 most co-visible views as sources. Ground truth is depth rendered from the structured-light points. AbsRel / delta1 over GT pixels, after per-image median scaling unless the model takes the cameras (calibrated MVS, error in mm). PatchMatchNet, DepthSplat, MVSplat and ReSplat receive the 425-935 mm depth range. MVSAnywhere derives its range from the camera baselines. Original = the original code named under Details, same checkpoint and protocol.
 
-| variant | dataset | original fp32 | original fp16 | portable | portable fp32 | kernels | note |
-|---|---|---|---|---|---|---|---|
-| `vggt-1b` | DTU scans 1, 9, 24, 33, 75, view 24 + 7 sources, AbsRel / delta1 % | 0.0026 / 99.94 | 0.0027 / 99.94 | 0.0026 / 99.94 | 0.0026 / 99.94 | 0.0026 / 99.94 |  |
+| variant | dataset | original fp32 | original fp16 | portable | portable fp32 | kernels | portable + torch.compile | TensorRT | note |
+|---|---|---|---|---|---|---|---|---|---|
+| `vggt-1b` | DTU scans 1, 9, 24, 33, 75, view 24 + 7 sources, AbsRel / delta1 % | 0.0026 / 99.94 | 0.0027 / 99.94 | 0.0026 / 99.94 | 0.0026 / 99.94 | 0.0026 / 99.94 | 0.0026 / 99.94 | 0.0027 / 99.94 |  |
 
-Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks  / 5adcb1f65, 2026-11-06 to 2026-12-16; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 30c7a8e9, 2026-11-17; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks  / d2ca679b6, 2026-11-06 to 2026-12-15.
+Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks  / 5adcb1f65, 2026-11-06 to 2026-12-16; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 30c7a8e9, 2026-11-17; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks  / d2ca679b6, 2026-11-06 to 2026-12-15; compile: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks a108a4ef4, 2026-12-16; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks a108a4ef4, 2026-12-16.
 
 ### Parity
 
@@ -840,7 +854,7 @@ Commercial use: **no** (code: LicenseRef-FAIR-Noncommercial-Research (noncommerc
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
 | `vggt-omega-1b-512` | synthetic (336x518) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2650<br>906<br>729<br>382<br>589<br>377 | 5765 / 5912<br>7495 / 7654<br>3140 / 3572<br>2996 / 3090<br>3082 / 3154<br>5657 / 5766 |
-| `vggt-omega-1b-512` | synthetic (8x512x640) | original (fp32)<br>original<br>portable<br>kernels | 2680<br>914<br>733<br>384 | 5784 / 5912<br>7515 / 7674<br>3146 / 3292<br>2987 / 3030 |
+| `vggt-omega-1b-512` | synthetic (8x512x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2680<br>914<br>733<br>384<br>598<br>382 (full exported module, 8 views) | 5784 / 5912<br>7515 / 7674<br>3146 / 3292<br>2987 / 3030<br>3097 / 3150<br>3048 / 3060 |
 
 <details><summary>Details</summary>
 
@@ -857,6 +871,7 @@ Commercial use: **no** (code: LicenseRef-FAIR-Noncommercial-Research (noncommerc
 - Input size: any H x W >= 1, resized or padded inside the model
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `vggt-omega-1b-512` 3000x4000 (5.5 GiB peak allocated, 6.7 reserved)
 - `vggt-omega-1b-512` 336x518, first call: portable + torch.compile 66 s (cold Inductor cache), TensorRT fp16 187 s (ONNX + engine).
+- `vggt-omega-1b-512` 8x512x640, first call: portable + torch.compile 65 s (cold Inductor cache), TensorRT fp16 197 s (ONNX + engine).
 - `vggt-omega-1b-512` original (fp32) 336x518: float32 (the authors' autocast off)
 - `vggt-omega-1b-512` original 336x518: original default VGGTOmega(autocast=True): bfloat16 aggregator, float32 heads
 - `vggt-omega-1b-512` original (fp32) 8x512x640:  (8x512x640 float RGB profile)
@@ -869,11 +884,11 @@ Commercial use: **no** (code: LicenseRef-FAIR-Noncommercial-Research (noncommerc
 
 640x512 crops, the 7 most co-visible views as sources. Ground truth is depth rendered from the structured-light points. AbsRel / delta1 over GT pixels, after per-image median scaling unless the model takes the cameras (calibrated MVS, error in mm). PatchMatchNet, DepthSplat, MVSplat and ReSplat receive the 425-935 mm depth range. MVSAnywhere derives its range from the camera baselines. Original = the original code named under Details, same checkpoint and protocol.
 
-| variant | dataset | original fp32 | original fp16 | portable | portable fp32 | kernels | note |
-|---|---|---|---|---|---|---|---|
-| `vggt-omega-1b-512` | DTU scans 1, 9, 24, 33, 75, view 24 + 7 sources, AbsRel / delta1 % | 0.0050 / 99.93 | 0.0051 / 99.93 | 0.0050 / 99.93 | 0.0050 / 99.93 | 0.0050 / 99.93 |  |
+| variant | dataset | original fp32 | original fp16 | portable | portable fp32 | kernels | portable + torch.compile | TensorRT | note |
+|---|---|---|---|---|---|---|---|---|---|
+| `vggt-omega-1b-512` | DTU scans 1, 9, 24, 33, 75, view 24 + 7 sources, AbsRel / delta1 % | 0.0050 / 99.93 | 0.0051 / 99.93 | 0.0050 / 99.93 | 0.0050 / 99.93 | 0.0050 / 99.93 | 0.0050 / 99.93 | 0.0051 / 99.93 |  |
 
-Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks  / 5adcb1f65, 2026-11-06 to 2026-12-16; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 30c7a8e9, 2026-11-18; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks  / d2ca679b6, 2026-11-06 to 2026-12-16.
+Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks  / 5adcb1f65, 2026-11-06 to 2026-12-16; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 30c7a8e9, 2026-11-18; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks  / d2ca679b6, 2026-11-06 to 2026-12-16; compile: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks a108a4ef4, 2026-12-16; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks a108a4ef4, 2026-12-16.
 
 ### Parity
 

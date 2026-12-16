@@ -1549,17 +1549,17 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | model | input | time (ms): original fp32 | original | portable | kernels | kernels speed-up: vs original | vs portable | peak memory (MiB, allocated / reserved): original | portable | kernels |
 |---|---|---|---|---|---|---|---|---|---|---|
 | anysplat | 8x512x640 | 2365 | 948 | 647 | 395 | 2.4x | 1.6x | 9122 / 9656 | 4356 / 4554 | 4363 / 4574 |
-| depthsplat-small-re10k | 8x512x640 | 235 | 175 | 164 | 77.8 | 2.3x | 2.1x | 7139 / 7372 | 969 / 1118 | 681 / 846 |
+| depthsplat-small-re10k | 8x512x640 | 235 | 175 | 117 | 77.8 | 2.3x | 1.5x | 7139 / 7372 | 969 / 1106 | 681 / 846 |
 | lingbot-map | 8x512x640 | 3299 | 1076 | 793 | 490 | 2.2x | 1.6x | 7043 / 7594 | 3979 / 4050 | 3953 / 4110 |
 | loopmap | 8x512x640 | 8977 | 2878 | 2806 | – | – | – | 5544 / 5632 | 3813 / 3912 | – |
 | mapanything-apache | 8x512x640 | 3344 | 2203 | 735 | 447 | 4.9x | 1.6x | 10609 / 11394 | 3486 / 3930 | 3373 / 3868 |
 | mvsanywhere | 8x512x640 | 315 | 232 | 114 | 41.6 | 5.6x | 2.7x | 1561 / 1654 | 764 / 924 | 630 / 700 |
-| mvsplat-re10k | 8x512x640 | 470 | 371 | 235 | 111 | 3.3x | 2.1x | 3711 / 3782 | 1195 / 1440 | 1169 / 1440 |
+| mvsplat-re10k | 8x512x640 | 470 | 371 | 144 | 111 | 3.3x | 1.3x | 3711 / 3782 | 1195 / 1440 | 1169 / 1440 |
 | patchmatchnet | 8x512x640 | 71.4 | 67.2 | 45.8 | 9.50 | 7.1x | 4.8x | 307 / 396 | 291 / 372 | 237 / 292 |
 | pi3 | 8x512x640 | 3622 | 1019 | 828 | 513 | 2.0x | 1.6x | 5937 / 6016 | 2224 / 2274 | 2232 / 2314 |
 | pi3x | 8x512x640 | 3995 | 1389 | 1358 | – | – | – | 9406 / 9636 | 5000 / 5114 | – |
-| resplat-base-re10k | 8x512x640 | OOM | 2834 | 2457 | 1218 | 2.3x | 2.0x | 10902 / 13684 | 4457 / 5876 | 4368 / 5084 |
-| resplat-small-dl3dv | 8x512x640 | 942 | 557 | 934 | 335 | 1.7x | 2.8x | 5623 / 5858 | 1195 / 1340 | 1179 / 1308 |
+| resplat-base-re10k | 8x512x640 | OOM | 2834 | 2419 | 1218 | 2.3x | 2.0x | 10902 / 13684 | 4457 / 5874 | 4368 / 5084 |
+| resplat-small-dl3dv | 8x512x640 | 942 | 557 | 906 | 335 | 1.7x | 2.7x | 5623 / 5858 | 1195 / 1340 | 1179 / 1308 |
 | triposr | 512x512 | – | – | 359 | 80.9 | – | 4.4x | – | 1626 / 1906 | 1048 / 1156 |
 | vggt-1b | 8x512x640 | 3446 | 1254 | 862 | 541 | 2.3x | 1.6x | 9231 / 9818 | 3726 / 3952 | 3733 / 3972 |
 | vggt-omega-1b-512 | 8x512x640 | 2680 | 914 | 733 | 384 | 2.4x | 1.9x | 7515 / 7674 | 3146 / 3292 | 2987 / 3030 |
@@ -2928,24 +2928,35 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | geocalib-pinhole | 1080x1920 | 53.4 ms | 73.1 ms | public API unavailable | 29.0 ms | 28.4 s | – | 321 / 366 | 246 / 300 | 282 / 494 | – |
 | geocalib-pinhole | 1920x1440 | 53.5 ms | – | 109 ms, fp32 engine (field predictor only, standalone build) | – | – | 42.9 s | 279 / 324 | – | – | 540 / 558 |
 | anysplat | 336x518 | 506 ms | 427 ms | 314 ms | 311 ms | 80.3 s | 215 s | 4041 / 5020 | 4137 / 4694 | 4039 / 4214 | 7629 / 7674 |
+| anysplat | 8x512x640 | 647 ms | 560 ms | 405 ms (full exported module, 8 views) | 395 ms | 106 s | 193 s | 4356 / 4554 | 5212 / 5392 | 4363 / 4574 | 5013 / 5022 |
 | depthsplat-small-re10k | 336x518 | 117 ms | 82.2 ms | 86.4 ms | 58.4 ms | 80.0 s | 224 s | 769 / 1102 | 5432 / 5526 | 549 / 1074 | 3148 / 3194 |
+| depthsplat-small-re10k | 8x512x640 | 117 ms | 95.7 ms | 39.6 ms (full exported module, 8 views) | 77.8 ms | 95.2 s | 196 s | 969 / 1106 | 723 / 816 | 681 / 846 | 1224 / 1234 |
 | lingbot-map | 480x640 | 735 ms | 657 ms | 489 ms | 452 ms | 71.0 s | 181 s | 3902 / 5222 | 3339 / 3468 | 3868 / 4050 | 6280 / 6338 |
+| lingbot-map | 8x512x640 | 793 ms | 717 ms | 531 ms (full exported module, 8 views) | 490 ms | 56.4 s | 168 s | 3979 / 4050 | 3385 / 3508 | 3953 / 4110 | 3696 / 3708 |
 | loopmap | 8x512x640 | 2806 ms | 2055 ms | – | – | 137 s | – | 3813 / 3912 | 3546 / 3870 | – | – |
 | mapanything-apache | 336x518 | 637 ms | 596 ms | 367 ms | 388 ms | 46.2 s | 137 s | 3252 / 3652 | 3347 / 3792 | 3177 / 3814 | 6220 / 6248 |
+| mapanything-apache | 8x512x640 | 735 ms | 684 ms | 421 ms (full exported module, 8 views) | 447 ms | 38.9 s | 120 s | 3486 / 3930 | 3610 / 4190 | 3373 / 3868 | 4333 / 4352 |
 | mvsanywhere | 448x672 | 92.5 ms | 70.8 ms | 75.4 ms (standalone build) | 33.8 ms | 153 s | 217 s | 735 / 1118 | 818 / 860 | 618 / 726 | 1581 / 1658 |
+| mvsanywhere | 8x512x640 | 114 ms | 85.9 ms | 90.1 ms (full exported module, 8 views) | 41.6 ms | 141 s | 193 s | 764 / 924 | 851 / 900 | 630 / 700 | 1745 / 1754 |
 | mvsplat-re10k | 336x518 | 171 ms | 115 ms | 106 ms | 81.7 ms | 102 s | 241 s | 927 / 1516 | 2762 / 2810 | 905 / 1116 | 4953 / 4972 |
+| mvsplat-re10k | 8x512x640 | 144 ms | 146 ms | 61.2 ms (full exported module, 8 views) | 111 ms | 102 s | 204 s | 1195 / 1440 | 2768 / 2810 | 1169 / 1440 | 2952 / 2964 |
 | patchmatchnet | 1536x1024 | 201 ms | 175 ms | 51.0 ms | 29.1 ms | 29.4 s | 82.1 s | 1040 / 1478 | 1798 / 1888 | 651 / 754 | 1073 / 1106 |
+| patchmatchnet | 8x512x640 | 45.8 ms | 39.2 ms | 13.1 ms (full exported module, 8 views) | 9.50 ms | 36.5 s | 128 s | 291 / 372 | 478 / 534 | 237 / 292 | 317 / 326 |
 | pi3 | 336x518 | 826 ms | 752 ms | – | 511 ms | 55.6 s | – | 2210 / 2326 | 2205 / 2334 | 2218 / 2346 | – |
-| pi3 | 8x512x640 | 828 ms | – | 558 ms (RGB tensor to depth, confidence, points and camera outputs, 8 views) | 513 ms | – | 146 s | 2224 / 2274 | – | 2232 / 2314 | 2244 / 2266 |
+| pi3 | 8x512x640 | 828 ms | 766 ms | 558 ms (RGB tensor to depth, confidence, points and camera outputs, 8 views) | 513 ms | 48.9 s | 146 s | 2224 / 2274 | 2220 / 2314 | 2232 / 2314 | 2244 / 2266 |
 | pi3 | 8x336x518 | 826 ms | – | 556 ms (RGB tensor to depth, confidence, points and camera outputs, 8 views) | – | – | 141 s | 2210 / 2326 | – | – | 2168 / 2188 |
 | pi3x | 8x512x640 | 1358 ms | 1056 ms | 1030 ms, bf16 engine (RGB tensor to depth, confidence, points and camera outputs, 8 views) | – | 106 s | 308 s | 5000 / 5114 | 5019 / 5814 | – | 3792 / 3814 |
 | resplat-base-re10k | 480x640 | 2273 ms | 7098 ms (standalone Gaussian initialization and recurrent refinement heads, eager rendering and geometry) | fails: unsupported: the full model cannot be exported (the Gaussian | 1117 ms | 12.6 s | – | 4150 / 5794 | 4656 / 7630 | 4078 / 5946 | – |
+| resplat-base-re10k | 8x512x640 | 2419 ms | 1798 ms | – | 1218 ms | 171 s | – | 4457 / 5874 | 4770 / 5494 | 4368 / 5084 | – |
 | resplat-base-re10k | 256x256 | 1049 ms | – | 1028 ms (Gaussian initialization and refinement heads with eager depth and rendering) | – | – | – | 1863 / 2680 | – | – | 2173 / 2988 |
 | resplat-small-dl3dv | 480x640 | 824 ms | 1538 ms | public API unavailable | 299 ms | 243 s | – | 1103 / 1238 | 4995 / 5138 | 1102 / 2088 | – |
+| resplat-small-dl3dv | 8x512x640 | 906 ms | 500 ms | – | 335 ms | 152 s | – | 1195 / 1340 | 1059 / 1158 | 1179 / 1308 | – |
 | resplat-small-dl3dv | 256x448 | 1254 ms | – | 1362 ms (Gaussian initialization and refinement heads with eager depth and rendering) | – | – | – | 902 / 1568 | – | – | 1367 / 1800 |
 | triposr | 512x512 | 359 ms | 279 ms | 43.1 ms | 80.9 ms | 46.9 s | 74.5 s | 1626 / 1906 | 1768 / 1844 | 1048 / 1156 | 1810 / 1834 |
 | vggt-1b | 336x518 | 655 ms | 557 ms | 424 ms | 406 ms | 74.3 s | 199 s | 3510 / 4106 | 3611 / 3856 | 3507 / 3694 | 6421 / 6472 |
+| vggt-1b | 8x512x640 | 862 ms | 753 ms | 564 ms (full exported module, 8 views) | 541 ms | 70.1 s | 188 s | 3726 / 3952 | 3852 / 4170 | 3733 / 3972 | 3984 / 3996 |
 | vggt-omega-1b-512 | 336x518 | 729 ms | 589 ms | 377 ms | 382 ms | 65.7 s | 187 s | 3140 / 3572 | 3082 / 3154 | 2996 / 3090 | 5657 / 5766 |
+| vggt-omega-1b-512 | 8x512x640 | 733 ms | 598 ms | 382 ms (full exported module, 8 views) | 384 ms | 64.6 s | 197 s | 3146 / 3292 | 3097 / 3150 | 2987 / 3030 | 3048 / 3060 |
 | flowformer-small-chairs | 1080x1920 | 4006 ms | 3498 ms | fails: unsupported: TensorRT 11 build at 1080x1920 needs a 20 GB My | 1361 ms | 104 s | – | 8780 / 8960 | 10137 / 10216 | 1213 / 1786 | – |
 | flowformer-small-chairs | 375x1242 | 338 ms | 250 ms | 202 ms | 139 ms | 98.7 s | 118 s | 744 / 838 | 2438 / 3196 | 299 / 462 | 2087 / 2138 |
 | flowformer-small-sintel | 1080x1920 | 4003 ms | 3500 ms | fails: unsupported: TensorRT 11 build at 1080x1920 needs a 20 GB My | 1361 ms | 103 s | – | 8780 / 8960 | 10137 / 10216 | 1213 / 1786 | – |

@@ -652,17 +652,17 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 |---|---|---|---|---|---|---|
 | [`patchmatchnet`](models/multiview.md#patchmatchnet) | yes | 67.2 (8x512x640) | 45.8 | 9.5 | 7.1x vs original (8x512x640) | 237 |
 | [`mvsanywhere`](models/multiview.md#mvsanywhere) | no | 231.9 (8x512x640) | 113.9 | 41.6 | 5.6x vs original (8x512x640) | 630 |
-| [`depthsplat-small-re10k`](models/multiview.md#depthsplat) | yes | 175.4 (8x512x640) | 163.7 | 77.8 | 2.3x vs original (8x512x640) | 681 |
+| [`depthsplat-small-re10k`](models/multiview.md#depthsplat) | yes | 175.4 (8x512x640) | 117.4 | 77.8 | 2.3x vs original (8x512x640) | 681 |
 | [`triposr`](models/multiview.md#triposr) | yes | 1628.1 (512x512) | 359.4 | 80.9 (512x512) | 4.4x vs portable | 1048 |
-| [`mvsplat-re10k`](models/multiview.md#mvsplat) | yes | 370.6 (8x512x640) | 235.2 | 110.8 | 3.3x vs original (8x512x640) | 1169 |
-| [`resplat-small-dl3dv`](models/multiview.md#resplat) | yes | 557.0 (8x512x640) | 934.2 | 335.4 | 1.7x vs original (8x512x640) | 1179 |
+| [`mvsplat-re10k`](models/multiview.md#mvsplat) | yes | 370.6 (8x512x640) | 144.3 | 110.8 | 3.3x vs original (8x512x640) | 1169 |
+| [`resplat-small-dl3dv`](models/multiview.md#resplat) | yes | 557.0 (8x512x640) | 906.4 | 335.4 | 1.7x vs original (8x512x640) | 1179 |
 | [`vggt-omega-1b-512`](models/multiview.md#vggt-omega) | no | 913.5 (8x512x640) | 732.5 | 384.4 | 2.4x vs original (8x512x640) | 2987 |
 | [`anysplat`](models/multiview.md#anysplat) | no | 947.9 (8x512x640) | 646.6 | 395.4 | 2.4x vs original (8x512x640) | 4363 |
 | [`mapanything-apache`](models/multiview.md#mapanything) | yes | 2202.6 (8x512x640) | 735.4 | 447.0 | 4.9x vs original (8x512x640) | 3373 |
 | [`lingbot-map`](models/multiview.md#lingbot-map) | yes | 1076.3 (8x512x640) | 792.9 | 489.6 | 2.2x vs original (8x512x640) | 3953 |
 | [`pi3`](models/multiview.md#pi3) | no | 1019.0 (8x512x640) | 828.3 | 512.6 | 2.0x vs original (8x512x640) | 2232 |
 | [`vggt-1b`](models/multiview.md#vggt) | no | 1253.6 (8x512x640) | 862.2 | 541.2 | 2.3x vs original (8x512x640) | 3733 |
-| [`resplat-base-re10k`](models/multiview.md#resplat) | no | 2834.0 (8x512x640) | 2456.7 | 1217.6 | 2.3x vs original (8x512x640) | 4368 |
+| [`resplat-base-re10k`](models/multiview.md#resplat) | no | 2834.0 (8x512x640) | 2418.7 | 1217.6 | 2.3x vs original (8x512x640) | 4368 |
 | [`pi3x`](models/multiview.md#pi3x) | no | 1389.3 (8x512x640) | 1358.0 | – | – | – |
 | [`loopmap`](models/multiview.md#loopmap) | no | 2878.0 (8x512x640) | 2806.5 | – | – | – |
 
