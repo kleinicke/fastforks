@@ -23,6 +23,7 @@ from fastforks._core.errors import InputError
 from fastforks._core.lazy import lazy
 from fastforks._core.outputs import short_repr
 from fastforks.restoration import _stack as st
+from fastforks.shared.percentile import percentiles
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -320,9 +321,10 @@ def _radiance(
 def _tone_map(radiance: torch.Tensor) -> torch.Tensor:
     """Reinhard's global operator on the luminance (key 0.18, white = the 99.5th percentile), sRGB encoded."""
     lum = st.luminance(radiance).clamp_min(1e-8)
-    sub = lum.flatten()[:: max(1, lum.numel() // 1_000_000)]
+    stride = max(1, lum.numel() // 1_000_000)
+    sub = lum.flatten()[::stride]
     mean = float(sub.log().mean().exp())
     scaled = lum * (_KEY / mean)
-    white = float(torch.quantile(sub * (_KEY / mean), 0.995).clamp_min(1e-6))
+    white = float(percentiles(scaled.flatten()[::stride], 0.995).clamp_min(1e-6))
     mapped = scaled * (1 + scaled / white**2) / (1 + scaled)
     return st.linear_to_srgb(radiance * (mapped / lum)[None])

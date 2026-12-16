@@ -12,6 +12,7 @@ from fastforks._core.errors import InputError
 from fastforks._core.image import to_rgb_batch
 from fastforks._core.lazy import lazy
 from fastforks.multiview._api import MultiViewModel, MultiViewResult, unproject
+from fastforks.shared.percentile import percentiles
 from fastforks.stereo.pipeline import natural_key
 
 if TYPE_CHECKING:
@@ -361,11 +362,11 @@ def _align(
         msg = f"windows share keyframes {shared} without valid depth in both: raise overlap= or lower step="
         raise InputError(msg)
     keep = torch.ones(len(src), dtype=torch.bool)
-    for _ in range(3):  # fit, drop the worst 20 %, refit
+    for _ in range(2):  # trim twice before the final fit
         s, rot, t = _umeyama(src[keep], dst[keep])
         err = (s * src @ rot.T + t - dst).norm(dim=1)
-        keep = err <= err.quantile(0.8)
-    return s, rot, t
+        keep = err <= percentiles(err, 0.8)
+    return _umeyama(src[keep], dst[keep])
 
 
 def _umeyama(src: torch.Tensor, dst: torch.Tensor) -> tuple[float, torch.Tensor, torch.Tensor]:

@@ -20,6 +20,7 @@ from torch import nn
 from fastforks._core.mlx_cast import to_float32
 from fastforks._core.upload import device_tensor
 from fastforks.shared.depth_anything_v2.net.dpt import DepthAnythingV2
+from fastforks.shared.percentile import percentiles
 
 RES = 3  # fixed: upstream num_resolution (gradients at 1, 1/2, 1/4 of the 1/4-resolution grid)
 DOWN = 4  # fixed: upstream backbone_output_downsample_rate
@@ -496,7 +497,7 @@ def mono_size(h: int, w: int) -> tuple[int, int]:
 def quantile_normalise(d: torch.Tensor) -> torch.Tensor:
     """`relu(d)` mapped so its 2 % / 98 % quantiles (per image) are 0 / 1."""
     d = F.relu(d)
-    q = torch.quantile(d.flatten(1), device_tensor(QUANT, device=d.device), dim=1)
+    q = percentiles(d.flatten(1), device_tensor(QUANT, device=d.device))
     lo, hi = q[0].view(-1, 1, 1, 1), q[1].view(-1, 1, 1, 1)
     return (d - lo) / (hi - lo)
 
