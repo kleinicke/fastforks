@@ -17,8 +17,8 @@ Lookup order for a file `name` of a `group` (e.g. a model family or a kernel lib
    archive itself is not kept. No download is copied past its recorded size.
 
 Every file is checked against its SHA-256. A successful check is remembered in a small stamp file per path
-(`<cache>/stamps/`, keyed by the resolved path, holding size and mtime), so large weights are hashed once, not on
-every load, and concurrent processes never rewrite a shared database.
+(`<cache>/stamps/`, keyed by the resolved path, holding file identity, size and timestamps), so unchanged weights skip
+repeated hashing. Concurrent processes never rewrite a shared database.
 
 With `FASTFORKS_OFFLINE=1` (or `HF_HUB_OFFLINE=1`) nothing is downloaded: steps 1 to 3 run as usual and a file that
 is not found raises an error naming the file and the `fastforks download` command that fetches it.
@@ -404,29 +404,43 @@ def link_view(spec: FileSpec, group: str) -> bool:
     return True
 
 
-def _stamp_file(path: Path) -> Path:
-    key = hashlib.sha256(str(path.resolve()).encode()).hexdigest()
+def _stamp_file(resolved: Path) -> Path:
+    key = hashlib.sha256(str(resolved).encode()).hexdigest()
     return cache_root() / "stamps" / key[:2] / f"{key}.json"
 
 
-def _stamp(path: Path, sha256: str) -> dict[str, object]:
-    st = path.stat()
-    return {"path": str(path.resolve()), "size": st.st_size, "mtime_ns": st.st_mtime_ns, "sha256": sha256}
+def _stamp(resolved: Path, sha256: str) -> dict[str, object]:
+    # Copies may preserve modification times. Track replacements as well as in-place edits (ctime on POSIX).
+    st = resolved.stat()
+    return {
+        "path": str(resolved),
+        "device": st.st_dev,
+        "inode": st.st_ino,
+        "size": st.st_size,
+        "mtime_ns": st.st_mtime_ns,
+        "ctime_ns": st.st_ctime_ns,
+        "sha256": sha256,
+    }
 
 
 def _remember(path: Path, sha256: str) -> None:
-    stamp = _stamp_file(path)
+    resolved = path.resolve()
+    _write_stamp(resolved, _stamp(resolved, sha256))
+
+
+def _write_stamp(resolved: Path, snapshot: dict[str, object]) -> None:
+    stamp = _stamp_file(resolved)
     tmp: Path | None = None
     try:
         _mkdir_private(stamp.parent)
         fd, name = tempfile.mkstemp(dir=stamp.parent, suffix=".tmp")
         tmp = Path(name)
         with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(json.dumps(_stamp(path, sha256)))
+            f.write(json.dumps(snapshot))
         tmp.replace(stamp)
         tmp = None
     except OSError:  # read-only cache: verification still succeeded, it is just not remembered
-        log.debug("could not record verification of %s", path)
+        log.debug("could not record verification of %s", resolved)
     finally:
         if tmp is not None:
             tmp.unlink(missing_ok=True)
@@ -435,7 +449,15 @@ def _remember(path: Path, sha256: str) -> None:
 def stamped(path: Path, spec: FileSpec) -> bool:
     """Whether `path` was verified against `spec` and is unchanged since (its stamp; nothing is hashed)."""
     try:
-        return json.loads(_stamp_file(path).read_text(encoding="utf-8")) == _stamp(path, spec.sha256)
+        resolved = path.resolve()
+        return _matches_stamp(resolved, _stamp(resolved, spec.sha256))
+    except OSError:
+        return False
+
+
+def _matches_stamp(resolved: Path, snapshot: dict[str, object]) -> bool:
+    try:
+        return json.loads(_stamp_file(resolved).read_text(encoding="utf-8")) == snapshot
     except (OSError, ValueError):
         return False
 
@@ -446,10 +468,12 @@ def verify(path: Path, spec: FileSpec) -> None:
     Raises:
         WeightsHashError: Size or hash mismatch.
     """
-    if spec.size is not None and path.stat().st_size != spec.size:
-        msg = f"{path}: size {path.stat().st_size} != expected {spec.size}"
+    resolved = path.resolve()
+    snapshot = _stamp(resolved, spec.sha256)
+    if spec.size is not None and snapshot["size"] != spec.size:
+        msg = f"{path}: size {snapshot['size']} != expected {spec.size}"
         raise WeightsHashError(msg)
-    if stamped(path, spec):
+    if _matches_stamp(resolved, snapshot):
         return
     digest = sha256_of(path)
     if digest != spec.sha256:
@@ -459,7 +483,10 @@ def verify(path: Path, spec: FileSpec) -> None:
             f"for your own weights use weights=PATH (not hash-checked)"
         )
         raise WeightsHashError(msg)
-    _remember(path, spec.sha256)
+    if path.resolve() != resolved or _stamp(resolved, spec.sha256) != snapshot:
+        msg = f"{path}: file changed during SHA-256 verification, retry the load"
+        raise WeightsHashError(msg)
+    _write_stamp(resolved, snapshot)
 
 
 _BURST_SECONDS = 120.0
@@ -820,10 +847,9 @@ def locate(  # noqa: PLR0913 - the arguments of the fetch choke point
             spec, group=group, env_var=env_var, allow_download=allow_download, siblings=siblings, hint=hint,
             burst=burst, model=model, count=count,
         )  # fmt: skip
-    local = {"group": group, "env_var": env_var, "allow_download": False, "model": model}
     for one in (fp16, spec):  # the float16 copy first: both local means the smaller one
         with contextlib.suppress(WeightsDownloadError, WeightsHashError):
-            return _locate(one, **local)
+            return _locate(one, group=group, env_var=env_var, allow_download=False, model=model)
     if allow_download and not offline():
         try:
             return _locate(fp16, group=group, env_var=env_var, burst=burst, model=model, count=count)
