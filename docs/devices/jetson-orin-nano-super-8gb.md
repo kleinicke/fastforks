@@ -251,12 +251,12 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 
 | model | time (ms): portable fp16 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, allocated / reserved, fastest dtype): portable | kernels |
 |---|---|---|---|---|---|
-| [`deim-n-coco`](../models/detection.md#dfine) | 48.2 | 9.83 | 4.9x | 69 / 92 | 41 / 90 |
+| [`deim-n-coco`](../models/detection.md#dfine) | 48.2 | 9.84 | 4.9x | 69 / 92 | 41 / 90 |
 | [`deim-s-coco`](../models/detection.md#dfine) | 55.1 | 16.2 | 3.4x | 85 / 126 | 82 / 120 |
 | [`detr-r101-coco`](../models/detection.md#detr) | 124 | 66.8 | 1.9x | 298 / 358 | 217 / 254 |
 | [`detr-r50-coco`](../models/detection.md#detr) | 87.8 | 42.3 | 2.1x | 261 / 320 | 180 / 218 |
 | [`dfine-m-coco`](../models/detection.md#dfine) | 68.1 | 24.3 | 2.8x | 107 / 144 | 100 / 142 |
-| [`dfine-n-coco`](../models/detection.md#dfine) | 48.9 | 9.80 | 5.0x | 69 / 92 | 41 / 90 |
+| [`dfine-n-coco`](../models/detection.md#dfine) | 48.9 | 9.82 | 5.0x | 69 / 92 | 41 / 90 |
 | [`dfine-s-coco`](../models/detection.md#dfine) | 54.4 | 15.8 | 3.4x | 85 / 126 | 82 / 122 |
 | [`grounding-dino-tiny`](../models/detection.md#grounding_dino) | 786 | 311 | 2.5x | 844 / 1118 | 847 / 1074 |
 | [`lw-detr-small-coco`](../models/detection.md#lwdetr) | 41.4 | 20.7 | 2.0x | 77 / 116 | 82 / 140 |
@@ -270,7 +270,7 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | [`rf-detr-seg-s-coco`](../models/detection.md#rfdetr) | 62.4 | 21.3 | 2.9x | 110 / 134 | 109 / 162 |
 | [`rtdetrv2-s-coco`](../models/detection.md#rtdetrv2) | 39.9 | 18.6 | 2.1x | 105 / 150 | 108 / 140 |
 | [`rtdetrv4-s-coco`](../models/detection.md#dfine) | 55.0 | 15.8 | 3.5x | 85 / 126 | 82 / 120 |
-| [`rtmdet-nano-person`](../models/detection.md#rtmdet) | 36.1 | 6.00 | 6.0x | 9 / 22 | 9 / 46 |
+| [`rtmdet-nano-person`](../models/detection.md#rtmdet) | 36.1 | 6.04 | 6.0x | 9 / 22 | 9 / 46 |
 | [`rtmdet-s-coco`](../models/detection.md#rtmdet) | 30.4 | 15.8 | 1.9x | 49 / 82 | 40 / 114 |
 | [`rtmdet-tiny-coco`](../models/detection.md#rtmdet) | 28.0 | 14.9 | 1.9x | 36 / 56 | 30 / 96 |
 | [`yolox-s`](../models/detection.md#yolox) | 25.7 | 13.8 | 1.9x | 47 / 60 | 41 / 110 |
@@ -355,12 +355,12 @@ Note: the card has no kernels mode.
 | [`rf-detr-keypoint-preview`](../models/pose.md#rfdetr_keypoint) | 71.8 | 46.1 | 1.6x | 153 / 194 | 153 / 218 |
 | [`rtmo-s`](../models/pose.md#rtmo) | 30.2 | 16.2 | 1.9x | 120 / 160 | 81 / 130 |
 | [`rtmo-t`](../models/pose.md#rtmo) | 30.7 (golden fail) | 10.5 (golden fail) | – | – | – |
-| [`rtmpose-s`](../models/pose.md#rtmpose) | 26.0 | 14.0 | 1.8x | 90 / 122 | 88 / 120 |
-| [`rtmpose-s-face6`](../models/pose.md#rtmpose) | 35.4 (golden fail) | 19.8 | – | – | 107 / 146 |
+| [`rtmpose-s`](../models/pose.md#rtmpose) | 26.0 | 14.0 | 1.9x | 90 / 122 | 88 / 120 |
+| [`rtmpose-s-face6`](../models/pose.md#rtmpose) | 35.4 (golden fail) | 19.9 | – | – | 107 / 146 |
 | [`rtmpose-s-halpe26`](../models/pose.md#rtmpose) | 26.1 | 14.1 | 1.8x | 91 / 110 | 90 / 108 |
 | [`rtmpose-t`](../models/pose.md#rtmpose) | 23.1 | 13.5 | 1.7x | 77 / 94 | 82 / 94 |
-| [`rtmpose-t-face6`](../models/pose.md#rtmpose) | 31.2 | 18.7 | 1.7x | 94 / 112 | 98 / 118 |
-| [`rtmpose-t-halpe26`](../models/pose.md#rtmpose) | 23.6 | 13.6 | 1.7x | 78 / 94 | 82 / 94 |
+| [`rtmpose-t-face6`](../models/pose.md#rtmpose) | 31.2 | 18.9 | 1.7x | 94 / 112 | 98 / 116 |
+| [`rtmpose-t-halpe26`](../models/pose.md#rtmpose) | 23.6 | 13.7 | 1.7x | 78 / 94 | 82 / 94 |
 | [`vitpose-base-simple`](../models/pose.md#vitpose) | 118 | 79.6 | 1.5x | 298 / 372 | 296 / 318 |
 | [`yunet-n`](../models/pose.md#yunet) | 27.9 | 14.6 | 1.9x | 96 / 114 | 80 / 86 |
 | [`yunet-s`](../models/pose.md#yunet) | 24.1 | 12.2 | 2.0x | 96 / 114 | 80 / 86 |
@@ -445,7 +445,7 @@ Note: the card has no kernels mode.
 
 | model | time (ms): portable fp16 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, allocated / reserved, fastest dtype): portable | kernels |
 |---|---|---|---|---|---|
-| [`patchmatchnet`](../models/multiview.md#patchmatchnet) | 2126 | 360 | 5.9x | 1017 / 1480 | 625 / 878 |
+| [`patchmatchnet`](../models/multiview.md#patchmatchnet) | 2126 | 285 | 7.5x | 1017 / 1480 | 699 / 810 |
 
 ## Flow
 
@@ -468,8 +468,8 @@ Note: the card has no kernels mode.
 | [`gmflow-scale2-things`](../models/flow.md#gmflow) | – | 5550 | – | 2699 | 2.1x | 2815 / 3558 | 1251 / 1364 |
 | [`megaflow`](../models/flow.md#megaflow) | – | 7455 | – | 4381 | 1.7x | 2609 / 3020 | 2619 / 2890 |
 | [`memflow`](../models/flow.md#memflow) | – | 7965 | – | 4004 | 2.0x | 1982 / 2488 | 1826 / 2232 |
-| [`memflow-kitti`](../models/flow.md#memflow) | – | 7970 | – | 3302 | 2.4x | 1982 / 2488 | 1668 / 2232 |
-| [`memflow-sintel`](../models/flow.md#memflow) | – | 7971 | – | 3303 | 2.4x | 1982 / 2488 | 1668 / 2232 |
+| [`memflow-kitti`](../models/flow.md#memflow) | – | 7970 | – | 3265 | 2.4x | 1982 / 2488 | 1668 / 2232 |
+| [`memflow-sintel`](../models/flow.md#memflow) | – | 7971 | – | 3262 | 2.4x | 1982 / 2488 | 1668 / 2232 |
 | [`memfof`](../models/flow.md#memfof) | – | 2253 | – | 1375 | 1.6x | 1546 / 1962 | 732 / 960 |
 | [`neuflow-v2`](../models/flow.md#neuflow_v2) | – | 417 | – | 341 | 1.2x | 2307 / 2674 | 468 / 640 |
 | [`neuflow-v2-sintel`](../models/flow.md#neuflow_v2) | – | 418 | – | 307 | 1.4x | 2307 / 2674 | 468 / 640 |
