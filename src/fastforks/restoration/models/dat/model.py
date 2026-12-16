@@ -390,12 +390,16 @@ def _channel_block(  # noqa: PLR0913 - a CUDA gate and the fp32 scores, like `_s
     *,
     mix: Callable = _interact,
     fp32_scores: bool = False,
+    blockdiag_av: bool = False,
 ) -> torch.Tensor:
     """`Adaptive_Channel_Attention.forward` with its convolutions on channels-last views (no transposed copies).
 
     `fp32_scores`: q k^T (a sum over all h * w tokens) accumulates in fp32 also under `fp16_accumulate`
     (`_split_k_scores`). An fp16 accumulator cannot add the many small products of the normalized q and k (a 512 x 512
     tile: 262144 terms, sum at most 1): DAT x4 kernels then differed from portable by up to 112 / 255 on a photo.
+    `blockdiag_av`: `attn @ v` as one GEMM of the token-major v (a strided view of the qkv output) with the heads'
+    `d x d` maps as one block-diagonal `c x c` matrix, written token-major (no permute copy). cuBLAS's per-head
+    `[d, d] @ [d, N]` on the strided v took 4.5 ms (dat-light, 256 x 256 tokens, Orin Nano), this 0.46 ms.
     """
     b, n, c = x.shape
     qkv = m.qkv(x).reshape(b, n, 3, m.num_heads, c // m.num_heads).permute(2, 0, 3, 4, 1)  # 3, b, heads, d, n
@@ -403,7 +407,13 @@ def _channel_block(  # noqa: PLR0913 - a CUDA gate and the fp32 scores, like `_s
     scores = _split_k_scores(q, k) if fp32_scores else q @ k.transpose(-2, -1)
     attn = (scores * m.temperature).softmax(dim=-1)
     del q, k
-    att = (attn @ v).permute(0, 3, 1, 2).reshape(b, n, c)
+    if blockdiag_av:
+        heads, d = attn.shape[1], attn.shape[-1]
+        bd = attn.new_zeros(b, heads, d, heads, d)
+        bd.diagonal(dim1=1, dim2=3).copy_(attn.permute(0, 2, 3, 1))
+        att = torch.bmm(qkv[2].permute(0, 3, 1, 2).reshape(b, n, c), bd.view(b, c, c).transpose(1, 2))
+    else:
+        att = (attn @ v).permute(0, 3, 1, 2).reshape(b, n, c)
     conv = m.dwconv(_image(qkv[2].permute(0, 3, 1, 2).reshape(b, n, c), h, w))
     del v, qkv, attn
     channel_map = m.channel_interaction(_image(att, h, w))
@@ -555,7 +565,7 @@ def _cuda_spatial_unfused(m: Adaptive_Spatial_Attention, x: torch.Tensor, h: int
 
 
 def _cuda_channel(m: Adaptive_Channel_Attention, x: torch.Tensor, h: int, w: int) -> torch.Tensor:
-    return _channel_block(m, x, h, w, mix=dat_interaction.interaction, fp32_scores=True)
+    return _channel_block(m, x, h, w, mix=dat_interaction.interaction, fp32_scores=True, blockdiag_av=True)
 
 
 class Kernels(Portable):
