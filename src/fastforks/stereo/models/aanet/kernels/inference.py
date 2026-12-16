@@ -37,7 +37,7 @@ from ..net.aanet import AANet
 from ..net.aggregation import AdaptiveAggregationModule
 from ..net.deform import DeformConv2d, DeformSimpleBottleneck, SimpleBottleneck
 from ..net.estimation import DisparityEstimation
-from ..net.feature import BasicBlock, BasicConv
+from ..net.feature import BasicBlock, BasicConv, FeaturePyramidNetwork
 from ..net.refinement import HourglassRefinement, StereoDRNetRefinement
 from ..net.warp import normalize_coords
 
@@ -256,6 +256,23 @@ def _aggregation_forward(self: AdaptiveAggregationModule, x: list[torch.Tensor])
     return out
 
 
+def _fpn_forward(self: FeaturePyramidNetwork, inputs: list[torch.Tensor]) -> list[torch.Tensor]:
+    """Upstream's forward; the top-down nearest x2 upsample + add as one broadcast add into the finer lateral.
+
+    Each fine pixel `(2y + a, 2x + b)` takes the coarse value at `(y, x)`: the same sums as upstream's resize then
+    add, without the full-size resized copy (channels-last nearest resize: Orin 994x1482, 17 ms of 438).
+    """
+    laterals = [conv(x) for conv, x in zip(self.lateral_convs, inputs, strict=True)]
+    for i in range(len(laterals) - 1, 0, -1):
+        fine, coarse = laterals[i - 1], laterals[i]
+        n, c, h, w = coarse.shape
+        if fine.shape[2:] == (2 * h, 2 * w):
+            fine.unflatten(3, (w, 2)).unflatten(2, (h, 2)).add_(coarse[:, :, :, None, :, None])
+        else:
+            fine += F.interpolate(coarse, scale_factor=2, mode="nearest")
+    return [conv(x) for conv, x in zip(self.fpn_convs, laterals, strict=True)]
+
+
 def prepare_kernels(net: AANet, device: torch.device, *, leaky_blocks: bool = False) -> None:
     """Turn a float32 eval `net` on `device` into the kernels network (`leaky_blocks`: see the module docstring).
 
@@ -281,6 +298,8 @@ def prepare_kernels(net: AANet, device: torch.device, *, leaky_blocks: bool = Fa
             _prepare_bottleneck(m)
         elif isinstance(m, DisparityEstimation):
             override(m, _estimation_forward)
+        elif isinstance(m, FeaturePyramidNetwork):
+            override(m, _fpn_forward)
         elif isinstance(m, StereoDRNetRefinement):
             override(m, _drnet_forward)
         elif isinstance(m, HourglassRefinement):
