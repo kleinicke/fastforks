@@ -374,7 +374,9 @@ class Engine:
         h8, w8, p = L["h8"], L["w8"], L["p8"]
         A, B, M = L["A"], L["B"], L["M"]
         cx = self.hd + self.cc  # motion features start here in A / B
-        kname = "corr_tile_c256_r4" if self.large else "corr_lookup_c128_r3"
+        # raft-small: the tiled lookup in builds that export it (Orin 1080p: 21 -> 3 ms a call; 453 -> 234 ms)
+        small = "corr_tile_c128_r3" if "corr_tile_c128_r3" in k.symbols else "corr_lookup_c128_r3"
+        kname = "corr_tile_c256_r4" if self.large else small
         raft_flow.corr_lookup(k, kname, L["f1"], L["pyr"], h8, w8, L["coords"], L["look"], W.look,
                               1.0 / math.sqrt(self.fdim))  # fmt: skip
         nc = 192 if self.large else 96

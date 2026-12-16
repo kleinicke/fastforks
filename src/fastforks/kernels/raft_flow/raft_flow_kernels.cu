@@ -499,7 +499,7 @@ extern "C" __global__ void __launch_bounds__(256) corr_lookup_c1024_r4(const __h
                                                                        float scale) {
     corr_lookup_body<1024, 4, 4, __half, false>(f1, l0, l1, l2, l3, h0, w0, coords, out, ostride, scale);
 }
-// Tiled (tensor-core) variants of the two pyramid lookups above: grid (ceil(w0 / 8), ceil(h0 / 4)), 256 threads,
+// Tiled (tensor-core) variants of the three pyramid lookups above: grid (ceil(w0 / 8), ceil(h0 / 4)), 256 threads,
 // CORR_TILE_SMEM bytes of dynamic shared memory.
 extern "C" __global__ void __launch_bounds__(256, 2) corr_tile_c1024_r4(const __half* f1, const __half* l0, const __half* l1,
                                                                       const __half* l2, const __half* l3, int h0, int w0,
@@ -512,6 +512,12 @@ extern "C" __global__ void __launch_bounds__(256, 2) corr_tile_c256_r4(const __h
                                                                      const float* coords, __half* out, int ostride,
                                                                      float scale) {
     corr_tile_body<256, 4, 4>(f1, l0, l1, l2, l3, h0, w0, coords, out, ostride, scale);
+}
+extern "C" __global__ void __launch_bounds__(256, 2) corr_tile_c128_r3(const __half* f1, const __half* l0, const __half* l1,
+                                                                     const __half* l2, const __half* l3, int h0, int w0,
+                                                                     const float* coords, __half* out, int ostride,
+                                                                     float scale) {
+    corr_tile_body<128, 3, 4>(f1, l0, l1, l2, l3, h0, w0, coords, out, ostride, scale);
 }
 // NeuFlow v2: one level, C = 128, radius 4 (81 channels); f1 is the query image's features, l0 the other image's.
 extern "C" __global__ void __launch_bounds__(256) corr_lookup_c128_r4_l1(const __half* f1, const __half* l0, int h0, int w0,
