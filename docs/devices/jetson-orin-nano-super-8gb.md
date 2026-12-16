@@ -258,7 +258,7 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | [`detr-r50-coco`](../models/detection.md#detr) | 87.8 | 42.3 | 2.1x | 261 / 320 | 180 / 218 |
 | [`dfine-m-coco`](../models/detection.md#dfine) | 68.1 | 24.3 | 2.8x | 107 / 144 | 100 / 142 |
 | [`dfine-n-coco`](../models/detection.md#dfine) | 48.9 | 9.82 | 5.0x | 69 / 92 | 41 / 90 |
-| [`dfine-s-coco`](../models/detection.md#dfine) | 54.4 | 15.8 | 3.4x | 85 / 126 | 82 / 122 |
+| [`dfine-s-coco`](../models/detection.md#dfine) | 54.4 | 16.3 | 3.3x | 85 / 126 | 82 / 122 |
 | [`grounding-dino-tiny`](../models/detection.md#grounding_dino) | 786 | 311 | 2.5x | 844 / 1118 | 847 / 1074 |
 | [`lw-detr-small-coco`](../models/detection.md#lwdetr) | 41.4 | 20.7 | 2.0x | 77 / 116 | 82 / 140 |
 | [`lw-detr-tiny-coco`](../models/detection.md#lwdetr) | 34.3 (golden fail) | 15.9 | – | – | 77 / 114 |
