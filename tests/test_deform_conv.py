@@ -97,3 +97,38 @@ def test_matches_reference(b, c, o, h, w, stride, dil, dg, modulated):  # noqa: 
     assert got.shape == ref.shape
     assert got.is_contiguous(memory_format=CL)
     torch.testing.assert_close(got.float(), ref, atol=2e-2, rtol=1e-2)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize(
+    ("c", "o", "h", "w", "dg"),
+    [(32, 32, 37, 53, 2), (16, 16, 15, 21, 2), (64, 24, 21, 29, 2), (64, 64, 33, 41, 2), (48, 40, 17, 23, 1)],
+)
+def test_narrow_tiles_match_the_base_kernel(c, o, h, w, dg):
+    """`_n32ft` / `_n64` (the narrow-layer tiles) equal the 128 x 128 kernel bit for bit."""
+    if not torch.cuda.is_available():
+        pytest.skip("needs CUDA")
+    dev = torch.device("cuda")
+    lib = dk.load(dev)
+    if "deform_conv_fwd_n64" not in lib.symbols:
+        pytest.skip("a deform_conv build without the narrow tiles")
+    g = torch.Generator(device="cpu").manual_seed(0)
+    x = torch.randn(1, c, h, w, generator=g).half().to(dev).contiguous(memory_format=CL)
+    om = (torch.randn(1, dg * 27, h, w, generator=g) * 3).half().to(dev).contiguous(memory_format=CL)
+    wt = dk.pack_weight((torch.randn(o, c, 3, 3, generator=g) / (c * 9) ** 0.5).to(dev))
+    op = wt.shape[1]
+    outs = []
+    for name, tn in (("deform_conv_fwd", dk.TN), ("deform_conv_fwd_n64", 64), ("deform_conv_fwd_n32ft", 32)):
+        if op > tn:
+            continue
+        y = torch.zeros((1, o, h, w), device=dev, dtype=torch.float16).contiguous(memory_format=CL)
+        grid = (-(-h * w // dk.TM), -(-op // tn), 1)
+        lib.launch(
+            name, grid, (256, 1, 1),
+            x, om, wt, None, None, y, 1, h, w, c, c, h, w, om.shape[1], o, op, o,
+            1, 1, 2, 2, 2, 2, 3, 3, dg, 1, 2.0, 0,
+        )  # fmt: skip
+        outs.append(y)
+    assert len(outs) >= 2
+    for y in outs[1:]:
+        assert torch.equal(y, outs[0])

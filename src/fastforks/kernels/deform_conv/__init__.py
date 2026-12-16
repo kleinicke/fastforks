@@ -6,20 +6,47 @@ is a runtime argument (nothing is compiled or tuned per input size).
 
 from __future__ import annotations
 
+import functools
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import torch
 
 from fastforks._core.kernels import cubin_library
 
+if TYPE_CHECKING:
+    from fastforks._core.kernels import CubinModule
+
 # p: pointer, i: int32, l: int64, f: float32 (must match the extern "C" kernel in deform_conv.cu)
 _ARGS = "pppppp" + "i" * 21 + "fi"
-SIGNATURES = {"deform_conv_fwd": _ARGS, "deform_conv_fwd_n256": _ARGS, "upsum_act": "ppppp" + "i" * 11 + "f"}
+SIGNATURES = {
+    "deform_conv_fwd": _ARGS,
+    "deform_conv_fwd_n256": _ARGS,
+    **{f"deform_conv_fwd_{v}": _ARGS for v in ("n32ft", "n64")},
+    "upsum_act": "ppppp" + "i" * 11 + "f",
+}
 TM, TN = 128, 128  # output pixels / channels per block (`_n256`, O > 128: 64 x 256, each pixel sampled once)
 DG_MAX = 4
 ACT_NONE, ACT_RELU = 0, 1
 
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
+
+
+@functools.cache
+def _integrated(device: torch.device) -> bool:
+    return bool(torch.cuda.get_device_properties(device).is_integrated)
+
+
+def _variant(lib: CubinModule, device: torch.device, op: int, c: int) -> tuple[str, int, int]:
+    """The kernel and its block tile (pixels, channels) for `op` padded output and `c` input channels."""
+    if op > TN and "deform_conv_fwd_n256" in lib.symbols:  # builds before it: the 128 x 128 kernel
+        return "deform_conv_fwd_n256", TM // 2, 2 * TN
+    if _integrated(device) and "deform_conv_fwd_n64" in lib.symbols:  # narrow tiles, measured on the Orin only
+        if op <= 32 and c <= 32:  # noqa: PLR2004 - the n32ft tile; FT pays off at a few vectors per pixel
+            return "deform_conv_fwd_n32ft", TM, 32
+        if op <= 64:  # noqa: PLR2004 - the n64 tile
+            return "deform_conv_fwd_n64", TM, 64
+    return "deform_conv_fwd", TM, TN
 
 
 def pack_weight(w: torch.Tensor) -> torch.Tensor:
@@ -110,11 +137,10 @@ def deform_conv(  # noqa: PLR0913, PLR0917 - conv geometry and epilogue
     y = torch.empty((b, out_channels, ho, wo), device=x.device, dtype=torch.float16, memory_format=torch.channels_last)
     if y.numel():
         lib = load(x.device)
-        wide = op > TN and "deform_conv_fwd_n256" in lib.symbols  # builds before it: the 128 x 128 kernel
-        tm, tn = (TM // 2, 2 * TN) if wide else (TM, TN)
+        name, tm, tn = _variant(lib, x.device, op, c)
         grid = (-(-b * ho * wo // tm), -(-op // tn), 1)
         lib.launch(
-            "deform_conv_fwd_n256" if wide else "deform_conv_fwd", grid, (256, 1, 1),
+            name, grid, (256, 1, 1),
             x, om, w, s, t, y, b, h, wd, c, xps, ho, wo, omps, out_channels, op, out_channels,
             *stride, *padding, *dilation, kh, kw, dg,
             int(mask_scale is not None), float(mask_scale or 0.0), act,

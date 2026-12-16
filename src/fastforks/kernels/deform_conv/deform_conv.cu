@@ -26,6 +26,10 @@ using namespace nvcuda;
 // 8 warps as WM rows x 8 / WM columns of warp tiles of 16 * FR pixels x 16 * FC channels: block tile TM x TN =
 // 16 * FR * WM x 16 * FC * 8 / WM. deform_conv_fwd: 128 x 128 (8 x 1 warps of 16 x 128); deform_conv_fwd_n256:
 // 64 x 256 (2 x 4 warps of 32 x 64: each pixel sampled once for 256 output channels, 6 fragment loads per 8 MMAs).
+// deform_conv_fwd_n64 / _n32ft: 128 x 64 / 128 x 32 for narrow layers (Orin: 128 x 128 blocks with 32 or 64 output
+// channels use 43 KB of shared memory for a quarter / half of the MMAs; 32 x 32 at 1056 x 1536 74 -> 43 ms). FT
+// ("fused taps"): each sampling thread derives its pixel's corners itself instead of a shared tap table and its
+// barrier (faster at C <= 32, where a pixel's channels are a few vectors; bit-identical either way).
 #define KC 32
 #define NT 256
 #define DGMAX 4
@@ -46,13 +50,52 @@ __device__ __forceinline__ void fma8(float* acc, uint4 v, float wt) {
   }
 }
 
+// the bilinear corners and weights (times the mask) of pixel p, deformable group g, tap `tap`
+__device__ __forceinline__ Tap make_tap(const __half* __restrict__ om, long long p, long long P, int g, int tap, int K,
+                                        int H, int W, int Ho, int Wo, int omps, int sh, int sw, int ph, int pw, int dh,
+                                        int dw, int kw, int dg, int modulated, float mscale) {
+  const int ki = tap / kw, kj = tap - ki * kw;
+  Tap tp;
+#pragma unroll
+  for (int q = 0; q < 4; ++q) {
+    tp.i[q] = 0;
+    tp.w[q] = 0.f;
+  }
+  if (p < P) {
+    const int wo = (int)(p % Wo);
+    const long long r = p / Wo;
+    const int ho = (int)(r % Ho);
+    const int b = (int)(r / Ho);
+    const __half* o = om + p * omps;
+    const float dy = __half2float(o[(g * K + tap) * 2]);
+    const float dx = __half2float(o[(g * K + tap) * 2 + 1]);
+    float m = 1.f;
+    if (modulated) m = mscale / (1.f + __expf(-__half2float(o[dg * 2 * K + g * K + tap])));
+    const float py = fminf(fmaxf((float)(ho * sh - ph + ki * dh) + dy, -2.f), (float)H + 1.f);
+    const float px = fminf(fmaxf((float)(wo * sw - pw + kj * dw) + dx, -2.f), (float)W + 1.f);
+    const float fy = floorf(py), fx = floorf(px);
+    const int y0 = (int)fy, x0 = (int)fx;
+    const float ly = py - fy, lx = px - fx;
+    const float wy[2] = {1.f - ly, ly}, wx[2] = {1.f - lx, lx};
+#pragma unroll
+    for (int q = 0; q < 4; ++q) {
+      const int yy = y0 + (q >> 1), xx = x0 + (q & 1);
+      if (yy >= 0 && yy < H && xx >= 0 && xx < W) {
+        tp.i[q] = (b * H + yy) * W + xx;
+        tp.w[q] = wy[q >> 1] * wx[q & 1] * m;
+      }
+    }
+  }
+  return tp;
+}
+
 template <int TM, int TN>
 struct Tiles {
   __half a[TM * LDA];
   __half b[KC * (TN + 8)];
 };
 
-template <int WM, int FR, int FC>
+template <int WM, int FR, int FC, bool FT>
 __device__ __forceinline__ void deform_conv_body(
     const __half* __restrict__ x, const __half* __restrict__ om, const __half* __restrict__ w,
     const float* __restrict__ s, const float* __restrict__ t, __half* __restrict__ y, int B, int H, int W, int C,
@@ -60,7 +103,7 @@ __device__ __forceinline__ void deform_conv_body(
     int kw, int dg, int modulated, float mscale, int act) {
   constexpr int TM = 16 * FR * WM, TN = 16 * FC * (8 / WM), LDB = TN + 8;
   __shared__ __align__(32) Tiles<TM, TN> sm;
-  __shared__ Tap taps[TM * DGMAX];
+  __shared__ Tap taps[FT ? 1 : TM * DGMAX];  // FT: each sampling thread derives its taps itself
   __shared__ __align__(32) float stage[8][16 * 16];
 
   const int K = kh * kw;
@@ -80,43 +123,13 @@ __device__ __forceinline__ void deform_conv_body(
     for (int j = 0; j < FC; ++j) wmma::fill_fragment(acc[r][j], 0.f);
 
   for (int tap = 0; tap < K; ++tap) {
-    __syncthreads();
-    const int ki = tap / kw, kj = tap - ki * kw;
-    for (int e = threadIdx.x; e < TM * dg; e += NT) {
-      const int pl = e / dg, g = e - pl * dg;
-      const long long p = p0 + pl;
-      Tap tp;
-#pragma unroll
-      for (int q = 0; q < 4; ++q) {
-        tp.i[q] = 0;
-        tp.w[q] = 0.f;
+    if (!FT) {
+      __syncthreads();
+      for (int e = threadIdx.x; e < TM * dg; e += NT) {
+        const int pl = e / dg, g = e - pl * dg;
+        taps[pl * DGMAX + g] = make_tap(om, p0 + pl, P, g, tap, K, H, W, Ho, Wo, omps, sh, sw, ph, pw, dh, dw, kw, dg,
+                                        modulated, mscale);
       }
-      if (p < P) {
-        const int wo = (int)(p % Wo);
-        const long long r = p / Wo;
-        const int ho = (int)(r % Ho);
-        const int b = (int)(r / Ho);
-        const __half* o = om + p * omps;
-        const float dy = __half2float(o[(g * K + tap) * 2]);
-        const float dx = __half2float(o[(g * K + tap) * 2 + 1]);
-        float m = 1.f;
-        if (modulated) m = mscale / (1.f + __expf(-__half2float(o[dg * 2 * K + g * K + tap])));
-        const float py = fminf(fmaxf((float)(ho * sh - ph + ki * dh) + dy, -2.f), (float)H + 1.f);
-        const float px = fminf(fmaxf((float)(wo * sw - pw + kj * dw) + dx, -2.f), (float)W + 1.f);
-        const float fy = floorf(py), fx = floorf(px);
-        const int y0 = (int)fy, x0 = (int)fx;
-        const float ly = py - fy, lx = px - fx;
-        const float wy[2] = {1.f - ly, ly}, wx[2] = {1.f - lx, lx};
-#pragma unroll
-        for (int q = 0; q < 4; ++q) {
-          const int yy = y0 + (q >> 1), xx = x0 + (q & 1);
-          if (yy >= 0 && yy < H && xx >= 0 && xx < W) {
-            tp.i[q] = (b * H + yy) * W + xx;
-            tp.w[q] = wy[q >> 1] * wx[q & 1] * m;
-          }
-        }
-      }
-      taps[pl * DGMAX + g] = tp;
     }
 
     for (int c0 = 0; c0 < C; c0 += KC) {
@@ -126,7 +139,9 @@ __device__ __forceinline__ void deform_conv_body(
       for (int e = threadIdx.x; e < TM * nv; e += NT) {
         const int pl = e / nv, v = e - pl * nv;
         const int c = c0 + v * 8;
-        const Tap tp = taps[pl * DGMAX + c / cg];
+        const Tap tp = FT ? make_tap(om, p0 + pl, P, c / cg, tap, K, H, W, Ho, Wo, omps, sh, sw, ph, pw, dh, dw, kw, dg,
+                                     modulated, mscale)
+                          : taps[pl * DGMAX + c / cg];
         float a8[8] = {0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f};
 #pragma unroll
         for (int q = 0; q < 4; ++q)
@@ -206,8 +221,10 @@ __device__ __forceinline__ void deform_conv_body(
 #define DEFORM_PASS \
   x, om, w, s, t, y, B, H, W, C, xps, Ho, Wo, omps, O, Op, yps, sh, sw, ph, pw, dh, dw, kh, kw, dg, modulated, mscale, act
 
-extern "C" __global__ void __launch_bounds__(NT) deform_conv_fwd(DEFORM_ARGS) { deform_conv_body<8, 1, 8>(DEFORM_PASS); }
-extern "C" __global__ void __launch_bounds__(NT) deform_conv_fwd_n256(DEFORM_ARGS) { deform_conv_body<2, 2, 4>(DEFORM_PASS); }
+extern "C" __global__ void __launch_bounds__(NT) deform_conv_fwd(DEFORM_ARGS) { deform_conv_body<8, 1, 8, false>(DEFORM_PASS); }
+extern "C" __global__ void __launch_bounds__(NT) deform_conv_fwd_n256(DEFORM_ARGS) { deform_conv_body<2, 2, 4, false>(DEFORM_PASS); }
+extern "C" __global__ void __launch_bounds__(NT) deform_conv_fwd_n32ft(DEFORM_ARGS) { deform_conv_body<8, 1, 2, true>(DEFORM_PASS); }
+extern "C" __global__ void __launch_bounds__(NT) deform_conv_fwd_n64(DEFORM_ARGS) { deform_conv_body<8, 1, 4, false>(DEFORM_PASS); }
 
 // AANet's adaptive cross-scale fusion for one output scale: y = act(x + up(e1) + up(e2) + up(e3)), the terms added
 // in that order in float32 and rounded to fp16 once (upstream: an fp16 bilinear upsample, an fp16 add per term and an
