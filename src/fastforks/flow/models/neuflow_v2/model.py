@@ -8,11 +8,12 @@ from typing import TYPE_CHECKING
 import torch
 
 from fastforks._core.checkpoint import check_fits
+from fastforks._core.patch import override
 from fastforks.flow._runner import Forward, Runner
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 
-from .net import NeuFlow
+from .net import ConvBlock, NeuFlow
 from .params import Params
 
 if TYPE_CHECKING:
@@ -70,6 +71,24 @@ def _kernel_lookup(k: CubinModule, features: torch.Tensor) -> Callable[[torch.Te
     return single_level_lookup(k, *features.chunk(2, dim=0))
 
 
+def _norm_act(block: ConvBlock, norm: torch.nn.BatchNorm2d, x: torch.Tensor) -> torch.Tensor:
+    from fastforks.kernels import flow_upsample  # noqa: PLC0415 - kernels only
+
+    if (y := flow_upsample.bn_leaky_(x, norm, block.relu.negative_slope)) is not None:
+        return y
+    return block.relu(norm(x))  # older builds, other layouts
+
+
+def _conv_block(block: ConvBlock, x: torch.Tensor) -> torch.Tensor:
+    """Upstream `ConvBlock.forward` with each BatchNorm and LeakyReLU as one in-place pass (`flow_upsample.bn_leaky_`).
+
+    Orin 1080p: cuDNN's channels-last inference batch norm and torch's activation are two passes over the backbone's
+    largest maps.
+    """
+    x = _norm_act(block, block.norm1, block.conv1(x))
+    return _norm_act(block, block.norm2, block.conv2(x))
+
+
 _GRAPH_PIXELS = 1_000_000  # fixed: batch x padded H x W; launch-bound up to 544x960, 720x1280 still gains 6 %
 _GRAPHS = 2  # fixed: graph cache policy
 
@@ -89,6 +108,10 @@ class Kernels(Portable):
         from fastforks.kernels import raft_flow  # noqa: PLC0415 - needs the kernel library
 
         self.net.correlate = functools.partial(_kernel_lookup, raft_flow.load(ctx.device))
+        if self.net.fp16:
+            for block in self.net.modules():
+                if isinstance(block, ConvBlock):
+                    override(block, _conv_block)
         self._graphs = SmallShapeGraphs(self._run, pixels=_GRAPH_PIXELS, graphs=_GRAPHS, enabled=ctx.params.cuda_graphs)
 
     def _run(self, image1: torch.Tensor, image2: torch.Tensor) -> torch.Tensor:

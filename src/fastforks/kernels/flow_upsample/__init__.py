@@ -6,7 +6,13 @@ import torch
 
 from fastforks._core.kernels import cubin_library, linear
 
-SIGNATURES = {"convex": "pppiiil", "broad_attn_h8i4d4": "ppppi", "gru_gate": "ppppplii", "gru_blend": "pppppplii"}
+SIGNATURES = {
+    "convex": "pppiiil",
+    "broad_attn_h8i4d4": "ppppi",
+    "gru_gate": "ppppplii",
+    "gru_blend": "pppppplii",
+    "bn_leaky_cl": "ppplif",
+}
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 
 
@@ -117,3 +123,37 @@ def gru_blend(
         hx.shape[1] if hx is not None else 0,
     )
     return out
+
+
+def bn_leaky_(x: torch.Tensor, norm: torch.nn.BatchNorm2d, slope: float) -> torch.Tensor | None:
+    """`leaky_relu(norm(x), slope)` in place for an inference BatchNorm over a channels-last fp16 map.
+
+    None where the kernel does not apply (older builds, other layouts, training-mode norms).
+    """
+    c = x.shape[1] if x.dim() == 4 else 0  # noqa: PLR2004 - NCHW
+    if not (
+        c
+        and x.is_cuda
+        and x.dtype == torch.float16
+        and x.is_contiguous(memory_format=torch.channels_last)
+        and c % 8 == 0
+        and x.data_ptr() % 16 == 0
+        and not norm.training
+        and norm.running_mean is not None
+        and norm.running_var is not None
+        and norm.weight is not None
+        and norm.bias is not None
+    ):
+        return None
+    library = load(x.device)
+    if "bn_leaky_cl" not in library.symbols:
+        return None
+    folded = norm.__dict__.get("_folded")
+    if folded is None:
+        scale = (norm.weight.float() / torch.sqrt(norm.running_var.float() + norm.eps)).contiguous()
+        folded = norm.__dict__["_folded"] = (
+            scale,
+            (norm.bias.float() - norm.running_mean.float() * scale).contiguous(),
+        )
+    library.launch("bn_leaky_cl", *linear(x.numel() // 8), x, *folded, x.numel() // 8, c, slope)
+    return x

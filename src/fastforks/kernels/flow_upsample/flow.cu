@@ -133,3 +133,23 @@ extern "C" __global__ void gru_blend(const __half* __restrict__ q, const __half*
         }
     }
 }
+
+// Inference BatchNorm and LeakyReLU in place over a channels-last fp16 map (NeuFlow v2's backbone ConvBlocks): one
+// pass instead of cuDNN's batch norm and torch's activation. The BatchNorm output is rounded to fp16 as cuDNN writes
+// it, then the activation `x > 0 ? x : x * slope` in float, rounded again, as torch's leaky_relu.
+// x [N, H, W, C] contiguous (channels-last), C % 8 == 0; scale = w / sqrt(var + eps), shift = b - mean * scale.
+extern "C" __global__ void bn_leaky_cl(__half* __restrict__ x, const float* __restrict__ scale,
+                                       const float* __restrict__ shift, long long vectors, int C, float slope) {
+    for (long long i = (long long)blockIdx.x * blockDim.x + threadIdx.x; i < vectors;
+         i += (long long)gridDim.x * blockDim.x) {
+        int c0 = (int)((i * 8) % C);
+        uint4 raw = reinterpret_cast<uint4*>(x)[i];
+        __half* h = reinterpret_cast<__half*>(&raw);
+#pragma unroll
+        for (int j = 0; j < 8; ++j) {
+            float v = __half2float(__float2half(fmaf(__half2float(h[j]), scale[c0 + j], shift[c0 + j])));
+            h[j] = __float2half(v > 0.f ? v : v * slope);
+        }
+        reinterpret_cast<uint4*>(x)[i] = raw;
+    }
+}
