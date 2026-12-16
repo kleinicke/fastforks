@@ -11,7 +11,7 @@
 | software | JetPack 6 (L4T 36.4.7), torch 2.11, CUDA 12.6 kernels, cuDNN 9.3 |
 | torch (rows) | 2.11.0 |
 | measured | 2026-12-13 to 2026-12-16 |
-| rows | 533 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
+| rows | 544 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -126,6 +126,7 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | [`pplcnet-doc-ori`](../models/classification.md#pplcnet) | 9.92 | 1.78 | 5.6x | 15 / 28 | 16 / 52 |
 | [`regnety_160.tv2_in1k`](../models/classification.md#regnet) | 35.2 | 10.0 | 3.5x | 192 / 244 | 179 / 274 |
 | [`repvit_m0_9.dist_300e_in1k`](../models/classification.md#repvit) | 25.9 | 2.95 | 8.8x | 22 / 36 | 22 / 40 |
+| [`repvit_m0_9.dist_450e_in1k`](../models/classification.md#repvit) | 25.8 | 16.5 | 1.6x | 22 / 36 | 21 / 36 |
 | [`resnet18.tv_in1k`](../models/classification.md#resnet) | 7.22 | 2.29 | 3.2x | 38 / 74 | 35 / 98 |
 | [`shufflenet_v2_x1_0.tv_in1k`](../models/classification.md#shufflenetv2) | 17.9 | 3.15 | 5.7x | 16 / 28 | 32 / 58 |
 | [`shvit_s1.in1k`](../models/classification.md#shvit) | 29.0 (golden fail) | 2.48 | – | – | 24 / 46 |
@@ -330,12 +331,15 @@ Note: the card has no kernels mode.
 
 | model | time (ms): portable fp16 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, allocated / reserved, fastest dtype): portable | kernels |
 |---|---|---|---|---|---|
+| [`dwpose-t`](../models/pose.md#rtmpose) | 25.7 | 15.4 | 1.7x | 81 / 118 | 85 / 112 |
 | [`hrnet-w32`](../models/pose.md#hrnet) | 117 | 59.7 | 2.0x | 196 / 240 | 161 / 224 |
 | [`retinaface-mobilenet0.25`](../models/pose.md#retinaface) | 20.9 | 15.9 | 1.3x | 86 / 106 | 106 / 126 |
 | [`retinaface-resnet50`](../models/pose.md#retinaface) | 152 | 79.1 | 1.9x | 411 / 456 | 384 / 476 |
 | [`rf-detr-keypoint-preview`](../models/pose.md#rfdetr_keypoint) | 71.8 | 46.1 | 1.6x | 153 / 194 | 153 / 218 |
 | [`rtmo-s`](../models/pose.md#rtmo) | 30.2 | 16.2 | 1.9x | 120 / 160 | 81 / 130 |
 | [`rtmo-t`](../models/pose.md#rtmo) | 30.7 (golden fail) | 10.5 (golden fail) | – | – | – |
+| [`rtmpose-s`](../models/pose.md#rtmpose) | 26.0 | 14.0 | 1.8x | 90 / 122 | 88 / 120 |
+| [`rtmpose-s-halpe26`](../models/pose.md#rtmpose) | 26.1 | 14.1 | 1.8x | 91 / 110 | 90 / 108 |
 | [`rtmpose-t`](../models/pose.md#rtmpose) | 23.1 | 13.5 | 1.7x | 77 / 94 | 82 / 94 |
 | [`rtmpose-t-face6`](../models/pose.md#rtmpose) | 31.2 | 18.7 | 1.7x | 94 / 112 | 98 / 118 |
 | [`rtmpose-t-halpe26`](../models/pose.md#rtmpose) | 23.6 | 13.6 | 1.7x | 78 / 94 | 82 / 94 |
@@ -356,6 +360,7 @@ Note: the card has no kernels mode.
 | [`dinov3-convnext-tiny`](../models/features.md#dinov3_convnext) | 13.9 | 9.65 | 1.4x | 70 / 90 | 71 / 90 |
 | [`dinov3-vits16`](../models/features.md#dinov3) | 16.6 | 12.4 | 1.3x | 54 / 68 | 44 / 46 |
 | [`pe-core-t16-384`](../models/features.md#perception_encoder) | 22.3 | 2.98 | 7.5x | 24 / 44 | 24 / 42 |
+| [`pe-spatial-t16-512`](../models/features.md#perception_encoder) | 20.7 | 17.0 | 1.2x | 23 / 42 | 23 / 36 |
 | [`siglip2-b16-256`](../models/features.md#siglip2) | 16.0 | 8.42 | 1.9x | 205 / 368 | 200 / 232 |
 | [`tipsv2-b14`](../models/features.md#tipsv2) | 13.4 | 10.8 | 1.2x | 187 / 206 | 190 / 232 |
 | [`vjepa2-vitl-fpc64-256`](../models/features.md#vjepa2) | 41.9 | 32.1 | 1.3x | 599 / 628 | 595 / 628 |
@@ -433,17 +438,17 @@ Note: the card has no kernels mode.
 | [`flowformer-small-chairs`](../models/flow.md#flowformer) | 77061 | – | 10829 | – | 7.1x | 1679 / 4486 | 1190 / 1776 |
 | [`flowseek-t`](../models/flow.md#flowseek) | – | 2303 | – | 1249 | 1.8x | 2132 / 2674 | 744 / 1216 |
 | [`gmflow-scale1-mixdata`](../models/flow.md#gmflow) | – | 2452 | – | 1265 | 1.9x | 1935 / 2538 | 556 / 650 |
-| [`gmflow-scale1-things`](../models/flow.md#gmflow) | – | 9187 | – | 1266 | 7.3x | 4245 / 4576 | 556 / 650 |
-| [`gmflow-scale2-mixdata`](../models/flow.md#gmflow) | – | 5553 | – | 3352 | 1.7x | 2815 / 2968 | 1267 / 1684 |
-| [`gmflow-scale2-sintel`](../models/flow.md#gmflow) | – | 5548 | – | 3350 | 1.7x | 2815 / 3558 | 1267 / 1684 |
-| [`gmflow-scale2-things`](../models/flow.md#gmflow) | – | 5550 | – | 3350 | 1.7x | 2815 / 3558 | 1267 / 1684 |
+| [`gmflow-scale1-things`](../models/flow.md#gmflow) | – | 2452 | – | 1266 | 1.9x | 1935 / 2538 | 556 / 650 |
+| [`gmflow-scale2-mixdata`](../models/flow.md#gmflow) | – | 5553 | – | 2892 | 1.9x | 2815 / 2968 | 1267 / 1428 |
+| [`gmflow-scale2-sintel`](../models/flow.md#gmflow) | – | 5548 | – | 2892 | 1.9x | 2815 / 3558 | 1267 / 1428 |
+| [`gmflow-scale2-things`](../models/flow.md#gmflow) | – | 5550 | – | 2891 | 1.9x | 2815 / 3558 | 1267 / 1428 |
 | [`megaflow`](../models/flow.md#megaflow) | – | 7455 | – | 4381 | 1.7x | 2609 / 3020 | 2619 / 2890 |
 | [`memflow`](../models/flow.md#memflow) | – | 7965 | – | 4004 | 2.0x | 1982 / 2488 | 1826 / 2232 |
 | [`memfof`](../models/flow.md#memfof) | – | 2253 | – | 1375 | 1.6x | 1546 / 1962 | 732 / 960 |
 | [`neuflow-v2`](../models/flow.md#neuflow_v2) | – | 417 | – | 341 | 1.2x | 2307 / 2674 | 468 / 640 |
 | [`raft-large`](../models/flow.md#raft) | – | 3061 | – | 461 | 6.6x | 1890 / 2260 | 330 / 354 |
-| [`raft-large-kitti`](../models/flow.md#raft) | – | 3061 | – | 1052 | 2.9x | 1890 / 2260 | 330 / 354 |
-| [`raft-large-things`](../models/flow.md#raft) | – | 3063 | – | – | – | 1890 / 2260 | – |
+| [`raft-large-kitti`](../models/flow.md#raft) | – | 3061 | – | 459 | 6.7x | 1890 / 2260 | 330 / 354 |
+| [`raft-large-things`](../models/flow.md#raft) | – | 3063 | – | 461 | 6.6x | 1890 / 2260 | 330 / 354 |
 | [`raft-small`](../models/flow.md#raft) | – | 1386 | – | 454 | 3.1x | 1787 / 1964 | 208 / 220 |
 | [`recover-cx`](../models/flow.md#recover) | – | 710 | – | 478 | 1.5x | 716 / 1000 | 575 / 690 |
 | [`sea-raft-m`](../models/flow.md#sea_raft) | – | 1594 | – | 513 | 3.1x | 2004 / 2590 | 335 / 398 |
