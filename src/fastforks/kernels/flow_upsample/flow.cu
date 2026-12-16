@@ -1,3 +1,4 @@
+#include <cuda_fp16.h>
 #include <stdint.h>
 #include <math.h>
 
@@ -34,4 +35,63 @@ extern "C" __global__ void convex(const float* flow, const float* mask, float* o
         out[i+b*out_plane]=vx;
         out[i+(b+1)*out_plane]=vy;
     }
+}
+
+// FlowFormer's broad attention (`BroadMultiHeadAttention`, the Small model: 8 heads of 4 channels, 4 latent tokens):
+// for each map n, out[n, i, h 4 + d] = sum_j softmax_j(s[n, j, h, i]) v[n, j, h 4 + d] with s = k[n, j, h 4 + :] . qs[h, :, i]
+// (qs: the scaled queries, fp16 values). Torch's path (a GEMM, a dim-1 softmax and an einsum with three permuted
+// copies) is mirrored in its roundings: the scores and the probabilities are rounded to fp16, sums in fp32.
+// k, v [n, J, 32] fp16 contiguous (J <= BA_MAX_J); qs [32 (h, i)][4] fp32; out [n, 4, 32] fp16. One block of 256 per map.
+#define BA_MAX_J 512
+extern "C" __global__ void __launch_bounds__(256) broad_attn_h8i4d4(const __half* __restrict__ k, const __half* __restrict__ v,
+                                                                    const float* __restrict__ qs, __half* __restrict__ out,
+                                                                    int J) {
+    __shared__ __half s[BA_MAX_J][32];
+    __shared__ float col_max[32], col_sum[32], q[32][4];
+    const int n = blockIdx.x, t = threadIdx.x, lane = t & 31, warp = t >> 5;
+    const __half* kn = k + (long long)n * J * 32;
+    const __half* vn = v + (long long)n * J * 32;
+    if (t < 128) q[t >> 2][t & 3] = qs[t];
+    __syncthreads();
+    for (int j = t; j < J; j += 256) {
+        __align__(16) __half kr[32];
+#pragma unroll
+        for (int u = 0; u < 4; ++u) reinterpret_cast<uint4*>(kr)[u] = __ldg(reinterpret_cast<const uint4*>(kn + j * 32) + u);
+#pragma unroll
+        for (int c = 0; c < 32; ++c) {  // c = h 4 + i
+            int h = c >> 2;
+            float acc = 0.f;
+#pragma unroll
+            for (int d = 0; d < 4; ++d) acc = fmaf(__half2float(kr[h * 4 + d]), q[c][d], acc);
+            s[j][c] = __float2half(acc);
+        }
+    }
+    __syncthreads();
+    // column statistics: warp w takes columns 4 w .. 4 w + 3
+#pragma unroll
+    for (int u = 0; u < 4; ++u) {
+        int c = warp * 4 + u;
+        float m = -INFINITY;
+        for (int j = lane; j < J; j += 32) m = fmaxf(m, __half2float(s[j][c]));
+        for (int o = 16; o > 0; o >>= 1) m = fmaxf(m, __shfl_xor_sync(0xffffffffu, m, o));
+        float sum = 0.f;
+        for (int j = lane; j < J; j += 32) sum += expf(__half2float(s[j][c]) - m);
+        for (int o = 16; o > 0; o >>= 1) sum += __shfl_xor_sync(0xffffffffu, sum, o);
+        if (lane == 0) { col_max[c] = m; col_sum[c] = sum; }
+    }
+    __syncthreads();
+    // the probabilities in place, fp16 as torch's softmax writes them
+    for (int e = t; e < J * 32; e += 256) {
+        int c = e & 31;
+        s[e >> 5][c] = __float2half(expf(__half2float(s[e >> 5][c]) - col_max[c]) / col_sum[c]);
+    }
+    __syncthreads();
+    // outputs: o = (i, h, d), 128 of them, two threads each (even / odd j)
+    const int o = t >> 1, half_id = t & 1;
+    const int i = o >> 5, ch = o & 31, h = ch >> 2;
+    const int c = h * 4 + i;
+    float acc = 0.f;
+    for (int j = half_id; j < J; j += 2) acc = fmaf(__half2float(s[j][c]), __half2float(vn[j * 32 + ch]), acc);
+    acc += __shfl_xor_sync(0xffffffffu, acc, 1);
+    if (!half_id) out[(long long)n * 128 + i * 32 + ch] = __float2half(acc);
 }

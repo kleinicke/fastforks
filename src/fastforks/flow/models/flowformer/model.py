@@ -491,10 +491,17 @@ def _broad_attention(att: BroadMultiHeadAttention, q: torch.Tensor, k: torch.Ten
 
     The scores of every head and token are one GEMM of the keys `[B J, C]` with the block-diagonal `[C, heads I]`
     matrix of the scaled per-head queries (the Small model's heads are 4 wide: the batched per-head einsum and SDPA,
-    which pads them to 8, were slower). 1080p, float16 chunk of 1024 maps: 3.2 -> 1.9 ms.
+    which pads them to 8, were slower). 1080p, float16 chunk of 1024 maps: 3.2 -> 1.9 ms. With `flow_upsample`'s
+    `broad_attention` the scores, their softmax over the patches and the weighted sum are one pass per map, rounded
+    as here (Orin, 1024 maps: 17.0 -> 4.8 ms).
     """
     heads, n, j = att.heads, k.shape[0], k.shape[1]
     tokens, d = q.shape[1], q.shape[-1] // heads
+    if (heads, tokens, d) == (8, 4, 4) and q.dtype == torch.float16:  # the Small model: one pass (`flow_upsample`)
+        qs = (q[0].view(tokens, heads, d).permute(1, 0, 2) * att.scale).float().reshape(heads * tokens, d)
+        out = flow_upsample.broad_attention(qs.contiguous(), k.contiguous(), v.contiguous())
+        if out is not None:  # older builds: the GEMM path below
+            return out
     w = torch.block_diag(*(q[0].view(tokens, heads, d).permute(1, 2, 0) * att.scale))  # [heads d, heads I]
     scores = torch.matmul(k.reshape(n * j, -1), w).view(n, j, heads, tokens)
     out = torch.einsum("njhi,njhd->nihd", scores.softmax(1), v.view(n, j, heads, d))
