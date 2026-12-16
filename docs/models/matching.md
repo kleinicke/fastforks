@@ -326,7 +326,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/davnords/loma/blob/ecc947d44ddc9d50387e887bbedc743d65ffac00/README.md#license ; https://github.com/Parskatt/dad/blob/41b9e86a1a3ae52128485cc1094aa4952ef489ba/LICENSE ; https://github.com/Parskatt/DeDoDe/blob/6d156183f4dc84cd704ae779eebc8350995c5b06/README.md#license
 - Training data: MegaDepth (Internet photo collections with SfM / MVS depth) (Matcher: MegaDepth (paper); DaD: MegaDepth-based distillation (DaD paper); DeDoDe-G descriptor: MegaDepth; B, L, G and R include frozen DINOv2 (LVD-142M). B64 and B128 use VGG descriptors.)
 - Options: `max_keypoints` = 2048 (>= 1), `long_side` = 1024 (>= 16), `size` = 784 (>= 56)
-- Kernel libraries: `loma_descriptor`, `igev`, `cutlass_conv`, `cudnn_hacc`, `seg_up`
+- Kernel libraries: `loma_descriptor`, `igev`, `cutlass_conv`, `cudnn_hacc`, `seg_up`, `fastbb` (linux:sm_120), `dpt_fused` (linux:sm_120)
 - Variants: `loma-b`, `loma-b64`, `loma-b128`, `loma-l`, `loma-g`, `loma-r`
 - Public TensorRT export is unavailable for `loma-b` (the bundled BF16 build reduces relative pose AUC@5 by 9.87 points on 50 MegaDepth pairs; use ONNX export and a separate engine build).
 - Outputs: keypoints1, keypoints2, pairs, scores
@@ -391,15 +391,16 @@ CPU, float32: max |diff| <= 0.011 vs the original. GPU, portable bfloat16 and ke
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `loma-b` | 0.00655 / 0.3415 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `loma_descriptor@a249ce2993af:sm_120` |
-| `loma-b64` | 0.00728 / 0.37323 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `loma_descriptor@a249ce2993af:sm_120` |
-| `loma-b128` | 0.00655 / 0.3415 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `loma_descriptor@a249ce2993af:sm_120` |
-| `loma-l` | 0.00655 / 0.3415 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `loma_descriptor@a249ce2993af:sm_120` |
-| `loma-g` | 0.00655 / 0.3415 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `loma_descriptor@a249ce2993af:sm_120` |
-| `loma-r` | 0.00655 / 0.3415 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `loma_descriptor@a249ce2993af:sm_120` |
+| `loma-b` | 0.00667 / 0.35388 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `igev@9e0975f1e04d:sm_120`, `loma_descriptor@a249ce2993af:sm_120`, `seg_up@3e44e71200cd:sm_120` |
+| `loma-b64` | 0.00749 / 0.38179 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `loma_descriptor@a249ce2993af:sm_120`, `seg_up@3e44e71200cd:sm_120` |
+| `loma-b128` | 0.00667 / 0.35388 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `igev@9e0975f1e04d:sm_120`, `loma_descriptor@a249ce2993af:sm_120`, `seg_up@3e44e71200cd:sm_120` |
+| `loma-l` | 0.00667 / 0.35388 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `igev@9e0975f1e04d:sm_120`, `loma_descriptor@a249ce2993af:sm_120`, `seg_up@3e44e71200cd:sm_120` |
+| `loma-g` | 0.00667 / 0.35388 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `igev@9e0975f1e04d:sm_120`, `loma_descriptor@a249ce2993af:sm_120`, `seg_up@3e44e71200cd:sm_120` |
+| `loma-r` | 0.00667 / 0.35388 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `igev@9e0975f1e04d:sm_120`, `loma_descriptor@a249ce2993af:sm_120`, `seg_up@3e44e71200cd:sm_120` |
 
 ### Limitations
 
+- On Linux SM120 GPUs, the kernels backend runs the DINOv2 descriptor of B, G, L and R with shared fused transformer blocks. Rounding can change individual matches.
 - The standalone B and L BF16 TensorRT engines at 768 x 1024 were compared on ten shifted photos. Minimum match precision within 2 px was 96.62% for B and 95.46% for L.
 - For LoMa-B at 768 x 1024 BF16, export ONNX and build TensorRT in a fresh process. On the first 50 calibrated MegaDepth pairs, AUC@5 was 64.16 portable, 62.97 with the separately built plan, and 54.30 with the bundled TensorRT export.
 - Sparse output: no dense warp. `result.matches()` gives the matched points for `estimate_pose`; `pairs` are the index pairs pycolmap / COLMAP databases take.

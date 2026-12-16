@@ -204,7 +204,9 @@ Checklist:
    `modes.kernels.kernels`. If only some GPUs use a library, add e.g.
    `kernel_targets = { flash_hacc = ["linux:sm_120"] }` in that table. Gate the optimization on membership in
    `ctx.card.kernel_libs_on(ctx.device)`. This tests the exact device capability and platform before the loader
-   chooses a compatible binary. Unlisted libraries are required everywhere. Rebuild with `tools/build_kernels.py`, which regenerates the manifest, then run
+   chooses a compatible binary. If a variant has no use for some CUDA libraries on any device, put
+   `omit_kernels = ["fastbb", "dpt_fused"]` in its `[[variants]]` block. Named model loads and downloads
+   exclude these libraries before applying target restrictions. Rebuild with `tools/build_kernels.py`, which regenerates the manifest, then run
    `pytest -m gpu --record` on a GPU: it writes the validated kernel builds per variant into `[validated]` of the
    family's golden.toml, and the CPU suite fails for any kernels variant whose current builds were not validated.
 7. **Revision.** Bump a variant's `revision` whenever weights or numerics change, and regenerate its golden.

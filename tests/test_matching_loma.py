@@ -129,3 +129,14 @@ def test_cuda_descriptor_blend_strided() -> None:
     result = blend(prior, delta, ix, iy, weights, (13, 23))
     expected = _sparse._blend(prior, delta, ix, iy, weights, (13, 23))
     torch.testing.assert_close(result, expected, rtol=1e-6, atol=1e-6)
+
+
+@pytest.mark.parametrize("ref", ["loma-b", "loma-b64", "loma-b128", "loma-g", "loma-l", "loma-r"])
+def test_only_dino_variants_request_transformer_kernels(ref: str) -> None:
+    card, _ = registry.resolve_any(ref)
+    extra = {"fastbb", "dpt_fused"}
+    expected = set() if ref in {"loma-b64", "loma-b128"} else extra
+    assert set(card.cuda_kernel_libs((12, 0), platform="linux")) & extra == expected
+    assert not set(card.cuda_kernel_libs((8, 7), platform="linux")) & extra
+    assert not set(card.cuda_kernel_libs((12, 0), platform="win32")) & extra
+    assert matching.model_card(ref).kernel_libs == card.kernel_libs

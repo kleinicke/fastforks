@@ -538,6 +538,14 @@ def test_download_kernels_only_restricts_to_named_models(monkeypatch, capsys):
     capsys.readouterr()
 
 
+def test_download_skips_unused_descriptor_kernels(monkeypatch, capsys):
+    seen = _fake_kernel_files(monkeypatch)
+    assert cli.main(["download", "loma-b64", "--kernels-only", "--all-archs", "--dry-run"]) == 0
+    assert "loma_descriptor" in seen
+    assert {"dpt_fused", "fastbb"}.isdisjoint(seen)
+    capsys.readouterr()
+
+
 def test_kernel_summary_preserves_unknown_sizes():
     from fastforks._core.files import FileSpec  # noqa: PLC0415
 

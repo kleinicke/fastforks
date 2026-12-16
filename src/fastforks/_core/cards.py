@@ -231,6 +231,7 @@ class Variant:
         default_tag: For timm-style ids `<name>.<tag>` (e.g. `resnet50.tv2_in1k`): this variant is what the untagged
             `<name>` loads, as `timm.create_model("resnet50")` picks its default pretrained tag. At most one variant
             per `<name>` and task (checked by the registry).
+        omit_kernels: CUDA libraries of the family that this variant never uses.
         planned: Features known not to work yet -> why (the family's card `[planned]` with the variant's `planned`
             overrides); using one raises `BackendUnavailableError` "not available in <release> yet".
     """
@@ -245,6 +246,8 @@ class Variant:
     output_info: Mapping[str, Any] = field(default_factory=lambda: MappingProxyType({}))
     default_tag: bool = False
     planned: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({}))
+
+    omit_kernels: tuple[str, ...] = ()
 
     @property
     def ref(self) -> str:
@@ -815,7 +818,19 @@ def parse_card(data: dict[str, Any], *, family: str, task: str, where: str) -> M
         vw = f"{where} [[variants]] #{i}"
         _unknown_keys(
             v,
-            {"id", "revision", "weights", "params", "licence", "io", "outputs", "output", "default_tag", "planned"},
+            {
+                "id",
+                "revision",
+                "weights",
+                "params",
+                "licence",
+                "io",
+                "outputs",
+                "output",
+                "default_tag",
+                "planned",
+                "omit_kernels",
+            },
             vw,
         )
         default_tag = _get(v, "default_tag", bool, vw) if "default_tag" in v else False
@@ -826,6 +841,7 @@ def parse_card(data: dict[str, Any], *, family: str, task: str, where: str) -> M
         v_output = {**output_t, **_get(v, "output", dict, vw)} if "output" in v else output_t
         variants.append(
             Variant(
+                omit_kernels=_omitted_kernels(v, kernel_libs, vw),
                 id=_get(v, "id", str, vw),
                 revision=_get(v, "revision", int, vw),
                 weights=tuple(_file_spec(w, f"{vw} weights", family) for w in _get(v, "weights", list, vw)),
@@ -984,6 +1000,14 @@ def _dtype_list(
         msg = f"{where}: {key} must start with {what} (the default {place})"
         raise CardError(msg)
     return dtypes
+
+
+def _omitted_kernels(table: dict[str, Any], libs: tuple[str, ...], where: str) -> tuple[str, ...]:
+    omitted = _str_tuple(table.get("omit_kernels", []), f"{where} omit_kernels")
+    if omitted and (len(omitted) != len(set(omitted)) or not set(omitted) < set(libs)):
+        msg = f"{where} omit_kernels must be a strict subset of the family's CUDA kernels without duplicates"
+        raise CardError(msg)
+    return omitted
 
 
 def _kernel_targets(table: dict[str, Any], libs: tuple[str, ...], where: str) -> Mapping[str, tuple[str, ...]]:

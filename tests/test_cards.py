@@ -366,3 +366,20 @@ def test_malformed_kernel_targets(data, invalid):
     data["modes"]["kernels"]["kernel_targets"] = invalid
     with pytest.raises(CardError, match="kernel_targets"):
         parse(data)
+
+
+def test_variant_omits_unused_kernels_before_target_selection(data):
+    data["modes"]["kernels"]["kernel_targets"] = {"s2m2_cutlass": ["linux:sm_120"]}
+    data["variants"][0]["omit_kernels"] = ["s2m2_cutlass"]
+    card = parse(data)
+    scoped = registry.variant_card(card, card.variants[0])
+    assert scoped.kernel_libs == ("s2m2", "cudnn_hacc")
+    assert not scoped.kernel_targets
+    assert "s2m2_cutlass" in card.kernel_libs
+
+
+@pytest.mark.parametrize("invalid", ["s2m2", ["unknown"], ["s2m2", "s2m2"], ["s2m2", "s2m2_cutlass", "cudnn_hacc"]])
+def test_bad_kernel_subset(data, invalid):
+    data["variants"][0]["omit_kernels"] = invalid
+    with pytest.raises(CardError, match="omit_kernels"):
+        parse(data)

@@ -308,7 +308,8 @@ def resolve(task: str, model: str) -> tuple[ModelCard, Variant]:
     if at and not (rev.isascii() and rev.isdigit() and int(rev) == int(have)):  # "@01" is "@1"; "@" alone is no pin
         msg = f"{model_id}: no revision {rev!r} (have {have}); pin a matching fastforks version"
         raise ModelNotFoundError(msg)
-    return entry
+    card, variant = entry
+    return _kernel_subset(card, variant), variant
 
 
 def known(task: str, model: object) -> bool:
@@ -376,8 +377,21 @@ def resolve_any(model: str) -> tuple[ModelCard, Variant]:
     return resolve(task, model)
 
 
+def _kernel_subset(card: ModelCard, variant: Variant) -> ModelCard:
+    """Keep family discovery complete while selecting dependencies for one requested model."""
+    omit = variant.omit_kernels
+    if not omit or not any(name in card.kernel_libs for name in omit):
+        return card
+    return dataclasses.replace(
+        card,
+        kernel_libs=tuple(lib for lib in card.kernel_libs if lib not in omit),
+        kernel_targets=MappingProxyType({lib: value for lib, value in card.kernel_targets.items() if lib not in omit}),
+    )
+
+
 def variant_card(card: ModelCard, variant: Variant) -> ModelCard:
     """`card` with the variant's own `io`, `outputs` and `output_info`, and `variant_ref` set (`model_card(id)`)."""
+    card = _kernel_subset(card, variant)
     reason = variant.planned.get("kernels", "")
     modes = tuple(mode for mode in card.modes if mode != "kernels" or not reason)
     return dataclasses.replace(

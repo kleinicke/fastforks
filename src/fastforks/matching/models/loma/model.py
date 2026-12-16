@@ -31,7 +31,7 @@ from fastforks._core.deferred_init import skipped_init
 from fastforks._core.patch import base_type, override
 from fastforks._core.tracing import in_onnx_export
 from fastforks._core.upload import device_tensor
-from fastforks.kernels import loma_descriptor, seg_up
+from fastforks.kernels import dpt_fused, fastbb, loma_descriptor, seg_up
 from fastforks.matching._dedode_kernels import prepare
 from fastforks.matching._runner import FeatureMatcher, Forward, ImageGeometry, Runner
 from fastforks.shared import mlx_wrap
@@ -50,7 +50,7 @@ from fastforks.shared.dedode import (
     describe_keypoints,
 )
 from fastforks.shared.dedode import sparse as dedode_sparse
-from fastforks.shared.depth_anything_v2 import DINOv2, fold_layer_scale, sdpa_attention
+from fastforks.shared.depth_anything_v2 import DINOv2, FastViT, fold_layer_scale, sdpa_attention
 
 from .net.dad import sample_keypoints
 from .net.loma import LoMaNet, filter_matches
@@ -280,6 +280,23 @@ class Kernels(Portable):
         override(self.net, _sample_descriptor, "_descriptions")
         if self.net.dinov2 is not None:
             override(self.net.dinov2, _cached_pos_encoding, "interpolate_pos_encoding")
+            if "dpt_fused" in ctx.card.kernel_libs_on(ctx.device):
+                fastbb.load(ctx.device)
+                encoder = self.net.descriptor.encoder
+                encoder.fast = FastViT(self.net.dinov2, "fh", None, cache_pos=False, fused=dpt_fused.load(ctx.device))
+                override(encoder, _descriptor_features)
+
+
+def _descriptor_features(self: VGGDINOv2, x: torch.Tensor) -> tuple[list[torch.Tensor], list[torch.Size]]:
+    """Use the shared ViT blocks while preserving the descriptor's patch input and position interpolation."""
+    feats, sizes = self.vgg(x)
+    fast: FastViT = self.fast
+    vit = fast.vit
+    b, _, h, w = x.shape
+    tokens = vit.prepare_tokens_with_masks(x.to(self.dino_dtype))
+    patches = vit.norm(fast.run_blocks(tokens, None))[:, 1 + vit.num_register_tokens :]
+    grid = patches.transpose(1, 2).reshape(b, vit.embed_dim, h // vit.patch_size, w // vit.patch_size)
+    return [*feats, grid], [*sizes, grid.shape[-2:]]
 
 
 def _cached_pos_encoding(vit: nn.Module, x: torch.Tensor, w: int, h: int) -> torch.Tensor:
