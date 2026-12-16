@@ -204,16 +204,18 @@ def _flow_correlation(
 def _propagate_strips(
     attn: SelfAttnPropagation, feature: torch.Tensor, flow: torch.Tensor, radius: int
 ) -> torch.Tensor:
-    """Keep only a few rows of the 3x3 feature and flow windows live."""
+    """Keep only a few rows of the 3x3 feature and flow windows live; `gmflow.local_propagate` keeps none."""
     batch, channels, height, width = feature.shape
     side = 2 * radius + 1
     window = side**2
     row_bytes = batch * channels * width * window * feature.element_size()
     rows = max(1, _PROPAGATION_BYTES // row_bytes - 2 * radius)
-    if rows >= height:
-        return attn(feature, flow, local_window_attn=True, local_window_radius=radius)
     tokens = feature.flatten(2).transpose(1, 2)
     query = attn.q_proj(tokens).view(batch, height, width, channels)
+    if (out := gmflow.local_propagate(query, attn.k_proj(tokens).view_as(query), flow, radius)) is not None:
+        return out  # one pass, no unfolded windows (older builds: below)
+    if rows >= height:
+        return attn(feature, flow, local_window_attn=True, local_window_radius=radius)
     key = attn.k_proj(tokens).transpose(1, 2).view(batch, channels, height, width)
     out = torch.empty_like(flow, memory_format=torch.contiguous_format)
     for start in range(0, height, rows):

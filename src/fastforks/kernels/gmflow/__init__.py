@@ -9,6 +9,7 @@ from fastforks._core.kernels import cubin_library, linear
 SIGNATURES = {
     "expectation2": "pppiii",
     "local_softmax": "pppiiii",
+    "local_propagate": "ppppiiii",
     **{f"add_ln_v{v}": "pppppliiilf" for v in (1, 2, 4)},
     "gru_zr": "ppppppplii",
     "gru_q": "pppppplii",
@@ -44,6 +45,36 @@ def local_softmax(feature0: torch.Tensor, feature1: torch.Tensor, radius: int) -
     grid = ((h * w + LOCAL_WARPS - 1) // LOCAL_WARPS, b, 1)
     library.launch("local_softmax", grid, (32 * LOCAL_WARPS, 1, 1), f0, f1, flow, h, w, c, radius)
     return flow
+
+
+def local_propagate(query: torch.Tensor, key: torch.Tensor, flow: torch.Tensor, radius: int) -> torch.Tensor | None:
+    """Upstream `SelfAttnPropagation`'s local-window attention: the flow `[B, 2, H, W]` averaged over each window.
+
+    `query`, `key`: the projected float32 features `[B, H, W, C]` (contiguous), `flow` float32 `[B, 2, H, W]`. None
+    where the kernel does not apply (other dtypes or channel counts, a build without it).
+    """
+    b, h, w, c = query.shape
+    if not (
+        query.is_cuda
+        and query.dtype == key.dtype == flow.dtype == torch.float32
+        and key.shape == query.shape
+        and flow.shape == (b, 2, h, w)
+        and query.is_contiguous()
+        and key.is_contiguous()
+        and c % 128 == 0
+        and c <= LOCAL_MAX_CHANNELS
+        and 0 < radius <= LOCAL_MAX_RADIUS
+    ):
+        return None
+    library = load(query.device)
+    if "local_propagate" not in library.symbols:
+        return None
+    out = flow.new_empty((b, 2, h, w))
+    grid = ((h * w + LOCAL_WARPS - 1) // LOCAL_WARPS, b, 1)
+    library.launch(
+        "local_propagate", grid, (32 * LOCAL_WARPS, 1, 1), query, key, flow.contiguous(), out, h, w, c, radius
+    )
+    return out
 
 
 ADD_LN_MAX_C = 8 * 32 * 4  # 8 channels a vector, 32 threads a row, up to 4 vectors a thread (add_ln_v4)

@@ -122,6 +122,64 @@ extern "C" __global__ void local_softmax(
     }
 }
 
+// Upstream's `SelfAttnPropagation` with `local_window_attn`: each pixel's query against the keys of its
+// (2 radius + 1)^2 window, softmax(q . k / sqrt(C)), and the window's flow averaged with those weights. Upstream
+// unfolds with zero padding, so a window position outside the map scores 0 and carries zero flow. Float32, one warp per
+// pixel; q, k [B, H, W, C] (C % 128 == 0), flow / out [B, 2, H, W].
+extern "C" __global__ void local_propagate(
+    const float* q, const float* k, const float* flow, float* out, int h, int w, int channels, int radius
+) {
+    int lane = threadIdx.x % 32, warp = threadIdx.x / 32, batch = blockIdx.y;
+    int pixel = blockIdx.x * kLocalWarps + warp;
+    __shared__ float scores[kLocalWarps][kLocalMaxWindow];
+    if (pixel >= h * w) return;
+    int y = pixel / w, x = pixel % w, side = 2 * radius + 1, quads = channels / 128;
+    const float* keys = k + int64_t(batch) * h * w * channels;
+    float4 qv[4];
+    const float4* query = reinterpret_cast<const float4*>(q + (int64_t(batch) * h * w + pixel) * channels);
+    for (int i = 0; i < quads; ++i) qv[i] = query[i * 32 + lane];
+    float norm = sqrtf(float(channels));
+    for (int j = 0; j < side * side; ++j) {
+        int yy = y + j / side - radius, xx = x + j % side - radius;
+        float dot = 0.0f;
+        if (yy >= 0 && yy < h && xx >= 0 && xx < w) {  // uniform across the warp
+            const float4* row = reinterpret_cast<const float4*>(keys + (int64_t(yy) * w + xx) * channels);
+            for (int i = 0; i < quads; ++i) {
+                float4 v = row[i * 32 + lane];
+                dot = fmaf(qv[i].x, v.x, dot);
+                dot = fmaf(qv[i].y, v.y, dot);
+                dot = fmaf(qv[i].z, v.z, dot);
+                dot = fmaf(qv[i].w, v.w, dot);
+            }
+            for (int d = 16; d > 0; d /= 2) dot += __shfl_xor_sync(0xffffffff, dot, d);
+        }
+        if (!lane) scores[warp][j] = dot / norm;
+    }
+    __syncwarp();
+    float peak = -CUDART_INF_F;
+    for (int j = lane; j < side * side; j += 32) peak = fmaxf(peak, scores[warp][j]);
+    for (int d = 16; d > 0; d /= 2) peak = fmaxf(peak, __shfl_xor_sync(0xffffffff, peak, d));
+    const float* fx = flow + int64_t(batch) * 2 * h * w;
+    float sum = 0.0f, sx = 0.0f, sy = 0.0f;
+    for (int j = lane; j < side * side; j += 32) {
+        int yy = y + j / side - radius, xx = x + j % side - radius;
+        float p = expf(scores[warp][j] - peak);
+        sum += p;
+        if (yy >= 0 && yy < h && xx >= 0 && xx < w) {
+            sx = fmaf(p, fx[int64_t(yy) * w + xx], sx);
+            sy = fmaf(p, fx[int64_t(h) * w + int64_t(yy) * w + xx], sy);
+        }
+    }
+    sum = warp_sum(sum);
+    sx = warp_sum(sx);
+    sy = warp_sum(sy);
+    if (!lane) {
+        float* o = out + int64_t(batch) * 2 * h * w + pixel;
+        o[0] = sx / sum;
+        o[int64_t(h) * w] = sy / sum;
+    }
+}
+
 // Upstream's feed-forward tail under autocast, `out = source + layer_norm(update.float())`, in one pass: the fp16
 // update read once, fp32 statistics (two-pass, in registers), the fp32 residual read and the fp32 sum written.
 // Torch runs it as a cast, a float32 LayerNorm and a float32 add (Orin 1080p: about 320 ms of 3.6 s).
