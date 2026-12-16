@@ -239,11 +239,21 @@ def _encode(m: CostPerceiverEncoder, vol: _Volume, data: dict, context: torch.Te
         and sys.platform == "linux"
         and torch.cuda.get_allocator_backend() == "native"
     )
+    s2d = pe.__dict__.get("_kernels") is not None and pe.__dict__["_kernels"].s2d is not None
     x, size = None, None
     for i in range(b):
+        right_u = _s2d_columns(f2[i].flatten(1), h, w, h + pad[3], w + pad[1]) if s2d else None
         for s in range(0, n, pe.chunk):
             with torch.autocast(f2.device.type, torch.float16, enabled=f2.is_cuda):
                 left, right = f1[i, s : s + pe.chunk], f2[i].flatten(1)
+                if right_u is not None:
+                    emb, size = _embed_s2d(pe, left, right_u, h + pad[3], w + pad[1])
+                    emb = m.input_layer(m.latent_tokens, emb)
+                    if x is None:
+                        x = emb.new_empty((b * n, *emb.shape[1:]), dtype=torch.float32)
+                    x[i * n + s : i * n + s + emb.shape[0]].copy_(emb)
+                    del emb
+                    continue
                 if direct_rows:
                     maps = _padded_cost_maps(left, right, h, w, pad[3])
                 else:
@@ -323,7 +333,7 @@ def _patch_embed(pe: PatchEmbed, x: torch.Tensor, *, share_position: bool = Fals
     """
     assert share_position  # noqa: S101 - the kernels encoder's only call
     e: _Embed = pe.__dict__["_kernels"]
-    conv0, conv1, conv2 = e.convs
+    conv0, conv1, _ = e.convs
     if e.s2d is not None:
         y = _proj01_integrated(x, e.s2d, conv1)
     else:
@@ -333,6 +343,12 @@ def _patch_embed(pe: PatchEmbed, x: torch.Tensor, *, share_position: bool = Fals
         y = torch.cudnn_convolution_relu(
             y, conv1.weight, conv1.bias, conv1.stride, cast("tuple[int, int]", conv1.padding), (1, 1), 1
         )
+    return _embed_tail(pe, e, y)
+
+
+def _embed_tail(pe: PatchEmbed, e: _Embed, y: torch.Tensor) -> tuple[torch.Tensor, tuple]:
+    """`_patch_embed` after `proj`'s first two convs: the third conv, the coordinate MLP and the LayerNorm."""
+    conv2 = e.convs[2]
     y = F.conv2d(y, conv2.weight, conv2.bias, conv2.stride, conv2.padding)
     b, c, h, w = y.shape
     tokens = y.permute(0, 2, 3, 1).reshape(b, h * w, c)  # a view: `y` is channels last
@@ -414,10 +430,16 @@ def _proj01_integrated(
     border cells (and, at an odd side, the half cell past conv0's output) are zeroed after the conv. Orin, 1024 maps
     of 135 x 240: conv0 + the strided space-to-depth copy 14.6 + 33.3 -> 10.6 ms.
     """
-    w4, b4, w1 = s2d
     h, w = x.shape[-2:]
     xp = F.pad(x.half(), (2, 2 + w % 2, 2, 2 + h % 2))  # even sides for the unshuffle; the extra row / column unread
-    u = F.pixel_unshuffle(xp, 2).contiguous(memory_format=torch.channels_last)
+    return _proj01_s2d(F.pixel_unshuffle(xp, 2).contiguous(memory_format=torch.channels_last), h, w, s2d, conv1)
+
+
+def _proj01_s2d(
+    u: torch.Tensor, h: int, w: int, s2d: tuple[torch.Tensor, torch.Tensor, torch.Tensor], conv1: torch.nn.Conv2d
+) -> torch.Tensor:
+    """`_proj01_integrated` from `u`, the 2 x 2 space-to-depth (channels last) of the `h` x `w` maps padded by 2."""
+    w4, b4, w1 = s2d
     h, w = (h - 2) // 2 + 1, (w - 2) // 2 + 1  # conv0's output
     hu, wu = (h + h % 2) // 2 + 2, (w + w % 2) // 2 + 2  # its padded space-to-depth grid
     y = torch.cudnn_convolution_relu(u, w4, b4, (2, 2), (2, 2), (1, 1), 1)
@@ -434,6 +456,34 @@ def _proj01_integrated(
         y[:, 3 * c0 :, :, wu - 2].zero_()
     y = torch.cudnn_convolution_relu(y, w1, conv1.bias, (1, 1), (0, 0), (1, 1), 1)
     return y[:, :, : (h - 2) // 2 + 1, : (w - 2) // 2 + 1]
+
+
+def _s2d_columns(right: torch.Tensor, h: int, w: int, hp: int, wp: int) -> torch.Tensor:
+    """`right` `[C, h w]` (the target features of the cost maps) with its columns in `_proj01_s2d`'s `u` order.
+
+    The maps `left @ right` padded to `hp` x `wp` (zeros) and then by 2 (plus 1 at an odd side), 2 x 2 space-to-depth,
+    channels last: column `((i Wu + j) 4 + 2 a + b)` is map pixel `(2 i + a - 2, 2 j + b - 2)`, a zero column where
+    that is padding. A GEMM with these columns writes `u` itself (no pad, unshuffle or layout copy of the maps).
+    """
+    hu, wu = (hp + 4 + hp % 2) // 2, (wp + 4 + wp % 2) // 2
+    dev = right.device
+    py = 2 * torch.arange(hu, device=dev)[:, None, None, None] + torch.arange(2, device=dev)[None, None, :, None] - 2
+    px = 2 * torch.arange(wu, device=dev)[None, :, None, None] + torch.arange(2, device=dev)[None, None, None, :] - 2
+    py, px = torch.broadcast_tensors(py, px)  # [hu, wu, 2, 2]
+    valid = (py >= 0) & (py < h) & (px >= 0) & (px < w)
+    index = torch.where(valid, py * w + px, h * w).flatten()
+    return torch.cat((right, right.new_zeros(right.shape[0], 1)), dim=1).index_select(1, index)
+
+
+def _embed_s2d(
+    pe: PatchEmbed, left: torch.Tensor, right_u: torch.Tensor, hp: int, wp: int
+) -> tuple[torch.Tensor, tuple]:
+    """`_patch_embed` of the cost maps `left @ right` (padded to `hp` x `wp`), their space-to-depth made by the GEMM."""
+    e: _Embed = pe.__dict__["_kernels"]
+    assert e.s2d is not None  # noqa: S101 - integrated GPUs only
+    hu, wu = (hp + 4 + hp % 2) // 2, (wp + 4 + wp % 2) // 2
+    u = torch.mm(left.half(), right_u.half()).view(left.shape[0], hu, wu, 4).permute(0, 3, 1, 2)
+    return _embed_tail(pe, e, _proj01_s2d(u, hp, wp, e.s2d, e.convs[1]))
 
 
 def _broad_attention(att: BroadMultiHeadAttention, q: torch.Tensor, k: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
