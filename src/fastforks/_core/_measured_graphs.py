@@ -1021,8 +1021,18 @@ APPROVED: dict[MeasuredKey, tuple[_Profile, ...]] = {
     ),
     # mlsd@1 native 384x576. Request-15 deltas: -33.515, -25.224 ms.
     # Receipt SHA-256 749ca6efa34639ab891d508d4eaf92eab100b615562dfcc5798be5c747c00425.
+    # cv_resample (the detect-size resize, before the captured `_detect_lines`) added after the measurement
     ("mlsd@1", "kernels", "float16", "f32-bchw-contiguous", (384, 576)): _profiles(
-        (_IGEV_KERNELS, ("5696f168eb2c30d4374bbfd45436f7415bb4d88da29bea97eea0101520fba082",)), _TORCH_214_NATIVE
+        (
+            (
+                "cudnn_hacc@cudnn92400",
+                "cutlass_conv@988138e042cb:sm_120",
+                "cv_resample@969307ab22a7:sm_120",
+                "igev@9e0975f1e04d:sm_120",
+            ),
+            ("5696f168eb2c30d4374bbfd45436f7415bb4d88da29bea97eea0101520fba082",),
+        ),
+        _TORCH_214_NATIVE,
     ),
     ("u2net-human-seg@1", "kernels", "float16", "f32-bchw-contiguous", (1080, 1920)): _profiles(
         (_U2NET_MEASURED_KERNELS, ("13f0396e3f6fbc1d7ab55a8558640bef306a59b9110a5c595eb949ff69cf2414",)),
