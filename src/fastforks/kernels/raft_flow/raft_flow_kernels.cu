@@ -300,6 +300,7 @@ __device__ __forceinline__ void corr_lookup_body(const __half* __restrict__ f1, 
 // level falls back to one warp per pixel (corr_level_warp). Same outputs as corr_lookup_body up to the fp32 summation
 // order. Dynamic shared memory: CORR_TILE_SMEM bytes. Grid: (ceil(w0 / 8), ceil(h0 / 4)).
 #define CORR_TILE_N 256
+#define CORR_TILE_MAX 1024  // larger window boxes run one warp per pixel
 #define CORR_TILE_KC 32
 #define CORR_TILE_LD (CORR_TILE_KC + 8)
 #define CORR_TILE_SMEM (2 * (32 + CORR_TILE_N) * CORR_TILE_LD * 2)
@@ -371,13 +372,17 @@ __device__ __forceinline__ void corr_tile_body(const __half* __restrict__ f1, co
             if (lane == 0) {
                 const long long bw = (long long)mxx - mnx + S, bh = (long long)mxy - mny + S;
                 box[0] = mnx, box[1] = mny;
-                box[2] = bw * bh <= NMAX ? (int)bw : 0;  // 0: fall back to one warp per pixel
-                box[3] = (int)min(bh, (long long)NMAX);
+                // row chunks of at most NMAX positions, overlapping by one row (bilinear pairs); 0: one warp per pixel
+                box[2] = 2 * bw <= NMAX && bw * bh <= CORR_TILE_MAX ? (int)bw : 0;
+                box[3] = (int)min(bh, (long long)CORR_TILE_MAX);
             }
         }
         __syncthreads();
-        const int bx = box[0], by = box[1], bw = box[2], np = bw * box[3];
-        if (bw) {
+        const int bx = box[0], by = box[1], bw = box[2], bh = box[3];
+        const int rows = bw ? min(bh, NMAX / max(bw, 1)) : 0, step = rows - 1;
+#pragma unroll 1
+        for (int r0 = 0; bw && r0 < bh - 1; r0 += step) {
+            const int last = r0 + step >= bh - 1, cy = by + r0, np = bw * min(rows, bh - r0);
             const __half* lvl = lv[l];
             auto load = [&](int buf, int k0) {
                 __half* A = stage + buf * STAGE;
@@ -388,7 +393,7 @@ __device__ __forceinline__ void corr_tile_body(const __half* __restrict__ f1, co
                     cp_async16(A + r * LD + q * 8, f1 + (v ? (long long)y * w0 + x : 0) * C + k0 + q * 8, v);
                 }
                 for (int c = tid; c < np * Q; c += 256) {
-                    const int n = c / Q, q = c % Q, gx = bx + n % bw, gy = by + n / bw;
+                    const int n = c / Q, q = c % Q, gx = bx + n % bw, gy = cy + n / bw;
                     const bool v = gx >= 0 && gx < wl && gy >= 0 && gy < hl;
                     cp_async16(B + n * LD + q * 8, lvl + (v ? (long long)gy * wl + gx : 0) * C + k0 + q * 8, v);
                 }
@@ -450,14 +455,16 @@ __device__ __forceinline__ void corr_tile_body(const __half* __restrict__ f1, co
             __syncthreads();
             for (int e = tid; e < TP * SIDE * SIDE; e += 256) {
                 const int t = e / (SIDE * SIDE), r = e % (SIDE * SIDE), i = r / SIDE, j = r % SIDE;
-                const int y = ty0 + t / TW, x = tx0 + t % TW;
-                if (y >= h0 || x >= w0) continue;
-                const float* q = D + t * NMAX + (py0[t] - by + j) * bw + (px0[t] - bx + i);
+                const int y = ty0 + t / TW, x = tx0 + t % TW, rr = py0[t] - by + j;
+                if (y >= h0 || x >= w0 || rr < r0 || (!last && rr >= r0 + step)) continue;  // its rows' chunk
+                const float* q = D + t * NMAX + (rr - r0) * bw + (px0[t] - bx + i);
                 const float wx = pwx[t], wy = pwy[t];
                 const float v = (1.f - wy) * ((1.f - wx) * q[0] + wx * q[1]) + wy * ((1.f - wx) * q[bw] + wx * q[bw + 1]);
                 out[((long long)y * w0 + x) * ostride + l * SIDE * SIDE + r] = __float2half(v);
             }
-        } else {
+            __syncthreads();  // D aliases the next chunk's staging buffers
+        }
+        if (!bw) {
             float* d = reinterpret_cast<float*>(corr_smem) + wid * NC * 32;
             const float inv = 1.f / (float)(1 << l);
 #pragma unroll 1
