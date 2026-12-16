@@ -3,9 +3,9 @@
 The U-Net is 16 convolutions (5 x 5, up to 129 output channels) with InstanceNorm + PReLU in front of each, 70 % of
 the DISK extractor's time in fp32 (TF32 implicit GEMM). Here the weights are fp16 NHWC, every convolution is a
 fp16-accumulate cuDNN graph (CUTLASS for >= 128 output channels) with the bias in the epilogue, and InstanceNorm
-(fp32 statistics) and the PReLU are one in-place pass over the map (`norm_act`). The first convolution (3 input
-channels) gets its input padded to 8 channels. Detection (NMS, top-k) and the descriptor lookup stay float32, as in
-portable.
+(fp32 statistics) and the PReLU are one in-place pass over the map (`norm_act`); each up block writes the x2
+upsampling next to its skip channels (`resize_cat`). The first convolution (3 input channels) gets its input padded
+to 8 channels. Detection (NMS, top-k) and the descriptor lookup stay float32, as in portable.
 """
 
 from __future__ import annotations
@@ -17,12 +17,12 @@ import torch.nn.functional as F
 from torch import nn
 
 from fastforks._core.patch import override
-from fastforks.kernels import norm_act
+from fastforks.kernels import norm_act, resize_cat
 from fastforks.shared import cnn_kernels
 from fastforks.shared.cnn_kernels import CL, conv_ep
 
 if TYPE_CHECKING:
-    from ..net.disk import DISK, Conv, Unet
+    from ..net.disk import DISK, Conv, ThinUnetUpBlock, Unet
 
 _IN_PAD = 8  # input channels of the first convolution after padding
 
@@ -36,6 +36,17 @@ def _conv_forward(self: Conv, x: torch.Tensor) -> torch.Tensor:
         if not norm_act.instance_norm_prelu_(x, rstd.view(-1).contiguous(), shift.view(-1).contiguous(), slopes):
             x = F.prelu(cnn_kernels.instance_norm(x, norm.eps), nonl.weight)  # older builds
     return conv_ep(conv, x)
+
+
+def _up_forward(self: ThinUnetUpBlock, bot: torch.Tensor, hor: torch.Tensor) -> torch.Tensor:
+    """`conv(cat(upsample_x2(bot), hor))` with the upsampling written next to the skip channels (`resize_cat`).
+
+    torch's channels-last bilinear upsampling and the concatenation are two passes over the decoder's largest maps.
+    """
+    if hor.shape[-2:] != (2 * bot.shape[-2], 2 * bot.shape[-1]):  # the x2 scale factor: the sizes, as in `cat`
+        msg = f"DISK up block: skip {tuple(hor.shape)} is not twice the size of {tuple(bot.shape)}"
+        raise ValueError(msg)
+    return self.conv(resize_cat.resize_cat(bot, hor))
 
 
 def prepare_disk(disk: DISK, device: torch.device) -> None:
@@ -57,6 +68,8 @@ def prepare_disk(disk: DISK, device: torch.device) -> None:
     for m in unet.modules():
         if type(m).__name__ == "Conv":  # the U-Net block: norm, gate, dropout, conv
             override(m, _conv_forward)
+        elif type(m).__name__ == "ThinUnetUpBlock":
+            override(m, _up_forward)
     disk.unet = KernelUnet(unet)
 
 

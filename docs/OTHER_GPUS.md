@@ -176,7 +176,7 @@ Each family's kernels backend needs these libraries; `fastforks env` shows wheth
 | `mvsplat_corr` | mvsplat |
 | `nafnet_gate` | nafnet |
 | `nf4` | marigold_v2, seedvr2 |
-| `norm_act` | codeformer, waft_stereo |
+| `norm_act` | codeformer, lightglue, waft_stereo |
 | `ocr_levels` | ppocrv5, ppocrv6 |
 | `omni_cg` | omni_dc |
 | `pad_conv` | moge |
@@ -189,7 +189,7 @@ Each family's kernels backend needs these libraries; `fastforks env` shows wheth
 | `raft` | dlnr, raft_stereo |
 | `raft_flow` | flowformer, flowseek, gimm_vfi, gmflow, megaflow, memflow, memfof, neuflow_v2, raft, sea_raft |
 | `recover_motion` | recover |
-| `resize_cat` | isnet, u2net |
+| `resize_cat` | isnet, lightglue, u2net |
 | `resize_cat_px` | isnet, u2net |
 | `rfdetr_input` | rfdetr, rfdetr_keypoint |
 | `romav2` | romav1, romav2 |

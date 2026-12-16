@@ -111,7 +111,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/cvg/LightGlue/blob/5a650c444718caffc2669dc0094cde908f42dd73/README.md#license ; https://github.com/Shiaoming/ALIKED/blob/683d7c65197395c0b3f01ebe76e1084a27e73a65/LICENSE ; https://github.com/cvlab-epfl/disk/blob/8dc6d4d65b47210f629e21ad1fbfb56944b11696/LICENSE.txt
 - Training data: MegaDepth (Internet photo collections with SfM / MVS depth) (LightGlue: pretrained on synthetic homographies of the Oxford-Paris 1M distractor images (Flickr; no dataset entry here), fine-tuned on MegaDepth. ALIKED and DISK: trained on MegaDepth.)
 - Options: `max_keypoints` = 2048 (>= 1), `long_side` = 1024 (>= 0), `cuda_graphs` = True (speed only)
-- Kernel libraries: `igev`, `cutlass_conv`, `cudnn_hacc`
+- Kernel libraries: `igev`, `cutlass_conv`, `cudnn_hacc`, `norm_act`, `resize_cat`
 - Variants: `aliked-lightglue`, `disk-lightglue`
 - Public ONNX / TensorRT export is unavailable for `aliked-lightglue` (torch.export stops at a data-dependent branch (masks.sum() == 0)).
 - Public ONNX / TensorRT export is unavailable for `disk-lightglue` (torch.export fails on the variable keypoint counts).
