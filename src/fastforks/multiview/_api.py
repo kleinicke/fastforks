@@ -271,33 +271,60 @@ def unproject(depth: torch.Tensor, intrinsics: torch.Tensor, cam_to_world: torch
         return _unproject_host(depth, intrinsics, cam_to_world)  # ty: ignore[invalid-return-type] - NumPy in and out
     v, h, w = depth.shape
     k = intrinsics.to(depth).expand(v, 3, 3)
-    ys, xs = torch.meshgrid(
-        torch.arange(h, device=depth.device, dtype=depth.dtype),
-        torch.arange(w, device=depth.device, dtype=depth.dtype),
-        indexing="ij",
-    )
-    pix = torch.stack([xs, ys, torch.ones_like(xs)], dim=-1).reshape(1, -1, 3)  # [1, HW, 3]
-    rays = pix @ torch.linalg.inv(k).transpose(1, 2)  # [V, HW, 3], z = 1
-    pts = rays * depth.reshape(v, -1, 1)
+    pts = _camera_points(depth, k)
     if cam_to_world is not None:
         c2w = cam_to_world if cam_to_world.dtype == torch.float64 else cam_to_world.to(depth)  # float64: UTM-sized
         # to the CPU before float64 (MPS has no float64)
-        pts = pts.to(c2w.device).to(c2w.dtype) @ c2w[:, :3, :3].transpose(1, 2) + c2w[:, None, :3, 3]
+        pts = pts.to(c2w.device).to(c2w.dtype)
+        pts = pts @ c2w[:, :3, :3].transpose(1, 2)
+        shift = c2w[:, None, :3, 3]
+        pts = pts.add_(shift) if pts.dtype == shift.dtype else pts + shift
     return pts.reshape(v, h, w, 3)
+
+
+def _camera_points(depth: torch.Tensor, k: torch.Tensor) -> torch.Tensor:
+    """Scale rays in their own buffer and release the pixel grid before applying the pose."""
+    v, h, w = depth.shape
+    pix = depth.new_empty((h, w, 3))
+    pix[..., 0] = torch.arange(w, device=depth.device, dtype=depth.dtype)
+    pix[..., 1] = torch.arange(h, device=depth.device, dtype=depth.dtype)[:, None]
+    pix[..., 2] = 1
+    pts = pix.reshape(1, -1, 3) @ torch.linalg.inv(k).transpose(1, 2)
+    # An autocast matmul may have narrowed the rays. Preserve dtype promotion in that case.
+    z = depth.reshape(v, -1, 1)
+    del pix
+    return pts.mul_(z) if pts.dtype == z.dtype else pts * z
 
 
 def _unproject_host(depth: np.ndarray, intrinsics: Any, cam_to_world: Any) -> np.ndarray:  # noqa: ANN401 - arrays
     """`unproject` in NumPy, in the same dtypes (float64 `cam_to_world`: float64 points)."""
     v, h, w = depth.shape
     k = np.broadcast_to(arrays.to_numpy(intrinsics).astype(depth.dtype, copy=False), (v, 3, 3))
-    ys, xs = np.meshgrid(np.arange(h, dtype=depth.dtype), np.arange(w, dtype=depth.dtype), indexing="ij")
-    pix = np.stack([xs, ys, np.ones_like(xs)], axis=-1).reshape(1, -1, 3)  # [1, HW, 3]
-    rays = pix @ _inverse_k(k).transpose(0, 2, 1)  # [V, HW, 3], z = 1
-    pts = rays * depth.reshape(v, -1, 1)
+    inv = _inverse_k(k)
+    if not (inv[:, 0, 1].any() or inv[:, 1, 0].any() or inv[:, 2, :2].any() or (inv[:, 2, 2] != 1).any()):
+        # Without skew, ray x depends only on the column and y only on the row.
+        # Sample the diagonal with the same three-term dot products as the full grid.
+        axis = np.arange(max(h, w), dtype=depth.dtype)
+        rays = np.stack((axis, axis, np.ones_like(axis)), axis=-1) @ inv.transpose(0, 2, 1)
+        pts = np.empty((v, h, w, 3), dtype=depth.dtype)
+        np.multiply(depth, rays[:, None, :w, 0], out=pts[..., 0])
+        np.multiply(depth, rays[:, :h, None, 1], out=pts[..., 1])
+        pts[..., 2] = depth
+        pts = pts.reshape(v, -1, 3)
+    else:
+        pix = np.empty((h, w, 3), dtype=depth.dtype)
+        pix[..., 0] = np.arange(w, dtype=depth.dtype)
+        pix[..., 1] = np.arange(h, dtype=depth.dtype)[:, None]
+        pix[..., 2] = 1
+        pts = pix.reshape(1, -1, 3) @ inv.transpose(0, 2, 1)
+        del pix
+        pts *= depth.reshape(v, -1, 1)
     if cam_to_world is not None:
         c2w = arrays.to_numpy(cam_to_world)
         c2w = c2w if c2w.dtype == np.float64 else c2w.astype(depth.dtype, copy=False)
-        pts = pts.astype(c2w.dtype, copy=False) @ c2w[:, :3, :3].transpose(0, 2, 1) + c2w[:, None, :3, 3]
+        pts = pts.astype(c2w.dtype, copy=False)
+        pts = pts @ c2w[:, :3, :3].transpose(0, 2, 1)
+        pts += c2w[:, None, :3, 3]
     return pts.reshape(v, h, w, 3)
 
 
