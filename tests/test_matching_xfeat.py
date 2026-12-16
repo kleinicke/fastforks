@@ -9,7 +9,7 @@ import torch
 
 from fastforks import matching
 from fastforks._core import registry
-from fastforks.matching.models.xfeat.model import Matcher
+from fastforks.matching.models.xfeat.model import Matcher, Portable
 from fastforks.matching.models.xfeat.net.xfeat import XFeat
 from fastforks.matching.models.xfeat.params import LIGHTERGLUE, Params
 from fastforks.shared.lightglue.net.lightglue import LightGlue
@@ -48,6 +48,24 @@ def _random_matcher(matcher: str, seed: int) -> Matcher:
             m.running_mean.copy_(torch.randn(m.num_features, generator=gen) * 0.1)
             m.running_var.copy_(torch.rand(m.num_features, generator=gen) + 0.5)
     return net
+
+
+@pytest.mark.parametrize("matcher", ["mnn", "lighterglue"])
+@pytest.mark.parametrize("long_side", [0, 128])
+def test_cached_pair_matches_single_call(matcher: str, long_side: int) -> None:
+    net = _random_matcher(matcher, seed=3)
+    net.params = Params(matcher, detection_threshold=0.002, max_keypoints=300, long_side=long_side)
+    runner = Portable.__new__(Portable)
+    runner.net = net
+    a, b = torch.rand(1, 3, 96, 128), torch.rand(1, 3, 98, 150)
+    with torch.inference_mode():
+        want = runner(a, b)
+        features = runner.describe(a), runner.describe(b)
+        for _ in range(2):
+            got = runner.match(a, b, features)
+            torch.testing.assert_close(got, want, atol=0, rtol=0)
+            got["keypoints1"].fill_(-1)
+            got["keypoints2"].fill_(-1)
 
 
 def _mlx_runner(net: Matcher) -> Any:

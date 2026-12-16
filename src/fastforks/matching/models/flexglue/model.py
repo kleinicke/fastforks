@@ -19,7 +19,7 @@ reference). ALIKED's own descriptors are skipped (unused), the descriptor runs c
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import torch
 import torch.nn.functional as F
@@ -29,7 +29,7 @@ from fastforks._core.half import half_weights
 from fastforks._core.patch import override
 from fastforks._core.upload import device_tensor
 from fastforks.kernels import image_normalize, torch_ln
-from fastforks.matching._runner import Forward, Runner
+from fastforks.matching._runner import FeatureMatcher, Forward, ImageGeometry, Runner
 from fastforks.shared import mlx_wrap
 from fastforks.shared.aliked import ALIKED, lazy
 from fastforks.shared.cuda_graphs import CapturedModule
@@ -91,7 +91,7 @@ class Matcher(nn.Module):
         return (kpts + 0.5) / scale, features  # the patched LightGlue's `origin="corner"`
 
     def match(
-        self, image1: torch.Tensor, image2: torch.Tensor, d1: Described, d2: Described
+        self, image1: torch.Tensor | ImageGeometry, image2: torch.Tensor | ImageGeometry, d1: Described, d2: Described
     ) -> dict[str, torch.Tensor]:
         """The pair's matches from both images' `describe` results."""
         (k0, f0), (k1, f1) = d1, d2
@@ -177,7 +177,7 @@ def load_matcher(ctx: Context, *, dense: bool = True) -> Matcher:
     return net
 
 
-class Portable(Runner):
+class Portable(FeatureMatcher):
     """Plain PyTorch; descriptor and transformer layers under float16 / bfloat16 autocast unless dtype is float32."""
 
     dtypes = ("float32", "float16", "bfloat16")
@@ -191,14 +191,6 @@ class Portable(Runner):
     def __call__(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
         """Keypoints of both images, the index pairs of their matches and the match scores."""
         return self.net(image1, image2)
-
-    def describe(self, image: torch.Tensor) -> Described:
-        """Keypoints and dense features of one image: the per-image stage."""
-        return self.net.describe(image)
-
-    def match(self, image1: torch.Tensor, image2: torch.Tensor, described: tuple[Described, Described]) -> dict:
-        """`__call__` with the two images' `describe` results."""
-        return self.net.match(image1, image2, *described)
 
     def module(self) -> torch.nn.Module:
         """Extractor, descriptor and matcher (data-dependent match counts: compiles with graph breaks, no export)."""
@@ -224,7 +216,7 @@ def _ln16(mod: nn.LayerNorm, x: torch.Tensor) -> torch.Tensor:
 
 def _ffn16(ffn: nn.Sequential, x: torch.Tensor) -> torch.Tensor:
     """`ffn(x)` (Linear, LayerNorm, GELU, Linear) with the LayerNorm and GELU in float16."""
-    return ffn[3](F.gelu(_ln16(ffn[1], ffn[0](x))))
+    return ffn[3](F.gelu(_ln16(cast("nn.LayerNorm", ffn[1]), ffn[0](x))))
 
 
 def _self16(block: SelfBlock, x: torch.Tensor, encoding: torch.Tensor) -> torch.Tensor:

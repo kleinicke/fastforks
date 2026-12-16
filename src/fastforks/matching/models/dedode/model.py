@@ -28,7 +28,7 @@ from torch import nn
 from fastforks._core.upload import device_tensor
 from fastforks.kernels import dual_softmax
 from fastforks.matching._dedode_kernels import prepare
-from fastforks.matching._runner import Forward, Runner
+from fastforks.matching._runner import FeatureMatcher, Forward, ImageGeometry, Runner
 from fastforks.shared import cnn_kernels, mlx_wrap
 from fastforks.shared.bn_fold import fuse_conv_bn
 from fastforks.shared.dedode import (
@@ -105,13 +105,13 @@ class Matcher(nn.Module):
         return keypoints, describe_keypoints(self.descriptor(x), keypoints)
 
     @staticmethod
-    def to_input(keypoints: torch.Tensor, image: torch.Tensor) -> torch.Tensor:
+    def to_input(keypoints: torch.Tensor, image: torch.Tensor | ImageGeometry) -> torch.Tensor:
         """Normalised keypoints in input pixels (pixel centres at integers)."""
         h, w = image.shape[-2:]
         return (keypoints + 1) / 2 * device_tensor([w, h], device=keypoints.device) - 0.5
 
     def match(
-        self, image1: torch.Tensor, image2: torch.Tensor, d1: Described, d2: Described
+        self, image1: torch.Tensor | ImageGeometry, image2: torch.Tensor | ImageGeometry, d1: Described, d2: Described
     ) -> dict[str, torch.Tensor]:
         """The pair's matches from both images' `describe` results."""
         pairs, scores = self.match_descriptors(d1[1], d2[1], INV_TEMP, self.params.threshold)
@@ -163,7 +163,7 @@ def load_matcher(ctx: Context, *, kernels: bool = False) -> Matcher:
     return net
 
 
-class Portable(Runner):
+class Portable(FeatureMatcher):
     """Plain PyTorch; see the module docstring for the float16 regions on CUDA."""
 
     dtypes = ("float32", "float16")
@@ -177,14 +177,6 @@ class Portable(Runner):
     def __call__(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
         """Keypoints of both images, the index pairs of their matches and the match probabilities."""
         return self.net(image1, image2)
-
-    def describe(self, image: torch.Tensor) -> Described:
-        """Keypoints and descriptions of one image: the per-image stage."""
-        return self.net.describe(image)
-
-    def match(self, image1: torch.Tensor, image2: torch.Tensor, described: tuple[Described, Described]) -> dict:
-        """`__call__` with the two images' `describe` results."""
-        return self.net.match(image1, image2, *described)
 
     def module(self) -> torch.nn.Module:
         """Detector, descriptor and matcher (data-dependent match counts: compiles with graph breaks, no export)."""

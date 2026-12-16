@@ -17,7 +17,7 @@ from fastforks._core.image import decode_image
 from fastforks.matching import _api as matching_api
 from fastforks.matching import _pairs
 from fastforks.matching._pairs import PairCache, nbytes
-from fastforks.matching._runner import Runner
+from fastforks.matching._runner import FeatureMatcher, ImageGeometry, Runner
 
 
 def run(pairs: list[tuple[int, int]], limit: int, size: int = 10) -> tuple[PairCache, list[tuple[int, int]], int]:
@@ -237,6 +237,51 @@ def test_match_pairs_rejects_bad_indices(monkeypatch):
 def test_nbytes_counts_numpy_arrays():
     value = {"a": np.zeros((2, 4), np.float32), "b": [np.zeros(3, np.uint8)]}
     assert nbytes(value) == 32 + 3
+
+
+def test_match_from_cached_geometry(monkeypatch):
+    class GeometryMatcher(FeatureMatcher):
+        Params = SparseParams
+
+        def __init__(self, ctx):
+            super().__init__(ctx)
+            self.net = types.SimpleNamespace(describe=lambda image: image.mean(), match=self._pair)
+
+        @staticmethod
+        def _pair(a, b, f, g):
+            assert isinstance(a, ImageGeometry)
+            assert isinstance(b, ImageGeometry)
+            assert a.dtype == b.dtype == torch.float32
+            assert a.device == b.device == torch.device("cpu")
+            return {
+                "keypoints1": f.new_tensor([[a.shape[-1] - 1, a.shape[-2] - 1]]),
+                "keypoints2": g.new_tensor([[b.shape[-1] - 1, b.shape[-2] - 1]]),
+                "pairs": torch.tensor([[0, 0]]),
+                "scores": torch.ones(1),
+            }
+
+        def __call__(self, image1, image2):
+            return self.match(image1, image2, (self.describe(image1), self.describe(image2)))
+
+    monkeypatch.setattr(
+        registry, "import_model", lambda _card: types.SimpleNamespace(RUNNERS={"portable": GeometryMatcher})
+    )
+    model = matching.load("aliked-lightglue", device="cpu", mode="portable")
+    images = [np.zeros((64 + i, 80 + i, 3), np.uint8) for i in range(3)]
+    pairs = [(0, 1), (1, 2), (2, 0), (0, 1)]
+    checked = model._checked
+    reads = []
+
+    def track(image):
+        reads.append(image.shape)
+        return checked(image)
+
+    monkeypatch.setattr(model, "_checked", track)
+    results = list(model.match_pairs(images, pairs))
+    assert len(reads) == len(images)
+    for (i, j), out in zip(pairs, results, strict=True):
+        assert out.keypoints1.tolist() == [[79 + i, 63 + i]]
+        assert out.keypoints2.tolist() == [[79 + j, 63 + j]]
 
 
 def test_extra_stages_share_one_budget_and_expire_on_last_use() -> None:

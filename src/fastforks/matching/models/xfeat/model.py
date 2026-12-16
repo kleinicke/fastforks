@@ -12,7 +12,7 @@ Returns both keypoint sets, the index pairs of the matches and their scores. Flo
 from __future__ import annotations
 
 import contextlib
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, cast
 
 import torch
 import torch.nn.functional as F
@@ -22,7 +22,7 @@ from fastforks._core.checkpoint import load_strict
 from fastforks._core.patch import override
 from fastforks._core.upload import device_tensor
 from fastforks.kernels import keypoint_nms
-from fastforks.matching._runner import Forward, Runner
+from fastforks.matching._runner import FeatureMatcher, Forward, ImageGeometry, Runner
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import CapturedModule
 from fastforks.shared.lightglue import LightGlue, resize_long
@@ -32,7 +32,7 @@ from .net.xfeat import XFeat
 from .params import LIGHTERGLUE, Params
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Generator
 
     from fastforks.matching._runner import Context
 
@@ -58,18 +58,30 @@ class Matcher(nn.Module):
             "image_size": torch.tensor(x.shape[-1:-3:-1]),
         }
 
+    describe = extract
+
     @staticmethod
-    def to_input(kpts: torch.Tensor, size: torch.Tensor, image: torch.Tensor) -> torch.Tensor:
+    def to_input(kpts: torch.Tensor, size: torch.Tensor, image: torch.Tensor | ImageGeometry) -> torch.Tensor:
         """Keypoints of the resized image in input pixels (pixel centres at integers, as LightGlue's `extract`)."""
         h, w = image.shape[-2:]
         if (int(size[0]), int(size[1])) == (w, h):
-            return kpts
+            # Yielded results must not expose keypoints held for a later pair.
+            return kpts.clone() if isinstance(image, ImageGeometry) else kpts
         scale = device_tensor([float(size[0]) / w, float(size[1]) / h], device=kpts.device, dtype=kpts.dtype)
         return (kpts + 0.5) / scale - 0.5
 
     def forward(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
         """The pair's features and matches (batch 1)."""
-        f1, f2 = self.extract(image1), self.extract(image2)
+        return self.match(image1, image2, self.extract(image1), self.extract(image2))
+
+    def match(
+        self,
+        image1: torch.Tensor | ImageGeometry,
+        image2: torch.Tensor | ImageGeometry,
+        f1: dict[str, torch.Tensor],
+        f2: dict[str, torch.Tensor],
+    ) -> dict[str, torch.Tensor]:
+        """Match two extracted images and restore input coordinates."""
         if self.matcher is None:
             idx0, idx1 = self.xfeat.match(f1["descriptors"], f2["descriptors"], min_cossim=-1)
             pairs = torch.stack([idx0, idx1], dim=-1)
@@ -107,7 +119,7 @@ def load_matcher(ctx: Context, device: torch.device | str | None = None) -> Matc
 
 
 @contextlib.contextmanager
-def _ieee_fp32() -> Iterator[None]:
+def _ieee_fp32() -> Generator[None]:
     """Run cuDNN convolutions and cuBLAS GEMMs at IEEE FP32 in the block (PyTorch's default: TF32 convolutions)."""
     cudnn_tf32, cublas_tf32 = torch.backends.cudnn.allow_tf32, torch.backends.cuda.matmul.allow_tf32
     torch.backends.cudnn.allow_tf32 = torch.backends.cuda.matmul.allow_tf32 = False
@@ -117,7 +129,7 @@ def _ieee_fp32() -> Iterator[None]:
         torch.backends.cudnn.allow_tf32, torch.backends.cuda.matmul.allow_tf32 = cudnn_tf32, cublas_tf32
 
 
-class Portable(Runner):
+class Portable(FeatureMatcher):
     """Plain PyTorch, float32 (IEEE: XFeat's score threshold changes keypoint membership at TF32 precision)."""
 
     Params = Params
@@ -132,6 +144,16 @@ class Portable(Runner):
         """Keypoints of both images, the index pairs of their matches and the match scores."""
         with _ieee_fp32() if self.ieee else contextlib.nullcontext():
             return self.net(image1, image2)
+
+    def describe(self, image: torch.Tensor) -> tuple[ImageGeometry, Any]:
+        """Use the same precision as a standalone pair for each extraction."""
+        with _ieee_fp32() if self.ieee else contextlib.nullcontext():
+            return super().describe(image)
+
+    def match(self, image1: torch.Tensor, image2: torch.Tensor, described: tuple[Any, Any]) -> dict[str, torch.Tensor]:
+        """Match cached features under the standalone pair's precision settings."""
+        with _ieee_fp32() if self.ieee else contextlib.nullcontext():
+            return super().match(image1, image2, described)
 
     def module(self) -> torch.nn.Module:
         """Extractor and matcher (data-dependent keypoint counts: compiles with graph breaks, does not export)."""
@@ -162,7 +184,10 @@ def _steps(block: nn.Sequential, wide: int) -> list[_Step]:
     out: list[_Step] = []
     for layer in block:
         if isinstance(layer, BasicLayer):
-            conv, bn, _ = layer.layer
+            conv, bn = cast("nn.Conv2d", layer.layer[0]), cast("nn.BatchNorm2d", layer.layer[1])
+            if bn.running_var is None:
+                msg = "XFeat requires running batch statistics"
+                raise ValueError(msg)
             layer.register_buffer("invstd", (bn.running_var + bn.eps).sqrt().reciprocal(), persistent=False)
             out.append((_conv_step(conv, wide), layer, False))
         elif isinstance(layer, nn.Conv2d):
@@ -185,8 +210,10 @@ def _run(steps: list[_Step], x: torch.Tensor, bn_relu: keypoint_nms.BnRelu) -> t
             x = (torch.mm(weight, cols[0]) if b == 1 else torch.matmul(weight, cols)).view(b, -1, h, w)
             if conv.bias is not None:
                 x = x.add_(conv.bias.view(-1, 1, 1))
-        if layer is not None and not bn_relu(x, layer.layer[1].running_mean, layer.invstd):
-            x = torch.relu_(layer.layer[1](x))
+        if layer is not None:
+            bn = cast("nn.BatchNorm2d", layer.layer[1])
+            if bn.running_mean is None or not bn_relu(x, bn.running_mean, cast("torch.Tensor", layer.invstd)):
+                x = torch.relu_(bn(x))
         if sigmoid:
             x = torch.sigmoid(x)
     return x
@@ -195,7 +222,8 @@ def _run(steps: list[_Step], x: torch.Tensor, bn_relu: keypoint_nms.BnRelu) -> t
 def _dense(net: XFeatModel, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     """`XFeatModel.forward` with every convolution at IEEE FP32 and BatchNorm + ReLU fused, in few host calls."""
     # XFeat's score threshold changes keypoint membership at TF32 convolution precision.
-    steps, f = net.steps, net.bn_relu
+    steps = cast("dict[str, list[_Step]]", net.steps)
+    f = cast("keypoint_nms.BnRelu", net.bn_relu)
     with _ieee_fp32():
         x = x.mean(dim=1, keepdim=True)
         # One-channel InstanceNorm: PyTorch reduces each plane in one block (0.24 ms at 768 x 1024), var_mean in many.
