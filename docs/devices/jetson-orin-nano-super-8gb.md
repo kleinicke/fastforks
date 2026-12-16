@@ -11,7 +11,7 @@
 | software | JetPack 6 (L4T 36.4.7), torch 2.11, CUDA 12.6 kernels, cuDNN 9.3 |
 | torch (rows) | 2.11.0 |
 | measured | 2026-12-13 to 2026-12-16 |
-| rows | 614 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
+| rows | 613 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -467,9 +467,9 @@ Note: the card has no kernels mode.
 | [`gmflow-scale2-sintel`](../models/flow.md#gmflow) | – | 5548 | – | 2892 | 1.9x | 2815 / 3558 | 1267 / 1428 |
 | [`gmflow-scale2-things`](../models/flow.md#gmflow) | – | 5550 | – | 2891 | 1.9x | 2815 / 3558 | 1267 / 1428 |
 | [`megaflow`](../models/flow.md#megaflow) | – | 7455 | – | 4381 | 1.7x | 2609 / 3020 | 2619 / 2890 |
-| [`memflow`](../models/flow.md#memflow) | – | 7965 | – | 4004 | 2.0x | 1982 / 2488 | 1826 / 2232 |
-| [`memflow-kitti`](../models/flow.md#memflow) | – | 7970 | – | 4016 | 2.0x | 1982 / 2488 | 1826 / 2232 |
-| [`memflow-sintel`](../models/flow.md#memflow) | – | 7971 | – | 4008 | 2.0x | 1982 / 2488 | 1826 / 2232 |
+| [`memflow`](../models/flow.md#memflow) | – | 7965 | – | – | – | 1982 / 2488 | – |
+| [`memflow-kitti`](../models/flow.md#memflow) | – | 7970 | – | 3762 | 2.1x | 1982 / 2488 | 1826 / 2232 |
+| [`memflow-sintel`](../models/flow.md#memflow) | – | 7971 | – | 3764 | 2.1x | 1982 / 2488 | 1826 / 2232 |
 | [`memfof`](../models/flow.md#memfof) | – | 2253 | – | 1375 | 1.6x | 1546 / 1962 | 732 / 960 |
 | [`neuflow-v2`](../models/flow.md#neuflow_v2) | – | 417 | – | 341 | 1.2x | 2307 / 2674 | 468 / 640 |
 | [`neuflow-v2-sintel`](../models/flow.md#neuflow_v2) | – | 418 | – | 335 | 1.2x | 2307 / 2674 | 468 / 640 |
