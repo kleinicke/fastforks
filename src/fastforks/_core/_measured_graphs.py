@@ -5028,6 +5028,63 @@ _ORIN_NANO: dict[MeasuredKey, tuple[_Profile, ...]] = {
         (("cudnn_hacc@cudnn90300",), ("86d6aeacd8bbd974c59ce39f61854e00d36911c732ad89be471476fd708722ac",)),
         _TORCH_211_ORIN,
     ),
+    # fastvit_t8.apple_dist_in1k 256x256 (12-16): 7.875 -> 2.981 ms (2.64x), peak reserved 34 -> 62 MiB.
+    ("fastvit_t8.apple_dist_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (256, 256)): _profiles(
+        (
+            (
+                "cudnn_hacc@cudnn90300",
+                "fvm_conv@ceb960b5dd29:sm_87",
+                "fvm_extra@f4ed85605d3f:sm_87",
+                "fvm_mb@055dee27c530:sm_87",
+                "fvm_r3@f82678bf82e5:sm_87",
+            ),
+            ("9e31da81a225d20bc9e326baf1cc88ccc0e68fe2c43ea0154a870c409747f6aa",),
+        ),
+        _TORCH_211_ORIN,
+    ),
+    # rtmdet-nano-person 800x1344 (12-16): 24.690 -> 5.871 ms (4.21x), peak reserved 50 -> 48 MiB.
+    ("rtmdet-nano-person@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
+        (
+            (
+                "cudnn_hacc@cudnn90300",
+                "fvm_conv@ceb960b5dd29:sm_87",
+                "fvm_extra@f4ed85605d3f:sm_87",
+                "fvm_mb@055dee27c530:sm_87",
+                "fvm_r3@f82678bf82e5:sm_87",
+            ),
+            ("05d8511e7b3fabc62e27d2f624179e004ad14ee63a86ca9d9d22c88f3db0eee1",),
+        ),
+        _TORCH_211_ORIN,
+    ),
+    # starnet_s2.in1k 224x224 (12-16): 11.215 -> 2.410 ms (4.65x), peak reserved 34 -> 48 MiB.
+    ("starnet_s2.in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (
+            (
+                "cudnn_hacc@cudnn90300",
+                "fvm_conv@ceb960b5dd29:sm_87",
+                "fvm_extra@f4ed85605d3f:sm_87",
+                "fvm_mb@055dee27c530:sm_87",
+                "fvm_r3@f82678bf82e5:sm_87",
+            ),
+            ("dc73c27d1b714e2642fa78343a31f1d98e2013bd26d598b916394bfc0ea15999",),
+        ),
+        _TORCH_211_ORIN,
+    ),
+    # u2netp 1080x1920 (12-16): 39.487 -> 15.810 ms (2.50x), peak reserved 134 -> 138 MiB.
+    ("u2netp@1", "kernels", "float16", "f32-bchw-contiguous", (1080, 1920)): _profiles(
+        (
+            (
+                "cudnn_hacc@cudnn90300",
+                "cutlass_conv@954ef2492f4c:sm_87",
+                "fvm_conv@ceb960b5dd29:sm_87",
+                "igev@c667aeac5bd3:sm_87",
+                "resize_cat@23f7901ee7c0:sm_87",
+                "resize_cat_px@963a7ffdd5fe:sm_87",
+            ),
+            ("e7567cde013fb64813973ce6e1ecc25a80c05c3ca7adbc5a54f3c3d90991b854",),
+        ),
+        _TORCH_211_ORIN,
+    ),
 }
 
 for _key, _orin in _ORIN_NANO.items():
