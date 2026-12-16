@@ -5140,6 +5140,15 @@ _ORIN_NANO: dict[MeasuredKey, tuple[_Profile, ...]] = {
         ),
         _TORCH_211_ORIN,
     ),
+    # parseq-tiny 32x128 (12-16): 39.047 -> 5.012 ms (7.79x), peak reserved 34 -> 80 MiB.
+    # Eager kernels was slower than portable (launch-bound: GPU 4 % busy).
+    ("parseq-tiny@1", "kernels", "float16", "u8-chw-rgb-interleaved", (32, 128)): _profiles(
+        (
+            ("pil_resample@12b8d696657f:sm_87", "window_norm@b5c8f77dd41d:sm_87"),
+            ("e7a21b543c98e67414a584c93b1dbb71c26e9463ae4aaa391d54e833660a4711",),
+        ),
+        _TORCH_211_ORIN,
+    ),
 }
 
 for _key, _orin in _ORIN_NANO.items():
