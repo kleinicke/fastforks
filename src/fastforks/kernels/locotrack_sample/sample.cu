@@ -465,3 +465,60 @@ extern "C" __global__ void in_apply(const half* x, const float* ss, half* y, int
     }
     *reinterpret_cast<uint4*>(y + i * 8) = o;
 }
+
+// The pre-LayerNorm transformer's residual step: h += y (fp16 y widened, the float32 add of `h + y`), then
+// layer_norm(h) * gamma + beta rounded to fp16, one warp per row of C (a multiple of 128, at most 1024) values.
+// y may be null (no add). Two-pass float32 statistics: the result can differ from torch's Welford kernel by a float32
+// ulp before the fp16 rounding.
+extern "C" __global__ void __launch_bounds__(256) add_layer_norm_half(
+        float* h, const half* y, const float* gamma, const float* beta, half* out, int rows, int c, float eps) {
+    const int row = (blockIdx.x * blockDim.x + threadIdx.x) / 32;
+    const int lane = threadIdx.x % 32;
+    if (row >= rows) return;  // warp-uniform
+    const int chunks = c / 128;
+    float* hr = h + int64_t(row) * c;
+    float v[32];
+    float sum = 0.f;
+    #pragma unroll
+    for (int j = 0; j < 8; ++j) {
+        if (j < chunks) {
+            const int i = (j * 32 + lane) * 4;
+            float4 a = *reinterpret_cast<const float4*>(hr + i);
+            if (y) {
+                const uint2 raw = *reinterpret_cast<const uint2*>(y + int64_t(row) * c + i);
+                const __half2* yh = reinterpret_cast<const __half2*>(&raw);
+                const float2 y0 = __half22float2(yh[0]), y1 = __half22float2(yh[1]);
+                a.x = a.x + y0.x; a.y = a.y + y0.y; a.z = a.z + y1.x; a.w = a.w + y1.y;
+                *reinterpret_cast<float4*>(hr + i) = a;
+            }
+            v[4 * j] = a.x; v[4 * j + 1] = a.y; v[4 * j + 2] = a.z; v[4 * j + 3] = a.w;
+            sum += (a.x + a.y) + (a.z + a.w);
+        }
+    }
+    for (int o = 16; o > 0; o >>= 1) sum += __shfl_xor_sync(0xffffffffu, sum, o);
+    const float mean = sum / c;
+    float sq = 0.f;
+    #pragma unroll
+    for (int j = 0; j < 8; ++j) {
+        if (j < chunks) {
+            #pragma unroll
+            for (int e = 0; e < 4; ++e) sq += (v[4 * j + e] - mean) * (v[4 * j + e] - mean);
+        }
+    }
+    for (int o = 16; o > 0; o >>= 1) sq += __shfl_xor_sync(0xffffffffu, sq, o);
+    const float rstd = rsqrtf(sq / c + eps);
+    #pragma unroll
+    for (int j = 0; j < 8; ++j) {
+        if (j < chunks) {
+            const int i = (j * 32 + lane) * 4;
+            const float4 g = *reinterpret_cast<const float4*>(gamma + i);
+            const float4 b = *reinterpret_cast<const float4*>(beta + i);
+            uint2 r;
+            __half2* o2 = reinterpret_cast<__half2*>(&r);
+            o2[0] = __floats2half2_rn((v[4 * j] - mean) * rstd * g.x + b.x, (v[4 * j + 1] - mean) * rstd * g.y + b.y);
+            o2[1] = __floats2half2_rn((v[4 * j + 2] - mean) * rstd * g.z + b.z,
+                                      (v[4 * j + 3] - mean) * rstd * g.w + b.w);
+            *reinterpret_cast<uint2*>(out + int64_t(row) * c + i) = r;
+        }
+    }
+}

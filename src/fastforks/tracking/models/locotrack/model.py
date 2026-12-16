@@ -20,7 +20,14 @@ from fastforks._core.half import fp16_accumulate, fp32_accumulate, half_weights
 from fastforks._core.mlx_cast import to_float32
 from fastforks._core.patch import override
 from fastforks._core.tracing import exporting_for_mlx
-from fastforks.kernels.locotrack_sample import group_norm_relu, initial_heat, instance_norm_relu, neighborhood
+from fastforks.kernels.locotrack_sample import (
+    add_layer_norm,
+    group_norm_relu,
+    has_add_layer_norm,
+    initial_heat,
+    instance_norm_relu,
+    neighborhood,
+)
 from fastforks.tracking._mlx import port as mlx_port
 from fastforks.tracking._mlx import scale_xy
 from fastforks.tracking._runner import Forward, NoParams, Runner
@@ -166,12 +173,29 @@ def _mixer(m: PIPSTransformer) -> Callable[[torch.Tensor], torch.Tensor]:
             (layer["layer_norm1"], *w, layer["layer_norm2"], _w4(up.weight), _b(up), _w4(down.weight), _b(down))
         )
     heads, ln_out, biases = m.heads, m.transformer.ln_out, {}
+    norms = [ln for layer in layers for ln in (layer[0], layer[5])] + [ln_out]
+    fused = (
+        wi.device.type == "cuda"
+        and has_add_layer_norm(wi.device)
+        and all(
+            ln.weight is not None and ln.weight.dtype == torch.float32 and ln.normalized_shape[0] % 128 == 0
+            for ln in norms
+        )
+    )
 
     def forward(x: torch.Tensor) -> torch.Tensor:
         n, t, _ = x.shape
         if t not in biases:
             biases[t] = alibi_bias(heads, t, x.device).half()
         h = F.linear(x.half(), wi, bi).float()
+        if fused:  # h += y and the next LayerNorm in fp16 as one pass over the float32 stream
+            y = None
+            for ln1, wqkv, bqkv, wf, bf, ln2, w1, b1, w2, b2 in layers:
+                q, k, v = lin(add_layer_norm(h, y, ln1), wqkv, bqkv).view(n, t, 3, heads, -1).permute(2, 0, 3, 1, 4)
+                a = F.scaled_dot_product_attention(q, k, v, attn_mask=biases[t])
+                a = add_layer_norm(h, lin(a.transpose(1, 2).reshape(n, t, -1), wf, bf), ln2)
+                y = lin(lin(a, w1, b1, act=GELU), w2, b2)
+            return F.linear(add_layer_norm(h, y, ln_out), wo, bo)
         for ln1, wqkv, bqkv, wf, bf, ln2, w1, b1, w2, b2 in layers:
             q, k, v = lin(ln1(h).half(), wqkv, bqkv).view(n, t, 3, heads, -1).permute(2, 0, 3, 1, 4)
             y = F.scaled_dot_product_attention(q, k, v, attn_mask=biases[t])

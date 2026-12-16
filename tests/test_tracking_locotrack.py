@@ -194,3 +194,24 @@ def test_dense_sampling_matches_the_scalar_kernel(c: int, hw: int) -> None:
     want = torch.empty_like(got)
     lib.launch("sample_half_xy32", (7, 54, 1), (32, 8, 1), grid, points, want, 6, hw, hw, c, 9, *grid.stride(), 54)
     assert torch.equal(got, want)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize(("c", "add"), [(256, True), (256, False), (128, True), (1024, True)])
+def test_add_layer_norm_matches_torch(c: int, *, add: bool) -> None:
+    from fastforks.kernels.locotrack_sample import add_layer_norm, has_add_layer_norm  # noqa: PLC0415
+
+    if not has_add_layer_norm(torch.device("cuda")):
+        pytest.skip("a locotrack_sample build without add_layer_norm_half")
+    torch.manual_seed(7)
+    ln = torch.nn.LayerNorm(c, device="cuda")
+    with torch.no_grad():
+        ln.weight.normal_()
+        ln.bias.normal_()
+    h = torch.randn(37, 24, c, device="cuda") * 4 + 2
+    y = (torch.randn(37, 24, c, device="cuda") * 3).half() if add else None
+    want_h = h + y if y is not None else h.clone()
+    want = ln(want_h).half()
+    got = add_layer_norm(h, y, ln)
+    assert torch.equal(h, want_h)  # the residual add is the same float32 add
+    torch.testing.assert_close(got, want, rtol=0, atol=4e-3)

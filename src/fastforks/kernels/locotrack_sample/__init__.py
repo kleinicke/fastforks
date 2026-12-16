@@ -18,6 +18,7 @@ SIGNATURES = {
     "in_partial": "ppiiii",
     "in_finish": "ppppp" + "iiif",
     "in_apply": "pppiil",
+    "add_layer_norm_half": "pppppiif",
 }
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 
@@ -217,3 +218,47 @@ def group_norm_relu(x: torch.Tensor, norm: Norm, *, a: int = 1) -> torch.Tensor:
             eps,
         )
     return x
+
+
+def has_add_layer_norm(device: torch.device) -> bool:
+    """Whether this device's build has `add_layer_norm_half`."""
+    return "add_layer_norm_half" in load(device).symbols
+
+
+def add_layer_norm(h: torch.Tensor, y: torch.Tensor | None, ln: torch.nn.LayerNorm) -> torch.Tensor:
+    """`h += y` in place (float32 `[..., C]`, fp16 `y`), then `ln(h)` in fp16: the pre-LayerNorm residual step.
+
+    C a multiple of 128 and at most 1024; `ln` with float32 affine parameters.
+    """
+    c = h.shape[-1]
+    weight, bias = ln.weight, ln.bias
+    if (
+        h.dtype != torch.float32
+        or not h.is_contiguous()
+        or c % 128
+        or c > 1024  # noqa: PLR2004 - 32 values a lane
+        or (y is not None and (y.dtype != torch.float16 or y.shape != h.shape or not y.is_contiguous()))
+        or weight is None
+        or bias is None
+        or weight.dtype != torch.float32
+        or ln.normalized_shape != (c,)
+    ):
+        msg = "Expected float32 h [..., C] (C % 128 == 0, C <= 1024), fp16 y like h, a float32 affine LayerNorm"
+        raise ValueError(msg)
+    out = torch.empty(h.shape, dtype=torch.float16, device=h.device)
+    rows = h.numel() // c
+    if rows:
+        load(h.device).launch(
+            "add_layer_norm_half",
+            ((rows + 7) // 8, 1, 1),
+            (256, 1, 1),
+            h,
+            y,
+            weight.detach(),
+            bias.detach(),
+            out,
+            rows,
+            c,
+            ln.eps,
+        )
+    return out
