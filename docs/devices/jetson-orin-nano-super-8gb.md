@@ -11,7 +11,7 @@
 | software | JetPack 6 (L4T 36.4.7), torch 2.11, CUDA 12.6 kernels, cuDNN 9.3 |
 | torch (rows) | 2.11.0 |
 | measured | 2026-12-13 to 2026-12-16 |
-| rows | 512 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
+| rows | 518 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -23,7 +23,7 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 
 | model | time (ms): portable fp16 | portable bf16 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, allocated / reserved, fastest dtype): portable | kernels |
 |---|---|---|---|---|---|---|
-| [`aanet-sceneflow`](../models/stereo.md#aanet) | 867 | – | 578 | 1.5x | 816 / 1080 | 506 / 882 |
+| [`aanet-sceneflow`](../models/stereo.md#aanet) | 867 | – | 522 | 1.7x | 816 / 1080 | 506 / 882 |
 | [`bridgedepth-sf`](../models/stereo.md#bridgedepth) | 2776 | – | 2279 | 1.2x | 2265 / 2724 | 1440 / 1728 |
 | [`c-foundationstereo-s`](../models/stereo.md#c_foundationstereo) | 28086 | – | 13334 | 2.1x | 3194 / 4062 | 2205 / 3902 |
 | [`cas-gwcnet-gc-sceneflow`](../models/stereo.md#cas_gwcnet) | 3229 | – | 1281 | 2.5x | 2093 / 4428 | 1480 / 2554 |
@@ -131,6 +131,7 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | [`shvit_s1.in1k`](../models/classification.md#shvit) | 29.0 (golden fail) | 2.48 | – | – | 24 / 46 |
 | [`squeezenet1_1.tv_in1k`](../models/classification.md#squeezenet) | 9.05 | 1.72 | 5.3x | 7 / 28 | 8 / 14 |
 | [`starnet_s1.in1k`](../models/classification.md#starnet) | 19.3 | 2.62 | 7.4x | 18 / 36 | 18 / 42 |
+| [`starnet_s2.in1k`](../models/classification.md#starnet) | 15.0 | 11.1 | 1.4x | 20 / 34 | 20 / 34 |
 | [`swin_base_patch4_window7_224.ms_in22k_ft_in1k`](../models/classification.md#swin) | 48.1 | 11.4 | 4.2x | 196 / 292 | 204 / 240 |
 | [`tiny_vit_5m_224.dist_in22k_ft_in1k`](../models/classification.md#tinyvit) | 21.3 | 3.95 | 5.4x | 29 / 44 | 26 / 62 |
 | [`vgg16.tv_in1k`](../models/classification.md#vgg) | 11.8 | 9.68 | 1.2x | 289 / 656 | 287 / 656 |
@@ -142,6 +143,7 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | model | time (ms): portable fp16 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, allocated / reserved, fastest dtype): portable | kernels |
 |---|---|---|---|---|---|
 | [`fastvit_sa24.apple_dist_in1k`](../models/classification.md#fastvit) | 28.7 | 5.65 | 5.1x | 63 / 86 | 61 / 110 |
+| [`fastvit_t8.apple_dist_in1k`](../models/classification.md#fastvit) | 13.3 | 8.16 | 1.6x | 23 / 34 | 22 / 34 |
 
 ### Classification, synthetic, 448x448
 
@@ -202,6 +204,7 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | [`hed`](../models/edges.md#hed) | 66.2 | 44.8 | 1.5x | 194 / 260 | 171 / 226 |
 | [`lineart`](../models/edges.md#lineart) | 136 | 70.8 | 1.9x | 223 / 382 | 223 / 316 |
 | [`lineart-anime`](../models/edges.md#lineart_anime) | 57.4 | 29.9 | 1.9x | 220 / 260 | 218 / 266 |
+| [`lineart-coarse`](../models/edges.md#lineart) | 137 | 71.1 | 1.9x | 223 / 382 | 223 / 316 |
 | [`mlsd`](../models/edges.md#mlsd) | 53.1 | 40.6 | 1.3x | 133 / 208 | 142 / 230 |
 | [`pidinet`](../models/edges.md#pidinet) | 96.5 | 66.2 | 1.5x | 331 / 390 | 259 / 302 |
 | [`teed`](../models/edges.md#teed) | 36.8 | 10.9 | 3.4x | 124 / 168 | 56 / 72 |
