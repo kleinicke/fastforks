@@ -119,7 +119,10 @@ def test_implicit_padding_matches_same(hw: tuple[int, int], kernel: int, stride:
 
 
 @pytest.mark.gpu
-@pytest.mark.parametrize(("a", "c", "b", "groups"), [(1, 64, 16, 8), (4, 64, 4, 8), (2, 128, 2, 32), (1, 128, 1, 4)])
+@pytest.mark.parametrize(
+    ("a", "c", "b", "groups"),
+    [(1, 64, 16, 8), (4, 64, 4, 8), (2, 128, 2, 32), (1, 128, 1, 4), (1, 128, 1, 8), (1, 64, 4, 4)],
+)
 def test_group_norm_relu_matches_torch(a: int, c: int, b: int, groups: int) -> None:
     torch.manual_seed(5)
     x = (torch.randn(37, c, a, b, device="cuda") * 3 + 1).half()  # channel-major reference layout

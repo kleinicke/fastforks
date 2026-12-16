@@ -281,6 +281,56 @@ extern "C" __global__ void __launch_bounds__(256) group_norm_relu(
     }
 }
 
+// group_norm_relu for a = 1 samples of n = c * b <= 256 values whose groups are 8-value aligned runs of a power of two
+// lanes: one warp per sample (each lane one 16-byte vector), the group statistics reduced among the group's lanes.
+// The per-(sample, group) warp of group_norm_relu leaves the GPU latency-bound on CMDTop's 16-value groups (Orin,
+// 3072 x 128 in 8 groups: 382 us). Same math; the sums run in another order (float32).
+extern "C" __global__ void __launch_bounds__(256) group_norm_relu_v8(
+        const half* x, const half* gamma, const half* beta, half* y,
+        int64_t samples, int groups, int c, int b, float eps) {
+    const int64_t sample = (int64_t(blockIdx.x) * blockDim.x + threadIdx.x) / 32;
+    const int lane = threadIdx.x % 32;
+    if (sample >= samples) return;  // warp-uniform
+    const int n = c * b, inner = n / groups, lpg = inner / 8;
+    const bool on = lane * 8 < n;
+    const int64_t at = sample * n + lane * 8;
+    float v[8];
+    float sum = 0.f;
+    uint4 q = make_uint4(0u, 0u, 0u, 0u);
+    if (on) q = *reinterpret_cast<const uint4*>(x + at);
+    const __half2* h = reinterpret_cast<const __half2*>(&q);
+    #pragma unroll
+    for (int k = 0; k < 4; ++k) {
+        const float2 f = __half22float2(h[k]);
+        v[2 * k] = f.x;
+        v[2 * k + 1] = f.y;
+        sum += f.x + f.y;
+    }
+    for (int o = 1; o < lpg; o <<= 1) sum += __shfl_xor_sync(0xffffffffu, sum, o);
+    const float mean = sum / inner;
+    float sq = 0.f;
+    #pragma unroll
+    for (int k = 0; k < 8; ++k) sq += (v[k] - mean) * (v[k] - mean);
+    for (int o = 1; o < lpg; o <<= 1) sq += __shfl_xor_sync(0xffffffffu, sq, o);
+    const float rstd = rsqrtf(sq / inner + eps);
+    if (!on) return;
+    uint4 r;
+    __half2* o2 = reinterpret_cast<__half2*>(&r);
+    #pragma unroll
+    for (int k = 0; k < 4; ++k) {
+        float out[2];
+        #pragma unroll
+        for (int e = 0; e < 2; ++e) {
+            const int ch = (lane * 8 + 2 * k + e) / b;
+            const float scale = rstd * __half2float(gamma[ch]);
+            const float shift = __half2float(beta[ch]) - mean * scale;
+            out[e] = fmaxf(v[2 * k + e] * scale + shift, 0.f);
+        }
+        o2[k] = __floats2half2_rn(out[0], out[1]);
+    }
+    *reinterpret_cast<uint4*>(y + at) = r;
+}
+
 // InstanceNorm2d + ReLU of a channels-last fp16 map [n, h * w, c] (c % 8 == 0, c <= 256), three launches:
 // in_partial (per block of pixel rows: per-channel sum and sum of squares, shifted by pixel 0 for stability),
 // in_finish (per (sample, channel): scale and shift in float32) and in_apply (y = relu(x * scale + shift), `y` may be `x`).

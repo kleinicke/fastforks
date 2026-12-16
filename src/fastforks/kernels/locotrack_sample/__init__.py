@@ -13,6 +13,7 @@ SIGNATURES = {
     "sample_half8_xy32": "pppiiiiillllll",
     "initial_heat": "pppppii",
     "group_norm_relu": "ppppliiiif",
+    "group_norm_relu_v8": "ppppliiif",
     "in_partial": "ppiiii",
     "in_finish": "ppppp" + "iiif",
     "in_apply": "pppiil",
@@ -171,7 +172,32 @@ def group_norm_relu(x: torch.Tensor, norm: Norm, *, a: int = 1) -> torch.Tensor:
         msg = "Expected a contiguous fp16 [S, a * C * b] map, fp16 gamma / beta [C] and groups of at most 256 values"
         raise ValueError(msg)
     if s:
-        load(x.device).launch(
+        lib = load(x.device)
+        inner = n // groups
+        if (
+            a == 1
+            and "group_norm_relu_v8" in lib.symbols
+            and n <= 256  # noqa: PLR2004 - a warp of 16-byte vectors
+            and inner % 8 == 0
+            and (inner // 8) & (inner // 8 - 1) == 0
+            and x.data_ptr() % 16 == 0
+        ):
+            lib.launch(
+                "group_norm_relu_v8",
+                ((s + 7) // 8, 1, 1),
+                (256, 1, 1),
+                x,
+                gamma.contiguous(),
+                beta.contiguous(),
+                x,
+                s,
+                groups,
+                c,
+                n // c,
+                eps,
+            )
+            return x
+        lib.launch(
             "group_norm_relu",
             ((s * groups + 7) // 8, 1, 1),
             (256, 1, 1),
