@@ -36,6 +36,7 @@ class Kernels(libnet.Kernels):
         Runner.__init__(self, ctx)
         self.net = optimize(self.network(ctx), mode="kernels", family="cnn", device=ctx.device)
         torch.cuda.empty_cache()
+        self._single_cublas = False  # read by libnet.Kernels.__call__: the ViT-only cuBLAS single-crop GEMMs
         self._graphs = SmallShapeGraphs(self.net, pixels=HACC_PIX - 1, graphs=2)
 
 
