@@ -110,6 +110,19 @@ class Original:
             return self.fn(*args)
 
 
+_ENCODER_AUTOCAST = {"mvsplat", "depthsplat"}
+
+
+def _mixed_precision(fam: str, adapter: Any, fn: Any) -> Original:  # noqa: ANN401 - original adapter protocols
+    """Describe the precision actually selected by the adapter, leaving external autocast off."""
+    if fam in _ENCODER_AUTOCAST:
+        return Original(adapter, fn, outer=False, dtype="float16", how="autocast",
+                        note="torch.autocast(float16) around the encoder")  # fmt: skip
+    dt = "bfloat16" if fam in BF16 and fam not in NATIVE_HALF else "float16"
+    note = "the authors' float16 model option" if fam in NATIVE_HALF else f"the authors' mixed-precision option ({dt})"
+    return Original(adapter, fn, outer=False, dtype=dt, how="authors flag", note=note)
+
+
 def load(task: str, ref: str, tier: str, part: str = "call") -> Original:
     """Build `ref`'s original in `tier` (`upstream`, `upstream16`, `upstreamhalf`).
 
@@ -136,13 +149,8 @@ def load(task: str, ref: str, tier: str, part: str = "call") -> Original:
         build = lambda full, _fp16, _b=NETWORK[fam]: _b(adapter, full)  # noqa: E731
     if how == "fp32":
         o = Original(adapter, build(full, False), outer=False, dtype="float32", how="fp32")  # noqa: FBT003
-    elif how == "autocast" and fam in NATIVE_HALF:
-        o = Original(adapter, build(full, True), outer=False, dtype="float16", how="authors flag",  # noqa: FBT003
-                     note="the authors' float16 model option")  # fmt: skip
-    elif how == "autocast" and adapter.flag:
-        dt = "bfloat16" if fam in BF16 else "float16"
-        o = Original(adapter, build(full, True), outer=False, dtype=dt, how="authors flag",  # noqa: FBT003
-                     note=f"the authors' mixed-precision option ({dt})")  # fmt: skip
+    elif how == "autocast" and (fam in NATIVE_HALF or adapter.flag):
+        o = _mixed_precision(fam, adapter, build(full, True))  # noqa: FBT003
     elif how in {"autocast", "autocast-plain"}:  # upstreamac: autocast also where the authors have an own option
         o = Original(adapter, build(full, False), outer=True, dtype="float16", how="autocast",  # noqa: FBT003
                      note="torch.autocast(float16) around the call")  # fmt: skip
@@ -2865,8 +2873,8 @@ def _lingbot_map(a: Any, full: str, fp16: bool) -> Any:  # noqa: ANN401, FBT001 
     )
 
     @torch.inference_mode()
-    def call(images: Any) -> Any:  # noqa: ANN401 - [V, 3, H, W] uint8 CUDA
-        x = images.float() / 255
+    def call(images: Any, *_: Any) -> Any:  # noqa: ANN401 - RGB only, no camera priors
+        x = images.float() / 255 if images.dtype == torch.uint8 else images.float()
         h0, w0 = x.shape[-2:]
         f = g.LONG_SIDE / max(h0, w0)
         hn, wn = (max(14, round(v * f / 14) * 14) for v in (h0, w0))
@@ -3074,7 +3082,7 @@ def own_option(task: str, ref: str) -> bool:
     bu = bench()
     _, card, _ = full_ref(task, ref)
     a = LOCAL.get(card.family) or bu.FAM.get(card.family)
-    return card.family in NATIVE_HALF or bool(a is not None and a.flag)
+    return card.family in NATIVE_HALF or bool(a is not None and a.flag and card.family not in _ENCODER_AUTOCAST)
 
 
 def _cast(x: Any, src: Any, dst: Any) -> Any:  # noqa: ANN401

@@ -5,8 +5,8 @@
 
 Per scan: reference view `--ref-view` plus its top `--sources` co-visible views (the cache's `pairs` order), 640x512
 crops, GT depth = z-buffer render of the structured-light points (sparse, mm). Every model gets the same views.
-Models that need cameras get the cache's intrinsics / cam_to_world (mm); the DTU depth range 425-935 mm only
-PatchMatchNet, which needs one (MVSAnywhere sets its range from the camera baselines, as its original adapter).
+Calibrated models receive intrinsics and cam_to_world (mm). PatchMatchNet, DepthSplat, MVSplat and ReSplat
+also receive the DTU depth range of 425-935 mm. MVSAnywhere derives its range from camera baselines.
 Metrics per reference view over GT pixels, averaged over scans: AbsRel and delta<1.25, after per-image median
 scaling for scale-free models (`kind != "metric"` with cameras not given); calibrated MVS: mm error, % within 2 / 4 mm.
 Speed: median of `--reps` timed calls per scan (CUDA events, after one warm-up call), peak allocated / reserved
@@ -140,11 +140,7 @@ def call(imgs: np.ndarray, kw: dict) -> object:
         t = lambda v: torch.as_tensor(np.asarray(v, np.float32)).cuda()  # noqa: E731
         args = (x, t(kw["intrinsics"]), t(kw["cam_to_world"]), t(kw["depth_range"]))
         try:
-            try:
-                return orig(*orig.prep(args))[0]
-            except TypeError:  # a `tools/_original.py` LOCAL adapter: the uint8 views only (LingBot-Map)
-                u8 = torch.from_numpy(np.ascontiguousarray(imgs)).cuda().permute(0, 3, 1, 2)
-                return orig(*orig.prep((u8,)))[0]
+            return orig(*orig.prep(args))[0]
         except Exception as e:  # noqa: BLE001 - e.g. PatchMatchNet fp16 on DTU: singular projection matrices
             _failed(e)
     return m(imgs, **kw)

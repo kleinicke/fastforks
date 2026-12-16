@@ -512,8 +512,8 @@ _PROTOCOL = {
     ("multiview", "dtu-scans1-9-24-33-75-view24"): "640x512 crops, the 7 most co-visible views as sources. "
     "Ground truth is depth rendered from the structured-light "
     "points. AbsRel / delta1 over GT pixels, after per-image median scaling unless the model takes the cameras "
-    "(calibrated MVS: cameras, error in mm; PatchMatchNet also the depth range 425-935 mm, MVSAnywhere its own range "
-    "from the camera baselines). ",
+    "(calibrated MVS, error in mm). PatchMatchNet, DepthSplat, MVSplat and ReSplat receive the 425-935 mm depth "
+    "range. MVSAnywhere derives its range from the camera baselines. ",
     ("multiview", "dtu-scans1-9-24-33-75-view24-336x518"): "Resize the eight DTU images to 336 x 518 "
     "and the reference depth with nearest-neighbor sampling. Align the predicted depth by median scale on valid "
     "reference pixels before averaging AbsRel over the five scans. ",
@@ -1075,8 +1075,10 @@ def _speed_scene(row: dict) -> dict[str, str]:
     }:
         key = "synthetic"
     if match := re.fullmatch(r"synthetic \(fastforks bench\), (\d+) views", key):
-        # The reference speed harness uses eight views, except for these two checkpoints.
-        views = {"mapanything-apache": 9, "patchmatchnet": 5}.get(row.get("ref"), 8)
+        # Prefer explicit VxHxW. Historical two-dimensional labels used per-checkpoint defaults.
+        explicit = re.fullmatch(r"(\d+)x\d+x\d+", row.get("input") or "")
+        legacy = {"mapanything-apache": 9, "patchmatchnet": 5}.get(row.get("ref"), 8)
+        views = int(explicit[1]) if explicit else legacy
         if int(match[1]) == row.get("views", views) == views:
             key = "synthetic"
     return {"scene": label, "scene_key": key}
@@ -1084,6 +1086,8 @@ def _speed_scene(row: dict) -> dict[str, str]:
 
 def _scene_compatible(a: dict | None, b: dict | None) -> bool:
     """Keep legacy comparisons with unrecorded provenance and reject an explicit scene conflict."""
+    if a and b and "views" in a and "views" in b and a["views"] != b["views"]:
+        return False
     left, right = (_speed_scene(row).get("scene_key") if row else None for row in (a, b))
     return not (left and right and left != right)
 
@@ -1301,7 +1305,7 @@ def _speed(
             continue
         sizes = sorted({r["input"] for r in rows[v.id]} if v.id in rows else oom_at[v.id], key=_pixels)
         std = _std_input(card.task, {})
-        preferred = [std] if std in sizes else sizes[-1:] if std != _OWN else sizes
+        preferred = sizes if card.task == "multiview" else [std] if std in sizes else sizes[-1:]
         extra_sizes = sorted(compiled[v.id] - set(preferred), key=_pixels)
         for size in [*preferred, *extra_sizes]:
             by = {r["mode"]: r for r in rows.get(v.id, []) if r["input"] == size}
@@ -1622,8 +1626,8 @@ def _licence_line(card: ModelCard) -> str:
 
 
 def _std_input(task: str, _speed: dict[str, list[dict]] | None = None) -> str:
-    """The task's one standard input (_STD_SIZE); multiview models each run their own number of views and size."""
-    return _OWN if task == "multiview" else _STD_SIZE.get(task, _STD_DEFAULT)
+    """The task's standard input. Multiview dimensions are views x height x width."""
+    return _STD_SIZE.get(task, _STD_DEFAULT)
 
 
 def _at(rows: list[dict], size: str) -> str:
@@ -1652,11 +1656,7 @@ def _summary_table(task: str, speed: dict[str, list[dict]], rows: dict[str, list
     marks = set()
     for card, v in registry.cards(task).values():
         r = ov[v.id]
-        at = (
-            next((x["input"] for x in speed.get(v.id, []) if x["mode"] == "kernels"), size)
-            if size == _OWN
-            else _at(speed.get(v.id, []), size)
-        )
+        at = _at(speed.get(v.id, []), size)
         by = {x["mode"]: x for x in speed.get(v.id, []) if x["input"] == at}
         mx, orig = by.get("kernels"), _orig(by.get("upstream"), by.get("upstream-default"))
         cell = fixed.get((v.id, "kernels"), {}).get(at)
@@ -1680,7 +1680,7 @@ def _summary_table(task: str, speed: dict[str, list[dict]], rows: dict[str, list
             err = _DASH if r["error"] is None else r["fmt"].format(r["error"]) + (f" {r['mark']}" if r["mark"] else "")
             marks.add(r["mark"])
             cells.append(err)
-        body.append([*cells, _ms_str(ms) + speedup + (f" ({at})" if size not in {at, _OWN} else ""), mem])
+        body.append([*cells, _ms_str(ms) + speedup + (f" ({at})" if size != at else ""), mem])
     lines = _md_table(head, body)
     for m in (_DAGGER, "?"):
         lines += ["", _LEGEND[m]] if m in marks else []
@@ -1749,7 +1749,9 @@ TASK_IO = {
     "features": "Input: one RGB image. Output: dense patch features and a pooled image feature.",
     "multiview": (
         "Input: several images of one scene (posed and calibrated for multi-view stereo, unposed otherwise). "
-        "Output: depth maps and, where the model predicts them, cameras and 3-D points."
+        "Output: depth maps and, where the model predicts them, cameras and 3-D points. "
+        "The standard speed input is 8x512x640 (views x height x width). Models may resize the images internally. "
+        "The DTU depth test uses the same dimensions on real scans. TripoSR uses one image to reconstruct a mesh."
     ),
     "segmentation": "Input: one RGB image. Output: per-pixel class labels (logits with `logits=True`).",
     "promptable_segmentation": "Input: one image plus a point, box or text prompt. Output: masks with quality scores.",
@@ -1782,7 +1784,7 @@ def render(task: str, *, cold_rows: dict[str, list[dict]] | None = None) -> str:
     if cold_rows is None:
         cold_rows = _cold_rows()
     std = _std_input(task, speed)
-    basis = {_OWN: "each model's own benchmark input (see Benchmarks)"}.get(std, f"one input, {std}")
+    basis = "eight 512 x 640 images per scene for depth" if task == "multiview" else f"one input, {std}"
     gpu = _env_note({i: rs for i, rs in speed.items() if i in {v.id for c in families.values() for v in c.variants}})
     lines = [
         f"# {_title(task)} models (one image)" if task == "depth" else f"# {_title(task)} models",
@@ -1949,9 +1951,9 @@ _STD_SIZE = {
     "retrieval": "480x640",
     "calibration": "1080x1920",
     "volume": "200x200",
+    "multiview": "8x512x640",
 }
 _STD_DEFAULT = "1080x1920"
-_OWN = "own input"  # multiview: every model runs its own number of views and size, no common input
 # task -> (dataset, metric key, column title, format); lower is better. Tasks without an entry have no real-data eval.
 _OVERVIEW_ACC = {
     "stereo": ("eth3d", "bad", "ETH3D bad > 1 px (%)", "{:.2f}"),
@@ -2010,7 +2012,7 @@ def _fixed_cell(speed_row: dict | None, table_cell: object) -> object:
 
 def _overview_rows(task: str, fixed: dict, speed: dict[str, list[dict]], acc: dict[str, list[dict]]) -> list[dict]:
     """One dict per variant of `task`: card data, fixed-size cells, original code and accuracy."""
-    size = _OWN if task == "multiview" else _STD_SIZE.get(task, _STD_DEFAULT)
+    size = _std_input(task)
     ids = {v.id for card, _ in registry.cards(task).values() for v in card.variants}
     originals = [r for i in ids for r in speed.get(i, []) if r["mode"] in ("upstream", "upstream-default")]
     orig_size = (
@@ -2028,13 +2030,11 @@ def _overview_rows(task: str, fixed: dict, speed: dict[str, list[dict]], acc: di
             seen.add(v.id)
             mine = {(r["mode"], r["input"]): r for r in speed.get(v.id, [])}
             at = _at(speed.get(v.id, []), size)  # a speed row of the same input beats the older cell
-            if size == _OWN:
-                at = next((i for want in ("kernels", "portable") for m, i in mine if m == want), size)
             mx, pt = (
                 _fixed_cell(mine.get((m, at)), fixed.get((v.id, m), {}).get(size)) for m in ("kernels", "portable")
             )
-            # Multiview has no shared size: each model's original run is at its own input, the one its kernels row has.
-            osz = at if size == _OWN else orig_size
+            # Single-view mesh reconstruction and legacy multiview profiles use different workloads.
+            osz = at if task == "multiview" else orig_size
             orig = _orig(mine.get(("upstream", osz)), mine.get(("upstream-default", osz)))
             max_o = mine.get(("kernels", osz))
             if orig and max_o and _comparison_compatible(orig, max_o):
@@ -2110,13 +2110,14 @@ def _picks(rows: list[dict]) -> list[str]:
 
 def _overview_task(task: str, fixed: dict, speed: dict, acc: dict) -> list[str]:
     rows = _overview_rows(task, fixed, speed, acc)
-    std = rows[0]["std"]  # the task's standard size (or _OWN)
+    std = rows[0]["std"]
     acc_col = _OVERVIEW_ACC.get(task)
     lines = [
         f"## {_title(task)}",
         "",
-        f"{len(rows)} models; "
-        + ("each at its own benchmark input (views x size in Benchmarks)." if std == _OWN else f"size {std}."),
+        f"{len(rows)} models. Depth uses eight 512 x 640 images per scene. TripoSR uses one 512 x 512 image."
+        if task == "multiview"
+        else f"{len(rows)} models; size {std}.",
         "",
         *_picks(rows),
         *(["", _PICK_NOTES[task]] if task in _PICK_NOTES else []),
@@ -2146,7 +2147,7 @@ def _overview_task(task: str, fixed: dict, speed: dict, acc: dict) -> list[str]:
             if r["original"] is None
             else f"{r['original']:.1f} ({r['orig_size']})",
             f"OOM ({r['orig_size']})" if r["port_oom"] else _ms(r["portable"]),
-            _ms(r["kernels"]) + (f" ({r['at']})" if r["at"] != std and std != _OWN and r["kernels"] else ""),
+            _ms(r["kernels"]) + (f" ({r['at']})" if r["at"] != std and r["kernels"] else ""),
             _DASH if sp is None else f"{sp[0]:.1f}x vs {sp[1]}",
             str(r["kernels"][1]) if isinstance(r["kernels"], tuple) else _DASH,
         ]
@@ -2234,6 +2235,18 @@ def _speed_table(by: dict[str, dict[str, dict]], inputs: dict[str, str] | None =
     ]
 
 
+_BENCH_NOTES = {
+    ("multiview", "8x512x640"): (
+        "",
+        (
+            "Each depth model receives eight 512 x 640 RGB images and may resize them internally. "
+            "TripoSR reconstructs a mesh from one image. LoopMap uses BF16 by default. Its FP32 control "
+            "disables both upstream autocast regions."
+        ),
+    )
+}
+
+
 def _bench_block() -> str:
     """Speed and memory tables per task and scene, from docs/data/speed.jsonl (the block of docs/benchmarks.md)."""
     speed, cold_rows = _speed_rows(), _cold_rows()
@@ -2259,6 +2272,7 @@ def _bench_block() -> str:
         one = len(set(inputs.values())) == 1
         title = f"### {task.capitalize().replace('_', ' ')}, {scene}" + (f", {main}" if one else "")
         out += ["", title, "", *_speed_table(by, None if one else inputs)]
+        out.extend(_BENCH_NOTES.get((task, main), ()))
     out += [
         "",
         "### Startup and first call",
@@ -2642,7 +2656,7 @@ def _cross_cell(rows: list[dict]) -> str:
     return f"{_ms_str(best['ms'])} ms · {_col_name(best['mode'], _devices.dtype_of(best))}"
 
 
-def _other_block() -> str:  # noqa: C901 - one table per task, filtered by input and protocol
+def _other_block() -> str:
     """docs/benchmarks.md: the survey devices and, per task, the fastest mode per device at the standard input."""
     devs = _devices.shown()
     others = [d for d in devs if not d.reference]
@@ -2680,8 +2694,6 @@ def _other_block() -> str:  # noqa: C901 - one table per task, filtered by input
     tables = 0
     for task in registry.TASKS:
         size = _std_input(task)
-        if size == _OWN:
-            continue
         at: dict[str, dict[str, list[dict]]] = {}  # device -> model id -> its comparable rows at the standard input
         for slug, rs in by_dev.items():
             for r in rs:

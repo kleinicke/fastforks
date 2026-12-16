@@ -421,6 +421,27 @@ def test_portable_floor_rows_use_the_cards_default_dtype():
     assert not bad, bad
 
 
+def test_multiview_reference_uses_the_same_unrounded_images_and_calibration():
+    import torch  # noqa: PLC0415
+
+    import speed_original  # noqa: PLC0415
+    from fastforks._core.bench import BenchSize  # noqa: PLC0415
+    from fastforks.multiview._api import bench_inputs  # noqa: PLC0415
+
+    runner = Namespace(
+        min_views=2, max_views=None, intrinsics="required", cam_to_world="required", depth_range="required"
+    )
+    model = Namespace(_runner=runner, _device=torch.device("cpu"))
+    (images,), kw = bench_inputs(model, BenchSize(512, 640, 8))  # ty: ignore[invalid-argument-type]
+    [(label, _, (rgb, k, poses, bounds))] = speed_original._multiview_inputs("cpu")
+    assert label == speed_check.STANDARD["multiview"] == "8x512x640"
+    assert rgb.shape == (8, 3, 512, 640)
+    assert torch.equal(rgb, images)
+    assert torch.equal(k, kw["intrinsics"])
+    assert torch.equal(poses, kw["cam_to_world"])
+    assert tuple(bounds.tolist()) == kw["depth_range"]
+
+
 def test_multiview_benchmark_uses_explicit_view_count(monkeypatch):
     from fastforks._core import bench  # noqa: PLC0415
 

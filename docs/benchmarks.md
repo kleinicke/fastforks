@@ -1276,7 +1276,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | sam2.1-hiera-small | 74.8 | 41.8 | 17.9 | 11.0 | 3.8x | 1.6x | 618 / 662 | 307 / 422 | 277 / 334 |
 | sam2.1-hiera-tiny | 66.3 | 38.0 | 15.8 | 9.69 | 3.9x | 1.6x | 577 / 636 | 293 / 410 | 263 / 322 |
 | sam3 | 695 | 254 | 172 | 98.7 | 2.6x | 1.7x | 2052 / 2124 | 1849 / 2030 | 1896 / 2014 |
-| sam3.1 | – | – | 168 | 98.8 | – | 1.7x | – | 1822 / 1904 | 1868 / 1922 |
+| sam3.1 | 699 | 259 | 166 | 93.7 | 2.8x | 1.8x | 1998 / 2106 | 1822 / 1924 | 1796 / 1842 |
 
 ### Promptable segmentation, EdgeTAM repo notebooks/images/truck.jpg, 1200x1800
 
@@ -1548,19 +1548,23 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 
 | model | input | time (ms): original fp32 | original | portable | kernels | kernels speed-up: vs original | vs portable | peak memory (MiB, allocated / reserved): original | portable | kernels |
 |---|---|---|---|---|---|---|---|---|---|---|
-| anysplat | 336x518 | – | 741 | 506 | 311 | 2.4x | 1.6x | 8931 / 9394 | 4041 / 5020 | 4039 / 4214 |
-| depthsplat-small-re10k | 336x518 | – | 126 | 117 | 58.4 | 2.2x | 2.0x | 5694 / 5892 | 769 / 1102 | 549 / 1074 |
-| lingbot-map | 480x640 | – | 993 | 735 | 452 | 2.2x | 1.6x | 7141 / 7672 | 3902 / 5222 | 3868 / 4050 |
-| mapanything-apache | 336x518 | 2875 | 1967 | 637 | 388 | 5.1x | 1.6x | 10227 / 10952 | 3252 / 3652 | 3177 / 3814 |
-| mvsanywhere | 448x672 | 273 | 219 | 92.5 | 33.8 | 6.5x | 2.7x | 1504 / 1576 | 735 / 1118 | 618 / 726 |
-| mvsplat-re10k | 336x518 | – | 279 | 171 | 81.7 | 3.4x | 2.1x | 2889 / 4160 | 927 / 1516 | 905 / 1116 |
-| patchmatchnet | 1536x1024 | 248 | 220 | 201 | 29.1 | 7.5x | 6.9x | 1228 / 1272 | 1040 / 1478 | 651 / 754 |
-| pi3 | 336x518 | – | 1057 | 826 | 511 | 2.1x | 1.6x | 5926 / 6016 | 2210 / 2326 | 2218 / 2346 |
-| resplat-base-re10k | 480x640 | – | 2521 | 6868 | 1117 | 2.3x | 6.2x | 10139 / 12684 | 4336 / 5596 | 4078 / 5946 |
-| resplat-small-dl3dv | 480x640 | – | 493 | 1673 | 299 | 1.6x | 5.6x | 5148 / 5376 | 1116 / 1968 | 1102 / 2088 |
+| anysplat | 8x512x640 | 2365 | 948 | 647 | 395 | 2.4x | 1.6x | 9122 / 9656 | 4356 / 4554 | 4363 / 4574 |
+| depthsplat-small-re10k | 8x512x640 | 235 | 175 | 164 | 77.8 | 2.3x | 2.1x | 7139 / 7372 | 969 / 1118 | 681 / 846 |
+| lingbot-map | 8x512x640 | 3299 | 1076 | 793 | 490 | 2.2x | 1.6x | 7043 / 7594 | 3979 / 4050 | 3953 / 4110 |
+| loopmap | 8x512x640 | 8977 | 2878 | 2806 | – | – | – | 5544 / 5632 | 3813 / 3912 | – |
+| mapanything-apache | 8x512x640 | 3344 | 2203 | 735 | 447 | 4.9x | 1.6x | 10609 / 11394 | 3486 / 3930 | 3373 / 3868 |
+| mvsanywhere | 8x512x640 | 315 | 232 | 114 | 41.6 | 5.6x | 2.7x | 1561 / 1654 | 764 / 924 | 630 / 700 |
+| mvsplat-re10k | 8x512x640 | 470 | 371 | 235 | 111 | 3.3x | 2.1x | 3711 / 3782 | 1195 / 1440 | 1169 / 1440 |
+| patchmatchnet | 8x512x640 | 71.4 | 67.2 | 45.8 | 9.50 | 7.1x | 4.8x | 307 / 396 | 291 / 372 | 237 / 292 |
+| pi3 | 8x512x640 | 3622 | 1019 | 828 | 513 | 2.0x | 1.6x | 5937 / 6016 | 2224 / 2274 | 2232 / 2314 |
+| pi3x | 8x512x640 | 3995 | 1389 | 1358 | – | – | – | 9406 / 9636 | 5000 / 5114 | – |
+| resplat-base-re10k | 8x512x640 | OOM | 2834 | 2457 | 1218 | 2.3x | 2.0x | 10902 / 13684 | 4457 / 5876 | 4368 / 5084 |
+| resplat-small-dl3dv | 8x512x640 | 942 | 557 | 934 | 335 | 1.7x | 2.8x | 5623 / 5858 | 1195 / 1340 | 1179 / 1308 |
 | triposr | 512x512 | – | – | 359 | 80.9 | – | 4.4x | – | 1626 / 1906 | 1048 / 1156 |
-| vggt-1b | 336x518 | 2502 | 965 | 655 | 406 | 2.4x | 1.6x | 8688 / 9158 | 3510 / 4106 | 3507 / 3694 |
-| vggt-omega-1b-512 | 336x518 | 2650 | 906 | 729 | 382 | 2.4x | 1.9x | 7495 / 7654 | 3140 / 3572 | 2996 / 3090 |
+| vggt-1b | 8x512x640 | 3446 | 1254 | 862 | 541 | 2.3x | 1.6x | 9231 / 9818 | 3726 / 3952 | 3733 / 3972 |
+| vggt-omega-1b-512 | 8x512x640 | 2680 | 914 | 733 | 384 | 2.4x | 1.9x | 7515 / 7674 | 3146 / 3292 | 2987 / 3030 |
+
+Each depth model receives eight 512 x 640 RGB images and may resize them internally. TripoSR reconstructs a mesh from one image. LoopMap uses BF16 by default. Its FP32 control disables both upstream autocast regions.
 
 ### Multiview, TripoSR example chair, 512x512
 
@@ -2038,7 +2042,7 @@ load: from the load call until the model is on the GPU; first call: the whole fi
 | sam2.1-hiera-small | 0.48 | 0.94 | 1.07 | 0.14 | 0.16 | 0.16 |
 | sam2.1-hiera-tiny | 0.41 | 0.95 | 0.99 | 0.15 | 0.17 | 0.17 |
 | sam3 | 1.35 | 3.85 | 1.19 | 0.26 | 0.30 | 0.27 |
-| sam3.1 | – | 1.09 | 1.29 | – | 0.28 | 0.26 |
+| sam3.1 | 2.09 | 1.09 | 1.29 | 0.26 | 0.28 | 0.26 |
 | cellpose-sam | 2.13 (2048x2048) | 1.81 (677x677) | 1.32 (677x677) | 1.08 (2048x2048) | 0.39 (677x677) | 0.35 (677x677) |
 | deim-l-coco | 2.34 | 1.51 | 1.61 | 0.52 | 0.67 | 0.32 |
 | deim-m-coco | 2.24 | 1.38 | 1.52 | 0.58 | 0.68 | 0.35 |
@@ -2234,19 +2238,21 @@ load: from the load call until the model is on the GPU; first call: the whole fi
 | siglip2-l16-256-text | 2.14 | 7.41 | 5.53 | 0.03 | 0.13 | 0.13 |
 | anycalib-pinhole | 4.09 | 1.73 | 1.53 | 0.58 | 0.69 | 0.37 |
 | geocalib-pinhole | 1.80 | 0.27 | 0.44 | 0.84 | 1.84 | 0.74 |
-| anysplat | 8.32 (336x518) | 4.71 (336x518) | 4.04 (336x518) | 3.07 (336x518) | 0.89 (336x518) | 0.71 (336x518) |
-| depthsplat-small-re10k | 1.83 (336x518) | 0.22 (336x518) | 1.47 (336x518) | 2.97 (336x518) | 0.97 (336x518) | 0.71 (336x518) |
-| lingbot-map | 131.28 (480x640) | 6.58 (480x640) | 5.69 (480x640) | 4.64 (480x640) | 1.08 (480x640) | 0.84 (480x640) |
-| mapanything-apache | 6.12 (336x518) | 1.53 (336x518) | 0.92 (336x518) | 2.62 (336x518) | 1.03 (336x518) | 0.88 (336x518) |
-| mvsanywhere | 3.21 (448x672) | 0.93 (448x672) | 1.76 (448x672) | 1.04 (448x672) | 0.72 (448x672) | 0.48 (448x672) |
-| mvsplat-re10k | 1.37 (336x518) | 0.15 (336x518) | 1.27 (336x518) | 2.82 (336x518) | 1.02 (336x518) | 0.69 (336x518) |
-| patchmatchnet | 0.04 (1536x1024) | 0.16 (1536x1024) | 0.17 (1536x1024) | 0.92 (1536x1024) | 0.86 (1536x1024) | 0.56 (1536x1024) |
-| pi3 | 10.64 (336x518) | 3.46 (336x518) | 3.78 (336x518) | 4.06 (336x518) | 1.28 (336x518) | 0.70 (336x518) |
-| resplat-base-re10k | 2.26 (480x640) | 0.90 (480x640) | 3.30 (480x640) | 2.74 (480x640) | 7.76 (480x640) | 1.98 (480x640) |
-| resplat-small-dl3dv | 16.80 (480x640) | 0.72 (480x640) | 3.88 (480x640) | 10.69 (480x640) | 2.51 (480x640) | 2.84 (480x640) |
+| anysplat | 8.38 | 4.71 (336x518) | 4.04 (336x518) | 2.21 | 0.89 (336x518) | 0.71 (336x518) |
+| depthsplat-small-re10k | 5.02 | 0.22 (336x518) | 1.47 (336x518) | 2.04 | 0.97 (336x518) | 0.71 (336x518) |
+| lingbot-map | 74.27 | 6.58 (480x640) | 5.69 (480x640) | 6.47 | 1.08 (480x640) | 0.84 (480x640) |
+| loopmap | 35.00 | 26.40 | – | 3.38 | 3.07 | – |
+| mapanything-apache | 8.95 | 1.53 (336x518) | 0.92 (336x518) | 2.85 | 1.03 (336x518) | 0.88 (336x518) |
+| mvsanywhere | 13.85 | 0.93 (448x672) | 1.76 (448x672) | 1.57 | 0.72 (448x672) | 0.48 (448x672) |
+| mvsplat-re10k | 5.62 | 0.15 (336x518) | 1.27 (336x518) | 3.53 | 1.02 (336x518) | 0.69 (336x518) |
+| patchmatchnet | 2.72 | 0.16 (1536x1024) | 0.17 (1536x1024) | 0.85 | 0.86 (1536x1024) | 0.56 (1536x1024) |
+| pi3 | 10.93 | 3.46 (336x518) | 3.78 (336x518) | 1.56 | 1.28 (336x518) | 0.70 (336x518) |
+| pi3x | 34.94 | 27.62 | – | 3.27 | 1.99 | – |
+| resplat-base-re10k | 5.22 | 0.90 (480x640) | 3.30 (480x640) | 3.69 | 7.76 (480x640) | 1.98 (480x640) |
+| resplat-small-dl3dv | 3.18 | 0.72 (480x640) | 3.88 (480x640) | 2.67 | 2.51 (480x640) | 2.84 (480x640) |
 | triposr | 11.06 (512x512) | 6.71 (512x512) | 1.09 (512x512) | 3.25 (512x512) | 0.82 (512x512) | 0.46 (512x512) |
-| vggt-1b | 19.37 (336x518) | 6.78 (336x518) | 7.03 (336x518) | 1.29 (336x518) | 1.02 (336x518) | 0.75 (336x518) |
-| vggt-omega-1b-512 | 16.31 (336x518) | 2.18 (336x518) | 5.24 (336x518) | 1.10 (336x518) | 0.95 (336x518) | 0.75 (336x518) |
+| vggt-1b | 24.52 | 6.78 (336x518) | 7.03 (336x518) | 2.34 | 1.02 (336x518) | 0.75 (336x518) |
+| vggt-omega-1b-512 | 24.25 | 2.18 (336x518) | 5.24 (336x518) | 1.28 | 0.95 (336x518) | 0.75 (336x518) |
 | flowformer-small-chairs | 0.16 (375x1242) | 1.59 (375x1242) | 1.19 (375x1242) | 0.37 (375x1242) | 0.56 (375x1242) | 0.55 (375x1242) |
 | flowformer-small-sintel | 0.15 (375x1242) | 1.56 (375x1242) | 1.29 (375x1242) | 0.30 (375x1242) | 0.58 (375x1242) | 0.55 (375x1242) |
 | flowformer-small-things | 0.15 (375x1242) | 1.42 (375x1242) | 1.18 (375x1242) | 0.30 (375x1242) | 0.56 (375x1242) | 0.55 (375x1242) |
@@ -2714,6 +2720,7 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | sam2.1-hiera-small | 1024x1024 | 17.9 ms | 14.9 ms | 9.93 ms (image encoder only) | 11.0 ms | 24.5 s | 40.2 s | 307 / 422 | 283 / 326 | 277 / 334 | 429 / 452 |
 | sam2.1-hiera-tiny | 1024x1024 | 15.8 ms | 14.2 ms | 8.56 ms (image encoder only) | 9.69 ms | 13.4 s | 34.1 s | 293 / 410 | 270 / 322 | 263 / 322 | 414 / 446 |
 | sam3 | 1024x1024 | 172 ms | 167 ms | 89.5 ms (image encoder only) | 98.7 ms | 66.6 s | 54.2 s | 1849 / 2030 | 1863 / 1944 | 1896 / 2014 | 2926 / 2944 |
+| sam3.1 | 1024x1024 | 166 ms | 158 ms | – | 93.7 ms | 39.1 s | – | 1822 / 1924 | 1863 / 1924 | 1796 / 1842 | – |
 | cellpose-sam | 383x512 | 170 ms | 144 ms | fails: unsupported: torch.export stops at a data-dependent tensor c | 102 ms | 199 s | – | 801 / 922 | 803 / 832 | 735 / 792 | – |
 | cellpose-sam | 2048x2048 | 2519 ms | 2319 ms | 55.4 ms | 1454 ms | 500 s | 39.1 s | 1424 / 1922 | 1443 / 1572 | 1418 / 1820 | 1372 / 1384 |
 | deim-l-coco | 800x1344 | 16.7 ms | 7.99 ms | 3.39 ms | 4.55 ms | 49.8 s | 58.1 s | 158 / 192 | 175 / 198 | 146 / 194 | 229 / 266 |
@@ -2923,16 +2930,18 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | anysplat | 336x518 | 506 ms | 427 ms | 314 ms | 311 ms | 80.3 s | 215 s | 4041 / 5020 | 4137 / 4694 | 4039 / 4214 | 7629 / 7674 |
 | depthsplat-small-re10k | 336x518 | 117 ms | 82.2 ms | 86.4 ms | 58.4 ms | 80.0 s | 224 s | 769 / 1102 | 5432 / 5526 | 549 / 1074 | 3148 / 3194 |
 | lingbot-map | 480x640 | 735 ms | 657 ms | 489 ms | 452 ms | 71.0 s | 181 s | 3902 / 5222 | 3339 / 3468 | 3868 / 4050 | 6280 / 6338 |
+| loopmap | 8x512x640 | 2806 ms | 2055 ms | – | – | 137 s | – | 3813 / 3912 | 3546 / 3870 | – | – |
 | mapanything-apache | 336x518 | 637 ms | 596 ms | 367 ms | 388 ms | 46.2 s | 137 s | 3252 / 3652 | 3347 / 3792 | 3177 / 3814 | 6220 / 6248 |
 | mvsanywhere | 448x672 | 92.5 ms | 70.8 ms | 75.4 ms (standalone build) | 33.8 ms | 153 s | 217 s | 735 / 1118 | 818 / 860 | 618 / 726 | 1581 / 1658 |
 | mvsplat-re10k | 336x518 | 171 ms | 115 ms | 106 ms | 81.7 ms | 102 s | 241 s | 927 / 1516 | 2762 / 2810 | 905 / 1116 | 4953 / 4972 |
 | patchmatchnet | 1536x1024 | 201 ms | 175 ms | 51.0 ms | 29.1 ms | 29.4 s | 82.1 s | 1040 / 1478 | 1798 / 1888 | 651 / 754 | 1073 / 1106 |
-| pi3 | 336x518 | 826 ms | 752 ms | fails: ONNX export: conversion failed | 511 ms | 55.6 s | – | 2210 / 2326 | 2205 / 2334 | 2218 / 2346 | – |
-| pi3 | 8x512x640 | – | – | 735 ms (DINOv2 encoder with eager scene decoding, 8 views) | – | – | 53.8 s | – | – | – | 2586 / 2976 |
-| pi3 | 8x336x518 | 826 ms | – | 691 ms (34 decoder blocks with eager encoder and output heads, 8 views) | – | – | 58.0 s | 2210 / 2326 | – | – | 2600 / 2952 |
-| resplat-base-re10k | 480x640 | 6868 ms | 7098 ms (standalone Gaussian initialization and recurrent refinement heads, eager rendering and geometry) | fails: unsupported: the full model cannot be exported (the Gaussian | 1117 ms | 12.6 s | – | 4336 / 5596 | 4656 / 7630 | 4078 / 5946 | – |
+| pi3 | 336x518 | 826 ms | 752 ms | – | 511 ms | 55.6 s | – | 2210 / 2326 | 2205 / 2334 | 2218 / 2346 | – |
+| pi3 | 8x512x640 | 828 ms | – | 558 ms (RGB tensor to depth, confidence, points and camera outputs, 8 views) | 513 ms | – | 146 s | 2224 / 2274 | – | 2232 / 2314 | 2244 / 2266 |
+| pi3 | 8x336x518 | 826 ms | – | 556 ms (RGB tensor to depth, confidence, points and camera outputs, 8 views) | – | – | 141 s | 2210 / 2326 | – | – | 2168 / 2188 |
+| pi3x | 8x512x640 | 1358 ms | 1056 ms | 1030 ms, bf16 engine (RGB tensor to depth, confidence, points and camera outputs, 8 views) | – | 106 s | 308 s | 5000 / 5114 | 5019 / 5814 | – | 3792 / 3814 |
+| resplat-base-re10k | 480x640 | 2273 ms | 7098 ms (standalone Gaussian initialization and recurrent refinement heads, eager rendering and geometry) | fails: unsupported: the full model cannot be exported (the Gaussian | 1117 ms | 12.6 s | – | 4150 / 5794 | 4656 / 7630 | 4078 / 5946 | – |
 | resplat-base-re10k | 256x256 | 1049 ms | – | 1028 ms (Gaussian initialization and refinement heads with eager depth and rendering) | – | – | – | 1863 / 2680 | – | – | 2173 / 2988 |
-| resplat-small-dl3dv | 480x640 | 1673 ms | 1538 ms | public API unavailable | 299 ms | 243 s | – | 1116 / 1968 | 4995 / 5138 | 1102 / 2088 | – |
+| resplat-small-dl3dv | 480x640 | 824 ms | 1538 ms | public API unavailable | 299 ms | 243 s | – | 1103 / 1238 | 4995 / 5138 | 1102 / 2088 | – |
 | resplat-small-dl3dv | 256x448 | 1254 ms | – | 1362 ms (Gaussian initialization and refinement heads with eager depth and rendering) | – | – | – | 902 / 1568 | – | – | 1367 / 1800 |
 | triposr | 512x512 | 359 ms | 279 ms | 43.1 ms | 80.9 ms | 46.9 s | 74.5 s | 1626 / 1906 | 1768 / 1844 | 1048 / 1156 | 1810 / 1834 |
 | vggt-1b | 336x518 | 655 ms | 557 ms | 424 ms | 406 ms | 74.3 s | 199 s | 3510 / 4106 | 3611 / 3856 | 3507 / 3694 | 6421 / 6472 |

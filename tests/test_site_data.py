@@ -58,6 +58,22 @@ def test_preferred_speed_falls_back_to_an_existing_input(monkeypatch):
     assert site_data._speed(model, "segmentation", {})["preferred"] is None
 
 
+def test_preferred_multiview_speed_uses_the_same_eight_views_even_with_larger_profiles(monkeypatch):
+    monkeypatch.setattr(site_data.g, "_compile_rows", dict)
+    monkeypatch.setattr(site_data.g, "_oom", set)
+    card, variant = registry.resolve_any("patchmatchnet")
+    rows = [
+        {"input": "1536x1024", "mode": "kernels", "views": 5, "ms": 29},
+        {"input": "8x512x640", "mode": "kernels", "views": 8, "ms": 11},
+        {"input": "12x512x640", "mode": "kernels", "views": 12, "ms": 18},
+    ]
+    speed = site_data._speed(variant, card.task, {variant.id: rows})
+    assert speed["preferred"] == speed["standard"] == "8x512x640"
+    assert [r["input"] for r in speed["inputs"] if r["standard"]] == ["8x512x640"]
+    assert {r["workload"]["views"] for r in speed["inputs"]} == {5, 8, 12}
+    assert site_data.g._at(rows, speed["standard"]) == speed["standard"]
+
+
 def test_preferred_speed_keeps_a_measured_call_over_a_standalone_engine(monkeypatch):
     monkeypatch.setattr(site_data.g, "_oom", set)
     engine = {"ref": "pi3", "mode": "tensorrt", "input": "8x512x640", "ms": 8, "compare_to_original": False}
@@ -513,6 +529,13 @@ def test_speed_scene_normalizes_only_known_synthetic_fixtures():
         assert key(alias) == "synthetic"
     assert key("synthetic (fastforks bench), 9 views", ref="mapanything-apache") == "synthetic"
     assert key("synthetic (fastforks bench), 9 views", ref="pi3") != "synthetic"
+    for ref in ("patchmatchnet", "mapanything-apache"):
+        row = {"ref": ref, "input": "8x512x640", "views": 8, "ms": 10}
+        orig = row | {"scene": "synthetic (fastforks bench), 8 views"}
+        fast = row | {"scene": "synthetic", "ms": 2}
+        assert g._ratio(orig, fast) == "5.0x"
+        assert g._ratio(orig, fast | {"views": 5}) == g.DASH
+        assert g._ratio(orig | {"input": "5x512x640"}, fast) == g.DASH
     assert key("synthetic (fastforks bench), 8 views", ref="pi3", views=4) != "synthetic"
     assert key("synthetic randn, seed 0") != "synthetic"
     assert key(None) is None

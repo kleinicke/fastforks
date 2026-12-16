@@ -380,8 +380,8 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | [`sam2.1-hiera-large`](models/promptable_segmentation.md#segment-anything-21-sam-21) | yes | 86.4 (1024x1024) | 67.4 | 38.1 | 2.3x vs original (1024x1024) | 689 |
 | [`sam-vit-l`](models/promptable_segmentation.md#segment-anything-sam) | yes | 197.2 (1024x1024) | 109.5 | 56.9 | 3.5x vs original (1024x1024) | 781 |
 | [`sam-hq-vit-l`](models/promptable_segmentation.md#hq-sam) | yes | 201.9 (1024x1024) | 111.7 | 59.3 | 3.4x vs original (1024x1024) | 794 |
+| [`sam3.1`](models/promptable_segmentation.md#segment-anything-3-sam-3-image--video-tracker) | yes | 259.0 (1024x1024) | 166.5 | 93.7 | 2.8x vs original (1024x1024) | 1796 |
 | [`sam3`](models/promptable_segmentation.md#segment-anything-3-sam-3-image--video-tracker) | yes | 253.5 (1024x1024) | 172.1 | 98.7 | 2.6x vs original (1024x1024) | 1896 |
-| [`sam3.1`](models/promptable_segmentation.md#segment-anything-3-sam-3-image--video-tracker) | yes | – | 168.2 | 98.8 | 1.7x vs portable | 1868 |
 | [`sam-vit-h`](models/promptable_segmentation.md#segment-anything-sam) | yes | 306.5 (1024x1024) | 206.9 | 122.5 | 2.5x vs original (1024x1024) | 1458 |
 | [`sam-hq-vit-h`](models/promptable_segmentation.md#hq-sam) | yes | 311.0 (1024x1024) | 209.5 | 124.9 | 2.5x vs original (1024x1024) | 1474 |
 | [`insid3-vitl16`](models/promptable_segmentation.md#insid3) | yes | 713.5 (1024x1024) | 254.9 | 140.7 | 5.1x vs original (1024x1024) | 986 |
@@ -643,28 +643,28 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 
 ## Multiview
 
-15 models; each at its own benchmark input (views x size in Benchmarks).
+15 models. Depth uses eight 512 x 640 images per scene. TripoSR uses one 512 x 512 image.
 
-- Fastest: [`patchmatchnet`](models/multiview.md#patchmatchnet) (29.1 ms).
-- Fastest commercially usable: [`patchmatchnet`](models/multiview.md#patchmatchnet) (29.1 ms).
+- Fastest: [`patchmatchnet`](models/multiview.md#patchmatchnet) (9.5 ms).
+- Fastest commercially usable: [`patchmatchnet`](models/multiview.md#patchmatchnet) (9.5 ms).
 
 | model | commercial use | original time (ms, its size) | portable time (ms) | kernels time (ms) | kernels speed-up | kernels peak memory (MiB, allocated) |
 |---|---|---|---|---|---|---|
-| [`patchmatchnet`](models/multiview.md#patchmatchnet) | yes | 219.7 (1536x1024) | 201.1 | 29.1 | 7.5x vs original (1536x1024) | 651 |
-| [`mvsanywhere`](models/multiview.md#mvsanywhere) | no | 218.7 (448x672) | 92.5 | 33.8 | 6.5x vs original (448x672) | 618 |
-| [`depthsplat-small-re10k`](models/multiview.md#depthsplat) | yes | 126.5 (336x518) | 116.9 | 58.4 | 2.2x vs original (336x518) | 549 |
-| [`triposr`](models/multiview.md#triposr) | yes | 1628.1 (512x512) | 359.4 | 80.9 | 4.4x vs portable | 1048 |
-| [`mvsplat-re10k`](models/multiview.md#mvsplat) | yes | 279.3 (336x518) | 171.0 | 81.7 | 3.4x vs original (336x518) | 905 |
-| [`resplat-small-dl3dv`](models/multiview.md#resplat) | yes | 493.4 (480x640) | 1673.1 | 299.5 | 1.6x vs original (480x640) | 1102 |
-| [`anysplat`](models/multiview.md#anysplat) | no | 741.2 (336x518) | 506.3 | 310.8 | 2.4x vs original (336x518) | 4039 |
-| [`vggt-omega-1b-512`](models/multiview.md#vggt-omega) | no | 906.4 (336x518) | 729.1 | 381.6 | 2.4x vs original (336x518) | 2996 |
-| [`mapanything-apache`](models/multiview.md#mapanything) | yes | 1966.8 (336x518) | 637.0 | 388.1 | 5.1x vs original (336x518) | 3177 |
-| [`vggt-1b`](models/multiview.md#vggt) | no | 965.0 (336x518) | 654.7 | 405.6 | 2.4x vs original (336x518) | 3507 |
-| [`lingbot-map`](models/multiview.md#lingbot-map) | yes | 992.8 (480x640) | 734.6 | 452.5 | 2.2x vs original (480x640) | 3868 |
-| [`pi3`](models/multiview.md#pi3) | no | 1056.6 (336x518) | 826.2 | 510.9 | 2.1x vs original (336x518) | 2218 |
-| [`resplat-base-re10k`](models/multiview.md#resplat) | no | 2520.8 (480x640) | 6868.2 | 1116.7 | 2.3x vs original (480x640) | 4078 |
-| [`loopmap`](models/multiview.md#loopmap) | no | – | – | – | – | – |
-| [`pi3x`](models/multiview.md#pi3x) | no | – | – | – | – | – |
+| [`patchmatchnet`](models/multiview.md#patchmatchnet) | yes | 67.2 (8x512x640) | 45.8 | 9.5 | 7.1x vs original (8x512x640) | 237 |
+| [`mvsanywhere`](models/multiview.md#mvsanywhere) | no | 231.9 (8x512x640) | 113.9 | 41.6 | 5.6x vs original (8x512x640) | 630 |
+| [`depthsplat-small-re10k`](models/multiview.md#depthsplat) | yes | 175.4 (8x512x640) | 163.7 | 77.8 | 2.3x vs original (8x512x640) | 681 |
+| [`triposr`](models/multiview.md#triposr) | yes | 1628.1 (512x512) | 359.4 | 80.9 (512x512) | 4.4x vs portable | 1048 |
+| [`mvsplat-re10k`](models/multiview.md#mvsplat) | yes | 370.6 (8x512x640) | 235.2 | 110.8 | 3.3x vs original (8x512x640) | 1169 |
+| [`resplat-small-dl3dv`](models/multiview.md#resplat) | yes | 557.0 (8x512x640) | 934.2 | 335.4 | 1.7x vs original (8x512x640) | 1179 |
+| [`vggt-omega-1b-512`](models/multiview.md#vggt-omega) | no | 913.5 (8x512x640) | 732.5 | 384.4 | 2.4x vs original (8x512x640) | 2987 |
+| [`anysplat`](models/multiview.md#anysplat) | no | 947.9 (8x512x640) | 646.6 | 395.4 | 2.4x vs original (8x512x640) | 4363 |
+| [`mapanything-apache`](models/multiview.md#mapanything) | yes | 2202.6 (8x512x640) | 735.4 | 447.0 | 4.9x vs original (8x512x640) | 3373 |
+| [`lingbot-map`](models/multiview.md#lingbot-map) | yes | 1076.3 (8x512x640) | 792.9 | 489.6 | 2.2x vs original (8x512x640) | 3953 |
+| [`pi3`](models/multiview.md#pi3) | no | 1019.0 (8x512x640) | 828.3 | 512.6 | 2.0x vs original (8x512x640) | 2232 |
+| [`vggt-1b`](models/multiview.md#vggt) | no | 1253.6 (8x512x640) | 862.2 | 541.2 | 2.3x vs original (8x512x640) | 3733 |
+| [`resplat-base-re10k`](models/multiview.md#resplat) | no | 2834.0 (8x512x640) | 2456.7 | 1217.6 | 2.3x vs original (8x512x640) | 4368 |
+| [`pi3x`](models/multiview.md#pi3x) | no | 1389.3 (8x512x640) | 1358.0 | – | – | – |
+| [`loopmap`](models/multiview.md#loopmap) | no | 2878.0 (8x512x640) | 2806.5 | – | – | – |
 
 ## Flow
 

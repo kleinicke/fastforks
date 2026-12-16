@@ -32,7 +32,7 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`sam2.1-hiera-small`](#sam2) | yes | 11.0, 3.8x | 334, 0.5x |
 | [`sam2.1-hiera-tiny`](#sam2) | yes | 9.69, 3.9x | 322, 0.51x |
 | [`sam3`](#sam3) | yes | 98.7, 2.6x | 2014, 0.95x |
-| [`sam3.1`](#sam3) | yes | 98.8 | 1922 |
+| [`sam3.1`](#sam3) | yes | 93.7, 2.8x | 1842, 0.87x |
 
 <a id="clipseg"></a>
 
@@ -564,7 +564,7 @@ Commercial use: yes.
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
 | `sam3` | synthetic (1024x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 695<br>254<br>172<br>98.7<br>167<br>89.5 (image encoder only) | 3865 / 3934<br>2052 / 2124<br>1849 / 2030<br>1896 / 2014<br>1863 / 1944<br>2926 / 2944 |
-| `sam3.1` | synthetic (1024x1024) | original<br>portable<br>kernels | –<br>168<br>98.8 | –<br>1822 / 1904<br>1868 / 1922 |
+| `sam3.1` | synthetic (1024x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile | 699<br>259<br>166<br>93.7<br>158 | 3865 / 3954<br>1998 / 2106<br>1822 / 1924<br>1796 / 1842<br>1863 / 1924 |
 
 ### Weight streaming
 
@@ -589,21 +589,24 @@ Warm inference time and peak reserved GPU memory for the same input with both se
 - Input size: any H x W >= 1, resized inside to the fixed encoder input 1008x1008 (the default export size)
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `sam3` 1080x1920 (1.9 GiB peak allocated, 2.1 reserved); `sam3.1` 1080x1920 (1.8 GiB peak allocated, 2.0 reserved)
 - `sam3` 1024x1024, first call: portable + torch.compile 67 s (cold Inductor cache), TensorRT fp16 54 s (ONNX + engine).
+- `sam3.1` 1024x1024, first call: portable + torch.compile 39 s (cold Inductor cache).
 - `sam3` original 1024x1024: Transformers FP16 weights, FP16 inputs; original adapter casting hooks; 500-image COCO accuracy checked
+- `sam3.1` original (fp32) 1024x1024: transformers Sam3Model, native SAM 3.1 detector, geometry encoder enabled, text 'object'
+- `sam3.1` original 1024x1024: .half() on 1 modules, fp16 inputs; transformers Sam3Model, native SAM 3.1 detector, geometry encoder enabled, text 'object'
 - `sam3` load / first call: original 1.35 s / 0.256 s, portable 3.85 s / 0.299 s, kernels 1.19 s / 0.273 s
-- `sam3.1` load / first call: portable 1.09 s / 0.28 s, kernels 1.29 s / 0.26 s
+- `sam3.1` load / first call: original 2.09 s / 0.259 s, portable 1.09 s / 0.28 s, kernels 1.29 s / 0.26 s
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
 
 ### Measured
 
 One text prompt (the COCO class name) per class in the image; the top 100 instances go to pycocotools COCOeval. Original = the original code named under Details, same checkpoint and protocol.
 
-| variant | dataset | original fp32 | original fp16 | original half | portable | portable fp32 | kernels | note |
-|---|---|---|---|---|---|---|---|---|
-| `sam3` | COCO val2017, every 10th image, class-name prompts, box / mask mAP | 52.54 / 44.56 | 52.54 / 44.54 | 52.38 / 44.54 | 52.79 / 45.13 | 52.82 / 45.16 | 52.83 / 45.14 | original = transformers `Sam3Model`, the port this code follows |
-| `sam3.1` | COCO val2017, every 10th image, class-name prompts, box / mask mAP |  |  |  | 52.43 / 45.08 |  | 52.39 / 45.05 | original = transformers `Sam3Model`, the port this code follows |
+| variant | dataset | original fp32 | original fp16 | original half | portable | portable fp32 | kernels | portable + torch.compile | note |
+|---|---|---|---|---|---|---|---|---|---|
+| `sam3` | COCO val2017, every 10th image, class-name prompts, box / mask mAP | 52.54 / 44.56 | 52.54 / 44.54 | 52.38 / 44.54 | 52.79 / 45.13 | 52.82 / 45.16 | 52.83 / 45.14 |  | original = transformers `Sam3Model`, the port this code follows |
+| `sam3.1` | COCO val2017, every 10th image, class-name prompts, box / mask mAP | 52.63 / 44.73 | 52.36 / 44.54 | 52.15 / 44.55 | 52.43 / 45.08 |  | 52.39 / 45.05 | 52.42 / 45.06 | original = transformers `Sam3Model`, the port this code follows |
 
-Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 939adfe8 / bbe9c3ad9+dirty, 2026-11-06 to 2026-12-10; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 446408848, 2026-11-18; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 939adfe8 / bbe9c3ad9+dirty, 2026-11-06 to 2026-12-10.
+Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 939adfe8 / bbe9c3ad9+dirty, 2026-11-06 to 2026-12-10; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 446408848, 2026-11-18; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 939adfe8 / bbe9c3ad9+dirty, 2026-11-06 to 2026-12-10; compile: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 5adcb1f65, 2026-12-16.
 
 ### Parity
 
