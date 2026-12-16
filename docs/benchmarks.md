@@ -592,28 +592,28 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | [`flowseek-t-things-notartan`](models/flow.md#flowseek) | 2694 ms · portable fp32 | 1396 ms · portable fp16 | 308 ms · kernels fp16 | 87.2 ms · kernels fp16 | 219 ms · kernels fp16 | – |
 | [`gmflow-scale1-mixdata`](models/flow.md#gmflow) | 2904 ms · portable fp16 | 1792 ms · portable fp16 | 343 ms · kernels fp16 | 101 ms · kernels fp16 | 250 ms · kernels fp16 | 1227 ms · kernels fp16 |
 | [`gmflow-scale1-things`](models/flow.md#gmflow) | 2756 ms · portable fp16 | 1799 ms · portable fp16 | 347 ms · kernels fp16 | 101 ms · kernels fp16 | 250 ms · kernels fp16 | 1228 ms · kernels fp16 |
-| [`gmflow-scale2-mixdata`](models/flow.md#gmflow) | 6039 ms · portable fp16 | 3496 ms · portable fp16 | 773 ms · kernels fp16 | 219 ms · kernels fp16 | 537 ms · kernels fp16 | 2700 ms · kernels fp16 |
-| [`gmflow-scale2-regrefine6-kitti`](models/flow.md#gmflow) | 10998 ms · portable fp16 | 4416 ms · portable fp16 | 1156 ms · kernels fp16 | 340 ms · kernels fp16 | 816 ms · kernels fp16 | 3573 ms · kernels fp16 |
+| [`gmflow-scale2-mixdata`](models/flow.md#gmflow) | 6039 ms · portable fp16 | 3496 ms · portable fp16 | 773 ms · kernels fp16 | 219 ms · kernels fp16 | 537 ms · kernels fp16 | 2699 ms · kernels fp16 |
+| [`gmflow-scale2-regrefine6-kitti`](models/flow.md#gmflow) | 10998 ms · portable fp16 | 4416 ms · portable fp16 | 1156 ms · kernels fp16 | 340 ms · kernels fp16 | 816 ms · kernels fp16 | 3572 ms · kernels fp16 |
 | [`gmflow-scale2-regrefine6-mixdata`](models/flow.md#gmflow) | 11156 ms · portable fp16 | 4521 ms · portable fp16 | 1154 ms · kernels fp16 | 340 ms · kernels fp16 | 816 ms · kernels fp16 | 3574 ms · kernels fp16 |
-| [`gmflow-scale2-regrefine6-sintelft`](models/flow.md#gmflow) | 10867 ms · portable fp16 | 4650 ms · portable fp16 | 1154 ms · kernels fp16 | 342 ms · kernels fp16 | 818 ms · kernels fp16 | 3573 ms · kernels fp16 |
-| [`gmflow-scale2-regrefine6-things`](models/flow.md#gmflow) | 11300 ms · portable fp16 | 4635 ms · portable fp16 | 1150 ms · kernels fp16 | 343 ms · kernels fp16 | 815 ms · kernels fp16 | 3571 ms · kernels fp16 |
-| [`gmflow-scale2-sintel`](models/flow.md#gmflow) | 5725 ms · portable fp16 | 3614 ms · portable fp16 | 766 ms · kernels fp16 | 222 ms · kernels fp16 | 539 ms · kernels fp16 | 2701 ms · kernels fp16 |
+| [`gmflow-scale2-regrefine6-sintelft`](models/flow.md#gmflow) | 10867 ms · portable fp16 | 4650 ms · portable fp16 | 1154 ms · kernels fp16 | 342 ms · kernels fp16 | 818 ms · kernels fp16 | 3572 ms · kernels fp16 |
+| [`gmflow-scale2-regrefine6-things`](models/flow.md#gmflow) | 11300 ms · portable fp16 | 4635 ms · portable fp16 | 1150 ms · kernels fp16 | 343 ms · kernels fp16 | 815 ms · kernels fp16 | 3572 ms · kernels fp16 |
+| [`gmflow-scale2-sintel`](models/flow.md#gmflow) | 5725 ms · portable fp16 | 3614 ms · portable fp16 | 766 ms · kernels fp16 | 222 ms · kernels fp16 | 539 ms · kernels fp16 | 2699 ms · kernels fp16 |
 | [`gmflow-scale2-things`](models/flow.md#gmflow) | 5982 ms · portable fp16 | 3703 ms · portable fp16 | 764 ms · kernels fp16 | 221 ms · kernels fp16 | 535 ms · kernels fp16 | 2699 ms · kernels fp16 |
 | [`megaflow`](models/flow.md#megaflow) | 11141 ms · portable fp16 | 5487 ms · portable fp16 | 1055 ms · kernels fp16 | 291 ms · kernels fp16 | 900 ms · kernels fp16 | 4381 ms · kernels fp16 |
 | [`memflow`](models/flow.md#memflow) | 10016 ms · portable fp32 | 5868 ms · portable fp16 | 720 ms · kernels fp16 | 198 ms · kernels fp16 | 696 ms · kernels fp16 | 4004 ms · kernels fp16 |
-| [`memflow-kitti`](models/flow.md#memflow) | 9826 ms · portable fp32 | 5941 ms · portable fp16 | 710 ms · kernels fp16 | 193 ms · kernels fp16 | 691 ms · kernels fp16 | 3658 ms · kernels fp16 |
-| [`memflow-sintel`](models/flow.md#memflow) | 10075 ms · portable fp32 | 5771 ms · portable fp16 | 720 ms · kernels fp16 | 194 ms · kernels fp16 | 695 ms · kernels fp16 | 3665 ms · kernels fp16 |
+| [`memflow-kitti`](models/flow.md#memflow) | 9826 ms · portable fp32 | 5941 ms · portable fp16 | 710 ms · kernels fp16 | 193 ms · kernels fp16 | 691 ms · kernels fp16 | 3671 ms · kernels fp16 |
+| [`memflow-sintel`](models/flow.md#memflow) | 10075 ms · portable fp32 | 5771 ms · portable fp16 | 720 ms · kernels fp16 | 194 ms · kernels fp16 | 695 ms · kernels fp16 | 3676 ms · kernels fp16 |
 | [`memfof`](models/flow.md#memfof) | 2795 ms · portable fp32 | 2127 ms · portable fp16 | 384 ms · kernels fp16 | 102 ms · kernels fp16 | 294 ms · kernels fp16 | 1375 ms · kernels fp16 |
 | [`memfof-kitti`](models/flow.md#memfof) | 99026 ms · portable fp32 | 14593 ms · portable fp16 | 1737 ms · kernels fp16 | 468 ms · kernels fp16 | 1279 ms · kernels fp16 | – |
 | [`memfof-sintel`](models/flow.md#memfof) | OOM | 14251 ms · portable fp16 | 1736 ms · kernels fp16 | 475 ms · kernels fp16 | 1285 ms · kernels fp16 | – |
 | [`memfof-spring`](models/flow.md#memfof) | 2792 ms · portable fp32 | 2140 ms · portable fp16 | 384 ms · kernels fp16 | 102 ms · kernels fp16 | 295 ms · kernels fp16 | – |
 | [`neuflow-v2`](models/flow.md#neuflow_v2) | 702 ms · portable fp16 | 472 ms · portable fp16 | 61.1 ms · kernels fp16 | 17.7 ms · kernels fp16 | 57.1 ms · kernels fp16 | 341 ms · kernels fp16 |
-| [`neuflow-v2-sintel`](models/flow.md#neuflow_v2) | 721 ms · portable fp16 | 427 ms · portable fp16 | 60.5 ms · kernels fp16 | 17.8 ms · kernels fp16 | 57.0 ms · kernels fp16 | 335 ms · kernels fp16 |
-| [`neuflow-v2-things`](models/flow.md#neuflow_v2) | 739 ms · portable fp16 | 454 ms · portable fp16 | 61.1 ms · kernels fp16 | 17.8 ms · kernels fp16 | 57.0 ms · kernels fp16 | 341 ms · kernels fp16 |
+| [`neuflow-v2-sintel`](models/flow.md#neuflow_v2) | 721 ms · portable fp16 | 427 ms · portable fp16 | 60.5 ms · kernels fp16 | 17.8 ms · kernels fp16 | 57.0 ms · kernels fp16 | 307 ms · kernels fp16 |
+| [`neuflow-v2-things`](models/flow.md#neuflow_v2) | 739 ms · portable fp16 | 454 ms · portable fp16 | 61.1 ms · kernels fp16 | 17.8 ms · kernels fp16 | 57.0 ms · kernels fp16 | 308 ms · kernels fp16 |
 | [`raft-large`](models/flow.md#raft) | 1351 ms · kernels fp16 | 974 ms · portable fp16 | 156 ms · kernels fp16 | 45.3 ms · kernels fp16 | 198 ms · kernels fp16 | 461 ms · kernels fp16 |
-| [`raft-large-kitti`](models/flow.md#raft) | 1349 ms · kernels fp16 | 933 ms · portable fp16 | 152 ms · kernels fp16 | 45.6 ms · kernels fp16 | 197 ms · kernels fp16 | 459 ms · kernels fp16 |
-| [`raft-large-things`](models/flow.md#raft) | 1348 ms · kernels fp16 | 986 ms · portable fp16 | 152 ms · kernels fp16 | 45.9 ms · kernels fp16 | 200 ms · kernels fp16 | 461 ms · kernels fp16 |
-| [`raft-small`](models/flow.md#raft) | 386 ms · kernels fp16 | 334 ms · portable fp16 | 63.6 ms · kernels fp16 | 24.3 ms · kernels fp16 | 81.0 ms · kernels fp16 | 234 ms · kernels fp16 |
+| [`raft-large-kitti`](models/flow.md#raft) | 1349 ms · kernels fp16 | 933 ms · portable fp16 | 152 ms · kernels fp16 | 45.6 ms · kernels fp16 | 197 ms · kernels fp16 | 461 ms · kernels fp16 |
+| [`raft-large-things`](models/flow.md#raft) | 1348 ms · kernels fp16 | 986 ms · portable fp16 | 152 ms · kernels fp16 | 45.9 ms · kernels fp16 | 200 ms · kernels fp16 | 463 ms · kernels fp16 |
+| [`raft-small`](models/flow.md#raft) | 386 ms · kernels fp16 | 334 ms · portable fp16 | 63.6 ms · kernels fp16 | 24.3 ms · kernels fp16 | 81.0 ms · kernels fp16 | 236 ms · kernels fp16 |
 | [`recover-cx`](models/flow.md#recover) | 853 ms · portable fp16 | 784 ms · portable fp16 | 119 ms · kernels fp16 | 31.0 ms · kernels fp16 | 84.3 ms · kernels fp16 | 478 ms · kernels fp16 |
 | [`recover-mn`](models/flow.md#recover) | 347 ms · portable fp16 | 269 ms · portable fp16 | 49.3 ms · kernels fp16 | 13.6 ms · kernels fp16 | 37.5 ms · kernels fp16 | – |
 | [`recover-rn`](models/flow.md#recover) | 382 ms · portable fp16 | 370 ms · portable fp16 | 59.1 ms · kernels fp16 | 14.6 ms · kernels fp16 | 46.9 ms · kernels fp16 | – |
@@ -621,8 +621,8 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | [`sea-raft-m-kitti`](models/flow.md#sea_raft) | 1222 ms · kernels fp16 | 967 ms · portable fp16 | 119 ms · kernels fp16 | 34.0 ms · kernels fp16 | 116 ms · kernels fp16 | – |
 | [`sea-raft-m-spring`](models/flow.md#sea_raft) | 340 ms · kernels fp16 | 312 ms · portable fp16 | 31.1 ms · kernels fp16 | 9.64 ms · kernels fp16 | 32.7 ms · kernels fp16 | – |
 | [`sea-raft-m-things`](models/flow.md#sea_raft) | 1221 ms · kernels fp16 | 995 ms · portable fp16 | 119 ms · kernels fp16 | 33.7 ms · kernels fp16 | 116 ms · kernels fp16 | – |
-| [`sea-raft-s`](models/flow.md#sea_raft) | 833 ms · kernels fp16 | 651 ms · portable fp16 | 83.5 ms · kernels fp16 | 24.1 ms · kernels fp16 | 89.5 ms · kernels fp16 | 355 ms · kernels fp16 |
-| [`sea-raft-s-kitti`](models/flow.md#sea_raft) | 831 ms · kernels fp16 | 644 ms · portable fp16 | 83.7 ms · kernels fp16 | 24.2 ms · kernels fp16 | 89.2 ms · kernels fp16 | 355 ms · kernels fp16 |
+| [`sea-raft-s`](models/flow.md#sea_raft) | 833 ms · kernels fp16 | 651 ms · portable fp16 | 83.5 ms · kernels fp16 | 24.1 ms · kernels fp16 | 89.5 ms · kernels fp16 | 356 ms · kernels fp16 |
+| [`sea-raft-s-kitti`](models/flow.md#sea_raft) | 831 ms · kernels fp16 | 644 ms · portable fp16 | 83.7 ms · kernels fp16 | 24.2 ms · kernels fp16 | 89.2 ms · kernels fp16 | 356 ms · kernels fp16 |
 | [`sea-raft-s-spring`](models/flow.md#sea_raft) | 233 ms · kernels fp16 | 201 ms · portable fp16 | 22.7 ms · kernels fp16 | 7.17 ms · kernels fp16 | 25.0 ms · kernels fp16 | 126 ms · kernels fp16 |
 | [`waft-a1`](models/flow.md#waft) | 7168 ms · portable fp16 | 5665 ms · portable fp16 | 582 ms · kernels fp16 | 161 ms · kernels fp16 | 425 ms · kernels fp16 | 2749 ms · kernels fp16 |
 | [`waft-a1-kitti`](models/flow.md#waft) | 7384 ms · portable fp16 | 5620 ms · portable fp16 | 568 ms · kernels fp16 | 162 ms · kernels fp16 | 422 ms · kernels fp16 | – |
