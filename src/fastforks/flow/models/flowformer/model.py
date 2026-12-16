@@ -32,7 +32,7 @@ if TYPE_CHECKING:
     from .net.FlowFormer.LatentCostFormer.decoder import MemoryDecoder
     from .net.FlowFormer.LatentCostFormer.encoder import CostPerceiverEncoder, MemoryEncoder, PatchEmbed
     from .net.FlowFormer.LatentCostFormer.gma import Aggregate, Attention
-    from .net.FlowFormer.LatentCostFormer.gru import BasicMotionEncoder, SepConvGRU
+    from .net.FlowFormer.LatentCostFormer.gru import BasicMotionEncoder, GMAUpdateBlock, SepConvGRU
 
 RADIUS = 4  # fixed: upstream's `encode_flow_token` window: (2 r + 1)^2 = 81 costs per pixel
 LOOKUP_PIXELS = 8192  # fixed: the window lookup gathers 100 feature vectors per pixel for this many pixels at a time
@@ -105,6 +105,12 @@ def _gru_fp32_state(gru: SepConvGRU, h: torch.Tensor, x: torch.Tensor) -> torch.
         (b, hd + x.shape[1], height, width), dtype=torch.float16, device=h.device, memory_format=torch.channels_last
     )
     hx[:, hd:] = x
+    return _gru_hx(gru, h, hx)
+
+
+def _gru_hx(gru: SepConvGRU, h: torch.Tensor, hx: torch.Tensor) -> torch.Tensor:
+    """`_gru_fp32_state` on its `[h | x]` buffer with `x` already in place (the first `h.shape[1]` channels free)."""
+    hd = h.shape[1]
     for gate_name, candidate in (("convzr1", gru.convq1), ("convzr2", gru.convq2)):
         gate = cast("torch.nn.Conv2d", getattr(gru, gate_name))
         hx[:, :hd] = h
@@ -112,6 +118,44 @@ def _gru_fp32_state(gru: SepConvGRU, h: torch.Tensor, x: torch.Tensor) -> torch.
         torch.mul(r, h, out=hx[:, :hd])
         h = torch.lerp(h, candidate(hx).float().tanh_(), z)
     return h
+
+
+def _update_block(  # noqa: PLR0913, PLR0917 - upstream GMAUpdateBlock.forward's arguments
+    block: GMAUpdateBlock,
+    net: torch.Tensor,
+    inp: torch.Tensor,
+    corr: torch.Tensor,
+    flow: torch.Tensor,
+    attention: tuple[torch.Tensor, ...],
+    upsample: bool = True,  # noqa: FBT001, FBT002 - upstream's signature
+) -> tuple[torch.Tensor, torch.Tensor | None, torch.Tensor]:
+    """Upstream `GMAUpdateBlock.forward` with the GRU input `[inp | motion | global]` written into its fp16 buffer.
+
+    Upstream concatenates the three float32 maps NCHW and the GRU casts them to its channels-last fp16 buffer, a
+    transposing copy (Orin, 1080p: 17 ms per iteration). Here the motion features and so the aggregated ones are
+    channels last (`_motion_encoder`), `inp` is cast once per forward, and each part is copied into its slice.
+    """
+    motion = block.encoder(flow, corr)
+    glob = block.aggregator(attention, motion)
+    cached = block.__dict__.get("_inp")
+    if cached is None or cached[0] is not inp:
+        cached = block.__dict__["_inp"] = (inp, _half_cl(inp))
+    b, hd, height, width = net.shape
+    parts = (cached[1], motion, glob)
+    hx = torch.empty(
+        (b, hd + sum(p.shape[1] for p in parts), height, width),
+        dtype=torch.float16,
+        device=net.device,
+        memory_format=torch.channels_last,
+    )
+    c = hd
+    for p in parts:
+        hx[:, c : c + p.shape[1]] = p
+        c += p.shape[1]
+    net = _gru_hx(cast("SepConvGRU", block.gru), net, hx)
+    delta_flow = block.flow_head(net)
+    mask = 0.25 * block.mask(net) if upsample else None
+    return net, mask, delta_flow
 
 
 def _half_cl(x: torch.Tensor) -> torch.Tensor:
@@ -122,11 +166,12 @@ def _motion_encoder(enc: BasicMotionEncoder, flow: torch.Tensor, corr: torch.Ten
     """Upstream `BasicMotionEncoder.forward` with fp16 channels-last convs; the features out in float32.
 
     `convf1` stays float32: the flow it reads reaches hundreds of pixels at 1080p, where float16 steps are 1/8 px.
+    The features come out float32 channels last (`_update_block` copies them into the GRU buffer).
     """
     cor = torch.relu_(enc.convc2(torch.relu_(enc.convc1(_half_cl(corr)))))
     flo = torch.relu_(enc.convf2(_half_cl(torch.relu_(enc.convf1(flow)))))
     out = torch.relu_(enc.conv(torch.cat([cor, flo], dim=1)))
-    return torch.cat([out.float(), flow], dim=1)
+    return torch.cat([out.float(), flow.contiguous(memory_format=torch.channels_last)], dim=1)  # channels last
 
 
 def _upsample(_decoder: torch.nn.Module, flow: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
@@ -505,6 +550,10 @@ class Kernels(Portable):
             gru.get_submodule(name).half().to(memory_format=torch.channels_last)
         override(gru, _gru_fp32_state)
         block = self.net.memory_decoder.update_block
+        from .net.FlowFormer.LatentCostFormer.gru import GMAUpdateBlock  # noqa: PLC0415 - as the imports below
+
+        if isinstance(block, GMAUpdateBlock):
+            override(block, _update_block)
         # The flow head stays float32: its updates accumulate over the iterations (1080p: mean 0.00072 -> 0.00062 px).
         block.encoder.half().to(memory_format=torch.channels_last)
         block.encoder.convf1.float()
