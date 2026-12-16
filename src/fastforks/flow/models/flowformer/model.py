@@ -391,16 +391,14 @@ def _broad_attention(att: BroadMultiHeadAttention, q: torch.Tensor, k: torch.Ten
 
     The scores of every head and token are one GEMM of the keys `[B J, C]` with the block-diagonal `[C, heads I]`
     matrix of the scaled per-head queries (the Small model's heads are 4 wide: the batched per-head einsum and SDPA,
-    which pads them to 8, were slower). 1080p, float16 chunk of 1024 maps: 3.2 -> 1.9 ms. The scores are computed
-    transposed, `[B, heads I, J]`, so the softmax runs over the contiguous last dimension (PyTorch's softmax over a
-    strided middle dimension took 17 ms per chunk on Orin) and the weighted sum is one batched GEMM per head.
+    which pads them to 8, were slower). 1080p, float16 chunk of 1024 maps: 3.2 -> 1.9 ms.
     """
     heads, n, j = att.heads, k.shape[0], k.shape[1]
     tokens, d = q.shape[1], q.shape[-1] // heads
     w = torch.block_diag(*(q[0].view(tokens, heads, d).permute(1, 2, 0) * att.scale))  # [heads d, heads I]
-    scores = torch.matmul(w.t(), k.transpose(1, 2)).softmax(-1).view(n, heads, tokens, j)
-    out = torch.matmul(scores, v.view(n, j, heads, d).transpose(1, 2))  # [B, heads, I, d]
-    return out.transpose(1, 2).reshape(n, tokens, heads * d)
+    scores = torch.matmul(k.reshape(n * j, -1), w).view(n, j, heads, tokens)
+    out = torch.einsum("njhi,njhd->nihd", scores.softmax(1), v.view(n, j, heads, d))
+    return out.reshape(n, tokens, heads * d)
 
 
 def _token_attention(att: MultiHeadAttention, q: torch.Tensor, k: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
