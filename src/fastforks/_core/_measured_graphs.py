@@ -3535,7 +3535,7 @@ _ORIN_NANO: dict[MeasuredKey, tuple[_Profile, ...]] = {
             (
                 "cudnn_hacc@cudnn90300",
                 "detr_ops@5548b3f667e8:sm_87",
-                "dw_conv@f910768c7369:sm_87",
+                "dw_conv@385f62689c48:sm_87",
                 "fvm_conv@ceb960b5dd29:sm_87",
             ),
             ("19e06bdc873da819920a8d373b879721a5b9759d822f8213220bb09abbdab58b",),
@@ -3548,7 +3548,7 @@ _ORIN_NANO: dict[MeasuredKey, tuple[_Profile, ...]] = {
             (
                 "cudnn_hacc@cudnn90300",
                 "detr_ops@5548b3f667e8:sm_87",
-                "dw_conv@f910768c7369:sm_87",
+                "dw_conv@385f62689c48:sm_87",
                 "fvm_conv@ceb960b5dd29:sm_87",
             ),
             ("19e06bdc873da819920a8d373b879721a5b9759d822f8213220bb09abbdab58b",),
@@ -3561,7 +3561,7 @@ _ORIN_NANO: dict[MeasuredKey, tuple[_Profile, ...]] = {
             (
                 "cudnn_hacc@cudnn90300",
                 "detr_ops@5548b3f667e8:sm_87",
-                "dw_conv@f910768c7369:sm_87",
+                "dw_conv@385f62689c48:sm_87",
                 "fvm_conv@ceb960b5dd29:sm_87",
             ),
             ("19e06bdc873da819920a8d373b879721a5b9759d822f8213220bb09abbdab58b",),
@@ -3574,7 +3574,7 @@ _ORIN_NANO: dict[MeasuredKey, tuple[_Profile, ...]] = {
             (
                 "cudnn_hacc@cudnn90300",
                 "detr_ops@5548b3f667e8:sm_87",
-                "dw_conv@f910768c7369:sm_87",
+                "dw_conv@385f62689c48:sm_87",
                 "fvm_conv@ceb960b5dd29:sm_87",
             ),
             ("19e06bdc873da819920a8d373b879721a5b9759d822f8213220bb09abbdab58b",),
@@ -5091,7 +5091,7 @@ _ORIN_NANO: dict[MeasuredKey, tuple[_Profile, ...]] = {
             (
                 "cudnn_hacc@cudnn90300",
                 "detr_ops@5548b3f667e8:sm_87",
-                "dw_conv@f910768c7369:sm_87",
+                "dw_conv@385f62689c48:sm_87",
                 "fvm_conv@ceb960b5dd29:sm_87",
             ),
             ("8536a97a57bad2951cb4679e8578be225e4a19db678ab568a44e538f4f0fc917",),
@@ -5277,7 +5277,7 @@ _ORIN_NANO: dict[MeasuredKey, tuple[_Profile, ...]] = {
             (
                 "cudnn_hacc@cudnn90300",
                 "detr_ops@5548b3f667e8:sm_87",
-                "dw_conv@f910768c7369:sm_87",
+                "dw_conv@385f62689c48:sm_87",
                 "fvm_conv@ceb960b5dd29:sm_87",
             ),
             ("a089c9eb798f8a0322e05f757fe8e8188eee34aa578788a35ec253bcec8a6b38",),

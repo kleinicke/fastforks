@@ -185,6 +185,8 @@ __device__ __forceinline__ void dws(const __half* __restrict__ x, const __half* 
                                                                int pw, int ldx, int ldy, int act) {                       \
         dws<R>(x, w, b, y, H, W, C, P, Q, ph, pw, ldx, ldy, act);                                                          \
     }
+DWS(5)
+DWS(7)
 DWS(15)
 
 // per pixel o: the sum of `part[o]` over each group of G lanes, written by the group's first lane to red[o][group]

@@ -380,8 +380,12 @@ class _Base(Runner):
         h, w = round(h0 / MULTIPLE) * MULTIPLE, round(w0 / MULTIPLE) * MULTIPLE
         if (h, w) != (h0, w0):
             images = F.interpolate(images, (h, w), mode="bilinear", align_corners=False)
-        x = images.to(self.dt).contiguous(memory_format=torch.channels_last)
+        x = self._cnn_input(images)
         return x, self.features(x)
+
+    def _cnn_input(self, images: torch.Tensor) -> torch.Tensor:
+        """The CNNs' input: the images in the CNN dtype, channels-last."""
+        return images.to(self.dt).contiguous(memory_format=torch.channels_last)
 
     def host_range(self, depth_range: torch.Tensor) -> tuple[float, float] | None:
         """`(1 / near, 1 / far)` as floats if the runner's kernels take them as scalars (a host sync), else `None`."""
@@ -390,7 +394,7 @@ class _Base(Runner):
 
     def predict(  # noqa: PLR0913, PLR0917 - the prepared scene and the cameras
         self,
-        x: torch.Tensor,  # [>= 1, 3, h, w]: the reference first (only it is used)
+        x: torch.Tensor,  # [>= 1, C, h, w]: the reference first (only it is used); C = 3, or 8 zero-padded
         feats: dict[int, torch.Tensor],
         size: tuple[int, int],
         intrinsics: torch.Tensor,
@@ -600,6 +604,9 @@ class Portable(_Base):
         return Forward(self.ref, lambda _net, *inputs: self.forward(*inputs))
 
 
+_PADDED_IMAGE_CHANNELS = 8  # the Kernels runner's image channels on integrated GPUs
+
+
 class Kernels(_Base):
     """Kernels path: fp16 channels-last CNNs, fused conv + bias + ReLU (cuDNN), fused PatchMatch kernels.
 
@@ -634,6 +641,26 @@ class Kernels(_Base):
         )
         self._inv: tuple[float, float] | None = None  # `host_range` of the call being captured
         self._lock = threading.Lock()
+        # integrated GPUs: the images zero-padded to 8 channels, the two image convs' weights to match (same sums,
+        # fp16 rounding aside): cuDNN's 3-channel fp16 conv took 89 ms on the Orin at 5 x 1024 x 1536, 8 channels
+        # 10.6 ms. Discrete GPUs: not measured, 3 channels as before.
+        self._image_c = 3
+        if torch.cuda.get_device_properties(ctx.device).is_integrated:
+            self._image_c = _PADDED_IMAGE_CHANNELS
+            w, b, s, p = self.feat[0]
+            self.feat[0] = (self._pad_in(w), b, s, p)
+            self.r_conv0 = (self._pad_in(self.r_conv0[0]), self.r_conv0[1])
+
+    def _pad_in(self, w: torch.Tensor) -> torch.Tensor:
+        return F.pad(w, (0, 0, 0, 0, 0, self._image_c - w.shape[1])).contiguous(memory_format=torch.channels_last)
+
+    def _cnn_input(self, images: torch.Tensor) -> torch.Tensor:
+        if self._image_c == images.shape[1]:
+            return super()._cnn_input(images)
+        n, c, h, w = images.shape
+        x = torch.zeros((n, h, w, self._image_c), dtype=self.dt, device=images.device).permute(0, 3, 1, 2)
+        x[:, :c] = images
+        return x
 
     def _dtype(self) -> torch.dtype:
         return torch.float16
