@@ -10,6 +10,7 @@ SIGNATURES = {
     "sample_float": "pppiiiiillllll",
     "sample_half": "pppiiiiillllll",
     "sample_half_xy32": "pppiiiiillllll",
+    "sample_half8_xy32": "pppiiiiillllll",
     "initial_heat": "pppppii",
     "group_norm_relu": "ppppliiiif",
     "in_partial": "ppiiii",
@@ -17,6 +18,13 @@ SIGNATURES = {
     "in_apply": "pppiil",
 }
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
+
+
+def _vec8(grid: torch.Tensor) -> bool:
+    """Whether `sample_half8_xy32` can read `grid`: channels contiguous, rows of 8-channel groups, 16-byte aligned."""
+    sb, st, sy, sx, sc = grid.stride()
+    aligned = all(s % 8 == 0 for s in (sb, st, sy, sx)) and grid.data_ptr() % 16 == 0
+    return sc == 1 and grid.shape[-1] % 8 == 0 and aligned
 
 
 def neighborhood(grid: torch.Tensor, points: torch.Tensor, *, round_xy: bool = True) -> torch.Tensor:
@@ -36,8 +44,11 @@ def neighborhood(grid: torch.Tensor, points: torch.Tensor, *, round_xy: bool = T
         msg = "Expected a float32 or float16 feature grid"
         raise ValueError(msg)
     out = grid.new_empty((b, n, t, 49, c), dtype=torch.float16)
-    if out.numel():
-        load(grid.device).launch(
+    k = load(grid.device) if out.numel() else None
+    if name == "sample_half_xy32" and k is not None and "sample_half8_xy32" in k.symbols and _vec8(grid):
+        name = "sample_half8_xy32"  # 16-byte loads, bit-identical
+    if k is not None:
+        k.launch(
             name,
             (7, min(b * n * t, 65535), 1),
             (32, 8, 1),

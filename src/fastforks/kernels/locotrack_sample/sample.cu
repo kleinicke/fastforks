@@ -46,6 +46,51 @@ __device__ void sample(const T* grid, const float* points, half* output,
     }
 }
 
+// sample<half, false> with 8 channels (16 bytes) a thread: channels contiguous (sc = 1), c, sy, sx multiples of 8 and
+// the grid 16-byte aligned (the wrapper checks). The same products and fmaf order per channel: bit-identical.
+__device__ __forceinline__ void sample_half8(const half* grid, const float* points, half* output, int t, int h, int w,
+                                            int c, int n, int64_t sb, int64_t st, int64_t sy, int64_t sx,
+                                            int64_t count) {
+    const int offset = blockIdx.x * blockDim.y + threadIdx.y;
+    if (offset >= 49) return;
+    const int c8 = c / 8;
+    for (int64_t point = blockIdx.y; point < count; point += gridDim.y) {
+        const float x = raster<false>(points[2 * point], w, offset % 7 - 3);
+        const float y = raster<false>(points[2 * point + 1], h, offset / 7 - 3);
+        const half* frame_base = grid + point / t / n * sb + point % t * st;
+        const bool inside = x > -1.f && x < w && y > -1.f && y < h;
+        const int ix = inside ? __float2int_rd(x) : 0, iy = inside ? __float2int_rd(y) : 0;
+        for (int v = threadIdx.x; v < c8; v += blockDim.x) {
+            float sum[8];
+            #pragma unroll
+            for (int k = 0; k < 8; ++k) sum[k] = 0.f;
+            if (inside) {
+                #pragma unroll
+                for (int dy = 0; dy < 2; ++dy) {
+                    #pragma unroll
+                    for (int dx = 0; dx < 2; ++dx) {
+                        if (unsigned(ix + dx) < unsigned(w) && unsigned(iy + dy) < unsigned(h)) {
+                            const float wx = dx ? x - ix : ix + 1 - x;
+                            const float wy = dy ? y - iy : iy + 1 - y;
+                            const float wxy = wx * wy;
+                            const uint4 raw = *reinterpret_cast<const uint4*>(
+                                frame_base + (iy + dy) * sy + (ix + dx) * sx + v * 8);
+                            const half* hv = reinterpret_cast<const half*>(&raw);
+                            #pragma unroll
+                            for (int k = 0; k < 8; ++k) sum[k] = fmaf(float(hv[k]), wxy, sum[k]);
+                        }
+                    }
+                }
+            }
+            uint4 packed;
+            half* ov = reinterpret_cast<half*>(&packed);
+            #pragma unroll
+            for (int k = 0; k < 8; ++k) ov[k] = __float2half_rn(sum[k]);
+            *reinterpret_cast<uint4*>(output + (point * 49 + offset) * c + v * 8) = packed;
+        }
+    }
+}
+
 #define ENTRY(name, T, round) \
 extern "C" __global__ void name(const T* grid, const float* points, half* output, \
         int t, int h, int w, int c, int n, int64_t sb, int64_t st, int64_t sy, \
@@ -56,6 +101,11 @@ extern "C" __global__ void name(const T* grid, const float* points, half* output
 ENTRY(sample_float, float, false)
 ENTRY(sample_half, half, true)
 ENTRY(sample_half_xy32, half, false)
+extern "C" __global__ void sample_half8_xy32(const half* grid, const float* points, half* output, int t, int h, int w,
+                                             int c, int n, int64_t sb, int64_t st, int64_t sy, int64_t sx, int64_t sc,
+                                             int64_t count) {
+    sample_half8(grid, points, output, t, h, w, c, n, sb, st, sy, sx, count);
+}
 
 // LocoTrack's initial estimate of one (frame, query) pair in one block: the 32 x 32 cost bilinearly upsampled to
 // 64 x 64 (align_corners=False, fp32), the per-channel mean / max / min of [upsampled, 64 x 64 cost], the 3 x 3 SAME
