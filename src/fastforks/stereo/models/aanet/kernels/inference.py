@@ -37,7 +37,7 @@ from ..net.aanet import AANet
 from ..net.aggregation import AdaptiveAggregationModule
 from ..net.deform import DeformConv2d, DeformSimpleBottleneck, SimpleBottleneck
 from ..net.estimation import DisparityEstimation
-from ..net.feature import BasicBlock
+from ..net.feature import BasicBlock, BasicConv
 from ..net.refinement import HourglassRefinement, StereoDRNetRefinement
 from ..net.warp import normalize_coords
 
@@ -287,6 +287,15 @@ def prepare_kernels(net: AANet, device: torch.device, *, leaky_blocks: bool = Fa
             override(m, _hourglass_forward)
         elif isinstance(m, AdaptiveAggregationModule) and is_base(m.relu, nn.LeakyReLU):
             override(m, _aggregation_forward)
+        elif isinstance(m, BasicConv) and m.use_bn and isinstance(m.conv, (nn.Conv2d, nn.ConvTranspose2d)):
+            # the hourglass refinement's conv -> BN -> functional ReLU: one conv with the affine + ReLU epilogue
+            # (else the BN folds into the conv but the ReLU is a pass of its own; Orin 994x1482: 6 full-resolution
+            # 32-channel passes, 13 ms)
+            fused = cnn_kernels.FusedConvBN(
+                m.conv, m.bn, cnn_kernels.ACT["relu"] if m.relu else cnn_kernels.ACT["none"]
+            )
+            m.fused = fused
+            m.forward = fused.forward  # ty: ignore[invalid-assignment]  # per-instance override
     cnn_kernels.prepare_generic(net, device)
 
 
