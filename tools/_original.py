@@ -45,6 +45,7 @@ BF16 = {
     "anysplat",
     "pi3",
     "pi3x",
+    "loopmap",
     "insid3",
     "megaflow",
     "pointdit",
@@ -250,7 +251,26 @@ def _distill(full: str, fp16: bool) -> Any:  # noqa: ANN401, ARG001, FBT001
     return call
 
 
+def load_sam31_detector(model: Any, ref: str) -> None:  # noqa: ANN401 - transformers model
+    """Use the SAM 3.1 multiplex detector in both the speed and COCO reference adapters."""
+    from fastforks._core import registry  # noqa: PLC0415
+
+    card, variant = registry.resolve("promptable_segmentation", ref)
+    checkpoint = registry.weights(card, variant)[0]
+    _golden("sam3").native_detector(model, checkpoint)
+
+
+def _sam31(full: str, fp16: bool) -> Any:  # noqa: ANN401, FBT001 - adapter signature
+    """Keep the original SAM 3 image benchmark, replacing the detector before any precision conversion."""
+    adapter = bench().FAM["sam3"]
+    fn = adapter.build(full, fp16)
+    load_sam31_detector(adapter.model, full)
+    adapter.note = "transformers Sam3Model, native SAM 3.1 detector, geometry encoder enabled, text 'object'"
+    return fn
+
+
 _SPECIAL = {  # ref -> build(ref, fp16) where the bench adapter has none
+    "sam3.1": _sam31,
     "moge-3-vitl": _moge3,
     **{f"depth-anything-v2-metric-{d}-{s}": _dav2_metric for d in ("hypersim", "vkitti") for s in "sbl"},
     **{f"distill-any-depth-{s}": _distill for s in "sbl"},
@@ -2038,7 +2058,7 @@ class _Local:
         """The untimed conversion of the uint8 CUDA inputs to what the original's entry point takes."""
         return self._prep(args) if self._prep else args
 
-    def inputs(self, full: str) -> list[tuple[str, str, tuple[Any, ...]]]:  # noqa: ARG002 - the adapter signature
+    def inputs(self, full: str) -> list[tuple[str, str, tuple[Any, ...]]]:
         """(label, scene, args) per size: the images as uint8 CUDA CHW, then the call's other tensors (boxes)."""
         import torch  # noqa: PLC0415
 
@@ -2059,6 +2079,12 @@ class _Local:
                 mask=self.mask,
             ),
         )
+        if self.task == "multiview":
+            from fastforks._core import registry  # noqa: PLC0415 - load the family's input contract
+
+            card, _ = registry.resolve(self.task, full)
+            runner = registry.import_model(card).RUNNERS["portable"]
+            like._runner.min_views, like._runner.max_views = runner.min_views, runner.max_views  # noqa: SLF001
         out = []
         for h, w in self.sizes:
             args, kw = api.bench_inputs(like, BenchSize(h, w))
@@ -2344,6 +2370,55 @@ def _anysplat(a: Any, full: str, fp16: bool) -> Any:  # noqa: ANN401, FBT001 - a
     def call(images: Any, *_: Any) -> Any:  # noqa: ANN401 - [V, 3, H, W] uint8 (bench) or float 0-1 (eval); no cameras
         x = images.float() / 255 if images.dtype == torch.uint8 else images.float()
         return g.predict(net, x, 448, 0.002, bf16=fp16)["depth"]
+
+    return call
+
+
+def _loopmap(a: Any, full: str, fp16: bool) -> Any:  # noqa: ANN401, FBT001 - adapter signature
+    """Meta LoopMap with default adaptive stopping. `FF_LOOPMAP_REPO` must contain the pinned commit.
+
+    Upstream always autocasts on CUDA. For the FP32 control only, disable both explicit BF16 contexts in a
+    temporary archive. Do not alter the user's checkout or global autocast settings.
+    """
+    import torch  # noqa: PLC0415
+    import torch.nn.functional as F  # noqa: PLC0415
+
+    from fastforks._core import registry  # noqa: PLC0415
+
+    card, variant = registry.resolve("multiview", full)
+    (weights,) = registry.weights(card, variant)
+    g = _golden("loopmap")
+    tree = g.reference_tree(Path(os.environ["FF_LOOPMAP_REPO"]), g.REF_COMMIT)
+    if not fp16:
+        for name in ("loopmap.py", "layers/image_encoder.py"):
+            path = tree / "loopmap/models" / name
+            text = path.read_text(encoding="utf-8")
+            flag = 'enabled=images.device.type == "cuda",'
+            if text.count(flag) != 1:
+                msg = f"LoopMap CUDA autocast changed in {name}"
+                raise ValueError(msg)
+            path.write_text(text.replace(flag, "enabled=False,"), encoding="utf-8")
+    # A speed sweep can load both tiers in one interpreter. Import each archive independently.
+    for name in tuple(sys.modules):
+        if name == "loopmap" or name.startswith("loopmap."):
+            del sys.modules[name]
+    sys.path.insert(0, str(tree))
+    from loopmap.inference import decode_cameras_and_points, inference_size_hw  # noqa: PLC0415  # ty: ignore[unresolved-import]
+    from loopmap.models import LoopMap  # noqa: PLC0415  # ty: ignore[unresolved-import]
+
+    net = LoopMap.from_checkpoint(weights, device="cuda")
+    a.COMMIT = g.REF_COMMIT
+    precision = "default CUDA BF16 autocast" if fp16 else "FP32 control with both CUDA autocasts disabled"
+    a.note = f"facebookresearch/loopmap@{a.COMMIT[:12]}, {precision}, adaptive stopping, long side 512"
+
+    def call(images: Any, *_: Any) -> Any:  # noqa: ANN401 - RGB only, no camera priors
+        x = images.float() / 255 if images.dtype == torch.uint8 else images.float()
+        hw = x.shape[-2:]
+        size = inference_size_hw(*hw, long_side=512)
+        x = F.interpolate(x, size, mode="bicubic", align_corners=False, antialias=True).clamp(0, 1)
+        out = net(x[None])
+        decode_cameras_and_points(out.pose_enc, out.depth)
+        return F.interpolate(out.depth, hw, mode="bilinear", align_corners=False)[0]
 
     return call
 
@@ -2980,7 +3055,8 @@ LOCAL = {  # family -> adapter where the bench has none or a local one wins (flo
     "matanyone": _LocalMatteMask("matting", _matanyone, ((1080, 1920),)),
     "anysplat": _LocalFp16("multiview", _anysplat, ((336, 518),)),
     "pi3": _LocalFp16("multiview", _pi3, ((336, 518),)),
-    "pi3x": _LocalFp16("multiview", _pi3, ((336, 518), (480, 640), (1080, 1920))),
+    "pi3x": _LocalFp16("multiview", _pi3, ((336, 518), (480, 640), (512, 640), (1080, 1920))),
+    "loopmap": _LocalFp16("multiview", _loopmap, ((336, 518), (480, 640), (512, 640), (1080, 1920))),
     "depthsplat": _LocalCameras("multiview", _depthsplat, ((336, 518),)),
     "mvsplat": _LocalCameras("multiview", _mvsplat, ((336, 518),)),
     "resplat": _LocalCameras("multiview", _resplat, ((480, 640),)),

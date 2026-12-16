@@ -121,7 +121,7 @@ def test_timing_export_preserves_clip_scope(tmp_path, capsys):
         "mode": "tensorrt",
         "input": "256x256",
         "ms": 20,
-        **speed_check._tracking_scope("tracking", (frames, queries), exported=True),
+        **speed_check._sequence_scope("tracking", (frames, queries), exported=True),
     }
     rows = tmp_path / "timings.jsonl"
     rows.write_text(json.dumps(row) + "\n", encoding="utf-8")
@@ -419,3 +419,47 @@ def test_portable_floor_rows_use_the_cards_default_dtype():
         if got.removeprefix("torch.") != want:
             bad.append((ref, inp, got, want))
     assert not bad, bad
+
+
+def test_multiview_benchmark_uses_explicit_view_count(monkeypatch):
+    from fastforks._core import bench  # noqa: PLC0415
+
+    def fake_inputs(_model, size):
+        return (Namespace(shape=(size.views, 3, size.height, size.width)),), {}
+
+    monkeypatch.setattr(bench, "bench_inputs", fake_inputs)
+    args, _ = speed_check.lib_inputs(None, "multiview", "pi3x", {"label": "4x336x518", "scene": "synthetic"})
+    assert args[0].shape == (4, 3, 336, 518)
+    assert speed_check._sequence_scope("multiview", args) == {"views": 4}
+
+    for label, expected in (("1536x1024", (5, 3, 1024, 1536)), ("8x512x640", (8, 3, 512, 640))):
+        args, _ = speed_check.lib_inputs(None, "multiview", "patchmatchnet", {"label": label, "scene": "synthetic"})
+        assert args[0].shape == expected
+
+
+def test_multiview_backend_input_and_export(monkeypatch, tmp_path, capsys):
+    base = {"ref": "pi3x", "task": "multiview", "mode": "portable", "scene": "synthetic"}
+    rows = [base | {"input": size} for size in ("1080x1920", "8x512x640")]
+    monkeypatch.setattr(speed_check, "floor_rows", lambda: rows)
+    jobs = speed_check.jobs(["pi3x"], modes=("compile", "tensorrt"))
+    assert [job["inputs"][0]["label"] for job in jobs] == ["8x512x640"] * 2
+    path = tmp_path / "rows.jsonl"
+    path.write_text(json.dumps(rows[1] | {"side": "lib", "ms": 10, "views": 8}) + "\n", encoding="utf-8")
+    speed_check.export(path, "measurement.jsonl", "measure")
+    assert json.loads(capsys.readouterr().out)["views"] == 8
+
+
+def test_sam31_reference_loads_the_native_detector_before_timing(monkeypatch, tmp_path):
+    import _original  # noqa: PLC0415
+    from fastforks._core import registry  # noqa: PLC0415
+
+    checkpoint = tmp_path / "multiplex.pt"
+    used = []
+    adapter = SimpleNamespace(model=object(), build=lambda ref, fp16: (ref, fp16))
+    monkeypatch.setattr(_original, "bench", lambda: SimpleNamespace(FAM={"sam3": adapter}))
+    monkeypatch.setattr(registry, "weights", lambda _card, variant: [checkpoint] if variant.id == "sam3.1" else [])
+    recipe = SimpleNamespace(native_detector=lambda model, path: used.append((model, path)))
+    monkeypatch.setattr(_original, "_golden", lambda _name: recipe)
+    assert _original._SPECIAL["sam3.1"]("sam3.1@1", fp16=False) == ("sam3.1@1", False)
+    assert used == [(adapter.model, checkpoint)]
+    assert "sam3" not in _original._SPECIAL

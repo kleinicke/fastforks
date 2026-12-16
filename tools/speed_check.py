@@ -123,6 +123,7 @@ STANDARD = {  # the task's standard input of docs/benchmarks.md (tools/gen_docs.
     "matching": "768x1024",
     "matting": "1080x1920",
     "tracking": "480x854",
+    "multiview": "8x512x640",
     "interpolation": "1080x1920",
     "retrieval": "480x640",
     "calibration": "1080x1920",
@@ -297,10 +298,12 @@ def lib_inputs(model: Any, task: str, ref: str, inp: dict[str, str]) -> tuple[tu
     """The call arguments of a floor row: the real scene image(s) it names, else the task's synthetic bench_inputs."""
     from fastforks._core.bench import BenchSize, bench_inputs  # noqa: PLC0415
 
-    h, w = (int(v) for v in inp["label"].split("x")[-2:])  # `HxW`; `NxHxW` labels carry the view / frame count first
-    if ref in SWAPPED:
+    dims = [int(v) for v in inp["label"].split("x")]
+    h, w = dims[-2:]
+    views = dims[0] if task == "multiview" and len(dims) == 3 else VIEWS.get(ref, 8)  # noqa: PLR2004 - NxHxW
+    if ref in SWAPPED and len(dims) == 2:  # noqa: PLR2004 - historical WxH labels only
         h, w = w, h
-    args, kw = bench_inputs(model, BenchSize(h, w, VIEWS.get(ref, 8)))
+    args, kw = bench_inputs(model, BenchSize(h, w, views))
     if (path := next((p for k, p in FILES.items() if inp["scene"].startswith(k)), None)) is not None and path.exists():
         return _file_inputs(path, h, w, kw)
     if (
@@ -464,8 +467,10 @@ def _src_files() -> list[str]:
     return sorted(out)
 
 
-def _tracking_scope(task: str, args: tuple[Any, ...], *, exported: bool = False) -> dict[str, int | str]:
-    """Record the actual tracking clip and the fixed export's comparison size."""
+def _sequence_scope(task: str, args: tuple[Any, ...], *, exported: bool = False) -> dict[str, int | str]:
+    """Record the actual view or frame count and the fixed tracking export's comparison size."""
+    if task == "multiview":
+        return {"views": int(args[0].shape[0])}
     if task != "tracking":
         return {}
     video, queries = args
@@ -511,7 +516,7 @@ def _lib_job(
         def full(*, prepare: bool = False, i: Callable[[], Any] = inputs) -> Any:  # noqa: ANN401
             a, k = i()
             if prepare:
-                return _tracking_scope(spec["task"], a)
+                return _sequence_scope(spec["task"], a)
             with torch.inference_mode():
                 return m(*a, **k)
 
@@ -734,7 +739,7 @@ def trt_step(model: Any, spec: dict[str, Any], common: dict[str, Any], calls: li
         if n > 1:
             row["views"] = n
         inputs = model.example_inputs(h, w, batch=n)
-        row.update(_tracking_scope(spec["task"], inputs, exported=True))
+        row.update(_sequence_scope(spec["task"], inputs, exported=True))
         with tempfile.TemporaryDirectory(prefix="ff-trt-") as tmp:
             t0 = time.perf_counter()
             onnx = model.export_onnx(Path(tmp) / "model.onnx", h, w, batch=n)
@@ -1203,7 +1208,7 @@ def static() -> int:
 FLOOR_KEYS = (
     "ref", "task", "mode", "input", "scene", "ms", "ms_min", "runs", "noise", "peak_alloc_mb", "peak_reserved_mb",
     "peak_first_alloc_mb", "peak_first_reserved_mb", "import_s", "load_s", "first_call_s", "cold", "backend",
-    "protocol", "gpu", "torch", "date", "commit", "frames", "queries", "comparison_input", "backend_part",
+    "protocol", "gpu", "torch", "date", "commit", "frames", "views", "queries", "comparison_input", "backend_part",
 )  # fmt: skip
 
 

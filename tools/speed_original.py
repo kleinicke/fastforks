@@ -129,10 +129,17 @@ def main() -> int:  # noqa: C901, PLR0912, PLR0915 - one resumable loop
                 continue
             base |= {"dtype": o.dtype, "how": o.how, "note": o.note}
             for label, scene, args in ins:
+                views = None
+                if a.task == "multiview" and args and getattr(args[0], "ndim", None) == 4:  # noqa: PLR2004
+                    views = int(args[0].shape[0])
+                    if label == "512x640" and views == 8:  # noqa: PLR2004 - shared DTU profile
+                        label = f"{views}x{label}"  # noqa: PLW2901 - disambiguate from the legacy HxW input
                 if (ref, tier, label) in have:
                     continue
                 row = base | {"input": label, "scene": scene}
                 try:
+                    if views is not None:
+                        row["views"] = views
                     pa = o.prep(args)
                     torch.cuda.empty_cache()
                     first, pf, ts = measure(lambda pa=pa, o=o: o(*pa), a.warmup, a.runs)

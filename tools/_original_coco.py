@@ -601,7 +601,7 @@ class _Concept:
 
     prompts = frozenset({"text", "boxes"})
 
-    def __init__(self, tier: str) -> None:
+    def __init__(self, ref: str, tier: str) -> None:
         import torch  # noqa: PLC0415
 
         self.torch = torch
@@ -609,6 +609,8 @@ class _Concept:
         a.setup()
         self.a = a
         self.model = a.ms.Sam3Model.from_pretrained(a.W, dtype=torch.float32).cuda().eval()
+        if ref == "sam3.1":
+            _original.load_sam31_detector(self.model, ref)
         self.t = _Tier(tier, "sam3", [self.model])
         self.backend = self.t.backend
 
@@ -664,7 +666,7 @@ def load(task: str, ref: str, tier: str) -> Any:  # noqa: ANN401, C901, PLR0911,
             return _RFDETR(ref, tier)
         return _rcnn(ref, tier) if "rcnn" in ref else _detr(ref, tier)
     if ref.startswith("sam3"):
-        return _Concept(tier)
+        return _Concept(ref, tier)
     if ref.startswith("efficientvit-sam"):
         return _Points(ref, tier, "efficientvit_sam")
     if ref.startswith("sam-hq"):

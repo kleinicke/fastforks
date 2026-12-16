@@ -12,9 +12,9 @@ scaling for scale-free models (`kind != "metric"` with cameras not given); calib
 Speed: median of `--reps` timed calls per scan (CUDA events, after one warm-up call), peak allocated / reserved
 over the timed calls.
 
-MODE: fastforks `portable32` (portable, float32), `portable`, `kernels`, or the authors' code through the bench
-adapters (`tools/_original.py`, run in the family's venv): `upstream` (fp32), `upstream16` (the authors' option:
-VGGT / VGGT-Omega / MapAnything bfloat16 autocast, else autocast float16), `upstreamhalf` (`.half()`). The originals
+FastForks modes are portable32 (float32), portable, kernels and compile (compiled portable). Use the family's
+reference environment for upstream (FP32), upstream16 (e.g. BF16 autocast on VGGT, Pi3X and LoopMap) and
+upstreamhalf (half weights). The LoopMap FP32 control disables its two CUDA autocast regions. The originals
 get the same views as float RGB in [0, 1] plus the cache's intrinsics / cam_to_world / depth range (the adapters of
 uncalibrated models ignore them); prediction = their depth of view 0 (the reference view).
 """
@@ -60,8 +60,10 @@ if UP:
     orig = _original.load("multiview", a.ref, a.mode)
 else:
     port32 = a.mode == "portable32"
-    m = multiview.load(a.ref, mode="portable" if port32 else a.mode, device="cuda", **(opts or {}),
-                       dtype="float32" if port32 else None)  # fmt: skip
+    mode = "portable" if port32 or a.mode == "compile" else a.mode
+    m = multiview.load(a.ref, mode=mode, device="cuda", dtype="float32" if port32 else None, **opts)
+    if a.mode == "compile":
+        m.compile()
 calibrated = multiview.model_card(a.ref).family in {
     "mvsanywhere",
     "patchmatchnet",
@@ -154,8 +156,8 @@ with closing(prefetch(sample, a.scans)) as inputs:
         if index == 0:
             t0 = time.perf_counter()
             call(imgs, kw)
-            first_ms = (time.perf_counter() - t0) * 1e3
             torch.cuda.synchronize()
+            first_ms = (time.perf_counter() - t0) * 1e3
             torch.cuda.reset_peak_memory_stats()
         for _ in range(a.reps):
             s, e = torch.cuda.Event(enable_timing=True), torch.cuda.Event(enable_timing=True)
@@ -182,6 +184,7 @@ _write({
     "peak_alloc_mib": round(torch.cuda.max_memory_allocated() / 2**20),
     "peak_reserved_mib": round(torch.cuda.max_memory_reserved() / 2**20),
     "backend": {"mode": "upstream", "dtype": orig.dtype, "how": orig.how, "note": orig.note} if UP else
-    {"mode": r.backend.mode, "dtype": str(r.backend.dtype), "kernels": sorted(r.backend.kernels)},
+    {"mode": "compile" if a.mode == "compile" else r.backend.mode,
+     "dtype": str(r.backend.dtype), "kernels": sorted(r.backend.kernels)},
     **_meta(),
 })  # fmt: skip
