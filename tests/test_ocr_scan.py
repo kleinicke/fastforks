@@ -25,6 +25,15 @@ def _mask(h: int = 320, w: int = 300, quad: np.ndarray = QUAD) -> np.ndarray:
     return m
 
 
+@pytest.mark.parametrize("density", [0.0, 0.01, 0.35, 1.0])
+def test_page_hull_matches_all_border_points(density: float) -> None:
+    rng = np.random.default_rng(42)
+    for shape in [(1, 1), (2, 1), (1, 128), (151, 313)]:
+        ys, xs = np.nonzero(rng.random(shape) < density)
+        expected = scan_mod.integer_hull(list(zip(xs.tolist(), ys.tolist(), strict=True)))
+        np.testing.assert_array_equal(scan_mod._page_hull(xs, ys), np.asarray(expected).reshape(-1, 2))
+
+
 @pytest.mark.parametrize("roll", [0, 1, 2])
 def test_page_quad_finds_the_corners(roll: int) -> None:
     """The fitted corners are within a pixel of the drawn page, ordered from the top-left one whatever the start."""
