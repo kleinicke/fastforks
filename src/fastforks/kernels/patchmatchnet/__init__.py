@@ -17,6 +17,8 @@ CONFIGS = ((16, 4), (32, 8), (64, 8))  # (channels, groups) of stages 1, 2, 3
 SIGNATURES = {
     **{f"pmn_view_weight_{c}_{g}": "ppppppii" for c, g in CONFIGS},
     **{f"pmn_cost_{c}_{g}": "pppppppiii" for c, g in CONFIGS},
+    **{f"pmn_view_weight_dl_{c}_{g}": "ppppppiii" for c, g in CONFIGS},
+    **{f"pmn_cost_dl_{c}_{g}": "pppppppiiii" for c, g in CONFIGS},
     **{f"pmn_feat_weight_{c}_{g}": "pppppii" for c, g in CONFIGS},
     "pmn_aggregate": "pppppppfffiiii",
     "pmn_hypo": "pppppiifffii",

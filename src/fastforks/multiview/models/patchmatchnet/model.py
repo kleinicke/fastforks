@@ -303,16 +303,18 @@ class _Base(Runner):
                 taps[_TAPS[i]] = x
         h = F.conv2d(x, self.heads)
         a, b = self.c_out1, self.c_out2
-        t = F.interpolate(h[:, a:], scale_factor=2.0, mode="bilinear", align_corners=False)
-        t = t + F.conv2d(taps["c7"], *self.c7conv)
-        o1 = F.interpolate(t[:, b:], scale_factor=2.0, mode="bilinear", align_corners=False)
-        o1 = o1 + F.conv2d(taps["c4"], *self.c4conv)
+        t = self._up_add(h[:, a:], F.conv2d(taps["c7"], *self.c7conv))
+        o1 = self._up_add(t[:, b:], F.conv2d(taps["c4"], *self.c4conv))
         cl = torch.channels_last
         return {
             3: h[:, :a].contiguous(memory_format=cl),
             2: t[:, :b].contiguous(memory_format=cl),
             1: o1.contiguous(memory_format=cl),
         }
+
+    def _up_add(self, z: torch.Tensor, base: torch.Tensor) -> torch.Tensor:
+        """`base + bilinear x2 upsampling of z` (an FPN step)."""
+        return F.interpolate(z, scale_factor=2.0, mode="bilinear", align_corners=False) + base
 
     def refine(self, img: torch.Tensor, depth0: torch.Tensor, dmin: torch.Tensor, dmax: torch.Tensor) -> torch.Tensor:
         """Refinement net (upstream `Refinement`): depth `[1, 1, h, w]` at half resolution -> full resolution."""
@@ -621,6 +623,7 @@ class Kernels(_Base):
         from fastforks.kernels.patchmatchnet import load as load_kernels  # noqa: PLC0415
 
         self.kern = load_kernels(ctx.device)
+        self._dl = "pmn_cost_dl_64_8" in self.kern.symbols  # builds before them: one launch row per hypothesis
         self.configs = CONFIGS
         super().__init__(ctx)
         for st in self.stages:
@@ -650,9 +653,26 @@ class Kernels(_Base):
             w, b, s, p = self.feat[0]
             self.feat[0] = (self._pad_in(w), b, s, p)
             self.r_conv0 = (self._pad_in(self.r_conv0[0]), self.r_conv0[1])
+        # integrated GPUs: the FPN's upsample + add as one channels-last pass (`seg_up.up_add`, PyTorch's fp16 resize
+        # + add): torch's channels-last bilinear upsampling took 9.7 + 13.2 ms on the Orin (NCHW 2.5 + 3.4 ms)
+        self._seg_up = None
+        if torch.cuda.get_device_properties(ctx.device).is_integrated:
+            from fastforks.kernels import seg_up  # noqa: PLC0415 - kernel lib only in kernels
+
+            self._seg_up = seg_up
 
     def _pad_in(self, w: torch.Tensor) -> torch.Tensor:
         return F.pad(w, (0, 0, 0, 0, 0, self._image_c - w.shape[1])).contiguous(memory_format=torch.channels_last)
+
+    def _up_add(self, z: torch.Tensor, base: torch.Tensor) -> torch.Tensor:
+        if self._seg_up is None:
+            return super()._up_add(z, base)
+        cl = torch.channels_last
+        z, base = z.contiguous(memory_format=cl), base.contiguous(memory_format=cl)
+        out = torch.empty_like(base, memory_format=cl)
+        nhwc = (0, 2, 3, 1)
+        self._seg_up.up_add(z.permute(nhwc), base.permute(nhwc), out.permute(nhwc), base.shape[-2:], relu=False)
+        return out
 
     def _cnn_input(self, images: torch.Tensor) -> torch.Tensor:
         if self._image_c == images.shape[1]:
@@ -712,6 +732,47 @@ class Kernels(_Base):
     def _launch(self, name: str, grid: tuple[int, int, int], *args: Any) -> None:  # noqa: ANN401 - kernel args
         self.kern.launch(name, grid, (128, 1, 1), *args)
 
+    def _view_weights(  # noqa: PLR0913, PLR0917 - the kernel's operands
+        self,
+        tag: str,
+        blocks: int,
+        ref: torch.Tensor,
+        src: torch.Tensor,
+        proj: torch.Tensor,
+        ds: torch.Tensor,
+        pw: torch.Tensor,
+        h: int,
+        w: int,
+    ) -> torch.Tensor:
+        """`[1, S, h, w]` view weights: the max over the hypotheses `ds` of each source's pixel-wise weight."""
+        d, n_src = ds.shape[0], src.shape[0]
+        if self._dl:
+            vw = torch.empty((1, n_src, h, w), device=src.device)
+            self._launch(f"pmn_view_weight_dl_{tag}", (blocks, 1, n_src), ref, src, proj, ds, pw, vw, h, w, d)
+        else:
+            vw = torch.zeros((1, n_src, h, w), device=src.device)
+            self._launch(f"pmn_view_weight_{tag}", (blocks, d, n_src), ref, src, proj, ds, pw, vw, h, w)
+        return vw
+
+    def _costs(  # noqa: PLR0913, PLR0917 - the kernel's operands
+        self,
+        tag: str,
+        blocks: int,
+        ref: torch.Tensor,
+        src: torch.Tensor,
+        proj: torch.Tensor,
+        ds: torch.Tensor,
+        vw: torch.Tensor,
+        sim: torch.Tensor,
+        cost: torch.Tensor,
+    ) -> None:
+        """`cost[d, p]`: the similarity net on the view-weighted group correlations of hypothesis d."""
+        d, n_src, (h, w) = ds.shape[0], src.shape[0], vw.shape[-2:]
+        if self._dl:
+            self._launch(f"pmn_cost_dl_{tag}", (blocks, 1, 1), ref, src, proj, ds, vw, sim, cost, n_src, h, w, d)
+        else:
+            self._launch(f"pmn_cost_{tag}", (blocks, d, 1), ref, src, proj, ds, vw, sim, cost, n_src, h, w)
+
     def run_stage(  # noqa: PLR0913, PLR0917 - the stage state
         self,
         st: Stage,
@@ -727,8 +788,8 @@ class Kernels(_Base):
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor | None]:
         """One stage through the fused kernels (features NHWC fp16, hypotheses and costs `[D, hw]` fp32)."""
         g = st.groups
-        n, c, h, w = f.shape
-        n_src, hw = n - 1, h * w
+        _, c, h, w = f.shape
+        hw = h * w
         blocks = (hw + 127) // 128
         tag = f"{c}_{g}"
         nhwc = f.permute(0, 2, 3, 1).contiguous()
@@ -782,10 +843,9 @@ class Kernels(_Base):
                 msg = f"PatchmatchNet kernels: {d} depth hypotheses at stage {st.stage}; they hold {MAX_HYPOTHESES}"
                 raise ValueError(msg)
             if vw is None:
-                vw = torch.zeros((1, n_src, h, w), device=f.device)
-                self._launch(f"pmn_view_weight_{tag}", (blocks, d, n_src), ref, src, proj, ds, st.pw, vw, h, w)
+                vw = self._view_weights(tag, blocks, ref, src, proj, ds, st.pw, h, w)
             cost = torch.empty((d, hw), device=f.device)
-            self._launch(f"pmn_cost_{tag}", (blocks, d, 1), ref, src, proj, ds, vw, st.sim, cost, n_src, h, w)
+            self._costs(tag, blocks, ref, src, proj, ds, vw, st.sim, cost)
             cf = torch.empty((1, 1, h, w), device=f.device) if last and it == st.iters else None
             self._launch(
                 "pmn_aggregate",
