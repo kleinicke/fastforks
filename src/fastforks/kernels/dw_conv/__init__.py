@@ -17,11 +17,15 @@ import torch
 from fastforks._core.kernels import cubin_library
 
 _KS, _STRIDES, _VECS, _TWS = (3, 5, 7), (1, 2), (2, 4, 8), (1, 2)
+TILE_KS = (15,)  # the `dws` kernel sizes (large stride-1 depthwise convs from a shared-memory tile)
+_TILE_OH, _TILE_OW = 8, 32  # fixed: DWS_OH, DWS_OW in dw_conv.cu
 _LN_TX = 4  # fixed: LN_TX in dw_conv.cu; at most 1536 // C rows (192 threads) per block
 LN_CHANNELS = (96, 128, 192, 256, 384, 512, 768, 1024, 1536)  # the widths with a `dw7_layer_norm` kernel
-SIGNATURES = {
-    f"dw_k{k}_s{s}_v{v}_t{t}": "ppppiiiiiiiiiiifi" for k in _KS for s in _STRIDES for v in _VECS for t in _TWS
-} | {f"dw7_ln_c{c}": "pippppfpii" for c in LN_CHANNELS}
+SIGNATURES = (
+    {f"dw_k{k}_s{s}_v{v}_t{t}": "ppppiiiiiiiiiiifi" for k in _KS for s in _STRIDES for v in _VECS for t in _TWS}
+    | {f"dw7_ln_c{c}": "pippppfpii" for c in LN_CHANNELS}
+    | {f"dws_k{k}": "ppppiiiiiiiiii" for k in TILE_KS}
+)
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 
 
@@ -122,6 +126,48 @@ def dwconv(  # noqa: PLR0913, PLR0917 - a convolution's arguments
             act,
             0.0 if shift is None else shift,
             int(shift is not None),
+        )
+    return out
+
+
+def has_tile(device: torch.device, k: int) -> bool:
+    """Whether this build has `dwconv_tile` for `k x k` taps (builds before it do not list it)."""
+    return k in TILE_KS and f"dws_k{k}" in load(device).symbols
+
+
+def dwconv_tile(x: torch.Tensor, weight: torch.Tensor, bias: torch.Tensor | None, act: int = 0) -> torch.Tensor:
+    """`act(conv(x))` for a stride-1 `k x k` depthwise conv with zero padding `k // 2` (`k` in `TILE_KS`).
+
+    From shared-memory tiles of 16 channels x 8 x 32 outputs: Orin, 256 x 15 x 15 at 135 x 240, 5.0 ms against
+    11.9 ms for the FFT conv with its residual and GELU. `x` channels-last fp16 `[N, C, H, W]` (channel slices
+    allowed), `C % 4 == 0`; `weight` fp16 `[k, k, C]`; returns channels-last `[N, C, H, W]`.
+
+    Raises:
+        ValueError: The layout, dtype or sizes are not supported.
+    """
+    r, s, c = weight.shape
+    n, _, h, w = x.shape
+    ld = _pixel_ld(x)
+    if (
+        r != s
+        or r not in TILE_KS
+        or x.dtype != torch.float16
+        or weight.dtype != torch.float16
+        or x.shape[1] != c
+        or c % 4
+        or not ld
+        or ld % 4
+        or x.data_ptr() % 8
+        or (bias is not None and (bias.dtype != torch.float16 or bias.numel() != c))
+    ):
+        msg = f"dwconv_tile: x {tuple(x.shape)} {x.dtype} (pixel stride {ld}), weight {tuple(weight.shape)}"
+        raise ValueError(msg)
+    out = torch.empty((n, c, h, w), dtype=x.dtype, device=x.device, memory_format=torch.channels_last)
+    if out.numel():
+        grid = (-(-w // _TILE_OW), -(-h // _TILE_OH), n * -(-c // 16))
+        p = r // 2
+        load(x.device).launch(
+            f"dws_k{r}", grid, (128, 1, 1), x, weight.contiguous(), bias, out, h, w, c, h, w, p, p, ld, c, act
         )
     return out
 

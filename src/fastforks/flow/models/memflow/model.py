@@ -231,19 +231,34 @@ def _gelu_residual(
     return torch.ops.aten.gelu_(out)
 
 
-def _dw7(conv: torch.nn.Conv2d) -> torch.Tensor:
-    """The `[7, 7, C]` taps of a 7 x 7 depthwise conv with its residual folded in (centre + 1), for `dw_conv`.
+def _dw_taps(conv: torch.nn.Conv2d) -> torch.Tensor:
+    """The `[k, k, C]` taps of a `k x k` depthwise conv with its residual folded in (centre + 1), for `dw_conv`.
 
-    `gelu(x + conv(x))` is then one channels-last launch (`dw_conv`, exact GELU, fp32 sums, one rounding) instead of
-    cuDNN's NCHW depthwise conv, an add and a GELU: Orin, the update block's 512 x 135 x 240 map, 22 ms for the conv
-    alone vs 5 ms.
+    `gelu(x + conv(x))` is then one channels-last launch (exact GELU, fp32 sums, one rounding) instead of the conv, an
+    add and a GELU: Orin, the update block's 7 x 7 over 512 x 135 x 240, 22 ms for cuDNN's conv alone vs 5 ms; the
+    encoder's 15 x 15 over 256 x 135 x 240 (`dwconv_tile`), 11.9 ms as FFT conv + add + GELU vs 5.0 ms.
     """
-    taps = conv.__dict__.get("_dw7")
+    taps = conv.__dict__.get("_taps")
     if taps is None:
-        w = conv.weight.detach().float().view(-1, 7, 7).permute(1, 2, 0).clone()
-        w[3, 3] += 1
-        taps = conv.__dict__["_dw7"] = w.to(conv.weight.dtype).contiguous()
+        k = conv.kernel_size[0]
+        w = conv.weight.detach().float().view(-1, k, k).permute(1, 2, 0).clone()
+        w[k // 2, k // 2] += 1
+        taps = conv.__dict__["_taps"] = w.to(conv.weight.dtype).contiguous()
     return taps
+
+
+def _tile_fits(m: torch.nn.Conv2d) -> bool:
+    """A depthwise conv `_fft_fits` takes that `dw_conv.dwconv_tile` runs instead, on integrated GPUs.
+
+    Measured on the Orin only (memflow-sintel 1080p, see the commit); other GPUs keep the FFTs.
+    """
+    device = m.weight.device
+    return (
+        device.type == "cuda"
+        and torch.cuda.get_device_properties(device).is_integrated
+        and m.in_channels % 4 == 0
+        and dw_conv.has_tile(device, m.kernel_size[0])
+    )
 
 
 def _pcblock(m: PCBlock, x: torch.Tensor) -> torch.Tensor:
@@ -255,12 +270,15 @@ def _pcblock(m: PCBlock, x: torch.Tensor) -> torch.Tensor:
     """
     conv1, conv2, conv3, conv4 = (cast("torch.nn.Conv2d", c) for c in (m.ffn1[0], m.ffn1[2], m.ffn2[0], m.ffn2[2]))
     x = x.to(m.pw.weight.dtype)
-    dw7 = any(cast("torch.nn.Conv2d", c).kernel_size == (7, 7) for c in m.conv_list)
-    x = _gelu_residual(conv2, x, torch.ops.aten.gelu_(conv1(x)), channels_last=dw7)
+    channels_last = any(cast("torch.nn.Conv2d", c).kernel_size == (7, 7) or "_tile" in c.__dict__ for c in m.conv_list)
+    x = _gelu_residual(conv2, x, torch.ops.aten.gelu_(conv1(x)), channels_last=channels_last)
     for module in m.conv_list:
         conv = cast("torch.nn.Conv2d", module)
         if conv.kernel_size == (7, 7):
-            x = dw_conv.dwconv(x, _dw7(conv), cast("torch.Tensor", conv.bias).detach(), (1, 1), (3, 3), act=_GELU)
+            x = dw_conv.dwconv(x, _dw_taps(conv), cast("torch.Tensor", conv.bias).detach(), (1, 1), (3, 3), act=_GELU)
+            continue
+        if "_tile" in conv.__dict__:
+            x = dw_conv.dwconv_tile(x, _dw_taps(conv), cast("torch.Tensor", conv.bias).detach(), act=_GELU)
             continue
         if conv.kernel_size == (1, 1):  # depthwise: a per-channel scale
             scale = conv.__dict__.get("_scale")
@@ -295,7 +313,9 @@ class Kernels(Portable):
         for m in self.net.modules():
             if isinstance(m, torch.nn.Conv2d):
                 m.half()
-                if _fft_fits(m):
+                if _fft_fits(m) and _tile_fits(m):  # `_pcblock` runs it, residual and GELU fused
+                    m.__dict__["_tile"] = True
+                elif _fft_fits(m):
                     override(m, _fft_depthwise)
                 elif _pointwise_fits(m):
                     override(m, _pointwise)
