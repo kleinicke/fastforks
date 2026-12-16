@@ -445,7 +445,7 @@ Note: the card has no kernels mode.
 
 | model | time (ms): portable fp16 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, allocated / reserved, fastest dtype): portable | kernels |
 |---|---|---|---|---|---|
-| [`patchmatchnet`](../models/multiview.md#patchmatchnet) | 2126 | 285 | 7.5x | 1017 / 1480 | 699 / 810 |
+| [`patchmatchnet`](../models/multiview.md#patchmatchnet) | 2126 | 242 | 8.8x | 1017 / 1480 | 654 / 704 |
 
 ## Flow
 
