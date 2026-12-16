@@ -176,3 +176,21 @@ def test_instance_norm_relu_rejects_uneven_lanes() -> None:
     ones = torch.ones(96, device="cuda")
     with pytest.raises(ValueError, match="C in 8"):
         instance_norm_relu(x, ones, ones, 1e-5)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize(("c", "hw"), [(16, 40), (64, 37), (128, 64)])
+def test_dense_sampling_matches_the_scalar_kernel(c: int, hw: int) -> None:
+    """`sample_half8d_xy32` (the dense thread map) equals `sample_half_xy32` bit for bit, odd map sizes included."""
+    from fastforks.kernels import locotrack_sample  # noqa: PLC0415
+
+    lib = locotrack_sample.load(torch.device("cuda"))
+    if "sample_half8d_xy32" not in lib.symbols:
+        pytest.skip("a locotrack_sample build without the dense kernel")
+    torch.manual_seed(3)
+    grid = torch.randn(1, 6, hw, hw, c, device="cuda").half()
+    points = torch.rand(1, 9, 6, 2, device="cuda") * 300 - 20
+    got = neighborhood(grid, points, round_xy=False)
+    want = torch.empty_like(got)
+    lib.launch("sample_half_xy32", (7, 54, 1), (32, 8, 1), grid, points, want, 6, hw, hw, c, 9, *grid.stride(), 54)
+    assert torch.equal(got, want)

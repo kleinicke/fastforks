@@ -7,7 +7,7 @@
 // round: the normalized coordinates in fp16, as grid_sample on an fp16 grid.
 template <bool round>
 __device__ inline float raster(float pixel, int size, int offset) {
-    const float cell = pixel * (size / 256.f) + offset;
+    const float cell = __fmaf_rn(pixel, size / 256.f, (float)offset);  // one rounding in every kernel (no hoisted product)
     float normalized = 2.f * (cell / size) - 1.f;
     if constexpr (round)
         normalized = __half2float(__float2half_rn(normalized));
@@ -105,6 +105,54 @@ extern "C" __global__ void sample_half8_xy32(const half* grid, const float* poin
                                              int c, int n, int64_t sb, int64_t st, int64_t sy, int64_t sx, int64_t sc,
                                              int64_t count) {
     sample_half8(grid, points, output, t, h, w, c, n, sb, st, sy, sx, count);
+}
+
+// sample_half8_xy32 with the block's 256 threads over a point's (offset, 8-channel vector) pairs: the (offset, vector)
+// = (threadIdx.y, threadIdx.x) blocks leave 24 / 16 of 32 lanes idle at 64 / 128 channels (Orin: each of LocoTrack's
+// three neighbourhood calls took 1.15 ms at 64, 128 and 256 channels alike). Same per-channel math: bit-identical.
+// grid (1, points), block (256, 1, 1).
+extern "C" __global__ void __launch_bounds__(256) sample_half8d_xy32(const half* grid, const float* points,
+                                                                      half* output, int t, int h, int w, int c, int n,
+                                                                      int64_t sb, int64_t st, int64_t sy, int64_t sx,
+                                                                      int64_t sc, int64_t count) {
+    const int c8 = c / 8, items = 49 * c8;
+    for (int64_t point = blockIdx.y; point < count; point += gridDim.y) {
+        const float px = points[2 * point], py = points[2 * point + 1];
+        const half* frame_base = grid + point / t / n * sb + point % t * st;
+        for (int e = threadIdx.x; e < items; e += blockDim.x) {
+            const int offset = e / c8, v = e - offset * c8;
+            const float x = raster<false>(px, w, offset % 7 - 3);
+            const float y = raster<false>(py, h, offset / 7 - 3);
+            const bool inside = x > -1.f && x < w && y > -1.f && y < h;
+            const int ix = inside ? __float2int_rd(x) : 0, iy = inside ? __float2int_rd(y) : 0;
+            float sum[8];
+            #pragma unroll
+            for (int k = 0; k < 8; ++k) sum[k] = 0.f;
+            if (inside) {
+                #pragma unroll
+                for (int dy = 0; dy < 2; ++dy) {
+                    #pragma unroll
+                    for (int dx = 0; dx < 2; ++dx) {
+                        if (unsigned(ix + dx) < unsigned(w) && unsigned(iy + dy) < unsigned(h)) {
+                            const float wx = dx ? x - ix : ix + 1 - x;
+                            const float wy = dy ? y - iy : iy + 1 - y;
+                            const float wxy = wx * wy;
+                            const uint4 raw = *reinterpret_cast<const uint4*>(
+                                frame_base + (iy + dy) * sy + (ix + dx) * sx + v * 8);
+                            const half* hv = reinterpret_cast<const half*>(&raw);
+                            #pragma unroll
+                            for (int k = 0; k < 8; ++k) sum[k] = fmaf(float(hv[k]), wxy, sum[k]);
+                        }
+                    }
+                }
+            }
+            uint4 packed;
+            half* ov = reinterpret_cast<half*>(&packed);
+            #pragma unroll
+            for (int k = 0; k < 8; ++k) ov[k] = __float2half_rn(sum[k]);
+            *reinterpret_cast<uint4*>(output + (point * 49 + offset) * c + v * 8) = packed;
+        }
+    }
 }
 
 // LocoTrack's initial estimate of one (frame, query) pair in one block: the 32 x 32 cost bilinearly upsampled to
