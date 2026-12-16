@@ -22,6 +22,7 @@ from fastforks._core.errors import InputError
 from fastforks._core.io import atomic_write, check_suffix
 from fastforks._core.lazy import lazy
 from fastforks._core.outputs import NumpyOutputs
+from fastforks.shared.unique_indices import unique_edges
 
 if TYPE_CHECKING:
     import os
@@ -344,8 +345,8 @@ def _triple(values: Sequence[float], name: str) -> tuple[float, float, float]:
 
 def _edges(faces: torch.Tensor) -> torch.Tensor:
     """`[E, 2]` unique undirected edges of the faces."""
-    e = torch.cat([faces[:, [0, 1]], faces[:, [1, 2]], faces[:, [2, 0]]]).sort(dim=1).values
-    return torch.unique(e, dim=0)
+    i, j, k = faces.unbind(1)
+    return unique_edges(torch.cat((i, j, k)), torch.cat((j, k, i)))
 
 
 def _components(edges: torch.Tensor, n: int) -> torch.Tensor:

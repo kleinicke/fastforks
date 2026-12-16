@@ -36,6 +36,7 @@ from fastforks.shared import mlx_wrap
 from fastforks.shared.depth_anything_v2 import FastViT, vit_large
 from fastforks.shared.qk_affine import cached_qk_affine, norm_rotate, qk_rotate
 from fastforks.shared.rope2d import rope_forward
+from fastforks.shared.unique_indices import voxel_groups
 
 from .net.heads.camera_head import CameraHead
 from .net.heads.dpt_head import DPTHead
@@ -188,8 +189,7 @@ def voxelize(
 
     Voxels in `torch.unique` order (sorted voxel indices), as upstream.
     """
-    vox, inv = torch.unique((pts / size).round().int(), dim=0, return_inverse=True)
-    m = vox.shape[0]
+    m, inv = voxel_groups((pts / size).round().int())
     cmax = conf.new_full((m,), -math.inf).scatter_reduce(0, inv, conf, "amax")
     e = torch.exp(conf - cmax[inv])
     wsum = conf.new_zeros(m).index_add_(0, inv, e)
