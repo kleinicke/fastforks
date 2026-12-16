@@ -82,6 +82,9 @@ class Portable(Runner):
             # now on (Orin Nano, 1080 x 1920: a 4.2 GB volume)
             if not fits_free_memory(3 * 4 * image1.shape[0] * cells * cells, image1.device):
                 _defer_volume(self.net)
+                # the windows gathered in pixel blocks: the generic lookup copies its float16 neighbours to float32
+                # (Orin, 1080 x 1920: 78 -> 35 s with the contiguous GMA operands of `_gma_attention_mlx`)
+                override(self.net.memory_decoder, _windows, "encode_flow_token")
                 self.deferred = True
         return {"flow": _forward(self.net, image1, image2, fp16=self.fp16)}
 
@@ -551,6 +554,8 @@ def _gma_attention_mlx(att: Attention, fmap: torch.Tensor) -> torch.Tensor | tup
         return base_type(att).forward(att, fmap)
     q, k = att.to_qk(fmap).chunk(2, dim=1)
     q, k = (t.view(b, att.heads, -1, h * w).transpose(2, 3) for t in (q, k))
+    if q.is_cuda:  # fused attention needs a contiguous head dimension, else the math backend writes the scores
+        return (q * att.scale).contiguous(), k.contiguous()
     return q * att.scale, k
 
 
@@ -562,6 +567,7 @@ def _gma_aggregate_mlx(
         return base_type(agg).forward(agg, attn, fmap)
     b, _, h, w = fmap.shape
     v = agg.to_v(fmap).view(b, agg.heads, -1, h * w).transpose(2, 3)
+    v = v.contiguous() if v.is_cuda else v  # as `_gma_attention_mlx`'s `q` and `k`
     q, k = attn
     out = mps.attention(q, k, v, scale=1.0).transpose(2, 3).reshape(b, -1, h, w)  # MPS: in query blocks
     if agg.project is not None:
