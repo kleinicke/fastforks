@@ -17,6 +17,7 @@ from fastforks._core.lazy import lazy
 from fastforks._core.linux_graph_defaults import TextBatch
 from fastforks._core.model import Backend
 from fastforks._core.outputs import NumpyOutputs
+from fastforks.shared.ranking import top_k_stable
 from fastforks.shared.unique_indices import unique_edges
 
 if TYPE_CHECKING:
@@ -33,7 +34,6 @@ __all__ = ["Backend", "RetrievalModel", "RetrievalResult", "list_models", "load"
 
 TASK = "retrieval"
 
-_PARTIAL_MIN = 2048  # avoid partition overhead on small NumPy searches
 _CHUNK = 1 << 26  # query x database scores per matmul chunk (256 MB of float32)
 
 
@@ -202,27 +202,6 @@ def _matrix(x: torch.Tensor | RetrievalResult, name: str) -> Any:  # noqa: ANN40
     return t.reshape(-1, t.shape[-1])
 
 
-def _stable_top(scores: np.ndarray, k: int) -> np.ndarray:
-    """Partial top-k with the same stable index order as sorting every database row."""
-    # Sorting the whole row wins for small inputs or a large requested fraction.
-    if scores.size < _PARTIAL_MIN or scores.shape[1] < max(128, 4 * k):
-        return np.argsort(-scores, axis=1, kind="stable")[:, :k]
-    candidates = np.argpartition(-scores, k, axis=1)[:, : k + 1].copy()
-    # The first k elements are unordered. Sort by row first to preserve ties inside the selection.
-    indices = np.sort(candidates[:, :k], axis=1)
-    selected = np.take_along_axis(scores, indices, 1)
-    order = np.argsort(-selected, axis=1, kind="stable")
-    result = np.take_along_axis(indices, order, 1)
-    # A tie across the boundary can change which rows partition selected.
-    extra = np.take_along_axis(scores, candidates[:, k:], 1)[:, 0]
-    last = selected.min(axis=1)
-    ambiguous = (extra == last) | np.isnan(last)
-    if ambiguous.any():
-        tied = scores if ambiguous.all() else scores[ambiguous]
-        result[ambiguous] = np.argsort(-tied, axis=1, kind="stable")[:, :k]
-    return result
-
-
 def _top_k_arrays(q: Any, db: Any, k: int, *, own: bool) -> tuple[np.ndarray, np.ndarray]:  # noqa: ANN401 - arrays
     """`top_k` of float32 matrices in NumPy (ties: the lower row first)."""
     scores, index = [], []
@@ -232,7 +211,7 @@ def _top_k_arrays(q: Any, db: Any, k: int, *, own: bool) -> tuple[np.ndarray, np
         s = q[i : i + rows].astype(np.float32, copy=False) @ db.T
         if own:  # never the query itself
             s[np.arange(s.shape[0]), np.arange(i, i + s.shape[0])] = -np.inf
-        j = _stable_top(s, k)
+        j = top_k_stable(s, k)
         scores.append(np.take_along_axis(s, j, 1))
         index.append(j.astype(np.int64))
     return np.concatenate(scores), np.concatenate(index)

@@ -6,6 +6,7 @@ import torch
 
 from fastforks import retrieval
 from fastforks.retrieval import _api
+from fastforks.shared.ranking import top_k_stable
 from fastforks.shared.unique_indices import unique_edges, voxel_groups
 
 
@@ -77,4 +78,4 @@ def test_nonfinite_scores() -> None:
     scores[0, :] = np.nan
     scores[1, ::3] = np.inf
     scores[2, ::4] = -np.inf
-    np.testing.assert_array_equal(_api._stable_top(scores, 20), np.argsort(-scores, axis=1, kind="stable")[:, :20])
+    np.testing.assert_array_equal(top_k_stable(scores, 20), np.argsort(-scores, axis=1, kind="stable")[:, :20])

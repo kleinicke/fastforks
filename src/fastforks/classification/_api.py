@@ -27,6 +27,7 @@ from fastforks._core.preprocess import (
     scale,
     scale_host,
 )
+from fastforks.shared.ranking import top_k_stable
 
 if TYPE_CHECKING:
     import os
@@ -91,7 +92,7 @@ class ClassificationResult(NumpyOutputs):
         k = min(k, self.logits.shape[-1])
         if isinstance(self.logits, np.ndarray):
             probs = cast("np.ndarray", self.probs)
-            idx = np.argsort(-probs, axis=-1, kind="stable")[..., :k]
+            idx = top_k_stable(probs, k)
             p, i = np.take_along_axis(probs, idx, -1), idx
         else:
             p, i = self.probs.topk(k, dim=-1)
