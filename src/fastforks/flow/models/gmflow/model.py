@@ -25,7 +25,7 @@ from fastforks._core.mlx_cast import to_float32, to_run_dtype
 from fastforks._core.patch import override
 from fastforks._core.upload import retain_for_cuda_graph
 from fastforks.flow._runner import Forward, Runner, encoded_pairs
-from fastforks.kernels import flow_upsample, gmflow, gmflow_match
+from fastforks.kernels import flow_upsample, gmflow, gmflow_match, raft_flow
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cnn_kernels import CL
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
@@ -41,7 +41,7 @@ from .params import REFINE_RADIUS, SCALES, Params
 from .windows import window_orders
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator
+    from collections.abc import Callable, Iterable, Iterator
 
     from fastforks.flow._runner import Context
 
@@ -178,6 +178,29 @@ class _FlowCorrelation:
         return (corr.reshape(b, h, w, -1) / c**0.5).permute(0, 3, 1, 2)  # channels-last, as the refinement block runs
 
 
+def _flow_correlation(
+    feature0: torch.Tensor, feature1: torch.Tensor, radius: int
+) -> Callable[[torch.Tensor], torch.Tensor]:
+    """The refinement's correlation at the flow (kernels): `raft_flow`'s on-the-fly window on integrated GPUs.
+
+    `_FlowCorrelation` gathers each pixel's 10 x 10 feature rows, about 25 KB a pixel written and read again: on a
+    Jetson Orin (shared LPDDR5) one refinement at 1080p took 255 ms, `corr_tile_c128_r4_l1` (8 x 4 pixels a block as
+    one tensor-core GEMM over their shared window, fp32 sums, fp16 output) 57 ms; max difference 1.8e-3 on
+    correlations up to 4.8 (fp16 rounding). The kernel's window is x-offset-major: transposed to GMFlow's y-major one.
+    Discrete GPUs keep the L2-sized gather chunks (not measured there).
+    """
+    dev = feature0.device
+    if radius == 4 and feature0.shape[1] == 128 and torch.cuda.get_device_properties(dev).is_integrated:  # noqa: PLR2004 - the kernel's fixed radius and channels
+        lookup = raft_flow.single_level_lookup(raft_flow.load(dev), feature0, feature1)
+        order = torch.arange(81, device=dev).view(9, 9).t().reshape(-1)
+
+        def correlate(flow: torch.Tensor) -> torch.Tensor:
+            return lookup(flow).permute(0, 2, 3, 1)[..., order].permute(0, 3, 1, 2)  # channels-last
+
+        return correlate
+    return _FlowCorrelation(feature0, feature1, radius)
+
+
 def _propagate_strips(
     attn: SelfAttnPropagation, feature: torch.Tensor, flow: torch.Tensor, radius: int
 ) -> torch.Tensor:
@@ -281,7 +304,7 @@ def _decode(  # noqa: PLR0913, PLR0915 - original per-scale decoder
     mask = flow
     if fused:  # the CNN's own features (fp16 under autocast), not the float32 copies; a channels-last refinement block
         last = len(SCALES[params.scales]) - 1
-        correlate = _FlowCorrelation(features1[last], features2[last], REFINE_RADIUS)
+        correlate = _flow_correlation(features1[last], features2[last], REFINE_RADIUS)
         hidden, context = (x.contiguous(memory_format=torch.channels_last) for x in (hidden, context))
     else:
         correlate = lambda f: local_correlation_with_flow(  # noqa: E731
