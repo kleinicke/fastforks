@@ -63,6 +63,32 @@ def _dense(conv: nn.Conv2d) -> nn.Conv2d:
     return dense
 
 
+def _pad_out8(conv: nn.Conv2d) -> nn.Conv2d:
+    """`conv` with zero output channels up to a multiple of 8 (groups 1).
+
+    The deformable kernel reads the offsets and masks it needs at the output's pixel stride, so the zero channels are
+    never read. cuDNN runs 54-channel offset convs on a slow indexed kernel (Orin 497 x 741, 32 -> 54: 2.96 ms; -> 56:
+    1.63 ms).
+    """
+    k = -(-conv.out_channels // 8) * 8
+    if k == conv.out_channels or conv.groups != 1:
+        return conv
+    w = conv.weight.data
+    geometry: dict[str, Any] = {
+        "kernel_size": conv.kernel_size,
+        "stride": conv.stride,
+        "padding": conv.padding,
+        "dilation": conv.dilation,
+    }
+    padded = nn.Conv2d(conv.in_channels, k, bias=conv.bias is not None, **geometry).to(w.device, w.dtype)
+    padded.weight.data.zero_()
+    padded.weight.data[: conv.out_channels] = w
+    if conv.bias is not None and padded.bias is not None:
+        padded.bias.data.zero_()
+        padded.bias.data[: conv.out_channels] = conv.bias.data
+    return padded
+
+
 def _pair(v: int | tuple[int, int]) -> tuple[int, int]:
     return (v, v) if isinstance(v, int) else (int(v[0]), int(v[1]))
 
@@ -296,6 +322,7 @@ def prepare_kernels(net: AANet, device: torch.device, *, leaky_blocks: bool = Fa
         if isinstance(m, DeformConv2d):
             if m.offset_conv.groups > 1:
                 m.offset_conv = _dense(m.offset_conv)
+            m.offset_conv = _pad_out8(m.offset_conv)
             _prepare_deform(m)
     for m in net.modules():
         if isinstance(m, (SimpleBottleneck, DeformSimpleBottleneck, Bottleneck, DeformBottleneck)) and is_base(
