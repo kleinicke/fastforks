@@ -406,6 +406,11 @@ def _window_layer(
     del q, k, v
     message = layer.merge(message.view(b, n, c))
     if layer.no_ffn:
+        if (
+            message.dtype == torch.float16
+            and gmflow.add_layer_norm(source, message, layer.norm1, out := torch.empty_like(source)) is not None
+        ):
+            return out
         return source + layer.norm1(message)
     if message.dtype != torch.float16:  # a float32 run: upstream's float32 branch
         return layer._add_feed_forward(source, layer.norm1(message))  # noqa: SLF001 - upstream's inference branch
