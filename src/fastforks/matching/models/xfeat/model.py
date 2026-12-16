@@ -21,11 +21,11 @@ from torch import nn
 from fastforks._core.checkpoint import load_strict
 from fastforks._core.patch import override
 from fastforks._core.upload import device_tensor
-from fastforks.kernels import keypoint_nms
+from fastforks.kernels import dual_softmax, keypoint_nms
 from fastforks.matching._runner import FeatureMatcher, Forward, ImageGeometry, Runner
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import CapturedModule
-from fastforks.shared.lightglue import LightGlue, resize_long
+from fastforks.shared.lightglue import LightGlue, assignment, resize_long
 
 from .net.model import BasicLayer, XFeatModel
 from .net.xfeat import XFeat
@@ -285,6 +285,9 @@ class Kernels(Portable):
         extractor.set_submodule("net", dense)
         self.graphs = dense.graphs
         override(extractor, _maxima, name="NMS")
+        if self.net.matcher is not None and dev.type == "cuda" and dual_softmax.has_assignment(dev):
+            # LighterGlue's head in two passes over the similarity matrix (`shared.lightglue.assignment`)
+            self.net.matcher.assignment = assignment.fused
 
     def release_graphs(self) -> None:
         """Release captured extractor graphs."""
