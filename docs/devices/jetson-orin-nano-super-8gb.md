@@ -474,7 +474,7 @@ Note: the card has no kernels mode.
 | [`memflow-sintel`](../models/flow.md#memflow) | – | 7971 | – | 3262 | 2.4x | 1982 / 2488 | 1668 / 2232 |
 | [`memfof`](../models/flow.md#memfof) | – | 2253 | – | 1375 | 1.6x | 1546 / 1962 | 732 / 960 |
 | [`neuflow-v2`](../models/flow.md#neuflow_v2) | – | 417 | – | 341 | 1.2x | 2307 / 2674 | 468 / 640 |
-| [`neuflow-v2-sintel`](../models/flow.md#neuflow_v2) | – | 418 | – | 307 | 1.4x | 2307 / 2674 | 468 / 640 |
+| [`neuflow-v2-sintel`](../models/flow.md#neuflow_v2) | – | 415 | – | 304 | 1.4x | 2307 / 2674 | 468 / 640 |
 | [`neuflow-v2-things`](../models/flow.md#neuflow_v2) | – | 415 | – | 305 | 1.4x | 2307 / 2674 | 468 / 640 |
 | [`raft-large`](../models/flow.md#raft) | – | 3061 | – | 461 | 6.6x | 1890 / 2260 | 330 / 354 |
 | [`raft-large-kitti`](../models/flow.md#raft) | – | 3061 | – | 461 | 6.6x | 1890 / 2260 | 330 / 354 |
@@ -501,7 +501,7 @@ Note: the card has no kernels mode.
 | [`romav1`](../models/matching.md#romav1) | – | 2959 | – | – | 1563 | – | 1.9x | 1586 / 2006 | 1486 / 1786 |
 | [`romav2`](../models/matching.md#romav2) | – | – | 4523 | – | – | 2296 | 2.0x | 1982 / 2696 | 1578 / 2352 |
 | [`xfeat`](../models/matching.md#xfeat) | 69.3 | – | – | 44.5 | – | – | 1.6x | 121 / 148 | 98 / 148 |
-| [`xfeat-lighterglue`](../models/matching.md#xfeat) | 162 | – | – | 123 | – | – | 1.3x | 425 / 480 | 423 / 470 |
+| [`xfeat-lighterglue`](../models/matching.md#xfeat) | 162 | – | – | 103 | – | – | 1.6x | 425 / 480 | 113 / 146 |
 
 ## Tracking
 
@@ -529,7 +529,7 @@ Note: the card has no kernels mode.
 | [`film`](../models/interpolation.md#film) | 2631 | 1572 | 1.7x | 2400 / 4094 | 1974 / 3454 |
 | [`gimm-vfi-r`](../models/interpolation.md#gimm_vfi) | 34969 | 6507 | 5.4x | 3512 / 4108 | 3295 / 4480 |
 | [`rife-4.25`](../models/interpolation.md#rife) | 165 | 118 | 1.4x | 610 / 654 | 590 / 704 |
-| [`rife-4.25-lite`](../models/interpolation.md#rife) | 131 | 98.2 | 1.3x | 576 / 624 | 572 / 676 |
+| [`rife-4.25-lite`](../models/interpolation.md#rife) | 131 | 97.8 | 1.3x | 576 / 624 | 572 / 676 |
 | [`rife-4.26`](../models/interpolation.md#rife) | 166 | 118 | 1.4x | 610 / 654 | 590 / 704 |
 
 ## Restoration

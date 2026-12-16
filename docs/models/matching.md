@@ -552,7 +552,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/verlab/accelerated_features/blob/e92685f57f8318b18725c5c8c0bd28c7fe188d9a/LICENSE ; https://github.com/verlab/accelerated_features/blob/e92685f57f8318b18725c5c8c0bd28c7fe188d9a/README.md#license
 - Training data: MegaDepth (Internet photo collections with SfM / MVS depth), COCO 2017 (train, instance annotations) (XFeat: MegaDepth and synthetic warps of a 20k-image COCO 2017 subset (README training section). LighterGlue: trained with GlueFactory (README; MegaDepth, data not otherwise stated).)
 - Options: `max_keypoints` = 4096 (>= 1), `long_side` = 0 (>= 0)
-- Kernel libraries: `keypoint_nms`
+- Kernel libraries: `dual_softmax`, `keypoint_nms`
 - Variants: `xfeat`, `xfeat-lighterglue`
 - Public ONNX / TensorRT export is unavailable for `xfeat` (torch.export stops at a data-dependent branch (NMS / keypoint selection)).
 - Public ONNX / TensorRT export is unavailable for `xfeat-lighterglue` (torch.export stops at the data-dependent torch.nonzero keypoint selection (net/xfeat.py lines 90 and 214, model.py line 209); a fixed-k masked selection would change the output semantics).
