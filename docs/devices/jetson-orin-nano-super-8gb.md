@@ -11,7 +11,7 @@
 | software | JetPack 6 (L4T 36.4.7), torch 2.11, CUDA 12.6 kernels, cuDNN 9.3 |
 | torch (rows) | 2.11.0 |
 | measured | 2026-12-13 to 2026-12-16 |
-| rows | 640 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
+| rows | 648 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -46,7 +46,7 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | [`hitnet-eth3d`](../models/stereo.md#hitnet) | 534 | – | 187 | 2.9x | 867 / 1902 | 623 / 754 |
 | [`hitnet-middlebury-d400`](../models/stereo.md#hitnet) | 1371 | – | 397 | 3.5x | 1701 / 3220 | 1207 / 1600 |
 | [`igev-plusplus-sceneflow`](../models/stereo.md#igev_plusplus) | 7317 | – | 3186 | 2.3x | 1562 / 2122 | 963 / 1476 |
-| [`igev-stereo-eth3d`](../models/stereo.md#igev_stereo) | 4841 | – | 2215 | 2.2x | 1205 / 1484 | 803 / 1162 |
+| [`igev-stereo-eth3d`](../models/stereo.md#igev_stereo) | 4841 | – | 2193 | 2.2x | 1205 / 1484 | 803 / 1162 |
 | [`igev-stereo-kitti12`](../models/stereo.md#igev_stereo) | 4838 | – | 2224 | 2.2x | 1205 / 1484 | 803 / 1162 |
 | [`igev-stereo-kitti15`](../models/stereo.md#igev_stereo) | 4842 | – | 2224 | 2.2x | 1205 / 1484 | 803 / 1162 |
 | [`igev-stereo-middlebury`](../models/stereo.md#igev_stereo) | 4841 | – | 2213 | 2.2x | 1205 / 1484 | 803 / 1162 |
@@ -61,8 +61,12 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | [`psmnet-sceneflow`](../models/stereo.md#psmnet) | 3285 | – | 980 | 3.4x | 1892 / 2870 | 1824 / 2030 |
 | [`raft-stereo-eth3d`](../models/stereo.md#raft_stereo) | failed | – | failed | – | – | – |
 | [`raft-stereo-middlebury`](../models/stereo.md#raft_stereo) | 4268 | – | 2004 | 2.1x | 1354 / 1668 | 724 / 754 |
+| [`raft-stereo-sceneflow`](../models/stereo.md#raft_stereo) | failed | – | failed | – | – | – |
 | [`rt-monster-plusplus-mix-all`](../models/stereo.md#rt_monster_plusplus) | 782 | – | 416 | 1.9x | 1038 / 1250 | 876 / 1052 |
 | [`s2m2-s`](../models/stereo.md#s2m2) | 2069 | – | 939 | 2.2x | 1662 / 1908 | 740 / 1352 |
+| [`selective-igev-eth3d-finetune`](../models/stereo.md#selective_igev) | 6262 | – | 2699 | 2.3x | 1205 / 1504 | 800 / 1164 |
+| [`selective-igev-eth3d-train`](../models/stereo.md#selective_igev) | 6264 | – | 2712 | 2.3x | 1205 / 1504 | 800 / 1164 |
+| [`selective-igev-middlebury-train`](../models/stereo.md#selective_igev) | 6265 | – | 2703 | 2.3x | 1205 / 1504 | 800 / 1164 |
 | [`selective-igev-sceneflow`](../models/stereo.md#selective_igev) | 6265 | – | 2752 | 2.3x | 1205 / 1504 | 800 / 1164 |
 | [`waft-stereo-b`](../models/stereo.md#waft_stereo) | 7784 | – | 2064 | 3.8x | 2989 / 4070 | 1307 / 1624 |
 | [`waft-stereo-s`](../models/stereo.md#waft_stereo) | 4637 | – | 1474 | 3.1x | 1587 / 1916 | 844 / 1050 |
@@ -550,7 +554,7 @@ Note: the card has no kernels mode.
 |---|---|---|---|---|---|---|---|
 | [`big-lama`](../models/restoration.md#lama) | 234 | – | 98.7 | – | 2.4x | 219 / 314 | 286 / 364 |
 | [`codeformer`](../models/restoration.md#codeformer) | 300 | – | 141 | – | 2.1x | 495 / 796 | 396 / 496 |
-| [`dat-light-x4`](../models/restoration.md#dat) | 1873 | – | 1261 | – | 1.5x | 374 / 508 | 338 / 352 |
+| [`dat-light-x4`](../models/restoration.md#dat) | 1873 | – | 834 | – | 2.2x | 374 / 508 | 338 / 352 |
 | [`dat-x4`](../models/restoration.md#dat) | 8044 | – | 6455 | – | 1.2x | 1262 / 2672 | 992 / 1282 |
 | [`drct-x4`](../models/restoration.md#drct) | 5590 | – | 4538 | – | 1.2x | 1602 / 3536 | 1515 / 2824 |
 | [`gfpgan-v1.4`](../models/restoration.md#gfpgan) | 158 | – | 87.0 | – | 1.8x | 409 / 536 | 345 / 404 |
