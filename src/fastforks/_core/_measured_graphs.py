@@ -5149,6 +5149,95 @@ _ORIN_NANO: dict[MeasuredKey, tuple[_Profile, ...]] = {
         ),
         _TORCH_211_ORIN,
     ),
+    # efficientformerv2_s1.snap_dist_in1k 224x224 (12-16): 24.900 -> 3.676 ms (6.77x), reserved 66 -> 82 MiB, identical.
+    ("efficientformerv2_s1.snap_dist_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (
+            (
+                "cudnn_hacc@cudnn90300",
+                "fvm_conv@ceb960b5dd29:sm_87",
+                "fvm_extra@f4ed85605d3f:sm_87",
+                "fvm_mb@055dee27c530:sm_87",
+                "fvm_r3@f82678bf82e5:sm_87",
+            ),
+            ("3ef67aa25321c2a3d145e12ef4823e5f7da4356ed1656f9f1bd6b9af339e5655",),
+        ),
+        _TORCH_211_ORIN,
+    ),
+    # fastvit_t12.apple_dist_in1k 256x256 (12-16): 9.529 -> 3.508 ms (2.72x), reserved 38 -> 88 MiB, bit-identical.
+    ("fastvit_t12.apple_dist_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (256, 256)): _profiles(
+        (
+            (
+                "cudnn_hacc@cudnn90300",
+                "fvm_conv@ceb960b5dd29:sm_87",
+                "fvm_extra@f4ed85605d3f:sm_87",
+                "fvm_mb@055dee27c530:sm_87",
+                "fvm_r3@f82678bf82e5:sm_87",
+            ),
+            ("eadebc66215173c3892da3bcb09b504c488aa242208cec16083d8d2b2c344fb0",),
+        ),
+        _TORCH_211_ORIN,
+    ),
+    # hgnetv2_b1.ssld_stage2_ft_in1k 224x224 (12-16): 13.614 -> 2.774 ms (4.91x), reserved 50 -> 76 MiB, bit-identical.
+    ("hgnetv2_b1.ssld_stage2_ft_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (
+            (
+                "cudnn_hacc@cudnn90300",
+                "fvm_conv@ceb960b5dd29:sm_87",
+                "fvm_extra@f4ed85605d3f:sm_87",
+                "fvm_mb@055dee27c530:sm_87",
+                "fvm_r3@f82678bf82e5:sm_87",
+            ),
+            ("4a9d49b24bcab4d76136c5468ba9c982962cad85dda3efae4484446592331957",),
+        ),
+        _TORCH_211_ORIN,
+    ),
+    # repvit_m1_0.dist_300e_in1k 224x224 (12-16): 17.100 -> 3.093 ms (5.53x), reserved 38 -> 54 MiB, bit-identical.
+    ("repvit_m1_0.dist_300e_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (
+            (
+                "cudnn_hacc@cudnn90300",
+                "fvm_conv@ceb960b5dd29:sm_87",
+                "fvm_extra@f4ed85605d3f:sm_87",
+                "fvm_mb@055dee27c530:sm_87",
+                "fvm_r3@f82678bf82e5:sm_87",
+            ),
+            ("792cf8a2e2651a1584bb5f23b9e38c3bfdf38da0dd2ecc6f0bdffa858356daa0",),
+        ),
+        _TORCH_211_ORIN,
+    ),
+    # repvit_m1_0.dist_450e_in1k 224x224 (12-16): 16.026 -> 3.087 ms (5.19x), reserved 38 -> 54 MiB, bit-identical.
+    ("repvit_m1_0.dist_450e_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (
+            (
+                "cudnn_hacc@cudnn90300",
+                "fvm_conv@ceb960b5dd29:sm_87",
+                "fvm_extra@f4ed85605d3f:sm_87",
+                "fvm_mb@055dee27c530:sm_87",
+                "fvm_r3@f82678bf82e5:sm_87",
+            ),
+            ("9350ed15b205ec9d4ebcde95333e8a9ad2ddda26510a358b57b81fd8a8fde055",),
+        ),
+        _TORCH_211_ORIN,
+    ),
+    # starnet_s4.in1k 224x224 (12-16): 19.376 -> 3.548 ms (5.46x), reserved 44 -> 68 MiB, bit-identical.
+    ("starnet_s4.in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (
+            (
+                "cudnn_hacc@cudnn90300",
+                "fvm_conv@ceb960b5dd29:sm_87",
+                "fvm_extra@f4ed85605d3f:sm_87",
+                "fvm_mb@055dee27c530:sm_87",
+                "fvm_r3@f82678bf82e5:sm_87",
+            ),
+            ("6d75002d5e77457c6a2fb5cbfe6d32f3504fbe8085792e8b701448a246b65911",),
+        ),
+        _TORCH_211_ORIN,
+    ),
+    # zipdepth-base-npu 384x384 (12-16): 9.710 -> 5.125 ms (1.89x), reserved 50 -> 76 MiB, bit-identical.
+    ("zipdepth-base-npu@1", "kernels", "float16", "f32-bchw-contiguous", (384, 384)): _profiles(
+        (("fvm_conv@ceb960b5dd29:sm_87",), ("627c04fda584133ead4310074884a4a037061b4c01ba86e73e492ea30fab570d",)),
+        _TORCH_211_ORIN,
+    ),
 }
 
 for _key, _orin in _ORIN_NANO.items():
