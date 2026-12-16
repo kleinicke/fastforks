@@ -499,7 +499,7 @@ Note: the card has no kernels mode.
 | [`romav1`](../models/matching.md#romav1) | – | 2959 | – | – | 1563 | – | 1.9x | 1586 / 2006 | 1486 / 1786 |
 | [`romav2`](../models/matching.md#romav2) | – | – | 4523 | – | – | 2296 | 2.0x | 1982 / 2696 | 1578 / 2352 |
 | [`xfeat`](../models/matching.md#xfeat) | 69.3 | – | – | 44.5 | – | – | 1.6x | 121 / 148 | 98 / 148 |
-| [`xfeat-lighterglue`](../models/matching.md#xfeat) | 162 | – | – | 139 | – | – | 1.2x | 425 / 480 | 423 / 470 |
+| [`xfeat-lighterglue`](../models/matching.md#xfeat) | 162 | – | – | 123 | – | – | 1.3x | 425 / 480 | 423 / 470 |
 
 ## Tracking
 
