@@ -188,3 +188,59 @@ ADD_LN_K(1)
 ADD_LN_K(2)
 ADD_LN_K(4)
 #undef ADD_LN_K
+
+// The refinement's SepConvGRU (upstream `reg_refine.SepConvGRU`) under fp16 autocast, channels last, with upstream's
+// roundings: every op rounds to fp16 (the convs' bias adds included: cuDNN adds them as separate fp16 passes).
+// `gru_zr`: z = sigmoid(zc + bz) to `z`, fp16(r h) with r = sigmoid(rc + br) into the [h | x] buffer `hx` (row stride
+// `ld`). `gru_q`: h' = (1 - z) h + z tanh(qc + bq) to `out`, and into `hx` unless it is null. Maps [P, C], C % 8 == 0.
+#define H8(v) reinterpret_cast<const __half*>(&(v))
+__device__ __forceinline__ float gru_h(float v) { return __half2float(__float2half(v)); }
+
+extern "C" __global__ void gru_zr(const __half* __restrict__ zc, const __half* __restrict__ rc, const __half* __restrict__ bz,
+                                  const __half* __restrict__ br, const __half* __restrict__ h, __half* __restrict__ z,
+                                  __half* __restrict__ hx, long long vectors, int C, int ld) {
+    const int cv = C / 8;
+    for (long long v = (long long)blockIdx.x * blockDim.x + threadIdx.x; v < vectors; v += (long long)gridDim.x * blockDim.x) {
+        long long p = v / cv;
+        int c0 = (int)(v - p * cv) * 8;
+        long long i = p * C + c0;
+        uint4 zv = *reinterpret_cast<const uint4*>(zc + i), rv = *reinterpret_cast<const uint4*>(rc + i);
+        uint4 hv = *reinterpret_cast<const uint4*>(h + i);
+        uint4 bzv = *reinterpret_cast<const uint4*>(bz + c0), brv = *reinterpret_cast<const uint4*>(br + c0);
+        __align__(16) __half zo[8], ro[8];
+#pragma unroll
+        for (int k = 0; k < 8; ++k) {
+            float a = gru_h(__half2float(H8(zv)[k]) + __half2float(H8(bzv)[k]));
+            float b = gru_h(__half2float(H8(rv)[k]) + __half2float(H8(brv)[k]));
+            float zf = gru_h(1.f / (1.f + expf(-a)));
+            float rf = gru_h(1.f / (1.f + expf(-b)));
+            zo[k] = __float2half(zf);
+            ro[k] = __float2half(rf * __half2float(H8(hv)[k]));
+        }
+        *reinterpret_cast<uint4*>(z + i) = *reinterpret_cast<const uint4*>(zo);
+        *reinterpret_cast<uint4*>(hx + p * ld + c0) = *reinterpret_cast<const uint4*>(ro);
+    }
+}
+
+extern "C" __global__ void gru_q(const __half* __restrict__ qc, const __half* __restrict__ bq, const __half* __restrict__ z,
+                                 const __half* __restrict__ h, __half* __restrict__ out, __half* __restrict__ hx,
+                                 long long vectors, int C, int ld) {
+    const int cv = C / 8;
+    for (long long v = (long long)blockIdx.x * blockDim.x + threadIdx.x; v < vectors; v += (long long)gridDim.x * blockDim.x) {
+        long long p = v / cv;
+        int c0 = (int)(v - p * cv) * 8;
+        long long i = p * C + c0;
+        uint4 qv = *reinterpret_cast<const uint4*>(qc + i), zv = *reinterpret_cast<const uint4*>(z + i);
+        uint4 hv = *reinterpret_cast<const uint4*>(h + i), bv = *reinterpret_cast<const uint4*>(bq + c0);
+        __align__(16) __half o[8];
+#pragma unroll
+        for (int k = 0; k < 8; ++k) {
+            float q = gru_h(tanhf(gru_h(__half2float(H8(qv)[k]) + __half2float(H8(bv)[k]))));
+            float zf = __half2float(H8(zv)[k]), hf = __half2float(H8(hv)[k]);
+            float keep = gru_h(gru_h(1.f - zf) * hf), take = gru_h(zf * q);
+            o[k] = __float2half(keep + take);
+        }
+        *reinterpret_cast<uint4*>(out + i) = *reinterpret_cast<const uint4*>(o);
+        if (hx) *reinterpret_cast<uint4*>(hx + p * ld + c0) = *reinterpret_cast<const uint4*>(o);
+    }
+}

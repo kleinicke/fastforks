@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import contextlib
 import functools
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import torch
 import torch.nn.functional as F
@@ -497,13 +497,63 @@ def _refine_forward(self: BasicUpdateBlock, net, inp, corr, flow, *, upsample=Tr
     come channels-last): cuDNN's fp16 kernels are NHWC, so NCHW tensors were converted on every convolution.
     """
     flow = flow.contiguous(memory_format=torch.channels_last)
-    inp = torch.cat([inp, self.encoder(flow, corr)], dim=1)
-    if torch.is_autocast_enabled(inp.device.type):
-        inp = inp.to(torch.get_autocast_dtype(inp.device.type))
-    net = self.gru(net, inp)
+    motion = self.encoder(flow, corr)
+    if net.dtype == torch.float16 and _fused_gru(self.gru):  # the GRU input cast into its buffer (exact: autocast)
+        c, ci = net.shape[1], inp.shape[1]
+        size = (net.shape[0], c + ci + motion.shape[1], *net.shape[2:])
+        hx = torch.empty(size, dtype=torch.float16, device=net.device, memory_format=CL)
+        hx[:, c : c + ci] = inp
+        hx[:, c + ci :] = motion
+        net = _gru_hx(self.gru, net.contiguous(memory_format=CL), hx)
+    else:
+        inp = torch.cat([inp, motion], dim=1)
+        if torch.is_autocast_enabled(inp.device.type):
+            inp = inp.to(torch.get_autocast_dtype(inp.device.type))
+        net = self.gru(net, inp)
     delta_flow = self.flow_head(net)
     mask = self.mask(net) if self.mask is not None and upsample else None
     return net, mask, delta_flow
+
+
+def _half_conv(conv: torch.nn.Conv2d) -> tuple[torch.Tensor, torch.Tensor]:
+    """`conv`'s fp16 weight and bias as autocast casts them on every call, cast once."""
+    cached = conv.__dict__.get("_half")
+    if cached is None:
+        cached = conv.__dict__["_half"] = (
+            conv.weight.detach().half().contiguous(memory_format=CL),
+            cast("torch.Tensor", conv.bias).detach().half(),
+        )
+    return cached
+
+
+def _gru_forward(self: Any, h: torch.Tensor, x: torch.Tensor) -> torch.Tensor:  # noqa: ANN401 - a torch module, typed dynamically
+    """Upstream `SepConvGRU.forward` under fp16 autocast on one `[h | x]` buffer, its gate math in `gmflow`'s kernels.
+
+    Upstream concatenates `[h, x]` and `[r h, x]` (384 channels) four times and runs the sigmoids, products and the
+    blend as separate fp16 passes; here `x` is written once, the convs run without their bias (cuDNN adds it as a
+    separate pass) and `gru_zr` / `gru_q` add it and do the gate math with upstream's fp16 roundings.
+    """
+    c = h.shape[1]
+    hx = torch.empty((h.shape[0], c + x.shape[1], *h.shape[2:]), dtype=torch.float16, device=h.device, memory_format=CL)
+    hx[:, c:] = x
+    return _gru_hx(self, h, hx)
+
+
+def _gru_hx(self: Any, h: torch.Tensor, hx: torch.Tensor) -> torch.Tensor:  # noqa: ANN401 - a torch module, typed dynamically
+    """`_gru_forward` on its `[h | x]` buffer with `x` already in place."""
+    hx[:, : h.shape[1]] = h
+    gates = ((self.convz1, self.convr1, self.convq1), (self.convz2, self.convr2, self.convq2))
+    with torch.autocast(h.device.type, enabled=False):
+        for step, (cz, cr, cq) in enumerate(gates):
+            (wz, bz), (wr, br), (wq, bq) = _half_conv(cz), _half_conv(cr), _half_conv(cq)
+            z = gmflow.gru_zr(cz._conv_forward(hx, wz, None), cr._conv_forward(hx, wr, None), bz, br, h, hx)  # noqa: SLF001 - torch's padding handling
+            h = gmflow.gru_q(cq._conv_forward(hx, wq, None), bq, z, h, hx if step == 0 else None)  # noqa: SLF001 - as above
+    return h
+
+
+def _fused_gru(gru: Any) -> bool:  # noqa: ANN401 - a torch module, typed dynamically
+    """Whether `_gru_forward` runs `gru`'s next call: fp16 autocast and a build with the kernels (older: upstream's)."""
+    return gru.convz1.weight.is_cuda and torch.is_autocast_enabled("cuda") and gmflow.has_gru(gru.convz1.weight.device)
 
 
 def _encoder_forward(self: Any, x: torch.Tensor) -> list[torch.Tensor]:  # noqa: ANN401 - a torch module, typed dynamically
