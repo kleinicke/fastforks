@@ -250,8 +250,9 @@ def _decode(  # noqa: PLR0913, PLR0915 - original per-scale decoder
             grid = coords_grid(b, h, w, device=feature1.device)
             match = attention(tokens1, feature2.flatten(2).transpose(1, 2), grid.flatten(2).transpose(1, 2))
             predicted = match.transpose(1, 2).reshape(b, 2, h, w) - grid
-        else:
-            predicted = local_correlation_softmax(feature1, feature2, corr_radius)[0]
+        else:  # kernels: one warp per pixel, no sampled features (Orin scale2 994x1482: 293 ms of grid_sample)
+            local = gmflow.local_softmax(feature1, feature2, corr_radius) if fused else None
+            predicted = local_correlation_softmax(feature1, feature2, corr_radius)[0] if local is None else local
         del feature2
         flow = flow + predicted if index > 0 else predicted
         attn = net.feature_flow_attn
