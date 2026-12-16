@@ -11,7 +11,7 @@
 | software | JetPack 6 (L4T 36.4.7), torch 2.11, CUDA 12.6 kernels, cuDNN 9.3 |
 | torch (rows) | 2.11.0 |
 | measured | 2026-12-13 to 2026-12-16 |
-| rows | 634 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
+| rows | 636 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -121,6 +121,7 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | [`efficientformer_l1.snap_dist_in1k`](../models/classification.md#efficientformer) | 15.6 | 2.95 | 5.3x | 71 / 106 | 70 / 130 |
 | [`efficientformerv2_s0.snap_dist_in1k`](../models/classification.md#efficientformerv2) | 25.8 | 3.10 | 8.3x | 21 / 60 | 21 / 64 |
 | [`efficientformerv2_s1.snap_dist_in1k`](../models/classification.md#efficientformerv2) | 31.0 | 3.61 | 8.6x | 28 / 66 | 28 / 70 |
+| [`efficientformerv2_s2.snap_dist_in1k`](../models/classification.md#efficientformerv2) | 45.6 | 36.5 | 1.3x | 43 / 88 | 43 / 88 |
 | [`efficientnet_b0.tv_in1k`](../models/classification.md#efficientnet) | 25.6 | 3.20 | 8.0x | 26 / 40 | 23 / 64 |
 | [`efficientnet_v2_s.tv_in1k`](../models/classification.md#efficientnetv2) | 50.5 | 9.48 | 5.3x | 59 / 72 | 59 / 98 |
 | [`efficientvit_b2.r288_in1k`](../models/classification.md#efficientvit) | 37.8 | 5.72 | 6.6x | 64 / 86 | 62 / 110 |
@@ -468,10 +469,10 @@ Note: the card has no kernels mode.
 | [`gmflow-scale1-mixdata`](../models/flow.md#gmflow) | – | 2452 | – | 1169 | 2.1x | 1935 / 2538 | 556 / 650 |
 | [`gmflow-scale1-things`](../models/flow.md#gmflow) | – | 2452 | – | 1169 | 2.1x | 1935 / 2538 | 556 / 650 |
 | [`gmflow-scale2-mixdata`](../models/flow.md#gmflow) | – | 5553 | – | 2406 | 2.3x | 2815 / 2968 | 1251 / 1364 |
-| [`gmflow-scale2-regrefine6-kitti`](../models/flow.md#gmflow) | – | 9837 | – | 3278 | 3.0x | 2952 / 3566 | 1262 / 1372 |
-| [`gmflow-scale2-regrefine6-mixdata`](../models/flow.md#gmflow) | – | 9840 | – | 3280 | 3.0x | 2952 / 3566 | 1262 / 1372 |
-| [`gmflow-scale2-regrefine6-sintelft`](../models/flow.md#gmflow) | – | 9840 | – | 3280 | 3.0x | 2952 / 3566 | 1262 / 1372 |
-| [`gmflow-scale2-regrefine6-things`](../models/flow.md#gmflow) | – | 9848 | – | 3278 | 3.0x | 2952 / 3566 | 1262 / 1372 |
+| [`gmflow-scale2-regrefine6-kitti`](../models/flow.md#gmflow) | – | 9837 | – | 3079 | 3.2x | 2952 / 3566 | 1265 / 1374 |
+| [`gmflow-scale2-regrefine6-mixdata`](../models/flow.md#gmflow) | – | 9840 | – | 3080 | 3.2x | 2952 / 3566 | 1265 / 1374 |
+| [`gmflow-scale2-regrefine6-sintelft`](../models/flow.md#gmflow) | – | 9840 | – | 3079 | 3.2x | 2952 / 3566 | 1265 / 1374 |
+| [`gmflow-scale2-regrefine6-things`](../models/flow.md#gmflow) | – | 9848 | – | 3077 | 3.2x | 2952 / 3566 | 1265 / 1374 |
 | [`gmflow-scale2-sintel`](../models/flow.md#gmflow) | – | 5548 | – | 2407 | 2.3x | 2815 / 3558 | 1251 / 1364 |
 | [`gmflow-scale2-things`](../models/flow.md#gmflow) | – | 5550 | – | 2405 | 2.3x | 2815 / 3558 | 1251 / 1364 |
 | [`megaflow`](../models/flow.md#megaflow) | – | 7455 | – | 4381 | 1.7x | 2609 / 3020 | 2619 / 2890 |
