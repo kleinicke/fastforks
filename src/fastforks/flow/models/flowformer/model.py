@@ -16,7 +16,7 @@ from fastforks._core.patch import base_type, override
 from fastforks._core.tracing import in_onnx_export
 from fastforks._core.volume_ops import corr_windows
 from fastforks.flow._runner import Forward, Runner
-from fastforks.kernels import flow_upsample, raft_flow
+from fastforks.kernels import fastbb, flow_upsample, raft_flow
 from fastforks.shared import libnet, mlx_wrap
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.shared.cuda_softmax import softmax_rows_
@@ -230,7 +230,7 @@ class _Embed:
     ffn0_x: torch.Tensor  # its token half, fp16 `[C, 2 C]` (transposed)
     ffn0_bias: torch.Tensor  # fp32
     ffn2: tuple[torch.Tensor, torch.Tensor]  # `ffn_with_coord.2` as a linear, fp16
-    norm: tuple[torch.Tensor, torch.Tensor]  # the LayerNorm's weight and bias, fp16
+    norm: tuple[torch.Tensor, torch.Tensor]  # the LayerNorm's weight and bias, fp32 (`fastbb.ln_lastdim`)
     s2d: tuple[torch.Tensor, torch.Tensor] | None = None  # integrated GPUs: conv0 space-to-depth, conv1 NCHW weights
     position: dict[tuple[int, int], torch.Tensor] = field(default_factory=dict)  # `_patch_position`, per grid
 
@@ -258,7 +258,8 @@ def _patch_embed(pe: PatchEmbed, x: torch.Tensor, *, share_position: bool = Fals
     ReLU fused (`cudnn_convolution_relu`: 1080p, 1024 maps, 12.4 -> 7.5 ms, the bias added in float32). The first 1 x 1
     conv of `ffn_with_coord` is split at its concatenation: its position half is the same for every map
     (`_patch_position`, the bias of a GEMM over the maps' tokens), and both 1 x 1 convs are GEMMs over the tokens,
-    which channels last already are. The LayerNorm reads fp16 with fp16 weights (autocast ran it on an fp32 copy).
+    which channels last already are. The LayerNorm is `fastbb.ln_lastdim` on the fp16 tokens (fp32 statistics and
+    weights; Orin, 1024 maps: 22.3 -> 4.1 ms against torch's fp16 LayerNorm; autocast ran it on an fp32 copy).
     """
     assert share_position  # noqa: S101 - the kernels encoder's only call
     e: _Embed = pe.__dict__["_kernels"]
@@ -278,8 +279,7 @@ def _patch_embed(pe: PatchEmbed, x: torch.Tensor, *, share_position: bool = Fals
     position = _patch_position(pe, e, h, w, y.device)
     y = torch.baddbmm(position.expand(b, -1, -1), tokens, e.ffn0_x.expand(b, -1, -1)).relu_()
     y = F.linear(y, *e.ffn2)
-    with torch.autocast(y.device.type, enabled=False):
-        return F.layer_norm(y, (y.shape[-1],), *e.norm, pe.norm.eps), (h, w)
+    return fastbb.ln_lastdim(y.contiguous(), *e.norm, pe.norm.eps, bias_free=False), (h, w)
 
 
 def _prepare_patch_embed(pe: PatchEmbed) -> None:
@@ -298,7 +298,7 @@ def _prepare_patch_embed(pe: PatchEmbed) -> None:
         ffn0_x=w0[:, : cast("int", pe.dim)].t().half().contiguous(),
         ffn0_bias=ffn0.bias.detach().float(),
         ffn2=(ffn2.weight.detach().flatten(1).half(), ffn2.bias.detach().half()),
-        norm=(norm.weight.detach().half(), norm.bias.detach().half()),
+        norm=(norm.weight.detach().float().contiguous(), norm.bias.detach().float().contiguous()),
         s2d=_s2d_weights(conv0, conv1) if _integrated(conv0.weight.device) else None,
     )
     override(pe, _patch_embed, "_embed")
