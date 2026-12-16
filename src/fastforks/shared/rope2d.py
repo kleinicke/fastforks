@@ -9,6 +9,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from fastforks._core.mlx_cast import to_run_dtype
+from fastforks._core.tracing import in_onnx_export
 
 
 def rope_forward(self: nn.Module, tokens: torch.Tensor, positions: torch.Tensor) -> torch.Tensor:
@@ -27,6 +28,18 @@ def rope_forward(self: nn.Module, tokens: torch.Tensor, positions: torch.Tensor)
     swapped = tokens.unflatten(-1, (2, 2, d // 2)).flip(-2).flatten(-3)
     out = torch.addcmul(tokens * cos[:, None], swapped, sin[:, None])
     return to_run_dtype(out, tokens.dtype)  # the MLX twin's float32 tables would lift a float16 attention to float32
+
+
+def eager_rotation(x: torch.Tensor) -> bool:
+    """Use short-lived writable projections only for eager CUDA inference."""
+    return (
+        not torch.compiler.is_compiling()
+        and not torch.jit.is_tracing()
+        and not in_onnx_export()
+        and not torch.is_grad_enabled()
+        and x.is_cuda
+        and x.dtype in (torch.float16, torch.bfloat16)
+    )
 
 
 def rotate_halves_(x: torch.Tensor, sin: torch.Tensor, cos: torch.Tensor) -> None:

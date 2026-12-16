@@ -2,7 +2,7 @@ schema = 2
 name = "Pi3X"
 summary = "Pi3X reconstructs approximate metric geometry from RGB views, with optional camera and depth priors. The model predicts per-view point maps, confidences and camera poses."
 tier = "experimental"
-uses = ["pi3"]
+uses = ["pi3", "rope2d"]
 outputs = ["depth", "confidence", "world_points", "intrinsics", "cam_to_world"]
 limitations = ["Metric scale is a learned estimate. On 22 DTU scans, the upstream checkpoint and FastForks both required scene rescaling for accurate absolute depth. Camera poses are conditioning inputs and the model refines them."]
 [output]

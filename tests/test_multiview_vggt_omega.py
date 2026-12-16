@@ -62,3 +62,18 @@ def test_stage_order_and_recovery_after_an_interrupted_session() -> None:
         for call, want in zip(calls, expected, strict=True):
             torch.testing.assert_close(call(x), want, rtol=0, atol=0)
     assert len(stages.source.host.dev) == 2
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("prefix", [0, 5])
+@torch.inference_mode()
+def test_rotation_preserves_projection(prefix: int) -> None:
+    x = torch.randn(2, 13, 3, 4, 64, dtype=torch.float16, device="cuda")[:, :, 1]
+    original = x.clone()
+    sin, cos = torch.randn(2, 13 - prefix, 64, dtype=x.dtype, device=x.device)
+    patches = x[:, prefix:]
+    rotated = torch.cat((-patches[..., 32:], patches[..., :32]), -1)
+    expected = patches * cos[:, None] + rotated * sin[:, None]
+    actual = model._rot(x, prefix, sin, cos)
+    assert torch.equal(x, original)
+    assert torch.equal(actual, torch.cat((x[:, :prefix], expected), 1))

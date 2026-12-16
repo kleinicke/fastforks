@@ -34,6 +34,7 @@ from fastforks._core.half import fp16_accumulate
 from fastforks.multiview._runner import Forward, Runner, invert
 from fastforks.shared import mlx_wrap
 from fastforks.shared.host_blocks import StreamedModuleList
+from fastforks.shared.rope2d import eager_rotation, rotate_halves_
 
 from .net.models.aggregator import slice_expand_and_flatten
 from .net.models.heads.utils import create_uv_grid, position_grid_to_embed
@@ -223,6 +224,10 @@ class _Blk(nn.Module):
 
 def _rot(x: torch.Tensor, p: int, sin: torch.Tensor, cos: torch.Tensor) -> torch.Tensor:
     """Rotate-half RoPE on the tokens `>= p` of `x` `[B, N, heads, 64]` (sin / cos `[N - p, 64]` in x's dtype)."""
+    if eager_rotation(x) and sin.dtype == cos.dtype == x.dtype:
+        out = x.clone()
+        rotate_halves_(out[:, p:], sin[None, :, None], cos[None, :, None])
+        return out
     xp = x[:, p:]
     r = torch.cat((-xp[..., 32:], xp[..., :32]), -1)
     y = xp * cos[None, :, None] + r * sin[None, :, None]

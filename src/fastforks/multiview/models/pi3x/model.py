@@ -9,7 +9,9 @@ from fastforks._core.patch import override
 from fastforks.multiview._pi3 import camera_rotation, outputs
 from fastforks.multiview._runner import Context, Forward, Runner
 from fastforks.multiview._weights import assign_inference_weights, pack_autocast_projections
+from fastforks.shared.pi3.net.rope import RotaryPositionEmbedding2D
 from fastforks.shared.pi3.resize import PATCH, network_size
+from fastforks.shared.rope2d import eager_rotation, rotate_halves_
 
 from .net.pi3x import Pi3X
 
@@ -20,6 +22,18 @@ class Params:
 
     pixel_limit: int
     head_chunk_size: int
+
+
+def _grid_rotation(layer: RotaryPositionEmbedding2D, tokens: torch.Tensor, positions: torch.Tensor) -> torch.Tensor:
+    """Look up y and x together, preserving the per-axis products and bounded table."""
+    if not eager_rotation(tokens) or layer.grid_limit is None:
+        return RotaryPositionEmbedding2D.forward(layer, tokens, positions)
+    d = tokens.size(-1) // 2
+    count = min(layer.grid_limit, tokens.size(-2) + 1)
+    cos, sin = layer._compute_frequency_components(d, count, tokens.device, tokens.dtype)  # noqa: SLF001
+    out = tokens.unflatten(-1, (2, d)).clone()
+    rotate_halves_(out, F.embedding(positions, sin)[:, None], F.embedding(positions, cos)[:, None])
+    return out.flatten(-2)
 
 
 class Portable(Runner):
@@ -37,6 +51,8 @@ class Portable(Runner):
             self.net = Pi3X(head_chunk_size=ctx.params.head_chunk_size)
         # Patch coordinates start at one, with zero reserved for special tokens.
         self.net.rope.grid_limit = ctx.params.pixel_limit // PATCH**2 + 1
+        if ctx.device.type == "cuda" and ctx.dtype == "bfloat16":
+            override(self.net.rope, _grid_rotation)
         state = ctx.state_dict()
         if ctx.device.type == "cuda" and ctx.dtype == "bfloat16":
             full_precision_heads = {"point_head", "conf_head", "camera_head", "metric_head"}

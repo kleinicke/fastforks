@@ -212,3 +212,18 @@ def test_refinement_cache_unbound_on_failure() -> None:
     with pytest.raises(RuntimeError, match="interrupted"):
         family.forward(fail, image, image, family.Params(16, 0), stages=(PairCache([pair], 64), pair))
     assert family._STAGES.get() is None
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize(("prefix", "precision"), [(0, torch.bfloat16), (5, torch.float32)])
+@torch.inference_mode()
+def test_rotary_projection_keeps_table_precision(prefix: int, precision: torch.dtype) -> None:
+    layer = family.SelfAttention(dim=64)
+    packed = torch.randn(2, 18, 3, 4, 64, device="cuda", dtype=torch.bfloat16)
+    original = packed.clone()
+    q, k, _ = packed.transpose(1, 3).unbind(2)
+    sin, cos = torch.randn(2, 18 - prefix, 64, dtype=precision, device=q.device)
+    expected = layer.apply_rope(q, k, (sin, cos))
+    actual = family._apply_rope(layer, q, k, (sin, cos))
+    assert torch.equal(packed, original)
+    assert all(torch.equal(a, b) for a, b in zip(actual, expected, strict=True))

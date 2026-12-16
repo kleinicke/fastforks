@@ -32,10 +32,12 @@ from fastforks._core.patch import override
 from fastforks._core.upload import device_tensor
 from fastforks.matching._runner import Forward, Runner
 from fastforks.shared.bn_fold import fuse_conv_bn
+from fastforks.shared.rope2d import eager_rotation, rotate_halves_
 
 from .net.features import VGG19BN
 from .net.refiner import Block, ConvRefiner
 from .net.romav2 import RoMaV2, resize
+from .net.vit.attention import SelfAttention
 from .params import DESCRIPTOR_BLOCKS, Params, validate_sizes
 
 if TYPE_CHECKING:
@@ -194,6 +196,28 @@ def _load_cuda_bf16(ctx: Context) -> RoMaV2:
     return net
 
 
+def _prepare_rotations(net: RoMaV2) -> None:
+    for attention in net.modules():
+        if isinstance(attention, SelfAttention):
+            override(attention, _apply_rope, "apply_rope")
+
+
+def _apply_rope(
+    layer: SelfAttention, q: torch.Tensor, k: torch.Tensor, rope: tuple[torch.Tensor, torch.Tensor]
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Rotate one projection at a time in the table precision. Prefix tokens pass through unchanged."""
+    if not eager_rotation(q):
+        return SelfAttention.apply_rope(layer, q, k, rope)
+    sin, cos = rope
+
+    def turn(x: torch.Tensor) -> torch.Tensor:
+        out = x.to(dtype=sin.dtype, copy=True)
+        rotate_halves_(out[:, :, out.shape[-2] - sin.shape[-2] :], sin, cos)
+        return out.to(x.dtype)
+
+    return turn(q), turn(k)
+
+
 class Portable(Runner):
     """Plain PyTorch; see the module docstring for the bf16 regions on CUDA."""
 
@@ -226,6 +250,7 @@ class Portable(Runner):
             net.refiner_features.to(memory_format=torch.channels_last)
             if ctx.dtype == "bfloat16":
                 cast_autocast_weights(net, torch.bfloat16)
+                _prepare_rotations(net)
         self.net = net
         self.kept = Descriptors(net, ctx.params.keep_descriptors) if ctx.params.keep_descriptors else None
 

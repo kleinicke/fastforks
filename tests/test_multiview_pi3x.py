@@ -67,3 +67,17 @@ def test_pose_projection_allows_one_patch_per_camera():
     values = torch.arange(64, dtype=torch.float32).reshape(1, 2, 4, 8)
     transforms = torch.eye(4).expand(1, 4, 4, 4)
     torch.testing.assert_close(_apply_tiled_projmat(values, transforms), values)
+
+
+@pytest.mark.gpu
+@torch.inference_mode()
+def test_grid_rotation_uses_both_coordinates() -> None:
+    layer = port.RotaryPositionEmbedding2D(frequency=100)
+    layer.grid_limit = 6
+    tokens = torch.randn(2, 9, 3, 64, dtype=torch.bfloat16, device="cuda").transpose(1, 2)
+    positions = torch.randint(0, 6, (2, 9, 2), device="cuda")
+    original = tokens.clone()
+    expected = layer(tokens, positions)
+    actual = port._grid_rotation(layer, tokens, positions)
+    assert torch.equal(actual, expected)
+    assert torch.equal(tokens, original)
