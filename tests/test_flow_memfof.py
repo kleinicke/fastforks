@@ -71,6 +71,29 @@ def test_batch_odd_size_scale_and_export(weights: Path) -> None:
     assert up(a, b).flow.shape == (1, 2, 256, 288)
 
 
+@pytest.mark.slow
+def test_adjacent_frames_reuse_only_the_feature_encoder(weights: Path) -> None:
+    """A second call using the same storage must read the images again."""
+    model = flow.load("memfof", weights=weights, device="cpu", iters=1)
+    a, b = _pair(259, 275, batch=2)
+    frames = torch.cat((a, b))
+    expected = model(frames[:-1].clone(), frames[1:]).flow
+    seen: list[tuple[int, ...]] = []
+    encoder = model._runner.net.fnet
+
+    def count(_module: torch.nn.Module, args: tuple[torch.Tensor, ...]) -> None:
+        seen.append(tuple(args[0].shape))
+
+    with encoder.register_forward_pre_hook(count):
+        actual = model(frames[:-1], frames[1:]).flow
+        assert len(seen) == len(frames)
+        frames.copy_(frames.flip(0))
+        changed = model(frames[:-1], frames[1:]).flow
+        assert len(seen) == 2 * len(frames)
+    torch.testing.assert_close(actual, expected, rtol=0, atol=0)
+    torch.testing.assert_close(changed, model(frames[:-1].clone(), frames[1:]).flow, rtol=0, atol=0)
+
+
 @pytest.mark.gpu
 def test_attention_softmax_reuses_odd_cuda_rows(monkeypatch: pytest.MonkeyPatch) -> None:
     """The contiguous attention matrix can be normalized in place even with odd rows."""

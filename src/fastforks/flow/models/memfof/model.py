@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import copy
 import functools
 import math
-from typing import TYPE_CHECKING
+from itertools import pairwise
+from typing import TYPE_CHECKING, cast
 
 import torch
 import torch.nn.functional as F
@@ -26,7 +28,7 @@ from .net.resnet import BasicBlock
 from .params import Params
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterable, Iterator
 
     from fastforks._core.kernels import CubinModule
     from fastforks.flow._runner import Context
@@ -101,7 +103,7 @@ def _refine_fused(block: ConvNextBlock, image: torch.Tensor) -> torch.Tensor:
     copies in the 1080 x 1920 forward); here the tensors stay fp16 and the 2048-wide hidden layer is one GEMM + GELU.
     """
     f = _FUSED[0]
-    ln_w, ln_b, gamma = block._fused  # noqa: SLF001 - fp16 LayerNorm parameters and fp32 layer scale
+    ln_w, ln_b, gamma = block.__dict__["_fused"]
     x = image if image.dtype == torch.float16 else image.half()
     x = x.contiguous(memory_format=torch.channels_last)
     b, c, h, w = x.shape
@@ -122,8 +124,15 @@ def _hacc_block_conv(
         raft_flow.bias_res_relu_(y, bias, res, relu=relu)
 
     x = x if x.dtype == torch.float16 else x.half()
-    return cudnn_hacc.conv_half_acc(  # ty: ignore[invalid-argument-type]
-        x, conv.weight, conv.bias, conv.padding, conv.stride, conv.dilation, fuse_bias=True, epilogue=epilogue
+    return cudnn_hacc.conv_half_acc(
+        x,
+        conv.weight,
+        conv.bias,
+        cast("tuple[int, int]", conv.padding),
+        conv.stride,
+        conv.dilation,
+        fuse_bias=True,
+        epilogue=epilogue,
     )
 
 
@@ -235,6 +244,31 @@ class Portable(_Scaled):
         """Flow of a padded batch."""
         return {"flow": self._flow(image1, image2)}
 
+    def adjacent(self, frames: Iterable[torch.Tensor]) -> Iterator[torch.Tensor]:
+        """Run the usual pair decoder, retaining one independent feature map for the following pair.
+
+        The context encoder sees both images and must run again. The feature encoder sees each
+        frame in isolation, under the pair's autocast settings. Keep its reader local to this clip.
+        """
+        local = copy.copy(self)
+        local.net = copy.copy(self.net)
+        pending: tuple[torch.Tensor, torch.Tensor] | None = None
+
+        def encode(frame: torch.Tensor) -> torch.Tensor:
+            nonlocal pending
+            if pending is not None and pending[0] is frame:
+                _, feature = pending
+                pending = None
+                return feature
+            feature = self.net.fnet(frame)
+            pending = frame, feature
+            return feature
+
+        # Shadow the child on the shallow copy. Its module registry and weights are shared.
+        local.net.__dict__["fnet"] = encode
+        for previous, current in pairwise(frames):
+            yield local(previous, current)["flow"][0]
+
     def module(self) -> torch.nn.Module:
         """The network; returns the flow."""
         iters, fp16 = self.ctx.params.iters, self.fp16
@@ -297,9 +331,9 @@ class Kernels(Portable):
             if isinstance(m, torch.nn.Conv2d) and m.kernel_size == (3, 3) and name.startswith(_HACC_PREFIX):
                 override(m, cudnn_hacc.module_conv_fused_bias)
                 m._hacc = True  # noqa: SLF001 - read by `_basic_block`
-        for block in self.net.update_block.refine:
+        for block in cast("Iterable[ConvNextBlock]", self.net.update_block.refine):
             if block.gamma is not None and block.pwconv1.in_features % 8 == 0 and block.pwconv1.out_features % 8 == 0:
-                block._fused = (  # noqa: SLF001
+                block.__dict__["_fused"] = (
                     block.norm.weight.detach().half(),
                     block.norm.bias.detach().half(),
                     block.gamma.detach().float().contiguous(),
@@ -310,7 +344,7 @@ class Kernels(Portable):
             if isinstance(m, BasicBlock):
                 override(m, _basic_block)
                 for conv in (m.conv1, m.conv2):
-                    conv._precise = precise and conv.dilation == (1, 1) and conv.groups == 1  # noqa: SLF001
+                    conv.__dict__["_precise"] = precise and conv.dilation == (1, 1) and conv.groups == 1
         self.lookup = functools.partial(_kernel_lookup, raft_flow.load(ctx.device))
         head = self.net.upsample_weight[-1]
         # Only the second 9 x 16² logits produce the forward flow returned by this task.
