@@ -46,8 +46,10 @@ def sdpa(q, k, v, attn_mask=None):
         v = F.pad(v, (0, pad))
     if attn_mask is not None:
         attn_mask = to_run_dtype(attn_mask, q.dtype)  # fastforks: .to is a no-op in the float32 MLX twin
-    # ONNX requires an explicit attention head dimension for rank-three inputs.
-    export = torch.compiler.is_exporting() and q.dim() == 3
+    # ONNX requires an explicit attention head dimension for rank-three inputs, and so do CUDA's fused kernels
+    # (fastforks: rank three runs the math backend, which writes the scores: Orin, 64 float32 windows of 1444
+    # tokens, 105 ms and 1.25 GB vs 56 ms and 92 MB, gmflow-scale2 portable out of memory at 994x1482).
+    export = q.dim() == 3 and (torch.compiler.is_exporting() or q.is_cuda)
     if export:
         q, k, v = (t.unsqueeze(1) for t in (q, k, v))
         if attn_mask is not None:
