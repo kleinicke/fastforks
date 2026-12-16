@@ -11,7 +11,7 @@
 | software | JetPack 6 (L4T 36.4.7), torch 2.11, CUDA 12.6 kernels, cuDNN 9.3 |
 | torch (rows) | 2.11.0 |
 | measured | 2026-12-13 to 2026-12-16 |
-| rows | 630 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
+| rows | 632 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -46,6 +46,7 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | [`hitnet-eth3d`](../models/stereo.md#hitnet) | 534 | – | 187 | 2.9x | 867 / 1902 | 623 / 754 |
 | [`hitnet-middlebury-d400`](../models/stereo.md#hitnet) | 1371 | – | 397 | 3.5x | 1701 / 3220 | 1207 / 1600 |
 | [`igev-plusplus-sceneflow`](../models/stereo.md#igev_plusplus) | 7317 | – | 3186 | 2.3x | 1562 / 2122 | 963 / 1476 |
+| [`igev-stereo-eth3d`](../models/stereo.md#igev_stereo) | 4841 | – | 2215 | 2.2x | 1205 / 1484 | 803 / 1162 |
 | [`igev-stereo-kitti12`](../models/stereo.md#igev_stereo) | 4838 | – | 2224 | 2.2x | 1205 / 1484 | 803 / 1162 |
 | [`igev-stereo-kitti15`](../models/stereo.md#igev_stereo) | 4842 | – | 2224 | 2.2x | 1205 / 1484 | 803 / 1162 |
 | [`igev-stereo-sceneflow`](../models/stereo.md#igev_stereo) | 4892 | – | 2292 | 2.1x | 1205 / 1484 | 803 / 1162 |
@@ -459,9 +460,9 @@ Note: the card has no kernels mode.
 
 | model | time (ms): portable fp32 | portable fp16 | kernels fp32 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, allocated / reserved, fastest dtype): portable | kernels |
 |---|---|---|---|---|---|---|---|
-| [`flowformer-small-chairs`](../models/flow.md#flowformer) | 77061 | – | 7223 | – | 10.7x | 1679 / 4486 | 1183 / 1800 |
-| [`flowformer-small-sintel`](../models/flow.md#flowformer) | 34808 | – | 7210 | – | 4.8x | 1531 / 4262 | 1183 / 1800 |
-| [`flowformer-small-things`](../models/flow.md#flowformer) | 34794 | – | 7210 | – | 4.8x | 1527 / 3464 | 1183 / 1800 |
+| [`flowformer-small-chairs`](../models/flow.md#flowformer) | 77061 | – | 7091 | – | 10.9x | 1679 / 4486 | 1184 / 1800 |
+| [`flowformer-small-sintel`](../models/flow.md#flowformer) | 34808 | – | 7081 | – | 4.9x | 1531 / 4262 | 1184 / 1800 |
+| [`flowformer-small-things`](../models/flow.md#flowformer) | 34794 | – | 7091 | – | 4.9x | 1527 / 3464 | 1184 / 1800 |
 | [`flowseek-t`](../models/flow.md#flowseek) | – | 2303 | – | 1249 | 1.8x | 2132 / 2674 | 744 / 1216 |
 | [`gmflow-scale1-mixdata`](../models/flow.md#gmflow) | – | 2452 | – | 1169 | 2.1x | 1935 / 2538 | 556 / 650 |
 | [`gmflow-scale1-things`](../models/flow.md#gmflow) | – | 2452 | – | 1169 | 2.1x | 1935 / 2538 | 556 / 650 |
