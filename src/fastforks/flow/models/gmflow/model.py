@@ -423,7 +423,8 @@ def _feed_forward(
     Autocast's `norm1` writes float32 that the concatenation keeps and the MLP's first projection casts back to fp16:
     `fastbb.ln_lastdim` (fp32 statistics) writes the fp16 values directly and the MLP takes `cat(low, norm1)` with
     `low` the fp16 source the projections already read. Orin 1080p: 352 ms of float32 LayerNorms over 84 calls,
-    a third of them this one. `norm2` and the float32 residual stay upstream's.
+    a third of them this one. `norm2` and the float32 residual add stay float32 as upstream's, in one pass
+    (`gmflow.add_layer_norm`: no cast, LayerNorm and add over float32 copies).
     """
     norm = layer.norm1
     message = fastbb.ln_lastdim(message.contiguous(), norm.weight, norm.bias, norm.eps, bias_free=False)
@@ -432,7 +433,8 @@ def _feed_forward(
     for start in range(0, source.shape[1], step):
         part = slice(start, min(start + step, source.shape[1]))
         update = layer.mlp(torch.cat((low[:, part], message[:, part]), dim=-1))
-        torch.add(source[:, part], layer.norm2(update), out=result[:, part])
+        if gmflow.add_layer_norm(source[:, part], update, layer.norm2, result[:, part]) is None:  # older builds
+            torch.add(source[:, part], layer.norm2(update), out=result[:, part])
         del update
     return result
 

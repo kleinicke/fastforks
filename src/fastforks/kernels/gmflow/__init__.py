@@ -6,7 +6,11 @@ import torch
 
 from fastforks._core.kernels import cubin_library
 
-SIGNATURES = {"expectation2": "pppiii", "local_softmax": "pppiiii"}
+SIGNATURES = {
+    "expectation2": "pppiii",
+    "local_softmax": "pppiiii",
+    **{f"add_ln_v{v}": "pppppliiilf" for v in (1, 2, 4)},
+}
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 
 
@@ -38,3 +42,49 @@ def local_softmax(feature0: torch.Tensor, feature1: torch.Tensor, radius: int) -
     grid = ((h * w + LOCAL_WARPS - 1) // LOCAL_WARPS, b, 1)
     library.launch("local_softmax", grid, (32 * LOCAL_WARPS, 1, 1), f0, f1, flow, h, w, c, radius)
     return flow
+
+
+ADD_LN_MAX_C = 8 * 32 * 4  # 8 channels a vector, 32 threads a row, up to 4 vectors a thread (add_ln_v4)
+
+
+def add_layer_norm(
+    source: torch.Tensor, update: torch.Tensor, norm: torch.nn.LayerNorm, out: torch.Tensor
+) -> torch.Tensor | None:
+    """`torch.add(source, norm(update.float()), out=out)` in one pass; None where the kernel does not apply.
+
+    `update` a contiguous fp16 `[B, P, C]`; `source` / `out` float32 `[B, P, C]` views whose rows are contiguous (a
+    token slice of a contiguous `[B, N, C]`); `norm` affine over the C channels.
+    """
+    bsz, per, ch = update.shape
+    if not (
+        update.is_cuda
+        and update.dtype == torch.float16
+        and update.is_contiguous()
+        and source.dtype == out.dtype == torch.float32
+        and source.shape == out.shape == update.shape
+        and source.stride() == out.stride()
+        and source.stride()[1:] == (ch, 1)
+        and ch % 8 == 0
+        and ch <= ADD_LN_MAX_C
+        and norm.weight is not None
+        and norm.bias is not None
+        and norm.weight.dtype == norm.bias.dtype == torch.float32
+        and all(t.data_ptr() % 16 == 0 for t in (update, source, out))
+        and source.stride(0) % 4 == 0
+    ):
+        return None
+    library = load(update.device)
+    if "add_ln_v1" not in library.symbols:
+        return None
+    g = 1  # threads per row (up to a warp), 8 channels per vector
+    while g < 32 and g * 8 < ch:  # noqa: PLR2004 - warp size
+        g *= 2
+    v = next(v for v in (1, 2, 4) if g * 8 * v >= ch)
+    rows = bsz * per
+    library.launch(
+        f"add_ln_v{v}",
+        ((rows * g + 255) // 256, 1, 1),
+        (256, 1, 1),
+        update, norm.weight, norm.bias, source, out, rows, ch, g, per, source.stride(0), norm.eps,
+    )  # fmt: skip
+    return out

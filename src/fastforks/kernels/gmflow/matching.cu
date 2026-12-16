@@ -121,3 +121,70 @@ extern "C" __global__ void local_softmax(
         out[int64_t(h) * w] = sy / sum - float(y);
     }
 }
+
+// Upstream's feed-forward tail under autocast, `out = source + layer_norm(update.float())`, in one pass: the fp16
+// update read once, fp32 statistics (two-pass, in registers), the fp32 residual read and the fp32 sum written.
+// Torch runs it as a cast, a float32 LayerNorm and a float32 add (Orin 1080p: about 320 ms of 3.6 s).
+// update [rows, C] contiguous fp16 (C % 8 == 0, C <= 8 * 32 * VPT); source / out rows of `per` rows per batch,
+// batches `bstride` elements apart, rows C apart. G threads per row (power of two <= 32), 8 channels a vector.
+// Launch ceil(rows * G / 256) blocks of 256.
+template <int VPT>
+__device__ __forceinline__ void add_ln_impl(const __half* __restrict__ update, const float* __restrict__ w,
+                                            const float* __restrict__ b, const float* __restrict__ source,
+                                            float* __restrict__ out, long long rows, int C, int G, int per,
+                                            long long bstride, float eps) {
+    int lane_in_row = threadIdx.x % G;
+    long long row = (blockIdx.x * (long long)blockDim.x + threadIdx.x) / G;
+    bool valid = row < rows;
+    float v[VPT][8];
+    float s = 0.f;
+#pragma unroll
+    for (int u = 0; u < VPT; ++u) {
+        int c = (lane_in_row + u * G) * 8;
+        if (valid && c < C) {
+            uint4 q = __ldg(reinterpret_cast<const uint4*>(update + row * C + c));
+            const __half* hq = reinterpret_cast<const __half*>(&q);
+#pragma unroll
+            for (int k = 0; k < 8; ++k) { v[u][k] = __half2float(hq[k]); s += v[u][k]; }
+        } else {
+#pragma unroll
+            for (int k = 0; k < 8; ++k) v[u][k] = 0.f;
+        }
+    }
+    for (int o = G / 2; o > 0; o >>= 1) s += __shfl_xor_sync(0xffffffffu, s, o, G);
+    float mean = s / C, ss = 0.f;
+#pragma unroll
+    for (int u = 0; u < VPT; ++u) {
+        int c = (lane_in_row + u * G) * 8;
+        if (c < C)
+#pragma unroll
+            for (int k = 0; k < 8; ++k) { float d = v[u][k] - mean; ss += d * d; }
+    }
+    for (int o = G / 2; o > 0; o >>= 1) ss += __shfl_xor_sync(0xffffffffu, ss, o, G);
+    float rstd = rsqrtf(ss / C + eps);
+    if (!valid) return;
+    long long base = (row / per) * bstride + (row % per) * (long long)C;
+#pragma unroll
+    for (int u = 0; u < VPT; ++u) {
+        int c = (lane_in_row + u * G) * 8;
+        if (c >= C) continue;
+#pragma unroll
+        for (int k = 0; k < 8; k += 4) {
+            float4 r = __ldg(reinterpret_cast<const float4*>(source + base + c + k));
+            r.x += (v[u][k] - mean) * rstd * w[c + k] + b[c + k];
+            r.y += (v[u][k + 1] - mean) * rstd * w[c + k + 1] + b[c + k + 1];
+            r.z += (v[u][k + 2] - mean) * rstd * w[c + k + 2] + b[c + k + 2];
+            r.w += (v[u][k + 3] - mean) * rstd * w[c + k + 3] + b[c + k + 3];
+            *reinterpret_cast<float4*>(out + base + c + k) = r;
+        }
+    }
+}
+#define ADD_LN_K(V)                                                                                                     \
+    extern "C" __global__ void __launch_bounds__(256) add_ln_v##V(const __half* update, const float* w, const float* b, \
+        const float* source, float* out, long long rows, int C, int G, int per, long long bstride, float eps) {         \
+        add_ln_impl<V>(update, w, b, source, out, rows, C, G, per, bstride, eps);                                       \
+    }
+ADD_LN_K(1)
+ADD_LN_K(2)
+ADD_LN_K(4)
+#undef ADD_LN_K
