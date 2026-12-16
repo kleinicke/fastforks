@@ -329,6 +329,24 @@ def _fake_versions(monkeypatch, **versions):
     monkeypatch.setattr(iu, "find_spec", lambda n, *a: object() if n in versions else real_spec(n, *a))
 
 
+def test_listing_checks_each_library_once_per_call(monkeypatch):
+    _fake_versions(monkeypatch, timm="1.0.30", torchvision="0.23.0")
+    original = importlib.metadata.version
+    calls = []
+
+    def version(lib):
+        calls.append(lib)
+        return original(lib)
+
+    monkeypatch.setattr(importlib.metadata, "version", version)
+    classification.list_models()
+    assert not calls
+    classification.list_models(runnable=True)
+    assert sorted(calls) == ["timm", "torchvision"]
+    classification.list_models(runnable=False)
+    assert sorted(calls) == ["timm", "timm", "torchvision", "torchvision"]
+
+
 def test_unsupported_library_version_fails_before_weights(monkeypatch):
     class SentinelError(Exception):
         pass

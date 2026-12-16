@@ -125,6 +125,7 @@ def list_models(  # noqa: PLR0913 - the filters of every `list_models`
     if only and commercial not in (None, "yes"):
         return []  # FASTFORKS_COMMERCIAL_ONLY hides every model that is not cleared
     commercial = "yes" if only else commercial
+    checked: dict[str, str | None] = {}
     return sorted(
         model_id
         for task in tasks
@@ -134,7 +135,7 @@ def list_models(  # noqa: PLR0913 - the filters of every `list_models`
         and (commercial is None or card.status(v).commercial == commercial)
         and (tier is None or card.tier == tier)
         and (family is None or card.family == family)
-        and (runnable is None or (not missing(card) and not needs_nc_download(card, v)) == runnable)
+        and (runnable is None or (not problems(card, checked=checked) and not needs_nc_download(card, v)) == runnable)
     )
 
 
@@ -157,20 +158,31 @@ def _in_bounds(version: tuple[int, ...], spec: str) -> bool:
     return True
 
 
-def problems(card: ModelCard) -> dict[str, str]:
+def _problem(lib: str) -> str | None:
+    if importlib.util.find_spec(lib) is None:
+        return "absent"
+    v = _version(lib)
+    if v is not None and not _in_bounds(v, LIBRARY_SPEC[lib]):
+        return f"{lib}{LIBRARY_SPEC[lib]}, found {'.'.join(map(str, v))}"
+    return None
+
+
+def problems(card: ModelCard, *, checked: dict[str, str | None] | None = None) -> dict[str, str]:
     """`{library: why}` for the libraries of `card.requires` that cannot be used: absent, or an unsupported version.
 
     Looks libraries up with `find_spec` and `importlib.metadata`; nothing is imported (a library that is present but
     fails to import is reported by the helper that imports it).
+    A listing can share `checked` across cards so that each library is inspected once. A new call to
+    `list_models` or `load` must see changes to the environment.
     """
+    if checked is None:
+        checked = {}
     found = {}
     for lib in card.requires:
-        if importlib.util.find_spec(lib) is None:
-            found[lib] = "absent"
-            continue
-        v = _version(lib)
-        if v is not None and not _in_bounds(v, LIBRARY_SPEC[lib]):
-            found[lib] = f"{lib}{LIBRARY_SPEC[lib]}, found {'.'.join(map(str, v))}"
+        if lib not in checked:
+            checked[lib] = _problem(lib)
+        if why := checked[lib]:
+            found[lib] = why
     return found
 
 

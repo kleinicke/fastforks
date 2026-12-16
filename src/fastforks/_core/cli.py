@@ -581,13 +581,14 @@ def _weights(args: argparse.Namespace, entries: Sequence[tuple[ModelCard, Varian
     A model that fails to download does not stop the others: it is reported as missing at the end.
     """
     missing: list[str] = []
+    checked: dict[str, str | None] = {}
     for card, v in entries:
         st = card.status(v)
         # what goes over the wire: an archive once (its members share a url), not the members' sizes
         wire = {w.url or w.name: (w.archive_size if w.member else w.size) or 0 for w in v.weights}
         size = _size_text(sum(wire.values()))
         print(f"{v.ref}: licence {card.licence.code}, weights {st.weights}, commercial {st.commercial}, {size}")
-        if bad := registry.problems(card):
+        if bad := registry.problems(card, checked=checked):
             why = ", ".join(f"{x} ({w})" for x, w in bad.items())
             print(f"note: {v.ref} needs {why}: {install_hint(*card.extras)}", file=sys.stderr)
         nc = registry.nc_weights_blocked(card, v)
@@ -1246,7 +1247,8 @@ def _doctor(args: argparse.Namespace) -> None:
         print(f"{'models':22} {len(usable)} of {total} can run now (offline: weights must be local)")
     else:
         print(f"{'models':22} {total - len(blocked)} of {total} can run (weights download on first use)")
-    no_libs = [m for m in blocked if registry.missing(cards[m][0])]
+    checked: dict[str, str | None] = {}
+    no_libs = [m for m in blocked if registry.problems(cards[m][0], checked=checked)]
     nc_weights = [m for m in blocked if m not in no_libs]
     nc_remedy = (
         f"non-commercial weights, not local: set {registry.NONCOMMERCIAL_ENV}=1 to download them, or pass weights=PATH"
