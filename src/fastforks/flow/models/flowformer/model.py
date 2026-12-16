@@ -152,7 +152,7 @@ def _update_block(  # noqa: PLR0913, PLR0917 - upstream GMAUpdateBlock.forward's
     for p in parts:
         hx[:, c : c + p.shape[1]] = p
         c += p.shape[1]
-    net = _gru_hx(cast("SepConvGRU", block.gru), net, hx)
+    net = _gru_hx(block.gru, net, hx)
     delta_flow = block.flow_head(net)
     mask = 0.25 * block.mask(net) if upsample else None
     return net, mask, delta_flow
@@ -296,6 +296,21 @@ def _patch_position(pe: PatchEmbed, e: _Embed, h: int, w: int, device: torch.dev
     return e.position[h, w]
 
 
+# On SM120 the three 6 x 6 convolutions are faster with a smaller working set from 720p up.
+# Keep the enclosing cost-volume chunk intact. Its latent attention changes rounding at smaller batches.
+_PATCH_MAPS = 128
+_PATCH_PIXELS = 14_400  # 720 x 1280 at stride 8
+_PATCH_BATCH = 1024  # only complete batches, keeping the tail's convolution plans
+
+
+def _blocked_embed(pe: PatchEmbed, x: torch.Tensor, *, share_position: bool = False) -> tuple[torch.Tensor, tuple]:
+    """Group only the patch convolutions and MLP, reassembling the tokens before latent projection."""
+    if x.shape[0] != _PATCH_BATCH or x.shape[-2] * x.shape[-1] < _PATCH_PIXELS:
+        return _patch_embed(pe, x, share_position=share_position)
+    parts = [_patch_embed(pe, maps, share_position=share_position) for maps in x.split(_PATCH_MAPS)]
+    return torch.cat([tokens for tokens, _ in parts]), parts[0][1]
+
+
 def _patch_embed(pe: PatchEmbed, x: torch.Tensor, *, share_position: bool = False) -> tuple[torch.Tensor, tuple]:
     """Upstream `PatchEmbed._embed` (`share_position`) on fp16 channels-last activations; tokens `[B, N, 2 C]` fp16.
 
@@ -346,7 +361,12 @@ def _prepare_patch_embed(pe: PatchEmbed) -> None:
         norm=(norm.weight.detach().float().contiguous(), norm.bias.detach().float().contiguous()),
         s2d=_s2d_weights(conv0, conv1) if _integrated(conv0.weight.device) else None,
     )
-    override(pe, _patch_embed, "_embed")
+    blocked = (
+        sys.platform == "linux"
+        and conv0.weight.is_cuda
+        and torch.cuda.get_device_capability(conv0.weight.device) == (12, 0)
+    )
+    override(pe, _blocked_embed if blocked else _patch_embed, "_embed")
 
 
 def _integrated(device: torch.device) -> bool:
