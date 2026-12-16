@@ -5271,6 +5271,24 @@ _ORIN_NANO: dict[MeasuredKey, tuple[_Profile, ...]] = {
         (("fvm_conv@ceb960b5dd29:sm_87",), ("627c04fda584133ead4310074884a4a037061b4c01ba86e73e492ea30fab570d",)),
         _TORCH_211_ORIN,
     ),
+    # deim-s-coco 800x1344 (12-16): 40.506 -> 16.161 ms (2.51x), reserved 112 -> 134 MiB, identical.
+    ("deim-s-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
+        (
+            (
+                "cudnn_hacc@cudnn90300",
+                "detr_ops@5548b3f667e8:sm_87",
+                "dw_conv@f910768c7369:sm_87",
+                "fvm_conv@ceb960b5dd29:sm_87",
+            ),
+            ("a089c9eb798f8a0322e05f757fe8e8188eee34aa578788a35ec253bcec8a6b38",),
+        ),
+        _TORCH_211_ORIN,
+    ),
+    # tiny_vit_11m_224.dist_in22k_ft_in1k 224x224 (12-16): 14.225 -> 4.222 ms (3.37x), reserved 62 -> 66 MiB, identical.
+    ("tiny_vit_11m_224.dist_in22k_ft_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (("fvm_conv@ceb960b5dd29:sm_87",), ("b08354fdef9d217fc07df517162c1ae6f473e091c48b9575dc339e0bd538b1b6",)),
+        _TORCH_211_ORIN,
+    ),
 }
 
 for _key, _orin in _ORIN_NANO.items():
