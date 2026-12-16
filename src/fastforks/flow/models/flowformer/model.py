@@ -231,6 +231,7 @@ class _Embed:
     ffn0_bias: torch.Tensor  # fp32
     ffn2: tuple[torch.Tensor, torch.Tensor]  # `ffn_with_coord.2` as a linear, fp16
     norm: tuple[torch.Tensor, torch.Tensor]  # the LayerNorm's weight and bias, fp16
+    s2d: tuple[torch.Tensor, torch.Tensor] | None = None  # integrated GPUs: conv0 space-to-depth, conv1 NCHW weights
     position: dict[tuple[int, int], torch.Tensor] = field(default_factory=dict)  # `_patch_position`, per grid
 
 
@@ -262,12 +263,15 @@ def _patch_embed(pe: PatchEmbed, x: torch.Tensor, *, share_position: bool = Fals
     assert share_position  # noqa: S101 - the kernels encoder's only call
     e: _Embed = pe.__dict__["_kernels"]
     conv0, conv1, conv2 = e.convs
-    y = torch.cudnn_convolution_relu(
-        x.half(), conv0.weight, conv0.bias, conv0.stride, cast("tuple[int, int]", conv0.padding), (1, 1), 1
-    )
-    y = torch.cudnn_convolution_relu(
-        y, conv1.weight, conv1.bias, conv1.stride, cast("tuple[int, int]", conv1.padding), (1, 1), 1
-    )
+    if e.s2d is not None:
+        y = _proj01_integrated(x, e.s2d, conv0, conv1)
+    else:
+        y = torch.cudnn_convolution_relu(
+            x.half(), conv0.weight, conv0.bias, conv0.stride, cast("tuple[int, int]", conv0.padding), (1, 1), 1
+        )
+        y = torch.cudnn_convolution_relu(
+            y, conv1.weight, conv1.bias, conv1.stride, cast("tuple[int, int]", conv1.padding), (1, 1), 1
+        )
     y = F.conv2d(y, conv2.weight, conv2.bias, conv2.stride, conv2.padding)
     b, c, h, w = y.shape
     tokens = y.permute(0, 2, 3, 1).reshape(b, h * w, c)  # a view: `y` is channels last
@@ -295,8 +299,46 @@ def _prepare_patch_embed(pe: PatchEmbed) -> None:
         ffn0_bias=ffn0.bias.detach().float(),
         ffn2=(ffn2.weight.detach().flatten(1).half(), ffn2.bias.detach().half()),
         norm=(norm.weight.detach().half(), norm.bias.detach().half()),
+        s2d=_s2d_weights(conv0, conv1) if _integrated(conv0.weight.device) else None,
     )
     override(pe, _patch_embed, "_embed")
+
+
+def _integrated(device: torch.device) -> bool:
+    """CUDA integrated GPUs (Jetson), where cuDNN's heuristics pick slow kernels for the 6 x 6 patch convs."""
+    return device.type == "cuda" and torch.cuda.get_device_properties(device).is_integrated
+
+
+def _s2d_weights(conv0: torch.nn.Conv2d, conv1: torch.nn.Conv2d) -> tuple[torch.Tensor, torch.Tensor]:
+    """`proj`'s first conv as a 3 x 3 conv over the space-to-depth input, and its second conv's weight NCHW.
+
+    The 6 x 6 stride-2 conv over 1 channel becomes `[O, 4, 3, 3]` over `pixel_unshuffle(2)` of the padded input: tap
+    `(2 i + a, 2 j + b)` goes to channel `2 a + b`, tap `(i, j)`.
+    """
+    w = conv0.weight.detach()
+    o, c = w.shape[:2]
+    assert (conv0.stride, conv0.kernel_size, conv0.padding) == ((2, 2), (6, 6), (2, 2))  # noqa: S101 - patch 8
+    w0 = w.reshape(o, c, 3, 2, 3, 2).permute(0, 1, 3, 5, 2, 4).reshape(o, c * 4, 3, 3).contiguous()
+    return w0, conv1.weight.detach().contiguous()
+
+
+def _proj01_integrated(
+    x: torch.Tensor, s2d: tuple[torch.Tensor, torch.Tensor], conv0: torch.nn.Conv2d, conv1: torch.nn.Conv2d
+) -> torch.Tensor:
+    """`proj`'s first two convs + ReLU on integrated GPUs, NCHW (Orin, 1080p, 1024 maps: all three convs 230 -> 96 ms).
+
+    cuDNN runs the 1-channel 6 x 6 stride-2 conv at 133 ms; as a stride-1 3 x 3 conv over the 2 x 2 space-to-depth of
+    the padded maps it takes 25 ms (the same products, summed in another order). The second conv is faster NCHW
+    (48 vs 74 ms channels last); the third reads channels last (14 vs 21 ms).
+    """
+    h, w = x.shape[-2:]
+    xp = F.pad(x.half(), (2, 2 + w % 2, 2, 2 + h % 2))  # even sides for the unshuffle; the extra row / column unread
+    y = torch.cudnn_convolution_relu(F.pixel_unshuffle(xp, 2), s2d[0], conv0.bias, (1, 1), (0, 0), (1, 1), 1)
+    y = y[:, :, : (h - 2) // 2 + 1, : (w - 2) // 2 + 1]
+    y = torch.cudnn_convolution_relu(
+        y, s2d[1], conv1.bias, conv1.stride, cast("tuple[int, int]", conv1.padding), (1, 1), 1
+    )
+    return y.contiguous(memory_format=torch.channels_last)
 
 
 def _broad_attention(att: BroadMultiHeadAttention, q: torch.Tensor, k: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
