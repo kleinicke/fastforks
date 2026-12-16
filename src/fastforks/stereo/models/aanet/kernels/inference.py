@@ -34,6 +34,7 @@ from fastforks.shared import cnn_kernels
 from fastforks.shared.cnn_kernels import CL
 
 from ..net.aanet import AANet
+from ..net.aggregation import AdaptiveAggregationModule
 from ..net.deform import DeformConv2d, DeformSimpleBottleneck, SimpleBottleneck
 from ..net.estimation import DisparityEstimation
 from ..net.feature import BasicBlock
@@ -230,6 +231,31 @@ def _hourglass_forward(
     return F.relu(disp + self.final_conv(x).float()).squeeze(1)
 
 
+def _aggregation_forward(self: AdaptiveAggregationModule, x: list[torch.Tensor]) -> list[torch.Tensor]:
+    """Upstream's forward; each output scale's bilinear upsamples, sums and LeakyReLU as one `upsum_act` pass.
+
+    Upstream adds the exchanges one fp16 pass at a time (with an fp16 resize each, then a LeakyReLU pass): five
+    full-size passes at the finest scale. The fused pass sums in float32 in the same order and rounds once.
+    """
+    for i, branch in enumerate(self.branches):
+        x[i] = branch(x[i])
+    if self.num_scales == 1:
+        return x
+    out = []
+    for fuse in self.fuse_layers:
+        base = fuse[0](x[0])
+        terms = [fuse[j](x[j]) for j in range(1, len(self.branches))]
+        if deform_kernels.upsum_fits(base, terms):
+            out.append(deform_kernels.upsum_act(base, terms, deform_kernels.ACT_LEAKY, self.relu.negative_slope))
+            continue
+        for t in terms:  # upstream's passes (a shape or layout the kernel does not take)
+            if t.shape[2:] != base.shape[2:]:
+                t = F.interpolate(t, size=base.shape[2:], mode="bilinear", align_corners=False)
+            base = base + t
+        out.append(self.relu(base))
+    return out
+
+
 def prepare_kernels(net: AANet, device: torch.device, *, leaky_blocks: bool = False) -> None:
     """Turn a float32 eval `net` on `device` into the kernels network (`leaky_blocks`: see the module docstring).
 
@@ -259,6 +285,8 @@ def prepare_kernels(net: AANet, device: torch.device, *, leaky_blocks: bool = Fa
             override(m, _drnet_forward)
         elif isinstance(m, HourglassRefinement):
             override(m, _hourglass_forward)
+        elif isinstance(m, AdaptiveAggregationModule) and is_base(m.relu, nn.LeakyReLU):
+            override(m, _aggregation_forward)
     cnn_kernels.prepare_generic(net, device)
 
 

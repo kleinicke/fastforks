@@ -208,3 +208,61 @@ __device__ __forceinline__ void deform_conv_body(
 
 extern "C" __global__ void __launch_bounds__(NT) deform_conv_fwd(DEFORM_ARGS) { deform_conv_body<8, 1, 8>(DEFORM_PASS); }
 extern "C" __global__ void __launch_bounds__(NT) deform_conv_fwd_n256(DEFORM_ARGS) { deform_conv_body<2, 2, 4>(DEFORM_PASS); }
+
+// AANet's adaptive cross-scale fusion for one output scale: y = act(x + up(e1) + up(e2) + up(e3)), the terms added
+// in that order in float32 and rounded to fp16 once (upstream: an fp16 bilinear upsample, an fp16 add per term and an
+// fp16 LeakyReLU, five full-size passes). Channels-last fp16 `[N, H, W, C]` x / y and `[N, hk, wk, C]` terms
+// (unused: null), C % 8 == 0; `up` is bilinear with align_corners=False (PyTorch's half-pixel source index, clamped
+// at 0; an equal-size term reads its pixel). act 0: none, 1: ReLU, 2: LeakyReLU(slope). One thread per 8 channels.
+__device__ __forceinline__ void up_add8(float* acc, const __half* e, int n, int y, int x, int H, int W, int h, int w,
+                                        int C, int c0) {
+    float sy = fmaxf((y + .5f) * (float(h) / H) - .5f, 0.f), sx = fmaxf((x + .5f) * (float(w) / W) - .5f, 0.f);
+    int y0 = int(sy), x0 = int(sx);
+    int y1 = y0 + (y0 < h - 1), x1 = x0 + (x0 < w - 1);
+    float ly = sy - y0, lx = sx - x0, hy = 1.f - ly, hx = 1.f - lx;
+    const __half* base = e + static_cast<long long>(n) * h * w * C + c0;
+    uint4 r00 = *reinterpret_cast<const uint4*>(base + (static_cast<long long>(y0) * w + x0) * C);
+    uint4 r01 = *reinterpret_cast<const uint4*>(base + (static_cast<long long>(y0) * w + x1) * C);
+    uint4 r10 = *reinterpret_cast<const uint4*>(base + (static_cast<long long>(y1) * w + x0) * C);
+    uint4 r11 = *reinterpret_cast<const uint4*>(base + (static_cast<long long>(y1) * w + x1) * C);
+    const __half* p00 = reinterpret_cast<const __half*>(&r00);
+    const __half* p01 = reinterpret_cast<const __half*>(&r01);
+    const __half* p10 = reinterpret_cast<const __half*>(&r10);
+    const __half* p11 = reinterpret_cast<const __half*>(&r11);
+#pragma unroll
+    for (int k = 0; k < 8; ++k) {
+        float v = hy * (hx * __half2float(p00[k]) + lx * __half2float(p01[k])) +
+                  ly * (hx * __half2float(p10[k]) + lx * __half2float(p11[k]));
+        acc[k] += v;
+    }
+}
+
+extern "C" __global__ void upsum_act(__half* out, const __half* x, const __half* e1, const __half* e2,
+                                     const __half* e3, int N, int H, int W, int C, int h1, int w1, int h2, int w2,
+                                     int h3, int w3, int act, float slope) {
+    long long i = static_cast<long long>(blockIdx.x) * blockDim.x + threadIdx.x;
+    int cv = C / 8;
+    long long total = static_cast<long long>(N) * H * W * cv;
+    if (i >= total) return;
+    int c0 = static_cast<int>(i % cv) * 8;
+    long long p = i / cv;
+    int xx = static_cast<int>(p % W), yy = static_cast<int>((p / W) % H), n = static_cast<int>(p / (static_cast<long long>(W) * H));
+    uint4 raw = *reinterpret_cast<const uint4*>(x + p * C + c0);
+    const __half* px = reinterpret_cast<const __half*>(&raw);
+    float acc[8];
+#pragma unroll
+    for (int k = 0; k < 8; ++k) acc[k] = __half2float(px[k]);
+    if (e1) up_add8(acc, e1, n, yy, xx, H, W, h1, w1, C, c0);
+    if (e2) up_add8(acc, e2, n, yy, xx, H, W, h2, w2, C, c0);
+    if (e3) up_add8(acc, e3, n, yy, xx, H, W, h3, w3, C, c0);
+    uint4 o;
+    __half2* po = reinterpret_cast<__half2*>(&o);
+#pragma unroll
+    for (int k = 0; k < 4; ++k) {
+        float a = acc[2 * k], b = acc[2 * k + 1];
+        if (act == 1) { a = fmaxf(a, 0.f); b = fmaxf(b, 0.f); }
+        else if (act == 2) { a = a > 0.f ? a : a * slope; b = b > 0.f ? b : b * slope; }
+        po[k] = __floats2half2_rn(a, b);
+    }
+    *reinterpret_cast<uint4*>(out + p * C + c0) = o;
+}

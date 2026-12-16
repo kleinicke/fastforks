@@ -14,7 +14,7 @@ from fastforks._core.kernels import cubin_library
 
 # p: pointer, i: int32, l: int64, f: float32 (must match the extern "C" kernel in deform_conv.cu)
 _ARGS = "pppppp" + "i" * 21 + "fi"
-SIGNATURES = {"deform_conv_fwd": _ARGS, "deform_conv_fwd_n256": _ARGS}
+SIGNATURES = {"deform_conv_fwd": _ARGS, "deform_conv_fwd_n256": _ARGS, "upsum_act": "ppppp" + "i" * 11 + "f"}
 TM, TN = 128, 128  # output pixels / channels per block (`_n256`, O > 128: 64 x 256, each pixel sampled once)
 DG_MAX = 4
 ACT_NONE, ACT_RELU = 0, 1
@@ -120,3 +120,47 @@ def deform_conv(  # noqa: PLR0913, PLR0917 - conv geometry and epilogue
             int(mask_scale is not None), float(mask_scale or 0.0), act,
         )  # fmt: skip
     return y
+
+
+UPSUM_TERMS = 3
+ACT_LEAKY = 2
+
+
+def upsum_act(x: torch.Tensor, terms: list[torch.Tensor], act: int, slope: float = 0.0) -> torch.Tensor:
+    """`act(x + up(t1) + up(t2) + ...)` in one pass: fp32 sums, one fp16 rounding.
+
+    `up` is a bilinear resize to x's size (align_corners=False), exact for a term of x's size. fp16 channels-last
+    `[N, C, H, W]` tensors with C % 8 == 0, at most `UPSUM_TERMS` terms of x's N and C. Raises ValueError otherwise
+    (the caller checks `upsum_fits` first).
+    """
+    n, c, h, w = x.shape
+    if not upsum_fits(x, terms):
+        msg = f"upsum_act: needs fp16 channels-last [N, C % 8, H, W] and <= {UPSUM_TERMS} terms, got {x.shape} + "
+        raise ValueError(msg + str([tuple(t.shape) for t in terms]))
+    out = torch.empty_like(x, memory_format=torch.channels_last)
+    sizes = [d for t in terms for d in t.shape[2:]] + [0, 0] * (UPSUM_TERMS - len(terms))
+    ptrs = [*terms, *[None] * (UPSUM_TERMS - len(terms))]
+    total = n * h * w * (c // 8)
+    load(x.device).launch(
+        "upsum_act", ((total + 255) // 256, 1, 1), (256, 1, 1), out, x, *ptrs, n, h, w, c, *sizes, act, slope
+    )
+    return out
+
+
+def upsum_fits(x: torch.Tensor, terms: list[torch.Tensor]) -> bool:
+    """Whether `upsum_act` takes `x` and `terms` (and this build has the kernel)."""
+    return (
+        "upsum_act" in load(x.device).symbols
+        and len(terms) <= UPSUM_TERMS
+        and x.dtype == torch.float16
+        and x.dim() == 4  # noqa: PLR2004 - NCHW
+        and x.shape[1] % 8 == 0
+        and all(
+            t.dtype == torch.float16
+            and t.shape[:2] == x.shape[:2]
+            and t.is_contiguous(memory_format=torch.channels_last)
+            for t in terms
+        )
+        and x.is_contiguous(memory_format=torch.channels_last)
+        and all(p.data_ptr() % 16 == 0 for p in (x, *terms))
+    )
