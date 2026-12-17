@@ -21,12 +21,13 @@ import torch
 import torch.nn.functional as F
 
 from fastforks._core.checkpoint import check_fits
+from fastforks._core.half import half_weights
 from fastforks._core.mlx_cast import to_float32, to_run_dtype
 from fastforks._core.patch import override
 from fastforks._core.tracing import fixed_onnx_shape
 from fastforks._core.upload import retain_for_cuda_graph
 from fastforks.flow._runner import Forward, Runner, encoded_pairs
-from fastforks.kernels import fastbb, flow_upsample, gmflow, gmflow_match, raft_flow
+from fastforks.kernels import fastbb, flow_upsample, gmflow, gmflow_match, raft_flow, vit_gemm
 from fastforks.shared import mlx_wrap
 from fastforks.shared.activations import InplaceGELU
 from fastforks.shared.cnn_kernels import CL
@@ -407,16 +408,19 @@ def _window_layer(
     equal regions is one attention batch.
     """
     b, n, c = source.shape
-    if groups is None:
-        q, k, v = (
-            proj(x).view(b * windows, n // windows, c)
-            for proj, x in ((layer.q_proj, inputs[0]), (layer.k_proj, inputs[1]), (layer.v_proj, inputs[1]))
-        )
-        message = _headed(q, k, v)
+    packed = getattr(layer, "packed_weight", None)
+    if packed is None:
+        q, k, v = layer.q_proj(inputs[0]), layer.k_proj(inputs[1]), layer.v_proj(inputs[1])
+    elif layer.no_ffn:
+        q, k, v = F.linear(inputs[0], packed).chunk(3, dim=-1)
     else:
-        q, k, v = (
-            proj(x) for proj, x in ((layer.q_proj, inputs[0]), (layer.k_proj, inputs[1]), (layer.v_proj, inputs[1]))
-        )
+        q = layer.q_proj(inputs[0])
+        k, v = F.linear(inputs[1], packed).chunk(2, dim=-1)
+    if groups is None:
+        # Keep the strided views of the packed projections. SDPA needs only the channels contiguous.
+        q, k, v = (x.view(b * windows, 1, n // windows, c) for x in (q, k, v))
+        message = F.scaled_dot_product_attention(q, k, v).squeeze(1)
+    else:
         if c % 8:
             v = F.pad(v, (0, -c % 8))
         message = q.new_empty((b, n, c))
@@ -444,7 +448,7 @@ def _feed_forward(
     low: torch.Tensor,
     message: torch.Tensor,
 ) -> torch.Tensor:
-    """Upstream's `source + norm2(mlp(cat(source, norm1(message))))` with `norm1` and the concatenation in fp16.
+    """The cross-attention MLP with a fused first projection and GELU.
 
     Autocast's `norm1` writes float32 that the concatenation keeps and the MLP's first projection casts back to fp16:
     `fastbb.ln_lastdim` (fp32 statistics) writes the fp16 values directly and the MLP takes `cat(low, norm1)` with
@@ -456,9 +460,14 @@ def _feed_forward(
     message = fastbb.ln_lastdim(message.contiguous(), norm.weight, norm.bias, norm.eps, bias_free=False)
     step = max(128, (2**25 // (source.shape[0] * layer.mlp[0].out_features)) // 128 * 128)
     result = torch.empty_like(source)
+    gemm = vit_gemm.load(source.device)
     for start in range(0, source.shape[1], step):
         part = slice(start, min(start + step, source.shape[1]))
-        update = layer.mlp(torch.cat((low[:, part], message[:, part]), dim=-1))
+        # Fuse the 256 -> 1024 projection with its exact GELU. The tensor cores accumulate in
+        # fp16 here. Keep the second projection and the float32 residual normalization unchanged.
+        hidden = gemm.gemm(torch.cat((low[:, part], message[:, part]), dim=-1), layer.mlp[0].weight, gelu=True)
+        update = layer.mlp[2](hidden)
+        del hidden
         if gmflow.add_layer_norm(source[:, part], update, layer.norm2, result[:, part]) is None:  # older builds
             torch.add(source[:, part], layer.norm2(update), out=result[:, part])
         del update
@@ -595,6 +604,26 @@ def _fuse_encoder(encoder: Any) -> None:  # noqa: ANN401 - a torch module, typed
     encoder.to(memory_format=CL)
 
 
+def _prepare_half(net: UniMatch) -> None:
+    """Store autocast weights once. The propagation projections still read and write float32."""
+    half_weights(net.backbone, channels_last=False)
+    half_weights(net.transformer, channels_last=False)
+    if net.reg_refine:
+        half_weights(net.refine_proj, channels_last=False)
+        half_weights(net.refine, channels_last=False)
+    else:
+        half_weights(net.upsampler, channels_last=False)
+    for layer in net.transformer.modules():
+        # Self-attention projects the same tokens three times. Cross-attention reads its query
+        # from the updated image and only the key and value share their input.
+        if isinstance(layer, TransformerLayer):
+            projections = [layer.k_proj, layer.v_proj]
+            if layer.no_ffn:
+                projections.insert(0, layer.q_proj)
+            weight = torch.cat([proj.weight.detach() for proj in projections])
+            layer.register_buffer("packed_weight", weight, persistent=False)
+
+
 class Kernels(Portable):
     """Use explicit attention heads for fused SDPA, chunked GEMMs for global matching and fuse the convex upsampling.
 
@@ -612,11 +641,13 @@ class Kernels(Portable):
         for layer in self.net.transformer.modules():
             if isinstance(layer, TransformerLayer):
                 layer.window_options = {"attention": _headed}
-                if not layer.no_ffn:
+                if not self.fp16 and not layer.no_ffn:
                     # Only GELU reads the first projection. Reuse its large token buffer for the second projection.
                     layer.mlp[1] = InplaceGELU().eval()
         override(self.net.transformer, _window_transformer)
         if self.fp16:
+            vit_gemm.load(ctx.device)
+            _prepare_half(self.net)
             _fuse_encoder(self.net.backbone)
         if ctx.params.refine:
             self.net.refine.to(memory_format=torch.channels_last)
