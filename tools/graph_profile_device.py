@@ -1,14 +1,15 @@
 """Eager vs CUDA-graph speed, memory and output parity of one model on this device (any task, the survey's inputs).
 
     python tools/graph_profile_device.py REF INPUT [--out rows.jsonl]      # INPUT as a survey row has it: 800x1344
+    python tools/graph_profile_device.py REF INPUT --layout numpy-readonly  # also: numpy, bench (default)
     python tools/graph_profile_device.py rows.jsonl --emit "Jetson Orin Nano Super"   # APPROVED entries of winners
 
 The profile of a new device: `tools/graph_profile.py` does detection on the measured desktop runtime; this runs the
 speed survey's `bench_inputs` of any task. Protocol of `tools/speed_survey.py`: first call, 4 warm-ups, median of
 5 synchronised calls, peak allocated + reserved after a reset. Both sides load as a user does (no options). The eager
-side runs first, on a host with no profile yet (its `admitted` must be false); the graph side is admitted through
+side runs first with existing device profiles disabled. The graph side is admitted through
 the real `linux_graph_defaults.allows` path, with the live workload key accepted for this process only. The row says
-whether a graph was captured at all (a runner without a graph cache runs eagerly either way), the key, the host
+how many times a graph replayed (a runner without a graph cache runs eagerly either way), the key, the host
 runtime + resources of an `APPROVED` entry, and the largest output difference (a graph replays the eager kernels:
 expect 0).
 """
@@ -18,43 +19,40 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import json
+import math
 import re
 import statistics
 import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+from unittest.mock import patch
 
 import numpy as np
 import torch
 
 import fastforks
 from fastforks._core import linux_graph_defaults as lgd
-from fastforks._core.bench import BenchSize, bench_inputs
+from fastforks._core.bench import BenchSize, bench_inputs, synthetic_image
 from fastforks._core.kernels import platform_manifest
 from fastforks.shared import cuda_graphs
+
+if TYPE_CHECKING:
+    from fastforks._core.model import Model
 
 sys.path.insert(0, str(Path(__file__).parent))
 from speed_check import SWAPPED, VIEWS
 
 WARMUP, RUNS = 4, 5
-_ADMITTED: list[bool] = []
-_allows = lgd.allows
-
-
-def _recorded(model: object, call: object = None) -> bool:
-    _ADMITTED.append(ok := _allows(model, call))  # ty: ignore[invalid-argument-type]
-    return ok
-
-
-lgd.allows = _recorded  # every request's admission, as model.py asks for it
 
 
 class _Admit(dict):
     """Every workload key is approved for every runtime (this process only); the keys asked for are kept."""
 
-    asked: list[object]
+    def __init__(self) -> None:
+        super().__init__()
+        self.asked: list[object] = []
 
     def get(self, key: object, default: object = None) -> object:  # noqa: ARG002 - dict signature
         self.asked.append(key)
@@ -69,11 +67,12 @@ class _Everything:
 def _leaves(out: Any, prefix: str = "") -> dict[str, np.ndarray]:  # noqa: ANN401 - any task's result
     """The tensors / arrays of a result, by path."""
     if isinstance(out, torch.Tensor):
-        return {prefix: out.detach().float().cpu().numpy()}
+        t = out.detach().cpu()
+        return {prefix: (t.float() if t.dtype == torch.bfloat16 else t).numpy()}
     if isinstance(out, np.ndarray):
-        return {prefix: out.astype(np.float64)}
+        return {prefix: out}
     if isinstance(out, (int, float, bool)) and not isinstance(out, str):
-        return {prefix: np.asarray(out, dtype=np.float64)}
+        return {prefix: np.asarray(out)}
     if isinstance(out, dict):
         items = out.items()
     elif isinstance(out, (list, tuple)):
@@ -90,12 +89,13 @@ def _leaves(out: Any, prefix: str = "") -> dict[str, np.ndarray]:  # noqa: ANN40
     return leaves
 
 
-def _diff(a: Any, b: Any) -> tuple[bool, float]:  # noqa: ANN401
-    la, lb = _leaves(a), _leaves(b)
-    if la.keys() != lb.keys() or any(la[k].shape != lb[k].shape for k in la):
+def _diff(la: dict[str, np.ndarray], lb: dict[str, np.ndarray]) -> tuple[bool, float]:
+    if not la or la.keys() != lb.keys() or any(la[k].shape != lb[k].shape or la[k].dtype != lb[k].dtype for k in la):
         return False, float("inf")
-    same = all(np.array_equal(la[k], lb[k], equal_nan=True) for k in la)
-    diffs = [float(np.nanmax(np.abs(la[k] - lb[k]))) for k in la if la[k].size]
+    if any(not np.isfinite(v).all() for leaves in (la, lb) for v in leaves.values()):
+        return False, float("inf")
+    same = all(np.array_equal(la[k], lb[k]) for k in la)
+    diffs = [float(np.max(np.abs(la[k].astype(np.float64) - lb[k].astype(np.float64)))) for k in la if la[k].size]
     return same, max(diffs, default=0.0)
 
 
@@ -126,10 +126,39 @@ def _graphs(model: object) -> int:
     return count
 
 
-def _side(ref: str, h: int, w: int) -> dict[str, Any]:
-    _ADMITTED.clear()
+def _side(ref: str, h: int, w: int, layout: str, admit: _Admit | None) -> dict[str, Any]:
+    # Reprofiling a shipped size must still time a genuinely eager baseline. Scope the override
+    # to this measurement so importing the tool does not instrument unrelated model calls.
+    admitted = []
+    allows = lgd.allows
+
+    def recorded(model: Model, call: object = None) -> bool:
+        admitted.append(ok := allows(model, call))
+        return ok
+
+    torch.manual_seed(0)
+    with (
+        patch.object(lgd, "APPROVED", {} if admit is None else admit),
+        patch.object(lgd, "allows", recorded),
+        cuda_graphs.count_replays() as replays,
+    ):
+        result = _measure(ref, h, w, layout)
+    return result | {"admitted": any(admitted), "replays": replays[0]}
+
+
+def _measure(ref: str, h: int, w: int, layout: str) -> dict[str, Any]:
     model = fastforks.load(ref, mode="kernels", device="cuda")
-    args, kw = bench_inputs(model, BenchSize(h, w, VIEWS.get(ref, 8)))
+    if layout == "bench":
+        args, kw = bench_inputs(model, BenchSize(h, w, VIEWS.get(ref, 8)))
+    else:
+        if model.card.task not in {"features", "classification", "detection"}:
+            msg = "NumPy profiles require a feature, classification or detection model"
+            raise ValueError(msg)
+        rgb = synthetic_image(h, w, torch.device("cpu"))[0].permute(1, 2, 0)
+        image = (rgb * 255).round().byte().contiguous().numpy()
+        if layout == "numpy-readonly":
+            image.flags.writeable = False
+        args, kw = (image,), {}
     torch.cuda.synchronize()
     t = time.perf_counter()
     model(*args, **kw)
@@ -149,7 +178,6 @@ def _side(ref: str, h: int, w: int) -> dict[str, Any]:
     out = model(*args, **kw)
     mb = 1 << 20
     row = {
-        "admitted": any(_ADMITTED),
         "ms": round(statistics.median(ts), 3),
         "ms_min": round(min(ts), 3),
         "first_call_s": round(first, 3),
@@ -204,23 +232,23 @@ def _stale(row: dict[str, Any], ids: dict[str, str], libs: dict[str, set[str]]) 
 
 
 def emit(path: str, device: str, accept: frozenset[str] = frozenset()) -> None:
-    """`_measured_graphs.py` entries of the winners in `path`: bit-identical outputs, a graph held, >= 5% faster.
+    """Emit profiles with an eager baseline, replay, matching outputs and at least 5% lower median latency.
 
-    `accept` (`REF@HxW`) admits winners whose outputs differ from the graphs-off run, after their goldens passed with
-    the graph: a runner may change its dispatch when graphs are allowed (`libnet`'s `graph_sized`: token GEMMs of at
-    most `conv_ops.LIN_GRAPH_ROWS` rows on cuBLAS, eager first call and replays alike), so bits differ by design.
-    Rows measured with a kernel build that is no longer the current one are left out and listed on stderr (re-run
-    them: the batch skips only the pairs still in the file).
+    Legacy measurements record graphs held instead of actual replay counts. For standard survey inputs,
+    `accept` can name a REF@HxW that passed its goldens despite a finite numerical difference. Some runners
+    select a different GEMM when graph replay is enabled. A stale kernel build requires a new measurement.
     """
     rows = [json.loads(line) for line in Path(path).read_text().splitlines() if line.strip()]
     rows = [r for r in rows if "error" not in r]
     ids = _build_ids()
     libs = _card_libs()
-    stale = {(r["ref"], r["input"]): _stale(r, ids, libs) for r in rows}
-    for (ref, inp), tags in sorted(stale.items()):
-        if tags:
-            print(f"stale: {ref} {inp}: {', '.join(tags)}", file=sys.stderr)
-    rows = [r for r in rows if not stale[r["ref"], r["input"]]]
+    current = []
+    for row in rows:
+        if tags := _stale(row, ids, libs):
+            print(f"stale: {row['ref']} {row['input']}: {', '.join(tags)}", file=sys.stderr)
+        else:
+            current.append(row)
+    rows = current
     runtimes = {tuple(r["runtime"]) for r in rows}
     if len(runtimes) != 1:
         msg = f"rows from {len(runtimes)} host runtimes: {sorted(runtimes)}"
@@ -229,8 +257,12 @@ def emit(path: str, device: str, accept: frozenset[str] = frozenset()) -> None:
     print("_ORIN_NANO: dict[MeasuredKey, tuple[tuple[object, ...], ...]] = {")
     for r in sorted(rows, key=lambda r: r["ref"]):
         e, g = r["eager"], r["graph"]
-        accepted = f"{r['ref']}@{r['input']}" in accept
-        if not ((r["identical"] or accepted) and g["graphs_held"] and g["admitted"] and g["ms"] <= MIN_GAIN * e["ms"]):
+        accepted = r.get("layout", "bench") == "bench" and f"{r['ref']}@{r['input']}" in accept
+        if not math.isfinite(r["max_abs_diff"]):
+            continue
+        if e["admitted"] or e.get("replays", 0) or not g.get("replays", g["graphs_held"]):
+            continue
+        if not ((r["identical"] or accepted) and g["admitted"] and g["ms"] <= MIN_GAIN * e["ms"]):
             continue
         kernels, weights = (tuple(v) for v in r["resources"])
         note = (
@@ -249,6 +281,7 @@ def main() -> None:
     ap.add_argument("ref")
     ap.add_argument("input", nargs="?")
     ap.add_argument("--out")
+    ap.add_argument("--layout", choices=("bench", "numpy", "numpy-readonly"), default="bench")
     ap.add_argument("--emit", metavar="DEVICE", help="REF is a rows file: print the APPROVED entries of its winners")
     ap.add_argument("--accept", nargs="*", default=[], help="--emit: REF@HxW winners whose goldens passed with graphs")
     a = ap.parse_args()
@@ -258,15 +291,13 @@ def main() -> None:
     h, w = (int(v) for v in a.input.split("x"))
     if a.ref in SWAPPED:
         h, w = w, h
-    torch.manual_seed(0)
-    eager = _side(a.ref, h, w)
-    e_out = eager.pop("_out")
+    eager = _side(a.ref, h, w, a.layout, None)
+    # Move the first output off the GPU before measuring the second peak.
+    e_out = _leaves(eager.pop("_out"))
     torch.cuda.empty_cache()
     admit = _Admit()
-    admit.asked = []
-    lgd.APPROVED = admit  # ty: ignore[invalid-assignment] - this process only
-    graph = _side(a.ref, h, w)
-    g_out = graph.pop("_out")
+    graph = _side(a.ref, h, w, a.layout, admit)
+    g_out = _leaves(graph.pop("_out"))
     keys = list(dict.fromkeys(repr(k) for k in admit.asked if k is not None))
     identical, max_abs = _diff(e_out, g_out)
     commit = subprocess.run(
@@ -275,6 +306,7 @@ def main() -> None:
     row = {
         "ref": a.ref,
         "input": a.input,
+        "layout": a.layout,
         "keys": keys,
         "runtime": list(graph.pop("_runtime")),
         "resources": [list(r) for r in graph.pop("_resources")],
