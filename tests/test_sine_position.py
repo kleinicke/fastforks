@@ -7,8 +7,9 @@ import math
 import pytest
 import torch
 
+from fastforks.multiview.models.vggt.net.heads.utils import create_uv_grid, position_grid_to_embed
 from fastforks.promptable_segmentation.models.sam3.net import sam3
-from fastforks.shared.sine_position import detr_position, sine_features
+from fastforks.shared.sine_position import add_uv_position_, detr_position, sine_features
 
 
 def _reference(axis: torch.Tensor, width: int = 128, temperature: float = 10000.0) -> torch.Tensor:
@@ -70,3 +71,22 @@ def test_invalid_window_grid(channels: int, splits: int) -> None:
 
     with pytest.raises(ValueError, match="Window splits"):
         window_grid(torch.zeros(2, channels, 4, 6), splits)
+
+
+@pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.gpu)])
+@pytest.mark.parametrize("coord_dtype", [torch.float16, torch.float32])
+@pytest.mark.parametrize(("h", "w"), [(1, 5), (11, 1), (23, 37)])
+@pytest.mark.parametrize("layout", [torch.contiguous_format, torch.channels_last])
+def test_uv_positions_match_dense_head(
+    device: str, coord_dtype: torch.dtype, h: int, w: int, layout: torch.memory_format
+) -> None:
+    aspect, ratio = 518 / 392, 0.13
+    dtype = torch.float16 if device == "cuda" else torch.float32
+    x = torch.randn(2, 64, h, w, dtype=dtype, device=device).contiguous(memory_format=layout)
+    grid = create_uv_grid(w, h, aspect_ratio=aspect, dtype=coord_dtype, device=x.device)
+    table = (position_grid_to_embed(grid, x.shape[1]) * ratio).to(x.dtype)
+    expected = x + table.permute(2, 0, 1)[None]
+    actual = add_uv_position_(x, aspect, ratio, coord_dtype=coord_dtype)
+    assert actual is x
+    assert actual.is_contiguous(memory_format=layout)
+    torch.testing.assert_close(actual, expected, rtol=0, atol=0)

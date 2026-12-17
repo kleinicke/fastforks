@@ -36,6 +36,7 @@ from fastforks.kernels import vggt_rotary
 from fastforks.shared import mlx_wrap
 from fastforks.shared.depth_anything_v2 import FastViT, vit_large
 from fastforks.shared.qk_affine import cached_qk_affine, qk_rotate, rotary_block
+from fastforks.shared.sine_position import add_uv_position_, eager_uv
 
 from .net.megaflow import MegaFlow, slice_expand_and_flatten
 from .net.model_utils import create_uv_grid, position_grid_to_embed, upsample_flow_with_mask
@@ -72,6 +73,8 @@ def _net(ctx: Context) -> MegaFlow:
 def _pos_embed(self: nn.Module, x: torch.Tensor, W: int, H: int, ratio: float = 0.1) -> torch.Tensor:  # noqa: N803 - upstream names
     """Upstream `FlowFeature._apply_pos_embed` with the table in fp32 and the sum in `x`'s dtype (upstream promotes)."""
     del self
+    if eager_uv(x):
+        return add_uv_position_(x, W / H, ratio, coord_dtype=torch.float32)
     pe = create_uv_grid(x.shape[-1], x.shape[-2], aspect_ratio=W / H, dtype=torch.float32, device=x.device)
     pe = position_grid_to_embed(pe, x.shape[1]) * ratio
     return x + pe.permute(2, 0, 1)[None].to(x.dtype)

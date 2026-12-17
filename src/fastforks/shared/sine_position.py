@@ -6,6 +6,9 @@ import math
 
 import torch
 
+from fastforks._core.patch import base_type
+from fastforks._core.tracing import in_onnx_export
+
 
 def sine_features(coords: torch.Tensor, width: int, temperature: float = 10000.0) -> torch.Tensor:
     """Append an even feature dimension, sharing each phase between its sine and cosine."""
@@ -54,3 +57,46 @@ def add_window_grid(features: torch.Tensor, table: torch.Tensor) -> torch.Tensor
     _, h, w = table.shape
     windows = features.unflatten(-2, (-1, h)).unflatten(-1, (-1, w))
     return (windows + table[:, None, :, None, :]).reshape_as(features).contiguous()
+
+
+def eager_uv(x: torch.Tensor) -> bool:
+    """Only reuse private head outputs during eager CUDA inference."""
+    return (
+        not torch.compiler.is_compiling()
+        and not torch.jit.is_tracing()
+        and not in_onnx_export()
+        and not torch.is_grad_enabled()
+        and x.is_cuda
+    )
+
+
+def add_uv_position_(x: torch.Tensor, aspect: float, ratio: float, *, coord_dtype: torch.dtype) -> torch.Tensor:
+    """Add VGGT-style horizontal and vertical positions to an owned BCHW projection or resize result.
+
+    The spans use the image aspect ratio even when the feature grid has a different shape.
+    Keep the original precision at each step, including MegaFlow's float32 coordinates.
+    """
+    _, channels, height, width = x.shape
+    if channels % 4:
+        msg = "UV position channels must be divisible by four"
+        raise ValueError(msg)
+    diagonal = (aspect**2 + 1.0) ** 0.5
+    rx = aspect / diagonal * (width - 1) / width
+    ry = 1.0 / diagonal * (height - 1) / height
+    u = torch.linspace(-rx, rx, width, device=x.device, dtype=coord_dtype)
+    v = torch.linspace(-ry, ry, height, device=x.device, dtype=coord_dtype)
+    steps = torch.arange(channels // 4, device=x.device, dtype=torch.float64)
+    omega = 1.0 / 100 ** (steps / (channels // 4))
+    phase = torch.cat((u, v)).double()[:, None] * omega
+    table = torch.cat((phase.sin(), phase.cos()), dim=1).float()
+    cols, rows = (table * ratio).to(x.dtype).split((width, height))
+    x[:, : channels // 2].add_(cols.t()[None, :, None, :])
+    x[:, channels // 2 :].add_(rows.t()[None, :, :, None])
+    return x
+
+
+def dpt_position(self: torch.nn.Module, x: torch.Tensor, W: int, H: int, ratio: float = 0.1) -> torch.Tensor:  # noqa: N803 - upstream names
+    """Override the VGGT and AnySplat heads' position step while retaining the original export path."""
+    if eager_uv(x):
+        return add_uv_position_(x, W / H, ratio, coord_dtype=x.dtype)
+    return base_type(self)._apply_pos_embed(self, x, W, H, ratio)  # noqa: SLF001

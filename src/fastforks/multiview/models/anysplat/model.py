@@ -36,6 +36,7 @@ from fastforks.shared import mlx_wrap
 from fastforks.shared.depth_anything_v2 import FastViT, vit_large
 from fastforks.shared.qk_affine import cached_qk_affine, norm_rotate, qk_rotate, rotary_block
 from fastforks.shared.rope2d import rope_forward
+from fastforks.shared.sine_position import dpt_position
 from fastforks.shared.unique_indices import voxel_groups
 
 from .net.heads.camera_head import CameraHead
@@ -325,6 +326,8 @@ class _Fast(_Base):
         heads: tuple[Any, ...] = (self.net.depth_head, self.net.gaussian_param_head)
         for h in heads:
             h.half().to(memory_format=torch.channels_last)
+            if ctx.device.type == "cuda":
+                override(h, dpt_position, "_apply_pos_embed")
             oc = h.scratch.output_conv2  # [3x3 conv, ReLU, 1x1 conv]: only the last 1x1 conv in fp32
             h.scratch.output_conv2 = nn.Sequential(oc[0], oc[1], _FP32Out(oc[2])).eval()
 

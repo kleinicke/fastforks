@@ -43,6 +43,7 @@ from fastforks.multiview.models.vggt.net.utils.pose_enc import pose_encoding_to_
 from fastforks.shared import mlx_wrap
 from fastforks.shared.host_blocks import StreamedModuleList
 from fastforks.shared.rope2d import rope_forward
+from fastforks.shared.sine_position import dpt_position
 
 from .net import PATCH, SPECIAL, Net
 from .params import Params
@@ -241,6 +242,8 @@ class _Fast(vggt._Fast):  # noqa: SLF001 - the VGGT fast path is this family's b
             agg.half()
             h = self.net.depth_head
             h.half().to(memory_format=torch.channels_last)
+            if ctx.device.type == "cuda":
+                override(h, dpt_position, "_apply_pos_embed")
             oc = h.scratch.output_conv2  # only the last 1x1 convolution stays in fp32
             h.scratch.output_conv2 = nn.Sequential(oc[0], oc[1], vggt._FP32Out(oc[2])).eval()  # noqa: SLF001
         self.staged = None
