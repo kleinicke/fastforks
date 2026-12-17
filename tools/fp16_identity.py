@@ -54,7 +54,8 @@ def _is_id(key: object) -> bool:
 
 def _digest(t: torch.Tensor) -> tuple[str, tuple[int, ...], str]:
     """(dtype, shape, SHA-256 of the bytes) of a tensor: a bit-exact fingerprint that needs no CPU copy of the model."""
-    b = t.detach().cpu().contiguous().reshape(-1).view(torch.uint8).numpy().tobytes()
+    # hashlib accepts the contiguous buffer directly. A bytes copy of a vocabulary table can exceed 500 MB.
+    b = t.detach().cpu().contiguous().reshape(-1).view(torch.uint8).numpy()
     return str(t.dtype), tuple(t.shape), hashlib.sha256(b).hexdigest()
 
 

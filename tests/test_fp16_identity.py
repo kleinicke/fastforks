@@ -11,6 +11,7 @@ call's outputs bit for bit. A model for which this fails must not carry `fp16` (
 from __future__ import annotations
 
 import gc
+import hashlib
 import shutil
 
 import pytest
@@ -50,7 +51,13 @@ def _loaded(ref: str, mode: str, want: dict) -> tuple[dict[str, torch.Tensor], d
     try:
         calls, _ = tg.calls_of(m, ref, want, built=tg.gpu_built(ref, mode))
         materialize(m)
-        return final_tensors(m), {k: v.detach().cpu() for k, v in calls[-1].items() if torch.is_tensor(v)}
+        outputs = {
+            f"{i}.{key}": tensor.detach().cpu()
+            for i, call in enumerate(calls)
+            for key, tensor in call.items()
+            if torch.is_tensor(tensor)
+        }
+        return final_tensors(m), outputs
     finally:
         del m
         gc.collect()
@@ -105,6 +112,17 @@ def test_float16_copy_is_bit_identical(ref, family, task, mode, tmp_path, monkey
         assert torch.equal(x.reshape(-1).view(torch.uint8), y.reshape(-1).view(torch.uint8)), (
             f"{ref} {mode}: output {k}"
         )
+
+
+def test_tensor_digest_matches_contiguous_bytes():
+    from types import SimpleNamespace  # noqa: PLC0415
+
+    values = [torch.empty(0), torch.tensor(-0.0), torch.arange(24, dtype=torch.bfloat16).reshape(4, 6).T]
+    for tensor in values:
+        model = SimpleNamespace(_runner=SimpleNamespace(table=tensor))
+        digest = final_tensors(model, digest=True)["runner.table"]
+        raw = tensor.contiguous().reshape(-1).view(torch.uint8).numpy().tobytes()
+        assert digest == (str(tensor.dtype), tuple(tensor.shape), hashlib.sha256(raw).hexdigest())
 
 
 def test_materialize_builds_lazy_runner_state_before_tensors_are_collected():
@@ -165,3 +183,21 @@ def test_cellpose_scores_do_not_depend_on_the_order_of_atomic_adds():
         want = torch.sigmoid(prob[sel].double()).mean().float()
         i = int((out["masks"][:, sel].all(1)).nonzero()[0])
         assert torch.equal(out["scores"][i], want)
+
+
+def test_identity_captures_outputs_before_and_after_plan_build(monkeypatch):
+    from types import SimpleNamespace  # noqa: PLC0415
+
+    ref = "identity-test"
+    model = SimpleNamespace(_runner=SimpleNamespace())
+    api = SimpleNamespace(load=lambda *_args, **_kwargs: model)
+    calls = [{"scores": torch.tensor([value])} for value in (0.25, 0.75)]
+    monkeypatch.setitem(tg.TASK, ref, ref)
+    monkeypatch.setitem(tg.API, ref, api)
+    monkeypatch.setattr(tg, "options", lambda *_: {})
+    monkeypatch.setattr(tg, "gpu_built", lambda *_: True)
+    monkeypatch.setattr(tg, "calls_of", lambda *_args, built: (calls if built else calls[:1], None))
+    _, outputs = _loaded(ref, "kernels", {})
+    assert set(outputs) == {"0.scores", "1.scores"}
+    for i, call in enumerate(calls):
+        assert torch.equal(outputs[f"{i}.scores"], call["scores"])
