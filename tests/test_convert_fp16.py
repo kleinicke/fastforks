@@ -131,8 +131,11 @@ def test_folded_checkpoint_has_stable_conversion_hash(tmp_path):
     assert hashes[0] == hashes[1]
 
 
-@pytest.mark.parametrize("ref", ["bioclip-text", "bioclip-2-text"])
-def test_trial_preserves_companions_and_order(tmp_path, monkeypatch, ref):
+@pytest.mark.parametrize(
+    ("ref", "index"),
+    [("bioclip-text", 1), ("bioclip-2-text", 1), ("dinov2-s-linear-ade20k", 0), ("romav1", 1)],
+)
+def test_trial_preserves_companions_and_order(tmp_path, monkeypatch, ref, index):
     from pathlib import Path  # noqa: PLC0415
 
     from fastforks._core import registry  # noqa: PLC0415
@@ -146,12 +149,14 @@ def test_trial_preserves_companions_and_order(tmp_path, monkeypatch, ref):
     monkeypatch.setattr(registry, "weights", lambda *_: files.copy())
     candidate = tmp_path / "candidate.safetensors"
     candidate.write_bytes(b"trial")
-    assert weight_file(ref) == files[1]
+    assert weight_file(ref) == files[index]
     with trial_weights(ref, candidate) as opts:
         root = Path(opts["weights"])
-        assert [(root / f.name).read_bytes() for f in files] == [b"\x00", b"trial", b"\x02", b"\x03"]
+        assert [(root / f.name).read_bytes() for f in files] == [
+            b"trial" if i == index else bytes([i]) for i in range(len(files))
+        ]
     assert not root.exists()
-    assert files[1].read_bytes() == b"\x01"
+    assert files[index].read_bytes() == bytes([index])
 
 
 def test_conversion_rejects_unflattened_torch_zip(tmp_path):

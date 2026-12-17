@@ -411,7 +411,7 @@ def weight_file(ref: str) -> Path:
     from fastforks._core import registry  # noqa: PLC0415
 
     card, variant = registry.resolve_any(ref)
-    index = fi.checkpoint_index([s.name for s in variant.weights])
+    index = fi.variant_checkpoint_index(variant)
     return registry.weights(card, variant)[index]
 
 

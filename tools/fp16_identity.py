@@ -32,6 +32,8 @@ import torch
 if TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
 
+    from fastforks._core.cards import Variant
+
 _LEAF = (
     str,
     bytes,
@@ -207,6 +209,17 @@ def checkpoint_index(names: Sequence[str]) -> int:
     return candidates[0]
 
 
+def variant_checkpoint_index(variant: Variant) -> int:
+    """A pinned copy identifies its own slot even with separate backbone and head checkpoints."""
+    pinned = [i for i, spec in enumerate(variant.weights) if spec.fp16 is not None]
+    if not pinned:
+        return checkpoint_index([spec.name for spec in variant.weights])
+    if len(pinned) != 1:
+        msg = f"{variant.ref}: expected one FP16 copy, got {len(pinned)}"
+        raise ValueError(msg)
+    return pinned[0]
+
+
 @contextlib.contextmanager
 def original_weights() -> Iterator[None]:
     """Force the CLI or test baseline to use the original even if the FP16 copy is already cached.
@@ -226,7 +239,7 @@ def original_weights() -> Iterator[None]:
 
 @contextlib.contextmanager
 def trial_weights(ref: str, weights: Path | None) -> Iterator[dict[str, str]]:
-    """Expose the trial checkpoint beside the original verified config and tokenizer through load(weights=...)."""
+    """Expose the trial checkpoint beside the other verified files through load(weights=...)."""
     from fastforks._core import registry  # noqa: PLC0415
 
     if weights is None:
@@ -238,7 +251,7 @@ def trial_weights(ref: str, weights: Path | None) -> Iterator[dict[str, str]]:
         yield {"weights": str(weights)}
         return
     names = [s.name for s in variant.weights]
-    index = checkpoint_index(names)
+    index = variant_checkpoint_index(variant)
     sources = registry.weights(card, variant)
     sources[index] = weights
     with tempfile.TemporaryDirectory() as tmp:

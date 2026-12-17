@@ -21,7 +21,7 @@ import test_golden as tg
 from fastforks._core import registry
 from fastforks._core.files import locate
 from fastforks._core.registry import WEIGHTS_PATH_ENV
-from fp16_identity import checkpoint_index, compare, final_tensors, materialize, original_weights
+from fp16_identity import compare, final_tensors, materialize, original_weights, variant_checkpoint_index
 
 WIRED = sorted(
     (v.ref, card.family, task)
@@ -82,7 +82,7 @@ def test_float16_copy_is_bit_identical(ref, family, task, mode, tmp_path, monkey
     variant = next(v for _, v in registry.cards(task).values() if v.ref == ref)
     only16 = tmp_path / "only16"
     only16.mkdir()
-    index = checkpoint_index([s.name for s in variant.weights])
+    index = variant_checkpoint_index(variant)
     assert variant.weights[index].fp16 is not None, f"{ref}: no converted checkpoint"
     expected = []
     for i, spec in enumerate(variant.weights):
