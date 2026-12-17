@@ -206,7 +206,47 @@ def _resize(r: nn.Module, device: torch.device) -> tuple | None:
     return ("conv", *_conv(r, device))
 
 
-class FusedHead:
+class Fusion:
+    """Residual convolution and projection shared by DPT heads."""
+
+    k: DptFused
+    fusion: list[tuple[Sequence[_Conv] | None, Sequence[_Conv], tuple[torch.Tensor, torch.Tensor | None]]]
+
+    def _conv(self, x: torch.Tensor, c: _Conv, **kw: Any) -> torch.Tensor:  # noqa: ANN401 - epilogue options
+        w, b, pad, stride = c
+        return self.k.conv(x, w, b, padding=pad, stride=stride, **kw)
+
+    def _residual(
+        self,
+        i: int,
+        x: torch.Tensor,
+        skip: torch.Tensor | None,
+        relu: torch.Tensor,
+    ) -> torch.Tensor:
+        """Consume the private decoder map and the skip ReLU buffer. No convolution overwrites its input.
+
+        The CUDA epilogue may write over either residual. Preserve the order (conv + skip) + x.
+        The activation is relu(skip) when a skip is present and relu(x) otherwise. Its last read
+        finishes before the next convolution writes the new activation there.
+        """
+        u1, u2, _ = self.fusion[i]
+        if skip is not None:
+            if u1 is None:
+                msg = "dpt_fused head: lateral input without a residual unit"
+                raise ValueError(msg)
+            t = self._conv(relu, u1[0], act=ACT_RELU)
+            self._conv(t, u1[1], res=skip, res2=x, y2=relu, out=x)
+            del t
+        t = self._conv(relu, u2[0], act=ACT_RELU)
+        return self._conv(t, u2[1], res=x, out=x)
+
+    def _fuse_project(self, i: int, x: torch.Tensor, skip: torch.Tensor | None, relu: torch.Tensor) -> torch.Tensor:
+        """Combine the residual units and project before changing the spatial grid."""
+        z = self._residual(i, x, skip, relu)
+        return self.k.gemm(z, *self.fusion[i][2])
+
+
+class FusedHead(Fusion):
     """The DPT head on dense NHWC fp16 tensors (see the module docstring)."""
 
     def __init__(self, head: Any, device: torch.device, k: DptFused) -> None:  # noqa: ANN401 - duck-typed DPTHead
@@ -229,7 +269,7 @@ class FusedHead:
                 msg = "dpt_fused head: unsupported fusion block options"
                 raise ValueError(msg)
             rcu = [(_conv(u.conv1, device), _conv(u.conv2, device)) for u in (f.resConfUnit1, f.resConfUnit2)]
-            self.fusion.append((rcu, _linear_1x1(f.out_conv, device)))
+            self.fusion.append((rcu[0], rcu[1], _linear_1x1(f.out_conv, device)))
         self.oc1 = _conv(s.output_conv1, device)
         oc2 = s.output_conv2
         last = oc2[2]
@@ -242,31 +282,6 @@ class FusedHead:
         self.b_last = float(last.bias.detach().float()[0])
         self.w_neg = -self.w_last
 
-    def _conv(self, x: torch.Tensor, c: _Conv, **kw: Any) -> torch.Tensor:  # noqa: ANN401 - epilogue options
-        w, b, pad, stride = c
-        return self.k.conv(x, w, b, padding=pad, stride=stride, **kw)
-
-    def _residual(
-        self,
-        i: int,
-        x: torch.Tensor,
-        skip: torch.Tensor | None,
-        relu: torch.Tensor,
-    ) -> torch.Tensor:
-        """Consume the private decoder map and the skip ReLU buffer. No convolution overwrites its input.
-
-        The CUDA epilogue may write over either residual. Preserve the order (conv + skip) + x.
-        The activation is relu(skip) when a skip is present and relu(x) otherwise. Its last read
-        finishes before the next convolution writes the new activation there.
-        """
-        (u1, u2), _ = self.fusion[i]
-        if skip is not None:
-            t = self._conv(relu, u1[0], act=ACT_RELU)
-            self._conv(t, u1[1], res=skip, res2=x, y2=relu, out=x)
-            del t
-        t = self._conv(relu, u2[0], act=ACT_RELU)
-        return self._conv(t, u2[1], res=x, out=x)
-
     def _fuse(
         self,
         i: int,
@@ -276,9 +291,7 @@ class FusedHead:
         size: tuple[int, int],
     ) -> torch.Tensor:
         """FeatureFusionBlock: `x0 (+ rcu1(x1))`, rcu2, out_conv, bilinear."""
-        _, (wo, bo) = self.fusion[i]
-        z = self._residual(i, x0, x1, relu)
-        return self.k.bilinear(self.k.gemm(z, wo, bo), size, align_corners=True)
+        return self.k.bilinear(self._fuse_project(i, x0, x1, relu), size, align_corners=True)
 
     def __call__(self, feats: list[torch.Tensor], gh: int, gw: int) -> torch.Tensor:
         """Tokens `[B, gh * gw, C]` of the 4 layers -> relative inverse depth `[B, 14 gh, 14 gw]` (fp32).

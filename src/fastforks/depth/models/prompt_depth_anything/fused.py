@@ -50,7 +50,7 @@ class PromptFusedHead(FusedHead):
     ) -> torch.Tensor:
         """FeatureFusionBlock with the prompt: `x0 (+ rcu1(x1))`, rcu2, `+ rcu_depth(prompt)`, out_conv, bilinear."""
         assert prompt is not None  # noqa: S101 - the call below always passes it
-        _, (wo, bo) = self.fusion[i]
+        _, _, (wo, bo) = self.fusion[i]
         z = self._residual(i, x0, x1, relu)
         c0, c1, c2 = self.prompt_convs[i]
         t = self._conv(self.k.bilinear(prompt, (z.shape[1], z.shape[2]), align_corners=False), c0, act=ACT_RELU)

@@ -37,6 +37,7 @@ from fastforks._core.upload import device_tensor
 from fastforks.depth._runner import Forward, Runner, scale
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cv2_resize import cv2_resize
+from fastforks.shared.depth_anything_v2.fused import Fusion, _conv, _linear_1x1, _resize
 from fastforks.shared.host_blocks import StreamedModuleList
 from fastforks.shared.patches import positioned_tokens
 from fastforks.shared.quantile import kth_smallest
@@ -560,11 +561,9 @@ def _kernel_block(blk: nn.Module, x: torch.Tensor, backbone: _FastBackbone, i: i
 
 _LARGE_TAIL_BYTES = 256 << 20
 _TAIL_STRIPE_BYTES = 96 << 20
-_FINE_FUSION_BYTES = 64 << 20
-_FINE_FUSION_STRIPE_BYTES = 48 << 20
 
 
-class _FusedHead:
+class _FusedHead(Fusion):
     """The DPT / DualDPT main branch on dense NHWC fp16 tensors with `dpt_fused` convs / GEMMs.
 
     As the DAv2 kernels head (`depth_anything_v2.fused`): projections as GEMMs on the token rows (+ the position
@@ -608,42 +607,6 @@ class _FusedHead:
             pe[..., c // 2 :].copy_(vertical.half()[None, :, None])
             self._pe[key] = pe
         return self._pe[key]
-
-    def _conv(self, x: torch.Tensor, c: tuple, **kw: Any) -> torch.Tensor:  # noqa: ANN401 - epilogue options
-        w, b, pad, stride = c
-        return self.k.conv(x, w, b, padding=pad, stride=stride, **kw)
-
-    def _fuse_project(self, i: int, x0: torch.Tensor, x1: torch.Tensor | None, r: torch.Tensor) -> torch.Tensor:
-        """Combine the residual units and project before changing the spatial grid."""
-        u1, u2, (wo, bo) = self.fusion[i]
-        if x1 is not None:
-            if u1 is None:
-                msg = "dpt_fused head: lateral input without a residual unit"
-                raise ValueError(msg)
-            t = self._conv(r, u1[0], act=ACT_RELU)
-            r = torch.empty_like(x1)
-            x0 = self._conv(t, u1[1], res=x1, res2=x0, y2=r)
-        t = self._conv(r, u2[0], act=ACT_RELU)
-        z = self._conv(t, u2[1], res=x0)
-        return self.k.gemm(z, wo, bo)
-
-    def _fine_project(self, x0: torch.Tensor, x1: torch.Tensor, r: torch.Tensor) -> torch.Tensor:
-        """Limit the finest fusion's four-convolution workspace with a four-row halo."""
-        b, h, w, c = x0.shape
-        if x0.numel() * x0.element_size() < _FINE_FUSION_BYTES:
-            return self._fuse_project(0, x0, x1, r)
-        rows = max(1, _FINE_FUSION_STRIPE_BYTES // (w * c * x0.element_size()))
-        halo = 4  # four consecutive spatial convolutions, each with one row of padding
-        out = x0.new_empty((b, h, w, self.fusion[0][2][0].shape[0]))
-        for batch in range(b):
-            for start in range(0, h, rows):
-                end = min(start + rows, h)
-                lo, hi = max(0, start - halo), min(end + halo, h)
-                inputs = (t[batch : batch + 1, lo:hi] for t in (x0, x1, r))
-                tile = self._fuse_project(0, *inputs)
-                out[batch, start:end].copy_(tile[0, start - lo : end - lo])
-                del tile
-        return out
 
     def _tail_tiles(self, small: torch.Tensor, size: tuple[int, int]) -> list[torch.Tensor]:
         """Interpolate rows at the full output scale and preserve a halo for each output convolution."""
@@ -704,7 +667,7 @@ class _FusedHead:
         p = self._fuse_project(1, p, l2, r2)
         del l2, r2
         p = k.bilinear(p, l1.shape[1:3], align_corners=True)
-        p = self._fine_project(p, l1, r1)
+        p = self._fuse_project(0, p, l1, r1)
         large = (2 * l1.shape[1], 2 * l1.shape[2])
         del l1, r1
         p = k.bilinear(p, large, align_corners=True)
@@ -787,11 +750,6 @@ from fastforks.kernels.dpt_fused import ACT_RELU, DptFused  # noqa: E402
 from fastforks.kernels.dpt_fused import load as load_dpt_fused  # noqa: E402
 from fastforks.kernels.fastbb import Flash64  # noqa: E402
 from fastforks.shared.depth_anything_v2 import flash_attention, fp16_accumulate  # noqa: E402
-from fastforks.shared.depth_anything_v2.fused import (  # noqa: E402 - shared DPT conversions
-    _conv,
-    _linear_1x1,
-    _resize,
-)
 
 RUNNERS = {
     "portable": Portable,

@@ -16,7 +16,7 @@ def test_dpt_residual_reuses_only_consumed_buffers(*, with_skip: bool) -> None:
     head.k = DptFused(device)
     channels = 64
     units = [[_conv(torch.nn.Conv2d(channels, channels, 3, padding=1), device) for _ in range(2)] for _ in range(2)]
-    head.fusion = [(units, (torch.empty(0), None))]
+    head.fusion = [(units[0], units[1], (torch.empty(0), None))]
     source = torch.randn(5, 23, 31, channels, device=device, dtype=torch.float16)
     untouched = source.clone()
     x = source[1:4]
