@@ -11,7 +11,7 @@
 | software | JetPack 6 (L4T 36.4.7), torch 2.11, CUDA 12.6 kernels, cuDNN 9.3 |
 | torch (rows) | 2.11.0 |
 | measured | 2026-12-13 to 2026-12-17 |
-| rows | 678 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
+| rows | 680 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -49,6 +49,7 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | [`hitnet-eth3d`](../models/stereo.md#hitnet) | 534 | – | 187 | 2.9x | 867 / 1902 | 623 / 754 |
 | [`hitnet-middlebury-d400`](../models/stereo.md#hitnet) | 1370 | – | 397 | 3.5x | 1701 / 3220 | 1207 / 1600 |
 | [`igev-plusplus-eth3d`](../models/stereo.md#igev_plusplus) | 7314 | – | 3109 | 2.4x | 1562 / 2122 | 963 / 1476 |
+| [`igev-plusplus-kitti12`](../models/stereo.md#igev_plusplus) | 7315 | – | 3107 | 2.4x | 1562 / 2122 | 963 / 1476 |
 | [`igev-plusplus-sceneflow`](../models/stereo.md#igev_plusplus) | 7317 | – | 3186 | 2.3x | 1562 / 2122 | 963 / 1476 |
 | [`igev-stereo-eth3d`](../models/stereo.md#igev_stereo) | 4836 | – | 2205 | 2.2x | 1205 / 1484 | 803 / 1162 |
 | [`igev-stereo-kitti12`](../models/stereo.md#igev_stereo) | 4838 | – | 2215 | 2.2x | 1205 / 1484 | 803 / 1162 |
@@ -158,8 +159,8 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | [`resnet18.tv_in1k`](../models/classification.md#resnet) | 7.22 | 2.29 | 3.2x | 38 / 74 | 35 / 98 |
 | [`shufflenet_v2_x1_0.tv_in1k`](../models/classification.md#shufflenetv2) | 17.9 | 3.15 | 5.7x | 16 / 28 | 32 / 58 |
 | [`shvit_s1.in1k`](../models/classification.md#shvit) | 29.0 (golden fail) | 2.48 | – | – | 24 / 46 |
-| [`shvit_s2.in1k`](../models/classification.md#shvit) | 29.9 | 25.3 | 1.2x | 33 / 48 | 34 / 48 |
-| [`shvit_s3.in1k`](../models/classification.md#shvit) | 31.5 | 22.4 | 1.4x | 39 / 52 | 39 / 52 |
+| [`shvit_s2.in1k`](../models/classification.md#shvit) | 29.9 | 23.4 | 1.3x | 33 / 48 | 34 / 48 |
+| [`shvit_s3.in1k`](../models/classification.md#shvit) | 31.5 | 22.7 | 1.4x | 39 / 52 | 39 / 52 |
 | [`squeezenet1_1.tv_in1k`](../models/classification.md#squeezenet) | 9.05 | 1.72 | 5.3x | 7 / 28 | 8 / 14 |
 | [`starnet_s1.in1k`](../models/classification.md#starnet) | 19.3 | 2.62 | 7.4x | 18 / 36 | 18 / 42 |
 | [`starnet_s2.in1k`](../models/classification.md#starnet) | 14.7 | 2.37 | 6.2x | 20 / 34 | 19 / 40 |
