@@ -11,7 +11,7 @@
 | software | JetPack 6 (L4T 36.4.7), torch 2.11, CUDA 12.6 kernels, cuDNN 9.3 |
 | torch (rows) | 2.11.0 |
 | measured | 2026-12-13 to 2026-12-17 |
-| rows | 702 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
+| rows | 708 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -588,6 +588,7 @@ Note: the card has no kernels mode.
 | [`hat-x4`](../models/restoration.md#hat) | 8729 | – | 6672 | – | 1.3x | 1357 / 3082 | 1033 / 1318 |
 | [`nafnet-gopro`](../models/restoration.md#nafnet) | 569 | – | 277 (golden fail) | – | – | 439 / 506 | – |
 | [`realesr-general-x4v3`](../models/restoration.md#compact) | 204 | – | 97.5 | – | 2.1x | 80 / 160 | 77 / 136 |
+| [`realesrgan-x2plus`](../models/restoration.md#realesrgan) | 818 | – | 394 | – | 2.1x | 184 / 270 | 227 / 418 |
 | [`realesrgan-x4plus`](../models/restoration.md#realesrgan) | 3110 | – | 1535 | – | 2.0x | 293 / 502 | 293 / 428 |
 | [`realesrgan-x4plus-anime-6b`](../models/restoration.md#realesrgan) | 1060 | – | 491 | – | 2.2x | 269 / 478 | 269 / 406 |
 | [`realplksr-nomoswebphoto-x4`](../models/restoration.md#realplksr) | 2098 | – | 1532 | – | 1.4x | 179 / 260 | 187 / 228 |
@@ -596,7 +597,9 @@ Note: the card has no kernels mode.
 | [`span-x2`](../models/restoration.md#span) | 102 | – | 63.3 | – | 1.6x | 487 / 550 | 182 / 190 |
 | [`span-x4`](../models/restoration.md#span) | 106 | – | 66.6 | – | 1.6x | 487 / 550 | 182 / 190 |
 | [`swin2sr-x4`](../models/restoration.md#swin2sr) | 6836 | – | 3786 | – | 1.8x | 1442 / 2766 | 1450 / 2586 |
+| [`swinir-m-x2`](../models/restoration.md#swinir) | 4650 | – | 3358 | – | 1.4x | 1168 / 1430 | 926 / 1228 |
 | [`swinir-m-x4`](../models/restoration.md#swinir) | 4822 | – | 3539 | – | 1.4x | 1169 / 2490 | 926 / 1230 |
+| [`swinir-m-x4-real`](../models/restoration.md#swinir) | 4930 | – | 3630 | – | 1.4x | 1168 / 1430 | 926 / 1228 |
 | [`uvdoc`](../models/restoration.md#uvdoc) | 22.9 | – | 8.53 | – | 2.7x | 36 / 62 | 36 / 66 |
 
 ## Volume

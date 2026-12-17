@@ -51,7 +51,7 @@ These terms apply to every device:
 - [NVIDIA A10](devices/a10-22gb.md) (cuda): 577 models, 1154 rows, measured 2026-11-07 to 2026-11-30.
 - [NVIDIA A100-SXM4-40GB](devices/a100-sxm4-40gb.md) (cuda): 116 models, 232 rows, measured 2026-11-07 to 2026-11-08.
 - [NVIDIA RTX PRO 6000](devices/rtx-pro-6000-96gb.md) (cuda): 173 models, 346 rows, measured 2026-11-08 to 2026-11-08.
-- [Jetson Orin Nano Super 8 GB](devices/jetson-orin-nano-super-8gb.md) (cuda): 351 models, 702 rows, measured 2026-12-13 to 2026-12-17.
+- [Jetson Orin Nano Super 8 GB](devices/jetson-orin-nano-super-8gb.md) (cuda): 354 models, 708 rows, measured 2026-12-13 to 2026-12-17.
 
 ### Across devices
 
@@ -702,7 +702,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | [`nafnet-sidd`](models/restoration.md#nafnet) | 423 ms · portable fp32 | 188 ms · portable fp16 | 33.5 ms · kernels fp16 | 20.9 ms · kernels fp16 | 26.1 ms · kernels fp16 | – |
 | [`real-hat-gan-x4`](models/restoration.md#hat) | 8199 ms · portable fp16 | 7476 ms · portable fp16 | 1329 ms · kernels fp16 | 385 ms · kernels fp16 | 934 ms · kernels fp16 | – |
 | [`realesr-general-x4v3`](models/restoration.md#compact) | 132 ms · portable fp16 | 96.3 ms · kernels fp16 | 24.2 ms · kernels fp16 | 6.03 ms · kernels fp16 | 19.7 ms · kernels fp16 | 97.5 ms · kernels fp16 |
-| [`realesrgan-x2plus`](models/restoration.md#realesrgan) | 557 ms · portable fp16 | 482 ms · kernels fp16 | 107 ms · kernels fp16 | 32.4 ms · portable fp16 | 101 ms · kernels fp16 | – |
+| [`realesrgan-x2plus`](models/restoration.md#realesrgan) | 557 ms · portable fp16 | 482 ms · kernels fp16 | 107 ms · kernels fp16 | 32.4 ms · portable fp16 | 101 ms · kernels fp16 | 394 ms · kernels fp16 |
 | [`realesrgan-x4plus`](models/restoration.md#realesrgan) | 2066 ms · portable fp16 | 1646 ms · kernels fp16 | 599 ms · kernels fp16 | 153 ms · kernels fp16 | 390 ms · kernels fp16 | 1535 ms · kernels fp16 |
 | [`realesrgan-x4plus-anime-6b`](models/restoration.md#realesrgan) | 690 ms · portable fp16 | 658 ms · kernels fp16 | 186 ms · kernels fp16 | 48.0 ms · kernels fp16 | 122 ms · kernels fp16 | 491 ms · kernels fp16 |
 | [`realplksr-nomoswebphoto-x4`](models/restoration.md#realplksr) | 1092 ms · portable fp16 | 903 ms · portable fp16 | 167 ms · kernels fp16 | 41.6 ms · kernels fp16 | 113 ms · kernels fp16 | 1532 ms · kernels fp16 |
@@ -717,9 +717,9 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | [`swin2sr-x4`](models/restoration.md#swin2sr) | 4690 ms · portable fp16 | 3764 ms · portable fp16 | 1056 ms · kernels fp16 | 301 ms · kernels fp16 | 663 ms · kernels fp16 | 3786 ms · kernels fp16 |
 | [`swin2sr-x4-real`](models/restoration.md#swin2sr) | 4751 ms · portable fp16 | 3849 ms · portable fp16 | 1023 ms · kernels fp16 | 301 ms · kernels fp16 | 670 ms · kernels fp16 | – |
 | [`swinir-l-x4-real`](models/restoration.md#swinir) | 7252 ms · portable fp16 | 6584 ms · portable fp16 | 1419 ms · kernels fp16 | 406 ms · kernels fp16 | 848 ms · kernels fp16 | – |
-| [`swinir-m-x2`](models/restoration.md#swinir) | 3674 ms · portable fp16 | 3091 ms · portable fp16 | 738 ms · kernels fp16 | 221 ms · kernels fp16 | 478 ms · kernels fp16 | – |
+| [`swinir-m-x2`](models/restoration.md#swinir) | 3674 ms · portable fp16 | 3091 ms · portable fp16 | 738 ms · kernels fp16 | 221 ms · kernels fp16 | 478 ms · kernels fp16 | 3358 ms · kernels fp16 |
 | [`swinir-m-x4`](models/restoration.md#swinir) | 3748 ms · portable fp16 | 3269 ms · portable fp16 | 777 ms · kernels fp16 | 233 ms · kernels fp16 | 504 ms · kernels fp16 | 3539 ms · kernels fp16 |
-| [`swinir-m-x4-real`](models/restoration.md#swinir) | 3829 ms · portable fp16 | 3382 ms · portable fp16 | 778 ms · kernels fp16 | 230 ms · kernels fp16 | 509 ms · kernels fp16 | – |
+| [`swinir-m-x4-real`](models/restoration.md#swinir) | 3829 ms · portable fp16 | 3382 ms · portable fp16 | 778 ms · kernels fp16 | 230 ms · kernels fp16 | 509 ms · kernels fp16 | 3630 ms · kernels fp16 |
 | [`uvdoc`](models/restoration.md#uvdoc) | 28.9 ms · portable fp16 | 20.1 ms · portable fp16 | – | – | – | 8.53 ms · kernels fp16 |
 
 #### Volume, 200x200
