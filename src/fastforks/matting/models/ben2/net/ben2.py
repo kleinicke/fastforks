@@ -4,7 +4,8 @@ import math
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from fastforks._core.upload import to_device  # fastforks
+from fastforks.shared.activations import InplaceGELU  # fastforks
+from fastforks.shared.sine_position import grid_features  # fastforks
 
 # fastforks: BEN2.py (PramaLLC/BEN2) inference network only: the Swin backbone is fastforks.shared.swin_v1 (upstream's
 # copy of the same code), einops rearrange -> view / permute, timm / cv2 / video / PIL helpers removed
@@ -50,12 +51,13 @@ def get_activation_fn(activation):
     raise RuntimeError(F"activation should be gelu, not {activation}.")
 
 
+# fastforks: all 13 decoder GELUs consume private InstanceNorm outputs (up to 256 MiB each).
 def make_cbr(in_dim, out_dim):
-    return nn.Sequential(nn.Conv2d(in_dim, out_dim, kernel_size=3, padding=1), nn.InstanceNorm2d(out_dim), nn.GELU())
+    return nn.Sequential(nn.Conv2d(in_dim, out_dim, kernel_size=3, padding=1), nn.InstanceNorm2d(out_dim), InplaceGELU())
 
 
 def make_cbg(in_dim, out_dim):
-    return nn.Sequential(nn.Conv2d(in_dim, out_dim, kernel_size=3, padding=1), nn.InstanceNorm2d(out_dim), nn.GELU())
+    return nn.Sequential(nn.Conv2d(in_dim, out_dim, kernel_size=3, padding=1), nn.InstanceNorm2d(out_dim), InplaceGELU())
 
 
 def rescale_to(x, scale_factor: float = 2, interpolation='nearest'):
@@ -122,27 +124,17 @@ class PositionEmbeddingSine:
         if scale is None:
             scale = 2 * math.pi
         self.scale = scale
-        self.dim_t = torch.arange(0, self.num_pos_feats, dtype=torch.float32)
 
-    def __call__(self, b, h, w, device=None):  # fastforks: built on the features' device (upstream: CPU, then moved)
-        mask = torch.zeros([b, h, w], dtype=torch.bool, device=device)
-        assert mask is not None
-        not_mask = ~mask
-        y_embed = not_mask.cumsum(dim=1, dtype=torch.float32)
-        x_embed = not_mask.cumsum(dim=2, dtype=torch.float32)
-        if self.normalize:
-            eps = 1e-6
-            y_embed = (y_embed - 0.5) / (y_embed[:, -1:, :] + eps) * self.scale
-            x_embed = (x_embed - 0.5) / (x_embed[:, :, -1:] + eps) * self.scale
+    def __call__(self, b, h, w, device=None):
+        # fastforks: no padding mask. Encode each pixel center once per axis and share the grid across images.
+        def axis(size):
+            coords = torch.arange(1, size + 1, dtype=torch.float32, device=device)
+            if self.normalize:
+                coords = (coords - 0.5) / (coords[-1:] + 1e-6) * self.scale
+            return coords
 
-        dim_t = self.temperature ** (2 * (to_device(self.dim_t, device) // 2) / self.num_pos_feats)  # fastforks: no host sync (a pageable upload syncs the host)
-        pos_x = x_embed[:, :, :, None] / dim_t
-        pos_y = y_embed[:, :, :, None] / dim_t
-
-        pos_x = torch.stack((pos_x[:, :, :, 0::2].sin(), pos_x[:, :, :, 1::2].cos()), dim=4).flatten(3)
-        pos_y = torch.stack((pos_y[:, :, :, 0::2].sin(), pos_y[:, :, :, 1::2].cos()), dim=4).flatten(3)
-
-        return torch.cat((pos_y, pos_x), dim=3).permute(0, 3, 1, 2)
+        grid = grid_features(axis(h), axis(w), self.num_pos_feats, self.temperature)
+        return grid.permute(2, 0, 1).expand(b, -1, -1, -1)
 
 
 class MCLM(nn.Module):
@@ -165,7 +157,7 @@ class MCLM(nn.Module):
         self.dropout = nn.Dropout(0.1)
         self.dropout1 = nn.Dropout(0.1)
         self.dropout2 = nn.Dropout(0.1)
-        self.activation = get_activation_fn('gelu')
+        self.activation = get_activation_fn('gelu')  # fastforks: dropout and linear only read the output, no clone
         self.pool_ratios = pool_ratios
         self.positional_encoding = PositionEmbeddingSine(num_pos_feats=d_model // 2, normalize=True)
 
@@ -201,7 +193,7 @@ class MCLM(nn.Module):
         # fastforks: need_weights=False (SDPA; upstream also computes the unused averaged attention weights)
         g_hw_b_c = g_hw_b_c + self.dropout1(self.attention[0](g_hw_b_c + g_pos, pools + p_poses, pools, need_weights=False)[0])
         g_hw_b_c = self.norm1(g_hw_b_c)
-        g_hw_b_c = g_hw_b_c + self.dropout2(self.linear2(self.dropout(self.activation(self.linear1(g_hw_b_c)).clone())))
+        g_hw_b_c = g_hw_b_c + self.dropout2(self.linear2(self.dropout(self.activation(self.linear1(g_hw_b_c)))))
         g_hw_b_c = self.norm2(g_hw_b_c)
 
         # attention between origin locs (q) & freashed glb (k,v)
@@ -216,7 +208,7 @@ class MCLM(nn.Module):
 
         l_hw_b_c = l_hw_b_c + self.dropout1(outputs_re)
         l_hw_b_c = self.norm1(l_hw_b_c)
-        l_hw_b_c = l_hw_b_c + self.dropout2(self.linear4(self.dropout(self.activation(self.linear3(l_hw_b_c)).clone())))
+        l_hw_b_c = l_hw_b_c + self.dropout2(self.linear4(self.dropout(self.activation(self.linear3(l_hw_b_c)))))
         l_hw_b_c = self.norm2(l_hw_b_c)
 
         l = torch.cat((l_hw_b_c, g_hw_b_c), 1)  # hw,b(5),c
@@ -240,7 +232,7 @@ class MCRM(nn.Module):
         self.dropout1 = nn.Dropout(0.1)
         self.dropout2 = nn.Dropout(0.1)
         self.sigmoid = nn.Sigmoid()
-        self.activation = get_activation_fn('gelu')
+        self.activation = get_activation_fn('gelu')  # fastforks: dropout and linear only read the output, no clone
         self.sal_conv = nn.Conv2d(d_model, 1, 1)
         self.pool_ratios = pool_ratios
 
@@ -272,7 +264,7 @@ class MCRM(nn.Module):
         outputs = torch.cat(outputs, 1)
         src = loc.view(4, c, -1).permute(2, 0, 1) + self.dropout1(outputs)
         src = self.norm1(src)
-        src = src + self.dropout2(self.linear4(self.dropout(self.activation(self.linear3(src)).clone())))
+        src = src + self.dropout2(self.linear4(self.dropout(self.activation(self.linear3(src)))))
         src = self.norm2(src)
         src = src.permute(1, 2, 0).reshape(4, c, h, w)  # freshed loc
         glb = glb + F.interpolate(patches2image(src), size=glb.shape[-2:], mode='nearest')  # freshed glb
@@ -317,10 +309,10 @@ class BEN_Base(nn.Module):
         self.insmask_head = nn.Sequential(
             nn.Conv2d(emb_dim, 384, kernel_size=3, padding=1),
             nn.InstanceNorm2d(384),
-            nn.GELU(),
+            InplaceGELU(),
             nn.Conv2d(384, 384, kernel_size=3, padding=1),
             nn.InstanceNorm2d(384),
-            nn.GELU(),
+            InplaceGELU(),
             nn.Conv2d(384, emb_dim, kernel_size=3, padding=1)
         )
 
@@ -329,7 +321,7 @@ class BEN_Base(nn.Module):
         self.upsample2 = make_cbg(emb_dim, emb_dim)
         self.output = nn.Sequential(nn.Conv2d(emb_dim, 1, kernel_size=3, padding=1))
 
-        # fastforks: in-place GELU / Dropout flags removed (no effect at inference)
+        # fastforks: no in-place Dropout flag (no effect at inference)
 
     # fastforks: no inference_mode / fp16 autocast decorators (the runner chooses the dtype); returns the mask logits
     # before the sigmoid
@@ -344,7 +336,7 @@ class BEN_Base(nn.Module):
         for i in range(real_batch):
             loc_batch = image2patches(x[i,:,:,:].unsqueeze(dim=0))
             inputs.append(torch.cat((loc_batch, glb_batch[i,:,:,:].unsqueeze(dim=0)), dim=0))
-        final_input = torch.cat(inputs, dim=0)
+        final_input = inputs[0] if real_batch == 1 else torch.cat(inputs, dim=0)  # fastforks: skip singleton copies
 
         features = swin_features(self.backbone, final_input)  # fastforks: self.backbone(final_input)
         del final_input, inputs, glb_batch
