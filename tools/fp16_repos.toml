@@ -764,3 +764,17 @@ licence = "Apache-2.0"
 source = "bbea5b0b3ee389849cffa7ddae89de064a90abd2b055fc5aa99aac68db324776"
 keep = ["model.head.scratch.output_conv2.2.", "model.head.scratch.sky_output_conv2.2."]
 file = { "da3metric-large-fp16.safetensors" = "e494ce9895c7bd6665a9f0b72324b74885641fbe0c36b91c2cd60243f82c165a" }
+
+[prompt-depth-anything-s-fp16]
+revision = "1d51d73fed1a6e679719e479def10a7c8660d3a0"
+licence = "Apache-2.0"
+source = "51b99fef5e3c467f3ccd12f2f4687220e7f1e88f6a07fe21f7a66adffca2af99"
+keep = ["depth_head.scratch.output_conv2.2.", "pretrained.blocks.0.attn.proj.", "pretrained.blocks.0.mlp.fc2.", "pretrained.blocks.1.attn.proj.", "pretrained.blocks.1.mlp.fc2.", "pretrained.blocks.10.attn.proj.", "pretrained.blocks.10.mlp.fc2.", "pretrained.blocks.11.attn.proj.", "pretrained.blocks.11.mlp.fc2.", "pretrained.blocks.2.attn.proj.", "pretrained.blocks.2.mlp.fc2.", "pretrained.blocks.3.attn.proj.", "pretrained.blocks.3.mlp.fc2.", "pretrained.blocks.4.attn.proj.", "pretrained.blocks.4.mlp.fc2.", "pretrained.blocks.5.attn.proj.", "pretrained.blocks.5.mlp.fc2.", "pretrained.blocks.6.attn.proj.", "pretrained.blocks.6.mlp.fc2.", "pretrained.blocks.7.attn.proj.", "pretrained.blocks.7.mlp.fc2.", "pretrained.blocks.8.attn.proj.", "pretrained.blocks.8.mlp.fc2.", "pretrained.blocks.9.attn.proj.", "pretrained.blocks.9.mlp.fc2."]
+file = { "prompt-depth-anything-s-fp16.safetensors" = "9680a5b4adf045f63e9337d20813505b99a7e67707a969e0011415171da36608" }
+
+[vitpose-plus-huge-fp16]
+revision = "9e047bb256e17fd881e7d87bd0db83cdc3cfdcb3"
+licence = "Apache-2.0"
+source = "0ecb49f1ab0b18cc2f18446b8100442cec88bd99dd53779ad5a7f8c71aa08506"
+keep = ["head."]
+file = { "vitpose-plus-huge-fp16.safetensors" = "174f30006b266ead4a521f93e63c29ba1630a0ee18054604f38de4f95f1d1da2" }
