@@ -1395,3 +1395,19 @@ licence = "MIT"
 source = "c0b2fe11dfecee6f2f1f315f466946e96f4e94813f3f6d660ff3747b83c28cc9"
 keep = ["model.task_encoder.", "model.transformer_module.decoder.query_transformer."]
 file = { "oneformer-swinl-ade20k-fp16.safetensors" = "a57bed793a118b99977b76d60c9d9c9b48748c2310f5162453861f6b33f7e1f9" }
+
+[detr-r50-coco-fp16]
+revision = "fdf4695fb62c2d3cf32954ce61f548e4ce0d48d2"
+licence = "Apache-2.0"
+source = "e632da11ec76ae67bac2f8579fbed3724e08dead7d200ca13e019b197784eadc"
+keep = ["bbox_embed.", "class_embed."]
+folded = 53
+file = { "detr-r50-coco-fp16.safetensors" = "c54ece870302eef0820c31019e2dfd2dcfbb276e5bcb4f94d5dbe0e64e2fcefb" }
+
+[detr-r101-coco-fp16]
+revision = "bf224d502b4d2d8afd2d1eca899fc50793795461"
+licence = "Apache-2.0"
+source = "2c7b67e52d2e687cefa3c4a5e701a148664159c96725c62984600d2d9d5c4104"
+keep = ["bbox_embed.", "class_embed."]
+folded = 104
+file = { "detr-r101-coco-fp16.safetensors" = "13f221d4f4836bf2b3912272749718bdf5db28b52d9e8355b0b176d544083523" }

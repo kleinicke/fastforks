@@ -59,10 +59,10 @@ venue = "ECCV 2020"
 id = "detr-r50-coco"
 revision = 1
 params = { blocks = [3, 4, 6, 3] }
-weights = [{ name = "detr-r50-e632da11.pth", size = 166618694, sha256 = "e632da11ec76ae67bac2f8579fbed3724e08dead7d200ca13e019b197784eadc", url = "https://dl.fbaipublicfiles.com/detr/detr-r50-e632da11.pth" }]
+weights = [{ name = "detr-r50-e632da11.pth", size = 166618694, sha256 = "e632da11ec76ae67bac2f8579fbed3724e08dead7d200ca13e019b197784eadc", url = "https://dl.fbaipublicfiles.com/detr/detr-r50-e632da11.pth", fp16 = { name = "detr-r50-coco-fp16.safetensors", size = 83678952, sha256 = "c54ece870302eef0820c31019e2dfd2dcfbb276e5bcb4f94d5dbe0e64e2fcefb", url = "https://huggingface.co/fastforks/detr-r50-coco-fp16/resolve/fdf4695fb62c2d3cf32954ce61f548e4ce0d48d2/detr-r50-coco-fp16.safetensors" } }]
 
 [[variants]]
 id = "detr-r101-coco"
 revision = 1
 params = { blocks = [3, 4, 23, 3] }
-weights = [{ name = "detr-r101-2c7b67e5.pth", size = 242846568, sha256 = "2c7b67e52d2e687cefa3c4a5e701a148664159c96725c62984600d2d9d5c4104", url = "https://dl.fbaipublicfiles.com/detr/detr-r101-2c7b67e5.pth" }]
+weights = [{ name = "detr-r101-2c7b67e5.pth", size = 242846568, sha256 = "2c7b67e52d2e687cefa3c4a5e701a148664159c96725c62984600d2d9d5c4104", url = "https://dl.fbaipublicfiles.com/detr/detr-r101-2c7b67e5.pth", fp16 = { name = "detr-r101-coco-fp16.safetensors", size = 121676152, sha256 = "13f221d4f4836bf2b3912272749718bdf5db28b52d9e8355b0b176d544083523", url = "https://huggingface.co/fastforks/detr-r101-coco-fp16/resolve/bf224d502b4d2d8afd2d1eca899fc50793795461/detr-r101-coco-fp16.safetensors" } }]
