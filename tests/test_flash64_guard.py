@@ -177,6 +177,28 @@ def test_unknown_variant_raises():
         Flash64("hf")
 
 
+def test_flash_tile_preserves_short_and_fp32_workloads(monkeypatch):
+    device = torch.device("cuda", 0)
+    monkeypatch.setattr(fastbb, "_wide_rows", lambda _device: 3 * 128 * 36)
+    assert fastbb._flash_tile(device, "hh", 512, 32) == 1
+    assert fastbb._flash_tile(device, "hh", 2303, 6) == 1
+    assert fastbb._flash_tile(device, "hh", 2304, 6) == 2
+    assert fastbb._flash_tile(device, "fh", 1797, 12) == 2
+    assert fastbb._flash_tile(device, "ff", 1797, 12) == 1
+    assert fastbb._flash_tile(device, "ff", 2304, 16) == 2
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("variant", ["hh", "fh"])
+def test_flash_query_tiles_are_exact_on_packed_inputs(variant, monkeypatch):
+    gen = torch.Generator(device="cuda").manual_seed(7)
+    q, k, v = torch.randn(2, 1153, 3, 6, 64, generator=gen, device="cuda", dtype=torch.float16).unbind(2)
+    monkeypatch.setattr(fastbb, "_flash_tile", lambda *_args: 1)
+    expected = Flash64._run(variant, q, k, v, 0.125)
+    monkeypatch.setattr(fastbb, "_flash_tile", lambda *_args: 2)
+    assert torch.equal(Flash64._run(variant, q, k, v, 0.125), expected)
+
+
 def test_no_family_launches_flash64_directly():
     """Every caller gets the guard: the kernel names appear in `kernels/fastbb` only."""
     own = SRC / "kernels" / "fastbb" / "__init__.py"
