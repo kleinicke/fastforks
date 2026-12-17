@@ -1304,3 +1304,17 @@ licence = "Apache-2.0"
 source = "e1a6c385d62bf005ded91a54d5ec55c985cfc4103ef89c08d90f39f04934c343"
 keep = ["mask_decoder.", "prompt_encoder."]
 file = { "sam-hq-vit-l-fp16.safetensors" = "29633b78ba47846d0c8e9bcc9327b9dc02d1e4220ac0186965102300bb246d33" }
+
+[sam-vit-h-fp16]
+revision = "a4c5458ea932bf7125504d8916cb1a10183a59df"
+licence = "Apache-2.0"
+source = "a7bf3b02f3ebf1267aba913ff637d9a2d5c33d3173bb679e46d9f338c26f262e"
+keep = ["mask_decoder.", "prompt_encoder."]
+file = { "sam-vit-h-fp16.safetensors" = "4745a3abec96cd1adbe591610ca8f85705272021d88a23698190829cb240565e" }
+
+[sam-hq-vit-h-fp16]
+revision = "86f0a8e4fee6acacc54a915fe66cd31a8faca207"
+licence = "Apache-2.0"
+source = "a7ac14a085326d9fa6199c8c698c4f0e7280afdbb974d2c4660ec60877b45e35"
+keep = ["mask_decoder.", "prompt_encoder."]
+file = { "sam-hq-vit-h-fp16.safetensors" = "bfdb1257e1cce4ce11803ef27a24a696401da5fb97491de996928aa43a6aa311" }

@@ -63,4 +63,4 @@ weights = [{ name = "sam_vit_l_0b3195.pth", size = 1249524607, sha256 = "3adcc43
 id = "sam-vit-h"
 revision = 1
 params = { embed_dim = 1280, depth = 32, num_heads = 16 }
-weights = [{ name = "sam_vit_h_4b8939.pth", size = 2564550879, sha256 = "a7bf3b02f3ebf1267aba913ff637d9a2d5c33d3173bb679e46d9f338c26f262e", url = "https://dl.fbaipublicfiles.com/segment_anything/sam_vit_h_4b8939.pth" }]
+weights = [{ name = "sam_vit_h_4b8939.pth", size = 2564550879, sha256 = "a7bf3b02f3ebf1267aba913ff637d9a2d5c33d3173bb679e46d9f338c26f262e", url = "https://dl.fbaipublicfiles.com/segment_anything/sam_vit_h_4b8939.pth", fp16 = { name = "sam-vit-h-fp16.safetensors", size = 1302337080, sha256 = "4745a3abec96cd1adbe591610ca8f85705272021d88a23698190829cb240565e", url = "https://huggingface.co/fastforks/sam-vit-h-fp16/resolve/a4c5458ea932bf7125504d8916cb1a10183a59df/sam-vit-h-fp16.safetensors" } }]
