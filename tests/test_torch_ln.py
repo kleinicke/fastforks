@@ -1,5 +1,7 @@
 """`torch_ln` (fp16 LayerNorm, one warp a row) gives the same bits as `F.layer_norm`."""
 
+from unittest.mock import Mock
+
 import pytest
 import torch
 import torch.nn.functional as F
@@ -21,7 +23,30 @@ def test_layer_norm_bit_equal(c: int) -> None:
     for scale, shift in ((1.0, 0.0), (300.0, -100.0)):
         x = (torch.randn(2, 67, c, device="cuda", generator=rng) * scale + shift).half()
         assert torch_ln.supported(x, w, b)
-        assert torch.equal(torch_ln.norm(x, w, b, 1e-6), F.layer_norm(x, (c,), w, b, 1e-6))
+        assert torch.equal(torch_ln.layer_norm(x, w, b, 1e-6), F.layer_norm(x, (c,), w, b, 1e-6))
+
+
+@pytest.mark.gpu
+def test_short_eager_norm_dispatch(monkeypatch: pytest.MonkeyPatch) -> None:
+    x = torch.randn(513, 768, device="cuda", dtype=torch.float16)
+    w, b = torch.ones_like(x[0]), torch.zeros_like(x[0])
+    kernel = Mock(return_value=x)
+    monkeypatch.setattr(torch_ln, "layer_norm", kernel)
+    monkeypatch.setattr(torch_ln, "_eager_limit", lambda _device: 384 * 1024)
+
+    short = x[:-1]
+    assert torch.equal(torch_ln.norm(short, w, b, 1e-6), torch_ln.reference(short, w, b, 1e-6))
+    kernel.assert_not_called()
+    torch_ln.norm(x, w, b, 1e-6)
+    kernel.assert_called_once_with(x, w, b, 1e-6)
+    kernel.reset_mock()
+    with torch.autocast("cuda"):
+        torch_ln.norm(short, w, b, 1e-6)
+    kernel.assert_called_once_with(short, w, b, 1e-6)
+    kernel.reset_mock()
+    monkeypatch.setattr(torch.cuda, "is_current_stream_capturing", lambda: True)
+    torch_ln.norm(short, w, b, 1e-6)
+    kernel.assert_called_once_with(short, w, b, 1e-6)
 
 
 @pytest.mark.gpu

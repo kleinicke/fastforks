@@ -7,6 +7,7 @@ same bits) and reads the row once.
 
 from __future__ import annotations
 
+from functools import cache
 from pathlib import Path
 from typing import cast
 
@@ -23,7 +24,7 @@ _ROWS = 4  # fixed: warps (rows) per 128-thread block
 
 
 def supported(x: torch.Tensor, weight: torch.Tensor | None, bias: torch.Tensor | None) -> bool:
-    """Whether `layer_norm(x, weight, bias)` takes this kernel (else PyTorch's)."""
+    """Whether the custom kernel can normalize these tensors."""
     c = x.shape[-1] if x.ndim else 0
     return (
         x.is_cuda
@@ -58,8 +59,22 @@ def reference(x: torch.Tensor, weight: torch.Tensor | None, bias: torch.Tensor |
     return F.layer_norm(x, x.shape[-1:], weight, bias, eps)
 
 
+@cache
+def _eager_limit(device: torch.device) -> int:
+    # On SM120, dispatching through ATen saves host time on small eager ViT grids.
+    # Larger grids benefit from the single read, as do graphs with no per-op launch overhead.
+    return 384 * 1024 if torch.cuda.get_device_capability(device) == (12, 0) else 0
+
+
 def norm(x: torch.Tensor, weight: torch.Tensor | None, bias: torch.Tensor | None, eps: float) -> torch.Tensor:
-    """`F.layer_norm` over the last dim: this kernel when `supported`, else PyTorch's (same bits either way)."""
+    """Last-dimension LayerNorm. Use PyTorch directly for short eager inputs on measured devices."""
+    if (
+        x.is_cuda
+        and x.numel() <= _eager_limit(x.device)
+        and not torch.is_autocast_enabled()  # native LayerNorm can promote fp16 to fp32
+        and not torch.cuda.is_current_stream_capturing()
+    ):
+        return reference(x, weight, bias, eps)
     if supported(x, weight, bias):
         return layer_norm(x, cast("torch.Tensor", weight), cast("torch.Tensor", bias), eps)
     return reference(x, weight, bias, eps)
@@ -95,7 +110,7 @@ def patch(root: object) -> int:
             for mod in obj.modules():
                 seen.add(id(mod))
                 plain = _plain(base_type(mod), mod) and not hasattr(type(mod), "_fastforks_base")  # no override
-                if plain and len(mod.normalized_shape) == 1:
+                if plain and len(cast("nn.LayerNorm", mod).normalized_shape) == 1:
                     override(mod, _forward)
                     count += 1
                 if getattr(mod, "_ln2_w", None) is not None:  # folded norm2 of a fused ViT block
