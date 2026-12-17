@@ -24,9 +24,9 @@ import torch.nn.functional as F
 from fastforks._core.errors import BackendUnavailableError
 from fastforks.kernels import flash_hacc, sr_norm, window_norm
 from fastforks.kernels.dpt_fused import ACT_GELU
+from fastforks.shared.sam2.net.backbone_utils import window_partition, window_unpartition
 
 from .fast import Neck, neck, pos_embed
-from .net.backbone_utils import window_partition, window_unpartition
 
 if TYPE_CHECKING:
     from fastforks.kernels.dpt_fused import DptFused

@@ -12,7 +12,7 @@ from fastforks.kernels import flash_hacc
 from fastforks.promptable_segmentation.models.sam2.fast import prepare
 from fastforks.promptable_segmentation.models.sam2.fused import _pool
 from fastforks.promptable_segmentation.models.sam2.model import _attention_math
-from fastforks.promptable_segmentation.models.sam2.net.transformer import Attention
+from fastforks.shared.sam2.net.transformer import Attention
 
 
 @pytest.mark.parametrize("variant", model_card("sam2.1-hiera-tiny").variants, ids=lambda v: v.id)

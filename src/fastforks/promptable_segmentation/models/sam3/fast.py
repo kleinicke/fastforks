@@ -6,13 +6,15 @@
   bias + GELU epilogue (the GELU implementation follows the existing dpt_fused device policy). The pairwise RoPE
   layout becomes the epilogue's half-split one by reordering each q / k head's weight rows (evens, then odds): q . k
   is unchanged by the same permutation of both, v keeps its order.
-- neck: the transposed and plain convolutions channels-last on `cudnn_hacc` (fp16 accumulation)
+- neck: channels-last fp16 convolutions. On measured devices the non-overlapping upsamplers and pointwise
+  projections use `dpt_fused` GEMMs, leaving the 3 x 3 convolutions on `cudnn_hacc`.
 
 Input: the normalised `[1, 3, 1008, 1008]` image; output: the three neck levels in float16 (channels-last).
 """
 
 from __future__ import annotations
 
+import sys
 from collections import deque
 from typing import TYPE_CHECKING, cast
 
@@ -22,7 +24,7 @@ import torch.nn.functional as F
 from fastforks._core.errors import BackendUnavailableError
 from fastforks._core.half import fp16_accumulate, fp32_accumulate
 from fastforks.kernels import cudnn_hacc, fastbb, sam3_fpn, sam3_tracker, torch_ln, vit_gemm
-from fastforks.kernels.dpt_fused import DptFused
+from fastforks.kernels.dpt_fused import DptFused, shuffle_weights
 from fastforks.shared.host_blocks import HostBlocks
 from fastforks.shared.patches import patch_rows
 
@@ -114,6 +116,7 @@ class FastEncoder:
         ln = vit.layer_norm
         self.ln_pre = (ln.weight.detach().half().to(device), ln.bias.detach().half().to(device), ln.eps)
         self.ropes = {window: _rope_table(window, 1.0, device), 0: _rope_table(GRID, window / GRID, device)}
+        self.shuffle_neck = sys.platform == "linux" and torch.cuda.get_device_capability(device) == (12, 0)
         self.neck = [self._fpn(f, device) for f in cast("list[FpnLayer]", list(enc.neck.fpn_layers))]
 
     @staticmethod
@@ -139,19 +142,29 @@ class FastEncoder:
             "fc2_b": h(m.fc2.bias),
         }
 
-    @staticmethod
-    def _fpn(f: FpnLayer, device: torch.device) -> list[tuple[str, torch.Tensor, torch.Tensor]]:
+    def _fpn(self, f: FpnLayer, device: torch.device) -> list[tuple[str, torch.Tensor, torch.Tensor]]:
         cl = torch.channels_last
         ops = []
         for layer in f.scale_layers:
             if isinstance(layer, torch.nn.ConvTranspose2d):
+                if self.shuffle_neck:
+                    rows, bias, scale = shuffle_weights(layer, device)
+                    if bias is None or scale != 2:  # noqa: PLR2004 - fixed SAM pyramid step
+                        msg = "SAM 3 expects a biased 2x upsampler"
+                        raise BackendUnavailableError(msg)
+                    ops.append(("shuffle", rows, bias))
+                    continue
                 w = layer.weight.detach().half().to(device, memory_format=cl)
                 ops.append(("deconv", w, _bias(layer).half().to(device).view(1, -1, 1, 1)))
             else:
                 ops.append(("gelu", torch.empty(0), torch.empty(0)))
         for conv in (f.proj1, f.proj2):
             w = conv.weight.detach().half().to(device, memory_format=cl)
-            ops.append(("conv", w, _bias(conv).half().to(device)))
+            bias = _bias(conv).half().to(device)
+            if self.shuffle_neck and conv.kernel_size == (1, 1):
+                ops.append(("linear", w.flatten(1), bias))
+            else:
+                ops.append(("conv", w, bias))
         return ops
 
     def _weights(self) -> Iterator[dict[str, torch.Tensor]]:
@@ -213,10 +226,14 @@ class FastEncoder:
             x = unpart(x)
         return x.view(batch, h, w, c)
 
-    @staticmethod
-    def _level(ops: list[tuple[str, torch.Tensor, torch.Tensor]], x: torch.Tensor) -> torch.Tensor:
+    def _level(self, ops: list[tuple[str, torch.Tensor, torch.Tensor]], x: torch.Tensor) -> torch.Tensor:
         for kind, w, b in ops:
-            if kind == "deconv":
+            if kind in ("shuffle", "linear"):
+                shuffle = (x.shape[2], x.shape[3], 2, 2) if kind == "shuffle" else None
+                rows = x.permute(0, 2, 3, 1).contiguous()
+                x = self.fused.gemm(rows, w, b, shuffle=shuffle).permute(0, 3, 1, 2)
+                del rows
+            elif kind == "deconv":
                 x = cudnn_hacc.deconv_half_acc(x, w, (0, 0), (2, 2)).add_(b)
             elif kind == "gelu":
                 x = F.gelu(x)

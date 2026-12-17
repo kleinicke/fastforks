@@ -39,19 +39,18 @@ from PIL import Image
 from fastforks._core.checkpoint import load_strict
 from fastforks.shared import box_kalman
 from fastforks.shared.host_copies import to_device
+from fastforks.shared.sam2.net.memory_attention import MemoryAttention, MemoryAttentionLayer
+from fastforks.shared.sam2.net.memory_encoder import CXBlock, Fuser, MaskDownSampler, MemoryEncoder
+from fastforks.shared.sam2.net.position_encoding import PositionEmbeddingSine
+from fastforks.shared.sam2.net.sam2_utils import MLP, get_1d_sine_pe
+from fastforks.shared.sam2.net.transformer import Attention, RoPEAttention
 from fastforks.shared.spatial_rope import rotate_projection_, spatial_attention
-
-from .net.memory_attention import MemoryAttention, MemoryAttentionLayer
-from .net.memory_encoder import CXBlock, Fuser, MaskDownSampler, MemoryEncoder
-from .net.position_encoding import PositionEmbeddingSine
-from .net.sam2_utils import MLP, get_1d_sine_pe
-from .net.transformer import Attention, RoPEAttention
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
 
-    from .net.mask_decoder import MaskDecoder
-    from .net.prompt_encoder import PromptEncoder
+    from fastforks.shared.sam2.net.mask_decoder import MaskDecoder
+    from fastforks.shared.sam2.net.prompt_encoder import PromptEncoder
 
 DIM = 256  # fixed: SAM 2's hidden width (all released checkpoints)
 MEM_DIM = 64  # fixed: memory feature width

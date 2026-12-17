@@ -218,7 +218,7 @@ Each family's kernels backend needs these libraries; `fastforks env` shows wheth
 | `swin_attn` | ben2, birefnet, inspyrenet |
 | `swin_mlp` | drct, hat, swin2sr, swinir |
 | `tapnext_state` | tapnext |
-| `torch_ln` | bioclip, bridgedepth, clip, depth_anything_3 (linux:sm_120), depth_anything_v2, dinov2, dinov3 (linux:sm_120), flexglue, grounding_dino, lwdetr, nmrf, rfdetr, rfdetr_keypoint, sapiens, segformer, siglip2, vitpose |
+| `torch_ln` | bioclip, bridgedepth, clip, depth_anything_3 (linux:sm_120), depth_anything_v2, dinov2, dinov3 (linux:sm_120), flexglue, grounding_dino, lwdetr, nmrf, rfdetr, rfdetr_keypoint, sam3 (linux:sm_120), sapiens, segformer, siglip2, vitpose |
 | `torch_resize` | bioclip (linux:sm_120), clip (linux:sm_120), detr, dinov2 (linux:sm_120), dinov3 (linux:sm_120), isnet, mobilenetv2 (linux:sm_120), perception_encoder (linux:sm_120), resnet (linux:sm_120), siglip2 (linux:sm_120), vit (linux:sm_120) |
 | `triposr_ops` | triposr |
 | `vggt_omega` | vggt_omega |

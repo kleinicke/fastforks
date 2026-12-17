@@ -107,11 +107,11 @@ def test_ema_vfi_exports_share_no_fake_tensor():
 
 def test_position_encodings_cache_no_fake_tensor():
     """SAM 2's and RF-DETR's sine position caches (keyed by the feature map's shape)."""
-    from fastforks.promptable_segmentation.models.sam2.net.position_encoding import (  # noqa: PLC0415
-        PositionEmbeddingSine as Sam2Sine,
-    )
     from fastforks.shared.rfdetr.net.models.position_encoding import PositionEmbeddingSine  # noqa: PLC0415
     from fastforks.shared.rfdetr.net.utilities.tensors import NestedTensor  # noqa: PLC0415
+    from fastforks.shared.sam2.net.position_encoding import (  # noqa: PLC0415
+        PositionEmbeddingSine as Sam2Sine,
+    )
 
     sam2, rfdetr = Sam2Sine(32, warmup_cache=False).eval(), PositionEmbeddingSine(16, normalize=True).eval()
     x = torch.randn(1, 8, H, W)

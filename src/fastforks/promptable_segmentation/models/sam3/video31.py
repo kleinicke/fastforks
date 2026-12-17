@@ -9,7 +9,7 @@ import torch
 import torch.nn.functional as F
 
 from fastforks._core.upload import device_tensor
-from fastforks.promptable_segmentation.models.sam2.net.position_encoding import compute_axial_cis
+from fastforks.shared.sam2.net.position_encoding import compute_axial_cis
 
 from .net.multiplex import HEADS, SLOTS, MultiplexTrackerModel, non_overlap
 from .net.sam3 import grid_position_encoding

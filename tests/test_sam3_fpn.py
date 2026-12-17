@@ -8,9 +8,10 @@ import torch
 import torch.nn.functional as F
 
 from fastforks.kernels import cudnn_hacc, sam3_fpn
+from fastforks.kernels.dpt_fused import DptFused
 from fastforks.promptable_segmentation.models.sam3 import model as sam3_model
-from fastforks.promptable_segmentation.models.sam3.fast import pixel_decode
-from fastforks.promptable_segmentation.models.sam3.net.sam3 import PixelDecoder
+from fastforks.promptable_segmentation.models.sam3.fast import FastEncoder, pixel_decode
+from fastforks.promptable_segmentation.models.sam3.net.sam3 import FpnLayer, PixelDecoder
 
 pytestmark = pytest.mark.gpu
 
@@ -98,3 +99,29 @@ def test_portable_binary_masks_keep_group_boundaries_exact(dtype: torch.dtype, m
     runner = object.__new__(sam3_model.Portable)
     expected = F.interpolate(src, size, mode="bilinear", align_corners=False) > 0
     assert torch.equal(runner.binary_masks(src, size), expected)
+
+
+@pytest.mark.parametrize("scale", [1, 2, 4])
+@torch.inference_mode()
+def test_shuffle_level_matches_neck(scale: int) -> None:
+    """Compare packed offsets and both pointwise and spatial stages on a rectangular batched grid."""
+    device = torch.device("cuda")
+    enc = FastEncoder.__new__(FastEncoder)
+    enc.fused = DptFused(device)
+    layer = FpnLayer(256, 64, scale)
+    # Single nonzero per output keeps the two half-accumulation orders exact across cuDNN versions.
+    for conv in layer.modules():
+        if isinstance(conv, torch.nn.ConvTranspose2d):
+            conv.weight.zero_()
+            conv.weight[0].uniform_(-1, 1)
+        elif isinstance(conv, torch.nn.Conv2d):
+            conv.weight.zero_()
+            conv.weight[:, 0, 0, 0].uniform_(-1, 1)
+    x = torch.randn(2, 256, 9, 13, dtype=torch.float16, device=device).contiguous(memory_format=torch.channels_last)
+    enc.shuffle_neck = False
+    expected = enc._level(enc._fpn(layer, device), x)
+    enc.shuffle_neck = True
+    ops = enc._fpn(layer, device)
+    assert [op[0] for op in ops][-2:] == ["linear", "conv"]
+    assert sum(op[0] == "shuffle" for op in ops) == scale.bit_length() - 1
+    torch.testing.assert_close(enc._level(ops, x), expected, atol=0, rtol=0, check_stride=True)

@@ -3,7 +3,7 @@ name = "Segment Anything 3 (SAM 3), image + video tracker"
 summary = "SAM 3 and SAM 3.1 segment matching instances in an image from text and positive or negative exemplar boxes. They return boxes, scores and masks. They share a vision transformer, a feature pyramid, a CLIP text encoder, a geometry encoder, a DETR encoder and decoder with a presence token, and a mask decoder. On PyTorch, `video` tracks objects prompted on the first frame with points, boxes or masks. SAM 3.1 groups up to 16 mask-prompted objects per memory bank. Its `concept_video` method tracks text matches and finds new instances that enter later. Use `get_video_embeddings` to reuse the image encoder across prompts on the same clip. The portable `module()` exports the image encoder. On MLX, SAM 3 supports image prompts and video tracking."
 tier = "stable"
 outputs = ["boxes", "scores", "masks"]  # the `ConceptSegmentationResult` fields
-uses = ["activations", "clip_tokenizer", "cuda_graphs", "frame_prefetch", "host_blocks", "host_copies", "mlx_pil", "mlx_resize", "mlx_weights", "mlx_wrap", "patches", "pil_resize", "sine_position", "spatial_rope", "text_cache", "torch_cpu_np"]  # fastforks.shared modules this family imports
+uses = ["activations", "clip_tokenizer", "cuda_graphs", "frame_prefetch", "host_blocks", "host_copies", "mlx_pil", "mlx_resize", "mlx_weights", "mlx_wrap", "patches", "pil_resize", "sam2", "sine_position", "spatial_rope", "text_cache", "torch_cpu_np"]  # fastforks.shared modules this family imports
 licence_notes = [
   "The weights use Meta's SAM License, not Apache-2.0; its terms were not re-checked here.",
 ]
@@ -49,7 +49,8 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["fastbb", "cudnn_hacc", "dpt_fused", "sam3_fpn", "sam3_tracker", "sam3_resize", "vit_gemm"]
+kernels = ["fastbb", "cudnn_hacc", "dpt_fused", "sam3_fpn", "sam3_tracker", "sam3_resize", "torch_ln", "vit_gemm"]
+kernel_targets = { torch_ln = ["linux:sm_120"] }
 
 [[papers]]
 title = "SAM 3: Segment Anything with Concepts"

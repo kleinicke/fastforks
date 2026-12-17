@@ -583,7 +583,7 @@ Warm inference time and peak reserved GPU memory for the same input with both se
 - Training data: the SA-Co data engine's image and video annotations plus public and internal datasets per the paper; not released as one dataset
 - Licence note: The weights use Meta's SAM License, not Apache-2.0; its terms were not re-checked here.
 - Options: `stream` = False (speed only), `cuda_graphs` = True (speed only)
-- Kernel libraries: `fastbb`, `cudnn_hacc`, `dpt_fused`, `sam3_fpn`, `sam3_tracker`, `sam3_resize`, `vit_gemm`
+- Kernel libraries: `fastbb`, `cudnn_hacc`, `dpt_fused`, `sam3_fpn`, `sam3_tracker`, `sam3_resize`, `torch_ln` (linux:sm_120), `vit_gemm`
 - Variants: `sam3`, `sam3.1`
 - Outputs: boxes, scores, masks
 - Input size: any H x W >= 1, resized inside to the fixed encoder input 1008x1008 (the default export size)
@@ -614,8 +614,8 @@ CPU, float32: max |diff| <= 0.0005 vs the original. GPU, float16 (the default), 
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `sam3` | 0.13545 / 0.76493 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `sam3_fpn@41c390d9b837:sm_120`, `sam3_resize@9fc75790cedf:sm_120`, `sam3_tracker@e8c0241b36fa:sm_120`, `vit_gemm@e24d9aff88e4:sm_120` |
-| `sam3.1` | 0.14315 / 0.76059 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `sam3_fpn@41c390d9b837:sm_120`, `sam3_resize@9fc75790cedf:sm_120`, `sam3_tracker@e8c0241b36fa:sm_120`, `vit_gemm@e24d9aff88e4:sm_120` |
+| `sam3` | 0.13468 / 0.76417 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `sam3_fpn@41c390d9b837:sm_120`, `sam3_resize@9fc75790cedf:sm_120`, `sam3_tracker@e8c0241b36fa:sm_120`, `torch_ln@14774effda82:sm_120`, `vit_gemm@e24d9aff88e4:sm_120` |
+| `sam3.1` | 0.14315 / 0.76059 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `sam3_fpn@41c390d9b837:sm_120`, `sam3_resize@9fc75790cedf:sm_120`, `sam3_tracker@e8c0241b36fa:sm_120`, `torch_ln@14774effda82:sm_120`, `vit_gemm@e24d9aff88e4:sm_120` |
 
 ### Limitations
 

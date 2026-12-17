@@ -237,6 +237,8 @@ class Runner(abc.ABC):  # noqa: B024 - abstract `__call__` is declared by each t
             `batch_pixels`; `None`: no difference. For runners that capture one input per graph: eagerly (on Linux
             every workload without a measured graph receipt) they keep the launch-bound batching.
         Params: Frozen dataclass of the family's parameters.
+        auto_patch_layer_norm: Apply torch_ln to all plain LayerNorms when enabled. Disable for runners that
+            explicitly select the layers that benefit.
         deterministic_cudnn: Run each CUDA call with `torch.backends.cudnn.deterministic = True` (restored after).
             Set on the portable runners where cuDNN's default algorithms (atomics in transposed convs) made repeated
             calls differ and the deterministic ones cost nothing (measured on IGEV++, LAS2 and the other GRU families).
@@ -259,6 +261,7 @@ class Runner(abc.ABC):  # noqa: B024 - abstract `__call__` is declared by each t
     batch_pixels: ClassVar[int | None] = None
     graph_batch: ClassVar[int | None] = None
     Params: ClassVar[type[Any]] = NoParams
+    auto_patch_layer_norm: ClassVar[bool] = True
     deterministic_cudnn: ClassVar[bool] = False
     sdpa_auto: ClassVar[str | None] = None
     uint8_input: ClassVar[bool] = False

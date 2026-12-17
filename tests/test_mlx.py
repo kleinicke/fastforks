@@ -2723,7 +2723,7 @@ def test_mlx_sam2_encoder_matches_torch(dtype, tol, pad_to):
     """
     mx = pytest.importorskip("mlx.core")
     from fastforks.promptable_segmentation.models.sam2 import fast, mlx_net  # noqa: PLC0415 - optional (mlx extra)
-    from fastforks.promptable_segmentation.models.sam2.net.hieradet import Hiera  # noqa: PLC0415
+    from fastforks.shared.sam2.net.hieradet import Hiera  # noqa: PLC0415
 
     trunk = _randomise(
         Hiera(
@@ -2751,9 +2751,9 @@ def test_mlx_sam2_encoder_matches_torch(dtype, tol, pad_to):
 
 def _sam2_prompt_side(tokens: int):
     """SAM 2's prompt encoder and mask decoder (the released configuration) for a `tokens` x `tokens` embedding."""
-    from fastforks.promptable_segmentation.models.sam2.net.mask_decoder import MaskDecoder  # noqa: PLC0415
-    from fastforks.promptable_segmentation.models.sam2.net.prompt_encoder import PromptEncoder  # noqa: PLC0415
-    from fastforks.promptable_segmentation.models.sam2.net.transformer import TwoWayTransformer  # noqa: PLC0415
+    from fastforks.shared.sam2.net.mask_decoder import MaskDecoder  # noqa: PLC0415
+    from fastforks.shared.sam2.net.prompt_encoder import PromptEncoder  # noqa: PLC0415
+    from fastforks.shared.sam2.net.transformer import TwoWayTransformer  # noqa: PLC0415
 
     pe = PromptEncoder(
         embed_dim=256, image_embedding_size=(tokens, tokens), input_image_size=(16 * tokens, 16 * tokens),

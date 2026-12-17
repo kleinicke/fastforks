@@ -6,7 +6,7 @@ import pytest
 import torch
 import torch.nn.functional as F
 
-from fastforks.promptable_segmentation.models.sam2.net.position_encoding import apply_rotary_enc
+from fastforks.shared.sam2.net.position_encoding import apply_rotary_enc
 from fastforks.shared.spatial_rope import spatial_attention
 
 

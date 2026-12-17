@@ -12,15 +12,15 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from fastforks.promptable_segmentation.models.sam2.net.mask_decoder import MaskDecoder
-from fastforks.promptable_segmentation.models.sam2.net.memory_encoder import CXBlock, Fuser
-from fastforks.promptable_segmentation.models.sam2.net.position_encoding import (
+from fastforks.shared.sam2.net.mask_decoder import MaskDecoder
+from fastforks.shared.sam2.net.memory_encoder import CXBlock, Fuser
+from fastforks.shared.sam2.net.position_encoding import (
     PositionEmbeddingRandom,
     apply_rotary_enc,
 )
-from fastforks.promptable_segmentation.models.sam2.net.prompt_encoder import PromptEncoder
-from fastforks.promptable_segmentation.models.sam2.net.sam2_utils import LayerNorm2d, MLP
-from fastforks.promptable_segmentation.models.sam2.net.transformer import TwoWayTransformer
+from fastforks.shared.sam2.net.prompt_encoder import PromptEncoder
+from fastforks.shared.sam2.net.sam2_utils import LayerNorm2d, MLP
+from fastforks.shared.sam2.net.transformer import TwoWayTransformer
 
 from .sam3 import DIM, GRID
 

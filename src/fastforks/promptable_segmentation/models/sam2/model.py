@@ -27,15 +27,15 @@ from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import GraphCache
 from fastforks.shared.frame_prefetch import prefetch_tensors
 from fastforks.shared.host_copies import HostCopies, store_frames
+from fastforks.shared.sam2.net.hieradet import Hiera
+from fastforks.shared.sam2.net.image_encoder import FpnNeck, ImageEncoder
+from fastforks.shared.sam2.net.mask_decoder import MaskDecoder
+from fastforks.shared.sam2.net.position_encoding import PositionEmbeddingSine
+from fastforks.shared.sam2.net.prompt_encoder import PromptEncoder
+from fastforks.shared.sam2.net.transformer import Attention, RoPEAttention, TwoWayTransformer
 
 from .fast import Neck, neck, pos_embed, prepare, trunk
 from .fused import FusedEncoder
-from .net.hieradet import Hiera
-from .net.image_encoder import FpnNeck, ImageEncoder
-from .net.mask_decoder import MaskDecoder
-from .net.position_encoding import PositionEmbeddingSine
-from .net.prompt_encoder import PromptEncoder
-from .net.transformer import Attention, RoPEAttention, TwoWayTransformer
 from .params import LOGIT_CLAMP, PATCH_STRIDE, PROMPT_DIM, STABILITY, STRIDE, Params
 from .video import VIDEO_KEYS, Tracker, VideoModules, memory_attention, resize_frame, samurai_attention
 

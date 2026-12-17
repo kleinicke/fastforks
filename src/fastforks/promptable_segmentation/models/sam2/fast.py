@@ -22,9 +22,8 @@ import torch.nn.functional as F
 from fastforks._core.mlx_cast import float32_call, to_float32, to_run_dtype
 from fastforks._core.tracing import exporting_for_mlx
 from fastforks.promptable_segmentation._runner import scale
-
-from .net.backbone_utils import window_partition, window_unpartition
-from .net.hieradet import do_pool
+from fastforks.shared.sam2.net.backbone_utils import window_partition, window_unpartition
+from fastforks.shared.sam2.net.hieradet import do_pool
 
 if TYPE_CHECKING:
     from fastforks._core.cards import Io

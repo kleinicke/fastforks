@@ -838,6 +838,9 @@ class Kernels(_Sam3):
     first waits for the previous call's work on them.
     """
 
+    # The long image grids benefit. Patching the short prompt layers costs ~0.65 ms per cached call.
+    auto_patch_layer_norm = False
+
     def __init__(self, ctx: Context) -> None:
         """Check the kernel libraries, build on the CPU, convert the trunk and neck, move the rest to the device."""
         super().__init__(ctx)
@@ -854,7 +857,7 @@ class Kernels(_Sam3):
             ctx.device,
             stream=ctx.params.stream,
             consume=_mapped_detector(ctx),
-            fast_ln="torch_ln" in ctx.card.kernel_libs_on(ctx.device),  # the other LayerNorms: `_build`
+            fast_ln="torch_ln" in ctx.card.kernel_libs_on(ctx.device),
         )
         override(net.mask_decoder.pixel_decoder, pixel_decode)
         if "flash32" in ctx.card.kernel_libs_on(ctx.device):

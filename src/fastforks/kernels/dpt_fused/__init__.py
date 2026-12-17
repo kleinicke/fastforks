@@ -51,6 +51,30 @@ class EpiArgs(ctypes.Structure):
     )
 
 
+def shuffle_weights(
+    layer: torch.nn.ConvTranspose2d, device: torch.device
+) -> tuple[torch.Tensor, torch.Tensor | None, int]:
+    """Pack a non-overlapping transposed convolution for `DptFused.gemm(..., shuffle=...)`.
+
+    Return fp16 projection rows in (offset y, offset x, output channel) order, repeated bias and scale.
+    """
+    s = layer.stride[0]
+    if (
+        layer.kernel_size != (s, s)
+        or layer.stride != (s, s)
+        or layer.padding != (0, 0)
+        or layer.output_padding != (0, 0)
+        or layer.dilation != (1, 1)
+        or layer.groups != 1
+    ):
+        msg = f"dpt_fused: expected a square kernel == stride without padding, dilation or groups, got {layer}"
+        raise ValueError(msg)
+    w = layer.weight.detach().half()
+    rows = w.permute(2, 3, 1, 0).reshape(s * s * w.shape[1], w.shape[0]).contiguous().to(device)
+    bias = layer.bias.detach().half().repeat(s * s).to(device) if layer.bias is not None else None
+    return rows, bias, s
+
+
 def resize_scale(src: int, dst: int, *, align_corners: bool) -> float:
     """Source pixels per output pixel. The CUDA library takes c_float, rounding once at the ABI boundary."""
     if align_corners:

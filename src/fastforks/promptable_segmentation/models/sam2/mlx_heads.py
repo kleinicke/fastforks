@@ -33,9 +33,9 @@ from .mlx_net import arr, layer_norm, linear
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from .net.mask_decoder import MaskDecoder
-    from .net.memory_attention import MemoryAttention
-    from .net.memory_encoder import CXBlock, MemoryEncoder
+    from fastforks.shared.sam2.net.mask_decoder import MaskDecoder
+    from fastforks.shared.sam2.net.memory_attention import MemoryAttention
+    from fastforks.shared.sam2.net.memory_encoder import CXBlock, MemoryEncoder
 
 F32 = mx.float32
 QUERIES = 512  # queries per product with the memory: measured faster than all at once, and a lower peak
