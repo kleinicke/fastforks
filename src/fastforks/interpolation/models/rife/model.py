@@ -148,6 +148,7 @@ def _interpolate(  # noqa: PLR0913 - upstream's forward, one loop over the block
     *,
     channels_last: bool = False,
     cache: _GridCache | None = None,
+    sources: torch.Tensor | None = None,
 ) -> torch.Tensor:
     """`IFNet.forward(x, timestep, scales)[2][-1]` (fastmode, no ensemble), evaluated where the blocks read it.
 
@@ -157,7 +158,7 @@ def _interpolate(  # noqa: PLR0913 - upstream's forward, one loop over the block
     b, _, h, w = x.shape
     if torch.compiler.is_exporting():  # no fake tensors in the cache
         cache = None
-    src = _sources(net, x)  # both sides' image + features, side-major, float32
+    src = _sources(net, x) if sources is None else sources  # both sides' image + features, side-major, float32
     nf = src.shape[1] - 3
     flow = tmp = None
     prev = 1
@@ -228,6 +229,7 @@ class Portable(Runner):
 
     dtypes = ("float32", "float16")
     Params = Params
+    compiled_methods = ("__call__", "frames")
     batch = None
     # pixels (pairs x H x W) per network call: the eager call is launch bound at small sizes (RTX 5060 Ti, Windows,
     # fp16, 8 pairs 480 x 640: 9.6 -> 3.8 ms per pair, 4 a call), not from 720p on (11.8 ms either way, 2.2 GB)
@@ -273,7 +275,9 @@ class Portable(Runner):
             self._grids = entry
         return entry[1]
 
-    def _forward(self, x: torch.Tensor, timestep: float | torch.Tensor) -> torch.Tensor:
+    def _forward(
+        self, x: torch.Tensor, timestep: float | torch.Tensor, sources: torch.Tensor | None = None
+    ) -> torch.Tensor:
         return _interpolate(
             self.net,
             x,
@@ -281,12 +285,19 @@ class Portable(Runner):
             list(self.ctx.params.scales),
             channels_last=self.channels_last,
             cache=self._grid_cache(x),
+            sources=sources,
         )
 
     def __call__(self, image1: torch.Tensor, image2: torch.Tensor, timestep: float) -> dict[str, torch.Tensor]:
         """The frame at `timestep` of a padded batch."""
         dtype = getattr(torch, self.ctx.dtype)
         return {"frame": self._forward(torch.cat((image1, image2), 1).to(dtype), timestep)}
+
+    def frames(self, image1: torch.Tensor, image2: torch.Tensor, timesteps: tuple[float, ...]) -> list[torch.Tensor]:
+        """Encode the pair once, then estimate and blend the flow for each time."""
+        x = torch.cat((image1, image2), 1).to(getattr(torch, self.ctx.dtype))
+        src = _sources(self.net, x)
+        return [self._forward(x, t, src) for t in timesteps]
 
     def module(self) -> torch.nn.Module:
         """The network; returns the middle frame (time 0.5)."""
@@ -479,13 +490,29 @@ class Kernels(Portable):
         with fp16_accumulate():
             return self._forward(x, timestep)
 
-    def __call__(self, image1: torch.Tensor, image2: torch.Tensor, timestep: float) -> dict[str, torch.Tensor]:
-        """The frame at `timestep` of a padded batch. One graph handles every timestep of the same shape."""
+    @staticmethod
+    def _pair(image1: torch.Tensor, image2: torch.Tensor) -> torch.Tensor:
         b, _, h, w = image1.shape
         # NCHW: the batched cat kernel (channels-last `out` is a strided copy), contiguous image slices for `_sources`
         x = torch.empty((b, 6, h, w), dtype=torch.float16, device=image1.device)
         torch.cat((image1, image2), dim=1, out=x)
-        t = torch.full((x.shape[0], 1, 1, 1), timestep, dtype=x.dtype, device=x.device)
+        return x
+
+    @staticmethod
+    def _time(x: torch.Tensor, timestep: float) -> torch.Tensor:
+        return torch.full((x.shape[0], 1, 1, 1), timestep, dtype=x.dtype, device=x.device)
+
+    def frames(self, image1: torch.Tensor, image2: torch.Tensor, timesteps: tuple[float, ...]) -> list[torch.Tensor]:
+        """Keep the half-precision stem and time inputs identical to the single-frame path."""
+        x = self._pair(image1, image2)
+        with fp16_accumulate():
+            src = _sources(self.net, x)
+            return [self._forward(x, self._time(x, t), src) for t in timesteps]
+
+    def __call__(self, image1: torch.Tensor, image2: torch.Tensor, timestep: float) -> dict[str, torch.Tensor]:
+        """The frame at `timestep` of a padded batch. One graph handles every timestep of the same shape."""
+        x = self._pair(image1, image2)
+        t = self._time(x, timestep)
         out = None if self.graphs is None else self.graphs.run((x.device, tuple(x.shape)), x, t)
         return {"frame": self._eager(x, t) if out is None else out}
 

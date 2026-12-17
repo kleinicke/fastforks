@@ -277,6 +277,11 @@ consecutive pairs per call, 8 by default (384 x 384: rife-4.26 5.6x; 480 x 640: 
 neuflow-v2 2.7x); models that gain nothing from it (sea-raft, gmflow, film, larger frames) still run them one pair at a
 time. A cancel stops after the current `batch_size` pairs.
 
+For a multiplier above 2, Interpolate can reuse features for all intermediate frames between the same two
+inputs. The `reuse_features` switch is on by default. Turn it off if memory is tight, especially with FILM
+or EMA-VFI. A multiplier of 2 always uses the ordinary midpoint call. In Python the equivalent of 4x is
+`model.interpolate_many(a, b, timesteps=(0.25, 0.5, 0.75))`. The results follow the requested time order.
+
 ## Mistakes and their messages
 
 A node that cannot do what you set says what to change, in the node's words (`backend=` for the library's `mode=`):

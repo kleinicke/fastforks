@@ -64,6 +64,30 @@ def test_odd_size_is_padded_and_exports(weights: Path) -> None:
 
 
 @pytest.mark.slow
+def test_many_shares_raft_and_skips_endpoint_flows(weights: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    model = interpolation.load("gimm-vfi-r", weights=weights, device="cpu")
+    a, b = synthetic_pair(131, 157, torch.device("cpu"))
+    times = (1, 0.75, 0, 0.25, 1)
+    expected = [model(a, b, timestep=t).frame for t in times]
+    calls = []
+    original = family._raft
+
+    def counted(*args, **kwargs):
+        calls.append(1)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(family, "_raft", counted)
+    ends = model.interpolate_many(a, b, timesteps=(1, 0, 1))
+    assert not calls
+    assert torch.equal(ends[1].frame, a)
+    assert ends[0].frame.data_ptr() != ends[-1].frame.data_ptr()
+    results = model.interpolate_many(a, b, timesteps=times)
+    assert len(calls) == 2  # one forward and one backward
+    for result, want in zip(results, expected, strict=True):
+        torch.testing.assert_close(result.frame, want, atol=1e-5, rtol=0)
+
+
+@pytest.mark.slow
 def test_forward_matches_upstream(net: GIMMVFI_R) -> None:
     """`_interpolate` (no host syncs, the time as a tensor) is the vendored upstream `forward` for one time."""
     a, b = synthetic_pair(128, 160, torch.device("cpu"), shift=4)  # the smallest size (1/64 correlation >= 2 px)

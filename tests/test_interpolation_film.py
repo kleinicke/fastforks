@@ -83,3 +83,22 @@ def test_odd_size_is_padded_and_exports(tmp_path: Path) -> None:
     with torch.inference_mode():
         exported = model.module()(a, b)
     torch.testing.assert_close(exported, out, rtol=0, atol=1e-5)
+
+    frames = model.interpolate_many(a, b, timesteps=[0.25, 0.5, 0.75])
+    assert torch.equal(frames[1].frame, out)
+    assert torch.equal(frames[2].frame, model(a, b, timestep=0.75).frame)
+
+
+@pytest.mark.gpu
+@pytest.mark.slow
+@pytest.mark.model
+def test_shared_pyramids_match_whole_frame_at_band_edges() -> None:
+    """The two finest levels have partial 96-row bands and the original images need centered padding."""
+    if not torch.cuda.is_available():
+        pytest.skip("no CUDA")
+    model = interpolation.load("film", device="cuda", mode="kernels")
+    torch.manual_seed(7)
+    a, b = (torch.rand(3, 1019, 1023, device="cuda") for _ in range(2))
+    times = (0.37, 0.75)
+    for result, t in zip(model.interpolate_many(a, b, timesteps=times), times, strict=True):
+        assert torch.equal(result.frame, model(a, b, timestep=t).frame)

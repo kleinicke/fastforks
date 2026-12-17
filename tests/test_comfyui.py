@@ -396,6 +396,35 @@ def test_pair_nodes_batch_size_matches_one_pair_at_a_time(pack: Any, monkeypatch
     assert "batch_size" in nodes.Flow.INPUT_TYPES()["optional"]
 
 
+@pytest.mark.parametrize("batch_size", [1, 3])
+def test_interpolate_reuses_each_pair(pack: Any, monkeypatch: pytest.MonkeyPatch, batch_size: int) -> None:
+    nodes = pack.nodes
+    calls = []
+
+    class Model:
+        device = torch.device("cpu")
+
+        def __call__(self, a: torch.Tensor, b: torch.Tensor, timestep: float) -> Any:
+            return SimpleNamespace(frame=a.lerp(b, timestep))
+
+        def interpolate_many(self, a: torch.Tensor, b: torch.Tensor, *, timesteps: tuple[float, ...]) -> list[Any]:
+            calls.append(timesteps)
+            return [self(a, b, t) for t in timesteps]
+
+    monkeypatch.setattr(nodes, "load", lambda *_a, **_k: Model())
+    monkeypatch.setattr(nodes, "each", lambda n, fn: [fn(i) for i in range(n)])
+    frames = torch.rand(5, 4, 6, 3)
+    kw = {"frames": frames, "model": "m", "backend": "auto", "dtype": "auto", "batch_size": batch_size}
+    node = nodes.Interpolate()
+    out = node.run(**kw, multiplier=4)[0]
+    assert calls == [(0.25, 0.5, 0.75)] * math.ceil(4 / batch_size)
+    assert torch.equal(out[::4], frames)
+    calls.clear()
+    assert torch.equal(out, node.run(**kw, multiplier=4, reuse_features=False)[0])
+    node.run(**kw, multiplier=2)
+    assert not calls
+
+
 def test_remove_background_batch_size(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     """RemoveBackground with `batch_size` > 1 batches the images; with a trimap it stays one image per call."""
     nodes = pack.nodes

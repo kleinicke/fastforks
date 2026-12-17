@@ -521,6 +521,20 @@ def _interpolate(  # noqa: PLR0913 - the network, the pair, the time, the params
     reuse_splat_buffer: bool = False,
 ) -> torch.Tensor:
     """`GIMMVFI_R.forward(xs, [coords at t], [t], ds_factor)["imgt_pred"][0]`; `t` is `[B]` in (0, 1)."""
+    return _sequence(net, image1, image2, (t,), p, make=make, reuse_splat_buffer=reuse_splat_buffer)[0]
+
+
+def _sequence(  # noqa: PLR0913
+    net: GIMMVFI_R,
+    image1: torch.Tensor,
+    image2: torch.Tensor,
+    times: tuple[torch.Tensor, ...],
+    p: Params,
+    *,
+    make: Callable,
+    reuse_splat_buffer: bool,
+) -> list[torch.Tensor]:
+    """Estimate both directions with RAFT once. Decode intermediate flows and frames sequentially."""
     full = None
     if p.ds_factor != 1:
         full = torch.stack((image1, image2), 2)
@@ -542,7 +556,7 @@ def _interpolate(  # noqa: PLR0913 - the network, the pair, the time, the params
         f10, feats1 = _raft(raft, raft_inputs[1], (fnet1, fnet0), p.iters, make)
     del raft_inputs
     release(fnet0)  # MPS: return RAFT's cached volumes before the bidirectional pair is built
-    proj0, proj1 = net.amt_fproj(fnet0), net.amt_fproj(fnet1)
+    projections = [net.amt_fproj(fnet0), net.amt_fproj(fnet1)]
     del fnet0, fnet1
     features0 = [net.amt_second_last_cproj(feats0[0]), net.amt_last_cproj(feats0[1])]
     features1 = [net.amt_second_last_cproj(feats1[0]), net.amt_last_cproj(feats1[1])]
@@ -553,20 +567,24 @@ def _interpolate(  # noqa: PLR0913 - the network, the pair, the time, the params
     release(flows)  # MPS: the full-resolution decoder needs the room the encoders' cache holds
     if full is not None:
         h, w = int(full.shape[-2] * p.ds_factor), int(full.shape[-1] * p.ds_factor)  # upstream's upsample_ratio
-    flow_t = _predict_flow(
-        net,
-        normal,
-        _coords(b, h, w, t),
-        t,
-        flows,
-        portable=make in (_VolumeCorr, _portable_corr),
-        reuse_splat_buffer=reuse_splat_buffer,
-    )
-    flow_t = unnormalize_flow(flow_t, scalers).squeeze(2)
-    # fastforks: the bidirectional pair after the flow decoder, not alive beside it (1080p: 4.5 GB of float16 pyramids)
-    corr_fn = _bidir(make)(proj0, proj1)
-    del proj0, proj1
-    return net.frame_synthesize(xs, flow_t, features0, features1, corr_fn, t.reshape(-1, 1, 1, 1), full_img=full)[0]
+    portable = make in (_VolumeCorr, _portable_corr)
+    frames = []
+    corr_fn = None
+    for i, t in enumerate(times):
+        flow_t = _predict_flow(
+            net, normal, _coords(b, h, w, t), t, flows, portable=portable, reuse_splat_buffer=reuse_splat_buffer
+        )
+        flow_t = unnormalize_flow(flow_t, scalers).squeeze(2)
+        # Portable correlations consume their volumes on lookup. Construct them after flow prediction
+        # on each iteration to avoid retaining 4.5 GB at 1080p. Kernel lookups reuse the small feature maps.
+        if portable or corr_fn is None:
+            corr_fn = _bidir(make)(projections[0], projections[1])
+        if i == len(times) - 1:
+            projections.clear()
+        time = t.reshape(-1, 1, 1, 1)
+        frames.append(net.frame_synthesize(xs, flow_t, features0, features1, corr_fn, time, full_img=full)[0])
+        del flow_t
+    return frames
 
 
 def _banded(block: torch.nn.Module, x: torch.Tensor, band_pixels: int = BAND_PIXELS) -> torch.Tensor:
@@ -802,6 +820,7 @@ class Portable(Runner):
 
     dtypes = ("float32", "float16")
     Params = Params
+    compiled_methods = ("__call__", "frames")
 
     def __init__(self, ctx: Context) -> None:
         """Build the network."""
@@ -812,19 +831,35 @@ class Portable(Runner):
         self.graphs: SmallShapeGraphs | None = None  # kernels only: portable stays the eager reference network
 
     def _forward(self, image1: torch.Tensor, image2: torch.Tensor, t: torch.Tensor) -> torch.Tensor:
+        return self._frames(image1, image2, (t,))[0]
+
+    def _frames(
+        self, image1: torch.Tensor, image2: torch.Tensor, times: tuple[torch.Tensor, ...]
+    ) -> list[torch.Tensor]:
         fp16 = self.ctx.dtype == "float16" and not exporting_for_mlx()  # MLX casts the graph itself
         with (
             torch.autocast(image1.device.type, torch.float16) if fp16 else contextlib.nullcontext()
         ):  # not `enabled=False`: export wraps it
-            return _interpolate(
+            out = _sequence(
                 self.net,
                 image1,
                 image2,
-                t,
+                times,
                 self.ctx.params,
                 make=self.make,
                 reuse_splat_buffer=self._reuse_splat_buffer and _graph_size(image1) <= GRAPH_PIXELS,
-            ).float()
+            )
+            return [frame.float() for frame in out]
+
+    def frames(self, image1: torch.Tensor, image2: torch.Tensor, timesteps: tuple[float, ...]) -> list[torch.Tensor]:
+        """Run RAFT for interior times only. Preserve the two endpoint shortcuts and the requested order."""
+        times = tuple(
+            torch.full((image1.shape[0],), time, device=image1.device) for time in timesteps if time not in (0.0, 1.0)
+        )
+        interior = iter(self._frames(image1, image2, times) if times else [])
+        return [
+            (image1 if time == 0.0 else image2).clone() if time in (0.0, 1.0) else next(interior) for time in timesteps
+        ]
 
     def __call__(self, image1: torch.Tensor, image2: torch.Tensor, timestep: float) -> dict[str, torch.Tensor]:
         """The frame at `timestep` of a padded batch (the time is a graph input: one graph for every time)."""

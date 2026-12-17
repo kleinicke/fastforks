@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import numpy as np
 import pytest
 import torch
 
@@ -169,3 +170,38 @@ def test_eager_grid_cache_tracks_stream_and_size(weights: Path) -> None:
         assert runner._grid_cache(x[:, :, :, :64]) is not other
     model.release_graphs()
     assert runner._grids is None
+
+
+def test_interpolate_many_preserves_time_order_and_batching(weights: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """One feature extraction per chunk, including duplicate times. No reuse after the call."""
+    model = interpolation.load("rife-4.25", weights=weights, device="cpu")
+    a, b = torch.rand(2, 3, 67, 93), torch.rand(2, 3, 67, 93)
+    times = (0.75, 0, 0.75, 0.25, 1)
+    monkeypatch.setattr(model._runner, "batch", 1)
+    expected = [model(a, b, timestep=t) for t in times]
+    sources = rife._sources
+    calls = []
+
+    def counted(net: IFNet, x: torch.Tensor) -> torch.Tensor:
+        calls.append(x.shape)
+        return sources(net, x)
+
+    monkeypatch.setattr(rife, "_sources", counted)
+    frames = model.interpolate_many(a, b, timesteps=times)
+    assert len(calls) == 2
+    for actual, want in zip(frames, expected, strict=True):
+        assert (actual.model, actual.backend, actual.options) == (want.model, want.backend, want.options)
+        assert torch.equal(actual.frame, want.frame)
+    assert frames[0].frame.data_ptr() != frames[2].frame.data_ptr()
+    out = model.interpolate_many(b[0], a[0], timesteps=[0.1, 0.5], outputs="numpy")
+    assert len(calls) == 3
+    assert isinstance(out[0].frame, np.ndarray)
+    np.testing.assert_array_equal(out[0].frame, model(b[0], a[0], timestep=0.1).frame.numpy())
+    assert torch.equal(model.interpolate_many(a, b, timesteps=(0.5,))[0].frame, model(a, b).frame)
+
+
+def test_interpolate_many_validates_before_reading(weights: Path) -> None:
+    model = interpolation.load("rife-4.25", weights=weights, device="cpu")
+    for times in ((), 0.5, "12", [0.5, float("nan")], [0.2, 2.0], [1, -0.1], [float("inf")]):
+        with pytest.raises(InputError, match="timestep"):
+            model.interpolate_many("absent.png", "absent.png", timesteps=times)
