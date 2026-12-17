@@ -16,7 +16,7 @@ commit = "027a8497d893f4b2596f23d6324c05e4b81064ed"  # net/ = anycalib/{manifold
 
 [licence]
 code = "Apache-2.0"  # LICENSE
-weights = "Apache-2.0"  # no separate weights licence (GitHub release v1.0.0 of the same repo): the code licence applies
+weights = "Apache-2.0"  # The upstream README explicitly licenses both code and weights under Apache 2.0.
 files = ["LICENSE"]
 training_data = ["lvd-142m", "openpano"]
 training_note = "anycalib_pinhole: DINOv2 ViT-L/14 (LVD-142M) fine-tuned on the perspective OpenPano split (OP_p; README, paper Sec. 5). Only the weights licence counts for the commercial flag."
@@ -52,4 +52,4 @@ venue = "ICCV 2025"
 [[variants]]
 id = "anycalib-pinhole"
 revision = 1
-weights = [{ name = "anycalib_pinhole.pt", size = 1281195455, sha256 = "e73b174563bcb90dc9a0e348ee64fbb898901d2a1786623e62fc0e3b176a1a38", url = "https://github.com/javrtg/AnyCalib/releases/download/v1.0.0/anycalib_pinhole.pt" }]
+weights = [{ name = "anycalib_pinhole.pt", size = 1281195455, sha256 = "e73b174563bcb90dc9a0e348ee64fbb898901d2a1786623e62fc0e3b176a1a38", url = "https://github.com/javrtg/AnyCalib/releases/download/v1.0.0/anycalib_pinhole.pt", fp16 = { name = "anycalib-pinhole-fp16.safetensors", size = 644128492, sha256 = "cfdca5d8cf7d887ee73d1efe00145234440f503437ec055ff5281ecf3579474e", url = "https://huggingface.co/fastforks/anycalib-pinhole-fp16/resolve/ae963dad639384c10a62bd11f59534036e6e59e2/anycalib-pinhole-fp16.safetensors" } }]

@@ -1563,3 +1563,10 @@ revision = "32d425be4f7fe415c5fcd9a32012d97206a856e1"
 licence = "Apache-2.0"
 source = "76152c8068f247a7d073aa13e61da8cb4c3c6a798076d4dc8e20f7995fcc019f"
 file = { "neuflow-v2-fp16.safetensors" = "36f84fab72c7be87d79d78ef920b69f82c0a2b2f5b28cad2bcae086c3125587c" }
+
+[anycalib-pinhole-fp16]
+revision = "ae963dad639384c10a62bd11f59534036e6e59e2"
+licence = "Apache-2.0"
+source = "e73b174563bcb90dc9a0e348ee64fbb898901d2a1786623e62fc0e3b176a1a38"
+keep = ["backbone.image_mean", "backbone.image_std"]
+file = { "anycalib-pinhole-fp16.safetensors" = "cfdca5d8cf7d887ee73d1efe00145234440f503437ec055ff5281ecf3579474e" }
