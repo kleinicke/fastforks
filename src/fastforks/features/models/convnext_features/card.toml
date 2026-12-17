@@ -55,14 +55,14 @@ venue = "CVPR 2022"
 [[variants]]
 id = "convnext_tiny.fb_in22k"
 revision = 1
-weights = [{ name = "convnext_tiny.fb_in22k.safetensors", size = 178481432, sha256 = "2b40f8d53b566a8c08c0c75f93ff5ac6fa33bd213afb27ee40766af7ffe5943b", url = "https://huggingface.co/timm/convnext_tiny.fb_in22k/resolve/342f2588bb2ea79d793d0712c9be16ec6ae0149a/model.safetensors" }]
+weights = [{ name = "convnext_tiny.fb_in22k.safetensors", size = 178481432, sha256 = "2b40f8d53b566a8c08c0c75f93ff5ac6fa33bd213afb27ee40766af7ffe5943b", url = "https://huggingface.co/timm/convnext_tiny.fb_in22k/resolve/342f2588bb2ea79d793d0712c9be16ec6ae0149a/model.safetensors", fp16 = { name = "convnext_tiny.fb_in22k-fp16.safetensors", size = 148848700, sha256 = "a48f8b60a4795bddac7a506aa3e46875bddadb4c4cb3a350d8fe5f27fd1d3044", url = "https://huggingface.co/fastforks/convnext-tiny-fb-in22k-fp16/resolve/8d497feecf15c1e5f3c3c1db098b00750bbbc204/convnext_tiny.fb_in22k-fp16.safetensors" } }]
 params = { arch = "convnext_tiny.fb_in22k" }
 licence = { evidence = "https://huggingface.co/timm/convnext_tiny.fb_in22k/blob/342f2588bb2ea79d793d0712c9be16ec6ae0149a/README.md" }
 
 [[variants]]
 id = "convnext_small.fb_in22k"
 revision = 1
-weights = [{ name = "convnext_small.fb_in22k.safetensors", size = 265036242, sha256 = "73a192db2a11f1afd86556fcbcdf589dab94af7d4e5a0fe3d57f492bca5159e1", url = "https://huggingface.co/timm/convnext_small.fb_in22k/resolve/4cde7ae59c8f7fcff3f9547de274819f54863dfd/model.safetensors" }]
+weights = [{ name = "convnext_small.fb_in22k.safetensors", size = 265036242, sha256 = "73a192db2a11f1afd86556fcbcdf589dab94af7d4e5a0fe3d57f492bca5159e1", url = "https://huggingface.co/timm/convnext_small.fb_in22k/resolve/4cde7ae59c8f7fcff3f9547de274819f54863dfd/model.safetensors", fp16 = { name = "convnext_small.fb_in22k-fp16.safetensors", size = 213492932, sha256 = "a37f81097f3c86249b7412a8a182a3501e2a073f2c119e0456efb1b3cd92e59f", url = "https://huggingface.co/fastforks/convnext-small-fb-in22k-fp16/resolve/4b04f61c80b125e36bc09ac7fb7dfe51c05f6eb2/convnext_small.fb_in22k-fp16.safetensors" } }]
 params = { arch = "convnext_small.fb_in22k" }
 licence = { evidence = "https://huggingface.co/timm/convnext_small.fb_in22k/blob/4cde7ae59c8f7fcff3f9547de274819f54863dfd/README.md" }
 

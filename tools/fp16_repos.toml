@@ -1220,3 +1220,59 @@ licence = "MIT"
 source = "ffd9ebcfb6d206d594b646999a150540f92c049cf9b2bf940facf7123f62aa1d"
 keep = ["cnn.features.1.0.block.5.", "cnn.features.1.0.layer_scale", "cnn.features.1.1.block.5.", "cnn.features.1.1.layer_scale", "cnn.features.1.2.block.5.", "cnn.features.1.2.layer_scale", "cnn.features.3.0.block.5.", "cnn.features.3.0.layer_scale", "cnn.features.3.1.block.5.", "cnn.features.3.1.layer_scale", "cnn.features.3.2.block.5.", "cnn.features.3.2.layer_scale", "cnn.features.5.0.block.5.", "cnn.features.5.0.layer_scale", "cnn.features.5.1.block.5.", "cnn.features.5.1.layer_scale", "cnn.features.5.2.block.5.", "cnn.features.5.2.layer_scale", "cnn.features.5.3.block.5.", "cnn.features.5.3.layer_scale", "cnn.features.5.4.block.5.", "cnn.features.5.4.layer_scale", "cnn.features.5.5.block.5.", "cnn.features.5.5.layer_scale", "cnn.features.5.6.block.5.", "cnn.features.5.6.layer_scale", "cnn.features.5.7.block.5.", "cnn.features.5.7.layer_scale", "cnn.features.5.8.block.5.", "cnn.features.5.8.layer_scale", "time_emb", "update_block.refine.0.block.attn.to_q.", "update_block.refine.0.layer_scale", "update_block.refine.1.block.5.", "update_block.refine.1.layer_scale", "update_block.refine.2.block.attn.to_q.", "update_block.refine.2.layer_scale", "update_block.refine.3.block.5.", "update_block.refine.3.layer_scale", "update_block.refine.4.block.attn.to_q.", "update_block.refine.4.layer_scale", "update_block.refine.5.block.5.", "update_block.refine.5.layer_scale", "upsample_weight.2."]
 file = { "alltracker-fp16.safetensors" = "45f17b0ae025032cfb9f4f2a0f45661c26c7ba7c04ab656916df8729c09a11cd" }
+
+[convnext-tiny-fb-in1k-fp16]
+revision = "9e2971335c87e6c1486119c0c527bb4e372c2c01"
+licence = "Apache-2.0"
+source = "08b9dc9c3a3a29421de7996761e176501896d1ae7fc3085cf56a643772329276"
+keep = ["head.fc.", "stages.0.blocks.0.mlp.fc2.", "stages.0.blocks.1.mlp.fc2.", "stages.0.blocks.2.mlp.fc2.", "stages.1.blocks.0.mlp.fc2.", "stages.1.blocks.1.mlp.fc2.", "stages.1.blocks.2.mlp.fc2.", "stages.2.blocks.0.mlp.fc2.", "stages.2.blocks.1.mlp.fc2.", "stages.2.blocks.2.mlp.fc2.", "stages.2.blocks.3.mlp.fc2.", "stages.2.blocks.4.mlp.fc2.", "stages.2.blocks.5.mlp.fc2.", "stages.2.blocks.6.mlp.fc2.", "stages.2.blocks.7.mlp.fc2.", "stages.2.blocks.8.mlp.fc2.", "stages.3.blocks.0.mlp.fc2.", "stages.3.blocks.1.mlp.fc2.", "stages.3.blocks.2.mlp.fc2."]
+file = { "convnext_tiny.fb_in1k-fp16.safetensors" = "560c3f00e3db0fb80559af6e4efd7891f326ee92af2a0d53b2f4eb60e38b375f" }
+
+[convnext-tiny-fb-in22k-ft-in1k-fp16]
+revision = "abbc47677c5922d1c63d19e08e452e20deb93646"
+licence = "Apache-2.0"
+source = "77b619e187de71bce58721689da0c009e84cc20677293d7d43105307e34d868a"
+keep = ["head.fc.", "stages.0.blocks.0.mlp.fc2.", "stages.0.blocks.1.mlp.fc2.", "stages.0.blocks.2.mlp.fc2.", "stages.1.blocks.0.mlp.fc2.", "stages.1.blocks.1.mlp.fc2.", "stages.1.blocks.2.mlp.fc2.", "stages.2.blocks.0.mlp.fc2.", "stages.2.blocks.1.mlp.fc2.", "stages.2.blocks.2.mlp.fc2.", "stages.2.blocks.3.mlp.fc2.", "stages.2.blocks.4.mlp.fc2.", "stages.2.blocks.5.mlp.fc2.", "stages.2.blocks.6.mlp.fc2.", "stages.2.blocks.7.mlp.fc2.", "stages.2.blocks.8.mlp.fc2.", "stages.3.blocks.0.mlp.fc2.", "stages.3.blocks.1.mlp.fc2.", "stages.3.blocks.2.mlp.fc2."]
+file = { "convnext_tiny.fb_in22k_ft_in1k-fp16.safetensors" = "65ec9650748434eefc08830bd12bee9259f767b18e3b786f635235ae8235e628" }
+
+[convnext-tiny-fb-in22k-ft-in1k-384-fp16]
+revision = "6a116adeeb48c773d0b289afaf473fe5ef069294"
+licence = "Apache-2.0"
+source = "a5cbe10cfa2e90ec787a082253033ac0a61de0264b68210815a988e53a1a5d7c"
+keep = ["head.fc.", "stages.0.blocks.0.mlp.fc2.", "stages.0.blocks.1.mlp.fc2.", "stages.0.blocks.2.mlp.fc2.", "stages.1.blocks.0.mlp.fc2.", "stages.1.blocks.1.mlp.fc2.", "stages.1.blocks.2.mlp.fc2.", "stages.2.blocks.0.mlp.fc2.", "stages.2.blocks.1.mlp.fc2.", "stages.2.blocks.2.mlp.fc2.", "stages.2.blocks.3.mlp.fc2.", "stages.2.blocks.4.mlp.fc2.", "stages.2.blocks.5.mlp.fc2.", "stages.2.blocks.6.mlp.fc2.", "stages.2.blocks.7.mlp.fc2.", "stages.2.blocks.8.mlp.fc2.", "stages.3.blocks.0.mlp.fc2.", "stages.3.blocks.1.mlp.fc2.", "stages.3.blocks.2.mlp.fc2."]
+file = { "convnext_tiny.fb_in22k_ft_in1k_384-fp16.safetensors" = "c708873bb393faeba6a81a295b8fb01af7d8c2935bb2894d0e54183f003d0be4" }
+
+[convnext-tiny-fb-in22k-fp16]
+revision = "8d497feecf15c1e5f3c3c1db098b00750bbbc204"
+licence = "Apache-2.0"
+source = "2b40f8d53b566a8c08c0c75f93ff5ac6fa33bd213afb27ee40766af7ffe5943b"
+keep = ["head.fc.", "stages.0.blocks.0.mlp.fc2.", "stages.0.blocks.1.mlp.fc2.", "stages.0.blocks.2.mlp.fc2.", "stages.1.blocks.0.mlp.fc2.", "stages.1.blocks.1.mlp.fc2.", "stages.1.blocks.2.mlp.fc2.", "stages.2.blocks.0.mlp.fc2.", "stages.2.blocks.1.mlp.fc2.", "stages.2.blocks.2.mlp.fc2.", "stages.2.blocks.3.mlp.fc2.", "stages.2.blocks.4.mlp.fc2.", "stages.2.blocks.5.mlp.fc2.", "stages.2.blocks.6.mlp.fc2.", "stages.2.blocks.7.mlp.fc2.", "stages.2.blocks.8.mlp.fc2.", "stages.3.blocks.0.mlp.fc2.", "stages.3.blocks.1.mlp.fc2.", "stages.3.blocks.2.mlp.fc2."]
+file = { "convnext_tiny.fb_in22k-fp16.safetensors" = "a48f8b60a4795bddac7a506aa3e46875bddadb4c4cb3a350d8fe5f27fd1d3044" }
+
+[convnext-small-fb-in1k-fp16]
+revision = "fdb94b93e6f91cb1463215f39ae31cec2b70825e"
+licence = "Apache-2.0"
+source = "5ec5ed9e97fb835093aaf3e6c3fce406b160b367117b6a2b8c7b703386218d1b"
+keep = ["head.fc.", "stages.0.blocks.0.mlp.fc2.", "stages.0.blocks.1.mlp.fc2.", "stages.0.blocks.2.mlp.fc2.", "stages.1.blocks.0.mlp.fc2.", "stages.1.blocks.1.mlp.fc2.", "stages.1.blocks.2.mlp.fc2.", "stages.2.blocks.0.mlp.fc2.", "stages.2.blocks.1.mlp.fc2.", "stages.2.blocks.10.mlp.fc2.", "stages.2.blocks.11.mlp.fc2.", "stages.2.blocks.12.mlp.fc2.", "stages.2.blocks.13.mlp.fc2.", "stages.2.blocks.14.mlp.fc2.", "stages.2.blocks.15.mlp.fc2.", "stages.2.blocks.16.mlp.fc2.", "stages.2.blocks.17.mlp.fc2.", "stages.2.blocks.18.mlp.fc2.", "stages.2.blocks.19.mlp.fc2.", "stages.2.blocks.2.mlp.fc2.", "stages.2.blocks.20.mlp.fc2.", "stages.2.blocks.21.mlp.fc2.", "stages.2.blocks.22.mlp.fc2.", "stages.2.blocks.23.mlp.fc2.", "stages.2.blocks.24.mlp.fc2.", "stages.2.blocks.25.mlp.fc2.", "stages.2.blocks.26.mlp.fc2.", "stages.2.blocks.3.mlp.fc2.", "stages.2.blocks.4.mlp.fc2.", "stages.2.blocks.5.mlp.fc2.", "stages.2.blocks.6.mlp.fc2.", "stages.2.blocks.7.mlp.fc2.", "stages.2.blocks.8.mlp.fc2.", "stages.2.blocks.9.mlp.fc2.", "stages.3.blocks.0.mlp.fc2.", "stages.3.blocks.1.mlp.fc2.", "stages.3.blocks.2.mlp.fc2."]
+file = { "convnext_small.fb_in1k-fp16.safetensors" = "f39fc1dcd14a2b957b6afb701b8803230f6d5cf450a3f2ef1e323dd2eb6fba34" }
+
+[convnext-small-fb-in22k-ft-in1k-fp16]
+revision = "6aaf93e14e4b7705447b6729c8e7a495d94ed63d"
+licence = "Apache-2.0"
+source = "2457488bec2ffcb2061b9e3fdd63360114549615e3e35ef6dc5c5efe549cbbc9"
+keep = ["head.fc.", "stages.0.blocks.0.mlp.fc2.", "stages.0.blocks.1.mlp.fc2.", "stages.0.blocks.2.mlp.fc2.", "stages.1.blocks.0.mlp.fc2.", "stages.1.blocks.1.mlp.fc2.", "stages.1.blocks.2.mlp.fc2.", "stages.2.blocks.0.mlp.fc2.", "stages.2.blocks.1.mlp.fc2.", "stages.2.blocks.10.mlp.fc2.", "stages.2.blocks.11.mlp.fc2.", "stages.2.blocks.12.mlp.fc2.", "stages.2.blocks.13.mlp.fc2.", "stages.2.blocks.14.mlp.fc2.", "stages.2.blocks.15.mlp.fc2.", "stages.2.blocks.16.mlp.fc2.", "stages.2.blocks.17.mlp.fc2.", "stages.2.blocks.18.mlp.fc2.", "stages.2.blocks.19.mlp.fc2.", "stages.2.blocks.2.mlp.fc2.", "stages.2.blocks.20.mlp.fc2.", "stages.2.blocks.21.mlp.fc2.", "stages.2.blocks.22.mlp.fc2.", "stages.2.blocks.23.mlp.fc2.", "stages.2.blocks.24.mlp.fc2.", "stages.2.blocks.25.mlp.fc2.", "stages.2.blocks.26.mlp.fc2.", "stages.2.blocks.3.mlp.fc2.", "stages.2.blocks.4.mlp.fc2.", "stages.2.blocks.5.mlp.fc2.", "stages.2.blocks.6.mlp.fc2.", "stages.2.blocks.7.mlp.fc2.", "stages.2.blocks.8.mlp.fc2.", "stages.2.blocks.9.mlp.fc2.", "stages.3.blocks.0.mlp.fc2.", "stages.3.blocks.1.mlp.fc2.", "stages.3.blocks.2.mlp.fc2."]
+file = { "convnext_small.fb_in22k_ft_in1k-fp16.safetensors" = "c05d79ad5d61d4103ff3200480a9b5124a5208d1a641b442856efa86d0283d93" }
+
+[convnext-small-fb-in22k-ft-in1k-384-fp16]
+revision = "56d19254cdf735db6e04082268bc5f804a2a288f"
+licence = "Apache-2.0"
+source = "17e4aa3c6ba437a7ba160dc2792c86ec35a22d4a9d51443f0422e97e14f49097"
+keep = ["head.fc.", "stages.0.blocks.0.mlp.fc2.", "stages.0.blocks.1.mlp.fc2.", "stages.0.blocks.2.mlp.fc2.", "stages.1.blocks.0.mlp.fc2.", "stages.1.blocks.1.mlp.fc2.", "stages.1.blocks.2.mlp.fc2.", "stages.2.blocks.0.mlp.fc2.", "stages.2.blocks.1.mlp.fc2.", "stages.2.blocks.10.mlp.fc2.", "stages.2.blocks.11.mlp.fc2.", "stages.2.blocks.12.mlp.fc2.", "stages.2.blocks.13.mlp.fc2.", "stages.2.blocks.14.mlp.fc2.", "stages.2.blocks.15.mlp.fc2.", "stages.2.blocks.16.mlp.fc2.", "stages.2.blocks.17.mlp.fc2.", "stages.2.blocks.18.mlp.fc2.", "stages.2.blocks.19.mlp.fc2.", "stages.2.blocks.2.mlp.fc2.", "stages.2.blocks.20.mlp.fc2.", "stages.2.blocks.21.mlp.fc2.", "stages.2.blocks.22.mlp.fc2.", "stages.2.blocks.23.mlp.fc2.", "stages.2.blocks.24.mlp.fc2.", "stages.2.blocks.25.mlp.fc2.", "stages.2.blocks.26.mlp.fc2.", "stages.2.blocks.3.mlp.fc2.", "stages.2.blocks.4.mlp.fc2.", "stages.2.blocks.5.mlp.fc2.", "stages.2.blocks.6.mlp.fc2.", "stages.2.blocks.7.mlp.fc2.", "stages.2.blocks.8.mlp.fc2.", "stages.2.blocks.9.mlp.fc2.", "stages.3.blocks.0.mlp.fc2.", "stages.3.blocks.1.mlp.fc2.", "stages.3.blocks.2.mlp.fc2."]
+file = { "convnext_small.fb_in22k_ft_in1k_384-fp16.safetensors" = "d5b6b20bed921039c509f4080cf4aebaf06ed86abfdf6b95afaae56498e5fd8f" }
+
+[convnext-small-fb-in22k-fp16]
+revision = "4b04f61c80b125e36bc09ac7fb7dfe51c05f6eb2"
+licence = "Apache-2.0"
+source = "73a192db2a11f1afd86556fcbcdf589dab94af7d4e5a0fe3d57f492bca5159e1"
+keep = ["head.fc.", "stages.0.blocks.0.mlp.fc2.", "stages.0.blocks.1.mlp.fc2.", "stages.0.blocks.2.mlp.fc2.", "stages.1.blocks.0.mlp.fc2.", "stages.1.blocks.1.mlp.fc2.", "stages.1.blocks.2.mlp.fc2.", "stages.2.blocks.0.mlp.fc2.", "stages.2.blocks.1.mlp.fc2.", "stages.2.blocks.10.mlp.fc2.", "stages.2.blocks.11.mlp.fc2.", "stages.2.blocks.12.mlp.fc2.", "stages.2.blocks.13.mlp.fc2.", "stages.2.blocks.14.mlp.fc2.", "stages.2.blocks.15.mlp.fc2.", "stages.2.blocks.16.mlp.fc2.", "stages.2.blocks.17.mlp.fc2.", "stages.2.blocks.18.mlp.fc2.", "stages.2.blocks.19.mlp.fc2.", "stages.2.blocks.2.mlp.fc2.", "stages.2.blocks.20.mlp.fc2.", "stages.2.blocks.21.mlp.fc2.", "stages.2.blocks.22.mlp.fc2.", "stages.2.blocks.23.mlp.fc2.", "stages.2.blocks.24.mlp.fc2.", "stages.2.blocks.25.mlp.fc2.", "stages.2.blocks.26.mlp.fc2.", "stages.2.blocks.3.mlp.fc2.", "stages.2.blocks.4.mlp.fc2.", "stages.2.blocks.5.mlp.fc2.", "stages.2.blocks.6.mlp.fc2.", "stages.2.blocks.7.mlp.fc2.", "stages.2.blocks.8.mlp.fc2.", "stages.2.blocks.9.mlp.fc2.", "stages.3.blocks.0.mlp.fc2.", "stages.3.blocks.1.mlp.fc2.", "stages.3.blocks.2.mlp.fc2."]
+file = { "convnext_small.fb_in22k-fp16.safetensors" = "a37f81097f3c86249b7412a8a182a3501e2a073f2c119e0456efb1b3cd92e59f" }
