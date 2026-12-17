@@ -8,7 +8,8 @@ call; original = `AutoTokenizer` + `get_text_features`, ours = `model.encode_tex
 warm-ups (CUDA-synchronised); peak memory = max allocated / reserved after a reset, weights included. `fp16` = the
 original with `.half()` and ours `dtype="float16"` (CUDA only). BioCLIP uses open-clip-torch 4.3.0 with its own
 PIL transform and tokenizer. The text test rotates prompts so the warm runs exercise the text tower. A separate
-cached row measures repeated identical prompts in FastForks.
+cached row measures repeated identical prompts in FastForks. Pass --bench-input for the textured image used in
+the speed table, rounded to the nearest byte for the reference image processor.
 """
 
 from __future__ import annotations
@@ -142,6 +143,7 @@ def one(a: argparse.Namespace, wdir: Path, img: np.ndarray, dtype: str) -> dict:
         "dtype": dtype,
         "mode": m.backend.mode,
         "input": "480x640 uint8 synthetic RGB, 16 prompts",
+        "scene": "synthetic (fastforks bench)" if a.bench_input else "synthetic (uniform noise)",
         **row,
         "results": res,
     }
@@ -152,6 +154,7 @@ def main() -> None:
     p.add_argument("ref")
     p.add_argument("device", choices=["cpu", "cuda"])
     p.add_argument("--runs", type=int, default=20)
+    p.add_argument("--bench-input", action="store_true", help="use the speed table image instead of random noise")
     a = p.parse_args()
     from fastforks._core import registry  # noqa: PLC0415
 
@@ -166,7 +169,13 @@ def main() -> None:
             name = w.name.split(".", 1)[1]
             if name not in ("config.json", "vocab.json", "merges.txt", "tokenizer.json"):
                 (wdir / name).symlink_to(Path(f).resolve())
-        img = (np.random.RandomState(0).rand(480, 640, 3) * 255).astype(np.uint8)
+        if a.bench_input:
+            from fastforks._core.bench import synthetic_image  # noqa: PLC0415
+
+            image = synthetic_image(480, 640, torch.device("cpu"))[0]
+            img = (image * 255).round().byte().permute(1, 2, 0).contiguous().numpy()
+        else:
+            img = (np.random.RandomState(0).rand(480, 640, 3) * 255).astype(np.uint8)
         gpu = torch.cuda.get_device_name() if a.device == "cuda" else "CPU"
         for dtype in ("float32", "float16") if a.device == "cuda" else ("float32",):
             print(json.dumps({**one(a, wdir, img, dtype), "gpu": gpu, "torch": torch.__version__}), flush=True)

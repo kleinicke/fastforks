@@ -26,6 +26,8 @@ import sys
 import tempfile
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
+from unittest.mock import patch
 
 import numpy as np
 import torch
@@ -79,12 +81,12 @@ def reference_files(root: Path) -> None:
         (root / name).write_bytes(fetch(name))
 
 
-def inference_functions(source: str) -> dict[str, object]:
+def inference_functions(source: str) -> dict[str, Any]:
     """`INFERENCE_NAMES` of `src/inference.py` (class and function definitions, executed on their own)."""
     tree = ast.parse(source)
     keep = [n for n in tree.body if isinstance(n, ast.ClassDef | ast.FunctionDef) and n.name in INFERENCE_NAMES]
     module = ast.Module(body=keep, type_ignores=[])
-    scope: dict[str, object] = {"torch": torch}
+    scope: dict[str, Any] = {"torch": torch}
     exec(compile(module, "inference.py", "exec"), scope)  # noqa: S102 - the pinned reference code
     return scope
 
@@ -134,15 +136,31 @@ def reference(root: Path, kind: str, checkpoint: Path) -> torch.nn.Module:
         return resnet18(weights=None, **kw)
 
     no_pretrained.__wrapped__ = resnet18  # type: ignore[attr-defined]
-    torchvision.models.resnet18 = no_pretrained  # the vendored backbone asks for ImageNet weights: not needed here
-    sys.path.insert(0, str(root / "detr"))
-    from models import build_model  # noqa: PLC0415
+    # The checkpoint already contains the backbone. Restore torchvision and the search path after construction.
+    with (
+        patch.object(torchvision.models, "resnet18", no_pretrained),
+        patch.object(sys, "path", [str(root / "detr"), *sys.path]),
+    ):
+        from models import build_model  # noqa: PLC0415
 
-    config = json.loads((root / "src" / f"{kind}_config.json").read_text())
-    args = SimpleNamespace(**{**config, "device": "cpu"})
-    model, _, _ = build_model(args)
+        config = json.loads((root / "src" / f"{kind}_config.json").read_text())
+        args = SimpleNamespace(**{**config, "device": "cpu"})
+        model, _, _ = build_model(args)
     model.load_state_dict(torch.load(checkpoint, map_location="cpu", weights_only=True), strict=True)
     return model.eval()
+
+
+def preprocessing(ref_fns: dict[str, Any], kind: str) -> Any:  # noqa: ANN401
+    """The same Microsoft resize and normalization for the golden and timing calls."""
+    from torchvision import transforms  # noqa: PLC0415
+
+    return transforms.Compose(
+        [
+            ref_fns["MaxResize"](800 if kind == "detection" else 1000),
+            transforms.ToTensor(),
+            transforms.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225]),
+        ]
+    )
 
 
 def main() -> None:
@@ -152,20 +170,13 @@ def main() -> None:
     root = Path(tmp.name)
     reference_files(root)
     ref_fns = inference_functions((root / "src/inference.py").read_text())
-    from torchvision import transforms  # noqa: PLC0415
 
     for card, variant in registry.cards("detection").values():
         if card.family != FAMILY or (sys.argv[1:] and variant.id not in sys.argv[1:]):
             continue
         kind = CONFIGS[variant.id]
         source = img if kind == "detection" else crop
-        transform = transforms.Compose(
-            [
-                ref_fns["MaxResize"](800 if kind == "detection" else 1000),
-                transforms.ToTensor(),
-                transforms.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225]),
-            ]
-        )
+        transform = preprocessing(ref_fns, kind)
         (ckpt,) = registry.weights(card, variant)
         model = reference(root, kind, ckpt)
         class_map = ref_fns["get_class_map"](kind)

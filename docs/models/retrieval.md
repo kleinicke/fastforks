@@ -12,8 +12,8 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 
 | model | commercial | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
 |---|---|---|---|
-| [`bioclip-2-text`](#image_text) | yes | – | – |
-| [`bioclip-text`](#image_text) | yes | – | – |
+| [`bioclip-2-text`](#image_text) | yes | 5.74 | 968 |
+| [`bioclip-text`](#image_text) | yes | 1.86 | 396 |
 | [`boq-dinov2`](#boq) | yes | 2.95, 2.5x | 266, 1.0x |
 | [`clip-b16-openai-text`](#image_text) | yes | 1.85, 2.7x | 396, 1.0x |
 | [`clip-b32-openai-text`](#image_text) | yes | 1.60, 3.9x | 374, 0.94x |
@@ -41,6 +41,8 @@ Commercial use: yes.
 | `clip-l14-openai-text` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 26.3<br>8.79<br>9.43<br>5.26<br>6.42<br>3.99 | 1684 / 1730<br>860 / 934<br>868 / 894<br>868 / 992<br>896 / 906<br>1476 / 1484 |
 | `siglip2-b16-256-text` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 9.49<br>5.52<br>4.97<br>1.87<br>3.23<br>1.15 | 1473 / 1554<br>767 / 1164<br>773 / 794<br>772 / 838<br>787 / 804<br>958 / 966 |
 | `siglip2-l16-256-text` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 20.8<br>9.03<br>8.53<br>3.79<br>5.31<br>2.96 | 3409 / 3414<br>1720 / 2220<br>1724 / 1740<br>1726 / 1842<br>1754 / 1766<br>2346 / 2368 |
+| `bioclip-text` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 9.78<br>6.99<br>4.13<br>1.86<br>3.07<br>1.10 (image tower with preprocessing, no text inputs) | 613 / 672<br>329 / 382<br>335 / 352<br>331 / 396<br>368 / 384<br>206 / 224 |
+| `bioclip-2-text` | synthetic (480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 27.6<br>10.4<br>7.43<br>5.74<br>6.52<br>3.99 (image tower with preprocessing, no text inputs) | 1681 / 1722<br>858 / 934<br>867 / 874<br>868 / 968<br>905 / 926<br>622 / 640 |
 
 <details><summary>Details</summary>
 
@@ -65,18 +67,26 @@ Commercial use: yes.
 - `clip-l14-openai-text` 480x640, first call: portable + torch.compile 13 s (cold Inductor cache), TensorRT fp16 33 s (ONNX + engine).
 - `siglip2-b16-256-text` 480x640, first call: portable + torch.compile 9 s (cold Inductor cache), TensorRT fp16 42 s (ONNX + engine).
 - `siglip2-l16-256-text` 480x640, first call: portable + torch.compile 12 s (cold Inductor cache), TensorRT fp16 45 s (ONNX + engine).
+- `bioclip-text` 480x640, first call: portable + torch.compile 11 s (cold Inductor cache), TensorRT fp16 30 s (ONNX + engine).
+- `bioclip-2-text` 480x640, first call: portable + torch.compile 15 s (cold Inductor cache), TensorRT fp16 43 s (ONNX + engine).
 - `clip-b32-openai-text` original (fp32) 480x640, original 480x640: transformers 5.19.0 get_image_features on the HF processor's resize (pre-processing not timed on the same path)
 - `clip-b16-openai-text` original (fp32) 480x640, original 480x640: transformers 5.19.0 get_image_features on the HF processor's resize (pre-processing not timed on the same path)
 - `clip-l14-openai-text` original (fp32) 480x640, original 480x640: transformers 5.19.0 get_image_features on the HF processor's resize (pre-processing not timed on the same path)
 - `siglip2-b16-256-text` original (fp32) 480x640, original 480x640: transformers 5.19.0 get_image_features on the HF processor's resize (pre-processing not timed on the same path)
 - `siglip2-l16-256-text` original (fp32) 480x640, original 480x640: transformers 5.19.0 get_image_features on the HF processor's resize (pre-processing not timed on the same path)
+- `bioclip-text` original (fp32) 480x640, original 480x640: OpenCLIP 4.3.0 image encoder and PIL preprocessing, normalized descriptor. Text prompts are timed separately.
+- `bioclip-text` portable 480x640, kernels 480x640: Image tower including resize and normalization. Text prompts are timed separately.
+- `bioclip-2-text` original (fp32) 480x640, original 480x640: OpenCLIP 4.3.0 image encoder and PIL preprocessing, normalized descriptor. Text prompts are timed separately.
+- `bioclip-2-text` portable 480x640, kernels 480x640: Image tower including resize and normalization. Text prompts are timed separately.
 - `clip-b32-openai-text` load / first call: original 0.31 s / 0.04 s, portable 3.75 s / 0.179 s, kernels 2.93 s / 0.156 s
 - `clip-b16-openai-text` load / first call: original 0.27 s / 0.04 s, portable 3.99 s / 0.162 s, kernels 2.93 s / 0.161 s
 - `clip-l14-openai-text` load / first call: original 0.45 s / 0.08 s, portable 5.65 s / 0.202 s, kernels 3.61 s / 0.166 s
 - `siglip2-b16-256-text` load / first call: original 1.79 s / 0.46 s, portable 5.79 s / 0.135 s, kernels 4.02 s / 0.139 s
 - `siglip2-l16-256-text` load / first call: original 2.14 s / 0.03 s, portable 7.41 s / 0.132 s, kernels 5.53 s / 0.13 s
-- Protocol, median of 20 after warm-up, uint8 CUDA input, card defaults
-- Speed and memory not measured for: `bioclip-text`, `bioclip-2-text`.
+- `bioclip-text` load / first call: original 1.48 s / 0.03 s, portable 2.51 s / 0.155 s, kernels 2.54 s / 0.137 s
+- `bioclip-2-text` load / first call: original 2.95 s / 0.03 s, portable 2.7 s / 0.157 s, kernels 2.67 s / 0.143 s
+- Protocol, `clip-b32-openai-text`, `clip-b16-openai-text`, `clip-l14-openai-text`, `siglip2-b16-256-text`, `siglip2-l16-256-text`: median of 20 after warm-up, uint8 CUDA input, card defaults
+- Protocol, `bioclip-text`, `bioclip-2-text`: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
 
 ### Measured
 

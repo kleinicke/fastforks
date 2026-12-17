@@ -43,6 +43,7 @@ class _Features:
         self.fn, meta = eval_features._original(ref, tier)  # noqa: SLF001
         self.dtype, self.how = meta["dtype"], meta["how"]
         notes = {
+            "bioclip": "timm CLIP ViT pooled features before projection",
             "dinov3": "transformers pooler_output",
             "convnext": "timm num_classes=0 (pooled, head norm)",
             "tipsv2": "tips image_encoder first cls token",
@@ -96,7 +97,7 @@ def main() -> int:  # noqa: C901, PLR0912, PLR0915 - one resumable loop
     )
     a = ap.parse_args()
     standard_mvs = a.task == "multiview" and not a.legacy_multiview
-    input_kind = "float RGB" if standard_mvs else "uint8"
+    input_kind = "float RGB CUDA" if standard_mvs else "uint8 CUDA"
     t0 = time.perf_counter()
     bu = _original.bench()
     import torch  # noqa: PLC0415
@@ -147,6 +148,12 @@ def main() -> int:  # noqa: C901, PLR0912, PLR0915 - one resumable loop
                 with out.open("a", encoding="utf-8") as f:
                     f.write(json.dumps(base | {"error": ("OOM, " if "out of memory" in err else "") + err}) + "\n")
                 continue
+            source_input = input_kind
+            if card.family in {"grounding_dino", "dfine", "lwdetr", "owlv2"}:
+                source_input = "decoded RGB uint8 NumPy"
+            elif card.family == "table_transformer":
+                source_input = "decoded RGB PIL"
+                base["comparison_scope"] = "decoded-cpu-rgb-to-cpu-detections"
             base |= {"dtype": o.dtype, "how": o.how, "note": o.note}
             for label, scene, args in ins:
                 views = None
@@ -175,11 +182,12 @@ def main() -> int:  # noqa: C901, PLR0912, PLR0915 - one resumable loop
                     row["error"] = ("OOM, " if "out of memory" in err else "") + err
                     torch.cuda.empty_cache()
                 row |= {
-                    "protocol": f"median of {a.runs} after {a.warmup} warm-up, {input_kind} CUDA input, "
+                    "protocol": f"median of {a.runs} after {a.warmup} warm-up, {source_input} input, "
                     "original code at the pinned commit, torch.no_grad; peak = max over first and timed calls",
                     "gpu": torch.cuda.get_device_name(), "torch": torch.__version__,
                     "date": time.strftime("%Y-%m-%d"),
-                    "commit": _pin(adapter), "ff_commit": _commit(),
+                    "commit": card.upstream_commit if card.family == "bioclip" else _pin(adapter),
+                    "ff_commit": _commit(),
                     "source": "", "command": " ".join(["python", "tools/speed_original.py", *sys.argv[1:]]),
                 }  # fmt: skip
                 with out.open("a", encoding="utf-8") as f:

@@ -444,6 +444,20 @@ def test_portable_floor_rows_use_the_cards_default_dtype():
     assert not bad, bad
 
 
+def test_detection_reference_keeps_byte_pixels(monkeypatch: pytest.MonkeyPatch):
+    import torch  # noqa: PLC0415
+
+    import _original  # noqa: PLC0415
+    from fastforks.detection import _api  # noqa: PLC0415
+
+    image = torch.tensor([[[0, 1]], [[2, 128]], [[254, 255]]], dtype=torch.uint8)
+    monkeypatch.setattr(_api, "bench_inputs", lambda _model, _size: ((image,), {}))
+    for family in ("deepforest", "table_transformer", "dfine"):
+        [(_, _, (rgb,))] = _original.LOCAL[family].inputs("unused")
+        assert rgb.dtype == torch.uint8
+        assert torch.equal(rgb, image)
+
+
 def test_multiview_reference_uses_the_same_unrounded_images_and_calibration():
     import torch  # noqa: PLC0415
 

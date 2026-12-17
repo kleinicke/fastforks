@@ -1662,6 +1662,44 @@ def _loftr(a: Any, full: str, options: dict[str, Any] | None = None) -> Any:  # 
     return call
 
 
+def _deepforest(a: Any, full: str) -> Any:  # noqa: ANN401
+    """DeepForest's single-image predict_step using the reference recipe's torchvision RetinaNet."""
+    _, card, variant = full_ref("detection", full)
+    detector = _golden("deepforest").reference(card, variant).cuda()
+    a.note = "torchvision RetinaNet with the DeepForest weights and configuration, CUDA RGB to detections"
+    return lambda x: detector([x.float() / 255])[0]
+
+
+def _page(args: tuple[Any, ...]) -> tuple[Any, ...]:
+    from PIL import Image  # noqa: PLC0415
+
+    return (Image.fromarray(args[0].permute(1, 2, 0).cpu().numpy()),)
+
+
+def _table_transformer(a: Any, full: str) -> Any:  # noqa: ANN401
+    """Set TATR_SRC to microsoft/table-transformer at the card commit, including its detr/ directory."""
+    from fastforks._core import registry  # noqa: PLC0415
+
+    g = _golden("table_transformer")
+    root = Path(os.environ["TATR_SRC"])
+    _, card, variant = full_ref("detection", full)
+    kind = g.CONFIGS[variant.id]
+    fns = g.inference_functions((root / "src/inference.py").read_text(encoding="utf-8"))
+    labels = {v: k for k, v in fns["get_class_map"](kind).items()}
+    preprocess = g.preprocessing(fns, kind)
+    (checkpoint,) = registry.weights(card, variant)
+    net = g.reference(root, kind, checkpoint).cuda()
+    threshold = card.options["score_threshold"]
+    a.note = f"Microsoft DETR from decoded PIL RGB to CPU objects, score threshold {threshold}"
+
+    def call(page: Any) -> Any:  # noqa: ANN401
+        outputs = net([preprocess(page).cuda()])
+        objects = fns["outputs_to_objects"](outputs, page.size, labels)
+        return [obj for obj in objects if obj["score"] >= threshold]
+
+    return call
+
+
 def _dfine(a: Any, full: str) -> Any:  # noqa: ANN401
     """D-FINE, DEIM, LW-DETR, OWLv2, Grounding DINO as the COCO eval runs them (`tools/_original_coco.py`), RGB in."""
     import _original_coco  # noqa: PLC0415
@@ -2096,7 +2134,8 @@ class _Local:
         out = []
         for h, w in self.sizes:
             args, kw = api.bench_inputs(like, BenchSize(h, w))
-            images = tuple((x.squeeze(0) * 255).round().byte() for x in args)
+            # Detection already returns uint8 CHW. Another multiply by 255 would wrap its pixels.
+            images = tuple(x if x.dtype == torch.uint8 else (x.squeeze(0) * 255).round().byte() for x in args)
             out.append((f"{h}x{w}", "synthetic (fastforks bench)", (*images, *kw.values())))
         return out
 
@@ -2961,6 +3000,8 @@ LOCAL = {  # family -> adapter where the bench has none or a local one wins (flo
     "hrnet": _Local(
         "pose", _topdown, ((1080, 1920),), lambda a: (a[0].flip(0).permute(1, 2, 0).cpu().numpy(), a[1].cpu().numpy())
     ),
+    "deepforest": _Local("detection", _deepforest, ((800, 1344),)),
+    "table_transformer": _Local("detection", _table_transformer, ((800, 1344),), _page),
     "dfine": _Local("detection", _dfine, ((800, 1344),), lambda a: (a[0].permute(1, 2, 0).contiguous().cpu().numpy(),)),
     "lwdetr": _Local(
         "detection", _dfine, ((800, 1344),), lambda a: (a[0].permute(1, 2, 0).contiguous().cpu().numpy(),)

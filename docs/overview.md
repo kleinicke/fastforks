@@ -406,9 +406,10 @@ AbsRel here measures relative depth after aligning scale and shift per image. Th
 | [`rtmdet-s-coco`](models/detection.md#rtmdet-cspnext-tiny--s--m--l--x-nano-and-m-person-detectors) | yes | 12.1 (800x1344) | 6.1 | 2.2 | 5.4x vs original (800x1344) | 39 |
 | [`deim-s-coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | 26.4 (800x1344) | 11.5 | 2.4 | 10.8x vs original (800x1344) | 105 |
 | [`dfine-s-coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | 25.7 (800x1344) | 11.7 | 2.4 | 10.5x vs original (800x1344) | 105 |
-| [`rtdetrv4-s-coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | 26.3 (800x1344) | 11.5 | 2.5 | 10.7x vs original (800x1344) | 105 |
+| [`rtdetrv4-s-coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | 21.2 (800x1344) | 11.5 | 2.5 | 8.6x vs original (800x1344) | 105 |
 | [`rtdetrv2-s-coco`](models/detection.md#rt-detrv2-resnet-vd-s--m--m--l--x) | yes | 14.1 (800x1344) | 8.4 | 2.6 | 5.5x vs original (800x1344) | 128 |
 | [`lw-detr-small-coco`](models/detection.md#lw-detr-vit-tiny--small--medium--large--xlarge) | yes | 19.9 (800x1344) | 8.8 | 2.8 | 7.1x vs original (800x1344) | 104 |
+| [`tatr-detection`](models/detection.md#table-transformer-table-detection--structure-recognition) | yes | 23.6 (800x1344) | 2.9 | – | – | – |
 | [`rf-detr-s-coco`](models/detection.md#rf-detr-n--s--m--l-detection-seg-n-to-2xl) | yes | 11.2 (800x1344) | 9.9 | 3.0 | 3.8x vs original (800x1344) | 129 |
 | [`yolox-m`](models/detection.md#yolox-tiny--s--m--l--x) | yes | 12.4 (800x1344) | 6.2 | 3.0 | 4.1x vs original (800x1344) | 79 |
 | [`rtdetrv2-m-coco`](models/detection.md#rt-detrv2-resnet-vd-s--m--m--l--x) | yes | 17.1 (800x1344) | 10.1 | 3.2 | 5.3x vs original (800x1344) | 154 |
@@ -417,16 +418,18 @@ AbsRel here measures relative depth after aligning scale and shift per image. Th
 | [`rf-detr-m-coco`](models/detection.md#rf-detr-n--s--m--l-detection-seg-n-to-2xl) | yes | 11.8 (800x1344) | 10.5 | 3.5 | 3.4x vs original (800x1344) | 137 |
 | [`dfine-m-coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | 30.8 (800x1344) | 13.9 | 3.5 | 8.9x vs original (800x1344) | 124 |
 | [`deim-m-coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | 31.4 (800x1344) | 14.0 | 3.5 | 9.0x vs original (800x1344) | 124 |
-| [`rtdetrv4-m-coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | 31.2 (800x1344) | 14.1 | 3.5 | 9.0x vs original (800x1344) | 124 |
+| [`rtdetrv4-m-coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | 24.8 (800x1344) | 14.1 | 3.5 | 7.1x vs original (800x1344) | 124 |
 | [`rtmdet-m-coco`](models/detection.md#rtmdet-cspnext-tiny--s--m--l--x-nano-and-m-person-detectors) | yes | 14.7 (800x1344) | 7.7 | 3.7 | 3.9x vs original (800x1344) | 78 |
 | [`rtdetrv2-ms-coco`](models/detection.md#rt-detrv2-resnet-vd-s--m--m--l--x) | yes | 22.5 (800x1344) | 10.0 | 3.8 | 6.0x vs original (800x1344) | 162 |
 | [`lw-detr-medium-coco`](models/detection.md#lw-detr-vit-tiny--small--medium--large--xlarge) | yes | 23.3 (800x1344) | 8.9 | 3.8 | 6.1x vs original (800x1344) | 137 |
 | [`rf-detr-seg-s-coco`](models/detection.md#rf-detr-n--s--m--l-detection-seg-n-to-2xl) | yes | 13.0 (800x1344) | 11.4 | 4.0 | 3.3x vs original (800x1344) | 133 |
+| [`tatr-structure-v1.1`](models/detection.md#table-transformer-table-detection--structure-recognition) | yes | 26.9 (800x1344) | 4.0 | – | – | – |
+| [`tatr-structure`](models/detection.md#table-transformer-table-detection--structure-recognition) | yes | 33.7 (800x1344) | 4.0 | – | – | – |
 | [`yolox-l`](models/detection.md#yolox-tiny--s--m--l--x) | yes | 15.1 (800x1344) | 7.9 | 4.3 | 3.5x vs original (800x1344) | 142 |
 | [`dfine-l-coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | 37.1 (800x1344) | 16.8 | 4.5 | 8.2x vs original (800x1344) | 146 |
 | [`deim-l-coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | 36.1 (800x1344) | 16.7 | 4.5 | 7.9x vs original (800x1344) | 146 |
 | [`rtdetrv2-l-coco`](models/detection.md#rt-detrv2-resnet-vd-s--m--m--l--x) | yes | 30.3 (800x1344) | 12.8 | 4.6 | 6.7x vs original (800x1344) | 185 |
-| [`rtdetrv4-l-coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | 46.8 (800x1344) | 17.3 | 4.6 | 10.3x vs original (800x1344) | 146 |
+| [`rtdetrv4-l-coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | 28.5 (800x1344) | 17.3 | 4.6 | 6.2x vs original (800x1344) | 146 |
 | [`rtmdet-l-coco`](models/detection.md#rtmdet-cspnext-tiny--s--m--l--x-nano-and-m-person-detectors) | yes | 19.5 (800x1344) | 9.6 | 4.8 | 4.0x vs original (800x1344) | 158 |
 | [`rf-detr-l-coco`](models/detection.md#rf-detr-n--s--m--l-detection-seg-n-to-2xl) | yes | 11.8 (800x1344) | 10.3 | 4.8 | 2.4x vs original (800x1344) | 150 |
 | [`rf-detr-seg-m-coco`](models/detection.md#rf-detr-n--s--m--l-detection-seg-n-to-2xl) | yes | 14.4 (800x1344) | 13.2 | 5.0 | 2.9x vs original (800x1344) | 142 |
@@ -435,7 +438,7 @@ AbsRel here measures relative depth after aligning scale and shift per image. Th
 | [`rtdetrv2-x-coco`](models/detection.md#rt-detrv2-resnet-vd-s--m--m--l--x) | yes | 36.3 (800x1344) | 15.2 | 6.8 | 5.4x vs original (800x1344) | 252 |
 | [`dfine-x-coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | 44.9 (800x1344) | 19.0 | 6.8 | 6.6x vs original (800x1344) | 216 |
 | [`deim-x-coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | 41.3 (800x1344) | 19.1 | 6.8 | 6.0x vs original (800x1344) | 216 |
-| [`rtdetrv4-x-coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | 45.0 (800x1344) | 19.0 | 6.8 | 6.6x vs original (800x1344) | 216 |
+| [`rtdetrv4-x-coco`](models/detection.md#d-fine-hgnetv2-n--s--m--l--x-deim-rt-detrv4) | yes | 34.3 (800x1344) | 19.0 | 6.8 | 5.0x vs original (800x1344) | 216 |
 | [`detr-r50-coco`](models/detection.md#detr-resnet-50--resnet-101) | yes | 55.5 (800x1344) | 12.3 | 7.0 | 7.9x vs original (800x1344) | 214 |
 | [`yolox-x`](models/detection.md#yolox-tiny--s--m--l--x) | yes | 17.2 (800x1344) | 11.3 | 7.2 | 2.4x vs original (800x1344) | 243 |
 | [`rtmdet-x-coco`](models/detection.md#rtmdet-cspnext-tiny--s--m--l--x-nano-and-m-person-detectors) | yes | 24.2 (800x1344) | 12.8 | 7.9 | 3.1x vs original (800x1344) | 237 |
@@ -445,22 +448,19 @@ AbsRel here measures relative depth after aligning scale and shift per image. Th
 | [`faster-rcnn-r50-fpn-3x-coco`](models/detection.md#detectron2-mask--faster-r-cnn-r50-fpn) | yes | 41.4 (800x1344) | 21.9 | 13.3 | 3.1x vs original (800x1344) | 346 |
 | [`mask-rcnn-r50-fpn-3x-coco`](models/detection.md#detectron2-mask--faster-r-cnn-r50-fpn) | yes | 43.5 (800x1344) | 23.5 | 14.9 | 2.9x vs original (800x1344) | 357 |
 | [`rf-detr-seg-2xl-coco`](models/detection.md#rf-detr-n--s--m--l-detection-seg-n-to-2xl) | yes | 25.6 (800x1344) | 19.7 | 15.5 | 1.6x vs original (800x1344) | 210 |
+| [`deepforest-bird`](models/detection.md#deepforest-tree-crowns--birds) | yes | 34.7 (800x1344) | 21.7 | – | – | – |
+| [`deepforest-tree`](models/detection.md#deepforest-tree-crowns--birds) | yes | 35.8 (800x1344) | 22.2 | – | – | – |
 | [`owlv2-b16`](models/detection.md#owlv2-open-vocabulary-clip-b16-and-l14) | yes | 92.3 (800x1344) | 30.9 | 23.8 | 3.9x vs original (800x1344) | 427 |
 | [`mm-grounding-dino-tiny`](models/detection.md#grounding-dino-mm-grounding-dino-and-llmdet-open-vocabulary-swin-t--b--l) | yes | 202.0 (800x1344) | 95.1 | 72.1 | 2.8x vs original (800x1344) | 866 |
 | [`grounding-dino-tiny`](models/detection.md#grounding-dino-mm-grounding-dino-and-llmdet-open-vocabulary-swin-t--b--l) | yes | 198.9 (800x1344) | 95.1 | 72.1 | 2.8x vs original (800x1344) | 865 |
-| [`llmdet-tiny`](models/detection.md#grounding-dino-mm-grounding-dino-and-llmdet-open-vocabulary-swin-t--b--l) | yes | 201.2 (800x1344) | 103.3 | 80.5 | 2.5x vs original (800x1344) | 994 |
+| [`llmdet-tiny`](models/detection.md#grounding-dino-mm-grounding-dino-and-llmdet-open-vocabulary-swin-t--b--l) | yes | 199.9 (800x1344) | 103.3 | 80.5 | 2.5x vs original (800x1344) | 994 |
 | [`grounding-dino-base`](models/detection.md#grounding-dino-mm-grounding-dino-and-llmdet-open-vocabulary-swin-t--b--l) | yes | 229.8 (800x1344) | 117.6 | 94.3 | 2.4x vs original (800x1344) | 1009 |
 | [`mm-grounding-dino-base`](models/detection.md#grounding-dino-mm-grounding-dino-and-llmdet-open-vocabulary-swin-t--b--l) | yes | 232.5 (800x1344) | 125.3 | 102.6 | 2.3x vs original (800x1344) | 1113 |
-| [`llmdet-base`](models/detection.md#grounding-dino-mm-grounding-dino-and-llmdet-open-vocabulary-swin-t--b--l) | yes | 228.8 (800x1344) | 125.8 | 102.7 | 2.2x vs original (800x1344) | 1113 |
+| [`llmdet-base`](models/detection.md#grounding-dino-mm-grounding-dino-and-llmdet-open-vocabulary-swin-t--b--l) | yes | 228.2 (800x1344) | 125.8 | 102.7 | 2.2x vs original (800x1344) | 1113 |
 | [`owlv2-l14`](models/detection.md#owlv2-open-vocabulary-clip-b16-and-l14) | yes | 211.7 (800x1344) | 155.6 | 109.8 | 1.9x vs original (800x1344) | 1037 |
-| [`llmdet-large`](models/detection.md#grounding-dino-mm-grounding-dino-and-llmdet-open-vocabulary-swin-t--b--l) | yes | 849.2 (800x1344) | 415.4 | 308.3 | 2.8x vs original (800x1344) | 1996 |
-| [`mm-grounding-dino-large`](models/detection.md#grounding-dino-mm-grounding-dino-and-llmdet-open-vocabulary-swin-t--b--l) | yes | 849.1 (800x1344) | 451.6 | 343.3 | 2.5x vs original (800x1344) | 2508 |
+| [`llmdet-large`](models/detection.md#grounding-dino-mm-grounding-dino-and-llmdet-open-vocabulary-swin-t--b--l) | yes | 851.6 (800x1344) | 415.4 | 308.3 | 2.8x vs original (800x1344) | 1996 |
+| [`mm-grounding-dino-large`](models/detection.md#grounding-dino-mm-grounding-dino-and-llmdet-open-vocabulary-swin-t--b--l) | yes | 850.5 (800x1344) | 451.6 | 343.3 | 2.5x vs original (800x1344) | 2508 |
 | [`cellpose-sam`](models/detection.md#cellpose-sam) | yes | – | 2518.6 | 1453.6 (2048x2048) | 1.7x vs portable | 1418 |
-| [`deepforest-bird`](models/detection.md#deepforest-tree-crowns--birds) | yes | – | – | – | – | – |
-| [`deepforest-tree`](models/detection.md#deepforest-tree-crowns--birds) | yes | – | – | – | – | – |
-| [`tatr-detection`](models/detection.md#table-transformer-table-detection--structure-recognition) | yes | – | – | – | – | – |
-| [`tatr-structure`](models/detection.md#table-transformer-table-detection--structure-recognition) | yes | – | – | – | – | – |
-| [`tatr-structure-v1.1`](models/detection.md#table-transformer-table-detection--structure-recognition) | yes | – | – | – | – | – |
 
 ## Ocr
 
@@ -566,6 +566,7 @@ AbsRel here measures relative depth after aligning scale and shift per image. Th
 | [`clip-b16-openai`](models/features.md#clip) | yes | 5.7 (224x224) | 3.4 | 1.4 | 4.2x vs original (224x224) | 203 |
 | [`c-radio-v3-b`](models/features.md#c-radiov3--v4) | yes | 5.8 (224x224) | 3.0 | 1.4 | 4.2x vs original (224x224) | 214 |
 | [`pe-spatial-b16-512`](models/features.md#perception-encoder) | yes | 7.0 (224x224) | 4.7 | 1.4 | 5.0x vs original (224x224) | 204 |
+| [`bioclip`](models/features.md#bioclip) | yes | 5.2 (224x224) | 3.2 | 1.4 | 3.7x vs original (224x224) | 210 |
 | [`siglip2-b16-256`](models/features.md#siglip-2) | yes | 6.1 (224x224) | 3.3 | 1.4 | 4.3x vs original (224x224) | 216 |
 | [`siglip2-b16-512`](models/features.md#siglip-2) | yes | 6.0 (224x224) | 3.3 | 1.4 | 4.2x vs original (224x224) | 217 |
 | [`pe-core-b16-224`](models/features.md#perception-encoder) | yes | 7.1 (224x224) | 5.0 | 1.5 | 4.9x vs original (224x224) | 218 |
@@ -598,6 +599,7 @@ AbsRel here measures relative depth after aligning scale and shift per image. Th
 | [`pe-core-l14-336`](models/features.md#perception-encoder) | yes | 17.7 (224x224) | 9.1 | 5.0 | 3.6x vs original (224x224) | 648 |
 | [`vjepa2-vitl-fpc64-256`](models/features.md#v-jepa-2) | yes | 64.6 (224x224) | 9.6 | 5.3 | 12.2x vs original (224x224) | 618 |
 | [`tipsv2-l14`](models/features.md#tipsv2) | yes | 14.2 (224x224) | 6.2 | 5.3 | 2.7x vs original (224x224) | 625 |
+| [`bioclip-2`](models/features.md#bioclip) | yes | 10.2 (224x224) | 6.0 | 6.1 | 1.7x vs original (224x224) | 623 |
 | [`c-radio-v4-h`](models/features.md#c-radiov3--v4) | yes | 17.1 (224x224) | 8.9 | 7.4 | 2.3x vs original (224x224) | 1286 |
 | [`c-radio-v3-h`](models/features.md#c-radiov3--v4) | yes | 17.0 (224x224) | 8.9 | 7.4 | 2.3x vs original (224x224) | 1286 |
 | [`dinov3-vith16plus`](models/features.md#dinov3-vit) | yes | 16.0 (224x224) | 14.1 | 7.8 | 2.0x vs original (224x224) | 1643 |
@@ -612,8 +614,6 @@ AbsRel here measures relative depth after aligning scale and shift per image. Th
 | [`vjepa2-vitg-fpc64-256`](models/features.md#v-jepa-2) | yes | 103.8 (224x224) | 15.2 | 14.2 | 7.3x vs original (224x224) | 1983 |
 | [`pe-spatial-g14-448`](models/features.md#perception-encoder) | yes | 52.7 (224x224) | 25.7 | 16.9 | 3.1x vs original (224x224) | 3583 |
 | [`pe-core-g14-448`](models/features.md#perception-encoder) | yes | 52.4 (224x224) | 25.7 | 17.0 | 3.1x vs original (224x224) | 3640 |
-| [`bioclip`](models/features.md#bioclip) | yes | – | – | – | – | – |
-| [`bioclip-2`](models/features.md#bioclip) | yes | – | – | – | – | – |
 
 ## Retrieval
 
@@ -629,14 +629,14 @@ AbsRel here measures relative depth after aligning scale and shift per image. Th
 | [`clip-b32-openai-text`](models/retrieval.md#image-text-embeddings-clip-bioclip-siglip-2) | yes | 6.3 (480x640) | 4.4 | 1.6 | 3.9x vs original (480x640) | 338 |
 | [`lvface-b`](models/retrieval.md#lvface) | no | 17.1 (480x640) | 6.4 | 1.7 | 9.8x vs original (480x640) | 256 |
 | [`clip-b16-openai-text`](models/retrieval.md#image-text-embeddings-clip-bioclip-siglip-2) | yes | 5.1 (480x640) | 4.4 | 1.9 | 2.7x vs original (480x640) | 331 |
+| [`bioclip-text`](models/retrieval.md#image-text-embeddings-clip-bioclip-siglip-2) | yes | 7.0 (480x640) | 4.1 | 1.9 | 2.2x vs portable | 331 |
 | [`siglip2-b16-256-text`](models/retrieval.md#image-text-embeddings-clip-bioclip-siglip-2) | yes | 5.5 (480x640) | 5.0 | 1.9 | 3.0x vs original (480x640) | 772 |
 | [`lvface-l`](models/retrieval.md#lvface) | no | 17.4 (480x640) | 7.0 | 2.6 | 6.8x vs original (480x640) | 541 |
 | [`boq-dinov2`](models/retrieval.md#boq) | yes | 7.4 (480x640) | 5.7 | 2.9 | 2.5x vs original (480x640) | 233 |
 | [`megaloc`](models/retrieval.md#megaloc) | yes | 9.7 (480x640) | 5.3 | 3.4 | 2.9x vs original (480x640) | 488 |
 | [`siglip2-l16-256-text`](models/retrieval.md#image-text-embeddings-clip-bioclip-siglip-2) | yes | 9.0 (480x640) | 8.5 | 3.8 | 2.4x vs original (480x640) | 1726 |
 | [`clip-l14-openai-text`](models/retrieval.md#image-text-embeddings-clip-bioclip-siglip-2) | yes | 8.8 (480x640) | 9.4 | 5.3 | 1.7x vs original (480x640) | 868 |
-| [`bioclip-2-text`](models/retrieval.md#image-text-embeddings-clip-bioclip-siglip-2) | yes | – | – | – | – | – |
-| [`bioclip-text`](models/retrieval.md#image-text-embeddings-clip-bioclip-siglip-2) | yes | – | – | – | – | – |
+| [`bioclip-2-text`](models/retrieval.md#image-text-embeddings-clip-bioclip-siglip-2) | yes | 10.4 (480x640) | 7.4 | 5.7 | 1.3x vs portable | 868 |
 
 ## Calibration
 

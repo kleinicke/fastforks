@@ -12,8 +12,8 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 
 | model | commercial | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
 |---|---|---|---|
-| [`bioclip`](#bioclip) | yes | – | – |
-| [`bioclip-2`](#bioclip) | yes | – | – |
+| [`bioclip`](#bioclip) | yes | 1.41, 3.7x | 242, 0.58x |
+| [`bioclip-2`](#bioclip) | yes | 6.11, 1.7x | 660, 0.54x |
 | [`c-radio-v3-b`](#c_radio) | yes | 1.36, 4.2x | 248, 0.53x |
 | [`c-radio-v3-g`](#c_radio) | yes | 10.7, 2.8x | 2310, 0.51x |
 | [`c-radio-v3-h`](#c_radio) | yes | 7.43, 2.3x | 1308, 0.49x |
@@ -83,7 +83,10 @@ BioCLIP and BioCLIP 2 from Imageomics turn wildlife photos into image and patch 
 
 Commercial use: yes.
 
-Speed and memory not measured for: `bioclip`, `bioclip-2`.
+| variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
+|---|---|---|---|---|
+| `bioclip` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 6.21<br>5.21<br>3.17<br>1.41<br>2.47<br>1.13 (image to final tokens, no pooling) | 369 / 418<br>544 / 578<br>213 / 340<br>210 / 242<br>247 / 372<br>199 / 200 |
+| `bioclip-2` | synthetic (224x224) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 21.6<br>10.2<br>6.04<br>6.11<br>6.28<br>4.18 (image to final tokens, no pooling) | 1205 / 1212<br>1779 / 1812<br>623 / 724<br>623 / 660<br>659 / 756<br>622 / 642 |
 
 <details><summary>Details</summary>
 
@@ -99,6 +102,13 @@ Speed and memory not measured for: `bioclip`, `bioclip-2`.
 - Outputs: last_hidden_state, pooler_output, hidden_states
 - Input size: any H x W >= 1, resized or padded inside the model
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `bioclip` not measured yet; `bioclip-2` not measured yet
+- `bioclip` 224x224, first call: portable + torch.compile 7 s (cold Inductor cache), TensorRT fp16 24 s (ONNX + engine).
+- `bioclip-2` 224x224, first call: portable + torch.compile 9 s (cold Inductor cache), TensorRT fp16 32 s (ONNX + engine).
+- `bioclip` original (fp32) 224x224, original 224x224: timm CLIP ViT pooled features before projection
+- `bioclip-2` original (fp32) 224x224, original 224x224: timm CLIP ViT pooled features before projection
+- `bioclip` load / first call: original 1.21 s / 0.061 s, portable 1.35 s / 0.047 s, kernels 1.53 s / 0.086 s
+- `bioclip-2` load / first call: original 3.29 s / 0.068 s, portable 1.81 s / 0.05 s, kernels 1.87 s / 0.047 s
+- Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
 
 ### Parity
 
