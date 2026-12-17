@@ -7,6 +7,7 @@ import statistics
 import time
 from typing import TYPE_CHECKING, Any
 
+import numpy as np
 import torch
 
 from fastforks._core import linux_graph_defaults as defaults
@@ -82,6 +83,11 @@ def _trial(run: Callable[[int], Any], device: torch.device) -> tuple[float, floa
 def _flipped(inputs: BenchInputs, dim: int) -> BenchInputs:
     """Vary the data without changing the measured memory layout of consecutive frames."""
     args, kwargs = inputs
+    if len(args) == 1 and isinstance(args[0], np.ndarray):
+        # HWC flips run along width and height. Preserve the cost of copying read-only inputs.
+        image = np.flip(args[0], axis=dim - 1).copy()
+        image.flags.writeable = args[0].flags.writeable
+        return (image,), {}
     if len(args) == 2 and defaults._adjacent_rgb_pair(defaults.ImagePair(*args), args[0].device):  # noqa: PLR2004, SLF001
         frames = torch.cat((args[0], args[1][-1:])).flip([dim]).contiguous(memory_format=torch.channels_last)
         images = (frames[:-1], frames[1:])
@@ -145,7 +151,7 @@ def _measure(model: Model, key: MeasuredKey, call: object, inputs: BenchInputs) 
 
 
 def _tune(model: Model, request: Callable[[], BenchInputs]) -> bool:
-    """Benchmark only ordinary tensor calls on a graph-capable runner."""
+    """Benchmark only supported image calls on a graph-capable runner."""
     runner = model._runner  # noqa: SLF001 - graph support is a runner capability
     portable = model.backend.mode == "portable" and getattr(runner, "tune_portable_graphs", False)
     if (
@@ -158,7 +164,10 @@ def _tune(model: Model, request: Callable[[], BenchInputs]) -> bool:
         return False
     inputs = request()
     call = _workload(model.card.task, inputs)
-    if call is None or any(not isinstance(x, torch.Tensor) for x in (*inputs[0], *inputs[1].values())):
+    if call is None or (
+        not isinstance(call, np.ndarray)
+        and any(not isinstance(x, torch.Tensor) for x in (*inputs[0], *inputs[1].values()))
+    ):
         return False
     key = defaults._workload_key(model, call, model._device)  # noqa: SLF001 - same signature as public calls
     return key is not None and _measure(model, key, call, inputs)
@@ -170,5 +179,5 @@ def tune(model: Model, height: int, width: int) -> bool:
 
 
 def tune_request(model: Model, inputs: BenchInputs) -> bool:
-    """Calibrate a supported tensor call on the same runner, using the public call's exact key."""
+    """Calibrate a supported image call on the same runner, using the public call's exact key."""
     return _tune(model, lambda: inputs)

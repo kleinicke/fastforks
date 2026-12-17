@@ -795,6 +795,10 @@ For pose, the decision is specific to the box count as well as the frame size an
 accepts one tensor image, a supported image pair or a guided image with its usual tensor keyword.
 Use a representative input and leave the GPU idle during the check.
 
+Classification, detection and feature extraction also accept a single C-contiguous NumPy RGB image
+with dtype `uint8` and shape `[height, width, 3]`. Pass the array directly to `model.tune_cuda_graphs_for(frame)`.
+The timing includes uploading each image. Read-only arrays are measured separately because they require a copy.
+
 Table Transformer supports this check in portable mode. For example, call `model.tune_cuda_graphs(1169, 827)`
 on `tatr-detection` for repeated 1169-pixel-high pages supplied as contiguous CUDA uint8 RGB tensors of shape
 `[3, 1169, 827]`. The model keeps one network size at a time. Resizing and filtering detections stay eager.

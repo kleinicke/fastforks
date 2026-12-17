@@ -1,8 +1,9 @@
-"""Calibration on example tensor calls, including a one-image list of detection results."""
+"""Calibration on example calls, including a one-image list of detection results."""
 
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, cast
 
+import numpy as np
 import pytest
 import torch
 
@@ -93,3 +94,38 @@ def test_tuning_flips_guides_and_preserves_box_coordinates() -> None:
     _, pose = tuning._flipped(((image[0],), {"boxes": boxes}), -1)
     assert torch.equal(guided["prompt_depth"], guide.flip(-1))
     assert torch.equal(pose["boxes"], boxes.flip(0))
+
+
+@pytest.mark.parametrize("task", ["features", "classification", "detection"])
+@pytest.mark.parametrize("readonly", [True, False])
+def test_numpy_calibration(task: str, *, readonly: bool, monkeypatch: pytest.MonkeyPatch) -> None:
+    model = cast(
+        "Model",
+        SimpleNamespace(
+            _device=torch.device("cuda"),
+            _runner=SimpleNamespace(release_graphs=lambda: None),
+            weights=None,
+            options={},
+            backend=SimpleNamespace(mode="kernels", dtype="float16"),
+            card=SimpleNamespace(task=task),
+            variant=SimpleNamespace(ref="model@1"),
+        ),
+    )
+    image = np.arange(90, dtype=np.uint8).reshape(5, 6, 3)
+    image.flags.writeable = not readonly
+    seen = []
+    monkeypatch.setattr(tuning, "_measure", lambda _model, key, *_: seen.append(key) is None)
+    assert tuning.tune_request(model, ((image,), {}))
+    layout = "u8-hwc-numpy-readonly" if readonly else "u8-hwc-numpy"
+    assert seen == [("model@1", "kernels", "float16", layout, (5, 6))]
+    for dim, expected in ((-1, image[:, ::-1]), (-2, image[::-1])):
+        (flipped,), kw = tuning._flipped(((image,), {}), dim)
+        assert not kw
+        assert np.array_equal(flipped, expected)
+        assert defaults._workload_key(model, flipped, model._device) == seen[0]
+    for other in (image[None], image[:, 1:], image[:, ::-1], image[:, :, 0], image.astype(np.float32)):
+        assert not tuning.tune_request(model, ((other,), {}))
+    assert not tuning.tune_request(model, ((image,), {"boxes": torch.zeros(2, 4)}))
+    assert not tuning.tune_request(model, ((image, image), {}))
+    assert defaults._image_key(("model@1", "kernels", "float16"), image, model._device, task="depth") is None
+    assert len(seen) == 1

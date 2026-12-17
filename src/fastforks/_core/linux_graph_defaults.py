@@ -8,6 +8,8 @@ import os
 import sys
 from typing import TYPE_CHECKING, NamedTuple
 
+import numpy as np
+
 from fastforks._core._measured_graphs import APPROVED, BUILDER_VERSIONS, PROFILE_BUILDERS
 from fastforks._core.lazy import lazy
 from fastforks.shared import sdpa
@@ -21,7 +23,7 @@ else:
     torch = lazy("torch")  # only CUDA admission touches it; a torch-free import must not load it
 
 _HW = 2
-_CHW = 3
+_CHW = _HWC = 3
 _BCHW = 4
 _RGB = 3
 _BOX_COORDINATES = 4
@@ -246,6 +248,12 @@ def _guided_inputs(call: ImageGuide, device: torch.device) -> tuple[TensorSignat
 
 
 def _image_key(head: tuple[str, str, str], call: object, device: torch.device, *, task: str = "") -> MeasuredKey | None:
+    # The upload precedes capture, but its cost counts towards the public request budget.
+    if type(call) is np.ndarray and task in {"classification", "detection", "features"}:
+        if call.ndim != _HWC or call.shape[2] != _RGB or call.dtype != np.uint8 or not call.flags.c_contiguous:
+            return None
+        layout = "u8-hwc-numpy" if call.flags.writeable else "u8-hwc-numpy-readonly"
+        return *head, layout, (call.shape[0], call.shape[1])
     if (
         task in {"features", "classification"}
         and isinstance(call, torch.Tensor)
