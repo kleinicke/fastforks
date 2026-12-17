@@ -212,3 +212,11 @@ def test_direct_capture_requires_prepared_plans_and_default_weights(monkeypatch)
     assert direct_capture(ctx)
     monkeypatch.setattr(sys, "platform", "win32")
     assert not direct_capture(ctx)
+
+
+def test_fraction_warning_uses_host_coordinates_before_upload():
+    box = [[-1.0, 0.2, 0.6, 1.0]]
+    with pytest.warns(UserWarning, match="not fractions"):
+        t = _api._boxes_tensor(box, torch.device("meta"), check_fractions=True)
+    assert t.is_meta  # a scalar read from the destination would fail
+    assert _api._boxes_tensor([], torch.device("meta"), check_fractions=True).shape == (0, 4)

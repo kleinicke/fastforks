@@ -68,3 +68,22 @@ def test_the_core_groups_images_up_to_people_boxes_and_skips_the_empty_ones() ->
     for i, (o, b) in enumerate(zip(outs, boxes, strict=True)):
         if b.shape[0]:
             assert torch.equal(o["keypoints"], runner(images[i : i + 1], b)["keypoints"])
+
+
+def test_consecutive_groups_are_views_and_sparse_groups_skip_gaps() -> None:
+    runner = _Fake()
+    images = torch.rand(4, 3, 8, 8)
+    model = SimpleNamespace(_runner=runner, _session=contextlib.nullcontext, _empty=lambda _x: {})
+    seen = []
+    estimate = runner.estimate_batch
+
+    def record(chunk: torch.Tensor, boxes: list[torch.Tensor]) -> list[dict[str, torch.Tensor]]:
+        seen.append(chunk)
+        return estimate(chunk, boxes)
+
+    model._runner = SimpleNamespace(estimate_batch=record)
+    for counts in ([0, 1, 1, 0], [1, 0, 1, 0]):
+        boxes = [_boxes(n, i) for i, n in enumerate(counts)]
+        _api.PoseModel._raw_batch(model, images, boxes)  # ty: ignore[invalid-argument-type]
+    assert seen[0].data_ptr() == images[1].data_ptr()
+    assert torch.equal(seen[1], images[[0, 2]])
