@@ -1,8 +1,8 @@
 """A card's float16 weights copy changes nothing: the float16 network built from it equals the one built from float32.
 
 For every `fp16` copy a card serves, on CUDA and in each mode of the card: load the model once with the float32 file
-only (cast on load, as always), once with only the float16 copy available (offline, no float32 file on the search
-path: `Context.weights` serves the copy), and compare every tensor the runner holds bit for bit
+only (cast on load, as always), then with only the float16 copies available. For bundles also test each conversion
+on its own with the remaining originals. Compare every tensor the runner holds bit for bit
 (`tools/fp16_identity.py`,
 which also finds what a float32-only tensor, a folded norm or a repacked kernel weight would change), then the golden
 call's outputs bit for bit. A model for which this fails must not carry `fp16` (reconvert with `--keep`).
@@ -21,7 +21,7 @@ import test_golden as tg
 from fastforks._core import registry
 from fastforks._core.files import locate
 from fastforks._core.registry import WEIGHTS_PATH_ENV
-from fp16_identity import compare, final_tensors, materialize, original_weights, variant_checkpoint_index
+from fp16_identity import compare, final_tensors, materialize, original_weights
 
 WIRED = sorted(
     (v.ref, card.family, task)
@@ -80,28 +80,43 @@ def test_float16_copy_is_bit_identical(ref, family, task, mode, tmp_path, monkey
     with original_weights():
         a_tensors, a_out = _loaded(ref, mode, want)
     variant = next(v for _, v in registry.cards(task).values() if v.ref == ref)
-    only16 = tmp_path / "only16"
-    only16.mkdir()
-    index = variant_checkpoint_index(variant)
-    assert variant.weights[index].fp16 is not None, f"{ref}: no converted checkpoint"
-    expected = []
-    for i, spec in enumerate(variant.weights):
-        if i != index:
-            assert spec.fp16 is None, f"{ref}: auxiliary file {spec.name} must be unchanged"
-        selected = spec.fp16 or spec
-        dest = only16 / selected.name
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(locate(selected, group=family, env_var=WEIGHTS_PATH_ENV), dest)
-        expected.append(dest.name)
-    monkeypatch.setenv(WEIGHTS_PATH_ENV, str(only16))
-    monkeypatch.setenv("FASTFORKS_CACHE", str(tmp_path / "empty-cache"))
-    monkeypatch.delenv("FASTFORKS_READ_CACHES", raising=False)
-    monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path / "empty-hub"))
-    monkeypatch.setenv("TORCH_HOME", str(tmp_path / "empty-torch"))
-    monkeypatch.setenv("FASTFORKS_OFFLINE", "1")  # the float32 file is nowhere: only the copy can serve
-    served = [p.name for p in registry.weights(card, variant, half=True, allow_download=False)]
-    assert served == expected, f"{ref}: the float16 copy is not what serves ({served})"
-    b_tensors, b_out = _loaded(ref, mode, want)
+    pins = [i for i, spec in enumerate(variant.weights) if spec.fp16 is not None]
+    assert pins, f"{ref}: no converted checkpoint"
+    # A user can have just the detector or just the recognizer in the local cache.
+    groups = [pins]
+    if len(pins) > 1:
+        groups.extend([i] for i in pins)
+    for j, indices in enumerate(groups):
+        folder = tmp_path / str(j)
+        folder.mkdir()
+        expected = []
+        for i, spec in enumerate(variant.weights):
+            selected = spec
+            if i in indices:
+                assert not spec.name.endswith((".json", ".txt", ".yml", ".yaml")), spec.name
+                assert spec.fp16 is not None
+                selected = spec.fp16
+            dest = folder / selected.name
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(locate(selected, group=family, env_var=WEIGHTS_PATH_ENV), dest)
+            expected.append(dest.name)
+        with monkeypatch.context() as mp:
+            mp.setenv(WEIGHTS_PATH_ENV, str(folder))
+            mp.setenv("FASTFORKS_CACHE", str(folder / "empty-cache"))
+            mp.delenv("FASTFORKS_READ_CACHES", raising=False)
+            mp.setenv("HF_HUB_CACHE", str(folder / "empty-hub"))
+            mp.setenv("TORCH_HOME", str(folder / "empty-torch"))
+            mp.setenv("FASTFORKS_OFFLINE", "1")
+            served = [p.name for p in registry.weights(card, variant, half=True, allow_download=False)]
+            assert served == expected, f"{ref}: expected {expected}, served {served}"
+            actual = _loaded(ref, mode, want)
+        _assert_identical(ref, mode, (a_tensors, a_out), actual)
+        del actual
+
+
+def _assert_identical(ref, mode, original, converted):
+    a_tensors, a_out = original
+    b_tensors, b_out = converted
     result = compare(a_tensors, b_tensors)
     assert result["identical"], f"{ref} {mode}: {result['differences']} tensors differ, e.g. {result['first']}"
     assert a_out.keys() == b_out.keys()
