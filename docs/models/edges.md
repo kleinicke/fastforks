@@ -258,7 +258,7 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `mlsd` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile | 35.6<br>8.51<br>6.69<br>5.18 | 185 / 212<br>133 / 208<br>134 / 208<br>159 / 208 |
+| `mlsd` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 35.6<br>8.51<br>6.69<br>5.18<br>public API unavailable | 185 / 212<br>133 / 208<br>134 / 208<br>159 / 208<br>– |
 | `mlsd` | synthetic (1024x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | 20.6<br>7.65<br>6.66<br>4.61<br>5.75 (standalone CNN with eager resize and line decoding) | 113 / 132<br>76 / 112<br>77 / 114<br>101 / 130<br>295 / 310 |
 
 <details><summary>Details</summary>

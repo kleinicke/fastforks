@@ -897,6 +897,10 @@ def _compile_rows() -> dict[tuple[str, str, str], dict]:
         for r in map(json.loads, path.read_text(encoding="utf-8").splitlines() if path.is_file() else [])
     }
     variants = {v.id: v for t in registry.TASKS for _, v in registry.cards(t).values()}
+    for ref, mode, size in list(rows):
+        if mode == "compile" and (v := variants.get(ref)) and planned_reason(v, "tensorrt"):
+            # A different-size standalone measurement must not hide a card restriction at this input.
+            rows.setdefault((ref, "tensorrt", size), {"ref": ref, "input": size, "mode": "tensorrt", "fails": PLANNED})
     for (ref, mode, size), r in rows.items():
         standalone = mode == "tensorrt" and r.get("standalone_build")
         if (v := variants.get(ref)) and mode in {"compile", "tensorrt"} and planned_reason(v, mode) and not standalone:
@@ -927,7 +931,7 @@ def _setup_seconds(row: dict | None) -> float | None:
     return export + build if export is not None and build is not None else None
 
 
-def _compile_lines(model_id: str, size: str) -> tuple[list[tuple[str, str, str]], list[str]]:
+def _compile_lines(model_id: str, size: str, scene: str) -> tuple[list[tuple[str, str, str]], list[str]]:
     """The compile / TensorRT cell lines (label, time, memory) of one variant and input, and their one-time setup."""
     lines, setup = [], []
     for mode, label in _COMPILE_LABEL.items():
@@ -940,6 +944,8 @@ def _compile_lines(model_id: str, size: str) -> tuple[list[tuple[str, str, str]]
         precision = _ENGINE_PRECISION.get(r.get("engine_dtype", ""))
         name = f"TensorRT {precision}" if mode == "tensorrt" and precision else label
         ms = _ms_str(r["ms"]) + _backend_part(r)
+        if scene == "synthetic" and (source := _scene(r.get("scene", ""))) and source != scene:
+            ms += f" ({source})"
         lines.append((name, ms, _trt_peak(r) if mode == "tensorrt" else _peak(r)))
         first = _setup_seconds(r)
         if first is not None:
@@ -1305,7 +1311,11 @@ def _speed(
             continue
         sizes = sorted({r["input"] for r in rows[v.id]} if v.id in rows else oom_at[v.id], key=_pixels)
         std = _std_input(card.task, {})
-        preferred = sizes if card.task == "multiview" else [std] if std in sizes else sizes[-1:]
+        if card.task == "multiview":
+            # The website takes the first row for memory. Keep all sizes, with the overview workload first.
+            preferred = sorted(sizes, key=lambda size: size != std)
+        else:
+            preferred = [std] if std in sizes else sizes[-1:]
         extra_sizes = sorted(compiled[v.id] - set(preferred), key=_pixels)
         for size in [*preferred, *extra_sizes]:
             by = {r["mode"]: r for r in rows.get(v.id, []) if r["input"] == size}
@@ -1314,7 +1324,7 @@ def _speed(
             cells = [by.get(m) for m in modes]
             scene = _scene(next(iter(by.values())).get("scene", "")) if by else ""
             inp = f"{scene} ({size})" if scene else size
-            extra, setup = _compile_lines(v.id, size)
+            extra, setup = _compile_lines(v.id, size, scene)
             names = "<br>".join([*(_label(m) for m in modes), *(e[0] for e in extra)])
             ms = "<br>".join(
                 [
@@ -2334,6 +2344,9 @@ _FAIL_REASONS = (  # (pattern in the recorded error, short reason for the table)
 
 def _fail_reason(msg: str) -> str:
     """Short table reason for a recorded `fails` message (the full text stays in the jsonl)."""
+    if msg.startswith("unsupported: "):
+        # These are reviewed explanations. Keep the cause intact and omit the troubleshooting history.
+        return msg.partition(". Tried:")[0].partition("; ")[0]
     for pat, short in _FAIL_REASONS:
         if m := re.search(pat, msg):
             return m.expand(short)

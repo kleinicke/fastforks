@@ -38,8 +38,8 @@ Commercial use: **no** (weights: CC-BY-NC-4.0).
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `anysplat` | synthetic (336x518) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 741<br>506<br>311<br>427<br>314 | 8931 / 9394<br>4041 / 5020<br>4039 / 4214<br>4137 / 4694<br>7629 / 7674 |
 | `anysplat` | synthetic (8x512x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2365<br>948<br>640<br>392<br>560<br>405 (full exported module, 8 views) | 7391 / 7874<br>9122 / 9656<br>4356 / 4554<br>4363 / 4574<br>5212 / 5392<br>5013 / 5022 |
+| `anysplat` | synthetic (336x518) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 741<br>506<br>311<br>427<br>314 | 8931 / 9394<br>4041 / 5020<br>4039 / 4214<br>4137 / 4694<br>7629 / 7674 |
 
 <details><summary>Details</summary>
 
@@ -58,11 +58,11 @@ Commercial use: **no** (weights: CC-BY-NC-4.0).
 - Outputs: depth, confidence, world_points, intrinsics, cam_to_world, gaussians; kind: `scale_invariant`
 - Input size: any H x W >= 1, resized or padded inside the model
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `anysplat` 3000x4000 (6.5 GiB peak allocated, 9.4 reserved)
-- `anysplat` 336x518, first call: portable + torch.compile 80 s (cold Inductor cache), TensorRT fp16 215 s (ONNX + engine).
 - `anysplat` 8x512x640, first call: portable + torch.compile 106 s (cold Inductor cache), TensorRT fp16 193 s (ONNX + engine).
-- `anysplat` original 336x518: the authors' mixed-precision option (bfloat16); InternRobotics/AnySplat@5f5e208a7dd5 EncoderAnySplat inference, long side 448, voxel_size 0.002
+- `anysplat` 336x518, first call: portable + torch.compile 80 s (cold Inductor cache), TensorRT fp16 215 s (ONNX + engine).
 - `anysplat` original (fp32) 8x512x640: InternRobotics/AnySplat@5f5e208a7dd5 EncoderAnySplat inference, long side 448, voxel_size 0.002 (8x512x640 float RGB profile)
 - `anysplat` original 8x512x640: the authors' mixed-precision option (bfloat16); InternRobotics/AnySplat@5f5e208a7dd5 EncoderAnySplat inference, long side 448, voxel_size 0.002 (8x512x640 float RGB profile)
+- `anysplat` original 336x518: the authors' mixed-precision option (bfloat16); InternRobotics/AnySplat@5f5e208a7dd5 EncoderAnySplat inference, long side 448, voxel_size 0.002
 - `anysplat` load / first call: original 8.38 s / 2.212 s, portable 4.71 s / 0.891 s (336x518), kernels 4.04 s / 0.708 s (336x518)
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
 
@@ -100,8 +100,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `depthsplat-small-re10k` | synthetic (336x518) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 126<br>117<br>58.4<br>82.2<br>86.4 | 5694 / 5892<br>769 / 1102<br>549 / 1074<br>5432 / 5526<br>3148 / 3194 |
 | `depthsplat-small-re10k` | synthetic (8x512x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 235<br>175<br>117<br>77.8<br>95.7<br>39.6 (full exported module, 8 views) | 7264 / 7556<br>7139 / 7372<br>969 / 1106<br>681 / 846<br>723 / 816<br>1224 / 1234 |
+| `depthsplat-small-re10k` | synthetic (336x518) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 126<br>117<br>58.4<br>82.2<br>86.4 | 5694 / 5892<br>769 / 1102<br>549 / 1074<br>5432 / 5526<br>3148 / 3194 |
 
 <details><summary>Details</summary>
 
@@ -117,13 +117,13 @@ Commercial use: yes.
 - Outputs: depth, confidence, gaussians; kind: `metric`
 - Input size: any H x W >= 1, resized or padded inside the model
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `depthsplat-small-re10k` 3000x4000 (7.4 GiB peak allocated, 8.6 reserved)
-- `depthsplat-small-re10k` 336x518, first call: portable + torch.compile 80 s (cold Inductor cache), TensorRT fp16 224 s (ONNX + engine).
 - `depthsplat-small-re10k` 8x512x640, first call: portable + torch.compile 95 s (cold Inductor cache), TensorRT fp16 196 s (ONNX + engine).
-- `depthsplat-small-re10k` original 336x518: the authors' mixed-precision option (float16); cvg/depthsplat@2dad25a7b9ba EncoderDepthSplat, long side 256
+- `depthsplat-small-re10k` 336x518, first call: portable + torch.compile 80 s (cold Inductor cache), TensorRT fp16 224 s (ONNX + engine).
 - `depthsplat-small-re10k` original (fp32) 8x512x640: cvg/depthsplat@2dad25a7b9ba EncoderDepthSplat, long side 256 (8x512x640 float RGB profile)
 - `depthsplat-small-re10k` original 8x512x640: torch.autocast(float16) around the encoder; cvg/depthsplat@2dad25a7b9ba EncoderDepthSplat, long side 256 (8x512x640 float RGB profile)
 - `depthsplat-small-re10k` portable 8x512x640: Timed before merging 4d759b647, using the same execution path.
 - `depthsplat-small-re10k` kernels 8x512x640: Timed with explicit eight-view inputs as in the b229c95f5 benchmark harness.
+- `depthsplat-small-re10k` original 336x518: the authors' mixed-precision option (float16); cvg/depthsplat@2dad25a7b9ba EncoderDepthSplat, long side 256
 - `depthsplat-small-re10k` load / first call: original 5.02 s / 2.04 s, portable 0.22 s / 0.968 s (336x518), kernels 1.47 s / 0.71 s (336x518)
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
 
@@ -161,8 +161,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `lingbot-map` | synthetic (480x640) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 993<br>735<br>452<br>657<br>489 | 7141 / 7672<br>3902 / 5222<br>3868 / 4050<br>3339 / 3468<br>6280 / 6338 |
 | `lingbot-map` | synthetic (8x512x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3299<br>1076<br>790<br>490<br>717<br>531 (full exported module, 8 views) | 10033 / 10556<br>7043 / 7594<br>3979 / 4050<br>3953 / 4110<br>3385 / 3508<br>3696 / 3708 |
+| `lingbot-map` | synthetic (480x640) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 993<br>735<br>452<br>657<br>489 | 7141 / 7672<br>3902 / 5222<br>3868 / 4050<br>3339 / 3468<br>6280 / 6338 |
 
 <details><summary>Details</summary>
 
@@ -177,13 +177,13 @@ Commercial use: yes.
 - Outputs: depth, confidence, intrinsics, cam_to_world; kind: `scale_invariant`
 - Input size: any H x W >= 1, resized or padded inside the model
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `lingbot-map` 3000x4000 (5.5 GiB peak allocated, 6.8 reserved)
-- `lingbot-map` 480x640, first call: portable + torch.compile 71 s (cold Inductor cache), TensorRT fp16 181 s (ONNX + engine).
 - `lingbot-map` 8x512x640, first call: portable + torch.compile 56 s (cold Inductor cache), TensorRT fp16 168 s (ONNX + engine).
-- `lingbot-map` original 480x640: the authors' mixed-precision option (bfloat16); upstream GCTStream.inference_streaming (demo defaults, SDPA), bfloat16 aggregator
+- `lingbot-map` 480x640, first call: portable + torch.compile 71 s (cold Inductor cache), TensorRT fp16 181 s (ONNX + engine).
 - `lingbot-map` original (fp32) 8x512x640: upstream GCTStream.inference_streaming (demo defaults, SDPA), float32 (8x512x640 float RGB profile)
 - `lingbot-map` original 8x512x640: the authors' mixed-precision option (bfloat16); upstream GCTStream.inference_streaming (demo defaults, SDPA), bfloat16 aggregator (8x512x640 float RGB profile)
 - `lingbot-map` portable 8x512x640: Measured on the candidate merged as ccd5818c0.
 - `lingbot-map` kernels 8x512x640: Timed with explicit eight-view inputs as in the b229c95f5 benchmark harness.
+- `lingbot-map` original 480x640: the authors' mixed-precision option (bfloat16); upstream GCTStream.inference_streaming (demo defaults, SDPA), bfloat16 aggregator
 - `lingbot-map` load / first call: original 74.27 s / 6.475 s, portable 6.58 s / 1.077 s (480x640), kernels 5.69 s / 0.843 s (480x640)
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
 
@@ -225,7 +225,7 @@ Commercial use: **no** (code: LicenseRef-FAIR-Noncommercial-Research (noncommerc
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `loopmap` | synthetic (8x512x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile | 8977<br>2878<br>2563<br>no kernels<br>2055 | 5544 / 5652<br>5544 / 5632<br>3813 / 3912<br>no kernels<br>3546 / 3870 |
+| `loopmap` | synthetic (8x512x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 8977<br>2878<br>2563<br>no kernels<br>2055<br>fails: unsupported: adaptive stopping depends on latent features (torch.export cannot guard the data-dependent refinement decision) | 5544 / 5652<br>5544 / 5632<br>3813 / 3912<br>no kernels<br>3546 / 3870<br>– |
 
 <details><summary>Details</summary>
 
@@ -284,8 +284,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `mapanything-apache` | synthetic (336x518) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2875<br>1967<br>637<br>388<br>596<br>367 | 8064 / 8672<br>10227 / 10952<br>3252 / 3652<br>3177 / 3814<br>3347 / 3792<br>6220 / 6248 |
 | `mapanything-apache` | synthetic (8x512x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3344<br>2203<br>735<br>447<br>684<br>421 (full exported module, 8 views) | 8446 / 9114<br>10609 / 11394<br>3486 / 3930<br>3373 / 3868<br>3610 / 4190<br>4333 / 4352 |
+| `mapanything-apache` | synthetic (336x518) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2875<br>1967<br>637<br>388<br>596<br>367 | 8064 / 8672<br>10227 / 10952<br>3252 / 3652<br>3177 / 3814<br>3347 / 3792<br>6220 / 6248 |
 
 <details><summary>Details</summary>
 
@@ -302,14 +302,14 @@ Commercial use: yes.
 - Outputs: depth, confidence, mask, world_points, intrinsics, cam_to_world, metric_scale (in `extras`); kind: `metric`
 - Input size: any H x W >= 1, resized or padded inside the model
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `mapanything-apache` 3000x4000 (7.1 GiB peak allocated, 9.2 reserved)
-- `mapanything-apache` 336x518, first call: portable + torch.compile 46 s (cold Inductor cache), TensorRT fp16 137 s (ONNX + engine).
 - `mapanything-apache` 8x512x640, first call: portable + torch.compile 39 s (cold Inductor cache), TensorRT fp16 120 s (ONNX + engine).
-- `mapanything-apache` original (fp32) 336x518: float32 (the authors' autocast off)
-- `mapanything-apache` original 336x518: original default MapAnything.infer(use_amp=True, amp_dtype='bf16')
-- `mapanything-apache` portable 336x518: Nine-view standard benchmark. Eight-view paired synthetic and three DTU outputs remained bitwise identical.
+- `mapanything-apache` 336x518, first call: portable + torch.compile 46 s (cold Inductor cache), TensorRT fp16 137 s (ONNX + engine).
 - `mapanything-apache` original (fp32) 8x512x640:  (8x512x640 float RGB profile)
 - `mapanything-apache` original 8x512x640: the authors' mixed-precision option (bfloat16) (8x512x640 float RGB profile)
 - `mapanything-apache` portable 8x512x640, kernels 8x512x640: Timed with explicit eight-view inputs as in the b229c95f5 benchmark harness.
+- `mapanything-apache` original (fp32) 336x518: float32 (the authors' autocast off)
+- `mapanything-apache` original 336x518: original default MapAnything.infer(use_amp=True, amp_dtype='bf16')
+- `mapanything-apache` portable 336x518: Nine-view standard benchmark. Eight-view paired synthetic and three DTU outputs remained bitwise identical.
 - `mapanything-apache` load / first call: original 8.95 s / 2.849 s, portable 1.53 s / 1.033 s (336x518), kernels 0.92 s / 0.875 s (336x518)
 - Protocol, median of 5 after 3 warm-up, uint8 CUDA input (synthetic for bench_inputs sizes), card defaults; gc before each load; peak = max over the first call and the timed calls
 
@@ -347,8 +347,8 @@ Commercial use: **no** (code: LicenseRef-noncommercial AND CC-BY-NC-SA-4.0 (nonc
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `mvsanywhere` | synthetic (448x672) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 273<br>219<br>92.5<br>33.8<br>70.8<br>75.4 (standalone build) | 1441 / 1500<br>1504 / 1576<br>735 / 1118<br>618 / 726<br>818 / 860<br>1581 / 1658 |
 | `mvsanywhere` | synthetic (8x512x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 315<br>232<br>114<br>41.6<br>85.9<br>90.1 (full exported module, 8 views) | 1556 / 1620<br>1561 / 1654<br>764 / 924<br>630 / 700<br>851 / 900<br>1745 / 1754 |
+| `mvsanywhere` | synthetic (448x672) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 273<br>219<br>92.5<br>33.8<br>70.8<br>75.4 (standalone build) | 1441 / 1500<br>1504 / 1576<br>735 / 1118<br>618 / 726<br>818 / 860<br>1581 / 1658 |
 
 <details><summary>Details</summary>
 
@@ -364,12 +364,12 @@ Commercial use: **no** (code: LicenseRef-noncommercial AND CC-BY-NC-SA-4.0 (nonc
 - Outputs: depth, mask, sky (in `extras`), depth_range (in `extras`); kind: `metric`
 - Input size: any H x W >= 1, resized or padded inside the model
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `mvsanywhere` 3000x4000 (3.0 GiB peak allocated, 4.2 reserved)
-- `mvsanywhere` 448x672, first call: portable + torch.compile 153 s (cold Inductor cache), TensorRT fp16 217 s (ONNX + engine).
 - `mvsanywhere` 8x512x640, first call: portable + torch.compile 141 s (cold Inductor cache), TensorRT fp16 193 s (ONNX + engine).
-- `mvsanywhere` original 448x672: torch.autocast(float16) around the call
+- `mvsanywhere` 448x672, first call: portable + torch.compile 153 s (cold Inductor cache), TensorRT fp16 217 s (ONNX + engine).
 - `mvsanywhere` original (fp32) 8x512x640:  (8x512x640 float RGB profile)
 - `mvsanywhere` original 8x512x640: torch.autocast(float16) around the call (8x512x640 float RGB profile)
 - `mvsanywhere` portable 8x512x640, kernels 8x512x640: Timed with explicit eight-view inputs as in the b229c95f5 benchmark harness.
+- `mvsanywhere` original 448x672: torch.autocast(float16) around the call
 - `mvsanywhere` load / first call: original 13.85 s / 1.566 s, portable 0.93 s / 0.721 s (448x672), kernels 1.76 s / 0.48 s (448x672)
 - Protocol, median of 5 after 3 warm-up, uint8 CUDA input (synthetic for bench_inputs sizes), card defaults; gc before each load; peak = max over the first call and the timed calls
 
@@ -409,8 +409,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `mvsplat-re10k` | synthetic (336x518) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 279<br>171<br>81.7<br>115<br>106 | 2889 / 4160<br>927 / 1516<br>905 / 1116<br>2762 / 2810<br>4953 / 4972 |
 | `mvsplat-re10k` | synthetic (8x512x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 470<br>371<br>144<br>111<br>146<br>61.2 (full exported module, 8 views) | 3742 / 3782<br>3711 / 3782<br>1195 / 1440<br>1169 / 1440<br>2768 / 2810<br>2952 / 2964 |
+| `mvsplat-re10k` | synthetic (336x518) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 279<br>171<br>81.7<br>115<br>106 | 2889 / 4160<br>927 / 1516<br>905 / 1116<br>2762 / 2810<br>4953 / 4972 |
 
 <details><summary>Details</summary>
 
@@ -426,13 +426,13 @@ Commercial use: yes.
 - Outputs: depth, confidence, gaussians; kind: `metric`
 - Input size: any H x W >= 1, resized or padded inside the model
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `mvsplat-re10k` 3000x4000 (3.2 GiB peak allocated, 4.4 reserved)
-- `mvsplat-re10k` 336x518, first call: portable + torch.compile 102 s (cold Inductor cache), TensorRT fp16 241 s (ONNX + engine).
 - `mvsplat-re10k` 8x512x640, first call: portable + torch.compile 102 s (cold Inductor cache), TensorRT fp16 204 s (ONNX + engine).
-- `mvsplat-re10k` original 336x518: the authors' mixed-precision option (float16); donydchen/mvsplat@01f9a28edb5e EncoderCostVolume, long side 256
+- `mvsplat-re10k` 336x518, first call: portable + torch.compile 102 s (cold Inductor cache), TensorRT fp16 241 s (ONNX + engine).
 - `mvsplat-re10k` original (fp32) 8x512x640: donydchen/mvsplat@01f9a28edb5e EncoderCostVolume, long side 256 (8x512x640 float RGB profile)
 - `mvsplat-re10k` original 8x512x640: torch.autocast(float16) around the encoder; donydchen/mvsplat@01f9a28edb5e EncoderCostVolume, long side 256 (8x512x640 float RGB profile)
 - `mvsplat-re10k` portable 8x512x640: Timed before merging 4d759b647, using the same execution path.
 - `mvsplat-re10k` kernels 8x512x640: Timed with explicit eight-view inputs as in the b229c95f5 benchmark harness.
+- `mvsplat-re10k` original 336x518: the authors' mixed-precision option (float16); donydchen/mvsplat@01f9a28edb5e EncoderCostVolume, long side 256
 - `mvsplat-re10k` load / first call: original 5.62 s / 3.527 s, portable 0.15 s / 1.019 s (336x518), kernels 1.27 s / 0.693 s (336x518)
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
 
@@ -471,8 +471,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `patchmatchnet` | synthetic (1536x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 248<br>220<br>201<br>29.1<br>175<br>51.0 | 1330 / 1412<br>1228 / 1272<br>1040 / 1478<br>651 / 754<br>1798 / 1888<br>1073 / 1106 |
 | `patchmatchnet` | synthetic (8x512x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 71.4<br>67.2<br>45.8<br>9.50<br>39.2<br>13.1 (full exported module, 8 views) | 341 / 372<br>307 / 396<br>291 / 372<br>237 / 292<br>478 / 534<br>317 / 326 |
+| `patchmatchnet` | synthetic (1536x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 248<br>220<br>201<br>29.1<br>175<br>51.0 | 1330 / 1412<br>1228 / 1272<br>1040 / 1478<br>651 / 754<br>1798 / 1888<br>1073 / 1106 |
 
 <details><summary>Details</summary>
 
@@ -488,12 +488,12 @@ Commercial use: yes.
 - Outputs: depth, confidence; kind: `metric`
 - Input size: any H x W >= 5, resized or padded inside the model
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `patchmatchnet` 1988x2880 (7.9 GiB peak allocated, 9.4 reserved)
-- `patchmatchnet` 1536x1024, first call: portable + torch.compile 29 s (cold Inductor cache), TensorRT fp16 82 s (ONNX + engine).
 - `patchmatchnet` 8x512x640, first call: portable + torch.compile 36 s (cold Inductor cache), TensorRT fp16 128 s (ONNX + engine).
-- `patchmatchnet` original 1536x1024: torch.autocast(fp16) around the forward
+- `patchmatchnet` 1536x1024, first call: portable + torch.compile 29 s (cold Inductor cache), TensorRT fp16 82 s (ONNX + engine).
 - `patchmatchnet` original (fp32) 8x512x640:  (8x512x640 float RGB profile)
 - `patchmatchnet` original 8x512x640: torch.autocast(float16) around the call (8x512x640 float RGB profile)
 - `patchmatchnet` portable 8x512x640, kernels 8x512x640: Timed with explicit eight-view inputs as in the b229c95f5 benchmark harness.
+- `patchmatchnet` original 1536x1024: torch.autocast(fp16) around the forward
 - `patchmatchnet` load / first call: original 2.72 s / 0.852 s, portable 0.16 s / 0.861 s (1536x1024), kernels 0.17 s / 0.562 s (1536x1024)
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
 
@@ -531,9 +531,9 @@ Commercial use: **no** (weights: CC-BY-NC-4.0).
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
+| `pi3` | synthetic (8x512x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3622<br>1019<br>820<br>513<br>766<br>558 (RGB tensor to depth, confidence, points and camera outputs, 8 views) | 4368 / 4456<br>5937 / 6016<br>2224 / 2274<br>2232 / 2314<br>2220 / 2314<br>2244 / 2266 |
 | `pi3` | synthetic (336x518) | original<br>portable<br>kernels<br>portable + torch.compile | 1057<br>826<br>511<br>752 | 5926 / 6016<br>2210 / 2326<br>2218 / 2346<br>2205 / 2334 |
 | `pi3` | synthetic (8x336x518) | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>826<br>–<br>556 (RGB tensor to depth, confidence, points and camera outputs, 8 views) | –<br>2210 / 2326<br>–<br>2168 / 2188 |
-| `pi3` | synthetic (8x512x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3622<br>1019<br>820<br>513<br>766<br>558 (RGB tensor to depth, confidence, points and camera outputs, 8 views) | 4368 / 4456<br>5937 / 6016<br>2224 / 2274<br>2232 / 2314<br>2220 / 2314<br>2244 / 2266 |
 
 ### Weight streaming
 
@@ -558,14 +558,14 @@ Warm inference time and peak reserved GPU memory for the same input with both se
 - Outputs: depth, confidence, world_points, cam_to_world; kind: `scale_invariant`
 - Input size: any H x W >= 1, resized or padded inside the model
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `pi3` 3000x4000 (4.8 GiB peak allocated, 6.5 reserved)
+- `pi3` 8x512x640, first call: portable + torch.compile 49 s (cold Inductor cache), TensorRT fp16 146 s (ONNX + engine).
 - `pi3` 336x518, first call: portable + torch.compile 56 s (cold Inductor cache).
 - `pi3` 8x336x518, first call: TensorRT fp16 141 s (ONNX + engine).
-- `pi3` 8x512x640, first call: portable + torch.compile 49 s (cold Inductor cache), TensorRT fp16 146 s (ONNX + engine).
-- `pi3` original 336x518: the authors' mixed-precision option (bfloat16); yyfz/Pi3@9fa3ddb3f8d5 Pi3.forward, PIXEL_LIMIT 255000
 - `pi3` original (fp32) 8x512x640: yyfz/Pi3@9fa3ddb3f8d5 pi3.forward, PIXEL_LIMIT 255000 (8x512x640 float RGB profile)
 - `pi3` original 8x512x640: the authors' mixed-precision option (bfloat16); yyfz/Pi3@9fa3ddb3f8d5 pi3.forward, PIXEL_LIMIT 255000 (8x512x640 float RGB profile)
 - `pi3` portable 8x512x640: Measured on the candidate merged as ccd5818c0.
 - `pi3` kernels 8x512x640: Timed with explicit eight-view inputs as in the b229c95f5 benchmark harness.
+- `pi3` original 336x518: the authors' mixed-precision option (bfloat16); yyfz/Pi3@9fa3ddb3f8d5 Pi3.forward, PIXEL_LIMIT 255000
 - `pi3` load / first call: original 10.93 s / 1.559 s, portable 3.46 s / 1.284 s (336x518), kernels 3.78 s / 0.7 s (336x518)
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
 
@@ -663,12 +663,12 @@ Commercial use: `resplat-small-dl3dv`: yes; `resplat-base-re10k`: **no** (weight
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
+| `resplat-small-dl3dv` | synthetic (8x512x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 942<br>557<br>906<br>335<br>500<br>public API unavailable | 5681 / 5918<br>5623 / 5858<br>1195 / 1340<br>1179 / 1308<br>1059 / 1158<br>– |
 | `resplat-small-dl3dv` | synthetic (256x448) | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>1254<br>–<br>1362 (Gaussian initialization and refinement heads with eager depth and rendering) | –<br>902 / 1568<br>–<br>1367 / 1800 |
 | `resplat-small-dl3dv` | synthetic (480x640) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 493<br>824<br>299<br>1538<br>public API unavailable | 5148 / 5376<br>1103 / 1238<br>1102 / 2088<br>4995 / 5138<br>– |
-| `resplat-small-dl3dv` | synthetic (8x512x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile | 942<br>557<br>906<br>335<br>500 | 5681 / 5918<br>5623 / 5858<br>1195 / 1340<br>1179 / 1308<br>1059 / 1158 |
+| `resplat-base-re10k` | synthetic (8x512x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | OOM<br>2834<br>2419<br>1218<br>1798<br>fails: unsupported: renderer needs a data-dependent Gaussian count (torch.export cannot specialize int(cnt.sum()) in resplat/render.py) | –<br>10902 / 13684<br>4457 / 5874<br>4368 / 5084<br>4770 / 5494<br>– |
 | `resplat-base-re10k` | synthetic (256x256) | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>1049<br>–<br>1028 (Gaussian initialization and refinement heads with eager depth and rendering) | –<br>1863 / 2680<br>–<br>2173 / 2988 |
-| `resplat-base-re10k` | synthetic (480x640) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2521<br>2273<br>1117<br>7098 (standalone Gaussian initialization and recurrent refinement heads, eager rendering and geometry)<br>fails: unsupported: the full model cannot be exported (the Gaussian | 10139 / 12684<br>4150 / 5794<br>4078 / 5946<br>4656 / 7630<br>– |
-| `resplat-base-re10k` | synthetic (8x512x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile | OOM<br>2834<br>2419<br>1218<br>1798 | –<br>10902 / 13684<br>4457 / 5874<br>4368 / 5084<br>4770 / 5494 |
+| `resplat-base-re10k` | synthetic (480x640) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2521<br>2273<br>1117<br>7098 (standalone Gaussian initialization and recurrent refinement heads, eager rendering and geometry)<br>fails: unsupported: the full model cannot be exported (the Gaussian pruning in the renderer reads data-dependent counts with .tolist(), torch.export raises GuardOnDataDependentSymNode) | 10139 / 12684<br>4150 / 5794<br>4078 / 5946<br>4656 / 7630<br>– |
 
 <details><summary>Details</summary>
 
@@ -687,20 +687,20 @@ Commercial use: `resplat-small-dl3dv`: yes; `resplat-base-re10k`: **no** (weight
 - Outputs: depth, confidence, gaussians; kind: `metric`
 - Input size: any H x W >= 1, resized or padded inside the model
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `resplat-small-dl3dv` 3000x4000 (5.9 GiB peak allocated, 7.0 reserved); `resplat-base-re10k` 3000x4000 (7.8 GiB peak allocated, 11.2 reserved)
-- `resplat-small-dl3dv` 480x640, first call: portable + torch.compile 243 s (cold Inductor cache).
 - `resplat-small-dl3dv` 8x512x640, first call: portable + torch.compile 152 s (cold Inductor cache).
-- `resplat-base-re10k` 480x640, first call: portable + torch.compile 13 s (cold Inductor cache).
+- `resplat-small-dl3dv` 480x640, first call: portable + torch.compile 243 s (cold Inductor cache).
 - `resplat-base-re10k` 8x512x640, first call: portable + torch.compile 171 s (cold Inductor cache).
-- `resplat-small-dl3dv` original 480x640: the authors' mixed-precision option (bfloat16); cvg/resplat@cae7ddc4cdbd EncoderReSplat, pointops + gsplat extensions, 2 refinement steps, released bfloat16 autocast
+- `resplat-base-re10k` 480x640, first call: portable + torch.compile 13 s (cold Inductor cache).
 - `resplat-small-dl3dv` original (fp32) 8x512x640: cvg/resplat@cae7ddc4cdbd EncoderReSplat, pointops + gsplat extensions, 2 refinement steps, float32 (8x512x640 float RGB profile)
 - `resplat-small-dl3dv` original 8x512x640: the authors' mixed-precision option (bfloat16); cvg/resplat@cae7ddc4cdbd EncoderReSplat, pointops + gsplat extensions, 2 refinement steps, released bfloat16 autocast (8x512x640 float RGB profile)
 - `resplat-small-dl3dv` portable 8x512x640: Timed before merging 4d759b647, using the same execution path.
 - `resplat-small-dl3dv` kernels 8x512x640: Timed with explicit eight-view inputs as in the b229c95f5 benchmark harness.
-- `resplat-base-re10k` portable 256x256: Portable baseline recorded in the same archived timing run as the TensorRT profile at this input size.
-- `resplat-base-re10k` original 480x640: the authors' mixed-precision option (bfloat16); cvg/resplat@cae7ddc4cdbd EncoderReSplat, pointops + gsplat extensions, 2 refinement steps, released bfloat16 autocast
+- `resplat-small-dl3dv` original 480x640: the authors' mixed-precision option (bfloat16); cvg/resplat@cae7ddc4cdbd EncoderReSplat, pointops + gsplat extensions, 2 refinement steps, released bfloat16 autocast
 - `resplat-base-re10k` original 8x512x640: the authors' mixed-precision option (bfloat16); cvg/resplat@cae7ddc4cdbd EncoderReSplat, pointops + gsplat extensions, 2 refinement steps, released bfloat16 autocast (8x512x640 float RGB profile)
 - `resplat-base-re10k` portable 8x512x640: Timed before merging 4d759b647, using the same execution path.
 - `resplat-base-re10k` kernels 8x512x640: Timed with explicit eight-view inputs as in the b229c95f5 benchmark harness.
+- `resplat-base-re10k` portable 256x256: Portable baseline recorded in the same archived timing run as the TensorRT profile at this input size.
+- `resplat-base-re10k` original 480x640: the authors' mixed-precision option (bfloat16); cvg/resplat@cae7ddc4cdbd EncoderReSplat, pointops + gsplat extensions, 2 refinement steps, released bfloat16 autocast
 - `resplat-small-dl3dv` load / first call: original 3.18 s / 2.668 s, portable 0.72 s / 2.51 s (480x640), kernels 3.88 s / 2.839 s (480x640)
 - `resplat-base-re10k` load / first call: original 5.22 s / 3.689 s, portable 0.9 s / 7.756 s (480x640), kernels 3.3 s / 1.98 s (480x640)
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
@@ -795,8 +795,8 @@ Commercial use: **no** (weights: CC-BY-NC-4.0).
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `vggt-1b` | synthetic (336x518) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2502<br>965<br>655<br>406<br>557<br>424 | 6958 / 7358<br>8688 / 9158<br>3510 / 4106<br>3507 / 3694<br>3611 / 3856<br>6421 / 6472 |
 | `vggt-1b` | synthetic (8x512x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3446<br>1254<br>855<br>541<br>753<br>564 (full exported module, 8 views) | 7501 / 7896<br>9231 / 9818<br>3726 / 3952<br>3733 / 3972<br>3852 / 4170<br>3984 / 3996 |
+| `vggt-1b` | synthetic (336x518) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2502<br>965<br>655<br>406<br>557<br>424 | 6958 / 7358<br>8688 / 9158<br>3510 / 4106<br>3507 / 3694<br>3611 / 3856<br>6421 / 6472 |
 
 <details><summary>Details</summary>
 
@@ -812,14 +812,14 @@ Commercial use: **no** (weights: CC-BY-NC-4.0).
 - Outputs: depth, confidence, world_points, intrinsics, cam_to_world, points_confidence (in `extras`); kind: `scale_invariant`
 - Input size: any H x W >= 1, resized or padded inside the model
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `vggt-1b` 3000x4000 (8.0 GiB peak allocated, 10.1 reserved)
-- `vggt-1b` 336x518, first call: portable + torch.compile 74 s (cold Inductor cache), TensorRT fp16 199 s (ONNX + engine).
 - `vggt-1b` 8x512x640, first call: portable + torch.compile 70 s (cold Inductor cache), TensorRT fp16 188 s (ONNX + engine).
-- `vggt-1b` original (fp32) 336x518: float32 (the authors' autocast off)
-- `vggt-1b` original 336x518: original default (README / demo): torch.autocast(bfloat16)
+- `vggt-1b` 336x518, first call: portable + torch.compile 74 s (cold Inductor cache), TensorRT fp16 199 s (ONNX + engine).
 - `vggt-1b` original (fp32) 8x512x640:  (8x512x640 float RGB profile)
 - `vggt-1b` original 8x512x640: the authors' mixed-precision option (bfloat16) (8x512x640 float RGB profile)
 - `vggt-1b` portable 8x512x640: Measured on the candidate merged as ccd5818c0.
 - `vggt-1b` kernels 8x512x640: Timed with explicit eight-view inputs as in the b229c95f5 benchmark harness.
+- `vggt-1b` original (fp32) 336x518: float32 (the authors' autocast off)
+- `vggt-1b` original 336x518: original default (README / demo): torch.autocast(bfloat16)
 - `vggt-1b` load / first call: original 24.52 s / 2.339 s, portable 6.78 s / 1.025 s (336x518), kernels 7.03 s / 0.751 s (336x518)
 - Protocol, median of 5 after 3 warm-up, uint8 CUDA input (synthetic for bench_inputs sizes), card defaults; gc before each load; peak = max over the first call and the timed calls
 
@@ -857,8 +857,8 @@ Commercial use: **no** (code: LicenseRef-FAIR-Noncommercial-Research (noncommerc
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `vggt-omega-1b-512` | synthetic (336x518) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2650<br>906<br>729<br>382<br>589<br>377 | 5765 / 5912<br>7495 / 7654<br>3140 / 3572<br>2996 / 3090<br>3082 / 3154<br>5657 / 5766 |
 | `vggt-omega-1b-512` | synthetic (8x512x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2680<br>914<br>697<br>384<br>598<br>382 (full exported module, 8 views) | 5784 / 5912<br>7515 / 7674<br>3146 / 3312<br>2987 / 3030<br>3097 / 3150<br>3048 / 3060 |
+| `vggt-omega-1b-512` | synthetic (336x518) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2650<br>906<br>729<br>382<br>589<br>377 | 5765 / 5912<br>7495 / 7654<br>3140 / 3572<br>2996 / 3090<br>3082 / 3154<br>5657 / 5766 |
 
 <details><summary>Details</summary>
 
@@ -874,14 +874,14 @@ Commercial use: **no** (code: LicenseRef-FAIR-Noncommercial-Research (noncommerc
 - Outputs: depth, confidence, intrinsics, cam_to_world; kind: `scale_invariant`
 - Input size: any H x W >= 1, resized or padded inside the model
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `vggt-omega-1b-512` 3000x4000 (5.5 GiB peak allocated, 6.7 reserved)
-- `vggt-omega-1b-512` 336x518, first call: portable + torch.compile 66 s (cold Inductor cache), TensorRT fp16 187 s (ONNX + engine).
 - `vggt-omega-1b-512` 8x512x640, first call: portable + torch.compile 65 s (cold Inductor cache), TensorRT fp16 197 s (ONNX + engine).
-- `vggt-omega-1b-512` original (fp32) 336x518: float32 (the authors' autocast off)
-- `vggt-omega-1b-512` original 336x518: original default VGGTOmega(autocast=True): bfloat16 aggregator, float32 heads
+- `vggt-omega-1b-512` 336x518, first call: portable + torch.compile 66 s (cold Inductor cache), TensorRT fp16 187 s (ONNX + engine).
 - `vggt-omega-1b-512` original (fp32) 8x512x640:  (8x512x640 float RGB profile)
 - `vggt-omega-1b-512` original 8x512x640: the authors' mixed-precision option (bfloat16) (8x512x640 float RGB profile)
 - `vggt-omega-1b-512` portable 8x512x640: Measured on the candidate merged as 7850b9a7f.
 - `vggt-omega-1b-512` kernels 8x512x640: Timed with explicit eight-view inputs as in the b229c95f5 benchmark harness.
+- `vggt-omega-1b-512` original (fp32) 336x518: float32 (the authors' autocast off)
+- `vggt-omega-1b-512` original 336x518: original default VGGTOmega(autocast=True): bfloat16 aggregator, float32 heads
 - `vggt-omega-1b-512` load / first call: original 24.25 s / 1.281 s, portable 2.18 s / 0.947 s (336x518), kernels 5.24 s / 0.752 s (336x518)
 - Protocol, median of 9 after 3 warm-up, uint8 CUDA input (synthetic for bench_inputs sizes), card defaults; gc before each load; peak = max over the first call and the timed calls
 

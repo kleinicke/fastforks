@@ -467,7 +467,7 @@ Commercial use: yes.
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
 | `mediapipe-face-landmarker` | face photo (mediapipe-assets portrait.jpg) (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.86<br>0.996<br>no kernels<br>8.61<br>0.588 (network on person crops only) | –<br>28 / 74<br>no kernels<br>71 / 108<br>38 / 100 |
-| `mediapipe-face-landmarker` | face photo (mediapipe-assets portrait.jpg) (256x256) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.60<br>2.88<br>no kernels<br>2.54<br>fails: unsupported: the ONNX export traces the 128x128 net input to | –<br>7 / 52<br>no kernels<br>38 / 94<br>– |
+| `mediapipe-face-landmarker` | face photo (mediapipe-assets portrait.jpg) (256x256) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 7.60<br>2.88<br>no kernels<br>2.54<br>fails: unsupported: the ONNX export traces the 128x128 net input to a 1x1 feature map for a 2x2 kernel (RuntimeError: kernel size can't be greater than actual input size), so no engine can be built | –<br>7 / 52<br>no kernels<br>38 / 94<br>– |
 
 <details><summary>Details</summary>
 
@@ -526,7 +526,7 @@ Commercial use: yes.
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
 | `mediapipe-hand-landmarker` | hand photo (mediapipe-assets woman_hands.jpg (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 27.8<br>1.42<br>no kernels<br>4.89<br>0.263 (network on person crops only) | –<br>33 / 38<br>no kernels<br>117 / 130<br>108 / 138 |
-| `mediapipe-hand-landmarker` | hand photo (mediapipe-assets woman_hands.jpg (640x960) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 28.4<br>1.39<br>no kernels<br>1.18<br>fails: unsupported: torch.export of the generic tflite executor fai | –<br>17 / 34<br>no kernels<br>50 / 134<br>– |
+| `mediapipe-hand-landmarker` | hand photo (mediapipe-assets woman_hands.jpg (640x960) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 28.4<br>1.39<br>no kernels<br>1.18<br>fails: unsupported: torch.export of the generic tflite executor fails (Constant net.lifted_tensor_0 is mutated in the forward method), so no ONNX / engine can be built | –<br>17 / 34<br>no kernels<br>50 / 134<br>– |
 
 <details><summary>Details</summary>
 

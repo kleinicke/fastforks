@@ -2427,7 +2427,7 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | foundationstereo-vit-s | 994x1482 | 2511 ms | 2044 ms | 1196 ms | 1114 ms | 212 s | 545 s | 1806 / 3268 | 2822 / 3646 | 1679 / 2794 | 2794 / 2872 |
 | great-igev-eth3d | 994x1482 | 1086 ms | 829 ms | 940 ms | 393 ms | 224 s | 685 s | 1401 / 2718 | 2831 / 3362 | 1137 / 1730 | 6151 / 6172 |
 | great-igev-kitti | 994x1482 | 1086 ms | 830 ms | 942 ms | 391 ms | 225 s | 687 s | 1401 / 2718 | 2831 / 3362 | 1137 / 1732 | 6155 / 6234 |
-| great-igev-middlebury | 994x1482 | 1787 ms | 1676 ms | fails: unsupported: the engine builds, but its execution context ne | 579 ms | 326 s | – | 1605 / 2474 | 5228 / 5720 | 1482 / 2628 | – |
+| great-igev-middlebury | 994x1482 | 1787 ms | 1676 ms | fails: unsupported: the engine builds, but its execution context needs 16.4 GB of activation memory at 994x1482 (more than the 16 GB GPU) | 579 ms | 326 s | – | 1605 / 2474 | 5228 / 5720 | 1482 / 2628 | – |
 | great-igev-middlebury | 375x1242 | 494 ms | – | 3697 ms, fp32 engine (MobileNetV2 feature pyramid with eager stereo inference) | 175 ms | – | 13.1 s | 1157 / 2078 | – | 1064 / 1630 | 2388 / 4022 |
 | great-igev-sceneflow | 994x1482 | 1086 ms | 830 ms | 944 ms | 392 ms | 224 s | 675 s | 1401 / 2718 | 2831 / 3362 | 1137 / 1730 | 6155 / 6234 |
 | gwcnet-g-sceneflow | 994x1482 | 334 ms | 417 ms | 275 ms | 131 ms | 52.6 s | 66.0 s | 1622 / 2464 | 1527 / 1864 | 1128 / 1816 | 3634 / 3648 |
@@ -2511,9 +2511,9 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | moge-2-vitl-normal | 994x1482 | 136 ms | 124 ms | 75.6 ms | 70.8 ms | 152 s | 173 s | 1138 / 1492 | 1411 / 1634 | 1316 / 1456 | 1882 / 1936 |
 | moge-2-vits-normal | 994x1482 | 56.3 ms | 43.9 ms | 24.5 ms | 26.9 ms | 124 s | 131 s | 536 / 814 | 836 / 992 | 713 / 860 | 768 / 852 |
 | moge-3-vitl | 994x1482 | 326 ms | 311 ms | public API unavailable | 139 ms | 136 s | – | 1364 / 1738 | 1500 / 1724 | 1425 / 1548 | – |
-| moge-3-vitl | 480x640 | 356 ms | – | fails: unsupported: torch.export stops at a data-dependent grid siz | – | – | – | 1376 / 1734 | – | – | – |
+| moge-3-vitl | 480x640 | 356 ms | – | fails: unsupported: torch.export stops at a data-dependent grid size in the sparse level selection (moge/sparse.py:142, GuardOnDataDependentSymNode) | – | – | – | 1376 / 1734 | – | – | – |
 | omni-dc | 994x1482 | 396 ms | 411 ms | public API unavailable | 320 ms | 137 s | – | 2680 / 4998 | 4201 / 5932 | 2650 / 4138 | – |
-| omni-dc | 480x640 | 134 ms | – | fails: unsupported: torch.export stops at the data-dependent conver | – | – | – | 1346 / 1940 | – | – | – |
+| omni-dc | 480x640 | 134 ms | – | fails: unsupported: torch.export stops at the data-dependent convergence test of the iterative solver (omni_dc/net.py:626, if bool(st.done), GuardOnDataDependentSymNode) | – | – | – | 1346 / 1940 | – | – | – |
 | pointdit-b-512 | 994x1482 | 31.1 ms | 23.7 ms | 15.5 ms | 18.4 ms | 33.6 s | 86.5 s | 446 / 504 | 465 / 524 | 446 / 520 | 795 / 898 |
 | pointdit-l-512 | 994x1482 | 94.6 ms | 76.0 ms | 49.1 ms | 56.3 ms | 57.3 s | 150 s | 1297 / 1430 | 1316 / 1430 | 1318 / 1608 | 2474 / 2626 |
 | prompt-depth-anything-l | 756x1008 | 125 ms | 117 ms | 75.3 ms | 68.2 ms | 21.2 s | 52.5 s | 1318 / 1488 | 968 / 1148 | 1099 / 1370 | 1649 / 1714 |
@@ -2678,7 +2678,7 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | inspyrenet-fast | 1080x1920 | 38.5 ms | 17.7 ms | 6.99 ms | 11.0 ms | 76.6 s | 138 s | 369 / 498 | 345 / 376 | 370 / 478 | 561 / 600 |
 | isnet | 1080x1920 | 17.6 ms | 13.1 ms | 6.70 ms | 8.91 ms | 33.8 s | 34.4 s | 500 / 522 | 350 / 400 | 241 / 334 | 404 / 436 |
 | isnet-general-use | 1080x1920 | 17.6 ms | 13.1 ms | 6.66 ms | 8.91 ms | 33.9 s | 32.3 s | 500 / 522 | 350 / 400 | 241 / 334 | 404 / 436 |
-| matanyone | 1080x1920 | 845 ms | 635 ms | fails: unsupported: the portable matanyone path is a stateful video | 602 ms | 35.9 s | – | 2083 / 2712 | 1363 / 3452 | 1480 / 1600 | – |
+| matanyone | 1080x1920 | 845 ms | 635 ms | fails: unsupported: the portable matanyone path is a stateful video pipeline (memory bank updated per frame, inference_core) and exposes no single exportable module (BackendUnavailableError) | 602 ms | 35.9 s | – | 2083 / 2712 | 1363 / 3452 | 1480 / 1600 | – |
 | matanyone | 100x288x512 | 1721 ms | – | 1476 ms, fp32 engine (frame and key encoder with eager video memory and alpha decoder, 100 frames) | – | – | 15.8 s | 414 / 496 | – | – | 474 / 542 |
 | rmbg-2.0 | 1080x1920 | 119 ms | 110 ms | 88.1 ms | 82.0 ms | 82.9 s | 219 s | 1010 / 1284 | 1874 / 1932 | 1077 / 1294 | 1723 / 1784 |
 | u2net | 1080x1920 | 8.67 ms | 9.09 ms | 3.07 ms | 4.43 ms | – | 36.0 s | 240 / 278 | 221 / 258 | 160 / 236 | 335 / 390 |
@@ -2697,7 +2697,7 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | lineart-coarse | 1024x1024 | 9.92 ms | 6.49 ms | 4.80 ms | 5.26 ms | 9.66 s | 10.5 s | 129 / 164 | 117 / 164 | 94 / 168 | 150 / 176 |
 | lineart-coarse | 1080x1920 | 18.3 ms | 10.8 ms | 9.34 ms | 9.91 ms | 12.9 s | 11.2 s | 222 / 284 | 178 / 184 | 161 / 304 | 238 / 256 |
 | mlsd | 1024x1024 | 7.65 ms | 4.61 ms | 5.75 ms, fp32 engine (standalone CNN with eager resize and line decoding) | 6.66 ms | 11.4 s | – | 76 / 112 | 101 / 130 | 77 / 114 | 295 / 310 |
-| mlsd | 1080x1920 | 8.51 ms | 5.18 ms | – | 6.69 ms | 12.2 s | – | 133 / 208 | 159 / 208 | 134 / 208 | – |
+| mlsd | 1080x1920 | 8.51 ms | 5.18 ms | public API unavailable | 6.69 ms | 12.2 s | – | 133 / 208 | 159 / 208 | 134 / 208 | – |
 | pidinet | 1024x1024 | 6.55 ms | 5.66 ms | 4.50 ms | 4.86 ms | 12.4 s | 20.4 s | 187 / 222 | 166 / 190 | 147 / 180 | 187 / 200 |
 | pidinet | 1080x1920 | 13.0 ms | 10.6 ms | 9.04 ms | 8.78 ms | 16.1 s | 22.6 s | 331 / 388 | 216 / 246 | 259 / 302 | 307 / 312 |
 | teed | 1024x1024 | 2.47 ms | 1.10 ms | 0.799 ms | 1.21 ms | 9.06 s | 12.5 s | 68 / 88 | 71 / 104 | 32 / 46 | 106 / 120 |
@@ -2722,8 +2722,8 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | sam2.1-hiera-small | 1024x1024 | 17.9 ms | 14.9 ms | 9.93 ms (image encoder only) | 11.0 ms | 24.5 s | 40.2 s | 307 / 422 | 283 / 326 | 277 / 334 | 429 / 452 |
 | sam2.1-hiera-tiny | 1024x1024 | 15.8 ms | 14.2 ms | 8.56 ms (image encoder only) | 9.69 ms | 13.4 s | 34.1 s | 293 / 410 | 270 / 322 | 263 / 322 | 414 / 446 |
 | sam3 | 1024x1024 | 172 ms | 167 ms | 89.5 ms (image encoder only) | 98.7 ms | 66.6 s | 54.2 s | 1849 / 2030 | 1863 / 1944 | 1896 / 2014 | 2926 / 2944 |
-| sam3.1 | 1024x1024 | 166 ms | 158 ms | – | 93.7 ms | 39.1 s | – | 1822 / 1924 | 1863 / 1924 | 1796 / 1842 | – |
-| cellpose-sam | 383x512 | 170 ms | 144 ms | fails: unsupported: torch.export stops at a data-dependent tensor c | 102 ms | 199 s | – | 801 / 922 | 803 / 832 | 735 / 792 | – |
+| sam3.1 | 1024x1024 | 166 ms | 158 ms | 90.2 ms (image encoder only) | 93.7 ms | 39.1 s | 119 s | 1822 / 1924 | 1863 / 1924 | 1796 / 1842 | 1142 / 1144 |
+| cellpose-sam | 383x512 | 170 ms | 144 ms | fails: unsupported: torch.export stops at a data-dependent tensor comparison (DataDependentOutputException: aten.equal.default) in the network graph | 102 ms | 199 s | – | 801 / 922 | 803 / 832 | 735 / 792 | – |
 | cellpose-sam | 2048x2048 | 2519 ms | 2319 ms | 55.4 ms | 1454 ms | 500 s | 39.1 s | 1424 / 1922 | 1443 / 1572 | 1418 / 1820 | 1372 / 1384 |
 | deim-l-coco | 800x1344 | 16.7 ms | 7.99 ms | 3.39 ms | 4.55 ms | 49.8 s | 58.1 s | 158 / 192 | 175 / 198 | 146 / 194 | 229 / 266 |
 | deim-m-coco | 800x1344 | 14.0 ms | 6.73 ms | 2.54 ms | 3.48 ms | 39.1 s | 58.2 s | 130 / 156 | 149 / 166 | 124 / 152 | 204 / 232 |
@@ -2807,9 +2807,9 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | hrnet-w32-384 | 1080x1920 | 39.2 ms | 19.6 ms | 10.7 ms (network on person crops only) | 16.0 ms | 21.5 s | 26.3 s | 341 / 414 | 211 / 234 | 262 / 384 | 296 / 320 |
 | hrnet-w48 | 1080x1920 | 32.0 ms | 21.2 ms | 9.46 ms (network on person crops only) | 13.2 ms | 21.3 s | 26.9 s | 262 / 302 | 245 / 282 | 227 / 274 | 346 / 388 |
 | hrnet-w48-384 | 1080x1920 | 70.7 ms | 46.0 ms | 22.3 ms (network on person crops only) | 27.8 ms | 22.6 s | 28.3 s | 408 / 458 | 278 / 300 | 327 / 420 | 427 / 454 |
-| mediapipe-face-landmarker | 256x256 | 2.88 ms | 2.54 ms | fails: unsupported: the ONNX export traces the 128x128 net input to | – | 12.4 s | – | 7 / 52 | 38 / 94 | – | – |
+| mediapipe-face-landmarker | 256x256 | 2.88 ms | 2.54 ms | fails: unsupported: the ONNX export traces the 128x128 net input to a 1x1 feature map for a 2x2 kernel (RuntimeError: kernel size can't be greater than actual input size), so no engine can be built | – | 12.4 s | – | 7 / 52 | 38 / 94 | – | – |
 | mediapipe-face-landmarker | 1080x1920 | 0.996 ms | 8.61 ms | 0.588 ms (network on person crops only) | – | 26.2 s | 46.3 s | 28 / 74 | 71 / 108 | – | 38 / 100 |
-| mediapipe-hand-landmarker | 640x960 | 1.39 ms | 1.18 ms | fails: unsupported: torch.export of the generic tflite executor fai | – | 8.55 s | – | 17 / 34 | 50 / 134 | – | – |
+| mediapipe-hand-landmarker | 640x960 | 1.39 ms | 1.18 ms | fails: unsupported: torch.export of the generic tflite executor fails (Constant net.lifted_tensor_0 is mutated in the forward method), so no ONNX / engine can be built | – | 8.55 s | – | 17 / 34 | 50 / 134 | – | – |
 | mediapipe-hand-landmarker | 1080x1920 | 1.42 ms | 4.89 ms | 0.263 ms (network on person crops only) | – | 23.8 s | 12.2 s | 33 / 38 | 117 / 130 | – | 108 / 138 |
 | nlf-l | 360x640 | 54.4 ms | 69.5 ms | 28.2 ms (network on person crops only) | 13.6 ms | 22.8 s | 37.2 s | 650 / 746 | 686 / 724 | 304 / 342 | 1086 / 1118 |
 | nlf-l | 1080x1920 | 151 ms | 138 ms | 32.7 ms (network on person crops only) | 35.1 ms | 15.0 s | 38.1 s | 772 / 986 | 724 / 764 | 412 / 482 | 732 / 776 |
@@ -2935,7 +2935,7 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | depthsplat-small-re10k | 8x512x640 | 117 ms | 95.7 ms | 39.6 ms (full exported module, 8 views) | 77.8 ms | 95.2 s | 196 s | 969 / 1106 | 723 / 816 | 681 / 846 | 1224 / 1234 |
 | lingbot-map | 480x640 | 735 ms | 657 ms | 489 ms | 452 ms | 71.0 s | 181 s | 3902 / 5222 | 3339 / 3468 | 3868 / 4050 | 6280 / 6338 |
 | lingbot-map | 8x512x640 | 790 ms | 717 ms | 531 ms (full exported module, 8 views) | 490 ms | 56.4 s | 168 s | 3979 / 4050 | 3385 / 3508 | 3953 / 4110 | 3696 / 3708 |
-| loopmap | 8x512x640 | 2563 ms | 2055 ms | – | – | 137 s | – | 3813 / 3912 | 3546 / 3870 | – | – |
+| loopmap | 8x512x640 | 2563 ms | 2055 ms | fails: unsupported: adaptive stopping depends on latent features (torch.export cannot guard the data-dependent refinement decision) | – | 137 s | – | 3813 / 3912 | 3546 / 3870 | – | – |
 | mapanything-apache | 336x518 | 637 ms | 596 ms | 367 ms | 388 ms | 46.2 s | 137 s | 3252 / 3652 | 3347 / 3792 | 3177 / 3814 | 6220 / 6248 |
 | mapanything-apache | 8x512x640 | 735 ms | 684 ms | 421 ms (full exported module, 8 views) | 447 ms | 38.9 s | 120 s | 3486 / 3930 | 3610 / 4190 | 3373 / 3868 | 4333 / 4352 |
 | mvsanywhere | 448x672 | 92.5 ms | 70.8 ms | 75.4 ms (standalone build) | 33.8 ms | 153 s | 217 s | 735 / 1118 | 818 / 860 | 618 / 726 | 1581 / 1658 |
@@ -2948,22 +2948,22 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | pi3 | 8x512x640 | 820 ms | 766 ms | 558 ms (RGB tensor to depth, confidence, points and camera outputs, 8 views) | 513 ms | 48.9 s | 146 s | 2224 / 2274 | 2220 / 2314 | 2232 / 2314 | 2244 / 2266 |
 | pi3 | 8x336x518 | 826 ms | – | 556 ms (RGB tensor to depth, confidence, points and camera outputs, 8 views) | – | – | 141 s | 2210 / 2326 | – | – | 2168 / 2188 |
 | pi3x | 8x512x640 | 1334 ms | 1056 ms | 1030 ms, bf16 engine (RGB tensor to depth, confidence, points and camera outputs, 8 views) | – | 106 s | 308 s | 5000 / 5134 | 5019 / 5814 | – | 3792 / 3814 |
-| resplat-base-re10k | 480x640 | 2273 ms | 7098 ms (standalone Gaussian initialization and recurrent refinement heads, eager rendering and geometry) | fails: unsupported: the full model cannot be exported (the Gaussian | 1117 ms | 12.6 s | – | 4150 / 5794 | 4656 / 7630 | 4078 / 5946 | – |
-| resplat-base-re10k | 8x512x640 | 2419 ms | 1798 ms | – | 1218 ms | 171 s | – | 4457 / 5874 | 4770 / 5494 | 4368 / 5084 | – |
+| resplat-base-re10k | 480x640 | 2273 ms | 7098 ms (standalone Gaussian initialization and recurrent refinement heads, eager rendering and geometry) | fails: unsupported: the full model cannot be exported (the Gaussian pruning in the renderer reads data-dependent counts with .tolist(), torch.export raises GuardOnDataDependentSymNode) | 1117 ms | 12.6 s | – | 4150 / 5794 | 4656 / 7630 | 4078 / 5946 | – |
+| resplat-base-re10k | 8x512x640 | 2419 ms | 1798 ms | fails: unsupported: renderer needs a data-dependent Gaussian count (torch.export cannot specialize int(cnt.sum()) in resplat/render.py) | 1218 ms | 171 s | – | 4457 / 5874 | 4770 / 5494 | 4368 / 5084 | – |
 | resplat-base-re10k | 256x256 | 1049 ms | – | 1028 ms (Gaussian initialization and refinement heads with eager depth and rendering) | – | – | – | 1863 / 2680 | – | – | 2173 / 2988 |
 | resplat-small-dl3dv | 480x640 | 824 ms | 1538 ms | public API unavailable | 299 ms | 243 s | – | 1103 / 1238 | 4995 / 5138 | 1102 / 2088 | – |
-| resplat-small-dl3dv | 8x512x640 | 906 ms | 500 ms | – | 335 ms | 152 s | – | 1195 / 1340 | 1059 / 1158 | 1179 / 1308 | – |
+| resplat-small-dl3dv | 8x512x640 | 906 ms | 500 ms | public API unavailable | 335 ms | 152 s | – | 1195 / 1340 | 1059 / 1158 | 1179 / 1308 | – |
 | resplat-small-dl3dv | 256x448 | 1254 ms | – | 1362 ms (Gaussian initialization and refinement heads with eager depth and rendering) | – | – | – | 902 / 1568 | – | – | 1367 / 1800 |
 | triposr | 512x512 | 359 ms | 279 ms | 43.1 ms | 80.9 ms | 46.9 s | 74.5 s | 1626 / 1906 | 1768 / 1844 | 1048 / 1156 | 1810 / 1834 |
 | vggt-1b | 336x518 | 655 ms | 557 ms | 424 ms | 406 ms | 74.3 s | 199 s | 3510 / 4106 | 3611 / 3856 | 3507 / 3694 | 6421 / 6472 |
 | vggt-1b | 8x512x640 | 855 ms | 753 ms | 564 ms (full exported module, 8 views) | 541 ms | 70.1 s | 188 s | 3726 / 3952 | 3852 / 4170 | 3733 / 3972 | 3984 / 3996 |
 | vggt-omega-1b-512 | 336x518 | 729 ms | 589 ms | 377 ms | 382 ms | 65.7 s | 187 s | 3140 / 3572 | 3082 / 3154 | 2996 / 3090 | 5657 / 5766 |
 | vggt-omega-1b-512 | 8x512x640 | 697 ms | 598 ms | 382 ms (full exported module, 8 views) | 384 ms | 64.6 s | 197 s | 3146 / 3312 | 3097 / 3150 | 2987 / 3030 | 3048 / 3060 |
-| flowformer-small-chairs | 1080x1920 | 4006 ms | 3498 ms | fails: unsupported: TensorRT 11 build at 1080x1920 needs a 20 GB My | 1361 ms | 104 s | – | 8780 / 8960 | 10137 / 10216 | 1213 / 1786 | – |
+| flowformer-small-chairs | 1080x1920 | 4006 ms | 3498 ms | fails: unsupported: TensorRT 11 build at 1080x1920 needs a 20 GB Myelin buffer for the all-pairs correlation / attention (> 16 GB of this GPU) | 1361 ms | 104 s | – | 8780 / 8960 | 10137 / 10216 | 1213 / 1786 | – |
 | flowformer-small-chairs | 375x1242 | 338 ms | 250 ms | 202 ms | 139 ms | 98.7 s | 118 s | 744 / 838 | 2438 / 3196 | 299 / 462 | 2087 / 2138 |
-| flowformer-small-sintel | 1080x1920 | 4003 ms | 3500 ms | fails: unsupported: TensorRT 11 build at 1080x1920 needs a 20 GB My | 1361 ms | 103 s | – | 8780 / 8960 | 10137 / 10216 | 1213 / 1786 | – |
+| flowformer-small-sintel | 1080x1920 | 4003 ms | 3500 ms | fails: unsupported: TensorRT 11 build at 1080x1920 needs a 20 GB Myelin buffer for the all-pairs correlation / attention (> 16 GB of this GPU) | 1361 ms | 103 s | – | 8780 / 8960 | 10137 / 10216 | 1213 / 1786 | – |
 | flowformer-small-sintel | 375x1242 | 336 ms | 250 ms | 202 ms | 139 ms | 98.9 s | 117 s | 1404 / 1698 | 2438 / 3196 | 299 / 462 | 2087 / 2138 |
-| flowformer-small-things | 1080x1920 | 4003 ms | 3501 ms | fails: unsupported: TensorRT 11 build at 1080x1920 needs a 20 GB My | 1362 ms | 104 s | – | 8780 / 8960 | 10137 / 10216 | 1213 / 1786 | – |
+| flowformer-small-things | 1080x1920 | 4003 ms | 3501 ms | fails: unsupported: TensorRT 11 build at 1080x1920 needs a 20 GB Myelin buffer for the all-pairs correlation / attention (> 16 GB of this GPU) | 1362 ms | 104 s | – | 8780 / 8960 | 10137 / 10216 | 1213 / 1786 | – |
 | flowformer-small-things | 375x1242 | 337 ms | 250 ms | 202 ms | 139 ms | 99.3 s | 118 s | 1404 / 1698 | 2438 / 3196 | 299 / 462 | 2087 / 2138 |
 | flowseek-t | 1080x1920 | 395 ms | 258 ms | 168 ms | 143 ms | 54.2 s | 107 s | 6051 / 6410 | 6126 / 6212 | 770 / 1246 | 11328 / 11350 |
 | flowseek-t-things | 1080x1920 | 395 ms | 258 ms | 168 ms | 143 ms | 54.6 s | 102 s | 6051 / 6410 | 6126 / 6212 | 770 / 1246 | 11330 / 11352 |
@@ -2987,17 +2987,17 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | gmflow-scale2-things | 1080x1920 | 887 ms | 765 ms | public API unavailable | 451 ms | 46.7 s | – | 2838 / 3652 | 10865 / 10904 | 1292 / 1684 | – |
 | gmflow-scale2-things | 384x1248 | 109 ms | – | 212 ms, fp32 engine (standalone feature CNN, eager transformer and flow update) | – | – | 13.6 s | 501 / 1020 | – | – | 1616 / 2560 |
 | megaflow | 1080x1920 | 1022 ms | 917 ms | 677 ms | 610 ms | 102 s | 214 s | 2633 / 3050 | 2611 / 2886 | 2642 / 2726 | 9265 / 9300 |
-| memflow | 1080x1920 | 963 ms | 1642 ms | fails: unsupported: TensorRT 11 build at 1080x1920 needs a 20 GB My | 504 ms | 78.9 s | – | 5988 / 6254 | 6813 / 6946 | 1779 / 2324 | – |
+| memflow | 1080x1920 | 963 ms | 1642 ms | fails: unsupported: TensorRT 11 build at 1080x1920 needs a 20 GB Myelin buffer for the all-pairs correlation / attention (> 16 GB of this GPU) | 504 ms | 78.9 s | – | 5988 / 6254 | 6813 / 6946 | 1779 / 2324 | – |
 | memflow | 384x1248 | 143 ms | – | 178 ms, fp32 engine (full fixed-shape flow network, standalone trace export and build) | – | – | 99.3 s | 487 / 560 | – | – | 1171 / 1176 |
-| memflow-kitti | 1080x1920 | 964 ms | 1644 ms | fails: unsupported: TensorRT 11 build at 1080x1920 needs a 20 GB My | 504 ms | 72.6 s | – | 5988 / 6254 | 6813 / 6946 | 1779 / 2324 | – |
+| memflow-kitti | 1080x1920 | 964 ms | 1644 ms | fails: unsupported: TensorRT 11 build at 1080x1920 needs a 20 GB Myelin buffer for the all-pairs correlation / attention (> 16 GB of this GPU) | 504 ms | 72.6 s | – | 5988 / 6254 | 6813 / 6946 | 1779 / 2324 | – |
 | memflow-kitti | 384x1248 | 142 ms | – | 135 ms (full fixed-shape flow network, standalone engine build) | – | – | 330 s | 488 / 544 | – | – | 859 / 864 |
-| memflow-sintel | 1080x1920 | 964 ms | 1640 ms | fails: unsupported: TensorRT 11 build at 1080x1920 needs a 20 GB My | 504 ms | 76.0 s | – | 5988 / 6254 | 6813 / 6946 | 1779 / 2324 | – |
+| memflow-sintel | 1080x1920 | 964 ms | 1640 ms | fails: unsupported: TensorRT 11 build at 1080x1920 needs a 20 GB Myelin buffer for the all-pairs correlation / attention (> 16 GB of this GPU) | 504 ms | 76.0 s | – | 5988 / 6254 | 6813 / 6946 | 1779 / 2324 | – |
 | memflow-sintel | 384x1248 | 143 ms | – | 137 ms (full fixed-shape flow network, standalone trace export and build) | – | – | 140 s | 487 / 560 | – | – | 887 / 892 |
 | memfof | 1080x1920 | 365 ms | 291 ms | 160 ms | 217 ms | 50.5 s | 110 s | 1569 / 1988 | 2452 / 2666 | 755 / 992 | 2070 / 2132 |
-| memfof-kitti | 375x1242 | 322 ms | 258 ms | fails: unsupported: engine build needs more than the 16 GB of this  | 195 ms | 48.7 s | – | 1336 / 1762 | 2041 / 2226 | 655 / 844 | – |
-| memfof-kitti | 1080x1920 | 2223 ms | 1951 ms (full flow inference with expandable CUDA segments) | fails: unsupported: TensorRT 11 build at 1080x1920 needs a 20 GB My | 1036 ms | 57.8 s | – | 14125 / 14488 | 14294 / 14654 | 3823 / 4100 | – |
+| memfof-kitti | 375x1242 | 322 ms | 258 ms | fails: unsupported: engine build needs more than the 16 GB of this GPU (CUDA OOM in the builder) | 195 ms | 48.7 s | – | 1336 / 1762 | 2041 / 2226 | 655 / 844 | – |
+| memfof-kitti | 1080x1920 | 2223 ms | 1951 ms (full flow inference with expandable CUDA segments) | fails: unsupported: TensorRT 11 build at 1080x1920 needs a 20 GB Myelin buffer for the all-pairs correlation / attention (> 16 GB of this GPU) | 1036 ms | 57.8 s | – | 14125 / 14488 | 14294 / 14654 | 3823 / 4100 | – |
 | memfof-kitti | 384x1248 | 330 ms | – | 1335 ms, fp32 engine (ResNet encoders with eager correlation, flow update and upsampling) | – | – | 32.0 s | 1371 / 1816 | – | – | 4252 / 5692 |
-| memfof-sintel | 1080x1920 | 2223 ms | 1949 ms | fails: unsupported: TensorRT 11 build at 1080x1920 needs a 20 GB My | 1036 ms | 62.2 s | – | 14125 / 14488 | 14294 / 14636 | 3823 / 4100 | – |
+| memfof-sintel | 1080x1920 | 2223 ms | 1949 ms | fails: unsupported: TensorRT 11 build at 1080x1920 needs a 20 GB Myelin buffer for the all-pairs correlation / attention (> 16 GB of this GPU) | 1036 ms | 62.2 s | – | 14125 / 14488 | 14294 / 14636 | 3823 / 4100 | – |
 | memfof-sintel | 375x1242 | 322 ms | 258 ms | – | 195 ms | 45.0 s | – | 1336 / 1762 | 2041 / 2226 | 655 / 844 | – |
 | memfof-sintel | 384x1248 | 330 ms | – | 1334 ms, fp32 engine (ResNet encoders with eager correlation, flow update and upsampling) | – | – | 31.6 s | 1371 / 1816 | – | – | 4252 / 5692 |
 | memfof-spring | 1080x1920 | 365 ms | 310 ms | 161 ms | 216 ms | 44.3 s | 91.0 s | 1570 / 1956 | 2452 / 2666 | 755 / 960 | 2108 / 2162 |
@@ -3005,13 +3005,13 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | neuflow-v2 | 1080x1920 | 72.0 ms | 91.4 ms | 65.0 ms | 56.9 ms | 28.5 s | 104 s | 2327 / 2398 | 4529 / 4558 | 491 / 678 | 8710 / 8748 |
 | neuflow-v2-sintel | 1080x1920 | 71.3 ms | 91.4 ms | 64.9 ms | 56.5 ms | 28.5 s | 102 s | 2366 / 2398 | 4529 / 4558 | 491 / 678 | 8710 / 8748 |
 | neuflow-v2-things | 1080x1920 | 71.4 ms | 91.5 ms | 65.0 ms | 56.8 ms | 28.8 s | 104 s | 2366 / 2398 | 4529 / 4558 | 491 / 678 | 8710 / 8748 |
-| raft-large | 1080x1920 | 285 ms | 195 ms | fails: unsupported: TensorRT 11 build at 1080x1920 needs a 20 GB My | 63.5 ms | 41.3 s | – | 5723 / 6030 | 5886 / 5924 | 330 / 402 | – |
-| raft-large | 384x1248 | 46.3 ms | – | fails: unsupported: all-pairs correlation volume at 1080x1920: a Te | – | – | – | 423 / 506 | – | – | – |
-| raft-large-kitti | 1080x1920 | 285 ms | 195 ms | fails: unsupported: TensorRT 11 build at 1080x1920 needs a 20 GB My | 63.2 ms | 39.3 s | – | 5723 / 6030 | 5886 / 5924 | 330 / 402 | – |
-| raft-large-kitti | 384x1248 | 46.2 ms | – | fails: unsupported: all-pairs correlation volume at 1080x1920: a Te | – | – | – | 423 / 506 | – | – | – |
-| raft-large-things | 1080x1920 | 285 ms | 195 ms | fails: unsupported: TensorRT 11 build at 1080x1920 needs a 20 GB My | 63.4 ms | 39.4 s | – | 5723 / 6030 | 5886 / 5924 | 330 / 402 | – |
-| raft-large-things | 384x1248 | 46.2 ms | – | fails: unsupported: all-pairs correlation volume at 1080x1920: a Te | – | – | – | 423 / 506 | – | – | – |
-| raft-small | 1080x1920 | 140 ms | 110 ms | fails: unsupported: engine build needs more than the 16 GB of this  | 36.5 ms | 37.0 s | – | 5603 / 5908 | 5704 / 5728 | 208 / 220 | – |
+| raft-large | 1080x1920 | 285 ms | 195 ms | fails: unsupported: TensorRT 11 build at 1080x1920 needs a 20 GB Myelin buffer for the all-pairs correlation / attention (> 16 GB of this GPU) | 63.5 ms | 41.3 s | – | 5723 / 6030 | 5886 / 5924 | 330 / 402 | – |
+| raft-large | 384x1248 | 46.3 ms | – | 58.9 ms, fp32 engine | – | – | 147 s | 423 / 506 | – | – | 873 / 918 |
+| raft-large-kitti | 1080x1920 | 285 ms | 195 ms | fails: unsupported: TensorRT 11 build at 1080x1920 needs a 20 GB Myelin buffer for the all-pairs correlation / attention (> 16 GB of this GPU) | 63.2 ms | 39.3 s | – | 5723 / 6030 | 5886 / 5924 | 330 / 402 | – |
+| raft-large-kitti | 384x1248 | 46.2 ms | – | 19.8 ms | – | – | 173 s | 423 / 506 | – | – | 845 / 856 |
+| raft-large-things | 1080x1920 | 285 ms | 195 ms | fails: unsupported: TensorRT 11 build at 1080x1920 needs a 20 GB Myelin buffer for the all-pairs correlation / attention (> 16 GB of this GPU) | 63.4 ms | 39.4 s | – | 5723 / 6030 | 5886 / 5924 | 330 / 402 | – |
+| raft-large-things | 384x1248 | 46.2 ms | – | 59.0 ms, fp32 engine | – | – | 161 s | 423 / 506 | – | – | 873 / 918 |
+| raft-small | 1080x1920 | 140 ms | 110 ms | fails: unsupported: engine build needs more than the 16 GB of this GPU at 1080x1920 (CUDA OOM in the builder) | 36.5 ms | 37.0 s | – | 5603 / 5908 | 5704 / 5728 | 208 / 220 | – |
 | raft-small | 384x1248 | 24.4 ms | – | 20.7 ms, fp32 engine | – | – | 178 s | 385 / 434 | – | – | 803 / 820 |
 | recover-cx | 1080x1920 | 103 ms | 89.9 ms | 47.5 ms | 52.4 ms | 13.9 s | 41.6 s | 738 / 1012 | 504 / 572 | 566 / 718 | 603 / 632 |
 | recover-mn | 1080x1920 | 44.4 ms | 32.2 ms | 21.2 ms | 22.5 ms | 14.4 s | 56.9 s | 548 / 872 | 365 / 416 | 284 / 424 | 425 / 466 |
@@ -3046,14 +3046,14 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | xfeat | 768x1024 | 8.14 ms | 5.65 ms | 5.50 ms, fp32 engine (standalone image CNN, eager keypoint selection and matching) | 6.59 ms | 30.8 s | 11.8 s | 122 / 154 | 186 / 212 | 132 / 152 | 268 / 416 |
 | xfeat-lighterglue | 768x1024 | 21.8 ms | 16.2 ms | public API unavailable | 19.8 ms | 39.7 s | – | 445 / 508 | 262 / 278 | 445 / 478 | – |
 | alltracker | 480x854 | 385 ms | 284 ms | public API unavailable | 213 ms | 105 s | – | 885 / 998 | 1273 / 1358 | 967 / 1068 | – |
-| alltracker | 16x256x256 | 412 ms | – | fails: unsupported: torch.export stops at the data-dependent loop o | – | – | – | 1438 / 2512 | – | – | – |
+| alltracker | 16x256x256 | 412 ms | – | fails: unsupported: torch.export stops at the data-dependent loop over the unique query start frames (alltracker/model.py:205, queries[:, 0].long().unique().tolist(), GuardOnDataDependentSymNode) | – | – | – | 1438 / 2512 | – | – | – |
 | alltracker-tiny | 480x854 | 330 ms | 229 ms | public API unavailable | 217 ms | 103 s | – | 919 / 1178 | 1198 / 1338 | 978 / 1166 | – |
-| alltracker-tiny | 16x256x256 | 302 ms | – | fails: unsupported: torch.export stops at the data-dependent loop o | – | – | – | 1364 / 2548 | – | – | – |
+| alltracker-tiny | 16x256x256 | 302 ms | – | fails: unsupported: torch.export stops at the data-dependent loop over the unique query start frames (alltracker/model.py:205, queries[:, 0].long().unique().tolist(), GuardOnDataDependentSymNode) | – | – | – | 1364 / 2548 | – | – | – |
 | bootstapir | 480x854 | 226 ms | 183 ms | 13.2 ms | 118 ms | 207 s | 65.0 s | 507 / 768 | 758 / 832 | 508 / 676 | 492 / 532 |
 | cotracker3-offline | 480x854 | 159 ms | 135 ms | 25.9 ms | 132 ms | 36.5 s | 157 s | 756 / 1014 | 755 / 902 | 666 / 1124 | 519 / 586 |
 | cotracker3-online | 480x854 | 180 ms | 159 ms | public API unavailable | 150 ms | 37.7 s | – | 756 / 1018 | 701 / 846 | 666 / 968 | – |
 | cotracker3-online | 8x256x256 | 97.2 ms | – | 50.3 ms, fp32 engine (fixed eight-frame graph with 16 queries) | – | – | 117 s | 936 / 1298 | – | – | 456 / 472 |
-| cotracker3-online | 24x256x256 | 280 ms | – | fails: unsupported: torch.export stops at the data-dependent branch | – | – | – | 2381 / 2694 | – | – | – |
+| cotracker3-online | 24x256x256 | 280 ms | – | fails: unsupported: torch.export stops at the data-dependent branch on newly entering points (cotracker/model.py:330, if enter.any(), GuardOnDataDependentSymNode) | – | – | – | 2381 / 2694 | – | – | – |
 | locotrack-b | 480x854 | 167 ms | 78.1 ms | 65.8 ms (24 frames with 256 queries) | 67.0 ms | – | 170 s | 538 / 698 | 830 / 916 | 412 / 628 | 849 / 882 |
 | locotrack-b | 8x480x854 | 27.2 ms | 9.16 ms (fixed 8-frame, 16-query tensor module) | 6.12 ms (fixed 8-frame, 16-query tensor module) | 17.4 ms | 48.8 s | – | 241 / 278 | 262 / 336 | 232 / 290 | 233 / 242 |
 | locotrack-s | 480x854 | 142 ms | 68.8 ms | 49.8 ms (24 frames with 256 queries) | 49.8 ms | – | 159 s | 526 / 682 | 698 / 760 | 393 / 604 | 714 / 762 |
@@ -3062,7 +3062,7 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | tapnext | 480x854 | 528 ms | 398 ms | 69.4 ms | 324 ms | 40.5 s | 366 s | 1220 / 1294 | 1164 / 1272 | 804 / 858 | 1498 / 1660 |
 | tapnext-pp | 480x854 | 529 ms | 395 ms | 69.5 ms | 382 ms | 34.1 s | 362 s | 1028 / 1094 | 1164 / 1272 | 1013 / 1074 | 1498 / 1660 |
 | track-on-r | 480x854 | 1150 ms | 1066 ms | public API unavailable | 804 ms | 66.0 s | – | 1030 / 1190 | 1340 / 1454 | 907 / 1150 | – |
-| track-on-r | 16x256x256 | 1086 ms | – | fails: unsupported: torch.export stops at the data-dependent query  | – | – | – | 1607 / 1930 | – | – | – |
+| track-on-r | 16x256x256 | 1086 ms | – | fails: unsupported: torch.export stops at the data-dependent query start frames in track (track_on/model.py:117) | – | – | – | 1607 / 1930 | – | – | – |
 | track-on2 | 480x854 | 1159 ms | 1075 ms | public API unavailable | 819 ms | 60.0 s | – | 1030 / 1190 | 1340 / 1454 | 907 / 1150 | – |
 | track-on2 | 16x256x256 | 1092 ms | – | 961 ms, fp32 engine (eight-frame encoder chunks with eager recurrent decoder, 16-frame clip) | – | – | 46.3 s | 1607 / 1930 | – | – | 1979 / 2288 |
 | ema-vfi | 1080x1920 | 225 ms | 165 ms | 124 ms | 125 ms | 90.6 s | 90.9 s | 1681 / 3300 | 3325 / 3542 | 1610 / 2560 | 1719 / 1786 |
@@ -3071,8 +3071,8 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | ema-vfi-t | 1080x1920 | 225 ms | 165 ms | 125 ms | 126 ms | 84.6 s | 91.5 s | 1681 / 3300 | 3325 / 3702 | 1610 / 2560 | 1719 / 1766 |
 | film | 1080x1920 | 412 ms | 332 ms | 189 ms | 201 ms | 41.1 s | 203 s | 2397 / 2702 | 2666 / 3192 | 1966 / 3454 | 2658 / 2658 |
 | gimm-vfi-r | 1080x1920 | 2509 ms | 1498 ms | public API unavailable | 850 ms | 307 s | – | 5409 / 6224 | 12051 / 12880 | 3330 / 4956 | – |
-| gimm-vfi-r | 480x854 | 382 ms | – | fails: unsupported: the TensorRT 11 ONNX parser rejects the node_sc | 164 ms | – | – | 1330 / 2282 | – | 1253 / 1690 | – |
-| gimm-vfi-r-p | 1080x1920 | 2510 ms | 1498 ms | fails: unsupported: the exported graph has a scatter_add node (redu | 851 ms | 307 s | – | 5409 / 6224 | 12051 / 12880 | 3330 / 4956 | – |
+| gimm-vfi-r | 480x854 | 382 ms | – | fails: unsupported: the TensorRT 11 ONNX parser rejects the node_scatter_add operator (ScatterElements with reduction add) in the flow warping | 164 ms | – | – | 1330 / 2282 | – | 1253 / 1690 | – |
+| gimm-vfi-r-p | 1080x1920 | 2510 ms | 1498 ms | fails: unsupported: the exported graph has a scatter_add node (reduction) that the TensorRT 11 ONNX parser rejects (same limit as gimm-vfi-r) | 851 ms | 307 s | – | 5409 / 6224 | 12051 / 12880 | 3330 / 4956 | – |
 | gimm-vfi-r-p | 480x854 | 382 ms | – | 1190 ms, fp32 engine (RAFT feature and context encoders with eager flow update and synthesis) | 164 ms | – | 16.9 s | 1330 / 2282 | – | 1253 / 1690 | 3592 / 6000 |
 | rife-4.25 | 1080x1920 | 23.4 ms | 44.9 ms | 17.6 ms | 18.3 ms | 36.1 s | 56.3 s | 610 / 654 | 1094 / 1234 | 581 / 686 | 696 / 714 |
 | rife-4.25-lite | 1080x1920 | 19.0 ms | 42.3 ms | 14.1 ms | 14.6 ms | 34.9 s | 49.5 s | 576 / 624 | 1061 / 1374 | 564 / 656 | 696 / 714 |
@@ -3117,7 +3117,7 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | uvdoc | 512x512 | 4.96 ms | 1.98 ms | 0.846 ms | 1.32 ms | 8.84 s | 19.4 s | 36 / 62 | 61 / 80 | 35 / 66 | 70 / 82 |
 | nnfoundation-cnn | 200x200 | 220 ms | 170 ms | 255 ms (encoder on a normalized, padded volume only; memory estimated) | 168 ms | 19.8 s | 49.0 s | 2099 / 2796 | 5067 / 5110 | 2099 / 2796 | 3374 / 3398 |
 | nnfoundation-vit | 192x192 | 1725 ms | 1440 ms | 7024 ms, fp32 engine (standalone encoder, fixed 192³, TF32 disabled) | 942 ms | 69.5 s | 127 s | 1496 / 1888 | 1406 / 1484 | 1448 / 1902 | 8452 / 8452 |
-| nninteractive | 200x200 | 196 ms | 162 ms | fails: unsupported: the TensorRT export accepts only prepared 192x1 | 116 ms | 18.0 s | – | 2025 / 2442 | 3643 / 3832 | 1997 / 2414 | – |
+| nninteractive | 200x200 | 196 ms | 162 ms | fails: unsupported: the TensorRT export accepts only prepared 192x192x192 network patches (sliding-window inference runs in eager code around them), so the table size 200x200 has no whole-model engine | 116 ms | 18.0 s | – | 2025 / 2442 | 3643 / 3832 | 1997 / 2414 | – |
 | nninteractive | 192x192 | 204 ms | – | 262 ms (U-Net on one prepared 8-channel, 192³ patch only; memory estimated) | – | – | 58.0 s | 2145 / 2608 | – | – | 2738 / 2740 |
 | totalsegmentator-total | 200x200 | 1972 ms | 1504 ms (compiled patch network inside the full sliding-window call) | 1582 ms (five nnU-Net patch networks with eager volume processing) | 981 ms | 28.6 s | 152 s | 1851 / 2650 | 1712 / 2004 | 1194 / 1606 | 6646 / 7136 |
 | totalsegmentator-total-3mm | 200x200 | 80.3 ms | 52.7 ms (compiled patch network inside the full sliding-window call) | 74.4 ms (patch network, standalone build) | 27.7 ms | 8.63 s | 31.3 s | 904 / 1404 | 901 / 1030 | 900 / 1376 | 2909 / 2970 |
@@ -3125,7 +3125,7 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | totalsegmentator-v3-total | 200x200 | 2054 ms | 1500 ms (compiled patch network inside the full sliding-window call) | 2326 ms (five fixed nnU-Net patch engines with eager full-volume processing) | 1434 ms | 27.4 s | 89.8 s | 1851 / 2650 | 1712 / 2004 | 1194 / 1606 | 3032.0 process |
 | totalsegmentator-v3-total-3mm | 200x200 | 87.2 ms | 52.3 ms (compiled patch network inside the full sliding-window call) | 205 ms, fp32 engine (one fixed nnU-Net patch engine with eager full-volume preprocessing and labels) | 40.1 ms | 8.59 s | 31.9 s | 904 / 1404 | 901 / 1030 | 900 / 1376 | 3122.0 process |
 | totalsegmentator-v3-total-6mm | 200x200 | 16.9 ms | 8.02 ms (compiled patch network inside the full sliding-window call) | 26.3 ms, fp32 engine (one fixed FP32 patch engine, eager volume processing) | 12.7 ms | 7.46 s | 16.3 s | 201 / 286 | 220 / 252 | 200 / 286 | 810.0 process |
-| totalsegmentator-v3-total-single | 200x200 | 2351 ms | 1916 ms | fails: unsupported: the portable network is a sliding-window nnU-Ne | 1567 ms | 31.3 s | – | 6089 / 8990 | 6388 / 7396 | 3213 / 3406 | – |
+| totalsegmentator-v3-total-single | 200x200 | 2351 ms | 1916 ms | fails: unsupported: the portable network is a sliding-window nnU-Net run (no single exportable module) | 1567 ms | 31.3 s | – | 6089 / 8990 | 6388 / 7396 | 3213 / 3406 | – |
 | totalsegmentator-v3-total-small | 200x200 | 3398 ms | 2100 ms (compiled patch network inside the full sliding-window call) | 4478 ms (five fixed nnU-Net patch engines with eager full-volume processing) | 1634 ms | 74.1 s | 165 s | 1624 / 3174 | 1759 / 2144 | 1093 / 1872 | 3764.0 process |
 | totalsegmentator-v3-total-small-3mm | 200x200 | 91.4 ms | 46.0 ms (compiled patch network inside the full sliding-window call) | 111 ms, fp32 engine (one fixed FP32 patch engine, eager volume processing) | 30.2 ms | 19.7 s | 34.2 s | 1054 / 1218 | 1054 / 1130 | 1050 / 1218 | 2238.0 process |
 <!-- compile:end -->

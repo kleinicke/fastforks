@@ -325,6 +325,7 @@ def test_standalone_engine_measurement_remains_visible_when_export_is_planned(tm
     data = tmp_path / "docs" / "data"
     data.mkdir(parents=True)
     rows = [
+        {"ref": "model", "mode": "compile", "input": "48x48", "ms": 6},
         {"ref": "model", "mode": "tensorrt", "input": "32x32", "ms": 5},
         {
             "ref": "model",
@@ -362,6 +363,7 @@ def test_standalone_engine_measurement_remains_visible_when_export_is_planned(tm
     (data / "speed_compile.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
     compiled = g._compile_rows.__wrapped__()
     assert compiled["model", "tensorrt", "32x32"]["fails"] == g.PLANNED
+    assert compiled["model", "tensorrt", "48x48"]["fails"] == g.PLANNED
     assert compiled["model", "tensorrt", "64x64"]["ms"] == 10
     monkeypatch.setattr(g, "_compile_rows", lambda: compiled)
     monkeypatch.setattr(g, "_engine_part", g._engine_part.__wrapped__)
@@ -389,6 +391,21 @@ def test_standalone_engine_measurement_remains_visible_when_export_is_planned(tm
     assert g._compile_ms(compiled["model", "tensorrt", "64x64"]) == "10.0 ms (standalone build)"
     assert g._compile_ms(compiled["model", "tensorrt", "32x32"]) == "public API unavailable"
     assert g._compile_ms(compiled["model", "compile", "64x64"]) == "12.0 ms (VAE only)"
+
+
+def test_engine_failure_keeps_the_memory_requirement():
+    reason = "unsupported: TensorRT 11 build at 1080x1920 needs a 20 GB Myelin buffer"
+    assert g._fail_reason(reason + ". Tried: several workspace limits") == reason
+
+
+def test_multiview_first_memory_row_matches_preferred_input():
+    """The site importer reads memory from the first row of each variant in the family table."""
+    card, variant = registry.resolve_any("patchmatchnet")
+    rows = g._speed_rows()
+    table, _ = g._speed(card, rows, {})
+    first = next(line for line in table if line.startswith(f"| `{variant.id}` |"))
+    assert f"({site_data._speed(variant, card.task, rows)['preferred']})" in first
+    assert any("1536x1024" in line for line in table)
 
 
 def test_quality_keeps_precision_specific_rows(monkeypatch):

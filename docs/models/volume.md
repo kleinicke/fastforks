@@ -99,7 +99,7 @@ Commercial use: **no** (weights: CC-BY-NC-SA-4.0).
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `nninteractive` | synthetic (200x200) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 705<br>460<br>196<br>116<br>162<br>fails: unsupported: the TensorRT export accepts only prepared 192x1 | 7156 / 8408<br>4076 / 4636<br>2025 / 2442<br>1997 / 2414<br>3643 / 3832<br>– |
+| `nninteractive` | synthetic (200x200) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 705<br>460<br>196<br>116<br>162<br>fails: unsupported: the TensorRT export accepts only prepared 192x192x192 network patches (sliding-window inference runs in eager code around them), so the table size 200x200 has no whole-model engine | 7156 / 8408<br>4076 / 4636<br>2025 / 2442<br>1997 / 2414<br>3643 / 3832<br>– |
 | `nninteractive` | synthetic (192x192) | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>204<br>–<br>262 (U-Net on one prepared 8-channel, 192³ patch only; memory estimated) | –<br>2145 / 2608<br>–<br>2738 / 2740 |
 
 <details><summary>Details</summary>
@@ -162,7 +162,7 @@ Commercial use: yes.
 | `totalsegmentator-v3-total-6mm` | synthetic (200x200) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | 107<br>103<br>16.9<br>12.7<br>8.02 (compiled patch network inside the full sliding-window call)<br>26.3 (one fixed FP32 patch engine, eager volume processing) | 398 / 528<br>276 / 352<br>201 / 286<br>200 / 286<br>220 / 252<br>810.0 process |
 | `totalsegmentator-v3-total-small` | synthetic (200x200) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 5229<br>3370<br>3398<br>1634<br>2100 (compiled patch network inside the full sliding-window call)<br>4478 (five fixed nnU-Net patch engines with eager full-volume processing) | 2146 / 2482<br>1328 / 1508<br>1624 / 3174<br>1093 / 1872<br>1759 / 2144<br>3764.0 process |
 | `totalsegmentator-v3-total-small-3mm` | synthetic (200x200) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | 143<br>127<br>91.4<br>30.2<br>46.0 (compiled patch network inside the full sliding-window call)<br>111 (one fixed FP32 patch engine, eager volume processing) | 666 / 826<br>424 / 490<br>1054 / 1218<br>1050 / 1218<br>1054 / 1130<br>2238.0 process |
-| `totalsegmentator-v3-total-single` | synthetic (200x200) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2261<br>2351<br>1567<br>1916<br>fails: unsupported: the portable network is a sliding-window nnU-Ne | 4301 / 5088<br>6089 / 8990<br>3213 / 3406<br>6388 / 7396<br>– |
+| `totalsegmentator-v3-total-single` | synthetic (200x200) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2261<br>2351<br>1567<br>1916<br>fails: unsupported: the portable network is a sliding-window nnU-Net run (no single exportable module) | 4301 / 5088<br>6089 / 8990<br>3213 / 3406<br>6388 / 7396<br>– |
 
 ### Weight streaming
 

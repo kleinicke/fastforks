@@ -90,7 +90,7 @@ Commercial use: yes.
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
 | `cellpose-sam` | Cellpose test images (2048x2048) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 9313<br>5948<br>2519<br>1454<br>2319<br>55.4 | 3072 / 5315<br>1577 / 2939<br>1424 / 1922<br>1418 / 1820<br>1443 / 1572<br>1372 / 1384 |
-| `cellpose-sam` | Cellpose test images (383x512) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 492<br>294<br>170<br>102<br>144<br>fails: unsupported: torch.export stops at a data-dependent tensor c | 2570 / 5315<br>1300 / 2683<br>801 / 922<br>735 / 792<br>803 / 832<br>– |
+| `cellpose-sam` | Cellpose test images (383x512) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 492<br>294<br>170<br>102<br>144<br>fails: unsupported: torch.export stops at a data-dependent tensor comparison (DataDependentOutputException: aten.equal.default) in the network graph | 2570 / 5315<br>1300 / 2683<br>801 / 922<br>735 / 792<br>803 / 832<br>– |
 
 <details><summary>Details</summary>
 

@@ -158,7 +158,7 @@ Commercial use: **no** (code: LicenseRef-noncommercial (noncommercial); weights:
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
 | `gimm-vfi-r` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | OOM<br>2509<br>850<br>1498<br>public API unavailable | –<br>5409 / 6224<br>3330 / 4956<br>12051 / 12880<br>– |
-| `gimm-vfi-r-p` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | OOM<br>2510<br>851<br>1498<br>fails: unsupported: the exported graph has a scatter_add node (redu | –<br>5409 / 6224<br>3330 / 4956<br>12051 / 12880<br>– |
+| `gimm-vfi-r-p` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | OOM<br>2510<br>851<br>1498<br>fails: unsupported: the exported graph has a scatter_add node (reduction) that the TensorRT 11 ONNX parser rejects (same limit as gimm-vfi-r) | –<br>5409 / 6224<br>3330 / 4956<br>12051 / 12880<br>– |
 | `gimm-vfi-r-p` | synthetic (480x854) | original<br>portable<br>kernels<br>TensorRT fp32 | 498<br>382<br>164<br>1190 (RAFT feature and context encoders with eager flow update and synthesis) | 2820 / 3246<br>1330 / 2282<br>1253 / 1690<br>3592 / 6000 |
 
 <details><summary>Details</summary>

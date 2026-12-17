@@ -564,7 +564,7 @@ Commercial use: yes.
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
 | `sam3` | synthetic (1024x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 695<br>254<br>172<br>98.7<br>167<br>89.5 (image encoder only) | 3865 / 3934<br>2052 / 2124<br>1849 / 2030<br>1896 / 2014<br>1863 / 1944<br>2926 / 2944 |
-| `sam3.1` | synthetic (1024x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile | 699<br>259<br>166<br>93.7<br>158 | 3865 / 3954<br>1998 / 2106<br>1822 / 1924<br>1796 / 1842<br>1863 / 1924 |
+| `sam3.1` | synthetic (1024x1024) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 699<br>259<br>166<br>93.7<br>158<br>90.2 (image encoder only) | 3865 / 3954<br>1998 / 2106<br>1822 / 1924<br>1796 / 1842<br>1863 / 1924<br>1142 / 1144 |
 
 ### Weight streaming
 
@@ -589,7 +589,7 @@ Warm inference time and peak reserved GPU memory for the same input with both se
 - Input size: any H x W >= 1, resized inside to the fixed encoder input 1008x1008 (the default export size)
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `sam3` 1080x1920 (1.9 GiB peak allocated, 2.1 reserved); `sam3.1` 1080x1920 (1.8 GiB peak allocated, 2.0 reserved)
 - `sam3` 1024x1024, first call: portable + torch.compile 67 s (cold Inductor cache), TensorRT fp16 54 s (ONNX + engine).
-- `sam3.1` 1024x1024, first call: portable + torch.compile 39 s (cold Inductor cache).
+- `sam3.1` 1024x1024, first call: portable + torch.compile 39 s (cold Inductor cache), TensorRT fp16 119 s (ONNX + engine).
 - `sam3` original 1024x1024: Transformers FP16 weights, FP16 inputs; original adapter casting hooks; 500-image COCO accuracy checked
 - `sam3.1` original (fp32) 1024x1024: transformers Sam3Model, native SAM 3.1 detector, geometry encoder enabled, text 'object'
 - `sam3.1` original 1024x1024: .half() on 1 modules, fp16 inputs; transformers Sam3Model, native SAM 3.1 detector, geometry encoder enabled, text 'object'
