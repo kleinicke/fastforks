@@ -11,7 +11,7 @@
 | software | JetPack 6 (L4T 36.4.7), torch 2.11, CUDA 12.6 kernels, cuDNN 9.3 |
 | torch (rows) | 2.11.0 |
 | measured | 2026-12-13 to 2026-12-17 |
-| rows | 688 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
+| rows | 690 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -159,6 +159,7 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | [`repvit_m1_1.dist_300e_in1k`](../models/classification.md#repvit) | 24.1 | 3.10 | 7.8x | 28 / 44 | 28 / 46 |
 | [`repvit_m1_1.dist_450e_in1k`](../models/classification.md#repvit) | 24.0 | 3.06 | 7.8x | 28 / 44 | 28 / 46 |
 | [`repvit_m1_5.dist_300e_in1k`](../models/classification.md#repvit) | 42.3 | 4.33 | 9.8x | 39 / 56 | 39 / 58 |
+| [`repvit_m1_5.dist_450e_in1k`](../models/classification.md#repvit) | 42.8 | 4.36 | 9.8x | 39 / 56 | 39 / 58 |
 | [`resnet18.tv_in1k`](../models/classification.md#resnet) | 7.22 | 2.29 | 3.2x | 38 / 74 | 35 / 98 |
 | [`shufflenet_v2_x1_0.tv_in1k`](../models/classification.md#shufflenetv2) | 17.9 | 3.15 | 5.7x | 16 / 28 | 32 / 58 |
 | [`shvit_s1.in1k`](../models/classification.md#shvit) | 29.0 (golden fail) | 2.48 | – | – | 24 / 46 |
