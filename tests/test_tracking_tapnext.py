@@ -3,16 +3,20 @@
 Also the TAPNext kernels per-frame CUDA graphs against the eager runner (GPU, weights).
 """
 
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
 import torch
+from safetensors.torch import save_file
 
 from fastforks import tracking
+from fastforks._core.checkpoint import load_state_dict
 from fastforks._core.errors import InputError, WeightsError
 from fastforks.kernels import tapnext_state
 from fastforks.tracking._api import TrackingModel, _queries, grid_queries, synthetic_video
+from fastforks.tracking.models.tapnext import model
 
 
 @pytest.mark.mps
@@ -125,3 +129,26 @@ def test_tapnext_half_history_preserves_float_convolution() -> None:
         torch.testing.assert_close(value, want, rtol=0, atol=0)
         torch.testing.assert_close(rotated, want, rtol=0, atol=0)
         torch.testing.assert_close(chronological, frames[1:], rtol=0, atol=0)
+
+
+def test_bootstapnext_hash_named_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = tmp_path / "cached"
+    ctx = SimpleNamespace(
+        variant=SimpleNamespace(ref="tapnext@1", weights=[SimpleNamespace(name="bootstapnext_ckpt.npz")]),
+        device=torch.device("cuda"),
+        user_weights=None,
+        user_state=None,
+        weights=lambda: [path],
+        state_dict=lambda **kw: load_state_dict(path, **kw),
+    )
+    table = torch.ones(1, 4, 2)
+    with path.open("wb") as file:
+        np.savez(file, kernel=np.eye(2, dtype=np.float32))
+    monkeypatch.setattr(model, "from_jax", lambda state: {"lin_proj.weight": state["kernel"].clone()})
+    original = model.load_weights(ctx)  # ty: ignore[invalid-argument-type]
+    assert torch.equal(original["lin_proj.weight"], torch.eye(2))
+    save_file({"lin_proj.weight": torch.eye(2).half()}, path)
+    converted = model.load_weights(ctx, query_table=table)  # ty: ignore[invalid-argument-type]
+    assert converted["query_pos_embed"] is table
+    assert converted["lin_proj.weight"].dtype == torch.float16
+    assert torch.equal(converted["lin_proj.weight"], original["lin_proj.weight"])

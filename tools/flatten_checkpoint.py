@@ -1,4 +1,4 @@
-"""A torch pickle checkpoint -> a flat safetensors file (same tensors, same dtypes), read safely.
+"""A torch or registry checkpoint -> a flat safetensors file (same tensors, same dtypes), read safely.
 
     python tools/flatten_checkpoint.py IN.pth OUT.safetensors [--key K ...] [--strip PREFIX]
 
@@ -10,7 +10,8 @@ that share storage are written as separate copies. Deterministic. `tools/convert
 Prints one JSON line.
 
 With `--ref REF`, use the installed FastForks checkout and its restricted reader for a matching, hash-pinned
-RF-DETR, Any2Full or WAFT-Stereo checkpoint. This selects the model weights and excludes training state.
+RF-DETR, Any2Full, WAFT-Stereo or BootsTAPNext checkpoint. This selects the model weights and excludes training state.
+For BootsTAPNext, map JAX arrays to PyTorch layout and omit the generated query position table.
 The registry supplies the key and prefix in this mode.
 """
 
@@ -60,6 +61,12 @@ def _registry_state(src: Path, ref: str, digest: str) -> dict:
         from fastforks.depth.models.any2full.model import EXTRA  # noqa: PLC0415
 
         return load_state_dict(src, key="state_dict", extra=EXTRA)
+    if card.family == "tapnext" and variant.ref == "tapnext@1":
+        from fastforks.tracking.models.tapnext.net.tapnext import from_jax  # noqa: PLC0415
+
+        state = from_jax(load_state_dict(src, strip=""))
+        del state["query_pos_embed"]  # generated locally, independent of the checkpoint
+        return state
     if card.family == "waft_stereo":
         from fastforks.stereo.models.waft_stereo.model import _EXTRA  # noqa: PLC0415
 
