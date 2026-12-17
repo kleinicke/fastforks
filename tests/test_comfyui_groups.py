@@ -1545,7 +1545,8 @@ def test_parallax_node(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:  # n
         mod.Parallax().run(image=torch.rand(2, h, w, 3), frames=4, fill="stretch", **kw)
 
 
-def test_remove_objects_node(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
+@pytest.mark.parametrize("as_numpy", [False, True])
+def test_remove_objects_node(pack: Any, monkeypatch: pytest.MonkeyPatch, *, as_numpy: bool) -> None:  # noqa: F811
     """Remove video objects: exactly one prompt; per-frame masks need no SAM 2, a first-frame mask and text do."""
     loads: list[Any] = []
     mod = _effects(pack, monkeypatch, loads=loads)
@@ -1558,6 +1559,10 @@ def test_remove_objects_node(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None
         mask = torch.zeros(t, h, w, dtype=torch.bool)
         mask[:, 1:3, 2:4] = True
         out = torch.full((t, 3, h, w), 255, dtype=torch.uint8)
+        if as_numpy:
+            return SimpleNamespace(
+                frames=out.numpy(), mask=mask.numpy(), inpainted=(mask & False).numpy(), keyframes=()
+            )
         return SimpleNamespace(frames=out, mask=mask, inpainted=mask & False, keyframes=())
 
     monkeypatch.setattr(mod, "remove_objects", remove)
@@ -1575,6 +1580,9 @@ def test_remove_objects_node(pack: Any, monkeypatch: pytest.MonkeyPatch) -> None
     assert "segmenter" not in seen
     assert out.shape == (t, h, w, 3) and (out == 1).all()  # noqa: PT018
     assert mask.shape == inpainted.shape == (t, h, w)
+    assert out.dtype == mask.dtype == inpainted.dtype == torch.float32
+    assert mask.sum() == t * 4
+    assert not inpainted.any()
     loads.clear()
     mod.RemoveObjects().run(frames=frames, mask=soft[:1], **kw)
     assert seen["masks"].shape == (h, w)  # a first-frame mask: SAM 2 tracks it

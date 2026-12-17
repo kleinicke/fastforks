@@ -629,7 +629,12 @@ class RemoveObjects(_Tracking):
                 **models,
             )
         out = _out_device()
-        return _image_out(r.frames), r.mask.float().to(out), r.inpainted.float().to(out)
+        # The library can return CPU arrays when another caller selected NumPy outputs.
+        return (
+            _image_out(torch.as_tensor(r.frames)),
+            torch.as_tensor(r.mask).to(device=out, dtype=torch.float32),
+            torch.as_tensor(r.inpainted).to(device=out, dtype=torch.float32),
+        )
 
 
 NODES = (
