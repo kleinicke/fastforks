@@ -1,0 +1,58 @@
+TF32 {"ref": "dfine-s-coco", "size": "800x1344", "tf32": false, "ms": 2.795, "commit": "dab50d14e", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}
+TF32 {"ref": "deim-m-coco", "size": "800x1344", "tf32": false, "ms": 3.939, "commit": "dab50d14e", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}
+TF32 {"ref": "dfine-x-coco", "size": "800x1344", "tf32": false, "ms": 8.237, "commit": "dab50d14e", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}
+TF32 {"ref": "dfine-s-coco", "size": "800x1344", "tf32": true, "ms": 8.959, "commit": "dab50d14e", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}
+TF32 {"ref": "deim-m-coco", "size": "800x1344", "tf32": true, "ms": 10.787, "commit": "dab50d14e", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}
+TF32 {"ref": "dfine-x-coco", "size": "800x1344", "tf32": true, "ms": 14.275, "commit": "dab50d14e", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}
+TF32 {"ref": "dfine-s-coco", "size": "800x1344", "tf32": false, "ms": 2.799, "commit": "dab50d14e", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}
+TF32 {"ref": "deim-m-coco", "size": "800x1344", "tf32": false, "ms": 3.953, "commit": "dab50d14e", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}
+TF32 {"ref": "dfine-x-coco", "size": "800x1344", "tf32": false, "ms": 8.238, "commit": "dab50d14e", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}
+TF32 {"ref": "dfine-s-coco", "size": "800x1344", "tf32": true, "ms": 9.108, "commit": "dab50d14e", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}
+TF32 {"ref": "deim-m-coco", "size": "800x1344", "tf32": true, "ms": 10.953, "commit": "dab50d14e", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}
+TF32 {"ref": "dfine-x-coco", "size": "800x1344", "tf32": true, "ms": 14.489, "commit": "dab50d14e", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}
+# the rows above: global allow_tf32 (graphs refused by _standard_torch_settings: not a valid probe)
+TF32 {"ref": "dfine-s-coco", "size": "800x1344", "tf32": false, "ms": 2.793, "commit": "dab50d14e", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}
+TF32 {"ref": "deim-m-coco", "size": "800x1344", "tf32": false, "ms": 3.939, "commit": "dab50d14e", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}
+TF32 {"ref": "dfine-x-coco", "size": "800x1344", "tf32": false, "ms": 8.237, "commit": "dab50d14e", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}
+TF32 {"ref": "dfine-s-coco", "size": "800x1344", "tf32": true, "ms": 2.548, "commit": "dab50d14e", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}
+TF32 {"ref": "deim-m-coco", "size": "800x1344", "tf32": true, "ms": 3.651, "commit": "dab50d14e", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}
+TF32 {"ref": "dfine-x-coco", "size": "800x1344", "tf32": true, "ms": 7.851, "commit": "dab50d14e", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}
+TF32 {"ref": "dfine-s-coco", "size": "800x1344", "tf32": false, "ms": 2.795, "commit": "dab50d14e", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}
+TF32 {"ref": "deim-m-coco", "size": "800x1344", "tf32": false, "ms": 3.949, "commit": "dab50d14e", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}
+TF32 {"ref": "dfine-x-coco", "size": "800x1344", "tf32": false, "ms": 8.235, "commit": "dab50d14e", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}
+TF32 {"ref": "dfine-s-coco", "size": "800x1344", "tf32": true, "ms": 2.548, "commit": "dab50d14e", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}
+TF32 {"ref": "deim-m-coco", "size": "800x1344", "tf32": true, "ms": 3.65, "commit": "dab50d14e", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}
+TF32 {"ref": "dfine-x-coco", "size": "800x1344", "tf32": true, "ms": 7.848, "commit": "dab50d14e", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}
+# q157: shipped tf32_heads switch (TF32_HEADS=0 off / 1 on)
+TF32 {"ref": "dfine-n-coco", "size": "800x1344", "tf32": false, "tf32_heads": false, "ms": 1.946, "commit": "dab50d14e", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}
+TF32 {"ref": "dfine-s-coco", "size": "800x1344", "tf32": false, "tf32_heads": false, "ms": 2.793, "commit": "dab50d14e", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}
+TF32 {"ref": "rtdetrv4-s-coco", "size": "800x1344", "tf32": false, "tf32_heads": false, "ms": 2.801, "commit": "dab50d14e", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}
+TF32 {"ref": "deim-m-coco", "size": "800x1344", "tf32": false, "tf32_heads": false, "ms": 3.949, "commit": "dab50d14e", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}
+TF32 {"ref": "dfine-x-coco", "size": "800x1344", "tf32": false, "tf32_heads": false, "ms": 8.237, "commit": "dab50d14e", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}
+TF32 {"ref": "rtdetrv2-s-coco", "size": "800x1344", "tf32": false, "tf32_heads": false, "ms": 2.83, "commit": "dab50d14e", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}
+TF32 {"ref": "rtdetrv2-m-coco", "size": "800x1344", "tf32": false, "tf32_heads": false, "ms": 3.534, "commit": "dab50d14e", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}
+TF32 {"ref": "rtdetrv2-x-coco", "size": "800x1344", "tf32": false, "tf32_heads": false, "ms": 7.212, "commit": "dab50d14e", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}
+TF32 {"ref": "dfine-n-coco", "size": "800x1344", "tf32": false, "tf32_heads": true, "ms": 1.857, "commit": "dab50d14e", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}
+TF32 {"ref": "dfine-s-coco", "size": "800x1344", "tf32": false, "tf32_heads": true, "ms": 2.544, "commit": "dab50d14e", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}
+TF32 {"ref": "rtdetrv4-s-coco", "size": "800x1344", "tf32": false, "tf32_heads": true, "ms": 2.55, "commit": "dab50d14e", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}
+TF32 {"ref": "deim-m-coco", "size": "800x1344", "tf32": false, "tf32_heads": true, "ms": 3.639, "commit": "dab50d14e", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}
+TF32 {"ref": "dfine-x-coco", "size": "800x1344", "tf32": false, "tf32_heads": true, "ms": 7.85, "commit": "dab50d14e", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}
+TF32 {"ref": "rtdetrv2-s-coco", "size": "800x1344", "tf32": false, "tf32_heads": true, "ms": 2.62, "commit": "dab50d14e", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}
+TF32 {"ref": "rtdetrv2-m-coco", "size": "800x1344", "tf32": false, "tf32_heads": true, "ms": 3.289, "commit": "dab50d14e", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}
+TF32 {"ref": "rtdetrv2-x-coco", "size": "800x1344", "tf32": false, "tf32_heads": true, "ms": 6.902, "commit": "dab50d14e", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}
+TF32 {"ref": "dfine-n-coco", "size": "800x1344", "tf32": false, "tf32_heads": false, "ms": 1.951, "commit": "dab50d14e", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}
+TF32 {"ref": "dfine-s-coco", "size": "800x1344", "tf32": false, "tf32_heads": false, "ms": 2.791, "commit": "dab50d14e", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}
+TF32 {"ref": "rtdetrv4-s-coco", "size": "800x1344", "tf32": false, "tf32_heads": false, "ms": 2.797, "commit": "dab50d14e", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}
+TF32 {"ref": "deim-m-coco", "size": "800x1344", "tf32": false, "tf32_heads": false, "ms": 3.946, "commit": "dab50d14e", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}
+TF32 {"ref": "dfine-x-coco", "size": "800x1344", "tf32": false, "tf32_heads": false, "ms": 8.24, "commit": "dab50d14e", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}
+TF32 {"ref": "rtdetrv2-s-coco", "size": "800x1344", "tf32": false, "tf32_heads": false, "ms": 2.818, "commit": "dab50d14e", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}
+TF32 {"ref": "rtdetrv2-m-coco", "size": "800x1344", "tf32": false, "tf32_heads": false, "ms": 3.529, "commit": "dab50d14e", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}
+TF32 {"ref": "rtdetrv2-x-coco", "size": "800x1344", "tf32": false, "tf32_heads": false, "ms": 7.215, "commit": "dab50d14e", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}
+TF32 {"ref": "dfine-n-coco", "size": "800x1344", "tf32": false, "tf32_heads": true, "ms": 1.861, "commit": "dab50d14e", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}
+TF32 {"ref": "dfine-s-coco", "size": "800x1344", "tf32": false, "tf32_heads": true, "ms": 2.545, "commit": "dab50d14e", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}
+TF32 {"ref": "rtdetrv4-s-coco", "size": "800x1344", "tf32": false, "tf32_heads": true, "ms": 2.549, "commit": "dab50d14e", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}
+TF32 {"ref": "deim-m-coco", "size": "800x1344", "tf32": false, "tf32_heads": true, "ms": 3.648, "commit": "dab50d14e", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}
+TF32 {"ref": "dfine-x-coco", "size": "800x1344", "tf32": false, "tf32_heads": true, "ms": 7.853, "commit": "dab50d14e", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}
+TF32 {"ref": "rtdetrv2-s-coco", "size": "800x1344", "tf32": false, "tf32_heads": true, "ms": 2.616, "commit": "dab50d14e", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}
+TF32 {"ref": "rtdetrv2-m-coco", "size": "800x1344", "tf32": false, "tf32_heads": true, "ms": 3.294, "commit": "dab50d14e", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}
+TF32 {"ref": "rtdetrv2-x-coco", "size": "800x1344", "tf32": false, "tf32_heads": true, "ms": 6.897, "commit": "dab50d14e", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}

@@ -153,7 +153,7 @@ class Kernels(Portable):
 
     def _decoded(self, crops: torch.Tensor) -> torch.Tensor:
         """Crops -> `[N, 24, 6]`, the features in float16 as in the portable float16 network."""
-        got = net.decode(self.net.forward_native(crops), self.weights, self.biases)  # ty: ignore[call-non-callable]
+        got = net.decode(self.net.forward_native(crops), self.weights, self.biases)
         return torch.cat((got.pixels, got.points, got.uncertainty[..., None]), -1)
 
 

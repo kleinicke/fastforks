@@ -35,6 +35,7 @@ from fastforks.kernels import vit_gemm
 from fastforks.kernels.dpt_fused import DEEP_K, DptFused
 from fastforks.kernels.fastbb import Flash64
 from fastforks.shared.host_blocks import StreamedModuleList
+from fastforks.shared.patches import positioned_tokens
 
 from .net.dinov2_layers.mlp import Mlp
 from .net.dinov2_layers.swiglu_ffn import SwiGLUFFN
@@ -64,6 +65,24 @@ def _streamed_fast_block(block: torch.nn.Module, x: torch.Tensor, fast: FastViT)
     return fast.block(block, x)
 
 
+def pos_table(vit: Any, table: torch.Tensor, h0: int, w0: int) -> torch.Tensor:  # noqa: ANN401 - DINOv2 module
+    """Upstream DINOv2 `interpolate_pos_encoding` of the fp32 `table` `[1, 1 + M * M, C]` for an `h0 x w0` grid.
+
+    Bicubic by scale factor `(h0 + offset) / M` with `vit.interpolate_offset` (0.1: the original DINOv2), by output
+    size with offset 0 (the register models and the families derived from them: VGGT, Pi3, UniDepth, ...).
+    """
+    n = table.shape[1] - 1
+    m = math.isqrt(n)
+    if n == h0 * w0 and h0 == w0:
+        return table
+    off = vit.interpolate_offset
+    kw: dict[str, Any] = {"scale_factor": ((h0 + off) / m, (w0 + off) / m)} if off else {"size": (h0, w0)}
+    p = F.interpolate(
+        table[:, 1:].reshape(1, m, m, -1).permute(0, 3, 1, 2), mode="bicubic", antialias=vit.interpolate_antialias, **kw
+    )
+    return torch.cat([table[:, :1], p.permute(0, 2, 3, 1).flatten(1, 2)], 1)
+
+
 class FastViT:
     """The fast `get_intermediate_layers` of one ViT (see `use_fast_vit`)."""
 
@@ -77,6 +96,7 @@ class FastViT:
         cache_pos: bool = True,
         fused: DptFused | None = None,
         weight_device: torch.device | None = None,
+        gelu: int | None = None,
     ) -> None:
         """Check the structure, keep the fp32 position table, convert the ViT to fp16 in place.
 
@@ -88,6 +108,7 @@ class FastViT:
         `fused`: run the block GEMMs of large calls (`FUSED_ROWS`) with the `dpt_fused` epilogues (bias, GELU,
         LayerScale in fp32 + residual, in place): fewer launches, no FFN-output temporaries.
         `weight_device`: convert and transfer each tensor in one operation for a resident model.
+        `gelu`: the fused FFN epilogue (default `fused.gelu`, the card's; `ACT_GELU` for outputs the tanh form biases).
         """
         if vit.embed_dim % vit.num_heads or vit.embed_dim // vit.num_heads != HEAD_DIM:
             msg = f"fast ViT needs head_dim {HEAD_DIM}, got {vit.embed_dim}/{vit.num_heads}"
@@ -117,6 +138,7 @@ class FastViT:
                 w12.bias = nn.Parameter(vit_gemm.swiglu_rows(w12.bias), requires_grad=False)
         self._pos: dict[tuple[int, int], torch.Tensor] = {}
         self.fused = fused
+        self.gelu = gelu
         self._scales: dict[int, torch.Tensor] = {}  # fp32 LayerScale of the fused epilogues, per LayerScale module
 
     @property
@@ -147,18 +169,9 @@ class FastViT:
     def interpolate_pos(self, h0: int, w0: int) -> torch.Tensor:
         """The fp32 position table for an `h0 x w0` patch grid, as upstream `interpolate_pos_encoding`."""
         vit = self.vit
-        pe = self.pos_fp32.to(vit.pos_embed.device) if self.cache_pos else vit.pos_embed.float()
-        n = pe.shape[1] - 1
-        m = int(math.sqrt(n))
-        if n == h0 * w0 and h0 == w0:
-            return pe
-        p = F.interpolate(
-            pe[:, 1:].reshape(1, m, m, -1).permute(0, 3, 1, 2),
-            scale_factor=((h0 + vit.interpolate_offset) / m, (w0 + vit.interpolate_offset) / m),
-            mode="bicubic",
-            antialias=vit.interpolate_antialias,
+        return pos_table(
+            vit, self.pos_fp32.to(vit.pos_embed.device) if self.cache_pos else vit.pos_embed.float(), h0, w0
         )
-        return torch.cat([pe[:, :1], p.permute(0, 2, 3, 1).flatten(1, 2)], 1)
 
     def stage_blocks(self, device: torch.device) -> StreamedModuleList:
         """Keep packed blocks on the host and transfer their weights for each forward."""
@@ -182,14 +195,11 @@ class FastViT:
     def tokens(self, x: torch.Tensor) -> torch.Tensor:
         """Patch tokens + cls (+ register) tokens + positions, fp16."""
         vit = self.vit
-        b, _, h, w = x.shape
+        h, w = x.shape[-2:]
         ps = vit.patch_size
-        t = vit.patch_embed(x.half())
-        t = torch.cat([vit.cls_token.expand(b, -1, -1), t], 1)
-        t = t + self.pos_embed(h // ps, w // ps)
-        if vit.register_tokens is not None:
-            t = torch.cat([t[:, :1], vit.register_tokens.expand(b, -1, -1), t[:, 1:]], 1)
-        return t
+        return positioned_tokens(
+            vit.patch_embed(x.half()), vit.cls_token, self.pos_embed(h // ps, w // ps), vit.register_tokens
+        )
 
     def attend(self, qkv: torch.Tensor, scale: float) -> torch.Tensor:
         """softmax(q k^T * scale) v of the packed qkv `[B, N, 3, H, 64]` -> `[B, N, H * 64]` (the flash kernel)."""
@@ -245,7 +255,7 @@ class FastViT:
         if isinstance(m, SwiGLUFFN):
             hid, out = self._swiglu(y, m), m.w3
         else:
-            hid, out = k.gemm(y, m.fc1.weight, m.fc1.bias, act=k.gelu), m.fc2
+            hid, out = k.gemm(y, m.fc1.weight, m.fc1.bias, act=k.gelu if self.gelu is None else self.gelu), m.fc2
         g2 = self._scale(blk.ls2)
         if out.in_features >= DEEP_K and g2 is not None:
             return x.addcmul_(F.linear(hid, out.weight, out.bias), blk.ls2.gamma)

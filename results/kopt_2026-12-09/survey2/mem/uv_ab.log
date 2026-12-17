@@ -1,0 +1,71 @@
+== goldens 2026-12-09 13:58:18
+tests/test_golden.py::test_gpu[lingbot-depth-dc@1-kernels] PASSED        [ 16%]
+tests/test_golden.py::test_gpu[lingbot-depth@1-kernels] PASSED           [ 33%]
+tests/test_golden.py::test_gpu[moge-2-vitb-normal@1-kernels] PASSED      [ 50%]
+tests/test_golden.py::test_gpu[moge-2-vitl-normal@1-kernels] PASSED      [ 66%]
+tests/test_golden.py::test_gpu[moge-2-vits-normal@1-kernels] PASSED      [ 83%]
+tests/test_golden.py::test_gpu[moge-3-vitl@1-kernels] PASSED             [100%]
+============================== 6 passed in 22.43s ==============================
+== after 2026-12-09 14:04:29
+== lib moge-2-vitl-normal kernels 14:04:29
+{"side": "lib", "ref": "moge-2-vitl-normal", "task": "depth", "mode": "kernels", "gpu": "NVIDIA GeForce RTX 5060 Ti", "torch": "2.14.1+cu130", "date": "2026-12-09", "protocol": "first call, 3 warm-up, peak reset, median of 3 rounds x median of 5", "cold": true, "torch_import_s": 0.94, "cuda_init_s":
+{"side": "lib", "ref": "moge-2-vitl-normal", "task": "depth", "mode": "kernels", "gpu": "NVIDIA GeForce RTX 5060 Ti", "torch": "2.14.1+cu130", "date": "2026-12-09", "protocol": "first call, 3 warm-up, peak reset, median of 3 rounds x median of 5", "cold": true, "torch_import_s": 0.94, "cuda_init_s":
+== lib moge-2-vits-normal kernels 14:04:43
+{"side": "lib", "ref": "moge-2-vits-normal", "task": "depth", "mode": "kernels", "gpu": "NVIDIA GeForce RTX 5060 Ti", "torch": "2.14.1+cu130", "date": "2026-12-09", "protocol": "first call, 3 warm-up, peak reset, median of 3 rounds x median of 5", "cold": true, "torch_import_s": 0.94, "cuda_init_s":
+{"side": "lib", "ref": "moge-2-vits-normal", "task": "depth", "mode": "kernels", "gpu": "NVIDIA GeForce RTX 5060 Ti", "torch": "2.14.1+cu130", "date": "2026-12-09", "protocol": "first call, 3 warm-up, peak reset, median of 3 rounds x median of 5", "cold": true, "torch_import_s": 0.94, "cuda_init_s":
+== lib moge-3-vitl kernels 14:04:53
+{"side": "lib", "ref": "moge-3-vitl", "task": "depth", "mode": "kernels", "gpu": "NVIDIA GeForce RTX 5060 Ti", "torch": "2.14.1+cu130", "date": "2026-12-09", "protocol": "first call, 3 warm-up, peak reset, median of 3 rounds x median of 5", "cold": true, "torch_import_s": 0.95, "cuda_init_s": 0.19, 
+{"side": "lib", "ref": "moge-3-vitl", "task": "depth", "mode": "kernels", "gpu": "NVIDIA GeForce RTX 5060 Ti", "torch": "2.14.1+cu130", "date": "2026-12-09", "protocol": "first call, 3 warm-up, peak reset, median of 3 rounds x median of 5", "cold": true, "torch_import_s": 0.95, "cuda_init_s": 0.19, 
+== lib lingbot-depth kernels 14:05:11
+{"side": "lib", "ref": "lingbot-depth", "task": "depth", "mode": "kernels", "gpu": "NVIDIA GeForce RTX 5060 Ti", "torch": "2.14.1+cu130", "date": "2026-12-09", "protocol": "first call, 3 warm-up, peak reset, median of 3 rounds x median of 5", "cold": true, "torch_import_s": 0.94, "cuda_init_s": 0.23
+== head f5bfca443 2026-12-09 14:05:25
+== moge-2-vits-normal kernels 994x1482: after load 70 MiB, after 3 calls 121 MiB
+      42.5 MiB  depth/models/depth_anything_v2/fused.py:107 __init__ < depth/models/moge/model.py:564 __init__
+      32.0 MiB  depth/models/moge/model.py:574 _cls_block < depth/models/moge/model.py:604 features_cls
+      16.9 MiB  _core/bench.py:88 synthetic_pair < _core/bench.py:93 synthetic_image
+      11.8 MiB  depth/models/moge/model.py:414 _rconv < depth/models/moge/model.py:453 __init__
+       7.0 MiB  depth/models/moge/model.py:414 _rconv < depth/models/moge/model.py:465 __init__
+       4.2 MiB  depth/models/depth_anything_v2/fused.py:210 _resize < depth/models/moge/model.py:461 __init__
+       2.6 MiB  shared/depth_anything_v2/fast_vit.py:161 pos_embed < depth/models/depth_anything_v2/fused.py:117 _pos_tables
+       1.6 MiB  depth/models/depth_anything_v2/fused.py:43 _conv < depth/models/depth_anything_v2/fused.py:49 _linear_1x1
+       1.1 MiB  depth/models/moge/model.py:684 __init__ < _core/model.py:1840 _construct
+       0.6 MiB  depth/models/moge/model.py:677 __init__ < _core/model.py:1840 _construct
+       0.4 MiB  depth/models/depth_anything_v2/fused.py:103 __init__ < depth/models/moge/model.py:564 __init__
+       0.3 MiB  depth/models/moge/model.py:630 neck_inputs < depth/models/moge/model.py:680 __init__
+       0.0 MiB  depth/models/moge/model.py:566 __init__ < depth/models/moge/model.py:675 __init__
+       0.0 MiB  depth/models/depth_anything_v2/fused.py:105 <genexpr> < depth/models/depth_anything_v2/fused.py:105 __init__
+== moge-2-vits-normal portable 994x1482: after load 72 MiB, after 3 calls 121 MiB
+      45.0 MiB  _core/half.py:160 half_weights < depth/models/moge/model.py:306 __init__
+      32.0 MiB  shared/depth_anything_v2/_torch.py:51 _sdpa_forward < shared/depth_anything_v2/net/dinov2_layers/block.py:81 attn_residual_func
+      24.1 MiB  _core/half.py:162 half_weights < depth/models/moge/model.py:308 __init__
+      16.9 MiB  _core/bench.py:88 synthetic_pair < _core/bench.py:93 synthetic_image
+       3.2 MiB  depth/models/moge/model.py:297 __init__ < _core/model.py:1840 _construct
+       0.0 MiB  _core/half.py:160 half_weights < depth/models/moge/model.py:308 __init__
+       0.0 MiB  depth/models/moge/model.py:310 __init__ < _core/model.py:1840 _construct
+       0.0 MiB  depth/models/moge/model.py:311 __init__ < _core/model.py:1840 _construct
+Saved working directory and index state WIP on dev/v0.4.2-kernels: f5bfca443 Shared RAFT-style flow ops: convex upsampling, correlation pyramid and lookup
+== before f5bfca443 2026-12-09 14:05:43
+== lib moge-2-vitl-normal kernels 14:05:43
+{"side": "lib", "ref": "moge-2-vitl-normal", "task": "depth", "mode": "kernels", "gpu": "NVIDIA GeForce RTX 5060 Ti", "torch": "2.14.1+cu130", "date": "2026-12-09", "protocol": "first call, 3 warm-up, peak reset, median of 3 rounds x median of 5", "cold": true, "torch_import_s": 0.93, "cuda_init_s":
+{"side": "lib", "ref": "moge-2-vitl-normal", "task": "depth", "mode": "kernels", "gpu": "NVIDIA GeForce RTX 5060 Ti", "torch": "2.14.1+cu130", "date": "2026-12-09", "protocol": "first call, 3 warm-up, peak reset, median of 3 rounds x median of 5", "cold": true, "torch_import_s": 0.93, "cuda_init_s":
+== lib moge-2-vits-normal kernels 14:05:56
+{"side": "lib", "ref": "moge-2-vits-normal", "task": "depth", "mode": "kernels", "gpu": "NVIDIA GeForce RTX 5060 Ti", "torch": "2.14.1+cu130", "date": "2026-12-09", "protocol": "first call, 3 warm-up, peak reset, median of 3 rounds x median of 5", "cold": true, "torch_import_s": 0.94, "cuda_init_s":
+{"side": "lib", "ref": "moge-2-vits-normal", "task": "depth", "mode": "kernels", "gpu": "NVIDIA GeForce RTX 5060 Ti", "torch": "2.14.1+cu130", "date": "2026-12-09", "protocol": "first call, 3 warm-up, peak reset, median of 3 rounds x median of 5", "cold": true, "torch_import_s": 0.94, "cuda_init_s":
+== lib moge-3-vitl kernels 14:06:07
+{"side": "lib", "ref": "moge-3-vitl", "task": "depth", "mode": "kernels", "gpu": "NVIDIA GeForce RTX 5060 Ti", "torch": "2.14.1+cu130", "date": "2026-12-09", "protocol": "first call, 3 warm-up, peak reset, median of 3 rounds x median of 5", "cold": true, "torch_import_s": 0.94, "cuda_init_s": 0.19, 
+{"side": "lib", "ref": "moge-3-vitl", "task": "depth", "mode": "kernels", "gpu": "NVIDIA GeForce RTX 5060 Ti", "torch": "2.14.1+cu130", "date": "2026-12-09", "protocol": "first call, 3 warm-up, peak reset, median of 3 rounds x median of 5", "cold": true, "torch_import_s": 0.94, "cuda_init_s": 0.19, 
+== lib lingbot-depth kernels 14:06:25
+{"side": "lib", "ref": "lingbot-depth", "task": "depth", "mode": "kernels", "gpu": "NVIDIA GeForce RTX 5060 Ti", "torch": "2.14.1+cu130", "date": "2026-12-09", "protocol": "first call, 3 warm-up, peak reset, median of 3 rounds x median of 5", "cold": true, "torch_import_s": 0.94, "cuda_init_s": 0.19
+On branch dev/v0.4.2-kernels
+Your branch is up to date with 'origin/dev/v0.4.2'.
+
+Changes not staged for commit:
+  (use "git add <file>..." to update what will be committed)
+  (use "git restore <file>..." to discard changes in working directory)
+	modified:   src/fastforks/depth/models/lingbot_depth/model.py
+	modified:   src/fastforks/depth/models/moge/model.py
+	modified:   tests/test_moge_pad.py
+
+no changes added to commit (use "git add" and/or "git commit -a")
+Dropped refs/stash@{0} (71db6c3b378ad99b1d7ebbbb5a4477b631142e8e)
+== done 2026-12-09 14:06:38

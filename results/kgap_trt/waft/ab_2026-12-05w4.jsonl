@@ -1,0 +1,2 @@
+{"side": "before", "ref": "waft-a1", "input": "1080x1920", "ms": 389.015, "rounds": [388.702, 389.015, 389.203], "first_call_s": 0.481, "load_s": 1.1, "resident_mib": 181, "peak_over_resident_mib": 1254.6}
+{"side": "after", "ref": "waft-a1", "input": "1080x1920", "ms": 364.662, "rounds": [364.471, 364.748, 364.662], "first_call_s": 0.458, "load_s": 0.87, "resident_mib": 181, "peak_over_resident_mib": 989.7}

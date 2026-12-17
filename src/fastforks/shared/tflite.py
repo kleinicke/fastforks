@@ -66,7 +66,6 @@ class TfliteNet(nn.Module):
         super().__init__()
         self.graph = graph
         self.consts = nn.ParameterDict()
-        self._conv_w: dict[int, str] = {}
         self._dequant: dict[int, int] = {}  # DEQUANTIZE output id -> the constant it widens
         for op in graph.ops:
             if op.code == DEQUANTIZE and op.inputs[0] in graph.consts:
@@ -129,6 +128,8 @@ class TfliteNet(nn.Module):
 
     def _eager(self, x: torch.Tensor) -> tuple[torch.Tensor, ...]:
         g = self.graph
+        if x.dim() == 4 and x.is_cuda:  # NHWC throughout (the weights are channels-last views): no layout copies
+            x = x.contiguous(memory_format=torch.channels_last)
         env: dict[int, torch.Tensor] = {g.inputs[0]: x}
         for op, drop in zip(self.ops, self._release, strict=True):
             env[op.outputs[0]] = self._run(op, env)
@@ -174,9 +175,10 @@ class TfliteNet(nn.Module):
             y = a + b if c == ADD else a * b
             return _act(y, o.scalar(0, "b") if o is not None else 0)
         if c == PRELU:
-            alpha = self._c(ins[1]).reshape(-1, 1, 1)
-            x = env[ins[0]]
-            return torch.where(x >= 0, x, x * alpha)
+            alpha, x = self._c(ins[1]), env[ins[0]]
+            if x.dim() == 4 and alpha.numel() == x.shape[1]:  # per channel: one kernel (the where form launched three)
+                return F.prelu(x, alpha.reshape(-1))
+            return torch.where(x >= 0, x, x * alpha.reshape(-1, 1, 1))
         if c == RELU:
             return F.relu(env[ins[0]])
         if c == LOGISTIC:

@@ -1,0 +1,27 @@
+ppocrv5-server@1 kernels: full 125.27 ms (peak over resident 408 MiB), det 45.61 ms, rec 4 batches 63.06 ms [(6, 3, 48, 2647), (6, 3, 48, 2720), (6, 3, 48, 2776), (4, 3, 48, 3131)], lines 22
+== rec: kernel sum 62.57 ms, 676 launches
+   20.177   44x void fused_conv_kernel<Fused<cutlass::gemm::GemmShape<128, 128, 32>, cutlass::gemm::GemmShape<32, 64, 32>, 3, 
+   13.887  140x void fused_conv_kernel<Fused<cutlass::gemm::GemmShape<128, 64, 32>, cutlass::gemm::GemmShape<32, 32, 32>, 4, 4
+    8.671  112x void dwconv_tw<2>(__half const*, __half const*, __half const*, __half*, int, int, int, int, int, int, int, int
+    6.241  168x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::direct_copy_kernel_
+    2.876   34x void fused_conv_kernel<Fused<cutlass::gemm::GemmShape<64, 128, 32>, cutlass::gemm::GemmShape<32, 32, 32>, 4, 4
+    2.714   24x void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunctor_add<c10::Half>, std::array<char*, 3u
+    1.832    4x void cutlass::Kernel2<cutlass_75_tensorop_f16_s1688gemm_f16_128x64_tn_align1>(cutlass_75_tensorop_f16_s1688gem
+    1.584    4x void at::native::(anonymous namespace)::avg_pool2d_out_cuda_frame_nhwc<c10::Half, float>(int, c10::Half const*
+    1.475    4x void at::native::(anonymous namespace)::cunn_SoftMaxForward<8, c10::Half, float, c10::Half, at::native::(anony
+    1.070    4x void at::native::(anonymous namespace)::max_pool_forward_nhwc<c10::Half, int>(c10::Half const*, int, int, int,
+    0.682    8x void at::native::(anonymous namespace)::CatArrayBatchedCopy_alignedK_contig<at::native::(anonymous namespace):
+    0.287   10x void fused_conv_kernel<Fused<cutlass::gemm::GemmShape<64, 64, 32>, cutlass::gemm::GemmShape<32, 32, 32>, 5, 1,
+== det: kernel sum 45.98 ms, 419 launches
+   11.011   14x void cutlass__5x_cudnn::Kernel<cutlass_tensorop_h16816fprop_optimized_128x64_64x3_nhwc_align8>(cutlass_tensoro
+    5.683   15x void at::native::(anonymous namespace)::upsample_nearest2d_nhwc_out_frame<c10::Half, &at::native::nearest_neig
+    4.717    9x void at::native::(anonymous namespace)::CatArrayBatchedCopy<at::native::(anonymous namespace)::OpaqueType<2u>,
+    3.293   35x void fused_conv_kernel<Fused<cutlass::gemm::GemmShape<128, 64, 32>, cutlass::gemm::GemmShape<32, 32, 32>, 4, 4
+    2.733   43x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::direct_copy_kernel_
+    2.284   18x void nhwcAddPaddingKernel<__half, __half, float, true, (cudnnKernelDataType_t)0>(int, int, int, int, int, int,
+    2.192    2x void cutlass__5x_cudnn::Kernel<cutlass_tensorop_h16816dgrad_optimized_128x64_32x6_nhwc_align8>(cutlass_tensoro
+    2.170   70x affine_act8
+    1.853   16x void at::native::vectorized_elementwise_kernel<4, at::native::(anonymous namespace)::launch_clamp_scalar(at::T
+    1.128   11x void fused_conv_kernel<Fused<cutlass::gemm::GemmShape<64, 128, 32>, cutlass::gemm::GemmShape<32, 32, 32>, 4, 4
+    1.112   18x sm80_xmma_fprop_implicit_gemm_indexed_wo_smem_f16f16_f16f16_f16_nhwckrsc_nhwc_tilesize128x32x64_stage1_warpsiz
+    1.042    6x void fused_conv_kernel<Fused<cutlass::gemm::GemmShape<128, 128, 32>, cutlass::gemm::GemmShape<32, 64, 32>, 3, 

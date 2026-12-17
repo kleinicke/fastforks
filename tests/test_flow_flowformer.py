@@ -167,3 +167,28 @@ def test_kernels_gma_matrix_rows_and_fused_attention(monkeypatch: pytest.MonkeyP
         assert split[0].shape[1] == 7
         want, got = model._gma_aggregate(agg, whole, fmap), model._gma_aggregate(agg, split, fmap)
     torch.testing.assert_close(got, want, rtol=0, atol=2e-3)
+
+
+@pytest.mark.parametrize(("batch", "shape", "blocks"), [(8, (16, 32), [2] * 4), (7, (16, 32), [7]), (8, (8, 8), [8])])
+def test_patch_blocks_preserve_latent_batch(
+    monkeypatch: pytest.MonkeyPatch, batch: int, shape: tuple[int, int], blocks: list[int]
+) -> None:
+    """Only large, complete batches split. The latent layer still sees every map in the original order."""
+    from fastforks.flow.models.flowformer import model  # noqa: PLC0415
+
+    calls = []
+
+    def embed(_pe, maps, *, share_position):
+        assert share_position
+        calls.append(len(maps))
+        return maps.flatten(2).transpose(1, 2), shape
+
+    monkeypatch.setattr(model, "_patch_embed", embed)
+    monkeypatch.setattr(model, "_PATCH_BATCH", 8)
+    monkeypatch.setattr(model, "_PATCH_MAPS", 2)
+    monkeypatch.setattr(model, "_PATCH_PIXELS", 512)
+    maps = torch.randn(batch, 1, *shape)
+    tokens, grid = model._blocked_embed(None, maps, share_position=True)  # ty: ignore[invalid-argument-type]
+    assert grid == shape
+    assert calls == blocks
+    torch.testing.assert_close(tokens, maps.flatten(2).transpose(1, 2), rtol=0, atol=0)

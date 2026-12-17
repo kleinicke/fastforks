@@ -37,7 +37,7 @@ from fastforks.detection._ops import ops
 from fastforks.detection._runner import Forward, Runner
 from fastforks.kernels import cudnn_hacc, detr_ops
 from fastforks.shared import mlx_wrap
-from fastforks.shared.pil_resize import pil_bilinear, pil_passes
+from fastforks.shared.pil_resize import pil_passes, resize_rgb_levels
 
 from .net import Rcnn, fold_frozen_bn
 from .params import (
@@ -60,11 +60,9 @@ if TYPE_CHECKING:
 
 
 def prepare(image: torch.Tensor, p: Params) -> tuple[torch.Tensor, tuple[int, int]]:
-    """`[1, 3, H, W]` RGB in `[0, 1]` -> the padded BGR network input (float32) and the resized `(h, w)`."""
+    """`[1, 3, H, W]` RGB uint8 or floats in `[0, 1]` -> padded float32 BGR and resized `(h, w)`."""
     size = resized_size(*image.shape[-2:], p.min_size, p.max_size)
-    x = image.mul(255).round_()
-    if size != tuple(image.shape[-2:]):
-        x = pil_bilinear(x, size)
+    x = resize_rgb_levels(image, size)
     return normalise(x, p), size
 
 
@@ -168,12 +166,72 @@ def _paste(
     return out[:, 0], ((slice(y0i, y1i), slice(x0i, x1i)) if skip_empty else ())
 
 
+# Two grid coordinates and one probability per pixel. Larger crops are processed in strips.
+_CROP_PIXELS = 8 * 1024**2
+_DENSE_PIXELS = 4 * 1024**2
+_MAX_PADDING = 3  # bound a batch's padded area relative to the sum of its crop areas
+
+
+def _paste_crops(masks: torch.Tensor, boxes: torch.Tensor, out: torch.Tensor) -> None:
+    """Paste clipped boxes into a zeroed bool canvas, sampling batches of similarly sized regions.
+
+    With align_corners=False and probabilities <= 1, any sample outside a box has less than half its
+    weight on valid pixels. Keep one pixel of margin for roundoff. Compute the coordinate vectors in
+    the original frame so the interpolation and the >= 0.5 tie break match the full-image paste.
+    """
+    _, h, w = out.shape
+    regions = []
+    for i, (left, top, right, bottom) in enumerate(boxes.tolist()):  # one sync for all crop limits
+        x, y = max(0, math.floor(left) - 1), max(0, math.floor(top) - 1)
+        regions.append((i, x, y, min(w, math.ceil(right) + 1) - x, min(h, math.ceil(bottom) + 1) - y))
+    regions.sort(key=lambda r: r[3] * r[4], reverse=True)
+    x0, y0, x1, y1 = boxes.split(1, dim=1)
+    ix = (torch.arange(w, device=boxes.device, dtype=torch.float32) + 0.5 - x0) / (x1 - x0) * 2 - 1
+    iy = (torch.arange(h, device=boxes.device, dtype=torch.float32) + 0.5 - y0) / (y1 - y0) * 2 - 1
+    start = 0
+    while start < len(regions):
+        mw = mh = used = 0
+        end = start
+        while end < len(regions):
+            _, _, _, width, height = regions[end]
+            area = (end - start + 1) * max(mw, width) * max(mh, height)
+            used += width * height
+            if end > start and (area > _CROP_PIXELS or area > _MAX_PADDING * used):
+                break
+            mw, mh = max(mw, width), max(mh, height)
+            end += 1
+        # Shift a padded crop inwards at the right and bottom edges, never past the box.
+        group = [(i, min(x, w - mw), min(y, h - mh)) for i, x, y, _, _ in regions[start:end]]
+        gx = torch.stack([ix[i, x : x + mw] for i, x, _ in group])
+        gy = torch.stack([iy[i, y : y + mh] for i, _, y in group])
+        batch = torch.stack([masks[i] for i, _, _ in group])
+        # A single large detection can exceed the batch budget. Sample it in horizontal strips.
+        rows = max(1, _CROP_PIXELS // (len(group) * mw))
+        for top in range(0, mh, rows):
+            bottom = min(mh, top + rows)
+            grid = torch.stack(torch.broadcast_tensors(gx[:, None, :], gy[:, top:bottom, None]), dim=3)
+            active = F.grid_sample(batch, grid, align_corners=False)[:, 0] >= MASK_THRESHOLD
+            for j, (i, x, y) in enumerate(group):
+                out[i, y + top : y + bottom, x : x + mw].copy_(active[j])
+            del grid, active
+        start = end
+
+
 def paste_masks(masks: torch.Tensor, boxes: torch.Tensor, size: tuple[int, int]) -> torch.Tensor:
     """detectron2 `paste_masks_in_image` (threshold 0.5): `[N, 1, M, M]` -> `[N, h, w]` bool."""
     n, (h, w) = masks.shape[0], size
     cpu = boxes.device.type == "cpu"
     out = torch.zeros(n, h, w, device=boxes.device, dtype=torch.bool)
     if n == 0:
+        return out
+    if (
+        boxes.is_cuda
+        and masks.dtype == boxes.dtype == torch.float32
+        and n * h * w >= _DENSE_PIXELS
+        and not torch.compiler.is_compiling()
+        and not torch.cuda.is_current_stream_capturing()
+    ):
+        _paste_crops(masks, boxes, out)
         return out
     chunks = n if cpu else math.ceil(n * h * w * 4 / PASTE_LIMIT)
     for inds in torch.chunk(torch.arange(n, device=boxes.device), chunks):
@@ -389,6 +447,8 @@ class _Rcnn(_Select):
 
 class Portable(_Rcnn):
     """Plain PyTorch + torchvision operators; float16 convs / FCs on CUDA."""
+
+    uint8_input = True
 
     def __init__(self, ctx: Context) -> None:
         """Build the network."""

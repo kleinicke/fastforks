@@ -26,11 +26,13 @@ import torch.nn.functional as F
 
 from fastforks._core.half import fp16_accumulate
 from fastforks._core.patch import override
+from fastforks._core.preprocess import resize_levels
 from fastforks._core.runner import host
 from fastforks._core.upload import device_tensor
 from fastforks.retrieval._runner import Forward, Runner, scale
 from fastforks.shared.cuda_graphs import GraphCache, graph_replay_allowed
 from fastforks.shared.seginfer import pretrained
+from fastforks.shared.text_cache import TextCache
 
 from .common import TEXT_BATCH, Params, Texts
 
@@ -38,6 +40,7 @@ if TYPE_CHECKING:
     from fastforks.retrieval._runner import Context
 
 _TEXT_LENGTHS = (16, 32)  # fixed: token widths a text batch is padded to for graph replay (then the context)
+_MAX_CACHED_CHARACTERS = 16_384
 
 
 def _tensor(x: Any) -> torch.Tensor:  # noqa: ANN401 - a tensor or a transformers output holding the pooled features
@@ -47,6 +50,7 @@ def _tensor(x: Any) -> torch.Tensor:  # noqa: ANN401 - a tensor or a transformer
 class Portable(Texts, Runner):
     """transformers' network in the compute dtype (SDPA attention)."""
 
+    uint8_input = True
     Params = Params
     dtypes = ("float32", "float16")
     batch = None
@@ -58,6 +62,7 @@ class Portable(Texts, Runner):
         super().__init__(ctx)
         self.net: Any = pretrained(ctx, config=0, weights=1).to(ctx.device, ctx.torch_dtype)
         self._tokenizer()
+        self._text_cache = TextCache[tuple[str, ...], torch.Tensor](ctx.device, size=4)
         self.scale = float(self.net.logit_scale.exp())
         self.bias = float(self.net.logit_bias) if self.sigmoid else 0.0
 
@@ -66,19 +71,15 @@ class Portable(Texts, Runner):
         s = self.ctx.params.size
         h, w = image.shape[-2:]
         if self.sigmoid:
-            size, mode = (s, s), "bilinear"
+            size = (s, s)
         else:
             short = min(h, w)
-            size, mode = (max(s, int(s * h / short)), max(s, int(s * w / short))), "bicubic"
-        u = (image.float() * 255).round()
-        if image.device.type == "cpu":
-            x = F.interpolate(u.to(torch.uint8), size, mode=mode, antialias=True, align_corners=False)
-        else:
-            x = F.interpolate(u, size, mode=mode, antialias=True, align_corners=False).round()
+            size = (max(s, int(s * h / short)), max(s, int(s * w / short)))
+        x = resize_levels(image, size, cubic=not self.sigmoid)
         if not self.sigmoid:  # centre crop
             top, left = (size[0] - s) // 2, (size[1] - s) // 2
             x = x[..., top : top + s, left : left + s]
-        return scale(x.float().clamp(0, 255) / 255, self.ctx.io)
+        return scale(x / 255, self.ctx.io)
 
     def _features(self, image: torch.Tensor) -> torch.Tensor:
         x = self.pixels(image).to(self.ctx.torch_dtype)
@@ -102,9 +103,18 @@ class Portable(Texts, Runner):
     @host  # tokenizer and a loop over text batches; the network call `_text_features` is compiled
     def encode_text(self, texts: list[str]) -> torch.Tensor:
         """Unit text embeddings `[N, dim]` float32 of `texts`."""
-        return torch.cat(
-            [self._text_features(self.tokens(texts[i : i + TEXT_BATCH])) for i in range(0, len(texts), TEXT_BATCH)]
-        )
+        batches = []
+        for i in range(0, len(texts), TEXT_BATCH):
+            group = tuple(texts[i : i + TEXT_BATCH])
+            # Bound retained key storage as well as the number and size of the embeddings.
+            if sum(map(len, group)) <= _MAX_CACHED_CHARACTERS:
+                batches.append(self._text_cache.get(group, self._encode_group))
+            else:
+                batches.append(self._encode_group(group))
+        return torch.cat(batches)  # callers may mutate the result; the cached embeddings stay private
+
+    def _encode_group(self, texts: tuple[str, ...]) -> torch.Tensor:
+        return self._text_features(self.tokens(list(texts)))
 
     def module(self) -> torch.nn.Module:
         """The image tower with its pre-processing: `[B, 3, H, W]` in `[0, 1]` -> descriptors `[B, dim]`."""

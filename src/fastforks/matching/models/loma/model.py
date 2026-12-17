@@ -25,17 +25,17 @@ from typing import TYPE_CHECKING
 import torch
 import torch.nn.functional as F
 from torch import nn
-from torch.nn.utils.fusion import fuse_conv_bn_eval
 
 from fastforks._core.checkpoint import load_strict
 from fastforks._core.deferred_init import skipped_init
-from fastforks._core.patch import override
+from fastforks._core.patch import base_type, override
 from fastforks._core.tracing import in_onnx_export
 from fastforks._core.upload import device_tensor
-from fastforks.kernels import loma_descriptor
+from fastforks.kernels import dpt_fused, fastbb, loma_descriptor, seg_up
 from fastforks.matching._dedode_kernels import prepare
-from fastforks.matching._runner import Forward, Runner
+from fastforks.matching._runner import FeatureMatcher, Forward, ImageGeometry, Runner
 from fastforks.shared import mlx_wrap
+from fastforks.shared.bn_fold import fuse_conv_bn
 from fastforks.shared.dedode import (
     DESCRIPTOR_B,
     DETECTOR_S,
@@ -50,7 +50,7 @@ from fastforks.shared.dedode import (
     describe_keypoints,
 )
 from fastforks.shared.dedode import sparse as dedode_sparse
-from fastforks.shared.depth_anything_v2 import DINOv2, fold_layer_scale, sdpa_attention
+from fastforks.shared.depth_anything_v2 import DINOv2, FastViT, fold_layer_scale, sdpa_attention
 
 from .net.dad import sample_keypoints
 from .net.loma import LoMaNet, filter_matches
@@ -78,7 +78,7 @@ def fold_batch_norms(net: nn.Module) -> None:
         for i in range(len(layers) - 1):
             conv, bn = layers[i], layers[i + 1]
             if isinstance(conv, nn.Conv2d) and isinstance(bn, nn.BatchNorm2d):
-                seq[i], seq[i + 1] = fuse_conv_bn_eval(conv, bn), nn.Identity()
+                seq[i], seq[i + 1] = fuse_conv_bn(conv, bn), nn.Identity()
 
 
 class SmallDescriptor(Descriptor):
@@ -153,13 +153,13 @@ class Matcher(nn.Module):
         return sample_keypoints(logits, p.max_keypoints, NMS_SIZE, SUBPIXEL_TEMP)
 
     @staticmethod
-    def to_input(keypoints: torch.Tensor, image: torch.Tensor) -> torch.Tensor:
+    def to_input(keypoints: torch.Tensor, image: torch.Tensor | ImageGeometry) -> torch.Tensor:
         """Normalised keypoints in input pixels (pixel centres at integers)."""
         h, w = image.shape[-2:]
         return (keypoints + 1) / 2 * device_tensor([w, h], device=keypoints.device) - 0.5
 
     def match(
-        self, image1: torch.Tensor, image2: torch.Tensor, d1: Described, d2: Described
+        self, image1: torch.Tensor | ImageGeometry, image2: torch.Tensor | ImageGeometry, d1: Described, d2: Described
     ) -> dict[str, torch.Tensor]:
         """The pair's matches from both images' `describe` results."""
         device = image1.device.type
@@ -242,7 +242,7 @@ def load_matcher(ctx: Context) -> Matcher:
     return net
 
 
-class Portable(Runner):
+class Portable(FeatureMatcher):
     """Plain PyTorch; see the module docstring for the autocast regions on CUDA."""
 
     dtypes = ("float32", "float16", "bfloat16")
@@ -257,35 +257,57 @@ class Portable(Runner):
         """Keypoints of both images, the index pairs of their matches and the match scores."""
         return self.net(image1, image2)
 
-    def describe(self, image: torch.Tensor) -> Described:
-        """Keypoints and descriptions of one image: the per-image stage."""
-        return self.net.describe(image)
-
-    def match(self, image1: torch.Tensor, image2: torch.Tensor, described: tuple[Described, Described]) -> dict:
-        """`__call__` with the two images' `describe` results."""
-        return self.net.match(image1, image2, *described)
-
     def module(self) -> torch.nn.Module:
         """Detector, descriptor and matcher (data-dependent match counts: compiles with graph breaks, no export)."""
         return Forward(self.net, lambda net, image1, image2: net(image1, image2))
 
 
 class Kernels(Portable):
-    """Accelerate the DeDoDe descriptor convolutions while preserving detector precision."""
+    """The DaD detector and DeDoDe descriptor convolutions as fused fp16 kernels (DeDoDe's), the logits float32."""
 
     module = Runner.module
 
     def __init__(self, ctx: Context) -> None:
-        """Prepare the loaded descriptor for CUDA."""
+        """Prepare the loaded detector and descriptor for CUDA."""
         super().__init__(ctx)
+        prepare(self.net.detector, ctx.device)
         prepare(self.net.descriptor, ctx.device)
         # These weights are consumed under autocast. Store them once in the inference dtype.
-        for network in (self.net.detector, self.net.matcher):
-            for layer in network.modules():
-                if isinstance(layer, (nn.Conv2d, nn.Linear)):
-                    layer.to(self.net.amp)
+        for layer in self.net.matcher.modules():
+            if isinstance(layer, (nn.Conv2d, nn.Linear)):
+                layer.to(self.net.amp)
         override(self.net.detector, _detector_logits)
         override(self.net, _sample_descriptor, "_descriptions")
+        if self.net.dinov2 is not None:
+            override(self.net.dinov2, _cached_pos_encoding, "interpolate_pos_encoding")
+            if "dpt_fused" in ctx.card.kernel_libs_on(ctx.device):
+                fastbb.load(ctx.device)
+                encoder = self.net.descriptor.encoder
+                encoder.fast = FastViT(self.net.dinov2, "fh", None, cache_pos=False, fused=dpt_fused.load(ctx.device))
+                override(encoder, _descriptor_features)
+
+
+def _descriptor_features(self: VGGDINOv2, x: torch.Tensor) -> tuple[list[torch.Tensor], list[torch.Size]]:
+    """Use the shared ViT blocks while preserving the descriptor's patch input and position interpolation."""
+    feats, sizes = self.vgg(x)
+    fast: FastViT = self.fast
+    vit = fast.vit
+    b, _, h, w = x.shape
+    tokens = vit.prepare_tokens_with_masks(x.to(self.dino_dtype))
+    patches = vit.norm(fast.run_blocks(tokens, None))[:, 1 + vit.num_register_tokens :]
+    grid = patches.transpose(1, 2).reshape(b, vit.embed_dim, h // vit.patch_size, w // vit.patch_size)
+    return [*feats, grid], [*sizes, grid.shape[-2:]]
+
+
+def _cached_pos_encoding(vit: nn.Module, x: torch.Tensor, w: int, h: int) -> torch.Tensor:
+    """The upstream position table of a token count and image size, computed once (21 ms on Orin)."""
+    key = (x.shape[1], w, h, x.dtype, x.device)
+    cache = vit.__dict__.setdefault("_pos_cache", {})
+    table = cache.get(key)
+    if table is None:
+        cache.clear()  # one size at a time
+        table = cache[key] = base_type(vit).interpolate_pos_encoding(vit, x, w, h)
+    return table
 
 
 def _deferred_descriptor(network: Descriptor, image: torch.Tensor) -> torch.Tensor:
@@ -331,13 +353,26 @@ def _detector_logits(detector: Detector, image: torch.Tensor) -> torch.Tensor:
         if features:
             size = sizes[-2 - i]
             logits = F.interpolate(logits, size, mode="bicubic", align_corners=False)
-            context = F.interpolate(context, size, mode="bilinear", align_corners=False)
+            context = _bilinear(context, size)
     assert logits is not None  # noqa: S101 - each supported detector has a nonempty decoder
     return logits
 
 
 def _sample_descriptor(net: Matcher, image: torch.Tensor, keypoints: torch.Tensor) -> torch.Tensor:
-    return dedode_sparse.sample(net.descriptor, image, keypoints, blend=loma_descriptor.blend)
+    return dedode_sparse.sample(net.descriptor, image, keypoints, blend=loma_descriptor.blend, resize=_bilinear)
+
+
+def _bilinear(x: torch.Tensor, size: tuple[int, int]) -> torch.Tensor:
+    """`F.interpolate(x, size, mode="bilinear")` of an fp16 map, upsampled: seg_up's `up_add` onto zeros.
+
+    The resize is rounded once to fp16 as ATen's; ATen's channels-last kernel takes 25 ms for the 196 -> 392
+    256-channel step on Orin, this one about 2.
+    """
+    b, c = x.shape[:2]
+    z = x.contiguous(memory_format=torch.channels_last).permute(0, 2, 3, 1)
+    out = torch.zeros((b, *size, c), dtype=x.dtype, device=x.device)
+    seg_up.up_add(z, out, out, tuple(size), relu=False)
+    return out.permute(0, 3, 1, 2)
 
 
 RUNNERS = {

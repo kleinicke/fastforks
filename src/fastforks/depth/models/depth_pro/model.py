@@ -42,7 +42,7 @@ def _net(ctx: Context) -> DepthProNet:
     if (
         sys.platform == "linux"
         and ctx.device.type == "cuda"
-        and ctx.mode == "kernels"
+        and ctx.mode in ("kernels", "portable")  # no float32 CPU copy (the Orin Nano's 8 GB ran out at load)
         and ctx.variant.ref == "depth-pro@1"
         and ctx.user_weights is None
         and ctx.user_state is None
@@ -358,7 +358,7 @@ class _KernelsNet:
         # encoder: the FOV head reads the patch features too)
         self.pvit = FusedViT(enc.patch_encoder, device, k, gelu=ACT_GELU)
         self.ivit = FusedViT(enc.image_encoder, device, k, gelu=ACT_GELU)
-        self.fvit = FusedViT(fov.encoder[0], device, k, gelu=ACT_GELU)
+        self.fvit = FusedViT(fov.encoder[0], device, k, gelu=ACT_GELU, attn="ff", res32=True)
         self.streams = (side_stream(device, 0), side_stream(device, 1)) if streams else None
 
     def _vit(self, fv: FusedViT, cols: torch.Tensor) -> torch.Tensor:

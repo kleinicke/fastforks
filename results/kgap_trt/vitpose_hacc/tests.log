@@ -1,0 +1,54 @@
+## 01946e42a + uncommitted vitpose 2026-12-07 01:37:24 NVIDIA GeForce RTX 5060 Ti
+GPU SEGON=
+tests/test_vitpose_stream.py::test_streamed_person_batches[portable] PASSED [ 14%]
+tests/test_vitpose_stream.py::test_streamed_person_batches[kernels] PASSED [ 28%]
+tests/test_pose_graphs.py::test_replay_matches_eager[vitpose-base-simple@1] PASSED [ 42%]
+tests/test_pose_graphs.py::test_replay_matches_eager[vitpose-plus-small@1] PASSED [ 57%]
+tests/test_pose_graphs.py::test_zero_crops_of_a_bucket_leave_the_people_alone[vitpose-base-simple@1] PASSED [ 71%]
+tests/test_pose_graphs.py::test_zero_crops_of_a_bucket_leave_the_people_alone[vitpose-plus-small@1] PASSED [ 85%]
+tests/test_pose_graphs.py::test_more_people_than_the_largest_bucket[vitpose-base-simple@1] PASSED [100%]
+======================= 7 passed, 11 deselected in 3.76s =======================
+GPU SEGON=flash_hacc,cudnn_hacc
+tests/test_vitpose_stream.py::test_streamed_person_batches[portable] PASSED [ 14%]
+tests/test_vitpose_stream.py::test_streamed_person_batches[kernels] PASSED [ 28%]
+tests/test_pose_graphs.py::test_replay_matches_eager[vitpose-base-simple@1] PASSED [ 42%]
+tests/test_pose_graphs.py::test_replay_matches_eager[vitpose-plus-small@1] FAILED [ 57%]
+tests/test_pose_graphs.py::test_zero_crops_of_a_bucket_leave_the_people_alone[vitpose-base-simple@1] PASSED [ 71%]
+tests/test_pose_graphs.py::test_zero_crops_of_a_bucket_leave_the_people_alone[vitpose-plus-small@1] PASSED [ 85%]
+tests/test_pose_graphs.py::test_more_people_than_the_largest_bucket[vitpose-base-simple@1] PASSED [100%]
+=================================== FAILURES ===================================
+>           assert len(cache.graphs) == 1, f"no graph captured (failed: {list(cache._failed)})"
+E           AssertionError: no graph captured (failed: [])
+FAILED tests/test_pose_graphs.py::test_replay_matches_eager[vitpose-plus-small@1]
+================== 1 failed, 6 passed, 11 deselected in 3.41s ==================
+CPU light
+python -m pytest: error: unrecognized arguments: -n
+  inifile: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/pyproject.toml
+  rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+
+done
+## 01946e42a + uncommitted vitpose 2026-12-07 01:37:50 NVIDIA GeForce RTX 5060 Ti
+GPU SEGON=
+tests/test_vitpose_stream.py::test_streamed_person_batches[portable] PASSED [ 14%]
+tests/test_vitpose_stream.py::test_streamed_person_batches[kernels] PASSED [ 28%]
+tests/test_pose_graphs.py::test_replay_matches_eager[vitpose-base-simple@1] PASSED [ 42%]
+tests/test_pose_graphs.py::test_replay_matches_eager[vitpose-plus-small@1] PASSED [ 57%]
+tests/test_pose_graphs.py::test_zero_crops_of_a_bucket_leave_the_people_alone[vitpose-base-simple@1] PASSED [ 71%]
+tests/test_pose_graphs.py::test_zero_crops_of_a_bucket_leave_the_people_alone[vitpose-plus-small@1] PASSED [ 85%]
+tests/test_pose_graphs.py::test_more_people_than_the_largest_bucket[vitpose-base-simple@1] PASSED [100%]
+======================= 7 passed, 11 deselected in 3.55s =======================
+GPU SEGON=flash_hacc,cudnn_hacc
+tests/test_vitpose_stream.py::test_streamed_person_batches[portable] PASSED [ 14%]
+tests/test_vitpose_stream.py::test_streamed_person_batches[kernels] PASSED [ 28%]
+tests/test_pose_graphs.py::test_replay_matches_eager[vitpose-base-simple@1] PASSED [ 42%]
+tests/test_pose_graphs.py::test_replay_matches_eager[vitpose-plus-small@1] PASSED [ 57%]
+tests/test_pose_graphs.py::test_zero_crops_of_a_bucket_leave_the_people_alone[vitpose-base-simple@1] PASSED [ 71%]
+tests/test_pose_graphs.py::test_zero_crops_of_a_bucket_leave_the_people_alone[vitpose-plus-small@1] PASSED [ 85%]
+tests/test_pose_graphs.py::test_more_people_than_the_largest_bucket[vitpose-base-simple@1] PASSED [100%]
+======================= 7 passed, 11 deselected in 3.32s =======================
+CPU light
+SKIPPED [1] tests/test_docs.py:26: slow (> 1 s): --slow runs it
+SKIPPED [227] tests/test_kernels_structure.py:436: gpu: no usable CUDA device
+SKIPPED [1] tests/test_cards.py:192: families without `limitations` in card.toml: classification/alexnet, classification/coatnet, classification/convnext, classification/convnextv2, classification/davit, classification/deit, classification/densenet, classification/dinov2_linear_cls, classification/efficientformer, classification/efficientformerv2, classification/efficientnet, classification/efficientnetv2, classification/fastvit, classification/focalnet, classification/hgnetv2, classification/inception_v3, classification/mobilenetv1, classification/mobilenetv2, classification/mobilenetv3, classification/mobilenetv4, classification/regnet, classification/resnet, classification/shvit, classification/siglip, classification/squeezenet, classification/starnet, classification/swin, classification/tinyvit, classification/vgg, classification/vit, depth/depth_pro, depth/midas, depth/unik3d, detection/detr, detection/rcnn, edges/hed, edges/lineart, edges/lineart_anime, edges/pidinet, edges/teed, features/dinov3_convnext, flow/flowseek, flow/recover, flow/sea_raft, flow/waft, interpolation/film, interpolation/rife, matting/ben2, matting/birefnet, matting/isnet, matting/u2net, matting/vitmatte, ocr/parseq, pose/hrnet, pose/rtmpose, promptable_segmentation/insid3, restoration/compact, restoration/dat, restoration/drct, restoration/hat, restoration/nafnet, restoration/realesrgan, restoration/realplksr, restoration/restormer, restoration/span, restoration/swinir, segmentation/dinov2_linear, segmentation/eomt, segmentation/mask2former, segmentation/mmseg, segmentation/oneformer, segmentation/segformer, segmentation/segnext, stereo/cas_gwcnet, stereo/cfnet, stereo/dlnr, stereo/mocha_stereo, stereo/monster_plusplus, stereo/psmnet
+2964 passed, 290 skipped in 26.74s
+done

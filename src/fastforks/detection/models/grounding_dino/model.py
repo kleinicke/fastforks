@@ -18,8 +18,6 @@ each a box in image pixels.
 from __future__ import annotations
 
 import math
-import threading
-from collections import OrderedDict
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -30,14 +28,16 @@ from fastforks._core.errors import InputError
 from fastforks._core.labels import label_set
 from fastforks._core.mlx_cast import to_float32
 from fastforks._core.patch import base_type, override
+from fastforks._core.preprocess import resize_levels
 from fastforks._core.runner import host
 from fastforks._core.upload import device_tensor
 from fastforks.detection._attention import deformable_sample
 from fastforks.detection._runner import Forward, Runner
 from fastforks.kernels import msda
-from fastforks.shared import mlx_wrap
+from fastforks.shared import maskformer, mlx_wrap
 from fastforks.shared.bert_tokenizer import BertTokenizer
 from fastforks.shared.seginfer import pretrained
+from fastforks.shared.text_cache import TextCache
 
 from .params import LONG, MEAN, SEPARATORS, SHORT, STD, Params, phrase_masks, target_size  # noqa: F401
 from .params import TEXT_CACHE as _TEXT_CACHE
@@ -125,13 +125,81 @@ def _attention_forward(  # noqa: PLR0913, PLR0917 - transformers' signature
     return self.output_proj(result), weights
 
 
+def _bi_attention_forward(
+    self: Any,  # noqa: ANN401 - upstream attention module
+    vision_features: torch.Tensor,
+    text_features: torch.Tensor,
+    vision_attention_mask: torch.Tensor | None = None,
+    text_attention_mask: torch.Tensor | None = None,
+) -> tuple[tuple[torch.Tensor, None], tuple[torch.Tensor, None]]:
+    """Upstream `BiMultiHeadAttention.forward` (fusion layer, image <-> text) as two SDPA calls.
+
+    Upstream builds the `[heads, image tokens, text tokens]` logits once, softmaxes them over the text tokens (image
+    queries) and, transposed and copied, over the image tokens (text queries), with its head reshapes as copies too:
+    at 800 x 1333 about 5 ms of copies and passes per image. The same two attentions run fused here (`q` already
+    scaled, so `scale=1`). Upstream's max subtraction and +-50000 clamp only guard its float16 logits; softmax is
+    shift-invariant, and SDPA accumulates the logits in float32. The attention weights are not returned (`None`).
+    """
+    b, nv, _ = vision_features.shape
+    nt = text_features.shape[1]
+    h, d = self.num_heads, self.head_dim
+    qv = (self.vision_proj(vision_features) * self.scale).view(b, nv, h, d).transpose(1, 2)
+    vv = self.values_vision_proj(vision_features).view(b, nv, h, d).transpose(1, 2)
+    kt = self.text_proj(text_features).view(b, nt, h, d).transpose(1, 2)
+    vt = self.values_text_proj(text_features).view(b, nt, h, d).transpose(1, 2)
+    # upstream masks: True = padding; SDPA's boolean masks: True = attend
+    mt = None if text_attention_mask is None else ~text_attention_mask[:, None, None, :]
+    mv = None if vision_attention_mask is None else ~vision_attention_mask[:, None, None, :]
+    ov = F.scaled_dot_product_attention(qv, kt, vt, attn_mask=mt, scale=1.0)
+    ot = F.scaled_dot_product_attention(kt, qv, vv, attn_mask=mv, scale=1.0)
+    ov = self.out_vision_proj(ov.transpose(1, 2).reshape(b, nv, self.embed_dim))
+    ot = self.out_text_proj(ot.transpose(1, 2).reshape(b, nt, self.embed_dim))
+    return (ov, None), (ot, None)
+
+
+_Vision = tuple[
+    torch.Tensor, torch.Tensor, torch.Tensor, list[tuple[int, int]], torch.Tensor, torch.Tensor, torch.Tensor
+]
+
+
+_FUSION_MIN = 1 << 16  # image x (padded) text tokens from which the fused fusion softmax beats SDPA (Orin Nano)
+
+
+def _bi_attention_kernels(
+    self: Any,  # noqa: ANN401 - upstream attention module
+    vision_features: torch.Tensor,
+    text_features: torch.Tensor,
+    vision_attention_mask: torch.Tensor | None = None,
+    text_attention_mask: torch.Tensor | None = None,
+) -> tuple[tuple[torch.Tensor, None], tuple[torch.Tensor, None]]:
+    """`_bi_attention_forward` from one float16 logits GEMM and `msda.fusion`'s two softmaxes, as upstream.
+
+    SDPA's fused kernel runs the 256-wide heads with few text tokens at about a quarter of cuBLAS's rate (Orin Nano,
+    800 x 1344 and the COCO caption: 15.0 -> 7.5 ms a layer). Small problems keep SDPA (launch-bound there).
+    """
+    nv, nt = vision_features.shape[1], text_features.shape[1]
+    if vision_features.dtype != torch.float16 or nv * (-(-nt // 8) * 8) < _FUSION_MIN:
+        return _bi_attention_forward(self, vision_features, text_features, vision_attention_mask, text_attention_mask)
+    ov, ot = msda.fusion(
+        self.vision_proj(vision_features) * self.scale,
+        self.text_proj(text_features),
+        self.values_text_proj(text_features),
+        self.values_vision_proj(vision_features),
+        text_attention_mask,
+        vision_attention_mask,
+        self.num_heads,
+    )
+    return (self.out_vision_proj(ov), None), (self.out_text_proj(ot), None)
+
+
 class Portable(Runner):
     """transformers' network in the compute dtype (text tower float32, once per query list), heads float32."""
 
     dtypes = ("float32", "float16")
     Params = Params
+    uint8_input = True
     open_vocabulary = True
-    compiled_methods = ("image",)  # `Model.compile()`: backbone, encoder, decoder, heads (not the text cache)
+    compiled_methods = ("_visual_features", "_condition")  # shared backbone and text-conditioned transformer
 
     def __init__(self, ctx: Context) -> None:
         """Build the network from the variant's config and weights; the tokenizer; the default (label set) queries."""
@@ -147,7 +215,7 @@ class Portable(Runner):
         m.query_position_embeddings.to(self.dt)
         m.level_embed.data = m.level_embed.data.to(self.dt)
         self.net = net
-        for mod in net.modules():  # fastforks: the shared per-level deformable sampling (no stack of the samples)
+        for mod in net.modules():  # fastforks: shared deformable sampling (no stack of the samples), SDPA fusion
             if type(mod).__name__ == "MultiScaleDeformableAttention":
                 mod.forward = _msda
             elif type(mod).__name__ in {
@@ -155,6 +223,8 @@ class Portable(Runner):
                 "MMGroundingDinoMultiscaleDeformableAttention",
             }:
                 override(mod, _attention_forward)
+            elif type(mod).__name__ in {"GroundingDinoBiMultiHeadAttention", "MMGroundingDinoBiMultiHeadAttention"}:
+                override(mod, _bi_attention_forward)
         self.head = net.bbox_embed[-1]
         # shared with the decoder (the same module, or tied weights since transformers 5.2x): a float copy
         if any(p.dtype != torch.float32 for p in self.head.parameters()):
@@ -167,8 +237,7 @@ class Portable(Runner):
         self.separators = {self.tokenizer.vocab[s] for s in SEPARATORS}
         self.max_len = net.config.max_text_len
         self.default = tuple(label_set(ctx.variant.output_info["label_set"]))
-        self._text: OrderedDict[tuple[str, ...], Text] = OrderedDict()
-        self._lock = threading.Lock()
+        self._text = TextCache[tuple[str, ...], Text](ctx.device, _TEXT_CACHE)
 
     def caption(self, names: tuple[str, ...]) -> tuple[list[int], torch.Tensor]:
         """Token ids of `" . ".join(names) + " ."` and each name's token map `[C, T]` (rows sum to 1)."""
@@ -193,11 +262,9 @@ class Portable(Runner):
 
     def queries(self, names: tuple[str, ...]) -> Text:
         """Text features of `names` (cached for the `_TEXT_CACHE` latest lists)."""
-        with self._lock:
-            hit = self._text.get(names)
-            if hit is not None:
-                self._text.move_to_end(names)
-                return hit
+        return self._text.get(names, self._encode_text)
+
+    def _encode_text(self, names: tuple[str, ...]) -> Text:
         ids, classes = self.caption(names)
         att_np, pos_np = phrase_masks(ids, self.separators)
         dev = self.ctx.device
@@ -207,28 +274,12 @@ class Portable(Runner):
         with torch.no_grad():
             h = m.text_backbone(i, att[:, None], torch.zeros_like(i), pos).last_hidden_state
             feat = m.text_projection(h).to(self.dt)
-        text = Text(feat, torch.ones_like(i, dtype=torch.bool), att, pos, classes.to(dev))
-        with self._lock:
-            text = self._text.setdefault(names, text)
-            self._text.move_to_end(names)
-            while len(self._text) > _TEXT_CACHE:
-                self._text.popitem(last=False)
-        return text
+        return Text(feat, torch.ones_like(i, dtype=torch.bool), att, pos, classes.to(dev))
 
     def pixels(self, image: torch.Tensor) -> torch.Tensor:
         """`[1, 3, H, W]` in [0, 1] -> the normalised network input (module docstring), float32."""
         size = target_size(*image.shape[-2:])
-        x = (image.float() * 255).round().clamp(0, 255)
-        if size != tuple(x.shape[-2:]):
-            if x.device.type == "cpu":  # torchvision's uint8 path: torch's integer antialiasing kernel (CPU only)
-                x = F.interpolate(x.to(torch.uint8), size=size, mode="bilinear", align_corners=False, antialias=True)
-            else:  # torchvision elsewhere: float, rounded back to uint8 values
-                x = (
-                    F.interpolate(x, size=size, mode="bilinear", align_corners=False, antialias=True)
-                    .round()
-                    .clamp(0, 255)
-                )
-        return (x.float() / 255 - self.mean) / self.std
+        return (resize_levels(image, size) / 255 - self.mean) / self.std
 
     def image(
         self, x: torch.Tensor, feat: torch.Tensor, att: torch.Tensor, pos: torch.Tensor
@@ -238,11 +289,13 @@ class Portable(Runner):
         `GroundingDinoModel.forward` + the last decoder layer's heads of `GroundingDinoForObjectDetection.forward`
         (two-stage, all pixels and tokens valid).
         """
+        return self._condition(self._visual_features(x), feat, att, pos)
+
+    def _visual_features(self, x: torch.Tensor) -> _Vision:
+        """Encode and project the image pyramid before the first text-dependent attention."""
         m = self.net.model
         b = x.shape[0]
         x = x.to(self.dt)
-        feat, att, pos = feat.expand(b, -1, -1), att.expand(b, -1, -1), pos.expand(b, -1)
-        tmask = torch.ones(feat.shape[:2], dtype=torch.bool, device=x.device)
         pmask = torch.ones((b, *x.shape[-2:]), dtype=torch.long, device=x.device)
         vis, poss = m.backbone(x, pmask)
         del pmask
@@ -266,7 +319,16 @@ class Portable(Runner):
         sh = device_tensor(shapes, dtype=torch.long, device=x.device)
         start = torch.cat((sh.new_zeros((1,)), sh.prod(1).cumsum(0)[:-1]))
         ratios = torch.ones((b, len(shapes), 2), dtype=src.dtype, device=x.device)
-        del x
+        return src, mflat, lpos, shapes, sh, start, ratios
+
+    def _condition(
+        self, vision: _Vision, feat: torch.Tensor, att: torch.Tensor, pos: torch.Tensor
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        m = self.net.model
+        src, mflat, lpos, shapes, sh, start, ratios = vision
+        b = src.shape[0]
+        feat, att, pos = feat.expand(b, -1, -1), att.expand(b, -1, -1), pos.expand(b, -1)
+        tmask = torch.ones(feat.shape[:2], dtype=torch.bool, device=src.device)
         enc = m.encoder(
             vision_features=src,
             vision_attention_mask=~mflat,
@@ -340,6 +402,25 @@ class Portable(Runner):
         """Detections of `text` (default: the card's label set) in one image."""
         t = self.queries(self.default if text is None else text)
         logits, boxes = self._image(self.pixels(image), t)
+        return self._detections(logits, boxes, t, (image.shape[-2], image.shape[-1]), score_threshold)
+
+    @host
+    def detect_queries(
+        self, image: torch.Tensor, score_threshold: float, groups: list[tuple[str, ...]]
+    ) -> list[dict[str, torch.Tensor]]:
+        """Share the Swin pyramid while preserving the joint image-text transformer for each caption."""
+        vision = self._visual_features(self.pixels(image))
+        size = (image.shape[-2], image.shape[-1])
+        outputs = []
+        for names in groups:
+            t = self.queries(names)
+            logits, boxes = self._condition(vision, t.features, t.attention, t.positions)
+            outputs.append(self._detections(logits, boxes, t, size, score_threshold))
+        return outputs
+
+    def _detections(
+        self, logits: torch.Tensor, boxes: torch.Tensor, t: Text, size: tuple[int, int], score_threshold: float
+    ) -> dict[str, torch.Tensor]:
         prob = logits[0].sigmoid() @ t.classes.T  # [Q, C]
         n = prob.shape[1]
         k = min(self.ctx.params.max_detections, prob.numel())
@@ -347,7 +428,7 @@ class Portable(Runner):
         keep = scores > score_threshold
         scores, flat = scores[keep], flat[keep]
         cx, cy, bw, bh = boxes[0][flat // n].unbind(-1)
-        h, w = image.shape[-2:]
+        h, w = size
         out = torch.stack((cx - bw / 2, cy - bh / 2, cx + bw / 2, cy + bh / 2), -1) * device_tensor(
             [w, h, w, h], device=boxes.device, dtype=boxes.dtype
         )
@@ -360,8 +441,18 @@ def _float_copy(mod: torch.nn.Module) -> torch.nn.Module:
     return copy.deepcopy(mod).float()
 
 
+def _linear_relu(self: Any, x: torch.Tensor) -> torch.Tensor:  # noqa: ANN401 - nn.Linear
+    """`relu(fc1(x))` with the bias and the ReLU in the cuBLASLt epilogue (inference only).
+
+    The epilogue rounds `acc + bias` once and clamps, which equals clamping after the rounding, so the separate pass
+    over the [tokens, 2048] activation goes.
+    """
+    rows = x.reshape(-1, x.shape[-1])
+    return torch._addmm_activation(self.bias, rows, self.weight.t()).view(*x.shape[:-1], -1)  # noqa: SLF001
+
+
 class Kernels(Portable):
-    """Fuse all levels of bilinear sampling and the weighted reduction in one CUDA launch."""
+    """Fused multi-scale sampling and fusion softmax kernels, Swin gathers; FFN ReLUs in the GEMM epilogue."""
 
     module = Runner.module
 
@@ -369,14 +460,30 @@ class Kernels(Portable):
         """Prepare the portable network and replace its multi-scale sampler."""
         super().__init__(ctx)
         msda.load(ctx.device)
+        maskformer.patch_swin(self.net, kernels=True)  # gathers for pad / roll / partition, LayerNorms in fvm_seg
         for mod in self.net.modules():
             if type(mod).__name__ == "MultiScaleDeformableAttention":
                 mod.forward = msda.sample
+            elif type(mod).__name__ in {"GroundingDinoBiMultiHeadAttention", "MMGroundingDinoBiMultiHeadAttention"}:
+                override(mod, _bi_attention_kernels)
+            elif type(mod).__name__.endswith(("DeformableLayer", "DecoderLayer")) and isinstance(
+                mod.activation_fn, torch.nn.ReLU
+            ):
+                override(mod.fc1, _linear_relu)
+                mod.activation_fn = torch.nn.Identity()
 
 
 RUNNERS = {
     "portable": Portable,
     "kernels": Kernels,
 }
+
+
+class _Graph(Portable):
+    """The exported MLX graph wraps the complete image and text network for a single query group."""
+
+    detect_queries = Runner.detect_queries
+
+
 # FASTFORKS_MLX_GRAPH=1 (diagnostics, tools/mlx_core_ab.py): the exported-graph port the hand-written network replaced
-GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(Portable, attrs=(), methods=("image",))}
+GRAPH_RUNNERS = {"portable_mlx": mlx_wrap.port(_Graph, attrs=(), methods=("image",))}

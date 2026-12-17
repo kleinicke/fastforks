@@ -1,0 +1,2 @@
+AB {"ref": "rtmw-x-384", "input": "1080x1920", "res": {"base_ms": [36.71, 36.824], "base_peak_over_resident_mb": [195, 195], "new_ms": [35.041, 35.061], "new_peak_over_resident_mb": [161, 161]}, "keypoints_new_vs_base": {"max": 579.7265625, "p99": 7.470703125, "mean": 1.6705166101455688}, "commit": "c8a396755+wt", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-04"}
+rc=0

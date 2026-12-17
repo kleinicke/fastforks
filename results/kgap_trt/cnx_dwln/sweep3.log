@@ -1,0 +1,25 @@
+# 8bdbbfcaf + uncommitted, NVIDIA GeForce RTX 5060 Ti (36 SMs), torch 2.14.1+cu130
+tiny-224 | 1 96 56 | trunk 13.4 | t4 max rows 9.3 | best t4r4:9.0 t4r2:9.1 t4r8:9.2 t4r16:9.3 | all t4r1:15.4 t4r2:9.1 t4r4:9.0 t4r8:9.2 t4r16:9.3
+tiny-224 | 1 192 28 | trunk 8.6 | t4 max rows 6.9 | best t4r2:6.8 t4r8:6.9 t4r1:6.9 t4r4:7.0 | all t4r1:6.9 t4r2:6.8 t4r4:7.0 t4r8:6.9
+tiny-224 | 1 384 14 | trunk 7.8 | t4 max rows 6.7 | best t4r2:6.1 t4r1:6.2 t4r4:6.7 | all t4r1:6.2 t4r2:6.1 t4r4:6.7
+tiny-224 | 1 768 7 | trunk 7.6 | t4 max rows 6.5 | best t4r1:6.3 t4r2:6.5 | all t4r1:6.3 t4r2:6.5
+base-224 | 1 128 56 | trunk 15.8 | t4 max rows 9.0 | best t4r8:9.0 t4r4:9.0 t4r2:9.1 t4r1:14.6 | all t4r1:14.6 t4r2:9.1 t4r4:9.0 t4r8:9.0
+base-224 | 1 256 28 | trunk 8.7 | t4 max rows 6.7 | best t4r2:6.6 t4r4:6.7 t4r1:6.8 | all t4r1:6.8 t4r2:6.6 t4r4:6.7
+base-224 | 1 512 14 | trunk 7.9 | t4 max rows 6.0 | best t4r2:6.0 t4r1:6.0 | all t4r1:6.0 t4r2:6.0
+base-224 | 1 1024 7 | trunk 9.0 | t4 max rows 6.2 | best t4r1:6.2 | all t4r1:6.2
+base-384 | 1 128 96 | trunk 32.8 | t4 max rows 19.4 | best t4r8:19.4 t4r4:19.5 t4r2:19.7 t4r1:35.6 | all t4r1:35.6 t4r2:19.7 t4r4:19.5 t4r8:19.4
+base-384 | 1 256 48 | trunk 19.2 | t4 max rows 11.0 | best t4r4:11.0 t4r2:11.5 t4r1:12.2 | all t4r1:12.2 t4r2:11.5 t4r4:11.0
+base-384 | 1 512 24 | trunk 13.4 | t4 max rows 7.2 | best t4r2:7.2 t4r1:8.2 | all t4r1:8.2 t4r2:7.2
+base-384 | 1 1024 12 | trunk 11.6 | t4 max rows 7.3 | best t4r1:7.3 | all t4r1:7.3
+base-448 | 1 128 112 | trunk 47.0 | t4 max rows 26.1 | best t4r4:25.9 t4r8:26.1 t4r2:27.4 t4r1:48.0 | all t4r1:48.0 t4r2:27.4 t4r4:25.9 t4r8:26.1
+base-448 | 1 256 56 | trunk 27.2 | t4 max rows 15.5 | best t4r4:15.5 t4r2:17.1 t4r1:18.9 | all t4r1:18.9 t4r2:17.1 t4r4:15.5
+base-448 | 1 512 28 | trunk 14.2 | t4 max rows 9.8 | best t4r2:9.8 t4r1:10.5 | all t4r1:10.5 t4r2:9.8
+base-448 | 1 1024 14 | trunk 12.8 | t4 max rows 8.0 | best t4r1:8.0 | all t4r1:8.0
+large-224 | 1 192 56 | trunk 19.9 | t4 max rows 13.4 | best t4r8:13.4 t4r4:13.5 t4r2:15.9 t4r1:17.3 | all t4r1:17.3 t4r2:15.9 t4r4:13.5 t4r8:13.4
+large-224 | 1 384 28 | trunk 11.9 | t4 max rows 9.2 | best t4r2:8.9 t4r4:9.2 t4r1:9.4 | all t4r1:9.4 t4r2:8.9 t4r4:9.2
+large-224 | 1 768 14 | trunk 10.4 | t4 max rows 7.1 | best t4r2:7.1 t4r1:7.4 | all t4r1:7.4 t4r2:7.1
+large-224 | 1 1536 7 | trunk 14.4 | t4 max rows 7.4 | best t4r1:7.4 | all t4r1:7.4
+base-224-b8 | 8 128 56 | trunk 133.7 | t4 max rows 49.4 | best t4r8:49.4 t4r4:49.4 t4r2:49.8 t4r1:94.8 | all t4r1:94.8 t4r2:49.8 t4r4:49.4 t4r8:49.4
+base-224-b8 | 8 256 28 | trunk 64.0 | t4 max rows 25.9 | best t4r4:25.9 t4r2:26.3 t4r1:29.1 | all t4r1:29.1 t4r2:26.3 t4r4:25.9
+base-224-b8 | 8 512 14 | trunk 36.3 | t4 max rows 17.1 | best t4r2:17.1 t4r1:19.5 | all t4r1:19.5 t4r2:17.1
+base-224-b8 | 8 1024 7 | trunk 23.1 | t4 max rows 10.9 | best t4r1:10.9 | all t4r1:10.9

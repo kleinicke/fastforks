@@ -26,6 +26,7 @@ import torch
 from fastforks._core.kernels import linear
 from fastforks.kernels.cutlass_conv import ConvEpiArgs, narrow_cfg
 from fastforks.shared.cuda_graphs import side_stream
+from fastforks.shared.raft_engine import S
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -56,33 +57,6 @@ def fused_cfg_affine(p: int, k: int, device: torch.device) -> int:
     if k < _FUSED_MIN_K:
         return narrow_cfg(p, k, device)
     return 0 if p >= _BIG else 1
-
-
-class S:
-    """Channel slice [c0, c0 + c) of an NHWC buffer [H, W, Ctot] (fp16, contiguous)."""
-
-    __slots__ = ("buf", "c", "c0", "ctot", "h", "w")
-
-    def __init__(self, buf: torch.Tensor, c0: int = 0, c: int | None = None) -> None:
-        self.buf, self.c0 = buf, c0
-        self.h, self.w, self.ctot = buf.shape
-        self.c = self.ctot - c0 if c is None else c
-
-    @property
-    def ptr(self) -> int:
-        return self.buf.data_ptr() + 2 * self.c0
-
-    @property
-    def p(self) -> int:
-        return self.h * self.w
-
-    @property
-    def full(self) -> bool:
-        return self.c0 == 0 and self.c == self.ctot
-
-    def t4(self) -> torch.Tensor:
-        """Strided `[1, C, H, W]` view of the slice (no copy)."""
-        return self.buf[:, :, self.c0 : self.c0 + self.c].permute(2, 0, 1)[None]
 
 
 def _krsc(w: torch.Tensor, device: torch.device) -> torch.Tensor:
@@ -195,6 +169,7 @@ class Engine:
         self.W = Weights(sd, device)
         self.iters = iters
         self.k, self.fused, self.convs = k, fused, convs
+        self._flow_runs = "flow_head_out_br_run" in k.symbols
         self.side = side_stream(device, driver_owned=True)
         self._unfusable: set[str] = set()  # convs whose geometry the CUTLASS kernel rejected: cuDNN from then on
 
@@ -451,9 +426,16 @@ class Engine:
 
     def flow_head(self, L: dict[str, Any]) -> None:
         self.conv(S(L["h0"]), "fh1", out=S(L["fh"]))  # bias + ReLU fused into the output kernel
-        grid = ((L["p2"] * 32 + 255) // 256, 1, 1)
+        # The earlier build assigns a warp to each pixel. The new launch covers 16-pixel row runs.
+        if self._flow_runs:
+            name = "flow_head_out_br_run"
+            warps = L["h2"] * ((L["w2"] + 15) // 16)
+        else:
+            name = "flow_head_out_br"
+            warps = L["p2"]
+        grid = ((warps * 32 + 255) // 256, 1, 1)
         self.k.launch(
-            "flow_head_out_br", grid, (256, 1, 1), L["fh"], self.W.t["fh1"], L["h2"], L["w2"], self.W.fh2_w,
+            name, grid, (256, 1, 1), L["fh"], self.W.t["fh1"], L["h2"], L["w2"], self.W.fh2_w,
             self.W.fh2_b, L["coords"],
         )  # fmt: skip
 

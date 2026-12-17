@@ -14,7 +14,7 @@ from fastforks._core.tracing import exporting_for_mlx
 from fastforks._core.volume_ops import gwc_volume
 from fastforks.kernels import cudnn_hacc, stereo_ops
 from fastforks.shared import mlx_wrap
-from fastforks.shared.bn_fold import fuse_conv_bn
+from fastforks.shared.bn_fold import fold_bn, fuse_conv_bn
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.stereo._runner import Crop, Forward, Runner, crop, pad_widths
 
@@ -64,8 +64,11 @@ def forward_fast(net: LiteAnyStereoV2, pair: torch.Tensor, max_disp: int, k: Cub
     volume = las2_kernels.corr_volume(k, features_left[0], features_right[0], max_disp // 4)
     cv = net.cost_agg(volume, features_left)
     disp = stereo_ops.soft_argmax(k, cv)  # softmax + disparity_regression
-    xspx = net.refine_3(net.refine_2(net.refine_1(features_left[0]), net.stem_2(left)))
-    return stereo_ops.spx_upsample(k, disp, xspx, 4.0)  # context_upsample(disp * 4, softmax(xspx))
+    xspx = net.refine_2(net.refine_1(features_left[0]), net.stem_2(left))
+    spx = net.__dict__.get("_spx_weights")  # `refine_3` fused into the upsampling (`Kernels`, builds that have it)
+    if spx is not None:
+        return stereo_ops.spx_deconv_upsample(k, disp, xspx, spx, 4.0)
+    return stereo_ops.spx_upsample(k, disp, net.refine_3(xspx), 4.0)  # context_upsample(disp * 4, softmax(xspx))
 
 
 def gwc_volume_fast(k: CubinModule, left: torch.Tensor, right: torch.Tensor, depth: int, groups: int) -> torch.Tensor:
@@ -139,8 +142,11 @@ def forward_fast_h(net: LiteAnyStereoH, pair: torch.Tensor, iters: int, k: Cubin
             mask=i == iters - 1,
         )
         disp = disp + delta_disp.float()
-    xspx = net.spx_gru(net.spx_2_gru(mask_feat_4, stem_2x))
-    return stereo_ops.spx_upsample(k, disp, xspx, 4.0)
+    xspx = net.spx_2_gru(mask_feat_4, stem_2x)
+    spx = net.__dict__.get("_spx_weights")  # `spx_gru` fused into the upsampling (`Kernels`, builds that have it)
+    if spx is not None:
+        return stereo_ops.spx_deconv_upsample(k, disp, xspx, spx, 4.0)
+    return stereo_ops.spx_upsample(k, disp, net.spx_gru(xspx), 4.0)
 
 
 def gwc_volume_einsum(left: torch.Tensor, right: torch.Tensor, depth: int, groups: int) -> torch.Tensor:
@@ -163,10 +169,12 @@ def corr_volume_einsum(left: torch.Tensor, right: torch.Tensor, depth: int) -> t
     return gwc_volume_einsum(left, right, depth, 1)[:, 0]
 
 
-def fold_batchnorms(net: torch.nn.Module) -> int:
+def fold_batchnorms(net: torch.nn.Module, *, keep_bn: bool = False) -> int:
     """Fold every BatchNorm that follows a convolution (in an `nn.Sequential` or a `BasicConv`) into its weights.
 
-    Plain PyTorch, exportable; returns the number of folded layers.
+    Plain PyTorch, exportable; returns the number of folded layers. `keep_bn` (kernels): the same fold in place
+    (`fold_bn`, `fuse_conv_bn`'s arithmetic), the BatchNorm stays as a no-op for the kernels' conv + norm fusions; both
+    modes then hold the same weights, so a pre-folded file serves both.
     """
     n = 0
     for m in net.modules():
@@ -174,12 +182,18 @@ def fold_batchnorms(net: torch.nn.Module) -> int:
             for i in range(len(m) - 1):
                 conv, bn = m[i], m[i + 1]
                 if isinstance(conv, nn.modules.conv._ConvNd) and isinstance(bn, nn.modules.batchnorm._BatchNorm):  # noqa: SLF001
-                    m[i], m[i + 1] = fuse_conv_bn(conv, bn), nn.Identity()
+                    if keep_bn:
+                        fold_bn(conv, bn, dtype=conv.weight.dtype, order="torch")
+                    else:
+                        m[i], m[i + 1] = fuse_conv_bn(conv, bn), nn.Identity()
                     n += 1
         elif isinstance(m, BasicConv) and m.use_bn:
-            m.conv = fuse_conv_bn(m.conv, m.bn)  # ty: ignore[invalid-assignment]
-            m.use_bn = False
-            del m.bn
+            if keep_bn:
+                fold_bn(m.conv, m.bn, dtype=m.conv.weight.dtype, order="torch")
+            else:
+                m.conv = fuse_conv_bn(m.conv, m.bn)
+                m.use_bn = False
+                del m.bn
             n += 1
     return n
 
@@ -263,12 +277,19 @@ class Kernels(Runner):
         )
 
         self.net = _net(ctx)
-        if isinstance(self.net, LiteAnyStereoH):  # the 9 superpixel weights: a 16-channel transposed conv
-            net: Patched = self.net
-            net.spx_gru = pad_deconv_out(net.spx_gru)
+        fold_batchnorms(self.net, keep_bn=True)  # as portable (a pre-folded file serves both); epilogues scale by 1
+        # the 9 superpixel weights: a 16-channel transposed conv, its logits made in the upsampling kernel where the
+        # build has it (no padded 9-channel map at full resolution)
+        net: Patched = self.net
+        h_net = isinstance(net, LiteAnyStereoH)
+        spx = net.spx_gru if h_net else net.refine_3.block[0]
+        if stereo_ops.has_spx_deconv(stereo_ops.load(ctx.device)):
+            net.__dict__["_spx_weights"] = stereo_ops.spx_deconv_weights(spx)
+        if h_net:
+            net.spx_gru = pad_deconv_out(spx)
             las2_kernels.prepare_update(net.update_block)
         else:
-            self.net.refine_3.block[0] = pad_deconv_out(self.net.refine_3.block[0])
+            net.refine_3.block[0] = pad_deconv_out(spx)
         self.kernels = las2_kernels.prepare(self.net, ctx.device)  # before prepare_generic: keeps fp32 line weights
         prepare_generic(self.net, ctx.device)
         fuse_selective(self.net)  # CUTLASS only for the MLP expansions (+ GELU) and strided convs

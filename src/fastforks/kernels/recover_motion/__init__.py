@@ -72,13 +72,13 @@ def dwconv7_layer_norm(
         x,
         weight,
         bias,
-        norm.weight,  # ty: ignore[invalid-argument-type]
-        norm.bias,  # ty: ignore[invalid-argument-type]
+        norm.weight,
+        norm.bias,
         out,
         h,
         w,
         c,
-        float(norm.eps),  # ty: ignore[invalid-argument-type]
+        float(norm.eps),
         smem=tile * c * 2,
     )
     return out

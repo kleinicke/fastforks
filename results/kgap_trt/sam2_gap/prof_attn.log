@@ -1,0 +1,99 @@
+### edgetam args [(3, 1024, 1024)] {'input_points': [[511.5, 511.5]], 'input_labels': [1]}
+sdpa 7.345 ms
+math 8.094 ms
+sdpa 7.426 ms
+math 8.103 ms
+USDT:2026-12-04 20:58:54 336783:336783 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 20:58:54 336783:336783 SyncActivityProfilerHandler.cpp:46] profiler_stop
+USDT:2026-12-04 20:58:54 336783:336783 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 20:58:54 336783:336783 SyncActivityProfilerHandler.cpp:46] profiler_stop
+-- sdpa
+------------------------------------------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+                                                                                      Name    Self CPU %      Self CPU   CPU total %     CPU total  CPU time avg     Self CUDA   Self CUDA %    CUDA total  CUDA time avg    # of Calls  
+------------------------------------------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+fmha_cutlassF_f32_aligned_64x64_rf_sm80(PyTorchMemEffAttention::AttentionKernel<float, ...         0.00%       0.000us         0.00%       0.000us       0.000us       1.102ms        21.91%       1.102ms     157.435us             7  
+void fused_conv_kernel<Fused<cutlass::gemm::GemmShape<128, 64, 32>, cutlass::gemm::Gemm...         0.00%       0.000us         0.00%       0.000us       0.000us       1.058ms        21.04%       1.058ms      32.060us            33  
+void fused_conv_kernel<Fused<cutlass::gemm::GemmShape<64, 128, 32>, cutlass::gemm::Gemm...         0.00%       0.000us         0.00%       0.000us       0.000us     519.196us        10.32%     519.196us      22.574us            23  
+void (anonymous namespace)::dwconv2_k<1, 3, 2>(__half const*, __half const*, __half con...         0.00%       0.000us         0.00%       0.000us       0.000us     235.231us         4.68%     235.231us       9.047us            26  
+void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::nati...         0.00%       0.000us         0.00%       0.000us       0.000us     230.013us         4.57%     230.013us      11.501us            20  
+void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::nati...         0.00%       0.000us         0.00%       0.000us       0.000us     208.671us         4.15%     208.671us      23.186us             9  
+void at::native::(anonymous namespace)::upsample_gen2d_aa_out_frame<float, float, at::n...         0.00%       0.000us         0.00%       0.000us       0.000us     171.456us         3.41%     171.456us     171.456us             1  
+void cutlass::Kernel2<cutlass_80_simt_sgemm_128x64_8x5_tn_align1>(cutlass_80_simt_sgemm...         0.00%       0.000us         0.00%       0.000us       0.000us     148.511us         2.95%     148.511us      29.702us             5  
+void at::native::unrolled_elementwise_kernel<at::native::direct_copy_kernel_cuda(at::Te...         0.00%       0.000us         0.00%       0.000us       0.000us     120.352us         2.39%     120.352us      13.372us             9  
+void gemmSN_TN_kernel<float, 128, 16, 2, 4, 8, 9, false, cublasGemvTensorStridedBatched...         0.00%       0.000us         0.00%       0.000us       0.000us     101.920us         2.03%     101.920us       4.633us            22  
+void at::native::(anonymous namespace)::upsample_bilinear2d_out_frame<float, float>(int...         0.00%       0.000us         0.00%       0.000us       0.000us      90.784us         1.81%      90.784us      90.784us             1  
+void stem_direct_kernel<24, float>(float const*, __half const*, __half const*, __half*,...         0.00%       0.000us         0.00%       0.000us       0.000us      78.976us         1.57%      78.976us      78.976us             1  
+------------------------------------------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+Self CPU time total: 4.018ms
+Self CUDA time total: 5.029ms
+
+-- math
+------------------------------------------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+                                                                                      Name    Self CPU %      Self CPU   CPU total %     CPU total  CPU time avg     Self CUDA   Self CUDA %    CUDA total  CUDA time avg    # of Calls  
+------------------------------------------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+void fused_conv_kernel<Fused<cutlass::gemm::GemmShape<128, 64, 32>, cutlass::gemm::Gemm...         0.00%       0.000us         0.00%       0.000us       0.000us       1.064ms        25.27%       1.064ms      32.241us            33  
+void fused_conv_kernel<Fused<cutlass::gemm::GemmShape<64, 128, 32>, cutlass::gemm::Gemm...         0.00%       0.000us         0.00%       0.000us       0.000us     519.837us        12.35%     519.837us      22.602us            23  
+void (anonymous namespace)::dwconv2_k<1, 3, 2>(__half const*, __half const*, __half con...         0.00%       0.000us         0.00%       0.000us       0.000us     235.648us         5.60%     235.648us       9.063us            26  
+void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::nati...         0.00%       0.000us         0.00%       0.000us       0.000us     229.599us         5.45%     229.599us      11.480us            20  
+void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::nati...         0.00%       0.000us         0.00%       0.000us       0.000us     223.488us         5.31%     223.488us      13.968us            16  
+void gemmSN_TN_kernel<float, 128, 16, 2, 4, 8, 9, false, cublasGemvTensorStridedBatched...         0.00%       0.000us         0.00%       0.000us       0.000us     202.881us         4.82%     202.881us       7.514us            27  
+void at::native::(anonymous namespace)::upsample_gen2d_aa_out_frame<float, float, at::n...         0.00%       0.000us         0.00%       0.000us       0.000us     171.295us         4.07%     171.295us     171.295us             1  
+void cutlass::Kernel2<cutlass_80_simt_sgemm_128x64_8x5_tn_align1>(cutlass_80_simt_sgemm...         0.00%       0.000us         0.00%       0.000us       0.000us     149.983us         3.56%     149.983us      29.997us             5  
+void at::native::unrolled_elementwise_kernel<at::native::direct_copy_kernel_cuda(at::Te...         0.00%       0.000us         0.00%       0.000us       0.000us     119.584us         2.84%     119.584us      13.287us             9  
+void at::native::(anonymous namespace)::upsample_bilinear2d_out_frame<float, float>(int...         0.00%       0.000us         0.00%       0.000us       0.000us      91.263us         2.17%      91.263us      91.263us             1  
+void gemmSN_NN_kernel<float, 256, 4, 2, 8, 4, 4, false, cublasGemvTensorStridedBatched<...         0.00%       0.000us         0.00%       0.000us       0.000us      83.295us         1.98%      83.295us      16.659us             5  
+void stem_direct_kernel<24, float>(float const*, __half const*, __half const*, __half*,...         0.00%       0.000us         0.00%       0.000us       0.000us      79.039us         1.88%      79.039us      79.039us             1  
+------------------------------------------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+Self CPU time total: 4.178ms
+Self CUDA time total: 4.210ms
+
+### sam2.1-hiera-tiny args [(3, 1024, 1024)] {'input_points': [[511.5, 511.5]], 'input_labels': [1]}
+sdpa 11.742 ms
+math 10.955 ms
+sdpa 11.813 ms
+math 10.995 ms
+USDT:2026-12-04 20:58:56 336783:336783 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 20:58:56 336783:336783 SyncActivityProfilerHandler.cpp:46] profiler_stop
+USDT:2026-12-04 20:58:56 336783:336783 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 20:58:56 336783:336783 SyncActivityProfilerHandler.cpp:46] profiler_stop
+-- sdpa
+------------------------------------------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+                                                                                      Name    Self CPU %      Self CPU   CPU total %     CPU total  CPU time avg     Self CUDA   Self CUDA %    CUDA total  CUDA time avg    # of Calls  
+------------------------------------------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+void fused_gemm_kernel<FusedGemm<cutlass::gemm::GemmShape<128, 128, 32>, cutlass::gemm:...         0.00%       0.000us         0.00%       0.000us       0.000us       2.735ms        23.92%       2.735ms      73.912us            37  
+void pytorch_flash::flash_fwd_kernel<Flash_fwd_kernel_traits<96, 128, 64, 4, false, fal...         0.00%       0.000us         0.00%       0.000us       0.000us       1.872ms        16.38%       1.872ms     624.030us             3  
+void fused_gemm_kernel<FusedGemm<cutlass::gemm::GemmShape<128, 64, 32>, cutlass::gemm::...         0.00%       0.000us         0.00%       0.000us       0.000us       1.548ms        13.54%       1.548ms      91.042us            17  
+fmha_cutlassF_f32_aligned_64x64_rf_sm80(PyTorchMemEffAttention::AttentionKernel<float, ...         0.00%       0.000us         0.00%       0.000us       0.000us       1.121ms         9.81%       1.121ms     160.178us             7  
+void pytorch_flash::flash_fwd_kernel<Flash_fwd_kernel_traits<96, 128, 64, 4, false, fal...         0.00%       0.000us         0.00%       0.000us       0.000us       1.028ms         8.99%       1.028ms     114.201us             9  
+void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::nati...         0.00%       0.000us         0.00%       0.000us       0.000us     441.471us         3.86%     441.471us      18.395us            24  
+void at::native::reduce_kernel<128, 4, at::native::ReduceOp<c10::Half, at::native::func...         0.00%       0.000us         0.00%       0.000us       0.000us     256.928us         2.25%     256.928us      42.821us             6  
+void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::nati...         0.00%       0.000us         0.00%       0.000us       0.000us     233.824us         2.05%     233.824us      11.691us            20  
+void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::nati...         0.00%       0.000us         0.00%       0.000us       0.000us     206.815us         1.81%     206.815us      22.979us             9  
+                                                                               sr_norm8_v1         0.00%       0.000us         0.00%       0.000us       0.000us     192.286us         1.68%     192.286us      27.469us             7  
+                                                                               sr_norm8_v2         0.00%       0.000us         0.00%       0.000us       0.000us     177.407us         1.55%     177.407us      12.672us            14  
+void at::native::(anonymous namespace)::upsample_gen2d_aa_out_frame<float, float, at::n...         0.00%       0.000us         0.00%       0.000us       0.000us     173.695us         1.52%     173.695us     173.695us             1  
+------------------------------------------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+Self CPU time total: 4.255ms
+Self CUDA time total: 11.431ms
+
+-- math
+------------------------------------------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+                                                                                      Name    Self CPU %      Self CPU   CPU total %     CPU total  CPU time avg     Self CUDA   Self CUDA %    CUDA total  CUDA time avg    # of Calls  
+------------------------------------------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+void fused_gemm_kernel<FusedGemm<cutlass::gemm::GemmShape<128, 128, 32>, cutlass::gemm:...         0.00%       0.000us         0.00%       0.000us       0.000us       2.699ms        25.83%       2.699ms      72.955us            37  
+void pytorch_flash::flash_fwd_kernel<Flash_fwd_kernel_traits<96, 128, 64, 4, false, fal...         0.00%       0.000us         0.00%       0.000us       0.000us       1.845ms        17.65%       1.845ms     615.058us             3  
+void fused_gemm_kernel<FusedGemm<cutlass::gemm::GemmShape<128, 64, 32>, cutlass::gemm::...         0.00%       0.000us         0.00%       0.000us       0.000us       1.532ms        14.66%       1.532ms      90.130us            17  
+void pytorch_flash::flash_fwd_kernel<Flash_fwd_kernel_traits<96, 128, 64, 4, false, fal...         0.00%       0.000us         0.00%       0.000us       0.000us       1.017ms         9.73%       1.017ms     112.984us             9  
+void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::nati...         0.00%       0.000us         0.00%       0.000us       0.000us     436.704us         4.18%     436.704us      18.196us            24  
+void at::native::reduce_kernel<128, 4, at::native::ReduceOp<c10::Half, at::native::func...         0.00%       0.000us         0.00%       0.000us       0.000us     252.927us         2.42%     252.927us      42.154us             6  
+void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::nati...         0.00%       0.000us         0.00%       0.000us       0.000us     229.247us         2.19%     229.247us      11.462us            20  
+void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::nati...         0.00%       0.000us         0.00%       0.000us       0.000us     218.716us         2.09%     218.716us      13.670us            16  
+void gemmSN_TN_kernel<float, 128, 16, 2, 4, 8, 9, false, cublasGemvTensorStridedBatched...         0.00%       0.000us         0.00%       0.000us       0.000us     201.501us         1.93%     201.501us       7.463us            27  
+                                                                               sr_norm8_v1         0.00%       0.000us         0.00%       0.000us       0.000us     188.701us         1.81%     188.701us      26.957us             7  
+                                                                               sr_norm8_v2         0.00%       0.000us         0.00%       0.000us       0.000us     175.584us         1.68%     175.584us      12.542us            14  
+void at::native::(anonymous namespace)::upsample_gen2d_aa_out_frame<float, float, at::n...         0.00%       0.000us         0.00%       0.000us       0.000us     171.551us         1.64%     171.551us     171.551us             1  
+------------------------------------------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+Self CPU time total: 2.930ms
+Self CUDA time total: 10.452ms
+
+rc=0

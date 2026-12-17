@@ -1,0 +1,3 @@
+## q162 bb493c301 2026-12-05T01:27:56Z
+inspyrenet v0: start 0 loaded 207 after-warm 283 MiB, call peaks [1075, 1075, 1075, 1075, 1075], reserved 1528, cache None
+inspyrenet v3: start 259 loaded 468 after-warm 484 MiB, call peaks [1276, 1276, 1276, 1276, 1276], reserved 1756, cache None

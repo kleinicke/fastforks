@@ -37,20 +37,18 @@ from fastforks._core.deferred_init import skipped_init
 from fastforks._core.half import fp16_accumulate
 from fastforks._core.patch import override
 from fastforks._core.upload import device_tensor
-from fastforks.kernels import depthsplat_corr, knn_attention
-from fastforks.multiview._runner import Forward, Runner, f64, invert
+from fastforks.kernels import cudnn_hacc, depthsplat_corr, knn_attention
+from fastforks.multiview._runner import Forward, Runner, f64, invert, matrix_quaternion, quaternion_product
 from fastforks.multiview._weights import assign_inference_weights
 from fastforks.multiview.models.depthsplat.model import (
     _chunked_cost_volume,
     _fused_cost_volume,
-    _hacc_convs,
-    matrix_quaternion,
     normalized_intrinsics,
-    quaternion_product,
 )
 from fastforks.shared import mlx_wrap
 from fastforks.shared.depth_anything_v2 import use_fast_vit
 
+from .neighbours import compiled_neighbours, neighbours
 from .net.mv_unimatch import MultiViewUniMatch
 from .net.point_transformer import (
     CHUNK,
@@ -60,6 +58,7 @@ from .net.point_transformer import (
     PlainPointTransformer,
     PointLinearWrapper,
     TransformerBlock,
+    knn_query,
 )
 from .net.resnet import ResNetFeatureWarpper
 from .params import SH, Params, network_size
@@ -524,12 +523,25 @@ class _Base(_Common):
             return self.net(x, k, c2w, near, far, iters)
 
 
+def _portable_knn(k: int, points: torch.Tensor) -> torch.Tensor:
+    """Keep the original small-cloud, tracing and export paths."""
+    if torch.compiler.is_exporting() or torch.jit.is_tracing() or len(points) < 4096:
+        return knn_query(k, points)
+    if torch.compiler.is_compiling():
+        return compiled_neighbours(k, points)
+    return neighbours(k, points)
+
+
 class Portable(_Base):
     """Plain PyTorch: float32 = upstream modules; float16 (CUDA) = fp16 weights under autocast."""
 
     def __init__(self, ctx: Context) -> None:  # noqa: D107
         super().__init__(ctx)
         override(self.net.depth_predictor, _chunked_cost_volume, "cost_volume")
+        if ctx.device.type == "cuda":
+            for m in self.net.modules():
+                if isinstance(m, PlainPointTransformer):
+                    m.knn = _portable_knn  # ty: ignore[invalid-assignment]
 
     def module(self) -> torch.nn.Module:
         """The network with its input handling: the runner's inputs -> the maps and Gaussians of `__call__`."""
@@ -579,7 +591,7 @@ class Kernels(_Base):
 
     def __init__(self, ctx: Context) -> None:  # noqa: D107
         super().__init__(ctx)
-        from fastforks.kernels import cudnn_hacc, fastbb, gsraster  # noqa: PLC0415 - kernels only
+        from fastforks.kernels import fastbb, gsraster  # noqa: PLC0415 - kernels only
 
         fastbb.load(ctx.device)
         cudnn_hacc.load(ctx.device)
@@ -598,7 +610,7 @@ class Kernels(_Base):
         depthsplat_corr.load(ctx.device)
         override(self.net.depth_predictor, _fused_cost_volume, "cost_volume")
         use_fast_vit(self.net.depth_predictor.pretrained)
-        if _hacc_convs(self.net) == 0:
+        if cudnn_hacc.route_convs(self.net) == 0:
             msg = "ReSplat kernels: no conv routed through cudnn_hacc"
             raise RuntimeError(msg)
 

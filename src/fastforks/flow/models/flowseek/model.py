@@ -11,13 +11,14 @@ import torch.nn.functional as F
 from fastforks._core.checkpoint import check_fits
 from fastforks._core.half import half_weights
 from fastforks._core.patch import override
+from fastforks.flow._raft import BasicBlock, BasicUpdateBlock, ConvNextBlock, ResNetFPN
 from fastforks.flow._runner import Forward, Runner
 from fastforks.kernels import cudnn_hacc, dpt_fused, dw_conv, flow_upsample, flowseek_corr, raft_flow
 from fastforks.shared import cnn_kernels, mlx_wrap
 from fastforks.shared.cnn_kernels import fold_bn
 from fastforks.shared.depth_anything_v2 import sdpa_attention, use_fast_vit
 
-from .net import BasicBlock, BasicUpdateBlock, ConvNextBlock, FlowSeek, ResNetFPN
+from .net import FlowSeek
 from .params import Params
 
 if TYPE_CHECKING:
@@ -48,6 +49,7 @@ class Portable(Runner):
         # fused attention, upstream's maths (1080x1920 kernels 146.4 -> 135.6 ms; results/kgap_trt/flowseek_vit)
         sdpa_attention(self.net.dav2)
         self.net.fp16 = ctx.dtype == "float16"
+        self.net.corr = ctx.params.corr
         self.net.eval().to(ctx.device)
         if ctx.device.type == "cuda" and self.net.fp16:
             # channels-last weights: cuDNN's fp16 kernels skip the NCHW<->NHWC conversion around each conv
@@ -100,7 +102,7 @@ def _refine_fused(block: ConvNextBlock, image: torch.Tensor) -> torch.Tensor:
     are one launch.
     """
     f = _FUSED[0]
-    ln_w, ln_b, gamma, w_rsc = block._fused  # noqa: SLF001 - fp16 LayerNorm parameters, fp32 layer scale, [7, 7, C]  # ty: ignore[not-iterable]
+    ln_w, ln_b, gamma, w_rsc = block._fused  # noqa: SLF001 - fp16 LayerNorm parameters, fp32 layer scale, [7, 7, C]
     x = image if image.dtype == torch.float16 else image.half()
     x = x.contiguous(memory_format=torch.channels_last)
     b, c, h, w = x.shape
@@ -135,20 +137,6 @@ def _update_half(
         x[:, :d] = net
         net = blk(x)
     return net
-
-
-def _hacc_conv(conv: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
-    """`Conv2d` with fp16 accumulation (cuDNN half-compute plan), fp16 in and out, the bias in the epilogue."""
-    x = x if x.dtype == torch.float16 else x.half()
-    return cudnn_hacc.conv_half_acc(
-        x,
-        conv.weight,
-        conv.bias,
-        conv.padding,  # ty: ignore[invalid-argument-type]
-        conv.stride,
-        conv.dilation,
-        fuse_bias=True,
-    )
 
 
 def _basic_block(block: BasicBlock, x: torch.Tensor) -> torch.Tensor:
@@ -211,14 +199,14 @@ def _fold_batchnorms(net: torch.nn.Module) -> None:
     for m in net.modules():
         if isinstance(m, ResNetFPN):
             fold_bn(m.conv1, m.bn1)
-            m.bn1 = torch.nn.Identity()  # ty: ignore[invalid-assignment]
+            m.bn1 = torch.nn.Identity()
         elif isinstance(m, BasicBlock):
             fold_bn(m.conv1, m.bn1)
             fold_bn(m.conv2, m.bn2)
-            m.bn1 = m.bn2 = torch.nn.Identity()  # ty: ignore[invalid-assignment]
+            m.bn1 = m.bn2 = torch.nn.Identity()
             if m.downsample is not None:
-                fold_bn(m.downsample[0], m.bn3)  # ty: ignore[not-subscriptable]
-                m.bn3 = torch.nn.Identity()  # ty: ignore[invalid-assignment]
+                fold_bn(m.downsample[0], m.bn3)
+                m.bn3 = torch.nn.Identity()
 
 
 class Kernels(Portable):
@@ -235,7 +223,7 @@ class Kernels(Portable):
         cudnn_hacc.load(ctx.device)
         for m in self.net.modules():
             if isinstance(m, torch.nn.Conv2d) and m.kernel_size == (3, 3):
-                override(m, _hacc_conv)
+                override(m, cudnn_hacc.module_conv_fused_bias)
         libs = ctx.card.kernel_libs_on(ctx.device)
         if "fvm_conv" in libs:  # conv + bias + ReLU in one launch
             _use_fvm(self.net, ctx.device, cutlass="cutlass_conv" in libs)
@@ -246,13 +234,13 @@ class Kernels(Portable):
         if "dw_conv" in libs:  # 7 x 7 depthwise conv + LayerNorm in one launch (results/kgap_trt/flowseek_dwln)
             dw_conv.load(ctx.device)
         for block in self.net.update_block.refine:
-            if block.pwconv1.in_features % 8 == 0 and block.pwconv1.out_features % 8 == 0:  # ty: ignore[unresolved-attribute, unsupported-operator]
-                dw = block.dwconv.weight.detach()  # ty: ignore[call-non-callable, unresolved-attribute]
-                fits = "dw_conv" in libs and dw.shape[0] in dw_conv.LN_CHANNELS and block.dwconv.bias is not None  # ty: ignore[unresolved-attribute]
-                block._fused = (  # noqa: SLF001  # ty: ignore[invalid-assignment]
-                    block.norm.weight.detach().half(),  # ty: ignore[call-non-callable, unresolved-attribute]
-                    block.norm.bias.detach().half(),  # ty: ignore[call-non-callable, unresolved-attribute]
-                    block.gamma.detach().float().contiguous(),  # ty: ignore[call-non-callable]
+            if block.pwconv1.in_features % 8 == 0 and block.pwconv1.out_features % 8 == 0:
+                dw = block.dwconv.weight.detach()
+                fits = "dw_conv" in libs and dw.shape[0] in dw_conv.LN_CHANNELS and block.dwconv.bias is not None
+                block._fused = (  # noqa: SLF001
+                    block.norm.weight.detach().half(),
+                    block.norm.bias.detach().half(),
+                    block.gamma.detach().float().contiguous(),
                     dw[:, 0].permute(1, 2, 0).half().contiguous() if fits else None,
                 )
                 override(block, _refine_fused)

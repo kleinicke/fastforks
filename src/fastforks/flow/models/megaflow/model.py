@@ -27,14 +27,15 @@ from torch import nn
 
 from fastforks._core.checkpoint import check_fits, load_strict
 from fastforks._core.half import fp16_accumulate
-from fastforks._core.patch import is_base, override
+from fastforks._core.patch import override
 from fastforks._core.sampling import grid_sample
 from fastforks._core.upload import device_tensor
+from fastforks.flow._raft import coords_grid
 from fastforks.flow._runner import Forward, Runner
 from fastforks.kernels import vggt_rotary
 from fastforks.shared import mlx_wrap
 from fastforks.shared.depth_anything_v2 import FastViT, vit_large
-from fastforks.shared.qk_affine import cached_qk_affine, norm_rotate
+from fastforks.shared.qk_affine import cached_qk_affine, norm_rotate, qk_rotate
 
 from .net.megaflow import MegaFlow, slice_expand_and_flatten
 from .net.model_utils import create_uv_grid, position_grid_to_embed, upsample_flow_with_mask
@@ -68,32 +69,12 @@ def _net(ctx: Context) -> MegaFlow:
     return net.eval().requires_grad_(requires_grad=False).to(ctx.device)
 
 
-@functools.cache
-def _swap_index(device: torch.device) -> torch.Tensor:
-    return torch.tensor([*range(16, 32), *range(16), *range(48, 64), *range(32, 48)], device=device)
-
-
-def _swap(t: torch.Tensor) -> torch.Tensor:
-    """Swap the two 16-wide quarters inside each 32-wide RoPE half of the last (64) dim."""
-    return t.index_select(-1, _swap_index(t.device))
-
-
 def _pos_embed(self: nn.Module, x: torch.Tensor, W: int, H: int, ratio: float = 0.1) -> torch.Tensor:  # noqa: N803 - upstream names
     """Upstream `FlowFeature._apply_pos_embed` with the table in fp32 and the sum in `x`'s dtype (upstream promotes)."""
     del self
     pe = create_uv_grid(x.shape[-1], x.shape[-2], aspect_ratio=W / H, dtype=torch.float32, device=x.device)
     pe = position_grid_to_embed(pe, x.shape[1]) * ratio
     return x + pe.permute(2, 0, 1)[None].to(x.dtype)
-
-
-def _grid(b: int, h: int, w: int, device: torch.device) -> torch.Tensor:
-    """Pixel coordinates `[B, 2, H, W]` (x, y), fp32."""
-    y, x = torch.meshgrid(
-        torch.arange(h, device=device, dtype=torch.float32),
-        torch.arange(w, device=device, dtype=torch.float32),
-        indexing="ij",
-    )
-    return torch.stack([x, y])[None].expand(b, -1, -1, -1)
 
 
 def global_flow(f0: torch.Tensor, f1: torch.Tensor) -> torch.Tensor:
@@ -105,7 +86,7 @@ def global_flow(f0: torch.Tensor, f1: torch.Tensor) -> torch.Tensor:
     b, _, h, w = f0.shape
     q = f0.flatten(2).transpose(1, 2).float()[:, None]
     k = f1.flatten(2).transpose(1, 2).float()[:, None]
-    g = _grid(1, h, w, f0.device)[0].flatten(1).t()  # [HW, 2]
+    g = coords_grid(1, h, w, f0.device)[0].flatten(1).t()  # [HW, 2]
     g = g - device_tensor([(w - 1) / 2, (h - 1) / 2], device=g.device)
     v = F.pad(g, (0, 6))[None, None].expand(b, 1, -1, -1)
     o = F.scaled_dot_product_attention(q, k, v)[:, 0, :, :2]  # default scale 1 / sqrt(C), as upstream
@@ -126,7 +107,7 @@ def local_corr(f0: torch.Tensor, f1: torch.Tensor, flow: torch.Tensor) -> torch.
     windows at a time instead of the whole `[B, C, HW, 81]` tensor.
     """
     b, c, h, w = f0.shape
-    xy = (_grid(b, h, w, flow.device) + flow.float()).flatten(2).transpose(1, 2)  # [B, HW, 2]
+    xy = (coords_grid(b, h, w, flow.device) + flow.float()).flatten(2).transpose(1, 2)  # [B, HW, 2]
     norm = device_tensor([2 / (w - 1), 2 / (h - 1)], device=flow.device)
     win = _window(flow.device)
     f1f = f1.float()
@@ -210,13 +191,7 @@ class _Fast(Runner):
         sin = torch.cat([F.embedding(q[..., 0], sc), F.embedding(q[..., 1], sc)], -1) * sgn
         return cos[:, :, None, None], sin[:, :, None, None]
 
-    @staticmethod
-    def rotate(
-        norm: torch.Tensor, weight: torch.Tensor, bias: torch.Tensor, cosine: torch.Tensor, sine: torch.Tensor
-    ) -> torch.Tensor:
-        """Apply the query and key norm affine and rotate with the cached spatial tables."""
-        y = torch.addcmul(bias * cosine, _swap(bias), sine)
-        return torch.addcmul(y, norm, weight * cosine).addcmul_(_swap(norm), _swap(weight) * sine)
+    rotate = staticmethod(qk_rotate)
 
     def block(self, blk: Any, x: torch.Tensor, tab: tuple[torch.Tensor, torch.Tensor]) -> torch.Tensor:  # noqa: ANN401 - vendored Block
         """One aggregator block: q/k LayerNorm + RoPE as `n*(w*cos) + swap(n)*(swap(w)*sin) + (b*cos + swap(b)*sin)`."""
@@ -337,25 +312,7 @@ class Portable(_Fast):
         return Forward(self.net, lambda _net, image1, image2: self.forward(image1, image2))
 
 
-class _PatchEmbed(FastViT):
-    """The shared fast DINOv2 path with upstream's position interpolation (`size=` instead of `scale_factor=`)."""
-
-    def interpolate_pos(self, h0: int, w0: int) -> torch.Tensor:
-        """Upstream `interpolate_pos_encoding` (interpolate_offset 0: output size), fp32."""
-        vit, pe = self.vit, self.pos_fp32.to(self.vit.pos_embed.device)
-        m = int(math.sqrt(pe.shape[1] - 1))
-        if m * m == h0 * w0 and h0 == w0:
-            return pe
-        p = F.interpolate(
-            pe[:, 1:].reshape(1, m, m, -1).permute(0, 3, 1, 2),
-            size=(h0, w0),
-            mode="bicubic",
-            antialias=vit.interpolate_antialias,
-        )
-        return torch.cat([pe[:, :1], p.permute(0, 2, 3, 1).flatten(1, 2)], 1)
-
-
-def _fast_patch_embed(pe: nn.Module, attn: str) -> _PatchEmbed:
+def _fast_patch_embed(pe: nn.Module, attn: str) -> FastViT:
     """The aggregator's DINOv2 (ViT-L/14, 4 registers) rebuilt as the shared ViT -> fast fp16 path (`fastbb` flash)."""
     with torch.device("meta"):
         vit = vit_large(
@@ -368,31 +325,7 @@ def _fast_patch_embed(pe: nn.Module, attn: str) -> _PatchEmbed:
             init_values=1.0,
         )
     vit.load_state_dict(pe.state_dict(), strict=True, assign=True)
-    return _PatchEmbed(vit.eval(), attn, None)
-
-
-def _hacc_forward(self: nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
-    from fastforks.kernels.cudnn_hacc import conv_half_acc  # noqa: PLC0415 - kernels only
-
-    return conv_half_acc(x.half(), self.weight, self.bias, list(self.padding), list(self.stride))  # ty: ignore
-
-
-def _hacc_convs(module: nn.Module) -> int:
-    """Route every fp16 Conv2d (groups 1, dilation 1, zero padding) through cuDNN fp16-accumulate convs."""
-    n = 0
-    for m in module.modules():
-        if (
-            is_base(m, nn.Conv2d)
-            and m.groups == 1
-            and m.dilation == (1, 1)
-            and m.padding_mode == "zeros"
-            and not isinstance(m.padding, str)
-            and m.weight.dtype == torch.float16
-        ):
-            m.weight.data = m.weight.data.contiguous(memory_format=torch.channels_last)
-            override(m, _hacc_forward)
-            n += 1
-    return n
+    return FastViT(vit.eval(), attn, None)
 
 
 def _kernel_lookup(k: CubinModule, f0: torch.Tensor, f1: torch.Tensor) -> Callable[[torch.Tensor], torch.Tensor]:
@@ -401,30 +334,9 @@ def _kernel_lookup(k: CubinModule, f0: torch.Tensor, f1: torch.Tensor) -> Callab
     fp16 features, fp32 sums and bilinear weights (zero outside, as upstream's grid_sample); the window is written in
     fp16 in the kernel's channel order (x offset major), which the transposed `convc1` input channels absorb.
     """
-    a, o = (f.half().permute(0, 2, 3, 1).contiguous() for f in (f0, f1))
-    b, h, w, c = a.shape
-    side = (2 * RADIUS + 1) ** 2
+    from fastforks.kernels.raft_flow import single_level_lookup  # noqa: PLC0415 - kernels only
 
-    def lookup(flow: torch.Tensor) -> torch.Tensor:
-        coords = (_grid(b, h, w, flow.device) + flow).permute(0, 2, 3, 1).contiguous()
-        out = torch.empty(b, h, w, side, dtype=torch.float16, device=flow.device)
-        for i in range(b):  # one warp per pixel, 8 warps per block
-            k.launch(
-                "corr_lookup_c128_r4_l1",
-                (-(-h * w // 8), 1, 1),
-                (256, 1, 1),
-                a[i],
-                o[i],
-                h,
-                w,
-                coords[i],
-                out[i],
-                side,
-                1 / math.sqrt(c),
-            )
-        return out.permute(0, 3, 1, 2)  # channels-last NCHW view
-
-    return lookup
+    return single_level_lookup(k, f0, f1)
 
 
 class Kernels(_Fast):
@@ -446,7 +358,7 @@ class Kernels(_Fast):
         net: Any = self.net
         self.patch_embed = _fast_patch_embed(net.patch_embed, "hh")
         net.patch_embed = nn.Identity().eval()  # the fast copy owns the weights now
-        if sum(_hacc_convs(m) for m in (net.flow_head, net.backbone)) == 0:
+        if sum(cudnn_hacc.route_convs(m) for m in (net.flow_head, net.backbone)) == 0:
             msg = "MegaFlow kernels: no conv routed through cudnn_hacc"
             raise RuntimeError(msg)
         c1 = net.refine.encoder.convc1  # the kernel's window is x-offset major: transpose the input channels

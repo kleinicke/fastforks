@@ -299,6 +299,43 @@ def test_stamp_detects_changes(tmp_path, monkeypatch):
         locate(spec_for(b"z"), group="fam", env_var=ENV)
 
 
+def _replace_preserving_mtime(path):
+    st = path.stat()
+    other = path.with_suffix(".next")
+    other.write_bytes(b"bad!")
+    os.utime(other, ns=(st.st_atime_ns, st.st_mtime_ns))
+    other.replace(path)
+
+
+def test_same_size_replacement_preserving_mtime_needs_hash(tmp_path):
+    path = tmp_path / "weights"
+    path.write_bytes(b"good")
+    spec = spec_for(b"good")
+    files.verify(path, spec)
+    assert files.stamped(path, spec)
+    _replace_preserving_mtime(path)
+    assert not files.stamped(path, spec)
+    with pytest.raises(WeightsHashError, match="SHA-256"):
+        files.verify(path, spec)
+
+
+def test_replacement_during_hash_does_not_inherit_stamp(tmp_path, monkeypatch):
+    path = tmp_path / "weights"
+    path.write_bytes(b"good")
+    spec = spec_for(b"good")
+    original = files.sha256_of
+
+    def replace_after_read(p):
+        digest = original(p)
+        _replace_preserving_mtime(p)
+        return digest
+
+    monkeypatch.setattr(files, "sha256_of", replace_after_read)
+    with pytest.raises(WeightsHashError, match="changed during"):
+        files.verify(path, spec)
+    assert not files.stamped(path, spec)
+
+
 def test_blob_path_rejects_non_hex():
     with pytest.raises(ValueError, match="hex"):
         files.blob_path("../../etc")

@@ -13,7 +13,7 @@ import logging
 import os
 import threading
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal, Self, TypeAlias, cast
+from typing import TYPE_CHECKING, Any, Literal, TypeAlias, cast
 
 import numpy as np
 
@@ -38,6 +38,7 @@ if TYPE_CHECKING:
 
     import torch
 
+    from fastforks._core.compat import Self
     from fastforks._core.model import Backend
     from fastforks.stereo._api import StereoModel
 else:
@@ -695,6 +696,14 @@ class StereoResult(PairViews):
     error: Exception | None = None
     existing: bool = False
     _by_view: Mapping[str, StereoView] | None = dataclasses.field(default=None, repr=False, kw_only=True)
+
+    def _tensors(self) -> dict[str, Any]:
+        """Expose every computed view to the same output checks as single-image results."""
+        return {
+            f"{side}.{key}": value
+            for side, view in (self._by_view or {}).items()
+            for key, value in view._tensors().items()  # noqa: SLF001 - shared output mixin
+        }
 
 
 StereoResult.__repr__ = short_repr  # as every result: tensor shapes, no None fields

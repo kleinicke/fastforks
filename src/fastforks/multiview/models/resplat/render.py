@@ -4,8 +4,9 @@
 ReSplat renders its input views to refine the Gaussians (`rasterize_mode="antialiased"`, `eps2d=0.1`, covariances
 given, SH colours, no background). This follows gsplat's CUDA kernels: EWA projection with the Jacobian clamped to
 1.3 x the field of view, a 0.1 px blur with opacity compensation, the opacity-aware 3.33 sigma bounding box, depth
-order inside 16 x 16 tiles, and per pixel `alpha = min(0.99, o exp(-sigma))` (skipped below 1 / 255) composited front
-to back until the transmittance would fall to 1e-4. All tiles are composited at once, `CHUNK` Gaussians per step.
+order inside tiles (16 x 16, subdivided on CUDA), and per pixel `alpha = min(0.99, o exp(-sigma))` (skipped below
+1 / 255) composited front to back until the transmittance would fall to 1e-4. Each step handles up to `CHUNK`
+Gaussians per tile.
 """
 
 from __future__ import annotations
@@ -20,7 +21,7 @@ from fastforks.multiview._runner import invert
 from .harmonics import basis
 
 TILE = 16  # fixed: gsplat's tile size
-CHUNK = 64  # Gaussians per tile composited per step (memory: tiles x 256 x CHUNK floats)
+CHUNK = 64  # Gaussians per tile composited per step (memory: tiles x pixels x CHUNK floats)
 EPS2D = 0.1  # fixed: upstream's eps2d
 ALPHA_MIN = 1 / 255  # fixed: gsplat ALPHA_THRESHOLD
 ALPHA_MAX = 0.99  # fixed: gsplat MAX_ALPHA
@@ -71,29 +72,36 @@ def _project(
 
 
 def _composite_into(
-    sigma: torch.Tensor,
+    pixels: torch.Tensor,
+    centres: torch.Tensor,
+    conic: torch.Tensor,
     opacity: torch.Tensor,
     colour: torch.Tensor,
     current: torch.Tensor,
-    done: torch.Tensor,
     image: torch.Tensor,
 ) -> None:
     """Composite one tile chunk, reusing owned scratch tensors on CUDA inference."""
+    dx = pixels[:, :, None, 0] - centres[:, None, :, 0]
+    dy = pixels[:, :, None, 1] - centres[:, None, :, 1]
+    sigma = (conic[:, None, :, 1] * dx).mul_(dy)
+    dx.square_().mul_(conic[:, None, :, 0])
+    dy.square_().mul_(conic[:, None, :, 2])
+    sigma.add_(dx.add_(dy).mul_(0.5))
+    del dx, dy
     rejected = sigma < 0
     alpha = sigma.neg_().exp_().mul_(opacity).clamp_max_(ALPHA_MAX)
     alpha.masked_fill_(rejected.logical_or_(alpha < ALPHA_MIN), 0.0)
     del rejected
-    one_minus = 1 - alpha
-    trans = torch.cumprod(one_minus, -1).mul_(current[..., None])
-    valid = (trans > T_MIN) & ~done[..., None]
-    before = torch.cat((current[..., None], trans[..., :-1]), -1)
-    done |= trans[..., -1] <= T_MIN
-    del trans
-    rejected = valid.logical_not_()
-    weights = before.mul_(alpha).masked_fill_(rejected, 0.0)
+    # Scan over Gaussians with consecutive pixels on consecutive threads. Include the incoming
+    # transmittance so the same scan supplies the exclusive weights and the next chunk's state.
+    factors = torch.cat((current[None], (1 - alpha).movedim(-1, 0)), 0)
+    trans = factors.cumprod(0)
+    del factors
+    current.copy_(trans[-1])
+    # Each factor is in [0, 1]. A pixel past the threshold stays there across later chunks.
+    weights = alpha.mul_(trans[:-1].movedim(0, -1))
+    weights.masked_fill_(trans[1:].movedim(0, -1) <= T_MIN, 0.0)
     image += weights @ colour
-    one_minus.masked_fill_(rejected, 1.0)
-    current.copy_(one_minus.prod(-1) * current)
 
 
 def render(  # noqa: PLR0915 - one tile pass per view
@@ -110,13 +118,15 @@ def render(  # noqa: PLR0915 - one tile pass per view
     cov = cov + cov.transpose(1, 2) - torch.diag_embed(cov.diagonal(dim1=1, dim2=2))  # gsplat reads the upper triangle
     sh = harmonics.float()
     w2c = invert(c2w.float())
-    tw, th = (w + TILE - 1) // TILE, (h + TILE - 1) // TILE
     dev = means.device
     reuse = means.is_cuda and not (torch.compiler.is_compiling() or torch.jit.is_tracing() or torch.is_grad_enabled())
-    py, px = torch.meshgrid(torch.arange(TILE, device=dev), torch.arange(TILE, device=dev), indexing="ij")
-    local = torch.stack((px, py), -1).view(1, TILE * TILE, 2).float()
+    # Smaller bins reduce wasted pixel evaluations on narrow projected Gaussians.
+    tile_size = 4 if reuse else TILE
+    tw, th = (w + tile_size - 1) // tile_size, (h + tile_size - 1) // tile_size
+    py, px = torch.meshgrid(torch.arange(tile_size, device=dev), torch.arange(tile_size, device=dev), indexing="ij")
+    local = torch.stack((px, py), -1).view(1, tile_size * tile_size, 2).float()
     origin = torch.stack(torch.meshgrid(torch.arange(th, device=dev), torch.arange(tw, device=dev), indexing="ij"), -1)
-    pix = origin.view(-1, 1, 2).flip(-1).float() * TILE + local + 0.5  # [tiles, 256, 2] pixel centres (x, y)
+    pix = origin.view(-1, 1, 2).flip(-1).float() * tile_size + local + 0.5  # [tiles, pixels, 2] pixel centres (x, y)
     out = []
     for v in range(c2w.shape[0]):
         k = k_norm[v].float() * device_tensor((w, h, 1.0), device=dev)[:, None]
@@ -124,8 +134,8 @@ def render(  # noqa: PLR0915 - one tile pass per view
         d = means[ids] - c2w[v, :3, 3].float()
         col = (sh[ids] @ sh_basis(d / d.norm(dim=-1, keepdim=True))[..., None])[..., 0].add(0.5).clamp_min(0)
         # tiles touched by every Gaussian (gsplat isect_tiles), in front-to-back order, then grouped by tile
-        lo = ((m2 - rad) / TILE).floor().clamp(min=0)
-        hi = ((m2 + rad) / TILE).ceil()
+        lo = ((m2 - rad) / tile_size).floor().clamp(min=0)
+        hi = ((m2 + rad) / tile_size).ceil()
         lo, hi = lo.long(), torch.stack((hi[:, 0].clamp(max=tw), hi[:, 1].clamp(max=th)), -1).long()
         n = (hi - lo).clamp_min(0)
         cnt = n[:, 0] * n[:, 1]
@@ -138,19 +148,25 @@ def render(  # noqa: PLR0915 - one tile pass per view
         g = g[perm]
         per = torch.zeros(tw * th, dtype=torch.long, device=dev).index_add_(0, tile, torch.ones_like(tile))  # bincount
         rank = per.argsort(descending=True, stable=True)
-        pos = torch.arange(total, device=dev) - torch.repeat_interleave(per.cumsum(0) - per, per, output_size=total)
         active = per[rank]
         counts = active.tolist() if reuse else None
+        packed = None
         if counts is None:
             length = int(per.max()) if len(g) else 0
+            pos = torch.arange(total, device=dev) - torch.repeat_interleave(per.cumsum(0) - per, per, output_size=total)
+            slot = torch.empty_like(rank)
+            slot[rank] = torch.arange(len(rank), device=dev)
+            table = torch.full((tw * th, max(length, 1)), len(ids), dtype=torch.long, device=dev)
+            table[slot[tile], pos] = g
         else:
-            # One device transfer per view lets the chunk loop look up counts without synchronizing CUDA.
+            # Keep the sorted pairs packed. Dense tables would allocate the most crowded tile's
+            # entire list for every tile in the image. One transfer gives all active counts.
             counts.reverse()
             length = counts[-1] if counts else 0
-        slot = torch.empty_like(rank)
-        slot[rank] = torch.arange(len(rank), device=dev)
-        table = torch.full((tw * th, max(length, 1)), len(ids), dtype=torch.long, device=dev)
-        table[slot[tile], pos] = g
+            offsets = (per.cumsum(0) - per)[rank, None]
+            cols = torch.arange(CHUNK, device=dev)
+            table = torch.cat((g, g.new_full((1,), len(ids))))
+            packed = counts, offsets, cols
         m2p, conp = torch.cat((m2, m2.new_zeros(1, 2))), torch.cat((conic, conic.new_zeros(1, 3)))
         op, colp = torch.cat((o, o.new_zeros(1))), torch.cat((col, col.new_zeros(1, 3)))  # padding: opacity 0
         p = pix[rank]
@@ -158,19 +174,23 @@ def render(  # noqa: PLR0915 - one tile pass per view
         done = torch.zeros_like(t_cur, dtype=torch.bool)
         img = p.new_zeros(*p.shape[:2], 3)
         for s in range(0, length, CHUNK):
-            nt = int((active > s).sum()) if counts is None else len(counts) - bisect_right(counts, s)
-            gi = table[:nt, s : s + CHUNK]
-            dx = p[:nt, :, None] - m2p[gi][:, None]  # [nt, 256, chunk, 2]
+            if packed is None:
+                nt = int((active > s).sum())
+                gi = table[:nt, s : s + CHUNK]
+            else:
+                counts, offsets, cols = packed
+                nt = len(counts) - bisect_right(counts, s)
+                j = cols[: length - s] + s
+                gi = table[(offsets[:nt] + j).masked_fill_(j >= active[:nt, None], total)]
+            if reuse:
+                _composite_into(p[:nt], m2p[gi], conp[gi], op[gi][:, None], colp[gi], t_cur[:nt], img[:nt])
+                continue
+            dx = p[:nt, :, None] - m2p[gi][:, None]  # [nt, pixels, chunk, 2]
             cn = conp[gi][:, None]
             sigma = (
                 0.5 * (cn[..., 0] * dx[..., 0] ** 2 + cn[..., 2] * dx[..., 1] ** 2)
                 + cn[..., 1] * dx[..., 0] * dx[..., 1]
             )
-            if reuse:
-                del dx, cn
-                _composite_into(sigma, op[gi][:, None], colp[gi], t_cur[:nt], done[:nt], img[:nt])
-                del sigma
-                continue
             alpha = (op[gi][:, None] * torch.exp(-sigma)).clamp_max(ALPHA_MAX)
             alpha = torch.where((sigma < 0) | (alpha < ALPHA_MIN), 0.0, alpha)
             trans = t_cur[:nt, :, None] * torch.cumprod(1 - alpha, -1)
@@ -182,5 +202,9 @@ def render(  # noqa: PLR0915 - one tile pass per view
             done[:nt] |= trans[..., -1] <= T_MIN
         tiles = torch.empty_like(img)
         tiles[rank] = img
-        out.append(tiles.view(th, tw, TILE, TILE, 3).permute(4, 0, 2, 1, 3).reshape(3, th * TILE, tw * TILE)[:, :h, :w])
+        out.append(
+            tiles.view(th, tw, tile_size, tile_size, 3)
+            .permute(4, 0, 2, 1, 3)
+            .reshape(3, th * tile_size, tw * tile_size)[:, :h, :w]
+        )
     return torch.stack(out)

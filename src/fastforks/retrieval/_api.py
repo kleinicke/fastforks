@@ -17,6 +17,8 @@ from fastforks._core.lazy import lazy
 from fastforks._core.linux_graph_defaults import TextBatch
 from fastforks._core.model import Backend
 from fastforks._core.outputs import NumpyOutputs
+from fastforks.shared.ranking import top_k_stable
+from fastforks.shared.unique_indices import unique_edges
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -83,7 +85,7 @@ class RetrievalModel(core.Model):
         Raises:
             InputError: Unsupported or too small image.
         """
-        x = to_rgb_batch(image, self._device)
+        x = to_rgb_batch(image, self._device, keep_uint8=self._runner.uint8_input)
         self._check_size(x)
 
         def run(chunk: torch.Tensor) -> dict[str, torch.Tensor]:
@@ -209,7 +211,7 @@ def _top_k_arrays(q: Any, db: Any, k: int, *, own: bool) -> tuple[np.ndarray, np
         s = q[i : i + rows].astype(np.float32, copy=False) @ db.T
         if own:  # never the query itself
             s[np.arange(s.shape[0]), np.arange(i, i + s.shape[0])] = -np.inf
-        j = np.argsort(-s, axis=1, kind="stable")[:, :k]
+        j = top_k_stable(s, k)
         scores.append(np.take_along_axis(s, j, 1))
         index.append(j.astype(np.int64))
     return np.concatenate(scores), np.concatenate(index)
@@ -280,11 +282,13 @@ def pairs(descriptors: torch.Tensor | RetrievalResult, k: int = 20) -> torch.Ten
     j: Any = top_k(descriptors, None, k)[1]
     if arrays.is_array(j):
         i = np.broadcast_to(np.arange(j.shape[0])[:, None], j.shape)
+        if j.shape[0] <= 1 << 31:
+            keys = np.unique((np.minimum(i, j).astype(np.int64, copy=False) << 32) | np.maximum(i, j))
+            return cast("torch.Tensor", np.stack((keys >> 32, keys & 0xFFFFFFFF), axis=-1))
         edges = np.stack((np.minimum(i, j), np.maximum(i, j)), -1).reshape(-1, 2)
         return cast("torch.Tensor", np.unique(edges, axis=0))
     i = torch.arange(j.shape[0], device=j.device)[:, None].expand_as(j)
-    p = torch.stack((torch.minimum(i, j), torch.maximum(i, j)), -1).reshape(-1, 2)
-    return torch.unique(p, dim=0)
+    return unique_edges(i, j, vertex_count=j.shape[0])
 
 
 def bench_inputs(model: RetrievalModel, size: BenchSize) -> BenchInputs:

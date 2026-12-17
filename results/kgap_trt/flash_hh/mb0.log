@@ -1,0 +1,11 @@
+## 5cdb5b9e3 2026-12-07 00:56:31 NVIDIA GeForce RTX 5060 Ti
+## waft-a1 1080x1920: {('hh', 2, 11521, 6, 64, 1152): 12, ('hh', 1, 8820, 6, 64, 1152): 60}
+## metric3d-vit-large 994x1482: {('hh', 1, 3349, 16, 64, 3072): 24}
+## triposr 512x512: {('hh', 1, 1025, 12, 64, 768): 12, ('hh', 1, 3072, 16, 64, 1024): 16}
+## depth-anything-v2-s 1080x1920: {('hh', 1, 2443, 6, 64, 1152): 12}
+B1 N8160 H6: hh 1329.2 us 76.9 TF/s | sdpa 2262.0 us 45.2 TF/s
+B1 N32640 H6: hh 22238.3 us 73.6 TF/s | sdpa 35494.7 us 46.1 TF/s
+B1 N4096 H12: hh 673.5 us 76.5 TF/s | sdpa 1152.4 us 44.7 TF/s
+B2 N2738 H16: hh 823.7 us 74.6 TF/s | sdpa 1424.1 us 43.1 TF/s
+B1 N16384 H8: hh 7684.2 us 71.5 TF/s | sdpa 12030.7 us 45.7 TF/s
+done

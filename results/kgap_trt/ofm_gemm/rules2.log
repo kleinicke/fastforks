@@ -1,0 +1,81 @@
+...F..............s.....F............................................... [ 51%]
+...................................................................      [100%]
+=================================== FAILURES ===================================
+_________________________ test_flipped_sam_box_raises __________________________
+
+    def test_flipped_sam_box_raises():
+        fake = types.SimpleNamespace(
+            prompts={"points", "boxes", "masks"}, variant=types.SimpleNamespace(ref="sam"), device=torch.device("cpu")
+        )
+        with pytest.raises(InputError, match="x1 >= x0"):
+>           sam.PromptableSegmentationModel._prompts(fake, {"input_boxes": [[50, 10, 20, 40]]})
+
+tests/test_testuser_fixes_1.py:74: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = namespace(prompts={'points', 'masks', 'boxes'}, variant=namespace(ref='sam'), device=device(type='cpu'))
+given = {'input_boxes': [[50, 10, 20, 40]]}
+kinds = {'boxes', 'masks', 'points'}
+
+    def _prompts(
+        self, given: dict[str, PromptLike], kinds: frozenset[str] | None = None
+    ) -> tuple[dict[str, torch.Tensor], bool]:
+        """Prompt arrays as tensors on the device with a leading `P`, and whether the caller passed `P`.
+    
+        `kinds`: the prompt kinds allowed (default: the model's `prompts`).
+    
+        An empty prompt batch (`P = 0`, e.g. `input_boxes` `[0, 4]`) is kept (the call returns an empty result);
+        points with no point per prompt (`[P, 0, 2]`) are dropped, and raise if they were the only prompt.
+        """
+        if not given:
+            msg = "no prompt given: pass input_points + input_labels, input_boxes and / or input_masks (or text)"
+            raise InputError(msg)
+        if ("input_points" in given) != ("input_labels" in given):
+            msg = "input_points and input_labels go together"
+            raise InputError(msg)
+        kinds = kinds or self.prompts
+        out, batched, caller = {}, set(), {}
+        for name, value in given.items():
+            kind, dims, dtype = _PROMPTS[name]
+            if kind not in kinds:
+                msg = f"{self.variant.ref} takes no {kind} prompts (takes: {sorted(kinds)})"
+                raise InputError(msg)
+>           t = self._numeric(name, value, dtype)
+                ^^^^^^^^^^^^^
+E           AttributeError: 'types.SimpleNamespace' object has no attribute '_numeric'
+
+src/fastforks/promptable_segmentation/_api.py:693: AttributeError
+____________________________ test_fork_warning_once ____________________________
+
+caplog = <_pytest.logging.LogCaptureFixture object at 0x7ff8e4f19480>
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7ff8e56eb150>
+
+    def test_fork_warning_once(caplog, monkeypatch):  # TF-3
+        ns = types.SimpleNamespace(
+            _pid=-1,
+            _fork_warned=False,
+            device=torch.device("cpu"),
+            card=types.SimpleNamespace(task="depth"),
+            variant=types.SimpleNamespace(ref="m@1"),
+        )
+        monkeypatch.setattr(torch, "get_num_threads", lambda: 4)
+        with caplog.at_level(logging.WARNING, logger="fastforks.depth"):
+>           Model._warn_if_forked(ns)
+
+tests/test_testuser_fixes_3.py:70: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = namespace(_pid=-1, _fork_warned=False, device=device(type='cpu'), card=namespace(task='depth'), variant=namespace(ref='m@1'))
+
+    def _warn_if_forked(self) -> None:
+        """Once per model: it was loaded in the parent of this `fork()`ed process (TF-3). An MLX model raises."""
+>       if self.backend.device == MLX:
+           ^^^^^^^^^^^^
+E       AttributeError: 'types.SimpleNamespace' object has no attribute 'backend'
+
+src/fastforks/_core/model.py:873: AttributeError
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_testuser_fixes_3.py:25: slow (> 1 s): --slow runs it
+FAILED tests/test_testuser_fixes_1.py::test_flipped_sam_box_raises - Attribut...
+FAILED tests/test_testuser_fixes_3.py::test_fork_warning_once - AttributeErro...
+2 failed, 136 passed, 1 skipped in 6.31s

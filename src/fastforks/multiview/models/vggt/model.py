@@ -18,7 +18,6 @@ from __future__ import annotations
 import contextlib
 import functools
 import itertools
-import math
 from typing import TYPE_CHECKING, Any
 
 import torch
@@ -28,16 +27,15 @@ from torch import nn
 from fastforks._core.errors import OptionsError
 from fastforks._core.half import fp16_accumulate
 from fastforks._core.mlx_cast import to_run_dtype
-from fastforks._core.patch import is_base, override
+from fastforks._core.patch import override
 from fastforks._core.upload import device_tensor
 from fastforks.kernels import vggt_rotary
-from fastforks.kernels.cudnn_hacc import conv_half_acc
 from fastforks.multiview._runner import Forward, Runner, invert
 from fastforks.multiview._weights import assign_inference_weights
 from fastforks.shared import mlx_wrap
 from fastforks.shared.depth_anything_v2 import FastViT, vit_large
 from fastforks.shared.host_blocks import StreamedModuleList
-from fastforks.shared.qk_affine import cached_qk_affine, norm_rotate
+from fastforks.shared.qk_affine import cached_qk_affine, norm_rotate, qk_rotate
 from fastforks.shared.rope2d import rope_forward
 
 from .net.heads.camera_head import CameraHead
@@ -64,19 +62,15 @@ class Net(nn.Module):
         self.point_head = DPTHead(dim_in=2 * EMBED, output_dim=4, activation="inv_log", conf_activation="expp1")
         self.depth_head = DPTHead(dim_in=2 * EMBED, output_dim=2, activation="exp", conf_activation="expp1")
 
-    def forward(self, images: torch.Tensor) -> dict[str, torch.Tensor]:
+    def forward(self, images: torch.Tensor, *, point_maps: bool = True) -> dict[str, torch.Tensor]:
         """Upstream `VGGT.forward` (eval): images `[1, S, 3, H, W]` in `[0, 1]` -> pose encoding, depth, points."""
         toks, psi = self.aggregator(images)
         pose = self.camera_head(toks)[-1]
         depth, depth_conf = self.depth_head(toks, images=images, patch_start_idx=psi)
-        pts, pts_conf = self.point_head(toks, images=images, patch_start_idx=psi)
-        return {
-            "pose_enc": pose,
-            "depth": depth,
-            "depth_conf": depth_conf,
-            "world_points": pts,
-            "world_points_conf": pts_conf,
-        }
+        pred = {"pose_enc": pose, "depth": depth, "depth_conf": depth_conf}
+        if point_maps:
+            pred["world_points"], pred["world_points_conf"] = self.point_head(toks, images=images, patch_start_idx=psi)
+        return pred
 
 
 def _net(ctx: Context) -> Net:
@@ -109,14 +103,16 @@ def outputs(pred: dict[str, torch.Tensor], hn: int, wn: int, h0: int, w0: int) -
     k[:, :2, 2] -= 0.5  # VGGT: principal point at (W / 2, H / 2) in corner-origin pixels
     w2c = torch.eye(4, device=ext.device).repeat(ext.shape[0], 1, 1)
     w2c[:, :3] = ext
-    return {
+    maps = {
         "depth": up(pred["depth"][0].permute(0, 3, 1, 2))[:, 0],
         "confidence": up(pred["depth_conf"][0][:, None])[:, 0],
-        "world_points": up(pred["world_points"][0].permute(0, 3, 1, 2)).permute(0, 2, 3, 1).contiguous(),
-        "points_confidence": up(pred["world_points_conf"][0][:, None])[:, 0],
-        "intrinsics": k,
-        "cam_to_world": invert(w2c),
     }
+    if "world_points" in pred:
+        maps["world_points"] = up(pred["world_points"][0].permute(0, 3, 1, 2)).permute(0, 2, 3, 1).contiguous()
+        maps["points_confidence"] = up(pred["world_points_conf"][0][:, None])[:, 0]
+    maps["intrinsics"] = k
+    maps["cam_to_world"] = invert(w2c)
+    return maps
 
 
 class _Common(Runner):
@@ -137,7 +133,7 @@ class _Common(Runner):
             images = F.interpolate(images, (hn, wn), mode="bicubic", align_corners=False, antialias=True).clamp(0, 1)
         return images, hn, wn
 
-    def predict(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
+    def predict(self, x: torch.Tensor, *, point_maps: bool = True) -> dict[str, torch.Tensor]:
         """Images `[1, S, 3, hn, wn]` -> upstream prediction dict."""
         raise NotImplementedError
 
@@ -184,20 +180,6 @@ class _FP32Out(nn.Module):
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         return self.m(x.float())
-
-
-@functools.cache
-def _swap_index(device: torch.device) -> torch.Tensor:
-    return torch.tensor([*range(16, 32), *range(16), *range(48, 64), *range(32, 48)], device=device)
-
-
-def _swap(t: torch.Tensor) -> torch.Tensor:
-    """Swap the two 16-wide quarters inside each 32-wide RoPE half of the last (64) dim.
-
-    An `index_select`, not `flip`: MPS's flip of the `[..., 2, 2, 16]` view is ~70x slower (torch 2.14).
-    """
-    index = _swap_index.__wrapped__(t.device) if torch.compiler.is_compiling() else _swap_index(t.device)
-    return t.index_select(-1, index)
 
 
 def _fp16_accumulate(*, on: bool) -> contextlib.AbstractContextManager[None]:
@@ -261,12 +243,7 @@ class _Fast(_Base):
         # in the run dtype: the MLX twin's float32 tables would lift a float16 replay to float32
         return to_run_dtype(cos, self.dt)[:, :, None, None], to_run_dtype(sin, self.dt)[:, :, None, None]
 
-    @staticmethod
-    def rotate(
-        nrm: torch.Tensor, w: torch.Tensor, bb: torch.Tensor, cos: torch.Tensor, sin: torch.Tensor, /
-    ) -> torch.Tensor:
-        """Apply the query/key LayerNorm parameters and 2D rotary embeddings."""
-        return torch.addcmul(torch.addcmul(bb * cos, _swap(bb), sin), nrm, w * cos).addcmul_(_swap(nrm), _swap(w) * sin)
+    rotate = staticmethod(qk_rotate)
 
     def block(self, blk: Any, x: torch.Tensor, tab: tuple[torch.Tensor, torch.Tensor]) -> torch.Tensor:  # noqa: ANN401 - vendored Block
         """One aggregator block: q/k LayerNorm + RoPE as `n*(w*cos) + swap(n)*(swap(w)*sin) + (b*cos + swap(b)*sin)`."""
@@ -304,12 +281,17 @@ class _Fast(_Base):
                 yield functools.partial(self.block, f, tab=frame)
                 yield functools.partial(self.block, g, tab=glob)
 
-    def aggregate(self, images: torch.Tensor) -> tuple[list[torch.Tensor | None], int]:
-        """Upstream `Aggregator.forward` in fp16 -> (cached token lists, patch start index)."""
+    def encode_views(self, images: torch.Tensor) -> torch.Tensor:
+        """Encode resized views independently before inter-frame attention."""
         agg: Any = self.net.aggregator
         b, s, _, h, w = images.shape
         x = ((images - agg._resnet_mean) / agg._resnet_std).view(b * s, 3, h, w).to(self.dt)  # noqa: SLF001
-        pt = self.patch_tokens(x)
+        return self.patch_tokens(x)
+
+    def aggregate(self, images: torch.Tensor, pt: torch.Tensor) -> tuple[list[torch.Tensor | None], int]:
+        """Upstream `Aggregator.forward` in fp16 -> (cached token lists, patch start index)."""
+        agg: Any = self.net.aggregator
+        b, s, _, h, w = images.shape
         c = pt.shape[-1]
         tokens = torch.cat(
             [slice_expand_and_flatten(agg.camera_token, b, s), slice_expand_and_flatten(agg.register_token, b, s), pt],
@@ -327,11 +309,16 @@ class _Fast(_Base):
             out.append(torch.cat([fr, tokens.view(b, s, p, c)], -1) if i in agg.cached_layer_indices else None)
         return out, agg.patch_start_idx
 
-    def predict(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
+    def predict(self, x: torch.Tensor, *, point_maps: bool = True) -> dict[str, torch.Tensor]:
         """`FastVGGT.__call__`."""
+        return self._predict(x, self.encode_views, point_maps=point_maps)
+
+    def _predict(
+        self, x: torch.Tensor, encode: Callable[[torch.Tensor], torch.Tensor], *, point_maps: bool
+    ) -> dict[str, torch.Tensor]:
         net = self.net
         with torch.autocast("cuda", enabled=False), _fp16_accumulate(on=self.gacc):
-            toks, psi = self.aggregate(x)
+            toks, psi = self.aggregate(x, encode(x))
         last = toks[-1]
         if last is None:
             msg = "VGGT: the last aggregator block is not cached"
@@ -340,14 +327,10 @@ class _Fast(_Base):
         pose = net.camera_head([last[:, :, :1].float()])[-1]
         xh = x.to(self.dt)
         depth, depth_conf = net.depth_head(toks, images=xh, patch_start_idx=psi)
-        pts, pts_conf = net.point_head(toks, images=xh, patch_start_idx=psi)
-        return {
-            "pose_enc": pose,
-            "depth": depth,
-            "depth_conf": depth_conf,
-            "world_points": pts,
-            "world_points_conf": pts_conf,
-        }
+        pred = {"pose_enc": pose, "depth": depth, "depth_conf": depth_conf}
+        if point_maps:
+            pred["world_points"], pred["world_points_conf"] = net.point_head(toks, images=xh, patch_start_idx=psi)
+        return pred
 
 
 def _staged_forward(blk: nn.Module, x: torch.Tensor, runner: _Fast, tables: tuple) -> torch.Tensor:
@@ -355,7 +338,17 @@ def _staged_forward(blk: nn.Module, x: torch.Tensor, runner: _Fast, tables: tupl
     return runner.block(blk, x, tables)
 
 
-class Portable(_Fast):
+class _VGGT(_Fast):
+    """VGGT output heads shared by its portable and kernel runners."""
+
+    def video_window(self, images: torch.Tensor) -> dict[str, torch.Tensor]:
+        """Run the depth and camera heads used to align an overlapping video window."""
+        h, w = images.shape[-2:]
+        x, hn, wn = self.resize(images)
+        return outputs(self.predict(x[None], point_maps=False), hn, wn, h, w)
+
+
+class Portable(_VGGT):
     """Plain PyTorch: float32 = upstream modules; float16 (CUDA) = friendly (fp16 aggregator, SDPA)."""
 
     dtypes = ("float32", "float16")
@@ -366,10 +359,14 @@ class Portable(_Fast):
         if rope is not None:
             override(rope, rope_forward)
 
-    def predict(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
+    def predict(self, x: torch.Tensor, *, point_maps: bool = True) -> dict[str, torch.Tensor]:
         """Upstream modules in fp32 (the fused path in fp32 on MPS: ~12% faster there), or the fp16 path."""
         upstream = self.ctx.dtype == "float32" and self.ctx.device.type != "mps"
-        return self.net(x) if upstream and self.staged is None else super().predict(x)
+        return (
+            self.net(x, point_maps=point_maps)
+            if upstream and self.staged is None
+            else super().predict(x, point_maps=point_maps)
+        )
 
     def module(self) -> torch.nn.Module:
         """The network with its input handling: the runner's inputs -> the maps of `__call__`."""
@@ -412,25 +409,7 @@ class MetalKernels(Portable):
         return x.addcmul_(o, blk.ls2.gamma)
 
 
-class _PatchEmbed(FastViT):
-    """The shared fast DINOv2 path, with upstream VGGT's position interpolation (`size=` instead of `scale_factor=`)."""
-
-    def interpolate_pos(self, h0: int, w0: int) -> torch.Tensor:
-        """Upstream `interpolate_pos_encoding` (interpolate_offset 0: output size), fp32."""
-        vit, pe = self.vit, self.pos_fp32.to(self.vit.pos_embed.device)
-        m = int(math.sqrt(pe.shape[1] - 1))
-        if m * m == h0 * w0 and h0 == w0:
-            return pe
-        p = F.interpolate(
-            pe[:, 1:].reshape(1, m, m, -1).permute(0, 3, 1, 2),
-            size=(h0, w0),
-            mode="bicubic",
-            antialias=vit.interpolate_antialias,
-        )
-        return torch.cat([pe[:, :1], p.permute(0, 2, 3, 1).flatten(1, 2)], 1)
-
-
-def fast_patch_embed(pe: nn.Module, attn: str) -> _PatchEmbed:
+def fast_patch_embed(pe: nn.Module, attn: str) -> FastViT:
     """The aggregator's DINOv2 (ViT-L/14, 4 registers) rebuilt as the shared ViT -> fast fp16 path (`fastbb` flash)."""
     with torch.device("meta"):
         vit = vit_large(
@@ -443,37 +422,29 @@ def fast_patch_embed(pe: nn.Module, attn: str) -> _PatchEmbed:
             init_values=1.0,
         )
     vit.load_state_dict(pe.state_dict(), strict=True, assign=True)
-    return _PatchEmbed(vit.eval(), attn, None)
+    return FastViT(vit.eval(), attn, None)
 
 
-def _hacc_forward(self: nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
-    return conv_half_acc(x.half(), self.weight, self.bias, list(self.padding), list(self.stride))  # ty: ignore
-
-
-def _hacc_convs(module: nn.Module) -> int:
-    """Route every fp16 Conv2d (groups 1, dilation 1, zero padding) through cuDNN fp16-accumulate convs."""
-    n = 0
-    for m in module.modules():
-        if (
-            is_base(m, nn.Conv2d)
-            and m.groups == 1
-            and m.dilation == (1, 1)
-            and m.padding_mode == "zeros"
-            and not isinstance(m.padding, str)
-            and m.weight.dtype == torch.float16
-        ):
-            m.weight.data = m.weight.data.contiguous(memory_format=torch.channels_last)
-            override(m, _hacc_forward)
-            n += 1
-    return n
-
-
-class Kernels(_Fast):
+class Kernels(_VGGT):
     """`fastbb` flash attention (fp16 accumulation), fp16-accumulate GEMMs, cuDNN half-acc DPT convs."""
 
     gacc = True
     qk_fused = True  # rope_affine: the q/k group_norm fused into the RoPE pass
     rotate = staticmethod(vggt_rotary.apply)
+
+    def encoded_scene(
+        self, images: torch.Tensor, encode: Callable[[torch.Tensor], torch.Tensor], *, point_maps: bool = True
+    ) -> dict[str, torch.Tensor]:
+        """Run this scene's heads with shared image tokens."""
+        h, w = images.shape[-2:]
+        x, hn, wn = self.resize(images)
+        return outputs(self._predict(x[None], encode, point_maps=point_maps), hn, wn, h, w)
+
+    def encoded_video_window(
+        self, images: torch.Tensor, encode: Callable[[torch.Tensor], torch.Tensor]
+    ) -> dict[str, torch.Tensor]:
+        """Stitching only uses cameras and depth."""
+        return self.encoded_scene(images, encode, point_maps=False)
 
     def __init__(self, ctx: Context) -> None:  # noqa: D107
         super().__init__(ctx)
@@ -485,7 +456,7 @@ class Kernels(_Fast):
         agg: Any = self.net.aggregator
         self.patch_embed = fast_patch_embed(agg.patch_embed, "hh")
         agg.patch_embed = nn.Identity().eval()  # the fast copy owns the weights now
-        if sum(_hacc_convs(h) for h in (self.net.depth_head, self.net.point_head)) == 0:
+        if sum(cudnn_hacc.route_convs(h) for h in (self.net.depth_head, self.net.point_head)) == 0:
             msg = "VGGT kernels: no DPT conv routed through cudnn_hacc"
             raise RuntimeError(msg)
 
@@ -503,9 +474,9 @@ class Kernels(_Fast):
 class _Upstream(Portable):
     """The upstream network in any dtype (the MLX graph replaces `net` whole)."""
 
-    def predict(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
+    def predict(self, x: torch.Tensor, *, point_maps: bool = True) -> dict[str, torch.Tensor]:
         """Upstream forward."""
-        return self.net(x)
+        return self.net(x, point_maps=point_maps)
 
 
 RUNNERS = {"portable": Portable, "kernels": Kernels, "kernels_mps": MetalKernels}

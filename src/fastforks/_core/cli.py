@@ -78,7 +78,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, get_args
 
 from fastforks._core import mlx_cache, registry
-from fastforks._core.cards import LIBRARY_EXTRA, Commercial, Tier
+from fastforks._core.cards import LIBRARY_EXTRA, Commercial, Tier, kernel_label
 from fastforks._core.errors import (
     BackendUnavailableError,
     FastforksError,
@@ -198,7 +198,7 @@ def _list_machine(entries: Sequence[tuple[ModelCard, Variant]], fmt: str) -> Non
 
 
 def _kernel_libs_text(card: ModelCard) -> str:
-    parts = [f"CUDA: {', '.join(card.kernel_libs)}"] if card.kernel_libs else []
+    parts = [f"CUDA: {', '.join(kernel_label(card, k, k) for k in card.kernel_libs)}"] if card.kernel_libs else []
     parts += [f"Apple MPS: {', '.join(card.mps_kernel_libs)}"] if card.mps_kernel_libs else []
     parts += [f"Apple MLX: {', '.join(card.mlx_kernel_libs)}"] if card.mlx_kernel_libs else []
     return f" (kernel libs: {'; '.join(parts)})" if parts else ""
@@ -312,6 +312,12 @@ def _parse_arch(text: str) -> tuple[int, int]:
     return int(m[1] or m[3]), int(m[2] or m[4])
 
 
+def _kernel_manifest(lib: str) -> Path:
+    from fastforks._core.kernels import platform_manifest  # noqa: PLC0415 - imports torch
+
+    return platform_manifest(Path(str(importlib.resources.files("fastforks.kernels") / lib / "manifest.toml")))
+
+
 def _kernel_files(lib: str, *, archs: Sequence[str], all_archs: bool) -> list[tuple[str, FileSpec]]:
     """`(tag:target, file)` pairs to fetch; libraries without a manifest (e.g. cuDNN-backed) have no binaries.
 
@@ -320,19 +326,20 @@ def _kernel_files(lib: str, *, archs: Sequence[str], all_archs: bool) -> list[tu
     """
     from fastforks._core.kernels import (  # noqa: PLC0415 - imports torch
         for_driver,
-        platform_manifest,
         platform_reason,
         read_manifest,
         select_target,
     )
 
-    path = Path(str(importlib.resources.files("fastforks.kernels") / lib / "manifest.toml"))
+    path = _kernel_manifest(lib)
     if not path.is_file():
         return []
-    manifest = read_manifest(platform_manifest(path))
+    manifest = read_manifest(path)
     builds = [manifest] if manifest.compat is None else [manifest, manifest.compat]
     if all_archs:
-        return [(f"{m.tag}:{t}", f) for m in builds for t, f in m.files.items()]
+        # A target-specific path can use only a subset of this host's builds (none on some hosts).
+        allowed = {select_target(manifest.files, _parse_arch(a)) for a in archs}
+        return [(f"{m.tag}:{t}", f) for m in builds for t, f in m.files.items() if not archs or t in allowed]
     caps = [_parse_arch(a) for a in archs]
     if not archs:
         import torch  # noqa: PLC0415 - only needed to query the GPU
@@ -419,6 +426,37 @@ def _metal_notes(entries: Sequence[tuple[ModelCard, Variant]], *, apple_gpu: boo
             print(f"{v.ref}: no kernels for Apple GPUs (runs portable); --arch sm_XX fetches CUDA binaries for others")
 
 
+def _kernel_requests(
+    entries: Sequence[tuple[ModelCard, Variant]], archs: Sequence[str], *, all_archs: bool
+) -> list[tuple[str, list[str]]]:
+    """Resolve each library's requested architectures before mapping capabilities to compatible binaries."""
+    cards = [card for card, _ in entries]
+    if all_archs:
+        # An empty list means all built binaries. A shared, unconditional use wins over any narrower one.
+        all_targets: set[str] = set()
+        specific: dict[str, set[str]] = {}
+        for card in cards:
+            all_targets.update(set(card.kernel_libs).difference(card.kernel_targets))
+            for lib, targets in card.kernel_targets.items():
+                for target in targets:
+                    platform, arch = target.split(":")
+                    if platform == sys.platform:
+                        specific.setdefault(lib, set()).add(arch)
+        return [
+            (lib, [] if lib in all_targets else sorted(specific[lib])) for lib in sorted(all_targets | specific.keys())
+        ]
+    if not any(card.kernel_targets for card in cards):
+        return [(lib, list(archs)) for lib in sorted({lib for card in cards for lib in card.kernel_libs})]
+    requests: dict[str, list[str]] = {}
+    for arch in archs or ["native"]:
+        cap = _parse_arch(arch)
+        for lib in {lib for card in cards for lib in card.cuda_kernel_libs(cap)}:
+            targets = requests.setdefault(lib, [])
+            if archs:  # no --arch: keep the current driver's single build
+                targets.append(arch)
+    return sorted(requests.items())
+
+
 def _download(args: argparse.Namespace) -> int:
     archs = [a for part in args.arch or [] for a in part.split(",") if a]
     kernels = args.kernels or args.kernels_only
@@ -435,8 +473,8 @@ def _download(args: argparse.Namespace) -> int:
     plan = (  # resolved before the first fetch, so a typo in --arch fails fast and nothing is half-fetched
         [
             (lib, tag, spec)
-            for lib in sorted({lib for card, _ in entries for lib in card.kernel_libs})
-            for tag, spec in _kernel_files(lib, archs=archs, all_archs=args.all_archs)
+            for lib, targets in _kernel_requests(entries, archs, all_archs=args.all_archs)
+            for tag, spec in _kernel_files(lib, archs=targets, all_archs=args.all_archs)
         ]
         if kernels and not apple_gpu
         else []
@@ -445,6 +483,8 @@ def _download(args: argparse.Namespace) -> int:
         missing = [] if args.kernels_only else _weights(args, entries)
         for lib, tag, spec in plan:
             missing += _kernel(args, lib, tag, spec)
+    if args.dry_run and plan:
+        print(_kernel_summary(plan))
     for line in missing:
         print(f"MISSING {line}", file=sys.stderr)
     return 1 if missing else 0
@@ -521,6 +561,16 @@ def _cache_mlx(args: argparse.Namespace) -> int:
     return 0
 
 
+def _kernel_summary(plan: Sequence[tuple[str, str, FileSpec]]) -> str:
+    """Size of an empty kernel cache populated with this plan, deduplicated like the blob store."""
+    blobs = {spec.sha256: spec.size for _, _, spec in plan}
+    known = sum(size for size in blobs.values() if size is not None)
+    unknown = sum(size is None for size in blobs.values())
+    suffix = f" known (unknown sizes: {unknown})" if unknown else ""
+    files = "file" if len(blobs) == 1 else "files"
+    return f"CUDA kernels (empty cache): {len(blobs)} unique {files}, {known / 1e6:.3f} MB{suffix}"
+
+
 def _size_text(n: int) -> str:
     return _human_size(n) if n else "size unknown"
 
@@ -531,13 +581,14 @@ def _weights(args: argparse.Namespace, entries: Sequence[tuple[ModelCard, Varian
     A model that fails to download does not stop the others: it is reported as missing at the end.
     """
     missing: list[str] = []
+    checked: dict[str, str | None] = {}
     for card, v in entries:
         st = card.status(v)
         # what goes over the wire: an archive once (its members share a url), not the members' sizes
         wire = {w.url or w.name: (w.archive_size if w.member else w.size) or 0 for w in v.weights}
         size = _size_text(sum(wire.values()))
         print(f"{v.ref}: licence {card.licence.code}, weights {st.weights}, commercial {st.commercial}, {size}")
-        if bad := registry.problems(card):
+        if bad := registry.problems(card, checked=checked):
             why = ", ".join(f"{x} ({w})" for x, w in bad.items())
             print(f"note: {v.ref} needs {why}: {install_hint(*card.extras)}", file=sys.stderr)
         nc = registry.nc_weights_blocked(card, v)
@@ -883,12 +934,12 @@ def _stereo_run(args: argparse.Namespace) -> int:
 
 def _kernel_status(lib: str, arch: tuple[int, int] | None, driver: tuple[int, int] | None, cudnn: str) -> str:
     """Which binary of `lib` kernels would use on a GPU of compute capability `arch`, and whether it is local."""
-    path = Path(str(importlib.resources.files("fastforks.kernels") / lib / "manifest.toml"))
+    path = _kernel_manifest(lib)
     if lib == "cudnn_hacc":  # cuDNN runs the convs; its binary only builds the plans faster (ctypes without it)
         builder = _binary_status(lib, path, arch, driver) if path.is_file() else "none"
         return f"cuDNN plans via the cuDNN backend API ({cudnn}); plan builder: {builder}"
     if not path.is_file():
-        return f"no binaries: cuDNN plans via the cuDNN backend API ({cudnn})"
+        return "no kernel build for this host"
     return _binary_status(lib, path, arch, driver)
 
 
@@ -896,13 +947,12 @@ def _binary_status(lib: str, path: Path, arch: tuple[int, int] | None, driver: t
     from fastforks._core.kernels import (  # noqa: PLC0415 - imports torch
         KERNEL_PATH_ENV,
         for_driver,
-        platform_manifest,
         platform_reason,
         read_manifest,
         select_target,
     )
 
-    full = read_manifest(platform_manifest(path))
+    full = read_manifest(path)
     manifest = full if driver is None else for_driver(full, driver)
     if reason := platform_reason(manifest):
         return f"unusable here: {reason}"
@@ -1001,7 +1051,7 @@ def _env(_args: argparse.Namespace) -> None:
             f"supports CUDA {driver[0]}.{driver[1]}" if driver else f"no NVIDIA driver ({DRIVER_LIB}) found"
         )
         rows["gpu"] = f"{torch.cuda.get_device_name()}, sm_{arch[0]}{arch[1]}" if arch else "no usable CUDA GPU"
-        libs = sorted({lib for card in cards for lib in card.kernel_libs})
+        libs = sorted({lib for card in cards for lib in (card.cuda_kernel_libs(arch) if arch else card.kernel_libs)})
         by_status: dict[str, list[str]] = {}  # identical lines (most libraries) collapse into one
         for lib in libs:
             by_status.setdefault(_kernel_status(lib, arch, driver, cudnn), []).append(lib)
@@ -1197,7 +1247,8 @@ def _doctor(args: argparse.Namespace) -> None:
         print(f"{'models':22} {len(usable)} of {total} can run now (offline: weights must be local)")
     else:
         print(f"{'models':22} {total - len(blocked)} of {total} can run (weights download on first use)")
-    no_libs = [m for m in blocked if registry.missing(cards[m][0])]
+    checked: dict[str, str | None] = {}
+    no_libs = [m for m in blocked if registry.problems(cards[m][0], checked=checked)]
     nc_weights = [m for m in blocked if m not in no_libs]
     nc_remedy = (
         f"non-commercial weights, not local: set {registry.NONCOMMERCIAL_ENV}=1 to download them, or pass weights=PATH"

@@ -8,7 +8,7 @@ Input: one RGB image. Output: a line / edge map `[H, W]` in [0, 1] at the input 
 
 Measured on RTX 5060 Ti, torch 2.14.1+cu130; `fastforks bench MODEL --size HxW` measures yours. The summary uses one input, 1080x1920: kernels time with its speed-up over the faster original run, and kernels peak reserved memory with its ratio to the smaller original one. Where measured (one variant per family), a variant's table also lists portable under `torch.compile` and the fp16 TensorRT engine of portable ([export](../export.md); memory: the engine's device memory + torch's peak). – = not measured; no kernels = the family has no kernels backend (reason under its table). Reserved memory is the allocator's cache: kernels (CUDA graphs, cuDNN workspaces) can reserve a few percent to some tens of percent more than portable at the same allocated peak.
 
-Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 Pro 16 GB (MLX, fp16)](../devices/apple-m1-pro-mlx-16gb.md), [NVIDIA L4](../devices/l4-22gb.md), [NVIDIA L40S](../devices/l40s-44gb.md), [NVIDIA A10](../devices/a10-22gb.md), [NVIDIA A100-SXM4-40GB](../devices/a100-sxm4-40gb.md), [NVIDIA RTX PRO 6000](../devices/rtx-pro-6000-96gb.md); [across devices](../benchmarks.md#other-devices).
+Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 Pro 16 GB (MLX, fp16)](../devices/apple-m1-pro-mlx-16gb.md), [NVIDIA L4](../devices/l4-22gb.md), [NVIDIA L40S](../devices/l40s-44gb.md), [NVIDIA A10](../devices/a10-22gb.md), [NVIDIA A100-SXM4-40GB](../devices/a100-sxm4-40gb.md), [NVIDIA RTX PRO 6000](../devices/rtx-pro-6000-96gb.md), [Jetson Orin Nano Super 8 GB](../devices/jetson-orin-nano-super-8gb.md); [across devices](../benchmarks.md#other-devices).
 
 | model | commercial | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
 |---|---|---|---|
@@ -17,7 +17,7 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`lineart`](#lineart) | no | 9.91 | 304 |
 | [`lineart-anime`](#lineart_anime) | no | 4.71 | 284 |
 | [`lineart-coarse`](#lineart) | no | 9.91 | 304 |
-| [`mlsd`](#mlsd) | yes | 7.73 | 148 |
+| [`mlsd`](#mlsd) | yes | 6.69 | 208 |
 | [`pidinet`](#pidinet) | no | 8.78 | 302 |
 | [`teed`](#teed) | yes | 1.26 | 84 |
 
@@ -156,7 +156,7 @@ Commercial use: **no** (weights: LicenseRef-none).
 - Licence evidence: https://github.com/huggingface/controlnet_aux/blob/b1aac318b15c4e65a21bc516dc236ad4bf593d46/src/controlnet_aux/lineart/LICENSE ; https://huggingface.co/lllyasviel/Annotators
 - Training data: Not stated for these checkpoints (lllyasviel/Annotators, ControlNet 1.1); informative-drawings trains on unpaired photographs and line drawings.
 - Options: `short_side` = 512 (>= 64; also `resolution`; also `detect_resolution`)
-- Kernel libraries: `vol_norm`, `igev`, `cutlass_conv`, `cudnn_hacc`
+- Kernel libraries: `vol_norm`, `igev`, `cutlass_conv`, `cudnn_hacc`, `cv_resample`
 - Variants: `lineart`, `lineart-coarse`
 - Outputs: edges
 - Input size: any H x W >= 32, padded to a multiple of 32
@@ -258,8 +258,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `mlsd` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile | 35.6<br>9.33<br>7.73<br>5.18 | 185 / 212<br>127 / 170<br>127 / 148<br>159 / 208 |
-| `mlsd` | synthetic (1024x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | 20.6<br>7.65<br>7.03<br>4.61<br>5.75 (standalone CNN with eager resize and line decoding) | 113 / 132<br>72 / 90<br>72 / 90<br>101 / 130<br>295 / 310 |
+| `mlsd` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile | 35.6<br>8.51<br>6.69<br>5.18 | 185 / 212<br>133 / 208<br>134 / 208<br>159 / 208 |
+| `mlsd` | synthetic (1024x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | 20.6<br>7.65<br>6.66<br>4.61<br>5.75 (standalone CNN with eager resize and line decoding) | 113 / 132<br>76 / 112<br>77 / 114<br>101 / 130<br>295 / 310 |
 
 <details><summary>Details</summary>
 
@@ -269,7 +269,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/lhwcv/mlsd_pytorch/blob/2312205254e66911703decf775f626995d260f17/LICENSE ; https://github.com/lhwcv/mlsd_pytorch/tree/2312205254e66911703decf775f626995d260f17/models
 - Training data: Not stated for this checkpoint; the M-LSD paper trains on the Wireframe dataset (Huang et al. 2018, no licence stated).
 - Options: `short_side` = 512 (>= 64; also `resolution`; also `detect_resolution`), `thr_v` = 0.1 (0.0 to 1.0), `thr_d` = 0.1 (>= 0.0), `cuda_graphs` = True (speed only)
-- Kernel libraries: `igev`, `cutlass_conv`, `cudnn_hacc`
+- Kernel libraries: `cv_resample`, `igev`, `cutlass_conv`, `cudnn_hacc`
 - Variants: `mlsd`
 - Public TensorRT export is unavailable for `mlsd` (the public graph's CNN outputs diverge from portable FP32. The validated standalone build preserves the MobileNet preactivations as engine outputs).
 - Outputs: edges, lines
@@ -278,8 +278,6 @@ Commercial use: yes.
 - `mlsd` 1080x1920, first call: portable + torch.compile 12 s (cold Inductor cache).
 - `mlsd` 1024x1024, first call: portable + torch.compile 11 s (cold Inductor cache).
 - `mlsd` original 1080x1920, original 1024x1024: torch.autocast(float16) around the call; huggingface/controlnet_aux@b1aac318b15c mlsd, host OpenCV resize, float post-processing
-- `mlsd` kernels 1080x1920: Fifteen full API calls at the same standard input size as the existing portable comparison.
-- `mlsd` kernels 1024x1024: Existing CUDA kernel mode on one fixed input with five warm calls.
 - `mlsd` load / first call: original 0.21 s / 0.057 s, portable 0.17 s / 0.011 s, kernels 0.57 s / 0.491 s (1024x1024)
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
 

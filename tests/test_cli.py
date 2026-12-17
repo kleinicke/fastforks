@@ -482,6 +482,29 @@ def test_bench_mps_memory_line(monkeypatch: pytest.MonkeyPatch, capsys: pytest.C
     assert "allocated" not in out
 
 
+def test_host_only_manifest_download_and_status(monkeypatch, tmp_path):
+    from fastforks._core import kernels  # noqa: PLC0415
+
+    lib = tmp_path / "jetson"
+    lib.mkdir()
+    manifest = lib / "manifest.aarch64.toml"
+    manifest.write_text(
+        'name = "jetson"\nbuild_id = "abc"\ntoolkit = "12.6"\nkind = "cubin"\nos = "linux-aarch64"\n'
+        'url = "https://example.com/{file}"\n[files.sm_87]\nname = "jet.cubin"\nsha256 = "'
+        + "a" * 64
+        + '"\nsize = 32\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(cli.importlib.resources, "files", lambda _name: tmp_path)
+    monkeypatch.setattr(kernels, "_host", lambda: "linux-aarch64")
+    files = cli._kernel_files("jetson", archs=["sm_87"], all_archs=False)
+    assert [f.name for _, f in files] == ["jet.cubin"]
+    assert "sm_87" in cli._kernel_status("jetson", None, None, "")
+    monkeypatch.setattr(kernels, "_host", lambda: "linux")
+    assert cli._kernel_files("jetson", archs=[], all_archs=True) == []
+    assert "no kernel build" in cli._kernel_status("jetson", None, None, "")
+
+
 def _fake_kernel_files(monkeypatch):
     from fastforks._core.files import FileSpec  # noqa: PLC0415
 
@@ -502,6 +525,8 @@ def test_download_kernels_only_fetches_no_weights(monkeypatch, capsys):
     out = capsys.readouterr().out
     assert "licence" not in out
     assert ":sm_89: 1 MB" in out
+    # The fixture returns one shared blob under several library names.
+    assert "CUDA kernels (empty cache): 1 unique file, 1.049 MB" in out
     assert seen
 
 
@@ -511,6 +536,23 @@ def test_download_kernels_only_restricts_to_named_models(monkeypatch, capsys):
     assert cli.main(["download", "hitnet-eth3d", "--kernels-only", "--arch", "sm_89", "--dry-run"]) == 0
     assert seen == sorted(card.kernel_libs)
     capsys.readouterr()
+
+
+def test_download_skips_unused_descriptor_kernels(monkeypatch, capsys):
+    seen = _fake_kernel_files(monkeypatch)
+    assert cli.main(["download", "loma-b64", "--kernels-only", "--all-archs", "--dry-run"]) == 0
+    assert "loma_descriptor" in seen
+    assert {"dpt_fused", "fastbb"}.isdisjoint(seen)
+    capsys.readouterr()
+
+
+def test_kernel_summary_preserves_unknown_sizes():
+    from fastforks._core.files import FileSpec  # noqa: PLC0415
+
+    first = FileSpec(name="a.so", sha256="0" * 64, size=1_500_000, url="u")
+    second = FileSpec(name="b.so", sha256="1" * 64, size=None, url="v")
+    plan = [("a", "sm_80", first), ("b", "sm_80", second), ("a", "sm_86", first)]
+    assert cli._kernel_summary(plan) == "CUDA kernels (empty cache): 2 unique files, 1.500 MB known (unknown sizes: 1)"
 
 
 def test_download_kernels_only_check_is_offline(monkeypatch, capsys):
@@ -604,7 +646,7 @@ def test_download_dry_run_and_check_handle_noncommercial_weights(monkeypatch, ca
 def test_info_shows_option_bounds_and_auto_choice(capsys):
     assert cli.main(["info", "igev-stereo-sceneflow"]) == 0
     assert "iters=32 (>= 1)" in capsys.readouterr().out
-    assert cli.main(["info", "segformer-b0-ade20k"]) == 0
+    assert cli.main(["info", "u2netp"]) == 0  # in auto_portable.json
     assert "auto: portable on CUDA" in capsys.readouterr().out
 
 
@@ -630,7 +672,10 @@ def test_stereo_run_size_reads_calibration_without_image_size(monkeypatch, capsy
     assert cli.main([*argv, "--size", "720x1280", "--focal", "650"]) == 1  # stops after the rig was read with the size
     assert isinstance(seen["rig"], StereoRig)
     assert seen["focal"] == 650
-    assert cli.main(["stereo", "run", left, right, "--model", "x", "--out", "o", "--size", "720x1280"]) == 1
+    assert (
+        cli.main(["stereo", "run", left, right, "--model", "x", "--out", str(tmp_path / "o"), "--size", "720x1280"])
+        == 1
+    )
     assert "pass --rig" in capsys.readouterr().err
 
 
@@ -691,3 +736,36 @@ def test_version_flag(capsys):
 def test_list_task_name_as_pattern_points_to_the_task_flag(capsys):
     assert cli.main(["list", "depth"]) == 0
     assert "fastforks list --task depth" in capsys.readouterr().err
+
+
+def test_conditional_download_requests_per_target(monkeypatch):
+    monkeypatch.setattr(sys, "platform", "linux")
+    entries = [registry.resolve_any("clip-b16-openai")]
+    requests = dict(cli._kernel_requests(entries, ["sm_87", "12.0", "121"], all_archs=False))
+    assert requests["torch_ln"] == ["sm_87", "12.0", "121"]
+    assert requests["flash_hacc"] == ["12.0"]
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(torch.cuda, "get_device_capability", lambda: (8, 7))
+    requests = dict(cli._kernel_requests(entries, [], all_archs=False))
+    assert requests["torch_ln"] == []
+    assert "flash_hacc" not in requests
+    assert dict(cli._kernel_requests(entries, [], all_archs=True))["flash_hacc"] == ["sm_120"]
+    mixed = [*entries, registry.resolve_any("cellpose-sam")]
+    assert dict(cli._kernel_requests(mixed, [], all_archs=True))["flash_hacc"] == []
+    monkeypatch.setattr(sys, "platform", "win32")
+    assert "flash_hacc" not in dict(cli._kernel_requests(entries, ["120"], all_archs=False))
+    assert "flash_hacc" not in dict(cli._kernel_requests(entries, [], all_archs=True))
+
+
+def test_all_archs_only_includes_relevant_conditional_binaries(monkeypatch, capsys):
+    from fastforks._core import kernels  # noqa: PLC0415
+
+    monkeypatch.setattr(kernels, "_host", lambda: "linux")
+    monkeypatch.setattr(sys, "platform", "linux")
+    assert cli.main(["download", "clip-b16-openai", "--kernels-only", "--all-archs", "--dry-run"]) == 0
+    flash = [line for line in capsys.readouterr().out.splitlines() if line.startswith("flash_hacc@")]
+    assert flash
+    assert all(":sm_120:" in line for line in flash)
+    monkeypatch.setattr(kernels, "_host", lambda: "linux-aarch64")
+    assert cli.main(["download", "clip-b16-openai", "--kernels-only", "--all-archs", "--dry-run"]) == 0
+    assert "flash_hacc@" not in capsys.readouterr().out

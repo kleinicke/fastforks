@@ -26,6 +26,20 @@ def _sha256(path: Path) -> str:
     return h.hexdigest()
 
 
+def sort_metadata(path: Path) -> None:
+    """Stabilize the input hash of convert_fp16. safetensors writes metadata in random hash-map order."""
+    with path.open("r+b") as f:
+        size = int.from_bytes(f.read(8), "little")
+        header = json.loads(f.read(size))
+        header["__metadata__"] = dict(sorted(header["__metadata__"].items()))
+        data = json.dumps(header, ensure_ascii=False, separators=(",", ":")).encode()
+        if len(data) > size:
+            msg = "Canonical safetensors header exceeds its original space"
+            raise ValueError(msg)
+        f.seek(8)
+        f.write(data.ljust(size))
+
+
 def flatten(src: Path, dst: Path, key: tuple[str, ...] = (), strip: str = "") -> dict:
     import torch  # noqa: PLC0415
     from safetensors.torch import save_file  # noqa: PLC0415
@@ -41,6 +55,7 @@ def flatten(src: Path, dst: Path, key: tuple[str, ...] = (), strip: str = "") ->
         else:
             skipped.append(k)
     save_file(state, str(dst), metadata={"format": "pt", "fastforks_flat_from": _sha256(src)})
+    sort_metadata(dst)
     return {"in": str(src), "out": str(dst), "tensors": len(state), "non_tensor_entries": skipped}
 
 

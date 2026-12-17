@@ -28,6 +28,13 @@ def conv() -> cudnn_hacc.CudnnHalfConv:
 
 
 @pytest.fixture
+def untuned(conv: cudnn_hacc.CudnnHalfConv) -> cudnn_hacc.CudnnHalfConv:
+    """`conv` with cuDNN's first plans, as on cuDNN >= 9.10 (an older cuDNN tunes every conv and fuses no bias)."""
+    conv._tune_all = False
+    return conv
+
+
+@pytest.fixture
 def deferred(monkeypatch: pytest.MonkeyPatch) -> None:
     """The optional deferral: a new geometry runs on torch in its first 3 model calls."""
     monkeypatch.setattr(cudnn_hacc, "BUILD_AFTER", 3)
@@ -410,6 +417,7 @@ def test_no_workspace_stays_resident() -> None:
     cudnn_hacc.load(torch.device("cuda"))
     gc.collect()
     torch.cuda.empty_cache()
+    torch.ones(8, 8, device="cuda") @ torch.ones(8, 8, device="cuda")  # cuBLAS's own workspace (torch's 1x1 convs)
     base = torch.cuda.memory_allocated()
     a = stereo.load("las2-s@1", mode="kernels", device="cuda")
     a(*(torch.rand(1, 3, 384, 640, device="cuda") for _ in range(2)))
@@ -430,7 +438,7 @@ def test_no_workspace_stays_resident() -> None:
     ],
 )
 def test_bias_in_the_plan_matches_conv_then_add(  # noqa: PLR0913, PLR0917 - one geometry per case
-    conv: cudnn_hacc.CudnnHalfConv,
+    untuned: cudnn_hacc.CudnnHalfConv,
     x: tuple[int, ...],
     k: int,
     r: int,
@@ -438,6 +446,7 @@ def test_bias_in_the_plan_matches_conv_then_add(  # noqa: PLR0913, PLR0917 - one
     stride: tuple[int, ...],
 ) -> None:
     """`fuse_bias`: an fp16 bias added in a conv + bias plan ~ the conv plan followed by an fp16 `add_`."""
+    conv = untuned
     nd = len(x) - 2
     mf = CL if nd == 2 else torch.channels_last_3d
     g = torch.Generator("cuda").manual_seed(2)
@@ -449,10 +458,77 @@ def test_bias_in_the_plan_matches_conv_then_add(  # noqa: PLR0913, PLR0917 - one
     fused = [e for key, e in conv._plans.items() if key[0] == "conv_bias"]
     assert len(fused) == 1
     assert isinstance(fused[0], cudnn_hacc._Plan)
-    if nd == 2:  # cuDNN has precompiled conv + bias plans for 2-D convs
+    # cuDNN has precompiled conv + bias plans for 2-D convs (9.3, JetPack 6's, has none: conv plan + `add_`)
+    if nd == 2 and cudnn_hacc._backend.version() >= cudnn_hacc._TUNE_ALL_BELOW:
         assert fused[0].bias
     want = conv.conv(xt, wt, b, pad, stride)  # the conv plan, then `add_`
     assert [key[0] for key in conv._plans] == ["conv_bias", "conv"]
     torch.testing.assert_close(y.float(), want.float(), rtol=0, atol=0.01 * float(want.abs().max()))
     kernels.begin_call()  # an fp32 bias is not fused: the conv plan, then `add_`
     torch.testing.assert_close(conv.conv(xt, wt, b.float(), pad, stride, fuse_bias=True), want, rtol=0, atol=0.01)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize(("cin", "cout", "r"), [(64, 1, 1), (32, 1, 1), (3, 64, 3), (64, 4, 3)])
+@torch.inference_mode()
+def test_bias_not_fused_for_channels_off_the_multiple_of_8(
+    untuned: cudnn_hacc.CudnnHalfConv, cin: int, cout: int, r: int
+) -> None:
+    """cuDNN's conv + bias engines for such channel counts sum in plain fp16 (2-3x the conv plan's error, GeoCalib's
+    golden failed): `fuse_bias` runs them as the conv plan + `add_`, bit-identical to the unfused call."""
+    conv = untuned
+    g = torch.Generator("cuda").manual_seed(3)
+    xt = (2 * torch.randn((1, cin, 96, 128), device="cuda", generator=g)).half().contiguous(memory_format=CL)
+    wt = torch.randn((cout, cin, r, r), device="cuda", generator=g).half().contiguous(memory_format=CL)
+    b = (20 * torch.randn(cout, device="cuda", generator=g)).half()
+    kernels.begin_call()
+    y = conv.conv(xt, wt, b, (r // 2,) * 2, (1, 1), fuse_bias=True)
+    assert [key[0] for key in conv._plans] == ["conv"]
+    assert torch.equal(y, conv.conv(xt, wt, b, (r // 2,) * 2, (1, 1)))
+
+
+def test_route_convs_runs_the_plain_convs_as_module_conv(conv: cudnn_hacc.CudnnHalfConv) -> None:
+    """`route_convs` overrides exactly the plain fp16 convs with `module_conv_fused_bias`, bit-identical to the
+    direct `conv_half_acc` call the model files made before (fp32 input cast to fp16)."""
+    del conv  # the CUDA skip + self-test
+    torch.manual_seed(0)
+    plain, strided = torch.nn.Conv2d(16, 32, 3, padding=1), torch.nn.Conv2d(32, 32, 3, stride=2, padding=(1, 0))
+    skipped = [torch.nn.Conv2d(32, 32, 3, padding=2, dilation=2), torch.nn.Conv2d(32, 32, 3, padding="same")]
+    skipped += [
+        torch.nn.Conv2d(32, 32, 3, padding=1, groups=2),
+        torch.nn.Conv2d(32, 32, 3, padding=1, padding_mode="reflect"),
+    ]
+    net = torch.nn.Sequential(plain, strided, *skipped).cuda().half()
+    assert cudnn_hacc.route_convs(net) == 2
+    assert all(type(m) is torch.nn.Conv2d for m in skipped)
+    assert all(type(m) is not torch.nn.Conv2d for m in (plain, strided))
+    x = torch.randn(1, 16, 37, 41, device="cuda")
+    with torch.inference_mode():
+        for m in (plain, strided):
+            want = cudnn_hacc.conv_half_acc(
+                x.half(),
+                m.weight,
+                m.bias,
+                list(m.padding),
+                list(m.stride),
+                fuse_bias=True,
+            )
+            assert torch.equal(m(x), want)
+            assert m.weight.is_contiguous(memory_format=CL)
+            x = want.float()
+
+
+@pytest.mark.parametrize(("bias", "output_padding"), [(True, 0), (False, 1)])
+def test_module_deconv_matches_torch(conv: cudnn_hacc.CudnnHalfConv, bias: bool, output_padding: int) -> None:  # noqa: FBT001
+    """`override(deconv, module_deconv)`: the module's transposed conv (bias, output padding), fp16-accumulated."""
+    del conv  # the CUDA skip + self-test
+    torch.manual_seed(0)
+    m = torch.nn.ConvTranspose2d(16, 8, 4, stride=2, padding=1, output_padding=output_padding, bias=bias)
+    m = m.cuda().half().to(memory_format=CL)
+    x = torch.randn(1, 16, 13, 17, device="cuda").half().contiguous(memory_format=CL)
+    with torch.inference_mode():
+        want = m.float()(x.float())
+        m.half()
+        got = cudnn_hacc.module_deconv(m, x)
+    assert got.shape == want.shape
+    torch.testing.assert_close(got.float(), want, rtol=0, atol=0.02)

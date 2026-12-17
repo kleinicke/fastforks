@@ -1,0 +1,9 @@
+== lib metric3d-vit-large kernels 14:24:43
+/home/florian/projects/experiments/017-fastforks-lib/wt-v042k/tools/speed_check.py:512: UserWarning: metric3d-vit-large@1 was called without intrinsics: its metres assume the canonical camera (focal length 1000 px at the network input), wrong for a real camera; pass intrinsics=K (3 x 3, pixels)
+  return m(*a, **k)
+{"side": "lib", "ref": "metric3d-vit-large", "task": "depth", "mode": "kernels", "gpu": "NVIDIA GeForce RTX 5060 Ti", "torch": "2.14.1+cu130", "date": "2026-12-09", "protocol": "first call, 3 warm-up, peak reset, median of 3 rounds x median of 5", "cold": true, "torch_import_s": 0.94, "cuda_init_s":
+USDT:2026-12-09 14:24:55 685873:685873 SyncActivityProfilerHandler.cpp:39] profiler_start
+/home/florian/projects/experiments/017-fastforks-lib/wt-v042k/tools/speed_check.py:512: UserWarning: metric3d-vit-large@1 was called without intrinsics: its metres assume the canonical camera (focal length 1000 px at the network input), wrong for a real camera; pass intrinsics=K (3 x 3, pixels)
+  return m(*a, **k)
+USDT:2026-12-09 14:24:56 685873:685873 SyncActivityProfilerHandler.cpp:46] profiler_stop
+{"side": "lib", "ref": "metric3d-vit-large", "task": "depth", "mode": "kernels", "gpu": "NVIDIA GeForce RTX 5060 Ti", "torch": "2.14.1+cu130", "date": "2026-12-09", "protocol": "first call, 3 warm-up, peak reset, median of 3 rounds x median of 5", "cold": true, "torch_import_s": 0.94, "cuda_init_s":

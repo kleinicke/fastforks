@@ -1,0 +1,132 @@
+### gimm-vfi-r 1080x1920 wall 1181.8 ms
+-- modules (CUDA ms/call incl. children)
+    540.84    1x M:amt_final_decoder
+    473.11    4x M:amt_final_decoder.convblock
+    240.03   40x M:flow_estimator.update_block
+    236.23   40x M:flow_estimator.update_block
+    163.74    1x M:amt_final_decoder
+    117.00    4x M:amt_final_decoder.convblock
+     66.58    2x M:cnn_encoder
+     53.15    1x M:flow_estimator.fnet
+     53.08    1x M:flow_estimator.fnet
+     45.70    2x M:flow_estimator.cnet
+     45.58    2x M:flow_estimator.cnet
+     39.71    1x M:res_conv
+     34.56    1x M:amt_init_decoder
+     32.14    1x M:amt_update4_high
+     26.61    2x M:amt_final_decoder.upsample
+     25.81    1x M:amt_init_decoder
+     22.60    1x M:amt_init_decoder.convblock
+     22.54    1x M:amt_init_decoder.convblock
+     19.36    1x M:res_conv.3
+     19.36    1x M:res_conv.3
+     16.51    2x M:cnn_encoder.4
+     16.51    2x M:cnn_encoder.5
+     16.50    2x M:cnn_encoder.4
+     16.50    2x M:cnn_encoder.3
+     16.49    2x M:cnn_encoder.5
+     16.49    2x M:cnn_encoder.3
+     15.50    2x M:amt_final_decoder.upsample
+     14.87    1x M:amt_comb_block
+      9.24    1x M:amt_update4_high.gru
+      9.24    1x M:amt_update4_high.gru
+      8.87    2x M:amt_init_decoder.upsample
+      8.83    2x M:amt_init_decoder.upsample
+      7.72    1x M:amt_update4_low
+      7.68    1x M:amt_update4_low
+      7.67    1x M:amt_comb_block.2
+      7.67    1x M:amt_comb_block.2
+      7.40    2x M:cnn_encoder.7
+      7.40    2x M:cnn_encoder.7
+      7.11    1x M:res_conv.5
+      7.11    1x M:res_conv.5
+      6.80    1x M:amt_comb_block.0
+      6.80    1x M:amt_comb_block.0
+      5.70    1x M:res_conv.1
+      5.70    1x M:res_conv.1
+      5.53    1x M:amt_update4_high
+      5.38    1x M:amt_update4_high.feat_head
+      5.37    1x M:amt_update4_high.feat_head
+      5.06    2x M:cnn_encoder.1
+      5.05    2x M:cnn_encoder.1
+      4.83    1x M:res_conv.0
+      4.83    1x M:res_conv.0
+      4.20    1x M:amt_update4_high.flow_head
+      4.20    1x M:amt_update4_high.flow_head
+      3.78    1x M:amt_update4_high.conv
+      3.78    1x M:amt_update4_high.conv
+      3.49    1x M:amt_update4_high.convc2
+      3.49    1x M:amt_update4_high.convc2
+      2.77    1x M:amt_update4_high.convc1
+      2.77    1x M:amt_update4_high.convc1
+      2.00    1x M:amt_update4_low.gru
+      1.99    1x M:amt_update4_low.gru
+      1.95    2x M:cnn_encoder.0
+      1.95    2x M:cnn_encoder.0
+      1.37    1x M:res_conv.4
+      1.37    1x M:res_conv.4
+      1.37    2x M:cnn_encoder.6
+      1.37    2x M:cnn_encoder.6
+      1.35    1x M:res_conv.2
+      1.35    1x M:res_conv.2
+      1.33    2x M:cnn_encoder.2
+      1.33    2x M:cnn_encoder.2
+      1.20    2x M:amt_second_last_cproj
+      1.20    2x M:amt_second_last_cproj
+      1.02    1x M:amt_update4_low.feat_head
+      1.01    1x M:amt_update4_low.feat_head
+      0.94    1x M:amt_update4_low.conv
+      0.94    1x M:amt_update4_low.conv
+      0.87    1x M:amt_update4_low.convc2
+      0.87    1x M:amt_update4_low.convc2
+      0.86    5x M:amt_update4_high.lrelu
+      0.86    5x M:amt_update4_high.lrelu
+      0.78    1x M:amt_update4_low.flow_head
+      0.77    1x M:amt_update4_low.flow_head
+      0.76    2x M:amt_fproj
+      0.76    2x M:amt_fproj
+      0.68    1x M:amt_update4_low.convc1
+      0.68    1x M:amt_update4_low.convc1
+      0.53    1x M:amt_update4_high.convf2
+      0.53    1x M:amt_update4_high.convf2
+      0.40    1x M:amt_comb_block.1
+      0.40    1x M:amt_comb_block.1
+      0.39    2x M:amt_last_cproj
+      0.39    2x M:amt_last_cproj
+      0.38    1x M:amt_update4_high.convf1
+      0.38    1x M:amt_update4_high.convf1
+      0.14    1x M:amt_update4_low.convf2
+      0.14    1x M:amt_update4_low.convf2
+      0.10    1x M:amt_update4_low.convf1
+      0.10    1x M:amt_update4_low.convf1
+      0.06    5x M:amt_update4_low.lrelu
+      0.06    5x M:amt_update4_low.lrelu
+-- aten ops by shape (self CUDA ms/call)
+    319.15   40x sm80_xmma_fprop_implicit_gemm_f16f16_f16 []
+    112.74  232x void cutlass__5x_cudnn::Kernel<cutlass_t []
+     83.68  101x void at::native::elementwise_kernel<128, []
+     72.89  190x void cutlass__5x_cudnn::Kernel<cutlass_t []
+     51.64  654x void at::native::elementwise_kernel<128, []
+     44.64  120x aten::cudnn_convolution [[1, 384, 136, 240], [128, 384, 5, 1], [], [], [], [], [], [], []]
+     44.63  120x aten::cudnn_convolution [[1, 384, 136, 240], [128, 384, 1, 5], [], [], [], [], [], [], []]
+     41.62  120x void at::native::vectorized_elementwise_ []
+     40.49  247x void cudnn::engines_precompiled::nchwToN []
+     33.86   41x aten::cudnn_convolution [[1, 256, 136, 240], [192, 256, 3, 3], [], [], [], [], [], [], []]
+     32.21   20x aten::_prelu_kernel [[1, 256, 307, 1920], [1, 256, 1, 1]]
+     31.43  330x void at::native::elementwise_kernel<128, []
+     30.43   12x aten::cudnn_convolution [[1, 32, 1088, 1920], [32, 32, 3, 3], [], [], [], [], [], [], []]
+     29.98   47x sm80_xmma_fprop_implicit_gemm_f16f16_f16 []
+     29.43  110x void cudnn::engines_precompiled::nhwcToN []
+     28.91   56x sm80_xmma_fprop_implicit_gemm_indexed_f1 []
+     22.55   42x corr_tile_c256_r4 []
+     21.86  104x aten::cat [[], []]
+     19.32   40x aten::cudnn_convolution [[1, 256, 136, 240], [126, 256, 3, 3], [], [], [], [], [], [], []]
+     18.97   42x aten::cudnn_convolution [[1, 128, 136, 240], [256, 128, 3, 3], [], [], [], [], [], [], []]
+     18.55   50x void at::native::elementwise_kernel<128, []
+     18.52   26x sm80_xmma_fprop_implicit_gemm_indexed_f1 []
+     18.30  132x void nhwcAddPaddingKernel<__half, __half []
+     17.02  305x void at::native::vectorized_elementwise_ []
+     15.31 1553x void at::native::vectorized_elementwise_ []
+     15.21   10x aten::_prelu_kernel [[1, 256, 290, 1920], [1, 256, 1, 1]]
+     15.00   10x aten::_prelu_kernel [[1, 256, 286, 1920], [1, 256, 1, 1]]
+     13.71   21x sm80_xmma_fprop_implicit_gemm_indexed_wo []

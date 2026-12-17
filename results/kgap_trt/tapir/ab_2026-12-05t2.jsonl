@@ -1,0 +1,4 @@
+{"side": "before", "ref": "tapir", "input": "480x854", "ms": 106.001, "rounds": [106.001, 105.996, 106.297], "first_call_s": 0.539, "load_s": 0.54, "resident_mib": 174, "peak_over_resident_mib": 282.2}
+{"side": "after", "ref": "tapir", "input": "480x854", "ms": 101.821, "rounds": [101.821, 101.742, 102.06], "first_call_s": 0.537, "load_s": 0.38, "resident_mib": 174, "peak_over_resident_mib": 282.2}
+{"side": "before", "ref": "bootstapir", "input": "480x854", "ms": 136.969, "rounds": [136.969, 136.826, 137.263], "first_call_s": 0.555, "load_s": 0.43, "resident_mib": 225, "peak_over_resident_mib": 282.2}
+{"side": "after", "ref": "bootstapir", "input": "480x854", "ms": 132.013, "rounds": [131.796, 132.55, 132.013], "first_call_s": 0.558, "load_s": 0.38, "resident_mib": 225, "peak_over_resident_mib": 282.2}

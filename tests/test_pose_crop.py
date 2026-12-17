@@ -3,16 +3,20 @@ test, skeletons, person buckets."""
 
 from __future__ import annotations
 
+import platform
+import sys
 from importlib import resources
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 import torch
 
 from fastforks._core import registry
 from fastforks._core.errors import InputError
+from fastforks.kernels import cudnn_hacc
 from fastforks.pose import _api
-from fastforks.pose._runner import BUCKETS, in_buckets
+from fastforks.pose._runner import BUCKETS, direct_capture, in_buckets
 from fastforks.pose.models.rtmpose import model as rtmpose
 from fastforks.pose.models.rtmpose.net import RTMPose
 
@@ -141,6 +145,24 @@ def test_in_buckets_runs_bucket_sized_batches_in_order(people):
     assert sum(seen) - people < BUCKETS[-1]
 
 
+@pytest.mark.gpu
+@pytest.mark.parametrize("people", [1, 3, 5, 17, 31, 32, 33, 70])
+def test_cuda_person_batches_preserve_crops(people: int) -> None:
+    seen: list[int] = []
+
+    def forward(x: torch.Tensor) -> torch.Tensor:
+        assert x.is_contiguous(memory_format=torch.channels_last)
+        seen.append(x.shape[0])
+        return x * 2
+
+    crops = torch.randn(people, 3, 5, 7, device="cuda").contiguous(memory_format=torch.channels_last)
+    assert torch.equal(in_buckets(forward, crops), crops * 2)
+    if sys.platform == "linux" and platform.machine() == "x86_64":
+        assert seen == [len(chunk) for chunk in crops.split(BUCKETS[-1])]
+    else:
+        assert set(seen) <= set(BUCKETS)
+
+
 @pytest.mark.parametrize("layout", [torch.channels_last, torch.contiguous_format])
 def test_in_buckets_keeps_the_crops_layout(layout):
     # a channels-last network fed NCHW padding ran 6 ms slower (NLF kernels, 5 crops padded to 8)
@@ -162,3 +184,39 @@ def test_cuda_topdown_crop_matches_portable(height: int, width: int) -> None:
     centre, size = rtmpose.crop_boxes(boxes, height, width)
     got = pose_warp.crop(image, centre, size, height, width)
     assert torch.equal(got, rtmpose.crop(image, centre, size, height, width))
+
+
+def test_direct_capture_requires_prepared_plans_and_default_weights(monkeypatch):
+    ctx = Mock(user_weights=None, user_state=None)
+    ctx.params.flip_test = False
+    ctx.variant.ref = "rtmpose-t@1"
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(platform, "machine", lambda: "x86_64")
+    monkeypatch.setattr(cudnn_hacc, "BUILD_AFTER", 0)
+    assert direct_capture(ctx)
+    ctx.params.flip_test = True
+    assert not direct_capture(ctx)
+    ctx.params.flip_test = False
+    for attr in ("user_state", "user_weights"):
+        setattr(ctx, attr, {})
+        assert not direct_capture(ctx)
+        setattr(ctx, attr, None)
+    monkeypatch.setattr(cudnn_hacc, "BUILD_AFTER", 1)
+    assert not direct_capture(ctx)
+    monkeypatch.setattr(cudnn_hacc, "BUILD_AFTER", 0)
+    ctx.params = SimpleNamespace()  # ViTPose has no flip_test option.
+    assert direct_capture(ctx)
+    monkeypatch.setattr(platform, "machine", lambda: "aarch64")
+    assert not direct_capture(ctx)
+    ctx.variant.ref = "hrnet-w48-384@1"
+    assert direct_capture(ctx)
+    monkeypatch.setattr(sys, "platform", "win32")
+    assert not direct_capture(ctx)
+
+
+def test_fraction_warning_uses_host_coordinates_before_upload():
+    box = [[-1.0, 0.2, 0.6, 1.0]]
+    with pytest.warns(UserWarning, match="not fractions"):
+        t = _api._boxes_tensor(box, torch.device("meta"), check_fractions=True)
+    assert t.is_meta  # a scalar read from the destination would fail
+    assert _api._boxes_tensor([], torch.device("meta"), check_fractions=True).shape == (0, 4)

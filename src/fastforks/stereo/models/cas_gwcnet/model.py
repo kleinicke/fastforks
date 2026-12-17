@@ -15,12 +15,12 @@ from fastforks.kernels import cascade_volume, cfnet_volume, cudnn_hacc
 from fastforks.shared import mlx_wrap
 from fastforks.shared.bn_fold import fuse_conv_bn
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
+from fastforks.stereo._regress import upsample_softmax_regress
 from fastforks.stereo._runner import Forward, Runner
 
 from .net.gwcnet import CostAggregation, GwcNet
 from .net.psmnet import PSMNet
 from .params import VOL_SCALE, Params
-from .regress import upsample_softmax_regress
 
 if TYPE_CHECKING:
     from fastforks.stereo._runner import Context

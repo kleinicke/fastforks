@@ -15,9 +15,10 @@ from fastforks._core.half import fp16_accumulate
 from fastforks.kernels import cudnn_hacc
 
 from . import use_sdpa_attention
+from ._torch import cache_bias
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
     from .net.dpt import DPTDepthModel
 
@@ -27,13 +28,21 @@ __all__ = ["conv", "decoder", "encode", "fp16_accumulate", "to_kernels"]
 def conv(x: torch.Tensor, c: Any) -> torch.Tensor:  # noqa: ANN401 - a vendored Conv2d / ConvTranspose2d
     """fp16 channels-last cuDNN conv or transposed conv with fp16 accumulation."""
     if isinstance(c, torch.nn.ConvTranspose2d):
-        y = cudnn_hacc.deconv_half_acc(x, c.weight, list(c.padding), list(c.stride))
-        return y.add_(c.bias.view(1, -1, 1, 1))
-    return cudnn_hacc.conv_half_acc(x, c.weight, c.bias, list(c.padding), list(c.stride), list(c.dilation))
+        return cudnn_hacc.module_deconv(c, x)
+    return cudnn_hacc.module_conv(c, x)
 
 
-def decoder(net: DPTDepthModel, layers: Sequence[torch.Tensor], h: int, w: int) -> list[torch.Tensor]:
+def decoder(
+    net: DPTDepthModel,
+    layers: Sequence[torch.Tensor],
+    h: int,
+    w: int,
+    *,
+    resize: Callable[..., torch.Tensor] = F.interpolate,
+) -> list[torch.Tensor]:
     """Upstream reassemble + DPT fusion on fp16 tokens with cuDNN fp16-accumulate convs, channels-last.
+
+    `resize` is the fusion upsamples' `F.interpolate` (`bilinear_cl.interpolate` where the card loads it).
 
     Returns `[out_conv, layer4_rn, path_4, path_3, path_2, path_1]` (ZoeDepth's feature hooks; `out_conv` is the
     32-channel ReLU output before the last 1x1 conv).
@@ -59,7 +68,7 @@ def decoder(net: DPTDepthModel, layers: Sequence[torch.Tensor], h: int, w: int) 
         x = rcu(f.resConfUnit2, x)
         if size is None:
             size = (x.shape[2] * 2, x.shape[3] * 2)
-        x = F.interpolate(x, size=size, mode="bilinear", align_corners=True)
+        x = resize(x, size, mode="bilinear", align_corners=True)
         return conv(x, f.out_conv)
 
     p4 = fuse(s.refinenet4, rn[3], None, rn[2].shape[2:])
@@ -68,14 +77,15 @@ def decoder(net: DPTDepthModel, layers: Sequence[torch.Tensor], h: int, w: int) 
     p1 = fuse(s.refinenet1, p2, rn[0], None)
     oc = s.output_conv
     y = conv(p1, oc[0])
-    y = F.interpolate(y, scale_factor=2, mode="bilinear", align_corners=True)
+    y = resize(y, (y.shape[2] * 2, y.shape[3] * 2), mode="bilinear", align_corners=True)
     y = F.relu_(conv(y, oc[2]))
     return [y, rn[3], p4, p3, p2, p1]
 
 
 def to_kernels(net: DPTDepthModel) -> None:
-    """fp16 weights, channels-last conv weights, SDPA attention (in place)."""
+    """fp16 weights, channels-last conv weights, SDPA attention with cached position bias (in place)."""
     use_sdpa_attention(net)
+    cache_bias(net)
     net.half()
     for m in net.modules():
         if isinstance(m, (torch.nn.Conv2d, torch.nn.ConvTranspose2d)):

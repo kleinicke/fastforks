@@ -27,7 +27,7 @@ from fastforks._core.mlx_cast import to_float32
 from fastforks._core.patch import override
 from fastforks._core.preprocess import IMAGENET_MEAN, IMAGENET_STD
 from fastforks._optimize import conv_ops
-from fastforks.kernels import fvm_conv, image_normalize, sr_conv, swin_attn, vit_gemm, window_norm
+from fastforks.kernels import bilinear_cl, fvm_conv, image_normalize, sr_conv, swin_attn, vit_gemm, window_norm
 from fastforks.matting._runner import Forward, Runner, scale
 from fastforks.shared import mlx_wrap, swin_v1
 from fastforks.shared.cnn_kernels import fold_bn
@@ -65,8 +65,8 @@ def _sica(
     the refined context are views of the conv / GEMM outputs, and only `x` and the outputs change layout. It also
     sums the context vector from the float16 inputs in a float32-accumulate GEMM.
     """
-    if nhwc:
-        x = x.contiguous()  # `_paa_nhwc`: the inputs from the channels-last context / decoder (`f.view` reads NCHW)
+    if nhwc and not x.is_contiguous(memory_format=torch.channels_last):
+        x = x.contiguous()  # the context GEMM reads NCHW or channels-last (`_context`)
     b, _, h, w = x.shape
     p = torch.sigmoid(F.interpolate(smap, size=x.shape[-2:], mode="bilinear", align_corners=False)) - m.threshold
     prob = [torch.clip(p, 0, 1), torch.clip(-p, 0, 1), m.threshold - torch.abs(p)]
@@ -76,7 +76,11 @@ def _sica(
     shape = m.stage_size if m.stage_size is not None else (h, w)
     n = shape[0] * shape[1]
     at_size = shape == (h, w)
-    f = x if at_size and x.is_contiguous() else F.interpolate(x, size=shape, mode="bilinear", align_corners=False)
+    f = (
+        x
+        if at_size and (nhwc or x.is_contiguous())
+        else F.interpolate(x, size=shape, mode="bilinear", align_corners=False)
+    )
     pr = torch.cat(prob, dim=1)
     if not at_size:
         pr = F.interpolate(pr, size=shape, mode="bilinear", align_corners=False)
@@ -85,9 +89,9 @@ def _sica(
         # kernels: the float16 operands into a float32-accumulate, float32-output GEMM (1024 x 1024, RTX 5060 Ti:
         # 4.4 -> 0.18 ms for the [5, 262144] x [262144, 128] one), not upcast copies into a float32 GEMM
         with fp32_accumulate():
-            context = torch.bmm(pr.reshape(b, m.ctx, n), f.view(b, n, -1), out_dtype=torch.float32)
+            context = _context(pr.reshape(b, m.ctx, n), f)
     else:
-        context = torch.bmm(to_float32(pr.reshape(b, m.ctx, n)), to_float32(f.view(b, n, -1)))
+        context = torch.bmm(to_float32(pr.reshape(b, m.ctx, n)), to_float32(f.contiguous().view(b, n, -1)))
     context = context.permute(0, 2, 1).unsqueeze(3)
     if CTX_SCALE_ATTR in m.__dict__:  # a float16 MLX replay: its key / value convs read float16 (see `_scale_context`)
         context = context * (1 / m.__dict__[CTX_SCALE_ATTR])
@@ -98,7 +102,7 @@ def _sica(
             (b, x.shape[1] + m.depth, h, w), device=x.device, dtype=x.dtype, memory_format=torch.channels_last
         )
         x = packed[:, : x.shape[1]].copy_(x)
-        query = _conv_relu(sr, m.conv_query[1], _conv_relu(sr, m.conv_query[0], x))  # ty: ignore[invalid-argument-type]
+        query = _conv_relu(sr, m.conv_query[1], _conv_relu(sr, m.conv_query[0], x))
         query = query.permute(0, 2, 3, 1).reshape(b, h * w, m.depth)
     elif nhwc:
         x = x.contiguous(memory_format=torch.channels_last)
@@ -115,12 +119,30 @@ def _sica(
         context = torch.bmm(sim, value).permute(0, 2, 1).contiguous().view(b, -1, h, w)
     del sim, value
     if sr is not None:
-        return _sica_out(m, sr, packed, context)  # ty: ignore[possibly-unresolved-reference] - bound under the same `sr` check
+        return _sica_out(m, sr, packed, context)
     x = torch.cat([x, m.conv_out1(context)], dim=1)
     del context
     x = m.conv_out3(m.conv_out2(x))
     out = m.conv_out4(x)
     return (x.contiguous(), out.contiguous()) if nhwc else (x, out)
+
+
+def _context(pr: torch.Tensor, f: torch.Tensor) -> torch.Tensor:
+    """Upstream's float32 context `pr @ f.view(b, n, -1)` (`f`'s NCHW memory read as `[n, C]` rows) for fp16 inputs.
+
+    A channels-last `f` with `C | n` is read in place: with `n = C * q`, row `c * q + j` of the NCHW view is pixels
+    `j * C ... j * C + C - 1` of channel `c`, i.e. a `[C, C]` block of the channels-last rows transposed. So the
+    context is the sum over `j` of `q` small GEMMs. Torch's channels-last -> NCHW copy of `f` cost more than the
+    whole SICA block otherwise (`[1, 64, 1024, 1024]`: 24 ms on a Jetson Orin Nano).
+    """
+    b, ctx, n = pr.shape
+    c = f.shape[1]
+    if not f.is_contiguous() and f.is_contiguous(memory_format=torch.channels_last) and n % c == 0:
+        q = n // c
+        p = pr.view(b, ctx, c, q).permute(0, 3, 1, 2).reshape(b * q, ctx, c)
+        rows = f.permute(0, 2, 3, 1).reshape(b * q, c, c).transpose(1, 2)
+        return torch.bmm(p, rows, out_dtype=torch.float32).view(b, q, ctx, c).sum(1)
+    return torch.bmm(pr, f.contiguous().view(b, n, -1), out_dtype=torch.float32)
 
 
 def _sica_out(
@@ -129,9 +151,14 @@ def _sica_out(
     """SICA's output convs with `sr_conv`: `packed` holds `x` in front of the slice conv_out1 writes (no cat)."""
     _conv_relu(sr, m.conv_out1, context, packed[:, -m.depth :])
     x = _conv_relu(sr, m.conv_out3, _conv_relu(sr, m.conv_out2, packed))
-    out = m.conv_out4(x).contiguous()
-    # the next stage's context GEMM views its input in NCHW order; `forward_inspyre` drops attention0's features
-    return (x if m.__dict__.get(UNUSED_X_ATTR) else x.contiguous()), out
+    # x stays channels-last: `forward_inspyre` resizes it (`_res_cl`) and concatenates it, and the next stage's `_sica`
+    # makes the NCHW copy its context GEMM views
+    return x, m.conv_out4(x).contiguous()
+
+
+def _res_cl(x: torch.Tensor, size: tuple[int, int]) -> torch.Tensor:
+    """`InSPyReNet.res` on `bilinear_cl`: channels-last features stay channels-last."""
+    return bilinear_cl.interpolate(x, size=size, mode="bilinear", align_corners=False)
 
 
 def _rows(x: torch.Tensor) -> torch.Tensor:
@@ -215,7 +242,7 @@ def _paa_e(m: PAA_e, x: torch.Tensor) -> torch.Tensor:
 def _paa_d(m: PAA_d, fs: list[torch.Tensor]) -> tuple[torch.Tensor, torch.Tensor]:
     """`PAA_d.forward` channels-last (after `_paa_e`), its two attentions as `_attn2`."""
     fx = fs[0]
-    fs = [fx] + [F.interpolate(f, size=fx.shape[-2:], mode="bilinear", align_corners=True) for f in fs[1:]]
+    fs = [fx] + [bilinear_cl.interpolate(f, size=fx.shape[-2:], mode="bilinear", align_corners=True) for f in fs[1:]]
     fx = torch.cat([f.contiguous(memory_format=torch.channels_last) for f in fs[::-1]], dim=1)
     fx = _conv_cl(m.conv2, _attn2(m, _conv_cl(m.conv1, fx)))
     fx = _conv_cl(m.conv4, _conv_cl(m.conv3, fx))
@@ -407,6 +434,10 @@ class Kernels(Portable):
             self.net.attention0.__dict__[UNUSED_X_ATTR] = True
         if sr_size and self.paa_nhwc:
             _paa_nhwc(self.net, ctx.device)
+            self.net.backbone._out_channels_last = True  # noqa: SLF001 - the context modules read the Swin outputs channels-last
+            # the channels-last resizes on `bilinear_cl` (same bits as F.interpolate)
+            bilinear_cl.load(ctx.device)
+            self.net.res = _res_cl
         self.mean = torch.tensor(IMAGENET_MEAN, device=ctx.device)
         self.std = torch.tensor(IMAGENET_STD, device=ctx.device)
         policy = ctx.params.cuda_graph_policy

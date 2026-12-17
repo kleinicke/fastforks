@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from fastforks._core.mlx import metal_kernel, mx, tuning
+from fastforks._core.np_checkpoint import np32
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
 from fastforks.shared import mlx_seg, mlx_vit
 from fastforks.shared.swin_sr import mlx_net as swin
@@ -129,10 +130,8 @@ def _tower(sd: Mapping[str, Any], prefix: str, depth: int, dt: mx.Dtype) -> dict
         ws = [sd[f"{a}{n}_proj.weight"] for n in "qkv"]
         bs = [sd[f"{a}{n}_proj.bias"] for n in "qkv"]
         c = ws[0].shape[1]
-        p[b + "qkv.weight"] = swin.derived(
-            (c, 3 * c), dt, lambda ws=ws: np.concatenate([w.detach().double().numpy() for w in ws]).T
-        )
-        p[b + "qkv.bias"] = swin.derived((3 * c,), dt, lambda bs=bs: np.concatenate([v.double().numpy() for v in bs]))
+        p[b + "qkv.weight"] = swin.derived((c, 3 * c), dt, lambda ws=ws: np.concatenate([np32(w) for w in ws]).T)
+        p[b + "qkv.bias"] = swin.derived((3 * c,), dt, lambda bs=bs: np.concatenate([np32(v) for v in bs]))
         for src, dst in (("self_attn.out_proj", "proj"), ("mlp.fc1", "fc1"), ("mlp.fc2", "fc2")):
             p[b + dst + ".weight"], p[b + dst + ".bias"] = swin.linear(_lin(sd, s + src), dt)
     return p
@@ -171,7 +170,7 @@ class Network:
         self.patch_w = swin.derived(
             (3 * self.patch * self.patch, c),
             dt,
-            lambda: w.detach().double().numpy().transpose(2, 3, 1, 0).reshape(-1, c),
+            lambda: np32(w).transpose(2, 3, 1, 0).reshape(-1, c),
         )
         self.cls = swin.arr(sd[f"{v}.embeddings.class_embedding"], dt)
         self.pos = swin.arr(sd[f"{v}.embeddings.position_embedding.weight"], dt)

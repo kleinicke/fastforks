@@ -1,0 +1,7 @@
+(77, 133) (88, 152) cl torch.float16 equal False n_diff 158 max 0.0009765625
+(77, 133) (88, 152) nchw torch.float16 equal True n_diff 0 max 0.0
+(44, 76) (88, 152) cl torch.float16 equal False n_diff 166 max 0.0009765625
+(44, 76) (88, 152) nchw torch.float16 equal True n_diff 0 max 0.0
+(88, 152) (154, 266) cl torch.float16 equal False n_diff 432 max 0.0009765625
+(88, 152) (154, 266) nchw torch.float16 equal True n_diff 0 max 0.0
+rc=0

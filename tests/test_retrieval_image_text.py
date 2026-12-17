@@ -14,6 +14,7 @@ from fastforks._core.errors import InputError
 from fastforks.retrieval import RetrievalModel, pairs, top_k
 from fastforks.retrieval._runner import Runner
 from fastforks.retrieval.models.image_text.model import Portable
+from fastforks.shared.text_cache import TextCache
 
 REFS = [
     "clip-b32-openai-text",
@@ -182,3 +183,20 @@ def test_numpy_zero_shot_search_pairs_match_torch(*, sigmoid: bool) -> None:
         top_k(np.arange(3))
     with pytest.raises(InputError, match="do not match"):
         top_k(db, np.zeros((2, 4), np.float32), k=1)
+
+
+def test_repeated_text_groups_keep_private_embeddings(monkeypatch: pytest.MonkeyPatch) -> None:
+    runner = _bare("clip", 5)
+    runner._text_cache = TextCache(torch.device("cpu"), size=4)
+    seen = []
+
+    def encode(texts):
+        seen.append(texts)
+        return torch.tensor([[len(s)] for s in texts], dtype=torch.float32)
+
+    monkeypatch.setattr(runner, "_encode_group", encode)
+    runner.encode_text(["car", "dog"]).zero_()
+    assert runner.encode_text(["car", "dog"]).tolist() == [[3.0], [3.0]]
+    assert seen == [("car", "dog")]
+    runner.encode_text(["dog", "car"])
+    assert seen[-1] == ("dog", "car")

@@ -66,21 +66,78 @@ def pil_bicubic(x: torch.Tensor, size: tuple[int, int]) -> torch.Tensor:
     return _pil_resize(x, size, cubic=True)
 
 
+def resize_rgb_levels(image: torch.Tensor, size: tuple[int, int]) -> torch.Tensor:
+    """Round normalized RGB once or keep byte inputs intact through the Pillow resize."""
+    levels = image if image.dtype == torch.uint8 else image.mul(255).round_()
+    return levels.float() if size == tuple(image.shape[-2:]) else pil_bilinear(levels, size)
+
+
+def _resize_planes(x: torch.Tensor, size: tuple[int, int], *, cubic: bool) -> torch.Tensor:
+    """Filter independent byte planes within the CPU thread budget, without a full int32 copy."""
+    from concurrent.futures import ThreadPoolExecutor  # noqa: PLC0415 - CPU only
+
+    import numpy as np  # noqa: PLC0415 - CPU only
+    from PIL import Image  # noqa: PLC0415 - CPU only
+
+    h, w = x.shape[-2:]
+    nh, nw = size
+    filt = Image.Resampling.BICUBIC if cubic else Image.Resampling.BILINEAR
+
+    def write(src: np.ndarray, dst: np.ndarray) -> None:
+        image = Image.fromarray(src)
+        # Match the tensor path's rounding order even on older Pillow versions.
+        if h - nh > max(0, 2 * (w - nw)) and w != nw:
+            image = image.resize((w, nh), filt)
+        np.copyto(dst, np.asarray(image.resize((nw, nh), filt)))
+
+    out = torch.empty((*x.shape[:-2], nh, nw), dtype=torch.uint8, device="cpu")
+    planes = x.resolve_neg().contiguous().flatten(0, 1).numpy()
+    dests = out.flatten(0, 1).numpy()
+    workers = min(len(planes), torch.get_num_threads(), 4)
+    if workers > 1 and h * w >= 1_000_000:  # noqa: PLR2004 - amortize worker setup on megapixel images
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            list(pool.map(write, planes, dests))
+    else:
+        for plane, dest in zip(planes, dests, strict=True):
+            write(plane, dest)
+    return out.float()
+
+
 def _pil_resize(x: torch.Tensor, size: tuple[int, int], *, cubic: bool) -> torch.Tensor:
     (h, w), (nh, nw) = x.shape[-2:], size
     passes = [(-1, w, nw), (-2, h, nh)]
     if h - nh > max(0, 2 * (w - nw)):
         passes.reverse()
-    x = x.to(torch.int32)
+    if (
+        x.dtype == torch.uint8
+        and x.device.type == "cpu"
+        and x.ndim == 4  # noqa: PLR2004 - BCHW
+        and type(x) is torch.Tensor
+        and h * w > nh * nw > 0
+        and not torch.jit.is_tracing()
+    ):
+        return _resize_planes(x, size, cubic=cubic)
+    # On a byte input multiply only the gathered taps by the int32 weights.
+    # This avoids converting every input element when reducing an image.
+    byte = x.dtype == torch.uint8 and x.device.type in ("cpu", "cuda")
+    if not byte:
+        x = x.to(torch.int32)
     for dim, n_in, n_out in passes:
         if n_in == n_out:
             continue
         idx, k = _pil_taps(n_in, n_out, x.device, cubic=cubic)
         k = k.view(*k.shape, *[1] * (-1 - dim))  # weights broadcast along the rows pass's width
-        acc = x.index_select(dim, idx[:, 0]).mul_(k[:, 0]).add_(1 << (PIL_BITS - 1))
+        first = x.index_select(dim, idx[:, 0])
+        acc = first * k[:, 0] if first.dtype == torch.uint8 else first.mul_(k[:, 0])
+        del first
+        acc.add_(1 << (PIL_BITS - 1))
         for j in range(1, idx.shape[1]):
             acc.addcmul_(x.index_select(dim, idx[:, j]), k[:, j])
-        x = acc.div_(1 << PIL_BITS, rounding_mode="floor").clamp_(0, 255)
+        x = (
+            acc.bitwise_right_shift_(PIL_BITS).clamp_(0, 255)
+            if byte
+            else acc.div_(1 << PIL_BITS, rounding_mode="floor").clamp_(0, 255)
+        )
     return x.float()
 
 

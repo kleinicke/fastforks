@@ -205,12 +205,18 @@ def _nmf_fp32(self: NMF2D, x: torch.Tensor) -> torch.Tensor:
     return to_run_dtype(NMF2D.forward(self, to_float32(x)), x.dtype)
 
 
-def _hacc_conv(conv: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
-    return cudnn_hacc.conv_half_acc(x, conv.weight, conv.bias, conv.padding, conv.stride, conv.dilation)  # ty: ignore[invalid-argument-type]
+def _depthwise(self: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
+    """A depthwise conv as `fvm_conv`'s channels-last kernel (cuDNN's grouped fp16 conv is 3x slower on the Orin)."""
+    from fastforks._optimize.conv_ops import dwconv  # noqa: PLC0415 - loads fvm_conv (kernels mode only)
+
+    return dwconv(x, self.weight_rsc, self.bias, self.stride, self.padding, 0)
 
 
 class Kernels(Portable):
-    """float16 network with fp16-accumulate convolutions (`cudnn_hacc`) and GEMMs, a CUDA graph per input shape."""
+    """float16 network with fp16-accumulate convolutions (`cudnn_hacc`) and GEMMs, a CUDA graph per input shape.
+
+    The depthwise convs (SegNeXt's strip convs, ConvNeXt-style 3 x 3) run as `fvm_conv`'s channels-last kernel.
+    """
 
     module = Runner.module  # fp16-accumulate GEMMs are a cuBLAS mode, not an exportable operator
 
@@ -221,7 +227,10 @@ class Kernels(Portable):
         for m in self.net.modules():
             if is_base(m, torch.nn.Conv2d) and m.groups == 1 and m.padding_mode == "zeros" and m.padding != "same":
                 m.weight.data = m.weight.data.contiguous(memory_format=torch.channels_last)
-                override(m, _hacc_conv)
+                override(m, cudnn_hacc.module_conv_fused_bias)
+            elif is_base(m, torch.nn.Conv2d) and m.groups == m.in_channels == m.out_channels and m.in_channels % 8 == 0:
+                m.register_buffer("weight_rsc", m.weight.detach()[:, 0].permute(1, 2, 0).contiguous(), persistent=False)
+                override(m, _depthwise)
         after = cudnn_hacc.capture_after()
         self.graphs = (
             GraphCache(

@@ -1,0 +1,14 @@
+NVIDIA GeForce RTX 5060 Ti
+b0 conv0b          C96 K192 36x60 s2: old    10.6 us (err 0.00882)  new     5.9 us (err 0.0105)  x1
+b0 res             C192 K192 18x30 s1: old    15.7 us (err 0.0122)  new     9.2 us (err 0.0155)  x8
+b1 conv0b          C64 K128 72x120 s2: old    14.5 us (err 0.00961)  new     8.0 us (err 0.00835)  x1
+b1 res             C128 K128 36x60 s1: old    22.7 us (err 0.0134)  new    11.2 us (err 0.0142)  x8
+b2 conv0b          C48 K96 144x240 s2: old    29.1 us (err 0.00965)  new    19.2 us (err 0.00965)  x1
+b2 res             C96 K96 72x120 s1: old    31.9 us (err 0.0113)  new    26.3 us (err 0.0108)  x8
+b3 conv0b          C32 K64 288x480 s2: old    31.9 us (err 0.00827)  new    25.1 us (err 0.00681)  x1
+b3 res             C64 K64 144x240 s1: old    49.4 us (err 0.00978)  new    39.5 us (err 0.00988)  x8
+b4 conv0b          C16 K32 576x960 s2: old    38.3 us (err 0.00543)  new    55.2 us (err 0.0057)  x1
+b4 res             C32 K32 288x480 s1: old    81.7 us (err 0.00798)  new    56.0 us (err 0.00834)  x8
+b1-4 conv0a 28->   C32 K64 576x960 s2: old   136.2 us (err 0.00772)  new   124.6 us (err 0.00772)  x0
+head cnn1/2        C16 K16 576x960 s1: old   107.2 us (err 0.00727)  new   218.7 us (err 0.00615)  x4
+per frame (counted shapes, one encode pair): old 2.164 ms new 2.126 ms

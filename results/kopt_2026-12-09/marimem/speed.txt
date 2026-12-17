@@ -1,0 +1,29 @@
+== lib mobile-sam portable 14:39:34
+{"side": "lib", "ref": "mobile-sam", "task": "promptable_segmentation", "mode": "portable", "gpu": "NVIDIA GeForce RTX 5060 Ti", "torch": "2.14.1+cu130", "date": "2026-12-09", "protocol": "first call, 3 warm-up, peak reset, median of 3 rounds x median of 5", "cold": true, "torch_import_s": 0.94, "cu
+{"side": "lib", "ref": "mobile-sam", "task": "promptable_segmentation", "mode": "portable", "gpu": "NVIDIA GeForce RTX 5060 Ti", "torch": "2.14.1+cu130", "date": "2026-12-09", "protocol": "first call, 3 warm-up, peak reset, median of 3 rounds x median of 5", "cold": true, "torch_import_s": 0.94, "cu
+== lib mobile-sam kernels 14:39:39
+speed_check: mobile-sam has CUDA graph pins, not for this host runtime
+{"side": "lib", "ref": "mobile-sam", "task": "promptable_segmentation", "mode": "kernels", "gpu": "NVIDIA GeForce RTX 5060 Ti", "torch": "2.14.1+cu130", "date": "2026-12-09", "protocol": "first call, 3 warm-up, peak reset, median of 3 rounds x median of 5", "cold": true, "torch_import_s": 0.94, "cud
+{"side": "lib", "ref": "mobile-sam", "task": "promptable_segmentation", "mode": "kernels", "gpu": "NVIDIA GeForce RTX 5060 Ti", "torch": "2.14.1+cu130", "date": "2026-12-09", "protocol": "first call, 3 warm-up, peak reset, median of 3 rounds x median of 5", "cold": true, "torch_import_s": 0.94, "cud
+== lib clipseg portable 14:39:47
+{"side": "lib", "ref": "clipseg", "task": "promptable_segmentation", "mode": "portable", "gpu": "NVIDIA GeForce RTX 5060 Ti", "torch": "2.14.1+cu130", "date": "2026-12-09", "protocol": "first call, 3 warm-up, peak reset, median of 3 rounds x median of 5", "cold": true, "torch_import_s": 0.94, "cuda_
+{"side": "lib", "ref": "clipseg", "task": "promptable_segmentation", "mode": "portable", "gpu": "NVIDIA GeForce RTX 5060 Ti", "torch": "2.14.1+cu130", "date": "2026-12-09", "protocol": "first call, 3 warm-up, peak reset, median of 3 rounds x median of 5", "cold": true, "torch_import_s": 0.94, "cuda_
+== lib clipseg kernels 14:39:58
+speed_check: clipseg has CUDA graph pins, not for this host runtime
+{"side": "lib", "ref": "clipseg", "task": "promptable_segmentation", "mode": "kernels", "gpu": "NVIDIA GeForce RTX 5060 Ti", "torch": "2.14.1+cu130", "date": "2026-12-09", "protocol": "first call, 3 warm-up, peak reset, median of 3 rounds x median of 5", "cold": true, "torch_import_s": 0.94, "cuda_i
+{"side": "lib", "ref": "clipseg", "task": "promptable_segmentation", "mode": "kernels", "gpu": "NVIDIA GeForce RTX 5060 Ti", "torch": "2.14.1+cu130", "date": "2026-12-09", "protocol": "first call, 3 warm-up, peak reset, median of 3 rounds x median of 5", "cold": true, "torch_import_s": 0.94, "cuda_i
+== lib marigold-v2-depth portable 14:40:08
+marigold-v2-depth@1: stream=True, transformer blocks are uploaded per block from pinned host memory
+{"side": "lib", "ref": "marigold-v2-depth", "task": "depth", "mode": "portable", "gpu": "NVIDIA GeForce RTX 5060 Ti", "torch": "2.14.1+cu130", "date": "2026-12-09", "protocol": "first call, 3 warm-up, peak reset, median of 3 rounds x median of 5", "cold": true, "torch_import_s": 0.94, "cuda_init_s":
+{"side": "lib", "ref": "marigold-v2-depth", "task": "depth", "mode": "portable", "gpu": "NVIDIA GeForce RTX 5060 Ti", "torch": "2.14.1+cu130", "date": "2026-12-09", "protocol": "first call, 3 warm-up, peak reset, median of 3 rounds x median of 5", "cold": true, "torch_import_s": 0.94, "cuda_init_s":
+{"side": "lib", "ref": "marigold-v2-depth", "task": "depth", "mode": "portable", "gpu": "NVIDIA GeForce RTX 5060 Ti", "torch": "2.14.1+cu130", "date": "2026-12-09", "protocol": "first call, 3 warm-up, peak reset, median of 3 rounds x median of 5", "cold": true, "torch_import_s": 0.94, "cuda_init_s":
+== lib marigold-v2-depth kernels 14:43:48
+marigold-v2-depth@1: stream=True, transformer blocks are uploaded per block from pinned host memory
+{"side": "lib", "ref": "marigold-v2-depth", "task": "depth", "mode": "kernels", "gpu": "NVIDIA GeForce RTX 5060 Ti", "torch": "2.14.1+cu130", "date": "2026-12-09", "protocol": "first call, 3 warm-up, peak reset, median of 3 rounds x median of 5", "cold": true, "torch_import_s": 0.97, "cuda_init_s": 
+{"side": "lib", "ref": "marigold-v2-depth", "task": "depth", "mode": "kernels", "gpu": "NVIDIA GeForce RTX 5060 Ti", "torch": "2.14.1+cu130", "date": "2026-12-09", "protocol": "first call, 3 warm-up, peak reset, median of 3 rounds x median of 5", "cold": true, "torch_import_s": 0.97, "cuda_init_s": 
+REGRESSION clipseg kernels 1024x1024 ms 4.40 > floor 2.82 x 1.050; graph pins not admitted on this host runtime (see _graph_host_mismatch)
+REGRESSION clipseg kernels 840x1297 ms 4.39 > floor 2.82 x 1.050; graph pins not admitted on this host runtime (see _graph_host_mismatch)
+REGRESSION mobile-sam kernels 1024x1024 ms 9.10 > floor 7.07 x 1.050; graph pins not admitted on this host runtime (see _graph_host_mismatch)
+REGRESSION mobile-sam kernels 840x1297 ms 9.26 > floor 7.36 x 1.050; graph pins not admitted on this host runtime (see _graph_host_mismatch)
+REGRESSION mobile-sam portable 1024x1024 peak_reserved_mb 210 > floor 190
+5 regressions, 0 error rows

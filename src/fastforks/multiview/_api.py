@@ -15,7 +15,7 @@ from fastforks._core import model as core
 from fastforks._core.api import task_api
 from fastforks._core.bench import BenchInputs, BenchSize, input_device, synthetic_image
 from fastforks._core.errors import CardError, InputError
-from fastforks._core.image import ImageLike, to_rgb_batch, to_rgb_batches
+from fastforks._core.image import ImageLike, to_rgb_batch, to_rgb_stack
 from fastforks._core.io import MAP_SUFFIXES, check_suffix, write_map
 from fastforks._core.lazy import lazy
 from fastforks._core.model import Backend
@@ -31,7 +31,7 @@ from fastforks.multiview._scene import SceneFormat, save_scene
 from fastforks.stereo.geometry.mesh import Mesh
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Iterator, Mapping
     from pathlib import Path
 
     import torch
@@ -271,33 +271,60 @@ def unproject(depth: torch.Tensor, intrinsics: torch.Tensor, cam_to_world: torch
         return _unproject_host(depth, intrinsics, cam_to_world)  # ty: ignore[invalid-return-type] - NumPy in and out
     v, h, w = depth.shape
     k = intrinsics.to(depth).expand(v, 3, 3)
-    ys, xs = torch.meshgrid(
-        torch.arange(h, device=depth.device, dtype=depth.dtype),
-        torch.arange(w, device=depth.device, dtype=depth.dtype),
-        indexing="ij",
-    )
-    pix = torch.stack([xs, ys, torch.ones_like(xs)], dim=-1).reshape(1, -1, 3)  # [1, HW, 3]
-    rays = pix @ torch.linalg.inv(k).transpose(1, 2)  # [V, HW, 3], z = 1
-    pts = rays * depth.reshape(v, -1, 1)
+    pts = _camera_points(depth, k)
     if cam_to_world is not None:
         c2w = cam_to_world if cam_to_world.dtype == torch.float64 else cam_to_world.to(depth)  # float64: UTM-sized
         # to the CPU before float64 (MPS has no float64)
-        pts = pts.to(c2w.device).to(c2w.dtype) @ c2w[:, :3, :3].transpose(1, 2) + c2w[:, None, :3, 3]
+        pts = pts.to(c2w.device).to(c2w.dtype)
+        pts = pts @ c2w[:, :3, :3].transpose(1, 2)
+        shift = c2w[:, None, :3, 3]
+        pts = pts.add_(shift) if pts.dtype == shift.dtype else pts + shift
     return pts.reshape(v, h, w, 3)
+
+
+def _camera_points(depth: torch.Tensor, k: torch.Tensor) -> torch.Tensor:
+    """Scale rays in their own buffer and release the pixel grid before applying the pose."""
+    v, h, w = depth.shape
+    pix = depth.new_empty((h, w, 3))
+    pix[..., 0] = torch.arange(w, device=depth.device, dtype=depth.dtype)
+    pix[..., 1] = torch.arange(h, device=depth.device, dtype=depth.dtype)[:, None]
+    pix[..., 2] = 1
+    pts = pix.reshape(1, -1, 3) @ torch.linalg.inv(k).transpose(1, 2)
+    # An autocast matmul may have narrowed the rays. Preserve dtype promotion in that case.
+    z = depth.reshape(v, -1, 1)
+    del pix
+    return pts.mul_(z) if pts.dtype == z.dtype else pts * z
 
 
 def _unproject_host(depth: np.ndarray, intrinsics: Any, cam_to_world: Any) -> np.ndarray:  # noqa: ANN401 - arrays
     """`unproject` in NumPy, in the same dtypes (float64 `cam_to_world`: float64 points)."""
     v, h, w = depth.shape
     k = np.broadcast_to(arrays.to_numpy(intrinsics).astype(depth.dtype, copy=False), (v, 3, 3))
-    ys, xs = np.meshgrid(np.arange(h, dtype=depth.dtype), np.arange(w, dtype=depth.dtype), indexing="ij")
-    pix = np.stack([xs, ys, np.ones_like(xs)], axis=-1).reshape(1, -1, 3)  # [1, HW, 3]
-    rays = pix @ _inverse_k(k).transpose(0, 2, 1)  # [V, HW, 3], z = 1
-    pts = rays * depth.reshape(v, -1, 1)
+    inv = _inverse_k(k)
+    if not (inv[:, 0, 1].any() or inv[:, 1, 0].any() or inv[:, 2, :2].any() or (inv[:, 2, 2] != 1).any()):
+        # Without skew, ray x depends only on the column and y only on the row.
+        # Sample the diagonal with the same three-term dot products as the full grid.
+        axis = np.arange(max(h, w), dtype=depth.dtype)
+        rays = np.stack((axis, axis, np.ones_like(axis)), axis=-1) @ inv.transpose(0, 2, 1)
+        pts = np.empty((v, h, w, 3), dtype=depth.dtype)
+        np.multiply(depth, rays[:, None, :w, 0], out=pts[..., 0])
+        np.multiply(depth, rays[:, :h, None, 1], out=pts[..., 1])
+        pts[..., 2] = depth
+        pts = pts.reshape(v, -1, 3)
+    else:
+        pix = np.empty((h, w, 3), dtype=depth.dtype)
+        pix[..., 0] = np.arange(w, dtype=depth.dtype)
+        pix[..., 1] = np.arange(h, dtype=depth.dtype)[:, None]
+        pix[..., 2] = 1
+        pts = pix.reshape(1, -1, 3) @ inv.transpose(0, 2, 1)
+        del pix
+        pts *= depth.reshape(v, -1, 1)
     if cam_to_world is not None:
         c2w = arrays.to_numpy(cam_to_world)
         c2w = c2w if c2w.dtype == np.float64 else c2w.astype(depth.dtype, copy=False)
-        pts = pts.astype(c2w.dtype, copy=False) @ c2w[:, :3, :3].transpose(0, 2, 1) + c2w[:, None, :3, 3]
+        pts = pts.astype(c2w.dtype, copy=False)
+        pts = pts @ c2w[:, :3, :3].transpose(0, 2, 1)
+        pts += c2w[:, None, :3, 3]
     return pts.reshape(v, h, w, 3)
 
 
@@ -321,6 +348,12 @@ def _drop(points: Any, where: Any) -> Any:  # noqa: ANN401 - tensors or arrays
     return points.masked_fill(where[..., None].to(points.device), float("nan"))  # float64: CPU points
 
 
+def _check_views(shapes: list[tuple[int, ...]]) -> None:
+    if any(shape[0] != 1 or shape != shapes[0] for shape in shapes):
+        msg = f"the views of a scene must be single images of one size, got {shapes}"
+        raise InputError(msg)
+
+
 class MultiViewModel(core.Model):
     """A loaded multi-view depth model. Call it with the views of one scene (and the cameras the model uses).
 
@@ -329,7 +362,7 @@ class MultiViewModel(core.Model):
 
     _runner: Runner
 
-    def __call__(
+    def __call__(  # noqa: PLR0913 - independent scene priors
         self,
         images: Images,
         *,
@@ -337,6 +370,7 @@ class MultiViewModel(core.Model):
         cam_to_world: ArrayLike | None = None,
         reference: int | Sequence[int] = 0,
         depth_range: tuple[float, float] | None = None,
+        depths: ArrayLike | None = None,
     ) -> MultiViewResult:
         """Estimate depth (and whatever else the model produces) for the views of one scene.
 
@@ -347,6 +381,7 @@ class MultiViewModel(core.Model):
             cam_to_world: `[N, 4, 4]` camera-to-world matrices, OpenCV camera axes, any world frame and unit.
             reference: Calibrated MVS (reference-only models): the view(s) to predict, each from all other views.
                 Models that predict every view: the view whose camera frame is the world frame of estimated cameras.
+            depths: Optional per-view z-depth priors `[N,H,W]` for Pi3X. Zero marks missing depth.
             depth_range: `(near, far)` depth search range in the units of `cam_to_world`, for models that use one.
 
         Returns:
@@ -374,7 +409,10 @@ class MultiViewModel(core.Model):
         refs = self._references(reference, n)
         with self._session():
             # per-scene work (e.g. the features of every view) once for several references; for one, a plain call
-            predict = (r.scene if len(refs) > 1 else partial(Runner.scene, r))(x, k, run_c2w, rng)
+            if depths is None:
+                predict = (r.scene if len(refs) > 1 else partial(Runner.scene, r))(x, k, run_c2w, rng)
+            else:
+                predict = self._conditioned_scene(x, k, run_c2w, depths)
             outs = []
             gaussians = mesh = None
             for ref in refs:
@@ -394,6 +432,49 @@ class MultiViewModel(core.Model):
         for name, given in (("intrinsics", k), ("cam_to_world", c2w)):
             if given is not None and name not in out:
                 out[name] = given[idx] if isinstance(given, np.ndarray) else given[idx.to(given.device)]
+        images_for_output = x if views == tuple(range(n)) else x[idx]
+        return self._result(out, views, images_for_output, gaussians=gaussians, mesh=mesh)
+
+    def reconstruct_groups(
+        self, images: Images, groups: Sequence[Sequence[int]], *, cache_mb: float = 512.0
+    ) -> Iterator[MultiViewResult]:
+        """Reconstruct overlapping groups of still images, reusing independent image features where possible.
+
+        Each result is one ordinary RGB reconstruction in group order, with view numbers local to the group.
+        Its first view sets its camera frame. Groups need no temporal order. Camera and depth priors are omitted.
+        Keep the images unchanged while iterating. The encoder can read ahead by up to one group width.
+
+        Args:
+            images: Single images or an image batch as in `model(images)`, all of one size.
+            groups: Ordered groups of indices into `images`. Consecutive groups of the same length can share work.
+            cache_mb: MiB for retained patch features between groups. The current call and outputs use additional
+                memory. Zero disables reuse. Resident VGGT and VGGT-Omega CUDA kernels support
+                reuse, as does LoopMap without chunking or offload. Other runners process each group independently.
+        """
+        from fastforks.multiview._groups import reconstruct  # noqa: PLC0415 - load the cache only on demand
+
+        return reconstruct(self, images, groups, cache_mb)
+
+    def _predict_views(
+        self, predict: Callable[[torch.Tensor], dict[str, torch.Tensor]], images: Images
+    ) -> MultiViewResult:
+        """Build an unconditioned scene with the runner's selected output heads."""
+        x = self._images(images)
+        with self._session():
+            maps = predict(x)
+        views = tuple(range(len(x)))
+        out = self._check(maps, len(x), (x.shape[-2], x.shape[-1]))
+        return self._result(out, views, x)
+
+    def _result(
+        self,
+        out: dict[str, torch.Tensor],
+        views: tuple[int, ...],
+        images: torch.Tensor,
+        *,
+        gaussians: Gaussians | None = None,
+        mesh: Mesh | None = None,
+    ) -> MultiViewResult:
         result = MultiViewResult(
             **{name: out.pop(name, None) for name in _STANDARD if name not in {"gaussians", "mesh"}},
             extras=out,
@@ -405,7 +486,7 @@ class MultiViewModel(core.Model):
             gaussians=gaussians,
             mesh=mesh,
         )
-        object.__setattr__(result, "_image", x if views == tuple(range(n)) else x[idx])  # not a field: save colours
+        object.__setattr__(result, "_image", images)  # not a field: save colours
         return result
 
     def example_inputs(
@@ -442,14 +523,35 @@ class MultiViewModel(core.Model):
             if not images:
                 msg = "a scene needs at least one image"
                 raise InputError(msg)
-            views = to_rgb_batches(images, self._device)  # one host sync for all range checks
-            sizes = {tuple(v.shape[1:]) for v in views}
-            if any(v.shape[0] != 1 for v in views) or len(sizes) != 1:
-                msg = f"the views of a scene must be single images of one size, got {[tuple(v.shape) for v in views]}"
-                raise InputError(msg)
-            x = arrays.cat(views)
+            x = to_rgb_stack(images, self._device, _check_views)
         self._check_size(x)
         return x
+
+    def _conditioned_scene(
+        self, x: torch.Tensor, k: torch.Tensor | None, poses: torch.Tensor | None, depths: ArrayLike
+    ) -> Callable[[torch.Tensor | None], dict[str, torch.Tensor]]:
+        """Validate depth priors once, then reorder them with the views for each reference."""
+        conditioned = getattr(self._runner, "with_depth", None)
+        if conditioned is None:
+            msg = f"{self.variant.ref} does not accept depth priors"
+            raise InputError(msg)
+        try:
+            priors = torch.as_tensor(depths, dtype=torch.float32, device=x.device)
+        except (RuntimeError, ValueError, TypeError) as e:
+            msg = f"invalid depth priors: {e}"
+            raise InputError(msg) from e
+        if priors.shape != (len(x), *x.shape[-2:]) or not (torch.isfinite(priors) & (priors >= 0)).all():
+            msg = "depths must contain finite nonnegative [N,H,W] z-depths at the input resolution"
+            raise InputError(msg)
+
+        def predict(order: torch.Tensor | None) -> dict[str, torch.Tensor]:
+            if order is None:
+                return conditioned(x, k, poses, priors)
+            return conditioned(
+                x[order], None if k is None else k[order], None if poses is None else poses[order], priors[order]
+            )
+
+        return predict
 
     def _camera(  # noqa: PLR0913 - the camera input, its contract and the image size
         self,

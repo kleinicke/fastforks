@@ -10,10 +10,10 @@ from __future__ import annotations
 import functools
 import importlib.resources
 import re
-import tomllib
 from dataclasses import dataclass
 from typing import Literal
 
+from fastforks._core.compat import tomllib
 from fastforks._core.errors import CardError
 
 CodeClass = Literal["permissive", "copyleft", "noncommercial"]

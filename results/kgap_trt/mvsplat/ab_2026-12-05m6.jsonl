@@ -1,0 +1,2 @@
+{"side": "before", "ref": "mvsplat-re10k", "input": "336x518", "ms": 96.996, "rounds": [96.996, 96.415, 97.147], "first_call_s": 0.739, "load_s": 0.94, "resident_mib": 39, "peak_over_resident_mib": 1006.6}
+{"side": "after", "ref": "mvsplat-re10k", "input": "336x518", "ms": 96.531, "rounds": [96.842, 96.53, 96.531], "first_call_s": 0.862, "load_s": 0.5, "resident_mib": 39, "peak_over_resident_mib": 1007.6}

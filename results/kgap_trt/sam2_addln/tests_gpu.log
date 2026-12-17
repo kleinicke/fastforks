@@ -1,0 +1,25 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 20 items / 10 deselected / 10 selected
+
+tests/test_window_norm.py::test_add_layer_norm_is_bit_equal[1-16-16-96-8] PASSED [ 10%]
+tests/test_window_norm.py::test_add_layer_norm_is_bit_equal[2-13-17-192-4] PASSED [ 20%]
+tests/test_window_norm.py::test_add_layer_norm_is_bit_equal[1-9-9-384-14] PASSED [ 30%]
+tests/test_window_norm.py::test_add_layer_norm_is_bit_equal[1-6-10-36-4] PASSED [ 40%]
+tests/test_window_norm.py::test_add_layer_norm_is_bit_equal[1-5-7-768-0] PASSED [ 50%]
+tests/test_window_norm.py::test_layer_norm_windows_is_bit_equal[1-16-16-96-8] PASSED [ 60%]
+tests/test_window_norm.py::test_layer_norm_windows_is_bit_equal[2-13-17-192-4] PASSED [ 70%]
+tests/test_window_norm.py::test_layer_norm_windows_is_bit_equal[1-9-9-384-14] PASSED [ 80%]
+tests/test_window_norm.py::test_layer_norm_windows_is_bit_equal[1-6-10-36-4] PASSED [ 90%]
+tests/test_window_norm.py::test_add_layer_norm_rejects_mismatched_windows PASSED [100%]
+
+============================= slowest 5 durations ==============================
+1.98s call     tests/test_window_norm.py::test_add_layer_norm_is_bit_equal[1-16-16-96-8]
+0.05s setup    tests/test_window_norm.py::test_add_layer_norm_is_bit_equal[1-16-16-96-8]
+
+(3 durations < 0.005s hidden.  Use -vv to show these durations.)
+====================== 10 passed, 10 deselected in 3.25s =======================
+rc=0

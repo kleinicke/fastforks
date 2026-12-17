@@ -16,10 +16,19 @@ class Portable(features.Portable):
     Params = Params
 
 
-class Kernels(features.Kernels):
+class Kernels(features.TowerKernels):
     """Fused CUDA inference with optional block streaming."""
 
     Params = Params
+
+    def _flash_min_tokens(self, head_dim: int) -> int | None:
+        """Use longer sequences on the small encoders and on the 96-wide Giant."""
+        if head_dim not in (64, 96):
+            return None
+        # On Tiny the smaller head count favors SDPA until a 48 by 64 patch grid.
+        if head_dim == 64 and self.hidden_size == 192:  # noqa: PLR2004 - Tiny
+            return 3072
+        return 1024 if self.hidden_size in (768, 1024) else 2048
 
 
 class MetalKernels(features.MetalKernels):

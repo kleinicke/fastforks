@@ -16,7 +16,7 @@ import fastforks
 from fastforks import InputError
 from fastforks._core import image as image_mod
 from fastforks._core.image import interleaved, to_rgb_batch, unbatch
-from fastforks._core.upload import device_tensor
+from fastforks._core.upload import device_tensor, to_host
 from fastforks.stereo import pipeline
 
 CPU = torch.device("cpu")
@@ -28,6 +28,34 @@ def test_numpy_hwc_uint8():
     assert t.shape == (1, 3, 2, 3)
     assert t.dtype == torch.float32
     torch.testing.assert_close(t[0], torch.from_numpy(RGB).permute(2, 0, 1).float() / 255)
+
+
+@pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.gpu)])
+def test_stack_byte_photos(device, tmp_path):
+    if device == "cuda" and not torch.cuda.is_available():
+        pytest.skip("no CUDA")
+    target = torch.device(device)
+    rgb = np.arange(19 * 23 * 3, dtype=np.uint8).reshape(19, 23, 3)
+    path = tmp_path / "photo.png"
+    Image.fromarray(rgb).save(path)
+    rgb.flags.writeable = False
+    frames = [path, rgb[:, ::-1], path, rgb]
+    want = torch.cat(image_mod.to_rgb_batches(frames, target))
+    seen = []
+    got = image_mod.to_rgb_stack(frames, target, seen.extend)
+    assert seen == [(1, 3, 19, 23)] * len(frames)
+    assert got.is_contiguous()
+    torch.testing.assert_close(got, want, rtol=0, atol=0)
+
+
+def test_stack_mixed_inputs_and_ranges():
+    frames = [RGB, RGB[..., 0], np.zeros((2, 2, 3, 4), dtype=np.float32)]
+    seen = []
+    got = image_mod.to_rgb_stack(frames, CPU, seen.extend)
+    assert seen == [(1, 3, 2, 3), (1, 3, 2, 3), (2, 3, 2, 3)]
+    torch.testing.assert_close(got, torch.cat(image_mod.to_rgb_batches(frames, CPU)), rtol=0, atol=0)
+    with pytest.raises(InputError, match="float images must be finite"):
+        image_mod.to_rgb_stack([RGB, RGB.astype(np.float32)], CPU, seen.extend)
 
 
 def test_layouts_agree(tmp_path):
@@ -374,6 +402,20 @@ def test_device_tensor_matches_torch_tensor() -> None:
         assert torch.equal(got, want)
 
 
+@pytest.mark.parametrize(
+    "device", ["cpu", pytest.param("cuda", marks=pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA"))]
+)
+def test_to_host_matches_cpu(device: str) -> None:
+    """`to_host`: the `.cpu()` values and dtypes of mixed tensors (CUDA ones via pinned buffers, one wait)."""
+    ts = (torch.arange(6, dtype=torch.float16, device=device).view(2, 3), torch.tensor([3, -1], device=device))
+    got = to_host(*ts)
+    for g, t in zip(got, ts, strict=True):
+        assert g.device.type == "cpu"
+        assert g.dtype == t.dtype
+        assert torch.equal(g, t.cpu())
+        assert g.is_pinned() == (device == "cuda")
+
+
 def test_unbatch_keeps_zero_dim_numpy_arrays() -> None:
     """The first of an array runner's `[1]` map is a 0-d array (not a NumPy scalar that `to_torch` rejects)."""
     out = unbatch({"roll": np.zeros(1, np.float32), "t": torch.zeros(1)}, "x.png")
@@ -416,3 +458,21 @@ def test_interleaved(size: tuple[int, int], dtype: type) -> None:
     assert out.dtype == dtype
     np.testing.assert_array_equal(out, np.moveaxis(planar, 0, -1))
     assert np.shares_memory(interleaved(np.moveaxis(out, -1, 0)), out)  # interleaved memory: no copy
+
+
+@pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.gpu)])
+@pytest.mark.parametrize("dtype", [np.uint8, np.uint16])
+@pytest.mark.parametrize("channels", [1, 3, 4])
+def test_integer_conversion_matches_interleaved_division(device: str, dtype: type, channels: int) -> None:
+    """Every integer level, even with dropped alpha, on a batch of non-square images."""
+    if device == "cuda" and not torch.cuda.is_available():
+        pytest.skip("CUDA required")
+    values = np.arange(65536, dtype=np.int32).astype(dtype).reshape(2, 128, 256)
+    images = np.stack([np.roll(values, i, axis=2) for i in range(channels)], axis=-1)
+    target = torch.device(device)
+    x = torch.from_numpy(images).permute(0, 3, 1, 2)[:, :3].to(target)
+    expected = torch.div(x, float(np.iinfo(dtype).max)).float().expand(-1, 3, -1, -1)
+    for source in (images, x, x.contiguous()):
+        got = to_rgb_batch(source, target)
+        assert got.is_contiguous()
+        torch.testing.assert_close(got, expected, rtol=0, atol=0)

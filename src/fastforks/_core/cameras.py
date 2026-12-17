@@ -40,9 +40,11 @@ def _row_ok(row: torch.Tensor) -> torch.Tensor:
 
 
 def _rotation_ok(t: torch.Tensor) -> torch.Tensor:
+    from fastforks._core.small_linalg import det3x3  # noqa: PLC0415 - torch-free import; no cuSOLVER (the Orin's)
+
     r = t[..., :3, :3]
     eye = torch.eye(3, dtype=t.dtype, device=t.device)
-    return ((r @ r.mT - eye).abs() <= ROTATION_TOLERANCE).all() & (torch.linalg.det(r) > 0).all()
+    return ((r @ r.mT - eye).abs() <= ROTATION_TOLERANCE).all() & (det3x3(r) > 0).all()
 
 
 def valid(t: torch.Tensor, name: str) -> torch.Tensor:

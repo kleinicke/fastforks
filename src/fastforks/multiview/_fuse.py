@@ -11,6 +11,7 @@ from fastforks._core.errors import InputError
 from fastforks._core.image import to_rgb_batch
 from fastforks._core.lazy import lazy
 from fastforks.multiview._api import MultiViewResult, unproject
+from fastforks.shared.percentile import percentiles
 from fastforks.stereo.geometry.mesh import Mesh, marching_cubes
 
 if TYPE_CHECKING:
@@ -25,7 +26,8 @@ __all__ = ["fuse"]
 
 _RESOLUTION = 256  # default voxels along the longest side of the bounds
 _MAX_VOXELS = 2**27  # 20 bytes each with colours: 2.7 GB
-_CHUNK = 2**22  # voxels projected at once
+_CPU_CHUNK = 2**19  # voxels projected at once, to bound the per-view intermediates
+_DEVICE_CHUNK = 2**20
 _NEIGHBOURS = 8  # views compared by the consistency filter (nearest camera centres)
 _ArrayLike: TypeAlias = "np.ndarray | torch.Tensor"  # a string: importing this module does not import torch
 
@@ -80,12 +82,20 @@ def fuse(  # noqa: PLR0913
     """
     d, k, c2w, rgb, valid = _views(depth, intrinsics, cam_to_world, images, mask)
     _check_options(truncation, min_weight, min_agree, tolerance, len(d))
+    points = None
     if min_agree:
-        valid &= _consistent(d, k, c2w, valid, min_agree, tolerance)
+        points = unproject(d, k, c2w)
+        valid &= _consistent(d, k, c2w, points, valid, min_agree, tolerance)
     if not bool(valid.any()):
         msg = "no depth left to fuse: no valid pixel passed the mask and the consistency filter (lower min_agree=?)"
         raise InputError(msg)
-    lo, size, shape = _grid(d, k, c2w, valid, voxel_size, bounds, truncation)
+    # Automatic bounds reuse the very same world points as the consistency filter.
+    if bounds is None:
+        if points is None:
+            points = unproject(d, k, c2w)
+        points = points[valid].cpu()
+    lo, size, shape = _grid(points, d.device, voxel_size, bounds, truncation)
+    del points
     tsdf, weight, color = _integrate(d, k, c2w, rgb, valid, lo, size, shape, truncation * size)
     return marching_cubes(-tsdf, 0.0, spacing=(size,) * 3, origin=lo.tolist(), mask=weight >= min_weight, colors=color)
 
@@ -170,14 +180,20 @@ def _project(
 
 
 def _consistent(  # noqa: PLR0913, PLR0917
-    d: torch.Tensor, k: torch.Tensor, c2w: torch.Tensor, valid: torch.Tensor, min_agree: int, tol: float
+    d: torch.Tensor,
+    k: torch.Tensor,
+    c2w: torch.Tensor,
+    points: torch.Tensor,
+    valid: torch.Tensor,
+    min_agree: int,
+    tol: float,
 ) -> torch.Tensor:
     """Pixels whose point agrees with the depth of at least `min_agree` of the nearest views."""
     v, h, w = d.shape
     centres = c2w[:, :3, 3]
     dist = torch.cdist(centres, centres).fill_diagonal_(torch.inf)  # never itself, even next to a same-centre view
     order = dist.argsort(dim=1)[:, : min(_NEIGHBOURS, v - 1)].tolist()
-    points = unproject(d, k, c2w).reshape(v, -1, 3)
+    points = points.reshape(v, -1, 3)
     flat_d, flat_valid = d.reshape(v, -1), valid.reshape(v, -1)
     keep = torch.zeros_like(flat_valid)
     for i in range(v):
@@ -190,11 +206,9 @@ def _consistent(  # noqa: PLR0913, PLR0917
     return keep.reshape(v, h, w)
 
 
-def _grid(  # noqa: PLR0913, PLR0917
-    d: torch.Tensor,
-    k: torch.Tensor,
-    c2w: torch.Tensor,
-    valid: torch.Tensor,
+def _grid(
+    pts: torch.Tensor | None,
+    device: torch.device,
     voxel_size: float | None,
     bounds: Sequence[Sequence[float]] | None,
     truncation: float,
@@ -207,11 +221,13 @@ def _grid(  # noqa: PLR0913, PLR0917
             raise InputError(msg)
         lo, hi = b[0], b[1]
     else:
-        pts = unproject(d, k, c2w)[valid].cpu().double()  # float64 on the CPU (MPS has no float64)
+        assert pts is not None  # noqa: S101 - collected by fuse for automatic bounds
         if len(pts) > 2**20:  # quantiles of a fixed sample
             gen = torch.Generator(pts.device).manual_seed(0)
             pts = pts[torch.randperm(len(pts), generator=gen, device=pts.device)[: 2**20]]
-        q = torch.quantile(pts, torch.tensor([0.005, 0.995], dtype=pts.dtype, device=pts.device), dim=0).cpu()
+        # Keep the sampled points and rank interpolation in float64 on the CPU.
+        pts = pts.double()
+        q = percentiles(pts.T, pts.new_tensor([0.005, 0.995]))
         lo, hi = q[0], q[1]
     if voxel_size is None:
         size = float((hi - lo).max()) / _RESOLUTION
@@ -229,7 +245,7 @@ def _grid(  # noqa: PLR0913, PLR0917
     if math.prod(shape) > _MAX_VOXELS:
         msg = f"a grid of {shape} voxels is over 2**27: pass a larger voxel_size (now {size:.4g}) or bounds="
         raise InputError(msg)
-    return lo.float().to(d.device), size, shape  # ty: ignore[invalid-return-type]
+    return lo.float().to(device), size, shape  # ty: ignore[invalid-return-type]
 
 
 def _integrate(  # noqa: PLR0913, PLR0917
@@ -252,24 +268,26 @@ def _integrate(  # noqa: PLR0913, PLR0917
     flat_d, flat_valid = d.reshape(v, -1), valid.reshape(v, -1)
     flat_rgb = None if rgb is None else rgb.reshape(v, 3, -1).transpose(1, 2)
     plane = shape[1] * shape[2]
-    step = max(1, _CHUNK // plane)
-    jk = torch.stack(
-        torch.meshgrid(torch.arange(shape[1], device=dev), torch.arange(shape[2], device=dev), indexing="ij"), -1
-    ).reshape(-1, 2)
+    limit = _CPU_CHUNK if dev.type == "cpu" else _DEVICE_CHUNK
+    step = max(1, limit // plane)
+    # Scale each axis once. The dense grid needs only the final XYZ triplets.
+    y = torch.arange(shape[1], device=dev).float() * size + lo[1]
+    z_axis = torch.arange(shape[2], device=dev).float() * size + lo[2]
     for a in range(0, shape[0], step):
         b = min(a + step, shape[0])
-        i = torch.arange(a, b, device=dev).repeat_interleave(plane)
-        p = torch.cat([i[:, None], jk.repeat(b - a, 1)], 1).float() * size + lo
+        x = torch.arange(a, b, device=dev).float() * size + lo[0]
+        p = torch.stack(torch.meshgrid(x, y, z_axis, indexing="ij"), -1).reshape(-1, 3)
         t, wt = tsdf[a:b].reshape(-1), weight[a:b].reshape(-1)
         c = None if color is None else color[a:b].reshape(-1, 3)
         for view in range(v):
             z, idx, inside = _project(p, k[view], c2w[view], h, w)
-            sdf = flat_d[view][idx] - z
-            use = inside & flat_valid[view][idx] & (sdf > -trunc)
-            new_w = wt + use.float()
-            t.copy_(torch.where(use, (t * wt + (sdf / trunc).clamp(max=1)) / new_w.clamp(min=1), t))
+            sdf = flat_d[view].index_select(0, idx) - z
+            use = inside & flat_valid[view].index_select(0, idx) & (sdf > -trunc)
+            new_w = wt + use
+            divisor = new_w.clamp(min=1)
+            t.copy_(torch.where(use, (t * wt + (sdf / trunc).clamp(max=1)) / divisor, t))
             if c is not None and flat_rgb is not None:
-                mixed = (c * wt[:, None] + flat_rgb[view][idx]) / new_w.clamp(min=1)[:, None]
+                mixed = (c * wt[:, None] + flat_rgb[view][idx]) / divisor[:, None]
                 c.copy_(torch.where(use[:, None], mixed, c))
             wt.copy_(new_w)
     return tsdf, weight, color

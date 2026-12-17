@@ -17,14 +17,15 @@ from torch import nn
 
 from fastforks._core.checkpoint import check_fits
 from fastforks._core.half import fp16_accumulate
-from fastforks._core.patch import base_type, is_base, override
+from fastforks._core.patch import base_type, override
+from fastforks.flow._raft import ConvNextBlock
 from fastforks.flow._runner import Forward, Runner
 from fastforks.kernels import cudnn_hacc, dpt_fused, dw_conv, flow_upsample, recover_motion
 from fastforks.shared import mlx_wrap
 from fastforks.shared.bn_fold import fold_conv_bn
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 
-from .net import BasicBlock, CNBlock, ConvNextBlock, InvertedResidual, ReCoVEr, ResNetFPN, SqueezeExcitation
+from .net import BasicBlock, CNBlock, InvertedResidual, ReCoVEr, ResNetFPN, SqueezeExcitation
 from .params import Params
 
 if TYPE_CHECKING:
@@ -91,7 +92,7 @@ def _dw_norm(conv: nn.Conv2d, norm: nn.Module, x: torch.Tensor) -> torch.Tensor:
     w16 = getattr(conv, "dw_w16", None)
     if w16 is not None and x.is_contiguous(memory_format=torch.channels_last) and x.data_ptr() % 16 == 0:
         bias = cast("torch.Tensor", conv.bias)
-        return dw_conv.dw7_layer_norm(x, w16, bias, norm.weight, norm.bias, norm.eps)  # ty: ignore[invalid-argument-type]
+        return dw_conv.dw7_layer_norm(x, w16, bias, norm.weight, norm.bias, norm.eps)
     taps = getattr(conv, "dw_taps", None)
     if taps is not None and x.is_contiguous(memory_format=torch.channels_last) and x.data_ptr() % 4 == 0:
         return recover_motion.dwconv7_layer_norm(x, taps, cast("torch.Tensor", conv.bias), norm)
@@ -99,7 +100,7 @@ def _dw_norm(conv: nn.Conv2d, norm: nn.Module, x: torch.Tensor) -> torch.Tensor:
 
 
 def _cn_block_fused(self: CNBlock, x: torch.Tensor) -> torch.Tensor:
-    return _mlp_fused(x, _dw_norm(self.block[0], self.block[2], x), self.block[3], self.block[5])  # ty: ignore[invalid-argument-type]
+    return _mlp_fused(x, _dw_norm(self.block[0], self.block[2], x), self.block[3], self.block[5])
 
 
 def _convnext_block_fused(self: ConvNextBlock, x: torch.Tensor) -> torch.Tensor:
@@ -140,14 +141,14 @@ def _fuse_mlps(net: nn.Module, device: torch.device, *, dw: bool = False) -> int
     n = 0
     for m in net.modules():
         if isinstance(m, CNBlock):
-            ok, fn, conv = m.block[3].in_features % 8 == 0, _cn_block_fused, m.block[0]  # ty: ignore[unsupported-operator]
+            ok, fn, conv = m.block[3].in_features % 8 == 0, _cn_block_fused, m.block[0]
         elif isinstance(m, ConvNextBlock):
             ok = m.pwconv1.in_features % 8 == 0 and m.pwconv1.out_features % 8 == 0
             fn, conv = _convnext_block_fused, m.dwconv
         else:
             continue
         if ok:
-            _prepare_dw_norm(conv, dw=dw)  # ty: ignore[invalid-argument-type]
+            _prepare_dw_norm(conv, dw=dw)
             override(m, fn)
             n += 1
     return n
@@ -165,30 +166,6 @@ def fold_layer_scales(net: nn.Module) -> int:
             linear.weight.copy_(linear.weight * g)
             cast("torch.Tensor", linear.bias).copy_(cast("torch.Tensor", linear.bias) * g[:, 0])
             override(m, _cn_block if isinstance(m, CNBlock) else _convnext_block)
-            n += 1
-    return n
-
-
-def _hacc_forward(self: nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
-    from fastforks.kernels.cudnn_hacc import conv_half_acc  # noqa: PLC0415 - kernels only
-
-    return conv_half_acc(x.half(), self.weight, self.bias, list(self.padding), list(self.stride), fuse_bias=True)  # ty: ignore
-
-
-def _hacc_convs(module: nn.Module) -> int:
-    """Route every fp16 Conv2d (groups 1, dilation 1, zero padding) through cuDNN fp16-accumulate convs."""
-    n = 0
-    for m in module.modules():
-        if (
-            is_base(m, nn.Conv2d)
-            and m.groups == 1
-            and m.dilation == (1, 1)
-            and m.padding_mode == "zeros"
-            and not isinstance(m.padding, str)
-            and m.weight.dtype == torch.float16
-        ):
-            m.weight.data = m.weight.data.contiguous(memory_format=torch.channels_last)
-            override(m, _hacc_forward)
             n += 1
     return n
 
@@ -219,18 +196,18 @@ def _inverted_residual(self: InvertedResidual, x: torch.Tensor) -> torch.Tensor:
     y, project = x, self.block[-1].fvm
     for layer in self.block[:-1]:
         if not isinstance(layer, SqueezeExcitation):
-            y = _fvm_run(layer.fvm, y)  # ty: ignore[invalid-argument-type]
+            y = _fvm_run(layer.fvm, y)
             continue
         s = F.hardsigmoid(layer.fc2(F.relu(layer.fc1(y.mean((2, 3), keepdim=True)))))
         if y.shape[0] == 1:  # the SE scale folded into the 1 x 1 projection's input channels
-            project = (*project[:1], project[1] * s, *project[2:])  # ty: ignore[not-subscriptable]
+            project = (*project[:1], project[1] * s, *project[2:])
         else:
             y = y * s
-    return _fvm_run(project, y, x if self.residual else None)  # ty: ignore[invalid-argument-type]
+    return _fvm_run(project, y, x if self.residual else None)
 
 
 def _cna_fvm(self: nn.Sequential, x: torch.Tensor) -> torch.Tensor:
-    return _fvm_run(self.fvm, x)  # ty: ignore[invalid-argument-type]
+    return _fvm_run(self.fvm, x)
 
 
 def _basic_block(self: BasicBlock, x: torch.Tensor) -> torch.Tensor:
@@ -243,11 +220,11 @@ def _basic_block(self: BasicBlock, x: torch.Tensor) -> torch.Tensor:
 
     y = x
     for conv in (self.conv1, self.conv2):
-        y = conv_fused(y, conv.weight, conv.bias, None, conv.padding, conv.stride, 1)  # ty: ignore[invalid-argument-type]
+        y = conv_fused(y, conv.weight, conv.bias, None, conv.padding, conv.stride, 1)
     if self.downsample is None:
         return y.add_(x)
     ds = cast("nn.Conv2d", self.downsample[0])
-    return conv_fused(x, ds.weight, ds.bias, y, ds.padding, ds.stride, 1)  # ty: ignore[invalid-argument-type]
+    return conv_fused(x, ds.weight, ds.bias, y, ds.padding, ds.stride, 1)
 
 
 def _fvm_resnet(net: ReCoVEr) -> None:
@@ -263,7 +240,7 @@ def _fvm_mobilenet(net: ReCoVEr) -> int:
     n = 0
     for m in feats.modules():
         if isinstance(m, nn.Sequential) and isinstance(m[0], nn.Conv2d) and m[0].in_channels % 8 == 0:
-            m.fvm = _fvm_layer(m)  # ty: ignore[invalid-assignment]
+            m.fvm = _fvm_layer(m)
             n += 1
     for m in feats.modules():
         if isinstance(m, InvertedResidual):
@@ -367,7 +344,7 @@ class Kernels(Portable):
     def __init__(self, ctx: Context) -> None:
         """Build the network and route its dense convolutions through `cudnn_hacc`."""
         super().__init__(ctx)
-        if _hacc_convs(self.net) == 0:
+        if cudnn_hacc.route_convs(self.net) == 0:
             msg = "ReCoVEr kernels: no conv routed through cudnn_hacc"
             raise RuntimeError(msg)
 

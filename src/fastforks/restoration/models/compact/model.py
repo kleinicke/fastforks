@@ -64,10 +64,6 @@ class Portable(Runner):
         return Forward(self.net, lambda net, image: net(image.to(dtype).contiguous(memory_format=fmt)))
 
 
-def _hacc_conv(conv: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
-    return cudnn_hacc.conv_half_acc(x, conv.weight, conv.bias, conv.padding, conv.stride, conv.dilation)  # ty: ignore[invalid-argument-type]
-
-
 def _compact(m: SRVGGNetCompact, x: torch.Tensor) -> torch.Tensor:
     """The network with each conv + bias (+ PReLU) in one pass and the concluding shuffle and skip fused.
 
@@ -111,7 +107,7 @@ class Kernels(Portable):
         override(self.net, _compact)
         for m in self.net.modules():
             if is_base(m, torch.nn.Conv2d):
-                override(m, _hacc_conv)
+                override(m, cudnn_hacc.module_conv)
 
     def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         """The upscaled batch."""

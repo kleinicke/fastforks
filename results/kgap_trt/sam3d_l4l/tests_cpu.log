@@ -1,0 +1,22 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 4 items
+
+tests/test_sam3dbody_net.py::test_half_context_attention_matches_float32[1] PASSED [ 25%]
+tests/test_sam3dbody_net.py::test_half_context_attention_matches_float32[64] PASSED [ 50%]
+tests/test_sam3dbody_boxes.py::test_an_empty_box_gives_finite_crops_and_rays PASSED [ 75%]
+tests/test_sam3dbody_boxes.py::test_the_mlx_crops_equal_the_torch_ones SKIPPED [100%]
+
+============================= slowest 5 durations ==============================
+0.33s call     tests/test_sam3dbody_net.py::test_half_context_attention_matches_float32[1]
+0.04s setup    tests/test_sam3dbody_net.py::test_half_context_attention_matches_float32[1]
+0.02s call     tests/test_sam3dbody_net.py::test_half_context_attention_matches_float32[64]
+
+(2 durations < 0.005s hidden.  Use -vv to show these durations.)
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_sam3dbody_boxes.py:25: could not import 'mlx.core': No module named 'mlx'
+========================= 3 passed, 1 skipped in 1.46s =========================
+rc=0

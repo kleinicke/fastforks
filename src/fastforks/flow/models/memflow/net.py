@@ -33,6 +33,7 @@ from torch import nn
 from fastforks._core.export_sampling import export_bilinear
 from fastforks._core.sampling import grid_sample
 from fastforks._core.tracing import in_onnx_export
+from fastforks.flow._raft import coords_grid, volume_wont_fit, window_lookup
 from fastforks.shared.cuda_softmax import softmax_rows_
 
 if TYPE_CHECKING:
@@ -174,12 +175,6 @@ class Attention(nn.Module):
         self.to_qk = nn.Conv2d(DIM, 2 * DIM, 1, bias=False)
 
 
-def coords_grid(b: int, h: int, w: int, device: torch.device) -> torch.Tensor:
-    """`[B, 2, h, w]` pixel coordinates (x, y)."""
-    y, x = torch.meshgrid(torch.arange(h, device=device), torch.arange(w, device=device), indexing="ij")
-    return torch.stack([x, y]).float()[None].expand(b, -1, -1, -1)
-
-
 class CorrBlock:
     """Upstream `corr.CorrBlock`: the all-pairs volume, its 4-level pyramid and the 9 x 9 window lookup (float32)."""
 
@@ -234,6 +229,7 @@ class MemFlowNet(nn.Module):
         self.update_block = UpdateBlock()
         self.att = Attention()
         self.train_avg_length = train_avg_length
+        self.corr = "volume"  # without `corr_fn`: "volume" (`CorrBlock`), "window" (`window_lookup`) or "auto"
 
     def forward_pair(  # noqa: PLR0913 - the pair, the iterations and the kernels' options
         self,
@@ -257,7 +253,14 @@ class MemFlowNet(nn.Module):
             q, k = self.att.to_qk(inp).chunk(2, dim=1)
             fmaps = self.fnet(torch.cat([image1, image2])).float()
         f1, f2 = fmaps.chunk(2)
-        lookup = corr_fn(f1, f2) if corr_fn is not None else CorrBlock(f1, f2)
+        if corr_fn is not None:
+            lookup = corr_fn(f1, f2)
+        elif self.corr == "window" or (self.corr == "auto" and volume_wont_fit(f1, f2, LEVELS)):
+            lookup = window_lookup(
+                f1, f2, LEVELS, RADIUS, pool="avg", keep_fitting=self.corr == "auto"
+            )  # the same windows without the volume
+        else:
+            lookup = CorrBlock(f1, f2)
         b, _, h, w = f1.shape
         # upstream memory readout with one memory frame (the current one): scale dim^-0.5 * log_{train_avg}(h * w)
         scale = DIM**-0.5 * math.log(h * w, self.train_avg_length)

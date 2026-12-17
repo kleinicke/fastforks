@@ -13,6 +13,8 @@ memory stays at the first call's.
 from __future__ import annotations
 
 import concurrent.futures
+import contextlib
+import contextvars
 import ctypes
 import functools
 import itertools
@@ -21,15 +23,59 @@ import sys
 import threading
 import weakref
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar, TypeVar
 
 import torch
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Iterator
+    from collections.abc import Callable, Generator, Iterable, Iterator
 
 log = logging.getLogger("fastforks")
 ALIGN = 256  # bytes: start of every tensor in the packed buffers
+# Bound live per-image states across passes through the transformer. Count
+# Marigold pixels after resizing and SeedVR2 pixels after padding, before upscaling.
+GROUP_PIXELS = 8 * 256 * 384
+
+
+_State = TypeVar("_State")
+_Block = TypeVar("_Block")
+
+
+def image_groups(
+    images: torch.Tensor, *, pixels: int, budget: int = GROUP_PIXELS, limit: int = 8
+) -> tuple[torch.Tensor, ...]:
+    """Balance same-size images across the fewest traversals permitted by both limits.
+
+    The caller supplies pixels per image after resizing. A single oversized image
+    runs alone. For nine small images, groups of five and four use the same two
+    weight passes as eight and one, with fewer live activations at the peak.
+    """
+    capacity = max(1, min(limit, budget // pixels))
+    passes = max(1, (images.shape[0] + capacity - 1) // capacity)
+    return torch.tensor_split(images, passes)
+
+
+def interleave(  # noqa: PLR0913 - inputs, weights and four stages
+    images: Iterable[torch.Tensor],
+    blocks: Iterable[_Block],
+    *,
+    enter: Callable[[torch.Tensor], _State],
+    step: Callable[[int, _Block, list[_State]], None],
+    leave: Callable[[_State], torch.Tensor],
+    decode: Callable[[torch.Tensor], torch.Tensor],
+) -> list[torch.Tensor]:
+    """Run a bounded group of independent images during one traversal of streamed weights.
+
+    Each block's views are valid only until the iterator advances. Consume them for all images before
+    requesting the next block. Keep attention and the two autoencoder passes single-image, and release
+    every transformer state before decoding the first latent. The runner bounds group size by image area.
+    """
+    states = [enter(x) for x in images]
+    for i, block in enumerate(blocks):
+        step(i, block, states)
+    latents = [leave(state) for state in states]
+    del states
+    return [decode(x) for x in latents]
 
 
 def _up(n: int) -> int:
@@ -160,20 +206,76 @@ def choose_kept(sizes: list[int], starts: list[int], pinned: int, budget: int) -
     The blocks not page-locked (past `pinned`) come first: their uploads do not overlap the computation. The rest are
     spread evenly over the sequence, so each streamed block uploads while the blocks around it compute.
     """
-    chosen: list[int] = []
+    pageable = [a + n > pinned for a, n in zip(starts, sizes, strict=True)]
+    return _choose(sizes, pageable, budget)
+
+
+def _choose(sizes: list[int], pageable: list[bool], budget: int) -> list[int]:
+    chosen: set[int] = set()
     left = budget
     for i in range(len(sizes)):
-        if starts[i] + sizes[i] > pinned and sizes[i] <= left:
-            chosen.append(i)
+        if pageable[i] and sizes[i] <= left:
+            chosen.add(i)
             left -= sizes[i]
     rest = [i for i in range(len(sizes)) if i not in chosen]
     fit = itertools.accumulate(sorted(sizes[i] for i in rest))
     k = sum(1 for _ in itertools.takewhile(lambda c: c <= left, fit))
     for a, i in enumerate(rest):  # where `(a + 1) k / n` passes an integer: k blocks evenly spread
         if (a + 1) * k // len(rest) > a * k // len(rest) and sizes[i] <= left:
-            chosen.append(i)
+            chosen.add(i)
+            left -= sizes[i]
+    # Differently sized blocks can leave a hole after spreading the hits. Fill it with the largest that fit.
+    for i in sorted(set(range(len(sizes))) - chosen, key=lambda i: (-sizes[i], i)):
+        if sizes[i] <= left:
+            chosen.add(i)
             left -= sizes[i]
     return sorted(chosen)
+
+
+_BUILD: contextvars.ContextVar[list[HostBlocks] | None] = contextvars.ContextVar("streamed_weights", default=None)
+
+
+@contextlib.contextmanager
+def collect_blocks() -> Generator[list[HostBlocks]]:
+    """Collect only the block sequences constructed by this load, including those hidden in callables."""
+    groups: list[HostBlocks] = []
+    token = _BUILD.set(groups)
+    try:
+        yield groups
+    finally:
+        _BUILD.reset(token)
+
+
+def _plan(groups: list[HostBlocks], budget: int) -> list[list[int]]:
+    """Distribute one byte budget across sequences, preferring pageable transfers, then evenly spaced hits."""
+    sizes = [size for group in groups for size in group.sizes]
+    pageable = [
+        start + size > group.pinned for group in groups for start, size in zip(group.starts, group.sizes, strict=True)
+    ]
+    chosen = set(_choose(sizes, pageable, budget))
+    offset = 0
+    plans = []
+    for group in groups:
+        plans.append([i for i in range(len(group)) if offset + i in chosen])
+        offset += len(group)
+    return plans
+
+
+def cache_weights(groups: list[HostBlocks], budget: int) -> int:
+    """Replace the resident set under the caller's model lock. Upload newly selected blocks on the next call."""
+    plans = _plan(groups, budget)
+    with contextlib.ExitStack() as locks:
+        for group in groups:
+            locks.enter_context(group._lock)  # noqa: SLF001 - commit all groups atomically
+        for group, plan in zip(groups, plans, strict=True):
+            if group.captured and list(group.kept) != plan:
+                msg = "Configure streamed weights before capturing the model in a CUDA graph"
+                raise RuntimeError(msg)
+        used = 0
+        for group, plan in zip(groups, plans, strict=True):
+            group._set_kept(plan)  # noqa: SLF001 - under the same lock as keep()
+            used += sum(group.sizes[i] for i in plan)
+        return used
 
 
 READERS = (
@@ -241,9 +343,15 @@ class HostBlocks:
         self.dev: list[torch.Tensor] = []
         self._dev_stream: torch.cuda.Stream | None = None
         self.side: torch.cuda.Stream | None = None
+        # Each entry aliases one current staging buffer or resident copy. Rebuild on
+        # changes to the budget, device or buffer geometry. No extra device storage.
+        self._view_cache: dict[int, tuple[torch.Tensor, dict[str, torch.Tensor]]] = {}
         self.kept: dict[int, torch.Tensor | None] = {}  # `keep`: block -> its device copy (None until the first run)
         self.uploaded = [torch.cuda.Event(), torch.cuda.Event()]
         self.free = [torch.cuda.Event(), torch.cuda.Event()]
+        self.captured = False
+        if (groups := _BUILD.get()) is not None:
+            groups.append(self)
 
     def __len__(self) -> int:
         """Number of blocks."""
@@ -256,11 +364,24 @@ class HostBlocks:
         """
         with self._lock:
             chosen = choose_kept(self.sizes, self.starts, self.pinned, budget)
-            self.kept = {i: self.kept.get(i) for i in chosen}
+            self._set_kept(chosen)
             return sum(self.sizes[i] for i in chosen)
 
+    def _set_kept(self, chosen: list[int]) -> None:
+        if list(self.kept) == chosen:
+            return
+        if self.captured:
+            msg = "Configure streamed weights before capturing the model in a CUDA graph"
+            raise RuntimeError(msg)
+        self._view_cache = {}
+        self.kept = {i: self.kept.get(i) for i in chosen}
+
     def _views(self, i: int, dev: torch.Tensor) -> dict[str, torch.Tensor]:
-        return {k: dev[off : off + n].view(dt).view(shape) for k, dt, shape, off, n in self.layout[i]}
+        cached = self._view_cache.get(i)
+        if cached is None or cached[0] is not dev:
+            state = {k: dev[off : off + n].view(dt).view(shape) for k, dt, shape, off, n in self.layout[i]}
+            cached = self._view_cache[i] = dev, state
+        return cached[1].copy()
 
     def _upload(self, i: int, j: int) -> None:
         assert self.side is not None  # noqa: S101 - set by run
@@ -271,8 +392,8 @@ class HostBlocks:
             self.uploaded[j].record(self.side)
 
     def run(self, device: torch.device) -> Iterable[dict[str, torch.Tensor]]:
-        """Yield each block's tensors on `device`; the next block uploads while the caller computes this one."""
-        # Two callers share the upload buffers and (for functional_call) block shells.
+        """Yield read-only tensor views valid for this iteration, uploading the next block during computation."""
+        # Two callers share the upload buffers and block shells.
         # Serialize enqueueing; CUDA events still overlap transfers with computation.
         with self._lock:
             yield from self._run(device)
@@ -281,15 +402,19 @@ class HostBlocks:
         """Upload the kept blocks not yet on `device`; the two upload buffers for the streamed ones."""
         for i, kept in self.kept.items():
             if kept is None or kept.device != device:
+                self._view_cache.pop(i, None)
                 a, n = self.starts[i], self.sizes[i]
                 self.kept[i] = self.buf[a : a + n].to(device)
         if not streamed:
             self.dev = []
             self._dev_stream = None
             return
-        size = max(self.sizes[i] for i in streamed)
-        if not self.dev or self.dev[0].device != device or self.dev[0].numel() < size:
-            self.dev = [torch.empty(size, dtype=torch.uint8, device=device) for _ in range(2)]
+        # A partial cache can leave one upload, or different peak sizes on alternating buffers.
+        sizes = [max(self.sizes[i] for i in streamed[j::2]) for j in range(min(2, len(streamed)))]
+        if self._dev_stream is None or self._dev_stream.device != device or [t.numel() for t in self.dev] != sizes:
+            self._view_cache.clear()
+            self.dev = []
+            self.dev = [torch.empty(size, dtype=torch.uint8, device=device) for size in sizes]
             self._dev_stream = main
             self.side = torch.cuda.Stream(device)
             self.side.wait_stream(main)
@@ -301,6 +426,8 @@ class HostBlocks:
 
     def _run(self, device: torch.device) -> Iterable[dict[str, torch.Tensor]]:
         main = torch.cuda.current_stream(device)
+        if not self.captured and torch.cuda.is_current_stream_capturing():
+            self.captured = True
         streamed = [i for i in range(len(self)) if i not in self.kept]
         self._prepare(main.device, main, streamed)
         if streamed:
@@ -309,6 +436,8 @@ class HostBlocks:
         for i in range(len(self)):
             kept = self.kept.get(i)
             if kept is not None:
+                # A subsequent budget change may release the last reference on a different caller stream.
+                kept.record_stream(main)
                 yield self._views(i, kept)
                 continue
             j = s % 2
@@ -322,8 +451,37 @@ class HostBlocks:
                 self.free[j].record(main)
 
 
-def _call_block(block: torch.nn.Module, state: dict[str, torch.Tensor], *args: Any, **kwargs: Any) -> torch.Tensor:  # noqa: ANN401 - the block's own signature
-    return torch.func.functional_call(block, state, args, kwargs, strict=True)
+# Resolve names only once. The shells are private, fixed inference blocks, and the host
+# sequence holds its lock across each call. Every entry is restored to meta on exit.
+_Slot = tuple[dict[str, Any], str, torch.Tensor, str, torch.Size]
+
+
+def _slots(block: torch.nn.Module, aliases: dict[str, tuple[str, torch.Size]]) -> list[_Slot]:
+    slots: list[_Slot] = []
+    for name, (key, shape) in aliases.items():
+        path, _, leaf = name.rpartition(".")
+        owner = block.get_submodule(path)
+        fields: dict[str, Any] = owner._parameters if leaf in owner._parameters else owner._buffers  # noqa: SLF001
+        slots.append((fields, leaf, fields[leaf], key, shape))
+    return slots
+
+
+def _call_block(
+    block: torch.nn.Module,
+    slots: list[_Slot],
+    state: dict[str, torch.Tensor],
+    /,
+    *args: Any,  # noqa: ANN401 - each block has its own signature
+    **kwargs: Any,  # noqa: ANN401 - each block has its own signature
+) -> torch.Tensor:
+    try:
+        for fields, leaf, _, key, shape in slots:
+            value = state[key]
+            fields[leaf] = value if value.shape == shape else value.view(shape)
+        return block(*args, **kwargs)
+    finally:
+        for fields, leaf, original, _, _ in slots:
+            fields[leaf] = original
 
 
 class StreamedModuleList(torch.nn.Module):
@@ -338,12 +496,14 @@ class StreamedModuleList(torch.nn.Module):
         self.register_buffer("target", torch.empty(0, device=device), persistent=False)
         tensors: dict[str, torch.Tensor] = {}
         layout = []
-        self.aliases: list[dict[str, tuple[str, torch.Size]]] = []
+        self._slots: list[list[_Slot]] = []
         for i, block in enumerate(self.shells):
             unique = {}
             spec = {}
             aliases = {}
-            for name, tensor in itertools.chain(block.named_parameters(), block.named_buffers()):
+            for name, tensor in itertools.chain(
+                block.named_parameters(remove_duplicate=False), block.named_buffers(remove_duplicate=False)
+            ):
                 value = tensor.detach()
                 # A linear matrix and its contiguous 1x1-convolution view share the same bytes.
                 # For other strides preserve each view's logical element order during packing.
@@ -360,8 +520,8 @@ class StreamedModuleList(torch.nn.Module):
                     spec[key] = (value.dtype, value.shape)
                 aliases[name] = (key, value.shape)
             layout.append(spec)
-            self.aliases.append(aliases)
             block.to("meta")
+            self._slots.append(_slots(block, aliases))
 
         def fill(key: str, dst: torch.Tensor) -> None:
             dst.copy_(tensors.pop(key))
@@ -374,6 +534,5 @@ class StreamedModuleList(torch.nn.Module):
 
     def __iter__(self) -> Iterator[Callable[..., torch.Tensor]]:
         """Stage one block ahead while the caller computes the current block."""
-        for block, aliases, buffers in zip(self.shells, self.aliases, self.host.run(self.target.device), strict=True):
-            state = {name: buffers[key].view(shape) for name, (key, shape) in aliases.items()}
-            yield functools.partial(_call_block, block, state)
+        for block, slots, buffers in zip(self.shells, self._slots, self.host.run(self.target.device), strict=True):
+            yield functools.partial(_call_block, block, slots, buffers)

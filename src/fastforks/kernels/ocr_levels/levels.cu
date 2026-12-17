@@ -253,40 +253,52 @@ __device__ __forceinline__ void lin_taps(int n_in, int n_out, int d, bool rows, 
 // NHWC (the channels-last recogniser's layout; fp16 = PyTorch's `.to(half)` of the float32 value).
 template <typename T, bool NHWC>
 __device__ __forceinline__ void rec_lines(const long long* __restrict__ meta, T* __restrict__ out, int width) {
+    // one thread per output column x of line blockIdx.y: its column taps once, the 48 row taps once per block
     const long long* m = meta + 7 * blockIdx.y;
     const unsigned char* src = reinterpret_cast<const unsigned char*>(m[0]);
     const long long cs = m[1], ys = m[2], xs = m[3];
-    const int h = (int)m[4], w = (int)m[5], rw = (int)m[6], n = 3 * 48 * width;
-    T* o = out + (long long)blockIdx.y * n;
-    for (int i = blockIdx.x * blockDim.x + threadIdx.x; i < n; i += gridDim.x * blockDim.x) {
-        const int x = NHWC ? (i / 3) % width : i % width, y = NHWC ? i / (3 * width) : (i / width) % 48,
-                  c = NHWC ? i % 3 : i / (48 * width);
-        if (x >= rw) {
-            o[i] = T(0.f);
-            continue;
-        }
+    const int h = (int)m[4], w = (int)m[5], rw = (int)m[6];
+    const bool same = h == 48 && w == rw, half = h == 96 && w == 2 * rw;
+    __shared__ int ry0[48], ry1[48], rb0[48], rb1[48];
+    if (!same && !half && threadIdx.x < 48) {
+        int y0, y1, b0, b1;
+        lin_taps(h, 48, threadIdx.x, true, y0, y1, b0, b1);
+        ry0[threadIdx.x] = y0, ry1[threadIdx.x] = y1, rb0[threadIdx.x] = b0, rb1[threadIdx.x] = b1;
+    }
+    __syncthreads();
+    T* o = out + (long long)blockIdx.y * 3 * 48 * width;
+    const int x = blockIdx.x * blockDim.x + threadIdx.x;
+    if (x >= width) return;
+    const auto at = [&](int c, int y) -> T& { return NHWC ? o[(y * width + x) * 3 + c] : o[(c * 48 + y) * width + x]; };
+    if (x >= rw) {
+        for (int c = 0; c < 3; ++c)
+            for (int y = 0; y < 48; ++y) at(c, y) = T(0.f);
+        return;
+    }
+    int x0 = 0, x1 = 0, a0 = 0, a1 = 0;
+    if (!same && !half) lin_taps(w, rw, x, false, x0, x1, a0, a1);
+    for (int c = 0; c < 3; ++c) {
         const unsigned char* p = src + c * cs;
-        int level;
-        if (h == 48 && w == rw) {
-            level = p[y * ys + x * xs];
-        } else if (h == 96 && w == 2 * rw) {
-            const unsigned char* q = p + 2 * y * ys + 2 * x * xs;
-            level = (q[0] + q[xs] + q[ys] + q[ys + xs] + 2) >> 2;
-        } else {
-            int x0, x1, a0, a1, y0, y1, b0, b1;
-            lin_taps(w, rw, x, false, x0, x1, a0, a1);
-            lin_taps(h, 48, y, true, y0, y1, b0, b1);
-            const unsigned char *r0 = p + y0 * ys, *r1 = p + y1 * ys;
-            const int t0 = (((r0[x0 * xs] * a0 + r0[x1 * xs] * a1) >> 4) * b0) >> 16;
-            const int t1 = (((r1[x0 * xs] * a0 + r1[x1 * xs] * a1) >> 4) * b1) >> 16;
-            level = (t0 + t1 + 2) >> 2;
-        }
-        // PyTorch CUDA divides by a scalar as a product with its float reciprocal (`x / 255` = `x * (1 / 255)`)
-        const float v = __fmul_rn(__fsub_rn(__fmul_rn((float)(level & 255), 1.f / 255.f), 0.5f), 2.f);
-        if constexpr (sizeof(T) == 2) {
-            o[i] = __float2half_rn(v);
-        } else {
-            o[i] = v;
+        for (int y = 0; y < 48; ++y) {
+            int level;
+            if (same) {
+                level = p[y * ys + x * xs];
+            } else if (half) {
+                const unsigned char* q = p + 2 * y * ys + 2 * x * xs;
+                level = (q[0] + q[xs] + q[ys] + q[ys + xs] + 2) >> 2;
+            } else {
+                const unsigned char *r0 = p + ry0[y] * ys, *r1 = p + ry1[y] * ys;
+                const int t0 = (((r0[x0 * xs] * a0 + r0[x1 * xs] * a1) >> 4) * rb0[y]) >> 16;
+                const int t1 = (((r1[x0 * xs] * a0 + r1[x1 * xs] * a1) >> 4) * rb1[y]) >> 16;
+                level = (t0 + t1 + 2) >> 2;
+            }
+            // PyTorch CUDA divides by a scalar as a product with its float reciprocal (`x / 255` = `x * (1 / 255)`)
+            const float v = __fmul_rn(__fsub_rn(__fmul_rn((float)(level & 255), 1.f / 255.f), 0.5f), 2.f);
+            if constexpr (sizeof(T) == 2) {
+                at(c, y) = __float2half_rn(v);
+            } else {
+                at(c, y) = v;
+            }
         }
     }
 }
@@ -464,30 +476,51 @@ __device__ __forceinline__ void dw_nhwc(const __half2* __restrict__ x, const __h
                                         int64_t total) {
     constexpr int OW = 8, L = OW + K - 1;
     const int qt = (Q + OW - 1) / OW, pt = (P + R - 1) / R;
+    const bool i32 = total <= 0x7fffffff;  // 32-bit index math (64-bit divisions cost ~100 instructions each)
     for (int64_t i = int64_t(blockIdx.x) * blockDim.x + threadIdx.x; i < total; i += int64_t(blockDim.x) * gridDim.x) {
-        const int c = int(i % C2);
-        int64_t t = i / C2;
-        const int q0 = int(t % qt) * OW;
-        t /= qt;
-        const int p0 = int(t % pt) * R;
-        const int64_t n = t / pt;
+        int c, q0, p0;
+        int64_t n;
+        if (i32) {
+            const unsigned u = unsigned(i), t1 = u / unsigned(C2), t2 = t1 / unsigned(qt);
+            c = int(u - t1 * unsigned(C2));
+            q0 = int(t1 - t2 * unsigned(qt)) * OW;
+            p0 = int(t2 % unsigned(pt)) * R;
+            n = t2 / unsigned(pt);
+        } else {
+            c = int(i % C2);
+            int64_t t = i / C2;
+            q0 = int(t % qt) * OW;
+            t /= qt;
+            p0 = int(t % pt) * R;
+            n = t / pt;
+        }
         float2 acc[R][OW];
         const float2 bias = b ? __half22float2(b[c]) : make_float2(0.f, 0.f);
 #pragma unroll
         for (int j = 0; j < R; ++j)
 #pragma unroll
             for (int o = 0; o < OW; ++o) acc[j][o] = bias;
-#pragma unroll
-        for (int hi = 0; hi < (R - 1) * SH + K; ++hi) {
+        constexpr int HI = (R - 1) * SH + K;  // input rows of the R output rows
+        __half2 nv[L];                         // the next input row, loaded one row ahead (raw fp16)
+        const auto fetch = [&](int hi) {
             const int h = p0 * SH - ph + hi;
-            if (h < 0 || h >= H) continue;
-            const __half2* row = x + (n * H + h) * W * C2 + c;
-            float2 v[L];
+            const bool in = h >= 0 && h < H;
+            const __half2* row = x + (n * H + (in ? h : 0)) * W * C2 + c;
 #pragma unroll
             for (int l = 0; l < L; ++l) {
                 const int ww = q0 - pw + l;
-                v[l] = ww >= 0 && ww < W ? __half22float2(row[int64_t(ww) * C2]) : make_float2(0.f, 0.f);
+                nv[l] = in && ww >= 0 && ww < W ? row[int64_t(ww) * C2] : __floats2half2_rn(0.f, 0.f);
             }
+        };
+        fetch(0);
+#pragma unroll
+        for (int hi = 0; hi < HI; ++hi) {
+            const int h = p0 * SH - ph + hi;
+            float2 v[L];
+#pragma unroll
+            for (int l = 0; l < L; ++l) v[l] = __half22float2(nv[l]);
+            if (hi + 1 < HI) fetch(hi + 1);
+            if (h < 0 || h >= H) continue;
 #pragma unroll
             for (int j = 0; j < R; ++j) {
                 const int r = hi - j * SH;  // output row p0 + j's tap row

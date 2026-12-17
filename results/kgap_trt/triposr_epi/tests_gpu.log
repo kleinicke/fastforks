@@ -1,0 +1,23 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 8 items / 1 deselected / 7 selected
+
+tests/test_triposr_fused.py::test_fused_forward_matches_plain[vit_layer] PASSED [ 14%]
+tests/test_triposr_fused.py::test_fused_forward_matches_plain[block] PASSED [ 28%]
+tests/test_vit_gemm.py::test_bias_residual_in_place[77] PASSED           [ 42%]
+tests/test_vit_gemm.py::test_bias_residual_in_place[1000] PASSED         [ 57%]
+tests/test_vit_gemm.py::test_gelu_epilogue PASSED                        [ 71%]
+tests/test_vit_gemm.py::test_glu_epilogues[swiglu] PASSED                [ 85%]
+tests/test_vit_gemm.py::test_glu_epilogues[geglu] PASSED                 [100%]
+
+============================= slowest 5 durations ==============================
+2.09s call     tests/test_triposr_fused.py::test_fused_forward_matches_plain[vit_layer]
+0.08s call     tests/test_vit_gemm.py::test_bias_residual_in_place[77]
+0.05s setup    tests/test_triposr_fused.py::test_fused_forward_matches_plain[vit_layer]
+0.01s call     tests/test_triposr_fused.py::test_fused_forward_matches_plain[block]
+0.01s call     tests/test_vit_gemm.py::test_gelu_epilogue
+======================= 7 passed, 1 deselected in 3.47s ========================
+rc=0

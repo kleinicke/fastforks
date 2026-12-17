@@ -10,13 +10,24 @@ SIGNATURES = {
     "sample_float": "pppiiiiillllll",
     "sample_half": "pppiiiiillllll",
     "sample_half_xy32": "pppiiiiillllll",
+    "sample_half8_xy32": "pppiiiiillllll",
+    "sample_half8d_xy32": "pppiiiiillllll",
     "initial_heat": "pppppii",
     "group_norm_relu": "ppppliiiif",
+    "group_norm_relu_v8": "ppppliiif",
     "in_partial": "ppiiii",
     "in_finish": "ppppp" + "iiif",
     "in_apply": "pppiil",
+    "add_layer_norm_half": "pppppiif",
 }
 load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
+
+
+def _vec8(grid: torch.Tensor) -> bool:
+    """Whether `sample_half8_xy32` can read `grid`: channels contiguous, rows of 8-channel groups, 16-byte aligned."""
+    sb, st, sy, sx, sc = grid.stride()
+    aligned = all(s % 8 == 0 for s in (sb, st, sy, sx)) and grid.data_ptr() % 16 == 0
+    return sc == 1 and grid.shape[-1] % 8 == 0 and aligned
 
 
 def neighborhood(grid: torch.Tensor, points: torch.Tensor, *, round_xy: bool = True) -> torch.Tensor:
@@ -36,11 +47,17 @@ def neighborhood(grid: torch.Tensor, points: torch.Tensor, *, round_xy: bool = T
         msg = "Expected a float32 or float16 feature grid"
         raise ValueError(msg)
     out = grid.new_empty((b, n, t, 49, c), dtype=torch.float16)
-    if out.numel():
-        load(grid.device).launch(
+    k = load(grid.device) if out.numel() else None
+    grid_dims, block = (7, min(b * n * t, 65535), 1), (32, 8, 1)
+    if name == "sample_half_xy32" and k is not None and "sample_half8_xy32" in k.symbols and _vec8(grid):
+        name = "sample_half8_xy32"  # 16-byte loads, bit-identical
+        if "sample_half8d_xy32" in k.symbols:  # all 256 threads busy below 256 channels, bit-identical
+            name, grid_dims, block = "sample_half8d_xy32", (1, min(b * n * t, 65535), 1), (256, 1, 1)
+    if k is not None:
+        k.launch(
             name,
-            (7, min(b * n * t, 65535), 1),
-            (32, 8, 1),
+            grid_dims,
+            block,
             grid,
             points.contiguous(),
             out,
@@ -160,7 +177,32 @@ def group_norm_relu(x: torch.Tensor, norm: Norm, *, a: int = 1) -> torch.Tensor:
         msg = "Expected a contiguous fp16 [S, a * C * b] map, fp16 gamma / beta [C] and groups of at most 256 values"
         raise ValueError(msg)
     if s:
-        load(x.device).launch(
+        lib = load(x.device)
+        inner = n // groups
+        if (
+            a == 1
+            and "group_norm_relu_v8" in lib.symbols
+            and n <= 256  # noqa: PLR2004 - a warp of 16-byte vectors
+            and inner % 8 == 0
+            and (inner // 8) & (inner // 8 - 1) == 0
+            and x.data_ptr() % 16 == 0
+        ):
+            lib.launch(
+                "group_norm_relu_v8",
+                ((s + 7) // 8, 1, 1),
+                (256, 1, 1),
+                x,
+                gamma.contiguous(),
+                beta.contiguous(),
+                x,
+                s,
+                groups,
+                c,
+                n // c,
+                eps,
+            )
+            return x
+        lib.launch(
             "group_norm_relu",
             ((s * groups + 7) // 8, 1, 1),
             (256, 1, 1),
@@ -176,3 +218,47 @@ def group_norm_relu(x: torch.Tensor, norm: Norm, *, a: int = 1) -> torch.Tensor:
             eps,
         )
     return x
+
+
+def has_add_layer_norm(device: torch.device) -> bool:
+    """Whether this device's build has `add_layer_norm_half`."""
+    return "add_layer_norm_half" in load(device).symbols
+
+
+def add_layer_norm(h: torch.Tensor, y: torch.Tensor | None, ln: torch.nn.LayerNorm) -> torch.Tensor:
+    """`h += y` in place (float32 `[..., C]`, fp16 `y`), then `ln(h)` in fp16: the pre-LayerNorm residual step.
+
+    C a multiple of 128 and at most 1024; `ln` with float32 affine parameters.
+    """
+    c = h.shape[-1]
+    weight, bias = ln.weight, ln.bias
+    if (
+        h.dtype != torch.float32
+        or not h.is_contiguous()
+        or c % 128
+        or c > 1024  # noqa: PLR2004 - 32 values a lane
+        or (y is not None and (y.dtype != torch.float16 or y.shape != h.shape or not y.is_contiguous()))
+        or weight is None
+        or bias is None
+        or weight.dtype != torch.float32
+        or ln.normalized_shape != (c,)
+    ):
+        msg = "Expected float32 h [..., C] (C % 128 == 0, C <= 1024), fp16 y like h, a float32 affine LayerNorm"
+        raise ValueError(msg)
+    out = torch.empty(h.shape, dtype=torch.float16, device=h.device)
+    rows = h.numel() // c
+    if rows:
+        load(h.device).launch(
+            "add_layer_norm_half",
+            ((rows + 7) // 8, 1, 1),
+            (256, 1, 1),
+            h,
+            y,
+            weight.detach(),
+            bias.detach(),
+            out,
+            rows,
+            c,
+            ln.eps,
+        )
+    return out

@@ -29,6 +29,7 @@ if TYPE_CHECKING:
     from fastforks._core.kernels import CubinModule
 
 BLOCK = 256  # fixed: threads per block of the element-wise kernels
+INIT_BLOCK = 128  # fixed: init_cost pixels per block (one row segment); Orin: 64 45.3, 128 43.9, 256 44.2 ms
 IMG_MAXC = 32  # img_conv3: at most this many output channels (hitnet_kernels.cu IMG_MAXC)
 CAT_PARTS = 4  # cat_cl: at most this many parts (hitnet_kernels.cu CAT_PARTS)
 DECONV_SMEM = 96 << 10  # deconv2x2: its fp16 weights (4 C K halves) live in shared memory
@@ -81,9 +82,13 @@ def _grid(total: int) -> tuple[tuple[int, int, int], tuple[int, int, int]]:
 class KernelsHITNet:
     """The network of a `HITNet` on the fused kernels."""
 
-    def __init__(self, net: HITNet, device: torch.device) -> None:
-        """Load the kernel libraries for `device` (raises `KernelUnavailableError` when there is no binary)."""
+    def __init__(self, net: HITNet, device: torch.device, *, acc32: bool = False) -> None:
+        """Load the kernel libraries for `device`; `acc32`: the fused convolutions accumulate in fp32.
+
+        Raises `KernelUnavailableError` when there is no binary.
+        """
         self.net = net
+        self.acc32 = acc32
         self.k: CubinModule = hitnet.load(device)
         self.lib = hitnet_conv.load(device)
         self._conv: dict[int, FusedConv] = {}
@@ -119,14 +124,14 @@ class KernelsHITNet:
         conv = cast("nn.Conv2d", conv)
         f = self._conv.get(id(conv))
         if f is None:
-            f = self._conv[id(conv)] = FusedConv(conv, self.lib)
+            f = self._conv[id(conv)] = FusedConv(conv, self.lib, acc32=self.acc32)
         return f
 
     def fc_first(self, conv: nn.Module) -> FusedConv:
         """The fused wrapper of `conv` cut to its first output channel (built once)."""
         f = self._first.get(id(conv))
         if f is None:
-            f = self._first[id(conv)] = FusedConv(cast("nn.Conv2d", conv), self.lib, out=1)
+            f = self._first[id(conv)] = FusedConv(cast("nn.Conv2d", conv), self.lib, out=1, acc32=self.acc32)
         return f
 
     def resnet(self, net: nn.Module, x: torch.Tensor, *, first: bool = False) -> torch.Tensor:
@@ -136,7 +141,7 @@ class KernelsHITNet:
         for r in net.res:
             block = cast("ResBlock", r)
             x = self.fc(block.conv2)(self.fc(block.conv1)(x), res=x)
-        return (self.fc_first if first else self.fc)(net.convn)(x, leaky=False)
+        return (self.fc_first if first else self.fc)(net.convn)(x, act=hitnet_conv.ACT_NONE)
 
     def deconv_into(self, i: int, x: torch.Tensor, out: torch.Tensor, skip: torch.Tensor | None = None) -> None:
         """`out[:, :K] = lrelu(conv_upsample[i](x))` cropped to `out`, `out[:, K:] = skip` (channels-last buffers)."""
@@ -206,7 +211,15 @@ class KernelsHITNet:
         _need(rt_, torch.float16, "init_cost", HYP)
         d = torch.empty(n, 1, h, w, device=lt.device, dtype=torch.float32)
         c = torch.empty_like(d)
-        self.k.launch("init_cost_f16", *_grid(n * h * w), lt_, rt_, n, h, w, rt.shape[3], max_disp, d, c)
+        if "init_cost_smem_f16" not in self.k.symbols:
+            self.k.launch("init_cost_f16", *_grid(n * h * w), lt_, rt_, n, h, w, rt.shape[3], max_disp, d, c)
+            return d, c
+        bx = INIT_BLOCK  # one row segment of the right embedding in shared memory, bank-padded (hitnet_kernels.cu)
+        seg = 4 * (bx - 1) + max_disp
+        self.k.launch(
+            "init_cost_smem_f16", ((w + bx - 1) // bx, h, n), (bx, 1, 1), lt_, rt_, n, h, w, rt.shape[3], max_disp,
+            d, c, smem=seg * 32 + (seg // 4 + 1) * 16,
+        )  # fmt: skip
         return d, c
 
     def tile_sad(self, hyp: torch.Tensor, fl_: torch.Tensor, fr_: torch.Tensor) -> torch.Tensor:
@@ -271,6 +284,18 @@ class KernelsHITNet:
             return hyp[:, 0:1] + self.resnet(mod.refiner, x, first=True).float()
         return hyp + self.resnet(mod.refiner, x).float()
 
+    def upsample_hyp(self, hyp: torch.Tensor, dmul: float, coef: float) -> torch.Tensor:
+        """`upsample_hyp` (2x tile upsampling of a float32 hypothesis) as one kernel, bit-equal."""
+        if hyp.dtype != torch.float32 or not hyp.is_contiguous() or hyp.shape[1] < 3:  # noqa: PLR2004 - d, dx, dy
+            msg = f"hitnet upsample_hyp: {tuple(hyp.shape)} {hyp.dtype} contiguous={hyp.is_contiguous()}"
+            raise RuntimeError(msg)
+        if "upsample_hyp" not in self.k.symbols:
+            return upsample_hyp(hyp, dmul, coef)
+        n, c, h, w = hyp.shape
+        out = torch.empty(n, c, 2 * h, 2 * w, device=hyp.device, dtype=torch.float32)
+        self.k.launch("upsample_hyp", *_grid(n * 4 * h * w), hyp, out, n, c, h, w, dmul, coef)
+        return out
+
     def __call__(
         self, left: torch.Tensor, right: torch.Tensor, size: tuple[int, int], pads: tuple[float, float]
     ) -> torch.Tensor:
@@ -288,11 +313,11 @@ class KernelsHITNet:
             hyp = torch.empty(0)
             for k in range(len(net.init)):
                 hi = self.init(k, fl[k], fr[k], None if k < 2 else fl[k - 2])  # noqa: PLR2004 - fixed: first two levels
-                hyp = self.prop(k, [hi] if k == 0 else [hi, upsample_hyp(hyp, 2.0, 2.0)], fl_[k], fr_[k])
+                hyp = self.prop(k, [hi] if k == 0 else [hi, self.upsample_hyp(hyp, 2.0, 2.0)], fl_[k], fr_[k])
             base = len(net.init) - 3  # fixed: refinement r works at scale 2 - r
             for r in range(len(net.refine)):
                 last = r == len(net.refine) - 1
                 hyp = self.refine(r, hyp, (fl[base + r], fr_[base + r], fl_[base + r]), last=last)
                 if not last:
-                    hyp = upsample_hyp(hyp, 1.0, 0.5)
+                    hyp = self.upsample_hyp(hyp, 1.0, 0.5)
         return hyp[:, 0:1]

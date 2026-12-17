@@ -1,0 +1,9 @@
+/home/florian/.cache/ff_r5_tmp/la_out/isnet_1080x1920_before.pt vs /home/florian/.cache/ff_r5_tmp/la_out/isnet_1080x1920_after.pt: max 1.816e-03 mean 2.238e-06 p99 1.525e-05
+/home/florian/.cache/ff_r5_tmp/la_out/isnet_1024x1024_before.pt vs /home/florian/.cache/ff_r5_tmp/la_out/isnet_1024x1024_after.pt: max 2.427e-03 mean 1.850e-06 p99 7.585e-06
+/home/florian/.cache/ff_r5_tmp/la_out/isnet_480x640_before.pt vs /home/florian/.cache/ff_r5_tmp/la_out/isnet_480x640_after.pt: max 1.019e-02 mean 3.003e-06 p99 1.921e-05
+/home/florian/.cache/ff_r5_tmp/la_out/isnet-general-use_1080x1920_before.pt vs /home/florian/.cache/ff_r5_tmp/la_out/isnet-general-use_1080x1920_after.pt: max 8.969e-03 mean 1.030e-04 p99 2.069e-03
+/home/florian/.cache/ff_r5_tmp/la_out/u2netp_1080x1920_before.pt vs /home/florian/.cache/ff_r5_tmp/la_out/u2netp_1080x1920_after.pt: max 7.448e-02 mean 6.614e-04 p99 9.729e-03
+/home/florian/.cache/ff_r5_tmp/la_out/u2net_1080x1920_before.pt vs /home/florian/.cache/ff_r5_tmp/la_out/u2net_1080x1920_after.pt: max 4.067e-02 mean 6.562e-04 p99 7.210e-03
+/home/florian/.cache/ff_r5_tmp/la_out/u2net-human-seg_1080x1920_before.pt vs /home/florian/.cache/ff_r5_tmp/la_out/u2net-human-seg_1080x1920_after.pt: max 9.026e-03 mean 9.982e-06 p99 1.416e-04
+/home/florian/.cache/ff_r5_tmp/la_out/u2netp_512x768_before.pt vs /home/florian/.cache/ff_r5_tmp/la_out/u2netp_512x768_after.pt: max 6.000e-02 mean 4.738e-04 p99 5.564e-03
+/home/florian/.cache/ff_r5_tmp/la_out/u2net_512x768_before.pt vs /home/florian/.cache/ff_r5_tmp/la_out/u2net_512x768_after.pt: max 2.915e-02 mean 3.004e-04 p99 4.666e-03

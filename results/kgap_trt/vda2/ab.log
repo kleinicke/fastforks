@@ -1,0 +1,53 @@
+## 6e8502840 + frame_attn wip 2026-12-07 09:19:49 NVIDIA GeForce RTX 5060 Ti
+### SEGON=off video-depth-anything-s 32x994x1482
+{"ref": "video-depth-anything-s", "input": "32x994x1482", "ms": 219.949, "rounds": [219.35, 219.949, 220.064], "first_call_s": 0.371, "peak_over_resident_mib": 1027.3, "reserved_mib": 2056}
+### SEGON=off video-depth-anything-s 480x640 (one image)
+{"ref": "video-depth-anything-s", "mode": "kernels", "input": "480x640", "ms": 42.62, "rounds": [42.603, 42.62, 42.715], "first_call_s": 0.175, "load_s": 0.43, "resident_mib": 59, "peak_over_resident_mib": 549.2}
+### SEGON=off video-depth-anything-metric-s 32x994x1482
+{"ref": "video-depth-anything-metric-s", "input": "32x994x1482", "ms": 219.799, "rounds": [219.719, 219.799, 220.031], "first_call_s": 0.37, "peak_over_resident_mib": 1027.3, "reserved_mib": 2056}
+### SEGON=off video-depth-anything-metric-s 480x640 (one image)
+{"ref": "video-depth-anything-metric-s", "mode": "kernels", "input": "480x640", "ms": 42.635, "rounds": [42.737, 42.635, 42.618], "first_call_s": 0.176, "load_s": 0.43, "resident_mib": 59, "peak_over_resident_mib": 549.2}
+### SEGON=frame_attn video-depth-anything-s 32x994x1482
+{"ref": "video-depth-anything-s", "input": "32x994x1482", "ms": 172.641, "rounds": [172.447, 172.641, 172.791], "first_call_s": 0.287, "peak_over_resident_mib": 946.2, "reserved_mib": 1890}
+GPU total 169.21 ms, 1022 kernels
+   45.58 ms   244x  void fused_gemm_kernel<FusedGemm<cutlass::gemm::GemmShape<128, 128, 32>, cutlass::gemm::GemmShape<32, 64, 32>,
+   32.06 ms    48x  flash64_r2_hh
+   19.20 ms    88x  void fused_gemm_kernel<FusedGemm<cutlass::gemm::GemmShape<64, 64, 32>, cutlass::gemm::GemmShape<32, 32, 32>, 4
+   13.67 ms   126x  void fused_conv_kernel<Fused<cutlass::gemm::GemmShape<128, 64, 32>, cutlass::gemm::GemmShape<32, 32, 32>, 4, 4
+   13.40 ms    22x  void fused_conv_kernel<Fused<cutlass::gemm::GemmShape<128, 32, 32>, cutlass::gemm::GemmShape<32, 32, 32>, 4, 4
+    8.79 ms   112x  void at::native::(anonymous namespace)::vectorized_layer_norm_kernel<c10::Half, float, false>(int, float, c10:
+    6.19 ms    37x  bilerp_k(__half const*, int, int, int, __half*, int, int, int, float, float, int)
+    4.35 ms    20x  fa_geglu
+    3.79 ms    24x  fa_ln
+    2.85 ms     4x  void implicit_convolve_sgemm<__half, __half, int, 128, 6, 7, 3, 3, 5, 1, false, false, true>(int, int, int, __
+    2.51 ms    11x  head_dot_k(__half const*, long long, int, float const*, float, float*)
+    1.90 ms     8x  fa_attn_hd8
+    1.67 ms     4x  void at::native::(anonymous namespace)::upsample_bicubic2d_out_frame<float, float>(int, float, float, bool, to
+    1.45 ms     5x  void at::native::reduce_kernel<512, 1, at::native::ReduceOp<float, at::native::MinMaxOps<float, float, int>, u
+    1.21 ms     2x  void at::native::(anonymous namespace)::upsample_bilinear2d_out_frame<float, float>(int, float, float, bool, t
+    1.15 ms     2x  void fused_conv_kernel<Fused<cutlass::gemm::GemmShape<128, 128, 32>, cutlass::gemm::GemmShape<32, 64, 32>, 3, 
+    1.13 ms    32x  void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::direct_copy_kernel_
+    1.06 ms     4x  fa_attn_hd24
+    1.00 ms    16x  void at::native::vectorized_gather_kernel<16, long>(char*, char*, long*, int, long, long, long, long, bool)
+    1.00 ms    12x  void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::native::BinaryFunctor<float
+    0.77 ms     4x  void at::native::(anonymous namespace)::CatArrayBatchedCopy<at::native::(anonymous namespace)::OpaqueType<2u>,
+    0.75 ms    12x  void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::native::CUDAFunctor_add<flo
+    0.62 ms     4x  fa_attn_hd48
+    0.50 ms     4x  void at::native::vectorized_elementwise_kernel<4, at::native::float16_copy_kernel_cuda(at::TensorIteratorBase&
+    0.46 ms    21x  void fused_gemm_kernel<FusedGemm<cutlass::gemm::GemmShape<128, 64, 32>, cutlass::gemm::GemmShape<32, 32, 32>, 
+    0.45 ms     8x  fa_gn_apply
+    0.41 ms    16x  fa_gn_part
+    0.34 ms     8x  void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::CUDAFunctor_add<c10
+    0.33 ms     3x  void at::native::(anonymous namespace)::CatArrayBatchedCopy_vectorized<at::native::(anonymous namespace)::Opaq
+    0.19 ms    16x  void at::native::vectorized_elementwise_kernel<4, at::native::AUnaryFunctor<float, float, float, at::native::b
+### SEGON=frame_attn video-depth-anything-s 480x640 (one image)
+{"ref": "video-depth-anything-s", "mode": "kernels", "input": "480x640", "ms": 20.344, "rounds": [20.339, 20.344, 20.386], "first_call_s": 0.112, "load_s": 0.48, "resident_mib": 61, "peak_over_resident_mib": 358.3}
+### SEGON=frame_attn video-depth-anything-metric-s 32x994x1482
+{"ref": "video-depth-anything-metric-s", "input": "32x994x1482", "ms": 172.536, "rounds": [172.31, 172.536, 172.645], "first_call_s": 0.287, "peak_over_resident_mib": 946.2, "reserved_mib": 1890}
+### SEGON=frame_attn video-depth-anything-metric-s 480x640 (one image)
+{"ref": "video-depth-anything-metric-s", "mode": "kernels", "input": "480x640", "ms": 20.224, "rounds": [20.229, 20.219, 20.224], "first_call_s": 0.112, "load_s": 0.43, "resident_mib": 61, "peak_over_resident_mib": 358.3}
+### SEGON=frame_attn,torch_ln video-depth-anything-s 32x994x1482
+{"ref": "video-depth-anything-s", "input": "32x994x1482", "ms": 167.082, "rounds": [166.917, 167.082, 167.272], "first_call_s": 0.275, "peak_over_resident_mib": 946.2, "reserved_mib": 1890}
+/home/florian/.cache/ff_r5_tmp/tmp_vda2q2/frame_attn-video-depth-anything-s.pt vs /home/florian/.cache/ff_r5_tmp/tmp_vda2q2/off-video-depth-anything-s.pt: rel mean 0.00021 p99 0.00083 max 0.02662 equal False
+/home/florian/.cache/ff_r5_tmp/tmp_vda2q2/frame_attn-video-depth-anything-metric-s.pt vs /home/florian/.cache/ff_r5_tmp/tmp_vda2q2/off-video-depth-anything-metric-s.pt: rel mean 0.00020 p99 0.00072 max 0.005606 equal False
+/home/florian/.cache/ff_r5_tmp/tmp_vda2q2/frame_attn,torch_ln-video-depth-anything-s.pt vs /home/florian/.cache/ff_r5_tmp/tmp_vda2q2/off-video-depth-anything-s.pt: rel mean 0.00021 p99 0.00083 max 0.02662 equal False

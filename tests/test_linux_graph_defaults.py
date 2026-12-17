@@ -10,11 +10,13 @@ from typing import TYPE_CHECKING, cast
 import pytest
 import torch
 
+from fastforks._core import _graph_tuning as tuning
 from fastforks._core import linux_graph_defaults
 from fastforks._core import model as model_api
 from fastforks.interpolation import _api as interpolation_api
 from fastforks.shared import cuda_graphs
 from fastforks.shared.cuda_graphs import GraphCache, SmallShapeGraphs, graph_replay_allowed, graph_request
+from fastforks.stereo.calibrated import StereoResult, StereoView
 
 if TYPE_CHECKING:
     from fastforks._core.model import Model
@@ -152,6 +154,28 @@ def test_interpolation_graph_key_requires_adjacent_views_of_one_frame_batch(fram
     extra = torch.empty((frame_count + 1, 16, 32, 3)).permute(0, 3, 1, 2).as_subclass(_CudaInput)
     for operands in (pair(second, first), pair(first, frames.clone()[1:]), pair(extra[:-2], extra[1:-1])):
         assert linux_graph_defaults._workload_key(model, operands, device) is None
+
+
+def test_one_stage_pose_graph_key_preserves_measured_image_layouts() -> None:
+    device = torch.device("cpu")
+    model = cast(
+        "Model",
+        SimpleNamespace(
+            variant=SimpleNamespace(ref="yunet-n@1"),
+            backend=SimpleNamespace(mode="kernels", dtype="float16"),
+            card=SimpleNamespace(task="pose"),
+        ),
+    )
+    key = linux_graph_defaults._workload_key
+    head = ("yunet-n@1", "kernels", "float16")
+    rgb = torch.empty(480, 640, 3, dtype=torch.uint8).permute(2, 0, 1)
+    image = torch.empty(3, 480, 640)
+    assert key(model, rgb, device) == (*head, "u8-chw-rgb-interleaved", (480, 640))
+    assert key(model, image[None], device) == (*head, "f32-bchw-contiguous", (480, 640))
+    assert key(model, image, device) == (*head, "pose-image", (("f32-chw-contiguous", (3, 480, 640)),))
+    assert key(model, rgb.contiguous(), device) is None
+    assert key(model, image[None].expand(2, -1, -1, -1), device) is None
+    assert key(model, image[:, 1:], device) is None
 
 
 def test_top_down_pose_graph_key_includes_raw_box_count_and_layout() -> None:
@@ -301,6 +325,27 @@ def test_lower_vram_board_with_matching_name_stays_eager(monkeypatch: pytest.Mon
     assert linux_graph_defaults.allows(model, image)
     monkeypatch.setattr(linux_graph_defaults, "_gpu_memory", lambda _dev: 8 << 30)
     assert not linux_graph_defaults.allows(model, image)
+
+
+def test_board_vram_class_admits_a_measured_8gb_orin(monkeypatch: pytest.MonkeyPatch) -> None:
+    model, image = _profile_model(monkeypatch)
+    orin = {k: tuple((r[0], "Orin", *r[2:]) for r in v) for k, v in linux_graph_defaults.APPROVED.items()}
+    monkeypatch.setattr(linux_graph_defaults, "APPROVED", orin)
+    monkeypatch.setattr(linux_graph_defaults, "_gpu_name", lambda _dev: "Orin")
+    monkeypatch.setattr(linux_graph_defaults, "_gpu_memory", lambda _dev: 7_988_666_368)  # 7.44 GiB visible
+    assert linux_graph_defaults.allows(model, image)
+    monkeypatch.setattr(linux_graph_defaults, "_gpu_memory", lambda _dev: 3_900_000_000)  # 4 GB Orin Nano
+    assert not linux_graph_defaults.allows(model, image)
+
+
+def test_empty_allocator_setting_counts_as_unset(monkeypatch: pytest.MonkeyPatch) -> None:
+    model, image = _profile_model(monkeypatch)
+
+    def empty_alloc(key: str, default: str | None = None) -> str | None:
+        return "" if key == "PYTORCH_CUDA_ALLOC_CONF" else default
+
+    monkeypatch.setattr(linux_graph_defaults.os, "getenv", empty_alloc)
+    assert linux_graph_defaults.allows(model, image)
 
 
 def test_measured_graph_requires_the_loaded_model_provider(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -493,11 +538,15 @@ def test_detector_800x1344_profiles_pin_the_card_checkpoint(ref: str) -> None:
 
     key = (f"{ref}@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344))
     profiles = linux_graph_defaults.APPROVED[key]
-    assert len(profiles) == 1
-    (runtime,) = profiles
     digest = next(v for v in detection.model_card(ref).variants if v.id == ref).weights[0].sha256
-    assert runtime[-1] == (digest,)
-    assert runtime[-2] == ("cudnn_hacc@cudnn92400", "detr_ops@7cfd6c121e8f:sm_120", "fvm_conv@f1d064e539e1:sm_120")
+    assert all(runtime[-1] == (digest,) for runtime in profiles)
+    (runtime,) = (r for r in profiles if r[1] == "NVIDIA GeForce RTX 5060 Ti")
+    assert runtime[-2] == (
+        "cudnn_hacc@cudnn92400",
+        "detr_ops@7cfd6c121e8f:sm_120",
+        "dw_conv@2342402ab706:sm_120",
+        "fvm_conv@f1d064e539e1:sm_120",
+    )
     assert runtime[:3] == ("2.14.1+cu130", "NVIDIA GeForce RTX 5060 Ti", "native")
 
 
@@ -524,28 +573,151 @@ def test_kernels_profiles_pin_the_card_kernel_libraries() -> None:
     pinned tuple, and the model silently loses its CUDA graphs (igev rebuild 2026-12-04; segformer, parseq, vitmatte,
     inspyrenet-fast, mobile-sam 2026-12-06).
     """
-    import tomllib  # noqa: PLC0415
     from pathlib import Path  # noqa: PLC0415
 
     from fastforks import kernels  # noqa: PLC0415
     from fastforks._core import registry  # noqa: PLC0415
+    from fastforks._core.compat import tomllib  # noqa: PLC0415
 
-    def build_id(name: str) -> str:
-        with (Path(kernels.__file__).parent / name / "manifest.toml").open("rb") as f:
+    def build_id(name: str, target: str) -> str:  # the Jetson builds (sm_87) have their own manifest
+        manifest = "manifest.aarch64.toml" if target == "sm_87" else "manifest.toml"
+        with (Path(kernels.__file__).parent / name / manifest).open("rb") as f:
             return tomllib.load(f)["build_id"]
 
-    pinned = {t for profiles in linux_graph_defaults.APPROVED.values() for p in profiles for t in p[-2]}  # ty: ignore[not-iterable]
+    pinned = {t for profiles in linux_graph_defaults.APPROVED.values() for p in profiles for t in p[-2]}
     rebuilt = sorted(
-        t for t in pinned if ":" in t and t.split(":")[0] != f"{t.split('@')[0]}@{build_id(t.split('@')[0])}"
+        t
+        for t in pinned
+        if ":" in t and t.split(":")[0] != f"{t.split('@')[0]}@{build_id(t.split('@')[0], t.split(':')[1])}"
     )
     assert not rebuilt, rebuilt
 
-    libs = {mid: set(card.kernel_libs) for task in registry.TASKS for mid, (card, _) in registry.cards(task).items()}
-    stale = [
-        (key[0], key[3:], sorted({k.split("@")[0] for k in profile[-2]} ^ libs[key[0].split("@")[0]]))  # ty: ignore[not-iterable]
-        for key, profiles in linux_graph_defaults.APPROVED.items()
-        if key[1] == "kernels"
-        for profile in profiles
-        if {k.split("@")[0] for k in profile[-2]} != libs[key[0].split("@")[0]]  # ty: ignore[not-iterable]
-    ]
+    cards = {mid: card for task in registry.TASKS for mid, (card, _) in registry.cards(task).items()}
+    stale = []
+    for key, profiles in linux_graph_defaults.APPROVED.items():
+        if key[1] != "kernels":
+            continue
+        card = cards[key[0].split("@")[0]]
+        for profile in profiles:
+            libs = card.kernel_libs
+            if card.kernel_targets:
+                # Match the measured GPU, never the CPU test host or a compatible (lower SM) binary.
+                cap = {"Orin": (8, 7), "NVIDIA GeForce RTX 5060 Ti": (12, 0)}[profile[1]]
+                libs = card.cuda_kernel_libs(cap, platform="linux")
+            if diff := {k.split("@")[0] for k in profile[-2]} ^ set(libs):
+                stale.append((key[0], key[3:], sorted(diff)))
     assert not stale, stale
+
+
+def test_every_profile_is_a_host_runtime_plus_resources(monkeypatch: pytest.MonkeyPatch) -> None:
+    """`allows` and speed_check's host-mismatch flag both compare `host_runtime` with each profile's head."""
+    monkeypatch.setattr(linux_graph_defaults, "_gpu_name", lambda _dev: "test GPU")
+    monkeypatch.setattr(torch.cuda, "get_allocator_backend", lambda: "native")
+    host = linux_graph_defaults.host_runtime(torch.device("cuda"))
+    for key, profiles in linux_graph_defaults.APPROVED.items():
+        for profile in profiles:
+            assert len(profile) == len(host) + 2, key
+            assert all(isinstance(r, tuple) for r in profile[len(host) :]), key
+
+
+def test_local_graph_measurement_is_instance_and_runtime_specific(monkeypatch: pytest.MonkeyPatch) -> None:
+    model, image = _profile_model(monkeypatch)
+    other, _ = _profile_model(monkeypatch)
+    for instance in (model, other):
+        monkeypatch.setattr(instance.backend, "mode", "kernels")
+        monkeypatch.setattr(instance, "_tuned_graphs", {}, raising=False)
+    monkeypatch.setattr(model, "release_graphs", lambda: None, raising=False)
+    monkeypatch.setattr(model._runner, "release_graphs", lambda: None, raising=False)
+    monkeypatch.setattr(tuning, "bench_inputs", lambda *_: ((image,), {}))
+    monkeypatch.setattr(tuning, "_compare", lambda *_: True)
+    shipped = linux_graph_defaults.APPROVED.copy()
+    assert not linux_graph_defaults.allows(model, image)
+    assert tuning.tune(model, 16, 24)
+    assert linux_graph_defaults.allows(model, image)
+    assert not linux_graph_defaults.allows(other, image)
+    assert not linux_graph_defaults.allows(model, image[..., :16].contiguous())
+    assert shipped == linux_graph_defaults.APPROVED
+    with monkeypatch.context() as change:
+        change.setattr(model.backend, "kernels", ("different@1:sm_120",))
+        assert not linux_graph_defaults.allows(model, image)
+    with monkeypatch.context() as change:
+        change.setattr(torch, "get_num_threads", lambda: 153)
+        assert not linux_graph_defaults.allows(model, image)
+    with monkeypatch.context() as change:
+        change.setattr(torch.backends.cudnn, "benchmark", True)
+        assert not linux_graph_defaults.allows(model, image)
+    with monkeypatch.context() as change:
+        change.setattr(model, "options", {"cuda_graphs": False})
+        assert not linux_graph_defaults.allows(model, image)
+        assert not tuning.tune(model, 16, 24)
+
+
+@pytest.mark.parametrize("fails", [True, False])
+def test_local_graph_trial_rolls_back(monkeypatch: pytest.MonkeyPatch, *, fails: bool) -> None:
+    model, image = _profile_model(monkeypatch)
+    monkeypatch.setattr(model.backend, "mode", "kernels")
+    monkeypatch.setattr(model, "_tuned_graphs", {}, raising=False)
+    released = []
+    monkeypatch.setattr(model, "release_graphs", lambda: released.append(True), raising=False)
+    monkeypatch.setattr(model._runner, "release_graphs", lambda: None, raising=False)
+    monkeypatch.setattr(tuning, "bench_inputs", lambda *_: ((image,), {}))
+
+    def trial(*_: object) -> bool:
+        assert linux_graph_defaults.allows(model, image)
+        if fails:
+            msg = "interrupted"
+            raise RuntimeError(msg)
+        return False
+
+    monkeypatch.setattr(tuning, "_compare", trial)
+    if fails:
+        with pytest.raises(RuntimeError, match="interrupted"):
+            tuning.tune(model, 16, 24)
+    else:
+        assert not tuning.tune(model, 16, 24)
+    assert not model._tuned_graphs
+    assert released == [True]
+    assert not linux_graph_defaults.allows(model, image)
+
+
+@pytest.mark.parametrize("case", ["faster", "cold", "steady", "miss", "changed"])
+def test_local_graph_requires_repeatable_gain_replay_and_parity(monkeypatch: pytest.MonkeyPatch, case: str) -> None:
+    class Fake:
+        _device = torch.device("cpu")
+        variant = SimpleNamespace(ref="fake@1")
+        calls = 0
+
+        def __call__(self, x: torch.Tensor) -> SimpleNamespace:
+            self.calls += 1
+            y = x + int(case == "changed" and self.calls > 3)
+            return SimpleNamespace(_tensors=lambda: {"embedding": y})
+
+        def release_graphs(self) -> None:
+            pass
+
+    # Compare both 15-call totals (including capture) and steady calls.
+    times = iter(
+        [(60.0, 3.0), (100.0, 6.0), (110.0, 6.5), (102.0 if case == "cold" else 61.0, 7.0 if case == "steady" else 3.1)]
+    )
+    monkeypatch.setattr(tuning, "_trial", lambda *_: next(times))
+    monkeypatch.setattr(tuning, "count_replays", lambda: contextlib.nullcontext([int(case != "miss")]))
+    images = torch.arange(24).reshape(1, 3, 2, 4)
+    assert tuning._compare(cast("Model", Fake()), ((images,), {})) == (case == "faster")
+
+
+def test_stereo_graph_comparison_checks_maps_of_each_view() -> None:
+    backend = model_api.Backend("portable", "cpu", "float32", ())
+    assert not tuning._snapshot(StereoResult("test", backend))
+    disparity = torch.ones(8, 8)
+    confidence = torch.zeros_like(disparity)
+    extra = torch.ones_like(disparity)
+    left = StereoView("left", disparity, confidence, {"mask": extra}, None)
+    right = StereoView("right", disparity.clone(), None, {}, None)
+    result = StereoResult("test", backend, views="both", _by_view={"left": left, "right": right})
+    before = tuning._snapshot(result)
+    assert len(before) == 4
+    assert tuning._matches(before, tuning._snapshot(result))
+    right.disparity[0, 0] = 2
+    assert not tuning._matches(before, tuning._snapshot(result))
+    extra[0, 0] = float("nan")
+    assert not tuning._snapshot(result)

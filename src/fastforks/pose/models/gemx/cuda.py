@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 import torch
 
+from fastforks._core.small_linalg import host_linalg
 from fastforks.kernels import soma_fit
 
 from . import host
@@ -75,12 +76,15 @@ def _best_rotation(target: torch.Tensor, origin: torch.Tensor, count: torch.Tens
         )
         both = (lengths[0] > _PLANE) & (lengths[1] > _PLANE) & (count > 1)
         h = h + both[:, None, None] * a[:, :, None] * b[:, None, :]
+    device = h.device
+    if host_linalg(device):  # Jetson: its cuSOLVER does not load torch's CUDA linalg; [M, 3, 3] is small on the host
+        h = h.cpu()
     size = h.abs().sum(2).amax(1).clamp_min(1e-8)
     flat = ((1e-6 - torch.linalg.det(h).abs() / size**3) / 1e-6).clamp(0, 1)
     h = h + (0.05 * flat * size)[:, None, None] * torch.eye(3, dtype=h.dtype, device=h.device)
     u, _, vt = torch.linalg.svd(h)
     u[:, :, 2] *= torch.sign(torch.linalg.det(u @ vt))[:, None]
-    return u @ vt
+    return (u @ vt).to(device)
 
 
 def _between(source: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
@@ -187,4 +191,4 @@ class GpuFitter(Fitter):
         blended = shared_matmul(self.weights_t, transforms[:, :, :3].reshape(len(shape), -1, 12))
         rest = affine(blended.view(len(shape), -1, 3, 4), shape)
         world[:, 0] = np.eye(4)
-        return Identity(rest, self.expand(world).astype(np.float32))  # ty: ignore[invalid-argument-type]
+        return Identity(rest, self.expand(world).astype(np.float32))

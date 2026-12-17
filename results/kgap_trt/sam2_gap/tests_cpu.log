@@ -1,0 +1,9 @@
+=========================== short test summary info ============================
+SKIPPED [20] tests/test_policy.py:246: slow (> 1 s): --slow runs it
+SKIPPED [20] tests/test_policy.py:308: slow (> 1 s): --slow runs it
+SKIPPED [20] tests/test_policy.py:413: slow (> 1 s): --slow runs it
+SKIPPED [1] tests/test_policy.py:508: slow (> 1 s): --slow runs it
+FAILED tests/test_contract.py::test_every_contract_resolves_without_weights
+FAILED tests/test_contract.py::test_contract_lists_every_result_field - fastf...
+2 failed, 2789 passed, 61 skipped in 25.61s
+rc=1

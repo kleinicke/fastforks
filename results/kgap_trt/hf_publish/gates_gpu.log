@@ -1,0 +1,150 @@
+=== ff-hfpub-g1 2026-12-07T14:24:27+01:00: tests/test_golden.py --record -k test_gpu and kernels and (psmnet-sceneflow or gwcnet-g-sceneflow or gwcnet-gc-sceneflow or gwcnet-c-sceneflow)
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-hf-upload/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-hf-upload
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 3461 items / 3456 deselected / 5 selected
+
+tests/test_golden.py::test_gpu[cas-gwcnet-c-sceneflow@1-kernels] PASSED  [ 20%]
+tests/test_golden.py::test_gpu[cas-gwcnet-gc-sceneflow@1-kernels] PASSED [ 40%]
+tests/test_golden.py::test_gpu[gwcnet-g-sceneflow@1-kernels] PASSED      [ 60%]
+tests/test_golden.py::test_gpu[gwcnet-gc-sceneflow@1-kernels] PASSED     [ 80%]
+tests/test_golden.py::test_gpu[psmnet-sceneflow@1-kernels] PASSED        [100%]
+
+====================== 5 passed, 3456 deselected in 8.04s ======================
+=== ff-hfpub-g2 2026-12-07T14:27:58+01:00: tests/test_golden.py --record -k test_gpu and kernels and moge
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-hf-upload/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-hf-upload
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 3461 items / 3457 deselected / 4 selected
+
+tests/test_golden.py::test_gpu[moge-2-vitb-normal@1-kernels] PASSED      [ 25%]
+tests/test_golden.py::test_gpu[moge-2-vitl-normal@1-kernels] PASSED      [ 50%]
+tests/test_golden.py::test_gpu[moge-2-vits-normal@1-kernels] PASSED      [ 75%]
+tests/test_golden.py::test_gpu[moge-3-vitl@1-kernels] PASSED             [100%]
+
+===================== 4 passed, 3457 deselected in 17.29s ======================
+=== ff-hfpub-g3 2026-12-07T14:31:19+01:00: tests/test_golden.py --record -k test_gpu and kernels and (gmflow-scale1 or gmflow-scale2-mixdata or gmflow-scale2-sintel or gmflow-scale2-things)
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-hf-upload/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-hf-upload
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 3461 items / 3456 deselected / 5 selected
+
+tests/test_golden.py::test_gpu[gmflow-scale1-mixdata@1-kernels] PASSED   [ 20%]
+tests/test_golden.py::test_gpu[gmflow-scale1-things@1-kernels] PASSED    [ 40%]
+tests/test_golden.py::test_gpu[gmflow-scale2-mixdata@1-kernels] PASSED   [ 60%]
+tests/test_golden.py::test_gpu[gmflow-scale2-sintel@1-kernels] PASSED    [ 80%]
+tests/test_golden.py::test_gpu[gmflow-scale2-things@1-kernels] PASSED    [100%]
+
+====================== 5 passed, 3456 deselected in 4.77s ======================
+=== ff-hfpub-g4 2026-12-07T14:31:31+01:00: tests/test_golden.py --record -k test_gpu and kernels and gmflow-scale2-regrefine6
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-hf-upload/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-hf-upload
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 3461 items / 3457 deselected / 4 selected
+
+tests/test_golden.py::test_gpu[gmflow-scale2-regrefine6-kitti@1-kernels] PASSED [ 25%]
+tests/test_golden.py::test_gpu[gmflow-scale2-regrefine6-mixdata@1-kernels] PASSED [ 50%]
+tests/test_golden.py::test_gpu[gmflow-scale2-regrefine6-sintelft@1-kernels] PASSED [ 75%]
+tests/test_golden.py::test_gpu[gmflow-scale2-regrefine6-things@1-kernels] PASSED [100%]
+
+====================== 4 passed, 3457 deselected in 4.64s ======================
+=== ff-hfpub-g5 2026-12-07T14:31:37+01:00: tests/test_golden.py --record -k test_gpu and kernels and cotracker3
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-hf-upload/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-hf-upload
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 3461 items / 3459 deselected / 2 selected
+
+tests/test_golden.py::test_gpu[cotracker3-offline@1-kernels] PASSED      [ 50%]
+tests/test_golden.py::test_gpu[cotracker3-online@1-kernels] PASSED       [100%]
+
+====================== 2 passed, 3459 deselected in 4.88s ======================
+=== ff-hfpub-g6 2026-12-07T14:31:43+01:00: tests/test_gmflow_match.py tests/test_pad_conv.py tests/test_cascade_volume.py tests/test_cotracker_window.py tests/test_stereo_regress.py
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-hf-upload/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-hf-upload
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 69 items
+
+tests/test_gmflow_match.py::test_fused_match_matches_float64[1-300-517-1.0] PASSED [  1%]
+tests/test_gmflow_match.py::test_fused_match_matches_float64[2-128-128-3.0] PASSED [  2%]
+tests/test_gmflow_match.py::test_fused_match_matches_float64[1-1-5-1.0] PASSED [  4%]
+tests/test_gmflow_match.py::test_fused_match_matches_float64[1-1000-2100-4.0] PASSED [  5%]
+tests/test_gmflow_match.py::test_fused_match_matches_float64[2-257-129-2.0] PASSED [  7%]
+tests/test_pad_conv.py::test_conv_padded_outputs_are_bit_equal[32-64-1-9-13] PASSED [  8%]
+tests/test_pad_conv.py::test_conv_padded_outputs_are_bit_equal[32-64-2-1-5] PASSED [ 10%]
+tests/test_pad_conv.py::test_conv_padded_outputs_are_bit_equal[32-64-1-6-1] PASSED [ 11%]
+tests/test_pad_conv.py::test_conv_padded_outputs_are_bit_equal[32-64-1-37-49] PASSED [ 13%]
+tests/test_pad_conv.py::test_conv_padded_outputs_are_bit_equal[64-128-1-9-13] PASSED [ 14%]
+tests/test_pad_conv.py::test_conv_padded_outputs_are_bit_equal[64-128-2-1-5] PASSED [ 15%]
+tests/test_pad_conv.py::test_conv_padded_outputs_are_bit_equal[64-128-1-6-1] PASSED [ 17%]
+tests/test_pad_conv.py::test_conv_padded_outputs_are_bit_equal[64-128-1-37-49] PASSED [ 18%]
+tests/test_pad_conv.py::test_conv_padded_outputs_are_bit_equal[16-16-1-9-13] PASSED [ 20%]
+tests/test_pad_conv.py::test_conv_padded_outputs_are_bit_equal[16-16-2-1-5] PASSED [ 21%]
+tests/test_pad_conv.py::test_conv_padded_outputs_are_bit_equal[16-16-1-6-1] PASSED [ 23%]
+tests/test_pad_conv.py::test_conv_padded_outputs_are_bit_equal[16-16-1-37-49] PASSED [ 24%]
+tests/test_pad_conv.py::test_resamplers_padded_outputs_are_bit_equal[1-9-13] PASSED [ 26%]
+tests/test_pad_conv.py::test_resamplers_padded_outputs_are_bit_equal[2-1-5] PASSED [ 27%]
+tests/test_pad_conv.py::test_resamplers_padded_outputs_are_bit_equal[1-6-1] PASSED [ 28%]
+tests/test_pad_conv.py::test_resamplers_padded_outputs_are_bit_equal[1-37-49] PASSED [ 30%]
+tests/test_pad_conv.py::test_moge_stack_is_bit_equal[1-5-7] PASSED       [ 31%]
+tests/test_pad_conv.py::test_moge_stack_is_bit_equal[2-1-3] PASSED       [ 33%]
+tests/test_pad_conv.py::test_precise_conv_matches_float32[False-0-64-3-1] PASSED [ 34%]
+tests/test_pad_conv.py::test_precise_conv_matches_float32[False-0-64-3-2] PASSED [ 36%]
+tests/test_pad_conv.py::test_precise_conv_matches_float32[False-0-192-3-2] PASSED [ 37%]
+tests/test_pad_conv.py::test_precise_conv_matches_float32[False-0-192-1-1] PASSED [ 39%]
+tests/test_pad_conv.py::test_precise_conv_matches_float32[False-0-96-1-1] PASSED [ 40%]
+tests/test_pad_conv.py::test_precise_conv_matches_float32[False-3-64-3-1] PASSED [ 42%]
+tests/test_pad_conv.py::test_precise_conv_matches_float32[False-3-64-3-2] PASSED [ 43%]
+tests/test_pad_conv.py::test_precise_conv_matches_float32[False-3-192-3-2] PASSED [ 44%]
+tests/test_pad_conv.py::test_precise_conv_matches_float32[False-3-192-1-1] PASSED [ 46%]
+tests/test_pad_conv.py::test_precise_conv_matches_float32[False-3-96-1-1] PASSED [ 47%]
+tests/test_pad_conv.py::test_precise_conv_matches_float32[False-4-64-3-1] PASSED [ 49%]
+tests/test_pad_conv.py::test_precise_conv_matches_float32[False-4-64-3-2] PASSED [ 50%]
+tests/test_pad_conv.py::test_precise_conv_matches_float32[False-4-192-3-2] PASSED [ 52%]
+tests/test_pad_conv.py::test_precise_conv_matches_float32[False-4-192-1-1] PASSED [ 53%]
+tests/test_pad_conv.py::test_precise_conv_matches_float32[False-4-96-1-1] PASSED [ 55%]
+tests/test_pad_conv.py::test_precise_conv_matches_float32[True-0-64-3-1] PASSED [ 56%]
+tests/test_pad_conv.py::test_precise_conv_matches_float32[True-0-64-3-2] PASSED [ 57%]
+tests/test_pad_conv.py::test_precise_conv_matches_float32[True-0-192-3-2] PASSED [ 59%]
+tests/test_pad_conv.py::test_precise_conv_matches_float32[True-0-192-1-1] PASSED [ 60%]
+tests/test_pad_conv.py::test_precise_conv_matches_float32[True-0-96-1-1] PASSED [ 62%]
+tests/test_pad_conv.py::test_precise_conv_matches_float32[True-3-64-3-1] PASSED [ 63%]
+tests/test_pad_conv.py::test_precise_conv_matches_float32[True-3-64-3-2] PASSED [ 65%]
+tests/test_pad_conv.py::test_precise_conv_matches_float32[True-3-192-3-2] PASSED [ 66%]
+tests/test_pad_conv.py::test_precise_conv_matches_float32[True-3-192-1-1] PASSED [ 68%]
+tests/test_pad_conv.py::test_precise_conv_matches_float32[True-3-96-1-1] PASSED [ 69%]
+tests/test_pad_conv.py::test_precise_conv_matches_float32[True-4-64-3-1] PASSED [ 71%]
+tests/test_pad_conv.py::test_precise_conv_matches_float32[True-4-64-3-2] PASSED [ 72%]
+tests/test_pad_conv.py::test_precise_conv_matches_float32[True-4-192-3-2] PASSED [ 73%]
+tests/test_pad_conv.py::test_precise_conv_matches_float32[True-4-192-1-1] PASSED [ 75%]
+tests/test_pad_conv.py::test_precise_conv_matches_float32[True-4-96-1-1] PASSED [ 76%]
+tests/test_cascade_volume.py::test_cascade_matches_cfnet_volume[5-3-True] PASSED [ 78%]
+tests/test_cascade_volume.py::test_cascade_matches_cfnet_volume[4-6-False] PASSED [ 79%]
+tests/test_cascade_volume.py::test_cascade_matches_cfnet_volume[0-7-True] PASSED [ 81%]
+tests/test_cascade_volume.py::test_cascade_declines_other_group_widths PASSED [ 82%]
+tests/test_cotracker_window.py::test_window_matches_cotracker_corr[8] PASSED [ 84%]
+tests/test_cotracker_window.py::test_window_matches_cotracker_corr[128] PASSED [ 85%]
+tests/test_cotracker_window.py::test_window_declines_unaligned_channels PASSED [ 86%]
+tests/test_cotracker_window.py::test_correlate_matches_three_steps PASSED [ 88%]
+tests/test_stereo_regress.py::test_upsample_soft_argmax_matches_chunked_tail[48-4-False-dtype0] PASSED [ 89%]
+tests/test_stereo_regress.py::test_upsample_soft_argmax_matches_chunked_tail[48-4-False-dtype1] PASSED [ 91%]
+tests/test_stereo_regress.py::test_upsample_soft_argmax_matches_chunked_tail[12-4-True-dtype0] PASSED [ 92%]
+tests/test_stereo_regress.py::test_upsample_soft_argmax_matches_chunked_tail[12-4-True-dtype1] PASSED [ 94%]
+tests/test_stereo_regress.py::test_upsample_soft_argmax_matches_chunked_tail[8-1-True-dtype0] PASSED [ 95%]
+tests/test_stereo_regress.py::test_upsample_soft_argmax_matches_chunked_tail[8-1-True-dtype1] PASSED [ 97%]
+tests/test_stereo_regress.py::test_upsample_soft_argmax_matches_chunked_tail[200-1-False-dtype0] PASSED [ 98%]
+tests/test_stereo_regress.py::test_upsample_soft_argmax_matches_chunked_tail[200-1-False-dtype1] PASSED [100%]
+
+============================== 69 passed in 7.40s ==============================
+=== done 2026-12-07T14:31:51+01:00

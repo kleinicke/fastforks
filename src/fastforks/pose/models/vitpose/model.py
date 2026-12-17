@@ -32,14 +32,14 @@ from fastforks._core.half import cublas_gemms, fp16_accumulate
 from fastforks._core.patch import override
 from fastforks._core.preprocess import IMAGENET_MEAN, IMAGENET_STD
 from fastforks._core.sampling import grid_sample
-from fastforks.pose._runner import BUCKETS, Forward, Runner, TopDown, in_buckets
+from fastforks.pose._runner import BUCKETS, Forward, Runner, TopDown, direct_capture, in_buckets
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.shared.host_blocks import StreamedModuleList
 from fastforks.shared.topdown import dark_step
 
 from .net import Block, ViTPose, convert
-from .params import CLIP, EPS, PADDING, PATCH, PATCH_PAD, RADIUS, SIGMA, Arch, Params
+from .params import CLIP, PADDING, PATCH, PATCH_PAD, RADIUS, SIGMA, UPSAMPLE, Arch, Params
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -49,8 +49,6 @@ if TYPE_CHECKING:
 UPSAMPLE_OUT = 4  # fixed: architecture (heatmaps at 1/4 of the network input)
 GELU = 5  # fixed: fused-GEMM epilogue code of the exact (erf) GELU (`fastforks._optimize.transformer`)
 _MAPPED_CHECKPOINTS = frozenset(("vitpose-plus-large@1", "vitpose-plus-huge@1"))
-# kernels: people per call padded to the next of these, so a CUDA graph per bucket serves every count up to the last
-# (the calls are launch bound there: 192 tokens per person); more people run eagerly in one batch
 
 
 def crop_boxes(boxes: torch.Tensor, height: int, width: int) -> tuple[torch.Tensor, torch.Tensor]:
@@ -205,6 +203,33 @@ def _w4(w: torch.Tensor) -> torch.Tensor:
     return w.detach().half().reshape(*w.shape, 1, 1).contiguous(memory_format=torch.channels_last)
 
 
+def _shifted_upsample(n: int, device: torch.device) -> torch.Tensor:
+    """`[3, n * UPSAMPLE, n]`: the 1-D bilinear upsample (align_corners False) as a matrix, its rows shifted by tap - 1.
+
+    Rows outside the map are zero: the 3 x 3 conv's zero padding of the upsampled map.
+    """
+    eye = torch.eye(n, device=device)[None]
+    u = F.interpolate(eye, scale_factor=UPSAMPLE, mode="linear", align_corners=False)[0].t()
+    z = F.pad(u, (0, 0, 1, 1))
+    return torch.stack([z[t : t + n * UPSAMPLE] for t in range(3)])
+
+
+def _simple_head(
+    f: torch.Tensor, w: torch.Tensor, a: torch.Tensor, b: torch.Tensor, bias: torch.Tensor
+) -> torch.Tensor:
+    """The simple decoder (ReLU, 4x bilinear upsample, 3 x 3 conv) of a channels-last `[P, C, gh, gw]` map, float32.
+
+    Both the upsample and the conv are linear, so the conv's 9 taps run first as one 1 x 1 GEMM on the coarse grid
+    (`w`: `[C, K * 9]`) and the upsample + tap shift + zero padding contract as `a` (rows `[3, 4 gh, gh]`) and `b`
+    (columns `[3, 4 gw, gw]`). Orin Nano, 15 crops of ViT-B: 0.9 ms vs 16.7 ms (the NHWC upsample alone: 13 ms).
+    """
+    p, _, gh, gw = f.shape
+    k = bias.shape[1]
+    y = (f.permute(0, 2, 3, 1).relu() @ w).float().view(p, gh, gw, k, 3, 3)
+    z = torch.einsum("phwkyx,xjw->pkyhj", y, b)
+    return torch.einsum("pkyhj,yih->pkij", z, a) + bias
+
+
 def _block(
     b: Block, w: tuple[torch.Tensor, ...], x: torch.Tensor, attn: Callable[..., torch.Tensor] | None = None
 ) -> torch.Tensor:
@@ -216,12 +241,12 @@ def _block(
 
     bsz, n, c = x.shape
     h = b.heads
-    y = F.layer_norm(x, (c,), b.norm1.weight, b.norm1.bias, EPS)
+    y = b.norm1(x)  # `torch_ln` when the card lists it
     w_qkv, w_proj, w_fc1, w_fc2 = w
     q, k, v = lin(y, w_qkv, b.qkv.bias).view(bsz, n, 3, h, c // h).permute(2, 0, 3, 1, 4).unbind(0)
     o = (attn or F.scaled_dot_product_attention)(q, k, v).transpose(1, 2).reshape(bsz, n, c)
     x = lin(o, w_proj, b.proj.bias, res=x)
-    y = lin(F.layer_norm(x, (c,), b.norm2.weight, b.norm2.bias, EPS), w_fc1, b.fc1.bias, act=GELU)
+    y = lin(b.norm2(x), w_fc1, b.fc1.bias, act=GELU)
     return lin(y, w_fc2, b.fc2.bias, res=x)
 
 
@@ -232,11 +257,11 @@ def _staged_kernel_block(block: Block, x: torch.Tensor) -> torch.Tensor:
 
 
 class Kernels(Portable):
-    """Our kernels: fused fp16 GEMMs, flash attention, a CUDA graph per person bucket.
+    """Our kernels: fused fp16 GEMMs, flash attention, a CUDA graph per crop batch size.
 
     fvm_conv token GEMMs with bias / GELU / residual epilogues (fp16 accumulation; option `fp32_accumulate`: cuBLAS
     with fp32), flash attention, the cuDNN fp16 channels-last decoder; network + heatmap decoding replay from a CUDA
-    graph per person bucket (`BUCKETS`). Cropping and the mapping to the image run eagerly (one launch each).
+    graph per crop batch size (`in_buckets`). Cropping and the mapping to the image run eagerly (one launch each).
     """
 
     def __init__(self, ctx: Context) -> None:
@@ -257,18 +282,38 @@ class Kernels(Portable):
             if b0.qkv.in_features // b0.heads in flash_hacc.NATIVE_DIMS:
                 flash_hacc.load(ctx.device)
                 self.attn = functools.partial(flash_hacc.attention, tiles=1)
-        self.deconvs = isinstance(self.net.head[0], torch.nn.ConvTranspose2d) and "cudnn_hacc" in libs  # ty: ignore[not-subscriptable]
+        self.deconvs = []
         after = 1
-        if self.deconvs:  # the classic decoder's deconvolutions with fp16 accumulation
+        head = self.net.head
+        if isinstance(head[0], torch.nn.ConvTranspose2d) and "cudnn_hacc" in libs:
             from fastforks.kernels import cudnn_hacc  # noqa: PLC0415 - kernels only
 
+            for layer in (head[0], head[2]):
+                if (
+                    not isinstance(layer, torch.nn.ConvTranspose2d)
+                    or layer.bias is None
+                    or isinstance(layer.padding, str)
+                ):
+                    msg = "ViTPose classic decoder needs two biased deconvolutions with numeric padding"
+                    raise ValueError(msg)
+                self.deconvs.append((layer.weight, layer.bias[:, None, None], layer.padding, layer.stride))
             cudnn_hacc.load(ctx.device)
             after = cudnn_hacc.capture_after()
+        self.simple: tuple[torch.Tensor, ...] | None = None
+        if not self.deconvs and isinstance(head[1], torch.nn.Upsample):  # `_simple_head`
+            conv, dev = head[2], ctx.device
+            if not isinstance(conv, torch.nn.Conv2d) or conv.bias is None:
+                msg = "ViTPose simple decoder needs a biased output convolution"
+                raise ValueError(msg)
+            w9 = conv.weight.detach().half().permute(0, 2, 3, 1).reshape(conv.out_channels * 9, -1)
+            a, b = _shifted_upsample(self.net.gh, dev), _shifted_upsample(self.net.gw, dev)
+            self.simple = (w9.t().contiguous(), a, b, conv.bias.detach().float().view(1, -1, 1, 1))
         self.graphs = SmallShapeGraphs(
             self._decoded,
             pixels=BUCKETS[-1] * ctx.params.height * ctx.params.width,
             enabled=not ctx.params.stream,
             capture_after=after,
+            capture_warmup=not direct_capture(ctx),
         )
 
     def _tokens(self, crops: torch.Tensor) -> torch.Tensor:
@@ -285,14 +330,15 @@ class Kernels(Portable):
 
     def _head(self, f: torch.Tensor) -> torch.Tensor:
         """The decoder on `cudnn_hacc` deconvolutions (+ bias, ReLU) when on, else the module's."""
+        if self.simple is not None:
+            return _simple_head(f, *self.simple)
         if not self.deconvs:
             return self.net.head(f)
         from fastforks.kernels.cudnn_hacc import deconv_half_acc  # noqa: PLC0415 - kernels only
 
-        head = self.net.head
-        for m in (head[0], head[2]):  # ty: ignore[not-subscriptable]
-            f = deconv_half_acc(f, m.weight, m.padding, m.stride).add_(m.bias[:, None, None]).relu_()
-        return head[4](f)  # ty: ignore[not-subscriptable]
+        for weight, bias, padding, stride in self.deconvs:
+            f = deconv_half_acc(f, weight, padding, stride).add_(bias).relu_()
+        return self.net.head[4](f)
 
     def _decoded(self, crops: torch.Tensor) -> torch.Tensor:
         """`[P, K, 3]` float32 (x, y in heatmap pixels after DARK, score) of crops in [0, 1] at the network size."""
@@ -314,7 +360,7 @@ class Kernels(Portable):
         self.graphs.release()
 
     def people(self, crops: torch.Tensor, centre: torch.Tensor, size: torch.Tensor) -> dict[str, torch.Tensor]:
-        """The graphed network and decoding per person bucket, mapped back to the input."""
+        """The graphed network and decoding per crop batch size, mapped back to the input."""
         a: Params = self.ctx.params
         out = in_buckets(self.graphs, crops)
         h, w = a.height // UPSAMPLE_OUT, a.width // UPSAMPLE_OUT

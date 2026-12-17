@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import dataclasses
+import functools
 import re
 import sys
 import tomllib
@@ -42,6 +43,10 @@ OPTIONAL = {
     },
     # a dependency of transformers: the SigLIP 2 tokenizer.json
     "tokenizers": {"retrieval/models/image_text/common.py"},
+    # TOML before / after Python 3.11, and a type-only import (3.11's `Self`)
+    "tomllib": {"_core/compat.py"},
+    "tomli": {"_core/compat.py"},
+    "typing_extensions": {"_core/compat.py"},
     "laspy": {"stereo/geometry/ply.py"},  # .las / .laz point clouds (dependencies, imported in this module only)
     "lazrs": {"stereo/geometry/ply.py"},
     "pycolmap": {"matching/sfm.py"},  # `sfm.reconstruct` (the `sfm` extra)
@@ -97,6 +102,8 @@ CROSS_FAMILY_IMPORTS |= {
     f"multiview/models/resplat/{file}.py": "fastforks.multiview.models.depthsplat"
     for file in ("model", "net/mv_unimatch")
 }
+# TIPSv2's image encoder is the DINOv2 ViT: it reuses DINOv2's runners with its own checkpoint / position interpolation.
+CROSS_FAMILY_IMPORTS["features/models/tipsv2/model.py"] = "fastforks.features.models.dinov2"
 # YuNet reuses RetinaFace's greedy NMS (same face-detection decode).
 CROSS_FAMILY_IMPORTS["pose/models/yunet/model.py"] = "fastforks.pose.models.retinaface.model"
 # EdgeTAM is SAM2 with a RepViT trunk: it reuses the SAM2 prompt side, neck and decoder modules.
@@ -117,6 +124,10 @@ CROSS_FAMILY_IMPORTS |= {
 CROSS_FAMILY_IMPORTS |= {
     f"pose/models/sapiens2_pose/{file}.py": "fastforks.segmentation.models.sapiens2" for file in ("model", "net")
 }
+# MonSter++ is MonSter's code (same authors; our forks share the kernels code): it runs MonSter's kernels forward.
+CROSS_FAMILY_IMPORTS["stereo/models/monster_plusplus/kernels/inference.py"] = "fastforks.stereo.models.monster.kernels"
+# HQ-SAM is SAM's ViT-B/L/H with an HQ mask decoder (its encoder returns one more feature): it runs SAM's encoders.
+CROSS_FAMILY_IMPORTS["promptable_segmentation/models/sam_hq/model.py"] = "fastforks.promptable_segmentation.models.sam"
 TORCH_LOAD = {"depth/models/midas/model.py", "depth/models/zoedepth/model.py"}  # per-family checkpoint loaders
 UNDOCUMENTED_CONSTANTS = {
     ("depth/models/depth_anything_3/model.py", "PATCH"),
@@ -364,12 +375,13 @@ def _module_file(name: str) -> Path | None:
 
 
 def _task_helpers(task: str, files: list[Path]) -> list[Path]:
-    """The task's own helper modules (`fastforks.<task>._*`) that `files` import, transitively."""
+    """The task's own helper modules (`fastforks.<task>._*`) and the other families' modules it may import
+    (`CROSS_FAMILY_IMPORTS`: MonSter++ runs MonSter's kernels forward) that `files` import, transitively."""
     found: list[Path] = []
     queue = list(files)
     while queue:
         for m in imported_modules(queue.pop()):
-            f = _module_file(m) if m.startswith(f"fastforks.{task}._") else None
+            f = _module_file(m) if m.startswith((f"fastforks.{task}._", f"fastforks.{task}.models.")) else None
             if f is not None and f not in found and f not in files:
                 found.append(f)
                 queue.append(f)
@@ -423,6 +435,17 @@ def test_card_kernels_match_imports(task):
     Metal runner that AlexNet never calls. GPU parity tests separately check the libraries actually launched for
     each exercised input, including CUDA graph capture and cuDNN half-accumulate calls.
     """
+    # The CUDA loader patches the constructed runner for card-gated kernels (e.g. torch_ln).
+    # These imports are possible even when no individual family imports the library directly.
+    loader = (SRC / "_core" / "model.py").read_text(encoding="utf-8")
+    patches = {name for name in _GATED.findall(loader) if f'import_module("fastforks.kernels.{name}").patch(' in loader}
+    # A task can also dispatch its input conversion before the family runner is called.
+    # Require both a card check and a real import in that task's API.
+    api = SRC / task / "_api.py"
+    modules = imported_modules(api)
+    patches |= {
+        name for name in _GATED.findall(api.read_text(encoding="utf-8")) if f"fastforks.kernels.{name}" in modules
+    }
     libs = {p.name for p in (SRC / "kernels").iterdir() if (p / "__init__.py").is_file()}
     cards = {card.family: card for card, _ in registry.cards(task).values()}
     for card in cards.values():
@@ -469,7 +492,9 @@ def test_card_kernels_match_imports(task):
         # a card enables it by listing it, so an unlisted one is not a missing declaration. So is one whose every call
         # sits behind an off switch (`FAST_WINDOW = False`: an unpublished binary).
         gated = {m for p in family for m in _GATED.findall(p.read_text(encoding="utf-8"))} | _switched_off(family)
-        _kernel_import_bounds(card.family, set(card.kernel_libs), (direct & cuda) - gated, cuda | via)
+        _kernel_import_bounds(
+            card.family, set(card.kernel_libs), (direct & cuda) - gated, cuda | via | (patches & libs)
+        )
         _kernel_import_bounds(card.family, set(card.mps_kernel_libs), direct & metal, metal)
         # A hand-written MLX network (AANet, DLNR, HITNet) calls the `graph_mlx` ops from its portable runner
         # too: without an MLX kernels mode there is no kernels list for them to go in.
@@ -825,3 +850,120 @@ def test_fp16_repos_match_the_cards():
                 assert licence_class(card.variant_licence(v).weights_licence) == "permissive", v.ref
                 assert meta["licence"] in ("Apache-2.0", "MIT", "BSD-3-Clause", "BSD-2-Clause"), repo
     assert used == set(repos), f"unused repos: {set(repos) - used}"
+
+
+# Identical kernels blocks still copied between two families, with the reason they stay copies. Remove an entry when
+# the copies move to shared code; a new copy fails the test below.
+_KERNELS_COPIES = {
+    ("_swap", ("bridgedepth", "nmrf")): "a 10-line helper; the families have no shared module",
+}
+
+
+def test_kernels_blocks_are_shared_not_copied():
+    """A kernels block copied between families drifts (IGEV's ConvGRU had three variants, MonSter's without the
+    general path): top-level functions / classes of 5+ lines identical in two families' `kernels/` code go to shared
+    code (the IGEV-derived families' to `shared/cnn_kernels/igev.py`), or into `_KERNELS_COPIES` with the reason."""
+    seen: dict[str, list[tuple[str, str]]] = {}
+    for path in sorted(SRC.glob("*/models/*/kernels/*.py")):
+        family = path.parts[-3]
+        for node in ast.parse(path.read_text(encoding="utf-8")).body:
+            if isinstance(node, ast.FunctionDef | ast.ClassDef) and node.end_lineno - node.lineno >= 4:
+                seen.setdefault(ast.dump(node, annotate_fields=False), []).append((family, node.name))
+    copies = {(v[0][1], tuple(sorted({f for f, _ in v}))) for v in seen.values() if len({f for f, _ in v}) > 1}
+    assert copies == set(_KERNELS_COPIES), (
+        f"new copies (move to shared code): {sorted(copies - set(_KERNELS_COPIES))}; "
+        f"gone (drop from _KERNELS_COPIES): {sorted(set(_KERNELS_COPIES) - copies)}"
+    )
+
+
+_SHARED_COPIES = {
+    ("flow/models/megaflow/mlx_net.py", "_cubic"): "MLX: binds MegaFlow's own MLX ops; not testable on the Linux CI",
+}
+
+
+def _top_defs(path: Path) -> list[tuple[str, str]]:
+    """(AST dump, name) of the top-level functions / classes of 5+ lines in `path`."""
+    return [
+        (ast.dump(n, annotate_fields=False), n.name)
+        for n in ast.parse(path.read_text(encoding="utf-8")).body
+        if isinstance(n, ast.FunctionDef | ast.ClassDef) and n.end_lineno - n.lineno >= 4
+    ]
+
+
+def _body(path: Path) -> str:
+    """The source without `# fastforks:` header lines (vendored-file provenance)."""
+    lines = path.read_text(encoding="utf-8").splitlines()
+    return "\n".join(x for x in lines if not x.startswith("# fastforks:")).strip()
+
+
+def test_family_code_does_not_copy_shared_code():
+    """A family copy of shared code drifts (SAM's prompt nets were vendored three times, its input handling and window
+    attention twice; SAM 3's CLIP tokenizer, the RAFT schedule table, RTMO's ConvAct once): a family file equal to a
+    shared file (ignoring `# fastforks:` header lines), or a top-level function / class of 5+ lines equal to a shared
+    one (outside vendored `net/` trees), imports the shared one instead, or goes into `_SHARED_COPIES` with the reason.
+    """
+    # `shared/`, `_core/` and the task-level modules (`multiview/_runner.py`: the splat families' quaternion helpers)
+    shared = sorted([*(SRC / "shared").rglob("*.py"), *SRC.glob("_core/*.py"), *SRC.glob("*/_*.py")])
+    # package `__init__`s re-export their own package's modules: equal text, different code
+    files = {b: p for p in shared if (b := _body(p)).count("\n") >= 10 and p.name != "__init__.py"}
+    defs = {d for p in shared for d, _ in _top_defs(p)}
+    copies = set()
+    for path in sorted(SRC.glob("*/models/*/**/*.py")):
+        rel = path.relative_to(SRC)
+        if _body(path) in files:
+            copies.add((rel.as_posix(), "<file>"))
+        if "net" not in rel.parts[3:-1]:
+            copies |= {(rel.as_posix(), n) for d, n in _top_defs(path) if d in defs}
+    assert copies == set(_SHARED_COPIES), (
+        f"new copies of shared code (import it): {sorted(copies - set(_SHARED_COPIES))}; "
+        f"gone (drop from _SHARED_COPIES): {sorted(set(_SHARED_COPIES) - copies)}"
+    )
+
+
+@functools.cache
+def _module_names(path: Path) -> set[str] | None:
+    """Names bound at module level (in `if` / `try` blocks too) of `path`; None with a star import or `__getattr__`."""
+    out: set[str] = set()
+    todo = list(ast.parse(path.read_text(encoding="utf-8")).body)
+    while todo:
+        n = todo.pop()
+        if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+            out.add(n.name)
+        elif isinstance(n, ast.Import | ast.ImportFrom):
+            out |= {a.asname or a.name.split(".")[0] for a in n.names}
+        elif isinstance(n, ast.Assign | ast.AnnAssign):
+            targets = n.targets if isinstance(n, ast.Assign) else [n.target]
+            out |= {x.id for t in targets for x in ast.walk(t) if isinstance(x, ast.Name)}
+        elif isinstance(n, ast.If | ast.Try):
+            todo += [
+                *n.body,
+                *n.orelse,
+                *getattr(n, "finalbody", []),
+                *(s for h in getattr(n, "handlers", []) for s in h.body),
+            ]
+    return None if "*" in out or "__getattr__" in out else out
+
+
+_RELATIVE_IMPORT = re.compile(r"^[ \t]*from (\.+)([\w.]*) import (\([^)]*\)|[^\n]*)", re.MULTILINE)
+
+
+def test_untested_paths_import_existing_names():
+    """The Metal / MLX paths do not run on the Linux CI, so a stale import there ships broken (SEA-RAFT's Metal
+    forward imported `_upsample` after it moved to `flow._raft`): every relative import in `kernels/` and `mlx*.py`
+    code names something its module defines."""
+    stale = []
+    for path in sorted({*SRC.glob("*/models/*/kernels/*.py"), *SRC.glob("*/models/*/**/mlx*.py")}):
+        text = path.read_text(encoding="utf-8")
+        for m in _RELATIVE_IMPORT.finditer(text):
+            mod = path.parents[len(m[1]) - 1].joinpath(*m[2].split(".") if m[2] else ())
+            target = mod / "__init__.py" if mod.is_dir() else mod.with_suffix(".py")
+            names = _module_names(target) if target.is_file() else set()
+            if names is None:
+                continue
+            imported = re.sub(r"#[^\n]*|[()]", "", m[3]).split(",")
+            stale += [
+                f"{path.relative_to(SRC)}:{text.count(chr(10), 0, m.start()) + 1} {name}"
+                for name in (x.split(" as ")[0].strip() for x in imported)
+                if name and name not in names and not (mod / name).is_dir() and not (mod / f"{name}.py").is_file()
+            ]
+    assert not stale, stale

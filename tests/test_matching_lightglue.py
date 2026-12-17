@@ -234,3 +234,25 @@ def test_mlx_runner_matches_module(extractor: str) -> None:
             torch.testing.assert_close(out[name], want[name], atol=2e-4, rtol=0)
         assert torch.equal(out["pairs"], want["pairs"])
         torch.testing.assert_close(out["scores"], want["scores"], atol=1e-4, rtol=0)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize(("m", "n"), [(1, 1), (5, 37), (130, 33), (1000, 777), (4096, 2001)])
+def test_fused_assignment_matches_filter_matches(m: int, n: int) -> None:
+    """`dual_softmax.assignment_matches`: upstream's matches, scores to float rounding."""
+    import torch.nn.functional as F  # noqa: PLC0415
+
+    from fastforks.kernels import dual_softmax  # noqa: PLC0415
+    from fastforks.shared.lightglue.net.lightglue import filter_matches, sigmoid_log_double_softmax  # noqa: PLC0415
+
+    torch.manual_seed(0)
+    sim = torch.randn(1, m, n, device="cuda") * 3
+    k = min(m, n) // 2
+    sim[0, torch.arange(k), torch.arange(k)] += 12  # mutual matches
+    z0, z1 = torch.randn(1, m, 1, device="cuda"), torch.randn(1, n, 1, device="cuda")
+    want = filter_matches(sigmoid_log_double_softmax(sim, z0, z1), 0.1)
+    got = dual_softmax.assignment_matches(sim[0], F.logsigmoid(z0[0, :, 0]), F.logsigmoid(z1[0, :, 0]), 0.1)
+    torch.testing.assert_close(got[0], want[0][0], rtol=0, atol=0)
+    torch.testing.assert_close(got[1], want[1][0], rtol=0, atol=0)
+    torch.testing.assert_close(got[2], want[2][0], rtol=1e-5, atol=1e-6)
+    torch.testing.assert_close(got[3], want[3][0], rtol=1e-5, atol=1e-6)

@@ -23,6 +23,7 @@ from fastforks._core.image import is_batch, to_rgb_batch
 from fastforks._core.lazy import lazy
 from fastforks._core.outputs import short_repr
 from fastforks.depth._api import DepthResult
+from fastforks.shared.percentile import percentiles
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -397,7 +398,7 @@ def _nearness(res: DepthResult, b: int, h: int, w: int, device: torch.device) ->
         if v.numel() == 0:
             continue
         v = v[:: max(1, v.numel() // 1_000_000)]  # quantile has a size limit
-        lo, hi = torch.quantile(v, torch.tensor([0.01, 0.99], device=device))
+        lo, hi = percentiles(v, torch.tensor([0.01, 0.99], device=device))
         out[i] = ((inv[i] - lo) / (hi - lo).clamp(min=1e-12)).clamp(0, 1)
     return torch.where(ok, out, 0.0)
 

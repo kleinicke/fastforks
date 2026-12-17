@@ -16,7 +16,6 @@ traced graph, so `module()` compiles and exports; a traced or exported module re
 from __future__ import annotations
 
 from dataclasses import dataclass
-from functools import lru_cache
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -25,6 +24,7 @@ from fastforks._core.lazy import lazy
 from fastforks._core.upload import device_tensor
 from fastforks.depth._runner import Runner
 from fastforks.shared.sd2 import EMPTY_PROMPT, LATENT_SCALE
+from fastforks.shared.torch_cpu_np import linear_matrix
 
 if TYPE_CHECKING:
     import torch
@@ -201,21 +201,6 @@ def lcm_coefficients(steps: int) -> list[tuple[int, tuple[float, ...]]]:
     return out
 
 
-@lru_cache(maxsize=16)
-def _bilinear_weights(n_in: int, n_out: int) -> np.ndarray:
-    """`[n_out, n_in]` float32 matrix of `F.interpolate(mode="bilinear", align_corners=False)` along one axis."""
-    f = np.float32
-    src = np.maximum((np.arange(n_out, dtype=f) + f(0.5)) * f(n_in / n_out) - f(0.5), f(0))
-    i0 = np.minimum(src.astype(np.int64), n_in - 1)
-    i1 = np.minimum(i0 + 1, n_in - 1)
-    lam = src - i0.astype(f)
-    w = np.zeros((n_out, n_in), f)
-    rows = np.arange(n_out)
-    np.add.at(w, (rows, i0), f(1) - lam)
-    np.add.at(w, (rows, i1), lam)
-    return w
-
-
 class MlxPortable(Runner):
     """Apple MLX (`device="mlx"`): the hand-written SD2 UNet and VAE (`fastforks.shared.sd2.mlx_net`).
 
@@ -276,7 +261,7 @@ class MlxPortable(Runner):
         h, w = y.shape[1] - ph, y.shape[2] - pw
         y = y[:, :h, :w]
         if (h, w) != size:
-            wh, ww = mx.array(_bilinear_weights(h, size[0])), mx.array(_bilinear_weights(w, size[1]))
+            wh, ww = mx.array(linear_matrix(h, size[0])), mx.array(linear_matrix(w, size[1]))
             y = mx.einsum("oh,bhwc->bowc", wh, y)
             y = mx.einsum("pw,bowc->bopc", ww, y)
         y = y / mx.maximum(mx.sqrt(mx.sum(y * y, axis=-1, keepdims=True)), 1e-6) * mx.array(_CAMERA)

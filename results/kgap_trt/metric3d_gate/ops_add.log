@@ -1,0 +1,42 @@
+### metric3d-vit-large 994x1482: 369 calls, 3950 MB moved
+   720.1 MB  36x aten::add_.Tensor      (1, 128, 154, 266) float16  kernels/cudnn_hacc/__init__.py:478 <- kernels/cudnn_hacc/__init__.py:755 <- depth/models/metric3d/model.py:349
+   400.0 MB  10x aten::add_.Tensor      (1, 256, 154, 266) float16  kernels/cudnn_hacc/__init__.py:478 <- kernels/cudnn_hacc/__init__.py:755 <- depth/models/metric3d/model.py:349
+   320.0 MB   8x aten::add_.Tensor      (1, 256, 154, 266) float16  depth/models/metric3d/model.py:126 <- depth/models/metric3d/model.py:91 <- depth/models/metric3d/net/raft_depth_normal_dpt5.py:401
+   270.0 MB   6x aten::mul.Tensor       (1, 1, 9, 4, 4, 154, 266) float32  depth/models/metric3d/model.py:174 <- depth/models/metric3d/model.py:332 <- depth/models/metric3d/model.py:406
+   209.0 MB  16x aten::add_.Tensor      (1, 256, 88, 152) float16  kernels/cudnn_hacc/__init__.py:478 <- kernels/cudnn_hacc/__init__.py:755 <- depth/models/metric3d/model.py:349
+   209.0 MB  16x aten::add_.Tensor      (1, 256, 88, 152) float16  depth/models/metric3d/model.py:126 <- depth/models/metric3d/model.py:91 <- depth/models/metric3d/net/raft_depth_normal_dpt5.py:392
+   160.0 MB   8x aten::add_.Tensor      (1, 128, 154, 266) float16  depth/models/metric3d/model.py:128 <- depth/models/metric3d/model.py:91 <- depth/models/metric3d/net/raft_depth_normal_dpt5.py:401
+   160.0 MB   8x aten::lerp.Tensor      (1, 128, 154, 266) float16  depth/models/metric3d/model.py:130 <- depth/models/metric3d/model.py:91 <- depth/models/metric3d/net/raft_depth_normal_dpt5.py:401
+   156.8 MB  24x aten::add_.Tensor      (1, 128, 88, 152) float16  kernels/cudnn_hacc/__init__.py:478 <- kernels/cudnn_hacc/__init__.py:755 <- depth/models/metric3d/model.py:349
+   130.6 MB   5x aten::add_.Tensor      (1, 512, 88, 152) float16  kernels/cudnn_hacc/__init__.py:478 <- kernels/cudnn_hacc/__init__.py:755 <- depth/models/metric3d/model.py:349
+   104.5 MB  16x aten::add_.Tensor      (1, 128, 88, 152) float16  depth/models/metric3d/model.py:128 <- depth/models/metric3d/model.py:91 <- depth/models/metric3d/net/raft_depth_normal_dpt5.py:392
+   104.5 MB  16x aten::lerp.Tensor      (1, 128, 88, 152) float16  depth/models/metric3d/model.py:130 <- depth/models/metric3d/model.py:91 <- depth/models/metric3d/net/raft_depth_normal_dpt5.py:392
+    91.4 MB   7x aten::add_.Tensor      (1, 1024, 44, 76) float16  kernels/cudnn_hacc/__init__.py:478 <- kernels/cudnn_hacc/__init__.py:755 <- depth/models/metric3d/model.py:349
+    81.6 MB  25x aten::add_.Tensor      (1, 256, 44, 76) float16  kernels/cudnn_hacc/__init__.py:478 <- kernels/cudnn_hacc/__init__.py:755 <- depth/models/metric3d/model.py:349
+    80.0 MB   1x aten::mul.Tensor       (1, 256, 154, 266) float32  depth/models/metric3d/model.py:315 <- depth/models/metric3d/model.py:406 <- _core/kernels.py:848
+    80.0 MB   2x aten::add.Tensor       (1, 128, 154, 266) float32  depth/models/metric3d/net/raft_depth_normal_dpt5.py:483 <- depth/models/metric3d/net/raft_depth_normal_dpt5.py:537 <- depth/models/metric3d/model.py:320
+    78.4 MB  24x aten::add_.Tensor      (1, 256, 44, 76) float16  depth/models/metric3d/model.py:126 <- depth/models/metric3d/model.py:91 <- depth/models/metric3d/net/raft_depth_normal_dpt5.py:389
+    60.0 MB   1x aten::add_.Tensor      (1, 384, 154, 266) float16  kernels/cudnn_hacc/__init__.py:478 <- kernels/cudnn_hacc/__init__.py:755 <- depth/models/metric3d/model.py:349
+    52.2 MB  32x aten::add_.Tensor      (1, 128, 44, 76) float16  kernels/cudnn_hacc/__init__.py:478 <- kernels/cudnn_hacc/__init__.py:755 <- depth/models/metric3d/model.py:349
+    40.3 MB   1x aten::add_.Tensor      (1, 258, 154, 266) float16  kernels/cudnn_hacc/__init__.py:478 <- kernels/cudnn_hacc/__init__.py:755 <- depth/models/metric3d/model.py:349
+    39.2 MB  24x aten::add_.Tensor      (1, 128, 44, 76) float16  depth/models/metric3d/model.py:128 <- depth/models/metric3d/model.py:91 <- depth/models/metric3d/net/raft_depth_normal_dpt5.py:389
+    39.2 MB  24x aten::lerp.Tensor      (1, 128, 44, 76) float16  depth/models/metric3d/model.py:130 <- depth/models/metric3d/model.py:91 <- depth/models/metric3d/net/raft_depth_normal_dpt5.py:389
+    26.1 MB   1x aten::add.Tensor       (1, 512, 88, 152) float16  depth/models/metric3d/net/raft_depth_normal_dpt5.py:572 <- depth/models/metric3d/net/raft_depth_normal_dpt5.py:597 <- depth/models/metric3d/net/raft_depth_normal_dpt5.py:734
+    26.1 MB   1x aten::add.Tensor       (1, 512, 88, 152) float16  depth/models/metric3d/net/raft_depth_normal_dpt5.py:598 <- depth/models/metric3d/net/raft_depth_normal_dpt5.py:734 <- depth/models/metric3d/model.py:312
+    26.1 MB   1x aten::add.Tensor       (1, 512, 88, 152) float16  depth/models/metric3d/net/raft_depth_normal_dpt5.py:572 <- depth/models/metric3d/net/raft_depth_normal_dpt5.py:600 <- depth/models/metric3d/net/raft_depth_normal_dpt5.py:734
+    26.1 MB   2x aten::add.Tensor       (1, 128, 88, 152) float32  depth/models/metric3d/net/raft_depth_normal_dpt5.py:483 <- depth/models/metric3d/net/raft_depth_normal_dpt5.py:538 <- depth/models/metric3d/model.py:320
+    22.5 MB   1x aten::add_.Tensor      (1, 144, 154, 266) float16  kernels/cudnn_hacc/__init__.py:478 <- kernels/cudnn_hacc/__init__.py:755 <- depth/models/metric3d/model.py:349
+    22.5 MB   1x aten::mul.Tensor       (1, 144, 154, 266) float16  depth/models/metric3d/net/raft_depth_normal_dpt5.py:411 <- depth/models/metric3d/model.py:330 <- depth/models/metric3d/model.py:406
+    19.6 MB   1x aten::add_.Tensor      (1, 384, 88, 152) float16  kernels/cudnn_hacc/__init__.py:478 <- kernels/cudnn_hacc/__init__.py:755 <- depth/models/metric3d/model.py:349
+    15.0 MB   8x aten::add.Tensor       (1, 6, 154, 266) float32  depth/models/metric3d/model.py:331 <- depth/models/metric3d/model.py:406 <- _core/kernels.py:848
+    15.0 MB   3x aten::add.Tensor       (1, 1, 616, 1064) float32  depth/models/metric3d/net/raft_depth_normal_dpt5.py:241 <- depth/models/metric3d/model.py:334 <- depth/models/metric3d/model.py:406
+    13.1 MB   1x aten::add.Tensor       (1, 3345, 1024) float16  shared/depth_anything_v2/fast_vit.py:189 <- depth/models/metric3d/model.py:297 <- depth/models/metric3d/model.py:404
+    13.1 MB   1x aten::add.Tensor       (1, 44, 76, 1024) float16  depth/models/metric3d/net/raft_depth_normal_dpt5.py:627 <- depth/models/metric3d/net/raft_depth_normal_dpt5.py:675 <- depth/models/metric3d/net/raft_depth_normal_dpt5.py:695
+    13.1 MB   1x aten::add.Tensor       (1, 44, 76, 1024) float16  depth/models/metric3d/net/raft_depth_normal_dpt5.py:627 <- depth/models/metric3d/net/raft_depth_normal_dpt5.py:675 <- depth/models/metric3d/net/raft_depth_normal_dpt5.py:696
+    13.1 MB   1x aten::add.Tensor       (1, 44, 76, 1024) float16  depth/models/metric3d/net/raft_depth_normal_dpt5.py:627 <- depth/models/metric3d/net/raft_depth_normal_dpt5.py:675 <- depth/models/metric3d/net/raft_depth_normal_dpt5.py:697
+    13.1 MB   1x aten::add.Tensor       (1, 44, 76, 1024) float16  depth/models/metric3d/net/raft_depth_normal_dpt5.py:627 <- depth/models/metric3d/model.py:158 <- depth/models/metric3d/net/raft_depth_normal_dpt5.py:698
+    13.1 MB   1x aten::add.Tensor       (1, 1024, 44, 76) float16  depth/models/metric3d/net/raft_depth_normal_dpt5.py:572 <- depth/models/metric3d/net/raft_depth_normal_dpt5.py:600 <- depth/models/metric3d/net/raft_depth_normal_dpt5.py:732
+    13.1 MB   1x aten::add.Tensor       (1, 1024, 44, 76) float16  depth/models/metric3d/net/raft_depth_normal_dpt5.py:572 <- depth/models/metric3d/net/raft_depth_normal_dpt5.py:597 <- depth/models/metric3d/net/raft_depth_normal_dpt5.py:733
+    13.1 MB   1x aten::add.Tensor       (1, 1024, 44, 76) float16  depth/models/metric3d/net/raft_depth_normal_dpt5.py:598 <- depth/models/metric3d/net/raft_depth_normal_dpt5.py:733 <- depth/models/metric3d/model.py:312
+    13.1 MB   1x aten::add.Tensor       (1, 1024, 44, 76) float16  depth/models/metric3d/net/raft_depth_normal_dpt5.py:572 <- depth/models/metric3d/net/raft_depth_normal_dpt5.py:600 <- depth/models/metric3d/net/raft_depth_normal_dpt5.py:733
+rc=0

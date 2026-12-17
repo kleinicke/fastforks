@@ -18,23 +18,23 @@ Used by the RAFT family (the whole pass) and by GIMM-VFI (`Engine.refine`: the u
 from __future__ import annotations
 
 import math
+from itertools import pairwise
 from typing import TYPE_CHECKING, Any
 
 import torch
 
 from fastforks._core.kernels import linear
 from fastforks.kernels import raft_flow
-from fastforks.kernels.cutlass_conv import ConvEpiArgs, narrow_cfg
+from fastforks.kernels.cutlass_conv import ConvEpiArgs, narrow_cfg, wide_cfg
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterable, Iterator
 
     from fastforks._core.kernels import CubinModule
     from fastforks.kernels.cudnn_hacc import CudnnHalfConv
     from fastforks.kernels.cutlass_conv import FusedConvs
 
 IN_CHUNK = 1024  # fixed: pixels per InstanceNorm partial-statistics block
-_BIG = 10000  # fixed: pixel count from which the 128 x 128 CUTLASS tiles fill the GPU
 MIN_CELLS = 16  # fixed: 1/8 cells per side the 4-level pyramid needs (the card's `min_size` 128; coarsest level 2 x 2)
 
 
@@ -246,7 +246,7 @@ class Engine:
         key = (name, x.h, x.w, stride)
         if x.full and c % 8 == 0 and key not in self._unfusable:
             p = ho * wo
-            cfg = narrow_cfg(p, kk, x.buf.device) if kk < 128 else (0 if p >= _BIG else 1)
+            cfg = narrow_cfg(p, kk, x.buf.device) if kk < 128 else wide_cfg(p, kk, x.buf.device)
             e = ConvEpiArgs(
                 2, mode, 0 if r is None else r.ptr, 0 if r is None else r.ctot, o.ptr, o.ctot, None,
                 0 if out2 is None else out2.ctot, None if out2 is None else out2.ptr, None,
@@ -342,14 +342,14 @@ class Engine:
             pad = ((0, 2), (2, 0))[gi] if self.large else (1, 1)
             if hd == 128:
                 zr_call = self.fused.bind(  # z -> zr[:, :128], r*h -> B[:, :128]
-                    0 if p >= _BIG else 1, A, g["zr"], (h, w),
+                    wide_cfg(p, 2 * hd, A.device), A, g["zr"], (h, w),
                     ConvEpiArgs(0, 0, g["bzr"].data_ptr(), 0, zr.data_ptr(), 2 * hd, A.data_ptr(), wide, B.data_ptr()),
                     padding=pad,
                 )  # fmt: skip
                 gate = None
             else:  # raw z|r conv, then the gate kernel
                 zr_call = self.fused.bind(
-                    0 if p >= _BIG else 1, A, g["zr"], (h, w),
+                    wide_cfg(p, 2 * hd, A.device), A, g["zr"], (h, w),
                     ConvEpiArgs(2, 0, None, 0, zr.data_ptr(), 2 * hd), padding=pad,
                 )  # fmt: skip
                 bz = g["bzr32"]
@@ -359,7 +359,7 @@ class Engine:
 
             last = gi == len(self.W.gru) - 1
             q_call = self.fused.bind(  # h updated in place in A (not read by the q conv), + a packed copy for the heads
-                (0 if p >= _BIG else 1) if hd == 128 else narrow_cfg(p, hd, A.device),
+                wide_cfg(p, hd, A.device) if hd == 128 else narrow_cfg(p, hd, A.device),
                 B, g["q"], (h, w),
                 ConvEpiArgs(1, 0, g["bq"].data_ptr(), 0, zr.data_ptr(), 2 * hd, A.data_ptr(), wide, None,
                             L["h"].data_ptr() if last else None, None, None, None, 0, hd),
@@ -373,7 +373,9 @@ class Engine:
         h8, w8, p = L["h8"], L["w8"], L["p8"]
         A, B, M = L["A"], L["B"], L["M"]
         cx = self.hd + self.cc  # motion features start here in A / B
-        kname = "corr_tile_c256_r4" if self.large else "corr_lookup_c128_r3"
+        # raft-small: the tiled lookup in builds that export it (Orin 1080p: 21 -> 3 ms a call; 453 -> 234 ms)
+        small = "corr_tile_c128_r3" if "corr_tile_c128_r3" in k.symbols else "corr_lookup_c128_r3"
+        kname = "corr_tile_c256_r4" if self.large else small
         raft_flow.corr_lookup(k, kname, L["f1"], L["pyr"], h8, w8, L["coords"], L["look"], W.look,
                               1.0 / math.sqrt(self.fdim))  # fmt: skip
         nc = 192 if self.large else 96
@@ -418,11 +420,23 @@ class Engine:
         with torch.cuda.device(self.device):
             return torch.stack([self._run(a.contiguous(), b.contiguous()) for a, b in zip(image1, image2, strict=True)])
 
-    def _run(self, image1: torch.Tensor, image2: torch.Tensor) -> torch.Tensor:
-        f1 = S(self._new(image1.shape[1] // 8, image1.shape[2] // 8, self.fdim))
-        self.conv_act(self.encoder(image1, "feature_encoder"), "feature_encoder.conv", 0, out=f1)
+    def adjacent(self, frames: Iterable[torch.Tensor]) -> Iterator[torch.Tensor]:
+        """Flow of successive prepared frames. Keep one independent feature map inside this call."""
+        previous: list[S] = []
+        for a, b in pairwise(frames):
+            check(a, b)
+            yield self._run(a[0].contiguous(), b[0].contiguous(), previous)
+
+    def _run(self, image1: torch.Tensor, image2: torch.Tensor, previous: list[S] | None = None) -> torch.Tensor:
+        if previous:
+            f1 = previous.pop()
+        else:
+            f1 = S(self._new(image1.shape[1] // 8, image1.shape[2] // 8, self.fdim))
+            self.conv_act(self.encoder(image1, "feature_encoder"), "feature_encoder.conv", 0, out=f1)
         f2 = S(self._new(f1.h, f1.w, self.fdim))
         self.conv_act(self.encoder(image2, "feature_encoder"), "feature_encoder.conv", 0, out=f2)
+        if previous is not None:
+            previous.append(f2)
         ctx = self.conv_act(self.encoder(image1, "context_encoder"), "context_encoder.conv", 0)
         return self.refine(f1.buf, f2.buf, ctx.buf, self.iters)
 

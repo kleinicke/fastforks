@@ -1,4 +1,5 @@
 
+import contextvars  # fastforks
 import math
 import torch
 import torch.nn as nn
@@ -16,8 +17,10 @@ def swin_features(backbone, x):  # fastforks: upstream's SwinTransformer.forward
     x = backbone.patch_embed(x)
 
     Wh, Ww = x.size(2), x.size(3)
+    # fastforks: `_out_channels_last` (kernels: channels-last decoder convs) keeps the outputs as channels-last views
+    cl = getattr(backbone, '_out_channels_last', False)
 
-    outs = [x.contiguous()]
+    outs = [x if cl else x.contiguous()]
     x = x.flatten(2).transpose(1, 2)
     x = backbone.pos_drop(x)
 
@@ -31,8 +34,8 @@ def swin_features(backbone, x):  # fastforks: upstream's SwinTransformer.forward
             norm_layer = getattr(backbone, f'norm{i}')
             x_out = norm_layer(x_out)
 
-            out = x_out.view(-1, H, W, backbone.num_features[i]).permute(0, 3, 1, 2).contiguous()
-            outs.append(out)
+            out = x_out.view(-1, H, W, backbone.num_features[i]).permute(0, 3, 1, 2)
+            outs.append(out if cl else out.contiguous())
 
 
 
@@ -59,8 +62,13 @@ def rescale_to(x, scale_factor: float = 2, interpolation='nearest'):
     return F.interpolate(x, scale_factor=scale_factor, mode=interpolation)
 
 
+# fastforks: the bilinear resizes go through `INTERPOLATE`, F.interpolate unless the kernels backend sets it for its
+# forward (fastforks.kernels.bilinear_cl, same bits)
+INTERPOLATE = contextvars.ContextVar('INTERPOLATE', default=F.interpolate)
+
+
 def resize_as(x, y, interpolation='bilinear'):
-    return F.interpolate(x, size=y.shape[-2:], mode=interpolation)
+    return INTERPOLATE.get()(x, size=y.shape[-2:], mode=interpolation)
 
 
 def _upsample2_strips(layers, x):
@@ -90,6 +98,10 @@ def image2patches(x):
 def patches2image(x):
     """(hg wg b) c h w -> b c (hg h) (wg w)"""
     n, c, h, w = x.shape  # fastforks: einops rearrange -> view / permute (hg = wg = 2)
+    if x.stride(1) == 1 and not x.is_contiguous():
+        # fastforks: channels-last or token-major input -> channels-last (whole channel runs copied, not a transpose)
+        x = x.permute(0, 2, 3, 1).view(2, 2, n // 4, h, w, c).permute(2, 0, 3, 1, 4, 5)
+        return x.reshape(n // 4, 2 * h, 2 * w, c).permute(0, 3, 1, 2)
     x = x.view(2, 2, n // 4, c, h, w).permute(2, 3, 0, 4, 1, 5).reshape(n // 4, c, 2 * h, 2 * w)
     return x
 
@@ -265,6 +277,12 @@ class MCRM(nn.Module):
         src = src.permute(1, 2, 0).reshape(4, c, h, w)  # freshed loc
         glb = glb + F.interpolate(patches2image(src), size=glb.shape[-2:], mode='nearest')  # freshed glb
 
+        if x.is_contiguous(memory_format=torch.channels_last) and not x.is_contiguous():
+            # fastforks: a channels-last block stays channels-last (`src` is a token-major view: whole channel runs)
+            out = torch.empty_like(x, memory_format=torch.channels_last)
+            out[:4].copy_(src)
+            out[4:].copy_(glb)
+            return out, token_attention_map
         return torch.cat((src, glb), 0), token_attention_map
 
 
@@ -333,8 +351,8 @@ class BEN_Base(nn.Module):
         h, w = features[0].shape[-2:]
         # Only the two downsampled shallow maps are used by the decoder.
         shallow = self.shallow(x)
-        shallow_low = F.interpolate(shallow, size=(2 * h, 2 * w), mode="bilinear")
-        shallow_mid = F.interpolate(shallow, size=(4 * h, 4 * w), mode="bilinear")
+        shallow_low = INTERPOLATE.get()(shallow, size=(2 * h, 2 * w), mode="bilinear")
+        shallow_mid = INTERPOLATE.get()(shallow, size=(4 * h, 4 * w), mode="bilinear")
         del shallow
         outputs = []
 

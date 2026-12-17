@@ -1,0 +1,166 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 116 items / 103 deselected / 13 selected
+
+tests/test_kernel_fuzz.py::test_fvm_conv_fused[0] PASSED                 [  7%]
+tests/test_kernel_fuzz.py::test_fvm_conv_fused[1] PASSED                 [ 15%]
+tests/test_kernel_fuzz.py::test_fvm_conv_fused[2] PASSED                 [ 23%]
+tests/test_kernel_fuzz.py::test_fvm_conv_tile_rule_is_bit_exact[case0-8] PASSED [ 30%]
+tests/test_kernel_fuzz.py::test_fvm_conv_tile_rule_is_bit_exact[case1-7] PASSED [ 38%]
+tests/test_kernel_fuzz.py::test_fvm_conv_tile_rule_is_bit_exact[case2-2] PASSED [ 46%]
+tests/test_kernel_fuzz.py::test_fvm_conv_tile_rule_is_bit_exact[case3-7] PASSED [ 53%]
+tests/test_kernel_fuzz.py::test_fvm_conv_tile_rule_is_bit_exact[case4-7] PASSED [ 61%]
+tests/test_kernel_fuzz.py::test_fvm_conv_tile_rule_is_bit_exact[case5--1] PASSED [ 69%]
+tests/test_kernel_fuzz.py::test_fvm_conv_fused_into_slice[0] PASSED      [ 76%]
+tests/test_kernel_fuzz.py::test_fvm_conv_fused_into_slice[1] PASSED      [ 84%]
+tests/test_kernel_fuzz.py::test_fvm_conv_fused_into_slice[2] PASSED      [ 92%]
+tests/test_kernel_fuzz.py::test_fvm_conv_fused_into_stride_contract PASSED [100%]
+
+====================== 13 passed, 103 deselected in 2.89s ======================
+rc=0
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1 item
+
+tests/test_golden.py::test_gpu[rtdetrv2-l-coco@1-kernels] PASSED         [100%]
+
+============================== 1 passed in 2.67s ===============================
+rc=0 rtdetrv2-l-coco
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1 item
+
+tests/test_golden.py::test_gpu[rtdetrv2-s-coco@1-kernels] PASSED         [100%]
+
+============================== 1 passed in 2.64s ===============================
+rc=0 rtdetrv2-s-coco
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1 item
+
+tests/test_golden.py::test_gpu[rtdetrv2-x-coco@1-kernels] PASSED         [100%]
+
+============================== 1 passed in 2.76s ===============================
+rc=0 rtdetrv2-x-coco
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1 item
+
+tests/test_golden.py::test_gpu[detr-r50-coco@1-kernels] PASSED           [100%]
+
+============================== 1 passed in 2.65s ===============================
+rc=0 detr-r50-coco
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1 item
+
+tests/test_golden.py::test_gpu[faster-rcnn-r50-fpn-3x-coco@1-kernels] PASSED [100%]
+
+============================== 1 passed in 3.43s ===============================
+rc=0 faster-rcnn-r50-fpn-3x-coco
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1 item
+
+tests/test_golden.py::test_gpu[rtmdet-l-coco@1-kernels] PASSED           [100%]
+
+============================== 1 passed in 3.54s ===============================
+rc=0 rtmdet-l-coco
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1 item
+
+tests/test_golden.py::test_gpu[yolox-l@1-kernels] PASSED                 [100%]
+
+============================== 1 passed in 4.11s ===============================
+rc=0 yolox-l
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1 item
+
+tests/test_golden.py::test_gpu[hrnet-w32@1-kernels] PASSED               [100%]
+
+============================== 1 passed in 2.79s ===============================
+rc=0 hrnet-w32
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1 item
+
+tests/test_golden.py::test_gpu[rtmo-l@1-kernels] PASSED                  [100%]
+
+============================== 1 passed in 2.78s ===============================
+rc=0 rtmo-l
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1 item
+
+tests/test_golden.py::test_gpu[vgg16.tv_in1k@1-kernels] PASSED           [100%]
+
+============================== 1 passed in 3.89s ===============================
+rc=0 vgg16.tv_in1k
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1 item
+
+tests/test_golden.py::test_gpu[regnety_160.tv2_in1k@1-kernels] PASSED    [100%]
+
+============================== 1 passed in 4.35s ===============================
+rc=0 regnety_160.tv2_in1k
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1 item
+
+tests/test_golden.py::test_gpu[resnet50.tv2_in1k@1-kernels] PASSED       [100%]
+
+============================== 1 passed in 3.30s ===============================
+rc=0 resnet50.tv2_in1k
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1 item
+
+tests/test_golden.py::test_gpu[densenet121.tv_in1k@1-kernels] PASSED     [100%]
+
+============================== 1 passed in 3.62s ===============================
+rc=0 densenet121.tv_in1k

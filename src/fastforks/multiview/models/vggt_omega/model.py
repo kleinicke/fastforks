@@ -34,6 +34,7 @@ from fastforks._core.half import fp16_accumulate
 from fastforks.multiview._runner import Forward, Runner, invert
 from fastforks.shared import mlx_wrap
 from fastforks.shared.host_blocks import StreamedModuleList
+from fastforks.shared.rope2d import eager_rotation, rotate_halves_
 
 from .net.models.aggregator import slice_expand_and_flatten
 from .net.models.heads.utils import create_uv_grid, position_grid_to_embed
@@ -223,6 +224,10 @@ class _Blk(nn.Module):
 
 def _rot(x: torch.Tensor, p: int, sin: torch.Tensor, cos: torch.Tensor) -> torch.Tensor:
     """Rotate-half RoPE on the tokens `>= p` of `x` `[B, N, heads, 64]` (sin / cos `[N - p, 64]` in x's dtype)."""
+    if eager_rotation(x) and sin.dtype == cos.dtype == x.dtype:
+        out = x.clone()
+        rotate_halves_(out[:, p:], sin[None, :, None], cos[None, :, None])
+        return out
     xp = x[:, p:]
     r = torch.cat((-xp[..., 32:], xp[..., :32]), -1)
     y = xp * cos[None, :, None] + r * sin[None, :, None]
@@ -349,12 +354,17 @@ class _Fast(_Base):
         weights = self.head_norm
         return self.ln(torch.cat((frame, inter), dim=-1), weights[:2], weights[2])
 
-    def aggregate(self, images: torch.Tensor) -> tuple[list[torch.Tensor | None], torch.Tensor]:
-        """Retain normalized FP16 patch features and the final FP32 camera and register tokens."""
+    def encode_views(self, images: torch.Tensor) -> torch.Tensor:
+        """Encode resized views independently before inter-frame attention."""
         agg: Any = self.net.aggregator
         b, s, _, h, w = images.shape
         x = ((images - agg._resnet_mean) / agg._resnet_std).view(b * s, 3, h, w)  # noqa: SLF001
-        pt = self.patch_embed(x)
+        return self.patch_embed(x)
+
+    def aggregate(self, images: torch.Tensor, pt: torch.Tensor) -> tuple[list[torch.Tensor | None], torch.Tensor]:
+        """Retain normalized FP16 patch features and the final FP32 camera and register tokens."""
+        agg: Any = self.net.aggregator
+        b, s, _, h, w = images.shape
         cam = slice_expand_and_flatten(agg.camera_token, b, s)
         reg = slice_expand_and_flatten(agg.register_token, b, s)
         tokens = torch.cat([cam, reg, pt], 1).float()
@@ -420,10 +430,13 @@ class _Fast(_Base):
 
     def predict(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
         """`FastVGGTOmega.__call__`."""
+        return self._predict(x, self.encode_views)
+
+    def _predict(self, x: torch.Tensor, encode: Callable[[torch.Tensor], torch.Tensor]) -> dict[str, torch.Tensor]:
         b, s, _, h, w = x.shape
         stage = self.staged.session() if self.staged is not None else contextlib.nullcontext()
         with torch.autocast("cuda", enabled=False), _fp16_accumulate(on=self.gacc), stage:
-            toks, camera = self.aggregate(x)
+            toks, camera = self.aggregate(x, encode(x))
         pose = self.net.camera_head([camera], patch_token_start=camera.shape[2])  # ty: ignore[call-non-callable]
         c = self.dense_chunk
         ds, cs = zip(*[self._dense_chunk(toks, b, i, min(i + c, s), h, w) for i in range(0, s, c)], strict=True)
@@ -455,6 +468,16 @@ class Kernels(_Fast):
 
     gacc = True
     dense_chunk = 2  # bound full-resolution features while refining multiple views
+
+    def encoded_video_window(
+        self, images: torch.Tensor, encode: Callable[[torch.Tensor], torch.Tensor]
+    ) -> dict[str, torch.Tensor]:
+        """Run this window's camera and depth heads with shared image tokens."""
+        h, w = images.shape[-2:]
+        x, hn, wn = self.resize(images)
+        return outputs(self._predict(x[None], encode), hn, wn, h, w)
+
+    encoded_scene = encoded_video_window
 
     def __init__(self, ctx: Context) -> None:  # noqa: D107
         super().__init__(ctx)

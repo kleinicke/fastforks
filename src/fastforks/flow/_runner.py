@@ -29,7 +29,7 @@ output checks, the cast to float32, batching, locking and the device guard.
 from __future__ import annotations
 
 import abc
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypeVar
 
 import numpy as np
 
@@ -38,16 +38,55 @@ from fastforks._core.preprocess import Crop, crop, pad_to, pad_to_host, scale, s
 from fastforks._core.runner import Context, NoParams
 
 if TYPE_CHECKING:
+    from collections.abc import Callable, Iterable, Iterator
+
     import torch
 
     from fastforks._core.runner import Forward
 
-__all__ = ["Context", "Crop", "Forward", "NoParams", "Runner", "crop", "pad_to", "scale", "scale_any", "scale_host"]
+__all__ = [
+    "Context",
+    "Crop",
+    "Forward",
+    "NoParams",
+    "Runner",
+    "crop",
+    "encoded_pairs",
+    "pad_to",
+    "scale",
+    "scale_any",
+    "scale_host",
+]
 
 
 def __getattr__(name: str) -> object:
     """`Forward` (it subclasses `torch.nn.Module`: made at its first use)."""
     return core.__getattr__(name)
+
+
+_Feature = TypeVar("_Feature")
+
+
+def encoded_pairs(
+    frames: Iterable[torch.Tensor],
+    encode: Callable[[torch.Tensor, torch.Tensor], tuple[_Feature, _Feature]],
+    retain: Callable[[_Feature], _Feature] | None = None,
+) -> Iterator[tuple[_Feature, _Feature]]:
+    """Reuse independent features for adjacent pairs without changing a two-frame encoder's batch width."""
+    remaining = iter(frames)
+    previous = None
+    for first in remaining:
+        second = next(remaining, None)
+        left, right = encode(first, second if second is not None else first)
+        has_pair = second is not None
+        del first, second
+        if previous is not None:
+            yield previous, left
+            previous = None
+        if has_pair:
+            yield left, right
+            previous = right if retain is None else retain(right)
+        del left, right
 
 
 class Runner(core.Runner):

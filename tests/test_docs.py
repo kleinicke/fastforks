@@ -359,7 +359,9 @@ def test_one_speed_table_per_task_and_scene():
     assert len(keys) == len(set(keys)), titles
     multiview = block.split("### Multiview, synthetic\n", 1)[1].split("\n### ", 1)[0]
     assert "| model | input |" in multiview
-    assert "| patchmatchnet | 1536x1024 |" in multiview
+    for ref in ("patchmatchnet", "mapanything-apache", "loopmap", "pi3x"):
+        assert f"| {ref} | 8x512x640 |" in multiview
+    assert "| triposr | 512x512 |" in multiview
 
 
 def test_flow_benchmark_keeps_standard_size_when_one_model_ooms(monkeypatch):

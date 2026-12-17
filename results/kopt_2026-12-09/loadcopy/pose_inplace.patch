@@ -1,0 +1,62 @@
+diff --git a/src/fastforks/pose/models/rtmo/model.py b/src/fastforks/pose/models/rtmo/model.py
+index e3d700218..7fe284003 100644
+--- a/src/fastforks/pose/models/rtmo/model.py
++++ b/src/fastforks/pose/models/rtmo/model.py
+@@ -252,12 +252,13 @@ class _Fuse(nn.Module):
+ 
+ 
+ class _Maps(nn.Module):
+-    """`Head.maps` of one map as a module, for `optimize`: a float32 copy of only that map's layers."""
++    """`Head.maps` of one map as a module, for `optimize`: only that map's layers, in float32."""
+ 
+     def __init__(self, head: Head, i: int) -> None:
+         super().__init__()
+-        self.head = copy.deepcopy(head)
+-        for name, layers in list(self.head.named_children()):
++        self.head = type(head).__new__(type(head))  # no copy: the original head is dropped after the maps
++        nn.Module.__init__(self.head)
++        for name, layers in head.named_children():
+             setattr(self.head, name, nn.ModuleList([layers[i]]))  # ty: ignore[not-subscriptable] - ModuleLists
+         self.head.float()
+ 
+@@ -284,7 +285,7 @@ class Kernels(Portable):
+         super().__init__(ctx)
+         net = self.net
+         fast = functools.partial(optimize, mode="kernels", device=ctx.device, family="cnn")
+-        self.backbone = fast(copy.deepcopy(net.backbone).float())
++        self.backbone = fast(net.backbone.float())
+         self.neck = net.neck.half()
+         self.fuse = None
+         if NECK_KERNELS and precise_conv.available(ctx.device):
+diff --git a/src/fastforks/pose/models/rtmpose/model.py b/src/fastforks/pose/models/rtmpose/model.py
+index 76d67d986..4df012737 100644
+--- a/src/fastforks/pose/models/rtmpose/model.py
++++ b/src/fastforks/pose/models/rtmpose/model.py
+@@ -17,7 +17,6 @@ score says they were not found.
+ 
+ from __future__ import annotations
+ 
+-import copy
+ import weakref
+ from typing import TYPE_CHECKING, Any
+ 
+@@ -124,8 +123,8 @@ class Kernels(Portable):
+         """The portable network, then the optimized backbone and the fp16 head."""
+         super().__init__(ctx)
+         net = self.net.float()
+-        trunk = Trunk(net.backbone, net.neck)
+-        self.backbone = optimize(copy.deepcopy(trunk), mode="kernels", device=ctx.device, family="cnn")
++        trunk = Trunk(net.backbone, net.neck).cpu()  # fp32 device weights freed whole
++        self.backbone = optimize(trunk, mode="kernels", device=ctx.device, family="cnn")
+         if ctx.params.conv_accumulation_channels:
+             libs = ctx.card.kernel_libs_on(ctx.device)
+             fused = "pad_conv" in libs and precise_conv.available(ctx.device)
+@@ -133,7 +132,7 @@ class Kernels(Portable):
+         self.head = net.head.half()
+         if PAD_HEAD:
+             padded_conv.pad_out_channels(self.head)
+-        del net.backbone  # the optimized copy replaces it
++        del net.backbone  # optimized in place
+         net.neck = None
+         a: Params = ctx.params
+         self.graphs = SmallShapeGraphs(self._decoded, pixels=BUCKETS[-1] * a.height * a.width)

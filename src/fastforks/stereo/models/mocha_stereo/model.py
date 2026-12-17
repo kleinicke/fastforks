@@ -11,8 +11,9 @@ import torch
 from fastforks.kernels import cudnn_hacc
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
-from fastforks.stereo._runner import Forward, Runner
+from fastforks.stereo._runner import Forward, IgevMetal, Runner
 
+from .net.geometry import FastGeoEncodingVolume
 from .net.inference import fold_for_inference, forward_fast
 from .net.mocha_stereo import Mocha
 from .params import Params
@@ -129,25 +130,12 @@ class Kernels(Runner):
         return {"disparity": self._graphs(left, right)}
 
 
-class MetalKernels(Portable):
+class MetalKernels(IgevMetal, Portable):
     """Apple MPS: the portable network with its geometry / correlation lookup as Metal kernels (not its LSTMs)."""
 
     batch = 1  # not measured on Apple GPUs
 
-    module = Runner.module  # the Metal kernels are not exportable
-
-    def __init__(self, ctx: Context) -> None:
-        """Build the network and switch it to the Metal kernels."""
-        super().__init__(ctx)
-        from fastforks._core import mps  # noqa: PLC0415 - MPS only
-
-        mps.adapt(self.net)  # the faster / fp16-capable transposed convolutions, as for the portable runner
-        from fastforks.kernels import stereo_metal  # noqa: PLC0415 - needs the kernel library
-        from fastforks.kernels.stereo_metal.modules import patch_igev  # noqa: PLC0415
-
-        from .net.geometry import FastGeoEncodingVolume  # noqa: PLC0415
-
-        patch_igev(self.net, FastGeoEncodingVolume, None, stereo_metal.load(ctx.device))
+    geo = FastGeoEncodingVolume
 
 
 class _OnePair(Portable):

@@ -36,6 +36,7 @@ from fastforks.multiview._runner import Forward, Runner, f64, invert, scale, tak
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import GraphCache
 from fastforks.shared.depth_anything_v2 import DINOv2, FastViT, use_sdpa_attention
+from fastforks.shared.percentile import percentiles
 from fastforks.shared.quantile import quantile
 
 from .net.modules import MLP, BlurPool, CostVolumePatchEmbed, DPTHead, ResnetMatchingEncoder
@@ -211,7 +212,7 @@ def refine_range(depth: torch.Tensor, rng: torch.Tensor) -> torch.Tensor:
     if torch.compiler.is_exporting():  # fastforks: TensorRT's TopK (the exported sort) takes at most 3840 elements
         q = torch.stack([quantile(flat, lo), quantile(flat, hi)])
     else:
-        q = torch.quantile(flat, device_tensor([lo, hi], device=depth.device))
+        q = percentiles(flat, device_tensor([lo, hi], device=depth.device))
     new_min = torch.where(frac_min > lo, mn * 0.5, torch.maximum(mn, q[0] * shrink))
     new_max = torch.where(frac_max > lo, mx * 2.0, torch.minimum(mx, q[1] * grow))
     return torch.stack([new_min, new_max])

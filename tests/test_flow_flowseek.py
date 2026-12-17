@@ -93,15 +93,16 @@ def test_odd_size_and_export(weights: Path) -> None:
 
 @pytest.mark.gpu
 def test_native_correlation_batch_and_pyramid() -> None:
-    from fastforks.flow.models.flowseek import model, net  # noqa: PLC0415
+    from fastforks.flow._raft import coords_grid, corr_lookup, corr_pyramid  # noqa: PLC0415
+    from fastforks.flow.models.flowseek import model  # noqa: PLC0415
     from fastforks.kernels import flowseek_corr  # noqa: PLC0415
 
     device = torch.device("cuda")
     rng = torch.Generator(device=device).manual_seed(72)
     a, b = torch.randn(2, 2, 384, 19, 21, device=device, dtype=torch.float16, generator=rng)
-    coords = net._coords(2, 19, 21, device) + torch.randn(2, 2, 19, 21, device=device, generator=rng)
+    coords = coords_grid(2, 19, 21, device) + torch.randn(2, 2, 19, 21, device=device, generator=rng)
     got = model._lookup(flowseek_corr.load(device), a, b)(coords).float()
-    want = net._lookup(net._pyramid(a.float(), b.float(), 4), coords, 4)
+    want = corr_lookup(corr_pyramid(a.float(), b.float(), 4), coords, 4)
     torch.testing.assert_close(got, want, atol=0.002, rtol=0.001)
 
 
@@ -115,8 +116,8 @@ def test_fvm_conv_relu_convs_match_cudnn_hacc(
     `cutlass_conv` also the block tails (residual + ReLU)."""
     if not torch.cuda.is_available():
         pytest.skip("no CUDA")
+    from fastforks.flow._raft import BasicBlock  # noqa: PLC0415
     from fastforks.flow.models.flowseek import model as fs  # noqa: PLC0415
-    from fastforks.flow.models.flowseek.net import BasicBlock  # noqa: PLC0415
 
     a, b = (t.cuda() for t in _pair(131, 150, batch=2))  # odd size; fnet runs both images as one batch of 4
     want = flow.load("flowseek-t", weights=weights, mode="kernels", device="cuda", iters=2)(a, b).flow

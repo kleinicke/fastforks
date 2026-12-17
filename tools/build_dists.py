@@ -20,9 +20,14 @@ import argparse
 import json
 import shutil
 import subprocess
+import sys
 import tempfile
-import tomllib
 from pathlib import Path
+
+if sys.version_info >= (3, 11):
+    import tomllib
+else:  # Python 3.10: fastforks-core depends on tomli there
+    import tomli as tomllib
 
 from fastforks._core import registry
 from fastforks._core.cards import LIBRARY_EXTRA, ModelCard
@@ -99,7 +104,7 @@ name = "{name}"
 version = "{version}"
 description = "{spec["summary"]}"
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.10"
 license = "{_expression(licences)}"
 license-files = {files!r}
 dependencies = {json.dumps(deps)}

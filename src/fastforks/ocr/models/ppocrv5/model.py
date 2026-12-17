@@ -272,7 +272,7 @@ class _FvmRep(torch.nn.Module):
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         if self.depthwise:
             return _depthwise(self, x)
-        y = conv_ops.conv_fused(x, self.weight, self.bias, None, self.padding, self.stride, self.act)  # ty: ignore[invalid-argument-type]
+        y = conv_ops.conv_fused(x, self.weight, self.bias, None, self.padding, self.stride, self.act)
         return y if self.affine is None else conv_ops.affine_act(y, *self.affine, 0)
 
 
@@ -296,20 +296,13 @@ def _depthwise(layer: _FvmRep | _FvmConvBN, x: torch.Tensor, out: torch.Tensor |
     consts = getattr(layer, "consts", None)
     if layer.nhwc:
         y = ocr_levels.depthwise_nhwc(
-            x,
-            layer.weight,
-            layer.bias,
-            layer.padding,  # ty: ignore[invalid-argument-type]
-            layer.act,
-            stride=layer.stride,  # ty: ignore[invalid-argument-type]
-            affine=consts,
-            out=out,
+            x, layer.weight, layer.bias, layer.padding, layer.act, stride=layer.stride, affine=consts, out=out
         )
         if y is not None:
             return y
-    y = conv_ops.dwconv(x, layer.weight, layer.bias, layer.stride, layer.padding, layer.act)  # ty: ignore[invalid-argument-type]
+    y = conv_ops.dwconv(x, layer.weight, layer.bias, layer.stride, layer.padding, layer.act)
     if consts is not None:
-        y = conv_ops.affine_act(y, *layer.affine, 0)  # ty: ignore[not-iterable]
+        y = conv_ops.affine_act(y, *layer.affine, 0)
     if out is not None:
         conv_ops.copy_into(out, y)
     return y if out is None else out
@@ -328,7 +321,7 @@ class _FvmConvBN(torch.nn.Module):
     def __init__(self, layer: ConvBN) -> None:
         super().__init__()
         conv, bn = layer.conv, layer.bn
-        s, t = bn_scale_shift(bn.weight, bn.bias, bn.running_mean, bn.running_var, bn.eps)  # ty: ignore[invalid-argument-type]
+        s, t = bn_scale_shift(bn.weight, bn.bias, bn.running_mean, bn.running_var, bn.eps)
         self.bias = t.half()
         w = (conv.weight.float() * s[:, None, None, None]).half()
         self.depthwise = conv.groups == conv.in_channels > 1
@@ -341,7 +334,7 @@ class _FvmConvBN(torch.nn.Module):
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         if self.depthwise:
             return _depthwise(self, x)
-        return conv_ops.conv_fused(x, self.weight, self.bias, None, self.padding, self.stride, self.act)  # ty: ignore[invalid-argument-type]
+        return conv_ops.conv_fused(x, self.weight, self.bias, None, self.padding, self.stride, self.act)
 
 
 class _ConvBNCL(torch.nn.Module):
@@ -405,17 +398,17 @@ class _FvmHGBlock(torch.nn.Module):
             k = _out_channels(layer)
             out = buf[:, o : o + k]
             if isinstance(layer, _FvmConvBN):
-                conv_ops.conv_fused_into(y, layer.weight, layer.bias, None, layer.padding, layer.stride, layer.act, out)  # ty: ignore[invalid-argument-type]
+                conv_ops.conv_fused_into(y, layer.weight, layer.bias, None, layer.padding, layer.stride, layer.act, out)
             else:  # a light layer: its depthwise conv writes into the slice
-                _depthwise(layer.conv2, layer.conv1(y), out)  # ty: ignore[call-non-callable, invalid-argument-type]
+                _depthwise(layer.conv2, layer.conv1(y), out)
             y, o = out, o + k
         y, e = self.squeeze(buf), self.excitation
         if not self.next_mid:
             y = e(y)
             return y + x if self.identity else y
         k = e.out_channels
-        out = torch.empty((n, k + self.next_mid, h, w), dtype=x.dtype, device=x.device, memory_format=_CL)[:, :k]  # ty: ignore[unsupported-operator]
-        conv_ops.conv_fused_into(y, e.weight, e.bias, None, e.padding, e.stride, e.act, out)  # ty: ignore[invalid-argument-type]
+        out = torch.empty((n, k + self.next_mid, h, w), dtype=x.dtype, device=x.device, memory_format=_CL)[:, :k]
+        conv_ops.conv_fused_into(y, e.weight, e.bias, None, e.padding, e.stride, e.act, out)
         return out.add_(x) if self.identity else out
 
 
@@ -433,7 +426,7 @@ def _fvm_rec_pool(x: torch.Tensor) -> torch.Tensor:
 
 
 def _out_channels(layer: torch.nn.Module) -> int:
-    return layer.conv2.out_channels if isinstance(layer, _LightConvBN) else layer.out_channels  # ty: ignore[invalid-return-type]
+    return layer.conv2.out_channels if isinstance(layer, _LightConvBN) else layer.out_channels
 
 
 def fvm_conv_bns(net: torch.nn.Module) -> int:
@@ -513,11 +506,11 @@ class _FvmIntraCL(torch.nn.Module):
         ):
             p = k // 2
             w = c.weight.float() + F.pad(v.weight.float(), (p, p, 0, 0)) + F.pad(q.weight.float(), (0, 0, p, p))
-            b = c.bias.float() + v.bias.float() + q.bias.float()  # ty: ignore[unresolved-attribute]
+            b = c.bias.float() + v.bias.float() + q.bias.float()
             self.convs.append((w.half().contiguous(memory_format=_CL), b.half(), (p, p)))
         s, t = _bn_scale_shift(block.bn, block.ret.weight)
         w = block.ret.weight.float() * s[:, None, None, None]
-        self.ret = (w.half().contiguous(memory_format=_CL), (block.ret.bias.float() * s + t).half())  # ty: ignore[unresolved-attribute]
+        self.ret = (w.half().contiguous(memory_format=_CL), (block.ret.bias.float() * s + t).half())
 
     def forward(self, x: torch.Tensor, out: torch.Tensor | None = None) -> torch.Tensor:
         """`x + relu(bn(ret(...)))`, into `out` (a channel slice) if given."""
@@ -542,11 +535,11 @@ class _FvmLKPAN(torch.nn.Module):
     @torch.no_grad()
     def __init__(self, neck: LKPAN) -> None:
         super().__init__()
-        self.ins = [_cl(c) for c in neck.ins_conv]  # ty: ignore[invalid-argument-type]
-        self.inp = [_cl(c) for c in neck.inp_conv]  # ty: ignore[invalid-argument-type]
-        self.head = [_cl(c) for c in neck.pan_head_conv]  # ty: ignore[invalid-argument-type]
-        self.lat = [_cl(c) for c in neck.pan_lat_conv]  # ty: ignore[invalid-argument-type]
-        self.incl = torch.nn.ModuleList(_FvmIntraCL(b) for b in neck.incl)  # ty: ignore[invalid-argument-type]
+        self.ins = [_cl(c) for c in neck.ins_conv]
+        self.inp = [_cl(c) for c in neck.inp_conv]
+        self.head = [_cl(c) for c in neck.pan_head_conv]
+        self.lat = [_cl(c) for c in neck.pan_lat_conv]
+        self.incl = torch.nn.ModuleList(_FvmIntraCL(b) for b in neck.incl)
 
     def forward(self, x: list[torch.Tensor]) -> torch.Tensor:
         def conv(x: torch.Tensor, w: torch.Tensor, res: torch.Tensor | None = None, stride: int = 1) -> torch.Tensor:
@@ -574,10 +567,10 @@ class _FvmLKPAN(torch.nn.Module):
 
 def _se_affine(ses: list[torch.nn.Module]) -> tuple[torch.Tensor, ...]:
     """`_SE`s side by side (block diagonal), float32: `1 + clamp(A relu(B m + b) + a, 0, 1)` on channel means `m`."""
-    w1 = torch.block_diag(*[se.conv1.weight.float().flatten(1).T for se in ses])  # ty: ignore[call-non-callable, unresolved-attribute]
-    w2 = torch.block_diag(*[se.conv2.weight.float().flatten(1).T * se.slope for se in ses])  # ty: ignore[call-non-callable, unresolved-attribute, unsupported-operator]
-    b1 = torch.cat([se.conv1.bias.float() for se in ses])  # ty: ignore[invalid-argument-type, unresolved-attribute]
-    return w1, b1, w2, torch.cat([se.conv2.bias.float() * se.slope + 0.5 for se in ses])  # ty: ignore[unresolved-attribute, unsupported-operator]
+    w1 = torch.block_diag(*[se.conv1.weight.float().flatten(1).T for se in ses])
+    w2 = torch.block_diag(*[se.conv2.weight.float().flatten(1).T * se.slope for se in ses])
+    b1 = torch.cat([se.conv1.bias.float() for se in ses])
+    return w1, b1, w2, torch.cat([se.conv2.bias.float() * se.slope + 0.5 for se in ses])
 
 
 def _se_scale(m: torch.Tensor, se: tuple[torch.Tensor, ...]) -> torch.Tensor:
@@ -605,18 +598,18 @@ class _FvmRSEFPN(torch.nn.Module):
         super().__init__()
         ws, bs = [], []
         for p, layer in zip(reversed(proj), reversed(neck.ins_conv), strict=True):  # top-down order: c5 first
-            w2 = layer.in_conv.weight.float().flatten(1)  # [k, m]  # ty: ignore[call-non-callable, unresolved-attribute]
-            ws.append(w2 @ p.weight.float().flatten(1))  # ty: ignore[call-non-callable]
-            bs.append(w2 @ p.bias.float())  # ty: ignore[unsupported-operator]
+            w2 = layer.in_conv.weight.float().flatten(1)  # [k, m]
+            ws.append(w2 @ p.weight.float().flatten(1))
+            bs.append(w2 @ p.bias.float())
         k = ws[0].shape[0]
         self.shapes = [w.shape[1] for w in ws]
         self.mean_w = torch.block_diag(*[w.T for w in ws])  # channel means of the inputs -> of the conv outputs
         self.w, self.b = torch.cat([w.flatten() for w in ws]), torch.cat(bs)
         self.rows = torch.cat([torch.arange(k).repeat_interleave(c) + i * k for i, c in enumerate(self.shapes)])
         self.rows = self.rows.to(self.w.device)
-        self.se_ins = _se_affine([layer.se_block for layer in reversed(neck.ins_conv)])  # ty: ignore[invalid-argument-type]
-        self.inp = [_cl(layer.in_conv) for layer in reversed(neck.inp_conv)]  # ty: ignore[invalid-argument-type]
-        self.se_inp = _se_affine([layer.se_block for layer in reversed(neck.inp_conv)])  # ty: ignore[invalid-argument-type]
+        self.se_ins = _se_affine([layer.se_block for layer in reversed(neck.ins_conv)])
+        self.inp = [_cl(layer.in_conv) for layer in reversed(neck.inp_conv)]
+        self.se_inp = _se_affine([layer.se_block for layer in reversed(neck.inp_conv)])
 
     def forward(self, x: list[torch.Tensor]) -> tuple[torch.Tensor, torch.Tensor]:
         """`[c2, c3, c4, c5]` -> (`cat([up(p5, 8), up(p4, 4), up(p3, 2), p2])` unscaled, its scales `[N, C]`)."""
@@ -636,9 +629,9 @@ class _FvmRSEFPN(torch.nn.Module):
                 conv_ops.conv_fused_into(c[i : i + 1], wi, bi, r, (0, 0), (1, 1), 0, y[i : i + 1])
             ys.append(y)
             off += k * ci
-        del res  # ty: ignore[possibly-unresolved-reference] - bound by the non-empty loop
+        del res
         q = self.inp[0].shape[0]
-        out = torch.empty((n, 4 * q, h, wd), dtype=y.dtype, device=y.device, memory_format=_CL)  # ty: ignore[possibly-unresolved-reference] - bound by the non-empty loop
+        out = torch.empty((n, 4 * q, h, wd), dtype=y.dtype, device=y.device, memory_format=_CL)
         conv = conv_ops.conv_fused
         ps = [conv(t, wc, None, None, (1, 1), (1, 1), 0) for t, wc in zip(ys[:-1], self.inp[:-1], strict=True)]
         ps.append(conv_ops.conv_fused_into(ys[-1], self.inp[-1], None, None, (1, 1), (1, 1), 0, out[:, 3 * q :]))
@@ -762,6 +755,25 @@ class _FvmDBHead(torch.nn.Module):
         return out
 
 
+def _pad_classes(head: torch.nn.Module) -> None:
+    """Pad the CTC classifier to a multiple of 8 classes: zero weights and a -inf bias (zero probability, never best).
+
+    `softmax_best` of the padded logits is that of the unpadded ones; cuBLAS takes its 16-byte aligned fp16 GEMM
+    instead of the align1 one (Orin, 2016 x 120 -> 18385 classes: 4.3 -> 2.5 ms per line batch).
+    """
+    fc = head.fc
+    k = fc.out_features
+    if k % 8 == 0:
+        return
+    pad = torch.nn.Linear(fc.in_features, k + -k % 8, device=fc.weight.device, dtype=fc.weight.dtype)
+    with torch.no_grad():
+        pad.weight.zero_()
+        pad.weight[:k] = fc.weight
+        pad.bias.fill_(float("-inf"))
+        pad.bias[:k] = fc.bias
+    head.fc = pad
+
+
 class Kernels(Portable):
     """Run the convolution blocks with fused CUDA kernels; the mobile networks' affine blocks folded (`fold_affine`).
 
@@ -780,10 +792,10 @@ class Kernels(Portable):
                 fvm_conv.load(ctx.device)
                 fvm_conv_bns(self.det)
                 fvm_conv_bns(self.rec)
-                self.det.backbone.stem.max_pool = self.rec.backbone.stem.max_pool = _fvm_same_max_pool2  # ty: ignore[invalid-assignment, unresolved-attribute]
-                self.rec.backbone.pool = _fvm_rec_pool  # ty: ignore[invalid-assignment]
-                self.det.neck = _FvmLKPAN(self.det.neck)  # ty: ignore[invalid-argument-type] - same call signature
-                self.det.head = _FvmDBHead(self.det.head)  # ty: ignore[invalid-argument-type]
+                self.det.backbone.stem.max_pool = self.rec.backbone.stem.max_pool = _fvm_same_max_pool2
+                self.rec.backbone.pool = _fvm_rec_pool
+                self.det.neck = _FvmLKPAN(self.det.neck)  # ty: ignore[invalid-assignment] - same call signature
+                self.det.head = _FvmDBHead(self.det.head)  # ty: ignore[invalid-assignment]
             prepare_generic(self.det, ctx.device)
             prepare_generic(self.rec, ctx.device)
         else:
@@ -795,13 +807,15 @@ class Kernels(Portable):
                 fvm_rep_layers(self.det)
                 fvm_rep_layers(self.rec)
                 bb = self.det.backbone
-                bb.conv1 = _ConvBNCL(bb.conv1)  # ty: ignore[invalid-argument-type, invalid-assignment, unresolved-attribute] - same call signature
+                bb.conv1 = _ConvBNCL(bb.conv1)  # ty: ignore[invalid-assignment] - same call signature
                 self._det_channels_last = True  # pages in the stem's layout (`_det_input`)
-                self.det.neck = _FvmRSEFPN(self.det.neck, bb.layer_list)  # ty: ignore[invalid-argument-type, unresolved-attribute]
-                bb.layer_list = torch.nn.ModuleList(torch.nn.Identity() for _ in bb.layer_list)  # ty: ignore[invalid-assignment, not-iterable, unresolved-attribute]
-                self.det.head = _FvmDBHead(self.det.head)  # ty: ignore[invalid-argument-type]
+                self.det.neck = _FvmRSEFPN(self.det.neck, bb.layer_list)  # ty: ignore[invalid-assignment]
+                bb.layer_list = torch.nn.ModuleList(torch.nn.Identity() for _ in bb.layer_list)
+                self.det.head = _FvmDBHead(self.det.head)  # ty: ignore[invalid-assignment]
         self.det_graphs = SmallShapeGraphs(super()._detect, pixels=_DETECTOR_GRAPH_PIXELS)
-        self.rec.head.logits = True  # the softmax and the greedy step in one pass (`_ctc_best`)  # ty: ignore[invalid-assignment]
+        self.rec.head.logits = True  # the softmax and the greedy step in one pass (`_ctc_best`)
+        if self.dtype == torch.float16 and ctx.device.type == "cuda":
+            _pad_classes(self.rec.head)
         self.rec_graphs = SmallShapeGraphs(super()._recognise, pixels=2**22)
 
     _levels = staticmethod(ocr_levels.levels)

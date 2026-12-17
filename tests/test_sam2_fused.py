@@ -7,7 +7,9 @@ import pytest
 import torch
 
 from fastforks import model_card
+from fastforks._core.preprocess import scale
 from fastforks.kernels import flash_hacc
+from fastforks.promptable_segmentation.models.sam2.fast import prepare
 from fastforks.promptable_segmentation.models.sam2.fused import _pool
 from fastforks.promptable_segmentation.models.sam2.model import _attention_math
 from fastforks.promptable_segmentation.models.sam2.net.transformer import Attention
@@ -33,3 +35,19 @@ def test_attention_math_matches_upstream(nq: int, nk: int, rate: int) -> None:
     q, k = torch.randn(3, nq, 32), torch.randn(3, nk, 32)
     with torch.inference_mode():
         assert torch.allclose(_attention_math(m, q, k, k + 1), m(q, k, k + 1), atol=1e-5)
+
+
+@pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.gpu)])
+@pytest.mark.parametrize(("h", "w"), [(31, 137), (129, 32), (64, 97), (27, 35)])
+def test_encoder_resize(h: int, w: int, device: str) -> None:
+    """SAM 2 and EdgeTAM must filter a shrinking axis, even if the other grows."""
+    if device == "cuda" and not torch.cuda.is_available():
+        pytest.skip("CUDA required")
+    io = model_card("sam2.1-hiera-tiny").variants[0].io
+    pixels = torch.rand((1, 3, h, w), generator=torch.Generator().manual_seed(7)).to(device)
+    size = 64
+    plain = device == "cuda" and max(h, w) <= size and torch.cuda.get_device_properties(device).is_integrated
+    expected = torch.nn.functional.interpolate(
+        pixels, (size, size), mode="bilinear", align_corners=False, antialias=not plain
+    )
+    torch.testing.assert_close(prepare(pixels, io, size), scale(expected, io), rtol=0, atol=0)

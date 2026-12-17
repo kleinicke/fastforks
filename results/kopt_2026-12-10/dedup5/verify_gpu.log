@@ -1,0 +1,16 @@
+== goldens sea-raft 00:19:59
+===================== 14 passed, 1236 deselected in 6.73s ======================
+== goldens flowseek 00:20:07
+====================== 6 passed, 1244 deselected in 6.89s ======================
+== goldens recover 00:20:15
+====================== 6 passed, 1244 deselected in 6.69s ======================
+== goldens raft and not stereo 00:20:23
+===================== 22 passed, 1228 deselected in 6.20s ======================
+== goldens megaflow 00:20:30
+===================== 2 passed, 1248 deselected in 14.28s ======================
+== goldens memflow 00:20:46
+====================== 6 passed, 1244 deselected in 4.52s ======================
+== gpu unit tests 00:20:51
+================= 41 passed, 3 skipped, 55 deselected in 8.52s =================
+============================== 6 passed in 2.14s ===============================
+== done 00:21:04

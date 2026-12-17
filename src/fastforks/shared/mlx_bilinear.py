@@ -2,40 +2,22 @@
 
 from __future__ import annotations
 
-import functools
-
 import numpy as np
 
 from fastforks._core.mlx import metal_kernel, mx
+from fastforks.shared.torch_cpu_np import linear_matrix, linear_taps
 
 __all__ = ["resize", "resize_pixels"]
-
-
-@functools.cache
-def _taps(n_in: int, n_out: int, *, align_corners: bool) -> np.ndarray:
-    """The `[n_out, n_in]` matrix of torch's bilinear resize along one axis."""
-    if align_corners:
-        src = np.arange(n_out, dtype=np.float64) * ((n_in - 1) / (n_out - 1) if n_out > 1 else 0.0)
-    else:
-        src = np.maximum((np.arange(n_out, dtype=np.float64) + 0.5) * n_in / n_out - 0.5, 0.0)
-    i0 = np.minimum(src.astype(np.int64), n_in - 1)
-    i1 = np.minimum(i0 + 1, n_in - 1)
-    w1 = src - i0
-    m = np.zeros((n_out, n_in), np.float32)
-    rows = np.arange(n_out)
-    np.add.at(m, (rows, i0), (1 - w1).astype(np.float32))
-    np.add.at(m, (rows, i1), w1.astype(np.float32))
-    return m
 
 
 def resize(x: mx.array, size: tuple[int, int], *, align_corners: bool = False) -> mx.array:
     """`F.interpolate(mode="bilinear")` of the NHWC map `x` to `size`, as one matrix product per axis."""
     n, h, w, c = x.shape
     if w != size[1]:
-        m = mx.array(_taps(w, size[1], align_corners=align_corners)).astype(x.dtype)
+        m = mx.array(linear_matrix(w, size[1], align_corners=align_corners)).astype(x.dtype)
         x = mx.matmul(m, x.reshape(n * h, w, c)).reshape(n, h, size[1], c)
     if h != size[0]:
-        m = mx.array(_taps(h, size[0], align_corners=align_corners)).astype(x.dtype)
+        m = mx.array(linear_matrix(h, size[0], align_corners=align_corners)).astype(x.dtype)
         x = mx.matmul(m, x.reshape(n, h, size[1] * c)).reshape(n, size[0], size[1], c)
     return x
 
@@ -63,12 +45,9 @@ _PIXELS = metal_kernel(
 
 
 def _two_taps(n_in: int, n_out: int) -> tuple[mx.array, mx.array]:
-    """The non-zeros of `_taps` (`align_corners=False`): source indices `[2, n_out]` and their float32 weights."""
-    src = np.maximum((np.arange(n_out, dtype=np.float64) + 0.5) * n_in / n_out - 0.5, 0.0)
-    i0 = np.minimum(src.astype(np.int64), n_in - 1)
-    i1 = np.minimum(i0 + 1, n_in - 1)
-    w0, w1 = (1 - (src - i0)).astype(np.float32), (src - i0).astype(np.float32)
-    edge = i0 == i1  # past the last sample: both weights on it, as `_taps` adds them
+    """The non-zeros of `linear_matrix` (`align_corners=False`): source indices `[2, n_out]`, float32 weights."""
+    (i0, i1), (w0, w1) = linear_taps(n_in, n_out)
+    edge = i0 == i1  # past the last sample: both weights on it, as `linear_matrix` adds them
     w0, w1 = np.where(edge, w0 + w1, w0), np.where(edge, np.float32(0), w1)
     return mx.array(np.stack([i0, i1]).astype(np.uint32)), mx.array(np.stack([w0, w1]))
 

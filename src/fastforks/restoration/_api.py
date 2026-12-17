@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import functools
+import itertools
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -28,7 +29,7 @@ from fastforks._core.preprocess import scale_host
 from fastforks.restoration._runner import Crop, crop, scale
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Iterator, Mapping
 
     import torch
 
@@ -216,6 +217,10 @@ class RestorationModel(core.Model):
 
     def _pass(self, x: torch.Tensor) -> torch.Tensor:
         """Scale, pad, run, crop, check and clamp one image or tile."""
+        padded, finish = self._prepare_pass(x)
+        return self._runner.run_with_post(padded, finish)
+
+    def _prepare_pass(self, x: torch.Tensor) -> tuple[torch.Tensor, Callable[[torch.Tensor], torch.Tensor]]:
         r, s = self._runner, self._runner.scale
         b, _, h, w = x.shape
         padded, region = r.pad(_scale(x, self.variant.io))
@@ -229,7 +234,7 @@ class RestorationModel(core.Model):
                 return np.clip(out.astype(np.float32, copy=False), 0, 1)
             return torch.clamp(out, *_unit_bounds(out.device))  # float32 bounds: cast and clamp in one pass
 
-        return r.run_with_post(padded, finish)
+        return padded, finish
 
     def _tiled_host(self, x: np.ndarray, tile: int) -> np.ndarray:
         """`_run`'s tiles on NumPy arrays: the same blend, no torch."""
@@ -256,15 +261,34 @@ class RestorationModel(core.Model):
             return {"image": self._tiled_host(x, tile)}  # ty: ignore[invalid-argument-type, invalid-return-type] - an array runner: NumPy where the base is torch-typed
         out = torch.zeros(b, 3, h * s, w * s, device=x.device)
         weight = torch.zeros(1, 1, h * s, w * s, device=x.device)
-        for top in _starts(h, tile):
-            for left in _starts(w, tile):
-                th, tw = min(tile, h - top), min(tile, w - left)
-                y = self._pass(x[..., top : top + th, left : left + tw])
-                m = _ramp(th * s, OVERLAP * s, x.device)[:, None] * _ramp(tw * s, OVERLAP * s, x.device)[None, :]
-                out[..., top * s : (top + th) * s, left * s : (left + tw) * s] += y * m
-                weight[..., top * s : (top + th) * s, left * s : (left + tw) * s] += m
-                del y, m
+        for top, left, y in self._tiles(x, tile):
+            th, tw = y.shape[-2:]
+            m = _ramp(th, OVERLAP * s, x.device)[:, None] * _ramp(tw, OVERLAP * s, x.device)[None, :]
+            out[..., top * s : top * s + th, left * s : left * s + tw] += y * m
+            weight[..., top * s : top * s + th, left * s : left * s + tw] += m
+            del y, m
         return {"image": out.div_(weight).clamp_(0, 1)}
+
+    def _tiles(self, x: torch.Tensor, tile: int) -> Iterator[tuple[int, int, torch.Tensor]]:
+        """Share work across adjacent tiles without changing their shapes or the blending order."""
+        b, _, h, w = x.shape
+        positions = itertools.product(_starts(h, tile), _starts(w, tile))
+        r = self._runner
+        # A multi-image batch already shares the upload at each tile position.
+        count = r.tile_batch if b == 1 else 1
+        if r.batch_pixels and count > 1:
+            count = min(count, max(1, r.batch_pixels // (min(tile, h) * min(tile, w))))
+        if count == 1:
+            for i, j in positions:
+                yield i, j, self._pass(x[..., i : i + tile, j : j + tile])
+            return
+        while group := list(itertools.islice(positions, count)):
+            tiles, posts = zip(*(self._prepare_pass(x[..., i : i + tile, j : j + tile]) for i, j in group), strict=True)
+            outputs = r.run_tiles(list(tiles))
+            for (i, j), post, output in zip(group, posts, outputs, strict=True):
+                yield i, j, post(output)
+                del output
+            del outputs, tiles, posts
 
 
 def _cat_channels(parts: list[torch.Tensor]) -> torch.Tensor:

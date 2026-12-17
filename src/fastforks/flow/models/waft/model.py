@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+from functools import partial
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
@@ -81,7 +82,7 @@ class Kernels(Runner):
     def __init__(self, ctx: Context) -> None:
         """Build the network and prepare it for the kernels."""
         super().__init__(ctx)
-        from .kernels.inference import forward_kernels, graph_pixels, prepare_kernels  # noqa: PLC0415 - needs the kernel libraries
+        from .kernels.inference import adjacent, forward_kernels, graph_pixels, prepare_kernels  # noqa: PLC0415 - needs the kernel libraries
 
         self.net = _net()
         sd = ctx.state_dict()
@@ -90,6 +91,7 @@ class Kernels(Runner):
         self.net.eval().to(ctx.device)
         prepare_kernels(self.net, ctx.device)
         self._forward = forward_kernels
+        self.adjacent = partial(adjacent, self.net, ctx.params.iters)
         self._graphs = SmallShapeGraphs(
             self._flow,
             pixels=self._GRAPH_PIXELS,

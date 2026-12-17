@@ -65,7 +65,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["rfdetr_input", "fastbb"]
+kernels = ["rfdetr_input", "fastbb", "torch_ln"]
 
 [output]
 label_set = "coco-keypoints-17"

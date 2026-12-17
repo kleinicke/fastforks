@@ -19,7 +19,7 @@ import numpy as np
 
 from fastforks._core.mlx import attention, mx, tuning
 from fastforks.kernels.graph_mlx.ops import auto_layer_norm
-from fastforks.shared.mlx_vit import rotate
+from fastforks.shared.mlx_vit import norm_rope_qkv
 
 from .params import EPS, FREQ, GRID, HEAD, LN_EPS, PATCH, THETA, Config, half_perm
 
@@ -161,11 +161,9 @@ def _rms(x: mx.array, a: mx.array | None) -> mx.array:
 def _block(w: dict[str, mx.array], x: mx.array, cos: mx.array, sin: mx.array, heads: int) -> mx.array:
     """One block of one step (`net.block`); `w`: this step's slices."""
     b, n, c = x.shape
-    qkv = mx.addmm(w["qkv.b"], _rms(x, w["a1"]), w["qkv.w"]).reshape(b, n, 3, heads, HEAD).transpose(2, 0, 3, 1, 4)
-    qk = qkv[:2].astype(mx.float32)
-    qk = qk * mx.rsqrt(mx.mean(qk * qk, axis=-1, keepdims=True) + EPS) * w["qkn"]
-    qk = rotate(qk, cos, sin).astype(x.dtype)
-    o = attention(qk[0], qk[1], qkv[2], scale=HEAD**-0.5).transpose(0, 2, 1, 3).reshape(b, n, c)
+    packed = mx.addmm(w["qkv.b"], _rms(x, w["a1"]), w["qkv.w"])
+    q, k, v = norm_rope_qkv(packed, cos, sin, heads, (w["qkn"].reshape(2, HEAD), None), EPS, rms=True)
+    o = attention(q, k, v, scale=HEAD**-0.5).transpose(0, 2, 1, 3).reshape(b, n, c)
     x = x + mx.addmm(w["proj.b"], o, w["proj.w"]) * w["g1"]
     g, u = mx.split(mx.addmm(w["b12"], _rms(x, w["a2"]), w["w12"]), 2, axis=-1)
     return x + mx.addmm(w["b3"], (g * mx.sigmoid(g)) * u, w["w3"]) * w["g2"]

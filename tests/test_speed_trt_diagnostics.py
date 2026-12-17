@@ -1,8 +1,12 @@
 """TensorRT speed rows must retain numerical diagnostics for every output."""
 
+import json
+from pathlib import Path
+
 import pytest
 import torch
 
+import speed_check
 from fastforks._core import export
 from speed_check import trt_output_diagnostics
 
@@ -24,3 +28,90 @@ def test_trt_diagnostics(monkeypatch):
         trt_output_diagnostics(model, (x,), {**actual, "value": torch.tensor([float("nan"), 2.0])})
     with pytest.raises(ValueError, match="names"):
         trt_output_diagnostics(model, (x,), {"wrong": x})
+
+
+def test_trt_releases_eager_before_build_and_counts_engine_once(tmp_path, monkeypatch):
+    class Eager:
+        def module(self):
+            return lambda x: {"out": x + 1}
+
+        def example_inputs(self, h, w, batch):
+            return (torch.ones(batch, 3, h, w),)
+
+        def export_onnx(self, path, *_args, **_kwargs):
+            return path
+
+    class Engine:
+        def __init__(self, _path):
+            pass
+
+        def run(self, x):
+            return {"out": x + 1}
+
+        def __call__(self, x):
+            return self.run(x)
+
+    model = Eager()
+    calls = [("3x4", model.module, None)]
+
+    def build(_onnx, path):
+        assert (_onnx.parent / "reference.pt").exists()
+        path.touch()
+        return path
+
+    def measure(call):
+        assert call()["out"].shape == (1, 3, 3, 4)
+        return {"peak_alloc_mb": 10, "peak_reserved_mb": 30, "peak_first_alloc_mb": 9, "peak_first_reserved_mb": 18}
+
+    monkeypatch.setattr(export, "output_names", lambda _model, _module, result: list(result))
+    monkeypatch.setattr(export, "build_tensorrt", build)
+    monkeypatch.setattr(export, "TensorRTEngine", Engine)
+    monkeypatch.setattr(speed_check, "measure", measure)
+    monkeypatch.setattr(speed_check, "_net_input", lambda *_args: (1, 3, 4))
+    monkeypatch.setattr(speed_check, "_sync", lambda: None)
+    monkeypatch.setattr(torch.cuda, "empty_cache", lambda: None)
+    monkeypatch.setattr(torch.cuda, "memory_allocated", lambda: 5 << 20)
+    # Free device memory falls by 120 MiB. The PyTorch pool accounts for 20 of those.
+    free, reserved = iter([1000, 880]), iter([10, 30])
+    monkeypatch.setattr(torch.cuda, "mem_get_info", lambda: (next(free) << 20, 2000 << 20))
+    monkeypatch.setattr(torch.cuda, "memory_reserved", lambda: next(reserved) << 20)
+    out = tmp_path / "engine.jsonl"
+    spec = {"task": "depth", "mode": "tensorrt", "inputs": [{"label": "3x4"}]}
+    spec.update(out=str(out), trt_dir=str(tmp_path))
+    speed_check.trt_step(model, spec, {}, calls, out)
+    assert not out.exists()
+    load = torch.load
+    monkeypatch.setattr(torch, "load", lambda path, **_kw: load(path, map_location="cpu", weights_only=True))
+    speed_check._trt_engine(spec)
+    row = json.loads(out.read_text())
+    assert row["numeric_check"]["outputs"]["out"]["max_abs"] == 0
+    assert row["pre_engine_alloc_mb"] == 5
+    assert row["device_mb"] == 100
+    assert row["peak_alloc_mb"] == 110
+    assert row["peak_reserved_mb"] == 130
+    assert row["peak_first_alloc_mb"] == 109
+    assert row["peak_first_reserved_mb"] == 118
+    assert row["torch_peak_reserved_mb"] == 30
+
+
+@pytest.mark.parametrize("succeed", [True, False])
+def test_trt_export_and_timing_use_separate_workers(monkeypatch, *, succeed: bool):
+    calls = []
+
+    def run(cmd, *, env, timeout, check):
+        stage = json.loads(cmd[-1])
+        assert cmd[:-1] == ["lock", "python", "worker"]
+        assert 0 < timeout <= 50
+        calls.append(stage)
+        if succeed:
+            (Path(stage["trt_dir"]) / "job.json").touch()
+        return speed_check.subprocess.CompletedProcess(cmd, 0)
+
+    monkeypatch.setattr(speed_check.subprocess, "run", run)
+    spec = {"mode": "tensorrt", "side": "lib"}
+    assert speed_check._run_worker(spec, ["lock", "python", "worker", json.dumps(spec)], {}, 50) == 0
+    assert len(calls) == 1 + int(succeed)
+    assert "trt_engine" not in calls[0]
+    assert not Path(calls[0]["trt_dir"]).exists()
+    if succeed:
+        assert calls[1] == calls[0] | {"trt_engine": True}

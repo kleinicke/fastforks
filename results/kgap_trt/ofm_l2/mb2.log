@@ -1,0 +1,5 @@
+## mb2 dae1c2279 2026-12-07 10:42:31
+input 0: fp32acc 10.34 ms (labels vs model differing 0) | fp16acc 9.97 ms label flips 0/2073600 max|score d| 0.00391
+input 1: fp32acc 10.34 ms (labels vs model differing 0) | fp16acc 9.98 ms label flips 0/2073600 max|score d| 0.00293
+input 2: fp32acc 10.35 ms (labels vs model differing 0) | fp16acc 9.97 ms label flips 0/2073600 max|score d| 0.00293
+NVIDIA GeForce RTX 5060 Ti 2.14.1+cu130

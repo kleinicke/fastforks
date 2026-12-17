@@ -43,6 +43,7 @@ from typing import TYPE_CHECKING, Any, Generic, Literal, TypeAlias, TypeVar, cas
 import numpy as np
 
 from fastforks._core import arrays
+from fastforks._core.compat import add_note
 from fastforks._core.errors import FastforksError, InputError
 from fastforks._core.lazy import lazy
 
@@ -466,7 +467,7 @@ class _Engine:
                     self.tickets.release()
                     return
                 except Exception as e:  # noqa: BLE001 - the source's error surfaces at its position
-                    e.add_note(f"while reading input {index} of run_many")
+                    add_note(e, f"while reading input {index} of run_many")
                     out.set_exception(e)
                     self._append(out)
                     return
@@ -676,7 +677,7 @@ class _Engine:
             rec.out.set_exception(e)
 
     def _name(self, rec: _Record, e: BaseException) -> None:
-        e.add_note(f"while processing {self.describe(rec.index, rec.item)}")
+        add_note(e, f"while processing {self.describe(rec.index, rec.item)}")
 
     def _item_error(self, rec: _Record, e: Exception) -> None:
         if self.on_error == "skip" and isinstance(e, (InputError, OSError)):

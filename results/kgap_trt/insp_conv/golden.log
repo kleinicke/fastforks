@@ -1,0 +1,60 @@
+## q163 goldens check
+tests/test_golden.py::test_gpu[inspyrenet-fast@1-portable] PASSED        [ 25%]
+tests/test_golden.py::test_gpu[inspyrenet-fast@1-kernels] PASSED         [ 50%]
+tests/test_golden.py::test_gpu[inspyrenet@1-portable] PASSED             [ 75%]
+tests/test_golden.py::test_gpu[inspyrenet@1-kernels] FAILED              [100%]
+=================================== FAILURES ===================================
+FAILED tests/test_golden.py::test_gpu[inspyrenet@1-kernels] - UserWarning: Co...
+================= 1 failed, 3 passed, 3456 deselected in 4.08s =================
+## q163 goldens record
+tests/test_golden.py::test_gpu[inspyrenet-fast@1-portable] PASSED        [ 25%]
+tests/test_golden.py::test_gpu[inspyrenet-fast@1-kernels] PASSED         [ 50%]
+tests/test_golden.py::test_gpu[inspyrenet@1-portable] PASSED             [ 75%]
+tests/test_golden.py::test_gpu[inspyrenet@1-kernels] FAILED              [100%]
+=================================== FAILURES ===================================
+FAILED tests/test_golden.py::test_gpu[inspyrenet@1-kernels] - UserWarning: Co...
+================= 1 failed, 3 passed, 3456 deselected in 4.09s =================
+## q163 goldens after
+tests/test_golden.py::test_gpu[inspyrenet-fast@1-portable] PASSED        [ 25%]
+tests/test_golden.py::test_gpu[inspyrenet-fast@1-kernels] PASSED         [ 50%]
+tests/test_golden.py::test_gpu[inspyrenet@1-portable] PASSED             [ 75%]
+tests/test_golden.py::test_gpu[inspyrenet@1-kernels] FAILED              [100%]
+=================================== FAILURES ===================================
+FAILED tests/test_golden.py::test_gpu[inspyrenet@1-kernels] - UserWarning: Co...
+================= 1 failed, 3 passed, 3456 deselected in 4.07s =================
+## q164 goldens check
+tests/test_golden.py::test_gpu[inspyrenet-fast@1-portable] PASSED        [ 25%]
+tests/test_golden.py::test_gpu[inspyrenet-fast@1-kernels] PASSED         [ 50%]
+tests/test_golden.py::test_gpu[inspyrenet@1-portable] PASSED             [ 75%]
+tests/test_golden.py::test_gpu[inspyrenet@1-kernels] FAILED              [100%]
+=================================== FAILURES ===================================
+E       AssertionError: inspyrenet@1: launched undeclared kernel libraries: ['cudnn_hacc']
+tests/test_golden.py:805: AssertionError
+FAILED tests/test_golden.py::test_gpu[inspyrenet@1-kernels] - AssertionError:...
+================= 1 failed, 3 passed, 3456 deselected in 4.40s =================
+## q164 goldens record
+tests/test_golden.py::test_gpu[inspyrenet-fast@1-portable] PASSED        [ 25%]
+tests/test_golden.py::test_gpu[inspyrenet-fast@1-kernels] PASSED         [ 50%]
+tests/test_golden.py::test_gpu[inspyrenet@1-portable] PASSED             [ 75%]
+tests/test_golden.py::test_gpu[inspyrenet@1-kernels] FAILED              [100%]
+=================================== FAILURES ===================================
+E       AssertionError: inspyrenet@1: launched undeclared kernel libraries: ['cudnn_hacc']
+tests/test_golden.py:805: AssertionError
+FAILED tests/test_golden.py::test_gpu[inspyrenet@1-kernels] - AssertionError:...
+================= 1 failed, 3 passed, 3456 deselected in 4.06s =================
+## q164 goldens after
+tests/test_golden.py::test_gpu[inspyrenet-fast@1-portable] PASSED        [ 25%]
+tests/test_golden.py::test_gpu[inspyrenet-fast@1-kernels] PASSED         [ 50%]
+tests/test_golden.py::test_gpu[inspyrenet@1-portable] PASSED             [ 75%]
+tests/test_golden.py::test_gpu[inspyrenet@1-kernels] FAILED              [100%]
+=================================== FAILURES ===================================
+E       AssertionError: inspyrenet@1: launched undeclared kernel libraries: ['cudnn_hacc']
+tests/test_golden.py:805: AssertionError
+FAILED tests/test_golden.py::test_gpu[inspyrenet@1-kernels] - AssertionError:...
+================= 1 failed, 3 passed, 3456 deselected in 4.06s =================
+## q165 goldens check
+tests/test_golden.py::test_gpu[inspyrenet-fast@1-portable] PASSED        [ 25%]
+tests/test_golden.py::test_gpu[inspyrenet-fast@1-kernels] PASSED         [ 50%]
+tests/test_golden.py::test_gpu[inspyrenet@1-portable] PASSED             [ 75%]
+tests/test_golden.py::test_gpu[inspyrenet@1-kernels] PASSED              [100%]
+====================== 4 passed, 3456 deselected in 4.01s ======================

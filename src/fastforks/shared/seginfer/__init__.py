@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import functools
 import re
 import sys
 from typing import TYPE_CHECKING
@@ -258,6 +259,23 @@ def _fused(scores: torch.Tensor, sizes: Sequence[Sequence[int]]) -> bool:
 _PIX_ARGMAX = {1}
 
 
+@functools.cache
+def _prune(device: torch.device) -> bool:
+    """Exact class pruning before the argmax (`up_prune_*`): integrated GPUs, where the full pass is ALU-bound.
+
+    measured: Orin, SegFormer-b0 150 fp16 classes 128 x 228 -> 512 x 910 -> 720 x 1280: 2.37 vs 11.0 ms.
+    """
+    return torch.cuda.get_device_properties(device).is_integrated
+
+
+# measured: output pixels per source pixel below which the pruning loses (Orin Nano, 150 fp16 classes, same labels).
+# The pruning pass costs per source cell and pays off with peaked scores: SegFormer-b0 logits end to end 480 x 640 (14x)
+# 21.4 vs 27.0 ms without it, 720 x 1280 (32x) and 1080 x 1920 (71x) equal; EoMT-L's summed query probabilities
+# (flat, many near-equal classes) at its own 4x (512 x 1024 -> 1024 x 2048) 91.9 vs 20.2 ms, pooled to 16x 23.7 vs
+# 17.4, to 64x 6.7 vs 15.2 ms
+_PRUNE_MIN_UPSCALE = 8
+
+
 def _launch(scores: torch.Tensor, sizes: Sequence[Sequence[int]], *, argmax: bool) -> torch.Tensor:
     from fastforks.kernels import seg_up  # noqa: PLC0415 - kernels backend only
 
@@ -271,6 +289,15 @@ def _launch(scores: torch.Tensor, sizes: Sequence[Sequence[int]], *, argmax: boo
     args = (scores, out, b, c, h, w, m, n, oh, ow, len(sizes), *scores.stride())
     sb, _, sy, sx = scores.stride()
     pairs = scores.stride(1) == 1 and (sb | sy | sx) % 2 == 0 and scores.data_ptr() % (2 * scores.element_size()) == 0
+    prune = argmax and c > seg_up.PRUNE_K and oh * ow >= _PRUNE_MIN_UPSCALE * h * w and _prune(scores.device)
+    lib = seg_up.load(scores.device)
+    if prune and {"up_prune_" + dt, "up_argmax_c" + dt} <= lib.symbols:  # candidates per source cell, then their argmax
+        cand = torch.empty((b * h * w, seg_up.PRUNE_K + 1), device=scores.device, dtype=torch.int16)
+        lib.launch(
+            "up_prune_" + dt, *kernels.linear(b * h * w * 32), scores, cand, b, c, h, w, len(sizes), *scores.stride()
+        )
+        lib.launch("up_argmax_c" + dt, *kernels.linear(b * oh * ow), scores, out, cand, *args[2:])
+        return out
     if not argmax:  # one thread per pixel
         grid = kernels.linear(b * oh * ow)
         name = "up_" + dt
@@ -283,7 +310,7 @@ def _launch(scores: torch.Tensor, sizes: Sequence[Sequence[int]], *, argmax: boo
     else:  # one 256-thread block per 32 x 8 output tile (seg_up.cu)
         grid = kernels.linear(b * -(-oh // 8) * -(-ow // 32) * 256)
         name = "up_argmax_" + dt
-    seg_up.load(scores.device).launch(name, *grid, *args)
+    lib.launch(name, *grid, *args)
     return out
 
 

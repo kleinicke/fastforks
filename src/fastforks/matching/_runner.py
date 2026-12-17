@@ -21,7 +21,7 @@ float32, batching, locking and the device guard.
 from __future__ import annotations
 
 import abc
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple
 
 from fastforks._core import runner as core
 from fastforks._core.preprocess import scale
@@ -31,6 +31,7 @@ if TYPE_CHECKING:
     import torch
 
     from fastforks._core.runner import Forward
+    from fastforks.matching._pairs import PairCache
 
 __all__ = ["Context", "Forward", "NoParams", "Runner", "scale"]
 
@@ -80,6 +81,18 @@ class Runner(core.Runner):
         """`__call__(image1, image2)`, bit-identical, from the two images' `describe` results."""
         raise NotImplementedError
 
+    @core.host
+    def match_cached(
+        self,
+        image1: torch.Tensor,
+        image2: torch.Tensor,
+        described: tuple[Any, Any],
+        cache: PairCache,  # noqa: ARG002 - optional stages
+        pair: tuple[int, int],  # noqa: ARG002 - optional stages
+    ) -> dict[str, torch.Tensor]:
+        """Match a pair, optionally reusing additional per-image stages in the same budget."""
+        return self.match(image1, image2, described)
+
     matches_many = False
     """Whether `match_many` is implemented: `match_pairs` then matches `_AT_ONCE_WINDOW` pairs per call with it."""
 
@@ -97,3 +110,27 @@ class Runner(core.Runner):
             NotImplementedError: The backend has no exportable module.
         """
         return super().module()
+
+
+class ImageGeometry(NamedTuple):
+    """The metadata needed to map sparse features back to pixels, without retaining image storage."""
+
+    shape: torch.Size
+    device: torch.device
+    dtype: torch.dtype
+
+
+class FeatureMatcher(Runner):
+    """Sparse matching where the second stage needs only per-image features and input geometry."""
+
+    net: Any
+    match_reads_images = False
+
+    def describe(self, image: torch.Tensor) -> tuple[ImageGeometry, Any]:
+        """Keep the original coordinate frame alongside the runner's features for the pair cache."""
+        return ImageGeometry(image.shape, image.device, image.dtype), self.net.describe(image)
+
+    def match(self, image1: torch.Tensor, image2: torch.Tensor, described: tuple[Any, Any]) -> dict[str, torch.Tensor]:  # noqa: ARG002
+        """Match cached features, including when neither source image was decoded for this pair."""
+        (geometry1, d1), (geometry2, d2) = described
+        return self.net.match(geometry1, geometry2, d1, d2)

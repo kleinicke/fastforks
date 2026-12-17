@@ -28,6 +28,7 @@ the image embedding(s), named by the `Forward`'s `output_names` (`image_embeddin
 from __future__ import annotations
 
 import abc
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar
 
 import numpy as np
@@ -38,7 +39,7 @@ from fastforks._core.preprocess import scale
 from fastforks._core.runner import Context, NoParams
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
 
     import torch
 
@@ -75,6 +76,18 @@ def bounded_binary_masks(
     return masks
 
 
+@dataclass(frozen=True)
+class StoredVideoFrames:
+    """Load one host-backed feature tensor on the caller's prefetch stream."""
+
+    features: tuple[torch.Tensor, ...]
+    device: torch.device
+
+    def __call__(self, index: int) -> torch.Tensor:
+        """Return frame-indexed features on the model device."""
+        return self.features[index].to(self.device, non_blocking=True)
+
+
 class Runner(core.Runner):
     """One backend of a promptable segmentation family.
 
@@ -90,11 +103,16 @@ class Runner(core.Runner):
             tracker, while its image prompts are concepts).
     """
 
+    # Families declare how mask logits map to image coordinates.
+    mask_resize_pixels: ClassVar[int] = _MASK_RESIZE_PIXELS
     prompts: ClassVar[frozenset[str]] = frozenset({"points", "boxes", "masks"})
     mask_size: ClassVar[tuple[int, int]] = (256, 256)
     low_res_clamp: ClassVar[float | None] = None
     compiled_methods: ClassVar[tuple[str, ...]] = ("embed", "predict")
-    video: ClassVar[bool] = False
+    text_video: bool = False
+    video_embeddings: bool = False
+    video: bool = False
+    compact_video_masks: ClassVar[bool] = False  # host array runner accepts boolean frame-zero masks
     video_prompts: ClassVar[frozenset[str] | None] = None
 
     @classmethod
@@ -116,6 +134,10 @@ class Runner(core.Runner):
         Returns:
             Named feature tensors (opaque to the core; handed back to `predict` unchanged).
         """
+
+    def embed_for_prompts(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
+        """Prepare features for repeated prompts on the same image."""
+        return self.embed(image)
 
     @abc.abstractmethod
     def predict(  # noqa: PLR0913 - one argument per prompt kind
@@ -143,6 +165,18 @@ class Runner(core.Runner):
         Returns:
             `{"pred_masks": [P, M, h, w], "iou_scores": [P, M]}` (any float dtype).
         """
+
+    def embed_video(
+        self, frames: Callable[[int], torch.Tensor], n_frames: int, *, text: bool
+    ) -> tuple[torch.Tensor, ...]:
+        """Encode a clip into host-backed visual features under the requested prompt preprocessing."""
+        raise NotImplementedError
+
+    def track_concept(
+        self, frames: Callable[[int], torch.Tensor], n_frames: int, size: tuple[int, int], text: str, max_objects: int
+    ) -> Iterator[dict[str, torch.Tensor]]:
+        """Yield confirmed text-prompted instances per frame in presentation order."""
+        raise NotImplementedError
 
     def segment_concept(
         self,
@@ -221,6 +255,14 @@ class Runner(core.Runner):
         msg = f"{type(self).__name__} takes no reference prompts"
         raise NotImplementedError(msg)
 
+    def track_tensor_masks(
+        self, frames: Callable[[int], torch.Tensor], n_frames: int, size: tuple[int, int], masks: torch.Tensor
+    ) -> dict[str, torch.Tensor]:
+        """Transfer frame-zero mask prompts from their input device and start the tensor tracker."""
+        return self.track(
+            frames, n_frames, size, points=None, labels=None, boxes=None, masks=masks.to(self.ctx.device).ne(0)
+        )
+
     def track(  # noqa: PLR0913 - one argument per prompt kind
         self,
         frames: Callable[[int], torch.Tensor],
@@ -242,7 +284,8 @@ class Runner(core.Runner):
             points: As `predict`, on frame 0.
             labels: As `predict`.
             boxes: As `predict`.
-            masks: `[P, H, W]` float32 binary masks on frame 0 (instead of points / boxes), or `None`.
+            masks: `[P, H, W]` binary masks on frame 0, or `None`. Tensor runners receive bool, host runners
+                receive float32 unless they enable `compact_video_masks`.
 
         Returns:
             `{"masks": [T, P, H, W] bool, "pred_masks": [T, P, h, w], "object_score_logits": [T, P]}` on the CPU,
@@ -260,4 +303,4 @@ class Runner(core.Runner):
 
     def binary_masks(self, pred_masks: torch.Tensor, size: tuple[int, int]) -> torch.Tensor:
         """Upsample in the family's coordinate system and apply its zero foreground threshold."""
-        return bounded_binary_masks(pred_masks, size, self.upsample, _MASK_RESIZE_PIXELS)
+        return bounded_binary_masks(pred_masks, size, self.upsample, self.mask_resize_pixels)

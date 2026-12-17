@@ -9,90 +9,20 @@
   the same head dim so the flash kernel takes it), never materialising the N x N attention matrix; without flash
   (Windows) the blocks run SDPA with a chunked dense bias mask instead (`shared.sam_attention`: faster than cuDNN or
   the efficient backend on the augmented form). The neck's `LayerNorm2d`s run channels-last through `F.layer_norm`
-  (float32 statistics for float16 activations).
+  (float32 statistics for float16 activations). `encode_early` also returns the first global-attention block's output
+  (HQ-SAM's early feature).
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
-import numpy as np
 import torch
 import torch.nn.functional as F
-from PIL import Image
 
-from fastforks.promptable_segmentation._runner import scale
-from fastforks.shared.sam_attention import attend
+from fastforks.shared.sam_attention import Rel, attention, onehot_keys, window_partition, window_unpartition
 
 from .net.image_encoder import get_rel_pos
-
-if TYPE_CHECKING:
-    from fastforks._core.cards import Io
-
-
-def preprocess_shape(h: int, w: int, long_side: int) -> tuple[int, int]:
-    """Upstream `ResizeLongestSide.get_preprocess_shape`: `(h, w)` scaled so the longer side is `long_side`."""
-    s = long_side / max(h, w)
-    return int(h * s + 0.5), int(w * s + 0.5)
-
-
-def pil_bilinear(x: torch.Tensor, size: tuple[int, int]) -> torch.Tensor:
-    """PIL `BILINEAR` resize of a float `[B, C, H, W]` 0..255 tensor (horizontal pass, round, vertical pass, round)."""
-    (h, w), (nh, nw) = x.shape[-2:], size
-    if nw != w:
-        x = F.interpolate(x, (h, nw), mode="bilinear", align_corners=False, antialias=True).round_().clamp_(0, 255)
-    if nh != h:
-        x = F.interpolate(x, (nh, nw), mode="bilinear", align_corners=False, antialias=True).round_().clamp_(0, 255)
-    return x
-
-
-def _pil_resize(x: torch.Tensor, size: tuple[int, int]) -> torch.Tensor:
-    """PIL itself (CPU, bit-exact with upstream), on a float `[1, 3, H, W]` 0..255 tensor."""
-    arr = x[0].permute(1, 2, 0).to(torch.uint8).numpy()
-    out = np.asarray(Image.fromarray(arr).resize(size[::-1], Image.Resampling.BILINEAR))
-    return torch.from_numpy(out.copy()).permute(2, 0, 1)[None].float()
-
-
-def prepare(image: torch.Tensor, io: Io, long_side: int, *, exact: bool) -> torch.Tensor:
-    """`[1, 3, H, W]` RGB in `[0, 1]` -> the normalised, zero-padded `[1, 3, long_side, long_side]` float32 input.
-
-    Upstream takes uint8 images, so values are rounded to 0..255 first. `exact`: resize with PIL (CPU tensors only).
-    """
-    size = preprocess_shape(*image.shape[-2:], long_side)
-    x = image.mul(255).round_()
-    if size != tuple(image.shape[-2:]):
-        x = _pil_resize(x, size) if exact else pil_bilinear(x, size)
-    x = scale(x.div_(255), io)
-    return F.pad(x, (0, long_side - size[1], 0, long_side - size[0]))
-
-
-def window_partition(x: torch.Tensor, ws: int) -> tuple[torch.Tensor, tuple[int, int]]:
-    """`[B, H, W, C]` -> zero-padded `[B * windows, ws, ws, C]` and the padded size (upstream `window_partition`)."""
-    b, h, w, c = x.shape
-    ph, pw = (ws - h % ws) % ws, (ws - w % ws) % ws
-    if ph or pw:
-        x = F.pad(x, (0, 0, 0, pw, 0, ph))
-    hp, wp = h + ph, w + pw
-    x = x.view(b, hp // ws, ws, wp // ws, ws, c).permute(0, 1, 3, 2, 4, 5).reshape(-1, ws, ws, c)
-    return x, (hp, wp)
-
-
-def window_unpartition(x: torch.Tensor, ws: int, pad_hw: tuple[int, int], hw: tuple[int, int]) -> torch.Tensor:
-    """Inverse of `window_partition` (upstream `window_unpartition`)."""
-    (hp, wp), (h, w) = pad_hw, hw
-    b = x.shape[0] // (hp * wp // ws // ws)
-    x = x.view(b, hp // ws, wp // ws, ws, ws, -1).permute(0, 1, 3, 2, 4, 5).reshape(b, hp, wp, -1)
-    return x[:, :h, :w] if (hp > h or wp > w) else x
-
-
-def onehot_keys(h: int, w: int, device: torch.device, dtype: torch.dtype) -> torch.Tensor:
-    """`[h * w, h + w]`: row `(kh, kw)` has a 1 in column `kh` and in column `h + kw`."""
-    eye_h = torch.eye(h, device=device, dtype=dtype)
-    eye_w = torch.eye(w, device=device, dtype=dtype)
-    return torch.cat([eye_h.repeat_interleave(w, 0), eye_w.repeat(h, 1)], 1)
-
-
-Rel = tuple[torch.Tensor, torch.Tensor, torch.Tensor]
 
 
 def rel_tables(blk: Any, tokens: int, dtype: torch.dtype) -> Rel:  # noqa: ANN401 - upstream Block
@@ -104,20 +34,29 @@ def rel_tables(blk: Any, tokens: int, dtype: torch.dtype) -> Rel:  # noqa: ANN40
     return rh, rw, onehot_keys(side, side, a.rel_pos_h.device, dtype)
 
 
-def attention(blk: Any, x: torch.Tensor, rel: Rel) -> torch.Tensor:  # noqa: ANN401 - upstream Block
-    """Upstream `Attention.forward` (relative positions) through SDPA: `[B, H, W, C]` -> `[B, H, W, C]`."""
-    a = blk.attn
-    b, h, w, c = x.shape
-    qkv = a.qkv(x.reshape(b, h * w, c))
-    o = attend(qkv, a.num_heads, rel, (h, w))
-    return a.proj(o.transpose(1, 2).reshape(b, h, w, c))
-
-
 def encode(enc: Any, x: torch.Tensor, rel: list[Rel]) -> torch.Tensor:  # noqa: ANN401 - upstream ImageEncoderViT
     """Upstream `ImageEncoderViT.forward` in the encoder's dtype: `[B, 3, S, S]` -> float32 `[B, 256, S/16, S/16]`.
 
     `rel`: per block, `rel_tables` for its window (the input is always the padded square, so they are fixed).
     """
+    return _encode(enc, x, rel, early=False)[0]
+
+
+def encode_early(enc: Any, x: torch.Tensor, rel: list[Rel]) -> tuple[torch.Tensor, torch.Tensor]:  # noqa: ANN401 - upstream ImageEncoderViT
+    """`encode`, plus the first global-attention block's output `[B, S/16, S/16, C]` in the encoder's dtype.
+
+    HQ-SAM's `ImageEncoderViT.forward` returns every global block's output; its HQ decoder reads only the first
+    (`interm_embeddings[0]`).
+    """
+    y, early = _encode(enc, x, rel, early=True)
+    if early is None:
+        msg = "HQ-SAM needs a global-attention block (its early feature)"
+        raise ValueError(msg)
+    return y, early
+
+
+def _encode(enc: Any, x: torch.Tensor, rel: list[Rel], *, early: bool) -> tuple[torch.Tensor, torch.Tensor | None]:  # noqa: ANN401 - upstream ImageEncoderViT
+    first = None
     x = enc.patch_embed(x.to(enc.pos_embed.dtype))
     x = x + enc.pos_embed
     for blk, r in zip(enc.blocks, rel, strict=True):
@@ -131,9 +70,11 @@ def encode(enc: Any, x: torch.Tensor, rel: list[Rel]) -> torch.Tensor:  # noqa: 
             y = attention(blk, y, r)
         x = shortcut + y
         x = x + blk.mlp(blk.norm2(x))
+        if early and first is None and blk.window_size == 0:
+            first = x
     n = enc.neck  # conv 1x1, LayerNorm2d, conv 3x3, LayerNorm2d
     y = F.linear(x, n[0].weight.flatten(1))
     y = F.layer_norm(y, (y.shape[-1],), n[1].weight, n[1].bias, n[1].eps)
     y = n[2](y.permute(0, 3, 1, 2))
     y = F.layer_norm(y.permute(0, 2, 3, 1), (y.shape[1],), n[3].weight, n[3].bias, n[3].eps)
-    return y.float().permute(0, 3, 1, 2).contiguous()
+    return y.float().permute(0, 3, 1, 2).contiguous(), first

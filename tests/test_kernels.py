@@ -154,12 +154,14 @@ def test_kernel_licences(lib):
         assert read_manifest(lib / "manifest.toml").licence == meta["licence"], "stale manifest: run build_kernels"
 
 
-# manifest.toml, and manifest.windows.toml for a library with a Windows build (a DLL, or a cubin with large parameters)
-MANIFESTS = sorted(p for lib in BUILT for p in (lib / "manifest.toml", lib / "manifest.windows.toml") if p.is_file())
+# manifest.toml, manifest.windows.toml for a library with a Windows build (a DLL, or a cubin with large parameters) and
+# manifest.aarch64.toml for the Jetson build (the sm_87 target only)
+_MANIFEST_NAMES = ("manifest.toml", "manifest.windows.toml", "manifest.aarch64.toml")
+MANIFESTS = sorted(p for lib in BUILT for name in _MANIFEST_NAMES if (p := lib / name).is_file())
 
 
 def _manifest_id(path: Path) -> str:
-    return path.parent.name + ("-windows" if path.name == "manifest.windows.toml" else "")
+    return path.parent.name + path.name.removeprefix("manifest").removesuffix(".toml").replace(".", "-")
 
 
 @pytest.mark.parametrize("path", MANIFESTS, ids=_manifest_id)
@@ -177,7 +179,7 @@ def test_manifest_is_current(path):
     assert m.name == lib.name
     assert m.licence == tomllib.loads((lib / "meta.toml").read_text(encoding="utf-8"))["licence"]
     assert (m.system == "windows") == (path.name == "manifest.windows.toml")
-    assert sorted(m.files) == sorted(cfg["targets"])
+    assert sorted(m.files) == (["sm_87"] if path.name == "manifest.aarch64.toml" else sorted(cfg["targets"]))
     assert all(f.name.startswith(f"{lib.name}-{m.build_id}-") for f in m.files.values())
 
 
@@ -370,7 +372,8 @@ def test_cuda_device_passthrough():
     [
         ({"hip": "6.4"}, "NVIDIA CUDA only; torch .* is ROCm/HIP"),
         ({"platform": "darwin", "machine": "arm64"}, r"built for Linux and Windows x86-64, not darwin arm64"),
-        ({"machine": "aarch64"}, r"built for Linux and Windows x86-64, not linux aarch64"),
+        ({"machine": "aarch64"}, r"no aarch64 \(Jetson\) build yet"),
+        ({"machine": "riscv64"}, r"built for Linux and Windows x86-64, not linux riscv64"),
         ({"platform": "win32", "machine": "ARM64"}, r"built for Linux and Windows x86-64, not win32 ARM64"),
         ({"platform": "win32", "machine": "AMD64", "kind": "shared"}, r"Linux \.so .*only cubin kernel libraries"),
     ],
@@ -400,7 +403,13 @@ def test_cubin_libraries_pass_the_platform_gate(monkeypatch, os_name, machine):
 
 @pytest.mark.parametrize(
     ("os_name", "system", "ok"),
-    [("linux", "linux", True), ("linux", "windows", False), ("win32", "linux", False), ("win32", "windows", True)],
+    [
+        ("linux", "linux", True),
+        ("linux", "windows", False),
+        ("linux", "linux-aarch64", False),
+        ("win32", "linux", False),
+        ("win32", "windows", True),
+    ],
 )
 def test_shared_libraries_load_only_on_their_os(monkeypatch, os_name, system, ok):
     """A `shared` library is a host binary: the .so build runs on Linux, the DLL build (os = "windows") on Windows."""
@@ -410,11 +419,40 @@ def test_shared_libraries_load_only_on_their_os(monkeypatch, os_name, system, ok
     assert (kernels.platform_reason(m) is None) == ok
 
 
+@pytest.mark.parametrize("kind", ["cubin", "shared"])
+def test_aarch64_loads_only_its_own_builds(monkeypatch, tmp_path, kind):
+    """A Jetson takes `manifest.aarch64.toml` and refuses the x86-64 builds, cubins included (their toolkit is newer
+    than JetPack's driver)."""
+    monkeypatch.setattr(kernels.sys, "platform", "linux")
+    monkeypatch.setattr(kernels.platform, "machine", lambda: "aarch64")
+    x86 = tmp_path / "manifest.toml"
+    assert kernels.platform_manifest(x86) == x86
+    own = tmp_path / "manifest.aarch64.toml"
+    own.touch()
+    assert kernels.platform_manifest(x86) == own
+    m = dataclasses.replace(read_manifest(BUILT[0] / "manifest.toml"), kind=kind)
+    assert kernels.platform_reason(m) is not None
+    assert kernels.platform_reason(dataclasses.replace(m, system="linux-aarch64")) is None
+
+
 def _windows_manifest(tmp_path, kind="shared", name="manifest.windows.toml"):
     text = (BUILT[0] / "manifest.toml").read_text(encoding="utf-8")
     text = re.sub(r'(?m)^kind = ".*"$', f'kind = "{kind}"\nos = "windows"', text, count=1)
     (tmp_path / name).write_text(text, encoding="utf-8")
     return tmp_path / name
+
+
+def test_host_without_a_build_reports_kernel_unavailable(monkeypatch, tmp_path):
+    """Missing host builds should let auto choose, while explicit kernels still fail."""
+    monkeypatch.setattr(kernels, "_host", lambda: "linux")
+    _windows_manifest(tmp_path)
+    path = tmp_path / "manifest.toml"
+    device = torch.device("cuda:0")
+    with pytest.raises(KernelUnavailableError, match="no kernel build") as error:
+        kernels.cubin_library(path, {})(device)
+    assert error.value.library == tmp_path.name
+    with pytest.raises(KernelUnavailableError, match="no kernel build"):
+        kernels.shared_library(path, device)
 
 
 def test_windows_manifest_is_read_and_preferred_on_windows(monkeypatch, tmp_path):
@@ -715,7 +753,8 @@ def test_convex_flow_upsampling(factor):
 
 
 @pytest.mark.gpu
-def test_multiscale_deformable_sampling():
+@pytest.mark.parametrize("channels", [12, 16, 32])  # 12: the per-channel kernel; 16, 32: deform_sample8
+def test_multiscale_deformable_sampling(channels):
     if not torch.cuda.is_available():
         pytest.skip("no CUDA")
     module = importlib.import_module("fastforks.kernels.msda")
@@ -725,13 +764,44 @@ def test_multiscale_deformable_sampling():
     sizes = shapes.prod(1)
     starts = torch.cat((sizes.new_zeros(1), sizes.cumsum(0)[:-1]))
     args = {"dtype": torch.float16, "device": "cuda"}
-    value = torch.randn(2, sum(h * w for h, w in levels), 4, 16, **args)
+    value = torch.randn(2, sum(h * w for h, w in levels), 4, channels, **args)
     locations = torch.rand(2, 19, 4, len(levels), 4, 2, **args) * 1.2 - 0.1
     weights = torch.randn(2, 19, 4, len(levels), 4, **args)
     weights = weights.flatten(-2).softmax(-1).reshape_as(weights)
     want = portable.deformable_sample(value, locations.flatten(3, 4), weights.flatten(3), levels, 4)
     got = module.sample(value, shapes, levels, starts, locations, weights, 0)
     torch.testing.assert_close(got, want, atol=0, rtol=0)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("sampler_only", [False, True])
+def test_grounding_dino_fusion_softmax(monkeypatch, sampler_only):
+    """`msda.fusion` (float16 logits, as upstream) against float64 attention, with text and image padding."""
+    if not torch.cuda.is_available():
+        pytest.skip("no CUDA")
+    module = importlib.import_module("fastforks.kernels.msda")
+    if sampler_only:
+        from types import SimpleNamespace  # noqa: PLC0415
+
+        monkeypatch.setattr(module, "load", lambda _: SimpleNamespace(symbols={"deform_sample"}))
+    generator = torch.Generator(device="cuda").manual_seed(3)
+    b, nv, nt, heads, d = 2, 700, 13, 4, 32
+    x = {n: torch.randn(b, nv if n in "qw" else nt, heads * d, device="cuda", generator=generator) for n in "qkvw"}
+    x["q"] *= d**-0.5
+    text_pad = torch.zeros(b, nt, dtype=torch.bool, device="cuda")
+    text_pad[0, 10:] = True
+    image_pad = torch.zeros(b, nv, dtype=torch.bool, device="cuda")
+    image_pad[1, 600:] = True
+
+    def split(t):
+        return t.double().view(b, t.shape[1], heads, d).transpose(1, 2)
+
+    s = split(x["q"]) @ split(x["k"]).transpose(-1, -2)
+    image = s.masked_fill(text_pad[:, None, None], float("-inf")).softmax(-1) @ split(x["v"])
+    text = s.masked_fill(image_pad[:, None, :, None], float("-inf")).softmax(-2).transpose(-1, -2) @ split(x["w"])
+    got = module.fusion(*(x[n].half() for n in "qkvw"), text_pad, image_pad, heads)
+    for g, want in zip(got, (image, text), strict=True):
+        torch.testing.assert_close(g.double(), want.transpose(1, 2).reshape(g.shape), atol=4e-3, rtol=4e-3)
 
 
 @pytest.mark.gpu

@@ -99,13 +99,14 @@ def test_out_of_memory_in_one_pass_suggests_tile(
 @pytest.mark.gpu
 def test_packed_dense_block_matches_concatenation() -> None:
     from fastforks._core.patch import override  # noqa: PLC0415
-    from fastforks.restoration.models.realesrgan.model import _dense, _hacc_conv  # noqa: PLC0415
+    from fastforks.kernels import cudnn_hacc  # noqa: PLC0415
+    from fastforks.restoration.models.realesrgan.model import _dense  # noqa: PLC0415
     from fastforks.restoration.models.realesrgan.net.rrdbnet_arch import ResidualDenseBlock  # noqa: PLC0415
 
     torch.manual_seed(41)
     m = ResidualDenseBlock(32, 16).cuda().half().to(memory_format=torch.channels_last)
     for conv in (m.conv1, m.conv2, m.conv3, m.conv4, m.conv5):
-        override(conv, _hacc_conv)
+        override(conv, cudnn_hacc.module_conv_fused_bias)
     x = torch.randn(2, 32, 11, 13, device="cuda", dtype=torch.float16).to(memory_format=torch.channels_last)
     with torch.inference_mode():
         want = m(x)

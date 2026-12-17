@@ -13,12 +13,12 @@ from fastforks.kernels import cudnn_hacc
 from fastforks.shared import mlx_wrap
 from fastforks.shared.bn_fold import fuse_conv_bn
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
+from fastforks.stereo._regress import upsample_softmax_regress
 from fastforks.stereo._runner import Forward, Runner
 from fastforks.stereo._volume import concat_fn, stacked_volume
 
 from .net.stackhourglass import PSMNet
 from .params import Params
-from .regress import upsample_softmax_regress
 
 if TYPE_CHECKING:
     from fastforks.shared.cnn_kernels import Patched
@@ -133,7 +133,7 @@ def forward(net: PSMNet, left: torch.Tensor, right: torch.Tensor, *, fused: bool
     cost3 = net.classif3(out3) + (cost2 + cost1)  # upstream's summation order
     del out3, cost2, cost1
     fence(cost3)
-    return upsample_softmax_regress(cost3, net.maxdisp, left.shape[2], left.shape[3])
+    return upsample_softmax_regress(cost3, net.maxdisp, left.shape[2], left.shape[3], rows=128)
 
 
 class Portable(Runner):

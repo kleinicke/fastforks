@@ -27,7 +27,6 @@ from typing import TYPE_CHECKING, Any, cast
 import torch
 import torch.nn.functional as F
 from torch import nn
-from torch.nn.utils.fusion import fuse_conv_bn_eval
 
 from fastforks._core.checkpoint import load_strict
 from fastforks._core.errors import WeightsError
@@ -36,6 +35,7 @@ from fastforks._core.patch import is_base, override
 from fastforks.kernels import cudnn_hacc, dat_interaction
 from fastforks.restoration._runner import Crop, Forward, Runner
 from fastforks.shared import mlx_wrap
+from fastforks.shared.bn_fold import fuse_conv_bn
 from fastforks.shared.sr_layer_norm import fast_layer_norm
 from fastforks.shared.swin_sr import attention, checkpoint_upsampler, roll, stripe_pixelshuffle
 
@@ -390,12 +390,16 @@ def _channel_block(  # noqa: PLR0913 - a CUDA gate and the fp32 scores, like `_s
     *,
     mix: Callable = _interact,
     fp32_scores: bool = False,
+    blockdiag_av: bool = False,
 ) -> torch.Tensor:
     """`Adaptive_Channel_Attention.forward` with its convolutions on channels-last views (no transposed copies).
 
     `fp32_scores`: q k^T (a sum over all h * w tokens) accumulates in fp32 also under `fp16_accumulate`
     (`_split_k_scores`). An fp16 accumulator cannot add the many small products of the normalized q and k (a 512 x 512
     tile: 262144 terms, sum at most 1): DAT x4 kernels then differed from portable by up to 112 / 255 on a photo.
+    `blockdiag_av`: `attn @ v` as one GEMM of the token-major v (a strided view of the qkv output) with the heads'
+    `d x d` maps as one block-diagonal `c x c` matrix, written token-major (no permute copy). cuBLAS's per-head
+    `[d, d] @ [d, N]` on the strided v took 4.5 ms (dat-light, 256 x 256 tokens, Orin Nano), this 0.46 ms.
     """
     b, n, c = x.shape
     qkv = m.qkv(x).reshape(b, n, 3, m.num_heads, c // m.num_heads).permute(2, 0, 3, 4, 1)  # 3, b, heads, d, n
@@ -403,7 +407,13 @@ def _channel_block(  # noqa: PLR0913 - a CUDA gate and the fp32 scores, like `_s
     scores = _split_k_scores(q, k) if fp32_scores else q @ k.transpose(-2, -1)
     attn = (scores * m.temperature).softmax(dim=-1)
     del q, k
-    att = (attn @ v).permute(0, 3, 1, 2).reshape(b, n, c)
+    if blockdiag_av:
+        heads, d = attn.shape[1], attn.shape[-1]
+        bd = attn.new_zeros(b, heads, d, heads, d)
+        bd.diagonal(dim1=1, dim2=3).copy_(attn.permute(0, 2, 3, 1))
+        att = torch.bmm(qkv[2].permute(0, 3, 1, 2).reshape(b, n, c), bd.view(b, c, c).transpose(1, 2))
+    else:
+        att = (attn @ v).permute(0, 3, 1, 2).reshape(b, n, c)
     conv = m.dwconv(_image(qkv[2].permute(0, 3, 1, 2).reshape(b, n, c), h, w))
     del v, qkv, attn
     channel_map = m.channel_interaction(_image(att, h, w))
@@ -432,7 +442,7 @@ def _prepare(net: DAT) -> None:
         elif isinstance(m, Adaptive_Spatial_Attention | Adaptive_Channel_Attention):
             for seq in (m.dwconv, m.channel_interaction, m.spatial_interaction):
                 i = next(i for i, b in enumerate(seq) if isinstance(b, nn.BatchNorm2d))
-                seq[i - 1], seq[i] = fuse_conv_bn_eval(seq[i - 1], seq[i]), nn.Identity()  # ty: ignore[invalid-argument-type]
+                seq[i - 1], seq[i] = fuse_conv_bn(seq[i - 1], seq[i]), nn.Identity()  # ty: ignore[invalid-argument-type]
             override(m, _spatial_block if isinstance(m, Adaptive_Spatial_Attention) else _channel_block)
             if isinstance(m, Adaptive_Spatial_Attention):
                 override(m, _mask, "calculate_mask")
@@ -519,10 +529,6 @@ class Portable(Runner):
         return Forward(self.net, lambda net, image: net(image.to(dtype)))
 
 
-def _hacc_conv(conv: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
-    return cudnn_hacc.conv_half_acc(x, conv.weight, conv.bias, conv.padding, conv.stride, conv.dilation)  # ty: ignore[invalid-argument-type]
-
-
 _HACC_MIN_CHANNELS = 64  # fixed: measured, narrower convolutions run slower through cudnn_hacc
 
 
@@ -559,7 +565,7 @@ def _cuda_spatial_unfused(m: Adaptive_Spatial_Attention, x: torch.Tensor, h: int
 
 
 def _cuda_channel(m: Adaptive_Channel_Attention, x: torch.Tensor, h: int, w: int) -> torch.Tensor:
-    return _channel_block(m, x, h, w, mix=dat_interaction.interaction, fp32_scores=True)
+    return _channel_block(m, x, h, w, mix=dat_interaction.interaction, fp32_scores=True, blockdiag_av=True)
 
 
 class Kernels(Portable):
@@ -580,9 +586,9 @@ class Kernels(Portable):
             if isinstance(m, Adaptive_Spatial_Attention):
                 # both branches' windows in one kernel each, straight from the QKV tokens (no window, roll, padding
                 # or output copies)
-                if all(_window_supported(a) for a in m.attns):  # ty: ignore[invalid-argument-type]
+                if all(_window_supported(a) for a in m.attns):
                     for a in m.attns:
-                        a.register_buffer("table", _position_table(a), persistent=False)  # ty: ignore[invalid-argument-type]
+                        a.register_buffer("table", _position_table(a), persistent=False)
                     override(m, _cuda_spatial)
                 else:
                     override(m, _cuda_spatial_unfused)
@@ -595,7 +601,7 @@ class Kernels(Portable):
                 and m.groups == 1
                 and min(m.in_channels, m.out_channels) >= _HACC_MIN_CHANNELS
             ):
-                override(m, _hacc_conv)
+                override(m, cudnn_hacc.module_conv)
         if self.net.upsampler == "pixelshuffle":
             stripe_pixelshuffle(self.net, self.net.upscale)
 

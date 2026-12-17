@@ -1,0 +1,10 @@
+Code-quality dedup pass, 2026-12-09, base commit abc037181 (+ this commit), RTX 5060 Ti, torch 2.14.1+cu130.
+Changes: shared/host_copies.py (sam2 + sam3 HostCopies/to_device), TIPSv2 runners = DINOv2 runners (network/fast_vit hooks),
+stereo IgevMetal mixin (7 IGEV-derived MetalKernels), restoration aligned_face (CodeFormer + GFPGAN, torch + MLX), IGEV dedup earlier.
+CPU targeted (review/cpu_tests.sh --light): 2985 passed / 147 skipped; 3314 passed / 78 skipped (restoration, usage/error paths, policy/contract/docs, testuser_fixes, review_r2).
+MRO check (mro_check.py): ok for all 7 MetalKernels families.
+GPU goldens (gpu_goldens2.sh): dinov2 x5 + tipsv2 x2 portable+kernels 14 passed; sam2.1 x4, sam3, edgetam incl. video 12 passed; great-igev, mocha 4 passed.
+Speed (speed_tips.sh, graph host runtime OMP_NUM_THREADS=4 + graphenv + backend:native, gpulock, median 3x5):
+  tipsv2-b14 kernels 224: 1.556 ms (floor 1.58), peak 212/238 MB alloc/reserved (floor 212/238), first call 0.111 s
+  dinov2-vitb14 kernels 224: 1.563 ms (floor 1.59), peak 215/240 MB, first call 0.123 s
+  tipsv2 b14/l14 portable: within floor (speed_tips.jsonl, first run without graph env); 0 regressions.

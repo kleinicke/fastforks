@@ -11,7 +11,7 @@ from PIL import Image
 
 from fastforks import InputError, WeightsError, detection
 from fastforks._core import registry
-from fastforks.shared.pil_resize import pil_bicubic, pil_bilinear
+from fastforks.shared.pil_resize import pil_bicubic, pil_bilinear, resize_rgb_levels
 from synth import image
 
 if TYPE_CHECKING:
@@ -48,7 +48,13 @@ def test_pil_resize_is_bit_exact(size: tuple[int, int], out: tuple[int, int], de
     filt = Image.Resampling.BICUBIC if cubic else Image.Resampling.BILINEAR
     want = np.asarray(Image.fromarray(rgb).resize(out[::-1], filt))
     got = (pil_bicubic if cubic else pil_bilinear)(torch.from_numpy(rgb).permute(2, 0, 1)[None].float().to(device), out)
-    assert got.dtype == torch.float32
+    byte = torch.from_numpy(rgb).permute(2, 0, 1).to(device)
+    pair = torch.stack((byte, byte.flip(0)))
+    original = pair.clone()
+    levels = (pil_bicubic if cubic else pil_bilinear)(pair, out)
+    assert torch.equal(levels, torch.cat((got, got.flip(1))))
+    assert torch.equal(original, pair)
+    assert got.dtype == levels.dtype == torch.float32
     np.testing.assert_array_equal(got[0].permute(1, 2, 0).cpu().numpy(), want)
 
 
@@ -373,3 +379,63 @@ def test_conv_add_equals_conv_plus_residual() -> None:
     x, res = torch.randn(1, 8, 6, 7), torch.randn(1, 16, 6, 7)
     with torch.no_grad():
         assert torch.equal(Convs().conv_add(c, x, res), c(x) + res)
+
+
+@pytest.mark.parametrize("size", [(129, 19), (7, 81), (34, 11)])
+def test_detector_resize_preserves_byte_levels(size: tuple[int, int]) -> None:
+    raw = torch.arange(2 * 3 * 129 * 38).reshape(2, 3, 129, 38).to(torch.uint8)[..., ::2]
+    normalized = raw.float() / 255
+    expected = pil_bilinear((normalized * 255).round(), size)
+    for image_batch in (raw, normalized):
+        actual = resize_rgb_levels(image_batch, size)
+        assert actual.dtype == torch.float32
+        assert torch.equal(actual, expected)
+
+
+@pytest.mark.parametrize("cubic", [False, True])
+def test_large_cpu_planes_match_single_thread(monkeypatch: pytest.MonkeyPatch, *, cubic: bool) -> None:
+    g = torch.Generator().manual_seed(307)
+    raw = torch.randint(256, (2, 1001, 1000, 3), dtype=torch.uint8, generator=g).permute(0, 3, 1, 2)
+    resize = pil_bicubic if cubic else pil_bilinear
+    monkeypatch.setattr(torch, "get_num_threads", lambda: 1)
+    expected = resize(raw, (95, 37))
+    monkeypatch.setattr(torch, "get_num_threads", lambda: 3)
+    assert torch.equal(resize(raw, (95, 37)), expected)
+
+
+@pytest.mark.parametrize("channels", [1, 2, 3, 4])
+@pytest.mark.parametrize("cubic", [False, True])
+def test_cpu_byte_resize_filters_each_channel_independently(channels: int, *, cubic: bool) -> None:
+    rng = np.random.default_rng(channels)
+    byte = torch.from_numpy(rng.integers(0, 256, (2, channels, 79, 117), np.uint8))[..., ::2]
+    size = (13, 95)
+    resize = pil_bicubic if cubic else pil_bilinear
+    expected = resize(byte.float(), size)
+    actual = resize(byte, size)
+    assert actual.dtype == torch.float32
+    assert torch.equal(actual, expected)
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("budget", [1, 2000, 10_000_000])
+def test_rcnn_cropped_masks_match_dense_grid(device: str, budget: int, monkeypatch: pytest.MonkeyPatch) -> None:
+    from fastforks.detection.models.rcnn import model as rcnn  # noqa: PLC0415
+
+    _cuda(device)
+    monkeypatch.setattr(rcnn, "_CROP_PIXELS", budget)
+    generator = torch.Generator().manual_seed(4103)
+    h, w = 67, 117
+    boxes = torch.rand(41, 2, 2, generator=generator).sort(1).values.mul_(torch.tensor([w, h])).flatten(1)
+    boxes[:5] = torch.tensor([[0, 0, w, h], [0.5, 1, w - 0.5, h], [1, 2, 1.01, 2.2], [31, 1, 32, h], [39, 65, w, h]])
+    boxes = boxes.to(device)
+    probs = torch.rand(len(boxes), 1, 28, 28, generator=generator).to(device)
+    probs[:5] = 1
+    probs[5] = 0.5
+    expected = rcnn._paste(probs, boxes, h, w, skip_empty=False)[0] >= 0.5
+    got = torch.zeros_like(expected)
+    rcnn._paste_crops(probs, boxes, got)
+    assert torch.equal(got, expected)
+    if device == "cuda":
+        monkeypatch.setattr(rcnn, "_DENSE_PIXELS", 1)
+        assert torch.equal(rcnn.paste_masks(probs, boxes, (h, w)), expected)
+    assert rcnn.paste_masks(probs[:0], boxes[:0], (h, w)).shape == (0, h, w)

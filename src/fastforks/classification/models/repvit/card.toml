@@ -62,14 +62,14 @@ venue = "CVPR 2024"
 id = "repvit_m0_9.dist_300e_in1k"
 default_tag = true
 revision = 1
-weights = [{ name = "repvit_m0_9.dist_300e_in1k.safetensors", size = 22232904, sha256 = "89440fd4da9cadffbf80c36b7aef1c3e4aefa133348e3d93f348112f8eff75f9", url = "https://huggingface.co/timm/repvit_m0_9.dist_300e_in1k/resolve/4985922f3d3ed4f3ad803a5f3c20701012da6904/model.safetensors" }]
+weights = [{ name = "repvit_m0_9.dist_300e_in1k.safetensors", size = 22232904, sha256 = "89440fd4da9cadffbf80c36b7aef1c3e4aefa133348e3d93f348112f8eff75f9", url = "https://huggingface.co/timm/repvit_m0_9.dist_300e_in1k/resolve/4985922f3d3ed4f3ad803a5f3c20701012da6904/model.safetensors", fp16 = { name = "repvit-m0-9-dist-300e-in1k-fp16.safetensors", size = 17407760, sha256 = "9feeca284bbe8b4fab49e97679e0ae8c8f212d82dd37e825dcbf2c9a6abcc9c9", url = "https://huggingface.co/fastforks/repvit-m0-9-dist-300e-in1k-fp16/resolve/ae763da1ead63d4603b48c10f5ffdebb7a10af64/repvit-m0-9-dist-300e-in1k-fp16.safetensors" } }]
 params = { arch = "repvit_m0_9.dist_300e_in1k" }
 licence = { evidence = "https://huggingface.co/timm/repvit_m0_9.dist_300e_in1k/blob/4985922f3d3ed4f3ad803a5f3c20701012da6904/README.md" }
 
 [[variants]]
 id = "repvit_m0_9.dist_450e_in1k"
 revision = 1
-weights = [{ name = "repvit_m0_9.dist_450e_in1k.safetensors", size = 22232904, sha256 = "c2dd32622df856ea7a68d6b241c1623f0e6fbec8acde381a3519cb5a5463e9cf", url = "https://huggingface.co/timm/repvit_m0_9.dist_450e_in1k/resolve/c073717dd84b5af671dd51b187b99ac55b2af4f0/model.safetensors" }]
+weights = [{ name = "repvit_m0_9.dist_450e_in1k.safetensors", size = 22232904, sha256 = "c2dd32622df856ea7a68d6b241c1623f0e6fbec8acde381a3519cb5a5463e9cf", url = "https://huggingface.co/timm/repvit_m0_9.dist_450e_in1k/resolve/c073717dd84b5af671dd51b187b99ac55b2af4f0/model.safetensors", fp16 = { name = "repvit-m0-9-dist-450e-in1k-fp16.safetensors", size = 17112880, sha256 = "9d8fafc635b2464ba22fe4462a0858eb0bbc83230f033a168d154aa821875a20", url = "https://huggingface.co/fastforks/repvit-m0-9-dist-450e-in1k-fp16/resolve/e6d7510aa9e16f194aaea4fe1b436aa72eed154c/repvit-m0-9-dist-450e-in1k-fp16.safetensors" } }]
 params = { arch = "repvit_m0_9.dist_450e_in1k" }
 licence = { evidence = "https://huggingface.co/timm/repvit_m0_9.dist_450e_in1k/blob/c073717dd84b5af671dd51b187b99ac55b2af4f0/README.md" }
 
@@ -77,14 +77,14 @@ licence = { evidence = "https://huggingface.co/timm/repvit_m0_9.dist_450e_in1k/b
 id = "repvit_m1_0.dist_300e_in1k"
 default_tag = true
 revision = 1
-weights = [{ name = "repvit_m1_0.dist_300e_in1k.safetensors", size = 29519376, sha256 = "792cf8a2e2651a1584bb5f23b9e38c3bfdf38da0dd2ecc6f0bdffa858356daa0", url = "https://huggingface.co/timm/repvit_m1_0.dist_300e_in1k/resolve/94445f5481b027599200e61ed5e108dbaedc0139/model.safetensors" }]
+weights = [{ name = "repvit_m1_0.dist_300e_in1k.safetensors", size = 29519376, sha256 = "792cf8a2e2651a1584bb5f23b9e38c3bfdf38da0dd2ecc6f0bdffa858356daa0", url = "https://huggingface.co/timm/repvit_m1_0.dist_300e_in1k/resolve/94445f5481b027599200e61ed5e108dbaedc0139/model.safetensors", fp16 = { name = "repvit-m1-0-dist-300e-in1k-fp16.safetensors", size = 22667280, sha256 = "5957143d069cdc6fbc59236e82d2066e5898d350bf18de834fcc95323234cd37", url = "https://huggingface.co/fastforks/repvit-m1-0-dist-300e-in1k-fp16/resolve/d49d09e969a6bf95bb7f01aed1cacfff131ac369/repvit-m1-0-dist-300e-in1k-fp16.safetensors" } }]
 params = { arch = "repvit_m1_0.dist_300e_in1k" }
 licence = { evidence = "https://huggingface.co/timm/repvit_m1_0.dist_300e_in1k/blob/94445f5481b027599200e61ed5e108dbaedc0139/README.md" }
 
 [[variants]]
 id = "repvit_m1_0.dist_450e_in1k"
 revision = 1
-weights = [{ name = "repvit_m1_0.dist_450e_in1k.safetensors", size = 29519376, sha256 = "9350ed15b205ec9d4ebcde95333e8a9ad2ddda26510a358b57b81fd8a8fde055", url = "https://huggingface.co/timm/repvit_m1_0.dist_450e_in1k/resolve/0e20f9f1bfa9772e63b813835bab2d6f0d168f89/model.safetensors" }]
+weights = [{ name = "repvit_m1_0.dist_450e_in1k.safetensors", size = 29519376, sha256 = "9350ed15b205ec9d4ebcde95333e8a9ad2ddda26510a358b57b81fd8a8fde055", url = "https://huggingface.co/timm/repvit_m1_0.dist_450e_in1k/resolve/0e20f9f1bfa9772e63b813835bab2d6f0d168f89/model.safetensors", fp16 = { name = "repvit-m1-0-dist-450e-in1k-fp16.safetensors", size = 23469976, sha256 = "605b6801d0081567180ef8120ef4d5d093ae5d5f53677d539186e6855a5a1889", url = "https://huggingface.co/fastforks/repvit-m1-0-dist-450e-in1k-fp16/resolve/a1591faf0632567a1bd0798d412d4742af8d4fae/repvit-m1-0-dist-450e-in1k-fp16.safetensors" } }]
 params = { arch = "repvit_m1_0.dist_450e_in1k" }
 licence = { evidence = "https://huggingface.co/timm/repvit_m1_0.dist_450e_in1k/blob/0e20f9f1bfa9772e63b813835bab2d6f0d168f89/README.md" }
 
@@ -92,14 +92,14 @@ licence = { evidence = "https://huggingface.co/timm/repvit_m1_0.dist_450e_in1k/b
 id = "repvit_m1_1.dist_300e_in1k"
 default_tag = true
 revision = 1
-weights = [{ name = "repvit_m1_1.dist_300e_in1k.safetensors", size = 35525560, sha256 = "0c1a155cef8febda765b17e27a6a8d5c201281bf8247700f9aa311cbaa5f47fb", url = "https://huggingface.co/timm/repvit_m1_1.dist_300e_in1k/resolve/425555381cd50f8def98edea8161378390389cb0/model.safetensors" }]
+weights = [{ name = "repvit_m1_1.dist_300e_in1k.safetensors", size = 35525560, sha256 = "0c1a155cef8febda765b17e27a6a8d5c201281bf8247700f9aa311cbaa5f47fb", url = "https://huggingface.co/timm/repvit_m1_1.dist_300e_in1k/resolve/425555381cd50f8def98edea8161378390389cb0/model.safetensors", fp16 = { name = "repvit-m1-1-dist-300e-in1k-fp16.safetensors", size = 27228584, sha256 = "db61bbe9bc0955f22a1c209ce2241dd87bf4dd61dd2d23664e1103e372ccd315", url = "https://huggingface.co/fastforks/repvit-m1-1-dist-300e-in1k-fp16/resolve/9027422680e863c87d193802b43b2e44e6ea883d/repvit-m1-1-dist-300e-in1k-fp16.safetensors" } }]
 params = { arch = "repvit_m1_1.dist_300e_in1k" }
 licence = { evidence = "https://huggingface.co/timm/repvit_m1_1.dist_300e_in1k/blob/425555381cd50f8def98edea8161378390389cb0/README.md" }
 
 [[variants]]
 id = "repvit_m1_1.dist_450e_in1k"
 revision = 1
-weights = [{ name = "repvit_m1_1.dist_450e_in1k.safetensors", size = 35525560, sha256 = "071d227f69657c02d1bee8ae3317772ce7f9540af6f7865bf27e3f051e2cd160", url = "https://huggingface.co/timm/repvit_m1_1.dist_450e_in1k/resolve/ff441038a42982fff1c8c75be7c794f9ba76db72/model.safetensors" }]
+weights = [{ name = "repvit_m1_1.dist_450e_in1k.safetensors", size = 35525560, sha256 = "071d227f69657c02d1bee8ae3317772ce7f9540af6f7865bf27e3f051e2cd160", url = "https://huggingface.co/timm/repvit_m1_1.dist_450e_in1k/resolve/ff441038a42982fff1c8c75be7c794f9ba76db72/model.safetensors", fp16 = { name = "repvit-m1-1-dist-450e-in1k-fp16.safetensors", size = 27163096, sha256 = "48b9090b77173a24774c1c013a3b3266554fbe4d958d066e527729ed0da54a5e", url = "https://huggingface.co/fastforks/repvit-m1-1-dist-450e-in1k-fp16/resolve/df858405921e8478510bf2c95f67d54116c2a051/repvit-m1-1-dist-450e-in1k-fp16.safetensors" } }]
 params = { arch = "repvit_m1_1.dist_450e_in1k" }
 licence = { evidence = "https://huggingface.co/timm/repvit_m1_1.dist_450e_in1k/blob/ff441038a42982fff1c8c75be7c794f9ba76db72/README.md" }
 
@@ -107,14 +107,14 @@ licence = { evidence = "https://huggingface.co/timm/repvit_m1_1.dist_450e_in1k/b
 id = "repvit_m1_5.dist_300e_in1k"
 default_tag = true
 revision = 1
-weights = [{ name = "repvit_m1_5.dist_300e_in1k.safetensors", size = 59126912, sha256 = "1df0cc52b089c5e3c2d6566eadcba0f508328a683f54b9170a55560f5ebe8ff0", url = "https://huggingface.co/timm/repvit_m1_5.dist_300e_in1k/resolve/2b353c1e2d02fc2e7b7eec025ab631aaa2e6132a/model.safetensors" }]
+weights = [{ name = "repvit_m1_5.dist_300e_in1k.safetensors", size = 59126912, sha256 = "1df0cc52b089c5e3c2d6566eadcba0f508328a683f54b9170a55560f5ebe8ff0", url = "https://huggingface.co/timm/repvit_m1_5.dist_300e_in1k/resolve/2b353c1e2d02fc2e7b7eec025ab631aaa2e6132a/model.safetensors", fp16 = { name = "repvit-m1-5-dist-300e-in1k-fp16.safetensors", size = 46836600, sha256 = "9b539e5a1d7596fb5458033d845281b09ec5c1205758d09d344f1be795c98e87", url = "https://huggingface.co/fastforks/repvit-m1-5-dist-300e-in1k-fp16/resolve/b9fcad17efade4ba120c8e36ea9a79c6bfb7f6f4/repvit-m1-5-dist-300e-in1k-fp16.safetensors" } }]
 params = { arch = "repvit_m1_5.dist_300e_in1k" }
 licence = { evidence = "https://huggingface.co/timm/repvit_m1_5.dist_300e_in1k/blob/2b353c1e2d02fc2e7b7eec025ab631aaa2e6132a/README.md" }
 
 [[variants]]
 id = "repvit_m1_5.dist_450e_in1k"
 revision = 1
-weights = [{ name = "repvit_m1_5.dist_450e_in1k.safetensors", size = 59126912, sha256 = "222d8399b87bc23e6b57557284d9660e09ca9ec950b840a3147f865b6175838f", url = "https://huggingface.co/timm/repvit_m1_5.dist_450e_in1k/resolve/0b7e7367d18cc662e09be43e41479067b226cb4b/model.safetensors" }]
+weights = [{ name = "repvit_m1_5.dist_450e_in1k.safetensors", size = 59126912, sha256 = "222d8399b87bc23e6b57557284d9660e09ca9ec950b840a3147f865b6175838f", url = "https://huggingface.co/timm/repvit_m1_5.dist_450e_in1k/resolve/0b7e7367d18cc662e09be43e41479067b226cb4b/model.safetensors", fp16 = { name = "repvit-m1-5-dist-450e-in1k-fp16.safetensors", size = 46646328, sha256 = "d920507d6bd9a1bea8258b00bad5905b40e98767746ec1c45eaadf39341a4a85", url = "https://huggingface.co/fastforks/repvit-m1-5-dist-450e-in1k-fp16/resolve/879b6fbb719d420ec3c06557ddd36ef2c20b340d/repvit-m1-5-dist-450e-in1k-fp16.safetensors" } }]
 params = { arch = "repvit_m1_5.dist_450e_in1k" }
 licence = { evidence = "https://huggingface.co/timm/repvit_m1_5.dist_450e_in1k/blob/0b7e7367d18cc662e09be43e41479067b226cb4b/README.md" }
 
@@ -122,7 +122,7 @@ licence = { evidence = "https://huggingface.co/timm/repvit_m1_5.dist_450e_in1k/b
 id = "repvit_m2_3.dist_300e_in1k"
 default_tag = true
 revision = 1
-weights = [{ name = "repvit_m2_3.dist_300e_in1k.safetensors", size = 95542216, sha256 = "6fb7b94f16070547b1c6941873530093858edeef72cde0ce91f26e523501eff0", url = "https://huggingface.co/timm/repvit_m2_3.dist_300e_in1k/resolve/e240f615d1bf7e53a85663f50120811cdcd75502/model.safetensors" }]
+weights = [{ name = "repvit_m2_3.dist_300e_in1k.safetensors", size = 95542216, sha256 = "6fb7b94f16070547b1c6941873530093858edeef72cde0ce91f26e523501eff0", url = "https://huggingface.co/timm/repvit_m2_3.dist_300e_in1k/resolve/e240f615d1bf7e53a85663f50120811cdcd75502/model.safetensors", fp16 = { name = "repvit-m2-3-dist-300e-in1k-fp16.safetensors", size = 80749496, sha256 = "61b69c075397197d306034b843e6feb322f2aa3ceb6926aaf8961129e3a115c8", url = "https://huggingface.co/fastforks/repvit-m2-3-dist-300e-in1k-fp16/resolve/f0a2ca5bf24af94dd8842ecd99c6b653fb179800/repvit-m2-3-dist-300e-in1k-fp16.safetensors" } }]
 params = { arch = "repvit_m2_3.dist_300e_in1k" }
 licence = { evidence = "https://huggingface.co/timm/repvit_m2_3.dist_300e_in1k/blob/e240f615d1bf7e53a85663f50120811cdcd75502/README.md" }
 

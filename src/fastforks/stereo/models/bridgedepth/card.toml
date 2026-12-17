@@ -42,7 +42,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["fastbb"]
+kernels = ["fastbb", "torch_ln"]
 mps_kernels = ["stereo_metal"]
 # Kernels: the portable float16 path with every window attention as one fused kernel (fastbb win_rpe_attn, as NMRF) and
 # the Depth Anything V2 ViT-L as the fp16 DINOv2 of fastforks.shared.depth_anything_v2 (fp16-accumulate GEMMs, fastbb

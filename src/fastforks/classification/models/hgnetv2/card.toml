@@ -73,7 +73,7 @@ licence = { evidence = "https://huggingface.co/timm/hgnetv2_b1.ssld_stage2_ft_in
 id = "hgnetv2_b2.ssld_stage2_ft_in1k"
 default_tag = true
 revision = 1
-weights = [{ name = "hgnetv2_b2.ssld_stage2_ft_in1k.safetensors", size = 45040952, sha256 = "184700043cfb108f74b88537344f37ab97060d2e47afe1485c823e551b85655a", url = "https://huggingface.co/timm/hgnetv2_b2.ssld_stage2_ft_in1k/resolve/7a3092bc87118c7974bb9000b1eb6d9c560f8f75/model.safetensors", fp16 = { name = "hgnetv2-b2-ssld-stage2-ft-in1k-fp16.safetensors", size = 34654376, sha256 = "56c088347fbab7162b749341ddb501d933b3db6aac426313383d269eed9ae886", url = "https://huggingface.co/fastforks/hgnetv2-b2-ssld-stage2-ft-in1k-fp16/resolve/8e1feb03d3d89ebbcfa90949131de761a4b868fe/hgnetv2-b2-ssld-stage2-ft-in1k-fp16.safetensors" } }]
+weights = [{ name = "hgnetv2_b2.ssld_stage2_ft_in1k.safetensors", size = 45040952, sha256 = "184700043cfb108f74b88537344f37ab97060d2e47afe1485c823e551b85655a", url = "https://huggingface.co/timm/hgnetv2_b2.ssld_stage2_ft_in1k/resolve/7a3092bc87118c7974bb9000b1eb6d9c560f8f75/model.safetensors", fp16 = { name = "hgnetv2-b2-ssld-stage2-ft-in1k-fp16.safetensors", size = 22475648, sha256 = "1311c7a8202d7a7f1ee953ac06708c5fed0e70bb35acb2e664186e4df4f50ac3", url = "https://huggingface.co/fastforks/hgnetv2-b2-ssld-stage2-ft-in1k-fp16/resolve/a9f616bd0db3192c4e957013d9a1bc5540e9f9e9/hgnetv2-b2-ssld-stage2-ft-in1k-fp16.safetensors" } }]
 params = { arch = "hgnetv2_b2.ssld_stage2_ft_in1k" }
 licence = { evidence = "https://huggingface.co/timm/hgnetv2_b2.ssld_stage2_ft_in1k/blob/7a3092bc87118c7974bb9000b1eb6d9c560f8f75/README.md" }
 
@@ -81,7 +81,7 @@ licence = { evidence = "https://huggingface.co/timm/hgnetv2_b2.ssld_stage2_ft_in
 id = "hgnetv2_b3.ssld_stage2_ft_in1k"
 default_tag = true
 revision = 1
-weights = [{ name = "hgnetv2_b3.ssld_stage2_ft_in1k.safetensors", size = 65364096, sha256 = "f9769b32ab1f6a4f127821f5776f6a19b736149af4f3ec22bab339748bf2dac7", url = "https://huggingface.co/timm/hgnetv2_b3.ssld_stage2_ft_in1k/resolve/1aac877b3ea55ab0f06d57cad9889d1e601bd472/model.safetensors", fp16 = { name = "hgnetv2-b3-ssld-stage2-ft-in1k-fp16.safetensors", size = 52880464, sha256 = "20308781ca6f6670c2c656fdfd5024df6b0e3cd745e485f187f1b0d2f02fad98", url = "https://huggingface.co/fastforks/hgnetv2-b3-ssld-stage2-ft-in1k-fp16/resolve/0c862a3093ef9551d9a1d387bf4eaee89e1acfcd/hgnetv2-b3-ssld-stage2-ft-in1k-fp16.safetensors" } }]
+weights = [{ name = "hgnetv2_b3.ssld_stage2_ft_in1k.safetensors", size = 65364096, sha256 = "f9769b32ab1f6a4f127821f5776f6a19b736149af4f3ec22bab339748bf2dac7", url = "https://huggingface.co/timm/hgnetv2_b3.ssld_stage2_ft_in1k/resolve/1aac877b3ea55ab0f06d57cad9889d1e601bd472/model.safetensors", fp16 = { name = "hgnetv2-b3-ssld-stage2-ft-in1k-fp16.safetensors", size = 32622392, sha256 = "8c5a7c28d242b8924587671c379aa3a1e7f6d0b69a5ed92d9c9f08c0e1ff6b10", url = "https://huggingface.co/fastforks/hgnetv2-b3-ssld-stage2-ft-in1k-fp16/resolve/f10bff6c4c511b643742c7a376b798e6e56a5603/hgnetv2-b3-ssld-stage2-ft-in1k-fp16.safetensors" } }]
 params = { arch = "hgnetv2_b3.ssld_stage2_ft_in1k" }
 licence = { evidence = "https://huggingface.co/timm/hgnetv2_b3.ssld_stage2_ft_in1k/blob/1aac877b3ea55ab0f06d57cad9889d1e601bd472/README.md" }
 
@@ -89,7 +89,7 @@ licence = { evidence = "https://huggingface.co/timm/hgnetv2_b3.ssld_stage2_ft_in
 id = "hgnetv2_b4.ssld_stage2_ft_in1k"
 default_tag = true
 revision = 1
-weights = [{ name = "hgnetv2_b4.ssld_stage2_ft_in1k.safetensors", size = 79423192, sha256 = "8d05f750c5301cd5c7d5139ae2417d13711da2c6ab067653579848bf31dcbeba", url = "https://huggingface.co/timm/hgnetv2_b4.ssld_stage2_ft_in1k/resolve/3c808d9d9d9873ed5e37b00509ba2a4882e816e8/model.safetensors", fp16 = { name = "hgnetv2-b4-ssld-stage2-ft-in1k-fp16.safetensors", size = 66939664, sha256 = "ddc5b0c82eae4c0dff0b343ebdf292d8765016fca6261c75ce93ef02a0530c8e", url = "https://huggingface.co/fastforks/hgnetv2-b4-ssld-stage2-ft-in1k-fp16/resolve/369e3d1665fc16c0c0f2c263736f0caf0f707b79/hgnetv2-b4-ssld-stage2-ft-in1k-fp16.safetensors" } }]
+weights = [{ name = "hgnetv2_b4.ssld_stage2_ft_in1k.safetensors", size = 79423192, sha256 = "8d05f750c5301cd5c7d5139ae2417d13711da2c6ab067653579848bf31dcbeba", url = "https://huggingface.co/timm/hgnetv2_b4.ssld_stage2_ft_in1k/resolve/3c808d9d9d9873ed5e37b00509ba2a4882e816e8/model.safetensors", fp16 = { name = "hgnetv2-b4-ssld-stage2-ft-in1k-fp16.safetensors", size = 39625616, sha256 = "85df57a73b58b983a5feddfebd87d1e89d5df5f2ff6d6588e178472f1fd00434", url = "https://huggingface.co/fastforks/hgnetv2-b4-ssld-stage2-ft-in1k-fp16/resolve/c3d066d2b491bad462759b6be45e32e9b556674b/hgnetv2-b4-ssld-stage2-ft-in1k-fp16.safetensors" } }]
 params = { arch = "hgnetv2_b4.ssld_stage2_ft_in1k" }
 licence = { evidence = "https://huggingface.co/timm/hgnetv2_b4.ssld_stage2_ft_in1k/blob/3c808d9d9d9873ed5e37b00509ba2a4882e816e8/README.md" }
 
@@ -97,7 +97,7 @@ licence = { evidence = "https://huggingface.co/timm/hgnetv2_b4.ssld_stage2_ft_in
 id = "hgnetv2_b5.ssld_stage2_ft_in1k"
 default_tag = true
 revision = 1
-weights = [{ name = "hgnetv2_b5.ssld_stage2_ft_in1k.safetensors", size = 158740080, sha256 = "839782a6a43c68f93821ebed03795fb3d38989a208acd1011e7e61dceb9d2693", url = "https://huggingface.co/timm/hgnetv2_b5.ssld_stage2_ft_in1k/resolve/1321384995445be1032080fb612996dcf7c5fc81/model.safetensors" }]
+weights = [{ name = "hgnetv2_b5.ssld_stage2_ft_in1k.safetensors", size = 158740080, sha256 = "839782a6a43c68f93821ebed03795fb3d38989a208acd1011e7e61dceb9d2693", url = "https://huggingface.co/timm/hgnetv2_b5.ssld_stage2_ft_in1k/resolve/1321384995445be1032080fb612996dcf7c5fc81/model.safetensors", fp16 = { name = "hgnetv2-b5-ssld-stage2-ft-in1k-fp16.safetensors", size = 79189528, sha256 = "06520a5e515a69ecf30ec30d9d1516a97d4f46a0af726e8701e753334a91776e", url = "https://huggingface.co/fastforks/hgnetv2-b5-ssld-stage2-ft-in1k-fp16/resolve/0714052560afc4318dac319eddae5b798acebdbc/hgnetv2-b5-ssld-stage2-ft-in1k-fp16.safetensors" } }]
 params = { arch = "hgnetv2_b5.ssld_stage2_ft_in1k" }
 licence = { evidence = "https://huggingface.co/timm/hgnetv2_b5.ssld_stage2_ft_in1k/blob/1321384995445be1032080fb612996dcf7c5fc81/README.md" }
 
@@ -105,6 +105,6 @@ licence = { evidence = "https://huggingface.co/timm/hgnetv2_b5.ssld_stage2_ft_in
 id = "hgnetv2_b6.ssld_stage2_ft_in1k"
 default_tag = true
 revision = 1
-weights = [{ name = "hgnetv2_b6.ssld_stage2_ft_in1k.safetensors", size = 301811400, sha256 = "4febffb69be0dfa0773d15f1c800bdb51d220b9b6d1271ffe7567f815e68a745", url = "https://huggingface.co/timm/hgnetv2_b6.ssld_stage2_ft_in1k/resolve/d394602b2adabf26b3067ca070478686684e898f/model.safetensors" }]
+weights = [{ name = "hgnetv2_b6.ssld_stage2_ft_in1k.safetensors", size = 301811400, sha256 = "4febffb69be0dfa0773d15f1c800bdb51d220b9b6d1271ffe7567f815e68a745", url = "https://huggingface.co/timm/hgnetv2_b6.ssld_stage2_ft_in1k/resolve/d394602b2adabf26b3067ca070478686684e898f/model.safetensors", fp16 = { name = "hgnetv2-b6-ssld-stage2-ft-in1k-fp16.safetensors", size = 150581744, sha256 = "3ee64bf5b4e548cface2494a6b85b4022709230a5ae98599404a10479bd9e85b", url = "https://huggingface.co/fastforks/hgnetv2-b6-ssld-stage2-ft-in1k-fp16/resolve/0064df01ba7c2977926aa36e65c97b571c053a1e/hgnetv2-b6-ssld-stage2-ft-in1k-fp16.safetensors" } }]
 params = { arch = "hgnetv2_b6.ssld_stage2_ft_in1k" }
 licence = { evidence = "https://huggingface.co/timm/hgnetv2_b6.ssld_stage2_ft_in1k/blob/d394602b2adabf26b3067ca070478686684e898f/README.md" }

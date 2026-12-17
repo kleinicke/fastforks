@@ -1,0 +1,29 @@
+USDT:2026-12-04 19:54:28 302458:302458 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:54:28 302458:302458 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "ema-vfi", "input": "1x1080x1920", "var": "base", "ms": 131.414, "gpu_ms": 131.129, "peak_alloc_mb": 1604, "peak_reserved_mb": 2438, "commit": "e1253b447", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:54:33 302458:302458 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:54:33 302458:302458 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "ema-vfi", "input": "1x1080x1920", "var": "new", "ms": 131.02, "gpu_ms": 131.461, "peak_alloc_mb": 1629, "peak_reserved_mb": 2558, "commit": "e1253b447", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:54:39 302458:302458 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:54:39 302458:302458 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "ema-vfi", "input": "1x1080x1920", "var": "base", "ms": 131.759, "gpu_ms": 132.046, "peak_alloc_mb": 1652, "peak_reserved_mb": 2486, "commit": "e1253b447", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:54:44 302458:302458 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:54:44 302458:302458 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "ema-vfi", "input": "1x1080x1920", "var": "new", "ms": 131.1, "gpu_ms": 131.264, "peak_alloc_mb": 1653, "peak_reserved_mb": 2582, "commit": "e1253b447", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+OUT_EQUAL {"ref": "ema-vfi", "input": "1x1080x1920", "n_tensors": 1, "equal": true}
+rc=0 ema-vfi
+USDT:2026-12-04 19:54:50 302875:302875 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:54:50 302875:302875 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "ema-vfi-small", "input": "1x1080x1920", "var": "base", "ms": 49.242, "gpu_ms": 49.194, "peak_alloc_mb": 1002, "peak_reserved_mb": 1486, "commit": "e1253b447", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:54:52 302875:302875 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:54:52 302875:302875 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "ema-vfi-small", "input": "1x1080x1920", "var": "new", "ms": 49.167, "gpu_ms": 49.326, "peak_alloc_mb": 1027, "peak_reserved_mb": 1628, "commit": "e1253b447", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:54:54 302875:302875 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:54:55 302875:302875 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "ema-vfi-small", "input": "1x1080x1920", "var": "base", "ms": 49.251, "gpu_ms": 49.389, "peak_alloc_mb": 1050, "peak_reserved_mb": 1534, "commit": "e1253b447", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:54:57 302875:302875 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:54:57 302875:302875 SyncActivityProfilerHandler.cpp:46] profiler_stop
+AB {"ref": "ema-vfi-small", "input": "1x1080x1920", "var": "new", "ms": 49.179, "gpu_ms": 49.316, "peak_alloc_mb": 1051, "peak_reserved_mb": 1652, "commit": "e1253b447", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+OUT_EQUAL {"ref": "ema-vfi-small", "input": "1x1080x1920", "n_tensors": 1, "equal": true}
+rc=0 ema-vfi-small
+QUEUE DONE

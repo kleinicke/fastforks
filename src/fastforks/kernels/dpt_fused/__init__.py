@@ -14,7 +14,7 @@ from pathlib import Path
 
 import torch
 
-from fastforks._core.kernels import cuda_device, current_stream, half_rate_fp32_acc, shared_library
+from fastforks._core.kernels import cuda_device, current_stream, half_rate_fp32_acc, integrated_gemm_cfg, shared_library
 
 ACT_NONE, ACT_RELU, ACT_GELU, ACT_GELU_TANH = 0, 1, 5, 6
 """Epilogue activations; `ACT_GELU` is the exact (erf) GELU, `ACT_GELU_TANH` its tanh form (`tanh.approx.f32`). Models
@@ -72,6 +72,7 @@ class DptFused:
     Attributes:
         tag: `name@build_id:target`.
         sms: Number of SMs of the device (tile rule).
+        integrated: A Jetson-class GPU sharing the host's memory (its own tile rule, `gemm_cfg`).
         full_rate: The card runs fp32-accumulate tensor-core math at full rate (datacenter / pro cards, not GeForce).
         gelu: The GELU epilogue for this card: `ACT_GELU_TANH` on full-rate cards, which are power-capped and gain
             3-11 % end to end from its far fewer instructions (L4, A10); `ACT_GELU` (erf) on GeForce, where the tanh
@@ -87,7 +88,9 @@ class DptFused:
             KernelUnavailableError: No usable binary for this GPU / driver.
         """
         self.lib, self.tag = shared_library(Path(__file__).with_name("manifest.toml"), device)
-        self.sms = torch.cuda.get_device_properties(device).multi_processor_count
+        props = torch.cuda.get_device_properties(device)
+        self.sms = props.multi_processor_count
+        self.integrated = bool(props.is_integrated)
         self.full_rate = not half_rate_fp32_acc(device)
         self.gelu = ACT_GELU_TANH if self.full_rate else ACT_GELU
         e = ctypes.POINTER(EpiArgs)
@@ -116,6 +119,8 @@ class DptFused:
         def tiles(tm: int, tn: int) -> int:
             return -(-m // tm) * -(-n // tn)
 
+        if self.integrated:
+            return integrated_gemm_cfg(m, n, self.sms, k)
         if act == ACT_GELU and self.full_rate:
             return 2
         if self.full_rate and act != ACT_GELU_TANH and k >= 1024 and tiles(128, 256) >= 4 * self.sms:  # noqa: PLR2004

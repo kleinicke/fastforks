@@ -1,0 +1,2 @@
+AB {"ref": "memfof", "input": "1080x1920", "precise_convs": 52, "res": {"base_ms": [217.695, 217.773], "base_peak_over_resident_mb": [530, 530], "new_ms": [213.912, 214.09], "new_peak_over_resident_mb": [530, 530]}, "flow_new_vs_base_px": {"max": 0.007890701293945312, "mean": 0.0005722581990994513, "p99": 0.0028096686583012342}, "commit": "c1d6617c9+wt", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-04"}
+rc=0

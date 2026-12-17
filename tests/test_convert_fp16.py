@@ -58,3 +58,24 @@ def test_output_is_standard_safetensors(tmp_path):
         ends = b
     assert start + ends == size
     convert(src, dst)  # again over an existing file (Windows rename failed here)
+
+
+def test_flatten_stabilizes_metadata_without_moving_tensor_data(tmp_path):
+    import torch  # noqa: PLC0415
+    from safetensors.torch import load_file  # noqa: PLC0415
+
+    from flatten_checkpoint import flatten, sort_metadata  # noqa: PLC0415
+
+    src, dst = tmp_path / "model.pth", tmp_path / "flat.safetensors"
+    x = torch.arange(24, dtype=torch.float32).reshape(4, 6)
+    torch.save({"module.é.weight": x}, src)
+    flatten(src, dst, strip="module.")
+    canonical = dst.read_bytes()
+    header, start, _ = _header(dst)
+    assert list(header["__metadata__"]) == ["fastforks_flat_from", "format"]
+    header["__metadata__"] = dict(reversed(header["__metadata__"].items()))
+    reversed_header = json.dumps(header, ensure_ascii=False, separators=(",", ":")).encode()
+    dst.write_bytes(canonical[:8] + reversed_header.ljust(start - 8) + canonical[start:])
+    sort_metadata(dst)
+    assert dst.read_bytes() == canonical
+    assert torch.equal(load_file(dst)["é.weight"], x)

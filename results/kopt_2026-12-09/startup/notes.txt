@@ -1,0 +1,12 @@
+Startup outliers in docs/data/speed.jsonl (2026-12-07 kernels rows) re-checked 2026-12-09 (commit 38c10aec7, RTX 5060 Ti,
+loadprof.py: cold process, load() until on GPU; order kernels, portable, kernels in fresh processes; load4.txt, da3mono_load.txt):
+  ref                        floor kernels load_s   1st kernels (cold cache)  portable  kernels again (warm cache)
+  da3-giant-1.1              109.03                 5.13                      2.12      1.89
+  sam-3d-body-dinov3-h       73.49                  4.17                      2.28      1.89
+  sapiens2-pose-1b           38.55                  40.00 (weights on /mnt/hdd)  1.38   1.43
+  monster-plusplus-mix-all   53.61                  3.55                      1.93      1.97
+  da3-large-1.1              17.14                  2.78                      1.58      1.49
+  da3mono-large              22.14                  3.75                      1.53      1.48
+The large values are page-cache / disk state (the speed_check job order measures kernels first on a cold cache; some
+weight blobs link to the HDD), not library work: with warm caches kernels load = portable load. No code change; the
+floor's load_s for these refs should be re-measured in the final measurement pass.

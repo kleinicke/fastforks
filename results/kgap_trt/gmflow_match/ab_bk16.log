@@ -1,0 +1,4 @@
+ATTN {"tokens": 32640, "ms": {"False": [37.319, 37.511], "True": [24.594, 24.603]}, "maxdiff": 0.0001220703125, "commit": "f3e5520b6+wt", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}
+AB {"ref": "gmflow-scale1-things", "input": "1080x1920", "res": {"False_ms": [203.476, 203.811], "False_peak_over_resident_mb": [479, 479], "True_ms": [172.425, 172.941], "True_peak_over_resident_mb": [479, 479]}, "maxdiff": 0.0001239776611328125, "meandiff": 5.786463134427322e-06, "commit": "f3e5520b6+wt", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}
+AB {"ref": "gmflow-scale2-things", "input": "1080x1920", "res": {"False_ms": [530.215, 530.735], "False_peak_over_resident_mb": [1186, 1186], "True_ms": [452.138, 452.279], "True_peak_over_resident_mb": [1186, 1186]}, "maxdiff": 0.008285999298095703, "meandiff": 0.0010491875000298023, "commit": "f3e5520b6+wt", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}
+rc=0

@@ -5,6 +5,7 @@ from __future__ import annotations
 import threading
 from typing import TYPE_CHECKING, cast
 
+import numpy as np
 import pytest
 import torch
 
@@ -163,7 +164,16 @@ def test_sam3_can_disable_graph_capture(monkeypatch):
         pytest.fail("disabled graph cache received a request")
 
     monkeypatch.setattr(r.cache, "run", unexpected_capture)
+    encoded = []
+    encode = r._encode_text
+
+    def counted(prompt):
+        encoded.append(prompt)
+        return encode(prompt)
+
+    monkeypatch.setattr(r, "_encode_text", counted)
     results = [m(emb, text=TEXT) for _ in range(2)]
+    assert encoded == [TEXT]
     assert not r.cache.graphs
     torch.testing.assert_close(results[0].masks, results[1].masks, rtol=0, atol=0)
     m.release_graphs()
@@ -259,3 +269,37 @@ def test_insid3_linkage_host_tail_matches_device_rounds(monkeypatch: pytest.Monk
     assert int(labels[0].max()) > 1
     assert torch.equal(labels[0], labels[10**9])
     assert torch.equal(labels[0], labels[128])
+
+
+@pytest.mark.model
+@pytest.mark.gpu
+def test_sam3_reusable_geometry_and_selected_masks():
+    model = _load("kernels", "cuda", cuda_graphs=False)
+    runner = cast("Kernels", model._runner)
+    emb = model.get_image_embeddings(IMAGE)
+    features = dict(emb.features)
+    plain = {k: v for k, v in features.items() if k != "text_geometry"}
+    assert features["text_geometry"].shape == (1, 1, 256)
+    with model._session():
+        for boxes in (None, _boxes(2)[0]):
+            all_queries = runner.segment_concept(plain, TEXT, boxes)
+            threshold = all_queries["scores"].median().item()
+            expected = runner.select_concepts(all_queries, threshold)
+            actual = runner.selected_concepts(features, TEXT, boxes, None, threshold=threshold)
+            for key in ("scores", "boxes"):
+                torch.testing.assert_close(actual[key], expected[key], rtol=0, atol=0)
+            assert torch.equal(actual["pred_masks"] > 0, expected["pred_masks"] > 0)
+
+
+@pytest.mark.model
+@pytest.mark.gpu
+def test_sam3_batched_embedding_geometry():
+    """Each image in a batch owns its no-box embedding, including after indexing."""
+    model = _load("kernels", "cuda", cuda_graphs=False)
+    images = [IMAGE, image(240, 320, seed=7)]
+    batched = model.get_image_embeddings(np.stack(images))
+    assert len(batched) == len(images)
+    for i, pixels in enumerate(images):
+        single = model.get_image_embeddings(pixels)
+        for key in ("fpn2", "text_geometry"):
+            torch.testing.assert_close(batched[i].features[key], single.features[key], atol=0, rtol=0)

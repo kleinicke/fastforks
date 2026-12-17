@@ -27,7 +27,7 @@ import torch.nn.functional as F
 
 from fastforks._core.mlx_cast import to_run_dtype
 from fastforks._core.mps import fence
-from fastforks.kernels import cudnn_hacc, torch_ln
+from fastforks.kernels import bilinear_cl, cudnn_hacc, torch_ln
 from fastforks.kernels.dpt_fused import ACT_GELU
 from fastforks.kernels.dpt_fused import load as load_dpt_fused
 from fastforks.matting._runner import Forward, Runner, scale
@@ -303,6 +303,7 @@ class Kernels(_Matting):
         self.k: DptFused = load_dpt_fused(dev)
         self.ln = torch_ln.norm if "torch_ln" in ctx.card.kernel_libs_on(dev) else torch_ln.reference
         load_cnn(dev)
+        bilinear_cl.load(dev)
         emb = net.backbone.embeddings
         conv = emb.projection
         self.ps = int(conv.kernel_size[0])
@@ -388,10 +389,10 @@ class Kernels(_Matting):
         def fuse(
             y: torch.Tensor, detail: torch.Tensor, conv: torch.nn.Conv2d, scale: torch.Tensor, shift: torch.Tensor
         ) -> torch.Tensor:
-            up = F.interpolate(y, scale_factor=2, mode="bilinear", align_corners=False)
-            merged = torch.cat([detail, up], 1).contiguous(memory_format=CL)
-            del up
-            return conv_ep(conv, merged, scale, shift, relu)
+            # x2 by size (the same 0.5 source scale as `scale_factor=2`), written straight into the concatenation;
+            # PyTorch's channels-last bilinear is slow on the Orin
+            assert detail.shape[-2:] == (2 * y.shape[2], 2 * y.shape[3])  # noqa: S101 - the decoder's x2 stages
+            return conv_ep(conv, bilinear_cl.cat_resized(detail, y), scale, shift, relu)
 
         y = feats
         stages = list(zip(self.convs[n:], self.affine[n:], strict=True))

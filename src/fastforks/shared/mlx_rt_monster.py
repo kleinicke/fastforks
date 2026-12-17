@@ -267,13 +267,15 @@ class MlxRtMonster:
         self.p = dino
         mx.eval(bl.arrays(self.__dict__), list(self.p.values()))
         self.tables: dict[tuple[int, int], mx.array] = {}
-        self._dino = mx.compile(self._dino_layers)
+        # every fused group is a Metal library built from source (about 0.2 s each when the OS has none): the trunk,
+        # stage 0 and the motion mix run eagerly (11 of 67 libraries, +1 % warm); the other stages keep their fusion
+        self._dino = self._dino_layers
         self._mono_c = mx.compile(self._mono)
         self._right_c = mx.compile(self._right)
         self._left_c = mx.compile(self._left)
         self._ctx_c = mx.compile(self._context)
-        self._stage = [mx.compile(self._stage0), mx.compile(self._stage1)]
-        self._s2 = [mx.compile(f) for f in (self._stage2a, self._motion2, self._motion_mix, self._up4)]
+        self._stage = [self._stage0, mx.compile(self._stage1)]
+        self._s2 = [*(mx.compile(f) for f in (self._stage2a, self._motion2)), self._motion_mix, mx.compile(self._up4)]
         self._g2, self._gm = self._gru_pair(self.s2, mask=False), self._gru_pair(self.mix, mask=True)
 
     # the monocular branch -------------------------------------------------------------------------------------------

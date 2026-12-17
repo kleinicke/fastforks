@@ -47,7 +47,21 @@ def _upsample(m: RRDBNet, feature: torch.Tensor, ups: _Ups | None = None) -> tor
         y = feature
         for w, b in ups:
             y = sr_ops.deconv_gather(cudnn_hacc.conv_half_acc(y, w, None, (1, 1), (1, 1)), b, leaky=True)
+        # conv_hr's bias (where cuDNN's plan has none) and LeakyReLU in one pass: the broadcast add_ alone took 3 ms
+        # per 64-channel 464 x 1024 band on the Orin; same fp16 roundings as add_ + leaky_relu_
+        c = m.conv_hr
+        y = cudnn_hacc.conv_half_acc(
+            y, c.weight, c.bias, c.padding, c.stride, c.dilation, fuse_bias=True, epilogue=_bias_lrelu
+        )
+        return m.conv_last(y)
     return m.conv_last(m.lrelu(m.conv_hr(y)))
+
+
+def _bias_lrelu(y: torch.Tensor, bias: torch.Tensor | None) -> None:
+    if bias is None:
+        F.leaky_relu_(y, 0.2)
+    else:
+        sr_ops.bias_activation(y, bias)
 
 
 def _upsample_stripes(m: RRDBNet, feature: torch.Tensor, ups: _Ups | None = None) -> torch.Tensor:
@@ -125,18 +139,6 @@ class Portable(Runner):
         return Forward(self.net, lambda net, image: net(image.to(dtype).contiguous(memory_format=fmt)))
 
 
-def _hacc_conv(conv: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
-    return cudnn_hacc.conv_half_acc(
-        x,
-        conv.weight,
-        conv.bias,
-        conv.padding,  # ty: ignore[invalid-argument-type]
-        conv.stride,
-        conv.dilation,
-        fuse_bias=True,
-    )
-
-
 def _dense(m: ResidualDenseBlock, x: torch.Tensor) -> torch.Tensor:
     """Write each growth convolution directly into its final channel slice instead of rebuilding dense prefixes."""
     b, c, h, w = x.shape
@@ -196,9 +198,9 @@ def _fused_trunk(m: RRDBNet, feature: torch.Tensor) -> torch.Tensor:
                 copy=start if last else None,
             )
     last_out = pair[i][:, :c]
-    del start, pair, packed  # free the other buffer before the output is allocated  # ty: ignore[possibly-unresolved-reference] - bound by the non-empty loop
+    del start, pair, packed  # free the other buffer before the output is allocated
     out = torch.empty_like(feature, memory_format=torch.channels_last)
-    return lib.conv(last_out, m.conv_body.weight, m.conv_body.bias, out, residual=feature, scale=1.0)  # ty: ignore[invalid-argument-type]
+    return lib.conv(last_out, m.conv_body.weight, m.conv_body.bias, out, residual=feature, scale=1.0)
 
 
 def _fusable(m: RRDBNet) -> bool:
@@ -248,7 +250,7 @@ class Kernels(Portable):
             elif isinstance(m, RRDB):
                 override(m, _rrdb)
             if is_base(m, torch.nn.Conv2d):
-                override(m, _hacc_conv)
+                override(m, cudnn_hacc.module_conv_fused_bias)
         self._graphs = SmallShapeGraphs(
             self._upscale,
             pixels=self._GRAPH_PIXELS,

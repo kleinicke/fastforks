@@ -22,7 +22,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from .params import EXTRA_TOKENS, IN_EPS, KERNEL, PATCH, RMS_EPS, Arch, kv_heads
+from .params import EXTRA_TOKENS, IN_EPS, KERNEL, PATCH, RMS_EPS, Arch, Vit, kv_heads
 
 ROPE_DTYPE = torch.bfloat16  # fixed: upstream `pos_embed_rope_dtype="bf16"`: sin / cos and the q / k rotation in bf16
 
@@ -138,7 +138,7 @@ class Rope(nn.Module):
 class Backbone(nn.Module):
     """Upstream `Sapiens2` with `out_type="featmap"` (class + storage tokens, final norm `ln1`)."""
 
-    def __init__(self, a: Arch) -> None:
+    def __init__(self, a: Vit) -> None:
         """Patch embedding, extra tokens, RoPE periods, blocks, final norm."""
         super().__init__()
         self.patch_embed = PatchEmbed(a.embed_dim)

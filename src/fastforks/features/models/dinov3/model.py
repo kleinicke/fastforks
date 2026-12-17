@@ -24,6 +24,7 @@ from fastforks.shared.arena import upload
 from fastforks.shared.cuda_graphs import CAPTURE_LOCK, GraphCache, capture_stream
 from fastforks.shared.depth_anything_v2.fast_vit import HEAD_DIM, _flash, _fp16_accumulate
 from fastforks.shared.host_blocks import StreamedModuleList
+from fastforks.shared.patches import patch_rows
 
 from .config import CONFIGS, PATCH, REGISTERS
 from .net import DINOv3ViT, rope_table
@@ -253,13 +254,11 @@ class Kernels(Runner):
     def _tokens(self, image: torch.Tensor) -> torch.Tensor:
         """`net.tokens` with the patch convolution (kernel == stride) as one GEMM on the unfolded fp16 patches."""
         e = self.net.embeddings
-        b, c, hh, ww = image.shape
-        gh, gw = hh // PATCH, ww // PATCH
-        src = image.reshape(b, c, gh, PATCH, gw, PATCH).permute(0, 2, 4, 1, 3, 5)
-        cols = torch.empty(src.shape, dtype=torch.float16, device=image.device).copy_(src)  # unfold + cast: one copy
+        b = image.shape[0]
+        cols = patch_rows(image, PATCH)
         conv = e.patch_embeddings
         w = conv.weight.view(conv.weight.shape[0], -1)
-        p = self.k.gemm(cols.view(b, gh * gw, -1), w, conv.bias, acc32=True)  # fp32 sums: the stream starts exact
+        p = self.k.gemm(cols, w, conv.bias, acc32=True)  # fp32 sums: the stream starts exact
         return torch.cat([e.cls_token.expand(b, -1, -1), e.register_tokens.expand(b, -1, -1), p], 1)
 
     def _forward(

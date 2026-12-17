@@ -198,9 +198,6 @@ def card_size_lines(card: ModelCard, variants: list[Variant] | None = None, *, h
             tested.append(f"`{v.id}` {side} ({mem})")
         else:
             tested.append(f"`{v.id}` not measured yet")
-    bullet = (
-        "- Tested up to (portable, fp16, RTX 5060 Ti 16 GB)"
-        if heading
-        else "Tested up to (portable, fp16, RTX 5060 Ti 16 GB)"
-    )
+    dtype = {"float16": "fp16", "float32": "fp32", "bfloat16": "bf16"}[card.portable_cuda_dtype]
+    bullet = f"{'- ' if heading else ''}Tested up to (portable, {dtype}, RTX 5060 Ti 16 GB)"
     return [*lines, f"{bullet}: {'; '.join(tested)}"]

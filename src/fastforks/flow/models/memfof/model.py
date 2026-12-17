@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import copy
 import functools
 import math
-from typing import TYPE_CHECKING
+from itertools import pairwise
+from typing import TYPE_CHECKING, cast
 
 import torch
 import torch.nn.functional as F
@@ -17,7 +19,7 @@ from fastforks.flow._runner import Forward, Runner
 from fastforks.kernels import cudnn_hacc, dpt_fused, fs, raft_flow
 from fastforks.kernels.flow_upsample import convex
 from fastforks.shared import mlx_wrap, precise_conv
-from fastforks.shared.cnn_kernels import fold_bn
+from fastforks.shared.bn_fold import fold_bn
 
 from .net.gma import Aggregate, Attention, rearrange
 from .net.layer import ConvNextBlock
@@ -26,7 +28,7 @@ from .net.resnet import BasicBlock
 from .params import Params
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterable, Iterator
 
     from fastforks._core.kernels import CubinModule
     from fastforks.flow._runner import Context
@@ -101,7 +103,7 @@ def _refine_fused(block: ConvNextBlock, image: torch.Tensor) -> torch.Tensor:
     copies in the 1080 x 1920 forward); here the tensors stay fp16 and the 2048-wide hidden layer is one GEMM + GELU.
     """
     f = _FUSED[0]
-    ln_w, ln_b, gamma = block._fused  # noqa: SLF001 - fp16 LayerNorm parameters and fp32 layer scale  # ty: ignore[not-iterable]
+    ln_w, ln_b, gamma = block.__dict__["_fused"]
     x = image if image.dtype == torch.float16 else image.half()
     x = x.contiguous(memory_format=torch.channels_last)
     b, c, h, w = x.shape
@@ -126,7 +128,7 @@ def _hacc_block_conv(
         x,
         conv.weight,
         conv.bias,
-        conv.padding,  # ty: ignore[invalid-argument-type]
+        cast("tuple[int, int]", conv.padding),
         conv.stride,
         conv.dilation,
         fuse_bias=True,
@@ -173,20 +175,6 @@ def _basic_block(block: BasicBlock, x: torch.Tensor) -> torch.Tensor:
     return raft_flow.bias_res_relu_(block.bn2(block.conv2(out)), None, identity)
 
 
-def _hacc_conv(conv: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
-    """`Conv2d` with fp16 accumulation (cuDNN half-compute plan), fp16 in and out."""
-    x = x if x.dtype == torch.float16 else x.half()
-    return cudnn_hacc.conv_half_acc(
-        x,
-        conv.weight,
-        conv.bias,
-        conv.padding,  # ty: ignore[invalid-argument-type]
-        conv.stride,
-        conv.dilation,
-        fuse_bias=True,
-    )
-
-
 # Cards listing `pad_conv` (local only, none yet) run the fp32-accumulate block convs on its fused conv
 # (`shared.precise_conv`) instead of a cuDNN conv + the `bias_res_relu_` pass (results/kgap_trt/memfof_precise).
 
@@ -220,7 +208,10 @@ class _Scaled(Runner):
 
 
 class Portable(_Scaled):
-    """Plain PyTorch; on CUDA in fp16 the encoders and the update block run under autocast, the correlation in fp32."""
+    """Plain PyTorch; on CUDA in fp16 the encoders and the update block run under autocast, the correlation in fp32.
+
+    The ResNet BatchNorms are folded (`fold_bn`, as in kernels: a pre-folded float16 file serves both modes).
+    """
 
     dtypes = ("float32", "float16")
     Params = Params
@@ -229,6 +220,7 @@ class Portable(_Scaled):
         """Build the network."""
         super().__init__(ctx)
         self.net = _net(ctx)
+        _fold_batchnorms(self.net)
         self.fp16 = ctx.dtype == "float16"
         if ctx.device.type == "mps":  # large GMA matrices are recomputed, not retained (small ones: upstream)
             override(self.net.att, _attention_qk)
@@ -251,6 +243,31 @@ class Portable(_Scaled):
     def __call__(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
         """Flow of a padded batch."""
         return {"flow": self._flow(image1, image2)}
+
+    def adjacent(self, frames: Iterable[torch.Tensor]) -> Iterator[torch.Tensor]:
+        """Run the usual pair decoder, retaining one independent feature map for the following pair.
+
+        The context encoder sees both images and must run again. The feature encoder sees each
+        frame in isolation, under the pair's autocast settings. Keep its reader local to this clip.
+        """
+        local = copy.copy(self)
+        local.net = copy.copy(self.net)
+        pending: tuple[torch.Tensor, torch.Tensor] | None = None
+
+        def encode(frame: torch.Tensor) -> torch.Tensor:
+            nonlocal pending
+            if pending is not None and pending[0] is frame:
+                _, feature = pending
+                pending = None
+                return feature
+            feature = self.net.fnet(frame)
+            pending = frame, feature
+            return feature
+
+        # Shadow the child on the shallow copy. Its module registry and weights are shared.
+        local.net.__dict__["fnet"] = encode
+        for previous, current in pairwise(frames):
+            yield local(previous, current)["flow"][0]
 
     def module(self) -> torch.nn.Module:
         """The network; returns the flow."""
@@ -291,7 +308,7 @@ def _fold_batchnorms(net: torch.nn.Module) -> None:
         if isinstance(mod, torch.nn.Sequential):
             for i in range(len(mod) - 1):
                 if isinstance(mod[i], torch.nn.Conv2d) and isinstance(mod[i + 1], torch.nn.BatchNorm2d):
-                    fold_bn(mod[i], mod[i + 1])  # ty: ignore[invalid-argument-type]
+                    fold_bn(mod[i], mod[i + 1])
                     mod[i + 1] = torch.nn.Identity()
         for name, child in list(mod.named_children()):
             conv = getattr(mod, "conv" + name[2:], None) if name.startswith("bn") else None
@@ -306,21 +323,20 @@ class Kernels(Portable):
     def __init__(self, ctx: Context) -> None:
         """Build the network and bind the lookup kernel."""
         super().__init__(ctx)
-        _fold_batchnorms(self.net)
         half_weights(self.net)  # the encoders and each recurrent update reuse the autocast weights
         _FUSED[:] = [dpt_fused.load(ctx.device)]
         _FS[:] = [fs.load(ctx.device)]
         cudnn_hacc.load(ctx.device)
         for name, m in self.net.named_modules():
             if isinstance(m, torch.nn.Conv2d) and m.kernel_size == (3, 3) and name.startswith(_HACC_PREFIX):
-                override(m, _hacc_conv)
+                override(m, cudnn_hacc.module_conv_fused_bias)
                 m._hacc = True  # noqa: SLF001 - read by `_basic_block`
-        for block in self.net.update_block.refine:
-            if block.gamma is not None and block.pwconv1.in_features % 8 == 0 and block.pwconv1.out_features % 8 == 0:  # ty: ignore[unresolved-attribute, unsupported-operator]
-                block._fused = (  # noqa: SLF001  # ty: ignore[invalid-assignment]
-                    block.norm.weight.detach().half(),  # ty: ignore[call-non-callable, unresolved-attribute]
-                    block.norm.bias.detach().half(),  # ty: ignore[call-non-callable, unresolved-attribute]
-                    block.gamma.detach().float().contiguous(),  # ty: ignore[call-non-callable]
+        for block in cast("Iterable[ConvNextBlock]", self.net.update_block.refine):
+            if block.gamma is not None and block.pwconv1.in_features % 8 == 0 and block.pwconv1.out_features % 8 == 0:
+                block.__dict__["_fused"] = (
+                    block.norm.weight.detach().half(),
+                    block.norm.bias.detach().half(),
+                    block.gamma.detach().float().contiguous(),
                 )
                 override(block, _refine_fused)
         precise = "pad_conv" in ctx.card.kernel_libs_on(ctx.device) and precise_conv.available(ctx.device)
@@ -328,7 +344,7 @@ class Kernels(Portable):
             if isinstance(m, BasicBlock):
                 override(m, _basic_block)
                 for conv in (m.conv1, m.conv2):
-                    conv._precise = precise and conv.dilation == (1, 1) and conv.groups == 1  # noqa: SLF001  # ty: ignore[invalid-assignment]
+                    conv.__dict__["_precise"] = precise and conv.dilation == (1, 1) and conv.groups == 1
         self.lookup = functools.partial(_kernel_lookup, raft_flow.load(ctx.device))
         head = self.net.upsample_weight[-1]
         # Only the second 9 x 16² logits produce the forward flow returned by this task.

@@ -1,0 +1,15 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1250 items / 1244 deselected / 6 selected
+
+tests/test_golden.py::test_gpu[flowseek-t-things-notartan@1-portable] PASSED [ 16%]
+tests/test_golden.py::test_gpu[flowseek-t-things-notartan@1-kernels] PASSED [ 33%]
+tests/test_golden.py::test_gpu[flowseek-t-things@1-portable] PASSED      [ 50%]
+tests/test_golden.py::test_gpu[flowseek-t-things@1-kernels] PASSED       [ 66%]
+tests/test_golden.py::test_gpu[flowseek-t@1-portable] PASSED             [ 83%]
+tests/test_golden.py::test_gpu[flowseek-t@1-kernels] PASSED              [100%]
+
+====================== 6 passed, 1244 deselected in 5.06s ======================

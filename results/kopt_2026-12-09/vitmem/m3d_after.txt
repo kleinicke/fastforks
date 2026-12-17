@@ -1,0 +1,64 @@
+/home/florian/projects/experiments/017-fastforks-lib/wt-v042k/results/kopt_2026-12-09/vitmem/calls2.py:12: UserWarning: metric3d-vit-large@1 was called without intrinsics: its metres assume the canonical camera (focal length 1000 px at the network input), wrong for a real camera; pass intrinsics=K (3 x 3, pixels)
+  m(x); torch.cuda.synchronize()
+/home/florian/projects/experiments/017-fastforks-lib/wt-v042k/results/kopt_2026-12-09/vitmem/calls2.py:18: FutureWarning: `torch.distributed.reduce_op` is deprecated, please use `torch.distributed.ReduceOp` instead
+  if isinstance(o, torch.Tensor) and o.is_cuda and o.numel() >= 2**18:
+metric3d-vit-large portable 518x770: resident after build 791 MiB
+  call 1: peak +341 MiB over build, allocated after +34
+  call 2: peak +341 MiB over build, allocated after +34
+  call 3: peak +341 MiB over build, allocated after +34
+     24 x (4096, 1024) float16: 192 MiB
+     24 x (1024, 4096) float16: 192 MiB
+     24 x (3072, 1024) float16: 144 MiB
+      6 x (1024, 1024, 3, 3) float16: 108 MiB
+     28 x (1024, 1024) float16: 56 MiB
+      4 x (1024, 5120) float16: 40 MiB
+      4 x (512, 512, 3, 3) float16: 18 MiB
+      2 x (128, 1024, 3, 3) float16: 4 MiB
+/home/florian/projects/experiments/017-fastforks-lib/wt-v042k/results/kopt_2026-12-09/vitmem/calls2.py:12: UserWarning: metric3d-vit-large@1 was called without intrinsics: its metres assume the canonical camera (focal length 1000 px at the network input), wrong for a real camera; pass intrinsics=K (3 x 3, pixels)
+  m(x); torch.cuda.synchronize()
+/home/florian/projects/experiments/017-fastforks-lib/wt-v042k/results/kopt_2026-12-09/vitmem/calls2.py:18: FutureWarning: `torch.distributed.reduce_op` is deprecated, please use `torch.distributed.ReduceOp` instead
+  if isinstance(o, torch.Tensor) and o.is_cuda and o.numel() >= 2**18:
+metric3d-vit-large portable 994x1482: resident after build 791 MiB
+  call 1: peak +356 MiB over build, allocated after +36
+  call 2: peak +356 MiB over build, allocated after +36
+  call 3: peak +356 MiB over build, allocated after +36
+     24 x (4096, 1024) float16: 192 MiB
+     24 x (1024, 4096) float16: 192 MiB
+     24 x (3072, 1024) float16: 144 MiB
+      6 x (1024, 1024, 3, 3) float16: 108 MiB
+     28 x (1024, 1024) float16: 56 MiB
+      4 x (1024, 5120) float16: 40 MiB
+      4 x (512, 512, 3, 3) float16: 18 MiB
+      2 x (128, 1024, 3, 3) float16: 4 MiB
+/home/florian/projects/experiments/017-fastforks-lib/wt-v042k/results/kopt_2026-12-09/vitmem/calls2.py:12: UserWarning: metric3d-vit-large@1 was called without intrinsics: its metres assume the canonical camera (focal length 1000 px at the network input), wrong for a real camera; pass intrinsics=K (3 x 3, pixels)
+  m(x); torch.cuda.synchronize()
+/home/florian/projects/experiments/017-fastforks-lib/wt-v042k/results/kopt_2026-12-09/vitmem/calls2.py:18: FutureWarning: `torch.distributed.reduce_op` is deprecated, please use `torch.distributed.ReduceOp` instead
+  if isinstance(o, torch.Tensor) and o.is_cuda and o.numel() >= 2**18:
+metric3d-vit-large kernels 518x770: resident after build 804 MiB
+  call 1: peak +307 MiB over build, allocated after +41
+  call 2: peak +307 MiB over build, allocated after +41
+  call 3: peak +307 MiB over build, allocated after +41
+     24 x (4096, 1024) float16: 192 MiB
+     24 x (1024, 4096) float16: 192 MiB
+     24 x (3072, 1024) float16: 144 MiB
+      6 x (1024, 1024, 3, 3) float16: 108 MiB
+     28 x (1024, 1024) float16: 56 MiB
+      4 x (1024, 5120) float16: 40 MiB
+      4 x (512, 512, 3, 3) float16: 18 MiB
+      1 x (1, 3345, 1024) float16: 7 MiB
+/home/florian/projects/experiments/017-fastforks-lib/wt-v042k/results/kopt_2026-12-09/vitmem/calls2.py:12: UserWarning: metric3d-vit-large@1 was called without intrinsics: its metres assume the canonical camera (focal length 1000 px at the network input), wrong for a real camera; pass intrinsics=K (3 x 3, pixels)
+  m(x); torch.cuda.synchronize()
+/home/florian/projects/experiments/017-fastforks-lib/wt-v042k/results/kopt_2026-12-09/vitmem/calls2.py:18: FutureWarning: `torch.distributed.reduce_op` is deprecated, please use `torch.distributed.ReduceOp` instead
+  if isinstance(o, torch.Tensor) and o.is_cuda and o.numel() >= 2**18:
+metric3d-vit-large kernels 994x1482: resident after build 804 MiB
+  call 1: peak +322 MiB over build, allocated after +43
+  call 2: peak +322 MiB over build, allocated after +43
+  call 3: peak +322 MiB over build, allocated after +43
+     24 x (4096, 1024) float16: 192 MiB
+     24 x (1024, 4096) float16: 192 MiB
+     24 x (3072, 1024) float16: 144 MiB
+      6 x (1024, 1024, 3, 3) float16: 108 MiB
+     28 x (1024, 1024) float16: 56 MiB
+      4 x (1024, 5120) float16: 40 MiB
+      4 x (512, 512, 3, 3) float16: 18 MiB
+      1 x (1, 3345, 1024) float16: 7 MiB

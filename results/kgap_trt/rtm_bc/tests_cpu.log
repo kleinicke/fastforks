@@ -1,0 +1,12 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 7 items / 5 deselected / 2 selected
+
+tests/test_stereo_monster_gwc.py::test_lookup_in_fp16_matches_fp32_cast[None] PASSED [ 50%]
+tests/test_stereo_monster_gwc.py::test_lookup_in_fp16_matches_fp32_cast[8] PASSED [100%]
+
+======================= 2 passed, 5 deselected in 1.25s ========================
+rc=0

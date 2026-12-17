@@ -106,6 +106,89 @@ DW_RS(5, 2)
 DW_RS(7, 1)
 DW_RS(7, 2)
 
+// Large stride-1 depthwise kernels from a shared-memory tile: a block = 16 channels x an 8 x 32 output tile, its
+// (8 + R - 1) x (32 + R - 1) input pixels loaded once (zero outside the image and past C); a thread = 4 channels x 8
+// columns of one output row, each tap row's R weights in registers while the row's inputs stream past them. x, w
+// [R, R, C], b and y as `dw`; C % 4 == 0, pixel strides multiples of 4 (8-byte loads). Each input is read from global
+// memory about 2.5x (the tile's halo), not R x (TW - 1 + R) / TW times as by per-thread loads.
+#define DWS_OH 8
+#define DWS_OW 32
+#define DWS_TW 8
+template <int R>
+__device__ __forceinline__ void dws(const __half* __restrict__ x, const __half* __restrict__ w,
+                                    const __half* __restrict__ b, __half* __restrict__ y, int H, int W, int C, int P,
+                                    int Q, int ph, int pw, int ldx, int ldy, int act) {
+    constexpr int IH = DWS_OH + R - 1, IW = DWS_OW + R - 1;
+    // tile[row * PITCH + col * 4 + g]: 4 channels each; the 4 spare uint2 per row start consecutive rows 24 banks
+    // apart, so a half-warp (4 rows x 4 channel groups) reads 32 distinct banks
+    constexpr int PITCH = IW * 4 + 4;
+    __shared__ uint2 tile[IH * PITCH];
+    const int CV = C / 4, blocks = (C + 15) / 16;
+    const int q0 = blockIdx.x * DWS_OW, p0 = blockIdx.y * DWS_OH;
+    const int cb = blockIdx.z % blocks, n = blockIdx.z / blocks;
+    for (int i = threadIdx.x; i < IH * IW * 4; i += blockDim.x) {
+        const int g = i & 3, px = i >> 2, row = px / IW, col = px % IW;
+        const int h = p0 - ph + row, ww = q0 - pw + col, c4 = cb * 4 + g;
+        uint2 v = make_uint2(0, 0);
+        if ((unsigned)h < (unsigned)H && (unsigned)ww < (unsigned)W && c4 < CV)
+            v = __ldg(reinterpret_cast<const uint2*>(x + (((long long)n * H + h) * W + ww) * ldx) + c4);
+        tile[row * PITCH + col * 4 + g] = v;
+    }
+    __syncthreads();
+    const int cg = threadIdx.x & 3, orow = (threadIdx.x >> 2) & 7, ocol = (threadIdx.x >> 5) * DWS_TW;
+    const int c4 = cb * 4 + cg, p = p0 + orow;
+    if (c4 >= CV) return;  // after the barrier: the block's last channels past C
+    float acc[DWS_TW][4];
+    float bb[4];
+    if (b) to_float<4>(__ldg(reinterpret_cast<const uint2*>(b) + c4), bb);
+    else
+#pragma unroll
+        for (int k = 0; k < 4; ++k) bb[k] = 0.f;
+#pragma unroll
+    for (int j = 0; j < DWS_TW; ++j)
+#pragma unroll
+        for (int k = 0; k < 4; ++k) acc[j][k] = bb[k];
+    const uint2* wv = reinterpret_cast<const uint2*>(w) + c4;
+    for (int r = 0; r < R; ++r) {
+        float g[R][4];
+#pragma unroll
+        for (int s = 0; s < R; ++s) to_float<4>(__ldg(wv + (r * R + s) * CV), g[s]);
+        const uint2* trow = tile + (orow + r) * PITCH + cg;
+#pragma unroll
+        for (int l = 0; l < DWS_TW - 1 + R; ++l) {
+            float xv[4];
+            to_float<4>(trow[(ocol + l) * 4], xv);
+#pragma unroll
+            for (int j = 0; j < DWS_TW; ++j) {
+                const int s = l - j;
+                if (s < 0 || s >= R) continue;  // compile time
+#pragma unroll
+                for (int k = 0; k < 4; ++k) acc[j][k] = __fmaf_rn(xv[k], g[s][k], acc[j][k]);
+            }
+        }
+    }
+    if (p >= P) return;
+#pragma unroll
+    for (int j = 0; j < DWS_TW; ++j) {
+        const int q = q0 + ocol + j;
+        if (q >= Q) break;
+        __align__(8) __half o[4];
+#pragma unroll
+        for (int k = 0; k < 4; ++k) o[k] = __float2half(act_f(acc[j][k], act));
+        *reinterpret_cast<uint2*>(y + (((long long)n * P + p) * Q + q) * ldy + c4 * 4) = *reinterpret_cast<uint2*>(o);
+    }
+}
+
+#define DWS(R)                                                                                                             \
+    extern "C" __global__ void __launch_bounds__(128) dws_k##R(const __half* x, const __half* w, const __half* b,         \
+                                                               __half* y, int H, int W, int C, int P, int Q, int ph,      \
+                                                               int pw, int ldx, int ldy, int act) {                       \
+        dws<R>(x, w, b, y, H, W, C, P, Q, ph, pw, ldx, ldy, act);                                                          \
+    }
+DWS(5)
+DWS(7)
+DWS(15)
+
 // per pixel o: the sum of `part[o]` over each group of G lanes, written by the group's first lane to red[o][group]
 template <int TX, int G, int NG>
 __device__ __forceinline__ void group_sums(float (&part)[TX], unsigned mask, float (*red)[NG], int cv) {

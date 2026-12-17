@@ -36,7 +36,7 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["deform_conv", "igev", "cutlass_conv", "cudnn_hacc"]
+kernels = ["deform_conv", "igev", "cutlass_conv", "cudnn_hacc", "hitnet_conv"]  # hitnet_conv: the StereoDRNet refinement's dilated LeakyReLU blocks
 mps_kernels = ["stereo_metal"]
 # New sizes (`cudnn_hacc` per-shape dispatch): a new padded size builds its fp16-accumulate cuDNN plans on its first
 # call (all calls give the same output). Measured below with the earlier deferral, now

@@ -349,13 +349,16 @@ def _weights_half(w: mx.array, m: int, dtype: mx.Dtype) -> mx.array:
     )[0]
 
 
-def weights(w: mx.array, m: int, dtype: mx.Dtype) -> mx.array:
+def weights(w: mx.array, m: int, dtype: mx.Dtype, *, lazy: bool = False) -> mx.array:
     """Winograd-domain weights `[(m+2)^2, Cin, Cout]` from an OHWI 3x3 kernel (`G g G^T` in float64, then rounded).
 
     A float16 kernel is transformed on the GPU (`_weights_half`, bit-identical): this runs at the first call, and the
     host route took about 0.1 s for VGG-16. Otherwise one float64 GEMM with `G` scaled to integers: its sums are exact,
     so each value is rounded once whatever order the BLAS adds in, and it is several times faster than a three-operand
     `einsum` (a large share of a first load).
+
+    The result is evaluated before it returns; `lazy=True` leaves that to the caller's next `mx.eval` (the same values),
+    which spares a GPU round trip per layer when a net transforms dozens of them in its first call.
     """
     o, kh, kw, c = w.shape
     if w.dtype == mx.float16 and (kh, kw) == (3, 3) and c * o >= _MIN_C * _MIN_C:
@@ -368,7 +371,8 @@ def weights(w: mx.array, m: int, dtype: mx.Dtype) -> mx.array:
         # to float16 straight from float64: through float32 a value can be rounded twice, to the farther neighbour
         via = np.float16 if dtype == mx.float16 else np.float32
         out = mx.array(u.reshape(a * a, c, o).astype(via)).astype(dtype)
-    mx.eval(out)
+    if not lazy:
+        mx.eval(out)
     return out
 
 

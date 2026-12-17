@@ -1,0 +1,76 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 3462 items / 22 deselected / 3440 selected
+
+tests/test_kernels.py::test_signatures_match_sources[lib18] FAILED       [  0%]
+tests/test_kernels.py::test_every_export_has_a_manifest_hash[flash80] FAILED [ 13%]
+
+=================================== FAILURES ===================================
+_____________________ test_signatures_match_sources[lib18] _____________________
+
+lib = PosixPath('/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/kernels/flash80')
+
+    @pytest.mark.parametrize(
+        "lib",
+        [  # a library only built on Windows so far has no `manifest.toml`
+            p
+            for p in BUILT
+            if (p / "manifest.toml").is_file() and 'kind = "cubin"' in (p / "manifest.toml").read_text("utf-8")
+        ],
+    )
+    def test_signatures_match_sources(lib):
+        """`SIGNATURES` (what the launcher packs) matches every `extern "C" __global__` kernel it names."""
+        mod = importlib.import_module(f"fastforks.kernels.{lib.name}")
+        structs = getattr(mod, "STRUCTS", {})
+        found = {
+            m[1]: "".join(_code(a, structs) for a in m[2].split(",") if a.strip())
+            for cu in lib.glob("*.cu")
+            for m in _KERNEL.finditer(
+                _expand(re.sub(r"//[^\n]*", "", cu.read_text(encoding="utf-8")))
+            )  # comments may hold "(" / ","
+        }
+        bad = {k: (v, found.get(k)) for k, v in mod.SIGNATURES.items() if found.get(k) != v}
+>       assert not bad, f"{lib.name}: SIGNATURES vs .cu (declared, source): {bad}"
+E       AssertionError: flash80: SIGNATURES vs .cu (declared, source): {'flash72_r1_hh': ('ppppiiliiliiliiliif', None), 'flash72_r1_fh': ('ppppiiliiliiliiliif', None), 'flash72_r1_ff': ('ppppiiliiliiliiliif', None), 'flash72_r2_hh': ('ppppiiliiliiliiliif', None), 'flash72_r2_fh': ('ppppiiliiliiliiliif', None), 'flash72_r2_ff': ('ppppiiliiliiliiliif', None), 'flash80_r1_hh': ('ppppiiliiliiliiliif', None), 'flash80_r1_fh': ('ppppiiliiliiliiliif', None), 'flash80_r1_ff': ('ppppiiliiliiliiliif', None), 'flash80_r2_hh': ('ppppiiliiliiliiliif', None), 'flash80_r2_fh': ('ppppiiliiliiliiliif', None), 'flash80_r2_ff': ('ppppiiliiliiliiliif', None)}
+E       assert not {'flash72_r1_hh': ('ppppiiliiliiliiliif', None), 'flash72_r1_fh': ('ppppiiliiliiliiliif', None), 'flash72_r1_ff': ('ppppiiliiliiliiliif', None), 'flash72_r2_hh': ('ppppiiliiliiliiliif', None), ...}
+
+tests/test_kernels.py:143: AssertionError
+________________ test_every_export_has_a_manifest_hash[flash80] ________________
+
+lib = PosixPath('/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/kernels/flash80')
+
+    @pytest.mark.parametrize("lib", BUILT, ids=lambda p: p.name)
+    def test_every_export_has_a_manifest_hash(lib):
+        """Every `extern "C"` function (macro-generated ones too) and every declared signature has a `[symbols]` hash."""
+        from fastforks._core.kernel_symbols import exports  # noqa: PLC0415
+    
+        cfg = tomllib.loads((lib / "build.toml").read_text(encoding="utf-8"))
+        manifest = lib / "manifest.toml" if (lib / "manifest.toml").is_file() else lib / "manifest.windows.toml"
+        raw = tomllib.loads(manifest.read_text(encoding="utf-8"))
+        exported = exports([(lib / s).read_text(encoding="utf-8") for s in cfg["sources"]])
+        assert not set(exported) - set(raw["symbols"]), f"exports without a hash in {lib.name}/{manifest.name}"
+        assert not set(raw["symbols"]) - set(exported), "hash for a function the sources no longer export"
+        sigs = getattr(importlib.import_module(f"fastforks.kernels.{lib.name}"), "SIGNATURES", {})
+>       assert not set(sigs) - set(raw["symbols"]), "declared kernel signature without a hash"
+E       AssertionError: declared kernel signature without a hash
+E       assert not ({'flash72_r1_ff', 'flash72_r1_fh', 'flash72_r1_hh', 'flash72_r2_ff', 'flash72_r2_fh', 'flash72_r2_hh', ...} - set())
+E        +  where {'flash72_r1_ff', 'flash72_r1_fh', 'flash72_r1_hh', 'flash72_r2_ff', 'flash72_r2_fh', 'flash72_r2_hh', ...} = set({'flash72_r1_hh': 'ppppiiliiliiliiliif', 'flash72_r1_fh': 'ppppiiliiliiliiliif', 'flash72_r1_ff': 'ppppiiliiliiliiliif', 'flash72_r2_hh': 'ppppiiliiliiliiliif', ...})
+E        +  and   set() = set({})
+
+tests/test_kernels.py:259: AssertionError
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_kernels.py:428: Windows DLL loader
+SKIPPED [1] tests/test_kernels.py:443: Windows DLL loader
+SKIPPED [1] tests/test_kernels.py:453: Windows DLL loader
+SKIPPED [1] tests/test_kernels.py:498: Windows cmd environment
+SKIPPED [20] tests/test_policy.py:249: slow (> 1 s): --slow runs it
+SKIPPED [20] tests/test_policy.py:311: slow (> 1 s): --slow runs it
+SKIPPED [20] tests/test_policy.py:416: slow (> 1 s): --slow runs it
+SKIPPED [1] tests/test_policy.py:511: slow (> 1 s): --slow runs it
+FAILED tests/test_kernels.py::test_signatures_match_sources[lib18] - Assertio...
+FAILED tests/test_kernels.py::test_every_export_has_a_manifest_hash[flash80]
+========== 2 failed, 3373 passed, 65 skipped, 22 deselected in 27.55s ==========
+rc=1

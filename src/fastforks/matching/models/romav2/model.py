@@ -17,6 +17,7 @@ linear / conv weights of the bf16 regions are stored in bf16 (`cast_autocast_wei
 
 from __future__ import annotations
 
+import contextvars
 import functools
 import itertools
 from dataclasses import replace
@@ -25,18 +26,25 @@ from typing import TYPE_CHECKING, cast
 import torch
 import torch.nn.functional as F
 from torch import nn
-from torch.nn.utils.fusion import fuse_conv_bn_eval
 
 from fastforks._core.checkpoint import check_fits
+from fastforks._core.patch import override
 from fastforks._core.upload import device_tensor
 from fastforks.matching._runner import Forward, Runner
+from fastforks.shared.bn_fold import fuse_conv_bn
+from fastforks.shared.rope2d import eager_rotation, rotate_halves_
 
+from .net.features import VGG19BN
 from .net.refiner import Block, ConvRefiner
 from .net.romav2 import RoMaV2, resize
+from .net.vit.attention import SelfAttention
 from .params import DESCRIPTOR_BLOCKS, Params, validate_sizes
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from fastforks._core.kernels import CubinModule
+    from fastforks.matching._pairs import PairCache
     from fastforks.matching._runner import Context
 
 
@@ -67,12 +75,33 @@ class Descriptors:
 Described = tuple[list[torch.Tensor], list[torch.Tensor]]  # `net.describe` of the two coarse images
 
 
-def forward(
+# The network calls the same feature extractor for both images and scales.
+# Bind only the resized tensors of this pair. No cache or image survives the iterator.
+_STAGES: contextvars.ContextVar[tuple[PairCache, dict[int, int]] | None] = contextvars.ContextVar(
+    "roma_refinement", default=None
+)
+
+
+def _cached_features(
+    module: VGG19BN, x: torch.Tensor, project: Callable[[int, torch.Tensor], torch.Tensor] | None = None
+) -> dict[int, torch.Tensor]:
+    """Reuse the VGG maps and their stride 1/2 projections. The refiner pops from the returned dictionary."""
+    state = None if torch.compiler.is_compiling() else _STAGES.get()
+    if state is None or id(x) not in state[1]:
+        return VGG19BN.forward(module, x, project)
+    cache, indices = state
+    features = cache.stage(indices[id(x)], x.shape[-1], lambda: VGG19BN.forward(module, x, project))
+    return features.copy()
+
+
+def forward(  # noqa: PLR0913 - optional pair stages
     net: RoMaV2,
     image1: torch.Tensor,
     image2: torch.Tensor,
     params: Params,
     described: Descriptors | Described | None = None,
+    *,
+    stages: tuple[PairCache, tuple[int, int]] | None = None,
 ) -> dict[str, torch.Tensor]:
     """`{"warp": [B, 2, H1, W1], "certainty": [B, H1, W1]}` of `[0, 1]` RGB `[B, 3, H1, W1]`, `[B, 3, H2, W2]`.
 
@@ -86,7 +115,20 @@ def forward(
         described = described(lr1), described(lr2)
     # Copies of the lists: the matcher replaces the last entry of its list.
     kept = {"f_A": list(described[0]), "f_B": list(described[1])} if described else {}
-    out = net(lr1, lr2, resize(image1, hr) if fine else None, resize(image2, hr) if fine else None, **kept)
+    hr1, hr2 = (resize(image1, hr), resize(image2, hr)) if fine else (None, None)
+    if stages is None:
+        out = net(lr1, lr2, hr1, hr2, **kept)
+    else:
+        cache, (i, j) = stages
+        indices = {id(lr1): i, id(lr2): j}
+        if fine:
+            indices.update({id(hr1): i, id(hr2): j})
+        token = _STAGES.set((cache, indices))
+        try:
+            out = net(lr1, lr2, hr1, hr2, **kept)
+        finally:
+            _STAGES.reset(token)
+    del hr1, hr2
     warp = out["warp_AB"].float().permute(0, 3, 1, 2)  # [B, 2, h, w], normalised (-1 and 1: the image borders)
     overlap = out["confidence_AB"][..., 0].float().sigmoid()  # [B, h, w]
     (h1, w1), (h2, w2) = image1.shape[-2:], image2.shape[-2:]
@@ -102,10 +144,10 @@ def fold_batch_norms(net: RoMaV2) -> None:
     layers = net.refiner_features.layers
     for i, (conv, bn) in enumerate(itertools.pairwise(layers)):
         if isinstance(conv, nn.Conv2d) and isinstance(bn, nn.BatchNorm2d):
-            layers[i], layers[i + 1] = fuse_conv_bn_eval(conv, bn), nn.Identity()
+            layers[i], layers[i + 1] = fuse_conv_bn(conv, bn), nn.Identity()
     for m in net.modules():
         if isinstance(m, Block) and isinstance(m.norm, nn.BatchNorm2d):
-            m.conv_depthwise, m.norm = fuse_conv_bn_eval(m.conv_depthwise, m.norm), nn.Identity()
+            m.conv_depthwise, m.norm = fuse_conv_bn(m.conv_depthwise, m.norm), nn.Identity()
 
 
 def cast_autocast_weights(net: RoMaV2, dtype: torch.dtype, *, fold_pending: bool = False) -> None:
@@ -154,6 +196,28 @@ def _load_cuda_bf16(ctx: Context) -> RoMaV2:
     return net
 
 
+def _prepare_rotations(net: RoMaV2) -> None:
+    for attention in net.modules():
+        if isinstance(attention, SelfAttention):
+            override(attention, _apply_rope, "apply_rope")
+
+
+def _apply_rope(
+    layer: SelfAttention, q: torch.Tensor, k: torch.Tensor, rope: tuple[torch.Tensor, torch.Tensor]
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Rotate one projection at a time in the table precision. Prefix tokens pass through unchanged."""
+    if not eager_rotation(q):
+        return SelfAttention.apply_rope(layer, q, k, rope)
+    sin, cos = rope
+
+    def turn(x: torch.Tensor) -> torch.Tensor:
+        out = x.to(dtype=sin.dtype, copy=True)
+        rotate_halves_(out[:, :, out.shape[-2] - sin.shape[-2] :], sin, cos)
+        return out.to(x.dtype)
+
+    return turn(q), turn(k)
+
+
 class Portable(Runner):
     """Plain PyTorch; see the module docstring for the bf16 regions on CUDA."""
 
@@ -186,6 +250,7 @@ class Portable(Runner):
             net.refiner_features.to(memory_format=torch.channels_last)
             if ctx.dtype == "bfloat16":
                 cast_autocast_weights(net, torch.bfloat16)
+                _prepare_rotations(net)
         self.net = net
         self.kept = Descriptors(net, ctx.params.keep_descriptors) if ctx.params.keep_descriptors else None
 
@@ -267,6 +332,7 @@ class Kernels(Portable):
                 m.correlate = functools.partial(_kernel_correlate, k)
         if ctx.device.type == "cuda" and ctx.dtype == "bfloat16":
             self.net.project_vgg_features = True
+            override(self.net.refiner_features, _cached_features)
             for m in self.net.modules():
                 if isinstance(m, ConvRefiner):
                     m.cfg = replace(m.cfg, channels_last=True)
@@ -278,6 +344,19 @@ class Kernels(Portable):
                         raise ValueError(msg)
                     weight = conv.weight.reshape(c, 25).t().contiguous()
                     m.depthwise = functools.partial(_kernel_depthwise, k, weight, conv.bias)
+
+    def match_cached(
+        self,
+        image1: torch.Tensor,
+        image2: torch.Tensor,
+        described: Described,
+        cache: PairCache,
+        pair: tuple[int, int],
+    ) -> dict[str, torch.Tensor]:
+        """Reuse projected features only for eager CUDA kernels, under the pair iterator's byte limit."""
+        if not self.net.project_vgg_features or cache.limit <= 0 or hasattr(self, "_ff_eager"):
+            return self.match(image1, image2, described)
+        return forward(self.net, image1, image2, self.ctx.params, described, stages=(cache, pair))
 
     def module(self) -> torch.nn.Module:
         """No exportable module: the correlation is a kernel launch."""

@@ -8,7 +8,8 @@ one row per tier: `mode` "upstream" with `dtype` and `how` (`fp32`, `authors fla
 the accuracy evals run it, so the docs' "original fp32" / "original fp16" columns time exactly the measured code path.
 `commit` = the card's upstream pin, `ff_commit` = the fastforks commit (`git log -1 -- src`). Resumable: (ref, tier,
 input) rows already in `--out` are skipped; exit 3 when `--max-seconds` is spent (call again). Failures are rows with
-`error` (OOM prefixed "OOM, ").
+`error` (OOM prefixed "OOM, "). Multiview uses eight 512 x 640 RGB images, as in the main FastForks speed table.
+Use --legacy-multiview for historical profiles.
 """
 
 from __future__ import annotations
@@ -68,6 +69,17 @@ def _pin(adapter: Any) -> str:  # noqa: ANN401
         return ""
 
 
+def _multiview_inputs(device: str = "cuda") -> list[tuple[str, str, tuple[Any, ...]]]:
+    """The same unquantized RGB views and synthetic calibration as the FastForks eight-view speed profile."""
+    import torch  # noqa: PLC0415
+
+    from fastforks.multiview._api import _rig  # noqa: PLC0415
+
+    rig = _rig(512, 640, 8, torch.device(device))
+    args = tuple(rig[key] for key in ("images", "intrinsics", "cam_to_world", "depth_range"))
+    return [("8x512x640", "synthetic (fastforks bench), 8 views", args)]
+
+
 def main() -> int:  # noqa: C901, PLR0912, PLR0915 - one resumable loop
     """Command line entry; 3 = budget spent, call again."""
     ap = argparse.ArgumentParser()
@@ -79,7 +91,12 @@ def main() -> int:  # noqa: C901, PLR0912, PLR0915 - one resumable loop
     ap.add_argument("--max-seconds", type=float, default=200.0)
     ap.add_argument("--out", required=True)
     ap.add_argument("--part", default="call", choices=("call", "network"), help="network: pose network alone")
+    ap.add_argument(
+        "--legacy-multiview", action="store_true", help="use each adapter's historical sizes and view counts"
+    )
     a = ap.parse_args()
+    standard_mvs = a.task == "multiview" and not a.legacy_multiview
+    input_kind = "float RGB" if standard_mvs else "uint8"
     t0 = time.perf_counter()
     bu = _original.bench()
     import torch  # noqa: PLC0415
@@ -119,7 +136,10 @@ def main() -> int:  # noqa: C901, PLR0912, PLR0915 - one resumable loop
                     ins = [("224x224", "synthetic (fastforks bench)", (bu.synth_u8(224, 224)[None],))]
                 else:
                     o = _original.load(a.task, ref, tier, a.part)
-                    ins = adapter.inputs(full) if hasattr(adapter, "inputs") else bu.inputs_for(a.task)
+                    if standard_mvs:
+                        ins = _multiview_inputs()
+                    else:
+                        ins = adapter.inputs(full) if hasattr(adapter, "inputs") else bu.inputs_for(a.task)
                 torch.cuda.synchronize()
                 load_s = time.perf_counter() - tb
             except Exception as e:  # noqa: BLE001 - recorded
@@ -129,10 +149,17 @@ def main() -> int:  # noqa: C901, PLR0912, PLR0915 - one resumable loop
                 continue
             base |= {"dtype": o.dtype, "how": o.how, "note": o.note}
             for label, scene, args in ins:
+                views = None
+                if a.task == "multiview" and args and getattr(args[0], "ndim", None) == 4:  # noqa: PLR2004
+                    views = int(args[0].shape[0])
+                    if label == "512x640" and views == 8:  # noqa: PLR2004 - shared DTU profile
+                        label = f"{views}x{label}"  # noqa: PLW2901 - disambiguate from the legacy HxW input
                 if (ref, tier, label) in have:
                     continue
                 row = base | {"input": label, "scene": scene}
                 try:
+                    if views is not None:
+                        row["views"] = views
                     pa = o.prep(args)
                     torch.cuda.empty_cache()
                     first, pf, ts = measure(lambda pa=pa, o=o: o(*pa), a.warmup, a.runs)
@@ -148,8 +175,8 @@ def main() -> int:  # noqa: C901, PLR0912, PLR0915 - one resumable loop
                     row["error"] = ("OOM, " if "out of memory" in err else "") + err
                     torch.cuda.empty_cache()
                 row |= {
-                    "protocol": f"median of {a.runs} after {a.warmup} warm-up, uint8 CUDA input, original code at the "
-                    "pinned commit, torch.no_grad; peak = max over the first call and the timed calls",
+                    "protocol": f"median of {a.runs} after {a.warmup} warm-up, {input_kind} CUDA input, "
+                    "original code at the pinned commit, torch.no_grad; peak = max over first and timed calls",
                     "gpu": torch.cuda.get_device_name(), "torch": torch.__version__,
                     "date": time.strftime("%Y-%m-%d"),
                     "commit": _pin(adapter), "ff_commit": _commit(),

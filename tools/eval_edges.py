@@ -26,6 +26,8 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 if TYPE_CHECKING:
+    from typing import BinaryIO
+
     from numpy.typing import NDArray
 
 SOURCE = ("csa.cc", "kofn.cc", "match.cc", "Exception.cc", "Matrix.cc", "Random.cc", "String.cc", "Timer.cc")
@@ -35,9 +37,17 @@ CUTOFFS = np.searchsorted(np.arange(256, dtype=np.float64) / 255, np.arange(1, 1
 PROTOCOL = "BSDS500 official correspondence, tolerance 0.0075 of diagonal, no thinning, 99 thresholds, 8-bit scores"
 
 
+def _sha256(stream: BinaryIO) -> hashlib._Hash:
+    """`hashlib.file_digest(stream, "sha256")`, which is Python 3.11."""
+    digest = hashlib.sha256()
+    while chunk := stream.read(1 << 20):
+        digest.update(chunk)
+    return digest
+
+
 def _sha(path: Path) -> str:
     with path.open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
+        return _sha256(stream).hexdigest()
 
 
 def _build(source: Path, library: Path) -> None:

@@ -79,8 +79,9 @@ def _state(ctx: Context) -> dict[str, torch.Tensor]:
 
 
 def _net(ctx: Context) -> WAFT:
-    net = _skeleton(ctx)
-    net.load_state_dict(_state(ctx))
+    with ctx.checkpoint_build() as apply_state:
+        net = _skeleton(ctx)
+        apply_state(net, _state(ctx))
     return net.eval().to(ctx.device)
 
 

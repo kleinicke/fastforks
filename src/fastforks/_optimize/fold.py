@@ -5,9 +5,11 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import functools
 import itertools
 import logging
 import threading
+import warnings
 from collections import Counter
 from typing import TYPE_CHECKING
 
@@ -15,7 +17,7 @@ import torch
 from torch import fx, nn
 
 from fastforks._core.patch import base_type, is_base, override
-from fastforks.shared.bn_fold import fold_conv_bn
+from fastforks.shared.bn_fold import fold_conv_bn, fuse_conv_bn
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator
@@ -73,8 +75,23 @@ def _timm_fuse(m: nn.Module) -> bool:
     return type(m).__module__.startswith("timm.") and callable(getattr(type(m), "fuse", None))
 
 
+def _conv_bn(m: nn.Module) -> bool:
+    """A timm `Sequential(conv, BatchNorm)` with `fuse()` (RepViT / SHViT / TinyViT ConvNorm)."""
+    match list(m) if _timm_fuse(m) and isinstance(m, nn.Sequential) else None:
+        case [nn.Conv2d(), nn.BatchNorm2d()]:
+            return True
+    return False
+
+
 def reparam(model: nn.Module) -> bool:
-    """Re-parameterize timm blocks (FastViT / MobileOne: `reparameterize` / `switch_to_deploy`; RepViT: `fuse`)."""
+    """Re-parameterize timm blocks (FastViT / MobileOne: `reparameterize` / `switch_to_deploy`; RepViT: `fuse`).
+
+    A conv-BatchNorm `fuse()` folds with the core (`fuse_conv_bn`, also where a block's `fuse()` calls it): a pre-folded
+    file's stand-ins are exact there, and `fp16_autokeep --fold` sees the fold.
+    """
+    for m in model.modules():
+        if _conv_bn(m):
+            m.fuse = functools.partial(fuse_conv_bn, m[0], m[1])
     if any(hasattr(m, "reparameterize") or hasattr(m, "switch_to_deploy") or _timm_fuse(m) for m in model.modules()):
         _reparam_tree(model)
         return True
@@ -330,7 +347,7 @@ def _plain_bn(m: nn.Module) -> bool:
 
 
 class _BnLeafTracer(fx.Tracer):
-    """Torch's default tracer, but a plain BN subclass stays one call (inlined, `F.batch_norm` is unfoldable)."""
+    """torch's default tracer, but a plain BN subclass stays one call (inlined as `F.batch_norm` it is unfoldable)."""
 
     def is_leaf_module(self, m: nn.Module, module_qualified_name: str) -> bool:
         return _plain_bn(m) or super().is_leaf_module(m, module_qualified_name)
@@ -427,8 +444,9 @@ def _fuse(model: fx.GraphModule) -> fx.GraphModule:
 
     Not Linear + BatchNorm1d: for [N, C, L] input the BN normalizes axis 1, the Linear acts on the last.
     """
-    from torch.fx.experimental.optimization import matches_module_pattern, replace_node_module  # noqa: PLC0415
-    from torch.nn.utils.fusion import fuse_conv_bn_eval  # noqa: PLC0415
+    with warnings.catch_warnings():  # torch 2.11: its import warns (torch.jit), an error under -W error = no fold
+        warnings.simplefilter("ignore", DeprecationWarning)
+        from torch.fx.experimental.optimization import matches_module_pattern, replace_node_module  # noqa: PLC0415
 
     if any(hooked(m) for m in model.modules()):
         return model  # the retrace below would inline modules with hooks
@@ -460,7 +478,7 @@ def _fuse(model: fx.GraphModule) -> fx.GraphModule:
             if len(src.users) > 1 or uses[str(src.target)] > 1 or not bn.track_running_stats:
                 continue
             layer = modules[str(src.target)]
-            fused = fuse_conv_bn_eval(layer, bn)
+            fused = fuse_conv_bn(layer, bn)
             replace_node_module(src, modules, fused)
             node.replace_all_uses_with(src)
             graph.erase_node(node)

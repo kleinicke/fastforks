@@ -8,7 +8,7 @@ Input: one RGB image. Output: a depth or inverse-depth map. `kind` (a card field
 
 Measured on RTX 5060 Ti, torch 2.14.1+cu130; `fastforks bench MODEL --size HxW` measures yours. The summary uses one input, 994x1482: kernels time with its speed-up over the faster original run, and kernels peak reserved memory with its ratio to the smaller original one. Where measured (one variant per family), a variant's table also lists portable under `torch.compile` and the fp16 TensorRT engine of portable ([export](../export.md); memory: the engine's device memory + torch's peak). – = not measured; no kernels = the family has no kernels backend (reason under its table). Reserved memory is the allocator's cache: kernels (CUDA graphs, cuDNN workspaces) can reserve a few percent to some tens of percent more than portable at the same allocated peak. The accuracy column is lower-is-better (NYUv2 AbsRel (scale+shift aligned)).
 
-Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 Pro 16 GB (MLX, fp16)](../devices/apple-m1-pro-mlx-16gb.md), [NVIDIA L4](../devices/l4-22gb.md), [NVIDIA L40S](../devices/l40s-44gb.md), [NVIDIA A10](../devices/a10-22gb.md), [NVIDIA A100-SXM4-40GB](../devices/a100-sxm4-40gb.md), [NVIDIA RTX PRO 6000](../devices/rtx-pro-6000-96gb.md); [across devices](../benchmarks.md#other-devices).
+Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 Pro 16 GB (MLX, fp16)](../devices/apple-m1-pro-mlx-16gb.md), [NVIDIA L4](../devices/l4-22gb.md), [NVIDIA L40S](../devices/l40s-44gb.md), [NVIDIA A10](../devices/a10-22gb.md), [NVIDIA A100-SXM4-40GB](../devices/a100-sxm4-40gb.md), [NVIDIA RTX PRO 6000](../devices/rtx-pro-6000-96gb.md), [Jetson Orin Nano Super 8 GB](../devices/jetson-orin-nano-super-8gb.md); [across devices](../benchmarks.md#other-devices).
 
 | model | commercial | NYUv2 AbsRel (scale+shift aligned) ↓ | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
 |---|---|---|---|---|
@@ -287,7 +287,7 @@ Commercial use: `depth-anything-v2-s`, `depth-anything-v2-metric-hypersim-s`, `d
 - Licence note: The six metric checkpoints are Apache-2.0 on their Hugging Face cards, but the Base / Large ones are fine-tuned from the CC-BY-NC-4.0 relative Base / Large weights, and Virtual KITTI 2 (the outdoor fine-tune) is CC BY-NC-SA 3.0, Hypersim CC BY-SA 3.0.
 - Licence note: Distill-Any-Depth: Apache-2.0 on the Hugging Face card (the authors' transformers ports say MIT, the code is MIT). The paper initialises the Large model from the CC-BY-NC-4.0 Depth Anything V2 Large weights; its teachers include Depth Anything V2 and it trains on unlabeled SA-1B images (research licence).
 - Options: `short_side` = 518 (>= 14; also `input_size`), `cuda_graphs` = True (speed only)
-- Kernel libraries: `fastbb`, `dpt_fused`
+- Kernel libraries: `fastbb`, `dpt_fused`, `torch_ln`
 - Variants: `depth-anything-v2-s`, `depth-anything-v2-b`, `depth-anything-v2-l`, `depth-anything-v2-metric-hypersim-s`, `depth-anything-v2-metric-hypersim-b`, `depth-anything-v2-metric-hypersim-l`, `depth-anything-v2-metric-vkitti-s`, `depth-anything-v2-metric-vkitti-b`, `depth-anything-v2-metric-vkitti-l`, `distill-any-depth-s`, `distill-any-depth-b`, `distill-any-depth-l`
 - Outputs: inverse_depth, depth; kind: `affine_invariant_inverse`
 - Input size:
@@ -809,7 +809,7 @@ Warm inference time and peak reserved GPU memory for the same input with both se
 - Public ONNX / TensorRT export is unavailable for `marigold-v2-depth` (the NF4 transformer expands its weights per call; no ONNX path yet).
 - Outputs: depth; kind: `affine_invariant_log`
 - Input size: any H x W >= 1, resized or padded inside the model
-- Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `marigold-v2-depth` 1988x2880 (12.8 GiB peak allocated, 13.5 reserved)
+- Tested up to (portable, bf16, RTX 5060 Ti 16 GB): `marigold-v2-depth` 1988x2880 (12.8 GiB peak allocated, 13.5 reserved)
 - `marigold-v2-depth` 994x1482, first call: portable + torch.compile 141 s (cold Inductor cache).
 - `marigold-v2-depth` 480x640, first call: TensorRT bf16 137 s (ONNX + engine).
 - `marigold-v2-depth` portable 480x640: Portable baseline recorded in the same archived timing run as the TensorRT profile at this input size.
@@ -839,6 +839,7 @@ CPU, float32: max |diff| <= 0.02 vs the original. GPU, bfloat16 (the default), p
 
 ### Limitations
 
+- CUDA kernels mode expands each NF4 projection once per group of up to eight images and 786,432 pixels after resizing. Larger images run individually. With stream=True each group shares one transformer upload. Attention and seeded noise match separate calls.
 - 20 B transformer in 4 bit: 8.4 GB of weights; by default (`stream=True`, CUDA) it runs in ~1-4 GB of device memory from 8.4 GB of page-locked host RAM (load fails with an error when less is free); `stream=False` keeps it resident (about 9-11 GB of device memory, 16 GB cards: up to ~1024 px).
 - Diffusion model: the portable VAE draws its posterior noise with a CPU generator seeded with `seed`. The authors' default path draws from the device generator.
 - The first-ten iBims-1 and NYUv2 comparisons use the same seeded posterior noise for both implementations. The original uses the authors' NF4 weights with BF16 autocast.
@@ -1513,12 +1514,12 @@ Commercial use: yes.
 |---|---|---|---|---|
 | `video-depth-anything-s` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1814<br>1441<br>160<br>48.3<br>112 (single-image call, CUDA tensor input)<br>67.7 (single-image engine) | 7223 / 10186<br>5609 / 8422<br>1083 / 1764<br>691 / 1086<br>1263 / 1524<br>988 / 1022 |
 | `video-depth-anything-s` | synthetic (480x640) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | –<br>142<br>42.8<br>100 (single image)<br>60.3 (single image) | –<br>958 / 1574<br>607 / 1034<br>1143 / 1344<br>886 / 914 |
-| `video-depth-anything-s` | TUM RGB-D fr1_room (88x480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 5064<br>3786<br>954<br>835<br>762 (full 88-frame clip)<br>524 (full 88-frame clip) | 6030 / 8210<br>4780 / 6794<br>1730 / 1946<br>1796 / 1946<br>2587 / 3260<br>2753 / 3148 |
-| `video-depth-anything-s` | Synthetic 32-frame clip (32x994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 4175<br>3064<br>824<br>629<br>719 (32-frame clip, decoded CPU RGB to CPU depth)<br>253 (32-frame clip, CUDA tensors in and out) | 7549 / 10186<br>5935 / 8422<br>1368 / 1666<br>1259 / 1636<br>1513 / 1990<br>1995 / 2370 |
-| `video-depth-anything-s` | TUM RGB-D fr1_room (88x1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile | 12158<br>11626<br>1423<br>1233<br>1314 (full 88-frame clip) | 10522 / 14372<br>8263 / 11890<br>6207 / 6524<br>6288 / 6486<br>7762 / 8530 |
+| `video-depth-anything-s` | TUM RGB-D fr1_room (88x480x640) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 5064<br>3786<br>935<br>479<br>762 (full 88-frame clip)<br>524 (full 88-frame clip) | 6030 / 8210<br>4780 / 6794<br>1429 / 1888<br>1323 / 1646<br>2587 / 3260<br>2753 / 3148 |
+| `video-depth-anything-s` | Synthetic 32-frame clip (32x994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 4175<br>3064<br>619<br>354<br>719 (32-frame clip, decoded CPU RGB to CPU depth)<br>253 (32-frame clip, CUDA tensors in and out) | 7549 / 10186<br>5935 / 8422<br>1321 / 2180<br>923 / 1316<br>1513 / 1990<br>1995 / 2370 |
+| `video-depth-anything-s` | TUM RGB-D fr1_room (88x1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile | 12158<br>11626<br>1389<br>737<br>1314 (full 88-frame clip) | 10522 / 14372<br>8263 / 11890<br>4146 / 4526<br>3675 / 3952<br>7762 / 8530 |
 | `video-depth-anything-metric-s` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1812<br>1437<br>160<br>48.3<br>112 (single-image call, CUDA tensor input)<br>67.7 (single-image engine) | 7223 / 10186<br>5609 / 8422<br>1083 / 1764<br>691 / 1086<br>1263 / 1524<br>988 / 1022 |
 | `video-depth-anything-metric-s` | synthetic (480x640) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | –<br>142<br>42.8<br>101 (single image)<br>60.2 (single image) | –<br>958 / 1574<br>607 / 1034<br>1143 / 1464<br>886 / 914 |
-| `video-depth-anything-metric-s` | Synthetic 32-frame clip (32x994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3900<br>3018<br>822<br>627<br>721 (32-frame clip, decoded CPU RGB to CPU depth)<br>253 (32-frame clip, CUDA tensors in and out) | 7549 / 10186<br>5935 / 8422<br>1368 / 1666<br>1259 / 1636<br>1513 / 1992<br>1995 / 2370 |
+| `video-depth-anything-metric-s` | Synthetic 32-frame clip (32x994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3900<br>3018<br>620<br>356<br>721 (32-frame clip, decoded CPU RGB to CPU depth)<br>253 (32-frame clip, CUDA tensors in and out) | 7549 / 10186<br>5935 / 8422<br>1321 / 2180<br>923 / 1316<br>1513 / 1992<br>1995 / 2370 |
 
 <details><summary>Details</summary>
 
@@ -1530,7 +1531,7 @@ Commercial use: yes.
 - Licence note: Only the Small checkpoints (relative and metric) are Apache-2.0; the Base and Large checkpoints are CC-BY-NC-4.0 and not included.
 - Licence note: The metric model is trained on Virtual KITTI 2 (CC BY-NC-SA 3.0) and IRS per the upstream README (a note only).
 - Options: `short_side` = 518 (>= 14; also `input_size`)
-- Kernel libraries: `fastbb`, `dpt_fused`
+- Kernel libraries: `fastbb`, `dpt_fused`, `frame_attn`
 - Variants: `video-depth-anything-s`, `video-depth-anything-metric-s`
 - Outputs: inverse_depth, depth; kind: `affine_invariant_inverse`
 - Input size: any H x W >= 1, resized or padded inside the model
@@ -1549,11 +1550,11 @@ Commercial use: yes.
 - `video-depth-anything-s` original 88x480x640, original 88x1080x1920: upstream infer_video_depth(input_size=518, fp32=False): uint8 numpy frames in, numpy out (its API); the authors' autocast fp16
 - `video-depth-anything-s` portable 88x480x640, kernels 88x480x640, portable 88x1080x1920, kernels 88x1080x1920: Float32 CUDA RGB frames in [0, 1] to depth on the device; 88-frame public video API.
 - `video-depth-anything-s` original (fp32) 32x994x1482, original 32x994x1482: Full 32-frame decoded RGB uint8 clip in CPU memory to all float32 maps in CPU memory. Author infer_video_depth, two overlapping 32-frame windows; built-in xFormers-free attention.
-- `video-depth-anything-s` portable 32x994x1482, kernels 32x994x1482: Full 32-frame decoded RGB uint8 clip in CPU memory to all float32 maps in CPU memory. Fastforks public model.video including all input and output conversion.
+- `video-depth-anything-s` portable 32x994x1482, kernels 32x994x1482: Full decoded RGB uint8 clip in CPU memory to float32 depth maps in CPU memory through model.video, all conversions included.
 - `video-depth-anything-metric-s` original (fp32) 994x1482: One decoded RGB uint8 HWC frame in CPU memory to one float32 depth map in CPU memory. Author infer_video_depth on one decoded frame (one padded 32-frame window), input_size=518, fp32=True. The author code used its built-in attention fallback with xFormers unavailable.
 - `video-depth-anything-metric-s` original 994x1482: One decoded RGB uint8 HWC frame in CPU memory to one float32 depth map in CPU memory. Author infer_video_depth on one decoded frame (one padded 32-frame window), input_size=518, fp32=False (author CUDA autocast). The author code used its built-in attention fallback with xFormers unavailable.
 - `video-depth-anything-metric-s` original (fp32) 32x994x1482, original 32x994x1482: Full 32-frame decoded RGB uint8 clip in CPU memory to all float32 maps in CPU memory. Author infer_video_depth, two overlapping 32-frame windows; built-in xFormers-free attention.
-- `video-depth-anything-metric-s` portable 32x994x1482, kernels 32x994x1482: Full 32-frame decoded RGB uint8 clip in CPU memory to all float32 maps in CPU memory. Fastforks public model.video including all input and output conversion.
+- `video-depth-anything-metric-s` portable 32x994x1482, kernels 32x994x1482: Full decoded RGB uint8 clip in CPU memory to float32 depth maps in CPU memory through model.video, all conversions included.
 - `video-depth-anything-s` load / first call: original 0.40379490799386986 s / 1.841 s, portable 0.98 s / 0.539 s (480x640), kernels 0.38 s / 0.37 s (480x640)
 - `video-depth-anything-metric-s` load / first call: original 0.38780612900154665 s / 1.832 s, portable 0.19 s / 0.436 s (480x640), kernels 0.19 s / 0.5 s (480x640)
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
@@ -1678,7 +1679,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/isl-org/ZoeDepth/blob/d87f17b2f5fdcb174cf4fb115491f4a6c60de152/LICENSE (weights are release assets of the same repository)
 - Training data: NYU Depth V2, KITTI stereo / optical flow 2012 / 2015, MegaDepth (Internet photo collections with SfM / MVS depth), TartanAir, not stated by the authors (MiDaS v3.1 BEiT-L relative-depth pre-training on 12 datasets, then metric fine-tuning on NYU Depth V2 and KITTI (ZoeDepth paper, arXiv 2302.12288))
 - Options: `pad_input` = True, `flip` = True
-- Kernel libraries: `cudnn_hacc`
+- Kernel libraries: `cudnn_hacc`, `bilinear_cl`, `zoe_attractor`
 - Variants: `zoedepth-nk`
 - Outputs: depth; kind: `metric`
 - Input size: any H x W >= 8, resized or padded inside the model
@@ -1708,7 +1709,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `zoedepth-nk` | 0.00045 / 0.00078 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400` |
+| `zoedepth-nk` | 0.00045 / 0.00078 | RTX 5060 Ti, torch 2.14.1+cu130 | `bilinear_cl@3306a46992a1:sm_120`, `cudnn_hacc@cudnn92400`, `zoe_attractor@b704183970ec:sm_120` |
 
 ### Limitations
 

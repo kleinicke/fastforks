@@ -45,6 +45,7 @@ from fastforks.shared.swin_sr import (
     stripe_pixelshuffle,
     window_attention,
 )
+from fastforks.shared.swin_sr.fused_mlp import attach, residual_mlp_
 from fastforks.shared.swin_sr.window_tiles import WINDOW_STREAM_BYTES, can_stream, window_tiles
 
 from .net import SwinIR
@@ -179,17 +180,13 @@ class Portable(Runner):
         return Forward(self.net, lambda net, image: net(image.to(dtype)))
 
 
-def _hacc_conv(conv: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
-    return cudnn_hacc.conv_half_acc(x, conv.weight, conv.bias, conv.padding, conv.stride, conv.dilation)  # ty: ignore[invalid-argument-type]
-
-
 def _transform_window(m: SwinTransformerBlock, raw: torch.Tensor, bias: torch.Tensor) -> torch.Tensor:
     attn = m.attn
     attended = window_attention(
         m.norm1(raw), attn.qkv, attn.proj, heads=attn.num_heads, scale=attn.scale, bias=bias, mask=None
     )
     raw.add_(m.drop_path(attended))
-    return raw.add_(m.drop_path(m.mlp(m.norm2(raw))))
+    return residual_mlp_(m, raw)
 
 
 def _window_block(m: SwinTransformerBlock, x: torch.Tensor, x_size: tuple[int, int]) -> torch.Tensor:
@@ -205,15 +202,13 @@ def _window_block(m: SwinTransformerBlock, x: torch.Tensor, x_size: tuple[int, i
             bias=bias,
             transform=partial(_transform_window, m),
         )
-    if not m.shift_size:
-        return SwinTransformerBlock.forward(m, x, x_size)
-    mask = m.attn_mask if m.input_resolution == x_size else m.calculate_mask(x_size)
+    mask = None if not m.shift_size else m.attn_mask if m.input_resolution == x_size else m.calculate_mask(x_size)
     windows = rearrange(m.norm1(x), x_size, m.window_size, m.shift_size)
     attended = m.attn(windows, mask=mask)
     del windows
     x = reverse_residual(attended, x, None, x_size, window=m.window_size, shift=m.shift_size)
     del attended
-    return x.add_(m.drop_path(m.mlp(m.norm2(x))))
+    return residual_mlp_(m, x)
 
 
 class Kernels(Portable):
@@ -229,8 +224,9 @@ class Kernels(Portable):
         for m in self.net.modules():
             if isinstance(m, SwinTransformerBlock):
                 override(m, _window_block)
+                attach(m)
             if is_base(m, torch.nn.Conv2d):
-                override(m, _hacc_conv)
+                override(m, cudnn_hacc.module_conv)
         if self.net.upsampler == "pixelshuffle":
             stripe_pixelshuffle(self.net, self.net.upscale)
 

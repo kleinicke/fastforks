@@ -1,0 +1,3 @@
+13824x1056 branch=True: residual max diff 0.0e+00; y max diff 2.0e-03, differing 0.015 %; torch 0.902 ms, fused 0.465 ms
+13824x1056 branch=False: residual max diff 0.0e+00; y max diff 2.0e-03, differing 0.015 %; torch 0.530 ms, fused 0.223 ms
+13824x2048 branch=True: residual max diff 0.0e+00; y max diff 2.0e-03, differing 0.012 %; torch 1.747 ms, fused 0.895 ms

@@ -54,6 +54,20 @@ else:
 
 
 log = logging.getLogger("fastforks")
+_REPLAY_COUNT: contextvars.ContextVar[list[int] | None] = contextvars.ContextVar("replay_count", default=None)
+
+
+@contextlib.contextmanager
+def count_replays() -> Generator[list[int], None, None]:
+    """Count actual replays during a local calibration, including the first replay after capture."""
+    count = [0]
+    token = _REPLAY_COUNT.set(count)
+    try:
+        yield count
+    finally:
+        _REPLAY_COUNT.reset(token)
+
+
 _FAILED = 256  # fixed: shapes remembered as not capturable
 _LARGER = 2  # fixed: a new shape this many times larger than every held graph's input frees the graphs
 
@@ -332,6 +346,8 @@ class GraphCache:
                 if before_replay is not None:
                     before_replay(static)
                 graph.replay()
+                if (count := _REPLAY_COUNT.get()) is not None:
+                    count[0] += 1
                 result = _copy(out) if post is None else post(out)
                 # Give release() sole ownership of the cached tensors before it can take the lock.
                 del entry, graph, static, out

@@ -90,8 +90,9 @@ class _Net(torch.nn.Module):
 
     def __init__(self, ctx: Context, *, kernels: bool) -> None:
         super().__init__()
-        vit = DINOv2(ctx.params.arch)
-        vit.load_state_dict(ctx.state_dict(0))
+        with ctx.checkpoint_build() as apply_state:
+            vit = DINOv2(ctx.params.arch)
+            apply_state(vit, ctx.state_dict(0))
         vit.eval().requires_grad_(requires_grad=False)
         weight, bias = _head(ctx)
         self.register_buffer("cls_w", weight, persistent=False)

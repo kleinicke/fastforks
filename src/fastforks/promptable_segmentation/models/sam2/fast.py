@@ -34,7 +34,17 @@ Lin = tuple[torch.Tensor, torch.Tensor]
 
 def prepare(image: torch.Tensor, io: Io, size: int) -> torch.Tensor:
     """`[1, 3, H, W]` RGB in `[0, 1]` -> the normalised float32 `[1, 3, size, size]` encoder input."""
-    x = F.interpolate(image, (size, size), mode="bilinear", align_corners=False, antialias=True)
+    # Orin benefits from plain bilinear for a pure upscale. Even the rounding difference
+    # on an upscale can perturb Hiera Tiny masks on desktop CUDA. Keep upstream filtering
+    # when either axis shrinks, and use the reference operation when tracing.
+    plain = (
+        image.is_cuda
+        and not torch.compiler.is_compiling()
+        and not torch.jit.is_tracing()
+        and max(image.shape[-2:]) <= size
+        and torch.cuda.get_device_properties(image.device).is_integrated
+    )
+    x = F.interpolate(image, (size, size), mode="bilinear", align_corners=False, antialias=not plain)
     return scale(x, io)
 
 

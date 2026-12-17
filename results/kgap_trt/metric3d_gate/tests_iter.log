@@ -1,0 +1,29 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 98 items / 91 deselected / 7 selected
+
+tests/test_depth_models.py::test_kernels_needs_cuda[metric3d-vit-large] PASSED [ 14%]
+tests/test_depth_models.py::test_metric3d_merged_gate_convs_share_weights[False] PASSED [ 28%]
+tests/test_depth_models.py::test_metric3d_merged_gate_convs_share_weights[True] PASSED [ 42%]
+tests/test_depth_models.py::test_metric3d_joint_gate_context_matches_convgru[joint] PASSED [ 57%]
+tests/test_depth_models.py::test_metric3d_joint_gate_context_matches_convgru[fallback] PASSED [ 71%]
+tests/test_depth_models.py::test_metric3d_iteration_matches_update_block_calls[False] PASSED [ 85%]
+tests/test_depth_models.py::test_metric3d_iteration_matches_update_block_calls[True] PASSED [100%]
+
+======================= 7 passed, 91 deselected in 2.08s =======================
+rc=0 unit
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 1 item
+
+tests/test_golden.py::test_gpu[metric3d-vit-large@1-kernels] PASSED      [100%]
+
+============================== 1 passed in 3.92s ===============================
+rc=0 golden
+QUEUE DONE

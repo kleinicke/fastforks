@@ -1,25 +1,31 @@
 """Real-world depth accuracy, speed and peak memory of one multiview model / mode on DTU (public API only).
 
   python tools/eval_multiview.py REF MODE [--dtu DIR] [--scans 1 9 ...] [--ref-view 24] [--sources 7]
-                                 [--opt key=value ...] [--reps 3] [--out x.jsonl]
+                                 [--opt key=value ...] [--reps 3] [--engine MODEL.engine] [--out x.jsonl]
 
 Per scan: reference view `--ref-view` plus its top `--sources` co-visible views (the cache's `pairs` order), 640x512
 crops, GT depth = z-buffer render of the structured-light points (sparse, mm). Every model gets the same views.
-Models that need cameras get the cache's intrinsics / cam_to_world (mm); the DTU depth range 425-935 mm only
-PatchMatchNet, which needs one (MVSAnywhere sets its range from the camera baselines, as its original adapter).
+Calibrated models receive intrinsics and cam_to_world (mm). PatchMatchNet, DepthSplat, MVSplat and ReSplat
+also receive the DTU depth range of 425-935 mm. MVSAnywhere derives its range from camera baselines.
 Metrics per reference view over GT pixels, averaged over scans: AbsRel and delta<1.25, after per-image median
 scaling for scale-free models (`kind != "metric"` with cameras not given); calibrated MVS: mm error, % within 2 / 4 mm.
 Speed: median of `--reps` timed calls per scan (CUDA events, after one warm-up call), peak allocated / reserved
 over the timed calls.
 
-MODE: fastforks `portable32` (portable, float32), `portable`, `kernels`, or the authors' code through the bench
-adapters (`tools/_original.py`, run in the family's venv): `upstream` (fp32), `upstream16` (the authors' option:
-VGGT / VGGT-Omega / MapAnything bfloat16 autocast, else autocast float16), `upstreamhalf` (`.half()`). The originals
+For a saved TensorRT export use MODE=tensorrt and --engine MODEL.engine. Build the matching portable model's
+engine separately with model.export_tensorrt(path, 512, 640, batch=8) for the default views. Only load trusted
+engines built for this device. The measured call includes the input transfers. The peak includes estimated
+non-PyTorch memory resident after the call. The evaluator reports the engine digest.
+
+Other FastForks modes are portable32 (float32), portable, kernels and compile (compiled portable). Use the family's
+reference environment for upstream (FP32), upstream16 (e.g. BF16 autocast on VGGT, Pi3X and LoopMap) and
+upstreamhalf (half weights). The LoopMap FP32 control disables its two CUDA autocast regions. The originals
 get the same views as float RGB in [0, 1] plus the cache's intrinsics / cam_to_world / depth range (the adapters of
 uncalibrated models ignore them); prediction = their depth of view 0 (the reference view).
 """
 
 import argparse
+import hashlib
 import json
 import subprocess
 import sys
@@ -44,7 +50,13 @@ p.add_argument("--sources", type=int, default=7)
 p.add_argument("--opt", action="append", default=[])
 p.add_argument("--reps", type=int, default=3)
 p.add_argument("--out", default="")
+p.add_argument("--engine", type=Path, help="saved multiview export for tensorrt mode")
 a = p.parse_args()
+TRT = a.mode == "tensorrt"
+if (a.engine is not None) != TRT:
+    p.error("tensorrt requires --engine and only tensorrt accepts it")
+if TRT and a.opt:
+    p.error("set --opt values when exporting the engine")
 opts = {k: json.loads(v) for k, v in (o.split("=", 1) for o in a.opt)}
 torch.manual_seed(0)
 
@@ -58,10 +70,23 @@ from fastforks import multiview  # noqa: E402
 
 if UP:
     orig = _original.load("multiview", a.ref, a.mode)
+elif TRT:
+    from fastforks import TensorRTEngine
+    from speed_check import _device_available
+
+    with a.engine.open("rb") as f:
+        hasher = hashlib.sha256()
+        while chunk := f.read(1024**2):
+            hasher.update(chunk)
+        digest = hasher.hexdigest()
+    before = _device_available()
+    engine = TensorRTEngine(a.engine)
 else:
     port32 = a.mode == "portable32"
-    m = multiview.load(a.ref, mode="portable" if port32 else a.mode, device="cuda", **(opts or {}),
-                       dtype="float32" if port32 else None)  # fmt: skip
+    mode = "portable" if port32 or a.mode == "compile" else a.mode
+    m = multiview.load(a.ref, mode=mode, device="cuda", dtype="float32" if port32 else None, **opts)
+    if a.mode == "compile":
+        m.compile()
 calibrated = multiview.model_card(a.ref).family in {
     "mvsanywhere",
     "patchmatchnet",
@@ -138,13 +163,14 @@ def call(imgs: np.ndarray, kw: dict) -> object:
         t = lambda v: torch.as_tensor(np.asarray(v, np.float32)).cuda()  # noqa: E731
         args = (x, t(kw["intrinsics"]), t(kw["cam_to_world"]), t(kw["depth_range"]))
         try:
-            try:
-                return orig(*orig.prep(args))[0]
-            except TypeError:  # a `tools/_original.py` LOCAL adapter: the uint8 views only (LingBot-Map)
-                u8 = torch.from_numpy(np.ascontiguousarray(imgs)).cuda().permute(0, 3, 1, 2)
-                return orig(*orig.prep((u8,)))[0]
+            return orig(*orig.prep(args))[0]
         except Exception as e:  # noqa: BLE001 - e.g. PatchMatchNet fp16 on DTU: singular projection matrices
             _failed(e)
+    if TRT:
+        x = torch.from_numpy(np.ascontiguousarray(imgs)).cuda().permute(0, 3, 1, 2).contiguous()
+        x = x.float() / 255 if x.dtype == torch.uint8 else x.float()
+        cameras = {k: torch.as_tensor(np.asarray(v, np.float32), device=engine.device) for k, v in kw.items()}
+        return engine.run(images=x, **cameras)["depth"][0]
     return m(imgs, **kw)
 
 
@@ -154,8 +180,8 @@ with closing(prefetch(sample, a.scans)) as inputs:
         if index == 0:
             t0 = time.perf_counter()
             call(imgs, kw)
-            first_ms = (time.perf_counter() - t0) * 1e3
             torch.cuda.synchronize()
+            first_ms = (time.perf_counter() - t0) * 1e3
             torch.cuda.reset_peak_memory_stats()
         for _ in range(a.reps):
             s, e = torch.cuda.Event(enable_timing=True), torch.cuda.Event(enable_timing=True)
@@ -164,7 +190,14 @@ with closing(prefetch(sample, a.scans)) as inputs:
             e.record()
             torch.cuda.synchronize()
             times.append(s.elapsed_time(e))
-        pred = (r if UP else r.depth[r.views.index(0)]).float().cpu().numpy()
+        pred = (r if UP or TRT else r.depth[r.views.index(0)]).float().cpu().numpy()
+        if TRT:
+            if pred.shape != gt.shape:
+                msg = f"{a.ref}: expected reference depth of shape {gt.shape} for scan {scan}, got {pred.shape}"
+                raise ValueError(msg)
+            if not np.isfinite(pred).all():
+                msg = f"{a.ref}: expected finite reference depth for scan {scan}"
+                raise ValueError(msg)
         rows.append({"scan": scan, **metrics(pred, gt)})
         if scan == a.scans[0] and a.out:
             import PIL.Image
@@ -173,15 +206,18 @@ with closing(prefetch(sample, a.scans)) as inputs:
             PIL.Image.fromarray((np.clip(v, 0, 1) * 255).astype(np.uint8)).save(
                 Path(a.out).with_name(f"depth_{a.ref}_{a.mode}_scan{scan}.png")
             )
+external = max(0, round((before - _device_available()) / 2**20)) if TRT else 0
 mean = {k: round(float(np.mean([x[k] for x in rows])), 4) for k in rows[0] if k != "scan"}
 _write({
     "ref": a.ref, "mode": a.mode, "options": opts, "scans": a.scans, "ref_view": a.ref_view, "sources": a.sources,
     "calibrated": calibrated, "input": "640x512", "metrics": mean, "per_scan": rows,
     "ms": round(float(np.median(times)), 1), "ms_all": [round(t, 1) for t in times],
     "first_call_ms": round(first_ms, 1),
-    "peak_alloc_mib": round(torch.cuda.max_memory_allocated() / 2**20),
-    "peak_reserved_mib": round(torch.cuda.max_memory_reserved() / 2**20),
-    "backend": {"mode": "upstream", "dtype": orig.dtype, "how": orig.how, "note": orig.note} if UP else
-    {"mode": r.backend.mode, "dtype": str(r.backend.dtype), "kernels": sorted(r.backend.kernels)},
+    "peak_alloc_mib": external + round(torch.cuda.max_memory_allocated() / 2**20),
+    "peak_reserved_mib": external + round(torch.cuda.max_memory_reserved() / 2**20),
+    "backend": {"mode": "tensorrt", "engine_sha256": digest, "device_mb": external} if TRT else
+    {"mode": "upstream", "dtype": orig.dtype, "how": orig.how, "note": orig.note} if UP else
+    {"mode": "compile" if a.mode == "compile" else r.backend.mode,
+     "dtype": str(r.backend.dtype), "kernels": sorted(r.backend.kernels)},
     **_meta(),
 })  # fmt: skip

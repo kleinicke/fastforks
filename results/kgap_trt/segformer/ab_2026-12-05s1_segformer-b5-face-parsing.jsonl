@@ -1,0 +1,2 @@
+{"side": "before", "ref": "segformer-b5-face-parsing", "input": "1024x2048", "ms": 7.991, "rounds": [7.987, 7.991, 8.011], "first_call_s": 0.06, "load_s": 3.32, "resident_mib": 218, "peak_over_resident_mib": 68.2}
+{"side": "after", "ref": "segformer-b5-face-parsing", "input": "1024x2048", "ms": 7.301, "rounds": [7.301, 7.299, 7.313], "first_call_s": 0.065, "load_s": 3.15, "resident_mib": 218, "peak_over_resident_mib": 68.2}

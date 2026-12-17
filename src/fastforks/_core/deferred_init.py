@@ -17,6 +17,7 @@ of the global RNG stream (they were never seeded).
 from __future__ import annotations
 
 import contextlib
+import contextvars
 import functools
 import threading
 import weakref
@@ -33,7 +34,10 @@ else:
     torch = lazy("torch")
 
 
-__all__ = ["deferred_init", "deferred_library_inits", "float32_default", "skipped_init", "trunc_normal_"]
+__all__ = ["deferred_init", "deferred_library_inits", "float32_default", "skipped_init", "trunc_normal_", "twin_wanted"]
+
+twin_wanted: contextvars.ContextVar[bool] = contextvars.ContextVar("twin_wanted", default=False)
+"""Set by a port that converts the network it builds: `libnet.build` then builds the lazy twin."""
 
 # The random in-place initialisers of `torch.nn.init` (each takes the tensor first and returns it). The deterministic
 # ones (`constant_`, `ones_`, `zeros_`, `eye_`, `dirac_`) cost about as much as the memset that replaces a deferred
@@ -180,15 +184,15 @@ _dt_saved: torch.dtype | None = None  # the default dtype before the first one e
 
 @contextlib.contextmanager
 def deferred_library_inits(modules: Iterable[ModuleType], names: Sequence[str]) -> Generator[None]:
-    """Inside `deferred_init`: also defer the random initialisers `names` that `modules` bind by name.
+    """Inside `deferred_init` or `skipped_init`: also defer the random initialisers `names` that `modules` bind by name.
 
     For a library's own initialisers, which bypass `torch.nn.init` (timm's `trunc_normal_`, imported by name into each
     model module). Each wraps the whole public function, so a tensor it scales or shifts after its random fill is
     recorded once, after all of it. Inside `skipped_init` they do nothing at all, like `torch.nn.init`'s (no memset
-    either: for a ViT the zero fill alone touches as much memory as the weights). Outside a `deferred_init` block, or
+    either: for a ViT the zero fill alone touches as much memory as the weights). Outside both blocks, or
     for a module already patched by another thread's block, nothing changes (that build only initialises at once).
     """
-    if getattr(_local, "pending", None) is None:
+    if getattr(_local, "pending", None) is None and getattr(_local, "skipped", None) is None:
         yield
         return
     saved: list[tuple[ModuleType, str, Callable[..., Any]]] = []

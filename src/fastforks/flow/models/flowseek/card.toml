@@ -24,6 +24,7 @@ pad = "none"  # the network pads itself (centred, replicate, multiples of 8: ups
 
 [options]
 iters = { default = 4, min = 1 }  # flow updates after the initial regression (upstream config/eval/flowseek-T.json: 4; its "S" uses 12)
+corr = { default = "auto", choices = ["auto", "volume", "window"], effect = "speed" }  # portable: "window" computes each lookup window from the feature maps (no all-pairs volume: O(HW) memory, slower); "auto" does so when the fp32 volume won't fit in free device memory (Orin Nano 8 GB at 1080p)
 
 [modes.portable]
 cuda_dtype = "float16"  # autocast for Depth Anything, the encoders and the update block; motion bases, correlation, lookup and upsampling in float32

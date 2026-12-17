@@ -1,0 +1,20 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 31 items / 22 deselected / 9 selected
+
+tests/test_stereo_ops.py::test_spx_upsample[5-9-4] PASSED                [ 11%]
+tests/test_stereo_ops.py::test_spx_upsample[3-7-2] PASSED                [ 22%]
+tests/test_stereo_ops.py::test_spx_upsample[1-1-4] PASSED                [ 33%]
+tests/test_stereo_ops.py::test_convex_upsample_matches_family_context_upsample[fastforks.shared.igev_blocks.net.submodule] PASSED [ 44%]
+tests/test_stereo_ops.py::test_convex_upsample_matches_family_context_upsample[fastforks.stereo.models.igev_plusplus.net.submodule] PASSED [ 55%]
+tests/test_stereo_ops.py::test_convex_upsample_matches_family_context_upsample[fastforks.stereo.models.monster.net.submodule] PASSED [ 66%]
+tests/test_stereo_ops.py::test_convex_upsample_matches_family_context_upsample[fastforks.stereo.models.mocha_stereo.net.inference] PASSED [ 77%]
+tests/test_stereo_ops.py::test_convex_upsample_matches_family_context_upsample[fastforks.stereo.models.foundationstereo.net.core.submodule] PASSED [ 88%]
+tests/test_stereo_ops.py::test_convex_upsample_matches_family_context_upsample[fastforks.stereo.models.c_foundationstereo.net.foundation_stereo.utils] PASSED [100%]
+
+======================= 9 passed, 22 deselected in 1.88s =======================
+rc=0
+QUEUE DONE

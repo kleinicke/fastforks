@@ -1,0 +1,13 @@
+ppocrv6-tiny@1 (1080, 1920) 22 equal boxes 3.668 -> 3.288
+ppocrv6-tiny@1 (720, 1280) 22 equal boxes 3.278 -> 2.916
+ppocrv6-tiny@1 (1920, 1080) 25 equal boxes 4.940 -> 4.500
+ppocrv6-tiny@1 (1500, 1100) 22 equal boxes 4.302 -> 3.900
+ppocrv5-mobile@1 (1080, 1920) 22 equal boxes 4.373 -> 3.941
+ppocrv5-mobile@1 (720, 1280) 22 equal boxes 3.577 -> 3.182
+ppocrv5-mobile@1 (1920, 1080) 57 equal boxes 7.097 -> 6.404
+ppocrv5-mobile@1 (1500, 1100) 23 equal boxes 4.993 -> 4.569
+ppocrv6-medium@1 (1080, 1920) 22 equal boxes 3.760 -> 3.385
+ppocrv6-medium@1 (720, 1280) 22 equal boxes 3.000 -> 2.645
+ppocrv6-medium@1 (1920, 1080) 22 equal boxes 5.219 -> 4.767
+ppocrv6-medium@1 (1500, 1100) 22 equal boxes 4.389 -> 3.961
+bad 0

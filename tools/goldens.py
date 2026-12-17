@@ -14,9 +14,14 @@ The tests on that OS compare with it (`platform_golden`); everything else, toler
 from __future__ import annotations
 
 import json
+import platform
 import sys
-import tomllib
 from pathlib import Path
+
+if sys.version_info >= (3, 11):
+    import tomllib
+else:  # Python 3.10: fastforks-core depends on tomli there
+    import tomli as tomllib
 
 import numpy as np
 
@@ -32,12 +37,15 @@ HEADER = """\
 DEFAULT_TOLERANCE = {"cpu_atol": 2e-3, "gpu_mean": 0.02, "gpu_p99": 0.25}
 # Per-OS records inside a `[validated."<ref>"]` entry, as `[validated."<ref>".<os>]` sub-tables: a Windows GPU run
 # validates the Windows DLL builds of the `shared` kernel libraries (manifest.windows.toml) next to the Linux record,
-# which stays the entry's own keys. The same sub-tables in `[refs."<ref>"]`: a per-OS golden file.
-OS_SLOTS = ("windows",)
+# which stays the entry's own keys. `aarch64` is the same for a Jetson run (manifest.aarch64.toml builds).
+# The same sub-tables in `[refs."<ref>"]`: a per-OS golden file.
+OS_SLOTS = ("windows", "aarch64")
 
 
 def os_slot() -> str | None:
-    """The OS slot of this platform (`"windows"` on win32), or None (Linux, macOS: the entries' own keys)."""
+    """This platform's slot (`"windows"`, `"aarch64"`), or None (x86-64 Linux and macOS use the entries' own keys)."""
+    if sys.platform == "linux" and platform.machine() == "aarch64":
+        return "aarch64"
     return "windows" if sys.platform == "win32" else None
 
 
@@ -135,6 +143,21 @@ def _parses(text: str) -> bool:
     return True
 
 
+def record_slots(entry: dict) -> tuple[str, ...]:
+    """Subtables for OS builds and GPU runs that use only a subset of a family's CUDA libraries."""
+    return (*OS_SLOTS, *sorted(k for k in entry if k.startswith("target_")))
+
+
+def record_validation(entry: dict, record: dict, *, subset: tuple[int, int] | None = None) -> dict:
+    """Keep the other targets' validation records, including the default full-library Linux run."""
+    slot = os_slot()
+    if subset is not None and slot is None:
+        slot = f"target_linux_sm_{subset[0]}{subset[1]}"
+    if slot:
+        return entry | {slot: record}
+    return record | {k: entry[k] for k in record_slots(entry) if k in entry}
+
+
 def dump(family: str, data: dict, task: str = "stereo") -> None:
     """Write a family's file (sorted, stable formatting; comments and unchanged lines are kept)."""
     p = path(family, task)
@@ -152,7 +175,7 @@ def dump(family: str, data: dict, task: str = "stereo") -> None:
     for section in ("refs", "validated"):
         for ref in sorted(data[section]):
             entry = data[section][ref]
-            slots = {k: entry[k] for k in OS_SLOTS if k in entry}
+            slots = {k: entry[k] for k in record_slots(entry) if k in entry}
             lines += ["", *table(f'[{section}."{ref}"]', {k: v for k, v in entry.items() if k not in slots})]
             for k, v in slots.items():
                 lines += ["", *table(f'[{section}."{ref}".{k}]', v)]
@@ -160,6 +183,7 @@ def dump(family: str, data: dict, task: str = "stereo") -> None:
 
 
 def validated_records(entry: dict) -> list[dict]:
-    """The records of a `[validated."<ref>"]` entry: the Linux one (the entry's own keys, if any), then per-OS ones."""
-    own = {k: v for k, v in entry.items() if k not in OS_SLOTS}
-    return ([own] if own else []) + [entry[k] for k in OS_SLOTS if k in entry]
+    """The default Linux validation record, if any, followed by the other targets."""
+    slots = record_slots(entry)
+    own = {k: v for k, v in entry.items() if k not in slots}
+    return ([own] if own else []) + [entry[k] for k in slots if k in entry]

@@ -59,12 +59,38 @@ def _attention_forward(self: Patched, cost: torch.Tensor, x: torch.Tensor) -> to
     return self.conv3(s) * cost
 
 
+class _ReplicatePad(nn.Module):
+    """Edge-replicating padding written into a channels-last tensor: the interior as one copy, then the edges.
+
+    `nn.ReplicationPad2d` indexes NCHW and read the channels-last features uncoalesced (Orin: 2.2 ms per image at
+    KITTI size for an 8 MB map); these copies run along the channel rows. Same values (pure copies).
+    """
+
+    def __init__(self, ph: int, pw: int) -> None:
+        super().__init__()
+        self.ph, self.pw = ph, pw
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        """`[B, C, H, W]` -> `[B, C, H + 2 ph, W + 2 pw]` (channels-last)."""
+        ph, pw = self.ph, self.pw
+        n, c, h, w = x.shape
+        out = torch.empty((n, c, h + 2 * ph, w + 2 * pw), device=x.device, dtype=x.dtype, memory_format=stereo_ops.CL)
+        out[:, :, ph : ph + h, pw : pw + w] = x
+        if pw:
+            out[:, :, ph : ph + h, :pw] = x[:, :, :, :1]
+            out[:, :, ph : ph + h, pw + w :] = x[:, :, :, w - 1 :]
+        if ph:  # the full padded rows, corners included
+            out[:, :, :ph] = out[:, :, ph : ph + 1]
+            out[:, :, ph + h :] = out[:, :, ph + h - 1 : ph + h]
+        return out
+
+
 def _pre_padded(conv: nn.Conv2d) -> nn.Module:
-    """A replicate-padded conv as `ReplicationPad2d` + the same conv without padding."""
+    """A replicate-padded conv as `_ReplicatePad` + the same conv without padding."""
     ph, pw = cast("tuple[int, int]", conv.padding)  # replicate padding: always an int pair
     d = copy.deepcopy(conv)
     d.padding, d.padding_mode = (0, 0), "zeros"
-    return nn.Sequential(nn.ReplicationPad2d((pw, pw, ph, ph)), d)
+    return nn.Sequential(_ReplicatePad(ph, pw), d)
 
 
 def _fuse_gelu_mlps(net: torch.nn.Module) -> None:

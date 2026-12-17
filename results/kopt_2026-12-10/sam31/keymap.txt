@@ -1,0 +1,53 @@
+ambiguous detector_model.vision_encoder.neck.fpn_layers.3.proj1.bias ['detector.backbone.vision_backbone.convs.3.conv_1x1.bias', 'detector.backbone.vision_backbone.sam2_convs.3.conv_1x1.bias']
+ambiguous detector_model.vision_encoder.neck.fpn_layers.3.proj1.weight ['detector.backbone.vision_backbone.convs.3.conv_1x1.weight', 'detector.backbone.vision_backbone.sam2_convs.3.conv_1x1.weight']
+ambiguous detector_model.vision_encoder.neck.fpn_layers.3.proj2.bias ['detector.backbone.vision_backbone.convs.3.conv_3x3.bias', 'detector.backbone.vision_backbone.sam2_convs.3.conv_3x3.bias']
+ambiguous detector_model.vision_encoder.neck.fpn_layers.3.proj2.weight ['detector.backbone.vision_backbone.convs.3.conv_3x3.weight', 'detector.backbone.vision_backbone.sam2_convs.3.conv_3x3.weight']
+HF detector keys 1468, 1:1 value-matched 908, unmatched 560
+  unmatched detector_model.detr_decoder.layers.0.self_attn.k_proj.bias (256,)
+  unmatched detector_model.detr_decoder.layers.0.self_attn.k_proj.weight (256, 256)
+  unmatched detector_model.detr_decoder.layers.0.self_attn.q_proj.bias (256,)
+  unmatched detector_model.detr_decoder.layers.0.self_attn.q_proj.weight (256, 256)
+  unmatched detector_model.detr_decoder.layers.0.self_attn.v_proj.bias (256,)
+  unmatched detector_model.detr_decoder.layers.0.self_attn.v_proj.weight (256, 256)
+  unmatched detector_model.detr_decoder.layers.0.text_cross_attn.k_proj.bias (256,)
+  unmatched detector_model.detr_decoder.layers.0.text_cross_attn.k_proj.weight (256, 256)
+  unmatched detector_model.detr_decoder.layers.0.text_cross_attn.q_proj.bias (256,)
+  unmatched detector_model.detr_decoder.layers.0.text_cross_attn.q_proj.weight (256, 256)
+  unmatched detector_model.detr_decoder.layers.0.text_cross_attn.v_proj.bias (256,)
+  unmatched detector_model.detr_decoder.layers.0.text_cross_attn.v_proj.weight (256, 256)
+  unmatched detector_model.detr_decoder.layers.0.vision_cross_attn.k_proj.bias (256,)
+  unmatched detector_model.detr_decoder.layers.0.vision_cross_attn.k_proj.weight (256, 256)
+  unmatched detector_model.detr_decoder.layers.0.vision_cross_attn.q_proj.bias (256,)
+  unmatched detector_model.detr_decoder.layers.0.vision_cross_attn.q_proj.weight (256, 256)
+  unmatched detector_model.detr_decoder.layers.0.vision_cross_attn.v_proj.bias (256,)
+  unmatched detector_model.detr_decoder.layers.0.vision_cross_attn.v_proj.weight (256, 256)
+  unmatched detector_model.detr_decoder.layers.1.self_attn.k_proj.bias (256,)
+  unmatched detector_model.detr_decoder.layers.1.self_attn.k_proj.weight (256, 256)
+  unmatched detector_model.detr_decoder.layers.1.self_attn.q_proj.bias (256,)
+  unmatched detector_model.detr_decoder.layers.1.self_attn.q_proj.weight (256, 256)
+  unmatched detector_model.detr_decoder.layers.1.self_attn.v_proj.bias (256,)
+  unmatched detector_model.detr_decoder.layers.1.self_attn.v_proj.weight (256, 256)
+  unmatched detector_model.detr_decoder.layers.1.text_cross_attn.k_proj.bias (256,)
+  unmatched detector_model.detr_decoder.layers.1.text_cross_attn.k_proj.weight (256, 256)
+  unmatched detector_model.detr_decoder.layers.1.text_cross_attn.q_proj.bias (256,)
+  unmatched detector_model.detr_decoder.layers.1.text_cross_attn.q_proj.weight (256, 256)
+  unmatched detector_model.detr_decoder.layers.1.text_cross_attn.v_proj.bias (256,)
+  unmatched detector_model.detr_decoder.layers.1.text_cross_attn.v_proj.weight (256, 256)
+  unmatched detector_model.detr_decoder.layers.1.vision_cross_attn.k_proj.bias (256,)
+  unmatched detector_model.detr_decoder.layers.1.vision_cross_attn.k_proj.weight (256, 256)
+  unmatched detector_model.detr_decoder.layers.1.vision_cross_attn.q_proj.bias (256,)
+  unmatched detector_model.detr_decoder.layers.1.vision_cross_attn.q_proj.weight (256, 256)
+  unmatched detector_model.detr_decoder.layers.1.vision_cross_attn.v_proj.bias (256,)
+  unmatched detector_model.detr_decoder.layers.1.vision_cross_attn.v_proj.weight (256, 256)
+  unmatched detector_model.detr_decoder.layers.2.self_attn.k_proj.bias (256,)
+  unmatched detector_model.detr_decoder.layers.2.self_attn.k_proj.weight (256, 256)
+  unmatched detector_model.detr_decoder.layers.2.self_attn.q_proj.bias (256,)
+  unmatched detector_model.detr_decoder.layers.2.self_attn.q_proj.weight (256, 256)
+native detector keys 1156, used 908; unused: Counter({'detector.backbone.vision_backbone.trunk': 97, 'detector.backbone.language_backbone.encoder': 49, 'detector.transformer.decoder.layers': 36, 'detector.transformer.encoder.layers': 24, 'detector.backbone.vision_backbone.sam2_convs': 22, 'detector.geometry_encoder.encode.0': 4, 'detector.geometry_encoder.encode.1': 4, 'detector.geometry_encoder.encode.2': 4, 'detector.geometry_encoder.points_direct_project.weight': 1, 'detector.geometry_encoder.points_direct_project.bias': 1, 'detector.geometry_encoder.points_pool_project.weight': 1, 'detector.geometry_encoder.points_pool_project.bias': 1, 'detector.geometry_encoder.points_pos_enc_project.weight': 1, 'detector.geometry_encoder.points_pos_enc_project.bias': 1, 'detector.segmentation_head.cross_attend_prompt.in_proj_weight': 1, 'detector.segmentation_head.cross_attend_prompt.in_proj_bias': 1})
+SAM 3.1 has 904 / 908 of the mapped native keys with equal shapes; missing: ['detector.backbone.vision_backbone.convs.3.conv_3x3.weight', 'detector.backbone.vision_backbone.convs.3.conv_1x1.weight', 'detector.backbone.vision_backbone.convs.3.conv_3x3.bias', 'detector.backbone.vision_backbone.convs.3.conv_1x1.bias']
+--- split pass: unmatched HF keys against thirds of unused native tensors (fused qkv / in_proj)
+split-matched 558, still unmatched 2
+  still detector_model.text_encoder.text_projection.weight (512, 1024)
+  still detector_model.vision_encoder.backbone.embeddings.position_embeddings (1, 576, 1024)
+native detector keys never used: 62 ['detector.backbone.vision_backbone.trunk.pos_embed', 'detector.backbone.vision_backbone.trunk.blocks.0.attn.freqs_cis', 'detector.backbone.vision_backbone.trunk.blocks.1.attn.freqs_cis', 'detector.backbone.vision_backbone.trunk.blocks.2.attn.freqs_cis', 'detector.backbone.vision_backbone.trunk.blocks.3.attn.freqs_cis', 'detector.backbone.vision_backbone.trunk.blocks.4.attn.freqs_cis', 'detector.backbone.vision_backbone.trunk.blocks.5.attn.freqs_cis', 'detector.backbone.vision_backbone.trunk.blocks.6.attn.freqs_cis', 'detector.backbone.vision_backbone.trunk.blocks.7.attn.freqs_cis', 'detector.backbone.vision_backbone.trunk.blocks.8.attn.freqs_cis', 'detector.backbone.vision_backbone.trunk.blocks.9.attn.freqs_cis', 'detector.backbone.vision_backbone.trunk.blocks.10.attn.freqs_cis', 'detector.backbone.vision_backbone.trunk.blocks.11.attn.freqs_cis', 'detector.backbone.vision_backbone.trunk.blocks.12.attn.freqs_cis', 'detector.backbone.vision_backbone.trunk.blocks.13.attn.freqs_cis', 'detector.backbone.vision_backbone.trunk.blocks.14.attn.freqs_cis', 'detector.backbone.vision_backbone.trunk.blocks.15.attn.freqs_cis', 'detector.backbone.vision_backbone.trunk.blocks.16.attn.freqs_cis', 'detector.backbone.vision_backbone.trunk.blocks.17.attn.freqs_cis', 'detector.backbone.vision_backbone.trunk.blocks.18.attn.freqs_cis']
+SAM 3.1 holds 1090 / 1094 used native keys with equal shapes; missing: ['detector.backbone.vision_backbone.convs.3.conv_3x3.weight', 'detector.backbone.vision_backbone.convs.3.conv_1x1.weight', 'detector.backbone.vision_backbone.convs.3.conv_3x3.bias', 'detector.backbone.vision_backbone.convs.3.conv_1x1.bias']

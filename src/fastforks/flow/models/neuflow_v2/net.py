@@ -137,6 +137,19 @@ class FeatureAttention(nn.Module):
         return self.norm(x.reshape(n, h, w, c).permute(0, 3, 1, 2))
 
 
+def _conv_input(parts: list[torch.Tensor]) -> torch.Tensor:
+    """`torch.cat(parts, 1)` in the autocast dtype a following conv casts it to.
+
+    The same values without the float32 concatenation of mixed fp16 / fp32 parts and its cast (Orin 1080p: 9 x
+    [1, 212, 136, 240]).
+    """
+    device = parts[0].device.type
+    if torch.is_autocast_enabled(device):
+        dtype = torch.get_autocast_dtype(device)
+        parts = [p.to(dtype) for p in parts]
+    return torch.cat(parts, dim=1)
+
+
 class _Conv(nn.Module):
     """3 x 3 conv (no bias) and LeakyReLU(0.1) (upstream refine.ConvBlock)."""
 
@@ -168,7 +181,7 @@ class Refine(nn.Module):
     ) -> tuple[torch.Tensor, torch.Tensor]:
         """The next iteration context (clamped to [-4, 4]) and the delta flow."""
         radius = torch.full_like(flow[:, :1], RADIUS)
-        x = self.conv2(self.conv1(torch.cat([corrs, context, iter_context, flow, radius], dim=1)))
+        x = self.conv2(self.conv1(_conv_input([corrs, context, iter_context, flow, radius])))
         for layer in self.conv_layers:
             x = layer(x)
         x = self.conv3(x)
@@ -188,7 +201,7 @@ class UpSample(nn.Module):
 
     def forward(self, feature: torch.Tensor, flow: torch.Tensor) -> torch.Tensor:
         """`[B, 2, h, w]` -> `[B, 2, 8h, 8w]` (not scaled: the caller multiplies by 8)."""
-        mask = self.conv3(F.relu(self.conv2(F.relu(self.conv1(torch.cat([flow, feature], dim=1))))))
+        mask = self.conv3(F.relu(self.conv2(F.relu(self.conv1(_conv_input([flow, feature]))))))
         b, _, h, w = flow.shape
         k = self.factor
         neighbors = F.unfold(flow, (3, 3), padding=1)

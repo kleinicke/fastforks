@@ -1,0 +1,12 @@
+tests/test_golden.py::test_gpu[sam2.1-hiera-tiny@1-kernels] PASSED       [100%]
+============================== 1 passed in 4.42s ===============================
+sam2.1-hiera-tiny rc=0
+tests/test_golden.py::test_gpu[sam2.1-hiera-small@1-kernels] PASSED      [100%]
+============================== 1 passed in 4.96s ===============================
+sam2.1-hiera-small rc=0
+tests/test_golden.py::test_gpu[sam2.1-hiera-base-plus@1-kernels] PASSED  [100%]
+============================== 1 passed in 4.82s ===============================
+sam2.1-hiera-base-plus rc=0
+tests/test_golden.py::test_gpu[sam2.1-hiera-large@1-kernels] PASSED      [100%]
+============================== 1 passed in 6.66s ===============================
+sam2.1-hiera-large rc=0

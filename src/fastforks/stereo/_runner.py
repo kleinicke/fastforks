@@ -101,3 +101,24 @@ class Runner(core.Runner):
             NotImplementedError: The backend has no exportable module (e.g. `kernels`).
         """
         return super().module()
+
+
+class IgevMetal(Runner):
+    """Apple MPS mixin of an IGEV-derived family (`class MetalKernels(IgevMetal, Portable)`): Metal kernels in place.
+
+    `geo` (the family's `FastGeoEncodingVolume`) does the geometry / correlation lookups, `gru` (its `ConvGRU`; None
+    keeps the family's own update cells) runs fused; `patch_igev` also adapts the 3-D / transposed convolutions.
+    """
+
+    geo: ClassVar[type]
+    gru: ClassVar[type[torch.nn.Module] | None] = None
+    net: torch.nn.Module
+    module = Runner.module  # the Metal kernels are not exportable
+
+    def __init__(self, ctx: Context) -> None:
+        """Build the network (the next class's `__init__`) and switch it to the Metal kernels."""
+        super().__init__(ctx)
+        from fastforks.kernels import stereo_metal  # noqa: PLC0415 - needs the kernel library
+        from fastforks.kernels.stereo_metal.modules import patch_igev  # noqa: PLC0415
+
+        patch_igev(self.net, self.geo, self.gru, stereo_metal.load(ctx.device))

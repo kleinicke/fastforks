@@ -12,7 +12,6 @@ so no intrinsics are returned. Upstream runs everything under fp16 autocast on C
 
 from __future__ import annotations
 
-import math
 from typing import TYPE_CHECKING, Any
 
 import torch
@@ -161,12 +160,15 @@ class Portable(Runner):
         """Build the network."""
         super().__init__(ctx)
         _check(ctx)
-        self.net = _net(ctx).to(ctx.device)
-        sdpa_attention(self.net)
+        self.net = _net(ctx)
         self.half = ctx.dtype == "float16"
         if self.half:  # fp16 encoder, fp16 decoder weights under autocast (no per-call weight casts)
+            # cast on the host, upload once (an Orin Nano ran out of memory holding the float32 copy too)
             pure_half(self.net.pixel_encoder, channels_last=False)
             half_weights(self.net.pixel_decoder)
+        self.net.to(ctx.device)
+        sdpa_attention(self.net)
+        if self.half:
             for m in self.net.pixel_decoder.modules():
                 if isinstance(m, nn.Conv2d) and m.padding_mode == "reflect" and m.padding == (1, 1):
                     override(m, _refl_conv)
@@ -223,13 +225,6 @@ SLOPE = 0.01  # nn.LeakyReLU default
 
 class _ViT(FusedViT):
     """`FusedViT` with UniK3D's position table (resized by output size, `interpolate_offset` 0) and class tokens."""
-
-    def interpolate_pos(self, h0: int, w0: int) -> torch.Tensor:
-        """Upstream `interpolate_pos_encoding` for an `h0 x w0` grid (bicubic in fp32, by output size)."""
-        pe = self.pos_fp32.to(self.vit.pos_embed.device)
-        m = math.isqrt(pe.shape[1] - 1)
-        p = F.interpolate(pe[:, 1:].reshape(1, m, m, -1).permute(0, 3, 1, 2), size=(h0, w0), mode="bicubic")
-        return torch.cat([pe[:, :1], p.permute(0, 2, 3, 1).flatten(1, 2)], 1)
 
     def layer_tokens(self, x: torch.Tensor) -> list[torch.Tensor]:
         """Normalised network input `[B, 3, H, W]` -> normalised tokens `[B, 1 + h * w, C]` (fp16) of `LAYERS`."""

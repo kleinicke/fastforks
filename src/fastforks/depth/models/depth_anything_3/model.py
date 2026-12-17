@@ -38,6 +38,7 @@ from fastforks.depth._runner import Forward, Runner, scale
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cv2_resize import cv2_resize
 from fastforks.shared.host_blocks import StreamedModuleList
+from fastforks.shared.patches import positioned_tokens
 from fastforks.shared.quantile import kth_smallest
 from fastforks.shared.rope2d import rope_forward
 
@@ -140,15 +141,15 @@ def _net(ctx: Context, device: torch.device | str | None = None) -> _Net:
 
 
 def _prepare(ctx: Context, image: torch.Tensor) -> torch.Tensor:
-    """`[B, 3, H, W]` in `[0, 1]` -> resized, normalised network input (float32), as upstream's uint8 OpenCV steps."""
+    """Resize and normalize byte or unit-range RGB with the upstream OpenCV steps."""
     h, w = image.shape[-2:]
     (h1, w1), (h2, w2) = network_size(h, w, ctx.params.long_side)
-    x = (image * 255).round()
+    x = image if image.dtype == torch.uint8 else (image * 255).round()
     if (h1, w1) != (h, w):
         x = cv2_resize(x, h1, w1, "cubic" if ctx.params.long_side > max(h, w) else "area")
     if (h2, w2) != (h1, w1):
         x = cv2_resize(x, h2, w2, "cubic" if h2 > h1 or w2 > w1 else "area")
-    return scale(x / 255, ctx.io)
+    return scale(x.float() / 255, ctx.io)
 
 
 # ------------------------------------------------------------------------------------------------ post-processing
@@ -314,11 +315,22 @@ def _decode(head: DPT | DualDPT, feats: list[torch.Tensor], ph: int, pw: int) ->
     return p
 
 
+def _half_branch(br: _Branch) -> None:
+    """Pure fp16 backbone + head (no autocast), the last output convs in fp32."""
+    br.backbone.half()
+    br.head.half().to(memory_format=torch.channels_last)
+    s: Any = br.head.scratch
+    for name in ("output_conv2", "sky_output_conv2"):
+        if hasattr(s, name):
+            getattr(s, name)[-1].float()
+
+
 class Portable(Runner):
     """The upstream modules with fused SDPA attention: float32, or float16 (channels-last head; last convs float32)."""
 
     dtypes = ("float32", "float16")
     batch = None
+    uint8_input = True
     Params = Params
     intrinsics = "optional"  # Metric; set per variant in __init__
 
@@ -340,25 +352,22 @@ class Portable(Runner):
         if ctx.params.stream and ctx.device.type != "cuda":
             msg = "stream=True requires CUDA for host-to-device block transfers"
             raise OptionsError(msg)
-        self.net = _net(ctx, "cpu" if ctx.params.stream else ctx.device)
+        self.half = ctx.dtype == "float16"
+        # float16: cast on the host and upload once (an Orin Nano ran out of memory holding the float32 copy too)
+        on_host = ctx.params.stream or (self.half and ctx.device.type == "cuda")
+        self.net = _net(ctx, "cpu" if on_host else ctx.device)
         for br in self._branches():
             rope: Any = br.backbone.pretrained.rope
             if rope is not None:
                 override(rope, rope_forward)
-        self.half = ctx.dtype == "float16"
         if self.half:
-            for br in self._branches():  # pure fp16 backbone + head (no autocast), the last output convs in fp32
-                br.backbone.half()
-                br.head.half().to(memory_format=torch.channels_last)
-                s: Any = br.head.scratch
-                for name in ("output_conv2", "sky_output_conv2"):
-                    if hasattr(s, name):
-                        getattr(s, name)[-1].float()
-
+            for br in self._branches():
+                _half_branch(br)
         if ctx.params.stream:
             for br in self._branches():
                 vit: Any = br.backbone.pretrained
                 vit.blocks = StreamedModuleList(vit.blocks, ctx.device)
+        if on_host:
             self.net.to(ctx.device)
 
     def _branches(self) -> list[_Branch]:
@@ -515,7 +524,7 @@ class _FastBackbone:
         outs, cam = [], None
         with torch.autocast("cuda", enabled=False), fp16_accumulate():
             t = vit.patch_embed(x.half())
-            t = torch.cat([vit.cls_token.expand(t.shape[0], -1, -1), t], 1) + self.pos_embed(h0, w0)
+            t = positioned_tokens(t, vit.cls_token, self.pos_embed(h0, w0))
             local = t
             for i, blk in enumerate(vit.blocks):
                 if i == self.alt:
@@ -716,6 +725,7 @@ class Kernels(Runner):
     """
 
     batch = None
+    uint8_input = True
     Params = Params
     intrinsics = "optional"  # Metric; set per variant in __init__
 

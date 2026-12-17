@@ -8,7 +8,8 @@ The maths of `model._Fast.fast` (upstream `MegaFlow.forward` on a pair), channel
 - the frames resized to width 952 (bilinear, align corners); DINOv2 ViT-L/14 with 4 registers (`mlx_vit.Stepped`,
   LayerScale folded, the patch embedding one matmul, the position table resized on the host by PyTorch's
   antialiased bicubic matrices, as upstream's `interpolate_pos_encoding`), its final norm on the patch tokens;
-- the 24 frame / global block pairs (`mlx_vggt.Aggregator`, 2D RoPE folded into permuted q / k channels);
+- the 24 frame / global block pairs (`mlx_vggt.Aggregator`, 2D RoPE folded into permuted q / k channels, the q / k
+  norm and the rotation in one Metal pass);
 - the DPT head on both frames: per layer LayerNorm, projection, the sine position embedding (0.1), the transposed
   2 x 2 convs as one matmul and a pixel shuffle, the fusion blocks (ReLU'd residuals, as upstream's in-place ReLU);
 - the global softmax correlation as one float32 attention call (values: the centred pixel grid, padded to 128);
@@ -107,8 +108,8 @@ class _Up:
         """Convert `name`'s `[in, out, 2, 2]` weight."""
         i, o, k, _ = (int(n) for n in sd[f"{name}.weight"].shape)
         self.k = k
-        self.w = mf.put((i, k * k * o), dt, lambda: mf.np64(sd[f"{name}.weight"]).transpose(0, 2, 3, 1).reshape(i, -1))
-        self.b = mf.put((k * k * o,), dt, lambda: np.tile(mf.np64(sd[f"{name}.bias"]), k * k))
+        self.w = mf.put((i, k * k * o), dt, lambda: mf.np32(sd[f"{name}.weight"]).transpose(0, 2, 3, 1).reshape(i, -1))
+        self.b = mf.put((k * k * o,), dt, lambda: np.tile(mf.np32(sd[f"{name}.bias"]), k * k))
 
     def __call__(self, x: mx.array) -> mx.array:
         """`[N, H, W, in]` -> `[N, 2 H, 2 W, out]`."""
@@ -123,7 +124,7 @@ def _unshuffle_conv(sd: Mapping[str, Any], name: str, dt: mx.Dtype, k: int, cin:
     o = int(sd[f"{name}.weight"].shape[0])
 
     def wt() -> np.ndarray:
-        w = mf.np64(sd[f"{name}.weight"])[:, : cin * k * k, 0, 0].reshape(o, cin, k, k)
+        w = mf.np32(sd[f"{name}.weight"])[:, : cin * k * k, 0, 0].reshape(o, cin, k, k)
         return w.transpose(0, 2, 3, 1).reshape(o, -1)
 
     return mf.Conv(mf.put((o, k * k * cin), dt, wt), mx.zeros((o,), dt), k, 0, patch=k)
@@ -187,8 +188,8 @@ class _Head:
         """Convert `flow_head.*`."""
         p = "flow_head"
         c = int(sd[f"{p}.norm.weight"].shape[0])
-        self.nw = mf.put((c,), dt, lambda: mf.np64(sd[f"{p}.norm.weight"]))
-        self.nb = mf.put((c,), dt, lambda: mf.np64(sd[f"{p}.norm.bias"]))
+        self.nw = mf.put((c,), dt, lambda: mf.np32(sd[f"{p}.norm.weight"]))
+        self.nb = mf.put((c,), dt, lambda: mf.np32(sd[f"{p}.norm.bias"]))
         self.proj = [mf.conv(sd, f"{p}.projects.{i}", dt) for i in range(4)]
         self.up = [_Up(sd, f"{p}.resize_layers.{i}", dt) for i in (0, 1)]
         self.down = mf.conv(sd, f"{p}.resize_layers.3", dt, stride=2, padding=1)
@@ -247,11 +248,11 @@ class MlxMegaFlow:
         self.cnn = _CNN(sd, dt)
         self.dino = sdh.vit(sd, "patch_embed", dt, table=False)
         c = int(sd["patch_embed.cls_token"].shape[-1])
-        self.dino_reg = mf.put((REGISTERS, c), mx.float32, lambda: mf.np64(sd["patch_embed.register_tokens"])[0])
+        self.dino_reg = mf.put((REGISTERS, c), mx.float32, lambda: mf.np32(sd["patch_embed.register_tokens"])[0])
         self.dino_blocks = Stepped(self.dino, depth_of(self.dino), HEADS, DINO_EPS)
-        self.reg = mf.put((2, REGISTERS, c), dt, lambda: mf.np64(sd["register_token"])[0])
+        self.reg = mf.put((2, REGISTERS, c), dt, lambda: mf.np32(sd["register_token"])[0])
         depth = max(LAYERS) + 1
-        self.agg = mlx_vggt.Aggregator(sd, dt, heads=HEADS, depth=depth)
+        self.agg = mlx_vggt.Aggregator(sd, dt, heads=HEADS, depth=depth, fused=True)
         self.head = _Head(sd, dt)
         self.refine_proj = mf.conv(sd, "refine_proj", dt)
         e = "refine.encoder"

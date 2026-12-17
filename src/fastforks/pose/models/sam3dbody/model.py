@@ -45,11 +45,17 @@ def _backbone(
     with torch.device("meta"):
         vit = DINOv3ViT(CONFIGS[ARCH])
     scale = _STREAM_SCALE if dtype == torch.float16 else 1.0
-    vit = vit.load(backbone_state(sd), scale, what, dtype).eval().pack()
+    state = backbone_state(sd)
+    # Orin Nano (host and GPU share 7.6 GB): the checkpoint's tensors (memory-mapped) tensor by tensor to the GPU, cast
+    # and packed there; the float32 cast and the merged copies on the host ran it out at load
+    integrated = device.type == "cuda" and torch.cuda.get_device_properties(device).is_integrated
+    stored = next(v.dtype for v in state.values() if v.is_floating_point()) if integrated else dtype
+    vit = vit.load(state, scale, what, stored).eval()
+    vit = vit.to(device, dtype).pack() if integrated else vit.pack()
     if epilogues:
         vit = epilogue_rows(vit)
     vit.periods = backbone_periods(sd)
-    if device.type == "cuda":
+    if device.type == "cuda" and not integrated:
         upload(vit, device)
         return vit
     return vit.to(device)
@@ -76,13 +82,13 @@ class Portable(MeshRunner):
         del sd
         mhr = self._make_mhr(ctx.state_dict(1, strip=""), ctx.device)
         self.backbone = backbone
-        self.nets = (heads, getattr(backbone, "net", backbone))
+        self.nets = (heads, backbone if isinstance(backbone, torch.nn.Module) else backbone.net)
         encode = lambda x: self._encode(x)  # noqa: E731, PLW0108 - late bound: compile() swaps in a compiled `_encode`
         self.estimator = Estimator(heads, encode, mhr, ctx.device, ctx.torch_dtype)
         self.faces = mhr.faces
         self.extra_shapes = mesh_shapes(mhr.base_shape.shape[0], mhr.offsets.shape[0])
 
-    def _make_backbone(self, sd: dict[str, torch.Tensor], what: str, ctx: Context) -> torch.nn.Module:
+    def _make_backbone(self, sd: dict[str, torch.Tensor], what: str, ctx: Context) -> torch.nn.Module | _FastBackbone:
         return _backbone(sd, what, ctx.device, ctx.torch_dtype)
 
     def _make_mhr(self, sd: dict[str, torch.Tensor], device: torch.device) -> MHR:
@@ -103,7 +109,7 @@ class Portable(MeshRunner):
         def fn(_net: torch.nn.Module, crops: torch.Tensor) -> torch.Tensor:
             return est.embed((crops - est.mean) / est.std)
 
-        parts = torch.nn.ModuleList((self.backbone, est.net.prompt_encoder))
+        parts = torch.nn.ModuleList((self.nets[1], est.net.prompt_encoder))
         return Forward(parts, fn, output_names=("embeddings",))
 
     def _encode(self, x: torch.Tensor) -> torch.Tensor:
@@ -138,7 +144,8 @@ class _FastBackbone(DinoKernels):
             for i in range(cfg.num_layers)
         ]
         self.net = _backbone(sd, what, device, torch.float16, epilogues=True)
-        self.periods = self.net.periods.to(device)  # ty: ignore[unresolved-attribute]
+        assert self.net.periods is not None  # noqa: S101 - _backbone installs the checkpoint periods
+        self.periods = self.net.periods.to(device)
         self.cfg, self.attn = cfg, Flash64(_KERNELS_ATTN[ARCH])
         self.kernels = load_kernels(device)
         self.k = DptFused(device)
@@ -183,7 +190,7 @@ class Kernels(Portable):
     def _make_mhr(self, sd: dict[str, torch.Tensor], device: torch.device) -> MHR:
         return FastMHR(sd, device)
 
-    def _make_backbone(self, sd: dict[str, torch.Tensor], what: str, ctx: Context) -> _FastBackbone:  # ty: ignore[invalid-method-override] - a kernel runner called like the Module
+    def _make_backbone(self, sd: dict[str, torch.Tensor], what: str, ctx: Context) -> _FastBackbone:
         return _FastBackbone(sd, what, ctx.device)
 
     module = MeshRunner.module  # the backbone's kernels are not exportable

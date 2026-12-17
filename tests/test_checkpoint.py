@@ -325,3 +325,45 @@ def test_safetensors_reader_refuses_truncated_and_foreign_files(tmp_path):
     other.write_bytes(b"\xff" * 64)
     with pytest.raises(WeightsError, match="not a safetensors file"):
         SafetensorsReader(other)
+
+
+def test_read_ahead_reads_a_plain_file_and_shares_the_thread(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = tmp_path / "weights.pth"
+    path.write_bytes(b"x" * (3 << 20))
+    seen: list[int] = []
+    gate = __import__("threading").Event()
+
+    def through(p, key) -> None:
+        seen.append(1)
+        gate.wait(5)
+
+    monkeypatch.setattr(checkpoint, "_read_through", through)
+    first = checkpoint.read_ahead(path)
+    assert checkpoint.read_ahead(path) is first  # one read at a time per file
+    gate.set()
+    first.join(5)
+    assert seen == [1]
+    monkeypatch.undo()
+    checkpoint.read_ahead(path).join(5)  # the real front-to-back read ends without an error
+
+
+def test_read_ahead_files_reads_in_order_with_one_thread(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
+    paths = [tmp_path / name for name in ("text.pth", "unet.pth", "vae.pth")]
+    for p in paths:
+        p.write_bytes(b"x" * (1 << 20))
+    seen: list[str] = []
+    gate = __import__("threading").Event()
+
+    def through(p, key) -> None:
+        seen.append(p.name)
+        gate.wait(5)
+
+    monkeypatch.setattr(checkpoint, "_read_through", through)
+    first = checkpoint.read_ahead_files(paths)
+    assert checkpoint.read_ahead_files(paths) is first  # running: not started twice
+    assert checkpoint.read_ahead(paths[1]) is first
+    gate.set()
+    first.join(5)
+    assert seen == ["text.pth", "unet.pth", "vae.pth"]
+    monkeypatch.undo()
+    checkpoint.read_ahead_files(paths).join(5)  # the real reads end without an error

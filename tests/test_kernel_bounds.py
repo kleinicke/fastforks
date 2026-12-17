@@ -52,6 +52,20 @@ def test_cudnn_conv_into_validates_destination(shape, dtype, device):
         conv.conv_into(x, w, y, padding=1, stride=1)
 
 
+@pytest.mark.parametrize("wide", [False, True])
+def test_msda_sampler_uses_only_advertised_symbols(monkeypatch, wide):
+    launched = []
+    symbols = {"deform_sample"}
+    if wide:
+        symbols.add("deform_sample8")
+    lib = SimpleNamespace(symbols=symbols, launch=lambda name, *_: launched.append(name))
+    monkeypatch.setattr(msda, "load", lambda _: lib)
+    value = torch.zeros((1, 6, 2, 8), dtype=torch.float16)
+    locations = torch.zeros((1, 3, 2, 1, 4, 2), dtype=torch.float16)
+    msda.sample(value, torch.tensor([[2, 3]]), [(2, 3)], torch.tensor([0]), locations, locations[..., 0], 1)
+    assert launched == ["deform_sample8" if wide else "deform_sample"]
+
+
 def test_msda_checks_level_indices_before_loading_the_kernel():
     value = torch.zeros((1, 6, 2, 8), dtype=torch.float16)
     locations = torch.zeros((1, 3, 2, 1, 4, 2), dtype=torch.float16)
@@ -272,3 +286,54 @@ def test_instance_norm_normalises_each_sample(dev):
     ref = torch.nn.functional.instance_norm(x.to(dt).float(), eps=1e-5).relu()
     y = cnn_kernels.instance_norm(x.to(dev, dt).contiguous(memory_format=CL), 1e-5, cnn_kernels.ACT["relu"])
     assert (y.float().cpu() - ref).abs().max().item() < 1e-2
+
+
+def test_hitnet_sampler_build_before_shared_cost_and_upsampling():
+    from fastforks.stereo.models.hitnet.kernels import KernelsHITNet  # noqa: PLC0415
+    from fastforks.stereo.models.hitnet.net.hitnet import upsample_hyp  # noqa: PLC0415
+
+    launched = []
+    lib = SimpleNamespace(symbols={"init_cost_f16"}, launch=lambda name, *_: launched.append(name))
+    model = SimpleNamespace(k=lib)
+    x = _x(c=16)
+    KernelsHITNet.init_cost(model, x, x, 16)
+    assert launched == ["init_cost_f16"]
+    hyp = torch.rand(1, 16, 5, 11)
+    assert torch.equal(KernelsHITNet.upsample_hyp(model, hyp, 2.0, 2.0), upsample_hyp(hyp, 2.0, 2.0))
+
+
+@pytest.mark.parametrize(
+    ("runs", "name", "blocks"), [(False, "flow_head_out_br", 20), (True, "flow_head_out_br_run", 2)]
+)
+def test_raft_stereo_flow_head_launch_geometry(runs, name, blocks):
+    from fastforks.stereo.models.raft_stereo.kernels.engine import Engine  # noqa: PLC0415
+
+    launched = []
+    lib = SimpleNamespace(launch=lambda kernel, grid, *_: launched.append((kernel, grid)))
+    weights = SimpleNamespace(t={"fh1": None}, fh2_w=None, fh2_b=None)
+    model = SimpleNamespace(k=lib, W=weights, _flow_runs=runs, conv=lambda *_args, **_kwargs: None)
+    x = torch.empty(5, 31, 16)
+    Engine.flow_head(model, {"fh": x, "h0": x, "p2": 155, "h2": 5, "w2": 31, "coords": None})
+    assert launched == [(name, (blocks, 1, 1))]
+
+
+def test_segmentation_pruning_requires_both_exports(monkeypatch):
+    from fastforks.kernels import seg_up  # noqa: PLC0415
+    from fastforks.shared import seginfer  # noqa: PLC0415
+
+    launched = []
+    lib = SimpleNamespace(symbols={"up_prune_h"}, launch=lambda name, *_: launched.append(name))
+    monkeypatch.setattr(seg_up, "load", lambda _: lib)
+    monkeypatch.setattr(seginfer, "_prune", lambda _: True)
+    seginfer._launch(torch.empty((1, 32, 4, 4), dtype=torch.float16), [(32, 32)], argmax=True)
+    assert launched == ["up_argmax_h"]
+
+
+def test_missing_kernel_reports_build_and_symbol():
+    module = kernels.CubinModule.__new__(kernels.CubinModule)
+    module.tag = "sample@abc:sm_120"
+    module.signatures = {"existing": "p", "new": "pp"}
+    module._funcs = {"existing": None}
+    assert module.symbols == {"existing"}
+    with pytest.raises(kernels.KernelUnavailableError, match="sample@abc:sm_120 does not export 'new'"):
+        module.prepare("new")

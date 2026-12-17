@@ -93,3 +93,19 @@ def test_sica_float32_context() -> None:
         with torch.inference_mode():
             for got, want in zip(_sica(m, *args), m(*args), strict=True):
                 torch.testing.assert_close(got, want, rtol=1e-5, atol=1e-5)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="fp16 GEMM with float32 output needs CUDA")
+def test_context_channels_last() -> None:
+    """`_context` reads a channels-last `f` in place: upstream's NCHW `f.view(b, n, -1)` product, float32 sums."""
+    from fastforks.matting.models.inspyrenet.model import _context  # noqa: PLC0415
+
+    torch.manual_seed(0)
+    for b, ctx, c, h, w in ((1, 5, 64, 32, 64), (2, 3, 128, 64, 32), (1, 5, 24, 6, 10)):  # last: C does not divide n
+        f = torch.randn(b, c, h, w, device="cuda", dtype=torch.float16)
+        pr = torch.rand(b, ctx, h * w, device="cuda", dtype=torch.float16)
+        want = torch.bmm(pr.float(), f.float().view(b, h * w, -1))
+        got = _context(pr, f.contiguous(memory_format=torch.channels_last))
+        assert got.dtype == torch.float32
+        torch.testing.assert_close(got, want, rtol=1e-4, atol=1e-3)
+        torch.testing.assert_close(_context(pr, f), want, rtol=1e-4, atol=1e-3)

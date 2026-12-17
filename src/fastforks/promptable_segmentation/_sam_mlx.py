@@ -9,6 +9,7 @@ encoder frame in NumPy float64 and runs them on MLX
 
 from __future__ import annotations
 
+from functools import lru_cache
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -24,7 +25,17 @@ if TYPE_CHECKING:
 
 __all__ = ["MASK_RESIZE_PIXELS", "SamArrays", "encoder_input"]
 
-MASK_RESIZE_PIXELS = 64 << 20  # as `_runner`'s: at most 256 MiB of live float32 resize output per prompt group
+MASK_RESIZE_PIXELS = 64 << 20  # as `_runner`'s: the mask pixels of one prompt group
+
+
+@lru_cache(maxsize=16)
+def _mask_taps(low: int, side: int, size: tuple[int, int]) -> tuple[Any, Any]:
+    """`postprocess`'s two resize matrices as their taps (`mlx_resize.matrix_positive`), once per size."""
+    from fastforks.shared.mlx_resize import matrix_taps  # noqa: PLC0415 - imports mlx
+    from fastforks.shared.mlx_sam_heads import _resize_matrices  # noqa: PLC0415 - imports mlx
+
+    a, b = _resize_matrices(low, side, size)
+    return matrix_taps(np.array(a)), matrix_taps(np.array(b))
 
 
 def encoder_input(image: np.ndarray, io: Io, long_side: int, *, keep_if_long: bool = False) -> np.ndarray:
@@ -149,14 +160,22 @@ class SamArrays(Runner):
         """Upstream `Sam.postprocess_masks` on MLX: one matrix product per axis."""
         return np.array(self._resize(pred_masks, size))
 
+    def _foreground(self, pred_masks: np.ndarray, size: tuple[int, int]) -> Any:  # noqa: ANN401 - an mx.array
+        """`_resize(...) > 0` (bool `[P, M, H, W]`) in one kernel: the float32 maps at `size` are never in memory."""
+        from fastforks._core.mlx import mx  # noqa: PLC0415 - imports mlx
+        from fastforks.shared.mlx_resize import matrix_positive  # noqa: PLC0415 - imports mlx
+
+        x = mx.array(np.ascontiguousarray(pred_masks, np.float32))
+        return matrix_positive(x, *_mask_taps(x.shape[-1], self.ctx.params.image_size, size))
+
     def binary_masks(self, pred_masks: np.ndarray, size: tuple[int, int]) -> np.ndarray:  # ty: ignore[invalid-method-override]
-        """The foreground masks `[P, M, H, W]`: the resize thresholded on MLX, a group of prompts at a time."""
+        """The foreground masks `[P, M, H, W]`, a group of prompts at a time."""
         from fastforks._core.mlx import mx  # noqa: PLC0415 - imports mlx
 
         group = max(1, MASK_RESIZE_PIXELS // max(1, pred_masks.shape[1] * size[0] * size[1]))
         out = []
         for start in range(0, len(pred_masks), group):
-            m = self._resize(pred_masks[start : start + group], size) > 0
+            m = self._foreground(pred_masks[start : start + group], size)
             mx.eval(m)
             out.append(np.array(m))
         return np.concatenate(out) if len(out) > 1 else out[0]

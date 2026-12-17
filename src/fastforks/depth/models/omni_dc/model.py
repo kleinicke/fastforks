@@ -137,12 +137,13 @@ def _half_cnn(net: Backbone) -> None:
         pure_half(m)
     for m in (net.gd_dec1, net.gd_dec0, net.cf_dec1, net.cf_dec0):
         pure_half(m)
-    override(net.former.patch_embed1, _patch_embed_float)  # ty: ignore[invalid-argument-type]
+    override(net.former.get_submodule("patch_embed1"), _patch_embed_float)
 
 
 def _net(ctx: Context) -> OmniDCNet:
-    net = OmniDCNet()
-    net.load_state_dict(net.checkpoint_keys(ctx.state_dict()))
+    with ctx.checkpoint_build() as apply_state:
+        net = OmniDCNet()
+        apply_state(net, net.checkpoint_keys(ctx.state_dict()))
     net.eval()
     net.fold_bn()
     override(net.backbone.dec2[1], _decoder_cbam)

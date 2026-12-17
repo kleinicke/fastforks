@@ -24,13 +24,13 @@ from typing import TYPE_CHECKING
 import torch
 import torch.nn.functional as F
 from torch import nn
-from torch.nn.utils.fusion import fuse_conv_bn_eval
 
 from fastforks._core.upload import device_tensor
 from fastforks.kernels import dual_softmax
 from fastforks.matching._dedode_kernels import prepare
-from fastforks.matching._runner import Forward, Runner
+from fastforks.matching._runner import FeatureMatcher, Forward, ImageGeometry, Runner
 from fastforks.shared import cnn_kernels, mlx_wrap
+from fastforks.shared.bn_fold import fuse_conv_bn
 from fastforks.shared.dedode import (
     VGG,
     ConvRefiner,
@@ -59,7 +59,7 @@ def fold_batch_norms(net: nn.Module) -> None:
         for i in range(len(layers) - 1):
             conv, bn = layers[i], layers[i + 1]
             if isinstance(conv, nn.Conv2d) and isinstance(bn, nn.BatchNorm2d):
-                seq[i], seq[i + 1] = fuse_conv_bn_eval(conv, bn), nn.Identity()
+                seq[i], seq[i + 1] = fuse_conv_bn(conv, bn), nn.Identity()
 
 
 class Matcher(nn.Module):
@@ -105,13 +105,13 @@ class Matcher(nn.Module):
         return keypoints, describe_keypoints(self.descriptor(x), keypoints)
 
     @staticmethod
-    def to_input(keypoints: torch.Tensor, image: torch.Tensor) -> torch.Tensor:
+    def to_input(keypoints: torch.Tensor, image: torch.Tensor | ImageGeometry) -> torch.Tensor:
         """Normalised keypoints in input pixels (pixel centres at integers)."""
         h, w = image.shape[-2:]
         return (keypoints + 1) / 2 * device_tensor([w, h], device=keypoints.device) - 0.5
 
     def match(
-        self, image1: torch.Tensor, image2: torch.Tensor, d1: Described, d2: Described
+        self, image1: torch.Tensor | ImageGeometry, image2: torch.Tensor | ImageGeometry, d1: Described, d2: Described
     ) -> dict[str, torch.Tensor]:
         """The pair's matches from both images' `describe` results."""
         pairs, scores = self.match_descriptors(d1[1], d2[1], INV_TEMP, self.params.threshold)
@@ -130,11 +130,12 @@ class Matcher(nn.Module):
 def load_matcher(ctx: Context, *, kernels: bool = False) -> Matcher:
     """The matcher with the variant's weights (detector, descriptor, DINOv2 for -G), eval, on `ctx.device`."""
     p = ctx.params
-    net = Matcher(p)
-    net.detector.load_state_dict(ctx.state_dict(0), strict=True)
-    net.descriptor.load_state_dict(ctx.state_dict(1), strict=True)
-    if net.dinov2 is not None:
-        net.dinov2.load_state_dict(ctx.state_dict(2), strict=True)
+    with ctx.checkpoint_build() as apply_state:
+        net = Matcher(p)
+        apply_state(net.detector, ctx.state_dict(0))
+        apply_state(net.descriptor, ctx.state_dict(1))
+        if net.dinov2 is not None:
+            apply_state(net.dinov2, ctx.state_dict(2))
     net.eval().requires_grad_(requires_grad=False).to(ctx.device)
     if net.dinov2 is not None:
         sdpa_attention(net.dinov2)  # upstream's DINOv2 attention is `scaled_dot_product_attention`
@@ -162,7 +163,7 @@ def load_matcher(ctx: Context, *, kernels: bool = False) -> Matcher:
     return net
 
 
-class Portable(Runner):
+class Portable(FeatureMatcher):
     """Plain PyTorch; see the module docstring for the float16 regions on CUDA."""
 
     dtypes = ("float32", "float16")
@@ -176,14 +177,6 @@ class Portable(Runner):
     def __call__(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
         """Keypoints of both images, the index pairs of their matches and the match probabilities."""
         return self.net(image1, image2)
-
-    def describe(self, image: torch.Tensor) -> Described:
-        """Keypoints and descriptions of one image: the per-image stage."""
-        return self.net.describe(image)
-
-    def match(self, image1: torch.Tensor, image2: torch.Tensor, described: tuple[Described, Described]) -> dict:
-        """`__call__` with the two images' `describe` results."""
-        return self.net.match(image1, image2, *described)
 
     def module(self) -> torch.nn.Module:
         """Detector, descriptor and matcher (data-dependent match counts: compiles with graph breaks, no export)."""

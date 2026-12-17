@@ -19,17 +19,24 @@ from typing import TYPE_CHECKING, Any
 
 import torch
 
-from fastforks._core.checkpoint import load_mapped_safetensors, load_strict, mismatch_details, torch_mismatch
-from fastforks._core.deferred_init import deferred_library_inits
+from fastforks._core.checkpoint import (
+    load_mapped_safetensors,
+    load_strict,
+    mismatch_details,
+    read_ahead,
+    torch_mismatch,
+)
+from fastforks._core.deferred_init import deferred_library_inits, twin_wanted
 from fastforks._core.errors import (
     CardError,
     CheckpointMismatchError,
     MissingDependencyError,
     install_hint,
 )
+from fastforks._core.half import graph_sized
 from fastforks._core.runner import Runner
 from fastforks._optimize import HACC_PIX, optimize
-from fastforks.shared.cuda_graphs import SmallShapeGraphs
+from fastforks.shared.cuda_graphs import SmallShapeGraphs, graph_replay_allowed
 
 from . import Params, mlx_runner
 
@@ -165,6 +172,19 @@ def _mapped_timm(
     return net.eval()
 
 
+def _build_twin(ctx: Context, index: int, kwargs: dict[str, Any]) -> torch.nn.Module:
+    """`build` as the lazy twin: the checkpoint's own tensors, no init, no second copy (for a port that converts it)."""
+    from fastforks.shared.mlx_wrap import lazy_build  # noqa: PLC0415 - imports this module's torch
+
+    if ctx.user_state is None:
+        read_ahead(ctx.weights()[index])  # the conversion reads the memory-mapped file while it computes
+    token = twin_wanted.set(False)
+    try:
+        return lazy_build(lambda: _build_eager(ctx, index, **kwargs))
+    finally:
+        twin_wanted.reset(token)
+
+
 def build(ctx: Context, index: int = 0, **kwargs: Any) -> torch.nn.Module:  # noqa: ANN401 - library keyword args
     """The library's network for `ctx.params` with the variant's weight file `index`, in eval mode on the CPU.
 
@@ -176,6 +196,13 @@ def build(ctx: Context, index: int = 0, **kwargs: Any) -> torch.nn.Module:  # no
         MissingDependencyError: The library is not installed.
         CardError: Unknown library.
     """
+    if twin_wanted.get():
+        return _build_twin(ctx, index, kwargs)
+    return _build_eager(ctx, index, **kwargs)
+
+
+def _build_eager(ctx: Context, index: int, **kwargs: Any) -> torch.nn.Module:  # noqa: ANN401 - library keyword args
+    """`build` without the lazy twin."""
     p = ctx.params
     if p.library == "timm":
         implementation = _mapped_timm_implementation(ctx, index) if "num_classes" not in kwargs else None
@@ -297,7 +324,9 @@ class Kernels(_LibRunner):
     """Our kernels through `fastforks._optimize` (fp16-accumulate convolutions, fused epilogues and attention).
 
     A repeated small batch (`_GRAPH_PIXELS`) replays a CUDA graph (`fastforks.shared.cuda_graphs`): the eager forward is
-    launch-bound there. The output is a fresh tensor per call; `release_graphs()` frees the graphs and their pool.
+    launch-bound there. A small call admitted for graphs, eager or captured, runs its token GEMMs of at most
+    `conv_ops.LIN_GRAPH_ROWS` rows on cuBLAS (`graph_sized`: faster in a replay), so replays and the eager first call
+    agree. The output is a fresh tensor per call; `release_graphs()` frees the graphs and their pool.
     """
 
     _graph_capture_warmup = True
@@ -305,6 +334,14 @@ class Kernels(_LibRunner):
     def __init__(self, ctx: Context) -> None:
         """Build and optimise the network; set up the graph cache."""
         super().__init__(ctx)
+        # ViT-B/16: switching to cuBLAS at capture changes the last bits of the logits. Use the same
+        # faster replay GEMMs for the single-crop eager baseline, including when replay is disabled.
+        self._single_cublas = (
+            ctx.card.family == "vit"
+            and sys.platform == "linux"
+            and ctx.device.type == "cuda"
+            and torch.cuda.get_device_capability(ctx.device) == (12, 0)
+        )
         if "dw_conv" in ctx.card.kernel_libs_on(ctx.device):  # ConvNeXt dwconv + LayerNorm in one launch
             from fastforks._optimize.transformer import convnext_dw_ln  # noqa: PLC0415
 
@@ -319,7 +356,13 @@ class Kernels(_LibRunner):
 
     def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         """Logits `[B, classes]` of a transformed batch (a CUDA graph replay for small repeated batches)."""
-        return {"logits": self._graphs(image)}
+        small = image.is_cuda and image.shape[0] * image.shape[-2] * image.shape[-1] <= _GRAPH_PIXELS
+        with (
+            graph_sized()
+            if small and (graph_replay_allowed() or (self._single_cublas and image.shape[0] == 1))
+            else contextlib.nullcontext()
+        ):
+            return {"logits": self._graphs(image)}
 
 
 class CNNKernels(Kernels):

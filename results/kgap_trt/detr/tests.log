@@ -1,0 +1,56 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 105 items / 60 deselected / 45 selected
+
+tests/test_detection_models.py::test_pil_resize_is_bit_exact[bilinear-size0-out0-cpu] PASSED [  2%]
+tests/test_detection_models.py::test_pil_resize_is_bit_exact[bilinear-size0-out0-cuda] PASSED [  4%]
+tests/test_detection_models.py::test_pil_resize_is_bit_exact[bilinear-size1-out1-cpu] PASSED [  6%]
+tests/test_detection_models.py::test_pil_resize_is_bit_exact[bilinear-size1-out1-cuda] PASSED [  8%]
+tests/test_detection_models.py::test_pil_resize_is_bit_exact[bilinear-size2-out2-cpu] PASSED [ 11%]
+tests/test_detection_models.py::test_pil_resize_is_bit_exact[bilinear-size2-out2-cuda] PASSED [ 13%]
+tests/test_detection_models.py::test_pil_resize_is_bit_exact[bilinear-size3-out3-cpu] PASSED [ 15%]
+tests/test_detection_models.py::test_pil_resize_is_bit_exact[bilinear-size3-out3-cuda] PASSED [ 17%]
+tests/test_detection_models.py::test_pil_resize_is_bit_exact[bilinear-size4-out4-cpu] PASSED [ 20%]
+tests/test_detection_models.py::test_pil_resize_is_bit_exact[bilinear-size4-out4-cuda] PASSED [ 22%]
+tests/test_detection_models.py::test_pil_resize_is_bit_exact[bilinear-size5-out5-cpu] PASSED [ 24%]
+tests/test_detection_models.py::test_pil_resize_is_bit_exact[bilinear-size5-out5-cuda] PASSED [ 26%]
+tests/test_detection_models.py::test_pil_resize_is_bit_exact[bilinear-size6-out6-cpu] PASSED [ 28%]
+tests/test_detection_models.py::test_pil_resize_is_bit_exact[bilinear-size6-out6-cuda] PASSED [ 31%]
+tests/test_detection_models.py::test_pil_resize_is_bit_exact[bilinear-size7-out7-cpu] PASSED [ 33%]
+tests/test_detection_models.py::test_pil_resize_is_bit_exact[bilinear-size7-out7-cuda] PASSED [ 35%]
+tests/test_detection_models.py::test_pil_resize_is_bit_exact[bicubic-size0-out0-cpu] PASSED [ 37%]
+tests/test_detection_models.py::test_pil_resize_is_bit_exact[bicubic-size0-out0-cuda] PASSED [ 40%]
+tests/test_detection_models.py::test_pil_resize_is_bit_exact[bicubic-size1-out1-cpu] PASSED [ 42%]
+tests/test_detection_models.py::test_pil_resize_is_bit_exact[bicubic-size1-out1-cuda] PASSED [ 44%]
+tests/test_detection_models.py::test_pil_resize_is_bit_exact[bicubic-size2-out2-cpu] PASSED [ 46%]
+tests/test_detection_models.py::test_pil_resize_is_bit_exact[bicubic-size2-out2-cuda] PASSED [ 48%]
+tests/test_detection_models.py::test_pil_resize_is_bit_exact[bicubic-size3-out3-cpu] PASSED [ 51%]
+tests/test_detection_models.py::test_pil_resize_is_bit_exact[bicubic-size3-out3-cuda] PASSED [ 53%]
+tests/test_detection_models.py::test_pil_resize_is_bit_exact[bicubic-size4-out4-cpu] PASSED [ 55%]
+tests/test_detection_models.py::test_pil_resize_is_bit_exact[bicubic-size4-out4-cuda] PASSED [ 57%]
+tests/test_detection_models.py::test_pil_resize_is_bit_exact[bicubic-size5-out5-cpu] PASSED [ 60%]
+tests/test_detection_models.py::test_pil_resize_is_bit_exact[bicubic-size5-out5-cuda] PASSED [ 62%]
+tests/test_detection_models.py::test_pil_resize_is_bit_exact[bicubic-size6-out6-cpu] PASSED [ 64%]
+tests/test_detection_models.py::test_pil_resize_is_bit_exact[bicubic-size6-out6-cuda] PASSED [ 66%]
+tests/test_detection_models.py::test_pil_resize_is_bit_exact[bicubic-size7-out7-cpu] PASSED [ 68%]
+tests/test_detection_models.py::test_pil_resize_is_bit_exact[bicubic-size7-out7-cuda] PASSED [ 71%]
+tests/test_detection_models.py::test_stem_max_pool_matches_pytorch[64-dtype0-size0-cpu] PASSED [ 73%]
+tests/test_detection_models.py::test_stem_max_pool_matches_pytorch[64-dtype0-size0-cuda] PASSED [ 75%]
+tests/test_detection_models.py::test_stem_max_pool_matches_pytorch[64-dtype1-size1-cpu] PASSED [ 77%]
+tests/test_detection_models.py::test_stem_max_pool_matches_pytorch[64-dtype1-size1-cuda] PASSED [ 80%]
+tests/test_detection_models.py::test_stem_max_pool_matches_pytorch[3-dtype2-size2-cpu] PASSED [ 82%]
+tests/test_detection_models.py::test_stem_max_pool_matches_pytorch[3-dtype2-size2-cuda] PASSED [ 84%]
+tests/test_detection_models.py::test_stem_max_pool_matches_pytorch[64-dtype3-size3-cpu] PASSED [ 86%]
+tests/test_detection_models.py::test_stem_max_pool_matches_pytorch[64-dtype3-size3-cuda] PASSED [ 88%]
+tests/test_detection_models.py::test_detr_kernels_input_matches_prepare[size0] PASSED [ 91%]
+tests/test_detection_models.py::test_detr_kernels_input_matches_prepare[size1] PASSED [ 93%]
+tests/test_detection_models.py::test_detr_kernels_input_matches_prepare[size2] PASSED [ 95%]
+tests/test_detection_models.py::test_detr_kernels_input_matches_prepare[size3] PASSED [ 97%]
+tests/test_detection_models.py::test_detr_kernels_input_matches_prepare[size4] PASSED [100%]
+
+====================== 45 passed, 60 deselected in 3.10s =======================
+rc=0
+QUEUE DONE

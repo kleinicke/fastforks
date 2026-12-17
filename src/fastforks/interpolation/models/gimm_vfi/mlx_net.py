@@ -11,7 +11,9 @@
   adds), the residual convolutions and the SIREN (float32, in row chunks);
 - the AMT-style synthesis: the 1/4-scale decoder, the two update blocks on the bidirectional correlation lookup and
   the full-size decoder, whose input (`_stack`) and combine (`_COMBINE`: the three flows' warps, the masks and the
-  residuals) run in row bands with the halo of its 17 chained 3 x 3 and the two 7 x 7 convolutions.
+  residuals) run in row bands with the halo of its 17 chained 3 x 3 and the two 7 x 7 convolutions. Its wide 3 x 3
+  convolutions (`_WIDE`, most of a call's time) are `conv_mlx`'s Winograd F(4, 3) kernel, which takes less time than
+  `mx.conv2d` in both dtypes and is no less exact than MLX's float16 one.
 
 The flows, the warps, the splat, the SIREN and the combine are float32, the features and convolutions the runner's
 dtype (as `model.Portable`), except the first flow convolutions (7 x 7 on 2 or 4 channels), which stay float32.
@@ -26,6 +28,7 @@ from typing import Any
 import numpy as np
 
 from fastforks._core.mlx import metal_kernel, mx
+from fastforks.kernels.conv_mlx import ops as conv_ops
 from fastforks.kernels.graph_mlx import ops
 
 __all__ = ["LAYOUT", "Net", "fp32", "prepare"]
@@ -39,6 +42,8 @@ _BAND = 1 << 18  # pixels of a band of the full-size decoder (batch not counted)
 _HYPO = 1 << 18  # pixels of a chunk of the SIREN
 _STACK_PAD = 288  # the full-size decoder's first convolution input: 273 channels, zero padded
 _SPARE = 8
+# the full-size decoder's 256-channel 3 x 3 convolutions (and its 288 -> 256 input and 256 -> 32 output ones)
+_WIDE = ("fd.k0", "fd.k4", *(f"fd.r{i}.c{k}" for i in range(3) for k in (1, 3, 5)))
 
 
 def fp32(key: str) -> bool:
@@ -533,12 +538,15 @@ class Net:
         self.band = band
         self.p = {k: v if fp32(k) or v.dtype == self.dtype else v.astype(self.dtype) for k, v in p.items()}
         mx.eval(self.p)
+        self._wide = {n: conv_ops.weights(self.p[f"{n}.w"], 4, self.dtype) for n in _WIDE}
         self._step = mx.compile(self._iteration)
 
     # layers -----------------------------------------------------------------------------------------------------------
 
     def _c(self, x: mx.array, name: str, stride: int = 1) -> mx.array:
         """A convolution (`same` padding of its odd kernel) or 1 x 1 matrix product, without the bias."""
+        if name in self._wide:
+            return conv_ops.conv3x3(x, self._wide[name])
         w = self.p[f"{name}.w"]
         if w.ndim == 2:  # noqa: PLR2004 - a 1 x 1 convolution's `[I, O]`
             return (x[:, ::stride, ::stride] if stride > 1 else x) @ w
@@ -551,6 +559,9 @@ class Net:
         return _bias_lrelu(self._c(x, name), self.p[f"{name}.b"])
 
     def _prelu(self, x: mx.array, name: str) -> mx.array:
+        if name in self._wide:  # the bias and the PReLU in the convolution's output pass
+            b, a = self.p[f"{name}.b"], self.p[f"{name}.a"]
+            return conv_ops.conv3x3(x, self._wide[name], b, act=2, slope=a)
         return _bias_prelu(self._c(x, name), self.p[f"{name}.b"], self.p[f"{name}.a"])
 
     def _lateral(self, x: mx.array, name: str, *, last: bool = False) -> mx.array:

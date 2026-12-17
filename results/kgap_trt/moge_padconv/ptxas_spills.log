@@ -1,0 +1,34 @@
+ptxas info    : Compiling entry function '_Z17fused_gemm_kernelI9FusedGemmIN7cutlass4gemm9GemmShapeILi64ELi64ELi32EEENS3_ILi32ELi32ELi32EEELi4ELi8EfEEvNT_6ParamsE' for 'sm_120'
+ptxas info    : Used 96 registers, used 1 barriers
+ptxas info    : Compiling entry function '_Z17fused_gemm_kernelI9FusedGemmIN7cutlass4gemm9GemmShapeILi128ELi64ELi32EEENS3_ILi32ELi32ELi32EEELi4ELi8EfEEvNT_6ParamsE' for 'sm_120'
+ptxas info    : Used 96 registers, used 1 barriers
+ptxas info    : Compiling entry function '_Z17fused_gemm_kernelI9FusedGemmIN7cutlass4gemm9GemmShapeILi128ELi256ELi32EEENS3_ILi64ELi64ELi32EEELi3ELi8ENS1_6half_tEEEvNT_6ParamsE' for 'sm_120'
+ptxas info    : Used 160 registers, used 1 barriers
+ptxas info    : Compiling entry function '_Z17fused_gemm_kernelI9FusedGemmIN7cutlass4gemm9GemmShapeILi64ELi64ELi32EEENS3_ILi32ELi32ELi32EEELi5ELi8ENS1_6half_tEEEvNT_6ParamsE' for 'sm_120'
+ptxas info    : Used 80 registers, used 1 barriers
+ptxas info    : Compiling entry function '_Z17fused_gemm_kernelI9FusedGemmIN7cutlass4gemm9GemmShapeILi128ELi64ELi32EEENS3_ILi32ELi32ELi32EEELi4ELi8ENS1_6half_tEEEvNT_6ParamsE' for 'sm_120'
+ptxas info    : Used 78 registers, used 1 barriers
+ptxas info    : Compiling entry function '_Z17fused_gemm_kernelI9FusedGemmIN7cutlass4gemm9GemmShapeILi128ELi128ELi32EEENS3_ILi64ELi64ELi32EEELi4ELi8ENS1_6half_tEEEvNT_6ParamsE' for 'sm_120'
+ptxas info    : Used 164 registers, used 1 barriers
+ptxas info    : Compiling entry function '_Z17fused_gemm_kernelI9FusedGemmIN7cutlass4gemm9GemmShapeILi128ELi128ELi32EEENS3_ILi32ELi64ELi32EEELi3ELi8ENS1_6half_tEEEvNT_6ParamsE' for 'sm_120'
+ptxas info    : Used 110 registers, used 1 barriers
+ptxas info    : Compiling entry function '_Z17fused_conv_kernelI5FusedIN7cutlass4gemm9GemmShapeILi64ELi64ELi32EEENS3_ILi32ELi32ELi32EEELi4ELi1EfEEvNT_6ParamsE' for 'sm_120'
+    8 bytes stack frame, 4 bytes spill stores, 4 bytes spill loads
+ptxas info    : Used 96 registers, used 1 barriers, 8 bytes cumulative stack size
+ptxas info    : Compiling entry function '_Z17fused_conv_kernelI5FusedIN7cutlass4gemm9GemmShapeILi128ELi32ELi32EEENS3_ILi32ELi32ELi32EEELi4ELi4EfEEvNT_6ParamsE' for 'sm_120'
+ptxas info    : Used 118 registers, used 1 barriers
+ptxas info    : Compiling entry function '_Z17fused_conv_kernelI5FusedIN7cutlass4gemm9GemmShapeILi128ELi128ELi32EEENS3_ILi64ELi64ELi32EEELi3ELi4ENS1_6half_tEEEvNT_6ParamsE' for 'sm_120'
+ptxas info    : Used 168 registers, used 1 barriers
+ptxas info    : Compiling entry function '_Z17fused_conv_kernelI5FusedIN7cutlass4gemm9GemmShapeILi128ELi32ELi32EEENS3_ILi32ELi32ELi32EEELi4ELi4ENS1_6half_tEEEvNT_6ParamsE' for 'sm_120'
+ptxas info    : Used 86 registers, used 1 barriers
+ptxas info    : Compiling entry function '_Z17fused_conv_kernelI5FusedIN7cutlass4gemm9GemmShapeILi64ELi64ELi32EEENS3_ILi32ELi32ELi32EEELi5ELi1ENS1_6half_tEEEvNT_6ParamsE' for 'sm_120'
+ptxas info    : Used 90 registers, used 1 barriers
+ptxas info    : Compiling entry function '_Z17fused_conv_kernelI5FusedIN7cutlass4gemm9GemmShapeILi128ELi64ELi32EEENS3_ILi32ELi32ELi32EEELi4ELi4ENS1_6half_tEEEvNT_6ParamsE' for 'sm_120'
+ptxas info    : Used 90 registers, used 1 barriers
+ptxas info    : Compiling entry function '_Z17fused_conv_kernelI5FusedIN7cutlass4gemm9GemmShapeILi64ELi128ELi32EEENS3_ILi32ELi32ELi32EEELi4ELi4ENS1_6half_tEEEvNT_6ParamsE' for 'sm_120'
+ptxas info    : Used 80 registers, used 1 barriers
+ptxas info    : Compiling entry function '_Z17fused_conv_kernelI5FusedIN7cutlass4gemm9GemmShapeILi128ELi128ELi32EEENS3_ILi32ELi64ELi32EEELi3ELi4ENS1_6half_tEEEvNT_6ParamsE' for 'sm_120'
+ptxas info    : Used 124 registers, used 1 barriers
+ptxas info    : Compiling entry function '_Z8bilerp_kPK6__halfiiiPS_iiiffii' for 'sm_120'
+ptxas info    : Used 40 registers, used 0 barriers
+rc=0

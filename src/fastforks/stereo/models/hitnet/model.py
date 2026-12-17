@@ -113,7 +113,7 @@ class Kernels(_HitnetRunner):
         from .kernels import KernelsHITNet  # noqa: PLC0415 - needs the kernel libraries
 
         self.net = _net(ctx)
-        self.max = KernelsHITNet(self.net, ctx.device)
+        self.max = KernelsHITNet(self.net, ctx.device, acc32=ctx.params.conv_acc32)
         self._graphs = SmallShapeGraphs(
             self._forward, pixels=_GRAPH_PIXELS, graphs=_GRAPHS, enabled=ctx.params.cuda_graphs
         )

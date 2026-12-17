@@ -28,7 +28,7 @@ from fastforks._core.checkpoint import torchscript_state_dict
 from fastforks._core.errors import BackendUnavailableError, OptionsError
 from fastforks._core.half import fp16_accumulate
 from fastforks._core.patch import override
-from fastforks.kernels import affine_silu, cudnn_hacc, dpt_fused, fastbb
+from fastforks.kernels import affine_silu, cudnn_hacc, dpt_fused, fastbb, torch_ln
 from fastforks.segmentation._runner import Forward, Runner, scale
 from fastforks.segmentation.models.sapiens.net import IN_EPS, LN_EPS, PATCH, Layer, Sapiens
 from fastforks.segmentation.models.sapiens.params import Params
@@ -228,9 +228,13 @@ class Kernels(_Functional):
         super().__init__(ctx, torch.float16)
         fastbb.load(ctx.device)
         affine_silu.load(ctx.device)
+        torch_ln.load(ctx.device)
         self.flash = fastbb.Flash64("fh")
         self.cv = cudnn_hacc.load(ctx.device)
         self.gemm = dpt_fused.load(ctx.device)
+        # Each decoder conv feeds an InstanceNorm without affine, which cancels a per-channel bias exactly: skip the
+        # bias add (a full pass over [768, H/2, W/2]: 45 ms of 593 at 1024 x 768 on Orin).
+        self.convs = [(w, None) for w, _ in self.convs]
 
     @staticmethod
     def _normalize(x: torch.Tensor) -> torch.Tensor:
@@ -252,10 +256,9 @@ class Kernels(_Functional):
         return F.linear(out.view(b, n, c), layer.attn.proj.weight, layer.attn.proj.bias)
 
     def _layer(self, layer: Layer, x: torch.Tensor) -> torch.Tensor:
-        c = x.shape[-1]
-        x = x + self._attn(layer, F.layer_norm(x, (c,), layer.ln1.weight, layer.ln1.bias, LN_EPS))
+        x = x + self._attn(layer, torch_ln.norm(x, layer.ln1.weight, layer.ln1.bias, LN_EPS))
         fc1, fc2 = layer.ffn.fc
-        y = F.layer_norm(x, (c,), layer.ln2.weight, layer.ln2.bias, LN_EPS)
+        y = torch_ln.norm(x, layer.ln2.weight, layer.ln2.bias, LN_EPS)
         hidden = self.gemm.gemm(y, fc1.weight, fc1.bias, act=self.gemm.gelu)
         return self.gemm.gemm(hidden, fc2.weight, fc2.bias, res=x, out=x)
 

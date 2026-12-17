@@ -1,0 +1,154 @@
+TIMING {"ref": "ema-vfi-small", "input": "1080x1920", "full_ms": 49.27, "peak_alloc_mb": 1003, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:44:12 292981:292981 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:44:12 292981:292981 SyncActivityProfilerHandler.cpp:46] profiler_stop
+### ema-vfi-small total 49.169 ms GPU, 332 launches
+   6.362 ms   80x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::direct_copy_kernel_cuda(at::T
+   4.412 ms   20x bias_activation8
+   4.214 ms    7x void cutlass__5x_cudnn::Kernel<cutlass_tensorop_h16816fprop_optimized_128x128_32x3_nhwc_align8>(cutlass_tensorop_h16816f
+   3.704 ms    3x warp_f16x4
+   2.952 ms    5x sm80_xmma_fprop_implicit_gemm_indexed_f16f16_f16f16_f16_nhwckrsc_nhwc_tilesize256x64x32_stage3_warpsize4x1x1_g1_tensor16
+   2.513 ms    9x void at::native::(anonymous namespace)::CatArrayBatchedCopy<at::native::(anonymous namespace)::OpaqueType<2u>, unsigned 
+   1.953 ms   12x void at::native::(anonymous namespace)::vectorized_layer_norm_kernel<c10::Half, float, false>(int, float, c10::Half cons
+   1.948 ms   11x sm80_xmma_fprop_implicit_gemm_indexed_wo_smem_f16f16_f16f16_f16_nhwckrsc_nhwc_tilesize128x16x64_stage1_warpsize4x1x1_g1_
+   1.921 ms   16x void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_128x256_32x3_tn_align2>(cutlass_80_tensorop_h16816gemm_128x256_32x3
+   1.570 ms   10x void at::native::(anonymous namespace)::CatArrayBatchedCopy_alignedK_contig<at::native::(anonymous namespace)::OpaqueTyp
+   1.399 ms    8x void magma_hgemmEx_kernel<__half, __half, false, false, 6, 3, 5, 3, 3>(int, int, int, BatchedTensor, int, BatchedTensor,
+   1.349 ms   14x void at::native::(anonymous namespace)::upsample_bilinear2d_out_frame<float, float>(int, float, float, bool, torch::head
+   1.313 ms    4x sm80_xmma_fprop_implicit_gemm_indexed_wo_smem_f16f16_f16f16_f16_nhwckrsc_nhwc_tilesize128x32x64_stage1_warpsize4x1x1_g1_
+   1.181 ms    4x deconv_gather8
+   1.176 ms    4x void dwconv_tw<2>(__half const*, __half const*, __half const*, __half*, int, int, int, int, int, int, int, int, int, int
+   1.086 ms    4x void cutlass__5x_cudnn::Kernel<cutlass_tensorop_h16816fprop_optimized_128x64_64x3_nhwc_align8>(cutlass_tensorop_h16816fp
+   0.952 ms    2x sm80_xmma_fprop_implicit_gemm_f16f16_f16f16_f16_nhwckrsc_nhwc_tilesize128x128x32_stage4_warpsize2x2x1_g1_tensor16x8x16_t
+   0.905 ms    2x warp_f32
+   0.902 ms   22x void at::native::vectorized_elementwise_kernel<4, at::native::float16_copy_kernel_cuda(at::TensorIteratorBase&)::{lambda
+   0.774 ms    1x sm80_xmma_fprop_implicit_gemm_f16f16_f16f16_f16_nhwckrsc_nhwc_tilesize128x128x32_stage4_warpsize2x2x1_g1_tensor16x8x16_e
+   0.606 ms    2x warp_f16
+   0.573 ms   12x void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunctor_add<c10::Half>, std::array<char*, 3ul>, false>
+   0.484 ms    4x void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_256x128_32x3_tn_align2>(cutlass_80_tensorop_h16816gemm_256x128_32x3
+   0.473 ms    4x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::CUDAFunctor_add<c10::Half> >(
+   0.441 ms    1x sm80_xmma_fprop_implicit_gemm_indexed_wo_smem_f16f16_f16f16_f16_nhwckrsc_nhwc_tilesize128x16x32_stage1_warpsize4x1x1_g1_
+   0.436 ms    2x void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunctor_add<float>, std::array<char*, 3ul>, false>(int
+   0.393 ms    4x void (anonymous namespace)::softmax_warp_forward<c10::Half, c10::Half, float, 6, false, false, 32>(c10::Half*, c10::Half
+   0.368 ms    3x void at::native::index_elementwise_kernel<128, 4, at::native::flip_kernel_impl<at::native::OpaqueType<4> >(at::TensorIte
+   0.347 ms    2x void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::native::AUnaryFunctor<float, float, f
+   0.261 ms    2x void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::native::direct_copy_kernel_cuda(at::T
+   0.250 ms    2x void at::native::(anonymous namespace)::replication_pad_forward_kernel2d<float>(torch::headeronly::detail::GenericPacked
+   0.236 ms    1x void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::native::CUDAFunctor_add<float> >(at::
+   0.201 ms    1x void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::native::(anonymous namespace)::lerp_t
+   0.197 ms    4x void at::native::vectorized_elementwise_kernel<4, at::native::AUnaryFunctor<c10::Half, c10::Half, c10::Half, at::native:
+   0.138 ms    1x sm80_xmma_fprop_implicit_gemm_f16f16_f16f16_f16_nhwckrsc_nhwc_tilesize128x128x64_stage3_warpsize2x2x1_g1_tensor16x8x16_e
+   0.130 ms    6x void at::native::vectorized_elementwise_kernel<4, at::native::AUnaryFunctor<float, float, float, at::native::binary_inte
+   0.128 ms    2x void at::native::reduce_kernel<512, 1, at::native::ReduceOp<float, at::native::MinMaxOps<float, float, int>, unsigned in
+   0.111 ms    1x void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunctorOnSelf_add<float>, std::array<char*, 2ul>, fals
+   0.110 ms    4x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::BinaryFunctor<c10::Half, c10:
+   0.109 ms    1x void at::native::vectorized_elementwise_kernel<4, at::native::(anonymous namespace)::launch_clamp_scalar(at::TensorItera
+------------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+                                                        Name    Self CPU %      Self CPU   CPU total %     CPU total  CPU time avg     Self CUDA   Self CUDA %    CUDA total  CUDA time avg    # of Calls  
+------------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+                                                 aten::copy_         1.19%     552.994us         2.60%       1.214ms      11.241us       7.602ms        15.46%       7.602ms      70.386us           108  
+void at::native::elementwise_kernel<128, 4, at::native::g...         0.00%       0.000us         0.00%       0.000us       0.000us       6.362ms        12.94%       6.362ms      79.530us            80  
+                                            bias_activation8         0.00%       0.000us         0.00%       0.000us       0.000us       4.412ms         8.97%       4.412ms     220.598us            20  
+void cutlass__5x_cudnn::Kernel<cutlass_tensorop_h16816fpr...         0.00%       0.000us         0.00%       0.000us       0.000us       4.214ms         8.57%       4.214ms     602.045us             7  
+                                                   aten::cat         0.44%     206.852us         0.76%     355.329us      15.449us       4.183ms         8.51%       4.183ms     181.889us            23  
+                                                  warp_f16x4         0.00%       0.000us         0.00%       0.000us       0.000us       3.704ms         7.53%       3.704ms       1.235ms             3  
+sm80_xmma_fprop_implicit_gemm_indexed_f16f16_f16f16_f16_n...         0.00%       0.000us         0.00%       0.000us       0.000us       2.952ms         6.00%       2.952ms     590.334us             5  
+                                                 aten::addmm         1.29%     603.934us         1.72%     800.334us      28.583us       2.589ms         5.27%       2.589ms      92.459us            28  
+void at::native::(anonymous namespace)::CatArrayBatchedCo...         0.00%       0.000us         0.00%       0.000us       0.000us       2.513ms         5.11%       2.513ms     279.231us             9  
+                                     aten::native_layer_norm         0.25%     117.083us         0.68%     316.067us      26.339us       1.953ms         3.97%       1.953ms     162.762us            12  
+void at::native::(anonymous namespace)::vectorized_layer_...         0.00%       0.000us         0.00%       0.000us       0.000us       1.953ms         3.97%       1.953ms     162.762us            12  
+void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_128x...         0.00%       0.000us         0.00%       0.000us       0.000us       1.921ms         3.91%       1.921ms     120.062us            16  
+void at::native::(anonymous namespace)::CatArrayBatchedCo...         0.00%       0.000us         0.00%       0.000us       0.000us       1.567ms         3.19%       1.567ms     223.862us             7  
+                                                   aten::bmm         0.70%     324.864us         0.83%     386.581us      48.323us       1.399ms         2.85%       1.399ms     174.923us             8  
+void magma_hgemmEx_kernel<__half, __half, false, false, 6...         0.00%       0.000us         0.00%       0.000us       0.000us       1.399ms         2.85%       1.399ms     174.923us             8  
+                                   aten::upsample_bilinear2d         0.26%     122.279us         0.44%     205.576us      14.684us       1.349ms         2.74%       1.349ms      96.358us            14  
+void at::native::(anonymous namespace)::upsample_bilinear...         0.00%       0.000us         0.00%       0.000us       0.000us       1.349ms         2.74%       1.349ms      96.358us            14  
+                                              deconv_gather8         0.00%       0.000us         0.00%       0.000us       0.000us       1.181ms         2.40%       1.181ms     295.231us             4  
+void dwconv_tw<2>(__half const*, __half const*, __half co...         0.00%       0.000us         0.00%       0.000us       0.000us       1.176ms         2.39%       1.176ms     293.927us             4  
+sm80_xmma_fprop_implicit_gemm_indexed_wo_smem_f16f16_f16f...         0.00%       0.000us         0.00%       0.000us       0.000us       1.098ms         2.23%       1.098ms     137.243us             8  
+void cutlass__5x_cudnn::Kernel<cutlass_tensorop_h16816fpr...         0.00%       0.000us         0.00%       0.000us       0.000us       1.086ms         2.21%       1.086ms     271.415us             4  
+sm80_xmma_fprop_implicit_gemm_f16f16_f16f16_f16_nhwckrsc_...         0.00%       0.000us         0.00%       0.000us       0.000us     952.253us         1.94%     952.253us     476.127us             2  
+                                                    warp_f32         0.00%       0.000us         0.00%       0.000us       0.000us     905.438us         1.84%     905.438us     452.719us             2  
+void at::native::vectorized_elementwise_kernel<4, at::nat...         0.00%       0.000us         0.00%       0.000us       0.000us     902.459us         1.84%     902.459us      41.021us            22  
+                                                   aten::add         0.12%      58.001us         0.21%      98.588us      14.084us     874.715us         1.78%     874.715us     124.959us             7  
+------------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+Self CPU time total: 46.643ms
+Self CUDA time total: 49.169ms
+
+rc=0 ema-vfi-small
+TIMING {"ref": "ema-vfi", "input": "1080x1920", "full_ms": 131.467, "peak_alloc_mb": 1604, "commit": "27a168ef5", "date": "2026-12-04", "gpu": "NVIDIA GeForce RTX 5060 Ti"}
+USDT:2026-12-04 19:44:21 293059:293059 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-04 19:44:21 293059:293059 SyncActivityProfilerHandler.cpp:46] profiler_stop
+### ema-vfi total 131.448 ms GPU, 484 launches
+  25.764 ms   16x void cutlass__5x_cudnn::Kernel<cutlass_tensorop_h16816fprop_optimized_128x128_32x3_nhwc_align8>(cutlass_tensorop_h16816f
+  17.629 ms  144x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::direct_copy_kernel_cuda(at::T
+   9.599 ms   20x bias_activation8
+   8.821 ms   24x void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_128x256_32x3_tn_align2>(cutlass_80_tensorop_h16816gemm_128x256_32x3
+   5.816 ms   13x void at::native::(anonymous namespace)::CatArrayBatchedCopy<at::native::(anonymous namespace)::OpaqueType<2u>, unsigned 
+   5.798 ms    3x warp_f16x4
+   5.742 ms   16x void magma_hgemmEx_kernel<__half, __half, false, false, 6, 3, 5, 3, 3>(int, int, int, BatchedTensor, int, BatchedTensor,
+   4.734 ms    8x void dwconv_tw<2>(__half const*, __half const*, __half const*, __half*, int, int, int, int, int, int, int, int, int, int
+   3.988 ms    3x sm80_xmma_fprop_implicit_gemm_f16f16_f16f16_f16_nhwckrsc_nhwc_tilesize128x128x32_stage4_warpsize2x2x1_g1_tensor16x8x16_t
+   3.985 ms   20x void at::native::(anonymous namespace)::vectorized_layer_norm_kernel<c10::Half, float, false>(int, float, c10::Half cons
+   3.537 ms   13x void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_256x128_32x3_tn_align2>(cutlass_80_tensorop_h16816gemm_256x128_32x3
+   3.396 ms    3x sm80_xmma_fprop_implicit_gemm_indexed_f16f16_f16f16_f16_nhwckrsc_nhwc_tilesize256x64x32_stage3_warpsize4x1x1_g1_tensor16
+   3.251 ms    1x sm80_xmma_fprop_implicit_gemm_f16f16_f16f16_f16_nhwckrsc_nhwc_tilesize128x128x32_stage4_warpsize2x2x1_g1_tensor16x8x16_e
+   2.985 ms   10x void at::native::(anonymous namespace)::CatArrayBatchedCopy_alignedK_contig<at::native::(anonymous namespace)::OpaqueTyp
+   2.734 ms   24x void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunctor_add<c10::Half>, std::array<char*, 3ul>, false>
+   2.468 ms    4x deconv_gather8
+   2.086 ms    7x sm80_xmma_fprop_implicit_gemm_indexed_wo_smem_f16f16_f16f16_f16_nhwckrsc_nhwc_tilesize128x32x64_stage1_warpsize4x1x1_g1_
+   1.959 ms    3x sm80_xmma_fprop_implicit_gemm_indexed_wo_smem_f16f16_f16f16_f16_nhwckrsc_nhwc_tilesize128x16x64_stage1_warpsize4x1x1_g1_
+   1.887 ms    8x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::CUDAFunctor_add<c10::Half> >(
+   1.694 ms    8x void (anonymous namespace)::softmax_warp_forward<c10::Half, c10::Half, float, 6, false, false, 32>(c10::Half*, c10::Half
+   1.681 ms    2x warp_f16
+   1.673 ms    4x void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_128x128_64x3_tn_align8>(cutlass_80_tensorop_h16816gemm_128x128_64x3
+   1.393 ms    8x void at::native::vectorized_elementwise_kernel<4, at::native::AUnaryFunctor<c10::Half, c10::Half, c10::Half, at::native:
+   1.363 ms   14x void at::native::(anonymous namespace)::upsample_bilinear2d_out_frame<float, float>(int, float, float, bool, torch::head
+   0.959 ms   26x void at::native::vectorized_elementwise_kernel<4, at::native::float16_copy_kernel_cuda(at::TensorIteratorBase&)::{lambda
+   0.905 ms    2x warp_f32
+   0.831 ms    1x sm80_xmma_fprop_implicit_gemm_indexed_wo_smem_f16f16_f16f16_f16_nhwckrsc_nhwc_tilesize128x16x32_stage1_warpsize4x1x1_g1_
+   0.766 ms    8x void at::native::(anonymous namespace)::CatArrayBatchedCopy_vectorized<at::native::(anonymous namespace)::OpaqueType<2u>
+   0.435 ms    2x void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunctor_add<float>, std::array<char*, 3ul>, false>(int
+   0.423 ms   11x void at::native::vectorized_elementwise_kernel<4, at::native::FillFunctor<c10::Half>, std::array<char*, 1ul>, false>(int
+   0.374 ms    3x void at::native::index_elementwise_kernel<128, 4, at::native::flip_kernel_impl<at::native::OpaqueType<4> >(at::TensorIte
+   0.348 ms    2x void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::native::AUnaryFunctor<float, float, f
+   0.262 ms    2x void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::native::direct_copy_kernel_cuda(at::T
+   0.250 ms    2x void at::native::(anonymous namespace)::replication_pad_forward_kernel2d<float>(torch::headeronly::detail::GenericPacked
+   0.235 ms    1x void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::native::CUDAFunctor_add<float> >(at::
+   0.223 ms    4x void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::BinaryFunctor<c10::Half, c10:
+   0.201 ms    1x void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::native::(anonymous namespace)::lerp_t
+   0.190 ms    1x sm80_xmma_fprop_implicit_gemm_indexed_f16f16_f16f16_f16_nhwckrsc_nhwc_tilesize128x32x32_stage4_warpsize4x1x1_g1_tensor16
+   0.181 ms    8x void cutlass::Kernel2<cutlass_75_tensorop_h1688gemm_128x64_tn_align1>(cutlass_75_tensorop_h1688gemm_128x64_tn_align1::Pa
+   0.135 ms    6x void at::native::vectorized_elementwise_kernel<4, at::native::AUnaryFunctor<float, float, float, at::native::binary_inte
+------------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+                                                        Name    Self CPU %      Self CPU   CPU total %     CPU total  CPU time avg     Self CUDA   Self CUDA %    CUDA total  CUDA time avg    # of Calls  
+------------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+void cutlass__5x_cudnn::Kernel<cutlass_tensorop_h16816fpr...         0.00%       0.000us         0.00%       0.000us       0.000us      25.764ms        19.60%      25.764ms       1.610ms            16  
+                                                 aten::copy_         0.72%     906.193us         1.53%       1.939ms      11.019us      18.926ms        14.40%      18.926ms     107.533us           176  
+void at::native::elementwise_kernel<128, 4, at::native::g...         0.00%       0.000us         0.00%       0.000us       0.000us      17.629ms        13.41%      17.629ms     122.420us           144  
+                                                 aten::addmm         0.89%       1.131ms         1.19%       1.509ms      26.939us      14.212ms        10.81%      14.212ms     253.781us            56  
+                                            bias_activation8         0.00%       0.000us         0.00%       0.000us       0.000us       9.599ms         7.30%       9.599ms     479.938us            20  
+                                                   aten::cat         0.21%     271.502us         0.36%     453.206us      14.620us       9.567ms         7.28%       9.567ms     308.624us            31  
+void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_128x...         0.00%       0.000us         0.00%       0.000us       0.000us       8.821ms         6.71%       8.821ms     367.525us            24  
+void at::native::(anonymous namespace)::CatArrayBatchedCo...         0.00%       0.000us         0.00%       0.000us       0.000us       5.816ms         4.42%       5.816ms     447.405us            13  
+                                                  warp_f16x4         0.00%       0.000us         0.00%       0.000us       0.000us       5.798ms         4.41%       5.798ms       1.933ms             3  
+                                                   aten::bmm         0.47%     593.910us         0.57%     718.999us      44.937us       5.742ms         4.37%       5.742ms     358.864us            16  
+void magma_hgemmEx_kernel<__half, __half, false, false, 6...         0.00%       0.000us         0.00%       0.000us       0.000us       5.742ms         4.37%       5.742ms     358.864us            16  
+void dwconv_tw<2>(__half const*, __half const*, __half co...         0.00%       0.000us         0.00%       0.000us       0.000us       4.734ms         3.60%       4.734ms     591.690us             8  
+sm80_xmma_fprop_implicit_gemm_f16f16_f16f16_f16_nhwckrsc_...         0.00%       0.000us         0.00%       0.000us       0.000us       3.988ms         3.03%       3.988ms       1.329ms             3  
+                                     aten::native_layer_norm         0.14%     181.719us         0.40%     505.065us      25.253us       3.985ms         3.03%       3.985ms     199.231us            20  
+void at::native::(anonymous namespace)::vectorized_layer_...         0.00%       0.000us         0.00%       0.000us       0.000us       3.985ms         3.03%       3.985ms     199.231us            20  
+void cutlass::Kernel2<cutlass_80_tensorop_h16816gemm_256x...         0.00%       0.000us         0.00%       0.000us       0.000us       3.537ms         2.69%       3.537ms     272.090us            13  
+sm80_xmma_fprop_implicit_gemm_indexed_f16f16_f16f16_f16_n...         0.00%       0.000us         0.00%       0.000us       0.000us       3.396ms         2.58%       3.396ms       1.132ms             3  
+                                                  aten::add_         0.08%      96.193us         0.14%     180.371us      11.273us       3.295ms         2.51%       3.295ms     205.961us            16  
+sm80_xmma_fprop_implicit_gemm_f16f16_f16f16_f16_nhwckrsc_...         0.00%       0.000us         0.00%       0.000us       0.000us       3.251ms         2.47%       3.251ms       3.251ms             1  
+void at::native::(anonymous namespace)::CatArrayBatchedCo...         0.00%       0.000us         0.00%       0.000us       0.000us       2.982ms         2.27%       2.982ms     425.941us             7  
+void at::native::vectorized_elementwise_kernel<4, at::nat...         0.00%       0.000us         0.00%       0.000us       0.000us       2.734ms         2.08%       2.734ms     113.902us            24  
+                                              deconv_gather8         0.00%       0.000us         0.00%       0.000us       0.000us       2.468ms         1.88%       2.468ms     616.926us             4  
+sm80_xmma_fprop_implicit_gemm_indexed_wo_smem_f16f16_f16f...         0.00%       0.000us         0.00%       0.000us       0.000us       1.959ms         1.49%       1.959ms     653.000us             3  
+void at::native::elementwise_kernel<128, 4, at::native::g...         0.00%       0.000us         0.00%       0.000us       0.000us       1.887ms         1.44%       1.887ms     235.871us             8  
+                                                   aten::add         0.08%      95.299us         0.13%     165.603us      15.055us       1.834ms         1.40%       1.834ms     166.737us            11  
+------------------------------------------------------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  ------------  
+Self CPU time total: 126.660ms
+Self CUDA time total: 131.448ms
+
+rc=0 ema-vfi

@@ -1,0 +1,3 @@
+antialias_weights bilinear: 81 size pairs, != torch old 72 new 72, changed 0
+antialias_weights bicubic: 81 size pairs, != torch old 72 new 72, changed 0
+cubic_taps: 81 size pairs, changed 0

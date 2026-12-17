@@ -1,0 +1,27 @@
+## q140 lean vs base
+Traceback (most recent call last):
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/results/kgap_trt/parseq_lean/ab.py", line 56, in <module>
+    t1 = lean(x)[1]
+         ~~~~^^^
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/ocr/models/parseq/lean.py", line 97, in __call__
+    memory = self.encode(images)
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/ocr/models/parseq/lean.py", line 89, in encode
+    x, h = self.add_ln(x, blk.attn(h), blk.norm2)
+           ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/ocr/models/parseq/lean.py", line 51, in add_ln
+    s, y = window_norm.add_layer_norm(x.reshape(1, 1, -1, c), r.reshape(1, 1, -1, c), p)
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/kernels/window_norm/__init__.py", line 83, in add_layer_norm
+    _check(x, norm, r)
+    ~~~~~~^^^^^^^^^^^^
+  File "/home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/src/fastforks/kernels/window_norm/__init__.py", line 51, in _check
+    raise ValueError(msg)
+ValueError: Expected aligned contiguous CUDA fp16 [B, H, W, C] maps and same-device fp32 LayerNorm affine parameters
+## q140 lean vs base
+AB {"ref": "parseq@1", "mode": "kernels", "res": {"base_ms": [12.092, 12.099], "base_peak_over_resident_mb": [1.1, 1.1], "lean_ms": [12.09, 12.09], "lean_peak_over_resident_mb": [1.1, 1.1]}, "agree": {"crops": 600, "text_mismatch": 0, "score_maxdiff": 0.0, "score_meandiff": 0.0, "ar_token_mismatch": 23}, "commit": "1e5bbae5f+wt", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}
+AB {"ref": "parseq-tiny@1", "mode": "kernels", "res": {"base_ms": [11.319, 11.34], "base_peak_over_resident_mb": [0.6, 0.6], "lean_ms": [11.334, 11.341], "lean_peak_over_resident_mb": [0.6, 0.6]}, "agree": {"crops": 600, "text_mismatch": 0, "score_maxdiff": 0.0, "score_meandiff": 0.0, "ar_token_mismatch": 16}, "commit": "1e5bbae5f+wt", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}
+## q142 lean vs base (eager, graphenv)
+AB {"ref": "parseq@1", "mode": "kernels", "res": {"base_ms": [3.235, 3.234], "base_peak_over_resident_mb": [0.1, 0.1], "lean_ms": [2.485, 2.487], "lean_peak_over_resident_mb": [0.1, 0.1]}, "agree": {"crops": 300, "text_mismatch": 0, "score_maxdiff": 0.0007575750350952148, "score_meandiff": 1.6268293062845866e-05, "ar_token_mismatch": 0}, "commit": "1e5bbae5f+wt", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}
+AB {"ref": "parseq-tiny@1", "mode": "kernels", "res": {"base_ms": [2.134, 2.136], "base_peak_over_resident_mb": [0.1, 0.1], "lean_ms": [1.53, 1.529], "lean_peak_over_resident_mb": [0.1, 0.1]}, "agree": {"crops": 300, "text_mismatch": 0, "score_maxdiff": 0.0009856224060058594, "score_meandiff": 2.6679237683614096e-05, "ar_token_mismatch": 0}, "commit": "1e5bbae5f+wt", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}
+AB {"ref": "parseq@1", "mode": "portable", "res": {"base_ms": [11.974, 11.977], "base_peak_over_resident_mb": [1.1, 1.1], "lean_ms": [8.144, 8.149], "lean_peak_over_resident_mb": [1.1, 1.1]}, "agree": {"crops": 300, "text_mismatch": 0, "score_maxdiff": 0.0, "score_meandiff": 0.0, "ar_token_mismatch": 0}, "commit": "1e5bbae5f+wt", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}
+AB {"ref": "parseq-tiny@1", "mode": "portable", "res": {"base_ms": [11.064, 11.064], "base_peak_over_resident_mb": [0.6, 0.6], "lean_ms": [7.582, 7.555], "lean_peak_over_resident_mb": [0.6, 0.6]}, "agree": {"crops": 300, "text_mismatch": 0, "score_maxdiff": 0.0, "score_meandiff": 0.0, "ar_token_mismatch": 0}, "commit": "1e5bbae5f+wt", "gpu": "NVIDIA GeForce RTX 5060 Ti", "date": "2026-12-05"}

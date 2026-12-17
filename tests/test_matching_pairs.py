@@ -17,7 +17,7 @@ from fastforks._core.image import decode_image
 from fastforks.matching import _api as matching_api
 from fastforks.matching import _pairs
 from fastforks.matching._pairs import PairCache, nbytes
-from fastforks.matching._runner import Runner
+from fastforks.matching._runner import FeatureMatcher, ImageGeometry, Runner
 
 
 def run(pairs: list[tuple[int, int]], limit: int, size: int = 10) -> tuple[PairCache, list[tuple[int, int]], int]:
@@ -237,3 +237,100 @@ def test_match_pairs_rejects_bad_indices(monkeypatch):
 def test_nbytes_counts_numpy_arrays():
     value = {"a": np.zeros((2, 4), np.float32), "b": [np.zeros(3, np.uint8)]}
     assert nbytes(value) == 32 + 3
+
+
+def test_match_from_cached_geometry(monkeypatch):
+    class GeometryMatcher(FeatureMatcher):
+        Params = SparseParams
+
+        def __init__(self, ctx):
+            super().__init__(ctx)
+            self.net = types.SimpleNamespace(describe=lambda image: image.mean(), match=self._pair)
+
+        @staticmethod
+        def _pair(a, b, f, g):
+            assert isinstance(a, ImageGeometry)
+            assert isinstance(b, ImageGeometry)
+            assert a.dtype == b.dtype == torch.float32
+            assert a.device == b.device == torch.device("cpu")
+            return {
+                "keypoints1": f.new_tensor([[a.shape[-1] - 1, a.shape[-2] - 1]]),
+                "keypoints2": g.new_tensor([[b.shape[-1] - 1, b.shape[-2] - 1]]),
+                "pairs": torch.tensor([[0, 0]]),
+                "scores": torch.ones(1),
+            }
+
+        def __call__(self, image1, image2):
+            return self.match(image1, image2, (self.describe(image1), self.describe(image2)))
+
+    monkeypatch.setattr(
+        registry, "import_model", lambda _card: types.SimpleNamespace(RUNNERS={"portable": GeometryMatcher})
+    )
+    model = matching.load("aliked-lightglue", device="cpu", mode="portable")
+    images = [np.zeros((64 + i, 80 + i, 3), np.uint8) for i in range(3)]
+    pairs = [(0, 1), (1, 2), (2, 0), (0, 1)]
+    checked = model._checked
+    reads = []
+
+    def track(image):
+        reads.append(image.shape)
+        return checked(image)
+
+    monkeypatch.setattr(model, "_checked", track)
+    results = list(model.match_pairs(images, pairs))
+    assert len(reads) == len(images)
+    for (i, j), out in zip(pairs, results, strict=True):
+        assert out.keypoints1.tolist() == [[79 + i, 63 + i]]
+        assert out.keypoints2.tolist() == [[79 + j, 63 + j]]
+
+
+def test_extra_stages_share_one_budget_and_expire_on_last_use() -> None:
+    cache = PairCache([(0, 1), (0, 2), (2, 1)], 40)
+    for i in (0, 1):
+        cache.get(i, lambda: torch.zeros(1))
+    value = cache.stage(0, 16, lambda: torch.ones(8))
+    assert cache.bytes == 40
+    cache.stage(1, 16, lambda: torch.ones(8))
+    assert cache.bytes == 40
+    cache.done((0, 1))
+    assert cache.stage(0, 16, lambda: torch.zeros(8)) is value
+    assert cache.bytes == 8
+    cache.get(2, lambda: torch.zeros(1))
+    cache.stage(2, 16, lambda: torch.ones(7))
+    assert cache.bytes == 40
+    cache.done((0, 2))
+    cache.done((2, 1))
+    assert cache.bytes == 0
+
+
+def test_descriptors_displace_stages_but_never_the_reverse() -> None:
+    cache = PairCache([(0, 1), (1, 2), (0, 1)], 40)
+    for i in (0, 1):
+        cache.get(i, lambda: torch.zeros(1))
+    cache.stage(0, 32, lambda: torch.ones(8))
+    cache.done((0, 1))
+    cache.get(2, lambda: torch.zeros(1))
+    assert cache.bytes == 12
+    assert set(cache.kept) == {0, 1, 2}
+    assert not cache.stage(0, 32, lambda: torch.zeros(8)).any()
+    cache.done((1, 2))
+    cache.done((0, 1))
+    assert cache.bytes == 0
+
+
+def test_stages_prefer_earlier_reuse() -> None:
+    pairs = [(0, 1), (2, 3), (2, 3), (1, 0)]
+    cache = PairCache(pairs, 40)
+    for i in (0, 1):
+        cache.get(i, lambda: torch.zeros(1))
+    cache.stage(0, 32, lambda: torch.zeros(6))
+    cache.done(pairs[0])
+    for i in (2, 3):
+        cache.get(i, lambda: torch.zeros(1))
+    selected = cache.stage(2, 32, lambda: torch.ones(6))
+    cache.done(pairs[1])
+    assert cache.bytes == 40
+    assert cache.stage(2, 32, lambda: torch.zeros(6)) is selected
+    cache.done(pairs[2])
+    cache.done(pairs[3])
+    assert cache.bytes == 0

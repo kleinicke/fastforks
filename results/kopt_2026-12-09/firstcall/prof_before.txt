@@ -1,0 +1,165 @@
+### rtmo-s mode=kernels dtype=float16 cudnn.benchmark=False
+## 480x640 calls ms: [416.5, 7.5, 6.5] (call 1 under cProfile)
+         3265 function calls (3037 primitive calls) in 0.413 seconds
+       45    0.158    0.004    0.158    0.004 {built-in method torch.conv2d}
+        1    0.043    0.043    0.043    0.043 {built-in method torch._C._linalg.linalg_vector_norm}
+        1    0.038    0.038    0.038    0.038 {built-in method torch.pow}
+        1    0.027    0.027    0.168    0.168 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/pose/models/rtmo/model.py:148(people)
+        1    0.022    0.022    0.022    0.022 {method 'argsort' of 'torch._C.TensorBase' objects}
+        3    0.021    0.007    0.021    0.007 {method 'exp' of 'torch._C.TensorBase' objects}
+        2    0.017    0.008    0.017    0.008 {built-in method torch._C._nn.upsample_nearest2d}
+        4    0.015    0.004    0.015    0.004 {method 'sum' of 'torch._C.TensorBase' objects}
+        4    0.012    0.003    0.012    0.003 {method 'clamp' of 'torch._C.TensorBase' objects}
+        2    0.012    0.006    0.012    0.006 {method 'amax' of 'torch._C.TensorBase' objects}
+       33    0.007    0.000    0.007    0.000 {built-in method torch._C._nn.silu}
+        2    0.007    0.003    0.007    0.003 {method 'sigmoid' of 'torch._C.TensorBase' objects}
+        1    0.006    0.006    0.049    0.049 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/pose/models/rtmo/net.py:197(positions)
+        1    0.004    0.004    0.004    0.004 {method 'nonzero' of 'torch._C.TensorBase' objects}
+## 720x1280 calls ms: [8.3, 5.8, 5.6] (call 1 under cProfile)
+         3139 function calls (2911 primitive calls) in 0.008 seconds
+       45    0.002    0.000    0.002    0.000 {built-in method torch.conv2d}
+       33    0.001    0.000    0.001    0.000 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/_optimize/conv_ops.py:155(_conv_impl)
+      619    0.000    0.000    0.000    0.000 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/nn/modules/module.py:1959(__getattr__)
+       33    0.000    0.000    0.000    0.000 {built-in method torch._C._nn.silu}
+        1    0.000    0.000    0.002    0.002 <eval_with_key>.5:4(forward)
+   103/17    0.000    0.000    0.006    0.000 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/nn/modules/module.py:1787(_call_impl)
+        1    0.000    0.000    0.001    0.001 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/pose/models/rtmo/model.py:148(people)
+       40    0.000    0.000    0.000    0.000 {built-in method torch.empty}
+       10    0.000    0.000    0.000    0.000 {built-in method torch._C._nn.linear}
+       18    0.000    0.000    0.000    0.000 {built-in method torch.cat}
+   103/17    0.000    0.000    0.006    0.000 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/nn/modules/module.py:1779(_wrapped_call_impl)
+        1    0.000    0.000    0.000    0.000 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/pose/models/rtmo/net.py:302(features)
+       32    0.000    0.000    0.002    0.000 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/shared/cspnext/_torch.py:33(forward)
+        1    0.000    0.000    0.000    0.000 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/pose/models/rtmo/net.py:197(positions)
+### rtdetrv2-s-coco mode=kernels dtype=float16 cudnn.benchmark=False
+## 480x640 calls ms: [309.8, 7.3, 6.2] (call 1 under cProfile)
+         4305 function calls (3994 primitive calls) in 0.310 seconds
+        1    0.042    0.042    0.042    0.042 {built-in method torch.pow}
+        2    0.033    0.016    0.033    0.016 {method 'topk' of 'torch._C.TensorBase' objects}
+       52    0.031    0.001    0.031    0.001 {built-in method torch._C._nn.linear}
+        1    0.026    0.026    0.030    0.030 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/detection/_runner.py:77(split_kept)
+        1    0.022    0.022    0.309    0.309 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/detection/_rtdetr_runner.py:89(detect_batch)
+        1    0.021    0.021    0.021    0.021 {method 'addcmul_' of 'torch._C.TensorBase' objects}
+        1    0.016    0.016    0.016    0.016 {method 'div_' of 'torch._C.TensorBase' objects}
+        1    0.012    0.012    0.033    0.033 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/detection/_rtdetr.py:140(anchors)
+        1    0.012    0.012    0.012    0.012 {method 'clamp_' of 'torch._C.TensorBase' objects}
+        2    0.012    0.006    0.012    0.006 {method 'max' of 'torch._C.TensorBase' objects}
+        1    0.012    0.012    0.012    0.012 {method 'all' of 'torch._C.TensorBase' objects}
+        1    0.010    0.010    0.010    0.010 {method 'add_' of 'torch._C.TensorBase' objects}
+        4    0.008    0.002    0.008    0.002 {built-in method torch.log}
+        5    0.007    0.001    0.007    0.001 {method 'sigmoid' of 'torch._C.TensorBase' objects}
+## 720x1280 calls ms: [9.6, 6.2, 6.0] (call 1 under cProfile)
+         3975 function calls (3668 primitive calls) in 0.009 seconds
+       52    0.001    0.000    0.001    0.000 {built-in method torch._C._nn.linear}
+       52    0.001    0.000    0.002    0.000 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/_optimize/conv_ops.py:155(_conv_impl)
+    136/1    0.000    0.000    0.008    0.008 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/nn/modules/module.py:1787(_call_impl)
+        1    0.000    0.000    0.001    0.001 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/detection/_rtdetr.py:140(anchors)
+      427    0.000    0.000    0.000    0.000 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/nn/modules/module.py:1959(__getattr__)
+       51    0.000    0.000    0.000    0.000 {built-in method torch.empty}
+       17    0.000    0.000    0.000    0.000 {method 'to' of 'torch._C.TensorBase' objects}
+        2    0.000    0.000    0.001    0.000 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/shared/pil_resize.py:34(_pil_taps)
+        3    0.000    0.000    0.002    0.001 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/detection/models/rtdetrv2/net.py:265(forward)
+       12    0.000    0.000    0.000    0.000 {built-in method torch.layer_norm}
+    136/1    0.000    0.000    0.008    0.008 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/nn/modules/module.py:1779(_wrapped_call_impl)
+        1    0.000    0.000    0.004    0.004 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/detection/models/rtdetrv2/net.py:303(forward)
+       14    0.000    0.000    0.000    0.000 {built-in method torch.relu}
+        1    0.000    0.000    0.009    0.009 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/detection/_rtdetr_runner.py:89(detect_batch)
+### birefnet mode=kernels dtype=float16 cudnn.benchmark=False
+## 480x640 calls ms: [309.3, 81.7, 81.7] (call 1 under cProfile)
+         17306 function calls (16226 primitive calls) in 0.309 seconds
+       72    0.137    0.002    0.137    0.002 {built-in method torch.conv2d}
+       96    0.021    0.000    0.023    0.000 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/kernels/vit_gemm/__init__.py:119(gemm)
+       61    0.019    0.000    0.019    0.000 {method 'to' of 'torch._C.TensorBase' objects}
+      102    0.015    0.000    0.015    0.000 {built-in method torch._C._nn.linear}
+       48    0.015    0.000    0.016    0.000 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/shared/swin_v1/fast.py:149(_bias)
+        5    0.011    0.002    0.011    0.002 {built-in method torch._C._nn.adaptive_avg_pool2d}
+       10    0.010    0.001    0.035    0.003 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/shared/swin_v1/fast.py:86(__init__)
+        1    0.009    0.009    0.091    0.091 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/matting/models/birefnet/net/birefnet.py:176(forward)
+        1    0.009    0.009    0.009    0.009 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/_core/preprocess.py:94(scale)
+        4    0.007    0.002    0.007    0.002 {method 'sigmoid' of 'torch._C.TensorBase' objects}
+       23    0.007    0.000    0.007    0.000 {built-in method torch.batch_norm}
+       30    0.005    0.000    0.005    0.000 {built-in method torch.where}
+       18    0.004    0.000    0.004    0.000 {built-in method torch.relu_}
+        1    0.003    0.003    0.003    0.003 {method 'aminmax' of 'torch._C.TensorBase' objects}
+## 720x1280 calls ms: [82.1, 81.9, 81.9] (call 1 under cProfile)
+         15008 function calls (14024 primitive calls) in 0.082 seconds
+        1    0.051    0.051    0.051    0.051 {built-in method torch._C._cuda_synchronize}
+       72    0.003    0.000    0.003    0.000 {built-in method torch.conv2d}
+      102    0.003    0.000    0.003    0.000 {built-in method torch._C._nn.linear}
+       48    0.002    0.000    0.002    0.000 {built-in method torch._C._nn.scaled_dot_product_attention}
+       48    0.002    0.000    0.019    0.000 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/shared/swin_v1/fast.py:159(_block_forward)
+       92    0.001    0.000    0.002    0.000 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/_core/kernels.py:551(__call__)
+       96    0.001    0.000    0.003    0.000 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/kernels/vit_gemm/__init__.py:119(gemm)
+    383/1    0.001    0.000    0.030    0.030 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/nn/modules/module.py:1787(_call_impl)
+       48    0.001    0.000    0.001    0.000 {method 'index_select' of 'torch._C.TensorBase' objects}
+      555    0.001    0.000    0.001    0.000 {method 'view' of 'torch._C.TensorBase' objects}
+     1423    0.001    0.000    0.001    0.000 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/nn/modules/module.py:1959(__getattr__)
+       23    0.001    0.000    0.001    0.000 {built-in method torch.batch_norm}
+       40    0.001    0.000    0.001    0.000 {built-in method torch.layer_norm}
+       48    0.001    0.000    0.003    0.000 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/shared/swin_v1/fast.py:221(_attention)
+### big-lama mode=kernels dtype=float16 cudnn.benchmark=False
+## 512x512 calls ms: [156.4, 28.6, 27.9] (call 1 under cProfile)
+         20574 function calls (19093 primitive calls) in 0.156 seconds
+       11    0.026    0.002    0.026    0.002 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/kernels/cudnn_hacc/_backend.py:397(plan)
+        8    0.025    0.003    0.025    0.003 {method 'flip' of 'torch._C.TensorBase' objects}
+      152    0.012    0.000    0.012    0.000 {built-in method torch.relu_}
+        2    0.010    0.005    0.010    0.005 {built-in method torch.rsub}
+      186    0.009    0.000    0.009    0.000 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/kernels/cudnn_hacc/_backend.py:453(execute)
+        1    0.008    0.008    0.009    0.009 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/restoration/_api.py:175(_mask)
+       36    0.007    0.000    0.007    0.000 {built-in method torch.conv2d}
+        1    0.007    0.007    0.140    0.140 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/restoration/models/lama/model.py:92(_inpaint)
+        1    0.006    0.006    0.006    0.006 {built-in method torch.sigmoid}
+       36    0.004    0.000    0.004    0.000 {built-in method torch._C._fft.fft_rfftn}
+        2    0.003    0.002    0.003    0.002 {method 'aminmax' of 'torch._C.TensorBase' objects}
+       78    0.003    0.000    0.029    0.000 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/restoration/models/lama/net/ffc.py:17(reflect_pad)
+        3    0.002    0.001    0.002    0.001 {built-in method torch.conv_transpose2d}
+      301    0.002    0.000    0.002    0.000 {built-in method torch.empty}
+## 720x1280 calls ms: [71.4, 63.9, 63.8] (call 1 under cProfile)
+         20012 function calls (18531 primitive calls) in 0.071 seconds
+        1    0.024    0.024    0.024    0.024 {built-in method torch._C._cuda_synchronize}
+       36    0.005    0.000    0.005    0.000 {built-in method torch._C._fft.fft_rfftn}
+      186    0.004    0.000    0.004    0.000 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/kernels/cudnn_hacc/_backend.py:453(execute)
+       36    0.003    0.000    0.003    0.000 {built-in method torch._C._fft.fft_irfftn}
+       36    0.003    0.000    0.003    0.000 {built-in method torch.conv2d}
+       78    0.003    0.000    0.004    0.000 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/restoration/models/lama/net/ffc.py:17(reflect_pad)
+      409    0.003    0.000    0.003    0.000 {built-in method torch.empty}
+       40    0.002    0.000    0.043    0.001 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/restoration/models/lama/net/ffc.py:112(forward)
+      186    0.002    0.000    0.003    0.000 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/kernels/cudnn_hacc/_backend.py:443(pack)
+      186    0.002    0.000    0.019    0.000 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/kernels/cudnn_hacc/__init__.py:482(conv)
+    716/1    0.002    0.000    0.047    0.047 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/nn/modules/module.py:1787(_call_impl)
+      152    0.001    0.000    0.001    0.000 {built-in method torch.relu_}
+      285    0.001    0.000    0.001    0.000 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/kernels/cudnn_hacc/_backend.py:162(__init__)
+       11    0.001    0.000    0.001    0.000 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/kernels/cudnn_hacc/_backend.py:397(plan)
+### dfine-s-coco mode=kernels dtype=float16 cudnn.benchmark=False
+## 480x640 calls ms: [399.7, 10.1, 8.8] (call 1 under cProfile)
+         5908 function calls (5482 primitive calls) in 0.377 seconds
+        1    0.042    0.042    0.042    0.042 {built-in method torch.pow}
+        3    0.033    0.011    0.033    0.011 {method 'topk' of 'torch._C.TensorBase' objects}
+       56    0.032    0.001    0.032    0.001 {built-in method torch._C._nn.linear}
+        1    0.027    0.027    0.031    0.031 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/detection/_runner.py:77(split_kept)
+        1    0.022    0.022    0.043    0.043 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/detection/_rtdetr.py:140(anchors)
+        1    0.020    0.020    0.020    0.020 {method 'addcmul_' of 'torch._C.TensorBase' objects}
+        3    0.019    0.006    0.019    0.006 {method 'softmax' of 'torch._C.TensorBase' objects}
+        2    0.017    0.008    0.017    0.008 {method 'index_select' of 'torch._C.TensorBase' objects}
+        1    0.016    0.016    0.016    0.016 {method 'div_' of 'torch._C.TensorBase' objects}
+       31    0.014    0.000    0.014    0.000 {method 'add_' of 'torch._C.TensorBase' objects}
+        2    0.012    0.006    0.012    0.006 {method 'max' of 'torch._C.TensorBase' objects}
+        1    0.012    0.012    0.012    0.012 {method 'clamp_' of 'torch._C.TensorBase' objects}
+        1    0.012    0.012    0.012    0.012 {method 'all' of 'torch._C.TensorBase' objects}
+        1    0.011    0.011    0.011    0.011 {method 'mean' of 'torch._C.TensorBase' objects}
+## 720x1280 calls ms: [13.7, 8.8, 8.5] (call 1 under cProfile)
+         5246 function calls (4826 primitive calls) in 0.014 seconds
+       56    0.001    0.000    0.001    0.000 {built-in method torch._C._nn.linear}
+       52    0.001    0.000    0.002    0.000 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/_optimize/conv_ops.py:155(_conv_impl)
+       17    0.001    0.000    0.001    0.000 {built-in method torch.cudnn_convolution_relu}
+    188/1    0.000    0.000    0.012    0.012 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/nn/modules/module.py:1787(_call_impl)
+       30    0.000    0.000    0.000    0.000 {method 'add_' of 'torch._C.TensorBase' objects}
+      647    0.000    0.000    0.000    0.000 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/nn/modules/module.py:1959(__getattr__)
+       61    0.000    0.000    0.000    0.000 {built-in method torch.empty}
+        3    0.000    0.000    0.000    0.000 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/detection/models/dfine/net.py:445(distance2bbox)
+        2    0.000    0.000    0.001    0.000 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/shared/pil_resize.py:34(_pil_taps)
+       20    0.000    0.000    0.000    0.000 {built-in method torch.cat}
+        1    0.000    0.000    0.001    0.001 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/detection/_rtdetr.py:140(anchors)
+        1    0.000    0.000    0.004    0.004 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/src/fastforks/detection/models/dfine/net.py:470(forward)
+       17    0.000    0.000    0.000    0.000 {method 'to' of 'torch._C.TensorBase' objects}
+    188/1    0.000    0.000    0.012    0.012 /home/florian/projects/experiments/017-fastforks-lib/wt-v042k/.venv/lib/python3.13/site-packages/torch/nn/modules/module.py:1779(_wrapped_call_impl)

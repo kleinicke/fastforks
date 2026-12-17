@@ -48,8 +48,10 @@ def compute_scale_shift(monocular_depth, gt_depth, mask=None):
     # 使用最小二乘法计算 [scale, shift]
     A = torch.matmul(X.t(), X) + 1e-6 * torch.eye(2, device=X.device)
     b = torch.matmul(X.t(), y)
-    params = torch.linalg.solve(A, b)
-    
+    # fastforks: the 2 x 2 solve on the CPU (one host sync, as `tolist` made anyway): JetPack 6's cuSOLVER is older than
+    # torch's, so its CUDA linalg library does not load on the Orin
+    params = torch.linalg.solve(A.cpu(), b.cpu())
+
     scale, shift = params.tolist()  # fastforks: one host sync, not two (the same Python floats)
     
     return scale, shift

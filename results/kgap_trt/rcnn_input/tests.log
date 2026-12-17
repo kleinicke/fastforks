@@ -1,0 +1,28 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.16, pytest-9.1.1, pluggy-1.7.0 -- /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean/.venv/bin/python
+rootdir: /home/florian/projects/experiments/017-fastforks-lib/wt-v031-clean
+configfile: pyproject.toml
+plugins: anyio-4.15.1, platformdirs-4.13.5
+collecting ... collected 110 items / 92 deselected / 18 selected
+
+tests/test_detection_models.py::test_stem_max_pool_matches_pytorch[64-dtype0-size0-cpu] PASSED [  5%]
+tests/test_detection_models.py::test_stem_max_pool_matches_pytorch[64-dtype0-size0-cuda] PASSED [ 11%]
+tests/test_detection_models.py::test_stem_max_pool_matches_pytorch[64-dtype1-size1-cpu] PASSED [ 16%]
+tests/test_detection_models.py::test_stem_max_pool_matches_pytorch[64-dtype1-size1-cuda] PASSED [ 22%]
+tests/test_detection_models.py::test_stem_max_pool_matches_pytorch[3-dtype2-size2-cpu] PASSED [ 27%]
+tests/test_detection_models.py::test_stem_max_pool_matches_pytorch[3-dtype2-size2-cuda] PASSED [ 33%]
+tests/test_detection_models.py::test_stem_max_pool_matches_pytorch[64-dtype3-size3-cpu] PASSED [ 38%]
+tests/test_detection_models.py::test_stem_max_pool_matches_pytorch[64-dtype3-size3-cuda] PASSED [ 44%]
+tests/test_detection_models.py::test_detr_kernels_input_matches_prepare[size0] PASSED [ 50%]
+tests/test_detection_models.py::test_detr_kernels_input_matches_prepare[size1] PASSED [ 55%]
+tests/test_detection_models.py::test_detr_kernels_input_matches_prepare[size2] PASSED [ 61%]
+tests/test_detection_models.py::test_detr_kernels_input_matches_prepare[size3] PASSED [ 66%]
+tests/test_detection_models.py::test_detr_kernels_input_matches_prepare[size4] PASSED [ 72%]
+tests/test_detection_models.py::test_rcnn_kernels_input_is_bit_exact[size0] PASSED [ 77%]
+tests/test_detection_models.py::test_rcnn_kernels_input_is_bit_exact[size1] PASSED [ 83%]
+tests/test_detection_models.py::test_rcnn_kernels_input_is_bit_exact[size2] PASSED [ 88%]
+tests/test_detection_models.py::test_rcnn_kernels_input_is_bit_exact[size3] PASSED [ 94%]
+tests/test_detection_models.py::test_rcnn_kernels_input_is_bit_exact[size4] PASSED [100%]
+
+====================== 18 passed, 92 deselected in 2.58s =======================
+rc=0

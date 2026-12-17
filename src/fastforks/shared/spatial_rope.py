@@ -1,0 +1,36 @@
+"""Rotary attention over repeated frame grids with trailing object pointers."""
+
+from __future__ import annotations
+
+import torch
+import torch.nn.functional as F
+
+
+def rotate_projection_(projection: torch.Tensor, phase: torch.Tensor, spatial: int) -> None:
+    """Rotate a disposable [batch, tokens, channels] projection in place, keeping pointer rows intact."""
+    period, pairs = phase.shape
+    # Broadcast the same complex table over memory frames and heads. Only the active
+    # prefix needs an fp32 workspace and the result goes back to the projection storage.
+    rows = projection[:, :spatial].unflatten(-1, (-1, pairs, 2)).unflatten(1, (-1, period))
+    values = torch.view_as_complex(rows.float())
+    values.mul_(phase[:, None, :])
+    if rows.dtype != torch.float32:
+        rows.copy_(torch.view_as_real(values))
+
+
+def spatial_attention(
+    q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, phase: torch.Tensor, pointers: int = 0
+) -> torch.Tensor:
+    """Consume fresh Q and K projections, rotate all spatial rows and attend to the full memory bank.
+
+    The query is one grid. Keys contain one or more matching grids followed by unrotated pointer tokens.
+    Projection widths are the head count times twice the width of the complex phase table.
+    """
+    rotate_projection_(q, phase, q.shape[1])
+    rotate_projection_(k, phase, k.shape[1] - pointers)
+    width = phase.shape[1] * 2
+    q, k, v = (t.unflatten(-1, (-1, width)).transpose(1, 2) for t in (q, k, v))
+    if q.shape[0] != k.shape[0]:
+        # Keep fused SDPA eligible when all SAM 3.1 buckets share the first query.
+        q = q.expand(k.shape[0], -1, -1, -1).contiguous()
+    return F.scaled_dot_product_attention(q, k, v).transpose(1, 2).flatten(2)

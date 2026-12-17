@@ -6,7 +6,7 @@ readme = "README.md"
 license = "Apache-2.0 AND BSD-3-Clause AND MIT"  # + shared/cnn_kernels (MIT) and the CUTLASS-linked kernels (BSD-3-Clause); tests/test_policy.py checks
 license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md", "src/fastforks/shared/*/LICENSE*"]
 authors = [{ name = "Florian Nick", email = "coding@f-kleinicke.de" }]
-requires-python = ">=3.11"
+requires-python = ">=3.10"
 keywords = [
   "computer-vision", "pytorch", "inference", "cuda", "metal", "stereo-matching", "depth-estimation",
   "segment-anything", "dinov2", "dinov3", "object-detection", "semantic-segmentation", "image-classification",
@@ -16,6 +16,7 @@ classifiers = [
   "Intended Audience :: Science/Research",
   "Programming Language :: Python :: 3",
   "Programming Language :: Python :: 3 :: Only",
+  "Programming Language :: Python :: 3.10",
   "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
   "Programming Language :: Python :: 3.13",
@@ -42,6 +43,7 @@ dependencies = [
   "pillow>=10.1",
   "platformdirs>=4.2",
   "safetensors>=0.4",
+  "tomli>=2; python_version < '3.11'",  # `tomllib` (stdlib from 3.11)
   "torch>=2.8",
 ]
 
@@ -84,21 +86,22 @@ Issues = "https://github.com/kleinicke/fastforks/issues"
 dev = [
   "huggingface-hub==2.4.0",  # tests of the gated-download path (optional at run time)
   "opencv-python-headless>=4.10",  # tests only: oracle for fastforks.stereo.geometry
-  "pre-commit==4.7.0",
+  "pre-commit==4.7.0; python_version >= '3.11'",
   "pytest==9.1.1",
   "pytest-xdist==3.8.0",
   "ruff==0.17.2",
   "ty==0.0.91",
 ]
 docs = [
-  "mkdocs-material==9.8.0",
-  "mkdocstrings-python==2.0.10",
+  "mkdocs-material==9.8.0; python_version >= '3.11'",
+  "mkdocstrings-python==2.0.10; python_version >= '3.11'",
 ]
 # Exactly one torch flavour: CPU wheels (CI) or CUDA 13.0 wheels (GPU development).
 cpu = ["torch>=2.8", "torchvision>=0.23"]
 cu130 = ["torch>=2.10", "torchvision>=0.25"]
 # Vision model libraries for the classification / segmentation families and fastforks.patch() tests.
-vision = ["timm==1.0.30", "transformers==5.19.0", "scipy==1.17.1"]
+vision = ["timm==1.0.30", "transformers==5.19.0",
+  "scipy==1.17.1; python_version >= '3.11'", "scipy==1.15.3; python_version < '3.11'"]
 # Export checks: ONNX export + onnxruntime parity (CPU suite), TensorRT engines (GPU checks, CUDA 13 torch).
 export = ["onnx==1.23.2", "onnxscript==0.7.2", "onnxruntime==1.23.2"]
 trt = ["tensorrt-cu13==11.4.0.106"]
@@ -150,7 +153,7 @@ explicit = true
 # --------------------------------------------------------------------------------------------- ruff
 [tool.ruff]
 line-length = 120
-target-version = "py311"
+target-version = "py310"
 src = ["src", "tests", "tools"]
 
 [tool.ruff.format]
@@ -166,9 +169,14 @@ ignore = [
   # Conflict with each other: D203/D213 are already deselected by the google convention below.
   # Unfit for ML code: `import torch.nn.functional as F` is the universal convention.
   "N812",
+  # A `try` in a loop costs nothing from 3.11 on; ruff flags it only because 3.10 is the oldest target.
+  "PERF203",
   # Preview-only copyright header rule; licence headers are handled per vendored file.
   "CPY001",
 ]
+
+[tool.ruff.lint.isort]
+extra-standard-library = ["tomllib"]  # 3.11 stdlib; ruff sorts it as third-party for py310
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"
@@ -253,8 +261,12 @@ runtime-evaluated-base-classes = []
 # functions (dead code).
 "src/fastforks/multiview/models/{vggt,anysplat}/net/layers/{attention,block}.py" = ["F821"]
 "src/fastforks/flow/models/megaflow/net/layers/{attention,block}.py" = ["F821"]
-"src/fastforks/multiview/models/pi3/net/layers/{attention,block}.py" = ["F821"]  # same, Pi3 (and its DINOv2)
-"src/fastforks/multiview/models/pi3/net/dinov2/layers/{attention,block}.py" = ["F821"]
+# Pi3 and Pi3X include dormant upstream xFormers paths.
+"src/fastforks/multiview/models/pi3/net/layers/block.py" = ["F821"]
+"src/fastforks/shared/pi3/net/{attention.py,dinov2/layers/{attention,block}.py}" = ["F821"]
+"src/fastforks/multiview/models/pi3x/net/layers/attention.py" = ["F821"]
+"src/fastforks/multiview/models/pi3x/net/layers/block.py" = ["F821", "RUF003"]
+"src/fastforks/multiview/models/pi3x/net/layers/prope.py" = ["RUF003"]
 "src/fastforks/multiview/models/mvsplat/net/costvolume/ldm_unet/unet.py" = ["PLW0127"]  # upstream self-assignment
 # EfficientViT-SAM: upstream's `EfficientViTBlock` names a `GLUMBConv` it never defines (branch unused by the SAM
 # encoders); `build_kwargs_from_config` loops over dict keys.
@@ -263,6 +275,9 @@ runtime-evaluated-base-classes = []
 "src/fastforks/multiview/models/vggt_omega/net/models/layers/{utils,vision_transformer}.py" = [
   "G004", "BLE001", "NPY002", "PTH100", "S110", "S603", "S607",
 ]
+# LoopMap's upstream annotations, stopping criterion name, and DINOv3 log messages.
+"src/fastforks/multiview/models/loopmap/net/{adaptive_stopping,memory_efficient_inference,loopmap}.py" = ["TC001", "TC003", "S105"]
+"src/fastforks/multiview/models/loopmap/net/layers/vision_transformer.py" = ["G004"]
 # GeoCalib: upstream logging f-strings, lambdas over loop variables (called in the loop), `int | float` hints.
 "src/fastforks/calibration/models/geocalib/net/*.py" = ["G003", "G004", "B023", "RUF015", "PYI041"]
 # MatAnyone: upstream logging f-strings / `log.warn` and a `__del__` leak warning without stacklevel.
@@ -315,10 +330,14 @@ runtime-evaluated-base-classes = []
   "RUF059",                                 # unpacked shapes kept for readability
   "S101", "PT018", "RUF005", "B007", "B905", "RUF007", "PLW0108", "E731", "PLR0402", "E741",  # FoundationStereo port
 ]
+# The IGEV kernels blocks shared by the IGEV-derived families (moved from their kernels/ copies): the same set.
+"src/fastforks/shared/cnn_kernels/igev.py" = [
+  "N806", "D", "PLR0913", "PLR0917", "PLR2004", "FBT001", "FBT002", "SLF001", "ARG001", "TRY003", "EM101", "EM102",
+]
 
 # --------------------------------------------------------------------------------------------- ty
 [tool.ty.environment]
-python-version = "3.11"
+python-version = "3.10"
 extra-paths = ["tests", "tools", "tools/golden"]  # tests/synth.py (shared with tools/golden), tools imported by tests, `_common`
 
 [tool.ty.src]
@@ -327,6 +346,7 @@ include = ["src", "tests", "tools", "integrations"]
 [tool.ty.analysis]
 # Optional extras the CI lint job does not install, and upstream reference trees put on sys.path at run time.
 allowed-unresolved-imports = [
+  "tomllib",  # 3.11 stdlib: tests and tools use it (tests/conftest.py maps it to tomli on 3.10)
   "timm", "timm.**", "transformers", "transformers.**", "scipy", "scipy.**", "onnx", "onnx_ir", "onnxruntime",
   "tensorrt", "pydicom", "pydicom.**", "nibabel", "nibabel.**", "promptda", "nvidia", "nvidia.**", "promptda.**", "laspy", "lazrs", "pycocotools", "pycocotools.**", "depth_anything_v2.**", "s2m2.**",
   "fvcore.**",  # SPAN's `__main__` FLOP count

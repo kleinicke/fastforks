@@ -8,6 +8,11 @@ from pathlib import Path
 
 import pytest
 
+if sys.version_info < (3, 11):  # the tests (and the tools they import) read TOML with the 3.11 module name
+    import tomli
+
+    sys.modules["tomllib"] = tomli
+
 from fastforks._core import files, registry
 from fastforks._core.errors import BackendUnavailableError
 
@@ -39,6 +44,7 @@ def _isolated_cache(request, tmp_path, monkeypatch, _weight_stamps):
         monkeypatch.setenv("FASTFORKS_READ_CACHES", str(default_caches[0]))
         monkeypatch.setenv("HF_HUB_CACHE", str(default_caches[1]))
         monkeypatch.setenv("TORCH_HOME", str(default_caches[2]))
+    monkeypatch.setenv("FASTFORKS_MLX_CACHE_SYNC", "1")  # a miss's cache file is written before the load returns
     monkeypatch.setenv("FASTFORKS_MLX", "0")  # device="mps" tests run PyTorch MPS; test_mlx.py turns routing on
     registry.cards.cache_clear()
     shared = request.node.get_closest_marker("model") is not None

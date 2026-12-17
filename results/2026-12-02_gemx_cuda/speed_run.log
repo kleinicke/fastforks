@@ -1,0 +1,16 @@
+Running as unit: run-p298578-i199352.service; invocation ID: 88659a09024443d39671c6cb6b0de510
+== lib gem-x-body@1 portable 21:41:47
+{"side": "lib", "ref": "gem-x-body@1", "task": "pose", "mode": "portable", "gpu": "NVIDIA GeForce RTX 5060 Ti", "torch": "2.14.1+cu130", "date": "2026-12-02", "protocol": "first call, 3 warm-up, peak reset, median of 3 rounds x median of 5", "cold": true, "torch_import_s": 0.95, "cuda_init_s": 0.29,
+USDT:2026-12-02 21:42:28 298591:298591 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-02 21:42:29 298591:298591 SyncActivityProfilerHandler.cpp:46] profiler_stop
+{"side": "lib", "ref": "gem-x-body@1", "task": "pose", "mode": "portable", "gpu": "NVIDIA GeForce RTX 5060 Ti", "torch": "2.14.1+cu130", "date": "2026-12-02", "protocol": "first call, 3 warm-up, peak reset, median of 3 rounds x median of 5", "cold": true, "torch_import_s": 0.95, "cuda_init_s": 0.29,
+== lib gem-x-body@1 kernels 21:42:31
+{"side": "lib", "ref": "gem-x-body@1", "task": "pose", "mode": "kernels", "gpu": "NVIDIA GeForce RTX 5060 Ti", "torch": "2.14.1+cu130", "date": "2026-12-02", "protocol": "first call, 3 warm-up, peak reset, median of 3 rounds x median of 5", "cold": true, "torch_import_s": 0.95, "cuda_init_s": 0.19, 
+USDT:2026-12-02 21:42:44 299097:299097 SyncActivityProfilerHandler.cpp:39] profiler_start
+USDT:2026-12-02 21:42:44 299097:299097 SyncActivityProfilerHandler.cpp:46] profiler_stop
+{"side": "lib", "ref": "gem-x-body@1", "task": "pose", "mode": "kernels", "gpu": "NVIDIA GeForce RTX 5060 Ti", "torch": "2.14.1+cu130", "date": "2026-12-02", "protocol": "first call, 3 warm-up, peak reset, median of 3 rounds x median of 5", "cold": true, "torch_import_s": 0.95, "cuda_init_s": 0.19, 
+          Finished with result: success
+Main processes terminated with: code=exited, status=0/SUCCESS
+               Service runtime: 58.835s
+             CPU time consumed: 1min 42.979s
+                   Memory peak: 2.9G (swap: 0B)

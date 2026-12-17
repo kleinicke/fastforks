@@ -1,0 +1,235 @@
+origin/dev/v0.4.1 9e25b19bd, ruff 0.17.2 with v0.4.1's pyproject
+review/run_scripts/padreport.py:1:1: INP001 File `review/run_scripts/padreport.py` is part of an implicit namespace package. Add an `__init__.py`.
+review/run_scripts/padreport.py:1:1: E401 [*] Multiple imports on one line
+review/run_scripts/padreport.py:1:1: D100 Missing docstring in public module
+review/run_scripts/padreport.py:1:1: I001 [*] Import block is un-sorted or un-formatted
+review/run_scripts/padreport.py:1:13: F401 [*] `sys` imported but unused
+review/run_scripts/padreport.py:3:5: E741 Ambiguous variable name: `l`
+review/run_scripts/padreport.py:3:10: SIM115 Use a context manager for opening files
+review/run_scripts/padreport.py:3:10: PTH123 `open()` should be replaced by `Path.open()`
+review/run_scripts/padreport.py:3:15: Q000 [*] Single quotes found but double quotes preferred
+review/run_scripts/padreport.py:5:8: Q000 [*] Single quotes found but double quotes preferred
+review/run_scripts/padreport.py:5:26: E701 Multiple statements on one line (colon)
+review/run_scripts/padreport.py:6:31: Q000 [*] Single quotes found but double quotes preferred
+review/run_scripts/padreport.py:6:53: Q000 [*] Single quotes found but double quotes preferred
+review/run_scripts/padreport.py:6:74: Q000 [*] Single quotes found but double quotes preferred
+review/run_scripts/padreport.py:7:13: Q000 [*] Single quotes found but double quotes preferred
+review/run_scripts/padreport.py:7:22: Q000 [*] Single quotes found but double quotes preferred
+review/run_scripts/padreport.py:7:40: Q000 [*] Single quotes found but double quotes preferred
+review/run_scripts/padreport.py:7:55: Q000 [*] Single quotes found but double quotes preferred
+review/run_scripts/padreport.py:8:1: T201 `print` found
+review/run_scripts/padreport.py:8:17: Q000 [*] Single quotes found but double quotes preferred
+review/run_scripts/padreport.py:10:11: E701 Multiple statements on one line (colon)
+review/run_scripts/padreport.py:10:13: T201 `print` found
+src/fastforks/_core/_measured_graphs.py:151:121: E501 Line too long (149 > 120)
+src/fastforks/_core/deferred_init.py:133:35: FBT003 Boolean positional value in function call
+src/fastforks/_core/export_resize.py:60:31: FBT003 Boolean positional value in function call
+src/fastforks/_core/export_resize.py:93:61: FBT003 Boolean positional value in function call
+src/fastforks/_core/linux_graph_defaults.py:324:21: UP033 [*] Use `@functools.cache` instead of `@functools.lru_cache(maxsize=None)`
+src/fastforks/_optimize/blocks.py:7:1: I001 [*] Import block is un-sorted or un-formatted
+src/fastforks/_optimize/blocks.py:412:5: D403 [*] First word of the docstring should be capitalized: `timm` -> `Timm`
+src/fastforks/_optimize/blocks.py:412:5: D205 1 blank line required between summary line and description
+src/fastforks/_optimize/blocks.py:435:33: SLF001 Private member accessed: `_buffers`
+src/fastforks/_optimize/blocks.py:436:17: SLF001 Private member accessed: `_buffers`
+src/fastforks/_optimize/blocks.py:460:59: PLR2004 Magic value used in comparison, consider replacing `4` with a constant variable
+src/fastforks/_optimize/blocks.py:461:59: SLF001 Private member accessed: `_buffers`
+src/fastforks/_optimize/blocks.py:462:21: SLF001 Private member accessed: `_buffers`
+src/fastforks/_optimize/fold.py:333:121: E501 Line too long (121 > 120)
+src/fastforks/_optimize/fold.py:343:121: E501 Line too long (125 > 120)
+src/fastforks/depth/models/marigold/model.py:108:35: FBT003 Boolean positional value in function call
+src/fastforks/depth/models/marigold_normals/model.py:118:35: FBT003 Boolean positional value in function call
+src/fastforks/depth/models/marigold_v2/model.py:67:39: FBT003 Boolean positional value in function call
+src/fastforks/depth/models/pointdit/net.py:245:39: FBT003 Boolean positional value in function call
+src/fastforks/depth/models/pointdit/net.py:265:39: FBT003 Boolean positional value in function call
+src/fastforks/flow/models/gmflow/model.py:438:121: E501 Line too long (122 > 120)
+src/fastforks/flow/models/recover/model.py:39:121: E501 Line too long (149 > 120)
+src/fastforks/kernels/vit_gemm/__init__.py:5:121: E501 Line too long (171 > 120)
+src/fastforks/matting/models/vitmatte/model.py:168:35: FBT003 Boolean positional value in function call
+src/fastforks/multiview/models/triposr/model.py:55:109: RUF100 [*] Unused `noqa` directive (unused: `PLR2004`)
+src/fastforks/multiview/models/triposr/model.py:394:5: D205 1 blank line required between summary line and description
+src/fastforks/pose/models/retinaface/model.py:155:121: E501 Line too long (124 > 120)
+src/fastforks/pose/models/sam3dbody/body.py:137:31: FBT003 Boolean positional value in function call
+src/fastforks/pose/models/sam3dbody/pipeline.py:95:31: FBT003 Boolean positional value in function call
+src/fastforks/pose/models/yunet/model.py:128:121: E501 Line too long (124 > 120)
+src/fastforks/restoration/models/seedvr2/model.py:66:39: FBT003 Boolean positional value in function call
+src/fastforks/shared/mlx_graph.py:2874:35: FBT003 Boolean positional value in function call
+src/fastforks/shared/mlx_graph.py:3811:39: FBT003 Boolean positional value in function call
+src/fastforks/shared/sd2/torch_net.py:85:35: FBT003 Boolean positional value in function call
+src/fastforks/stereo/models/foundationstereo/kernels/inference.py:21:1: I001 [*] Import block is un-sorted or un-formatted
+tests/test_bn_fold_core.py:28:26: FBT001 Boolean-typed positional argument in function definition
+tests/test_bn_fold_core.py:28:26: FBT002 Boolean default positional argument in function definition
+tests/test_bn_fold_core.py:49:46: FBT001 Boolean-typed positional argument in function definition
+tests/test_bn_fold_core.py:49:46: FBT002 Boolean default positional argument in function definition
+tests/test_bn_fold_core.py:55:63: FBT001 Boolean-typed positional argument in function definition
+tests/test_bn_fold_core.py:55:74: FBT001 Boolean-typed positional argument in function definition
+tests/test_bn_fold_core.py:76:121: E501 Line too long (124 > 120)
+tests/test_bn_fold_core.py:103:9: C408 Unnecessary `dict()` call (rewrite as a literal)
+tests/test_bn_fold_core.py:104:52: FBT003 Boolean positional value in function call
+tests/test_bn_fold_core.py:104:59: FBT003 Boolean positional value in function call
+tests/test_bn_fold_core.py:109:9: C408 Unnecessary `dict()` call (rewrite as a literal)
+tests/test_bn_fold_core.py:110:52: FBT003 Boolean positional value in function call
+tests/test_bn_fold_core.py:110:58: FBT003 Boolean positional value in function call
+tests/test_bn_fold_core.py:115:9: C408 Unnecessary `dict()` call (rewrite as a literal)
+tests/test_bn_fold_core.py:116:52: FBT003 Boolean positional value in function call
+tests/test_bn_fold_core.py:116:59: FBT003 Boolean positional value in function call
+tests/test_bn_fold_core.py:121:9: C408 Unnecessary `dict()` call (rewrite as a literal)
+tests/test_bn_fold_core.py:122:52: FBT003 Boolean positional value in function call
+tests/test_bn_fold_core.py:122:58: FBT003 Boolean positional value in function call
+tests/test_bn_fold_core.py:127:9: C408 Unnecessary `dict()` call (rewrite as a literal)
+tests/test_bn_fold_core.py:128:52: FBT003 Boolean positional value in function call
+tests/test_bn_fold_core.py:128:58: FBT003 Boolean positional value in function call
+tests/test_bn_fold_core.py:133:9: C408 Unnecessary `dict()` call (rewrite as a literal)
+tests/test_bn_fold_core.py:134:52: FBT003 Boolean positional value in function call
+tests/test_bn_fold_core.py:134:59: FBT003 Boolean positional value in function call
+tests/test_bn_fold_core.py:139:9: C408 Unnecessary `dict()` call (rewrite as a literal)
+tests/test_bn_fold_core.py:146:24: C408 Unnecessary `dict()` call (rewrite as a literal)
+tests/test_bn_fold_core.py:147:32: C408 Unnecessary `dict()` call (rewrite as a literal)
+tests/test_bn_fold_core.py:148:23: C408 Unnecessary `dict()` call (rewrite as a literal)
+tests/test_bn_fold_core.py:149:29: C408 Unnecessary `dict()` call (rewrite as a literal)
+tests/test_bn_fold_core.py:191:121: E501 Line too long (121 > 120)
+tests/test_bn_fold_core.py:231:61: FBT001 Boolean-typed positional argument in function definition
+tests/test_bn_fold_core.py:232:121: E501 Line too long (126 > 120)
+tests/test_bn_fold_core.py:251:121: E501 Line too long (123 > 120)
+tests/test_bn_fold_core.py:337:32: RUF100 [*] Unused `noqa` directive (non-enabled: `SLF001`)
+tests/test_bn_fold_core.py:366:32: FBT001 Boolean-typed positional argument in function definition
+tests/test_bn_fold_core.py:375:51: RUF100 [*] Unused `noqa` directive (non-enabled: `SLF001`)
+tests/test_bn_fold_core.py:390:40: RUF100 [*] Unused `noqa` directive (non-enabled: `SLF001`)
+tests/test_bn_fold_core.py:411:41: FBT001 Boolean-typed positional argument in function definition
+tests/test_matching_romav1.py:96:5: PLC0415 `import` should be at the top-level of a file
+tests/test_mlx_sam_heads.py:168:27: RUF100 [*] Unused `noqa` directive (non-enabled: `SLF001`)
+tests/test_speed_floor.py:404:5: PLC0415 `import` should be at the top-level of a file
+tools/_original.py:1051:13: ANN401 Dynamically typed expressions (typing.Any) are disallowed in `a`
+tools/_original.py:1051:44: ANN401 Dynamically typed expressions (typing.Any) are disallowed in `_nlf`
+tools/_original.py:1054:121: E501 Line too long (121 > 120)
+tools/_original.py:1060:12: F401 [*] `torch` imported but unused
+tools/_original.py:1084:121: E501 Line too long (128 > 120)
+tools/convert_fp16.py:57:5: RUF059 Unpacked variable `header` is never used
+tools/flatten_checkpoint.py:8:121: E501 Line too long (121 > 120)
+tools/fold_core/measure.py:29:5: ANN202 Missing return type annotation for private function `_mk`
+tools/fold_core/measure.py:52:5: ANN201 Missing return type annotation for public function `v_core`
+tools/fold_core/measure.py:52:12: ANN001 Missing type annotation for function argument `conv`
+tools/fold_core/measure.py:52:18: ANN001 Missing type annotation for function argument `bn`
+tools/fold_core/measure.py:52:22: ANN001 Missing type annotation for function argument `dt`
+tools/fold_core/measure.py:58:5: ANN202 Missing return type annotation for private function `_gen`
+tools/fold_core/measure.py:58:10: ANN001 Missing type annotation for function argument `conv`
+tools/fold_core/measure.py:58:16: ANN001 Missing type annotation for function argument `bn`
+tools/fold_core/measure.py:74:5: ANN201 Missing return type annotation for public function `v_torch_fuse`
+tools/fold_core/measure.py:74:18: ANN001 Missing type annotation for function argument `conv`
+tools/fold_core/measure.py:74:24: ANN001 Missing type annotation for function argument `bn`
+tools/fold_core/measure.py:74:28: ANN001 Missing type annotation for function argument `dt`
+tools/fold_core/measure.py:74:28: ARG001 Unused function argument: `dt`
+tools/fold_core/measure.py:79:5: ANN201 Missing return type annotation for public function `v_mobile_sam`
+tools/fold_core/measure.py:79:18: ANN001 Missing type annotation for function argument `conv`
+tools/fold_core/measure.py:79:24: ANN001 Missing type annotation for function argument `bn`
+tools/fold_core/measure.py:79:28: ANN001 Missing type annotation for function argument `dt`
+tools/fold_core/measure.py:79:28: ARG001 Unused function argument: `dt`
+tools/fold_core/measure.py:85:5: ANN201 Missing return type annotation for public function `v_cnn_kernels`
+tools/fold_core/measure.py:85:19: ANN001 Missing type annotation for function argument `conv`
+tools/fold_core/measure.py:85:25: ANN001 Missing type annotation for function argument `bn`
+tools/fold_core/measure.py:85:29: ANN001 Missing type annotation for function argument `dt`
+tools/fold_core/measure.py:85:29: ARG001 Unused function argument: `dt`
+tools/fold_core/measure.py:94:5: ANN202 Missing return type annotation for private function `_copy`
+tools/fold_core/measure.py:94:11: ANN001 Missing type annotation for function argument `bn`
+tools/fold_core/measure.py:104:121: E501 Line too long (135 > 120)
+tools/fold_core/measure.py:108:121: E501 Line too long (126 > 120)
+tools/fold_core/measure.py:120:121: E501 Line too long (128 > 120)
+tools/fold_core/measure.py:128:121: E501 Line too long (137 > 120)
+tools/fold_core/measure.py:137:121: E501 Line too long (140 > 120)
+tools/fold_core/measure.py:142:13: RUF059 Unpacked variable `tb` is never used
+tools/fold_core/measure.py:155:17: ANN202 Missing return type annotation for private function `err`
+tools/fold_core/measure.py:155:21: ANN001 Missing type annotation for function argument `w`
+tools/fold_core/measure.py:155:24: ANN001 Missing type annotation for function argument `b`
+tools/fold_core/measure.py:155:24: ARG001 Unused function argument: `b`
+tools/fold_core/measure.py:156:38: B023 Function definition does not bind loop variable `tw`
+tools/fold_core/measure.py:156:66: B023 Function definition does not bind loop variable `tw`
+tools/fold_core/measure.py:156:86: B023 Function definition does not bind loop variable `tw`
+tools/fold_core/measure.py:157:45: B023 Function definition does not bind loop variable `tw`
+tools/fp16_audit.py:29:5: D403 [*] First word of the docstring should be capitalized: `ref` -> `Ref`
+tools/fp16_audit.py:41:5: C901 `_flat` is too complex (13 > 10)
+tools/fp16_audit.py:80:5: PLR0913 Too many arguments in function definition (8 > 5)
+tools/fp16_audit.py:80:5: PLR0917 Too many positional arguments (8 > 5)
+tools/fp16_audit.py:80:121: E501 Line too long (124 > 120)
+tools/fp16_autokeep.py:35:22: RUF100 [*] Unused `noqa` directive (unused: `E402`)
+tools/fp16_autokeep.py:36:29: RUF100 [*] Unused `noqa` directive (unused: `E402`)
+tools/fp16_autokeep.py:44:5: D403 [*] First word of the docstring should be capitalized: `key` -> `Key`
+tools/fp16_autokeep.py:61:17: PERF401 Use `list.extend` to create a transformed list
+tools/fp16_autokeep.py:92:5: D205 1 blank line required between summary line and description
+tools/fp16_autokeep.py:92:5: D209 [*] Multi-line docstring closing quotes should be on a separate line
+tools/fp16_autokeep.py:118:5: C901 `autokeep` is too complex (12 > 10)
+tools/fp16_autokeep.py:118:5: PLR0913 Too many arguments in function definition (6 > 5)
+tools/fp16_autokeep.py:118:5: PLR0917 Too many positional arguments (6 > 5)
+tools/fp16_autokeep.py:118:5: PLR0915 Too many statements (54 > 50)
+tools/fp16_autokeep.py:135:121: E501 Line too long (132 > 120)
+tools/fp16_autokeep.py:153:121: E501 Line too long (129 > 120)
+tools/fp16_autokeep.py:184:121: E501 Line too long (125 > 120)
+tools/fp16_autokeep.py:228:121: E501 Line too long (134 > 120)
+tools/golden/sam3dbody.py:1:1: D205 1 blank line required between summary line and description
+tools/golden/sam3dbody.py:194:121: E501 Line too long (133 > 120)
+tools/gpu_suite.py:65:7: D101 Missing docstring in public class
+tools/gpu_suite.py:66:9: ANN204 Missing return type annotation for special method `__init__`
+tools/gpu_suite.py:66:9: D107 Missing docstring in `__init__`
+tools/gpu_suite.py:79:9: D102 Missing docstring in public method
+tools/gpu_suite.py:82:121: E501 Line too long (138 > 120)
+tools/gpu_suite.py:85:9: D102 Missing docstring in public method
+tools/gpu_suite.py:86:12: PLC0207 [*] String is split more times than necessary
+tools/gpu_suite.py:87:33: PLC0207 [*] String is split more times than necessary
+tools/gpu_suite.py:89:21: PLC0207 [*] String is split more times than necessary
+tools/gpu_suite.py:93:9: D102 Missing docstring in public method
+tools/gpu_suite.py:94:16: PLC0207 [*] String is split more times than necessary
+tools/gpu_suite.py:102:9: D102 Missing docstring in public method
+tools/gpu_suite.py:108:5: D205 1 blank line required between summary line and description
+tools/gpu_suite.py:108:5: D209 [*] Multi-line docstring closing quotes should be on a separate line
+tools/gpu_suite.py:120:121: E501 Line too long (126 > 120)
+tools/gpu_suite.py:129:46: FBT001 Boolean-typed positional argument in function definition
+tools/gpu_suite.py:130:121: E501 Line too long (123 > 120)
+tools/gpu_suite.py:137:77: RUF034 Useless `if`-`else` condition
+tools/gpu_suite.py:137:121: E501 Line too long (144 > 120)
+tools/gpu_suite.py:152:121: E501 Line too long (123 > 120)
+tools/gpu_suite.py:164:46: PLR2004 Magic value used in comparison, consider replacing `124` with a constant variable
+tools/gpu_suite.py:180:121: E501 Line too long (124 > 120)
+tools/gpu_suite.py:224:121: E501 Line too long (146 > 120)
+tools/gpu_suite.py:225:9: PLW1510 `subprocess.run` without explicit `check` argument
+tools/gpu_suite.py:245:5: PLR0913 Too many arguments in function definition (7 > 5)
+tools/gpu_suite.py:245:5: PLR0917 Too many positional arguments (7 > 5)
+tools/gpu_suite.py:245:82: ANN001 Missing type annotation for function argument `log`
+tools/gpu_suite.py:245:121: E501 Line too long (130 > 120)
+tools/gpu_suite.py:252:121: E501 Line too long (121 > 120)
+tools/gpu_suite.py:256:121: E501 Line too long (203 > 120)
+tools/gpu_suite.py:271:121: E501 Line too long (141 > 120)
+tools/gpu_suite.py:275:121: E501 Line too long (131 > 120)
+tools/gpu_suite.py:277:22: PLR2004 Magic value used in comparison, consider replacing `2` with a constant variable
+tools/gpu_suite.py:287:1: RET503 Missing explicit `return` at the end of function able to return non-`None` value
+tools/gpu_suite.py:287:5: C901 `main` is too complex (11 > 10)
+tools/gpu_suite.py:287:5: PLR0915 Too many statements (60 > 50)
+tools/gpu_suite.py:288:24: PLR2004 Magic value used in comparison, consider replacing `2` with a constant variable
+tools/gpu_suite.py:313:121: E501 Line too long (132 > 120)
+tools/gpu_suite.py:328:9: RET502 [*] Do not implicitly `return None` in function able to return non-`None` value
+tools/gpu_suite.py:334:10: PTH123 `open()` should be replaced by `Path.open()`
+tools/gpu_suite.py:335:64: S605 Starting a process with a shell: seems safe, but may be changed in the future; consider rewriting without `shell`
+tools/gpu_suite.py:337:62: FBT003 Boolean positional value in function call
+tools/gpu_suite.py:337:121: E501 Line too long (121 > 120)
+tools/gpu_suite.py:338:60: FBT003 Boolean positional value in function call
+tools/gpu_suite.py:340:48: FURB171 Membership test against single-item container
+tools/gpu_suite.py:344:58: FBT003 Boolean positional value in function call
+tools/gpu_suite.py:344:121: E501 Line too long (135 > 120)
+tools/gpu_suite.py:353:121: E501 Line too long (132 > 120)
+tools/speed_check.py:98:121: E501 Line too long (128 > 120)
+tools/speed_check.py:249:5: D205 1 blank line required between summary line and description
+tools/speed_check.py:249:5: D209 [*] Multi-line docstring closing quotes should be on a separate line
+tools/speed_check.py:270:33: ARG001 Unused function argument: `args`
+tools/speed_check.py:303:121: E501 Line too long (122 > 120)
+tools/speed_check.py:643:5: C901 `trt_output_diagnostics` is too complex (11 > 10)
+tools/speed_check.py:697:5: PLR0915 Too many statements (52 > 50)
+Found 221 errors.
+[*] 35 fixable with `--fix` (18 unsafe fixes available with `--fix --unsafe-fixes`).
+docs/windows_test_checklist.md:13:1: unformatted: File would be reformatted
+review/run_scripts/padreport.py:1:13: unformatted: File would be reformatted
+src/fastforks/_core/_measured_graphs.py:151:24: unformatted: File would be reformatted
+src/fastforks/_optimize/fold.py:343:16: unformatted: File would be reformatted
+src/fastforks/pose/models/retinaface/model.py:155:52: unformatted: File would be reformatted
+tools/fp16_audit.py:80:10: unformatted: File would be reformatted
+tools/fp16_autokeep.py:135:20: unformatted: File would be reformatted
+tools/golden/nlf.py:141:20: unformatted: File would be reformatted
+tools/gpu_suite.py:46:13: unformatted: File would be reformatted
+tools/speed_check.py:190:24: unformatted: File would be reformatted
+10 files would be reformatted, 2582 files already formatted

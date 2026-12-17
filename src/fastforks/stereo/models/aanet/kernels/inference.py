@@ -34,10 +34,12 @@ from fastforks.shared import cnn_kernels
 from fastforks.shared.cnn_kernels import CL
 
 from ..net.aanet import AANet
-from ..net.deform import DeformConv2d, DeformSimpleBottleneck, SimpleBottleneck
+from ..net.aggregation import AdaptiveAggregationModule
+from ..net.deform import DeformBottleneck, DeformConv2d, DeformSimpleBottleneck, SimpleBottleneck
 from ..net.estimation import DisparityEstimation
-from ..net.feature import BasicBlock
+from ..net.feature import BasicBlock, BasicConv, FeaturePyramidNetwork
 from ..net.refinement import HourglassRefinement, StereoDRNetRefinement
+from ..net.resnet import Bottleneck
 from ..net.warp import normalize_coords
 
 
@@ -59,6 +61,32 @@ def _dense(conv: nn.Conv2d) -> nn.Conv2d:
     if conv.bias is not None and dense.bias is not None:
         dense.bias.data.copy_(conv.bias.data)
     return dense
+
+
+def _pad_out8(conv: nn.Conv2d) -> nn.Conv2d:
+    """`conv` with zero output channels up to a multiple of 8 (groups 1).
+
+    The deformable kernel reads the offsets and masks it needs at the output's pixel stride, so the zero channels are
+    never read. cuDNN runs 54-channel offset convs on a slow indexed kernel (Orin 497 x 741, 32 -> 54: 2.96 ms; -> 56:
+    1.63 ms).
+    """
+    k = -(-conv.out_channels // 8) * 8
+    if k == conv.out_channels or conv.groups != 1:
+        return conv
+    w = conv.weight.data
+    geometry: dict[str, Any] = {
+        "kernel_size": conv.kernel_size,
+        "stride": conv.stride,
+        "padding": conv.padding,
+        "dilation": conv.dilation,
+    }
+    padded = nn.Conv2d(conv.in_channels, k, bias=conv.bias is not None, **geometry).to(w.device, w.dtype)
+    padded.weight.data.zero_()
+    padded.weight.data[: conv.out_channels] = w
+    if conv.bias is not None and padded.bias is not None:
+        padded.bias.data.zero_()
+        padded.bias.data[: conv.out_channels] = conv.bias.data
+    return padded
 
 
 def _pair(v: int | tuple[int, int]) -> tuple[int, int]:
@@ -97,10 +125,13 @@ def _deform_forward(self: cnn_kernels.Patched, x: torch.Tensor) -> torch.Tensor:
 
 
 def _prepare_bottleneck(m: cnn_kernels.Patched) -> None:
-    """Fold the BatchNorms of a (deformable) bottleneck into conv epilogues (call while the model is fp32)."""
+    """Fold the BatchNorms of a (deformable) bottleneck into conv epilogues (call while the model is fp32).
+
+    Also the feature ResNet's bottlenecks (Orin 994x1482: their BatchNorm, ReLU and residual passes took ~60 ms).
+    """
     m._a1 = cnn_kernels.bn_affine(m.bn1, m.conv1)
     m._a3 = cnn_kernels.bn_affine(m.bn3, m.conv3)
-    if isinstance(m, DeformSimpleBottleneck):  # bn2 + ReLU in the deform_conv epilogue
+    if isinstance(m, (DeformSimpleBottleneck, DeformBottleneck)):  # bn2 + ReLU in the deform_conv epilogue
         m._a2 = None
         m.conv2._s, m.conv2._t = cnn_kernels.bn_affine(m.bn2, m.conv2.deform_conv)
         m.conv2._act = deform_kernels.ACT_RELU
@@ -230,6 +261,48 @@ def _hourglass_forward(
     return F.relu(disp + self.final_conv(x).float()).squeeze(1)
 
 
+def _aggregation_forward(self: AdaptiveAggregationModule, x: list[torch.Tensor]) -> list[torch.Tensor]:
+    """Upstream's forward; each output scale's bilinear upsamples, sums and LeakyReLU as one `upsum_act` pass.
+
+    Upstream adds the exchanges one fp16 pass at a time (with an fp16 resize each, then a LeakyReLU pass): five
+    full-size passes at the finest scale. The fused pass sums in float32 in the same order and rounds once.
+    """
+    for i, branch in enumerate(self.branches):
+        x[i] = branch(x[i])
+    if self.num_scales == 1:
+        return x
+    out = []
+    for fuse in self.fuse_layers:
+        base = fuse[0](x[0])
+        terms = [fuse[j](x[j]) for j in range(1, len(self.branches))]
+        if deform_kernels.upsum_fits(base, terms):
+            out.append(deform_kernels.upsum_act(base, terms, deform_kernels.ACT_LEAKY, self.relu.negative_slope))
+            continue
+        for t in terms:  # upstream's passes (a shape or layout the kernel does not take)
+            if t.shape[2:] != base.shape[2:]:
+                t = F.interpolate(t, size=base.shape[2:], mode="bilinear", align_corners=False)
+            base = base + t
+        out.append(self.relu(base))
+    return out
+
+
+def _fpn_forward(self: FeaturePyramidNetwork, inputs: list[torch.Tensor]) -> list[torch.Tensor]:
+    """Upstream's forward; the top-down nearest x2 upsample + add as one broadcast add into the finer lateral.
+
+    Each fine pixel `(2y + a, 2x + b)` takes the coarse value at `(y, x)`: the same sums as upstream's resize then
+    add, without the full-size resized copy (channels-last nearest resize: Orin 994x1482, 17 ms of 438).
+    """
+    laterals = [conv(x) for conv, x in zip(self.lateral_convs, inputs, strict=True)]
+    for i in range(len(laterals) - 1, 0, -1):
+        fine, coarse = laterals[i - 1], laterals[i]
+        n, c, h, w = coarse.shape
+        if fine.shape[2:] == (2 * h, 2 * w):
+            fine.unflatten(3, (w, 2)).unflatten(2, (h, 2)).add_(coarse[:, :, :, None, :, None])
+        else:
+            fine += F.interpolate(coarse, scale_factor=2, mode="nearest")
+    return [conv(x) for conv, x in zip(self.fpn_convs, laterals, strict=True)]
+
+
 def prepare_kernels(net: AANet, device: torch.device, *, leaky_blocks: bool = False) -> None:
     """Turn a float32 eval `net` on `device` into the kernels network (`leaky_blocks`: see the module docstring).
 
@@ -249,16 +322,32 @@ def prepare_kernels(net: AANet, device: torch.device, *, leaky_blocks: bool = Fa
         if isinstance(m, DeformConv2d):
             if m.offset_conv.groups > 1:
                 m.offset_conv = _dense(m.offset_conv)
+            m.offset_conv = _pad_out8(m.offset_conv)
             _prepare_deform(m)
     for m in net.modules():
-        if isinstance(m, (SimpleBottleneck, DeformSimpleBottleneck)) and is_base(m.relu, nn.ReLU):
+        if isinstance(m, (SimpleBottleneck, DeformSimpleBottleneck, Bottleneck, DeformBottleneck)) and is_base(
+            m.relu, nn.ReLU
+        ):
             _prepare_bottleneck(m)
         elif isinstance(m, DisparityEstimation):
             override(m, _estimation_forward)
+        elif isinstance(m, FeaturePyramidNetwork):
+            override(m, _fpn_forward)
         elif isinstance(m, StereoDRNetRefinement):
             override(m, _drnet_forward)
         elif isinstance(m, HourglassRefinement):
             override(m, _hourglass_forward)
+        elif isinstance(m, AdaptiveAggregationModule) and is_base(m.relu, nn.LeakyReLU):
+            override(m, _aggregation_forward)
+        elif isinstance(m, BasicConv) and m.use_bn and isinstance(m.conv, (nn.Conv2d, nn.ConvTranspose2d)):
+            # the hourglass refinement's conv -> BN -> functional ReLU: one conv with the affine + ReLU epilogue
+            # (else the BN folds into the conv but the ReLU is a pass of its own; Orin 994x1482: 6 full-resolution
+            # 32-channel passes, 13 ms)
+            fused = cnn_kernels.FusedConvBN(
+                m.conv, m.bn, cnn_kernels.ACT["relu"] if m.relu else cnn_kernels.ACT["none"]
+            )
+            m.fused = fused
+            m.forward = fused.forward  # ty: ignore[invalid-assignment]  # per-instance override
     cnn_kernels.prepare_generic(net, device)
 
 

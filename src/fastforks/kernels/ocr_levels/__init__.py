@@ -169,7 +169,7 @@ def depthwise_nhwc(  # noqa: PLR0913 - the conv's operands, geometry and epilogu
         return None
     if out is None:
         out = torch.empty(b, c, p, q, dtype=x.dtype, device=x.device, memory_format=torch.channels_last)
-    name, rows = _DW[k, *stride]
+    name, rows = _DW[(k, *stride)]
     total = b * -(-p // rows) * ((q + 7) // 8) * (c // 2)
     fa, fc = affine or (1.0, 0.0)
     load(x.device).launch(
@@ -364,8 +364,8 @@ def rec_lines(
     else:
         out = torch.empty(b, 3, 48, width, dtype=dtype, device=dev)
         name = "rec_lines_f16" if dtype == torch.float16 else "rec_lines"
-    grid = (min(max((3 * 48 * width + 255) // 256, 1), 1024), b, 1)
-    load(dev).launch(name, grid, (256, 1, 1), device_tensor(meta, dtype=torch.int64, device=dev), out, width)
+    grid = ((width + 127) // 128, b, 1)  # one thread per output column
+    load(dev).launch(name, grid, (128, 1, 1), device_tensor(meta, dtype=torch.int64, device=dev), out, width)
     return out
 
 

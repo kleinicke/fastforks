@@ -22,6 +22,7 @@ from __future__ import annotations
 import contextlib
 import math
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 import torch
 import torch.nn.functional as F
@@ -30,6 +31,10 @@ from torch import nn
 from fastforks._core.export_sampling import export_bilinear
 from fastforks._core.sampling import grid_sample
 from fastforks._core.tracing import in_onnx_export
+from fastforks.flow._raft import convex_upsample, coords_grid, volume_wont_fit, window_lookup
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 FACTOR = 8  # fixed: the encoders downsample by 8 (three stride-2 stages)
 
@@ -257,16 +262,6 @@ class MaskPredictor(nn.Module):
         return 0.25 * self.conv(self.convrelu(x))
 
 
-def _coords(b: int, h: int, w: int, device: torch.device) -> torch.Tensor:
-    """Pixel coordinates `[B, 2, h, w]` (x, y), float32."""
-    ys, xs = torch.meshgrid(
-        torch.arange(h, device=device, dtype=torch.float32),
-        torch.arange(w, device=device, dtype=torch.float32),
-        indexing="ij",
-    )
-    return torch.stack([xs, ys])[None].expand(b, -1, -1, -1)
-
-
 def _pyramid(fmap1: torch.Tensor, fmap2: torch.Tensor, levels: int) -> list[torch.Tensor]:
     """All-pairs correlation `[B * h * w, 1, h, w]`, average-pooled `levels - 1` times."""
     b, c, h, w = fmap1.shape
@@ -320,15 +315,16 @@ def _lookup(pyramid: list[torch.Tensor], coords: torch.Tensor, radius: int) -> t
     return result if result is not None else torch.cat(out, dim=-1).permute(0, 3, 1, 2).contiguous()
 
 
+def _volume_lookup(pyramid: list[torch.Tensor], radius: int) -> Callable[[torch.Tensor], torch.Tensor]:
+    return lambda coords: _lookup(pyramid, coords, radius)
+
+
 def _upsample(flow: torch.Tensor, mask: torch.Tensor | None) -> torch.Tensor:
     """Flow at 1/8 -> full resolution: convex combination of 3 x 3 neighbours, or bilinear without a mask."""
-    b, c, h, w = flow.shape
+    h, w = flow.shape[-2:]
     if mask is None:
         return FACTOR * F.interpolate(flow, size=(h * FACTOR, w * FACTOR), mode="bilinear", align_corners=True)
-    m = torch.softmax(mask.view(b, 1, 9, FACTOR, FACTOR, h, w), dim=2)
-    up = F.unfold(FACTOR * flow, kernel_size=3, padding=1).view(b, c, 9, 1, 1, h, w)
-    up = torch.sum(m * up, dim=2)
-    return up.permute(0, 1, 4, 2, 5, 3).reshape(b, c, h * FACTOR, w * FACTOR)
+    return convex_upsample(flow, mask, FACTOR)
 
 
 class RAFT(nn.Module):
@@ -347,6 +343,9 @@ class RAFT(nn.Module):
         if cfg.mask:
             self.mask_predictor = MaskPredictor(cfg.hidden, 256)
         self.fp16 = False  # fp16 autocast for the encoders and the update block (CUDA)
+        self.corr = (
+            "volume"  # "volume": the all-pairs pyramid; "window": `window_lookup`; "auto": window if it won't fit
+        )
 
     def _amp(self, device: torch.device) -> contextlib.AbstractContextManager:
         return torch.autocast(device.type, torch.float16) if self.fp16 else contextlib.nullcontext()
@@ -360,20 +359,26 @@ class RAFT(nn.Module):
             fmaps = self.feature_encoder(torch.cat([image1, image2], dim=0))
             ctx = self.context_encoder(image1)
         fmap1, fmap2 = fmaps.float().chunk(2, dim=0)
-        pyramid = _pyramid(fmap1, fmap2, cfg.corr_levels)
-        del fmaps, fmap1, fmap2
+        del fmaps
+        if self.corr == "window" or (self.corr == "auto" and volume_wont_fit(fmap1, fmap2, cfg.corr_levels)):
+            lookup = window_lookup(
+                fmap1, fmap2, cfg.corr_levels, cfg.corr_radius, pool="avg", keep_fitting=self.corr == "auto"
+            )
+        else:
+            lookup = _volume_lookup(_pyramid(fmap1, fmap2, cfg.corr_levels), cfg.corr_radius)
+        del fmap1, fmap2
         hidden, context = torch.split(ctx, [cfg.hidden, ctx.shape[1] - cfg.hidden], dim=1)
         hidden, context = torch.tanh(hidden), F.relu(context)
         del ctx
-        coords0 = _coords(b, hs, ws, image1.device)
+        coords0 = coords_grid(b, hs, ws, image1.device)
         coords1 = coords0
         for _ in range(iters):
-            corr = _lookup(pyramid, coords1, cfg.corr_radius)
+            corr = lookup(coords1)
             with self._amp(image1.device):
                 hidden, delta = self.update_block(hidden, context, corr, coords1 - coords0)
             coords1 = coords1 + delta.float()
             del corr
-        del pyramid
+        del lookup
         mask = None
         if cfg.mask:
             with self._amp(image1.device):

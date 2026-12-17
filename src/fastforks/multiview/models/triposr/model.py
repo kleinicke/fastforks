@@ -21,13 +21,12 @@ remaining layers run on x-slabs of the grid in the model dtype, the last only fo
 from __future__ import annotations
 
 import math
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import torch
 import torch.nn.functional as F
 from torch import nn
 
-from fastforks._core.checkpoint import load_strict
 from fastforks._core.patch import override
 from fastforks.kernels import dpt_fused, fastbb, triposr_ops, vit_gemm
 from fastforks.multiview._runner import Forward, Runner
@@ -302,9 +301,10 @@ class Portable(Runner):
         """Build the network and load the checkpoint strictly (the ViT pooler is unused)."""
         super().__init__(ctx)
         self.dtype = getattr(torch, ctx.dtype)
-        net = TripoSRNet()
-        state = ctx.state_dict()
-        load_strict(net, state, f"{ctx.variant.ref} checkpoint", unused=("image_tokenizer.model.pooler.",))
+        with ctx.checkpoint_build(unused=("image_tokenizer.model.pooler.",)) as apply_state:
+            net = TripoSRNet()
+            state = ctx.state_dict()
+            apply_state(net, state)
         self.net = net.eval().to(ctx.device, self.dtype)
 
     def triplane(self, images: torch.Tensor) -> torch.Tensor:
@@ -359,8 +359,8 @@ def _attention_core(a: _Attention, x: torch.Tensor, context: torch.Tensor) -> to
 def _block_fused(m: _Block, x: torch.Tensor, context: torch.Tensor) -> torch.Tensor:
     """`_Block.forward` with the residuals and the GEGLU in GEMM epilogues (`geglu_rows_` order of `ff.net[0]`)."""
     h = m.norm1(x)
-    x = _residual(m.attn1.to_out[0], _attention_core(m.attn1, h, h), x)  # ty: ignore[invalid-argument-type]
-    x = _residual(m.attn2.to_out[0], _attention_core(m.attn2, m.norm2(x), context), x)  # ty: ignore[invalid-argument-type]
+    x = _residual(cast("nn.Linear", m.attn1.to_out[0]), _attention_core(m.attn1, h, h), x)
+    x = _residual(cast("nn.Linear", m.attn2.to_out[0]), _attention_core(m.attn2, m.norm2(x), context), x)
     p = m.ff.net[0].proj
     return _residual(m.ff.net[2], _FUSED[1].gemm(m.norm3(x), p.weight, p.bias, geglu=True), x)
 
@@ -386,7 +386,7 @@ def fuse_epilogues(net: TripoSRNet) -> None:
     for layer in net.image_tokenizer.model.encoder.layer:
         override(layer, _vit_layer_fused)
     for blk in net.backbone.transformer_blocks:
-        geglu_rows_(blk.ff.net[0].proj)  # ty: ignore[not-subscriptable, unresolved-attribute]
+        geglu_rows_(cast("_Block", blk).ff.net[0].proj)
         override(blk, _block_fused)
 
 

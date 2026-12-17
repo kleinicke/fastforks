@@ -110,3 +110,19 @@ def test_hitnet_conv_leaky_convs_match_cudnn(weights: Path, monkeypatch: pytest.
     assert rife._hc_leaky in fused
     got = model(a, b).frame
     assert (got - want).abs().mean() < 1e-3  # fp16 accumulation in both; only the summation order differs
+
+
+def test_folded_residual_scale_survives_reload() -> None:
+    """The CUDA fold happens in float32 on CPU. Saving and folding again must not apply the scale twice."""
+    block = rife.ResConv(4)
+    x = torch.randn(1, 4, 8, 8)
+    with torch.no_grad():
+        block.beta.copy_(torch.tensor([0.0, -0.5, 1.25, 2.0]).view_as(block.beta))
+        expected = block(x)
+        rife._fold_res_convs(block)
+        torch.testing.assert_close(block(x), expected)
+        reloaded = rife.ResConv(4)
+        reloaded.load_state_dict(block.state_dict())
+        torch.testing.assert_close(reloaded(x), block(x), rtol=0, atol=0)
+        rife._fold_res_convs(reloaded)
+        torch.testing.assert_close(reloaded.state_dict(), block.state_dict(), rtol=0, atol=0)

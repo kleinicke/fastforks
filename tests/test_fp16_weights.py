@@ -5,7 +5,9 @@ from __future__ import annotations
 import dataclasses
 import hashlib
 import http.server
+import io
 import threading
+import zipfile
 
 import pytest
 
@@ -156,3 +158,32 @@ def test_card_float16_table_parses():
 def test_card_float16_table_is_checked(bad):
     with pytest.raises(cards.CardError):
         parse(**bad)
+
+
+def test_card_archive_member_can_offer_a_plain_copy():
+    spec = parse({"member": "train_log/flownet.pkl", "archive": {"size": 80, "sha256": "c" * 64}})
+    assert spec.member == "train_log/flownet.pkl"
+    assert spec.fp16 is not None
+    assert spec.fp16.member is None
+    assert spec.fp16.archive_sha256 is None
+    with pytest.raises(cards.CardError):
+        parse(member="nested.pkl")  # the copy itself still cannot be an archive
+
+
+@pytest.mark.parametrize("valid", [True, False])
+def test_plain_copy_of_archived_checkpoint_still_checks_both_hashes(hub, valid):
+    spec, _ = hub
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w") as bundle:
+        bundle.writestr("train_log/flownet.pkl", F32)
+    raw = archive.getvalue()
+    _Hub.routes["/w32"] = raw
+    if not valid:
+        _Hub.routes["/w16"] = b"wrong"
+    source = dataclasses.replace(
+        spec, member="train_log/flownet.pkl", archive_sha256=hashlib.sha256(raw).hexdigest(), archive_size=len(raw)
+    )
+    assert served(source, half=True) == (F16 if valid else F32)
+    assert _Hub.hits == (["/w16"] if valid else ["/w16", "/w32"])
+    assert served(source, half=False) == F32
+    assert _Hub.hits == ["/w16", "/w32"]

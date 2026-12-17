@@ -160,6 +160,9 @@ def _(cost: torch.Tensor, max_disp: int, height: int, width: int) -> torch.Tenso
     return cost.new_empty((cost.shape[0], height, width), dtype=torch.float32)
 
 
+_WINDOW_GATHER_BYTES = 256 << 20  # fixed: one chunk's gathered float32 neighbours in `_corr_windows`
+
+
 def _corr_windows(
     f1: torch.Tensor, levels: list[torch.Tensor], coords: torch.Tensor, radius: int, scale: float
 ) -> torch.Tensor:
@@ -174,18 +177,24 @@ def _corr_windows(
         xy = coords.float().flatten(2) / 2**lvl
         rows = []
         for i in range(b):
-            cx, cy = xy[i, 0], xy[i, 1]
-            fx, fy = cx.floor(), cy.floor()
-            wx, wy = (cx - fx)[:, None, None], (cy - fy)[:, None, None]
-            gx, gy = fx.long()[:, None] - radius + steps, fy.long()[:, None] - radius + steps
-            inside = ((gy >= 0) & (gy < hl))[:, :, None] & ((gx >= 0) & (gx < wl))[:, None, :]
-            idx = gy.clamp(0, hl - 1)[:, :, None] * wl + gx.clamp(0, wl - 1)[:, None, :]
-            near = flat[i].index_select(0, idx.view(-1)).view(h * w, side * side, c)
-            d = torch.bmm(near.float(), a[i, :, :, None].float()).view(h * w, side, side) * inside * scale  # [P, y, x]
-            v = (1 - wy) * ((1 - wx) * d[:, :-1, :-1] + wx * d[:, :-1, 1:]) + wy * (
-                (1 - wx) * d[:, 1:, :-1] + wx * d[:, 1:, 1:]
-            )
-            rows.append(v.transpose(1, 2).reshape(h * w, k * k).t())  # x offset major
+            # pixels in chunks: the gathered neighbours are [pixels, (2r + 2)^2, C] (1080p, C 256: 3.3 GB at once)
+            step = max(1, _WINDOW_GATHER_BYTES // (side * side * c * 4))
+            parts = []
+            for s in range(0, h * w, step):
+                cx, cy = xy[i, 0, s : s + step], xy[i, 1, s : s + step]
+                p = cx.shape[0]
+                fx, fy = cx.floor(), cy.floor()
+                wx, wy = (cx - fx)[:, None, None], (cy - fy)[:, None, None]
+                gx, gy = fx.long()[:, None] - radius + steps, fy.long()[:, None] - radius + steps
+                inside = ((gy >= 0) & (gy < hl))[:, :, None] & ((gx >= 0) & (gx < wl))[:, None, :]
+                idx = gy.clamp(0, hl - 1)[:, :, None] * wl + gx.clamp(0, wl - 1)[:, None, :]
+                near = flat[i].index_select(0, idx.view(-1)).view(p, side * side, c)
+                d = torch.bmm(near.float(), a[i, s : s + step, :, None].float()).view(p, side, side) * inside * scale
+                v = (1 - wy) * ((1 - wx) * d[:, :-1, :-1] + wx * d[:, :-1, 1:]) + wy * (
+                    (1 - wx) * d[:, 1:, :-1] + wx * d[:, 1:, 1:]
+                )  # [P, y, x]
+                parts.append(v.transpose(1, 2).reshape(p, k * k))  # x offset major
+            rows.append(torch.cat(parts).t())
         out.append(torch.stack(rows))
     return torch.cat(out, 1).view(b, len(levels) * k * k, h, w)
 

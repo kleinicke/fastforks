@@ -18,8 +18,6 @@ from __future__ import annotations
 
 import math
 import sys
-import threading
-from collections import OrderedDict
 from typing import TYPE_CHECKING, Any
 
 import torch
@@ -35,6 +33,7 @@ from fastforks.shared import mlx_wrap
 from fastforks.shared.clip_tokenizer import ClipTokenizer
 from fastforks.shared.cuda_graphs import GraphCache
 from fastforks.shared.seginfer import pretrained
+from fastforks.shared.text_cache import TextCache
 
 from .params import CONTEXT, MEAN, QUICK_GELU, SILU, STD, TEXT_CACHE, Params
 
@@ -116,16 +115,13 @@ class Portable(Runner):
         self.std = torch.tensor(STD, device=ctx.device).view(1, 3, 1, 1)
         self.tokenizer = ClipTokenizer(paths[2], paths[3], context=CONTEXT)
         self.default = tuple(label_set(ctx.variant.output_info["label_set"]))
-        self._text: OrderedDict[tuple[str, ...], torch.Tensor] = OrderedDict()
-        self._lock = threading.Lock()
+        self._text = TextCache[tuple[str, ...], torch.Tensor](ctx.device, TEXT_CACHE)
 
     def queries(self, names: tuple[str, ...]) -> torch.Tensor:
         """Normalised text embeddings `[Q, D]` float32 of `names` (cached for the `TEXT_CACHE` latest lists)."""
-        with self._lock:
-            hit = self._text.get(names)
-            if hit is not None:
-                self._text.move_to_end(names)
-                return hit
+        return self._text.get(names, self._encode_text)
+
+    def _encode_text(self, names: tuple[str, ...]) -> torch.Tensor:
         ids = torch.zeros(len(names), CONTEXT, dtype=torch.int64)  # padding: "!" (id 0), after eot (causal mask)
         for i, n in enumerate(names):
             t = self.tokenizer(n)
@@ -134,13 +130,7 @@ class Portable(Runner):
         with torch.no_grad():
             pooled = o.text_model(input_ids=ids.to(self.ctx.device)).pooler_output
             q = o.text_projection(pooled).float()
-        q = q / (torch.linalg.norm(q, dim=-1, keepdim=True) + 1e-6)
-        with self._lock:
-            q = self._text.setdefault(names, q)
-            self._text.move_to_end(names)
-            while len(self._text) > TEXT_CACHE:
-                self._text.popitem(last=False)
-        return q
+        return q / (torch.linalg.norm(q, dim=-1, keepdim=True) + 1e-6)
 
     def pixels(self, image: torch.Tensor) -> torch.Tensor:
         """`[1, 3, H, W]` in [0, 1] -> the normalised network input `[1, 3, S, S]` float32 (module docstring)."""
@@ -228,7 +218,21 @@ class Portable(Runner):
     ) -> dict[str, torch.Tensor]:
         """Detections of `text` (default: the card's label set) in one image."""
         q = self.queries(self.default if text is None else text)
-        emb, shift, scale, boxes = self._image(self.pixels(image))
+        return self._detect(self._image(self.pixels(image)), q, max(image.shape[-2:]), score_threshold)
+
+    @host
+    def detect_queries(
+        self, image: torch.Tensor, score_threshold: float, groups: list[tuple[str, ...]]
+    ) -> list[dict[str, torch.Tensor]]:
+        """Apply each independent text classifier to the same patch descriptors and boxes."""
+        features = self._image(self.pixels(image))
+        side = max(image.shape[-2:])
+        return [self._detect(features, self.queries(names), side, score_threshold) for names in groups]
+
+    def _detect(
+        self, features: tuple[torch.Tensor, ...], q: torch.Tensor, side: int, score_threshold: float
+    ) -> dict[str, torch.Tensor]:
+        emb, shift, scale, boxes = features
         logits = (emb[0] @ q.T + shift[0]) * scale[0]
         best, labels = logits.max(-1)
         scores = torch.sigmoid(best)
@@ -236,8 +240,7 @@ class Portable(Runner):
         scores, order = scores[keep].sort(descending=True, stable=True)
         order = order[: self.ctx.params.max_detections]
         cx, cy, bw, bh = boxes[0][keep][order].unbind(-1)
-        s = float(max(image.shape[-2:]))
-        out = torch.stack((cx - bw / 2, cy - bh / 2, cx + bw / 2, cy + bh / 2), -1) * s
+        out = torch.stack((cx - bw / 2, cy - bh / 2, cx + bw / 2, cy + bh / 2), -1) * side
         return {"boxes": out, "scores": scores[: order.shape[0]], "labels": labels[keep][order]}
 
 
@@ -287,6 +290,15 @@ class Kernels(Portable):
         x = lin(o, lay.ff_k_o, a.out_proj.bias, res=x)
         y = lin(lay.layer_norm2(x), lay.ff_k_1, lay.ff_k_b1, act=SILU)
         return lin(y, lay.ff_k_2, m.fc2.bias, res=x)
+
+    def heads(self, t: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+        """The float32 heads with TF32 GEMMs (Orin 960^2: three fp32 GEMMs of 10 ms each)."""
+        old = torch.backends.cuda.matmul.allow_tf32
+        torch.backends.cuda.matmul.allow_tf32 = True
+        try:
+            return super().heads(t)
+        finally:
+            torch.backends.cuda.matmul.allow_tf32 = old
 
     def _joined(self, x: torch.Tensor) -> torch.Tensor:
         """`image` as one float32 tensor `[B, P, D + 6]` (one graph output)."""

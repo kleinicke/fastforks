@@ -31,6 +31,51 @@ Concept models (SAM 3, `"text"` in `model.prompts`; `load("sam3")` is typed as `
 
 `text`, `input_boxes_labels` and `score_threshold` on SAM / SAM 2 raise `InputError`.
 
+SAM 3.1 accepts the same image prompts and can track objects from first-frame prompts on
+PyTorch. Access to the checkpoint remains gated by Meta on Hugging Face. Supply one binary mask per object at the original frame size.
+The tracker packs simultaneously supplied masks into groups of 16. The output preserves input object order.
+
+```python
+from fastforks import promptable_segmentation
+
+model = promptable_segmentation.load("sam3.1", device="cuda", mode="kernels")
+video = model.video(frames, input_masks=first_frame_masks)  # [objects, height, width]
+object_masks = video.masks  # [frames, objects, height, width]
+```
+
+For point or box initialization, pass `input_points` with `input_labels`, or `input_boxes` in first-frame pixel
+coordinates. Image and video calls share the image encoder. The tracker weights load when a call needs them.
+
+To follow a text concept throughout a clip on the PyTorch backends, call `concept_video`.
+The detector looks for new instances on each frame and the tracker assigns stable, zero-based IDs.
+Each frame contains its confirmed objects, so the object count can change during the clip.
+
+```python
+for frame in model.concept_video(frames, text="swan", max_objects=32):
+    ids = frame.ids                 # [objects]
+    masks = frame.masks             # [objects, height, width], boolean
+    boxes_xywh = frame.boxes_xywh   # [objects, 4], normalized to frame size
+    scores = frame.scores           # detection confidence per object
+```
+
+SAM 2.1, SAM 3 and SAM 3.1 on PyTorch can reuse the visual encoder output for repeated spatial prompts.
+SAM 3.1 also supports text prompts with separate preprocessing. Features live in host memory while you retain
+the embedding. Allow 16 MiB per frame for SAM 2.1 or about 10 MiB for SAM 3 and SAM 3.1 in CUDA float16.
+For a single request, pass the frames directly to `video` to avoid retaining the clip.
+
+```python
+clip = model.get_video_embeddings(frames, prompts="text")
+swans = model.concept_video(clip, text="swan")
+boats = model.concept_video(clip, text="boat")
+
+spatial = model.get_video_embeddings(frames, prompts="spatial")
+from_points = model.video(spatial, input_points=[[120, 80]], input_labels=[1])
+from_boxes = model.video(spatial, input_boxes=[40, 30, 180, 160])
+```
+
+`max_objects` defaults to 16 and limits the number of simultaneous tracks. Tracking proceeds forward.
+This API does not expose interactive edits or backward propagation.
+
 Embeddings remember the model, backend and load options; a prompt call with embeddings from another model or other
 options raises `InputError`.
 

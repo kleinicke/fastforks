@@ -100,23 +100,16 @@ def test_dynamic_onnx_wrong_values_are_removed(tmp_path: Path) -> None:
     assert not bad.exists()
 
 
-@pytest.mark.parametrize("family", ["psmnet", "gwcnet"])
-def test_regress_export_branch_matches_the_row_blocks(monkeypatch: pytest.MonkeyPatch, family: str) -> None:
-    """The one-block regression used while exporting gives the row-blocked values."""
-    regress = importlib.import_module(f"fastforks.stereo.models.{family}.regress")
+@pytest.mark.parametrize("kind", ["index", "uniform", "per_pixel"])
+def test_regress_export_branch_matches_the_row_blocks(monkeypatch: pytest.MonkeyPatch, kind: str) -> None:
+    """The one-block regression used while exporting gives the row-blocked values (GwcNet, PSMNet, CasGwcNet)."""
+    from fastforks.stereo._regress import upsample_softmax_regress  # noqa: PLC0415
+
     cost = torch.randn(1, 1, 12, 37, 20)
-    want = regress.upsample_softmax_regress(cost, 48, 148, 80, rows=16)
+    values = {"index": 48, "uniform": torch.rand(1, 48, 1, 1) * 48, "per_pixel": torch.rand(1, 48, 148, 80) * 48}[kind]
+    want = upsample_softmax_regress(cost, values, 148, 80, rows=16)
     monkeypatch.setattr(torch.compiler, "is_exporting", lambda: True)
-    torch.testing.assert_close(regress.upsample_softmax_regress(cost, 48, 148, 80, rows=16), want)
-
-
-def test_cas_regress_export_branch_matches_the_row_blocks(monkeypatch: pytest.MonkeyPatch) -> None:
-    from fastforks.stereo.models.cas_gwcnet import regress  # noqa: PLC0415
-
-    cost, values = torch.randn(1, 1, 12, 37, 20), torch.rand(1, 48, 1, 1) * 48
-    want = regress.upsample_softmax_regress(cost, values, 148, 80, rows=16)
-    monkeypatch.setattr(torch.compiler, "is_exporting", lambda: True)
-    torch.testing.assert_close(regress.upsample_softmax_regress(cost, values, 148, 80, rows=16), want)
+    torch.testing.assert_close(upsample_softmax_regress(cost, values, 148, 80, rows=16), want)
 
 
 @pytest.mark.parametrize(("n_out", "n_in", "offset"), [(23, 37, 0.1), (74, 37, 0.1), (37, 37, 0.0), (9, 16, 0.1)])

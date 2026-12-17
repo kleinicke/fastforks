@@ -18,11 +18,11 @@ patch_sha256 = "c990acbf9c5d11c504eec505da80f6970bff30b1cb2cc8b23359369d0e9bc5aa
 settings = "CPU float32, zoedepth_nk infer config, model.infer (pad_input, flip), torch 2.14.1+cu130"
 
 [validated."zoedepth-nk@1"]
-kernels = ["cudnn_hacc@cudnn92400"]
-symbols = {}
+kernels = ["bilinear_cl@3306a46992a1:sm_120", "cudnn_hacc@cudnn92400", "zoe_attractor@b704183970ec:sm_120"]
+symbols = {"bilinear_cl" = {"bilinear_cl" = "dd1a0ecb18ebde20"}, "zoe_attractor" = {"attract" = "119291071f63799f"}}
 gpu = "NVIDIA GeForce RTX 5060 Ti"
 torch = "2.14.1+cu130"
-date = "2026-10-29"
+date = "2026-12-14"
 mean_px = 0.00045
 p99_px = 0.00078
 

@@ -201,6 +201,8 @@ def _mode(card: ModelCard, mode: Mode, inputs: Mapping[str, Any] | None, ref: st
     if mode == "kernels":
         kd = card.kernels_dtype
         out: dict[str, Any] = {"cuda": {"implemented": (kd,), "validated": (kd,)}, "kernel_libs": card.kernel_libs}
+        if card.kernel_targets:
+            out["kernel_targets"] = card.kernel_targets
         if card.mps_kernel_libs:
             md = card.mps_kernels_dtype or kd
             out["mps"] = {"implemented": (md,), "validated": (md,)}

@@ -7,7 +7,7 @@ camera; the SOMA body model (`soma`) poses the 77 joints and the mesh.
 from __future__ import annotations
 
 import dataclasses
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import numpy as np
 import torch
@@ -64,13 +64,17 @@ class BodyPose:
         with torch.device("meta"):
             backbone = DINOv3ViT(CONFIGS[ARCH])
         scale = _STREAM_SCALE if dtype == torch.float16 else 1.0
-        backbone.load(backbone_state(sd), scale, what, dtype).eval().pack()
+        backbone.load(backbone_state(sd), scale, what, dtype).eval()
         backbone.periods = backbone_periods(sd)
-        if device.type == "cuda":
-            upload(backbone, device)
+        if device.type == "cuda" and torch.cuda.get_device_properties(device).is_integrated:
+            # Orin Nano: tensor by tensor from the memory-mapped checkpoint, packed on the GPU (packing on the host
+            # first held a second 3 GB copy beside the GPU's and ran its 7.6 GB out at load)
+            self.backbone = backbone.to(device).pack()
+        elif device.type == "cuda":
+            upload(backbone.pack(), device)
             self.backbone = backbone
         else:
-            self.backbone = backbone.to(device)
+            self.backbone = backbone.pack().to(device)
 
     def network(self, crops: torch.Tensor, cliff: torch.Tensor) -> net.GemBody:
         """Normalised crops `[B, 3, 256, 256]` and their CLIFF features `[B, 3]` (`host.cliff_features`): a forward."""
@@ -153,9 +157,9 @@ class Portable(MeshRunner):
             chunk = squares[s : s + host.CHUNK]
             k = host.cameras(size[1], size[0], len(chunk), given)
             crops = (
-                cuda.prepare(pixels, chunk, self.ctx.device)  # ty: ignore[invalid-argument-type]
-                if cuda_crops
-                else torch.from_numpy(host.prepare(pixels, chunk))  # ty: ignore[invalid-argument-type]
+                cuda.prepare(pixels, chunk, self.ctx.device)
+                if isinstance(pixels, torch.Tensor)
+                else torch.from_numpy(host.prepare(pixels, chunk))
             )
             cliff = torch.from_numpy(host.cliff_features(chunk, k)).to(self.ctx.device)
             got = {name: t.cpu().numpy() for name, t in self._network(crops, cliff)._asdict().items()}
@@ -178,7 +182,7 @@ class Kernels(Portable):
         if isinstance(self.body.fit, cuda.GpuFitter):
             self.body.fit.fast = cuda.FAST_FIT
         for layer in self.pose.head.layers:
-            layer.folded = FOLD_HEAD  # ty: ignore[invalid-assignment]
+            cast("net._Layer", layer).folded = FOLD_HEAD  # noqa: SLF001 - Head.layers stores the private decoder blocks
 
     def _kernels(self, ctx: Context) -> Context:
         """The context itself: `BodyPose` swaps in DINOv3's parameters."""

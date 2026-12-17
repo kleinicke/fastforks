@@ -127,7 +127,7 @@ class _Conv:
         if (m + 2) ** 2 * self.cin * self.cout * x.dtype.size > cc.WINO_LAZY_MB * (1 << 20):
             return conv_ops.weights_graph(self.wl, m, x.dtype)
         if m not in self.u:
-            self.u[m] = conv_ops.weights(self.wl, m, x.dtype)
+            self.u[m] = conv_ops.weights(self.wl, m, x.dtype, lazy=True)
         return self.u[m]
 
     def __call__(  # noqa: PLR0911 - one return per conv kind

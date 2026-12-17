@@ -94,7 +94,7 @@ def test_portable_binary_masks_keep_group_boundaries_exact(dtype: torch.dtype, m
     """Several groups of noncontiguous mask logits match the ungrouped threshold."""
     size = 11, 19
     src = torch.randint(-1, 2, (5, 3, 7, 11), device="cuda").to(dtype).transpose(-1, -2)
-    monkeypatch.setattr(sam3_model, "_MASK_RESIZE_PIXELS", 2 * 3 * size[0] * size[1])
+    monkeypatch.setattr(sam3_model.Portable, "mask_resize_pixels", 2 * 3 * size[0] * size[1])
     runner = object.__new__(sam3_model.Portable)
     expected = F.interpolate(src, size, mode="bilinear", align_corners=False) > 0
     assert torch.equal(runner.binary_masks(src, size), expected)

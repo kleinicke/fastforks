@@ -1,0 +1,5 @@
+## [video_depth_anything] --record 3a67adc26 + uncommitted dpt_fused head 2026-12-07 09:07:34
+tests/test_golden.py::test_gpu[video-depth-anything-metric-s@1-kernels] PASSED
+tests/test_golden.py::test_gpu[video-depth-anything-s@1-kernels] PASSED
+====================== 2 passed, 3459 deselected in 2.70s ======================
+done

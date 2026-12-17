@@ -9,7 +9,11 @@ token only). Stored: the input image (`input`, RGB) and per prompt (key prefix) 
 (sigmoid(logit) * sigmoid(presence)) and normalised `x0, y0, x1, y1` box, and the mask logits of the `TOP` best
 queries (`pred_masks`, their indices in `mask_query`). Run this with a Python that has transformers and torchvision.
 
-    FASTFORKS_GOLDEN_PATH=... python tools/golden/sam3.py SAM3_DIR COINS_PNG
+SAM 3.1 (`sam3.1@1`): its native checkpoint (`sam3.1_multiplex.pt`, Meta's facebookresearch/sam3 names) has no
+transformers conversion; its detector tensors are renamed with `fastforks...sam3.native` (which converts SAM 3's
+`sam3.pt` to exactly the tensors of its `model.safetensors`) and loaded into the same transformers `Sam3Model`.
+
+    FASTFORKS_GOLDEN_PATH=... python tools/golden/sam3.py SAM3_DIR COINS_PNG [SAM3.1_PT]
 """
 
 from __future__ import annotations
@@ -51,8 +55,28 @@ def geometry_forward(ms: object) -> Callable[..., Any]:
     return ms.can_return_tuple(ns["forward"])  # module
 
 
+def native_detector(model: torch.nn.Module, path: Path) -> None:
+    """Load the detector of a native checkpoint into transformers `Sam3Model` `model` (all used tensors replaced)."""
+    from fastforks._core.checkpoint import load_state_dict  # noqa: PLC0415 - the fastforks environment
+    from fastforks.promptable_segmentation.models.sam3.native import detector_state  # noqa: PLC0415
+
+    state = detector_state(load_state_dict(path, strip=""))
+    own = model.state_dict()
+    unused = ("vision_encoder.neck.fpn_layers.3.", "text_encoder.text_projection.")  # Sam3Model.forward skips them
+    kept = sorted(k for k in own if k not in state)
+    if kept != sorted(k for k in own if k.startswith(unused)):
+        msg = f"native checkpoint misses tensors Sam3Model uses: {kept[:8]}"
+        raise SystemExit(msg)
+    extra = sorted(set(state) - set(own))
+    if extra:
+        msg = f"native checkpoint tensors Sam3Model lacks: {extra[:8]}"
+        raise SystemExit(msg)
+    model.load_state_dict({k: v.float() for k, v in state.items()}, strict=False)
+
+
 def main() -> None:
-    weights, png = Path(sys.argv[1]), Path(sys.argv[2])
+    weights, png, *rest = map(Path, sys.argv[1:])
+    native = rest[0] if rest else None
     if hashlib.sha256(png.read_bytes()).hexdigest() != IMAGE_SHA256:
         msg = f"{png} is not scikit-image's coins.png"
         raise SystemExit(msg)
@@ -65,6 +89,8 @@ def main() -> None:
     rgb = np.asarray(Image.open(png).convert("RGB"))
     proc = transformers.Sam3Processor.from_pretrained(weights)
     model = ms.Sam3Model.from_pretrained(weights, dtype=torch.float32).eval()
+    if native is not None:
+        native_detector(model, native)
     forward = geometry_forward(ms)
     maps: dict[str, np.ndarray] = {"input": rgb}
     for prefix, p in concepts().items():
@@ -85,12 +111,13 @@ def main() -> None:
         s = np.sort(scores.numpy())[::-1]
         print(f"  {prefix or 'text_'}: {(s > KEEP).sum()} above {KEEP}; scores {np.round(s[:30], 3)}")
     write(
-        "sam3@1",
+        "sam3.1@1" if native else "sam3@1",
         maps,
         family="sam3",
         upstream=f"{UPSTREAM}@{REF_VERSION}",
         patch=None,
-        settings=f"CPU float32, transformers Sam3Processor + Sam3Model (geometry encoder on), skimage coins.png, "
+        settings=f"CPU float32, transformers Sam3Processor + Sam3Model (geometry encoder on"
+        f"{'; detector from the native sam3.1_multiplex.pt via sam3/native.py' if native else ''}), skimage coins.png, "
         f"tests/synth.py concepts() (text, exemplar boxes, both), torch {torch.__version__}",
         task="promptable_segmentation",
     )

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import numbers
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -19,7 +20,7 @@ from fastforks._core.lazy import lazy
 from fastforks._core.model import Backend
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Mapping
 
     import torch
 
@@ -106,6 +107,54 @@ class DetectionModel(core.Model):
                 ]
             results = [self._result(out, x, options, None) for out in outs]
         return results if is_batch(image) else results[0]
+
+    @core._typo_checked  # noqa: SLF001 - the same output conversion and device guards as a model call
+    def detect_queries(
+        self, image: ImageLike, queries: Sequence[Sequence[str]], *, score_threshold: float | None = None
+    ) -> list[DetectionResult]:
+        """Detect each independent list of class names in one image, sharing query-independent visual features.
+
+        Args:
+            image: A single input image.
+            queries: Non-empty groups of class names. Each result's labels index its own group.
+            score_threshold: Minimum class score, as in a single detection call.
+
+        Returns:
+            One detection result per query group, in the supplied order.
+
+        Raises:
+            InputError: The model has a fixed vocabulary, the input contains several images, or a query is invalid.
+        """
+        if (
+            not self.open_vocabulary
+            or not isinstance(queries, Sequence)
+            or isinstance(queries, (str, bytes))
+            or not queries
+        ):
+            msg = "detect_queries requires an open-vocabulary detector and a non-empty sequence of query groups"
+            raise InputError(msg)
+        groups = []
+        for query in queries:
+            if (
+                not isinstance(query, Sequence)
+                or isinstance(query, (str, bytes))
+                or (names := self._queries(query)) is None
+            ):
+                msg = "each query group must be a non-empty sequence of class names"
+                raise InputError(msg)
+            groups.append(names)
+        threshold = self._threshold(score_threshold)
+        x = to_rgb_batch(image, self._device, keep_uint8=self._runner.uint8_input)
+        self._check_size(x)
+        if x.shape[0] != 1:
+            msg = "detect_queries takes one image"
+            raise InputError(msg)
+        options = (
+            self.options if score_threshold is None else core.ReadOnlyDict(self.options, score_threshold=threshold)
+        )
+        with self._session():
+            outputs = self._runner.detect_queries(x, threshold, groups)
+        return [self._result(out, x, options, names) for out, names in zip(outputs, groups, strict=True)]
 
     @property
     def open_vocabulary(self) -> bool:
