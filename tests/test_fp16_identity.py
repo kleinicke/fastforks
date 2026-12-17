@@ -125,6 +125,44 @@ def test_tensor_digest_matches_contiguous_bytes():
         assert digest == (str(tensor.dtype), tuple(tensor.shape), hashlib.sha256(raw).hexdigest())
 
 
+def test_packed_weights_captured_by_wrapped_forwards():
+    """Detect a changed projection even after the runner has discarded the original layer."""
+    from functools import partial  # noqa: PLC0415
+    from types import SimpleNamespace  # noqa: PLC0415
+
+    def make_model(value):
+        packed = torch.tensor([value])
+        runner = SimpleNamespace()
+
+        @torch.no_grad()
+        def forward(x, bias, scale, *, offset):
+            return runner, (x * packed + bias) * scale + offset
+
+        runner.forward = partial(forward, bias=torch.zeros(1), scale=torch.ones(1), offset=torch.zeros(1))
+        return SimpleNamespace(_runner=runner)
+
+    before, after = (final_tensors(make_model(v), digest=True) for v in (1.0, 1.5))
+    assert len(before) == 4
+    assert [k.split(".")[-1] for k in before if before[k] != after[k]] == ["packed"]
+
+
+def test_forward_defaults_and_empty_closure_cells():
+    from types import SimpleNamespace  # noqa: PLC0415
+
+    weight, bias = torch.ones(3), torch.zeros(3)
+    unused = None
+
+    def forward(x, w=weight, *, b=bias):
+        return x * w + b if x is not None else unused
+
+    (cell,) = forward.__closure__ or ()
+    del cell.cell_contents
+    model = SimpleNamespace(_runner=SimpleNamespace(forward=forward))
+    tensors = final_tensors(model)
+    assert len(tensors) == 2
+    assert sorted(t.sum().item() for t in tensors.values()) == [0, 3]
+
+
 def test_materialize_builds_lazy_runner_state_before_tensors_are_collected():
     """Autokeep / identity measure the tensors after `materialize`: state a runner builds on first use is included."""
 
@@ -155,12 +193,15 @@ def test_samurai_coarse_neck_is_checked_even_on_an_image_load():
         for i in (0, 1)
         for field in ("weight", "bias")
     }
-    ctx = SimpleNamespace(
-        variant=SimpleNamespace(ref="sam2.1-hiera-small@1"),
-        mode="portable",
-        state_dict=lambda *, key: {"model": state}[key],
-    )
-    model = SimpleNamespace(_runner=SimpleNamespace(ctx=ctx))
+
+    class Context:
+        variant = SimpleNamespace(ref="sam2.1-hiera-small@1")
+        mode = "portable"
+
+        def state_dict(self, *, key):
+            return {"model": state}[key]
+
+    model = SimpleNamespace(_runner=SimpleNamespace(ctx=Context()))
     before = final_tensors(model, digest=True)
     name = "image_encoder.neck.convs.0.conv.weight"
     state[name] = state[name].half().float()

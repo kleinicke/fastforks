@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import functools
 import hashlib
 import json
 import re
@@ -42,7 +43,6 @@ _LEAF = (
     torch.dtype,
     type,
     types.ModuleType,
-    types.FunctionType,
 )
 _MAX_DEPTH = 40
 
@@ -89,6 +89,38 @@ def _optional_weights(model: Any) -> dict[str, torch.Tensor]:  # noqa: ANN401 - 
     return {key: state[key] for key in keys}
 
 
+def _captures(fn: types.FunctionType) -> dict[str, object]:
+    """Packed weights in a replacement forward can live only in its closure, even under an autocast wrapper."""
+    captured: dict[str, object] = {}
+    for name, cell in zip(fn.__code__.co_freevars, fn.__closure__ or (), strict=True):
+        with contextlib.suppress(ValueError):  # an empty cell, e.g. after del
+            captured[name] = cell.cell_contents
+    return captured
+
+
+def _children(path: str, o: object) -> list[tuple[str, object]]:
+    """Named references to follow, including packed weights bound into the runner's callables."""
+    if isinstance(o, types.FunctionType):
+        # Avoid globals and annotations. Follow only values captured by this callable.
+        items = [(f"{path}.<closure>.{name}", v) for name, v in _captures(o).items()]
+        items.extend([(f"{path}.__defaults__", o.__defaults__), (f"{path}.__kwdefaults__", o.__kwdefaults__)])
+    elif isinstance(o, functools.partial):
+        items = [(f"{path}.func", o.func), (f"{path}.args", o.args), (f"{path}.keywords", o.keywords)]
+    elif isinstance(o, types.MethodType):
+        items = [(f"{path}.__func__", o.__func__), (f"{path}.__self__", o.__self__)]
+    elif isinstance(o, dict):
+        items = [(f"{path}[#{i}]" if _is_id(k) else f"{path}[{k!r}]", v) for i, (k, v) in enumerate(o.items())]
+    elif isinstance(o, (list, tuple)):
+        items = [(f"{path}[{i}]", v) for i, v in enumerate(o)]
+    elif isinstance(o, (set, frozenset)):
+        return []
+    elif hasattr(o, "__dict__"):
+        items = [(f"{path}.{k}", v) for k, v in vars(o).items()]
+    else:
+        return []
+    return items
+
+
 def final_tensors(model: object, *, digest: bool = False) -> dict[str, Any]:
     """Every tensor reachable from the loaded model's runner, by attribute path (CPU copies).
 
@@ -108,17 +140,7 @@ def final_tensors(model: object, *, digest: bool = False) -> dict[str, Any]:
         if isinstance(o, _LEAF) or depth > _MAX_DEPTH or id(o) in seen:
             return
         seen.add(id(o))
-        if isinstance(o, dict):
-            items = [(f"{path}[#{i}]" if _is_id(k) else f"{path}[{k!r}]", v) for i, (k, v) in enumerate(o.items())]
-        elif isinstance(o, (list, tuple)):
-            items = [(f"{path}[{i}]", v) for i, v in enumerate(o)]
-        elif isinstance(o, (set, frozenset)):
-            return
-        elif hasattr(o, "__dict__"):
-            items = [(f"{path}.{k}", v) for k, v in vars(o).items()]
-        else:
-            return
-        for p, v in items:
+        for p, v in _children(path, o):
             walk(p, v, depth + 1)
 
     walk("runner", model._runner, 0)  # noqa: SLF001 - the point is to see what the runner holds
