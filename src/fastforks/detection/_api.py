@@ -108,6 +108,56 @@ class DetectionModel(core.Model):
             results = [self._result(out, x, options, None) for out in outs]
         return results if is_batch(image) else results[0]
 
+    @core._typo_checked  # noqa: SLF001 - preserve the standard outputs and device guards
+    def detect_tiled(  # noqa: PLR0913 - tiling and the normal detection keywords
+        self,
+        image: ImageLike,
+        *,
+        tile_size: int = 400,
+        overlap: float = 0.05,
+        iou_threshold: float = 0.15,
+        score_threshold: float | None = None,
+        text: Sequence[str] | None = None,
+    ) -> DetectionResult:
+        """Detect small objects across a large image, using overlapping tiles.
+
+        The defaults follow DeepForest's aerial survey settings. Each tile uses the normal resize
+        and detection limit. A class-wise NMS combines the results in full-image pixel coordinates.
+        A single tile gives the same result as a normal call. Files are decoded once in host memory.
+
+        Args:
+            image: A single image, in any input format accepted by the detector.
+            tile_size: Window side in pixels. Shorter image sides are used as they are.
+            overlap: Fraction shared between adjacent windows, from 0 up to but excluding 1.
+                The last window on each axis aligns with the image edge and may overlap more.
+            iou_threshold: Suppress boxes of the same class above this intersection over union.
+            score_threshold: Minimum class score applied to each tile.
+            text: Class names for an open-vocabulary detector.
+
+        Returns:
+            Detections sorted by score. The number of results may exceed the per-tile limit.
+
+        Raises:
+            InputError: The model predicts masks, a window is too small, or the input is invalid.
+        """
+        from fastforks.detection._tiles import merge, windows  # noqa: PLC0415 - tiled detection only
+
+        if "masks" in self.variant.outputs:
+            msg = "detect_tiled supports box detectors only"
+            raise InputError(msg)
+        threshold = self._threshold(score_threshold)
+        names = self._queries(text)
+        options = (
+            self.options if score_threshold is None else core.ReadOnlyDict(self.options, score_threshold=threshold)
+        )
+        parts = []
+        for left, top, crop in windows(image, tile_size, overlap, iou_threshold):
+            x = to_rgb_batch(crop, self._device, keep_uint8=self._runner.uint8_input)
+            self._check_size(x)
+            result = self._detect(x, threshold, options, names)
+            parts.append((left, top, result))
+        return merge(parts, float(iou_threshold))
+
     @core._typo_checked  # noqa: SLF001 - the same output conversion and device guards as a model call
     def detect_queries(
         self, image: ImageLike, queries: Sequence[Sequence[str]], *, score_threshold: float | None = None

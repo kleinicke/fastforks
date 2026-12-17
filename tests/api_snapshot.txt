@@ -308,6 +308,7 @@ def fastforks.depth.relight(image: 'ImageLike', light: 'Sequence[float]' = (-1.0
 def fastforks.describe_models(models: 'Sequence[str] | None' = None, **filters: 'Any') -> 'str'
 def fastforks.detection._api.DetectionModel.__call__(self, image: 'ImageLike', *, score_threshold: 'float | None' = None, text: 'Sequence[str] | None' = None) -> 'DetectionResult | list[DetectionResult]'
 def fastforks.detection._api.DetectionModel.detect_queries(self, image: 'ImageLike', queries: 'Sequence[Sequence[str]]', *, score_threshold: 'float | None' = None) -> 'list[DetectionResult]'
+def fastforks.detection._api.DetectionModel.detect_tiled(self, image: 'ImageLike', *, tile_size: 'int' = 400, overlap: 'float' = 0.05, iou_threshold: 'float' = 0.15, score_threshold: 'float | None' = None, text: 'Sequence[str] | None' = None) -> 'DetectionResult'
 def fastforks.detection._tracks.ByteTracker.lost_tracks(self, max_age: 'int | None' = None) -> 'ObjectTracks'
 def fastforks.detection._tracks.ByteTracker.reset(self) -> 'None'
 def fastforks.detection._tracks.ByteTracker.update(self, detections: 'Any') -> 'ObjectTracks'
@@ -1430,6 +1431,8 @@ option detection.cellpose_sam.cellprob_threshold
 option detection.cellpose_sam.flow_threshold
 option detection.cellpose_sam.min_size
 option detection.cellpose_sam.score_threshold
+option detection.deepforest.max_detections
+option detection.deepforest.score_threshold
 option detection.detr.cuda_graphs
 option detection.detr.max_detections
 option detection.detr.score_threshold
@@ -1454,6 +1457,8 @@ option detection.rtdetrv2.score_threshold
 option detection.rtmdet.cuda_graphs
 option detection.rtmdet.max_detections
 option detection.rtmdet.score_threshold
+option detection.table_transformer.max_detections
+option detection.table_transformer.score_threshold
 option detection.yolox.cuda_graphs
 option detection.yolox.max_detections
 option detection.yolox.score_threshold
@@ -1473,6 +1478,9 @@ option edges.pidinet.short_side aliases detect_resolution,resolution
 option edges.teed.cuda_graphs
 option edges.teed.safe_steps
 option edges.teed.short_side aliases detect_resolution,resolution
+option features.bioclip.fp16_accumulate
+option features.bioclip.fp32_accumulate
+option features.bioclip.stream
 option features.c_radio.fp16_accumulate
 option features.c_radio.fp32_accumulate
 option features.c_radio.stream

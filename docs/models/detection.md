@@ -178,7 +178,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, portable float16: mean |
 ### Limitations
 
 - Aerial top-down RGB imagery only (tree crowns at about 10 cm per pixel, birds in colony surveys); ground-level photographs are out of domain.
-- One window: DeepForest's `predict_tile` cuts a large raster into overlapping 400 px windows, this call runs the whole image, so tile a large raster yourself.
+- For large images use model.detect_tiled(image). It uses 400 px windows, 5% overlap and a final NMS at IoU 0.15. Coordinates are in image pixels. Geospatial projection and streaming raster I/O are outside the detector.
 - Boxes are clipped to the resized image and then scaled to the input size (no second clip), as upstream.
 - The reference's score threshold is 0.1 and its NMS IoU 0.05 (package `config.yaml`), so overlapping crowns are suppressed strongly.
 - The backbone initialisation (torchvision's COCO RetinaNet in the code, ImageNet in the 2019 paper) is not stated on the model cards, so both datasets are listed.
