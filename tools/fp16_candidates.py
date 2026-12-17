@@ -25,6 +25,7 @@ else:
 ROOT = Path(__file__).resolve().parents[1]
 BASE = "361c27240e312f45731c3ccc5f5ab040518c2c45"
 OPEN = {"Apache-2.0", "MIT", "BSD-2-Clause", "BSD-3-Clause"}
+WEIGHT_LICENCES = OPEN | {"CC-BY-4.0"}  # attribution, original terms and change notice required
 
 
 def audited(survey: Path) -> dict[tuple[str, str], str]:
@@ -37,7 +38,7 @@ def audited(survey: Path) -> dict[tuple[str, str], str]:
     return {
         key: rows[0]["weights_licence"]
         for key, rows in groups.items()
-        if len(rows) == 1 and rows[0]["verdict"] == "ok" and rows[0]["weights_licence"] in OPEN
+        if len(rows) == 1 and rows[0]["verdict"] == "ok" and rows[0]["weights_licence"] in WEIGHT_LICENCES
     }
 
 

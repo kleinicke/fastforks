@@ -1,5 +1,6 @@
 # Float16 copies of weight files, hosted as `fastforks/<ref>-fp16` (only for weights with a clearly open licence,
-# Apache-2.0 / MIT / BSD, ungated). A card serves one through `fp16 = { name, size, sha256, url }` in its weights entry
+# Apache-2.0 / MIT / BSD / CC-BY-4.0, ungated). CC-BY copies retain attribution, terms and a change notice.
+# A card serves one through `fp16 = { name, size, sha256, url }` in its weights entry
 # (`FileSpec.fp16`; `locate(half=True)`), only where the float16 network gets exactly the same tensors by casting the
 # float32 file on load: `tools/fp16_identity.py` proves it per model and mode (results/fp16_identity/); a pre-folded
 # copy (`folded`) is proved the same way by `tools/fp16_autokeep.py --fold` (results/fp16_fold/). The repos hold
@@ -1543,3 +1544,16 @@ licence = "Apache-2.0"
 source = "8a5adbaeb610d1f06adfbc7c9076b66f727d674c0fd1d668890201cf3339736c"
 keep = ["cmdtop."]
 file = { "locotrack-b-fp16.safetensors" = "9ccff8a18185ab70677f2e2b6dcb3fde8ca1ed011e8c347687be3c5f50a8ff84" }
+
+[tapnext-fp16]
+revision = "e8e7138f59a645448d3c75214d9d2754024b0373"
+licence = "Apache-2.0"
+source = "19de6b1495555c2afb4b56e823a3f3c2fd7236eea05c53d98feab3cccd1b4a28"
+keep = ["mask_token", "point_query_token", "unknown_token", "blocks.0.ssm_block.mlp_block.ffw_up.b", "blocks.0.ssm_block.recurrent_block.conv_1d.w", "blocks.0.ssm_block.recurrent_block.rg_lru.a_gate.b", "blocks.0.ssm_block.recurrent_block.rg_lru.input_gate.b", "blocks.1.ssm_block.mlp_block.ffw_up.b", "blocks.1.ssm_block.recurrent_block.conv_1d.w", "blocks.1.ssm_block.recurrent_block.rg_lru.a_gate.b", "blocks.1.ssm_block.recurrent_block.rg_lru.input_gate.b", "blocks.10.ssm_block.mlp_block.ffw_up.b", "blocks.10.ssm_block.recurrent_block.conv_1d.w", "blocks.10.ssm_block.recurrent_block.rg_lru.a_gate.b", "blocks.10.ssm_block.recurrent_block.rg_lru.input_gate.b", "blocks.11.ssm_block.mlp_block.ffw_up.b", "blocks.11.ssm_block.recurrent_block.conv_1d.w", "blocks.11.ssm_block.recurrent_block.rg_lru.a_gate.b", "blocks.11.ssm_block.recurrent_block.rg_lru.input_gate.b", "blocks.2.ssm_block.mlp_block.ffw_up.b", "blocks.2.ssm_block.recurrent_block.conv_1d.w", "blocks.2.ssm_block.recurrent_block.rg_lru.a_gate.b", "blocks.2.ssm_block.recurrent_block.rg_lru.input_gate.b", "blocks.3.ssm_block.mlp_block.ffw_up.b", "blocks.3.ssm_block.recurrent_block.conv_1d.w", "blocks.3.ssm_block.recurrent_block.rg_lru.a_gate.b", "blocks.3.ssm_block.recurrent_block.rg_lru.input_gate.b", "blocks.4.ssm_block.mlp_block.ffw_up.b", "blocks.4.ssm_block.recurrent_block.conv_1d.w", "blocks.4.ssm_block.recurrent_block.rg_lru.a_gate.b", "blocks.4.ssm_block.recurrent_block.rg_lru.input_gate.b", "blocks.5.ssm_block.mlp_block.ffw_up.b", "blocks.5.ssm_block.recurrent_block.conv_1d.w", "blocks.5.ssm_block.recurrent_block.rg_lru.a_gate.b", "blocks.5.ssm_block.recurrent_block.rg_lru.input_gate.b", "blocks.6.ssm_block.mlp_block.ffw_up.b", "blocks.6.ssm_block.recurrent_block.conv_1d.w", "blocks.6.ssm_block.recurrent_block.rg_lru.a_gate.b", "blocks.6.ssm_block.recurrent_block.rg_lru.input_gate.b", "blocks.7.ssm_block.mlp_block.ffw_up.b", "blocks.7.ssm_block.recurrent_block.conv_1d.w", "blocks.7.ssm_block.recurrent_block.rg_lru.a_gate.b", "blocks.7.ssm_block.recurrent_block.rg_lru.input_gate.b", "blocks.8.ssm_block.mlp_block.ffw_up.b", "blocks.8.ssm_block.recurrent_block.conv_1d.w", "blocks.8.ssm_block.recurrent_block.rg_lru.a_gate.b", "blocks.8.ssm_block.recurrent_block.rg_lru.input_gate.b", "blocks.9.ssm_block.mlp_block.ffw_up.b", "blocks.9.ssm_block.recurrent_block.conv_1d.w", "blocks.9.ssm_block.recurrent_block.rg_lru.a_gate.b", "blocks.9.ssm_block.recurrent_block.rg_lru.input_gate.b"]
+file = { "tapnext-fp16.safetensors" = "f5d44ab74eab688df573d939c12211971e2913268f5ad60729b53e9f7b05f154" }
+
+[geocalib-pinhole-fp16]
+revision = "ef2d2fe2ccfa1793474ff593466c8793c379d697"
+licence = "CC-BY-4.0"
+source = "86d6aeacd8bbd974c59ce39f61854e00d36911c732ad89be471476fd708722ac"
+file = { "geocalib-pinhole-fp16.safetensors" = "0982901a490b82994a36aafdfd550f47dc40aef41a09629bf5acf2c7d3e99a9e" }

@@ -12,6 +12,9 @@ def test_audit_is_variant_specific_and_rejects_conflicts(tmp_path, reverse):
         "depth\tlarge ambiguous\tok-labelled-nc\tCC-BY-NC-4.0",
         "other\tsmall\texcluded-gated\tMIT",
         "other\tmedium\tok\tLicenseRef-Restricted",
+        "camera\tpinhole\tok\tCC-BY-4.0",
+        "camera\trestricted\tok\tCC-BY-NC-4.0",
+        "camera\tderivative\tok\tCC-BY-SA-4.0",
     ]
     if reverse:
         rows.reverse()
@@ -21,6 +24,7 @@ def test_audit_is_variant_specific_and_rejects_conflicts(tmp_path, reverse):
     )
     assert audited(tmp_path) == {
         ("depth", "small"): "Apache-2.0",
+        ("camera", "pinhole"): "CC-BY-4.0",
         ("depth", "metric"): "Apache-2.0",
     }
 

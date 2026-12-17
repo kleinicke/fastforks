@@ -55,7 +55,7 @@ variants = ["tapnext-pp"]
 [[variants]]
 id = "tapnext"  # upstream BootsTAPNext-B (bootstapnext_ckpt.npz, JAX); TAP-Vid DAVIS first AJ 65.25 (upstream README)
 revision = 1
-weights = [{ name = "bootstapnext_ckpt.npz", size = 776980182, sha256 = "19de6b1495555c2afb4b56e823a3f3c2fd7236eea05c53d98feab3cccd1b4a28", url = "https://storage.googleapis.com/dm-tapnet/tapnext/bootstapnext_ckpt.npz" }]
+weights = [{ name = "bootstapnext_ckpt.npz", size = 776980182, sha256 = "19de6b1495555c2afb4b56e823a3f3c2fd7236eea05c53d98feab3cccd1b4a28", url = "https://storage.googleapis.com/dm-tapnet/tapnext/bootstapnext_ckpt.npz", fp16 = { name = "tapnext-fp16.safetensors", size = 390686500, sha256 = "f5d44ab74eab688df573d939c12211971e2913268f5ad60729b53e9f7b05f154", url = "https://huggingface.co/fastforks/tapnext-fp16/resolve/e8e7138f59a645448d3c75214d9d2754024b0373/tapnext-fp16.safetensors" } }]
 
 [[variants]]
 id = "tapnext-pp"  # upstream TAPNext++ 256 (tapnextpp_ckpt.pt, a Lightning checkpoint with optimizer state); TAP-Vid DAVIS first AJ 65.6 (upstream README); long videos, re-detection after occlusion

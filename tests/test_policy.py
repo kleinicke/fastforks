@@ -14,6 +14,7 @@ from typing import get_args
 import pytest
 
 import build_dists
+import fp16_candidates
 from fastforks._core import licences, registry
 from fastforks._core.licences import CodeClass, licence_class
 
@@ -848,7 +849,12 @@ def test_fp16_repos_match_the_cards():
                 assert meta["source"] == spec.sha256, f"{v.ref}: the copy is of another file"
                 assert spec.fp16.size < spec.size, v.ref
                 assert licence_class(card.variant_licence(v).weights_licence) == "permissive", v.ref
-                assert meta["licence"] in ("Apache-2.0", "MIT", "BSD-3-Clause", "BSD-2-Clause"), repo
+                assert meta["licence"] in fp16_candidates.WEIGHT_LICENCES, repo
+                # A bundle may include a separately licensed backbone. Single-file pins must agree exactly.
+                grants = card.variant_licence(v).weights.split(" AND ")
+                assert meta["licence"] in grants, repo
+                if len(v.weights) == 1:
+                    assert grants == [meta["licence"]], repo
     assert used == set(repos), f"unused repos: {set(repos) - used}"
 
 
