@@ -289,6 +289,15 @@ class _Sam3(Runner):
         self._text = TextCache[str, torch.Tensor](ctx.device, 32)
         self.pos = grid_position_encoding(GRID, GRID, ctx.device)
 
+    def _prompt_features(self, features: dict[str, torch.Tensor]) -> None:
+        """Save image-only attention and no-box geometry for subsequent eager prompts."""
+        top = features["fpn2"].flatten(2).transpose(1, 2)
+        pos = self.pos.flatten(2).transpose(1, 2).expand(top.shape[0], -1, -1)
+        layer = cast("PromptVisionLayer", self.net.detr_encoder.layers[0])
+        dtype = layer.mlp.fc1.weight.dtype
+        features["first_image"] = layer.attend_image(top.to(dtype), pos.to(dtype))
+        features["text_geometry"] = self.net.geometry_encoder(top.float(), pos)
+
     def text(self, ids: torch.Tensor) -> torch.Tensor:
         """Token ids `[1, T]` -> projected text features `[1, T, 256]` float32."""
         net = self.net
@@ -732,15 +741,10 @@ class Portable(_Sam3):
 
     @host
     def embed_for_prompts(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
-        """Retain prompt-independent detector work with a reusable CPU image embedding."""
+        """Retain prompt-independent detector work with a reusable embedding."""
         features = self.embed(image)
-        if self.ctx.device.type == "cpu":
-            top = features["fpn2"].flatten(2).transpose(1, 2).float()
-            pos = self.pos.flatten(2).transpose(1, 2).expand(top.shape[0], -1, -1)
-            layer = cast("PromptVisionLayer", self.net.detr_encoder.layers[0])
-            dtype = layer.mlp.fc1.weight.dtype
-            features["first_image"] = layer.attend_image(top.to(dtype), pos.to(dtype))
-            features["text_geometry"] = self.net.geometry_encoder(top, pos)
+        if self.ctx.device.type in {"cpu", "cuda"}:
+            self._prompt_features(features)
         return features
 
     @host
@@ -853,11 +857,10 @@ class Kernels(_Sam3):
 
     @host
     def embed_for_prompts(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
-        """The geometry encoder's no-box CLS token depends only on the image."""
+        """Use the same accumulation precision as the subsequent prompt calls."""
         features = self.embed(image)
-        top = features["fpn2"].flatten(2).transpose(1, 2).float()
         with self.fp16_accumulate():
-            features["text_geometry"] = self.net.geometry_encoder(top, self.pos.flatten(2).transpose(1, 2))
+            self._prompt_features(features)
         return features
 
     def binary_masks(self, pred_masks: torch.Tensor, size: tuple[int, int]) -> torch.Tensor:

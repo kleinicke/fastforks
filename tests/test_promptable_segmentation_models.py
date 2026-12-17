@@ -273,16 +273,21 @@ def test_insid3_linkage_host_tail_matches_device_rounds(monkeypatch: pytest.Monk
 
 @pytest.mark.model
 @pytest.mark.gpu
-def test_sam3_reusable_geometry_and_selected_masks():
-    model = _load("kernels", "cuda", cuda_graphs=False)
-    runner = cast("Kernels", model._runner)
+@pytest.mark.parametrize("mode", ["portable", "kernels"])
+def test_sam3_reusable_geometry_and_selected_masks(mode: Mode):
+    model = _load(mode, "cuda", cuda_graphs=False)
+    runner = cast("Kernels | Portable", model._runner)
     emb = model.get_image_embeddings(IMAGE)
     features = dict(emb.features)
-    plain = {k: v for k, v in features.items() if k != "text_geometry"}
+    plain = {k: v for k, v in features.items() if k.startswith("fpn")}
+    assert features["first_image"].shape == (1, 72 * 72, 256)
+    assert features["first_image"].dtype == torch.float16
     assert features["text_geometry"].shape == (1, 1, 256)
     with model._session():
         for boxes in (None, _boxes(2)[0]):
             all_queries = runner.segment_concept(plain, TEXT, boxes)
+            cached = runner.segment_concept(features, TEXT, boxes)
+            torch.testing.assert_close(cached, all_queries, rtol=0, atol=0)
             threshold = all_queries["scores"].median().item()
             expected = runner.select_concepts(all_queries, threshold)
             actual = runner.selected_concepts(features, TEXT, boxes, None, threshold=threshold)
@@ -301,5 +306,5 @@ def test_sam3_batched_embedding_geometry():
     assert len(batched) == len(images)
     for i, pixels in enumerate(images):
         single = model.get_image_embeddings(pixels)
-        for key in ("fpn2", "text_geometry"):
+        for key in ("fpn2", "text_geometry", "first_image"):
             torch.testing.assert_close(batched[i].features[key], single.features[key], atol=0, rtol=0)
