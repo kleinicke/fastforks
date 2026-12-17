@@ -24,7 +24,7 @@ import torch.nn.functional as F
 from torch.nn.attention import SDPBackend, sdpa_kernel
 
 from fastforks._core.checkpoint import check_fits
-from fastforks._core.half import fp16_accumulate
+from fastforks._core.half import fp16_accumulate, half_weights
 from fastforks._core.mlx_cast import to_float32
 from fastforks._core.upload import device_tensor
 from fastforks.shared import mlx_wrap
@@ -219,6 +219,8 @@ class Portable(Runner):
         super().__init__(ctx)
         self.net = build(ctx).eval().requires_grad_(requires_grad=False).to(ctx.device)
         self.amp = torch.float16 if ctx.dtype == "float16" else None
+        if self.amp is not None and ctx.device.type == "cuda" and ctx.mode == "portable":
+            half_weights(self.net, channels_last=False)
 
     def __call__(
         self, frames: Callable[[int], torch.Tensor], n: int, size: tuple[int, int], queries: torch.Tensor
@@ -272,12 +274,13 @@ def _cnblock2d(m: CNBlock2d) -> Callable[[torch.Tensor], torch.Tensor]:
     w2, b2 = _w(fc2.weight * ls[:, None]), _b(fc2.bias * ls)
 
     lnw, lnb = ln.weight.detach().half(), ln.bias.detach().half()
+    shape, eps = ln.normalized_shape, ln.eps
 
     @torch.autocast("cuda", enabled=False)  # fp16 LayerNorm output (float32 statistics)
     def forward(x: torch.Tensor) -> torch.Tensor:
         x = x.half().contiguous(memory_format=CL)
         y = dwconv(x, wd, bd, [1, 1], [3, 3], 0).permute(0, 2, 3, 1)
-        y = F.layer_norm(y, ln.normalized_shape, lnw, lnb, ln.eps)
+        y = F.layer_norm(y, shape, lnw, lnb, eps)
         return lin(lin(y, w1, b1, act=GELU), w2, b2, res=x.permute(0, 2, 3, 1)).permute(0, 3, 1, 2)
 
     return forward
@@ -295,6 +298,7 @@ def _cnblock1d(m: CNBlock1d) -> Callable[[torch.Tensor, int], torch.Tensor]:
 
     blk = m.block
     at, mlp, heads = blk.attn, blk.mlp, blk.attn.heads
+    eps1, eps2 = blk.norm1.eps, blk.norm2.eps
     sdpa = torch.cuda.get_device_capability(at.to_q.weight.device) == _ORIN
     scale = (at.to_q.out_features // heads) ** -0.5
     wqkv = _w(torch.cat([at.to_q.weight * scale, at.to_kv.weight]))
@@ -309,7 +313,7 @@ def _cnblock1d(m: CNBlock1d) -> Callable[[torch.Tensor, int], torch.Tensor]:
         bs, c, h, w = x.shape
         t = x.half().reshape(bs // s, s, c, h * w).permute(0, 3, 1, 2).reshape(-1, s, c)  # (b h w) s c
         n = t.shape[0]
-        qkv = lin(F.layer_norm(t, (c,), eps=blk.norm1.eps), wqkv, bqkv).view(n, s, 3, heads, -1).permute(2, 0, 3, 1, 4)
+        qkv = lin(F.layer_norm(t, (c,), eps=eps1), wqkv, bqkv).view(n, s, 3, heads, -1).permute(2, 0, 3, 1, 4)
         if sdpa:
             q, k, v = (z.contiguous() for z in qkv)
             with sdpa_kernel(SDPBackend.EFFICIENT_ATTENTION):
@@ -318,7 +322,7 @@ def _cnblock1d(m: CNBlock1d) -> Callable[[torch.Tensor, int], torch.Tensor]:
             a = (qkv[0] @ qkv[1].transpose(-1, -2)).softmax(-1) @ qkv[2]
         a = a.transpose(1, 2).reshape(n, s, c)
         y = lin(a, wo, bo, res=t)
-        y = lin(lin(F.layer_norm(y, (c,), eps=blk.norm2.eps), w1, b1, act=GELU_TANH), w2, b2, res=y)
+        y = lin(lin(F.layer_norm(y, (c,), eps=eps2), w1, b1, act=GELU_TANH), w2, b2, res=y)
         t = torch.addcmul(t, ls, y)
         return t.view(bs // s, h * w, s, c).permute(0, 2, 3, 1).reshape(bs, c, h, w)
 
@@ -412,12 +416,17 @@ class Kernels(Portable):
     def __init__(self, ctx: Context) -> None:
         """The portable network with kernel forwards (fp16 weights repacked once)."""
         super().__init__(ctx)
-        for m in self.net.modules():
+        # Fold LayerScale and the attention and upsampling scales before rounding. Packed forwards own
+        # their tensors, so the source layers can go before casting the remaining encoder convolutions.
+        net = self.net
+        update = _Update(net)
+        net.window = lambda *a: update.window(net, *a)  # ty: ignore[invalid-assignment]  # per-instance override
+        del net.update_block, net.flow_head, net.visconf_head, net.upsample_weight
+        for m in net.modules():
             if isinstance(m, CNBlock2d):
                 m.forward = _cnblock2d(m)  # ty: ignore[invalid-assignment]  # per-instance override
-        update = _Update(self.net)
-        net = self.net
-        net.window = lambda *a: update.window(net, *a)  # ty: ignore[invalid-assignment]  # per-instance override
+                del m.block, m.layer_scale
+        half_weights(net, channels_last=False)
 
     def __call__(
         self, frames: Callable[[int], torch.Tensor], n: int, size: tuple[int, int], queries: torch.Tensor
