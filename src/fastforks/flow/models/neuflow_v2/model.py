@@ -5,9 +5,8 @@ from __future__ import annotations
 import functools
 from typing import TYPE_CHECKING
 
-import torch
-
 from fastforks._core.checkpoint import check_fits
+from fastforks._core.half import half_weights
 from fastforks._core.patch import override
 from fastforks.flow._runner import Forward, Runner
 from fastforks.shared import mlx_wrap
@@ -18,6 +17,8 @@ from .params import Params
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+    import torch
 
     from fastforks._core.kernels import CubinModule
     from fastforks.flow._runner import Context
@@ -45,7 +46,9 @@ class Portable(Runner):
         if ctx.device.type == "cuda" and self.net.fp16:
             # channels-last weights: cuDNN's fp16 kernels skip the NCHW<->NHWC conversion around each conv
             # (1080p portable 84.8 -> 82.1 ms, kernels 71.7 -> 68.8 ms and 652 -> 517 MB; RTX 5060 Ti, Windows)
-            self.net.to(memory_format=torch.channels_last)
+            # Refinement reuses the same filters at every step. Keep autocast's GEMM operands
+            # in half between calls, leaving normalization and the flow updates in float32.
+            half_weights(self.net)
 
     def __call__(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
         """Flow of a padded batch."""
@@ -108,7 +111,7 @@ class Kernels(Portable):
         from fastforks.kernels import raft_flow  # noqa: PLC0415 - needs the kernel library
 
         self.net.correlate = functools.partial(_kernel_lookup, raft_flow.load(ctx.device))
-        if self.net.fp16:
+        if self.net.fp16 and "flow_upsample" in ctx.card.kernel_libs_on(ctx.device):
             for block in self.net.modules():
                 if isinstance(block, ConvBlock):
                     override(block, _conv_block)

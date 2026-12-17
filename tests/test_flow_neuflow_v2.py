@@ -39,6 +39,9 @@ def test_card_variants() -> None:
         card, variant = cards[vid]
         assert list(variant.licence.get("training_data", card.licence.training_data)) == data, vid
         assert card.options["iters"] == 8, vid
+        assert card.cuda_kernel_libs((8, 7), platform="linux") == ("raft_flow", "flow_upsample")
+        assert card.cuda_kernel_libs((12, 0), platform="linux") == ("raft_flow",)
+        assert card.cuda_kernel_libs((8, 9), platform="win32") == ("raft_flow",)
     assert set(flow.list_models()) >= set(VARIANTS)
 
 
@@ -117,6 +120,20 @@ def test_kernel_lookup_matches_portable(height: int, width: int, batch: int) -> 
     got = _kernel_lookup(raft_flow.load(torch.device("cuda")), features)(flow_)
     assert got.shape == want.shape
     torch.testing.assert_close(got.float(), want.half().float(), rtol=0, atol=2e-3)  # fp16 ulp of |corr| < 4
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("mode", ["portable", "kernels"])
+def test_cuda_autocast_weights_are_stored_once(weights: Path, mode: str) -> None:
+    model = flow.load("neuflow-v2", weights=weights, device="cuda", mode=mode, dtype="float16", iters=2)
+    net = model._runner.net
+    assert net.backbone.block_8_1.norm1.weight.dtype == torch.float32
+    assert net.cross_attn_s16.layers[0].norm1.weight.dtype == torch.float32
+    for layer in net.modules():
+        if isinstance(layer, (torch.nn.Conv2d, torch.nn.Linear)):
+            assert layer.weight.dtype == torch.float16
+        if isinstance(layer, torch.nn.Conv2d):
+            assert layer.weight.is_contiguous(memory_format=torch.channels_last)
 
 
 @pytest.mark.gpu

@@ -144,7 +144,7 @@ Each family's kernels backend needs these libraries; `fastforks env` shows wheth
 | `fft_layout` | lama |
 | `flash80` | c_radio |
 | `flash_hacc` | bioclip (linux:sm_120), cellpose_sam, clip (linux:sm_120), depthfm, lotus, marigold, marigold_normals, nnfoundation, perception_encoder (linux:sm_120), sam, sam2, sam_hq, siglip2 (linux:sm_120), stablenormal, vitmatte |
-| `flow_upsample` | flowformer, flowseek, gmflow, memfof, recover |
+| `flow_upsample` | flowformer, flowseek, gmflow, memfof, neuflow_v2 (linux:sm_87), recover |
 | `flowseek_corr` | flowseek |
 | `frame_attn` | video_depth_anything |
 | `fs` | c_foundationstereo, convnext, convnext_features, dinov3_convnext, foundationstereo, memfof |
