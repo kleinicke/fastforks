@@ -114,6 +114,18 @@ def test_packed_dense_block_matches_concatenation() -> None:
     torch.testing.assert_close(got, want, rtol=0.002, atol=0.0005)
 
 
+def test_growth_tile_preserves_small_sums_and_other_devices() -> None:
+    from fastforks.kernels.sr_conv import _tile  # noqa: PLC0415
+
+    pixels = 128 * 128
+    assert _tile(32, pixels - 1, capability=(12, 0)) == 1
+    assert _tile(32, pixels, capability=(12, 0)) == 3
+    assert _tile(32, pixels, capability=(8, 9)) == 2
+    assert _tile(32, pixels, capability=(8, 7)) == 2
+    assert _tile(64, pixels, capability=(8, 7)) == 7
+    assert _tile(64, pixels, capability=(12, 0)) == 4
+
+
 @pytest.mark.gpu
 def test_bound_growth_reuses_slices_with_changing_weights() -> None:
     from fastforks.kernels import sr_conv  # noqa: PLC0415
