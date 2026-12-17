@@ -3,7 +3,7 @@ import torch.nn.functional as F
 
 from .geometry import coords_grid, generate_window_grid, normalize_coords
 from fastforks._core.sampling import grid_sample
-from fastforks._core.tracing import exporting_for_mlx
+from fastforks._core.tracing import exporting_for_mlx, fixed_onnx_shape
 from fastforks._core.memory import fits_free_memory
 
 
@@ -94,9 +94,11 @@ def _local_correlation(feature0, feature1, coords, padding_mode, mlx_bytes):
 
     capture = torch.compiler.is_compiling() or torch.jit.is_tracing()
     eager = feature0.device.type in ("cuda", "mps") and not capture and not torch.is_grad_enabled()
-    # fastforks: the MLX export records the chunks too (1080p scale 2: 5.4 GB of float32 samples in one piece)
-    if eager or exporting_for_mlx():
-        budget = mlx_bytes if exporting_for_mlx() else _LOCAL_SAMPLE_BYTES
+    # fastforks: record chunks in MLX and fixed ONNX exports. At 1080p a single 5.4 GB
+    # lookup breaks the TensorRT 11.4 build. Keep symbolic sizes out of the Python loop.
+    mlx = exporting_for_mlx()
+    if eager or mlx or fixed_onnx_shape(b, c, h, w, coords.shape[2]):
+        budget = mlx_bytes if mlx else _LOCAL_SAMPLE_BYTES
         step = max(1, budget // (b * c * coords.shape[2] * feature1.element_size()))
         if h * w > step:
             chunks = [

@@ -112,6 +112,60 @@ def test_cpu_attention_chunks_match_upstream(mask_kind: str) -> None:
     torch.testing.assert_close(sdpa(query, key, value, mask), expected, rtol=0, atol=1e-6)
 
 
+def test_global_attention_onnx(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Both matching and propagation need every key, including for the last, shorter query block."""
+    onnx = pytest.importorskip("onnx")
+    ort = pytest.importorskip("onnxruntime")
+    pytest.importorskip("onnxscript")
+
+    class Attention(torch.nn.Module):
+        def forward(self, q: torch.Tensor, k: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
+            return family.attend(q, k, v)
+
+    gen = torch.Generator().manual_seed(5)
+    q = torch.randn(2, 13, 16, generator=gen)
+    k = torch.randn(2, 11, 16, generator=gen)
+    v = torch.randn(2, 11, 2, generator=gen)
+    monkeypatch.setattr(family, "_EXPORT_SCORES", 2 * 11 * 4 * 5)
+    path = tmp_path / "global.onnx"
+    with torch.no_grad():
+        torch.onnx.export(Attention().eval(), (q, k, v), path, dynamo=True)
+    graph = onnx.load(path).graph
+    assert sum(n.op_type == "Softmax" for n in graph.node) == 3
+    session = ort.InferenceSession(str(path), providers=["CPUExecutionProvider"])
+    feed = {i.name: t.numpy() for i, t in zip(session.get_inputs(), (q, k, v), strict=True)}
+    got = session.run(None, feed)[0]
+    torch.testing.assert_close(torch.from_numpy(got), family.attend(q, k, v), rtol=1e-5, atol=1e-6)
+
+
+@pytest.mark.parametrize("dynamic", [False, True])
+def test_local_correlation_onnx(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, dynamic: bool) -> None:
+    """Fixed shapes split the sampled features. A symbolic height must still accept a different row count."""
+    onnx = pytest.importorskip("onnx")
+    ort = pytest.importorskip("onnxruntime")
+    pytest.importorskip("onnxscript")
+
+    class Correlation(torch.nn.Module):
+        def forward(self, x: torch.Tensor) -> torch.Tensor:
+            a, b, flow = x.split((4, 4, 2), dim=1)
+            return matching.local_correlation_with_flow(a, b, flow, 1)
+
+    gen = torch.Generator().manual_seed(7)
+    model = Correlation().eval()
+    x = torch.randn(1, 10, 5, 7, generator=gen)
+    monkeypatch.setattr(matching, "_LOCAL_SAMPLE_BYTES", 4 * 4 * 9 * 12)  # 35 queries in blocks of 12
+    path = tmp_path / "corr.onnx"
+    shapes = ({2: torch.export.Dim("height", min=3, max=9)},) if dynamic else None
+    with torch.no_grad():
+        torch.onnx.export(model, (x,), path, dynamo=True, dynamic_shapes=shapes)
+    graph = onnx.load(path).graph
+    assert sum(n.op_type == "GridSample" for n in graph.node) == (1 if dynamic else 3)
+    session = ort.InferenceSession(str(path), providers=["CPUExecutionProvider"])
+    test = torch.randn(1, 10, 8, 7, generator=gen) if dynamic else x
+    got = session.run(None, {session.get_inputs()[0].name: test.numpy()})[0]
+    torch.testing.assert_close(torch.from_numpy(got), model(test), rtol=1e-5, atol=1e-5)
+
+
 @pytest.mark.gpu
 def test_cuda_local_correlation_chunks(monkeypatch: pytest.MonkeyPatch) -> None:
     if not torch.cuda.is_available():

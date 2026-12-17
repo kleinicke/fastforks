@@ -23,6 +23,7 @@ import torch.nn.functional as F
 from fastforks._core.checkpoint import check_fits
 from fastforks._core.mlx_cast import to_float32, to_run_dtype
 from fastforks._core.patch import override
+from fastforks._core.tracing import fixed_onnx_shape
 from fastforks._core.upload import retain_for_cuda_graph
 from fastforks.flow._runner import Forward, Runner, encoded_pairs
 from fastforks.kernels import fastbb, flow_upsample, gmflow, gmflow_match, raft_flow
@@ -51,8 +52,20 @@ if TYPE_CHECKING:
     from .net.reg_refine import BasicUpdateBlock
 
 
+_EXPORT_SCORES = 256 << 20  # fixed: bound each global ONNX score matrix to 256 MiB
+
+
 def attend(query: torch.Tensor, key: torch.Tensor, value: torch.Tensor) -> torch.Tensor:
     """`softmax(query @ key^T / sqrt(C)) @ value` for `[B, N, C]`, `[B, M, C]`, `[B, M, V]` (no `[N, M]` matrix)."""
+    # TensorRT materializes the full score matrix for the two-channel values of global matching and
+    # propagation. Each query sees all keys, so the softmax stays intact when we split the queries.
+    if fixed_onnx_shape(*query.shape, key.shape[1]):
+        rows = max(1, _EXPORT_SCORES // (query.shape[0] * key.shape[1] * query.element_size()))
+        rows = rows // 128 * 128 or rows  # keep large GEMMs aligned
+        if query.shape[1] > rows:
+            kt = key.transpose(1, 2)
+            scale = query.shape[-1] ** 0.5
+            return torch.cat([((q @ kt) / scale).softmax(-1) @ value for q in query.split(rows, dim=1)], dim=1)
     return sdpa(query, key, value)
 
 

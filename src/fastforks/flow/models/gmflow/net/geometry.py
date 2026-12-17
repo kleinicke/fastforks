@@ -36,6 +36,11 @@ def generate_window_grid(h_min, h_max, w_min, w_max, len_h, len_w, device=None):
 
 def normalize_coords(coords, h, w):
     # coords: [B, H, W, 2]
+    # fastforks: torch.Tensor([w, h]) freezes symbolic sizes at the example resolution in ONNX.
+    if not (isinstance(h, int) and isinstance(w, int)):
+        x, y = coords.unbind(-1)
+        cx, cy = (w - 1) / 2., (h - 1) / 2.
+        return torch.stack(((x - cx) / cx, (y - cy) / cy), dim=-1)
     c = to_device(torch.Tensor([(w - 1) / 2., (h - 1) / 2.]).float(), coords.device)  # fastforks: to_device (graph-capturable)
     return (coords - c) / c  # [-1, 1]
 
