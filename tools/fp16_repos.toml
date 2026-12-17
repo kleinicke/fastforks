@@ -778,3 +778,25 @@ licence = "Apache-2.0"
 source = "0ecb49f1ab0b18cc2f18446b8100442cec88bd99dd53779ad5a7f8c71aa08506"
 keep = ["head."]
 file = { "vitpose-plus-huge-fp16.safetensors" = "174f30006b266ead4a521f93e63c29ba1630a0ee18054604f38de4f95f1d1da2" }
+
+[hgnetv2-b0-ssld-stage2-ft-in1k-fp16]
+revision = "5790527b33c9836e287961b93f2f40a53b93eb6a"
+licence = "Apache-2.0"
+source = "a84094d2a9edc77106d797ee48ed41a806123f5ca786b32388f344577da0d150"
+folded = 42
+file = { "hgnetv2_b0.ssld_stage2_ft_in1k-fp16.safetensors" = "57be7621678c0796c59efd1b3a47e0b945466f0a2a19d6745a6004f9ac6a87a2" }
+
+[hgnetv2-b1-ssld-stage2-ft-in1k-fp16]
+revision = "5cd16c81bdf5a6e8468abf7fccbf554df84e6c43"
+licence = "Apache-2.0"
+source = "4a9d49b24bcab4d76136c5468ba9c982962cad85dda3efae4484446592331957"
+folded = 42
+file = { "hgnetv2_b1.ssld_stage2_ft_in1k-fp16.safetensors" = "7d1b829d01f736253297177dd502f85f4c87f55339fea3d6405b9161b8dbed3f" }
+
+[dfine-n-coco-fp16]
+revision = "ad9d2096d482c612bb47059754c5aa433e51ede3"
+licence = "Apache-2.0"
+source = "19e06bdc873da819920a8d373b879721a5b9759d822f8213220bb09abbdab58b"
+keep = ["model.encoder.fpn_blocks.0.csp_rep1.bottlenecks.", "model.encoder.fpn_blocks.0.csp_rep2.bottlenecks.", "model.encoder.pan_blocks.0.csp_rep1.bottlenecks.", "model.encoder.pan_blocks.0.csp_rep2.bottlenecks."]
+folded = 79
+file = { "dfine-n-coco-fp16.safetensors" = "4bf3ec51dde64af18e267d76dc7a7bf23e1fe0f7f93f37d08ef902c669c692bc" }

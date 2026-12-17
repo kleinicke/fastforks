@@ -82,7 +82,7 @@ venue = "arXiv"
 id = "dfine-n-coco"
 revision = 1
 params = { stem = [16, 16], mid = [16, 32, 64, 128], out = [64, 256, 512, 1024], blocks = [1, 1, 2, 1], layers = 3, lab = true, levels = 2, enc_dim = 128, dec_dim = 128, enc_ffn = 512, dec_ffn = 512, csp_blocks = 2, expansion = 0.34, dec_layers = 3, points = [6, 6] }
-weights = [{ name = "dfine-nano-coco.safetensors", size = 15278996, sha256 = "19e06bdc873da819920a8d373b879721a5b9759d822f8213220bb09abbdab58b", url = "https://huggingface.co/ustc-community/dfine-nano-coco/resolve/066438d3d8f0da137a37b38fdf3368fd4afceced/model.safetensors" }]
+weights = [{ name = "dfine-nano-coco.safetensors", size = 15278996, sha256 = "19e06bdc873da819920a8d373b879721a5b9759d822f8213220bb09abbdab58b", url = "https://huggingface.co/ustc-community/dfine-nano-coco/resolve/066438d3d8f0da137a37b38fdf3368fd4afceced/model.safetensors", fp16 = { name = "dfine-n-coco-fp16.safetensors", size = 7715732, sha256 = "4bf3ec51dde64af18e267d76dc7a7bf23e1fe0f7f93f37d08ef902c669c692bc", url = "https://huggingface.co/fastforks/dfine-n-coco-fp16/resolve/ad9d2096d482c612bb47059754c5aa433e51ede3/dfine-n-coco-fp16.safetensors" } }]
 
 [[variants]]
 id = "dfine-s-coco"
