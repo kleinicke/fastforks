@@ -43,8 +43,10 @@ def inverse_sigmoid(x: torch.Tensor, eps: float = 1e-3) -> torch.Tensor:
 
 def cxcywh_to_xyxy(b: torch.Tensor) -> torch.Tensor:
     """Boxes `(cx, cy, w, h)` -> `(x0, y0, x1, y1)`."""
-    cx, cy, w, h = b.unbind(-1)
-    return torch.stack([cx - 0.5 * w, cy - 0.5 * h, cx + 0.5 * w, cy + 0.5 * h], dim=-1)
+    # fastforks: compute the two half-extents together and reuse them for both corners.
+    center, extent = b.split(2, dim=-1)
+    half = extent * 0.5
+    return torch.cat((center - half, center + half), dim=-1)
 
 
 def grid_position_encoding(h: int, w: int, device: torch.device | None = None) -> torch.Tensor:
@@ -674,16 +676,21 @@ class DetrDecoder(nn.Module):
         """Per-axis learned box biases before the addition over the 2-D grid."""
         xyxy = cxcywh_to_xyxy(ref)
         ch = torch.arange(0, h, device=ref.device, dtype=ref.dtype) / h
-        cw = torch.arange(0, w, device=ref.device, dtype=ref.dtype) / w
-        dy = ch.view(1, 1, -1, 1) - xyxy[..., None, 1:4:2]  # [B, Q, h, 2]
-        dx = cw.view(1, 1, -1, 1) - xyxy[..., None, 0:3:2]
 
         def log(d: torch.Tensor) -> torch.Tensor:
             d = d * 8
             return torch.sign(d) * torch.log2(torch.abs(d) + 1.0) / math.log2(8)
 
-        ey = self.box_rpb_embed_y(log(dy)).permute(0, 3, 1, 2)  # [B, heads, Q, h]
-        ex = self.box_rpb_embed_x(log(dx)).permute(0, 3, 1, 2)
+        if h == w:
+            # fastforks: both axes share the same grid. Keep contiguous [B, Q, h, 2] inputs to the two MLPs.
+            bounds = xyxy.unflatten(-1, (2, 2)).movedim(-1, 0).contiguous()
+            dx, dy = log(ch[:, None] - bounds[..., None, :]).unbind(0)
+        else:
+            cw = torch.arange(0, w, device=ref.device, dtype=ref.dtype) / w
+            dy = log(ch[:, None] - xyxy[..., None, 1:4:2])
+            dx = log(cw[:, None] - xyxy[..., None, 0:3:2])
+        ey = self.box_rpb_embed_y(dy).permute(0, 3, 1, 2)  # [B, heads, Q, h]
+        ex = self.box_rpb_embed_x(dx).permute(0, 3, 1, 2)
         return ex, ey
 
     def rpb(self, ref: torch.Tensor, h: int, w: int) -> torch.Tensor:
@@ -695,7 +702,9 @@ class DetrDecoder(nn.Module):
         b, q, _ = ref.shape
         dt = self.layers[0].vision_cross_attn.q_proj.weight.dtype
         ex, ey = self.rpb_axes(ref, h, w)
-        m = torch.zeros(b, ey.shape[1], 1 + q, h * w, device=ref.device, dtype=dt)  # dense: SDPA's fused kernels
+        # fastforks: only the presence token needs zeros. The broadcast below writes all other rows.
+        m = torch.empty(b, ey.shape[1], 1 + q, h * w, device=ref.device, dtype=dt)
+        m[:, :, 0].zero_()
         dst = m[:, :, 1:].unflatten(-1, (h, w))
         if m.device.type == "mps" and dt != ey.dtype:  # Metal has no float32 -> float16 add into `out`
             dst.copy_(ey[..., None] + ex[..., None, :])

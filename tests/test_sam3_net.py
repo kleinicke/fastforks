@@ -52,3 +52,26 @@ def test_exemplars_preserve_axis_order_labels_and_padding():
             assert torch.equal(ex.valid, (torch.arange(BOX_BUCKET) < 2).float()[None])
         else:
             assert ex.valid is None
+
+
+@torch.inference_mode()
+def test_box_bias_matches_independent_axes():
+    torch.manual_seed(7)
+    decoder = sam3.DetrDecoder(depth=1, queries=7)
+    ref = torch.rand(2, 7, 4)
+    cx, cy, width, height = ref.unbind(-1)
+
+    def distances(center, extent, size):
+        edges = torch.stack((center - 0.5 * extent, center + 0.5 * extent), dim=-1)
+        delta = (torch.arange(size)[:, None] / size - edges[..., None, :]) * 8
+        return delta.sign() * (delta.abs() + 1).log2() / 3
+
+    for h, w in ((1, 1), (8, 8), (9, 13), (72, 72)):
+        ex = decoder.box_rpb_embed_x(distances(cx, width, w)).permute(0, 3, 1, 2)
+        ey = decoder.box_rpb_embed_y(distances(cy, height, h)).permute(0, 3, 1, 2)
+        expected = (ey[..., None] + ex[..., None, :]).flatten(-2)
+        for dtype in (torch.float32, torch.float16):
+            decoder.layers[0].vision_cross_attn.to(dtype)
+            bias = decoder.rpb(ref, h, w)
+            assert not bias[:, :, 0].count_nonzero()
+            torch.testing.assert_close(bias[:, :, 1:], expected.to(dtype), rtol=0, atol=0)
