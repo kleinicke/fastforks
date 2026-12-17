@@ -12,7 +12,7 @@ modules with upstream's parameter names: `ResNetFPN` and `BasicUpdateBlock` (SEA
 from __future__ import annotations
 
 import math
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 import torch
 import torch.nn.functional as F
@@ -21,6 +21,7 @@ from torch import nn
 from fastforks._core.memory import fits_free_memory
 from fastforks._core.sampling import grid_sample
 from fastforks._core.tracing import in_onnx_export
+from fastforks.shared.bn_fold import fold_bn
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -118,7 +119,7 @@ def _window_grid(xy: torch.Tensor, radius: int, size: tuple[int, int]) -> torch.
 
 def _volume_windows(volume: torch.Tensor, xy: torch.Tensor, radius: int) -> torch.Tensor:
     """The windows around `xy` `[B, n, 2]` in one level's volume `[B n, 1, h_l, w_l]` -> `[B n, 1, 1, k]`."""
-    grid = _window_grid(xy, radius, volume.shape[-2:]).flatten(0, 1)[:, None]
+    grid = _window_grid(xy, radius, (volume.shape[-2], volume.shape[-1])).flatten(0, 1)[:, None]
     return grid_sample(volume, grid, align_corners=True)
 
 
@@ -294,6 +295,20 @@ class ResNetFPN(nn.Module):
         """`[B, cin, H, W]` -> `[B, cout, H / 8, W / 8]`."""
         x = self.relu(self.bn1(self.conv1(x)))
         return self.final_conv(self.layer3(self.layer2(self.layer1(x))))
+
+
+def fold_resnet_batchnorms(net: nn.Module, **arith: Any) -> None:  # noqa: ANN401 - fold_bn arithmetic options
+    """Fold the ResNetFPN stems and residual blocks before rounding their convolution weights to FP16."""
+    for block in net.modules():
+        if isinstance(block, (ResNetFPN, BasicBlock)):
+            fold_bn(block.conv1, block.bn1, **arith)
+            block.set_submodule("bn1", nn.Identity())
+        if isinstance(block, BasicBlock):
+            fold_bn(block.conv2, block.bn2, **arith)
+            block.set_submodule("bn2", nn.Identity())
+            if block.downsample is not None:
+                fold_bn(block.downsample.get_submodule("0"), block.bn3, **arith)
+                block.set_submodule("bn3", nn.Identity())
 
 
 class LayerNorm(nn.Module):

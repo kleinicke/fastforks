@@ -230,7 +230,7 @@ class Portable(_Scaled):
                 override(block, _refine_in_rows)
             # channels-last weights: cuDNN's fp16 kernels skip the NCHW<->NHWC conversion around each conv
             # (375x1242 99.0 -> 84.0 ms, peak 695 -> 488 MB RTX 5060 Ti, Windows); float32 stays NCHW
-            self.net.to(memory_format=torch.channels_last)
+            half_weights(self.net)  # reuse the autocast weights in the encoders and recurrent updates
 
     def _flow(self, image1: torch.Tensor, image2: torch.Tensor) -> torch.Tensor:
         pixels = image1.shape[-2] * image1.shape[-1] // 256  # of the 1/16 features
@@ -323,7 +323,6 @@ class Kernels(Portable):
     def __init__(self, ctx: Context) -> None:
         """Build the network and bind the lookup kernel."""
         super().__init__(ctx)
-        half_weights(self.net)  # the encoders and each recurrent update reuse the autocast weights
         _FUSED[:] = [dpt_fused.load(ctx.device)]
         _FS[:] = [fs.load(ctx.device)]
         cudnn_hacc.load(ctx.device)

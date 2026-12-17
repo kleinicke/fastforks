@@ -11,18 +11,17 @@ import torch.nn.functional as F
 from fastforks._core.checkpoint import check_fits
 from fastforks._core.half import half_weights
 from fastforks._core.patch import override
-from fastforks.flow._raft import BasicBlock, BasicUpdateBlock, ConvNextBlock, ResNetFPN
+from fastforks.flow._raft import BasicBlock, BasicUpdateBlock, ConvNextBlock, fold_resnet_batchnorms
 from fastforks.flow._runner import Forward, Runner
 from fastforks.kernels import cudnn_hacc, dpt_fused, dw_conv, flow_upsample, flowseek_corr, raft_flow
 from fastforks.shared import cnn_kernels, mlx_wrap
-from fastforks.shared.cnn_kernels import fold_bn
 from fastforks.shared.depth_anything_v2 import sdpa_attention, use_fast_vit
 
 from .net import FlowSeek
 from .params import Params
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterable
 
     from fastforks._core.kernels import CubinModule
     from fastforks.flow._runner import Context
@@ -54,7 +53,11 @@ class Portable(Runner):
         if ctx.device.type == "cuda" and self.net.fp16:
             # channels-last weights: cuDNN's fp16 kernels skip the NCHW<->NHWC conversion around each conv
             # (375x1242 85.3 -> 77.8 ms, peak 688 -> 629 MB RTX 5060 Ti, Windows); float32 stays NCHW
-            self.net.to(memory_format=torch.channels_last)
+            if ctx.mode == "portable":
+                half_weights(self.net)
+            else:
+                # The kernels runner needs FP32 weights until it has folded the motion encoder's BatchNorms.
+                self.net.to(memory_format=torch.channels_last)
             # fp16 resize of the DPT feature to the image size: no fp32 full-resolution map and cast (1080x1920
             # 166.1 -> 161.9 ms, peak 939 -> 602 MB over resident, kernels, RTX 5060 Ti; results/kgap_trt/flowseek_epi)
             self.net.half_resize = True
@@ -102,7 +105,7 @@ def _refine_fused(block: ConvNextBlock, image: torch.Tensor) -> torch.Tensor:
     are one launch.
     """
     f = _FUSED[0]
-    ln_w, ln_b, gamma, w_rsc = block._fused  # noqa: SLF001 - fp16 LayerNorm parameters, fp32 layer scale, [7, 7, C]
+    ln_w, ln_b, gamma, w_rsc = block.__dict__["_fused"]
     x = image if image.dtype == torch.float16 else image.half()
     x = x.contiguous(memory_format=torch.channels_last)
     b, c, h, w = x.shape
@@ -194,28 +197,13 @@ def _use_fvm(net: torch.nn.Module, device: torch.device, *, cutlass: bool) -> No
     override(cast("torch.nn.Module", net.merge_head), _fvm_merge_head)
 
 
-def _fold_batchnorms(net: torch.nn.Module) -> None:
-    """Fold each ResNet BatchNorm of the motion-basis encoder into the convolution before it (the `bn` is then gone)."""
-    for m in net.modules():
-        if isinstance(m, ResNetFPN):
-            fold_bn(m.conv1, m.bn1)
-            m.bn1 = torch.nn.Identity()
-        elif isinstance(m, BasicBlock):
-            fold_bn(m.conv1, m.bn1)
-            fold_bn(m.conv2, m.bn2)
-            m.bn1 = m.bn2 = torch.nn.Identity()
-            if m.downsample is not None:
-                fold_bn(m.downsample[0], m.bn3)
-                m.bn3 = torch.nn.Identity()
-
-
 class Kernels(Portable):
     """Portable FP16 network with native-width on-demand correlation and fused convex flow upsampling."""
 
     def __init__(self, ctx: Context) -> None:
         """Build the network and load the CUDA correlation kernel."""
         super().__init__(ctx)
-        _fold_batchnorms(self.net)
+        fold_resnet_batchnorms(self.net)
         for m in self.net.modules():
             if isinstance(m, BasicBlock):
                 override(m, _basic_block)
@@ -233,11 +221,11 @@ class Kernels(Portable):
             use_fast_vit(self.net.dav2.pretrained, fused=_FUSED[0])
         if "dw_conv" in libs:  # 7 x 7 depthwise conv + LayerNorm in one launch (results/kgap_trt/flowseek_dwln)
             dw_conv.load(ctx.device)
-        for block in self.net.update_block.refine:
+        for block in cast("Iterable[ConvNextBlock]", self.net.update_block.refine):
             if block.pwconv1.in_features % 8 == 0 and block.pwconv1.out_features % 8 == 0:
                 dw = block.dwconv.weight.detach()
                 fits = "dw_conv" in libs and dw.shape[0] in dw_conv.LN_CHANNELS and block.dwconv.bias is not None
-                block._fused = (  # noqa: SLF001
+                block.__dict__["_fused"] = (
                     block.norm.weight.detach().half(),
                     block.norm.bias.detach().half(),
                     block.gamma.detach().float().contiguous(),
