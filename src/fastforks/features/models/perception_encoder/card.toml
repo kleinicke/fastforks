@@ -68,7 +68,7 @@ venue = "NeurIPS 2025"
 id = "pe-core-t16-384"
 revision = 1
 params = { arch = "vit_pe_core_tiny_patch16_384.fb" }
-weights = [{ name = "vit_pe_core_tiny_patch16_384.fb.safetensors", size = 24579144, sha256 = "d97f3436c9bf0cf067d92954d868012df87b74d438d153e386a4d2295166c253", url = "https://huggingface.co/timm/vit_pe_core_tiny_patch16_384.fb/resolve/29e4ebb6cc0502b84ba432add45499f4ffa44238/model.safetensors" }]
+weights = [{ name = "vit_pe_core_tiny_patch16_384.fb.safetensors", size = 24579144, sha256 = "d97f3436c9bf0cf067d92954d868012df87b74d438d153e386a4d2295166c253", url = "https://huggingface.co/timm/vit_pe_core_tiny_patch16_384.fb/resolve/29e4ebb6cc0502b84ba432add45499f4ffa44238/model.safetensors", fp16 = { name = "pe-core-t16-384-fp16.safetensors", size = 12585336, sha256 = "f7e111343b28bd3e8a9a6081ae0bb5c9a2b8dc9d48545bcc399cc28ad3383649", url = "https://huggingface.co/fastforks/pe-core-t16-384-fp16/resolve/59cd0b285ae1381d7359719b169aa747e985b865/pe-core-t16-384-fp16.safetensors" } }]
 
 [[variants]]
 id = "pe-core-s16-384"
@@ -100,7 +100,7 @@ weights = [{ name = "vit_pe_core_gigantic_patch14_448.fb.safetensors", size = 75
 id = "pe-spatial-t16-512"
 revision = 1
 params = { arch = "vit_pe_spatial_tiny_patch16_512.fb" }
-weights = [{ name = "vit_pe_spatial_tiny_patch16_512.fb.safetensors", size = 22746240, sha256 = "7242055f36d8973c569cfdd1c26ebdef0f4c00e8e4acdad1a7ffc6e94fa8043a", url = "https://huggingface.co/timm/vit_pe_spatial_tiny_patch16_512.fb/resolve/2531addff69b565668fc6f2065a1c222cf1d431b/model.safetensors" }]
+weights = [{ name = "vit_pe_spatial_tiny_patch16_512.fb.safetensors", size = 22746240, sha256 = "7242055f36d8973c569cfdd1c26ebdef0f4c00e8e4acdad1a7ffc6e94fa8043a", url = "https://huggingface.co/timm/vit_pe_spatial_tiny_patch16_512.fb/resolve/2531addff69b565668fc6f2065a1c222cf1d431b/model.safetensors", fp16 = { name = "pe-spatial-t16-512-fp16.safetensors", size = 11834208, sha256 = "604e48cc267b62cc8979f323978dd527fbcdf90c42102f6fdb2a92d87f4a3600", url = "https://huggingface.co/fastforks/pe-spatial-t16-512-fp16/resolve/be75e9ff0d0e0b1397a5aa229b1581e21bf21d96/pe-spatial-t16-512-fp16.safetensors" } }]
 
 [[variants]]
 id = "pe-spatial-s16-512"

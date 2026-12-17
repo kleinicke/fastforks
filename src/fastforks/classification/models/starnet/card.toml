@@ -55,7 +55,7 @@ venue = "CVPR 2024"
 id = "starnet_s1.in1k"
 default_tag = true
 revision = 1
-weights = [{ name = "starnet_s1.in1k.safetensors", size = 11536912, sha256 = "314e10df155cf83fc10ba60a936139c99dd21398a3ac44ab9d80933c402aaccd", url = "https://huggingface.co/timm/starnet_s1.in1k/resolve/e3fbe6d1e24b6293fa6e7b897f380bd62f77e01f/model.safetensors" }]
+weights = [{ name = "starnet_s1.in1k.safetensors", size = 11536912, sha256 = "314e10df155cf83fc10ba60a936139c99dd21398a3ac44ab9d80933c402aaccd", url = "https://huggingface.co/timm/starnet_s1.in1k/resolve/e3fbe6d1e24b6293fa6e7b897f380bd62f77e01f/model.safetensors", fp16 = { name = "starnet_s1.in1k-fp16.safetensors", size = 5782560, sha256 = "6f1d841d659b5c73c46669de84393b704dec5c4d65feac91e43d64fb9d4b2aa4", url = "https://huggingface.co/fastforks/starnet-s1-in1k-fp16/resolve/292f354a8f6273b3774a2f9724668a02302dc983/starnet_s1.in1k-fp16.safetensors" } }]
 params = { arch = "starnet_s1.in1k" }
 licence = { evidence = "https://huggingface.co/timm/starnet_s1.in1k/blob/e3fbe6d1e24b6293fa6e7b897f380bd62f77e01f/README.md" }
 
@@ -63,7 +63,7 @@ licence = { evidence = "https://huggingface.co/timm/starnet_s1.in1k/blob/e3fbe6d
 id = "starnet_s2.in1k"
 default_tag = true
 revision = 1
-weights = [{ name = "starnet_s2.in1k.safetensors", size = 14781792, sha256 = "dc73c27d1b714e2642fa78343a31f1d98e2013bd26d598b916394bfc0ea15999", url = "https://huggingface.co/timm/starnet_s2.in1k/resolve/7d4c84c067b9fea3fb81df22ea2cbb929dda37a0/model.safetensors" }]
+weights = [{ name = "starnet_s2.in1k.safetensors", size = 14781792, sha256 = "dc73c27d1b714e2642fa78343a31f1d98e2013bd26d598b916394bfc0ea15999", url = "https://huggingface.co/timm/starnet_s2.in1k/resolve/7d4c84c067b9fea3fb81df22ea2cbb929dda37a0/model.safetensors", fp16 = { name = "starnet_s2.in1k-fp16.safetensors", size = 7403536, sha256 = "18c65b8b4393fff7b8a614f6b5fcdc83fb4e6cc2a939d0ab2b89d2fbf8a33675", url = "https://huggingface.co/fastforks/starnet-s2-in1k-fp16/resolve/759982ad9fe50e8deb560ba1e4da313b63d520e1/starnet_s2.in1k-fp16.safetensors" } }]
 params = { arch = "starnet_s2.in1k" }
 licence = { evidence = "https://huggingface.co/timm/starnet_s2.in1k/blob/7d4c84c067b9fea3fb81df22ea2cbb929dda37a0/README.md" }
 
@@ -71,7 +71,7 @@ licence = { evidence = "https://huggingface.co/timm/starnet_s2.in1k/blob/7d4c84c
 id = "starnet_s3.in1k"
 default_tag = true
 revision = 1
-weights = [{ name = "starnet_s3.in1k.safetensors", size = 23079216, sha256 = "7fbdee07ac6b324626b0998361fc194b565529beec8fe61bc0b1039954af0cec", url = "https://huggingface.co/timm/starnet_s3.in1k/resolve/07426414963bc86c5df39e253c3bbcb7935168cf/model.safetensors" }]
+weights = [{ name = "starnet_s3.in1k.safetensors", size = 23079216, sha256 = "7fbdee07ac6b324626b0998361fc194b565529beec8fe61bc0b1039954af0cec", url = "https://huggingface.co/timm/starnet_s3.in1k/resolve/07426414963bc86c5df39e253c3bbcb7935168cf/model.safetensors", fp16 = { name = "starnet_s3.in1k-fp16.safetensors", size = 11558208, sha256 = "97014f28f3709d0d02a662db9f10b116c9eb2e80133504842e80038680072acb", url = "https://huggingface.co/fastforks/starnet-s3-in1k-fp16/resolve/267535ee71254d4734d759351b532bcc8aba6492/starnet_s3.in1k-fp16.safetensors" } }]
 params = { arch = "starnet_s3.in1k" }
 licence = { evidence = "https://huggingface.co/timm/starnet_s3.in1k/blob/07426414963bc86c5df39e253c3bbcb7935168cf/README.md" }
 
@@ -79,6 +79,6 @@ licence = { evidence = "https://huggingface.co/timm/starnet_s3.in1k/blob/0742641
 id = "starnet_s4.in1k"
 default_tag = true
 revision = 1
-weights = [{ name = "starnet_s4.in1k.safetensors", size = 30034224, sha256 = "6d75002d5e77457c6a2fb5cbfe6d32f3504fbe8085792e8b701448a246b65911", url = "https://huggingface.co/timm/starnet_s4.in1k/resolve/58d1fd51e6737653446cef5ac3bc75328a88ef65/model.safetensors" }]
+weights = [{ name = "starnet_s4.in1k.safetensors", size = 30034224, sha256 = "6d75002d5e77457c6a2fb5cbfe6d32f3504fbe8085792e8b701448a246b65911", url = "https://huggingface.co/timm/starnet_s4.in1k/resolve/58d1fd51e6737653446cef5ac3bc75328a88ef65/model.safetensors", fp16 = { name = "starnet_s4.in1k-fp16.safetensors", size = 15042568, sha256 = "b3f87beca2b6f6fecffa307a51564a22c8187f4f889913105b63b84595deb63b", url = "https://huggingface.co/fastforks/starnet-s4-in1k-fp16/resolve/64eefd959c20c468994598635d04b98e8a071fdb/starnet_s4.in1k-fp16.safetensors" } }]
 params = { arch = "starnet_s4.in1k" }
 licence = { evidence = "https://huggingface.co/timm/starnet_s4.in1k/blob/58d1fd51e6737653446cef5ac3bc75328a88ef65/README.md" }

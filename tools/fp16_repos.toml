@@ -842,3 +842,64 @@ revision = "f534e3873bd3ca87dd91e3c9d6483e474571c6e9"
 licence = "MIT"
 source = "c5d8c5ec47726ea2f4fd2b60954972ffe9d765f2c166812ffc2b1d61eef02cb8"
 file = { "swin_base_patch4_window7_224.ms_in22k_ft_in1k-fp16.safetensors" = "1d130bdd8ec5d7419d594148eaa5191c0fd01d1ede72af1509f0ea3ace386607" }
+
+[mobilenetv1-100-ra4-e3600-r224-in1k-fp16]
+revision = "5307c8be9b0db523b1811f9f4dba7afec51d31b7"
+licence = "Apache-2.0"
+source = "15c2f1411deb8e0533acbb41fe9523062f80d444d0393e7ad2b429f41378efc3"
+folded = 27
+file = { "mobilenetv1_100.ra4_e3600_r224_in1k-fp16.safetensors" = "cb7c48ad13372119234fdd6ad33776983283de593194d43b02147c3132ca3e98" }
+
+[mobilenetv4-conv-medium-e500-r256-in1k-fp16]
+revision = "48a00d5ecf5f116c92fbec25421a7152cfbe6c3a"
+licence = "Apache-2.0"
+source = "35ca23dc46c0075d9acdcab06d30e5395c4d97e422d8cb5e5e627823aeb7c1fa"
+folded = 77
+file = { "mobilenetv4_conv_medium.e500_r256_in1k-fp16.safetensors" = "be0586f6941569396d01fb7e6cd5f2588bc5663a8ee147090e241062e85ded30" }
+
+[starnet-s1-in1k-fp16]
+revision = "292f354a8f6273b3774a2f9724668a02302dc983"
+licence = "Apache-2.0"
+source = "314e10df155cf83fc10ba60a936139c99dd21398a3ac44ab9d80933c402aaccd"
+folded = 35
+file = { "starnet_s1.in1k-fp16.safetensors" = "6f1d841d659b5c73c46669de84393b704dec5c4d65feac91e43d64fb9d4b2aa4" }
+
+[starnet-s2-in1k-fp16]
+revision = "759982ad9fe50e8deb560ba1e4da313b63d520e1"
+licence = "Apache-2.0"
+source = "dc73c27d1b714e2642fa78343a31f1d98e2013bd26d598b916394bfc0ea15999"
+folded = 27
+file = { "starnet_s2.in1k-fp16.safetensors" = "18c65b8b4393fff7b8a614f6b5fcdc83fb4e6cc2a939d0ab2b89d2fbf8a33675" }
+
+[starnet-s3-in1k-fp16]
+revision = "267535ee71254d4734d759351b532bcc8aba6492"
+licence = "Apache-2.0"
+source = "7fbdee07ac6b324626b0998361fc194b565529beec8fe61bc0b1039954af0cec"
+folded = 37
+file = { "starnet_s3.in1k-fp16.safetensors" = "97014f28f3709d0d02a662db9f10b116c9eb2e80133504842e80038680072acb" }
+
+[starnet-s4-in1k-fp16]
+revision = "64eefd959c20c468994598635d04b98e8a071fdb"
+licence = "Apache-2.0"
+source = "6d75002d5e77457c6a2fb5cbfe6d32f3504fbe8085792e8b701448a246b65911"
+folded = 51
+file = { "starnet_s4.in1k-fp16.safetensors" = "b3f87beca2b6f6fecffa307a51564a22c8187f4f889913105b63b84595deb63b" }
+
+[tiny-vit-5m-224-dist-in22k-ft-in1k-fp16]
+revision = "598f05dfa1c4965c0d7c36d2fd90d6c8a15ed1cf"
+licence = "Apache-2.0"
+source = "6887cbcb87b340515b477b1582bdada6a7cafff15720dd1a9c102b3aaa579c82"
+keep = ["head.", "patch_embed.", "stages.0.", "stages.1.blocks.0.local_conv.", "stages.1.blocks.1.local_conv.", "stages.1.downsample.", "stages.2.blocks.0.local_conv.", "stages.2.blocks.1.local_conv.", "stages.2.blocks.2.local_conv.", "stages.2.blocks.3.local_conv.", "stages.2.blocks.4.local_conv.", "stages.2.blocks.5.local_conv.", "stages.2.downsample.", "stages.3.blocks.0.local_conv.", "stages.3.blocks.1.local_conv.", "stages.3.downsample."]
+file = { "tiny_vit_5m_224.dist_in22k_ft_in1k-fp16.safetensors" = "dac9e77cf7a6a3969120c299445efa21c091b253468508cee2a5a78bf8bc2792" }
+
+[pe-core-t16-384-fp16]
+revision = "59cd0b285ae1381d7359719b169aa747e985b865"
+licence = "Apache-2.0"
+source = "d97f3436c9bf0cf067d92954d868012df87b74d438d153e386a4d2295166c253"
+file = { "pe-core-t16-384-fp16.safetensors" = "f7e111343b28bd3e8a9a6081ae0bb5c9a2b8dc9d48545bcc399cc28ad3383649" }
+
+[pe-spatial-t16-512-fp16]
+revision = "be75e9ff0d0e0b1397a5aa229b1581e21bf21d96"
+licence = "Apache-2.0"
+source = "7242055f36d8973c569cfdd1c26ebdef0f4c00e8e4acdad1a7ffc6e94fa8043a"
+file = { "pe-spatial-t16-512-fp16.safetensors" = "604e48cc267b62cc8979f323978dd527fbcdf90c42102f6fdb2a92d87f4a3600" }
