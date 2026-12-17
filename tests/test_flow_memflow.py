@@ -123,6 +123,18 @@ def test_pcblock_fused_is_the_block(kernels: tuple[int, ...]) -> None:
         torch.testing.assert_close(_pcblock(block, x), block(x), rtol=0, atol=1e-12)
 
 
+@pytest.mark.gpu
+def test_pcblock_float32_skips_half_depthwise() -> None:
+    """A channels-last tensor alone does not qualify for the CUDA half kernel."""
+    if not torch.cuda.is_available():
+        pytest.skip("no CUDA")
+    torch.manual_seed(0)
+    block = PCBlock(6, 5, (1, 7)).cuda()
+    x = torch.randn(2, 6, 9, 11, device="cuda").contiguous(memory_format=torch.channels_last)
+    with torch.no_grad():
+        torch.testing.assert_close(_pcblock(block, x), block(x), rtol=1e-5, atol=1e-6)
+
+
 def test_fft_size_has_only_small_factors() -> None:
     assert [_fft_size(n) for n in (149, 254, 256, 7)] == [150, 256, 256, 8]
 

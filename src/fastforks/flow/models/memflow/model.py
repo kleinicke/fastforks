@@ -274,8 +274,8 @@ def _pcblock(m: PCBlock, x: torch.Tensor) -> torch.Tensor:
     x = _gelu_residual(conv2, x, torch.ops.aten.gelu_(conv1(x)), channels_last=channels_last)
     for module in m.conv_list:
         conv = cast("torch.nn.Conv2d", module)
-        if conv.kernel_size == (7, 7):
-            x = dw_conv.dwconv(x, _dw_taps(conv), cast("torch.Tensor", conv.bias).detach(), (1, 1), (3, 3), act=_GELU)
+        if conv.kernel_size == (7, 7) and x.is_cuda and dw_conv.supported(x, taps := _dw_taps(conv), (1, 1), (3, 3)):
+            x = dw_conv.dwconv(x, taps, cast("torch.Tensor", conv.bias).detach(), (1, 1), (3, 3), act=_GELU)
             continue
         if "_tile" in conv.__dict__:
             x = dw_conv.dwconv_tile(x, _dw_taps(conv), cast("torch.Tensor", conv.bias).detach(), act=_GELU)
