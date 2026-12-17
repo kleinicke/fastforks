@@ -43,10 +43,10 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`marigold-v2-depth`](#marigold_v2) | yes | 0.0386 | 3805 | 1838 |
 | [`metric3d-vit-large`](#metric3d) | no | 0.0546 | 90.8 | 1406 |
 | [`midas-dpt-beit-large-512`](#midas) | yes | 0.0487 | 50.2, 6.6x | 1100, 0.38x |
-| [`moge-2-vitb-normal`](#moge) | yes | 0.0404 | 35.8 | 992 |
-| [`moge-2-vitl-normal`](#moge) | yes | 0.0357 | 70.8, 2.4x | 1456, 0.6x |
-| [`moge-2-vits-normal`](#moge) | yes | 0.0484 | 26.9 | 860 |
-| [`moge-3-vitl`](#moge) | yes | 0.0356 | 139 | 1548 |
+| [`moge-2-vitb-normal`](#moge) | no | 0.0404 | 35.8 | 992 |
+| [`moge-2-vitl-normal`](#moge) | no | 0.0357 | 70.8, 2.4x | 1456, 0.6x |
+| [`moge-2-vits-normal`](#moge) | no | 0.0484 | 26.9 | 860 |
+| [`moge-3-vitl`](#moge) | no | 0.0356 | 139 | 1548 |
 | [`omni-dc`](#omni_dc) | no | – | 320, 2.7x | 4138, 0.61x |
 | [`pointdit-b-512`](#pointdit) | yes | 0.0453 | 18.4 | 520 |
 | [`pointdit-l-512`](#pointdit) | yes | 0.0410 | 56.3 | 1608 |
@@ -971,7 +971,7 @@ CPU, float32: max |diff| <= 0.02 vs the original. GPU, float16 (the default), po
 
 Microsoft's MoGe: depth, 3D points, normals and focal length from one image.
 
-Commercial use: yes.
+Commercial use: **no** (weights: CC-BY-NC-SA-4.0).
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
@@ -984,9 +984,10 @@ Commercial use: yes.
 
 - Original code: <https://github.com/microsoft/MoGe> at `74fbce0`
 - Code licence: MIT (permissive); files: `LICENSE`
-- Weights licence: MIT
-- Licence evidence: https://github.com/microsoft/MoGe/blob/main/README.md (License section) and the Hugging Face model cards (license: mit)
-- Training data: Mixture of public synthetic and real RGB-D / multi-view datasets per the MoGe-2 and MoGe-3 papers
+- Weights licence: CC-BY-NC-SA-4.0
+- Licence evidence: https://github.com/microsoft/MoGe#license and https://huggingface.co/microsoft/moge-2-vitb-normal#license-and-usage
+- Training data: Microsoft lists the Waymo Open Dataset, Argoverse 2, ARKitScenes and others. See the upstream dataset notices on each model card for additional terms.
+- Licence note: Earlier Ruicheng model cards listed MIT. Microsoft now specifies CC BY-NC-SA 4.0 for the weights and MIT for the source code. The checkpoint hashes are unchanged.
 - Options: `resolution_level` = 9 (0 to 9), `normals` = False
 - Kernel libraries: `fastbb`, `dpt_fused`, `sparse_conv`, `pad_conv`
 - Variants: `moge-2-vits-normal`, `moge-2-vitb-normal`, `moge-2-vitl-normal`, `moge-3-vitl`
@@ -1757,10 +1758,10 @@ Commercial status per variant: `yes` if the code and the weights licence both al
 | [`marigold-v2-depth`](#marigold_v2) | portable, kernels | Apache-2.0 | Apache-2.0 | unstated | yes | depth |
 | [`metric3d-vit-large`](#metric3d) | portable, kernels | BSD-2-Clause | LicenseRef-none | unstated | **no** (weights: LicenseRef-none) | depth, normals, confidence |
 | [`midas-dpt-beit-large-512`](#midas) | portable, kernels | MIT | MIT (assumed from code) | kitti, nyu, megadepth, tartanair, unstated | yes | inverse_depth |
-| [`moge-2-vitb-normal`](#moge) | portable, kernels | MIT | MIT | unstated | yes | depth, points, intrinsics, mask, normals |
-| [`moge-2-vitl-normal`](#moge) | portable, kernels | MIT | MIT | unstated | yes | depth, points, intrinsics, mask, normals |
-| [`moge-2-vits-normal`](#moge) | portable, kernels | MIT | MIT | unstated | yes | depth, points, intrinsics, mask, normals |
-| [`moge-3-vitl`](#moge) | portable, kernels | MIT | MIT | unstated | yes | depth, points, intrinsics, mask, normals |
+| [`moge-2-vitb-normal`](#moge) | portable, kernels | MIT | CC-BY-NC-SA-4.0 | unstated | **no** (weights: CC-BY-NC-SA-4.0) | depth, points, intrinsics, mask, normals |
+| [`moge-2-vitl-normal`](#moge) | portable, kernels | MIT | CC-BY-NC-SA-4.0 | unstated | **no** (weights: CC-BY-NC-SA-4.0) | depth, points, intrinsics, mask, normals |
+| [`moge-2-vits-normal`](#moge) | portable, kernels | MIT | CC-BY-NC-SA-4.0 | unstated | **no** (weights: CC-BY-NC-SA-4.0) | depth, points, intrinsics, mask, normals |
+| [`moge-3-vitl`](#moge) | portable, kernels | MIT | CC-BY-NC-SA-4.0 | unstated | **no** (weights: CC-BY-NC-SA-4.0) | depth, points, intrinsics, mask, normals |
 | [`omni-dc`](#omni_dc) | portable, kernels | BSD-3-Clause | CC-BY-NC-4.0 | unstated | **no** (weights: CC-BY-NC-4.0) | depth |
 | [`pointdit-b-512`](#pointdit) | portable, kernels | Apache-2.0 | LicenseRef-DINOv3-License | unstated | yes | points, depth |
 | [`pointdit-l-512`](#pointdit) | portable, kernels | Apache-2.0 | LicenseRef-DINOv3-License | unstated | yes | points, depth |

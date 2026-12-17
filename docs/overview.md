@@ -105,9 +105,9 @@ Measured on one RTX 5060 Ti 16 GB at the size in each section header (median of 
 - Most accurate: [`unik3d-vitl`](models/depth.md#unik3d) (63.0 ms, error 0.0346).
 - Best trade-off: [`da3metric-large`](models/depth.md#depth-anything-3) (14.4 ms, error 0.0398).
 - Fastest commercially usable: [`zipdepth-base`](models/depth.md#zipdepth) (2.3 ms).
-- Most accurate commercially usable: [`moge-3-vitl`](models/depth.md#moge) (138.9 ms, error 0.0356).
+- Most accurate commercially usable: [`marigold-v2-depth`](models/depth.md#marigold-v2) (3804.8 ms, error 0.0386).
 
-The error is AbsRel after a per-image scale and shift alignment for every model: it ranks relative depth quality, not metric accuracy (metric error is not measured here). Best relative, commercially usable: the most accurate pick above. Metric (metres), commercially usable: `da3metric-large` (give `intrinsics=`), `moge-2-vitl-normal`, `zoedepth-nk`; non-commercial: `metric3d-vit-large` (no weights licence on record), `unidepth-v2-vitl14`. See the [depth page](models/depth.md) for `kind` and `intrinsics=`.
+AbsRel here measures relative depth after aligning scale and shift per image. The table does not measure accuracy in metres. For metric depth the commercial filter includes `da3metric-large` (supply `intrinsics=`) and `zoedepth-nk`. It excludes MoGe (CC BY-NC-SA 4.0 weights), `metric3d-vit-large` (no weights licence on record) and `unidepth-v2-vitl14`. See the [depth page](models/depth.md) for `kind` and `intrinsics=`.
 
 | model | commercial use | NYUv2 AbsRel (scale+shift aligned) | original time (ms, its size) | portable time (ms) | kernels time (ms) | kernels speed-up | kernels peak memory (MiB, allocated) |
 |---|---|---|---|---|---|---|---|
@@ -128,12 +128,12 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | [`da3-large-1.1`](models/depth.md#depth-anything-3) | no | 0.0468 | 165.6 (994x1482) | 30.0 | 17.0 | 1.8x vs portable | 829 |
 | [`any2full-b`](models/depth.md#any2full) | no | – | 108.3 (994x1482) | 26.8 | 17.2 | 6.3x vs original (994x1482) | 442 |
 | [`pointdit-b-512`](models/depth.md#pointdit) | yes | 0.0453 | 48.7 (994x1482) | 31.1 | 18.4 | 1.7x vs portable | 446 |
-| [`moge-2-vits-normal`](models/depth.md#moge) | yes | 0.0484 | 82.6 (994x1482) | 56.3 | 26.9 | 2.1x vs portable | 713 |
+| [`moge-2-vits-normal`](models/depth.md#moge) | no | 0.0484 | 82.6 (994x1482) | 56.3 | 26.9 | 2.1x vs portable | 713 |
 | [`distill-any-depth-l`](models/depth.md#depth-anything-v2) | no | 0.0444 | 139.3 (994x1482) | 55.0 | 31.4 | 1.8x vs portable | 875 |
 | [`depth-anything-v2-metric-hypersim-l`](models/depth.md#depth-anything-v2) | no | 0.0491 | 140.7 (994x1482) | 54.9 | 31.5 | 1.7x vs portable | 875 |
 | [`depth-anything-v2-metric-vkitti-l`](models/depth.md#depth-anything-v2) | no | 0.0968 | 140.7 (994x1482) | 55.0 | 31.5 | 1.7x vs portable | 875 |
 | [`depth-anything-v2-l`](models/depth.md#depth-anything-v2) | no | 0.0439 | 140.2 (994x1482) | 54.8 | 31.7 | 4.4x vs original (994x1482) | 879 |
-| [`moge-2-vitb-normal`](models/depth.md#moge) | yes | 0.0404 | 102.2 (994x1482) | 74.4 | 35.8 | 2.1x vs portable | 870 |
+| [`moge-2-vitb-normal`](models/depth.md#moge) | no | 0.0404 | 102.2 (994x1482) | 74.4 | 35.8 | 2.1x vs portable | 870 |
 | [`any2full-l`](models/depth.md#any2full) | no | – | 268.8 (994x1482) | 67.7 | 42.3 | 6.4x vs original (994x1482) | 1042 |
 | [`da3-giant-1.1`](models/depth.md#depth-anything-3) | no | 0.0397 | 227.1 (994x1482) | 71.5 | 45.1 | 1.6x vs portable | 2491 |
 | [`video-depth-anything-metric-s`](models/depth.md#video-depth-anything) | yes | – | 1437.5 (994x1482) | 159.7 | 48.3 | 3.3x vs portable | 691 |
@@ -145,14 +145,14 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | [`unidepth-v2-vitl14`](models/depth.md#unidepth-v2) | no | 0.0355 | 132.0 (994x1482) | 99.8 | 62.2 | – | 994 |
 | [`unik3d-vitl`](models/depth.md#unik3d) | no | 0.0346 | 133.7 (994x1482) | 106.7 | 63.0 | 2.1x vs original (994x1482) | 994 |
 | [`zoedepth-nk`](models/depth.md#zoedepth) | yes | 0.0532 | 271.2 (994x1482) | 123.6 | 69.5 | 3.9x vs original (994x1482) | 1722 |
-| [`moge-2-vitl-normal`](models/depth.md#moge) | yes | 0.0357 | 170.7 (994x1482) | 136.5 | 70.8 | 2.4x vs original (994x1482) | 1316 |
+| [`moge-2-vitl-normal`](models/depth.md#moge) | no | 0.0357 | 170.7 (994x1482) | 136.5 | 70.8 | 2.4x vs original (994x1482) | 1316 |
 | [`sapiens2-normal-0.4b`](models/depth.md#sapiens2-normals) | unclear | – | – | 152.2 | 81.3 (2048x1536) | 1.9x vs portable | 1391 |
 | [`metric3d-vit-large`](models/depth.md#metric3d-v2) | no | 0.0546 | 438.5 (994x1482) | 165.2 | 90.8 | 1.8x vs portable | 1260 |
 | [`lotus-normal-d-v1-1`](models/depth.md#lotus-normals) | yes | – | 344.3 (994x1482) | 268.8 | 114.2 | 3.0x vs original (994x1482) | 2446 |
 | [`lotus-normal-g-v1-1`](models/depth.md#lotus-normals) | yes | – | 344.1 (994x1482) | 268.7 | 114.5 | 3.0x vs original (994x1482) | 2446 |
 | [`marigold-normals-lcm-v0-1`](models/depth.md#marigold-normals-lcm) | yes | – | 279.5 (994x1482) | 272.6 | 118.2 | 2.4x vs original (994x1482) | 2345 |
 | [`stablenormal-turbo`](models/depth.md#stablenormal-turbo) | yes | – | 299.2 (994x1482) | 290.2 | 128.1 | 2.3x vs original (994x1482) | 3028 |
-| [`moge-3-vitl`](models/depth.md#moge) | yes | 0.0356 | 485.6 (994x1482) | 326.4 | 138.9 | 2.3x vs portable | 1425 |
+| [`moge-3-vitl`](models/depth.md#moge) | no | 0.0356 | 485.6 (994x1482) | 326.4 | 138.9 | 2.3x vs portable | 1425 |
 | [`lingbot-depth`](models/depth.md#lingbot-depth) | yes | – | 297.1 (994x1482) | 280.3 | 160.1 | 1.9x vs original (994x1482) | 1243 |
 | [`lingbot-depth-dc`](models/depth.md#lingbot-depth) | yes | – | 297.2 (994x1482) | 280.7 | 160.2 | 1.9x vs original (994x1482) | 1243 |
 | [`marigold-depth-v1-1`](models/depth.md#marigold) | yes | 0.0561 | 439.2 (994x1482) | 410.1 | 187.5 | 2.2x vs portable | 2448 |

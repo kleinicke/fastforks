@@ -339,7 +339,8 @@ class Measure(_Pipeline):
     RETURN_NAMES = ("preview", "measurements")
     OUTPUT_TOOLTIPS = ("The photo with the measured pixels tinted and the distances drawn.", "JSON, metres.")
     TASK = "depth"
-    DEFAULT = "moge-2-vitb-normal"  # the library's default (MIT weights, metric points and intrinsics)
+    DEFAULT = "moge-2-vitb-normal"  # the library's default (non-commercial weights)
+    COMMERCIAL_DEFAULT = "da3metric-large"
     NAME = "Measure"
 
     @classmethod
@@ -390,7 +391,11 @@ class Measure(_Pipeline):
                         "min": 0.0,
                         "max": 100000.0,
                         "step": 1.0,
-                        "tooltip": f"{_FOCAL_TIP} 0: the model's estimate (models without one need it).",
+                        "tooltip": (
+                            f"{_FOCAL_TIP} At 0, the model supplies the camera if available."
+                            " DA3 Metric assumes 300 px at network input size. Enter the actual focal length"
+                            " in pixels at the original image size for metric scale."
+                        ),
                     },
                 ),
             },

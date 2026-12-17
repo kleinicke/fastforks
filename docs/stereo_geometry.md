@@ -301,11 +301,15 @@ stands on, height above it, visible surface area, volume down to the floor, and 
 ```python
 from fastforks import depth
 
-m = depth.measure("shelf.jpg", mask)  # MoGe-2 (MIT) metric points; mask [H, W] bool, e.g. from SAM
+m = depth.measure("shelf.jpg", mask)  # MoGe-2, non-commercial weights. Use a boolean [H, W] mask.
 m.length, m.width, m.height, m.area, m.volume, m.plane  # metres; the floor fitted around the mask
 m = depth.measure(m.depth, between=[[[120, 300], [480, 310]]])  # reuse the depth: distance of two pixels
 m = depth.measure(r.stereo, mask)  # a calibrated stereo result (or from_photos with k1) measures more precisely
 ```
+
+The default MoGe-2 weights require `FASTFORKS_NONCOMMERCIAL=1` for download and are licensed under
+[CC BY-NC-SA 4.0](https://huggingface.co/microsoft/moge-2-vitb-normal). With a calibrated camera you can
+use `depth.measure("shelf.jpg", mask, model="da3metric-large", intrinsics=K)` instead.
 
 The floor is a RANSAC plane on a ring of pixels around the mask, below its middle row (`plane="auto"`: the photo
 is taken upright); pass a `Plane` from `fit_plane`

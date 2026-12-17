@@ -1963,11 +1963,10 @@ _OVERVIEW_ACC = {
 }
 _PICK_NOTES = {
     "depth": (
-        "The error is AbsRel after a per-image scale and shift alignment for every model: it ranks relative depth "
-        "quality, not metric accuracy (metric error is not measured here). Best relative, commercially usable: the "
-        "most accurate pick above. Metric (metres), commercially usable: `da3metric-large` (give `intrinsics=`), "
-        "`moge-2-vitl-normal`, `zoedepth-nk`; non-commercial: `metric3d-vit-large` (no weights licence on record), "
-        "`unidepth-v2-vitl14`. "
+        "AbsRel here measures relative depth after aligning scale and shift per image. The table does not measure "
+        "accuracy in metres. For metric depth the commercial filter includes `da3metric-large` (supply "
+        "`intrinsics=`) and `zoedepth-nk`. It excludes MoGe (CC BY-NC-SA 4.0 weights), `metric3d-vit-large` "
+        "(no weights licence on record) and `unidepth-v2-vitl14`. "
         "See the [depth page](models/depth.md) for `kind` and `intrinsics=`."
     ),
 }

@@ -897,10 +897,15 @@ clip = depth.parallax("street.jpg", "orbit", frames=90, amount=0.04, fill="inpai
 `refocus` blurs depth layers by their distance to the focus plane in linear light (default depth model
 `depth-anything-v2-s`, Apache-2.0); `focus` is a pixel, a nearness in `[0, 1]` or None (the subject, else the centre).
 `relight` multiplies Lambert shading (`soft` wraps the light round, `ambient` lifts the dark side) of the MoGe-2 normals
-(`moge-2-vitb-normal`, MIT) onto the photo; it casts no shadows. `parallax` renders the photo's 3D points along
+(`moge-2-vitb-normal`) onto the photo without casting shadows. `parallax` renders the photo's 3D points along
 `"orbit"`, `"dolly"`, `"dolly_zoom"` (the subject keeps its size) or your own `[N, 4, 4]` poses; the gaps behind
 foreground edges are stretched from the background (`fill="stretch"`) or filled by LaMa (`"inpaint"`, `big-lama`).
 Each takes a `DepthResult` of the photo as `depth=` / `normals=` to reuse a depth run.
+
+Both `relight` and `parallax` default to MoGe-2. Microsoft licenses its [weights](https://huggingface.co/microsoft/moge-2-vitb-normal)
+under CC BY-NC-SA 4.0. Set `FASTFORKS_NONCOMMERCIAL=1` to download them for non-commercial use.
+For models included in the commercial pack, pass `normals="lotus-normal-d-v1-1"` to `relight` and
+`depth="da3metric-large"` to `parallax`.
 
 ## Removing objects from videos
 

@@ -45,7 +45,7 @@ Mode = Literal["auto", "portable", "kernels"]
 Path3D = Literal["orbit", "dolly", "dolly_zoom"]
 
 REFOCUS_MODEL = "depth-anything-v2-s"  # Apache-2.0; relative inverse depth is all the blur needs
-NORMAL_MODEL = "moge-2-vitb-normal"  # MIT; normals, metric points and intrinsics
+NORMAL_MODEL = "moge-2-vitb-normal"  # non-commercial weights for normals and metric geometry
 _LAYERS = 24  # most depth layers of `refocus`
 _LUMA = (0.2126, 0.7152, 0.0722)
 _SPLAT_TOL = 0.02  # relative depth within which splats of one pixel are averaged (the same surface)
@@ -205,8 +205,8 @@ def relight(  # noqa: PLR0913 - the photo and the light
         ambient: Light that reaches every surface, in `[0, 1]` (the shading of surfaces facing away).
         soft: Wrap-around shading in `[0, 1]` (0: Lambert, 1: the light reaches round to the terminator's back).
         color: Light colour, linear RGB multipliers (`(1, 0.85, 0.7)`: warm; above 1 brightens).
-        normals: Depth model id with normals or points (default MoGe-2 ViT-B normal, MIT; an id runs its normal
-            head), a loaded `DepthModel` (MoGe loaded with `normals=True` gives its normal head, else the normals
+        normals: Depth model id with normals or points (default MoGe-2, non-commercial weights),
+            a loaded `DepthModel` (MoGe loaded with `normals=True` gives its normal head, else the normals
             come from the points) or the `DepthResult` of this image (normals, points, or depth with intrinsics).
         mode: Backend of a model loaded from an id.
         device: Device of a model loaded from an id (default: the best available).
@@ -274,7 +274,7 @@ def parallax(  # noqa: PLR0913 - the photo, the path and the fill
             stretched over them; fast, stable over time) or `"inpaint"` (LaMa per frame; it may flicker).
         inpaint: Inpainting model id or a loaded `RestorationModel` for `fill="inpaint"` (default `big-lama`,
             Apache-2.0).
-        depth: Depth model id with 3D points (default MoGe-2 ViT-B normal, MIT), a loaded `DepthModel` or the
+        depth: Depth model id with 3D points (default MoGe-2, non-commercial weights), a loaded `DepthModel` or the
             `DepthResult` of this photo (points, or depth with intrinsics). Pixels without a valid point (the sky
             MoGe masks) move as a plane behind the whole scene.
         mode: Backend of models loaded from ids.

@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from fastforks import CardError
+from fastforks import CardError, LicenceError
 from fastforks._core import licences, registry
 from fastforks._core.cards import parse_card
 
@@ -209,6 +209,21 @@ def test_families_with_licence_notes_keep_their_explicit_nc_status():
                 noted.setdefault((task, card.family), []).append(card.status(v).commercial)
     assert {f for _, f in noted} >= {"foundationstereo", "waft_stereo", "c_foundationstereo", "las2"}
     assert set(noted["stereo", "foundationstereo"]) == {"no"}  # NVIDIA NC licence: notes never turn `no` into `yes`
+
+
+@pytest.mark.parametrize("ref", ["moge-2-vits-normal", "moge-2-vitb-normal", "moge-2-vitl-normal", "moge-3-vitl"])
+def test_moge_weights_require_noncommercial_opt_in(ref, monkeypatch):
+    monkeypatch.delenv(registry.NONCOMMERCIAL_ENV, raising=False)
+    card, variant = registry.resolve_any(ref)
+    assert card.variant_licence(variant).weights_licence == "CC-BY-NC-SA-4.0"
+    assert card.status(variant).commercial == "no"
+    assert variant.weights[0].url.startswith(f"https://huggingface.co/microsoft/{ref}/resolve/")
+    assert registry.nc_weights_blocked(card, variant)
+    with registry.allow_noncommercial():
+        assert not registry.nc_weights_blocked(card, variant)
+        monkeypatch.setenv(registry.COMMERCIAL_ONLY_ENV, "1")
+        with pytest.raises(LicenceError, match=ref):
+            registry.require_commercial(card, variant)
 
 
 def _assert_frozen(value: object, where: str) -> None:

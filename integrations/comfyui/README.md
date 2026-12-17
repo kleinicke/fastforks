@@ -36,7 +36,7 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
   - Marigold V2: `marigold-v2-depth`
   - Metric3D v2: `metric3d-vit-large [non-commercial]`
   - MiDaS v3.1: `midas-dpt-beit-large-512`
-  - MoGe: `moge-2-vitb-normal`, `moge-2-vitl-normal`, `moge-2-vits-normal`, `moge-3-vitl`
+  - MoGe: `moge-2-vitb-normal [non-commercial]`, `moge-2-vitl-normal [non-commercial]`, `moge-2-vits-normal [non-commercial]`, `moge-3-vitl [non-commercial]`
   - PointDiT: `pointdit-b-512`, `pointdit-l-512`
   - UniDepth V2: `unidepth-v2-vitl14 [non-commercial]`
   - UniK3D: `unik3d-vitl [non-commercial]`
@@ -48,7 +48,7 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
   - Lotus normals: `lotus-normal-d-v1-1`, `lotus-normal-g-v1-1`
   - Marigold normals LCM: `marigold-normals-lcm-v0-1`
   - Metric3D v2: `metric3d-vit-large [non-commercial]`
-  - MoGe: `moge-2-vitb-normal`, `moge-2-vitl-normal`, `moge-2-vits-normal`, `moge-3-vitl`
+  - MoGe: `moge-2-vitb-normal [non-commercial]`, `moge-2-vitl-normal [non-commercial]`, `moge-2-vits-normal [non-commercial]`, `moge-3-vitl [non-commercial]`
   - Sapiens2 normals: `sapiens2-normal-0.4b [licence unclear]`, `sapiens2-normal-1b [licence unclear]`
   - StableNormal turbo: `stablenormal-turbo`
 - **Line art / edges**:
@@ -74,11 +74,12 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
   - HQ-SAM: `sam-hq-vit-b`, `sam-hq-vit-h`, `sam-hq-vit-l`
   - Segment Anything (SAM): `sam-vit-b`, `sam-vit-h`, `sam-vit-l`
   - Segment Anything 2.1 (SAM 2.1): `sam2.1-hiera-base-plus`, `sam2.1-hiera-large`, `sam2.1-hiera-small`, `sam2.1-hiera-tiny`
-  - Segment Anything 3 (SAM 3), image + video tracker: `sam3`
+  - Segment Anything 3 (SAM 3), image + video tracker: `sam3`, `sam3.1`
 - **Segment like a reference (INSID3)**:
   - INSID3: `insid3-vitl16`
 - **Detect objects**:
   - Cellpose-SAM: `cellpose-sam`
+  - DeepForest (tree crowns / birds): `deepforest-bird`, `deepforest-tree`
   - D-FINE (HGNetV2, N / S / M / L / X; DEIM; RT-DETRv4): `deim-l-coco`, `deim-m-coco`, `deim-n-coco`, `deim-s-coco`, `deim-x-coco`, `dfine-l-coco`, `dfine-m-coco`, `dfine-n-coco`, `dfine-s-coco`, `dfine-x-coco`, `rtdetrv4-l-coco`, `rtdetrv4-m-coco`, `rtdetrv4-s-coco`, `rtdetrv4-x-coco`
   - DETR (ResNet-50 / ResNet-101): `detr-r101-coco`, `detr-r50-coco`
   - detectron2 Mask / Faster R-CNN (R50-FPN): `faster-rcnn-r50-fpn-3x-coco`, `mask-rcnn-r50-fpn-3x-coco`
@@ -88,6 +89,7 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
   - RF-DETR (N / S / M / L detection, Seg N to 2XL): `rf-detr-l-coco`, `rf-detr-m-coco`, `rf-detr-n-coco`, `rf-detr-s-coco`, `rf-detr-seg-2xl-coco`, `rf-detr-seg-l-coco`, `rf-detr-seg-m-coco`, `rf-detr-seg-n-coco`, `rf-detr-seg-s-coco`, `rf-detr-seg-xl-coco`
   - RT-DETRv2 (ResNet-vd, S / M / M* / L / X): `rtdetrv2-l-coco`, `rtdetrv2-m-coco`, `rtdetrv2-ms-coco`, `rtdetrv2-s-coco`, `rtdetrv2-x-coco`
   - RTMDet (CSPNeXt, tiny / S / M / L / X; nano and M person detectors): `rtmdet-l-coco`, `rtmdet-m-coco`, `rtmdet-m-person`, `rtmdet-nano-person`, `rtmdet-s-coco`, `rtmdet-tiny-coco`, `rtmdet-x-coco`
+  - Table Transformer (table detection / structure recognition): `tatr-detection`, `tatr-structure`, `tatr-structure-v1.1`
   - YOLOX (tiny / S / M / L / X): `yolox-l`, `yolox-m`, `yolox-s`, `yolox-tiny`, `yolox-x`
 - **Pose**:
   - RTMPose: `dwpose-l`, `dwpose-l-384`, `dwpose-m`, `dwpose-s`, `dwpose-t`, `rtmpose-l`, `rtmpose-l-384`, `rtmpose-l-halpe26`, `rtmpose-l-halpe26-384`, `rtmpose-m`, `rtmpose-m-384`, `rtmpose-m-ap10k`, `rtmpose-m-face6`, `rtmpose-m-halpe26`, `rtmpose-m-halpe26-384`, `rtmpose-m-hand5`, `rtmpose-s`, `rtmpose-s-face6`, `rtmpose-s-halpe26`, `rtmpose-t`, `rtmpose-t-face6`, `rtmpose-t-halpe26`, `rtmpose-x-halpe26-384`, `rtmw-l`, `rtmw-l-384`, `rtmw-m`, `rtmw-x`, `rtmw-x-384`
@@ -242,6 +244,7 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
   - PP-OCRv5 (server / mobile): `ppocrv5-mobile`, `ppocrv5-server`
   - PP-OCRv6 (tiny / small / medium): `ppocrv6-medium`, `ppocrv6-small`, `ppocrv6-tiny`
 - **Feature map (PCA)**:
+  - BioCLIP: `bioclip`, `bioclip-2`
   - C-RADIOv3 / v4: `c-radio-v3-b`, `c-radio-v3-g`, `c-radio-v3-h`, `c-radio-v3-l`, `c-radio-v4-h`, `c-radio-v4-so400m`
   - CLIP: `clip-b16-laion2b`, `clip-b16-openai`, `clip-h14-378-dfn5b [non-commercial]`, `clip-h14-dfn5b [non-commercial]`, `clip-h14-laion2b`, `clip-l14-336-openai`, `clip-l14-datacompxl`, `clip-l14-dfn2b [non-commercial]`, `clip-l14-laion2b`, `clip-l14-openai`
   - ConvNeXt: `convnext_base.fb_in22k`, `convnext_large.fb_in22k`, `convnext_small.fb_in22k`, `convnext_tiny.fb_in22k`
@@ -255,7 +258,7 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
 - **Video features**:
   - V-JEPA 2: `vjepa2-vitg-fpc64-256`, `vjepa2-vitl-fpc64-256`
 - **Text query**:
-  - Image-text embeddings (CLIP, SigLIP 2): `clip-b16-openai-text`, `clip-b32-openai-text`, `clip-l14-openai-text`, `siglip2-b16-256-text`, `siglip2-l16-256-text`
+  - Image-text embeddings (CLIP, BioCLIP, SigLIP 2): `bioclip-2-text`, `bioclip-text`, `clip-b16-openai-text`, `clip-b32-openai-text`, `clip-l14-openai-text`, `siglip2-b16-256-text`, `siglip2-l16-256-text`
 - **Verify faces**:
   - LVFace: `lvface-b [non-commercial]`, `lvface-l [non-commercial]`, `lvface-s [non-commercial]`, `lvface-t [non-commercial]`
 - **Match images**:
@@ -270,8 +273,10 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
 - **Multi-view scene (VGGT / Pi3)**:
   - AnySplat: `anysplat [non-commercial]`
   - LingBot-Map: `lingbot-map`
+  - LoopMap: `loopmap [non-commercial]`
   - MapAnything: `mapanything-apache`
   - Pi3: `pi3 [non-commercial]`
+  - Pi3X: `pi3x [non-commercial]`
   - VGGT: `vggt-1b [non-commercial]`
   - VGGT-Omega: `vggt-omega-1b-512 [non-commercial]`
 - **Depth completion**:
@@ -299,13 +304,13 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
   - RoMa v2: `romav2`
   - XFeat: `xfeat`, `xfeat-lighterglue`
 - **Structure from motion**, `retrieval`:
+  - Image-text embeddings (CLIP, BioCLIP, SigLIP 2): `bioclip-2-text`, `bioclip-text`, `clip-b16-openai-text`, `clip-b32-openai-text`, `clip-l14-openai-text`, `siglip2-b16-256-text`, `siglip2-l16-256-text`
   - BoQ: `boq-dinov2`
-  - Image-text embeddings (CLIP, SigLIP 2): `clip-b16-openai-text`, `clip-b32-openai-text`, `clip-l14-openai-text`, `siglip2-b16-256-text`, `siglip2-l16-256-text`
   - LVFace: `lvface-b [non-commercial]`, `lvface-l [non-commercial]`, `lvface-s [non-commercial]`, `lvface-t [non-commercial]`
   - MegaLoc: `megaloc`
 - **Retrieve similar images**:
+  - Image-text embeddings (CLIP, BioCLIP, SigLIP 2): `bioclip-2-text`, `bioclip-text`, `clip-b16-openai-text`, `clip-b32-openai-text`, `clip-l14-openai-text`, `siglip2-b16-256-text`, `siglip2-l16-256-text`
   - BoQ: `boq-dinov2`
-  - Image-text embeddings (CLIP, SigLIP 2): `clip-b16-openai-text`, `clip-b32-openai-text`, `clip-l14-openai-text`, `siglip2-b16-256-text`, `siglip2-l16-256-text`
   - LVFace: `lvface-b [non-commercial]`, `lvface-l [non-commercial]`, `lvface-s [non-commercial]`, `lvface-t [non-commercial]`
   - MegaLoc: `megaloc`
 - **Volume segmentation**:
@@ -340,7 +345,7 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
   - Depth Anything 3: `da3metric-large`, `da3nested-giant-large-1.1 [non-commercial]`
   - Depth Pro: `depth-pro [non-commercial]`
   - Metric3D v2: `metric3d-vit-large [non-commercial]`
-  - MoGe: `moge-2-vitb-normal`, `moge-2-vitl-normal`, `moge-2-vits-normal`, `moge-3-vitl`
+  - MoGe: `moge-2-vitb-normal [non-commercial]`, `moge-2-vitl-normal [non-commercial]`, `moge-2-vits-normal [non-commercial]`, `moge-3-vitl [non-commercial]`
   - UniDepth V2: `unidepth-v2-vitl14 [non-commercial]`
   - UniK3D: `unik3d-vitl [non-commercial]`
 - **Depth from two photos**, `model`:
@@ -382,7 +387,9 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
 - **Multi-view mesh**:
   - AnySplat: `anysplat [non-commercial]`
   - LingBot-Map: `lingbot-map`
+  - LoopMap: `loopmap [non-commercial]`
   - MapAnything: `mapanything-apache`
+  - Pi3X: `pi3x [non-commercial]`
   - VGGT: `vggt-1b [non-commercial]`
   - VGGT-Omega: `vggt-omega-1b-512 [non-commercial]`
 - **Gaussian splats from photos**:
@@ -392,11 +399,14 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
 - **Video to 3D scene**:
   - AnySplat: `anysplat [non-commercial]`
   - LingBot-Map: `lingbot-map`
+  - LoopMap: `loopmap [non-commercial]`
   - MapAnything: `mapanything-apache`
+  - Pi3X: `pi3x [non-commercial]`
   - VGGT: `vggt-1b [non-commercial]`
   - VGGT-Omega: `vggt-omega-1b-512 [non-commercial]`
 - **Track objects**:
   - Cellpose-SAM: `cellpose-sam`
+  - DeepForest (tree crowns / birds): `deepforest-bird`, `deepforest-tree`
   - D-FINE (HGNetV2, N / S / M / L / X; DEIM; RT-DETRv4): `deim-l-coco`, `deim-m-coco`, `deim-n-coco`, `deim-s-coco`, `deim-x-coco`, `dfine-l-coco`, `dfine-m-coco`, `dfine-n-coco`, `dfine-s-coco`, `dfine-x-coco`, `rtdetrv4-l-coco`, `rtdetrv4-m-coco`, `rtdetrv4-s-coco`, `rtdetrv4-x-coco`
   - DETR (ResNet-50 / ResNet-101): `detr-r101-coco`, `detr-r50-coco`
   - detectron2 Mask / Faster R-CNN (R50-FPN): `faster-rcnn-r50-fpn-3x-coco`, `mask-rcnn-r50-fpn-3x-coco`
@@ -406,9 +416,11 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
   - RF-DETR (N / S / M / L detection, Seg N to 2XL): `rf-detr-l-coco`, `rf-detr-m-coco`, `rf-detr-n-coco`, `rf-detr-s-coco`, `rf-detr-seg-2xl-coco`, `rf-detr-seg-l-coco`, `rf-detr-seg-m-coco`, `rf-detr-seg-n-coco`, `rf-detr-seg-s-coco`, `rf-detr-seg-xl-coco`
   - RT-DETRv2 (ResNet-vd, S / M / M* / L / X): `rtdetrv2-l-coco`, `rtdetrv2-m-coco`, `rtdetrv2-ms-coco`, `rtdetrv2-s-coco`, `rtdetrv2-x-coco`
   - RTMDet (CSPNeXt, tiny / S / M / L / X; nano and M person detectors): `rtmdet-l-coco`, `rtmdet-m-coco`, `rtmdet-m-person`, `rtmdet-nano-person`, `rtmdet-s-coco`, `rtmdet-tiny-coco`, `rtmdet-x-coco`
+  - Table Transformer (table detection / structure recognition): `tatr-detection`, `tatr-structure`, `tatr-structure-v1.1`
   - YOLOX (tiny / S / M / L / X): `yolox-l`, `yolox-m`, `yolox-s`, `yolox-tiny`, `yolox-x`
 - **Track and segment objects**, `detector`:
   - Cellpose-SAM: `cellpose-sam`
+  - DeepForest (tree crowns / birds): `deepforest-bird`, `deepforest-tree`
   - D-FINE (HGNetV2, N / S / M / L / X; DEIM; RT-DETRv4): `deim-l-coco`, `deim-m-coco`, `deim-n-coco`, `deim-s-coco`, `deim-x-coco`, `dfine-l-coco`, `dfine-m-coco`, `dfine-n-coco`, `dfine-s-coco`, `dfine-x-coco`, `rtdetrv4-l-coco`, `rtdetrv4-m-coco`, `rtdetrv4-s-coco`, `rtdetrv4-x-coco`
   - DETR (ResNet-50 / ResNet-101): `detr-r101-coco`, `detr-r50-coco`
   - detectron2 Mask / Faster R-CNN (R50-FPN): `faster-rcnn-r50-fpn-3x-coco`, `mask-rcnn-r50-fpn-3x-coco`
@@ -418,6 +430,7 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
   - RF-DETR (N / S / M / L detection, Seg N to 2XL): `rf-detr-l-coco`, `rf-detr-m-coco`, `rf-detr-n-coco`, `rf-detr-s-coco`, `rf-detr-seg-2xl-coco`, `rf-detr-seg-l-coco`, `rf-detr-seg-m-coco`, `rf-detr-seg-n-coco`, `rf-detr-seg-s-coco`, `rf-detr-seg-xl-coco`
   - RT-DETRv2 (ResNet-vd, S / M / M* / L / X): `rtdetrv2-l-coco`, `rtdetrv2-m-coco`, `rtdetrv2-ms-coco`, `rtdetrv2-s-coco`, `rtdetrv2-x-coco`
   - RTMDet (CSPNeXt, tiny / S / M / L / X; nano and M person detectors): `rtmdet-l-coco`, `rtmdet-m-coco`, `rtmdet-m-person`, `rtmdet-nano-person`, `rtmdet-s-coco`, `rtmdet-tiny-coco`, `rtmdet-x-coco`
+  - Table Transformer (table detection / structure recognition): `tatr-detection`, `tatr-structure`, `tatr-structure-v1.1`
   - YOLOX (tiny / S / M / L / X): `yolox-l`, `yolox-m`, `yolox-s`, `yolox-tiny`, `yolox-x`
 - **Track and segment objects**, `segmenter`:
   - EdgeTAM: `edgetam`
@@ -426,13 +439,14 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
   - HQ-SAM: `sam-hq-vit-b`, `sam-hq-vit-h`, `sam-hq-vit-l`
   - Segment Anything (SAM): `sam-vit-b`, `sam-vit-h`, `sam-vit-l`
   - Segment Anything 2.1 (SAM 2.1): `sam2.1-hiera-base-plus`, `sam2.1-hiera-large`, `sam2.1-hiera-small`, `sam2.1-hiera-tiny`
-  - Segment Anything 3 (SAM 3), image + video tracker: `sam3`
+  - Segment Anything 3 (SAM 3), image + video tracker: `sam3`, `sam3.1`
 - **Track poses**, `model`:
   - RTMPose: `dwpose-l`, `dwpose-l-384`, `dwpose-m`, `dwpose-s`, `dwpose-t`, `rtmpose-l`, `rtmpose-l-384`, `rtmpose-m`, `rtmpose-m-384`, `rtmpose-s`, `rtmpose-t`, `rtmw-l`, `rtmw-l-384`, `rtmw-m`, `rtmw-x`, `rtmw-x-384`
   - HRNet: `hrnet-w32`, `hrnet-w32-384`, `hrnet-w48`, `hrnet-w48-384`
   - ViTPose / ViTPose++: `vitpose-base`, `vitpose-base-simple`, `vitpose-plus-base`, `vitpose-plus-huge`, `vitpose-plus-large`, `vitpose-plus-small`
 - **Track poses**, `detector`:
   - Cellpose-SAM: `cellpose-sam`
+  - DeepForest (tree crowns / birds): `deepforest-bird`, `deepforest-tree`
   - D-FINE (HGNetV2, N / S / M / L / X; DEIM; RT-DETRv4): `deim-l-coco`, `deim-m-coco`, `deim-n-coco`, `deim-s-coco`, `deim-x-coco`, `dfine-l-coco`, `dfine-m-coco`, `dfine-n-coco`, `dfine-s-coco`, `dfine-x-coco`, `rtdetrv4-l-coco`, `rtdetrv4-m-coco`, `rtdetrv4-s-coco`, `rtdetrv4-x-coco`
   - DETR (ResNet-50 / ResNet-101): `detr-r101-coco`, `detr-r50-coco`
   - detectron2 Mask / Faster R-CNN (R50-FPN): `faster-rcnn-r50-fpn-3x-coco`, `mask-rcnn-r50-fpn-3x-coco`
@@ -442,12 +456,14 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
   - RF-DETR (N / S / M / L detection, Seg N to 2XL): `rf-detr-l-coco`, `rf-detr-m-coco`, `rf-detr-n-coco`, `rf-detr-s-coco`, `rf-detr-seg-2xl-coco`, `rf-detr-seg-l-coco`, `rf-detr-seg-m-coco`, `rf-detr-seg-n-coco`, `rf-detr-seg-s-coco`, `rf-detr-seg-xl-coco`
   - RT-DETRv2 (ResNet-vd, S / M / M* / L / X): `rtdetrv2-l-coco`, `rtdetrv2-m-coco`, `rtdetrv2-ms-coco`, `rtdetrv2-s-coco`, `rtdetrv2-x-coco`
   - RTMDet (CSPNeXt, tiny / S / M / L / X; nano and M person detectors): `rtmdet-l-coco`, `rtmdet-m-coco`, `rtmdet-m-person`, `rtmdet-nano-person`, `rtmdet-s-coco`, `rtmdet-tiny-coco`, `rtmdet-x-coco`
+  - Table Transformer (table detection / structure recognition): `tatr-detection`, `tatr-structure`, `tatr-structure-v1.1`
   - YOLOX (tiny / S / M / L / X): `yolox-l`, `yolox-m`, `yolox-s`, `yolox-tiny`, `yolox-x`
 - **Anonymize faces**, `faces`:
   - RetinaFace: `retinaface-mobilenet0.25`, `retinaface-resnet50`
   - YuNet: `yunet-n`, `yunet-s`
 - **Anonymize faces**, `people`:
   - Cellpose-SAM: `cellpose-sam`
+  - DeepForest (tree crowns / birds): `deepforest-bird`, `deepforest-tree`
   - D-FINE (HGNetV2, N / S / M / L / X; DEIM; RT-DETRv4): `deim-l-coco`, `deim-m-coco`, `deim-n-coco`, `deim-s-coco`, `deim-x-coco`, `dfine-l-coco`, `dfine-m-coco`, `dfine-n-coco`, `dfine-s-coco`, `dfine-x-coco`, `rtdetrv4-l-coco`, `rtdetrv4-m-coco`, `rtdetrv4-s-coco`, `rtdetrv4-x-coco`
   - DETR (ResNet-50 / ResNet-101): `detr-r101-coco`, `detr-r50-coco`
   - detectron2 Mask / Faster R-CNN (R50-FPN): `faster-rcnn-r50-fpn-3x-coco`, `mask-rcnn-r50-fpn-3x-coco`
@@ -457,6 +473,7 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
   - RF-DETR (N / S / M / L detection, Seg N to 2XL): `rf-detr-l-coco`, `rf-detr-m-coco`, `rf-detr-n-coco`, `rf-detr-s-coco`, `rf-detr-seg-2xl-coco`, `rf-detr-seg-l-coco`, `rf-detr-seg-m-coco`, `rf-detr-seg-n-coco`, `rf-detr-seg-s-coco`, `rf-detr-seg-xl-coco`
   - RT-DETRv2 (ResNet-vd, S / M / M* / L / X): `rtdetrv2-l-coco`, `rtdetrv2-m-coco`, `rtdetrv2-ms-coco`, `rtdetrv2-s-coco`, `rtdetrv2-x-coco`
   - RTMDet (CSPNeXt, tiny / S / M / L / X; nano and M person detectors): `rtmdet-l-coco`, `rtmdet-m-coco`, `rtmdet-m-person`, `rtmdet-nano-person`, `rtmdet-s-coco`, `rtmdet-tiny-coco`, `rtmdet-x-coco`
+  - Table Transformer (table detection / structure recognition): `tatr-detection`, `tatr-structure`, `tatr-structure-v1.1`
   - YOLOX (tiny / S / M / L / X): `yolox-l`, `yolox-m`, `yolox-s`, `yolox-tiny`, `yolox-x`
 - **Refocus photo**:
   - Depth Anything 3: `da3-giant-1.1 [non-commercial]`, `da3-large-1.1 [non-commercial]`, `da3metric-large`, `da3mono-large`, `da3nested-giant-large-1.1 [non-commercial]`
@@ -467,7 +484,7 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
   - Marigold V2: `marigold-v2-depth`
   - Metric3D v2: `metric3d-vit-large [non-commercial]`
   - MiDaS v3.1: `midas-dpt-beit-large-512`
-  - MoGe: `moge-2-vitb-normal`, `moge-2-vitl-normal`, `moge-2-vits-normal`, `moge-3-vitl`
+  - MoGe: `moge-2-vitb-normal [non-commercial]`, `moge-2-vitl-normal [non-commercial]`, `moge-2-vits-normal [non-commercial]`, `moge-3-vitl [non-commercial]`
   - PointDiT: `pointdit-b-512`, `pointdit-l-512`
   - UniDepth V2: `unidepth-v2-vitl14 [non-commercial]`
   - UniK3D: `unik3d-vitl [non-commercial]`
@@ -479,7 +496,7 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
   - Lotus normals: `lotus-normal-d-v1-1`, `lotus-normal-g-v1-1`
   - Marigold normals LCM: `marigold-normals-lcm-v0-1`
   - Metric3D v2: `metric3d-vit-large [non-commercial]`
-  - MoGe: `moge-2-vitb-normal`, `moge-2-vitl-normal`, `moge-2-vits-normal`, `moge-3-vitl`
+  - MoGe: `moge-2-vitb-normal [non-commercial]`, `moge-2-vitl-normal [non-commercial]`, `moge-2-vits-normal [non-commercial]`, `moge-3-vitl [non-commercial]`
   - PointDiT: `pointdit-b-512`, `pointdit-l-512`
   - Sapiens2 normals: `sapiens2-normal-0.4b [licence unclear]`, `sapiens2-normal-1b [licence unclear]`
   - StableNormal turbo: `stablenormal-turbo`
@@ -488,7 +505,7 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
 - **Parallax clip from a photo**, `model`:
   - Depth Anything 3: `da3-giant-1.1 [non-commercial]`, `da3-large-1.1 [non-commercial]`, `da3metric-large`, `da3nested-giant-large-1.1 [non-commercial]`
   - Depth Pro: `depth-pro [non-commercial]`
-  - MoGe: `moge-2-vitb-normal`, `moge-2-vitl-normal`, `moge-2-vits-normal`, `moge-3-vitl`
+  - MoGe: `moge-2-vitb-normal [non-commercial]`, `moge-2-vitl-normal [non-commercial]`, `moge-2-vits-normal [non-commercial]`, `moge-3-vitl [non-commercial]`
   - UniDepth V2: `unidepth-v2-vitl14 [non-commercial]`
   - UniK3D: `unik3d-vitl [non-commercial]`
 - **Parallax clip from a photo**, `inpaint`:
@@ -511,6 +528,7 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
   - Segment Anything 2.1 (SAM 2.1): `sam2.1-hiera-base-plus`, `sam2.1-hiera-large`, `sam2.1-hiera-small`, `sam2.1-hiera-tiny`
 - **Remove video objects**, `detector`:
   - Cellpose-SAM: `cellpose-sam`
+  - DeepForest (tree crowns / birds): `deepforest-bird`, `deepforest-tree`
   - D-FINE (HGNetV2, N / S / M / L / X; DEIM; RT-DETRv4): `deim-l-coco`, `deim-m-coco`, `deim-n-coco`, `deim-s-coco`, `deim-x-coco`, `dfine-l-coco`, `dfine-m-coco`, `dfine-n-coco`, `dfine-s-coco`, `dfine-x-coco`, `rtdetrv4-l-coco`, `rtdetrv4-m-coco`, `rtdetrv4-s-coco`, `rtdetrv4-x-coco`
   - DETR (ResNet-50 / ResNet-101): `detr-r101-coco`, `detr-r50-coco`
   - detectron2 Mask / Faster R-CNN (R50-FPN): `faster-rcnn-r50-fpn-3x-coco`, `mask-rcnn-r50-fpn-3x-coco`
@@ -520,6 +538,7 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
   - RF-DETR (N / S / M / L detection, Seg N to 2XL): `rf-detr-l-coco`, `rf-detr-m-coco`, `rf-detr-n-coco`, `rf-detr-s-coco`, `rf-detr-seg-2xl-coco`, `rf-detr-seg-l-coco`, `rf-detr-seg-m-coco`, `rf-detr-seg-n-coco`, `rf-detr-seg-s-coco`, `rf-detr-seg-xl-coco`
   - RT-DETRv2 (ResNet-vd, S / M / M* / L / X): `rtdetrv2-l-coco`, `rtdetrv2-m-coco`, `rtdetrv2-ms-coco`, `rtdetrv2-s-coco`, `rtdetrv2-x-coco`
   - RTMDet (CSPNeXt, tiny / S / M / L / X; nano and M person detectors): `rtmdet-l-coco`, `rtmdet-m-coco`, `rtmdet-m-person`, `rtmdet-nano-person`, `rtmdet-s-coco`, `rtmdet-tiny-coco`, `rtmdet-x-coco`
+  - Table Transformer (table detection / structure recognition): `tatr-detection`, `tatr-structure`, `tatr-structure-v1.1`
   - YOLOX (tiny / S / M / L / X): `yolox-l`, `yolox-m`, `yolox-s`, `yolox-tiny`, `yolox-x`
 - **Scan document**:
   - PARSeq (scene text recognition): `parseq`, `parseq-tiny`
@@ -557,8 +576,8 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
   - RoMa v2: `romav2`
   - XFeat: `xfeat`, `xfeat-lighterglue`
 - **Localize photos in an SfM model**, `retrieval`:
+  - Image-text embeddings (CLIP, BioCLIP, SigLIP 2): `bioclip-2-text`, `bioclip-text`, `clip-b16-openai-text`, `clip-b32-openai-text`, `clip-l14-openai-text`, `siglip2-b16-256-text`, `siglip2-l16-256-text`
   - BoQ: `boq-dinov2`
-  - Image-text embeddings (CLIP, SigLIP 2): `clip-b16-openai-text`, `clip-b32-openai-text`, `clip-l14-openai-text`, `siglip2-b16-256-text`, `siglip2-l16-256-text`
   - LVFace: `lvface-b [non-commercial]`, `lvface-l [non-commercial]`, `lvface-s [non-commercial]`, `lvface-t [non-commercial]`
   - MegaLoc: `megaloc`
 - **Change detection**, `matcher`:
@@ -571,6 +590,7 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
   - RoMa v2: `romav2`
   - XFeat: `xfeat`, `xfeat-lighterglue`
 - **Change detection**, `features`:
+  - BioCLIP: `bioclip`, `bioclip-2`
   - C-RADIOv3 / v4: `c-radio-v3-b`, `c-radio-v3-g`, `c-radio-v3-h`, `c-radio-v3-l`, `c-radio-v4-h`, `c-radio-v4-so400m`
   - CLIP: `clip-b16-laion2b`, `clip-b16-openai`, `clip-h14-378-dfn5b [non-commercial]`, `clip-h14-dfn5b [non-commercial]`, `clip-h14-laion2b`, `clip-l14-336-openai`, `clip-l14-datacompxl`, `clip-l14-dfn2b [non-commercial]`, `clip-l14-laion2b`, `clip-l14-openai`
   - ConvNeXt: `convnext_base.fb_in22k`, `convnext_large.fb_in22k`, `convnext_small.fb_in22k`, `convnext_tiny.fb_in22k`
@@ -582,6 +602,7 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
   - TIPSv2: `tipsv2-b14`, `tipsv2-l14`
   - V-JEPA 2: `vjepa2-vitg-fpc64-256`, `vjepa2-vitl-fpc64-256`
 - **Curate image folder**:
+  - BioCLIP: `bioclip`, `bioclip-2`
   - C-RADIOv3 / v4: `c-radio-v3-b`, `c-radio-v3-g`, `c-radio-v3-h`, `c-radio-v3-l`, `c-radio-v4-h`, `c-radio-v4-so400m`
   - CLIP: `clip-b16-laion2b`, `clip-b16-openai`, `clip-h14-378-dfn5b [non-commercial]`, `clip-h14-dfn5b [non-commercial]`, `clip-h14-laion2b`, `clip-l14-336-openai`, `clip-l14-datacompxl`, `clip-l14-dfn2b [non-commercial]`, `clip-l14-laion2b`, `clip-l14-openai`
   - ConvNeXt: `convnext_base.fb_in22k`, `convnext_large.fb_in22k`, `convnext_small.fb_in22k`, `convnext_tiny.fb_in22k`
@@ -593,6 +614,7 @@ the `auto` and `mlx` backends use. The node reference (inputs, outputs, backends
   - TIPSv2: `tipsv2-b14`, `tipsv2-l14`
   - V-JEPA 2: `vjepa2-vitg-fpc64-256`, `vjepa2-vitl-fpc64-256`
 - **Anomaly inspector**:
+  - BioCLIP: `bioclip`, `bioclip-2`
   - C-RADIOv3 / v4: `c-radio-v3-b`, `c-radio-v3-g`, `c-radio-v3-h`, `c-radio-v3-l`, `c-radio-v4-h`, `c-radio-v4-so400m`
   - CLIP: `clip-b16-laion2b`, `clip-b16-openai`, `clip-h14-378-dfn5b [non-commercial]`, `clip-h14-dfn5b [non-commercial]`, `clip-h14-laion2b`, `clip-l14-336-openai`, `clip-l14-datacompxl`, `clip-l14-dfn2b [non-commercial]`, `clip-l14-laion2b`, `clip-l14-openai`
   - ConvNeXt: `convnext_base.fb_in22k`, `convnext_large.fb_in22k`, `convnext_small.fb_in22k`, `convnext_tiny.fb_in22k`

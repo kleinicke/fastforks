@@ -10,6 +10,10 @@ limitations = [
   "In paired portable FP16 runs at 994 x 1482, reusing the resize buffer reduced peak allocation by 421 MiB on each MoGe-2 checkpoint and by 121 MiB on MoGe-3 with normals enabled. The checked outputs were bitwise identical.",
 ]
 
+licence_notes = [
+  "Earlier Ruicheng model cards listed MIT. Microsoft now specifies CC BY-NC-SA 4.0 for the weights and MIT for the source code. The checkpoint hashes are unchanged.",
+]
+
 [output]
 kind = "metric"
 
@@ -19,11 +23,11 @@ commit = "74fbce0"
 
 [licence]
 code = "MIT"
-weights = "MIT"
+weights = "CC-BY-NC-SA-4.0"
 files = ["LICENSE"]
 training_data = ["unstated"]
-training_note = "Mixture of public synthetic and real RGB-D / multi-view datasets per the MoGe-2 and MoGe-3 papers"
-evidence = "https://github.com/microsoft/MoGe/blob/main/README.md (License section) and the Hugging Face model cards (license: mit)"
+training_note = "Microsoft lists the Waymo Open Dataset, Argoverse 2, ARKitScenes and others. See the upstream dataset notices on each model card for additional terms."
+evidence = "https://github.com/microsoft/MoGe#license and https://huggingface.co/microsoft/moge-2-vitb-normal#license-and-usage"
 
 [io]
 input = "imagenet"  # the runner resizes (bilinear, antialiased, to ~1200-3600 ViT tokens at the input's aspect ratio) and normalises
@@ -65,23 +69,23 @@ variants = ["moge-3-vitl"]
 id = "moge-2-vits-normal"
 revision = 1
 params = { arch = "vits", version = 2 }
-weights = [{ name = "moge-2-vits-normal/model.pt", size = 140550416, sha256 = "79a16621928c2bf0ed04659218c55c01075e950507f40bb3332fb4c873d3e1dc", url = "https://huggingface.co/Ruicheng/moge-2-vits-normal/resolve/26b477f41595707c5db6770294c0d1721e8ed4ed/model.pt" }]
+weights = [{ name = "moge-2-vits-normal/model.pt", size = 140550416, sha256 = "79a16621928c2bf0ed04659218c55c01075e950507f40bb3332fb4c873d3e1dc", url = "https://huggingface.co/microsoft/moge-2-vits-normal/resolve/3e105a1bb4e1b8e432f7533703854b9397fd8905/model.pt" }]
 
 [[variants]]
 id = "moge-2-vitb-normal"
 revision = 1
 params = { arch = "vitb", version = 2 }
-weights = [{ name = "moge-2-vitb-normal/model.pt", size = 419110160, sha256 = "16b8110e86d5dc5a849db120ca96ef3a223fd30b0c9146d1d81db504073da5f6", url = "https://huggingface.co/Ruicheng/moge-2-vitb-normal/resolve/ca5f0e07ff01d3e5a364c1d954ed12ee1814b368/model.pt" }]
+weights = [{ name = "moge-2-vitb-normal/model.pt", size = 419110160, sha256 = "16b8110e86d5dc5a849db120ca96ef3a223fd30b0c9146d1d81db504073da5f6", url = "https://huggingface.co/microsoft/moge-2-vitb-normal/resolve/a32d7d4f2bfc13a25229a5a660683971ba5d51b7/model.pt" }]
 
 [[variants]]
 id = "moge-2-vitl-normal"
 revision = 1
 params = { arch = "vitl", version = 2 }
-weights = [{ name = "moge-2-vitl-normal/model.pt", size = 1323815904, sha256 = "280741fd09bc3f403ccff9967784c2a391b52d2c0742ae3efdb21d9f90cc1a01", url = "https://huggingface.co/Ruicheng/moge-2-vitl-normal/resolve/cb0e8bbd6b1e243589717c78e750b1ba4c093acf/model.pt" }]
+weights = [{ name = "moge-2-vitl-normal/model.pt", size = 1323815904, sha256 = "280741fd09bc3f403ccff9967784c2a391b52d2c0742ae3efdb21d9f90cc1a01", url = "https://huggingface.co/microsoft/moge-2-vitl-normal/resolve/645fabb53d03bef4aba84af20855c47b5dc0fe50/model.pt" }]
 
 [[variants]]
 id = "moge-3-vitl"
 planned = { onnx = "torch.export fails (TorchExportError, step 1/3 of the ONNX export)" }  # known broken in 0.2.0: docs/plans/KNOWN_BROKEN_0.2.1.md
 revision = 1
 params = { arch = "vitl", version = 3 }
-weights = [{ name = "moge-3-vitl/model.pt", size = 1481333394, sha256 = "9b41b7b9f65ad80aab7ad686f5e9cc0d1fd33f1964022618dfbcd52fc1fb7925", url = "https://huggingface.co/Ruicheng/moge-3-vitl/resolve/184008f877d7ad1ad4c2cd2182a9bd1f63d0e5be/model.pt" }]
+weights = [{ name = "moge-3-vitl/model.pt", size = 1481333394, sha256 = "9b41b7b9f65ad80aab7ad686f5e9cc0d1fd33f1964022618dfbcd52fc1fb7925", url = "https://huggingface.co/microsoft/moge-3-vitl/resolve/cad1078e31a8f138e2d36af43f456832294eb814/model.pt" }]
