@@ -265,6 +265,8 @@ def test_fused_assignment_matches_filter_matches(m: int, n: int) -> None:
     from fastforks.kernels import dual_softmax  # noqa: PLC0415
     from fastforks.shared.lightglue.net.lightglue import filter_matches, sigmoid_log_double_softmax  # noqa: PLC0415
 
+    if not dual_softmax.has_assignment(torch.device("cuda")):
+        pytest.skip("this dual_softmax build lacks the optional LightGlue assignment kernels")
     torch.manual_seed(0)
     sim = torch.randn(1, m, n, device="cuda") * 3
     k = min(m, n) // 2
@@ -276,3 +278,27 @@ def test_fused_assignment_matches_filter_matches(m: int, n: int) -> None:
     torch.testing.assert_close(got[1], want[1][0], rtol=0, atol=0)
     torch.testing.assert_close(got[2], want[2][0], rtol=1e-5, atol=1e-6)
     torch.testing.assert_close(got[3], want[3][0], rtol=1e-5, atol=1e-6)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize(("m", "n"), [(1, 1), (1, 37), (31, 1), (128, 99), (2048, 2048), (4096, 2001)])
+@torch.inference_mode()
+def test_buffered_assignment(m: int, n: int) -> None:
+    """The two scratch matrices preserve both match directions, even at exact ties and threshold boundaries."""
+    from fastforks.shared.lightglue.assignment import buffered  # noqa: PLC0415
+    from fastforks.shared.lightglue.net.lightglue import MatchAssignment, filter_matches  # noqa: PLC0415
+
+    torch.manual_seed(7)
+    head = MatchAssignment(96).eval().cuda()
+    a, b = (torch.randn(2, k, 96, device="cuda") for k in (m, n))
+    a[0].zero_()
+    b[0].zero_()
+    k = min(m, n)
+    b[1, :k] = a[1, :k]
+    saved = a.clone(), b.clone()
+    scores = head(a, b)[0]
+    for threshold in (0.0, float(scores[0, 0, 0].exp())):
+        expected = filter_matches(scores, threshold)
+        actual = buffered(head, a, b, threshold)
+        torch.testing.assert_close(actual, expected, rtol=0, atol=0)
+    torch.testing.assert_close((a, b), saved, rtol=0, atol=0)

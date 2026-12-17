@@ -150,6 +150,8 @@ class Portable(FeatureMatcher):
         """Build the networks."""
         super().__init__(ctx)
         self.net = load_matcher(ctx)
+        if torch.device(ctx.device).type == "cuda" and self.net.matcher is not None:
+            self.net.matcher.assignment = assignment.buffered
 
     def __call__(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
         """Keypoints of both images, the index pairs of their matches and the match scores."""

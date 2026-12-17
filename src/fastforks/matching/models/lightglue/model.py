@@ -30,7 +30,7 @@ from fastforks.matching._runner import Forward, Runner
 from fastforks.shared import mlx_wrap
 from fastforks.shared.aliked import ALIKED, lazy
 from fastforks.shared.deform_conv import modulated_deform_conv
-from fastforks.shared.lightglue import LightGlue, match_many, resize_long
+from fastforks.shared.lightglue import LightGlue, assignment, match_many, resize_long
 
 from .net.disk import DISK
 from .params import ALIKED_NMS as _ALIKED_NMS
@@ -133,6 +133,8 @@ class Portable(Runner):
         """Build the networks."""
         super().__init__(ctx)
         self.net = load_matcher(ctx, extractor=self.with_extractor)
+        if torch.device(ctx.device).type == "cuda":
+            self.net.matcher.assignment = assignment.buffered
 
     def __call__(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
         """Keypoints of both images, the index pairs of their matches and the match scores."""
