@@ -2595,9 +2595,14 @@ def _resplat(a: Any, full: str, fp16: bool) -> Any:  # noqa: ANN401, FBT001 - ad
     )
 
     @torch.inference_mode()
-    def call(images: Any, k: Any, c2w: Any, depth_range: Any) -> Any:  # noqa: ANN401, ARG001 - uint8 or 0-1 images
+    def call(images: Any, k: Any, c2w: Any, depth_range: Any = None) -> Any:  # noqa: ANN401 - RGB and camera tensors
         x = images.float() / 255 if images.dtype == torch.uint8 else images.float()
         ctx, _, _ = g.context(x, k, c2w, name, g.TRAIN_LONG_SIDE[name])
+        if depth_range is not None:
+            # DTU provides physical bounds in the same units as its camera translations.
+            near, far = depth_range
+            ctx["near"].fill_(near)
+            ctx["far"].fill_(far)
         out = enc(ctx, global_step=0)
         enc.forward_update(ctx, None, out["condition_features"], out["gaussians"], renderer)
         depth = out["depths"][0][:, None].float()

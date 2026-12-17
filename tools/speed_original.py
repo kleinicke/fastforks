@@ -167,7 +167,9 @@ def main() -> int:  # noqa: C901, PLR0912, PLR0915 - one resumable loop
                 try:
                     if views is not None:
                         row["views"] = views
-                    pa = o.prep(args)
+                    # Like FastForks bench_inputs, use the ReSplat checkpoint defaults on the synthetic rig.
+                    # Only the accuracy evaluator supplies an explicit near/far range for this family.
+                    pa = o.prep(args[:3] if card.family == "resplat" else args)
                     torch.cuda.empty_cache()
                     first, pf, ts = measure(lambda pa=pa, o=o: o(*pa), a.warmup, a.runs)
                     row |= {

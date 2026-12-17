@@ -479,6 +479,47 @@ def test_multiview_reference_uses_the_same_unrounded_images_and_calibration():
     assert tuple(bounds.tolist()) == kw["depth_range"]
 
 
+def test_resplat_reference_respects_dataset_bounds(monkeypatch):
+    """DTU overrides the checkpoint bounds for every view. Synthetic speed runs retain the defaults."""
+    import torch  # noqa: PLC0415
+
+    import _original  # noqa: PLC0415
+    from fastforks._core import registry  # noqa: PLC0415
+
+    class Encoder:
+        def cuda(self):
+            return self
+
+        def __call__(self, ctx, global_step):
+            assert global_step == 0
+            return {"depths": [ctx["near"][0, :, None, None]], "condition_features": None, "gaussians": None}
+
+        def forward_update(self, ctx, *_):
+            bounds.append((ctx["near"].tolist(), ctx["far"].tolist()))
+
+    bounds = []
+    views = 8
+
+    def context(*_):
+        return {"near": torch.full((1, views), 0.5), "far": torch.full((1, views), 100.0)}, None, None
+
+    recipe = SimpleNamespace(
+        network=lambda *_args, **_kw: Encoder(),
+        NativeRenderer=object,
+        REF_COMMIT="test",
+        TRAIN_LONG_SIDE={"resplat-base-re10k": 256},
+        context=context,
+    )
+    monkeypatch.setattr(_original, "_golden", lambda _: recipe)
+    monkeypatch.setattr(registry, "weights", lambda *_args, **_kw: ["unused"])
+    monkeypatch.setenv("FF_RESPLAT_REPO", ".")
+    call = _original._resplat(SimpleNamespace(), "resplat-base-re10k@1", fp16=False)
+    images = torch.zeros(views, 3, 5, 7)
+    call(images, None, None)
+    call(images, None, None, torch.tensor([425.0, 935.0]))
+    assert bounds == [([[0.5] * views], [[100.0] * views]), ([[425.0] * views], [[935.0] * views])]
+
+
 def test_multiview_benchmark_uses_explicit_view_count(monkeypatch):
     from fastforks._core import bench  # noqa: PLC0415
 
