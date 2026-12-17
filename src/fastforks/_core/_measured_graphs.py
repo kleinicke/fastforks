@@ -5954,6 +5954,11 @@ _ORIN_NANO: dict[MeasuredKey, tuple[_Profile, ...]] = {
         ),
         _TORCH_211_ORIN,
     ),
+    # tiny_vit_21m_224.dist_in22k_ft_in1k 224x224 (12-17): 14.119 -> 5.893 ms (2.40x), reserved 84 -> 90 MiB, identical.
+    ("tiny_vit_21m_224.dist_in22k_ft_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (("fvm_conv@ceb960b5dd29:sm_87",), ("e223acf2362cd6fc07f796cb54b103334626f3f6c8fe3765f242448b4d4d9301",)),
+        _TORCH_211_ORIN,
+    ),
 }
 
 for _key, _orin in _ORIN_NANO.items():

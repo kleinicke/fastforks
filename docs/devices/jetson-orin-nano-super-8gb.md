@@ -11,7 +11,7 @@
 | software | JetPack 6 (L4T 36.4.7), torch 2.11, CUDA 12.6 kernels, cuDNN 9.3 |
 | torch (rows) | 2.11.0 |
 | measured | 2026-12-13 to 2026-12-17 |
-| rows | 736 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
+| rows | 740 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -179,6 +179,7 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | [`starnet_s4.in1k`](../models/classification.md#starnet) | 27.4 | 3.52 | 7.8x | 27 / 44 | 27 / 48 |
 | [`swin_base_patch4_window7_224.ms_in22k_ft_in1k`](../models/classification.md#swin) | 48.1 | 11.4 | 4.2x | 196 / 292 | 204 / 240 |
 | [`tiny_vit_11m_224.dist_in22k_ft_in1k`](../models/classification.md#tinyvit) | 21.1 | 4.29 | 4.9x | 42 / 66 | 38 / 66 |
+| [`tiny_vit_21m_224.dist_in22k_ft_in1k`](../models/classification.md#tinyvit) | 21.6 | 6.00 | 3.6x | 66 / 88 | 62 / 90 |
 | [`tiny_vit_5m_224.dist_in22k_ft_in1k`](../models/classification.md#tinyvit) | 21.3 | 3.95 | 5.4x | 29 / 44 | 26 / 62 |
 | [`vgg16.tv_in1k`](../models/classification.md#vgg) | 11.8 | 9.68 | 1.2x | 289 / 656 | 287 / 656 |
 | [`vit_base_patch16_224.augreg2_in21k_ft_in1k`](../models/classification.md#vit) | 14.3 | 8.58 | 1.7x | 191 / 348 | 188 / 232 |
@@ -599,6 +600,7 @@ Note: measured with PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True; with the d
 | [`dat-x4`](../models/restoration.md#dat) | 8044 | – | 6455 | – | 1.2x | 1262 / 2672 | 992 / 1282 |
 | [`drct-x4`](../models/restoration.md#drct) | 5590 | – | 4538 | – | 1.2x | 1602 / 3536 | 1515 / 2824 |
 | [`gfpgan-v1.4`](../models/restoration.md#gfpgan) | 158 | – | 87.0 | – | 1.8x | 409 / 536 | 345 / 404 |
+| [`hat-s-x4`](../models/restoration.md#hat) | 6372 | – | 4619 | – | 1.4x | 1155 / 2560 | 804 / 1034 |
 | [`hat-x4`](../models/restoration.md#hat) | 8729 | – | 6672 | – | 1.3x | 1357 / 3082 | 1033 / 1318 |
 | [`nafnet-gopro`](../models/restoration.md#nafnet) | 569 | – | 277 (golden fail) | – | – | 439 / 506 | – |
 | [`realesr-general-x4v3`](../models/restoration.md#compact) | 204 | – | 97.5 | – | 2.1x | 80 / 160 | 77 / 136 |
