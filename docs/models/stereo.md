@@ -144,8 +144,8 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `aanet-sceneflow` | 0.00421 / 0.04773 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `deform_conv@a38662ea1bfc:sm_120`, `igev@9e0975f1e04d:sm_120` |
-| `aanet-plus-sceneflow` | 0.00298 / 0.02123 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `deform_conv@a38662ea1bfc:sm_120`, `igev@9e0975f1e04d:sm_120` |
+| `aanet-sceneflow` | 0.00488 / 0.06458 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `deform_conv@a38662ea1bfc:sm_120`, `hitnet_conv@e5637e8a93cf:sm_120`, `igev@9e0975f1e04d:sm_120` |
+| `aanet-plus-sceneflow` | 0.00298 / 0.02123 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `cutlass_conv@988138e042cb:sm_120`, `deform_conv@a38662ea1bfc:sm_120`, `hitnet_conv@e5637e8a93cf:sm_120`, `igev@9e0975f1e04d:sm_120` |
 
 ### Limitations
 
@@ -221,8 +221,8 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `bridgedepth-sf` | 0.00036 / 0.00123 | RTX 5060 Ti, torch 2.14.1+cu130 | `fastbb@7d058322634d:sm_120` |
-| `bridgedepth-rvc-pretrain` | 0.00053 / 0.00327 | RTX 5060 Ti, torch 2.14.1+cu130 | `fastbb@7d058322634d:sm_120` |
+| `bridgedepth-sf` | 0.00049 / 0.00241 | RTX 5060 Ti, torch 2.14.1+cu130 | `fastbb@7d058322634d:sm_120`, `torch_ln@14774effda82:sm_120` |
+| `bridgedepth-rvc-pretrain` | 0.00072 / 0.00437 | RTX 5060 Ti, torch 2.14.1+cu130 | `fastbb@7d058322634d:sm_120`, `torch_ln@14774effda82:sm_120` |
 
 ### Limitations
 
@@ -1456,7 +1456,7 @@ CPU, float32: max |diff| <= 0.05 vs the original. GPU, float16 (the default), po
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `nmrf-sceneflow` | 0.00236 / 0.03745 | RTX 5060 Ti, torch 2.14.1+cu130 | `fastbb@7d058322634d:sm_120` |
+| `nmrf-sceneflow` | 0.00115 / 0.02154 | RTX 5060 Ti, torch 2.14.1+cu130 | `fastbb@7d058322634d:sm_120`, `torch_ln@14774effda82:sm_120` |
 
 ### Limitations
 

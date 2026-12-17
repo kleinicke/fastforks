@@ -270,9 +270,9 @@ CPU, float32: max |diff| <= 0.0001 vs the original. GPU, float16 (the default), 
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `rife-4.25` | 0.00016 / 0.00083 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400` |
-| `rife-4.26` | 0.00015 / 0.00075 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400` |
-| `rife-4.25-lite` | 0.00015 / 0.00078 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400` |
+| `rife-4.25` | 0.00012 / 0.00065 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `hitnet_conv@e5637e8a93cf:sm_120` |
+| `rife-4.26` | 0.00012 / 0.0006 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `hitnet_conv@e5637e8a93cf:sm_120` |
+| `rife-4.25-lite` | 0.00012 / 0.00064 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `hitnet_conv@e5637e8a93cf:sm_120` |
 
 </details>
 

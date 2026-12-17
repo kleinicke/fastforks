@@ -25,13 +25,13 @@ upstream = "https://github.com/hzwer/Practical-RIFE@bbfd2ea90910789a860ea3e2b32a
 settings = "CPU float32, upstream RIFE_HDv3 Model.inference timestep 0.5 scale 1.0, zero pad to 128 right / bottom, skimage astronaut.png 384x512 crop + affine warp as raft_flow.py, torch 2.14.1+cu130"
 
 [validated."rife-4.25-lite@1"]
-kernels = ["cudnn_hacc@cudnn92400"]
-symbols = {}
+kernels = ["cudnn_hacc@cudnn92400", "hitnet_conv@e5637e8a93cf:sm_120"]
+symbols = {"hitnet_conv" = {"hitnet_conv" = "0b5e44f3038cfba6"}}
 gpu = "NVIDIA GeForce RTX 5060 Ti"
 torch = "2.14.1+cu130"
-date = "2026-11-13"
-mean_px = 0.00015
-p99_px = 0.00078
+date = "2026-12-17"
+mean_px = 0.00012
+p99_px = 0.00064
 
 [validated."rife-4.25-lite@1".windows]
 kernels = ["cudnn_hacc@cudnn92400"]
@@ -43,13 +43,13 @@ mean_px = 0.00012
 p99_px = 0.00062
 
 [validated."rife-4.25@1"]
-kernels = ["cudnn_hacc@cudnn92400"]
-symbols = {}
+kernels = ["cudnn_hacc@cudnn92400", "hitnet_conv@e5637e8a93cf:sm_120"]
+symbols = {"hitnet_conv" = {"hitnet_conv" = "0b5e44f3038cfba6"}}
 gpu = "NVIDIA GeForce RTX 5060 Ti"
 torch = "2.14.1+cu130"
-date = "2026-11-13"
-mean_px = 0.00016
-p99_px = 0.00083
+date = "2026-12-17"
+mean_px = 0.00012
+p99_px = 0.00065
 
 [validated."rife-4.25@1".windows]
 kernels = ["cudnn_hacc@cudnn92400"]
@@ -61,13 +61,13 @@ mean_px = 0.00012
 p99_px = 0.0007
 
 [validated."rife-4.26@1"]
-kernels = ["cudnn_hacc@cudnn92400"]
-symbols = {}
+kernels = ["cudnn_hacc@cudnn92400", "hitnet_conv@e5637e8a93cf:sm_120"]
+symbols = {"hitnet_conv" = {"hitnet_conv" = "0b5e44f3038cfba6"}}
 gpu = "NVIDIA GeForce RTX 5060 Ti"
 torch = "2.14.1+cu130"
-date = "2026-11-13"
-mean_px = 0.00015
-p99_px = 0.00075
+date = "2026-12-17"
+mean_px = 0.00012
+p99_px = 0.0006
 
 [validated."rife-4.26@1".windows]
 kernels = ["cudnn_hacc@cudnn92400"]

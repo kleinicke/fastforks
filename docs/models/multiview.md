@@ -513,7 +513,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `patchmatchnet` | 6e-05 / 0.00021 | RTX 5060 Ti, torch 2.14.1+cu130 | `patchmatchnet@e73cbaa02d34:sm_120` |
+| `patchmatchnet` | 6e-05 / 0.00021 | RTX 5060 Ti, torch 2.14.1+cu130 | `patchmatchnet@e73cbaa02d34:sm_120`, `seg_up@3e44e71200cd:sm_120` |
 
 ### Limitations
 
