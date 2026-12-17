@@ -42,7 +42,7 @@ from fastforks._core.checkpoint import load_mapped_safetensors, load_strict
 from fastforks._core.errors import InputError, OptionsError
 from fastforks._core.patch import override
 from fastforks._core.runner import host
-from fastforks._core.upload import device_tensor
+from fastforks._core.upload import device_tensor, to_device
 from fastforks.promptable_segmentation._runner import (
     Context,
     Forward,
@@ -74,13 +74,14 @@ from .net.sam3 import (
     TextEncoder,
     VisionEncoder,
     ViT,
+    cxcywh_to_xyxy,
     grid_position_encoding,
     roi_weights,
     rope_pairs,
     rope_tables,
 )
 from .net.tracker import TrackerModel
-from .params import BOX_BUCKET, CONTEXT, GRID, MASK, SIZE, VISUAL, WINDOW, Params
+from .params import BOX_BUCKET, CONTEXT, GRID, MASK, ROI, SIZE, VISUAL, WINDOW, Params
 from .session31 import concept_video
 from .session_masks import MemoryMasks, SessionMasks
 from .session_nms import score_order_nms
@@ -175,6 +176,29 @@ def half_parts(net: Sam3) -> list[torch.nn.Module]:
     return [net.detr_encoder, net.mask_decoder, *attn]
 
 
+def _pool_axes(boxes: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    """SAM 3 ROI alignment on a square grid, batching the two axes and all exemplars on the CPU."""
+    if not len(boxes):
+        return roi_weights(boxes, GRID, GRID)
+    xyxy = cxcywh_to_xyxy(boxes) * GRID
+    start, end = xyxy.view(-1, 2, 2).unbind(1)
+    step = (end - start).clamp_min(1).reshape(-1, 1, 1) / ROI
+    samples = step.ceil()
+    index = torch.arange(int(samples.max()), dtype=torch.float32)
+    bins = torch.arange(ROI, dtype=torch.float32)[:, None]
+    pos = start.reshape(-1, 1, 1) + bins * step + (index + 0.5) * step / samples
+    # Extra samples in shorter bins contribute zero. Preserve the reference accumulation order.
+    inside = (index < samples) & (pos >= -1) & (pos <= GRID)
+    pos = pos.clamp_(0, GRID - 1)
+    lower = pos.long()
+    fraction = pos - lower
+    weights = torch.zeros(len(step), ROI, GRID, dtype=torch.float32)
+    weights.scatter_add_(2, lower, (1 - fraction) * inside)
+    weights.scatter_add_(2, (lower + 1).clamp_max_(GRID - 1), fraction * inside)
+    cols, rows = weights.div_(samples).view(-1, 2, ROI, GRID).unbind(1)
+    return rows.contiguous(), cols.contiguous()
+
+
 def exemplars(boxes: torch.Tensor, labels: torch.Tensor | None, device: torch.device, pad: int = 0) -> Exemplars:
     """Exemplar boxes `[N, 4]` (normalised `x0, y0, x1, y1`, float32) and labels `[N]` (1 / 0; `None`: all 1).
 
@@ -185,16 +209,20 @@ def exemplars(boxes: torch.Tensor, labels: torch.Tensor | None, device: torch.de
     x0, y0, x1, y1 = boxes.unbind(-1)  # as Sam3Processor: box_xyxy_to_cxcywh
     cxcywh = torch.stack([(x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0), (y1 - y0)], dim=-1)
     lab = torch.ones(n, dtype=torch.long) if labels is None else labels.long().cpu()
-    pool_y, pool_x = roi_weights(cxcywh, GRID, GRID)
+    pool_y, pool_x = _pool_axes(cxcywh)
     valid = None
     if pad:
         extra = pad - n
         cxcywh = F.pad(cxcywh, (0, 0, 0, extra))
         lab = F.pad(lab, (0, extra))
         pool_y, pool_x = F.pad(pool_y, (0, 0, 0, 0, 0, extra)), F.pad(pool_x, (0, 0, 0, 0, 0, extra))
-        valid = (torch.arange(pad) < n).float()[None].to(device)
+        valid = to_device((torch.arange(pad) < n).float()[None], device)
     return Exemplars(
-        cxcywh[None].to(device), lab[None].to(device), pool_y[None].to(device), pool_x[None].to(device), valid
+        to_device(cxcywh[None], device),
+        to_device(lab[None], device),
+        to_device(pool_y[None], device),
+        to_device(pool_x[None], device),
+        valid,
     )
 
 
@@ -935,8 +963,8 @@ class Kernels(_Sam3):
         with self.lock:
             out = self.cache.run(
                 key,
-                padded.to(self.ctx.device),
-                valid.to(self.ctx.device),
+                to_device(padded, self.ctx.device),
+                to_device(valid, self.ctx.device),
                 *fpn,
                 *(f for f in ex or () if f is not None),
                 post=post,

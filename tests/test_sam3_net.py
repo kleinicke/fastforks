@@ -18,3 +18,18 @@ def test_float16_box_bias_is_the_rounded_float32_bias():
     assert want.dtype == torch.float32
     assert got.dtype == torch.float16
     assert torch.equal(got, want.half())
+
+
+def test_batched_exemplar_pool_matches_per_axis_sampler():
+    from fastforks.promptable_segmentation.models.sam3.model import _pool_axes  # noqa: PLC0415
+    from fastforks.promptable_segmentation.models.sam3.params import GRID  # noqa: PLC0415
+
+    # Pixel boundaries, subpixel and clipped boxes, plus the widest accepted box spanning three images.
+    edge = torch.tensor([[0.5, 0.5, 1, 1], [0.5, 0.5, 3, 3], [0, 0, 1e-5, 0.1], [1, 1, 0.5, 1]])
+    points = torch.rand(252, 2, 2, generator=torch.Generator().manual_seed(7)) * 3 - 1
+    low, high = points.sort(1).values.unbind(1)
+    boxes = torch.cat((edge, torch.cat(((low + high) / 2, high - low), dim=1)))
+    for n in (0, 1, 16, 256):
+        want = sam3.roi_weights(boxes[:n], GRID, GRID)
+        got = _pool_axes(boxes[:n])
+        torch.testing.assert_close(got, want, rtol=0, atol=0)
