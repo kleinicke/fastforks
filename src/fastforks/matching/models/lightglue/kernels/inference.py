@@ -5,7 +5,10 @@ the DISK extractor's time in fp32 (TF32 implicit GEMM). Here the weights are fp1
 fp16-accumulate cuDNN graph (CUTLASS for >= 128 output channels) with the bias in the epilogue, and InstanceNorm
 (fp32 statistics) and the PReLU are one in-place pass over the map (`norm_act`); each up block writes the x2
 upsampling next to its skip channels (`resize_cat`). The first convolution (3 input channels) gets its input padded
-to 8 channels. Detection (NMS, top-k) and the descriptor lookup stay float32, as in portable.
+to 8 channels. The last convolution (128 descriptor + 1 heatmap channels) runs as a 128-channel CUTLASS conv and an
+8-channel (padded) one into one buffer: as one 136-channel conv, its 128-wide tiles computed 256 channels (Orin Nano
+768 x 1024: 75 ms -> 38 + 15 ms per image, descriptors bit-identical). Detection (NMS, top-k) and the descriptor
+lookup stay float32, as in portable.
 """
 
 from __future__ import annotations
@@ -25,6 +28,32 @@ if TYPE_CHECKING:
     from ..net.disk import DISK, Conv, ThinUnetUpBlock, Unet
 
 _IN_PAD = 8  # input channels of the first convolution after padding
+_DESC = 128  # descriptor channels of the last convolution (its heatmap channel follows)
+
+
+class _SplitConv(nn.Module):
+    """The last convolution as its descriptor and heatmap parts, both written into one channels-last buffer."""
+
+    def __init__(self, conv: nn.Conv2d) -> None:
+        super().__init__()
+        w, b = conv.weight.data, conv.bias.data if conv.bias is not None else None
+        self.out_channels = conv.out_channels
+        self.desc, self.heat = (
+            nn.Conv2d(conv.in_channels, n, conv.kernel_size, padding=conv.padding, bias=b is not None).to(w.device)
+            for n in (_DESC, conv.out_channels - _DESC)
+        )
+        for part, rows in ((self.desc, slice(0, _DESC)), (self.heat, slice(_DESC, None))):
+            part.weight.data = w[rows].contiguous()
+            if b is not None:
+                part.bias.data = b[rows].contiguous()
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        """`[1, out_channels, H, W]` (a view of the padded buffer) of a channels-last fp16 `x`."""
+        k = self.heat.weight.shape[0]  # padded by prepare_convs
+        dest = torch.empty((1, _DESC + k, *x.shape[2:]), device=x.device, dtype=torch.float16, memory_format=CL)
+        cnn_kernels.conv_ep_into(self.desc, x, dest, 0)
+        cnn_kernels.conv_ep_into(self.heat, x, dest, _DESC)
+        return dest[:, : self.out_channels]
 
 
 def _conv_forward(self: Conv, x: torch.Tensor) -> torch.Tensor:
@@ -35,7 +64,7 @@ def _conv_forward(self: Conv, x: torch.Tensor) -> torch.Tensor:
         slopes = nonl.weight.float()  # what torch's fp16 prelu multiplies by
         if not norm_act.instance_norm_prelu_(x, rstd.view(-1).contiguous(), shift.view(-1).contiguous(), slopes):
             x = F.prelu(cnn_kernels.instance_norm(x, norm.eps), nonl.weight)  # older builds
-    return conv_ep(conv, x)
+    return conv(x) if isinstance(conv, _SplitConv) else conv_ep(conv, x)
 
 
 def _up_forward(self: ThinUnetUpBlock, bot: torch.Tensor, hor: torch.Tensor) -> torch.Tensor:
@@ -64,6 +93,9 @@ def prepare_disk(disk: DISK, device: torch.device) -> None:
     w = first.weight.data
     first.weight.data = torch.cat([w, w.new_zeros(w.shape[0], _IN_PAD - w.shape[1], *w.shape[2:])], 1)
     first.in_channels = _IN_PAD
+    last: Conv = unet.path_up[-1].conv
+    if last[3].out_channels > _DESC:  # descriptors + heatmap
+        last[3] = _SplitConv(last[3])
     cnn_kernels.prepare_convs(unet)
     for m in unet.modules():
         if type(m).__name__ == "Conv":  # the U-Net block: norm, gate, dropout, conv
