@@ -126,6 +126,7 @@ NO_FLOOR = {
             "base_tf_224.in1k",
         )
     },
+    **dict.fromkeys(("tatr-detection", "tatr-structure", "tatr-structure-v1.1"), ("detection", "800x1344")),
 }  # ref -> (task, standard input)
 _DROP = ("side", "files", "cold", "first_call_cold", "fork_key", "golden_ref", "input_kind", "fails")
 _ENV_KEYS = (

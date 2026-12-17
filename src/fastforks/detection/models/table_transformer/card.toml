@@ -1,0 +1,84 @@
+schema = 2
+name = "Table Transformer (table detection / structure recognition)"
+summary = "Table Transformer (TATR, Smock et al., Microsoft): DETR with a ResNet-18 backbone and a pre-norm 6+6 layer transformer that finds tables in document images (detection: 15 queries, classes table and rotated table) and recognises the structure of a cropped table (structure: 125 queries, classes table, column, row, column header, projected row header and spanning cell), as boxes without NMS. The image is resized to a longest edge of 800 (detection) or 1000 (structure) and normalised with the ImageNet mean and std, as the reference; the structure model works best on tightly cropped tables. Written from the reference (no dependency on it). The portable `module()` is the whole network (class logits and normalised boxes)."
+tier = "experimental"
+outputs = ["boxes", "scores", "labels"]
+limitations = [
+  "The detector finds whole tables in a page; the structure models expect a table crop with at most a few pixels of padding and return rows, columns and cells as boxes only.",
+  "Turning the structure boxes into cells, HTML or CSV (the reference's `postprocess.py`, which needs the page's words) is not part of this library.",
+  "The reference thresholds every class at 0.5 (`detection_class_thresholds`, `structure_class_thresholds`); `score_threshold` defaults to the same 0.5 for all classes.",
+  "Scanned or rotated pages are only handled through the detector's `table rotated` class; the boxes are not rotated.",
+]
+
+[upstream]
+repo = "https://github.com/microsoft/table-transformer"
+commit = "16d124f616109746b7785f03085100f1f6247575"  # src/inference.py, src/*_config.json and the vendored detr/ (DETR with `pre_norm`)
+
+[licence]
+code = "MIT AND Apache-2.0"  # LICENSE (MIT, Microsoft); the vendored detr/ (and so the network code derived from it) is Apache-2.0, detr/LICENSE
+weights = "MIT"  # Hugging Face model cards (bsmock/tatr-pubtables1m-v1.0, bsmock/TATR-v1.1-All): license: mit
+files = ["LICENSE", "LICENSE-DETR"]
+training_data = ["pubtables-1m", "imagenet-1k"]
+training_note = "PubTables-1M (947,642 cropped tables for structure, 575,305 pages for detection); the ResNet-18 backbone was initialised from torchvision's ImageNet-1k model (the vendored DETR backbone). The v1.1 structure model is also trained on FinTabNet.c (see the variant)"
+evidence = "https://github.com/microsoft/table-transformer/blob/16d124f616109746b7785f03085100f1f6247575/LICENSE (MIT); https://huggingface.co/bsmock/tatr-pubtables1m-v1.0/blob/ecadece25c0addadaa68b50cfff4a87b98b4c602/README.md (license: mit); https://huggingface.co/bsmock/TATR-v1.1-All/blob/30e6112ea20d72cc9fb8f443e34ca119d497cfe6/README.md (license: mit)"
+
+[io]
+input = "imagenet"  # the runner resizes (longest edge resize_max, PIL bicubic) and normalises itself
+
+[params]
+d_model = 256
+heads = 8
+enc_layers = 6
+dec_layers = 6
+ffn = 2048
+num_queries = 125  # structure; the detection variant has 15
+num_classes = 6  # structure; the detection variant has 2. One more output is "no object"
+resize_max = 1000  # longest edge after resizing; the detection variant uses 800
+
+[options]
+score_threshold = { default = 0.5, min = 0.0, max = 1.0 }  # the reference's per-class thresholds are all 0.5
+max_detections = { default = 125, min = 1 }
+
+[modes.portable]
+cuda_dtype = "float16"  # backbone and transformer; heads, softmax and box decoding stay float32
+mps_dtypes = ["float32", "float16"]
+
+[modes.kernels]
+status = "none"
+reason = "not built: portable only so far (no kernels backend was written or measured for the ResNet-18 backbone and the pre-norm transformer)"
+
+[output]
+label_set = "table-structure-6"
+
+[[papers]]
+title = "PubTables-1M: Towards comprehensive table extraction from unstructured documents"
+url = "https://arxiv.org/abs/2110.00061"
+date = "2021-10-01"
+venue = "CVPR 2022"
+
+[[papers]]
+title = "Aligning benchmark datasets for table structure recognition"
+url = "https://arxiv.org/abs/2303.00716"
+date = "2023-03-01"
+venue = "ICDAR 2023"
+variants = ["tatr-structure-v1.1"]
+
+[[variants]]
+id = "tatr-detection"  # tables in a page image
+revision = 1
+params = { num_queries = 15, num_classes = 2, resize_max = 800 }
+output = { label_set = "table-2" }
+weights = [{ name = "pubtables1m_detection_detr_r18.pth", size = 115341438, sha256 = "531980d15dc9dbe08a286c454e937aeb44e9d2cfec0abedc8bc64b5344e4d208", url = "https://huggingface.co/bsmock/tatr-pubtables1m-v1.0/resolve/ecadece25c0addadaa68b50cfff4a87b98b4c602/pubtables1m_detection_detr_r18.pth" }]
+
+[[variants]]
+id = "tatr-structure"  # rows, columns, headers and spanning cells of a table crop (v1.0)
+revision = 1
+params = {}
+weights = [{ name = "pubtables1m_structure_detr_r18.pth", size = 115458190, sha256 = "8df69515aa7a05ffde803be8066bedcc175f48bde3b91b6e98f5c91311ba39d5", url = "https://huggingface.co/bsmock/tatr-pubtables1m-v1.0/resolve/ecadece25c0addadaa68b50cfff4a87b98b4c602/pubtables1m_structure_detr_r18.pth" }]
+
+[[variants]]
+id = "tatr-structure-v1.1"  # the structure model trained on PubTables-1M and FinTabNet.c (tightly cropped tables)
+revision = 1
+params = {}
+licence = { training_data = ["pubtables-1m", "fintabnet-c", "imagenet-1k"], training_note = "PubTables-1M and FinTabNet.c (the canonicalised FinTabNet, Smock et al. 2023); the ResNet-18 backbone was initialised from torchvision's ImageNet-1k model" }
+weights = [{ name = "TATR-v1.1-All-msft.pth", size = 115508750, sha256 = "9213f2dc873e5a54beeb4ddd4b5406fc9e492830abe0c44bb97f35b2229cf787", url = "https://huggingface.co/bsmock/TATR-v1.1-All/resolve/30e6112ea20d72cc9fb8f443e34ca119d497cfe6/TATR-v1.1-All-msft.pth" }]

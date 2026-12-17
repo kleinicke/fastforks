@@ -393,7 +393,7 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 
 ## Detection
 
-63 models; size 800x1344.
+66 models; size 800x1344.
 
 - Fastest: [`rtmdet-nano-person`](models/detection.md#rtmdet-cspnext-tiny--s--m--l--x-nano-and-m-person-detectors) (1.4 ms).
 - Fastest commercially usable: [`rtmdet-nano-person`](models/detection.md#rtmdet-cspnext-tiny--s--m--l--x-nano-and-m-person-detectors) (1.4 ms).
@@ -463,6 +463,9 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | [`cellpose-sam`](models/detection.md#cellpose-sam) | yes | – | 2518.6 | 1453.6 (2048x2048) | 1.7x vs portable | 1418 |
 | [`deepforest-bird`](models/detection.md#deepforest-tree-crowns--birds) | yes | – | – | – | – | – |
 | [`deepforest-tree`](models/detection.md#deepforest-tree-crowns--birds) | yes | – | – | – | – | – |
+| [`tatr-detection`](models/detection.md#table-transformer-table-detection--structure-recognition) | yes | – | – | – | – | – |
+| [`tatr-structure`](models/detection.md#table-transformer-table-detection--structure-recognition) | yes | – | – | – | – | – |
+| [`tatr-structure-v1.1`](models/detection.md#table-transformer-table-detection--structure-recognition) | yes | – | – | – | – | – |
 
 ## Ocr
 

@@ -1,0 +1,29 @@
+# Golden outputs of this family (tests/synth.py pair, files in $FASTFORKS_GOLDEN_PATH), written by
+# tools/golden/<family>.py from `upstream` (+ `patch` from tools/golden/patches/). [tolerance]: max |diff| on CPU
+# float32 (`cpu_atol`), and on GPU the main output's mean |diff| and 99th percentile (disparity: px; divided by the
+# reference's median |value| if `relative = true`). [validated]: kernel builds (`lib@build:target`) a GPU golden run
+# passed with (`pytest -m gpu --record`). Not shipped in wheels.
+
+[tolerance]
+cpu_atol = 0.002
+gpu_mean = 1.0
+gpu_p99 = 2.0
+relative = false
+
+[refs."tatr-detection@1"]
+sha256 = "84228f25fc0974328befc32aca6b78657c0adbb5bc0a97447a0bd700f88d6e6b"
+upstream = "https://github.com/microsoft/table-transformer@16d124f616109746b7785f03085100f1f6247575"
+settings = "CPU float32, official MaxResize + outputs_to_objects (detection), rendered page (827x1169), score threshold 0.5, torch 2.14.1"
+options = [["score_threshold", 0.5]]
+
+[refs."tatr-structure-v1.1@1"]
+sha256 = "2f5afc532141523437896a278c28beb3d59773f52141177f4753e57824426232"
+upstream = "https://github.com/microsoft/table-transformer@16d124f616109746b7785f03085100f1f6247575"
+settings = "CPU float32, official MaxResize + outputs_to_objects (structure), table crop of the rendered page (660x318), score threshold 0.499, torch 2.14.1"
+options = [["score_threshold", 0.499]]
+
+[refs."tatr-structure@1"]
+sha256 = "c8407d4127d3fb51badb97b1f17f383cada1041e9239992f9dad33dded3c874a"
+upstream = "https://github.com/microsoft/table-transformer@16d124f616109746b7785f03085100f1f6247575"
+settings = "CPU float32, official MaxResize + outputs_to_objects (structure), table crop of the rendered page (660x318), score threshold 0.499, torch 2.14.1"
+options = [["score_threshold", 0.499]]
