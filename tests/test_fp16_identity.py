@@ -114,6 +114,32 @@ def test_materialize_builds_lazy_runner_state_before_tensors_are_collected():
     assert "runner.built" in final_tensors(Model)
 
 
+def test_samurai_coarse_neck_is_checked_even_on_an_image_load():
+    """The default SAM 2 Small runner rounds these tensors before the optional SAMURAI path is enabled."""
+    from types import SimpleNamespace  # noqa: PLC0415
+
+    from fp16_autokeep import map_path  # noqa: PLC0415
+
+    state = {
+        f"image_encoder.neck.convs.{i}.conv.{field}": torch.tensor([1.0001])
+        for i in (0, 1)
+        for field in ("weight", "bias")
+    }
+    ctx = SimpleNamespace(
+        variant=SimpleNamespace(ref="sam2.1-hiera-small@1"),
+        mode="portable",
+        state_dict=lambda *, key: {"model": state}[key],
+    )
+    model = SimpleNamespace(_runner=SimpleNamespace(ctx=ctx))
+    before = final_tensors(model, digest=True)
+    name = "image_encoder.neck.convs.0.conv.weight"
+    state[name] = state[name].half().float()
+    after = final_tensors(model, digest=True)
+    changed = [key for key, value in before.items() if after[key] != value]
+    assert changed == [f"checkpoint[{name!r}]"]
+    assert map_path(changed[0], list(state)) == [name]
+
+
 def test_cellpose_scores_do_not_depend_on_the_order_of_atomic_adds():
     """The per-instance mean probability is a fixed-order sum: two runs (and the float16 copy) give the same bits."""
     from fastforks.detection.models.cellpose_sam.model import instances  # noqa: PLC0415

@@ -69,6 +69,8 @@ def file_keys_bytes(src: Path) -> dict[str, int]:
 
 def map_path(path: str, keys: list[str]) -> list[str]:
     """File-key prefixes for a differing runner tensor `path` (may be empty)."""
+    if path.startswith("checkpoint['") and (key := path.removeprefix("checkpoint['").removesuffix("']")) in keys:
+        return [key]
     names = _MODULE.findall(path)
     cands = []
     if path.startswith("runner.net.") and names:

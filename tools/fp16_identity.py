@@ -69,6 +69,18 @@ def materialize(model: object) -> None:
             build()
 
 
+def _optional_weights(model: Any) -> dict[str, torch.Tensor]:  # noqa: ANN401 - a runner wrapper
+    """Include FP32 inputs to optional paths hidden by loading the default runner."""
+    # Linux portable SAMURAI uses full-precision coarse projections only for card
+    # weights. A default runner or a weights= override would hide both tensors.
+    ctx = getattr(model._runner, "ctx", None)  # noqa: SLF001
+    if getattr(getattr(ctx, "variant", None), "ref", None) != "sam2.1-hiera-small@1" or ctx.mode != "portable":
+        return {}
+    state = ctx.state_dict(key="model")
+    keys = (f"image_encoder.neck.convs.{i}.conv.{field}" for i in (0, 1) for field in ("weight", "bias"))
+    return {key: state[key] for key in keys}
+
+
 def final_tensors(model: object, *, digest: bool = False) -> dict[str, Any]:
     """Every tensor reachable from the loaded model's runner, by attribute path (CPU copies).
 
@@ -102,6 +114,7 @@ def final_tensors(model: object, *, digest: bool = False) -> dict[str, Any]:
             walk(p, v, depth + 1)
 
     walk("runner", model._runner, 0)  # noqa: SLF001 - the point is to see what the runner holds
+    walk("checkpoint", _optional_weights(model), 0)
     return out
 
 
