@@ -135,7 +135,7 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | [`efficientformer_l1.snap_dist_in1k`](../models/classification.md#efficientformer) | 15.6 | 2.95 | 5.3x | 71 / 106 | 70 / 130 |
 | [`efficientformerv2_s0.snap_dist_in1k`](../models/classification.md#efficientformerv2) | 25.8 | 3.10 | 8.3x | 21 / 60 | 21 / 64 |
 | [`efficientformerv2_s1.snap_dist_in1k`](../models/classification.md#efficientformerv2) | 30.9 | 3.60 | 8.6x | 28 / 66 | 28 / 70 |
-| [`efficientformerv2_s2.snap_dist_in1k`](../models/classification.md#efficientformerv2) | 45.9 | 36.8 | 1.2x | 43 / 88 | 43 / 88 |
+| [`efficientformerv2_s2.snap_dist_in1k`](../models/classification.md#efficientformerv2) | 45.9 | 5.11 | 9.0x | 43 / 88 | 44 / 92 |
 | [`efficientnet_b0.tv_in1k`](../models/classification.md#efficientnet) | 25.6 | 3.20 | 8.0x | 26 / 40 | 23 / 64 |
 | [`efficientnet_v2_s.tv_in1k`](../models/classification.md#efficientnetv2) | 50.5 | 9.48 | 5.3x | 59 / 72 | 59 / 98 |
 | [`efficientvit_b2.r288_in1k`](../models/classification.md#efficientvit) | 37.8 | 5.72 | 6.6x | 64 / 86 | 62 / 110 |
@@ -144,7 +144,7 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | [`focalnet_tiny_srf.ms_in1k`](../models/classification.md#focalnet) | 33.5 | 7.55 | 4.4x | 74 / 100 | 68 / 124 |
 | [`hgnetv2_b0.ssld_stage2_ft_in1k`](../models/classification.md#hgnetv2) | 18.1 | 2.51 | 7.2x | 25 / 30 | 24 / 54 |
 | [`hgnetv2_b1.ssld_stage2_ft_in1k`](../models/classification.md#hgnetv2) | 17.7 | 2.75 | 6.4x | 27 / 50 | 24 / 74 |
-| [`hgnetv2_b2.ssld_stage2_ft_in1k`](../models/classification.md#hgnetv2) | 23.2 | 17.2 | 1.4x | 37 / 46 | 34 / 46 |
+| [`hgnetv2_b2.ssld_stage2_ft_in1k`](../models/classification.md#hgnetv2) | 23.2 | 3.44 | 6.8x | 37 / 46 | 34 / 70 |
 | [`inception_v3.tv_in1k`](../models/classification.md#inception_v3) | 26.2 | 5.70 | 4.6x | 99 / 128 | 96 / 132 |
 | [`mobilenet_v2.tv2_in1k`](../models/classification.md#mobilenetv2) | 14.9 | 6.11 | 2.4x | 20 / 32 | 19 / 30 |
 | [`mobilenet_v3_large.tv2_in1k`](../models/classification.md#mobilenetv3) | 18.8 | 2.38 | 7.9x | 23 / 54 | 23 / 78 |
@@ -161,8 +161,8 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | [`resnet18.tv_in1k`](../models/classification.md#resnet) | 7.22 | 2.29 | 3.2x | 38 / 74 | 35 / 98 |
 | [`shufflenet_v2_x1_0.tv_in1k`](../models/classification.md#shufflenetv2) | 17.9 | 3.15 | 5.7x | 16 / 28 | 32 / 58 |
 | [`shvit_s1.in1k`](../models/classification.md#shvit) | 29.0 (golden fail) | 2.48 | – | – | 24 / 46 |
-| [`shvit_s2.in1k`](../models/classification.md#shvit) | 29.9 | 23.4 | 1.3x | 33 / 48 | 34 / 48 |
-| [`shvit_s3.in1k`](../models/classification.md#shvit) | 31.5 | 22.7 | 1.4x | 39 / 52 | 39 / 52 |
+| [`shvit_s2.in1k`](../models/classification.md#shvit) | 29.9 | 2.99 | 10.0x | 33 / 48 | 34 / 72 |
+| [`shvit_s3.in1k`](../models/classification.md#shvit) | 31.5 | 2.89 | 10.9x | 39 / 52 | 39 / 76 |
 | [`squeezenet1_1.tv_in1k`](../models/classification.md#squeezenet) | 9.05 | 1.72 | 5.3x | 7 / 28 | 8 / 14 |
 | [`starnet_s1.in1k`](../models/classification.md#starnet) | 19.3 | 2.62 | 7.4x | 18 / 36 | 18 / 42 |
 | [`starnet_s2.in1k`](../models/classification.md#starnet) | 14.7 | 2.37 | 6.2x | 20 / 34 | 19 / 40 |

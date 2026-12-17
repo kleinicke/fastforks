@@ -5299,6 +5299,62 @@ _ORIN_NANO: dict[MeasuredKey, tuple[_Profile, ...]] = {
         (("fvm_conv@ceb960b5dd29:sm_87",), ("b08354fdef9d217fc07df517162c1ae6f473e091c48b9575dc339e0bd538b1b6",)),
         _TORCH_211_ORIN,
     ),
+    # efficientformerv2_s2.snap_dist_in1k 224x224 (12-17): 35.600 -> 5.144 ms (6.92x), reserved 88 -> 118 MiB, same.
+    ("efficientformerv2_s2.snap_dist_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (
+            (
+                "cudnn_hacc@cudnn90300",
+                "fvm_conv@ceb960b5dd29:sm_87",
+                "fvm_extra@f4ed85605d3f:sm_87",
+                "fvm_mb@055dee27c530:sm_87",
+                "fvm_r3@f82678bf82e5:sm_87",
+            ),
+            ("c46c28768173ee0e518b7cd94af1e832cb88d2115068a81386c08650cc22a24f",),
+        ),
+        _TORCH_211_ORIN,
+    ),
+    # hgnetv2_b2.ssld_stage2_ft_in1k 224x224 (12-17): 16.889 -> 3.472 ms (4.86x), reserved 46 -> 96 MiB, bit-identical.
+    ("hgnetv2_b2.ssld_stage2_ft_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (
+            (
+                "cudnn_hacc@cudnn90300",
+                "fvm_conv@ceb960b5dd29:sm_87",
+                "fvm_extra@f4ed85605d3f:sm_87",
+                "fvm_mb@055dee27c530:sm_87",
+                "fvm_r3@f82678bf82e5:sm_87",
+            ),
+            ("184700043cfb108f74b88537344f37ab97060d2e47afe1485c823e551b85655a",),
+        ),
+        _TORCH_211_ORIN,
+    ),
+    # shvit_s2.in1k 224x224 (12-17): 21.990 -> 3.012 ms (7.30x), reserved 48 -> 92 MiB, bit-identical.
+    ("shvit_s2.in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (
+            (
+                "cudnn_hacc@cudnn90300",
+                "fvm_conv@ceb960b5dd29:sm_87",
+                "fvm_extra@f4ed85605d3f:sm_87",
+                "fvm_mb@055dee27c530:sm_87",
+                "fvm_r3@f82678bf82e5:sm_87",
+            ),
+            ("7a8861fe040a552ce75cf8d2dd7c443a69d51c56e8e5cc5d1219aa50677d0cee",),
+        ),
+        _TORCH_211_ORIN,
+    ),
+    # shvit_s3.in1k 224x224 (12-17): 21.830 -> 2.903 ms (7.52x), reserved 52 -> 98 MiB, bit-identical.
+    ("shvit_s3.in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (
+            (
+                "cudnn_hacc@cudnn90300",
+                "fvm_conv@ceb960b5dd29:sm_87",
+                "fvm_extra@f4ed85605d3f:sm_87",
+                "fvm_mb@055dee27c530:sm_87",
+                "fvm_r3@f82678bf82e5:sm_87",
+            ),
+            ("1d34510f19259c4ea7840e63fa4ed69d0160478c310eeb8bbd092c4e38ca41f1",),
+        ),
+        _TORCH_211_ORIN,
+    ),
 }
 
 for _key, _orin in _ORIN_NANO.items():
