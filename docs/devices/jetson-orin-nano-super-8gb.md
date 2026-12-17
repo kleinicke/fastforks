@@ -11,7 +11,7 @@
 | software | JetPack 6 (L4T 36.4.7), torch 2.11, CUDA 12.6 kernels, cuDNN 9.3 |
 | torch (rows) | 2.11.0 |
 | measured | 2026-12-13 to 2026-12-17 |
-| rows | 740 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
+| rows | 742 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -193,6 +193,12 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | [`fastvit_t12.apple_dist_in1k`](../models/classification.md#fastvit) | 14.7 | 3.43 | 4.3x | 31 / 58 | 29 / 62 |
 | [`fastvit_t8.apple_dist_in1k`](../models/classification.md#fastvit) | 13.5 | 2.97 | 4.5x | 23 / 34 | 22 / 58 |
 | [`shvit_s4.in1k`](../models/classification.md#shvit) | 38.2 | 3.38 | 11.3x | 45 / 60 | 45 / 82 |
+
+### Classification, synthetic, 384x384
+
+| model | time (ms): portable fp16 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, allocated / reserved, fastest dtype): portable | kernels |
+|---|---|---|---|---|---|
+| [`tiny_vit_21m_384.dist_in22k_ft_in1k`](../models/classification.md#tinyvit) | 20.8 | 13.6 | 1.5x | 138 / 184 | 113 / 142 |
 
 ### Classification, synthetic, 448x448
 
