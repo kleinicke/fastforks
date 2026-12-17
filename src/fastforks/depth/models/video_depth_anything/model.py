@@ -475,18 +475,21 @@ class _TemporalHead(FusedHead):
         Layers 1 and 2 feed only the per-frame decoder: their maps are built per decoded slice of valid frames.
         """
         high = self._lateral(2, tokens[2], gh, gw)
-        p = self._fuse(3, *self._lateral(3, tokens[3], gh, gw), None, None, (high[0].shape[1], high[0].shape[2]))
+        coarse, relu = self._lateral(3, tokens[3], gh, gw)
+        p = self._fuse(3, coarse, None, relu, (high[0].shape[1], high[0].shape[2]))
+        del coarse, relu
         p = self._temporal(2, p)
-        p = self._fuse(2, p, None, *high, self._size(1, gh, gw))
+        p = self._fuse(2, p, *high, self._size(1, gh, gw))
         del high
         p = self._temporal(3, p)
         low = self._size(0, gh, gw)
         out = []
         for start in range(0, valid, DECODE_BATCH):
             s = slice(start, min(start + DECODE_BATCH, valid))
-            q = self._fuse(1, p[s], None, *self._lateral(1, tokens[1][s], gh, gw), low)
-            q = self._fuse(0, q, None, *self._lateral(0, tokens[0][s], gh, gw), (2 * low[0], 2 * low[1]))
-            out.append(self.output(q, gh, gw))
+            q = self._fuse(1, p[s], *self._lateral(1, tokens[1][s], gh, gw), low)
+            q = self._fuse(0, q, *self._lateral(0, tokens[0][s], gh, gw), (2 * low[0], 2 * low[1]))
+            q = self._conv(q, self.oc1)
+            out.append(self._output(q, gh, gw))
             del q
         return out[0] if len(out) == 1 else torch.cat(out)
 

@@ -246,23 +246,38 @@ class FusedHead:
         w, b, pad, stride = c
         return self.k.conv(x, w, b, padding=pad, stride=stride, **kw)
 
-    def _fuse(  # noqa: PLR0913, PLR0917 - fusion block inputs
+    def _residual(
+        self,
+        i: int,
+        x: torch.Tensor,
+        skip: torch.Tensor | None,
+        relu: torch.Tensor,
+    ) -> torch.Tensor:
+        """Consume the private decoder map and the skip ReLU buffer. No convolution overwrites its input.
+
+        The CUDA epilogue may write over either residual. Preserve the order (conv + skip) + x.
+        The activation is relu(skip) when a skip is present and relu(x) otherwise. Its last read
+        finishes before the next convolution writes the new activation there.
+        """
+        (u1, u2), _ = self.fusion[i]
+        if skip is not None:
+            t = self._conv(relu, u1[0], act=ACT_RELU)
+            self._conv(t, u1[1], res=skip, res2=x, y2=relu, out=x)
+            del t
+        t = self._conv(relu, u2[0], act=ACT_RELU)
+        return self._conv(t, u2[1], res=x, out=x)
+
+    def _fuse(
         self,
         i: int,
         x0: torch.Tensor,
-        r0: torch.Tensor | None,
         x1: torch.Tensor | None,
-        r1: torch.Tensor | None,
+        relu: torch.Tensor,
         size: tuple[int, int],
     ) -> torch.Tensor:
-        """FeatureFusionBlock: `x0 (+ rcu1(x1))`, rcu2, out_conv, bilinear; `r*` = relu of the inputs."""
-        (u1, u2), (wo, bo) = self.fusion[i]
-        if x1 is not None:
-            t = self._conv(r1, u1[0], act=ACT_RELU)  # ty: ignore[invalid-argument-type]
-            r0 = torch.empty_like(x1)
-            x0 = self._conv(t, u1[1], res=x1, res2=x0, y2=r0)
-        t = self._conv(r0, u2[0], act=ACT_RELU)  # ty: ignore[invalid-argument-type]
-        z = self._conv(t, u2[1], res=x0)
+        """FeatureFusionBlock: `x0 (+ rcu1(x1))`, rcu2, out_conv, bilinear."""
+        _, (wo, bo) = self.fusion[i]
+        z = self._residual(i, x0, x1, relu)
         return self.k.bilinear(self.k.gemm(z, wo, bo), size, align_corners=True)
 
     def __call__(self, feats: list[torch.Tensor], gh: int, gw: int) -> torch.Tensor:
@@ -284,22 +299,22 @@ class FusedHead:
             del x, r
         lateral, relu = laterals.pop()
         size = laterals[-1][0].shape
-        p = self._fuse(3, lateral, relu, None, None, (size[1], size[2]))
+        p = self._fuse(3, lateral, None, relu, (size[1], size[2]))
         del lateral, relu
         for i in (2, 1):
             lateral, relu = laterals.pop()
             size = laterals[-1][0].shape
-            p = self._fuse(i, p, None, lateral, relu, (size[1], size[2]))
+            p = self._fuse(i, p, lateral, relu, (size[1], size[2]))
             del lateral, relu
         lateral, relu = laterals.pop()
-        p = self._fuse(0, p, None, lateral, relu, (2 * lateral.shape[1], 2 * lateral.shape[2]))
+        p = self._fuse(0, p, lateral, relu, (2 * lateral.shape[1], 2 * lateral.shape[2]))
         del lateral, relu
-        return self.output(p, gh, gw)
+        p = self._conv(p, self.oc1)  # release the wide map before full-resolution interpolation
+        return self._output(p, gh, gw)
 
-    def output(self, p: torch.Tensor, gh: int, gw: int) -> torch.Tensor:
-        """The output convs on the last fusion map `p` -> `[B, 14 gh, 14 gw]` fp32 (see `__call__`)."""
+    def _output(self, p: torch.Tensor, gh: int, gw: int) -> torch.Tensor:
+        """Output after the first projection -> `[B, 14 gh, 14 gw]` fp32 (see `__call__`)."""
         k = self.k
-        p = self._conv(p, self.oc1)
         o = k.bilinear(p, (14 * gh, 14 * gw), align_corners=True)
         del p
         o = self._conv(o, self.oc2, act=ACT_RELU)
