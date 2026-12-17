@@ -170,7 +170,7 @@ Commercial use: **no** (code: CC-BY-NC-4.0 (noncommercial); weights: CC-BY-NC-4.
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
 | `cotracker3-offline` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 244<br>159<br>132<br>135<br>25.9 | 2221 / 2480<br>756 / 1014<br>666 / 1124<br>755 / 902<br>519 / 586 |
-| `cotracker3-online` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 328<br>180<br>150<br>159<br>public API unavailable | 1659 / 1886<br>756 / 1018<br>666 / 968<br>701 / 846<br>– |
+| `cotracker3-online` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 328<br>180<br>150<br>159<br>fails: unsupported: torch.export fails on the data-dependent online window state | 1659 / 1886<br>756 / 1018<br>666 / 968<br>701 / 846<br>– |
 | `cotracker3-online` | Synthetic video (8x256x256) | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>97.2<br>–<br>50.3 (fixed eight-frame graph with 16 queries) | –<br>936 / 1298<br>–<br>456 / 472 |
 
 <details><summary>Details</summary>
@@ -182,7 +182,6 @@ Commercial use: **no** (code: CC-BY-NC-4.0 (noncommercial); weights: CC-BY-NC-4.
 - Training data: Upstream paper: trained on synthetic Kubric MOVi-F sequences, then fine-tuned by pseudo-labelling about 15k real internet videos with other trackers (not released). No dataset entry here yet.
 - Kernel libraries: `fvm_conv`, `cotracker_corr`, `locotrack_sample`, `cotracker_window`
 - Variants: `cotracker3-offline`, `cotracker3-online`
-- Public ONNX / TensorRT export is unavailable for `cotracker3-online` (torch.export fails (TorchExportError, step 1/3 of the ONNX export)).
 - Outputs: tracks, visibility
 - Input size: any H x W >= 32, padded to a multiple of 32
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `cotracker3-offline` 3000x4000 (5.5 GiB peak allocated, 5.9 reserved); `cotracker3-online` 3000x4000 (5.5 GiB peak allocated, 5.9 reserved)
@@ -224,7 +223,6 @@ CPU, float32: max |diff| <= 6e-05 vs the original. GPU, float16 (the default), p
 - cotracker3-offline holds the features of every frame (about 4 MB per frame in float16); cotracker3-online processes 16-frame windows and only keeps the tracks.
 - Visibility is upstream's score, rescaled so that 0.5 is upstream's threshold: the offline predictor's visibility > 0.9, the online predictor's visibility x confidence > 0.6.
 - One video per call; all queries of a call share the video.
-- cotracker3-online: the online window loop is data-dependent (6 graph breaks; `torch.export` guards on data), so no ONNX / TensorRT export; cotracker3-offline exports.
 
 </details>
 

@@ -749,6 +749,17 @@ def _trt_peaks(row: dict[str, Any], before: int, after: int) -> None:
             row[key] += row["device_mb"]
 
 
+def _tracking_inputs(model: Any, h: int, w: int) -> tuple[Any, ...]:  # noqa: ANN401
+    """The same fixed video and queries used for full-call timing."""
+    from fastforks._core.bench import BenchSize, bench_inputs  # noqa: PLC0415
+
+    inputs, kw = bench_inputs(model, BenchSize(h, w))
+    if kw:
+        msg = "tracking exports require positional video and query tensors"
+        raise ValueError(msg)
+    return inputs
+
+
 def trt_step(model: Any, spec: dict[str, Any], common: dict[str, Any], calls: list[Any], out: Path) -> None:  # noqa: ANN401
     """Write the ONNX graph and exact example inputs before the export process exits.
 
@@ -766,10 +777,21 @@ def trt_step(model: Any, spec: dict[str, Any], common: dict[str, Any], calls: li
             row["net_input"] = f"{h}x{w}"
         if n > 1:
             row["views"] = n
-        inputs = model.example_inputs(h, w, batch=n)
-        row.update(_sequence_scope(spec["task"], inputs, exported=True))
-        t0 = time.perf_counter()
-        model.export_onnx(tmp / "model.onnx", h, w, batch=n)
+        if spec["task"] == "tracking":
+            # Use the portable timing workload. The public export example is a smaller clip with
+            # fewer queries, so its engine cannot be compared to the full tracking benchmark.
+            from fastforks._core.export import export_onnx  # noqa: PLC0415
+
+            inputs = _tracking_inputs(model, h, w)
+            row.update(_sequence_scope(spec["task"], inputs))
+            row["backend_part"] = f"{row['frames']} frames with {row['queries']} queries"
+            t0 = time.perf_counter()
+            export_onnx(model, tmp / "model.onnx", h, w, inputs=inputs)
+        else:
+            inputs = model.example_inputs(h, w, batch=n)
+            row.update(_sequence_scope(spec["task"], inputs, exported=True))
+            t0 = time.perf_counter()
+            model.export_onnx(tmp / "model.onnx", h, w, batch=n)
         row["onnx_export_s"] = round(time.perf_counter() - t0, 1)
         torch.save(tuple(x.detach().cpu() for x in inputs), tmp / "inputs.pt")
         torch.save(_trt_reference(model, inputs), tmp / "reference.pt")

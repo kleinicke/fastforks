@@ -7,7 +7,7 @@ import pytest
 import torch
 
 import speed_check
-from fastforks._core import export
+from fastforks._core import bench, export
 from speed_check import trt_output_diagnostics
 
 
@@ -115,3 +115,31 @@ def test_trt_export_and_timing_use_separate_workers(monkeypatch, *, succeed: boo
     assert not Path(calls[0]["trt_dir"]).exists()
     if succeed:
         assert calls[1] == calls[0] | {"trt_engine": True}
+
+
+def test_tracking_export_uses_the_benchmark_video_and_queries(tmp_path, monkeypatch):
+    video = torch.rand(24, 3, 5, 6)
+    queries = torch.rand(256, 3)
+    spec = {"task": "tracking", "inputs": [{"label": "5x6"}], "trt_dir": str(tmp_path)}
+    exported = []
+
+    def save(model, path, height, width, *, inputs):
+        assert (height, width) == (5, 6)
+        exported.append(inputs)
+        path.touch()
+
+    monkeypatch.setattr(bench, "bench_inputs", lambda *_args: ((video, queries), {}))
+    monkeypatch.setattr(export, "export_onnx", save)
+    monkeypatch.setattr(speed_check, "_net_input", lambda *_args: (1, 5, 6))
+    monkeypatch.setattr(speed_check, "_trt_reference", lambda _model, args: {"video": args[0]})
+    speed_check.trt_step(object(), spec, {}, [("5x6", None, None)], tmp_path / "out.jsonl")
+
+    assert len(exported) == 1
+    assert exported[0][0] is video
+    assert exported[0][1] is queries
+    row = json.loads((tmp_path / "job.json").read_text())
+    assert (row["frames"], row["queries"]) == (24, 256)
+    assert row["backend_part"] == "24 frames with 256 queries"
+    assert row["input"] == "5x6"
+    assert "comparison_input" not in row
+    torch.testing.assert_close(torch.load(tmp_path / "inputs.pt", weights_only=True), (video, queries))
