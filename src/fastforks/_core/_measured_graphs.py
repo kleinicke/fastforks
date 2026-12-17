@@ -3548,6 +3548,60 @@ for _ref, (_resources, _single, _eight) in _POSE_CROPS.items():
                         APPROVED[_crop_key] = (*_prior, _crop_profile)
 
 
+# LoMa kernels, all unordered MegaDepth pairs from seven or eleven images. Both run orders include
+# extraction and capture. Require 15 consecutive hits at 512/1024 keypoints, 45 at 2048.
+# SHA-256 8f4a770fb082736699df7cbba5d60db3eedd6b9ada81174ddda1674d804bbed0.
+_TORCH_214_NATIVE_OMP_2_THREADS_1: _HostRuntime = ("2.14.1+cu130", _RTX_5060_TI, "native", None, None, None, "2", 1)
+_LOMA_VGG = (
+    "cudnn_hacc@cudnn92400",
+    "cutlass_conv@988138e042cb:sm_120",
+    "igev@9e0975f1e04d:sm_120",
+    "loma_descriptor@a249ce2993af:sm_120",
+    "seg_up@3e44e71200cd:sm_120",
+)
+_LOMA_DINO = (
+    "cudnn_hacc@cudnn92400",
+    "cutlass_conv@988138e042cb:sm_120",
+    "dpt_fused@48e0065bb7cf:sm_120",
+    "fastbb@7d058322634d:sm_120",
+    "igev@9e0975f1e04d:sm_120",
+    "loma_descriptor@a249ce2993af:sm_120",
+    "seg_up@3e44e71200cd:sm_120",
+)
+_LOMA_PAIRS: dict[str, tuple[_Resources, tuple[int, ...]]] = {
+    "loma-b@1": (
+        (_LOMA_DINO, ("3a38824391e22b33bb3e10377c7736243fd8a2fbf1561446e7e133e497c35758",)),
+        (512, 1024, 2048),
+    ),
+    "loma-b128@1": (
+        (_LOMA_VGG, ("b509cb295b543e6eae37dea76185e805c4e87ff7e35e0a84cad301be1b5984fc",)),
+        (512, 1024, 2048),
+    ),
+    "loma-b64@1": (
+        (_LOMA_VGG, ("bd977b672e9ae92f7acbc346acb93c6d71a0ca73dad6a29a2680f8bd28cb5cc5",)),
+        (512, 1024, 2048),
+    ),
+    "loma-l@1": ((_LOMA_DINO, ("d0ae981176d935c5fec0dabe48334fb841c7d6348ae609560d1aae79628e12b9",)), (512,)),
+    "loma-r@1": (
+        (_LOMA_DINO, ("ade1379fb52143da65c36730f24b69eaa49618bb277890c6d2a0fb1630d33d67",)),
+        (512, 1024, 2048),
+    ),
+}
+for _ref, (_resources, _counts) in _LOMA_PAIRS.items():
+    for _count in _counts:
+        _hits = {512: 15, 1024: 15, 2048: 45}[_count]
+        _match_key: MeasuredKey = (
+            _ref,
+            "kernels",
+            "float16",
+            "cached-match",
+            (("keypoints", (_count,)), ("min-pairs", (_hits,))),
+        )
+        APPROVED[_match_key] = _profiles(
+            _resources, _TORCH_214_NATIVE_OMP_UNSET_THREADS_8, _TORCH_214_NATIVE_OMP_2_THREADS_1
+        )
+
+
 # Classifiers share a crop size across input layouts. Check the original image size and layout
 # individually, including the cost of capture over 15 calls. Linux RTX 5060 Ti, eight Torch threads.
 # SHA-256 09717017eb6f84492dc2772c8dd7f31177afeb891952be57d43ad2ac67bf3a4a.

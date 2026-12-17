@@ -384,6 +384,27 @@ def _profile_model(
     return cast("Model", mock), torch.ones((1, 3, 16, 24)).as_subclass(_CudaInput)
 
 
+def test_cached_match_requires_measured_keypoints_and_default_extraction(monkeypatch: pytest.MonkeyPatch) -> None:
+    model, image = _profile_model(monkeypatch)
+    monkeypatch.setattr(model.card, "task", "matching")
+    profiles = next(iter(linux_graph_defaults.APPROVED.values()))
+    key = (model.variant.ref, "portable", "float16", "cached-match", (("keypoints", (1024,)), ("min-pairs", (15,))))
+    monkeypatch.setattr(linux_graph_defaults, "APPROVED", {key: profiles})
+    call = linux_graph_defaults.CachedMatch(1024, 15)
+    assert linux_graph_defaults.allows(model, call)
+    assert not linux_graph_defaults.allows(model, image)
+    assert not linux_graph_defaults.allows(model, linux_graph_defaults.CachedMatch(2048, 15))
+    assert not linux_graph_defaults.allows(model, linux_graph_defaults.CachedMatch(1024, 10))
+    monkeypatch.setattr(model, "options", {"max_keypoints": 1024, "cuda_graphs": True})
+    assert linux_graph_defaults.allows(model, call)
+    for options in ({"max_keypoints": 512}, {"long_side": 512}, {"cuda_graphs": False}):
+        monkeypatch.setattr(model, "options", options)
+        assert not linux_graph_defaults.allows(model, call)
+    monkeypatch.setattr(model, "options", {})
+    monkeypatch.setattr(model.card, "task", "features")
+    assert not linux_graph_defaults.allows(model, call)
+
+
 def test_measured_model_session_is_mode_specific_and_sticky(monkeypatch: pytest.MonkeyPatch) -> None:
     model, image = _profile_model(monkeypatch)
     assert not graph_replay_allowed()
@@ -798,7 +819,12 @@ def test_kernels_profiles_pin_the_card_kernel_libraries() -> None:
     )
     assert not rebuilt, rebuilt
 
-    cards = {mid: card for task in registry.TASKS for mid, (card, _) in registry.cards(task).items()}
+    # A family can list kernels used only by some variants (e.g. LoMa with a DINO descriptor).
+    cards = {
+        mid: registry.variant_card(card, variant)
+        for task in registry.TASKS
+        for mid, (card, variant) in registry.cards(task).items()
+    }
     stale = []
     for key, profiles in linux_graph_defaults.APPROVED.items():
         if key[1] != "kernels":

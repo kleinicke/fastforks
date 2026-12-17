@@ -20,6 +20,7 @@ runs fused `scaled_dot_product_attention` (as upstream) with its LayerScales fol
 
 from __future__ import annotations
 
+import sys
 from typing import TYPE_CHECKING
 
 import torch
@@ -28,6 +29,7 @@ from torch import nn
 
 from fastforks._core.checkpoint import load_strict
 from fastforks._core.deferred_init import skipped_init
+from fastforks._core.linux_graph_defaults import CachedMatch
 from fastforks._core.patch import base_type, override
 from fastforks._core.tracing import in_onnx_export
 from fastforks._core.upload import device_tensor
@@ -36,6 +38,7 @@ from fastforks.matching._dedode_kernels import prepare
 from fastforks.matching._runner import FeatureMatcher, Forward, ImageGeometry, Runner
 from fastforks.shared import mlx_wrap
 from fastforks.shared.bn_fold import fuse_conv_bn
+from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.shared.dedode import (
     DESCRIPTOR_B,
     DETECTOR_S,
@@ -60,6 +63,7 @@ from .params import MEAN, NMS_SIZE, STD, STRIDE, SUBPIXEL_TEMP, Params
 if TYPE_CHECKING:
     from fastforks.matching._runner import Context
 
+_DEFAULT_KEYPOINTS = 2048
 PREFIXES = {  # checkpoint prefix -> (submodule, the prefix it keeps)
     "_detector.": "detector",
     "_descriptor.encoder.layers.": "descriptor.encoder.layers",
@@ -120,6 +124,7 @@ def _filter(scores: torch.Tensor, threshold: float) -> tuple[torch.Tensor, torch
 class Matcher(nn.Module):
     """LoMa on an RGB pair: `[1, 3, H1, W1]`, `[1, 3, H2, W2]` in `[0, 1]` -> keypoints, index pairs, scores."""
 
+    graphs: SmallShapeGraphs[tuple[torch.Tensor, torch.Tensor]] | None = None
     mean: torch.Tensor
     std: torch.Tensor
 
@@ -184,14 +189,22 @@ class Matcher(nn.Module):
         h, w = image.shape[-2:]
         return (keypoints + 1) / 2 * device_tensor([w, h], device=keypoints.device) - 0.5
 
+    def assign(
+        self, k1: torch.Tensor, k2: torch.Tensor, x1: torch.Tensor, x2: torch.Tensor
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """Fixed-size matcher and mutual filter. Compact the variable-length results outside capture."""
+        with torch.autocast(k1.device.type, enabled=self.amp is not None, dtype=self.amp or torch.float16):
+            scores = self.matcher(k1[None], k2[None], x1[None], x2[None])
+        return _filter(scores.float(), self.params.threshold)
+
     def match(
         self, image1: torch.Tensor | ImageGeometry, image2: torch.Tensor | ImageGeometry, d1: Described, d2: Described
     ) -> dict[str, torch.Tensor]:
         """The pair's matches from both images' `describe` results."""
-        device = image1.device.type
-        with torch.autocast(device, enabled=self.amp is not None, dtype=self.amp or torch.float16):
-            scores = self.matcher(d1[0][None], d2[0][None], d1[1][None], d2[1][None])
-        m0, mscores0 = _filter(scores.float(), self.params.threshold)
+        assign = self.assign
+        if self.graphs is not None and isinstance(image1, ImageGeometry) and not torch.compiler.is_compiling():
+            assign = self.graphs
+        m0, mscores0 = assign(d1[0], d2[0], d1[1], d2[1])
         idx = torch.nonzero(m0 > -1)[:, 0]
         return {
             "keypoints1": self.to_input(d1[0], image1),
@@ -297,6 +310,17 @@ class Kernels(Portable):
     def __init__(self, ctx: Context) -> None:
         """Prepare the loaded detector and descriptor for CUDA."""
         super().__init__(ctx)
+        if ctx.params.cuda_graphs and sys.platform == "linux":
+            # Larger assignments leave less CPU launch overhead to recover per pair.
+            count = ctx.params.max_keypoints
+            self.cached_graph_input = CachedMatch(count, 45 if count == _DEFAULT_KEYPOINTS else 15)
+            self.net.graphs = SmallShapeGraphs(
+                self.net.assign,
+                pixels=_DEFAULT_KEYPOINTS,
+                size=lambda k, *_: k.shape[0],
+                one_shape=True,
+                capture_warmup=False,
+            )
         prepare(self.net.detector, ctx.device)
         prepare(self.net.descriptor, ctx.device)
         # These weights are consumed under autocast. Store them once in the inference dtype.
@@ -312,6 +336,11 @@ class Kernels(Portable):
                 encoder = self.net.descriptor.encoder
                 encoder.fast = FastViT(self.net.dinov2, "fh", None, cache_pos=False, fused=dpt_fused.load(ctx.device))
                 override(encoder, _descriptor_features)
+
+    def release_graphs(self) -> None:
+        """Release the cached matcher graph and its private memory pool."""
+        if self.net.graphs is not None:
+            self.net.graphs.release()
 
 
 def _descriptor_features(self: VGGDINOv2, x: torch.Tensor) -> tuple[list[torch.Tensor], list[torch.Size]]:

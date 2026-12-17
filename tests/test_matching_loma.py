@@ -18,7 +18,12 @@ def test_card() -> None:
     cards = {v.id: (c, v) for c, v in registry.cards("matching").values() if c.family == "loma"}
     assert sorted(cards) == ["loma-b", "loma-b128", "loma-b64", "loma-g", "loma-l", "loma-r"]
     card, variant = cards["loma-b"]
-    assert dict(card.options) == {"max_keypoints": 2048, "long_side": 1024, "size": 784}  # upstream Cfg, DaD
+    assert dict(card.options) == {
+        "max_keypoints": 2048,
+        "long_side": 1024,
+        "size": 784,
+        "cuda_graphs": True,
+    }  # upstream Cfg, DaD
     assert dict(card.params) == {
         "threshold": 0.1,
         "input_dim": 256,
@@ -174,3 +179,19 @@ def test_cuda_assignment_keeps_softmax_rounding(dtype: torch.dtype) -> None:
     a, b = (torch.randn(1, n, 64, device="cuda") for n in (257, 4096))
     with torch.autocast("cuda", dtype=dtype, enabled=dtype != torch.float32):
         torch.testing.assert_close(_assignment(head, a, b), head(a, b), rtol=0, atol=0)
+
+
+def test_cached_pair_profiles_pin_the_variant_and_the_minimum_run() -> None:
+    from fastforks._core.linux_graph_defaults import APPROVED  # noqa: PLC0415
+
+    smallest = 512
+    for ref in ("loma-b64", "loma-b128", "loma-b", "loma-r", "loma-l", "loma-g"):
+        _, variant = registry.resolve_any(ref)
+        head = (variant.ref, "kernels", "float16", "cached-match")
+        for count, minimum in ((512, 15), (1024, 15), (2048, 45)):
+            key = (*head, (("keypoints", (count,)), ("min-pairs", (minimum,))))
+            measured = ref != "loma-g" and (ref != "loma-l" or count == smallest)
+            assert (key in APPROVED) == measured
+            for profile in APPROVED.get(key, ()):
+                assert profile[-1] == (variant.weights[0].sha256,)
+            assert (*head, (("keypoints", (count,)), ("min-pairs", (minimum - 1,)))) not in APPROVED

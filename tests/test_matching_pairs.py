@@ -14,6 +14,7 @@ from fastforks import matching
 from fastforks._core import registry
 from fastforks._core.errors import InputError
 from fastforks._core.image import decode_image
+from fastforks._core.linux_graph_defaults import CachedMatch
 from fastforks.matching import _api as matching_api
 from fastforks.matching import _pairs
 from fastforks.matching._pairs import PairCache, nbytes
@@ -142,6 +143,31 @@ class SparseDummy(Runner):
             "pairs": torch.tensor([[0, 0], [1, 1]]),
             "scores": torch.ones(2),
         }
+
+
+def test_match_pairs_admits_only_long_cached_runs(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        registry, "import_model", lambda _card: types.SimpleNamespace(RUNNERS={"portable": SparseDummy})
+    )
+    model = matching.load("aliked-lightglue", device="cpu", mode="portable")
+    marker = CachedMatch(1024, 15)
+    monkeypatch.setattr(model._runner, "cached_graph_input", marker)
+    calls = []
+    session = model._session
+
+    def record(*, graph_input: object = None):
+        calls.append(graph_input)
+        return session(graph_input=graph_input)
+
+    monkeypatch.setattr(model, "_session", record)
+    images = [np.full((64, 72, 3), 20 * i, np.uint8) for i in range(3)]
+    n = marker.min_pairs
+    pairs = [(0, 1)] * n + [(1, 2)] + [(0, 2)] * n + [(0, 1)]
+    list(model.match_pairs(images, pairs))
+    assert calls == [None] * (n + 1) + [marker] * (n + 1)
+    calls.clear()
+    list(model.match_pairs(images, pairs, cache_mb=0))
+    assert calls == [None] * len(pairs)
 
 
 @pytest.mark.parametrize(

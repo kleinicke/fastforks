@@ -448,11 +448,18 @@ class MatchingModel(core.Model):
         if streams > 1 or (lazy and self._runner.matches_many):
             yield from self._match_pairs_at_once(pairs, cache, decoded, streams)
             return
-        for pair in pairs:
+        workload = self._runner.cached_graph_input if lazy else None
+        replay = False
+        for index, pair in enumerate(pairs):
             image1 = images[pair[0]]
             t1, t2 = (None if lazy and i in cache.kept else self._checked(decoded.get(i)) for i in pair)
             decoded.done(pair)
-            with self._session():
+            if t1 is not None or t2 is not None:
+                replay = False
+            elif workload is not None and not replay and len(pairs) - index >= workload.min_pairs:
+                # A run without insertions cannot evict a feature before its last use.
+                replay = all(a in cache.kept and b in cache.kept for a, b in pairs[index : index + workload.min_pairs])
+            with self._session(graph_input=workload if replay else None):
                 if self.sparse:
                     result = self._run_sparse(t1, t2, cache, pair)
                 else:

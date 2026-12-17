@@ -36,6 +36,13 @@ _MEASURED_VRAM_CLASS = 15 << 30  # visible capacity of the measured 16 GiB board
 _BOARD_VRAM_CLASS = {"Orin": 7 << 30}
 
 
+class CachedMatch(NamedTuple):
+    """Fixed number of keypoints on each side of a cached sparse match."""
+
+    keypoints: int
+    min_pairs: int  # consecutive cache hits needed to recover graph setup time
+
+
 class ImagePair(NamedTuple):
     """Original arguments to an ordinary ordered two-image public request."""
 
@@ -299,7 +306,10 @@ def _prompt_key(head: tuple[str, str, str], call: PromptDecode, device: torch.de
 
 
 def _call_key(head: tuple[str, str, str], task: str, call: object, device: torch.device) -> MeasuredKey | None:
-    """Pose (image + boxes, or the image alone), point-prompt decodes and text-tower requests."""
+    """Workloads described by a task-specific combination of arguments."""
+    if isinstance(call, CachedMatch):
+        signature = (("keypoints", (call.keypoints,)), ("min-pairs", (call.min_pairs,)))
+        return (*head, "cached-match", signature) if task == "matching" else None
     if isinstance(call, TextBatch):
         return (*head, "text-batch", (("text-count", (call.count,)),))
     if isinstance(call, PromptDecode):
@@ -325,7 +335,7 @@ def _workload_key(model: Model, call: object, device: torch.device) -> MeasuredK
     if isinstance(call, ImageGuide) and task in _GUIDE_ROUTES:
         args = _guided_inputs(call, device)
         return None if args is None else (ref, mode, dtype, _GUIDE_ROUTES[task], args)
-    if isinstance(call, TextBatch | PromptDecode | ConceptDecode) or (
+    if isinstance(call, TextBatch | PromptDecode | ConceptDecode | CachedMatch) or (
         task == "pose" and isinstance(call, PoseBoxes | torch.Tensor)
     ):
         return _call_key((ref, mode, dtype), task, call, device)
@@ -401,18 +411,24 @@ def host_runtime(device: torch.device) -> tuple[object, ...]:
     )
 
 
+def _measured_options(model: Model, call: object) -> bool:
+    """A fixed keypoint count is part of the cached pair profile. Other options stay at their defaults."""
+    options = model.options
+    if model.weights is not None or options.get("cuda_graphs") is False:
+        return False
+    if isinstance(call, CachedMatch):
+        return (
+            options.keys() <= {"cuda_graphs", "max_keypoints"}
+            and options.get("max_keypoints", call.keypoints) == call.keypoints
+        )
+    return not options or (len(options) == 1 and "cuda_graphs" in options)
+
+
 def allows(model: Model, call: object = None) -> bool:
     """The original public arguments match a graph-on/eager measured pair."""
     if sys.platform != "linux":
         return True
-    if call is None:
-        return False
-    options = model.options
-    if (
-        model.weights is not None
-        or options.get("cuda_graphs") is False
-        or (options and (len(options) != 1 or "cuda_graphs" not in options))
-    ):
+    if call is None or not _measured_options(model, call):
         return False
     device = model._device  # noqa: SLF001 - the runner's device
     if device.type != "cuda" or (key := _workload_key(model, call, device)) is None:
