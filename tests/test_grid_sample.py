@@ -49,6 +49,22 @@ def test_cpu_is_f_grid_sample(kw):
     torch.testing.assert_close(grid_sample(img, grid, **kw), F.grid_sample(img, grid, **kw), rtol=0, atol=0)
 
 
+@pytest.mark.parametrize(("channels", "h", "w"), [(1, 1, 0), (1, 0, 1), (0, 1, 1)])
+def test_empty_output_skips_cudnn(channels, h, w):
+    assert cudnn_max_rows(channels, h, w) == 0
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize(("channels", "h", "w"), [(1, 1, 0), (1, 0, 1), (0, 1, 1)])
+def test_cuda_empty_grid(cuda, channels, h, w):
+    image = torch.empty(1, channels, 9, 12, device="cuda", dtype=torch.float16)
+    grid = torch.empty(1, h, w, 2, device="cuda", dtype=torch.float16)
+    with torch.autocast("cuda"):
+        result = grid_sample(image, grid, align_corners=True)
+    assert result.dtype == torch.float32
+    assert result.shape == (1, channels, h, w)
+
+
 def _native(img, grid):
     return torch.grid_sampler_2d(img, grid, interpolation_mode=0, padding_mode=0, align_corners=True)
 

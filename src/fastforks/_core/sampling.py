@@ -33,6 +33,10 @@ _NCHW = 4
 
 def cudnn_max_rows(channels: int, h_out: int, w_out: int) -> int:
     """Largest batch cuDNN's grid sampler takes (measured fit for `h_out == 1`, else the minimum over all shapes)."""
+    # Empty grids occur when a detector returns no keypoints. Use the native
+    # sampler for empty outputs, including under autocast.
+    if not channels or not h_out or not w_out:
+        return 0
     if h_out != 1:
         return _GRID_Y_MAX
     return _GRID_Y_MAX * max(1, 1024 // (-(-channels // 4) * 4 * (-(-w_out // 4) * 4)))
