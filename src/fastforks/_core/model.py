@@ -770,15 +770,19 @@ class Model:
     def tune_cuda_graphs_for(self, *images: torch.Tensor | np.ndarray | Image.Image, **kwargs: torch.Tensor) -> bool:
         """Test CUDA graph replay for the layout of an example inference call on this Linux GPU.
 
-        Pass one CUDA image or an image pair, just as in an ordinary call. Classification, detection and
-        feature extraction also accept one RGB Pillow image or C-contiguous NumPy uint8 RGB image in HWC order.
-        Supported tensor keywords are pose `boxes`, a matting `trimap`, an inpainting `mask` or `prompt_depth`.
-        Use a representative image with visible features. The trial also runs horizontal and vertical flips
-        and requires at least two distinct predictions to check that replay handles changing inputs.
+        Call on an idle GPU at startup. The trial frees existing graphs and can allocate extra GPU memory.
+        It runs horizontal and vertical flips and requires at least two distinct predictions to check that
+        replay handles changing inputs. Invalid inputs can raise the usual inference error.
 
-        As with `tune_cuda_graphs`, call on an idle GPU at startup. This frees existing graphs and can
-        allocate extra GPU memory. Only the matching request layout, model instance and runtime qualify.
-        Unsupported workloads return False. Invalid inputs can raise the usual inference error.
+        Args:
+            *images: A representative CUDA image or image pair with visible features, as in an ordinary call.
+                Classification, detection and feature extraction also accept one RGB Pillow image or a
+                C-contiguous NumPy uint8 RGB image in HWC order.
+            **kwargs: Task-specific tensors such as pose `boxes`, a matting `trimap`, an inpainting `mask`
+                or `prompt_depth`.
+
+        Returns:
+            True if replay qualifies for this layout, model instance and runtime. Unsupported workloads return False.
         """
         if sys.platform != "linux" or self._arrays or self._device.type != "cuda" or torch.version.hip:
             return False
