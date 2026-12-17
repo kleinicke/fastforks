@@ -169,6 +169,14 @@ def _need_half(op: str, **ts: torch.Tensor | None) -> None:
         raise ValueError(msg)
 
 
+def _conv_view(x: torch.Tensor) -> tuple[torch.Tensor, int]:
+    """Read an aligned channels-last slice in place, or pack it for the stem and other layouts."""
+    ld = _cl_slice(x)
+    if ld > x.shape[1] and x.shape[1] != _C8:
+        return x, ld
+    return x.contiguous(memory_format=_CL), 0
+
+
 def _conv_impl(
     x: torch.Tensor,
     w: torch.Tensor,
@@ -180,17 +188,22 @@ def _conv_impl(
     cfg: int,
     out: torch.Tensor | None,
 ) -> torch.Tensor:
-    ldx = _cl_slice(x)
-    if not (ldx > x.shape[1] and x.shape[1] != 8):  # noqa: PLR2004 - a real slice (not 8 channels): read in place
-        ldx = 0
-        x = x.contiguous(memory_format=_CL)
+    # Packed inputs already have the kernel's default pixel stride. Only inspect
+    # individual strides and alignment when a channel slice is possible.
+    ldx = 0
+    if not x.is_contiguous(memory_format=_CL):
+        x, ldx = _conv_view(x)
     if not w.is_contiguous(memory_format=_CL):
         msg = "conv_fused: weight must be channels-last"
         raise ValueError(msg)
-    if x.dtype is not _HALF or w.dtype is not _HALF or (bias is not None and bias.dtype is not _HALF):
-        _need_half("conv_fused", x=x, weight=w, bias=bias)
+    if (
+        x.dtype is not _HALF
+        or w.dtype is not _HALF
+        or (bias is not None and bias.dtype is not _HALF)
+        or (res is not None and res.dtype is not _HALF)
+    ):
+        _need_half("conv_fused", x=x, weight=w, bias=bias, residual=res)
     if res is not None:
-        _need_half("conv_fused", residual=res)
         res = res.contiguous(memory_format=_CL)
     n, c, h, wd = x.shape
     k, _, r, s = w.shape
@@ -238,7 +251,8 @@ def _conv_impl(
         ldy,
         st,
     )
-    _check(rc, f"fvm_conv conv_fused cfg {cfg} x {tuple(x.shape)} w {tuple(w.shape)}")
+    if rc:
+        _check(rc, f"fvm_conv conv_fused cfg {cfg} x {tuple(x.shape)} w {tuple(w.shape)}")
     return y
 
 
@@ -559,7 +573,8 @@ def _lin_fused(
             kk,
             current_stream(),
         )
-        _check(rc, f"fvm_conv conv_fused cfg {cfg} x {(1, k, m, 1)} w {tuple(w4.shape)}")
+        if rc:
+            _check(rc, f"fvm_conv conv_fused cfg {cfg} x {(1, k, m, 1)} w {tuple(w4.shape)}")
         return y.view(*sh[:-1], kk)
     r = None if res is None else res.reshape(m, -1).view(1, m, 1, -1).permute(0, 3, 1, 2)
     y = conv_fused(x2.view(1, m, 1, k).permute(0, 3, 1, 2), w4, b, r, [0, 0], [1, 1], act, cfg)
