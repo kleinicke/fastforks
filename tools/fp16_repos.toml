@@ -943,3 +943,38 @@ revision = "9f1001c61d0ce49110de1c29dc3d07eae2364168"
 licence = "MIT"
 source = "25466aef85727d16546c6cf8c99f12fcfad9cbca8225d45f23685e2e025b786b"
 file = { "vjepa2-vitl-fpc64-256-fp16.safetensors" = "6aba75e940a906859860409022c1aa6cdedb7c039555e5ca40361312f9f682f9" }
+
+[lw-detr-tiny-coco-fp16]
+revision = "c8bf3613f5217ff710986c0ca2b444672d5f64a4"
+licence = "Apache-2.0"
+source = "42dece9592febf9a340a660014710507cbfa50d04b5dd9b67c5514a9978813e6"
+keep = ["model.backbone.projector."]
+file = { "lw-detr-tiny-coco-fp16.safetensors" = "5465c91fcd74854fee9df54ceb1d88399f8a3079ffdf031ca8ceb9425068fab3" }
+
+[lw-detr-small-coco-fp16]
+revision = "948032cb6b2938ca97d1117bd94d905f46696bc2"
+licence = "Apache-2.0"
+source = "152597c899b33e07f929e501d2f3d9c87825b17170031632e33dceed172673b0"
+keep = ["model.backbone.projector."]
+file = { "lw-detr-small-coco-fp16.safetensors" = "31208d118702cc8fa193fcb1b0bf54e15df1928a861048f88399441bb026b8b4" }
+
+[lw-detr-medium-coco-fp16]
+revision = "878135f6540aefd8a675786b0b6f9fe4e3759852"
+licence = "Apache-2.0"
+source = "1707a8b1112d469f8edea743604f9ee4c6c8a3d13be1f54e5853e07cce61e16c"
+keep = ["model.backbone.projector."]
+file = { "lw-detr-medium-coco-fp16.safetensors" = "730f3c5c3488d689d6fe4d76239f8e30867694accddfc2286ec66f021a2c2b5a" }
+
+[lw-detr-large-coco-fp16]
+revision = "9057c1b8eb9e973cf7be9be520f741a8611174d0"
+licence = "Apache-2.0"
+source = "c9d4a1066e29df42e9bbe81cdaf0cd877c0d500e90c50d5cfbbf606f23f4ac5c"
+keep = ["model.backbone.projector."]
+file = { "lw-detr-large-coco-fp16.safetensors" = "d108c3425576af5d5952a23c0456fa875c1096246193988734c70cc549dc61c2" }
+
+[lw-detr-xlarge-coco-fp16]
+revision = "096d0eec285589f7c97e1958c099f8166a02c8cc"
+licence = "Apache-2.0"
+source = "2918313e50816fe9a9593e7f90a945b645c96492cdd2214002b15217b43979db"
+keep = ["model.backbone.projector."]
+file = { "lw-detr-xlarge-coco-fp16.safetensors" = "e98a7f0946b493df23923353f2b1fca9b66e5ad54ab231441e865aeef1f9f435" }
