@@ -62,5 +62,5 @@ id = "pplcnet-doc-ori"
 revision = 1
 weights = [
   { name = "PP-LCNet_x1_0_doc_ori/inference.json", size = 104441, sha256 = "3580978602f309c3554508dd85d4fe09b73a7e0d80d7f9e63258f5b72c390c69", url = "https://huggingface.co/PaddlePaddle/PP-LCNet_x1_0_doc_ori/resolve/d3b95a6dff5fe8a94f2748e12b61cb26818a0df8/inference.json" },
-  { name = "PP-LCNet_x1_0_doc_ori/inference.pdiparams", size = 6754166, sha256 = "e8d6e7c5d264507e40e58a655779059d616b20d7441ea22047d829eb3931989c", url = "https://huggingface.co/PaddlePaddle/PP-LCNet_x1_0_doc_ori/resolve/d3b95a6dff5fe8a94f2748e12b61cb26818a0df8/inference.pdiparams" },
+  { name = "PP-LCNet_x1_0_doc_ori/inference.pdiparams", size = 6754166, sha256 = "e8d6e7c5d264507e40e58a655779059d616b20d7441ea22047d829eb3931989c", url = "https://huggingface.co/PaddlePaddle/PP-LCNet_x1_0_doc_ori/resolve/d3b95a6dff5fe8a94f2748e12b61cb26818a0df8/inference.pdiparams", fp16 = { name = "pplcnet-doc-ori-fp16.pdiparams", size = 5115766, sha256 = "cfb701a734d4ecaec3925e597a4157244451dc261d0834b1576d73d4412a0549", url = "https://huggingface.co/fastforks/pplcnet-doc-ori-fp16/resolve/354c992257df5eafe31d1ef02f5e52ae8e50e5ab/pplcnet-doc-ori-fp16.pdiparams" } },
 ]

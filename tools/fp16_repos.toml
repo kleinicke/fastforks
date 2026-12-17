@@ -7,6 +7,9 @@
 # LICENSE, NOTICE (Apache), README, config.json, the conversion script and the file; `revision` is the commit the
 # cards pin. `tests/test_policy.py::test_fp16_repos_*` checks this table against the cards.
 #
+# Paddle entries use tools/convert_paddle_fp16.py with the matching inference.json, preserving the original stream
+# format. Each detector and recognizer has its own source digest, conversion and pinned revision.
+#
 # Keys: revision (commit of the repo), licence (SPDX of the weights), source (the float32 file's sha256), file
 # (name = sha256 of the float16 file), keep (key prefixes kept in float32 by `tools/convert_fp16.py --keep`, if any),
 # cast_token_embeddings (opt into --cast-token-embeddings for tables the CUDA runner casts before use),
@@ -1570,3 +1573,106 @@ licence = "Apache-2.0"
 source = "e73b174563bcb90dc9a0e348ee64fbb898901d2a1786623e62fc0e3b176a1a38"
 keep = ["backbone.image_mean", "backbone.image_std"]
 file = { "anycalib-pinhole-fp16.safetensors" = "cfdca5d8cf7d887ee73d1efe00145234440f503437ec055ff5281ecf3579474e" }
+
+[ppocrv6-tiny-det-fp16]
+revision = "cfe6d1ba3e02f2649179474fc15a144151ec5a4b"
+licence = "Apache-2.0"
+source = "853f7ed317d4f2f80de646842e5bbc32f9d39c601562cbe466cda42e4bafb1b1"
+file = { "ppocrv6-tiny-det-fp16.pdiparams" = "71b255d1da8b0d1ac731b1f6338819b93d4076b17dcc961b09dfa1970566fbf8" }
+
+[ppocrv6-tiny-rec-fp16]
+revision = "b026cc50f80ffa0256dc546d52dfc3adbbe47000"
+licence = "Apache-2.0"
+source = "bb2f8f54d1e25f28c71b6fa4fe23f5940e159cae27fbee96155c99f822156e57"
+file = { "ppocrv6-tiny-rec-fp16.pdiparams" = "897181eeef77c9ed67f3c1ca118fe2f05edb40f745b1668123a7e216d4145cf9" }
+
+[ppocrv6-small-det-fp16]
+revision = "8dca158f64d4bb312f5ac136a8d2b1674e75f882"
+licence = "Apache-2.0"
+source = "5043d4ccc8d63402ccea8feefcee4db57077431a873e78d2191836a178a492da"
+file = { "ppocrv6-small-det-fp16.pdiparams" = "a68ddf1d042759b7dd14417ba8709115fcd0cae5e63b559e962976cc2cc93c25" }
+
+[ppocrv6-small-rec-fp16]
+revision = "416b5f6627cae9d7d1512e469c73a9cfe4a0a420"
+licence = "Apache-2.0"
+source = "406e1e689c9a7fbb04178007a3fe10cf852afe7bf8bb3bc6dbb9d532b13bd907"
+file = { "ppocrv6-small-rec-fp16.pdiparams" = "4a37edc2534bb8f6d8a2cfb028a32f9a014ba2b6423d3af946bc531559d1a187" }
+
+[ppocrv6-medium-det-fp16]
+revision = "8548cb39e8cd5f20144b6a13795f8412ac53a22f"
+licence = "Apache-2.0"
+source = "85218d2e3d98f5a21c58b4220627be923a97aee5db3cc71f39536ab31ac53960"
+file = { "ppocrv6-medium-det-fp16.pdiparams" = "f71e08d8518b255f39dda8bf8d9bd0b85eeb787ce475003bd7c8de82d4d83bc3" }
+
+[ppocrv6-medium-rec-fp16]
+revision = "b1e4ad27cc76b9972265640911b9ba29ecab4d9b"
+licence = "Apache-2.0"
+source = "1b01c79a914587933f615569e75de54f2e638ebb5d3f3b3c1b38c24ede8c7319"
+file = { "ppocrv6-medium-rec-fp16.pdiparams" = "08812d865572571e88a8cf30115f0591c4bee177bc3265e579edfbc3e2f47600" }
+
+[ppocrv5-mobile-det-fp16]
+revision = "31aafcadd5b37b6a2d9d7cfcd7fd8fb5a31779d8"
+licence = "Apache-2.0"
+source = "afa1820cb16c1fd0dad589d0f8b389139061c1ef6d68019685fd07be997dda5b"
+file = { "ppocrv5-mobile-det-fp16.pdiparams" = "4885beb81bae9ffbeef623d85c9b2b3c4df07113c3656f9493aaa3ed5d7c52f4" }
+
+[ppocrv5-mobile-rec-fp16]
+revision = "1ab35321994bccf4d8e87f542a8f6995bb4e513c"
+licence = "Apache-2.0"
+source = "2460da90875937c94db97eba74ae3d9e5d4c4c57c42f1f41531c09a26bcc771a"
+file = { "ppocrv5-mobile-rec-fp16.pdiparams" = "963f7f074aa494612e338f107e6a0be9f167bf4dea1edbe342162a0b27150fa6" }
+
+[ppocrv5-server-det-fp16]
+revision = "fa3f21863a435e7331f777c2fe68e3b25ebd0cd8"
+licence = "Apache-2.0"
+source = "183146fe9d9910352f68482f623bcbbb9fa7b9e8fa1463b9ad288cef00524d2d"
+keep = [
+  "conv2d_140.w_0",
+  "conv2d_81.w_0",
+  "conv2d_84.w_0",
+  "conv2d_88.w_0",
+  "conv2d_92.w_0",
+]
+file = { "ppocrv5-server-det-fp16.pdiparams" = "b4b00daf8c09cd3ea96b952a3210749132a20c82fc045000a3628e8aa4c32f83" }
+
+[ppocrv5-server-rec-fp16]
+revision = "38ddd948a10625956378b441a5813cc2ad138471"
+licence = "Apache-2.0"
+source = "63853f062a5f4089befc16f565a68277618e0da5cb45468b49d11079de0ada77"
+file = { "ppocrv5-server-rec-fp16.pdiparams" = "92ae7621b5c6cf50d8e71eb956b7f0b200621d6d0912df93f12e589676dcec13" }
+
+[pplcnet-doc-ori-fp16]
+revision = "354c992257df5eafe31d1ef02f5e52ae8e50e5ab"
+licence = "Apache-2.0"
+source = "e8d6e7c5d264507e40e58a655779059d616b20d7441ea22047d829eb3931989c"
+keep = [
+  "conv2d_0.w_0_deepcopy_0",
+  "conv2d_1.w_0_deepcopy_5",
+  "conv2d_10.w_0_deepcopy_50",
+  "conv2d_11.w_0_deepcopy_55",
+  "conv2d_12.w_0_deepcopy_60",
+  "conv2d_13.w_0_deepcopy_65",
+  "conv2d_14.w_0_deepcopy_70",
+  "conv2d_15.w_0_deepcopy_75",
+  "conv2d_16.w_0_deepcopy_80",
+  "conv2d_17.w_0_deepcopy_85",
+  "conv2d_18.w_0_deepcopy_90",
+  "conv2d_19.w_0_deepcopy_95",
+  "conv2d_2.w_0_deepcopy_10",
+  "conv2d_20.w_0_deepcopy_100",
+  "conv2d_21.w_0_deepcopy_105",
+  "conv2d_22.w_0_deepcopy_110",
+  "conv2d_23.w_0_deepcopy_115",
+  "conv2d_26.w_0_deepcopy_124",
+  "conv2d_27.w_0_deepcopy_129",
+  "conv2d_3.w_0_deepcopy_15",
+  "conv2d_30.w_0_deepcopy_138",
+  "conv2d_4.w_0_deepcopy_20",
+  "conv2d_5.w_0_deepcopy_25",
+  "conv2d_6.w_0_deepcopy_30",
+  "conv2d_7.w_0_deepcopy_35",
+  "conv2d_8.w_0_deepcopy_40",
+  "conv2d_9.w_0_deepcopy_45",
+  "linear_0.w_0_deepcopy_144",
+]
+file = { "pplcnet-doc-ori-fp16.pdiparams" = "cfb701a734d4ecaec3925e597a4157244451dc261d0834b1576d73d4412a0549" }
