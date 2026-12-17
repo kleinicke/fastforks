@@ -96,7 +96,7 @@ id = "siglip2-so400m14-378"
 revision = 1
 params = { arch = "vit_so400m_patch14_siglip_378.v2_webli" }
 io = { pad = { multiple = 14 } }
-weights = [{ name = "vit_so400m_patch14_siglip_378.v2_webli.safetensors", size = 1712935120, sha256 = "03e8de52efb04d9c570d697df5ff38e5d5a9d811c655a03b61012bf2a62ea83f", url = "https://huggingface.co/timm/vit_so400m_patch14_siglip_378.v2_webli/resolve/089d92c25ac75658b36885acb4b8ebb954b35ed3/model.safetensors" }]
+weights = [{ name = "vit_so400m_patch14_siglip_378.v2_webli.safetensors", size = 1712935120, sha256 = "03e8de52efb04d9c570d697df5ff38e5d5a9d811c655a03b61012bf2a62ea83f", url = "https://huggingface.co/timm/vit_so400m_patch14_siglip_378.v2_webli/resolve/089d92c25ac75658b36885acb4b8ebb954b35ed3/model.safetensors", fp16 = { name = "siglip2-so400m14-378-fp16.safetensors", size = 858986216, sha256 = "048217685790ce9703587688cb7f4902278f770bafadefebda5b88b25ba53ce4", url = "https://huggingface.co/fastforks/siglip2-so400m14-378-fp16/resolve/ac5b5d5736b9f9ed1580ce740456554617ab7a3b/siglip2-so400m14-378-fp16.safetensors" } }]
 
 [[variants]]
 id = "siglip2-so400m16-256"

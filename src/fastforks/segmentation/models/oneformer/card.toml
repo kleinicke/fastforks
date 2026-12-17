@@ -54,5 +54,5 @@ id = "oneformer-swinl-ade20k"
 revision = 1
 weights = [
     { name = "oneformer-swinl-ade20k.config.json", size = 84289, sha256 = "27452b656a467dbdebdf879dc413d6f3facd2bfe3643824ae66c32c22884b4bd", url = "https://huggingface.co/shi-labs/oneformer_ade20k_swin_large/resolve/4a5bac8e64f82681a12db2e151a4c2f4ce6092b2/config.json" },
-    { name = "oneformer-swinl-ade20k.bin", size = 879517517, sha256 = "c0b2fe11dfecee6f2f1f315f466946e96f4e94813f3f6d660ff3747b83c28cc9", url = "https://huggingface.co/shi-labs/oneformer_ade20k_swin_large/resolve/4a5bac8e64f82681a12db2e151a4c2f4ce6092b2/pytorch_model.bin" },
+    { name = "oneformer-swinl-ade20k.bin", size = 879517517, sha256 = "c0b2fe11dfecee6f2f1f315f466946e96f4e94813f3f6d660ff3747b83c28cc9", url = "https://huggingface.co/shi-labs/oneformer_ade20k_swin_large/resolve/4a5bac8e64f82681a12db2e151a4c2f4ce6092b2/pytorch_model.bin", fp16 = { name = "oneformer-swinl-ade20k-fp16.safetensors", size = 449467212, sha256 = "a57bed793a118b99977b76d60c9d9c9b48748c2310f5162453861f6b33f7e1f9", url = "https://huggingface.co/fastforks/oneformer-swinl-ade20k-fp16/resolve/62d5621763130948e51c8d87cf87301109cfbaff/oneformer-swinl-ade20k-fp16.safetensors" } },
 ]
