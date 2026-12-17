@@ -220,15 +220,33 @@ def test_classification_profiles_check_the_model_provider_and_checkpoint() -> No
         card = classification.model_card(ref.split("@")[0])
         assert provider == card.params["library"]
         variant = next(v for v in card.variants if v.ref == ref)
-        assert profile[:-2] == measured._TORCH_214_NATIVE_OMP_UNSET_THREADS_8
         assert profile[-1] == tuple(w.sha256 for w in variant.weights)
         head = (ref, "kernels", "float16")
         sizes = {k[-1] for k, entries in measured.APPROVED.items() if k[:3] == head and profile in entries}
         assert sizes
         assert (224, 225) not in sizes
+        if profile[:-2] == measured._TORCH_211_ORIN:
+            assert profiles[ref, profile] == ("torchvision", "0.26.0")
+            for key, entries in measured.APPROVED.items():
+                if key[:3] == head and profile in entries:
+                    assert profile in measured._ORIN_NANO[key]
+            continue
+        assert profile[:-2] == measured._TORCH_214_NATIVE_OMP_UNSET_THREADS_8
         for layout in ("f32-bchw-contiguous", "u8-bchw-contiguous", "u8-chw-rgb-planar", "u8-chw-rgb-interleaved"):
             for size in sizes:
                 assert profile in measured.APPROVED[(*head, layout, size)]
+
+
+def test_orin_mobilenet_uses_jetpack_torchvision() -> None:
+    from fastforks._core import _measured_graphs as measured  # noqa: PLC0415
+
+    ref = "mobilenet_v2.tv2_in1k@1"
+    key = (ref, "kernels", "float16", "f32-bchw-contiguous", (224, 224))
+    (orin,) = measured._ORIN_NANO[key]
+    assert orin[:-2] == measured._TORCH_211_ORIN
+    assert orin in measured.APPROVED[key]
+    assert measured.PROFILE_BUILDERS[ref, orin] == ("torchvision", "0.26.0")
+    assert measured.BUILDER_VERSIONS[ref] == ("torchvision", "0.29.1+cu130")
 
 
 def test_builder_version_is_scoped_to_the_measured_runtime(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -775,6 +793,26 @@ def test_table_graph_profiles_pin_portable_weights_and_layout(ref: str) -> None:
         assert ((*head, layout, (2200, 1700)) in approved) == (
             ref == "tatr-detection" and layout != "f32-bchw-contiguous"
         )
+
+
+@pytest.mark.parametrize("ref", ["bioclip-text", "bioclip-2-text"])
+def test_bioclip_desktop_image_profiles_preserve_the_text_policy(ref: str) -> None:
+    from fastforks import retrieval  # noqa: PLC0415
+    from fastforks._core import _measured_graphs as measured  # noqa: PLC0415
+
+    variant = next(v for v in retrieval.model_card(ref).variants if v.id == ref)
+    head = (variant.ref, "kernels", "float16")
+    weights = tuple(w.sha256 for w in variant.weights)
+    desktop = measured._TORCH_214_NATIVE_OMP_UNSET_THREADS_8
+    for size in ((224, 224), (480, 640)):
+        (interleaved,) = measured.APPROVED[(*head, "u8-chw-rgb-interleaved", size)]
+        assert interleaved[:-2] == desktop
+        assert interleaved[-1] == weights
+        floating = measured.APPROVED[(*head, "f32-bchw-contiguous", size)]
+        assert (interleaved in floating) == (ref == "bioclip-text" or size == (224, 224))
+        assert (*head, "u8-chw-rgb-planar", size) not in measured.APPROVED
+    (text,) = measured.APPROVED[(*head, "text-batch", (("text-count", (1,)),))]
+    assert text[:-2] == measured._TORCH_214_NATIVE
 
 
 def test_concept_decode_key_is_image_size_and_promptable_only() -> None:

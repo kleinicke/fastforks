@@ -513,9 +513,6 @@ APPROVED: dict[MeasuredKey, tuple[_Profile, ...]] = {
     ("bioclip-2-text@1", "kernels", "float16", "text-batch", (("text-count", (1,)),)): _profiles(
         _BIOCLIP_2_TEXT, _TORCH_214_NATIVE
     ),
-    ("bioclip-2-text@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
-        _BIOCLIP_2_TEXT, _TORCH_214_NATIVE
-    ),
     ("bioclip-2-text@1", "kernels", "float16", "f32-bchw-contiguous", (480, 640)): _profiles(
         _BIOCLIP_2_TEXT, _TORCH_214_NATIVE
     ),
@@ -528,14 +525,32 @@ APPROVED: dict[MeasuredKey, tuple[_Profile, ...]] = {
     ("bioclip-text@1", "kernels", "float16", "text-batch", (("text-count", (1,)),)): _profiles(
         _BIOCLIP_TEXT, _TORCH_214_NATIVE
     ),
-    ("bioclip-text@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
-        _BIOCLIP_TEXT, _TORCH_214_NATIVE
-    ),
-    ("bioclip-text@1", "kernels", "float16", "f32-bchw-contiguous", (480, 640)): _profiles(
-        _BIOCLIP_TEXT, _TORCH_214_NATIVE
-    ),
     ("bioclip-text@1", "kernels", "float16", "text-batch", (("text-count", (4,)),)): _profiles(
         _BIOCLIP_TEXT, _TORCH_214_NATIVE
+    ),
+    # Retrieval image towers, eight CPU threads. Bitwise agreement on changing inputs and a second stream.
+    # Both orders saved time including capture over 15 calls. BioCLIP 2 at 480x640 float missed this target.
+    # Receipt SHA-256 e40615a0d8bf6b171f9f962fa7c65fa40a48f532421067c6d3e4ca860c778087.
+    ("bioclip-2-text@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        _BIOCLIP_2_TEXT, _TORCH_214_NATIVE, _TORCH_214_NATIVE_OMP_UNSET_THREADS_8
+    ),
+    ("bioclip-2-text@1", "kernels", "float16", "u8-chw-rgb-interleaved", (224, 224)): _profiles(
+        _BIOCLIP_2_TEXT, _TORCH_214_NATIVE_OMP_UNSET_THREADS_8
+    ),
+    ("bioclip-2-text@1", "kernels", "float16", "u8-chw-rgb-interleaved", (480, 640)): _profiles(
+        _BIOCLIP_2_TEXT, _TORCH_214_NATIVE_OMP_UNSET_THREADS_8
+    ),
+    ("bioclip-text@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        _BIOCLIP_TEXT, _TORCH_214_NATIVE, _TORCH_214_NATIVE_OMP_UNSET_THREADS_8
+    ),
+    ("bioclip-text@1", "kernels", "float16", "f32-bchw-contiguous", (480, 640)): _profiles(
+        _BIOCLIP_TEXT, _TORCH_214_NATIVE, _TORCH_214_NATIVE_OMP_UNSET_THREADS_8
+    ),
+    ("bioclip-text@1", "kernels", "float16", "u8-chw-rgb-interleaved", (224, 224)): _profiles(
+        _BIOCLIP_TEXT, _TORCH_214_NATIVE_OMP_UNSET_THREADS_8
+    ),
+    ("bioclip-text@1", "kernels", "float16", "u8-chw-rgb-interleaved", (480, 640)): _profiles(
+        _BIOCLIP_TEXT, _TORCH_214_NATIVE_OMP_UNSET_THREADS_8
     ),
     # CoAtNet-0, cudaMallocAsync and timm 1.0.30. Request-15 deltas: -131.281, -54.484, -52.479, -52.651 ms.
     # Receipt SHA-256 c0e13510b384d70f2522f4033fab75d96fc7f1a58c42a0fb342a6735362bd446.
