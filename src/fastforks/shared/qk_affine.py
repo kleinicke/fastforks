@@ -1,4 +1,4 @@
-"""Stack query and key normalization parameters for fused rotary attention."""
+"""Shared rotary transformer blocks and query/key normalization for multi-view models and optical flow."""
 
 import functools
 from collections.abc import Callable
@@ -84,3 +84,44 @@ def norm_rotate(  # noqa: PLR0913 - the q|k, its norm and RoPE operands, the fal
     b, n, two, h, d = qk.shape
     nrm = F.group_norm(qk.reshape(b * n, two * h, d), two * h, None, None, eps).view(b, n, two, h, d)
     return rotate(nrm, w, bb, *tab)
+
+
+def rotary_block(  # noqa: PLR0913 - runner-specific attention, affine cache and rotary implementation
+    blk: Any,  # noqa: ANN401 - vendored VGGT and Pi3 blocks
+    x: torch.Tensor,
+    tab: tuple[torch.Tensor, torch.Tensor],
+    *,
+    attention: Callable[[torch.Tensor, torch.Tensor, torch.Tensor, float], torch.Tensor],
+    affine: Callable[[Any], tuple[torch.Tensor, torch.Tensor]],
+    rotate: Rotate = qk_rotate,
+    fused: bool,
+) -> torch.Tensor:
+    """Apply rotary attention and the GELU MLP to frame or global tokens.
+
+    Project Q and K together for contiguous normalization. Pi3's output heads omit Q/K normalization
+    and LayerScale. The input may still be needed by another head, so only reuse private intermediates.
+    """
+    a = blk.attn
+    b, n, c = x.shape
+    heads, d = a.num_heads, c // a.num_heads
+    xn = blk.norm1(x)
+    qk = F.linear(xn, a.qkv.weight[: 2 * c], a.qkv.bias[: 2 * c]).view(b, n, 2, heads, d)
+    v = F.linear(xn, a.qkv.weight[2 * c :], a.qkv.bias[2 * c :]).view(b, n, heads, d)
+    del xn
+    if isinstance(a.q_norm, torch.nn.Identity):
+        cos, sin = tab
+        qk = torch.addcmul(qk * cos, rope_swap(qk), sin)
+    else:
+        qk = norm_rotate(qk, affine(a), tab, a.q_norm.eps, rotate, fused=fused)
+    o = attention(qk[:, :, 0], qk[:, :, 1], v, a.scale)
+    del qk, v
+    o = F.linear(o, a.proj.weight, a.proj.bias)
+    x = torch.addcmul(x, o, blk.ls1.gamma) if hasattr(blk.ls1, "gamma") else x + o
+    del o
+    m = blk.mlp
+    hidden = F.linear(blk.norm2(x), m.fc1.weight, m.fc1.bias)
+    hidden = torch.ops.aten.gelu_(hidden) if eager_rotation(hidden) else F.gelu(hidden)
+    out = F.linear(hidden, m.fc2.weight, m.fc2.bias)
+    if hasattr(blk.ls2, "gamma"):
+        return torch.addcmul(x, out, blk.ls2.gamma) if torch.is_grad_enabled() else x.addcmul_(out, blk.ls2.gamma)
+    return x + out if torch.is_grad_enabled() else x.add_(out)

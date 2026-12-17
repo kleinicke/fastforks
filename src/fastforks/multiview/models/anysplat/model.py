@@ -34,7 +34,7 @@ from fastforks.multiview._runner import Forward, Runner, invert
 from fastforks.multiview._weights import assign_inference_weights
 from fastforks.shared import mlx_wrap
 from fastforks.shared.depth_anything_v2 import FastViT, vit_large
-from fastforks.shared.qk_affine import cached_qk_affine, norm_rotate, qk_rotate
+from fastforks.shared.qk_affine import cached_qk_affine, norm_rotate, qk_rotate, rotary_block
 from fastforks.shared.rope2d import rope_forward
 from fastforks.shared.unique_indices import voxel_groups
 
@@ -354,21 +354,10 @@ class _Fast(_Base):
     rotate = staticmethod(qk_rotate)
 
     def block(self, blk: Any, x: torch.Tensor, tab: tuple[torch.Tensor, torch.Tensor]) -> torch.Tensor:  # noqa: ANN401 - vendored Block
-        """One aggregator block: q/k LayerNorm + RoPE as `n*(w*cos) + swap(n)*(swap(w)*sin) + (b*cos + swap(b)*sin)`."""
-        a = blk.attn
-        bsz, n, c = x.shape
-        nh, d = a.num_heads, c // a.num_heads
-        xn = blk.norm1(x)
-        qk = F.linear(xn, a.qkv.weight[: 2 * c], a.qkv.bias[: 2 * c])  # contiguous q|k: no copy for group_norm
-        v = F.linear(xn, a.qkv.weight[2 * c :], a.qkv.bias[2 * c :]).view(bsz, n, nh, d)
-        qk = norm_rotate(
-            qk.view(bsz, n, 2, nh, d), self.qk_affine(a), tab, a.q_norm.eps, self.rotate, fused=self.qk_fused
+        """Apply the shared rotary block with this runner's attention implementation."""
+        return rotary_block(
+            blk, x, tab, attention=self.attention, affine=self.qk_affine, rotate=self.rotate, fused=self.qk_fused
         )
-        o = F.linear(self.attention(qk[:, :, 0], qk[:, :, 1], v, a.scale), a.proj.weight, a.proj.bias)
-        x = torch.addcmul(x, o, blk.ls1.gamma)
-        m = blk.mlp
-        o = F.linear(F.gelu(F.linear(blk.norm2(x), m.fc1.weight, m.fc1.bias)), m.fc2.weight, m.fc2.bias)
-        return torch.addcmul(x, o, blk.ls2.gamma) if torch.is_grad_enabled() else x.addcmul_(o, blk.ls2.gamma)
 
     def aggregate(self, images: torch.Tensor) -> tuple[list[torch.Tensor | None], int]:
         """Upstream `Aggregator.forward` in fp16 -> (cached token lists, patch start index)."""
@@ -534,9 +523,12 @@ class Kernels(_Fast):
         xn = blk.norm1(x)
         qk = k.gemm(xn, a.qkv.weight[: 2 * c], a.qkv.bias[: 2 * c])  # contiguous q|k: no copy for group_norm
         v = k.gemm(xn, a.qkv.weight[2 * c :], a.qkv.bias[2 * c :]).view(bsz, n, nh, d)
+        del xn
         qk = norm_rotate(qk.view(bsz, n, 2, nh, d), self.qk_affine(a), tab, a.q_norm.eps, self.rotate, fused=True)
         o = self.attention(qk[:, :, 0], qk[:, :, 1], v, a.scale)
+        del qk, v
         x = k.gemm(o, a.proj.weight, a.proj.bias, scale=self._scale(blk.ls1), res=x)
+        del o
         hid = k.gemm(blk.norm2(x), m.fc1.weight, m.fc1.bias, act=k.gelu)
         return k.gemm(hid, m.fc2.weight, m.fc2.bias, scale=self._scale(blk.ls2), res=x, out=x)
 

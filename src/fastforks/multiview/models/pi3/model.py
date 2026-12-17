@@ -33,7 +33,7 @@ from fastforks.shared import mlx_wrap
 from fastforks.shared.depth_anything_v2 import FastViT, vit_large
 from fastforks.shared.host_blocks import StreamedModuleList
 from fastforks.shared.pi3.net.rope import RotaryPositionEmbedding2D
-from fastforks.shared.qk_affine import cached_qk_affine, norm_rotate, qk_rotate, rope_swap
+from fastforks.shared.qk_affine import cached_qk_affine, rotary_block
 from fastforks.shared.rope2d import rope_forward
 
 from .net.pi3 import Pi3
@@ -187,31 +187,8 @@ class _Fast(_Base):
         return cos[:, :, None, None], sin[:, :, None, None]
 
     def block(self, blk: Any, x: torch.Tensor, tab: tuple[torch.Tensor, torch.Tensor]) -> torch.Tensor:  # noqa: ANN401 - vendored BlockRope
-        """One `BlockRope`; q/k LayerNorm + RoPE as `n*(w*cos) + swap(n)*(swap(w)*sin) + (b*cos + swap(b)*sin)`."""
-        a = blk.attn
-        bsz, n, c = x.shape
-        nh, d = a.num_heads, c // a.num_heads
-        xn = blk.norm1(x)
-        cos, sin = tab
-        qk = F.linear(xn, a.qkv.weight[: 2 * c], a.qkv.bias[: 2 * c])  # contiguous q|k: no copy for group_norm
-        v = F.linear(xn, a.qkv.weight[2 * c :], a.qkv.bias[2 * c :]).view(bsz, n, nh, d)
-        del xn
-        if isinstance(a.q_norm, nn.LayerNorm):
-            qk = norm_rotate(
-                qk.view(bsz, n, 2, nh, d), self.qk_affine(a), tab, a.q_norm.eps, qk_rotate, fused=self.qk_fused
-            )
-        else:  # the head decoders: RoPE only
-            qk = qk.view(bsz, n, 2, nh, d)
-            qk = torch.addcmul(qk * cos, rope_swap(qk), sin)
-        o = F.linear(self.attention(qk[:, :, 0], qk[:, :, 1], v, a.scale), a.proj.weight, a.proj.bias)
-        del qk, v
-        x = torch.addcmul(x, o, blk.ls1.gamma) if hasattr(blk.ls1, "gamma") else x + o
-        del o
-        m = blk.mlp
-        o = F.linear(F.gelu(F.linear(blk.norm2(x), m.fc1.weight, m.fc1.bias)), m.fc2.weight, m.fc2.bias)
-        if hasattr(blk.ls2, "gamma"):
-            return torch.addcmul(x, o, blk.ls2.gamma) if torch.is_grad_enabled() else x.addcmul_(o, blk.ls2.gamma)
-        return x + o if torch.is_grad_enabled() else x.add_(o)
+        """Apply the shared rotary block with this runner's attention implementation."""
+        return rotary_block(blk, x, tab, attention=self.attention, affine=self.qk_affine, fused=self.qk_fused)
 
     def head(self, dec: Any, h: torch.Tensor, tab: tuple[torch.Tensor, torch.Tensor]) -> torch.Tensor:  # noqa: ANN401 - vendored TransformerDecoder
         """Upstream `TransformerDecoder.forward` (5 RoPE blocks, per view)."""
