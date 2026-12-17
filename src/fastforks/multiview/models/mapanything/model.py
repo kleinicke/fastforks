@@ -505,9 +505,9 @@ class _Base(_Common):
         self.host = _host_blocks(vit.blocks, info, self.dt, glu_rows=rows) if ctx.params.stream else None
         self.enc = [] if self.host is not None else _resident(vit.blocks, self.dt, dev, info=False, glu_rows=rows)
         self.info = [] if self.host is not None else _resident(info, self.dt, dev, info=True, glu_rows=rows)
-        for mod in (vit.blocks, net.info_sharing.self_attention_blocks):  # the prepared copies replace them
-            for p in mod.parameters():
-                p.data = torch.empty(0, dtype=p.dtype)
+        # The prepared copies own both stacks. Drop their modules before moving the remaining
+        # heads, so the state has no empty parameters whose dtypes depend on the input file.
+        del vit.blocks[:], info[:]
         self.net = net.to(dev)
         self.pe = (vit.patch_embed.proj.weight.to(self.dt), vit.patch_embed.proj.bias.to(self.dt))
         self.cls = vit.cls_token.to(self.dt)
