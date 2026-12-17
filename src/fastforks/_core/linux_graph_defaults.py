@@ -8,7 +8,7 @@ import os
 import sys
 from typing import TYPE_CHECKING, NamedTuple
 
-from fastforks._core._measured_graphs import APPROVED, BUILDER_VERSIONS
+from fastforks._core._measured_graphs import APPROVED, BUILDER_VERSIONS, PROFILE_BUILDERS
 from fastforks._core.lazy import lazy
 from fastforks.shared import sdpa
 
@@ -247,7 +247,7 @@ def _guided_inputs(call: ImageGuide, device: torch.device) -> tuple[TensorSignat
 
 def _image_key(head: tuple[str, str, str], call: object, device: torch.device, *, task: str = "") -> MeasuredKey | None:
     if (
-        task == "features"
+        task in {"features", "classification"}
         and isinstance(call, torch.Tensor)
         and call.device == device
         and call.dtype == torch.uint8
@@ -257,7 +257,7 @@ def _image_key(head: tuple[str, str, str], call: object, device: torch.device, *
         and call.storage_offset() == 0
     ):
         return *head, "u8-bchw-contiguous", (call.shape[-2], call.shape[-1])
-    image = _image_tensor(call, device, planar=task in {"detection", "features"})
+    image = _image_tensor(call, device, planar=task in {"detection", "features", "classification"})
     if image is None:
         return None
     layout, shape = image
@@ -357,9 +357,9 @@ def _installed_version(name: str) -> str | None:
         return None
 
 
-def _builder_matches(ref: str) -> bool:
+def _builder_matches(ref: str, runtime: tuple[object, ...]) -> bool:
     """Check the loaded model provider without importing it in the hot path."""
-    if (builder := BUILDER_VERSIONS.get(ref)) is None:
+    if (builder := PROFILE_BUILDERS.get((ref, runtime)) or BUILDER_VERSIONS.get(ref)) is None:
         return True
     name, version = builder
     if (module := sys.modules.get(name)) is not None:
@@ -411,7 +411,6 @@ def allows(model: Model, call: object = None) -> bool:
         (profiles is None and local is None)
         or hasattr(model._runner, "_ff_eager")  # noqa: SLF001 - the runner's compile bridge
         or os.getenv("FASTFORKS_ARENA") == "1"
-        or not _builder_matches(model.variant.ref)
     ):
         return False
     runtime = (*host_runtime(device), tuple(sorted(model.backend.kernels)), model.backend.weights)
@@ -419,4 +418,4 @@ def allows(model: Model, call: object = None) -> bool:
     # Local measurements are per loaded model on its own device. The shipped
     # profiles additionally require the memory class of the measurement board.
     measured = runtime == local or (profiles is not None and runtime in profiles and _gpu_memory(device) >= vram_class)
-    return measured and _standard_torch_settings(model)
+    return measured and _builder_matches(model.variant.ref, runtime) and _standard_torch_settings(model)

@@ -326,9 +326,10 @@ class Kernels(_LibRunner):
     """Our kernels through `fastforks._optimize` (fp16-accumulate convolutions, fused epilogues and attention).
 
     A repeated small batch (`_GRAPH_PIXELS`) replays a CUDA graph (`fastforks.shared.cuda_graphs`): the eager forward is
-    launch-bound there. A small call admitted for graphs, eager or captured, runs its token GEMMs of at most
+    launch-bound there. By default, a small call admitted for graphs runs its token GEMMs of at most
     `conv_ops.LIN_GRAPH_ROWS` rows on cuBLAS (`graph_sized`: faster in a replay), so replays and the eager first call
-    agree. The output is a fresh tensor per call; `release_graphs()` frees the graphs and their pool.
+    agree. Some single-crop models fix the GEMM choice independently of replay. Each call returns a fresh tensor.
+    `release_graphs()` frees the graphs and their pool.
     """
 
     _graph_capture_warmup = True
@@ -336,21 +337,32 @@ class Kernels(_LibRunner):
     def __init__(self, ctx: Context) -> None:
         """Build and optimise the network; set up the graph cache."""
         super().__init__(ctx)
-        # ViT-B/16: switching to cuBLAS at capture changes the last bits of the logits. Use the same
-        # faster replay GEMMs for the single-crop eager baseline, including when replay is disabled.
-        self._single_cublas = (
-            ctx.card.family == "vit"
-            and sys.platform == "linux"
+        # On SM120, toggling small GEMMs at capture can change logits and even the top class.
+        # Use the same GEMMs for each affected single crop whether or not its graph replays.
+        self._single_cublas: bool | None = None
+        if (
+            sys.platform == "linux"
             and ctx.device.type == "cuda"
             and torch.cuda.get_device_capability(ctx.device) == (12, 0)
-        )
+        ):
+            if ctx.card.family == "vit":
+                self._single_cublas = True
+            elif (
+                ctx.card.family in {"deit", "dinov2_linear_cls", "convnextv2", "swin", "nsfw_vit"}
+                or ctx.variant.ref == "wd-convnext-tagger-v3@1"
+            ):
+                self._single_cublas = False
         if "dw_conv" in ctx.card.kernel_libs_on(ctx.device):  # ConvNeXt dwconv + LayerNorm in one launch
             from fastforks._optimize.transformer import convnext_dw_ln  # noqa: PLC0415
 
             self.net.report["convnext_dw_ln"] = convnext_dw_ln(self.net)
         self._graphs = SmallShapeGraphs(
-            self.net, pixels=_GRAPH_PIXELS, graphs=_GRAPHS, capture_warmup=self._graph_capture_warmup
+            self.net, pixels=_GRAPH_PIXELS, graphs=_GRAPHS, capture_warmup=self._needs_capture_warmup
         )
+
+    def _needs_capture_warmup(self, image: torch.Tensor) -> bool:
+        # The preceding eager call already prepared the fixed single crop with these fused GEMMs.
+        return self._graph_capture_warmup and not (self._single_cublas is False and image.shape[0] == 1)
 
     def release_graphs(self) -> None:
         """Free the CUDA graphs and their memory pool on the device."""
@@ -359,11 +371,10 @@ class Kernels(_LibRunner):
     def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         """Logits `[B, classes]` of a transformed batch (a CUDA graph replay for small repeated batches)."""
         small = image.is_cuda and image.shape[0] * image.shape[-2] * image.shape[-1] <= _GRAPH_PIXELS
-        with (
-            graph_sized()
-            if small and (graph_replay_allowed() or (self._single_cublas and image.shape[0] == 1))
-            else contextlib.nullcontext()
-        ):
+        cublas = self._single_cublas if image.shape[0] == 1 else None
+        if cublas is None:
+            cublas = graph_replay_allowed()
+        with graph_sized() if small and cublas else contextlib.nullcontext():
             return {"logits": self._graphs(image)}
 
 

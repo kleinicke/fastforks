@@ -72,12 +72,26 @@ def test_replay_matches_eager(ref: str) -> None:
 
 
 @pytest.mark.usefixtures("graph_lifecycle")
-def test_vit_disabled_replay_matches_capture() -> None:
-    """The graph eligibility of an input must not change single-image ViT logits on SM120."""
+@pytest.mark.parametrize(
+    "ref",
+    [
+        "vit_base_patch16_224.augreg2_in21k_ft_in1k@1",
+        "deit_base_patch16_224.fb_in1k@1",
+        "dinov2_vitl14_lc@1",
+        "wd-convnext-tagger-v3@1",
+        "swin_base_patch4_window7_224.ms_in22k_ft_in1k@1",
+        "convnextv2_base.fcmae_ft_in22k_in1k@1",
+        "falconsai-nsfw-vit@1",
+    ],
+)
+def test_disabled_replay_matches_capture(ref: str) -> None:
+    """The graph eligibility of an input must not change single-image classifier logits on SM120."""
     if sys.platform != "linux" or not torch.cuda.is_available() or torch.cuda.get_device_capability() != (12, 0):
         pytest.skip("needs SM120")
-    runner = _load("vit_base_patch16_224.augreg2_in21k_ft_in1k@1")._runner
-    x = torch.randn(1, 3, 224, 224, device="cuda", generator=torch.Generator("cuda").manual_seed(7))
+    model = _load(ref)
+    runner = model._runner
+    side = model.variant.io.crop or model.variant.io.resize
+    x = torch.randn(1, 3, side, side, device="cuda", generator=torch.Generator("cuda").manual_seed(7))
     with graph_request(allow_replay=False):
         eager = runner(x)["logits"]
     runner(x)

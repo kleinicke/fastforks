@@ -157,12 +157,13 @@ def test_interpolation_graph_key_requires_adjacent_views_of_one_frame_batch(fram
         assert linux_graph_defaults._workload_key(model, operands, device) is None
 
 
-def test_feature_byte_keys_are_layout_specific() -> None:
+@pytest.mark.parametrize("task", ["features", "classification"])
+def test_byte_keys_are_layout_specific(task: str) -> None:
     device = torch.device("cpu")
     model = SimpleNamespace(
         variant=SimpleNamespace(ref="dinov2-vits14@1"),
         backend=SimpleNamespace(mode="kernels", dtype="float16"),
-        card=SimpleNamespace(task="features"),
+        card=SimpleNamespace(task=task),
     )
 
     def key(image: torch.Tensor) -> object:
@@ -186,6 +187,41 @@ def test_feature_byte_keys_are_layout_specific() -> None:
     model.card.task = "depth"
     assert key(planar) is None
     assert key(batch) is None
+
+
+def test_classification_profiles_check_the_model_provider_and_checkpoint() -> None:
+    from fastforks import classification  # noqa: PLC0415
+    from fastforks._core import _measured_graphs as measured  # noqa: PLC0415
+
+    assert measured.BUILDER_VERSIONS["resnet152.tv2_in1k@1"] == ("torchvision", "0.29.1+cu130")
+    profiles = measured.PROFILE_BUILDERS
+    assert any(ref == "efficientvit_b2.r288_in1k@1" for ref, _ in profiles)
+    for (ref, profile), (provider, _) in profiles.items():
+        card = classification.model_card(ref.split("@")[0])
+        assert provider == card.params["library"]
+        variant = next(v for v in card.variants if v.ref == ref)
+        assert profile[:-2] == measured._TORCH_214_NATIVE_OMP_UNSET_THREADS_8
+        assert profile[-1] == tuple(w.sha256 for w in variant.weights)
+        head = (ref, "kernels", "float16")
+        sizes = {k[-1] for k, entries in measured.APPROVED.items() if k[:3] == head and profile in entries}
+        assert sizes
+        assert (224, 225) not in sizes
+        for layout in ("f32-bchw-contiguous", "u8-bchw-contiguous", "u8-chw-rgb-planar", "u8-chw-rgb-interleaved"):
+            for size in sizes:
+                assert profile in measured.APPROVED[(*head, layout, size)]
+
+
+def test_builder_version_is_scoped_to_the_measured_runtime(monkeypatch: pytest.MonkeyPatch) -> None:
+    model, image = _profile_model(monkeypatch)
+    profile = next(iter(linux_graph_defaults.APPROVED.values()))[0]
+    key = (model.variant.ref, profile)
+    provider = "_fastforks_graph_profile_provider"
+    monkeypatch.setitem(linux_graph_defaults.PROFILE_BUILDERS, key, (provider, "1.0"))
+    monkeypatch.setattr(linux_graph_defaults, "_installed_version", lambda _name: "2.0")
+    assert not linux_graph_defaults.allows(model, image)
+    assert linux_graph_defaults._builder_matches(model.variant.ref, (*profile[:1], "Orin", *profile[2:]))
+    monkeypatch.setattr(linux_graph_defaults, "_installed_version", lambda _name: "1.0")
+    assert linux_graph_defaults.allows(model, image)
 
 
 def test_feature_byte_profiles_pin_the_checkpoint_and_allocator() -> None:

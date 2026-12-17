@@ -58,7 +58,7 @@ _CRESTEREO_KERNELS = (
     "fastbb@7d058322634d:sm_120",
     "igev@9e0975f1e04d:sm_120",
 )
-_DINOV3_CONVNEXT_KERNELS = ("fs@f6f8de2cca1e:sm_120", "fvm_conv@f1d064e539e1:sm_120", "fvm_seg@739693dff3b4:sm_120")
+_CONVNEXT_KERNELS = ("fs@f6f8de2cca1e:sm_120", "fvm_conv@f1d064e539e1:sm_120", "fvm_seg@739693dff3b4:sm_120")
 _IGEV_KERNELS = ("cudnn_hacc@cudnn92400", "cutlass_conv@988138e042cb:sm_120", "igev@9e0975f1e04d:sm_120")
 # u2net-class nets launch igev's affine/act kernels (shipped build 9e0975f1e04d) and fvm_conv max pools.
 
@@ -100,19 +100,19 @@ _RAFT_SMALL_ALTERNATE: _Resources = (
     _RAFT_SMALL_WEIGHTS,
 )
 _DINOV3_CONVNEXT_LARGE: _Resources = (
-    _DINOV3_CONVNEXT_KERNELS,
+    _CONVNEXT_KERNELS,
     ("8bab82eaa133954d0557bebf70416e0b667fa417a19ea47b697683b34190633d",),
 )
 _DINOV3_CONVNEXT_BASE: _Resources = (
-    _DINOV3_CONVNEXT_KERNELS,
+    _CONVNEXT_KERNELS,
     ("ec90bd798b5fc5b8e30443796a6c24a7a73e28ad85c6c0ceda78b1d249a694cc",),
 )
 _DINOV3_CONVNEXT_SMALL: _Resources = (
-    _DINOV3_CONVNEXT_KERNELS,
+    _CONVNEXT_KERNELS,
     ("8182492b73345ceb449ed6be0de486d778a73afb273ba2684de785a71ef1da9d",),
 )
 _DINOV3_CONVNEXT_TINY: _Resources = (
-    _DINOV3_CONVNEXT_KERNELS,
+    _CONVNEXT_KERNELS,
     ("bd30a9459d6149564ef53af6e8a1999980953b009b94cde836ac1bac4d339cb2",),
 )
 _SEGNEXT_S: _Resources = (
@@ -161,7 +161,7 @@ _EFFICIENTFORMERV2_L: _Resources = (_FVM_KERNELS, ("a92de90055b116562f85322e5964
 
 _ANYCALIB_KERNELS = ("cudnn_hacc@cudnn92400", "dpt_fused@48e0065bb7cf:sm_120", "fastbb@7d058322634d:sm_120")
 _GEOCALIB_KERNELS = ("cudnn_hacc@cudnn92400",)
-_LVFACE_KERNELS = ("fvm_conv@f1d064e539e1:sm_120",)
+_FVM_CONV_ONLY = (_FVM_BINARIES[0],)
 _ZIPDEPTH_BASE: _Resources = (
     ("fvm_conv@f1d064e539e1:sm_120",),
     ("a55910bb0b99c8c5e641cb9206e810b269690ad94e8a2ef08c827c4679391a65",),
@@ -336,14 +336,7 @@ _DINO_VIT_KERNELS = (
     "torch_resize@2f05612ec626:sm_120",
     "vit_gemm@e24d9aff88e4:sm_120",
 )
-_VIT_BASE_PATCH16_224_AUGREG2_IN21K_FT_IN1K_KERNELS = (
-    "cudnn_hacc@cudnn92400",
-    "fvm_conv@f1d064e539e1:sm_120",
-    "fvm_extra@3208ce525a91:sm_120",
-    "fvm_mb@720dd3f29bf7:sm_120",
-    "fvm_r3@f54eb890e23c:sm_120",
-    "torch_resize@2f05612ec626:sm_120",
-)
+_FVM_RESIZE_KERNELS = (*_FVM_KERNELS, "torch_resize@2f05612ec626:sm_120")
 
 
 _BIOCLIP: _Resources = (
@@ -459,7 +452,7 @@ BUILDER_VERSIONS: dict[str, tuple[str, str]] = {
     "coatnet_nano_rw_224.sw_in1k@1": ("timm", "1.0.30"),
     "efficientformerv2_s1.snap_dist_in1k@1": ("timm", "1.0.30"),
     "coatnet_rmlp_nano_rw_224.sw_in1k@1": ("timm", "1.0.30"),
-    "resnet152.tv2_in1k@1": ("timm", "1.0.30"),
+    "resnet152.tv2_in1k@1": ("torchvision", "0.29.1+cu130"),
     "mobilenet_v2.tv2_in1k@1": ("torchvision", "0.29.1+cu130"),
     "efficientformerv2_l.snap_dist_in1k@1": ("timm", "1.0.30"),
 }
@@ -555,7 +548,7 @@ APPROVED: dict[MeasuredKey, tuple[_Profile, ...]] = {
     ),
     ("mobilenet_v2.tv2_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (1080, 1920)): _profiles(
         (
-            _VIT_BASE_PATCH16_224_AUGREG2_IN21K_FT_IN1K_KERNELS,
+            _FVM_RESIZE_KERNELS,
             ("7ebf99e03e254b273379b23edca7ec0da9f48273b23a332b93c1c99d49e86e8f",),
         ),
         _TORCH_214_NATIVE,
@@ -1025,7 +1018,7 @@ APPROVED: dict[MeasuredKey, tuple[_Profile, ...]] = {
     ),
     ("resnet152.tv2_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
         (
-            _VIT_BASE_PATCH16_224_AUGREG2_IN21K_FT_IN1K_KERNELS,
+            _FVM_RESIZE_KERNELS,
             ("f82ba2614b9f35a7e1b8a26c229c30845634c5921dbc66621c5a1a524f926e44",),
         ),
         _TORCH_214_NATIVE,
@@ -1133,37 +1126,37 @@ APPROVED: dict[MeasuredKey, tuple[_Profile, ...]] = {
     # 112x112 -2.663 ms (3.412 -> 0.749; reserved 72 -> 72 MB).
     # Rows in the maintainers' log: kgap2/lvface_graph_admit.jsonl
     ("lvface-t@1", "kernels", "float16", "f32-bchw-contiguous", (480, 640)): _profiles(
-        (_LVFACE_KERNELS, ("1f5b73d6f7a18e431d95d2ccabb4d00dca2a6f2004eb74de2c5788d386cb59ec",)), _TORCH_214_NATIVE
+        (_FVM_CONV_ONLY, ("1f5b73d6f7a18e431d95d2ccabb4d00dca2a6f2004eb74de2c5788d386cb59ec",)), _TORCH_214_NATIVE
     ),
     ("lvface-t@1", "kernels", "float16", "f32-bchw-contiguous", (112, 112)): _profiles(
-        (_LVFACE_KERNELS, ("1f5b73d6f7a18e431d95d2ccabb4d00dca2a6f2004eb74de2c5788d386cb59ec",)), _TORCH_214_NATIVE
+        (_FVM_CONV_ONLY, ("1f5b73d6f7a18e431d95d2ccabb4d00dca2a6f2004eb74de2c5788d386cb59ec",)), _TORCH_214_NATIVE
     ),
     # lvface-s@1 native. Measured deltas: 480x640 -2.255 ms (3.425 -> 1.170; reserved 194 -> 198 MB);
     # 112x112 -2.233 ms (3.403 -> 1.170; reserved 196 -> 198 MB).
     # Rows in the maintainers' log: kgap2/lvface_graph_admit.jsonl
     ("lvface-s@1", "kernels", "float16", "f32-bchw-contiguous", (480, 640)): _profiles(
-        (_LVFACE_KERNELS, ("6c62c43bde1ac646a90134105c562607ac8d6ab57e00414f5a5defa1558310a8",)), _TORCH_214_NATIVE
+        (_FVM_CONV_ONLY, ("6c62c43bde1ac646a90134105c562607ac8d6ab57e00414f5a5defa1558310a8",)), _TORCH_214_NATIVE
     ),
     ("lvface-s@1", "kernels", "float16", "f32-bchw-contiguous", (112, 112)): _profiles(
-        (_LVFACE_KERNELS, ("6c62c43bde1ac646a90134105c562607ac8d6ab57e00414f5a5defa1558310a8",)), _TORCH_214_NATIVE
+        (_FVM_CONV_ONLY, ("6c62c43bde1ac646a90134105c562607ac8d6ab57e00414f5a5defa1558310a8",)), _TORCH_214_NATIVE
     ),
     # lvface-b@1 native. Measured deltas: 480x640 -4.274 ms (6.059 -> 1.785; reserved 282 -> 284 MB);
     # 112x112 -4.395 ms (6.173 -> 1.778; reserved 262 -> 264 MB).
     # Rows in the maintainers' log: kgap2/lvface_graph_admit.jsonl
     ("lvface-b@1", "kernels", "float16", "f32-bchw-contiguous", (480, 640)): _profiles(
-        (_LVFACE_KERNELS, ("143ded01bf5794aafff91fcd1e3f3408bfbf6b890fc8482274f1c97a82fa7542",)), _TORCH_214_NATIVE
+        (_FVM_CONV_ONLY, ("143ded01bf5794aafff91fcd1e3f3408bfbf6b890fc8482274f1c97a82fa7542",)), _TORCH_214_NATIVE
     ),
     ("lvface-b@1", "kernels", "float16", "f32-bchw-contiguous", (112, 112)): _profiles(
-        (_LVFACE_KERNELS, ("143ded01bf5794aafff91fcd1e3f3408bfbf6b890fc8482274f1c97a82fa7542",)), _TORCH_214_NATIVE
+        (_FVM_CONV_ONLY, ("143ded01bf5794aafff91fcd1e3f3408bfbf6b890fc8482274f1c97a82fa7542",)), _TORCH_214_NATIVE
     ),
     # lvface-l@1 native. Measured deltas: 480x640 -4.066 ms (6.661 -> 2.595; reserved 562 -> 582 MB);
     # 112x112 -4.715 ms (7.308 -> 2.593; reserved 542 -> 562 MB).
     # Rows in the maintainers' log: kgap2/lvface_graph_admit.jsonl
     ("lvface-l@1", "kernels", "float16", "f32-bchw-contiguous", (480, 640)): _profiles(
-        (_LVFACE_KERNELS, ("00bb4e6a5314065b736ebb4f82293064d3dbcc4253f178a54c2b09b9c1ec6905",)), _TORCH_214_NATIVE
+        (_FVM_CONV_ONLY, ("00bb4e6a5314065b736ebb4f82293064d3dbcc4253f178a54c2b09b9c1ec6905",)), _TORCH_214_NATIVE
     ),
     ("lvface-l@1", "kernels", "float16", "f32-bchw-contiguous", (112, 112)): _profiles(
-        (_LVFACE_KERNELS, ("00bb4e6a5314065b736ebb4f82293064d3dbcc4253f178a54c2b09b9c1ec6905",)), _TORCH_214_NATIVE
+        (_FVM_CONV_ONLY, ("00bb4e6a5314065b736ebb4f82293064d3dbcc4253f178a54c2b09b9c1ec6905",)), _TORCH_214_NATIVE
     ),
     # zipdepth-base@1 native. Measured deltas: 518x770 -1.167 ms (2.302 -> 1.135; reserved 104 -> 124 MB);
     # 994x1482 -1.076 ms (2.339 -> 1.263; reserved 118 -> 158 MB).
@@ -1223,7 +1216,7 @@ APPROVED: dict[MeasuredKey, tuple[_Profile, ...]] = {
     ),
     ("mobilenet_v2.tv2_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
         (
-            _VIT_BASE_PATCH16_224_AUGREG2_IN21K_FT_IN1K_KERNELS,
+            _FVM_RESIZE_KERNELS,
             ("7ebf99e03e254b273379b23edca7ec0da9f48273b23a332b93c1c99d49e86e8f",),
         ),
         _TORCH_214_NATIVE,
@@ -1292,8 +1285,8 @@ APPROVED: dict[MeasuredKey, tuple[_Profile, ...]] = {
     ("fastvit_sa24.apple_dist_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (256, 256)): _profiles(
         (_FVM_KERNELS, ("c38594c380a5542da9e6ac3c36af95ab180d54e8982c822c677e452e03217a10",)), _TORCH_214_NATIVE
     ),
-    # wd-convnext-tagger-v3@1 448x448. Deltas: -1.284 ms (5.847 -> 4.563; res 288 -> 412 MB).
-    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    # wd-convnext-tagger-v3@1 warm 5.106 -> 4.564 ms.
+    # With capture over 15 calls: 77.00 -> 74.94 ms (clcold21.jsonl, both orders).
     ("wd-convnext-tagger-v3@1", "kernels", "float16", "f32-bchw-contiguous", (448, 448)): _profiles(
         (_FVM_KERNELS, ("77ad172eb1f7a697dc629bef7da7d50402e93ef0b1c86d7f69a865d31be64022",)), _TORCH_214_NATIVE
     ),
@@ -1415,7 +1408,7 @@ APPROVED: dict[MeasuredKey, tuple[_Profile, ...]] = {
     ),
     ("resnet18.tv_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
         (
-            _VIT_BASE_PATCH16_224_AUGREG2_IN21K_FT_IN1K_KERNELS,
+            _FVM_RESIZE_KERNELS,
             ("f37072fd47e89c5e827621c5baffa7500819f7896bbacec160b1a16c560e07ec",),
         ),
         _TORCH_214_NATIVE,
@@ -1439,8 +1432,8 @@ APPROVED: dict[MeasuredKey, tuple[_Profile, ...]] = {
     ("hgnetv2_b1.ssld_stage2_ft_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
         (_FVM_KERNELS, ("4a9d49b24bcab4d76136c5468ba9c982962cad85dda3efae4484446592331957",)), _TORCH_214_NATIVE
     ),
-    # swin_base_patch4_window7_224.ms_in22k_ft_in1k@1 224x224. Deltas: -6.839 ms (9.124 -> 2.285; res 248 -> 282 MB).
-    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    # swin_base_patch4_window7_224.ms_in22k_ft_in1k@1 warm 6.982 -> 2.235 ms.
+    # With capture over 15 calls: 105.33 -> 46.72 ms (clcold21.jsonl, both orders).
     (
         "swin_base_patch4_window7_224.ms_in22k_ft_in1k@1",
         "kernels",
@@ -1452,13 +1445,13 @@ APPROVED: dict[MeasuredKey, tuple[_Profile, ...]] = {
     ),
     ("resnet50.tv2_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
         (
-            _VIT_BASE_PATCH16_224_AUGREG2_IN21K_FT_IN1K_KERNELS,
+            _FVM_RESIZE_KERNELS,
             ("11ad3fa62ca79e40addfd354a8ec4b7c75143b3038b8d2a807fbc68deab379ca",),
         ),
         _TORCH_214_NATIVE,
     ),
-    # convnextv2_base.fcmae_ft_in22k_in1k@1 224x224. Deltas: -6.994 ms (10.066 -> 3.072; res 304 -> 378 MB).
-    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    # convnextv2_base.fcmae_ft_in22k_in1k@1 warm 8.748 -> 3.024 ms.
+    # With capture over 15 calls: 131.98 -> 60.14 ms (clcold21.jsonl, both orders).
     ("convnextv2_base.fcmae_ft_in22k_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
         (_FVM_KERNELS, ("3b04d2fd7f5268b706210542bd6b6833ad75d6a5e4612a1ae34e8414dbd50b81",)), _TORCH_214_NATIVE
     ),
@@ -1486,8 +1479,8 @@ APPROVED: dict[MeasuredKey, tuple[_Profile, ...]] = {
         _PE_CORE_S16_384,
         _TORCH_214_NATIVE,
     ),
-    # deit_base_patch16_224.fb_in1k@1 224x224. Deltas: -1.599 ms (3.373 -> 1.774; res 218 -> 262 MB).
-    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    # deit_base_patch16_224.fb_in1k@1 warm 2.603 -> 1.723 ms.
+    # With capture over 15 calls: 39.31 -> 30.29 ms (clcold21.jsonl, both orders).
     ("deit_base_patch16_224.fb_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
         (_FVM_KERNELS, ("cd2da27b74ed7f68b599f16c77af3e1e80f01c75f9ad96029d22ce747a247e8e",)), _TORCH_214_NATIVE
     ),
@@ -1515,7 +1508,7 @@ APPROVED: dict[MeasuredKey, tuple[_Profile, ...]] = {
         (224, 224),
     ): _profiles(
         (
-            _VIT_BASE_PATCH16_224_AUGREG2_IN21K_FT_IN1K_KERNELS,
+            _FVM_RESIZE_KERNELS,
             ("32aa17d6e17b43500f531d5f6dc9bc93e56ed8841b8a75682e1bb295d722405b",),
         ),
         _TORCH_214_NATIVE,
@@ -1540,8 +1533,8 @@ APPROVED: dict[MeasuredKey, tuple[_Profile, ...]] = {
         ),
         _TORCH_214_NATIVE,
     ),
-    # falconsai-nsfw-vit@1 224x224. Deltas: -1.574 ms (3.296 -> 1.722; res 218 -> 280 MB).
-    # Rows in the maintainers' log: kgap/ga_batch3.jsonl
+    # falconsai-nsfw-vit@1 warm 2.535 -> 1.687 ms.
+    # With capture over 15 calls: 38.35 -> 29.71 ms (clcold21.jsonl, both orders).
     ("falconsai-nsfw-vit@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
         (_FVM_KERNELS, ("97b2ce64ec146884b37f98ee7944ca4891aa72f6827dc0cb10684a1cbecd5830",)), _TORCH_214_NATIVE
     ),
@@ -2250,8 +2243,8 @@ APPROVED: dict[MeasuredKey, tuple[_Profile, ...]] = {
         ),
         _TORCH_214_NATIVE,
     ),
-    # dinov2_vitl14_lc@1 224x224. Deltas: 6.721 -> 5.125 ms (graphs 1.31x, bit-identical).
-    # Rows in the maintainers' log: kgap_trt/LOG.md (Item 9)
+    # dinov2_vitl14_lc@1 warm 5.507 -> 5.037 ms.
+    # With capture over 15 calls: 82.70 -> 83.16 ms (clcold21.jsonl, both orders).
     ("dinov2_vitl14_lc@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
         (
             (
@@ -3521,6 +3514,231 @@ for _ref, (_resources, _single, _eight) in _POSE_CROPS.items():
                     _prior = APPROVED.get(_crop_key, ())
                     if _crop_profile not in _prior:
                         APPROVED[_crop_key] = (*_prior, _crop_profile)
+
+
+# Classifiers share a crop size across input layouts. Check the original image size and layout
+# individually, including the cost of capture over 15 calls. Linux RTX 5060 Ti, eight Torch threads.
+# SHA-256 09717017eb6f84492dc2772c8dd7f31177afeb891952be57d43ad2ac67bf3a4a.
+_CLASSIFIER_SIZES = ((224, 224), (480, 640), (720, 1280), (1080, 1920))
+_CLASSIFIER_LAYOUTS = ("f32-bchw-contiguous", "u8-bchw-contiguous", "u8-chw-rgb-planar", "u8-chw-rgb-interleaved")
+PROFILE_BUILDERS: dict[tuple[str, tuple[object, ...]], tuple[str, str]] = {}
+
+
+def _register_classifiers(
+    provider: tuple[str, str],
+    libraries: tuple[str, ...],
+    sizes: tuple[tuple[int, int], ...],
+    checkpoints: dict[str, tuple[str, ...]],
+) -> None:
+    for ref, digests in checkpoints.items():
+        profile = (*_TORCH_214_NATIVE_OMP_UNSET_THREADS_8, libraries, digests)
+        PROFILE_BUILDERS[ref, profile] = provider
+        for layout in _CLASSIFIER_LAYOUTS:
+            for size in sizes:
+                key: MeasuredKey = (ref, "kernels", "float16", layout, size)
+                APPROVED[key] = (*APPROVED.get(key, ()), profile)
+
+
+_register_classifiers(
+    ("timm", "1.0.30"),
+    _CONVNEXT_KERNELS,
+    (*_CLASSIFIER_SIZES, (384, 384)),
+    {
+        "convnext_base.fb_in22k_ft_in1k_384@1": ("bc0cfafc7d7755e8271f51343c4374725bf6409c0434e64028a863c4aca7d9fe",),
+        "convnext_small.fb_in22k_ft_in1k_384@1": ("17e4aa3c6ba437a7ba160dc2792c86ec35a22d4a9d51443f0422e97e14f49097",),
+        "convnext_tiny.fb_in22k_ft_in1k_384@1": ("a5cbe10cfa2e90ec787a082253033ac0a61de0264b68210815a988e53a1a5d7c",),
+    },
+)
+_register_classifiers(
+    ("timm", "1.0.30"),
+    _CONVNEXT_KERNELS,
+    _CLASSIFIER_SIZES,
+    {
+        "convnext_base.fb_in1k@1": ("0d397521d5943d55f8fda5d98560b70e9d8e6a4b68c26bdaf806669961123487",),
+        "convnext_base.fb_in22k_ft_in1k@1": ("4853efc8d5dd3ed9b0f888a9c601d7556373599f944f9ac79af8b8ec81aa7381",),
+        "convnext_large.fb_in1k@1": ("657d0be988c24d14138f74805c34c69b5e493596a92dadbd3a63e7079ddbe28e",),
+        "convnext_large.fb_in22k_ft_in1k@1": ("e70c6c68fbd2bc7a4151f6004553116f0787dd9c08162fcfced6064f9fe77cee",),
+        "convnext_small.fb_in1k@1": ("5ec5ed9e97fb835093aaf3e6c3fce406b160b367117b6a2b8c7b703386218d1b",),
+        "convnext_small.fb_in22k_ft_in1k@1": ("2457488bec2ffcb2061b9e3fdd63360114549615e3e35ef6dc5c5efe549cbbc9",),
+        "convnext_tiny.fb_in1k@1": ("08b9dc9c3a3a29421de7996761e176501896d1ae7fc3085cf56a643772329276",),
+        "convnext_tiny.fb_in22k_ft_in1k@1": ("77b619e187de71bce58721689da0c009e84cc20677293d7d43105307e34d868a",),
+    },
+)
+_register_classifiers(
+    ("timm", "1.0.30"),
+    _FVM_KERNELS,
+    ((224, 224), (480, 640), (720, 1280)),
+    {
+        "mobilenetv1_100.ra4_e3600_r224_in1k@1": ("15c2f1411deb8e0533acbb41fe9523062f80d444d0393e7ad2b429f41378efc3",),
+    },
+)
+_register_classifiers(
+    ("timm", "1.0.30"),
+    _FVM_KERNELS,
+    (*_CLASSIFIER_SIZES, (256, 256)),
+    {
+        "fastvit_sa24.apple_dist_in1k@1": ("c38594c380a5542da9e6ac3c36af95ab180d54e8982c822c677e452e03217a10",),
+        "fastvit_t12.apple_dist_in1k@1": ("eadebc66215173c3892da3bcb09b504c488aa242208cec16083d8d2b2c344fb0",),
+        "fastvit_t8.apple_dist_in1k@1": ("9e31da81a225d20bc9e326baf1cc88ccc0e68fe2c43ea0154a870c409747f6aa",),
+        "mobilenetv4_conv_medium.e500_r256_in1k@1": (
+            "35ca23dc46c0075d9acdcab06d30e5395c4d97e422d8cb5e5e627823aeb7c1fa",
+        ),
+        "shvit_s4.in1k@1": ("5be4002f0bb6bde3bd57774b91357d5687f43b4dd780c71fd59c1523938f1b47",),
+    },
+)
+_register_classifiers(
+    ("timm", "1.0.30"),
+    _FVM_KERNELS,
+    (*_CLASSIFIER_SIZES, (288, 288)),
+    {
+        "efficientvit_b2.r288_in1k@1": ("f5726851b5c55fab49f8302a79c3a898814e11bc20df76cc23cab28ae15c7328",),
+    },
+)
+_register_classifiers(
+    ("timm", "1.0.30"),
+    _FVM_KERNELS,
+    _CLASSIFIER_SIZES,
+    {
+        "coatnet_0_rw_224.sw_in1k@1": ("efe01c8c139a4b0c360f508d10ae1217f7e3f3431fd85824438ed1110773366c",),
+        "coatnet_1_rw_224.sw_in1k@1": ("ef617b9c8bfdb3e054e42f9681ccb4023b7be33fb76e69e6388a4ae22b135fbc",),
+        "coatnet_2_rw_224.sw_in12k_ft_in1k@1": ("0a7274e508fc2f2a778ca7abfeadc31544b61424dd1c02624406747ce6caca15",),
+        "coatnet_nano_rw_224.sw_in1k@1": ("555f9ea6286c8c2aed425a96fd6f2b00308e3974e318b6daf3918e81c1838a6e",),
+        "coatnet_rmlp_1_rw2_224.sw_in12k_ft_in1k@1": (
+            "12e9f7a9707028b2125f03c389f80d8d3202dd830b381f309a9f28c7a3eeb59f",
+        ),
+        "coatnet_rmlp_1_rw_224.sw_in1k@1": ("22cca9389ecf8b34b9200ef924eb9d69aa3056b67b29d7aaa565da2f8fe94456",),
+        "coatnet_rmlp_2_rw_224.sw_in12k_ft_in1k@1": (
+            "8558fd38c0c67be0425f3ca19752a7baa4356314940fa4954633a6395a97d973",
+        ),
+        "coatnet_rmlp_2_rw_224.sw_in1k@1": ("8509ce832ab69f94347fcf5ae641313d153ea3bd3ff039f51aaee9cb55c95941",),
+        "coatnet_rmlp_nano_rw_224.sw_in1k@1": ("2cabe244f5200a5149d0b486bdd44ea7a512d874f0bec9c73c01e2866e156cac",),
+        "convnextv2_base.fcmae_ft_in22k_in1k@1": ("3b04d2fd7f5268b706210542bd6b6833ad75d6a5e4612a1ae34e8414dbd50b81",),
+        "davit_base.msft_in1k@1": ("cd12f8bd194e17d9e7faa4d34a7634a185b2f2d20f8cdf543a2b83831a43ed84",),
+        "davit_small.msft_in1k@1": ("cef0f04c734989efdb4a76aef07a4cea8a968cdf74059d8bc15f38b74df25e8f",),
+        "davit_tiny.msft_in1k@1": ("085937207d2e51c1d1e0a3ee5f3156994cce718dc02aef7fa8cec502784adda8",),
+        "deit_base_patch16_224.fb_in1k@1": ("cd2da27b74ed7f68b599f16c77af3e1e80f01c75f9ad96029d22ce747a247e8e",),
+        "docling-figure-classifier-v2.5@1": ("6bf1e44d6bce316dcade6eb9929d8f8d23b6e8d9d29062b3b4011cff87c7c3cd",),
+        "efficientformer_l1.snap_dist_in1k@1": ("dab9ad0e328fe94a9c155497dc3f46cb456ae0223e19184d377e03adc3e3e08e",),
+        "efficientformer_l3.snap_dist_in1k@1": ("ab0c5bfd7c1863e6b7625a08615d0ea88b6acb978d30fdd0fbb24e2e12da3e2a",),
+        "efficientformer_l7.snap_dist_in1k@1": ("c497103536ff7d140713aea3d5122100f791e74c3f4fa132e471848b160b3d68",),
+        "efficientformerv2_l.snap_dist_in1k@1": ("a92de90055b116562f85322e596494829e54d86c56471652e3c07ed39957c92a",),
+        "efficientformerv2_s0.snap_dist_in1k@1": ("ad4ce93472a2589572d46370ea214937a10bd522e35da9ccb7b10fd7eeb68f0c",),
+        "efficientformerv2_s1.snap_dist_in1k@1": ("3ef67aa25321c2a3d145e12ef4823e5f7da4356ed1656f9f1bd6b9af339e5655",),
+        "efficientformerv2_s2.snap_dist_in1k@1": ("c46c28768173ee0e518b7cd94af1e832cb88d2115068a81386c08650cc22a24f",),
+        "falconsai-nsfw-vit@1": ("97b2ce64ec146884b37f98ee7944ca4891aa72f6827dc0cb10684a1cbecd5830",),
+        "focalnet_base_lrf.ms_in1k@1": ("e1c36016eaef14dc7e4eca4bdb1b23720c56278e593cbdb4e2a34a1b23915962",),
+        "focalnet_base_srf.ms_in1k@1": ("05a7ff7cda7eeb0e9d37f4949fea9dbda64f754ed55bb7465b929c49b32fb155",),
+        "focalnet_small_lrf.ms_in1k@1": ("c7d963802b47606d77fd3bc197e15192d98329c838d3ec967ad455baa56e7058",),
+        "focalnet_small_srf.ms_in1k@1": ("2590faabe2cd764757c514e1624ec0db271e2faec3f07f5210a07e696032ad6b",),
+        "focalnet_tiny_lrf.ms_in1k@1": ("f5f73a0b0430482a825f5b035925eef88df92f3ffe6ae4a0e81e71cf504c0a53",),
+        "focalnet_tiny_srf.ms_in1k@1": ("fc5ae22ca9759f171412c54b6a866c0ca704946c5a92a011638fa6d2a052ce62",),
+        "hgnetv2_b0.ssld_stage2_ft_in1k@1": ("a84094d2a9edc77106d797ee48ed41a806123f5ca786b32388f344577da0d150",),
+        "hgnetv2_b1.ssld_stage2_ft_in1k@1": ("4a9d49b24bcab4d76136c5468ba9c982962cad85dda3efae4484446592331957",),
+        "hgnetv2_b2.ssld_stage2_ft_in1k@1": ("184700043cfb108f74b88537344f37ab97060d2e47afe1485c823e551b85655a",),
+        "hgnetv2_b3.ssld_stage2_ft_in1k@1": ("f9769b32ab1f6a4f127821f5776f6a19b736149af4f3ec22bab339748bf2dac7",),
+        "hgnetv2_b4.ssld_stage2_ft_in1k@1": ("8d05f750c5301cd5c7d5139ae2417d13711da2c6ab067653579848bf31dcbeba",),
+        "hgnetv2_b5.ssld_stage2_ft_in1k@1": ("839782a6a43c68f93821ebed03795fb3d38989a208acd1011e7e61dceb9d2693",),
+        "hgnetv2_b6.ssld_stage2_ft_in1k@1": ("4febffb69be0dfa0773d15f1c800bdb51d220b9b6d1271ffe7567f815e68a745",),
+        "pplcnet-doc-ori@1": (
+            "3580978602f309c3554508dd85d4fe09b73a7e0d80d7f9e63258f5b72c390c69",
+            "e8d6e7c5d264507e40e58a655779059d616b20d7441ea22047d829eb3931989c",
+        ),
+        "repvit_m0_9.dist_300e_in1k@1": ("89440fd4da9cadffbf80c36b7aef1c3e4aefa133348e3d93f348112f8eff75f9",),
+        "repvit_m0_9.dist_450e_in1k@1": ("c2dd32622df856ea7a68d6b241c1623f0e6fbec8acde381a3519cb5a5463e9cf",),
+        "repvit_m1_0.dist_300e_in1k@1": ("792cf8a2e2651a1584bb5f23b9e38c3bfdf38da0dd2ecc6f0bdffa858356daa0",),
+        "repvit_m1_0.dist_450e_in1k@1": ("9350ed15b205ec9d4ebcde95333e8a9ad2ddda26510a358b57b81fd8a8fde055",),
+        "repvit_m1_1.dist_300e_in1k@1": ("0c1a155cef8febda765b17e27a6a8d5c201281bf8247700f9aa311cbaa5f47fb",),
+        "repvit_m1_1.dist_450e_in1k@1": ("071d227f69657c02d1bee8ae3317772ce7f9540af6f7865bf27e3f051e2cd160",),
+        "repvit_m1_5.dist_300e_in1k@1": ("1df0cc52b089c5e3c2d6566eadcba0f508328a683f54b9170a55560f5ebe8ff0",),
+        "repvit_m1_5.dist_450e_in1k@1": ("222d8399b87bc23e6b57557284d9660e09ca9ec950b840a3147f865b6175838f",),
+        "repvit_m2_3.dist_300e_in1k@1": ("6fb7b94f16070547b1c6941873530093858edeef72cde0ce91f26e523501eff0",),
+        "repvit_m2_3.dist_450e_in1k@1": ("14ae2ea276682bb33dfa8313abdca16ac8f8ee7cb76e95f938c431f39afd8d6f",),
+        "shvit_s1.in1k@1": ("ba604812c7952d9b9c90fc0790651bfc669df573ca3d3bfdbdaec619a3986fad",),
+        "shvit_s2.in1k@1": ("7a8861fe040a552ce75cf8d2dd7c443a69d51c56e8e5cc5d1219aa50677d0cee",),
+        "shvit_s3.in1k@1": ("1d34510f19259c4ea7840e63fa4ed69d0160478c310eeb8bbd092c4e38ca41f1",),
+        "starnet_s1.in1k@1": ("314e10df155cf83fc10ba60a936139c99dd21398a3ac44ab9d80933c402aaccd",),
+        "starnet_s2.in1k@1": ("dc73c27d1b714e2642fa78343a31f1d98e2013bd26d598b916394bfc0ea15999",),
+        "starnet_s3.in1k@1": ("7fbdee07ac6b324626b0998361fc194b565529beec8fe61bc0b1039954af0cec",),
+        "starnet_s4.in1k@1": ("6d75002d5e77457c6a2fb5cbfe6d32f3504fbe8085792e8b701448a246b65911",),
+        "swin_base_patch4_window7_224.ms_in22k_ft_in1k@1": (
+            "c5d8c5ec47726ea2f4fd2b60954972ffe9d765f2c166812ffc2b1d61eef02cb8",
+        ),
+    },
+)
+_register_classifiers(
+    ("timm", "1.0.30"),
+    _FVM_CONV_ONLY,
+    (*_CLASSIFIER_SIZES, (384, 384)),
+    {
+        "tiny_vit_21m_384.dist_in22k_ft_in1k@1": ("db553e0da53f9d97d1415b0d541cee1057954d4e17f279357d5e695ef55c2ed9",),
+    },
+)
+_register_classifiers(
+    ("timm", "1.0.30"),
+    _FVM_CONV_ONLY,
+    _CLASSIFIER_SIZES,
+    {
+        "tiny_vit_11m_224.dist_in22k_ft_in1k@1": ("b08354fdef9d217fc07df517162c1ae6f473e091c48b9575dc339e0bd538b1b6",),
+        "tiny_vit_21m_224.dist_in22k_ft_in1k@1": ("e223acf2362cd6fc07f796cb54b103334626f3f6c8fe3765f242448b4d4d9301",),
+        "tiny_vit_5m_224.dist_in22k_ft_in1k@1": ("6887cbcb87b340515b477b1582bdada6a7cafff15720dd1a9c102b3aaa579c82",),
+    },
+)
+_register_classifiers(
+    ("timm", "1.0.30"),
+    _FVM_RESIZE_KERNELS,
+    _CLASSIFIER_SIZES,
+    {
+        "vit_base_patch16_224.augreg2_in21k_ft_in1k@1": (
+            "32aa17d6e17b43500f531d5f6dc9bc93e56ed8841b8a75682e1bb295d722405b",
+        ),
+    },
+)
+_register_classifiers(
+    ("torchvision", "0.29.1+cu130"),
+    _FVM_KERNELS,
+    (*_CLASSIFIER_SIZES, (299, 299)),
+    {
+        "inception_v3.tv_in1k@1": ("0cc3c7bd75056d25e46cba549dc184522069b81e9787eff6df84f397bd52a5ef",),
+    },
+)
+_register_classifiers(
+    ("torchvision", "0.29.1+cu130"),
+    _FVM_KERNELS,
+    (*_CLASSIFIER_SIZES, (380, 380)),
+    {
+        "efficientnet_b4.tv_in1k@1": ("23ab8bcd5bdbef61a7a43b91adcad81f622fd7f36fb4935a569828d77888c44e",),
+    },
+)
+_register_classifiers(
+    ("torchvision", "0.29.1+cu130"),
+    _FVM_KERNELS,
+    (*_CLASSIFIER_SIZES, (384, 384)),
+    {
+        "efficientnet_v2_s.tv_in1k@1": ("dd5fe13b1d60ec15317ccc8ca158186e134d3366c3dde9cb9a4e301f2dc66c74",),
+    },
+)
+_register_classifiers(
+    ("torchvision", "0.29.1+cu130"),
+    _FVM_KERNELS,
+    _CLASSIFIER_SIZES,
+    {
+        "densenet121.tv_in1k@1": ("a639ec97d7c33b07ae66f0b5fb7d0192f95a3b11b7576c66c0126c2a727c4395",),
+        "efficientnet_b0.tv_in1k@1": ("7f5810bc96def8f7552d5b7e68d53c4786f81167d28291b21c0d90e1fca14934",),
+        "mobilenet_v3_large.tv2_in1k@1": ("5c1a416349c4cf298f2a6a5e2600ed0ee55e604713578f5e74e6bc8bcaef7997",),
+        "regnety_160.tv2_in1k@1": ("3e4a00f98762869a435ac7ad78bdb65a43e6b1e7724e7204565c05154e940e52",),
+        "squeezenet1_1.tv_in1k@1": ("b8a52dc049b60e4b6ab68ad0df457362afab8b6304b2febdc1650a5dab4d7e7b",),
+    },
+)
+_register_classifiers(
+    ("torchvision", "0.29.1+cu130"),
+    _FVM_RESIZE_KERNELS,
+    _CLASSIFIER_SIZES,
+    {
+        "mobilenet_v2.tv2_in1k@1": ("7ebf99e03e254b273379b23edca7ec0da9f48273b23a332b93c1c99d49e86e8f",),
+        "resnet152.tv2_in1k@1": ("f82ba2614b9f35a7e1b8a26c229c30845634c5921dbc66621c5a1a524f926e44",),
+        "resnet50.tv2_in1k@1": ("11ad3fa62ca79e40addfd354a8ec4b7c75143b3038b8d2a807fbc68deab379ca",),
+    },
+)
 
 
 # Jetson Orin Nano Super 8 GB (25 W, clocks pinned), torch 2.11, measured with tools/graph_profile_device.py: each
