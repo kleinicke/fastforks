@@ -2574,7 +2574,9 @@ _DEV_MEM_HEAD = {"torch-peak": "allocated / reserved", "process-footprint": "pro
 _ORIG_MODES = ("upstream-default", "upstream")
 
 
-def _device_group(by: dict[str, list[dict]], models: dict[str, tuple[str, str]]) -> list[str]:
+def _device_group(
+    by: dict[str, list[dict]], models: dict[str, tuple[str, str]], *, show_notes: bool = True
+) -> list[str]:
     """One table of one (task, input, scene) of a survey device, laid out like the reference's.
 
     Time per (mode, dtype), then the kernels speed-up against the fastest original and portable row, then the peak
@@ -2608,6 +2610,8 @@ def _device_group(by: dict[str, list[dict]], models: dict[str, tuple[str, str]])
         seen.add(group)
     lines = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
     lines += ["| " + " | ".join([r[0], *(r[i + 1] for i in use)]) + " |" for r in body]
+    if not show_notes:
+        notes = []
     return lines + ([""] if notes else []) + [f"Note: {n}." for n in notes]
 
 
@@ -2653,8 +2657,43 @@ def _device_block(dev: _devices.Device) -> str:
         out += ["", f"## {task.capitalize().replace('_', ' ')}"]
         for (size, scene), by in sorted(groups.items(), key=lambda kv: _pixels(kv[0][0])):
             out += ["", f"### {task.capitalize().replace('_', ' ')}, {scene}, {size}", "", *_device_group(by, models)]
+    out += _random_block(dev, models)
     out.append(_DEV_END)
     return "\n".join(out)
+
+
+def _random_block(dev: _devices.Device, models: dict[str, tuple[str, str]]) -> list[str]:
+    """Models timed with random stand-in weights only, in their own section (never mixed with the verified rows)."""
+    rows = _devices.random_rows(dev)
+    if not rows:
+        return []
+    data = (_devices.DATA / "speed-random" / f"{dev.slug}.jsonl").relative_to(ROOT)
+    out = [
+        "",
+        "## Random-weight estimates",
+        "",
+        (
+            f"{len({r['ref'] for r in rows})} models whose checkpoints were not on this device yet, timed with random "
+            "weights of the same architecture, shapes and dtypes (`{data}`). Speed and memory only: no golden check, "
+            "and data-dependent steps (detection post-processing, OCR, matching) may take a different time than on "
+            "real images with the real weights. A model leaves this section once it is measured with its real "
+            "checkpoint."
+        ).replace("{data}", str(data)),
+    ]
+    tasks = {r["task"] for r in rows}
+    for task in [t for t in registry.TASKS if t in tasks]:
+        groups: dict[tuple[str, str], dict[str, list[dict]]] = {}
+        for r in sorted((r for r in rows if r["task"] == task), key=lambda r: r["ref"]):
+            groups.setdefault((r["input"], _scene(r.get("scene", "synthetic"))), {}).setdefault(r["ref"], []).append(r)
+        for (size, scene), by in sorted(groups.items(), key=lambda kv: _pixels(kv[0][0])):
+            name = task.capitalize().replace("_", " ")
+            out += [
+                "",
+                f"### {name}, {scene}, {size}, random weights",
+                "",
+                *_device_group(by, models, show_notes=False),
+            ]
+    return out
 
 
 def device_page(dev: _devices.Device) -> str:
