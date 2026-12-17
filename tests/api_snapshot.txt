@@ -1475,6 +1475,7 @@ option detection.rtdetrv2.score_threshold
 option detection.rtmdet.cuda_graphs
 option detection.rtmdet.max_detections
 option detection.rtmdet.score_threshold
+option detection.table_transformer.cuda_graphs
 option detection.table_transformer.max_detections
 option detection.table_transformer.score_threshold
 option detection.yolox.cuda_graphs

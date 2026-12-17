@@ -1037,7 +1037,7 @@ Speed and memory not measured for: `tatr-detection`, `tatr-structure`, `tatr-str
 - Licence evidence: https://github.com/microsoft/table-transformer/blob/16d124f616109746b7785f03085100f1f6247575/LICENSE (MIT); https://huggingface.co/bsmock/tatr-pubtables1m-v1.0/blob/ecadece25c0addadaa68b50cfff4a87b98b4c602/README.md (license: mit); https://huggingface.co/bsmock/TATR-v1.1-All/blob/30e6112ea20d72cc9fb8f443e34ca119d497cfe6/README.md (license: mit)
 - Training data: PubTables-1M (table detection and structure annotations of PubMed Central articles), ImageNet-1k (ILSVRC 2012 classification) (PubTables-1M (947,642 cropped tables for structure, 575,305 pages for detection); the ResNet-18 backbone was initialised from torchvision's ImageNet-1k model (the vendored DETR backbone). The v1.1 structure model is also trained on FinTabNet.c (see the variant))
   - `tatr-structure-v1.1`: PubTables-1M (table detection and structure annotations of PubMed Central articles), FinTabNet.c (corrected FinTabNet table structure annotations of financial reports), ImageNet-1k (ILSVRC 2012 classification) (PubTables-1M and FinTabNet.c (the canonicalised FinTabNet, Smock et al. 2023); the ResNet-18 backbone was initialised from torchvision's ImageNet-1k model)
-- Options: `score_threshold` = 0.5 (0.0 to 1.0), `max_detections` = 125 (>= 1)
+- Options: `cuda_graphs` = True (speed only), `score_threshold` = 0.5 (0.0 to 1.0), `max_detections` = 125 (>= 1)
 - Kernel libraries: none (not built: portable only so far (no kernels backend was written or measured for the ResNet-18 backbone and the pre-norm transformer))
 - Variants: `tatr-detection`, `tatr-structure`, `tatr-structure-v1.1`
 - Outputs: boxes, scores, labels; label_set: `table-structure-6`
@@ -1056,6 +1056,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, portable float16: mean |
 
 ### Limitations
 
+- On Linux, measured CUDA workloads can keep one graph for repeated pages of the same network size. Use cuda_graphs=False to stay eager or model.release_graphs() to free the pool.
 - The detector finds whole tables in a page; the structure models expect a table crop with at most a few pixels of padding and return rows, columns and cells as boxes only.
 - Use fastforks.ocr.extract_tables for cell text, CSV and HTML. It aligns the predicted rows and columns, assigns OCR by text center and handles merged cells. Its grid reconstruction can differ from Microsoft's postprocessor.
 - The reference thresholds every class at 0.5 (`detection_class_thresholds`, `structure_class_thresholds`); `score_threshold` defaults to the same 0.5 for all classes.

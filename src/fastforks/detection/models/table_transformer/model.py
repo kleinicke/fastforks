@@ -17,12 +17,14 @@ Portable runs the backbone and transformer in float16 on CUDA; the heads, softma
 
 from __future__ import annotations
 
+import sys
 from typing import TYPE_CHECKING
 
 import torch
 
 from fastforks._core.upload import device_tensor
 from fastforks.detection._runner import Forward, Runner, rank_kept
+from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.shared.pil_resize import pil_bicubic
 
 from .net import TableTransformer, fold_frozen_bn
@@ -44,6 +46,7 @@ class Portable(Runner):
     """Plain PyTorch; float16 backbone and transformer on CUDA."""
 
     uint8_input = True
+    tune_portable_graphs = True
 
     dtypes = ("float32", "float16")
     Params = Params
@@ -59,6 +62,17 @@ class Portable(Runner):
         self.net = net.to(ctx.device, self.dt).to(memory_format=self.mf)
         self.net.class_embed.float()
         self.net.bbox_embed.float()
+        self.graphs: SmallShapeGraphs[tuple[torch.Tensor, torch.Tensor]] | None = None
+        if sys.platform == "linux" and ctx.device.type == "cuda" and ctx.params.cuda_graphs:
+            # Only the dense network has static outputs. A new page aspect ratio can change its input size.
+            self.graphs = SmallShapeGraphs(
+                self.net, pixels=ctx.params.resize_max**2, one_shape=True, capture_warmup=False
+            )
+
+    def release_graphs(self) -> None:
+        """Release the graph for the last network size and its private pool."""
+        if self.graphs is not None:
+            self.graphs.release()
 
     def _normalise(self, x: torch.Tensor) -> torch.Tensor:
         """RGB `[B, 3, h, w]` in `[0, 1]` -> minus the ImageNet mean over its std."""
@@ -85,7 +99,7 @@ class Portable(Runner):
         p: Params = self.ctx.params
         h, w = image.shape[-2:]
         x = self._normalise(prepare(image, p)).to(self.dt).contiguous(memory_format=self.mf)
-        logits, boxes = self.net(x)
+        logits, boxes = self.net(x) if self.graphs is None or torch.compiler.is_compiling() else self.graphs(x)
         scores, labels = logits.float().softmax(-1)[0].max(-1)
         cx, cy, bw, bh = boxes[0].float().unbind(-1)
         boxes = torch.stack((cx - bw / 2, cy - bh / 2, cx + bw / 2, cy + bh / 2), -1) * device_tensor(

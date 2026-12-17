@@ -767,7 +767,7 @@ class Model:
             return tune(self, height, width)
 
     def release_graphs(self) -> None:
-        """Free the CUDA graphs a kernels runner keeps for small input shapes (RT-MonSter++, DINOv3); else a no-op."""
+        """Free any CUDA graphs and private memory pools held by this runner."""
         release = getattr(self._runner, "release_graphs", None)
         if release is not None:
             # Some runners use graph-owned tensors downstream of the replay, until the inference call ends.

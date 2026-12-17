@@ -127,10 +127,11 @@ def _measure(model: Model, key: MeasuredKey, call: object, inputs: BenchInputs) 
 
 
 def tune(model: Model, height: int, width: int) -> bool:
-    """Benchmark only ordinary tensor calls on a graph-capable kernels runner."""
+    """Benchmark only ordinary tensor calls on a graph-capable runner."""
     runner = model._runner  # noqa: SLF001 - graph support is a runner capability
+    portable = model.backend.mode == "portable" and getattr(runner, "tune_portable_graphs", False)
     if (
-        model.backend.mode != "kernels"
+        (model.backend.mode != "kernels" and not portable)
         or model.weights is not None
         or (model.options and model.options != {"cuda_graphs": True})
         or not hasattr(runner, "release_graphs")

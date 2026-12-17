@@ -30,6 +30,7 @@ class Params(Arch):
     resize_max: int  # longest edge after resizing (`MaxResize`)
     score_threshold: float  # option: minimum class score
     max_detections: int  # option: detections per image
+    cuda_graphs: bool  # option: replay on measured Linux CUDA workloads
 
 
 def resized_size(h: int, w: int, longest: int) -> tuple[int, int]:

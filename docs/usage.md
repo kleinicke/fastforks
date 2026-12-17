@@ -781,6 +781,11 @@ in steady use. The tuning work itself costs extra. Use this for many requests, a
 The check frees previous graphs. Local decisions stay on this model instance and expire with it. Changing
 the runtime or layout prevents reuse. A `False` result leaves the shipped defaults in effect.
 
+Table Transformer supports this check in portable mode. For example, call `model.tune_cuda_graphs(1169, 827)`
+on `tatr-detection` for repeated 1169-pixel-high pages supplied as contiguous CUDA uint8 RGB tensors of shape
+`[3, 1169, 827]`. The model keeps one network size at a time. Resizing and filtering detections stay eager.
+Use `model.release_graphs()` to free the graph pool.
+
 Keep the loaded model and the frame size fixed when measuring repeated requests. Record the first request at
 each size separately because memory planning and cuDNN plan creation can slow it down. For a Linux workload
 that qualifies for replay, capture happens on a later request. Report that request separately from steady replay.

@@ -3450,6 +3450,26 @@ for _ref, (_resources, _sides) in _FEATURE_BYTES.items():
             APPROVED[_ref, "kernels", "float16", _layout, (_side, _side)] = _profiles(_resources, _TORCH_214_NATIVE)
 
 
+# Table Transformer, portable FP16 on the RTX 5060 Ti. All layouts passed both 15-call orders including
+# capture except the 2200 x 1700 float page. Receipt SHA-256
+# 1798962a16f621eaa990eecba38447d11f197614f9c7196844e4dcf334f5b600.
+_TATR_COMMON = ((720, 1280), (480, 640), (640, 640), (1080, 1920), (1024, 768), (800, 1344), (1280, 960))
+_TATR_PAGES = (*_TATR_COMMON, (1169, 827), (1654, 1169), (1754, 1240))
+_TATR_CROPS = (*_TATR_COMMON, (318, 660), (512, 1024), (320, 640), (400, 800))
+_TATR_MODELS = {
+    "tatr-detection@1": ("531980d15dc9dbe08a286c454e937aeb44e9d2cfec0abedc8bc64b5344e4d208", _TATR_PAGES),
+    "tatr-structure@1": ("8df69515aa7a05ffde803be8066bedcc175f48bde3b91b6e98f5c91311ba39d5", _TATR_CROPS),
+    "tatr-structure-v1.1@1": ("9213f2dc873e5a54beeb4ddd4b5406fc9e492830abe0c44bb97f35b2229cf787", _TATR_CROPS),
+}
+for _ref, (_digest, _sizes) in _TATR_MODELS.items():
+    _tatr_profiles = _profiles(((), (_digest,)), _TORCH_214_NATIVE)
+    for _layout in ("u8-chw-rgb-planar", "u8-chw-rgb-interleaved", "f32-bchw-contiguous"):
+        for _size in _sizes:
+            APPROVED[_ref, "portable", "float16", _layout, _size] = _tatr_profiles
+        if _ref == "tatr-detection@1" and _layout != "f32-bchw-contiguous":
+            APPROVED[_ref, "portable", "float16", _layout, (2200, 1700)] = _tatr_profiles
+
+
 # Jetson Orin Nano Super 8 GB (25 W, clocks pinned), torch 2.11, measured with tools/graph_profile_device.py: each
 # entry replays bit-identical outputs and is at least 5 % faster than eager. Comments: eager -> graph ms, peak reserved.
 _TORCH_211_ORIN: _HostRuntime = ("2.11.0", "Orin", "native", None, None, None, None, 6)

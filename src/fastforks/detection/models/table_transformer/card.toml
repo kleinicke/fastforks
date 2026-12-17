@@ -3,8 +3,9 @@ name = "Table Transformer (table detection / structure recognition)"
 summary = "Table Transformer (TATR, Smock et al., Microsoft): DETR with a ResNet-18 backbone and a pre-norm 6+6 layer transformer that finds tables in document images (detection: 15 queries, classes table and rotated table) and recognises the structure of a cropped table (structure: 125 queries, classes table, column, row, column header, projected row header and spanning cell), as boxes without NMS. The image is resized to a longest edge of 800 (detection) or 1000 (structure) and normalised with the ImageNet mean and std, as the reference; the structure model works best on tightly cropped tables. Written from the reference (no dependency on it). The portable `module()` is the whole network (class logits and normalised boxes)."
 tier = "experimental"
 outputs = ["boxes", "scores", "labels"]
-uses = ["pil_resize", "sine_position"]
+uses = ["cuda_graphs", "pil_resize", "sine_position"]
 limitations = [
+  "On Linux, measured CUDA workloads can keep one graph for repeated pages of the same network size. Use cuda_graphs=False to stay eager or model.release_graphs() to free the pool.",
   "The detector finds whole tables in a page; the structure models expect a table crop with at most a few pixels of padding and return rows, columns and cells as boxes only.",
   "Use fastforks.ocr.extract_tables for cell text, CSV and HTML. It aligns the predicted rows and columns, assigns OCR by text center and handles merged cells. Its grid reconstruction can differ from Microsoft's postprocessor.",
   "The reference thresholds every class at 0.5 (`detection_class_thresholds`, `structure_class_thresholds`); `score_threshold` defaults to the same 0.5 for all classes.",
@@ -37,6 +38,7 @@ num_classes = 6  # structure; the detection variant has 2. One more output is "n
 resize_max = 1000  # longest edge after resizing; the detection variant uses 800
 
 [options]
+cuda_graphs = { default = true, effect = "speed" }  # replay the network for measured Linux CUDA inputs at one size
 score_threshold = { default = 0.5, min = 0.0, max = 1.0 }  # the reference's per-class thresholds are all 0.5
 max_detections = { default = 125, min = 1 }
 

@@ -633,6 +633,22 @@ def test_detector_800x1344_profiles_pin_the_card_checkpoint(ref: str) -> None:
     assert runtime[:3] == ("2.14.1+cu130", "NVIDIA GeForce RTX 5060 Ti", "native")
 
 
+@pytest.mark.parametrize("ref", ["tatr-detection", "tatr-structure", "tatr-structure-v1.1"])
+def test_table_graph_profiles_pin_portable_weights_and_layout(ref: str) -> None:
+    from fastforks import detection  # noqa: PLC0415
+
+    head = (f"{ref}@1", "portable", "float16")
+    approved = linux_graph_defaults.APPROVED
+    digest = next(v for v in detection.model_card(ref).variants if v.id == ref).weights[0].sha256
+    for layout in ("u8-chw-rgb-planar", "u8-chw-rgb-interleaved", "f32-bchw-contiguous"):
+        (runtime,) = approved[(*head, layout, (720, 1280))]
+        assert runtime[-2:] == ((), (digest,))
+        assert runtime[2] == "native"
+        assert ((*head, layout, (2200, 1700)) in approved) == (
+            ref == "tatr-detection" and layout != "f32-bchw-contiguous"
+        )
+
+
 def test_concept_decode_key_is_image_size_and_promptable_only() -> None:
     model = SimpleNamespace(
         variant=SimpleNamespace(ref="clipseg@1"),
@@ -703,16 +719,21 @@ def test_every_profile_is_a_host_runtime_plus_resources(monkeypatch: pytest.Monk
             assert all(isinstance(r, tuple) for r in profile[len(host) :]), key
 
 
-def test_local_graph_measurement_is_instance_and_runtime_specific(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("mode", ["kernels", "portable"])
+def test_local_graph_measurement_is_instance_and_runtime_specific(monkeypatch: pytest.MonkeyPatch, mode: str) -> None:
     model, image = _profile_model(monkeypatch)
     other, _ = _profile_model(monkeypatch)
     for instance in (model, other):
-        monkeypatch.setattr(instance.backend, "mode", "kernels")
+        monkeypatch.setattr(instance.backend, "mode", mode)
         monkeypatch.setattr(instance, "_tuned_graphs", {}, raising=False)
     monkeypatch.setattr(model, "release_graphs", lambda: None, raising=False)
     monkeypatch.setattr(model._runner, "release_graphs", lambda: None, raising=False)
     monkeypatch.setattr(tuning, "bench_inputs", lambda *_: ((image,), {}))
     monkeypatch.setattr(tuning, "_compare", lambda *_: True)
+    if mode == "portable":
+        monkeypatch.setattr(linux_graph_defaults, "APPROVED", {})
+        assert not tuning.tune(model, 16, 24)
+        monkeypatch.setattr(model._runner, "tune_portable_graphs", True, raising=False)
     shipped = linux_graph_defaults.APPROVED.copy()
     assert not linux_graph_defaults.allows(model, image)
     assert tuning.tune(model, 16, 24)
