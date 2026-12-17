@@ -274,7 +274,7 @@ def test_insid3_linkage_host_tail_matches_device_rounds(monkeypatch: pytest.Monk
 @pytest.mark.model
 @pytest.mark.gpu
 @pytest.mark.parametrize("mode", ["portable", "kernels"])
-def test_sam3_reusable_geometry_and_selected_masks(mode: Mode):
+def test_sam3_reusable_geometry_and_selected_masks(mode: Mode, monkeypatch):
     model = _load(mode, "cuda", cuda_graphs=False)
     runner = cast("Kernels | Portable", model._runner)
     emb = model.get_image_embeddings(IMAGE)
@@ -290,7 +290,9 @@ def test_sam3_reusable_geometry_and_selected_masks(mode: Mode):
             torch.testing.assert_close(cached, all_queries, rtol=0, atol=0)
             threshold = all_queries["scores"].median().item()
             expected = runner.select_concepts(all_queries, threshold)
-            actual = runner.selected_concepts(features, TEXT, boxes, None, threshold=threshold)
+            with monkeypatch.context() as patch:
+                patch.setattr(torch, "nonzero", lambda *_: pytest.fail("already filtered by the CUDA detector"))
+                actual = runner.selected_concepts(features, TEXT, boxes, None, threshold=threshold)
             for key in ("scores", "boxes"):
                 torch.testing.assert_close(actual[key], expected[key], rtol=0, atol=0)
             assert torch.equal(actual["pred_masks"] > 0, expected["pred_masks"] > 0)

@@ -45,6 +45,7 @@ from fastforks._core.runner import host
 from fastforks._core.upload import device_tensor, to_device
 from fastforks.promptable_segmentation._runner import (
     Context,
+    FilteredConcepts,
     Forward,
     Runner,
     StoredVideoFrames,
@@ -415,7 +416,11 @@ class _Sam3(Runner):
             text_geometry=text_geometry,
             first_image=first_image,
         )
-        return {"scores": (logits.sigmoid() * presence.sigmoid())[0], "boxes": boxes[0], "pred_masks": masks[0]}
+        out = {"scores": (logits.sigmoid() * presence.sigmoid())[0], "boxes": boxes[0], "pred_masks": masks[0]}
+        # Only the single-image eager detector gathers every tensor before mask projection.
+        if skip_masks_below is not None and logits.shape[0] == 1 and logits.is_cuda:
+            return FilteredConcepts(out, skip_masks_below)
+        return out
 
     def predict(  # noqa: PLR0913 - the interface's signature
         self,

@@ -88,6 +88,15 @@ class StoredVideoFrames:
         return self.features[index].to(self.device, non_blocking=True)
 
 
+class FilteredConcepts(dict[str, "torch.Tensor"]):
+    """Fresh float32 query tensors already gathered above a strict score threshold."""
+
+    def __init__(self, values: dict[str, torch.Tensor], threshold: float) -> None:
+        """Retain the detector cutoff so postprocessing can skip a second synchronizing nonzero."""
+        super().__init__(values)
+        self.threshold = threshold
+
+
 class Runner(core.Runner):
     """One backend of a promptable segmentation family.
 
@@ -231,8 +240,13 @@ class Runner(core.Runner):
             keep = keep[np.argsort(-s[keep], kind="stable")]
             return {k: v[keep].astype(np.float32) for k, v in host.items()}
         scores = out["scores"].float()
-        idx = torch.nonzero(scores > threshold)[:, 0]
-        idx = idx[torch.argsort(scores[idx], descending=True)]
+        if isinstance(out, FilteredConcepts) and out.threshold == threshold:
+            if q <= 1:
+                return out
+            idx = torch.argsort(scores, descending=True)
+        else:
+            idx = torch.nonzero(scores > threshold)[:, 0]
+            idx = idx[torch.argsort(scores[idx], descending=True)]
         return {k: v[idx].float() for k, v in out.items()}
 
     def segment_reference(

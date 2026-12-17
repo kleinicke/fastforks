@@ -2,9 +2,32 @@
 
 from __future__ import annotations
 
+import pytest
 import torch
 
 from fastforks.promptable_segmentation.models.sam3.net import sam3
+
+
+@pytest.mark.parametrize("scores", [[], [0.75], [0.625, 0.875, 0.625]])
+def test_prefiltered_queries_sort_without_a_second_nonzero(scores, monkeypatch):
+    from fastforks.promptable_segmentation._runner import FilteredConcepts  # noqa: PLC0415
+    from fastforks.promptable_segmentation.models.sam3.model import Portable  # noqa: PLC0415
+
+    runner = Portable.__new__(Portable)
+    q = len(scores)
+    raw = {
+        "scores": torch.tensor(scores),
+        "boxes": torch.arange(q * 4).reshape(q, 4).float(),
+        "pred_masks": torch.arange(q).float()[:, None, None].expand(q, *runner.mask_size),
+    }
+    selected = FilteredConcepts(raw, 0.5)
+    expected = runner.select_concepts(raw, 0.5)
+    with monkeypatch.context() as patch:
+        patch.setattr(torch, "nonzero", lambda *_: pytest.fail("the detector already gathered these queries"))
+        actual = runner.select_concepts(selected, 0.5)
+    torch.testing.assert_close(dict(actual), expected, rtol=0, atol=0)
+    # A different threshold still filters strictly, including exact ties.
+    torch.testing.assert_close(runner.select_concepts(selected, 0.625), runner.select_concepts(raw, 0.625))
 
 
 def test_float16_box_bias_is_the_rounded_float32_bias():
@@ -15,6 +38,8 @@ def test_float16_box_bias_is_the_rounded_float32_bias():
         want = decoder.rpb(ref, 6, 7)
         decoder.layers[0].vision_cross_attn.half()  # as `half_parts`: the bias MLPs stay float32
         got = decoder.rpb(ref, 6, 7)
+        compiled = torch.compile(decoder.rpb, backend="eager", fullgraph=True)
+        assert torch.equal(compiled(ref, 6, 7), got)
     assert want.dtype == torch.float32
     assert got.dtype == torch.float16
     assert torch.equal(got, want.half())

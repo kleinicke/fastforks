@@ -706,7 +706,8 @@ class DetrDecoder(nn.Module):
         m = torch.empty(b, ey.shape[1], 1 + q, h * w, device=ref.device, dtype=dt)
         m[:, :, 0].zero_()
         dst = m[:, :, 1:].unflatten(-1, (h, w))
-        if m.device.type == "mps" and dt != ey.dtype:  # Metal has no float32 -> float16 add into `out`
+        # fastforks: Dynamo cannot trace a strided out= view and Metal cannot narrow the sum into it.
+        if torch.compiler.is_compiling() or (m.device.type == "mps" and dt != ey.dtype):
             dst.copy_(ey[..., None] + ex[..., None, :])
         else:
             torch.add(ey[..., None], ex[..., None, :], out=dst)
