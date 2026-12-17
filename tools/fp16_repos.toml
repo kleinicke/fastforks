@@ -8,6 +8,7 @@
 #
 # Keys: revision (commit of the repo), licence (SPDX of the weights), source (the float32 file's sha256), file
 # (name = sha256 of the float16 file), keep (key prefixes kept in float32 by `tools/convert_fp16.py --keep`, if any),
+# cast_token_embeddings (opt into --cast-token-embeddings for tables the CUDA runner casts before use),
 # folded (number of BatchNorms folded into the layer before them before the float16 step; metadata `fastforks_folded_bn`).
 
 [birefnet-lite-fp16]
@@ -978,3 +979,19 @@ licence = "Apache-2.0"
 source = "2918313e50816fe9a9593e7f90a945b645c96492cdd2214002b15217b43979db"
 keep = ["model.backbone.projector."]
 file = { "lw-detr-xlarge-coco-fp16.safetensors" = "e98a7f0946b493df23923353f2b1fca9b66e5ad54ab231441e865aeef1f9f435" }
+
+[owlv2-b16-fp16]
+revision = "c12bc2284ee2524abee09857be35a49def0886c7"
+licence = "Apache-2.0"
+source = "e1e130b9e404cf91a75ad45644c1da9d7fa5284085eecc864266a6923efb99e7"
+keep = ["box_head.", "class_head.", "objectness_head.", "owlv2.visual_projection.", "box_bias"]
+cast_token_embeddings = true
+file = { "owlv2-b16-fp16.safetensors" = "186f3e60307845739381844b9a282de8b57fd0e74a16752a137d2486c5f96c45" }
+
+[owlv2-l14-fp16]
+revision = "6401b6d7b0b734950dfc49b3cbe8ae339203814e"
+licence = "Apache-2.0"
+source = "d1c2261503c55aaf400667a843a54a5167e3c696334674c4093d6d10f7f40075"
+keep = ["box_head.", "class_head.", "objectness_head.", "owlv2.visual_projection.", "box_bias"]
+cast_token_embeddings = true
+file = { "owlv2-l14-fp16.safetensors" = "87c992cf94f3228a1180f1519f8eac2ef0d4faaa41695aa484049207a2ffbd5f" }
