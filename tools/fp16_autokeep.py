@@ -76,6 +76,13 @@ def map_path(path: str, keys: list[str]) -> list[str]:
     """File-key prefixes for a differing runner tensor `path` (may be empty)."""
     if path.startswith("checkpoint['") and (key := path.removeprefix("checkpoint['").removesuffix("']")) in keys:
         return [key]
+    # Loaders often strip a wrapper prefix from the image statistics. Keeping the parent
+    # of backbone.image_mean, for example, would preserve the entire encoder in float32.
+    if match := re.fullmatch(r"runner\.net\._(?:buffers|parameters)\['([^']+)'\]", path):
+        name = match[1]
+        exact = [k for k in keys if k == name or k.endswith("." + name)]
+        if len(exact) == 1:
+            return exact
     names = _MODULE.findall(path)
     cands = []
     if path.startswith("runner.net.") and names:

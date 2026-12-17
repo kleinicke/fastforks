@@ -270,3 +270,35 @@ def test_shrink_repeated_layers_together_then_retry_mixed_groups(tmp_path):
     assert len(attempts) == 6  # one successful group, one rejected, only the four rejected members retried
     assert keep == {sensitive}
     assert sorted(row["dropped"] for row in log) == sorted(prefixes - keep)
+
+
+def test_autokeep_limits_unique_root_buffers_to_their_checkpoint_keys(tmp_path, monkeypatch):
+    import torch  # noqa: PLC0415
+    from safetensors.torch import load_file, save_file  # noqa: PLC0415
+
+    import fp16_autokeep as auto  # noqa: PLC0415
+
+    src, dst = tmp_path / "in.safetensors", tmp_path / "out.safetensors"
+    stats = ["image_mean", "image_std"]
+    state = {"backbone." + name: torch.full((1, 3, 1, 1), 0.1234) for name in stats}
+    state["backbone.model.weight"] = torch.eye(16)
+    save_file(state, src)
+
+    def digests(_ref, _mode, weights):
+        sd = load_file(weights or src)
+        return {f"runner.net._buffers['{name}']": sd["backbone." + name].dtype for name in stats}
+
+    monkeypatch.setattr(auto, "digests", digests)
+    monkeypatch.setattr(torch.cuda, "get_device_name", lambda: "test")
+    row = auto.autokeep("anycalib-pinhole", src, dst, shrink_s=0)
+    assert row["identical"]
+    assert row["keep"] == ["backbone.image_mean", "backbone.image_std"]
+    assert load_file(dst)["backbone.model.weight"].dtype == torch.float16
+
+
+def test_autokeep_keeps_ambiguous_root_buffer_candidates():
+    from fp16_autokeep import map_path  # noqa: PLC0415
+
+    keys = ["encoder.image_mean", "decoder.image_mean"]
+    assert set(map_path("runner.net._buffers['image_mean']", keys)) == {"encoder.", "decoder."}
+    assert map_path("runner.net._parameters['scale']", ["net.scale", "net.scale_bias"]) == ["net.scale"]
