@@ -631,16 +631,17 @@ def _file_spec(t: dict[str, Any], where: str, family: str) -> FileSpec:
         archive_sha256=_sha256(archive, f"{where} archive") if archive else None,
         archive_size=_get(archive, "size", int, f"{where} archive") if archive else None,
         mirror=_mirror(t.get("mirror", False), family, name, t["url"], where),
-        fp16=_fp16_spec(t["fp16"], name, member, f"{where} fp16") if "fp16" in t else None,
+        fp16=_fp16_spec(t["fp16"], name, f"{where} fp16") if "fp16" in t else None,
     )
 
 
 _FP16_URL = re.compile(r"https://huggingface\.co/fastforks/[a-z0-9]+(-[a-z0-9]+)*-fp16/resolve/[0-9a-f]{40}/[^/]+")
 
 
-def _fp16_spec(t: object, name: str, member: str | None, where: str) -> FileSpec:
+def _fp16_spec(t: object, name: str, where: str) -> FileSpec:
     """The float16 copy of a weight file: `{ name, size, sha256, url }`, a file of our `fastforks/<ref>-fp16` repo."""
-    if not isinstance(t, dict) or member is not None:
+    # The copy is a standalone file even when the float32 checkpoint is an archive member.
+    if not isinstance(t, dict):
         msg = f"{where}: must be a table {{ name, size, sha256, url }} of a plain (non-archive) weight file"
         raise CardError(msg)
     _unknown_keys(t, {"name", "sha256", "size", "url"}, where)
