@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import re
 import statistics
 from pathlib import Path
 
@@ -18,6 +19,8 @@ SAME = (
     "dtype",
     "how",
     "dataset",
+    "input",
+    "engine_sha256",
     "column",
     "commit",
     "source_id",
@@ -67,8 +70,13 @@ def merge(rows: list[dict], expected_ids: set[str]) -> dict:
     if not first.get("source_id"):
         msg = "chunks require an immutable source identifier (eval_flow.py --source-id)"
         raise ValueError(msg)
-    if first.get("task") != "flow" or first.get("dataset") != "kitti2015-train":
+    dataset = first.get("dataset", "")
+    fixed = re.fullmatch(r"kitti2015-train-flow-(?:fixed|resized)-([1-9]\d*x[1-9]\d*)", dataset)
+    if first.get("task") != "flow" or (dataset != "kitti2015-train" and (not fixed or fixed[1] != first.get("input"))):
         msg = "chunks must use the KITTI 2015 training flow protocol"
+        raise ValueError(msg)
+    if first.get("mode") == "tensorrt" and not first.get("engine_sha256"):
+        msg = "TensorRT chunks require an engine digest"
         raise ValueError(msg)
     samples = _collect_samples(rows)
     if set(samples) != expected_ids:
@@ -83,6 +91,8 @@ def merge(rows: list[dict], expected_ids: set[str]) -> dict:
         "fl_all": round(100 * sum(s["outliers"] for s in values) / sum(s["valid"] for s in values), 3),
     }
     out = {k: v for k, v in first.items() if k not in {"pair_stats", "command", "date"}}
+    if "device_mb" in first:
+        out["device_mb"] = max(r["device_mb"] for r in rows)
     out.update(metrics)
     out.update(
         n=len(values),
