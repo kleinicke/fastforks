@@ -218,3 +218,25 @@ def test_fixed_keep_checks_every_retained_tensor(tmp_path, monkeypatch, keep):
     assert row["out_sha256"] == convert(src, tmp_path / "expected.safetensors", tuple(keep))["out_sha256"]
     with pytest.raises(ValueError, match="Unknown --keep"):
         auto.autokeep("bioclip-text", src, dst, fixed_keep=["missing."])
+
+
+def test_shrink_repeated_layers_together_then_retry_mixed_groups(tmp_path):
+    import fp16_autokeep as auto  # noqa: PLC0415
+
+    src, dst = tmp_path / "in.safetensors", tmp_path / "out.safetensors"
+    prefixes = {f"stages.{i}.blocks.{j}.conv{k}." for i in range(2) for j in range(2) for k in (1, 2)}
+    _write(src, {p + "weight": ("F32", np.ones((8, 8), np.float32)) for p in sorted(prefixes)})
+    sensitive = "stages.1.blocks.0.conv2."
+    attempts = []
+
+    def same():
+        header, _ = auto.convert_fp16.read(dst)
+        attempts.append({p for p in prefixes if header[p + "weight"]["dtype"] == "F16"})
+        return sensitive not in attempts[-1]
+
+    keep, log = auto._shrink(src, dst, prefixes, same, budget_s=30)
+    assert attempts[0] == {p for p in prefixes if p.endswith("conv1.")}
+    assert attempts[1] == prefixes
+    assert len(attempts) == 6  # one successful group, one rejected, only the four rejected members retried
+    assert keep == {sensitive}
+    assert sorted(row["dropped"] for row in log) == sorted(prefixes - keep)

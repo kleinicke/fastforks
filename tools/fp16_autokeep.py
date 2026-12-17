@@ -248,25 +248,39 @@ def fold(ref: str, src: Path, dst: Path, modes: list[str], base: dict) -> dict:
     return {"folded": 0, "rounds": log}
 
 
+def _drop_trials(size: dict[str, int]) -> list[tuple[str, ...]]:
+    """Try repeated blocks together before trying individual layers, largest potential savings first."""
+    groups: dict[str, list[str]] = {}
+    singles = []
+    for prefix, n in sorted(size.items()):
+        if n:
+            # Generalize module indices, preserving names such as conv1 and conv2.
+            key = ".".join("*" if part.isdecimal() else part for part in prefix.split("."))
+            groups.setdefault(key, []).append(prefix)
+            singles.append((prefix,))
+    trials = [tuple(group) for group in groups.values() if len(group) > 1] + singles
+    return sorted(trials, key=lambda group: (-sum(size[p] for p in group), group))
+
+
 def _shrink(src: Path, out: Path, keep: set[str], same: Callable[[], bool], budget_s: float) -> tuple[set, list]:
     """Drop kept prefixes that are not needed, biggest first, for at most `budget_s` seconds (the mapping over-keeps).
 
     `same()` tells whether the file at `out` still serves bit-identical tensors. Returns the new set and its log rows.
     """
-    t1, log = time.time(), []
+    t1, log = time.monotonic(), []
     plan = convert_fp16.convert(src, None, ())["decisions"]
     shapes = {k: v for k, v in file_keys_bytes(src).items() if plan.get(k, (0, ""))[1] == "fp16"}
     size = {p: sum(b for k, b in shapes.items() if k.startswith(p)) for p in keep}
-    for p in sorted(keep, key=lambda q: (-size[q], q)):
-        if not size[p]:
+    for group in _drop_trials(size):
+        if not keep.issuperset(group):
             continue
-        if time.time() - t1 > budget_s:
+        if time.monotonic() - t1 > budget_s:
             break
-        trial = keep - {p}
+        trial = keep.difference(group)
         convert_fp16.convert(src, out, tuple(sorted(trial)))
         if same():
             keep = trial
-            log.append({"dropped": p, "bytes": size[p]})
+            log.extend({"dropped": p, "bytes": size[p]} for p in group)
     return keep, log
 
 
