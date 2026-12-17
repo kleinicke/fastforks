@@ -184,6 +184,29 @@ def survey_rows(dev: Device) -> list[dict[str, Any]]:
     return rows
 
 
+def random_rows(dev: Device) -> list[dict[str, Any]]:
+    """Rows timed with random stand-in weights (docs/data/speed-random/<slug>.jsonl).
+
+    Same architecture and shapes as the checkpoint, measured where the real one could not be fetched in time. Speed and
+    memory only, no golden check; a model with an ok row on the real weights drops out here. Kept apart so no reader
+    takes them for verified rows.
+    """
+    path = DATA / "speed-random" / f"{dev.slug}.jsonl"
+    if dev.reference or not path.is_file():
+        return []
+    found = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    errs = [e for n, r in enumerate(found, 1) for e in _check(path, n, r, dev)]
+    errs += [
+        f'{path}:{n}: a random-weight row needs "weights": "random"'
+        for n, r in enumerate(found, 1)
+        if r.get("weights") != "random"
+    ]
+    if errs:
+        raise ValueError("\n".join(errs))
+    real = {r["ref"] for r in survey_rows(dev) if r.get("status") == "ok"}
+    return [r for r in found if r["ref"] not in real]
+
+
 def rows(dev: Device) -> list[dict[str, Any]]:
     """The device's rows: the floor as recorded for the reference, else the checked survey rows."""
     if not dev.reference:
