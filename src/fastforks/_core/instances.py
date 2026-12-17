@@ -22,7 +22,7 @@ from fastforks._core.outputs import NumpyOutputs
 from fastforks._core.upload import to_host
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping
+    from collections.abc import Callable, Iterator, Mapping
 
     import torch
 
@@ -30,6 +30,27 @@ if TYPE_CHECKING:
     from fastforks._core.model import Backend
 else:
     torch = lazy("torch")
+
+
+def bounded_binary_masks(
+    logits: torch.Tensor,
+    size: tuple[int, int],
+    upsample: Callable[[torch.Tensor, tuple[int, int]], torch.Tensor],
+    max_pixels: int,
+    *,
+    chunk_cpu: bool = False,
+) -> torch.Tensor:
+    """Resize groups of instance masks and threshold directly into the boolean output."""
+    pixels = max(1, logits.shape[1] * size[0] * size[1])
+    group = max(1, max_pixels // pixels)
+    chunk = logits.is_cuda or (chunk_cpu and logits.device.type == "cpu")
+    if not chunk or logits.shape[0] <= group or torch.compiler.is_compiling():
+        return upsample(logits, size) > 0
+    masks = torch.empty((*logits.shape[:2], *size), dtype=torch.bool, device=logits.device)
+    for start in range(0, len(masks), group):
+        stop = start + group
+        torch.gt(upsample(logits[start:stop], size), 0, out=masks[start:stop])
+    return masks
 
 
 @dataclass(frozen=True)

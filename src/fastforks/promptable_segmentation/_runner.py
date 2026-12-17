@@ -34,6 +34,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 import numpy as np
 
 from fastforks._core import runner as core
+from fastforks._core.instances import bounded_binary_masks
 from fastforks._core.lazy import lazy
 from fastforks._core.preprocess import scale
 from fastforks._core.runner import Context, NoParams
@@ -56,24 +57,6 @@ def __getattr__(name: str) -> object:
 
 
 _MASK_RESIZE_PIXELS = 64 << 20  # target at most 256 MiB of live FP32 resize output per prompt group
-
-
-def bounded_binary_masks(
-    logits: torch.Tensor,
-    size: tuple[int, int],
-    upsample: Callable[[torch.Tensor, tuple[int, int]], torch.Tensor],
-    max_pixels: int,
-) -> torch.Tensor:
-    """Resize groups of CUDA masks and threshold directly into the boolean output."""
-    pixels = max(1, logits.shape[1] * size[0] * size[1])
-    group = max(1, max_pixels // pixels)
-    if not logits.is_cuda or logits.shape[0] <= group or torch.compiler.is_compiling():
-        return upsample(logits, size) > 0
-    masks = torch.empty((*logits.shape[:2], *size), dtype=torch.bool, device=logits.device)
-    for start in range(0, len(masks), group):
-        stop = start + group
-        torch.gt(upsample(logits[start:stop], size), 0, out=masks[start:stop])
-    return masks
 
 
 @dataclass(frozen=True)

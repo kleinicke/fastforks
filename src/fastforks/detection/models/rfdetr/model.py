@@ -15,6 +15,7 @@ import torch
 import torch.nn.functional as F
 
 from fastforks._core.checkpoint import Inert
+from fastforks._core.instances import bounded_binary_masks
 from fastforks._core.patch import override
 from fastforks._core.upload import device_tensor
 from fastforks.detection._runner import Forward, Runner, split_kept
@@ -57,6 +58,13 @@ def _portable_seg_m_fc2(self: torch.nn.Linear, input: torch.Tensor) -> torch.Ten
 def class_map(num_ids: int) -> torch.Tensor:
     """COCO category id (index) -> `coco-80` label; -1 for id 0 and the unused ids."""
     return torch.from_numpy(class_ids(num_ids))
+
+
+_MASK_RESIZE_PIXELS = 8 << 20  # at most 32 MiB of temporary float32 output, except for one larger mask
+
+
+def _resize_masks(masks: torch.Tensor, size: tuple[int, int]) -> torch.Tensor:
+    return F.interpolate(masks, size=size, mode="bilinear", align_corners=False)
 
 
 class Portable(Runner):
@@ -132,27 +140,26 @@ class Portable(Runner):
         """Every detection above the threshold (best first, at most `max_detections`), in input pixels."""
         if not self.ctx.params.segmentation_head:
             return self.detect_batch(image, score_threshold)[0]
-        raw = {k: v.float() for k, v in self._segmentation_raw(image).items()}
-        size = device_tensor([image.shape[-2:]], device=image.device)
-        return self._finish_segmentation(raw, size, score_threshold)
+        size = image.shape[-2], image.shape[-1]
+        return self._finish_segmentation(self._segmentation_raw(image), size, score_threshold)
 
     def _finish_segmentation(
         self,
         raw: dict[str, torch.Tensor],
-        size: torch.Tensor,
+        size: tuple[int, int],
         score_threshold: float,
-        *,
-        promote_selected_masks: bool = False,
     ) -> dict[str, torch.Tensor]:
-        r = self.postprocess(
-            raw, target_sizes=size, score_threshold=score_threshold, promote_selected_masks=promote_selected_masks
-        )[0]
-        labels = self.ids[r["labels"]]
-        keep = ((labels >= 0) & (r["scores"] > score_threshold)).nonzero()[:, 0][: self.ctx.params.max_detections]
-        out = {"boxes": r["boxes"][keep], "scores": r["scores"][keep], "labels": labels[keep]}
-        if "masks" in r:
-            out["masks"] = r["masks"][keep, 0]
-        return out
+        """Apply the COCO mapping and detection cap before gathering and resizing any mask planes."""
+        post = self.postprocess
+        scores, labels, queries = post._select_topk(raw["pred_logits"].float())  # noqa: SLF001 - upstream stable ties
+        labels = self.ids[labels[0]]
+        target = device_tensor([size], device=scores.device)
+        boxes = post._gather_and_scale_boxes(raw["pred_boxes"].float(), queries, target)  # noqa: SLF001
+        keep = ((labels >= 0) & (scores[0] > score_threshold)).nonzero()[:, 0][: self.ctx.params.max_detections]
+        # Multiple classes can select the same query. Keep their order, including ties.
+        planes = raw["pred_masks"][0].index_select(0, queries[0, keep]).float()
+        masks = bounded_binary_masks(planes[:, None], size, _resize_masks, _MASK_RESIZE_PIXELS, chunk_cpu=True)
+        return {"boxes": boxes[0, keep], "scores": scores[0, keep], "labels": labels[keep], "masks": masks[:, 0]}
 
     def detect_batch(self, images: torch.Tensor, score_threshold: float) -> list[dict[str, torch.Tensor]]:
         """`__call__` for every image of `images` `[B, 3, H, W]`; box models in one network call."""
@@ -240,22 +247,13 @@ class Kernels(Portable):
         if not self._borrow_seg_masks:
             return super().__call__(image, score_threshold)
         x = self._input(image)
-        size = device_tensor([image.shape[-2:]], device=image.device)
+        size = image.shape[-2], image.shape[-1]
 
         def selected(raw: tuple[torch.Tensor, ...]) -> dict[str, torch.Tensor]:
-            boxes, scores, masks = raw
-            return self._finish_segmentation(
-                {"pred_boxes": boxes.float(), "pred_logits": scores.float(), "pred_masks": masks},
-                size,
-                score_threshold,
-                promote_selected_masks=True,
-            )
+            return self._finish_segmentation(dict(zip(RAW, raw, strict=True)), size, score_threshold)
 
         out = self.graphs.run((x.device, x.dtype, tuple(x.shape)), x, post=selected)
-        if out is not None:
-            return out
-        raw = {k: v.float() for k, v in zip(RAW, self.net(x), strict=False)}
-        return self._finish_segmentation(raw, size, score_threshold)
+        return selected(self.net(x)) if out is None else out
 
     def _top(self, x: torch.Tensor, size: torch.Tensor) -> tuple[torch.Tensor, ...]:
         """Box models: `_post` of the network outputs of the prepared input `x`, the graph's forward."""
