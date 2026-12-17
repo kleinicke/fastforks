@@ -995,3 +995,17 @@ source = "d1c2261503c55aaf400667a843a54a5167e3c696334674c4093d6d10f7f40075"
 keep = ["box_head.", "class_head.", "objectness_head.", "owlv2.visual_projection.", "box_bias"]
 cast_token_embeddings = true
 file = { "owlv2-l14-fp16.safetensors" = "87c992cf94f3228a1180f1519f8eac2ef0d4faaa41695aa484049207a2ffbd5f" }
+
+[siglip2-b16-256-text-fp16]
+revision = "53f69fb7c95d0135ad23025faf033ac690a3d563"
+licence = "Apache-2.0"
+source = "6125cacc01fa93bdc98a0c5101cefcd69b2ed1f8ab4f38d86f4ad5984f5dc863"
+cast_token_embeddings = true
+file = { "siglip2-b16-256-text-fp16.safetensors" = "e7076f783e0fb68a7535cd89640d1b6566ac28a64a7aa36b8763f59c80f447e4" }
+
+[siglip2-l16-256-text-fp16]
+revision = "8ad56b9bd2caa127f3bb3909f4608003790895ff"
+licence = "Apache-2.0"
+source = "fa34f822f016dbb167d8d0e3a8af99b5e199aa28573360d4295252b9ec418e2a"
+cast_token_embeddings = true
+file = { "siglip2-l16-256-text-fp16.safetensors" = "3ee7c9a838a1329b1dd96c2bfc52efd0f71ecb349b42209a615197a21283106f" }
