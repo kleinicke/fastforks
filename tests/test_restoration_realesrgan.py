@@ -115,6 +115,50 @@ def test_packed_dense_block_matches_concatenation() -> None:
 
 
 @pytest.mark.gpu
+def test_bound_growth_reuses_slices_with_changing_weights() -> None:
+    from fastforks.kernels import sr_conv  # noqa: PLC0415
+
+    torch.manual_seed(17)
+    packed = torch.randn(2, 64, 13, 19, dtype=torch.float16, device="cuda").to(memory_format=torch.channels_last)
+    x, out = packed[:, :32], packed[:, 32:48]
+    saved = packed.clone()
+    lib = sr_conv.load(x.device)
+    launch = lib.bind_leaky(x, out)
+    for _ in range(3):
+        weight = torch.randn(16, 32, 3, 3, dtype=x.dtype, device=x.device).to(memory_format=torch.channels_last)
+        bias = torch.randn(16, dtype=x.dtype, device=x.device)
+        want = lib.conv(x, weight, bias, torch.empty_like(out, memory_format=torch.channels_last))
+        launch(weight, bias)
+        assert torch.equal(out, want)
+        assert torch.equal(x, saved[:, :32])
+        assert torch.equal(packed[:, 48:], saved[:, 48:])
+
+
+@pytest.mark.gpu
+def test_sr_conv_rejects_mismatched_operands() -> None:
+    from fastforks.kernels import sr_conv  # noqa: PLC0415
+
+    x = torch.zeros(1, 16, 9, 9, device="cuda", dtype=torch.float16).to(memory_format=torch.channels_last)
+    lib = sr_conv.load(x.device)
+    out = torch.empty_like(x)
+    w = x.new_zeros((16, 16, 3, 3)).to(memory_format=torch.channels_last)
+    b = x.new_zeros(16)
+    launch = lib.bind_leaky(x, out)
+    with pytest.raises(ValueError, match="fp16"):
+        launch(w.bfloat16(), b)
+    with pytest.raises(ValueError, match="bias"):
+        launch(w, b.cpu())
+    with pytest.raises(ValueError, match="fp16"):
+        lib.bind_leaky(x, out.bfloat16())
+    with pytest.raises(ValueError, match="fp16"):
+        lib.conv(x.bfloat16(), w, b, out)
+    with pytest.raises(ValueError, match="unsupported"):
+        lib.conv(x, w, b, out, residual=x[:, :8])
+    with pytest.raises(ValueError, match="unsupported"):
+        lib.conv(x, w, b, out, residual=x, outer=x[:, :8])
+
+
+@pytest.mark.gpu
 @pytest.mark.parametrize(
     ("k", "side", "slope"),
     [(32, 16, 0.2), (32, 128, 0.2), (64, 16, 0.2), (64, 128, 0.2), (128, 16, 0.2), (256, 128, 0.2), (64, 128, 0.0)],

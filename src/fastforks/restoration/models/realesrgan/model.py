@@ -8,7 +8,7 @@ As upstream (`inference_realesrgan.py`, no tiling, `pre_pad` 0): the RGB image i
 from __future__ import annotations
 
 import re
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 import torch
 import torch.nn.functional as F
@@ -51,7 +51,7 @@ def _upsample(m: RRDBNet, feature: torch.Tensor, ups: _Ups | None = None) -> tor
         # per 64-channel 464 x 1024 band on the Orin; same fp16 roundings as add_ + leaky_relu_
         c = m.conv_hr
         y = cudnn_hacc.conv_half_acc(
-            y, c.weight, c.bias, c.padding, c.stride, c.dilation, fuse_bias=True, epilogue=_bias_lrelu
+            y, c.weight, c.bias, (1, 1), c.stride, c.dilation, fuse_bias=True, epilogue=_bias_lrelu
         )
         return m.conv_last(y)
     return m.conv_last(m.lrelu(m.conv_hr(y)))
@@ -84,10 +84,34 @@ def _upsample_stripes(m: RRDBNet, feature: torch.Tensor, ups: _Ups | None = None
     return out
 
 
-def _stripe_forward(m: RRDBNet, x: torch.Tensor, ups: _Ups | None = None, *, fused: bool = False) -> torch.Tensor:
+_Layer = tuple[torch.Tensor, torch.Tensor]  # 3x3 weight and bias
+
+
+class _Block(NamedTuple):
+    growth: tuple[_Layer, ...]
+    projection: _Layer
+    last: bool  # end of an RRDB
+
+
+_Blocks = list[_Block]
+
+
+def _blocks(m: RRDBNet) -> _Blocks:
+    """Collect parameter references once. The channel slices depend on the input size and live for one call."""
+    blocks = []
+    for rrdb in m.body:
+        for rdb in (rrdb.rdb1, rrdb.rdb2, rrdb.rdb3):
+            growth = tuple((cv.weight, cv.bias) for cv in (rdb.conv1, rdb.conv2, rdb.conv3, rdb.conv4))
+            blocks.append(_Block(growth, (rdb.conv5.weight, rdb.conv5.bias), rdb is rrdb.rdb3))
+    return blocks
+
+
+def _stripe_forward(
+    m: RRDBNet, x: torch.Tensor, ups: _Ups | None = None, *, blocks: _Blocks | None = None
+) -> torch.Tensor:
     feature = F.pixel_unshuffle(x, 4 // m.scale) if m.scale in (1, 2) else x
     feature = m.conv_first(feature)
-    feature = _fused_trunk(m, feature) if fused else feature + m.conv_body(m.body(feature))
+    feature = _fused_trunk(m, feature, blocks) if blocks is not None else feature + m.conv_body(m.body(feature))
     return _upsample_stripes(m, feature, ups)
 
 
@@ -163,8 +187,8 @@ def _rrdb(m: RRDB, x: torch.Tensor) -> torch.Tensor:
     return sr_ops.residual(m.rdb3(m.rdb2(m.rdb1(x))), x)
 
 
-def _fused_trunk(m: RRDBNet, feature: torch.Tensor) -> torch.Tensor:
-    """`feature + conv_body(body(feature))` on `sr_conv`: every dense block in one packed buffer, no copies.
+def _dense_blocks(feature: torch.Tensor, blocks: _Blocks) -> torch.Tensor:
+    """Every dense block in one packed buffer, no copies between blocks.
 
     Two packed buffers take turns: a block reads its input from the first channels of one, its growth convs append to
     it, and conv5 writes the block output (with the scaled residuals) into the other. `start` keeps each RRDB's input
@@ -172,35 +196,34 @@ def _fused_trunk(m: RRDBNet, feature: torch.Tensor) -> torch.Tensor:
     """
     lib = sr_conv.load(feature.device)
     b, c, h, w = feature.shape
-    width = m.body[0].rdb1.conv5.in_channels
+    width = blocks[0].projection[0].shape[1]  # conv5 reads the entire packed buffer
     pair = [
         torch.empty((b, width, h, w), device=feature.device, dtype=feature.dtype, memory_format=torch.channels_last)
         for _ in range(2)
     ]
     pair[0][:, :c].copy_(feature)
     start = feature.clone(memory_format=torch.channels_last)
+    # All blocks have the same four growth shapes. Bind each packed prefix and its destination just once per
+    # buffer, then reuse them for up to 69 blocks. No channel slices or stream handles survive this call.
+    first = [packed[:, :c] for packed in pair]
+    shapes = [weight.shape[:2] for weight, _ in blocks[0].growth]
+    layers = [[lib.bind_leaky(packed[:, :k], packed[:, k : k + g]) for g, k in shapes] for packed in pair]
     i = 0
-    for rrdb in m.body:
-        for j, rdb in enumerate((rrdb.rdb1, rrdb.rdb2, rrdb.rdb3)):
-            packed, k = pair[i], c
-            for conv in (rdb.conv1, rdb.conv2, rdb.conv3, rdb.conv4):
-                lib.conv(packed[:, :k], conv.weight, conv.bias, packed[:, k : k + conv.out_channels])
-                k += conv.out_channels
-            i = 1 - i
-            last = j == 2  # noqa: PLR2004 - the RRDB's last block
-            lib.conv(
-                packed,
-                rdb.conv5.weight,
-                rdb.conv5.bias,
-                pair[i][:, :c],
-                residual=packed[:, :c],
-                outer=start if last else None,
-                copy=start if last else None,
-            )
-    last_out = pair[i][:, :c]
-    del start, pair, packed  # free the other buffer before the output is allocated
+    for growth, projection, last in blocks:
+        for launch, (weight, bias) in zip(layers[i], growth, strict=True):
+            launch(weight, bias)
+        skip = start if last else None
+        lib.conv(pair[i], *projection, first[1 - i], residual=first[i], outer=skip, copy=skip)
+        i = 1 - i
+    return first[i]
+
+
+def _fused_trunk(m: RRDBNet, feature: torch.Tensor, blocks: _Blocks) -> torch.Tensor:
+    # Let the temporary views and the other packed buffer go before allocating the final convolution output.
+    last_out = _dense_blocks(feature, blocks)
+    lib = sr_conv.load(feature.device)
     out = torch.empty_like(feature, memory_format=torch.channels_last)
-    return lib.conv(last_out, m.conv_body.weight, m.conv_body.bias, out, residual=feature, scale=1.0)
+    return lib.conv(last_out, m.conv_body.weight, m.conv_body.get_parameter("bias"), out, residual=feature, scale=1.0)
 
 
 def _fusable(m: RRDBNet) -> bool:
@@ -234,8 +257,8 @@ class Kernels(Portable):
         sr_ops.load(ctx.device)
         # the dense blocks on sr_conv: growth convs read their packed input in place (cuDNN copied it first) with bias +
         # LeakyReLU, conv5 with both residuals in the epilogue (x4plus 512^2: 324.9 -> 255.4 ms)
-        self.fused = _fusable(self.net)
-        if self.fused:
+        self.blocks = _blocks(self.net) if _fusable(self.net) else None
+        if self.blocks is not None:
             sr_conv.load(ctx.device)
         # 4 instead of 9 multiply-adds per pixel and no upsampled maps (anime-6b 512^2: 129.7 -> 119.9 ms, error against
         # float32 unchanged); the transposed conv as its 2x2 parity conv + gather (cuDNN's 64-channel transposed convs
@@ -261,7 +284,7 @@ class Kernels(Portable):
 
     def _upscale(self, image: torch.Tensor) -> torch.Tensor:
         with fp16_accumulate():
-            return _stripe_forward(self.net, image, self.ups, fused=self.fused)
+            return _stripe_forward(self.net, image, self.ups, blocks=self.blocks)
 
     def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         """The upscaled batch."""
