@@ -1009,3 +1009,17 @@ licence = "Apache-2.0"
 source = "fa34f822f016dbb167d8d0e3a8af99b5e199aa28573360d4295252b9ec418e2a"
 cast_token_embeddings = true
 file = { "siglip2-l16-256-text-fp16.safetensors" = "3ee7c9a838a1329b1dd96c2bfc52efd0f71ecb349b42209a615197a21283106f" }
+
+[grounding-dino-tiny-fp16]
+revision = "c4459381c800935f0536fbd9cafc9c1ad8267344"
+licence = "Apache-2.0"
+source = "1a2412ef99bd74bcd3c2a246fa1e48581f8889a1300c9051974741314fc042f3"
+keep = ["model.text_backbone.", "model.text_projection.", "bbox_embed."]
+file = { "grounding-dino-tiny-fp16.safetensors" = "92285f1413db8fc6b840a7ebe6ea082168b9d44d3ea8920907d3fcff9af3b411" }
+
+[grounding-dino-base-fp16]
+revision = "2ecd5eba1ed14fcb8ed3185b618ffc9129b6c006"
+licence = "Apache-2.0"
+source = "5548f844c928c4b6f411fa8cbcc2bfa8dbbba437cb1d513975519f93c2a9ed21"
+keep = ["model.text_backbone.", "model.text_projection.", "bbox_embed."]
+file = { "grounding-dino-base-fp16.safetensors" = "a96a96a249aec97ea5f07a8baf3e4f8c4205b80a170f66f85931def79ff1c26e" }

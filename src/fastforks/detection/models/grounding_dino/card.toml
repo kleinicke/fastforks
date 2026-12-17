@@ -82,7 +82,7 @@ id = "grounding-dino-tiny"
 revision = 1
 weights = [
     { name = "gdino-tiny.config.json", size = 1644, sha256 = "eec82c5ab66e16df12a9a212e68ac011779927c2536cf9078658e35d85f0c67a", url = "https://huggingface.co/IDEA-Research/grounding-dino-tiny/resolve/a2bb814dd30d776dcf7e30523b00659f4f141c71/config.json" },
-    { name = "gdino-tiny.model.safetensors", size = 689359096, sha256 = "1a2412ef99bd74bcd3c2a246fa1e48581f8889a1300c9051974741314fc042f3", url = "https://huggingface.co/IDEA-Research/grounding-dino-tiny/resolve/a2bb814dd30d776dcf7e30523b00659f4f141c71/model.safetensors" },
+    { name = "gdino-tiny.model.safetensors", size = 689359096, sha256 = "1a2412ef99bd74bcd3c2a246fa1e48581f8889a1300c9051974741314fc042f3", url = "https://huggingface.co/IDEA-Research/grounding-dino-tiny/resolve/a2bb814dd30d776dcf7e30523b00659f4f141c71/model.safetensors", fp16 = { name = "grounding-dino-tiny-fp16.safetensors", size = 564203456, sha256 = "92285f1413db8fc6b840a7ebe6ea082168b9d44d3ea8920907d3fcff9af3b411", url = "https://huggingface.co/fastforks/grounding-dino-tiny-fp16/resolve/c4459381c800935f0536fbd9cafc9c1ad8267344/grounding-dino-tiny-fp16.safetensors" } },
     { name = "bert-uncased.vocab.txt", size = 231508, sha256 = "07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3", url = "https://huggingface.co/IDEA-Research/grounding-dino-tiny/resolve/a2bb814dd30d776dcf7e30523b00659f4f141c71/vocab.txt" },
 ]
 
@@ -92,7 +92,7 @@ revision = 1
 licence = { evidence = "https://huggingface.co/IDEA-Research/grounding-dino-base/blob/12bdfa3120f3e7ec7b434d90674b3396eccf88eb/README.md", training_data = ["coco", "objects365"], training_note = "Grounding DINO-B: COCO, Objects365, GoldG (Flickr30k Entities + GQA / Visual Genome images), Cap4M (web image-caption pairs with pseudo-boxes), OpenImages, ODinW-35 and RefCOCO; only COCO and Objects365 have dataset ids here (the authors' model table, github.com/IDEA-Research/GroundingDINO README)." }
 weights = [
     { name = "gdino-base.config.json", size = 1737, sha256 = "eda416dae6f49419ff831b1c190ec430a060b19aae688dbaf2425a075b650608", url = "https://huggingface.co/IDEA-Research/grounding-dino-base/resolve/12bdfa3120f3e7ec7b434d90674b3396eccf88eb/config.json" },
-    { name = "gdino-base.model.safetensors", size = 933400872, sha256 = "5548f844c928c4b6f411fa8cbcc2bfa8dbbba437cb1d513975519f93c2a9ed21", url = "https://huggingface.co/IDEA-Research/grounding-dino-base/resolve/12bdfa3120f3e7ec7b434d90674b3396eccf88eb/model.safetensors" },
+    { name = "gdino-base.model.safetensors", size = 933400872, sha256 = "5548f844c928c4b6f411fa8cbcc2bfa8dbbba437cb1d513975519f93c2a9ed21", url = "https://huggingface.co/IDEA-Research/grounding-dino-base/resolve/12bdfa3120f3e7ec7b434d90674b3396eccf88eb/model.safetensors", fp16 = { name = "grounding-dino-base-fp16.safetensors", size = 688407136, sha256 = "a96a96a249aec97ea5f07a8baf3e4f8c4205b80a170f66f85931def79ff1c26e", url = "https://huggingface.co/fastforks/grounding-dino-base-fp16/resolve/2ecd5eba1ed14fcb8ed3185b618ffc9129b6c006/grounding-dino-base-fp16.safetensors" } },
     { name = "bert-uncased.vocab.txt", size = 231508, sha256 = "07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3", url = "https://huggingface.co/IDEA-Research/grounding-dino-base/resolve/12bdfa3120f3e7ec7b434d90674b3396eccf88eb/vocab.txt" },
 ]
 
