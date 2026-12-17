@@ -1411,3 +1411,87 @@ source = "2c7b67e52d2e687cefa3c4a5e701a148664159c96725c62984600d2d9d5c4104"
 keep = ["bbox_embed.", "class_embed."]
 folded = 104
 file = { "detr-r101-coco-fp16.safetensors" = "13f221d4f4836bf2b3912272749718bdf5db28b52d9e8355b0b176d544083523" }
+
+[sea-raft-m-fp16]
+revision = "4d177e3312190c239d983e65443641054db79203"
+licence = "BSD-3-Clause"
+source = "83e4319d1029f414a342227db17f64089f21b7324da085122beb008aa9c4d0e5"
+keep = ["update_block.encoder.convf1.", "update_block.refine.0.dwconv.", "update_block.refine.0.final.", "update_block.refine.0.pwconv2.", "update_block.refine.1.dwconv.", "update_block.refine.1.final.", "update_block.refine.1.pwconv2."]
+folded = 58
+file = { "sea-raft-m-fp16.safetensors" = "6949487722cce533487345d79664dffce9ae60ca0214a19db2abf92a5d44de80" }
+
+[sea-raft-m-kitti-fp16]
+revision = "cbe065eff20b8a3459e57b0c6688d7be559bd63d"
+licence = "BSD-3-Clause"
+source = "9a2d2a9b9e788736c0f177a17edb8cfaa3a18542242dcaeaab3f41f957e4de5a"
+keep = ["update_block.encoder.convf1.", "update_block.refine.0.dwconv.", "update_block.refine.0.final.", "update_block.refine.0.pwconv2.", "update_block.refine.1.dwconv.", "update_block.refine.1.final.", "update_block.refine.1.pwconv2."]
+folded = 58
+file = { "sea-raft-m-kitti-fp16.safetensors" = "9dae95cfb0b318d830e6be3fd4e24c5a73c1d3089e12241212b6e782d330806b" }
+
+[sea-raft-m-spring-fp16]
+revision = "22850375732133a497d4e6389afc36c66fd2eaa8"
+licence = "BSD-3-Clause"
+source = "cb8cfbf14c5e0f6734b64add383708b7ff68cc6089a0007c67165d4761346102"
+keep = ["update_block.encoder.convf1.", "update_block.refine.0.dwconv.", "update_block.refine.0.final.", "update_block.refine.0.pwconv2.", "update_block.refine.1.dwconv.", "update_block.refine.1.final.", "update_block.refine.1.pwconv2."]
+folded = 58
+file = { "sea-raft-m-spring-fp16.safetensors" = "d5705c801e0a8a3c683147c4f04ad661c324b2698a8fb0ab808fe6e91f258673" }
+
+[sea-raft-m-things-fp16]
+revision = "c83442d19b0314baaa25a357b18ca6d67d3e4377"
+licence = "BSD-3-Clause"
+source = "41f9a087377a4d3578e57e461cc07642a41dfe5fde992215d4d26288ddba27c7"
+keep = ["update_block.encoder.convf1.", "update_block.refine.0.dwconv.", "update_block.refine.0.final.", "update_block.refine.0.pwconv2.", "update_block.refine.1.dwconv.", "update_block.refine.1.final.", "update_block.refine.1.pwconv2."]
+folded = 58
+file = { "sea-raft-m-things-fp16.safetensors" = "73f4b08ee35e2e10233cee36bf51183cf81a3d2fde1e53adf288cb4782684b53" }
+
+[sea-raft-s-fp16]
+revision = "09cb9242f86d11667635d6d8fd1ef1c46acfe844"
+licence = "BSD-3-Clause"
+source = "9752a49fca0a3f33551d51fec7bc5bd87f93a155b1e9fadd803e8176f4edb423"
+keep = ["update_block.encoder.convf1.", "update_block.refine.0.dwconv.", "update_block.refine.0.final.", "update_block.refine.0.pwconv2.", "update_block.refine.1.dwconv.", "update_block.refine.1.final.", "update_block.refine.1.pwconv2."]
+folded = 30
+file = { "sea-raft-s-fp16.safetensors" = "bc8b4c0344069745ab96bdbff83204116752d9f04b914d4b5139715b3b6b6a98" }
+
+[sea-raft-s-kitti-fp16]
+revision = "4a6dd3d24ac0d6c846ed96133a71786a0dc8060f"
+licence = "BSD-3-Clause"
+source = "b607b2ca2e55b1eb5d184b3a39bae24fbd8187da73aa8033fe83c83e7f12ea69"
+keep = ["update_block.encoder.convf1.", "update_block.refine.0.dwconv.", "update_block.refine.0.final.", "update_block.refine.0.pwconv2.", "update_block.refine.1.dwconv.", "update_block.refine.1.final.", "update_block.refine.1.pwconv2."]
+folded = 30
+file = { "sea-raft-s-kitti-fp16.safetensors" = "e36bdad9d0c6b37cf248aecbe6f70201fb2b615055eac2f689273a26ab3e6ffc" }
+
+[sea-raft-s-spring-fp16]
+revision = "76b4d70957c0a4844cd4506ba66e1e9882ee2549"
+licence = "BSD-3-Clause"
+source = "d6a75e47f2630ba6c354ce84a322e24c3d9def668a6956f340a054b9a3211908"
+keep = ["update_block.encoder.convf1.", "update_block.refine.0.dwconv.", "update_block.refine.0.final.", "update_block.refine.0.pwconv2.", "update_block.refine.1.dwconv.", "update_block.refine.1.final.", "update_block.refine.1.pwconv2."]
+folded = 30
+file = { "sea-raft-s-spring-fp16.safetensors" = "116f0a6144a331a66f10528683c1420b23201593531fadf87e3c602219ad4352" }
+
+[memfof-fp16]
+revision = "5f6178151873c231bf0430146d40d63c05e367ae"
+licence = "BSD-3-Clause"
+source = "5e1388c0d6de309855959cc4d449dbfc57d6cd6e3a8af440365ab30e34367b78"
+folded = 58
+file = { "memfof-fp16.safetensors" = "d8f7f3f69866f6b02a8b72a55b1189a518699b5300ed42c8f4dac7955eb789a8" }
+
+[memfof-kitti-fp16]
+revision = "edd4aa3f384e1a5364803e34216b105c360a0186"
+licence = "BSD-3-Clause"
+source = "747da9a7919da57c57862e56237ac149ad9995dfabe440055f14eb526d9918cd"
+folded = 58
+file = { "memfof-kitti-fp16.safetensors" = "11e5ca808f18d40cf2db0fcaddf7dd50d98a4b6104c3a4cb21df95f249ddd394" }
+
+[memfof-sintel-fp16]
+revision = "87d4ef294ae5f9133d59a0b4edc31334eae50fdb"
+licence = "BSD-3-Clause"
+source = "5f5dfcb7f66d222c06723ccee0148a3ffaa575d3901c8cb5065c2d239d03762e"
+folded = 58
+file = { "memfof-sintel-fp16.safetensors" = "5c864b6975cb986c1d0f3a4bb7714e0a48707ce37bee21a77fb95e8ed842543c" }
+
+[memfof-spring-fp16]
+revision = "367c801c831fc8401387bacf94ce333c3761a650"
+licence = "BSD-3-Clause"
+source = "8ed2112222944e7eda3325b226dbc351a3a1c8a0453a982949bdc782de641419"
+folded = 58
+file = { "memfof-spring-fp16.safetensors" = "b266d737417d5fbe0fce8b364d0b0aaf19aae4b10b853bb29c6ba088adc3a06b" }
