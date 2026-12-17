@@ -58,5 +58,5 @@ venue = "ICCV 2021"
 id = "swin_base_patch4_window7_224.ms_in22k_ft_in1k"
 default_tag = true
 revision = 1
-weights = [{ name = "swin_base_patch4_window7_224.ms_in22k_ft_in1k.safetensors", size = 352685652, sha256 = "c5d8c5ec47726ea2f4fd2b60954972ffe9d765f2c166812ffc2b1d61eef02cb8", url = "https://huggingface.co/timm/swin_base_patch4_window7_224.ms_in22k_ft_in1k/resolve/a6a1eb2321b4f556fa0fa243fb777d47679f13c9/model.safetensors" }]
+weights = [{ name = "swin_base_patch4_window7_224.ms_in22k_ft_in1k.safetensors", size = 352685652, sha256 = "c5d8c5ec47726ea2f4fd2b60954972ffe9d765f2c166812ffc2b1d61eef02cb8", url = "https://huggingface.co/timm/swin_base_patch4_window7_224.ms_in22k_ft_in1k/resolve/a6a1eb2321b4f556fa0fa243fb777d47679f13c9/model.safetensors", fp16 = { name = "swin_base_patch4_window7_224.ms_in22k_ft_in1k-fp16.safetensors", size = 177052472, sha256 = "1d130bdd8ec5d7419d594148eaa5191c0fd01d1ede72af1509f0ea3ace386607", url = "https://huggingface.co/fastforks/swin-base-patch4-window7-224-ms-in22k-ft-in1k-fp16/resolve/f534e3873bd3ca87dd91e3c9d6483e474571c6e9/swin_base_patch4_window7_224.ms_in22k_ft_in1k-fp16.safetensors" } }]
 params = { arch = "swin_base_patch4_window7_224.ms_in22k_ft_in1k" }

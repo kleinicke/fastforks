@@ -800,3 +800,45 @@ source = "19e06bdc873da819920a8d373b879721a5b9759d822f8213220bb09abbdab58b"
 keep = ["model.encoder.fpn_blocks.0.csp_rep1.bottlenecks.", "model.encoder.fpn_blocks.0.csp_rep2.bottlenecks.", "model.encoder.pan_blocks.0.csp_rep1.bottlenecks.", "model.encoder.pan_blocks.0.csp_rep2.bottlenecks."]
 folded = 79
 file = { "dfine-n-coco-fp16.safetensors" = "4bf3ec51dde64af18e267d76dc7a7bf23e1fe0f7f93f37d08ef902c669c692bc" }
+
+[focalnet-tiny-srf-ms-in1k-fp16]
+revision = "b864e964b4e3ecb6a453ddd995dbcae5f6fa27b6"
+licence = "MIT"
+source = "fc5ae22ca9759f171412c54b6a866c0ca704946c5a92a011638fa6d2a052ce62"
+file = { "focalnet_tiny_srf.ms_in1k-fp16.safetensors" = "54147be8fd0588ff958a430990b0b45635916616129ee12e6a329ec60631b31c" }
+
+[focalnet-tiny-lrf-ms-in1k-fp16]
+revision = "42fc3e3796cf80b968717351be5ab21acba7e457"
+licence = "MIT"
+source = "f5f73a0b0430482a825f5b035925eef88df92f3ffe6ae4a0e81e71cf504c0a53"
+file = { "focalnet_tiny_lrf.ms_in1k-fp16.safetensors" = "e5f6a2482483c5e83414216213f0af6a873c991ba7989be2841ac8b5de3bef11" }
+
+[focalnet-small-srf-ms-in1k-fp16]
+revision = "26ed3dd24674ee03285d79db0e9d9b435a1ae5a0"
+licence = "MIT"
+source = "2590faabe2cd764757c514e1624ec0db271e2faec3f07f5210a07e696032ad6b"
+file = { "focalnet_small_srf.ms_in1k-fp16.safetensors" = "4d06b49c1bad6ccaf0b87cd7c17149ee7f92a93f93c501a91e28420472f4312e" }
+
+[focalnet-small-lrf-ms-in1k-fp16]
+revision = "e7a80a4a82b0f61a58c2642bf7e7ec07cedcfa3b"
+licence = "MIT"
+source = "c7d963802b47606d77fd3bc197e15192d98329c838d3ec967ad455baa56e7058"
+file = { "focalnet_small_lrf.ms_in1k-fp16.safetensors" = "29a1fd859543061dd7e5e68f74758f6966d99bf93f7e24d32f670ba9527c1e7c" }
+
+[focalnet-base-srf-ms-in1k-fp16]
+revision = "2f968de2f46641f5b99f2ac9eb1f091bb482eb98"
+licence = "MIT"
+source = "05a7ff7cda7eeb0e9d37f4949fea9dbda64f754ed55bb7465b929c49b32fb155"
+file = { "focalnet_base_srf.ms_in1k-fp16.safetensors" = "4f362168a84b02e0e57dc8b7f70af56af402ca97ec9aa1e493156200f2c52d2e" }
+
+[focalnet-base-lrf-ms-in1k-fp16]
+revision = "342e3d764a45f785345c2228c8567f5240729933"
+licence = "MIT"
+source = "e1c36016eaef14dc7e4eca4bdb1b23720c56278e593cbdb4e2a34a1b23915962"
+file = { "focalnet_base_lrf.ms_in1k-fp16.safetensors" = "ead185889d79882896a088d2ee2d28e02347851ae0b8decc0e8a69f27136d5e9" }
+
+[swin-base-patch4-window7-224-ms-in22k-ft-in1k-fp16]
+revision = "f534e3873bd3ca87dd91e3c9d6483e474571c6e9"
+licence = "MIT"
+source = "c5d8c5ec47726ea2f4fd2b60954972ffe9d765f2c166812ffc2b1d61eef02cb8"
+file = { "swin_base_patch4_window7_224.ms_in22k_ft_in1k-fp16.safetensors" = "1d130bdd8ec5d7419d594148eaa5191c0fd01d1ede72af1509f0ea3ace386607" }
