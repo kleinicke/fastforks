@@ -11,7 +11,7 @@
 | software | JetPack 6 (L4T 36.4.7), torch 2.11, CUDA 12.6 kernels, cuDNN 9.3 |
 | torch (rows) | 2.11.0 |
 | measured | 2026-12-13 to 2026-12-17 |
-| rows | 720 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
+| rows | 722 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -140,6 +140,7 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | [`efficientformerv2_s1.snap_dist_in1k`](../models/classification.md#efficientformerv2) | 30.9 | 3.60 | 8.6x | 28 / 66 | 28 / 70 |
 | [`efficientformerv2_s2.snap_dist_in1k`](../models/classification.md#efficientformerv2) | 45.9 | 5.11 | 9.0x | 43 / 88 | 44 / 92 |
 | [`efficientnet_b0.tv_in1k`](../models/classification.md#efficientnet) | 25.6 | 3.20 | 8.0x | 26 / 40 | 23 / 64 |
+| [`efficientnet_b4.tv_in1k`](../models/classification.md#efficientnet) | 49.5 | 11.7 | 4.2x | 64 / 84 | 55 / 110 |
 | [`efficientnet_v2_s.tv_in1k`](../models/classification.md#efficientnetv2) | 50.5 | 9.48 | 5.3x | 59 / 72 | 59 / 98 |
 | [`efficientvit_b2.r288_in1k`](../models/classification.md#efficientvit) | 37.8 | 5.72 | 6.6x | 64 / 86 | 62 / 110 |
 | [`eva02_large_patch14_448.mim_m38m_ft_in22k_in1k`](../models/classification.md#eva02) | 189 | 114 | 1.7x | 637 / 738 | 634 / 818 |
