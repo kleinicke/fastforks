@@ -10,6 +10,16 @@ gpu_mean = 0.02
 gpu_p99 = 0.25
 gpu_extra = [["text", 0.02, 0.25]]
 
+[refs."bioclip-2-text@1"]
+sha256 = "bb6b0fd984441eea2ba64fe1dc7469b7d69ee4c3c969941b2863102c280507e2"
+upstream = "https://github.com/mlfoundations/open_clip@95b456ace5fca925999004883e7e5fa5ad9d7c55"
+settings = "CPU float32, open-clip-torch 4.3.0, imageomics/bioclip-2, PIL shortest-side resize and crop, 192x256 astronaut photo, 6 fixed texts (tests/synth.texts), 77 tokens, L2-normalised, torch 2.14.1+cu130"
+
+[refs."bioclip-text@1"]
+sha256 = "1830740aceb09cfb7b21b67d25a2bb377ba56d6be77443e182af7169c1bd04ca"
+upstream = "https://github.com/mlfoundations/open_clip@95b456ace5fca925999004883e7e5fa5ad9d7c55"
+settings = "CPU float32, open-clip-torch 4.3.0, imageomics/bioclip, PIL shortest-side resize and crop, 192x256 astronaut photo, 6 fixed texts (tests/synth.texts), 77 tokens, L2-normalised, torch 2.14.1+cu130"
+
 [refs."clip-b16-openai-text@1"]
 sha256 = "f001dc54f1a0e683e7e7968beed98178b2951a9bd9a43d1531911c644f6fbf57"
 upstream = "https://github.com/huggingface/transformers@c4c4605f961877852b89b97478536bb3a26b6fd1"
@@ -34,6 +44,24 @@ settings = "CPU float32, transformers 5.19.0 SiglipModel + google/siglip2-base-p
 sha256 = "2062ee01b30e821907979922761fb761c15802d93a2ebb3eb72bfab3c8562f0a"
 upstream = "https://github.com/huggingface/transformers@c4c4605f961877852b89b97478536bb3a26b6fd1"
 settings = "CPU float32, transformers 5.19.0 SiglipModel + google/siglip2-large-patch16-256@787800c8 with its own image processor and tokenizer (lower-cased text, 64 tokens), 192x256 astronaut photo, 6 fixed texts (tests/synth.texts), L2-normalised, torch 2.14.1+cu130"
+
+[validated."bioclip-2-text@1"]
+kernels = ["fvm_conv@f1d064e539e1:sm_120"]
+symbols = {"fvm_conv" = {"fvm_affine_act" = "236ce4186c55539f", "fvm_avgpool" = "9e12e49937a8576d", "fvm_conv_fused" = "4b723b862e405971", "fvm_dwconv" = "d8fefac172be0b0f", "fvm_input_nhwc8" = "3c1f5ff787e711ed", "fvm_maxpool" = "dc3633065799b8a5", "fvm_stem_c8" = "3cab62da8398977e"}}
+gpu = "NVIDIA GeForce RTX 5060 Ti"
+torch = "2.14.1+cu130"
+date = "2026-12-17"
+mean_px = 0.00065
+p99_px = 0.0021
+
+[validated."bioclip-text@1"]
+kernels = ["fvm_conv@f1d064e539e1:sm_120"]
+symbols = {"fvm_conv" = {"fvm_affine_act" = "236ce4186c55539f", "fvm_avgpool" = "9e12e49937a8576d", "fvm_conv_fused" = "4b723b862e405971", "fvm_dwconv" = "d8fefac172be0b0f", "fvm_input_nhwc8" = "3c1f5ff787e711ed", "fvm_maxpool" = "dc3633065799b8a5", "fvm_stem_c8" = "3cab62da8398977e"}}
+gpu = "NVIDIA GeForce RTX 5060 Ti"
+torch = "2.14.1+cu130"
+date = "2026-12-17"
+mean_px = 0.00073
+p99_px = 0.00246
 
 [validated."clip-b16-openai-text@1"]
 kernels = ["fvm_conv@f1d064e539e1:sm_120"]

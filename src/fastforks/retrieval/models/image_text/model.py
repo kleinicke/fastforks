@@ -34,13 +34,13 @@ from fastforks.shared.cuda_graphs import GraphCache, graph_replay_allowed
 from fastforks.shared.seginfer import pretrained
 from fastforks.shared.text_cache import TextCache
 
-from .common import TEXT_BATCH, Params, Texts
+from .common import TEXT_BATCH, Params, Texts, crop_start
 
 if TYPE_CHECKING:
     from fastforks.retrieval._runner import Context
 
 _TEXT_LENGTHS = (16, 32)  # fixed: token widths a text batch is padded to for graph replay (then the context)
-_MAX_CACHED_CHARACTERS = 16_384
+_MAX_CACHED_CHARACTERS = 16_384  # fixed: bound the prompt strings retained per text cache entry
 
 
 def _tensor(x: Any) -> torch.Tensor:  # noqa: ANN401 - a tensor or a transformers output holding the pooled features
@@ -60,7 +60,13 @@ class Portable(Texts, Runner):
     def __init__(self, ctx: Context) -> None:
         """Build the network from the pinned config and weights, and the tokenizer from the vocabulary files."""
         super().__init__(ctx)
-        self.net: Any = pretrained(ctx, config=0, weights=1).to(ctx.device, ctx.torch_dtype)
+        if ctx.params.open_clip:
+            from .openclip import build  # noqa: PLC0415
+
+            net = build(ctx)
+        else:
+            net = pretrained(ctx, config=0, weights=1)
+        self.net: Any = net.to(ctx.device, ctx.torch_dtype)
         self._tokenizer()
         self._text_cache = TextCache[tuple[str, ...], torch.Tensor](ctx.device, size=4)
         self.scale = float(self.net.logit_scale.exp())
@@ -77,7 +83,7 @@ class Portable(Texts, Runner):
             size = (max(s, int(s * h / short)), max(s, int(s * w / short)))
         x = resize_levels(image, size, cubic=not self.sigmoid)
         if not self.sigmoid:  # centre crop
-            top, left = (size[0] - s) // 2, (size[1] - s) // 2
+            top, left = (crop_start(side - s, open_clip=self.ctx.params.open_clip) for side in size)
             x = x[..., top : top + s, left : left + s]
         return scale(x / 255, self.ctx.io)
 
@@ -122,7 +128,7 @@ class Portable(Texts, Runner):
 
 
 _QUICK_GELU = 1.702  # fixed: CLIP's quick_gelu, y * sigmoid(1.702 y) = silu(1.702 y) / 1.702
-_ACT = {"quick_gelu": 3, "gelu_pytorch_tanh": 6}  # fixed: the fused epilogue's codes (SiLU, tanh GELU)
+_ACT = {"quick_gelu": 3, "gelu": 5, "gelu_pytorch_tanh": 6}  # fixed: the fused epilogue's codes (SiLU, GELU, tanh GELU)
 
 
 def _w4(w: torch.Tensor) -> torch.Tensor:
@@ -149,7 +155,7 @@ class Kernels(Portable):
     """fp16: the image tower's encoder layers with fused GEMM epilogues (`fvm_conv`), replayed from a CUDA graph.
 
     Each vision encoder layer runs one qkv GEMM, SDPA, and `_optimize.conv_ops.lin` GEMMs with bias / activation
-    (CLIP's QuickGELU as SiLU with the 1.702 folded into fc1 and fc2, SigLIP's tanh GELU) / residual epilogues, all
+    (CLIP's QuickGELU via rescaled SiLU, BioCLIP's GELU, SigLIP's tanh GELU) / residual epilogues, all
     accumulating in fp16; the embeddings, the pooling and the projection are transformers' modules. The image tower
     after the resize runs from one CUDA graph per batch size (captured on its second call). The text tower is the
     portable one.

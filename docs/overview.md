@@ -617,24 +617,26 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 
 ## Retrieval
 
-11 models; size 480x640.
+13 models; size 480x640.
 
 - Fastest: [`lvface-t`](models/retrieval.md#lvface) (0.7 ms).
-- Fastest commercially usable: [`clip-b32-openai-text`](models/retrieval.md#image-text-embeddings-clip-siglip-2) (1.6 ms).
+- Fastest commercially usable: [`clip-b32-openai-text`](models/retrieval.md#image-text-embeddings-clip-bioclip-siglip-2) (1.6 ms).
 
 | model | commercial use | original time (ms, its size) | portable time (ms) | kernels time (ms) | kernels speed-up | kernels peak memory (MiB, allocated) |
 |---|---|---|---|---|---|---|
 | [`lvface-t`](models/retrieval.md#lvface) | no | 8.6 (480x640) | 3.5 | 0.7 | 12.1x vs original (480x640) | 73 |
 | [`lvface-s`](models/retrieval.md#lvface) | no | 8.8 (480x640) | 3.5 | 1.1 | 7.7x vs original (480x640) | 183 |
-| [`clip-b32-openai-text`](models/retrieval.md#image-text-embeddings-clip-siglip-2) | yes | 6.3 (480x640) | 4.4 | 1.6 | 3.9x vs original (480x640) | 338 |
+| [`clip-b32-openai-text`](models/retrieval.md#image-text-embeddings-clip-bioclip-siglip-2) | yes | 6.3 (480x640) | 4.4 | 1.6 | 3.9x vs original (480x640) | 338 |
 | [`lvface-b`](models/retrieval.md#lvface) | no | 17.1 (480x640) | 6.4 | 1.7 | 9.8x vs original (480x640) | 256 |
-| [`clip-b16-openai-text`](models/retrieval.md#image-text-embeddings-clip-siglip-2) | yes | 5.1 (480x640) | 4.4 | 1.9 | 2.7x vs original (480x640) | 331 |
-| [`siglip2-b16-256-text`](models/retrieval.md#image-text-embeddings-clip-siglip-2) | yes | 5.5 (480x640) | 5.0 | 1.9 | 3.0x vs original (480x640) | 772 |
+| [`clip-b16-openai-text`](models/retrieval.md#image-text-embeddings-clip-bioclip-siglip-2) | yes | 5.1 (480x640) | 4.4 | 1.9 | 2.7x vs original (480x640) | 331 |
+| [`siglip2-b16-256-text`](models/retrieval.md#image-text-embeddings-clip-bioclip-siglip-2) | yes | 5.5 (480x640) | 5.0 | 1.9 | 3.0x vs original (480x640) | 772 |
 | [`lvface-l`](models/retrieval.md#lvface) | no | 17.4 (480x640) | 7.0 | 2.6 | 6.8x vs original (480x640) | 541 |
 | [`boq-dinov2`](models/retrieval.md#boq) | yes | 7.4 (480x640) | 5.7 | 2.9 | 2.5x vs original (480x640) | 233 |
 | [`megaloc`](models/retrieval.md#megaloc) | yes | 9.7 (480x640) | 5.3 | 3.4 | 2.9x vs original (480x640) | 488 |
-| [`siglip2-l16-256-text`](models/retrieval.md#image-text-embeddings-clip-siglip-2) | yes | 9.0 (480x640) | 8.5 | 3.8 | 2.4x vs original (480x640) | 1726 |
-| [`clip-l14-openai-text`](models/retrieval.md#image-text-embeddings-clip-siglip-2) | yes | 8.8 (480x640) | 9.4 | 5.3 | 1.7x vs original (480x640) | 868 |
+| [`siglip2-l16-256-text`](models/retrieval.md#image-text-embeddings-clip-bioclip-siglip-2) | yes | 9.0 (480x640) | 8.5 | 3.8 | 2.4x vs original (480x640) | 1726 |
+| [`clip-l14-openai-text`](models/retrieval.md#image-text-embeddings-clip-bioclip-siglip-2) | yes | 8.8 (480x640) | 9.4 | 5.3 | 1.7x vs original (480x640) | 868 |
+| [`bioclip-2-text`](models/retrieval.md#image-text-embeddings-clip-bioclip-siglip-2) | yes | – | – | – | – | – |
+| [`bioclip-text`](models/retrieval.md#image-text-embeddings-clip-bioclip-siglip-2) | yes | – | – | – | – | – |
 
 ## Calibration
 

@@ -1,17 +1,20 @@
-"""Speed + peak memory of the CLIP / SigLIP 2 models against the transformers originals (same pinned files).
+"""Speed and peak memory of CLIP, BioCLIP and SigLIP 2 against transformers or OpenCLIP.
 
     python tools/bench_image_text.py REF DEVICE [--runs N] > row.json     # one JSON line per (tower, dtype)
 
-Image tower: one 480 x 640 RGB photo (uint8) per call; original = the model's `AutoImageProcessor` (host, PIL / numpy) +
+Image tower: one 480 x 640 synthetic RGB image (uint8) per call; original = the model's `AutoImageProcessor` +
 `get_image_features`, ours = `model(uint8 tensor)` (resize / crop / normalise on the device). Text tower: 16 prompts per
 call; original = `AutoTokenizer` + `get_text_features`, ours = `model.encode_text`. Median of `--runs` calls after 3
 warm-ups (CUDA-synchronised); peak memory = max allocated / reserved after a reset, weights included. `fp16` = the
-original with `.half()` and ours `dtype="float16"` (CUDA only).
+original with `.half()` and ours `dtype="float16"` (CUDA only). BioCLIP uses open-clip-torch 4.3.0 with its own
+PIL transform and tokenizer. The text test rotates prompts so the warm runs exercise the text tower. A separate
+cached row measures repeated identical prompts in FastForks.
 """
 
 from __future__ import annotations
 
 import argparse
+import itertools
 import json
 import statistics
 import sys
@@ -60,10 +63,38 @@ def measure(fn, runs: int, device: str) -> dict:  # noqa: ANN001
     return out
 
 
+def _prompts() -> itertools.cycle[list[str]]:
+    """Rotate the same prompt set so each group misses the bounded text embedding cache."""
+    return itertools.cycle([PROMPTS[i:] + PROMPTS[:i] for i in range(len(PROMPTS))])
+
+
+def _bio(a: argparse.Namespace, wdir: Path, img: np.ndarray, dtype: str) -> tuple[float, dict]:
+    from bioclip_text import reference  # noqa: PLC0415
+    from PIL import Image  # noqa: PLC0415
+
+    t0 = time.perf_counter()
+    net, preprocess, tokenize = reference(wdir, a.ref)
+    dt = torch.float16 if dtype == "float16" else torch.float32
+    net.to(a.device, dt)
+    load = round(time.perf_counter() - t0, 2)
+    texts = _prompts()
+
+    with torch.inference_mode():
+        image = measure(
+            lambda: net.encode_image(preprocess(Image.fromarray(img))[None].to(a.device, dt), normalize=True),
+            a.runs,
+            a.device,
+        )
+        text = measure(lambda: net.encode_text(tokenize(next(texts)).to(a.device), normalize=True), a.runs, a.device)
+    return load, {"image": image, "text": text}
+
+
 def original(a: argparse.Namespace, wdir: Path, img: np.ndarray, dtype: str) -> tuple[float, dict]:
     """Load time and image / text rows of the transformers model in `dtype`."""
     from image_text import REFS, reference  # noqa: PLC0415
 
+    if a.ref in {"bioclip-text", "bioclip-2-text"}:
+        return _bio(a, wdir, img, dtype)
     repo, revision, kind = REFS[a.ref]
     n = 64 if kind == "siglip" else 77
     texts = [t.lower() for t in PROMPTS] if kind == "siglip" else PROMPTS
@@ -99,15 +130,18 @@ def one(a: argparse.Namespace, wdir: Path, img: np.ndarray, dtype: str) -> dict:
     m = retrieval.load(a.ref, device=a.device, dtype=dtype)
     row["load_s"] = round(time.perf_counter() - t0, 2)
     x = torch.from_numpy(img).permute(2, 0, 1).to(a.device)
+    prompts = _prompts()
     res["fastforks"] = {
         "image": measure(lambda: m(x), a.runs, a.device),
-        "text": measure(lambda: m.encode_text(PROMPTS), a.runs, a.device),
+        "text": measure(lambda: m.encode_text(next(prompts)), a.runs, a.device),
+        "text_cached": measure(lambda: m.encode_text(PROMPTS), a.runs, a.device),
     }
     return {
         "ref": a.ref,
         "device": a.device,
         "dtype": dtype,
-        "input": "480x640 uint8 photo; 16 prompts",
+        "mode": m.backend.mode,
+        "input": "480x640 uint8 synthetic RGB, 16 prompts",
         **row,
         "results": res,
     }
@@ -123,15 +157,19 @@ def main() -> None:
 
     card, variant = registry.resolve("retrieval", a.ref)
     paths = registry.weights(card, variant)
-    wdir = Path(tempfile.mkdtemp(prefix="ff-w-"))
-    for w, f in zip(variant.weights, paths, strict=True):
-        name = w.name.split(".", 1)[1]
-        if name not in ("config.json", "vocab.json", "merges.txt", "tokenizer.json"):
-            (wdir / name).symlink_to(Path(f).resolve())
-    img = (np.random.RandomState(0).rand(480, 640, 3) * 255).astype(np.uint8)
-    gpu = torch.cuda.get_device_name() if a.device == "cuda" else "CPU"
-    for dtype in ("float32", "float16") if a.device == "cuda" else ("float32",):
-        print(json.dumps({**one(a, wdir, img, dtype), "gpu": gpu, "torch": torch.__version__}), flush=True)
+    with tempfile.TemporaryDirectory(prefix="ff-w-") as directory:
+        wdir = Path(directory)
+        for w, f in zip(variant.weights, paths, strict=True):
+            if variant.params.get("open_clip"):
+                (wdir / w.name).symlink_to(Path(f).resolve())
+                continue
+            name = w.name.split(".", 1)[1]
+            if name not in ("config.json", "vocab.json", "merges.txt", "tokenizer.json"):
+                (wdir / name).symlink_to(Path(f).resolve())
+        img = (np.random.RandomState(0).rand(480, 640, 3) * 255).astype(np.uint8)
+        gpu = torch.cuda.get_device_name() if a.device == "cuda" else "CPU"
+        for dtype in ("float32", "float16") if a.device == "cuda" else ("float32",):
+            print(json.dumps({**one(a, wdir, img, dtype), "gpu": gpu, "torch": torch.__version__}), flush=True)
 
 
 if __name__ == "__main__":

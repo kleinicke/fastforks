@@ -13,10 +13,14 @@ from fastforks._core import registry
 from fastforks._core.errors import InputError
 from fastforks.retrieval import RetrievalModel, pairs, top_k
 from fastforks.retrieval._runner import Runner
+from fastforks.retrieval.models.image_text.common import crop_start
 from fastforks.retrieval.models.image_text.model import Portable
+from fastforks.retrieval.models.image_text.openclip import convert
 from fastforks.shared.text_cache import TextCache
 
 REFS = [
+    "bioclip-text",
+    "bioclip-2-text",
     "clip-b32-openai-text",
     "clip-b16-openai-text",
     "clip-l14-openai-text",
@@ -29,6 +33,7 @@ REFS = [
 def test_card(ref: str) -> None:
     card, variant = registry.cards("retrieval")[ref]
     p = {**card.params, **variant.params}
+    assert Portable.Params(**p).open_clip == ref.startswith("bioclip")
     assert variant.outputs == ("descriptor",)
     assert (p["kind"] == "siglip") == ref.startswith("siglip2")
     assert p["context"] == (64 if p["kind"] == "siglip" else 77)
@@ -200,3 +205,35 @@ def test_repeated_text_groups_keep_private_embeddings(monkeypatch: pytest.Monkey
     assert seen == [("car", "dog")]
     runner.encode_text(["dog", "car"])
     assert seen[-1] == ("dog", "car")
+
+
+def test_openclip_crop() -> None:
+    assert [crop_start(n, open_clip=True) for n in range(8)] == [0, 0, 1, 2, 2, 2, 3, 4]
+    assert [crop_start(n, open_clip=False) for n in range(8)] == [
+        0,
+        0,
+        1,
+        1,
+        2,
+        2,
+        3,
+        3,
+    ]
+
+
+def test_openclip_projections_and_qkv() -> None:
+    packed = torch.arange(24).reshape(6, 4)
+    state = convert(
+        {
+            "visual.transformer.resblocks.0.attn.in_proj_weight": packed,
+            "transformer.resblocks.1.attn.in_proj_bias": packed[:, 0],
+            "visual.proj": packed,
+            "text_projection": packed[:, :2],
+        }
+    )
+    for index, part in enumerate("qkv"):
+        x = packed.chunk(3)[index]
+        assert torch.equal(state[f"vision_model.encoder.layers.0.self_attn.{part}_proj.weight"], x)
+        assert torch.equal(state[f"text_model.encoder.layers.1.self_attn.{part}_proj.bias"], x[:, 0])
+    assert torch.equal(state["visual_projection.weight"], packed.T)
+    assert torch.equal(state["text_projection.weight"], packed[:, :2].T)

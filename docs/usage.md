@@ -152,6 +152,12 @@ clip = retrieval.load("siglip2-b16-256-text")  # CLIP / SigLIP 2: image and text
 clip.zero_shot("photo.jpg", ["a dog", "a cat"])  # [2] probabilities (SigLIP 2: one sigmoid per label)
 clip.search("a red car", torch.stack([clip(p).descriptor for p in paths]), k=5)  # (scores, index) of the best images
 
+bio = retrieval.load("bioclip-2-text")  # or "bioclip-text" for the smaller image and text towers
+taxa = ["Vulpes vulpes", "Canis lupus", "Lynx lynx"]
+prob = bio.zero_shot("wildlife.jpg", taxa)  # relative to the candidates you supply
+names = bio.encode_text([f"a photo of a {name}." for name in taxa])
+similarity = bio.encode_image("wildlife.jpg") @ names.T  # cosine similarities before softmax
+
 cam = calibration.load("geocalib-pinhole")(image)  # one photo: no checkerboard, no EXIF
 cam.intrinsics, cam.roll, cam.pitch, cam.vfov  # [3, 3] (pixels of the input), radians
 ```

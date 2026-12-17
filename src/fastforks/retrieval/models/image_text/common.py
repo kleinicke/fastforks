@@ -27,6 +27,7 @@ class Params:
         size: Network input side.
         context: Text context length.
         dim: Embedding size.
+        open_clip: Use the OpenCLIP file layout, GELU and torchvision centre crop.
     """
 
     arch: str
@@ -34,6 +35,12 @@ class Params:
     size: int
     context: int
     dim: int
+    open_clip: bool
+
+
+def crop_start(extra: int, *, open_clip: bool) -> int:
+    """Centre crop offset. torchvision rounds halves to even, transformers uses the floor."""
+    return round(extra / 2) if open_clip else extra // 2
 
 
 class Texts:
