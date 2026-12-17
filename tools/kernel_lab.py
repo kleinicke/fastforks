@@ -44,8 +44,8 @@ import torch
 import torch.nn.functional as F
 
 import fastforks
-import fastforks.depth.models.depth_anything_v2.fused as da2_fused
 import fastforks.kernels.dpt_fused as dpt
+import fastforks.shared.depth_anything_v2.fused as da2_fused
 from fastforks.kernels.dpt_fused import ACT_GELU, ACT_GELU_TANH, DptFused
 from fastforks.kernels.fastbb import FLASH_VARIANTS, Flash64
 

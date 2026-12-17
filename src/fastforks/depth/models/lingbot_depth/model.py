@@ -27,12 +27,12 @@ from fastforks._core.half import half_weights
 from fastforks._core.patch import override
 from fastforks._core.preprocess import IMAGENET_MEAN, IMAGENET_STD
 from fastforks.depth._runner import Forward, Runner
-from fastforks.depth.models.depth_anything_v2.fused import FusedViT
 from fastforks.depth.models.moge.model import _FusedStack, _rep_conv, grid, neck_inputs, uv_tables, view_plane_uv
 from fastforks.depth.models.moge.net import PATCH
 from fastforks.kernels.dpt_fused import load as load_dpt_fused
 from fastforks.shared import mlx_wrap
 from fastforks.shared.depth_anything_v2 import fold_layer_scale
+from fastforks.shared.depth_anything_v2.fused import FusedViT
 
 from .net import LingBotDepthNet
 from .params import Params

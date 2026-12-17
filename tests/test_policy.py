@@ -72,27 +72,9 @@ DYNAMIC = {
 }
 # Known violations of three rules on main, open in the depth / features workstreams. Exempt per file (and per name),
 # so the rules stay active for every other file of these tasks; remove an entry when its file is fixed.
-# DPT conversions shared from the DAv2 `fused` module (should move to shared/):
-CROSS_FAMILY_IMPORTS: dict[str, str | tuple[str, ...]] = {
-    f"depth/models/{family}/{file}.py": "fastforks.depth.models.depth_anything_v2.fused"
-    for family, file in (
-        ("depth_anything_3", "model"),
-        ("depth_pro", "model"),
-        ("moge", "model"),
-        ("unik3d", "model"),
-        ("prompt_depth_anything", "fused"),
-        ("any2full", "model"),
-        ("omni_dc", "model"),
-        ("video_depth_anything", "model"),
-    )
-}
 # LingBot-Depth reuses MoGe's neck / heads and its kernels-mode helpers (upstream builds on MoGe's modules):
-CROSS_FAMILY_IMPORTS |= {
-    f"depth/models/lingbot_depth/{file}.py": (
-        "fastforks.depth.models.moge",
-        "fastforks.depth.models.depth_anything_v2.fused",
-    )
-    for file in ("model", "net")
+CROSS_FAMILY_IMPORTS: dict[str, str | tuple[str, ...]] = {
+    f"depth/models/lingbot_depth/{file}.py": "fastforks.depth.models.moge" for file in ("model", "net")
 }
 # LingBot-Map is VGGT's code with a streaming aggregator: it reuses VGGT's modules and fast path.
 CROSS_FAMILY_IMPORTS |= {

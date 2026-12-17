@@ -215,10 +215,10 @@ class Portable(Runner):
 
 
 # ------------------------------------------------------------------------------------------------ kernels
-from fastforks.depth.models.depth_anything_v2.fused import FusedViT  # noqa: E402 - the dpt_fused ViT
-from fastforks.kernels.dpt_fused import ACT_GELU, DptFused  # noqa: E402
+from fastforks.kernels.dpt_fused import ACT_GELU, DptFused, shuffle_weights  # noqa: E402
 from fastforks.kernels.dpt_fused import load as load_dpt_fused  # noqa: E402
 from fastforks.kernels.fastbb import Flash64  # noqa: E402
+from fastforks.shared.depth_anything_v2.fused import FusedViT  # noqa: E402 - the dpt_fused ViT
 
 SLOPE = 0.01  # nn.LeakyReLU default
 
@@ -342,12 +342,7 @@ class Kernels(Runner):
             ws = [_w(blk.q), _w(blk.kv), _w(blk.out), _w(m.proj1), _b(m.proj1), _w(m.proj2), _b(m.proj2)]
             self.prompts.append((*norms, *(t.to(dev) for t in ws)))
         self.latents = (_w(rm.to_latents).to(dev), _b(rm.to_latents).to(dev))
-        self.pf = []
-        for pf in rm.process_features:
-            s = pf.stride[0]
-            w = pf.weight.detach().half()  # [Cin, Cout, s, s] -> rows (a, b, cout)
-            wg = w.permute(2, 3, 1, 0).reshape(s * s * w.shape[1], w.shape[0]).contiguous().to(dev)
-            self.pf.append((s, wg, pf.bias.detach().half().repeat(s * s).to(dev)))
+        self.pf = [shuffle_weights(pf, dev) for pf in rm.process_features]
         self.ups = []
         for u in rm.ups:
             rcus = [tuple(t.to(dev) for t in (*_conv_w(r.conv1), *_conv_w(r.conv2, r.gamma))) for r in u.convs]
@@ -399,7 +394,7 @@ class Kernels(Runner):
         del toks, feats, emb
         z = k.gemm(cond.pop(0), *self.latents).view(b, h, w, -1)
         for i, (rcus, wu, bu) in enumerate(self.ups):
-            s, wg, bg = self.pf[i]
+            wg, bg, s = self.pf[i]
             if s == 1:
                 k.gemm(cond.pop(0), wg, bg, res=z, out=z)
             else:

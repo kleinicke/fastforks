@@ -31,9 +31,9 @@ from fastforks._core.runner import host
 from fastforks._core.tracing import in_onnx_export
 from fastforks._core.upload import device_tensor
 from fastforks.depth._runner import Forward, Runner, scale
-from fastforks.depth.models.depth_anything_v2.fused import FusedHead
 from fastforks.shared import mlx_wrap
 from fastforks.shared.depth_anything_v2 import DINOv2, fold_layer_scale, use_fast_vit, use_sdpa_attention
+from fastforks.shared.depth_anything_v2.fused import FusedHead
 
 from .net.dpt_temporal import DPTHeadTemporal
 from .net.motion_module.attention import GEGLU, FeedForward
@@ -55,6 +55,8 @@ if TYPE_CHECKING:
     from fastforks.depth._api import Clip
     from fastforks.depth._runner import Context
     from fastforks.kernels.dpt_fused import DptFused
+
+    from .net.motion_module.motion_module import TemporalModule, TemporalTransformerBlock
 
 DECODE_BATCH = 4  # fixed: the upstream head's decoder micro-batch size
 _OUTPUT_BATCH = 2  # fixed: bound the eager full-resolution output convolution workspace
@@ -349,37 +351,39 @@ class _FrameMotion:
     def __init__(self, module: nn.Module, k: DptFused, acc32: bool) -> None:  # noqa: FBT001 - one flag
         from fastforks.kernels import frame_attn  # noqa: PLC0415 - gated lib
 
-        tt = module.temporal_transformer
-        (blk,) = tt.transformer_blocks
+        tt = cast("TemporalModule", module).temporal_transformer
+        (blk,) = cast("list[TemporalTransformerBlock]", list(tt.transformer_blocks))
         self.k, self.fa, self.acc32 = k, frame_attn, acc32
         self.gn = (tt.norm.num_groups, tt.norm.weight, tt.norm.bias, tt.norm.eps)
         self.proj_in, self.proj_out = (tt.proj_in.weight, tt.proj_in.bias), (tt.proj_out.weight, tt.proj_out.bias)
-        self.attn = [
-            (
-                (n.weight, n.bias, n.eps),
-                a.pos_encoder.pe[0].to(torch.float16).contiguous(),
-                torch.cat([a.to_q.weight, a.to_k.weight, a.to_v.weight]).contiguous(),
-                (a.to_out[0].weight, a.to_out[0].bias),
-                a.heads,
-                a.scale,
-            )
-            for a, n in zip(blk.attention_blocks, blk.norms, strict=True)
-        ]
+        attention = cast("list[TemporalAttention]", list(blk.attention_blocks))
+        norms = cast("list[nn.LayerNorm]", list(blk.norms))
+        self.attn = []
+        for a, n in zip(attention, norms, strict=True):
+            if a.pos_encoder is None:
+                msg = "Frame attention requires an absolute position table"
+                raise ValueError(msg)
+            pe = cast("torch.Tensor", a.pos_encoder.pe)[0].to(torch.float16).contiguous()
+            qkv = torch.cat([a.to_q.weight, a.to_k.weight, a.to_v.weight]).contiguous()
+            out = cast("nn.Linear", a.to_out[0])
+            self.attn.append(((n.weight, n.bias, n.eps), pe, qkv, (out.weight, out.bias), a.heads, a.scale))
         self.ff_norm = (blk.ff_norm.weight, blk.ff_norm.bias, blk.ff_norm.eps)
-        self.ff1 = (blk.ff.net[0].proj.weight, blk.ff.net[0].proj.bias)
-        self.ff2 = (blk.ff.net[2].weight, blk.ff.net[2].bias)
+        ff1 = cast("GEGLU", blk.ff.net[0]).proj
+        ff2 = cast("nn.Linear", blk.ff.net[2])
+        self.ff1 = (ff1.weight, ff1.bias)
+        self.ff2 = (ff2.weight, ff2.bias)
         # GEGLU projection chunks of half the L2 (>= 16 MB): the fa_geglu and ff2 reads mostly hit L2
         # (RTX 5060 Ti, 32 MB L2: 64 -> 16 MB chunks = -0.9 ms per 32-frame window, results/kgap_trt/vda3)
-        l2 = torch.cuda.get_device_properties(module.temporal_transformer.proj_in.weight.device).L2_cache_size
+        l2 = torch.cuda.get_device_properties(tt.proj_in.weight.device).L2_cache_size
         self.ff_chunk = min(_TEMPORAL_CHUNK_BYTES, max(16 << 20, l2 // 2))
 
     @staticmethod
     def supported(module: nn.Module) -> bool:
         """Whether `module` has the structure this path computes (else the module runs)."""
-        tt = module.temporal_transformer
+        tt = cast("TemporalModule", module).temporal_transformer
         if len(tt.transformer_blocks) != 1:
             return False
-        blk = tt.transformer_blocks[0]
+        blk = cast("TemporalTransformerBlock", tt.transformer_blocks[0])
         return all(
             a.pos_encoder is not None
             and a.group_norm is None
@@ -387,7 +391,7 @@ class _FrameMotion:
             and a.to_k.bias is None
             and a.to_v.bias is None
             and isinstance(a.to_out[0], nn.Linear)
-            for a in blk.attention_blocks
+            for a in cast("list[TemporalAttention]", list(blk.attention_blocks))
         ) and isinstance(blk.ff.net[0], GEGLU)
 
     def __call__(self, x: torch.Tensor) -> torch.Tensor:

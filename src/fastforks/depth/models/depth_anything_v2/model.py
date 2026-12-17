@@ -188,8 +188,7 @@ class Kernels(Runner):
     def __init__(self, ctx: Context) -> None:
         """Build the network on the CPU, convert it, move it to the device."""
         from fastforks.kernels.dpt_fused import load as load_dpt_fused  # noqa: PLC0415 - torch runners only
-
-        from .fused import FusedHead, FusedViT  # noqa: PLC0415
+        from fastforks.shared.depth_anything_v2.fused import FusedHead, FusedViT  # noqa: PLC0415
 
         super().__init__(ctx)
         net = _cpu_net(ctx)

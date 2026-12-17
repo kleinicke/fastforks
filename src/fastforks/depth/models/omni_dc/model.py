@@ -22,7 +22,6 @@ from fastforks._core.preprocess import IMAGENET_MEAN
 from fastforks._core.tracing import in_onnx_export
 from fastforks._core.upload import device_tensor
 from fastforks.depth._runner import Forward, Runner, scale
-from fastforks.depth.models.depth_anything_v2.fused import FusedHead, FusedViT
 from fastforks.kernels import omni_cg
 from fastforks.kernels.dpt_fused import load as load_dpt_fused
 from fastforks.shared import mlx_wrap
@@ -34,6 +33,7 @@ from fastforks.shared.cuda_graphs import (
     graph_replay_allowed,
 )
 from fastforks.shared.depth_anything_v2 import fold_layer_scale, sdpa_attention
+from fastforks.shared.depth_anything_v2.fused import FusedHead, FusedViT
 
 from .net import (
     MULTIPLE,

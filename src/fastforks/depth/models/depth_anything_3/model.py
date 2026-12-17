@@ -782,16 +782,16 @@ class Kernels(Runner):
 
 
 # after the portable part: kernels-only dependencies
-from fastforks.depth.models.depth_anything_v2.fused import (  # noqa: E402 - shared DPT conversions
-    _conv,
-    _linear_1x1,
-    _resize,
-)
 from fastforks.kernels import dpt_resize, rope_affine, vit_gemm  # noqa: E402
 from fastforks.kernels.dpt_fused import ACT_RELU, DptFused  # noqa: E402
 from fastforks.kernels.dpt_fused import load as load_dpt_fused  # noqa: E402
 from fastforks.kernels.fastbb import Flash64  # noqa: E402
 from fastforks.shared.depth_anything_v2 import flash_attention, fp16_accumulate  # noqa: E402
+from fastforks.shared.depth_anything_v2.fused import (  # noqa: E402 - shared DPT conversions
+    _conv,
+    _linear_1x1,
+    _resize,
+)
 
 RUNNERS = {
     "portable": Portable,

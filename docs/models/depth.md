@@ -1579,8 +1579,8 @@ CPU, float32: max |diff| <= 1.3e-05 vs the original. GPU, float16 (the default),
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `video-depth-anything-s` | 0.00036 / 0.00129 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120` |
-| `video-depth-anything-metric-s` | 0.00224 / 0.00323 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120` |
+| `video-depth-anything-s` | 0.00036 / 0.00127 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `frame_attn@3b0f15a16682:sm_120` |
+| `video-depth-anything-metric-s` | 0.00224 / 0.00322 | RTX 5060 Ti, torch 2.14.1+cu130 | `dpt_fused@48e0065bb7cf:sm_120`, `fastbb@7d058322634d:sm_120`, `frame_attn@3b0f15a16682:sm_120` |
 
 ### Limitations
 

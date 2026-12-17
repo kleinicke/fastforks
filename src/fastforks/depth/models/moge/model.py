@@ -365,15 +365,15 @@ class Portable(Runner):
 # kernels-only dependencies (after the portable part)
 from fastforks._core.errors import KernelUnavailableError  # noqa: E402
 from fastforks._core.preprocess import IMAGENET_MEAN, IMAGENET_STD  # noqa: E402
-from fastforks.depth.models.depth_anything_v2.fused import (  # noqa: E402 - shared DPT conversions
-    FusedViT,
-    _linear_1x1,
-    _resize,
-)
 from fastforks.kernels import pad_conv  # noqa: E402
 from fastforks.kernels.dpt_fused import ACT_RELU, DptFused  # noqa: E402
 from fastforks.kernels.dpt_fused import load as load_dpt_fused  # noqa: E402
 from fastforks.shared.depth_anything_v2.fast_vit import _flash  # noqa: E402
+from fastforks.shared.depth_anything_v2.fused import (  # noqa: E402 - shared DPT conversions
+    FusedViT,
+    _linear_1x1,
+    _resize,
+)
 
 
 def _pad(x: torch.Tensor, *, relu: bool) -> torch.Tensor:

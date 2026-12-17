@@ -565,13 +565,13 @@ class Kernels(Runner):
 _MEAN = (0.5, 0.5, 0.5)  # fixed: upstream Normalize([0.5] * 3, [0.5] * 3) (mean = std)
 
 # after the portable part: kernels-only dependencies
-from fastforks.depth.models.depth_anything_v2.fused import (  # noqa: E402 - shared conversions
+from fastforks.kernels.dpt_fused import ACT_GELU, ACT_NONE, ACT_RELU, DptFused  # noqa: E402
+from fastforks.kernels.dpt_fused import load as load_dpt_fused  # noqa: E402
+from fastforks.shared.depth_anything_v2.fused import (  # noqa: E402 - shared conversions
     FusedViT,
     _conv,
     _linear_1x1,
 )
-from fastforks.kernels.dpt_fused import ACT_GELU, ACT_NONE, ACT_RELU, DptFused  # noqa: E402
-from fastforks.kernels.dpt_fused import load as load_dpt_fused  # noqa: E402
 
 RUNNERS = {"portable": Portable, "kernels": Kernels}  # the MLX runner is `mlx.py` (NumPy, torch-free)
 

@@ -17,8 +17,8 @@ import torch.nn.functional as F
 from torch import nn
 
 from fastforks._core.upload import device_tensor
-from fastforks.depth.models.depth_anything_v2.fused import FusedHead, FusedViT, _Conv, _conv
 from fastforks.kernels.dpt_fused import ACT_RELU, DptFused
+from fastforks.shared.depth_anything_v2.fused import FusedHead, FusedViT, _Conv, _conv
 
 __all__ = ["FusedViT", "PromptFusedHead"]
 

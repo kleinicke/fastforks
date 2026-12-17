@@ -24,7 +24,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from fastforks._core.preprocess import IMAGENET_MEAN, IMAGENET_STD
-from fastforks.kernels.dpt_fused import ACT_RELU, DptFused
+from fastforks.kernels.dpt_fused import ACT_RELU, DptFused, shuffle_weights
 from fastforks.shared.depth_anything_v2.fast_vit import POS_SIZES, FastViT, _flash
 
 if TYPE_CHECKING:
@@ -99,7 +99,7 @@ class FusedViT(FastViT):
         wp = torch.zeros(c, self.kp, dtype=torch.float16)
         wp[:, :kin] = conv.weight.detach().reshape(c, kin)
         self.k = k
-        self.gelu = k.gelu if gelu is None else gelu
+        self.gelu: int = k.gelu if gelu is None else gelu
         self.w_patch = wp.to(device)
         self.b_patch = conv.bias.detach().half().to(device)
         self.gammas = [tuple(g.to(device) if g is not None else None for g in gs) for gs in gammas]
@@ -202,14 +202,7 @@ def _resize(r: nn.Module, device: torch.device) -> tuple | None:
     if isinstance(r, nn.Identity):
         return None
     if isinstance(r, nn.ConvTranspose2d):
-        s = r.stride[0]
-        if r.kernel_size != (s, s) or r.stride != (s, s) or r.padding != (0, 0) or r.groups != 1:
-            msg = f"dpt_fused head: deconvolution {r} is not kernel == stride"
-            raise ValueError(msg)
-        w = r.weight.detach().half()  # [Cin, Cout, s, s] -> rows (a, b, cout)
-        wg = w.permute(2, 3, 1, 0).reshape(s * s * w.shape[1], w.shape[0]).contiguous().to(device)
-        bg = r.bias.detach().half().repeat(s * s).to(device) if r.bias is not None else None
-        return ("deconv", wg, bg, s)
+        return ("deconv", *shuffle_weights(r, device))
     return ("conv", *_conv(r, device))
 
 
