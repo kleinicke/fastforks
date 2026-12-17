@@ -221,8 +221,10 @@ class FastViT:
             return self._fused(self.fused, blk, x)
         qkv = self._project_qkv(a.qkv, blk.norm1(x)).view(b, n, 3, h, c // h)
         o = F.linear(self.attend(qkv, (c // h) ** -0.5), a.proj.weight, a.proj.bias)
+        del qkv
         g1 = getattr(blk.ls1, "gamma", None)
         x = torch.addcmul(x, o, g1) if g1 is not None else x + o
+        del o
         if isinstance(m, SwiGLUFFN):  # silu(x1) * x2 of the packed w12 output in the GEMM epilogue
             o = F.linear(self._swiglu(blk.norm2(x), m), m.w3.weight, m.w3.bias)
         else:
@@ -251,11 +253,13 @@ class FastViT:
         h = a.num_heads
         qkv = k.gemm(blk.norm1(x), a.qkv.weight, a.qkv.bias).view(b, n, 3, h, c // h)
         x = k.gemm(self.attend(qkv, (c // h) ** -0.5), a.proj.weight, a.proj.bias, scale=self._scale(blk.ls1), res=x)
+        del qkv  # Release the packed attention projection before allocating the wider MLP output.
         y = blk.norm2(x)
         if isinstance(m, SwiGLUFFN):
             hid, out = self._swiglu(y, m), m.w3
         else:
             hid, out = k.gemm(y, m.fc1.weight, m.fc1.bias, act=k.gelu if self.gelu is None else self.gelu), m.fc2
+        del y
         g2 = self._scale(blk.ls2)
         if out.in_features >= DEEP_K and g2 is not None:
             return x.addcmul_(F.linear(hid, out.weight, out.bias), blk.ls2.gamma)
