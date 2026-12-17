@@ -50,6 +50,7 @@ EXPECTED: dict[str, tuple[int, int, dict[str, int]]] = {
             "DinoVisionTransformer.get_intermediate_layers": 1,
             "InstanceNorm2d.forward": 2,
             "KernelsWindowAttention.attn": 10,
+            "LN16.forward": 147,
             "MemEffAttention.forward": 24,
             "ResidualBlock.forward": 6,
         },
@@ -100,10 +101,10 @@ EXPECTED: dict[str, tuple[int, int, dict[str, int]]] = {
             "ResidualBlock.forward": 6,
         },
     ),
-    "depth-anything-v2-s@1": (209, 26, {}),
+    "depth-anything-v2-s@1": (209, 26, {"LayerNorm.forward": 25}),
     "depth-pro@1": (1249, 150, {}),
-    "distill-any-depth-s@1": (209, 26, {}),  # the family smallest since 2026-11-10; same structure as DAv2-S
-    "dinov2-vits14@1": (211, 26, {}),
+    "distill-any-depth-s@1": (209, 26, {"LayerNorm.forward": 25}),
+    "dinov2-vits14@1": (211, 26, {"LayerNorm.forward": 25}),
     "dinov3-convnext-tiny@1": (
         0,
         0,
@@ -297,6 +298,7 @@ EXPECTED: dict[str, tuple[int, int, dict[str, int]]] = {
             "Backbone.forward": 1,
             "InstanceNorm2d.forward": 2,
             "KernelsWindowAttention.attn": 10,
+            "LN16.forward": 38,
             "ResidualBlock.forward": 6,
         },
     ),
@@ -469,4 +471,8 @@ def test_kernels_passes_convert_as_before(ref):
         model = load_and_call(ref)
     except (WeightsDownloadError, KernelUnavailableError) as e:  # weights or kernel binaries not local (offline)
         pytest.skip(f"{ref}: not available locally: {e}")
-    assert structure(model) == EXPECTED[ref]
+    expected = EXPECTED[ref]
+    if ref == "dinov3-vits16@1" and "torch_ln" in model.card.kernel_libs_on(torch.device("cuda")):
+        # Only measured targets use torch_ln. Two normalizations per block and one after the last block.
+        expected = (125, 0, {"LayerNorm.forward": 25})
+    assert structure(model) == expected

@@ -76,3 +76,28 @@ def test_patch_takes_plain_last_dim_layer_norms() -> None:
     assert type(net[2]) is Sub
     assert type(net[3]) is torch.nn.LayerNorm
     assert all(torch.equal(m(x), w) for m, w in zip((net, other), want, strict=True))  # CPU: the reference path
+
+
+@pytest.mark.gpu
+def test_dense_grid_dispatch_reads_each_layers_affine(monkeypatch: pytest.MonkeyPatch) -> None:
+    layers = torch.nn.ModuleList([torch.nn.LayerNorm(64, eps=eps) for eps in (1e-5, 1e-3)]).cuda().half()
+    x = torch.randn(2, 257, 64, device="cuda", dtype=torch.float16)
+    with torch.no_grad():
+        layers[1].bias.fill_(0.25)
+    assert torch_ln.dense_grid_forward(layers[0], x) is torch.nn.LayerNorm.forward
+    assert torch_ln.patch(layers) == 2
+    monkeypatch.setattr(torch_ln, "_eager_limit", lambda _device: x.numel())
+    eager = torch_ln.dense_grid_forward(layers[0], x)
+    assert eager is torch_ln._dense_native
+    try:
+        torch_ln.load(x.device)
+    except KernelUnavailableError:
+        pytest.skip("torch_ln binary not built")
+    monkeypatch.setattr(torch_ln, "_eager_limit", lambda _device: 0)
+    kernel = torch_ln.dense_grid_forward(layers[0], x)
+    assert kernel is torch_ln._dense_kernel
+    for layer in layers:
+        want = torch_ln.reference(x, layer.weight, layer.bias, layer.eps)
+        assert torch.equal(eager(layer, x), want)
+        assert torch.equal(kernel(layer, x), want)
+    assert torch_ln.dense_grid_forward(layers[0], x[:, :-1]) is torch_ln._forward

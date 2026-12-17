@@ -329,7 +329,7 @@ _CLIP_L14_LAION2B_KERNELS = (
     "torch_ln@14774effda82:sm_120",
     "torch_resize@2f05612ec626:sm_120",
 )
-_DINOV2_VITL14_REG_MEASURED_KERNELS = (
+_DINO_VIT_KERNELS = (
     "dpt_fused@48e0065bb7cf:sm_120",
     "fastbb@7d058322634d:sm_120",
     "torch_ln@14774effda82:sm_120",
@@ -343,12 +343,6 @@ _VIT_BASE_PATCH16_224_AUGREG2_IN21K_FT_IN1K_KERNELS = (
     "fvm_mb@720dd3f29bf7:sm_120",
     "fvm_r3@f54eb890e23c:sm_120",
     "torch_resize@2f05612ec626:sm_120",
-)
-_DINOV3_VITL16_KERNELS = (
-    "dpt_fused@48e0065bb7cf:sm_120",
-    "fastbb@7d058322634d:sm_120",
-    "torch_resize@2f05612ec626:sm_120",
-    "vit_gemm@e24d9aff88e4:sm_120",
 )
 
 
@@ -619,18 +613,19 @@ APPROVED: dict[MeasuredKey, tuple[_Profile, ...]] = {
         "stereo-pair",
         (("f32-bchw-contiguous", (1, 3, 384, 640)), ("f32-bchw-contiguous", (1, 3, 384, 640))),
     ): _profiles(_CRESTEREO_ETH3D, _TORCH_214_NATIVE),
+    # Remeasured with torch_ln on 2026-12-17. All six 224-square profiles matched eager outputs.
     ("dinov3-vits16@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
-        (_DINOV3_VITL16_KERNELS, ("4610ad75edef83e75afdebf162d148dc628045ea6cbb83d67d4708c709c4f91d",)),
+        (_DINO_VIT_KERNELS, ("4610ad75edef83e75afdebf162d148dc628045ea6cbb83d67d4708c709c4f91d",)),
         _TORCH_214_NATIVE,
         _TORCH_214_ASYNC,
     ),
     ("dinov3-vitb16@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
-        (_DINOV3_VITL16_KERNELS, ("9a21ac3df0c63839d62612dda6f454d816c25611cc7a52966ed5a5a94921dc8b",)),
+        (_DINO_VIT_KERNELS, ("9a21ac3df0c63839d62612dda6f454d816c25611cc7a52966ed5a5a94921dc8b",)),
         _TORCH_214_NATIVE,
         _TORCH_214_ASYNC,
     ),
     ("dinov3-vitl16@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
-        (_DINOV3_VITL16_KERNELS, ("dcb2e45127cccbf1601e5f42fef165eea275c8e5213197e8dcf3f48822718179",)),
+        (_DINO_VIT_KERNELS, ("dcb2e45127cccbf1601e5f42fef165eea275c8e5213197e8dcf3f48822718179",)),
         _TORCH_214_NATIVE,
         _TORCH_214_ASYNC,
     ),
@@ -1705,32 +1700,32 @@ APPROVED: dict[MeasuredKey, tuple[_Profile, ...]] = {
         (_FVM_KERNELS, ("7f5810bc96def8f7552d5b7e68d53c4786f81167d28291b21c0d90e1fca14934",)), _TORCH_214_NATIVE
     ),
     ("dinov2-vits14@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
-        (_DINOV2_VITL14_REG_MEASURED_KERNELS, ("b938bf1bc15cd2ec0feacfe3a1bb553fe8ea9ca46a7e1d8d00217f29aef60cd9",)),
+        (_DINO_VIT_KERNELS, ("b938bf1bc15cd2ec0feacfe3a1bb553fe8ea9ca46a7e1d8d00217f29aef60cd9",)),
         _TORCH_214_NATIVE,
         _TORCH_214_ASYNC,
     ),
     ("dinov2-vits14-reg@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
-        (_DINOV2_VITL14_REG_MEASURED_KERNELS, ("f433177089a681826f849f194ece3bb48f4d63fb38d32fc837e3dc7a4e5641fb",)),
+        (_DINO_VIT_KERNELS, ("f433177089a681826f849f194ece3bb48f4d63fb38d32fc837e3dc7a4e5641fb",)),
         _TORCH_214_NATIVE,
         _TORCH_214_ASYNC,
     ),
     ("dinov2-vitb14@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
-        (_DINOV2_VITL14_REG_MEASURED_KERNELS, ("0b8b82f85de91b424aded121c7e1dcc2b7bc6d0adeea651bf73a13307fad8c73",)),
+        (_DINO_VIT_KERNELS, ("0b8b82f85de91b424aded121c7e1dcc2b7bc6d0adeea651bf73a13307fad8c73",)),
         _TORCH_214_NATIVE,
         _TORCH_214_ASYNC,
     ),
     ("dinov2-vitb14-reg@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
-        (_DINOV2_VITL14_REG_MEASURED_KERNELS, ("73182a088cf94833c94b1666d1c99e02fe87e2007bff57b564fb6206e25dba71",)),
+        (_DINO_VIT_KERNELS, ("73182a088cf94833c94b1666d1c99e02fe87e2007bff57b564fb6206e25dba71",)),
         _TORCH_214_NATIVE,
         _TORCH_214_ASYNC,
     ),
     ("dinov2-vitl14@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
-        (_DINOV2_VITL14_REG_MEASURED_KERNELS, ("d5383ea8f4877b2472eb973e0fd72d557c7da5d3611bd527ceeb1d7162cbf428",)),
+        (_DINO_VIT_KERNELS, ("d5383ea8f4877b2472eb973e0fd72d557c7da5d3611bd527ceeb1d7162cbf428",)),
         _TORCH_214_NATIVE,
         _TORCH_214_ASYNC,
     ),
     ("dinov2-vitl14-reg@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
-        (_DINOV2_VITL14_REG_MEASURED_KERNELS, ("36e4deffbaef061a2576705b0c36f93621e2ae20bf6274694821b0b492551b51",)),
+        (_DINO_VIT_KERNELS, ("36e4deffbaef061a2576705b0c36f93621e2ae20bf6274694821b0b492551b51",)),
         _TORCH_214_NATIVE,
         _TORCH_214_ASYNC,
     ),

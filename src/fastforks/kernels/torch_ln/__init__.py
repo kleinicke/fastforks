@@ -7,6 +7,7 @@ same bits) and reads the row once.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from functools import cache
 from pathlib import Path
 from typing import cast
@@ -66,14 +67,18 @@ def _eager_limit(device: torch.device) -> int:
     return 384 * 1024 if torch.cuda.get_device_capability(device) == (12, 0) else 0
 
 
-def norm(x: torch.Tensor, weight: torch.Tensor | None, bias: torch.Tensor | None, eps: float) -> torch.Tensor:
-    """Last-dimension LayerNorm. Use PyTorch directly for short eager inputs on measured devices."""
-    if (
+def _short_eager(x: torch.Tensor) -> bool:
+    return (
         x.is_cuda
         and x.numel() <= _eager_limit(x.device)
         and not torch.is_autocast_enabled()  # native LayerNorm can promote fp16 to fp32
         and not torch.cuda.is_current_stream_capturing()
-    ):
+    )
+
+
+def norm(x: torch.Tensor, weight: torch.Tensor | None, bias: torch.Tensor | None, eps: float) -> torch.Tensor:
+    """Last-dimension LayerNorm. Use PyTorch directly for short eager inputs on measured devices."""
+    if _short_eager(x):
         return reference(x, weight, bias, eps)
     if supported(x, weight, bias):
         return layer_norm(x, cast("torch.Tensor", weight), cast("torch.Tensor", bias), eps)
@@ -83,6 +88,31 @@ def norm(x: torch.Tensor, weight: torch.Tensor | None, bias: torch.Tensor | None
 def _forward(mod: nn.LayerNorm, x: torch.Tensor) -> torch.Tensor:
     """`nn.LayerNorm.forward` over the last dim through `norm`."""
     return norm(x, mod.weight, mod.bias, mod.eps)
+
+
+GridNorm = Callable[[nn.LayerNorm, torch.Tensor], torch.Tensor]
+
+
+def _dense_kernel(mod: nn.LayerNorm, x: torch.Tensor) -> torch.Tensor:
+    return layer_norm(x, mod.weight, mod.bias, mod.eps)
+
+
+def _dense_native(mod: nn.LayerNorm, x: torch.Tensor) -> torch.Tensor:
+    return torch.layer_norm(x, mod.normalized_shape, mod.weight, mod.bias, mod.eps)
+
+
+def dense_grid_forward(mod: nn.LayerNorm, x: torch.Tensor) -> GridNorm:
+    """Choose one unbound forward for a homogeneous stack of plain affine LayerNorms.
+
+    All layers must have the same dispatch, dtype, device and width. Inputs and parameters must stay
+    contiguous and 8-byte aligned throughout. Read the actual weights each time, also for streamed blocks.
+    """
+    forward = type(mod).forward
+    if forward is not _forward:
+        return forward
+    if _short_eager(x):
+        return _dense_native
+    return _dense_kernel if supported(x, mod.weight, mod.bias) else forward
 
 
 def _plain(cls: type, mod: nn.Module) -> bool:

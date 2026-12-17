@@ -15,7 +15,7 @@ import torch
 
 from fastforks._core.errors import BackendUnavailableError, OptionsError
 from fastforks.features._runner import Forward, Runner
-from fastforks.kernels import vit_gemm
+from fastforks.kernels import torch_ln, vit_gemm
 from fastforks.kernels.dpt_fused import DEEP_K, DptFused
 from fastforks.kernels.fastbb import Flash64
 from fastforks.kernels.fastbb import load as load_kernels
@@ -179,7 +179,8 @@ class Kernels(Runner):
     with LayerScale and the residual, up + bias + GELU, down + bias with LayerScale and the residual added in place
     (ViT-H+: one gate / up GEMM whose epilogue writes the SwiGLU product (`vit_gemm`); `DEEP_K` down GEMMs: cuBLAS +
     `addcmul_`). The patch embedding is a GEMM on the unfolded patches.
-    LayerNorm runs in PyTorch fp16; stream scale 8 for ViT-B / L / H+. Outputs float32.
+    LayerNorm uses the same fp16 arithmetic across a token grid, with a single-read kernel on measured targets.
+    Stream scale 8 for ViT-B / L / H+. Outputs float32.
 
     Small calls (`_GRAPH_WORK`) replay a CUDA graph per input shape and layer set, captured on the shape's second
     call (outputs up to `_GRAPH_BYTES / _GRAPHS`); the model keeps up to `_GRAPHS` of them (see `_GRAPH_STALE`) until
@@ -227,18 +228,18 @@ class Kernels(Runner):
             self._rope[h, w] = torch.stack((cos[:, : HEAD_DIM // 2], sin[:, : HEAD_DIM // 2]), 1).contiguous()
         return self._rope[h, w]
 
-    def _block(self, blk: _Layer, x: torch.Tensor, i: int, cs: torch.Tensor) -> torch.Tensor:
+    def _block(self, blk: _Layer, x: torch.Tensor, i: int, cs: torch.Tensor, norm: torch_ln.GridNorm) -> torch.Tensor:
         """`x` is read, not written (a kept hidden state); the MLP residual is added in place on the new stream."""
         b, n, _ = x.shape
         k, a, m = self.k, blk.attention, blk.mlp
         s1, s2 = self.scales[i]
         w, bias = cast("torch.Tensor", a.qkv_rope_weight), cast("torch.Tensor", a.qkv_rope_bias)
         rope = (cs, n, n - cs.shape[0], HEAD_DIM**-0.5)
-        qkv = self.vit.gemm(blk.norm1(x), w, bias, rope=rope).view(b, n, 3, self.cfg.num_heads, HEAD_DIM)
+        qkv = self.vit.gemm(norm(blk.norm1, x), w, bias, rope=rope).view(b, n, 3, self.cfg.num_heads, HEAD_DIM)
         o = _flash(qkv, 1.0, self.attn)
         x = k.gemm(o, a.o_proj.weight, a.o_proj.bias, scale=s1, res=x)
         del qkv, o  # release attention buffers before the larger MLP allocations
-        y = blk.norm2(x)
+        y = norm(blk.norm2, x)
         if self.cfg.gated:  # SwiGLU (ViT-H+): one gate / up GEMM writes silu(gate) * up
             w, bias = cast("torch.Tensor", m.gate_up_swiglu_weight), cast("torch.Tensor", m.gate_up_swiglu_bias)
             out = None
@@ -269,12 +270,14 @@ class Kernels(Runner):
         if cs is None:
             cs = self._rope_table(image.shape[-2] // PATCH, image.shape[-1] // PATCH, image.device)
         t = self._tokens(image)
+        # Token and residual outputs are dense. Both the upload arena and streamed blocks align every weight.
+        norm = torch_ln.dense_grid_forward(net.norm, t)
         hs = [t] if 0 in layers else []
         for i, blk in enumerate(net.layer):
-            t = blk(t, self._block, i, cs)
+            t = blk(t, self._block, i, cs, norm)
             if i + 1 in layers:
                 hs.append(t)
-        return [net.norm(t), *hs]
+        return [norm(net.norm, t), *hs]
 
     def release_graphs(self) -> None:
         """Drop every CUDA graph and free its memory pool on the device (`torch.cuda.empty_cache`)."""

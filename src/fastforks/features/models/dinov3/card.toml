@@ -47,8 +47,8 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["fastbb", "dpt_fused", "vit_gemm", "torch_resize"]
-kernel_targets = { torch_resize = ["linux:sm_120"] }
+kernels = ["fastbb", "dpt_fused", "vit_gemm", "torch_ln", "torch_resize"]
+kernel_targets = { torch_ln = ["linux:sm_120"], torch_resize = ["linux:sm_120"] }
 
 [[papers]]
 title = "DINOv3"
