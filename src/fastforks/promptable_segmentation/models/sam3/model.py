@@ -51,6 +51,7 @@ from fastforks.promptable_segmentation._runner import (
     scale,
 )
 from fastforks.shared import mlx_wrap
+from fastforks.shared.activations import linear_relu
 from fastforks.shared.clip_tokenizer import ClipTokenizer
 from fastforks.shared.cuda_graphs import GraphCache, graph_replay_allowed
 from fastforks.shared.frame_prefetch import prefetch_tensors
@@ -94,7 +95,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator
     from pathlib import Path
 
-    from .net.sam3 import PromptVisionLayer
+    from .net.sam3 import DecoderMLP, Mlp, PromptVisionLayer
 
 PATCH = 14  # fixed: ViT patch size
 GLOBAL_LAYERS = (7, 15, 23, 31)  # fixed: ViT layers with global attention
@@ -136,6 +137,28 @@ def _detector_state(path: Path, expected: set[str]) -> dict[str, torch.Tensor]:
     return load_mapped_safetensors(path, rename=rename)
 
 
+def _image_mlp(mlp: Mlp, x: torch.Tensor) -> torch.Tensor:
+    """Image encoder feed-forward block with the first projection and ReLU combined."""
+    return mlp.fc2(linear_relu(mlp.fc1, x))
+
+
+def _axis_bias(mlp: DecoderMLP, x: torch.Tensor) -> torch.Tensor:
+    """Two-layer box bias projection on one coordinate axis."""
+    return mlp.layer2(linear_relu(mlp.layer1, x))
+
+
+def _detector_relu(net: Sam3) -> None:
+    """Fuse the wide image and box position ReLUs, leaving the short prompt MLPs alone."""
+    for layer in net.detr_encoder.layers:
+        mlp = cast("PromptVisionLayer", layer).mlp
+        if mlp.act is F.relu:
+            override(mlp, _image_mlp)
+    decoder = net.detr_decoder
+    for axis in (decoder.box_rpb_embed_x, decoder.box_rpb_embed_y):
+        if axis.layer3 is None:
+            override(axis, _axis_bias)
+
+
 def load_net(ctx: Context) -> Sam3:
     """`build()` with the checkpoint's detector weights (CPU, float32; the tracker's keys are skipped)."""
     sd = None if _mapped_detector(ctx) else ctx.state_dict(0, strip="")
@@ -146,6 +169,8 @@ def load_net(ctx: Context) -> Sam3:
     if sd is None:
         sd = _detector_state(ctx.weights()[0], set(net.state_dict()))
     load_strict(net, sd, f"{ctx.variant.ref} checkpoint", unused=(*TRACKER, *UNUSED), assign=True)
+    if ctx.device.type == "cuda":
+        _detector_relu(net)
     return net.eval()
 
 

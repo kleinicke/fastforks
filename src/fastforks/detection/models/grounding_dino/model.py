@@ -35,6 +35,7 @@ from fastforks.detection._attention import deformable_sample
 from fastforks.detection._runner import Forward, Runner
 from fastforks.kernels import msda
 from fastforks.shared import maskformer, mlx_wrap
+from fastforks.shared.activations import linear_relu as _linear_relu
 from fastforks.shared.bert_tokenizer import BertTokenizer
 from fastforks.shared.seginfer import pretrained
 from fastforks.shared.text_cache import TextCache
@@ -439,16 +440,6 @@ def _float_copy(mod: torch.nn.Module) -> torch.nn.Module:
     import copy  # noqa: PLC0415
 
     return copy.deepcopy(mod).float()
-
-
-def _linear_relu(self: Any, x: torch.Tensor) -> torch.Tensor:  # noqa: ANN401 - nn.Linear
-    """`relu(fc1(x))` with the bias and the ReLU in the cuBLASLt epilogue (inference only).
-
-    The epilogue rounds `acc + bias` once and clamps, which equals clamping after the rounding, so the separate pass
-    over the [tokens, 2048] activation goes.
-    """
-    rows = x.reshape(-1, x.shape[-1])
-    return torch._addmm_activation(self.bias, rows, self.weight.t()).view(*x.shape[:-1], -1)  # noqa: SLF001
 
 
 class Kernels(Portable):
