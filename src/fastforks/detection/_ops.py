@@ -82,7 +82,7 @@ def _native_cuda_nms() -> Callable[[torch.Tensor, torch.Tensor, float], torch.Te
 
 
 def cuda_nms(boxes: torch.Tensor, scores: torch.Tensor, threshold: float) -> torch.Tensor:
-    """RTMDet's NMS, deferring torchvision's Python import on the supported CUDA wheels."""
+    """Single-class NMS, deferring torchvision's Python import on the supported CUDA wheels."""
     if (
         sys.platform == "linux"
         and boxes.is_cuda

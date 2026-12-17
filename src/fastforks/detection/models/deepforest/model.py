@@ -23,7 +23,7 @@ import torch
 import torch.nn.functional as F
 
 from fastforks._core.upload import device_tensor
-from fastforks.detection._ops import ops
+from fastforks.detection._ops import cuda_nms, ops
 from fastforks.detection._runner import Forward, Runner
 
 from .net import RetinaNet, convert
@@ -65,6 +65,34 @@ def decode(deltas: torch.Tensor, boxes: torch.Tensor) -> torch.Tensor:
     return torch.stack((px - 0.5 * pw, py - 0.5 * ph, px + 0.5 * pw, py + 0.5 * ph), dim=1)
 
 
+def candidates(
+    pyramid: tuple[list[torch.Tensor], list[torch.Tensor], list[tuple[int, int]]],
+    cells: list[torch.Tensor],
+    padded_size: tuple[int, int],
+    topk_candidates: int,
+    score_threshold: float,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Decode only retained anchors, with one score filter across all pyramid levels."""
+    logits, deltas, sizes = pyramid
+    num_classes = logits[0].shape[-1]
+    # Keep the per-level top-k order, including ties. Compact the candidates once
+    # across the pyramid, so CUDA only has to report one variable-length result.
+    scores, labels, anchors, offsets = [], [], [], []
+    for cell, cl, dl, hw in zip(cells, logits, deltas, sizes, strict=True):
+        grid = grid_anchors(cell, hw, padded_size)
+        s = cl[0].float().sigmoid().flatten()
+        s, idx = s.topk(min(topk_candidates, s.numel()))
+        a = idx // num_classes
+        scores.append(s)
+        labels.append(idx % num_classes)
+        anchors.append(grid[a])
+        offsets.append(dl[0, a])
+    score = torch.cat(scores)
+    keep = (score > score_threshold).nonzero()[:, 0]
+    boxes = decode(torch.cat(offsets)[keep].float(), torch.cat(anchors)[keep])
+    return boxes, score[keep], torch.cat(labels)[keep]
+
+
 class Portable(Runner):
     """Plain PyTorch: float16 network on CUDA, float32 scores, boxes and NMS."""
 
@@ -79,15 +107,15 @@ class Portable(Runner):
         with ctx.checkpoint_build() as apply_state:
             apply_state(net, convert(ctx.state_dict(key=None, strip="")))
         self.net = net.eval().to(ctx.device, ctx.torch_dtype)
+        io = ctx.io
+        self.mean = device_tensor(io.mean, device=ctx.device, dtype=torch.float32).view(1, 3, 1, 1)
+        self.std = device_tensor(io.std, device=ctx.device, dtype=torch.float32).view(1, 3, 1, 1)
         self.cells = [cell_anchors(s).to(ctx.device) for s in ANCHOR_SIZES]
 
     def _normalise(self, image: torch.Tensor) -> torch.Tensor:
         """`[B, 3, H, W]` RGB (uint8 or `[0, 1]`) -> float32, minus the ImageNet mean over its std."""
         x = image.float().div(255) if image.dtype == torch.uint8 else image
-        io = self.ctx.io
-        mean = device_tensor(io.mean, device=x.device, dtype=torch.float32).view(1, 3, 1, 1)
-        std = device_tensor(io.std, device=x.device, dtype=torch.float32).view(1, 3, 1, 1)
-        return (x - mean) / std
+        return (x - self.mean) / self.std
 
     def __call__(self, image: torch.Tensor, score_threshold: float) -> dict[str, torch.Tensor]:
         """DeepForest's `predict_image` on one image."""
@@ -102,20 +130,11 @@ class Portable(Runner):
         )
         rh, rw = x.shape[-2:]
         x = F.pad(x, (0, -rw % DIVISIBLE, 0, -rh % DIVISIBLE))
-        logits, deltas, sizes = self.net(x.to(self.ctx.torch_dtype))
-        boxes, scores, labels = [], [], []
-        for cell, cl, dl, hw in zip(self.cells, logits, deltas, sizes, strict=True):
-            anchors = grid_anchors(cell, hw, (x.shape[-2], x.shape[-1]))
-            s = cl[0].float().sigmoid().flatten()
-            s, idx = s.topk(min(p.topk_candidates, s.numel()))
-            keep = (s > score_threshold).nonzero()[:, 0]  # candidates above the threshold, best first
-            s, idx = s[keep], idx[keep]
-            a = idx // p.num_classes
-            b = decode(dl[0].float()[a], anchors[a])
-            boxes.append(clip(b, (rh, rw)))
-            scores.append(s)
-            labels.append(idx % p.num_classes)
-        return self._finish(torch.cat(boxes), torch.cat(scores), torch.cat(labels), (h, w), (rh, rw))
+        pyramid = self.net(x.to(self.ctx.torch_dtype))
+        boxes, scores, labels = candidates(
+            pyramid, self.cells, (x.shape[-2], x.shape[-1]), p.topk_candidates, score_threshold
+        )
+        return self._finish(clip(boxes, (rh, rw)), scores, labels, (h, w), (rh, rw))
 
     def _finish(
         self,
@@ -127,19 +146,14 @@ class Portable(Runner):
     ) -> dict[str, torch.Tensor]:
         """Class-wise NMS, the best `max_detections`, boxes back to the input size `size` (resized: `rsize`)."""
         p: Params = self.ctx.params
-        keep = (
-            ops().batched_nms(boxes, scores, labels, p.nms_iou)[: p.max_detections]
-            if boxes.numel()
-            else boxes[:0, 0].long()
-        )
+        if boxes.is_cuda and p.num_classes == 1:
+            keep = cuda_nms(boxes, scores, p.nms_iou)[: p.max_detections]
+        else:
+            keep = ops().batched_nms(boxes, scores, labels, p.nms_iou)[: p.max_detections]
         boxes, scores, labels = boxes[keep], scores[keep], labels[keep]
         # torchvision `resize_boxes`: float32 ratios of the sizes
-        rh = torch.tensor(size[0], dtype=torch.float32, device=boxes.device) / torch.tensor(
-            rsize[0], dtype=torch.float32, device=boxes.device
-        )
-        rw = torch.tensor(size[1], dtype=torch.float32, device=boxes.device) / torch.tensor(
-            rsize[1], dtype=torch.float32, device=boxes.device
-        )
+        scale = device_tensor([size, rsize], dtype=torch.float32, device=boxes.device)
+        rh, rw = (scale[0] / scale[1]).unbind()
         x0, y0, x1, y1 = boxes.unbind(1)
         return {"boxes": torch.stack((x0 * rw, y0 * rh, x1 * rw, y1 * rh), dim=1), "scores": scores, "labels": labels}
 
