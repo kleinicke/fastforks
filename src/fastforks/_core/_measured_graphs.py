@@ -3323,24 +3323,32 @@ _FEATURE_BYTES: dict[str, tuple[_Resources, tuple[int, ...]]] = {
 # NumPy RGB HWC inputs include transfer time. Both 15-call orders beat eager by at least 5%,
 # including capture, on the eight-thread Linux desktop runtime. Accepted measurement SHA-256
 # ddc3792402014af9ae94f511b3afe57e83fbd96d8822265000ab16a0fdf003a1. Read-only arrays require a separate host copy.
-_NUMPY_RGB = ("u8-hwc-numpy", "u8-hwc-numpy-readonly")
-_NUMPY_EXCLUDED = {
+# Pillow RGB, including conversion and upload with the same timing and accuracy checks, SHA-256
+# 4339370710a3b1f580c31ca532b915aff3dab602245539e5d2a0386722cc7a75.
+_HOST_RGB = ("u8-hwc-numpy", "u8-hwc-numpy-readonly", "u8-pillow-rgb")
+_HOST_RGB_EXCLUDED = {
+    ("efficientvit_b2.r288_in1k@1", "u8-pillow-rgb", (1080, 1920)),
+    ("fastvit_t12.apple_dist_in1k@1", "u8-pillow-rgb", (1080, 1920)),
+    ("fastvit_t8.apple_dist_in1k@1", "u8-pillow-rgb", (1080, 1920)),
+    ("mobilenetv4_conv_medium.e500_r256_in1k@1", "u8-pillow-rgb", (1080, 1920)),
+    ("resnet152.tv2_in1k@1", "u8-pillow-rgb", (1080, 1920)),
+    ("resnet50.tv2_in1k@1", "u8-pillow-rgb", (1080, 1920)),
     ("fastvit_t8.apple_dist_in1k@1", "u8-hwc-numpy", (1080, 1920)),
     ("squeezenet1_1.tv_in1k@1", "u8-hwc-numpy", (1080, 1920)),
 }
 
 
-def _register_numpy(ref: str, mode: str, profile: _Profile, sizes: tuple[tuple[int, int], ...]) -> None:
-    """Register only groups also timed with the original NumPy layout, including the host upload."""
-    for layout in _NUMPY_RGB:
+def _register_host_rgb(ref: str, mode: str, profile: _Profile, sizes: tuple[tuple[int, int], ...]) -> None:
+    """Register only groups also timed with the original host image layout, including the host upload."""
+    for layout in _HOST_RGB:
         for size in sizes:
-            if (ref, layout, size) not in _NUMPY_EXCLUDED:
+            if (ref, layout, size) not in _HOST_RGB_EXCLUDED:
                 APPROVED[ref, mode, "float16", layout, size] = (profile,)
 
 
 for _ref, (_resources, _sides) in _FEATURE_BYTES.items():
     _feature_default = (*_TORCH_214_NATIVE_OMP_UNSET_THREADS_8, *_resources)
-    _register_numpy(_ref, "kernels", _feature_default, tuple((s, s) for s in _sides))
+    _register_host_rgb(_ref, "kernels", _feature_default, tuple((s, s) for s in _sides))
     _byte_profiles = ((*_TORCH_214_NATIVE, *_resources), _feature_default)
     for _side in _sides:
         for _layout in ("u8-bchw-contiguous", "u8-chw-rgb-planar", "u8-chw-rgb-interleaved"):
@@ -3395,7 +3403,9 @@ for _libs, _weights in (
 ):
     for _ref, _digest in _weights.items():
         _detector_profiles = _profiles((_libs, (_digest,)), _TORCH_214_NATIVE, _TORCH_214_NATIVE_OMP_UNSET_THREADS_8)
-        _register_numpy(_ref, "kernels", (*_TORCH_214_NATIVE_OMP_UNSET_THREADS_8, _libs, (_digest,)), _DETECTOR_SIZES)
+        _register_host_rgb(
+            _ref, "kernels", (*_TORCH_214_NATIVE_OMP_UNSET_THREADS_8, _libs, (_digest,)), _DETECTOR_SIZES
+        )
         for _layout in _DETECTOR_LAYOUTS:
             for _size in _DETECTOR_SIZES:
                 APPROVED[_ref, "kernels", "float16", _layout, _size] = _detector_profiles
@@ -3417,7 +3427,7 @@ _TATR_MODELS = {
 for _ref, (_digest, _sizes) in _TATR_MODELS.items():
     _tatr_profiles = _profiles(((), (_digest,)), _TORCH_214_NATIVE, _TORCH_214_NATIVE_OMP_UNSET_THREADS_8)
     _page_sizes = (*_sizes, (2200, 1700)) if _ref == "tatr-detection@1" else _sizes
-    _register_numpy(_ref, "portable", (*_TORCH_214_NATIVE_OMP_UNSET_THREADS_8, (), (_digest,)), _page_sizes)
+    _register_host_rgb(_ref, "portable", (*_TORCH_214_NATIVE_OMP_UNSET_THREADS_8, (), (_digest,)), _page_sizes)
     for _layout in ("u8-chw-rgb-planar", "u8-chw-rgb-interleaved", "f32-bchw-contiguous"):
         for _size in _sizes:
             APPROVED[_ref, "portable", "float16", _layout, _size] = _tatr_profiles
@@ -3555,7 +3565,7 @@ def _register_classifiers(
     for ref, digests in checkpoints.items():
         profile = (*_TORCH_214_NATIVE_OMP_UNSET_THREADS_8, libraries, digests)
         PROFILE_BUILDERS[ref, profile] = provider
-        _register_numpy(ref, "kernels", profile, sizes)
+        _register_host_rgb(ref, "kernels", profile, sizes)
         for layout in _CLASSIFIER_LAYOUTS:
             for size in sizes:
                 key: MeasuredKey = (ref, "kernels", "float16", layout, size)

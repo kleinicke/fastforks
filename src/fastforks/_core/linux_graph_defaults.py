@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, NamedTuple
 import numpy as np
 
 from fastforks._core._measured_graphs import APPROVED, BUILDER_VERSIONS, PROFILE_BUILDERS
+from fastforks._core.image import _is_pil
 from fastforks._core.lazy import lazy
 from fastforks.shared import sdpa
 
@@ -27,6 +28,7 @@ _CHW = _HWC = 3
 _BCHW = 4
 _RGB = 3
 _BOX_COORDINATES = 4
+_HOST_RGB_TASKS = {"classification", "detection", "features"}
 _PAIR_TASKS = {"flow", "interpolation", "stereo"}
 _GUIDE_ROUTES = {"matting": "matting-trimap", "restoration": "restoration-mask", "depth": "depth-prompt"}
 _MEASURED_VRAM_CLASS = 15 << 30  # visible capacity of the measured 16 GiB board is slightly lower than 16 GiB
@@ -249,7 +251,9 @@ def _guided_inputs(call: ImageGuide, device: torch.device) -> tuple[TensorSignat
 
 def _image_key(head: tuple[str, str, str], call: object, device: torch.device, *, task: str = "") -> MeasuredKey | None:
     # The upload precedes capture, but its cost counts towards the public request budget.
-    if type(call) is np.ndarray and task in {"classification", "detection", "features"}:
+    if task in _HOST_RGB_TASKS and _is_pil(call):
+        return (*head, "u8-pillow-rgb", (call.height, call.width)) if call.mode == "RGB" else None
+    if type(call) is np.ndarray and task in _HOST_RGB_TASKS:
         if call.ndim != _HWC or call.shape[2] != _RGB or call.dtype != np.uint8 or not call.flags.c_contiguous:
             return None
         layout = "u8-hwc-numpy" if call.flags.writeable else "u8-hwc-numpy-readonly"
@@ -265,7 +269,7 @@ def _image_key(head: tuple[str, str, str], call: object, device: torch.device, *
         and call.storage_offset() == 0
     ):
         return *head, "u8-bchw-contiguous", (call.shape[-2], call.shape[-1])
-    image = _image_tensor(call, device, planar=task in {"detection", "features", "classification"})
+    image = _image_tensor(call, device, planar=task in _HOST_RGB_TASKS)
     if image is None:
         return None
     layout, shape = image

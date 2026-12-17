@@ -12,6 +12,7 @@ import torch
 
 from fastforks._core import linux_graph_defaults as defaults
 from fastforks._core.bench import BenchSize, bench_inputs
+from fastforks._core.image import Image, _is_pil
 from fastforks.shared.cuda_graphs import count_replays, graph_request
 
 if TYPE_CHECKING:
@@ -83,6 +84,9 @@ def _trial(run: Callable[[int], Any], device: torch.device) -> tuple[float, floa
 def _flipped(inputs: BenchInputs, dim: int) -> BenchInputs:
     """Vary the data without changing the measured memory layout of consecutive frames."""
     args, kwargs = inputs
+    if len(args) == 1 and _is_pil(args[0]):
+        op = Image.Transpose.FLIP_LEFT_RIGHT if dim == -1 else Image.Transpose.FLIP_TOP_BOTTOM
+        return (args[0].transpose(op),), {}
     if len(args) == 1 and isinstance(args[0], np.ndarray):
         # HWC flips run along width and height. Preserve the cost of copying read-only inputs.
         image = np.flip(args[0], axis=dim - 1).copy()
@@ -166,6 +170,7 @@ def _tune(model: Model, request: Callable[[], BenchInputs]) -> bool:
     call = _workload(model.card.task, inputs)
     if call is None or (
         not isinstance(call, np.ndarray)
+        and not _is_pil(call)
         and any(not isinstance(x, torch.Tensor) for x in (*inputs[0], *inputs[1].values()))
     ):
         return False

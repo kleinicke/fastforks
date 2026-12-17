@@ -1,7 +1,7 @@
 """Eager vs CUDA-graph speed, memory and output parity of one model on this device (any task, the survey's inputs).
 
     python tools/graph_profile_device.py REF INPUT [--out rows.jsonl]      # INPUT as a survey row has it: 800x1344
-    python tools/graph_profile_device.py REF INPUT --layout numpy-readonly  # also: numpy, bench (default)
+    python tools/graph_profile_device.py REF INPUT --layout numpy-readonly  # also: numpy, pillow, bench (default)
     python tools/graph_profile_device.py rows.jsonl --emit "Jetson Orin Nano Super"   # APPROVED entries of winners
 
 The profile of a new device: `tools/graph_profile.py` does detection on the measured desktop runtime; this runs the
@@ -152,13 +152,18 @@ def _measure(ref: str, h: int, w: int, layout: str) -> dict[str, Any]:
         args, kw = bench_inputs(model, BenchSize(h, w, VIEWS.get(ref, 8)))
     else:
         if model.card.task not in {"features", "classification", "detection"}:
-            msg = "NumPy profiles require a feature, classification or detection model"
+            msg = "Host RGB profiles require a feature, classification or detection model"
             raise ValueError(msg)
         rgb = synthetic_image(h, w, torch.device("cpu"))[0].permute(1, 2, 0)
         image = (rgb * 255).round().byte().contiguous().numpy()
         if layout == "numpy-readonly":
             image.flags.writeable = False
-        args, kw = (image,), {}
+        if layout == "pillow":
+            from PIL import Image  # noqa: PLC0415 - only the Pillow trial needs it
+
+            args, kw = (Image.fromarray(image),), {}
+        else:
+            args, kw = (image,), {}
     torch.cuda.synchronize()
     t = time.perf_counter()
     model(*args, **kw)
@@ -281,7 +286,7 @@ def main() -> None:
     ap.add_argument("ref")
     ap.add_argument("input", nargs="?")
     ap.add_argument("--out")
-    ap.add_argument("--layout", choices=("bench", "numpy", "numpy-readonly"), default="bench")
+    ap.add_argument("--layout", choices=("bench", "numpy", "numpy-readonly", "pillow"), default="bench")
     ap.add_argument("--emit", metavar="DEVICE", help="REF is a rows file: print the APPROVED entries of its winners")
     ap.add_argument("--accept", nargs="*", default=[], help="--emit: REF@HxW winners whose goldens passed with graphs")
     a = ap.parse_args()

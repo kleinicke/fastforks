@@ -189,10 +189,10 @@ def test_byte_keys_are_layout_specific(task: str) -> None:
     assert key(batch) is None
 
 
-def test_numpy_profiles_use_only_the_measured_desktop_runtime() -> None:
+def test_host_rgb_profiles_use_only_the_measured_desktop_runtime() -> None:
     from fastforks._core import _measured_graphs as measured  # noqa: PLC0415
 
-    layouts = {"u8-hwc-numpy", "u8-hwc-numpy-readonly"}
+    layouts = {"u8-hwc-numpy", "u8-hwc-numpy-readonly", "u8-pillow-rgb"}
     covered = set()
     for (ref, mode, dtype, layout, size), profiles in measured.APPROVED.items():
         if layout not in layouts:
