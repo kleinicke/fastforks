@@ -363,6 +363,19 @@ def test_measured_graph_requires_the_loaded_model_provider(monkeypatch: pytest.M
     assert linux_graph_defaults.allows(model, image)
 
 
+def test_measured_graph_checks_lazy_provider_version(monkeypatch: pytest.MonkeyPatch) -> None:
+    model, image = _profile_model(monkeypatch)
+    name = "_fastforks_graph_test_lazy"
+    provider = ModuleType(name)
+    versions = {"__version__": "1.1"}
+    provider.__dict__["__getattr__"] = versions.get
+    monkeypatch.setitem(linux_graph_defaults.BUILDER_VERSIONS, model.variant.ref, (name, "1.0"))
+    monkeypatch.setitem(linux_graph_defaults.sys.modules, name, provider)
+    assert not linux_graph_defaults.allows(model, image)
+    versions["__version__"] = "1.0"
+    assert linux_graph_defaults.allows(model, image)
+
+
 def test_measured_graph_uses_installed_provider_version_when_not_imported(monkeypatch: pytest.MonkeyPatch) -> None:
     model, image = _profile_model(monkeypatch)
     name = "_fastforks_graph_test_installed"

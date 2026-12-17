@@ -62,6 +62,24 @@ _DINOV3_CONVNEXT_KERNELS = ("fs@f6f8de2cca1e:sm_120", "fvm_conv@f1d064e539e1:sm_
 _IGEV_KERNELS = ("cudnn_hacc@cudnn92400", "cutlass_conv@988138e042cb:sm_120", "igev@9e0975f1e04d:sm_120")
 # u2net-class nets launch igev's affine/act kernels (shipped build 9e0975f1e04d) and fvm_conv max pools.
 
+_BIOCLIP_2_TEXT: _Resources = (
+    ("fvm_conv@f1d064e539e1:sm_120",),
+    (
+        "1bf947e96e943fe50efd5c3e26c37f843a2fa3c358967719a68c8a6d17ce68c8",
+        "b7b2bf6fbc95799e42630e394cf95803892ab447c1a8ab629dbc82fbeaf7dfef",
+        "5047b556ce86ccaf6aa22b3ffccfc52d391ea4accdab9c2f2407da5b742d4363",
+        "f526393189112391ce6f9795d4695f704121ce452c3aad1f5335cc41337eba85",
+    ),
+)
+_BIOCLIP_TEXT: _Resources = (
+    ("fvm_conv@f1d064e539e1:sm_120",),
+    (
+        "86d418d7046fa9212ab70eb7cb3deeef02be46f39d7948bad5dc7649f8277208",
+        "e380384f0c30d425d8c6c40f24471f9dd497fbdfa734a89c461a94aee95f0ef4",
+        "5047b556ce86ccaf6aa22b3ffccfc52d391ea4accdab9c2f2407da5b742d4363",
+        "f526393189112391ce6f9795d4695f704121ce452c3aad1f5335cc41337eba85",
+    ),
+)
 _YUNET_N: _Resources = (_YUNET_KERNELS, ("9c7c9e14a4d60e57491d77e4d8b0d451bd834f300e05c0dea7fd1f6533817b06",))
 _YUNET_S: _Resources = (_YUNET_KERNELS, ("f2688fecd5aef7d204d04ca12ff377b724978abbe5955740bc67280d99ffe4d6",))
 _RETINAFACE_MOBILENET: _Resources = (
@@ -342,6 +360,10 @@ def _profiles(resources: _Resources, *runtimes: _HostRuntime) -> tuple[_Profile,
 # These providers supply the forward definition used to construct the measured graph.
 # The measured graph route uses the loaded provider version from the paired replay checks.
 BUILDER_VERSIONS: dict[str, tuple[str, str]] = {
+    "bioclip-2-text@1": ("transformers", "5.19.0"),
+    "bioclip-2@1": ("timm", "1.0.30"),
+    "bioclip-text@1": ("transformers", "5.19.0"),
+    "bioclip@1": ("timm", "1.0.30"),
     "coatnet_0_rw_224.sw_in1k@1": ("timm", "1.0.30"),
     "coatnet_rmlp_2_rw_384.sw_in12k_ft_in1k@1": ("timm", "1.0.30"),
     "focalnet_base_srf.ms_in1k@1": ("timm", "1.0.30"),
@@ -408,6 +430,44 @@ BUILDER_VERSIONS: dict[str, tuple[str, str]] = {
 # Only exact replays with lower steady and cumulative latency are retained.
 # Receipt SHA-256 c96abfde9b737f7423fd8f7534c4c9609d6a513a3b1b1f6c1ec11da08da82538.
 APPROVED: dict[MeasuredKey, tuple[_Profile, ...]] = {
+    # BioCLIP, RTX 5060 Ti. Lower warm and cumulative latency over 15 changing requests in both run orders.
+    # Text batches also clear 5% at all three padded widths. Both image sizes use the same retrieval graph.
+    # Receipt SHA-256 a85795fc466aad28a22616215777c9f0cd2bdf69f477d7df21b2c36e444d3912.
+    ("bioclip@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (_CLIP_L14_LAION2B_KERNELS, ("e380384f0c30d425d8c6c40f24471f9dd497fbdfa734a89c461a94aee95f0ef4",)),
+        _TORCH_214_NATIVE,
+    ),
+    ("bioclip-2@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (_CLIP_L14_LAION2B_KERNELS, ("b7b2bf6fbc95799e42630e394cf95803892ab447c1a8ab629dbc82fbeaf7dfef",)),
+        _TORCH_214_NATIVE,
+    ),
+    ("bioclip-2-text@1", "kernels", "float16", "text-batch", (("text-count", (1,)),)): _profiles(
+        _BIOCLIP_2_TEXT, _TORCH_214_NATIVE
+    ),
+    ("bioclip-2-text@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        _BIOCLIP_2_TEXT, _TORCH_214_NATIVE
+    ),
+    ("bioclip-2-text@1", "kernels", "float16", "f32-bchw-contiguous", (480, 640)): _profiles(
+        _BIOCLIP_2_TEXT, _TORCH_214_NATIVE
+    ),
+    ("bioclip-2-text@1", "kernels", "float16", "text-batch", (("text-count", (4,)),)): _profiles(
+        _BIOCLIP_2_TEXT, _TORCH_214_NATIVE
+    ),
+    ("bioclip-text@1", "kernels", "float16", "text-batch", (("text-count", (16,)),)): _profiles(
+        _BIOCLIP_TEXT, _TORCH_214_NATIVE
+    ),
+    ("bioclip-text@1", "kernels", "float16", "text-batch", (("text-count", (1,)),)): _profiles(
+        _BIOCLIP_TEXT, _TORCH_214_NATIVE
+    ),
+    ("bioclip-text@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        _BIOCLIP_TEXT, _TORCH_214_NATIVE
+    ),
+    ("bioclip-text@1", "kernels", "float16", "f32-bchw-contiguous", (480, 640)): _profiles(
+        _BIOCLIP_TEXT, _TORCH_214_NATIVE
+    ),
+    ("bioclip-text@1", "kernels", "float16", "text-batch", (("text-count", (4,)),)): _profiles(
+        _BIOCLIP_TEXT, _TORCH_214_NATIVE
+    ),
     # CoAtNet-0, cudaMallocAsync and timm 1.0.30. Request-15 deltas: -131.281, -54.484, -52.479, -52.651 ms.
     # Receipt SHA-256 c0e13510b384d70f2522f4033fab75d96fc7f1a58c42a0fb342a6735362bd446.
     # Receipt SHA-256 6f244a835b203a3063bc6790f09de10eea09fa7d05df3e5ca8f41401e8bd6812.

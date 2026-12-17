@@ -350,7 +350,8 @@ def _builder_matches(ref: str) -> bool:
         return True
     name, version = builder
     if (module := sys.modules.get(name)) is not None:
-        return vars(module).get("__version__") == version
+        # Transformers exposes its loaded version through a lazy module, outside the module dictionary.
+        return getattr(module, "__version__", None) == version
     return _installed_version(name) == version  # a cached build need not import the provider
 
 

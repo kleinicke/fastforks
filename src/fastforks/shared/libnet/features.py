@@ -151,6 +151,7 @@ class _TimmFeatures(Runner):
     """Shared part of `Portable` and `Kernels`: build the timm network, optimise it, walk it."""
 
     batch = None  # any batch size
+    _fp32_area = 0  # optional per-image limit for towers sensitive to FP16 accumulation on short grids
     Params = Params
     optimize_mode: str | None = None  # the `optimize` mode if not `ctx.mode`
 
@@ -202,7 +203,9 @@ class _TimmFeatures(Runner):
         """(`last_hidden_state`, `pooler_output`, hidden states) in the network's dtype; `used`: see `_Walk.run`."""
         net = self.net
         x = self.fast._input(net, image)  # noqa: SLF001 - the optimizer's input conversion (dtype, layout)
-        with self.gemm():
+        # Base precision on the patch grid alone. Batching or asking for intermediate layers must not change it.
+        gemm = cublas_gemms if self._fp32_area and image.shape[-2] * image.shape[-1] <= self._fp32_area else self.gemm
+        with gemm():
             last, hs = self.walk.run(net, x, layers, used)
             return last, self.pool(net, last), hs
 

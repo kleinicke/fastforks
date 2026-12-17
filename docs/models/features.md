@@ -114,6 +114,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 - For zero-shot classification and text search, load the matching `bioclip-text` or `bioclip-2-text` retrieval variant. These feature variants expose the unprojected tokens.
 - Set stream=True on CUDA to keep transformer blocks in pinned host RAM. The embeddings, pooling layer and output features stay on the GPU. Export and CUDA graph replay require resident weights.
 - kernels replays a CUDA graph per small input shape without hidden states (up to about 1M activations: ViT-B ~460 px, ViT-L ~300 px), captured on the shape's second call, at most 4 per model; `model.release_graphs()` frees them.
+- BioCLIP 2 uses FP32 accumulation in kernels mode up to the native 16×16 patch count to limit feature drift.
 - `fp32_accumulate = true` puts every GEMM on cuBLAS with fp32 accumulation (the portable precision; slower on GeForce).
 
 </details>

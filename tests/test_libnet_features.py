@@ -177,6 +177,7 @@ def test_streamed_vit_reuses_two_buffers_and_matches_resident(
 ) -> None:
     from types import SimpleNamespace  # noqa: PLC0415
 
+    from fastforks import features  # noqa: PLC0415
     from fastforks.features.models.perception_encoder import model as pe  # noqa: PLC0415
 
     torch.manual_seed(17)
@@ -192,7 +193,14 @@ def test_streamed_vit_reuses_two_buffers_and_matches_resident(
         params = pe.Params("timm", arch, fp16_accumulate=False, fp32_accumulate=False, stream=stream)
         return runner(
             SimpleNamespace(
-                dtype="float16", device=torch.device("cuda"), torch_dtype=torch.float16, params=params, mode=mode
+                card=features.model_card("pe-core-b16-224"),
+                user_weights=None,
+                user_state=None,
+                dtype="float16",
+                device=torch.device("cuda"),
+                torch_dtype=torch.float16,
+                params=params,
+                mode=mode,
             )
         )  # ty: ignore[invalid-argument-type]
 
@@ -291,3 +299,50 @@ def test_tower_attention_on_long_grids_only(arch: str, width: int, tiles: int, m
         assert calls == [(threshold + resident.num_prefix_tokens, {"tiles": tiles})] * 4
         torch.testing.assert_close(actual, expected, rtol=0, atol=0)
         torch.testing.assert_close(expected["last_hidden_state"], reference["last_hidden_state"], rtol=0.01, atol=0.01)
+
+
+@pytest.mark.gpu
+def test_bioclip_native_precision(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The per-image patch count selects precision, independently of batching, layer taps and streaming."""
+    from types import SimpleNamespace  # noqa: PLC0415
+
+    from fastforks import features  # noqa: PLC0415
+    from fastforks.features.models.bioclip.model import Kernels  # noqa: PLC0415
+    from fastforks.shared.libnet.features import Params  # noqa: PLC0415
+
+    torch.manual_seed(23)
+    device = torch.device("cuda")
+    arch = ARCHS[1]
+    net = timm.create_model(
+        arch, img_size=64, depth=2, embed_dim=192, num_heads=3, num_classes=0, dynamic_img_size=True
+    ).eval()
+    monkeypatch.setattr(Kernels, "network", lambda _self, _ctx: copy.deepcopy(net))
+
+    def make(ref: str, *, stream: bool = False, fp32: bool = False) -> Kernels:
+        ctx = SimpleNamespace(
+            card=features.model_card(ref),
+            variant=SimpleNamespace(ref=ref),
+            user_state=None,
+            user_weights=None,
+            mode="kernels",
+            device=device,
+            dtype="float16",
+            torch_dtype=torch.float16,
+            params=Params("timm", arch, fp16_accumulate=False, fp32_accumulate=fp32, stream=stream),
+        )
+        return Kernels(ctx)  # ty: ignore[invalid-argument-type]
+
+    with torch.inference_mode():
+        native = make("bioclip-2@1")
+        streamed = make("bioclip-2@1", stream=True)
+        precise = make("bioclip-2@1", fp32=True)
+        standard = make("bioclip@1")
+        for b, h, w in ((1, 64, 64), (2, 32, 96), (1, 64, 80)):
+            x = torch.randn(b, 3, h, w, device=device)
+            reference = precise if h * w <= 64**2 else standard
+            expected = reference(x, (1,))
+            for runner in (native, streamed):
+                torch.testing.assert_close(runner(x, (1,)), expected, rtol=0, atol=0)
+                actual = runner(x, ())
+                for key in ("last_hidden_state", "pooler_output"):
+                    torch.testing.assert_close(actual[key], expected[key], rtol=0, atol=0)
