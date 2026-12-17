@@ -34,13 +34,19 @@ def _workload(task: str, inputs: BenchInputs) -> object:
         return None
     if task == "pose" and kwargs.keys() == {"boxes"}:
         return defaults.PoseBoxes(args[0], kwargs["boxes"])
-    if task == "matting" and kwargs.keys() == {"trimap"}:
-        return defaults.ImageGuide(args[0], kwargs["trimap"])
+    guide = {"matting": "trimap", "restoration": "mask", "depth": "prompt_depth"}.get(task)
+    if guide is not None and kwargs.keys() == {guide}:
+        return defaults.ImageGuide(args[0], kwargs[guide])
     return None if kwargs else args[0]
 
 
 def _snapshot(result: Any) -> dict[str, torch.Tensor]:  # noqa: ANN401 - task-specific output fields
     """Own copies on the host. A later replay must not overwrite the reference tensors."""
+    if isinstance(result, list):
+        # Detection and pose return a list even for a BCHW request with one image.
+        if len(result) != 1:
+            return {}
+        result = result[0]
     if not hasattr(result, "_tensors"):
         return {}
     saved = {}
@@ -73,17 +79,29 @@ def _trial(run: Callable[[int], Any], device: torch.device) -> tuple[float, floa
     return sum(times), statistics.median(times[-8:])
 
 
-def _compare(model: Model, inputs: BenchInputs) -> bool:
+def _flipped(inputs: BenchInputs, dim: int) -> BenchInputs:
+    """Vary the data without changing the measured memory layout of consecutive frames."""
     args, kwargs = inputs
-    variants = [args, *(tuple(x.flip([dim]) for x in args) for dim in (-1, -2))]
+    if len(args) == 2 and defaults._adjacent_rgb_pair(defaults.ImagePair(*args), args[0].device):  # noqa: PLR2004, SLF001
+        frames = torch.cat((args[0], args[1][-1:])).flip([dim]).contiguous(memory_format=torch.channels_last)
+        images = (frames[:-1], frames[1:])
+    else:
+        images = tuple(x.flip([dim]) for x in args)
+    # Reverse person order without changing xyxy coordinates. Spatial guides follow the image.
+    return images, {name: x.flip([0 if name == "boxes" else dim]) for name, x in kwargs.items()}
+
+
+def _compare(model: Model, inputs: BenchInputs) -> bool:
+    variants = [inputs, _flipped(inputs, -1), _flipped(inputs, -2)]
     device = model._device  # noqa: SLF001 - active inference device
 
     def run(i: int) -> Any:  # noqa: ANN401 - task-specific model result
-        return model(*variants[i % len(variants)], **kwargs)
+        args, kwargs = variants[i % len(variants)]
+        return model(*args, **kwargs)
 
     with graph_request(allow_replay=False):
         expected = [_snapshot(run(i)) for i in range(len(variants))]
-    if not all(expected):
+    if not all(expected) or all(_matches(expected[0], sample) for sample in expected[1:]):
         return False
     eager, replay = [], []
     # Each trial starts without captured graphs. Finish with the qualified graph ready for use.
@@ -126,7 +144,7 @@ def _measure(model: Model, key: MeasuredKey, call: object, inputs: BenchInputs) 
             model.release_graphs()
 
 
-def tune(model: Model, height: int, width: int) -> bool:
+def _tune(model: Model, request: Callable[[], BenchInputs]) -> bool:
     """Benchmark only ordinary tensor calls on a graph-capable runner."""
     runner = model._runner  # noqa: SLF001 - graph support is a runner capability
     portable = model.backend.mode == "portable" and getattr(runner, "tune_portable_graphs", False)
@@ -138,9 +156,19 @@ def tune(model: Model, height: int, width: int) -> bool:
         or hasattr(runner, "_ff_eager")
     ):
         return False
-    inputs = bench_inputs(model, BenchSize(height, width, 1))
+    inputs = request()
     call = _workload(model.card.task, inputs)
-    if call is None or any(not isinstance(x, torch.Tensor) for x in inputs[0]):
+    if call is None or any(not isinstance(x, torch.Tensor) for x in (*inputs[0], *inputs[1].values())):
         return False
     key = defaults._workload_key(model, call, model._device)  # noqa: SLF001 - same signature as public calls
     return key is not None and _measure(model, key, call, inputs)
+
+
+def tune(model: Model, height: int, width: int) -> bool:
+    """Use the benchmark request for a synthetic image of this size."""
+    return _tune(model, lambda: bench_inputs(model, BenchSize(height, width, 1)))
+
+
+def tune_request(model: Model, inputs: BenchInputs) -> bool:
+    """Calibrate a supported tensor call on the same runner, using the public call's exact key."""
+    return _tune(model, lambda: inputs)

@@ -766,6 +766,25 @@ class Model:
         with _GPU_CALLS, torch.cuda.device(self._device), torch.inference_mode():
             return tune(self, height, width)
 
+    def tune_cuda_graphs_for(self, *images: torch.Tensor, **kwargs: torch.Tensor) -> bool:
+        """Test CUDA graph replay for the layout of an example inference call on this Linux GPU.
+
+        Pass one CUDA image or an image pair, just as in an ordinary call. Supported tensor keywords
+        are pose `boxes`, a matting `trimap`, an inpainting `mask` or `prompt_depth`. Use a representative
+        image with visible features. The trial also runs horizontal and vertical flips, and requires
+        at least two distinct predictions to check that replay handles changing inputs.
+
+        As with `tune_cuda_graphs`, call on an idle GPU at startup. This frees existing graphs and can
+        allocate extra GPU memory. Only the matching request layout, model instance and runtime qualify.
+        Unsupported workloads return False. Invalid inputs can raise the usual inference error.
+        """
+        if sys.platform != "linux" or self._arrays or self._device.type != "cuda" or torch.version.hip:
+            return False
+        from fastforks._core._graph_tuning import tune_request  # noqa: PLC0415 - opt-in calibration only
+
+        with _GPU_CALLS, torch.cuda.device(self._device), torch.inference_mode():
+            return tune_request(self, (images, kwargs))
+
     def release_graphs(self) -> None:
         """Free any CUDA graphs and private memory pools held by this runner."""
         release = getattr(self._runner, "release_graphs", None)

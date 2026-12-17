@@ -781,6 +781,20 @@ in steady use. The tuning work itself costs extra. Use this for many requests, a
 The check frees previous graphs. Local decisions stay on this model instance and expire with it. Changing
 the runtime or layout prevents reuse. A `False` result leaves the shipped defaults in effect.
 
+To measure your own input layout, pass an example call to `tune_cuda_graphs_for`. For example, with
+a planar CUDA uint8 frame `[3, 720, 1280]` and two CUDA float32 person boxes `[2, 4]`,
+
+```python
+pose = fastforks.load("rtmpose-m", mode="kernels", device="cuda")
+qualified = pose.tune_cuda_graphs_for(frame, boxes=boxes)
+result = pose(frame, boxes=boxes)
+```
+
+The example and its horizontal and vertical flips must produce at least two different predictions.
+For pose, the decision is specific to the box count as well as the frame size and layout. The check
+accepts one tensor image, a supported image pair or a guided image with its usual tensor keyword.
+Use a representative input and leave the GPU idle during the check.
+
 Table Transformer supports this check in portable mode. For example, call `model.tune_cuda_graphs(1169, 827)`
 on `tatr-detection` for repeated 1169-pixel-high pages supplied as contiguous CUDA uint8 RGB tensors of shape
 `[3, 1169, 827]`. The model keeps one network size at a time. Resizing and filtering detections stay eager.

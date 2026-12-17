@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `model.tune_cuda_graphs_for(image, **kwargs)` tests repeated calls using an example CUDA input on Linux.
+  It also accepts image pairs and top-down pose boxes. Calibration checks changing predictions before enabling
+  replay, including detectors that return a list for a batch of one image.
+
 - `interpolate_many(first, second, timesteps=(0.25, 0.5, 0.75))` renders multiple intermediate frames per image pair. FILM, RIFE, EMA-VFI and GIMM-VFI reuse work within the call on PyTorch. ComfyUI's Interpolate node enables this for multipliers above 2. Turn off `reuse_features` to limit peak memory. On a Linux RTX 5060 Ti in kernels mode, three 1080p frames took 337 ms instead of 588 ms with FILM and 43 ms instead of 47 ms with RIFE 4.26. FILM used 85 MiB more temporary GPU memory and RIFE used 22 MiB less.
 - Python 3.10 is supported (it was 3.11 or newer): NVIDIA's JetPack 6 PyTorch wheels for Jetson exist for 3.10 only. One new dependency there, `tomli`; on 3.11 and newer nothing changes.
 - The CUDA kernels build on Jetson Orin (aarch64, sm_87, JetPack 6) with `python tools/build_kernels.py`; none are published for download yet. The cuDNN fp16-accumulate convolutions run there with JetPack's cuDNN 9.3.
