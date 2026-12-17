@@ -47,13 +47,13 @@ venue = "NeurIPS 2023"
 id = "sam-hq-vit-b"
 revision = 1
 params = { embed_dim = 768, depth = 12, num_heads = 12 }
-weights = [{ name = "sam_hq_vit_b.pth", size = 379335069, sha256 = "14a9d662cd6f5a9c2dba6d40ab0058d88d287e4a18fd6fdc6ad5fb1a3fdeaa57", url = "https://huggingface.co/lkeab/hq-sam/resolve/09b02a333b37772133eff3997bdba997867374b7/sam_hq_vit_b.pth" }]
+weights = [{ name = "sam_hq_vit_b.pth", size = 379335069, sha256 = "14a9d662cd6f5a9c2dba6d40ab0058d88d287e4a18fd6fdc6ad5fb1a3fdeaa57", url = "https://huggingface.co/lkeab/hq-sam/resolve/09b02a333b37772133eff3997bdba997867374b7/sam_hq_vit_b.pth", fp16 = { name = "sam-hq-vit-b-fp16.safetensors", size = 206643872, sha256 = "eae97fceb61dfcf49a142dfe264305bec4c0d3040e9b523fdf22215fb35d1aa5", url = "https://huggingface.co/fastforks/sam-hq-vit-b-fp16/resolve/6e4cfb834458066ee5e496d61333b0aab2f40387/sam-hq-vit-b-fp16.safetensors" } }]
 
 [[variants]]
 id = "sam-hq-vit-l"
 revision = 1
 params = { embed_dim = 1024, depth = 24, num_heads = 16 }
-weights = [{ name = "sam_hq_vit_l.pth", size = 1254865805, sha256 = "e1a6c385d62bf005ded91a54d5ec55c985cfc4103ef89c08d90f39f04934c343", url = "https://huggingface.co/lkeab/hq-sam/resolve/09b02a333b37772133eff3997bdba997867374b7/sam_hq_vit_l.pth" }]
+weights = [{ name = "sam_hq_vit_l.pth", size = 1254865805, sha256 = "e1a6c385d62bf005ded91a54d5ec55c985cfc4103ef89c08d90f39f04934c343", url = "https://huggingface.co/lkeab/hq-sam/resolve/09b02a333b37772133eff3997bdba997867374b7/sam_hq_vit_l.pth", fp16 = { name = "sam-hq-vit-l-fp16.safetensors", size = 647505256, sha256 = "29633b78ba47846d0c8e9bcc9327b9dc02d1e4220ac0186965102300bb246d33", url = "https://huggingface.co/fastforks/sam-hq-vit-l-fp16/resolve/30128a4fa8bf64698ce80cb0d3c7ed908c2c843c/sam-hq-vit-l-fp16.safetensors" } }]
 
 [[variants]]
 id = "sam-hq-vit-h"

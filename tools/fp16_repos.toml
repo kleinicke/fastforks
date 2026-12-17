@@ -1276,3 +1276,31 @@ licence = "Apache-2.0"
 source = "73a192db2a11f1afd86556fcbcdf589dab94af7d4e5a0fe3d57f492bca5159e1"
 keep = ["head.fc.", "stages.0.blocks.0.mlp.fc2.", "stages.0.blocks.1.mlp.fc2.", "stages.0.blocks.2.mlp.fc2.", "stages.1.blocks.0.mlp.fc2.", "stages.1.blocks.1.mlp.fc2.", "stages.1.blocks.2.mlp.fc2.", "stages.2.blocks.0.mlp.fc2.", "stages.2.blocks.1.mlp.fc2.", "stages.2.blocks.10.mlp.fc2.", "stages.2.blocks.11.mlp.fc2.", "stages.2.blocks.12.mlp.fc2.", "stages.2.blocks.13.mlp.fc2.", "stages.2.blocks.14.mlp.fc2.", "stages.2.blocks.15.mlp.fc2.", "stages.2.blocks.16.mlp.fc2.", "stages.2.blocks.17.mlp.fc2.", "stages.2.blocks.18.mlp.fc2.", "stages.2.blocks.19.mlp.fc2.", "stages.2.blocks.2.mlp.fc2.", "stages.2.blocks.20.mlp.fc2.", "stages.2.blocks.21.mlp.fc2.", "stages.2.blocks.22.mlp.fc2.", "stages.2.blocks.23.mlp.fc2.", "stages.2.blocks.24.mlp.fc2.", "stages.2.blocks.25.mlp.fc2.", "stages.2.blocks.26.mlp.fc2.", "stages.2.blocks.3.mlp.fc2.", "stages.2.blocks.4.mlp.fc2.", "stages.2.blocks.5.mlp.fc2.", "stages.2.blocks.6.mlp.fc2.", "stages.2.blocks.7.mlp.fc2.", "stages.2.blocks.8.mlp.fc2.", "stages.2.blocks.9.mlp.fc2.", "stages.3.blocks.0.mlp.fc2.", "stages.3.blocks.1.mlp.fc2.", "stages.3.blocks.2.mlp.fc2."]
 file = { "convnext_small.fb_in22k-fp16.safetensors" = "a37f81097f3c86249b7412a8a182a3501e2a073f2c119e0456efb1b3cd92e59f" }
+
+[sam-vit-b-fp16]
+revision = "5f23d5ae2fc31ccc3cce04fa85515209ceebe262"
+licence = "Apache-2.0"
+source = "ec2df62732614e57411cdcf32a23ffdf28910380d03139ee0f4fcbe91eb8c912"
+keep = ["mask_decoder.", "prompt_encoder."]
+file = { "sam-vit-b-fp16.safetensors" = "6d1b39d147c15ae1282410b6d5009a9fca38323fb11ec0b3efd623a3ee8bdf4d" }
+
+[sam-vit-l-fp16]
+revision = "718470ee0cf27337c3b68c97d73c163f65d0783d"
+licence = "Apache-2.0"
+source = "3adcc4315b642a4d2101128f611684e8734c41232a17c648ed1693702a49a622"
+keep = ["mask_decoder.", "prompt_encoder."]
+file = { "sam-vit-l-fp16.safetensors" = "7d0d5606a1bdfbfc4442900cd7f7e4890c4ab7904cd32846d76d8293e15fde0a" }
+
+[sam-hq-vit-b-fp16]
+revision = "6e4cfb834458066ee5e496d61333b0aab2f40387"
+licence = "Apache-2.0"
+source = "14a9d662cd6f5a9c2dba6d40ab0058d88d287e4a18fd6fdc6ad5fb1a3fdeaa57"
+keep = ["mask_decoder.", "prompt_encoder."]
+file = { "sam-hq-vit-b-fp16.safetensors" = "eae97fceb61dfcf49a142dfe264305bec4c0d3040e9b523fdf22215fb35d1aa5" }
+
+[sam-hq-vit-l-fp16]
+revision = "30128a4fa8bf64698ce80cb0d3c7ed908c2c843c"
+licence = "Apache-2.0"
+source = "e1a6c385d62bf005ded91a54d5ec55c985cfc4103ef89c08d90f39f04934c343"
+keep = ["mask_decoder.", "prompt_encoder."]
+file = { "sam-hq-vit-l-fp16.safetensors" = "29633b78ba47846d0c8e9bcc9327b9dc02d1e4220ac0186965102300bb246d33" }
