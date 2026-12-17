@@ -1191,3 +1191,18 @@ licence = "Apache-2.0"
 source = "c797e3b93a1b520033cb7d11a9d6a313326dc48c1ead0c4b417ac6570c95a03b"
 keep = ["depth_head.scratch.output_conv2.2.", "pretrained.blocks.0.attn.proj.", "pretrained.blocks.0.mlp.fc2.", "pretrained.blocks.1.attn.proj.", "pretrained.blocks.1.mlp.fc2.", "pretrained.blocks.10.attn.proj.", "pretrained.blocks.10.mlp.fc2.", "pretrained.blocks.11.attn.proj.", "pretrained.blocks.11.mlp.fc2.", "pretrained.blocks.2.attn.proj.", "pretrained.blocks.2.mlp.fc2.", "pretrained.blocks.3.attn.proj.", "pretrained.blocks.3.mlp.fc2.", "pretrained.blocks.4.attn.proj.", "pretrained.blocks.4.mlp.fc2.", "pretrained.blocks.5.attn.proj.", "pretrained.blocks.5.mlp.fc2.", "pretrained.blocks.6.attn.proj.", "pretrained.blocks.6.mlp.fc2.", "pretrained.blocks.7.attn.proj.", "pretrained.blocks.7.mlp.fc2.", "pretrained.blocks.8.attn.proj.", "pretrained.blocks.8.mlp.fc2.", "pretrained.blocks.9.attn.proj.", "pretrained.blocks.9.mlp.fc2.", "pretrained.prompt_depth_embedding."]
 file = { "any2full-s-fp16.safetensors" = "beacc310bdf04340e7ee4dcae8cb91b3646aaf9832f05b5abb2eef2bf52cd7a0" }
+
+[docling-figure-classifier-v2-5-fp16]
+revision = "02b828de0233533d99fab2c56b32fa36dd39a770"
+licence = "MIT"
+source = "6bf1e44d6bce316dcade6eb9929d8f8d23b6e8d9d29062b3b4011cff87c7c3cd"
+folded = 49
+file = { "docling-figure-classifier-v2.5-fp16.safetensors" = "8ea16b467f1dd7add4225a54e90c868816d95f51c36e8e0e25d7dca69d195c8c" }
+
+[repvit-m2-3-dist-450e-in1k-fp16]
+revision = "2243ef9538eab9cb0a83e30db2e89124a3246b10"
+licence = "Apache-2.0"
+source = "14ae2ea276682bb33dfa8313abdca16ac8f8ee7cb76e95f938c431f39afd8d6f"
+keep = ["head.", "stages.0.blocks.0.token_mixer.", "stages.0.blocks.1.token_mixer.", "stages.0.blocks.2.token_mixer.", "stages.0.blocks.3.token_mixer.", "stages.0.blocks.4.token_mixer.", "stages.0.blocks.5.token_mixer.", "stages.1.blocks.0.token_mixer.", "stages.1.blocks.1.token_mixer.", "stages.1.blocks.2.token_mixer.", "stages.1.blocks.3.token_mixer.", "stages.1.blocks.4.token_mixer.", "stages.1.blocks.5.token_mixer.", "stages.1.downsample.pre_block.token_mixer.", "stages.2.blocks.0.token_mixer.", "stages.2.blocks.1.token_mixer.", "stages.2.blocks.10.token_mixer.", "stages.2.blocks.11.token_mixer.", "stages.2.blocks.12.token_mixer.", "stages.2.blocks.13.token_mixer.", "stages.2.blocks.14.token_mixer.", "stages.2.blocks.15.token_mixer.", "stages.2.blocks.16.token_mixer.", "stages.2.blocks.17.token_mixer.", "stages.2.blocks.18.token_mixer.", "stages.2.blocks.19.token_mixer.", "stages.2.blocks.2.token_mixer.", "stages.2.blocks.20.token_mixer.", "stages.2.blocks.21.token_mixer.", "stages.2.blocks.22.token_mixer.", "stages.2.blocks.23.token_mixer.", "stages.2.blocks.24.token_mixer.", "stages.2.blocks.25.token_mixer.", "stages.2.blocks.26.token_mixer.", "stages.2.blocks.27.token_mixer.", "stages.2.blocks.28.token_mixer.", "stages.2.blocks.29.token_mixer.", "stages.2.blocks.3.token_mixer.", "stages.2.blocks.30.token_mixer.", "stages.2.blocks.31.token_mixer.", "stages.2.blocks.32.token_mixer.", "stages.2.blocks.33.token_mixer.", "stages.2.blocks.4.token_mixer.", "stages.2.blocks.5.token_mixer.", "stages.2.blocks.6.token_mixer.", "stages.2.blocks.7.token_mixer.", "stages.2.blocks.8.token_mixer.", "stages.2.blocks.9.token_mixer.", "stages.2.downsample.pre_block.token_mixer.", "stages.3.blocks.0.token_mixer.", "stages.3.blocks.1.token_mixer.", "stages.3.downsample.pre_block.token_mixer."]
+folded = 116
+file = { "repvit_m2_3.dist_450e_in1k-fp16.safetensors" = "bf4971776d0fc52119bee94cba672656b280b696ee78f7d27e91f6c2b6f6eb6f" }
