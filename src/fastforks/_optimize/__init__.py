@@ -502,6 +502,8 @@ def _optimize(  # noqa: C901, PLR0912, PLR0913, PLR0915, PLR0917 - one pass pipe
             report["nls"] = cnn.fold_layer_scale(net)  # portable too: one broadcast multiply fewer per block
     if half:
         net = net.half()
+        if "Float32Block" in names:
+            fold.widen_blocks(net)
     # oneDNN (x86): channels_last convs run 12-30 % faster (cpu_speed.md); on Apple / ARM CPUs far slower
     # (depthwise convs fall to `_slow_conv2d`: YuNet 9x, NAFNet 5x)
     cpu_cl = dev.type == "cpu" and conv_like and platform.machine().lower() in {"x86_64", "amd64"}

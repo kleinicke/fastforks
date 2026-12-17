@@ -597,6 +597,30 @@ def test_fold_layer_scale_recompiles_after_dropping_dropouts():
     assert torch._dynamo.explain(gm)(x).graph_break_count == 0
 
 
+def test_float32_block_survives_both_fx_passes_and_half_conversion():
+    """Keep activations finite and preserve the ordinary rounding of the compact checkpoint."""
+    up = nn.Conv2d(1, 1, 1, bias=False)
+    down = nn.Conv2d(1, 1, 1, bias=False)
+    with torch.no_grad():
+        up.weight.fill_(1000.125)
+        down.weight.fill_(0.001)
+    bn = nn.BatchNorm2d(1)
+    bn.running_mean.fill_(0.000123456)
+    wide = fold.Float32Block(nn.Sequential(up, bn, down))
+    net = nn.Sequential(nn.Conv2d(1, 1, 1), wide).eval()
+    expected = {k: v.half().float() if v.is_floating_point() else v.clone() for k, v in wide.state_dict().items()}
+    gm, _ = fold.fold_bn(net, probe=False)
+    assert isinstance(gm, fx.GraphModule)
+    fold.widen_blocks(gm.half())
+    assert gm.get_submodule("0").weight.dtype == torch.float16
+    block = gm.get_submodule("1")
+    assert isinstance(block, fold.Float32Block)
+    for k, v in block.state_dict().items():
+        torch.testing.assert_close(v, expected[k], rtol=0, atol=0)
+    x = torch.full((1, 1, 2, 2), 100.0, dtype=torch.float16)
+    torch.testing.assert_close(block(x), x, rtol=0.001, atol=0)
+
+
 def test_relpos_mlp_bias_is_cached_and_equal():
     """timm `RelPosMlp` (CoAtNet rmlp): the cached bias equals the recomputed one and survives the FX trace."""
     timm = pytest.importorskip("timm")

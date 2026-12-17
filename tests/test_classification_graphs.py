@@ -115,3 +115,23 @@ def test_large_classification_resize(ref: str, monkeypatch: pytest.MonkeyPatch) 
             expected = model(image).logits.clone()
         actual = model(image).logits
         torch.testing.assert_close(actual, expected, rtol=0, atol=0)
+
+
+@pytest.mark.parametrize("side", [224, 384])
+@pytest.mark.parametrize("mode", ["portable", "kernels"])
+def test_coatnet_high_contrast_patterns_are_finite(side: int, mode: str) -> None:
+    """The two in12k RMLP-2 checkpoints overflowed inside MBConv on valid RGB images."""
+    if not torch.cuda.is_available():
+        pytest.skip("no CUDA")
+    ref = f"coatnet_rmlp_2_rw_{side}.sw_in12k_ft_in1k@1"
+    try:
+        model = classification.load(ref, mode=mode, device="cuda", dtype="float16")
+    except WeightsError as e:
+        pytest.skip(f"{ref} weights not available: {e}")
+    axis = torch.arange(side, device="cuda")
+    for step in (1, 4):
+        cells = axis // step
+        board = ((cells[:, None] + cells[None, :]) % 2).float()
+        image = torch.stack([board, 1 - board, board] if step == 4 else [board] * 3)
+        assert torch.isfinite(model(image[None]).logits).all()
+        assert torch.isfinite(model(torch.stack([image, image, image])).logits).all()

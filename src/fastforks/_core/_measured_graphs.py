@@ -893,8 +893,8 @@ APPROVED: dict[MeasuredKey, tuple[_Profile, ...]] = {
     ("coatnet_2_rw_224.sw_in12k_ft_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
         (_FVM_KERNELS, ("0a7274e508fc2f2a778ca7abfeadc31544b61424dd1c02624406747ce6caca15",)), _TORCH_214_NATIVE
     ),
-    # coatnet_rmlp_2_rw_224.sw_in12k_ft_in1k@1 224x224. Deltas: -6.752 ms (10.279 -> 3.527; res 264 -> 494 MB).
-    # Rows in the maintainers' log: kgap/ga_batch.jsonl
+    # coatnet_rmlp_2_rw_224.sw_in12k_ft_in1k@1 warm 9.478 -> 3.433 ms with wider MBConv operations.
+    # With capture over 15 calls: 142.71 -> 69.07 ms (coatonefinalmix23.jsonl, both orders).
     ("coatnet_rmlp_2_rw_224.sw_in12k_ft_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
         (_FVM_KERNELS, ("8558fd38c0c67be0425f3ca19752a7baa4356314940fa4954633a6395a97d973",)), _TORCH_214_NATIVE
     ),
@@ -1112,8 +1112,8 @@ APPROVED: dict[MeasuredKey, tuple[_Profile, ...]] = {
     ("bisenet-face-parsing@1", "kernels", "float16", "f32-bchw-contiguous", (512, 768)): _profiles(
         _BISENET_FACE_PARSING, _TORCH_214_NATIVE
     ),
-    # coatnet_rmlp_2_rw_384 native 384x384. Deltas: -3.268 ms (10.038 -> 6.770; res 792 -> 904 MB).
-    # Rows in the maintainers' log: kgap/graph_admit.jsonl
+    # coatnet_rmlp_2_rw_384.sw_in12k_ft_in1k@1 warm 6.721 -> 5.347 ms with wider MBConv operations.
+    # With capture over 15 calls: 102.25 -> 89.86 ms (coatonefinalmix23.jsonl, both orders).
     ("coatnet_rmlp_2_rw_384.sw_in12k_ft_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (384, 384)): _profiles(
         (_FVM_KERNELS, ("91570c7af10fea0af03c1b0a49be3e4775596239890eb4193c75129b3045623e",)), _TORCH_214_NATIVE
     ),
@@ -3563,6 +3563,14 @@ _register_classifiers(
         "convnext_tiny.fb_in1k@1": ("08b9dc9c3a3a29421de7996761e176501896d1ae7fc3085cf56a643772329276",),
         "convnext_tiny.fb_in22k_ft_in1k@1": ("77b619e187de71bce58721689da0c009e84cc20677293d7d43105307e34d868a",),
     },
+)
+# Both in12k RMLP-2 variants remeasured with float32 MBConv operations, SHA-256
+# 5ccd3ef9bbd9d8c74bf2cddb3653103d096d0fd5403c8ce8e8b731fb4548662f.
+_register_classifiers(
+    ("timm", "1.0.30"),
+    _FVM_KERNELS,
+    (*_CLASSIFIER_SIZES, (384, 384)),
+    {"coatnet_rmlp_2_rw_384.sw_in12k_ft_in1k@1": ("91570c7af10fea0af03c1b0a49be3e4775596239890eb4193c75129b3045623e",)},
 )
 _register_classifiers(
     ("timm", "1.0.30"),

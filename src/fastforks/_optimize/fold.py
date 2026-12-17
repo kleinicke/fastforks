@@ -21,6 +21,7 @@ from fastforks.shared.bn_fold import fold_conv_bn, fuse_conv_bn
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator
+    from typing import TypeGuard
 
 log = logging.getLogger(__name__)
 
@@ -32,6 +33,26 @@ _HOOKS = ("_forward_hooks", "_forward_pre_hooks", "_backward_hooks", "_backward_
 # transformers' output-capture hooks only record outputs (inactive unless asked); `output_hidden_states` through a
 # rewritten block works as before this check
 _RECORDER = "transformers.utils.output_capturing"
+
+
+class Float32Block(nn.Module):
+    """Compute a single-input CNN subnetwork in float32 with the usual rounded weights."""
+
+    def __init__(self, layers: nn.Module) -> None:
+        """Wrap layers whose internal activations exceed the range of float16."""
+        super().__init__()
+        self.layers = layers
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        """Restore the input dtype at the block boundary."""
+        return self.layers(x.float()).to(x.dtype)
+
+
+def widen_blocks(net: nn.Module) -> None:
+    """Widen compute after normal weight rounding so original and compact files still agree."""
+    for module in net.modules():
+        if isinstance(module, Float32Block):
+            module.float()
 
 
 def hooked(m: nn.Module) -> bool:
@@ -75,7 +96,7 @@ def _timm_fuse(m: nn.Module) -> bool:
     return type(m).__module__.startswith("timm.") and callable(getattr(type(m), "fuse", None))
 
 
-def _conv_bn(m: nn.Module) -> bool:
+def _conv_bn(m: nn.Module) -> TypeGuard[nn.Sequential]:
     """A timm `Sequential(conv, BatchNorm)` with `fuse()` (RepViT / SHViT / TinyViT ConvNorm)."""
     match list(m) if _timm_fuse(m) and isinstance(m, nn.Sequential) else None:
         case [nn.Conv2d(), nn.BatchNorm2d()]:
@@ -91,7 +112,7 @@ def reparam(model: nn.Module) -> bool:
     """
     for m in model.modules():
         if _conv_bn(m):
-            m.fuse = functools.partial(fuse_conv_bn, m[0], m[1])
+            m.fuse = functools.partial(fuse_conv_bn, m[0], m[1])  # ty: ignore[invalid-assignment]
     if any(hasattr(m, "reparameterize") or hasattr(m, "switch_to_deploy") or _timm_fuse(m) for m in model.modules()):
         _reparam_tree(model)
         return True
@@ -123,7 +144,7 @@ class _PairTracer(fx.Tracer):
 
     def is_leaf_module(self, m: nn.Module, module_qualified_name: str) -> bool:
         return (
-            isinstance(m, (nn.Conv2d, nn.BatchNorm2d))
+            isinstance(m, (nn.Conv2d, nn.BatchNorm2d, Float32Block))
             or type(m).__name__ in FX_LEAVES
             or id(m) in self.leaves
             or super().is_leaf_module(m, module_qualified_name)
@@ -350,7 +371,7 @@ class _BnLeafTracer(fx.Tracer):
     """torch's default tracer, but a plain BN subclass stays one call (inlined as `F.batch_norm` it is unfoldable)."""
 
     def is_leaf_module(self, m: nn.Module, module_qualified_name: str) -> bool:
-        return _plain_bn(m) or super().is_leaf_module(m, module_qualified_name)
+        return isinstance(m, Float32Block) or _plain_bn(m) or super().is_leaf_module(m, module_qualified_name)
 
 
 class _Tracer(fx.Tracer):
@@ -358,7 +379,8 @@ class _Tracer(fx.Tracer):
 
     def is_leaf_module(self, m: nn.Module, module_qualified_name: str) -> bool:
         return (
-            type(m).__name__ in FX_LEAVES
+            isinstance(m, Float32Block)
+            or type(m).__name__ in FX_LEAVES
             or hooked(m)
             or _plain_bn(m)
             or super().is_leaf_module(m, module_qualified_name)
