@@ -5,8 +5,10 @@ from __future__ import annotations
 import contextlib
 from types import SimpleNamespace
 
+import pytest
 import torch
 
+from fastforks._core.errors import InputError
 from fastforks.pose import _api
 from fastforks.pose._runner import PEOPLE, TopDown
 
@@ -52,6 +54,7 @@ def test_the_core_groups_images_up_to_people_boxes_and_skips_the_empty_ones() ->
     runner = _Fake()
     model = SimpleNamespace(
         _runner=runner,
+        _arrays=False,
         _session=contextlib.nullcontext,
         _empty=lambda x: {
             "keypoints": x.new_zeros(0, 3, 2),
@@ -87,3 +90,52 @@ def test_consecutive_groups_are_views_and_sparse_groups_skip_gaps() -> None:
         _api.PoseModel._raw_batch(model, images, boxes)  # ty: ignore[invalid-argument-type]
     assert seen[0].data_ptr() == images[1].data_ptr()
     assert torch.equal(seen[1], images[[0, 2]])
+
+
+def test_sparse_top_down_reads_original_images(monkeypatch: pytest.MonkeyPatch) -> None:
+    runner = _Fake()
+    images = torch.rand(6, 3, 8, 8)
+    seen = []
+    crop = runner.crops
+
+    def record(image: torch.Tensor, centre: torch.Tensor, size: torch.Tensor) -> torch.Tensor:
+        seen.append(image.data_ptr())
+        return crop(image, centre, size)
+
+    monkeypatch.setattr(runner, "crops", record)
+    model = SimpleNamespace(_runner=runner, _arrays=False, _session=contextlib.nullcontext, _empty=lambda _x: {})
+    boxes = [_boxes(n, i) for i, n in enumerate([1, 0, 0, 2, 0, 1])]
+    got = _api.PoseModel._raw_batch(model, images, boxes)  # ty: ignore[invalid-argument-type]
+    assert seen == [images[i].data_ptr() for i in (0, 3, 5)]
+    assert runner.calls == [4]
+    assert [i for i, out in enumerate(got) if out] == [0, 3, 5]
+
+
+@pytest.mark.gpu
+def test_cuda_batch_checks_boxes_once_and_keeps_per_image_validation(monkeypatch: pytest.MonkeyPatch) -> None:
+    frames = torch.zeros(3, 3, 48, 64, device="cuda")
+    model = SimpleNamespace(_device=frames.device, needs_boxes=True)
+    boxes = [_boxes(n, i).cuda() for i, n in enumerate([2, 0, 1])]
+    boxes[0] = boxes[0].t().contiguous().t()
+    transfer = _api.arrays.to_numpy
+    calls = []
+
+    def record(t: torch.Tensor):
+        calls.append(tuple(t.shape))
+        return transfer(t)
+
+    monkeypatch.setattr(_api.arrays, "to_numpy", record)
+    got = _api.PoseModel._boxes(model, boxes, frames, batch=True)  # ty: ignore[invalid-argument-type]
+    assert calls == [(3, 4)]
+    for x, y in zip(got, boxes, strict=True):
+        assert x is not None
+        assert torch.equal(x, y)
+    boxes[2].zero_()
+    assert got[2] is not None
+    assert not torch.equal(got[2], boxes[2])
+    with pytest.warns(UserWarning, match="not fractions"):
+        _api.PoseModel._boxes(model, boxes, frames, batch=True)  # ty: ignore[invalid-argument-type]
+    for value, error in ((1.0, "box 0"), (float("nan"), "non-finite")):
+        boxes[2][0, 0] = value
+        with pytest.raises(InputError, match=error):
+            _api.PoseModel._boxes(model, boxes, frames, batch=True)  # ty: ignore[invalid-argument-type]

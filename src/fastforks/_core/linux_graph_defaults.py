@@ -267,7 +267,11 @@ def _image_key(head: tuple[str, str, str], call: object, device: torch.device, *
 def _pose_key(head: tuple[str, str, str], call: PoseBoxes | torch.Tensor, device: torch.device) -> MeasuredKey | None:
     """Keep CHW pose profiles separate from ordinary single-image layouts."""
     if isinstance(call, PoseBoxes):
-        image = _pose_image(call.image, device)
+        image = (
+            _image_tensor(call.image, device, planar=True)
+            if isinstance(call.image, torch.Tensor) and call.image.dtype == torch.uint8
+            else _pose_image(call.image, device)
+        )
         boxes = _pose_boxes(call.boxes, device)
         return None if image is None or boxes is None else (*head, "pose-boxes", (image, boxes))
     planar = _pose_image(call, device)

@@ -215,12 +215,15 @@ class TopDown(Runner):
         centre, size = self.regions(boxes.float())
         return self.people(self.crops(image, centre, size), centre, size)
 
-    def estimate_batch(self, images: torch.Tensor, boxes: list[torch.Tensor]) -> list[dict[str, torch.Tensor]]:
-        """Keypoints of the people of every image: crops per image, one network call, split back per image."""
+    def estimate_batch(
+        self, images: torch.Tensor, boxes: list[torch.Tensor], *, indices: list[int] | None = None
+    ) -> list[dict[str, torch.Tensor]]:
+        """Crop selected images, run one network call and split the results in box-list order."""
         counts = [b.shape[0] for b in boxes]
         centre, size = self.regions(torch.cat(boxes).float())
-        parts = zip(centre.split(counts), size.split(counts), strict=True)
-        crops = torch.cat([self.crops(images[i : i + 1], c, s) for i, (c, s) in enumerate(parts)])
+        rows = range(len(counts)) if indices is None else indices
+        parts = zip(rows, centre.split(counts), size.split(counts), strict=True)
+        crops = torch.cat([self.crops(images[i : i + 1], c, s) for i, c, s in parts])
         out = {k: v.split(counts) for k, v in self.people(crops, centre, size).items()}
         return [{k: v[i] for k, v in out.items()} for i in range(len(counts))]
 

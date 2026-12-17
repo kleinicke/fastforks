@@ -21,7 +21,7 @@ from fastforks._core.lazy import lazy
 from fastforks._core.linux_graph_defaults import PoseBoxes
 from fastforks._core.model import Backend
 from fastforks._core.tasks import spec
-from fastforks.pose._runner import PEOPLE, MeshRunner, Pose3DRunner
+from fastforks.pose._runner import PEOPLE, MeshRunner, Pose3DRunner, TopDown
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -444,6 +444,10 @@ class PoseModel(core.Model):
         if len(boxes) != n:
             msg = f"a batch of {n} images takes {n} box arrays, got {len(boxes)}"
             raise InputError(msg)
+        if n > 1 and self._device is not arrays.HOST and self._device.type == "cuda":
+            coords = [b.boxes if isinstance(b, Instances) else b for b in boxes]
+            if all(_cuda_boxes(b, self._device) for b in coords):
+                return _checked_batch(coords, check_fractions=check)
         return [_boxes_tensor(b, self._device, check_fractions=check) for b in boxes]
 
     def _empty(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
@@ -487,12 +491,13 @@ class PoseModel(core.Model):
 
     def _raw_batch(self, x: torch.Tensor, boxes: list[torch.Tensor | None]) -> list[dict[str, torch.Tensor]]:
         """A `TopDown` runner on a batch: the images with people in groups of up to `PEOPLE` boxes, one call each."""
-        outs = [self._empty(x) for _ in boxes]
+        outs: list[dict[str, torch.Tensor]] = [{} for _ in boxes]
         groups: list[list[int]] = []
         total = PEOPLE
         for i, b in enumerate(boxes):
             assert b is not None  # noqa: S101 - top-down: `_boxes` gave one tensor per image
             if not b.shape[0]:
+                outs[i] = self._empty(x)
                 continue
             if total + b.shape[0] > PEOPLE:
                 groups.append([])
@@ -501,9 +506,14 @@ class PoseModel(core.Model):
             total += b.shape[0]
         for g in groups:
             with self._session():
-                # A consecutive group is already one slice. Advanced indexing copies all its full-size images.
-                images = x[g[0] : g[-1] + 1] if g[-1] - g[0] + 1 == len(g) else x[g]
-                got = self._runner.estimate_batch(images, [cast("torch.Tensor", boxes[i]) for i in g])
+                selected = [cast("torch.Tensor", boxes[i]) for i in g]
+                if g[-1] - g[0] + 1 == len(g):
+                    got = self._runner.estimate_batch(x[g[0] : g[-1] + 1], selected)
+                elif isinstance(self._runner, TopDown) and not self._arrays and not hasattr(self._runner, "_ff_eager"):
+                    # Crop original frames directly. A compiled runner would specialize on each index list.
+                    got = self._runner.estimate_batch(x, selected, indices=g)
+                else:
+                    got = self._runner.estimate_batch(x[g], selected)
             for i, out in zip(g, got, strict=True):
                 outs[i] = out
         return outs
@@ -565,6 +575,36 @@ def _boxes_tensor(value: Any, device: torch.device, *, check_fractions: bool = F
         msg = f"boxes must be a real [P, 4] array (x0, y0, x1, y1), got {t.dtype} {list(t.shape)}"
         raise InputError(msg)
     t = t.astype(np.float32)
+    _validate_boxes(t, check_fractions=check_fractions)
+    return cast("torch.Tensor", t) if host else torch.from_numpy(t).to(device, non_blocking=device.type == "cuda")
+
+
+def _cuda_boxes(value: Any, device: torch.device) -> bool:  # noqa: ANN401 - a public box argument
+    return (
+        isinstance(value, torch.Tensor)
+        and value.device == device
+        and value.layout == torch.strided
+        and value.dtype == torch.float32
+        and value.ndim == 2  # noqa: PLR2004 - one row per person
+        and value.shape[1] == 4  # noqa: PLR2004 - xyxy
+    )
+
+
+def _checked_batch(boxes: list[torch.Tensor], *, check_fractions: bool) -> list[torch.Tensor | None]:
+    """Validate device boxes in one host transfer, preserving per-image errors and fraction warnings."""
+    packed = torch.cat(boxes).detach()
+    host = arrays.to_numpy(packed)
+    counts = [len(b) for b in boxes]
+    start = 0
+    for count in counts:
+        if count:
+            _validate_boxes(host[start : start + count], check_fractions=check_fractions)
+        start += count
+    return list(packed.split(counts))
+
+
+def _validate_boxes(t: np.ndarray, *, check_fractions: bool) -> None:
+    """Check one nonempty float32 box array on the host."""
     if not (np.abs(t) < _BOX_LIMIT).all():  # NaN compares false
         msg = f"boxes has non-finite values or values beyond +-{_BOX_LIMIT:g} (padding the crop would overflow)"
         raise InputError(msg)
@@ -575,9 +615,8 @@ def _boxes_tensor(value: Any, device: torch.device, *, check_fractions: bool = F
     if check_fractions and np.abs(t).max() <= 1:
         warnings.warn(
             "all boxes are <= 1: they are pixels of the image, not fractions (multiply by the width / height)",
-            stacklevel=5,
+            stacklevel=6,
         )
-    return cast("torch.Tensor", t) if host else torch.from_numpy(t).to(device, non_blocking=device.type == "cuda")
 
 
 def bench_inputs(model: PoseModel, size: BenchSize) -> BenchInputs:

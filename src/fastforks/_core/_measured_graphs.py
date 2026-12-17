@@ -3399,6 +3399,119 @@ for _ref, (_digest, _sizes) in _TATR_MODELS.items():
             APPROVED[_ref, "portable", "float16", _layout, (2200, 1700)] = _tatr_profiles
 
 
+# RTMPose, DWPose and RTMW replay the network after cropping. Input images and box counts
+# are still separate measurements. Retain counts with savings across all nine input layouts and sizes.
+# Paired RTX 5060 Ti trials including capture, SHA-256
+# 8a8545630b7aae9d5f5c6fdea4a682fe97c06d0548f385be014e257a6907df59.
+# 6eb3c216b466fe628c5b8ad25b84b0428e8f3f7249c4e7a7f306c5dc8d1a553b.
+# The two tuples list eligible box counts for one Torch thread and for the eight-thread host default.
+_POSE_CROPS: dict[str, tuple[_Resources, tuple[int, ...], tuple[int, ...]]] = {
+    "dwpose-l-384@1": (_DWPOSE_L_384_CROPS, (1, 2), (1, 2)),
+    "dwpose-l@1": (
+        (_RTMPOSE_KERNELS, ("4d6dfc622672ae34cb37f202b5f0ca530ec3772e2f2d992be2f82f50d10e477a",)),
+        (1, 2, 5),
+        (1, 2, 5),
+    ),
+    "dwpose-m@1": (
+        (_RTMPOSE_KERNELS, ("c8b7641988ce785c987b8ad156e411f328b54766d353df19aea5b08433ef1aaf",)),
+        (1, 2, 5),
+        (1, 2, 5),
+    ),
+    "dwpose-s@1": (_DWPOSE_S_CROPS, (1, 2, 5, 10), (1, 2, 5, 10)),
+    "dwpose-t@1": (_DWPOSE_T_CROPS, (1, 2, 5, 10), (1, 2, 5, 10)),
+    "rtmpose-l-384@1": (
+        (_RTMPOSE_KERNELS, ("3f5a14373b1937149765719f02a3033ad904782baf022e83559a077273e3c584",)),
+        (1, 2),
+        (1, 2),
+    ),
+    "rtmpose-l-halpe26-384@1": (
+        (_RTMPOSE_KERNELS, ("734182ce2409ba84e96ea2a6361aedb0eb40722f7ab52bb69331c73477d6a650",)),
+        (1, 2),
+        (1, 2),
+    ),
+    "rtmpose-l-halpe26@1": (
+        (_RTMPOSE_KERNELS, ("2abb7558f5bf2e7684f8d1a44bc3a515af52bd60e3b91410aa9684947b5c2a80",)),
+        (1, 2, 5),
+        (1, 2, 5),
+    ),
+    "rtmpose-l@1": (
+        (_RTMPOSE_KERNELS, ("4dba18fc4632f9a2abe11469c31b626311b7cc266170e21008d7c5bd2933e414",)),
+        (1, 2, 5),
+        (1, 2, 5),
+    ),
+    "rtmpose-m-384@1": (
+        (_RTMPOSE_KERNELS, ("65e718c4ccb6af9b7b62168e2a63b6450a060192b3b04b5706d3c7b466245be3",)),
+        (1, 2, 5),
+        (1, 2, 5),
+    ),
+    "rtmpose-m-ap10k@1": (
+        (_RTMPOSE_KERNELS, ("896e3665d849ef7eb9b6ec0995955796cc9810f024fa0aa0bdc18acb0d68bf52",)),
+        (1, 2, 5),
+        (1, 2, 5),
+    ),
+    "rtmpose-m-face6@1": (
+        (_RTMPOSE_KERNELS, ("72a37400a40946db314ec8287e2e77cddc0b1f4a9e1bced3af633355cb72bd03",)),
+        (1, 2, 5),
+        (1, 2, 5),
+    ),
+    "rtmpose-m-halpe26-384@1": (
+        (_RTMPOSE_KERNELS, ("89e6428b38901b5003d0f753619e94d269999e1f5a922349f9068430387863f2",)),
+        (1, 2, 5),
+        (1, 2),
+    ),
+    "rtmpose-m-halpe26@1": (_RTMPOSE_M_HALPE26_CROPS, (1, 2, 5, 10), (1, 2, 5, 10)),
+    "rtmpose-m-hand5@1": (
+        (_RTMPOSE_KERNELS, ("b74fb5941684fe13c337b8d4fce644293e12903fed5407f8b27921f107dc6003",)),
+        (1, 2, 5),
+        (1, 2, 5),
+    ),
+    "rtmpose-m@1": (_RTMPOSE_M_CROPS, (1, 2, 5, 10), (1, 2, 5, 10)),
+    "rtmpose-s-face6@1": (_RTMPOSE_S_FACE6_CROPS, (1, 2, 5, 10), (1, 2, 5, 10)),
+    "rtmpose-s-halpe26@1": (_RTMPOSE_S_HALPE26_CROPS, (1, 2, 5, 10), (1, 2, 5, 10)),
+    "rtmpose-s@1": (_RTMPOSE_S_CROPS, (1, 2, 5, 10), (1, 2, 5, 10)),
+    "rtmpose-t-face6@1": (_RTMPOSE_T_FACE6_CROPS, (1, 2, 5, 10), (1, 2, 5, 10)),
+    "rtmpose-t-halpe26@1": (_RTMPOSE_T_HALPE26_CROPS, (1, 2, 5, 10), (1, 2, 5, 10)),
+    "rtmpose-t@1": (_RTMPOSE_T_CROPS, (1, 2, 5, 10), (1, 2, 5, 10)),
+    "rtmpose-x-halpe26-384@1": (
+        (_RTMPOSE_KERNELS, ("7fb6e239601082a06ca8442feb7a9774b8d77a1c37911b2ad0f27c1e84be4d21",)),
+        (1,),
+        (1,),
+    ),
+    "rtmw-l-384@1": (
+        (_RTMPOSE_KERNELS, ("afa589fa16bf8b9bab0807c806538a43bead39ed0151b79f41adcf551e3bcfb0",)),
+        (1, 2),
+        (1, 2),
+    ),
+    "rtmw-l@1": (
+        (_RTMPOSE_KERNELS, ("ae6459e54e52e7d43d82531728165379cac4d05803944a8af3e69dec0b6af792",)),
+        (1, 2, 5),
+        (1, 2, 5),
+    ),
+    "rtmw-m@1": (_RTMW_M_CROPS, (1, 2, 5), (1, 2, 5)),
+    "rtmw-x-384@1": (
+        (_RTMPOSE_KERNELS, ("f840f2044fe46cb3821b7cea86be83e1f6cba406ccd28f5475ac010412dcda95",)),
+        (1, 2),
+        (1, 2),
+    ),
+    "rtmw-x@1": (
+        (_RTMPOSE_KERNELS, ("13a2546d597895f58f98c77d701af936e0f808593b8f217517faba20abcc945a",)),
+        (1, 2),
+        (1, 2),
+    ),
+}
+for _ref, (_resources, _single, _eight) in _POSE_CROPS.items():
+    for _runtime, _counts in ((_TORCH_214_NATIVE, _single), (_TORCH_214_NATIVE_OMP_UNSET_THREADS_8, _eight)):
+        _crop_profile = (*_runtime, *_resources)
+        for _layout in ("u8-chw-rgb-planar", "u8-chw-rgb-interleaved", "f32-chw-contiguous"):
+            for _height, _width in ((480, 640), (720, 1280), (1080, 1920)):
+                for _count in _counts:
+                    _inputs = ((_layout, (3, _height, _width)), ("f32-p4-cuda-contiguous", (_count, 4)))
+                    _crop_key: MeasuredKey = (_ref, "kernels", "float16", "pose-boxes", _inputs)
+                    _prior = APPROVED.get(_crop_key, ())
+                    if _crop_profile not in _prior:
+                        APPROVED[_crop_key] = (*_prior, _crop_profile)
+
+
 # Jetson Orin Nano Super 8 GB (25 W, clocks pinned), torch 2.11, measured with tools/graph_profile_device.py: each
 # entry replays bit-identical outputs and is at least 5 % faster than eager. Comments: eager -> graph ms, peak reserved.
 _TORCH_211_ORIN: _HostRuntime = ("2.11.0", "Orin", "native", None, None, None, None, 6)

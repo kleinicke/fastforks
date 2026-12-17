@@ -251,6 +251,33 @@ def test_top_down_pose_graph_key_includes_raw_box_count_and_layout() -> None:
     assert linux_graph_defaults._workload_key(model, pose_boxes(image, boxes[1:]), device) is None
     assert linux_graph_defaults._workload_key(model, pose_boxes(image, boxes.half()), device) is None
     assert linux_graph_defaults._workload_key(model, pose_boxes(image.unsqueeze(0), boxes), device) is None
+    planar = image.byte()
+    interleaved = planar.permute(1, 2, 0).contiguous().permute(2, 0, 1)
+    for data, layout in ((planar, "u8-chw-rgb-planar"), (interleaved, "u8-chw-rgb-interleaved")):
+        byte_key = linux_graph_defaults._workload_key(model, pose_boxes(data, boxes), device)
+        assert byte_key == (*key[:4], ((layout, (3, 16, 32)), ("f32-p4-cuda-contiguous", (2, 4))))
+        assert linux_graph_defaults._workload_key(model, pose_boxes(data[:, 1:], boxes), device) is None
+        assert linux_graph_defaults._workload_key(model, pose_boxes(data, boxes[1:]), device) is None
+        assert linux_graph_defaults._workload_key(model, pose_boxes(data[None], boxes), device) is None
+
+
+def test_top_down_pose_byte_profiles_require_measured_crops_and_weights() -> None:
+    from fastforks import pose  # noqa: PLC0415
+
+    approved = linux_graph_defaults.APPROVED
+    tested = set()
+    for (ref, mode, dtype, route, inputs), profiles in approved.items():
+        if route != "pose-boxes" or isinstance(inputs[0], int) or inputs[0][0] != "u8-chw-rgb-planar":
+            continue
+        model = ref.split("@")[0]
+        tested.add(model)
+        digest = next(v for v in pose.model_card(model).variants if v.id == model).weights[0].sha256
+        assert (mode, dtype) == ("kernels", "float16")
+        for runtime in profiles:
+            assert runtime[-1] == (digest,)
+            for layout in ("u8-chw-rgb-interleaved", "f32-chw-contiguous"):
+                assert runtime in approved[ref, mode, dtype, route, ((layout, inputs[0][1]), inputs[1])]
+    assert {"rtmpose-t", "rtmpose-m", "dwpose-m"} <= tested
 
 
 def _profile_model(
