@@ -1,12 +1,14 @@
 """LocoTrack: TF-SAME padding, the ALiBi bias, the batched CMDTop (module and GEMMs), the position encoding, kernels."""
 
 import math
+from types import SimpleNamespace
 
 import pytest
 import torch
 import torch.nn.functional as F
 
 from fastforks.kernels.locotrack_sample import group_norm_relu, initial_heat, instance_norm_relu, neighborhood
+from fastforks.tracking.models.locotrack import model
 from fastforks.tracking.models.locotrack.model import CORR_PAD, _cmdtop
 from fastforks.tracking.models.locotrack.net.locotrack import (
     SIZE,
@@ -18,6 +20,37 @@ from fastforks.tracking.models.locotrack.net.locotrack import (
     same_conv,
     soft_argmax,
 )
+
+
+@pytest.mark.gpu
+@torch.inference_mode()
+def test_packed_mixer_reuses_only_the_current_clip_bias(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(model, "build", lambda _ctx: model.LocoTrack("small"))
+    ctx = SimpleNamespace(
+        device=torch.device("cuda"),
+        mode="kernels",
+        dtype="float16",
+        variant=SimpleNamespace(ref="locotrack-s@1"),
+        user_weights=None,
+        user_state=None,
+    )
+    net = model.Kernels(ctx).net  # ty: ignore[invalid-argument-type]
+    assert not net.cmdtop
+    assert len(net.cmdtop_dense) == 3
+    assert not list(net.torch_pips_mixer.parameters())
+    calls = []
+
+    def counted(heads: int, t: int, device: torch.device) -> torch.Tensor:
+        calls.append(t)
+        return alibi_bias(heads, t, device)
+
+    monkeypatch.setattr(model, "alibi_bias", counted)
+    x = torch.randn(4, 8, 854, device="cuda")
+    first = net.torch_pips_mixer(x)
+    assert torch.equal(net.torch_pips_mixer(x), first)
+    net.torch_pips_mixer(x[:, :5])
+    assert torch.equal(net.torch_pips_mixer(x), first)
+    assert calls == [8, 5, 8]
 
 
 def test_same_padding_is_tensorflow_same() -> None:
