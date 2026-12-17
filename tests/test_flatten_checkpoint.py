@@ -14,11 +14,12 @@ from fastforks._core import registry
 from flatten_checkpoint import flatten
 
 
-def test_flatten_without_registry(tmp_path):
+@pytest.mark.parametrize("use_zip", [True, False], ids=["zip", "legacy"])
+def test_flatten_without_registry(tmp_path, use_zip):
     src = tmp_path / "source.pt"
     dst = tmp_path / "flat.safetensors"
     w = torch.eye(4)
-    torch.save({"model": {"module.w": w}, "epoch": 3}, src)
+    torch.save({"model": {"module.w": w}, "epoch": 3}, src, _use_new_zipfile_serialization=use_zip)
     flatten(src, dst, key=("model",), strip="module.")
     torch.testing.assert_close(load_file(dst), {"w": w})
 

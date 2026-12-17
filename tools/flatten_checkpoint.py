@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import zipfile
 from pathlib import Path
 
 
@@ -76,7 +77,8 @@ def flatten(src: Path, dst: Path, key: tuple[str, ...] = (), strip: str = "", *,
         raise ValueError(msg)
     digest = _sha256(src)
     if ref is None:
-        ckpt = torch.load(src, map_location="cpu", mmap=True, weights_only=True)
+        # Only the ZIP format supports mmap. Early releases such as DETR use legacy torch.save.
+        ckpt = torch.load(src, map_location="cpu", mmap=zipfile.is_zipfile(src), weights_only=True)
         for k in key:
             ckpt = ckpt[k]
     else:
