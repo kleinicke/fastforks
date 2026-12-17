@@ -51,4 +51,4 @@ venue = "3DV 2026"
 [[variants]]
 id = "mapanything-apache"
 revision = 1
-weights = [{ name = "model.safetensors", size = 4914062480, sha256 = "fa06c0fdccefc5048e072c85935d5789b1e36b307f3859033c17f9dcb9fd5201", url = "https://huggingface.co/facebook/map-anything-apache/resolve/00f9c245bbcb60522d1ed7f9e9d88462c6e3f38a/model.safetensors" }]
+weights = [{ name = "model.safetensors", size = 4914062480, sha256 = "fa06c0fdccefc5048e072c85935d5789b1e36b307f3859033c17f9dcb9fd5201", url = "https://huggingface.co/facebook/map-anything-apache/resolve/00f9c245bbcb60522d1ed7f9e9d88462c6e3f38a/model.safetensors", fp16 = { name = "mapanything-apache-fp16.safetensors", size = 2608948048, sha256 = "59e6b08cde102e56604f4b4b85fc6108b93a8a87a40ebaf2ec79b3f68de676b3", url = "https://huggingface.co/fastforks/mapanything-apache-fp16/resolve/122930d14800851e0a6685e52f398733aa48a116/mapanything-apache-fp16.safetensors" } }]

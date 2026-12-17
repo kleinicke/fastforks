@@ -1495,3 +1495,10 @@ licence = "BSD-3-Clause"
 source = "8ed2112222944e7eda3325b226dbc351a3a1c8a0453a982949bdc782de641419"
 folded = 58
 file = { "memfof-spring-fp16.safetensors" = "b266d737417d5fbe0fce8b364d0b0aaf19aae4b10b853bb29c6ba088adc3a06b" }
+
+[mapanything-apache-fp16]
+revision = "122930d14800851e0a6685e52f398733aa48a116"
+licence = "Apache-2.0"
+source = "fa06c0fdccefc5048e072c85935d5789b1e36b307f3859033c17f9dcb9fd5201"
+keep = ["cam_rot_encoder.", "cam_trans_encoder.", "cam_trans_scale_encoder.", "dense_head.1.conv2.2.", "depth_encoder.", "depth_scale_encoder.", "encoder.model.patch_embed.", "info_sharing.view_pos_table", "pose_head.", "ray_dirs_encoder.", "scale_head."]
+file = { "mapanything-apache-fp16.safetensors" = "59e6b08cde102e56604f4b4b85fc6108b93a8a87a40ebaf2ec79b3f68de676b3" }
