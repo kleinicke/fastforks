@@ -20,7 +20,7 @@ ReLU as one cuDNN fp16-accumulate conv with an fp32 affine epilogue each (`share
 from __future__ import annotations
 
 import sys
-from typing import TYPE_CHECKING, Any, ClassVar, cast
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import torch
 import torch.nn.functional as F
@@ -258,8 +258,10 @@ class Portable(_Matting):
         return self.net.decoder(fence(h).permute(0, 3, 1, 2), x)
 
 
-def _half(t: torch.Tensor, device: torch.device) -> torch.Tensor:
-    return t.detach().half().contiguous().to(device)
+def _pair(module: Any, device: torch.device) -> tuple[torch.Tensor, torch.Tensor]:  # noqa: ANN401 - affine or norm
+    """Keep the module and kernel views on the same storage. Geometry tables stay in float32 on the CPU."""
+    module.to(device=device, dtype=torch.float16)
+    return module.weight.detach(), module.bias.detach()
 
 
 class _FusedLayer:
@@ -268,22 +270,22 @@ class _FusedLayer:
     def __init__(self, layer: Any, device: torch.device) -> None:  # noqa: ANN401 - upstream VitDetLayer
         a = layer.attention
         self.ws, self.heads = int(layer.window_size), int(a.num_heads)
-        self.n1 = (_half(layer.norm1.weight, device), _half(layer.norm1.bias, device), float(layer.norm1.eps))
-        self.n2 = (_half(layer.norm2.weight, device), _half(layer.norm2.bias, device), float(layer.norm2.eps))
-        self.qkv = (_half(a.qkv.weight, device), _half(a.qkv.bias, device))
-        self.proj = (_half(a.proj.weight, device), _half(a.proj.bias, device))
-        self.fc1 = (_half(layer.mlp.fc1.weight, device), _half(layer.mlp.fc1.bias, device))
-        self.fc2 = (_half(layer.mlp.fc2.weight, device), _half(layer.mlp.fc2.bias, device))
+        self.n1 = (*_pair(layer.norm1, device), float(layer.norm1.eps))
+        self.n2 = (*_pair(layer.norm2, device), float(layer.norm2.eps))
+        self.qkv = _pair(a.qkv, device)
+        self.proj = _pair(a.proj, device)
+        self.fc1 = _pair(layer.mlp.fc1, device)
+        self.fc2 = _pair(layer.mlp.fc2, device)
         self.res = None
         if layer.use_residual_block:
             r = layer.residual
-            norms = [
-                (_half(n.weight, device), _half(n.bias, device), float(n.eps)) for n in (r.norm1, r.norm2, r.norm3)
-            ]
+            norms = [(*_pair(n, device), float(n.eps)) for n in (r.norm1, r.norm2, r.norm3)]
+            for conv in (r.conv1, r.conv2, r.conv3):
+                conv.to(device=device, dtype=torch.float16, memory_format=CL)
             self.res = (
-                _half(r.conv1.weight.flatten(1), device),
-                _half(r.conv2.weight.permute(0, 2, 3, 1), device),  # [K, R, S, C]
-                _half(r.conv3.weight.flatten(1), device),
+                r.conv1.weight.detach().flatten(1),
+                r.conv2.weight.detach().permute(0, 2, 3, 1),  # [K, R, S, C]
+                r.conv3.weight.detach().flatten(1),
                 norms,
             )
 
@@ -296,7 +298,7 @@ class Kernels(_Matting):
     _GRAPH_PIXELS_BASE = 320 * 480  # fixed: the larger backbone saturates the GPU sooner
 
     def __init__(self, ctx: Context) -> None:
-        """Convert the backbone (on the CPU) and the decoder (on the device)."""
+        """Share the packed backbone and decoder parameters with the registered network."""
         super().__init__(ctx)
         dev = ctx.device
         net = _cpu_net(ctx)
@@ -307,11 +309,12 @@ class Kernels(_Matting):
         emb = net.backbone.embeddings
         conv = emb.projection
         self.ps = int(conv.kernel_size[0])
-        self.patch = (_half(conv.weight.flatten(1), dev), _half(cast("torch.Tensor", conv.bias), dev))
+        weight, bias = _pair(conv, dev)
+        self.patch = (weight.flatten(1), bias)
         self.layers = [_FusedLayer(layer, dev) for layer in net.backbone.encoder.layer]
         self.dtype = torch.float16
         self.geometry = _Geometry(net, self.dtype, dev)  # position embedding, relative tables: from the CPU weights
-        self.net = net  # the backbone's weights stay on the CPU (fp16 copies above); the decoder runs on the device
+        self.net = net
         dec = net.decoder.to(dev)
         self.convs: list[Any] = [*dec.convstream.convs, *(f.conv for f in dec.fusion_blocks)]
         self.affine = [bn_affine(c.batch_norm) for c in self.convs]
