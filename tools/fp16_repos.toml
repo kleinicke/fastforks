@@ -711,3 +711,56 @@ source = "5be4002f0bb6bde3bd57774b91357d5687f43b4dd780c71fd59c1523938f1b47"
 keep = ["head.", "stages.0.blocks.0.conv.", "stages.0.blocks.1.conv.", "stages.0.blocks.2.conv.", "stages.0.blocks.3.conv.", "stages.1.blocks.0.conv.", "stages.1.blocks.1.conv.", "stages.1.blocks.2.conv.", "stages.1.blocks.3.conv.", "stages.1.blocks.4.conv.", "stages.1.blocks.5.conv.", "stages.1.blocks.6.conv.", "stages.1.downsample.", "stages.2.blocks.0.conv.", "stages.2.blocks.1.conv.", "stages.2.blocks.2.conv.", "stages.2.blocks.3.conv.", "stages.2.blocks.4.conv.", "stages.2.blocks.5.conv.", "stages.2.downsample.0.", "stages.2.downsample.1.", "stages.2.downsample.2.conv2.", "stages.2.downsample.3.", "stages.2.downsample.4.m.pw1."]
 folded = 99
 file = { "shvit-s4-in1k-fp16.safetensors" = "93f72a76ea75df1841730e86f7d22892f160b639cecadc3741cf001178f8141d" }
+
+[depth-anything-v2-s-fp16]
+revision = "a2b0237d45eb4446c2aec618e10e672b11224df3"
+licence = "Apache-2.0"
+source = "715fade13be8f229f8a70cc02066f656f2423a59effd0579197bbf57860e1378"
+keep = ["depth_head.scratch.output_conv2.2.", "pretrained.blocks.0.attn.proj.", "pretrained.blocks.0.mlp.fc2.", "pretrained.blocks.1.attn.proj.", "pretrained.blocks.1.mlp.fc2.", "pretrained.blocks.10.attn.proj.", "pretrained.blocks.10.mlp.fc2.", "pretrained.blocks.11.attn.proj.", "pretrained.blocks.11.mlp.fc2.", "pretrained.blocks.2.attn.proj.", "pretrained.blocks.2.mlp.fc2.", "pretrained.blocks.3.attn.proj.", "pretrained.blocks.3.mlp.fc2.", "pretrained.blocks.4.attn.proj.", "pretrained.blocks.4.mlp.fc2.", "pretrained.blocks.5.attn.proj.", "pretrained.blocks.5.mlp.fc2.", "pretrained.blocks.6.attn.proj.", "pretrained.blocks.6.mlp.fc2.", "pretrained.blocks.7.attn.proj.", "pretrained.blocks.7.mlp.fc2.", "pretrained.blocks.8.attn.proj.", "pretrained.blocks.8.mlp.fc2.", "pretrained.blocks.9.attn.proj.", "pretrained.blocks.9.mlp.fc2."]
+file = { "depth-anything-v2-s-fp16.safetensors" = "e1df3f6b7f0423f6cc4c7862e73086537aca5c45800606b5c79dbbc23b652dd6" }
+
+[depth-anything-v2-metric-hypersim-s-fp16]
+revision = "f75d866ca267c153b3acb9ee1566210fdb8bd45e"
+licence = "Apache-2.0"
+source = "b782898d8a3e8be1f639de33837ed85e9b4b73e40f8f5e5cd99067588d722545"
+keep = ["depth_head.scratch.output_conv2.2.", "pretrained.blocks.0.attn.proj.", "pretrained.blocks.0.mlp.fc2.", "pretrained.blocks.1.attn.proj.", "pretrained.blocks.1.mlp.fc2.", "pretrained.blocks.10.attn.proj.", "pretrained.blocks.10.mlp.fc2.", "pretrained.blocks.11.attn.proj.", "pretrained.blocks.11.mlp.fc2.", "pretrained.blocks.2.attn.proj.", "pretrained.blocks.2.mlp.fc2.", "pretrained.blocks.3.attn.proj.", "pretrained.blocks.3.mlp.fc2.", "pretrained.blocks.4.attn.proj.", "pretrained.blocks.4.mlp.fc2.", "pretrained.blocks.5.attn.proj.", "pretrained.blocks.5.mlp.fc2.", "pretrained.blocks.6.attn.proj.", "pretrained.blocks.6.mlp.fc2.", "pretrained.blocks.7.attn.proj.", "pretrained.blocks.7.mlp.fc2.", "pretrained.blocks.8.attn.proj.", "pretrained.blocks.8.mlp.fc2.", "pretrained.blocks.9.attn.proj.", "pretrained.blocks.9.mlp.fc2."]
+file = { "depth-anything-v2-metric-hypersim-s-fp16.safetensors" = "7c36f6a1f66dd0c87cd50a21ce94f4b870b9ee67fd1006477199a1f480515998" }
+
+[depth-anything-v2-metric-vkitti-s-fp16]
+revision = "c03217a2241a59e887d99e779703e4f683495b9f"
+licence = "Apache-2.0"
+source = "9203e538d35255c90dda4b7fedb47ff33fe725497bcca3b1e53b3a65ee63f0cb"
+keep = ["depth_head.scratch.output_conv2.2.", "pretrained.blocks.0.attn.proj.", "pretrained.blocks.0.mlp.fc2.", "pretrained.blocks.1.attn.proj.", "pretrained.blocks.1.mlp.fc2.", "pretrained.blocks.10.attn.proj.", "pretrained.blocks.10.mlp.fc2.", "pretrained.blocks.11.attn.proj.", "pretrained.blocks.11.mlp.fc2.", "pretrained.blocks.2.attn.proj.", "pretrained.blocks.2.mlp.fc2.", "pretrained.blocks.3.attn.proj.", "pretrained.blocks.3.mlp.fc2.", "pretrained.blocks.4.attn.proj.", "pretrained.blocks.4.mlp.fc2.", "pretrained.blocks.5.attn.proj.", "pretrained.blocks.5.mlp.fc2.", "pretrained.blocks.6.attn.proj.", "pretrained.blocks.6.mlp.fc2.", "pretrained.blocks.7.attn.proj.", "pretrained.blocks.7.mlp.fc2.", "pretrained.blocks.8.attn.proj.", "pretrained.blocks.8.mlp.fc2.", "pretrained.blocks.9.attn.proj.", "pretrained.blocks.9.mlp.fc2."]
+file = { "depth-anything-v2-metric-vkitti-s-fp16.safetensors" = "ac9d3f0c46ee886eed93c3b164e099b75682badff320919dd1f4d1f9e8331de2" }
+
+[rife-4-25-fp16]
+revision = "b14fed6eb7840e005fdbdc7cdffef02207e0d4a3"
+licence = "MIT"
+source = "6615790efd627772917205db291f51cd392528a157ecbb2ecaeec3bff8eb6de2"
+file = { "rife-4.25-fp16.safetensors" = "ddd3b21e0bb3ee985d7bb70a43c34e615cabf7d62111e84eabc60ace4761ce2a" }
+
+[rife-4-26-fp16]
+revision = "08602f759c8e0ccf20986e351325505573a92a70"
+licence = "MIT"
+source = "45c7f74156704769dc9f85cfcaf8552e1e926f9399dcfa3a553dee88fac6f53f"
+file = { "rife-4.26-fp16.safetensors" = "4309116139a144ec4a33f4698b6069d48de16fa47a2f3c33aa8bda18e2915fa2" }
+
+[rife-4-25-lite-fp16]
+revision = "5a1c22812c0b5da6c1e3ae456cfef20dfb7a29f4"
+licence = "MIT"
+source = "81cdba223fe72a120130cc8552e5d2ecac824259d406f0c15323b3decf96b8b1"
+file = { "rife-4.25-lite-fp16.safetensors" = "2413d9ff9d24f67b34498b3c5d8c56d5316cbdf24ba2202d648be03acad18102" }
+
+[da3mono-large-fp16]
+revision = "dfc44187d7a13b19efd84ff57638e1494cdfdf53"
+licence = "Apache-2.0"
+source = "7a799a7f95eb8d4c404c2ca8be3dc3276b350a417ddc4420db72ba850cc0e960"
+keep = ["model.head.scratch.output_conv2.2.", "model.head.scratch.sky_output_conv2.2."]
+file = { "da3mono-large-fp16.safetensors" = "dae1debeaf5cd937cf8e5a66decb1ed7f425920122d7c368653a4fb06796a83a" }
+
+[da3metric-large-fp16]
+revision = "354300f3aaff44008b0c32c20b41b95f9b58175f"
+licence = "Apache-2.0"
+source = "bbea5b0b3ee389849cffa7ddae89de064a90abd2b055fc5aa99aac68db324776"
+keep = ["model.head.scratch.output_conv2.2.", "model.head.scratch.sky_output_conv2.2."]
+file = { "da3metric-large-fp16.safetensors" = "e494ce9895c7bd6665a9f0b72324b74885641fbe0c36b91c2cd60243f82c165a" }

@@ -76,7 +76,7 @@ id = "depth-anything-v2-s"
 revision = 1
 outputs = ["inverse_depth"]
 params = { arch = "vits" }
-weights = [{ name = "depth_anything_v2_vits.pth", size = 99218434, sha256 = "715fade13be8f229f8a70cc02066f656f2423a59effd0579197bbf57860e1378", url = "https://huggingface.co/depth-anything/Depth-Anything-V2-Small/resolve/03876f8651c73a60fe4c2c48294e09fcb6838fcf/depth_anything_v2_vits.pth" }]
+weights = [{ name = "depth_anything_v2_vits.pth", size = 99218434, sha256 = "715fade13be8f229f8a70cc02066f656f2423a59effd0579197bbf57860e1378", url = "https://huggingface.co/depth-anything/Depth-Anything-V2-Small/resolve/03876f8651c73a60fe4c2c48294e09fcb6838fcf/depth_anything_v2_vits.pth", fp16 = { name = "depth-anything-v2-s-fp16.safetensors", size = 68489564, sha256 = "e1df3f6b7f0423f6cc4c7862e73086537aca5c45800606b5c79dbbc23b652dd6", url = "https://huggingface.co/fastforks/depth-anything-v2-s-fp16/resolve/a2b0237d45eb4446c2aec618e10e672b11224df3/depth-anything-v2-s-fp16.safetensors" } }]
 
 [[variants]]
 id = "depth-anything-v2-b"
@@ -101,7 +101,7 @@ outputs = ["depth"]
 output = { kind = "metric" }
 params = { arch = "vits", max_depth = 20.0 }
 licence = { weights = "Apache-2.0", training_data = ["unstated"], training_note = "Fine-tuned from the relative Depth Anything V2 Small on Hypersim (indoor, synthetic) per the metric_depth README", evidence = "https://huggingface.co/depth-anything/Depth-Anything-V2-Metric-Hypersim-Small (model card: license apache-2.0)" }
-weights = [{ name = "depth_anything_v2_metric_hypersim_vits.pth", size = 99222290, sha256 = "b782898d8a3e8be1f639de33837ed85e9b4b73e40f8f5e5cd99067588d722545", url = "https://huggingface.co/depth-anything/Depth-Anything-V2-Metric-Hypersim-Small/resolve/3bc65d4e14a6786a61acec16453c50e12bf5f338/depth_anything_v2_metric_hypersim_vits.pth" }]
+weights = [{ name = "depth_anything_v2_metric_hypersim_vits.pth", size = 99222290, sha256 = "b782898d8a3e8be1f639de33837ed85e9b4b73e40f8f5e5cd99067588d722545", url = "https://huggingface.co/depth-anything/Depth-Anything-V2-Metric-Hypersim-Small/resolve/3bc65d4e14a6786a61acec16453c50e12bf5f338/depth_anything_v2_metric_hypersim_vits.pth", fp16 = { name = "depth-anything-v2-metric-hypersim-s-fp16.safetensors", size = 68489564, sha256 = "7c36f6a1f66dd0c87cd50a21ce94f4b870b9ee67fd1006477199a1f480515998", url = "https://huggingface.co/fastforks/depth-anything-v2-metric-hypersim-s-fp16/resolve/f75d866ca267c153b3acb9ee1566210fdb8bd45e/depth-anything-v2-metric-hypersim-s-fp16.safetensors" } }]
 
 [[variants]]
 id = "depth-anything-v2-metric-hypersim-b"
@@ -128,7 +128,7 @@ outputs = ["depth"]
 output = { kind = "metric" }
 params = { arch = "vits", max_depth = 80.0 }
 licence = { weights = "Apache-2.0", training_data = ["unstated"], training_note = "Fine-tuned from the relative Depth Anything V2 Small on Virtual KITTI 2 (outdoor driving, synthetic) per the metric_depth README", evidence = "https://huggingface.co/depth-anything/Depth-Anything-V2-Metric-VKITTI-Small (model card: license apache-2.0)" }
-weights = [{ name = "depth_anything_v2_metric_vkitti_vits.pth", size = 99221808, sha256 = "9203e538d35255c90dda4b7fedb47ff33fe725497bcca3b1e53b3a65ee63f0cb", url = "https://huggingface.co/depth-anything/Depth-Anything-V2-Metric-VKITTI-Small/resolve/c725b8589bdf6ab04072cab74c0467830db80d6d/depth_anything_v2_metric_vkitti_vits.pth" }]
+weights = [{ name = "depth_anything_v2_metric_vkitti_vits.pth", size = 99221808, sha256 = "9203e538d35255c90dda4b7fedb47ff33fe725497bcca3b1e53b3a65ee63f0cb", url = "https://huggingface.co/depth-anything/Depth-Anything-V2-Metric-VKITTI-Small/resolve/c725b8589bdf6ab04072cab74c0467830db80d6d/depth_anything_v2_metric_vkitti_vits.pth", fp16 = { name = "depth-anything-v2-metric-vkitti-s-fp16.safetensors", size = 68489564, sha256 = "ac9d3f0c46ee886eed93c3b164e099b75682badff320919dd1f4d1f9e8331de2", url = "https://huggingface.co/fastforks/depth-anything-v2-metric-vkitti-s-fp16/resolve/c03217a2241a59e887d99e779703e4f683495b9f/depth-anything-v2-metric-vkitti-s-fp16.safetensors" } }]
 
 [[variants]]
 id = "depth-anything-v2-metric-vkitti-b"
