@@ -112,6 +112,20 @@ NO_FLOOR = {
             "v3-total-small-3mm",
         )
     },
+    "bioclip": ("features", "224x224"),
+    "deepforest-tree": ("detection", "800x1344"),
+    "deepforest-bird": ("detection", "800x1344"),
+    "bioclip-2": ("features", "224x224"),
+    **{
+        f"maxvit_{v}": ("classification", "224x224")
+        for v in (
+            "nano_rw_256.sw_in1k",
+            "rmlp_nano_rw_256.sw_in1k",
+            "tiny_tf_224.in1k",
+            "small_tf_224.in1k",
+            "base_tf_224.in1k",
+        )
+    },
 }  # ref -> (task, standard input)
 _DROP = ("side", "files", "cold", "first_call_cold", "fork_key", "golden_ref", "input_kind", "fails")
 _ENV_KEYS = (
