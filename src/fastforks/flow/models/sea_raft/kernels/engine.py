@@ -26,7 +26,7 @@ import torch
 
 from fastforks._core.kernels import linear
 from fastforks.kernels import raft_flow
-from fastforks.kernels.cutlass_conv import ConvEpiArgs, narrow_cfg
+from fastforks.kernels.cutlass_conv import ConvEpiArgs, narrow_cfg, wide_cfg
 from fastforks.shared.bn_fold import fold_conv_bn
 from fastforks.shared.raft_engine import S
 
@@ -41,7 +41,6 @@ if TYPE_CHECKING:
 
     from ..net import Config
 
-_BIG = 10000  # fixed: pixel count from which the 128 x 128 CUTLASS tiles fill the GPU
 DW_TX, DW_ROWS = 8, 4  # fixed: dwconv7_ln's pixels per thread and rows per block (raft_flow_kernels.cu)
 BN_EPS, LN_EPS = 1e-5, 1e-6  # fixed: upstream nn.BatchNorm2d default, ConvNextBlock's LayerNorm
 _BN = ("weight", "bias", "running_mean", "running_var")
@@ -201,7 +200,7 @@ class Engine:
         key = (name, x.h, x.w, stride)  # the refusal depends on the geometry, not only on the layer
         if x.full and c == x.c and c % 8 == 0 and key not in self._unfusable:
             p = ho * wo
-            cfg = narrow_cfg(p, kk, x.buf.device) if kk < 128 else (0 if p >= _BIG else 1)
+            cfg = narrow_cfg(p, kk, x.buf.device) if kk < 128 else wide_cfg(p, kk, x.buf.device)
             e = ConvEpiArgs(
                 2, mode, 0 if r is None else r.ptr, 0 if r is None else r.ctot, o.ptr, o.ctot, None, 0, None, None,
                 None, t.data_ptr(), None, 0,

@@ -25,7 +25,7 @@ import torch
 
 from fastforks._core.kernels import linear
 from fastforks.kernels import raft_flow
-from fastforks.kernels.cutlass_conv import ConvEpiArgs, narrow_cfg
+from fastforks.kernels.cutlass_conv import ConvEpiArgs, narrow_cfg, wide_cfg
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator
@@ -35,7 +35,6 @@ if TYPE_CHECKING:
     from fastforks.kernels.cutlass_conv import FusedConvs
 
 IN_CHUNK = 1024  # fixed: pixels per InstanceNorm partial-statistics block
-_BIG = 10000  # fixed: pixel count from which the 128 x 128 CUTLASS tiles fill the GPU
 MIN_CELLS = 16  # fixed: 1/8 cells per side the 4-level pyramid needs (the card's `min_size` 128; coarsest level 2 x 2)
 
 
@@ -247,7 +246,7 @@ class Engine:
         key = (name, x.h, x.w, stride)
         if x.full and c % 8 == 0 and key not in self._unfusable:
             p = ho * wo
-            cfg = narrow_cfg(p, kk, x.buf.device) if kk < 128 else (0 if p >= _BIG else 1)
+            cfg = narrow_cfg(p, kk, x.buf.device) if kk < 128 else wide_cfg(p, kk, x.buf.device)
             e = ConvEpiArgs(
                 2, mode, 0 if r is None else r.ptr, 0 if r is None else r.ctot, o.ptr, o.ctot, None,
                 0 if out2 is None else out2.ctot, None if out2 is None else out2.ptr, None,
@@ -343,14 +342,14 @@ class Engine:
             pad = ((0, 2), (2, 0))[gi] if self.large else (1, 1)
             if hd == 128:
                 zr_call = self.fused.bind(  # z -> zr[:, :128], r*h -> B[:, :128]
-                    0 if p >= _BIG else 1, A, g["zr"], (h, w),
+                    wide_cfg(p, 2 * hd, A.device), A, g["zr"], (h, w),
                     ConvEpiArgs(0, 0, g["bzr"].data_ptr(), 0, zr.data_ptr(), 2 * hd, A.data_ptr(), wide, B.data_ptr()),
                     padding=pad,
                 )  # fmt: skip
                 gate = None
             else:  # raw z|r conv, then the gate kernel
                 zr_call = self.fused.bind(
-                    0 if p >= _BIG else 1, A, g["zr"], (h, w),
+                    wide_cfg(p, 2 * hd, A.device), A, g["zr"], (h, w),
                     ConvEpiArgs(2, 0, None, 0, zr.data_ptr(), 2 * hd), padding=pad,
                 )  # fmt: skip
                 bz = g["bzr32"]
@@ -360,7 +359,7 @@ class Engine:
 
             last = gi == len(self.W.gru) - 1
             q_call = self.fused.bind(  # h updated in place in A (not read by the q conv), + a packed copy for the heads
-                (0 if p >= _BIG else 1) if hd == 128 else narrow_cfg(p, hd, A.device),
+                wide_cfg(p, hd, A.device) if hd == 128 else narrow_cfg(p, hd, A.device),
                 B, g["q"], (h, w),
                 ConvEpiArgs(1, 0, g["bq"].data_ptr(), 0, zr.data_ptr(), 2 * hd, A.data_ptr(), wide, None,
                             L["h"].data_ptr() if last else None, None, None, None, 0, hd),
