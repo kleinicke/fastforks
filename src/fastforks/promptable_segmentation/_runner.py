@@ -214,6 +214,23 @@ class Runner(core.Runner):
         msg = f"{type(self).__name__} takes no text prompts"
         raise NotImplementedError(msg)
 
+    @property
+    def direct_concepts(self) -> bool:
+        """Whether a fresh image can omit mask features if no queries survive."""
+        return False
+
+    def image_concepts(
+        self,
+        image: torch.Tensor,
+        text: str | None,
+        boxes: torch.Tensor | None,
+        labels: torch.Tensor | None,
+        *,
+        threshold: float,
+    ) -> dict[str, torch.Tensor]:
+        """Like selected_concepts for a single fresh image, without retaining its embedding."""
+        raise NotImplementedError
+
     def selected_concepts(
         self,
         features: dict[str, torch.Tensor],

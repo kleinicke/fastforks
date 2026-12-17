@@ -618,19 +618,7 @@ class PromptableSegmentationModel(core.Model):
         labels: PromptLike | None,
         score_threshold: float | None,
     ) -> ConceptSegmentationResult:
-        if other := sorted(set(given) - {"input_boxes"}):
-            msg = f"{self.variant.ref} takes text and / or exemplar input_boxes, not {other}"
-            raise InputError(msg)
-        boxes = given.get("input_boxes")
-        if text is None and boxes is None:
-            msg = "no prompt given: pass text and / or exemplar input_boxes"
-            raise InputError(msg)
-        if text is not None and (not isinstance(text, str) or not text.strip()):
-            msg = f"text must be a non-empty string, got {text!r}"
-            raise InputError(msg)
-        if boxes is None and labels is not None:
-            msg = "input_boxes_labels needs input_boxes"
-            raise InputError(msg)
+        boxes = self._concept_prompt(text, given, labels)
         threshold = CONCEPT_THRESHOLD if score_threshold is None else _threshold(score_threshold)
         options = core.ReadOnlyDict(self.options, score_threshold=threshold)  # the one used, also the default
         ex_boxes, ex_labels = self._check_exemplars(boxes, labels, text)  # before the (expensive) image encoder
@@ -644,14 +632,19 @@ class PromptableSegmentationModel(core.Model):
             x = self._to_batch(image)
             size = (int(x.shape[-2]), int(x.shape[-1]))
         ex_boxes = _normalised(ex_boxes, size)
-        emb = self._embedding(image if x is None else self._embed_tensor(x))
-        h, w = emb.image_size
+        direct = x is not None and self._runner.direct_concepts and threshold > 0
+        emb = None if direct else self._embedding(image if x is None else self._embed_tensor(x))
+        h, w = size
         host = self._device is arrays.HOST  # an array runner: NumPy in and out
-        with self._session(graph_input=ConceptDecode((h, w))):
-            features = self._features(emb)
-            out: dict[str, Any] = self._runner.selected_concepts(
-                features, text, ex_boxes, ex_labels, threshold=threshold
-            )
+        with self._session(graph_input=ConceptDecode(size)):
+            if emb is None:
+                assert x is not None  # noqa: S101 - only a fresh image can skip embedding
+                out: dict[str, Any] = self._runner.image_concepts(x, text, ex_boxes, ex_labels, threshold=threshold)
+            else:
+                out = self._runner.selected_concepts(
+                    self._features(emb), text, ex_boxes, ex_labels, threshold=threshold
+                )
+            del emb, x
             if host:
                 boxes: Any = out["boxes"] * np.array([w, h, w, h], np.float32)
             else:
@@ -663,6 +656,25 @@ class PromptableSegmentationModel(core.Model):
             else:
                 masks = torch.zeros((0, h, w), dtype=torch.bool, device=self._device)
         return ConceptSegmentationResult(boxes, out["scores"], None, masks, (), self.variant.ref, self.backend, options)
+
+    def _concept_prompt(
+        self, text: str | None, given: dict[str, PromptLike], labels: PromptLike | None
+    ) -> PromptLike | None:
+        """Check the prompt before converting an image or running the encoder."""
+        if other := sorted(set(given) - {"input_boxes"}):
+            msg = f"{self.variant.ref} takes text and / or exemplar input_boxes, not {other}"
+            raise InputError(msg)
+        boxes = given.get("input_boxes")
+        if text is None and boxes is None:
+            msg = "no prompt given: pass text and / or exemplar input_boxes"
+            raise InputError(msg)
+        if text is not None and (not isinstance(text, str) or not text.strip()):
+            msg = f"text must be a non-empty string, got {text!r}"
+            raise InputError(msg)
+        if boxes is None and labels is not None:
+            msg = "input_boxes_labels needs input_boxes"
+            raise InputError(msg)
+        return boxes
 
     def _check_exemplars(
         self, boxes: PromptLike | None, labels: PromptLike | None, text: str | None

@@ -127,6 +127,42 @@ def test_kernels_graph_cache_per_bucket():
 
 @pytest.mark.model
 @pytest.mark.gpu
+@pytest.mark.parametrize("mode", ["portable", "kernels"])
+def test_sam3_fresh_image_defers_fine_levels(mode, monkeypatch):
+    """Eager calls use the two fine pyramid levels only after a score survives."""
+    model = _load(mode, "cuda", cuda_graphs=False)
+    runner = cast("Portable | Kernels", model._runner)
+    assert runner.direct_concepts
+    original = runner._detection_level
+    calls = []
+
+    def level(trunk, index):
+        calls.append(index)
+        return original(trunk, index)
+
+    monkeypatch.setattr(runner, "_detection_level", level)
+    empty = model(IMAGE, text=TEXT, score_threshold=1.0)
+    assert calls == [-1]
+    assert empty.masks.shape == (0, *IMAGE.shape[:2])
+    calls.clear()
+    kwargs = {"text": TEXT, "input_boxes": [[12, 14, 127, 154]], "score_threshold": 1e-8}
+    actual = model(IMAGE, **kwargs)
+    assert len(actual.scores) > 0
+    assert calls == [-1, 0, 1]
+    calls.clear()
+    with monkeypatch.context() as patch:
+        patch.setattr(type(runner), "direct_concepts", False)
+        expected = model(IMAGE, **kwargs)
+    for field in ("scores", "boxes", "masks"):
+        assert torch.equal(getattr(actual, field), getattr(expected, field))
+    emb = model.get_image_embeddings(IMAGE)
+    model(emb, text=TEXT)
+    model(IMAGE, text=TEXT, score_threshold=0)
+    assert not calls
+
+
+@pytest.mark.model
+@pytest.mark.gpu
 def test_sam3_portable_skips_masks_for_empty_selection(monkeypatch):
     """An empty score selection skips decoding while surviving queries still get their masks."""
     m = _load("portable", "cuda")

@@ -319,6 +319,33 @@ class _Sam3(Runner):
         self._text = TextCache[str, torch.Tensor](ctx.device, 32)
         self.pos = grid_position_encoding(GRID, GRID, ctx.device)
 
+    @property
+    def direct_concepts(self) -> bool:
+        """Compiled encoders and decoders still exchange complete pyramids."""
+        return self.ctx.device.type == "cuda" and not hasattr(self, "_ff_eager")
+
+    @host
+    def image_concepts(
+        self,
+        image: torch.Tensor,
+        text: str | None,
+        boxes: torch.Tensor | None,
+        labels: torch.Tensor | None,
+        *,
+        threshold: float,
+    ) -> dict[str, torch.Tensor]:
+        """Avoid both high-resolution convolutions if there are no matching queries."""
+        ex = None if boxes is None or not len(boxes) else exemplars(boxes, labels, self.ctx.device)
+        result = self._detect_frame(
+            self._image_trunk(image), VISUAL if text is None else text, threshold=threshold, ex=ex
+        )
+        keep = result.pop("queries")
+        result["scores"] = result["scores"].index_select(0, keep)
+        return self.select_concepts(FilteredConcepts(result, threshold), threshold)
+
+    def _image_trunk(self, image: torch.Tensor) -> torch.Tensor:
+        raise NotImplementedError
+
     def _prompt_features(self, features: dict[str, torch.Tensor]) -> None:
         """Save image-only attention and no-box geometry for subsequent eager prompts."""
         top = features["fpn2"].flatten(2).transpose(1, 2)
@@ -500,13 +527,24 @@ class _Sam3(Runner):
 
     def session_detect(self, trunk: torch.Tensor, text: str) -> dict[str, torch.Tensor]:
         """Score the coarse image level before building fine levels for passing queries."""
+        return self._detect_frame(trunk, text)
+
+    def _detect_frame(
+        self, trunk: torch.Tensor, text: str, *, threshold: float | None = None, ex: Exemplars | None = None
+    ) -> dict[str, torch.Tensor]:
+        """Share coarse scoring and lazy mask features between video and single-image detection."""
         top = self._detection_level(trunk, -1)
-        state = self.net.score_queries(top, self.pos, self._text.get(text, self._encode_text))
+        state = self.net.score_queries(top, self.pos, self._text.get(text, self._encode_text), exemplars=ex)
         scores = (state.logits.sigmoid() * state.presence.sigmoid())[0]
-        order = scores.argsort(descending=True)
-        queries = order[scores[order] > 0.4]  # noqa: PLR2004 - released proposal threshold
+        if threshold is None:
+            order = scores.argsort(descending=True)
+            queries = order[scores[order] > 0.4]  # noqa: PLR2004 - released video proposal threshold
+        else:
+            # Image masks are projected in original query order, then sorted by select_concepts.
+            queries = (scores > threshold).nonzero().flatten()
         if len(queries):
             fpn = [self._detection_level(trunk, 0), self._detection_level(trunk, 1), top]
+            del trunk
             masks = self.net.project_masks(state, fpn, queries)[0]
         else:
             masks = scores.new_empty((0, *self.mask_size))
@@ -763,11 +801,12 @@ class Portable(_Sam3):
         win = rope_pairs(*rope_tables(WINDOW, 1.0, ctx.device), dt)
         self.ropes = {WINDOW: win, 0: rope_pairs(*rope_tables(GRID, WINDOW / GRID, ctx.device), dt)}
 
-    def _encode(self, image: torch.Tensor, *, exact: bool) -> list[torch.Tensor]:
-        v = self.net.vision_encoder
+    def _image_trunk(self, image: torch.Tensor, *, exact: bool = False) -> torch.Tensor:
         x = prepare(image, self.ctx, exact=exact)
-        t = v.backbone(x, self.ropes)
-        return v.neck(t.permute(0, 3, 1, 2))
+        return self.net.vision_encoder.backbone(x, self.ropes).permute(0, 3, 1, 2)
+
+    def _encode(self, image: torch.Tensor, *, exact: bool) -> list[torch.Tensor]:
+        return self.net.vision_encoder.neck(self._image_trunk(image, exact=exact))
 
     def embed(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         """Neck levels `fpn0 [1, 256, 288, 288]`, `fpn1 [.., 144, 144]`, `fpn2 [.., 72, 72]` (compute dtype)."""
@@ -888,6 +927,27 @@ class Kernels(_Sam3):
         for conv in net.mask_decoder.pixel_decoder.conv_layers:  # `pixel_decode`'s cudnn_hacc layout
             conv = cast("torch.nn.Conv2d", conv)
             conv.weight.data = conv.weight.data.contiguous(memory_format=torch.channels_last)
+
+    def _image_trunk(self, image: torch.Tensor) -> torch.Tensor:
+        return self.encoder.trunk(self.prepare(image, SIZE)).permute(0, 3, 1, 2)
+
+    @host
+    def image_concepts(
+        self,
+        image: torch.Tensor,
+        text: str | None,
+        boxes: torch.Tensor | None,
+        labels: torch.Tensor | None,
+        *,
+        threshold: float,
+    ) -> dict[str, torch.Tensor]:
+        """Keep graph requests on their static pyramid inputs and probe eager attention for overflow."""
+        from fastforks._core.kernels import checked  # noqa: PLC0415 - kernels only
+
+        if self.ctx.params.cuda_graphs and graph_replay_allowed():
+            return self.selected_concepts(self.embed(image), text, boxes, labels, threshold=threshold)
+        with self.lock, self.fp16_accumulate():
+            return checked(super().image_concepts, image, text, boxes, labels, threshold=threshold)
 
     def embed(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         """As `Portable.embed` (float16, channels-last)."""
