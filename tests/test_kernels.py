@@ -236,6 +236,34 @@ def test_compat_build_loads(monkeypatch, name):
     assert tag.startswith(f"{m.compat.tag}:")
 
 
+@pytest.mark.parametrize("changed", ["build.toml", "second.cu"])
+def test_refresh_symbols_checks_all_sources_before_writing(tmp_path, monkeypatch, changed):
+    """A later stale build must leave even the first library's existing hashes untouched."""
+    monkeypatch.setattr(build_kernels, "LIBS", tmp_path)
+    config = b'sources = ["first.cu", "second.cu"]\n'
+    first = b'extern "C" __global__ void launch() {}\n'
+    second = b'extern "C" __global__ void other() {}\n'
+    digest = hashlib.sha256(config + first + second).hexdigest()
+    original = f'sources_sha256 = "{digest}"\n\n[toolchain]\n\n[symbols]\nold = "old"\n'
+    for name in ("ok", "stale"):
+        folder = tmp_path / name
+        folder.mkdir()
+        (folder / build_kernels.manifest_name()).write_text(original, encoding="utf-8")
+        for filename, data in (("build.toml", config), ("first.cu", first), ("second.cu", second)):
+            (folder / filename).write_bytes(data.replace(b"\n", b"\r\n"))
+    with (tmp_path / "stale" / changed).open("ab") as f:
+        f.write(b"\n")
+    with pytest.raises(SystemExit, match="stale: sources differ"):
+        build_kernels.refresh_symbols("ok", "stale")
+    for name in ("ok", "stale"):
+        path = tmp_path / name / build_kernels.manifest_name()
+        assert path.read_text(encoding="utf-8") == original
+    build_kernels.refresh_symbols("ok")
+    updated = tomllib.loads((tmp_path / "ok" / build_kernels.manifest_name()).read_text(encoding="utf-8"))
+    assert set(updated["symbols"]) == {"launch", "other"}
+    assert updated["sources_sha256"] == digest
+
+
 @pytest.mark.parametrize("path", MANIFESTS, ids=_manifest_id)
 def test_manifest_symbols_are_current(path):
     """`[symbols]` matches the sources (refresh with `tools/build_kernels.py --symbols`)."""
@@ -243,7 +271,9 @@ def test_manifest_symbols_are_current(path):
 
     lib = path.parent
     raw = tomllib.loads(path.read_text(encoding="utf-8"))
-    got = library_symbols(lib, (lib / "build.toml").read_text(encoding="utf-8"), raw["toolchain"])
+    got = library_symbols(
+        lib, build_kernels.lf_bytes(lib / "build.toml").decode(), raw["toolchain"], sources_sha256=raw["sources_sha256"]
+    )
     assert raw["symbols"] == got, "stale [symbols]: run tools/build_kernels.py --symbols " + lib.name
 
 
