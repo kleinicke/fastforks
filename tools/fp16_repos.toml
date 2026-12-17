@@ -1051,3 +1051,31 @@ licence = "MIT"
 source = "b7b2bf6fbc95799e42630e394cf95803892ab447c1a8ab629dbc82fbeaf7dfef"
 cast_token_embeddings = true
 file = { "bioclip-2-text-fp16.safetensors" = "08999e18dba14744f23ca5ded8b2573a4bfe16b82088b4f7f12fd5215d3dd354" }
+
+[mm-grounding-dino-large-fp16]
+revision = "b586b6d289423d91c7fb5ae2f89da9f35ab741dd"
+licence = "Apache-2.0"
+source = "1802856b98c66cdf6c4b1e9841320f7b76b039c9cb54e88061de1c2517b53822"
+keep = ["model.text_backbone.", "model.text_projection.", "bbox_embed."]
+file = { "mm-grounding-dino-large-fp16.safetensors" = "39ca2c1a28d03f8fc14786540d90e5fc63480175767b416467df14f14210eb46" }
+
+[llmdet-tiny-fp16]
+revision = "d7e897c72e934ab1f66000a760ec05733d03235b"
+licence = "Apache-2.0"
+source = "f0e476be3d65c7c50e13029b0adc4bb5d4e05f3eb6d7bb04856578095e6ad92f"
+keep = ["model.text_backbone.", "model.text_projection.", "bbox_embed."]
+file = { "llmdet-tiny-fp16.safetensors" = "d8ab1a1eb7507154f2853ef3d9f5cf0444971db413d7e0093d1642ff671c0bc5" }
+
+[llmdet-base-fp16]
+revision = "52c06edd2a67a476f5ddaa038395e647d7388a3b"
+licence = "Apache-2.0"
+source = "c93836ae10b5f8220b4fa853ea1a3e1c0fb3a12fb0d085f2c42dd211f081dfb8"
+keep = ["model.text_backbone.", "model.text_projection.", "bbox_embed."]
+file = { "llmdet-base-fp16.safetensors" = "9c987fe25ca20bb999385a00190678e459fc89545df57f7bf08d3e7c4994fdd2" }
+
+[llmdet-large-fp16]
+revision = "bf7205efcc737ea4a0cf20136e2a44fbd55b81f3"
+licence = "Apache-2.0"
+source = "6799bea5a4fe67ddda9ba55cf46cff06ae82653f3415e2d7d08428e02f3a0766"
+keep = ["model.text_backbone.", "model.text_projection.", "bbox_embed."]
+file = { "llmdet-large-fp16.safetensors" = "521d0b3a74a94d56ec4fa0039f4070c6f597ea3c40831d5bc1275e4efdc31721" }
