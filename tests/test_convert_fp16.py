@@ -6,6 +6,7 @@ import json
 import struct
 
 import numpy as np
+import pytest
 
 from convert_fp16 import CAST_TABLES, convert  # tools/, on the test path
 
@@ -105,14 +106,14 @@ def test_folded_checkpoint_has_stable_conversion_hash(tmp_path):
     assert hashes[0] == hashes[1]
 
 
-def test_trial_preserves_companions_and_order(tmp_path, monkeypatch):
+@pytest.mark.parametrize("ref", ["bioclip-text", "bioclip-2-text"])
+def test_trial_preserves_companions_and_order(tmp_path, monkeypatch, ref):
     from pathlib import Path  # noqa: PLC0415
 
     from fastforks._core import registry  # noqa: PLC0415
     from fp16_autokeep import weight_file  # noqa: PLC0415
     from fp16_identity import trial_weights  # noqa: PLC0415
 
-    ref = "bioclip-2-text"
     _, variant = registry.resolve_any(ref)
     files = [tmp_path / w.name for w in variant.weights]
     for i, path in enumerate(files):
@@ -128,9 +129,14 @@ def test_trial_preserves_companions_and_order(tmp_path, monkeypatch):
     assert files[1].read_bytes() == b"\x01"
 
 
-def test_trial_rejects_multiple_checkpoints_and_unknown_companions():
-    import pytest  # noqa: PLC0415
+def test_conversion_rejects_unflattened_torch_zip(tmp_path):
+    src = tmp_path / "weights.bin"
+    src.write_bytes(b"PK\x03\x04" + bytes(8))
+    with pytest.raises(ValueError, match="flatten_checkpoint"):
+        convert(src, None)
 
+
+def test_trial_rejects_multiple_checkpoints_and_unknown_companions():
     from fp16_identity import checkpoint_index  # noqa: PLC0415
 
     assert checkpoint_index(["model.pth"]) == 0

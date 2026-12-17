@@ -178,8 +178,9 @@ def checkpoint_index(names: Sequence[str]) -> int:
     if len(names) == 1:
         return 0
     candidates = [i for i, name in enumerate(names) if not name.endswith((".json", ".txt"))]
-    if len(candidates) != 1 or not names[candidates[0]].endswith(".safetensors"):
-        msg = f"expected one safetensors checkpoint and only .json or .txt companions, got {names}"
+    checkpoints = (".safetensors", ".bin", ".pt", ".pth", ".ckpt")
+    if len(candidates) != 1 or not names[candidates[0]].endswith(checkpoints):
+        msg = f"expected one safetensors or PyTorch checkpoint and only .json or .txt companions, got {names}"
         raise ValueError(msg)
     return candidates[0]
 

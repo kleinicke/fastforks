@@ -51,6 +51,10 @@ def read(path: Path) -> tuple[dict, memoryview]:
     """(header, tensor data) of a safetensors file; the data is a memory-mapped view (no copy of the file in RAM)."""
     with path.open("rb") as f:
         (n,) = struct.unpack("<Q", f.read(8))
+        # A torch pickle starts with a zip or pickle signature, not a safetensors header size.
+        if n > path.stat().st_size - 8:
+            msg = f"{path}: invalid safetensors header size. Use flatten_checkpoint.py for PyTorch files."
+            raise ValueError(msg)
         header = json.loads(f.read(n))
         mm = mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ)
     return header, memoryview(mm)[8 + n :]
