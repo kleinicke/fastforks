@@ -604,8 +604,23 @@ def _fuse_encoder(encoder: Any) -> None:  # noqa: ANN401 - a torch module, typed
     encoder.to(memory_format=CL)
 
 
+def _encode_pair(
+    net: UniMatch, first: torch.Tensor, second: torch.Tensor
+) -> tuple[list[torch.Tensor], list[torch.Tensor]]:
+    """Cast both images directly into the encoder batch, preserving the original pyramid order."""
+    batch = first.shape[0]
+    # The first convolution takes channels-last FP16. A float32 cat would stay live throughout
+    # the encoder and cost another 24 MiB at 1080p, even after the autocast conversion.
+    images = torch.empty((2 * batch, *first.shape[1:]), dtype=torch.float16, device=first.device, memory_format=CL)
+    images[:batch].copy_(first)
+    images[batch:].copy_(second)
+    levels = net.backbone(images)
+    return [level[:batch] for level in reversed(levels)], [level[batch:] for level in reversed(levels)]
+
+
 def _prepare_half(net: UniMatch) -> None:
     """Store autocast weights once. The propagation projections still read and write float32."""
+    override(net, _encode_pair, "extract_feature")
     half_weights(net.backbone, channels_last=False)
     half_weights(net.transformer, channels_last=False)
     if net.reg_refine:

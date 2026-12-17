@@ -308,3 +308,19 @@ def test_packed_projections_preserve_inputs_and_precision(scales: int, refine: i
         assert a.norm1.weight.dtype == b.norm2.weight.dtype == torch.float32
         assert torch.equal(a.packed_weight, torch.cat([a.q_proj.weight, a.k_proj.weight, a.v_proj.weight]))
         assert torch.equal(b.packed_weight, torch.cat([b.k_proj.weight, b.v_proj.weight]))
+
+
+def test_half_encoder_batch_layout_and_pyramid_order(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Copy strided inputs to one channels-last batch without mixing image pairs or scales."""
+    net = _net(2, 0)
+    family._prepare_half(net)
+    first, second = torch.randn(2, 2, 3, 32, 96)[..., ::2].unbind(0)
+
+    def pyramid(images: torch.Tensor) -> list[torch.Tensor]:
+        assert images.is_contiguous(memory_format=torch.channels_last)
+        torch.testing.assert_close(images, torch.cat([first, second]).half(), rtol=0, atol=0)
+        return [images, images[:, :, ::2, ::2]]
+
+    monkeypatch.setattr(net.backbone, "forward", pyramid)
+    for image, levels in zip((first, second), net.extract_feature(first, second), strict=True):
+        torch.testing.assert_close(levels, [image.half()[:, :, ::2, ::2], image.half()], rtol=0, atol=0)
