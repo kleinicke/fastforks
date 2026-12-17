@@ -1,9 +1,12 @@
 """`flow._raft` (shared by RAFT, SEA-RAFT, FlowSeek, ReCoVER) against direct definitions."""
 
+from pathlib import Path
+
 import pytest
 import torch
 import torch.nn.functional as F
 
+from fastforks.flow import _raft
 from fastforks.flow._raft import convex_upsample, corr_lookup, corr_pyramid
 
 
@@ -67,3 +70,74 @@ def test_window_corr_is_the_pyramid_lookup(h: int, w: int) -> None:
         torch.testing.assert_close(
             corr_lookup(corr_pyramid(fmap1, fmap2, levels), coords, radius), windowed, rtol=1e-5, atol=1e-5
         )
+
+
+def test_pooled_pyramid_matches_dense_volume() -> None:
+    """Average-pool the actual correlation volume, preserving the original row order."""
+    gen = torch.Generator().manual_seed(5356)
+    a, b = torch.randn(2, 2, 13, 19, 17, generator=gen)
+    expected = (a.flatten(2).transpose(1, 2) @ b.flatten(2)).div_(13**0.5).reshape(-1, 1, 19, 17)
+    for level in _raft.pooled_pyramid(a, b, 4):
+        torch.testing.assert_close(level, expected, rtol=0, atol=0)
+        expected = F.avg_pool2d(expected, 2, 2)
+
+
+@pytest.mark.parametrize("dynamic", [False, True])
+def test_export_pooled_pyramid(tmp_path: Path, *, dynamic: bool) -> None:
+    """Grouping query columns as channels preserves the order for every item in the batch."""
+    onnx = pytest.importorskip("onnx")
+    ort = pytest.importorskip("onnxruntime")
+    pytest.importorskip("onnxscript")
+
+    class Pool(torch.nn.Module):
+        def forward(self, pair: torch.Tensor) -> list[torch.Tensor]:
+            a, b = pair.chunk(2, dim=1)
+            return _raft.pooled_pyramid(a, b, 4)
+
+    model = Pool().eval()
+    gen = torch.Generator().manual_seed(56)
+    inputs = torch.randn(2, 16, 17, 19, generator=gen)
+    shapes = ({0: torch.export.Dim("batch", min=1, max=4)},) if dynamic else None
+    path = tmp_path / "pool.onnx"
+    torch.onnx.export(model, (inputs,), path, dynamo=True, dynamic_shapes=shapes)
+    graph = onnx.load(path).graph
+    first_pool = next(node for node in graph.node if node.op_type == "AveragePool")
+    info = next(x for x in graph.value_info if x.name == first_pool.input[0])
+    assert info.type.tensor_type.shape.dim[1].dim_value == inputs.shape[-1]
+    session = ort.InferenceSession(str(path), providers=["CPUExecutionProvider"])
+    for n in (1, 3) if dynamic else (2,):
+        pair = torch.randn(n, 16, 17, 19, generator=gen)
+        actual = session.run(None, {session.get_inputs()[0].name: pair.numpy()})
+        for arr, expected in zip(actual, model(pair), strict=True):
+            torch.testing.assert_close(torch.from_numpy(arr), expected, atol=2e-6, rtol=1e-5)
+
+
+@pytest.mark.parametrize("family", ["raft", "memflow"])
+def test_export_pooled_lookup(tmp_path: Path, family: str) -> None:
+    """Read each level once, including windows that cross all four borders on odd-sized grids."""
+    onnx = pytest.importorskip("onnx")
+    ort = pytest.importorskip("onnxruntime")
+    pytest.importorskip("onnxscript")
+    from fastforks.flow.models.memflow.net import CorrBlock  # noqa: PLC0415
+    from fastforks.flow.models.raft import net  # noqa: PLC0415
+
+    class Lookup(torch.nn.Module):
+        def forward(self, a: torch.Tensor, b: torch.Tensor, coords: torch.Tensor) -> torch.Tensor:
+            if family == "raft":
+                return net._lookup(_raft.pooled_pyramid(a, b, 4), coords, 4)
+            return CorrBlock(a, b)(coords)
+
+    model = Lookup().eval()
+    gen = torch.Generator().manual_seed(57)
+    a, b = torch.randn(2, 2, 8, 17, 25, generator=gen)
+    coords = torch.randn(2, 2, 17, 25, generator=gen) * 11 + 9
+    path = tmp_path / "lookup.onnx"
+    torch.onnx.export(model, (a, b, coords), path, dynamo=True)
+    ops = [node.op_type for node in onnx.load(path).graph.node]
+    assert "GridSample" not in ops
+    assert ops.count("GatherElements") == 4
+    session = ort.InferenceSession(str(path), providers=["CPUExecutionProvider"])
+    for grid in (coords, coords + 1):
+        inputs = {k.name: t.numpy() for k, t in zip(session.get_inputs(), (a, b, grid), strict=True)}
+        (actual,) = session.run(None, inputs)
+        torch.testing.assert_close(torch.from_numpy(actual), model(a, b, grid), atol=2e-5, rtol=1e-5)
