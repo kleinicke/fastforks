@@ -11,7 +11,7 @@
 | software | JetPack 6 (L4T 36.4.7), torch 2.11, CUDA 12.6 kernels, cuDNN 9.3 |
 | torch (rows) | 2.11.0 |
 | measured | 2026-12-13 to 2026-12-17 |
-| rows | 726 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
+| rows | 732 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -285,6 +285,7 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 
 | model | time (ms): portable fp16 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, allocated / reserved, fastest dtype): portable | kernels |
 |---|---|---|---|---|---|
+| [`deim-m-coco`](../models/detection.md#dfine) | 70.7 | 25.1 | 2.8x | 96 / 124 | 100 / 140 |
 | [`deim-n-coco`](../models/detection.md#dfine) | 47.4 | 9.90 | 4.8x | 44 / 64 | 41 / 90 |
 | [`deim-s-coco`](../models/detection.md#dfine) | 54.7 | 16.2 | 3.4x | 74 / 104 | 82 / 120 |
 | [`detr-r101-coco`](../models/detection.md#detr) | 124 | 66.8 | 1.9x | 298 / 358 | 217 / 254 |
@@ -525,6 +526,8 @@ Note: the card has no kernels mode.
 | [`recover-rn`](../models/flow.md#recover) | – | 409 | – | 268 | 1.5x | 537 / 884 | 408 / 500 |
 | [`sea-raft-m`](../models/flow.md#sea_raft) | – | 1594 | – | 513 | 3.1x | 2004 / 2590 | 335 / 398 |
 | [`sea-raft-m-kitti`](../models/flow.md#sea_raft) | – | 1594 | – | 513 | 3.1x | 2004 / 2588 | 335 / 398 |
+| [`sea-raft-m-spring`](../models/flow.md#sea_raft) | – | 300 | – | 140 | 2.1x | 567 / 694 | 149 / 174 |
+| [`sea-raft-m-things`](../models/flow.md#sea_raft) | – | 1594 | – | 513 | 3.1x | 2004 / 2588 | 335 / 398 |
 | [`sea-raft-s`](../models/flow.md#sea_raft) | – | 1339 | – | 356 | 3.8x | 1963 / 2544 | 314 / 376 |
 | [`sea-raft-s-kitti`](../models/flow.md#sea_raft) | – | 1339 | – | 355 | 3.8x | 1963 / 2544 | 314 / 376 |
 | [`sea-raft-s-spring`](../models/flow.md#sea_raft) | – | 235 | – | 98.7 | 2.4x | 525 / 672 | 128 / 152 |
