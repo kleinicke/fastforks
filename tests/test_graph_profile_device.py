@@ -8,6 +8,7 @@ import pytest
 import torch
 
 from fastforks._core import linux_graph_defaults as defaults
+from fastforks._core import registry
 
 
 @pytest.fixture
@@ -80,3 +81,13 @@ def test_emitter_requires_an_eager_baseline_and_actual_replay(profiler, tmp_path
     result = capsys.readouterr().out
     assert "valid: _profiles" in result
     assert "invalid" not in result
+
+
+def test_stale_check_reads_the_card_libraries_of_the_measured_target(profiler):
+    card = registry.cards("classification")["mobilenet_v2.tv2_in1k"][0]
+    assert "torch_resize" in card.kernel_libs  # limited to linux:sm_120 by `kernel_targets`
+    orin = {"ref": "mobilenet_v2.tv2_in1k", "resources": [["cudnn_hacc@cudnn90300", "fvm_conv@aaa:sm_87"], []]}
+    desktop = {"ref": orin["ref"], "resources": [["fvm_conv@aaa:sm_120"], []]}
+    libs = {orin["ref"]: card}
+    assert profiler._stale(orin, {}, libs) == ["+fvm_extra", "+fvm_mb", "+fvm_r3"]
+    assert "+torch_resize" in profiler._stale(desktop, {}, libs)

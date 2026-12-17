@@ -39,6 +39,7 @@ from fastforks._core.kernels import platform_manifest
 from fastforks.shared import cuda_graphs
 
 if TYPE_CHECKING:
+    from fastforks._core.cards import ModelCard
     from fastforks._core.model import Model
 
 sys.path.insert(0, str(Path(__file__).parent))
@@ -210,14 +211,14 @@ def _build_ids() -> dict[str, str]:
     return ids
 
 
-def _card_libs() -> dict[str, set[str]]:
-    """Each model's kernel libraries as its card lists them now, by model id."""
+def _card_libs() -> dict[str, ModelCard]:
+    """Each model's card as it is now, by model id (for its kernel libraries)."""
     from fastforks._core import registry  # noqa: PLC0415
 
-    return {mid: set(card.kernel_libs) for task in registry.TASKS for mid, (card, _) in registry.cards(task).items()}
+    return {mid: card for task in registry.TASKS for mid, (card, _) in registry.cards(task).items()}
 
 
-def _stale(row: dict[str, Any], ids: dict[str, str], libs: dict[str, set[str]]) -> list[str]:
+def _stale(row: dict[str, Any], ids: dict[str, str], libs: dict[str, ModelCard]) -> list[str]:
     """Why the row's entry would never match: rebuilt libraries' tags, libraries the card added (`+`) or dropped (`-`).
 
     A tag `name@build_id:target` is stale once its library was rebuilt.
@@ -225,7 +226,15 @@ def _stale(row: dict[str, Any], ids: dict[str, str], libs: dict[str, set[str]]) 
     Tags of libraries without a manifest (cuDNN's `cudnn_hacc@cudnn90300`) follow the installed runtime.
     """
     have = {tag.split("@", 1)[0] for tag in row["resources"][0]}
-    want = libs.get(row["ref"], have)
+    # The card's libraries on the measured target: `kernel_targets` can limit one to other GPUs.
+    arch = next((tag.rsplit(":sm_", 1)[1] for tag in row["resources"][0] if ":sm_" in tag), None)
+    card = libs.get(row["ref"])
+    if card is None:
+        want = have
+    elif arch is None:
+        want = set(card.kernel_libs)
+    else:
+        want = set(card.cuda_kernel_libs((int(arch[:-1]), int(arch[-1])), platform="linux"))
     stale = [f"+{n}" for n in sorted(want - have)] + [f"-{n}" for n in sorted(have - want)]
     for tag in row["resources"][0]:
         name, rest = tag.split("@", 1)

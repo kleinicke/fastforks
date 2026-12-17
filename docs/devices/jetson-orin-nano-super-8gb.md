@@ -153,7 +153,7 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | [`hgnetv2_b3.ssld_stage2_ft_in1k`](../models/classification.md#hgnetv2) | 27.7 | 3.95 | 7.0x | 46 / 76 | 44 / 80 |
 | [`hgnetv2_b4.ssld_stage2_ft_in1k`](../models/classification.md#hgnetv2) | 22.4 | 4.07 | 5.5x | 54 / 88 | 51 / 114 |
 | [`inception_v3.tv_in1k`](../models/classification.md#inception_v3) | 26.2 | 5.70 | 4.6x | 99 / 128 | 96 / 132 |
-| [`mobilenet_v2.tv2_in1k`](../models/classification.md#mobilenetv2) | 14.9 | 6.11 | 2.4x | 20 / 32 | 19 / 30 |
+| [`mobilenet_v2.tv2_in1k`](../models/classification.md#mobilenetv2) | 14.9 | 2.19 | 6.8x | 20 / 32 | 19 / 54 |
 | [`mobilenet_v3_large.tv2_in1k`](../models/classification.md#mobilenetv3) | 18.8 | 2.38 | 7.9x | 23 / 54 | 23 / 78 |
 | [`mobilenetv1_100.ra4_e3600_r224_in1k`](../models/classification.md#mobilenetv1) | 8.91 | 2.02 | 4.4x | 21 / 30 | 20 / 54 |
 | [`mobilenetv4_conv_medium.e500_r256_in1k`](../models/classification.md#mobilenetv4) | 19.1 | 2.75 | 7.0x | 32 / 62 | 32 / 86 |

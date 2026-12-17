@@ -6020,7 +6020,25 @@ _ORIN_NANO: dict[MeasuredKey, tuple[_Profile, ...]] = {
         (("fvm_conv@ceb960b5dd29:sm_87",), ("db553e0da53f9d97d1415b0d541cee1057954d4e17f279357d5e695ef55c2ed9",)),
         _TORCH_211_ORIN,
     ),
+    # mobilenet_v2.tv2_in1k 224x224 (12-17): 6.332 -> 2.207 ms (2.87x), reserved 30 -> 62 MiB, bit-identical.
+    ("mobilenet_v2.tv2_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (
+            (
+                "cudnn_hacc@cudnn90300",
+                "fvm_conv@ceb960b5dd29:sm_87",
+                "fvm_extra@f4ed85605d3f:sm_87",
+                "fvm_mb@055dee27c530:sm_87",
+                "fvm_r3@f82678bf82e5:sm_87",
+            ),
+            ("7ebf99e03e254b273379b23edca7ec0da9f48273b23a332b93c1c99d49e86e8f",),
+        ),
+        _TORCH_211_ORIN,
+    ),
 }
 
+# JetPack's torch 2.11 wheel pairs with torchvision 0.26.0; the desktop pin is 0.29.1.
 for _key, _orin in _ORIN_NANO.items():
     APPROVED[_key] = APPROVED.get(_key, ()) + _orin
+    if BUILDER_VERSIONS.get(_key[0], ("",))[0] == "torchvision":
+        for _profile in _orin:
+            PROFILE_BUILDERS[_key[0], _profile] = ("torchvision", "0.26.0")
