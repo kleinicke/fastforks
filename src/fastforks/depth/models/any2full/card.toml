@@ -50,7 +50,7 @@ venue = "ECCV 2026"
 id = "any2full-s"
 revision = 1
 params = { arch = "vits" }
-weights = [{ name = "Any2Full_vits.pth.tar", size = 204095660, sha256 = "c797e3b93a1b520033cb7d11a9d6a313326dc48c1ead0c4b417ac6570c95a03b", url = "https://huggingface.co/zhiyuandaily/Any2Full/resolve/5c8271e2e38b55abc2fc2292c9d390ed3b443507/checkpoints/Any2Full_vits.pth.tar" }]
+weights = [{ name = "Any2Full_vits.pth.tar", size = 204095660, sha256 = "c797e3b93a1b520033cb7d11a9d6a313326dc48c1ead0c4b417ac6570c95a03b", url = "https://huggingface.co/zhiyuandaily/Any2Full/resolve/5c8271e2e38b55abc2fc2292c9d390ed3b443507/checkpoints/Any2Full_vits.pth.tar", fp16 = { name = "any2full-s-fp16.safetensors", size = 88350892, sha256 = "beacc310bdf04340e7ee4dcae8cb91b3646aaf9832f05b5abb2eef2bf52cd7a0", url = "https://huggingface.co/fastforks/any2full-s-fp16/resolve/1bbfde7a7f49da3da199ded28a73d4f3229f461e/any2full-s-fp16.safetensors" } }]
 
 [[variants]]
 id = "any2full-b"

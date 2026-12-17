@@ -1118,3 +1118,76 @@ source = "a92de90055b116562f85322e596494829e54d86c56471652e3c07ed39957c92a"
 keep = ["stages.0.", "stages.1.", "stages.2.blocks.0.", "stages.2.blocks.1.", "stages.2.blocks.10.mlp.", "stages.2.blocks.10.token_mixer.k.", "stages.2.blocks.10.token_mixer.proj.", "stages.2.blocks.10.token_mixer.q.", "stages.2.blocks.10.token_mixer.stride_conv.", "stages.2.blocks.10.token_mixer.talking_head1.", "stages.2.blocks.10.token_mixer.talking_head2.", "stages.2.blocks.10.token_mixer.v.", "stages.2.blocks.10.token_mixer.v_local.", "stages.2.blocks.11.mlp.", "stages.2.blocks.11.token_mixer.k.", "stages.2.blocks.11.token_mixer.proj.", "stages.2.blocks.11.token_mixer.q.", "stages.2.blocks.11.token_mixer.stride_conv.", "stages.2.blocks.11.token_mixer.talking_head1.", "stages.2.blocks.11.token_mixer.talking_head2.", "stages.2.blocks.11.token_mixer.v.", "stages.2.blocks.11.token_mixer.v_local.", "stages.2.blocks.12.mlp.", "stages.2.blocks.12.token_mixer.k.", "stages.2.blocks.12.token_mixer.proj.", "stages.2.blocks.12.token_mixer.q.", "stages.2.blocks.12.token_mixer.stride_conv.", "stages.2.blocks.12.token_mixer.talking_head1.", "stages.2.blocks.12.token_mixer.talking_head2.", "stages.2.blocks.12.token_mixer.v.", "stages.2.blocks.12.token_mixer.v_local.", "stages.2.blocks.13.mlp.", "stages.2.blocks.13.token_mixer.k.", "stages.2.blocks.13.token_mixer.proj.", "stages.2.blocks.13.token_mixer.q.", "stages.2.blocks.13.token_mixer.stride_conv.", "stages.2.blocks.13.token_mixer.talking_head1.", "stages.2.blocks.13.token_mixer.talking_head2.", "stages.2.blocks.13.token_mixer.v.", "stages.2.blocks.13.token_mixer.v_local.", "stages.2.blocks.14.mlp.", "stages.2.blocks.14.token_mixer.k.", "stages.2.blocks.14.token_mixer.proj.", "stages.2.blocks.14.token_mixer.q.", "stages.2.blocks.14.token_mixer.stride_conv.", "stages.2.blocks.14.token_mixer.talking_head1.", "stages.2.blocks.14.token_mixer.talking_head2.", "stages.2.blocks.14.token_mixer.v.", "stages.2.blocks.14.token_mixer.v_local.", "stages.2.blocks.2.", "stages.2.blocks.3.", "stages.2.blocks.4.", "stages.2.blocks.5.", "stages.2.blocks.6.", "stages.2.blocks.7.", "stages.2.blocks.8.", "stages.2.blocks.9.mlp.", "stages.2.blocks.9.token_mixer.k.", "stages.2.blocks.9.token_mixer.proj.", "stages.2.blocks.9.token_mixer.q.", "stages.2.blocks.9.token_mixer.stride_conv.", "stages.2.blocks.9.token_mixer.talking_head1.", "stages.2.blocks.9.token_mixer.talking_head2.", "stages.2.blocks.9.token_mixer.v.", "stages.2.blocks.9.token_mixer.v_local.", "stages.2.downsample.", "stages.3.blocks.0.mlp.fc2.", "stages.3.blocks.0.mlp.mid.", "stages.3.blocks.1.mlp.fc2.", "stages.3.blocks.1.mlp.mid.", "stages.3.blocks.2.mlp.fc2.", "stages.3.blocks.2.mlp.mid.", "stages.3.blocks.3.mlp.fc2.", "stages.3.blocks.3.mlp.mid.", "stages.3.blocks.4.mlp.fc2.", "stages.3.blocks.4.mlp.mid.", "stages.3.blocks.4.token_mixer.k.", "stages.3.blocks.4.token_mixer.proj.", "stages.3.blocks.4.token_mixer.q.", "stages.3.blocks.4.token_mixer.talking_head1.", "stages.3.blocks.4.token_mixer.talking_head2.", "stages.3.blocks.4.token_mixer.v_local.", "stages.3.blocks.5.mlp.fc2.", "stages.3.blocks.5.mlp.mid.", "stages.3.blocks.5.token_mixer.k.", "stages.3.blocks.5.token_mixer.proj.", "stages.3.blocks.5.token_mixer.q.", "stages.3.blocks.5.token_mixer.talking_head1.", "stages.3.blocks.5.token_mixer.talking_head2.", "stages.3.blocks.5.token_mixer.v_local.", "stages.3.blocks.6.mlp.fc2.", "stages.3.blocks.6.mlp.mid.", "stages.3.blocks.6.token_mixer.k.", "stages.3.blocks.6.token_mixer.proj.", "stages.3.blocks.6.token_mixer.q.", "stages.3.blocks.6.token_mixer.talking_head1.", "stages.3.blocks.6.token_mixer.talking_head2.", "stages.3.blocks.6.token_mixer.v_local.", "stages.3.blocks.7.mlp.fc2.", "stages.3.blocks.7.mlp.mid.", "stages.3.blocks.7.token_mixer.k.", "stages.3.blocks.7.token_mixer.proj.", "stages.3.blocks.7.token_mixer.q.", "stages.3.blocks.7.token_mixer.talking_head1.", "stages.3.blocks.7.token_mixer.talking_head2.", "stages.3.blocks.7.token_mixer.v_local.", "stages.3.blocks.8.mlp.fc2.", "stages.3.blocks.8.mlp.mid.", "stages.3.blocks.8.token_mixer.k.", "stages.3.blocks.8.token_mixer.proj.", "stages.3.blocks.8.token_mixer.q.", "stages.3.blocks.8.token_mixer.talking_head1.", "stages.3.blocks.8.token_mixer.talking_head2.", "stages.3.blocks.8.token_mixer.v.", "stages.3.blocks.8.token_mixer.v_local.", "stages.3.blocks.9.mlp.fc2.", "stages.3.blocks.9.mlp.mid.", "stages.3.blocks.9.token_mixer.k.", "stages.3.blocks.9.token_mixer.proj.", "stages.3.blocks.9.token_mixer.q.", "stages.3.blocks.9.token_mixer.talking_head1.", "stages.3.blocks.9.token_mixer.talking_head2.", "stages.3.blocks.9.token_mixer.v_local.", "stages.3.downsample.attn.k.", "stages.3.downsample.attn.proj.", "stages.3.downsample.attn.q.proj.", "stages.3.downsample.attn.v.", "stages.3.downsample.attn.v_local.", "stem."]
 folded = 181
 file = { "efficientformerv2_l.snap_dist_in1k-fp16.safetensors" = "5d6ed0136fa50aa11b722dd97ec75607fc4c216d8ed29ab58d3691f2268d9832" }
+
+[rf-detr-n-coco-fp16]
+revision = "78005a10e0a251c891bf9fc2dc87623ae215a85f"
+licence = "Apache-2.0"
+source = "d8d6b9ee57d4d0ed2b1f305163624712a0532cb7bce0c747317984fc5457440d"
+file = { "rf-detr-n-coco-fp16.safetensors" = "d39d158cb16df75b1de68e10b42d75846f0818d4c0bf5731009e70a54e6f0988" }
+
+[rf-detr-s-coco-fp16]
+revision = "26fc56f30dfc2fd3287d4d952874c96ab4f23c01"
+licence = "Apache-2.0"
+source = "d81979a9213a2109345158ce9232668df4c1ae52e9b8db3f2ec0a8cbad959b33"
+file = { "rf-detr-s-coco-fp16.safetensors" = "71c48521f6afc174583a3f0d90484db98d90909d7c4c30736e167ed0ffdcd7b7" }
+
+[rf-detr-m-coco-fp16]
+revision = "7fb7012bf849873dbc0575e7e2c085a1d0607f56"
+licence = "Apache-2.0"
+source = "749ff6071828aaffac63e204c4f4135ed3d6cdae4d702e086c360edc3b5768c8"
+file = { "rf-detr-m-coco-fp16.safetensors" = "eabb3a587259dbcbbc6142a4fccc7a7dee8727143619de64c0ed12e71ca142b0" }
+
+[rf-detr-l-coco-fp16]
+revision = "9a62132a01f2400ca2747c24516fc71c43953753"
+licence = "Apache-2.0"
+source = "0f4e20e19a99c0f8a62b5685f57f6c8b5c371c59081feda6752a0561a79ccf38"
+file = { "rf-detr-l-coco-fp16.safetensors" = "b3d157284ec3b93678ef2d8b459c8e7bb3ebddf17ab26021fd2f2bc346bb3a6f" }
+
+[rf-detr-seg-n-coco-fp16]
+revision = "5f481d0cee1c98a918aec568beac1e69a438e1a5"
+licence = "Apache-2.0"
+source = "a44613a4ecd6b5ba61a62002c600b0b6cb7a9da2936a45317ec4b62c635fb99b"
+file = { "rf-detr-seg-n-coco-fp16.safetensors" = "928fabab82df6b174c45dc01c11bae69071d126ec75170372ab5885d257304e5" }
+
+[rf-detr-seg-s-coco-fp16]
+revision = "7126859117f431b2b6cb8b4cb6a8399f9246c455"
+licence = "Apache-2.0"
+source = "6de3da31b2572cac214a1c76cce4a92a13966d56390ac2b3a3de9a8dc2b2bca3"
+file = { "rf-detr-seg-s-coco-fp16.safetensors" = "8664135569e73f64845af4d24f983bab7ca6d06c6159212e17735c79c6240762" }
+
+[rf-detr-seg-m-coco-fp16]
+revision = "a386cb14ac43ada14389fdccf03b50ec0d22794b"
+licence = "Apache-2.0"
+source = "3ad325094735f431aee9962a8d204d68eb5bfc393d53e7e836e70998fef5ea58"
+file = { "rf-detr-seg-m-coco-fp16.safetensors" = "63c1ba541f08e53abb9d50be1b5a2c58621953ec07af3b424b8ce7f283d08a80" }
+
+[rf-detr-seg-l-coco-fp16]
+revision = "b011d3a88130e175022497df581514faae476e22"
+licence = "Apache-2.0"
+source = "ca7b7c630ba22496067cc4f034c4e70c8e47fd7adcea04c3a49aa8c1755cbe6b"
+file = { "rf-detr-seg-l-coco-fp16.safetensors" = "432d385b00787378034d8c0a296f437e89bd1814ff463dd5e7a41648e7b728c2" }
+
+[rf-detr-seg-xl-coco-fp16]
+revision = "a9c38c255b91ff0d8658183243dfff41da32e19c"
+licence = "Apache-2.0"
+source = "77d67f2b8033fbb25e23f29c22c02a8f677b3939687e9a1a5fdde3765f33f423"
+file = { "rf-detr-seg-xl-coco-fp16.safetensors" = "123be0ec5e2946bca5b59f2b6e1225fbebab337d46075e1ca6add56dbfe4b2e8" }
+
+[rf-detr-seg-2xl-coco-fp16]
+revision = "526393311446110cfdb221c52b3c92afef538cbf"
+licence = "Apache-2.0"
+source = "f6e06ac5ebafd3f9f6f01c55a7f53b8785a1697037063a6adeb737c4c6ce4838"
+file = { "rf-detr-seg-2xl-coco-fp16.safetensors" = "d56342523ced903eb5831381f79d36d1685700cc7b506a724a08b12ced612b89" }
+
+[rf-detr-keypoint-preview-fp16]
+revision = "0d15bbc0ba70e148fd9ae6bc09b26219d1332232"
+licence = "Apache-2.0"
+source = "2b70ddf51d2b9e026b340030c7d9bd2cdca2532d081ec16fce8d1695b0ce6d98"
+file = { "rf-detr-keypoint-preview-fp16.safetensors" = "5dd0ac507dfbacbbb348f6d29903efa60de511d0f4daa963327db0cf023a1dd1" }
+
+[any2full-s-fp16]
+revision = "1bbfde7a7f49da3da199ded28a73d4f3229f461e"
+licence = "Apache-2.0"
+source = "c797e3b93a1b520033cb7d11a9d6a313326dc48c1ead0c4b417ac6570c95a03b"
+keep = ["depth_head.scratch.output_conv2.2.", "pretrained.blocks.0.attn.proj.", "pretrained.blocks.0.mlp.fc2.", "pretrained.blocks.1.attn.proj.", "pretrained.blocks.1.mlp.fc2.", "pretrained.blocks.10.attn.proj.", "pretrained.blocks.10.mlp.fc2.", "pretrained.blocks.11.attn.proj.", "pretrained.blocks.11.mlp.fc2.", "pretrained.blocks.2.attn.proj.", "pretrained.blocks.2.mlp.fc2.", "pretrained.blocks.3.attn.proj.", "pretrained.blocks.3.mlp.fc2.", "pretrained.blocks.4.attn.proj.", "pretrained.blocks.4.mlp.fc2.", "pretrained.blocks.5.attn.proj.", "pretrained.blocks.5.mlp.fc2.", "pretrained.blocks.6.attn.proj.", "pretrained.blocks.6.mlp.fc2.", "pretrained.blocks.7.attn.proj.", "pretrained.blocks.7.mlp.fc2.", "pretrained.blocks.8.attn.proj.", "pretrained.blocks.8.mlp.fc2.", "pretrained.blocks.9.attn.proj.", "pretrained.blocks.9.mlp.fc2.", "pretrained.prompt_depth_embedding."]
+file = { "any2full-s-fp16.safetensors" = "beacc310bdf04340e7ee4dcae8cb91b3646aaf9832f05b5abb2eef2bf52cd7a0" }
