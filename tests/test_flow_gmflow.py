@@ -287,3 +287,40 @@ def test_window_order_transformer_is_upstreams(splits: int, size: tuple[int, int
         got = family._window_transformer(transformer, f0, f1, attn_type="swin", attn_num_splits=splits)
     for g, w in zip(got, want, strict=True):  # features up to ~17: float32 rounding over 6 layers, as with the mask
         torch.testing.assert_close(g, w, rtol=0, atol=1e-3)
+
+
+@pytest.mark.parametrize(("scales", "refine"), [(1, 0), (2, 0), (2, 6)])
+def test_packed_projections_preserve_inputs_and_precision(scales: int, refine: int) -> None:
+    """Pack self QKV and cross KV, keeping the cross query and FP32 propagation separate."""
+    net = _net(scales, refine)
+    original = set(net.state_dict())
+    propagation = net.feature_flow_attn.q_proj.weight.detach().clone()
+    family._prepare_half(net)
+    assert set(net.state_dict()) == original
+    torch.testing.assert_close(net.feature_flow_attn.q_proj.weight, propagation, rtol=0, atol=0)
+    assert net.feature_flow_attn.k_proj.weight.dtype == torch.float32
+    assert net.backbone.conv1.weight.dtype == torch.float16
+    head = net.refine_proj if refine else net.upsampler[0]
+    assert head.weight.dtype == torch.float16
+    for block in net.transformer.layers:
+        a, b = block.self_attn, block.cross_attn_ffn
+        assert a.packed_weight.dtype == b.packed_weight.dtype == b.q_proj.weight.dtype == torch.float16
+        assert a.norm1.weight.dtype == b.norm2.weight.dtype == torch.float32
+        assert torch.equal(a.packed_weight, torch.cat([a.q_proj.weight, a.k_proj.weight, a.v_proj.weight]))
+        assert torch.equal(b.packed_weight, torch.cat([b.k_proj.weight, b.v_proj.weight]))
+
+
+def test_half_encoder_batch_layout_and_pyramid_order(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Copy strided inputs to one channels-last batch without mixing image pairs or scales."""
+    net = _net(2, 0)
+    family._prepare_half(net)
+    first, second = torch.randn(2, 2, 3, 32, 96)[..., ::2].unbind(0)
+
+    def pyramid(images: torch.Tensor) -> list[torch.Tensor]:
+        assert images.is_contiguous(memory_format=torch.channels_last)
+        torch.testing.assert_close(images, torch.cat([first, second]).half(), rtol=0, atol=0)
+        return [images, images[:, :, ::2, ::2]]
+
+    monkeypatch.setattr(net.backbone, "forward", pyramid)
+    for image, levels in zip((first, second), net.extract_feature(first, second), strict=True):
+        torch.testing.assert_close(levels, [image.half()[:, :, ::2, ::2], image.half()], rtol=0, atol=0)
