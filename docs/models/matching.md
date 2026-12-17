@@ -180,8 +180,10 @@ Commercial use: yes.
 - Original code: <https://github.com/Parskatt/DeDoDe> at `6d156183f4dc`
 - Code licence: MIT (permissive); files: `LICENSE`, `LICENSE-DINOv2`
 - Weights licence: MIT
+  - `dedode-v2-g`: MIT AND Apache-2.0
 - Licence evidence: https://github.com/Parskatt/DeDoDe/blob/6d156183f4dc84cd704ae779eebc8350995c5b06/README.md#license ; https://github.com/Parskatt/DeDoDe/blob/6d156183f4dc84cd704ae779eebc8350995c5b06/LICENSE
 - Training data: MegaDepth (Internet photo collections with SfM / MVS depth) (Detector v2 and descriptors: MegaDepth (README training section, papers); DINOv2 (-G, frozen): LVD-142M (Meta).)
+  - `dedode-v2-g`: MegaDepth (Internet photo collections with SfM / MVS depth), LVD-142M (DINOv2's curated web-image set, not released)
 - Options: `size` = 784 (>= 56), `max_keypoints` = 10000 (>= 1)
 - Kernel libraries: `dual_softmax`, `igev`, `cutlass_conv`, `cudnn_hacc`
 - Variants: `dedode-v2-b`, `dedode-v2-g`
@@ -624,7 +626,7 @@ Commercial status per variant: `yes` if the code and the weights licence both al
 | [`aliked-flexglue`](#flexglue) | portable, kernels | MIT AND BSD-3-Clause | MIT AND LicenseRef-DINOv3-License AND BSD-3-Clause | unstated | yes | keypoints1, keypoints2, pairs, scores |
 | [`aliked-lightglue`](#lightglue) | portable, kernels | Apache-2.0 AND BSD-3-Clause | Apache-2.0 AND BSD-3-Clause | megadepth | yes | keypoints1, keypoints2, pairs, scores |
 | [`dedode-v2-b`](#dedode) | portable, kernels | MIT | MIT | megadepth | yes | keypoints1, keypoints2, pairs, scores |
-| [`dedode-v2-g`](#dedode) | portable, kernels | MIT | MIT | megadepth | yes | keypoints1, keypoints2, pairs, scores |
+| [`dedode-v2-g`](#dedode) | portable, kernels | MIT | MIT AND Apache-2.0 | megadepth, lvd-142m | yes | keypoints1, keypoints2, pairs, scores |
 | [`disk-lightglue`](#lightglue) | portable, kernels | Apache-2.0 AND BSD-3-Clause | Apache-2.0 AND BSD-3-Clause | megadepth | yes | keypoints1, keypoints2, pairs, scores |
 | [`loftr-indoor`](#loftr) | portable, kernels | Apache-2.0 | Apache-2.0 | megadepth | yes | keypoints1, keypoints2, pairs, scores |
 | [`loftr-outdoor`](#loftr) | portable, kernels | Apache-2.0 | Apache-2.0 | megadepth | yes | keypoints1, keypoints2, pairs, scores |
@@ -646,4 +648,5 @@ Commercial status per variant: `yes` if the code and the weights licence both al
 | id | dataset | licence | commercial use |
 |---|---|---|---|
 | `coco` | [COCO 2017 (train, instance annotations)](https://cocodataset.org/#termsofuse) | CC-BY-4.0 | unclear |
+| `lvd-142m` | [LVD-142M (DINOv2's curated web-image set, not released)](https://arxiv.org/abs/2304.07193) | not stated | unclear |
 | `megadepth` | [MegaDepth (Internet photo collections with SfM / MVS depth)](https://www.cs.cornell.edu/projects/megadepth/) | CC-BY-4.0 | unclear |

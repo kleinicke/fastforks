@@ -65,8 +65,9 @@ id = "dedode-v2-g"  # DeDoDe-L v2 detector + DeDoDe-G descriptor (VGG19 + frozen
 planned = { tensorrt = "the full fixed FP32 graph fails pose estimation on a pair that portable solves at 12.88 degrees. The validated descriptor-only FP32 build is measured separately." }
 revision = 1
 params = { descriptor = "G" }
+licence = { weights = "MIT AND Apache-2.0", training_data = ["megadepth", "lvd-142m"], evidence = "https://github.com/Parskatt/DeDoDe/blob/6d156183f4dc84cd704ae779eebc8350995c5b06/README.md#license and https://github.com/facebookresearch/dinov2/blob/7764ea0f912e53c92e82eb78a2a1631e92725fc8/README.md#license" }
 weights = [
   { name = "dedode_detector_L_v2.pth", size = 58483585, sha256 = "4113809dd9e0367af013a45fc2255a6b243ff241cd06520d17a65d9e231bdc17", url = "https://github.com/Parskatt/DeDoDe/releases/download/v2/dedode_detector_L_v2.pth" },
   { name = "dedode_descriptor_G.pth", size = 75485969, sha256 = "ef6e3f2911bb3c179960db15545a2137d0746054bb5bad75559524ccab1fee41", url = "https://github.com/Parskatt/DeDoDe/releases/download/dedode_pretrained_models/dedode_descriptor_G.pth" },
-  { name = "dinov2_vitl14_pretrain.pth", size = 1217586395, sha256 = "d5383ea8f4877b2472eb973e0fd72d557c7da5d3611bd527ceeb1d7162cbf428", url = "https://dl.fbaipublicfiles.com/dinov2/dinov2_vitl14/dinov2_vitl14_pretrain.pth" },
+  { name = "dinov2_vitl14_pretrain.pth", size = 1217586395, sha256 = "d5383ea8f4877b2472eb973e0fd72d557c7da5d3611bd527ceeb1d7162cbf428", url = "https://dl.fbaipublicfiles.com/dinov2/dinov2_vitl14/dinov2_vitl14_pretrain.pth", fp16 = { name = "dedode-v2-g-fp16.safetensors", size = 863980200, sha256 = "6c6f488557ce60040eebf17af0d918bed90b86157ca7618371468e4fcf8dfe30", url = "https://huggingface.co/fastforks/dedode-v2-g-fp16/resolve/cd7f3e8b1a422c8068f890e9cf417b04284036ee/dedode-v2-g-fp16.safetensors" } },
 ]
