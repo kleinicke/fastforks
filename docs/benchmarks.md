@@ -51,7 +51,7 @@ These terms apply to every device:
 - [NVIDIA A10](devices/a10-22gb.md) (cuda): 577 models, 1154 rows, measured 2026-11-07 to 2026-11-30.
 - [NVIDIA A100-SXM4-40GB](devices/a100-sxm4-40gb.md) (cuda): 116 models, 232 rows, measured 2026-11-07 to 2026-11-08.
 - [NVIDIA RTX PRO 6000](devices/rtx-pro-6000-96gb.md) (cuda): 173 models, 346 rows, measured 2026-11-08 to 2026-11-08.
-- [Jetson Orin Nano Super 8 GB](devices/jetson-orin-nano-super-8gb.md) (cuda): 343 models, 686 rows, measured 2026-12-13 to 2026-12-17.
+- [Jetson Orin Nano Super 8 GB](devices/jetson-orin-nano-super-8gb.md) (cuda): 344 models, 688 rows, measured 2026-12-13 to 2026-12-17.
 
 ### Across devices
 
@@ -259,7 +259,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | [`repvit_m1_0.dist_450e_in1k`](models/classification.md#repvit) | – | 12.7 ms · portable fp16 | 4.80 ms · portable fp16 | 1.28 ms · kernels fp16 | 0.980 ms · kernels fp16 | 1.19 ms · kernels fp16 | – | – | 3.08 ms · kernels fp16 |
 | [`repvit_m1_1.dist_300e_in1k`](models/classification.md#repvit) | – | 12.2 ms · portable fp16 | 4.54 ms · portable fp16 | 1.25 ms · kernels fp16 | 0.955 ms · kernels fp16 | 1.14 ms · kernels fp16 | – | – | 3.10 ms · kernels fp16 |
 | [`repvit_m1_1.dist_450e_in1k`](models/classification.md#repvit) | – | 12.0 ms · portable fp32 | 4.55 ms · portable fp16 | 1.23 ms · kernels fp16 | 0.965 ms · kernels fp16 | 1.15 ms · kernels fp16 | – | – | 3.06 ms · kernels fp16 |
-| [`repvit_m1_5.dist_300e_in1k`](models/classification.md#repvit) | – | 19.9 ms · portable fp32 | 6.69 ms · portable fp16 | 1.76 ms · kernels fp16 | 1.39 ms · kernels fp16 | 1.79 ms · kernels fp16 | – | – | – |
+| [`repvit_m1_5.dist_300e_in1k`](models/classification.md#repvit) | – | 19.9 ms · portable fp32 | 6.69 ms · portable fp16 | 1.76 ms · kernels fp16 | 1.39 ms · kernels fp16 | 1.79 ms · kernels fp16 | – | – | 4.33 ms · kernels fp16 |
 | [`repvit_m1_5.dist_450e_in1k`](models/classification.md#repvit) | – | 19.6 ms · portable fp16 | 6.68 ms · portable fp16 | 1.78 ms · kernels fp16 | 1.39 ms · kernels fp16 | 1.81 ms · kernels fp16 | – | – | – |
 | [`repvit_m2_3.dist_300e_in1k`](models/classification.md#repvit) | – | 28.1 ms · portable fp16 | 11.3 ms · portable fp16 | 2.28 ms · kernels fp16 | 1.77 ms · kernels fp16 | 2.33 ms · kernels fp16 | – | – | – |
 | [`repvit_m2_3.dist_450e_in1k`](models/classification.md#repvit) | – | 27.7 ms · portable fp16 | 11.3 ms · portable fp16 | 2.30 ms · kernels fp16 | 1.76 ms · kernels fp16 | 2.33 ms · kernels fp16 | – | – | – |
