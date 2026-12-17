@@ -9,7 +9,7 @@
 | memory | 16 GB unified |
 | hardware | 16-core GPU; the families with an MLX port (device="mlx") |
 | software | macOS 27, mlx 0.32.4, torch 2.14 |
-| torch (rows) | 2.14.1 |
+| torch (rows) | 2.14.1, 2.15.0 |
 | measured | 2026-11-19 to 2026-12-17 |
 | rows | 1931 in `docs/data/speed/apple-m1-pro-mlx-16gb.jsonl` |
 
@@ -115,7 +115,7 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`any2full-l`](../models/depth.md#any2full) | 985 | 746 | – | unsupported | – | – | 1745 | – |
 | [`any2full-s`](../models/depth.md#any2full) | 158 | 121 | – | unsupported | – | – | 674 | – |
 | [`da3-giant-1.1`](../models/depth.md#depth_anything_3) | 753 | 607 | – | unsupported | – | – | 3193 | – |
-| [`da3-large-1.1`](../models/depth.md#depth_anything_3) | 288 | 241 | – | unsupported | – | – | 1558 | – |
+| [`da3-large-1.1`](../models/depth.md#depth_anything_3) | 288 | 261 | – | unsupported | – | – | 1577 | – |
 | [`da3metric-large`](../models/depth.md#depth_anything_3) | 289 | 243 | – | unsupported | – | – | 1532 | – |
 | [`da3mono-large`](../models/depth.md#depth_anything_3) | 289 | 242 | – | unsupported | – | – | 1541 | – |
 | [`da3nested-giant-large-1.1`](../models/depth.md#depth_anything_3) | 1125 | 884 | – | unsupported | – | – | 3884 | – |
@@ -128,7 +128,7 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`depth-anything-v2-metric-vkitti-l`](../models/depth.md#depth_anything_v2) | 661 | 526 | – | 629 | 503 | 1.0x | 1926 | 1835 |
 | [`depth-anything-v2-metric-vkitti-s`](../models/depth.md#depth_anything_v2) | 99.8 | 80.1 | – | 87.1 | 67.4 | 1.2x | 736 | 707 |
 | [`depth-anything-v2-s`](../models/depth.md#depth_anything_v2) | 92.6 | 74.3 | – | 87.0 | 66.2 | 1.1x | 736 | 700 |
-| [`depth-pro`](../models/depth.md#depth_pro) | 6110 | 4679 | – | unsupported | – | – | 5012 | – |
+| [`depth-pro`](../models/depth.md#depth_pro) | 5849 | 4668 | – | unsupported | – | – | 5008 | – |
 | [`depthfm-v1`](../models/depth.md#depthfm) | 56675 | 33916 | – | – | – | – | 5593 | – |
 | [`distill-any-depth-b`](../models/depth.md#depth_anything_v2) | 243 | 188 | – | 216 | 170 | 1.1x | 1042 | 1020 |
 | [`distill-any-depth-l`](../models/depth.md#depth_anything_v2) | 689 | 540 | – | 640 | 544 | 1.0x | 1931 | 1769 |
@@ -143,7 +143,7 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`metric3d-vit-large`](../models/depth.md#metric3d) | 1842 | 1424 | – | unsupported | – | – | 1851 | – |
 | [`midas-dpt-beit-large-512`](../models/depth.md#midas) | 677 | 503 | – | unsupported | – | – | 1659 | – |
 | [`moge-2-vitb-normal`](../models/depth.md#moge) | 600 | 470 | – | unsupported | – | – | 1317 | – |
-| [`moge-2-vitl-normal`](../models/depth.md#moge) | 1350 | 1037 | – | unsupported | – | – | 1797 | – |
+| [`moge-2-vitl-normal`](../models/depth.md#moge) | 1350 | 1086 | – | unsupported | – | – | 1728 | – |
 | [`moge-2-vits-normal`](../models/depth.md#moge) | 364 | 276 | – | unsupported | – | – | 1218 | – |
 | [`moge-3-vitl`](../models/depth.md#moge) | 2404 | 2099 | – | unsupported | – | – | 2300 | – |
 | [`omni-dc`](../models/depth.md#omni_dc) | 2750 | 1994 | – | unsupported | – | – | 3570 | – |
@@ -336,7 +336,7 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`sapiens-seg-0.3b-goliath`](../models/segmentation.md#sapiens) | 1437 | 1180 | unsupported | – | – | 2956 | – |
 | [`sapiens-seg-1b-goliath`](../models/segmentation.md#sapiens) | 3267 | 2675 | unsupported | – | – | 4562 | – |
 | [`segformer-b0-ade20k`](../models/segmentation.md#segformer) | 36.6 | 26.3 | 76.9 | 69.6 | 0.4x | 530 | 917 |
-| [`segformer-b5-ade20k`](../models/segmentation.md#segformer) | 281 | 217 | 396 | 348 | 0.6x | 874 | 2048 |
+| [`segformer-b5-ade20k`](../models/segmentation.md#segformer) | 281 | 221 | 396 | 348 | 0.6x | 838 | 2048 |
 | [`segnext-mscan-b-ade20k`](../models/segmentation.md#segnext) | 91.6 | 72.9 | 90.9 | 73.8 | 1.0x | 702 | 703 |
 | [`segnext-mscan-l-ade20k`](../models/segmentation.md#segnext) | 153 | 128 | 155 | 127 | 1.0x | 898 | 868 |
 | [`segnext-mscan-s-ade20k`](../models/segmentation.md#segnext) | 59.1 | 44.3 | 58.0 | 44.6 | 1.0x | 672 | 688 |
@@ -350,8 +350,8 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 
 | model | time (ms): portable fp32 | portable fp16 | kernels fp32 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, process footprint, fastest dtype): portable | kernels |
 |---|---|---|---|---|---|---|---|
-| [`ben2`](../models/matting.md#ben2) | 1041 | 807 | unsupported | – | – | 2293 | – |
-| [`birefnet`](../models/matting.md#birefnet) | 995 | 873 | unsupported | – | – | 2116 | – |
+| [`ben2`](../models/matting.md#ben2) | 1041 | 866 | unsupported | – | – | 2372 | – |
+| [`birefnet`](../models/matting.md#birefnet) | 1066 | 911 | unsupported | – | – | 1543 | – |
 | [`birefnet-lite`](../models/matting.md#birefnet) | 396 | 287 | unsupported | – | – | 937 | – |
 | [`inspyrenet`](../models/matting.md#inspyrenet) | 779 | 622 | unsupported | – | – | 1158 | – |
 | [`inspyrenet-fast`](../models/matting.md#inspyrenet) | 115 | 102 | unsupported | – | – | 835 | – |
@@ -403,13 +403,13 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`sam-hq-vit-h`](../models/promptable_segmentation.md#sam_hq) | 2042 | 1596 | unsupported | 2204 |
 | [`sam-hq-vit-l`](../models/promptable_segmentation.md#sam_hq) | 1064 | 868 | – | 1485 |
 | [`sam-vit-b`](../models/promptable_segmentation.md#sam) | 427 | 337 | unsupported | 869 |
-| [`sam-vit-h`](../models/promptable_segmentation.md#sam) | 2032 | 1584 | unsupported | 2188 |
+| [`sam-vit-h`](../models/promptable_segmentation.md#sam) | 2032 | 1623 | unsupported | 1973 |
 | [`sam-vit-l`](../models/promptable_segmentation.md#sam) | 1048 | 860 | – | 1426 |
 | [`sam2.1-hiera-base-plus`](../models/promptable_segmentation.md#sam2) | 274 | 230 | unsupported | 899 |
 | [`sam2.1-hiera-large`](../models/promptable_segmentation.md#sam2) | 591 | 516 | unsupported | 1457 |
 | [`sam2.1-hiera-small`](../models/promptable_segmentation.md#sam2) | 162 | 133 | unsupported | 786 |
 | [`sam2.1-hiera-tiny`](../models/promptable_segmentation.md#sam2) | 138 | 114 | unsupported | 754 |
-| [`sam3`](../models/promptable_segmentation.md#sam3) | 1863 | 1536 | unsupported | 2579 |
+| [`sam3`](../models/promptable_segmentation.md#sam3) | 1863 | 1572 | unsupported | 2571 |
 
 Note: the MLX port has no kernels mode (card mlx_dtypes).
 
@@ -577,7 +577,7 @@ Note: the card has no kernels mode.
 | [`rtmo-m`](../models/pose.md#rtmo) | 45.3 | 41.8 | unsupported | 935 |
 | [`rtmo-s`](../models/pose.md#rtmo) | 27.6 | 26.4 | unsupported | 475 |
 | [`rtmo-t`](../models/pose.md#rtmo) | 16.0 | 15.7 | unsupported | 405 |
-| [`rtmpose-l`](../models/pose.md#rtmpose) | 73.9 | 53.1 | – | 1101 |
+| [`rtmpose-l`](../models/pose.md#rtmpose) | 73.9 | 56.3 | – | 698 |
 | [`rtmpose-l-384`](../models/pose.md#rtmpose) | 139 | 103 | – | 1217 |
 | [`rtmpose-l-halpe26`](../models/pose.md#rtmpose) | 74.2 | 54.1 | – | 1109 |
 | [`rtmpose-l-halpe26-384`](../models/pose.md#rtmpose) | 139 | 103 | – | 1223 |
@@ -653,7 +653,7 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`dinov3-convnext-tiny`](../models/features.md#dinov3_convnext) | 6.58 | 5.85 | 6.75 | 5.94 | 1.0x | 331 | 329 |
 | [`dinov3-vitb16`](../models/features.md#dinov3) | 16.1 | 13.8 | unsupported | – | – | 412 | – |
 | [`dinov3-vith16plus`](../models/features.md#dinov3) | 134 | 114 | unsupported | – | – | 1874 | – |
-| [`dinov3-vitl16`](../models/features.md#dinov3) | 52.0 | 43.5 | unsupported | – | – | 828 | – |
+| [`dinov3-vitl16`](../models/features.md#dinov3) | 52.0 | 48.7 | unsupported | – | – | 843 | – |
 | [`dinov3-vits16`](../models/features.md#dinov3) | 6.51 | 5.72 | unsupported | – | – | 277 | – |
 | [`pe-core-b16-224`](../models/features.md#perception_encoder) | 16.5 | 14.2 | unsupported | – | – | 483 | – |
 | [`pe-core-g14-448`](../models/features.md#perception_encoder) | 315 | 251 | unsupported | – | – | 8976 | – |
@@ -840,8 +840,8 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`loma-g`](../models/matching.md#loma) | 4047 | 2897 | unsupported | – | – | 2265 | – |
 | [`loma-l`](../models/matching.md#loma) | 4216 | 2649 | unsupported | – | – | 2043 | – |
 | [`loma-r`](../models/matching.md#loma) | 3381 | 2418 | unsupported | – | – | 1965 | – |
-| [`romav1`](../models/matching.md#romav1) | 2157 | 1541 | – | – | – | 2013 | – |
-| [`romav2`](../models/matching.md#romav2) | 5771 | 5440 | 3388 | 3368 | 1.6x | 2857 | 3128 |
+| [`romav1`](../models/matching.md#romav1) | 2157 | 1575 | – | – | – | 2047 | – |
+| [`romav2`](../models/matching.md#romav2) | 5771 | 5600 | 3388 | 3368 | 1.7x | 2859 | 3128 |
 | [`xfeat`](../models/matching.md#xfeat) | 30.0 | – | unsupported | – | – | 681 | – |
 | [`xfeat-lighterglue`](../models/matching.md#xfeat) | 154 | – | unsupported | – | – | 893 | – |
 
@@ -878,7 +878,7 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`ema-vfi-small`](../models/interpolation.md#ema_vfi) | 621 | 444 | unsupported | 1977 |
 | [`ema-vfi-small-t`](../models/interpolation.md#ema_vfi) | 576 | 446 | – | 1976 |
 | [`ema-vfi-t`](../models/interpolation.md#ema_vfi) | 2064 | 1370 | – | 3227 |
-| [`film`](../models/interpolation.md#film) | 3987 | 2579 | – | 5509 |
+| [`film`](../models/interpolation.md#film) | 3987 | 2728 | – | 5421 |
 | [`gimm-vfi-r`](../models/interpolation.md#gimm_vfi) | 15532 | 8653 | – | 3641 |
 | [`gimm-vfi-r-p`](../models/interpolation.md#gimm_vfi) | 14966 | 8746 | unsupported | 3573 |
 | [`rife-4.25`](../models/interpolation.md#rife) | 95.2 | 80.3 | – | 946 |
@@ -908,7 +908,7 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`real-hat-gan-x4`](../models/restoration.md#hat) | 10622 | 7476 | – | unsupported | – | – | 2520 | – |
 | [`realesr-general-x4v3`](../models/restoration.md#compact) | 242 | 201 | – | 165 | 96.3 | 2.1x | 532 | 968 |
 | [`realesrgan-x2plus`](../models/restoration.md#realesrgan) | 1460 | 1113 | – | 1494 | 482 | 2.3x | 590 | 902 |
-| [`realesrgan-x4plus`](../models/restoration.md#realesrgan) | 5654 | 4196 | – | 5275 | 1646 | 2.5x | 1264 | 2427 |
+| [`realesrgan-x4plus`](../models/restoration.md#realesrgan) | 5654 | 4196 | – | 5275 | 1691 | 2.5x | 1264 | 2380 |
 | [`realesrgan-x4plus-anime-6b`](../models/restoration.md#realesrgan) | 1913 | 1406 | – | 1857 | 658 | 2.1x | 1202 | 1944 |
 | [`realplksr-nomoswebphoto-x4`](../models/restoration.md#realplksr) | 2004 | 903 | – | 2150 | 904 | 1.0x | 1843 | 1849 |
 | [`restormer-deblur`](../models/restoration.md#restormer) | 784 | 552 | – | unsupported | – | – | 2207 | – |

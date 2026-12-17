@@ -878,25 +878,25 @@ Note: the card has no kernels mode.
 
 ### Matching, synthetic, 768x1024
 
-| model | time (ms): original fp32 | portable fp32 | portable fp16 | kernels fp32 | kernels fp16 | kernels bf16 | kernels speed-up: vs portable | peak memory (MiB, process footprint, fastest dtype): original | portable | kernels |
-|---|---|---|---|---|---|---|---|---|---|---|
-| [`aliked-flexglue`](../models/matching.md#flexglue) | – | 1124 | 1069 | unsupported | – | – | – | – | 3088 | – |
-| [`aliked-lightglue`](../models/matching.md#lightglue) | 214 | 206 | – | unsupported | unsupported | – | – | 2720 | 2586 | – |
-| [`dedode-v2-b`](../models/matching.md#dedode) | 1711 | 1464 | – | unsupported | unsupported | – | – | 8024 | 8011 | – |
-| [`dedode-v2-g`](../models/matching.md#dedode) | 4459 | 3367 | – | unsupported | unsupported | – | – | 9577 | 8684 | – |
-| [`disk-lightglue`](../models/matching.md#lightglue) | 1780 | 1986 | – | unsupported | unsupported | – | – | 3679 | 3553 | – |
-| [`loftr-indoor`](../models/matching.md#loftr) | 994 | 877 | 701 | unsupported | unsupported | – | – | 5973 | 3613 | – |
-| [`loftr-outdoor`](../models/matching.md#loftr) | 997 | 875 | 723 | unsupported | unsupported | – | – | 6998 | 3614 | – |
-| [`loma-b`](../models/matching.md#loma) | – | 3041 | – | unsupported | – | – | – | – | 8137 | – |
-| [`loma-b128`](../models/matching.md#loma) | – | 1065 | – | – | unsupported | – | – | – | 4740 | – |
-| [`loma-b64`](../models/matching.md#loma) | – | 917 | – | – | unsupported | – | – | – | 4674 | – |
-| [`loma-g`](../models/matching.md#loma) | – | 3628 | – | – | unsupported | – | – | – | 8495 | – |
-| [`loma-l`](../models/matching.md#loma) | – | 3178 | – | – | unsupported | – | – | – | 7941 | – |
-| [`loma-r`](../models/matching.md#loma) | – | 3076 | – | – | unsupported | – | – | – | 8124 | – |
-| [`romav1`](../models/matching.md#romav1) | 12208 | 3050 | – | – | unsupported | – | – | 12492 | 7979 | – |
-| [`romav2`](../models/matching.md#romav2) | OOM | 5130 | – | 3981 | – | unsupported | 1.3x | – | 7278 | 6725 |
-| [`xfeat`](../models/matching.md#xfeat) | 45.2 | 41.7 | – | unsupported | – | – | – | 1549 | 1471 | – |
-| [`xfeat-lighterglue`](../models/matching.md#xfeat) | 192 | 179 | – | unsupported | – | – | – | 1570 | 1499 | – |
+| model | time (ms): original fp32 | portable fp32 | portable fp16 | kernels fp32 | kernels fp16 | kernels bf16 | kernels speed-up: vs original | vs portable | peak memory (MiB, process footprint, fastest dtype): original | portable | kernels |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| [`aliked-flexglue`](../models/matching.md#flexglue) | – | 1124 | 1069 | unsupported | – | – | – | – | – | 3088 | – |
+| [`aliked-lightglue`](../models/matching.md#lightglue) | 214 | 206 | – | unsupported | unsupported | – | – | – | 2720 | 2586 | – |
+| [`dedode-v2-b`](../models/matching.md#dedode) | 1711 | 1464 | – | unsupported | unsupported | – | – | – | 8024 | 8011 | – |
+| [`dedode-v2-g`](../models/matching.md#dedode) | 4459 | 3367 | – | unsupported | unsupported | – | – | – | 9577 | 8684 | – |
+| [`disk-lightglue`](../models/matching.md#lightglue) | 1780 | 1986 | – | unsupported | unsupported | – | – | – | 3679 | 3553 | – |
+| [`loftr-indoor`](../models/matching.md#loftr) | 994 | 877 | 701 | unsupported | unsupported | – | – | – | 5973 | 3613 | – |
+| [`loftr-outdoor`](../models/matching.md#loftr) | 997 | 875 | 723 | unsupported | unsupported | – | – | – | 6998 | 3614 | – |
+| [`loma-b`](../models/matching.md#loma) | – | 3041 | – | unsupported | – | – | – | – | – | 8137 | – |
+| [`loma-b128`](../models/matching.md#loma) | – | 1065 | – | – | unsupported | – | – | – | – | 4740 | – |
+| [`loma-b64`](../models/matching.md#loma) | – | 917 | – | – | unsupported | – | – | – | – | 4674 | – |
+| [`loma-g`](../models/matching.md#loma) | – | 3628 | – | – | unsupported | – | – | – | – | 8495 | – |
+| [`loma-l`](../models/matching.md#loma) | – | 3178 | – | – | unsupported | – | – | – | – | 7941 | – |
+| [`loma-r`](../models/matching.md#loma) | – | 3076 | – | – | unsupported | – | – | – | – | 8124 | – |
+| [`romav1`](../models/matching.md#romav1) | 12208 | 3050 | – | – | unsupported | – | – | – | 12492 | 7979 | – |
+| [`romav2`](../models/matching.md#romav2) | 57296 | 5130 | – | 3981 | – | unsupported | 14.4x | 1.3x | 18998 | 7278 | 6725 |
+| [`xfeat`](../models/matching.md#xfeat) | 45.2 | 41.7 | – | unsupported | – | – | – | – | 1549 | 1471 | – |
+| [`xfeat-lighterglue`](../models/matching.md#xfeat) | 192 | 179 | – | unsupported | – | – | – | – | 1570 | 1499 | – |
 
 Note: the card has no kernels mode.
 Note: no Metal kernels for this family (card mps_kernels).
