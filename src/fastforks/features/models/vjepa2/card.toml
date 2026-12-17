@@ -47,7 +47,7 @@ venue = "arXiv"
 id = "vjepa2-vitl-fpc64-256"
 revision = 1
 params = { hidden = 1024, depth = 24, heads = 16, mlp = 4096 }
-weights = [{ name = "vjepa2-vitl-fpc64-256/model.safetensors", size = 1303947864, sha256 = "25466aef85727d16546c6cf8c99f12fcfad9cbca8225d45f23685e2e025b786b", url = "https://huggingface.co/facebook/vjepa2-vitl-fpc64-256/resolve/b3c1679b7c34d3255ef3547f27c7b226aefab26f/model.safetensors" }]
+weights = [{ name = "vjepa2-vitl-fpc64-256/model.safetensors", size = 1303947864, sha256 = "25466aef85727d16546c6cf8c99f12fcfad9cbca8225d45f23685e2e025b786b", url = "https://huggingface.co/facebook/vjepa2-vitl-fpc64-256/resolve/b3c1679b7c34d3255ef3547f27c7b226aefab26f/model.safetensors", fp16 = { name = "vjepa2-vitl-fpc64-256-fp16.safetensors", size = 652772280, sha256 = "6aba75e940a906859860409022c1aa6cdedb7c039555e5ca40361312f9f682f9", url = "https://huggingface.co/fastforks/vjepa2-vitl-fpc64-256-fp16/resolve/9f1001c61d0ce49110de1c29dc3d07eae2364168/vjepa2-vitl-fpc64-256-fp16.safetensors" } }]
 
 [[variants]]
 id = "vjepa2-vitg-fpc64-256"
