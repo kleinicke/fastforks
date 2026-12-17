@@ -34,7 +34,7 @@ from fastforks._core.patch import base_type, override
 from fastforks._core.tracing import in_onnx_export
 from fastforks._core.upload import device_tensor
 from fastforks.kernels import dpt_fused, fastbb, loma_descriptor, seg_up
-from fastforks.matching._dedode_kernels import prepare
+from fastforks.matching._dedode_kernels import detector_logits, prepare
 from fastforks.matching._runner import FeatureMatcher, Forward, ImageGeometry, Runner
 from fastforks.shared import mlx_wrap
 from fastforks.shared.bn_fold import fuse_conv_bn
@@ -391,27 +391,7 @@ def _deferred_descriptor(network: Descriptor, image: torch.Tensor) -> torch.Tens
 
 
 def _detector_logits(detector: Detector, image: torch.Tensor) -> torch.Tensor:
-    """Keep the multi-scale logits in float32 and resize the context in its next convolution's dtype."""
-    maps, sizes = detector.encoder(image)
-    features = list(maps)
-    del maps
-    logits = context = None
-    for i, scale in enumerate(detector.decoder.layers):
-        layer_input = features.pop()
-        if context is not None:
-            layer_input = torch.cat((layer_input, context), dim=1)
-        del context
-        result = detector.decoder.layers[scale](layer_input)
-        del layer_input
-        delta, context = result[:, : detector.decoder.num_prototypes], result[:, detector.decoder.num_prototypes :]
-        del result
-        logits = delta.float() if logits is None else logits.add_(delta)
-        if features:
-            size = sizes[-2 - i]
-            logits = F.interpolate(logits, size, mode="bicubic", align_corners=False)
-            context = _bilinear(context, size)
-    assert logits is not None  # noqa: S101 - each supported detector has a nonempty decoder
-    return logits
+    return detector_logits(detector, image, resize=_bilinear)
 
 
 def _sample_descriptor(net: Matcher, image: torch.Tensor, keypoints: torch.Tensor) -> torch.Tensor:

@@ -25,9 +25,10 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
+from fastforks._core.patch import override
 from fastforks._core.upload import device_tensor
 from fastforks.kernels import dual_softmax
-from fastforks.matching._dedode_kernels import prepare
+from fastforks.matching._dedode_kernels import detector_logits, prepare
 from fastforks.matching._runner import FeatureMatcher, Forward, ImageGeometry, Runner
 from fastforks.shared import cnn_kernels, mlx_wrap
 from fastforks.shared.bn_fold import fuse_conv_bn
@@ -147,6 +148,7 @@ def load_matcher(ctx: Context, *, kernels: bool = False) -> Matcher:
             net.sparse = True
             cnn_kernels.load(ctx.device)
             prepare(net.detector, ctx.device)
+            override(net.detector, detector_logits)
             prepare(net.descriptor, ctx.device)
             net.set_amp(torch.float16)
             for m in net.modules():

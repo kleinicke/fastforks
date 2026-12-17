@@ -81,3 +81,17 @@ def test_cuda_dual_softmax(rows: int, cols: int) -> None:
     actual_pairs, actual_scores = dual_softmax.matches(a, b, 20.0, 0.0)
     torch.testing.assert_close(actual_pairs, pairs)
     torch.testing.assert_close(actual_scores, scores, atol=5e-7, rtol=2e-5)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("size", [(64, 80), (57, 75), (64, 81), (65, 80)])
+@torch.inference_mode()
+def test_detector_packs_context_after_bilinear_resize(size: tuple[int, int]) -> None:
+    """A strided half context must round as in the original float resize, even for odd image sizes."""
+    from fastforks.matching._dedode_kernels import _resize_context  # noqa: PLC0415
+
+    h, w = size
+    x = torch.randn(1, h // 2, w // 2, 65, dtype=torch.float16, device="cuda").permute(0, 3, 1, 2)[:, 1:]
+    expected = torch.nn.functional.interpolate(x.float(), size, mode="bilinear", align_corners=False).half()
+    actual = _resize_context(x, size)
+    torch.testing.assert_close(actual, expected, rtol=0, atol=0)
