@@ -4,7 +4,7 @@ summary = "GMFlow (Xu, Zhang, Cai, Rezatofighi & Tao 2022) in its UniMatch relea
 tier = "experimental"
 outputs = ["flow"]
 limitations = ["TensorRT 11.4 builds scale2 variants at 384x1248 but not at 544x960 and above: Myelin stops with CHECK(is_const()) whatever the optimization level, workspace, aux streams or tactic sources. scale1 variants build at 1080x1920."]
-uses = ["cnn_kernels", "cuda_graphs", "instance_norm", "mlx_port", "mlx_skeleton", "mlx_wrap"]  # fastforks.shared modules this family imports
+uses = ["activations", "cnn_kernels", "cuda_graphs", "instance_norm", "mlx_port", "mlx_skeleton", "mlx_wrap", "sine_position"]  # fastforks.shared modules this family imports
 
 [upstream]
 repo = "https://github.com/autonomousvision/unimatch"

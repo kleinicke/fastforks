@@ -46,3 +46,27 @@ def test_grid_normalization_and_axis_order(h: int, w: int) -> None:
 def test_invalid_width(width: int) -> None:
     with pytest.raises(ValueError, match="positive and even"):
         sine_features(torch.ones(1), width)
+
+
+@pytest.mark.parametrize(("h", "w", "splits"), [(3, 5, 1), (12, 14, 2), (36, 24, 4), (32, 32, 8)])
+@pytest.mark.parametrize("layout", [torch.contiguous_format, torch.channels_last])
+def test_unimatch_grid_matches_split_and_merge(h: int, w: int, splits: int, layout: torch.memory_format) -> None:
+    from fastforks.flow.models.gmflow.net.utils import feature_add_position  # noqa: PLC0415
+    from fastforks.shared.sine_position import add_window_grid, window_grid  # noqa: PLC0415
+
+    x = torch.randn(4, 128, h, w, generator=torch.Generator().manual_seed(7)).contiguous(memory_format=layout)
+    original = x.clone()
+    left, right = x.chunk(2)
+    a, b = feature_add_position(left, right, splits, 128)
+    table = window_grid(left, splits)
+    assert table.shape == (128, h // splits, w // splits)
+    torch.testing.assert_close(add_window_grid(x, table), torch.cat((a, b)), rtol=0, atol=0)
+    assert torch.equal(x, original)
+
+
+@pytest.mark.parametrize(("channels", "splits"), [(6, 2), (8, 0), (8, 3)])
+def test_invalid_window_grid(channels: int, splits: int) -> None:
+    from fastforks.shared.sine_position import window_grid  # noqa: PLC0415
+
+    with pytest.raises(ValueError, match="Window splits"):
+        window_grid(torch.zeros(2, channels, 4, 6), splits)

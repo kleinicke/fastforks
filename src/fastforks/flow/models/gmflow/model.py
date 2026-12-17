@@ -27,16 +27,18 @@ from fastforks._core.upload import retain_for_cuda_graph
 from fastforks.flow._runner import Forward, Runner, encoded_pairs
 from fastforks.kernels import fastbb, flow_upsample, gmflow, gmflow_match, raft_flow
 from fastforks.shared import mlx_wrap
+from fastforks.shared.activations import InplaceGELU
 from fastforks.shared.cnn_kernels import CL
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.shared.instance_norm import RELU, instance_norm, is_in_resblock, resblock_forward
+from fastforks.shared.sine_position import add_window_grid, window_grid
 
 from .net.attention import sdpa
 from .net.geometry import coords_grid, flow_warp
 from .net.matching import local_correlation_softmax, local_correlation_with_flow
 from .net.transformer import FeatureTransformer, TransformerLayer
 from .net.unimatch import UniMatch
-from .net.utils import feature_add_position, upsample_flow_with_mask
+from .net.utils import upsample_flow_with_mask
 from .params import REFINE_RADIUS, SCALES, Params
 from .windows import window_orders
 
@@ -56,7 +58,8 @@ def attend(query: torch.Tensor, key: torch.Tensor, value: torch.Tensor) -> torch
 
 def _headed(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, mask: torch.Tensor | None = None) -> torch.Tensor:
     channels = v.shape[-1]
-    v = F.pad(v, (0, -channels % 8))
+    if channels % 8:
+        v = F.pad(v, (0, -channels % 8))
     q, k, v = (x.contiguous().unsqueeze(1) for x in (q, k, v))
     bias = None if mask is None else to_run_dtype(mask, q.dtype).unsqueeze(1)  # .to: a no-op in the MLX twin
     return F.scaled_dot_product_attention(q, k, v, attn_mask=bias).squeeze(1)[..., :channels]
@@ -265,7 +268,9 @@ def _decode(  # noqa: PLR0913, PLR0915 - original per-scale decoder
         if index > 0:
             flow = F.interpolate(flow, scale_factor=2, mode="bilinear", align_corners=True) * 2
             feature2 = flow_warp(feature2, flow)
-        feature1, feature2 = feature_add_position(feature1, feature2, splits, net.feature_channels)
+        pos = window_grid(feature1, splits)
+        feature1, feature2 = add_window_grid(feature1, pos), add_window_grid(feature2, pos)
+        del pos
         with amp:
             feature1, feature2 = net.transformer(feature1, feature2, attn_type="swin", attn_num_splits=splits)
         feature1, feature2 = to_float32(feature1), to_float32(feature2)  # matching: float32 also in the MLX twin
@@ -399,7 +404,8 @@ def _window_layer(
         q, k, v = (
             proj(x) for proj, x in ((layer.q_proj, inputs[0]), (layer.k_proj, inputs[1]), (layer.v_proj, inputs[1]))
         )
-        v = F.pad(v, (0, -c % 8))
+        if c % 8:
+            v = F.pad(v, (0, -c % 8))
         message = q.new_empty((b, n, c))
         for start, count, size in groups:
             part = slice(start, start + count * size)
@@ -593,6 +599,9 @@ class Kernels(Portable):
         for layer in self.net.transformer.modules():
             if isinstance(layer, TransformerLayer):
                 layer.window_options = {"attention": _headed}
+                if not layer.no_ffn:
+                    # Only GELU reads the first projection. Reuse its large token buffer for the second projection.
+                    layer.mlp[1] = InplaceGELU().eval()
         override(self.net.transformer, _window_transformer)
         if self.fp16:
             _fuse_encoder(self.net.backbone)

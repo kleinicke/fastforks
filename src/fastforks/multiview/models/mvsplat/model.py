@@ -56,6 +56,7 @@ from fastforks.multiview._swin import CrossAttention, reuse_projections, swin_tr
 from fastforks.shared import mlx_wrap
 from fastforks.shared.group_norm import fast_group_norms, fuse_group_silu
 from fastforks.shared.instance_norm import fuse_unimatch_encoder
+from fastforks.shared.sine_position import add_window_grid, window_grid
 
 from .harmonics import polynomials
 from .net.backbone.multiview_transformer import (
@@ -64,8 +65,6 @@ from .net.backbone.multiview_transformer import (
     generate_shift_window_attn_mask,
 )
 from .net.backbone.unimatch.backbone import CNNEncoder
-from .net.backbone.unimatch.position import PositionEmbeddingSine
-from .net.backbone.unimatch.utils import merge_splits, split_feature
 from .net.costvolume.ldm_unet.unet import QKVAttentionLegacy, UNetModel
 from .params import (
     CANDIDATES,
@@ -119,10 +118,8 @@ class Backbone(nn.Module):
         """`[V, 3, h, w]` in `[0, 1]` -> transformer and CNN features, both `[V, C, h / 4, w / 4]`."""
         mean, std = (device_tensor(t, device=images.device).view(1, 3, 1, 1) for t in (MEAN, STD))
         cnn = self.backbone((images - mean) / std)[0]
-        views = list(cnn.unbind(0))
-        splits = [split_feature(x[None], num_splits=SPLITS) for x in views]
-        pos = to_run_dtype(PositionEmbeddingSine(num_pos_feats=FEATURES // 2)(splits[0]), cnn.dtype)  # float32 table
-        views = [merge_splits(x + pos, num_splits=SPLITS) for x in splits]
+        pos = to_run_dtype(window_grid(cnn, SPLITS), cnn.dtype)
+        views = list(add_window_grid(cnn, pos).split(1, dim=0))
         return torch.cat(self.transformer(views, attn_num_splits=SPLITS), 0), cnn
 
 
