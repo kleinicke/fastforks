@@ -1529,3 +1529,17 @@ revision = "df2f71a53e3e7a0d384077abdbe5fd9f855d3723"
 licence = "Apache-2.0"
 source = "0424a5d1b515278cba3c6640ccbeaacc41de59d3a93df0dd5e494285eea2b355"
 file = { "dinov2_vitl14_lc-fp16.safetensors" = "09ed755928a118a7ef6256ed301a9f019da851d9b363a8668227421054bb10b9" }
+
+[locotrack-s-fp16]
+revision = "0149985a54941d86ddd43779c59fbe75c85930eb"
+licence = "Apache-2.0"
+source = "da023594e6d6c05ecad9644efc1467545481cfa899e20730bd9fdce778ffa5ac"
+keep = ["cmdtop."]
+file = { "locotrack-s-fp16.safetensors" = "688d9967cbd17bff542e261091d3341fa848369b9112a458b3e0cd4c6279f1fb" }
+
+[locotrack-b-fp16]
+revision = "b47f236fc58f842f062f1358051bbd342c07d624"
+licence = "Apache-2.0"
+source = "8a5adbaeb610d1f06adfbc7c9076b66f727d674c0fd1d668890201cf3339736c"
+keep = ["cmdtop."]
+file = { "locotrack-b-fp16.safetensors" = "9ccff8a18185ab70677f2e2b6dcb3fde8ca1ed011e8c347687be3c5f50a8ff84" }
