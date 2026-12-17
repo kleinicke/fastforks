@@ -29,6 +29,7 @@ from torch import nn
 
 from fastforks._core.checkpoint import load_strict
 from fastforks._core.deferred_init import skipped_init
+from fastforks._core.errors import InputError
 from fastforks._core.linux_graph_defaults import CachedMatch
 from fastforks._core.patch import base_type, override
 from fastforks._core.tracing import in_onnx_export
@@ -51,6 +52,7 @@ from fastforks.shared.dedode import (
     Detector,
     VGGDINOv2,
     describe_keypoints,
+    validate_sizes,
 )
 from fastforks.shared.dedode import sparse as dedode_sparse
 from fastforks.shared.depth_anything_v2 import DINOv2, FastViT, fold_layer_scale, sdpa_attention
@@ -170,6 +172,19 @@ def _filter(scores: torch.Tensor, threshold: float) -> tuple[torch.Tensor, torch
     return torch.where(mutual & (values > threshold), indices, -1), values
 
 
+def _detector_size(h: int, w: int, long_side: int, count: int) -> tuple[int, int]:
+    """The aspect-preserving DaD grid must support four pooling steps and the requested top-k."""
+    scale = long_side / max(h, w)
+    rows, cols = int(scale * h) // STRIDE * STRIDE, int(scale * w) // STRIDE * STRIDE
+    if min(rows, cols) < 2 * STRIDE:
+        msg = f"{h} x {w} input gives a {rows} x {cols} grid. Increase long_side for at least 16 pixels per side."
+        raise InputError(msg)
+    if rows * cols < count:
+        msg = f"{h} x {w} input gives a {rows} x {cols} grid. Reduce max_keypoints={count} or increase long_side."
+        raise InputError(msg)
+    return rows, cols
+
+
 class Matcher(nn.Module):
     """LoMa on an RGB pair: `[1, 3, H1, W1]`, `[1, 3, H2, W2]` in `[0, 1]` -> keypoints, index pairs, scores."""
 
@@ -227,8 +242,7 @@ class Matcher(nn.Module):
     def _detect(self, image: torch.Tensor) -> torch.Tensor:
         p = self.params
         h, w = image.shape[-2:]
-        scale = p.long_side / max(h, w)
-        det = self._resize(image, (int(scale * h) // STRIDE * STRIDE, int(scale * w) // STRIDE * STRIDE))
+        det = self._resize(image, _detector_size(h, w, p.long_side, p.max_keypoints))
         logits = self.detector((det - self.mean) / self.std)
         return sample_keypoints(logits, p.max_keypoints, NMS_SIZE, SUBPIXEL_TEMP)
 
@@ -302,6 +316,13 @@ def _build_matcher(ctx: Context, *, assign: bool) -> Matcher:
 
 def load_matcher(ctx: Context) -> Matcher:
     """The matcher with the variant's weights (one file: detector, descriptor, DINOv2, matcher) on `ctx.device`."""
+    p = ctx.params
+    validate_sizes(
+        size=p.size,
+        dino=p.descriptor == "dedode_g",
+        detector_side=p.long_side // STRIDE * STRIDE,
+        max_keypoints=p.max_keypoints,
+    )
     amp = None if ctx.dtype == "float32" else ctx.torch_dtype
     direct = (
         ctx.device.type == "cuda"

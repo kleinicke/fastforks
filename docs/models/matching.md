@@ -225,6 +225,7 @@ CPU, float32: max |diff| <= 0.011 vs the original. GPU, float16 (the default), p
 
 ### Limitations
 
+- In PyTorch, DeDoDe-G requires `size` divisible by 14. Both variants require `max_keypoints` no greater than `size` squared.
 - Sparse output: no dense warp. `result.matches()` gives the matched points for `estimate_pose`; `pairs` are the index pairs pycolmap / COLMAP databases take.
 - One image pair per call internally (batches run pair by pair); the match counts differ per pair.
 - No exportable module: the match counts are data-dependent (`torch.compile` runs with graph breaks; ONNX / TensorRT export fails).
@@ -414,6 +415,7 @@ CPU, float32: max |diff| <= 0.011 vs the original. GPU, portable bfloat16 and ke
 
 ### Limitations
 
+- In PyTorch, B, G, L and R require a descriptor `size` divisible by 14. The resized detector grid must have at least 16 pixels per side and at least `max_keypoints` pixels in total.
 - With matching Linux RTX 5060 Ti profiles, `match_pairs` can replay the matcher for runs of at least 15 cached pairs at 512 or 1024 keypoints and 45 at 2048. B and R support all three counts, B64 and B128 support 512 and 1024, L only 512. Set `cuda_graphs=False` to disable this.
 - On Linux SM120 GPUs, the kernels backend runs the DINOv2 descriptor of B, G, L and R with shared fused transformer blocks. Rounding can change individual matches.
 - The standalone B and L BF16 TensorRT engines at 768 x 1024 were compared on ten shifted photos. Minimum match precision within 2 px was 96.62% for B and 95.46% for L.

@@ -41,6 +41,7 @@ from fastforks.shared.dedode import (
     describe_keypoints,
     dual_softmax_match,
     sample_keypoints,
+    validate_sizes,
 )
 from fastforks.shared.dedode import sparse as dedode_sparse
 from fastforks.shared.depth_anything_v2 import DINOv2, fold_layer_scale, sdpa_attention
@@ -131,6 +132,7 @@ class Matcher(nn.Module):
 def load_matcher(ctx: Context, *, kernels: bool = False) -> Matcher:
     """The matcher with the variant's weights (detector, descriptor, DINOv2 for -G), eval, on `ctx.device`."""
     p = ctx.params
+    validate_sizes(size=p.size, dino=p.descriptor == "G", detector_side=p.size, max_keypoints=p.max_keypoints)
     with ctx.checkpoint_build() as apply_state:
         net = Matcher(p)
         apply_state(net.detector, ctx.state_dict(0))

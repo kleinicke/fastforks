@@ -216,3 +216,15 @@ def test_paired_rotary_preserves_assignment_scores(m: int, n: int) -> None:
         expected = net(k0, k1, a, b)
         actual = _paired_matcher(net, k0, k1, a, b)
     torch.testing.assert_close(actual, expected, rtol=0, atol=0)
+
+
+def test_detector_size_checks_resized_area_and_short_edge() -> None:
+    from fastforks._core.errors import InputError  # noqa: PLC0415
+    from fastforks.matching.models.loma.model import _detector_size  # noqa: PLC0415
+
+    assert _detector_size(64, 256, 64, 1024) == (16, 64)
+    assert _detector_size(256, 64, 64, 1024) == (64, 16)
+    with pytest.raises(InputError, match="long_side"):
+        _detector_size(63, 256, 64, 32)
+    with pytest.raises(InputError, match="max_keypoints"):
+        _detector_size(64, 256, 64, 1025)
