@@ -104,6 +104,26 @@ def test_float16_extractor_keeps_float32_outputs(extractor) -> None:
 
 
 @pytest.mark.gpu
+def test_disk_split_head_preserves_dense_scores() -> None:
+    """Check all logits before NMS, including maps on both sides of the CUTLASS tile change."""
+    if not torch.cuda.is_available():
+        pytest.skip("no CUDA")
+    from fastforks.shared import cnn_kernels  # noqa: PLC0415
+
+    try:
+        model = fastforks.load("disk-lightglue", mode="kernels", device="cuda")
+    except WeightsError as e:
+        pytest.skip(f"disk-lightglue weights not available: {e}")
+    head = model._runner.net.extractor.unet.unet.path_up[-1].conv[3]
+    gen = torch.Generator(device="cuda").manual_seed(7)
+    with torch.inference_mode():
+        for h, w in ((64, 96), (80, 96), (240, 320)):
+            x = torch.randn((1, head.full.in_channels, h, w), generator=gen, device="cuda", dtype=torch.float16)
+            x = x.contiguous(memory_format=torch.channels_last)
+            torch.testing.assert_close(head(x), cnn_kernels.conv_ep(head.full, x), rtol=0, atol=0)
+
+
+@pytest.mark.gpu
 @pytest.mark.usefixtures("graph_lifecycle")
 def test_aliked_kernels_graphs_match_eager() -> None:
     """ALIKED's graphed dense maps: matches and `describe` bit-equal to eager at two sizes; release frees them."""

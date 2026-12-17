@@ -6,9 +6,9 @@ fp16-accumulate cuDNN graph (CUTLASS for >= 128 output channels) with the bias i
 (fp32 statistics) and the PReLU are one in-place pass over the map (`norm_act`); each up block writes the x2
 upsampling next to its skip channels (`resize_cat`). The first convolution (3 input channels) gets its input padded
 to 8 channels. The last convolution (128 descriptor + 1 heatmap channels) runs as a 128-channel CUTLASS conv and an
-8-channel (padded) one into one buffer: as one 136-channel conv, its 128-wide tiles computed 256 channels (Orin Nano
-768 x 1024: 75 ms -> 38 + 15 ms per image, descriptors bit-identical). Detection (NMS, top-k) and the descriptor
-lookup stay float32, as in portable.
+8-channel (padded) CUTLASS conv into one buffer. A single 136-channel conv computes 256 channels in 128-wide tiles.
+The narrow CUTLASS tile keeps the same accumulation order for the heatmap. Detection (NMS, top-k) and the
+descriptor lookup stay float32, as in portable.
 """
 
 from __future__ import annotations
@@ -37,18 +37,22 @@ class _SplitConv(nn.Module):
     def __init__(self, conv: nn.Conv2d) -> None:
         super().__init__()
         w, b = conv.weight.data, conv.bias.data if conv.bias is not None else None
+        self.full = conv
         self.out_channels = conv.out_channels
         self.desc, self.heat = (
-            nn.Conv2d(conv.in_channels, n, conv.kernel_size, padding=conv.padding, bias=b is not None).to(w.device)
+            nn.Conv2d(conv.in_channels, n, conv.kernel_size, padding=conv.padding, bias=b is not None, device="meta")
             for n in (_DESC, conv.out_channels - _DESC)
         )
         for part, rows in ((self.desc, slice(0, _DESC)), (self.heat, slice(_DESC, None))):
-            part.weight.data = w[rows].contiguous()
+            part.weight = nn.Parameter(w[rows], requires_grad=False)
             if b is not None:
-                part.bias.data = b[rows].contiguous()
+                part.bias = nn.Parameter(b[rows], requires_grad=False)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """`[1, out_channels, H, W]` (a view of the padded buffer) of a channels-last fp16 `x`."""
+        # Small maps use a different reduction tile (K=64) that has no narrow counterpart.
+        if cnn_kernels.fused_cfg(x.shape[2] * x.shape[3]) != 0:
+            return conv_ep(self.full, x)
         k = self.heat.weight.shape[0]  # padded by prepare_convs
         dest = torch.empty((1, _DESC + k, *x.shape[2:]), device=x.device, dtype=torch.float16, memory_format=CL)
         cnn_kernels.conv_ep_into(self.desc, x, dest, 0)
@@ -97,6 +101,9 @@ def prepare_disk(disk: DISK, device: torch.device) -> None:
     if last[3].out_channels > _DESC:  # descriptors + heatmap
         last[3] = _SplitConv(last[3])
     cnn_kernels.prepare_convs(unet)
+    if isinstance(last[3], _SplitConv):
+        # A cuDNN plan for just the heatmap changes near-tied NMS peaks and hence the selected matches.
+        cnn_kernels.fuse_narrow(last[3].heat, min_channels=8)
     for m in unet.modules():
         if type(m).__name__ == "Conv":  # the U-Net block: norm, gate, dropout, conv
             override(m, _conv_forward)
