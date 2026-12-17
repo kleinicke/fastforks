@@ -371,7 +371,7 @@ def _builder_matches(ref: str) -> bool:
 def host_runtime(device: torch.device) -> tuple[object, ...]:
     """The host part of a profile: torch, GPU, allocator (+ its env settings), Triton fusion, OMP and torch threads.
 
-    Shipped profiles were measured with OMP_NUM_THREADS=4 and one torch thread; another host runtime runs eagerly.
+    Both thread settings must match a measured or locally calibrated profile.
     """
     allocator = torch.cuda.get_allocator_backend()
     settings = (os.getenv("PYTORCH_ALLOC_CONF"), os.getenv("PYTORCH_CUDA_ALLOC_CONF"))

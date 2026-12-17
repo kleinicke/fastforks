@@ -199,9 +199,12 @@ def test_feature_byte_profiles_pin_the_checkpoint_and_allocator() -> None:
         for side in sides:
             for layout in ("u8-bchw-contiguous", "u8-chw-rgb-planar", "u8-chw-rgb-interleaved"):
                 key = (ref, "kernels", "float16", layout, (side, side))
-                (profile,) = linux_graph_defaults.APPROVED[key]
+                profile, host_default = linux_graph_defaults.APPROVED[key]
                 assert profile[:-2] == measured._TORCH_214_NATIVE
                 assert profile[-1] == tuple(w.sha256 for w in variant.weights)
+                assert host_default == (*measured._TORCH_214_NATIVE_OMP_UNSET_THREADS_8, *profile[-2:])
+                float_key = (ref, "kernels", "float16", "f32-bchw-contiguous", (side, side))
+                assert host_default in linux_graph_defaults.APPROVED[float_key]
 
 
 def test_one_stage_pose_graph_key_preserves_measured_image_layouts() -> None:
@@ -654,7 +657,10 @@ def test_detector_profiles_pin_the_card_checkpoint(ref: str) -> None:
     profiles = linux_graph_defaults.APPROVED[(*head, "u8-chw-rgb-planar", (800, 1344))]
     digest = next(v for v in detection.model_card(ref).variants if v.id == ref).weights[0].sha256
     assert all(runtime[-1] == (digest,) for runtime in profiles)
-    (runtime,) = (r for r in profiles if r[1] == "NVIDIA GeForce RTX 5060 Ti")
+    desktop = [r for r in profiles if r[1] == "NVIDIA GeForce RTX 5060 Ti"]
+    runtime, host_default = desktop
+    assert runtime[6:8] == ("4", 1)
+    assert host_default == (*runtime[:6], None, 8, *runtime[-2:])
     if ref in _RTMDET_MODELS:
         assert runtime[-2] == (
             "cudnn_hacc@cudnn92400",
@@ -672,7 +678,7 @@ def test_detector_profiles_pin_the_card_checkpoint(ref: str) -> None:
     for layout in ("u8-chw-rgb-planar", "u8-chw-rgb-interleaved", "f32-bchw-contiguous"):
         for size in ((480, 640), (640, 640), (720, 1280), (800, 1344), (1080, 1920)):
             matching = linux_graph_defaults.APPROVED[(*head, layout, size)]
-            assert [r for r in matching if r[1] == runtime[1]] == [runtime]
+            assert [r for r in matching if r[1] == runtime[1]] == desktop
         assert (*head, layout, (720, 1279)) not in linux_graph_defaults.APPROVED
 
 
@@ -684,9 +690,11 @@ def test_table_graph_profiles_pin_portable_weights_and_layout(ref: str) -> None:
     approved = linux_graph_defaults.APPROVED
     digest = next(v for v in detection.model_card(ref).variants if v.id == ref).weights[0].sha256
     for layout in ("u8-chw-rgb-planar", "u8-chw-rgb-interleaved", "f32-bchw-contiguous"):
-        (runtime,) = approved[(*head, layout, (720, 1280))]
+        runtime, host_default = approved[(*head, layout, (720, 1280))]
         assert runtime[-2:] == ((), (digest,))
         assert runtime[2] == "native"
+        assert runtime[6:8] == ("4", 1)
+        assert host_default == (*runtime[:6], None, 8, *runtime[-2:])
         assert ((*head, layout, (2200, 1700)) in approved) == (
             ref == "tatr-detection" and layout != "f32-bchw-contiguous"
         )

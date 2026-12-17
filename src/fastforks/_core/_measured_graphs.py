@@ -3299,6 +3299,8 @@ APPROVED: dict[MeasuredKey, tuple[_Profile, ...]] = {
 # with all three uint8 layouts. Keep these profiles independent of float input and other allocator measurements.
 # Both run orders had lower cumulative latency over 15 changing inputs, including capture.
 # Receipt SHA-256 d74909846657b4b827affe66267ae6efaec6f9354b586903c41a0f5d862ffaa8.
+# Eight Torch threads with OMP_NUM_THREADS unset, SHA-256
+# d2ac83b0ecaeccf52ec4d1641d8a509de92986eede79897cbb9fa3f9e299b2e6.
 _FEATURE_BYTES: dict[str, tuple[_Resources, tuple[int, ...]]] = {
     "bioclip@1": (_BIOCLIP, (224, 336)),
     "c-radio-v3-b@1": (_C_RADIO_V3_B, (224,)),
@@ -3326,15 +3328,22 @@ _FEATURE_BYTES: dict[str, tuple[_Resources, tuple[int, ...]]] = {
     "tipsv2-b14@1": (_TIPSV2_B14, (224,)),
 }
 for _ref, (_resources, _sides) in _FEATURE_BYTES.items():
+    _feature_default = (*_TORCH_214_NATIVE_OMP_UNSET_THREADS_8, *_resources)
+    _byte_profiles = ((*_TORCH_214_NATIVE, *_resources), _feature_default)
     for _side in _sides:
         for _layout in ("u8-bchw-contiguous", "u8-chw-rgb-planar", "u8-chw-rgb-interleaved"):
-            APPROVED[_ref, "kernels", "float16", _layout, (_side, _side)] = _profiles(_resources, _TORCH_214_NATIVE)
+            APPROVED[_ref, "kernels", "float16", _layout, (_side, _side)] = _byte_profiles
+        # The eight-thread trials also measured float input. Preserve the other float profiles.
+        _float_key: MeasuredKey = (_ref, "kernels", "float16", "f32-bchw-contiguous", (_side, _side))
+        APPROVED[_float_key] = (*APPROVED.get(_float_key, ()), _feature_default)
 
 
 # D-FINE, DEIM, RT-DETRv2, RT-DETRv4 and RTMDet resize these inputs to a fixed network grid.
 # Every layout and size was checked separately. Both 15-call orders include capture.
 # Additional profile measurements on the RTX 5060 Ti, SHA-256
 # 71d9be5cd45cbba6cf3ea31d4ae1a608b4c697291985fe394cffaf8093774469.
+# Eight Torch threads with OMP_NUM_THREADS unset, SHA-256
+# aee6994a392e736fcf237b9036322e61d4e8b4fba12d09865ef2e5bfe49599e8.
 _DETECTOR_SIZES = ((480, 640), (640, 640), (720, 1280), (800, 1344), (1080, 1920))
 _DETECTOR_LAYOUTS = ("u8-chw-rgb-planar", "u8-chw-rgb-interleaved", "f32-bchw-contiguous")
 _DFINE_WEIGHTS = {
@@ -3373,7 +3382,7 @@ for _libs, _weights in (
     (_FVM_KERNELS, _RTMDET_WEIGHTS),
 ):
     for _ref, _digest in _weights.items():
-        _detector_profiles = _profiles((_libs, (_digest,)), _TORCH_214_NATIVE)
+        _detector_profiles = _profiles((_libs, (_digest,)), _TORCH_214_NATIVE, _TORCH_214_NATIVE_OMP_UNSET_THREADS_8)
         for _layout in _DETECTOR_LAYOUTS:
             for _size in _DETECTOR_SIZES:
                 APPROVED[_ref, "kernels", "float16", _layout, _size] = _detector_profiles
@@ -3382,6 +3391,8 @@ for _libs, _weights in (
 # Table Transformer, portable FP16 on the RTX 5060 Ti. All layouts passed both 15-call orders including
 # capture except the 2200 x 1700 float page. Receipt SHA-256
 # 1798962a16f621eaa990eecba38447d11f197614f9c7196844e4dcf334f5b600.
+# Eight Torch threads with OMP_NUM_THREADS unset, SHA-256
+# ffd6e230c2bdee6ed6ebba0341974d20fdd101291d2846c60dd484a6f57f52e8.
 _TATR_COMMON = ((720, 1280), (480, 640), (640, 640), (1080, 1920), (1024, 768), (800, 1344), (1280, 960))
 _TATR_PAGES = (*_TATR_COMMON, (1169, 827), (1654, 1169), (1754, 1240))
 _TATR_CROPS = (*_TATR_COMMON, (318, 660), (512, 1024), (320, 640), (400, 800))
@@ -3391,7 +3402,7 @@ _TATR_MODELS = {
     "tatr-structure-v1.1@1": ("9213f2dc873e5a54beeb4ddd4b5406fc9e492830abe0c44bb97f35b2229cf787", _TATR_CROPS),
 }
 for _ref, (_digest, _sizes) in _TATR_MODELS.items():
-    _tatr_profiles = _profiles(((), (_digest,)), _TORCH_214_NATIVE)
+    _tatr_profiles = _profiles(((), (_digest,)), _TORCH_214_NATIVE, _TORCH_214_NATIVE_OMP_UNSET_THREADS_8)
     for _layout in ("u8-chw-rgb-planar", "u8-chw-rgb-interleaved", "f32-bchw-contiguous"):
         for _size in _sizes:
             APPROVED[_ref, "portable", "float16", _layout, _size] = _tatr_profiles
