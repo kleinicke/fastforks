@@ -439,3 +439,17 @@ def test_rcnn_cropped_masks_match_dense_grid(device: str, budget: int, monkeypat
         monkeypatch.setattr(rcnn, "_DENSE_PIXELS", 1)
         assert torch.equal(rcnn.paste_masks(probs, boxes, (h, w)), expected)
     assert rcnn.paste_masks(probs[:0], boxes[:0], (h, w)).shape == (0, h, w)
+
+
+@pytest.mark.parametrize("stable", [False, True])
+@pytest.mark.parametrize("limit", [1, 5, 100])
+def test_rank_kept_indexes_the_original_queries(stable: bool, limit: int) -> None:  # noqa: FBT001 - parametrized
+    from fastforks.detection._runner import rank_kept  # noqa: PLC0415
+
+    scores = torch.tensor([0.3, 0.9, 0.6, 0.6, 0.5, 0.6] * 8)
+    rows = torch.arange(scores.numel())
+    for keep in (scores > 1, rows % 3 != 1, scores > 0):
+        values, order = scores[keep].sort(descending=True, stable=stable)
+        actual, indices = rank_kept(scores, keep, limit, stable=stable)
+        assert torch.equal(actual, values[:limit])
+        assert torch.equal(indices, rows[keep][order][:limit])

@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING
 import torch
 
 from fastforks._core.upload import device_tensor
-from fastforks.detection._runner import Forward, Runner
+from fastforks.detection._runner import Forward, Runner, rank_kept
 from fastforks.shared.pil_resize import pil_bicubic
 
 from .net import TableTransformer, fold_frozen_bn
@@ -92,10 +92,8 @@ class Portable(Runner):
             [w, h, w, h], device=boxes.device, dtype=torch.float32
         )
         keep = (labels != p.num_classes) & (scores >= score_threshold)  # the last class is "no object"
-        scores, order = scores[keep].sort(descending=True)
-        order = order[: p.max_detections]
-        scores = scores[: p.max_detections]
-        return {"boxes": boxes[keep][order], "scores": scores, "labels": labels[keep][order]}
+        scores, order = rank_kept(scores, keep, p.max_detections)
+        return {"boxes": boxes[order], "scores": scores, "labels": labels[order]}
 
 
 RUNNERS = {"portable": Portable}

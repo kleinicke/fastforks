@@ -25,7 +25,7 @@ from fastforks._core.half import fp16_accumulate
 from fastforks._core.mlx_cast import keep_float32
 from fastforks._core.upload import device_tensor
 from fastforks.detection._convs import Convs, FusedConvs
-from fastforks.detection._runner import Forward, Runner
+from fastforks.detection._runner import Forward, Runner, rank_kept
 from fastforks.kernels import cudnn_hacc, detr_ops
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
@@ -110,10 +110,8 @@ class Portable(Runner):
         )
         labels = self.ids[ids]
         keep = (labels >= 0) & (scores >= score_threshold)
-        scores, order = scores[keep].sort(descending=True)
-        order = order[: p.max_detections]
-        scores = scores[: p.max_detections]
-        return {"boxes": boxes[keep][order], "scores": scores, "labels": labels[keep][order]}
+        scores, order = rank_kept(scores, keep, p.max_detections)
+        return {"boxes": boxes[order], "scores": scores, "labels": labels[order]}
 
 
 def features(net: Detr, x: torch.Tensor, cv: Convs) -> torch.Tensor:

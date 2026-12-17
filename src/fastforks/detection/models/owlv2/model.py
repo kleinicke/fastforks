@@ -28,7 +28,7 @@ from fastforks._core.labels import label_set
 from fastforks._core.mlx_cast import float32_call, to_float32
 from fastforks._core.runner import host
 from fastforks._core.tracing import in_onnx_export
-from fastforks.detection._runner import Forward, Runner
+from fastforks.detection._runner import Forward, Runner, rank_kept
 from fastforks.shared import mlx_wrap
 from fastforks.shared.clip_tokenizer import ClipTokenizer
 from fastforks.shared.cuda_graphs import GraphCache
@@ -237,11 +237,10 @@ class Portable(Runner):
         best, labels = logits.max(-1)
         scores = torch.sigmoid(best)
         keep = scores > score_threshold
-        scores, order = scores[keep].sort(descending=True, stable=True)
-        order = order[: self.ctx.params.max_detections]
-        cx, cy, bw, bh = boxes[0][keep][order].unbind(-1)
+        scores, order = rank_kept(scores, keep, self.ctx.params.max_detections, stable=True)
+        cx, cy, bw, bh = boxes[0][order].unbind(-1)
         out = torch.stack((cx - bw / 2, cy - bh / 2, cx + bw / 2, cy + bh / 2), -1) * side
-        return {"boxes": out, "scores": scores[: order.shape[0]], "labels": labels[keep][order]}
+        return {"boxes": out, "scores": scores, "labels": labels[order]}
 
 
 def _w4(w: torch.Tensor) -> torch.Tensor:
