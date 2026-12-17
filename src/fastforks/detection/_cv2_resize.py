@@ -18,6 +18,8 @@ from typing import cast
 
 import torch
 
+from fastforks._core.upload import retain_for_cuda_graph
+
 from ._cv2_host import taps
 
 _AREA_FAST = 2  # fixed: OpenCV resizes an exact 2x shrink with INTER_LINEAR as 2 x 2 area means
@@ -30,13 +32,22 @@ def _taps(n_in: int, n_out: int, *, rows: bool) -> tuple[torch.Tensor, torch.Ten
 
 
 @functools.lru_cache(maxsize=64)
-def _device_taps(n_in: int, n_out: int, device: torch.device, *, rows: bool) -> tuple[torch.Tensor, ...]:
+def _cached_device_taps(n_in: int, n_out: int, device: torch.device, *, rows: bool) -> tuple[torch.Tensor, ...]:
     """`_taps` on the device (row weights as a column), cached: no host copies per call."""
     taps = _taps.__wrapped__ if torch.compiler.is_compiling() else _taps  # dynamo cannot trace through lru_cache
     t = [v.to(device) for v in taps(n_in, n_out, rows=rows)]
     if rows:
         t[2], t[3] = t[2][:, None], t[3][:, None]
     return tuple(t)
+
+
+def _device_taps(n_in: int, n_out: int, device: torch.device, *, rows: bool) -> tuple[torch.Tensor, ...]:
+    """Borrow interpolation tables for detection and OCR. A recorded graph can outlive the cache entry."""
+    if torch.compiler.is_compiling():
+        return _cached_device_taps.__wrapped__(n_in, n_out, device, rows=rows)
+    tables = _cached_device_taps(n_in, n_out, device, rows=rows)
+    retain_for_cuda_graph(*tables)
+    return tables
 
 
 def cv2_linear(x: torch.Tensor, h: int, w: int, scale: float = 1.0) -> torch.Tensor:
@@ -52,12 +63,31 @@ def cv2_linear(x: torch.Tensor, h: int, w: int, scale: float = 1.0) -> torch.Ten
 
     if (hin, win) == (h, w):
         return levels(x).to(torch.uint8)
+    cuda_bytes = x.device.type == "cuda" and x.dtype == torch.uint8 and not torch.compiler.is_compiling()
     if hin == _AREA_FAST * h and win == _AREA_FAST * w:
+        if cuda_bytes:
+            # Accumulate into a private int32 copy. The other three views promote directly in the adds.
+            v = x[..., ::2, ::2].int()
+            v.add_(x[..., 1::2, ::2]).add_(x[..., ::2, 1::2]).add_(x[..., 1::2, 1::2])
+            return v.add_(2).bitwise_right_shift_(2).byte()
         v = cast("torch.Tensor", sum(levels(x[..., i::2, j::2]).to(torch.int32) for i in (0, 1) for j in (0, 1)))
         return ((v + 2) >> 2).to(torch.uint8)
-    taps = _device_taps.__wrapped__ if torch.compiler.is_compiling() else _device_taps
-    x0, x1, a0, a1 = taps(win, w, x.device, rows=False)
-    y0, y1, b0, b1 = taps(hin, h, x.device, rows=True)
+    x0, x1, a0, a1 = _device_taps(win, w, x.device, rows=False)
+    y0, y1, b0, b1 = _device_taps(hin, h, x.device, rows=True)
+    if cuda_bytes:
+        # Process both source rows together. Preserve the two independent truncations before adding.
+        ys = torch.cat((y0, y1))
+        if win > w * a0.element_size():
+            # A full row of source bytes would exceed a row of int32 accumulators. Gather only the taps.
+            both = x[..., ys[:, None], x0] * a0
+            both.addcmul_(x[..., ys[:, None], x1], a1)
+        else:
+            src = x.index_select(-2, ys)
+            both = src.index_select(-1, x0) * a0
+            both.addcmul_(src.index_select(-1, x1), a1)
+        both.bitwise_right_shift_(4).mul_(torch.cat((b0, b1))).bitwise_right_shift_(16)
+        upper, lower = both.chunk(2, dim=-2)
+        return upper.add_(lower).add_(2).bitwise_right_shift_(2).byte()
     out = []
     for y, b in ((y0, b0), (y1, b1)):
         rows = x.index_select(-2, y)
