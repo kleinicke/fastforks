@@ -11,7 +11,7 @@
 | software | JetPack 6 (L4T 36.4.7), torch 2.11, CUDA 12.6 kernels, cuDNN 9.3 |
 | torch (rows) | 2.11.0 |
 | measured | 2026-12-13 to 2026-12-17 |
-| rows | 682 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
+| rows | 686 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -51,6 +51,7 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | [`igev-plusplus-eth3d`](../models/stereo.md#igev_plusplus) | 7314 | – | 3109 | 2.4x | 1562 / 2122 | 963 / 1476 |
 | [`igev-plusplus-kitti12`](../models/stereo.md#igev_plusplus) | 7315 | – | 3107 | 2.4x | 1562 / 2122 | 963 / 1476 |
 | [`igev-plusplus-kitti15`](../models/stereo.md#igev_plusplus) | 7317 | – | 3122 | 2.3x | 1562 / 2122 | 963 / 1476 |
+| [`igev-plusplus-middlebury`](../models/stereo.md#igev_plusplus) | 7315 | – | 3098 | 2.4x | 1562 / 2122 | 963 / 1476 |
 | [`igev-plusplus-sceneflow`](../models/stereo.md#igev_plusplus) | 7317 | – | 3186 | 2.3x | 1562 / 2122 | 963 / 1476 |
 | [`igev-stereo-eth3d`](../models/stereo.md#igev_stereo) | 4836 | – | 2205 | 2.2x | 1205 / 1484 | 803 / 1162 |
 | [`igev-stereo-kitti12`](../models/stereo.md#igev_stereo) | 4838 | – | 2215 | 2.2x | 1205 / 1484 | 803 / 1162 |
@@ -506,13 +507,13 @@ Note: the card has no kernels mode.
 | [`neuflow-v2-things`](../models/flow.md#neuflow_v2) | – | 415 | – | 297 | 1.4x | 2307 / 2674 | 468 / 608 |
 | [`raft-large`](../models/flow.md#raft) | – | 3061 | – | 461 | 6.6x | 1890 / 2260 | 330 / 354 |
 | [`raft-large-kitti`](../models/flow.md#raft) | – | 3061 | – | 461 | 6.6x | 1890 / 2260 | 330 / 354 |
-| [`raft-large-things`](../models/flow.md#raft) | – | 3063 | – | 463 | 6.6x | 1890 / 2260 | 330 / 354 |
+| [`raft-large-things`](../models/flow.md#raft) | – | 3063 | – | 462 | 6.6x | 1890 / 2260 | 330 / 354 |
 | [`raft-small`](../models/flow.md#raft) | – | 1386 | – | 236 | 5.9x | 1787 / 1964 | 208 / 220 |
 | [`recover-cx`](../models/flow.md#recover) | – | 710 | – | 478 | 1.5x | 716 / 1000 | 575 / 690 |
 | [`sea-raft-m`](../models/flow.md#sea_raft) | – | 1594 | – | 513 | 3.1x | 2004 / 2590 | 335 / 398 |
-| [`sea-raft-s`](../models/flow.md#sea_raft) | – | 1339 | – | 355 | 3.8x | 1963 / 2544 | 314 / 376 |
-| [`sea-raft-s-kitti`](../models/flow.md#sea_raft) | – | 1339 | – | 356 | 3.8x | 1963 / 2544 | 314 / 376 |
-| [`sea-raft-s-spring`](../models/flow.md#sea_raft) | – | 235 | – | 126 | 1.9x | 525 / 672 | 128 / 152 |
+| [`sea-raft-s`](../models/flow.md#sea_raft) | – | 1339 | – | 356 | 3.8x | 1963 / 2544 | 314 / 376 |
+| [`sea-raft-s-kitti`](../models/flow.md#sea_raft) | – | 1339 | – | 355 | 3.8x | 1963 / 2544 | 314 / 376 |
+| [`sea-raft-s-spring`](../models/flow.md#sea_raft) | – | 235 | – | 98.7 | 2.4x | 525 / 672 | 128 / 152 |
 | [`waft-a1`](../models/flow.md#waft) | – | 4128 | – | 2749 | 1.5x | 1814 / 2944 | 1211 / 2414 |
 
 ## Matching
@@ -557,6 +558,7 @@ Note: the card has no kernels mode.
 | model | time (ms): portable fp16 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, allocated / reserved, fastest dtype): portable | kernels |
 |---|---|---|---|---|---|
 | [`ema-vfi`](../models/interpolation.md#ema_vfi) | 1552 | 945 | 1.6x | 1653 / 3790 | 1711 / 2354 |
+| [`ema-vfi-small`](../models/interpolation.md#ema_vfi) | 638 | 358 | 1.8x | 996 / 1878 | 1019 / 1344 |
 | [`film`](../models/interpolation.md#film) | 2631 | 1572 | 1.7x | 2400 / 4094 | 1974 / 3454 |
 | [`gimm-vfi-r`](../models/interpolation.md#gimm_vfi) | 34969 | 6507 | 5.4x | 3512 / 4108 | 3295 / 4480 |
 | [`rife-4.25`](../models/interpolation.md#rife) | 165 | 118 | 1.4x | 610 / 654 | 590 / 704 |
