@@ -61,6 +61,7 @@ from fastforks.shared.pil_resize import pil_bilinear
 from fastforks.shared.spatial_rope import spatial_attention
 from fastforks.shared.text_cache import TextCache
 
+from .decoder import prepare_decoder
 from .host_masks import sparse_foreground
 from .native import detector_state, is_native, multiplex_state
 from .net.multiplex import MemoryLayer, MultiplexTrackerModel
@@ -144,6 +145,9 @@ def _image_mlp(mlp: Mlp, x: torch.Tensor) -> torch.Tensor:
 
 def _axis_bias(mlp: DecoderMLP, x: torch.Tensor) -> torch.Tensor:
     """Two-layer box bias projection on one coordinate axis."""
+    if x.numel() != QUERIES * GRID * 2 and not mlp.layer1.weight.is_contiguous():
+        # Keep the original reduction order on other grids and batches, including with TF32 enabled.
+        return mlp.layer2(F.relu(F.linear(x, mlp.layer1.weight.contiguous(), mlp.layer1.bias)))
     return mlp.layer2(linear_relu(mlp.layer1, x))
 
 
@@ -749,6 +753,7 @@ class Portable(_Sam3):
             trunk = net.vision_encoder.backbone
             trunk.layers = StreamedModuleList(trunk.layers, ctx.device)  # ty: ignore[invalid-assignment]
         self.net = net.to(ctx.device)
+        prepare_decoder(self.net.detr_decoder)
         dt = ctx.torch_dtype
         win = rope_pairs(*rope_tables(WINDOW, 1.0, ctx.device), dt)
         self.ropes = {WINDOW: win, 0: rope_pairs(*rope_tables(GRID, WINDOW / GRID, ctx.device), dt)}
@@ -871,6 +876,7 @@ class Kernels(_Sam3):
         for mod in (net.text_encoder, *half_parts(net)):
             mod.to(ctx.device, torch.float16)  # cast per tensor on the way: no float16 host copy
         self.net = net.to(ctx.device)
+        prepare_decoder(self.net.detr_decoder)
         for conv in net.mask_decoder.pixel_decoder.conv_layers:  # `pixel_decode`'s cudnn_hacc layout
             conv = cast("torch.nn.Conv2d", conv)
             conv.weight.data = conv.weight.data.contiguous(memory_format=torch.channels_last)
