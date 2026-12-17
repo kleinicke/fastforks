@@ -126,3 +126,46 @@ def test_folded_residual_scale_survives_reload() -> None:
         torch.testing.assert_close(reloaded(x), block(x), rtol=0, atol=0)
         rife._fold_res_convs(reloaded)
         torch.testing.assert_close(reloaded.state_dict(), block.state_dict(), rtol=0, atol=0)
+
+
+def test_grid_cache_matches_dense_pixels_and_holds_only_axes() -> None:
+    dev = torch.device("cpu")
+    axes = rife._GridCache(dense=False)
+    dense = rife._GridCache(dense=True)
+    for scale in (1, 2, 4, 8, 16):
+        h, w = 64, 128
+        y, x = rife._points(h, scale, dev), rife._points(w, scale, dev)
+        grid, resize, units = rife._grids(h, w, scale, dev, axes)
+        gx = torch.linspace(-1, 1, w)[x.long()]
+        gy = torch.linspace(-1, 1, h)[y.long()]
+        assert torch.equal(grid, torch.stack(torch.meshgrid(gx, gy, indexing="xy"), -1))
+        assert torch.equal(units, torch.tensor([(w - 1) / 2, (h - 1) / 2]))
+        if scale > 2:
+            yy, xx = torch.meshgrid((y + 0.5) * (2 / h) - 1, (x + 0.5) * (2 / w) - 1, indexing="ij")
+            assert torch.equal(resize, torch.stack((xx, yy), -1))
+        else:
+            assert resize is None
+        first = rife._grids(h, w, scale, dev, dense)
+        assert rife._grids(h, w, scale, dev, dense) is first
+        torch.testing.assert_close(first, rife._grids(h, w, scale, dev, axes), rtol=0, atol=0)
+    assert axes.dense is None
+    assert not dense.axes
+    for warp, up, units in axes.axes.values():
+        assert all(t.ndim == 1 for t in (*warp, *(up or ()), units))
+
+
+@pytest.mark.gpu
+def test_eager_grid_cache_tracks_stream_and_size(weights: Path) -> None:
+    model = interpolation.load("rife-4.25", weights=weights, mode="kernels", device="cuda", cuda_graphs=False)
+    runner = model._runner
+    x = torch.empty(1, 6, 128, 128, device="cuda")
+    first = runner._grid_cache(x)
+    assert first is not None
+    assert runner._grid_cache(x) is first
+    with torch.cuda.stream(torch.cuda.Stream()):
+        other = runner._grid_cache(x)
+        assert other is not None
+        assert other is not first
+        assert runner._grid_cache(x[:, :, :, :64]) is not other
+    model.release_graphs()
+    assert runner._grids is None

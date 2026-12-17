@@ -59,13 +59,6 @@ def _pool(x: torch.Tensor, s: int) -> torch.Tensor:
     return x if s == 1 else F.interpolate(x, scale_factor=0.5, mode="bilinear", align_corners=False)
 
 
-def _grid(py: torch.Tensor, px: torch.Tensor, h: int, w: int) -> torch.Tensor:
-    """`grid_sample` grid `[len(py), len(px), 2]` of the pixels `py` x `px` of an `h` x `w` image (upstream `warp`)."""
-    gx = torch.linspace(-1.0, 1.0, w, device=px.device)[px.long()]
-    gy = torch.linspace(-1.0, 1.0, h, device=py.device)[py.long()]
-    return torch.stack(torch.meshgrid(gx, gy, indexing="xy"), -1)
-
-
 def _units(h: int, w: int, device: torch.device) -> torch.Tensor:
     """Pixels per `grid_sample` unit (x, y) of an `h` x `w` image (upstream `warp`'s flow scale)."""
     # filled on the device: `d[0] = x` copies a CPU scalar, which a CUDA graph capture rejects
@@ -85,14 +78,8 @@ def _warp(src: torch.Tensor, flow: torch.Tensor, base: torch.Tensor, d: torch.Te
     return grid_sample(src, torch.addcdiv(base, fp, d), mode="bilinear", padding_mode="border", align_corners=True)
 
 
-def _up_grid(py: torch.Tensor, px: torch.Tensor, h: int, w: int) -> torch.Tensor:
-    """`grid_sample` grid `[len(py), len(px), 2]` of the pixels `py` x `px` of an `h` x `w` resize."""
-    gy, gx = torch.meshgrid((py + 0.5) * (2 / h) - 1, (px + 0.5) * (2 / w) - 1, indexing="ij")
-    return torch.stack((gx, gy), -1)
-
-
 def _upsampled(x: torch.Tensor, s: int, grid: torch.Tensor | None, size: tuple[int, int]) -> torch.Tensor:
-    """`x` bilinearly upsampled to `size` (upstream `IFBlock`'s output resize) at the `_up_grid` pixels."""
+    """`x` bilinearly upsampled to `size` (upstream `IFBlock`'s output resize) at the sampled pixels."""
     if s <= 2 or grid is None:  # noqa: PLR2004 - every pixel: the resize itself
         return F.interpolate(x, size=size, mode="bilinear", align_corners=False)
     g = grid.expand(x.shape[0], -1, -1, -1)
@@ -114,18 +101,43 @@ def _sources(net: IFNet, x: torch.Tensor) -> torch.Tensor:
 
 
 Grids = tuple[torch.Tensor, torch.Tensor | None, torch.Tensor]  # warp grid, upsample grid (s > 2), pixel units
+Axes = tuple[torch.Tensor, torch.Tensor]
 
 
-def _grids(h: int, w: int, s: int, device: torch.device, cache: dict | None) -> Grids:
-    """The 1/`s` block's warp and upsample grids of an `h` x `w` image and its pixel units (cached in `cache`)."""
-    key = (h, w, s, device)
-    if cache is not None and key in cache:
-        return cache[key]
-    py, px = _points(h, s, device), _points(w, s, device)
-    out = (_grid(py, px, h, w), _up_grid(py, px, h, w) if s > 2 else None, _units(h, w, device))  # noqa: PLR2004
-    if cache is not None:
-        cache[key] = out
-    return out
+class _GridCache:
+    """One resolution and stream. Portable keeps its prebuilt grids, kernels retain only the axes."""
+
+    def __init__(self, *, dense: bool) -> None:
+        """Select storage once per frame geometry."""
+        self.axes: dict[int, tuple[Axes, Axes | None, torch.Tensor]] = {}
+        self.dense: dict[int, Grids] | None = {} if dense else None
+
+
+def _mesh(x: torch.Tensor, y: torch.Tensor) -> torch.Tensor:
+    return torch.stack(torch.meshgrid(x, y, indexing="xy"), -1)
+
+
+def _grids(h: int, w: int, s: int, device: torch.device, cache: _GridCache | None) -> Grids:
+    """Build the warp and resize grids from separable coordinate vectors."""
+    if cache is not None and cache.dense is not None and s in cache.dense:
+        return cache.dense[s]
+    entry = None if cache is None else cache.axes.get(s)
+    if entry is None:
+        x = torch.linspace(-1.0, 1.0, w, device=device)
+        y = torch.linspace(-1.0, 1.0, h, device=device)
+        resize = None
+        if s > 2:  # noqa: PLR2004 - scales 1 and 2 read every pixel
+            px, py = _points(w, s, device), _points(h, s, device)
+            x, y = x[px.long()], y[py.long()]
+            resize = ((px + 0.5) * (2 / w) - 1, (py + 0.5) * (2 / h) - 1)
+        entry = ((x, y), resize, _units(h, w, device))
+        if cache is not None and cache.dense is None:
+            cache.axes[s] = entry
+    warp, resize, units = entry
+    grids = (_mesh(*warp), None if resize is None else _mesh(*resize), units)
+    if cache is not None and cache.dense is not None:
+        cache.dense[s] = grids
+    return grids
 
 
 def _interpolate(  # noqa: PLR0913 - upstream's forward, one loop over the blocks
@@ -135,7 +147,7 @@ def _interpolate(  # noqa: PLR0913 - upstream's forward, one loop over the block
     scales: list[int],
     *,
     channels_last: bool = False,
-    cache: dict | None = None,
+    cache: _GridCache | None = None,
 ) -> torch.Tensor:
     """`IFNet.forward(x, timestep, scales)[2][-1]` (fastmode, no ensemble), evaluated where the blocks read it.
 
@@ -150,10 +162,14 @@ def _interpolate(  # noqa: PLR0913 - upstream's forward, one loop over the block
     flow = tmp = None
     prev = 1
     blocks = [net.block0, net.block1, net.block2, net.block3, net.block4]
+    full = _grids(h, w, 1, dev, cache)  # reused by the last blocks and the final RGB warp
     for block, s in zip(blocks, scales, strict=True):
-        grid, up_grid, units = _grids(h, w, s, dev, cache)
         hs, ws = h // s, w // s
-        warped = src if flow is None else _warp(src, _at_points(flow, s), grid, units)
+        if flow is None:  # no warp or previous prediction for the first block
+            warped, up_grid = src, None
+        else:
+            grid, up_grid, units = full if s <= 2 else _grids(h, w, s, dev, cache)  # noqa: PLR2004
+            warped = _warp(src, _at_points(flow, s), grid, units)
         side = _pool(_at_points(warped, s) if flow is None else warped, s).view(2, b, 3 + nf, hs, ws).transpose(0, 1)
         extra = 0 if tmp is None else tmp.shape[1]  # mask + features (9), flow (4)
         inp = torch.empty(b, 7 + 2 * nf + extra, hs, ws, device=dev, dtype=dtype)  # the block input, cast once
@@ -185,12 +201,17 @@ def _interpolate(  # noqa: PLR0913 - upstream's forward, one loop over the block
     if tmp is None or flow is None:
         msg = "RIFE needs at least one block scale"
         raise ValueError(msg)
-    mask = tmp[:, 4:5].float()
-    if prev > 1:
-        mask = F.interpolate(mask, scale_factor=prev, mode="bilinear", align_corners=False)
-    grid, _, units = _grids(h, w, 1, dev, cache)
+    return _blend(src, flow, tmp[:, 4:5].float(), prev, full).to(dtype)
+
+
+def _blend(src: torch.Tensor, flow: torch.Tensor, mask: torch.Tensor, scale: int, full: Grids) -> torch.Tensor:
+    """Warp only the RGB channels for the final full-resolution blend."""
+    if scale > 1:
+        mask = F.interpolate(mask, scale_factor=scale, mode="bilinear", align_corners=False)
+    grid, _, units = full
     warped = _warp(src[:, :3], flow, grid, units)
-    return torch.lerp(warped[b:], warped[:b], torch.sigmoid(mask)).to(dtype)
+    first, second = warped.chunk(2)
+    return torch.lerp(second, first, torch.sigmoid(mask))
 
 
 def _net(ctx: Context) -> IFNet:
@@ -212,6 +233,7 @@ class Portable(Runner):
     # fp16, 8 pairs 480 x 640: 9.6 -> 3.8 ms per pair, 4 a call), not from 720p on (11.8 ms either way, 2.2 GB)
     batch_pixels = 1_300_000
     channels_last = False  # the blocks' input layout
+    cache_dense = True
     # cuDNN's default transposed convs accumulate with atomics, and the warps amplify the last bits: two calls on the
     # same 720 x 1280 pair differed by up to 0.009 (smooth frames; 0.95 on noise). Deterministic costs ~3 % there.
     deterministic_cudnn = True
@@ -231,13 +253,34 @@ class Portable(Runner):
             # (82 dB from NCHW, less memory); float32 is slower and larger channels-last, so it stays NCHW
             self.channels_last = True
             self.net.to(memory_format=torch.channels_last)
-        self._grids: dict | None = {}  # shape -> `_grids` (portable: eager, 2 shapes)
+        self._grids: tuple[tuple, _GridCache] | None = None
+
+    def _grid_cache(self, x: torch.Tensor) -> _GridCache | None:
+        """Keep one pair of frame dimensions on the producing stream. Graphs own their coordinates."""
+        if torch.compiler.is_compiling() or torch.jit.is_tracing():
+            return None
+        h, w = x.shape[-2:]
+        stream = 0
+        if x.is_cuda:
+            with torch.cuda.device(x.device):
+                if torch.cuda.is_current_stream_capturing():
+                    return None
+                stream = torch.cuda.current_stream(x.device).cuda_stream
+        key = (h, w, x.device, stream, torch.get_default_dtype())
+        entry = self._grids
+        if entry is None or entry[0] != key:
+            entry = (key, _GridCache(dense=self.cache_dense))
+            self._grids = entry
+        return entry[1]
 
     def _forward(self, x: torch.Tensor, timestep: float | torch.Tensor) -> torch.Tensor:
-        if self._grids is not None and len(self._grids) > 2 * len(self.ctx.params.scales) + 2:  # 2 shapes' worth
-            self._grids.clear()
         return _interpolate(
-            self.net, x, timestep, list(self.ctx.params.scales), channels_last=self.channels_last, cache=self._grids
+            self.net,
+            x,
+            timestep,
+            list(self.ctx.params.scales),
+            channels_last=self.channels_last,
+            cache=self._grid_cache(x),
         )
 
     def __call__(self, image1: torch.Tensor, image2: torch.Tensor, timestep: float) -> dict[str, torch.Tensor]:
@@ -388,6 +431,7 @@ class Kernels(Portable):
     # `batch_pixels` (7 pairs 480 x 854, Linux, no graph: 27 vs 54 ms)
     graph_batch = 1
     channels_last = True
+    cache_dense = False
     deterministic_cudnn = False  # its convolutions are `cudnn_hacc` plans, not cuDNN's algorithm choice
 
     def __init__(self, ctx: Context) -> None:
@@ -424,7 +468,6 @@ class Kernels(Portable):
         if "hitnet_conv" in ctx.card.kernel_libs_on(ctx.device) and ctx.dtype == "float16":
             hitnet_conv.load(ctx.device)
             _leaky_convs(self.net)
-        self._grids = None  # a captured graph holds its own grids
         after = cudnn_hacc.capture_after()
         self.graphs = (
             GraphCache(self._eager, graphs=1, capture_after=after, capture_warmup=cudnn_hacc.BUILD_AFTER > 0)
@@ -448,6 +491,7 @@ class Kernels(Portable):
 
     def release_graphs(self) -> None:
         """Free the CUDA graph and its memory pool."""
+        self._grids = None
         if self.graphs is not None:
             self.graphs.release()
 
