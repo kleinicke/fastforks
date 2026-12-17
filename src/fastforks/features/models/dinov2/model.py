@@ -23,7 +23,7 @@ from fastforks._core.checkpoint import load_strict
 from fastforks._core.errors import OptionsError
 from fastforks._core.patch import override
 from fastforks.features._runner import Forward, Runner
-from fastforks.kernels import dpt_fused, vit_gemm
+from fastforks.kernels import dpt_fused, torch_ln, vit_gemm
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.shared.depth_anything_v2 import FastViT, vit_base, vit_giant2, vit_large, vit_small
 from fastforks.shared.depth_anything_v2.fast_vit import _fp16_accumulate, pos_table
@@ -242,17 +242,19 @@ class Kernels(Runner):
         fast = self.fast
         with torch.autocast("cuda", enabled=False), _fp16_accumulate():
             t = fast.tokens(image)
+            # All blocks share a dense grid. Streamed blocks bind fresh aligned weights on each call.
+            norm = torch_ln.dense_grid_forward(fast.vit.norm, t)
             hs = t.new_empty((t.shape[0], len(layers), *t.shape[1:]), dtype=torch.float32) if layers else None
             index = 0
             if hs is not None and 0 in layers:
                 hs[:, index].copy_(t)
                 index += 1
             for i, blk in enumerate(self.staged if self.staged is not None else fast.blocks, 1):
-                t = blk(t, fast) if self.staged is not None else fast.block(blk, t)
+                t = blk(t, fast, norm) if self.staged is not None else fast.block(blk, t, norm)
                 if hs is not None and i in layers:
                     hs[:, index].copy_(t)
                     index += 1
-            return fast.vit.norm(t), hs
+            return norm(fast.vit.norm, t), hs
 
     def _last(self, image: torch.Tensor) -> torch.Tensor:
         return self._run(image, ())[0].float()

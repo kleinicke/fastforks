@@ -31,7 +31,7 @@ from torch import nn
 from fastforks._core.half import fp16_accumulate as _fp16_accumulate  # re-exported for the ViT families
 from fastforks._core.patch import override
 from fastforks._core.upload import retain_for_cuda_graph
-from fastforks.kernels import vit_gemm
+from fastforks.kernels import torch_ln, vit_gemm
 from fastforks.kernels.dpt_fused import DEEP_K, DptFused
 from fastforks.kernels.fastbb import Flash64
 from fastforks.shared.host_blocks import StreamedModuleList
@@ -60,9 +60,11 @@ def _flash(qkv: torch.Tensor, scale: float, attn: Flash64) -> torch.Tensor:
     return attn(*qkv.unbind(2), scale).view(b, n, h * d)
 
 
-def _streamed_fast_block(block: torch.nn.Module, x: torch.Tensor, fast: FastViT) -> torch.Tensor:
+def _streamed_fast_block(
+    block: torch.nn.Module, x: torch.Tensor, fast: FastViT, norm: torch_ln.GridNorm = nn.Module.__call__
+) -> torch.Tensor:
     """Use the selected CUDA attention and GEMMs with the currently staged block."""
-    return fast.block(block, x)
+    return fast.block(block, x, norm)
 
 
 def pos_table(vit: Any, table: torch.Tensor, h0: int, w0: int) -> torch.Tensor:  # noqa: ANN401 - DINOv2 module
@@ -210,23 +212,28 @@ class FastViT:
     def _project_qkv(self, projection: nn.Linear, x: torch.Tensor) -> torch.Tensor:
         return F.linear(x, projection.weight, projection.bias)
 
-    def block(self, blk: Any, x: torch.Tensor) -> torch.Tensor:  # noqa: ANN401 - duck-typed DINOv2 block
+    def block(
+        self,
+        blk: Any,  # noqa: ANN401 - duck-typed DINOv2 block
+        x: torch.Tensor,
+        norm: torch_ln.GridNorm = nn.Module.__call__,
+    ) -> torch.Tensor:
         """One pre-norm block (eval, no drop path)."""
         a, m = blk.attn, blk.mlp
         b, n, c = x.shape
         h = a.num_heads
         if self.fused is not None and b * n >= FUSED_ROWS:
-            return self._fused(self.fused, blk, x)
-        qkv = self._project_qkv(a.qkv, blk.norm1(x)).view(b, n, 3, h, c // h)
+            return self._fused(self.fused, blk, x, norm)
+        qkv = self._project_qkv(a.qkv, norm(blk.norm1, x)).view(b, n, 3, h, c // h)
         o = F.linear(self.attend(qkv, (c // h) ** -0.5), a.proj.weight, a.proj.bias)
         del qkv
         g1 = getattr(blk.ls1, "gamma", None)
         x = torch.addcmul(x, o, g1) if g1 is not None else x + o
         del o
         if isinstance(m, SwiGLUFFN):  # silu(x1) * x2 of the packed w12 output in the GEMM epilogue
-            o = F.linear(self._swiglu(blk.norm2(x), m), m.w3.weight, m.w3.bias)
+            o = F.linear(self._swiglu(norm(blk.norm2, x), m), m.w3.weight, m.w3.bias)
         else:
-            o = F.linear(F.gelu(F.linear(blk.norm2(x), m.fc1.weight, m.fc1.bias)), m.fc2.weight, m.fc2.bias)
+            o = F.linear(F.gelu(F.linear(norm(blk.norm2, x), m.fc1.weight, m.fc1.bias)), m.fc2.weight, m.fc2.bias)
         g2 = getattr(blk.ls2, "gamma", None)
         return x.addcmul_(o, g2) if g2 is not None else x.add_(o)
 
@@ -244,15 +251,21 @@ class FastViT:
             s = self._scales[id(ls)] = g.detach().float()
         return s
 
-    def _fused(self, k: DptFused, blk: Any, x: torch.Tensor) -> torch.Tensor:  # noqa: ANN401 - duck-typed DINOv2 block
+    def _fused(
+        self,
+        k: DptFused,
+        blk: Any,  # noqa: ANN401 - duck-typed DINOv2 block
+        x: torch.Tensor,
+        norm: torch_ln.GridNorm,
+    ) -> torch.Tensor:
         """`block` on the fused-epilogue GEMMs; FFN outputs with `DEEP_K` inputs and LayerScale stay in cuBLAS."""
         a, m = blk.attn, blk.mlp
         b, n, c = x.shape
         h = a.num_heads
-        qkv = k.gemm(blk.norm1(x), a.qkv.weight, a.qkv.bias).view(b, n, 3, h, c // h)
+        qkv = k.gemm(norm(blk.norm1, x), a.qkv.weight, a.qkv.bias).view(b, n, 3, h, c // h)
         x = k.gemm(self.attend(qkv, (c // h) ** -0.5), a.proj.weight, a.proj.bias, scale=self._scale(blk.ls1), res=x)
         del qkv  # Release the packed attention projection before allocating the wider MLP output.
-        y = blk.norm2(x)
+        y = norm(blk.norm2, x)
         if isinstance(m, SwiGLUFFN):
             hid, out = self._swiglu(y, m), m.w3
         else:

@@ -9,6 +9,7 @@ import torch
 from fastforks._core.errors import OptionsError
 from fastforks.features.models.dinov2 import model as dinov2
 from fastforks.features.models.tipsv2 import model as tipsv2
+from fastforks.kernels import torch_ln
 
 
 @pytest.mark.parametrize("family", ["dinov2", "tipsv2"])
@@ -53,6 +54,10 @@ def test_streamed_blocks_match_across_sizes(mode: str, family: str, ffn: str, mo
         )
         for enabled in (False, True)
     ]
+    if mode == "kernels" and family == "dinov2":
+        # Keep the resident reference on nn.LayerNorm and force both grid paths on the streamed runner.
+        assert torch_ln.patch(runners[1]) > 0
+        monkeypatch.setattr(torch_ln, "_eager_limit", lambda _device: 128 * 80)
     with torch.inference_mode():
         for side in (56, 322, 56):
             image = torch.randn(1, 3, side, side, device="cuda")
