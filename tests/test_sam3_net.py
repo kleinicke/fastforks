@@ -33,3 +33,22 @@ def test_batched_exemplar_pool_matches_per_axis_sampler():
         want = sam3.roi_weights(boxes[:n], GRID, GRID)
         got = _pool_axes(boxes[:n])
         torch.testing.assert_close(got, want, rtol=0, atol=0)
+
+
+def test_exemplars_preserve_axis_order_labels_and_padding():
+    from fastforks.promptable_segmentation.models.sam3.model import exemplars  # noqa: PLC0415
+    from fastforks.promptable_segmentation.models.sam3.params import BOX_BUCKET, GRID  # noqa: PLC0415
+
+    boxes = torch.tensor([[-0.125, 0.25, 0.375, 0.75], [0.125, 0.625, 0.875, 1.125]])
+    labels = torch.tensor([1, 0])
+    expected = torch.tensor([[0.125, 0.5, 0.5, 0.5], [0.5, 0.875, 0.75, 0.5]])
+    rows, cols = sam3.roi_weights(expected, GRID, GRID)
+    for pad in (0, BOX_BUCKET):
+        ex = exemplars(boxes, labels, torch.device("cpu"), pad)
+        for actual, want in zip(ex[:4], (expected, labels, rows, cols), strict=True):
+            assert torch.equal(actual[0, :2], want)
+            assert not actual[0, 2:].count_nonzero()
+        if pad:
+            assert torch.equal(ex.valid, (torch.arange(BOX_BUCKET) < 2).float()[None])
+        else:
+            assert ex.valid is None

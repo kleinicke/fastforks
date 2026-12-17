@@ -6,6 +6,7 @@ import contextlib
 import threading
 from types import ModuleType, SimpleNamespace
 from typing import TYPE_CHECKING, cast
+from unittest.mock import Mock
 
 import pytest
 import torch
@@ -441,14 +442,36 @@ def test_unmeasured_sam3_concepts_skip_graph_only_inputs(monkeypatch: pytest.Mon
     from fastforks.promptable_segmentation.models.sam3 import model as sam3  # noqa: PLC0415
 
     monkeypatch.setattr(cuda_graphs.sys, "platform", "linux")
-    result = {"scores": torch.ones(1)}
-    monkeypatch.setattr(sam3._Sam3, "segment_concept", lambda *_: result)
     runner = sam3.Kernels.__new__(sam3.Kernels)
-    runner.ctx = SimpleNamespace(params=SimpleNamespace(cuda_graphs=True))  # type: ignore[assignment]
+    device = torch.device("cpu")
+    runner.ctx = SimpleNamespace(device=device, params=SimpleNamespace(cuda_graphs=True))  # type: ignore[assignment]
     runner.lock = threading.Lock()
     runner.fp16_accumulate = contextlib.nullcontext  # type: ignore[method-assign]
+    # With a cached text embedding, only graph preparation would tokenize the prompt again.
+    runner._text = sam3.TextCache(device, 1)
+    runner._text.get("coins", lambda _: torch.ones(1))
+    runner.tokenizer = Mock(side_effect=AssertionError("unexpected graph tokenization"))
+    runner.cache = Mock()
+    runner.cache.run.side_effect = AssertionError("unexpected graph lookup")
     levels = {f"fpn{i}": torch.ones(1) for i in range(3)}
+    result = {
+        "scores": torch.tensor([0.75, 0.25]),
+        "boxes": torch.zeros(2, 4),
+        "pred_masks": torch.zeros(2, *runner.mask_size),
+    }
+    detect = Mock(return_value=result)
+    monkeypatch.setattr(runner, "detect", detect)
     assert runner.segment_concept(levels, "coins") is result
+    assert detect.call_args.kwargs["ex"] is None
+    assert detect.call_args.kwargs["skip_masks_below"] is None
+
+    boxes = torch.tensor([[0.1, 0.2, 0.6, 0.7]])
+    selected = runner.selected_concepts(levels, "coins", boxes, None, threshold=0.5)
+    assert selected["scores"].tolist() == [0.75]
+    assert detect.call_args.kwargs["skip_masks_below"] == 0.5
+    ex = detect.call_args.kwargs["ex"]
+    assert ex.valid is None
+    assert ex.boxes.shape == (1, 1, 4)
 
 
 def test_unmeasured_dinov2_crop_skips_graph_position_state(monkeypatch: pytest.MonkeyPatch) -> None:
