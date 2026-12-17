@@ -53,7 +53,7 @@ venue = "arXiv"
 [[variants]]
 id = "neuflow-v2"  # upstream neuflow_mixed.pth (the default of its infer.py)
 revision = 1
-weights = [{ name = "neuflow_mixed.pth", size = 36195519, sha256 = "76152c8068f247a7d073aa13e61da8cb4c3c6a798076d4dc8e20f7995fcc019f", url = "https://github.com/neufieldrobotics/NeuFlow_v2/raw/204b5e3744461d90303b9ff82caa7a1bb56a2ca2/neuflow_mixed.pth" }]
+weights = [{ name = "neuflow_mixed.pth", size = 36195519, sha256 = "76152c8068f247a7d073aa13e61da8cb4c3c6a798076d4dc8e20f7995fcc019f", url = "https://github.com/neufieldrobotics/NeuFlow_v2/raw/204b5e3744461d90303b9ff82caa7a1bb56a2ca2/neuflow_mixed.pth", fp16 = { name = "neuflow-v2-fp16.safetensors", size = 18115848, sha256 = "36f84fab72c7be87d79d78ef920b69f82c0a2b2f5b28cad2bcae086c3125587c", url = "https://huggingface.co/fastforks/neuflow-v2-fp16/resolve/32d425be4f7fe415c5fcd9a32012d97206a856e1/neuflow-v2-fp16.safetensors" } }]
 
 [[variants]]
 id = "neuflow-v2-sintel"  # upstream neuflow_sintel.pth

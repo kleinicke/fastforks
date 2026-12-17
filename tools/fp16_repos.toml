@@ -1557,3 +1557,9 @@ revision = "ef2d2fe2ccfa1793474ff593466c8793c379d697"
 licence = "CC-BY-4.0"
 source = "86d6aeacd8bbd974c59ce39f61854e00d36911c732ad89be471476fd708722ac"
 file = { "geocalib-pinhole-fp16.safetensors" = "0982901a490b82994a36aafdfd550f47dc40aef41a09629bf5acf2c7d3e99a9e" }
+
+[neuflow-v2-fp16]
+revision = "32d425be4f7fe415c5fcd9a32012d97206a856e1"
+licence = "Apache-2.0"
+source = "76152c8068f247a7d073aa13e61da8cb4c3c6a798076d4dc8e20f7995fcc019f"
+file = { "neuflow-v2-fp16.safetensors" = "36f84fab72c7be87d79d78ef920b69f82c0a2b2f5b28cad2bcae086c3125587c" }
