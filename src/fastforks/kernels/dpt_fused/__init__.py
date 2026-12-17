@@ -14,7 +14,8 @@ from pathlib import Path
 
 import torch
 
-from fastforks._core.kernels import cuda_device, current_stream, half_rate_fp32_acc, integrated_gemm_cfg, shared_library
+from fastforks._core.kernels import cuda_device, current_stream, half_rate_fp32_acc, shared_library
+from fastforks.kernels._gemm import gemm_tile, row_stride
 
 ACT_NONE, ACT_RELU, ACT_GELU, ACT_GELU_TANH = 0, 1, 5, 6
 """Epilogue activations; `ACT_GELU` is the exact (erf) GELU, `ACT_GELU_TANH` its tanh form (`tanh.approx.f32`). Models
@@ -50,20 +51,15 @@ class EpiArgs(ctypes.Structure):
     )
 
 
+def resize_scale(src: int, dst: int, *, align_corners: bool) -> float:
+    """Source pixels per output pixel. The CUDA library takes c_float, rounding once at the ABI boundary."""
+    if align_corners:
+        return (src - 1) / (dst - 1) if dst > 1 else 0.0
+    return src / dst
+
+
 def _ptr(t: torch.Tensor | None) -> int | None:
     return None if t is None else t.data_ptr()
-
-
-def _rows(t: torch.Tensor, m: int, n: int, what: str) -> int:
-    """Row stride of a `[m, n]` fp16 matrix with unit column stride (any leading shape flattened)."""
-    if t.dtype != torch.float16 or t.stride(-1) != 1 or t.numel() != m * n:
-        msg = f"dpt_fused: {what} must be fp16 [{m}, {n}] with contiguous rows, got {tuple(t.shape)} {t.dtype}"
-        raise ValueError(msg)
-    try:
-        return t.view(m, n).stride(0)
-    except RuntimeError:
-        msg = f"dpt_fused: {what} rows are not evenly strided: {tuple(t.shape)} / {t.stride()}"
-        raise ValueError(msg) from None
 
 
 class DptFused:
@@ -115,19 +111,11 @@ class DptFused:
         ViT blocks of many patches; slower on GeForce). Else 128x128 for >= 2 waves (erf GELU on GeForce too: 8-13 %
         faster than 128x64 at >= 6 waves, equal at 4, bit-identical output), else narrower.
         """
-
-        def tiles(tm: int, tn: int) -> int:
-            return -(-m // tm) * -(-n // tn)
-
-        if self.integrated:
-            return integrated_gemm_cfg(m, n, self.sms, k)
-        if act == ACT_GELU and self.full_rate:
+        if act == ACT_GELU and self.full_rate and not self.integrated:
             return 2
-        if self.full_rate and act != ACT_GELU_TANH and k >= 1024 and tiles(128, 256) >= 4 * self.sms:  # noqa: PLR2004
-            return 4
-        if tiles(128, 128) >= 2 * self.sms:
-            return 0
-        return 2 if tiles(128, 64) >= self.sms else 3
+        return gemm_tile(
+            m, n, k, self.sms, integrated=self.integrated, full_rate=self.full_rate, wide=act != ACT_GELU_TANH
+        )
 
     def conv_cfg(self, m: int, k: int) -> int:
         """Fixed tile rule (sweeps): 128x128 if K fills 128-wide tiles and the GPU, else narrower."""
@@ -167,19 +155,14 @@ class DptFused:
             _ptr(bias),
             _ptr(scale),
             _ptr(res),
-            0 if res is None else _rows(res, m, n, "res"),
+            0 if res is None else row_stride(res, m, n, "res", "dpt_fused"),
             _ptr(res2),
-            0 if res2 is None else _rows(res2, m, n, "res2"),
+            0 if res2 is None else row_stride(res2, m, n, "res2", "dpt_fused"),
             y.data_ptr(),
-            _rows(y, m, n, "out"),
+            row_stride(y, m, n, "out", "dpt_fused"),
             _ptr(y2),
-            0 if y2 is None else _rows(y2, m, n, "y2"),
-            act,
-            0,
-            0,
-            0,
-            0,
-            0,
+            0 if y2 is None else row_stride(y2, m, n, "y2", "dpt_fused"),
+            act,  # ctypes zero-initializes the remaining shuffle fields
         )
 
     def gemm(  # noqa: PLR0913 - the epilogue terms
@@ -204,7 +187,7 @@ class DptFused:
         k = x.shape[-1]
         m = x.numel() // k
         n = w.shape[0]
-        lda = _rows(x, m, k, "x")
+        lda = row_stride(x, m, k, "x", "dpt_fused")
         if w.dtype != torch.float16 or not w.is_contiguous() or w.shape[1] != k:
             msg = f"dpt_fused: weight must be contiguous fp16 [N, {k}], got {tuple(w.shape)}"
             raise ValueError(msg)
@@ -260,7 +243,8 @@ class DptFused:
         e = self._epi(m, k, y, bias, None, res, res2, y2, act)
         g = (_I * 11)(b, h, w_, c, k, r, s, padding, padding, stride, stride)
         rc = self.lib.dpt_conv(self.conv_cfg(m, k), x.data_ptr(), w.data_ptr(), g, e, current_stream())
-        self._check(rc, f"conv {tuple(x.shape)} * {tuple(w.shape)}")
+        if rc:
+            self._check(rc, f"conv {tuple(x.shape)} * {tuple(w.shape)}")
         return y
 
     def patches(  # noqa: PLR0913, PLR0917 - geometry + normalisation
@@ -278,7 +262,7 @@ class DptFused:
         h, w = size
         out = torch.empty((b, (h // patch) * (w // patch), kp), device=image.device, dtype=torch.float16)
         ms = (ctypes.c_float * 6)(*mean, *std)
-        scy, scx = (torch.tensor([hh, ww], dtype=torch.float32) / torch.tensor([h, w], dtype=torch.float32)).tolist()
+        scy, scx = hh / h, ww / w  # ctypes rounds both scale arguments to float32
         rc = self.lib.dpt_patches(
             image.data_ptr(), b, hh, ww, h, w, scy, scx, patch, kp, ms, out.data_ptr(), current_stream()
         )
@@ -293,13 +277,8 @@ class DptFused:
         b, hs, ws, c = x.shape
         hd, wd = size
         y = x.new_empty((b, hd, wd, c))
-        f32 = torch.float32
-        if align_corners:
-            sh = (torch.tensor(hs - 1, dtype=f32) / (hd - 1)).item() if hd > 1 else 0.0
-            sw = (torch.tensor(ws - 1, dtype=f32) / (wd - 1)).item() if wd > 1 else 0.0
-        else:
-            sh = (torch.tensor(hs, dtype=f32) / hd).item()
-            sw = (torch.tensor(ws, dtype=f32) / wd).item()
+        sh = resize_scale(hs, hd, align_corners=align_corners)
+        sw = resize_scale(ws, wd, align_corners=align_corners)
         rc = self.lib.dpt_bilinear(
             x.data_ptr(), b, hs, ws, y.data_ptr(), hd, wd, c, sh, sw, int(align_corners), current_stream()
         )
