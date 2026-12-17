@@ -1037,3 +1037,17 @@ licence = "Apache-2.0"
 source = "c0b2e1d6ba3ff6c5f2737d22830157ab9859b23db6cb84e513ec3b1da66f5d8d"
 keep = ["model.text_backbone.", "model.text_projection.", "bbox_embed."]
 file = { "mm-grounding-dino-base-fp16.safetensors" = "820085b7dcf1c1155a28e55630543c2098213b6730df0f66c103a3de6a1b6561" }
+
+[bioclip-text-fp16]
+revision = "092d1e4b54a881cd74abcfe12ea108382047743d"
+licence = "MIT"
+source = "e380384f0c30d425d8c6c40f24471f9dd497fbdfa734a89c461a94aee95f0ef4"
+cast_token_embeddings = true
+file = { "bioclip-text-fp16.safetensors" = "fbd32896291536195f348f2064993d544d30dedcba193b467c5edcfc248157c6" }
+
+[bioclip-2-text-fp16]
+revision = "a82f1ad5a285bb9185343074cce96c3b6fdd4a8e"
+licence = "MIT"
+source = "b7b2bf6fbc95799e42630e394cf95803892ab447c1a8ab629dbc82fbeaf7dfef"
+cast_token_embeddings = true
+file = { "bioclip-2-text-fp16.safetensors" = "08999e18dba14744f23ca5ded8b2573a4bfe16b82088b4f7f12fd5215d3dd354" }
