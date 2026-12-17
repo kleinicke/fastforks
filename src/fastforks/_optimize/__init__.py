@@ -603,4 +603,5 @@ def _fuse_cnn(gm: fx.GraphModule, names: set[str], report: dict[str, Any]) -> in
         report["pw"] = cnn.to_pw(gm)
         report["upsample_cl"] = cnn.replace_upsample(gm)
         report["upsample_add"] = cnn.fuse_upsample_add(gm)
+        graph.share_module_lookups(gm)
         return n

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import itertools
 import operator
 from typing import TYPE_CHECKING
 
@@ -58,12 +59,46 @@ def act_of(node: fx.Node, mods: dict[str, nn.Module]) -> int | None:
 
 
 def attr(gm: fx.GraphModule, node: object) -> torch.Tensor | None:
-    """Tensor behind a `get_attr` node (parameter or buffer); None for None / other nodes."""
-    if not isinstance(node, fx.Node) or node.op != "get_attr":
+    """Resolve a parameter or buffer, including after sharing its owner (e.g. EfficientViT-SAM's wide points)."""
+    if not isinstance(node, fx.Node):
         return None
-    mod, _, name = str(node.target).rpartition(".")
+    if node.op == "get_attr":
+        mod, _, name = str(node.target).rpartition(".")
+    elif node.op == "call_function" and node.target is getattr and len(node.args) == 2:  # noqa: PLR2004
+        owner, name = node.args
+        if not isinstance(owner, fx.Node) or owner.op != "get_attr" or not isinstance(name, str):
+            return None
+        mod = str(owner.target)
+    else:
+        return None
     t = getattr(gm.get_submodule(mod) if mod else gm, name)
     return t if isinstance(t, torch.Tensor) else None
+
+
+def share_module_lookups(gm: fx.GraphModule) -> None:
+    """Read the owner of consecutive parameters once in a fused CNN's generated forward.
+
+    Repeated walks from the root to a deeply nested conv cost hundreds of Module.__getattr__ calls per image.
+    Keep the lookup in the forward so replacements and device moves stay visible. Never span a call.
+    """
+
+    def owner(node: fx.Node) -> str:
+        return str(node.target).rpartition(".")[0] if node.op == "get_attr" else ""
+
+    graph = gm.graph
+    for path, group in itertools.groupby(list(graph.nodes), owner):
+        if "." not in path:
+            continue
+        nodes = list(group)
+        if len(nodes) < 2:  # noqa: PLR2004 - a single attribute needs no shared lookup
+            continue
+        with graph.inserting_before(nodes[0]):
+            module = graph.get_attr(path)
+        for node in nodes:
+            name = str(node.target).rpartition(".")[2]
+            node.op = "call_function"
+            node.target = getattr
+            node.args = (module, name)
 
 
 def finish(gm: fx.GraphModule) -> None:

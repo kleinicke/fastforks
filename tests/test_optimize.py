@@ -15,7 +15,7 @@ from torch import fx, nn
 
 from fastforks._core.deferred_init import deferred_init
 from fastforks._core.errors import BackendUnavailableError, OptionsError
-from fastforks._optimize import COVERED, FastModel, _family, cnn, fold, ops, optimize, patch
+from fastforks._optimize import COVERED, FastModel, _family, cnn, fold, graph, ops, optimize, patch
 
 
 class _Tiny(nn.Module):
@@ -48,6 +48,51 @@ def _tiny(cls: type[_Tiny] = _Tiny) -> _Tiny:
         m.bn.weight.uniform_(0.5, 1.5)
         m.bn.bias.uniform_(-0.2, 0.2)
     return m
+
+
+def test_shared_module_lookups_follow_replacements_and_preserve_parameter_paths():
+    model = nn.Module()
+    model.blocks = nn.Sequential(nn.Sequential(nn.Linear(4, 4)))
+    nodes = fx.Graph()
+    value = nodes.placeholder("x")
+    for _ in range(2):
+        weight = nodes.get_attr("blocks.0.0.weight")
+        bias = nodes.get_attr("blocks.0.0.bias")
+        value = nodes.call_function(F.linear, (value, weight, bias))
+    nodes.output(value)
+    gm = fx.GraphModule(model, nodes)
+    before = tuple(gm.state_dict())
+    graph.share_module_lookups(gm)
+    graph.finish(gm)
+    assert tuple(gm.state_dict()) == before
+    owners = [n for n in gm.graph.nodes if n.op == "get_attr" and n.target == "blocks.0.0"]
+    assert len(owners) == 2  # two independent spans, separated by the first linear call
+    for layer in (model.get_submodule("blocks.0.0"), nn.Linear(4, 4)):
+        gm.set_submodule("blocks.0.0", layer)
+        x = torch.randn(2, 4)
+        torch.testing.assert_close(gm(x), layer(layer(x)), rtol=0, atol=0)
+        for owner in owners:
+            weight, bias = owner.users
+            assert graph.attr(gm, weight) is layer.weight
+            assert graph.attr(gm, bias) is layer.bias
+
+
+def test_shared_module_lookups_keep_efficientvit_sam_wide_projections():
+    from fastforks.promptable_segmentation.models.efficientvit_sam.fast import point, wide_points  # noqa: PLC0415
+
+    model = nn.Sequential(nn.Sequential(nn.Conv2d(16, 8, 1)))
+    nodes = fx.Graph()
+    x = nodes.placeholder("x")
+    weight = nodes.get_attr("0.0.weight")
+    bias = nodes.get_attr("0.0.bias")
+    nodes.output(nodes.call_function(ops.conv_fused, (x, weight, bias, None, [0, 0], [1, 1], 0)))
+    gm = fx.GraphModule(model, nodes)
+    graph.share_module_lookups(gm)
+    assert weight.target is getattr
+    assert wide_points(gm, wide=16) == 1
+    assert any(node.target is point for node in gm.graph.nodes)
+    image = torch.randn(1, 16, 3, 5)
+    torch.testing.assert_close(gm(image), model(image), rtol=0, atol=0)
 
 
 def test_mode_validated():
