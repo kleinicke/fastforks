@@ -1079,3 +1079,10 @@ licence = "Apache-2.0"
 source = "6799bea5a4fe67ddda9ba55cf46cff06ae82653f3415e2d7d08428e02f3a0766"
 keep = ["model.text_backbone.", "model.text_projection.", "bbox_embed."]
 file = { "llmdet-large-fp16.safetensors" = "521d0b3a74a94d56ec4fa0039f4070c6f597ea3c40831d5bc1275e4efdc31721" }
+
+[eomt-l-dinov2-ade20k-fp16]
+revision = "ccd651057d21ad0e4f71b59ad72acc34b20b26b0"
+licence = "MIT"
+source = "715f374b2bc9f2329caa99c9c3d425dcb072f2d0751a960534b4bfd35fe5930c"
+keep = ["layers.0.attention.out_proj.", "layers.0.mlp.fc2.", "layers.1.attention.out_proj.", "layers.1.mlp.fc2.", "layers.2.attention.out_proj.", "layers.2.mlp.fc2.", "layers.3.attention.out_proj.", "layers.3.mlp.fc2.", "layers.4.attention.out_proj.", "layers.4.mlp.fc2.", "layers.5.attention.out_proj.", "layers.5.mlp.fc2.", "layers.6.attention.out_proj.", "layers.6.mlp.fc2.", "layers.7.attention.out_proj.", "layers.7.mlp.fc2.", "layers.8.attention.out_proj.", "layers.8.mlp.fc2.", "layers.9.attention.out_proj.", "layers.9.mlp.fc2.", "layers.10.attention.out_proj.", "layers.10.mlp.fc2.", "layers.11.attention.out_proj.", "layers.11.mlp.fc2.", "layers.12.attention.out_proj.", "layers.12.mlp.fc2.", "layers.13.attention.out_proj.", "layers.13.mlp.fc2.", "layers.14.attention.out_proj.", "layers.14.mlp.fc2.", "layers.15.attention.out_proj.", "layers.15.mlp.fc2.", "layers.16.attention.out_proj.", "layers.16.mlp.fc2.", "layers.17.attention.out_proj.", "layers.17.mlp.fc2.", "layers.18.attention.out_proj.", "layers.18.mlp.fc2.", "layers.19.attention.out_proj.", "layers.19.mlp.fc2.", "layers.20.attention.out_proj.", "layers.20.mlp.fc2.", "layers.21.attention.out_proj.", "layers.21.mlp.fc2.", "layers.22.attention.out_proj.", "layers.22.mlp.fc2.", "layers.23.attention.out_proj.", "layers.23.mlp.fc2."]
+file = { "eomt-l-dinov2-ade20k-fp16.safetensors" = "268a2a1de5cbdf087d88d92241ab6ec03077a6f97327472cbf4779b5e26c2447" }

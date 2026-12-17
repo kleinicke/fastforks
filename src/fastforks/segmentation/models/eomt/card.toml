@@ -55,7 +55,7 @@ id = "eomt-l-dinov2-ade20k"
 revision = 1
 weights = [
     { name = "eomt-l-dinov2-ade20k.config.json", size = 6778, sha256 = "5b11b6c2cc74bfbe1c31871e107d90cf161015818a1bc96dc4db5f1f003e55af", url = "https://huggingface.co/tue-mps/ade20k_semantic_eomt_large_512/resolve/aeb262f5a0bc609236d27f1277c3173ce57aeb27/config.json" },
-    { name = "eomt-l-dinov2-ade20k.safetensors", size = 1264130192, sha256 = "715f374b2bc9f2329caa99c9c3d425dcb072f2d0751a960534b4bfd35fe5930c", url = "https://huggingface.co/tue-mps/ade20k_semantic_eomt_large_512/resolve/aeb262f5a0bc609236d27f1277c3173ce57aeb27/model.safetensors" },
+    { name = "eomt-l-dinov2-ade20k.safetensors", size = 1264130192, sha256 = "715f374b2bc9f2329caa99c9c3d425dcb072f2d0751a960534b4bfd35fe5930c", url = "https://huggingface.co/tue-mps/ade20k_semantic_eomt_large_512/resolve/aeb262f5a0bc609236d27f1277c3173ce57aeb27/model.safetensors", fp16 = { name = "eomt-l-dinov2-ade20k-fp16.safetensors", size = 886609128, sha256 = "268a2a1de5cbdf087d88d92241ab6ec03077a6f97327472cbf4779b5e26c2447", url = "https://huggingface.co/fastforks/eomt-l-dinov2-ade20k-fp16/resolve/ccd651057d21ad0e4f71b59ad72acc34b20b26b0/eomt-l-dinov2-ade20k-fp16.safetensors" } },
 ]
 params = { arch = "EomtForUniversalSegmentation", res_scale = 1.0 }
 
