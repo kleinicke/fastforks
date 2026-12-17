@@ -11,7 +11,7 @@
 | software | JetPack 6 (L4T 36.4.7), torch 2.11, CUDA 12.6 kernels, cuDNN 9.3 |
 | torch (rows) | 2.11.0 |
 | measured | 2026-12-13 to 2026-12-17 |
-| rows | 680 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
+| rows | 682 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -50,14 +50,15 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | [`hitnet-middlebury-d400`](../models/stereo.md#hitnet) | 1370 | – | 397 | 3.5x | 1701 / 3220 | 1207 / 1600 |
 | [`igev-plusplus-eth3d`](../models/stereo.md#igev_plusplus) | 7314 | – | 3109 | 2.4x | 1562 / 2122 | 963 / 1476 |
 | [`igev-plusplus-kitti12`](../models/stereo.md#igev_plusplus) | 7315 | – | 3107 | 2.4x | 1562 / 2122 | 963 / 1476 |
+| [`igev-plusplus-kitti15`](../models/stereo.md#igev_plusplus) | 7317 | – | 3122 | 2.3x | 1562 / 2122 | 963 / 1476 |
 | [`igev-plusplus-sceneflow`](../models/stereo.md#igev_plusplus) | 7317 | – | 3186 | 2.3x | 1562 / 2122 | 963 / 1476 |
 | [`igev-stereo-eth3d`](../models/stereo.md#igev_stereo) | 4836 | – | 2205 | 2.2x | 1205 / 1484 | 803 / 1162 |
 | [`igev-stereo-kitti12`](../models/stereo.md#igev_stereo) | 4838 | – | 2215 | 2.2x | 1205 / 1484 | 803 / 1162 |
 | [`igev-stereo-kitti15`](../models/stereo.md#igev_stereo) | 4839 | – | 2215 | 2.2x | 1205 / 1484 | 803 / 1162 |
 | [`igev-stereo-middlebury`](../models/stereo.md#igev_stereo) | 4836 | – | 2215 | 2.2x | 1205 / 1484 | 803 / 1162 |
 | [`igev-stereo-sceneflow`](../models/stereo.md#igev_stereo) | 4892 | – | 2292 | 2.1x | 1205 / 1484 | 803 / 1162 |
-| [`las2-h`](../models/stereo.md#las2) | 949 | – | 440 | 2.2x | 982 / 1042 | 857 / 948 |
-| [`las2-m`](../models/stereo.md#las2) | 285 | – | 141 | 2.0x | 552 / 624 | 207 / 274 |
+| [`las2-h`](../models/stereo.md#las2) | 949 | – | 436 | 2.2x | 982 / 1042 | 858 / 948 |
+| [`las2-m`](../models/stereo.md#las2) | 285 | – | 136 | 2.1x | 552 / 624 | 207 / 274 |
 | [`las2-s`](../models/stereo.md#las2) | 226 | – | 107 | 2.1x | 535 / 606 | 226 / 354 |
 | [`mocha-v1-sceneflow`](../models/stereo.md#mocha_stereo) | 7739 | – | 3899 | 2.0x | 1603 / 1924 | 1376 / 1686 |
 | [`monster-plusplus-mix-all`](../models/stereo.md#monster_plusplus) | 12623 | – | 5043 | 2.5x | 2165 / 2604 | 1856 / 2166 |
