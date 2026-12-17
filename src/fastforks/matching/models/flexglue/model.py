@@ -95,6 +95,14 @@ class Matcher(nn.Module):
     ) -> dict[str, torch.Tensor]:
         """The pair's matches from both images' `describe` results."""
         (k0, f0), (k1, f1) = d1, d2
+        if not len(k0) or not len(k1):
+            # A mutual nearest neighbour needs a candidate on each side.
+            return {
+                "keypoints1": k0 - 0.5,
+                "keypoints2": k1 - 0.5,
+                "pairs": k0.new_empty((0, 2), dtype=torch.long),
+                "scores": k0.new_empty((0,)),
+            }
         sizes = [
             device_tensor([image.shape[-1], image.shape[-2]], device=image.device, dtype=image.dtype)
             for image in (image1, image2)

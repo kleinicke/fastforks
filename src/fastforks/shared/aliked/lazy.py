@@ -34,7 +34,7 @@ from .net.aliked import InputPadder, simple_nms
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from .net.aliked import ALIKED, SDDH
+    from .net.aliked import ALIKED, DKD, SDDH
 
 _EPS = 1e-12  # fixed: F.normalize's default eps (upstream's call)
 _DIV_BY = 32  # fixed: extract_dense_map's padding
@@ -136,12 +136,52 @@ def detection_maps(self: ALIKED, image: torch.Tensor) -> tuple[torch.Tensor, ...
     return *levels, score_map, simple_nms(score_map, self.dkd.radius)
 
 
+def _keypoints(
+    head: DKD, scores: torch.Tensor, suppressed: torch.Tensor
+) -> tuple[list[torch.Tensor], list[torch.Tensor]]:
+    """ALIKED threshold mode on one image. Only the surviving centres need subpixel offsets."""
+    radius, side = head.radius, head.kernel_size
+    inner = suppressed[0, 0, radius:-radius, radius:-radius]
+    indices = (inner > head.scores_th).nonzero()
+    if not len(indices):
+        indices = (inner > scores.mean()).nonzero()
+    if len(indices) > head.n_limit:
+        rows, cols = (indices + radius).unbind(1)
+        order = scores[0, 0, rows, cols].sort(descending=True).indices
+        indices = indices[order[: head.n_limit]]
+    y, x = indices.unbind(1)
+    # The border was removed before selection. Tensor.unfold gives strided views. Using
+    # nn.Unfold here would allocate 75 MiB of patches even for a sparse 768 x 1024 image.
+    windows = scores[0, 0].unfold(0, side, 1).unfold(1, side, 1)
+    patches = windows[y, x].flatten(1)
+    weights = ((patches - patches.amax(1, keepdim=True)) / head.temperature).exp()
+    head.hw_grid = head.hw_grid.to(scores)
+    offsets = (weights @ head.hw_grid) / weights.sum(1, keepdim=True)
+    h, w = scores.shape[-2:]
+    wh = device_tensor([w - 1, h - 1], device=scores.device)
+    centres = torch.stack((x, y), dim=1) + radius
+    points = (centres + offsets) / wh * 2 - 1
+    sampled = grid_sample(scores, points.view(1, 1, -1, 2), align_corners=True)
+    return [points], [sampled[0, 0, 0]]
+
+
 def forward(self: ALIKED, data: dict) -> dict:
     """`ALIKED.forward` on the level-wise `detection_maps`."""
     image = data["image"]
     maps = cast("tuple[torch.Tensor, ...]", self.detection_maps(image))  # this module's (or its graph's) outputs
     *levels, score_map, nms_scores = maps
-    keypoints, kptscores, _ = self.dkd(score_map, image_size=data.get("image_size"), nms_scores=nms_scores)
+    head = self.dkd
+    if (
+        score_map.shape[0] == 1
+        and data.get("image_size") is None
+        and head.top_k <= 0
+        and head.scores_th > 0
+        and head.radius > 0
+        and min(score_map.shape[-2:]) >= head.kernel_size
+    ):
+        keypoints, kptscores = _keypoints(head, score_map, nms_scores)
+    else:
+        keypoints, kptscores, _ = head(score_map, image_size=data.get("image_size"), nms_scores=nms_scores)
     _, _, h, w = image.shape
     wh = device_tensor([w - 1, h - 1], device=image.device)
     out = {"keypoints": wh * (torch.stack(keypoints) + 1) / 2.0 + 0.0, "keypoint_scores": torch.stack(kptscores)}
@@ -169,6 +209,10 @@ def describe(
         image = (levels[0][ib], [x[ib : ib + 1].float() for x in levels[1:]], offset)  # the coarse levels cast once
         kptsi_wh = (kptsi / 2 + 0.5) * wh
         n_kpts = len(kptsi)
+        if not n_kpts:
+            weights = cast("torch.Tensor", head.agg_weights)
+            descriptors.append(weights.new_empty((0, weights.shape[-1])))
+            continue
         # get_patches' pixels: patch[n, :, a, b] = map[:, cy + a, cx + b], the corner clamped into the map
         corner = (kptsi_wh.long() - ps / 2 + 1).long()
         cx = corner[:, 0].clamp(min=0, max=w - 1 - ps)
