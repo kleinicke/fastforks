@@ -21,6 +21,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from fastforks._core.patch import base_type, is_base, on_load, override
+from fastforks.kernels import torch_ln
 
 from . import ops
 from .conv_ops import lin  # re-exported: `transformer.lin`
@@ -333,20 +334,31 @@ def _vit_kernels(
     x: torch.Tensor,
     attn_mask: torch.Tensor | None = None,
     is_causal: bool = False,  # noqa: FBT001, FBT002 - timm's signature
+    *,
+    short_norm: bool = False,
 ) -> torch.Tensor:
     a = self.attn
     b, n, c = x.shape
     h = a.num_heads
-    qkv = lin(self.norm1(x), self._w_qkv, a.qkv.bias).view(b, n, 3, h, c // h)
+    normed = torch_ln.dense_native(self.norm1, x) if short_norm else self.norm1(x)
+    qkv = lin(normed, self._w_qkv, a.qkv.bias).view(b, n, 3, h, c // h)
+    del normed
     o = _tower_values(self, qkv.unbind(2), attn_mask, causal=is_causal)
     x = lin(o, self._w_proj, self._b_proj, res=x)
     n2 = self.norm2
     if self._ln2_w is None:
-        h = n2(x)
+        h = torch_ln.dense_native(n2, x) if short_norm else n2(x)
+    elif short_norm:
+        h = torch.layer_norm(x, n2.normalized_shape, self._ln2_w, self._ln2_b, n2.eps)
     else:  # folded norm2 affine; `_ln_norm`: `torch_ln.norm` when the card lists it (same bits)
         h = self.__dict__.get("_ln_norm", _layer_norm)(x, self._ln2_w, self._ln2_b, n2.eps)
     y = lin(h, self._w_fc1, self._b_fc1, act=self._act)
     return lin(y, self._w_fc2, self._b_fc2, res=x)
+
+
+def plain_vit_norms(block: _Blk) -> bool:
+    """Whether both normalizations in a patched timm block can share native grid dispatch."""
+    return type(block).forward is _vit_kernels and torch_ln.patchable(block.norm1) and torch_ln.patchable(block.norm2)
 
 
 def _layer_norm(x: torch.Tensor, w: torch.Tensor, b: torch.Tensor, eps: float) -> torch.Tensor:

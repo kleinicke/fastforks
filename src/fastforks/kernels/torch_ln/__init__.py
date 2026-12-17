@@ -67,7 +67,8 @@ def _eager_limit(device: torch.device) -> int:
     return 384 * 1024 if torch.cuda.get_device_capability(device) == (12, 0) else 0
 
 
-def _short_eager(x: torch.Tensor) -> bool:
+def short_eager(x: torch.Tensor) -> bool:
+    """Whether a short eager call should use native LayerNorm on this device."""
     return (
         x.is_cuda
         and x.numel() <= _eager_limit(x.device)
@@ -78,7 +79,7 @@ def _short_eager(x: torch.Tensor) -> bool:
 
 def norm(x: torch.Tensor, weight: torch.Tensor | None, bias: torch.Tensor | None, eps: float) -> torch.Tensor:
     """Last-dimension LayerNorm. Use PyTorch directly for short eager inputs on measured devices."""
-    if _short_eager(x):
+    if short_eager(x):
         return reference(x, weight, bias, eps)
     if supported(x, weight, bias):
         return layer_norm(x, cast("torch.Tensor", weight), cast("torch.Tensor", bias), eps)
@@ -97,7 +98,8 @@ def _dense_kernel(mod: nn.LayerNorm, x: torch.Tensor) -> torch.Tensor:
     return layer_norm(x, mod.weight, mod.bias, mod.eps)
 
 
-def _dense_native(mod: nn.LayerNorm, x: torch.Tensor) -> torch.Tensor:
+def dense_native(mod: nn.LayerNorm, x: torch.Tensor) -> torch.Tensor:
+    """Apply plain LayerNorm to a token grid already selected for native execution."""
     return torch.layer_norm(x, mod.normalized_shape, mod.weight, mod.bias, mod.eps)
 
 
@@ -110,8 +112,8 @@ def dense_grid_forward(mod: nn.LayerNorm, x: torch.Tensor) -> GridNorm:
     forward = type(mod).forward
     if forward is not _forward:
         return forward
-    if _short_eager(x):
-        return _dense_native
+    if short_eager(x):
+        return dense_native
     return _dense_kernel if supported(x, mod.weight, mod.bias) else forward
 
 
@@ -121,6 +123,15 @@ def _plain(cls: type, mod: nn.Module) -> bool:
         return True
     timm = f"{cls.__module__}.{cls.__qualname__}" == "timm.layers.norm.LayerNorm"
     return timm and not getattr(mod, "_fast_norm", True)
+
+
+def patchable(mod: nn.Module) -> bool:
+    """Whether the layer is an unmodified last-dimension LayerNorm."""
+    return (
+        _plain(base_type(mod), mod)
+        and not hasattr(type(mod), "_fastforks_base")
+        and len(cast("nn.LayerNorm", mod).normalized_shape) == 1
+    )
 
 
 def patch(root: object) -> int:
@@ -139,8 +150,7 @@ def patch(root: object) -> int:
         if isinstance(obj, nn.Module):
             for mod in obj.modules():
                 seen.add(id(mod))
-                plain = _plain(base_type(mod), mod) and not hasattr(type(mod), "_fastforks_base")  # no override
-                if plain and len(cast("nn.LayerNorm", mod).normalized_shape) == 1:
+                if patchable(mod):
                     override(mod, _forward)
                     count += 1
                 if getattr(mod, "_ln2_w", None) is not None:  # folded norm2 of a fused ViT block

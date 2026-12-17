@@ -29,6 +29,7 @@ from fastforks._core.errors import OptionsError
 from fastforks._core.half import cublas_gemms, fp16_accumulate, graph_sized
 from fastforks._optimize import optimize, transformer
 from fastforks.features._runner import Forward, Runner
+from fastforks.kernels import torch_ln
 from fastforks.shared.cuda_graphs import GraphCache
 
 from . import _mapped_timm_implementation, build, timm
@@ -54,6 +55,7 @@ class _Walk:
 
     def __init__(self, net: Any) -> None:  # noqa: ANN401 - a timm VisionTransformer / Eva (before `optimize`)
         """Keep float32 copies of the position table and the RoPE module (before the fp16 cast)."""
+        self.plain_norms = False
         self.eva = type(net).__name__ == "Eva"
         pos = getattr(net, "pos_embed", None)
         self.pos32 = None if pos is None else pos.detach().float().clone()
@@ -140,8 +142,14 @@ class _Walk:
             t = t + pos if pos is not None else t
         t = net.norm_pre(t)
         hs = [t] if 0 in layers else []
+        short_norm = self.plain_norms and self._cacheable() and torch_ln.short_eager(t)
         for i, blk in enumerate(net.blocks, 1):
-            t = blk(t, rope=rope) if self.eva else blk(t)
+            if short_norm:
+                t = blk(t, short_norm=True)
+            elif self.eva:
+                t = blk(t, rope=rope)
+            else:
+                t = blk(t)
             if i in layers:
                 hs.append(t)
         return net.norm(t), hs
@@ -358,6 +366,12 @@ class TowerKernels(Kernels):
     def __init__(self, ctx: Context) -> None:
         """Install the same packed attention on resident blocks and on the shells of streamed blocks."""
         super().__init__(ctx)
+        # Decide once per grid without bypassing block hooks or changing the graph-capture path.
+        self.walk.plain_norms = (
+            not self.stream
+            and "torch_ln" in ctx.card.kernel_libs_on(ctx.device)
+            and all(transformer.plain_vit_norms(block) for block in self.net.blocks)
+        )
         if (
             ctx.params.fp32_accumulate
             or ctx.user_weights is not None

@@ -346,3 +346,48 @@ def test_bioclip_native_precision(monkeypatch: pytest.MonkeyPatch) -> None:
                 actual = runner(x, ())
                 for key in ("last_hidden_state", "pooler_output"):
                     torch.testing.assert_close(actual[key], expected[key], rtol=0, atol=0)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("arch", ARCHS[:3])
+def test_tower_short_norm_keeps_hidden_states(arch: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace  # noqa: PLC0415
+    from unittest.mock import Mock  # noqa: PLC0415
+
+    from fastforks.kernels import torch_ln  # noqa: PLC0415
+    from fastforks.shared.libnet.features import Params, TowerKernels  # noqa: PLC0415
+
+    torch.manual_seed(19)
+    net = timm.create_model(
+        arch, img_size=64, depth=2, embed_dim=128, num_heads=2, num_classes=0, dynamic_img_size=True
+    ).eval()
+    for p in net.parameters():
+        p.data.add_(0.02 * torch.randn_like(p))
+    monkeypatch.setattr(TowerKernels, "network", lambda _self, _ctx: net)
+    ctx = SimpleNamespace(
+        card=SimpleNamespace(kernel_libs_on=lambda _device: ("torch_ln",)),
+        user_weights=None,
+        user_state=None,
+        dtype="float16",
+        device=torch.device("cuda"),
+        torch_dtype=torch.float16,
+        params=Params("timm", arch, fp16_accumulate=False, fp32_accumulate=False),
+        mode="kernels",
+    )
+    runner = TowerKernels(ctx)  # ty: ignore[invalid-argument-type]
+    assert runner.walk.plain_norms
+    assert torch_ln.patch(runner) >= 4
+    monkeypatch.setattr(torch_ln, "_eager_limit", lambda _device: 384 * 1024)
+    native = Mock(wraps=torch_ln.dense_native)
+    monkeypatch.setattr(torch_ln, "dense_native", native)
+    x = torch.randn(2, 3, 64, 80, device="cuda")
+    with torch.inference_mode():
+        actual = runner(x, (0, 1, 2))
+        # QuickGELU uses the folded affine in norm2 instead of the original parameters.
+        assert native.call_count == (2 if "quickgelu" in arch else 4)
+        native.reset_mock()
+        runner.walk.plain_norms = False
+        expected = runner(x, (0, 1, 2))
+        native.assert_not_called()
+    assert "hidden_states" in actual
+    torch.testing.assert_close(actual, expected, rtol=0, atol=0)

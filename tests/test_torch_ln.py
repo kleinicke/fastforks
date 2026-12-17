@@ -88,7 +88,7 @@ def test_dense_grid_dispatch_reads_each_layers_affine(monkeypatch: pytest.Monkey
     assert torch_ln.patch(layers) == 2
     monkeypatch.setattr(torch_ln, "_eager_limit", lambda _device: x.numel())
     eager = torch_ln.dense_grid_forward(layers[0], x)
-    assert eager is torch_ln._dense_native
+    assert eager is torch_ln.dense_native
     try:
         torch_ln.load(x.device)
     except KernelUnavailableError:
