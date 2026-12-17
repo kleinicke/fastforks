@@ -11,7 +11,7 @@
 | software | JetPack 6 (L4T 36.4.7), torch 2.11, CUDA 12.6 kernels, cuDNN 9.3 |
 | torch (rows) | 2.11.0 |
 | measured | 2026-12-13 to 2026-12-17 |
-| rows | 708 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
+| rows | 720 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -26,6 +26,7 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | [`aanet-plus-sceneflow`](../models/stereo.md#aanet) | 1337 | – | 453 | 3.0x | 1109 / 1420 | 707 / 1076 |
 | [`aanet-sceneflow`](../models/stereo.md#aanet) | 867 | – | 356 | 2.4x | 816 / 1080 | 507 / 882 |
 | [`bridgedepth-sf`](../models/stereo.md#bridgedepth) | 2776 | – | 2279 | 1.2x | 2265 / 2724 | 1440 / 1728 |
+| [`c-fast-foundationstereo`](../models/stereo.md#c_foundationstereo) | 3006 | – | 1197 | 2.5x | 2080 / 3264 | 1101 / 1234 |
 | [`c-foundationstereo-s`](../models/stereo.md#c_foundationstereo) | 28086 | – | 13334 | 2.1x | 3194 / 4062 | 2205 / 3902 |
 | [`cas-gwcnet-gc-sceneflow`](../models/stereo.md#cas_gwcnet) | 3229 | – | 1281 | 2.5x | 2093 / 4428 | 1480 / 2554 |
 | [`cfnet-sceneflow`](../models/stereo.md#cfnet) | 3169 | – | 1113 | 2.8x | 1823 / 2496 | 1004 / 1444 |
@@ -40,6 +41,7 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | [`fast-acvnet-plus-kitti15`](../models/stereo.md#fast_acvnet) | 459 | – | 228 | 2.0x | 665 / 1068 | 515 / 642 |
 | [`fast-acvnet-plus-sceneflow`](../models/stereo.md#fast_acvnet) | 461 | – | 228 | 2.0x | 665 / 1068 | 515 / 642 |
 | [`fast-acvnet-sceneflow`](../models/stereo.md#fast_acvnet) | 438 | – | 250 | 1.8x | 666 / 1066 | 517 / 642 |
+| [`fast-foundationstereo`](../models/stereo.md#c_foundationstereo) | 3005 | – | 1197 | 2.5x | 2080 / 3264 | 1101 / 1234 |
 | [`foundationstereo-vit-l`](../models/stereo.md#foundationstereo) | 18510 | – | 15201 | 1.2x | 2402 / 3320 | 2301 / 2926 |
 | [`great-igev-eth3d`](../models/stereo.md#great_igev) | 7651 | – | 3138 | 2.4x | 1370 / 2576 | 1342 / 2012 |
 | [`great-igev-kitti`](../models/stereo.md#great_igev) | 7652 | – | 3124 | 2.4x | 1370 / 2576 | 1342 / 2012 |
@@ -377,6 +379,7 @@ Note: the card has no kernels mode.
 
 | model | time (ms): portable fp16 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, allocated / reserved, fastest dtype): portable | kernels |
 |---|---|---|---|---|---|
+| [`dwpose-m`](../models/pose.md#rtmpose) | 44.5 | 29.1 | 1.5x | 130 / 176 | 122 / 156 |
 | [`dwpose-s`](../models/pose.md#rtmpose) | 28.6 | 16.1 | 1.8x | 96 / 132 | 95 / 122 |
 | [`dwpose-t`](../models/pose.md#rtmpose) | 25.6 | 15.4 | 1.7x | 81 / 118 | 85 / 112 |
 | [`hrnet-w32`](../models/pose.md#hrnet) | 117 | 59.7 | 2.0x | 196 / 240 | 161 / 224 |
@@ -388,6 +391,7 @@ Note: the card has no kernels mode.
 | [`rtmpose-m`](../models/pose.md#rtmpose) | 41.5 | 26.8 | 1.5x | 122 / 156 | 114 / 156 |
 | [`rtmpose-m-384`](../models/pose.md#rtmpose) | 85.9 | 55.4 | 1.6x | 201 / 248 | 181 / 248 |
 | [`rtmpose-m-ap10k`](../models/pose.md#rtmpose) | 53.3 | 34.0 | 1.6x | 145 / 176 | 132 / 184 |
+| [`rtmpose-m-face6`](../models/pose.md#rtmpose) | 55.9 | 37.5 | 1.5x | 151 / 196 | 139 / 172 |
 | [`rtmpose-m-halpe26`](../models/pose.md#rtmpose) | 41.6 | 27.0 | 1.5x | 123 / 156 | 115 / 146 |
 | [`rtmpose-m-halpe26-384`](../models/pose.md#rtmpose) | 85.9 | 55.8 (golden fail) | – | 202 / 286 | – |
 | [`rtmpose-m-hand5`](../models/pose.md#rtmpose) | 53.7 | 34.1 | 1.6x | 146 / 176 | 131 / 184 |
@@ -596,7 +600,9 @@ Note: the card has no kernels mode.
 | [`seedvr2-3b`](../models/restoration.md#seedvr2) | – | failed | – | failed | – | – | – |
 | [`span-x2`](../models/restoration.md#span) | 102 | – | 63.3 | – | 1.6x | 487 / 550 | 182 / 190 |
 | [`span-x4`](../models/restoration.md#span) | 106 | – | 66.6 | – | 1.6x | 487 / 550 | 182 / 190 |
+| [`swin2sr-x2`](../models/restoration.md#swin2sr) | 6664 | – | 3617 | – | 1.8x | 1441 / 1706 | 1157 / 1526 |
 | [`swin2sr-x4`](../models/restoration.md#swin2sr) | 6836 | – | 3786 | – | 1.8x | 1442 / 2766 | 1450 / 2586 |
+| [`swin2sr-x4-real`](../models/restoration.md#swin2sr) | 6941 | – | 3888 | – | 1.8x | 1441 / 1708 | 1157 / 1528 |
 | [`swinir-m-x2`](../models/restoration.md#swinir) | 4650 | – | 3358 | – | 1.4x | 1168 / 1430 | 926 / 1228 |
 | [`swinir-m-x4`](../models/restoration.md#swinir) | 4822 | – | 3539 | – | 1.4x | 1169 / 2490 | 926 / 1230 |
 | [`swinir-m-x4-real`](../models/restoration.md#swinir) | 4930 | – | 3630 | – | 1.4x | 1168 / 1430 | 926 / 1228 |
