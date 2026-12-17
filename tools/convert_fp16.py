@@ -86,14 +86,15 @@ def decide(
         return False, "range"
     y = x.astype(np.float16).astype(np.float32)
     norm = float(np.linalg.norm(x))
-    if norm > 0 and float(np.linalg.norm(x - y)) / norm > MAX_REL:
+    np.subtract(x, y, out=y)
+    if norm > 0 and float(np.linalg.norm(y)) / norm > MAX_REL:
         return False, "precision"
     return True, "fp16"
 
 
-def _metadata(src: Path, header: dict, keep: tuple[str, ...], *, cast_token_embeddings: bool) -> dict:
+def _metadata(src: Path, metadata: dict, keep: tuple[str, ...], *, cast_token_embeddings: bool) -> dict:
     """Preserve source metadata and record precision choices alongside the source hash."""
-    meta = dict(header.pop("__metadata__", None) or {})
+    meta = dict(metadata or {})
     meta.setdefault("format", "pt")  # transformers / MLX loaders look for it; the layout is PyTorch's
     meta["fastforks_converted_from"] = sha256(src)
     meta["fastforks_converter"] = "tools/convert_fp16.py (fastforks): float16 matrices, float32 norm/pos/vector"
@@ -104,12 +105,35 @@ def _metadata(src: Path, header: dict, keep: tuple[str, ...], *, cast_token_embe
     return meta
 
 
+def _write(dst: Path, header: dict, out_h: dict, data: memoryview) -> None:
+    """Stream tensors in output offset order, retaining the previous file until the new one is complete."""
+    raw = json.dumps(out_h, separators=(",", ":")).encode()
+    raw += b" " * (-len(raw) % 8)
+    tmp = dst.with_name(dst.name + ".tmp")
+    with tmp.open("wb") as f:
+        f.write(struct.pack("<Q", len(raw)))
+        f.write(raw)
+        # Round one tensor at a time. Unchanged tensors go straight from the source mapping to the file.
+        for k, entry in out_h.items():
+            if k == "__metadata__":
+                continue
+            buf = data[slice(*header[k]["data_offsets"])]
+            if entry["dtype"] != header[k]["dtype"]:
+                f.write(memoryview(np.frombuffer(buf, dtype="<f4").astype("<f2")))
+            else:
+                f.write(buf)
+    tmp.replace(dst)  # replace, not rename: Windows refuses to rename onto an existing file
+
+
 def convert(src: Path, dst: Path | None, keep: tuple[str, ...] = (), *, cast_token_embeddings: bool = False) -> dict:
     header, data = read(src)
-    meta = _metadata(src, header, keep, cast_token_embeddings=cast_token_embeddings)
+    # A dry run only plans the dtypes. Avoid hashing and converting the entire file a second time.
+    meta = header.pop("__metadata__", {})
+    if dst is not None:
+        meta = _metadata(src, meta, keep, cast_token_embeddings=cast_token_embeddings)
     out_h: dict = {"__metadata__": meta}
     decisions: dict[str, tuple[bool, str]] = {}
-    blobs, pos = [], 0
+    pos = 0
     counts: dict[str, int] = {}
     kept: list[str] = []
 
@@ -122,36 +146,26 @@ def convert(src: Path, dst: Path | None, keep: tuple[str, ...] = (), *, cast_tok
         decisions[k] = decide(k, x, keep, cast_token_embeddings=cast_token_embeddings)
         return 2 if decisions[k][0] else 4
 
-    for k in sorted(header, key=lambda k: (-out_size(k), k)):
+    keys = sorted(header, key=lambda k: (-out_size(k), k))
+    for k in keys:
         e = header[k]
         a, b = e["data_offsets"]
-        buf = data[a:b]
+        size = b - a
         dt = e["dtype"]
         if dt == "F32":
-            x = np.frombuffer(buf, dtype="<f4").reshape(e["shape"])
             half, why = decisions[k]
             counts[why] = counts.get(why, 0) + 1
-            decisions[k] = (half, why)
             if why in ("range", "precision"):
                 kept.append(f"{k}:{why}")
             if half:
-                buf, dt = x.astype("<f2").tobytes(), "F16"
+                size, dt = size // 2, "F16"
         else:
             counts[f"copy_{dt}"] = counts.get(f"copy_{dt}", 0) + 1
-        out_h[k] = {"dtype": dt, "shape": e["shape"], "data_offsets": [pos, pos + len(buf)]}
-        blobs.append(buf)
-        pos += len(buf)
+        out_h[k] = {"dtype": dt, "shape": e["shape"], "data_offsets": [pos, pos + size]}
+        pos += size
     if dst is None:  # a dry run: only the decisions
         return {"counts": counts, "decisions": decisions}
-    raw = json.dumps(out_h, separators=(",", ":")).encode()
-    raw += b" " * (-len(raw) % 8)
-    tmp = dst.with_name(dst.name + ".tmp")
-    with tmp.open("wb") as f:
-        f.write(struct.pack("<Q", len(raw)))
-        f.write(raw)
-        for buf in blobs:
-            f.write(buf)
-    tmp.replace(dst)  # replace, not rename: Windows refuses to rename onto an existing file
+    _write(dst, header, out_h, data)
     return {
         "in": str(src),
         "out": str(dst),

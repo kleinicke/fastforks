@@ -61,6 +61,31 @@ def test_output_is_standard_safetensors(tmp_path):
     convert(src, dst)  # again over an existing file (Windows rename failed here)
 
 
+def test_streamed_conversion_matches_previous_file_and_dry_run(tmp_path, monkeypatch):
+    import convert_fp16  # noqa: PLC0415
+
+    src, dst = tmp_path / "input.safetensors", tmp_path / "converted.safetensors"
+    matrix = np.arange(15, dtype="<f4").reshape(3, 5) / np.float32(8)
+    _write(
+        src,
+        {
+            "zero": ("F32", np.empty((0, 3), dtype="<f4")),
+            "a.weight": ("F32", matrix),
+            "kept.weight": ("F32", matrix),
+            "already": ("F16", matrix.astype("<f2")),
+            "b.weight": ("F32", -matrix),
+            "tiny": ("F32", matrix * np.float32(1e-10)),
+            "ids": ("I64", np.arange(7, dtype="<i8")),
+        },
+    )
+    result = convert(src, dst, ("kept.",))
+    # Recorded with the original whole-file writer, including metadata, offsets and payload.
+    assert result["out_sha256"] == "7e78440dde92d7a27983e084ef5b792b00cfd7601c8af2e032e412eeeba6b2aa"
+    monkeypatch.setattr(convert_fp16, "sha256", lambda _: pytest.fail("dry runs need no file hashes"))
+    plan = convert(src, None, ("kept.",))
+    assert plan == {k: result[k] for k in ("decisions", "counts")}
+
+
 def test_flatten_stabilizes_metadata_without_moving_tensor_data(tmp_path):
     import torch  # noqa: PLC0415
     from safetensors.torch import load_file  # noqa: PLC0415
