@@ -51,7 +51,7 @@ These terms apply to every device:
 - [NVIDIA A10](devices/a10-22gb.md) (cuda): 577 models, 1154 rows, measured 2026-11-07 to 2026-11-30.
 - [NVIDIA A100-SXM4-40GB](devices/a100-sxm4-40gb.md) (cuda): 116 models, 232 rows, measured 2026-11-07 to 2026-11-08.
 - [NVIDIA RTX PRO 6000](devices/rtx-pro-6000-96gb.md) (cuda): 173 models, 346 rows, measured 2026-11-08 to 2026-11-08.
-- [Jetson Orin Nano Super 8 GB](devices/jetson-orin-nano-super-8gb.md) (cuda): 361 models, 722 rows, measured 2026-12-13 to 2026-12-17.
+- [Jetson Orin Nano Super 8 GB](devices/jetson-orin-nano-super-8gb.md) (cuda): 363 models, 726 rows, measured 2026-12-13 to 2026-12-17.
 
 ### Across devices
 
@@ -89,7 +89,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | [`great-igev-kitti`](models/stereo.md#great_igev) | 393 ms · kernels fp16 | 9634 ms · kernels fp16 | 4743 ms · portable fp16 | 600 ms · kernels fp16 | 177 ms · kernels fp16 | 473 ms · kernels fp16 | – | 97.4 ms · kernels fp16 | 3124 ms · kernels fp16 |
 | [`great-igev-middlebury`](models/stereo.md#great_igev) | 579 ms · kernels fp16 | 15640 ms · portable fp32 | 8934 ms · portable fp16 | 852 ms · kernels fp16 | 247 ms · kernels fp16 | 716 ms · kernels fp16 | – | 143 ms · kernels fp16 | 4451 ms · kernels fp16 |
 | [`great-igev-sceneflow`](models/stereo.md#great_igev) | 393 ms · kernels fp16 | 9090 ms · portable fp16 | 4740 ms · portable fp16 | 579 ms · kernels fp16 | 176 ms · kernels fp16 | 477 ms · kernels fp16 | 196 ms · kernels fp16 | 98.3 ms · kernels fp16 | 3208 ms · kernels fp16 |
-| [`gwcnet-g-sceneflow`](models/stereo.md#gwcnet) | 238 ms · kernels fp16 | 2378 ms · portable fp16 | 1524 ms · portable fp16 | 296 ms · kernels fp16 | 88.5 ms · kernels fp16 | 199 ms · kernels fp16 | – | 50.5 ms · kernels fp16 | – |
+| [`gwcnet-g-sceneflow`](models/stereo.md#gwcnet) | 238 ms · kernels fp16 | 2378 ms · portable fp16 | 1524 ms · portable fp16 | 296 ms · kernels fp16 | 88.5 ms · kernels fp16 | 199 ms · kernels fp16 | – | 50.5 ms · kernels fp16 | 948 ms · kernels fp16 |
 | [`gwcnet-gc-sceneflow`](models/stereo.md#gwcnet) | 257 ms · kernels fp16 | 2759 ms · portable fp16 | 1773 ms · portable fp16 | 342 ms · kernels fp16 | 109 ms · kernels fp16 | 244 ms · kernels fp16 | 97.7 ms · kernels fp16 | 56.7 ms · kernels fp16 | 1026 ms · kernels fp16 |
 | [`hitnet-eth3d`](models/stereo.md#hitnet) | – | 144 ms · kernels fp16 | 130 ms · portable fp16 | 31.4 ms · kernels fp16 | 11.0 ms · kernels fp16 | 28.3 ms · kernels fp16 | 16.9 ms · kernels fp16 | 6.22 ms · kernels fp16 | 187 ms · kernels fp16 |
 | [`hitnet-middlebury-d400`](models/stereo.md#hitnet) | – | 459 ms · kernels fp16 | 436 ms · portable fp16 | 260 ms · portable fp16 | 85.7 ms · portable fp16 | 162 ms · portable fp16 | – | 14.3 ms · kernels fp16 | 397 ms · kernels fp16 |
@@ -620,7 +620,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | [`recover-mn`](models/flow.md#recover) | 347 ms · portable fp16 | 269 ms · portable fp16 | 49.3 ms · kernels fp16 | 13.6 ms · kernels fp16 | 37.5 ms · kernels fp16 | 201 ms · kernels fp16 |
 | [`recover-rn`](models/flow.md#recover) | 382 ms · portable fp16 | 370 ms · portable fp16 | 59.1 ms · kernels fp16 | 14.6 ms · kernels fp16 | 46.9 ms · kernels fp16 | 268 ms · kernels fp16 |
 | [`sea-raft-m`](models/flow.md#sea_raft) | 1220 ms · kernels fp16 | 1084 ms · portable fp16 | 111 ms · kernels fp16 | 33.7 ms · kernels fp16 | 114 ms · kernels fp16 | 513 ms · kernels fp16 |
-| [`sea-raft-m-kitti`](models/flow.md#sea_raft) | 1222 ms · kernels fp16 | 967 ms · portable fp16 | 119 ms · kernels fp16 | 34.0 ms · kernels fp16 | 116 ms · kernels fp16 | – |
+| [`sea-raft-m-kitti`](models/flow.md#sea_raft) | 1222 ms · kernels fp16 | 967 ms · portable fp16 | 119 ms · kernels fp16 | 34.0 ms · kernels fp16 | 116 ms · kernels fp16 | 513 ms · kernels fp16 |
 | [`sea-raft-m-spring`](models/flow.md#sea_raft) | 340 ms · kernels fp16 | 312 ms · portable fp16 | 31.1 ms · kernels fp16 | 9.64 ms · kernels fp16 | 32.7 ms · kernels fp16 | – |
 | [`sea-raft-m-things`](models/flow.md#sea_raft) | 1221 ms · kernels fp16 | 995 ms · portable fp16 | 119 ms · kernels fp16 | 33.7 ms · kernels fp16 | 116 ms · kernels fp16 | – |
 | [`sea-raft-s`](models/flow.md#sea_raft) | 833 ms · kernels fp16 | 651 ms · portable fp16 | 83.5 ms · kernels fp16 | 24.1 ms · kernels fp16 | 89.5 ms · kernels fp16 | 356 ms · kernels fp16 |

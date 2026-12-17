@@ -11,7 +11,7 @@
 | software | JetPack 6 (L4T 36.4.7), torch 2.11, CUDA 12.6 kernels, cuDNN 9.3 |
 | torch (rows) | 2.11.0 |
 | measured | 2026-12-13 to 2026-12-17 |
-| rows | 722 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
+| rows | 726 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -47,6 +47,7 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | [`great-igev-kitti`](../models/stereo.md#great_igev) | 7652 | – | 3124 | 2.4x | 1370 / 2576 | 1342 / 2012 |
 | [`great-igev-middlebury`](../models/stereo.md#great_igev) | 14325 | – | 4451 | 3.2x | 1581 / 2576 | 1693 / 3178 |
 | [`great-igev-sceneflow`](../models/stereo.md#great_igev) | 7687 | – | 3208 | 2.4x | 1370 / 2576 | 1342 / 2012 |
+| [`gwcnet-g-sceneflow`](../models/stereo.md#gwcnet) | 2347 | – | 948 | 2.5x | 1590 / 2434 | 1378 / 2068 |
 | [`gwcnet-gc-sceneflow`](../models/stereo.md#gwcnet) | 2422 | – | 1026 | 2.4x | 1801 / 2856 | 1801 / 2208 |
 | [`hitnet-eth3d`](../models/stereo.md#hitnet) | 534 | – | 187 | 2.9x | 867 / 1902 | 623 / 754 |
 | [`hitnet-middlebury-d400`](../models/stereo.md#hitnet) | 1370 | – | 397 | 3.5x | 1701 / 3220 | 1207 / 1600 |
@@ -523,6 +524,7 @@ Note: the card has no kernels mode.
 | [`recover-mn`](../models/flow.md#recover) | – | 338 | – | 201 | 1.7x | 526 / 902 | 293 / 440 |
 | [`recover-rn`](../models/flow.md#recover) | – | 409 | – | 268 | 1.5x | 537 / 884 | 408 / 500 |
 | [`sea-raft-m`](../models/flow.md#sea_raft) | – | 1594 | – | 513 | 3.1x | 2004 / 2590 | 335 / 398 |
+| [`sea-raft-m-kitti`](../models/flow.md#sea_raft) | – | 1594 | – | 513 | 3.1x | 2004 / 2588 | 335 / 398 |
 | [`sea-raft-s`](../models/flow.md#sea_raft) | – | 1339 | – | 356 | 3.8x | 1963 / 2544 | 314 / 376 |
 | [`sea-raft-s-kitti`](../models/flow.md#sea_raft) | – | 1339 | – | 355 | 3.8x | 1963 / 2544 | 314 / 376 |
 | [`sea-raft-s-spring`](../models/flow.md#sea_raft) | – | 235 | – | 98.7 | 2.4x | 525 / 672 | 128 / 152 |
