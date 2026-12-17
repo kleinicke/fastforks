@@ -160,7 +160,7 @@ Speed and memory not measured for: `deepforest-tree`, `deepforest-bird`.
 - Training data: NEON Airborne Observation Platform (AOP) RGB imagery and discrete-return LiDAR, NeonTreeEvaluation (hand-annotated tree-crown boxes on NEON RGB tiles), COCO 2017 (train, instance annotations), ImageNet-1k (ILSVRC 2012 classification) (tree: LiDAR-derived pseudo-labels on NEON AOP RGB imagery, then hand annotations (Weinstein et al. 2019, 2020); the backbone initialisation is not documented (see limitations))
   - `deepforest-bird`: Bird detection in high-resolution airborne images (Weinstein et al. 2022), COCO 2017 (train, instance annotations), ImageNet-1k (ILSVRC 2012 classification) (250,000 bird annotations from 13 projects (Weinstein et al. 2022); the backbone initialisation is not documented (see limitations))
 - Options: `score_threshold` = 0.1 (0.0 to 1.0), `max_detections` = 300 (>= 1)
-- Kernel libraries: none (no kernels backend)
+- Kernel libraries: none (not built: portable only so far (no kernels backend was written or measured for the RetinaNet ResNet-50 FPN))
 - Variants: `deepforest-tree`, `deepforest-bird`
 - Outputs: boxes, scores, labels; label_set: `tree-1`
 - Input size: any H x W >= 32, padded to a multiple of 32
