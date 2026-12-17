@@ -46,6 +46,7 @@ import torch
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import convert_fp16
 import fp16_identity as fi
+from flatten_checkpoint import sort_metadata
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -216,6 +217,7 @@ def write_folded(src: Path, dst: Path, folds: dict[str, dict]) -> None:
     meta[FOLDED_BN] = json.dumps(channels, separators=(",", ":"))
     meta["fastforks_folded_from"] = convert_fp16.sha256(src)
     save_file(sd, dst, metadata=meta)
+    sort_metadata(dst)  # convert_fp16 embeds the file hash, including the metadata order
 
 
 def fold(ref: str, src: Path, dst: Path, modes: list[str], base: dict) -> dict:

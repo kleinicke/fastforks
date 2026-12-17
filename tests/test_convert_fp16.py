@@ -79,3 +79,27 @@ def test_flatten_stabilizes_metadata_without_moving_tensor_data(tmp_path):
     sort_metadata(dst)
     assert dst.read_bytes() == canonical
     assert torch.equal(load_file(dst)["é.weight"], x)
+
+
+def test_folded_checkpoint_has_stable_conversion_hash(tmp_path):
+    import torch  # noqa: PLC0415
+    from safetensors.torch import load_file, save_file  # noqa: PLC0415
+
+    from fp16_autokeep import write_folded  # noqa: PLC0415
+
+    src = tmp_path / "source.safetensors"
+    weight, bias = torch.arange(8).float().view(2, 4), torch.tensor([2.0, 3.0])
+    sd = {f"bn.{key}": torch.ones(2) for key in ("weight", "bias", "running_mean", "running_var")}
+    save_file(sd | {"conv.weight": weight}, src, metadata={"z": "last", "format": "pt", "a": "first"})
+    folds = {"bn": {"w": "conv.weight", "b": None, "out": (weight, bias)}}
+    hashes = []
+    for i in range(2):
+        folded = tmp_path / f"folded{i}.safetensors"
+        write_folded(src, folded, folds)
+        meta = _header(folded)[0]["__metadata__"]
+        assert list(meta) == sorted(meta)
+        assert meta["format"] == "pt"
+        assert meta["z"] == "last"
+        assert torch.equal(load_file(folded)["bn.bias"], bias)
+        hashes.append(convert(folded, tmp_path / f"half{i}.safetensors")["out_sha256"])
+    assert hashes[0] == hashes[1]
