@@ -209,6 +209,29 @@ def test_full_timing_can_skip_runner_replay(monkeypatch, tmp_path):
     assert "core_ms" not in rows[0]
 
 
+def test_direct_concept_capture_keeps_public_input_and_threshold():
+    """SAM 3 can process a fresh prompt without calling embed on the runner proxy."""
+    import torch  # noqa: PLC0415
+
+    class Runner:
+        def image_concepts(self, image, text, boxes, labels, *, threshold):
+            return image.shape, text, boxes, labels, threshold
+
+    runner = Runner()
+    model = SimpleNamespace(card=SimpleNamespace(family="sam3"), _runner=runner)
+    image = torch.zeros(1, 3, 32, 48)
+
+    def call():
+        return model._runner.image_concepts(image, "object", None, None, threshold=0.4)
+
+    assert speed_check._net_input(model, "promptable_segmentation", call, "32x48") == (1, 32, 48)
+    assert model._runner is runner
+    model._runner = speed_check._Capture(runner)
+    expected = call()
+    fn, args, kwargs = model._runner.__dict__["_args"]
+    assert fn(*args, **kwargs) == expected
+
+
 def test_restoration_core_capture_preserves_runner_postprocessing():
     """Record a runner-only replay without replacing the public output transform."""
 

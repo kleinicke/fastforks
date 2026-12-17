@@ -425,7 +425,7 @@ def profile(call: Callable[[], Any], n: int = 3) -> dict[str, Any]:
 class _Capture:
     """Stands in for a model's task runner: records the first runner call (`__call__` or one of `METHODS`)."""
 
-    METHODS = frozenset({"labels", "embed", "predict", "segment_concept"})
+    METHODS = frozenset({"labels", "embed", "image_concepts", "predict", "segment_concept"})
 
     def __init__(self, runner: Any) -> None:  # noqa: ANN401
         self.__dict__["_runner"], self.__dict__["_args"] = runner, None
