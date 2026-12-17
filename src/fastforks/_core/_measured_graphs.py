@@ -6049,6 +6049,61 @@ _ORIN_NANO: dict[MeasuredKey, tuple[_Profile, ...]] = {
         ),
         _TORCH_211_ORIN,
     ),
+    # dinov2-vits14-reg 224x224 (12-17): 14.777 -> 4.859 ms (3.04x), reserved 62 -> 84 MiB, bit-identical.
+    ("dinov2-vits14-reg@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (
+            (
+                "dpt_fused@ce53793027e8:sm_87",
+                "fastbb@5b37161647d8:sm_87",
+                "torch_ln@3b6bb6d1c902:sm_87",
+                "vit_gemm@c005aed69b5e:sm_87",
+            ),
+            ("f433177089a681826f849f194ece3bb48f4d63fb38d32fc837e3dc7a4e5641fb",),
+        ),
+        _TORCH_211_ORIN,
+    ),
+    # pe-spatial-s16-512 224x224 (12-17): 17.053 -> 4.482 ms (3.80x), reserved 62 -> 88 MiB, bit-identical.
+    ("pe-spatial-s16-512@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (
+            (
+                "cudnn_hacc@cudnn90300",
+                "fvm_conv@ceb960b5dd29:sm_87",
+                "fvm_extra@f4ed85605d3f:sm_87",
+                "fvm_mb@055dee27c530:sm_87",
+                "fvm_r3@f82678bf82e5:sm_87",
+            ),
+            ("ed334e352f8490867ca875ce13f8db766497f32a30f88b3a6c87da89a2649229",),
+        ),
+        _TORCH_211_ORIN,
+    ),
+    # repvit_m2_3.dist_300e_in1k 224x224 (12-17): 31.235 -> 7.158 ms (4.36x), reserved 106 -> 146 MiB, bit-identical.
+    ("repvit_m2_3.dist_300e_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (
+            (
+                "cudnn_hacc@cudnn90300",
+                "fvm_conv@ceb960b5dd29:sm_87",
+                "fvm_extra@f4ed85605d3f:sm_87",
+                "fvm_mb@055dee27c530:sm_87",
+                "fvm_r3@f82678bf82e5:sm_87",
+            ),
+            ("6fb7b94f16070547b1c6941873530093858edeef72cde0ce91f26e523501eff0",),
+        ),
+        _TORCH_211_ORIN,
+    ),
+    # repvit_m2_3.dist_450e_in1k 224x224 (12-17): 32.360 -> 7.177 ms (4.51x), reserved 106 -> 146 MiB, bit-identical.
+    ("repvit_m2_3.dist_450e_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (
+            (
+                "cudnn_hacc@cudnn90300",
+                "fvm_conv@ceb960b5dd29:sm_87",
+                "fvm_extra@f4ed85605d3f:sm_87",
+                "fvm_mb@055dee27c530:sm_87",
+                "fvm_r3@f82678bf82e5:sm_87",
+            ),
+            ("14ae2ea276682bb33dfa8313abdca16ac8f8ee7cb76e95f938c431f39afd8d6f",),
+        ),
+        _TORCH_211_ORIN,
+    ),
 }
 
 # JetPack's torch 2.11 wheel pairs with torchvision 0.26.0; the desktop pin is 0.29.1.
