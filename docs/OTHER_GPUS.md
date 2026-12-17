@@ -83,6 +83,7 @@ there (`device="mps"` still tries, and an op MPS lacks raises).
 | flowformer | fp32 | fp32 | fp32/fp16 | - | fp32/fp16 | - |
 | loopmap, pi3x | bf16 | - | - | - | - | - |
 | seedvr2 | bf16 | bf16 | - | - | bf16/fp16 | - |
+| deepforest | fp16 | - | fp32 | - | - | - |
 | lightglue | fp32 | fp16 | fp32 | - | fp32/fp16 | - |
 | xfeat | fp32 | fp32 | fp32 | - | fp32 | - |
 | marigold_v2 | bf16 | bf16 | - | - | bf16 | - |

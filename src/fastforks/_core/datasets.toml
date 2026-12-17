@@ -562,3 +562,21 @@ name = "TreeOfLife-200M (GBIF, EOL, BIOSCAN-5M and FathomNet images with their t
 licence = "CC0-1.0"  # the compilation; each image keeps its own licence (per-image licence metadata in the dataset)
 commercial = "unclear"
 url = "https://huggingface.co/datasets/imageomics/TreeOfLife-200M/blob/5f2dc493b3dc0e544438a04038ab15faa646b749/README.md"
+
+[neon-aop]
+name = "NEON Airborne Observation Platform (AOP) RGB imagery and discrete-return LiDAR"
+licence = "not stated"  # the data-policies page (read 2026-12-17) gives citation guidance and a licence only for images and graphics, none for the data
+commercial = "unclear"
+url = "https://www.neonscience.org/data-samples/data-policies-citation"
+
+[neon-tree-evaluation]
+name = "NeonTreeEvaluation (hand-annotated tree-crown boxes on NEON RGB tiles)"
+licence = "CC-BY-4.0"  # the Zenodo record 5914554 (v0.2.2): "Creative Commons Attribution 4.0 International"
+commercial = "yes"
+url = "https://zenodo.org/records/5914554"
+
+[bird-detector]
+name = "Bird detection in high-resolution airborne images (Weinstein et al. 2022)"
+licence = "CC-BY-4.0"  # the Zenodo record 5033174: "Creative Commons Attribution 4.0 International"
+commercial = "yes"
+url = "https://zenodo.org/records/5033174"

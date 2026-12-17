@@ -393,7 +393,7 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 
 ## Detection
 
-61 models; size 800x1344.
+63 models; size 800x1344.
 
 - Fastest: [`rtmdet-nano-person`](models/detection.md#rtmdet-cspnext-tiny--s--m--l--x-nano-and-m-person-detectors) (1.4 ms).
 - Fastest commercially usable: [`rtmdet-nano-person`](models/detection.md#rtmdet-cspnext-tiny--s--m--l--x-nano-and-m-person-detectors) (1.4 ms).
@@ -461,6 +461,8 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | [`llmdet-large`](models/detection.md#grounding-dino-mm-grounding-dino-and-llmdet-open-vocabulary-swin-t--b--l) | yes | 849.2 (800x1344) | 415.4 | 308.3 | 2.8x vs original (800x1344) | 1996 |
 | [`mm-grounding-dino-large`](models/detection.md#grounding-dino-mm-grounding-dino-and-llmdet-open-vocabulary-swin-t--b--l) | yes | 849.1 (800x1344) | 451.6 | 343.3 | 2.5x vs original (800x1344) | 2508 |
 | [`cellpose-sam`](models/detection.md#cellpose-sam) | yes | – | 2518.6 | 1453.6 (2048x2048) | 1.7x vs portable | 1418 |
+| [`deepforest-bird`](models/detection.md#deepforest-tree-crowns--birds) | yes | – | – | – | – | – |
+| [`deepforest-tree`](models/detection.md#deepforest-tree-crowns--birds) | yes | – | – | – | – | – |
 
 ## Ocr
 
