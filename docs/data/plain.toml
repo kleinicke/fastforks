@@ -159,6 +159,8 @@ clipseg = "CLIPSeg (Lüddecke and Ecker, CVPR 2022): one coarse mask for whateve
 # --- detection
 cellpose_sam = "Cellpose-SAM (HHMI Janelia, 2025): one mask per cell or nucleus in 2D microscopy images (fluorescence, brightfield, tissue, bacteria), no channel or size settings. BSD-3 code and weights (commercial use allowed); some training datasets are CC-BY-NC."
 rcnn = "Faster R-CNN and Mask R-CNN from the detectron2 model zoo (ResNet-50 FPN, COCO): boxes, classes and, for Mask R-CNN, instance masks."
+deepforest = "DeepForest locates individual tree crowns or birds in aerial photographs. Choose a separate detector for each subject."
+table_transformer = "Microsoft’s Table Transformer finds tables on a page. Its structure models locate rows, columns, headers and spanning cells in cropped tables. Reading the text requires OCR or words from the source PDF."
 detr = "DETR (ResNet-50 and ResNet-101, COCO) from Facebook Research: end-to-end boxes and classes from 100 object queries, no NMS."
 rtdetrv2 = "RT-DETRv2 (S, M, M*, L, X; ResNet-vd, COCO) from the RT-DETR authors: real-time end-to-end detector, 300 queries and deformable attention, no NMS."
 rtmdet = "OpenMMLab's RTMDet (tiny, s, m, l, x on COCO; nano and m person detectors): real-time one-stage box detector, a CSPNeXt CNN with NMS. The person detectors supply the boxes for RTMPose. Apache-2.0."
@@ -171,6 +173,7 @@ grounding_dino = "IDEA Research's Grounding DINO and OpenMMLab's MM-Grounding-DI
 
 # --- features
 convnext_features = "Meta's ConvNeXt (tiny, small, base, large) trained on ImageNet-22k, without the classifier: the last stage's feature map as tokens and a pooled image embedding. Apache-2.0 weights."
+bioclip = "BioCLIP and BioCLIP 2 from Imageomics turn wildlife photos into image and patch features for comparing species. The feature extractor returns the image token before projection."
 dinov2 = "Meta's DINOv2: self-supervised image features (patch and class tokens) in four sizes, with and without register tokens."
 dinov3_convnext = "Meta's DINOv3 distilled into ConvNeXt backbones (T, S, B, L): image features. Needs the gated DINOv3 licence."
 dinov3 = "Meta's DINOv3 vision transformers: self-supervised image features with register tokens and RoPE. Needs the gated DINOv3 licence."

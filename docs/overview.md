@@ -164,7 +164,7 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 
 ## Classification
 
-108 models; size 224x224.
+103 models; size 224x224.
 
 - Fastest: [`squeezenet1_1`](models/classification.md#squeezenet) (0.5 ms).
 - Fastest commercially usable: [`squeezenet1_1`](models/classification.md#squeezenet) (0.5 ms).
@@ -274,11 +274,6 @@ The error is AbsRel after a per-image scale and shift alignment for every model:
 | [`vit_so400m_patch14_siglip_378`](models/classification.md#siglip-fine-tuned) | yes | 25.8 (224x224) | 13.6 | 13.1 | 2.0x vs original (224x224) | 889 |
 | [`eva02_large_patch14_448`](models/classification.md#eva-02) | yes | 32.1 (224x224) | 18.2 | 14.1 | 2.3x vs original (224x224) | 652 |
 | [`wd-eva02-large-tagger-v3`](models/classification.md#wd-tagger-v3) | yes | – | 18.3 | 14.1 (448x448) | 1.3x vs portable | 687 |
-| [`maxvit_base_tf_224.in1k`](models/classification.md#maxvit) | yes | – | – | – | – | – |
-| [`maxvit_nano_rw_256.sw_in1k`](models/classification.md#maxvit) | yes | – | – | – | – | – |
-| [`maxvit_rmlp_nano_rw_256.sw_in1k`](models/classification.md#maxvit) | yes | – | – | – | – | – |
-| [`maxvit_small_tf_224.in1k`](models/classification.md#maxvit) | yes | – | – | – | – | – |
-| [`maxvit_tiny_tf_224`](models/classification.md#maxvit) | yes | – | – | – | – | – |
 
 ## Segmentation
 

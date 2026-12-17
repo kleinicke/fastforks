@@ -11,7 +11,7 @@
 | software | macOS 27, mlx 0.32.4, torch 2.14 |
 | torch (rows) | 2.14.1 |
 | measured | 2026-11-19 to 2026-12-17 |
-| rows | 1951 in `docs/data/speed/apple-m1-pro-mlx-16gb.jsonl` |
+| rows | 1931 in `docs/data/speed/apple-m1-pro-mlx-16gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -225,11 +225,6 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`hgnetv2_b5.ssld_stage2_ft_in1k`](../models/classification.md#hgnetv2) | 11.5 | 9.95 | 11.5 | 10.3 | 1.0x | 352 | 350 |
 | [`hgnetv2_b6.ssld_stage2_ft_in1k`](../models/classification.md#hgnetv2) | 24.6 | 21.1 | 27.0 | 21.3 | 1.0x | 804 | 1289 |
 | [`inception_v3.tv_in1k`](../models/classification.md#inception_v3) | 9.61 | 8.84 | 9.27 | 8.41 | 1.1x | 317 | 489 |
-| [`maxvit_base_tf_224.in1k`](../models/classification.md#maxvit) | 55.4 | 38.9 | 62.7 | 40.0 | 1.0x | 1030 | 1041 |
-| [`maxvit_nano_rw_256.sw_in1k`](../models/classification.md#maxvit) | 15.4 | 10.2 | 14.9 | 10.7 | 1.0x | 568 | 546 |
-| [`maxvit_rmlp_nano_rw_256.sw_in1k`](../models/classification.md#maxvit) | 13.5 | 9.56 | 14.1 | 10.7 | 0.9x | 565 | 580 |
-| [`maxvit_small_tf_224.in1k`](../models/classification.md#maxvit) | 28.7 | 22.6 | 37.4 | 24.2 | 0.9x | 801 | 801 |
-| [`maxvit_tiny_tf_224.in1k`](../models/classification.md#maxvit) | 26.7 | 15.5 | 18.7 | 21.2 | 0.8x | 626 | 747 |
 | [`mobilenet_v2.tv2_in1k`](../models/classification.md#mobilenetv2) | 2.88 | 2.55 | 2.80 | 2.37 | 1.1x | 248 | 247 |
 | [`mobilenet_v3_large.tv2_in1k`](../models/classification.md#mobilenetv3) | 3.09 | 2.82 | 2.85 | 2.53 | 1.1x | 252 | 250 |
 | [`mobilenetv1_100.ra4_e3600_r224_in1k`](../models/classification.md#mobilenetv1) | 3.33 | 3.38 | unsupported | – | – | 264 | – |

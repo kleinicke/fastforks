@@ -22,7 +22,7 @@ non-commercial weights or code, and priority is
 
 | area | decision | first models |
 |---|---|---|
-| backbones for `classification` / `features` | P1–P2, cheap: timm ports with Apache / MIT weights | ConvNeXt v1, MaxViT, RepViT, TIPSv2, V-JEPA 2 |
+| backbones for `classification` / `features` | P1–P2, cheap: timm ports with Apache / MIT weights | ConvNeXt v1, RepViT, TIPSv2, V-JEPA 2 |
 | depth and multiview additions | P1 for the clean licences | Depth Anything V2 Metric, Distill-Any-Depth, MoGe-2 |
 | detection additions beyond the roadmap | P2 | RTMDet, DINO (DETR), LLMDet |
 | segmentation additions | P1 for small SAMs, P2 open-vocabulary | EfficientViT-SAM, SAM-HQ, MobileSAM; FC-CLIP, CAT-Seg |
@@ -206,7 +206,7 @@ timm is the golden reference.
 | model | repo | code | weights | commercial | priority | note |
 |---|---|---|---|---|---|---|
 | ConvNeXt v1 | facebookresearch/ConvNeXt | MIT | Apache-2.0 (timm) | yes | P1 | sibling of shipped ConvNeXt v2 |
-| MaxViT, CoAtNet | google-research/maxvit, timm | Apache-2.0 | Apache-2.0 (timm) | yes | P2 | hybrid conv + attention |
+| CoAtNet | timm | Apache-2.0 | Apache-2.0 (timm) | yes | P2 | hybrid conv + attention |
 | RepViT, SHViT, StarNet, TinyViT, EfficientFormer, HGNetV2 | THU-MIG/RepViT, ysj9909/SHViT, timm | Apache-2.0 / MIT | Apache-2.0 / MIT (timm) | yes | P2 | mobile-latency families; reparam fuses well |
 | FocalNet, DaViT | microsoft/FocalNet, dingmyu/davit | MIT | MIT / Apache-2.0 (timm) | yes | P3 | also detection backbones |
 | InternImage | OpenGVLab/InternImage | MIT | MIT | yes | P3 | needs a DCNv3 kernel (new) |

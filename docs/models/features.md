@@ -79,7 +79,7 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 
 ## BioCLIP
 
-BioCLIP and BioCLIP 2 image towers (Imageomics): CLIP ViTs trained contrastively on the Tree of Life (images with their taxonomic names), for species-level features and zero-shot taxon classification; cls + patch tokens at any size, pooler_output = the post-LayerNorm cls token before the projection.
+BioCLIP and BioCLIP 2 from Imageomics turn wildlife photos into image and patch features for comparing species. The feature extractor returns the image token before projection.
 
 Commercial use: yes.
 

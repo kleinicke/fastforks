@@ -145,7 +145,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), p
 
 ## DeepForest (tree crowns / birds)
 
-DeepForest (Weinstein et al., weecology): torchvision's RetinaNet with a ResNet-50 FPN backbone (one class, 9 anchors per cell over P3 .. P7, focal-loss classification head) that detects individual tree crowns, or birds, as boxes in airborne RGB imagery.
+DeepForest locates individual tree crowns or birds in aerial photographs. Choose a separate detector for each subject.
 
 Commercial use: yes.
 
@@ -1023,7 +1023,7 @@ CPU, float32: max |diff| <= 0.0037 vs the original. GPU, float16 (the default), 
 
 ## Table Transformer (table detection / structure recognition)
 
-Table Transformer (TATR, Smock et al., Microsoft): DETR with a ResNet-18 backbone and a pre-norm 6+6 layer transformer that finds tables in document images (detection: 15 queries, classes table and rotated table) and recognises the structure of a cropped table (structure: 125 queries, classes table, column, row, column header, projected row header and spanning cell), as boxes without NMS. The image is resized to a longest edge of 800 (detection) or 1000 (structure) and normalised with the ImageNet mean and std, as the reference; the structure model works best on tightly cropped tables.
+Microsoft’s Table Transformer finds tables on a page. Its structure models locate rows, columns, headers and spanning cells in cropped tables. Reading the text requires OCR or words from the source PDF.
 
 Commercial use: yes.
 
