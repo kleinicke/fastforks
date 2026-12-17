@@ -99,10 +99,10 @@ class _Sam(Runner):
         sam = _sam(ctx)
         trunk = Trunk(sam.image_encoder, float32_neck=self.float32_neck)
         self.trunk: FastModel = optimize(
-            trunk, mode=ctx.mode, device=ctx.device, fp16=ctx.dtype == "float16", family="cnn"
+            trunk, mode=ctx.mode, device=ctx.device, fp16=ctx.dtype == "float16", family="cnn", retain_original=False
         )
         self.norm = sam.image_encoder.neck[3].to(ctx.device)
-        del sam.image_encoder
+        del sam.image_encoder, trunk
         self.sam = sam.to(ctx.device)
         if ctx.device.type == "cuda":  # the fp32 weights of the optimise passes stay cached otherwise
             torch.cuda.empty_cache()

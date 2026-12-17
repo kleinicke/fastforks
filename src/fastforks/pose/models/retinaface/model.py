@@ -154,7 +154,15 @@ class Portable(Runner):
         first = next(m for m in net.modules() if isinstance(m, torch.nn.Conv2d))
         # The net reads RGB: the BGR flip of the input moves into the weights.
         first.weight.data = first.weight.data.flip(1)
-        self.net = optimize(net.eval(), mode=ctx.mode, device=ctx.device, fp16=ctx.dtype == "float16", family="cnn")
+        self.net = optimize(
+            net.eval(),
+            mode=ctx.mode,
+            device=ctx.device,
+            fp16=ctx.dtype == "float16",
+            family="cnn",
+            retain_original=False,
+        )
+        del net, first
         self.mean = -torch.tensor(MEAN_BGR[::-1], device=ctx.device).view(1, 3, 1, 1)  # RGB, negated
         if ctx.device.type == "cuda":  # the fp32 weights of the optimise passes stay cached otherwise
             torch.cuda.empty_cache()
