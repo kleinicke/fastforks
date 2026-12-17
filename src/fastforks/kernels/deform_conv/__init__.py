@@ -72,6 +72,11 @@ def _pixel_stride(t: torch.Tensor) -> int | None:
     return ps if ok else None
 
 
+def _shares_storage(out: torch.Tensor, *inputs: torch.Tensor | None) -> bool:
+    ptr = out.untyped_storage().data_ptr()
+    return any(v is not None and v.untyped_storage().data_ptr() == ptr for v in inputs)
+
+
 def deform_conv(  # noqa: PLR0913, PLR0917 - conv geometry and epilogue
     x: torch.Tensor,
     om: torch.Tensor,
@@ -86,12 +91,15 @@ def deform_conv(  # noqa: PLR0913, PLR0917 - conv geometry and epilogue
     s: torch.Tensor | None = None,
     t: torch.Tensor | None = None,
     act: int = ACT_NONE,
+    *,
+    out: torch.Tensor | None = None,
 ) -> torch.Tensor:
     """`act(deform_conv(x, offsets, mask) * s + t)` as a channels-last fp16 `[B, O, Ho, Wo]` tensor.
 
     `x`: channels-last fp16 `[B, C, H, W]`; `om`: the offset conv output, channels-last fp16 `[B, *, Ho, Wo]`:
     `dg * 2 * K` offsets ((dy, dx) per group and tap), then with `mask_scale` set `dg * K` mask logits (mask =
     `mask_scale * sigmoid(logit)`); `w` from `pack_weight`; `s` / `t` fp32 `[O]` or None, all on `x`'s device.
+    Optional `out` may be a channel slice of a larger channels-last tensor. It must not share storage with inputs.
     Sample positions are clamped to [-2, H + 1] x [-2, W + 1] (zeros outside), so non-finite offsets give zeros.
 
     Raises:
@@ -134,14 +142,30 @@ def deform_conv(  # noqa: PLR0913, PLR0917 - conv geometry and epilogue
             f"{x.dtype}, offsets {tuple(om.shape)} {om.dtype} (need {need} channels at {ho} x {wo}), w {tuple(w.shape)}"
         )
         raise ValueError(msg)
-    y = torch.empty((b, out_channels, ho, wo), device=x.device, dtype=torch.float16, memory_format=torch.channels_last)
+    shape = (b, out_channels, ho, wo)
+    if out is None:
+        y = torch.empty(shape, device=x.device, dtype=torch.float16, memory_format=torch.channels_last)
+        yps = out_channels
+    else:
+        yps = _pixel_stride(out) if out.shape == shape and out.layout == torch.strided else None
+        if (
+            yps is None
+            or out.device != x.device
+            or out.dtype != x.dtype
+            or out.requires_grad
+            or out.is_neg()
+            or _shares_storage(out, x, om, w, s, t)
+        ):
+            msg = f"deform_conv: expected independent channels-last fp16 output of shape {shape}"
+            raise ValueError(msg)
+        y = out
     if y.numel():
         lib = load(x.device)
         name, tm, tn = _variant(lib, x.device, op, c)
         grid = (-(-b * ho * wo // tm), -(-op // tn), 1)
         lib.launch(
             name, grid, (256, 1, 1),
-            x, om, w, s, t, y, b, h, wd, c, xps, ho, wo, omps, out_channels, op, out_channels,
+            x, om, w, s, t, y, b, h, wd, c, xps, ho, wo, omps, out_channels, op, yps,
             *stride, *padding, *dilation, kh, kw, dg,
             int(mask_scale is not None), float(mask_scale or 0.0), act,
         )  # fmt: skip

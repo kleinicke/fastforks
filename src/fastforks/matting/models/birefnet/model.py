@@ -27,7 +27,7 @@ from fastforks.shared import mlx_wrap, swin_v1
 from fastforks.shared.cnn_kernels import CL, Patched, bn_affine
 
 from .net.birefnet import INTERPOLATE, BiRefNet
-from .net.modules.aspp import _ASPPModuleDeformable
+from .net.modules.aspp import ASPPDeformable, _ASPPModuleDeformable
 from .params import Params
 
 if TYPE_CHECKING:
@@ -98,19 +98,32 @@ def _prepare_aspp(m: Patched) -> None:
     m._om = om  # noqa: SLF001 - fastforks attributes on upstream modules (moved to the device in `Kernels`)
     m._w = deform_kernels.pack_weight(dc.regular_conv.weight)  # noqa: SLF001
     m._s, m._t = bn_affine(m.bn, dc.regular_conv)  # noqa: SLF001 - fp32 epilogue
+    # The merged conv owns the geometry. Only the packed weights and affine are needed on the GPU.
+    del m.atrous_conv, m.bn
     override(m, _aspp_forward)
 
 
-def _aspp_forward(self: Patched, x: torch.Tensor) -> torch.Tensor:
+def _aspp_forward(self: Patched, x: torch.Tensor, *, out: torch.Tensor | None = None) -> torch.Tensor:
     """`relu(bn(deform_conv(x)))` with offsets and modulator from one conv, as one kernel."""
     x = x.contiguous(memory_format=CL)
-    om = self._om(x).contiguous(memory_format=CL)
-    w = self.atrous_conv.regular_conv
-    k = w.kernel_size
+    conv = self._om
+    om = conv(x).contiguous(memory_format=CL)
     return deform_kernels.deform_conv(
-        x, om, self._w, w.out_channels, k, w.stride, (k[0] // 2, k[1] // 2), (1, 1), 1, 2.0, self._s, self._t,
-        deform_kernels.ACT_RELU,
+        x, om, self._w, self._s.numel(), conv.kernel_size, conv.stride, conv.padding, (1, 1), 1, 2.0, self._s, self._t,
+        deform_kernels.ACT_RELU, out=out,
     )  # fmt: skip
+
+
+def _aspp_branches(self: Patched, x: torch.Tensor) -> torch.Tensor:
+    """Write all branches directly into the next projection's input, including the broadcast global average."""
+    b, _, h, w = x.shape
+    x = x.contiguous(memory_format=CL)
+    joined = torch.empty((b, self.conv1.in_channels, h, w), device=x.device, dtype=x.dtype, memory_format=CL)
+    parts = joined.split(self.in_channelster, dim=1)
+    for branch, part in zip((self.aspp1, *self.aspp_deforms), parts[:-1], strict=True):
+        branch(x, out=part)
+    parts[-1].copy_(self.global_avg_pool(x))
+    return self.dropout(self.relu(self.bn1(self.conv1(joined))))
 
 
 class Kernels(_Matting):
@@ -128,6 +141,8 @@ class Kernels(_Matting):
         for m in net.modules():
             if isinstance(m, _ASPPModuleDeformable):
                 _prepare_aspp(m)
+            elif isinstance(m, ASPPDeformable):
+                override(m, _aspp_branches)
         self.dtype = torch.float16
         self.net = net.to(ctx.device, torch.float16).to(memory_format=CL)
         window_norm.load(ctx.device)
