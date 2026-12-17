@@ -29,7 +29,7 @@ from .net.lightglue import CrossBlock, SelfBlock, apply_cached_rotary_emb
 if TYPE_CHECKING:
     from .net.lightglue import LightGlue
 
-_HEAD_PAIRS = 4  # pairs per padded assignment head call (3 `[M, N]` float32 temporaries each: 48 MB at 2048)
+_HEAD_PAIRS = 4  # pairs per padded assignment head call (two dense float32 buffers per pair)
 
 
 def _attention(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, sq: _Side, sk: _Side) -> torch.Tensor:
@@ -79,45 +79,37 @@ class _Side:
     def __init__(self, desc: torch.Tensor, enc: torch.Tensor, lens: list[int]) -> None:
         self.desc = desc  # [T, D]
         self.enc = enc  # [2, T, 1, d]
-        self.lens = lens  # tokens per pair
-        self.ind = torch.arange(desc.shape[0], device=desc.device) - self.offsets()[self.seg()]  # keypoint index
-        self.cu = self.cu_seqlens()
+        self._layout(lens)
+        self.ind = torch.arange(desc.shape[0], device=desc.device) - self.cu[self.seg]  # keypoint index
 
-    def offsets(self) -> torch.Tensor:
-        return device_tensor([0, *self.lens[:-1]], device=self.desc.device).cumsum(0)
-
-    def seg(self) -> torch.Tensor:
-        """The pair (position) of every token."""
-        lens = device_tensor(self.lens, device=self.desc.device)
-        return torch.arange(len(self.lens), device=self.desc.device).repeat_interleave(lens)
+    def _layout(self, lens: list[int]) -> None:
+        self.lens = lens
+        self.offsets = list(itertools.accumulate(lens, initial=0))
+        self.cu = device_tensor(self.offsets, device=self.desc.device, dtype=torch.int32)
+        # Reused for early stopping and pruning. The host already knows the number of tokens.
+        self.seg = torch.arange(len(lens), device=self.desc.device).repeat_interleave(
+            self.cu.diff(), output_size=self.desc.shape[0]
+        )
 
     def spans(self) -> list[tuple[int, int]]:
         """`(start, end)` of every pair's tokens."""
-        cu = [0]
-        for n in self.lens:
-            cu.append(cu[-1] + n)
-        return list(itertools.pairwise(cu))
+        return list(itertools.pairwise(self.offsets))
 
-    def cu_seqlens(self) -> torch.Tensor:
-        cu = [0, *(end for _, end in self.spans())]
-        return device_tensor(cu, device=self.desc.device, dtype=torch.int32)
-
-    def select(self, keep: torch.Tensor, lens: list[int]) -> None:
-        """Keep the tokens `keep` (sorted indices); `lens`: the new tokens per pair."""
+    def select(self, mask: torch.Tensor, counts: list[int], continuing: list[int]) -> None:
+        """Gather the remaining pairs once, omitting both sides of any pair pruned to zero points."""
+        lens = [counts[k] for k in continuing]
+        size = sum(lens)
+        if size == self.desc.shape[0]:
+            return
+        if len(continuing) != len(self.lens):
+            active = set(continuing)
+            stays = device_tensor([k in active for k in range(len(self.lens))], device=mask.device)
+            mask = mask & stays[self.seg]
+        keep = (torch.nonzero_static(mask, size=size) if mask.is_cuda else mask.nonzero()).squeeze(1)
         self.desc = self.desc.index_select(0, keep)
         self.enc = self.enc.index_select(1, keep)
         self.ind = self.ind.index_select(0, keep)
-        self.lens = lens
-        self.cu = self.cu_seqlens()
-
-    def prune(self, keep: torch.Tensor, continuing: list[int]) -> None:
-        """Keep the tokens with `keep` (`[T]` bool) of the pairs `continuing` (positions, sorted), drop the others."""
-        seg = self.seg()
-        stays = torch.zeros(len(self.lens), dtype=torch.bool, device=self.desc.device)
-        stays[continuing] = True
-        keep = keep & stays[seg]
-        lens = torch.bincount(seg[keep], minlength=len(self.lens))[continuing].tolist()
-        self.select(keep.nonzero().squeeze(1), lens)
+        self._layout(lens)
 
 
 def _self_block(block: SelfBlock, side: _Side) -> torch.Tensor:
@@ -126,7 +118,9 @@ def _self_block(block: SelfBlock, side: _Side) -> torch.Tensor:
     q = apply_cached_rotary_emb(side.enc, q)
     k = apply_cached_rotary_emb(side.enc, k)
     context = _attention(q, k, v, side, side)
+    del qkv, q, k, v
     message = block.out_proj(context.flatten(1))
+    del context
     return side.desc + block.ffn(torch.cat([side.desc, message], -1))
 
 
@@ -136,8 +130,13 @@ def _cross_block(
     h = block.heads
     qk0, qk1 = block.to_qk(x0).unflatten(-1, (h, -1)), block.to_qk(x1).unflatten(-1, (h, -1))
     v0, v1 = block.to_v(x0).unflatten(-1, (h, -1)), block.to_v(x1).unflatten(-1, (h, -1))
+    if qk0.is_cuda:
+        # The two directions use both projections in half precision.
+        qk0, qk1 = qk0.half(), qk1.half()
     m0 = _attention(qk0, qk1, v1, s0, s1)
+    del v1
     m1 = _attention(qk1, qk0, v0, s1, s0)
+    del qk0, qk1, v0
     m0, m1 = block.to_out(m0.flatten(1)), block.to_out(m1.flatten(1))
     x0 = x0 + block.ffn(torch.cat([x0, m0], -1))
     x1 = x1 + block.ffn(torch.cat([x1, m1], -1))
@@ -168,34 +167,34 @@ def _head(net: LightGlue, layer: int, s0: _Side, s1: _Side, pairs: list[int]) ->
     out: list[Match] = []
     head: Any = net.log_assignment[layer]  # MatchAssignment
     d = net.conf.descriptor_dim
-    off0, off1 = s0.offsets().tolist(), s1.offsets().tolist()
     for start in range(0, len(pairs), _HEAD_PAIRS):
         group = pairs[start : start + _HEAD_PAIRS]
-        i0, mask0 = _pad_index([off0[b] for b in group], [s0.lens[b] for b in group], s0.desc.device)
-        i1, mask1 = _pad_index([off1[b] for b in group], [s1.lens[b] for b in group], s1.desc.device)
+        i0, mask0 = _pad_index([s0.offsets[b] for b in group], [s0.lens[b] for b in group], s0.desc.device)
+        i1, mask1 = _pad_index([s1.offsets[b] for b in group], [s1.lens[b] for b in group], s1.desc.device)
         desc0, desc1 = s0.desc[i0], s1.desc[i1]  # [G, M, D], [G, N, D]
         mdesc0, mdesc1 = head.final_proj(desc0) / d**0.25, head.final_proj(desc1) / d**0.25
         sim = torch.bmm(mdesc0, mdesc1.transpose(1, 2))
-        valid = mask0[:, :, None] & mask1[:, None, :]
-        sim.masked_fill_(~valid, -float("inf"))
+        del mdesc0, mdesc1
+        sim.masked_fill_(~mask0[:, :, None] | ~mask1[:, None, :], -float("inf"))
         lz0 = F.logsigmoid(head.matchability(desc0).squeeze(-1))  # [G, M]
         lz1 = F.logsigmoid(head.matchability(desc1).squeeze(-1))  # [G, N]
+        del desc0, desc1
         lse0 = torch.logsumexp(sim, 2).masked_fill_(~mask0, 0)  # rows
         lse1 = torch.logsumexp(sim, 1).masked_fill_(~mask1, 0)  # columns
         # upstream `sigmoid_log_double_softmax`: scores[i, j] = 2 sim - lse0[i] - lse1[j] + lz0[i] + lz1[j] (both
         # log-softmaxes contain sim); the row argmax ignores the terms in i and vice versa
         sim.mul_(2)
-        max0 = (sim - lse1[:, None, :] + lz1[:, None, :]).max(2)
+        max0 = (sim - lse1[:, None, :]).add_(lz1[:, None, :]).max(2)
         m0 = max0.indices
-        m1 = (sim - lse0[:, :, None] + lz0[:, :, None]).max(1).indices
+        m1 = sim.sub_(lse0[:, :, None]).add_(lz0[:, :, None]).max(1).indices
         del sim
         mscores0 = (max0.values - lse0 + lz0).exp()
         mutual0 = torch.arange(m0.shape[1], device=m0.device)[None] == m1.gather(1, m0)
         valid0 = mutual0 & (mscores0 > net.conf.filter_threshold) & mask0
-        nz = valid0.nonzero()
+        counts = valid0.sum(1).tolist()
+        nz = torch.nonzero_static(valid0, size=sum(counts)) if valid0.is_cuda else valid0.nonzero()
         g, i = nz[:, 0], nz[:, 1]
         j = m0[g, i]
-        counts = torch.bincount(g, minlength=len(group)).tolist()
         kp0 = s0.ind[i0[g, i]]
         kp1 = s1.ind[i1[g, j]]
         matches = torch.stack([kp0, kp1], -1)
@@ -221,7 +220,7 @@ def match_many(net: LightGlue, features: list[Features]) -> list[dict[str, torch
     results: list[Match] = [empty] * len(features)
     active = [p for p, (f0, f1) in enumerate(features) if f0["keypoints"].shape[1] and f1["keypoints"].shape[1]]
     if active:
-        _layers(net, features, active, results, empty)
+        _layers(net, features, active, results)
     return [{"matches": m, "scores": s} for m, s in results]
 
 
@@ -254,10 +253,11 @@ class _Batch:
         thresholds: Any = self.net.confidence_thresholds  # buffer [n_layers]
         cth: torch.Tensor = thresholds[i]
         low = torch.zeros(len(self.active), device=cth.device)
-        low.index_add_(0, self.s0.seg(), (token0 < cth).float())
-        low.index_add_(0, self.s1.seg(), (token1 < cth).float())
+        low.index_add_(0, self.s0.seg, (token0 < cth).float())
+        low.index_add_(0, self.s1.seg, (token1 < cth).float())
         ratio = 1.0 - low / device_tensor(self.num_points, device=cth.device, dtype=torch.float32)
-        return (ratio > self.net.conf.depth_confidence).nonzero().squeeze(1).tolist()
+        stop = (ratio > self.net.conf.depth_confidence).tolist()
+        return [k for k, done in enumerate(stop) if done]
 
     def head(self, i: int, pairs: list[int], results: list[Match]) -> None:
         for p, r in zip(
@@ -271,19 +271,34 @@ class _Batch:
         """Drop the pairs not in `continuing`; prune the tokens of the others as upstream (`get_pruning_mask`)."""
         net = self.net
         pruning_th = net.pruning_min_kpts(self.s0.desc.device)
-        for side, token in zip((self.s0, self.s1), tokens, strict=True):
-            keep = torch.ones(side.desc.shape[0], dtype=torch.bool, device=side.desc.device)
-            if net.conf.width_confidence > 0 and any(side.lens[k] > pruning_th for k in continuing):
+        sides = (self.s0, self.s1)
+        prune = [net.conf.width_confidence > 0 and any(side.lens[k] > pruning_th for k in continuing) for side in sides]
+        if not any(prune) and len(continuing) == len(self.active):
+            return
+        masks: list[torch.Tensor] = []
+        lengths: list[torch.Tensor] = []
+        for side, token, enabled in zip(sides, tokens, prune, strict=True):
+            if enabled:
                 head: Any = net.log_assignment[i]  # MatchAssignment
                 keep = net.get_pruning_mask(token, head.get_matchability(side.desc), i)  # ty: ignore[invalid-argument-type] - upstream accepts None
-                big = device_tensor([n > pruning_th for n in side.lens], device=keep.device)
-                keep |= ~big[side.seg()]
-            side.prune(keep, continuing)
+                keep |= (side.cu.diff() <= pruning_th)[side.seg]
+                counts = torch.zeros_like(side.cu[1:]).index_add_(0, side.seg, keep.int())
+            else:
+                keep = torch.ones(side.desc.shape[0], dtype=torch.bool, device=side.desc.device)
+                counts = side.cu.diff()
+            masks.append(keep)
+            lengths.append(counts)
+        # Keep the initial empty result if either side emptied. Re-pruning would lose confidence protection.
+        n0, n1 = torch.stack(lengths).tolist()
+        continuing = [k for k in continuing if n0[k] and n1[k]]
+        if continuing:
+            self.s0.select(masks[0], n0, continuing)
+            self.s1.select(masks[1], n1, continuing)
         self.active = [self.active[k] for k in continuing]
         self.num_points = [self.num_points[k] for k in continuing]
 
 
-def _layers(net: LightGlue, features: list[Features], active: list[int], results: list[Match], empty: Match) -> None:
+def _layers(net: LightGlue, features: list[Features], active: list[int], results: list[Match]) -> None:
     """The transformer layers with per-pair early stop and pruning; the head result of every pair into `results`."""
     conf = net.conf
     batch = _Batch(net, features, active)
@@ -298,15 +313,12 @@ def _layers(net: LightGlue, features: list[Features], active: list[int], results
         if conf.depth_confidence > 0:
             tokens = net.token_confidence[i](batch.s0.desc, batch.s1.desc)
             done = batch.stopped(i, *tokens)
-            batch.head(i, done, results)
+            if done:
+                batch.head(i, done, results)
         if len(done) == b:
             break
         if done or conf.width_confidence > 0:
-            batch.keep(i, [k for k in range(b) if k not in set(done)], tokens)
-        if 0 in batch.s0.lens + batch.s1.lens:  # a side pruned to nothing: no matches (upstream breaks)
-            continuing = [k for k, (m, n) in enumerate(zip(batch.s0.lens, batch.s1.lens, strict=True)) if m and n]
-            for k in set(range(len(batch.active))) - set(continuing):
-                results[batch.active[k]] = empty
-            if not continuing:
+            stopped = set(done)
+            batch.keep(i, [k for k in range(b) if k not in stopped], tokens)
+            if not batch.active:
                 break
-            batch.keep(i, continuing, (None, None))

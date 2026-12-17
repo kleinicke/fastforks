@@ -84,6 +84,42 @@ def test_match_many_equals_the_per_pair_forward() -> None:
     assert outs[-1]["matches"].shape == (0, 2)
 
 
+@pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.gpu)])
+@torch.inference_mode()
+def test_match_many_does_not_prune_survivors_twice(device: str) -> None:
+    """Emptying one pair must not discard the low-confidence points of another pair."""
+
+    class Confidence(torch.nn.Module):
+        def forward(self, a: torch.Tensor, b: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+            # Only the first pair's left side has confident tokens. The other side and pair stay uncertain.
+            left = a.new_zeros(a.shape[:-1])
+            if a.shape[-2] != 5:
+                left[..., :3] = 1
+            return left, b.new_zeros(b.shape[:-1])
+
+    torch.manual_seed(4)
+    gen = torch.Generator().manual_seed(7)
+    net = LightGlue(features=None, input_dim=128, descriptor_dim=32, n_layers=2, flash=False).eval().to(device)
+    net.conf.depth_confidence = 1.0  # no early stopping
+    net.conf.filter_threshold = 0.0
+    net.pruning_keypoint_thresholds = {**net.pruning_keypoint_thresholds, device: 0}
+    net.token_confidence[0] = Confidence()
+    head: Any = net.log_assignment[0]
+    head.matchability.weight.zero_()
+    head.matchability.bias.fill_(-20)  # all confident tokens will be pruned
+
+    def points(n: int) -> dict[str, torch.Tensor]:
+        return {key: value.to(device) for key, value in _features(gen, n, (20, 20)).items()}
+
+    first, other = (points(3), points(4)), (points(5), points(7))
+    expected = match_many(net, [other])[0]
+    assert len(expected["matches"])
+    assert not len(match_many(net, [first])[0]["matches"])
+    empty, actual = match_many(net, [first, other])
+    assert empty["matches"].shape == (0, 2)
+    torch.testing.assert_close(actual, expected, rtol=1e-5, atol=1e-6)
+
+
 @pytest.mark.parametrize("extractor", ["aliked", "disk"])
 def test_float16_extractor_keeps_float32_outputs(extractor) -> None:
     """`dtype="float16"` autocasts only the dense network: keypoints and descriptors come out float32 (the matcher's
