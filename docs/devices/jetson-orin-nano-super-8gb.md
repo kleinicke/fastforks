@@ -11,7 +11,7 @@
 | software | JetPack 6 (L4T 36.4.7), torch 2.11, CUDA 12.6 kernels, cuDNN 9.3 |
 | torch (rows) | 2.11.0 |
 | measured | 2026-12-13 to 2026-12-17 |
-| rows | 698 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
+| rows | 702 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -186,6 +186,7 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | [`fastvit_sa24.apple_dist_in1k`](../models/classification.md#fastvit) | 28.7 | 5.65 | 5.1x | 63 / 86 | 61 / 110 |
 | [`fastvit_t12.apple_dist_in1k`](../models/classification.md#fastvit) | 14.7 | 3.43 | 4.3x | 31 / 58 | 29 / 62 |
 | [`fastvit_t8.apple_dist_in1k`](../models/classification.md#fastvit) | 13.5 | 2.97 | 4.5x | 23 / 34 | 22 / 58 |
+| [`shvit_s4.in1k`](../models/classification.md#shvit) | 38.2 | 3.38 | 11.3x | 45 / 60 | 45 / 82 |
 
 ### Classification, synthetic, 448x448
 
@@ -515,6 +516,7 @@ Note: the card has no kernels mode.
 | [`raft-small`](../models/flow.md#raft) | – | 1386 | – | 236 | 5.9x | 1787 / 1964 | 208 / 220 |
 | [`recover-cx`](../models/flow.md#recover) | – | 710 | – | 478 | 1.5x | 716 / 1000 | 575 / 690 |
 | [`recover-mn`](../models/flow.md#recover) | – | 338 | – | 201 | 1.7x | 526 / 902 | 293 / 440 |
+| [`recover-rn`](../models/flow.md#recover) | – | 409 | – | 268 | 1.5x | 537 / 884 | 408 / 500 |
 | [`sea-raft-m`](../models/flow.md#sea_raft) | – | 1594 | – | 513 | 3.1x | 2004 / 2590 | 335 / 398 |
 | [`sea-raft-s`](../models/flow.md#sea_raft) | – | 1339 | – | 356 | 3.8x | 1963 / 2544 | 314 / 376 |
 | [`sea-raft-s-kitti`](../models/flow.md#sea_raft) | – | 1339 | – | 355 | 3.8x | 1963 / 2544 | 314 / 376 |
