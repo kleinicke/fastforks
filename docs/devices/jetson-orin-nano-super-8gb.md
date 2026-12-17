@@ -11,7 +11,7 @@
 | software | JetPack 6 (L4T 36.4.7), torch 2.11, CUDA 12.6 kernels, cuDNN 9.3 |
 | torch (rows) | 2.11.0 |
 | measured | 2026-12-13 to 2026-12-17 |
-| rows | 696 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
+| rows | 698 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -146,6 +146,7 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | [`hgnetv2_b0.ssld_stage2_ft_in1k`](../models/classification.md#hgnetv2) | 18.1 | 2.51 | 7.2x | 25 / 30 | 24 / 54 |
 | [`hgnetv2_b1.ssld_stage2_ft_in1k`](../models/classification.md#hgnetv2) | 17.7 | 2.75 | 6.4x | 27 / 50 | 24 / 74 |
 | [`hgnetv2_b2.ssld_stage2_ft_in1k`](../models/classification.md#hgnetv2) | 23.2 | 3.44 | 6.8x | 37 / 46 | 34 / 70 |
+| [`hgnetv2_b3.ssld_stage2_ft_in1k`](../models/classification.md#hgnetv2) | 27.7 | 3.95 | 7.0x | 46 / 76 | 44 / 80 |
 | [`inception_v3.tv_in1k`](../models/classification.md#inception_v3) | 26.2 | 5.70 | 4.6x | 99 / 128 | 96 / 132 |
 | [`mobilenet_v2.tv2_in1k`](../models/classification.md#mobilenetv2) | 14.9 | 6.11 | 2.4x | 20 / 32 | 19 / 30 |
 | [`mobilenet_v3_large.tv2_in1k`](../models/classification.md#mobilenetv3) | 18.8 | 2.38 | 7.9x | 23 / 54 | 23 / 78 |

@@ -5457,6 +5457,20 @@ _ORIN_NANO: dict[MeasuredKey, tuple[_Profile, ...]] = {
         ),
         _TORCH_211_ORIN,
     ),
+    # hgnetv2_b3.ssld_stage2_ft_in1k 224x224 (12-17): 18.889 -> 3.972 ms (4.76x), reserved 76 -> 126 MiB, bit-identical.
+    ("hgnetv2_b3.ssld_stage2_ft_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (
+            (
+                "cudnn_hacc@cudnn90300",
+                "fvm_conv@ceb960b5dd29:sm_87",
+                "fvm_extra@f4ed85605d3f:sm_87",
+                "fvm_mb@055dee27c530:sm_87",
+                "fvm_r3@f82678bf82e5:sm_87",
+            ),
+            ("f9769b32ab1f6a4f127821f5776f6a19b736149af4f3ec22bab339748bf2dac7",),
+        ),
+        _TORCH_211_ORIN,
+    ),
 }
 
 for _key, _orin in _ORIN_NANO.items():
