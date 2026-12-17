@@ -45,6 +45,16 @@ def convert(state: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
     return out
 
 
+def _projection_layout(layer: torch.nn.Linear) -> None:
+    """Match OpenCLIP's [input, output] matrix on both the assignment and copy loading paths."""
+    import torch  # noqa: PLC0415
+
+    weight = layer.weight
+    if not weight.T.is_contiguous():
+        # Copy-loading user weights into nn.Linear otherwise changes the CUDA GEMM and its rounding.
+        layer.weight = torch.nn.Parameter(weight.detach().T.contiguous().T, requires_grad=False)
+
+
 def build(ctx: Context) -> torch.nn.Module:
     """Build the two GELU transformers from the pinned OpenCLIP config, without a runtime OpenCLIP dependency."""
     tf = transformers()
@@ -66,4 +76,7 @@ def build(ctx: Context) -> torch.nn.Module:
     with ctx.checkpoint_build(checked=True) as load:
         net = tf.CLIPModel(config)
         load(net, convert(ctx.state_dict(1, strip="")))
+    if ctx.device.type == "cuda":
+        _projection_layout(net.visual_projection)
+        _projection_layout(net.text_projection)
     return net.eval().requires_grad_(requires_grad=False)

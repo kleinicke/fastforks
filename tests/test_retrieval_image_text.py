@@ -15,7 +15,7 @@ from fastforks.retrieval import RetrievalModel, pairs, top_k
 from fastforks.retrieval._runner import Runner
 from fastforks.retrieval.models.image_text.common import crop_start
 from fastforks.retrieval.models.image_text.model import Portable
-from fastforks.retrieval.models.image_text.openclip import convert
+from fastforks.retrieval.models.image_text.openclip import _projection_layout, convert
 from fastforks.shared.text_cache import TextCache
 
 REFS = [
@@ -237,3 +237,17 @@ def test_openclip_projections_and_qkv() -> None:
         assert torch.equal(state[f"text_model.encoder.layers.1.self_attn.{part}_proj.bias"], x[:, 0])
     assert torch.equal(state["visual_projection.weight"], packed.T)
     assert torch.equal(state["text_projection.weight"], packed[:, :2].T)
+
+
+@pytest.mark.parametrize("assign", [False, True])
+def test_openclip_projection_layout_after_load(assign):
+    matrix = torch.arange(24, dtype=torch.float32).reshape(6, 4)
+    layer = torch.nn.Linear(6, 4, bias=False)
+    layer.load_state_dict({"weight": matrix.T}, assign=assign)
+    parameter = layer.weight
+    _projection_layout(layer)
+    assert torch.equal(layer.weight, matrix.T)
+    assert layer.weight.stride() == matrix.T.stride()
+    if assign:
+        assert layer.weight is parameter
+        assert layer.weight.data_ptr() == matrix.data_ptr()
