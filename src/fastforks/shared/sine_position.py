@@ -70,8 +70,8 @@ def eager_uv(x: torch.Tensor) -> bool:
     )
 
 
-def add_uv_position_(x: torch.Tensor, aspect: float, ratio: float, *, coord_dtype: torch.dtype) -> torch.Tensor:
-    """Add VGGT-style horizontal and vertical positions to an owned BCHW projection or resize result.
+def uv_table(x: torch.Tensor, aspect: float, ratio: float, *, coord_dtype: torch.dtype) -> torch.Tensor:
+    """Pack VGGT-style horizontal and vertical positions into a (W + H) by (C / 2) table.
 
     The spans use the image aspect ratio even when the feature grid has a different shape.
     Keep the original precision at each step, including MegaFlow's float32 coordinates.
@@ -89,10 +89,21 @@ def add_uv_position_(x: torch.Tensor, aspect: float, ratio: float, *, coord_dtyp
     omega = 1.0 / 100 ** (steps / (channels // 4))
     phase = torch.cat((u, v)).double()[:, None] * omega
     table = torch.cat((phase.sin(), phase.cos()), dim=1).float()
-    cols, rows = (table * ratio).to(x.dtype).split((width, height))
+    return (table * ratio).to(x.dtype)
+
+
+def add_uv_table_(x: torch.Tensor, table: torch.Tensor) -> torch.Tensor:
+    """Broadcast a packed UV table into a private BCHW projection or resize result."""
+    _, channels, height, width = x.shape
+    cols, rows = table.split((width, height))
     x[:, : channels // 2].add_(cols.t()[None, :, None, :])
     x[:, channels // 2 :].add_(rows.t()[None, :, :, None])
     return x
+
+
+def add_uv_position_(x: torch.Tensor, aspect: float, ratio: float, *, coord_dtype: torch.dtype) -> torch.Tensor:
+    """Apply uncached UV positions to an owned BCHW projection or resize result."""
+    return add_uv_table_(x, uv_table(x, aspect, ratio, coord_dtype=coord_dtype))
 
 
 def dpt_position(self: torch.nn.Module, x: torch.Tensor, W: int, H: int, ratio: float = 0.1) -> torch.Tensor:  # noqa: N803 - upstream names

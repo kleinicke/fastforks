@@ -2,7 +2,7 @@ schema = 2
 name = "LoopMap"
 summary = "Recurrent structure from motion from unposed views. LoopMap encodes images once and refines the shared latent geometry until its adaptive stopping rule fires."
 tier = "experimental"
-uses = ["rope2d"]
+uses = ["rope2d", "sine_position"]
 outputs = ["depth", "intrinsics", "cam_to_world"]
 limitations = [
   "The official checkpoint requires approved access to facebook/loopmap on Hugging Face. The reference uses the released checkpoint and the default adaptive stopping rule.",

@@ -10,13 +10,16 @@ import torch.nn.functional as F
 from fastforks._core.errors import OptionsError
 from fastforks._core.patch import override
 from fastforks._core.tracing import in_onnx_export
+from fastforks.multiview._dense import fuse_pyramid
 from fastforks.multiview._runner import Context, Forward, Runner, invert
 from fastforks.multiview._weights import assign_inference_weights, pack_autocast_projections
 from fastforks.shared.rope2d import rotate_halves_
+from fastforks.shared.sine_position import add_uv_table_, eager_uv, uv_table
 
 from .net import LoopMap
 from .net.adaptive_stopping import AdaptiveStoppingConfig
 from .net.camera import encoding_to_camera
+from .net.heads.dense_head import DenseHead, custom_interpolate
 from .net.layers.attention import SelfAttention
 from .net.loopmap import LatentReplayInputs
 from .net.memory_efficient_inference import (
@@ -50,6 +53,33 @@ class Params:
         )
 
 
+def _position(  # noqa: PLR0913 - upstream DenseHead signature
+    self: DenseHead,
+    x: torch.Tensor,
+    width: int,
+    height: int,
+    ratio: float = 0.1,
+    *,
+    position_cache: dict[tuple, torch.Tensor] | None = None,
+) -> torch.Tensor:
+    """Share compact coordinates within one decode, including a shorter final group."""
+    if not eager_uv(x):
+        return DenseHead._apply_pos_embed(self, x, width, height, ratio, position_cache=position_cache)  # noqa: SLF001
+    key = (tuple(x.shape[1:]), width, height, x.dtype, x.device, ratio)
+    table = None if position_cache is None else position_cache.get(key)
+    if table is None:
+        table = uv_table(x, width / height, ratio, coord_dtype=x.dtype)
+        if position_cache is not None:
+            position_cache[key] = table
+    return add_uv_table_(x, table)
+
+
+def _scratch(self: DenseHead, features: list[torch.Tensor]) -> torch.Tensor:
+    if eager_uv(features[0]):
+        return fuse_pyramid(self.scratch, features, custom_interpolate)
+    return DenseHead.scratch_forward(self, features)
+
+
 class Portable(Runner):
     """Decode the selected refinement into reference-relative cameras and depth."""
 
@@ -80,6 +110,9 @@ class Portable(Runner):
             self.net.load_state_dict(state, strict=True, assign=True)
         self.net.to(ctx.device).eval().requires_grad_(requires_grad=False)
         self.net.memory_efficient_inference = schedule
+        if ctx.device.type == "cuda":
+            override(self.net.dense_head, _position, "_apply_pos_embed")
+            override(self.net.dense_head, _scratch, "scratch_forward")
         if ctx.device.type == "cuda" and ctx.dtype == "bfloat16":
             for layer in self.net.modules():
                 if isinstance(layer, SelfAttention):

@@ -31,12 +31,15 @@ from torch import nn
 
 from fastforks._core.errors import OptionsError
 from fastforks._core.half import fp16_accumulate
+from fastforks.multiview._dense import fuse_pyramid
 from fastforks.multiview._runner import Forward, Runner, invert
 from fastforks.shared import mlx_wrap
 from fastforks.shared.host_blocks import StreamedModuleList
 from fastforks.shared.rope2d import eager_rotation, rotate_halves_
+from fastforks.shared.sine_position import add_uv_position_, add_uv_table_, eager_uv, uv_table
 
 from .net.models.aggregator import slice_expand_and_flatten
+from .net.models.heads.dense_head import custom_interpolate
 from .net.models.heads.utils import create_uv_grid, position_grid_to_embed
 from .net.models.vggt_omega import VGGTOmega
 from .net.utils.pose_enc import encoding_to_camera
@@ -47,7 +50,7 @@ if TYPE_CHECKING:
 
     from fastforks.multiview._runner import Context
 
-_POS_SIZES = 20  # fixed: cache policy, head position tables: five per input size (~11 MB near 384 x 512)
+_POS_SIZES = 20  # fixed: cache policy, head position tables: five per input size
 SMALL_WORK = 2.2e5  # fixed: B * N * C below this: torch SDPA (fastbb's threshold)
 
 
@@ -394,17 +397,23 @@ class _Fast(_Base):
         raise RuntimeError(msg)
 
     def _pos_embed(self, x: torch.Tensor, width: int, height: int) -> torch.Tensor:
-        key = (tuple(x.shape[1:]), width, height)
+        if not eager_uv(x):
+            pe = create_uv_grid(
+                x.shape[-1], x.shape[-2], aspect_ratio=width / height, dtype=torch.float32, device=x.device
+            )
+            pe = position_grid_to_embed(pe, x.shape[1]) * 0.1
+            return x + pe.permute(2, 0, 1)[None].to(x.dtype)
+        # A captured graph must own the table even after later sizes evict it.
+        with torch.cuda.device(x.device):
+            if torch.cuda.is_current_stream_capturing():
+                return add_uv_position_(x, width / height, 0.1, coord_dtype=torch.float32)
+            stream = torch.cuda.current_stream(x.device).cuda_stream
+        key = (tuple(x.shape[1:]), width, height, x.dtype, x.device, stream)
         if key not in self._pos:
             if len(self._pos) >= _POS_SIZES:
                 del self._pos[next(iter(self._pos))]
-            pw, ph = x.shape[-1], x.shape[-2]
-            pe = create_uv_grid(pw, ph, aspect_ratio=width / height, dtype=torch.float32, device=x.device)
-            pe = position_grid_to_embed(pe, x.shape[1]) * 0.1
-            self._pos[key] = pe.permute(2, 0, 1)[None].to(x.dtype).contiguous(memory_format=torch.channels_last)
-        if x.is_cuda and not (torch.compiler.is_compiling() or torch.jit.is_tracing() or torch.is_grad_enabled()):
-            return x.add_(self._pos[key])
-        return x + self._pos[key]
+            self._pos[key] = uv_table(x, width / height, 0.1, coord_dtype=torch.float32)
+        return add_uv_table_(x, self._pos[key])
 
     def _dense_chunk(  # noqa: PLR0913, PLR0917 - one chunk of the dense head
         self, toks: list[torch.Tensor | None], b: int, s0: int, s1: int, h: int, w: int
@@ -420,7 +429,8 @@ class _Fast(_Base):
                 raise RuntimeError(msg)
             y = dh.projects[fi](t[:, s0:s1].reshape(n, ph, pw, -1).permute(0, 3, 1, 2))
             feats.append(dh.resize_layers[fi](self._pos_embed(y, w, h)))
-        fused = self._pos_embed(dh.scratch_forward(feats), w, h)
+        fused = fuse_pyramid(dh.scratch, feats, custom_interpolate) if eager_uv(feats[0]) else dh.scratch_forward(feats)
+        fused = self._pos_embed(fused, w, h)
         r = dh.final_shuffle_factor
         o = F.linear(fused.permute(0, 2, 3, 1).float(), self.head_w, self.head_b)  # [n, h, w, 2 r^2] fp32
         o = F.pixel_shuffle(o.permute(0, 3, 1, 2), r)  # [n, 2, H, W]: depth, confidence logits
