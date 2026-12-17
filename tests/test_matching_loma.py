@@ -140,3 +140,37 @@ def test_only_dino_variants_request_transformer_kernels(ref: str) -> None:
     assert not set(card.cuda_kernel_libs((8, 7), platform="linux")) & extra
     assert not set(card.cuda_kernel_libs((12, 0), platform="win32")) & extra
     assert matching.model_card(ref).kernel_libs == card.kernel_libs
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize(("m", "n"), [(1023, 1024), (1024, 1023), (1024, 1024), (2048, 1536), (4096, 4096)])
+@torch.inference_mode()
+def test_cuda_mutual_maxima(m: int, n: int) -> None:
+    """The first winning block and first row within it must agree with the dense reduction."""
+    from fastforks.matching.models.loma.model import _filter  # noqa: PLC0415
+    from fastforks.shared.lightglue.assignment import column_argmax  # noqa: PLC0415
+
+    scores = torch.rand(2, m, n, device="cuda")
+    scores[:, :, :3] = 0
+    scores[:, 63, 0] = scores[:, 64, 0] = 2
+    scores[:, 65, 1] = scores[:, -1, 1] = 3
+    scores[:, 64, 2] = scores[:, 127, 2] = float("nan")
+    assert torch.equal(column_argmax(scores), scores.max(1).indices)
+    scores.nan_to_num_(nan=0)
+    for threshold in (0.0, 2.0):
+        torch.testing.assert_close(
+            _filter(scores[:1], threshold), filter_matches(scores[:1], threshold), rtol=0, atol=0
+        )
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("dtype", [torch.float16, torch.bfloat16, torch.float32])
+@torch.inference_mode()
+def test_cuda_assignment_keeps_softmax_rounding(dtype: torch.dtype) -> None:
+    from fastforks.matching.models.loma.model import _assignment  # noqa: PLC0415
+    from fastforks.matching.models.loma.net.loma import MatchAssignment  # noqa: PLC0415
+
+    head = MatchAssignment(64).eval().cuda()
+    a, b = (torch.randn(1, n, 64, device="cuda") for n in (257, 4096))
+    with torch.autocast("cuda", dtype=dtype, enabled=dtype != torch.float32):
+        torch.testing.assert_close(_assignment(head, a, b), head(a, b), rtol=0, atol=0)

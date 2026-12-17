@@ -24,6 +24,7 @@ import torch.nn.functional as F
 
 from fastforks._core.upload import device_tensor
 
+from .assignment import column_argmax
 from .net.lightglue import CrossBlock, SelfBlock, apply_cached_rotary_emb
 
 if TYPE_CHECKING:
@@ -186,7 +187,7 @@ def _head(net: LightGlue, layer: int, s0: _Side, s1: _Side, pairs: list[int]) ->
         sim.mul_(2)
         max0 = (sim - lse1[:, None, :]).add_(lz1[:, None, :]).max(2)
         m0 = max0.indices
-        m1 = sim.sub_(lse0[:, :, None]).add_(lz0[:, :, None]).max(1).indices
+        m1 = column_argmax(sim.sub_(lse0[:, :, None]).add_(lz0[:, :, None]))
         del sim
         mscores0 = (max0.values - lse0 + lz0).exp()
         mutual0 = torch.arange(m0.shape[1], device=m0.device)[None] == m1.gather(1, m0)

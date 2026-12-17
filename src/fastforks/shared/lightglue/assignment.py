@@ -20,6 +20,29 @@ from fastforks.kernels import dual_softmax
 
 from .net.lightglue import MatchAssignment, filter_matches
 
+_TILE = 64
+_MIN_ROWS = 1024
+
+
+def similarity(projection: torch.nn.Linear, desc0: torch.Tensor, desc1: torch.Tensor) -> torch.Tensor:
+    """LightGlue and LoMa scale the two private projections before multiplying them."""
+    a, b = projection(desc0), projection(desc1)
+    scale = a.shape[-1] ** 0.25
+    return torch.bmm(a.div_(scale), b.div_(scale).transpose(1, 2))
+
+
+def column_argmax(scores: torch.Tensor) -> torch.Tensor:
+    """First winning row per column of [B, M, N], limiting the CUDA reduction workspace on aligned matrices."""
+    _, m, n = scores.shape
+    if not scores.is_cuda or m < _MIN_ROWS or m % _TILE or n % 4 or not scores.is_contiguous():
+        return scores.max(1).indices
+    # A direct column max used 108 MiB at 2048 x 2048 on SM120. Reduce within consecutive 64-row
+    # blocks, then take the first winning block. Equal scores and NaNs retain their original ordering.
+    values, offsets = scores.unflatten(1, (-1, _TILE)).max(2)
+    block = values.argmax(1)
+    within = offsets.gather(1, block[:, None]).squeeze(1)
+    return within.add_(block.mul_(_TILE))
+
 
 def buffered(
     head: MatchAssignment,
@@ -39,10 +62,7 @@ def buffered(
     ):
         return filter_matches(head(desc0, desc1)[0], threshold)
 
-    a, b = head.final_proj(desc0), head.final_proj(desc1)
-    scale = a.shape[-1] ** 0.25
-    rows = torch.bmm(a.div_(scale), b.div_(scale).transpose(1, 2))
-    del a, b
+    rows = similarity(head.final_proj, desc0, desc1)
     z0 = F.logsigmoid(head.matchability(desc0))
     z1 = F.logsigmoid(head.matchability(desc1)).transpose(1, 2)
 

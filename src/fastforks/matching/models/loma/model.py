@@ -51,9 +51,10 @@ from fastforks.shared.dedode import (
 )
 from fastforks.shared.dedode import sparse as dedode_sparse
 from fastforks.shared.depth_anything_v2 import DINOv2, FastViT, fold_layer_scale, sdpa_attention
+from fastforks.shared.lightglue.assignment import column_argmax, similarity
 
 from .net.dad import sample_keypoints
-from .net.loma import LoMaNet, filter_matches
+from .net.loma import LoMaNet, MatchAssignment, filter_matches
 from .params import MEAN, NMS_SIZE, STD, STRIDE, SUBPIXEL_TEMP, Params
 
 if TYPE_CHECKING:
@@ -89,6 +90,31 @@ class SmallDescriptor(Descriptor):
         nn.Module.__init__(self)
         self.encoder = VGG({"dedode_b_vgg11": VGG11_BN, "dedode_b": VGG19_BN}[params.descriptor])
         self.decoder = Decoder(*DESCRIPTOR_B, num_prototypes=params.input_dim)
+
+
+def _assignment(head: MatchAssignment, a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
+    """Reuse the row probabilities while preserving the original autocast precision of each softmax."""
+    if torch.is_grad_enabled() or torch.compiler.is_compiling() or torch.jit.is_tracing() or in_onnx_export():
+        return MatchAssignment.forward(head, a, b)
+    sim = similarity(head.final_proj, a, b)
+    return F.softmax(sim, dim=2).mul_(F.softmax(sim, dim=1))
+
+
+def _filter(scores: torch.Tensor, threshold: float) -> tuple[torch.Tensor, torch.Tensor]:
+    """LoMa's mutual matches with a bounded column reduction for CUDA inference."""
+    if (
+        not scores.is_cuda
+        or torch.is_grad_enabled()
+        or torch.compiler.is_compiling()
+        or torch.jit.is_tracing()
+        or in_onnx_export()
+    ):
+        return filter_matches(scores, threshold)
+    values, indices = scores[0].max(1)
+    back = column_argmax(scores)[0]
+    mutual = torch.arange(indices.numel(), device=scores.device) == back.gather(0, indices)
+    values.masked_fill_(~mutual, 0)
+    return torch.where(mutual & (values > threshold), indices, -1), values
 
 
 class Matcher(nn.Module):
@@ -165,7 +191,7 @@ class Matcher(nn.Module):
         device = image1.device.type
         with torch.autocast(device, enabled=self.amp is not None, dtype=self.amp or torch.float16):
             scores = self.matcher(d1[0][None], d2[0][None], d1[1][None], d2[1][None])
-        m0, mscores0 = filter_matches(scores.float(), self.params.threshold)
+        m0, mscores0 = _filter(scores.float(), self.params.threshold)
         idx = torch.nonzero(m0 > -1)[:, 0]
         return {
             "keypoints1": self.to_input(d1[0], image1),
@@ -233,6 +259,7 @@ def load_matcher(ctx: Context) -> Matcher:
         if net.dinov2 is not None and not direct:
             fold_layer_scale(net.dinov2)
         fold_batch_norms(net)
+        override(net.matcher.log_assignment[-1], _assignment)
         for m in net.modules():
             if isinstance(m, ConvRefiner):
                 m.to(memory_format=torch.channels_last)
