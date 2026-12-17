@@ -611,26 +611,42 @@ def test_windows_interpolation_retains_legacy_graph_scope(monkeypatch: pytest.Mo
         assert graph_replay_allowed()
 
 
-_DETECTOR_800X1344 = [f"dfine-{s}-coco" for s in "nsmlx"] + [f"rtdetrv4-{s}-coco" for s in "smlx"]
+_DETR_MODELS = [f"{family}-{s}-coco" for family in ("dfine", "deim") for s in "nsmlx"] + [
+    f"rtdetrv4-{s}-coco" for s in "smlx"
+]
+_DETR_MODELS += [f"rtdetrv2-{s}-coco" for s in ("s", "ms", "m", "l", "x")]
+_RTMDET_MODELS = ["rtmdet-tiny-coco", "rtmdet-s-coco", "rtmdet-nano-person"]
 
 
-@pytest.mark.parametrize("ref", _DETECTOR_800X1344)
-def test_detector_800x1344_profiles_pin_the_card_checkpoint(ref: str) -> None:
-    """The measured 800x1344 planar profile of each D-FINE / RT-DETRv4 size names that size's own checkpoint."""
+@pytest.mark.parametrize("ref", _DETR_MODELS + _RTMDET_MODELS)
+def test_detector_profiles_pin_the_card_checkpoint(ref: str) -> None:
+    """The three layouts use the same measured resource pins for each detector, leaving Orin profiles intact."""
     from fastforks import detection  # noqa: PLC0415
 
-    key = (f"{ref}@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344))
-    profiles = linux_graph_defaults.APPROVED[key]
+    head = (f"{ref}@1", "kernels", "float16")
+    profiles = linux_graph_defaults.APPROVED[(*head, "u8-chw-rgb-planar", (800, 1344))]
     digest = next(v for v in detection.model_card(ref).variants if v.id == ref).weights[0].sha256
     assert all(runtime[-1] == (digest,) for runtime in profiles)
     (runtime,) = (r for r in profiles if r[1] == "NVIDIA GeForce RTX 5060 Ti")
-    assert runtime[-2] == (
-        "cudnn_hacc@cudnn92400",
-        "detr_ops@7cfd6c121e8f:sm_120",
-        "dw_conv@2342402ab706:sm_120",
-        "fvm_conv@f1d064e539e1:sm_120",
-    )
+    if ref in _RTMDET_MODELS:
+        assert runtime[-2] == (
+            "cudnn_hacc@cudnn92400",
+            "fvm_conv@f1d064e539e1:sm_120",
+            "fvm_extra@3208ce525a91:sm_120",
+            "fvm_mb@720dd3f29bf7:sm_120",
+            "fvm_r3@f54eb890e23c:sm_120",
+        )
+    else:
+        expected = ["cudnn_hacc@cudnn92400", "detr_ops@7cfd6c121e8f:sm_120", "fvm_conv@f1d064e539e1:sm_120"]
+        if not ref.startswith("rtdetrv2-"):
+            expected.insert(2, "dw_conv@2342402ab706:sm_120")
+        assert runtime[-2] == tuple(expected)
     assert runtime[:3] == ("2.14.1+cu130", "NVIDIA GeForce RTX 5060 Ti", "native")
+    for layout in ("u8-chw-rgb-planar", "u8-chw-rgb-interleaved", "f32-bchw-contiguous"):
+        for size in ((480, 640), (640, 640), (720, 1280), (800, 1344), (1080, 1920)):
+            matching = linux_graph_defaults.APPROVED[(*head, layout, size)]
+            assert [r for r in matching if r[1] == runtime[1]] == [runtime]
+        assert (*head, layout, (720, 1279)) not in linux_graph_defaults.APPROVED
 
 
 @pytest.mark.parametrize("ref", ["tatr-detection", "tatr-structure", "tatr-structure-v1.1"])
