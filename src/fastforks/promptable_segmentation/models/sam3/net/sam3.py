@@ -30,6 +30,8 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
+from fastforks.shared.sine_position import grid_features, sine_features
+
 from ..params import DETR_HEADS, DIM, GRID, HEAD, ROI, UNUSED
 
 
@@ -45,28 +47,23 @@ def cxcywh_to_xyxy(b: torch.Tensor) -> torch.Tensor:
     return torch.stack([cx - 0.5 * w, cy - 0.5 * h, cx + 0.5 * w, cy + 0.5 * h], dim=-1)
 
 
-def _sine(x: torch.Tensor, features: int = DIM // 2, temperature: int = 10000) -> torch.Tensor:
-    """`[..., ] -> [..., features]` interleaved sin / cos (transformers `Sam3SinePositionEmbedding`)."""
-    dim_t = torch.arange(features, dtype=torch.int64, device=x.device).to(x.dtype)
-    dim_t = temperature ** (2 * torch.div(dim_t, 2, rounding_mode="floor") / features)
-    p = x[..., None] / dim_t
-    return torch.stack((p[..., 0::2].sin(), p[..., 1::2].cos()), dim=-1).flatten(-2)
-
-
 def grid_position_encoding(h: int, w: int, device: torch.device | None = None) -> torch.Tensor:
     """Normalised sine encoding of an `h x w` grid, `[1, 256, h, w]` float32 (the neck's `position_encoding`)."""
     eps, scale = 1e-6, 2 * math.pi
-    y = torch.arange(1, h + 1, dtype=torch.float32, device=device)[:, None].expand(h, w)
-    x = torch.arange(1, w + 1, dtype=torch.float32, device=device)[None, :].expand(h, w)
-    y = y / (y[-1:, :] + eps) * scale
-    x = x / (x[:, -1:] + eps) * scale
-    return torch.cat((_sine(y), _sine(x)), dim=-1).permute(2, 0, 1)[None]
+    # fastforks: normalize with the original tensor divisors, then encode only the distinct rows and columns.
+    y = torch.arange(1, h + 1, dtype=torch.float32, device=device)
+    x = torch.arange(1, w + 1, dtype=torch.float32, device=device)
+    y = y / (y[-1:] + eps) * scale
+    x = x / (x[-1:] + eps) * scale
+    return grid_features(y, x, DIM // 2).permute(2, 0, 1)[None]
 
 
 def encode_boxes(boxes: torch.Tensor) -> torch.Tensor:
     """`[B, Q, 4]` `(cx, cy, w, h)` -> `[B, Q, 512]` (`encode_boxes`: order y, x, w, h; scale 2 pi, unnormalised)."""
-    s = boxes * (2 * math.pi)
-    return torch.cat((_sine(s[..., 1]), _sine(s[..., 0]), _sine(s[..., 2]), _sine(s[..., 3])), dim=-1)
+    # fastforks: share one frequency table and one pair of trig launches across all four coordinates.
+    cx, cy, w, h = boxes.unbind(-1)
+    coords = torch.stack((cy, cx, w, h), dim=-1) * (2 * math.pi)
+    return sine_features(coords, DIM // 2).flatten(-2)
 
 
 class Exemplars(NamedTuple):
@@ -576,8 +573,9 @@ class GeometryEncoder(nn.Module):
         pooled = torch.einsum("bnpxc,bnqx->bncpq", rows, ex.pool_x).flatten(0, 1)  # [B N, C, 7, 7]
         e = self.boxes_direct_project(ex.boxes) + self.boxes_pool_project(pooled).view(b, n, DIM)
         cx, cy, bw, bh = ex.boxes.unbind(-1)
-        s = 2 * math.pi
-        enc = torch.cat((_sine(cy * s), _sine(cx * s), bh[..., None], bw[..., None]), dim=-1)
+        # fastforks: only the centers use sine features here. Append the raw height and width in that order.
+        centers = torch.stack((cy, cx), dim=-1) * (2 * math.pi)
+        enc = torch.cat((sine_features(centers, DIM // 2).flatten(-2), bh[..., None], bw[..., None]), dim=-1)
         return self.label_embed(ex.labels) + (e + self.boxes_pos_enc_project(enc))
 
     def forward(self, vision: torch.Tensor, pos: torch.Tensor, ex: Exemplars | None = None) -> torch.Tensor:
