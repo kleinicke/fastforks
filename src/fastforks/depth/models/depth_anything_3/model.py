@@ -415,11 +415,11 @@ class _FastBackbone:
     """The DA3 DINOv2 forward for one view in fp16, with the same block maths as upstream.
 
     `dpt_fused` GEMMs with fused epilogues (qkv + bias; proj / fc2 + bias, * LayerScale (fp32), + residual; fc1 + bias +
-    GELU), fastbb flash attention, cached RoPE and position tables; LayerNorm, qk-norm, RoPE and SwiGLU's gate in
-    PyTorch.
+    GELU), fastbb flash attention, cached RoPE and position tables. Measured targets also use fused RoPE and
+    SwiGLU epilogues.
     """
 
-    def __init__(self, br: _Branch, k: DptFused, device: torch.device, *, stream: bool = False) -> None:
+    def __init__(self, br: _Branch, k: DptFused, device: torch.device, *, stream: bool, libs: tuple[str, ...]) -> None:
         vit: Any = br.backbone.pretrained
         if vit.embed_dim // vit.num_heads != HEAD_DIM:
             msg = f"fast DA3 ViT needs head_dim {HEAD_DIM}"
@@ -429,12 +429,16 @@ class _FastBackbone:
         self.gammas = [tuple(g.detach().float().to(device) for g in (b.ls1.gamma, b.ls2.gamma)) for b in vit.blocks]
         for blk in vit.blocks:
             override(blk, _kernel_block)
+        self.rotate = rope_affine.RotateQK(device) if br.cfg.alt >= 0 and "rope_affine" in libs else None
+        self.swiglu = vit_gemm.load(device) if br.cfg.vit == "vitg" and "vit_gemm" in libs else None
+        # Pack fp16 weights exactly once, before the streaming pool snapshots the host blocks.
+        self.vit = vit.half() if stream else vit.to(device, torch.float16)
+        if self.swiglu is not None:
+            for blk in vit.blocks:
+                vit_gemm.pack_swiglu_(blk.mlp.w12)
         if stream:
-            vit.half()
             vit.blocks = StreamedModuleList(vit.blocks, device)
-            self.vit = vit.to(device)
-        else:  # cast per tensor on the way to the device: no float16 host copy of the network
-            self.vit = vit.to(device, torch.float16)
+            vit.to(device)
         self.layers, self.alt = br.cfg.layers, br.cfg.alt
         self.cat = br.cfg.dual
         self._pos: dict[tuple[int, int], torch.Tensor] = {}
@@ -506,13 +510,19 @@ class _FastBackbone:
         if not isinstance(a.q_norm, nn.Identity):
             q, kk = a.q_norm(q), a.k_norm(kk)
         if rope is not None:
-            q, kk = self._rotate(q, *rope), self._rotate(kk, *rope)
+            if self.rotate is None:
+                q, kk = self._rotate(q, *rope), self._rotate(kk, *rope)
+            else:
+                q, kk = self.rotate(q, kk, *rope)
         o = flash_attention(q, kk, v, HEAD_DIM**-0.5, self.flash).view(b, n, c)
         x = k.gemm(o, a.proj.weight, a.proj.bias, scale=g1, res=x)
         y = blk.norm2(x)
         if isinstance(m, Mlp):
             y = k.gemm(y, m.fc1.weight, m.fc1.bias, act=k.gelu)
             return k.gemm(y, m.fc2.weight, m.fc2.bias, scale=g2, res=x, out=x)
+        if self.swiglu is not None:
+            hid = self.swiglu.gemm(y, m.w12.weight, m.w12.bias, swiglu=True)
+            return k.gemm(hid, m.w3.weight, m.w3.bias, scale=g2, res=x, out=x)
         y1, y2 = k.gemm(y, m.w12.weight, m.w12.bias).chunk(2, dim=-1)  # SwiGLU (Giant)
         return k.gemm(F.silu(y1) * y2, m.w3.weight, m.w3.bias, scale=g2, res=x, out=x)
 
@@ -747,11 +757,13 @@ class Kernels(Runner):
         k = load_dpt_fused(ctx.device)
         dpt_resize.load(ctx.device)
         net = _net(ctx, "cpu")  # converted on the CPU: the GPU holds only the fp16 network
+        libs = ctx.card.kernel_libs_on(ctx.device)
         self.parts = []
         for br in [net.main] + ([net.metric] if net.metric is not None else []):
             head = _FusedHead(br, k, ctx.device)
             cam = br.cam_dec.float().to(ctx.device) if br.cam_dec is not None else None
-            self.parts.append((cam, _FastBackbone(br, k, ctx.device, stream=ctx.params.stream), head))
+            backbone = _FastBackbone(br, k, ctx.device, stream=ctx.params.stream, libs=libs)
+            self.parts.append((cam, backbone, head))
 
     @torch.inference_mode()
     def __call__(self, image: torch.Tensor, intrinsics: torch.Tensor | None) -> dict[str, torch.Tensor]:
@@ -775,7 +787,7 @@ from fastforks.depth.models.depth_anything_v2.fused import (  # noqa: E402 - sha
     _linear_1x1,
     _resize,
 )
-from fastforks.kernels import dpt_resize  # noqa: E402
+from fastforks.kernels import dpt_resize, rope_affine, vit_gemm  # noqa: E402
 from fastforks.kernels.dpt_fused import ACT_RELU, DptFused  # noqa: E402
 from fastforks.kernels.dpt_fused import load as load_dpt_fused  # noqa: E402
 from fastforks.kernels.fastbb import Flash64  # noqa: E402

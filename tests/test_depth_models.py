@@ -661,3 +661,18 @@ def test_zoedepth_attract_matches_upstream_attractor(n_attractors, dtype):
         got = _attract(layer, x, b_prev, emb, interpolate=True)[0]
     assert got.dtype == want.dtype
     torch.testing.assert_close(got, want, rtol=1e-5, atol=1e-6)
+
+
+def test_da3_kernel_dependencies_follow_backbone():
+    base = {"fastbb", "dpt_fused", "dpt_resize"}
+    for ref, extra in (
+        ("da3mono-large", set()),
+        ("da3metric-large", set()),
+        ("da3-large-1.1", {"rope_affine"}),
+        ("da3-giant-1.1", {"rope_affine", "vit_gemm"}),
+        ("da3nested-giant-large-1.1", {"rope_affine", "vit_gemm"}),
+    ):
+        card = depth.model_card(ref)
+        assert set(card.cuda_kernel_libs((12, 0), platform="linux")) == base | {"torch_ln"} | extra
+        assert set(card.cuda_kernel_libs((8, 7), platform="linux")) == base
+        assert set(card.cuda_kernel_libs((12, 0), platform="win32")) == base

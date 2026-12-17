@@ -81,3 +81,18 @@ def test_norm_apply_half_swap_matches_torch_chain(n: int, heads: int) -> None:
     assert out is not None
     torch.testing.assert_close(out.float(), ref.float(), atol=0.05, rtol=0.01)
     assert (out != ref).float().mean().item() < 0.02  # rare one-ulp differences only
+
+
+@pytest.mark.parametrize("batch", [1, 3])
+def test_rotate_after_layer_norm(batch: int) -> None:
+    if not torch.cuda.is_available():
+        pytest.skip("no CUDA")
+    rng = torch.Generator(device="cuda").manual_seed(batch)
+    q, k = torch.randn(batch, 37, 2, 16, 64, generator=rng, device="cuda").half().unbind(2)
+    cos, sin = torch.randn(2, 37, 1, 64, generator=rng, device="cuda").half().unbind(0)
+    try:
+        outputs = rope_affine.RotateQK(q.device)(q, k, cos, sin)
+    except KernelUnavailableError as e:
+        pytest.skip(str(e))
+    for out, x in zip(outputs, (q, k), strict=True):
+        assert torch.equal(out, torch.addcmul(x * cos, _swap(x), sin))

@@ -133,9 +133,7 @@ class FastViT:
         self.swiglu = swiglu
         for b in blocks if swiglu is not None else ():
             if isinstance(b.mlp, SwiGLUFFN):
-                w12 = b.mlp.w12
-                w12.weight = nn.Parameter(vit_gemm.swiglu_rows(w12.weight), requires_grad=False)
-                w12.bias = nn.Parameter(vit_gemm.swiglu_rows(w12.bias), requires_grad=False)
+                vit_gemm.pack_swiglu_(b.mlp.w12)
         self._pos: dict[tuple[int, int], torch.Tensor] = {}
         self.fused = fused
         self.gelu = gelu

@@ -50,6 +50,13 @@ def swiglu_rows(t: torch.Tensor) -> torch.Tensor:
     return torch.stack((g, u), 1).flatten(0, 2).contiguous()
 
 
+def pack_swiglu_(linear: torch.nn.Linear) -> None:
+    """Replace gate/up projection rows once before using the SwiGLU epilogue for inference."""
+    linear.weight = torch.nn.Parameter(swiglu_rows(linear.weight), requires_grad=False)
+    if linear.bias is not None:
+        linear.bias = torch.nn.Parameter(swiglu_rows(linear.bias), requires_grad=False)
+
+
 def rope_rows(t: torch.Tensor, width: int) -> torch.Tensor:
     """Packed `[q; k; v]` rows (`[3 width, ...]`) in the order of the `rope` epilogue.
 
