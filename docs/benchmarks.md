@@ -44,8 +44,8 @@ These terms apply to every device:
 
 ## Other devices
 
-- [Apple M1 Pro 16 GB](devices/apple-m1-pro-16gb.md) (mps): 625 models, 2413 rows, measured 2026-11-06 to 2026-12-08.
-- [Apple M1 Pro 16 GB (MLX, fp16)](devices/apple-m1-pro-mlx-16gb.md) (mlx): 625 models, 1925 rows, measured 2026-11-19 to 2026-12-09.
+- [Apple M1 Pro 16 GB](devices/apple-m1-pro-16gb.md) (mps): 632 models, 2434 rows, measured 2026-11-06 to 2026-12-17.
+- [Apple M1 Pro 16 GB (MLX, fp16)](devices/apple-m1-pro-mlx-16gb.md) (mlx): 632 models, 1951 rows, measured 2026-11-19 to 2026-12-17.
 - [NVIDIA L4](devices/l4-22gb.md) (cuda): 577 models, 1154 rows, measured 2026-11-07 to 2026-11-29.
 - [NVIDIA L40S](devices/l40s-44gb.md) (cuda): 577 models, 1154 rows, measured 2026-11-07 to 2026-11-30.
 - [NVIDIA A10](devices/a10-22gb.md) (cuda): 577 models, 1154 rows, measured 2026-11-07 to 2026-11-30.
@@ -247,6 +247,11 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | [`hgnetv2_b5.ssld_stage2_ft_in1k`](models/classification.md#hgnetv2) | – | 18.4 ms · portable fp16 | 9.95 ms · portable fp16 | 1.89 ms · kernels fp16 | 1.32 ms · kernels fp16 | 1.69 ms · kernels fp16 | – | – | – |
 | [`hgnetv2_b6.ssld_stage2_ft_in1k`](models/classification.md#hgnetv2) | – | 30.8 ms · portable fp16 | 21.1 ms · portable fp16 | 2.74 ms · kernels fp16 | 1.95 ms · kernels fp16 | 2.61 ms · kernels fp16 | – | – | – |
 | [`inception_v3.tv_in1k`](models/classification.md#inception_v3) | – | 16.5 ms · portable fp16 | 8.41 ms · kernels fp16 | 1.76 ms · kernels fp16 | 1.31 ms · kernels fp16 | 1.74 ms · kernels fp16 | 2.40 ms · kernels fp16 | 1.26 ms · kernels fp16 | 5.70 ms · kernels fp16 |
+| [`maxvit_base_tf_224.in1k`](models/classification.md#maxvit) | – | 91.3 ms · portable fp16 | 38.9 ms · portable fp16 | – | – | – | – | – | – |
+| [`maxvit_nano_rw_256.sw_in1k`](models/classification.md#maxvit) | – | 20.4 ms · portable fp16 | 10.2 ms · portable fp16 | – | – | – | – | – | – |
+| [`maxvit_rmlp_nano_rw_256.sw_in1k`](models/classification.md#maxvit) | – | 24.3 ms · portable fp16 | 9.56 ms · portable fp16 | – | – | – | – | – | – |
+| [`maxvit_small_tf_224.in1k`](models/classification.md#maxvit) | – | 43.5 ms · portable fp16 | 22.6 ms · portable fp16 | – | – | – | – | – | – |
+| [`maxvit_tiny_tf_224.in1k`](models/classification.md#maxvit) | – | 34.8 ms · portable fp16 | 15.5 ms · portable fp16 | – | – | – | – | – | – |
 | [`mobilenet_v2.tv2_in1k`](models/classification.md#mobilenetv2) | 0.520 ms · kernels fp16 | 6.33 ms · portable fp16 | 2.37 ms · kernels fp16 | 0.695 ms · kernels fp16 | 0.506 ms · kernels fp16 | 0.580 ms · kernels fp16 | 0.768 ms · kernels fp16 | 0.346 ms · kernels fp16 | 6.11 ms · kernels fp16 |
 | [`mobilenet_v3_large.tv2_in1k`](models/classification.md#mobilenetv3) | 0.630 ms · kernels fp16 | 8.23 ms · portable fp16 | 2.53 ms · kernels fp16 | 0.853 ms · kernels fp16 | 0.632 ms · kernels fp16 | 0.777 ms · kernels fp16 | 1.05 ms · kernels fp16 | 0.489 ms · kernels fp16 | 2.38 ms · kernels fp16 |
 | [`mobilenetv1_100.ra4_e3600_r224_in1k`](models/classification.md#mobilenetv1) | – | 4.16 ms · portable fp16 | 3.33 ms · portable fp32 | 0.593 ms · kernels fp16 | 0.413 ms · kernels fp16 | 0.448 ms · kernels fp16 | 0.574 ms · kernels fp16 | 0.253 ms · kernels fp16 | 2.02 ms · kernels fp16 |
@@ -496,6 +501,8 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 
 | model | RTX 5060 Ti 16 GB | Apple M1 Pro 16 GB | Apple M1 Pro 16 GB (MLX, fp16) | NVIDIA L4 | NVIDIA L40S | NVIDIA A10 | NVIDIA A100-SXM4-40GB | NVIDIA RTX PRO 6000 | Jetson Orin Nano Super 8 GB |
 |---|---|---|---|---|---|---|---|---|---|
+| [`bioclip`](models/features.md#bioclip) | – | 16.6 ms · portable fp16 | 15.1 ms · portable fp16 | – | – | – | – | – | – |
+| [`bioclip-2`](models/features.md#bioclip) | – | 63.4 ms · portable fp16 | 58.7 ms · portable fp16 | – | – | – | – | – | – |
 | [`c-radio-v3-b`](models/features.md#c_radio) | – | 18.5 ms · portable fp16 | 14.6 ms · portable fp16 | 1.83 ms · kernels fp16 | 1.14 ms · kernels fp16 | 1.57 ms · kernels fp16 | – | – | 8.48 ms · kernels fp16 |
 | [`c-radio-v3-g`](models/features.md#c_radio) | – | 155 ms · portable fp16 | 160 ms · portable fp16 | 17.4 ms · portable fp16 | 5.56 ms · kernels fp16 | 13.0 ms · kernels fp16 | – | – | – |
 | [`c-radio-v3-h`](models/features.md#c_radio) | – | 85.2 ms · portable fp16 | 88.0 ms · portable fp16 | 13.2 ms · portable fp16 | 3.62 ms · kernels fp16 | 8.80 ms · kernels fp16 | – | – | – |

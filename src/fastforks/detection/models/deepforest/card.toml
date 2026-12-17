@@ -1,0 +1,84 @@
+schema = 2
+name = "DeepForest (tree crowns / birds)"
+summary = "DeepForest (Weinstein et al., weecology): torchvision's RetinaNet with a ResNet-50 FPN backbone (one class, 9 anchors per cell over P3 .. P7, focal-loss classification head) that detects individual tree crowns, or birds, as boxes in airborne RGB imagery. The tree model was pretrained on millions of LiDAR-derived pseudo-labels on NEON imagery and fine-tuned on hand annotations; the bird model was trained on 250,000 annotations from 13 projects. The image is resized to a shortest edge of 800 (longest edge capped at 1333) and normalised with the ImageNet mean and std, as torchvision's `GeneralizedRCNNTransform`; class-wise NMS at an IoU of 0.05. Written from the reference (no deepforest dependency). The portable `module()` is the whole dense network (class logits and box deltas of all anchors, before decoding and NMS)."
+tier = "experimental"
+outputs = ["boxes", "scores", "labels"]
+limitations = [
+  "Aerial top-down RGB imagery only (tree crowns at about 10 cm per pixel, birds in colony surveys); ground-level photographs are out of domain.",
+  "One window: DeepForest's `predict_tile` cuts a large raster into overlapping 400 px windows, this call runs the whole image, so tile a large raster yourself.",
+  "Boxes are clipped to the resized image and then scaled to the input size (no second clip), as upstream.",
+  "The reference's score threshold is 0.1 and its NMS IoU 0.05 (package `config.yaml`), so overlapping crowns are suppressed strongly.",
+  "The backbone initialisation (torchvision's COCO RetinaNet in the code, ImageNet in the 2019 paper) is not stated on the model cards, so both datasets are listed.",
+]
+
+[upstream]
+repo = "https://github.com/weecology/DeepForest"
+commit = "9c063ecd712b43cd78f56f1e96528fc2a9db14b4"  # src/deepforest/models/retinanet.py `RetinaNetHub`, main.py `predict_image`, datasets/prediction.py; torchvision's `retinanet_resnet50_fpn` network and `GeneralizedRCNNTransform`
+
+[licence]
+code = "MIT"  # LICENSE
+weights = "MIT"  # Hugging Face model cards (weecology/deepforest-tree, weecology/deepforest-bird): license: mit
+files = ["LICENSE"]
+training_data = ["neon-aop", "neon-tree-evaluation", "coco", "imagenet-1k"]
+training_note = "tree: LiDAR-derived pseudo-labels on NEON AOP RGB imagery, then hand annotations (Weinstein et al. 2019, 2020); the backbone initialisation is not documented (see limitations)"
+evidence = "https://github.com/weecology/DeepForest/blob/9c063ecd712b43cd78f56f1e96528fc2a9db14b4/LICENSE (MIT); https://huggingface.co/weecology/deepforest-tree/blob/cc21436bc5d572dde8ff5f93c1e71a32f563cace/README.md (license: mit); https://huggingface.co/weecology/deepforest-bird/blob/bf68705a43f85cdf82148448467b68d60cf1ae80/README.md (license: mit)"
+
+[io]
+input = "imagenet"  # the runner resizes (bilinear, shortest edge min_size), normalises and pads itself
+
+[params]
+num_classes = 1
+min_size = 800  # torchvision GeneralizedRCNNTransform default
+max_size = 1333
+topk_candidates = 1000  # package config `topk_candidates`: candidates per level before NMS
+nms_iou = 0.05  # package config `nms_thresh`
+
+[options]
+score_threshold = { default = 0.1, min = 0.0, max = 1.0 }  # package config `score_thresh`
+max_detections = { default = 300, min = 1 }  # package config `detections_per_img`
+
+[modes.portable]
+cuda_dtype = "float16"  # the network; anchors, scores, box decoding and NMS stay float32
+mps_dtypes = ["float32"]
+
+[modes.kernels]
+status = "none"
+reason = "not built: portable only so far (no kernels backend was written or measured for the RetinaNet ResNet-50 FPN)"
+
+[output]
+label_set = "tree-1"
+
+[[papers]]
+title = "Individual Tree-Crown Detection in RGB Imagery Using Semi-Supervised Deep Learning Neural Networks"
+url = "https://www.mdpi.com/2072-4292/11/11/1309"
+date = "2019-06-03"
+venue = "Remote Sensing 2019"
+variants = ["deepforest-tree"]
+
+[[papers]]
+title = "DeepForest: A Python package for RGB deep learning tree crown delineation"
+url = "https://doi.org/10.1111/2041-210X.13472"
+date = "2020-11-03"
+venue = "Methods in Ecology and Evolution 2020"
+variants = ["deepforest-tree"]
+
+[[papers]]
+title = "A general deep learning model for bird detection in high resolution airborne imagery"
+url = "https://doi.org/10.1002/eap.2694"
+date = "2022-08-01"
+venue = "Ecological Applications 2022"
+variants = ["deepforest-bird"]
+
+[[variants]]
+id = "deepforest-tree"  # tree crowns in NEON-style RGB imagery
+revision = 1
+params = {}
+weights = [{ name = "deepforest-tree.safetensors", size = 129049980, sha256 = "d37a7af0b5ba2754282a80d41b4c7b66e8c7149234df5bf3f41bdaf57d329fc8", url = "https://huggingface.co/weecology/deepforest-tree/resolve/cc21436bc5d572dde8ff5f93c1e71a32f563cace/model.safetensors" }]
+
+[[variants]]
+id = "deepforest-bird"  # birds in airborne imagery of colonies
+revision = 1
+params = {}
+output = { label_set = "bird-1" }
+licence = { training_data = ["bird-detector", "coco", "imagenet-1k"], training_note = "250,000 bird annotations from 13 projects (Weinstein et al. 2022); the backbone initialisation is not documented (see limitations)" }
+weights = [{ name = "deepforest-bird.safetensors", size = 129049980, sha256 = "2cff5f208261a9bb5b2dea85b9e6b15163742a64145fa9a10d273be1b4db083a", url = "https://huggingface.co/weecology/deepforest-bird/resolve/bf68705a43f85cdf82148448467b68d60cf1ae80/model.safetensors" }]

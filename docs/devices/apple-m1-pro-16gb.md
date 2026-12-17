@@ -39,8 +39,8 @@ there on MPS). The spring variants are faster by design: they halve the input fi
 | hardware | 16-core GPU |
 | software | macOS 27, torch 2.14 |
 | torch (rows) | 2.14.1 |
-| measured | 2026-11-06 to 2026-12-08 |
-| rows | 2413 in `docs/data/speed/apple-m1-pro-16gb.jsonl` |
+| measured | 2026-11-06 to 2026-12-17 |
+| rows | 2434 in `docs/data/speed/apple-m1-pro-16gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -265,6 +265,11 @@ Note: the original needs flex_gemm, a CUDA-only extension.
 | [`hgnetv2_b5.ssld_stage2_ft_in1k`](../models/classification.md#hgnetv2) | 32.8 | 19.8 | 18.4 | unsupported | unsupported | 948 | 1898 |
 | [`hgnetv2_b6.ssld_stage2_ft_in1k`](../models/classification.md#hgnetv2) | 52.5 | 34.4 | 30.8 | unsupported | unsupported | 2269 | 2040 |
 | [`inception_v3.tv_in1k`](../models/classification.md#inception_v3) | 27.7 | 17.4 | 16.5 | – | unsupported | 730 | 780 |
+| [`maxvit_base_tf_224.in1k`](../models/classification.md#maxvit) | – | 105 | 91.3 | – | unsupported | – | 1424 |
+| [`maxvit_nano_rw_256.sw_in1k`](../models/classification.md#maxvit) | – | 27.2 | 20.4 | – | unsupported | – | 552 |
+| [`maxvit_rmlp_nano_rw_256.sw_in1k`](../models/classification.md#maxvit) | – | 25.8 | 24.3 | – | unsupported | – | 552 |
+| [`maxvit_small_tf_224.in1k`](../models/classification.md#maxvit) | – | 54.0 | 43.5 | – | unsupported | – | 1065 |
+| [`maxvit_tiny_tf_224.in1k`](../models/classification.md#maxvit) | – | 40.2 | 34.8 | – | unsupported | – | 691 |
 | [`mobilenet_v2.tv2_in1k`](../models/classification.md#mobilenetv2) | 12.4 | 6.43 | 6.33 | – | unsupported | 396 | 467 |
 | [`mobilenet_v3_large.tv2_in1k`](../models/classification.md#mobilenetv3) | 13.4 | 8.56 | 8.23 | – | unsupported | 440 | 514 |
 | [`mobilenetv1_100.ra4_e3600_r224_in1k`](../models/classification.md#mobilenetv1) | 8.11 | 5.28 | 4.16 | – | unsupported | 446 | 461 |
@@ -671,6 +676,8 @@ Note: no Metal kernels for this family (card mps_kernels).
 
 | model | time (ms): original fp32 | portable fp32 | portable fp16 | kernels fp16 | kernels speed-up: vs original | vs portable | peak memory (MiB, process footprint, fastest dtype): original | portable | kernels |
 |---|---|---|---|---|---|---|---|---|---|
+| [`bioclip`](../models/features.md#bioclip) | – | 19.5 | 16.6 | unsupported | – | – | – | 1184 | – |
+| [`bioclip-2`](../models/features.md#bioclip) | – | 64.7 | 63.4 | unsupported | – | – | – | 3285 | – |
 | [`c-radio-v3-b`](../models/features.md#c_radio) | 21.7 | 19.9 | 18.5 | unsupported | – | – | 1841 | 1908 | – |
 | [`c-radio-v3-g`](../models/features.md#c_radio) | 297 | 196 | 155 | unsupported | – | – | 5681 | 7659 | – |
 | [`c-radio-v3-h`](../models/features.md#c_radio) | 121 | 102 | 85.2 | unsupported | – | – | 3596 | 4639 | – |

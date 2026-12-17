@@ -32,6 +32,7 @@ CLASSES: dict[str, CodeClass] = {
             "CC0-1.0",
             "CC-BY-4.0",
             "ODC-By-1.0",
+            "CDLA-Permissive-2.0",  # permissive data licence (PubTables-1M, FinTabNet.c)
             "Unlicense",
             "WTFPL",
         ),

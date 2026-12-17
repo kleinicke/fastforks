@@ -1,0 +1,23 @@
+# Golden outputs of this family (tests/synth.py pair, files in $FASTFORKS_GOLDEN_PATH), written by
+# tools/golden/<family>.py from `upstream` (+ `patch` from tools/golden/patches/). [tolerance]: max |diff| on CPU
+# float32 (`cpu_atol`), and on GPU the main output's mean |diff| and 99th percentile (disparity: px; divided by the
+# reference's median |value| if `relative = true`). [validated]: kernel builds (`lib@build:target`) a GPU golden run
+# passed with (`pytest -m gpu --record`). Not shipped in wheels.
+
+[tolerance]
+cpu_atol = 0.002
+gpu_mean = 1.0
+gpu_p99 = 2.0
+relative = false
+
+[refs."deepforest-bird@1"]
+sha256 = "5d7f8f77b7db464517fc728b89a103bdca69b95032ac69688a5f82a60aa7855e"
+upstream = "https://github.com/weecology/DeepForest@9c063ecd712b43cd78f56f1e96528fc2a9db14b4"
+settings = "CPU float32, torchvision RetinaNet as RetinaNetHub (config.yaml: NMS 0.05, detections 300), DeepForest data/AWPE Pigeon Lake 2020 DJI_0005.JPG (sha256 c072df1a9756) as RGB / 255, score threshold 0.195, torch 2.14.1"
+options = [["score_threshold", 0.195]]
+
+[refs."deepforest-tree@1"]
+sha256 = "ad4550cbc06f59a7f0a9e75a504d39ace9aae70c4c40543cda708cd89b52cb05"
+upstream = "https://github.com/weecology/DeepForest@9c063ecd712b43cd78f56f1e96528fc2a9db14b4"
+settings = "CPU float32, torchvision RetinaNet as RetinaNetHub (config.yaml: NMS 0.05, detections 300), DeepForest data/OSBS_029.png (sha256 d9477c6a00e4) as RGB / 255, score threshold 0.437, torch 2.14.1"
+options = [["score_threshold", 0.437]]
