@@ -10,8 +10,8 @@ import torch
 from fastforks import interpolation
 from fastforks._core import registry
 from fastforks._core.bench import synthetic_pair
-from fastforks.interpolation.models.film.model import _interpolate, _taps, _warp
-from fastforks.interpolation.models.film.net import Interpolator
+from fastforks.interpolation.models.film.model import _flow_pyramid, _Flows, _interpolate, _taps, _warp
+from fastforks.interpolation.models.film.net import Interpolator, util
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -52,6 +52,20 @@ def test_forward_matches_upstream(net: Interpolator, t: float) -> None:
         want = net(a, b, torch.full((1, 1), t))
         got = _interpolate(net, a, b, torch.full((1, 1, 1, 1), t))
     torch.testing.assert_close(got, want, rtol=0, atol=1e-5)
+
+
+def test_flow_pyramid_matches_upstream_in_both_directions(net: Interpolator) -> None:
+    torch.manual_seed(7)
+    a, b = torch.rand(2, 2, 3, 64, 128).unbind()
+    with torch.inference_mode():
+        want = net.debug_forward(a, b, torch.full((2, 1), 0.3))
+        features = net.extract(util.build_image_pyramid(torch.cat((a, b)), net.pyramid_levels))
+        got = _flow_pyramid(_Flows(net.predict_flow), features)
+    assert len(got) == net.pyramid_levels
+    for direction, start in (("forward", 0), ("backward", 2)):
+        expected = want[f"{direction}_flow_pyramid"]
+        for level, flow in enumerate(expected):
+            torch.testing.assert_close(got[level][start : start + 2], flow, rtol=0, atol=1e-5)
 
 
 def test_odd_size_is_padded_and_exports(tmp_path: Path) -> None:

@@ -29,7 +29,7 @@ from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 
 from .net import Interpolator, util
-from .net.util import build_image_pyramid, flow_pyramid_synthesis
+from .net.util import build_image_pyramid
 from .params import Params
 
 if TYPE_CHECKING:
@@ -354,15 +354,16 @@ def _predict_rows(head: _Head, f: torch.Tensor, flow: torch.Tensor) -> torch.Ten
     return result
 
 
-def _residual_flows(flows: _Flows, feats: list[torch.Tensor], *, fused: bool = False) -> list[torch.Tensor]:
-    """`PyramidFlowEstimator.forward` of both directions at once: the residual flow pyramid (float32), fine to coarse.
+def _flow_pyramid(flows: _Flows, feats: list[torch.Tensor], *, fused: bool = False) -> list[torch.Tensor]:
+    """Cumulative flow in both directions (float32), fine to coarse.
 
     `feats`: both frames' features `[2B, C, H, W]`; rows `[:B]` give the flow of frame 1 to 2, `[B:]` of 2 to 1. The
-    features of the other frame are warped by gathering its rows (no swapped copy).
+    features of the other frame are warped by gathering its rows (no swapped copy). Each predictor needs the
+    accumulated flow from the previous level, so keep it for fusion instead of synthesizing the pyramid again.
     """
     b2 = feats[0].shape[0]
     v = _predict(flows.shared, feats[-1], torch.cat((feats[-1][b2 // 2 :], feats[-1][: b2 // 2])), None)
-    residuals = [v]
+    pyramid = [v]
     heads: list[_Head] = list(flows.own)  # ty: ignore[invalid-assignment] - a ModuleList of them
     steps = [(i, flows.shared) for i in range(len(feats) - 2, len(heads) - 1, -1)]
     steps += [(len(heads) - 1 - k, h) for k, h in enumerate(heads)]
@@ -372,9 +373,10 @@ def _residual_flows(flows: _Flows, feats: list[torch.Tensor], *, fused: bool = F
             r = _predict_rows(head, feats[i], v)
         else:
             r = _predict(head, feats[i], feats[i], _warper(v, feats[i].dtype, other=True, fused=fused))
-        residuals.insert(0, r)
-        v = r + v
-    return residuals
+        v.add_(r)
+        del r
+        pyramid.insert(0, v)
+    return pyramid
 
 
 def _cascade(extract: FeatureExtractor, images: list[torch.Tensor]) -> list[torch.Tensor]:
@@ -410,9 +412,9 @@ def _interpolate(
     images = build_image_pyramid(torch.cat((image1, image2)).to(dtype, memory_format=fmt), net.pyramid_levels)
     feats = _cascade(net.extract, images)
     release(feats[0])  # MPS: each stage has its own buffer sizes, and the cache of the last one counts (see `release`)
-    flows = flow_pyramid_synthesis(_residual_flows(predict, feats, fused=fused))[: net.fusion_pyramid_levels]
+    flows = _flow_pyramid(predict, feats, fused=fused)[: net.fusion_pyramid_levels]
     release(feats[0])
-    if fused and feats[0].numel() * feats[0].element_size() > 2 * _WARP_TILE_BYTES:
+    if fused:
         return fuse.forward_from_flows(images, feats, flows, t).float()
     # rows [:b]: frame 1 -> 2 (upstream's forward flow, scaled by 1 - t), [b:]: 2 -> 1 (backward, by t); frame 1 is
     # read with the backward flow and frame 2 with the forward one: sample n reads with the flow of row (n + b) % 2b
@@ -424,7 +426,7 @@ def _interpolate(
     for flow, pad in zip(flows, fuse.pads, strict=False):
         f = flow * scale
         f = torch.cat((f[b:], f[:b]))
-        warp = _warper(f, dtype, other=False, fused=fused)
+        warp = _warper(f, dtype, other=False, fused=False)
         wi, wf = warp(images.pop()), warp(feats.pop())
         fl = f.to(dtype).permute(0, 2, 3, 1)
         zeros = fl.new_zeros(()).expand(b, *fl.shape[1:3], pad)
@@ -536,7 +538,7 @@ def _conv_act(conv: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
 
 def _seq_act(seq: torch.nn.Sequential, x: torch.Tensor) -> torch.Tensor:
     """`util.Conv2d.forward` (odd kernel, LeakyReLU) through `_conv_act`."""
-    return _conv_act(seq[0], x)
+    return _conv_act(cast("torch.nn.Conv2d", seq[0]), x)
 
 
 # a graph replaces the eager launches while the host is slower than the GPU; RTX 5060 Ti, Windows, ms per frame
