@@ -1023,3 +1023,17 @@ licence = "Apache-2.0"
 source = "5548f844c928c4b6f411fa8cbcc2bfa8dbbba437cb1d513975519f93c2a9ed21"
 keep = ["model.text_backbone.", "model.text_projection.", "bbox_embed."]
 file = { "grounding-dino-base-fp16.safetensors" = "a96a96a249aec97ea5f07a8baf3e4f8c4205b80a170f66f85931def79ff1c26e" }
+
+[mm-grounding-dino-tiny-fp16]
+revision = "5cde86066c1dab8bb4cfee9d132f19117cd1486e"
+licence = "Apache-2.0"
+source = "ad9d9f5f8a94f1bb1ca1969e52e47ce31e97875f80ee07740c74e341839b8755"
+keep = ["model.text_backbone.", "model.text_projection.", "bbox_embed."]
+file = { "mm-grounding-dino-tiny-fp16.safetensors" = "9b186ec5b3f3a3d762d6e082c0d1ae703a8a42906dbc3c091ba773c6d7ef9579" }
+
+[mm-grounding-dino-base-fp16]
+revision = "3f741963f94761006e6e461afbccbbdbf08d8761"
+licence = "Apache-2.0"
+source = "c0b2e1d6ba3ff6c5f2737d22830157ab9859b23db6cb84e513ec3b1da66f5d8d"
+keep = ["model.text_backbone.", "model.text_projection.", "bbox_embed."]
+file = { "mm-grounding-dino-base-fp16.safetensors" = "820085b7dcf1c1155a28e55630543c2098213b6730df0f66c103a3de6a1b6561" }
