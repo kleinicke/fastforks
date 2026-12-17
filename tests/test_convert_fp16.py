@@ -103,3 +103,51 @@ def test_folded_checkpoint_has_stable_conversion_hash(tmp_path):
         assert torch.equal(load_file(folded)["bn.bias"], bias)
         hashes.append(convert(folded, tmp_path / f"half{i}.safetensors")["out_sha256"])
     assert hashes[0] == hashes[1]
+
+
+def test_trial_preserves_companions_and_order(tmp_path, monkeypatch):
+    from pathlib import Path  # noqa: PLC0415
+
+    from fastforks._core import registry  # noqa: PLC0415
+    from fp16_autokeep import weight_file  # noqa: PLC0415
+    from fp16_identity import trial_weights  # noqa: PLC0415
+
+    ref = "bioclip-2-text"
+    _, variant = registry.resolve_any(ref)
+    files = [tmp_path / w.name for w in variant.weights]
+    for i, path in enumerate(files):
+        path.write_bytes(bytes([i]))
+    monkeypatch.setattr(registry, "weights", lambda *_: files.copy())
+    candidate = tmp_path / "candidate.safetensors"
+    candidate.write_bytes(b"trial")
+    assert weight_file(ref) == files[1]
+    with trial_weights(ref, candidate) as opts:
+        root = Path(opts["weights"])
+        assert [(root / f.name).read_bytes() for f in files] == [b"\x00", b"trial", b"\x02", b"\x03"]
+    assert not root.exists()
+    assert files[1].read_bytes() == b"\x01"
+
+
+def test_trial_rejects_multiple_checkpoints_and_unknown_companions():
+    import pytest  # noqa: PLC0415
+
+    from fp16_identity import checkpoint_index  # noqa: PLC0415
+
+    assert checkpoint_index(["model.pth"]) == 0
+    for extra in ("more.safetensors", "head.pth", "metadata.bin"):
+        with pytest.raises(ValueError, match="expected one"):
+            checkpoint_index(["model.safetensors", extra])
+
+
+def test_fp16_baseline_forces_the_original_and_restores_selection(monkeypatch):
+    from fastforks._core import registry  # noqa: PLC0415
+    from fp16_identity import trial_weights  # noqa: PLC0415
+
+    card, variant = registry.resolve_any("bioclip-2-text")
+    seen = []
+    monkeypatch.setattr(registry, "weights", lambda *_args, **kwargs: seen.append(kwargs))
+    with trial_weights("stub", None) as opts:
+        assert opts == {}
+        registry.weights(card, variant, half=True, allow_download=False)
+    registry.weights(card, variant, half=True)
+    assert seen == [{"half": False, "allow_download": False}, {"half": True}]

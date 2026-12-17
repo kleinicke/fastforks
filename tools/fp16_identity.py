@@ -14,15 +14,22 @@ identical in every mode of its card must not serve the copy (`FileSpec.fp16`): t
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import json
 import re
+import shutil
 import sys
+import tempfile
 import types
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+from unittest.mock import patch
 
 import torch
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator, Sequence
 
 _LEAF = (
     str,
@@ -165,6 +172,62 @@ def keep_prefixes(paths: list[str]) -> list[str]:
     return sorted(out)
 
 
+def checkpoint_index(names: Sequence[str]) -> int:
+    """Select a single checkpoint. A multi-file card can also contain pinned configs and tokenizer text."""
+    if len(names) == 1:
+        return 0
+    candidates = [i for i, name in enumerate(names) if not name.endswith((".json", ".txt"))]
+    if len(candidates) != 1 or not names[candidates[0]].endswith(".safetensors"):
+        msg = f"expected one safetensors checkpoint and only .json or .txt companions, got {names}"
+        raise ValueError(msg)
+    return candidates[0]
+
+
+@contextlib.contextmanager
+def original_weights() -> Iterator[None]:
+    """Force the CLI or test baseline to use the original even if the FP16 copy is already cached.
+
+    Keep the normal card loader active, including lazily loaded projections that a user override can bypass.
+    """
+    from fastforks._core import registry  # noqa: PLC0415
+
+    weights = registry.weights
+
+    def originals(*args: Any, **kwargs: Any) -> list[Path]:  # noqa: ANN401 - forward all registry options
+        return weights(*args, **{**kwargs, "half": False})
+
+    with patch.object(registry, "weights", originals):
+        yield
+
+
+@contextlib.contextmanager
+def trial_weights(ref: str, weights: Path | None) -> Iterator[dict[str, str]]:
+    """Expose the trial checkpoint beside the original verified config and tokenizer through load(weights=...)."""
+    from fastforks._core import registry  # noqa: PLC0415
+
+    if weights is None:
+        with original_weights():
+            yield {}
+        return
+    card, variant = registry.resolve_any(ref)
+    if len(variant.weights) == 1 or weights.is_dir():
+        yield {"weights": str(weights)}
+        return
+    names = [s.name for s in variant.weights]
+    index = checkpoint_index(names)
+    sources = registry.weights(card, variant)
+    sources[index] = weights
+    with tempfile.TemporaryDirectory() as tmp:
+        for name, src in zip(names, sources, strict=True):
+            target = Path(tmp) / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                target.symlink_to(src.resolve())
+            except OSError:  # Windows accounts without symlink privileges
+                shutil.copyfile(src, target)
+        yield {"weights": tmp}
+
+
 def check(ref: str, fp16: Path, mode: str, fp32: Path | None = None) -> dict[str, Any]:
     """Load `ref` in `mode` from the float32 file (`fp32`: the card's) and from `fp16`; compare the runners."""
     import fastforks  # noqa: PLC0415
@@ -172,14 +235,15 @@ def check(ref: str, fp16: Path, mode: str, fp32: Path | None = None) -> dict[str
     dtypes: list[str] = []
 
     def tensors(weights: Path | None) -> dict[str, torch.Tensor]:
-        model = fastforks.load(ref, mode=mode, device="cuda", **({"weights": str(weights)} if weights else {}))
-        try:
-            materialize(model)
-            dtypes.append(model._runner.ctx.dtype)  # noqa: SLF001
-            return final_tensors(model)
-        finally:
-            del model
-            torch.cuda.empty_cache()
+        with trial_weights(ref, weights) as opts:
+            model = fastforks.load(ref, mode=mode, device="cuda", **opts)
+            try:
+                materialize(model)
+                dtypes.append(model._runner.ctx.dtype)  # noqa: SLF001
+                return final_tensors(model)
+            finally:
+                del model
+                torch.cuda.empty_cache()
 
     a = tensors(fp32)
     b = tensors(fp16)

@@ -11,6 +11,9 @@ prefixes of the differing tensors to `--keep`, and repeat until all modes are id
 `convert_fp16.py OUT --keep PREFIX ...` makes. Prints / appends one JSON row: the keep list, sizes, the saving and
 whether the result is bit-identical (`identical`), or why not.
 
+For a single safetensors checkpoint with JSON or text companions, only the checkpoint is converted. Each trial
+uses the original configuration and vocabulary files. Multiple checkpoints are rejected before conversion.
+
 `--fold` first pre-folds the BatchNorms the runner folds through `fastforks.shared.bn_fold` in every mode: it
 records those folds while loading the float32 file (`bn_fold._record`), finds their tensors in the file by value,
 writes `OUT_DIR/REF-folded.safetensors` (float32: the folded conv weights and biases, without the BatchNorms, metadata
@@ -137,13 +140,14 @@ def digests(ref: str, mode: str, weights: Path | None, *, folded: bool = False) 
 def _digests(ref: str, mode: str, weights: Path | None) -> dict:
     import fastforks  # noqa: PLC0415
 
-    model = fastforks.load(ref, mode=mode, device="cuda", **({"weights": str(weights)} if weights else {}))
-    try:
-        fi.materialize(model)
-        return fi.final_tensors(model, digest=True)
-    finally:
-        del model
-        torch.cuda.empty_cache()
+    with fi.trial_weights(ref, weights) as opts:
+        model = fastforks.load(ref, mode=mode, device="cuda", **opts)
+        try:
+            fi.materialize(model)
+            return fi.final_tensors(model, digest=True)
+        finally:
+            del model
+            torch.cuda.empty_cache()
 
 
 def _hash(t: torch.Tensor) -> str:
@@ -161,7 +165,8 @@ def _folds(ref: str, mode: str, src: Path) -> dict:
 
     bn_fold._record = []  # noqa: SLF001 - the recorder of this tool
     try:
-        fastforks.load(ref, mode=mode, device="cuda", weights=str(src))
+        with fi.trial_weights(ref, src) as opts:
+            fastforks.load(ref, mode=mode, device="cuda", **opts)
     finally:
         records, bn_fold._record = bn_fold._record, None  # noqa: SLF001
     return match_folds(records, load_file(src))
@@ -386,13 +391,9 @@ def smaller(folded: dict, plain: dict, out: Path, alt: Path) -> dict:
 def weight_file(ref: str) -> Path:
     from fastforks._core import registry  # noqa: PLC0415
 
-    for task in registry.TASKS:
-        for card, v in registry.cards(task).values():
-            if v.ref in (ref, f"{ref}@{v.revision}"):
-                (path,) = registry.weights(card, v)
-                return path
-    msg = f"no model {ref!r}"
-    raise SystemExit(msg)
+    card, variant = registry.resolve_any(ref)
+    index = fi.checkpoint_index([s.name for s in variant.weights])
+    return registry.weights(card, variant)[index]
 
 
 def main() -> None:

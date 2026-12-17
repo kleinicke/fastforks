@@ -20,7 +20,7 @@ import test_golden as tg
 from fastforks._core import registry
 from fastforks._core.files import locate
 from fastforks._core.registry import WEIGHTS_PATH_ENV
-from fp16_identity import compare, final_tensors, materialize  # tools/, on the test path
+from fp16_identity import checkpoint_index, compare, final_tensors, materialize, original_weights
 
 WIRED = sorted(
     (v.ref, card.family, task)
@@ -70,18 +70,30 @@ def test_float16_copy_is_bit_identical(ref, family, task, mode, tmp_path, monkey
     if mode not in card.modes:
         pytest.skip(f"{ref} has no {mode}")
     want = tg.golden(ref)
-    a_tensors, a_out = _loaded(ref, mode, want)  # float32 file(s) (the search path / cache as configured)
+    with original_weights():
+        a_tensors, a_out = _loaded(ref, mode, want)
     variant = next(v for _, v in registry.cards(task).values() if v.ref == ref)
     only16 = tmp_path / "only16"
     only16.mkdir()
-    for spec in variant.weights:
-        assert spec.fp16 is not None, f"{ref}: {spec.name} has no fp16 copy (all of a variant's files are wired)"
-        shutil.copyfile(locate(spec.fp16, group=family, env_var=WEIGHTS_PATH_ENV), only16 / spec.fp16.name)
+    index = checkpoint_index([s.name for s in variant.weights])
+    assert variant.weights[index].fp16 is not None, f"{ref}: no converted checkpoint"
+    expected = []
+    for i, spec in enumerate(variant.weights):
+        if i != index:
+            assert spec.fp16 is None, f"{ref}: auxiliary file {spec.name} must be unchanged"
+        selected = spec.fp16 or spec
+        dest = only16 / selected.name
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(locate(selected, group=family, env_var=WEIGHTS_PATH_ENV), dest)
+        expected.append(dest.name)
     monkeypatch.setenv(WEIGHTS_PATH_ENV, str(only16))
     monkeypatch.setenv("FASTFORKS_CACHE", str(tmp_path / "empty-cache"))
+    monkeypatch.delenv("FASTFORKS_READ_CACHES", raising=False)
+    monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path / "empty-hub"))
+    monkeypatch.setenv("TORCH_HOME", str(tmp_path / "empty-torch"))
     monkeypatch.setenv("FASTFORKS_OFFLINE", "1")  # the float32 file is nowhere: only the copy can serve
     served = [p.name for p in registry.weights(card, variant, half=True, allow_download=False)]
-    assert served == [s.fp16.name for s in variant.weights], f"{ref}: the float16 copy is not what serves ({served})"
+    assert served == expected, f"{ref}: the float16 copy is not what serves ({served})"
     b_tensors, b_out = _loaded(ref, mode, want)
     result = compare(a_tensors, b_tensors)
     assert result["identical"], f"{ref} {mode}: {result['differences']} tensors differ, e.g. {result['first']}"
