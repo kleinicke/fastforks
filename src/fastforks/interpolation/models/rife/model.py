@@ -167,14 +167,16 @@ def _interpolate(  # noqa: PLR0913 - upstream's forward, one loop over the block
             inp[:, c : c + 1].fill_(timestep)
         if tmp is not None and flow is not None:  # mask and features of the last block, its flow (block scale units)
             inp[:, c + 1 : c + extra - 3].copy_(_pool(_upsampled(tmp[:, 4:], s, up_grid, (h, w)), s))
-            inp[:, c + extra - 3 :].copy_(_pool(_at_points(flow, s), s).div_(s))
+            # At full resolution the pooled tensor aliases flow. Skip the in-place division by one.
+            inp[:, c + extra - 3 :].copy_(flow if s == 1 else _pool(_at_points(flow, s), s).div_(s))
         # Release the full-resolution inputs once the strided stem has consumed them.
         block_input = block.conv0(inp.contiguous(memory_format=torch.channels_last) if channels_last else inp)
         del inp
         block_input = block.convblock(block_input)
         tmp = block.lastconv(block_input)
         del block_input
-        up = tmp[:, :4].float()
+        # The final add into float32 flow promotes its other operand. Avoid a full-frame float32 copy.
+        up = tmp[:, :4] if s == 1 and flow is not None else tmp[:, :4].float()
         if s > 1:
             up = F.interpolate(up, scale_factor=s, mode="bilinear", align_corners=False)
         flow = (up * s).contiguous() if flow is None else flow.add_(up, alpha=s)
@@ -328,7 +330,7 @@ def _parity_fits(m: torch.nn.ConvTranspose2d) -> bool:
 
 def _parity_conv(m: torch.nn.ConvTranspose2d, x: torch.Tensor) -> tuple[torch.Tensor, int, int, int, int]:
     """The 2x2 parity conv (`parity_weight`) of the stride-2 4x4 transposed conv `m`: `z` and its N, K, H, W."""
-    z = cudnn_hacc.conv_half_acc(x.half(), m.parity, None, (1, 1), (1, 1))
+    z = cudnn_hacc.conv_half_acc(x.half(), cast("torch.Tensor", m.parity), None, (1, 1), (1, 1))
     n, k4, h1, w1 = z.shape
     if z.stride(1) != 1:
         msg = "Expected a channels-last parity conv output"
@@ -374,6 +376,7 @@ def _fold_res_convs(net: torch.nn.Module) -> None:
             beta = m.beta.data.view(-1)
             m.conv.weight.data.mul_(beta.view(-1, 1, 1, 1))
             m.conv.bias.data.mul_(beta)  # ty: ignore[unresolved-attribute]
+            beta.fill_(1)  # a saved state dict already includes the scale, even when reloaded into a fresh ResConv
             override(m, _res_conv)
 
 
