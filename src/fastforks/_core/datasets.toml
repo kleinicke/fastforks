@@ -550,3 +550,15 @@ name = "Objaverse (Deitke et al. 2023): ~800K 3D objects from Sketchfab, rendere
 licence = "ODC-By-1.0"  # the collection; each object keeps its own Creative Commons licence (mostly CC-BY, some NC)
 commercial = "unclear"
 url = "https://objaverse.allenai.org"
+
+[tree-of-life-10m]
+name = "TreeOfLife-10M (iNat21, BIOSCAN-1M and Encyclopedia of Life images with their taxonomic names)"
+licence = "CC0-1.0"  # the compilation; each image keeps its own licence, from CC0 to CC BY-NC-SA (all BIOSCAN-1M: CC BY-NC-SA 4.0)
+commercial = "unclear"
+url = "https://huggingface.co/datasets/imageomics/TreeOfLife-10M/blob/91debffb7146c32c89d76feb1eb575b555e2ecc7/README.md"
+
+[tree-of-life-200m]
+name = "TreeOfLife-200M (GBIF, EOL, BIOSCAN-5M and FathomNet images with their taxonomic names)"
+licence = "CC0-1.0"  # the compilation; each image keeps its own licence (per-image licence metadata in the dataset)
+commercial = "unclear"
+url = "https://huggingface.co/datasets/imageomics/TreeOfLife-200M/blob/5f2dc493b3dc0e544438a04038ab15faa646b749/README.md"

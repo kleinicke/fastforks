@@ -31,7 +31,11 @@ In this order, unless something more useful turns up:
 
 1. CLIP: `clip-l14-dfn2b`, `clip-h14-dfn5b` and `clip-h14-378-dfn5b` have no `torch.compile` or TensorRT rows in
    `docs/data/speed_compile.jsonl`.
-2. Next networks, from [model-landscape.md](model-landscape.md): MaxViT, `moge-2-vitl` (no normal head), and more
+2. BioCLIP (`bioclip`, `bioclip-2`) and MaxViT (5 variants), added 2026-12-17 from the Mac: CPU, MPS and MLX goldens
+   pass, Jetson rows come from its queue. Missing: the GPU goldens with `--record` (`test_kernels_validated` fails
+   until then), the size-table entries (`test_every_ref_has_a_tested_size`), the RTX 5060 Ti rows, `torch.compile`
+   and TensorRT.
+3. Next networks, from [model-landscape.md](model-landscape.md): `moge-2-vitl` (no normal head), and more
    flow and pose models. ConvNeXt features, TIPSv2, RepViT and MobileSAM are already merged.
 
 ## Waiting for the Mac

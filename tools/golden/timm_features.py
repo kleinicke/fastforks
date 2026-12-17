@@ -6,6 +6,9 @@ would (`timm.create_model(name, pretrained=True, dynamic_img_size=True)`, the Hu
 (shorter side 112, each side the nearest multiple of the patch, antialiased bicubic, clamped; the card's mean / std).
 Outputs: `last_hidden_state` = `forward_features`, `pooler_output` = `forward_head(pre_logits=True)`,
 `hidden_states.0` = the `norm_pre` output (embeddings), `.1` = block 1's output (forward hooks on timm's modules).
+A card whose weights are not a timm hub file (BioCLIP: an OpenCLIP checkpoint) has timm load that file instead
+(`pretrained_cfg_overlay={"file": ...}`, timm's checkpoint filter converts it); its port was cross-checked against
+open_clip's own `encode_image` at 224 px (max |d| about 1e-5 on the projected embedding).
 ConvNeXt (no hidden states): `last_hidden_state` = the last map of `timm.create_model(name, features_only=True)` as
 tokens, `pooler_output` = `forward_head(pre_logits=True)` of the full network on that map.
 
@@ -55,9 +58,11 @@ def main() -> None:
             continue
         arch = params["arch"]
         x = _input(variant.io)
+        own = [w for w in variant.weights if not (w.url or "").startswith("https://huggingface.co/timm/")]
+        overlay = {"pretrained_cfg_overlay": {"file": str(registry.weights(card, variant)[0])}} if own else {}
         hs: dict[int, torch.Tensor] = {}
         if "hidden_states" in card.outputs:
-            net: Any = timm.create_model(arch, pretrained=True, dynamic_img_size=True).eval()
+            net: Any = timm.create_model(arch, pretrained=True, dynamic_img_size=True, **overlay).eval()
             hooks = [m.register_forward_hook(_keep(hs, i)) for i, m in ((0, net.norm_pre), (1, net.blocks[0]))]
             with torch.inference_mode():
                 last = net.forward_features(x)

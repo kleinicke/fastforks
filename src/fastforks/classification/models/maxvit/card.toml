@@ -1,0 +1,93 @@
+schema = 2
+name = "MaxViT"
+summary = "MaxViT (Tu et al. 2022): MBConv blocks followed by block (local window) and grid (dilated, global) attention in every stage; Google's ImageNet-1k checkpoints converted by timm (`tf`) and timm's own `rw` trainings."
+tier = "experimental"
+outputs = ["logits"]
+uses = ["libnet"]  # fastforks.shared modules this family imports
+
+[upstream]
+repo = "https://github.com/huggingface/pytorch-image-models"
+commit = "0df212b369a5385b16dfe513d5143a7311ea1ddc"  # timm v1.0.30: the network is built by the installed library
+
+[[upstream.official]]
+repo = "https://github.com/google-research/maxvit"
+framework = "TensorFlow"
+reason = "The authors' TensorFlow code; timm converted its ImageNet-1k checkpoints (the `tf` variants) and implements the architecture in PyTorch (`timm.models.maxxvit`)."
+
+[licence]
+code = "Apache-2.0"  # timm
+# Every variant's timm model card states apache-2.0 (checked 2026-12-17: https://huggingface.co/api/models/timm/<id>,
+# cardData.license); the `tf` weights come from google-research/maxvit (Apache-2.0).
+weights = "Apache-2.0"  # the timm Hugging Face model card
+files = []  # no vendored code: the architecture is timm's own module
+training_data = ["imagenet-1k"]
+evidence = "https://huggingface.co/timm/maxvit_tiny_tf_224.in1k/blob/041f2cce4d74c7539d63aa9fb85786e78072d487/README.md"
+
+[io]
+# Size: any H x W >= 1: the image is resized (shorter side, floor(crop / crop_pct 0.95)) and centre-cropped to the fixed native crop.
+input = "mean_std"
+resize = 235
+crop = 224
+interpolation = "bicubic"
+mean = [0.485, 0.456, 0.406]
+std = [0.229, 0.224, 0.225]
+
+[params]
+library = "timm"
+
+[modes.portable]
+mlx_dtypes = ["float32", "float16"]
+cuda_dtype = "float16"
+mps_dtypes = ["float32", "float16"]
+
+[modes.kernels]
+mlx_kernels = ["cnn_mlx"]  # the network written in MLX (`libnet.mlx_cnn`), its global pool a Metal kernel
+mlx_dtypes = ["float32", "float16"]
+kernels = ["cudnn_hacc", "fvm_conv", "fvm_extra", "fvm_mb", "fvm_r3"]
+
+[output]
+label_set = "imagenet-1k"
+
+[[papers]]
+title = "MaxViT: Multi-Axis Vision Transformer"
+url = "https://arxiv.org/abs/2204.01697"
+date = "2022-04-04"
+venue = "ECCV 2022"
+
+[[variants]]
+id = "maxvit_nano_rw_256.sw_in1k"
+revision = 1
+weights = [{ name = "maxvit_nano_rw_256.sw_in1k.safetensors", size = 61926000, sha256 = "f1df48349b7d2c0c58e6bf5dbcc535a4247a3bd423a3fcf86fe64eb9ef0248f8", url = "https://huggingface.co/timm/maxvit_nano_rw_256.sw_in1k/resolve/888ce815577dbe2dcaddd015948b14a66108aeb0/model.safetensors" }]
+params = { arch = "maxvit_nano_rw_256.sw_in1k" }
+licence = { evidence = "https://huggingface.co/timm/maxvit_nano_rw_256.sw_in1k/blob/888ce815577dbe2dcaddd015948b14a66108aeb0/README.md" }
+io = { resize = 269, crop = 256, mean = [0.5, 0.5, 0.5], std = [0.5, 0.5, 0.5] }
+
+[[variants]]
+id = "maxvit_rmlp_nano_rw_256.sw_in1k"
+revision = 1
+weights = [{ name = "maxvit_rmlp_nano_rw_256.sw_in1k.safetensors", size = 62132126, sha256 = "7dc294c8101984f0eba5c84fdda6b42152e65f685a4de1ae23c864c369b4f629", url = "https://huggingface.co/timm/maxvit_rmlp_nano_rw_256.sw_in1k/resolve/02fdc6bbc9a311120ac634df6bdf0cf6a9ce8315/model.safetensors" }]
+params = { arch = "maxvit_rmlp_nano_rw_256.sw_in1k" }
+licence = { evidence = "https://huggingface.co/timm/maxvit_rmlp_nano_rw_256.sw_in1k/blob/02fdc6bbc9a311120ac634df6bdf0cf6a9ce8315/README.md" }
+io = { resize = 269, crop = 256, mean = [0.5, 0.5, 0.5], std = [0.5, 0.5, 0.5] }
+
+[[variants]]
+id = "maxvit_tiny_tf_224.in1k"
+default_tag = true
+revision = 1
+weights = [{ name = "maxvit_tiny_tf_224.in1k.safetensors", size = 123917994, sha256 = "e3998ec8e5f70ad5fa7682a1fa211b76d4adcb775f809b976b1a60506be113e6", url = "https://huggingface.co/timm/maxvit_tiny_tf_224.in1k/resolve/041f2cce4d74c7539d63aa9fb85786e78072d487/model.safetensors" }]
+params = { arch = "maxvit_tiny_tf_224.in1k" }
+licence = { evidence = "https://huggingface.co/timm/maxvit_tiny_tf_224.in1k/blob/041f2cce4d74c7539d63aa9fb85786e78072d487/README.md" }
+
+[[variants]]
+id = "maxvit_small_tf_224.in1k"
+revision = 1
+weights = [{ name = "maxvit_small_tf_224.in1k.safetensors", size = 276059044, sha256 = "386e4a20efa7213541cfd89170bc09614268d6bd0bab7e966e140094730669b8", url = "https://huggingface.co/timm/maxvit_small_tf_224.in1k/resolve/2a365270ad1776b3b69a7004c43f51fe4fd02a6f/model.safetensors" }]
+params = { arch = "maxvit_small_tf_224.in1k" }
+licence = { evidence = "https://huggingface.co/timm/maxvit_small_tf_224.in1k/blob/2a365270ad1776b3b69a7004c43f51fe4fd02a6f/README.md" }
+
+[[variants]]
+id = "maxvit_base_tf_224.in1k"
+revision = 1
+weights = [{ name = "maxvit_base_tf_224.in1k.safetensors", size = 478594030, sha256 = "bee39e78776fd69709f7fa7d05a147dc463ccd4370d84d59d97bcfe5ad8a2ae4", url = "https://huggingface.co/timm/maxvit_base_tf_224.in1k/resolve/5acb920172dae4dec544fd8e827570f91caddbc9/model.safetensors" }]
+params = { arch = "maxvit_base_tf_224.in1k" }
+licence = { evidence = "https://huggingface.co/timm/maxvit_base_tf_224.in1k/blob/5acb920172dae4dec544fd8e827570f91caddbc9/README.md" }
