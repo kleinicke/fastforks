@@ -706,24 +706,24 @@ AbsRel here measures relative depth after aligning scale and shift per image. Th
 | [`flowseek-t`](models/flow.md#flowseek) | yes | 1.348 † | 457.0 (1080x1920) | 394.8 | 143.0 | 3.2x vs original (1080x1920) | 770 |
 | [`flowseek-t-things`](models/flow.md#flowseek) | yes | 4.141 | 457.7 (1080x1920) | 394.9 | 143.0 | 3.2x vs original (1080x1920) | 770 |
 | [`flowseek-t-things-notartan`](models/flow.md#flowseek) | yes | 3.937 | 457.6 (1080x1920) | 394.9 | 143.1 | 3.2x vs original (1080x1920) | 770 |
-| [`gmflow-scale1-things`](models/flow.md#gmflow) | yes | 10.346 | 750.3 (1080x1920) | 441.9 | 171.4 | 4.4x vs original (1080x1920) | 580 |
-| [`gmflow-scale1-mixdata`](models/flow.md#gmflow) | yes | 3.697 ? | 750.1 (1080x1920) | 441.9 | 171.6 | 4.4x vs original (1080x1920) | 579 |
+| [`gmflow-scale1-things`](models/flow.md#gmflow) | yes | 10.346 | 750.3 (1080x1920) | 441.9 | 160.4 | 4.7x vs original (1080x1920) | 545 |
+| [`gmflow-scale1-mixdata`](models/flow.md#gmflow) | yes | 3.697 ? | 750.1 (1080x1920) | 441.9 | 160.4 | 4.7x vs original (1080x1920) | 545 |
 | [`memfof-spring`](models/flow.md#memfof) | yes | 10.780 † | 1034.8 (1080x1920) | 365.3 | 216.5 | 4.8x vs original (1080x1920) | 755 |
 | [`memfof`](models/flow.md#memfof) | yes | 10.891 † | 530.7 (1080x1920) | 365.3 | 216.5 | 2.5x vs original (1080x1920) | 755 |
 | [`waft-a1-sintel`](models/flow.md#waft) | yes | 0.993 † | 1532.7 (1080x1920) | 741.4 | 357.1 | 4.3x vs original (1080x1920) | 1155 |
 | [`waft-a1-kitti`](models/flow.md#waft) | yes | 0.696 † | 1533.3 (1080x1920) | 741.1 | 357.1 | 4.3x vs original (1080x1920) | 1155 |
 | [`waft-a1`](models/flow.md#waft) | yes | 2.621 | 1533.1 (1080x1920) | 741.5 | 357.6 | 4.3x vs original (1080x1920) | 1155 |
-| [`gmflow-scale2-mixdata`](models/flow.md#gmflow) | yes | 2.389 ? | 1607.7 (1080x1920) | 888.0 | 450.7 | 3.6x vs original (1080x1920) | 1292 |
-| [`gmflow-scale2-things`](models/flow.md#gmflow) | yes | 6.747 | 1598.6 (1080x1920) | 886.8 | 450.7 | 3.5x vs original (1080x1920) | 1292 |
-| [`gmflow-scale2-sintel`](models/flow.md#gmflow) | yes | 1.975 † | 1606.7 (1080x1920) | 887.8 | 450.8 | 3.6x vs original (1080x1920) | 1292 |
+| [`gmflow-scale2-mixdata`](models/flow.md#gmflow) | yes | 2.390 ? | 1607.7 (1080x1920) | 888.0 | 389.5 | 4.1x vs original (1080x1920) | 1249 |
+| [`gmflow-scale2-sintel`](models/flow.md#gmflow) | yes | 1.975 † | 1606.7 (1080x1920) | 887.8 | 389.6 | 4.1x vs original (1080x1920) | 1249 |
+| [`gmflow-scale2-things`](models/flow.md#gmflow) | yes | 6.746 | 1598.6 (1080x1920) | 886.8 | 389.6 | 4.1x vs original (1080x1920) | 1249 |
 | [`memflow-kitti`](models/flow.md#memflow) | yes | 0.600 † | 3247.3 (1080x1920) | 963.5 | 504.1 | 6.4x vs original (1080x1920) | 1779 |
 | [`memflow`](models/flow.md#memflow) | yes | 4.103 | 3115.6 (1080x1920) | 963.1 | 504.4 | 6.2x vs original (1080x1920) | 1779 |
 | [`memflow-sintel`](models/flow.md#memflow) | yes | 1.218 † | 3214.2 (1080x1920) | 963.5 | 504.4 | 6.4x vs original (1080x1920) | 1779 |
 | [`megaflow`](models/flow.md#megaflow) | yes | 1.714 † | 1588.5 (1080x1920) | 1022.3 | 609.9 | 2.6x vs original (1080x1920) | 2642 |
-| [`gmflow-scale2-regrefine6-things`](models/flow.md#gmflow) | yes | 4.915 | 2175.1 (1080x1920) | 1359.9 | 754.2 | 2.9x vs original (1080x1920) | 1301 |
-| [`gmflow-scale2-regrefine6-mixdata`](models/flow.md#gmflow) | yes | 1.314 ? | 2187.5 (1080x1920) | 1359.8 | 754.6 | 2.9x vs original (1080x1920) | 1302 |
-| [`gmflow-scale2-regrefine6-kitti`](models/flow.md#gmflow) | yes | 0.570 † | 2187.8 (1080x1920) | 1359.3 | 754.7 | 2.9x vs original (1080x1920) | 1302 |
-| [`gmflow-scale2-regrefine6-sintelft`](models/flow.md#gmflow) | yes | 1.154 † | 2184.0 (1080x1920) | 1359.7 | 754.8 | 2.9x vs original (1080x1920) | 1302 |
+| [`gmflow-scale2-regrefine6-things`](models/flow.md#gmflow) | yes | 4.915 | 2175.1 (1080x1920) | 1359.9 | 692.6 | 3.1x vs original (1080x1920) | 1252 |
+| [`gmflow-scale2-regrefine6-mixdata`](models/flow.md#gmflow) | yes | 1.315 ? | 2187.5 (1080x1920) | 1359.8 | 692.8 | 3.2x vs original (1080x1920) | 1254 |
+| [`gmflow-scale2-regrefine6-sintelft`](models/flow.md#gmflow) | yes | 1.153 † | 2184.0 (1080x1920) | 1359.7 | 692.8 | 3.2x vs original (1080x1920) | 1254 |
+| [`gmflow-scale2-regrefine6-kitti`](models/flow.md#gmflow) | yes | 0.570 † | 2187.8 (1080x1920) | 1359.3 | 692.9 | 3.2x vs original (1080x1920) | 1254 |
 | [`memfof-kitti`](models/flow.md#memfof) | yes | 15.577 † | OOM (1080x1920) | 2223.0 | 1036.2 | 2.1x vs portable | 3823 |
 | [`memfof-sintel`](models/flow.md#memfof) | yes | 2.978 † | OOM (1080x1920) | 2223.3 | 1036.2 | 2.1x vs portable | 3823 |
 | [`flowformer-small-chairs`](models/flow.md#flowformer-small) | yes | 11.031 | OOM (1080x1920) | 4006.5 | 1361.1 | 2.9x vs portable | 1213 |

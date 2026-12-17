@@ -400,17 +400,28 @@ These are TensorRT measurements; the portable golden bounds remain 0.0014 mean /
 
 ## Flow: GMFlow
 
-- Portable CUDA uses autocast for the CNN, Transformer, upsampling and recurrent refinement while matching,
-  propagation, warping and flow stay float32. Global matching and propagation use row chunks to bound attention
-  matrices at 0.5 GiB; original fp32/fp16 rows must retain their actual precision labels.
-- Profile those chunked global attentions before replacing them. An online-softmax implementation that directly
-  reduces weighted coordinates/flow could reduce intermediate memory, but needs measured parity and end-to-end
-  speed before adoption. Local correlation/warping is another candidate for the six-refinement variants.
-- Initial 1080p scale-one measurements show portable about 800 ms, compile about 382 ms and TensorRT about
-  187 ms. Scale-two TensorRT attempts currently fail in the builder's Myelin CHECK(is_const()); preserve
-  actual failure rows and do not substitute another backend.
-- Compilation roughly halves scale-two latency, but peak allocation rises from 6433–6443 MiB to 10865–10875 MiB;
-  compare latency and memory together. No datacenter or custom-kernel measurements have been made for this family.
+The nine GMFlow checkpoints use FP16 for the encoder and transformer projections in kernels mode.
+The image batch goes directly into channels-last FP16 storage. Self-attention packs Q, K and V into one
+projection and cross-attention packs K and V. The first MLP projection uses `vit_gemm` with FP16 accumulation
+and exact GELU. This can change predictions. Matching coordinates and flow stay in FP32.
+
+On the Linux RTX 5060 Ti 16 GB, latency fell by 3.7–7.5% at 1080 × 1920 and 4.7–10.4% at 375 × 1242
+between `d1399f873` and `1a682b936`. Each timing is the median of three five-call medians on the same input.
+Peak allocation fell on all nine 1080p runs. The reserved pool on scale-one Things rose from 700 to 738 MiB.
+On all 200 native KITTI 2015 training pairs per model, the largest change in mean endpoint error was 0.0028 px.
+The largest single-pair change was a 0.15445 px reduction on pair 30 of the Things refinement model.
+
+Each pair of timing rows uses the same scene and input shape. The two checkpoints with more than 4% timing
+variation in a 375 × 1242 run were remeasured at both input sizes. For the native KITTI protocol, evaluate
+all 200 training pairs at their original sizes, once on each revision.
+
+```bash
+python tools/speed_check.py run --only gmflow-scale2-things --sides lib --modes kernels --no-profile --check --out kernels.jsonl
+python tools/eval_flow.py --refs gmflow-scale2-things --modes kernels --commit "$(git rev-parse HEAD)" --out native.jsonl
+```
+
+The fixed-shape ONNX export uses bounded global score blocks and local lookups. The TensorRT accuracy
+comparison at 1080 × 1920 is in progress. Keep the existing export restrictions until validation finishes.
 
 ### FlowSeek-T
 
