@@ -1523,3 +1523,9 @@ licence = "Apache-2.0"
 source = "d5383ea8f4877b2472eb973e0fd72d557c7da5d3611bd527ceeb1d7162cbf428"
 keep = ["blocks.0.attn.proj.", "blocks.0.mlp.fc2.", "blocks.1.attn.proj.", "blocks.1.mlp.fc2.", "blocks.10.attn.proj.", "blocks.10.mlp.fc2.", "blocks.11.attn.proj.", "blocks.11.mlp.fc2.", "blocks.12.attn.proj.", "blocks.12.mlp.fc2.", "blocks.13.attn.proj.", "blocks.13.mlp.fc2.", "blocks.14.attn.proj.", "blocks.14.mlp.fc2.", "blocks.15.attn.proj.", "blocks.15.mlp.fc2.", "blocks.16.attn.proj.", "blocks.16.mlp.fc2.", "blocks.17.attn.proj.", "blocks.17.mlp.fc2.", "blocks.18.attn.proj.", "blocks.18.mlp.fc2.", "blocks.19.attn.proj.", "blocks.19.mlp.fc2.", "blocks.2.attn.proj.", "blocks.2.mlp.fc2.", "blocks.20.attn.proj.", "blocks.20.mlp.fc2.", "blocks.21.attn.proj.", "blocks.21.mlp.fc2.", "blocks.22.attn.proj.", "blocks.22.mlp.fc2.", "blocks.23.attn.proj.", "blocks.23.mlp.fc2.", "blocks.3.attn.proj.", "blocks.3.mlp.fc2.", "blocks.4.attn.proj.", "blocks.4.mlp.fc2.", "blocks.5.attn.proj.", "blocks.5.mlp.fc2.", "blocks.6.attn.proj.", "blocks.6.mlp.fc2.", "blocks.7.attn.proj.", "blocks.7.mlp.fc2.", "blocks.8.attn.proj.", "blocks.8.mlp.fc2.", "blocks.9.attn.proj.", "blocks.9.mlp.fc2."]
 file = { "dedode-v2-g-fp16.safetensors" = "6c6f488557ce60040eebf17af0d918bed90b86157ca7618371468e4fcf8dfe30" }
+
+[dinov2-vitl14-lc-fp16]
+revision = "df2f71a53e3e7a0d384077abdbe5fd9f855d3723"
+licence = "Apache-2.0"
+source = "0424a5d1b515278cba3c6640ccbeaacc41de59d3a93df0dd5e494285eea2b355"
+file = { "dinov2_vitl14_lc-fp16.safetensors" = "09ed755928a118a7ef6256ed301a9f019da851d9b363a8668227421054bb10b9" }
