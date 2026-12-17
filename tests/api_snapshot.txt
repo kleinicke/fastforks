@@ -1555,6 +1555,7 @@ option matching.flexglue.size
 option matching.lightglue.cuda_graphs
 option matching.lightglue.long_side
 option matching.lightglue.max_keypoints
+option matching.lightglue.pack_pairs
 option matching.loftr.long_side
 option matching.loma.long_side
 option matching.loma.max_keypoints

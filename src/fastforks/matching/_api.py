@@ -401,8 +401,11 @@ class MatchingModel(core.Model):
             v = result.verify()  # points, scores, RANSAC inliers, fundamental matrix
         ```
 
-        The results equal `model(images[i], images[j])` bit for bit and come in the order of `pairs`. The per-image
-        parts are kept on the device while later pairs need them, within `cache_mb`: over it, the image whose next
+        Results come in the order of `pairs`. PyTorch LightGlue packs multiple pairs into one forward by default.
+        Rounding can affect scores and change matches near the threshold. Load LightGlue with `pack_pairs=False`
+        to use the same matcher as `model(images[i], images[j])` while still reusing image features.
+
+        The per-image parts stay on the device while later pairs need them. Above `cache_mb`, the image whose next
         pair is furthest away is dropped and computed again when that pair comes (list each image's pairs close
         together to avoid it). RoMa v2's CUDA kernels also reuse refinement features when space remains
         after the descriptors. Families without a per-image part just run the pairs.

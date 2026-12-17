@@ -18,6 +18,7 @@ from fastforks.matching import _api as matching_api
 from fastforks.matching import _pairs
 from fastforks.matching._pairs import PairCache, nbytes
 from fastforks.matching._runner import FeatureMatcher, ImageGeometry, Runner
+from fastforks.matching.models.lightglue.params import Params as SparseParams
 
 
 def run(pairs: list[tuple[int, int]], limit: int, size: int = 10) -> tuple[PairCache, list[tuple[int, int]], int]:
@@ -120,15 +121,6 @@ def test_match_pairs_equals_single_calls(monkeypatch, cache_mb: float):
 def test_nbytes_counts_dict_values():
     value = {"keypoints": torch.zeros(4, 2), "descriptors": [torch.zeros(4, 8)], "name": "x"}
     assert nbytes(value) == 4 * (8 + 32)
-
-
-@dataclasses.dataclass(frozen=True)
-class SparseParams:
-    extractor: str
-    max_keypoints: int
-    detection_threshold: float
-    long_side: int
-    cuda_graphs: bool
 
 
 class SparseDummy(Runner):

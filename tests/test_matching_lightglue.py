@@ -26,6 +26,7 @@ def test_cards() -> None:
             "max_keypoints": 2048,
             "long_side": 1024,
             "cuda_graphs": True,
+            "pack_pairs": True,
         }  # upstream's match_pair
         assert set(variant.outputs or card.outputs) == {"keypoints1", "keypoints2", "pairs", "scores"}
         assert mid in matching.list_models()
@@ -338,3 +339,37 @@ def test_buffered_assignment(m: int, n: int) -> None:
         actual = buffered(head, a, b, threshold)
         torch.testing.assert_close(actual, expected, rtol=0, atol=0)
     torch.testing.assert_close((a, b), saved, rtol=0, atol=0)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("pack", [False, True])
+@torch.inference_mode()
+def test_match_pairs_owns_keypoints(monkeypatch: pytest.MonkeyPatch, *, pack: bool) -> None:
+    """Changing one result cannot corrupt a later pair that reuses the same features."""
+    try:
+        model = fastforks.load("disk-lightglue", mode="kernels", device="cuda", long_side=192, pack_pairs=pack)
+    except WeightsError as e:
+        pytest.skip(f"disk-lightglue weights not available: {e}")
+    gen = torch.Generator().manual_seed(7)
+    a = torch.rand(3, 144, 192, generator=gen).cuda()
+    b = a.roll(3, dims=2)
+    single = model(a, b)
+    assert len(single.pairs)
+    runner = model._runner
+    assert runner.matches_many is pack
+    calls = []
+    describe = runner.describe
+
+    def counted(image: torch.Tensor) -> object:
+        calls.append(image.shape)
+        return describe(image)
+
+    monkeypatch.setattr(runner, "describe", counted)
+    results = model.match_pairs([a, b], [(0, 1), (0, 1)])
+    first = next(results)
+    first.keypoints1.zero_()
+    first.keypoints2.zero_()
+    second = next(results)
+    assert len(calls) == 2
+    for key in ("keypoints1", "keypoints2") if pack else ("keypoints1", "keypoints2", "pairs", "scores"):
+        torch.testing.assert_close(getattr(second, key), getattr(single, key), atol=0, rtol=0)
