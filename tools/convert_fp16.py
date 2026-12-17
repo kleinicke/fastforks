@@ -1,6 +1,6 @@
 """float32 safetensors -> float16 safetensors with the precision-sensitive tensors kept in float32.
 
-    python -I tools/convert_fp16.py IN.safetensors OUT.safetensors [--keep PREFIX ...]
+    python -I tools/convert_fp16.py IN.safetensors OUT.safetensors [--keep PREFIX ...] [--cast-token-embeddings]
 
 Weight matrices / convolution kernels go to float16. Kept in float32 (they are small and either feed statistics,
 positions or every output): BatchNorm running statistics, position / token embeddings and similar
@@ -11,7 +11,9 @@ would change it noticeably: any |value| > 65504, or a relative round-trip error 
 (underflow). Integer / bool tensors and tensors that are already 16-bit are copied unchanged. Keys, shapes and the
 `__metadata__` of the input are kept; the output adds `fastforks_converted_from` (input SHA-256),
 `fastforks_converter` and, with `--keep`, `fastforks_kept_float32`. No retraining: every value is a rounding of
-the original. Deterministic: the same input gives the same bytes. Prints one JSON line with the counts.
+the original. Use --cast-token-embeddings only for runners that cast their text embedding tables before use and
+check both modes with tools/fp16_identity.py. The explicit --keep, range and precision checks still apply.
+Deterministic: the same input gives the same bytes. Prints one JSON line with the counts.
 """
 
 from __future__ import annotations
@@ -33,6 +35,8 @@ KEEP_NAME = re.compile(
 ITEMSIZE = {"F64": 8, "I64": 8, "U64": 8, "F32": 4, "I32": 4, "U32": 4, "F16": 2, "BF16": 2, "I16": 2, "U16": 2}
 FP16_MAX = 65504.0
 MAX_REL = 1e-3
+MATRIX_NDIM = 2
+CAST_TABLES = "fastforks_cast_token_embeddings"
 
 
 def sha256(path: Path) -> str:
@@ -61,11 +65,16 @@ def data_sha256(path: Path) -> str:
     return h.hexdigest()
 
 
-def decide(key: str, x: np.ndarray, keep: tuple[str, ...] = ()) -> tuple[bool, str]:
+def decide(
+    key: str, x: np.ndarray, keep: tuple[str, ...] = (), *, cast_token_embeddings: bool = False
+) -> tuple[bool, str]:
     """(to_fp16, reason)."""
     if keep and key.startswith(keep):
         return False, "keep"
-    if KEEP_NAME.search(key.lower()):
+    token_table = (
+        cast_token_embeddings and x.ndim == MATRIX_NDIM and key.split(".")[-2:] == ["token_embedding", "weight"]
+    )
+    if KEEP_NAME.search((key.removesuffix("token_embedding.weight") if token_table else key).lower()):
         return False, "name"
     if x.ndim <= 1:
         return False, "vector"
@@ -78,14 +87,22 @@ def decide(key: str, x: np.ndarray, keep: tuple[str, ...] = ()) -> tuple[bool, s
     return True, "fp16"
 
 
-def convert(src: Path, dst: Path | None, keep: tuple[str, ...] = ()) -> dict:
-    header, data = read(src)
+def _metadata(src: Path, header: dict, keep: tuple[str, ...], *, cast_token_embeddings: bool) -> dict:
+    """Preserve source metadata and record precision choices alongside the source hash."""
     meta = dict(header.pop("__metadata__", None) or {})
     meta.setdefault("format", "pt")  # transformers / MLX loaders look for it; the layout is PyTorch's
     meta["fastforks_converted_from"] = sha256(src)
     meta["fastforks_converter"] = "tools/convert_fp16.py (fastforks): float16 matrices, float32 norm/pos/vector"
     if keep:
         meta["fastforks_kept_float32"] = ",".join(keep)
+    if cast_token_embeddings:
+        meta[CAST_TABLES] = "true"
+    return meta
+
+
+def convert(src: Path, dst: Path | None, keep: tuple[str, ...] = (), *, cast_token_embeddings: bool = False) -> dict:
+    header, data = read(src)
+    meta = _metadata(src, header, keep, cast_token_embeddings=cast_token_embeddings)
     out_h: dict = {"__metadata__": meta}
     decisions: dict[str, tuple[bool, str]] = {}
     blobs, pos = [], 0
@@ -98,7 +115,7 @@ def convert(src: Path, dst: Path | None, keep: tuple[str, ...] = ()) -> dict:
         if e["dtype"] != "F32":
             return ITEMSIZE.get(e["dtype"], 1)
         x = np.frombuffer(data[slice(*e["data_offsets"])], dtype="<f4").reshape(e["shape"])
-        decisions[k] = decide(k, x, keep)
+        decisions[k] = decide(k, x, keep, cast_token_embeddings=cast_token_embeddings)
         return 2 if decisions[k][0] else 4
 
     for k in sorted(header, key=lambda k: (-out_size(k), k)):
@@ -149,8 +166,12 @@ def main() -> None:
     ap.add_argument("src", type=Path)
     ap.add_argument("dst", type=Path)
     ap.add_argument("--keep", nargs="*", default=[], help="key prefixes kept in float32")
+    ap.add_argument(
+        "--cast-token-embeddings", action="store_true", help="allow FP16 for token_embedding.weight matrices"
+    )
     a = ap.parse_args()
-    print(json.dumps({k: v for k, v in convert(a.src, a.dst, tuple(a.keep)).items() if k != "decisions"}))
+    result = convert(a.src, a.dst, tuple(a.keep), cast_token_embeddings=a.cast_token_embeddings)
+    print(json.dumps({k: v for k, v in result.items() if k != "decisions"}))
 
 
 if __name__ == "__main__":

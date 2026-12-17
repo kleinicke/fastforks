@@ -7,7 +7,7 @@ import struct
 
 import numpy as np
 
-from convert_fp16 import convert  # tools/, on the test path
+from convert_fp16 import CAST_TABLES, convert  # tools/, on the test path
 
 
 def _write(path, tensors):
@@ -151,3 +151,35 @@ def test_fp16_baseline_forces_the_original_and_restores_selection(monkeypatch):
         registry.weights(card, variant, half=True, allow_download=False)
     registry.weights(card, variant, half=True)
     assert seen == [{"half": False, "allow_download": False}, {"half": True}]
+
+
+def test_token_embedding_cast_requires_opt_in_and_respects_precision_checks(tmp_path):
+    src, dst = tmp_path / "source.safetensors", tmp_path / "converted.safetensors"
+    matrix = np.arange(12, dtype="<f4").reshape(4, 3)
+    key = "text_model.embeddings.token_embedding.weight"
+    _write(
+        src,
+        {
+            key: ("F32", matrix),
+            "kept.token_embedding.weight": ("F32", matrix),
+            "huge.token_embedding.weight": ("F32", matrix * 1e5),
+            "tiny.token_embedding.weight": ("F32", matrix * 1e-10),
+            "position.token_embedding.weight": ("F32", matrix),
+            "other_token_embedding.weight": ("F32", matrix),
+            "token_embedding.bias": ("F32", matrix[0]),
+            "position_embedding.weight": ("F32", matrix),
+        },
+    )
+    convert(src, dst)
+    default = dst.read_bytes()
+    header, _, _ = _header(dst)
+    assert header[key]["dtype"] == "F32"
+    assert "fastforks_cast_token_embeddings" not in header["__metadata__"]
+    result = convert(src, dst, ("kept.",), cast_token_embeddings=True)
+    header, _, _ = _header(dst)
+    assert header.pop("__metadata__")[CAST_TABLES] == "true"
+    assert [k for k, entry in header.items() if entry["dtype"] == "F16"] == [key]
+    assert result["decisions"]["huge.token_embedding.weight"] == (False, "range")
+    assert result["decisions"]["tiny.token_embedding.weight"] == (False, "precision")
+    convert(src, dst, cast_token_embeddings=False)
+    assert dst.read_bytes() == default
