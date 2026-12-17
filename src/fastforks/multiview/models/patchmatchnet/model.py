@@ -606,7 +606,7 @@ class Portable(_Base):
         return Forward(self.ref, lambda _net, *inputs: self.forward(*inputs))
 
 
-_PADDED_IMAGE_CHANNELS = 8  # the Kernels runner's image channels on integrated GPUs
+_PADDED_IMAGE_CHANNELS = 8  # fixed: pad RGB for faster FP16 cuDNN convolutions on integrated GPUs
 
 
 class Kernels(_Base):
@@ -671,7 +671,8 @@ class Kernels(_Base):
         z, base = z.contiguous(memory_format=cl), base.contiguous(memory_format=cl)
         out = torch.empty_like(base, memory_format=cl)
         nhwc = (0, 2, 3, 1)
-        self._seg_up.up_add(z.permute(nhwc), base.permute(nhwc), out.permute(nhwc), base.shape[-2:], relu=False)
+        size = (base.shape[-2], base.shape[-1])
+        self._seg_up.up_add(z.permute(nhwc), base.permute(nhwc), out.permute(nhwc), size, relu=False)
         return out
 
     def _cnn_input(self, images: torch.Tensor) -> torch.Tensor:
