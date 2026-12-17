@@ -279,7 +279,9 @@ class _LibRunner(Runner):
             fuse_convs=self.fuse_convs,
             cast_cpu_weights=ctx.mode == "kernels",
             probe_batchnorm=self._probe_batchnorm(net),
+            retain_original=False,
         )
+        del net  # drop the pre-trace module before collecting cycles and releasing the CUDA cache
         if ctx.device.type == "cuda":  # the fp32 weights and the BatchNorm-fold probe stay cached otherwise
             gc.collect()  # fold / probe copies are reference cycles: free them before the cache is released
             torch.cuda.empty_cache()

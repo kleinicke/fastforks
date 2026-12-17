@@ -189,3 +189,32 @@ def test_token_embedding_cast_requires_opt_in_and_respects_precision_checks(tmp_
     assert result["decisions"]["tiny.token_embedding.weight"] == (False, "precision")
     convert(src, dst, cast_token_embeddings=False)
     assert dst.read_bytes() == default
+
+
+@pytest.mark.parametrize("keep", [[], ["a."]])
+def test_fixed_keep_checks_every_retained_tensor(tmp_path, monkeypatch, keep):
+    import torch  # noqa: PLC0415
+    from safetensors.torch import load_file, save_file  # noqa: PLC0415
+
+    import fp16_autokeep as auto  # noqa: PLC0415
+
+    src, dst = tmp_path / "in.safetensors", tmp_path / "out.safetensors"
+    save_file({"a.weight": torch.eye(4), "b.weight": torch.eye(4)}, src)
+    calls = []
+
+    def child(what, ref, mode, weights):
+        assert what == "--digest"
+        calls.append((mode, weights))
+        state = load_file(weights or src)
+        return {"runner.net.weight": 1, "runner.net._orig[0].weight": str(state["a.weight"].dtype)}
+
+    monkeypatch.setattr(auto, "_child", child)
+    monkeypatch.setattr(torch.cuda, "get_device_name", lambda: "test")
+    row = auto.autokeep("bioclip-text", src, dst, fixed_keep=keep)
+    assert row["identical"] == bool(keep)
+    assert row["keep"] == keep
+    assert len(row["rounds"]) == 1
+    assert calls == [(mode, w) for w in (None, dst) for mode in ("portable", "kernels")]
+    assert row["out_sha256"] == convert(src, tmp_path / "expected.safetensors", tuple(keep))["out_sha256"]
+    with pytest.raises(ValueError, match="Unknown --keep"):
+        auto.autokeep("bioclip-text", src, dst, fixed_keep=["missing."])

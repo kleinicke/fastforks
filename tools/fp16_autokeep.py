@@ -18,11 +18,13 @@ uses the original configuration and vocabulary files. Multiple checkpoints are r
 records those folds while loading the float32 file (`bn_fold._record`), finds their tensors in the file by value,
 writes `OUT_DIR/REF-folded.safetensors` (float32: the folded conv weights and biases, without the BatchNorms, metadata
 `fastforks_folded_bn`; the reader puts stand-ins back, see `bn_fold`) and checks that every mode holds the same tensors
-as from the original file (leaving out the tensors only `FastModel.original` holds: the user's module, not run, whose
-unfused BatchNorms keep the stand-ins), dropping the folds near a differing tensor until it does. That file is then
+as from the original file, dropping the folds near a differing tensor until it does. That file is then
 the source of the float16 copy: its convolutions no longer need `--keep` for the fold. A ref with nothing to fold gets
 no copy. The unfolded copy is made as well and the smaller of the two bit-identical copies is kept (`choice`, the other
 one's size and sha256 under `other`): a fold can cost bytes when its folded weight then needs `--keep`.
+
+Use `--keep PREFIX ...` to reproduce an existing keep list without the timed search. Pass `--keep` alone for
+an empty list. With `--fold` this reproduces the folded layout only. Every mode still runs the identity check.
 
 Runner paths map to file keys by module path (`runner.net._modules['a']._modules['b']...` is `a.b.`); other tensors
 (kernel-engine copies) by the names in their path. A path that maps to nothing keeps the whole top-level group of
@@ -124,17 +126,9 @@ def _child(what: str, ref: str, mode: str, weights: Path | None) -> dict:
             return pickle.load(f)  # noqa: S301 - written by this script a moment ago
 
 
-ORIGINAL = "._orig[0]"  # `FastModel.original`: the user's module, kept for attribute lookups; the net runs without it
-
-
-def digests(ref: str, mode: str, weights: Path | None, *, folded: bool = False) -> dict:
-    """Digests of every tensor the runner holds (loaded from `weights`, None: the card's file).
-
-    `folded`: without the tensors only `FastModel.original` holds (its unfused BatchNorms keep a pre-folded file's
-    stand-ins, `bn_fold`); a tensor the net shares with it is still listed under the net's path.
-    """
-    d = _child("--digest", ref, mode, weights)
-    return {p: v for p, v in d.items() if ORIGINAL not in p} if folded else d
+def digests(ref: str, mode: str, weights: Path | None) -> dict:
+    """Compare every retained tensor, including those outside the rewritten forward, just like fp16_identity."""
+    return _child("--digest", ref, mode, weights)
 
 
 def _digests(ref: str, mode: str, weights: Path | None) -> dict:
@@ -237,7 +231,7 @@ def fold(ref: str, src: Path, dst: Path, modes: list[str], base: dict) -> dict:
         if not folds:
             break
         write_folded(src, dst, folds)
-        bad = {p for m in modes for p in fi.compare_digests(base[m], digests(ref, m, dst, folded=True))}
+        bad = {p for m in modes for p in fi.compare_digests(base[m], digests(ref, m, dst))}
         log.append({"folds": len(folds), "differing": len(bad)})
         if not bad:
             return {"folded": len(folds), "bytes": dst.stat().st_size, "rounds": log}
@@ -263,7 +257,7 @@ def _shrink(src: Path, out: Path, keep: set[str], same: Callable[[], bool], budg
     plan = convert_fp16.convert(src, None, ())["decisions"]
     shapes = {k: v for k, v in file_keys_bytes(src).items() if plan.get(k, (0, ""))[1] == "fp16"}
     size = {p: sum(b for k, b in shapes.items() if k.startswith(p)) for p in keep}
-    for p in sorted(keep, key=lambda q: -size[q]):
+    for p in sorted(keep, key=lambda q: (-size[q], q)):
         if not size[p]:
             continue
         if time.time() - t1 > budget_s:
@@ -276,6 +270,16 @@ def _shrink(src: Path, out: Path, keep: set[str], same: Callable[[], bool], budg
     return keep, log
 
 
+def _shorten(keep: set[str], src: Path) -> list[str]:
+    """Remove redundant prefixes, then combine prefixes that cover an entire group."""
+    plain = convert_fp16.convert(src, None, ())
+    halves = [k for k, (_, why) in plain["decisions"].items() if why == "fp16"]
+    final = sorted(
+        k for k in keep if any(h.startswith(k) for h in halves) and not any(o != k and k.startswith(o) for o in keep)
+    )
+    return collapse(final, halves)
+
+
 def autokeep(  # noqa: PLR0913 - the per-ref options of the CLI
     ref: str,
     src: Path,
@@ -285,21 +289,27 @@ def autokeep(  # noqa: PLR0913 - the per-ref options of the CLI
     shrink_s: float = 90,
     orig: tuple[int, str] | None = None,
     base: dict | None = None,
-    folded: bool = False,
+    fixed_keep: list[str] | None = None,
 ) -> dict:
     import fastforks  # noqa: PLC0415
 
     modes = [m for m in ("portable", "kernels") if m in fastforks.model_card(ref).modes]
     keys = sorted(file_keys(src))
     t0 = time.time()
-    base = base or {m: digests(ref, m, None, folded=folded) for m in modes}
-    keep: set[str] = set()
+    keep = set(fixed_keep or ())
+    if fixed_keep is not None:
+        unknown = sorted(p for p in keep if not any(k.startswith(p) for k in keys))
+        if unknown:
+            msg = f"Unknown --keep prefixes for {ref}: {unknown}"
+            raise ValueError(msg)
+        rounds, shrink_s = 1, 0
+    base = base or {m: digests(ref, m, None) for m in modes}
     log: list[dict] = []
     for i in range(rounds):
         conv = convert_fp16.convert(src, out, tuple(sorted(keep)))
         bad: dict[str, list[str]] = {}
         for m in modes:
-            bad[m] = fi.compare_digests(base[m], digests(ref, m, out, folded=folded))
+            bad[m] = fi.compare_digests(base[m], digests(ref, m, out))
         n = sum(map(len, bad.values()))
         log.append(
             {
@@ -309,7 +319,7 @@ def autokeep(  # noqa: PLR0913 - the per-ref options of the CLI
                 "bytes": conv["out_bytes"],
             }
         )
-        if not n:
+        if not n or fixed_keep is not None:
             break
         new: set[str] = set()
         unmapped: list[str] = []
@@ -331,19 +341,14 @@ def autokeep(  # noqa: PLR0913 - the per-ref options of the CLI
             src,
             out,
             keep,
-            lambda: all(not fi.compare_digests(base[m], digests(ref, m, out, folded=folded)) for m in modes),
+            lambda: all(not fi.compare_digests(base[m], digests(ref, m, out)) for m in modes),
             shrink_s,
         )
         log += dropped
         conv = convert_fp16.convert(src, out, tuple(sorted(keep)))
-    # a prefix inside a kept prefix, or one that holds no tensor that would be float16 anyway, is redundant
-    plain = convert_fp16.convert(src, None, ())
-    halves = [k for k, (_, why) in plain["decisions"].items() if why == "fp16"]
-    final = sorted(
-        k for k in keep if any(h.startswith(k) for h in halves) and not any(o != k and k.startswith(o) for o in keep)
-    )
-    final = collapse(final, halves)
-    if keep:  # the file with the shortened list: the same tensors, a shorter `fastforks_kept_float32`
+    final = sorted(keep)
+    if keep and fixed_keep is None:
+        final = _shorten(keep, src)
         tmp = out.with_name(out.name + ".final")
         convert_fp16.convert(src, tmp, tuple(final))
         same = convert_fp16.data_sha256(tmp) == convert_fp16.data_sha256(out)
@@ -414,6 +419,7 @@ def main() -> None:
         help="the flat float32 safetensors copy of a pickle checkpoint (tools/flatten_checkpoint.py)",
     )
     ap.add_argument("--fold", action="store_true", help="pre-fold the BatchNorms first (module docstring)")
+    ap.add_argument("--keep", nargs="*", metavar="PREFIX", help="verify this exact keep list instead of searching")
     a = ap.parse_args()
     a.out_dir.mkdir(parents=True, exist_ok=True)
     ok = True
@@ -426,18 +432,22 @@ def main() -> None:
             import fastforks  # noqa: PLC0415
 
             modes = [m for m in ("portable", "kernels") if m in fastforks.model_card(ref).modes]
-            base = {m: digests(ref, m, None, folded=True) for m in modes}
+            base = {m: digests(ref, m, None) for m in modes}
             folded = fold(ref, src, a.out_dir / f"{ref}-folded.safetensors", modes, base)
             orig = orig or (card_file.stat().st_size, convert_fp16.sha256(card_file))
             src = a.out_dir / f"{ref}-folded.safetensors"
         out = a.out_dir / f"{ref}-fp16.safetensors"
         if folded is not None and not folded["folded"]:
             row = {"ref": ref, "fold": folded}  # nothing to fold: no new float16 copy
+            if a.keep is not None:
+                ok = False
         else:
-            row = autokeep(ref, src, out, rounds=a.rounds, orig=orig, base=base, folded=bool(folded))
-            if folded:
+            row = autokeep(ref, src, out, rounds=a.rounds, orig=orig, base=base, fixed_keep=a.keep)
+            if folded and a.keep is not None:
+                row.update(fold=folded, choice="folded")
+            elif folded:
                 alt = a.out_dir / f"{ref}-unfolded-fp16.safetensors"
-                plain = autokeep(ref, a.src or card_file, alt, rounds=a.rounds, orig=orig, base=base, folded=True)
+                plain = autokeep(ref, a.src or card_file, alt, rounds=a.rounds, orig=orig, base=base)
                 row = smaller(row | {"fold": folded}, plain, out, alt)
             ok &= row["identical"]
         line = json.dumps(row)

@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import copy
+import gc
 import operator
 import platform
+import weakref
 
 import pytest
 import torch
@@ -65,6 +67,21 @@ def test_portable_cpu_folds_bn_and_matches():
     with torch.no_grad():
         torch.testing.assert_close(fast(x), ref(x), rtol=1e-4, atol=1e-5)
     assert not any(isinstance(mod, nn.BatchNorm2d) for mod in fast.net.modules())
+
+
+def test_registry_classifier_releases_the_pre_trace_module():
+    m = _tiny()
+    x = torch.randn(2, 3, 16, 16)
+    expected = m(x).detach()
+    source = weakref.ref(m)
+    fast = optimize(m, mode="portable", retain_original=False)
+    assert isinstance(fast.net, fx.GraphModule)
+    del m
+    gc.collect()
+    assert source() is None
+    with torch.no_grad():
+        torch.testing.assert_close(fast(x), expected, rtol=1e-4, atol=1e-5)
+        torch.testing.assert_close(fast.traceable()(x), fast(x), rtol=0, atol=0)
 
 
 def test_pixel_values_keyword_and_attribute_fallback():
