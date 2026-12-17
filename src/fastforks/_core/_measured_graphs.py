@@ -3550,7 +3550,9 @@ for _ref, (_resources, _single, _eight) in _POSE_CROPS.items():
 
 # LoMa kernels, all unordered MegaDepth pairs from seven or eleven images. Both run orders include
 # extraction and capture. Require 15 consecutive hits at 512/1024 keypoints, 45 at 2048.
-# SHA-256 8f4a770fb082736699df7cbba5d60db3eedd6b9ada81174ddda1674d804bbed0.
+# Retimed after paired rotary fusion. At 2048 points VGG-only models no longer recoup capture in 15 hits.
+# SHA-256 1701eb8a564612dc617debb98ef04f7d6b9ed2399082b1bf10ed202b1b5be2bc.
+# SHA-256 e401d65710b1ba8c20d2a909b5478832fcaa42d896d13414e2f1ea9b25e944b9.
 _TORCH_214_NATIVE_OMP_2_THREADS_1: _HostRuntime = ("2.14.1+cu130", _RTX_5060_TI, "native", None, None, None, "2", 1)
 _LOMA_VGG = (
     "cudnn_hacc@cudnn92400",
@@ -3575,11 +3577,11 @@ _LOMA_PAIRS: dict[str, tuple[_Resources, tuple[int, ...]]] = {
     ),
     "loma-b128@1": (
         (_LOMA_VGG, ("b509cb295b543e6eae37dea76185e805c4e87ff7e35e0a84cad301be1b5984fc",)),
-        (512, 1024, 2048),
+        (512, 1024),
     ),
     "loma-b64@1": (
         (_LOMA_VGG, ("bd977b672e9ae92f7acbc346acb93c6d71a0ca73dad6a29a2680f8bd28cb5cc5",)),
-        (512, 1024, 2048),
+        (512, 1024),
     ),
     "loma-l@1": ((_LOMA_DINO, ("d0ae981176d935c5fec0dabe48334fb841c7d6348ae609560d1aae79628e12b9",)), (512,)),
     "loma-r@1": (

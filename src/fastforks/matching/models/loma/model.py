@@ -21,7 +21,7 @@ runs fused `scaled_dot_product_attention` (as upstream) with its LayerScales fol
 from __future__ import annotations
 
 import sys
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import torch
 import torch.nn.functional as F
@@ -55,6 +55,7 @@ from fastforks.shared.dedode import (
 from fastforks.shared.dedode import sparse as dedode_sparse
 from fastforks.shared.depth_anything_v2 import DINOv2, FastViT, fold_layer_scale, sdpa_attention
 from fastforks.shared.lightglue.assignment import column_argmax, similarity
+from fastforks.shared.lightglue.net.lightglue import SelfBlock, apply_cached_rotary_emb
 
 from .net.dad import sample_keypoints
 from .net.loma import LoMaNet, MatchAssignment, filter_matches
@@ -63,7 +64,11 @@ from .params import MEAN, NMS_SIZE, STD, STRIDE, SUBPIXEL_TEMP, Params
 if TYPE_CHECKING:
     from fastforks.matching._runner import Context
 
+    from .net.loma import TransformerLayer
+
 _DEFAULT_KEYPOINTS = 2048
+_ROTARY_ELEMENTS = 512 * 1024  # per side, up to 2048 x 256 or 1024 x 512 on SM120
+_ROTARY_WIDTH = 512
 PREFIXES = {  # checkpoint prefix -> (submodule, the prefix it keeps)
     "_detector.": "detector",
     "_descriptor.encoder.layers.": "descriptor.encoder.layers",
@@ -94,6 +99,50 @@ class SmallDescriptor(Descriptor):
         nn.Module.__init__(self)
         self.encoder = VGG({"dedode_b_vgg11": VGG11_BN, "dedode_b": VGG19_BN}[params.descriptor])
         self.decoder = Decoder(*DESCRIPTOR_B, num_prototypes=params.input_dim)
+
+
+def _project(block: SelfBlock, x: torch.Tensor) -> torch.Tensor:
+    """[QKV, batch, heads, keypoints, width] view of one projection."""
+    return block.Wqkv(x).unflatten(-1, (block.num_heads, -1, 3)).permute(4, 0, 2, 1, 3)
+
+
+def _self_pair(
+    block: SelfBlock, a: torch.Tensor, b: torch.Tensor, encoding: torch.Tensor
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Rotate queries and keys of both images at once. Keep GEMM and attention shapes for exact rounding."""
+    qkv = torch.cat((_project(block, a), _project(block, b)), 1)
+    q, k = apply_cached_rotary_emb(encoding, qkv[:2])
+    v = qkv[2]
+
+    def attend(x: torch.Tensor, i: int) -> torch.Tensor:
+        side = slice(i, i + 1)
+        context = F.scaled_dot_product_attention(q[side], k[side], v[side])
+        message = block.out_proj(context.transpose(1, 2).flatten(-2))
+        return x + block.ffn(torch.cat((x, message), -1))
+
+    return attend(a, 0), attend(b, 1)
+
+
+def _paired_matcher(
+    net: LoMaNet, kpts0: torch.Tensor, kpts1: torch.Tensor, desc0: torch.Tensor, desc1: torch.Tensor
+) -> torch.Tensor:
+    """Run the small fixed-length matcher with one rotary embedding operation per layer."""
+    if (
+        desc0.shape != desc1.shape
+        or desc0.shape[0] != 1
+        or torch.is_grad_enabled()
+        or torch.compiler.is_compiling()
+        or torch.jit.is_tracing()
+        or in_onnx_export()
+    ):
+        return LoMaNet.forward(net, kpts0, kpts1, desc0, desc1)
+    a, b = net.input_proj(desc0), net.input_proj(desc1)
+    encoding = torch.cat((net.posenc(kpts0), net.posenc(kpts1)), 1)
+    for module in net.transformers:
+        layer = cast("TransformerLayer", module)
+        a, b = _self_pair(layer.self_attn, a, b, encoding)
+        a, b = layer.cross_attn(a, b)
+    return net.log_assignment[-1](a, b)
 
 
 def _assignment(head: MatchAssignment, a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
@@ -321,6 +370,14 @@ class Kernels(Portable):
                 one_shape=True,
                 capture_warmup=False,
             )
+        p = ctx.params
+        if (
+            p.dim <= _ROTARY_WIDTH
+            and p.dim * p.max_keypoints <= _ROTARY_ELEMENTS
+            and torch.cuda.get_device_capability(ctx.device) == (12, 0)
+            and sys.platform == "linux"
+        ):
+            override(self.net.matcher, _paired_matcher)
         prepare(self.net.detector, ctx.device)
         prepare(self.net.descriptor, ctx.device)
         # These weights are consumed under autocast. Store them once in the inference dtype.

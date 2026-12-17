@@ -5,7 +5,7 @@ tier = "experimental"
 outputs = ["keypoints1", "keypoints2", "pairs", "scores"]
 uses = ["bn_fold", "cuda_graphs", "dedode", "depth_anything_v2", "lightglue", "mlx_port", "mlx_resize", "mlx_wrap"]  # fastforks.shared modules this family imports (the DaD / DeDoDe nets; the DINOv2 ViT-L/14; the transformer blocks)
 limitations = [
-  "With matching Linux RTX 5060 Ti profiles, `match_pairs` can replay the matcher for runs of at least 15 cached pairs at 512 or 1024 keypoints and 45 at 2048. B64, B128, B and R support all three counts, L only 512. Set `cuda_graphs=False` to disable this.",
+  "With matching Linux RTX 5060 Ti profiles, `match_pairs` can replay the matcher for runs of at least 15 cached pairs at 512 or 1024 keypoints and 45 at 2048. B and R support all three counts, B64 and B128 support 512 and 1024, L only 512. Set `cuda_graphs=False` to disable this.",
   "On Linux SM120 GPUs, the kernels backend runs the DINOv2 descriptor of B, G, L and R with shared fused transformer blocks. Rounding can change individual matches.",
   "The standalone B and L BF16 TensorRT engines at 768 x 1024 were compared on ten shifted photos. Minimum match precision within 2 px was 96.62% for B and 95.46% for L.",
   "For LoMa-B at 768 x 1024 BF16, export ONNX and build TensorRT in a fresh process. On the first 50 calibrated MegaDepth pairs, AUC@5 was 64.16 portable, 62.97 with the separately built plan, and 54.30 with the bundled TensorRT export.",
