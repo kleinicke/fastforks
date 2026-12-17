@@ -346,6 +346,88 @@ _VIT_BASE_PATCH16_224_AUGREG2_IN21K_FT_IN1K_KERNELS = (
 )
 
 
+_BIOCLIP: _Resources = (
+    _CLIP_L14_LAION2B_KERNELS,
+    ("e380384f0c30d425d8c6c40f24471f9dd497fbdfa734a89c461a94aee95f0ef4",),
+)
+_CLIP_B16_LAION2B: _Resources = (
+    _CLIP_L14_LAION2B_KERNELS,
+    ("35fcf20089626ce1534aa3d4d8d97a02ca79e171a1735d0c8d58e150eded9ad5",),
+)
+_CLIP_B16_OPENAI: _Resources = (
+    _CLIP_L14_LAION2B_KERNELS,
+    ("4b8699299b1e8997753c64b052ba32031449d5d853f55a039148560ee02b820f",),
+)
+_C_RADIO_V3_B: _Resources = (
+    (
+        "cudnn_hacc@cudnn92400",
+        "fastbb@7d058322634d:sm_120",
+        "flash80@d925274bb7ea:sm_120",
+        "fvm_conv@f1d064e539e1:sm_120",
+        "fvm_extra@3208ce525a91:sm_120",
+        "fvm_mb@720dd3f29bf7:sm_120",
+        "fvm_r3@f54eb890e23c:sm_120",
+    ),
+    ("27881c65f10ab2a16d4b2bda2d6f52ddc8410b0980837fc96914e72a7d190b9b",),
+)
+_DINOV2_VITB14: _Resources = (_DINO_VIT_KERNELS, ("0b8b82f85de91b424aded121c7e1dcc2b7bc6d0adeea651bf73a13307fad8c73",))
+_DINOV2_VITB14_REG: _Resources = (
+    _DINO_VIT_KERNELS,
+    ("73182a088cf94833c94b1666d1c99e02fe87e2007bff57b564fb6206e25dba71",),
+)
+_DINOV2_VITS14: _Resources = (_DINO_VIT_KERNELS, ("b938bf1bc15cd2ec0feacfe3a1bb553fe8ea9ca46a7e1d8d00217f29aef60cd9",))
+_DINOV2_VITS14_REG: _Resources = (
+    _DINO_VIT_KERNELS,
+    ("f433177089a681826f849f194ece3bb48f4d63fb38d32fc837e3dc7a4e5641fb",),
+)
+_DINOV3_VITB16: _Resources = (_DINO_VIT_KERNELS, ("9a21ac3df0c63839d62612dda6f454d816c25611cc7a52966ed5a5a94921dc8b",))
+_DINOV3_VITL16: _Resources = (_DINO_VIT_KERNELS, ("dcb2e45127cccbf1601e5f42fef165eea275c8e5213197e8dcf3f48822718179",))
+_DINOV3_VITS16: _Resources = (_DINO_VIT_KERNELS, ("4610ad75edef83e75afdebf162d148dc628045ea6cbb83d67d4708c709c4f91d",))
+_PE_CORE_B16_224: _Resources = (
+    _PE_CORE_L14_336_MEASURED_KERNELS,
+    ("802a8c86fed61c32573767f5b64c2476151fdb5c36f1ec0f2c9d0540c075530c",),
+)
+_PE_CORE_S16_384: _Resources = (
+    _PE_CORE_L14_336_MEASURED_KERNELS,
+    ("b07ccd4489dcef7e1d2f3878a8232eb2457ba5b2d2086bd1512def4644cbfdda",),
+)
+_PE_CORE_T16_384: _Resources = (
+    _PE_CORE_L14_336_MEASURED_KERNELS,
+    ("d97f3436c9bf0cf067d92954d868012df87b74d438d153e386a4d2295166c253",),
+)
+_PE_SPATIAL_S16_512: _Resources = (
+    _PE_CORE_L14_336_MEASURED_KERNELS,
+    ("ed334e352f8490867ca875ce13f8db766497f32a30f88b3a6c87da89a2649229",),
+)
+_PE_SPATIAL_T16_512: _Resources = (
+    _PE_CORE_L14_336_MEASURED_KERNELS,
+    ("7242055f36d8973c569cfdd1c26ebdef0f4c00e8e4acdad1a7ffc6e94fa8043a",),
+)
+_SIGLIP2_B16_256: _Resources = (
+    _CLIP_L14_LAION2B_KERNELS,
+    ("13ab9d238865f89b14005c5e92a099add04cbfab331a64245acab813509cb2b0",),
+)
+_SIGLIP2_B16_512: _Resources = (
+    _CLIP_L14_LAION2B_KERNELS,
+    ("dc3df9f40f64583d3f037fd8f08bf55768f520f3ee7db954d965f55f8b2ac7a2",),
+)
+_SIGLIP2_L16_256: _Resources = (
+    _CLIP_L14_LAION2B_KERNELS,
+    ("ffe422ca7824ec263dc6bac74806f3bb458a18ff6258eb7d01b918a4dc11907b",),
+)
+_SIGLIP2_L16_512: _Resources = (
+    _CLIP_L14_LAION2B_KERNELS,
+    ("d4176258770229ff56e6ec4235111b3238a470bc6f73e0b4d5d9a05857f0d192",),
+)
+_TIPSV2_B14: _Resources = (
+    (
+        "dpt_fused@48e0065bb7cf:sm_120",
+        "fastbb@7d058322634d:sm_120",
+    ),
+    ("c19aec1a777c381cc3d351b4882c56fc3041505c8f5b97535816a92dce3d20c5",),
+)
+
+
 def _profiles(resources: _Resources, *runtimes: _HostRuntime) -> tuple[_Profile, ...]:
     """Expand measured host and model data into the existing lookup tuple."""
     return tuple((*runtime, *resources) for runtime in runtimes)
@@ -428,7 +510,7 @@ APPROVED: dict[MeasuredKey, tuple[_Profile, ...]] = {
     # Text batches also clear 5% at all three padded widths. Both image sizes use the same retrieval graph.
     # Receipt SHA-256 a85795fc466aad28a22616215777c9f0cd2bdf69f477d7df21b2c36e444d3912.
     ("bioclip@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
-        (_CLIP_L14_LAION2B_KERNELS, ("e380384f0c30d425d8c6c40f24471f9dd497fbdfa734a89c461a94aee95f0ef4",)),
+        _BIOCLIP,
         _TORCH_214_NATIVE,
     ),
     ("bioclip-2@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
@@ -615,17 +697,17 @@ APPROVED: dict[MeasuredKey, tuple[_Profile, ...]] = {
     ): _profiles(_CRESTEREO_ETH3D, _TORCH_214_NATIVE),
     # Remeasured with torch_ln on 2026-12-17. All six 224-square profiles matched eager outputs.
     ("dinov3-vits16@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
-        (_DINO_VIT_KERNELS, ("4610ad75edef83e75afdebf162d148dc628045ea6cbb83d67d4708c709c4f91d",)),
+        _DINOV3_VITS16,
         _TORCH_214_NATIVE,
         _TORCH_214_ASYNC,
     ),
     ("dinov3-vitb16@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
-        (_DINO_VIT_KERNELS, ("9a21ac3df0c63839d62612dda6f454d816c25611cc7a52966ed5a5a94921dc8b",)),
+        _DINOV3_VITB16,
         _TORCH_214_NATIVE,
         _TORCH_214_ASYNC,
     ),
     ("dinov3-vitl16@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
-        (_DINO_VIT_KERNELS, ("dcb2e45127cccbf1601e5f42fef165eea275c8e5213197e8dcf3f48822718179",)),
+        _DINOV3_VITL16,
         _TORCH_214_NATIVE,
         _TORCH_214_ASYNC,
     ),
@@ -1520,7 +1602,7 @@ APPROVED: dict[MeasuredKey, tuple[_Profile, ...]] = {
         (_FVM_KERNELS, ("15c2f1411deb8e0533acbb41fe9523062f80d444d0393e7ad2b429f41378efc3",)), _TORCH_214_NATIVE
     ),
     ("pe-core-s16-384@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
-        (_PE_CORE_L14_336_MEASURED_KERNELS, ("b07ccd4489dcef7e1d2f3878a8232eb2457ba5b2d2086bd1512def4644cbfdda",)),
+        _PE_CORE_S16_384,
         _TORCH_214_NATIVE,
     ),
     # deit_base_patch16_224.fb_in1k@1 224x224. Deltas: -1.599 ms (3.373 -> 1.774; res 218 -> 262 MB).
@@ -1601,7 +1683,7 @@ APPROVED: dict[MeasuredKey, tuple[_Profile, ...]] = {
         _TORCH_214_NATIVE,
     ),
     ("pe-spatial-s16-512@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
-        (_PE_CORE_L14_336_MEASURED_KERNELS, ("ed334e352f8490867ca875ce13f8db766497f32a30f88b3a6c87da89a2649229",)),
+        _PE_SPATIAL_S16_512,
         _TORCH_214_NATIVE,
     ),
     # repvit_m1_0.dist_450e_in1k@1 224x224. Deltas: -2.521 ms (3.426 -> 0.905; res 52 -> 66 MB).
@@ -1667,7 +1749,7 @@ APPROVED: dict[MeasuredKey, tuple[_Profile, ...]] = {
         (_FVM_KERNELS, ("c2dd32622df856ea7a68d6b241c1623f0e6fbec8acde381a3519cb5a5463e9cf",)), _TORCH_214_NATIVE
     ),
     ("pe-core-t16-384@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
-        (_PE_CORE_L14_336_MEASURED_KERNELS, ("d97f3436c9bf0cf067d92954d868012df87b74d438d153e386a4d2295166c253",)),
+        _PE_CORE_T16_384,
         _TORCH_214_NATIVE,
     ),
     # repvit_m0_9.dist_300e_in1k@1 224x224. Deltas: -2.626 ms (3.515 -> 0.889; res 46 -> 60 MB).
@@ -1676,7 +1758,7 @@ APPROVED: dict[MeasuredKey, tuple[_Profile, ...]] = {
         (_FVM_KERNELS, ("89440fd4da9cadffbf80c36b7aef1c3e4aefa133348e3d93f348112f8eff75f9",)), _TORCH_214_NATIVE
     ),
     ("pe-spatial-t16-512@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
-        (_PE_CORE_L14_336_MEASURED_KERNELS, ("7242055f36d8973c569cfdd1c26ebdef0f4c00e8e4acdad1a7ffc6e94fa8043a",)),
+        _PE_SPATIAL_T16_512,
         _TORCH_214_NATIVE,
     ),
     # efficientvit_b2.r288_in1k@1 224x224. Deltas: -1.814 ms (3.059 -> 1.245; res 118 -> 184 MB).
@@ -1700,22 +1782,22 @@ APPROVED: dict[MeasuredKey, tuple[_Profile, ...]] = {
         (_FVM_KERNELS, ("7f5810bc96def8f7552d5b7e68d53c4786f81167d28291b21c0d90e1fca14934",)), _TORCH_214_NATIVE
     ),
     ("dinov2-vits14@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
-        (_DINO_VIT_KERNELS, ("b938bf1bc15cd2ec0feacfe3a1bb553fe8ea9ca46a7e1d8d00217f29aef60cd9",)),
+        _DINOV2_VITS14,
         _TORCH_214_NATIVE,
         _TORCH_214_ASYNC,
     ),
     ("dinov2-vits14-reg@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
-        (_DINO_VIT_KERNELS, ("f433177089a681826f849f194ece3bb48f4d63fb38d32fc837e3dc7a4e5641fb",)),
+        _DINOV2_VITS14_REG,
         _TORCH_214_NATIVE,
         _TORCH_214_ASYNC,
     ),
     ("dinov2-vitb14@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
-        (_DINO_VIT_KERNELS, ("0b8b82f85de91b424aded121c7e1dcc2b7bc6d0adeea651bf73a13307fad8c73",)),
+        _DINOV2_VITB14,
         _TORCH_214_NATIVE,
         _TORCH_214_ASYNC,
     ),
     ("dinov2-vitb14-reg@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
-        (_DINO_VIT_KERNELS, ("73182a088cf94833c94b1666d1c99e02fe87e2007bff57b564fb6206e25dba71",)),
+        _DINOV2_VITB14_REG,
         _TORCH_214_NATIVE,
         _TORCH_214_ASYNC,
     ),
@@ -1920,19 +2002,19 @@ APPROVED: dict[MeasuredKey, tuple[_Profile, ...]] = {
         (_FVM_KERNELS, ("6bf1e44d6bce316dcade6eb9929d8f8d23b6e8d9d29062b3b4011cff87c7c3cd",)), _TORCH_214_NATIVE
     ),
     ("pe-core-t16-384@1", "kernels", "float16", "f32-bchw-contiguous", (384, 384)): _profiles(
-        (_PE_CORE_L14_336_MEASURED_KERNELS, ("d97f3436c9bf0cf067d92954d868012df87b74d438d153e386a4d2295166c253",)),
+        _PE_CORE_T16_384,
         _TORCH_214_NATIVE,
     ),
     ("pe-core-s16-384@1", "kernels", "float16", "f32-bchw-contiguous", (384, 384)): _profiles(
-        (_PE_CORE_L14_336_MEASURED_KERNELS, ("b07ccd4489dcef7e1d2f3878a8232eb2457ba5b2d2086bd1512def4644cbfdda",)),
+        _PE_CORE_S16_384,
         _TORCH_214_NATIVE,
     ),
     ("pe-spatial-t16-512@1", "kernels", "float16", "f32-bchw-contiguous", (512, 512)): _profiles(
-        (_PE_CORE_L14_336_MEASURED_KERNELS, ("7242055f36d8973c569cfdd1c26ebdef0f4c00e8e4acdad1a7ffc6e94fa8043a",)),
+        _PE_SPATIAL_T16_512,
         _TORCH_214_NATIVE,
     ),
     ("pe-spatial-s16-512@1", "kernels", "float16", "f32-bchw-contiguous", (512, 512)): _profiles(
-        (_PE_CORE_L14_336_MEASURED_KERNELS, ("ed334e352f8490867ca875ce13f8db766497f32a30f88b3a6c87da89a2649229",)),
+        _PE_SPATIAL_S16_512,
         _TORCH_214_NATIVE,
     ),
     # clip-b32-openai-text@1 480x640. Deltas: -1.924 ms (3.534 -> 1.610; res 372 -> 534 MB).
@@ -2306,28 +2388,17 @@ APPROVED: dict[MeasuredKey, tuple[_Profile, ...]] = {
         _TORCH_214_NATIVE,
     ),
     ("clip-b16-openai@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
-        (_CLIP_L14_LAION2B_KERNELS, ("4b8699299b1e8997753c64b052ba32031449d5d853f55a039148560ee02b820f",)),
+        _CLIP_B16_OPENAI,
         _TORCH_214_NATIVE,
     ),
     ("clip-b16-laion2b@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
-        (_CLIP_L14_LAION2B_KERNELS, ("35fcf20089626ce1534aa3d4d8d97a02ca79e171a1735d0c8d58e150eded9ad5",)),
+        _CLIP_B16_LAION2B,
         _TORCH_214_NATIVE,
     ),
     # c-radio-v3-b@1 224x224. Deltas: 3.189 -> 1.462 ms (graphs 2.18x, bit-identical).
     # Rows in the maintainers' log: kgap_trt/LOG.md (Item 11)
     ("c-radio-v3-b@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
-        (
-            (
-                "cudnn_hacc@cudnn92400",
-                "fastbb@7d058322634d:sm_120",
-                "flash80@d925274bb7ea:sm_120",
-                "fvm_conv@f1d064e539e1:sm_120",
-                "fvm_extra@3208ce525a91:sm_120",
-                "fvm_mb@720dd3f29bf7:sm_120",
-                "fvm_r3@f54eb890e23c:sm_120",
-            ),
-            ("27881c65f10ab2a16d4b2bda2d6f52ddc8410b0980837fc96914e72a7d190b9b",),
-        ),
+        _C_RADIO_V3_B,
         _TORCH_214_NATIVE,
     ),
     ("pe-spatial-b16-512@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
@@ -2335,27 +2406,21 @@ APPROVED: dict[MeasuredKey, tuple[_Profile, ...]] = {
         _TORCH_214_NATIVE,
     ),
     ("siglip2-b16-256@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
-        (_CLIP_L14_LAION2B_KERNELS, ("13ab9d238865f89b14005c5e92a099add04cbfab331a64245acab813509cb2b0",)),
+        _SIGLIP2_B16_256,
         _TORCH_214_NATIVE,
     ),
     ("siglip2-b16-512@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
-        (_CLIP_L14_LAION2B_KERNELS, ("dc3df9f40f64583d3f037fd8f08bf55768f520f3ee7db954d965f55f8b2ac7a2",)),
+        _SIGLIP2_B16_512,
         _TORCH_214_NATIVE,
     ),
     ("pe-core-b16-224@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
-        (_PE_CORE_L14_336_MEASURED_KERNELS, ("802a8c86fed61c32573767f5b64c2476151fdb5c36f1ec0f2c9d0540c075530c",)),
+        _PE_CORE_B16_224,
         _TORCH_214_NATIVE,
     ),
     # tipsv2-b14@1 224x224. Deltas: 2.909 -> 1.584 ms (graphs 1.84x, bit-identical).
     # Rows in the maintainers' log: kgap_trt/LOG.md (Item 11)
     ("tipsv2-b14@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
-        (
-            (
-                "dpt_fused@48e0065bb7cf:sm_120",
-                "fastbb@7d058322634d:sm_120",
-            ),
-            ("c19aec1a777c381cc3d351b4882c56fc3041505c8f5b97535816a92dce3d20c5",),
-        ),
+        _TIPSV2_B14,
         _TORCH_214_NATIVE,
     ),
     # convnext_base.fb_in22k@1 224x224. Deltas: 4.565 -> 1.733 ms (graphs 2.63x, bit-identical).
@@ -2414,11 +2479,11 @@ APPROVED: dict[MeasuredKey, tuple[_Profile, ...]] = {
         _TORCH_214_NATIVE,
     ),
     ("siglip2-l16-512@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
-        (_CLIP_L14_LAION2B_KERNELS, ("d4176258770229ff56e6ec4235111b3238a470bc6f73e0b4d5d9a05857f0d192",)),
+        _SIGLIP2_L16_512,
         _TORCH_214_NATIVE,
     ),
     ("siglip2-l16-256@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
-        (_CLIP_L14_LAION2B_KERNELS, ("ffe422ca7824ec263dc6bac74806f3bb458a18ff6258eb7d01b918a4dc11907b",)),
+        _SIGLIP2_L16_256,
         _TORCH_214_NATIVE,
     ),
     ("segformer-b2-clothes@1", "kernels", "float16", "f32-bchw-contiguous", (1024, 2048)): _profiles(
@@ -3348,6 +3413,42 @@ APPROVED: dict[MeasuredKey, tuple[_Profile, ...]] = {
         (("f32-chw-contiguous", (3, 1080, 1920)), ("f32-p4-cuda-contiguous", (10, 4))),
     ): _profiles(_VITPOSE_PLUS_SMALL_CROPS, _TORCH_214_NATIVE),
 }
+
+# Feature extraction, RTX 5060 Ti with the native allocator. Each square side was checked separately
+# with all three uint8 layouts. Keep these profiles independent of float input and other allocator measurements.
+# Both run orders had lower cumulative latency over 15 changing inputs, including capture.
+# Receipt SHA-256 d74909846657b4b827affe66267ae6efaec6f9354b586903c41a0f5d862ffaa8.
+_FEATURE_BYTES: dict[str, tuple[_Resources, tuple[int, ...]]] = {
+    "bioclip@1": (_BIOCLIP, (224, 336)),
+    "c-radio-v3-b@1": (_C_RADIO_V3_B, (224,)),
+    "clip-b16-laion2b@1": (_CLIP_B16_LAION2B, (224,)),
+    "clip-b16-openai@1": (_CLIP_B16_OPENAI, (224, 336)),
+    "dinov2-vitb14-reg@1": (_DINOV2_VITB14_REG, (224,)),
+    "dinov2-vitb14@1": (_DINOV2_VITB14, (224,)),
+    "dinov2-vits14-reg@1": (_DINOV2_VITS14_REG, (224,)),
+    "dinov2-vits14@1": (_DINOV2_VITS14, (224, 336)),
+    "dinov3-convnext-base@1": (_DINOV3_CONVNEXT_BASE, (224,)),
+    "dinov3-convnext-small@1": (_DINOV3_CONVNEXT_SMALL, (224,)),
+    "dinov3-convnext-tiny@1": (_DINOV3_CONVNEXT_TINY, (224,)),
+    "dinov3-vitb16@1": (_DINOV3_VITB16, (224,)),
+    "dinov3-vitl16@1": (_DINOV3_VITL16, (224,)),
+    "dinov3-vits16@1": (_DINOV3_VITS16, (224, 336)),
+    "pe-core-b16-224@1": (_PE_CORE_B16_224, (224,)),
+    "pe-core-s16-384@1": (_PE_CORE_S16_384, (224, 384)),
+    "pe-core-t16-384@1": (_PE_CORE_T16_384, (224, 384)),
+    "pe-spatial-s16-512@1": (_PE_SPATIAL_S16_512, (224, 512)),
+    "pe-spatial-t16-512@1": (_PE_SPATIAL_T16_512, (224, 512)),
+    "siglip2-b16-256@1": (_SIGLIP2_B16_256, (224, 256)),
+    "siglip2-b16-512@1": (_SIGLIP2_B16_512, (224,)),
+    "siglip2-l16-256@1": (_SIGLIP2_L16_256, (224, 256)),
+    "siglip2-l16-512@1": (_SIGLIP2_L16_512, (224,)),
+    "tipsv2-b14@1": (_TIPSV2_B14, (224,)),
+}
+for _ref, (_resources, _sides) in _FEATURE_BYTES.items():
+    for _side in _sides:
+        for _layout in ("u8-bchw-contiguous", "u8-chw-rgb-planar", "u8-chw-rgb-interleaved"):
+            APPROVED[_ref, "kernels", "float16", _layout, (_side, _side)] = _profiles(_resources, _TORCH_214_NATIVE)
+
 
 # Jetson Orin Nano Super 8 GB (25 W, clocks pinned), torch 2.11, measured with tools/graph_profile_device.py: each
 # entry replays bit-identical outputs and is at least 5 % faster than eager. Comments: eager -> graph ms, peak reserved.

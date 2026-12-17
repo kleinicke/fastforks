@@ -157,6 +157,53 @@ def test_interpolation_graph_key_requires_adjacent_views_of_one_frame_batch(fram
         assert linux_graph_defaults._workload_key(model, operands, device) is None
 
 
+def test_feature_byte_keys_are_layout_specific() -> None:
+    device = torch.device("cpu")
+    model = SimpleNamespace(
+        variant=SimpleNamespace(ref="dinov2-vits14@1"),
+        backend=SimpleNamespace(mode="kernels", dtype="float16"),
+        card=SimpleNamespace(task="features"),
+    )
+
+    def key(image: torch.Tensor) -> object:
+        return linux_graph_defaults._workload_key(cast("Model", model), image, device)
+
+    head = ("dinov2-vits14@1", "kernels", "float16")
+    rgb = torch.empty(224, 224, 3, dtype=torch.uint8).permute(2, 0, 1)
+    planar = rgb.contiguous()
+    batch = planar[None]
+    assert key(rgb) == (*head, "u8-chw-rgb-interleaved", (224, 224))
+    assert key(planar) == (*head, "u8-chw-rgb-planar", (224, 224))
+    assert key(batch) == (*head, "u8-bchw-contiguous", (224, 224))
+    assert key(batch.float()) == (*head, "f32-bchw-contiguous", (224, 224))
+    assert key(batch.expand(2, -1, -1, -1)) is None
+    assert key(rgb[None]) is None
+    assert key(torch.empty(2, 3, 224, 224, dtype=torch.uint8)[1:]) is None
+    assert key(batch.half()) is None
+    assert key(batch[:, :1]) is None
+    assert key(batch.transpose(2, 3)) is None
+    assert key(batch[..., :192, :].contiguous()) not in linux_graph_defaults.APPROVED
+    model.card.task = "depth"
+    assert key(planar) is None
+    assert key(batch) is None
+
+
+def test_feature_byte_profiles_pin_the_checkpoint_and_allocator() -> None:
+    from fastforks import features  # noqa: PLC0415
+    from fastforks._core import _measured_graphs as measured  # noqa: PLC0415
+
+    assert "dinov2-vits14@1" in measured._FEATURE_BYTES
+    for ref, (_, sides) in measured._FEATURE_BYTES.items():
+        card = features.model_card(ref.split("@")[0])
+        variant = next(v for v in card.variants if v.ref == ref)
+        for side in sides:
+            for layout in ("u8-bchw-contiguous", "u8-chw-rgb-planar", "u8-chw-rgb-interleaved"):
+                key = (ref, "kernels", "float16", layout, (side, side))
+                (profile,) = linux_graph_defaults.APPROVED[key]
+                assert profile[:-2] == measured._TORCH_214_NATIVE
+                assert profile[-1] == tuple(w.sha256 for w in variant.weights)
+
+
 def test_one_stage_pose_graph_key_preserves_measured_image_layouts() -> None:
     device = torch.device("cpu")
     model = cast(

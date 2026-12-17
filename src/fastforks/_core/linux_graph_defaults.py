@@ -245,10 +245,19 @@ def _guided_inputs(call: ImageGuide, device: torch.device) -> tuple[TensorSignat
     return (rgb, ("f32-hw-cuda-contiguous", tuple(guide.shape))) if guide.dim() == _HW else None
 
 
-def _image_key(
-    head: tuple[str, str, str], call: object, device: torch.device, *, planar: bool = False
-) -> MeasuredKey | None:
-    image = _image_tensor(call, device, planar=planar)
+def _image_key(head: tuple[str, str, str], call: object, device: torch.device, *, task: str = "") -> MeasuredKey | None:
+    if (
+        task == "features"
+        and isinstance(call, torch.Tensor)
+        and call.device == device
+        and call.dtype == torch.uint8
+        and call.ndim == _BCHW
+        and call.shape[:2] == (1, _RGB)
+        and call.is_contiguous()
+        and call.storage_offset() == 0
+    ):
+        return *head, "u8-bchw-contiguous", (call.shape[-2], call.shape[-1])
+    image = _image_tensor(call, device, planar=task in {"detection", "features"})
     if image is None:
         return None
     layout, shape = image
@@ -306,7 +315,7 @@ def _workload_key(model: Model, call: object, device: torch.device) -> MeasuredK
         return _call_key((ref, mode, dtype), task, call, device)
     if task in _PAIR_TASKS or task == "tracking":
         return None
-    return _image_key((ref, mode, dtype), call, device, planar=task == "detection")
+    return _image_key((ref, mode, dtype), call, device, task=task)
 
 
 def _standard_torch_settings(model: Model) -> bool:
