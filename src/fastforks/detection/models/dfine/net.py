@@ -22,12 +22,12 @@ from fastforks.detection._convs import buffer_cl, upsample2x, upsample2x_into
 from fastforks.detection._fold import fold_bn_into, merge_repvgg
 from fastforks.detection._rtdetr import (
     AifiLayer,
+    AnchorTable,
     ConvBn,
     CspRep,
     Mlp,
-    anchors,
+    PositionTable,
     inverse_sigmoid,
-    sincos_position,
 )
 from fastforks.detection._rtdetr_consts import BN_EPS, HEADS, LN_EPS
 
@@ -134,14 +134,15 @@ class HgBlock(nn.Module):
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """Run the block."""
-        cv = self.aggregation[0].cv
+        first = cast("HgConv", self.aggregation[0])
+        cv = first.cv
         if self.light and cv.dw_into:  # the layers write their slices of the concatenation in place
             n, cin, h, w = x.shape
-            buf = buffer_cl(n, self.aggregation[0].conv.in_channels, h, w, x)
+            buf = buffer_cl(n, first.conv.in_channels, h, w, x)
             cv.copy(buf[:, :cin], x)
             y, o = x, cin
             for layer in self.layers:
-                c = layer.conv2.conv.out_channels
+                c = cast("Light", layer).conv2.conv.out_channels
                 y = layer(y, buf[:, o : o + c])
                 o += c
             y = self.aggregation(buf)
@@ -299,6 +300,7 @@ class HybridEncoder(nn.Module):
     def __init__(self, a: Arch) -> None:
         """Create the encoder."""
         super().__init__()
+        self.position = PositionTable()
         d, n = a.enc_dim, a.levels - 1
         self.aifi = AifiLayer(d, a.enc_ffn)
         self.lateral_convs = nn.ModuleList(ConvBn(d, d, 1) for _ in range(n))
@@ -310,7 +312,7 @@ class HybridEncoder(nn.Module):
         """Projected backbone maps -> `levels` maps of the encoder width."""
         feats = list(feats)
         b, d, h, w = feats[-1].shape
-        pos = sincos_position(h, w, d, feats[-1].device).to(feats[-1].dtype)
+        pos = self.position(feats[-1])
         mem = self.aifi(feats[-1].flatten(2).transpose(1, 2), pos)
         feats[-1] = mem.transpose(1, 2).reshape(b, d, h, w)
         if cast("ConvBn", self.lateral_convs[0]).cv.slices and d % 8 == 0:  # 16-byte aligned slices
@@ -495,6 +497,7 @@ class DFine(nn.Module):
     def __init__(self, a: Arch) -> None:
         """Create backbone, encoder, query selection and decoder."""
         super().__init__()
+        self.anchors = AnchorTable()
         d = a.dec_dim
         self.backbone = HgNet(a)
         self.encoder_input_proj = nn.ModuleList(ConvBn(c, a.enc_dim, 1) for c in a.out[-a.levels :])
@@ -514,7 +517,7 @@ class DFine(nn.Module):
             feats = [p(f) for p, f in zip(self.decoder_input_proj, feats, strict=True)]
         shapes = [(int(f.shape[2]), int(f.shape[3])) for f in feats]
         mem = torch.cat([f.flatten(2).transpose(1, 2) for f in feats], dim=1)
-        anc, valid = anchors(shapes, mem.device)
+        anc, valid = self.anchors(shapes, mem)
         # query selection in float32 (the ranking decides which memory slots the decoder sees)
         out = self.enc_output(to_float32(valid.to(mem.dtype) * mem))
         idx = self.enc_score_head(out).max(-1).values.topk(min(self.queries, mem.shape[1]), dim=-1).indices
