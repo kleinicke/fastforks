@@ -2995,23 +2995,23 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | flowseek-t | 1080x1920 | 395 ms | 258 ms | 168 ms | 143 ms | 54.2 s | 107 s | 6051 / 6410 | 6126 / 6212 | 770 / 1246 | 11328 / 11350 |
 | flowseek-t-things | 1080x1920 | 395 ms | 258 ms | 168 ms | 143 ms | 54.6 s | 102 s | 6051 / 6410 | 6126 / 6212 | 770 / 1246 | 11330 / 11352 |
 | flowseek-t-things-notartan | 1080x1920 | 395 ms | 258 ms | 168 ms | 143 ms | 54.3 s | 97.5 s | 6051 / 6410 | 6126 / 6212 | 770 / 1246 | 11328 / 11350 |
-| gmflow-scale1-mixdata | 1080x1920 | 442 ms | 373 ms | 189 ms | 160 ms | 26.7 s | 76.0 s | 1957 / 2566 | 2289 / 2500 | 545 / 618 | 12419 / 12444 |
+| gmflow-scale1-mixdata | 1080x1920 | 442 ms | 373 ms | 190 ms | 160 ms | 26.7 s | 63.7 s | 1957 / 2566 | 2289 / 2500 | 545 / 618 | 3490 / 3490 |
 | gmflow-scale1-mixdata | 1088x1920 | – | – | 187 ms (fixed 1088x1920 source pair) | – | – | 67.3 s | – | – | – | 4333 / 4390 |
-| gmflow-scale1-things | 1080x1920 | 442 ms | 375 ms | 189 ms | 160 ms | 31.4 s | 77.4 s | 1957 / 2566 | 2289 / 2480 | 545 / 738 | 12419 / 12444 |
+| gmflow-scale1-things | 1080x1920 | 442 ms | 375 ms | 191 ms | 160 ms | 31.4 s | 68.8 s | 1957 / 2566 | 2289 / 2480 | 545 / 738 | 3490 / 3490 |
 | gmflow-scale1-things | 1088x1920 | – | – | 187 ms (fixed 1088x1920 source pair) | – | – | 69.3 s | – | – | – | 4333 / 4390 |
-| gmflow-scale2-mixdata | 1080x1920 | 888 ms | 765 ms | public API unavailable | 389 ms | 46.6 s | – | 2838 / 3652 | 10865 / 10904 | 1249 / 1426 | – |
+| gmflow-scale2-mixdata | 1080x1920 | 888 ms | 765 ms | 426 ms | 389 ms | 46.6 s | 114 s | 2838 / 3652 | 10865 / 10904 | 1249 / 1426 | 7078 / 7078 |
 | gmflow-scale2-mixdata | 384x1248 | 109 ms | – | 212 ms, fp32 engine (standalone feature CNN, eager transformer and flow update) | – | – | 13.6 s | 501 / 1020 | – | – | 1616 / 2560 |
-| gmflow-scale2-regrefine6-kitti | 1080x1920 | 1359 ms | 1116 ms | public API unavailable | 693 ms | 58.4 s | – | 2976 / 3594 | 10875 / 10972 | 1254 / 1434 | – |
+| gmflow-scale2-regrefine6-kitti | 1080x1920 | 1359 ms | 1116 ms | 840 ms | 693 ms | 58.4 s | 186 s | 2976 / 3594 | 10875 / 10972 | 1254 / 1434 | 7080 / 7080 |
 | gmflow-scale2-regrefine6-kitti | 384x1248 | 204 ms | – | 351 ms, fp32 engine (standalone feature CNN, eager transformer and flow update) | – | – | 13.1 s | 542 / 1078 | – | – | 1660 / 2526 |
-| gmflow-scale2-regrefine6-mixdata | 1080x1920 | 1360 ms | 1116 ms | public API unavailable | 693 ms | 58.9 s | – | 2976 / 3594 | 10875 / 10972 | 1254 / 1434 | – |
+| gmflow-scale2-regrefine6-mixdata | 1080x1920 | 1360 ms | 1116 ms | 840 ms | 693 ms | 58.9 s | 188 s | 2976 / 3594 | 10875 / 10972 | 1254 / 1434 | 7080 / 7080 |
 | gmflow-scale2-regrefine6-mixdata | 384x1248 | 204 ms | – | 349 ms, fp32 engine (standalone feature CNN, eager transformer and flow update) | – | – | 13.6 s | 542 / 1078 | – | – | 1660 / 2526 |
-| gmflow-scale2-regrefine6-sintelft | 1080x1920 | 1360 ms | 1116 ms | public API unavailable | 693 ms | 58.5 s | – | 2976 / 3594 | 10875 / 10972 | 1254 / 1434 | – |
+| gmflow-scale2-regrefine6-sintelft | 1080x1920 | 1360 ms | 1116 ms | 840 ms | 693 ms | 58.5 s | 187 s | 2976 / 3594 | 10875 / 10972 | 1254 / 1434 | 7080 / 7080 |
 | gmflow-scale2-regrefine6-sintelft | 384x1248 | 204 ms | – | 350 ms, fp32 engine (standalone feature CNN, eager transformer and flow update) | – | – | 14.5 s | 542 / 1078 | – | – | 1660 / 2526 |
-| gmflow-scale2-regrefine6-things | 1080x1920 | 1360 ms | 1116 ms | public API unavailable | 693 ms | 58.2 s | – | 2976 / 3594 | 10875 / 10972 | 1252 / 1412 | – |
+| gmflow-scale2-regrefine6-things | 1080x1920 | 1360 ms | 1116 ms | 840 ms | 693 ms | 58.2 s | 186 s | 2976 / 3594 | 10875 / 10972 | 1252 / 1412 | 7080 / 7080 |
 | gmflow-scale2-regrefine6-things | 384x1248 | 204 ms | – | 350 ms, fp32 engine (standalone feature CNN, eager transformer and flow update) | – | – | 13.7 s | 542 / 1078 | – | – | 1660 / 2526 |
-| gmflow-scale2-sintel | 1080x1920 | 888 ms | 765 ms | public API unavailable | 390 ms | 46.6 s | – | 2838 / 3652 | 10865 / 10904 | 1249 / 1426 | – |
+| gmflow-scale2-sintel | 1080x1920 | 888 ms | 765 ms | 426 ms | 390 ms | 46.6 s | 116 s | 2838 / 3652 | 10865 / 10904 | 1249 / 1426 | 7078 / 7078 |
 | gmflow-scale2-sintel | 384x1248 | 109 ms | – | 212 ms, fp32 engine (standalone feature CNN, eager transformer and flow update) | – | – | 12.7 s | 501 / 1020 | – | – | 1616 / 2560 |
-| gmflow-scale2-things | 1080x1920 | 887 ms | 765 ms | public API unavailable | 390 ms | 46.7 s | – | 2838 / 3652 | 10865 / 10904 | 1249 / 1426 | – |
+| gmflow-scale2-things | 1080x1920 | 887 ms | 765 ms | 425 ms | 390 ms | 46.7 s | 113 s | 2838 / 3652 | 10865 / 10904 | 1249 / 1426 | 7078 / 7078 |
 | gmflow-scale2-things | 384x1248 | 109 ms | – | 212 ms, fp32 engine (standalone feature CNN, eager transformer and flow update) | – | – | 13.6 s | 501 / 1020 | – | – | 1616 / 2560 |
 | megaflow | 1080x1920 | 1022 ms | 917 ms | 677 ms | 610 ms | 102 s | 214 s | 2633 / 3050 | 2611 / 2886 | 2642 / 2726 | 9265 / 9300 |
 | memflow | 1080x1920 | 963 ms | 1642 ms | fails: unsupported: TensorRT 11 build at 1080x1920 needs a 20 GB Myelin buffer for the all-pairs correlation / attention (> 16 GB of this GPU) | 504 ms | 78.9 s | – | 5988 / 6254 | 6813 / 6946 | 1779 / 2324 | – |

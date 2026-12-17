@@ -221,23 +221,23 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `gmflow-scale1-things` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1245<br>750<br>442<br>160<br>375<br>189 | 8384 / 8458<br>8360 / 8468<br>1957 / 2566<br>545 / 738<br>2289 / 2480<br>12419 / 12444 |
+| `gmflow-scale1-things` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1245<br>750<br>442<br>160<br>375<br>191 | 8384 / 8458<br>8360 / 8468<br>1957 / 2566<br>545 / 738<br>2289 / 2480<br>3490 / 3490 |
 | `gmflow-scale1-things` | 1088x1920 | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>–<br>–<br>187 (fixed 1088x1920 source pair) | –<br>–<br>–<br>4333 / 4390 |
-| `gmflow-scale1-mixdata` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1246<br>750<br>442<br>160<br>373<br>189 | 8384 / 8538<br>8360 / 8448<br>1957 / 2566<br>545 / 618<br>2289 / 2500<br>12419 / 12444 |
+| `gmflow-scale1-mixdata` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1246<br>750<br>442<br>160<br>373<br>190 | 8384 / 8538<br>8360 / 8448<br>1957 / 2566<br>545 / 618<br>2289 / 2500<br>3490 / 3490 |
 | `gmflow-scale1-mixdata` | 1088x1920 | original<br>portable<br>kernels<br>TensorRT fp16 | –<br>–<br>–<br>187 (fixed 1088x1920 source pair) | –<br>–<br>–<br>4333 / 4390 |
-| `gmflow-scale2-things` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2537<br>1599<br>887<br>390<br>765<br>public API unavailable | 8512 / 8742<br>8425 / 8552<br>2838 / 3652<br>1249 / 1426<br>10865 / 10904<br>– |
+| `gmflow-scale2-things` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2537<br>1599<br>887<br>390<br>765<br>425 | 8512 / 8742<br>8425 / 8552<br>2838 / 3652<br>1249 / 1426<br>10865 / 10904<br>7078 / 7078 |
 | `gmflow-scale2-things` | synthetic (384x1248) | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>109<br>–<br>212 (standalone feature CNN, eager transformer and flow update) | –<br>501 / 1020<br>–<br>1616 / 2560 |
-| `gmflow-scale2-sintel` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2541<br>1607<br>888<br>390<br>765<br>public API unavailable | 8512 / 8742<br>8425 / 8552<br>2838 / 3652<br>1249 / 1426<br>10865 / 10904<br>– |
+| `gmflow-scale2-sintel` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2541<br>1607<br>888<br>390<br>765<br>426 | 8512 / 8742<br>8425 / 8552<br>2838 / 3652<br>1249 / 1426<br>10865 / 10904<br>7078 / 7078 |
 | `gmflow-scale2-sintel` | synthetic (384x1248) | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>109<br>–<br>212 (standalone feature CNN, eager transformer and flow update) | –<br>501 / 1020<br>–<br>1616 / 2560 |
-| `gmflow-scale2-mixdata` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2544<br>1608<br>888<br>389<br>765<br>public API unavailable | 8512 / 8722<br>8425 / 8572<br>2838 / 3652<br>1249 / 1426<br>10865 / 10904<br>– |
+| `gmflow-scale2-mixdata` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2544<br>1608<br>888<br>389<br>765<br>426 | 8512 / 8722<br>8425 / 8572<br>2838 / 3652<br>1249 / 1426<br>10865 / 10904<br>7078 / 7078 |
 | `gmflow-scale2-mixdata` | synthetic (384x1248) | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>109<br>–<br>212 (standalone feature CNN, eager transformer and flow update) | –<br>501 / 1020<br>–<br>1616 / 2560 |
-| `gmflow-scale2-regrefine6-things` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3230<br>2175<br>1360<br>693<br>1116<br>public API unavailable | 8522 / 8730<br>8537 / 8822<br>2976 / 3594<br>1252 / 1412<br>10875 / 10972<br>– |
+| `gmflow-scale2-regrefine6-things` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3230<br>2175<br>1360<br>693<br>1116<br>840 | 8522 / 8730<br>8537 / 8822<br>2976 / 3594<br>1252 / 1412<br>10875 / 10972<br>7080 / 7080 |
 | `gmflow-scale2-regrefine6-things` | synthetic (384x1248) | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>204<br>–<br>350 (standalone feature CNN, eager transformer and flow update) | –<br>542 / 1078<br>–<br>1660 / 2526 |
-| `gmflow-scale2-regrefine6-sintelft` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3255<br>2184<br>1360<br>693<br>1116<br>public API unavailable | 8522 / 8730<br>8537 / 8822<br>2976 / 3594<br>1254 / 1434<br>10875 / 10972<br>– |
+| `gmflow-scale2-regrefine6-sintelft` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3255<br>2184<br>1360<br>693<br>1116<br>840 | 8522 / 8730<br>8537 / 8822<br>2976 / 3594<br>1254 / 1434<br>10875 / 10972<br>7080 / 7080 |
 | `gmflow-scale2-regrefine6-sintelft` | synthetic (384x1248) | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>204<br>–<br>350 (standalone feature CNN, eager transformer and flow update) | –<br>542 / 1078<br>–<br>1660 / 2526 |
-| `gmflow-scale2-regrefine6-kitti` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3255<br>2188<br>1359<br>693<br>1116<br>public API unavailable | 8522 / 8710<br>8537 / 8822<br>2976 / 3594<br>1254 / 1434<br>10875 / 10972<br>– |
+| `gmflow-scale2-regrefine6-kitti` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3255<br>2188<br>1359<br>693<br>1116<br>840 | 8522 / 8710<br>8537 / 8822<br>2976 / 3594<br>1254 / 1434<br>10875 / 10972<br>7080 / 7080 |
 | `gmflow-scale2-regrefine6-kitti` | synthetic (384x1248) | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>204<br>–<br>351 (standalone feature CNN, eager transformer and flow update) | –<br>542 / 1078<br>–<br>1660 / 2526 |
-| `gmflow-scale2-regrefine6-mixdata` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3254<br>2188<br>1360<br>693<br>1116<br>public API unavailable | 8522 / 8710<br>8537 / 8822<br>2976 / 3594<br>1254 / 1434<br>10875 / 10972<br>– |
+| `gmflow-scale2-regrefine6-mixdata` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 3254<br>2188<br>1360<br>693<br>1116<br>840 | 8522 / 8710<br>8537 / 8822<br>2976 / 3594<br>1254 / 1434<br>10875 / 10972<br>7080 / 7080 |
 | `gmflow-scale2-regrefine6-mixdata` | synthetic (384x1248) | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>204<br>–<br>349 (standalone feature CNN, eager transformer and flow update) | –<br>542 / 1078<br>–<br>1660 / 2526 |
 
 <details><summary>Details</summary>
@@ -256,29 +256,28 @@ Commercial use: yes.
 - Options: `cuda_graphs` = True (speed only)
 - Kernel libraries: `fastbb`, `flow_upsample`, `gmflow`, `gmflow_match`, `raft_flow`, `vit_gemm`
 - Variants: `gmflow-scale1-things`, `gmflow-scale1-mixdata`, `gmflow-scale2-things`, `gmflow-scale2-sintel`, `gmflow-scale2-mixdata`, `gmflow-scale2-regrefine6-things`, `gmflow-scale2-regrefine6-sintelft`, `gmflow-scale2-regrefine6-kitti`, `gmflow-scale2-regrefine6-mixdata`
-- Public TensorRT export is unavailable for `gmflow-scale2-things`, `gmflow-scale2-sintel`, `gmflow-scale2-mixdata`, `gmflow-scale2-regrefine6-things`, `gmflow-scale2-regrefine6-sintelft`, `gmflow-scale2-regrefine6-kitti`, `gmflow-scale2-regrefine6-mixdata` (the TensorRT 10 engine build fails (Myelin error on the attention graph)).
 - Outputs: flow
 - Input size:
   - `gmflow-scale1-things`, `gmflow-scale1-mixdata`: any H x W >= 64, padded to a multiple of 16
   - `gmflow-scale2-things`, `gmflow-scale2-sintel`, `gmflow-scale2-mixdata`, `gmflow-scale2-regrefine6-things`, `gmflow-scale2-regrefine6-sintelft`, `gmflow-scale2-regrefine6-kitti`, `gmflow-scale2-regrefine6-mixdata`: any H x W >= 64, padded to a multiple of 32
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `gmflow-scale1-things` 1024x2048 (5.4 GiB peak allocated, 6.0 reserved); `gmflow-scale1-mixdata` 1024x2048 (5.4 GiB peak allocated, 6.0 reserved); `gmflow-scale2-things` 1024x2048 (6.3 GiB peak allocated, 13.1 reserved); `gmflow-scale2-sintel` 1024x2048 (6.3 GiB peak allocated, 13.1 reserved); `gmflow-scale2-mixdata` 1024x2048 (6.3 GiB peak allocated, 13.1 reserved); `gmflow-scale2-regrefine6-things` 1024x2048 (6.3 GiB peak allocated, 13.1 reserved); `gmflow-scale2-regrefine6-sintelft` 1024x2048 (6.3 GiB peak allocated, 13.1 reserved); `gmflow-scale2-regrefine6-kitti` 1024x2048 (6.3 GiB peak allocated, 13.1 reserved); `gmflow-scale2-regrefine6-mixdata` 1024x2048 (6.3 GiB peak allocated, 13.1 reserved)
-- `gmflow-scale1-things` 1080x1920, first call: portable + torch.compile 31 s (cold Inductor cache), TensorRT fp16 77 s (ONNX + engine).
+- `gmflow-scale1-things` 1080x1920, first call: portable + torch.compile 31 s (cold Inductor cache), TensorRT fp16 69 s (ONNX + engine).
 - `gmflow-scale1-things` 1088x1920, first call: TensorRT fp16 69 s (ONNX + engine).
-- `gmflow-scale1-mixdata` 1080x1920, first call: portable + torch.compile 27 s (cold Inductor cache), TensorRT fp16 76 s (ONNX + engine).
+- `gmflow-scale1-mixdata` 1080x1920, first call: portable + torch.compile 27 s (cold Inductor cache), TensorRT fp16 64 s (ONNX + engine).
 - `gmflow-scale1-mixdata` 1088x1920, first call: TensorRT fp16 67 s (ONNX + engine).
-- `gmflow-scale2-things` 1080x1920, first call: portable + torch.compile 47 s (cold Inductor cache).
+- `gmflow-scale2-things` 1080x1920, first call: portable + torch.compile 47 s (cold Inductor cache), TensorRT fp16 113 s (ONNX + engine).
 - `gmflow-scale2-things` 384x1248, first call: TensorRT fp32 14 s (ONNX + engine).
-- `gmflow-scale2-sintel` 1080x1920, first call: portable + torch.compile 47 s (cold Inductor cache).
+- `gmflow-scale2-sintel` 1080x1920, first call: portable + torch.compile 47 s (cold Inductor cache), TensorRT fp16 116 s (ONNX + engine).
 - `gmflow-scale2-sintel` 384x1248, first call: TensorRT fp32 13 s (ONNX + engine).
-- `gmflow-scale2-mixdata` 1080x1920, first call: portable + torch.compile 47 s (cold Inductor cache).
+- `gmflow-scale2-mixdata` 1080x1920, first call: portable + torch.compile 47 s (cold Inductor cache), TensorRT fp16 114 s (ONNX + engine).
 - `gmflow-scale2-mixdata` 384x1248, first call: TensorRT fp32 14 s (ONNX + engine).
-- `gmflow-scale2-regrefine6-things` 1080x1920, first call: portable + torch.compile 58 s (cold Inductor cache).
+- `gmflow-scale2-regrefine6-things` 1080x1920, first call: portable + torch.compile 58 s (cold Inductor cache), TensorRT fp16 186 s (ONNX + engine).
 - `gmflow-scale2-regrefine6-things` 384x1248, first call: TensorRT fp32 14 s (ONNX + engine).
-- `gmflow-scale2-regrefine6-sintelft` 1080x1920, first call: portable + torch.compile 58 s (cold Inductor cache).
+- `gmflow-scale2-regrefine6-sintelft` 1080x1920, first call: portable + torch.compile 58 s (cold Inductor cache), TensorRT fp16 187 s (ONNX + engine).
 - `gmflow-scale2-regrefine6-sintelft` 384x1248, first call: TensorRT fp32 15 s (ONNX + engine).
-- `gmflow-scale2-regrefine6-kitti` 1080x1920, first call: portable + torch.compile 58 s (cold Inductor cache).
+- `gmflow-scale2-regrefine6-kitti` 1080x1920, first call: portable + torch.compile 58 s (cold Inductor cache), TensorRT fp16 186 s (ONNX + engine).
 - `gmflow-scale2-regrefine6-kitti` 384x1248, first call: TensorRT fp32 13 s (ONNX + engine).
-- `gmflow-scale2-regrefine6-mixdata` 1080x1920, first call: portable + torch.compile 59 s (cold Inductor cache).
+- `gmflow-scale2-regrefine6-mixdata` 1080x1920, first call: portable + torch.compile 59 s (cold Inductor cache), TensorRT fp16 188 s (ONNX + engine).
 - `gmflow-scale2-regrefine6-mixdata` 384x1248, first call: TensorRT fp32 14 s (ONNX + engine).
 - `gmflow-scale1-things` original (fp32) 1080x1920: upstream UniMatch ({'num_scales': 1, 'upsample_factor': 8, 'reg_refine': False}, {'attn_type': 'swin', 'attn_splits_list': [2], 'corr_radius_list': [-1], 'prop_radius_list': [-1], 'num_reg_refine': 1, 'task': 'flow'}), padded to multiples of 16
 - `gmflow-scale1-things` original 1080x1920: torch.autocast(float16) around the call; upstream UniMatch ({'num_scales': 1, 'upsample_factor': 8, 'reg_refine': False}, {'attn_type': 'swin', 'attn_splits_list': [2], 'corr_radius_list': [-1], 'prop_radius_list': [-1], 'num_reg_refine': 1, 'task': 'flow'}), padded to multiples of 16
@@ -311,28 +310,37 @@ Commercial use: yes.
 
 ### Measured
 
-Frames _10 -> _11 at full size against the flow_occ ground truth; EPE = mean of the per-pair mean end-point error, Fl-all = share of all valid pixels with an error > 3 px and > 5 % of the GT magnitude. The fixed-shape comparison pads the bottom and right with edge pixels to 384 x 1248. Metrics use predictions cropped to each original ground-truth grid. Original = the original code named under Details, same checkpoint and protocol.
+Frames _10 -> _11 at full size against the flow_occ ground truth; EPE = mean of the per-pair mean end-point error, Fl-all = share of all valid pixels with an error > 3 px and > 5 % of the GT magnitude. Bilinearly resize both images to 1080 x 1920 for the benchmark. Sample the predicted flow back onto the original pixel grid and scale horizontal and vertical displacements by their respective dimension ratios. Use align_corners=False in both directions. Compare on the 200 training pairs separately from native-resolution KITTI scores. The fixed-shape comparison pads the bottom and right with edge pixels to 384 x 1248. Metrics use predictions cropped to each original ground-truth grid. Original = the original code named under Details, same checkpoint and protocol.
 
 | variant | dataset | original fp32 | original fp16 | portable | portable fp32 | kernels | TensorRT | note |
 |---|---|---|---|---|---|---|---|---|
 | `gmflow-scale1-things` | KITTI 2015 train, EPE / Fl-all % | 10.347 / 34.31 | 10.347 / 34.30 | 10.346 / 34.30 | 10.347 / 34.30 | 10.346 / 34.30 |  |  |
+| `gmflow-scale1-things` | KITTI 2015 train, resized to 1080 x 1920, EPE / Fl-all % |  |  | 12.784 / 40.70 |  |  | 12.779 / 40.68 |  |
 | `gmflow-scale1-mixdata` | KITTI 2015 train, EPE / Fl-all % | 3.698 / 17.60 | 3.698 / 17.61 | 3.697 / 17.61 | 3.698 / 17.60 | 3.697 / 17.61 |  | possibly in the training data |
+| `gmflow-scale1-mixdata` | KITTI 2015 train, resized to 1080 x 1920, EPE / Fl-all % |  |  | 5.378 / 25.59 |  |  | 5.377 / 25.58 | possibly in the training data |
 | `gmflow-scale2-things` | KITTI 2015 train, EPE / Fl-all % | 6.747 / 22.09 | 6.747 / 22.09 | 6.747 / 22.09 | 6.747 / 22.09 | 6.746 / 22.09 |  |  |
+| `gmflow-scale2-things` | KITTI 2015 train, resized to 1080 x 1920, EPE / Fl-all % |  |  | 9.041 / 28.48 |  |  | 9.027 / 28.47 |  |
 | `gmflow-scale2-things` | KITTI 2015 first 10 train pairs, 384 x 1248, EPE / Fl-all % |  |  |  | 4.377 / 19.25 |  | 4.376 / 19.25 |  |
 | `gmflow-scale2-sintel` | KITTI 2015 train, EPE / Fl-all % | 1.975 / 7.88 | 1.976 / 7.88 | 1.975 / 7.88 | 1.975 / 7.88 | 1.975 / 7.88 |  | trained on this dataset's public images; not a zero-shot result |
+| `gmflow-scale2-sintel` | KITTI 2015 train, resized to 1080 x 1920, EPE / Fl-all % |  |  | 3.367 / 15.01 |  |  | 3.364 / 15.00 | trained on this dataset's public images; not a zero-shot result |
 | `gmflow-scale2-sintel` | KITTI 2015 first 10 train pairs, 384 x 1248, EPE / Fl-all % |  |  |  | 1.240 / 6.11 |  | 1.240 / 6.11 | trained on this dataset's public images; not a zero-shot result |
 | `gmflow-scale2-mixdata` | KITTI 2015 train, EPE / Fl-all % | 2.390 / 10.10 | 2.390 / 10.10 | 2.389 / 10.10 | 2.390 / 10.10 | 2.390 / 10.10 |  | possibly in the training data |
+| `gmflow-scale2-mixdata` | KITTI 2015 train, resized to 1080 x 1920, EPE / Fl-all % |  |  | 3.868 / 17.52 |  |  | 3.866 / 17.52 | possibly in the training data |
 | `gmflow-scale2-mixdata` | KITTI 2015 first 10 train pairs, 384 x 1248, EPE / Fl-all % |  |  |  | 1.462 / 6.59 |  | 1.462 / 6.59 | possibly in the training data |
 | `gmflow-scale2-regrefine6-things` | KITTI 2015 train, EPE / Fl-all % | 4.918 / 16.33 | 4.918 / 16.32 | 4.917 / 16.32 | 4.918 / 16.33 | 4.915 / 16.32 |  |  |
+| `gmflow-scale2-regrefine6-things` | KITTI 2015 train, resized to 1080 x 1920, EPE / Fl-all % |  |  | 6.682 / 20.16 |  |  | 6.682 / 20.16 |  |
 | `gmflow-scale2-regrefine6-things` | KITTI 2015 first 10 train pairs, 384 x 1248, EPE / Fl-all % |  |  |  | 3.230 / 14.46 |  | 3.222 / 14.46 |  |
 | `gmflow-scale2-regrefine6-sintelft` | KITTI 2015 train, EPE / Fl-all % | 1.153 / 3.92 | 1.154 / 3.92 | 1.154 / 3.92 | 1.153 / 3.92 | 1.153 / 3.92 |  | trained on this dataset's public images; not a zero-shot result |
+| `gmflow-scale2-regrefine6-sintelft` | KITTI 2015 train, resized to 1080 x 1920, EPE / Fl-all % |  |  | 2.360 / 11.50 |  |  | 2.358 / 11.49 | trained on this dataset's public images; not a zero-shot result |
 | `gmflow-scale2-regrefine6-sintelft` | KITTI 2015 first 10 train pairs, 384 x 1248, EPE / Fl-all % |  |  |  | 0.878 / 3.43 |  | 0.879 / 3.43 | trained on this dataset's public images; not a zero-shot result |
 | `gmflow-scale2-regrefine6-kitti` | KITTI 2015 train, EPE / Fl-all % | 0.570 / 1.15 | 0.570 / 1.15 | 0.570 / 1.15 | 0.570 / 1.15 | 0.570 / 1.15 |  | trained on this dataset's public images; not a zero-shot result |
+| `gmflow-scale2-regrefine6-kitti` | KITTI 2015 train, resized to 1080 x 1920, EPE / Fl-all % |  |  | 2.269 / 10.99 |  |  | 2.266 / 10.97 | trained on this dataset's public images; not a zero-shot result |
 | `gmflow-scale2-regrefine6-kitti` | KITTI 2015 first 10 train pairs, 384 x 1248, EPE / Fl-all % |  |  |  | 0.387 / 0.64 |  | 0.387 / 0.64 | trained on this dataset's public images; not a zero-shot result |
 | `gmflow-scale2-regrefine6-mixdata` | KITTI 2015 train, EPE / Fl-all % | 1.315 / 4.64 | 1.315 / 4.63 | 1.315 / 4.64 | 1.314 / 4.64 | 1.315 / 4.64 |  | possibly in the training data |
+| `gmflow-scale2-regrefine6-mixdata` | KITTI 2015 train, resized to 1080 x 1920, EPE / Fl-all % |  |  | 4.823 / 21.39 |  |  | 4.828 / 21.39 | possibly in the training data |
 | `gmflow-scale2-regrefine6-mixdata` | KITTI 2015 first 10 train pairs, 384 x 1248, EPE / Fl-all % |  |  |  | 0.905 / 3.66 |  | 0.902 / 3.63 | possibly in the training data |
 
-Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks c4a67979, 2026-11-11; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 6f0a70e1 / 8590735f, 2026-11-17 to 2026-11-19; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 0fba22666 / 1a682b936, 2026-11-20 to 2026-12-17; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 8590735f, 2026-11-18 to 2026-11-19.
+Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 206802d64 / 9552a8c66 / a8b69806a / c4a67979 / d1399f873, 2026-11-11 to 2026-12-17; portable32: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 6f0a70e1 / 8590735f, 2026-11-17 to 2026-11-19; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 0fba22666 / 1a682b936, 2026-11-20 to 2026-12-17; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 206802d64 / 8590735f / 9552a8c66 / a8b69806a / d1399f873, 2026-11-18 to 2026-12-17.
 
 ### Parity
 
@@ -352,7 +360,7 @@ CPU, float32: max |diff| <= 0.0001 vs the original. GPU, float16 (the default), 
 
 ### Limitations
 
-- TensorRT 11.4 builds scale2 variants at 384x1248 but not at 544x960 and above: Myelin stops with CHECK(is_const()) whatever the optimization level, workspace, aux streams or tactic sources. scale1 variants build at 1080x1920.
+- The fixed-shape TensorRT export was tested at 1080 x 1920 with TensorRT 11.4 on an RTX 5060 Ti. Dynamic input shapes do not use the bounded query blocks. Large dynamic profiles can exceed device memory.
 
 </details>
 

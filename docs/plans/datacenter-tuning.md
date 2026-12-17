@@ -420,8 +420,32 @@ python tools/speed_check.py run --only gmflow-scale2-things --sides lib --modes 
 python tools/eval_flow.py --refs gmflow-scale2-things --modes kernels --commit "$(git rev-parse HEAD)" --out native.jsonl
 ```
 
-The fixed-shape ONNX export uses bounded global score blocks and local lookups. The TensorRT accuracy
-comparison at 1080 × 1920 is in progress. Keep the existing export restrictions until validation finishes.
+Fixed-shape ONNX export limits each global score block to 256 MiB and processes the local lookups in blocks.
+The scale-two TensorRT 11.4 engines now build at 1080 × 1920. Dynamic dimensions retain the original graph and
+can need more memory. Peak allocated memory below includes the engine outside PyTorch.
+
+| Checkpoint | Kernels ms | Kernels MiB | TensorRT ms | TensorRT MiB |
+|---|---:|---:|---:|---:|
+| gmflow-scale1-mixdata | 160.38 | 545 | 190.436 | 3490 |
+| gmflow-scale1-things | 160.378 | 545 | 190.888 | 3490 |
+| gmflow-scale2-mixdata | 389.47 | 1249 | 426.02 | 7078 |
+| gmflow-scale2-regrefine6-kitti | 692.875 | 1254 | 840.04 | 7080 |
+| gmflow-scale2-regrefine6-mixdata | 692.833 | 1254 | 839.572 | 7080 |
+| gmflow-scale2-regrefine6-sintelft | 692.841 | 1254 | 839.735 | 7080 |
+| gmflow-scale2-regrefine6-things | 692.609 | 1252 | 839.768 | 7080 |
+| gmflow-scale2-sintel | 389.563 | 1249 | 425.787 | 7078 |
+| gmflow-scale2-things | 389.593 | 1249 | 425.485 | 7078 |
+
+The TensorRT comparison uses a separate accuracy protocol. Resize the input pairs to 1080 × 1920, then
+restore the predicted flow to its original resolution and units. See the resized KITTI table in the
+[benchmark results](../benchmarks.md) for scores. To repeat a comparison with a trusted local engine, use
+the same FastForks checkout and CUDA environment for all three steps.
+
+```bash
+python -c 'import fastforks; fastforks.load("gmflow-scale2-things", device="cuda", mode="portable").export_tensorrt("gm.engine", 1080, 1920)'
+python tools/eval_flow.py --refs gmflow-scale2-things --modes portable --resize 1080x1920 --commit "$(git rev-parse HEAD)" --out portable.jsonl
+python tools/eval_flow.py --refs gmflow-scale2-things --modes tensorrt --engine gm.engine --resize 1080x1920 --commit "$(git rev-parse HEAD)" --out engine.jsonl
+```
 
 ### FlowSeek-T
 
