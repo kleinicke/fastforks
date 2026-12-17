@@ -51,7 +51,7 @@ These terms apply to every device:
 - [NVIDIA A10](devices/a10-22gb.md) (cuda): 577 models, 1154 rows, measured 2026-11-07 to 2026-11-30.
 - [NVIDIA A100-SXM4-40GB](devices/a100-sxm4-40gb.md) (cuda): 116 models, 232 rows, measured 2026-11-07 to 2026-11-08.
 - [NVIDIA RTX PRO 6000](devices/rtx-pro-6000-96gb.md) (cuda): 173 models, 346 rows, measured 2026-11-08 to 2026-11-08.
-- [Jetson Orin Nano Super 8 GB](devices/jetson-orin-nano-super-8gb.md) (cuda): 366 models, 732 rows, measured 2026-12-13 to 2026-12-17.
+- [Jetson Orin Nano Super 8 GB](devices/jetson-orin-nano-super-8gb.md) (cuda): 367 models, 734 rows, measured 2026-12-13 to 2026-12-17.
 
 ### Across devices
 
@@ -679,7 +679,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | [`ema-vfi-t`](models/interpolation.md#ema_vfi) | 2272 ms · portable fp16 | 1370 ms · portable fp16 | 249 ms · kernels fp16 | 67.9 ms · kernels fp16 | 159 ms · kernels fp16 | – |
 | [`film`](models/interpolation.md#film) | 4477 ms · portable fp16 | 2728 ms · portable fp16 | 360 ms · kernels fp16 | 98.4 ms · kernels fp16 | 234 ms · kernels fp16 | 1572 ms · kernels fp16 |
 | [`gimm-vfi-r`](models/interpolation.md#gimm_vfi) | 17906 ms · portable fp16 | 8653 ms · portable fp16 | 1854 ms · kernels fp16 | 572 ms · kernels fp16 | 1711 ms · kernels fp16 | 6507 ms · kernels fp16 |
-| [`gimm-vfi-r-p`](models/interpolation.md#gimm_vfi) | 18002 ms · portable fp16 | 8746 ms · portable fp16 | 1858 ms · kernels fp16 | 571 ms · kernels fp16 | 1710 ms · kernels fp16 | – |
+| [`gimm-vfi-r-p`](models/interpolation.md#gimm_vfi) | 18002 ms · portable fp16 | 8746 ms · portable fp16 | 1858 ms · kernels fp16 | 571 ms · kernels fp16 | 1710 ms · kernels fp16 | 6467 ms · kernels fp16 |
 | [`rife-4.25`](models/interpolation.md#rife) | 106 ms · portable fp16 | 80.3 ms · portable fp16 | 26.2 ms · kernels fp16 | 7.58 ms · kernels fp16 | 22.0 ms · kernels fp16 | 118 ms · kernels fp16 |
 | [`rife-4.25-lite`](models/interpolation.md#rife) | 80.0 ms · portable fp16 | 72.5 ms · portable fp16 | 21.0 ms · kernels fp16 | 6.06 ms · kernels fp16 | 17.7 ms · kernels fp16 | 98.1 ms · kernels fp16 |
 | [`rife-4.26`](models/interpolation.md#rife) | 103 ms · portable fp16 | 83.5 ms · portable fp16 | 26.5 ms · kernels fp16 | 7.59 ms · kernels fp16 | 22.0 ms · kernels fp16 | 118 ms · kernels fp16 |

@@ -11,7 +11,7 @@
 | software | JetPack 6 (L4T 36.4.7), torch 2.11, CUDA 12.6 kernels, cuDNN 9.3 |
 | torch (rows) | 2.11.0 |
 | measured | 2026-12-13 to 2026-12-17 |
-| rows | 732 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
+| rows | 734 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -579,9 +579,12 @@ Note: the card has no kernels mode.
 | [`ema-vfi-small-t`](../models/interpolation.md#ema_vfi) | 638 | 358 | 1.8x | 996 / 1878 | 1019 / 1344 |
 | [`film`](../models/interpolation.md#film) | 2631 | 1572 | 1.7x | 2400 / 4094 | 1974 / 3454 |
 | [`gimm-vfi-r`](../models/interpolation.md#gimm_vfi) | 34969 | 6507 | 5.4x | 3512 / 4108 | 3295 / 4480 |
+| [`gimm-vfi-r-p`](../models/interpolation.md#gimm_vfi) | 34932 | 6467 | 5.4x | 3512 / 4108 | 3289 / 3804 |
 | [`rife-4.25`](../models/interpolation.md#rife) | 165 | 118 | 1.4x | 610 / 654 | 590 / 704 |
 | [`rife-4.25-lite`](../models/interpolation.md#rife) | 131 | 98.1 | 1.3x | 576 / 624 | 572 / 676 |
 | [`rife-4.26`](../models/interpolation.md#rife) | 165 | 118 | 1.4x | 610 / 654 | 590 / 704 |
+
+Note: measured with PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True; with the default allocator the kernels run is out of memory on this 8 GB board (usage.md).
 
 ## Restoration
 
