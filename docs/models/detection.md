@@ -1057,7 +1057,7 @@ CPU, float32: max |diff| <= 0.002 vs the original. GPU, portable float16: mean |
 ### Limitations
 
 - The detector finds whole tables in a page; the structure models expect a table crop with at most a few pixels of padding and return rows, columns and cells as boxes only.
-- Turning the structure boxes into cells, HTML or CSV (the reference's `postprocess.py`, which needs the page's words) is not part of this library.
+- Use fastforks.ocr.extract_tables for cell text, CSV and HTML. It aligns the predicted rows and columns, assigns OCR by text center and handles merged cells. Its grid reconstruction can differ from Microsoft's postprocessor.
 - The reference thresholds every class at 0.5 (`detection_class_thresholds`, `structure_class_thresholds`); `score_threshold` defaults to the same 0.5 for all classes.
 - Scanned or rotated pages are only handled through the detector's `table rotated` class; the boxes are not rotated.
 

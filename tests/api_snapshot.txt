@@ -81,6 +81,8 @@ class fastforks.ocr._api.OCRModel(fastforks._core.model.Model)
 class fastforks.ocr._api.OCRResult(fastforks._core.outputs.NumpyOutputs)
 class fastforks.ocr._scan.Code(builtins.object)
 class fastforks.ocr._scan.ScannedPage(builtins.object)
+class fastforks.ocr._tables.Table(builtins.object)
+class fastforks.ocr._tables.TableCell(builtins.object)
 class fastforks.pose._api.MHRPoseResult(fastforks.pose._api.PoseMeshResult)
 class fastforks.pose._api.Pose3DResult(fastforks.pose._api.PoseResult)
 class fastforks.pose._api.PoseMeshResult(fastforks.pose._api.Pose3DResult)
@@ -405,6 +407,9 @@ def fastforks.ocr._api.OCRModel.__call__(self, image: 'ImageLike') -> 'OCRResult
 def fastforks.ocr._scan.Code.as_dict(self) -> 'dict[str, Any]'
 def fastforks.ocr._scan.ScannedPage.as_dict(self) -> 'dict[str, Any]'
 def fastforks.ocr._scan.ScannedPage.save(self, path: 'str | Path') -> 'None'
+def fastforks.ocr._tables.Table.to_csv(self) -> 'str'
+def fastforks.ocr._tables.Table.to_html(self) -> 'str'
+def fastforks.ocr.extract_tables(image: 'ImageLike', *, detector: 'str | DetectionModel | None' = 'tatr-detection', structure: 'str | DetectionModel' = 'tatr-structure-v1.1', reader: 'str | OCRModel | OCRResult | None' = 'ppocrv5-mobile', padding: 'int' = 20, device: 'str | torch.device | None' = None) -> 'list[Table]'
 def fastforks.ocr.list_models(filter: 'str | Sequence[str]' = '*', *, exclude_filters: 'str | Sequence[str]' = (), commercial: 'Commercial | None' = None, tier: 'Tier | None' = None, family: 'str | None' = None, runnable: 'bool | None' = None) -> 'list[str]'
 def fastforks.ocr.load(model: 'str', *, mode: 'ModeArg' = 'auto', device: 'str | torch.device | None' = None, dtype: 'Dtype | torch.dtype | None' = None, weights: 'str | os.PathLike[str] | None' = None, **options: 'object') -> fastforks.ocr._api.OCRModel
 def fastforks.ocr.model_card(model: 'str') -> 'ModelCard'
@@ -917,6 +922,17 @@ field fastforks.ocr._scan.ScannedPage.page_found: bool
 field fastforks.ocr._scan.ScannedPage.quad: np.ndarray
 field fastforks.ocr._scan.ScannedPage.rotation: int
 field fastforks.ocr._scan.ScannedPage.text: str
+field fastforks.ocr._tables.Table.box: _Box
+field fastforks.ocr._tables.Table.cells: tuple[TableCell, ...]
+field fastforks.ocr._tables.Table.rotated: bool
+field fastforks.ocr._tables.Table.shape: tuple[int, int]
+field fastforks.ocr._tables.TableCell.box: _Box
+field fastforks.ocr._tables.TableCell.colspan: int
+field fastforks.ocr._tables.TableCell.column: int
+field fastforks.ocr._tables.TableCell.header: bool
+field fastforks.ocr._tables.TableCell.row: int
+field fastforks.ocr._tables.TableCell.rowspan: int
+field fastforks.ocr._tables.TableCell.text: str
 field fastforks.pose._api.MHRPoseResult.body_pose: torch.Tensor
 field fastforks.pose._api.MHRPoseResult.expression_params: torch.Tensor
 field fastforks.pose._api.MHRPoseResult.global_rot: torch.Tensor
@@ -1308,6 +1324,8 @@ name fastforks.ocr.Code = class fastforks.ocr._scan.Code
 name fastforks.ocr.OCRModel = class fastforks.ocr._api.OCRModel
 name fastforks.ocr.OCRResult = class fastforks.ocr._api.OCRResult
 name fastforks.ocr.ScannedPage = class fastforks.ocr._scan.ScannedPage
+name fastforks.ocr.Table = class fastforks.ocr._tables.Table
+name fastforks.ocr.TableCell = class fastforks.ocr._tables.TableCell
 name fastforks.pose.Anonymized = class fastforks.pose.anonymize.Anonymized
 name fastforks.pose.MHRPoseResult = class fastforks.pose._api.MHRPoseResult
 name fastforks.pose.Pose3DResult = class fastforks.pose._api.Pose3DResult
@@ -1701,6 +1719,7 @@ property fastforks.matching.localize.Localization.center -> np.ndarray
 property fastforks.matching.odometry.Trajectory.positions -> torch.Tensor
 property fastforks.multiview._api.MultiViewResult.extrinsics -> torch.Tensor | None
 property fastforks.multiview._gaussians.Gaussians.sh_degree -> int
+property fastforks.ocr._tables.Table.rows -> list[list[str]]
 property fastforks.restoration._api.RestorationModel.scale -> int
 property fastforks.retrieval._api.RetrievalModel.dim -> int
 property fastforks.stereo.calibrated.PairViews.confidence -> Map | None
