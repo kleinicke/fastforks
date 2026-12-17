@@ -189,6 +189,26 @@ def test_byte_keys_are_layout_specific(task: str) -> None:
     assert key(batch) is None
 
 
+def test_numpy_profiles_use_only_the_measured_desktop_runtime() -> None:
+    from fastforks._core import _measured_graphs as measured  # noqa: PLC0415
+
+    layouts = {"u8-hwc-numpy", "u8-hwc-numpy-readonly"}
+    covered = set()
+    for (ref, mode, dtype, layout, size), profiles in measured.APPROVED.items():
+        if layout not in layouts:
+            continue
+        (runtime,) = profiles
+        assert runtime[:-2] == measured._TORCH_214_NATIVE_OMP_UNSET_THREADS_8
+        assert runtime in measured.APPROVED[ref, mode, dtype, "u8-chw-rgb-interleaved", size]
+        covered.add((ref, layout))
+    for ref in ("dinov3-vits16", "dfine-s-coco", "tatr-structure", "hgnetv2_b4.ssld_stage2_ft_in1k"):
+        for layout in layouts:
+            assert (f"{ref}@1", layout) in covered
+    # At full HD, these two writable array trials failed to pay for capture reliably.
+    for ref in ("fastvit_t8.apple_dist_in1k@1", "squeezenet1_1.tv_in1k@1"):
+        assert (ref, "kernels", "float16", "u8-hwc-numpy", (1080, 1920)) not in measured.APPROVED
+
+
 def test_classification_profiles_check_the_model_provider_and_checkpoint() -> None:
     from fastforks import classification  # noqa: PLC0415
     from fastforks._core import _measured_graphs as measured  # noqa: PLC0415
