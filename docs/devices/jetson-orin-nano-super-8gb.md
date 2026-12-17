@@ -11,7 +11,7 @@
 | software | JetPack 6 (L4T 36.4.7), torch 2.11, CUDA 12.6 kernels, cuDNN 9.3 |
 | torch (rows) | 2.11.0 |
 | measured | 2026-12-13 to 2026-12-17 |
-| rows | 756 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
+| rows | 760 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -101,6 +101,7 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | [`depth-anything-v2-s`](../models/depth.md#depth_anything_v2) | 59.6 | – | 32.0 | – | 1.9x | 221 / 264 | 139 / 192 |
 | [`depth-pro`](../models/depth.md#depth_pro) | 2892 | – | 2323 | – | 1.2x | 3020 / 3246 | 2197 / 2472 |
 | [`depthfm-v1`](../models/depth.md#depthfm) | OOM | – | OOM | – | – | – | – |
+| [`distill-any-depth-s`](../models/depth.md#depth_anything_v2) | 59.6 | – | 31.9 (golden fail) | – | – | 221 / 264 | – |
 | [`lingbot-depth`](../models/depth.md#lingbot_depth) | 1623 | – | 1317 | – | 1.2x | 1490 / 1738 | 1112 / 1180 |
 | [`lotus-normal-g-v1-1`](../models/depth.md#lotus) | 1476 | – | 839 | – | 1.8x | 2628 / 2820 | 2448 / 3026 |
 | [`marigold-depth-v1-1`](../models/depth.md#marigold) | 2478 | – | 1340 | – | 1.8x | 2626 / 3340 | 2448 / 2778 |
@@ -321,6 +322,7 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | [`rf-detr-seg-s-coco`](../models/detection.md#rfdetr) | 62.4 | 21.3 | 2.9x | 110 / 134 | 109 / 162 |
 | [`rtdetrv2-s-coco`](../models/detection.md#rtdetrv2) | 39.9 | 18.6 | 2.1x | 105 / 150 | 108 / 140 |
 | [`rtdetrv4-s-coco`](../models/detection.md#dfine) | 55.6 | 16.2 | 3.4x | 85 / 126 | 82 / 120 |
+| [`rtmdet-m-person`](../models/detection.md#rtmdet) | 36.2 | 26.9 | 1.3x | 93 / 112 | 76 / 108 |
 | [`rtmdet-nano-person`](../models/detection.md#rtmdet) | 37.0 | 6.07 | 6.1x | 9 / 22 | 9 / 46 |
 | [`rtmdet-s-coco`](../models/detection.md#rtmdet) | 30.4 | 15.8 | 1.9x | 49 / 82 | 40 / 114 |
 | [`rtmdet-tiny-coco`](../models/detection.md#rtmdet) | 28.0 | 14.9 | 1.9x | 36 / 56 | 30 / 96 |
@@ -650,17 +652,48 @@ Note: measured with PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True; with the d
 
 ## Random-weight estimates
 
-2 models whose checkpoints were not on this device yet, timed with random weights of the same architecture, shapes and dtypes (`docs/data/speed-random/jetson-orin-nano-super-8gb.jsonl`). Speed and memory only: no golden check, and data-dependent steps (detection post-processing, OCR, matching) may take a different time than on real images with the real weights. A model leaves this section once it is measured with its real checkpoint.
+13 models whose checkpoints were not on this device yet, timed with random weights of the same architecture, shapes and dtypes (`docs/data/speed-random/jetson-orin-nano-super-8gb.jsonl`). Speed and memory only: no golden check, and data-dependent steps (detection post-processing, OCR, matching) may take a different time than on real images with the real weights. A model leaves this section once it is measured with its real checkpoint.
 
 ### Depth, synthetic, 994x1482, random weights
 
 | model | time (ms): portable fp16 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, allocated / reserved, fastest dtype): portable | kernels |
 |---|---|---|---|---|---|
-| [`distill-any-depth-s`](../models/depth.md#depth_anything_v2) | 59.8 | 32.1 | 1.9x | 221 / 264 | 139 / 192 |
+| [`depth-anything-v2-b`](../models/depth.md#depth_anything_v2) | 126 | 77.8 | 1.6x | 431 / 500 | 330 / 440 |
+| [`moge-2-vitb-normal`](../models/depth.md#moge) | 527 | 297 | 1.8x | 671 / 980 | 626 / 764 |
+
+### Classification, synthetic, 224x224, random weights
+
+| model | time (ms): portable fp16 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, allocated / reserved, fastest dtype): portable | kernels |
+|---|---|---|---|---|---|
+| [`convnext_base.fb_in1k`](../models/classification.md#convnext) | 29.0 | 22.2 | 1.3x | 189 / 272 | 193 / 218 |
+| [`convnext_small.fb_in22k_ft_in1k`](../models/classification.md#convnext) | 28.5 | 22.6 | 1.3x | 122 / 232 | 118 / 132 |
+| [`convnext_small.fb_in22k_ft_in1k_384`](../models/classification.md#convnext) | 29.1 | 21.3 | 1.4x | 137 / 234 | 131 / 152 |
+| [`focalnet_base_srf.ms_in1k`](../models/classification.md#focalnet) | 63.3 | 50.3 | 1.3x | 199 / 236 | 202 / 234 |
+| [`focalnet_small_srf.ms_in1k`](../models/classification.md#focalnet) | 65.4 | 46.2 | 1.4x | 116 / 174 | 114 / 180 |
 
 ### Matting, synthetic, 1080x1920, random weights
 
 | model | time (ms): portable fp16 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, allocated / reserved, fastest dtype): portable | kernels |
 |---|---|---|---|---|---|
 | [`birefnet-lite`](../models/matting.md#birefnet) | 410 | 254 | 1.6x | 561 / 750 | 587 / 838 |
+
+### Promptable segmentation, synthetic, 1024x1024, random weights
+
+| model | time (ms): portable fp16 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, allocated / reserved, fastest dtype): portable | kernels |
+|---|---|---|---|---|---|
+| [`efficientvit-sam-xl1`](../models/promptable_segmentation.md#efficientvit_sam) | 177 | 142 | 1.2x | 573 / 664 | 521 / 600 |
+
+### Features, synthetic, 224x224, random weights
+
+| model | time (ms): portable fp16 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, allocated / reserved, fastest dtype): portable | kernels |
+|---|---|---|---|---|---|
+| [`clip-l14-336-openai`](../models/features.md#clip) | 35.2 | 32.3 | 1.1x | 602 / 704 | 601 / 646 |
+| [`convnext_base.fb_in22k`](../models/features.md#convnext_features) | 27.8 | 20.1 | 1.4x | 187 / 272 | 190 / 198 |
+| [`siglip2-so400m14-224`](../models/features.md#siglip2) | 35.5 | 36.1 | 1.0x | 855 / 1034 | 847 / 870 |
+
+### Retrieval, synthetic, 480x640, random weights
+
+| model | time (ms): portable fp16 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, allocated / reserved, fastest dtype): portable | kernels |
+|---|---|---|---|---|---|
+| [`lvface-l`](../models/retrieval.md#lvface) | 30.0 | 30.8 | 1.0x | 517 / 530 | 518 / 530 |
 <!-- device:end -->
