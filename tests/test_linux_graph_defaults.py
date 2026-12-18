@@ -395,21 +395,30 @@ def test_pose_profiles_keep_runtime_and_person_count_together() -> None:
 
 def test_top_down_pose_byte_profiles_require_measured_crops_and_weights() -> None:
     from fastforks import pose  # noqa: PLC0415
+    from fastforks._core import _measured_graphs as measured  # noqa: PLC0415
 
     approved = linux_graph_defaults.APPROVED
     tested = set()
+    portable = set()
     for (ref, mode, dtype, route, inputs), profiles in approved.items():
         if route != "pose-boxes" or isinstance(inputs[0], int) or inputs[0][0] != "u8-chw-rgb-planar":
             continue
         model = ref.split("@")[0]
-        tested.add(model)
         digest = next(v for v in pose.model_card(model).variants if v.id == model).weights[0].sha256
-        assert (mode, dtype) == ("kernels", "float16")
+        if mode == "portable":
+            portable.add((model, dtype))
+            assert dtype in {"float16", "float32"}
+            assert profiles == ((*measured._TORCH_214_NATIVE_OMP_UNSET_THREADS_8, (), (digest,)),)
+        else:
+            tested.add(model)
+            assert (mode, dtype) == ("kernels", "float16")
         for runtime in profiles:
             assert runtime[-1] == (digest,)
             for layout in ("u8-chw-rgb-interleaved", "f32-chw-contiguous"):
                 assert runtime in approved[ref, mode, dtype, route, ((layout, inputs[0][1]), inputs[1])]
     assert {"rtmpose-t", "rtmpose-m", "dwpose-m"} <= tested
+    assert {("rtmpose-t", "float16"), ("rtmpose-t", "float32"), ("hrnet-w32", "float16")} <= portable
+    assert ("vitpose-plus-small", "float32") not in portable
 
 
 def _profile_model(

@@ -3763,17 +3763,217 @@ _POSE_CROPS: dict[str, tuple[_Resources, _Counts, _Counts, _Counts, _Counts]] = 
         (1, 2, 3, 4),
     ),
 }
+
+
+def _register_pose(ref: str, mode: str, dtype: str, profile: _Profile, counts: _Counts) -> None:
+    for layout in ("u8-chw-rgb-planar", "u8-chw-rgb-interleaved", "f32-chw-contiguous"):
+        for height, width in ((480, 640), (720, 1280), (1080, 1920)):
+            for count in counts:
+                inputs = ((layout, (3, height, width)), ("f32-p4-cuda-contiguous", (count, 4)))
+                key: MeasuredKey = (ref, mode, dtype, "pose-boxes", inputs)
+                prior = APPROVED.get(key, ())
+                if profile not in prior:
+                    APPROVED[key] = (*prior, profile)
+
+
 for _ref, (_resources, *_box_counts) in _POSE_CROPS.items():
     for _runtime, _counts in zip((_TORCH_214_NATIVE, *_IMAGE_HOSTS), _box_counts, strict=True):
-        _crop_profile = (*_runtime, *_resources)
-        for _layout in ("u8-chw-rgb-planar", "u8-chw-rgb-interleaved", "f32-chw-contiguous"):
-            for _height, _width in ((480, 640), (720, 1280), (1080, 1920)):
-                for _count in _counts:
-                    _inputs = ((_layout, (3, _height, _width)), ("f32-p4-cuda-contiguous", (_count, 4)))
-                    _crop_key: MeasuredKey = (_ref, "kernels", "float16", "pose-boxes", _inputs)
-                    _prior = APPROVED.get(_crop_key, ())
-                    if _crop_profile not in _prior:
-                        APPROVED[_crop_key] = (*_prior, _crop_profile)
+        _register_pose(_ref, "kernels", "float16", (*_runtime, *_resources), _counts)
+
+# Portable crop networks, exact person counts in FP16 and FP32 respectively. Every layout and
+# resolution passed both run orders, including capture and output retention on a second stream.
+# Trials SHA-256 43574f4d73f888b9eee36a59a9b7644ad89e882baaf7771b4d17f4a9760c4a3c.
+_PORTABLE_POSE_CROPS: dict[str, tuple[str, _Counts, _Counts]] = {
+    "dwpose-l-384@1": (
+        "2438fd992e6561cb559defa6448c7464457c3a3ef20e372a524f34a15af40706",
+        (1, 2, 3, 4),
+        (1,),
+    ),
+    "dwpose-l@1": (
+        "4d6dfc622672ae34cb37f202b5f0ca530ec3772e2f2d992be2f82f50d10e477a",
+        (1, 2, 3, 4, 5, 8),
+        (1, 2),
+    ),
+    "dwpose-m@1": (
+        "c8b7641988ce785c987b8ad156e411f328b54766d353df19aea5b08433ef1aaf",
+        (1, 2, 3, 4, 5, 8),
+        (1, 2),
+    ),
+    "dwpose-s@1": (
+        "3fd922c87ac2fb1f3b5045d73c6c697843922ecae6088002752e1cd48779a5fc",
+        (1, 2, 3, 4, 5, 8, 10, 15),
+        (1, 2, 3, 4, 5),
+    ),
+    "dwpose-t@1": (
+        "dcf277bf6ba4563d5ce7b1bede0f78fd5fcd518128b8f38cdf3d74e100addc51",
+        (1, 2, 3, 4, 5, 8, 10, 15),
+        (1, 2, 3, 4, 5),
+    ),
+    "hrnet-w32-384@1": (
+        "ca5956af0765b1100e810c198e7db2683892d65e6f9cdf717d707d3e52cded11",
+        (1, 2, 3, 4, 5),
+        (1, 2),
+    ),
+    "hrnet-w32@1": (
+        "81c58e403a1ba13a741eb02ba790b5b78bff2a45a9390feebf875f43b8502c8f",
+        (1, 2, 3, 4, 5, 8, 10, 15),
+        (1, 2, 3, 4, 5),
+    ),
+    "hrnet-w48-384@1": (
+        "c161b7defc14f702e293693b5d383dec620a30fa934e50d7e0ec67fe86e257a7",
+        (1, 2),
+        (1,),
+    ),
+    "hrnet-w48@1": (
+        "0e67c6167d6a10fe8f27e3da1e9a415b57289d5820dcca2b42bd8079df4b7a3a",
+        (1, 2, 3, 4, 5),
+        (1, 2, 3, 4),
+    ),
+    "rtmpose-l-384@1": (
+        "3f5a14373b1937149765719f02a3033ad904782baf022e83559a077273e3c584",
+        (1, 2, 3, 4),
+        (1,),
+    ),
+    "rtmpose-l-halpe26-384@1": (
+        "734182ce2409ba84e96ea2a6361aedb0eb40722f7ab52bb69331c73477d6a650",
+        (1, 2, 3, 4),
+        (1,),
+    ),
+    "rtmpose-l-halpe26@1": (
+        "2abb7558f5bf2e7684f8d1a44bc3a515af52bd60e3b91410aa9684947b5c2a80",
+        (1, 2, 3, 4, 5, 8),
+        (1, 2),
+    ),
+    "rtmpose-l@1": (
+        "4dba18fc4632f9a2abe11469c31b626311b7cc266170e21008d7c5bd2933e414",
+        (1, 2, 3, 4, 5, 8),
+        (1, 2),
+    ),
+    "rtmpose-m-384@1": (
+        "65e718c4ccb6af9b7b62168e2a63b6450a060192b3b04b5706d3c7b466245be3",
+        (1, 2, 3, 4, 5),
+        (1,),
+    ),
+    "rtmpose-m-ap10k@1": (
+        "896e3665d849ef7eb9b6ec0995955796cc9810f024fa0aa0bdc18acb0d68bf52",
+        (1, 2, 3, 4, 5, 8),
+        (1, 2),
+    ),
+    "rtmpose-m-face6@1": (
+        "72a37400a40946db314ec8287e2e77cddc0b1f4a9e1bced3af633355cb72bd03",
+        (1, 2, 3, 4, 5, 8),
+        (1, 2),
+    ),
+    "rtmpose-m-halpe26-384@1": (
+        "89e6428b38901b5003d0f753619e94d269999e1f5a922349f9068430387863f2",
+        (1, 2, 3, 4, 5),
+        (1,),
+    ),
+    "rtmpose-m-halpe26@1": (
+        "4d3e73ddd31222b7b0db36caeda396af1d7630c3b5a60451bdfa99a79e8dbb90",
+        (1, 2, 3, 4, 5, 8),
+        (1, 2, 3),
+    ),
+    "rtmpose-m-hand5@1": (
+        "b74fb5941684fe13c337b8d4fce644293e12903fed5407f8b27921f107dc6003",
+        (1, 2, 3, 4, 5, 8),
+        (1, 2),
+    ),
+    "rtmpose-m@1": (
+        "e48f03d0cfe1285ee8b6d3457ac3ce33a4594a92b080053ab1ec4a7e300975f2",
+        (1, 2, 3, 4, 5, 8),
+        (1, 2),
+    ),
+    "rtmpose-s-face6@1": (
+        "d779fdefe9e74ce87aa0bccbc57954067cb789ef591c956a15d630a7887774c8",
+        (1, 2, 3, 4, 5, 8, 10),
+        (1, 2, 3, 4),
+    ),
+    "rtmpose-s-halpe26@1": (
+        "7f1341650e9360d737dc7cb29193296625f2e93f9fba40850b13407b0d1e817c",
+        (1, 2, 3, 4, 5, 8, 10, 15),
+        (1, 2, 3, 4, 5),
+    ),
+    "rtmpose-s@1": (
+        "acd4a1efd8f01669cadd699ce0cceeebfc0f57a008074858e0d3063110c73c94",
+        (1, 2, 3, 4, 5, 8, 10, 15),
+        (1, 2, 3, 4, 5),
+    ),
+    "rtmpose-t-face6@1": (
+        "df79d9a59eeec3583350bea89d4b59667ed4445d9eb6586344b143ab26f02147",
+        (1, 2, 3, 4, 5, 8, 10, 15),
+        (1, 2, 3, 4, 5),
+    ),
+    "rtmpose-t-halpe26@1": (
+        "6020f8a6746639c0144eb979df0be0baa707af428d0e20a2db8991cf7452e5d6",
+        (1, 2, 3, 4, 5, 8, 10, 15),
+        (1, 2, 3, 4, 5),
+    ),
+    "rtmpose-t@1": (
+        "026a1439c5695f74f2e6e744427fc8190b57d630923eb772c1e9b4409a036f2f",
+        (1, 2, 3, 4, 5, 8, 10, 15),
+        (1, 2, 3, 4, 5, 8),
+    ),
+    "rtmpose-x-halpe26-384@1": (
+        "7fb6e239601082a06ca8442feb7a9774b8d77a1c37911b2ad0f27c1e84be4d21",
+        (1, 2),
+        (),
+    ),
+    "rtmw-l-384@1": (
+        "afa589fa16bf8b9bab0807c806538a43bead39ed0151b79f41adcf551e3bcfb0",
+        (1, 2, 3),
+        (),
+    ),
+    "rtmw-l@1": (
+        "ae6459e54e52e7d43d82531728165379cac4d05803944a8af3e69dec0b6af792",
+        (1, 2, 3, 4, 5, 8),
+        (1,),
+    ),
+    "rtmw-m@1": (
+        "6c481e4f9d3bed228984cf274289378151332ac7932812ad16de77749ae2cfaf",
+        (1, 2, 3, 4, 5, 8),
+        (1, 2, 3, 4),
+    ),
+    "rtmw-x-384@1": (
+        "f840f2044fe46cb3821b7cea86be83e1f6cba406ccd28f5475ac010412dcda95",
+        (1, 2),
+        (),
+    ),
+    "rtmw-x@1": (
+        "13a2546d597895f58f98c77d701af936e0f808593b8f217517faba20abcc945a",
+        (1, 2, 3, 4),
+        (1,),
+    ),
+    "vitpose-base-simple@1": (
+        "85375373893ddd3641f3912821073e53f5435f9e966e1dca59d004454bfe4fdf",
+        (1, 2),
+        (),
+    ),
+    "vitpose-base@1": (
+        "cd9a4e6cefc33c51ddcc32dd509fc4114b5845256463a69a10ea2dfde402b2f8",
+        (1, 2),
+        (),
+    ),
+    "vitpose-plus-base@1": (
+        "640225e4a9dd544239f1da0ae36af865a6e76e21e5f33a12656aa7b77fa5a5fa",
+        (1, 2),
+        (),
+    ),
+    "vitpose-plus-large@1": (
+        "8b249f74fca7c90b94adb1ebcdbb32cb424fb4fb3c8c40f54a050ccce972643f",
+        (1,),
+        (),
+    ),
+    "vitpose-plus-small@1": (
+        "f7bad8ed09eeeb2a7de6b38faaa8a88d07838e23e9c06a2a782099bca7467cb9",
+        (1, 2, 3, 4, 5),
+        (),
+    ),
+}
+for _ref, (_pose_digest, _half_counts, _single_counts) in _PORTABLE_POSE_CROPS.items():
+    _portable_pose_profile: _Profile = (*_TORCH_214_NATIVE_OMP_UNSET_THREADS_8, (), (_pose_digest,))
+    _register_pose(_ref, "portable", "float16", _portable_pose_profile, _half_counts)
+    _register_pose(_ref, "portable", "float32", _portable_pose_profile, _single_counts)
 
 
 # LoMa kernels, all unordered MegaDepth pairs from seven or eleven images. Both run orders include

@@ -337,6 +337,37 @@ Source: `src/fastforks/promptable_segmentation/models/mobile_sam/` (`model.py`, 
 - **Where tuned numbers are stored.** Per-family notes live in card comments (`card.toml`) and in agent reports; this
   file is the collection point.
 
+## Portable top-down pose replay
+
+On Linux SM120 with an RTX 5060 Ti 16 GB, PyTorch 2.14.1+cu130, eight Torch threads,
+`OMP_NUM_THREADS` unset and the native allocator, 2,484 portable profiles across 37
+variants qualified for automatic replay. Each profile matches the model revision,
+weights, FP16 or FP32 precision, image layout, resolution and exact box count.
+The captured stage runs the network and decoder. Sampling the crops and mapping
+keypoints back to the image stay eager.
+
+We alternated three COCO images (139, 285, 632) with different CUDA FP32 boxes
+over 15 synchronized public calls. Each selected person count passed at 480 × 640,
+720 × 1280 and 1080 × 1920 with planar and interleaved uint8 CHW and contiguous
+FP32 CHW inputs. Both trial orders ran twice, first with a local profile and then
+through the default dispatch. Outputs matched exactly, including retained results
+and calls on a second stream. ViTPose Plus Small FP32 stays eager after a
+0.000122-pixel discrepancy that also occurred between eager calls.
+
+| Portable FP16, 720 × 1280 planar uint8, one person | Eager warm (ms) | Replay warm (ms) | Eager 15 calls (ms) | Replay 15 calls including capture (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| RTMPose T | 4.332 | 1.810 | 65.925 | 34.862 |
+| RTMPose M | 5.570 | 2.166 | 84.099 | 41.766 |
+| HRNet W32 | 17.395 | 3.976 | 262.603 | 91.889 |
+| ViTPose Plus Small | 4.796 | 1.696 | 73.187 | 35.043 |
+
+Each profile uses the median of four trials, with the last eight calls of each
+trial providing its warm median. Across selected profiles the median time savings
+were 31.9% over 15 calls and 41.8% warm. The median increases in peak allocated
+and reserved memory were 10.8 and 52 MiB respectively. Use `model.release_graphs()`
+to release the retained graph. Unmeasured configurations stay eager unless
+calibrated locally.
+
 ## Pose: RTMO
 
 Measured on RTX 5060 Ti only; these suggestions are untested on datacenter GPUs. RTMO finds people without
