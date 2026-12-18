@@ -31,7 +31,7 @@ from fastforks.kernels import bilinear_cl, fvm_conv, image_normalize, sr_conv, s
 from fastforks.matting._runner import Forward, Runner, scale
 from fastforks.shared import mlx_wrap, swin_v1
 from fastforks.shared.cnn_kernels import fold_bn
-from fastforks.shared.cuda_graphs import SmallShapeGraphs, graph_replay_allowed
+from fastforks.shared.cuda_graphs import SmallShapeGraphs, TunableImageGraph, graph_replay_allowed
 from fastforks.shared.swin_v1.fast import geometry_stamp
 
 from .net import InSPyReNet_SwinB
@@ -359,7 +359,7 @@ def _net(ctx: Context, dtype: torch.dtype, *, fold: bool = False) -> torch.nn.Mo
     return net.eval()
 
 
-class Portable(Runner):
+class Portable(TunableImageGraph, Runner):
     """Upstream's modules in plain PyTorch, float32 or float16."""
 
     Params = Params
@@ -380,7 +380,7 @@ class Portable(Runner):
     def _normalize(self, x: torch.Tensor) -> torch.Tensor:
         return scale(x, self.ctx.io)
 
-    def _net(self, x: torch.Tensor) -> torch.Tensor:
+    def _forward_crop(self, x: torch.Tensor) -> torch.Tensor:
         return self.net.forward_inspyre(x)["saliency"][3]  # ty: ignore[call-non-callable] - the upstream class
 
     def _nets(self, x: torch.Tensor) -> torch.Tensor:

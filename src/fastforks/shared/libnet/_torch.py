@@ -36,7 +36,7 @@ from fastforks._core.errors import (
 from fastforks._core.half import graph_sized
 from fastforks._core.runner import Runner
 from fastforks._optimize import HACC_PIX, optimize
-from fastforks.shared.cuda_graphs import SmallShapeGraphs, graph_replay_allowed
+from fastforks.shared.cuda_graphs import SmallShapeGraphs, TunableImageGraph, graph_replay_allowed
 
 from . import Params, mlx_runner
 
@@ -299,25 +299,17 @@ class _LibRunner(Runner):
         return {"logits": self.net(image)}
 
 
-class Portable(_LibRunner):
+class Portable(TunableImageGraph, _LibRunner):
     """Plain PyTorch through `fastforks._optimize` (BatchNorm folding, fused attention, fp16: NHWC CUDA, NCHW MPS)."""
 
     dtypes = ("float32", "float16")
-    tune_portable_graphs = True
-    _graphs: SmallShapeGraphs[torch.Tensor] | None = None
 
-    def release_graphs(self) -> None:
-        """Free the locally calibrated graph and its private device memory."""
-        if self._graphs is not None:
-            self._graphs.release()
+    def _forward_crop(self, image: torch.Tensor) -> torch.Tensor:
+        return self.net(image)
 
     def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
-        """Keep eager execution until a Linux CUDA calibration admits this call."""
-        if sys.platform != "linux" or not image.is_cuda or not graph_replay_allowed() or torch.compiler.is_compiling():
-            return super().__call__(image)
-        if self._graphs is None:
-            self._graphs = SmallShapeGraphs(self.net, pixels=1024**2, graphs=1)
-        return {"logits": self._graphs(image)}
+        """Logits of the transformed batch, with optional local CUDA graph replay."""
+        return {"logits": self._net(image)}
 
     def module(self) -> torch.nn.Module:
         """The optimised network (shared weights): transformed images `[B, 3, h, w]` -> logits.

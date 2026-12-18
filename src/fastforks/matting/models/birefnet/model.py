@@ -25,6 +25,7 @@ from fastforks.kernels import deform_conv as deform_kernels
 from fastforks.matting._runner import Forward, Runner, scale
 from fastforks.shared import mlx_wrap, swin_v1
 from fastforks.shared.cnn_kernels import CL, Patched, bn_affine
+from fastforks.shared.cuda_graphs import TunableImageGraph
 
 from .net.birefnet import INTERPOLATE, BiRefNet
 from .net.modules.aspp import ASPPDeformable, _ASPPModuleDeformable
@@ -44,7 +45,7 @@ def _cpu_net(ctx: Context) -> BiRefNet:
     return net.eval()
 
 
-class _Matting(Runner):
+class _Matting(TunableImageGraph, Runner):
     """Resize, normalise, network, sigmoid, resize back."""
 
     Params = Params
@@ -52,7 +53,7 @@ class _Matting(Runner):
     net: BiRefNet
     dtype: torch.dtype
 
-    def _net(self, x: torch.Tensor) -> torch.Tensor:
+    def _forward_crop(self, x: torch.Tensor) -> torch.Tensor:
         return self.net(x)[-1]
 
     def __call__(self, image: torch.Tensor, trimap: torch.Tensor | None) -> dict[str, torch.Tensor]:  # noqa: ARG002 - unused
@@ -158,7 +159,7 @@ class Kernels(_Matting):
             if isinstance(m, _ASPPModuleDeformable):
                 m._w, m._s, m._t = (v.to(ctx.device) for v in (m._w, m._s, m._t))  # noqa: SLF001
 
-    def _net(self, x: torch.Tensor) -> torch.Tensor:
+    def _forward_crop(self, x: torch.Tensor) -> torch.Tensor:
         # The decoder only calls the common bilinear subset of the two signatures.
         resize = cast("ContextVar[Callable[..., torch.Tensor]]", INTERPOLATE)
         token = resize.set(bilinear_cl.interpolate)

@@ -801,7 +801,8 @@ to `model.tune_cuda_graphs_for(frame)`. The timing includes conversion and uploa
 Pillow images, read-only arrays and writable arrays have separate measurements.
 For a stream of files, `fastforks.read_images(paths)` decodes ahead and supplies NumPy arrays to the model.
 
-Portable classifiers can also use this check on Linux CUDA. Call `model.tune_cuda_graphs_for(frame)` on a
+Portable classifiers and the portable U²-Net, IS-Net, BEN2, BiRefNet and InSPyReNet matting families
+can also use this check on Linux CUDA. It also works in kernels mode for IS-Net and BiRefNet. Call `model.tune_cuda_graphs_for(frame)` on a
 representative image. They run eagerly until a calibration succeeds. Only the network on the transformed crop
 is captured. A model keeps at most one graph, and `model.release_graphs()` frees it. Exported modules keep
 their ordinary PyTorch forward.

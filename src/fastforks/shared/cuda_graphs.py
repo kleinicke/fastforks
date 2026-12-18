@@ -25,6 +25,7 @@ avoid initializing PyTorch's whole stream pool. Other side work and unavailable 
 
 from __future__ import annotations
 
+import abc
 import contextlib
 import contextvars
 import ctypes
@@ -615,6 +616,33 @@ class SmallShapeGraphs(Generic[_Output]):
         """Free the graphs and their memory pool (no-op when graphs are off)."""
         if self.cache is not None:
             self.cache.release()
+
+
+class TunableImageGraph(abc.ABC):
+    """A runner with one fixed-resolution image stage eligible for local Linux CUDA calibration.
+
+    Implement `_forward_crop` and pass the transformed input to `_net`. Keep preprocessing, dynamic
+    decisions and output formatting outside this stage. Only one graph is retained per instance.
+    """
+
+    tune_portable_graphs = True
+    _graphs: SmallShapeGraphs[torch.Tensor] | None = None
+
+    @abc.abstractmethod
+    def _forward_crop(self, image: torch.Tensor, /) -> torch.Tensor:
+        """Compute the fixed-resolution network output from the transformed image."""
+
+    def _net(self, x: torch.Tensor) -> torch.Tensor:
+        if sys.platform != "linux" or not x.is_cuda or torch.compiler.is_compiling() or not graph_replay_allowed():
+            return self._forward_crop(x)
+        if self._graphs is None:
+            self._graphs = SmallShapeGraphs(self._forward_crop, pixels=1024**2, graphs=1)
+        return self._graphs(x)
+
+    def release_graphs(self) -> None:
+        """Release the network graph and its private device memory."""
+        if self._graphs is not None:
+            self._graphs.release()
 
 
 @functools.cache

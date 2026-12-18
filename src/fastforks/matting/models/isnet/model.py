@@ -25,6 +25,7 @@ from fastforks.matting._decoder import fold_residual_adds, fuse_resize_cat, trac
 from fastforks.matting._runner import Forward, Runner, scale
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cnn_kernels import ACT, CL, conv_ep, conv_relu_add, fold_bn, fuse_narrow, prepare_generic
+from fastforks.shared.cuda_graphs import TunableImageGraph
 
 from .net import ISNetDIS
 from .net.isnet import REBNCONV
@@ -47,14 +48,14 @@ def _cpu_net(ctx: Context, *, fold: bool) -> torch.nn.Module:
 _TINY = 1e-8  # fixed: our floor of the normalisation divisors (constant image / map: not 0 / 0)
 
 
-class _Matting(Runner):
+class _Matting(TunableImageGraph, Runner):
     """Resize, normalise, network (`d1`), resize back, min-max."""
 
     Params = Params
     net: torch.nn.Module
     dtype: torch.dtype
 
-    def _net(self, x: torch.Tensor) -> torch.Tensor:
+    def _forward_crop(self, x: torch.Tensor) -> torch.Tensor:
         return self.net(x)[0][0]
 
     def __call__(self, image: torch.Tensor, trimap: torch.Tensor | None) -> dict[str, torch.Tensor]:  # noqa: ARG002 - unused
@@ -135,7 +136,7 @@ class Kernels(_Matting):
 
             self.resize, self.norm = torch_resize, norm
 
-    def _net(self, x: torch.Tensor) -> torch.Tensor:
+    def _forward_crop(self, x: torch.Tensor) -> torch.Tensor:
         return self.net(x.contiguous(memory_format=CL))[0][0]
 
     def __call__(self, image: torch.Tensor, trimap: torch.Tensor | None) -> dict[str, torch.Tensor]:

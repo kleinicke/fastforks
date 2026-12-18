@@ -26,7 +26,7 @@ from fastforks.kernels import attn128, bilinear_cl, cudnn_hacc, swin_attn, vit_g
 from fastforks.matting._runner import Forward, Runner, scale
 from fastforks.shared import mlx_wrap, swin_v1
 from fastforks.shared.cnn_kernels import CL, prepare_generic, up_deconv
-from fastforks.shared.cuda_graphs import SmallShapeGraphs
+from fastforks.shared.cuda_graphs import SmallShapeGraphs, TunableImageGraph
 
 from .net.ben2 import INTERPOLATE, BEN_Base
 from .params import Params
@@ -70,14 +70,14 @@ def _attn128(mha: torch.nn.MultiheadAttention) -> None:
     mha.forward = attention
 
 
-class _Matting(Runner):
+class _Matting(TunableImageGraph, Runner):
     """Resize, normalise, network, sigmoid, resize back, min-max."""
 
     Params = Params
     net: BEN_Base
     dtype: torch.dtype
 
-    def _net(self, x: torch.Tensor) -> torch.Tensor:
+    def _forward_crop(self, x: torch.Tensor) -> torch.Tensor:
         return self.net(x)
 
     def __call__(self, image: torch.Tensor, trimap: torch.Tensor | None) -> dict[str, torch.Tensor]:  # noqa: ARG002 - unused

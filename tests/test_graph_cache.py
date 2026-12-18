@@ -14,7 +14,7 @@ import pytest
 import torch
 
 from fastforks._core.upload import retain_for_cuda_graph
-from fastforks.shared.cuda_graphs import GraphCache, count_replays, graph_request
+from fastforks.shared.cuda_graphs import GraphCache, TunableImageGraph, count_replays, graph_request
 
 pytestmark = [pytest.mark.gpu, pytest.mark.usefixtures("graph_lifecycle")]
 
@@ -416,3 +416,25 @@ def test_uploads_in_a_bare_capture_raise():
             to_device(torch.ones(2), "cuda")
         finally:
             graph.capture_end()
+
+
+def test_tunable_crop_bypasses_capture_for_compiled_modules() -> None:
+    if sys.platform != "linux" or not torch.cuda.is_available() or torch.version.hip:
+        pytest.skip("local graph calibration requires Linux CUDA")
+
+    class Crop(TunableImageGraph):
+        def _forward_crop(self, image: torch.Tensor) -> torch.Tensor:
+            return image.square()
+
+    runner = Crop()
+    x = torch.randn(1, 3, 32, 32, device="cuda")
+    compiled = torch.compile(runner._net, backend="eager", fullgraph=True)
+    for _ in range(3):
+        assert torch.equal(compiled(x), x.square())
+    assert runner._graphs is None
+
+    with count_replays() as replays:
+        for _ in range(3):
+            assert torch.equal(runner._net(x), x.square())
+        assert replays[0] == 2
+    runner.release_graphs()
