@@ -23,6 +23,7 @@ from fastforks.segmentation._runner import Forward, Runner, scale
 from fastforks.segmentation.models.sapiens2.net import IN_EPS, PATCH, Sapiens2, rope_tables
 from fastforks.segmentation.models.sapiens2.params import EXTRA_TOKENS, RMS_EPS, Params
 from fastforks.shared.cv2_resize import cv2_resize
+from fastforks.shared.sapiens import SapiensStage, features
 from fastforks.shared.seginfer import upsample, upsample_argmax
 
 if TYPE_CHECKING:
@@ -56,7 +57,7 @@ def inorm_silu_(x: torch.Tensor) -> torch.Tensor:
     return F.silu(torch.addcmul(b, x, a.to(x.dtype), out=x), inplace=True)
 
 
-class Portable(Runner):
+class Portable(SapiensStage, Runner):
     """Plain PyTorch (friendly): SDPA attention, float32, or fp16 / bf16 on CUDA."""
 
     batch = None
@@ -95,18 +96,9 @@ class Portable(Runner):
         """A decoder 1 x 1 convolution."""
         return F.conv2d(x, w, bias)
 
-    def _logits(self, x: torch.Tensor) -> torch.Tensor:
+    def _forward_crop(self, x: torch.Tensor) -> torch.Tensor:
         """Normalised float32 input -> logits at the input size (compute dtype, NCHW)."""
-        bb = self.net.backbone
-        t = bb.patch_embed.projection(x.to(self.dtype))
-        b, c, gh, gw = t.shape
-        t = t.flatten(2).transpose(1, 2)
-        extra = torch.cat((bb.cls_token, bb.storage_tokens), dim=1).expand(b, -1, -1)
-        t = torch.cat((extra, t), dim=1)
-        for layer in bb.blocks:
-            t = self._block(layer, t)
-        f = bb.ln1(t)[:, -gh * gw :].reshape(b, gh, gw, c).permute(0, 3, 1, 2)
-        del t
+        f = features(self.net.backbone, x.to(self.dtype), self._block)
         for w in self.deconv:
             f = self._norm_act(self._deconv(f, w))
         for w, bias in self.convs:
@@ -114,7 +106,7 @@ class Portable(Runner):
         return F.conv2d(f, self.seg_w, self.net.decode_head.conv_seg.bias).contiguous()
 
     def _run(self, image: torch.Tensor) -> torch.Tensor:
-        return upsample(self._logits(_prepare(image, self.ctx)), (tuple(image.shape[-2:]),))
+        return upsample(self._grid(_prepare(image, self.ctx)), (tuple(image.shape[-2:]),))
 
     def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         """Logits `[B, 29, H, W]` of a batch."""
@@ -122,7 +114,7 @@ class Portable(Runner):
 
     def labels(self, image: torch.Tensor) -> torch.Tensor:
         """Labels `[B, H, W]` of a batch: the argmax of the logits, class chunk by chunk (no full-size logits)."""
-        return upsample_argmax(self._logits(_prepare(image, self.ctx)), (tuple(image.shape[-2:]),))
+        return upsample_argmax(self._grid(_prepare(image, self.ctx)), (tuple(image.shape[-2:]),))
 
     def module(self) -> torch.nn.Module:
         """The network with its input handling: `[B, 3, H, W]` in `[0, 1]` -> logits `[B, 29, H, W]`."""
@@ -141,6 +133,7 @@ class Kernels(Portable):
         """Portable's network, with each block's q / k / v weights packed into one matrix."""
         super().__init__(ctx)
         self.fast = FastBlocks(ctx.device, self.net.backbone.blocks, self.rope, EXTRA_TOKENS, RMS_EPS)
+        self._flash_probe = self.fast.flash
 
     def _block(self, layer: torch.nn.Module, t: torch.Tensor) -> torch.Tensor:
         return self.fast.block(layer, t)
@@ -169,7 +162,7 @@ class _GraphMlx(Portable):
         self.ctx = ctx
         self._mlx = MlxModule(self.net, ctx.dtype)
 
-    def _logits(self, x: torch.Tensor) -> torch.Tensor:
+    def _forward_crop(self, x: torch.Tensor) -> torch.Tensor:
         return self._mlx(x)
 
 

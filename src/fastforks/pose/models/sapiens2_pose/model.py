@@ -45,6 +45,7 @@ from fastforks.pose._runner import Forward, TopDown
 from fastforks.segmentation.models.sapiens2.model import inorm_silu_
 from fastforks.segmentation.models.sapiens2.net import rope_tables
 from fastforks.segmentation.models.sapiens2.params import EXTRA_TOKENS, IN_EPS, RMS_EPS
+from fastforks.shared.sapiens import SapiensStage, features
 from fastforks.shared.topdown import CUBIC_A, FLIP, MEAN, STD, crop_boxes, dark_step
 
 from .net import Sapiens2Pose
@@ -226,8 +227,10 @@ class _Crops(TopDown):
         return {"keypoints": kp, "keypoint_scores": score, "scores": score.mean(1)}
 
 
-class Portable(_Crops):
+class Portable(SapiensStage, _Crops):
     """Plain PyTorch (friendly): SDPA attention, float32, or fp16 / bf16 on CUDA; float32 crops and decoding."""
+
+    _max_graph_pixels = 4 * 1024 * 768  # up to four people per repeated grid
 
     def __init__(self, ctx: Context) -> None:
         """Weights on the device in the compute dtype (head channels-last), RoPE tables of the crop grid."""
@@ -262,18 +265,11 @@ class Portable(_Crops):
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """float32 heatmaps `[P, K, h / 4, w / 4]` of normalised float32 crops (compute dtype inside)."""
-        return self.logits(x).float().contiguous()
+        return self._grid(x).float().contiguous()
 
-    def logits(self, x: torch.Tensor) -> torch.Tensor:
+    def _forward_crop(self, x: torch.Tensor) -> torch.Tensor:
         """The head's heatmaps of normalised float32 crops in the compute dtype (channels-last)."""
-        bb = self.net.backbone
-        t = bb.patch_embed.projection(x.to(self.ctx.torch_dtype))
-        b, c, gh, gw = t.shape
-        t = torch.cat((torch.cat((bb.cls_token, bb.storage_tokens), 1).expand(b, -1, -1), t.flatten(2).mT), 1)
-        for layer in bb.blocks:
-            t = self._block(layer, t)
-        f = bb.ln1(t)[:, -gh * gw :].reshape(b, gh, gw, c).permute(0, 3, 1, 2)
-        del t
+        f = features(self.net.backbone, x.to(self.ctx.torch_dtype), self._block)
         for w in self.deconv:
             f = self._norm_act(self._deconv(f, w))
         for w, bias in self.convs:
@@ -300,6 +296,7 @@ class Kernels(Portable):
         """Portable's network, with each block's q / k / v weights packed into one matrix."""
         super().__init__(ctx)
         self.fast = FastBlocks(ctx.device, self.net.backbone.blocks, self.rope, EXTRA_TOKENS, RMS_EPS)
+        self._flash_probe = self.fast.flash
         self.gauss = torch.tensor(_gauss(), device=ctx.device)
         self.heat = pose_heatmap.load(ctx.device)
 
@@ -310,7 +307,7 @@ class Kernels(Portable):
     def decode(self, crops: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         """`decode` by `pose_heatmap.heatmap_decode` of the head's output."""
         flip = self.ctx.params.flip_test  # the float32 average of both passes, as portable
-        hm = self.heatmaps(crops) if flip else self.logits((crops - self.mean) / self.std)
+        hm = self.heatmaps(crops) if flip else self._grid((crops - self.mean) / self.std)
         if hm.shape[-1] > DECODE_MAX_WIDTH:
             return decode(hm.float().contiguous())
         score, idx, peak, near = heatmap_decode(self.heat, hm, self.gauss)

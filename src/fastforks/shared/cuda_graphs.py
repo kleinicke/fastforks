@@ -661,6 +661,7 @@ class TunableImageStage(abc.ABC, Generic[_Output]):
         """Release the network graph and its private device memory."""
         if self._graphs is not None:
             self._graphs.release()
+            self._graphs = None  # restore the eager path after a rejected calibration
 
 
 class TunableImageGraph(TunableImageStage["torch.Tensor"]):

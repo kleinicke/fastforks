@@ -32,7 +32,9 @@ from fastforks.kernels import affine_silu, cudnn_hacc, dpt_fused, fastbb, torch_
 from fastforks.segmentation._runner import Forward, Runner, scale
 from fastforks.segmentation.models.sapiens.net import IN_EPS, LN_EPS, PATCH, Layer, Sapiens
 from fastforks.segmentation.models.sapiens.params import Params
+from fastforks.shared.cuda_graphs import graph_replay_allowed
 from fastforks.shared.host_blocks import StreamedModuleList
+from fastforks.shared.sapiens import SapiensStage
 from fastforks.shared.seginfer import upsample, upsample_argmax
 
 if TYPE_CHECKING:
@@ -82,7 +84,7 @@ def _inorm_silu_(x: torch.Tensor) -> torch.Tensor:
     return F.silu(torch.addcmul(b, x, a, out=x), inplace=True)
 
 
-class _Functional(Runner):
+class _Functional(SapiensStage, Runner):
     """The network as functional ops on its weights: decoder channels-last, InstanceNorm + SiLU in place."""
 
     batch = None
@@ -143,7 +145,7 @@ class _Functional(Runner):
         y = F.gelu(F.linear(F.layer_norm(x, (c,), layer.ln2.weight, layer.ln2.bias, LN_EPS), fc1.weight, fc1.bias))
         return x.add_(F.linear(y, fc2.weight, fc2.bias))
 
-    def _logits(self, x: torch.Tensor) -> torch.Tensor:
+    def _forward_crop(self, x: torch.Tensor) -> torch.Tensor:
         """Normalised float32 input -> logits at 1/2 size (compute dtype)."""
         bb = self.net.backbone
         x = x.to(self.dtype).contiguous(memory_format=torch.channels_last)
@@ -174,7 +176,15 @@ class _Functional(Runner):
         Kernels: `seg_up` reads the channels-last logits as they are (float32 math in one pass); portable: NCHW
         (1.6x faster bilinear resizing).
         """
-        s = self._logits(_prepare(image, self.ctx))
+        # Streamed weights use alternating buffers and host uploads. The eager
+        # path releases the 9 MiB normalized input right after patch projection.
+        eager = (
+            self.staged is not None
+            or torch.compiler.is_compiling()
+            or (self._graphs is None and not graph_replay_allowed())
+        )
+        run = self._forward_crop if eager else self._grid
+        s = run(_prepare(image, self.ctx))
         return s if self.fused else s.contiguous()
 
     def _run(self, image: torch.Tensor) -> torch.Tensor:
@@ -230,6 +240,7 @@ class Kernels(_Functional):
         affine_silu.load(ctx.device)
         torch_ln.load(ctx.device)
         self.flash = fastbb.Flash64("fh")
+        self._flash_probe = self.flash
         self.cv = cudnn_hacc.load(ctx.device)
         self.gemm = dpt_fused.load(ctx.device)
         # Each decoder conv feeds an InstanceNorm without affine, which cancels a per-channel bias exactly: skip the
@@ -290,7 +301,7 @@ class _GraphMlx(Portable):
         self.ctx = ctx
         self._mlx = MlxModule(self.net, ctx.dtype, kernels=ctx.mode == "kernels")
 
-    def _logits(self, x: torch.Tensor) -> torch.Tensor:
+    def _forward_crop(self, x: torch.Tensor) -> torch.Tensor:
         return self._mlx(x)
 
 

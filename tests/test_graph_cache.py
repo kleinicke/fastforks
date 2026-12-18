@@ -438,6 +438,14 @@ def test_tunable_crop_bypasses_capture_for_compiled_modules() -> None:
             assert torch.equal(runner._net(x), x.square())
         assert replays[0] == 2
     runner.release_graphs()
+    with graph_request(allow_replay=False):
+        assert torch.equal(runner._net(x), x.square())
+    assert runner._graphs is None
+    with count_replays() as replays:
+        for _ in range(3):
+            assert torch.equal(runner._net(x), x.square())
+        assert replays[0] == 2
+    runner.release_graphs()
 
 
 def test_tunable_pair_requires_admission_and_preserves_returned_tensors() -> None:
