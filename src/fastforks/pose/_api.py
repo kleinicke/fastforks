@@ -559,6 +559,11 @@ def _boxes_tensor(value: Any, device: torch.device, *, check_fractions: bool = F
     if isinstance(value, Instances):
         value = value.boxes
     host = device is arrays.HOST
+    if not host and device.type == "cuda" and _cuda_boxes(value, device) and value.numel():
+        # Keep the checked coordinates on device. The host copy is only for synchronous input errors.
+        boxes = value.detach().clone(memory_format=torch.contiguous_format)
+        _validate_boxes(arrays.to_numpy(boxes), check_fractions=check_fractions)
+        return boxes
     try:
         if arrays.is_tensor(value):
             value = arrays.to_numpy(value)

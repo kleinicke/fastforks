@@ -139,3 +139,30 @@ def test_cuda_batch_checks_boxes_once_and_keeps_per_image_validation(monkeypatch
         boxes[2][0, 0] = value
         with pytest.raises(InputError, match=error):
             _api.PoseModel._boxes(model, boxes, frames, batch=True)  # ty: ignore[invalid-argument-type]
+
+
+@pytest.mark.gpu
+def test_cuda_single_image_keeps_the_checked_boxes_on_device(monkeypatch: pytest.MonkeyPatch) -> None:
+    boxes = _boxes(3, 0).cuda().t().contiguous().t().requires_grad_()
+    transfer = _api.arrays.to_numpy
+    checked = []
+
+    def record(t: torch.Tensor):
+        checked.append(t)
+        return transfer(t)
+
+    monkeypatch.setattr(_api.arrays, "to_numpy", record)
+    got = _api._boxes_tensor(boxes, boxes.device, check_fractions=True)
+    assert len(checked) == 1
+    assert checked[0] is got
+    assert got.is_contiguous()
+    assert not got.requires_grad
+    assert torch.equal(got, boxes)
+    boxes.detach().zero_()
+    assert not torch.equal(got, boxes)
+    with pytest.warns(UserWarning, match="not fractions"):
+        _api._boxes_tensor(boxes, boxes.device, check_fractions=True)
+    for value, error in ((1.0, "box 1"), (float("nan"), "non-finite")):
+        boxes.detach()[1, 0] = value
+        with pytest.raises(InputError, match=error):
+            _api._boxes_tensor(boxes, boxes.device)
