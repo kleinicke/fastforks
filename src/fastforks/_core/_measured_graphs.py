@@ -5344,6 +5344,46 @@ _ORIN_NANO: dict[MeasuredKey, tuple[_Profile, ...]] = {
         ),
         _TORCH_211_ORIN,
     ),
+    # hgnetv2_b5.ssld_stage2_ft_in1k 224x224 (12-18, random wts): 20.419 -> 6.005 ms (3.40x, identical), 124 -> 184 MiB.
+    ("hgnetv2_b5.ssld_stage2_ft_in1k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (
+            (
+                "cudnn_hacc@cudnn90300",
+                "fvm_conv@ceb960b5dd29:sm_87",
+                "fvm_extra@f4ed85605d3f:sm_87",
+                "fvm_mb@055dee27c530:sm_87",
+                "fvm_r3@f82678bf82e5:sm_87",
+            ),
+            ("839782a6a43c68f93821ebed03795fb3d38989a208acd1011e7e61dceb9d2693",),
+        ),
+        _TORCH_211_ORIN,
+    ),
+    # convnext_base.fb_in22k 224x224 (12-18): 22.492 -> 10.504 ms (2.14x, identical), reserved 198 -> 220 MiB.
+    ("convnext_base.fb_in22k@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (
+            (
+                "fs@4d5e5a1be799:sm_87",
+                "fvm_conv@ceb960b5dd29:sm_87",
+                "fvm_seg@58079d9f4f49:sm_87",
+            ),
+            ("0f09df05894c7fd1e78569daaae9e839a7b3bc5666587a08ba1d8e8cea63a8a4",),
+        ),
+        _TORCH_211_ORIN,
+    ),
+    # pe-spatial-b16-512 224x224 (12-18): 17.923 -> 8.699 ms (2.06x, identical), reserved 208 -> 234 MiB.
+    ("pe-spatial-b16-512@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
+        (
+            (
+                "cudnn_hacc@cudnn90300",
+                "fvm_conv@ceb960b5dd29:sm_87",
+                "fvm_extra@f4ed85605d3f:sm_87",
+                "fvm_mb@055dee27c530:sm_87",
+                "fvm_r3@f82678bf82e5:sm_87",
+            ),
+            ("aa56bd9f500f5c5dc3ae1daf9c600c3cd1c347baaf92047ba5ed9db2d53778ab",),
+        ),
+        _TORCH_211_ORIN,
+    ),
     # clip-b16-openai 224x224 (12-13): 15.879 -> 8.066 ms (1.97x), peak reserved 208 -> 234 MiB.
     ("clip-b16-openai@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
         (
