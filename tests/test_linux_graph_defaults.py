@@ -354,6 +354,24 @@ def test_top_down_pose_graph_key_includes_raw_box_count_and_layout() -> None:
         assert linux_graph_defaults._workload_key(model, pose_boxes(data[None], boxes), device) is None
 
 
+def test_pose_profiles_keep_runtime_and_person_count_together() -> None:
+    from fastforks._core import _measured_graphs as measured  # noqa: PLC0415
+
+    image = ("u8-chw-rgb-planar", (3, 720, 1280))
+    head = ("rtmpose-t@1", "kernels", "float16", "pose-boxes")
+    hosts = (
+        measured._TORCH_214_NATIVE_OMP_UNSET_THREADS_8,
+        measured._TORCH_214_NATIVE_OMP_UNSET_THREADS_1,
+        measured._TORCH_214_NATIVE_OMP_2_THREADS_2,
+    )
+    for n, expected in ((1, (measured._TORCH_214_NATIVE, *hosts)), (3, hosts), (6, ())):
+        boxes = ("f32-p4-cuda-contiguous", (n, 4))
+        profiles = measured.APPROVED.get((*head, (image, boxes)), ())
+        assert tuple(p[:-2] for p in profiles) == expected
+        for profile in profiles:
+            assert profile[-2:] == measured._RTMPOSE_T_CROPS
+
+
 def test_top_down_pose_byte_profiles_require_measured_crops_and_weights() -> None:
     from fastforks import pose  # noqa: PLC0415
 

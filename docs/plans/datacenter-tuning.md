@@ -73,9 +73,17 @@ Keep the existing rules on integrated GPUs, full-rate cards and other GPU config
 - SEA-RAFT: no datacenter notes of its own were found beyond the RAFT-era ones above (the same ideas were
   repeated in the summary of that work).
 
-## Pose: ViTPose, RTMPose, DWPose
+## Pose estimates with ViTPose, RTMPose, DWPose and RTMW
 
-- No datacenter notes found in the repo or in the session transcript.
+- On Linux with Torch 2.14.1+cu130 and an RTX 5060 Ti, 3,329 additional configurations across 28 RTMPose,
+  DWPose and RTMW variants qualified for automatic CUDA graph replay. The median speedup over eager kernels
+  was 1.97× for the final eight calls and 1.60× over 15 calls including capture. Median peak allocation
+  increased by 17 MiB (32 MiB maximum). At 720p with one Torch thread and planar CUDA uint8, RTMPose T took
+  2.27 to 0.80 ms for one person and 2.29 to 1.26 ms for ten people.
+- Test each person count at 480p, 720p and 1080p with planar and interleaved uint8 and contiguous float32 CHW
+  images and contiguous CUDA float32 boxes. Change photos and coordinates between calls. Check exact results
+  on two streams and both execution orders. Require at least 5% savings in both time measures across all
+  nine size and layout combinations on the target runtime. Repeat on the target GPU before extending defaults.
 - Related, from the RTMDet card (the usual detector in front of RTMPose): batching is the headroom. See the
   detection section.
 
