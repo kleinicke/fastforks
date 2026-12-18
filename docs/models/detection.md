@@ -13,8 +13,8 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | model | commercial | kernels time (ms),<br>speed-up vs original | kernels peak memory (MiB, reserved),<br>ratio to original |
 |---|---|---|---|
 | [`cellpose-sam`](#cellpose_sam) | yes | 1454 (2048x2048) | 1820 |
-| [`deepforest-bird`](#deepforest) | yes | no kernels | no kernels |
-| [`deepforest-tree`](#deepforest) | yes | no kernels | no kernels |
+| [`deepforest-bird`](#deepforest) | yes | 9.75, 3.6x | 220, 0.41x |
+| [`deepforest-tree`](#deepforest) | yes | 10.2, 3.5x | 220, 0.41x |
 | [`deim-l-coco`](#dfine) | yes | 4.55, 7.9x | 194, 0.6x |
 | [`deim-m-coco`](#dfine) | yes | 3.48, 9.0x | 152, 0.61x |
 | [`deim-n-coco`](#dfine) | yes | 1.78, 13.8x | 98, 0.79x |
@@ -70,9 +70,9 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`rtmdet-s-coco`](#rtmdet) | yes | 2.22, 5.4x | 112, 1.2x |
 | [`rtmdet-tiny-coco`](#rtmdet) | yes | 2.12, 5.0x | 80, 1.2x |
 | [`rtmdet-x-coco`](#rtmdet) | yes | 7.90, 3.1x | 300, 0.58x |
-| [`tatr-detection`](#table_transformer) | yes | no kernels | no kernels |
-| [`tatr-structure`](#table_transformer) | yes | no kernels | no kernels |
-| [`tatr-structure-v1.1`](#table_transformer) | yes | no kernels | no kernels |
+| [`tatr-detection`](#table_transformer) | yes | 1.74 | 146 |
+| [`tatr-structure`](#table_transformer) | yes | 2.48 | 154 |
+| [`tatr-structure-v1.1`](#table_transformer) | yes | 2.48 | 154 |
 | [`yolox-l`](#yolox) | yes | 4.34, 3.5x | 250, 0.84x |
 | [`yolox-m`](#yolox) | yes | 2.99, 4.1x | 176, 1.1x |
 | [`yolox-s`](#yolox) | yes | 1.96, 5.3x | 108, 1.2x |
@@ -151,8 +151,8 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `deepforest-tree` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 142<br>35.8<br>22.2<br>no kernels<br>14.3<br>6.99 (network only, before box decoding and NMS) | 1474 / 1720<br>402 / 536<br>224 / 328<br>no kernels<br>163 / 250<br>174 / 194 |
-| `deepforest-bird` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 141<br>34.7<br>21.7<br>no kernels<br>14.0<br>6.95 (network only, before box decoding and NMS) | 1474 / 1718<br>402 / 536<br>224 / 328<br>no kernels<br>163 / 250<br>174 / 194 |
+| `deepforest-tree` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 142<br>35.8<br>22.2<br>10.2<br>14.3<br>6.99 (network only, before box decoding and NMS) | 1474 / 1720<br>402 / 536<br>224 / 328<br>174 / 220<br>163 / 250<br>174 / 194 |
+| `deepforest-bird` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 141<br>34.7<br>21.7<br>9.75<br>14.0<br>6.95 (network only, before box decoding and NMS) | 1474 / 1718<br>402 / 536<br>224 / 328<br>174 / 220<br>163 / 250<br>174 / 194 |
 
 <details><summary>Details</summary>
 
@@ -163,30 +163,29 @@ Commercial use: yes.
 - Training data: NEON Airborne Observation Platform (AOP) RGB imagery and discrete-return LiDAR, NeonTreeEvaluation (hand-annotated tree-crown boxes on NEON RGB tiles), COCO 2017 (train, instance annotations), ImageNet-1k (ILSVRC 2012 classification) (tree: LiDAR-derived pseudo-labels on NEON AOP RGB imagery, then hand annotations (Weinstein et al. 2019, 2020); the backbone initialisation is not documented (see limitations))
   - `deepforest-bird`: Bird detection in high-resolution airborne images (Weinstein et al. 2022), COCO 2017 (train, instance annotations), ImageNet-1k (ILSVRC 2012 classification) (250,000 bird annotations from 13 projects (Weinstein et al. 2022); the backbone initialisation is not documented (see limitations))
 - Options: `score_threshold` = 0.1 (0.0 to 1.0), `max_detections` = 300 (>= 1)
-- Kernel libraries: none (not built: portable only so far (no kernels backend was written or measured for the RetinaNet ResNet-50 FPN))
+- Kernel libraries: `cudnn_hacc`, `fvm_conv`
 - Variants: `deepforest-tree`, `deepforest-bird`
 - Outputs: boxes, scores, labels; label_set: `tree-1`
 - Input size: any H x W >= 32, padded to a multiple of 32
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `deepforest-tree` not measured yet; `deepforest-bird` not measured yet
-- no kernels: not built: portable only so far (no kernels backend was written or measured for the RetinaNet ResNet-50 FPN).
 - `deepforest-tree` 800x1344, first call: portable + torch.compile 16 s (cold Inductor cache), TensorRT fp16 23 s (ONNX + engine).
 - `deepforest-bird` 800x1344, first call: portable + torch.compile 15 s (cold Inductor cache), TensorRT fp16 24 s (ONNX + engine).
 - `deepforest-tree` original (fp32) 800x1344: torchvision RetinaNet with the DeepForest weights and configuration, CUDA RGB to detections
 - `deepforest-tree` original 800x1344: torch.autocast(float16) around the call; torchvision RetinaNet with the DeepForest weights and configuration, CUDA RGB to detections
 - `deepforest-bird` original (fp32) 800x1344: torchvision RetinaNet with the DeepForest weights and configuration, CUDA RGB to detections
 - `deepforest-bird` original 800x1344: torch.autocast(float16) around the call; torchvision RetinaNet with the DeepForest weights and configuration, CUDA RGB to detections
-- `deepforest-tree` load / first call: original 0.36 s / 0.162 s, portable 0.31 s / 0.393 s
-- `deepforest-bird` load / first call: original 0.35 s / 0.155 s, portable 0.19 s / 0.385 s
+- `deepforest-tree` load / first call: original 0.36 s / 0.162 s, portable 0.31 s / 0.393 s, kernels 0.3 s / 0.257 s
+- `deepforest-bird` load / first call: original 0.35 s / 0.155 s, portable 0.19 s / 0.385 s, kernels 0.3 s / 0.229 s
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
 
 ### Parity
 
-CPU, float32: max |diff| <= 0.002 vs the original. GPU, portable float16: mean |diff| <= 1.0 and p99 <= 2.0 (absolute error of the output `boxes`).
+CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), portable and kernels: mean |diff| <= 1.0 and p99 <= 2.0 (absolute error of the output `boxes`).
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `deepforest-tree` | no kernels backend | - | - |
-| `deepforest-bird` | no kernels backend | - | - |
+| `deepforest-tree` | 0.03757 / 0.88767 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120` |
+| `deepforest-bird` | 0.03928 / 0.8874 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120` |
 
 ### Limitations
 
@@ -1050,9 +1049,9 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `tatr-detection` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 23.6<br>27.7<br>2.87<br>no kernels<br>4.05<br>1.14 (network at 476x800 only, no resize or object decoding) | 225 / 256<br>215 / 282<br>109 / 170<br>no kernels<br>150 / 176<br>86 / 104 |
-| `tatr-structure` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 33.7<br>37.7<br>4.00<br>no kernels<br>4.26<br>1.63 (network at 595x1000 only, no resize or object decoding) | 268 / 302<br>252 / 334<br>117 / 194<br>no kernels<br>166 / 218<br>101 / 116 |
-| `tatr-structure-v1.1` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 26.9<br>31.7<br>3.99<br>no kernels<br>4.23<br>1.63 (network at 595x1000 only, no resize or object decoding) | 268 / 302<br>252 / 334<br>117 / 194<br>no kernels<br>166 / 218<br>101 / 116 |
+| `tatr-detection` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 23.6<br>27.7<br>2.87<br>1.74<br>4.05<br>1.14 (network at 476x800 only, no resize or object decoding) | 225 / 256<br>215 / 282<br>109 / 170<br>99 / 146<br>150 / 176<br>86 / 104 |
+| `tatr-structure` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 33.7<br>37.7<br>4.00<br>2.48<br>4.26<br>1.63 (network at 595x1000 only, no resize or object decoding) | 268 / 302<br>252 / 334<br>117 / 194<br>104 / 154<br>166 / 218<br>101 / 116 |
+| `tatr-structure-v1.1` | synthetic (800x1344) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 26.9<br>31.7<br>3.99<br>2.48<br>4.23<br>1.63 (network at 595x1000 only, no resize or object decoding) | 268 / 302<br>252 / 334<br>117 / 194<br>104 / 154<br>166 / 218<br>101 / 116 |
 
 <details><summary>Details</summary>
 
@@ -1063,12 +1062,11 @@ Commercial use: yes.
 - Training data: PubTables-1M (table detection and structure annotations of PubMed Central articles), ImageNet-1k (ILSVRC 2012 classification) (PubTables-1M (947,642 cropped tables for structure, 575,305 pages for detection); the ResNet-18 backbone was initialised from torchvision's ImageNet-1k model (the vendored DETR backbone). The v1.1 structure model is also trained on FinTabNet.c (see the variant))
   - `tatr-structure-v1.1`: PubTables-1M (table detection and structure annotations of PubMed Central articles), FinTabNet.c (corrected FinTabNet table structure annotations of financial reports), ImageNet-1k (ILSVRC 2012 classification) (PubTables-1M and FinTabNet.c (the canonicalised FinTabNet, Smock et al. 2023); the ResNet-18 backbone was initialised from torchvision's ImageNet-1k model)
 - Options: `cuda_graphs` = True (speed only), `score_threshold` = 0.5 (0.0 to 1.0), `max_detections` = 125 (>= 1)
-- Kernel libraries: none (not built: portable only so far (no kernels backend was written or measured for the ResNet-18 backbone and the pre-norm transformer))
+- Kernel libraries: `cudnn_hacc`, `fvm_conv`, `pil_resample`
 - Variants: `tatr-detection`, `tatr-structure`, `tatr-structure-v1.1`
 - Outputs: boxes, scores, labels; label_set: `table-structure-6`
 - Input size: any H x W >= 32, padded to a multiple of 32
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `tatr-detection` not measured yet; `tatr-structure` not measured yet; `tatr-structure-v1.1` not measured yet
-- no kernels: not built: portable only so far (no kernels backend was written or measured for the ResNet-18 backbone and the pre-norm transformer).
 - `tatr-detection` 800x1344, first call: portable + torch.compile 15 s (cold Inductor cache), TensorRT fp16 27 s (ONNX + engine).
 - `tatr-structure` 800x1344, first call: portable + torch.compile 15 s (cold Inductor cache), TensorRT fp16 27 s (ONNX + engine).
 - `tatr-structure-v1.1` 800x1344, first call: portable + torch.compile 15 s (cold Inductor cache), TensorRT fp16 27 s (ONNX + engine).
@@ -1078,20 +1076,20 @@ Commercial use: yes.
 - `tatr-structure` original 800x1344: torch.autocast(float16) around the call; Microsoft DETR from decoded PIL RGB to CPU objects, score threshold 0.5
 - `tatr-structure-v1.1` original (fp32) 800x1344: Microsoft DETR from decoded PIL RGB to CPU objects, score threshold 0.5
 - `tatr-structure-v1.1` original 800x1344: torch.autocast(float16) around the call; Microsoft DETR from decoded PIL RGB to CPU objects, score threshold 0.5
-- `tatr-detection` load / first call: original 0.33 s / 0.117 s, portable 0.3 s / 0.371 s
-- `tatr-structure` load / first call: original 0.32 s / 0.137 s, portable 0.32 s / 0.418 s
-- `tatr-structure-v1.1` load / first call: original 0.32 s / 0.135 s, portable 0.29 s / 0.411 s
+- `tatr-detection` load / first call: original 0.33 s / 0.117 s, portable 0.3 s / 0.371 s, kernels 0.56 s / 0.152 s
+- `tatr-structure` load / first call: original 0.32 s / 0.137 s, portable 0.32 s / 0.418 s, kernels 0.35 s / 0.269 s
+- `tatr-structure-v1.1` load / first call: original 0.32 s / 0.135 s, portable 0.29 s / 0.411 s, kernels 0.3 s / 0.309 s
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
 
 ### Parity
 
-CPU, float32: max |diff| <= 0.002 vs the original. GPU, portable float16: mean |diff| <= 1.0 and p99 <= 2.0 (absolute error of the output `boxes`).
+CPU, float32: max |diff| <= 0.002 vs the original. GPU, float16 (the default), portable and kernels: mean |diff| <= 1.0 and p99 <= 2.0 (absolute error of the output `boxes`).
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `tatr-detection` | no kernels backend | - | - |
-| `tatr-structure` | no kernels backend | - | - |
-| `tatr-structure-v1.1` | no kernels backend | - | - |
+| `tatr-detection` | 0.02948 / 0.05887 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120`, `pil_resample@a432ef0451fe:sm_120` |
+| `tatr-structure` | 0.01502 / 0.05123 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120`, `pil_resample@a432ef0451fe:sm_120` |
+| `tatr-structure-v1.1` | 0.02068 / 0.0955 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `fvm_conv@f1d064e539e1:sm_120`, `pil_resample@a432ef0451fe:sm_120` |
 
 ### Limitations
 
@@ -1193,8 +1191,8 @@ Commercial status per variant: `yes` if the code and the weights licence both al
 | model | modes | code licence | weights licence | training data | commercial | outputs |
 |---|---|---|---|---|---|---|
 | [`cellpose-sam`](#cellpose_sam) | portable, kernels | BSD-3-Clause | BSD-3-Clause | cellpose-sam-train | yes | boxes, scores, labels, masks |
-| [`deepforest-bird`](#deepforest) | portable | MIT | MIT | bird-detector, coco, imagenet-1k | yes | boxes, scores, labels |
-| [`deepforest-tree`](#deepforest) | portable | MIT | MIT | neon-aop, neon-tree-evaluation, coco, imagenet-1k | yes | boxes, scores, labels |
+| [`deepforest-bird`](#deepforest) | portable, kernels | MIT | MIT | bird-detector, coco, imagenet-1k | yes | boxes, scores, labels |
+| [`deepforest-tree`](#deepforest) | portable, kernels | MIT | MIT | neon-aop, neon-tree-evaluation, coco, imagenet-1k | yes | boxes, scores, labels |
 | [`deim-l-coco`](#dfine) | portable, kernels | Apache-2.0 | Apache-2.0 (assumed from code) | coco, imagenet-1k | yes | boxes, scores, labels |
 | [`deim-m-coco`](#dfine) | portable, kernels | Apache-2.0 | Apache-2.0 (assumed from code) | coco, imagenet-1k | yes | boxes, scores, labels |
 | [`deim-n-coco`](#dfine) | portable, kernels | Apache-2.0 | Apache-2.0 (assumed from code) | coco, imagenet-1k | yes | boxes, scores, labels |
@@ -1250,9 +1248,9 @@ Commercial status per variant: `yes` if the code and the weights licence both al
 | [`rtmdet-s-coco`](#rtmdet) | portable, kernels | Apache-2.0 | Apache-2.0 | coco, imagenet-1k | yes | boxes, scores, labels |
 | [`rtmdet-tiny-coco`](#rtmdet) | portable, kernels | Apache-2.0 | Apache-2.0 | coco, imagenet-1k | yes | boxes, scores, labels |
 | [`rtmdet-x-coco`](#rtmdet) | portable, kernels | Apache-2.0 | Apache-2.0 | coco, imagenet-1k | yes | boxes, scores, labels |
-| [`tatr-detection`](#table_transformer) | portable | MIT AND Apache-2.0 | MIT | pubtables-1m, imagenet-1k | yes | boxes, scores, labels |
-| [`tatr-structure`](#table_transformer) | portable | MIT AND Apache-2.0 | MIT | pubtables-1m, imagenet-1k | yes | boxes, scores, labels |
-| [`tatr-structure-v1.1`](#table_transformer) | portable | MIT AND Apache-2.0 | MIT | pubtables-1m, fintabnet-c, imagenet-1k | yes | boxes, scores, labels |
+| [`tatr-detection`](#table_transformer) | portable, kernels | MIT AND Apache-2.0 | MIT | pubtables-1m, imagenet-1k | yes | boxes, scores, labels |
+| [`tatr-structure`](#table_transformer) | portable, kernels | MIT AND Apache-2.0 | MIT | pubtables-1m, imagenet-1k | yes | boxes, scores, labels |
+| [`tatr-structure-v1.1`](#table_transformer) | portable, kernels | MIT AND Apache-2.0 | MIT | pubtables-1m, fintabnet-c, imagenet-1k | yes | boxes, scores, labels |
 | [`yolox-l`](#yolox) | portable, kernels | Apache-2.0 | Apache-2.0 | coco | yes | boxes, scores, labels |
 | [`yolox-m`](#yolox) | portable, kernels | Apache-2.0 | Apache-2.0 | coco | yes | boxes, scores, labels |
 | [`yolox-s`](#yolox) | portable, kernels | Apache-2.0 | Apache-2.0 | coco | yes | boxes, scores, labels |

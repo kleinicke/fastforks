@@ -1291,8 +1291,8 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | model | input | time (ms): original fp32 | original | portable | kernels | kernels speed-up: vs original | vs portable | peak memory (MiB, allocated / reserved): original | portable | kernels |
 |---|---|---|---|---|---|---|---|---|---|---|
 | cellpose-sam | 2048x2048 | – | – | 2519 | 1454 | – | 1.7x | – | 1424 / 1922 | 1418 / 1820 |
-| deepforest-bird | 800x1344 | 141 | 34.7 | 21.7 | – | – | – | 402 / 536 | 224 / 328 | – |
-| deepforest-tree | 800x1344 | 142 | 35.8 | 22.2 | – | – | – | 402 / 536 | 224 / 328 | – |
+| deepforest-bird | 800x1344 | 141 | 34.7 | 21.7 | 9.75 | 3.6x | 2.2x | 402 / 536 | 224 / 328 | 174 / 220 |
+| deepforest-tree | 800x1344 | 142 | 35.8 | 22.2 | 10.2 | 3.5x | 2.2x | 402 / 536 | 224 / 328 | 174 / 220 |
 | deim-l-coco | 800x1344 | – | 36.1 | 16.7 | 4.55 | 7.9x | 3.7x | 264 / 322 | 158 / 192 | 146 / 194 |
 | deim-m-coco | 800x1344 | – | 31.4 | 14.0 | 3.48 | 9.0x | 4.0x | 210 / 250 | 130 / 156 | 124 / 152 |
 | deim-n-coco | 800x1344 | – | 24.6 | 10.5 | 1.78 | 13.8x | 5.9x | 93 / 124 | 92 / 124 | 62 / 98 |
@@ -1348,9 +1348,9 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | rtmdet-s-coco | 800x1344 | 12.1 | 14.5 | 6.08 | 2.22 | 5.4x | 2.7x | 73 / 92 | 49 / 80 | 39 / 112 |
 | rtmdet-tiny-coco | 800x1344 | 10.7 | 13.8 | 5.87 | 2.12 | 5.0x | 2.8x | 48 / 64 | 36 / 50 | 29 / 80 |
 | rtmdet-x-coco | 800x1344 | 32.2 | 24.2 | 12.8 | 7.90 | 3.1x | 1.6x | 585 / 604 | 258 / 288 | 237 / 300 |
-| tatr-detection | 800x1344 | 23.6 | 27.7 | 2.87 | – | – | – | 215 / 282 | 109 / 170 | – |
-| tatr-structure | 800x1344 | 33.7 | 37.7 | 4.00 | – | – | – | 252 / 334 | 117 / 194 | – |
-| tatr-structure-v1.1 | 800x1344 | 26.9 | 31.7 | 3.99 | – | – | – | 252 / 334 | 117 / 194 | – |
+| tatr-detection | 800x1344 | 23.6 | 27.7 | 2.87 | 1.74 | – | 1.6x | 215 / 282 | 109 / 170 | 99 / 146 |
+| tatr-structure | 800x1344 | 33.7 | 37.7 | 4.00 | 2.48 | – | 1.6x | 252 / 334 | 117 / 194 | 104 / 154 |
+| tatr-structure-v1.1 | 800x1344 | 26.9 | 31.7 | 3.99 | 2.48 | – | 1.6x | 252 / 334 | 117 / 194 | 104 / 154 |
 | yolox-l | 800x1344 | – | 15.1 | 7.91 | 4.34 | 3.5x | 1.8x | 265 / 298 | 157 / 184 | 142 / 250 |
 | yolox-m | 800x1344 | – | 12.4 | 6.16 | 2.99 | 4.1x | 2.1x | 142 / 160 | 88 / 112 | 79 / 176 |
 | yolox-s | 800x1344 | – | 10.4 | 5.38 | 1.96 | 5.3x | 2.7x | 67 / 90 | 51 / 80 | 44 / 108 |
@@ -2055,8 +2055,8 @@ load: from the load call until the model is on the GPU; first call: the whole fi
 | sam3 | 1.35 | 3.85 | 1.19 | 0.26 | 0.30 | 0.27 |
 | sam3.1 | 2.09 | 1.09 | 1.29 | 0.26 | 0.28 | 0.26 |
 | cellpose-sam | 2.13 (2048x2048) | 1.81 (677x677) | 1.32 (677x677) | 1.08 (2048x2048) | 0.39 (677x677) | 0.35 (677x677) |
-| deepforest-bird | 0.35 | 0.19 | – | 0.15 | 0.39 | – |
-| deepforest-tree | 0.36 | 0.31 | – | 0.16 | 0.39 | – |
+| deepforest-bird | 0.35 | 0.19 | 0.30 | 0.15 | 0.39 | 0.23 |
+| deepforest-tree | 0.36 | 0.31 | 0.30 | 0.16 | 0.39 | 0.26 |
 | deim-l-coco | 2.34 | 1.51 | 1.61 | 0.52 | 0.67 | 0.32 |
 | deim-m-coco | 2.24 | 1.38 | 1.52 | 0.58 | 0.68 | 0.35 |
 | deim-n-coco | 2.39 | 1.61 | 1.25 | 0.62 | 1.35 | 0.58 |
@@ -2112,9 +2112,9 @@ load: from the load call until the model is on the GPU; first call: the whole fi
 | rtmdet-s-coco | 0.27 | 0.28 | 1.81 | 0.58 | 1.58 | 0.21 |
 | rtmdet-tiny-coco | 0.22 | 0.31 | 2.12 | 1.24 | 1.54 | 0.26 |
 | rtmdet-x-coco | 1.00 | 1.05 | 2.39 | 0.61 | 1.26 | 1.16 |
-| tatr-detection | 0.33 | 0.30 | – | 0.12 | 0.37 | – |
-| tatr-structure | 0.32 | 0.32 | – | 0.14 | 0.42 | – |
-| tatr-structure-v1.1 | 0.32 | 0.29 | – | 0.14 | 0.41 | – |
+| tatr-detection | 0.33 | 0.30 | 0.56 | 0.12 | 0.37 | 0.15 |
+| tatr-structure | 0.32 | 0.32 | 0.35 | 0.14 | 0.42 | 0.27 |
+| tatr-structure-v1.1 | 0.32 | 0.29 | 0.30 | 0.14 | 0.41 | 0.31 |
 | yolox-l | 0.65 | 0.72 | 1.05 | 0.03 | 1.11 | 1.17 |
 | yolox-m | 0.32 | 0.41 | 0.84 | 0.03 | 0.23 | 0.18 |
 | yolox-s | 0.22 | 0.15 | 1.55 | 0.03 | 1.35 | 0.30 |
@@ -2743,8 +2743,8 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | sam3.1 | 1024x1024 | 166 ms | 158 ms | 90.2 ms (image encoder only) | 93.7 ms | 39.1 s | 119 s | 1822 / 1924 | 1863 / 1924 | 1796 / 1842 | 1142 / 1144 |
 | cellpose-sam | 383x512 | 170 ms | 144 ms | fails: unsupported: torch.export stops at a data-dependent tensor comparison (DataDependentOutputException: aten.equal.default) in the network graph | 102 ms | 199 s | – | 801 / 922 | 803 / 832 | 735 / 792 | – |
 | cellpose-sam | 2048x2048 | 2519 ms | 2319 ms | 55.4 ms | 1454 ms | 500 s | 39.1 s | 1424 / 1922 | 1443 / 1572 | 1418 / 1820 | 1372 / 1384 |
-| deepforest-bird | 800x1344 | 21.7 ms | 14.0 ms | 6.95 ms (network only, before box decoding and NMS) | – | 14.6 s | 23.5 s | 224 / 328 | 163 / 250 | – | 174 / 194 |
-| deepforest-tree | 800x1344 | 22.2 ms | 14.3 ms | 6.99 ms (network only, before box decoding and NMS) | – | 16.0 s | 23.4 s | 224 / 328 | 163 / 250 | – | 174 / 194 |
+| deepforest-bird | 800x1344 | 21.7 ms | 14.0 ms | 6.95 ms (network only, before box decoding and NMS) | 9.75 ms | 14.6 s | 23.5 s | 224 / 328 | 163 / 250 | 174 / 220 | 174 / 194 |
+| deepforest-tree | 800x1344 | 22.2 ms | 14.3 ms | 6.99 ms (network only, before box decoding and NMS) | 10.2 ms | 16.0 s | 23.4 s | 224 / 328 | 163 / 250 | 174 / 220 | 174 / 194 |
 | deim-l-coco | 800x1344 | 16.7 ms | 7.99 ms | 3.39 ms | 4.55 ms | 49.8 s | 58.1 s | 158 / 192 | 175 / 198 | 146 / 194 | 229 / 266 |
 | deim-m-coco | 800x1344 | 14.0 ms | 6.73 ms | 2.54 ms | 3.48 ms | 39.1 s | 58.2 s | 130 / 156 | 149 / 166 | 124 / 152 | 204 / 232 |
 | deim-n-coco | 800x1344 | 10.5 ms | 5.44 ms | 1.10 ms | 1.78 ms | 28.0 s | 65.6 s | 92 / 124 | 101 / 118 | 62 / 98 | 104 / 128 |
@@ -2804,9 +2804,9 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | rtmdet-s-coco | 800x1344 | 6.08 ms | 3.56 ms | 1.19 ms | 2.22 ms | 14.3 s | 20.1 s | 49 / 80 | 76 / 98 | 39 / 112 | 93 / 130 |
 | rtmdet-tiny-coco | 800x1344 | 5.87 ms | 3.43 ms | 0.962 ms | 2.12 ms | 13.7 s | 19.3 s | 36 / 50 | 64 / 94 | 29 / 80 | 80 / 122 |
 | rtmdet-x-coco | 800x1344 | 12.8 ms | 11.8 ms | 6.17 ms | 7.90 ms | 18.6 s | 27.8 s | 258 / 288 | 271 / 292 | 237 / 300 | 471 / 504 |
-| tatr-detection | 800x1344 | 2.87 ms | 4.05 ms | 1.14 ms (network at 476x800 only, no resize or object decoding) | – | 14.9 s | 27.1 s | 109 / 170 | 150 / 176 | – | 86 / 104 |
-| tatr-structure | 800x1344 | 4.00 ms | 4.26 ms | 1.63 ms (network at 595x1000 only, no resize or object decoding) | – | 15.1 s | 27.2 s | 117 / 194 | 166 / 218 | – | 101 / 116 |
-| tatr-structure-v1.1 | 800x1344 | 3.99 ms | 4.23 ms | 1.63 ms (network at 595x1000 only, no resize or object decoding) | – | 15.2 s | 27.2 s | 117 / 194 | 166 / 218 | – | 101 / 116 |
+| tatr-detection | 800x1344 | 2.87 ms | 4.05 ms | 1.14 ms (network at 476x800 only, no resize or object decoding) | 1.74 ms | 14.9 s | 27.1 s | 109 / 170 | 150 / 176 | 99 / 146 | 86 / 104 |
+| tatr-structure | 800x1344 | 4.00 ms | 4.26 ms | 1.63 ms (network at 595x1000 only, no resize or object decoding) | 2.48 ms | 15.1 s | 27.2 s | 117 / 194 | 166 / 218 | 104 / 154 | 101 / 116 |
+| tatr-structure-v1.1 | 800x1344 | 3.99 ms | 4.23 ms | 1.63 ms (network at 595x1000 only, no resize or object decoding) | 2.48 ms | 15.2 s | 27.2 s | 117 / 194 | 166 / 218 | 104 / 154 | 101 / 116 |
 | yolox-l | 800x1344 | 7.91 ms | 6.15 ms | 3.10 ms | 4.34 ms | 15.3 s | 21.2 s | 157 / 184 | 173 / 208 | 142 / 250 | 279 / 324 |
 | yolox-m | 800x1344 | 6.16 ms | 3.70 ms | 2.03 ms | 2.99 ms | 13.4 s | 20.1 s | 88 / 112 | 111 / 132 | 79 / 176 | 152 / 194 |
 | yolox-s | 800x1344 | 5.38 ms | 2.95 ms | 1.02 ms | 1.96 ms | 12.7 s | 17.2 s | 51 / 80 | 74 / 96 | 44 / 108 | 86 / 126 |

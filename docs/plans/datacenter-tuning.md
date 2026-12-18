@@ -798,6 +798,31 @@ clip. At 288 × 512 the image and clip medians changed by less than 1 ms.
 The alpha, decoder logits and recurrent state matched exactly at those two
 sizes, 337 × 595 and 720 × 1280.
 
+## Table Transformer and DeepForest
+
+On the RTX 5060 Ti with Linux and PyTorch 2.14.1+cu130, commit `ca321ecdb`
+adds CUDA backends using shared convolution kernels. Table Transformer
+also uses a GPU resize and measured graph replay. DeepForest runs eagerly.
+
+| Detector | Portable (ms) | Kernels (ms) | Portable peak (MiB) | Kernels peak (MiB) |
+| --- | ---: | ---: | ---: | ---: |
+| tatr-detection | 2.867 | 1.739 | 109 | 99 |
+| tatr-structure | 4.003 | 2.478 | 117 | 104 |
+| tatr-structure-v1.1 | 3.993 | 2.482 | 117 | 104 |
+| deepforest-bird | 21.726 | 9.752 | 224 | 174 |
+| deepforest-tree | 22.217 | 10.199 | 224 | 174 |
+
+The input is a synthetic 800 × 1344 image. Timings use the median of three
+five-call rounds after warmup and memory is peak allocated. Replay depends
+on the measured host configuration. Set `PYTORCH_CUDA_ALLOC_CONF=backend:native`
+with the stock eight threads on this host. With expandable segments the
+three Table Transformer kernels timings were 5.59, 5.83 and 5.84 ms.
+
+The detector checks used independent one-thread Linux CPU outputs from
+`tools/golden` because the pinned Mac files were unavailable. The validation
+records include the SHA-256 of each Linux reference. The original pins
+and tolerances are unchanged.
+
 ## Sapiens2 surface normals
 
 On Linux with Torch 2.14.1+cu130 and an RTX 5060 Ti, commit `e45e6c60b`
