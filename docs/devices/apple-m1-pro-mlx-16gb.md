@@ -11,7 +11,7 @@
 | software | macOS 27, mlx 0.32.4, torch 2.14 |
 | torch (rows) | 2.14.1, 2.15.0 |
 | measured | 2026-11-19 to 2026-12-18 |
-| rows | 1933 in `docs/data/speed/apple-m1-pro-mlx-16gb.jsonl` |
+| rows | 1949 in `docs/data/speed/apple-m1-pro-mlx-16gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -410,6 +410,7 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`sam2.1-hiera-small`](../models/promptable_segmentation.md#sam2) | 162 | 133 | unsupported | 786 |
 | [`sam2.1-hiera-tiny`](../models/promptable_segmentation.md#sam2) | 138 | 114 | unsupported | 754 |
 | [`sam3`](../models/promptable_segmentation.md#sam3) | 1863 | 1572 | unsupported | 2571 |
+| [`sam3.1`](../models/promptable_segmentation.md#sam3) | 1844 | 1539 | – | 2565 |
 
 Note: the MLX port has no kernels mode (card mlx_dtypes).
 
@@ -427,6 +428,8 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 
 | model | time (ms): portable fp32 | portable fp16 | kernels fp32 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, process footprint, fastest dtype): portable | kernels |
 |---|---|---|---|---|---|---|---|
+| [`deepforest-bird`](../models/detection.md#deepforest) | 159 | 136 | – | – | – | 1300 | – |
+| [`deepforest-tree`](../models/detection.md#deepforest) | 166 | 142 | – | – | – | 1310 | – |
 | [`deim-l-coco`](../models/detection.md#dfine) | 56.3 | 45.8 | – | – | – | 627 | – |
 | [`deim-m-coco`](../models/detection.md#dfine) | 38.3 | 30.4 | – | – | – | 543 | – |
 | [`deim-n-coco`](../models/detection.md#dfine) | 13.1 | 10.9 | unsupported | – | – | 389 | – |
@@ -482,6 +485,9 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 | [`rtmdet-s-coco`](../models/detection.md#rtmdet) | 28.6 | 25.1 | unsupported | – | – | 457 | – |
 | [`rtmdet-tiny-coco`](../models/detection.md#rtmdet) | 26.2 | 23.1 | unsupported | – | – | 383 | – |
 | [`rtmdet-x-coco`](../models/detection.md#rtmdet) | 138 | 118 | unsupported | – | – | 849 | – |
+| [`tatr-detection`](../models/detection.md#table_transformer) | 31.3 | 28.9 | – | – | – | 460 | – |
+| [`tatr-structure`](../models/detection.md#table_transformer) | 43.7 | 39.5 | – | – | – | 560 | – |
+| [`tatr-structure-v1.1`](../models/detection.md#table_transformer) | 43.6 | 39.5 | – | – | – | 559 | – |
 | [`yolox-l`](../models/detection.md#yolox) | 79.2 | 63.0 | 60.4 | 53.9 | 1.2x | 724 | 1104 |
 | [`yolox-m`](../models/detection.md#yolox) | 45.1 | 41.0 | 42.9 | 34.4 | 1.2x | 554 | 670 |
 | [`yolox-s`](../models/detection.md#yolox) | 26.1 | 21.7 | 19.7 | 16.1 | 1.3x | 426 | 543 |
@@ -617,8 +623,8 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 
 | model | time (ms): portable fp32 | portable fp16 | kernels fp32 | kernels fp16 | kernels speed-up: vs portable | peak memory (MiB, process footprint, fastest dtype): portable | kernels |
 |---|---|---|---|---|---|---|---|
-| [`bioclip`](../models/features.md#bioclip) | 19.1 | 15.1 | unsupported | – | – | 410 | – |
-| [`bioclip-2`](../models/features.md#bioclip) | 103 | 58.7 | unsupported | – | – | 882 | – |
+| [`bioclip`](../models/features.md#bioclip) | 16.5 | 14.3 | unsupported | – | – | 418 | – |
+| [`bioclip-2`](../models/features.md#bioclip) | 64.1 | 55.1 | unsupported | – | – | 887 | – |
 | [`c-radio-v3-b`](../models/features.md#c_radio) | 20.4 | 14.6 | unsupported | – | – | 516 | – |
 | [`c-radio-v3-g`](../models/features.md#c_radio) | 191 | 160 | unsupported | – | – | 2636 | – |
 | [`c-radio-v3-h`](../models/features.md#c_radio) | 103 | 88.0 | unsupported | – | – | 1632 | – |
@@ -688,6 +694,8 @@ Note: the MLX port has no kernels mode (card mlx_dtypes).
 
 | model | time (ms): portable fp32 | portable fp16 | kernels fp32 | peak memory (MiB, process footprint, fastest dtype): portable |
 |---|---|---|---|---|
+| [`bioclip-2-text`](../models/retrieval.md#image_text) | 64.9 | 55.2 | – | 1116 |
+| [`bioclip-text`](../models/retrieval.md#image_text) | 16.7 | 15.0 | – | 573 |
 | [`boq-dinov2`](../models/retrieval.md#boq) | 40.7 | 34.8 | unsupported | 498 |
 | [`clip-b16-openai-text`](../models/retrieval.md#image_text) | 17.0 | 14.8 | unsupported | 574 |
 | [`clip-b32-openai-text`](../models/retrieval.md#image_text) | 7.09 | 6.56 | unsupported | 564 |

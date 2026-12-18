@@ -44,8 +44,8 @@ These terms apply to every device:
 
 ## Other devices
 
-- [Apple M1 Pro 16 GB](devices/apple-m1-pro-16gb.md) (mps): 628 models, 2421 rows, measured 2026-11-06 to 2026-12-18.
-- [Apple M1 Pro 16 GB (MLX, fp16)](devices/apple-m1-pro-mlx-16gb.md) (mlx): 628 models, 1933 rows, measured 2026-11-19 to 2026-12-18.
+- [Apple M1 Pro 16 GB](devices/apple-m1-pro-16gb.md) (mps): 638 models, 2438 rows, measured 2026-11-06 to 2026-12-18.
+- [Apple M1 Pro 16 GB (MLX, fp16)](devices/apple-m1-pro-mlx-16gb.md) (mlx): 636 models, 1949 rows, measured 2026-11-19 to 2026-12-18.
 - [NVIDIA L4](devices/l4-22gb.md) (cuda): 577 models, 1154 rows, measured 2026-11-07 to 2026-11-29.
 - [NVIDIA L40S](devices/l40s-44gb.md) (cuda): 577 models, 1154 rows, measured 2026-11-07 to 2026-11-30.
 - [NVIDIA A10](devices/a10-22gb.md) (cuda): 577 models, 1154 rows, measured 2026-11-07 to 2026-11-30.
@@ -364,11 +364,14 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | [`sam2.1-hiera-small`](models/promptable_segmentation.md#sam2) | 15.6 ms · kernels fp16 | 148 ms · portable fp16 | 133 ms · portable fp16 | 19.7 ms · kernels fp16 | 8.64 ms · kernels fp16 | 17.5 ms · kernels fp16 | – | 5.43 ms · portable fp16 | 89.2 ms · kernels fp16 |
 | [`sam2.1-hiera-tiny`](models/promptable_segmentation.md#sam2) | 13.9 ms · kernels fp16 | 129 ms · portable fp16 | 114 ms · portable fp16 | 17.6 ms · kernels fp16 | 8.14 ms · kernels fp16 | 15.6 ms · kernels fp16 | 12.0 ms · portable fp16 | 5.11 ms · kernels fp16 | 78.3 ms · kernels fp16 |
 | [`sam3`](models/promptable_segmentation.md#sam3) | – | 3620 ms · portable fp32 | 1572 ms · portable fp16 | 161 ms · kernels fp16 | 48.6 ms · kernels fp16 | 136 ms · kernels fp16 | 50.8 ms · kernels fp16 | 29.5 ms · kernels fp16 | failed |
+| [`sam3.1`](models/promptable_segmentation.md#sam3) | – | 3803 ms · portable fp16 | 1539 ms · portable fp16 | – | – | – | – | – | – |
 
 #### Detection, 800x1344
 
 | model | RTX 5060 Ti 16 GB | Apple M1 Pro 16 GB | Apple M1 Pro 16 GB (MLX, fp16) | NVIDIA L4 | NVIDIA L40S | NVIDIA A10 | NVIDIA A100-SXM4-40GB | NVIDIA RTX PRO 6000 | Jetson Orin Nano Super 8 GB |
 |---|---|---|---|---|---|---|---|---|---|
+| [`deepforest-bird`](models/detection.md#deepforest) | – | 154 ms · portable fp32 | 136 ms · portable fp16 | – | – | – | – | – | – |
+| [`deepforest-tree`](models/detection.md#deepforest) | – | 156 ms · portable fp32 | 142 ms · portable fp16 | – | – | – | – | – | – |
 | [`deim-l-coco`](models/detection.md#dfine) | – | 71.0 ms · portable fp16 | 45.8 ms · portable fp16 | 7.65 ms · kernels fp16 | 4.31 ms · kernels fp16 | 7.52 ms · kernels fp16 | – | – | 62.0 ms · kernels fp16 |
 | [`deim-m-coco`](models/detection.md#dfine) | – | 57.3 ms · portable fp16 | 30.4 ms · portable fp16 | 5.97 ms · kernels fp16 | 3.50 ms · kernels fp16 | 6.12 ms · kernels fp16 | – | – | 25.1 ms · kernels fp16 |
 | [`deim-n-coco`](models/detection.md#dfine) | – | 22.9 ms · portable fp16 | 10.9 ms · portable fp16 | 3.19 ms · kernels fp16 | 2.29 ms · kernels fp16 | 3.41 ms · kernels fp16 | – | – | 9.90 ms · kernels fp16 |
@@ -424,6 +427,9 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | [`rtmdet-s-coco`](models/detection.md#rtmdet) | – | 31.0 ms · portable fp16 | 25.1 ms · portable fp16 | 3.24 ms · kernels fp16 | 2.25 ms · kernels fp16 | 3.08 ms · kernels fp16 | – | – | 15.8 ms · kernels fp16 |
 | [`rtmdet-tiny-coco`](models/detection.md#rtmdet) | – | 24.5 ms · portable fp16 | 23.1 ms · portable fp16 | 9.93 ms · portable fp16 | 7.08 ms · portable fp16 | 5.71 ms · portable fp16 | – | – | 14.9 ms · kernels fp16 |
 | [`rtmdet-x-coco`](models/detection.md#rtmdet) | – | 115 ms · portable fp16 | 118 ms · portable fp16 | 12.1 ms · kernels fp16 | 5.04 ms · kernels fp16 | 10.4 ms · kernels fp16 | – | – | – |
+| [`tatr-detection`](models/detection.md#table_transformer) | – | 29.4 ms · portable fp16 | 28.9 ms · portable fp16 | – | – | – | – | – | – |
+| [`tatr-structure`](models/detection.md#table_transformer) | – | 38.4 ms · portable fp16 | 39.5 ms · portable fp16 | – | – | – | – | – | – |
+| [`tatr-structure-v1.1`](models/detection.md#table_transformer) | – | 38.3 ms · portable fp16 | 39.5 ms · portable fp16 | – | – | – | – | – | – |
 | [`yolox-l`](models/detection.md#yolox) | – | 79.4 ms · portable fp16 | 53.9 ms · kernels fp16 | 5.80 ms · kernels fp16 | 3.25 ms · kernels fp16 | 5.96 ms · kernels fp16 | – | – | – |
 | [`yolox-m`](models/detection.md#yolox) | – | 44.7 ms · portable fp32 | 34.4 ms · kernels fp16 | 7.74 ms · portable fp16 | 7.97 ms · portable fp16 | 5.76 ms · portable fp16 | – | – | 23.6 ms · kernels fp16 |
 | [`yolox-s`](models/detection.md#yolox) | – | 33.4 ms · portable fp32 | 16.1 ms · kernels fp16 | 2.56 ms · kernels fp16 | 1.98 ms · kernels fp16 | 2.81 ms · kernels fp16 | – | – | 13.8 ms · kernels fp16 |
@@ -439,6 +445,12 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | [`ppocrv6-medium`](models/ocr.md#ppocrv6) | 1385 ms · portable fp16 | 879 ms · portable fp16 | – | – | – | 665 ms · kernels fp16 |
 | [`ppocrv6-small`](models/ocr.md#ppocrv6) | 546 ms · portable fp16 | 273 ms · portable fp16 | – | – | – | 259 ms · kernels fp16 |
 | [`ppocrv6-tiny`](models/ocr.md#ppocrv6) | 288 ms · portable fp16 | 111 ms · portable fp16 | – | – | – | 109 ms · kernels fp16 |
+
+#### Vision language, 480x640
+
+| model | Apple M1 Pro 16 GB |
+|---|---|
+| [`florence-2-base`](models/vision_language.md#florence2) | 361 ms · portable fp16 |
 
 #### Pose, 1080x1920
 
@@ -496,8 +508,8 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 
 | model | RTX 5060 Ti 16 GB | Apple M1 Pro 16 GB | Apple M1 Pro 16 GB (MLX, fp16) | NVIDIA L4 | NVIDIA L40S | NVIDIA A10 | NVIDIA A100-SXM4-40GB | NVIDIA RTX PRO 6000 | Jetson Orin Nano Super 8 GB |
 |---|---|---|---|---|---|---|---|---|---|
-| [`bioclip`](models/features.md#bioclip) | – | 16.6 ms · portable fp16 | 15.1 ms · portable fp16 | – | – | – | – | – | – |
-| [`bioclip-2`](models/features.md#bioclip) | – | 63.4 ms · portable fp16 | 58.7 ms · portable fp16 | – | – | – | – | – | – |
+| [`bioclip`](models/features.md#bioclip) | – | 15.4 ms · portable fp16 | 14.3 ms · portable fp16 | – | – | – | – | – | – |
+| [`bioclip-2`](models/features.md#bioclip) | – | 56.1 ms · portable fp16 | 55.1 ms · portable fp16 | – | – | – | – | – | – |
 | [`c-radio-v3-b`](models/features.md#c_radio) | – | 18.5 ms · portable fp16 | 14.6 ms · portable fp16 | 1.83 ms · kernels fp16 | 1.14 ms · kernels fp16 | 1.57 ms · kernels fp16 | – | – | 8.48 ms · kernels fp16 |
 | [`c-radio-v3-g`](models/features.md#c_radio) | – | 155 ms · portable fp16 | 160 ms · portable fp16 | 17.4 ms · portable fp16 | 5.56 ms · kernels fp16 | 13.0 ms · kernels fp16 | – | – | – |
 | [`c-radio-v3-h`](models/features.md#c_radio) | – | 85.2 ms · portable fp16 | 88.0 ms · portable fp16 | 13.2 ms · portable fp16 | 3.62 ms · kernels fp16 | 8.80 ms · kernels fp16 | – | – | – |
@@ -563,6 +575,8 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 
 | model | RTX 5060 Ti 16 GB | Apple M1 Pro 16 GB | Apple M1 Pro 16 GB (MLX, fp16) | NVIDIA L4 | NVIDIA L40S | NVIDIA A10 | Jetson Orin Nano Super 8 GB |
 |---|---|---|---|---|---|---|---|
+| [`bioclip-2-text`](models/retrieval.md#image_text) | – | 62.0 ms · portable fp16 | 55.2 ms · portable fp16 | – | – | – | – |
+| [`bioclip-text`](models/retrieval.md#image_text) | – | 20.4 ms · portable fp16 | 15.0 ms · portable fp16 | – | – | – | – |
 | [`boq-dinov2`](models/retrieval.md#boq) | – | 48.2 ms · portable fp16 | 34.8 ms · portable fp16 | 7.69 ms · portable fp16 | 5.46 ms · portable fp16 | 4.75 ms · portable fp16 | 31.1 ms · portable fp16 |
 | [`clip-b16-openai-text`](models/retrieval.md#image_text) | 4.35 ms · portable fp16 | 22.1 ms · portable fp16 | 14.8 ms · portable fp16 | – | – | – | – |
 | [`clip-b32-openai-text`](models/retrieval.md#image_text) | 5.70 ms · portable fp16 | 14.9 ms · portable fp16 | 6.56 ms · portable fp16 | – | – | – | 7.48 ms · kernels fp16 |
@@ -586,6 +600,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 
 | model | Apple M1 Pro 16 GB | Apple M1 Pro 16 GB (MLX, fp16) |
 |---|---|---|
+| [`loopmap`](models/multiview.md#loopmap) | 41986 ms · portable fp32 | – |
 | [`pi3x`](models/multiview.md#pi3x) | 19972 ms · portable fp16 | 9560 ms · portable fp16 |
 
 #### Flow, 1080x1920

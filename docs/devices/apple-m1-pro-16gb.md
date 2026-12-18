@@ -40,7 +40,7 @@ there on MPS). The spring variants are faster by design: they halve the input fi
 | software | macOS 27, torch 2.14 |
 | torch (rows) | 2.14.1 |
 | measured | 2026-11-06 to 2026-12-18 |
-| rows | 2421 in `docs/data/speed/apple-m1-pro-16gb.jsonl` |
+| rows | 2438 in `docs/data/speed/apple-m1-pro-16gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -463,6 +463,7 @@ Note: no Metal kernels for this family (card mps_kernels).
 | [`sam2.1-hiera-small`](../models/promptable_segmentation.md#sam2) | 217 | 208 | 148 | unsupported | 3071 | 1550 |
 | [`sam2.1-hiera-tiny`](../models/promptable_segmentation.md#sam2) | 193 | 241 | 129 | unsupported | 3044 | 1514 |
 | [`sam3`](../models/promptable_segmentation.md#sam3) | 2203 | 3620 | 3688 | unsupported | 4842 | 5807 |
+| [`sam3.1`](../models/promptable_segmentation.md#sam3) | – | 4351 | 3803 | – | – | 3538 |
 
 Note: no Metal kernels for this family (card mps_kernels).
 
@@ -480,6 +481,8 @@ Note: no Metal kernels for this family (card mps_kernels).
 
 | model | time (ms): original fp32 | portable fp32 | portable fp16 | kernels fp32 | kernels fp16 | peak memory (MiB, process footprint, fastest dtype): original | portable |
 |---|---|---|---|---|---|---|---|
+| [`deepforest-bird`](../models/detection.md#deepforest) | – | 154 | – | – | – | – | 1839 |
+| [`deepforest-tree`](../models/detection.md#deepforest) | – | 156 | – | – | – | – | 1830 |
 | [`deim-l-coco`](../models/detection.md#dfine) | 106 | 130 | 71.0 | – | unsupported | 1834 | 1806 |
 | [`deim-m-coco`](../models/detection.md#dfine) | 82.3 | 101 | 57.3 | – | unsupported | 1737 | 1689 |
 | [`deim-n-coco`](../models/detection.md#dfine) | 42.3 | 40.7 | 22.9 | – | unsupported | 1556 | 1508 |
@@ -535,6 +538,9 @@ Note: no Metal kernels for this family (card mps_kernels).
 | [`rtmdet-s-coco`](../models/detection.md#rtmdet) | 42.8 | 33.6 | 31.0 | – | unsupported | 1874 | 1636 |
 | [`rtmdet-tiny-coco`](../models/detection.md#rtmdet) | 35.9 | 25.1 | 24.5 | – | unsupported | 1813 | 1576 |
 | [`rtmdet-x-coco`](../models/detection.md#rtmdet) | 155 | 127 | 115 | – | unsupported | 2381 | 2141 |
+| [`tatr-detection`](../models/detection.md#table_transformer) | – | 32.6 | 29.4 | – | – | – | 1681 |
+| [`tatr-structure`](../models/detection.md#table_transformer) | – | 42.4 | 38.4 | – | – | – | 1681 |
+| [`tatr-structure-v1.1`](../models/detection.md#table_transformer) | – | 42.1 | 38.3 | – | – | – | 1570 |
 | [`yolox-l`](../models/detection.md#yolox) | 92.9 | 88.7 | 79.4 | – | unsupported | 1738 | 1861 |
 | [`yolox-m`](../models/detection.md#yolox) | 59.9 | 44.7 | 45.5 | – | unsupported | 1673 | 1718 |
 | [`yolox-s`](../models/detection.md#yolox) | 36.7 | 33.4 | 30.7 (golden fail) | – | unsupported | 1537 | 1556 |
@@ -570,6 +576,14 @@ Note: the card has no kernels mode.
 Note: no local original adapter for this family in tools/_original.py (the authors' code was not run on this Mac).
 Note: no Metal kernels for this family (card mps_kernels).
 Note: the card has no kernels mode.
+
+## Vision language
+
+### Vision language, synthetic, 480x640
+
+| model | time (ms): portable fp32 | portable fp16 | peak memory (MiB, process footprint, fastest dtype): portable |
+|---|---|---|---|
+| [`florence-2-base`](../models/vision_language.md#florence2) | 396 | 361 | 1759 |
 
 ## Pose
 
@@ -671,8 +685,8 @@ Note: no Metal kernels for this family (card mps_kernels).
 
 | model | time (ms): original fp32 | portable fp32 | portable fp16 | kernels fp16 | kernels speed-up: vs original | vs portable | peak memory (MiB, process footprint, fastest dtype): original | portable | kernels |
 |---|---|---|---|---|---|---|---|---|---|
-| [`bioclip`](../models/features.md#bioclip) | – | 19.5 | 16.6 | unsupported | – | – | – | 1184 | – |
-| [`bioclip-2`](../models/features.md#bioclip) | – | 64.7 | 63.4 | unsupported | – | – | – | 3285 | – |
+| [`bioclip`](../models/features.md#bioclip) | – | 16.7 | 15.4 | unsupported | – | – | – | 1193 | – |
+| [`bioclip-2`](../models/features.md#bioclip) | – | 60.4 | 56.1 | unsupported | – | – | – | 3291 | – |
 | [`c-radio-v3-b`](../models/features.md#c_radio) | 21.7 | 19.9 | 18.5 | unsupported | – | – | 1841 | 1908 | – |
 | [`c-radio-v3-g`](../models/features.md#c_radio) | 297 | 196 | 155 | unsupported | – | – | 5681 | 7659 | – |
 | [`c-radio-v3-h`](../models/features.md#c_radio) | 121 | 102 | 85.2 | unsupported | – | – | 3596 | 4639 | – |
@@ -742,6 +756,8 @@ Note: no Metal kernels for this family (card mps_kernels).
 
 | model | time (ms): original fp32 | portable fp32 | portable fp16 | kernels fp16 | peak memory (MiB, process footprint, fastest dtype): original | portable |
 |---|---|---|---|---|---|---|
+| [`bioclip-2-text`](../models/retrieval.md#image_text) | – | 65.8 | 62.0 | – | – | 3096 |
+| [`bioclip-text`](../models/retrieval.md#image_text) | – | 21.9 | 20.4 | – | – | 2036 |
 | [`boq-dinov2`](../models/retrieval.md#boq) | 63.7 | 57.2 | 48.2 | unsupported | 1448 | 849 |
 | [`clip-b16-openai-text`](../models/retrieval.md#image_text) | – | 24.0 | 22.1 | unsupported | – | 1523 |
 | [`clip-b32-openai-text`](../models/retrieval.md#image_text) | – | 15.9 | 14.9 | unsupported | – | 1516 |
@@ -825,6 +841,7 @@ Note: no Metal kernels for this family (card mps_kernels).
 
 | model | time (ms): portable fp32 | portable fp16 | peak memory (MiB, process footprint, fastest dtype): portable |
 |---|---|---|---|
+| [`loopmap`](../models/multiview.md#loopmap) | 41986 | – | 6686 |
 | [`pi3x`](../models/multiview.md#pi3x) | 59777 | 19972 | 11781 |
 
 ## Flow
