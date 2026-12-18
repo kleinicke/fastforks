@@ -747,3 +747,24 @@ def test_tracking_engine_workload_matches_primary_profile():
         row = rows[ref, "tensorrt", "480x854"]
         assert row["ms"] > 0
         assert (row["frames"], row["queries"]) == (24, 256)
+
+
+def test_detector_examples_read_only_reference_images(tmp_path, monkeypatch):
+    import numpy as np  # noqa: PLC0415
+
+    import examples  # noqa: PLC0415
+
+    monkeypatch.setenv("FASTFORKS_GOLDEN_PATH", str(tmp_path))
+    for ref, stem, source in (
+        ("tatr-detection", "table-page", "tatr-detection"),
+        ("tatr-structure", "table-crop", "tatr-structure"),
+        ("tatr-structure-v1.1", "table-crop", "tatr-structure"),
+        ("deepforest-tree", "deepforest-tree", "deepforest-tree"),
+        ("deepforest-bird", "deepforest-bird", "deepforest-bird"),
+    ):
+        rgb = np.arange(60, dtype=np.uint8).reshape(4, 5, 3)
+        np.savez(tmp_path / f"{source}@1.npz", input=rgb)
+        name, (image,) = examples._inputs_for("detection", ref)
+        assert name == stem
+        np.testing.assert_array_equal(image, rgb)
+        assert examples.INPUTS[name][1]

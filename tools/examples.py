@@ -2,12 +2,16 @@
 
     python tools/examples.py TASK [REF,...] --out DIR [--mode auto] [--device cuda] [--force]
 
+For DeepForest and Table Transformer, set FASTFORKS_GOLDEN_PATH to the directory of original input
+archives produced by tools/golden/deepforest.py and tools/golden/table_transformer.py.
+
 Needs scikit-image (its sample images are the inputs). Writes `DIR/<ref>.webp` (the rendered output; classification
 has none, its rankings are the example) and `DIR/inputs/<input>.webp`, and appends one row per ref to
 `docs/data/examples.jsonl` (latest row per ref wins): `ref`, `task`, `input`, `mode`, `dtype`, `device`, `date`, plus
 per task `top` (classification: up to five `[class, probability]`), `classes` (segmentation: the largest classes and
 their share of the image), `certain` (matching: share of pixels of the first view with
-certainty above 0.5), `objects` (detection: `[class, score]` above `SCORE`) or `prompt` (promptable segmentation).
+certainty above 0.5), `objects` (detection: `[class, score]` above `SCORE` or the displayed model threshold)
+or `prompt` (promptable segmentation).
 Failures are rows with `error`. Refs that already have an image and a row are skipped unless `--force`.
 
 See `INPUTS` for credits. Most examples use scikit-image samples. Set FASTFORKS_DATA for the hand
@@ -207,6 +211,35 @@ INPUTS |= {
         _SK,
     ),
 }
+_TATR_SOURCE = "https://github.com/kleinicke/fastforks/blob/dev/v0.5.0/tools/golden/table_transformer.py"
+_FOREST_SOURCE = (
+    "https://github.com/weecology/DeepForest/blob/9c063ecd712b43cd78f56f1e96528fc2a9db14b4/src/deepforest/data/"
+)
+INPUTS |= {
+    "table-page": ("", "Page with a five-column table", "FastForks", "generated", _TATR_SOURCE),
+    "table-crop": ("", "Table with seven rows and five columns", "FastForks", "generated", _TATR_SOURCE),
+    "deepforest-tree": (
+        "",
+        "Tree crowns at Ordway-Swisher",
+        "NEON via DeepForest",
+        "See source",
+        _FOREST_SOURCE + "OSBS_029.png",
+    ),
+    "deepforest-bird": (
+        "",
+        "Pelican colony at Pigeon Lake",
+        "DeepForest",
+        "See source",
+        _FOREST_SOURCE + "AWPE%20Pigeon%20Lake%202020%20DJI_0005.JPG",
+    ),
+}
+
+_REFERENCE_INPUTS = {
+    "table-page": "tatr-detection",
+    "table-crop": "tatr-structure",
+    "deepforest-tree": "deepforest-tree",
+    "deepforest-bird": "deepforest-bird",
+}
 TASK_INPUT = {
     "classification": "chelsea",
     "features": "chelsea",
@@ -231,6 +264,11 @@ TASK_INPUT = {
 }
 # Variants that need a task-specific subject or text crop.
 INPUT_OF = {
+    "tatr-detection": "table-page",
+    "tatr-structure": "table-crop",
+    "tatr-structure-v1.1": "table-crop",
+    "deepforest-tree": "deepforest-tree",
+    "deepforest-bird": "deepforest-bird",
     "triposr": "coffee-object",
     "vjepa2-vitl-fpc64-256": "video-pan",
     "vjepa2-vitg-fpc64-256": "video-pan",
@@ -370,6 +408,17 @@ def _special_input(name: str) -> np.ndarray:  # noqa: PLR0911 - one return per i
     with Image.open(DATA / "mediapipe" / "Hand_-_Fingers.jpg") as photo:
         photo.thumbnail((MAX_WIDTH, MAX_WIDTH), Image.Resampling.LANCZOS)
         return np.asarray(photo.convert("RGB"))
+
+
+def _reference_input(ref: str) -> np.ndarray:
+    """Use only the original RGB input from a locally prepared golden, never the predictions."""
+    for root in os.environ.get("FASTFORKS_GOLDEN_PATH", "").split(os.pathsep):
+        path = Path(root) / f"{ref}@1.npz"
+        if root and path.is_file():
+            with np.load(path, allow_pickle=False) as data:
+                return _rgb(data["input"].astype(np.uint8))
+    msg = f"Set FASTFORKS_GOLDEN_PATH to the directory containing {ref}@1.npz"
+    raise FileNotFoundError(msg)
 
 
 def _images(name: str) -> list[np.ndarray]:  # noqa: PLR0911 - one return per input kind
@@ -644,6 +693,8 @@ def _instances(
     r: Any,  # noqa: ANN401
     keep: np.ndarray,
     unnamed: str = "object",
+    *,
+    labels: bool = True,
 ) -> tuple[np.ndarray, list[list[Any]]]:
     out = img.copy()
     objects = []
@@ -657,7 +708,8 @@ def _instances(
     draw = ImageDraw.Draw(pil)
     for name, score, colour, box in objects:
         draw.rectangle(box, outline=colour, width=3)
-        _label(draw, (box[0] + 2, max(box[1] - 18, 0)), f"{name} {score:.2f}", colour)
+        if labels:
+            _label(draw, (box[0] + 2, max(box[1] - 18, 0)), f"{name} {score:.2f}", colour)
     return np.asarray(pil), [o[:2] for o in objects]
 
 
@@ -672,7 +724,13 @@ def _detection(model: Any, imgs: list[np.ndarray]) -> tuple[np.ndarray, dict[str
             mask = _np(r.masks[i]) > 0
             out[mask] = 0.4 * out[mask] + 0.6 * np.asarray(palette(int(i)))
         return out, {"layout": f"{len(keep)} cell masks, coloured by instance"}
-    out, objects = _instances(imgs[0], r, _np(r.scores) >= SCORE)
+    # Dense boxes already have a colour per class. Repeated labels hide the small subjects and table cells.
+    if model.variant.id.startswith("deepforest-"):
+        # The detector already filters at its native 0.1. A second 0.5 cutoff hides most of the colony.
+        out, objects = _instances(imgs[0], r, np.ones(len(r.scores), dtype=bool), labels=False)
+        return out, {"objects": objects, "layout": "Aerial detections at the model's default score threshold of 0.1"}
+    dense = model.variant.id.startswith("tatr-structure")
+    out, objects = _instances(imgs[0], r, _np(r.scores) >= SCORE, labels=not dense)
     return out, {"objects": objects, **({"prompt": "text " + ", ".join(f'"{t}"' for t in OPEN_VOCAB)} if vocab else {})}
 
 
@@ -846,7 +904,11 @@ def _ranked(model: Any, image: np.ndarray) -> tuple[np.ndarray, dict[str, Any]]:
     from fastforks.retrieval import top_k  # noqa: PLC0415
 
     if model.variant.id.endswith("-text"):
-        prompt = "a cup of coffee on a table"
+        prompt = (
+            "a photo of a domestic cat (Felis catus)."
+            if model.variant.id.startswith("bioclip")
+            else "a cup of coffee on a table"
+        )
         query = model.encode_text(prompt)
         gallery = [_sk(n) for n in GALLERY]
         names = GALLERY
@@ -1105,6 +1167,8 @@ def _inputs_for(task: str, ref: str) -> tuple[str, list[np.ndarray]]:
             name = "text-gallery"
         elif ref.startswith("lvface-"):
             name = "aligned-face"
+    if name in _REFERENCE_INPUTS:
+        return name, [_reference_input(_REFERENCE_INPUTS[name])]
     return name, _images(name)
 
 
