@@ -194,12 +194,21 @@ def test_host_rgb_profiles_use_only_measured_desktop_runtimes() -> None:
 
     layouts = {"u8-hwc-numpy", "u8-hwc-numpy-readonly", "u8-pillow-rgb"}
     covered = set()
+    excluded_two = {
+        ("rtdetrv2-ms-coco@1", "u8-pillow-rgb", (1080, 1920)),
+        ("rtdetrv2-x-coco@1", "u8-hwc-numpy-readonly", (720, 1280)),
+        ("rtdetrv2-x-coco@1", "u8-hwc-numpy", (800, 1344)),
+        ("rtmdet-nano-person@1", "u8-pillow-rgb", (720, 1280)),
+    }
+    detectors = measured._DFINE_WEIGHTS.keys() | measured._RTDETRV2_WEIGHTS.keys() | measured._RTMDET_WEIGHTS.keys()
     for (ref, mode, dtype, layout, size), profiles in measured.APPROVED.items():
         if layout not in layouts:
             continue
         hosts = [measured._TORCH_214_NATIVE_OMP_UNSET_THREADS_8]
-        if ref in measured._FEATURE_BYTES:
-            hosts.extend((measured._TORCH_214_NATIVE_OMP_UNSET_THREADS_1, measured._TORCH_214_NATIVE_OMP_2_THREADS_2))
+        if ref in measured._FEATURE_BYTES or ref in detectors or ref in measured._TATR_MODELS:
+            hosts.append(measured._TORCH_214_NATIVE_OMP_UNSET_THREADS_1)
+            if (ref, layout, size) not in excluded_two:
+                hosts.append(measured._TORCH_214_NATIVE_OMP_2_THREADS_2)
         assert [p[:-2] for p in profiles] == hosts
         for runtime in profiles:
             assert runtime in measured.APPROVED[ref, mode, dtype, "u8-chw-rgb-interleaved", size]
@@ -760,9 +769,11 @@ def test_detector_profiles_pin_the_card_checkpoint(ref: str) -> None:
     digest = next(v for v in detection.model_card(ref).variants if v.id == ref).weights[0].sha256
     assert all(runtime[-1] == (digest,) for runtime in profiles)
     desktop = [r for r in profiles if r[1] == "NVIDIA GeForce RTX 5060 Ti"]
-    runtime, host_default = desktop
+    runtime, host_default, one, two = desktop
     assert runtime[6:8] == ("4", 1)
     assert host_default == (*runtime[:6], None, 8, *runtime[-2:])
+    assert one == (*runtime[:6], None, 1, *runtime[-2:])
+    assert two == (*runtime[:6], "2", 2, *runtime[-2:])
     if ref in _RTMDET_MODELS:
         assert runtime[-2] == (
             "cudnn_hacc@cudnn92400",
@@ -792,11 +803,13 @@ def test_table_graph_profiles_pin_portable_weights_and_layout(ref: str) -> None:
     approved = linux_graph_defaults.APPROVED
     digest = next(v for v in detection.model_card(ref).variants if v.id == ref).weights[0].sha256
     for layout in ("u8-chw-rgb-planar", "u8-chw-rgb-interleaved", "f32-bchw-contiguous"):
-        runtime, host_default = approved[(*head, layout, (720, 1280))]
+        runtime, host_default, one, two = approved[(*head, layout, (720, 1280))]
         assert runtime[-2:] == ((), (digest,))
         assert runtime[2] == "native"
         assert runtime[6:8] == ("4", 1)
         assert host_default == (*runtime[:6], None, 8, *runtime[-2:])
+        assert one == (*runtime[:6], None, 1, *runtime[-2:])
+        assert two == (*runtime[:6], "2", 2, *runtime[-2:])
         assert ((*head, layout, (2200, 1700)) in approved) == (
             ref == "tatr-detection" and layout != "f32-bchw-contiguous"
         )

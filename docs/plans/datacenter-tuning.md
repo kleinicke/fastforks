@@ -94,6 +94,34 @@ Keep the existing rules on integrated GPUs, full-rate cards and other GPU config
   the fused GEMM; at 1025 rows and more the fused GEMM was 1-3 % faster. Where that crossover lies on a datacenter
   GPU is not measured. Source: agent report, 2026-11-09/10.
 
+### Detector replay with one or two Torch threads
+
+On Linux with PyTorch 2.14.1+cu130, an RTX 5060 Ti and the native allocator,
+1,710 additional input and runtime combinations qualify for automatic CUDA graph
+replay across 25 detectors. These cover one Torch thread with `OMP_NUM_THREADS`
+unset and two with `OMP_NUM_THREADS=2`. FastForks leaves those settings unchanged.
+D-FINE, DEIM, RT-DETRv2, RT-DETRv4 and three small RTMDet models use kernels mode.
+Table Transformer uses portable FP16.
+
+The median reduction was 38.4% over 15 calls including capture and 52.0% after
+warm-up. Each run alternated three images, included transfers for host inputs
+and checked a second CUDA stream. The trials used both run orders twice, first
+with explicit selection and then through normal dispatch. Peak allocations rose
+by up to 32 MiB and reserved memory by up to 156 MiB. Use `model.release_graphs()`
+to release cached graphs.
+
+| 720 × 1280 float RGB on CUDA, one Torch thread | Eager, warm (ms) | Replay, warm (ms) | Reduction over 15 calls |
+|---|---:|---:|---:|
+| D-FINE S | 8.262 | 2.429 | 49.0% |
+| RT-DETRv2 S | 5.342 | 2.614 | 31.5% |
+| RTMDet S | 3.778 | 2.493 | 19.3% |
+| Table Transformer detection | 6.832 | 2.933 | 45.3% |
+| Table Transformer structure | 7.156 | 3.852 | 36.2% |
+
+The larger RTMDet models stay eager on these runtimes. Their warm savings did
+not recover capture cost over 15 calls. Four host-image combinations on two
+threads also stayed eager after falling below 5% savings in one run order.
+
 ### Feature extraction with one or two Torch threads
 
 On Linux with PyTorch 2.14.1+cu130, an RTX 5060 Ti and the native allocator,

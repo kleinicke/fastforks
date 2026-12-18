@@ -3374,7 +3374,7 @@ def _register_host_rgb(ref: str, mode: str, profile: _Profile, sizes: tuple[tupl
 # All seven layouts, including capture and transfer, 15 changing inputs in both orders.
 # One Torch thread, OMP unset, SHA-256 1cfb07a09e84278736f1ff05a499e1ad3118ba7aa0fcfac2926b65fb6340e928
 # Two Torch threads, OMP=2, SHA-256 aa90515702f7e784afcb64ac1e744acd16d257886937d1c8f35d250801b05c47
-_FEATURE_HOSTS = (
+_IMAGE_HOSTS = (
     _TORCH_214_NATIVE_OMP_UNSET_THREADS_8,
     _TORCH_214_NATIVE_OMP_UNSET_THREADS_1,
     _TORCH_214_NATIVE_OMP_2_THREADS_2,
@@ -3389,7 +3389,7 @@ def _register_features(ref: str, resources: _Resources, sides: tuple[int, ...]) 
             profiles = APPROVED.get(key, ())
             if layout in _FEATURE_GPU_BYTES:
                 profiles = (*profiles, (*_TORCH_214_NATIVE, *resources))
-            for host in _FEATURE_HOSTS:
+            for host in _IMAGE_HOSTS:
                 # The single-thread BCHW trial lost its gain to the cost of capture.
                 if host == _TORCH_214_NATIVE_OMP_UNSET_THREADS_1 and key == (
                     "dinov2-vitb14-reg@1",
@@ -3445,19 +3445,45 @@ _RTMDET_WEIGHTS = {
     "rtmdet-s-coco@1": "387a891e157cf0ab57d76b3ffc17bf77247089d672532427930b3140f9e789d6",
     "rtmdet-tiny-coco@1": "78e30dcce0c6f594eaff0d6977b84b4103688b4aff0ad1aa16008a8cc854a7fb",
 }
+
+
+# Detector and Table Transformer receipts for the additional desktop runtimes, SHA-256
+# One Torch thread, OMP unset, 4e020c9135374e48455cb0e4dc266f22522eee0eb196a0162aa81034beb8028a
+# Two Torch threads, OMP=2, ecb80f0bc1296b18f0680a09b19facff411609cade43b045a699ac1c70fed904
+# Public replay check for one and two Torch threads, respectively
+# b2e8d5bc838d46b393ffcaa3ba307f4c6af110fd06bcc6bfd2401fc1f7067cc7
+# 527cfb536c63c2c2e104c66edf1d9f885377ce37f41ad0803b1cfc04c0187c78
+# These host uploads missed the two-thread capture threshold in one run order.
+_DETECTOR_OMP_2_EXCLUDED = {
+    ("rtdetrv2-ms-coco@1", "u8-pillow-rgb", (1080, 1920)),
+    ("rtdetrv2-x-coco@1", "u8-hwc-numpy-readonly", (720, 1280)),
+    ("rtdetrv2-x-coco@1", "u8-hwc-numpy", (800, 1344)),
+    ("rtmdet-nano-person@1", "u8-pillow-rgb", (720, 1280)),
+}
+
+
+def _register_detector(ref: str, mode: str, resources: _Resources, sizes: tuple[tuple[int, int], ...]) -> None:
+    """The original OMP=4 measurements covered only CUDA tensors."""
+    device_profiles = _profiles(resources, _TORCH_214_NATIVE, *_IMAGE_HOSTS)
+    host_profiles = _profiles(resources, *_IMAGE_HOSTS)
+    omp_unset = tuple(p for p in host_profiles if p[:-2] != _TORCH_214_NATIVE_OMP_2_THREADS_2)
+    for size in sizes:
+        for layout in _DETECTOR_LAYOUTS:
+            if size == (2200, 1700) and layout == "f32-bchw-contiguous":
+                continue
+            APPROVED[ref, mode, "float16", layout, size] = device_profiles
+        for layout in _HOST_RGB:
+            exclude_two = (ref, layout, size) in _DETECTOR_OMP_2_EXCLUDED
+            APPROVED[ref, mode, "float16", layout, size] = omp_unset if exclude_two else host_profiles
+
+
 for _libs, _weights in (
     (_DFINE_KERNELS, _DFINE_WEIGHTS),
     (_RTDETRV2_KERNELS, _RTDETRV2_WEIGHTS),
     (_FVM_KERNELS, _RTMDET_WEIGHTS),
 ):
     for _ref, _digest in _weights.items():
-        _detector_profiles = _profiles((_libs, (_digest,)), _TORCH_214_NATIVE, _TORCH_214_NATIVE_OMP_UNSET_THREADS_8)
-        _register_host_rgb(
-            _ref, "kernels", (*_TORCH_214_NATIVE_OMP_UNSET_THREADS_8, _libs, (_digest,)), _DETECTOR_SIZES
-        )
-        for _layout in _DETECTOR_LAYOUTS:
-            for _size in _DETECTOR_SIZES:
-                APPROVED[_ref, "kernels", "float16", _layout, _size] = _detector_profiles
+        _register_detector(_ref, "kernels", (_libs, (_digest,)), _DETECTOR_SIZES)
 
 
 # Table Transformer, portable FP16 on the RTX 5060 Ti. All layouts passed both 15-call orders including
@@ -3474,14 +3500,8 @@ _TATR_MODELS = {
     "tatr-structure-v1.1@1": ("9213f2dc873e5a54beeb4ddd4b5406fc9e492830abe0c44bb97f35b2229cf787", _TATR_CROPS),
 }
 for _ref, (_digest, _sizes) in _TATR_MODELS.items():
-    _tatr_profiles = _profiles(((), (_digest,)), _TORCH_214_NATIVE, _TORCH_214_NATIVE_OMP_UNSET_THREADS_8)
     _page_sizes = (*_sizes, (2200, 1700)) if _ref == "tatr-detection@1" else _sizes
-    _register_host_rgb(_ref, "portable", (*_TORCH_214_NATIVE_OMP_UNSET_THREADS_8, (), (_digest,)), _page_sizes)
-    for _layout in ("u8-chw-rgb-planar", "u8-chw-rgb-interleaved", "f32-bchw-contiguous"):
-        for _size in _sizes:
-            APPROVED[_ref, "portable", "float16", _layout, _size] = _tatr_profiles
-        if _ref == "tatr-detection@1" and _layout != "f32-bchw-contiguous":
-            APPROVED[_ref, "portable", "float16", _layout, (2200, 1700)] = _tatr_profiles
+    _register_detector(_ref, "portable", ((), (_digest,)), _page_sizes)
 
 
 # RTMPose, DWPose and RTMW replay the network after cropping. Input images and box counts
