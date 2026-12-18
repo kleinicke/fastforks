@@ -381,6 +381,12 @@ def _fused_cost_volume(
 ) -> torch.Tensor:
     """Sample each selected neighbour at its physical depth candidates without a warped [B, V, C, D, H, W] tensor."""
     b, neighbors, _, h, w = targets.shape
+    if (
+        ref.dtype == targets.dtype == torch.float32
+        and torch.get_float32_matmul_precision() == "highest"
+        and use_cost_maps(ref, candidates.shape[1], fused=True)
+    ):
+        return _chunked_cost_volume(_net, ref, targets, k, poses, candidates, _grid_sample_disable_cudnn)
     ref = ref.contiguous(memory_format=torch.channels_last)
     out = ref.new_empty((b, candidates.shape[1], h, w), dtype=torch.float32)
     for i in range(neighbors):

@@ -181,6 +181,23 @@ def test_plane_sweep_matches_grid_sample(dtype: torch.dtype, neighbors: int, *, 
     torch.testing.assert_close(got, want, atol=3e-5, rtol=3e-5)
 
 
+@pytest.mark.gpu
+@torch.inference_mode()
+def test_cost_maps_ignore_invalid_warps() -> None:
+    """Projections outside the half grid range must contribute zero, just like the CUDA warp."""
+    b, c, h, w, d = 4, 32, 7, 9, 8
+    ref = torch.ones(b, c, h, w, device="cuda")
+    targets = ref[:, None].expand(-1, 2, -1, -1, -1)
+    poses = torch.eye(4, device="cuda").repeat(b, 2, 1, 1)
+    poses[:, 1, 0, 3] = 100.0
+    poses[:, 1, 2, 3] = -2.0
+    k = torch.diag(torch.tensor([8.0, 8.0, 1.0], device="cuda")).expand(b, -1, -1)
+    depth = torch.ones(b, d, 1, 1, device="cuda")
+    with torch.autocast("cuda", dtype=torch.float16):
+        got = model._fused_cost_volume(None, ref, targets, k, poses, depth, _grid_sample_disable_cudnn=True)  # ty: ignore[invalid-argument-type]
+    torch.testing.assert_close(got, torch.full_like(got, c**0.5 / 2), atol=1e-5, rtol=1e-5)
+
+
 @pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.gpu)])
 @pytest.mark.parametrize("dtype", [torch.float32, torch.float16])
 def test_sampled_costs(device: str, dtype: torch.dtype, monkeypatch: pytest.MonkeyPatch) -> None:

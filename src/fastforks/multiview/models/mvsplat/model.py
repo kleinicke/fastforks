@@ -268,9 +268,15 @@ class Net(nn.Module):
         lo, hi = 1.0 / far.float(), 1.0 / near.float()
         disp = lo[:, None] + torch.linspace(0.0, 1.0, CANDIDATES, device=feat.device)[None] * (hi - lo)[:, None]
         head: Any = p.depth_head_lowres[0]
-        scalar_maps = self.fused_correlation is None and use_cost_maps(feat, CANDIDATES)
+        scalar_maps = use_cost_maps(feat, CANDIDATES, fused=self.fused_correlation is not None)
         costs = correlation(
-            feat, k, c2w, disp, dtype=head.weight.dtype, fused=self.fused_correlation, scalar_maps=scalar_maps
+            feat,
+            k,
+            c2w,
+            disp,
+            dtype=head.weight.dtype,
+            fused=None if scalar_maps else self.fused_correlation,
+            scalar_maps=scalar_maps,
         )
         corr = torch.cat((to_run_dtype(costs, feat.dtype), feat), 1)  # .to: a no-op in the float32 MLX twin
         del costs
