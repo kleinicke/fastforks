@@ -3363,14 +3363,6 @@ _HOST_RGB_EXCLUDED = {
 }
 
 
-def _register_host_rgb(ref: str, mode: str, profile: _Profile, sizes: tuple[tuple[int, int], ...]) -> None:
-    """Register only groups also timed with the original host image layout, including the host upload."""
-    for layout in _HOST_RGB:
-        for size in sizes:
-            if (ref, layout, size) not in _HOST_RGB_EXCLUDED:
-                APPROVED[ref, mode, "float16", layout, size] = (profile,)
-
-
 # All seven layouts, including capture and transfer, 15 changing inputs in both orders.
 # One Torch thread, OMP unset, SHA-256 1cfb07a09e84278736f1ff05a499e1ad3118ba7aa0fcfac2926b65fb6340e928
 # Two Torch threads, OMP=2, SHA-256 aa90515702f7e784afcb64ac1e744acd16d257886937d1c8f35d250801b05c47
@@ -3783,6 +3775,18 @@ for _ref, (_resources, _counts) in _LOMA_PAIRS.items():
 # Classifiers share a crop size across input layouts. Check the original image size and layout
 # individually, including the cost of capture over 15 calls. Linux RTX 5060 Ti, eight Torch threads.
 # SHA-256 09717017eb6f84492dc2772c8dd7f31177afeb891952be57d43ad2ac67bf3a4a.
+# One and two Torch threads, same checks on all four CUDA layouts and each measured host layout.
+# SHA-256 aa71d0a5dc8397fa83a02ec98966f0ceef027eba39aa935ad05c2d731b1261e4.
+_CLASSIFIER_EXCLUDED = {
+    (_TORCH_214_NATIVE_OMP_UNSET_THREADS_1, "densenet121.tv_in1k@1", "u8-pillow-rgb", (1080, 1920)),
+    (_TORCH_214_NATIVE_OMP_UNSET_THREADS_1, "fastvit_t12.apple_dist_in1k@1", "u8-hwc-numpy-readonly", (256, 256)),
+    (_TORCH_214_NATIVE_OMP_UNSET_THREADS_1, "resnet50.tv2_in1k@1", "u8-hwc-numpy", (1080, 1920)),
+    (_TORCH_214_NATIVE_OMP_UNSET_THREADS_1, "squeezenet1_1.tv_in1k@1", "u8-pillow-rgb", (1080, 1920)),
+    (_TORCH_214_NATIVE_OMP_2_THREADS_2, "fastvit_t12.apple_dist_in1k@1", "u8-hwc-numpy", (1080, 1920)),
+    (_TORCH_214_NATIVE_OMP_2_THREADS_2, "fastvit_t12.apple_dist_in1k@1", "u8-hwc-numpy-readonly", (1080, 1920)),
+    (_TORCH_214_NATIVE_OMP_2_THREADS_2, "resnet50.tv2_in1k@1", "u8-hwc-numpy-readonly", (1080, 1920)),
+    (_TORCH_214_NATIVE_OMP_2_THREADS_2, "tiny_vit_11m_224.dist_in22k_ft_in1k@1", "u8-pillow-rgb", (1080, 1920)),
+}
 _CLASSIFIER_SIZES = ((224, 224), (480, 640), (720, 1280), (1080, 1920))
 _CLASSIFIER_LAYOUTS = ("f32-bchw-contiguous", "u8-bchw-contiguous", "u8-chw-rgb-planar", "u8-chw-rgb-interleaved")
 PROFILE_BUILDERS: dict[tuple[str, tuple[object, ...]], tuple[str, str]] = {}
@@ -3795,13 +3799,15 @@ def _register_classifiers(
     checkpoints: dict[str, tuple[str, ...]],
 ) -> None:
     for ref, digests in checkpoints.items():
-        profile = (*_TORCH_214_NATIVE_OMP_UNSET_THREADS_8, libraries, digests)
-        PROFILE_BUILDERS[ref, profile] = provider
-        _register_host_rgb(ref, "kernels", profile, sizes)
-        for layout in _CLASSIFIER_LAYOUTS:
-            for size in sizes:
-                key: MeasuredKey = (ref, "kernels", "float16", layout, size)
-                APPROVED[key] = (*APPROVED.get(key, ()), profile)
+        for host in _IMAGE_HOSTS:
+            profile = (*host, libraries, digests)
+            PROFILE_BUILDERS[ref, profile] = provider
+            for layout in (*_CLASSIFIER_LAYOUTS, *_HOST_RGB):
+                for size in sizes:
+                    if (ref, layout, size) in _HOST_RGB_EXCLUDED or (host, ref, layout, size) in _CLASSIFIER_EXCLUDED:
+                        continue
+                    key: MeasuredKey = (ref, "kernels", "float16", layout, size)
+                    APPROVED[key] = (*APPROVED.get(key, ()), profile)
 
 
 _register_classifiers(

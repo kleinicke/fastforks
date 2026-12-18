@@ -201,11 +201,14 @@ def test_host_rgb_profiles_use_only_measured_desktop_runtimes() -> None:
         ("rtmdet-nano-person@1", "u8-pillow-rgb", (720, 1280)),
     }
     detectors = measured._DFINE_WEIGHTS.keys() | measured._RTDETRV2_WEIGHTS.keys() | measured._RTMDET_WEIGHTS.keys()
+    classifiers = {ref for ref, _ in measured.PROFILE_BUILDERS}
     for (ref, mode, dtype, layout, size), profiles in measured.APPROVED.items():
         if layout not in layouts:
             continue
         hosts = [measured._TORCH_214_NATIVE_OMP_UNSET_THREADS_8]
-        if ref in measured._FEATURE_BYTES or ref in detectors or ref in measured._TATR_MODELS:
+        if ref in classifiers:
+            hosts = [h for h in measured._IMAGE_HOSTS if (h, ref, layout, size) not in measured._CLASSIFIER_EXCLUDED]
+        elif ref in measured._FEATURE_BYTES or ref in detectors or ref in measured._TATR_MODELS:
             hosts.append(measured._TORCH_214_NATIVE_OMP_UNSET_THREADS_1)
             if (ref, layout, size) not in excluded_two:
                 hosts.append(measured._TORCH_214_NATIVE_OMP_2_THREADS_2)
@@ -243,10 +246,24 @@ def test_classification_profiles_check_the_model_provider_and_checkpoint() -> No
                 if key[:3] == head and profile in entries:
                     assert profile in measured._ORIN_NANO[key]
             continue
-        assert profile[:-2] == measured._TORCH_214_NATIVE_OMP_UNSET_THREADS_8
+        assert profile[:-2] in measured._IMAGE_HOSTS
         for layout in ("f32-bchw-contiguous", "u8-bchw-contiguous", "u8-chw-rgb-planar", "u8-chw-rgb-interleaved"):
             for size in sizes:
-                assert profile in measured.APPROVED[(*head, layout, size)]
+                allowed = (profile[:-2], ref, layout, size) not in measured._CLASSIFIER_EXCLUDED
+                assert (profile in measured.APPROVED[(*head, layout, size)]) == allowed
+
+
+def test_classifier_capture_cost_is_specific_to_the_host_and_input() -> None:
+    from fastforks._core import _measured_graphs as measured  # noqa: PLC0415
+
+    head = ("resnet50.tv2_in1k@1", "kernels", "float16")
+    size = (1080, 1920)
+    one = measured._TORCH_214_NATIVE_OMP_UNSET_THREADS_1
+    assert one not in {p[:-2] for p in measured.APPROVED[(*head, "u8-hwc-numpy", size)]}
+    assert one in {p[:-2] for p in measured.APPROVED[(*head, "u8-hwc-numpy-readonly", size)]}
+    for ref in ("efficientvit_b2.r288_in1k@1", "hgnetv2_b4.ssld_stage2_ft_in1k@1"):
+        profiles = measured.APPROVED[ref, "kernels", "float16", "f32-bchw-contiguous", (224, 224)]
+        assert {p[:-2] for p in profiles} >= set(measured._IMAGE_HOSTS)
 
 
 def test_orin_mobilenet_uses_jetpack_torchvision() -> None:

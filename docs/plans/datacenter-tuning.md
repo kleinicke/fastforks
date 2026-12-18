@@ -161,6 +161,13 @@ BCHW uint8 because the capture cost exceeded the savings in one order.
 
 The measurements below are from an RTX 5060 Ti. Datacenter suggestions are untested; profile on the target GPU.
 
+- **Single-image graph replay.** For 90 classifiers on Linux with Torch 2.14.1+cu130 and the native allocator,
+  5,198 additional combinations of model, input size, layout and thread settings passed both measurements.
+  One Torch thread with OMP unset and two with OMP_NUM_THREADS=2 each added 2,599 combinations. Median speedup
+  was 2.70× warm and 1.91× over 15 calls including capture. Median peak allocation increased by 32 MiB.
+  Eight host-input combinations failed the timing margin and stay eager. The profiles cover four CUDA layouts,
+  writable and read-only NumPy RGB, and Pillow RGB. They require the measured provider, weights and kernel builds.
+  Use `model.tune_cuda_graphs_for(image)` to check a different Linux CUDA workload on an idle GPU.
 - **Batching.** Batch 1 is launch bound on datacenter GPUs (about 100 launches per call). A graph per batch size exists
   up to 2^20 input pixels; raise that limit and re-measure the two row thresholds (cuBLAS for GEMMs of up to 600 rows,
   cuDNN depthwise conv for maps of up to 256 rows), which are tuned for the 5060 Ti. Source:
