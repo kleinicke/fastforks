@@ -19,7 +19,7 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`inspyrenet-fast`](#inspyrenet) | yes | – | 11.0, 6.5x | 478, 0.57x |
 | [`isnet`](#isnet) | yes | – | 8.91, 4.3x | 334, 0.32x |
 | [`isnet-general-use`](#isnet) | yes | – | 8.91, 4.3x | 334, 0.32x |
-| [`matanyone`](#matanyone) | no | – | 602, 2.0x | 1600, 0.5x |
+| [`matanyone`](#matanyone) | no | – | 459, 2.7x | 1564, 0.49x |
 | [`rmbg-2.0`](#birefnet) | no | – | 82.0, 1.8x | 1294, 0.65x |
 | [`u2net`](#u2net) | yes | – | 4.43, 3.6x | 236, 0.47x |
 | [`u2net-human-seg`](#u2net) | yes | – | 4.43, 3.6x | 236, 0.47x |
@@ -267,7 +267,7 @@ Commercial use: **no** (code: LicenseRef-noncommercial (noncommercial); weights:
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `matanyone` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1220<br>845<br>602<br>635<br>fails: unsupported: the portable matanyone path is a stateful video pipeline (memory bank updated per frame, inference_core) and exposes no single exportable module (BackendUnavailableError) | 2978 / 3208<br>2083 / 2712<br>1480 / 1600<br>1363 / 3452<br>– |
+| `matanyone` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1220<br>845<br>459<br>635<br>fails: unsupported: the portable matanyone path is a stateful video pipeline (memory bank updated per frame, inference_core) and exposes no single exportable module (BackendUnavailableError) | 2978 / 3208<br>2083 / 2712<br>1421 / 1564<br>1363 / 3452<br>– |
 | `matanyone` | YouTubeMatte youtubematte_motion/0004 (100 frames) (100x288x512) | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>1721<br>–<br>1476 (frame and key encoder with eager video memory and alpha decoder, 100 frames) | –<br>414 / 496<br>–<br>474 / 542 |
 
 <details><summary>Details</summary>

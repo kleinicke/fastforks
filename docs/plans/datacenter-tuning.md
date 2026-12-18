@@ -780,6 +780,24 @@ the `build`, `portable`, `time` and `davis` steps. The engine is specific to the
 checkpoint, fixed window and hardware. Keep the engine local and load only trusted
 plans. The public tracker still accepts query groups dynamically.
 
+## MatAnyone decoder
+
+On the Linux RTX 5060 Ti with Torch 2.14.1+cu130, commit `784175efa` pools
+the decoder features and logits separately before joining them. This avoids
+expanding the full-resolution features to float32 at each recurrent step.
+
+The public kernels benchmark at 1080 × 1920 took 459.369 ms for one masked
+image, including the default first-frame refinement steps. Peak allocation
+was 1,421 MiB and peak reserved memory was 1,564 MiB. To repeat the measurement,
+run `python tools/speed_check.py run --only matanyone --sides lib --modes kernels --no-profile --check --out kernels.jsonl`.
+
+A separate comparison against `6d07b3032` used six calls per version in
+alternating groups with replay disabled. At 1080p the median went from
+495.37 to 458.05 ms for one image and 1,218.14 to 1,150.78 ms for a ten-frame
+clip. At 288 × 512 the image and clip medians changed by less than 1 ms.
+The alpha, decoder logits and recurrent state matched exactly at those two
+sizes, 337 × 595 and 720 × 1280.
+
 ## FILM frame interpolation
 
 On a Linux RTX 5060 Ti with Torch 2.14.1+cu130, commit `964d88603` uses RAFT's

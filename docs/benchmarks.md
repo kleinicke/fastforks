@@ -1227,7 +1227,7 @@ Each task at its standard input (the overview's). A cell is the fastest validate
 | inspyrenet-fast | 71.1 | 38.5 | 11.0 | 6.5x | 3.5x | 810 / 836 | 369 / 498 | 370 / 478 |
 | isnet | 38.5 | 17.6 | 8.91 | 4.3x | 2.0x | 993 / 1042 | 500 / 522 | 241 / 334 |
 | isnet-general-use | 38.5 | 17.6 | 8.91 | 4.3x | 2.0x | 993 / 1042 | 500 / 522 | 241 / 334 |
-| matanyone | 1220 | 845 | 602 | 2.0x | 1.4x | 2978 / 3208 | 2083 / 2712 | 1480 / 1600 |
+| matanyone | 1220 | 845 | 459 | 2.7x | 1.8x | 2978 / 3208 | 2083 / 2712 | 1421 / 1564 |
 | rmbg-2.0 | 149 | 119 | 82.0 | 1.8x | 1.5x | 1672 / 1990 | 1010 / 1284 | 1077 / 1294 |
 | u2net | 15.9 | 8.67 | 4.43 | 3.6x | 2.0x | 476 / 502 | 240 / 278 | 160 / 236 |
 | u2net-human-seg | 16.0 | 8.77 | 4.43 | 3.6x | 2.0x | 476 / 502 | 240 / 278 | 160 / 236 |
@@ -2696,7 +2696,7 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | inspyrenet-fast | 1080x1920 | 38.5 ms | 17.7 ms | 6.99 ms | 11.0 ms | 76.6 s | 138 s | 369 / 498 | 345 / 376 | 370 / 478 | 561 / 600 |
 | isnet | 1080x1920 | 17.6 ms | 13.1 ms | 6.70 ms | 8.91 ms | 33.8 s | 34.4 s | 500 / 522 | 350 / 400 | 241 / 334 | 404 / 436 |
 | isnet-general-use | 1080x1920 | 17.6 ms | 13.1 ms | 6.66 ms | 8.91 ms | 33.9 s | 32.3 s | 500 / 522 | 350 / 400 | 241 / 334 | 404 / 436 |
-| matanyone | 1080x1920 | 845 ms | 635 ms | fails: unsupported: the portable matanyone path is a stateful video pipeline (memory bank updated per frame, inference_core) and exposes no single exportable module (BackendUnavailableError) | 602 ms | 35.9 s | – | 2083 / 2712 | 1363 / 3452 | 1480 / 1600 | – |
+| matanyone | 1080x1920 | 845 ms | 635 ms | fails: unsupported: the portable matanyone path is a stateful video pipeline (memory bank updated per frame, inference_core) and exposes no single exportable module (BackendUnavailableError) | 459 ms | 35.9 s | – | 2083 / 2712 | 1363 / 3452 | 1421 / 1564 | – |
 | matanyone | 100x288x512 | 1721 ms | – | 1476 ms, fp32 engine (frame and key encoder with eager video memory and alpha decoder, 100 frames) | – | – | 15.8 s | 414 / 496 | – | – | 474 / 542 |
 | rmbg-2.0 | 1080x1920 | 119 ms | 110 ms | 88.1 ms | 82.0 ms | 82.9 s | 219 s | 1010 / 1284 | 1874 / 1932 | 1077 / 1294 | 1723 / 1784 |
 | u2net | 1080x1920 | 8.67 ms | 9.09 ms | 3.07 ms | 4.43 ms | – | 36.0 s | 240 / 278 | 221 / 258 | 160 / 236 | 335 / 390 |
