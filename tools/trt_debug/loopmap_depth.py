@@ -26,11 +26,11 @@ import sys
 import time
 
 os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
-import numpy as np
 import torch
 from torch import nn
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import _dtu
 import speed_check as bench
 
 from fastforks import multiview
@@ -159,14 +159,8 @@ def check(net, call, folder):
 
 
 def scores(output, gt):
-    # The uncalibrated protocol in tools/eval_multiview.py uses per-image median scaling.
-    valid = gt > 0
-    g = gt[valid].astype(np.float64)
-    depth = output.depth[output.views.index(0)].float().cpu().numpy()[valid].astype(np.float64)
-    depth = depth * np.median(g) / np.median(depth)
-    return dict(
-        absrel=float(np.mean(np.abs(depth - g) / g)), d125=float(np.mean(np.maximum(depth / g, g / depth) < 1.25) * 100)
-    )
+    pred = output.depth[output.views.index(0)].float().cpu().numpy()
+    return _dtu.metrics(pred, gt, calibrated=False)
 
 
 @torch.inference_mode()
@@ -174,10 +168,8 @@ def evaluate(model, directory, folder):
     net = model._runner.net
     engine = EngineHead(folder / "depth.engine", net.dense_head.intermediate_layer_idx)
     rows = []
-    for scan in (1, 9, 24, 33, 75):
-        with np.load(directory / f"scan{scan}" / "cache_640x512.npz") as data:
-            ids = [24, *data["pairs"][24][:7].tolist()]
-            images, gt = data["images"][ids], data["depth_gt"][24]
+    for scan in _dtu.SCANS:
+        images, _, gt = _dtu.sample(directory, scan)
         row, a, b = compare(net, lambda: model(images), engine)
         rows.append(dict(row, scan=scan, portable=scores(a, gt), tensorrt=scores(b, gt)))
     return dict(per_scan=rows)

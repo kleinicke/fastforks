@@ -4,6 +4,7 @@ Run each step separately, with the same GPU and installed fastforks version.
 
     python tools/trt_debug/resplat_heads.py resplat-small-dl3dv build /tmp/repro
     python tools/trt_debug/resplat_heads.py resplat-small-dl3dv check /tmp/repro
+    python tools/trt_debug/resplat_heads.py resplat-small-dl3dv dtu /tmp/repro --dtu /path/to/dtu/cache
     python tools/trt_debug/resplat_heads.py resplat-small-dl3dv time /tmp/repro
 
 The heads accept fixed-size point arrays. The input-dependent kNN and Gaussian renderer
@@ -26,6 +27,7 @@ import torch
 from torch import nn
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import _dtu
 import speed_check as bench
 
 from fastforks import multiview
@@ -144,20 +146,49 @@ def timing(net, call, folder):
     return dict(row, engine_load_s=elapsed)
 
 
+@torch.inference_mode()
+def evaluate(model, directory, folder):
+    net = model._runner.net
+    eager = {name: getattr(net, name) for name in HEADS}
+    engines = {name: EngineHead(folder / f"{name}.engine") for name in HEADS}
+    rows = []
+    for scan in _dtu.SCANS:
+        images, cameras, gt = _dtu.sample(directory, scan)
+        before = model(images, **cameras)
+        for name, engine in engines.items():
+            setattr(net, name, engine)
+        try:
+            after = model(images, **cameras)
+        finally:
+            for name, head in eager.items():
+                setattr(net, name, head)
+        for key in ("depth", "confidence"):
+            torch.testing.assert_close(getattr(before, key), getattr(after, key), rtol=0, atol=0)
+        pred = after.depth[after.views.index(0)].float().cpu().numpy()
+        rows.append(dict(scan=scan, **_dtu.metrics(pred, gt, calibrated=True)))
+    return dict(per_scan=rows, depth_exact=True, confidence_exact=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("ref", choices=("resplat-small-dl3dv", "resplat-base-re10k"))
-    parser.add_argument("step", choices=("build", "check", "time"))
+    parser.add_argument("step", choices=("build", "check", "time", "dtu"))
+    parser.add_argument("--dtu", type=Path, help="DTU cache for the optional dtu step")
     parser.add_argument("directory", type=Path)
     args = parser.parse_args()
+    if args.step == "dtu" and args.dtu is None:
+        parser.error("dtu requires --dtu DIR")
     folder = args.directory / args.ref
     folder.mkdir(parents=True, exist_ok=True)
     torch.manual_seed(173)
     model = multiview.load(args.ref, device="cuda", mode="portable", dtype="float16")
     images, kwargs = bench_inputs(model, BenchSize(512, 640, 8))
-    action = {"build": build, "time": timing, "check": check}[args.step]
     with torch.cuda.stream(torch.cuda.Stream()):
-        row = action(model._runner.net, lambda: model(*images, **kwargs), folder)
+        if args.step == "dtu":
+            row = evaluate(model, args.dtu, folder)
+        else:
+            action = {"build": build, "time": timing, "check": check}[args.step]
+            row = action(model._runner.net, lambda: model(*images, **kwargs), folder)
     plans = {n: digest(folder / f"{n}.engine") for n in HEADS}
     print(
         json.dumps(

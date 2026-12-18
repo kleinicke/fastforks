@@ -37,6 +37,7 @@ from typing import NoReturn
 import numpy as np
 import torch
 
+import _dtu
 from _data import DATA
 from _prefetch import prefetch
 
@@ -44,7 +45,7 @@ p = argparse.ArgumentParser()
 p.add_argument("ref")
 p.add_argument("mode")
 p.add_argument("--dtu", default=str(DATA / "multiview/dtu/cache"))
-p.add_argument("--scans", type=int, nargs="+", default=[1, 9, 24, 33, 75])
+p.add_argument("--scans", type=int, nargs="+", default=list(_dtu.SCANS))
 p.add_argument("--ref-view", type=int, default=24)
 p.add_argument("--sources", type=int, default=7)
 p.add_argument("--opt", action="append", default=[])
@@ -100,31 +101,11 @@ RANGE = multiview.model_card(a.ref).family in {
     "mvsplat",
     "resplat",
 }  # these need the depth range
-MM_NEAR, MM_FAR = 425.0, 935.0  # DTU depth range
-D125, MM2, MM4 = 1.25, 2.0, 4.0
 
 
 def sample(scan: int) -> tuple[np.ndarray, dict, np.ndarray]:
-    with np.load(f"{a.dtu}/scan{scan}/cache_640x512.npz") as data:
-        ids = [a.ref_view, *data["pairs"][a.ref_view][: a.sources].tolist()]
-        kw = {"intrinsics": data["K"][ids], "cam_to_world": data["c2w"][ids]}
-        if RANGE or UP:  # the original adapters take it positionally (MVSAnywhere's ignores it)
-            kw["depth_range"] = (MM_NEAR, MM_FAR)
-        return data["images"][ids], kw if calibrated or UP else {}, data["depth_gt"][a.ref_view].copy()
-
-
-def metrics(pred: np.ndarray, gt: np.ndarray) -> dict:
-    v = gt > 0
-    pr, g = pred[v].astype(np.float64), gt[v].astype(np.float64)
-    pr = np.where(np.isfinite(pr) & (pr > 0), pr, 1e-6)
-    if not calibrated:
-        pr = pr * np.median(g) / np.median(pr)  # per-image median scaling
-    err = np.abs(pr - g)
-    out = {"absrel": float((err / g).mean()), "d125": float((np.maximum(pr / g, g / pr) < D125).mean() * 100)}
-    if calibrated:
-        out.update(mae_mm=float(err.mean()), med_mm=float(np.median(err)), le2mm=float((err < MM2).mean() * 100),
-                   le4mm=float((err < MM4).mean() * 100))  # fmt: skip
-    return out
+    imgs, kw, gt = _dtu.sample(Path(a.dtu), scan, ref_view=a.ref_view, sources=a.sources, depth_range=RANGE or UP)
+    return imgs, kw if calibrated or UP else {}, gt
 
 
 def _commit() -> str:
@@ -198,7 +179,7 @@ with closing(prefetch(sample, a.scans)) as inputs:
             if not np.isfinite(pred).all():
                 msg = f"{a.ref}: expected finite reference depth for scan {scan}"
                 raise ValueError(msg)
-        rows.append({"scan": scan, **metrics(pred, gt)})
+        rows.append({"scan": scan, **_dtu.metrics(pred, gt, calibrated=calibrated)})
         if scan == a.scans[0] and a.out:
             import PIL.Image
 
