@@ -11,7 +11,7 @@
 | software | JetPack 6 (L4T 36.4.7), torch 2.11, CUDA 12.6 kernels, cuDNN 9.3 |
 | torch (rows) | 2.11.0 |
 | measured | 2026-12-13 to 2026-12-18 |
-| rows | 776 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
+| rows | 782 in `docs/data/speed/jetson-orin-nano-super-8gb.jsonl` |
 
 Speed survey: the models and dtypes measured here, as recorded. Cells are median ms; every column names its dtype. `unsupported` = the card does not offer that mode or dtype on this backend, `failed` = it ran and raised, `OOM` = out of memory, – = not tested; `(golden fail)` = it ran but its result failed the golden check on this device (never counted as fastest). Speed-up = kernels against the fastest original and the fastest `portable` row of the same model (any dtype); memory = the peak of that mode's fastest row, measured the way the column says (not comparable with another device's). One input per model, the task's standard one. Each model links to its model page; [benchmarks](../benchmarks.md) has the method and the reference device.
 
@@ -319,9 +319,11 @@ Protocol: first call, 3 warm-up, peak reset, median of 3 rounds x median of 5.
 | [`lw-detr-tiny-coco`](../models/detection.md#lwdetr) | 34.3 (golden fail) | 15.9 | – | – | 77 / 114 |
 | [`mask-rcnn-r50-fpn-3x-coco`](../models/detection.md#rcnn) | 165 | 123 | 1.3x | 334 / 430 | 335 / 414 |
 | [`owlv2-b16`](../models/detection.md#owlv2) | 191 | 159 | 1.2x | 409 / 466 | 429 / 480 |
+| [`rf-detr-l-coco`](../models/detection.md#rfdetr) | 52.3 | 52.5 | 1.0x | 130 / 146 | 130 / 148 |
 | [`rf-detr-m-coco`](../models/detection.md#rfdetr) | 49.4 | 22.5 | 2.2x | 115 / 134 | 115 / 160 |
 | [`rf-detr-n-coco`](../models/detection.md#rfdetr) | 44.5 | 11.3 | 3.9x | 95 / 116 | 95 / 124 |
 | [`rf-detr-s-coco`](../models/detection.md#rfdetr) | 48.9 | 17.1 | 2.9x | 107 / 126 | 107 / 134 |
+| [`rf-detr-seg-m-coco`](../models/detection.md#rfdetr) | 74.7 | 62.4 | 1.2x | 119 / 154 | 120 / 158 |
 | [`rf-detr-seg-n-coco`](../models/detection.md#rfdetr) | 56.4 | 16.2 | 3.5x | 102 / 124 | 102 / 148 |
 | [`rf-detr-seg-s-coco`](../models/detection.md#rfdetr) | 62.4 | 21.3 | 2.9x | 110 / 134 | 109 / 162 |
 | [`rtdetrv2-s-coco`](../models/detection.md#rtdetrv2) | 39.9 | 18.6 | 2.1x | 105 / 150 | 108 / 140 |
@@ -413,7 +415,7 @@ Note: the card has no kernels mode.
 | [`retinaface-mobilenet0.25`](../models/pose.md#retinaface) | 21.0 | 15.9 | 1.3x | 86 / 106 | 106 / 126 |
 | [`retinaface-resnet50`](../models/pose.md#retinaface) | 152 | 79.1 | 1.9x | 411 / 456 | 384 / 476 |
 | [`rf-detr-keypoint-preview`](../models/pose.md#rfdetr_keypoint) | 71.8 | 46.1 | 1.6x | 153 / 194 | 153 / 218 |
-| [`rtmo-m`](../models/pose.md#rtmo) | 45.9 (golden fail) | 36.9 | – | – | 119 / 166 |
+| [`rtmo-m`](../models/pose.md#rtmo) | 45.9 (golden fail) | 34.4 | – | – | 119 / 168 |
 | [`rtmo-s`](../models/pose.md#rtmo) | 30.2 | 16.2 | 1.9x | 120 / 160 | 81 / 130 |
 | [`rtmo-t`](../models/pose.md#rtmo) | 30.7 (golden fail) | 10.5 (golden fail) | – | – | – |
 | [`rtmpose-m`](../models/pose.md#rtmpose) | 41.5 | 26.8 | 1.5x | 122 / 156 | 114 / 156 |
@@ -443,16 +445,17 @@ Note: the card has no kernels mode.
 | [`clip-b16-laion2b`](../models/features.md#clip) | 14.5 | 8.35 | 1.7x | 191 / 368 | 187 / 216 |
 | [`clip-b16-openai`](../models/features.md#clip) | 15.5 | 8.29 | 1.9x | 193 / 368 | 187 / 236 |
 | [`convnext_tiny.fb_in22k`](../models/features.md#convnext_features) | 15.4 | 5.36 | 2.9x | 75 / 130 | 71 / 116 |
-| [`dinov2-vitb14`](../models/features.md#dinov2) | 15.5 | 14.5 | 1.1x | 188 / 208 | 192 / 206 |
+| [`dinov2-vitb14`](../models/features.md#dinov2) | 15.5 | 10.7 | 1.5x | 188 / 208 | 192 / 232 |
 | [`dinov2-vits14`](../models/features.md#dinov2) | 13.2 | 4.71 | 2.8x | 56 / 60 | 58 / 84 |
 | [`dinov2-vits14-reg`](../models/features.md#dinov2) | 13.6 | 4.73 | 2.9x | 57 / 60 | 58 / 84 |
 | [`dinov3-convnext-tiny`](../models/features.md#dinov3_convnext) | 13.9 | 9.65 | 1.4x | 70 / 90 | 71 / 90 |
 | [`dinov3-vits16`](../models/features.md#dinov3) | 16.6 | 12.4 | 1.3x | 54 / 68 | 44 / 46 |
-| [`pe-core-s16-384`](../models/features.md#perception_encoder) | 22.2 | 18.3 (golden fail) | – | 60 / 124 | – |
+| [`pe-core-s16-384`](../models/features.md#perception_encoder) | 22.2 | 4.50 (golden fail) | – | 60 / 124 | – |
 | [`pe-core-t16-384`](../models/features.md#perception_encoder) | 22.3 | 2.98 | 7.5x | 24 / 44 | 24 / 42 |
 | [`pe-spatial-s16-512`](../models/features.md#perception_encoder) | 22.7 | 4.36 | 5.2x | 56 / 122 | 56 / 88 |
 | [`pe-spatial-t16-512`](../models/features.md#perception_encoder) | 21.9 | 2.87 | 7.6x | 23 / 42 | 23 / 42 |
 | [`siglip2-b16-256`](../models/features.md#siglip2) | 16.0 | 8.42 | 1.9x | 205 / 368 | 200 / 232 |
+| [`siglip2-b16-512`](../models/features.md#siglip2) | 15.8 | 8.41 | 1.9x | 206 / 346 | 201 / 232 |
 | [`tipsv2-b14`](../models/features.md#tipsv2) | 13.4 | 10.8 | 1.2x | 187 / 206 | 190 / 232 |
 | [`vjepa2-vitl-fpc64-256`](../models/features.md#vjepa2) | 41.9 | 32.1 | 1.3x | 599 / 628 | 595 / 628 |
 
@@ -660,7 +663,7 @@ Note: measured with PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True; with the d
 
 ## Random-weight estimates
 
-199 models whose checkpoints were not on this device yet, timed with random weights of the same architecture, shapes and dtypes (`docs/data/speed-random/jetson-orin-nano-super-8gb.jsonl`). Speed and memory only: no golden check, and data-dependent steps (detection post-processing, OCR, matching) may take a different time than on real images with the real weights. A model leaves this section once it is measured with its real checkpoint.
+197 models whose checkpoints were not on this device yet, timed with random weights of the same architecture, shapes and dtypes (`docs/data/speed-random/jetson-orin-nano-super-8gb.jsonl`). Speed and memory only: no golden check, and data-dependent steps (detection post-processing, OCR, matching) may take a different time than on real images with the real weights. A model leaves this section once it is measured with its real checkpoint.
 
 ### Stereo, synthetic, 994x1482, random weights
 
@@ -718,7 +721,7 @@ Note: measured with PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True; with the d
 | [`convnext_small.fb_in1k`](../models/classification.md#convnext) | 27.6 | 20.3 | 1.4x | 122 / 232 | 118 / 132 |
 | [`convnext_small.fb_in22k_ft_in1k`](../models/classification.md#convnext) | 28.5 | 22.6 | 1.3x | 122 / 232 | 118 / 132 |
 | [`convnext_small.fb_in22k_ft_in1k_384`](../models/classification.md#convnext) | 29.1 | 21.3 | 1.4x | 137 / 234 | 131 / 152 |
-| [`convnext_tiny.fb_in22k_ft_in1k`](../models/classification.md#convnext) | 16.3 | – | – | 77 / 130 | – |
+| [`convnext_tiny.fb_in22k_ft_in1k`](../models/classification.md#convnext) | 16.3 | 10.8 | 1.5x | 77 / 130 | 74 / 90 |
 | [`convnext_tiny.fb_in22k_ft_in1k_384`](../models/classification.md#convnext) | 16.6 | 12.3 | 1.3x | 93 / 132 | 87 / 110 |
 | [`davit_base.msft_in1k`](../models/classification.md#davit) | 51.3 | 46.2 | 1.1x | 196 / 290 | 193 / 286 |
 | [`davit_small.msft_in1k`](../models/classification.md#davit) | 50.7 | 47.1 | 1.1x | 119 / 234 | 116 / 232 |
@@ -809,10 +812,8 @@ Note: measured with PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True; with the d
 | [`lw-detr-large-coco`](../models/detection.md#lwdetr) | 49.0 | 50.4 | 1.0x | 166 / 198 | 167 / 198 |
 | [`lw-detr-medium-coco`](../models/detection.md#lwdetr) | 41.0 | 43.1 | 0.9x | 102 / 112 | 102 / 112 |
 | [`lw-detr-xlarge-coco`](../models/detection.md#lwdetr) | 82.5 | 74.6 | 1.1x | 313 / 344 | 315 / 336 |
-| [`rf-detr-l-coco`](../models/detection.md#rfdetr) | 50.8 | 50.2 | 1.0x | 130 / 146 | 130 / 148 |
 | [`rf-detr-seg-2xl-coco`](../models/detection.md#rfdetr) | 181 | 100 | 1.8x | 253 / 436 | 251 / 436 |
 | [`rf-detr-seg-l-coco`](../models/detection.md#rfdetr) | 92.5 | 73.5 | 1.3x | 273 / 334 | 275 / 336 |
-| [`rf-detr-seg-m-coco`](../models/detection.md#rfdetr) | 83.9 | 69.0 | 1.2x | 222 / 274 | 228 / 284 |
 | [`rf-detr-seg-xl-coco`](../models/detection.md#rfdetr) | 126 | 87.1 | 1.4x | 295 / 386 | 297 / 390 |
 | [`rtdetrv2-l-coco`](../models/detection.md#rtdetrv2) | 64.6 | 41.9 | 1.5x | 136 / 170 | 162 / 202 |
 | [`rtdetrv2-m-coco`](../models/detection.md#rtdetrv2) | 50.2 | 35.1 | 1.4x | 115 / 146 | 133 / 162 |
@@ -883,7 +884,7 @@ Note: measured with PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True; with the d
 | [`pe-core-l14-336`](../models/features.md#perception_encoder) | 43.3 | 34.2 | 1.3x | 627 / 706 | 627 / 650 |
 | [`pe-spatial-b16-512`](../models/features.md#perception_encoder) | 21.5 | 17.0 | 1.3x | 192 / 348 | 188 / 208 |
 | [`pe-spatial-l14-448`](../models/features.md#perception_encoder) | 42.7 | 31.9 | 1.3x | 602 / 706 | 602 / 630 |
-| [`siglip2-b16-512`](../models/features.md#siglip2) | 15.5 | 17.2 | 0.9x | 206 / 346 | 201 / 208 |
+| [`siglip2-g16-256`](../models/features.md#siglip2) | – | 69.0 | – | – | 2241 / 2330 |
 | [`siglip2-l16-256`](../models/features.md#siglip2) | 27.5 | 31.7 | 0.9x | 620 / 724 | 621 / 648 |
 | [`siglip2-l16-512`](../models/features.md#siglip2) | 28.4 | 31.6 | 0.9x | 624 / 720 | 623 / 648 |
 | [`siglip2-so400m14-224`](../models/features.md#siglip2) | 35.5 | 36.1 | 1.0x | 855 / 1034 | 847 / 870 |
