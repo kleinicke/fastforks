@@ -3076,18 +3076,18 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | alltracker | 16x256x256 | 412 ms | – | fails: unsupported: torch.export stops at the data-dependent loop over the unique query start frames (alltracker/model.py:205, queries[:, 0].long().unique().tolist(), GuardOnDataDependentSymNode) | – | – | – | 1438 / 2512 | – | – | – |
 | alltracker-tiny | 480x854 | 330 ms | 229 ms | public API unavailable | 217 ms | 103 s | – | 919 / 1178 | 1198 / 1338 | 978 / 1166 | – |
 | alltracker-tiny | 16x256x256 | 302 ms | – | fails: unsupported: torch.export stops at the data-dependent loop over the unique query start frames (alltracker/model.py:205, queries[:, 0].long().unique().tolist(), GuardOnDataDependentSymNode) | – | – | – | 1364 / 2548 | – | – | – |
-| bootstapir | 480x854 | 226 ms | 183 ms | 13.2 ms | 118 ms | 207 s | 65.0 s | 507 / 768 | 758 / 832 | 508 / 676 | 492 / 532 |
-| cotracker3-offline | 480x854 | 159 ms | 135 ms | 25.9 ms | 132 ms | 36.5 s | 157 s | 756 / 1014 | 755 / 902 | 666 / 1124 | 519 / 586 |
-| cotracker3-online | 480x854 | 180 ms | 159 ms | fails: unsupported: torch.export fails on the data-dependent online window state | 150 ms | 37.7 s | – | 756 / 1018 | 701 / 846 | 666 / 968 | – |
+| bootstapir | 480x854 | 226 ms | 183 ms | 99.4 ms (24 frames with 256 queries) | 118 ms | 207 s | 248 s | 507 / 768 | 758 / 832 | 508 / 676 | 905 / 908 |
+| cotracker3-offline | 480x854 | 159 ms | 135 ms | 163 ms (24 frames with 256 queries) | 132 ms | 36.5 s | 193 s | 756 / 1014 | 755 / 902 | 666 / 1124 | 871 / 874 |
+| cotracker3-online | 480x854 | 180 ms | 159 ms | 181 ms (24 frames with 256 queries) | 150 ms | 37.7 s | 410 s | 756 / 1018 | 701 / 846 | 666 / 968 | 877 / 880 |
 | cotracker3-online | 8x256x256 | 97.2 ms | – | 50.3 ms, fp32 engine (fixed eight-frame graph with 16 queries) | – | – | 117 s | 936 / 1298 | – | – | 456 / 472 |
 | cotracker3-online | 24x256x256 | 280 ms | – | fails: unsupported: torch.export stops at the data-dependent branch on newly entering points (cotracker/model.py:330, if enter.any(), GuardOnDataDependentSymNode) | – | – | – | 2381 / 2694 | – | – | – |
 | locotrack-b | 480x854 | 167 ms | 78.1 ms | 65.8 ms (24 frames with 256 queries) | 67.0 ms | – | 170 s | 538 / 698 | 830 / 916 | 412 / 628 | 849 / 882 |
 | locotrack-b | 8x480x854 | 27.2 ms | 9.16 ms (fixed 8-frame, 16-query tensor module) | 6.12 ms (fixed 8-frame, 16-query tensor module) | 17.4 ms | 48.8 s | – | 241 / 278 | 262 / 336 | 232 / 290 | 233 / 242 |
 | locotrack-s | 480x854 | 142 ms | 68.8 ms | 49.8 ms (24 frames with 256 queries) | 49.8 ms | – | 159 s | 526 / 682 | 698 / 760 | 393 / 604 | 714 / 762 |
 | locotrack-s | 8x480x854 | 25.3 ms | 8.84 ms (fixed 8-frame, 16-query tensor module) | 5.66 ms (fixed 8-frame, 16-query tensor module) | 15.5 ms | 46.7 s | 51.4 s | 229 / 280 | 247 / 316 | 220 / 286 | 251 / 256 |
-| tapir | 480x854 | 174 ms | 131 ms | 6.47 ms | 87.7 ms | 169 s | 55.2 s | 456 / 668 | 630 / 752 | 457 / 578 | 361 / 406 |
-| tapnext | 480x854 | 528 ms | 398 ms | 69.4 ms | 324 ms | 40.5 s | 366 s | 1220 / 1294 | 1164 / 1272 | 804 / 858 | 1498 / 1660 |
-| tapnext-pp | 480x854 | 529 ms | 395 ms | 69.5 ms | 382 ms | 34.1 s | 362 s | 1028 / 1094 | 1164 / 1272 | 1013 / 1074 | 1498 / 1660 |
+| tapir | 480x854 | 174 ms | 131 ms | 75.1 ms (24 frames with 256 queries) | 87.7 ms | 169 s | 209 s | 456 / 668 | 630 / 752 | 457 / 578 | 655 / 658 |
+| tapnext | 480x854 | 528 ms | 398 ms | 251 ms (24 frames with 256 queries) | 324 ms | 40.5 s | 3056 s | 1220 / 1294 | 1164 / 1272 | 804 / 858 | 1025 / 1028 |
+| tapnext-pp | 480x854 | 529 ms | 395 ms | 251 ms (24 frames with 256 queries) | 382 ms | 34.1 s | 2960 s | 1028 / 1094 | 1164 / 1272 | 1013 / 1074 | 1025 / 1028 |
 | track-on-r | 480x854 | 1150 ms | 1066 ms | public API unavailable | 804 ms | 66.0 s | – | 1030 / 1190 | 1340 / 1454 | 907 / 1150 | – |
 | track-on-r | 16x256x256 | 1086 ms | – | fails: unsupported: torch.export stops at the data-dependent query start frames in track (track_on/model.py:117) | – | – | – | 1607 / 1930 | – | – | – |
 | track-on2 | 480x854 | 1159 ms | 1075 ms | public API unavailable | 819 ms | 60.0 s | – | 1030 / 1190 | 1340 / 1454 | 907 / 1150 | – |

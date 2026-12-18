@@ -578,3 +578,22 @@ refiners 45 / 41 / 33 ms. The GPU is busy the whole call, so nothing is left on 
 
 Source: the 2026-11-14 Marigold V2 RTX 3090 measurement folder (`roma_exp/`) on the Ubuntu box
 (scripts and logs; `dwtriton.py` is the fused depthwise prototype).
+
+## Point tracking at 480 × 854
+
+The CoTracker3, TAPIR and TAPNext comparisons use 24 frames and 256 queries for every TensorRT engine.
+Earlier timings for CoTracker3 Offline, TAPIR, BootsTAPIR, TAPNext and TAPNext++ used the export example
+with eight frames and 16 queries. The spatial size alone cannot identify that difference. Check both
+`frames` and `queries` when comparing runs.
+
+For all six checkpoints, average Jaccard on the 30 fixed DAVIS clips changed by less than 0.02 percentage
+points between portable FP16 and TensorRT. Individual predictions can differ substantially. On TAPNext++,
+the largest shift for a point both engines marked visible was 364 px. For points labeled visible by DAVIS,
+the largest shift was 9.26 px or less. Some points that both engines classified as
+occluded also moved hundreds of pixels. See `numeric_check` in the timing rows for the per-engine statistics.
+
+To score the exact plan used in a timing run, add `--save-engines plans` to `tools/speed_check.py run`.
+Pass the file named after the timing row's `engine_sha256` to `tools/eval_tracking_trt.py`. Use a trusted
+local plan and the same CUDA and TensorRT environment for both steps. Allow about an hour for the first
+24-frame TAPNext build on an RTX 5060 Ti. The per-frame graph is expensive to export, but in a paired
+trial it used 356 MiB less memory and ran in 251 ms versus 305 ms for a whole-clip graph.

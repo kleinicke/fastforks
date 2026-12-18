@@ -231,6 +231,8 @@ _DATASETS = {
         "tapvid-davis-first": "TAP-Vid DAVIS (query first), AJ / delta_avg / OA %",
         "tapvid-davis-first16-every3-up-to20": "TAP-Vid DAVIS (10 clips), first 16 frames and up to 20 queries, "
         "AJ / delta_avg / OA %",
+        "tapvid-davis-fixed-24x256-480x854": "TAP-Vid DAVIS, 24 frames at 480 x 854 and 256 queries, "
+        "AJ / delta_avg / OA %",
         "tapvid-davis-fixed-8x16": "TAP-Vid DAVIS, 8 frames and 16 queries per clip, AJ / delta_avg / OA %",
         "tapvid-davis-fixed-8x16-256": "TAP-Vid DAVIS, 8 frames at 256 x 256 and 16 queries, AJ / delta_avg / OA %",
         "tapvid-davis-fixed-24x16-256": "TAP-Vid DAVIS, 24 frames at 256 x 256 and 16 queries, AJ / delta_avg / OA %",
@@ -363,7 +365,12 @@ _METRICS: dict[str | tuple[str, str], tuple[tuple[_Metric, ...], str, str]] = {
     "tracking": ((("aj", "{:.2f}", ""), ("delta_avg", "{:.2f}", ""), ("oa", "{:.2f}", "")), "n", "videos"),
     **{
         ("tracking", d): ((("aj", "{:.2f}", ""), ("delta_avg", "{:.2f}", ""), ("oa", "{:.2f}", "")), "n", "clips")
-        for d in ("tapvid-davis-fixed-8x16", "tapvid-davis-fixed-8x16-256", "tapvid-davis-fixed-24x16-256")
+        for d in (
+            "tapvid-davis-fixed-8x16",
+            "tapvid-davis-fixed-8x16-256",
+            "tapvid-davis-fixed-24x256-480x854",
+            "tapvid-davis-fixed-24x16-256",
+        )
     },
     "matting": ((("mae", "{:.4f}", ""), ("max_fbeta", "{:.4f}", "")), "n", "images"),
     "retrieval": ((("r1", "{:.2f}", ""), ("r5", "{:.2f}", "")), "n", "queries"),
@@ -641,6 +648,10 @@ _PROTOCOL = {
     ("tracking", "tapvid-davis-first16-every3-up-to20"): "Ten DAVIS clips, every third clip, resized to 256 x 256. "
     "Use the first 16 frames with up to 20 annotated query-first tracks starting before frame 12. Both modes use the "
     "same frames and queries. Scores are averaged across clips. ",
+    ("tracking", "tapvid-davis-fixed-24x256-480x854"): "The first 24 frames of all 30 DAVIS sequences are resized "
+    "to 480 x 854. Prompt each visible annotated point on frames 0, 4, 8, 12, 16, 20 and 22. Fill the other slots "
+    "with grid points on frame zero. Only the 3,403 annotated prompts count towards the scores, starting one frame "
+    "after each prompt. Average over clips, separately from full-sequence scores. ",
     ("tracking", "tapvid-davis-fixed-8x16"): "The fixed export check uses 28 annotated eight-frame clips resized to "
     "480 x 854, with 16 queries sampled from frames 0, 2, and 4. Scores are averaged over clips after scoring the "
     "frames following each query in TAP-Vid's 256 x 256 coordinate system. ",

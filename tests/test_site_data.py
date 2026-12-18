@@ -738,3 +738,12 @@ def test_example_input_views_and_slices():
     ranked = example("retrieval", "clip-b16-openai-text", "text-gallery", top=[["coffee", 0.3]])
     assert ranked["image"]
     assert "top" not in ranked
+
+
+def test_tracking_engine_workload_matches_primary_profile():
+    """An example clip with the same H and W must not replace the 24-frame benchmark."""
+    rows = site_data.g._compile_rows()
+    for ref in ("cotracker3-online", "cotracker3-offline", "tapir", "bootstapir", "tapnext", "tapnext-pp"):
+        row = rows[ref, "tensorrt", "480x854"]
+        assert row["ms"] > 0
+        assert (row["frames"], row["queries"]) == (24, 256)

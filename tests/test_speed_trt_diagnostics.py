@@ -1,5 +1,6 @@
 """TensorRT speed rows must retain numerical diagnostics for every output."""
 
+import hashlib
 import json
 from pathlib import Path
 
@@ -77,7 +78,7 @@ def test_trt_releases_eager_before_build_and_counts_engine_once(tmp_path, monkey
     monkeypatch.setattr(torch.cuda, "memory_reserved", lambda: next(reserved) << 20)
     out = tmp_path / "engine.jsonl"
     spec = {"task": "depth", "mode": "tensorrt", "inputs": [{"label": "3x4"}]}
-    spec.update(out=str(out), trt_dir=str(tmp_path))
+    spec.update(out=str(out), trt_dir=str(tmp_path), save_engines=str(tmp_path / "saved"))
     speed_check.trt_step(model, spec, {}, calls, out)
     assert not out.exists()
     load = torch.load
@@ -85,6 +86,8 @@ def test_trt_releases_eager_before_build_and_counts_engine_once(tmp_path, monkey
     speed_check._trt_engine(spec)
     row = json.loads(out.read_text())
     assert row["numeric_check"]["outputs"]["out"]["max_abs"] == 0
+    assert row["engine_sha256"] == hashlib.sha256(b"").hexdigest()
+    assert (tmp_path / "saved" / f"{row['engine_sha256']}.engine").is_file()
     assert row["pre_engine_alloc_mb"] == 5
     assert row["device_mb"] == 100
     assert row["peak_alloc_mb"] == 110
@@ -143,3 +146,17 @@ def test_tracking_export_uses_the_benchmark_video_and_queries(tmp_path, monkeypa
     assert row["input"] == "5x6"
     assert "comparison_input" not in row
     torch.testing.assert_close(torch.load(tmp_path / "inputs.pt", weights_only=True), (video, queries))
+
+
+def test_save_engine_reuses_identical_content_and_preserves_a_conflict(tmp_path):
+    source = tmp_path / "model.engine"
+    source.write_bytes(b"test plan")
+    dest = tmp_path / "plans"
+    digest = speed_check._save_engine(source, dest)
+    assert speed_check._save_engine(source, dest) == digest
+    target = dest / f"{digest}.engine"
+    assert target.read_bytes() == source.read_bytes()
+    target.write_bytes(b"other content")
+    with pytest.raises(ValueError, match="digest mismatch"):
+        speed_check._save_engine(source, dest)
+    assert target.read_bytes() == b"other content"

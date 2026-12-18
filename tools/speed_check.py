@@ -801,6 +801,26 @@ def trt_step(model: Any, spec: dict[str, Any], common: dict[str, Any], calls: li
         _append(out, row)
 
 
+def _save_engine(engine: Path, directory: Path) -> str:
+    """Save a measured TensorRT plan by digest for a separate accuracy run."""
+    from fastforks._core.files import sha256_of  # noqa: PLC0415
+
+    digest = sha256_of(engine)
+    directory.mkdir(parents=True, exist_ok=True)
+    target = directory / f"{digest}.engine"
+    if not target.exists():
+        # Copy into this directory first so an interrupted copy cannot leave a partial engine.
+        with tempfile.TemporaryDirectory(dir=directory) as tmp:
+            copy = Path(tmp) / "model.engine"
+            shutil.copyfile(engine, copy)
+            with contextlib.suppress(FileExistsError):  # concurrent save of the same engine, verify it below
+                os.link(copy, target)
+    if sha256_of(target) != digest:
+        msg = f"engine digest mismatch at {target}"
+        raise ValueError(msg)
+    return digest
+
+
 def _trt_engine(spec: dict[str, Any]) -> int:
     """Build and time only the exported graph, using the inputs saved by the export worker."""
     import torch  # noqa: PLC0415
@@ -844,6 +864,8 @@ def _trt_engine(spec: dict[str, Any]) -> int:
         again.run(*inputs)
         _sync()
         row["engine_first_call_s"] = round(time.perf_counter() - t0, 3)
+        if spec.get("save_engines") and "fails" not in row:
+            row["engine_sha256"] = _save_engine(engine_path, Path(spec["save_engines"]))
     except Exception as e:  # noqa: BLE001 - record engine failures with the original export metadata
         _fail(row, spec, f"{type(e).__name__}: {e}")
     _append(Path(spec["out"]), row)
@@ -1199,6 +1221,8 @@ def run(a: argparse.Namespace) -> int:
                 "no_core": a.no_core,
                 "trace": a.trace_diff,
             }
+            if job["mode"] == "tensorrt" and side == "lib" and getattr(a, "save_engines", None):
+                spec["save_engines"] = str(a.save_engines.resolve())
             spec["fork_key"] = key
             env = {**os.environ, **(fk.get("env", {}) if side == "fork" else {})}
             py = fk["python"] if side == "fork" else sys.executable
@@ -1291,6 +1315,7 @@ FLOOR_KEYS = (
     "ref", "task", "mode", "input", "scene", "ms", "ms_min", "runs", "noise", "peak_alloc_mb", "peak_reserved_mb",
     "peak_first_alloc_mb", "peak_first_reserved_mb", "import_s", "load_s", "first_call_s", "cold", "backend",
     "protocol", "gpu", "torch", "date", "commit", "frames", "views", "queries", "comparison_input", "backend_part",
+    "engine_sha256",
 )  # fmt: skip
 
 
@@ -1437,6 +1462,11 @@ def main() -> int:
     p.add_argument("--timeout", type=float, default=900)
     p.add_argument("--forks", default="")
     p.add_argument("--force", action="store_true", help="measure again even if the code did not change")
+    p.add_argument(
+        "--save-engines",
+        type=Path,
+        help="keep timed TensorRT plans as DIR/<sha256>.engine (use --force to rerun cached rows)",
+    )
     p.add_argument("--no-profile", action="store_true")
     p.add_argument("--no-core", action="store_true", help="skip the optional runner-only timing")
     p.add_argument(
