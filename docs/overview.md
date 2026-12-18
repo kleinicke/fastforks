@@ -351,8 +351,8 @@ AbsRel here measures relative depth after aligning scale and shift per image. Th
 | [`hed`](models/edges.md#hed-soft-edges-controlnet-11) | yes | 38.5 (1080x1920) | 11.0 | 5.2 | 2.1x vs portable | 170 |
 | [`mlsd`](models/edges.md#m-lsd-line-segments) | yes | 35.6 (1080x1920) | 8.5 | 6.7 | 1.3x vs portable | 134 |
 | [`pidinet`](models/edges.md#pidinet-soft-edges) | no | 35.9 (1080x1920) | 13.0 | 8.8 | 1.5x vs portable | 259 |
-| [`lineart`](models/edges.md#line-art-informative-drawings) | no | 29.8 (1080x1920) | 18.3 | 9.9 | 1.8x vs portable | 161 |
-| [`lineart-coarse`](models/edges.md#line-art-informative-drawings) | no | 30.4 (1080x1920) | 18.3 | 9.9 | 1.8x vs portable | 161 |
+| [`lineart`](models/edges.md#line-art-informative-drawings) | no | 29.8 (1080x1920) | 18.3 | 9.2 | 2.0x vs portable | 160 |
+| [`lineart-coarse`](models/edges.md#line-art-informative-drawings) | no | 30.4 (1080x1920) | 18.3 | 9.2 | 2.0x vs portable | 160 |
 | [`anyline`](models/edges.md#anyline-line-art) | yes | 585.1 (1080x1920) | 45.2 | 13.6 | 3.3x vs portable | 252 |
 
 ## Promptable segmentation

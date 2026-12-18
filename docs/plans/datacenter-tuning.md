@@ -798,6 +798,30 @@ clip. At 288 × 512 the image and clip medians changed by less than 1 ms.
 The alpha, decoder logits and recurrent state matched exactly at those two
 sizes, 337 × 595 and 720 × 1280.
 
+## Lineart and Lineart Coarse
+
+On Linux with Torch 2.14.1+cu130 and an RTX 5060 Ti, commit `e9e559bab`
+uses CUDA for conversion to 8-bit levels and for area resizing when changing
+the order of operations cannot change rounding. At 720 × 1280, half-level ties
+can round differently, so the two variants keep the original area reduction.
+
+| Variant | Input | Kernels median (ms) | Peak allocated (MiB) | Peak reserved (MiB) |
+| --- | --- | ---: | ---: | ---: |
+| Lineart | 1024 × 1024 | 5.245 | 94 | 146 |
+| Lineart | 1080 × 1920 | 9.189 | 160 | 224 |
+| Lineart Coarse | 1024 × 1024 | 5.288 | 94 | 146 |
+| Lineart Coarse | 1080 × 1920 | 9.201 | 160 | 224 |
+
+Reproduce the warmed synthetic benchmarks with
+`python tools/speed_check.py run --only lineart lineart-coarse --sides lib --modes kernels --no-profile --check --out kernels.jsonl`.
+
+A separate paired comparison against `434cfdeff` used three photos, two
+15-call runs per version and the last eight calls of each run for warm latency.
+At 1080 × 1920, Lineart went from 9.93 to 9.26 ms and Lineart Coarse from
+9.94 to 9.26 ms. At 2160 × 3840 both saved about 1 ms. The outputs were
+identical across the seven tested kernels-mode sizes. CUDA graph replay
+remains off for these inputs because the first 15 calls took longer with capture.
+
 ## FILM frame interpolation
 
 On a Linux RTX 5060 Ti with Torch 2.14.1+cu130, commit `964d88603` uses RAFT's

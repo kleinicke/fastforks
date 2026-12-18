@@ -14,9 +14,9 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 |---|---|---|---|
 | [`anyline`](#anyline) | yes | 13.6 | 312 |
 | [`hed`](#hed) | yes | 5.22 | 224 |
-| [`lineart`](#lineart) | no | 9.91 | 304 |
+| [`lineart`](#lineart) | no | 9.19 | 224 |
 | [`lineart-anime`](#lineart_anime) | no | 4.71 | 284 |
-| [`lineart-coarse`](#lineart) | no | 9.91 | 304 |
+| [`lineart-coarse`](#lineart) | no | 9.20 | 224 |
 | [`mlsd`](#mlsd) | yes | 6.69 | 208 |
 | [`pidinet`](#pidinet) | no | 8.78 | 302 |
 | [`teed`](#teed) | yes | 1.26 | 84 |
@@ -143,10 +143,10 @@ Commercial use: **no** (weights: LicenseRef-none).
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `lineart` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 29.8<br>18.3<br>9.91<br>10.9<br>9.35 | 221 / 264<br>222 / 284<br>161 / 304<br>178 / 184<br>238 / 256 |
-| `lineart` | synthetic (1024x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 15.7<br>9.93<br>5.26<br>6.49<br>4.80 | 141 / 186<br>129 / 164<br>94 / 168<br>117 / 164<br>150 / 176 |
-| `lineart-coarse` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 30.4<br>18.3<br>9.91<br>10.8<br>9.34 | 221 / 264<br>222 / 284<br>161 / 304<br>178 / 184<br>238 / 256 |
-| `lineart-coarse` | synthetic (1024x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 15.8<br>9.92<br>5.26<br>6.49<br>4.80 | 141 / 186<br>129 / 164<br>94 / 168<br>117 / 164<br>150 / 176 |
+| `lineart` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 29.8<br>18.3<br>9.19<br>10.9<br>9.35 | 221 / 264<br>222 / 284<br>160 / 224<br>178 / 184<br>238 / 256 |
+| `lineart` | synthetic (1024x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 15.7<br>9.93<br>5.25<br>6.49<br>4.80 | 141 / 186<br>129 / 164<br>94 / 146<br>117 / 164<br>150 / 176 |
+| `lineart-coarse` | synthetic (1080x1920) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 30.4<br>18.3<br>9.20<br>10.8<br>9.34 | 221 / 264<br>222 / 284<br>160 / 224<br>178 / 184<br>238 / 256 |
+| `lineart-coarse` | synthetic (1024x1024) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 15.8<br>9.92<br>5.29<br>6.49<br>4.80 | 141 / 186<br>129 / 164<br>94 / 146<br>117 / 164<br>150 / 176 |
 
 <details><summary>Details</summary>
 
