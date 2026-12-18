@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 import torch
 
 from fastforks._core.model import eager_in_compile
+from fastforks._core.upload import retain_for_cuda_graph
 from fastforks.kernels import pil_resample
 
 if TYPE_CHECKING:
@@ -32,7 +33,9 @@ def _filter(x: torch.Tensor, *, cubic: bool) -> torch.Tensor:
 
 
 @functools.lru_cache(maxsize=64)
-def _pil_taps(n_in: int, n_out: int, device: torch.device, *, cubic: bool = False) -> tuple[torch.Tensor, torch.Tensor]:
+def _cached_pil_taps(
+    n_in: int, n_out: int, device: torch.device, *, cubic: bool = False
+) -> tuple[torch.Tensor, torch.Tensor]:
     """Pillow `precompute_coeffs` + `normalize_coeffs_8bpc`: source indices, int weights `[n_out, K]`."""
     scale = n_in / n_out
     fs = max(scale, 1.0)  # the filter widens when downscaling (antialiasing)
@@ -47,6 +50,13 @@ def _pil_taps(n_in: int, n_out: int, device: torch.device, *, cubic: bool = Fals
     w = w / w.sum(1, keepdim=True) * (1 << PIL_BITS)
     k = (w + torch.where(w < 0, -0.5, 0.5)).trunc().to(torch.int32)  # (int)(k * 2^22 +- 0.5)
     return (lo[:, None] + t).clamp(max=n_in - 1).to(device, torch.int64), k.to(device)
+
+
+def _pil_taps(n_in: int, n_out: int, device: torch.device, *, cubic: bool) -> tuple[torch.Tensor, torch.Tensor]:
+    """A graph may still read both interpolation tables after the shared cache evicts this size."""
+    tables = _cached_pil_taps(n_in, n_out, device, cubic=cubic)
+    retain_for_cuda_graph(*tables)
+    return tables
 
 
 # data-dependent tap tables (lru_cache, int(max)): one clean graph break instead of dynamo tracing the loop

@@ -14,6 +14,7 @@ import pytest
 import torch
 
 from fastforks._core.upload import retain_for_cuda_graph
+from fastforks.shared import pil_resize
 from fastforks.shared.cuda_graphs import GraphCache, TunableImageGraph, TunablePairGraph, count_replays, graph_request
 
 pytestmark = [pytest.mark.gpu, pytest.mark.usefixtures("graph_lifecycle")]
@@ -25,7 +26,8 @@ _ASYNC_SCRIPT = textwrap.dedent(
     import warnings
 
     import torch
-    from fastforks.shared.cuda_graphs import GraphCache, _GRAPH_ADMISSION
+    from fastforks.shared import pil_resize
+from fastforks.shared.cuda_graphs import GraphCache, _GRAPH_ADMISSION
 
     _GRAPH_ADMISSION.set(True)
     assert torch.cuda.memory.get_allocator_backend() == "cudaMallocAsync"
@@ -237,6 +239,21 @@ def test_graph_keeps_an_evicted_lookup_table_until_release():
     assert reference() is None
     assert torch.equal(actual, expected)
     assert torch.equal(held, expected)
+
+
+def test_graph_keeps_pillow_resize_tables_after_cache_eviction() -> None:
+    x = torch.randint(0, 256, (1, 3, 37, 43), device="cuda", dtype=torch.uint8)
+    size = (23, 29)
+    expected = pil_resize.pil_bilinear(x, size)
+    tables = [weakref.ref(t) for _, idx, k in pil_resize.pil_passes(x.shape, size, x.device) for t in (idx, k)]
+    cache = GraphCache(lambda image: pil_resize.pil_bilinear(image, size))
+    assert cache.run("key", x) is None
+    assert torch.equal(cache.run("key", x), expected)
+    pil_resize._cached_pil_taps.cache_clear()  # simulate eviction by unrelated image sizes
+    assert all(t() is not None for t in tables)
+    assert torch.equal(cache.run("key", x.flip(-1)), pil_resize.pil_bilinear(x.flip(-1), size))
+    cache.release()
+    assert all(t() is None for t in tables)
 
 
 def test_replay_measurement_counts_only_executed_graphs():
