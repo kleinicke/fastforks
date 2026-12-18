@@ -40,10 +40,12 @@ from .net import (
     NUM,
     PROP,
     Backbone,
+    Block,
     CBAMBlock,
     CGState,
     OmniDCNet,
     PatchEmbed,
+    ResBlock,
     _cat,
     mono_size,
     quantile_normalise,
@@ -138,6 +140,26 @@ def _half_cnn(net: Backbone) -> None:
     for m in (net.gd_dec1, net.gd_dec0, net.cf_dec1, net.cf_dec0):
         pure_half(m)
     override(net.former.get_submodule("patch_embed1"), _patch_embed_float)
+
+
+def _fused_resblock(block: ResBlock, x: torch.Tensor) -> torch.Tensor:
+    """Folded ResNet stem. Accumulate in FP32 and round after the bias, residual and ReLU."""
+    residual = x if block.downsample is None else block.downsample(x)
+    a, b = block.conv1, block.conv2
+    padding = (1, 1)  # both ResBlock convolutions use padded 3 x 3 kernels
+    y = torch.cudnn_convolution_relu(x, a.weight, a.bias, a.stride, padding, a.dilation, a.groups)
+    return torch.cudnn_convolution_add_relu(y, b.weight, residual, 1.0, b.bias, b.stride, padding, b.dilation, b.groups)
+
+
+def _prepare_pvt(former: torch.nn.Module) -> None:
+    """Keep the PVT residuals in FP32 (up to 3e7) while running the normalized branches in FP16."""
+    for module in former.modules():
+        if isinstance(module, Block):
+            # Both branches follow FP32 LayerNorm. Adding their output to the FP32 stream promotes the sum.
+            pure_half(module.attn)
+            pure_half(module.mlp)
+        elif isinstance(module, ResBlock) and torch.backends.cudnn.is_available() and torch.backends.cudnn.enabled:
+            override(module, _fused_resblock)
 
 
 def _net(ctx: Context) -> OmniDCNet:
@@ -327,7 +349,7 @@ class GraphCG(_KernelCG):
 class Kernels(Runner):
     """dpt_fused kernels for Depth Anything V2 Large (fused-epilogue GEMMs, flash attention, NHWC fp16 DPT head).
 
-    The GRU step is the portable fp16 module, the RGB-D backbone as in the portable fp16 run (`_half_cnn`); the
+    The RGB-D backbone adds fused ResNet convolutions and half-precision PVT attention and MLPs. The
     conjugate-gradient solve is float32 replayed as CUDA graphs of 16 steps. The input resize for Depth Anything V2 is
     PyTorch's (bicubic, align_corners, as upstream), so the kernels' patch resize is the identity.
     """
@@ -354,6 +376,7 @@ class Kernels(Runner):
                 m.inplace = True
         pure_half(net.update_block)
         _half_cnn(net.backbone)
+        _prepare_pvt(net.backbone.former)
         self.net = net
         self.cg: GraphCG | None = None
         self._cg_seen: torch.Size | None = None
