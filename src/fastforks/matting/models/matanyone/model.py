@@ -21,7 +21,7 @@ import contextlib
 import itertools
 import math
 import weakref
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, TypeGuard, cast
 
 import torch
 import torch.nn.functional as F
@@ -390,6 +390,9 @@ def _canonical(x: torch.Tensor) -> torch.Tensor:
     return x
 
 
+_POOL_ELEMENTS = 1 << 21  # avoid an extra launch setup on small feature maps
+
+
 def _area(g: torch.Tensor, factor: int) -> torch.Tensor:
     """Upstream `downsample_groups(g, 1 / factor)` ('area'), as an average pool when `factor` divides the size.
 
@@ -398,25 +401,76 @@ def _area(g: torch.Tensor, factor: int) -> torch.Tensor:
     b, k = g.shape[:2]
     x = _canonical(g.flatten(0, 1))
     if x.shape[-2] % factor == 0 and x.shape[-1] % factor == 0:
-        x = F.avg_pool2d(x, factor)
+        if (
+            x.numel() >= _POOL_ELEMENTS
+            and x.is_cuda
+            and x.dtype == torch.float16
+            and x.is_contiguous(memory_format=torch.channels_last)
+            and x.shape[1] % 8 == 0
+            and x.data_ptr() % 16 == 0
+        ):
+            window = (factor, factor)
+            x = conv_ops.avgpool(x, window, window, (0, 0))
+        else:
+            x = F.avg_pool2d(x, factor)
     else:
         x = F.interpolate(x, scale_factor=1 / factor, mode="area")
     return x.view(b, k, *x.shape[1:])
 
 
-def _sensory_update(m: SensoryUpdater_fullscale, g: list[torch.Tensor], h: torch.Tensor) -> torch.Tensor:
+def _sensory_update(
+    m: SensoryUpdater_fullscale, g: list[torch.Tensor], h: torch.Tensor, logits: torch.Tensor | None = None
+) -> torch.Tensor:
     """Upstream `SensoryUpdater_fullscale.forward` with `_area` for the downsampling."""
+    fine = _area(g[4], 16)
+    if logits is not None:
+        # The convolution reads half precision under autocast. Pool with float accumulation,
+        # then join the small maps instead of expanding all 16 feature channels to float32.
+        fine = torch.cat((fine, _area(logits, 16)), dim=2)
     g = (
         m.g16_conv(g[0])
         + m.g8_conv(_area(g[1], 2))
         + m.g4_conv(_area(g[2], 4))
         + m.g2_conv(_area(g[3], 8))
-        + m.g1_conv(_area(g[4], 16))
+        + m.g1_conv(fine)
     )
     with torch.autocast(h.device.type, enabled=False):
         g, h = g.float(), h.float()
         values = m.transform(torch.cat([g, h], dim=2))
         return _recurrent_update(h, values)
+
+
+def _decode_one(  # noqa: PLR0913 - upstream's signature
+    m: MaskDecoder,
+    ms_image_feat: list[torch.Tensor],
+    memory_readout: torch.Tensor,
+    sensory: torch.Tensor,
+    *,
+    chunk_size: int = -1,
+    update_sensory: bool = True,
+    seg_pass: bool = False,
+    last_mask: torch.Tensor | None = None,
+    sigmoid_residual: bool = False,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Run the one-object CUDA decoder with separate feature and logit maps until pooling."""
+    if memory_readout.shape[1] != 1 or any(n % 16 for n in ms_image_feat[-1].shape[-2:]):
+        return MaskDecoder.forward(
+            m, ms_image_feat, memory_readout, sensory, chunk_size=chunk_size, update_sensory=update_sensory,
+            seg_pass=seg_pass, last_mask=last_mask, sigmoid_residual=sigmoid_residual,
+        )  # fmt: skip
+    f8, f4, f2, f1 = m.decoder_feat_proc(ms_image_feat[1:])
+    p8 = m.up_16_8(memory_readout, f8)
+    p4 = m.up_8_4(p8, f4)
+    p2 = m.up_4_2(p4, f2)
+    p1 = m.up_2_1(p2, f1)
+    with torch.autocast(p1.device.type, enabled=False):
+        head = m.pred_seg if seg_pass else m.pred_mat
+        logits = head(F.relu(p1.flatten(0, 1)).float())
+        if last_mask is not None:
+            logits = last_mask + ((torch.sigmoid(logits) - 0.5) * 2 if sigmoid_residual else logits)
+    if update_sensory:
+        sensory = m.sensory_update([memory_readout, p8, p4, p2, p1], sensory, logits[:, None])
+    return sensory, logits
 
 
 def _upsample_block(m: MaskUpsampleBlock, in_g: torch.Tensor, skip_f: torch.Tensor) -> torch.Tensor:
@@ -465,7 +519,7 @@ def _upsample_block(m: MaskUpsampleBlock, in_g: torch.Tensor, skip_f: torch.Tens
     return m.out_conv(g.view(b, k, *g.shape[-3:]), consume_input=True)
 
 
-def _fvm_ok(c: torch.nn.Module) -> bool:
+def _fvm_ok(c: torch.nn.Module) -> TypeGuard[torch.nn.Conv2d]:
     """Whether `fvm_conv`'s implicit-GEMM conv runs `c`: a dense undilated fp16 conv, channels in multiples of 8."""
     return (
         isinstance(c, torch.nn.Conv2d)
@@ -513,6 +567,8 @@ def _group_res_block(m: GroupResBlock, g: torch.Tensor, *, consume_input: bool =
     else:
         bias = m.__dict__.get("_ff_bias")
         if bias is None:
+            assert ds.bias is not None  # noqa: S101 - checked by _fvm_ok
+            assert c2.bias is not None  # noqa: S101 - checked by _fvm_ok
             bias = m.__dict__["_ff_bias"] = (ds.bias.float() + c2.bias.float()).half()
         residual = F.conv2d(x, ds.weight, bias)
     project_first = consume_input and not identity
@@ -607,6 +663,7 @@ class Kernels(Portable):
         _fold_batchnorms(self.net)
         if ctx.dtype == "float16":
             _half_autocast_weights(self.net)
+            override(self.net.mask_decoder, _decode_one)
             fvm_conv.load(ctx.device)
             for block in self.net.modules():
                 if isinstance(block, GroupResBlock):
