@@ -24,17 +24,19 @@ checks the outputs, locks and guards the device. Nothing is padded or cropped.
 from __future__ import annotations
 
 import abc
+import sys
 from typing import TYPE_CHECKING, ClassVar
 
 from fastforks._core import runner as core
 from fastforks._core.runner import Context, NoParams
+from fastforks.shared.cuda_graphs import GraphCache, graph_replay_allowed
 
 if TYPE_CHECKING:
     import torch
 
     from fastforks._core.runner import Forward
 
-__all__ = ["Context", "Forward", "NoParams", "Runner"]
+__all__ = ["Context", "Forward", "NoParams", "Runner", "TunableFeatures"]
 
 
 def __getattr__(name: str) -> object:
@@ -81,3 +83,49 @@ class Runner(core.Runner):
             `"last_hidden_state"` `[B, N, C]` (prefix tokens, then the patch grid row-major, final norm applied),
             `"pooler_output"` `[B, pooler_size or C]` and, if `layers`, `"hidden_states"` `[B, len(layers), N, C]`.
         """
+
+
+class TunableFeatures(Runner):
+    """Offer one resident image encoder shape for portable Linux CUDA calibration.
+
+    The graph output keeps references to any cached position tables. Other image sizes and
+    hidden-state calls can evict those tables from the encoder while the graph still reads them.
+    """
+
+    tune_portable_graphs = True
+    _feature_graph: GraphCache | None = None
+
+    @abc.abstractmethod
+    def _run(self, image: torch.Tensor, layers: tuple[int, ...], /) -> dict[str, torch.Tensor]:
+        """Run the encoder with the requested intermediate layers."""
+
+    def _capture_features(self, image: torch.Tensor) -> tuple[dict[str, torch.Tensor], object]:
+        return self._run(image, ()), None
+
+    def __call__(self, image: torch.Tensor, layers: tuple[int, ...]) -> dict[str, torch.Tensor]:
+        """Capture only the default final features on measured single-image calls."""
+        import torch  # noqa: PLC0415 - torch-free task import
+
+        if (
+            sys.platform == "linux"
+            and image.is_cuda
+            and not layers
+            and not torch.compiler.is_compiling()
+            and not getattr(self.ctx.params, "stream", False)
+            and image.shape[0] == 1
+            and image.numel() <= 3 * 1024**2
+            and graph_replay_allowed()
+        ):
+            if self._feature_graph is None:
+                self._feature_graph = GraphCache(self._capture_features, graphs=1)
+            key = (image.device, image.dtype, tuple(image.shape), image.stride())
+            out = self._feature_graph.run(key, image, post=lambda pair: {k: v.clone() for k, v in pair[0].items()})
+            if out is not None:
+                return out
+        return self._run(image, layers)
+
+    def release_graphs(self) -> None:
+        """Drop the captured activations and any pinned position tables."""
+        if self._feature_graph is not None:
+            self._feature_graph.release()
+            self._feature_graph = None

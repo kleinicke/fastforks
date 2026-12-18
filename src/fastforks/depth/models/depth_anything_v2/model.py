@@ -24,7 +24,7 @@ from fastforks._core.lazy import lazy
 from fastforks._core.netsize import check_network_size
 from fastforks._core.preprocess import mean_std
 from fastforks.depth._runner import Runner, scale
-from fastforks.shared.cuda_graphs import SmallShapeGraphs
+from fastforks.shared.cuda_graphs import SmallShapeGraphs, TunableImageStage
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -124,7 +124,7 @@ def _restore(d: torch.Tensor, size: Sequence[int]) -> torch.Tensor:
     return F.interpolate(d[:, None].float(), size, mode="bilinear", align_corners=True)[:, 0]
 
 
-class Portable(Runner):
+class Portable(TunableImageStage["torch.Tensor"], Runner):
     """Plain PyTorch with fused SDPA attention: float32, or on CUDA the network in fp16 (channels-last convs).
 
     The fp16 network has no autocast: weights are cast once, the 1-channel output conv runs in fp32 (depth precision).
@@ -147,8 +147,11 @@ class Portable(Runner):
         if self.half:
             pure_half(self.net, fp32=[self.net.depth_head.scratch.output_conv2[2]])
 
+    def _forward_crop(self, image: torch.Tensor) -> torch.Tensor:
+        return self.net(image)
+
     def _run(self, image: torch.Tensor) -> torch.Tensor:
-        return _scaled(self.ctx, _restore(self.net(_prepare(self.ctx, image)), image.shape[-2:]))
+        return _scaled(self.ctx, _restore(self._net(_prepare(self.ctx, image)), image.shape[-2:]))
 
     def __call__(self, image: torch.Tensor, intrinsics: torch.Tensor | None) -> dict[str, torch.Tensor]:  # noqa: ARG002 - unused
         """Relative inverse depth (metric depth for metric checkpoints) of a batch."""

@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, cast
 import torch
 
 from fastforks._core.errors import BackendUnavailableError, OptionsError
-from fastforks.features._runner import Forward, Runner
+from fastforks.features._runner import Forward, Runner, TunableFeatures
 from fastforks.kernels import torch_ln, vit_gemm
 from fastforks.kernels.dpt_fused import DEEP_K, DptFused
 from fastforks.kernels.fastbb import Flash64
@@ -112,7 +112,7 @@ def _outputs(last: torch.Tensor, hs: torch.Tensor | None) -> dict[str, torch.Ten
     return out
 
 
-class Portable(Runner):
+class Portable(TunableFeatures):
     """Plain PyTorch with SDPA attention: float32 (HF's maths), or fp16 weights / activations (stream scale 8)."""
 
     dtypes = ("float32", "float16")
@@ -134,9 +134,10 @@ class Portable(Runner):
         with _fp16_accumulate() if self.acc else contextlib.nullcontext():
             return _outputs(*self.net.run(x.half() if self.half else x, layers))
 
-    def __call__(self, image: torch.Tensor, layers: tuple[int, ...]) -> dict[str, torch.Tensor]:
-        """Features of a resized, normalised batch."""
-        return self._run(image, layers)
+    def _capture_features(self, image: torch.Tensor) -> tuple[dict[str, torch.Tensor], object]:
+        out = self._run(image, ())
+        h, w = image.shape[-2:]
+        return out, self.net.rope(h // PATCH, w // PATCH, self.ctx.torch_dtype, image.device)
 
     def module(self) -> torch.nn.Module:
         """The network: normalised `[B, 3, h, w]` (sides multiples of 16) -> `last_hidden_state` `[B, N, C]`."""

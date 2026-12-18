@@ -28,7 +28,7 @@ import torch
 from fastforks._core.errors import OptionsError
 from fastforks._core.half import cublas_gemms, fp16_accumulate, graph_sized
 from fastforks._optimize import optimize, transformer
-from fastforks.features._runner import Forward, Runner
+from fastforks.features._runner import Forward, Runner, TunableFeatures
 from fastforks.kernels import torch_ln
 from fastforks.shared.cuda_graphs import GraphCache
 
@@ -248,7 +248,7 @@ class _TimmFeatures(Runner):
         return Forward(self.net, fn)
 
 
-class Portable(_TimmFeatures):
+class Portable(_TimmFeatures, TunableFeatures):
     """Plain PyTorch through `fastforks._optimize` (SDPA attention, folded LayerScale): float32, or fp16 weights."""
 
     dtypes = ("float32", "float16")
@@ -259,9 +259,10 @@ class Portable(_TimmFeatures):
         if ctx.dtype == "float16" and ctx.device.type == "cuda" and ctx.params.fp16_accumulate:
             self.gemm = fp16_accumulate
 
-    def __call__(self, image: torch.Tensor, layers: tuple[int, ...]) -> dict[str, torch.Tensor]:
-        """Features of a resized, normalised batch."""
-        return self._run(image, layers)
+    def _capture_features(self, image: torch.Tensor) -> tuple[dict[str, torch.Tensor], object]:
+        used: list[tuple[Any, Any]] = []
+        last, pooled, _ = self._forward(image, (), used)
+        return {"last_hidden_state": last.float(), "pooler_output": pooled.float()}, used
 
 
 class Kernels(_TimmFeatures):

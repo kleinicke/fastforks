@@ -3,7 +3,7 @@ name = "BioCLIP"
 summary = "BioCLIP and BioCLIP 2 image towers (Imageomics): CLIP ViTs trained contrastively on the Tree of Life (images with their taxonomic names), for species-level features and zero-shot taxon classification; cls + patch tokens at any size, pooler_output = the post-LayerNorm cls token before the projection."
 tier = "stable"
 outputs = ["last_hidden_state", "pooler_output", "hidden_states"]
-uses = ["libnet", "mlx_wrap"]  # shared modules imported directly by this family
+uses = ["libnet"]  # shared modules imported directly by this family
 limitations = [
   "For zero-shot classification and text search, load the matching `bioclip-text` or `bioclip-2-text` retrieval variant. These feature variants expose the unprojected tokens.",
   "Set stream=True on CUDA to keep transformer blocks in pinned host RAM. The embeddings, pooling layer and output features stay on the GPU. Export and CUDA graph replay require resident weights.",

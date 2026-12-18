@@ -22,7 +22,7 @@ import torch.nn.functional as F
 from fastforks._core.checkpoint import load_strict
 from fastforks._core.errors import OptionsError
 from fastforks._core.patch import override
-from fastforks.features._runner import Forward, Runner
+from fastforks.features._runner import Forward, Runner, TunableFeatures
 from fastforks.kernels import dpt_fused, torch_ln, vit_gemm
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.shared.depth_anything_v2 import FastViT, vit_base, vit_giant2, vit_large, vit_small
@@ -126,7 +126,7 @@ def _block(blk: Any, x: torch.Tensor) -> torch.Tensor:  # noqa: ANN401 - vendore
     return torch.addcmul(x, o, blk.ls2.gamma) if torch.is_grad_enabled() else x.addcmul_(o, blk.ls2.gamma)
 
 
-class Portable(Runner):
+class Portable(TunableFeatures):
     """Plain PyTorch, functional blocks with SDPA attention: float32 or fp16 weights / activations (fp32 positions)."""
 
     dtypes = ("float32", "float16")
@@ -176,10 +176,6 @@ class Portable(Runner):
         if hs is not None:
             out["hidden_states"] = hs
         return out
-
-    def __call__(self, image: torch.Tensor, layers: tuple[int, ...]) -> dict[str, torch.Tensor]:
-        """Features of a resized, preprocessed batch."""
-        return self._run(image, layers)
 
     def module(self) -> torch.nn.Module:
         """The network: a preprocessed `[B, 3, h, w]` (sides multiples of 14) -> `last_hidden_state` `[B, N, C]`."""
