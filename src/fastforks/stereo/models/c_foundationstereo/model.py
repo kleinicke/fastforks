@@ -8,6 +8,7 @@ import torch
 
 from fastforks._core.checkpoint import config_globals
 from fastforks.shared import mlx_wrap
+from fastforks.shared.cuda_graphs import TunableStereoGraph
 from fastforks.shared.depth_anything_v2 import sdpa_attention
 from fastforks.stereo._runner import Forward, Runner
 
@@ -149,7 +150,7 @@ def build(ctx: Context) -> nn.Module:
     return net.eval()
 
 
-class Portable(Runner):
+class Portable(TunableStereoGraph, Runner):
     """Plain PyTorch: TAO's forward (its fp16 AMP on CUDA, pure fp16 on MPS), the disparity transformer chunked."""
 
     deterministic_cudnn = True
@@ -161,6 +162,9 @@ class Portable(Runner):
         """Build the network."""
         super().__init__(ctx)
         self.net = build(ctx).to(ctx.device)
+        if ctx.device.type == "cuda" and isinstance(self.net, FoundationStereo):
+            # Unlike the fast architecture, this network keeps its lookup taps outside the buffers.
+            self.net.dx = self.net.dx.to(ctx.device)
         # TAO's own AMP switch: fp16 autocast inside the network's AUTOCAST blocks, the GRU lookups in fp32
         cast("_Args", self.net.args)["mixed_precision"] = ctx.device.type == "cuda" and ctx.dtype == "float16"
         prepare_portable(self.net, channels_last=ctx.device.type == "cuda", mps=ctx.device.type == "mps")
@@ -172,7 +176,7 @@ class Portable(Runner):
     def _run(self, net: nn.Module, left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
         return net(left, right, iters=iters(self.ctx.params), test_mode=True)[:, 0].float()
 
-    def __call__(self, left: torch.Tensor, right: torch.Tensor) -> dict[str, torch.Tensor]:
+    def _forward_pair(self, left: torch.Tensor, right: torch.Tensor) -> dict[str, torch.Tensor]:
         """Disparity of a padded pair."""
         return {"disparity": self._run(self.net, left, right)}
 
@@ -181,7 +185,7 @@ class Portable(Runner):
         return Forward(self.net, self._run)
 
 
-class Kernels(Runner):
+class Kernels(TunableStereoGraph, Runner):
     """Our kernels (see `kernels/`)."""
 
     Params = Params
@@ -193,7 +197,7 @@ class Kernels(Runner):
 
         self._forward = KernelsForward(build(ctx), ctx.device)
 
-    def __call__(self, left: torch.Tensor, right: torch.Tensor) -> dict[str, torch.Tensor]:
+    def _forward_pair(self, left: torch.Tensor, right: torch.Tensor) -> dict[str, torch.Tensor]:
         """Disparity of a padded pair."""
         return {"disparity": self._forward(left, right, iters(self.ctx.params))}
 

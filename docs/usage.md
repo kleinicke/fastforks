@@ -822,6 +822,13 @@ FlowSeek, MegaFlow, MemFOF and SEA-RAFT kernels retain at most one pair graph. T
 1,048,576 pixels of network input per batch, accounting for padding and resizing. The other kernels
 keep their family-specific limits. Adjacent-frame batches retain their separate feature reuse path.
 
+For stereo, use `model.tune_cuda_graphs_for(left, right)` with a rectified tensor pair in the
+order used for prediction. C-FoundationStereo, FoundationStereo, DEFOM-Stereo, DLNR, MonSter,
+MonSter++ and RAFT-Stereo support this in both portable and kernels modes. MonSter and MonSter++
+replay only the encoder, keeping the scale fit specific to each prediction. DLNR still decides
+whether to refine each result independently. These paths keep at most one graph for a padded pair
+of up to 1,048,576 pixels per image at batch size one. Calibration times the complete model call.
+
 Table Transformer supports this check in portable mode. For example, call `model.tune_cuda_graphs(1169, 827)`
 on `tatr-detection` for repeated 1169-pixel-high pages supplied as contiguous CUDA uint8 RGB tensors of shape
 `[3, 1169, 827]`. The model keeps one network size at a time. Resizing and filtering detections stay eager.

@@ -7,6 +7,8 @@ on MonSter++'s network modules, with the group-wise correlation volume as one `i
 as the fork's `igev` kernel).
 """
 
+from collections.abc import Callable
+
 import torch
 from torch import nn
 
@@ -32,9 +34,11 @@ def _gwc_volume(left: torch.Tensor, right: torch.Tensor, maxdisp: int) -> torch.
     return out
 
 
-def forward_kernels(self: nn.Module, image1: torch.Tensor, image2: torch.Tensor, iters: int = 32) -> torch.Tensor:
+def forward_kernels(
+    self: nn.Module, image1: torch.Tensor, image2: torch.Tensor, iters: int = 32, *, encode: Callable | None = None
+) -> torch.Tensor:
     """MonSter++ test-mode forward with the kernels; returns the disparity [1, 1, H, W]."""
-    return monster.forward_kernels(self, image1, image2, iters, gwc_volume=_gwc_volume, name="MonSter++")
+    return monster.forward_kernels(self, image1, image2, iters, gwc_volume=_gwc_volume, name="MonSter++", encode=encode)
 
 
 def prepare_kernels(model: nn.Module, device: torch.device) -> None:

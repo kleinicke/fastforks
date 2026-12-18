@@ -251,6 +251,7 @@ def forward_kernels(
     *,
     gwc_volume: Callable[[torch.Tensor, torch.Tensor, int], torch.Tensor] = _gwc_volume,
     name: str = "MonSter",
+    encode: Callable | None = None,
 ) -> torch.Tensor:
     """Monster test-mode forward with the kernels (see the module docstring); returns the disparity [1, 1, H, W]."""
     if image1.shape[0] != 1:
@@ -260,7 +261,7 @@ def forward_kernels(
     im2 = 2 * (image2 / 255.0) - 1.0
     i1, i2 = _h16(im1), _h16(im2)
 
-    depth_mono, fml, fmr = self.infer_mono(i1, i2)
+    depth_mono, fml, fmr = (self.infer_mono if encode is None else encode)(i1, i2)
     size = (int(depth_mono.shape[-2] * 0.25), int(depth_mono.shape[-1] * 0.25))
     disp_mono_4x = F.interpolate(depth_mono.float(), size=size, mode="bilinear", align_corners=False)
     del depth_mono

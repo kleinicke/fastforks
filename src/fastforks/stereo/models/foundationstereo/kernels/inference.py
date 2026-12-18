@@ -39,6 +39,7 @@ from fastforks.shared.depth_anything_v2 import use_fast_vit
 
 from ..net.core import extractor, submodule, update
 from ..net.core.extractor import get_resize_keep_aspect_ratio
+from ..net.inference import normalize_image
 
 STRIP_MB = 192.0  # H-strip size of the full-resolution volume work (MB per 28-ch fp16 strip)
 _LIBS: dict = {}  # loaded kernel libraries ("fs", "cutlass"), set by prepare_kernels
@@ -431,12 +432,6 @@ def _strips(H: int, rows: tuple[int, int] | None) -> Iterator[tuple[int, int]]:
 
 def _rows_for(B: int, D: int, W: int, C: int = 28) -> int:
     return max(8, int(STRIP_MB * 2**20 // (B * C * D * W * 2)))
-
-
-def normalize_image(img: torch.Tensor) -> torch.Tensor:
-    mean = img.new_tensor([0.485, 0.456, 0.406]).view(1, 3, 1, 1)
-    std = img.new_tensor([0.229, 0.224, 0.225]).view(1, 3, 1, 1)
-    return ((img / 255.0 - mean) / std).contiguous()
 
 
 # ------------------------------------------------------------------------------------------------ features

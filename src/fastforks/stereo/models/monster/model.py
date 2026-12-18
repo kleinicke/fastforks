@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import types
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from fastforks.shared import mlx_wrap
+from fastforks.shared.cuda_graphs import TunablePairStage
 from fastforks.stereo._runner import Forward, IgevMetal, Runner
 
 from .net.geometry import FastGeoEncodingVolume
@@ -41,7 +42,18 @@ def _net(ctx: Context) -> Monster:
     return net.to(ctx.device)
 
 
-class Portable(Runner):
+class _Mono(TunablePairStage["tuple[torch.Tensor, list[torch.Tensor], list[torch.Tensor]]"], Runner):
+    """Only capture the encoder. Scale alignment selects valid pixels from each new prediction."""
+
+    net: torch.nn.Module
+
+    def _forward_pair(
+        self, left: torch.Tensor, right: torch.Tensor
+    ) -> tuple[torch.Tensor, list[torch.Tensor], list[torch.Tensor]]:
+        return cast("Monster", self.net).infer_mono(left, right)
+
+
+class Portable(_Mono):
     """Plain PyTorch: BatchNorm as fp32 affine, pure fp16 (CUDA) or fp32 weights, NHWC on CUDA, SDPA ViT attention."""
 
     deterministic_cudnn = True
@@ -60,14 +72,16 @@ class Portable(Runner):
 
     def __call__(self, left: torch.Tensor, right: torch.Tensor) -> dict[str, torch.Tensor]:
         """Disparity of a padded batch."""
-        return {"disparity": self._run(self.net, left, right)}
+        return {
+            "disparity": forward_fast(self.net, left, right, iters=self.ctx.params.iters, encode=self._run_pair)[:, 0]
+        }
 
     def module(self) -> torch.nn.Module:
         """The network; returns the disparity."""
         return Forward(self.net, self._run)
 
 
-class Kernels(Runner):
+class Kernels(_Mono):
     """Our kernels: fused GRUs / lookups, fp16-accumulate convolutions, fastbb ViT, fp16 NHWC."""
 
     Params = Params
@@ -83,7 +97,9 @@ class Kernels(Runner):
 
     def __call__(self, left: torch.Tensor, right: torch.Tensor) -> dict[str, torch.Tensor]:
         """Disparity of a padded pair."""
-        return {"disparity": self._forward(self.net, left, right, iters=self.ctx.params.iters)[:, 0]}
+        return {
+            "disparity": self._forward(self.net, left, right, iters=self.ctx.params.iters, encode=self._run_pair)[:, 0]
+        }
 
 
 class MetalKernels(IgevMetal, Portable):

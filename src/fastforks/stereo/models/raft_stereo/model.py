@@ -9,6 +9,7 @@ import torch
 
 from fastforks._core.checkpoint import check_fits
 from fastforks.shared import mlx_wrap
+from fastforks.shared.cuda_graphs import TunableStereoGraph
 from fastforks.stereo._runner import Forward, Runner
 
 from .net.raft_stereo import RAFTStereo
@@ -48,7 +49,7 @@ def _disparity(net: RAFTStereo, left: torch.Tensor, right: torch.Tensor, iters: 
     return -flow[:, 0]
 
 
-class Portable(Runner):
+class Portable(TunableStereoGraph, Runner):
     """Plain PyTorch: upstream network with a gather-based correlation lookup, folded BatchNorm, fp16 weights."""
 
     dtypes = ("float32", "float16")
@@ -66,7 +67,7 @@ class Portable(Runner):
         else:
             self.net.fold_batchnorm()
 
-    def __call__(self, left: torch.Tensor, right: torch.Tensor) -> dict[str, torch.Tensor]:
+    def _forward_pair(self, left: torch.Tensor, right: torch.Tensor) -> dict[str, torch.Tensor]:
         """Disparity of a padded batch."""
         return {"disparity": _disparity(self.net, left, right, self.ctx.params.iters)}
 
@@ -76,7 +77,7 @@ class Portable(Runner):
         return Forward(self.net, lambda net, left, right: _disparity(net, left, right, iters))
 
 
-class Kernels(Runner):
+class Kernels(TunableStereoGraph, Runner):
     """Our engine: fused kernels for scaling + padding, correlation, GRUs and convolutions (fp16)."""
 
     io = "raw"  # the `prep_image` kernel scales, pads and converts the layout in one pass
@@ -94,7 +95,7 @@ class Kernels(Runner):
         check_weights(sd, f"{ctx.variant.ref} checkpoint")  # the converter reads the tensors it needs by name
         self.engine = Engine(sd, d, raft.load(d), cutlass_conv.load(d), cudnn_hacc.load(d), ctx.params.iters)
 
-    def __call__(self, left: torch.Tensor, right: torch.Tensor) -> dict[str, torch.Tensor]:
+    def _forward_pair(self, left: torch.Tensor, right: torch.Tensor) -> dict[str, torch.Tensor]:
         """Disparity of one `[1, 3, H, W]` pair in `[0, 1]`."""
         return {"disparity": self.engine(left, right)[None]}
 

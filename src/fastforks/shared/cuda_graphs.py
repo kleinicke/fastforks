@@ -645,7 +645,7 @@ class TunableImageGraph(abc.ABC):
             self._graphs.release()
 
 
-class TunablePairGraph(abc.ABC):
+class TunablePairStage(abc.ABC, Generic[_Output]):
     """Offer a fixed pair of padded images for local Linux CUDA graph calibration.
 
     Size the guard on the actual network inputs after any upscaling. Keep one shape and leave
@@ -653,16 +653,16 @@ class TunablePairGraph(abc.ABC):
     """
 
     tune_portable_graphs = True
-    _pair_graphs: SmallShapeGraphs[dict[str, torch.Tensor]] | None = None
+    _pair_graphs: SmallShapeGraphs[_Output] | None = None
 
     def _pair_pixels(self, image1: torch.Tensor, _image2: torch.Tensor, /) -> int:
         return image1.shape[0] * image1.shape[-2] * image1.shape[-1]
 
     @abc.abstractmethod
-    def _forward_pair(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
+    def _forward_pair(self, image1: torch.Tensor, image2: torch.Tensor, /) -> _Output:
         """Run the stateless network on a padded pair."""
 
-    def __call__(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
+    def _run_pair(self, image1: torch.Tensor, image2: torch.Tensor) -> _Output:
         """Run the pair with optional replay."""
         if sys.platform != "linux" or torch.compiler.is_compiling() or not image1.is_cuda:
             return self._forward_pair(image1, image2)
@@ -678,6 +678,22 @@ class TunablePairGraph(abc.ABC):
         """Release the pair graph and its private device memory."""
         if self._pair_graphs is not None:
             self._pair_graphs.release()
+
+
+class TunablePairGraph(TunablePairStage["dict[str, torch.Tensor]"]):
+    """Preserve optical flow runner argument names on the shared pair path."""
+
+    def __call__(self, image1: torch.Tensor, image2: torch.Tensor) -> dict[str, torch.Tensor]:
+        """Run an independent pair with optional replay."""
+        return self._run_pair(image1, image2)
+
+
+class TunableStereoGraph(TunablePairStage["dict[str, torch.Tensor]"]):
+    """Preserve stereo runner argument names on the shared pair path."""
+
+    def __call__(self, left: torch.Tensor, right: torch.Tensor) -> dict[str, torch.Tensor]:
+        """Run an ordered stereo pair with optional replay."""
+        return self._run_pair(left, right)
 
 
 @functools.cache

@@ -11,6 +11,7 @@ import torch
 
 from fastforks._core.checkpoint import Inert, latin1_encode, load_strict, numeric_scalar
 from fastforks.shared import mlx_wrap
+from fastforks.shared.cuda_graphs import TunableStereoGraph
 from fastforks.stereo._runner import Forward, Runner
 
 from .net.core.foundation_stereo import FoundationStereo
@@ -82,6 +83,9 @@ def _net(ctx: Context, *, assign: bool = False) -> FoundationStereo:
     else:
         net.load_state_dict(state)
     del state
+    if ctx.device.type == "cuda":
+        position = cast("CostVolumeDisparityAttention", net.cost_agg.atts["4"]).pos_embed0
+        position.pe = position.pe.to(ctx.device)
     return net.eval().to(ctx.device)
 
 
@@ -95,7 +99,7 @@ def _assign(ctx: Context) -> bool:
     )
 
 
-class Portable(Runner):
+class Portable(TunableStereoGraph, Runner):
     """Plain PyTorch: folded BatchNorm, pure fp16 (CUDA, MPS) or fp32 weights, NHWC on CUDA, strip-wise cost volume."""
 
     deterministic_cudnn = True
@@ -113,7 +117,7 @@ class Portable(Runner):
     def _run(self, net: FoundationStereo, left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
         return forward_fast(net, left, right, iters=self.ctx.params.iters)[:, 0]
 
-    def __call__(self, left: torch.Tensor, right: torch.Tensor) -> dict[str, torch.Tensor]:
+    def _forward_pair(self, left: torch.Tensor, right: torch.Tensor) -> dict[str, torch.Tensor]:
         """Disparity of a padded pair."""
         return {"disparity": self._run(self.net, left, right)}
 
@@ -143,7 +147,7 @@ class MetalKernels(Portable):
         return forward_fast(net, left, right, iters=self.ctx.params.iters, geo_type=self.geo)[:, 0]
 
 
-class Kernels(Runner):
+class Kernels(TunableStereoGraph, Runner):
     """Our kernels: fused geometry lookup / GRU / epilogues, CUTLASS 3-D convolutions, fp16-accumulate convolutions."""
 
     Params = Params
@@ -157,7 +161,7 @@ class Kernels(Runner):
         prepare_kernels(self.net, ctx.device)
         self._forward = forward_kernels
 
-    def __call__(self, left: torch.Tensor, right: torch.Tensor) -> dict[str, torch.Tensor]:
+    def _forward_pair(self, left: torch.Tensor, right: torch.Tensor) -> dict[str, torch.Tensor]:
         """Disparity of a padded pair."""
         return {"disparity": self._forward(self.net, left, right, iters=self.ctx.params.iters)[:, 0]}
 
