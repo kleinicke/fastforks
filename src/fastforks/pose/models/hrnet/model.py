@@ -26,7 +26,7 @@ import torch
 from fastforks._core.checkpoint import NUMPY_ARRAYS, Inert, latin1_encode, numeric_scalar
 from fastforks._optimize import optimize
 from fastforks.kernels import pose_warp
-from fastforks.pose._runner import BUCKETS, Forward, TopDown, direct_capture, in_buckets
+from fastforks.pose._runner import BUCKETS, Forward, TunableTopDown, direct_capture, in_buckets
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.shared.topdown import FLIP, MEAN, STD, crop, crop_boxes
@@ -56,7 +56,7 @@ def decode(hm: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
     return (torch.cat([x + dx * REFINE, y + dy * REFINE], -1)) * STRIDE, score[..., 0]
 
 
-class Portable(TopDown):
+class Portable(TunableTopDown):
     """Plain PyTorch: crops on the device, float16 network on CUDA, float32 decode."""
 
     dtypes = ("float32", "float16")
@@ -103,9 +103,12 @@ class Portable(TopDown):
         """Crops in 0..255 at the network size (`crop`: the runner's crop operator)."""
         return self.crop(image, centre, size, self.ctx.params.height, self.ctx.params.width)
 
+    def _forward_crop(self, crops: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        return decode(self.heatmaps(crops))
+
     def people(self, crops: torch.Tensor, centre: torch.Tensor, size: torch.Tensor) -> dict[str, torch.Tensor]:
         """Heatmap decoding, mapped back to the input."""
-        coords, score = decode(self.heatmaps(crops))
+        coords, score = self._net(crops)
         kp = coords * (size / self.net_size)[:, None] + (centre - size * 0.5)[:, None]
         return {"keypoints": kp, "keypoint_scores": score, "scores": score.mean(1)}
 

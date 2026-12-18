@@ -28,7 +28,7 @@ from fastforks._core.half import fp16_accumulate
 from fastforks._core.patch import override
 from fastforks._optimize import conv_ops, ops, optimize
 from fastforks.kernels import pose_warp
-from fastforks.pose._runner import BUCKETS, Forward, Runner, TopDown, direct_capture, in_buckets
+from fastforks.pose._runner import BUCKETS, Forward, Runner, TunableTopDown, direct_capture, in_buckets
 from fastforks.shared import mlx_wrap, padded_conv, precise_conv
 from fastforks.shared.cspnext import Attention, fold_bn
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
@@ -48,7 +48,7 @@ def decode(sx: torch.Tensor, sy: torch.Tensor) -> tuple[torch.Tensor, torch.Tens
     return torch.stack([ix, iy], -1).float() / SPLIT, torch.minimum(vx, vy)
 
 
-class Portable(TopDown):
+class Portable(TunableTopDown):
     """Plain PyTorch: crops on the device, float16 network on CUDA, float32 decode."""
 
     dtypes = ("float32", "float16")
@@ -95,9 +95,12 @@ class Portable(TopDown):
         """Crops in 0..255 at the network size."""
         return crop(image, centre, size, self.ctx.params.height, self.ctx.params.width)
 
+    def _forward_crop(self, crops: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        return decode(*self.logits(crops))
+
     def people(self, crops: torch.Tensor, centre: torch.Tensor, size: torch.Tensor) -> dict[str, torch.Tensor]:
         """SimCC decoding, mapped back to the input."""
-        coords, score = decode(*self.logits(crops))
+        coords, score = self._net(crops)
         kp = coords * (size / self.net_size)[:, None] + (centre - size * 0.5)[:, None]
         return {"keypoints": kp, "keypoint_scores": score, "scores": score.mean(1)}
 

@@ -32,7 +32,7 @@ from fastforks._core.half import cublas_gemms, fp16_accumulate
 from fastforks._core.patch import override
 from fastforks._core.preprocess import IMAGENET_MEAN, IMAGENET_STD
 from fastforks._core.sampling import grid_sample
-from fastforks.pose._runner import BUCKETS, Forward, Runner, TopDown, direct_capture, in_buckets
+from fastforks.pose._runner import BUCKETS, Forward, Runner, TunableTopDown, direct_capture, in_buckets
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 from fastforks.shared.host_blocks import StreamedModuleList
@@ -124,7 +124,7 @@ def decode(hm: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
     return coords, score
 
 
-class Portable(TopDown):
+class Portable(TunableTopDown):
     """Plain PyTorch: crops on the device, float16 network on CUDA, float32 decode."""
 
     dtypes = ("float32", "float16")
@@ -177,11 +177,13 @@ class Portable(TopDown):
         """Crops in [0, 1] at the network size."""
         return crop(image, centre, size, self.ctx.params.height, self.ctx.params.width)
 
+    def _forward_crop(self, crops: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        return decode(self.heatmaps(crops))
+
     def people(self, crops: torch.Tensor, centre: torch.Tensor, size: torch.Tensor) -> dict[str, torch.Tensor]:
         """DARK heatmap decoding, mapped back to the input."""
-        hm = self.heatmaps(crops)
-        coords, score = decode(hm)
-        h, w = hm.shape[-2:]
+        coords, score = self._forward_crop(crops) if self.ctx.params.stream else self._net(crops)
+        h, w = self.ctx.params.height // UPSAMPLE_OUT, self.ctx.params.width // UPSAMPLE_OUT
         scale = torch.stack([size[:, 0] / (w - 1), size[:, 1] / (h - 1)], 1)  # no host copy
         kp = coords * scale[:, None] + (centre - size * 0.5)[:, None]
         return {"keypoints": kp, "keypoint_scores": score, "scores": score.mean(1)}

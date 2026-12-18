@@ -36,6 +36,7 @@ import numpy as np
 from fastforks._core import runner as core
 from fastforks._core.lazy import lazy
 from fastforks._core.runner import Context, NoParams
+from fastforks.shared.cuda_graphs import TunableImageStage
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -57,6 +58,7 @@ __all__ = [
     "Pose3DRunner",
     "Runner",
     "TopDown",
+    "TunableTopDown",
     "direct_capture",
     "in_buckets",
     "in_buckets_host",
@@ -226,6 +228,19 @@ class TopDown(Runner):
         crops = torch.cat([self.crops(images[i : i + 1], c, s) for i, c, s in parts])
         out = {k: v.split(counts) for k, v in self.people(crops, centre, size).items()}
         return [{k: v[i] for k, v in out.items()} for i in range(len(counts))]
+
+
+class TunableTopDown(TunableImageStage[tuple["torch.Tensor", "torch.Tensor"]], TopDown):
+    """Offer the portable crop network and decoder for local Linux CUDA calibration.
+
+    Keep the exact crop count. Padding to a larger batch can change the heatmap or SimCC peak.
+    Boxes, crop sampling and mapping back to image coordinates stay outside the graph.
+    """
+
+    def __init__(self, ctx: Context) -> None:
+        """Bound the single retained graph to a regular batch of crops."""
+        super().__init__(ctx)
+        self._max_graph_pixels = PEOPLE * ctx.params.height * ctx.params.width
 
 
 class HostTopDown(TopDown):

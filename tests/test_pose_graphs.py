@@ -1,4 +1,4 @@
-"""Kernels CUDA runners of the top-down pose families (ViTPose, RTMPose, HRNet) away from the golden's single call.
+"""CUDA runners of the top-down pose families (ViTPose, RTMPose, HRNet) away from the golden's single call.
 
 A graph capture that fails marks its shape eager without a word (`GraphCache._failed`), and the goldens make one call
 with two people and the default options, so they cannot see: whether the graph is really captured and replayed with
@@ -12,6 +12,7 @@ within the family's golden.toml tolerance (mean and 99th percentile, px).
 from __future__ import annotations
 
 import os
+import sys
 import tomllib
 from pathlib import Path
 from typing import Any
@@ -23,6 +24,7 @@ import torch
 from fastforks import pose
 from fastforks._core.errors import WeightsError
 from fastforks.pose._runner import BUCKETS
+from fastforks.shared.cuda_graphs import count_replays, graph_request
 
 REFS = ["vitpose-base-simple@1", "vitpose-plus-small@1", "rtmpose-t@1", "hrnet-w32@1"]  # ViTPose x 2, ++, SimCC, MSRA
 BOXES = torch.tensor([[10.0, 5.0, 200.0, 300.0], [150.0, 40.0, 330.0, 290.0], [0.0, 0.0, 320.0, 320.0]])
@@ -178,3 +180,28 @@ def test_flip_test_matches_portable(ref: str) -> None:
     assert cache is not None
     assert len(cache.graphs) == 1, f"no graph captured (failed: {list(cache._failed)})"
     model.release_graphs()
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="local portable replay calibration is Linux-only")
+@pytest.mark.parametrize("ref", REFS)
+@torch.inference_mode()
+def test_portable_replay_keeps_exact_crop_count_and_fresh_boxes(ref: str) -> None:
+    model = _load(ref, mode="portable")
+    runner = model._runner
+    generator = torch.Generator("cuda").manual_seed(7)
+    image = torch.rand(1, 3, 320, 336, device="cuda", generator=generator)
+    boxes = BOXES.cuda()
+    requests = [(image, boxes), (image.flip(-1), boxes.flip(0) + 1)]
+    with graph_request(allow_replay=False):
+        expected = [runner(*args) for args in requests]
+    assert runner._graphs is None
+    with count_replays() as replays:
+        for i in range(5):
+            with graph_request(allow_replay=True):
+                result = runner(*requests[i % 2])
+            for name, value in expected[i % 2].items():
+                assert torch.equal(result[name], value)
+        assert replays[0] > 0
+    assert len(runner._graphs.cache.graphs) == 1
+    model.release_graphs()
+    assert runner._graphs is None
