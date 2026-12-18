@@ -27,6 +27,7 @@ from fastforks._core.upload import to_device
 from fastforks.edges._runner import Forward, Runner, safe_step, to_detect, to_detect_cuda, to_input
 from fastforks.kernels import cv_resample, edge_components
 from fastforks.shared import mlx_wrap
+from fastforks.shared.cuda_graphs import TunableImageStage
 from fastforks.shared.quantile import kth_smallest
 from fastforks.shared.teed import TED, edge_map
 from fastforks.shared.teed.fused import FusedTED
@@ -172,10 +173,11 @@ def _fuse_heads(
     return (smish_fn if act is _activation else act)(second.add_(first).sum(1, keepdim=True))
 
 
-class Portable(Runner):
+class Portable(TunableImageStage[torch.Tensor], Runner):
     """Upstream's network in plain PyTorch, float32 or float16 (NCHW); the line art in float32."""
 
     fused_components = False
+    _max_graph_pixels = 3 * 1024**2  # default 1280-pixel short side at 16:9
     Params = Params
     dtypes = ("float32", "float16")
 
@@ -193,10 +195,16 @@ class Portable(Runner):
             # 5-7 % faster from 512 px to 4K, same memory (1080p kernels 35.4 -> 33.1 ms, RTX 5060 Ti, Windows)
             self.net.to(memory_format=torch.channels_last)
 
+    def _detect(self, image: torch.Tensor, resolution: int) -> torch.Tensor:
+        return to_detect(image, resolution)
+
     def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         """AnyLine map `[B, H, W]` of `[B, 3, H, W]` RGB in `[0, 1]`."""
-        x = to_detect(image, self.ctx.params.short_side)
-        return {"edges": to_input(anyline(self.net(x.to(self.dtype)), x, fused=self.fused_components), image)}
+        x = self._detect(image, self.ctx.params.short_side)
+        return {"edges": to_input(self._net(x), image)}
+
+    def _forward_crop(self, x: torch.Tensor) -> torch.Tensor:
+        return anyline(self.net(x.to(self.dtype)), x, fused=self.fused_components)
 
     def module(self) -> torch.nn.Module:
         """The network with its pre- and post-processing: `[B, 3, H, W]` in `[0, 1]` -> edges `[B, H, W]`."""
@@ -219,17 +227,18 @@ class Kernels(Portable):
             FusedTED(self.net, ctx.device) if ctx.device.type == "cuda" and self.dtype == torch.float16 else None
         )
 
-    def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
-        """`Portable.__call__` with the CUDA detector input and the fused network."""
+    def _detect(self, image: torch.Tensor, resolution: int) -> torch.Tensor:
+        return (to_detect_cuda if self.fused is not None else to_detect)(image, resolution)
+
+    def _forward_crop(self, x: torch.Tensor) -> torch.Tensor:
         if self.fused is None:
-            return super().__call__(image)
-        x = to_detect_cuda(image, self.ctx.params.short_side)
+            return super()._forward_crop(x)
         if x.shape[-2] % 4 or x.shape[-1] % 4:  # the fused head needs sides multiples of 4
             base = safe_step(edge_map(self.net(x.to(self.dtype).contiguous(memory_format=torch.channels_last))), 2)
         else:
             base = self.fused(x, 2)
         top = line_art(x, fused=True)
-        return {"edges": to_input(torch.where(top > 0, 1 - (1 - top) * (1 - base), base), image)}
+        return torch.where(top > 0, 1 - (1 - top) * (1 - base), base)
 
 
 RUNNERS = {"portable": Portable, "kernels": Kernels}

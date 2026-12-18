@@ -628,6 +628,7 @@ class TunableImageStage(abc.ABC, Generic[_Output]):
     decisions and output formatting outside this stage. Only one graph is retained per instance.
     """
 
+    _max_graph_pixels = 1024**2
     tune_portable_graphs = True
     _graphs: SmallShapeGraphs[_Output] | None = None
 
@@ -640,7 +641,11 @@ class TunableImageStage(abc.ABC, Generic[_Output]):
 
     def _make_graphs(self) -> SmallShapeGraphs[_Output]:
         return SmallShapeGraphs(
-            self._forward_crop, pixels=1024**2, one_shape=True, capture_warmup=False, size=self._stage_pixels
+            self._forward_crop,
+            pixels=self._max_graph_pixels,
+            one_shape=True,
+            capture_warmup=False,
+            size=self._stage_pixels,
         )
 
     def _net(self, x: torch.Tensor) -> _Output:

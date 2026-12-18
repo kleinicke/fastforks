@@ -20,15 +20,18 @@ import torch.nn.functional as F
 from fastforks._optimize import conv_ops
 from fastforks.edges._runner import Forward, Runner, safe_step, to_detect, to_detect_cuda, to_input
 from fastforks.shared import mlx_wrap
+from fastforks.shared.cuda_graphs import TunableImageStage
 
 from .net import ControlNetHED_Apache2
 from .params import Params
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from fastforks.edges._runner import Context
 
 
-class Portable(Runner):
+class Portable(TunableImageStage[torch.Tensor], Runner):
     """Upstream's network in plain PyTorch, float32 or float16 (channels-last on CUDA)."""
 
     Params = Params
@@ -49,6 +52,10 @@ class Portable(Runner):
     def __call__(self, image: torch.Tensor) -> dict[str, torch.Tensor]:
         """Soft edge map `[B, H, W]` of `[B, 3, H, W]` RGB in `[0, 1]`."""
         x = self._detect(image, self.ctx.params.short_side)
+        return {"edges": to_input(self._net(x), image)}
+
+    def _forward_crop(self, x: torch.Tensor) -> torch.Tensor:
+
         size = x.shape[-2:]
         sides = self._sides(x)
         acc = sides[0][:, 0].float()
@@ -57,9 +64,9 @@ class Portable(Runner):
         edge = torch.sigmoid(acc / len(sides))
         if self.ctx.params.safe:
             edge = safe_step(edge)
-        return {"edges": to_input(edge, image)}
+        return edge
 
-    def _sides(self, x: torch.Tensor) -> tuple[torch.Tensor, ...]:
+    def _sides(self, x: torch.Tensor) -> Sequence[torch.Tensor]:
         """The five side outputs `[B, 1, h, w]` (h, w halved per block) of the detect-size levels `x`."""
         if self.cl:
             x = x.contiguous(memory_format=torch.channels_last)
@@ -113,7 +120,7 @@ class Kernels(Portable):
         with torch.no_grad():
             self.fast = _Net(self.net) if self.dtype == torch.float16 and self.cl else None
 
-    def _sides(self, x: torch.Tensor) -> list[torch.Tensor]:
+    def _sides(self, x: torch.Tensor) -> Sequence[torch.Tensor]:
         """`Portable._sides`, on `fvm_conv` for fp16 CUDA."""
         return super()._sides(x) if self.fast is None else self.fast(x)
 

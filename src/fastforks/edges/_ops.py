@@ -6,6 +6,8 @@ this module.
 
 from __future__ import annotations
 
+import math
+
 import torch
 import torch.nn.functional as F
 
@@ -13,7 +15,7 @@ from fastforks.edges._runner import detect_size
 from fastforks.kernels import cv_resample
 from fastforks.shared.cv2_resize import cv2_resize
 
-__all__ = ["safe_step", "to_detect", "to_detect_cuda", "to_input"]
+__all__ = ["safe_step", "to_detect", "to_detect_cuda", "to_detect_exact_cuda", "to_input"]
 
 
 def to_detect(image: torch.Tensor, resolution: int) -> torch.Tensor:
@@ -37,6 +39,28 @@ def to_detect_cuda(image: torch.Tensor, resolution: int) -> torch.Tensor:
     if size == (h, w):
         return levels
     return cv_resample.resize(levels, *size, "cubic" if resolution > min(h, w) else "area")
+
+
+def _exact_area_levels(h: int, w: int, oh: int, ow: int) -> bool:
+    """When the fused tap order cannot change rounding of integer input levels."""
+    # At most four positive taps per axis. The exact weighted sum is an integer
+    # divided by d. Odd d keeps it at least 1/(2*d) away from any rounding tie.
+    # Up to ten float32 roundings along a tap path (two coefficients, two
+    # products, six additions) give < 0.00016 absolute error at level 255.
+    denominator = (h // math.gcd(h, oh)) * (w // math.gcd(w, ow))
+    return oh <= h <= 3 * oh and ow <= w <= 3 * ow and denominator % 2 == 1 and denominator < 2048  # noqa: PLR2004
+
+
+def to_detect_exact_cuda(image: torch.Tensor, resolution: int) -> torch.Tensor:
+    """Accelerate shrinking while preserving the original PyTorch area reduction at possible half ties."""
+    h, w = image.shape[-2:]
+    if not image.is_cuda or resolution >= min(h, w) or not image.is_contiguous():
+        return to_detect(image, resolution)
+    oh, ow = detect_size(h, w, resolution)
+    levels = cv_resample.image_levels(image)
+    if _exact_area_levels(h, w, oh, ow):
+        return cv_resample.resize(levels, oh, ow, "area")
+    return cv2_resize(levels, oh, ow, "area")
 
 
 def safe_step(x: torch.Tensor, step: int = 2) -> torch.Tensor:
