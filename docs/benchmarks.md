@@ -3014,11 +3014,11 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | gmflow-scale2-things | 1080x1920 | 887 ms | 765 ms | 425 ms | 390 ms | 46.7 s | 113 s | 2838 / 3652 | 10865 / 10904 | 1249 / 1426 | 7078 / 7078 |
 | gmflow-scale2-things | 384x1248 | 109 ms | – | 212 ms, fp32 engine (standalone feature CNN, eager transformer and flow update) | – | – | 13.6 s | 501 / 1020 | – | – | 1616 / 2560 |
 | megaflow | 1080x1920 | 1022 ms | 917 ms | 677 ms | 610 ms | 102 s | 214 s | 2633 / 3050 | 2611 / 2886 | 2642 / 2726 | 9265 / 9300 |
-| memflow | 1080x1920 | 963 ms | 1642 ms | fails: unsupported: TensorRT 11 build at 1080x1920 needs a 20 GB Myelin buffer for the all-pairs correlation / attention (> 16 GB of this GPU) | 504 ms | 78.9 s | – | 5988 / 6254 | 6813 / 6946 | 1779 / 2324 | – |
+| memflow | 1080x1920 | 963 ms | 1642 ms | 780 ms | 504 ms | 78.9 s | 264 s | 5988 / 6254 | 6813 / 6946 | 1779 / 2324 | 12698 / 12698 |
 | memflow | 384x1248 | 143 ms | – | 178 ms, fp32 engine (full fixed-shape flow network, standalone trace export and build) | – | – | 99.3 s | 487 / 560 | – | – | 1171 / 1176 |
-| memflow-kitti | 1080x1920 | 964 ms | 1644 ms | fails: unsupported: TensorRT 11 build at 1080x1920 needs a 20 GB Myelin buffer for the all-pairs correlation / attention (> 16 GB of this GPU) | 504 ms | 72.6 s | – | 5988 / 6254 | 6813 / 6946 | 1779 / 2324 | – |
+| memflow-kitti | 1080x1920 | 964 ms | 1644 ms | 780 ms | 504 ms | 72.6 s | 265 s | 5988 / 6254 | 6813 / 6946 | 1779 / 2324 | 12698 / 12698 |
 | memflow-kitti | 384x1248 | 142 ms | – | 135 ms (full fixed-shape flow network, standalone engine build) | – | – | 330 s | 488 / 544 | – | – | 859 / 864 |
-| memflow-sintel | 1080x1920 | 964 ms | 1640 ms | fails: unsupported: TensorRT 11 build at 1080x1920 needs a 20 GB Myelin buffer for the all-pairs correlation / attention (> 16 GB of this GPU) | 504 ms | 76.0 s | – | 5988 / 6254 | 6813 / 6946 | 1779 / 2324 | – |
+| memflow-sintel | 1080x1920 | 964 ms | 1640 ms | 780 ms | 504 ms | 76.0 s | 266 s | 5988 / 6254 | 6813 / 6946 | 1779 / 2324 | 12698 / 12698 |
 | memflow-sintel | 384x1248 | 143 ms | – | 137 ms (full fixed-shape flow network, standalone trace export and build) | – | – | 140 s | 487 / 560 | – | – | 887 / 892 |
 | memfof | 1080x1920 | 365 ms | 291 ms | 160 ms | 217 ms | 50.5 s | 110 s | 1569 / 1988 | 2452 / 2666 | 755 / 992 | 2070 / 2132 |
 | memfof-kitti | 375x1242 | 322 ms | 258 ms | fails: unsupported: engine build needs more than the 16 GB of this GPU (CUDA OOM in the builder) | 195 ms | 48.7 s | – | 1336 / 1762 | 2041 / 2226 | 655 / 844 | – |
@@ -3032,13 +3032,13 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | neuflow-v2 | 1080x1920 | 72.0 ms | 91.4 ms | 65.0 ms | 56.9 ms | 28.5 s | 104 s | 2327 / 2398 | 4529 / 4558 | 491 / 678 | 8710 / 8748 |
 | neuflow-v2-sintel | 1080x1920 | 71.3 ms | 91.4 ms | 64.9 ms | 56.5 ms | 28.5 s | 102 s | 2366 / 2398 | 4529 / 4558 | 491 / 678 | 8710 / 8748 |
 | neuflow-v2-things | 1080x1920 | 71.4 ms | 91.5 ms | 65.0 ms | 56.8 ms | 28.8 s | 104 s | 2366 / 2398 | 4529 / 4558 | 491 / 678 | 8710 / 8748 |
-| raft-large | 1080x1920 | 285 ms | 195 ms | fails: unsupported: TensorRT 11 build at 1080x1920 needs a 20 GB Myelin buffer for the all-pairs correlation / attention (> 16 GB of this GPU) | 63.5 ms | 41.3 s | – | 5723 / 6030 | 5886 / 5924 | 330 / 402 | – |
+| raft-large | 1080x1920 | 285 ms | 195 ms | 155 ms | 63.5 ms | 41.3 s | 149 s | 5723 / 6030 | 5886 / 5924 | 330 / 402 | 12672 / 12672 |
 | raft-large | 384x1248 | 46.3 ms | – | 58.9 ms, fp32 engine | – | – | 147 s | 423 / 506 | – | – | 873 / 918 |
-| raft-large-kitti | 1080x1920 | 285 ms | 195 ms | fails: unsupported: TensorRT 11 build at 1080x1920 needs a 20 GB Myelin buffer for the all-pairs correlation / attention (> 16 GB of this GPU) | 63.2 ms | 39.3 s | – | 5723 / 6030 | 5886 / 5924 | 330 / 402 | – |
+| raft-large-kitti | 1080x1920 | 285 ms | 195 ms | 155 ms | 63.2 ms | 39.3 s | 150 s | 5723 / 6030 | 5886 / 5924 | 330 / 402 | 12672 / 12672 |
 | raft-large-kitti | 384x1248 | 46.2 ms | – | 19.8 ms | – | – | 173 s | 423 / 506 | – | – | 845 / 856 |
-| raft-large-things | 1080x1920 | 285 ms | 195 ms | fails: unsupported: TensorRT 11 build at 1080x1920 needs a 20 GB Myelin buffer for the all-pairs correlation / attention (> 16 GB of this GPU) | 63.4 ms | 39.4 s | – | 5723 / 6030 | 5886 / 5924 | 330 / 402 | – |
+| raft-large-things | 1080x1920 | 285 ms | 195 ms | 156 ms | 63.4 ms | 39.4 s | 152 s | 5723 / 6030 | 5886 / 5924 | 330 / 402 | 12672 / 12672 |
 | raft-large-things | 384x1248 | 46.2 ms | – | 59.0 ms, fp32 engine | – | – | 161 s | 423 / 506 | – | – | 873 / 918 |
-| raft-small | 1080x1920 | 140 ms | 110 ms | fails: unsupported: engine build needs more than the 16 GB of this GPU at 1080x1920 (CUDA OOM in the builder) | 36.5 ms | 37.0 s | – | 5603 / 5908 | 5704 / 5728 | 208 / 220 | – |
+| raft-small | 1080x1920 | 140 ms | 110 ms | 98.1 ms | 36.5 ms | 37.0 s | 122 s | 5603 / 5908 | 5704 / 5728 | 208 / 220 | 12416 / 12416 |
 | raft-small | 384x1248 | 24.4 ms | – | 20.7 ms, fp32 engine | – | – | 178 s | 385 / 434 | – | – | 803 / 820 |
 | recover-cx | 1080x1920 | 103 ms | 89.9 ms | 47.5 ms | 52.4 ms | 13.9 s | 41.6 s | 738 / 1012 | 504 / 572 | 566 / 718 | 603 / 632 |
 | recover-mn | 1080x1920 | 44.4 ms | 32.2 ms | 21.2 ms | 22.5 ms | 14.4 s | 56.9 s | 548 / 872 | 365 / 416 | 284 / 424 | 425 / 466 |

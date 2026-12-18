@@ -38,11 +38,14 @@ surveys themselves: [device-survey.md](device-survey.md) and [OTHER_GPUS.md](../
   `SmallShapeGraphs` and no `cuda_graphs` option. Source: agent report, 2026-11-09/10.
 - Measured for reference (5060 Ti, 12 iterations, kernels vs portable fp16): raft-large 20.9 vs 43.8 ms at 440x1024
   and 82.8 vs 294.6 ms at 1088x1920 (peak 367 MiB vs 8388 MiB); raft-small 11.7 vs 23.1 ms at 440x1024.
-- **TensorRT at 1080 x 1920 needs more than 16 GB to build.** At the default builder level TensorRT fuses the
-  all-pairs correlation into one node and asks for a 21 GB buffer while tuning it (all four RAFT variants; the rows in
-  `docs/data/speed_compile.jsonl` stay failures on the 5060 Ti). A card with 24 GB or more should build it. At
-  `builder_optimization_level = 0` it builds on 16 GB, but raft-large then takes 338 ms and 8.2 GB (torch.compile:
-  195 ms, 5.9 GB; kernels: 83 ms), so that is not offered. Measured 2026-11-10, TensorRT 11.4.
+- All four RAFT and three MemFlow variants now build at 1080 × 1920 on the 16 GB RTX 5060 Ti with
+  TensorRT 11.4. Pooling groups queries into channels during export. This avoids the previous 19.5 GiB
+  autotuning request. The engines still use 12,416–12,698 MiB. RAFT Large took 154.97 ms and 12,672 MiB
+  with TensorRT and 66.64 ms and 375 MiB with kernels.
+- In the resized KITTI comparison described under GMFlow, RAFT Large averaged 6.102 px endpoint error
+  with portable FP16, 6.100 with portable FP32, 6.027 with kernels and 6.176 with TensorRT. The mean
+  hides substantial variation. For pair 56, TensorRT increased the error by 15.18 px over portable FP16.
+  MemFlow also had a 10.17 px increase on pair 104. Check representative pairs before switching backends.
 - SEA-RAFT: no datacenter notes of its own were found beyond the RAFT-era ones above (the same ideas were
   repeated in the summary of that work).
 
