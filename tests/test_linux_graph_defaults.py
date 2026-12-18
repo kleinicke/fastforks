@@ -562,6 +562,29 @@ def test_board_vram_class_admits_a_measured_8gb_orin(monkeypatch: pytest.MonkeyP
     assert not linux_graph_defaults.allows(model, image)
 
 
+def test_desktop_profiles_pin_the_allocator_and_checkpoint() -> None:
+    from fastforks._core import _measured_graphs as measured  # noqa: PLC0415
+    from fastforks._core import registry  # noqa: PLC0415
+
+    weights = {
+        variant.ref: tuple(w.sha256 for w in variant.weights)
+        for task in registry.TASKS
+        for _, variant in registry.cards(task).values()
+    }
+    expanded = measured._TORCH_214_EXPANDABLE_THREADS_8
+    assert expanded[3:5] == (None, "expandable_segments:True")
+    seen = set()
+    for (ref, _mode, _dtype, _layout, _size), profiles in measured.APPROVED.items():
+        for p in profiles:
+            if p[:-2] == expanded:
+                assert p[-1] == weights[ref]
+                seen.add(ref)
+    assert {"inspyrenet-fast@1", "u2netp@1", "las2-s@1", "zipdepth-base@1"} <= seen
+    key = ("inspyrenet-fast@1", "kernels", "float16", "f32-bchw-contiguous")
+    assert (*key, (1080, 1921)) not in measured.APPROVED
+    assert {p[:-2] for p in measured.APPROVED[(*key, (1080, 1920))]} == set(measured._DESKTOP_HOSTS)
+
+
 def test_empty_allocator_setting_counts_as_unset(monkeypatch: pytest.MonkeyPatch) -> None:
     model, image = _profile_model(monkeypatch)
 

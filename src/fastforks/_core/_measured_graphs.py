@@ -508,7 +508,47 @@ BUILDER_VERSIONS: dict[str, tuple[str, str]] = {
 # Rechecked changed SM120 library sets in both run orders and over 15 public requests.
 # Only exact replays with lower steady and cumulative latency are retained.
 # Receipt SHA-256 c96abfde9b737f7423fd8f7534c4c9609d6a513a3b1b1f6c1ec11da08da82538.
+_TORCH_214_NATIVE_OMP_2_THREADS_1: _HostRuntime = ("2.14.1+cu130", _RTX_5060_TI, "native", None, None, None, "2", 1)
+
+# Additional Linux desktop workloads. Compare both 15-call orders, including capture and uploads.
+# The benchmark tool sets expandable_segments:True under PYTORCH_CUDA_ALLOC_CONF. Keep that runtime separate.
+# SHA-256 52d841caf5d60dcbcc6424cf4f291388a29d9ffa0fef006f80be23198d1e906b.
+_TORCH_214_EXPANDABLE_THREADS_8: _HostRuntime = (
+    "2.14.1+cu130",
+    _RTX_5060_TI,
+    "native",
+    None,
+    "expandable_segments:True",
+    None,
+    None,
+    8,
+)
+
+
+_DESKTOP_HOSTS = (
+    _TORCH_214_NATIVE_OMP_UNSET_THREADS_8,
+    _TORCH_214_NATIVE_OMP_UNSET_THREADS_1,
+    _TORCH_214_NATIVE_OMP_2_THREADS_2,
+    _TORCH_214_EXPANDABLE_THREADS_8,
+    _TORCH_214_NATIVE_OMP_2_THREADS_1,
+)
+
 APPROVED: dict[MeasuredKey, tuple[_Profile, ...]] = {
+    ("inspyrenet-fast@1", "kernels", "float16", "f32-bchw-contiguous", (1080, 1920)): _profiles(
+        (
+            (
+                "bilinear_cl@3306a46992a1:sm_120",
+                "fvm_conv@f1d064e539e1:sm_120",
+                "image_normalize@592f5511307a:sm_120",
+                "sr_conv@131811dfa1c4:sm_120",
+                "swin_attn@b555019b2ea8:sm_120",
+                "vit_gemm@e24d9aff88e4:sm_120",
+                "window_norm@acfae19bd347:sm_120",
+            ),
+            ("e61ed7e85763dd83a796e1d650ea78604fff524121750858c54a6b560ac58c82",),
+        ),
+        *_DESKTOP_HOSTS,
+    ),
     # BioCLIP, RTX 5060 Ti. Lower warm and cumulative latency over 15 changing requests in both run orders.
     # Text batches also clear 5% at all three padded widths. Both image sizes use the same retrieval graph.
     # Receipt SHA-256 a85795fc466aad28a22616215777c9f0cd2bdf69f477d7df21b2c36e444d3912.
@@ -776,6 +816,13 @@ APPROVED: dict[MeasuredKey, tuple[_Profile, ...]] = {
         "stereo-pair",
         (("f32-bchw-contiguous", (1, 3, 384, 640)), ("f32-bchw-contiguous", (1, 3, 384, 640))),
     ): _profiles(_LAS2_S, _TORCH_214_NATIVE),
+    (
+        "las2-s@1",
+        "kernels",
+        "float16",
+        "stereo-pair",
+        (("f32-bchw-contiguous", (1, 3, 994, 1482)), ("f32-bchw-contiguous", (1, 3, 994, 1482))),
+    ): _profiles(_LAS2_S, *_DESKTOP_HOSTS),
     # PSMNet Scene Flow. Request-15 deltas: -44.002, -63.959 ms.
     # Receipt SHA-256 b2ca5bf8d7b355002e9adade682a7edd195b71aa742890b5511b1d4b7516216e.
     (
@@ -856,6 +903,7 @@ APPROVED: dict[MeasuredKey, tuple[_Profile, ...]] = {
     ("u2netp@1", "kernels", "float16", "f32-bchw-contiguous", (1080, 1920)): _profiles(
         (_U2NET_MEASURED_KERNELS, ("e7567cde013fb64813973ce6e1ecc25a80c05c3ca7adbc5a54f3c3d90991b854",)),
         _TORCH_214_NATIVE,
+        *_DESKTOP_HOSTS,
     ),
     ("u2net@1", "kernels", "float16", "f32-bchw-contiguous", (512, 768)): _profiles(
         (_U2NET_MEASURED_KERNELS, ("10025a17f49cd3208afc342b589890e402ee63123d6f2d289a4a0903695cce58",)),
@@ -876,6 +924,7 @@ APPROVED: dict[MeasuredKey, tuple[_Profile, ...]] = {
     ("zipdepth-base-npu@1", "kernels", "float16", "f32-bchw-contiguous", (994, 1482)): _profiles(
         (("fvm_conv@f1d064e539e1:sm_120",), ("627c04fda584133ead4310074884a4a037061b4c01ba86e73e492ea30fab570d",)),
         _TORCH_214_NATIVE,
+        *_DESKTOP_HOSTS,
     ),
     # focalnet_base_lrf.ms_in1k@1 224x224. Deltas: -6.740 ms (12.290 -> 5.550; res 300 -> 464 MB).
     # Rows in the maintainers' log: kgap/ga_batch.jsonl
@@ -1081,10 +1130,12 @@ APPROVED: dict[MeasuredKey, tuple[_Profile, ...]] = {
     ("u2net-human-seg@1", "kernels", "float16", "f32-bchw-contiguous", (1080, 1920)): _profiles(
         (_U2NET_MEASURED_KERNELS, ("13f0396e3f6fbc1d7ab55a8558640bef306a59b9110a5c595eb949ff69cf2414",)),
         _TORCH_214_NATIVE,
+        *_DESKTOP_HOSTS,
     ),
     ("u2net@1", "kernels", "float16", "f32-bchw-contiguous", (1080, 1920)): _profiles(
         (_U2NET_MEASURED_KERNELS, ("10025a17f49cd3208afc342b589890e402ee63123d6f2d289a4a0903695cce58",)),
         _TORCH_214_NATIVE,
+        *_DESKTOP_HOSTS,
     ),
     # SegNeXt MSCAN-S 1080p. Request-15 deltas: -108.928, -14.113 ms.
     # Receipt SHA-256 d9da8dcc671d775f3c42c9ca03a8e9935e59d41981b25d13034b7b8318309a2e.
@@ -1145,7 +1196,9 @@ APPROVED: dict[MeasuredKey, tuple[_Profile, ...]] = {
     # uvdoc@1 native 512x512. Deltas: -1.511 ms (3.418 -> 1.907; res 42 -> 66 MB).
     # Rows in the maintainers' log: kgap/graph_admit.jsonl
     ("uvdoc@1", "kernels", "float16", "f32-bchw-contiguous", (512, 512)): _profiles(
-        (_IGEV_KERNELS, ("7e90861b8a516eb4bc51f84bd889cb77275743d2d1d3ca8091951ec9f2b7da23",)), _TORCH_214_NATIVE
+        (_IGEV_KERNELS, ("7e90861b8a516eb4bc51f84bd889cb77275743d2d1d3ca8091951ec9f2b7da23",)),
+        _TORCH_214_NATIVE,
+        *_DESKTOP_HOSTS,
     ),
     # lvface-t@1 native. Measured deltas: 480x640 -2.680 ms (3.433 -> 0.753; reserved 92 -> 92 MB);
     # 112x112 -2.663 ms (3.412 -> 0.749; reserved 72 -> 72 MB).
@@ -1190,7 +1243,7 @@ APPROVED: dict[MeasuredKey, tuple[_Profile, ...]] = {
         _ZIPDEPTH_BASE, _TORCH_214_NATIVE
     ),
     ("zipdepth-base@1", "kernels", "float16", "f32-bchw-contiguous", (994, 1482)): _profiles(
-        _ZIPDEPTH_BASE, _TORCH_214_NATIVE
+        _ZIPDEPTH_BASE, _TORCH_214_NATIVE, *_DESKTOP_HOSTS
     ),
     # 1080x1920 (2 MP). Deltas: zipdepth-base -0.938 ms (2.376 -> 1.438), zipdepth-base-npu -0.973 ms
     # (2.348 -> 1.375); bit-identical. Rows in the maintainers' log: kgap/ga_batch5.jsonl
@@ -1798,7 +1851,9 @@ APPROVED: dict[MeasuredKey, tuple[_Profile, ...]] = {
         _TORCH_214_ASYNC,
     ),
     ("codeformer@1", "kernels", "float16", "f32-bchw-contiguous", (512, 512)): _profiles(
-        (_CODEFORMER_KERNELS, ("1009e537e0c2a07d4cabce6355f53cb66767cd4b4297ec7a4a64ca4b8a5684b7",)), _TORCH_214_NATIVE
+        (_CODEFORMER_KERNELS, ("1009e537e0c2a07d4cabce6355f53cb66767cd4b4297ec7a4a64ca4b8a5684b7",)),
+        _TORCH_214_NATIVE,
+        *_DESKTOP_HOSTS,
     ),
     # rtmo-t@1 1080x1920. Deltas: -3.482 ms (5.794 -> 2.312; res 138 -> 122 MB).
     # Rows in the maintainers' log: kgap/ga_rtmo.jsonl
@@ -2116,7 +2171,9 @@ APPROVED: dict[MeasuredKey, tuple[_Profile, ...]] = {
     # anycalib-pinhole@1 1080x1920. Deltas: 28.46 -> 13.24 ms (the Gauss-Newton fit's launches replayed), bit-identical.
     # Rows in the maintainers' log: kgap_trt/graph_admit_2026-12-03.jsonl
     ("anycalib-pinhole@1", "kernels", "float16", "f32-bchw-contiguous", (1080, 1920)): _profiles(
-        (_ANYCALIB_KERNELS, ("e73b174563bcb90dc9a0e348ee64fbb898901d2a1786623e62fc0e3b176a1a38",)), _TORCH_214_NATIVE
+        (_ANYCALIB_KERNELS, ("e73b174563bcb90dc9a0e348ee64fbb898901d2a1786623e62fc0e3b176a1a38",)),
+        _TORCH_214_NATIVE,
+        *_DESKTOP_HOSTS,
     ),
     # anycalib-pinhole@1 480x640. Deltas: 28.29 -> 13.79 ms (the Gauss-Newton fit's launches replayed), bit-identical.
     # Rows in the maintainers' log: kgap_trt/graph_admit_2026-12-03.jsonl
@@ -3721,7 +3778,6 @@ for _ref, (_resources, *_box_counts) in _POSE_CROPS.items():
 # Retimed after paired rotary fusion. At 2048 points VGG-only models no longer recoup capture in 15 hits.
 # SHA-256 1701eb8a564612dc617debb98ef04f7d6b9ed2399082b1bf10ed202b1b5be2bc.
 # SHA-256 e401d65710b1ba8c20d2a909b5478832fcaa42d896d13414e2f1ea9b25e944b9.
-_TORCH_214_NATIVE_OMP_2_THREADS_1: _HostRuntime = ("2.14.1+cu130", _RTX_5060_TI, "native", None, None, None, "2", 1)
 _LOMA_VGG = (
     "cudnn_hacc@cudnn92400",
     "cutlass_conv@988138e042cb:sm_120",
