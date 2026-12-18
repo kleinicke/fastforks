@@ -677,6 +677,25 @@ local plan and the same CUDA and TensorRT environment for both steps. Allow abou
 24-frame TAPNext build on an RTX 5060 Ti. The per-frame graph is expensive to export, but in a paired
 trial it used 356 MiB less memory and ran in 251 ms versus 305 ms for a whole-clip graph.
 
+### Track-On history in kernels mode
+
+On SM120 with FP16 accumulation and the default 20 × 20 support grid and 72-frame
+history, the decoder skips projections and MLPs for unfilled history slots. It keeps
+each query's mask and pads the attention keys and values in their original positions.
+Simply shortening the attention sequence changed the softmax reduction and moved
+some predicted points. Small projection batches also changed rounding. Custom
+history and grid sizes keep the original decoder.
+
+| 24 frames, 256 queries, RTX 5060 Ti | Before (ms) | After (ms) | Before (MiB) | After (MiB) |
+|---|---:|---:|---:|---:|
+| Track-On2 | 819.0 | 633.3 | 907 | 872 |
+| Track-On-R | 804.4 | 618.4 | 907 | 872 |
+
+These measurements include the entire tracking call. Once the history fills, the
+decoder returns to full-window attention, so longer clips save a smaller fraction.
+Tracks and visibility matched bit for bit in 51 cases per model, including all 30
+fixed DAVIS clips, delayed prompts, single frames and clips longer than the history.
+
 ### AllTracker refinement windows
 
 On the RTX 5060 Ti, TensorRT 11.4 runs the four refinement steps of each 16-frame

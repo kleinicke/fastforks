@@ -1676,8 +1676,8 @@ Each depth model receives eight 512 x 640 RGB images and may resize them interna
 | tapir | 187 | 174 | 87.7 | 2.1x | 2.0x | 498 / 574 | 456 / 668 | 457 / 578 |
 | tapnext | 909 | 528 | 324 | 2.8x | 1.6x | 1721 / 1902 | 1220 / 1294 | 804 / 858 |
 | tapnext-pp | 1493 | 529 | 382 | 3.9x | 1.4x | 1527 / 1718 | 1028 / 1094 | 1013 / 1074 |
-| track-on-r | 2022 | 1150 | 804 | 2.5x | 1.4x | 1801 / 1928 | 1030 / 1190 | 907 / 1150 |
-| track-on2 | 1953 | 1159 | 819 | 2.4x | 1.4x | 1403 / 1558 | 1030 / 1190 | 907 / 1150 |
+| track-on-r | 2022 | 1150 | 618 | 3.3x | 1.9x | 1801 / 1928 | 1030 / 1190 | 872 / 1170 |
+| track-on2 | 1953 | 1159 | 633 | 3.1x | 1.8x | 1403 / 1558 | 1030 / 1190 | 872 / 1174 |
 
 ### Tracking, Synthetic video
 
@@ -3088,9 +3088,9 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | tapir | 480x854 | 174 ms | 131 ms | 75.1 ms (24 frames with 256 queries) | 87.7 ms | 169 s | 209 s | 456 / 668 | 630 / 752 | 457 / 578 | 655 / 658 |
 | tapnext | 480x854 | 528 ms | 398 ms | 251 ms (24 frames with 256 queries) | 324 ms | 40.5 s | 3056 s | 1220 / 1294 | 1164 / 1272 | 804 / 858 | 1025 / 1028 |
 | tapnext-pp | 480x854 | 529 ms | 395 ms | 251 ms (24 frames with 256 queries) | 382 ms | 34.1 s | 2960 s | 1028 / 1094 | 1164 / 1272 | 1013 / 1074 | 1025 / 1028 |
-| track-on-r | 480x854 | 1150 ms | 1066 ms | public API unavailable | 804 ms | 66.0 s | – | 1030 / 1190 | 1340 / 1454 | 907 / 1150 | – |
+| track-on-r | 480x854 | 1150 ms | 1066 ms | public API unavailable | 618 ms | 66.0 s | – | 1030 / 1190 | 1340 / 1454 | 872 / 1170 | – |
 | track-on-r | 16x256x256 | 1086 ms | – | fails: unsupported: torch.export stops at the data-dependent query start frames in track (track_on/model.py:117) | – | – | – | 1607 / 1930 | – | – | – |
-| track-on2 | 480x854 | 1159 ms | 1075 ms | public API unavailable | 819 ms | 60.0 s | – | 1030 / 1190 | 1340 / 1454 | 907 / 1150 | – |
+| track-on2 | 480x854 | 1159 ms | 1075 ms | public API unavailable | 633 ms | 60.0 s | – | 1030 / 1190 | 1340 / 1454 | 872 / 1174 | – |
 | track-on2 | 16x256x256 | 1092 ms | – | 961 ms, fp32 engine (eight-frame encoder chunks with eager recurrent decoder, 16-frame clip) | – | – | 46.3 s | 1607 / 1930 | – | – | 1979 / 2288 |
 | ema-vfi | 1080x1920 | 225 ms | 165 ms | 124 ms | 125 ms | 90.6 s | 90.9 s | 1681 / 3300 | 3325 / 3542 | 1610 / 2560 | 1719 / 1786 |
 | ema-vfi-small | 1080x1920 | 85.8 ms | 59.6 ms | 43.7 ms | 47.5 ms | 78.5 s | 67.6 s | 1022 / 1904 | 1809 / 1890 | 1010 / 1638 | 1018 / 1110 |

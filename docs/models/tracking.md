@@ -22,8 +22,8 @@ Other devices: [Apple M1 Pro 16 GB](../devices/apple-m1-pro-16gb.md), [Apple M1 
 | [`tapir`](#tapir) | yes | 87.7, 2.1x | 578, 1.0x |
 | [`tapnext`](#tapnext) | yes | 324, 2.8x | 858, 0.45x |
 | [`tapnext-pp`](#tapnext) | yes | 382, 3.9x | 1074, 0.63x |
-| [`track-on-r`](#track_on) | yes | 804, 2.5x | 1150, 0.6x |
-| [`track-on2`](#track_on) | yes | 819, 2.4x | 1150, 0.74x |
+| [`track-on-r`](#track_on) | yes | 618, 3.3x | 1170, 0.61x |
+| [`track-on2`](#track_on) | yes | 633, 3.1x | 1174, 0.75x |
 
 <a id="alltracker"></a>
 
@@ -384,9 +384,9 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `track-on2` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1953<br>1159<br>819<br>1075<br>public API unavailable | 1403 / 1558<br>1030 / 1190<br>907 / 1150<br>1340 / 1454<br>– |
+| `track-on2` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 1953<br>1159<br>633<br>1075<br>public API unavailable | 1403 / 1558<br>1030 / 1190<br>872 / 1174<br>1340 / 1454<br>– |
 | `track-on2` | synthetic (16x256x256) | original<br>portable<br>kernels<br>TensorRT fp32 | –<br>1092<br>–<br>961 (eight-frame encoder chunks with eager recurrent decoder, 16-frame clip) | –<br>1607 / 1930<br>–<br>1979 / 2288 |
-| `track-on-r` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2022<br>1150<br>804<br>1066<br>public API unavailable | 1801 / 1928<br>1030 / 1190<br>907 / 1150<br>1340 / 1454<br>– |
+| `track-on-r` | synthetic (480x854) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 2022<br>1150<br>618<br>1066<br>public API unavailable | 1801 / 1928<br>1030 / 1190<br>872 / 1170<br>1340 / 1454<br>– |
 
 <details><summary>Details</summary>
 

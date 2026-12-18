@@ -780,8 +780,8 @@ AbsRel here measures relative depth after aligning scale and shift per image. Th
 | [`alltracker-tiny`](models/tracking.md#alltracker) | yes | 424.2 (480x854) | 329.9 | 217.2 | 2.0x vs original (480x854) | 978 |
 | [`tapnext`](models/tracking.md#tapnext) | yes | 908.8 (480x854) | 528.4 | 324.4 | 2.8x vs original (480x854) | 804 |
 | [`tapnext-pp`](models/tracking.md#tapnext) | yes | 1492.8 (480x854) | 529.3 | 381.6 | 3.9x vs original (480x854) | 1013 |
-| [`track-on-r`](models/tracking.md#track-on2) | yes | 2021.8 (480x854) | 1149.5 | 804.3 | 2.5x vs original (480x854) | 907 |
-| [`track-on2`](models/tracking.md#track-on2) | yes | 1952.8 (480x854) | 1158.6 | 819.2 | 2.4x vs original (480x854) | 907 |
+| [`track-on-r`](models/tracking.md#track-on2) | yes | 2021.8 (480x854) | 1149.5 | 618.4 | 3.3x vs original (480x854) | 872 |
+| [`track-on2`](models/tracking.md#track-on2) | yes | 1952.8 (480x854) | 1158.6 | 633.3 | 3.1x vs original (480x854) | 872 |
 
 ## Interpolation
 
