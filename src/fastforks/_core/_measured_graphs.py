@@ -4667,6 +4667,28 @@ _ORIN_NANO: dict[MeasuredKey, tuple[_Profile, ...]] = {
         ),
         _TORCH_211_ORIN,
     ),
+    # lw-detr-large-coco 800x1344 (12-18, random wts): 49.994 -> 44.124 ms (1.13x, identical), reserved 206 -> 238 MiB.
+    ("lw-detr-large-coco@1", "kernels", "float16", "u8-chw-rgb-planar", (800, 1344)): _profiles(
+        (
+            (
+                "cudnn_hacc@cudnn90300",
+                "torch_ln@3b6bb6d1c902:sm_87",
+            ),
+            (
+                "4ce0d981459da716bc4b883a5d5d7dab437396c40f2d57722af20fa1edc09351",
+                "c9d4a1066e29df42e9bbe81cdaf0cd877c0d500e90c50d5cfbbf606f23f4ac5c",
+            ),
+        ),
+        _TORCH_211_ORIN,
+    ),
+    # lvface-l 480x640 (12-18, random wts): 30.394 -> 15.453 ms (1.97x, identical), reserved 530 -> 554 MiB.
+    ("lvface-l@1", "kernels", "float16", "f32-bchw-contiguous", (480, 640)): _profiles(
+        (
+            ("fvm_conv@ceb960b5dd29:sm_87",),
+            ("00bb4e6a5314065b736ebb4f82293064d3dbcc4253f178a54c2b09b9c1ec6905",),
+        ),
+        _TORCH_211_ORIN,
+    ),
     # clip-b16-openai 224x224 (12-13): 15.879 -> 8.066 ms (1.97x), peak reserved 208 -> 234 MiB.
     ("clip-b16-openai@1", "kernels", "float16", "f32-bchw-contiguous", (224, 224)): _profiles(
         (
