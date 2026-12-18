@@ -8,6 +8,7 @@ import torch.nn.functional as F
 
 from fastforks.flow import _raft
 from fastforks.flow._raft import convex_upsample, corr_lookup, corr_pyramid
+from fastforks.kernels import raft_flow
 
 
 @pytest.mark.parametrize("factor", [2, 4, 8])
@@ -141,3 +142,50 @@ def test_export_pooled_lookup(tmp_path: Path, family: str) -> None:
         inputs = {k.name: t.numpy() for k, t in zip(session.get_inputs(), (a, b, grid), strict=True)}
         (actual,) = session.run(None, inputs)
         torch.testing.assert_close(torch.from_numpy(actual), model(a, b, grid), atol=2e-5, rtol=1e-5)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize(("batch", "height", "launches"), [(2, 256, 1), (2, 257, 2), (1, 257, 1), (2, 32, 0)])
+def test_vector_pool_keeps_images_separate(batch: int, height: int, launches: int, monkeypatch: pytest.MonkeyPatch):
+    """Odd final rows are not paired with the next image. Odd columns are dropped in both paths."""
+    if not torch.cuda.is_available() or torch.version.hip:
+        pytest.skip("requires CUDA")
+    device = torch.device("cuda", torch.cuda.current_device())
+    kernel = type(raft_flow.load(device))
+    launch = kernel.launch
+    seen = []
+
+    def spy(self, name, *args, **kwargs):
+        seen.append(name)
+        return launch(self, name, *args, **kwargs)
+
+    monkeypatch.setattr(kernel, "launch", spy)
+    x = torch.randn(batch, height, 129, 64, dtype=torch.float16, device=device).permute(0, 3, 1, 2)
+    x[:, :, -1] = 100
+    actual = raft_flow.pool2x(x)
+    assert torch.equal(actual, F.avg_pool2d(x, 2))
+    assert actual.is_contiguous(memory_format=torch.channels_last)
+    assert seen == ["avgpool2"] * launches
+
+
+@pytest.mark.gpu
+def test_vector_pool_rejects_misaligned_storage(monkeypatch: pytest.MonkeyPatch):
+    if not torch.cuda.is_available() or torch.version.hip:
+        pytest.skip("requires CUDA")
+    monkeypatch.setattr(raft_flow, "load", lambda _dev: pytest.fail("unaligned vector read"))
+    storage = torch.randn(256 * 128 * 64 + 1, dtype=torch.float16, device="cuda")
+    x = storage[1:].view(1, 256, 128, 64).permute(0, 3, 1, 2)
+    assert torch.equal(raft_flow.pool2x(x), F.avg_pool2d(x, 2))
+
+
+def test_feature_pyramid_stops_at_last_requested_level():
+    # The next pool would be invalid. A four-level lookup consumes exactly these four tensors.
+    x = torch.randn(2, 16, 8, 15)
+    levels = raft_flow.feature_pyramid(x, 4)
+    assert len(levels) == 4
+    expected = x.half().contiguous(memory_format=torch.channels_last)
+    for i, level in enumerate(levels):
+        if i:
+            expected = F.avg_pool2d(expected, 2)
+        assert torch.equal(level, expected)
+        assert level.is_contiguous(memory_format=torch.channels_last)

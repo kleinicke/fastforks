@@ -24,7 +24,7 @@ from fastforks._core.mps import release
 from fastforks._core.patch import base_type, override
 from fastforks._core.upload import device_tensor
 from fastforks.interpolation._runner import Forward, Runner
-from fastforks.kernels import cudnn_hacc, ema_warp, sr_conv
+from fastforks.kernels import cudnn_hacc, ema_warp, raft_flow, sr_conv
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
 
@@ -37,7 +37,7 @@ if TYPE_CHECKING:
 
     from fastforks.interpolation._runner import Context
 
-    from .net.feature_extractor import FeatureExtractor
+    from .net.feature_extractor import FeatureExtractor, SubTreeExtractor
     from .net.fusion import Fusion
     from .net.pyramid_flow_estimator import FlowEstimator, PyramidFlowEstimator
 
@@ -326,6 +326,22 @@ class _Fusion(torch.nn.Module):
         return result
 
 
+# Two RGB samples, two 2-channel flows and padding form one 16-channel run per pixel.
+# Keep about 3 MiB of these writes together before copying to the much wider decoder input.
+_PACK_PIXELS = 96 * 1024
+
+
+def _write_motion(image: torch.Tensor, flows: tuple[torch.Tensor, torch.Tensor], dest: torch.Tensor, y0: int) -> None:
+    batch = dest.shape[0]
+    y1 = y0 + dest.shape[2]
+    left, right = flows
+    ema_warp.write_rows(image[:batch], left, dest[:, :3], y0)
+    ema_warp.write_rows(image[batch:], right, dest[:, 3:6], y0)
+    dest[:, 6:8].copy_(left[:, :, y0:y1])
+    dest[:, 8:10].copy_(right[:, :, y0:y1])
+    dest[:, 10:].zero_()
+
+
 def _level_input(  # noqa: PLR0913, PLR0917
     inputs: tuple[torch.Tensor, torch.Tensor],
     flows: tuple[torch.Tensor, torch.Tensor],
@@ -346,11 +362,19 @@ def _level_input(  # noqa: PLR0913, PLR0917
     )
     ema_warp.write_rows(feat[:batch], lflow, out[:, :channels], y0)
     ema_warp.write_rows(feat[batch:], rflow, out[:, channels : 2 * channels], y0)
-    ema_warp.write_rows(image[:batch], lflow, out[:, fixed : fixed + 3], y0)
-    ema_warp.write_rows(image[batch:], rflow, out[:, fixed + 3 : fixed + 6], y0)
-    out[:, fixed + 6 : fixed + 8].copy_(lflow[:, :, y0:y1])
-    out[:, fixed + 8 : fixed + 10].copy_(rflow[:, :, y0:y1])
-    out[:, fixed + 10 :].zero_()
+    dest = out[:, fixed:]
+    if batch * (y1 - y0) * width < _PACK_PIXELS:
+        _write_motion(image, flows, dest, y0)
+    else:
+        # Five separate strided writes revisit the same cache lines once per piece. Only the
+        # narrow channels need packing. Keep the two wide feature warps in their final locations.
+        rows = max(1, _PACK_PIXELS // (batch * width))
+        packed = out.new_empty((batch, rows, width, dest.shape[1])).permute(0, 3, 1, 2)
+        for start in range(y0, y1, rows):
+            end = min(start + rows, y1)
+            part = packed[:, :, : end - start]
+            _write_motion(image, flows, part, start)
+            dest[:, :, start - y0 : end - y0].copy_(part)
     return out
 
 
@@ -609,6 +633,17 @@ class Portable(Runner):
         return Forward(self.net, run)
 
 
+def _sublevels(module: SubTreeExtractor, image: torch.Tensor, n: int) -> list[torch.Tensor]:
+    """Pool between successive convolutions using the same vectorized 2x2 mean as the flow models."""
+    pyramid = []
+    for i, layer in enumerate(module.convs):
+        image = layer(image if i == 0 else raft_flow.pool2x(image))
+        pyramid.append(image)
+        if i + 1 == n:
+            break
+    return pyramid
+
+
 def _hacc_conv(conv: torch.nn.Conv2d, x: torch.Tensor) -> torch.Tensor:
     pad = tuple(k // 2 for k in conv.kernel_size) if conv.padding == "same" else conv.padding  # odd kernels only
     return cudnn_hacc.conv_half_acc(x, conv.weight, conv.bias, pad, conv.stride, conv.dilation, fuse_bias=True)  # ty: ignore[invalid-argument-type]
@@ -675,6 +710,9 @@ class Kernels(Portable):
         cudnn_hacc.load(ctx.device)
         ema_warp.load(ctx.device)
         sr_conv.load(ctx.device)
+        if "raft_flow" in ctx.card.kernel_libs_on(ctx.device):
+            raft_flow.load(ctx.device)
+            override(self.net.extract.extract_sublevels, _sublevels)
         for m in self.net.modules():
             if isinstance(m, torch.nn.Conv2d) and base_type(m) is torch.nn.Conv2d and m.groups == 1:
                 override(m, _hacc_conv)

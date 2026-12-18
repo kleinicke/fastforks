@@ -10,6 +10,7 @@ import torch
 from fastforks import interpolation
 from fastforks._core import registry
 from fastforks._core.bench import synthetic_pair
+from fastforks.interpolation.models.film import model as film
 from fastforks.interpolation.models.film.model import _flow_pyramid, _Flows, _interpolate, _taps, _warp
 from fastforks.interpolation.models.film.net import Interpolator, util
 
@@ -102,3 +103,24 @@ def test_shared_pyramids_match_whole_frame_at_band_edges() -> None:
     times = (0.37, 0.75)
     for result, t in zip(model.interpolate_many(a, b, timesteps=times), times, strict=True):
         assert torch.equal(result.frame, model(a, b, timestep=t).frame)
+
+
+@pytest.mark.gpu
+def test_motion_packing_keeps_offsets_and_last_rows(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Compare direct and packed writes with a nonzero row offset, two pairs and a short last band."""
+    if not torch.cuda.is_available() or torch.version.hip:
+        pytest.skip("requires CUDA")
+    gen = torch.Generator(device="cuda").manual_seed(7)
+
+    def inputs(channels: int) -> torch.Tensor:
+        return torch.randn(4, 17, 29, channels, device="cuda", dtype=torch.float16, generator=gen).permute(0, 3, 1, 2)
+
+    pair = inputs(3), inputs(64)
+    left, right = torch.randn(2, 2, 2, 17, 29, device="cuda", generator=gen)
+    direct = film._level_input(pair, (left, right), 128, 6, 3, 16)
+    monkeypatch.setattr(film, "_PACK_PIXELS", 2 * 29 * 5)
+    packed = film._level_input(pair, (left, right), 128, 6, 3, 16)
+    assert torch.equal(direct, packed)
+    assert torch.equal(packed[:, 134:136], left[:, :, 3:16].half())
+    assert torch.equal(packed[:, 136:138], right[:, :, 3:16].half())
+    assert not packed[:, 138:].count_nonzero()

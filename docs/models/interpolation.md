@@ -115,7 +115,7 @@ Commercial use: yes.
 - Licence evidence: https://github.com/dajes/frame-interpolation-pytorch/blob/33bf477ea2c65a2ed1b5f2280ee1f02be06910e8/LICENSE ; https://github.com/dajes/frame-interpolation-pytorch/releases/tag/v1.0.2 ; https://github.com/google-research/frame-interpolation/blob/69f8708f08e62c2edf46a27616a4bfcf083e2076/README.md
 - Training data: Vimeo-90K (septuplets / triplets for frame interpolation) (google-research/frame-interpolation README "Datasets": Vimeo-90K triplets are the training set (film_net-Style.gin).)
 - Options: `cuda_graphs` = True (speed only)
-- Kernel libraries: `cudnn_hacc`, `ema_warp`, `sr_conv`
+- Kernel libraries: `cudnn_hacc`, `ema_warp`, `sr_conv`, `raft_flow` (linux:sm_120)
 - Variants: `film`
 - Outputs: frame
 - Input size: any H x W >= 64, padded to a multiple of 64
@@ -143,7 +143,7 @@ CPU, float32: max |diff| <= 5e-05 vs the original. GPU, float16 (the default), p
 
 | variant | kernels error vs original, mean / p99 | GPU, torch | kernels used |
 |---|---|---|---|
-| `film` | 0.00024 / 0.00099 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `ema_warp@4974d6834555:sm_120`, `sr_conv@131811dfa1c4:sm_120` |
+| `film` | 0.00023 / 0.00099 | RTX 5060 Ti, torch 2.14.1+cu130 | `cudnn_hacc@cudnn92400`, `ema_warp@4974d6834555:sm_120`, `raft_flow@65ccfc926459:sm_120`, `sr_conv@131811dfa1c4:sm_120` |
 
 </details>
 

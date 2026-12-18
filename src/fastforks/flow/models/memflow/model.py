@@ -7,12 +7,11 @@ import math
 from typing import TYPE_CHECKING, cast
 
 import torch
-import torch.nn.functional as F
 
 from fastforks._core.checkpoint import check_fits
 from fastforks._core.patch import override
 from fastforks.flow._runner import Forward, Runner
-from fastforks.kernels import dw_conv
+from fastforks.kernels import dw_conv, raft_flow
 from fastforks.shared import mlx_wrap
 from fastforks.shared.cuda_graphs import SmallShapeGraphs, TunablePairGraph
 
@@ -68,15 +67,11 @@ def _kernel_lookup(k: CubinModule, f1: torch.Tensor, f2: torch.Tensor) -> Callab
     weights; the windows are written in fp16, which the update block casts them to.
     """
     b, c, h, w = f1.shape
+
     a = f1.to(torch.float16).permute(0, 2, 3, 1).contiguous()
-    pyr, x = [], f2.to(torch.float16)
-    for _ in range(LEVELS):
-        pyr.append(x.permute(0, 2, 3, 1).contiguous())
-        x = F.avg_pool2d(x, 2)
+    pyr = [x.permute(0, 2, 3, 1) for x in raft_flow.feature_pyramid(f2, LEVELS)]
     side = LEVELS * 81
     scale = 1 / math.sqrt(c)
-
-    from fastforks.kernels import raft_flow  # noqa: PLC0415 - needs the kernel library
 
     def lookup(coords: torch.Tensor) -> torch.Tensor:
         xy = coords.permute(0, 2, 3, 1).contiguous()
@@ -305,7 +300,6 @@ class Kernels(Portable):
     def __init__(self, ctx: Context) -> None:
         """Build the network and bind the lookup kernel."""
         super().__init__(ctx)
-        from fastforks.kernels import raft_flow  # noqa: PLC0415 - needs the kernel library
 
         self.lookup = functools.partial(_kernel_lookup, raft_flow.load(ctx.device))
         # fp16 conv weights: autocast would cast each one on every call (15 updates x ~90 convs); the norms and

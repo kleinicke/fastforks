@@ -311,11 +311,7 @@ def _kernel_lookup(k: CubinModule, f1: torch.Tensor, f2: torch.Tensor) -> Callab
     """
     b, c, h, w = f1.shape
     a = f1.to(torch.float16).permute(0, 2, 3, 1).contiguous()
-    x = f2.to(torch.float16).contiguous(memory_format=torch.channels_last)
-    pyr = [x.permute(0, 2, 3, 1)]
-    for _ in range(3):
-        x = F.avg_pool2d(x, 2)
-        pyr.append(x.permute(0, 2, 3, 1))
+    pyr = [x.permute(0, 2, 3, 1) for x in raft_flow.feature_pyramid(f2, 4)]
     side = 4 * 81
     scale = 1 / math.sqrt(c)
 

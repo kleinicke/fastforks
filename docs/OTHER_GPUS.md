@@ -189,7 +189,7 @@ Each family's kernels backend needs these libraries; `fastforks env` shows wheth
 | `pose_warp` | hrnet, rtmo, rtmpose |
 | `qk_cosine` | swin2sr |
 | `raft` | dlnr, raft_stereo |
-| `raft_flow` | flowformer, flowseek, gimm_vfi, gmflow, megaflow, memflow, memfof, neuflow_v2, raft, sea_raft |
+| `raft_flow` | film (linux:sm_120), flowformer, flowseek, gimm_vfi, gmflow, megaflow, memflow, memfof, neuflow_v2, raft, sea_raft |
 | `recover_motion` | recover |
 | `resize_cat` | isnet, lightglue, u2net |
 | `resize_cat_px` | isnet, u2net |

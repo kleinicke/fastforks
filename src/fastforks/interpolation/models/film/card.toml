@@ -41,7 +41,8 @@ mps_dtypes = ["float32", "float16"]
 mlx_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-kernels = ["cudnn_hacc", "ema_warp", "sr_conv"]  # fp16-accumulate convs, warp kernels, one CUDA graph per input shape; otherwise the portable float16 network
+kernels = ["cudnn_hacc", "ema_warp", "sr_conv", "raft_flow"]  # fp16-accumulate convs, warp kernels, one CUDA graph per input shape; otherwise the portable float16 network
+kernel_targets = { raft_flow = ["linux:sm_120"] }  # vectorized 2x2 feature pooling
 
 [[papers]]
 title = "FILM: Frame Interpolation for Large Motion"

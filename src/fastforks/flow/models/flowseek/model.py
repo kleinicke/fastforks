@@ -80,9 +80,7 @@ def _lookup(k: CubinModule, f1: torch.Tensor, f2: torch.Tensor) -> Callable[[tor
         msg = "FlowSeek-T needs two matching 384-channel feature maps"
         raise ValueError(msg)
     left = f1.to(dtype=torch.float16, memory_format=torch.channels_last)
-    levels = [f2.to(dtype=torch.float16, memory_format=torch.channels_last)]
-    for _ in range(3):
-        levels.append(F.avg_pool2d(levels[-1], 2))
+    levels = raft_flow.feature_pyramid(f2, 4)
 
     def lookup(coords: torch.Tensor) -> torch.Tensor:
         if coords.shape != (b, 2, h, w) or coords.device != left.device or coords.dtype != torch.float32:

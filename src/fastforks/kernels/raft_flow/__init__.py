@@ -56,6 +56,45 @@ load = cubin_library(Path(__file__).with_name("manifest.toml"), SIGNATURES)
 CORR_TILE_SMEM = 2 * (32 + 256) * 40 * 2
 
 
+# The eight-channel load pays for its launch around two million half values on the RTX 5060 Ti.
+_POOL_ELEMENTS = 1 << 21
+
+
+def pool2x(x: torch.Tensor) -> torch.Tensor:
+    """Average adjacent 2x2 blocks in a BCHW feature map, dropping incomplete rows and columns."""
+    n, c, h, w = x.shape
+    # The kernel reads one HWC image. Even heights can stack all images in the row dimension.
+    # An odd last row must be discarded separately in each image.
+    separate = n > 1 and h % 2 != 0
+    if (
+        x.numel() < _POOL_ELEMENTS * (n if separate else 1)
+        or not x.is_cuda
+        or x.dtype != torch.float16
+        or c % 8
+        or min(h, w) < 2  # noqa: PLR2004 - one complete pooling window
+        or not x.is_contiguous(memory_format=torch.channels_last)
+        or x.data_ptr() % 16
+    ):
+        return torch.nn.functional.avg_pool2d(x, 2)
+    y = torch.empty((n, c, h // 2, w // 2), device=x.device, dtype=x.dtype, memory_format=torch.channels_last)
+    k = load(x.device)
+    if separate:
+        grid = linear(y[0].numel() // 8)
+        for i in range(n):
+            k.launch("avgpool2", *grid, x[i], h, w, y[i], h // 2, w // 2, c)
+    else:
+        k.launch("avgpool2", *linear(y.numel() // 8), x, n * h, w, y, n * (h // 2), w // 2, c)
+    return y
+
+
+def feature_pyramid(x: torch.Tensor, levels: int) -> list[torch.Tensor]:
+    """Build only the fp16 channels-last levels read by the correlation lookup."""
+    pyramid = [x.to(dtype=torch.float16, memory_format=torch.channels_last)]
+    for _ in range(levels - 1):
+        pyramid.append(pool2x(pyramid[-1]))
+    return pyramid
+
+
 def corr_lookup(  # noqa: PLR0913, PLR0917 - the kernels' own arguments
     k: CubinModule,
     kernel: str,
