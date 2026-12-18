@@ -10,7 +10,7 @@ import torch
 from fastforks import flow
 from fastforks._core import registry
 from fastforks._core.bench import synthetic_pair
-from fastforks.flow.models.memfof.model import _kernel_lookup
+from fastforks.flow.models.memfof.model import _compact_lookup, _kernel_lookup
 from fastforks.flow.models.memfof.net import gma
 from fastforks.flow.models.memfof.net.corr import CorrBlock
 from fastforks.flow.models.memfof.net.model import MEMFOF
@@ -143,3 +143,15 @@ def test_cuda_upsample_forward_flow() -> None:
     mask = torch.randn(2, 9 * 16**2, 5, 7, device="cuda", dtype=torch.float16)
     expected, _ = MEMFOF._upsample_data(None, flow_field, info, mask.float())
     torch.testing.assert_close(convex(flow_field, mask, 16), expected, rtol=1e-5, atol=4e-6)
+
+
+def test_compact_lookup_keeps_fractional_coordinates() -> None:
+    """Only pyramid storage rounds to half. Preserve the float32 grid, borders and offset order."""
+
+    generator = torch.Generator().manual_seed(7)
+    a, b = (torch.randn(2, 32, 17, 21, generator=generator).half() for _ in range(2))
+    coords = torch.randn(2, 2, 17, 21, generator=generator) * 11 + 8
+    block = CorrBlock(a.float(), b.float(), 4, 4)
+    block.corr_pyramid = [x.half().float() for x in block.corr_pyramid]
+    actual = _compact_lookup(4, 4, a, b)(coords)
+    torch.testing.assert_close(actual, block(coords), rtol=0, atol=1e-5)

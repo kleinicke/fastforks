@@ -14,7 +14,9 @@ import torch.nn.functional as F
 from fastforks._core.checkpoint import check_fits
 from fastforks._core.half import half_weights
 from fastforks._core.patch import override
+from fastforks._core.tracing import fixed_onnx_shape
 from fastforks._core.volume_ops import corr_windows
+from fastforks.flow._raft import corr_lookup, corr_pyramid
 from fastforks.flow._runner import Forward, Runner
 from fastforks.kernels import cudnn_hacc, dpt_fused, fs, raft_flow
 from fastforks.kernels.flow_upsample import convex
@@ -207,6 +209,17 @@ class _Scaled(Runner):
         return F.interpolate(flow.float(), scale_factor=0.5, mode="bilinear", align_corners=False) * 0.5
 
 
+_CORR_EXPORT_BYTES = 3 << 30  # first correlation level in one direction, float32
+
+
+def _compact_lookup(
+    levels: int, radius: int, first: torch.Tensor, second: torch.Tensor
+) -> Callable[[torch.Tensor], torch.Tensor]:
+    """Two directions retain 11.1 GB of correlations at 1080p with 2x scaling. Round only their storage."""
+    pyramid = [x.half() for x in corr_pyramid(first.float(), second.float(), levels)]
+    return lambda coords: corr_lookup(pyramid, coords, radius)
+
+
 class Portable(_Scaled):
     """Plain PyTorch; on CUDA in fp16 the encoders and the update block run under autocast, the correlation in fp32.
 
@@ -272,7 +285,17 @@ class Portable(_Scaled):
     def module(self) -> torch.nn.Module:
         """The network; returns the flow."""
         iters, fp16 = self.ctx.params.iters, self.fp16
-        return Forward(self.net, lambda net, image1, image2: net.forward_pair(image1, image2, iters, fp16=fp16))
+
+        def run(net: MEMFOF, image1: torch.Tensor, image2: torch.Tensor) -> torch.Tensor:
+            batch, _, h, w = image1.shape
+            # At 2x 1080p TensorRT 11.4 requests a 17.1 GB tactic with full-precision storage.
+            # Keep eager, dynamic shapes, smaller exports and float32 checkpoints unchanged.
+            if fp16 and fixed_onnx_shape(batch, h, w) and batch * (h * w // 256) ** 2 * 4 >= _CORR_EXPORT_BYTES:
+                lookup = functools.partial(_compact_lookup, net.corr_levels, net.corr_radius)
+                return net.forward_pair(image1, image2, iters, corr_fn=lookup, fp16=True)
+            return net.forward_pair(image1, image2, iters, fp16=fp16)
+
+        return Forward(self.net, run)
 
 
 def _kernel_lookup(k: CubinModule, f1: torch.Tensor, f2: torch.Tensor) -> Callable[[torch.Tensor], torch.Tensor]:
