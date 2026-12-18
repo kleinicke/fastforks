@@ -1047,10 +1047,10 @@ def test_maskformer_group_norm_cl(dev, seed, record_property):
 
 @pytest.mark.parametrize("seed", SEEDS)
 def test_attn128(dev, seed, record_property):
-    """attn128 (gated off) against SDPA on MultiheadAttention's layout: q [Lq, B, 128], k / v views of a packed
+    """attn128 against SDPA on MultiheadAttention's layout: q [Lq, B, 128], k / v views of a packed
     [Lk, B, 256] projection, lengths off the 64-row tiles (1 key, partial last tiles)."""
     from fastforks._core.errors import KernelUnavailableError  # noqa: PLC0415
-    from fastforks.kernels import attn128  # noqa: PLC0415 - unpublished library
+    from fastforks.kernels import attn128  # noqa: PLC0415
 
     try:
         attn128.load(dev)
