@@ -11,15 +11,15 @@ gpu_p99 = 2.0
 relative = false
 
 [refs."deepforest-bird@1"]
-sha256 = "5d7f8f77b7db464517fc728b89a103bdca69b95032ac69688a5f82a60aa7855e"
+sha256 = "e2f6f4e6bef46fd838a2067716def0837187b62591e265e61ec0c60c80e199a4"
 upstream = "https://github.com/weecology/DeepForest@9c063ecd712b43cd78f56f1e96528fc2a9db14b4"
-settings = "CPU float32, torchvision RetinaNet as RetinaNetHub (config.yaml: NMS 0.05, detections 300), DeepForest data/AWPE Pigeon Lake 2020 DJI_0005.JPG (sha256 c072df1a9756) as RGB / 255, score threshold 0.195, torch 2.14.1"
+settings = "CPU float32, torchvision RetinaNet as RetinaNetHub (config.yaml: NMS 0.05, detections 300), DeepForest data/AWPE Pigeon Lake 2020 DJI_0005.JPG (sha256 c072df1a9756) as RGB / 255, score threshold 0.195, torch 2.14.1+cu130, Linux, one CPU thread"
 options = [["score_threshold", 0.195]]
 
 [refs."deepforest-tree@1"]
-sha256 = "ad4550cbc06f59a7f0a9e75a504d39ace9aae70c4c40543cda708cd89b52cb05"
+sha256 = "f3b6bd11d233b0b1946a02dca0a7b3ff97070aad7b7c23e1bc0dd54e81d39738"
 upstream = "https://github.com/weecology/DeepForest@9c063ecd712b43cd78f56f1e96528fc2a9db14b4"
-settings = "CPU float32, torchvision RetinaNet as RetinaNetHub (config.yaml: NMS 0.05, detections 300), DeepForest data/OSBS_029.png (sha256 d9477c6a00e4) as RGB / 255, score threshold 0.437, torch 2.14.1"
+settings = "CPU float32, torchvision RetinaNet as RetinaNetHub (config.yaml: NMS 0.05, detections 300), DeepForest data/OSBS_029.png (sha256 d9477c6a00e4) as RGB / 255, score threshold 0.437, torch 2.14.1+cu130, Linux, one CPU thread"
 options = [["score_threshold", 0.437]]
 
 [validated."deepforest-bird@1"]
@@ -30,8 +30,6 @@ torch = "2.14.1+cu130"
 date = "2026-12-18"
 mean_px = 0.03928
 p99_px = 0.8874
-reference_sha256 = "e2f6f4e6bef46fd838a2067716def0837187b62591e265e61ec0c60c80e199a4"
-reference_source = "Linux CPU via tools/golden/deepforest.py (independent upstream run, one thread)"
 
 [validated."deepforest-tree@1"]
 kernels = ["cudnn_hacc@cudnn92400", "fvm_conv@f1d064e539e1:sm_120"]
@@ -41,5 +39,3 @@ torch = "2.14.1+cu130"
 date = "2026-12-18"
 mean_px = 0.03757
 p99_px = 0.88767
-reference_sha256 = "f3b6bd11d233b0b1946a02dca0a7b3ff97070aad7b7c23e1bc0dd54e81d39738"
-reference_source = "Linux CPU via tools/golden/deepforest.py (independent upstream run, one thread)"

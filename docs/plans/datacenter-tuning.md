@@ -818,10 +818,28 @@ on the measured host configuration. Set `PYTORCH_CUDA_ALLOC_CONF=backend:native`
 with the stock eight threads on this host. With expandable segments the
 three Table Transformer kernels timings were 5.59, 5.83 and 5.84 ms.
 
-The detector checks used independent one-thread Linux CPU outputs from
-`tools/golden` because the pinned Mac files were unavailable. The validation
-records include the SHA-256 of each Linux reference. The original pins
-and tolerances are unchanged.
+The five original Mac files were unavailable. The pins now refer to
+independent Linux CPU runs of the upstream implementations with one thread
+(`tools/golden/table_transformer.py` and `tools/golden/deepforest.py`).
+The file digests differ. Without the Mac files we cannot attribute that
+difference to serialization or numerical changes. The test inputs, thresholds
+and tolerances are unchanged. The new digests are in the two families'
+`golden.toml` files.
+
+The [reference dataset](https://huggingface.co/datasets/fastforks/reference-outputs/commit/72151147381a7183e3c95ef32f085292059821d0)
+contains the three table references and DeepForest tree. The bird archive
+includes a third-party drone photograph whose redistribution terms are
+unclear. Rebuild that file locally with
+`OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 python tools/golden/deepforest.py deepforest-bird`
+with `FASTFORKS_GOLDEN_PATH` set.
+
+| Reference | Previous Mac SHA-256 |
+| --- | --- |
+| deepforest-bird@1 | `5d7f8f77b7db464517fc728b89a103bdca69b95032ac69688a5f82a60aa7855e` |
+| deepforest-tree@1 | `ad4550cbc06f59a7f0a9e75a504d39ace9aae70c4c40543cda708cd89b52cb05` |
+| tatr-detection@1 | `84228f25fc0974328befc32aca6b78657c0adbb5bc0a97447a0bd700f88d6e6b` |
+| tatr-structure-v1.1@1 | `2f5afc532141523437896a278c28beb3d59773f52141177f4753e57824426232` |
+| tatr-structure@1 | `c8407d4127d3fb51badb97b1f17f383cada1041e9239992f9dad33dded3c874a` |
 
 ## Sapiens2 surface normals
 

@@ -11,21 +11,21 @@ gpu_p99 = 2.0
 relative = false
 
 [refs."tatr-detection@1"]
-sha256 = "84228f25fc0974328befc32aca6b78657c0adbb5bc0a97447a0bd700f88d6e6b"
+sha256 = "b73ff1de58747089e190ecf450c8be6fa9f34c213f7d203c2bd156074154583f"
 upstream = "https://github.com/microsoft/table-transformer@16d124f616109746b7785f03085100f1f6247575"
-settings = "CPU float32, official MaxResize + outputs_to_objects (detection), rendered page (827x1169), score threshold 0.5, torch 2.14.1"
+settings = "CPU float32, official MaxResize + outputs_to_objects (detection), rendered page (827x1169), score threshold 0.5, torch 2.14.1+cu130, Linux, one CPU thread"
 options = [["score_threshold", 0.5]]
 
 [refs."tatr-structure-v1.1@1"]
-sha256 = "2f5afc532141523437896a278c28beb3d59773f52141177f4753e57824426232"
+sha256 = "c8f39f5be71170ff83b8e5e64d18cbf6776cf110dacbc0aa23c7a5b3a4f65f91"
 upstream = "https://github.com/microsoft/table-transformer@16d124f616109746b7785f03085100f1f6247575"
-settings = "CPU float32, official MaxResize + outputs_to_objects (structure), table crop of the rendered page (660x318), score threshold 0.499, torch 2.14.1"
+settings = "CPU float32, official MaxResize + outputs_to_objects (structure), table crop of the rendered page (660x318), score threshold 0.499, torch 2.14.1+cu130, Linux, one CPU thread"
 options = [["score_threshold", 0.499]]
 
 [refs."tatr-structure@1"]
-sha256 = "c8407d4127d3fb51badb97b1f17f383cada1041e9239992f9dad33dded3c874a"
+sha256 = "9649ec3556b0e6c1f5b5b0c6ee0f54ff22f295ec4c033b7c46dd4995bf08dd79"
 upstream = "https://github.com/microsoft/table-transformer@16d124f616109746b7785f03085100f1f6247575"
-settings = "CPU float32, official MaxResize + outputs_to_objects (structure), table crop of the rendered page (660x318), score threshold 0.499, torch 2.14.1"
+settings = "CPU float32, official MaxResize + outputs_to_objects (structure), table crop of the rendered page (660x318), score threshold 0.499, torch 2.14.1+cu130, Linux, one CPU thread"
 options = [["score_threshold", 0.499]]
 
 [validated."tatr-detection@1"]
@@ -36,8 +36,6 @@ torch = "2.14.1+cu130"
 date = "2026-12-18"
 mean_px = 0.02948
 p99_px = 0.05887
-reference_sha256 = "b73ff1de58747089e190ecf450c8be6fa9f34c213f7d203c2bd156074154583f"
-reference_source = "Linux CPU via tools/golden/table_transformer.py (independent upstream run, one thread)"
 
 [validated."tatr-structure-v1.1@1"]
 kernels = ["cudnn_hacc@cudnn92400", "fvm_conv@f1d064e539e1:sm_120", "pil_resample@a432ef0451fe:sm_120"]
@@ -47,8 +45,6 @@ torch = "2.14.1+cu130"
 date = "2026-12-18"
 mean_px = 0.02068
 p99_px = 0.0955
-reference_sha256 = "c8f39f5be71170ff83b8e5e64d18cbf6776cf110dacbc0aa23c7a5b3a4f65f91"
-reference_source = "Linux CPU via tools/golden/table_transformer.py (independent upstream run, one thread)"
 
 [validated."tatr-structure@1"]
 kernels = ["cudnn_hacc@cudnn92400", "fvm_conv@f1d064e539e1:sm_120", "pil_resample@a432ef0451fe:sm_120"]
@@ -58,5 +54,3 @@ torch = "2.14.1+cu130"
 date = "2026-12-18"
 mean_px = 0.01502
 p99_px = 0.05123
-reference_sha256 = "9649ec3556b0e6c1f5b5b0c6ee0f54ff22f295ec4c033b7c46dd4995bf08dd79"
-reference_source = "Linux CPU via tools/golden/table_transformer.py (independent upstream run, one thread)"
