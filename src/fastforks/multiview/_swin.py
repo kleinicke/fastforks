@@ -65,6 +65,24 @@ def _pixel_attention(
     return scores.softmax(-1) @ v
 
 
+def _neighbor_mask(mask: torch.Tensor, neighbors: int) -> torch.Tensor:
+    """Map the upstream pixel-major mask columns to neighbor-major keys."""
+    if neighbors == 1:
+        return mask[None]
+    n = mask.shape[-1]
+    cols = (
+        torch.arange(n, device=mask.device)[None] * neighbors + torch.arange(neighbors, device=mask.device)[:, None]
+    ) % n
+    return mask.index_select(2, cols.flatten())[None]
+
+
+def _attention(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, mask: torch.Tensor | None) -> torch.Tensor:
+    if mask is None:
+        return F.scaled_dot_product_attention(q, k, v)
+    with sdpa_kernel(list(sdpa.backends() or _MASKED), set_priority=True):
+        return F.scaled_dot_product_attention(q, k, v, attn_mask=mask)
+
+
 def window_attention(  # noqa: PLR0913 - `single_head_split_window_attention`'s arguments
     _layer: torch.nn.Module,
     q: torch.Tensor,
@@ -103,13 +121,9 @@ def window_attention(  # noqa: PLR0913 - `single_head_split_window_attention`'s 
     if cross != "fused":
         bias = attn_mask.repeat(1, 1, m)[None] if with_shift and attn_mask is not None else None
         att = _pixel_attention(q, k, v, bias, cross)
-    elif with_shift and attn_mask is not None:
-        cols = (torch.arange(n, device=q.device).view(1, n) * m + torch.arange(m, device=q.device).view(m, 1)) % n
-        mask = attn_mask.to(_compute_dtype(q)).index_select(2, cols.flatten())[None]
-        with sdpa_kernel(list(sdpa.backends() or _MASKED), set_priority=True):
-            att = F.scaled_dot_product_attention(q, k, v, attn_mask=mask)  # scale 1 / sqrt(C) as upstream
     else:
-        att = F.scaled_dot_product_attention(q, k, v)
+        mask = _neighbor_mask(attn_mask.to(_compute_dtype(q)), m) if with_shift and attn_mask is not None else None
+        att = _attention(q, k, v, mask)
     out = att.new_empty(b, h * w, c)
     out[:, pix.view(s * s, n)] = att
     return out
@@ -120,6 +134,53 @@ def _cross_attention_ffn(layer: Layer, source: torch.Tensor, target: torch.Tenso
     k, v = layer.k_proj(target), layer.v_proj(target)  # once per view, not once per view and neighbour
     message = window_attention(layer, layer.q_proj(source), k, v, with_shift=layer.with_shift, **kw)
     return source + layer.norm2(layer.mlp(torch.cat([source, layer.norm1(layer.merge(message))], dim=-1)))
+
+
+def _window_blocks(
+    layers: torch.nn.ModuleList, x: torch.Tensor, rows: torch.Tensor, mask: torch.Tensor, grid: tuple[int, int, int]
+) -> torch.Tensor:
+    """Run each pair of self and cross attention in the same window order.
+
+    Both use the same shift. Group the input once before projecting, then gather whole key and
+    value windows for the neighbors. The cross query uses the self-attention result, while its keys
+    and values still come from the original block input. Only the final sum needs the inverse roll.
+    """
+    h, w, splits = grid
+    batch, length, channels = x.shape
+    heads = splits * splits
+    n = length // heads
+    offsets = torch.arange(batch, device=x.device)[:, None] * length
+    keys = (rows[:, None, :] * heads + torch.arange(heads, device=x.device)[None, :, None]).flatten()
+    cross_mask = _neighbor_mask(mask, rows.shape[1])
+    indices = {}
+    for shift in (False, True):
+        pix = window_pixels(h, w, splits, shift, x.device)
+        inv = torch.empty_like(pix).scatter_(0, pix, torch.arange(length, device=x.device))
+        indices[shift] = (offsets + pix).flatten(), (offsets + inv).flatten()
+
+    def windows(t: torch.Tensor) -> torch.Tensor:
+        return t.view(batch, heads, n, channels)
+
+    def neighbors(t: torch.Tensor) -> torch.Tensor:
+        return t.view(-1, n, channels).index_select(0, keys).view(batch, heads, -1, channels)
+
+    for layer in layers:
+        block = cast("Block", layer)
+        sa, ca = block.self_attn, block.cross_attn_ffn
+        shift = sa.with_shift
+        take, restore = indices[shift]
+        z = x.reshape(-1, channels).index_select(0, take).view(batch, length, channels)
+        att = _attention(
+            windows(sa.q_proj(z)), windows(sa.k_proj(z)), windows(sa.v_proj(z)), mask[None] if shift else None
+        )
+        y = z + sa.norm1(sa.merge(att.reshape_as(z)))
+        msg = _attention(
+            windows(ca.q_proj(y)), neighbors(ca.k_proj(z)), neighbors(ca.v_proj(z)), cross_mask if shift else None
+        )
+        msg = ca.norm1(ca.merge(msg.reshape_as(y)))
+        out = y + ca.norm2(ca.mlp(torch.cat([y, msg], dim=-1)))
+        x = out.reshape(-1, channels).index_select(0, restore).view_as(x)
+    return x
 
 
 def swin_transformer(  # noqa: PLR0913 - two networks share this window layout
@@ -146,6 +207,9 @@ def swin_transformer(  # noqa: PLR0913 - two networks share this window layout
     rows = (nb * b + torch.arange(b, device=device).view(1, b, 1)).flatten(0, 1)
     x = torch.cat(features).flatten(2).transpose(1, 2)  # [N * B, L, C]
     mask = mask.to(_compute_dtype(x))  # once, not per window attention
+    if cross == "fused" and x.is_cuda and num_splits > 1:
+        x = _window_blocks(layers, x.contiguous(), rows, mask, (h, w, num_splits))
+        return list(x.view(views * b, h, w, c).permute(0, 3, 1, 2).chunk(views))
     kw = {"num_splits": num_splits, "h": h, "w": w, "attn_mask": mask, "rows": rows, "cross": cross}
     for layer in layers:
         block = cast("Block", layer)

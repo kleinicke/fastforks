@@ -15,7 +15,7 @@ from fastforks._core.errors import WeightsError
 from fastforks._core.patch import override
 from fastforks.multiview import _plane_sweep
 from fastforks.multiview._gaussians import pop_gaussians
-from fastforks.multiview._swin import window_attention
+from fastforks.multiview._swin import _window_blocks, window_attention
 from fastforks.multiview.models.depthsplat import model
 from fastforks.multiview.models.depthsplat.net.matching import reference_cost_volume
 from fastforks.multiview.models.depthsplat.net.mv_transformer import (
@@ -250,6 +250,24 @@ def test_kernels_transformer_matches_upstream(*, nearest: bool) -> None:
         got = net(views, attn_num_splits=2, nn_matrix=nn_matrix)
     for a, b in zip(got, want, strict=True):
         torch.testing.assert_close(a, b, rtol=1e-4, atol=1e-4)
+
+
+@pytest.mark.parametrize("neighbors", [1, 2, 3])
+@torch.no_grad()
+def test_grouped_windows(neighbors: int) -> None:
+    """A pair of shifts, two batches and distinct neighbor orders match the original pixel-major attention."""
+    torch.manual_seed(319)
+    net = MultiViewFeatureTransformer(num_layers=3, d_model=32, nhead=1, ffn_dim_expansion=4).eval()
+    views = [torch.randn(2, 32, 6, 10) for _ in range(4)]
+    matrix = torch.stack([torch.randperm(4) for _ in range(8)]).view(2, 4, 4)[..., : neighbors + 1]
+    want = net(views, attn_num_splits=2, nn_matrix=matrix)
+    rows = (matrix[:, :, 1:].transpose(0, 1) * 2 + torch.arange(2).view(1, 2, 1)).flatten(0, 1)
+    mask = generate_shift_window_attn_mask(
+        input_resolution=(6, 10), window_size_h=3, window_size_w=5, shift_size_h=1, shift_size_w=2, device="cpu"
+    )
+    x = torch.cat(views).flatten(2).transpose(1, 2).contiguous()
+    got = _window_blocks(net.layers, x, rows, mask, (6, 10, 2))
+    torch.testing.assert_close(got, torch.cat(want).flatten(2).transpose(1, 2), rtol=1e-4, atol=1e-4)
 
 
 def _arrays(result: object) -> dict[str, torch.Tensor]:
