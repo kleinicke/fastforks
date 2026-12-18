@@ -28,17 +28,12 @@ from .net.memory_efficient_inference import (
     RetainedOutputs,
     run_register_block,
 )
+from .params import Params as LoadOptions
 
 
 @dataclass(frozen=True)
-class Params:
+class Params(LoadOptions):
     """Inference resolution, refinement budget and memory schedule."""
-
-    long_side: int
-    max_steps: int
-    cutoff: float
-    offload: bool
-    chunk_tokens: int
 
     def schedule(self) -> MemoryEfficientInference | None:
         """Choose ordinary inference, device-only chunking or chunking with host storage."""

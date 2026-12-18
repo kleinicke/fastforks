@@ -82,6 +82,7 @@ TORCH_FREE: dict[str, tuple[str, ...]] = {
     "multiview": (
         "vggt-1b@1",
         "vggt-omega-1b-512@1",
+        "loopmap@1",
         "pi3@1",
         "lingbot-map@1",
         "patchmatchnet@1",

@@ -120,6 +120,7 @@ SHAPES = [
     Shape("bootstapir", (251, 333), batch=False, tol=2e-2),
     Shape("vggt-1b", (237, 331), batch=False, views=3),
     Shape("vggt-omega-1b-512", (237, 331), batch=False, views=3),
+    Shape("loopmap", (237, 331), batch=False, views=3),
     Shape("mapanything-apache", (237, 331), batch=False, views=3),
     Shape("mvsplat-re10k", (237, 331), batch=False, views=3),  # resized to the 16-multiple network size, outputs back
     # scale_frames 2 and window 1: the odd count of 5 views streams (a ring of one frame, evictions)
