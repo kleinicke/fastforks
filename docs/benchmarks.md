@@ -3078,7 +3078,7 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | alltracker-tiny | 16x256x256 | 302 ms | – | fails: unsupported: torch.export stops at the data-dependent loop over the unique query start frames (alltracker/model.py:205, queries[:, 0].long().unique().tolist(), GuardOnDataDependentSymNode) | – | – | – | 1364 / 2548 | – | – | – |
 | bootstapir | 480x854 | 226 ms | 183 ms | 13.2 ms | 118 ms | 207 s | 65.0 s | 507 / 768 | 758 / 832 | 508 / 676 | 492 / 532 |
 | cotracker3-offline | 480x854 | 159 ms | 135 ms | 25.9 ms | 132 ms | 36.5 s | 157 s | 756 / 1014 | 755 / 902 | 666 / 1124 | 519 / 586 |
-| cotracker3-online | 480x854 | 180 ms | 159 ms | public API unavailable | 150 ms | 37.7 s | – | 756 / 1018 | 701 / 846 | 666 / 968 | – |
+| cotracker3-online | 480x854 | 180 ms | 159 ms | fails: unsupported: torch.export fails on the data-dependent online window state | 150 ms | 37.7 s | – | 756 / 1018 | 701 / 846 | 666 / 968 | – |
 | cotracker3-online | 8x256x256 | 97.2 ms | – | 50.3 ms, fp32 engine (fixed eight-frame graph with 16 queries) | – | – | 117 s | 936 / 1298 | – | – | 456 / 472 |
 | cotracker3-online | 24x256x256 | 280 ms | – | fails: unsupported: torch.export stops at the data-dependent branch on newly entering points (cotracker/model.py:330, if enter.any(), GuardOnDataDependentSymNode) | – | – | – | 2381 / 2694 | – | – | – |
 | locotrack-b | 480x854 | 167 ms | 78.1 ms | 65.8 ms (24 frames with 256 queries) | 67.0 ms | – | 170 s | 538 / 698 | 830 / 916 | 412 / 628 | 849 / 882 |

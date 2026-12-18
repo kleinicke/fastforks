@@ -54,3 +54,18 @@ def test_correlation_windows_and_padded_rows_match_torch() -> None:
     frame, point = frames[:, 0], coords[:, 0]
     got = fused.support([grid], frame, point)[0]
     torch.testing.assert_close(got, portable.support([grid], frame, point)[0], atol=0, rtol=0)
+
+
+@pytest.mark.model
+@pytest.mark.slow
+def test_online_export_preserves_late_queries() -> None:
+    """Trace with all prompts on frame zero, then start some in the second window."""
+    model = tracking.load("cotracker3-online", mode="portable", device="cpu")
+    video, queries = model.example_inputs(96, 128, batch=3)
+    module = model.module()
+    with torch.inference_mode():
+        graph = torch.export.export(module, (video, queries), strict=False).module()
+        late = queries.clone()
+        late[::2, 0] = 17
+        late[1::4, 0] = 23
+        torch.testing.assert_close(graph(video, late), module(video, late), rtol=1e-5, atol=1e-4)
