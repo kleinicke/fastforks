@@ -33,7 +33,7 @@ from torch import nn
 from fastforks._core.export_sampling import export_bilinear
 from fastforks._core.sampling import grid_sample
 from fastforks._core.tracing import in_onnx_export
-from fastforks.flow._raft import coords_grid, volume_wont_fit, window_lookup
+from fastforks.flow._raft import coords_grid, pooled_pyramid, volume_wont_fit, window_lookup
 from fastforks.shared.cuda_softmax import softmax_rows_
 
 if TYPE_CHECKING:
@@ -180,13 +180,7 @@ class CorrBlock:
 
     def __init__(self, f1: torch.Tensor, f2: torch.Tensor) -> None:
         """Build the pyramid of `f1 . f2 / sqrt(C)`."""
-        b, c, h, w = f1.shape
-        corr = (f1.flatten(2).transpose(1, 2) @ f2.flatten(2)).div_(math.sqrt(c))
-        corr = corr.reshape(b * h * w, 1, h, w)
-        self.pyramid = [corr]
-        for _ in range(LEVELS - 1):
-            corr = F.avg_pool2d(corr, 2, stride=2)
-            self.pyramid.append(corr)
+        self.pyramid = pooled_pyramid(f1, f2, LEVELS)
         d = torch.linspace(-RADIUS, RADIUS, 2 * RADIUS + 1, device=f1.device)
         self.delta = torch.stack(torch.meshgrid(d, d, indexing="ij"), dim=-1).view(1, 2 * RADIUS + 1, -1, 2)
 

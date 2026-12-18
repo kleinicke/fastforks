@@ -20,7 +20,6 @@ upstream RAFT's `mixed_precision`).
 from __future__ import annotations
 
 import contextlib
-import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -32,6 +31,7 @@ from fastforks._core.export_sampling import export_bilinear
 from fastforks._core.sampling import grid_sample
 from fastforks._core.tracing import in_onnx_export
 from fastforks.flow._raft import convex_upsample, coords_grid, volume_wont_fit, window_lookup
+from fastforks.flow._raft import pooled_pyramid as _pyramid
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -260,18 +260,6 @@ class MaskPredictor(nn.Module):
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """Mask logits `[B, 576, h, w]`."""
         return 0.25 * self.conv(self.convrelu(x))
-
-
-def _pyramid(fmap1: torch.Tensor, fmap2: torch.Tensor, levels: int) -> list[torch.Tensor]:
-    """All-pairs correlation `[B * h * w, 1, h, w]`, average-pooled `levels - 1` times."""
-    b, c, h, w = fmap1.shape
-    corr = torch.matmul(fmap1.reshape(b, c, h * w).transpose(1, 2), fmap2.reshape(b, c, h * w))
-    corr = corr.reshape(b * h * w, 1, h, w).div_(math.sqrt(c))  # in place: the volume is the peak memory
-    out = [corr]
-    for _ in range(levels - 1):
-        corr = F.avg_pool2d(corr, kernel_size=2, stride=2)
-        out.append(corr)
-    return out
 
 
 def _lookup(pyramid: list[torch.Tensor], coords: torch.Tensor, radius: int) -> torch.Tensor:

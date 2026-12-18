@@ -2,7 +2,8 @@
 
 `convex_upsample`: RAFT's learned 3x3 convex upsampling (RAFT, SEA-RAFT, FlowSeek, ReCoVER). `corr_pyramid` /
 `corr_lookup`: SEA-RAFT's correlation pyramid (fmap2 halved bilinearly per level, not the pooled volume of RAFT) and
-its window lookup (SEA-RAFT, FlowSeek); `window_corr` the same windows without the volume (RAFT, MemFlow, SEA-RAFT,
+its window lookup (SEA-RAFT, FlowSeek); `pooled_pyramid` the average-pooled volume of RAFT and MemFlow;
+`window_corr` the same windows without the volume (RAFT, MemFlow, SEA-RAFT,
 FlowSeek when the volume does not fit). The kernels modes replace them with `flow_upsample.convex` and the fused
 correlation lookups. `coords_grid`: the pixel grid (RAFT, SEA-RAFT, FlowSeek, MemFlow, MegaFlow). SEA-RAFT's network
 modules with upstream's parameter names: `ResNetFPN` and `BasicUpdateBlock` (SEA-RAFT, FlowSeek), `ConvNextBlock`
@@ -37,6 +38,22 @@ def convex_upsample(flow: torch.Tensor, mask: torch.Tensor, factor: int = 8) -> 
     up = F.unfold(factor * flow, kernel_size=3, padding=1).view(b, c, 9, 1, 1, h, w)
     up = torch.sum(m * up, dim=2)
     return up.permute(0, 1, 4, 2, 5, 3).reshape(b, c, h * factor, w * factor)
+
+
+def pooled_pyramid(fmap1: torch.Tensor, fmap2: torch.Tensor, levels: int) -> list[torch.Tensor]:
+    """Average-pool the RAFT and MemFlow correlation maps, returning [B * h * w, 1, h_l, w_l] per level."""
+    b, c, h, w = fmap1.shape
+    corr = (fmap1.flatten(2).transpose(1, 2) @ fmap2.flatten(2)).div_(math.sqrt(c))
+    # Pooling acts on the last two axes only. Group the independent query columns as channels
+    # for ONNX. Pooling [32400, 1, 135, 240] needs a 20.97 GB scratch buffer during TensorRT
+    # 11.4 autotuning at 1080p. [135, 240, 135, 240] is a view and avoids that allocation.
+    rows = b * h * w
+    corr = corr.reshape(b * h, w, h, w) if in_onnx_export() else corr.reshape(rows, 1, h, w)
+    out = [corr.reshape(rows, 1, h, w)]
+    for _ in range(levels - 1):
+        corr = F.avg_pool2d(corr, kernel_size=2, stride=2)
+        out.append(corr.reshape(rows, 1, *corr.shape[-2:]))
+    return out
 
 
 def corr_pyramid(fmap1: torch.Tensor, fmap2: torch.Tensor, levels: int) -> list[torch.Tensor]:
