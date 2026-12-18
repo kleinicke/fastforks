@@ -978,7 +978,7 @@ Commercial use: **no** (weights: CC-BY-NC-SA-4.0).
 | `moge-2-vits-normal` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 162<br>82.6<br>56.3<br>26.9<br>43.9<br>24.5 | 1491 / 1628<br>1193 / 1268<br>536 / 814<br>713 / 860<br>836 / 992<br>768 / 852 |
 | `moge-2-vitb-normal` | synthetic (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 237<br>102<br>74.4<br>35.8<br>60.9<br>35.5 | 1773 / 1876<br>1469 / 1596<br>694 / 990<br>870 / 992<br>972 / 1172<br>1044 / 1092 |
 | `moge-2-vitl-normal` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 501<br>171<br>136<br>70.8<br>124<br>75.6 | 2646 / 2818<br>2339 / 2438<br>1138 / 1492<br>1316 / 1456<br>1411 / 1634<br>1882 / 1936 |
-| `moge-3-vitl` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 843<br>486<br>326<br>137<br>311<br>public API unavailable | 2812 / 2990<br>2505 / 2630<br>1364 / 1738<br>1176 / 1262<br>1500 / 1724<br>– |
+| `moge-3-vitl` | Middlebury 2014 half (994x1482) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | 843<br>486<br>326<br>137<br>311<br>1015 (standalone FP32 DINOv2 encoder only) | 2812 / 2990<br>2505 / 2630<br>1364 / 1738<br>1176 / 1262<br>1500 / 1724<br>4590 / 5382 |
 
 <details><summary>Details</summary>
 
@@ -1000,7 +1000,7 @@ Commercial use: **no** (weights: CC-BY-NC-SA-4.0).
 - `moge-2-vits-normal` 994x1482, first call: portable + torch.compile 124 s (cold Inductor cache), TensorRT fp16 131 s (ONNX + engine).
 - `moge-2-vitb-normal` 994x1482, first call: portable + torch.compile 133 s (cold Inductor cache), TensorRT fp16 127 s (ONNX + engine).
 - `moge-2-vitl-normal` 994x1482, first call: portable + torch.compile 152 s (cold Inductor cache), TensorRT fp16 173 s (ONNX + engine).
-- `moge-3-vitl` 994x1482, first call: portable + torch.compile 136 s (cold Inductor cache).
+- `moge-3-vitl` 994x1482, first call: portable + torch.compile 136 s (cold Inductor cache), TensorRT fp32 33 s (ONNX + engine).
 - `moge-2-vits-normal` load / first call: original 0.88 s / 1.501 s, portable 1.18 s / 0.298 s (518x770), kernels 0.21 s / 0.438 s (518x770)
 - `moge-2-vitb-normal` load / first call: original 1.26 s / 0.239 s, portable 0.49 s / 0.397 s (518x770), kernels 1.24 s / 0.285 s (518x770)
 - `moge-2-vitl-normal` load / first call: original 7.24 s / 0.171 s, portable 0.9 s / 0.329 s, kernels 5.62 s / 0.497 s (518x770)
@@ -1052,8 +1052,9 @@ CPU, float32: max |diff| <= 0.005 vs the original. GPU, float16 (the default), p
 
 ### Limitations
 
+- The MoGe-3 standalone FP32 TensorRT benchmark uses DINOv2 and its projections only. PyTorch runs the decoder and sparse refinement. On iBims-1, 99 of 29 million valid pixels changed by over 10 cm versus portable FP32, up to 1.21 m. The largest change at output resolution was 1.51 m.
 - MoGe-3 compiles the dense network and leaves sparse voxel refinement eager. Its 100-image iBims-1 comparison used the default CUDA float16 mode.
-- At 994 x 1482, MoGe-2 Small and Base and MoGe-3 use a synthetic image for portable timings and Middlebury Motorcycle for the original timings. The MoGe-3 compile run uses the same synthetic image as portable. MoGe-2 Large uses Motorcycle for both portable and original timings.
+- At 994 x 1482, MoGe-2 Small and Base and MoGe-3 use a synthetic image for portable timings and Middlebury Motorcycle for the original timings. MoGe-3 kernels, compile and TensorRT use the same synthetic image as portable. MoGe-2 Large uses Motorcycle for both portable and original timings.
 - In paired portable FP16 runs at 994 x 1482, reusing the resize buffer reduced peak allocation by 421 MiB on each MoGe-2 checkpoint and by 121 MiB on MoGe-3 with normals enabled. The checked outputs were bitwise identical.
 
 </details>
@@ -1068,7 +1069,7 @@ Commercial use: **no** (weights: CC-BY-NC-4.0).
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `omni-dc` | synthetic (994x1482) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 875<br>396<br>246<br>411<br>public API unavailable | 5966 / 6732<br>2680 / 4998<br>2607 / 4052<br>4201 / 5932<br>– |
+| `omni-dc` | synthetic (994x1482) | original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | 875<br>396<br>246<br>411<br>915 (standalone FP32 Depth Anything V2 network only) | 5966 / 6732<br>2680 / 4998<br>2607 / 4052<br>4201 / 5932<br>5034 / 6260 |
 
 <details><summary>Details</summary>
 
@@ -1084,7 +1085,7 @@ Commercial use: **no** (weights: CC-BY-NC-4.0).
 - Outputs: depth; kind: `metric`
 - Input size: any H x W >= 1, resized or padded inside the model (ViT patch 16)
 - Tested up to (portable, fp16, RTX 5060 Ti 16 GB): `omni-dc` 1024x2048 (6.4 GiB peak allocated, 9.2 reserved)
-- `omni-dc` 994x1482, first call: portable + torch.compile 137 s (cold Inductor cache).
+- `omni-dc` 994x1482, first call: portable + torch.compile 137 s (cold Inductor cache), TensorRT fp32 40 s (ONNX + engine).
 - `omni-dc` original 994x1482: upstream OGNIDC.forward (demo.sh arguments), float32, 16-padded
 - `omni-dc` load / first call: original 9.52 s / 2.035 s, portable 2.47 s / 1.062 s, kernels 2.44 s / 0.936 s
 - Protocol, first call, 3 warm-up, peak reset, median of 3 rounds x median of 5
@@ -1113,7 +1114,7 @@ CPU, float32: max |diff| <= 0.005 vs the original. GPU, float16 (the default), p
 
 - The depth map is required: call the model with `prompt_depth=` a metric map in metres at the image size (another size is resized nearest; missing points as 0 / NaN / inf).
 - The weights include the frozen Depth Anything V2 Large (CC-BY-NC-4.0), so they are labelled non-commercial although the code and the Hugging Face card are BSD-3-Clause.
-- The integration is an iterative solve with a data-dependent step count: no ONNX / TensorRT export.
+- The iteration count depends on the input. The standalone FP32 TensorRT benchmark runs Depth Anything V2 only. PyTorch handles prompt fusion and the solver. On 164 NYUv2 images, the maximum change from portable FP32 was 35.1 cm at output resolution and 8.34 cm on valid ground-truth pixels.
 
 </details>
 
