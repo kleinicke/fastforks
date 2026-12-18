@@ -26,7 +26,7 @@ from fastforks._core.tasks.multiview import MultiViewKind
 from fastforks._core.upload import device_tensor, to_device
 from fastforks.multiview._gaussians import Gaussians, pop_gaussians
 from fastforks.multiview._mlx import matmul32
-from fastforks.multiview._runner import Runner
+from fastforks.multiview._runner import Runner, TunableViews
 from fastforks.multiview._scene import SceneFormat, save_scene
 from fastforks.stereo.geometry.mesh import Mesh
 
@@ -407,7 +407,8 @@ class MultiViewModel(core.Model):
             run_c2w = run_c2w.to(self._device, torch.float32)
         rng = self._depth_range(depth_range)
         refs = self._references(reference, n)
-        with self._session():
+        plain = refs == (0,) and k is None and c2w is None and rng is None and depths is None
+        with self._session(graph_input=images if plain and isinstance(r, TunableViews) else None):
             # per-scene work (e.g. the features of every view) once for several references; for one, a plain call
             if depths is None:
                 predict = (r.scene if len(refs) > 1 else partial(Runner.scene, r))(x, k, run_c2w, rng)

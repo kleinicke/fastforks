@@ -1188,3 +1188,24 @@ def test_florence_decode_replay_is_specific_to_task_search_and_weights() -> None
     assert not allowed("<CHAT>", 3, 1024)
     assert measured._FLORENCE_RESOURCES[1] == tuple(w.sha256 for w in variant.weights)
     assert measured.BUILDER_VERSIONS[variant.ref] == ("transformers", "5.19.0")
+
+
+def test_multiview_replay_keys_include_scene_length_and_pixel_type() -> None:
+    device = torch.device("cpu")
+    batch = torch.empty(4, 3, 128, 160)
+    model = cast(
+        "Model",
+        SimpleNamespace(
+            variant=SimpleNamespace(ref="pi3@1"),
+            backend=SimpleNamespace(mode="kernels", dtype="float16"),
+            card=SimpleNamespace(task="multiview"),
+        ),
+    )
+    key = linux_graph_defaults._workload_key(model, batch, device)
+    assert key == ("pi3@1", "kernels", "float16", "multiview-batch", (("f32", (4, 3, 128, 160)),))
+    assert key != linux_graph_defaults._workload_key(model, batch[:1], device)
+    assert key != linux_graph_defaults._workload_key(model, batch.byte(), device)
+    assert linux_graph_defaults._view_batch(batch[:1].byte(), device) == ("u8", (1, 3, 128, 160))
+    for other in (batch[0], batch[1:], batch.transpose(2, 3), batch.half(), batch[:, :1], [batch[0]]):
+        assert linux_graph_defaults._view_batch(other, device) is None
+    assert linux_graph_defaults._view_batch(batch, torch.device("cuda")) is None

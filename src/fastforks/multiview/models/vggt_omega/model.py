@@ -32,7 +32,7 @@ from torch import nn
 from fastforks._core.errors import OptionsError
 from fastforks._core.half import fp16_accumulate
 from fastforks.multiview._dense import fuse_pyramid
-from fastforks.multiview._runner import Forward, Runner, invert
+from fastforks.multiview._runner import Forward, Runner, TunableViews, invert
 from fastforks.shared import mlx_wrap
 from fastforks.shared.host_blocks import StreamedModuleList
 from fastforks.shared.rope2d import eager_rotation, rotate_halves_
@@ -87,7 +87,7 @@ def outputs(pred: dict[str, torch.Tensor], hn: int, wn: int, h0: int, w0: int) -
     }
 
 
-class _Common(Runner):
+class _Common(TunableViews, Runner):
     intrinsics = "unused"
     cam_to_world = "unused"
     depth_range = "unused"
@@ -107,6 +107,9 @@ class _Common(Runner):
         """Images `[1, S, 3, hn, wn]` -> upstream prediction dict."""
         raise NotImplementedError
 
+    def _forward_crop(self, image: torch.Tensor, /) -> dict[str, torch.Tensor]:
+        return self.predict(image)
+
     def forward(
         self,
         images: torch.Tensor,
@@ -117,7 +120,7 @@ class _Common(Runner):
         """The runner's inputs -> the maps of `__call__`."""
         h0, w0 = images.shape[-2:]
         x, hn, wn = self.resize(images)
-        return outputs(self.predict(x[None]), hn, wn, h0, w0)
+        return outputs(self._net(x[None]), hn, wn, h0, w0)
 
     def __call__(
         self,

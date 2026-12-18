@@ -335,8 +335,26 @@ def _call_key(head: tuple[str, str, str], task: str, call: object, device: torch
     return _pose_key(head, call, device)  # ty: ignore[invalid-argument-type]
 
 
+def _view_batch(call: object, device: torch.device) -> TensorSignature | None:
+    """Keep the number of views in the signature, including single-view scenes."""
+    if (
+        not isinstance(call, torch.Tensor)
+        or call.device != device
+        or call.ndim != _BCHW
+        or call.shape[1] != _RGB
+        or call.storage_offset()
+        or not call.is_contiguous()
+        or call.dtype not in (torch.float32, torch.uint8)
+    ):
+        return None
+    return ("f32" if call.dtype == torch.float32 else "u8", tuple(call.shape))
+
+
 def _workload_key(model: Model, call: object, device: torch.device) -> MeasuredKey | None:
     ref, mode, dtype, task = model.variant.ref, model.backend.mode, model.backend.dtype, model.card.task
+    if task == "multiview":
+        views = _view_batch(call, device)
+        return None if views is None else (ref, mode, dtype, "multiview-batch", (views,))
     if isinstance(call, ImagePair) and task in _PAIR_TASKS:
         first, second = (_image_tensor(x, device) for x in call)
         if first is not None and second is not None and first[1][-2:] == second[1][-2:]:
@@ -355,9 +373,8 @@ def _workload_key(model: Model, call: object, device: torch.device) -> MeasuredK
         task == "pose" and isinstance(call, PoseBoxes | torch.Tensor)
     ):
         return _call_key((ref, mode, dtype), task, call, device)
-    if task in _PAIR_TASKS or task == "tracking":
-        return None
-    return _image_key((ref, mode, dtype), call, device, task=task)
+    unsupported = task in _PAIR_TASKS or task == "tracking"
+    return None if unsupported else _image_key((ref, mode, dtype), call, device, task=task)
 
 
 def _standard_torch_settings(model: Model) -> bool:

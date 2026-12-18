@@ -30,7 +30,7 @@ from fastforks._core.mlx_cast import to_run_dtype
 from fastforks._core.patch import override
 from fastforks._core.upload import device_tensor
 from fastforks.kernels import vggt_rotary
-from fastforks.multiview._runner import Forward, Runner, invert
+from fastforks.multiview._runner import Forward, Runner, TunableViews, invert
 from fastforks.multiview._weights import assign_inference_weights
 from fastforks.shared import mlx_wrap
 from fastforks.shared.depth_anything_v2 import FastViT, vit_large
@@ -116,7 +116,7 @@ def outputs(pred: dict[str, torch.Tensor], hn: int, wn: int, h0: int, w0: int) -
     return maps
 
 
-class _Common(Runner):
+class _Common(TunableViews, Runner):
     """The runner's inputs and outputs around `predict` (the network itself is the subclass's)."""
 
     intrinsics = "unused"
@@ -138,6 +138,9 @@ class _Common(Runner):
         """Images `[1, S, 3, hn, wn]` -> upstream prediction dict."""
         raise NotImplementedError
 
+    def _forward_crop(self, image: torch.Tensor, /) -> dict[str, torch.Tensor]:
+        return self.predict(image)
+
     def forward(
         self,
         images: torch.Tensor,
@@ -148,7 +151,7 @@ class _Common(Runner):
         """The runner's inputs -> the maps of `__call__`."""
         h0, w0 = images.shape[-2:]
         x, hn, wn = self.resize(images)
-        return outputs(self.predict(x[None]), hn, wn, h0, w0)
+        return outputs(self._net(x[None]), hn, wn, h0, w0)
 
     def __call__(
         self,

@@ -836,6 +836,13 @@ to `model.tune_cuda_graphs_for(frame)`. The timing includes conversion and uploa
 Pillow images, read-only arrays and writable arrays have separate measurements.
 For a stream of files, `fastforks.read_images(paths)` decodes ahead and supplies NumPy arrays to the model.
 
+For Pi3, VGGT and VGGT-Omega with resident FP16 weights, pass a contiguous CUDA tensor of shape
+`[views, 3, height, width]` to `model.tune_cuda_graphs_for(views)`. Use uint8 or float32 RGB and
+the default reference view without scene priors. Calibration is specific to the view count, size
+and pixel type. The runner retains at most one graph and limits capture to 2,146,592 pixels across
+the resized views. Pi3 solves camera rotations outside replay. These models stay eager unless
+local calibration shows a repeatable gain.
+
 Portable classifiers and the portable U²-Net, IS-Net, BEN2, BiRefNet and InSPyReNet matting families
 can also use this check on Linux CUDA. It also works in kernels mode for IS-Net and BiRefNet. Call `model.tune_cuda_graphs_for(frame)` on a
 representative image. They run eagerly until a calibration succeeds. Only the network on the transformed crop

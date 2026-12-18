@@ -778,6 +778,8 @@ class Model:
             *images: A representative CUDA image or image pair with visible features, as in an ordinary call.
                 Classification, detection and feature extraction also accept one RGB Pillow image or a
                 C-contiguous NumPy uint8 RGB image in HWC order.
+                Pi3, VGGT and VGGT-Omega accept a contiguous CUDA batch of RGB views in
+                `[views, 3, height, width]` order, with uint8 or float32 pixels.
             **kwargs: Task-specific tensors such as pose `boxes`, a matting `trimap` or `mask`,
                 an inpainting `mask` or `prompt_depth`.
 

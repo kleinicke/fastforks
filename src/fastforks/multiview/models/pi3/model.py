@@ -27,7 +27,7 @@ from fastforks._core.half import fp16_accumulate
 from fastforks._core.patch import override
 from fastforks._core.upload import device_tensor
 from fastforks.multiview._pi3 import camera_rotation, outputs
-from fastforks.multiview._runner import Forward, Runner
+from fastforks.multiview._runner import Forward, Runner, TunableViews
 from fastforks.multiview._weights import assign_inference_weights
 from fastforks.shared import mlx_wrap
 from fastforks.shared.depth_anything_v2 import FastViT, vit_large
@@ -133,7 +133,7 @@ def _staged_block(
     return runner.block(block, x, tab)
 
 
-class _Fast(_Base):
+class _Fast(TunableViews, _Base):
     """fp16 encoder + decoder with fused q/k-norm + RoPE, fp32 patch and camera heads (see the module docstring)."""
 
     qk_fused = False  # kernels runners: rope_affine fuses the q/k group_norm into the RoPE pass
@@ -198,7 +198,17 @@ class _Fast(_Base):
         return dec.linear_out(h)
 
     def predict(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
-        """Upstream `Pi3.forward` with the fused blocks."""
+        """Leave the camera SVD outside capture because it synchronizes with the host."""
+        b, s, _, hn, wn = x.shape
+        with torch.autocast("cuda", enabled=False):
+            parts = self._net(x)
+            local = parts["local_points"]
+            poses = self.net.camera_head(parts["camera"], hn // PATCH, wn // PATCH).reshape(b, s, 4, 4)
+            pts = torch.einsum("bnij,bnhwj->bnhwi", poses[..., :3, :3], local) + poses[..., None, None, :3, 3]
+        return {"points": pts, "local_points": local, "conf": parts["conf"], "camera_poses": poses}
+
+    def _forward_crop(self, x: torch.Tensor, /) -> dict[str, torch.Tensor]:
+        """Run the fused encoder, decoders and dense heads on all views."""
         net: Any = self.net
         b, s, _, hn, wn = x.shape
         hp, wp = hn // PATCH, wn // PATCH
@@ -243,9 +253,7 @@ class _Fast(_Base):
             del conf_h
             if cam_h is None:
                 cam_h = self.head(net.camera_decoder, hidden, tf)
-            poses = net.camera_head(cam_h[:, psi:].float(), hp, wp).reshape(b, s, 4, 4)
-            pts = torch.einsum("bnij,bnhwj->bnhwi", poses[..., :3, :3], local) + poses[..., None, None, :3, 3]
-        return {"points": pts, "local_points": local, "conf": conf, "camera_poses": poses}
+        return {"local_points": local, "conf": conf, "camera": cam_h[:, psi:].float()}
 
 
 class Portable(_Fast):

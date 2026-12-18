@@ -38,6 +38,7 @@ from fastforks._core import runner as core
 from fastforks._core.lazy import lazy
 from fastforks._core.preprocess import scale
 from fastforks._core.runner import Context, NoParams
+from fastforks.shared.cuda_graphs import TunableImageStage
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -65,6 +66,15 @@ def __getattr__(name: str) -> object:
 
 Use = Literal["unused", "optional", "required"]
 """Whether a runner ignores an input (passing it is an error), uses it if given, or needs it."""
+
+
+class TunableViews(TunableImageStage["dict[str, torch.Tensor]"]):
+    """One resident network pass over a scene. Count pixels across all views after resize."""
+
+    _max_graph_pixels = 8 * 518 * 518
+
+    def _stage_pixels(self, image: torch.Tensor, /) -> int:
+        return image.numel() // 3
 
 
 class Runner(core.Runner):
