@@ -337,6 +337,42 @@ Source: `src/fastforks/promptable_segmentation/models/mobile_sam/` (`model.py`, 
 - **Where tuned numbers are stored.** Per-family notes live in card comments (`card.toml`) and in agent reports; this
   file is the collection point.
 
+## Restoration patches, segmentation, matting and detection
+
+On the RTX 5060 Ti 16 GB with Linux and PyTorch 2.14.1+cu130, 474 more
+configurations across nine variants qualified for automatic replay. There
+are 432 kernels and 42 portable configurations. Trials used the native
+allocator with one or eight Torch threads and OMP unset, or two threads
+with `OMP_NUM_THREADS=2`. Each entry pins the exact weights, mode, FP16
+precision, input layout and size, host settings and loaded kernel builds.
+
+Each comparison alternated three real images over 15 synchronized public
+calls, starting with released graphs. Warm latency is the median of the last
+eight calls. We repeated both execution orders through automatic dispatch.
+The selected cases saved at least 5% on both metrics in both orders of each
+sweep. Retained outputs and a second stream matched eager inference exactly.
+InSPyReNet kernels now capture the network directly. The second cache from
+the portable runner previously survived release. All InSPyReNet kernels
+numbers below use the corrected single cache.
+
+Across qualified configurations the median reduction was 43.0% over 15
+calls including capture and 60.9% warm. Median peak allocated memory rose
+16 MiB and peak reserved memory rose 75 MiB. Individual examples below use
+eight Torch threads, kernels mode and contiguous float32 BCHW inputs. Times
+are medians across the four trials, in milliseconds.
+
+| Model | Input | Warm eager | Warm replay | 15 eager | 15 including capture | Peak allocated change |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| NAFNet GoPro | 128 × 128 | 13.13 | 2.28 | 198.21 | 80.30 | +0.09 MiB |
+| NAFNet SIDD | 128 × 128 | 12.93 | 2.66 | 194.72 | 84.79 | +0.09 MiB |
+| Restormer SIDD | 128 × 128 | 25.09 | 6.55 | 378.10 | 211.39 | +48.03 MiB |
+| InSPyReNet Fast | 480 × 640 | 28.41 | 10.04 | 429.89 | 197.73 | +16.42 MiB |
+| DETR R50 COCO | 480 × 640 | 6.62 | 5.08 | 100.28 | 89.33 | +16.00 MiB |
+| HRNet W48 FCN ADE20K | 512 × 512 | 9.19 | 5.88 | 138.60 | 118.94 | +1.50 MiB |
+
+Patch measurements apply to repeated direct calls at the measured size.
+A full-resolution restoration request can have a very different cost.
+
 ## Portable image encoder replay
 
 On an RTX 5060 Ti 16 GB with Linux, PyTorch 2.14.1+cu130 and the native

@@ -205,6 +205,7 @@ def test_host_rgb_profiles_use_only_measured_desktop_runtimes() -> None:
         ("rtmdet-nano-person@1", "u8-pillow-rgb", (720, 1280)),
     }
     detectors = measured._DFINE_WEIGHTS.keys() | measured._RTDETRV2_WEIGHTS.keys() | measured._RTMDET_WEIGHTS.keys()
+    detectors.add("detr-r50-coco@1")
     classifiers = {ref for ref, _ in measured.PROFILE_BUILDERS} - measured._PORTABLE_FEATURES.keys()
     for (ref, mode, dtype, layout, size), profiles in measured.APPROVED.items():
         if layout not in layouts:
@@ -1209,3 +1210,37 @@ def test_multiview_replay_keys_include_scene_length_and_pixel_type() -> None:
     for other in (batch[0], batch[1:], batch.transpose(2, 3), batch.half(), batch[:, :1], [batch[0]]):
         assert linux_graph_defaults._view_batch(other, device) is None
     assert linux_graph_defaults._view_batch(batch, torch.device("cuda")) is None
+
+
+@pytest.mark.parametrize(
+    ("task", "ref", "mode", "size"),
+    [
+        ("restoration", "nafnet-sidd@1", "kernels", (128, 128)),
+        ("restoration", "nafnet-gopro@1", "kernels", (128, 128)),
+        ("restoration", "restormer-sidd@1", "kernels", (128, 128)),
+        ("restoration", "restormer-derain@1", "kernels", (128, 128)),
+        ("restoration", "restormer-deblur@1", "kernels", (128, 128)),
+        ("restoration", "realplksr-nomoswebphoto-x4@1", "kernels", (96, 96)),
+        ("segmentation", "hrnet-w48-fcn-ade20k@1", "kernels", (512, 512)),
+        ("matting", "inspyrenet-fast@1", "kernels", (480, 640)),
+        ("matting", "inspyrenet-fast@1", "portable", (480, 640)),
+        ("detection", "detr-r50-coco@1", "kernels", (480, 640)),
+    ],
+)
+def test_image_replay_uses_only_measured_shapes_and_resources(
+    task: str, ref: str, mode: str, size: tuple[int, int]
+) -> None:
+    from fastforks._core import _measured_graphs as measured  # noqa: PLC0415
+    from fastforks._core import registry  # noqa: PLC0415
+
+    card, variant = next((c, v) for c, v in registry.cards(task).values() if v.ref == ref)
+    weights = tuple(w.sha256 for w in variant.weights)
+    kernels = sorted(card.cuda_kernel_libs((12, 0), platform="linux")) if mode == "kernels" else []
+    head = (ref, mode, "float16")
+    for layout in ("u8-chw-rgb-interleaved", "f32-bchw-contiguous"):
+        profiles = measured.APPROVED[(*head, layout, size)]
+        for host in measured._IMAGE_HOSTS:
+            (runtime,) = (r for r in profiles if r[:-2] == host)
+            assert runtime[-1] == weights
+            assert sorted(k.split("@")[0] for k in runtime[-2]) == kernels
+        assert (*head, layout, (size[0], size[1] + 1)) not in measured.APPROVED

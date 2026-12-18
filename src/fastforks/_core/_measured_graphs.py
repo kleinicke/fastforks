@@ -148,6 +148,18 @@ _S2M2_S: _Resources = (
     ("cudnn_hacc@cudnn92400", "s2m2@73d0d3fa70d2:sm_120", "s2m2_cutlass@3aec99821257:sm_120"),
     ("93f7177d8159d6666506df3abb0cdd75473614fab0e39f25e397acade0f9e241",),
 )
+_INSPYRENET_FAST: _Resources = (
+    (
+        "bilinear_cl@3306a46992a1:sm_120",
+        "fvm_conv@f1d064e539e1:sm_120",
+        "image_normalize@592f5511307a:sm_120",
+        "sr_conv@131811dfa1c4:sm_120",
+        "swin_attn@b555019b2ea8:sm_120",
+        "vit_gemm@e24d9aff88e4:sm_120",
+        "window_norm@acfae19bd347:sm_120",
+    ),
+    ("e61ed7e85763dd83a796e1d650ea78604fff524121750858c54a6b560ac58c82",),
+)
 _NAFNET_GOPRO: _Resources = (
     ("cudnn_hacc@cudnn92400", "dpt_fused@48e0065bb7cf:sm_120", "nafnet_gate@95f8dd127200:sm_120"),
     ("329d3ab4077b8d6b7ff61de376e483714667960bf85be027bf4335cda701196f",),
@@ -536,18 +548,7 @@ _DESKTOP_HOSTS = (
 
 APPROVED: dict[MeasuredKey, tuple[_Profile, ...]] = {
     ("inspyrenet-fast@1", "kernels", "float16", "f32-bchw-contiguous", (1080, 1920)): _profiles(
-        (
-            (
-                "bilinear_cl@3306a46992a1:sm_120",
-                "fvm_conv@f1d064e539e1:sm_120",
-                "image_normalize@592f5511307a:sm_120",
-                "sr_conv@131811dfa1c4:sm_120",
-                "swin_attn@b555019b2ea8:sm_120",
-                "vit_gemm@e24d9aff88e4:sm_120",
-                "window_norm@acfae19bd347:sm_120",
-            ),
-            ("e61ed7e85763dd83a796e1d650ea78604fff524121750858c54a6b560ac58c82",),
-        ),
+        _INSPYRENET_FAST,
         *_DESKTOP_HOSTS,
     ),
     # BioCLIP, RTX 5060 Ti. Lower warm and cumulative latency over 15 changing requests in both run orders.
@@ -3510,6 +3511,138 @@ _DETECTOR_OMP_2_EXCLUDED = {
     ("rtdetrv2-x-coco@1", "u8-hwc-numpy", (800, 1344)),
     ("rtmdet-nano-person@1", "u8-pillow-rgb", (720, 1280)),
 }
+
+
+# Both trial orders, repeated across all three desktop host settings.
+# Measurement SHA-256 ed8117def597f9403c9d7a4608cd2025ecf9a470dbe49d268da011cfe7b8a9a8.
+_RESTORMER_KERNELS = ("cudnn_hacc@cudnn92400", "fastbb@7d058322634d:sm_120")
+_PATCH_INPUTS = ("f32-bchw-contiguous", "u8-chw-rgb-interleaved")
+_DETR_INPUTS = (*_DETECTOR_LAYOUTS, *_HOST_RGB)
+
+
+def _register_image_trials(
+    ref: str, mode: str, resources: _Resources, layouts: tuple[str, ...], sizes: tuple[tuple[int, int], ...]
+) -> None:
+    """Add only the tested desktop runtimes, retaining earlier profiles on other hosts."""
+    profiles = _profiles(resources, *_IMAGE_HOSTS)
+    for size in sizes:
+        for layout in layouts:
+            key: MeasuredKey = (ref, mode, "float16", layout, size)
+            APPROVED[key] = APPROVED.get(key, ()) + profiles
+
+
+_register_image_trials(
+    "detr-r50-coco@1",
+    "kernels",
+    (
+        ("cudnn_hacc@cudnn92400", _DETR_OPS, _FVM_BINARIES[0], "torch_resize@2f05612ec626:sm_120"),
+        ("e632da11ec76ae67bac2f8579fbed3724e08dead7d200ca13e019b197784eadc",),
+    ),
+    _DETR_INPUTS,
+    ((224, 224), (320, 320), (384, 512), (480, 640), (512, 512), (640, 640)),
+)
+_register_image_trials(
+    "hrnet-w48-fcn-ade20k@1",
+    "kernels",
+    (
+        (
+            "cudnn_hacc@cudnn92400",
+            "cutlass_conv@988138e042cb:sm_120",
+            "igev@9e0975f1e04d:sm_120",
+            "seg_conv@8eec95783e28:sm_120",
+            "seg_up@3e44e71200cd:sm_120",
+        ),
+        ("a52fc02c63283c7457e8beba0ccc6d26516f11291e16410071c770a70139dc35",),
+    ),
+    _PATCH_INPUTS,
+    ((512, 512), (518, 518)),
+)
+_register_image_trials(
+    "inspyrenet-fast@1",
+    "kernels",
+    _INSPYRENET_FAST,
+    _PATCH_INPUTS,
+    ((224, 224), (256, 320), (384, 512), (480, 640), (512, 512), (720, 1280)),
+)
+_register_image_trials("inspyrenet-fast@1", "kernels", _INSPYRENET_FAST, ("u8-chw-rgb-interleaved",), ((1080, 1920),))
+_register_image_trials(
+    "inspyrenet-fast@1",
+    "portable",
+    ((), _INSPYRENET_FAST[1]),
+    _PATCH_INPUTS,
+    ((224, 224), (256, 320), (384, 512), (480, 640), (512, 512), (720, 1280), (1080, 1920)),
+)
+_register_image_trials(
+    "nafnet-gopro@1",
+    "kernels",
+    _NAFNET_GOPRO,
+    _PATCH_INPUTS,
+    (
+        (64, 64),
+        (96, 96),
+        (128, 128),
+        (144, 192),
+        (160, 160),
+        (192, 192),
+        (192, 256),
+        (224, 224),
+        (256, 256),
+        (256, 384),
+    ),
+)
+_register_image_trials(
+    "nafnet-sidd@1",
+    "kernels",
+    (_NAFNET_GOPRO[0], ("cd685efaae01f7c4e9951f2deab05780079c8eb1e49ed664b72f6db04dabb445",)),
+    _PATCH_INPUTS,
+    (
+        (64, 64),
+        (96, 96),
+        (128, 128),
+        (144, 192),
+        (160, 160),
+        (192, 192),
+        (192, 256),
+        (224, 224),
+        (256, 256),
+        (256, 384),
+    ),
+)
+_register_image_trials(
+    "realplksr-nomoswebphoto-x4@1",
+    "kernels",
+    (("cudnn_hacc@cudnn92400",), ("9be0228f98156a100d6636d99b373ed2785b999723f9adc4cca504329ab157f2",)),
+    ("u8-chw-rgb-interleaved",),
+    ((64, 64), (128, 128), (192, 192)),
+)
+_register_image_trials(
+    "realplksr-nomoswebphoto-x4@1",
+    "kernels",
+    (("cudnn_hacc@cudnn92400",), ("9be0228f98156a100d6636d99b373ed2785b999723f9adc4cca504329ab157f2",)),
+    _PATCH_INPUTS,
+    ((96, 96), (144, 192), (160, 160)),
+)
+_register_image_trials(
+    "restormer-deblur@1",
+    "kernels",
+    (_RESTORMER_KERNELS, ("194e38fb5b607c9dc5a5b3e08e65b2e79ee2bf0ef5048e0612f6b2ff2f79da31",)),
+    _PATCH_INPUTS,
+    ((64, 64), (96, 96), (128, 128), (144, 192), (160, 160), (192, 192), (192, 256)),
+)
+_register_image_trials(
+    "restormer-derain@1",
+    "kernels",
+    (_RESTORMER_KERNELS, ("225ed9acf80b3527d7080e5182918f642a23a78ef8593ad700b7e924bd660681",)),
+    _PATCH_INPUTS,
+    ((64, 64), (96, 96), (128, 128), (144, 192), (160, 160), (192, 192), (192, 256)),
+)
+_register_image_trials(
+    "restormer-sidd@1",
+    "kernels",
+    (_RESTORMER_KERNELS, ("4cae18bed8a291b9a5deeeab48756bbe6f61fcf7f31a4cca0969b24608601387",)),
+    _PATCH_INPUTS,
+    ((64, 64), (96, 96), (128, 128), (144, 192), (160, 160), (192, 192), (192, 256)),
+)
 
 
 def _register_detector(ref: str, mode: str, resources: _Resources, sizes: tuple[tuple[int, int], ...]) -> None:
