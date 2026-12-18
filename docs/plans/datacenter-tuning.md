@@ -94,6 +94,33 @@ Keep the existing rules on integrated GPUs, full-rate cards and other GPU config
   the fused GEMM; at 1025 rows and more the fused GEMM was 1-3 % faster. Where that crossover lies on a datacenter
   GPU is not measured. Source: agent report, 2026-11-09/10.
 
+### Feature extraction with one or two Torch threads
+
+On Linux with PyTorch 2.14.1+cu130, an RTX 5060 Ti and the native allocator,
+475 additional combinations of checkpoint, size, layout and thread settings qualify
+for automatic CUDA graph replay. These measurements cover one Torch thread with
+`OMP_NUM_THREADS` unset and two with `OMP_NUM_THREADS=2`. FastForks leaves the thread
+settings unchanged. The existing eight-thread results still apply.
+
+Each trial alternated three images over 15 synchronized public calls. Both run orders
+included capture, and host inputs included the upload. A second run through the normal
+profile selection checked the outputs after replay and on another stream. Across the
+475 accepted profiles the median reduction was 39.0% over 15 calls and 55.8% after
+warm-up. At peak, graph runs used up to 64.6 MiB more allocated memory and 86 MiB
+more reserved memory. Call `model.release_graphs()` to release the cached graphs.
+
+| 224 × 224 float RGB on CUDA, one Torch thread | Eager, warm (ms) | Replay, warm (ms) | Reduction over 15 calls |
+|---|---:|---:|---:|
+| BioCLIP | 3.163 | 1.399 | 41.9% |
+| DINOv2 ViT-S/14 | 2.796 | 0.869 | 48.4% |
+| DINOv3 ViT-S/16 | 2.319 | 0.809 | 47.8% |
+| DINOv3 ViT-L/16 | 5.052 | 3.005 | 24.3% |
+| SigLIP 2 B/16 256 | 3.473 | 1.475 | 44.4% |
+
+Warm times average the two run orders, using the median of the final eight calls
+in each. DINOv2 ViT-B/14 with registers stays eager for single-threaded 224-square
+BCHW uint8 because the capture cost exceeded the savings in one order.
+
 ## Classification: ConvNeXt (and the other `fvm_conv` families)
 
 The measurements below are from an RTX 5060 Ti. Datacenter suggestions are untested; profile on the target GPU.

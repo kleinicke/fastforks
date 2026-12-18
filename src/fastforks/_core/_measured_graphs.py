@@ -247,6 +247,16 @@ _TORCH_214_NATIVE_OMP_UNSET_THREADS_8: _HostRuntime = (
     None,
     8,
 )
+_TORCH_214_NATIVE_OMP_UNSET_THREADS_1: _HostRuntime = (
+    "2.14.1+cu130",
+    _RTX_5060_TI,
+    "native",
+    None,
+    None,
+    None,
+    None,
+    1,
+)
 _TORCH_214_NATIVE_OMP_2_THREADS_2: _HostRuntime = ("2.14.1+cu130", _RTX_5060_TI, "native", None, None, None, "2", 2)
 _DWPOSE_S_CROPS: _Resources = (
     _RTMPOSE_KERNELS,
@@ -3361,16 +3371,40 @@ def _register_host_rgb(ref: str, mode: str, profile: _Profile, sizes: tuple[tupl
                 APPROVED[ref, mode, "float16", layout, size] = (profile,)
 
 
+# All seven layouts, including capture and transfer, 15 changing inputs in both orders.
+# One Torch thread, OMP unset, SHA-256 1cfb07a09e84278736f1ff05a499e1ad3118ba7aa0fcfac2926b65fb6340e928
+# Two Torch threads, OMP=2, SHA-256 aa90515702f7e784afcb64ac1e744acd16d257886937d1c8f35d250801b05c47
+_FEATURE_HOSTS = (
+    _TORCH_214_NATIVE_OMP_UNSET_THREADS_8,
+    _TORCH_214_NATIVE_OMP_UNSET_THREADS_1,
+    _TORCH_214_NATIVE_OMP_2_THREADS_2,
+)
+_FEATURE_GPU_BYTES = ("u8-bchw-contiguous", "u8-chw-rgb-planar", "u8-chw-rgb-interleaved")
+
+
+def _register_features(ref: str, resources: _Resources, sides: tuple[int, ...]) -> None:
+    for side in sides:
+        for layout in (*_FEATURE_GPU_BYTES, *_HOST_RGB, "f32-bchw-contiguous"):
+            key: MeasuredKey = (ref, "kernels", "float16", layout, (side, side))
+            profiles = APPROVED.get(key, ())
+            if layout in _FEATURE_GPU_BYTES:
+                profiles = (*profiles, (*_TORCH_214_NATIVE, *resources))
+            for host in _FEATURE_HOSTS:
+                # The single-thread BCHW trial lost its gain to the cost of capture.
+                if host == _TORCH_214_NATIVE_OMP_UNSET_THREADS_1 and key == (
+                    "dinov2-vitb14-reg@1",
+                    "kernels",
+                    "float16",
+                    "u8-bchw-contiguous",
+                    (224, 224),
+                ):
+                    continue
+                profiles = (*profiles, (*host, *resources))
+            APPROVED[key] = profiles
+
+
 for _ref, (_resources, _sides) in _FEATURE_BYTES.items():
-    _feature_default = (*_TORCH_214_NATIVE_OMP_UNSET_THREADS_8, *_resources)
-    _register_host_rgb(_ref, "kernels", _feature_default, tuple((s, s) for s in _sides))
-    _byte_profiles = ((*_TORCH_214_NATIVE, *_resources), _feature_default)
-    for _side in _sides:
-        for _layout in ("u8-bchw-contiguous", "u8-chw-rgb-planar", "u8-chw-rgb-interleaved"):
-            APPROVED[_ref, "kernels", "float16", _layout, (_side, _side)] = _byte_profiles
-        # The eight-thread trials also measured float input. Preserve the other float profiles.
-        _float_key: MeasuredKey = (_ref, "kernels", "float16", "f32-bchw-contiguous", (_side, _side))
-        APPROVED[_float_key] = (*APPROVED.get(_float_key, ()), _feature_default)
+    _register_features(_ref, _resources, _sides)
 
 
 # D-FINE, DEIM, RT-DETRv2, RT-DETRv4 and RTMDet resize these inputs to a fixed network grid.
