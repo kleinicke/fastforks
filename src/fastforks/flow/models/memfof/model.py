@@ -247,6 +247,12 @@ class Portable(_Scaled):
 
     def _flow(self, image1: torch.Tensor, image2: torch.Tensor) -> torch.Tensor:
         pixels = image1.shape[-2] * image1.shape[-1] // 256  # of the 1/16 features
+        # The public export calls this runner after scaling and padding. At 2x 1080p,
+        # TensorRT 11.4 requests a 17.1 GB tactic with full-precision correlation storage.
+        batch = image1.shape[0]
+        if self.fp16 and fixed_onnx_shape(batch, *image1.shape[-2:]) and batch * pixels**2 * 4 >= _CORR_EXPORT_BYTES:
+            lookup = functools.partial(_compact_lookup, self.net.corr_levels, self.net.corr_radius)
+            return self.net.forward_pair(image1, image2, self.ctx.params.iters, corr_fn=lookup, fp16=True)
         if image1.device.type == "mps" and pixels**2 * 4 > _GMA_MATRIX_BYTES:
             # a float32 volume per direction would not fit unified memory (2160 x 3840: 4.2 GB each)
             corr_fn = functools.partial(_windows_in_chunks, self.net)
@@ -285,17 +291,7 @@ class Portable(_Scaled):
     def module(self) -> torch.nn.Module:
         """The network; returns the flow."""
         iters, fp16 = self.ctx.params.iters, self.fp16
-
-        def run(net: MEMFOF, image1: torch.Tensor, image2: torch.Tensor) -> torch.Tensor:
-            batch, _, h, w = image1.shape
-            # At 2x 1080p TensorRT 11.4 requests a 17.1 GB tactic with full-precision storage.
-            # Keep eager, dynamic shapes, smaller exports and float32 checkpoints unchanged.
-            if fp16 and fixed_onnx_shape(batch, h, w) and batch * (h * w // 256) ** 2 * 4 >= _CORR_EXPORT_BYTES:
-                lookup = functools.partial(_compact_lookup, net.corr_levels, net.corr_radius)
-                return net.forward_pair(image1, image2, iters, corr_fn=lookup, fp16=True)
-            return net.forward_pair(image1, image2, iters, fp16=fp16)
-
-        return Forward(self.net, run)
+        return Forward(self.net, lambda net, image1, image2: net.forward_pair(image1, image2, iters, fp16=fp16))
 
 
 def _kernel_lookup(k: CubinModule, f1: torch.Tensor, f2: torch.Tensor) -> Callable[[torch.Tensor], torch.Tensor]:
