@@ -2,11 +2,21 @@
 
 from __future__ import annotations
 
+import sys
+from typing import TYPE_CHECKING, cast
+
 import pytest
 import torch
 
+from fastforks import WeightsError, detection
+from fastforks._core import registry
 from fastforks.detection.models.deepforest.model import candidates, cell_anchors, decode, grid_anchors
 from fastforks.detection.models.deepforest.params import ANCHOR_SIZES
+from fastforks.shared.cuda_graphs import count_replays
+
+if TYPE_CHECKING:
+    from fastforks._core.cards import Mode
+    from fastforks.detection.models.deepforest.model import Portable
 
 
 @pytest.mark.parametrize("classes", [1, 2])
@@ -31,3 +41,34 @@ def test_candidates_match_per_level_filter(classes: int, threshold: float) -> No
         labels.append(idx % classes)
     got = candidates((logits, deltas, sizes), cells, padded, limit, threshold)
     torch.testing.assert_close(got, (torch.cat(boxes), torch.cat(scores), torch.cat(labels)), rtol=0, atol=0)
+
+
+@pytest.mark.slow
+@pytest.mark.model
+@pytest.mark.gpu
+@pytest.mark.parametrize("ref", ["deepforest-tree", "deepforest-bird"])
+@pytest.mark.parametrize("mode", ["portable", "kernels"])
+@pytest.mark.usefixtures("graph_lifecycle")
+@torch.inference_mode()
+def test_retinanet_graph_preserves_all_pyramid_levels(ref: str, mode: Mode) -> None:
+    if sys.platform != "linux" or not torch.cuda.is_available() or torch.version.hip:
+        pytest.skip("needs Linux CUDA")
+    card, variant = registry.resolve("detection", ref)
+    try:
+        registry.weights(card, variant, allow_download=False)
+    except WeightsError as e:
+        pytest.skip(f"weights of {ref} not available locally: {e}")
+    model = detection.load(ref, mode=mode, device="cuda")
+    runner = cast("Portable", model._runner)
+    for h, w in [(256, 320), (320, 256)]:
+        with count_replays() as replays:
+            for _ in range(3):
+                x = torch.randn(1, 3, h, w, device="cuda", dtype=torch.float16)
+                scores, deltas, sizes = runner._net(x)
+                s, d, grids = runner._forward_crop(x)
+                assert sizes == grids
+                for a, b in zip(scores + deltas, s + d, strict=True):
+                    assert torch.equal(a, b)
+            assert replays[0] > 0
+    model.release_graphs()
+    assert runner._graphs is None

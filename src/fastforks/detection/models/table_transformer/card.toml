@@ -47,8 +47,7 @@ cuda_dtype = "float16"  # backbone and transformer; heads, softmax and box decod
 mps_dtypes = ["float32", "float16"]
 
 [modes.kernels]
-status = "none"
-reason = "not built: portable only so far (no kernels backend was written or measured for the ResNet-18 backbone and the pre-norm transformer)"
+kernels = ["cudnn_hacc", "fvm_conv", "pil_resample"]
 
 [output]
 label_set = "table-structure-6"

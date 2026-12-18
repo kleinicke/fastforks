@@ -24,7 +24,7 @@ import torch
 from fastforks._core.half import fp16_accumulate
 from fastforks._core.mlx_cast import keep_float32
 from fastforks._core.upload import device_tensor
-from fastforks.detection._convs import Convs, FusedConvs
+from fastforks.detection._convs import Convs, FusedConvs, resnet_stage
 from fastforks.detection._runner import Forward, Runner, rank_kept
 from fastforks.kernels import cudnn_hacc, detr_ops
 from fastforks.shared import mlx_wrap
@@ -119,9 +119,7 @@ def features(net: Detr, x: torch.Tensor, cv: Convs) -> torch.Tensor:
     bb = net.backbone
     x = cv.max_pool(cv.conv_relu(bb.conv1, x), 3, 2, 1)
     for layer in (bb.layer1, bb.layer2, bb.layer3, bb.layer4):
-        for b in layer:
-            out = cv.conv_relu(b.conv2, cv.conv_relu(b.conv1, x))
-            x = cv.conv_add_relu(b.conv3, out, x if b.downsample is None else cv.conv(b.downsample[0], x))
+        x = resnet_stage(layer, x, cv)
     return cv.conv(net.input_proj, x)
 
 

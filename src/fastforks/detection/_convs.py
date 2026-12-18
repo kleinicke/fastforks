@@ -2,17 +2,24 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import torch
 import torch.nn.functional as F
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from types import ModuleType
+    from typing import Protocol
 
     from torch import nn
 
     from fastforks.kernels import cudnn_hacc
+
+    class _ResNetBlock(Protocol):
+        conv1: nn.Conv2d
+        conv2: nn.Conv2d
+        downsample: Sequence[nn.Conv2d] | None
 
 
 def upsample2x(x: torch.Tensor) -> torch.Tensor:
@@ -107,6 +114,20 @@ class Convs:
     def max_pool(self, x: torch.Tensor, k: int, stride: int, pad: int) -> torch.Tensor:
         """`F.max_pool2d(x, k, stride, pad)`."""
         return F.max_pool2d(x, k, stride, pad)
+
+
+def resnet_stage(layer: nn.Sequential, x: torch.Tensor, cv: Convs) -> torch.Tensor:
+    """A folded torchvision ResNet stage, with the residual and ReLU on the final convolution."""
+    for module in layer:
+        block = cast("_ResNetBlock", module)
+        y = cv.conv_relu(block.conv1, x)
+        last = block.conv2
+        if hasattr(block, "conv3"):  # bottleneck, stride on conv2
+            y = cv.conv_relu(last, y)
+            last = cast("nn.Conv2d", block.conv3)
+        residual = x if block.downsample is None else cv.conv(block.downsample[0], x)
+        x = cv.conv_add_relu(last, y, residual)
+    return x
 
 
 def _padding(c: nn.Conv2d) -> tuple[int, ...]:

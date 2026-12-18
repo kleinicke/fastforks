@@ -3548,9 +3548,11 @@ _TATR_MODELS = {
     "tatr-structure@1": ("8df69515aa7a05ffde803be8066bedcc175f48bde3b91b6e98f5c91311ba39d5", _TATR_CROPS),
     "tatr-structure-v1.1@1": ("9213f2dc873e5a54beeb4ddd4b5406fc9e492830abe0c44bb97f35b2229cf787", _TATR_CROPS),
 }
+_TATR_KERNELS = ("cudnn_hacc@cudnn92400", "fvm_conv@f1d064e539e1:sm_120", "pil_resample@a432ef0451fe:sm_120")
 for _ref, (_digest, _sizes) in _TATR_MODELS.items():
     _page_sizes = (*_sizes, (2200, 1700)) if _ref == "tatr-detection@1" else _sizes
     _register_detector(_ref, "portable", ((), (_digest,)), _page_sizes)
+    _register_detector(_ref, "kernels", (_TATR_KERNELS, (_digest,)), _page_sizes)
 
 
 # RTMPose, DWPose and RTMW replay the network after cropping. Input images and box counts

@@ -152,7 +152,10 @@ class TableTransformer(nn.Module):
 
     def forward(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         """Normalised `[B, 3, h, w]` -> (logits, boxes)."""
-        src = self.input_proj(self.backbone(x))
+        return self.head(self.input_proj(self.backbone(x)))
+
+    def head(self, src: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        """Run the pre-norm transformer and output heads on projected ResNet features."""
         b, d, h, w = src.shape
         pos = sine_position(h, w, d, src.device).to(src.dtype)
         mem = src.flatten(2).transpose(1, 2)

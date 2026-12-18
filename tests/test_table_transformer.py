@@ -1,4 +1,4 @@
-"""Portable Table Transformer graph lifecycle and unfiltered prediction parity on repeated pages."""
+"""Table Transformer graph lifecycle and unfiltered prediction parity on repeated pages."""
 
 from __future__ import annotations
 
@@ -13,16 +13,18 @@ from fastforks._core import registry
 from fastforks.shared.cuda_graphs import count_replays
 
 if TYPE_CHECKING:
+    from fastforks._core.cards import Mode
     from fastforks.detection.models.table_transformer.model import Portable
 
 
 @pytest.mark.slow
 @pytest.mark.model
 @pytest.mark.gpu
+@pytest.mark.parametrize("mode", ["portable", "kernels"])
 @pytest.mark.parametrize("ref", ["tatr-detection", "tatr-structure", "tatr-structure-v1.1"])
 @pytest.mark.usefixtures("graph_lifecycle")
 @torch.inference_mode()
-def test_table_graph_replays_new_pages_and_releases_old_size(ref: str) -> None:
+def test_table_graph_replays_new_pages_and_releases_old_size(ref: str, mode: Mode) -> None:
     if sys.platform != "linux" or not torch.cuda.is_available() or torch.version.hip:
         pytest.skip("needs Linux CUDA")
     card, variant = registry.resolve("detection", ref)
@@ -30,8 +32,8 @@ def test_table_graph_replays_new_pages_and_releases_old_size(ref: str) -> None:
         registry.weights(card, variant, allow_download=False)
     except WeightsError as e:
         pytest.skip(f"weights of {ref} not available locally: {e}")
-    model = detection.load(ref, mode="portable", device="cuda")
-    eager = detection.load(ref, mode="portable", device="cuda", cuda_graphs=False)
+    model = detection.load(ref, mode=mode, device="cuda")
+    eager = detection.load(ref, mode=mode, device="cuda", cuda_graphs=False)
     runner = cast("Portable", model._runner)
     graphs = runner.graphs
     assert graphs is not None
@@ -57,7 +59,7 @@ def test_table_graph_replays_new_pages_and_releases_old_size(ref: str) -> None:
     with torch.cuda.stream(stream), count_replays() as replays:
         for _ in range(3):
             batch = torch.randn(1, 3, 224, 320, device="cuda", dtype=runner.dt).contiguous(memory_format=runner.mf)
-            for actual, expected in zip(graphs(batch), runner.net(batch), strict=True):
+            for actual, expected in zip(graphs(batch), runner._network(batch), strict=True):
                 assert torch.equal(actual, expected)
         assert replays[0]
     stream.synchronize()

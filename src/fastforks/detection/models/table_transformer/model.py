@@ -22,10 +22,13 @@ from typing import TYPE_CHECKING
 
 import torch
 
+from fastforks._core.half import fp16_accumulate
 from fastforks._core.upload import device_tensor
+from fastforks.detection._convs import FusedConvs, resnet_stage
 from fastforks.detection._runner import Forward, Runner, rank_kept
+from fastforks.kernels import cudnn_hacc, pil_resample
 from fastforks.shared.cuda_graphs import SmallShapeGraphs
-from fastforks.shared.pil_resize import pil_bicubic
+from fastforks.shared.pil_resize import pil_bicubic, pil_bicubic_cuda
 
 from .net import TableTransformer, fold_frozen_bn
 from .params import Params, resized_size
@@ -66,7 +69,7 @@ class Portable(Runner):
         if sys.platform == "linux" and ctx.device.type == "cuda" and ctx.params.cuda_graphs:
             # Only the dense network has static outputs. A new page aspect ratio can change its input size.
             self.graphs = SmallShapeGraphs(
-                self.net, pixels=ctx.params.resize_max**2, one_shape=True, capture_warmup=False
+                self._network, pixels=ctx.params.resize_max**2, one_shape=True, capture_warmup=False
             )
 
     def release_graphs(self) -> None:
@@ -94,12 +97,18 @@ class Portable(Runner):
             query_scores=lambda logits: logits.softmax(-1)[..., :-1].amax(-1),
         )
 
+    def _network(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        return self.net(x)
+
+    def _input(self, image: torch.Tensor) -> torch.Tensor:
+        return self._normalise(prepare(image, self.ctx.params)).to(self.dt).contiguous(memory_format=self.mf)
+
     def __call__(self, image: torch.Tensor, score_threshold: float) -> dict[str, torch.Tensor]:
         """The reference's `outputs_to_objects` on one image."""
         p: Params = self.ctx.params
         h, w = image.shape[-2:]
-        x = self._normalise(prepare(image, p)).to(self.dt).contiguous(memory_format=self.mf)
-        logits, boxes = self.net(x) if self.graphs is None or torch.compiler.is_compiling() else self.graphs(x)
+        x = self._input(image)
+        logits, boxes = self._network(x) if self.graphs is None or torch.compiler.is_compiling() else self.graphs(x)
         scores, labels = logits.float().softmax(-1)[0].max(-1)
         cx, cy, bw, bh = boxes[0].float().unbind(-1)
         boxes = torch.stack((cx - bw / 2, cy - bh / 2, cx + bw / 2, cy + bh / 2), -1) * device_tensor(
@@ -110,4 +119,33 @@ class Portable(Runner):
         return {"boxes": boxes[order], "scores": scores, "labels": labels[order]}
 
 
-RUNNERS = {"portable": Portable}
+class Kernels(Portable):
+    """Bicubic CUDA resize, fused ResNet-18 and half-accumulate transformer with float32 output heads."""
+
+    module = Runner.module
+    dtypes = ("float16",)
+
+    def __init__(self, ctx: Context) -> None:
+        """Build the folded network and prepare the CUDA resize and convolution engines."""
+        super().__init__(ctx)
+        self.cv = FusedConvs(cudnn_hacc.load(ctx.device), ctx.device)
+        pil_resample.load(ctx.device)
+        self.mean = device_tensor(ctx.io.mean, device=ctx.device, dtype=torch.float32).view(1, 3, 1, 1)
+        self.std = device_tensor(ctx.io.std, device=ctx.device, dtype=torch.float32).view(1, 3, 1, 1)
+
+    def _input(self, image: torch.Tensor) -> torch.Tensor:
+        size = resized_size(*image.shape[-2:], self.ctx.params.resize_max)
+        levels = image if image.dtype == torch.uint8 else image.mul(255).round_().to(torch.uint8)
+        x = pil_bicubic_cuda(levels, size)
+        return x.div_(255).sub_(self.mean).div_(self.std).to(self.dt, memory_format=self.mf)
+
+    def _network(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        bb, cv = self.net.backbone, self.cv
+        x = cv.max_pool(cv.conv_relu(bb.conv1, x), 3, 2, 1)
+        for layer in (bb.layer1, bb.layer2, bb.layer3, bb.layer4):
+            x = resnet_stage(layer, x, cv)
+        with fp16_accumulate():
+            return self.net.head(cv.conv(self.net.input_proj, x))
+
+
+RUNNERS = {"portable": Portable, "kernels": Kernels}

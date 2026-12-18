@@ -17,14 +17,16 @@ Portable runs the network in float16 on CUDA, the scores, anchors, boxes and NMS
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import torch
 import torch.nn.functional as F
 
 from fastforks._core.upload import device_tensor
+from fastforks.detection._convs import FusedConvs, resnet_stage
 from fastforks.detection._ops import cuda_nms, ops
 from fastforks.detection._runner import Forward, Runner
+from fastforks.kernels import cudnn_hacc
 from fastforks.shared.cuda_graphs import TunableImageStage
 
 from .net import RetinaNet, convert
@@ -188,4 +190,39 @@ def clip(boxes: torch.Tensor, size: tuple[int, int]) -> torch.Tensor:
     )
 
 
-RUNNERS = {"portable": Portable}
+class Kernels(Portable):
+    """ResNet-50 with fused residuals and channels-last RetinaNet convolutions."""
+
+    module = Runner.module
+    dtypes = ("float16",)
+
+    def __init__(self, ctx: Context) -> None:
+        """Load the folded network and its CUDA convolution engines."""
+        super().__init__(ctx)
+        self.net.to(memory_format=torch.channels_last)
+        self.cv = FusedConvs(cudnn_hacc.load(ctx.device), ctx.device)
+
+    def _head(self, x: torch.Tensor, blocks: torch.nn.Sequential, out: torch.nn.Conv2d, k: int) -> torch.Tensor:
+        for block in blocks:
+            x = self.cv.conv_relu(cast("torch.nn.Conv2d", block.get_submodule("0")), x)
+        y = self.cv.conv(out, x)
+        return y.permute(0, 2, 3, 1).reshape(y.shape[0], -1, k)
+
+    def _forward_crop(self, image: torch.Tensor) -> _Pyramid:
+        body, cv = self.net.backbone.body, self.cv
+        x = cv.max_pool(cv.conv_relu(body.conv1, image.contiguous(memory_format=torch.channels_last)), 3, 2, 1)
+        c3 = resnet_stage(body.layer2, resnet_stage(body.layer1, x, cv), cv)
+        del x
+        c4 = resnet_stage(body.layer3, c3, cv)
+        feats = self.net.backbone.fpn([c3, c4, resnet_stage(body.layer4, c4, cv)])
+        del c3, c4
+        head = self.net.head
+        cls, reg = head.classification_head, head.regression_head
+        return (
+            [self._head(f, cls.conv, cast("torch.nn.Conv2d", cls.cls_logits), head.num_classes) for f in feats],
+            [self._head(f, reg.conv, cast("torch.nn.Conv2d", reg.bbox_reg), 4) for f in feats],
+            [(f.shape[-2], f.shape[-1]) for f in feats],
+        )
+
+
+RUNNERS = {"portable": Portable, "kernels": Kernels}

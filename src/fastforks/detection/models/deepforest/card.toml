@@ -43,8 +43,7 @@ cuda_dtype = "float16"  # the network; anchors, scores, box decoding and NMS sta
 mps_dtypes = ["float32"]
 
 [modes.kernels]
-status = "none"
-reason = "not built: portable only so far (no kernels backend was written or measured for the RetinaNet ResNet-50 FPN)"
+kernels = ["cudnn_hacc", "fvm_conv"]
 
 [output]
 label_set = "tree-1"

@@ -27,3 +27,36 @@ sha256 = "c8407d4127d3fb51badb97b1f17f383cada1041e9239992f9dad33dded3c874a"
 upstream = "https://github.com/microsoft/table-transformer@16d124f616109746b7785f03085100f1f6247575"
 settings = "CPU float32, official MaxResize + outputs_to_objects (structure), table crop of the rendered page (660x318), score threshold 0.499, torch 2.14.1"
 options = [["score_threshold", 0.499]]
+
+[validated."tatr-detection@1"]
+kernels = ["cudnn_hacc@cudnn92400", "fvm_conv@f1d064e539e1:sm_120", "pil_resample@a432ef0451fe:sm_120"]
+symbols = {"fvm_conv" = {"fvm_affine_act" = "236ce4186c55539f", "fvm_avgpool" = "9e12e49937a8576d", "fvm_conv_fused" = "4b723b862e405971", "fvm_dwconv" = "d8fefac172be0b0f", "fvm_input_nhwc8" = "3c1f5ff787e711ed", "fvm_maxpool" = "dc3633065799b8a5", "fvm_stem_c8" = "3cab62da8398977e"}, "pil_resample" = {"resample_u8" = "8faf3417450dca7a"}}
+gpu = "NVIDIA GeForce RTX 5060 Ti"
+torch = "2.14.1+cu130"
+date = "2026-12-18"
+mean_px = 0.02948
+p99_px = 0.05887
+reference_sha256 = "b73ff1de58747089e190ecf450c8be6fa9f34c213f7d203c2bd156074154583f"
+reference_source = "Linux CPU via tools/golden/table_transformer.py (independent upstream run, one thread)"
+
+[validated."tatr-structure-v1.1@1"]
+kernels = ["cudnn_hacc@cudnn92400", "fvm_conv@f1d064e539e1:sm_120", "pil_resample@a432ef0451fe:sm_120"]
+symbols = {"fvm_conv" = {"fvm_affine_act" = "236ce4186c55539f", "fvm_avgpool" = "9e12e49937a8576d", "fvm_conv_fused" = "4b723b862e405971", "fvm_dwconv" = "d8fefac172be0b0f", "fvm_input_nhwc8" = "3c1f5ff787e711ed", "fvm_maxpool" = "dc3633065799b8a5", "fvm_stem_c8" = "3cab62da8398977e"}, "pil_resample" = {"resample_u8" = "8faf3417450dca7a"}}
+gpu = "NVIDIA GeForce RTX 5060 Ti"
+torch = "2.14.1+cu130"
+date = "2026-12-18"
+mean_px = 0.02068
+p99_px = 0.0955
+reference_sha256 = "c8f39f5be71170ff83b8e5e64d18cbf6776cf110dacbc0aa23c7a5b3a4f65f91"
+reference_source = "Linux CPU via tools/golden/table_transformer.py (independent upstream run, one thread)"
+
+[validated."tatr-structure@1"]
+kernels = ["cudnn_hacc@cudnn92400", "fvm_conv@f1d064e539e1:sm_120", "pil_resample@a432ef0451fe:sm_120"]
+symbols = {"fvm_conv" = {"fvm_affine_act" = "236ce4186c55539f", "fvm_avgpool" = "9e12e49937a8576d", "fvm_conv_fused" = "4b723b862e405971", "fvm_dwconv" = "d8fefac172be0b0f", "fvm_input_nhwc8" = "3c1f5ff787e711ed", "fvm_maxpool" = "dc3633065799b8a5", "fvm_stem_c8" = "3cab62da8398977e"}, "pil_resample" = {"resample_u8" = "8faf3417450dca7a"}}
+gpu = "NVIDIA GeForce RTX 5060 Ti"
+torch = "2.14.1+cu130"
+date = "2026-12-18"
+mean_px = 0.01502
+p99_px = 0.05123
+reference_sha256 = "9649ec3556b0e6c1f5b5b0c6ee0f54ff22f295ec4c033b7c46dd4995bf08dd79"
+reference_source = "Linux CPU via tools/golden/table_transformer.py (independent upstream run, one thread)"

@@ -878,7 +878,7 @@ def test_upscaler_profiles_keep_mode_and_patch_geometry_together() -> None:
 
 
 @pytest.mark.parametrize("ref", ["tatr-detection", "tatr-structure", "tatr-structure-v1.1"])
-def test_table_graph_profiles_pin_portable_weights_and_layout(ref: str) -> None:
+def test_table_graph_profiles_pin_weights_kernels_and_layout(ref: str) -> None:
     from fastforks import detection  # noqa: PLC0415
 
     head = (f"{ref}@1", "portable", "float16")
@@ -886,6 +886,12 @@ def test_table_graph_profiles_pin_portable_weights_and_layout(ref: str) -> None:
     digest = next(v for v in detection.model_card(ref).variants if v.id == ref).weights[0].sha256
     for layout in ("u8-chw-rgb-planar", "u8-chw-rgb-interleaved", "f32-bchw-contiguous"):
         runtime, host_default, one, two = approved[(*head, layout, (720, 1280))]
+        libs = ("cudnn_hacc@cudnn92400", "fvm_conv@f1d064e539e1:sm_120", "pil_resample@a432ef0451fe:sm_120")
+        khead = (f"{ref}@1", "kernels", "float16", layout)
+        assert approved[(*khead, (720, 1280))] == tuple(
+            (*r[:-2], libs, (digest,)) for r in (runtime, host_default, one, two)
+        )
+        assert ((*khead, (2200, 1700)) in approved) == (ref == "tatr-detection" and layout != "f32-bchw-contiguous")
         assert runtime[-2:] == ((), (digest,))
         assert runtime[2] == "native"
         assert runtime[6:8] == ("4", 1)
