@@ -2986,12 +2986,12 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | vggt-1b | 8x512x640 | 855 ms | 753 ms | 564 ms (full exported module, 8 views) | 541 ms | 70.1 s | 188 s | 3726 / 3952 | 3852 / 4170 | 3733 / 3972 | 3984 / 3996 |
 | vggt-omega-1b-512 | 336x518 | 729 ms | 589 ms | 377 ms | 382 ms | 65.7 s | 187 s | 3140 / 3572 | 3082 / 3154 | 2996 / 3090 | 5657 / 5766 |
 | vggt-omega-1b-512 | 8x512x640 | 697 ms | 598 ms | 382 ms (full exported module, 8 views) | 384 ms | 64.6 s | 197 s | 3146 / 3312 | 3097 / 3150 | 2987 / 3030 | 3048 / 3060 |
-| flowformer-small-chairs | 1080x1920 | 4006 ms | 3498 ms | fails: unsupported: TensorRT 11 build at 1080x1920 needs a 20 GB Myelin buffer for the all-pairs correlation / attention (> 16 GB of this GPU) | 1361 ms | 104 s | – | 8780 / 8960 | 10137 / 10216 | 1213 / 1786 | – |
-| flowformer-small-chairs | 375x1242 | 338 ms | 250 ms | 202 ms | 139 ms | 98.7 s | 118 s | 744 / 838 | 2438 / 3196 | 299 / 462 | 2087 / 2138 |
-| flowformer-small-sintel | 1080x1920 | 4003 ms | 3500 ms | fails: unsupported: TensorRT 11 build at 1080x1920 needs a 20 GB Myelin buffer for the all-pairs correlation / attention (> 16 GB of this GPU) | 1361 ms | 103 s | – | 8780 / 8960 | 10137 / 10216 | 1213 / 1786 | – |
-| flowformer-small-sintel | 375x1242 | 336 ms | 250 ms | 202 ms | 139 ms | 98.9 s | 117 s | 1404 / 1698 | 2438 / 3196 | 299 / 462 | 2087 / 2138 |
-| flowformer-small-things | 1080x1920 | 4003 ms | 3501 ms | fails: unsupported: TensorRT 11 build at 1080x1920 needs a 20 GB Myelin buffer for the all-pairs correlation / attention (> 16 GB of this GPU) | 1362 ms | 104 s | – | 8780 / 8960 | 10137 / 10216 | 1213 / 1786 | – |
-| flowformer-small-things | 375x1242 | 337 ms | 250 ms | 202 ms | 139 ms | 99.3 s | 118 s | 1404 / 1698 | 2438 / 3196 | 299 / 462 | 2087 / 2138 |
+| flowformer-small-chairs | 1080x1920 | 4006 ms | 3498 ms | 2123 ms, fp32 engine | 1361 ms | 104 s | 271 s | 8780 / 8960 | 10137 / 10216 | 1213 / 1786 | 12488 / 12488 |
+| flowformer-small-chairs | 375x1242 | 338 ms | 250 ms | 197 ms, fp32 engine | 139 ms | 98.7 s | 180 s | 744 / 838 | 2438 / 3196 | 299 / 462 | 1080 / 1086 |
+| flowformer-small-sintel | 1080x1920 | 4003 ms | 3500 ms | 2122 ms, fp32 engine | 1361 ms | 103 s | 271 s | 8780 / 8960 | 10137 / 10216 | 1213 / 1786 | 12488 / 12488 |
+| flowformer-small-sintel | 375x1242 | 336 ms | 250 ms | 196 ms, fp32 engine | 139 ms | 98.9 s | 180 s | 1404 / 1698 | 2438 / 3196 | 299 / 462 | 1080 / 1086 |
+| flowformer-small-things | 1080x1920 | 4003 ms | 3501 ms | 2123 ms, fp32 engine | 1362 ms | 104 s | 270 s | 8780 / 8960 | 10137 / 10216 | 1213 / 1786 | 12488 / 12488 |
+| flowformer-small-things | 375x1242 | 337 ms | 250 ms | 197 ms, fp32 engine | 139 ms | 99.3 s | 182 s | 1404 / 1698 | 2438 / 3196 | 299 / 462 | 1080 / 1086 |
 | flowseek-t | 1080x1920 | 395 ms | 258 ms | 168 ms | 143 ms | 54.2 s | 107 s | 6051 / 6410 | 6126 / 6212 | 770 / 1246 | 11328 / 11350 |
 | flowseek-t-things | 1080x1920 | 395 ms | 258 ms | 168 ms | 143 ms | 54.6 s | 102 s | 6051 / 6410 | 6126 / 6212 | 770 / 1246 | 11330 / 11352 |
 | flowseek-t-things-notartan | 1080x1920 | 395 ms | 258 ms | 168 ms | 143 ms | 54.3 s | 97.5 s | 6051 / 6410 | 6126 / 6212 | 770 / 1246 | 11328 / 11350 |

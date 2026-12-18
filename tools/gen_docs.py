@@ -133,6 +133,7 @@ _DATASETS = {
     "flow": {
         "kitti2015-train": "KITTI 2015 train, EPE / Fl-all %",
         "kitti2015-train-first100": "KITTI 2015 first 100 train pairs, EPE / Fl-all %",
+        "kitti2015-train-flow-resized-375x1242": "KITTI 2015 train, resized to 375 x 1242, EPE / Fl-all %",
         "kitti2015-train-flow-resized-1080x1920": "KITTI 2015 train, resized to 1080 x 1920, EPE / Fl-all %",
         "kitti2015-train-flow-fixed-384x1248": "KITTI 2015 train (200 pairs), fixed 384 x 1248, EPE / Fl-all %",
         "kitti2015-train-flow-fixed-384x1248-fp16": "KITTI 2015 train (200 pairs) at 384 x 1248 FP16, EPE / Fl-all %",
@@ -535,10 +536,15 @@ _PROTOCOL = {
     },
     "flow": "Frames _10 -> _11 at full size against the flow_occ ground truth; EPE = mean of the per-pair mean "
     "end-point error, Fl-all = share of all valid pixels with an error > 3 px and > 5 % of the GT magnitude. ",
-    ("flow", "kitti2015-train-flow-resized-1080x1920"): "Bilinearly resize both images to 1080 x 1920 for the "
-    "benchmark. Sample the predicted flow back onto the original pixel grid and scale horizontal and vertical "
-    "displacements by their respective dimension ratios. Use align_corners=False in both directions. "
-    "Compare on the 200 training pairs separately from native-resolution KITTI scores. ",
+    **{
+        ("flow", f"kitti2015-train-flow-resized-{height}x{width}"): (
+            f"Bilinearly resize both images to {height} x {width} for the benchmark. "
+            "Sample the predicted flow back onto the original pixel grid and scale horizontal and vertical "
+            "displacements by their respective dimension ratios. Use align_corners=False in both directions. "
+            "Compare on the 200 training pairs separately from native-resolution KITTI scores. "
+        )
+        for height, width in ((375, 1242), (1080, 1920))
+    },
     ("flow", "kitti2015-train-first100"): "Use the first 100 training pairs in filename order. ",
     **{
         ("flow", dataset): "The fixed-shape comparison pads the bottom and right with edge pixels to 384 x 1248. "
@@ -735,6 +741,7 @@ _EVAL_TRAIN_ID = {
     "kitti2015-train": "kitti",
     "kitti2015-train-first100": "kitti",
     "kitti2015-train-stereo-fixed-384x1248": "kitti",
+    "kitti2015-train-flow-resized-375x1242": "kitti",
     "kitti2015-train-flow-resized-1080x1920": "kitti",
     "kitti2015-train-flow-fixed-384x1248": "kitti",
     "kitti2015-train-flow-fixed-384x1248-fp16": "kitti",

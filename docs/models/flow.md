@@ -70,12 +70,12 @@ Commercial use: yes.
 
 | variant | input | backend | time (ms) | peak memory (MiB, allocated / reserved) |
 |---|---|---|---|---|
-| `flowformer-small-chairs` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | OOM<br>OOM<br>4006<br>1361<br>3498<br>fails: unsupported: TensorRT 11 build at 1080x1920 needs a 20 GB Myelin buffer for the all-pairs correlation / attention (> 16 GB of this GPU) | –<br>–<br>8780 / 8960<br>1213 / 1786<br>10137 / 10216<br>– |
-| `flowformer-small-chairs` | synthetic (375x1242) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 352<br>303<br>338<br>139<br>250<br>202 | 3122 / 3718<br>2382 / 2970<br>744 / 838<br>299 / 462<br>2438 / 3196<br>2087 / 2138 |
-| `flowformer-small-things` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | OOM<br>OOM<br>4003<br>1362<br>3501<br>fails: unsupported: TensorRT 11 build at 1080x1920 needs a 20 GB Myelin buffer for the all-pairs correlation / attention (> 16 GB of this GPU) | –<br>–<br>8780 / 8960<br>1213 / 1786<br>10137 / 10216<br>– |
-| `flowformer-small-things` | synthetic (375x1242) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 352<br>303<br>337<br>139<br>250<br>202 | 3122 / 3678<br>2382 / 3010<br>1404 / 1698<br>299 / 462<br>2438 / 3196<br>2087 / 2138 |
-| `flowformer-small-sintel` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | OOM<br>OOM<br>4003<br>1361<br>3500<br>fails: unsupported: TensorRT 11 build at 1080x1920 needs a 20 GB Myelin buffer for the all-pairs correlation / attention (> 16 GB of this GPU) | –<br>–<br>8780 / 8960<br>1213 / 1786<br>10137 / 10216<br>– |
-| `flowformer-small-sintel` | synthetic (375x1242) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp16 | 352<br>303<br>336<br>139<br>250<br>202 | 3122 / 3718<br>2382 / 2990<br>1404 / 1698<br>299 / 462<br>2438 / 3196<br>2087 / 2138 |
+| `flowformer-small-chairs` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | OOM<br>OOM<br>4006<br>1361<br>3498<br>2123 | –<br>–<br>8780 / 8960<br>1213 / 1786<br>10137 / 10216<br>12488 / 12488 |
+| `flowformer-small-chairs` | synthetic (375x1242) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | 352<br>303<br>338<br>139<br>250<br>197 | 3122 / 3718<br>2382 / 2970<br>744 / 838<br>299 / 462<br>2438 / 3196<br>1080 / 1086 |
+| `flowformer-small-things` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | OOM<br>OOM<br>4003<br>1362<br>3501<br>2123 | –<br>–<br>8780 / 8960<br>1213 / 1786<br>10137 / 10216<br>12488 / 12488 |
+| `flowformer-small-things` | synthetic (375x1242) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | 352<br>303<br>337<br>139<br>250<br>197 | 3122 / 3678<br>2382 / 3010<br>1404 / 1698<br>299 / 462<br>2438 / 3196<br>1080 / 1086 |
+| `flowformer-small-sintel` | synthetic (1080x1920) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | OOM<br>OOM<br>4003<br>1361<br>3500<br>2122 | –<br>–<br>8780 / 8960<br>1213 / 1786<br>10137 / 10216<br>12488 / 12488 |
+| `flowformer-small-sintel` | synthetic (375x1242) | original (fp32)<br>original<br>portable<br>kernels<br>portable + torch.compile<br>TensorRT fp32 | 352<br>303<br>336<br>139<br>250<br>196 | 3122 / 3718<br>2382 / 2990<br>1404 / 1698<br>299 / 462<br>2438 / 3196<br>1080 / 1086 |
 
 <details><summary>Details</summary>
 
@@ -93,12 +93,12 @@ Commercial use: yes.
 - Outputs: flow
 - Input size: any H x W >= 64, padded to a multiple of 8
 - Tested up to (portable, fp32, RTX 5060 Ti 16 GB): `flowformer-small-chairs` 1024x1024 (11.2 GiB peak allocated, 12.3 reserved); `flowformer-small-things` 1024x1024 (11.2 GiB peak allocated, 12.3 reserved); `flowformer-small-sintel` 1024x1024 (11.2 GiB peak allocated, 12.3 reserved)
-- `flowformer-small-chairs` 1080x1920, first call: portable + torch.compile 104 s (cold Inductor cache).
-- `flowformer-small-chairs` 375x1242, first call: portable + torch.compile 99 s (cold Inductor cache), TensorRT fp16 118 s (ONNX + engine).
-- `flowformer-small-things` 1080x1920, first call: portable + torch.compile 104 s (cold Inductor cache).
-- `flowformer-small-things` 375x1242, first call: portable + torch.compile 99 s (cold Inductor cache), TensorRT fp16 118 s (ONNX + engine).
-- `flowformer-small-sintel` 1080x1920, first call: portable + torch.compile 103 s (cold Inductor cache).
-- `flowformer-small-sintel` 375x1242, first call: portable + torch.compile 99 s (cold Inductor cache), TensorRT fp16 117 s (ONNX + engine).
+- `flowformer-small-chairs` 1080x1920, first call: portable + torch.compile 104 s (cold Inductor cache), TensorRT fp32 271 s (ONNX + engine).
+- `flowformer-small-chairs` 375x1242, first call: portable + torch.compile 99 s (cold Inductor cache), TensorRT fp32 180 s (ONNX + engine).
+- `flowformer-small-things` 1080x1920, first call: portable + torch.compile 104 s (cold Inductor cache), TensorRT fp32 270 s (ONNX + engine).
+- `flowformer-small-things` 375x1242, first call: portable + torch.compile 99 s (cold Inductor cache), TensorRT fp32 182 s (ONNX + engine).
+- `flowformer-small-sintel` 1080x1920, first call: portable + torch.compile 103 s (cold Inductor cache), TensorRT fp32 271 s (ONNX + engine).
+- `flowformer-small-sintel` 375x1242, first call: portable + torch.compile 99 s (cold Inductor cache), TensorRT fp32 180 s (ONNX + engine).
 - `flowformer-small-chairs` portable 1080x1920, portable 375x1242: Only the final upsampling weights are needed in inference. Synthetic and three rescaled KITTI flows at 1080p match bitwise.
 - `flowformer-small-chairs` original (fp32) 375x1242: upstream FlowFormer Small, iters=32, full frame padded to multiples of 8
 - `flowformer-small-chairs` original 375x1242: torch.autocast(float16) around the call; upstream FlowFormer Small, iters=32, full frame padded to multiples of 8
@@ -115,15 +115,21 @@ Commercial use: yes.
 
 ### Measured
 
-Frames _10 -> _11 at full size against the flow_occ ground truth; EPE = mean of the per-pair mean end-point error, Fl-all = share of all valid pixels with an error > 3 px and > 5 % of the GT magnitude. Original = the original code named under Details, same checkpoint and protocol.
+Frames _10 -> _11 at full size against the flow_occ ground truth; EPE = mean of the per-pair mean end-point error, Fl-all = share of all valid pixels with an error > 3 px and > 5 % of the GT magnitude. Bilinearly resize both images to 375 x 1242 for the benchmark. Sample the predicted flow back onto the original pixel grid and scale horizontal and vertical displacements by their respective dimension ratios. Use align_corners=False in both directions. Compare on the 200 training pairs separately from native-resolution KITTI scores. Bilinearly resize both images to 1080 x 1920 for the benchmark. Sample the predicted flow back onto the original pixel grid and scale horizontal and vertical displacements by their respective dimension ratios. Use align_corners=False in both directions. Compare on the 200 training pairs separately from native-resolution KITTI scores. Original = the original code named under Details, same checkpoint and protocol.
 
-| variant | dataset | original fp32 | original fp16 | portable | kernels | note |
-|---|---|---|---|---|---|---|
-| `flowformer-small-chairs` | KITTI 2015 train, EPE / Fl-all % | 10.952 / 36.72 | 11.102 / 36.80 | 10.952 / 36.72 | 11.031 / 36.75 |  |
-| `flowformer-small-things` | KITTI 2015 train, EPE / Fl-all % | 6.884 / 17.92 | 7.034 / 17.91 | 6.884 / 17.92 | 7.005 / 17.91 |  |
-| `flowformer-small-sintel` | KITTI 2015 train, EPE / Fl-all % | 4.657 / 6.35 | 4.206 / 6.30 | 4.657 / 6.35 | 3.978 / 6.22 | trained on this dataset's public images; not a zero-shot result |
+| variant | dataset | original fp32 | original fp16 | portable | kernels | TensorRT | note |
+|---|---|---|---|---|---|---|---|
+| `flowformer-small-chairs` | KITTI 2015 train, EPE / Fl-all % | 10.952 / 36.72 | 11.102 / 36.80 | 10.952 / 36.72 | 11.031 / 36.75 |  |  |
+| `flowformer-small-chairs` | KITTI 2015 train, resized to 375 x 1242, EPE / Fl-all % |  |  | 10.909 / 36.69 |  | 11.042 / 36.73 |  |
+| `flowformer-small-chairs` | KITTI 2015 train, resized to 1080 x 1920, EPE / Fl-all % |  |  | 16.210 / 35.97 |  | 16.417 / 36.05 |  |
+| `flowformer-small-things` | KITTI 2015 train, EPE / Fl-all % | 6.884 / 17.92 | 7.034 / 17.91 | 6.884 / 17.92 | 7.005 / 17.91 |  |  |
+| `flowformer-small-things` | KITTI 2015 train, resized to 375 x 1242, EPE / Fl-all % |  |  | 6.291 / 17.74 |  | 6.436 / 17.75 |  |
+| `flowformer-small-things` | KITTI 2015 train, resized to 1080 x 1920, EPE / Fl-all % |  |  | 20.601 / 25.75 |  | 20.682 / 25.70 |  |
+| `flowformer-small-sintel` | KITTI 2015 train, EPE / Fl-all % | 4.657 / 6.35 | 4.206 / 6.30 | 4.657 / 6.35 | 3.978 / 6.22 |  | trained on this dataset's public images; not a zero-shot result |
+| `flowformer-small-sintel` | KITTI 2015 train, resized to 375 x 1242, EPE / Fl-all % |  |  | 4.414 / 6.33 |  | 4.419 / 6.35 | trained on this dataset's public images; not a zero-shot result |
+| `flowformer-small-sintel` | KITTI 2015 train, resized to 1080 x 1920, EPE / Fl-all % |  |  | 4.077 / 9.84 |  | 4.073 / 9.82 | trained on this dataset's public images; not a zero-shot result |
 
-Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks a6ea0725+dirty, 2026-11-11; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 0fba22666, 2026-11-20.
+Measured on portable: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks a6ea0725+dirty / c2d123961, 2026-11-11 to 2026-12-18; kernels: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks 0fba22666, 2026-11-20; tensorrt: NVIDIA GeForce RTX 5060 Ti, torch 2.14.1+cu130, fastforks c2d123961, 2026-12-18.
 
 ### Parity
 
@@ -137,7 +143,9 @@ CPU, float32: max |diff| <= 0.0001 vs the original. GPU, float32 (the default), 
 
 ### Limitations
 
-- TensorRT 11.4 cannot build a 1080x1920 engine: Myelin finds no implementation for the attention / cost-memory node within 16 GB, whatever the optimization level, workspace or aux streams; 375x1242 builds.
+- Rebuild older TensorRT engines. TensorRT 11.4 can silently compute incorrect attention scores with the earlier broadcast Einsum. New exports use matrix multiplication.
+- Small numerical differences can grow over 32 decoder updates. Across three checkpoints and 200 KITTI pairs per checkpoint, TensorRT and portable FP32 differed by up to 0.21 px in mean endpoint error at 1080 x 1920. Individual pairs differed by up to 22.33 px at that size and 23.15 px at 375 x 1242.
+- The 1080 x 1920 and 375 x 1242 benchmarks resize both frames. Resizing can substantially change accuracy, especially for Things. Compare each result with the same input size.
 - Only the Small architecture is included.
 - Default CUDA inference uses the validated float32 precision. The optional float16 portable path requires separate accuracy validation.
 - Full-frame cost memory grows quadratically with input area. The measured Small Chairs checkpoint uses less than 9 GiB of reserved CUDA memory at 1080p float32 in both native modes on the RTX 5060 Ti.
