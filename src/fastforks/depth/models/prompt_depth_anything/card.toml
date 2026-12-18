@@ -28,7 +28,7 @@ input = "imagenet"  # the runner shrinks the image to max_size (area), floors bo
 pad = "none"
 
 [options]
-cuda_graphs = { default = true, effect = "speed" }  # CUDA kernels, ViT-S: reuse one graph for small repeated shapes
+cuda_graphs = { default = true, effect = "speed" }  # Reuse one graph for small repeated shapes (Linux profiles for both sizes, ViT-S elsewhere)
 max_size = { default = 1008, min = 14 }  # longest network side (upstream load_image's max_size), rounded down to a multiple of 14
 
 [modes.portable]

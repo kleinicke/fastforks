@@ -1098,3 +1098,31 @@ def test_stereo_graph_comparison_checks_maps_of_each_view() -> None:
     assert not tuning._matches(before, tuning._snapshot(result))
     extra[0, 0] = float("nan")
     assert not tuning._snapshot(result)
+
+
+def test_guided_profiles_pin_weights_and_both_input_shapes() -> None:
+    from fastforks._core import _measured_graphs as measured  # noqa: PLC0415
+    from fastforks._core import registry  # noqa: PLC0415
+
+    weights = {
+        variant.ref: tuple(w.sha256 for w in variant.weights)
+        for task in ("matting", "restoration", "depth")
+        for _, variant in registry.cards(task).values()
+    }
+    host = measured._TORCH_214_NATIVE_OMP_UNSET_THREADS_8
+    for (ref, route), ((kernels, hashes), sizes) in measured._GUIDED_SIZES.items():
+        assert hashes == weights[ref]
+        for h, w in sizes:
+            rgb = ("f32-bchw-contiguous", (1, 3, h, w))
+            guide = (
+                ("f32-hw-cuda-contiguous", (h // 8, w // 8))
+                if route == "depth-prompt"
+                else ("f32-b1hw-cuda-contiguous", (1, 1, h, w))
+            )
+            key = (ref, "kernels", "float16", route, (rgb, guide))
+            assert (*host, kernels, hashes) in measured.APPROVED[key]
+
+    masked = ("matanyone@1", "kernels", "float16")
+    images = (("f32-bchw-contiguous", (1, 3, 288, 512)), ("f32-b1hw-cuda-contiguous", (1, 1, 288, 512)))
+    assert (*masked, "matting-mask", images) in measured.APPROVED
+    assert (*masked, "matting-trimap", images) not in measured.APPROVED

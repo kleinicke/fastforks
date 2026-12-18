@@ -4086,6 +4086,89 @@ for (_ref, _mode), (_resources, _patch_sizes) in _UPSCALER_SIZES.items():
         APPROVED[_patch_key] = _profiles(_resources, _TORCH_214_NATIVE_OMP_UNSET_THREADS_8)
 
 
+# Guided images, contiguous CUDA RGB and float guides on RTX 5060 Ti with eight Torch threads.
+# Exact across streams and changes to either input. Check warm and 15-call latency including
+# capture in both orders. SHA-256 87e52dd9ecd8defb87a9626dbb3961b4a17b14cb2929012d4c9c37bb3c5237b6.
+_GUIDED_SIZES: dict[tuple[str, str], tuple[_Resources, tuple[tuple[int, int], ...]]] = {
+    ("any2full-s@1", "depth-prompt"): (
+        (
+            ("dpt_fused@48e0065bb7cf:sm_120", "fastbb@7d058322634d:sm_120"),
+            ("c797e3b93a1b520033cb7d11a9d6a313326dc48c1ead0c4b417ac6570c95a03b",),
+        ),
+        ((192, 256), (256, 256), (512, 512)),
+    ),
+    ("big-lama@1", "restoration-mask"): (
+        (
+            ("cudnn_hacc@cudnn92400", "fft_layout@8d0ed286fcc0:sm_120", "hitnet_conv@e5637e8a93cf:sm_120"),
+            ("fccb7adffd53ec0974ee5503c3731c2c2f1e7e07856fd9228cdcc0b46fd5d423",),
+        ),
+        ((256, 256), (288, 512), (320, 480), (352, 480), (384, 640), (512, 512), (512, 768)),
+    ),
+    ("matanyone@1", "matting-mask"): (
+        (
+            ("fvm_conv@f1d064e539e1:sm_120", "image_normalize@592f5511307a:sm_120", "seg_up@3e44e71200cd:sm_120"),
+            ("dd26b991d020ed5eb4be50996f97354c45cfdfc0f59958e8983ac6a198f4809d",),
+        ),
+        ((256, 256), (288, 512), (384, 640), (512, 768)),
+    ),
+    ("prompt-depth-anything-l@1", "depth-prompt"): (
+        (
+            ("dpt_fused@48e0065bb7cf:sm_120", "fastbb@7d058322634d:sm_120"),
+            ("4b3a3e0a60ea68e719cad3b2e22da8c95ce78f9559ee04824c064a2a06b0f10f",),
+        ),
+        ((128, 192),),
+    ),
+    ("prompt-depth-anything-s@1", "depth-prompt"): (
+        (
+            ("dpt_fused@48e0065bb7cf:sm_120", "fastbb@7d058322634d:sm_120"),
+            ("51b99fef5e3c467f3ccd12f2f4687220e7f1e88f6a07fe21f7a66adffca2af99",),
+        ),
+        ((128, 192), (192, 256), (256, 256), (288, 512), (320, 480), (352, 480)),
+    ),
+    ("vitmatte-b@1", "matting-trimap"): (
+        (
+            (
+                "bilinear_cl@3306a46992a1:sm_120",
+                "cudnn_hacc@cudnn92400",
+                "cutlass_conv@988138e042cb:sm_120",
+                "dpt_fused@48e0065bb7cf:sm_120",
+                "flash_hacc@22094ea725f8:sm_120",
+                "igev@9e0975f1e04d:sm_120",
+            ),
+            ("b2521bcc4b719fb24611c39605b6642162fd7502e69b3cc846506ca921757b41",),
+        ),
+        ((256, 256), (288, 512), (320, 480)),
+    ),
+    ("vitmatte-s@1", "matting-trimap"): (
+        (
+            (
+                "bilinear_cl@3306a46992a1:sm_120",
+                "cudnn_hacc@cudnn92400",
+                "cutlass_conv@988138e042cb:sm_120",
+                "dpt_fused@48e0065bb7cf:sm_120",
+                "flash_hacc@22094ea725f8:sm_120",
+                "igev@9e0975f1e04d:sm_120",
+            ),
+            ("bda9289db1bb6762d978b42d1c62ae3f34daf7497171a347a1d09657efd788cb",),
+        ),
+        ((256, 256), (288, 512), (320, 480), (352, 480), (384, 640), (512, 512), (512, 768)),
+    ),
+}
+for (_ref, _route), (_resources, _guided_sizes) in _GUIDED_SIZES.items():
+    for _h, _w in _guided_sizes:
+        _guide: TensorSignature = (
+            ("f32-hw-cuda-contiguous", (_h // 8, _w // 8))
+            if _route == "depth-prompt"
+            else ("f32-b1hw-cuda-contiguous", (1, 1, _h, _w))
+        )
+        _arguments = (("f32-bchw-contiguous", (1, 3, _h, _w)), _guide)
+        _guided_key: MeasuredKey = (_ref, "kernels", "float16", _route, _arguments)
+        APPROVED[_guided_key] = (
+            *APPROVED.get(_guided_key, ()),
+            *_profiles(_resources, _TORCH_214_NATIVE_OMP_UNSET_THREADS_8),
+        )
+
+
 # Classifiers share a crop size across input layouts. Check the original image size and layout
 # individually, including the cost of capture over 15 calls. Linux RTX 5060 Ti, eight Torch threads.
 # SHA-256 09717017eb6f84492dc2772c8dd7f31177afeb891952be57d43ad2ac67bf3a4a.
