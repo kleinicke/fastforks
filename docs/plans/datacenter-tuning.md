@@ -696,6 +696,30 @@ decoder returns to full-window attention, so longer clips save a smaller fractio
 Tracks and visibility matched bit for bit in 51 cases per model, including all 30
 fixed DAVIS clips, delayed prompts, single frames and clips longer than the history.
 
+### Track-On standalone TensorRT head
+
+The fixed TensorRT stage predicts final offsets and visibility. Queries are
+independent in this head, so a partially active set can be padded to the measured
+656 points (256 prompts plus 400 support points) and trimmed on return. The
+decoder selects patches and updates its recurrent state in portable PyTorch.
+Full-call timings on the RTX 5060 Ti include all 24 frames at 480 × 854.
+
+| Model | Portable ms / MiB | Kernels ms / MiB | Portable with TensorRT head ms / MiB |
+|---|---:|---:|---:|
+| Track-On2 | 1112.6 / 1030 | 633.3 / 872 | 1087.9 / 1122 |
+| Track-On-R | 1105.0 / 1030 | 618.4 / 872 | 1090.7 / 1122 |
+
+The head saved 14–25 ms over portable FP16 and added 92 MiB. Prefer kernels on
+this GPU. Run `tools/trt_debug/track_on_head.py` with `build`, `check`, `time`,
+`portable` and `davis` in separate processes using the same model and directory.
+
+On 30 DAVIS clips with 40,287 comparisons per checkpoint, the head changed zero
+visibility decisions for Track-On2 and one for Track-On-R. Maximum displacement
+for points visible in both predictions was 0.27 px and 0.11 px respectively.
+Earlier encoder trials moved some visible points by 315 px and 126 px despite
+similar average Jaccard. Even replacing only the feature pyramid moved some
+visible points by 32 px and 100 px. Neither upstream stage is used in these timings.
+
 ### AllTracker refinement windows
 
 On the RTX 5060 Ti, TensorRT 11.4 runs the four refinement steps of each 16-frame

@@ -3088,9 +3088,9 @@ scene; "only" marks engines of part of the call) and its memory is the engine's 
 | tapir | 480x854 | 174 ms | 131 ms | 75.1 ms (24 frames with 256 queries) | 87.7 ms | 169 s | 209 s | 456 / 668 | 630 / 752 | 457 / 578 | 655 / 658 |
 | tapnext | 480x854 | 528 ms | 398 ms | 251 ms (24 frames with 256 queries) | 324 ms | 40.5 s | 3056 s | 1220 / 1294 | 1164 / 1272 | 804 / 858 | 1025 / 1028 |
 | tapnext-pp | 480x854 | 529 ms | 395 ms | 251 ms (24 frames with 256 queries) | 382 ms | 34.1 s | 2960 s | 1028 / 1094 | 1164 / 1272 | 1013 / 1074 | 1025 / 1028 |
-| track-on-r | 480x854 | 1150 ms | 1066 ms | public API unavailable | 618 ms | 66.0 s | – | 1030 / 1190 | 1340 / 1454 | 872 / 1170 | – |
+| track-on-r | 480x854 | 1150 ms | 1066 ms | 1091 ms (standalone position and visibility head only) | 618 ms | 66.0 s | 14.6 s | 1030 / 1190 | 1340 / 1454 | 872 / 1170 | 1122 / 1302 |
 | track-on-r | 16x256x256 | 1086 ms | – | fails: unsupported: torch.export stops at the data-dependent query start frames in track (track_on/model.py:117) | – | – | – | 1607 / 1930 | – | – | – |
-| track-on2 | 480x854 | 1159 ms | 1075 ms | public API unavailable | 633 ms | 60.0 s | – | 1030 / 1190 | 1340 / 1454 | 872 / 1174 | – |
+| track-on2 | 480x854 | 1159 ms | 1075 ms | 1088 ms (standalone position and visibility head only) | 633 ms | 60.0 s | 14.6 s | 1030 / 1190 | 1340 / 1454 | 872 / 1174 | 1122 / 1302 |
 | track-on2 | 16x256x256 | 1092 ms | – | 961 ms, fp32 engine (eight-frame encoder chunks with eager recurrent decoder, 16-frame clip) | – | – | 46.3 s | 1607 / 1930 | – | – | 1979 / 2288 |
 | ema-vfi | 1080x1920 | 225 ms | 165 ms | 124 ms | 125 ms | 90.6 s | 90.9 s | 1681 / 3300 | 3325 / 3542 | 1610 / 2560 | 1719 / 1786 |
 | ema-vfi-small | 1080x1920 | 85.8 ms | 59.6 ms | 43.7 ms | 47.5 ms | 78.5 s | 67.6 s | 1022 / 1904 | 1809 / 1890 | 1010 / 1638 | 1018 / 1110 |
