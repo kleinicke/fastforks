@@ -123,7 +123,6 @@ class Kernels(Portable):
     """Bicubic CUDA resize, fused ResNet-18 and half-accumulate transformer with float32 output heads."""
 
     module = Runner.module
-    dtypes = ("float16",)
 
     def __init__(self, ctx: Context) -> None:
         """Build the folded network and prepare the CUDA resize and convolution engines."""

@@ -169,7 +169,7 @@ def _paste(
 # Two grid coordinates and one probability per pixel. Larger crops are processed in strips.
 _CROP_PIXELS = 8 * 1024**2
 _DENSE_PIXELS = 4 * 1024**2
-_MAX_PADDING = 3  # bound a batch's padded area relative to the sum of its crop areas
+_MAX_PADDING = 3  # fixed: bound a batch's padded area relative to the sum of its crop areas
 
 
 def _paste_crops(masks: torch.Tensor, boxes: torch.Tensor, out: torch.Tensor) -> None:

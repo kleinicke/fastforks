@@ -194,7 +194,6 @@ class Kernels(Portable):
     """ResNet-50 with fused residuals and channels-last RetinaNet convolutions."""
 
     module = Runner.module
-    dtypes = ("float16",)
 
     def __init__(self, ctx: Context) -> None:
         """Load the folded network and its CUDA convolution engines."""
